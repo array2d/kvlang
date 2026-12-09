@@ -662,9 +662,14 @@ static bool runtimec_kvspace_access_read_source_generation(
 /*
  * source revision 的两个来源：
  *   1. 函数自己的 `‥ctime`——layout 每次重写函数都最后写它；
- *   2. 已交出的 XValue 基址是否仍然指向同一个 box——覆盖「运行时改了
+ *   2. 已交出的**静态** XValue 基址是否仍然指向同一个 box——覆盖「运行时改了
  *      `/lib` 里的值，但 `‥ctime` 没变」的情形。
  * 任一变化都推进本适配器的 generation，调用方据此丢弃带 argaddr 的派生状态。
+ *
+ * 第 2 条只复核账本，而账本只记静态地址（见下面「地址账本」）。帧槽地址不在
+ * 这里复核：它由持有它的帧在窗口入口核对
+ * （`runtimec_kvspace_access_recheck_frame_xvalue_address`），失效时推进的是
+ * 同一个 generation。
  */
 runtimec_status_t runtimec_kvspace_access_source_revision(
     runtimec_kvspace_access_t *access, runtimec_key_view_t function_key,
@@ -809,9 +814,9 @@ runtimec_status_t runtimec_kvspace_access_source_revision(
  *
  * 不加一个「会跟随」的解析入口：两个解析器 = 同一语义两个实现（一个编码一个含义）。
  *
- * 解析一个 key 当前的真地址并登记，供 source_revision 复核是否被搬移。
- * 静态与帧两条解析共用这一段：形状校验、地址来源、零地址检查完全一致，
- * 差别只在调用方对 key 形状与生命周期前提的判定。
+ * 解析一个 key 当前的真地址；静态解析还要登记，供 source_revision 复核是否
+ * 被搬移。静态与帧两条解析共用这一段：形状校验、地址来源、零地址检查完全
+ * 一致，差别只在调用方对 key 形状与生命周期前提的判定，以及由谁复核。
  */
 /*
  * ── 地址账本：按 key 查地址的表 ────────────────────────────────────────
@@ -823,6 +828,18 @@ runtimec_status_t runtimec_kvspace_access_source_revision(
  * （`workspace/tmp/helper/memgrow-214409/SUMMARY.md`）一次空函数调用追加 5 条
  * × 1040 字节，而整段程序只有 9 个不同 key——**把「调用次数」当成了容量增长轴**，
  * N=800 时账本 4 MB。
+ *
+ * **它只记静态地址**（`resolve_static_xvalue_address` 交出的那些）。需要它的
+ * 持有方是编译产物：编码期把静态值体地址写进参数的 payload，compilation 活
+ * 多久就持有多久，而 compilation 不知道自己引用了哪些 key——所以由本表替它记，
+ * `source_revision` 每个窗口全表复核。
+ *
+ * **帧槽地址不进本表。** 它的持有方是帧的绑定表，表里本来就逐条记着
+ * 「key → 地址」；再记一份到这里，就是同一事实两处存放，而且被复核的是这一份、
+ * 被使用的是那一份。更要紧的是规模：本表是每个窗口**全表**复核的，帧槽一进来，
+ * 一次调用或返回就要把所有活过的帧的槽逐条查一遍（实测 fib(10) 每个窗口复核
+ * 142 条，其中键在当前帧目录下的约 7 条）。帧槽地址改由持有它的帧在窗口入口
+ * 核对自己那几条，见 `runtimec_kvspace_access_recheck_frame_xvalue_address`。
  */
 
 /* 账本槽上限：1024 槽 × 1050 字节 ≈ 1.04 MiB。走到这里说明「调用次数」又被
@@ -973,10 +990,12 @@ static runtimec_status_t runtimec_kvspace_access_ledger_record(
 /*
  * 解析一个 key 的当前地址。
  *
- * `record` 为 false 的调用方**不登记**：它们只借代次、不持有返回的地址。
- * **传 false 的调用方，今后若开始持有该地址，必须改回 true**——不登记的地址
- * 不会被 `source_revision` 复核，存储搬移后它会变成悬空读数。这不是「默认优化」，
- * 是「我承诺不持有它」的声明。
+ * `record` 说的是**谁来复核这个地址**，两条解析各占一种：
+ *   - 静态解析传 true：登记进账本，`source_revision` 每个窗口复核；
+ *   - 帧解析传 false：不登记。返回的地址只在本窗口内有效；要跨窗口持有，
+ *     持有方必须在每个窗口入口用
+ *     `runtimec_kvspace_access_recheck_frame_xvalue_address` 核对。
+ * 没有第三种——既不登记、持有方也不复核的地址，存储搬移后就是悬空读数。
  */
 static runtimec_status_t runtimec_kvspace_access_resolve_address(
     runtimec_kvspace_access_t *adapter, const char *key_text, bool record,
@@ -1056,10 +1075,12 @@ runtimec_status_t runtimec_kvspace_access_resolve_static_xvalue_address(
  * 帧 key：`/vthread/{vid}/…`。与静态那条并列而不合并——它保证的是 generation
  * 而不是 compilation 租约：返回当前 generation，调用方在每次访问前比对，
  * 不等即失效重绑。动态拼出的 key（不以 `/vthread/` 开头的相对路径）一律拒绝。
+ *
+ * **不登记账本**：帧槽地址由持有方复核（见 `resolve_address` 的说明）。
  */
-static runtimec_status_t runtimec_kvspace_access_resolve_frame_address(
+runtimec_status_t runtimec_kvspace_access_resolve_frame_xvalue_address(
     runtimec_kvspace_access_t *access, const runtimec_snapshot_t *snapshot,
-    runtimec_key_view_t key, bool record,
+    runtimec_key_view_t key,
     runtimec_xvalue_address_t *output_xvalue_address,
     uint64_t *output_generation, runtimec_error_t *error) {
     (void)snapshot;
@@ -1089,7 +1110,7 @@ static runtimec_status_t runtimec_kvspace_access_resolve_frame_address(
             "key is not a frame slot under /vthread");
     }
     runtimec_status_t status = runtimec_kvspace_access_resolve_address(
-        adapter, key_text, record, output_xvalue_address, error);
+        adapter, key_text, false, output_xvalue_address, error);
     if (status != RUNTIMEC_STATUS_SUCCESS) {
         *output_xvalue_address = RUNTIMEC_XVALUE_ADDRESS_NONE;
         return status;
@@ -1103,13 +1124,60 @@ static runtimec_status_t runtimec_kvspace_access_resolve_frame_address(
     return RUNTIMEC_STATUS_SUCCESS;
 }
 
-runtimec_status_t runtimec_kvspace_access_resolve_frame_xvalue_address(
-    runtimec_kvspace_access_t *access, const runtimec_snapshot_t *snapshot,
-    runtimec_key_view_t key, runtimec_xvalue_address_t *output_xvalue_address,
-    uint64_t *output_generation, runtimec_error_t *error) {
-    return runtimec_kvspace_access_resolve_frame_address(
-        access, snapshot, key, true, output_xvalue_address, output_generation,
-        error);
+/*
+ * 持有方复核一个帧槽地址。合同见头文件。
+ *
+ * 比的是「基址 + 当前偏移」与持有的地址，与 `source_revision` 复核账本用的是
+ * 同一个算式：基址在进程内稳定，偏移才是会变的那一项。key 查不到（被删）与
+ * 查到别处（被搬）是同一个结论——持有的地址不再是这个 key 的值。
+ */
+runtimec_status_t runtimec_kvspace_access_recheck_frame_xvalue_address(
+    runtimec_kvspace_access_t *access, runtimec_key_view_t key,
+    runtimec_xvalue_address_t held_xvalue_address, bool *output_current,
+    runtimec_error_t *error) {
+    runtimec_kvspace_access_t *adapter = access;
+    if (output_current != NULL) {
+        *output_current = false;
+    }
+    if (adapter == NULL || output_current == NULL || error == NULL ||
+        held_xvalue_address == RUNTIMEC_XVALUE_ADDRESS_NONE) {
+        return runtimec_kvspace_access_fail(
+            error, RUNTIMEC_STATUS_INVALID, 107,
+            "invalid frame address recheck request");
+    }
+    char key_text[RUNTIMEC_KVSPACE_KEY_CAPACITY];
+    if (!runtimec_kvspace_access_key_text(key, key_text, sizeof(key_text),
+                                           NULL)) {
+        return runtimec_kvspace_access_fail(
+            error, RUNTIMEC_STATUS_UNSUPPORTED, 108,
+            "frame key is not an absolute key");
+    }
+    if (strncmp(key_text, "/vthread/", sizeof("/vthread/") - 1U) != 0) {
+        /* 静态地址由账本复核，不走这里：两条路各管各的，不留交叉。 */
+        return runtimec_kvspace_access_fail(
+            error, RUNTIMEC_STATUS_UNSUPPORTED, 109,
+            "key is not a frame slot under /vthread");
+    }
+    uint64_t value_offset = 0U;
+    const int resolve_status = kvspaceResolveOffset(
+        adapter->handle, key_text, 0U, &value_offset, NULL, 0U);
+    const uint8_t *base = kvspaceXvalueInProcessAddress(adapter->handle);
+    if (resolve_status == 0 && base != NULL &&
+        (uint64_t)(uintptr_t)(base + value_offset) == held_xvalue_address) {
+        *output_current = true;
+        return RUNTIMEC_STATUS_SUCCESS;
+    }
+    /*
+     * 失效：与 `source_revision` 发现账本记录失效**同一个后果**——generation
+     * 前进。调用方交得出一个持有的地址，说明它绑定时 generation 已经起过步；
+     * 这里仍按同一条起步规则写，不假设调用顺序。
+     */
+    if (!adapter->generation_started || adapter->generation == 0U) {
+        adapter->generation = 1U;
+        adapter->generation_started = true;
+    }
+    adapter->generation += 1U;
+    return RUNTIMEC_STATUS_SUCCESS;
 }
 
 /* 把一段文本写成持久槽：`/vthread/<vthread>/‥<member>`，无 langtype 系统键。 */
@@ -1584,20 +1652,15 @@ runtimec_status_t runtimec_kvspace_access_frame_generation(
     }
 
     /*
-     * **`record = false`**：本函数只为拿代次，返回的地址当场丢弃、谁都拿不到。
-     * 传 false 的调用方**今后若开始持有该地址，必须改回 true**——不登记的地址
-     * 不会被 `source_revision` 复核，存储搬移后会变成悬空读数。
-     *
-     * 顺带去掉的是原本 60% 的无效登记：实测一次函数调用登记 5 个 key，其中 3 个
-     * 是 `‥lib` 这类系统键（`workspace/tmp/helper/memgrow-214409/SUMMARY.md`）。
-     * 它们的地址搬移只会来自「帧目录重建」（`frame_state` 的 storage_generation
-     * 独立处理）或「存储整体换代」（`instance_identifier` 在 source_revision
-     * 第一段就拦下）——账本提供的信息全是已经知道的。
+     * 本函数只为拿代次：返回的地址当场丢弃、谁都拿不到，所以没有持有方、
+     * 也就没有要复核的东西。
      */
     runtimec_xvalue_address_t xvalue_address = RUNTIMEC_XVALUE_ADDRESS_NONE;
-    runtimec_status_t status = runtimec_kvspace_access_resolve_frame_address(
-        adapter, snapshot, runtimec_key_view_make(library_key, (size_t)written),
-        false, &xvalue_address, output_generation, error);
+    runtimec_status_t status =
+        runtimec_kvspace_access_resolve_frame_xvalue_address(
+            adapter, snapshot,
+            runtimec_key_view_make(library_key, (size_t)written),
+            &xvalue_address, output_generation, error);
     if (status != RUNTIMEC_STATUS_SUCCESS) {
         *output_generation = 0U;
         return status;

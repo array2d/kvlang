@@ -42,9 +42,18 @@ target_link_libraries(argument_text_wire_test PRIVATE
     runtimec_interface runtimec_contract runtimec_binrwir runtimec_vmbin
     runtimec_vmkv runtimec_binrwir_compiler runtimec_engine)
 
+# 帧槽地址的持有方复核：帧状态表（engine）+ 适配器（contract），需要真后端。
+add_executable(frame_address_recheck_test frame_address_recheck_test.c)
+# 写 `‥ctime` 要用语言层构造器（`kvlangXvalueHeadNew*`），其头在 kvlang/include。
+target_include_directories(frame_address_recheck_test PRIVATE
+    "${KVLANG_INCLUDE_DIRECTORY}")
+target_link_libraries(frame_address_recheck_test PRIVATE
+    runtimec_engine runtimec_binrwir runtimec_contract)
+
 foreach(test_target key_order_test key_resolution_test
                    extension_registration_test directory_walk_open_failure_test
-                   argument_text_wire_test error_status_priority_test)
+                   argument_text_wire_test error_status_priority_test
+                   frame_address_recheck_test)
     target_compile_features(${test_target} PRIVATE c_std_11)
     target_include_directories(${test_target} PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/.."

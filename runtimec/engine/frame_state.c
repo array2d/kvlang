@@ -3,7 +3,7 @@
  * 作用：跨 `execution_window_execute` 存活的帧状态表——`frame_path` 是键，
  *       值是 `{bindings, function_path, generation}`。
  * 联系：`session.c` 按值持有表并在销毁时兜底；`execution_window.c` 借出表，
- *       进入时 `open`、DONE/ERROR 退出时 `close`。
+ *       取快照前 `recheck_addresses`、进入时 `open`、DONE/ERROR 退出时 `close`。
  * 约束：线性扫（单次运行的存活帧数是个位数，不做哈希）；同路径只许绑一个函数；
  *       分配失败不破坏既有表（先分配成功再插入）。不藏 function-static 状态。
  */
@@ -272,6 +272,69 @@ runtimec_status_t runtimec_frame_state_open(
     }
     *output_state = state;
     *output_result = RUNTIMEC_FRAME_STATE_REBUILT;
+    return RUNTIMEC_STATUS_SUCCESS;
+}
+
+runtimec_status_t runtimec_frame_state_recheck_addresses(
+    runtimec_frame_state_table_t *table,
+    runtimec_kvspace_access_t *kvspace_access, runtimec_key_view_t frame_path,
+    runtimec_error_t *error) {
+    ptrdiff_t ordinal;
+    const runtimec_frame_state_t *state;
+    size_t capacity;
+    size_t slot;
+
+    if (table == NULL || kvspace_access == NULL || error == NULL ||
+        !runtimec_key_view_is_valid(frame_path) || frame_path.size == 0U) {
+        return runtimec_frame_state_fail(
+            error, RUNTIMEC_STATUS_INVALID, 9,
+            "invalid frame state recheck request");
+    }
+    ordinal = runtimec_frame_state_find(table, frame_path);
+    if (ordinal < 0) {
+        /* 表里没有这一帧 = 它没有从上一个窗口带下任何地址，无可复核。 */
+        return RUNTIMEC_STATUS_SUCCESS;
+    }
+    state = table->entries[(size_t)ordinal];
+    capacity = binrwir_frame_bindings_get_capacity(state->bindings);
+    for (slot = 0U;
+         slot < capacity && slot < (size_t)BINRWIR_FRAME_BINDING_SLOT_NONE;
+         ++slot) {
+        const binrwir_frame_binding_t *binding = NULL;
+        bool current = false;
+        runtimec_status_t status;
+
+        /*
+         * 与执行期读绑定用**同一个访问器、同一个 generation**：执行期拿不到的
+         * 条目（未绑、已失效、不属于这一代）本来就不会被用，不复核。内联绑定
+         * 指向 Program 字面量池，不在存储里，也不复核。
+         */
+        if (binrwir_frame_bindings_get(state->bindings, (uint16_t)slot,
+                                       state->generation, &binding) !=
+                RUNTIMEC_STATUS_SUCCESS ||
+            binding->kind != (uint8_t)BINRWIR_BINDING_ADDRESS) {
+            continue;
+        }
+        /* 三处绑定点写进 `slot_key` 的都是「解析出这个地址的那个 key」。 */
+        status = runtimec_kvspace_access_recheck_frame_xvalue_address(
+            kvspace_access, binding->slot_key, binding->xvalue_address,
+            &current, error);
+        if (status != RUNTIMEC_STATUS_SUCCESS) {
+            return status;
+        }
+        if (!current) {
+            /*
+             * 一条失效，整张表作废：当场清空，不再往下问。
+             *
+             * 清空是为了「一批只发现一次」——适配器已经为这次失效推进了
+             * generation，表里剩下的旧地址若留着，下一次进窗口会被再发现一次、
+             * generation 再前进一次。清空后本帧的 `open` 因 generation 不等判
+             * REBUILT，窗口照旧重新物化局部、重绑形参。
+             */
+            (void)binrwir_frame_bindings_reset(state->bindings);
+            return RUNTIMEC_STATUS_SUCCESS;
+        }
+    }
     return RUNTIMEC_STATUS_SUCCESS;
 }
 
