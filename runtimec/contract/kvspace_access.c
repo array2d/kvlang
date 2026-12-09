@@ -1730,6 +1730,127 @@ runtimec_status_t runtimec_kvspace_access_ensure_zero_value(
     return RUNTIMEC_STATUS_SUCCESS;
 }
 
+/* `‥pc` 落盘的 langtype 与值体宽度：整值写、原地提交、读三处共用这一份。 */
+#define RUNTIMEC_KVSPACE_PROGRAM_COUNTER_LANGTYPE "[2]int32"
+#define RUNTIMEC_KVSPACE_PROGRAM_COUNTER_BODY_SIZE 8U
+/*
+ * 一条 attr 记录的头 `[tag:u8][len:u16 LE]`（`kvspace_xvalue.h`：record 恒为
+ * `[tag][len][data]`）。上游没有给这个长度起名；它在这里只用来认「attr 区恰好
+ * 是一条 langtype 记录」。认不出的后果是退回整值写，不是写错。
+ */
+#define RUNTIMEC_KVSPACE_ATTR_RECORD_HEADER_SIZE 3U
+
+/*
+ * `‥pc` 的键 `/vthread/<vid>/‥pc`：写与读共用这一份拼法。
+ *
+ * 逐段 `memcpy` 而不是 `snprintf`：解释器每条指令提交一次 `‥pc`，这是本模块
+ * 唯一按指令频率拼的键，格式串解析在那条路径上是每步都付的固定开销。
+ *
+ * 产出的键与原 `"/vthread/%.*s/%s%s"` 逐字节相同，包括 `%.*s` 遇 NUL 即止的
+ * 那一条。容量判据也照旧按视图全长算；不足返回 false，不截断。
+ */
+static bool runtimec_kvspace_program_counter_key(
+    runtimec_string_view_t vthread, char *buffer, size_t capacity) {
+    static const char prefix[] = "/vthread/";
+    const size_t prefix_size = sizeof(prefix) - 1U;
+    const size_t separator_size =
+        sizeof(RUNTIMEC_KVSPACE_RUNTIME_MEMBER_SEPARATOR) - 1U;
+    const size_t member_size =
+        sizeof(runtimec_kvspace_member_program_counter) - 1U;
+    size_t size = prefix_size;
+
+    if (vthread.size > capacity ||
+        prefix_size + vthread.size + 1U + separator_size + member_size + 1U >
+            capacity) {
+        return false;
+    }
+    memcpy(buffer, prefix, prefix_size);
+    if (vthread.data != NULL && vthread.size != 0U) {
+        const char *terminator = memchr(vthread.data, '\0', vthread.size);
+        const size_t vthread_size = terminator != NULL
+                                        ? (size_t)(terminator - vthread.data)
+                                        : vthread.size;
+
+        memcpy(buffer + size, vthread.data, vthread_size);
+        size += vthread_size;
+    }
+    buffer[size] = '/';
+    size += 1U;
+    memcpy(buffer + size, RUNTIMEC_KVSPACE_RUNTIME_MEMBER_SEPARATOR,
+           separator_size);
+    size += separator_size;
+    memcpy(buffer + size, runtimec_kvspace_member_program_counter,
+           member_size);
+    size += member_size;
+    buffer[size] = '\0';
+    return true;
+}
+
+/*
+ * `‥pc` 的原地提交：槽已是整值写产出的形状时，只覆盖 8 字节值体。
+ *
+ * 为什么能省：解释器每条指令提交一次 `‥pc`，而槽的形状从第一次整值写之后就
+ * 不再变。同尺寸的 `kvspaceRealloc` 按存储契约是「容量内原地」——偏移不变，
+ * head 被重写成同样的字节，attr 随后被拷成同样的字节。形状不变时，整值写与
+ * 「只覆盖值体」落进存储的字节逐字节相同；后者不编 wire（一次 malloc/free）、
+ * 不调 Realloc。
+ *
+ * 判据是**存储里此刻的形状**，不是本进程记得的任何东西：每次调用都重新
+ * `kvspaceResolveOffset`，偏移当场用完即弃，不跨调用持有（`kvspace.h` 的偏移
+ * 生命周期条款）。本进程不缓存位置，也不缓存 pc——pc 只在 kvspace 里。
+ *
+ * 仍是一次写完整位置（stackid 与 s0 同在这 8 字节里），不是「只改 s0」：
+ * 「改 stackid 必改 s0」继续由形态保证，调用方不必知道走的是哪条路径。
+ *
+ * 「整值写产出的形状」逐项对：body 恰 8 字节、attr 区恰好是一条 langtype
+ * 记录且内容为 `[2]int32`、padding 为零（由取 langtype 的上游入口校验）。
+ * head 只有这三个字段，attr 只有这一条记录——全部对上，整值写就不会改动
+ * 值体以外的任何字节。
+ *
+ * 返回 false = 没有写（键不存在 / 形状不符 / 后端没有进程内值区），调用方走
+ * 整值写：它把槽建出来或修回规范形状，下一次提交即回到本路径。形状不符不在
+ * 这里报错——坏槽由整值写覆盖，与只有整值写时同一行为。
+ */
+static bool runtimec_kvspace_program_counter_store(
+    runtimec_kvspace_access_t *adapter, const char *key_text,
+    const uint8_t *body) {
+    static const char langtype[] = RUNTIMEC_KVSPACE_PROGRAM_COUNTER_LANGTYPE;
+    uint64_t value_offset = 0U;
+
+    /* 不取失败原因：缺失与其它失败在这里同一个去向（整值写），由它报错。 */
+    if (kvspaceResolveOffset(adapter->handle, key_text, 0U, &value_offset,
+                             NULL, 0U) != 0) {
+        return false;
+    }
+    uint8_t *base = kvspaceXvalueInProcessAddress(adapter->handle);
+    if (base == NULL) {
+        return false;
+    }
+    uint8_t *wire = base + value_offset;
+    kvspaceXvalueHead head;
+    const uint8_t *stored_langtype = NULL;
+
+    memcpy(&head, wire, sizeof(head));
+    if (kvspaceXvalueHeadLen(&head) !=
+            RUNTIMEC_KVSPACE_PROGRAM_COUNTER_BODY_SIZE ||
+        kvspaceXvalueHeadAttrsLen(&head) !=
+            RUNTIMEC_KVSPACE_ATTR_RECORD_HEADER_SIZE + sizeof(langtype) - 1U ||
+        kvlangXvalueHeadLangtype(wire, &stored_langtype) !=
+            sizeof(langtype) - 1U ||
+        memcmp(stored_langtype, langtype, sizeof(langtype) - 1U) != 0) {
+        return false;
+    }
+    const runtimec_value_body_address_t body_address =
+        runtimec_xvalue_body_address(
+            (runtimec_xvalue_address_t)(uintptr_t)wire);
+    if (body_address == RUNTIMEC_VALUE_BODY_ADDRESS_NONE) {
+        return false;
+    }
+    memcpy((uint8_t *)(uintptr_t)body_address, body,
+           RUNTIMEC_KVSPACE_PROGRAM_COUNTER_BODY_SIZE);
+    return true;
+}
+
 /*
  * 写 `‥pc`：单 key 整值写，body 是 `[2]int32` —— `[stackid][s0]`，各 4 字节小端。
  *
@@ -1738,13 +1859,9 @@ runtimec_status_t runtimec_kvspace_access_ensure_zero_value(
  * （两成员 key 的形态需要人为约定顺序，且无原子多键写时只能靠哨兵让中间态可检测；
  *   单值形态让这套协议根本不需要存在。）
  *
- * **offset 语义**：kvspace 的 `SetPart` 的 offset 相对**整条 wire**（含 head），不是
- * 相对 body。真后端实测：`offset=16/20` 正确，`offset=0/4` 会写进 head，返回 0 且
- * 值随后消失。将来加「只改 s0」的热路径时，offset 必须是
- * `KVSPACE_XVALUE_HEAD_LEN + 4`，不是 4。
- *
- * 本阶段只实现整值写：当前唯一调用方（checkpoint）总是写完整位置，没有「只推进 s0」
- * 的调用点。没有调用方的分支不会被任何用例覆盖，等它出现时再和调用方一起验。
+ * 两个调用方：解释器每条指令提交一次，checkpoint 在窗口边界提交一次。前者是
+ * 热路径，所以槽已成形时走 `runtimec_kvspace_program_counter_store` 原地覆盖
+ * 值体；槽不存在或形状不符才编 wire 整值写。两条路径落进存储的字节相同。
  */
 runtimec_status_t runtimec_kvspace_access_write_program_counter(
     runtimec_kvspace_access_t *adapter, runtimec_string_view_t vthread,
@@ -1755,31 +1872,22 @@ runtimec_status_t runtimec_kvspace_access_write_program_counter(
             "program counter ordinal must not be negative");
     }
     char key_text[RUNTIMEC_KVSPACE_KEY_CAPACITY];
-    const size_t separator_size =
-        sizeof(RUNTIMEC_KVSPACE_RUNTIME_MEMBER_SEPARATOR) - 1U;
-    if (sizeof("/vthread/") - 1U + vthread.size + 1U + separator_size +
-            strlen(runtimec_kvspace_member_program_counter) + 1U >
-        sizeof(key_text)) {
+    if (!runtimec_kvspace_program_counter_key(vthread, key_text,
+                                              sizeof(key_text))) {
         return runtimec_kvspace_access_fail(
             error, RUNTIMEC_STATUS_INVALID, 90, "counter key is too long");
     }
-    int written = snprintf(key_text, sizeof(key_text), "/vthread/%.*s/%s%s",
-                           (int)vthread.size, vthread.data,
-                           RUNTIMEC_KVSPACE_RUNTIME_MEMBER_SEPARATOR,
-                           runtimec_kvspace_member_program_counter);
-    if (written <= 0 || (size_t)written >= sizeof(key_text)) {
-        return runtimec_kvspace_access_fail(
-            error, RUNTIMEC_STATUS_INVALID, 91,
-            "counter key formatting failed");
-    }
 
     /* body = [stackid:i32 LE][s0:i32 LE]，一次写完整位置。 */
-    uint8_t body[8];
+    uint8_t body[RUNTIMEC_KVSPACE_PROGRAM_COUNTER_BODY_SIZE];
     const uint32_t stack_bits = (uint32_t)counter.stack_identifier;
     const uint32_t ordinal_bits = (uint32_t)counter.source_instruction_ordinal;
     for (size_t index = 0U; index < 4U; ++index) {
         body[index] = (uint8_t)((stack_bits >> (8U * index)) & 0xFFU);
         body[4U + index] = (uint8_t)((ordinal_bits >> (8U * index)) & 0xFFU);
+    }
+    if (runtimec_kvspace_program_counter_store(adapter, key_text, body)) {
+        return RUNTIMEC_STATUS_SUCCESS;
     }
     uint8_t *wire = NULL;
     uint64_t wire_size = 0U;
@@ -1789,7 +1897,8 @@ runtimec_status_t runtimec_kvspace_access_write_program_counter(
      * 丢了「恰好 2 个元素」这个事实，读方就无从校验 body 8 字节与 langtype 一致。
      */
     if (kvlangXvalueHeadNewSlack(body, sizeof(body),
-                                            "[2]int32", &wire, &wire_size) != 0 ||
+                                 RUNTIMEC_KVSPACE_PROGRAM_COUNTER_LANGTYPE,
+                                 &wire, &wire_size) != 0 ||
         wire == NULL || wire_size > UINT32_MAX) {
         return runtimec_kvspace_access_fail(
             error, RUNTIMEC_STATUS_ERROR, 92, "counter value encoding failed");
@@ -1822,8 +1931,6 @@ runtimec_status_t runtimec_kvspace_access_read_program_counter(
     runtimec_error_t *error) {
     runtimec_kvspace_access_t *adapter = access;
     char key_text[RUNTIMEC_KVSPACE_KEY_CAPACITY];
-    const size_t separator_size =
-        sizeof(RUNTIMEC_KVSPACE_RUNTIME_MEMBER_SEPARATOR) - 1U;
 
     if (output_counter != NULL) {
         *output_counter = RUNTIMEC_PROGRAM_COUNTER_NONE;
@@ -1838,20 +1945,10 @@ runtimec_status_t runtimec_kvspace_access_read_program_counter(
             error, RUNTIMEC_STATUS_INVALID, 95,
             "invalid program counter read request");
     }
-    if (sizeof("/vthread/") - 1U + vthread.size + 1U + separator_size +
-            strlen(runtimec_kvspace_member_program_counter) + 1U >
-        sizeof(key_text)) {
+    if (!runtimec_kvspace_program_counter_key(vthread, key_text,
+                                              sizeof(key_text))) {
         return runtimec_kvspace_access_fail(
             error, RUNTIMEC_STATUS_INVALID, 96, "counter key is too long");
-    }
-    const int written = snprintf(
-        key_text, sizeof(key_text), "/vthread/%.*s/%s%s", (int)vthread.size,
-        vthread.data, RUNTIMEC_KVSPACE_RUNTIME_MEMBER_SEPARATOR,
-        runtimec_kvspace_member_program_counter);
-    if (written <= 0 || (size_t)written >= sizeof(key_text)) {
-        return runtimec_kvspace_access_fail(
-            error, RUNTIMEC_STATUS_INVALID, 97,
-            "counter key formatting failed");
     }
 
     const uint8_t *wire = NULL;
@@ -1867,7 +1964,8 @@ runtimec_status_t runtimec_kvspace_access_read_program_counter(
     }
     kvspaceXvalueHead head;
     memcpy(&head, wire, sizeof(head));
-    if (kvspaceXvalueHeadLen(&head) != 8U) {
+    if (kvspaceXvalueHeadLen(&head) !=
+        RUNTIMEC_KVSPACE_PROGRAM_COUNTER_BODY_SIZE) {
         return runtimec_kvspace_access_fail(
             error, RUNTIMEC_STATUS_INVALID, 99,
             "counter body is not [2]int32");
