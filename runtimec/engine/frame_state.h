@@ -21,8 +21,8 @@
  *
  * 联系：`session.c` 持有 `runtimec_frame_state_table_t` 并在
  *       `runtimec_session_destroy` 兜底清理；`execution_window.c` 经
- *       `runtimec_session_get_frame_state_table` 借出它，进入时 `open`、
- *       DONE/ERROR 退出时 `close`。
+ *       `runtimec_session_get_frame_state_table` 借出它，取快照前
+ *       `recheck_addresses`、进入时 `open`、DONE/ERROR 退出时 `close`。
  * 约束：
  *   - **同一 `frame_path` 只能绑一个函数**：不同函数 ⇒ 失败，不覆盖；
  *   - **释放时机只有一个**：**终态 = `DONE` / `ERROR`，或任何失败状态**。
@@ -113,6 +113,33 @@ runtimec_status_t runtimec_frame_state_open(
     runtimec_string_view_t function_path, uint64_t storage_generation,
     size_t binding_capacity, runtimec_frame_state_t **output_state,
     runtimec_frame_state_result_t *output_result, runtimec_error_t *error);
+
+/*
+ * 持有方复核：这一帧若带着上一个窗口的绑定，逐条核对「绑定的 key 现在是否仍在
+ * 绑定记下的地址」。窗口**在取快照之前**调用。
+ *
+ * 为什么归本组件：绑定表里的地址是跨窗口持有的，而 `kvspace.h` 规定偏移只在
+ * 「下一次对该 key 的 Realloc/Free 之前」有效。谁持有，谁在重新使用之前核对
+ * ——表在这里，逐条的「key → 地址」也在这里。
+ *
+ *   - 帧不在表里 ⇒ 没有带下来的地址，直接成功；
+ *   - 全部仍在原处 ⇒ 表原样，随后的 `open` 判 REUSED；
+ *   - 有一条被搬移或已不存在 ⇒ 整张表**当场清空**，适配器的 generation 前进
+ *     一次，随后的 `open` 因 generation 不等判 REBUILT。
+ *
+ * 三种情形都返回 SUCCESS：地址失效是观察，不是故障。只有请求非法或复核本身
+ * 做不了才返回失败。
+ *
+ * **必须在取快照之前**：generation 是快照的一部分，也是 compilation 缓存键的
+ * 一部分。先取快照再复核，这一次窗口拿到的就是复核之前的那一代。
+ *
+ * 复核的只是**这一帧**持有的地址。别的帧各自在自己被重新执行时复核；静态地址
+ * 由适配器的账本在 `source_revision` 里复核。
+ */
+runtimec_status_t runtimec_frame_state_recheck_addresses(
+    runtimec_frame_state_table_t *table,
+    runtimec_kvspace_access_t *kvspace_access, runtimec_key_view_t frame_path,
+    runtimec_error_t *error);
 
 /*
  * 结束该帧：`DONE` / `ERROR` 时调用。销毁 bindings、移除表项。

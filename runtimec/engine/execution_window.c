@@ -1,8 +1,9 @@
 /*
  * 组件：engine/execution_window 的实现
- * 作用：执行窗口：取权威快照 → 查 compilation repository → 未命中则 vmkv
- *       等价编码 canonical BinRWIR → BinRWIR Compiler 编译 → 读执行目标 →
- *       单次分派 → 提交完成边界的 checkpoint → 返回结构化退出。
+ * 作用：执行窗口：复核本帧跨窗口持有的地址 → 取权威快照 → 查 compilation
+ *       repository → 未命中则 vmkv 等价编码 canonical BinRWIR → BinRWIR
+ *       Compiler 编译 → 读执行目标 → 单次分派 → 提交完成边界的 checkpoint →
+ *       返回结构化退出。
  * 联系：调度与「下一条指令归谁」不在本层，属 kvspace 调度结构与外部调度者。
  *       本层是唯一同时消费 vmkv、vmbin 与 BinRWIR JIT 的文件；host 能力只经
  *       session 借出的能力表使用，不直接接触 kvspace。
@@ -1114,6 +1115,30 @@ runtimec_status_t runtimec_execution_window_execute(
             output_result, error, RUNTIMEC_STATUS_INVALID,
             RUNTIMEC_EXECUTION_WINDOW_DIAG_INVALID_REQUEST,
             "session has no frame state table");
+    }
+
+    /*
+     * 0. 持有方复核：这一帧若带着上一个窗口的绑定回来（子帧返回后的 resume、
+     * handoff 之后的续跑），先核对那批地址还在不在原处。
+     *
+     * **必须在取快照之前**：失效会推进 generation，而快照、compilation 缓存键、
+     * 下面判 REUSED / REBUILT 的帧存储代次用的都是它。放到快照之后，这一次
+     * 窗口拿到的就是复核之前的那一代，帧会带着失效的绑定被判成 REUSED。
+     *
+     * 只核对**这一帧**的绑定：本窗口执行期间能用到的跨窗口地址只有两种——
+     * 这一帧的绑定，和编译产物里的静态地址；后者由下面的 `source_revision`
+     * 复核。别的帧的绑定这次用不到，它们各自在被重新执行时复核。
+     */
+    status = runtimec_frame_state_recheck_addresses(
+        frame_state_table, host,
+        runtimec_key_view_make(request->frame_path.data,
+                               request->frame_path.size),
+        error);
+    if (status != RUNTIMEC_STATUS_SUCCESS) {
+        return runtimec_execution_window_fail(
+            output_result, error, status,
+            RUNTIMEC_EXECUTION_WINDOW_DIAG_BINDING_FAILED,
+            "held frame addresses could not be rechecked");
     }
 
     /* 1. 权威快照：source revision 是地址与 compilation 的共同世代。 */

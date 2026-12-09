@@ -82,7 +82,8 @@ typedef runtimec_status_t (*runtimec_kvspace_list_visitor_function_t)(
 
 /*
  * 地址账本的一个槽：**key 是主键**（一 key 一条，重复解析就地更新，见 .c 的
- * `runtimec_kvspace_access_ledger_record`）。
+ * `runtimec_kvspace_access_ledger_record`）。账本只记静态地址；帧槽地址由
+ * 持有它的帧复核，不进这里。
  *
  * `key_size == 0` 是**唯一**的空槽判据——不另设 `occupied` 位：两个字段描述
  * 同一件事就是两份真相，而它们一旦不同步，症状是「槽里有地址却查不到」。
@@ -172,11 +173,39 @@ runtimec_status_t runtimec_kvspace_access_resolve_static_xvalue_address(
     runtimec_key_view_t key,
     runtimec_xvalue_address_t *output_xvalue_address,
     runtimec_error_t *error);
+/*
+ * 解析一个帧槽（`/vthread/...`）当前的 XValue 基址，并给出当前 generation。
+ *
+ * **返回的地址只在本窗口内有效。** 本函数不替调用方记账：要跨窗口持有它
+ * （帧的绑定表就是这样），持有方必须在每个窗口入口用下面的
+ * `runtimec_kvspace_access_recheck_frame_xvalue_address` 核对。只在当前指令内
+ * 用完即弃的调用方（成员、解引用目标）什么都不用做。
+ */
 runtimec_status_t runtimec_kvspace_access_resolve_frame_xvalue_address(
     runtimec_kvspace_access_t *access, const runtimec_snapshot_t *snapshot,
     runtimec_key_view_t key,
     runtimec_xvalue_address_t *output_xvalue_address,
     uint64_t *output_generation, runtimec_error_t *error);
+/*
+ * 持有方复核：`key` 现在是否仍解析到 `held_xvalue_address`。
+ *
+ *   - 仍是 ⇒ `*output_current = true`，generation 不动；
+ *   - 被搬移或已不存在 ⇒ `*output_current = false`，本适配器的 generation
+ *     **前进一次**。这与 `source_revision` 发现静态地址失效是同一个后果：
+ *     compilation 缓存与所有按 generation 判新旧的帧状态随之失效。
+ *
+ * 两种结果都返回 SUCCESS——「地址失效」是观察，不是故障。
+ *
+ * **一批只需发现一次**：`false` 之后调用方必须丢弃同一持有方的整批地址并按
+ * 新 generation 重建，不再拿它们来问。拿同一个失效地址再问一次会让 generation
+ * 再前进一次，而 generation 是 compilation 缓存键的一部分。
+ *
+ * 只接帧槽；静态地址由账本复核，传进来返回 UNSUPPORTED。
+ */
+runtimec_status_t runtimec_kvspace_access_recheck_frame_xvalue_address(
+    runtimec_kvspace_access_t *access, runtimec_key_view_t key,
+    runtimec_xvalue_address_t held_xvalue_address, bool *output_current,
+    runtimec_error_t *error);
 runtimec_status_t runtimec_kvspace_access_ensure_frame(
     runtimec_kvspace_access_t *access, const runtimec_snapshot_t *snapshot,
     runtimec_key_view_t frame_path, runtimec_string_view_t function_key,
