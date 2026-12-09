@@ -239,6 +239,10 @@ runtimec_status_t runtimec_kvspace_access_checkpoint(
  * 与 checkpoint 分开是因为**提交频率不同**：解释器每一步都要推进 `‥pc`，
  * 而 `‥status` / `‥msg` 只在结构化退出时写。调用方必须保证该步的全部效果
  * 已经落到存储，再调本函数；顺序反了就是「pc 说完成了、值还没写」。
+ *
+ * 每步都调是预期用法：槽已是 `[2]int32` 形状时本函数原地覆盖 8 字节值体，
+ * 只有槽不存在或形状不符才编 wire 整值写。两条路径落进存储的字节相同，
+ * 调用方不区分；位置每次调用现查，本模块不跨调用持有偏移。
  */
 runtimec_status_t runtimec_kvspace_access_write_program_counter(
     runtimec_kvspace_access_t *access, runtimec_string_view_t vthread,

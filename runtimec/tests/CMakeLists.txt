@@ -42,9 +42,17 @@ target_link_libraries(argument_text_wire_test PRIVATE
     runtimec_interface runtimec_contract runtimec_binrwir runtimec_vmbin
     runtimec_vmkv runtimec_binrwir_compiler runtimec_engine)
 
+# `‥pc` 提交的原地覆盖与整值写落同一份字节：被测函数在 contract，要真后端。
+add_executable(program_counter_commit_test program_counter_commit_test.c)
+# 期望的规范 wire 由语言层构造器现编，其头在 kvlang/include。
+target_include_directories(program_counter_commit_test PRIVATE
+    "${KVLANG_INCLUDE_DIRECTORY}")
+target_link_libraries(program_counter_commit_test PRIVATE runtimec_contract)
+
 foreach(test_target key_order_test key_resolution_test
                    extension_registration_test directory_walk_open_failure_test
-                   argument_text_wire_test error_status_priority_test)
+                   argument_text_wire_test error_status_priority_test
+                   program_counter_commit_test)
     target_compile_features(${test_target} PRIVATE c_std_11)
     target_include_directories(${test_target} PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/.."
