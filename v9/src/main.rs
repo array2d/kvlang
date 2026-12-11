@@ -1,10 +1,3 @@
-//! v9：把 layout 产出的明文 rwir 编译成 binrwir（8 字节格）。
-//!
-//! 当前里程碑：**读**——把 `/lib/<pkg>·<func>/` 的指令槽与操作数槽读出来，
-//! 按 `runtimec_v9_binrwir_opids.yml` 查 opid，打印清单。写 `.bin` 在下一步。
-//!
-//! 用法：`v9 <dsn> <function-key> [opids.yml]`
-//!   v9 shm:///tmp/x.shm /lib/probe·iops
 
 mod compile;
 mod printer;
@@ -21,10 +14,8 @@ extern "C" {
     fn kvspaceResolveOffset(
         h: Handle,
         key: *const c_char,
-        parent_key_anchor: i64,
+        anchor: *const c_void,
         out_value_offset: *mut u64,
-        err: *mut c_char,
-        err_cap: u32,
     ) -> c_int;
     fn kvspaceRealloc(
         h: Handle,
@@ -32,18 +23,8 @@ extern "C" {
         body_length: u64,
         attr_length: u64,
         out_value_offset: *mut u64,
-        err: *mut c_char,
-        err_cap: u32,
     ) -> c_int;
     fn kvspaceXvalueInProcessAddress(h: Handle) -> *mut u8;
-    fn kvspaceListlen(
-        h: Handle,
-        key: *const c_char,
-        out_count: *mut i64,
-        out_max_name_length: *mut u32,
-        err: *mut c_char,
-        err_cap: u32,
-    ) -> c_int;
     fn kvspaceList(
         h: Handle,
         key: *const c_char,
@@ -52,12 +33,9 @@ extern "C" {
         out_length: *mut u32,
         out_count: *mut u32,
         out_generation: *mut u64,
-        err: *mut c_char,
-        err_cap: u32,
     ) -> c_int;
 }
 
-/// 一个 XValue 的读出结果：langtype（attr tag 1）+ body 原始字节。
 struct Value {
     langtype: String,
     body: Vec<u8>,
@@ -80,9 +58,8 @@ impl Kv {
     fn read(&self, key: &str) -> Option<Value> {
         let c = CString::new(key).ok()?;
         let mut offset: u64 = 0;
-        let mut err = [0 as c_char; 256];
         let ret = unsafe {
-            kvspaceResolveOffset(self.h, c.as_ptr(), 0, &mut offset, err.as_mut_ptr(), 256)
+            kvspaceResolveOffset(self.h, c.as_ptr(), std::ptr::null(), &mut offset)
         };
         if ret != 0 {
             return None;
@@ -116,19 +93,14 @@ impl Kv {
         }
     }
 
-    /// 读 `.bin`：返回 (langtype, bodylen, body)，并校验 head 自洽。
-    ///
-    /// 与 `read` 的区别：`read` 宽松（读不到就 None），这里**严格**——
-    /// 打印工具是给人核对产物的，head 不自洽必须报错而不是打一份假的。
     fn read_head(&self, key: &str) -> Result<(String, u64, Vec<u8>), String> {
         let c = CString::new(key).map_err(|_| "key 含 NUL".to_string())?;
         let mut offset: u64 = 0;
-        let mut err = [0 as c_char; 256];
         let ret = unsafe {
-            kvspaceResolveOffset(self.h, c.as_ptr(), 0, &mut offset, err.as_mut_ptr(), 256)
+            kvspaceResolveOffset(self.h, c.as_ptr(), std::ptr::null(), &mut offset)
         };
         if ret != 0 {
-            return Err(format!("resolve 失败：{key}"));
+            return Err(format!("kvspace resolve {key:?}: {}", std::io::Error::from_raw_os_error(-ret)));
         }
         let base = unsafe { kvspaceXvalueInProcessAddress(self.h) };
         if base.is_null() {
@@ -164,13 +136,11 @@ impl Kv {
         }
     }
 
-    /// key 的**值区偏移**（不读内容）。供解析表引用 layout 槽。
     fn offset_of(&self, key: &str) -> u64 {
         let Ok(c) = CString::new(key) else { return 0 };
         let mut offset: u64 = 0;
-        let mut err = [0 as c_char; 256];
         let ret = unsafe {
-            kvspaceResolveOffset(self.h, c.as_ptr(), 0, &mut offset, err.as_mut_ptr(), 256)
+            kvspaceResolveOffset(self.h, c.as_ptr(), std::ptr::null(), &mut offset)
         };
         if ret != 0 {
             return 0;
@@ -179,49 +149,38 @@ impl Kv {
     }
 
     fn list(&self, prefix: &str) -> Vec<String> {
-        let c = CString::new(prefix).expect("prefix 不能含 NUL");
-        let mut count: i64 = 0;
-        let mut max_name: u32 = 0;
-        let mut err = [0 as c_char; 256];
-        let ret = unsafe {
-            kvspaceListlen(self.h, c.as_ptr(), &mut count, &mut max_name, err.as_mut_ptr(), 256)
-        };
-        if ret != 0 || count <= 0 {
-            return Vec::new();
+        let name = CString::new(prefix).expect("prefix 不能含 NUL");
+        let mut names: Vec<u8> = Vec::new();
+        loop {
+            let mut length = 0;
+            let status = unsafe {
+                kvspaceList(
+                    self.h,
+                    name.as_ptr(),
+                    names.as_mut_ptr().cast(),
+                    names.len() as u32,
+                    &mut length,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                )
+            };
+            if length as usize > names.len() {
+                names.resize(length as usize, 0);
+                continue;
+            }
+            if status != 0 {
+                return Vec::new();
+            }
+            return names[..length as usize]
+                .split(|&byte| byte == 0)
+                .filter(|name| !name.is_empty())
+                .map(|name| String::from_utf8_lossy(name).into_owned())
+                .collect();
         }
-        let cap = (count as usize) * (max_name as usize + 1);
-        let mut buf = vec![0u8; cap];
-        let mut length: u32 = 0;
-        let mut listed: u32 = 0;
-        let mut generation: u64 = 0;
-        let ret = unsafe {
-            kvspaceList(
-                self.h,
-                c.as_ptr(),
-                buf.as_mut_ptr() as *mut c_char,
-                cap as u32,
-                &mut length,
-                &mut listed,
-                &mut generation,
-                err.as_mut_ptr(),
-                256,
-            )
-        };
-        if ret != 0 {
-            return Vec::new();
-        }
-        buf[..length as usize]
-            .split(|b| *b == 0)
-            .filter(|s| !s.is_empty())
-            .map(|s| String::from_utf8_lossy(s).into_owned())
-            .collect()
     }
 }
 
 impl Kv {
-    /// 写 `/lib/<pkg>·<func>.bin`：body = 8×N，langtype `[8N]uint8`（spec §一）。
-    ///
-    /// head 由 `kvspaceRealloc` 写，本函数只填 body 与 attr。
     fn write(&self, key: &str, cells: &[[u8; compile::CELL]]) {
         let body: Vec<u8> = cells.iter().flat_map(|c| c.iter().copied()).collect();
         let langtype = format!("[{}]uint8", body.len());
@@ -231,7 +190,6 @@ impl Kv {
         attr.extend_from_slice(langtype.as_bytes());
         let c = CString::new(key).expect("key 不能含 NUL");
         let mut offset: u64 = 0;
-        let mut err = [0 as c_char; 256];
         let ret = unsafe {
             kvspaceRealloc(
                 self.h,
@@ -239,12 +197,10 @@ impl Kv {
                 body.len() as u64,
                 attr.len() as u64,
                 &mut offset,
-                err.as_mut_ptr(),
-                256,
             )
         };
         if ret != 0 {
-            panic!("realloc 失败 {key}: {}", String::from_utf8_lossy(&err.iter().map(|c| *c as u8).take_while(|b| *b != 0).collect::<Vec<_>>()));
+            panic!("kvspace realloc {key:?}: {}", std::io::Error::from_raw_os_error(-ret));
         }
         let base = unsafe { kvspaceXvalueInProcessAddress(self.h) };
         if base.is_null() {
@@ -267,7 +223,6 @@ impl Drop for Kv {
     }
 }
 
-/// `{opid: 12, name: ..., ...}` → name 到 opid。
 fn load_opids(path: &str) -> HashMap<String, u16> {
     let text = std::fs::read_to_string(path)
         .unwrap_or_else(|e| panic!("读不了 opid 表 {path}: {e}"));
@@ -305,7 +260,6 @@ fn slot(name: &str) -> Option<(i32, i32)> {
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    /* `v9 print <dsn> <bin-key> [opids.yml]` 是只读模式；其余形态照旧编译。 */
     if args.get(1).map(String::as_str) == Some("print") {
         let rest = &args[2..];
         if rest.len() < 2 {
@@ -315,7 +269,7 @@ fn main() {
         let opid_path = rest
             .get(2)
             .map(String::as_str)
-            .unwrap_or("runtimec/binrwir/runtimec_v9_binrwir_opids.yml");
+            .unwrap_or("runtimec/binir/runtimec_v9_binir_opids.yml");
         if let Err(message) = print_bin(&rest[0], &rest[1], opid_path) {
             eprintln!("v9 print: {message}");
             std::process::exit(1);
@@ -332,7 +286,7 @@ fn main() {
     let opid_path = args
         .get(3)
         .map(String::as_str)
-        .unwrap_or("runtimec/binrwir/runtimec_v9_binrwir_opids.yml");
+        .unwrap_or("runtimec/binir/runtimec_v9_binir_opids.yml");
     let opids = load_opids(opid_path);
 
     let kv = Kv::connect(dsn);
@@ -360,7 +314,6 @@ fn main() {
                 .collect();
             println!("[{s0},0] body({}): {hex}", value.body.len());
         }
-        // rwir 指令体：`[读参个数][00][写参个数][00][00]` + 算子文本。
         let arity = if value.body.len() >= 5 {
             format!("nr={},nw={}", value.body[0], value.body[2])
         } else {
@@ -420,8 +373,6 @@ fn main() {
     println!("解析表: {} 项", u64::from_le_bytes(cells[1]));
     for (i, cell) in cells.iter().enumerate() {
         let word = u64::from_le_bytes(*cell);
-        /* 前 3 格是 goto + 表头 + 表项，其後是各段；op 字要按位段读，
-         * 不能和操作数格用同一套解码（那会把 opcode 当 kind 读出来）。 */
         let text = if i == 0 || op_cells.contains(&i) {
             describe_op(word)
         } else {
@@ -434,9 +385,7 @@ fn main() {
     println!("\n写入 {out_key}（{} 字节）", cells.len() * compile::CELL);
 }
 
-/// 编译一个函数：读槽 → 排格 → 收敛成 `Compiled`。
 fn compile_function(kv: &Kv, function: &str, opids: &HashMap<String, u16>) -> (Vec<[u8; compile::CELL]>, Vec<usize>) {
-    /* 1) 收集指令：每个 s0 一条，s1=0 是 op 字，s1<0 读、s1>0 写。 */
     let mut slots: Vec<(i32, i32)> = kv
         .list(&format!("{function}/"))
         .iter()
@@ -459,7 +408,6 @@ fn compile_function(kv: &Kv, function: &str, opids: &HashMap<String, u16>) -> (V
         };
         let name = String::from_utf8_lossy(&head.body[5.min(head.body.len())..]).into_owned();
         let name = name.trim().to_string();
-        /* s0=0 是签名槽（`rwfunc:(nr,nw)`，无算子名），不是指令。 */
         if name.is_empty() {
             continue;
         }
@@ -479,9 +427,6 @@ fn compile_function(kv: &Kv, function: &str, opids: &HashMap<String, u16>) -> (V
                     if std::env::var_os("V9_DEBUG").is_some() {
                         eprintln!("    op {key} lt={} body={} -> ok", v.langtype, v.body.len());
                     }
-                    /* 操作数自身的类型：`rwir` 槽的 body 是 `名字 langtype`，取后半段。 */
-                    /* `rwir` 槽的 body = `[5 字节头][名字]0[langtype]`；
-                     * 类型是 **NUL 之后**那一段（不是空格分，见 V9_DUMP 实测）。 */
                     let own = if v.langtype == "rwir" {
                         let text = String::from_utf8_lossy(&v.body[5.min(v.body.len())..]);
                         text.split('\0').nth(1).unwrap_or("int64").trim().to_string()
@@ -496,8 +441,6 @@ fn compile_function(kv: &Kv, function: &str, opids: &HashMap<String, u16>) -> (V
         };
         let mut reads: Vec<(compile::Operand, String)> = collect(true);
         let writes: Vec<(compile::Operand, String)> = collect(false);
-        /* 查 opid：先按原名（goto/return/C·memcpy 这类无类型参数的），
-         * 再按 `<op>_<读1>_<读2>_<写>` 元组（add/le/mul… 这些按操作数类型特化）。 */
         let tuple_name = |r: &[(compile::Operand, String)], w: &[(compile::Operand, String)]| {
             let mut parts = vec![bin_name.to_string()];
             parts.extend(r.iter().map(|(_, t)| bin_type(t).to_string()));
@@ -514,8 +457,6 @@ fn compile_function(kv: &Kv, function: &str, opids: &HashMap<String, u16>) -> (V
         let Some(opcode) = opcode else {
             panic!("没有 opid：{bin_name} 或 {}", tuple_name(&reads, &writes));
         };
-        /* goto/branch 的目标是 s0 指令序号（spec §九），不是普通标量：
-         * layout 已把它解析成 `int64:<序号>`，这里换回 `kind = 3`。 */
         if name == "goto" || name == "br" {
             for (operand, _) in reads.iter_mut().skip(if name == "br" { 1 } else { 0 }) {
                 if let compile::Operand::Constant(bytes) = operand {
@@ -524,8 +465,6 @@ fn compile_function(kv: &Kv, function: &str, opids: &HashMap<String, u16>) -> (V
                 }
             }
         }
-        /* `C·memcpy` 签名是 2 读（src, byte_count）、1 写（dest）。
-         * byte_count 的宽度来自**源操作数的 langtype**；变宽类型按 spec §十二 报错不猜。 */
         if bin_name == "C·memcpy" {
             let width = reads
                 .first()
@@ -543,14 +482,11 @@ fn compile_function(kv: &Kv, function: &str, opids: &HashMap<String, u16>) -> (V
         });
     }
 
-    /* 2) 字面量区：常量按出现顺序各占一格，记「格号」。 */
     let mut literal_of: HashMap<Vec<u8>, usize> = HashMap::new();
     let mut literals: Vec<[u8; compile::CELL]> = Vec::new();
-    /* 帧局部 → addrbuf 索引（按 s0 顺序、同名去重，spec §五之二）。 */
     let mut frame_index: HashMap<String, u64> = HashMap::new();
     let mut frame_order: Vec<String> = Vec::new();
 
-    /* 2.5) 先扫出全部帧局部（编码时要用它算绝对格号的基址）。 */
     for ins in &instrs {
         for operand in ins.reads.iter().chain(ins.writes.iter()) {
             if let compile::Operand::FrameLocal { name, .. } = operand {
@@ -562,10 +498,8 @@ fn compile_function(kv: &Kv, function: &str, opids: &HashMap<String, u16>) -> (V
             }
         }
     }
-    /* 字面量格的绝对格号基址：goto + 表头 + 表项。 */
     let literal_base = 1 + 1 + frame_order.len();
 
-    /* 3) 指令流：为每条指令分配格号（goto 要用它换算距离）。 */
     let mut code: Vec<[u8; compile::CELL]> = Vec::new();
     let mut cell_of_s0: HashMap<i32, usize> = HashMap::new();
     for ins in &instrs {
@@ -573,16 +507,14 @@ fn compile_function(kv: &Kv, function: &str, opids: &HashMap<String, u16>) -> (V
         for _ in 0..ins.reads.len() {
             code.push([0u8; compile::CELL]);
         }
-        code.push([0u8; compile::CELL]); /* op 字占位 */
+        code.push([0u8; compile::CELL]);
         for _ in 0..ins.writes.len() {
             code.push([0u8; compile::CELL]);
         }
     }
 
-    /* 4) 填格：操作数 + op 字（next_distance 到下一条 op 字）。 */
     for (index, ins) in instrs.iter().enumerate() {
         let at = cell_of_s0[&ins.s0];
-        /* 本条 op 字所在格 = 起始格 + 读格数。 */
         let op_at = at + ins.reads.len();
         let next_op = instrs
             .get(index + 1)
@@ -610,15 +542,7 @@ fn compile_function(kv: &Kv, function: &str, opids: &HashMap<String, u16>) -> (V
         }
     }
 
-    /* 5) 组装：cell0 goto + [解析表头 + 表项] + 字面量 + 指令流。
-     *
-     * 解析表在字面量区**开头**（spec §五之二）：cell 1 是表项数，其後 N 项是
-     * 各访问点对应 layout 槽 body 的**值区偏移**。这里先用 s0 相对序号占位——
-     * 真实偏移要 kvspace 解析，见下方 `resolve_slot_offset`。 */
     let table_len = 1 + frame_order.len();
-    /* cell0 的 next 指**第一条指令的 op 字**，与 `next_distance` 同一语义
-     * （「到下一个 op 字」）。指读格起点会让读方无法从入口定位 op——
-     * 它得先知道 read_count，而 read_count 在 op 字里——循环依赖。 */
     let code_start = 1 + table_len + literals.len() + instrs.first().map_or(0, |i| i.reads.len());
     let mut all: Vec<[u8; compile::CELL]> = Vec::with_capacity(code_start + code.len());
     all.push(compile::op_word(
@@ -635,7 +559,6 @@ fn compile_function(kv: &Kv, function: &str, opids: &HashMap<String, u16>) -> (V
     all.extend(literals);
     let code_at = all.len();
     all.extend(code);
-    /* op 字在指令流里的绝对格号，供描述时按位段读。 */
     let op_cells: Vec<usize> = instrs
         .iter()
         .map(|ins| code_at + cell_of_s0[&ins.s0] + ins.reads.len())
@@ -643,7 +566,6 @@ fn compile_function(kv: &Kv, function: &str, opids: &HashMap<String, u16>) -> (V
     (all, op_cells)
 }
 
-/// 操作数 → 格。常量先入字面量区取格号。
 fn encode_operand(
     operand: &compile::Operand,
     literals: &mut Vec<[u8; compile::CELL]>,
@@ -654,8 +576,6 @@ fn encode_operand(
 ) -> [u8; compile::CELL] {
     match operand {
         compile::Operand::Constant(bytes) => {
-            /* 格号是**绝对**格号：goto(1) + 表头(1) + 表项(N) + literals 内下标。
-             * 表项数在编码时才知道，故先记下标、组装时再加基址（见下）。 */
             let index = *literal_of.entry(bytes.clone()).or_insert_with(|| {
                 let mut cell = [0u8; compile::CELL];
                 cell.copy_from_slice(bytes);
@@ -682,7 +602,6 @@ fn encode_operand(
     }
 }
 
-/// 把一个格解成人能读的形态（自检用）。
 fn describe_cell(word: u64) -> String {
     let deref = word >> 63 & 1 == 1;
     let kind = (word >> 62) & 3;
@@ -696,7 +615,6 @@ fn describe_cell(word: u64) -> String {
     }
 }
 
-/// langtype → binrwir 元组里的类型名。
 fn bin_type(langtype: &str) -> &str {
     match langtype {
         "bool" => "bool",
@@ -714,10 +632,6 @@ fn bin_type(langtype: &str) -> &str {
     }
 }
 
-/// 帧局部名字 → 它第一次出现的 layout 槽的**值区偏移**。
-///
-/// 解析表要的是「哪一格 layout 槽描述了这个名字」，不是名字的存储位置——
-/// 帧局部的存储建帧期才有。所以这里返回的是**描述槽**的偏移。
 fn resolve_slot_offset(kv: &Kv, function: &str, s0s: &[i32], name: &str) -> u64 {
     for s0 in s0s {
         let prefix = format!("{function}/[{s0},");
@@ -742,7 +656,6 @@ fn resolve_slot_offset(kv: &Kv, function: &str, s0s: &[i32], name: &str) -> u64 
     0
 }
 
-/// op 字按位段读：`opcode16 | read4 | write4 | next_distance8`。
 fn describe_op(word: u64) -> String {
     let opcode = word & 0xFFFF;
     let reads = (word >> 16) & 0xF;
@@ -751,7 +664,6 @@ fn describe_op(word: u64) -> String {
     format!("op#{opcode} r={reads} w={writes} next={next}")
 }
 
-/// `v9 print`：读 `.bin` → 校验 → 分三段打印。失败返回 Err（调用方非零退出）。
 fn print_bin(dsn: &str, bin_key: &str, opid_path: &str) -> Result<(), String> {
     let opids = load_opids(opid_path);
     let lookup: HashMap<u16, &str> = opids.iter().map(|(name, id)| (*id, name.as_str())).collect();
@@ -807,7 +719,6 @@ fn print_bin(dsn: &str, bin_key: &str, opid_path: &str) -> Result<(), String> {
         if seen > bin.cells.len() {
             return Err("指令流成环（步数超过格数）".into());
         }
-        /* 本里程碑的执行器语义：落点是下一条的 op 字。 */
         if next == 0 {
             return Err(format!("cell {at} 的 next_distance 为 0（原地打转）"));
         }

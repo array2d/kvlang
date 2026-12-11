@@ -14,7 +14,7 @@ rwfunc double(*int64 #x) -> (*int64 #y) {
 
 rwfunc test() -> () {
 	a:int64 = mylib·add(10, 20)
-	println("mylib·add(10,20) =", a)
+	_println("mylib·add(10,20) =", a)
 	double(a) -> b:int64
-	println("double(mylib·add(10,20)) =", b)
+	_println("double(mylib·add(10,20)) =", b)
 }

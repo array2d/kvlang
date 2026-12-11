@@ -7,7 +7,7 @@
 //   L2 int: 42
 //   L2 path-like: /lib
 rwfunc show(*[]char/utf32 #x, *[]char/utf32 #tag) -> () {
-	println(*tag, *x)
+	_println(*tag, *x)
 }
 
 rwfunc show2(*[]char/utf32 #x, *[]char/utf32 #tag) -> () {
@@ -19,7 +19,7 @@ rwfunc show3(*[]char/utf32 #x, *[]char/utf32 #tag) -> () {
 }
 
 rwfunc showi(*int64 #n) -> () {
-	println("L2 int:", *n)
+	_println("L2 int:", *n)
 }
 
 rwfunc showi2(*int64 #n) -> () {

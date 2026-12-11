@@ -9,17 +9,17 @@
 rwfunc test() -> () {
 	p:'[int64]'[]char/utf32 = {}
 	string·split("a,b,c", ",") -> (p, np:int64)
-	println("split", string·join(p, "-"))
+	_println("split", string·join(p, "-"))
 	q:'[int64]'[]char/utf32 = {}
 	string·split("abc", "") -> (q, nq:int64)
-	println("split-empty", string·join(q, "|"))
+	_println("split-empty", string·join(q, "|"))
 	s2:'[int64]'[]char/utf32 = {}
 	string·splitn("a,b,c", ",", 2) -> (s2, ns:int64)
-	println("splitn", string·join(s2, "/"))
+	_println("splitn", string·join(s2, "/"))
 	l:'[int64]'[]char/utf32 = {}
 	string·lines("a\nb\r\nc\n") -> (l, nl:int64)
-	println("lines", string·join(l, "/"))
+	_println("lines", string·join(l, "/"))
 	f:'[int64]'[]char/utf32 = {}
 	string·fields("  a  b\tc ") -> (f, nf:int64)
-	println("fields", string·join(f, "/"))
+	_println("fields", string·join(f, "/"))
 }

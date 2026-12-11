@@ -35,18 +35,18 @@ SAME_UNARY = ["abs", "neg", "sign"]
 FLOAT64_UNARY = ["sqrt", "exp", "log"]
 CAST = ["cast"]
 
-# rwir 里其余算子不按类型展开，一条声明就是一整行；操作数宽度仍按所指值写。
-# 这些算子不在 binir 里保留同名指令，由 v9 编译成右边那条：
-#   concat、copy、string·slice → C·memcpy（字节拷贝；copy 的宽度由 v9 从 langtype 算出）
-#   string·cmp    → C·memcmp
-#   各种 new      → kvspace·realloc（唯一写原语：key 不存在就创建）
+
+
+
+
+
 MAPPED_AWAY = {
     "string·concat": "C·memcpy",
     "copy": "C·memcpy",
     "string·slice": "C·memcpy",
     "string·cmp": "C·memcmp",
-    # key·abs 不在 binir 保留同名指令：它就是一发 kvspace·resolve
-    # （帧锚点 + 相对 key → 64 位真实地址）。
+
+
     "key·abs": "kvspace·resolve",
     "compactarray·new": "kvspace·realloc",
     "struct·new": "kvspace·realloc",
@@ -64,18 +64,18 @@ VERBATIM_FILES = [
       "kvspace·cplist", "kvspace·listlen", "kvspace·listat", "kvspace·mkindex",
       "kvspace·delextindex", "kvspace·watch", "xvaluehead·getlangtype",
       "xvaluehead·setlangtype", "xvaluehead·bodylen"], []),
-    # kvspace·resolve 是键族的底层定位：key 文本 → 值区偏移。
+
     ("runtimec_v9_binir_key.kv", "键族",
      ["key·tostr", "key·resolve"], ["kvspace·resolve"]),
-    # time 退化为 int64：只有取时钟（time·now，返回 int64）不可退化。
+
     ("runtimec_v9_binir_time.kv", "时间",
      ["time·now", "time·format", "time/duration·format"], []),
-    # 布尔相等独立成组：它不参与数值提升。
+
     ("runtimec_v9_binir_bool.kv", "布尔相等", ["bool·eq", "bool·neq"], []),
 ]
 
-# 容器整体不出现在 binir：new 走 kvspace·realloc（见 MAPPED_AWAY），
-# 其余由 rwfunc 实现（kvlang 函数组合基础 rwir），没有单条 bin 指令。
+
+
 RWFUNC_IMPLEMENTED = {
     "compactarray·copy", "compactarray·fill", "compactarray·numel",
     "compactarray·dim",
@@ -99,10 +99,10 @@ WIDTH = {
     "int16": "[2]uint8", "uint16": "[2]uint8",
     "int32": "[4]uint8", "uint32": "[4]uint8", "float32": "[4]uint8",
     "int64": "[8]uint8", "uint64": "[8]uint8", "float64": "[8]uint8",
-    # pcs0：指向 pc 的 s0 分量的指针。s0 是 uint32；写 8 字节是因为它是地址。
-    # 对 pcs0 的运算一律选 uint32 类算子（pcs0++ = add_uint32_uint32_uint32）。
+
+
     "pcs0": "[8]uint8",
-    # stack：帧栈锚点，与 pcs0 同级的常用 key。相对 key 靠它补成绝对位置。
+
     "stack": "[8]uint8",
     "char/utf8": "[]uint8", "char/utf32": "[]uint8", "char/ascii": "[]uint8",
 }
@@ -138,13 +138,16 @@ def promote(a, b):
 
 def parse_catalog(path):
     declarations = {}
-    # `return` 是文法关键字，声明不写括号：`rwir return -> ()`。
+
     pattern = re.compile(r"^rwir (\S+?)(?:\((.*)\))? -> \((.*)\)$")
     for line in path.read_text().splitlines():
         match = pattern.match(line.strip())
         if not match:
             continue
         name, read_text, write_text = match.groups()
+        qualifier, separator, basename = name.rpartition("·")
+        assert basename.startswith("_"), name
+        name = qualifier + separator + basename[1:]
         read_text = read_text or ""
         declarations[name] = (
             [parse_param(text) for text in read_text.split(",") if text.strip()],
@@ -194,13 +197,13 @@ def expand(name, read_unions, write_unions):
 RULES = set(ARITHMETIC + INTEGER + COMPARE + LOGICAL_BINARY + SAME_UNARY
             + FLOAT64_UNARY + CAST + ["not", "pow"])
 
-# 只在 binir 存在的指令：rwir 层没有同名算子，由 v9 编译生成。
-# kvspace 的三条逐字对齐 `kvspace/include/kvspace/kvspace.h`（唯一公共存储 ABI）：
-#   kvspaceResolveOffset(key, parent_key_anchor, *offset)
-#   kvspaceRealloc(key, body_length, attr_length, *offset)  —— 唯一写原语：不存在则创建，存在则调整容量
-#   kvspaceFree(key)
-# 没有 malloc/load/store：创建走 realloc（新 key），读写在拿到 offset 后由上层直接访存，
-# 不另设按地址读写的算子。地址/长度一律 [8]uint8（64 位二进制数）。
+
+
+
+
+
+
+
 BIN_ONLY_NOTES = {
     "C·memcpy": "rwir 的 concat、copy、string·slice 编译到此，都是字节拷贝",
     "C·memmove": "重叠拷贝：inplace 写自身、容器内搬移元素",
@@ -212,22 +215,22 @@ BIN_ONLY_NOTES = {
 }
 
 BIN_ONLY = {
-    # C 标准：void *memcpy(void *dest, const void *src, size_t n);
-    # 读写参风格：src 与字节数是读参，dest 是写参。src/dest 都是 8 字节地址。
+
+
     "C·memcpy": ([("src", "[8]uint8"), ("byte_count", "[8]uint8")],
                  [("dest", "[8]uint8")]),
-    # void *memmove(void *dest, const void *src, size_t n);
+
     "C·memmove": ([("src", "[8]uint8"), ("byte_count", "[8]uint8")],
                   [("dest", "[8]uint8")]),
-    # void *memset(void *dest, int value, size_t n);
+
     "C·memset": ([("value", "uint8"), ("byte_count", "[8]uint8")],
                  [("dest", "[8]uint8")]),
-    # int memcmp(const void *left, const void *right, size_t n);
+
     "C·memcmp": ([("left", "[8]uint8"), ("right", "[8]uint8"),
                   ("byte_count", "[8]uint8")],
                  [("order", "[4]uint8")]),
-    # 直接对应 kvspaceResolveOffset，但返回**真实地址**（映射基址 + 值区偏移）：
-    # 相对 key 由帧栈锚点 stack 定位；缺 key 返回 UINT64_MAX 哨兵。
+
+
     "kvspace·resolve": ([("key", "[]uint8"), ("stack", "stack")],
                         [("address", "[8]uint8")]),
     "kvspace·realloc": ([("key", "[]uint8"), ("body_length", "[8]uint8"),
@@ -236,7 +239,7 @@ BIN_ONLY = {
     "kvspace·free": ([("key", "[]uint8")], []),
 }
 
-# 产物分组：每个算子恰好落在一个文件里，漏放或重复放都报错。
+
 FILES = [
     ("runtimec_v9_binir_arithmetic.kv", "加、减、乘、除、最大、最小", ARITHMETIC, []),
     ("runtimec_v9_binir_unary.kv", "绝对值、取反、符号、平方根、指数、对数、幂",
@@ -447,7 +450,7 @@ def main():
         duplicated = sorted({name for name in names if names.count(name) > 1})
         raise SystemExit(f"指令名重复：{duplicated}")
 
-    # opid 是 runtimec 私有编号：从 1 起按产物顺序递增，不跨仓库共享。
+
     records = [{"opid": ordinal, **record} for ordinal, record in enumerate(records, 1)]
     control_ids = {record["name"]: record["opid"] for record in records
                    if record["name"] in {"call", "return", "goto", "branch"}}
@@ -462,7 +465,7 @@ def main():
     id_target.write_text(render_opid_yaml(records))
     print(f"{id_target.name}: {len(records)} 条，opid 1..{len(records)}")
 
-    # opid → 组 handler 的分派表：下标就是 opid，0 号不用。
+
     dispatch = [
         "/*",
         " * 组件：binir/dispatch_table（生成物，勿手改）",

@@ -32,7 +32,7 @@ rwfunc is_pal(*int64 #x) -> (*int64 #r) {
 rwfunc test() -> () {
 
 	r1:int64 = is_pal(121)
-	println(r1)
+	_println(r1)
 	r2:int64 = is_pal(-121)
-	println(r2)
+	_println(r2)
 }

@@ -124,7 +124,7 @@ fn non_empty_map_literal_is_map_new() {
     assert!(out.unwrap().status.success());
     let mut kv = connect(&dir);
     assert_eq!(opcode(&mut kv, "/lib/p·f", 1), "map·new");
-    // `map·new` 读参 0：能力表 `map·new(keyformatter, valuelangtype)` 收的是两个文本，
+    // `map·new` 读参 0：能力表 `map·_new(keyformatter, valuelangtype)` 收的是两个文本，
     // 而 `{1 2 3}` 的元素走**成员写**（`elem -> base·<key>`），不是它的实参。
     assert_eq!(declared(&mut kv, "/lib/p·f", 1), (0, 1));
 }

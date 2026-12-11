@@ -9,7 +9,7 @@ rwir 与 rwfunc 都可以有 lib（`/lib/<pkg>·<name>`、`/lib/<name>`），lib
 把同族 rwir/rwfunc/常量组织在同一 `/lib/<name>` 前缀下，避免 key 冲突、提供寻址命名空间——
 类比 C++ 的 `namespace`、Java 的 `module`/`package`。
 
-- `rwir` 带 lib：`/lib/<pkg>·<op>`（如 `time·now`、`string·len`），签名在 `/lib/<op>`。
+- `rwir` 带 lib：`/lib/<pkg>·<op>`（如 `time·_now`、`string·_len`），签名在 `/lib/<op>`。
 - `rwfunc` 带 lib：`/lib/<pkg>·<name>`（用户函数），签名锚点在 `[0,0]`。
 - `lib` 数据（常量）：`/lib/<name>`（如 `/lib/math·Pi`）。
 
@@ -50,7 +50,7 @@ def rwir 路由头落 `/lib/<op>`，不把签名写进操作数槽。
 
 ## native rwir 声明落入 `/lib` 下的 def rwir
 
-`+`、`==`、`array`、`sqrt`、`print` 等 native builtin 的签名写入
+`+`、`==`、`compactarray·_new`、`_sqrt`、`_print` 等 native builtin 的签名写入
 `/lib/<op>` 的 `def rwir`；runtime 的 rwir_runtimecimpl 仍在 myrwircaps。
 数值多类型算子在内建表中融合为单条（`add` 覆盖 int8…float64），opcode 不带
 精度前缀，输出 kind 由实参决定。
@@ -66,7 +66,7 @@ lib math {
 }
 ```
 
-任意 kvlang 代码以绝对路径访问 `print(/lib/math·Pi)`。裸名赋值（`Pi:float64 = 3.14`，首次写槽须带类型，见 [[函数]]「局部变量必须声明类型」）是 `/vthread` 帧局部变
+任意 kvlang 代码以绝对路径访问 `_print(/lib/math·Pi)`。裸名赋值（`Pi:float64 = 3.14`，首次写槽须带类型，见 [[函数]]「局部变量必须声明类型」）是 `/vthread` 帧局部变
 量、跑完回收，**不**入 `/lib`。so 内核（runtimec2）**不**自举 stdlib；**byteseek 启动时把携带的 stdlib 一并
 layout&run 进 kvspace**，其余宿主也可显式 layout 写入常量。
 

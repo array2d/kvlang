@@ -3,13 +3,13 @@
 //   same: true
 //   shifted: false
 rwfunc test() -> () {
-	time·now() -> t0:int64
+	time·_now() -> t0:int64
 	1000000000 -> one_sec:int64
 	t0 + one_sec -> t1:int64
 	t0 == t0 -> same:bool
-	print("same: ")
-	println(same)
+	_print("same: ")
+	_println(same)
 	t0 == t1 -> shifted:bool
-	print("shifted: ")
-	println(shifted)
+	_print("shifted: ")
+	_println(shifted)
 }

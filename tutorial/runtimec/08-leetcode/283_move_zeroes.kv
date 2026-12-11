@@ -8,7 +8,7 @@
 //   0
 rwfunc move_zeroes() -> () {
 	a:[]int64 = [0, 1, 0, 3, 12]
-	n:int64 = compactarray·numel(a)
+	n:int64 = compactarray·_numel(a)
 	0 -> w:int64
 	0 -> i:int64
 	while (i < n) {
@@ -29,7 +29,7 @@ rwfunc move_zeroes() -> () {
 	0 -> i
 	while (i < n) {
 		a[i] -> v:int64
-		println(v)
+		_println(v)
 		i = i + 1
 	}
 }

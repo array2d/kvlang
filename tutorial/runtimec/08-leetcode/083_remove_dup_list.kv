@@ -37,7 +37,7 @@ rwfunc show(**Node #head) -> () {
 	p:*/lib/Node = *head
 	while (p != None) {
 		(*p)·val -> v:int64
-		println(v)
+		_println(v)
 		(*p)·next -> p
 	}
 }

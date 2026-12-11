@@ -24,9 +24,9 @@ rwfunc tailrec_fact(*int64 #N, *int64 #acc) -> (*int64 #r) {
 
 rwfunc test() -> () {
 	s:int64 = sum_while(100)
-	println("sum =", s)
+	_println("sum =", s)
 	f:int64 = tailrec_fact(10, 1)
-	println("fact =", f)
+	_println("fact =", f)
 	s -> /last_tco_sum
 	/last_tco_fact = f
 }

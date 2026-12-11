@@ -14,6 +14,6 @@ rwfunc shift(*int64 #dx) -> (*Point #p) {
 rwfunc test() -> () {
 	a:Point = {x=1 y=2}
 	shift(10) -> a
-	println(a·x)
-	println(a·y)
+	_println(a·x)
+	_println(a·y)
 }

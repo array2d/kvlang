@@ -7,7 +7,7 @@ rwfunc test() -> () {
 	time/duration·hours(2) -> b:int64
 	time/duration·hours(3) -> c:int64
 	time/duration·equal(a, b) -> eq:bool
-	println(eq)
+	_println(eq)
 	time/duration·equal(a, c) -> neq:bool
-	println(neq)
+	_println(neq)
 }

@@ -9,7 +9,7 @@
 rwfunc reverse_str() -> () {
 	// char 值数组: "hello" → ASCII [104, 101, 108, 108, 111]
 	a:[]int64 = [104, 101, 108, 108, 111]
-	n:int64 = compactarray·numel(a)
+	n:int64 = compactarray·_numel(a)
 	l:int64 = 0
 	n - 1 -> r:int64
 	while (l < r) {
@@ -23,8 +23,8 @@ rwfunc reverse_str() -> () {
 	i:int64 = 0
 	while (i < n) {
 		a[i] -> c:int64
-		string·char("abcdefghijklmnopqrstuvwxyz", c - 97) -> s:char/utf32
-		println(s)
+		string·_char("abcdefghijklmnopqrstuvwxyz", c - 97) -> s:char/utf32
+		_println(s)
 		i = i + 1
 	}
 }

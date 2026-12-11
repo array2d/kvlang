@@ -1,6 +1,6 @@
 //! KVSpace C ABI bindings for layout.
 
-use std::ffi::{CStr, CString};
+use std::ffi::CString;
 use std::os::raw::{c_char, c_int, c_void};
 
 // ── 不透明句柄 ─────────────────────────────────────────────────────────
@@ -12,58 +12,26 @@ pub type Handle = *mut c_void;
 
 extern "C" {
     fn kvspaceConnect(dsn: *const c_char) -> Handle;
-    fn kvspaceClose(h: Handle);
-    /// codec 产出为 frontend malloc 缓冲，调用方以 libc free 释放（无 kvspaceBytesFree）。
-
-    // 新存储 ABI：读走 Resolve + 进程内基址，写走 Realloc + 直写，枚举走 Listlen + List。
-    // 旧 ABI 的 Get/SetValue/Del/ListLen/ListAt/DelTree 已从库里删除，不再声明。
-
-    /// key → 偏移。0 是合法偏移，错误由返回码表达（不用 0/-1 当哨兵）。
+    fn kvspaceClose(handle: Handle);
     fn kvspaceResolveOffset(
-        h: Handle,
+        handle: Handle,
         key: *const c_char,
-        parent_key_anchor: u64,
-        out_value_offset: *mut u64,
-        err: *mut c_char,
-        err_cap: u32,
+        anchor: *const c_void,
+        value_offset: *mut u64,
     ) -> c_int;
-    /// 删除 key 的值并释放 box；空索引连索引节点一起删。
-    fn kvspaceFree(h: Handle, key: *const c_char, err: *mut c_char, err_cap: u32) -> c_int;
-    /// 进程内值区基址。地址 = 基址 + offset；非映射后端（durable）返回 NULL。
-    fn kvspaceXvalueInProcessAddress(h: Handle) -> *mut u8;
-    /// 直接子项数 N 与最长子项名字节数 M；非索引返回 NOT_INDEX，空索引 N=M=0。
-    fn kvspaceListlen(
-        h: Handle,
-        key: *const c_char,
-        out_count: *mut i64,
-        out_max_name_length: *mut u32,
-        err: *mut c_char,
-        err_cap: u32,
-    ) -> c_int;
-    /// 一次取全部直接子项名（NUL 分隔，后端顺序、不排序）。
+    fn kvspaceFree(handle: Handle, key: *const c_char) -> c_int;
+    fn kvspaceXvalueInProcessAddress(handle: Handle) -> *mut u8;
     fn kvspaceList(
-        h: Handle,
+        handle: Handle,
         key: *const c_char,
-        out_names: *mut c_char,
-        out_capacity: u32,
-        out_length: *mut u32,
-        out_count: *mut u32,
-        out_generation: *mut u64,
-        err: *mut c_char,
-        err_cap: u32,
+        names: *mut c_char,
+        capacity: u32,
+        length: *mut u32,
+        count: *mut u32,
+        generation: *mut u64,
     ) -> c_int;
-    fn kvspaceDeltree(h: Handle, key: *const c_char, err: *mut c_char, err_cap: u32) -> c_int;
-    fn kvspaceMkindex(h: Handle, path: *const c_char, err: *mut c_char, err_cap: u32) -> c_int;
-    /// **新 ABI（store-bound）**：构造器直接把 wire 写进 kvspace 的映射，返回指向
-    /// 该映射的指针（借用，生命周期到该 key 下一次 Realloc/Free）；失败返回 NULL。
-    /// 形参里 `handle` 是 kvspace 句柄、`key` 是目标键——**类型与键都在构造期定死**，
-    /// 不再是「先造一串字节、事后再 set」。
-    ///
-    /// 唯一事实源：`kvlangxvalue/kvlangxvalue.h`。旧的 `kvlangXvalueNewScalar`
-    /// 已不存在（改名 `NewT`）；其余七个的旧形态是
-    /// `(…, langtype, out, out_len) -> int`，新形态是
-    /// `(handle, key, …, langtype) -> uint8_t*`。**个数与语义都变了**——动态链接期
-    /// 不报错，跑到才 UB，所以这里必须与头逐字对齐。
+    fn kvspaceDeltree(handle: Handle, key: *const c_char) -> c_int;
+    fn kvspaceMkindex(handle: Handle, key: *const c_char) -> c_int;
     fn kvlangXvalueNewT(
         handle: *mut c_void,
         key: *const c_char,
@@ -187,18 +155,12 @@ pub fn xh_body_slice(data: &[u8]) -> &[u8] {
 
 // ── 内部助手 ─────────────────────────────────────────────────────────
 
-fn err_ret(buf: &mut [c_char; 256], ret: c_int) -> Result<(), String> {
-    if ret == 0 {
+fn storage_status(operation: &str, key: &str, status: c_int) -> Result<(), String> {
+    if status == 0 {
         return Ok(());
     }
-    let msg = unsafe { CStr::from_ptr(buf.as_ptr()) }
-        .to_string_lossy()
-        .into_owned();
-    Err(if msg.is_empty() {
-        "kvspace: error".to_string()
-    } else {
-        msg
-    })
+    let error = std::io::Error::from_raw_os_error(-status);
+    Err(format!("kvspace {operation} {key:?}: {error}"))
 }
 
 /// store-bound 构造器的统一出口：调一次 C 构造器，拿回**映射内的 wire 指针**，
@@ -304,32 +266,16 @@ impl Kv {
     /// 「攒一批 (key, lt, Vec<u8>) 再一次写」的批写模型。留一个 `set` 的壳去承接
     /// 旧的三元组，就是让旧模型借尸还魂（p5）。
     pub fn del(&mut self, key: &str) -> Result<(), String> {
-        let ck = CString::new(key).expect("no NUL in key");
-        let mut err: [c_char; 256] = [0; 256];
-        let ret = unsafe { kvspaceFree(self.h, ck.as_ptr(), err.as_mut_ptr(), err.len() as u32) };
-        if ret == 0 || ret == -2 {
+        let name = CString::new(key).expect("no NUL in key");
+        let status = unsafe { kvspaceFree(self.h, name.as_ptr()) };
+        if std::io::Error::from_raw_os_error(-status).kind() == std::io::ErrorKind::NotFound {
             return Ok(());
         }
-        err_ret(&mut err, ret)
+        storage_status("free", key, status)
     }
 
-    /// 单点读：resolve 拿 offset，再从进程内基址拷出整条 wire（自持）。
-    /// 不存在 / 后端非映射 → 空字节（调用方按「没有这个值」处理）。
-    /// 就地改 body 里的一个 u16（小端）。`offset` 是 body 内偏移。
-    ///
-    /// 这是**测试专用**的「模拟畸形值」入口：新 ABI 下没有 `Kv::set` 可以塞任意字节，
-    /// 而有些测试要验「槽被外部改成不一致」时的行为。走 resolve 拿映射地址直接改，
-    /// 不重写 head——改的就是 wire 本体。
     pub fn patch_body_u16(&mut self, key: &str, offset: usize, v: u16) -> Result<(), String> {
-        let c = CString::new(key).expect("no NUL in key");
-        let mut off: u64 = 0;
-        let mut err: [c_char; 256] = [0; 256];
-        let ret = unsafe {
-            kvspaceResolveOffset(self.h, c.as_ptr(), 0, &mut off, err.as_mut_ptr(), err.len() as u32)
-        };
-        if ret != 0 {
-            return err_ret(&mut err, ret);
-        }
+        let off = self.resolve_value_offset(key)?;
         let base = unsafe { kvspaceXvalueInProcessAddress(self.h) };
         if base.is_null() {
             return Err(format!("{key}: backend has no in-process address space"));
@@ -342,22 +288,9 @@ impl Kv {
     }
 
     pub fn get_one(&mut self, key: &str) -> Vec<u8> {
-        let c = CString::new(key).expect("no NUL in key");
-        let mut off: u64 = 0;
-        let mut err: [c_char; 256] = [0; 256];
-        let ret = unsafe {
-            kvspaceResolveOffset(
-                self.h,
-                c.as_ptr(),
-                0,
-                &mut off,
-                err.as_mut_ptr(),
-                err.len() as u32,
-            )
-        };
-        if ret != 0 {
+        let Ok(off) = self.resolve_value_offset(key) else {
             return Vec::new();
-        }
+        };
         let base = unsafe { kvspaceXvalueInProcessAddress(self.h) };
         if base.is_null() {
             return Vec::new();
@@ -387,67 +320,56 @@ impl Kv {
     /// 已无对应语义：新 ABI 的 List 只列物理直接子项，不展开 extindex、不解析 Ptr。
     /// 参数保留是为了不动调用点签名，实现忽略它们。
     pub fn list(&mut self, prefix: &str, _expand_ext: bool, _resolve: bool) -> Vec<String> {
-        let c = CString::new(prefix).expect("no NUL in prefix");
-        let mut count: i64 = 0;
-        let mut max_name: u32 = 0;
-        let mut err: [c_char; 256] = [0; 256];
-        let ret = unsafe {
-            kvspaceListlen(
-                self.h,
-                c.as_ptr(),
-                &mut count,
-                &mut max_name,
-                err.as_mut_ptr(),
-                err.len() as u32,
-            )
-        };
-        if ret != 0 || count <= 0 {
-            return Vec::new();
+        let name = CString::new(prefix).expect("no NUL in key");
+        let mut names: Vec<u8> = Vec::new();
+        loop {
+            let mut length = 0;
+            let status = unsafe {
+                kvspaceList(
+                    self.h,
+                    name.as_ptr(),
+                    names.as_mut_ptr().cast(),
+                    names.len() as u32,
+                    &mut length,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                )
+            };
+            if length as usize > names.len() {
+                names.resize(length as usize, 0);
+                continue;
+            }
+            if status != 0 {
+                return Vec::new();
+            }
+            return names[..length as usize]
+                .split(|&byte| byte == 0)
+                .filter(|name| !name.is_empty())
+                .map(|name| String::from_utf8_lossy(name).into_owned())
+                .collect();
         }
-        // listlen 给出的 N 和 M 就是为了这一次分配：N*(M+1) 必然装得下全部名字。
-        let cap = (count as usize).saturating_mul(max_name as usize + 1);
-        if cap == 0 {
-            return Vec::new();
-        }
-        let mut buf = vec![0u8; cap];
-        let mut length: u32 = 0;
-        let mut listed: u32 = 0;
-        let mut generation: u64 = 0;
-        let ret = unsafe {
-            kvspaceList(
-                self.h,
-                c.as_ptr(),
-                buf.as_mut_ptr() as *mut c_char,
-                cap as u32,
-                &mut length,
-                &mut listed,
-                &mut generation,
-                err.as_mut_ptr(),
-                err.len() as u32,
-            )
-        };
-        if ret != 0 {
-            return Vec::new();
-        }
-        buf[..length as usize]
-            .split(|&b| b == 0)
-            .filter(|s| !s.is_empty())
-            .map(|s| String::from_utf8_lossy(s).into_owned())
-            .collect()
     }
 
     pub fn del_tree(&mut self, prefix: &str) -> Result<(), String> {
-        let c = CString::new(prefix).expect("no NUL");
-        let mut err: [c_char; 256] = [0; 256];
-        let ret = unsafe { kvspaceDeltree(self.h, c.as_ptr(), err.as_mut_ptr(), err.len() as u32) };
-        err_ret(&mut err, ret)
+        let name = CString::new(prefix).expect("no NUL in key");
+        let status = unsafe { kvspaceDeltree(self.h, name.as_ptr()) };
+        storage_status("deltree", prefix, status)
     }
 
     pub fn mkindex(&mut self, path: &str) -> Result<(), String> {
-        let c = CString::new(path).expect("no NUL");
-        let mut err: [c_char; 256] = [0; 256];
-        let ret = unsafe { kvspaceMkindex(self.h, c.as_ptr(), err.as_mut_ptr(), err.len() as u32) };
-        err_ret(&mut err, ret)
+        let name = CString::new(path).expect("no NUL in key");
+        let status = unsafe { kvspaceMkindex(self.h, name.as_ptr()) };
+        storage_status("mkindex", path, status)
+    }
+
+    fn resolve_value_offset(&self, key: &str) -> Result<u64, String> {
+        let name = CString::new(key).expect("no NUL in key");
+        let mut value_offset = 0;
+        let status = unsafe {
+            kvspaceResolveOffset(self.h, name.as_ptr(), std::ptr::null(), &mut value_offset)
+        };
+        storage_status("resolve", key, status)?;
+        Ok(value_offset)
     }
 }
 

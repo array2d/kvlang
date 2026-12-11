@@ -26,7 +26,7 @@ rwfunc is_power(*int64 #n) -> (*int64 #r) {
 rwfunc test() -> () {
 
 	is_power(16) -> r1:int64
-	println(r1)
+	_println(r1)
 	r2:int64 = is_power(18)
-	println(r2)
+	_println(r2)
 }

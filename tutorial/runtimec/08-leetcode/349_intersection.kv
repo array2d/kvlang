@@ -4,9 +4,9 @@
 //   2
 rwfunc intersection() -> () {
 	a:[]int64 = [1, 2, 2, 1]
-	compactarray·numel(a) -> na:int64
+	compactarray·_numel(a) -> na:int64
 	b:[]int64 = [2, 2]
-	nb:int64 = compactarray·numel(b)
+	nb:int64 = compactarray·_numel(b)
 	[0, 0] -> r:[]int64
 	idx:int64 = 0
 	count:int64 = 0
@@ -36,7 +36,7 @@ rwfunc intersection() -> () {
 		i = i + 1
 	}
 	r[0] -> v:int64
-	println(v)
+	_println(v)
 }
 
 rwfunc test() -> () {

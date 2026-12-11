@@ -8,7 +8,7 @@
 //   6
 rwfunc product() -> () {
 	a:[]int64 = [1, 2, 3, 4]
-	compactarray·numel(a) -> n:int64
+	compactarray·_numel(a) -> n:int64
 	prefix:int64 = 1
 	suffix:int64 = 1
 	// build prefix products into result
@@ -36,7 +36,7 @@ rwfunc product() -> () {
 	k:int64 = 0
 	while (k < n) {
 		result[k] -> v:int64
-		println(v)
+		_println(v)
 		k = k + 1
 	}
 }

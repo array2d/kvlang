@@ -14,8 +14,8 @@ rwfunc test() -> () {
 	time/duration·hours(1) -> h1:int64
 	time/duration·hours(3) -> h3:int64
 	extremes(h1, h3) -> (mx:int64, mn:int64)
-	print("max: ")
-	println(mx)
-	print("min: ")
-	println(mn)
+	_print("max: ")
+	_println(mx)
+	_print("min: ")
+	_println(mn)
 }

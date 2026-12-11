@@ -122,7 +122,7 @@ fn assert_counts_match(kv: &mut Kv, dir: &str, tag: &str) {
     }
 }
 
-/// 验收：`struct·new(path, k1, v1, k2, v2)` 是 1 + 2×字段数 个读参，
+/// 验收：`struct·_new(path, k1, v1, k2, v2)` 是 1 + 2×字段数 个读参，
 /// 两个字段就是 5 个。声明 5 个就必须落 5 个读槽。
 #[test]
 fn struct_literal_with_two_fields_writes_every_argument_slot() {
@@ -147,7 +147,7 @@ fn struct_literal_with_six_fields_writes_every_argument_slot() {
     assert_eq!(count_slots(&mut kv, "/lib/p·g", 1), (13, 1));
 }
 
-/// 验收：`map·new(v0, v1)` 是 2 个读参、2 个槽（这条本来就是对的，防回归）。
+/// 验收：`map·_new(v0, v1)` 是 2 个读参、2 个槽（这条本来就是对的，防回归）。
 #[test]
 fn map_new_stays_two_reads_two_slots() {
     let (_dir, mut kv) = compile(
@@ -183,7 +183,7 @@ fn the_check_detects_a_mismatch_when_one_is_introduced() {
 
 /// 全语料普查：tutorial 每个 .kv 单独一个 store，每条指令的声明数都必须等于实际槽数。
 ///
-/// 必须先把 runtime-c 跑起来发布 `/‥isa`（`byteseek -c 'print("boot")'`）——
+/// 必须先把 runtime-c 跑起来发布 `/‥isa`（`byteseek -c '_print("boot")'`）——
 /// layout 校验算子名要有这份能力表，否则 tutorial 里的 `println` 之类一律被判未定义。
 /// 这与 `tutorial/test.py` 的 `_run_case` 一致。
 ///
@@ -258,7 +258,7 @@ fn every_tutorial_instruction_has_matching_slot_counts() {
     {
         let probe_db = format!("shm://{}", root.join("bootprobe").display());
         let probe = Command::new(&runtime)
-            .args(["-c", "print(\"boot\")"])
+            .args(["-c", "_print(\"boot\")"])
             .env("KVSPACE", &probe_db)
             .current_dir(&repo)
             .output()
@@ -280,7 +280,7 @@ fn every_tutorial_instruction_has_matching_slot_counts() {
     for (index, file) in files.iter().enumerate() {
         let db = format!("shm://{}", root.join(format!("case{index}")).display());
         let boot = Command::new(&runtime)
-            .args(["-c", "print(\"boot\")"])
+            .args(["-c", "_print(\"boot\")"])
             .env("KVSPACE", &db)
             .current_dir(&repo)
             .output()

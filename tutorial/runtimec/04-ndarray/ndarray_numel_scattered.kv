@@ -8,6 +8,6 @@
 rwfunc test() -> () {
 	a:[]int64 = [1, 2, 3]
 	b:'[int64]'int64 = scatterarray·newscatter(a)
-	compactarray·numel(b) -> n:int64
-	println(n)
+	compactarray·_numel(b) -> n:int64
+	_println(n)
 }

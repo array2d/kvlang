@@ -4,23 +4,23 @@
 
 lib time {
 	rwfunc since(*int64 #t) -> (*int64 #dur) {
-		time·now() - *t -> *dur
+		time·_now() - *t -> *dur
 	}
 	rwfunc until(*int64 #t) -> (*int64 #dur) {
-		*t - time·now() -> *dur
+		*t - time·_now() -> *dur
 	}
 	rwfunc equal(*int64 #a, *int64 #b) -> (*bool #r) {
 		*a == *b -> *r
 	}
 	rwfunc elapsed_ns(*int64 #t) -> (*int64 #ns) {
-		time·now() - *t -> *ns
+		time·_now() - *t -> *ns
 	}
 	rwfunc elapsed_ms(*int64 #t) -> (*int64 #ms) {
-		time·now() - *t -> ns:int64
+		time·_now() - *t -> ns:int64
 		ns ÷ 1000000 -> *ms
 	}
 	rwfunc elapsed_s(*int64 #t) -> (*int64 #s) {
-		time·now() - *t -> ns:int64
+		time·_now() - *t -> ns:int64
 		ns ÷ 1000000000 -> *s
 	}
 	rwfunc max(*int64 #a, *int64 #b) -> (*int64 #r) {

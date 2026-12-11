@@ -133,9 +133,9 @@ pub fn print_line(eng: &Engine, pc: &str) -> KvResult {
     let mut it = params.split('\n');
     let opcode = it.next().unwrap_or("");
     let (sep, rawnl, cerr) = match opcode {
-        "print" => ("", 1, 0),
-        "println" => (" ", 0, 0),
-        "cerr" => (" ", 0, 1),
+        "_print" => ("", 1, 0),
+        "_println" => (" ", 0, 0),
+        "_cerr" => (" ", 0, 1),
         _ => return Ok(()),
     };
     let mut line = String::new();

@@ -5,8 +5,8 @@
 
 rwfunc test() -> () {
 	h1:bool = /missing_key != None
-	println("has missing:", h1)
+	_println("has missing:", h1)
 	"hello" -> /exists_key
 	h2:bool = /exists_key != None
-	println("has existing:", h2)
+	_println("has existing:", h2)
 }

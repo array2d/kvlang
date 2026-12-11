@@ -4,13 +4,13 @@
 //   4
 rwfunc rob() -> () {
 	[1, 2, 3, 1] -> a:[]int64
-	n:int64 = compactarray·numel(a)
+	n:int64 = compactarray·_numel(a)
 	one:bool = n == 1
 	n == 2 -> two:bool
 
 	if (one) {
 		ans:int64 = a[0]
-		println(ans)
+		_println(ans)
 	} else {
 		p1:int64 = a[0]
 		a[1] -> p2:int64
@@ -36,7 +36,7 @@ rwfunc rob() -> () {
 			p2 = tmp
 			i = i + 1
 		}
-		println(p2)
+		_println(p2)
 	}
 }
 

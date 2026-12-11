@@ -24,7 +24,7 @@ lib networld/edit {
 		"" -> *view
 		*total = 0
 		if (*sz >= 0) {
-			networld/fs·isutf8(*p) -> u8ok:bool
+			networld/fs·_isutf8(*p) -> u8ok:bool
 			if (u8ok == false) {
 				*total = -2
 			} else {
@@ -39,13 +39,13 @@ lib networld/edit {
 				if (*lines > 0 && lo + *lines - 1 < *total) { hi = lo + *lines - 1 }
 				i:int64 = lo
 				while (i <= hi) {
-					kvspace·listat(parts, i - 1) -> kk:char/utf8
+					kvspace·_listat(parts, i - 1) -> kk:char/utf8
 					parts·*kk -> ln:[]char/utf32
-					string·formatint(i, 10) -> no:char/utf32
-					string·concat(*view, no) -> *view
-					string·concat(*view, ": ") -> *view
-					string·concat(*view, ln) -> *view
-					string·concat(*view, "\n") -> *view
+					string·_formatint(i, 10) -> no:char/utf32
+					string·_concat(*view, no) -> *view
+					string·_concat(*view, ": ") -> *view
+					string·_concat(*view, ln) -> *view
+					string·_concat(*view, "\n") -> *view
 					i + 1 -> i
 				}
 			}
@@ -57,13 +57,13 @@ lib networld/edit {
 	//   4 写失败 / 5 回读不一致 / 0 成功；失败时 p 保持原样（不留半截文件）。
 	rwfunc commit(*[]char/utf32 #p, *[]char/utf32 #t) -> (*int64 #code) {
 		*code = 4
-		string·concat(*p, ".tmp") -> tp:[]char/utf32
+		string·_concat(*p, ".tmp") -> tp:[]char/utf32
 		networld/fs·writetext(tp, *t) -> wn:int64
 		if (wn >= 0) {
-			networld/fs·rename(tp, *p) -> rc:int64
+			networld/fs·_rename(tp, *p) -> rc:int64
 			if (rc == 0) {
 				networld/fs·readtext(*p) -> (back:[]char/utf32, _)
-				if (string·cmp(back, *t) == 0) { *code = 0 } else { *code = 5 }
+				if (string·_cmp(back, *t) == 0) { *code = 0 } else { *code = 5 }
 			}
 		}
 	}
@@ -73,7 +73,7 @@ lib networld/edit {
 	rwfunc write(*[]char/utf32 #p, *[]char/utf32 #t) -> (*int64 #n, *int64 #code) {
 		*n = 0
 		networld/edit·commit(*p, *t) -> *code
-		if (*code == 0) { string·len(*t) -> *n }
+		if (*code == 0) { string·_len(*t) -> *n }
 	}
 
 	// replace(p, old, new, dry) -> (done, hit, code)：单处精确替换。
@@ -82,7 +82,7 @@ lib networld/edit {
 	               *int64 #dry) -> (*int64 #done, *int64 #hit, *int64 #code) {
 		*done = 0
 		*hit = 0
-		networld/fs·isutf8(*p) -> u8ok:bool
+		networld/fs·_isutf8(*p) -> u8ok:bool
 		if (u8ok == false) {
 			*code = 7
 		} else {
@@ -117,11 +117,11 @@ lib networld/edit {
 	rwfunc multi(*[]char/utf32 #p, *'[int64]'[]char/utf32 #olds,
 	             *'[int64]'[]char/utf32 #news, *int64 #dry) -> (
 	             *int64 #done, *int64 #bad, *int64 #code) {
-		kvspace·listlen(*olds) -> cnt:int64
-		kvspace·listlen(*news) -> m:int64
+		kvspace·_listlen(*olds) -> cnt:int64
+		kvspace·_listlen(*news) -> m:int64
 		*done = 0
 		*bad = -1
-		networld/fs·isutf8(*p) -> u8ok:bool
+		networld/fs·_isutf8(*p) -> u8ok:bool
 		if (u8ok == false) {
 			*code = 7
 		} else {
@@ -135,8 +135,8 @@ lib networld/edit {
 				*code = 0
 				i:int64 = 0
 				while (i < cnt) {
-					kvspace·listat(*olds, i) -> ko:char/utf8
-					kvspace·listat(*news, i) -> kn:char/utf8
+					kvspace·_listat(*olds, i) -> ko:char/utf8
+					kvspace·_listat(*news, i) -> kn:char/utf8
 					(*olds)·*ko -> o:[]char/utf32
 					(*news)·*kn -> w:[]char/utf32
 					string·count(t, o) -> c:int64

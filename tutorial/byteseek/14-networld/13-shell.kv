@@ -5,9 +5,9 @@
 //   exec= 3 ok warn
 rwfunc test() -> () {
 	networld/shell·run("echo hello shell") -> o:[]char/utf32
-	println("out=", o)
+	_println("out=", o)
 	networld/shell·run("x=42; echo $x") -> v:[]char/utf32
-	println("vars=", v)
+	_println("vars=", v)
 	networld/shell·exec("printf ok; printf warn >&2; exit 3") -> (c:uint8, eo:[]char/utf32, ee:[]char/utf32)
-	println("exec=", c, eo, ee)
+	_println("exec=", c, eo, ee)
 }

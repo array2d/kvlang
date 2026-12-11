@@ -159,7 +159,7 @@ fn untyped_value_copy_parameter_is_rejected() {
 /// 省略 `#name` 合法：参数定义键不存名字，所以省略不是「缺一半」，是完整形态。
 #[test]
 fn unnamed_parameters_are_accepted() {
-    assert_ok("unnamed-param", "rwir op(*int64) -> (*int64)\n");
+    assert_ok("unnamed-param", "rwir _op(*int64) -> (*int64)\n");
 }
 
 /// `#` 的终止符是**分隔符集合**，不是只认空格：`#n,` 的逗号必须留在注释之外，
@@ -187,7 +187,7 @@ fn inplace_after_the_name_is_rejected() {
 fn dereferencing_value_copy_parameter_is_rejected() {
     assert_err(
         "deref-value-copy",
-        "rwfunc f(int64 #a) -> () {\n\tsub(*a) -> x\n}\n",
+        "rwfunc f(int64 #a) -> () {\n\t_sub(*a) -> x\n}\n",
         "值复制参数不可解引用",
     );
 }
@@ -242,7 +242,7 @@ fn parenthesized_union_pointer_is_allowed() {
     // 括号包住的并集仍是**一个**类型表达式，`*` 作用于它整体，而不是逐成员各加一个 `*`。
     assert_ok(
         "union-paren",
-        "rwir f(*(int64|float64) #x) -> (*int64 #r)\n",
+        "rwir _f(*(int64|float64) #x) -> (*int64 #r)\n",
     );
 }
 

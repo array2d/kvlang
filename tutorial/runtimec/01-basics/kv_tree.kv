@@ -13,26 +13,26 @@ rwfunc has_field(*[]char/utf32 #path, *[]char/utf32 #key) -> (*bool #ok) {
 
 // 列出 prefix 下的子键并计数（成员数查 memindex，非 ndarray 形状）
 rwfunc count_children(*[]char/utf32 #prefix) -> (*int64 #n) {
-	kvspace·listlen(*prefix) -> *n
+	kvspace·_listlen(*prefix) -> *n
 }
 
 rwfunc test() -> () {
 	/tmp/kvt:'int64'int64 = {}
 	42 -> /tmp/kvt·data
 	/tmp/kvt·data -> v:int64
-	println("v=", v)
+	_println("v=", v)
 	has_field("/tmp/kvt", "data") -> h:bool
-	println("has_data=", h)
+	_println("has_data=", h)
 	"/tmp/kvt"·*"data" -> x
-	println("x=", x)
-	kvspace·mkindex("/tmp/kvt/")
+	_println("x=", x)
+	kvspace·_mkindex("/tmp/kvt/")
 	1 -> /tmp/kvt/a
 	2 -> /tmp/kvt/b
 	count_children("/tmp/kvt/") -> n:int64
-	println("n=", n)
-	compactarray·numel([10,20,30]) -> m:int64
-	compactarray·dim([10,20,30]) -> d:int64
-	println("numel=", m, "dim=", d)
+	_println("n=", n)
+	compactarray·_numel([10,20,30]) -> m:int64
+	compactarray·_dim([10,20,30]) -> d:int64
+	_println("numel=", m, "dim=", d)
 	compactarray·shape([10,20,30]) -> s:[]int64
-	println("shape0=", s[0])
+	_println("shape0=", s[0])
 }

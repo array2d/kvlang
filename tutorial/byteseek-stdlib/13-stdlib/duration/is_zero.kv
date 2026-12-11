@@ -5,8 +5,8 @@
 rwfunc test() -> () {
 	time/duration·nanos(0) -> z:int64
 	time/duration·is_zero(z) -> r:bool
-	println(r)
+	_println(r)
 	time/duration·seconds(1) -> one:int64
 	time/duration·is_zero(one) -> r2:bool
-	println(r2)
+	_println(r2)
 }

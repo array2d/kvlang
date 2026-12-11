@@ -3,13 +3,13 @@
 //   since >= 0: true
 // 自 t0 至今经过的纳秒数非负
 rwfunc since_nonneg(*int64 #t0) -> (*bool #ok) {
-	time·now() - *t0 -> ns:int64
+	time·_now() - *t0 -> ns:int64
 	ns >= 0 -> *ok
 }
 
 rwfunc test() -> () {
-	time·now() -> t0:int64
+	time·_now() -> t0:int64
 	since_nonneg(t0) -> ok:bool
-	print("since >= 0: ")
-	println(ok)
+	_print("since >= 0: ")
+	_println(ok)
 }

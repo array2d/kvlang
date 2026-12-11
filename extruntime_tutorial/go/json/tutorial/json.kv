@@ -35,18 +35,18 @@ rwfunc test() -> () {
 	a:[]int64 = [10, 20, 30]
 	[10, 20, 30] -> /data·cont
 	scatterarray·newscatter(a) -> /data·scat
-	json·to(/data) -> j
-	println("j =", j)
-	json·from(j) -> /data2
-	println("name =", /data2·name)
-	println("c =", /data2·grp·c)
-	println("cont =", /data2·cont·[0], /data2·cont·[1], /data2·cont·[2])
-	println("scat =", /data2·scat·[0], /data2·scat·[1], /data2·scat·[2])
-	compactarray·numel(/data2·cont) -> n1:int64
-	compactarray·numel(/data2·scat) -> n2:int64
-	println("len =", n1, n2)
-	println("level2 =", /data2·nested·level1·level2)
-	println("count =", /data2·nested·level1·count)
-	println("flags =", /data2·nested·level1·flags·[0], /data2·nested·level1·flags·[1], /data2·nested·level1·flags·[2])
-	println("list =", /data2·nested·list·[0], /data2·nested·list·[1], /data2·nested·list·[2])
+	json·_to(/data) -> j
+	_println("j =", j)
+	json·_from(j) -> /data2
+	_println("name =", /data2·name)
+	_println("c =", /data2·grp·c)
+	_println("cont =", /data2·cont·[0], /data2·cont·[1], /data2·cont·[2])
+	_println("scat =", /data2·scat·[0], /data2·scat·[1], /data2·scat·[2])
+	compactarray·_numel(/data2·cont) -> n1:int64
+	compactarray·_numel(/data2·scat) -> n2:int64
+	_println("len =", n1, n2)
+	_println("level2 =", /data2·nested·level1·level2)
+	_println("count =", /data2·nested·level1·count)
+	_println("flags =", /data2·nested·level1·flags·[0], /data2·nested·level1·flags·[1], /data2·nested·level1·flags·[2])
+	_println("list =", /data2·nested·list·[0], /data2·nested·list·[1], /data2·nested·list·[2])
 }

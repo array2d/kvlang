@@ -17,10 +17,7 @@
 static uint8_t *runtimec_vthread_resolve_body(void *kvspace_handle,
                                               const char *key) {
     uint64_t value_offset = 0U;
-    char error[RUNTIMEC_VTHREAD_STATUS_LENGTH];
-    error[0] = '\0';
-    if (kvspaceResolveOffset(kvspace_handle, key, 0, &value_offset, error,
-                             (uint32_t)sizeof(error)) != 0) {
+    if (kvspaceResolveOffset(kvspace_handle, key, NULL, &value_offset) != KVSPACE_OK) {
         abort();
     }
     uint8_t *body = kvspaceXvalueInProcessAddress(kvspace_handle) +

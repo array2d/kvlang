@@ -1,6 +1,4 @@
-//! 所有符号的权威双向查找表（对齐 symbol/symbol.go）。禁止其他模块 hardcode 符号字符串。
 
-// ── 显示用字符串常量 ─────────────────────────────────────────────────
 
 pub const ARROW_RIGHT: &str = " -> ";
 pub const ARROW_EQ: &str = " = ";
@@ -9,7 +7,7 @@ pub const ARROW_EQ: &str = " = ";
 pub struct Entry {
     pub word: &'static str,
     pub glyphs: &'static [&'static str],
-    pub precedence: i32, // 0 = 非中缀
+    pub precedence: i32,
     pub arith: bool,
     pub cmp: bool,
     pub unary: bool,
@@ -28,10 +26,8 @@ impl Default for Entry {
     }
 }
 
-// ── 符号表（word 唯一主键） ──────────────────────────────────────────
 
 static ENTRIES: &[Entry] = &[
-    // 分组符
     Entry {
         word: "lparen",
         glyphs: &["("],
@@ -112,7 +108,6 @@ static ENTRIES: &[Entry] = &[
         cmp: false,
         unary: false,
     },
-    // 箭头 / 赋值（= 兼作 copy opcode）
     Entry {
         word: "assign",
         glyphs: &["->", "="],
@@ -121,7 +116,6 @@ static ENTRIES: &[Entry] = &[
         cmp: false,
         unary: false,
     },
-    // 算术
     Entry {
         word: "add",
         glyphs: &["+"],
@@ -144,7 +138,7 @@ static ENTRIES: &[Entry] = &[
         precedence: 0,
         arith: false,
         cmp: false,
-        unary: true, // 表达式前缀位置 = 解引用（类型位置仍是 ref 标注，由 parse_type 剥离）
+        unary: true,
     },
     Entry {
         word: "mul",
@@ -170,7 +164,6 @@ static ENTRIES: &[Entry] = &[
         cmp: false,
         unary: false,
     },
-    // 比较
     Entry {
         word: "eq",
         glyphs: &["=="],
@@ -219,7 +212,6 @@ static ENTRIES: &[Entry] = &[
         cmp: true,
         unary: false,
     },
-    // 逻辑
     Entry {
         word: "and",
         glyphs: &["&&"],
@@ -244,7 +236,6 @@ static ENTRIES: &[Entry] = &[
         cmp: true,
         unary: true,
     },
-    // 数学符号
     Entry {
         word: "sqrt",
         glyphs: &["√"],
@@ -253,7 +244,6 @@ static ENTRIES: &[Entry] = &[
         cmp: false,
         unary: true,
     },
-    // 位运算
     Entry {
         word: "bitand",
         glyphs: &["&"],
@@ -296,9 +286,7 @@ static ENTRIES: &[Entry] = &[
     },
 ];
 
-// ── 查询 ─────────────────────────────────────────────────────────────
 
-/// 按 glyph 查 Entry（未命中返回零值）。
 pub fn lookup(glyph: &str) -> Entry {
     for e in ENTRIES {
         if e.glyphs.contains(&glyph) {
@@ -308,7 +296,6 @@ pub fn lookup(glyph: &str) -> Entry {
     Entry::default()
 }
 
-/// 按 word 查 Entry（未命中返回零值）。
 pub fn by_word(word: &str) -> Entry {
     for e in ENTRIES {
         if e.word == word {
@@ -322,7 +309,6 @@ fn is_ascii(s: &str) -> bool {
     s.bytes().all(|b| b < 128)
 }
 
-// Cache operator tables once per process via `OnceLock` instead of rebuilding `Vec<String>` per token.
 
 pub fn scanner_two_char_ops() -> &'static [String] {
     static T: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
@@ -360,22 +346,6 @@ pub fn unicode_ops() -> &'static [String] {
     })
 }
 
-/// **字形 → 语义 rwir 名的唯一映射**。写盘与崩溃恢复分析各调用它一次。
-///
-/// 源码里 `a + b`、`a = b`、`br(...)` 的 `op` 存的是**字形**（parser 直接取
-/// `self.advance().value`），而 `runtimec_rwircap.kv` 是唯一能力清单、按语义名
-/// 登记（`add`、`copy`、`branch`）。两处要的是同一个名字，所以映射只有这一份——
-/// 再加一张 alias 表就是把「一份真相」拆成两份（那正是被删掉的东西）。
-///
-/// 三层顺序不能颠倒：
-///   1. `lookup` 覆盖中缀/一元字形（`+`→`add`、`==`→`eq`、`≤`→`le`…），表里 `word`
-///      恰好就是能力表中的名字，所以查表就是权威映射；
-///   2. 两个字形不在表里但能力表要求语义名：`=`→`copy`（`flat()` 对叶/成员读统一
-///      返回 `=`）、`br`→`branch`（layout 内部合成）；
-///   3. 其余（`goto`、`compactarray·new`、扩展 rwir 名）本身已是语义名，原样保留。
-///
-/// **不改 `flat()` 的返回值**：那里要用于显示与回写源码，语义名会把「一条指令的
-/// 规范形态」和「用户写法」混在一起。需要语义名的地方显式调本函数。
 pub fn semantic_rwir_name(op: &str) -> String {
     match op {
         "=" => "copy".to_string(),
@@ -389,4 +359,22 @@ pub fn semantic_rwir_name(op: &str) -> String {
             }
         }
     }
+}
+
+pub fn rwir_instruction_basename(name: &str) -> &str {
+    name.rsplit(['·', '/']).next().unwrap()
+}
+
+pub fn rwir_instruction_has_prefix(name: &str) -> bool {
+    rwir_instruction_basename(name).starts_with('_')
+}
+
+pub fn rwir_instruction_prefixed_name(name: &str) -> String {
+    let basename = rwir_instruction_basename(name);
+    format!("{}_{}", &name[..name.len() - basename.len()], basename)
+}
+
+pub fn rwir_instruction_unprefixed_name(name: &str) -> Option<String> {
+    let basename = rwir_instruction_basename(name);
+    Some(format!("{}{}", &name[..name.len() - basename.len()], basename.strip_prefix('_')?))
 }

@@ -15,15 +15,15 @@ rwfunc fizzbuzz(*int64 #n) -> () {
 		d3 && d5 -> fb:bool
 
 		if (fb) {
-			println("FizzBuzz")
+			_println("FizzBuzz")
 		} else {
 			if (d3) {
-				println("Fizz")
+				_println("Fizz")
 			} else {
 				if (d5) {
-					println("Buzz")
+					_println("Buzz")
 				} else {
-					println(i)
+					_println(i)
 				}
 			}
 		}

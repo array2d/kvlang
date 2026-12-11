@@ -3,7 +3,7 @@
 
 // 列出 prefix 下的子键并计数
 rwfunc count_children(*[]char/utf32 #prefix) -> (*int64 #n) {
-	kvspace·listlen(*prefix) -> *n
+	kvspace·_listlen(*prefix) -> *n
 }
 
 // `kvspace·mkindex` 只有一个读参：capacity 是存储分配属性，不是语言签名的一部分。
@@ -20,10 +20,10 @@ rwfunc count_children(*[]char/utf32 #prefix) -> (*int64 #n) {
 // runtimec/specification/kvspace-family.md（「多传一个读参 ⇒ prepare_call 的
 // arity 校验直接拒绝，不是静默忽略」）。
 rwfunc test() -> () {
-	kvspace·mkindex("/tmp/kvtc/")
+	kvspace·_mkindex("/tmp/kvtc/")
 	1 -> /tmp/kvtc/a
 	2 -> /tmp/kvtc/bb
 	3 -> /tmp/kvtc/ccc
 	count_children("/tmp/kvtc/") -> n:int64
-	println("n=", n)
+	_println("n=", n)
 }

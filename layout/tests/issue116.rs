@@ -227,7 +227,7 @@ fn assert_single_plane(kv: &mut Kv, fn_: &str) {
 /// 跳转目标的表示**两族不同**，判据必须分开：
 ///   - `goto` 只写一个目标，落成 `int64` 的 irseq；
 ///   - `branch` 写作 `读条件 + 两个目标名`，两个目标是 `‥labels/` 的**名字**（`rwir` 槽），
-///     不是 irseq——能力表 `rwir branch(bool #condition, int32 #taken_s0, int32 #not_taken_s0)`
+///     不是 irseq——能力表 `rwir _branch(bool #condition, int32 #taken_s0, int32 #not_taken_s0)`
 ///     的 s0 是编译期对齐用的指令序号，盘上记的是名字，由 `‥labels/` 提供映射。
 fn assert_jumps_are_int64(kv: &mut Kv, fn_: &str, p: &BTreeMap<i32, Inst>) {
     let labels = labels_of(kv, fn_);

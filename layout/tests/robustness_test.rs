@@ -90,7 +90,7 @@ fn plane(kv: &mut Kv, func: &str) -> BTreeMap<i32, (String, Vec<String>)> {
 
 #[test]
 fn break_continue_outside_loop_is_positioned_error() {
-    let src = "rwfunc test() -> () {\n\tprintln(\"before\")\n\tbreak\n}\n";
+    let src = "rwfunc test() -> () {\n\t_println(\"before\")\n\tbreak\n}\n";
     assert!(
         has_error_at(src, 3, 2, "break outside loop"),
         "{:?}",
@@ -117,7 +117,7 @@ fn break_continue_outside_loop_is_positioned_error() {
 
 #[test]
 fn user_label_errors_are_positioned() {
-    let src = "rwfunc f() -> () {\n\tL: {\n\t\treturn\n\t}\n\tL: {\n\t\treturn\n\t}\n\tgoto(M)\n\tbr(1, L)\n}\n";
+    let src = "rwfunc f() -> () {\n\tL: {\n\t\treturn\n\t}\n\tL: {\n\t\treturn\n\t}\n\t_goto(M)\n\t_branch(1, L)\n}\n";
     assert!(
         has_error_at(src, 5, 2, "duplicate block label \"L\""),
         "{:?}",
@@ -128,11 +128,11 @@ fn user_label_errors_are_positioned() {
         "{:?}",
         errors(src)
     );
-    assert!(has_error_at(src, 9, 2, "br expects 3"), "{:?}", errors(src));
+    assert!(has_error_at(src, 9, 2, "_branch expects 3"), "{:?}", errors(src));
     assert!(vet(src).is_err());
     // Labels are function-scoped.
     let other =
-        "rwfunc a() -> () {\n\tL: {\n\t\treturn\n\t}\n}\nrwfunc b() -> () {\n\tgoto(L)\n}\n";
+        "rwfunc a() -> () {\n\tL: {\n\t\treturn\n\t}\n}\nrwfunc b() -> () {\n\t_goto(L)\n}\n";
     assert!(
         has_error_at(other, 7, 2, "unknown label \"L\""),
         "{:?}",
@@ -143,7 +143,7 @@ fn user_label_errors_are_positioned() {
 /// Unterminated code before a `goto`-targeted label must emit a fall-through `goto` rather than panicking or skipping the block.
 #[test]
 fn targeted_label_is_entered_by_fallthrough() {
-    let top = "rwfunc f(*int64 #c) -> (*int64 #r) {\n\tif (*c == 1) {\n\t\tgoto(L)\n\t}\n\t1 -> *r\n\tL: {\n\t\t*r + 10 -> *r\n\t\treturn\n\t}\n}\n";
+    let top = "rwfunc f(*int64 #c) -> (*int64 #r) {\n\tif (*c == 1) {\n\t\t_goto(L)\n\t}\n\t1 -> *r\n\tL: {\n\t\t*r + 10 -> *r\n\t\treturn\n\t}\n}\n";
     assert!(vet(top).is_ok());
     let mut s = store();
     compile(&mut s.kv, top).unwrap();
@@ -174,7 +174,7 @@ fn vet_rejects_what_compile_rejects() {
         let mut s = store();
         assert!(compile(&mut s.kv, src).is_err(), "compile accepted:\n{src}");
     }
-    let good = "rwfunc f(*int64 #a) -> (*int64 #r) {\n\tadd(*a, 1) -> *r\n}\n";
+    let good = "rwfunc f(*int64 #a) -> (*int64 #r) {\n\t_add(*a, 1) -> *r\n}\n";
     assert!(vet(good).is_ok());
     let mut s = store();
     compile(&mut s.kv, good).unwrap();
@@ -229,7 +229,7 @@ fn malformed_write_slots_are_errors_not_panics() {
 #[test]
 fn non_expression_in_list_does_not_hang() {
     for src in [
-        "rwfunc t() -> () {\n\tprintln(q=1)\n}\n",
+        "rwfunc t() -> () {\n\t_println(q=1)\n}\n",
         "rwfunc t() -> () {\n\tx = f(a = 1)\n}\n",
         "rwfunc t() -> () {\n\tx = json·to(a = 1)\n}\n",
         "rwfunc t() -> () {\n\tx = [1, =]\n}\n",
@@ -265,7 +265,7 @@ fn integral_float_default_for_int_field_is_kept() {
 #[test]
 fn failed_compile_keeps_previous_function_intact() {
     let mut s = store();
-    compile(&mut s.kv, "rwfunc g() -> () {\n\tprintln(1)\n}\n").unwrap();
+    compile(&mut s.kv, "rwfunc g() -> () {\n\t_println(1)\n}\n").unwrap();
     let before = s.kv.get_one("/lib/g/[1,0]");
     assert!(!before.is_empty());
     let err = compile(&mut s.kv, "rwfunc g() -> () {\n\tx:int8 = 300\n}\n").unwrap_err();
@@ -291,7 +291,7 @@ fn failed_compile_keeps_previous_function_intact() {
     assert!(s.kv.get_one("/lib/h.src").is_empty());
     let err = compile(
         &mut s.kv,
-        "rwfunc g() -> () {\n\tprintln(2)\n}\nrwfunc h() -> () {\n\tx:int8 = 300\n}\n",
+        "rwfunc g() -> () {\n\t_println(2)\n}\nrwfunc h() -> () {\n\tx:int8 = 300\n}\n",
     )
     .unwrap_err();
     assert!(err.contains("refusing to load"), "{err}");
@@ -311,7 +311,7 @@ fn cli_reports_errors_without_panicking() {
     let f = dir.join("brk.kv");
     std::fs::write(
         &f,
-        "rwfunc test() -> () {\n\tprintln(\"before\")\n\tbreak\n}\n",
+        "rwfunc test() -> () {\n\t_println(\"before\")\n\tbreak\n}\n",
     )
     .unwrap();
     let bin = env!("CARGO_BIN_EXE_kvlanglayout");
@@ -461,7 +461,7 @@ fn rwfunc_signature_rejects_union_but_rwir_declaration_keeps_it() {
     );
 
     // 反向控制：同样的并集写在 rwir 声明处必须**不**被这条规则拦下。
-    let rwir_union = "rwir demo·pick(*int64|float64 #a) -> (*int64|float64 #r)\n";
+    let rwir_union = "rwir demo·_pick(*int64|float64 #a) -> (*int64|float64 #r)\n";
     assert!(
         errors(rwir_union)
             .iter()

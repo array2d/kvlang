@@ -50,21 +50,21 @@ fn fresh_kv(tag: &str) -> (TempStore, Kv) {
 #[test]
 fn union_members_accepted() {
     let (_store, mut kv) = fresh_kv("ok");
-    let decl = "rwir f(*int64|float64 #x) -> (*int64 #r)\n";
+    let decl = "rwir _f(*int64|float64 #x) -> (*int64 #r)\n";
     compile(&mut kv, decl).unwrap();
     compile(
         &mut kv,
-        &format!("{decl}rwfunc g() -> () {{\n    f(1)\n}}\n"),
+        &format!("{decl}rwfunc g() -> () {{\n    _f(1)\n}}\n"),
     )
     .unwrap();
     compile(
         &mut kv,
-        &format!("{decl}rwfunc h() -> () {{\n    f(1.5)\n}}\n"),
+        &format!("{decl}rwfunc h() -> () {{\n    _f(1.5)\n}}\n"),
     )
     .unwrap();
     compile(
         &mut kv,
-        &format!("{decl}rwfunc i(*int64 #v) -> () {{\n    f(*v)\n}}\n"),
+        &format!("{decl}rwfunc i(*int64 #v) -> () {{\n    _f(*v)\n}}\n"),
     )
     .unwrap();
 }
@@ -72,24 +72,24 @@ fn union_members_accepted() {
 #[test]
 fn union_non_members_rejected() {
     let (_store, mut kv) = fresh_kv("bad");
-    let decl = "rwir f(*int64|float64 #x) -> (*int64 #r)\n";
+    let decl = "rwir _f(*int64|float64 #x) -> (*int64 #r)\n";
     compile(&mut kv, decl).unwrap();
     // bool 字面量不在 union 成员内
     assert!(compile(
         &mut kv,
-        &format!("{decl}rwfunc g() -> () {{\n    f(true)\n}}\n")
+        &format!("{decl}rwfunc g() -> () {{\n    _f(true)\n}}\n")
     )
     .is_err());
     // 已声明 int32 变量不在 union 成员内（不做隐式加宽）
     assert!(compile(
         &mut kv,
-        &format!("{decl}rwfunc h() -> () {{\n    a:int32 = 1\n    f(a)\n}}\n")
+        &format!("{decl}rwfunc h() -> () {{\n    a:int32 = 1\n    _f(a)\n}}\n")
     )
     .is_err());
     // 字符串不在数值 union 内
     assert!(compile(
         &mut kv,
-        &format!("{decl}rwfunc i() -> () {{\n    f(\"s\")\n}}\n")
+        &format!("{decl}rwfunc i() -> () {{\n    _f(\"s\")\n}}\n")
     )
     .is_err());
 }
@@ -99,19 +99,19 @@ fn union_pointer_and_string_members() {
     let (_store, mut kv) = fresh_kv("ptr");
     compile(
         &mut kv,
-        "struct P {\n\tx:int64 = 0\n}\nrwir f(*P|int64 #p) -> () \n",
+        "struct P {\n\tx:int64 = 0\n}\nrwir _f(*P|int64 #p) -> () \n",
     )
     .unwrap();
-    compile(&mut kv, "rwfunc g() -> () {\n    1\n    f(1)\n}\n").unwrap();
-    compile(&mut kv, "rwir f2(*[]char/utf8|int64 #s) -> ()\n").unwrap();
-    compile(&mut kv, "rwfunc h() -> () {\n    f2(\"x\")\n}\n").unwrap();
+    compile(&mut kv, "rwfunc g() -> () {\n    1\n    _f(1)\n}\n").unwrap();
+    compile(&mut kv, "rwir _f2(*[]char/utf8|int64 #s) -> ()\n").unwrap();
+    compile(&mut kv, "rwfunc h() -> () {\n    _f2(\"x\")\n}\n").unwrap();
 }
 
 #[test]
 fn union_mismatch_reports_both_sides() {
     let file = temp_file(
         "bad",
-        "rwir f(*int64|float64 #x) -> (*int64 #r)\nrwfunc g() -> () {\n    f(true)\n}\n",
+        "rwir _f(*int64|float64 #x) -> (*int64 #r)\nrwfunc g() -> () {\n    _f(true)\n}\n",
     );
     let db = dsn("bad");
     let out = Command::new(bin()).arg(&file).arg(&db).output().unwrap();

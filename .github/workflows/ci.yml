@@ -8,17 +8,14 @@ jobs:
     name: runtimec
     steps:
       - uses: actions/checkout@v4
-      # **不假定兄弟仓存在**（G11）：kvspace 克隆到 $RUNNER_TEMP 下的显式目录，
-      # 位置通过变量传给各 CMake 工程，而不是靠 `../kvspace` 这种目录约定。
-      # 整仓克隆而不是拷一张头：runtimec 配置期有「kvlang/include/kvspace 不得存在」
-      # 的守卫，把 kvspace 头拷进本仓 include/ 会被自己拦下。
-      - name: 取 kvspace（显式目录，整仓）
+      - name: 取 kvspace（按提交固定接口）
         run: |
           set -euo pipefail
-          ver=$(python3 -c 'import json;print(json.load(open("deps.json"))["kvspace"])')
-          echo "kvspace $ver"
-          git clone --depth 1 --branch "$ver" \
-            https://github.com/array2d/kvspace "$RUNNER_TEMP/kvspace"
+          kvspace_commit=9e16c6a6146452974ba4a60fc1c20c296c380e54
+          kvspace_directory="$RUNNER_TEMP/kvspace"
+          git init "$kvspace_directory"
+          git -C "$kvspace_directory" fetch --depth 1 https://github.com/array2d/kvspace.git "$kvspace_commit"
+          git -C "$kvspace_directory" checkout --detach FETCH_HEAD
           test -f "$RUNNER_TEMP/kvspace/include/kvspace/kvspace_xvalue.h"
       # kvspace 的 shm 引擎要两个 header-only 依赖（blockmalloc / slotsboxmalloc），
       # 版本钉在 kvspace 仓自己的 ci/deps.sh 里。直接用它，不在这里再抄一份 pin

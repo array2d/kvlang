@@ -20,7 +20,7 @@ rwfunc merge(*Node #a, *Node #b) -> () {
 		pick_a:bool = pb == None
 
 		if (pick_a) {
-			println(av)
+			_println(av)
 			pa = pa·next
 		} else {
 			pb·val -> bv:int64
@@ -28,17 +28,17 @@ rwfunc merge(*Node #a, *Node #b) -> () {
 			take_m:bool = av ≤ bv
 
 			if (take) {
-				println(av)
+				_println(av)
 				pa = pa·next
 			} else {
-				println(bv)
+				_println(bv)
 				pb·next -> pb
 			}
 		}
 	}
 	while (pb != None) {
 		bv = pb·val
-		println(bv)
+		_println(bv)
 		pb = pb·next
 	}
 }

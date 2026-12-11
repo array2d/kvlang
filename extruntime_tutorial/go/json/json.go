@@ -599,8 +599,8 @@ func init() {
 	kindBool = cconst("KVLANG_KIND_BOOL")
 
 	myrwircaps = []op{
-		{"json" + sep + "to", []string{"*"}, []string{"*"}},
-		{"json" + sep + "from", []string{""}, []string{"*"}},
+		{"json" + sep + "_to", []string{"*"}, []string{"*"}},
+		{"json" + sep + "_from", []string{""}, []string{"*"}},
 	}
 }
 

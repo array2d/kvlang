@@ -1,10 +1,10 @@
 // 期望输出:
 //   hello kvlang
 rwfunc test() -> () {
-	t0:int64 = time·now()
-	println("hello kvlang")
-	t1:int64 = time·now()
+	t0:int64 = time·_now()
+	_println("hello kvlang")
+	t1:int64 = time·_now()
 	delta:int64 = t1 - t0
 	ns:int64 = delta
-	println("__bench_ns:", ns)
+	_println("__bench_ns:", ns)
 }

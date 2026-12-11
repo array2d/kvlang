@@ -11,7 +11,7 @@
 //   4
 rwfunc rotate() -> () {
 	a:[]int64 = [1, 2, 3, 4, 5, 6, 7]
-	n:int64 = compactarray·numel(a)
+	n:int64 = compactarray·_numel(a)
 	3 -> k:int64
 	k_eff:int64 = k % n
 	// reverse all
@@ -50,7 +50,7 @@ rwfunc rotate() -> () {
 	j:int64 = 0
 	while (j < n) {
 		a[j] -> v:int64
-		println(v)
+		_println(v)
 		j = j + 1
 	}
 }

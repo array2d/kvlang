@@ -23,7 +23,7 @@
 
 #include <kvspace/kvspace.h>
 #include <kvspace/kvspace_xvalue.h>
-#include <kvlangxvalue.h>
+#include <kvlangxvalue/kvlangxvalue.h>
 #include <kvlang/binir.h>
 
 #include "binir/print.h"
@@ -117,13 +117,12 @@ int main(int argc, char **argv) {
     const uint16_t attr_length =
         (uint16_t)(3U + (uint16_t)langtype_length);
     uint64_t value_offset = 0U;
-    char error[128];
-    error[0] = '\0';
-    if (kvspaceRealloc(kvspace, BINIRGROUP_OUTPUT_KEY, body_length,
-                       attr_length,
-                       &value_offset, error, (uint32_t)sizeof(error)) != 0) {
+    const int status = kvspaceRealloc(kvspace, BINIRGROUP_OUTPUT_KEY,
+                                      body_length, attr_length, &value_offset);
+    if (status != KVSPACE_OK) {
         fprintf(stderr, "FAIL: cannot write %s: %s\n",
-                BINIRGROUP_OUTPUT_KEY, error);
+                BINIRGROUP_OUTPUT_KEY, strerror(-status));
+        kvspaceClose(kvspace);
         return 1;
     }
     uint8_t *base = kvspaceXvalueInProcessAddress(kvspace);

@@ -17,7 +17,7 @@ rwfunc test() -> () {
 		v -> arr[i]
 		i + 1 -> i:int64
 	}
-	t0:time = time·now()
+	t0:int64 = time·_now()
 	// 显式栈也用 compact：与待排数组一样落单个 ARRAYND XValue，全程只在 compact 数组里直接交换。
 	st_lo:[__SCALE__]int64 = []
 	st_hi:[__SCALE__]int64 = []
@@ -55,15 +55,14 @@ rwfunc test() -> () {
 			top + 1 -> top:int64
 		}
 	}
-	t1:time = time·now()
+	t1:int64 = time·_now()
 	n ÷ 2 -> mid:int64
 	n - 1 -> last:int64
 	arr[0] -> a0:int64
 	arr[mid] -> am:int64
 	arr[last] -> al:int64
-	println("qsort: a0 =", a0, "amid =", am, "alast =", al)
-	delta:time/duration = time·sub(t1, t0)
-	ns:int64 = time/duration·as_nanos(delta)
-	println("__bench_ns:", ns)
-	println("__bench_input: N=__SCALE__,seed=1")
+	_println("qsort: a0 =", a0, "amid =", am, "alast =", al)
+	ns:int64 = t1 - t0
+	_println("__bench_ns:", ns)
+	_println("__bench_input: N=__SCALE__,seed=1")
 }

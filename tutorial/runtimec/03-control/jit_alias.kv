@@ -83,11 +83,11 @@ rwfunc lt5(*int64 #n) -> (*bool #r) {
 	*r = *n < 5
 }
 rwfunc test() -> () {
-	println("sum_alias(10) =", sum_alias(10))
-	println("alias_dst(5) =", alias_dst(5))
-	println("locals8(10) =", locals8(10))
-	println("locals9(10) =", locals9(10))
-	println("cmp_var(10) =", cmp_var(10))
-	println("lt5(3) =", lt5(3))
-	println("lt5(7) =", lt5(7))
+	_println("sum_alias(10) =", sum_alias(10))
+	_println("alias_dst(5) =", alias_dst(5))
+	_println("locals8(10) =", locals8(10))
+	_println("locals9(10) =", locals9(10))
+	_println("cmp_var(10) =", cmp_var(10))
+	_println("lt5(3) =", lt5(3))
+	_println("lt5(7) =", lt5(7))
 }

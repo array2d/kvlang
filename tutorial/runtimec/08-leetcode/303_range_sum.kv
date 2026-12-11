@@ -5,7 +5,7 @@
 //   -1
 rwfunc range_sum() -> () {
 	a:[]int64 = [-2, 0, 3, -5, 2, -1]
-	n:int64 = compactarray·numel(a)
+	n:int64 = compactarray·_numel(a)
 	// build prefix sums
 	[0, 0, 0, 0, 0, 0] -> p:[]int64
 	s:int64 = a[0]
@@ -19,12 +19,12 @@ rwfunc range_sum() -> () {
 	}
 	// sumRange(0, 2) = p[2]
 	p[2] -> r1:int64
-	println(r1)
+	_println(r1)
 	// sumRange(2, 5) = p[5] - p[1]
 	t2:int64 = p[5]
 	t1:int64 = p[1]
 	t2 - t1 -> r2:int64
-	println(r2)
+	_println(r2)
 }
 
 rwfunc test() -> () {
