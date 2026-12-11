@@ -13,14 +13,14 @@
 rwfunc run_capture(*'[int64]'[]char/utf32 #args,
 		*'[int64]'[]char/utf32 #envs) -> (*uint8 #code,
 		@[]uint8 #out, @[]uint8 #err) {
-	networld/proc·exec(*args, *envs) -> *code, *out, *err
+	networld/proc·_exec(*args, *envs) -> *code, *out, *err
 }
 
 rwfunc test() -> () {
 	noenv:'[int64]'[]char/utf32 = {}
 	a:'[int64]'[]char/utf32 = {"sh", "-c", "echo hi; echo oops 1>&2"}
 	run_capture(a, noenv) -> (code:uint8, out:@[]uint8, err:@[]uint8)
-	println("code=", code)
-	println("out=", out)
-	println("err=", err)
+	_println("code=", code)
+	_println("out=", out)
+	_println("err=", err)
 }

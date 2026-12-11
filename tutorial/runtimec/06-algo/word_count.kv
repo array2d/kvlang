@@ -7,10 +7,10 @@
 rwfunc word_count(*'[int64]'[]char/utf32 #chars) -> (*int64 #nw) {
 	*nw = 0
 	0 -> state:int64
-	kvspace·listlen(*chars) -> n:int64
+	kvspace·_listlen(*chars) -> n:int64
 	0 -> i:int64
 	while (i < n) {
-		kvspace·listat(*chars, i) -> k:int64
+		kvspace·_listat(*chars, i) -> k:int64
 		(*chars)·*k -> c:[]char/utf32
 		blank:bool = c == " "
 
@@ -49,6 +49,6 @@ rwfunc test() -> () {
 	"n" -> chars·16
 	chars·17 = "g"
 	word_count(chars) -> nw:int64
-	println("word count =", nw)
+	_println("word count =", nw)
 	nw -> /last_wc
 }

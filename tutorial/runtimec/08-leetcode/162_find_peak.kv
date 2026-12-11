@@ -4,7 +4,7 @@
 //   2
 rwfunc find_peak() -> () {
 	a:[]int64 = [1, 2, 3, 1]
-	n:int64 = compactarray·numel(a)
+	n:int64 = compactarray·_numel(a)
 	0 -> lo:int64
 	hi:int64 = n - 1
 	while (lo < hi) {
@@ -21,7 +21,7 @@ rwfunc find_peak() -> () {
 			hi = mid
 		}
 	}
-	println(lo)
+	_println(lo)
 }
 
 rwfunc test() -> () {

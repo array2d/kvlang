@@ -231,8 +231,8 @@ _MANIPULATION = {
 }
 _CATEGORIES = {"creation": _CREATION, "elementwise": _ELEMENTWISE, "matmul": _MATMUL,
                "reduce": _REDUCE, "manipulation": _MANIPULATION}
-OPS = {f"numpy·{n}": spec for cat in _CATEGORIES.values() for n, spec in cat.items()}
-PRINT_OP = "numpy·print"
+OPS = {f"numpy·_{n}": spec for cat in _CATEGORIES.values() for n, spec in cat.items()}
+PRINT_OP = "numpy·_print"
 SHARED_VIDS = "/vthread/‥vids"
 SHARED_VIDS_TYPE = "[]char/utf32·[]char/utf32"
 

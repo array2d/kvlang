@@ -3,19 +3,19 @@
 // 期望输出:
 //   28
 rwfunc title_to_num(*[]char/utf32 #s) -> () {
-	string·len(*s) -> n:int64
+	string·_len(*s) -> n:int64
 	result:int64 = 0
 	i:int64 = 0
 	while (i < n) {
 		result × 26 -> r26:int64
 		result × 26 -> r26_m:int64
-		c:char/utf32 = string·char(*s, i)
-		v:int64 = string·ord(c) - 65
+		c:char/utf32 = string·_char(*s, i)
+		v:int64 = string·_ord(c) - 65
 		v + 1 -> d:int64
 		result = r26 + d
 		i = i + 1
 	}
-	println(result)
+	_println(result)
 }
 
 rwfunc test() -> () {

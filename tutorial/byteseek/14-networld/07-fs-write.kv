@@ -9,27 +9,27 @@
 //   text= hello world
 // write_text/append_text 把字符串整体重解释为 []uint8 后写入磁盘，返回字节数
 rwfunc write_text(*[]char/utf32 #p, *[]char/utf32 #s) -> (*int64 #n) {
-	networld/fs·write(*p, compactarray·newreinterpret(*s, "[]uint8")) -> *n
+	networld/fs·_write(*p, compactarray·newreinterpret(*s, "[]uint8")) -> *n
 }
 
 rwfunc append_text(*[]char/utf32 #p, *[]char/utf32 #s) -> (*int64 #n) {
-	networld/fs·append(*p, compactarray·newreinterpret(*s, "[]uint8")) -> *n
+	networld/fs·_append(*p, compactarray·newreinterpret(*s, "[]uint8")) -> *n
 }
 
 // read_text 读回整个文件并还原为 []char/utf32 字符串，同时带回字节大小
 rwfunc read_text(*[]char/utf32 #p) -> (*[]char/utf32 #s, *int64 #n) {
-	networld/fs·size(*p) -> *n
-	networld/fs·read(*p, 0, *n) -> raw:[]uint8
+	networld/fs·_size(*p) -> *n
+	networld/fs·_read(*p, 0, *n) -> raw:[]uint8
 	compactarray·newreinterpret(raw, "[]char/utf32") -> *s
 }
 
 rwfunc test() -> () {
 	p:[]char/utf32 = "/tmp/kvlang_fs_write.txt"
 	write_text(p, "hello") -> wn:int64
-	println("write=", wn)
+	_println("write=", wn)
 	append_text(p, " world") -> an:int64
-	println("append=", an)
+	_println("append=", an)
 	read_text(p) -> (txt:[]char/utf32, sz:int64)
-	println("size=", sz)
-	println("text=", txt)
+	_println("size=", sz)
+	_println("text=", txt)
 }

@@ -13,12 +13,12 @@ rwfunc test() -> () {
 	b·[2] = 30
 	b·[5] = 50
 	scatterarray·slice(b, 1, 3) -> b
-	kvspace·listlen(b) -> n:int64
-	println("len", n)
+	kvspace·_listlen(b) -> n:int64
+	_println("len", n)
 	b·[0] -> x:int64
 	b·[1] -> y:int64
-	println("x", x)
-	println("y", y)
+	_println("x", x)
+	_println("y", y)
 	b·*"[5]" == None -> gone:bool
-	println("gone5", gone)
+	_println("gone5", gone)
 }

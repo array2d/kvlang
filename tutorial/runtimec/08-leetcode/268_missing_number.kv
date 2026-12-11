@@ -5,7 +5,7 @@
 //   2
 rwfunc missing() -> () {
 	a:[]int64 = [3, 0, 1]
-	n:int64 = compactarray·numel(a)
+	n:int64 = compactarray·_numel(a)
 	0 -> s:int64
 	i:int64 = 0
 	while (i < n) {
@@ -19,7 +19,7 @@ rwfunc missing() -> () {
 	expected:int64 = total ÷ 2
 	expected_m:int64 = total ÷ 2
 	result:int64 = expected - s
-	println(result)
+	_println(result)
 }
 
 rwfunc test() -> () {

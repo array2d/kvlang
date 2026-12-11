@@ -20,14 +20,14 @@ struct Profile {
 
 rwfunc test() -> () {
 	profile:Profile = {name="alice" age=42 active=true score=3.14 nums=[1, 2, 3]}
-	json·to(profile) -> j1
-	println("profile =", j1)
+	json·_to(profile) -> j1
+	_println("profile =", j1)
 
 	a:'[int64]'int64 = {10, 20, 30}
-	json·to(a) -> j2
-	println("map =", j2)
+	json·_to(a) -> j2
+	_println("map =", j2)
 
 	tags:'[int64]'[]char/utf32 = {"a", "b", "c"}
-	json·to(tags) -> j3
-	println("tags =", j3)
+	json·_to(tags) -> j3
+	_println("tags =", j3)
 }

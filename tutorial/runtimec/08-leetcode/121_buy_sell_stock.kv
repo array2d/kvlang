@@ -5,7 +5,7 @@
 //   5
 rwfunc max_profit() -> () {
 	a:[]int64 = [7, 1, 5, 3, 6, 4]
-	compactarray·numel(a) -> n:int64
+	compactarray·_numel(a) -> n:int64
 	min_price:int64 = a[0]
 	max_profit:int64 = 0
 	1 -> i:int64
@@ -26,7 +26,7 @@ rwfunc max_profit() -> () {
 
 		i = i + 1
 	}
-	println(max_profit)
+	_println(max_profit)
 }
 
 rwfunc test() -> () {

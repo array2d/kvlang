@@ -10,9 +10,9 @@ rwfunc test() -> () {
 	h·x = 1
 	h·y = 2
 	h·x -> v:int64
-	println("h·x =", v)
+	_println("h·x =", v)
 	42 -> h·z
-	println("h·z =", h·z)
+	_println("h·z =", h·z)
 	h·*"x" != None -> ok:bool
-	println("has x:", ok)
+	_println("has x:", ok)
 }

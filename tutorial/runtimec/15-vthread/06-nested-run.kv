@@ -6,16 +6,16 @@
 //   child
 //   sum = 6
 rwfunc child() -> () {
-	println("child")
+	_println("child")
 }
 
 rwfunc test() -> () {
 	sum:int64 = 0
 	xs:[]int64 = [0, 1, 2]
 	for (i in xs) {
-		vthread·create("child") -> vid:char/utf8
-		vthread·run(vid)
+		vthread·_create("child") -> vid:char/utf8
+		vthread·_run(vid)
 		sum = sum + i + 1
 	}
-	println("sum =", sum)
+	_println("sum =", sum)
 }

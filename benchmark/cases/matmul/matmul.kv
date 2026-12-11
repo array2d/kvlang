@@ -29,7 +29,7 @@ rwfunc test() -> () {
 		}
 		i + 1 -> i:int64
 	}
-	t0:time = time·now()
+	t0:int64 = time·_now()
 	0.0 -> checksum:float64
 	0 -> i:int64
 	while (i < n) {
@@ -49,12 +49,11 @@ rwfunc test() -> () {
 		}
 		i + 1 -> i:int64
 	}
-	t1:time = time·now()
+	t1:int64 = time·_now()
 	checksum × 1000000.0 -> scaled:float64
 	int64(scaled) -> out:int64
-	println("matmul: check =", out)
-	delta:time/duration = time·sub(t1, t0)
-	ns:int64 = time/duration·as_nanos(delta)
-	println("__bench_ns:", ns)
-	println("__bench_input: N=__SCALE__")
+	_println("matmul: check =", out)
+	ns:int64 = t1 - t0
+	_println("__bench_ns:", ns)
+	_println("__bench_input: N=__SCALE__")
 }

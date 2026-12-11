@@ -27,14 +27,14 @@ rwfunc test() -> () {
 	mi:'int64'int64 = {}
 	put_i(1, 10) -> mi
 	put_i(2, 20) -> mi
-	println("i1=", mi·1, "i2=", mi·2)
+	_println("i1=", mi·1, "i2=", mi·2)
 	ms:'[]char/utf8'int64 = {}
 	put_s("x", 7) -> ms
-	println("s=", ms·x)
+	_println("s=", ms·x)
 	bx:Box = {}
 	set_field("a", 5) -> bx
 	set_field("b", 6) -> bx
-	println("box=", bx·a, bx·b)
+	_println("box=", bx·a, bx·b)
 	local_map(4) -> r
-	println("local=", r)
+	_println("local=", r)
 }

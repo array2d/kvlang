@@ -20,7 +20,7 @@ rwfunc convert(*int64 #n) -> () {
 	k:int64 = idx - 1
 	while (k >= 0) {
 		a[k] -> v:int64
-		println(v)
+		_println(v)
 		k = k - 1
 	}
 }

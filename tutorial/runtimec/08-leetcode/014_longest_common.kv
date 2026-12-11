@@ -6,9 +6,9 @@ rwfunc lcp() -> () {
 	"flower" -> a:[]char/utf32
 	b:[]char/utf32 = "flow"
 	c:[]char/utf32 = "flight"
-	string·len(a) -> na:int64
-	nb:int64 = string·len(b)
-	nc:int64 = string·len(c)
+	string·_len(a) -> na:int64
+	nb:int64 = string·_len(b)
+	nc:int64 = string·_len(c)
 	0 -> i:int64
 	ok:bool = true
 	while (ok) {
@@ -18,9 +18,9 @@ rwfunc lcp() -> () {
 		all_ok:bool = ca && cb && cc
 
 		if (all_ok) {
-			string·char(a, i) -> va:char/utf32
-			vb:char/utf32 = string·char(b, i)
-			vc:char/utf32 = string·char(c, i)
+			string·_char(a, i) -> va:char/utf32
+			vb:char/utf32 = string·_char(b, i)
+			vc:char/utf32 = string·_char(c, i)
 			va == vb -> ab:bool
 			bc:bool = vb == vc
 			match:bool = ab && bc
@@ -34,8 +34,8 @@ rwfunc lcp() -> () {
 			ok = false
 		}
 	}
-	string·slice(a, 0, i) -> ans:char/utf32
-	println(ans)
+	string·_slice(a, 0, i) -> ans:char/utf32
+	_println(ans)
 }
 
 rwfunc test() -> () {

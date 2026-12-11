@@ -11,15 +11,15 @@ lib demo {
 	rwfunc main() -> () {
 		numpy.arange(6) -> r
 		numpy.reshape(r, [2, 3]) -> a
-		numpy.print("a:", a)
+		numpy._print("a:", a)
 		numpy.reshape(r, [3, 2]) -> b
-		numpy.print("b:", b)
+		numpy._print("b:", b)
 		numpy.matmul(a, b) -> c
-		numpy.print("matmul:", c)
+		numpy._print("matmul:", c)
 		u:[]float64 = [1.0, 2.0, 3.0]
 		v:[]float64 = [4.0, 5.0, 6.0]
 		numpy.dot(u, v) -> d
-		numpy.print("dot:", d)
+		numpy._print("dot:", d)
 	}
 }
 demo.main()

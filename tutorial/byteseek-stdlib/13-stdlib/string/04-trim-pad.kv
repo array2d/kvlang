@@ -11,14 +11,14 @@
 //   padend= abc121
 //   padshort= abcdef
 rwfunc test() -> () {
-	println("trim=[" + string·trim("  hi\t\n") + "]")
-	println("tstart=[" + string·trimstart("  hi  ") + "]")
-	println("tend=[" + string·trimend("  hi  ") + "]")
-	println("tpre=", string·trimprefix("hello_world", "hello_"))
-	println("tpre-miss=", string·trimprefix("hello world", "xyz"))
-	println("tsuf=", string·trimsuffix("file.kv", ".kv"))
-	println("tsuf-miss=", string·trimsuffix("file.kv", ".rs"))
-	println("padstart=", string·padstart("abc", 6, "12"))
-	println("padend=", string·padend("abc", 6, "12"))
-	println("padshort=", string·padstart("abcdef", 3, "0"))
+	_println("trim=[" + string·trim("  hi\t\n") + "]")
+	_println("tstart=[" + string·trimstart("  hi  ") + "]")
+	_println("tend=[" + string·trimend("  hi  ") + "]")
+	_println("tpre=", string·trimprefix("hello_world", "hello_"))
+	_println("tpre-miss=", string·trimprefix("hello world", "xyz"))
+	_println("tsuf=", string·trimsuffix("file.kv", ".kv"))
+	_println("tsuf-miss=", string·trimsuffix("file.kv", ".rs"))
+	_println("padstart=", string·padstart("abc", 6, "12"))
+	_println("padend=", string·padend("abc", 6, "12"))
+	_println("padshort=", string·padstart("abcdef", 3, "0"))
 }

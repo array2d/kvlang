@@ -12,8 +12,8 @@ struct Point {
 
 rwfunc test() -> () {
 	p:Point = {x=3 y=4}
-	println(p·x)
-	println(p·y)
+	_println(p·x)
+	_println(p·y)
 	5 -> p·x
-	println(p·x)
+	_println(p·x)
 }

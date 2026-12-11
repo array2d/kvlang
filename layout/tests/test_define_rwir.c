@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <kvspace/kvspace.h>
 
 static int failures;
 
@@ -35,8 +36,8 @@ typedef int (*define_rwir_fn)(const char *dsn, const char *opcode,
 
 typedef void *(*connect_fn)(const char *dsn);
 typedef void (*close_fn)(void *h);
-typedef int (*resolve_fn)(void *h, const char *key, int64_t anchor,
-                          uint64_t *out_offset, char *err, uint32_t err_cap);
+typedef int (*resolve_fn)(void *h, const char *key, const kvspace_anchor_t *anchor,
+                          uint64_t *out_offset);
 typedef uint8_t *(*inproc_fn)(void *h);
 
 static define_rwir_fn define_rwir;
@@ -51,8 +52,7 @@ static inproc_fn kv_inproc;
 /* 读一个 key 的整条 wire，拷进 out（调用方给缓冲）。返回总字节数，取不到返回 0。 */
 static uint64_t read_wire(void *h, const char *key, uint8_t *out, uint64_t cap) {
     uint64_t off = 0;
-    char err[256] = {0};
-    if (kv_resolve(h, key, 0, &off, err, sizeof err) != 0)
+    if (kv_resolve(h, key, NULL, &off) != KVSPACE_OK)
         return 0;
     uint8_t *base = kv_inproc(h);
     if (!base)
@@ -136,7 +136,7 @@ int main(int argc, char **argv) {
     const char *reads1[] = {"int64"};
     const char *writes1[] = {"int64"};
     memset(err, 0, sizeof err);
-    CHECK(define_rwir(dsn, "t·f", reads1, 1, writes1, 1, NULL, 0, err, sizeof err) == 0,
+    CHECK(define_rwir(dsn, "t·_f", reads1, 1, writes1, 1, NULL, 0, err, sizeof err) == 0,
           "基本声明应成功: %s", err);
 
     /* ── 2. 用新 ABI 读回，验签名内容 ───────────────────────────────── */
@@ -145,8 +145,8 @@ int main(int argc, char **argv) {
         CHECK(kv != NULL, "connect 失败");
         if (kv) {
             int line = 0;
-            expect_slot(kv, "/lib/t·f/[0,-1]", "int64", &line);
-            expect_slot(kv, "/lib/t·f/[0,1]", "int64", &line);
+            expect_slot(kv, "/lib/t·_f/[0,-1]", "int64", &line);
+            expect_slot(kv, "/lib/t·_f/[0,1]", "int64", &line);
             kv_close(kv);
         }
     }
@@ -159,15 +159,15 @@ int main(int argc, char **argv) {
         void *kv = kv_connect(dsn);
         if (kv) {
             uint8_t wire[512];
-            uint64_t total = read_wire(kv, "/lib/t·f", wire, sizeof wire);
-            CHECK(total != 0, "/lib/t·f 路由头读不到");
+            uint64_t total = read_wire(kv, "/lib/t·_f", wire, sizeof wire);
+            CHECK(total != 0, "/lib/t·_f 路由头读不到");
             if (total) {
                 const uint8_t *body = NULL;
                 uint64_t bl = body_of(wire, total, &body);
                 /* 计数头 layout: nr(2B) | dynamic 标记 | nw(2B)，具体宽度由
                  * kvkind 的 counts_body 定——这里只断言「body 非空且长度稳定」，
                  * 精确字节比对交给 layout 自己的单测（那是 kvkind 的职责）。 */
-                CHECK(bl > 0, "/lib/t·f 路由头 body 不该为空");
+                CHECK(bl > 0, "/lib/t·_f 路由头 body 不该为空");
             }
             kv_close(kv);
         }
@@ -194,20 +194,20 @@ int main(int argc, char **argv) {
 
     /*   b) 计数>0 却给 NULL 数组 —— 当成 0 处理会让「声明了 3 个」静默变 0 个。 */
     memset(err, 0, sizeof err);
-    CHECK(define_rwir(dsn, "t·null", NULL, 2, writes1, 1, NULL, 0, err, sizeof err) == -1,
+    CHECK(define_rwir(dsn, "t·_null", NULL, 2, writes1, 1, NULL, 0, err, sizeof err) == -1,
           "read_count=2 但数组为 NULL 应返回 -1（err=%s）", err);
 
     /* ── 5. 幂等：同一 opcode 声明两次都成功，且以最后一次为准 ──────── */
     const char *reads_v2[] = {"[]char/utf8"};
     const char *writes_v2[] = {"int64"};
     memset(err, 0, sizeof err);
-    CHECK(define_rwir(dsn, "t·f", reads_v2, 1, writes_v2, 1, NULL, 0, err, sizeof err) == 0,
+    CHECK(define_rwir(dsn, "t·_f", reads_v2, 1, writes_v2, 1, NULL, 0, err, sizeof err) == 0,
           "重复声明应幂等成功: %s", err);
     {
         void *kv = kv_connect(dsn);
         if (kv) {
             int line = 0;
-            expect_slot(kv, "/lib/t·f/[0,-1]", "[]char/utf8", &line);
+            expect_slot(kv, "/lib/t·_f/[0,-1]", "[]char/utf8", &line);
             kv_close(kv);
         }
     }
@@ -216,14 +216,14 @@ int main(int argc, char **argv) {
     const char *writes3[] = {"int64"};
     const uint8_t bitmap3[1] = {1};
     memset(err, 0, sizeof err);
-    CHECK(define_rwir(dsn, "t·ip", reads1, 1, writes3, 1, bitmap3, 0, err, sizeof err) == 0,
+    CHECK(define_rwir(dsn, "t·_ip", reads1, 1, writes3, 1, bitmap3, 0, err, sizeof err) == 0,
           "带 inplace 的声明应成功: %s", err);
     {
         void *kv = kv_connect(dsn);
         if (kv) {
             /* inplace 在 wire 里是 `int64 inplace`。 */
             int line = 0;
-            expect_slot(kv, "/lib/t·ip/[0,1]", "int64 inplace", &line);
+            expect_slot(kv, "/lib/t·_ip/[0,1]", "int64 inplace", &line);
             kv_close(kv);
         }
     }
@@ -231,23 +231,23 @@ int main(int argc, char **argv) {
     /* ── 7. 变参：variadic=1 只在末读参上加 `...` ───────────────────── */
     const char *reads_multi[] = {"int64", "[]char/utf8"};
     memset(err, 0, sizeof err);
-    CHECK(define_rwir(dsn, "t·va", reads_multi, 2, writes1, 1, NULL, 1, err, sizeof err) == 0,
+    CHECK(define_rwir(dsn, "t·_va", reads_multi, 2, writes1, 1, NULL, 1, err, sizeof err) == 0,
           "变参声明应成功: %s", err);
     {
         void *kv = kv_connect(dsn);
         if (kv) {
             int line = 0;
-            expect_slot(kv, "/lib/t·va/[0,-1]", "int64", &line);
+            expect_slot(kv, "/lib/t·_va/[0,-1]", "int64", &line);
             /* 变参标记是签名层 arity，落进 langtype_list 时被 strip，所以这里
              * 期望的是干净的 `[]char/utf8`。 */
-            expect_slot(kv, "/lib/t·va/[0,-2]", "[]char/utf8", &line);
+            expect_slot(kv, "/lib/t·_va/[0,-2]", "[]char/utf8", &line);
             kv_close(kv);
         }
     }
 
     /* ── 8. variadic=1 但无读参 → 拒绝（变参只能落在末读参上）───────── */
     memset(err, 0, sizeof err);
-    CHECK(define_rwir(dsn, "t·vb", NULL, 0, NULL, 0, NULL, 1, err, sizeof err) == -1,
+    CHECK(define_rwir(dsn, "t·_vb", NULL, 0, NULL, 0, NULL, 1, err, sizeof err) == -1,
           "无读参却声明变参应返回 -1（err=%s）", err);
 
     char path[256];

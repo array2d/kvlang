@@ -11,11 +11,11 @@
 rwfunc test() -> () {
 	names:'[int64]'[]char/utf32 = {"apple", "banana", "cherry"}
 	for (s in names) {
-		println(s)
+		_println(s)
 	}
-	println("-- inline --")
+	_println("-- inline --")
 	inline_names:'[int64]'[]char/utf32 = {"x", "y"}
 	for (s in inline_names) {
-		println(s)
+		_println(s)
 	}
 }

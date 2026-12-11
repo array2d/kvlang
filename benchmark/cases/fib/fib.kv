@@ -15,12 +15,11 @@ rwfunc fib(*int64 #n) -> (*int64 #r) {
 }
 
 rwfunc test() -> () {
-	t0:time = time·now()
+	t0:int64 = time·_now()
 	fib(__SCALE__) -> ans:int64
-	t1:time = time·now()
-	println("fib =", ans)
-	delta:time/duration = time·sub(t1, t0)
-	ns:int64 = time/duration·as_nanos(delta)
-	println("__bench_ns:", ns)
-	println("__bench_input: n=__SCALE__")
+	t1:int64 = time·_now()
+	_println("fib =", ans)
+	ns:int64 = t1 - t0
+	_println("__bench_ns:", ns)
+	_println("__bench_input: n=__SCALE__")
 }

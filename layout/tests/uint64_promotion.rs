@@ -83,22 +83,22 @@ fn integer_slot(kv: &mut Kv, key: &str) -> (String, u64) {
 const LAYOUT_SRC: &str = "rwfunc test() -> () {\n\
     u:uint64 = 18446744073709551615\n\
     u > 1 -> gt\n\
-    max(u, 1) -> big\n\
+    _max(u, 1) -> big\n\
     u ÷ 2 -> half\n\
-    e = max(u, 1)\n\
+    e = _max(u, 1)\n\
 }\n";
 
 /// 执行层用：加 println 把值打出来。
 const RUN_SRC: &str = "rwfunc test() -> () {\n\
     u:uint64 = 18446744073709551615\n\
     u > 1 -> gt\n\
-    println(\"gt\", gt)\n\
-    max(u, 1) -> big\n\
-    println(\"max\", big)\n\
+    _println(\"gt\", gt)\n\
+    _max(u, 1) -> big\n\
+    _println(\"max\", big)\n\
     u ÷ 2 -> half\n\
-    println(\"div\", half)\n\
-    e = max(u, 1)\n\
-    println(\"dyn\", e)\n\
+    _println(\"div\", half)\n\
+    e = _max(u, 1)\n\
+    _println(\"dyn\", e)\n\
 }\n";
 
 /// 布局层：字面量与写槽的 kind 必须是 promotion 结果（uint64），不是 int64。
@@ -172,7 +172,7 @@ fn literal_and_result_slots_use_promoted_kind() {
         literal_kinds.iter().all(|(k, _)| k == "uint64"),
         "全部字面量都应为 uint64：{literal_kinds:?}"
     );
-    // `e = max(u, 1)` 的写槽类型必须是 uint64。
+    // `e = _max(u, 1)` 的写槽类型必须是 uint64。
     assert!(
         write_kinds.iter().any(|t| t == "uint64"),
         "max 的写槽应推断为 uint64：{write_kinds:?}"
@@ -209,7 +209,7 @@ fn uint64_comparison_and_max_yield_unsigned_values() {
         env("DYLD_FALLBACK_LIBRARY_PATH", &lib),
     ];
     let mut boot = Command::new(&term);
-    boot.args(["-c", "print(\"boot\")"]);
+    boot.args(["-c", "_print(\"boot\")"]);
     for (k, v) in &vars {
         boot.env(k, v);
     }
@@ -271,7 +271,7 @@ fn uint64_comparison_and_max_yield_unsigned_values() {
     );
     assert!(
         stdout.contains("max 18446744073709551615"),
-        "max(uint64, 1) 必须取 uint64 侧：\n{stdout}"
+        "_max(uint64, 1) 必须取 uint64 侧：\n{stdout}"
     );
     assert!(
         stdout.contains("div 9223372036854775807"),

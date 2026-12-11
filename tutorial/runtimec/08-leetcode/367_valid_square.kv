@@ -7,7 +7,7 @@ rwfunc is_square(*int64 #n) -> () {
 	small:bool = *n < 2
 
 	if (small) {
-		println(1)
+		_println(1)
 	} else {
 		lo:int64 = 1
 		*n ÷ 2 -> hi:int64
@@ -34,7 +34,7 @@ rwfunc is_square(*int64 #n) -> () {
 				}
 			}
 		}
-		println(ans)
+		_println(ans)
 	}
 }
 
