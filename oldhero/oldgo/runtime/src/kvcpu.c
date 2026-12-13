@@ -2,8 +2,6 @@
 #include "xvaluebodyview.h"
 #include "kvcpu_internal.h"
 
-/* P0-2：换行时刷新 inst 与参数数组的静态字段（name/type/is_address/write_offs）。
- * 冷路径：每帧每行一次；热循环里只判 bind/row 是否变化。 */
 __attribute__((noinline)) static void row_template(
     kvlangRwirInst_t *inst, kvlangParam_t *reads, kvlangParam_t *writes,
     kvspaceKeyOff **write_offs, kvlangCodeRow_t *row, kvlangRowBind_t *bind) {
@@ -32,7 +30,6 @@ __attribute__((noinline)) static void row_template(
     inst->write_offs = row->nw ? write_offs : NULL;
 }
 
-/* 统一错误出口：置 vthread error 并返回 -1。 */
 static int execute_error(kvspace_t *kv, const char *vtid, const char *pc,
                          const char *fmt, ...) {
     char msg[512];
@@ -44,7 +41,6 @@ static int execute_error(kvspace_t *kv, const char *vtid, const char *pc,
     return -1;
 }
 
-/* KVMODE_RETURN 收尾：把下一个 PC 的所有权交给调用方（或释放）。 */
 static int execute_yield(char **out_pc, char *next_pc) {
     if (out_pc)
         *out_pc = next_pc;
@@ -53,21 +49,17 @@ static int execute_yield(char **out_pc, char *next_pc) {
     return 1;
 }
 
-/* v2 SHORT inline 标量 wire 判定（rview 快路径）。 */
 static inline bool rview_scalar(const uint8_t *d) {
     return d && xh_storetype(d) == KVSPACE_XVALUE_ST_SHORT &&
            xh_ptr(d) == KVSPACE_XVALUE_PTR_INLINE;
 }
 
-/* 读一个操作数目标值；None 合法。地址未解析时按 key 读并补一次绑定。 */
 static int operand_load(kvspace_t *kv, kvlangBoundCell_t *cell, uint32_t pack,
                         kvlangXvalue_t *out) {
     kvlangXvalueZero(out);
-    /* T-120 A：lazy operand view；pack=0（非 typed 行）直接跳过。 */
     if (pack != 0 && kvlangReadViewTry(kv, cell, pack, out))
         return 0;
     kvspaceKeyOff *ko = &cell->off;
-    /* v2 `rview` is a SHORT inline scalar view; untyped rows populate langtype from wire attr below. */
     if (cell->rview_state == 1) {
         if ((++cell->rview_hits & 127u) != 0 &&
             rview_scalar(cell->rview_bytes)) {
@@ -107,19 +99,15 @@ static int operand_load(kvspace_t *kv, kvlangBoundCell_t *cell, uint32_t pack,
     } else {
         if (kvlangKvspaceGetOne(kv, cell->key, out) != 0)
             return -1;
-        /* 变量可能在加载后才创建：补一次绑定，成功即切 ByRef。 */
         if (kvspaceResolveRef(kv->handle, cell->key, &ko->off) == 0)
             ko->resolved = true;
     }
-    /* Populate langtype cache from wire attr on untyped rows (and under KV_DEBUG_TYPES for assertions). */
 #ifdef KV_DEBUG_TYPES
     kvlangXvalueLangtypeFromWire(out);
 #else
     if (pack == 0)
         kvlangXvalueLangtypeFromWire(out);
 #endif
-    /* typed 读视图：声明 kind 与实际不同 → 转到 cell 复用缓冲（绑定期已备好文本）。
-     * pack != 0 表示 typed 行：union 存的是 view 计数，不能当 coerce 读。 */
     if (pack == 0 && cell->coerce.tid && cell->type && out->bytes &&
         out->length &&
         (xh_langtype_len_of(out) != cell->coerce.len ||
@@ -130,13 +118,12 @@ static int operand_load(kvspace_t *kv, kvlangBoundCell_t *cell, uint32_t pack,
             kvlangDie("out of memory coercing typed operand");
         kvlangXvalue_t cv;
         if (kvlangXvalueCoerce(cell->type, out, cell->coerce_buf, 64, &cv) != 0)
-            return -2; /* 不可转换：值保持原样，由调用方报 TypeError */
+            return -2;
         *out = cv;
     }
     return 0;
 }
 
-/* pin 副本是本指令为「会被写槽覆盖」的读值做的显式 copy，执行完即释放。 */
 static void pinned_free(kvlangRowBind_t *bind, int nr, kvlangParam_t *reads,
                         const uint64_t dyn_pin_mask[2]) {
     if (!bind->has_pin && !dyn_pin_mask[0] && !dyn_pin_mask[1])
@@ -195,7 +182,7 @@ frame_func_dir_buf(kvspace_t *kv, const char *frame_root, char *out,
     return true;
 }
 
-#define FCTX_VARIANTS 4 /* ctx variants per depth, by park target set */
+#define FCTX_VARIANTS 4
 
 static void fctx_pool_free(kvlangFrameCtx_t **pool) {
     for (size_t i = 0; i < (size_t)(MAX_STACK_DEPTH + 1) * FCTX_VARIANTS; i++)
@@ -225,7 +212,6 @@ static bool park_vkey(const kvlangParkedFrame_t *pf, const char *fdir,
     return true;
 }
 
-/* fctx[d]: active ctx (borrowed); pool holds all variants per depth. */
 __attribute__((noinline)) static int
 switch_frame_ctx(kvspace_t *kv, const char *vtid, const char *cur,
                  const char *cur_frame, int depth, int last_depth,
@@ -292,30 +278,20 @@ __attribute__((aligned(64))) int kvlangKvcpuExecuteMode(kvspace_t *kv, const cha
         return -1;
     }
 
-    /* 每步复用的缓冲：pc/status 键与值、帧根全部跨步保留，免每步 malloc/free。
-     * pc/status 值缓冲按页对齐：shm 常驻映射是页对齐的，未对齐时实测 k_nucleotide 有约
-     * 12% 的栈布局敏感退化（换 64/128B 对齐都复现，只有 4K 对齐消失）。 */
     char pc_key[KV_KEY_MAX], st_key[KV_KEY_MAX];
     char cur_b[KV_KEY_MAX] __attribute__((aligned(4096)));
     char status_b[KV_KEY_MAX] __attribute__((aligned(4096)));
-    /* PC 回传双缓冲：NextPc 写另一块，绝不覆盖本步 f->pc 指向的串
-     * （ControlReturn 在 NextPc 之后还要用 f->pc 清理返回帧）。 */
     char fb_b[2][KV_KEY_MAX] __attribute__((aligned(4096)));
     int fb_i = 0;
     bool have_fb = false;
     kvlangKeytreeVthreadPc(vtid, pc_key, sizeof pc_key);
     kvlangKeytreeVthreadStatus(vtid, st_key, sizeof st_key);
-    /* 执行期这两个 key 位置固定：keyoff 算一次，每步只读值（#329）。 */
     kvspaceKeyOff pc_off, status_off;
     kvspaceKeyOffBind(&pc_off, kv, pc_key);
     kvspaceKeyOffBind(&status_off, kv, st_key);
-    /* status 只读 xvalue body view：绑定期取一次；-2 每句柄永久回退；-1 等首次读到
-     * 非 None status 后仅重试一次。 */
     kvspaceXvalueBodyView_t status_view;
     bool status_view_ok = false;
     bool status_view_final = false;
-    /* 每 128 步重新解析 keyoff 并比对 view 地址：识别 status 槽被删除/重建，
-     * 同时把探测成本摊到 <2 cycles/step（不是每步重试）。 */
     unsigned status_recheck = 0;
     if (!kv->xvaluebodyview_unsupported) {
         int svr = kvlangXvalueBodyViewBind(kv, &status_off, &status_view);
@@ -326,14 +302,12 @@ __attribute__((aligned(64))) int kvlangKvcpuExecuteMode(kvspace_t *kv, const cha
     }
     char fr_stk[KV_KEY_MAX];
     const char *cur_frame = NULL;
-    /* 参数数组放堆上：ExecuteMode 只分配一次，避免每步栈帧过大加剧布局敏感。 */
     kvlangParam_t *reads = malloc(sizeof *reads * MAX_PARAMS);
     kvlangParam_t *writes = malloc(sizeof *writes * MAX_PARAMS);
     kvspaceKeyOff *write_offs[MAX_PARAMS];
     if (!reads || !writes)
         kvlangDie("out of memory allocating operand views");
 
-    /* /lib 函数二维缓存（ExecuteMode 级）+ 每个活跃帧的绑定上下文。 */
     kvlangFuncCache_t fcache;
     kvlangFuncCacheInit(&fcache);
     kvlangFrameCtx_t *fctx[MAX_STACK_DEPTH + 1] = {0};
@@ -341,15 +315,12 @@ __attribute__((aligned(64))) int kvlangKvcpuExecuteMode(kvspace_t *kv, const cha
         calloc((size_t)(MAX_STACK_DEPTH + 1) * FCTX_VARIANTS, sizeof *fpool);
     if (!fpool)
         kvlangDie("out of memory allocating frame contexts");
-    uint32_t addr_epoch = 0; /* 删除/委托/handoff 后自增，使帧层 keyoff 失效 */
-    int last_depth = 0; /* 0 = 尚未进入任何帧 */
-    /* C-iii 游标：帧深/帧根/irseq 的派生缓存，仅在 PC 结构变化时重解析。 */
+    uint32_t addr_epoch = 0;
+    int last_depth = 0;
     int cursor_depth = 0;
     bool cursor_ok = false;
     kvlangExecCursor cursor = {0, true};
 
-    /* P0-2：row/bind/inst/frame 模板跨步保留。参数数组只在本行首次（或换行）
-     * 填静态字段 name/type/is_address，每步只刷新 value。 */
     kvlangCodeRow_t *row = NULL;
     kvlangRowBind_t *bind = NULL;
     kvlangCodeRow_t *tpl_row = NULL;
@@ -376,7 +347,6 @@ __attribute__((aligned(64))) int kvlangKvcpuExecuteMode(kvspace_t *kv, const cha
     f.pc_view_state = &pc_view;
 
     const kvlangRwirCap *caps = kvlangRwirCaps();
-    /* Disable fast kernel under debug logging, `KVLANG_NOFAST=1`, or `KV_DEBUG_TYPES`. */
 #ifdef KV_DEBUG_TYPES
     const bool fast_on = false;
 #else
@@ -387,7 +357,6 @@ __attribute__((aligned(64))) int kvlangKvcpuExecuteMode(kvspace_t *kv, const cha
     int rc = 0;
     uint32_t qops = 0;
     for (;;) {
-        /* 每 64 条指令一个静默点（handler 已返回，处于 op 边界）。 */
         if (kv->shm && !(++qops & 63))
             kvlangViewQuiesce(kv);
         if (!have_fb &&
@@ -397,10 +366,8 @@ __attribute__((aligned(64))) int kvlangKvcpuExecuteMode(kvspace_t *kv, const cha
         }
         const char *cur = have_fb ? fb_b[fb_i] : cur_b;
         have_fb = false;
-        /* Observe external status changes on every step. */
         bool have_status = false;
         if (status_view_ok && ((++status_recheck & 127u) == 0)) {
-            /* 周期重验：删除 → 丢弃 view 并安全回退；重建 → 采用新地址。 */
             kvspaceKeyOffBind(&status_off, kv, status_off.key);
             kvspaceXvalueBodyView_t nv;
             int nr = kvlangXvalueBodyViewBind(kv, &status_off, &nv);
@@ -416,11 +383,9 @@ __attribute__((aligned(64))) int kvlangKvcpuExecuteMode(kvspace_t *kv, const cha
             have_status =
                 kvlangStatusXvalueBodyViewRead(&status_view, status_b, sizeof status_b);
             if (!have_status) {
-                /* view 失效（槽被删/重建或 head 不自洽）：丢弃并仅重绑一次。 */
                 status_view_ok = false;
                 if (!status_view_final) {
                     status_view_final = true;
-                    /* 槽可能已删除/重建：先重解析 keyoff，再取新 view。 */
                     kvspaceKeyOffBind(&status_off, kv, status_off.key);
                     int r = kvlangXvalueBodyViewBind(kv, &status_off, &status_view);
                     if (r == 0) {
@@ -436,10 +401,8 @@ __attribute__((aligned(64))) int kvlangKvcpuExecuteMode(kvspace_t *kv, const cha
         if (!have_status) {
             if (!kvspaceKeyOffRead(&status_off, status_b, sizeof status_b))
                 break;
-            /* 首次读到非 None status 后只重试一次绑定；成功/失败都定局。 */
             if (!status_view_final && !kv->xvaluebodyview_unsupported) {
                 status_view_final = true;
-                /* 槽已存在：强制重解析 keyoff（可能刚被删除/重建），再取 view。 */
                 kvspaceKeyOffBind(&status_off, kv, status_off.key);
                 int r = kvlangXvalueBodyViewBind(kv, &status_off, &status_view);
                 if (r == 0)
@@ -486,7 +449,6 @@ __attribute__((aligned(64))) int kvlangKvcpuExecuteMode(kvspace_t *kv, const cha
             for (const char *p = cur; (p = strstr(p, "/[")) != NULL; p += 2)
                 lastc = p;
             cursor.irseq = lastc ? kvlangRwirExtractAddress(lastc + 1) : 0;
-            /* 前缀（到末个 '/'，含）随游标缓存：顺序推进只重写数字尾。 */
             size_t plen = lastc ? (size_t)(lastc - cur) + 1 : 0;
             if (plen < sizeof cursor.prefix) {
                 memcpy(cursor.prefix, cur, plen);
@@ -500,7 +462,6 @@ __attribute__((aligned(64))) int kvlangKvcpuExecuteMode(kvspace_t *kv, const cha
         depth = cursor_depth;
         irseq = cursor.irseq;
         kvlangFrameCtx_t *ctx = fctx[depth];
-        /* P0-2：epoch 比较内联，只有世代变化时才做整帧失效。 */
         if (ctx->epoch != addr_epoch)
             kvlangFrameCtxSync(ctx, addr_epoch);
 
@@ -518,7 +479,6 @@ __attribute__((aligned(64))) int kvlangKvcpuExecuteMode(kvspace_t *kv, const cha
             tpl_bind = NULL;
         }
         if (!bind || !row->opcode || !row->opcode[0]) {
-            /* layout 对每条路径都补了 return；走到空槽只能是 /lib 损坏或 goto/br 越界。 */
             if (err[0])
                 rc = execute_error(kv, vtid, cur, "decode: %.247s", err);
             else
@@ -533,8 +493,6 @@ __attribute__((aligned(64))) int kvlangKvcpuExecuteMode(kvspace_t *kv, const cha
         else if (row->opcode_id >= 0)
             kvCGen++;
 #endif
-        /* 快核：本行及其后的可快行连续原地执行（每步仍持久化值/PC、查 status）。
-         * 停在第一条不可快行；本步若一行都没执行则落回下方通用路径。 */
         if (fast_on && bind->fk_state != 1 && cursor.prefix_ok) {
             int fi = irseq;
             int ns = kvlangFastRun(ctx, &fi, &pc_off, &status_off,
@@ -548,7 +506,6 @@ __attribute__((aligned(64))) int kvlangKvcpuExecuteMode(kvspace_t *kv, const cha
             }
         }
         int exec_err = 0;
-        /* Count of pinned/copied read args so `pinned_free` skips uninitialized or borrowed slots on error. */
         int nloaded = row->nr;
         if (bind != tpl_bind || row != tpl_row) {
             row_template(&inst, reads, writes, write_offs, row, bind);
@@ -558,8 +515,6 @@ __attribute__((aligned(64))) int kvlangKvcpuExecuteMode(kvspace_t *kv, const cha
         for (int i = 0; i < row->nr; i++) {
             kvlangBoundCell_t *c = &bind->cell[i];
             if (c->literal) {
-                /* 字面量：值只在行内，无槽、无地址——name 为 NULL、
-                 * is_address 保持 false，handler 按值参数处理。 */
                 reads[i].value = *c->literal;
                 continue;
             }
@@ -576,7 +531,7 @@ __attribute__((aligned(64))) int kvlangKvcpuExecuteMode(kvspace_t *kv, const cha
                 nloaded = i;
                 break;
             }
-            if (c->pin) /* 写槽会覆盖此 key：显式 copy 读视图 */
+            if (c->pin)
                 kvlangXvalueCopy(&reads[i].value);
         }
         for (int j = 0; exec_err == 0 && j < row->nw; j++) {
@@ -597,12 +552,11 @@ __attribute__((aligned(64))) int kvlangKvcpuExecuteMode(kvspace_t *kv, const cha
                     break;
                 }
             } else {
-                kvlangXvalueZero(&writes[j].value); /* 不继承上一行的残留值 */
+                kvlangXvalueZero(&writes[j].value);
             }
         }
         uint64_t dyn_pin_mask[2] = {0, 0};
         if (__builtin_expect(bind->dyn_wmask != 0, 0) && exec_err == 0) {
-            /* Resolve relative/dynamic member write slots for this execution and pin aliased reads. */
             char derr[320];
             if (kvlangRowBindDynWrites(kv, cur_frame, row, bind, reads, writes,
                                        write_offs, dyn_pin_mask, derr,
@@ -623,28 +577,24 @@ __attribute__((aligned(64))) int kvlangKvcpuExecuteMode(kvspace_t *kv, const cha
         f.pc = cur;
         f.frame_root = cur_frame;
         f.pc_out = fb_b[fb_i ^ 1];
-        f.status_known = status; /* 本步开始前读到的 ‥status（源值，借用） */
+        f.status_known = status;
         f.row = row;
         f.bind = bind;
         f.yield_pc = &yield;
         f.persist_failed = false;
         f.pc_feedback = false;
-        /* 默认 dirty；只有 kvlangBuiltinNextPc 的顺序推进清位。 */
         cursor.dirty = true;
-        /* 一次表调用：native 与 route（委托/def rwir/user call）共用同一出口。 */
         exec_err = caps[row->handler_id].fn(&f);
         if (f.persist_failed)
             exec_err = -1;
         if (cursor.jump)
-            cursor.jump = false; /* goto/br 已把游标设为目标：不自增、不重解析 */
+            cursor.jump = false;
         else if (cursor.dirty)
-            cursor_ok = false; /* 帧/irseq 结构可能变化：下步重新解析 */
+            cursor_ok = false;
         else
-            cursor.irseq++; /* 顺序推进：只允许 BuiltinNextPc 走到这里 */
+            cursor.irseq++;
         bool pc_fb = f.pc_feedback;
         if (exec_err == 0 && yield) {
-            /* vthread·run return 模式 / def rwir RETURN：冒泡子 rwir pc 给上层驱动。
-             * 本 vthread（主）pc 未推进，驱动派发子 rwir 并推进子 pc 后重入即续跑。 */
             kvlangParkedFramesCleanupAbove(kv, vtid, depth);
             pinned_free(bind, row->nr, reads, dyn_pin_mask);
             free(reads);
@@ -677,5 +627,5 @@ __attribute__((aligned(64))) int kvlangKvcpuExecuteMode(kvspace_t *kv, const cha
 
 int kvlangKvcpuExecute(kvspace_t *kv, const char *pc) {
     int rc = kvlangKvcpuExecuteMode(kv, pc, KVMODE_WATCH, NULL);
-    return rc == 1 ? 0 : rc; /* WATCH 模式不返回 1，防御性归一 */
+    return rc == 1 ? 0 : rc;
 }

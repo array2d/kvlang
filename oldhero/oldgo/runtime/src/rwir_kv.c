@@ -1,5 +1,3 @@
-// rwir_kv —— kvspace·* KV 树 rwir
-
 #include "rwir_internal.h"
 #include <math.h>
 
@@ -37,7 +35,6 @@ static char *original_absolute_arg(kvlangFrame_t *f, int idx) {
 
 static char *path_arg(kvlangFrame_t *f, int idx, const kvlangXvalue_t *in) {
     const char *name = f->instruction->reads[idx].name;
-    /* 字面量无槽（name=NULL）：只有绝对路径描述符才可能是槽路径。 */
     if (name && name[0] == '/') {
         if (strncmp(name, "/vthread/", 9) != 0)
             return strdup(name);
@@ -54,7 +51,6 @@ static char *path_arg(kvlangFrame_t *f, int idx, const kvlangXvalue_t *in) {
     return NULL;
 }
 
-/* Container members use physical key prefixes. */
 static bool base_is_container(const kvlangXvalue_t *base) {
     if (kvlangXvalueNone(base))
         return true;
@@ -62,7 +58,6 @@ static bool base_is_container(const kvlangXvalue_t *base) {
     return k[0] == '/' || kvlangKindIsMap(k);
 }
 
-/* 非容器 base 的统一报错（返回 NULL 供调用方判定失败）：带上实际 langtype 便于定位。 */
 static char *member_not_container(const kvlangXvalue_t *v, char *err,
                                   size_t errsz) {
     char lt[256];
@@ -102,8 +97,6 @@ static size_t copy_key_text(const char *s, size_t n, char *buf, size_t cap) {
     return n;
 }
 
-/* Shortest round-trip float key text: smallest `P` (`1..9` for f32, `1..17` for f64) where
- * `%.*g` parses back equal, appending `".0"` when neither `'.'` nor `'e'`/`'E'` is present. */
 static size_t fmt_float_key(double d, bool f32, char *buf, size_t cap) {
     char t[48];
     int maxp = f32 ? 9 : 17;
@@ -119,7 +112,6 @@ static size_t fmt_float_key(double d, bool f32, char *buf, size_t cap) {
 
 size_t kvlangMemberKeyText(const kvlangXvalue_t *v, char *buf, size_t cap,
                            char *err, size_t errsz) {
-    /* Fast path: format inline `int64` scalar directly as decimal. */
     if (v->bytes && v->length >= KVSPACE_XVALUE_HEAD_LEN &&
         xh_len(v->bytes) == 8 &&
         xh_storetype(v->bytes) == KVSPACE_XVALUE_ST_SHORT &&
@@ -132,7 +124,6 @@ size_t kvlangMemberKeyText(const kvlangXvalue_t *v, char *buf, size_t cap,
         return KVLANG_KEYTEXT_TYPE;
     }
     kvlangScalar_t s = kvlangXvalueScalar(v);
-    /* Numeric/bool keys must be bare scalars (`full == s.kind_id`), not arrays. */
     int full = kvlangLangtypeId(v->langtype, (size_t)v->langtype_len);
     if (s.bytes && full == s.kind_id) {
         if (kvlangLangtypeIsSint(s.kind_id))
@@ -180,7 +171,6 @@ char *kvlangMemberKeyTextDup(const kvlangXvalue_t *v, char *err,
         return NULL;
     if (n != KVLANG_KEYTEXT_OVERFLOW)
         return strdup(buf);
-    /* Only long strings exceed `buf`; extract the full string directly. */
     return kvlangXvalueValueString(v);
 }
 
@@ -189,9 +179,6 @@ static size_t kvspace_key_into(const kvlangXvalue_t *v, char *buf, size_t cap,
     return kvlangMemberKeyText(v, buf, cap, err, errsz);
 }
 
-/* 成员访问的 base 解析（spec [[成员访问]] 的「按指针优先、按名回退」+ 形态判定）：
- *   Ptr → 取其目标路径（目标须是容器）；容器/None → 取 base 的写槽路径；路径串（char/）→ 其值即父路径；
- *   其余（compact 数组、标量）不是容器 → 报错，绝不把 body 字节冒充路径串拼键。 */
 static const char *member_path_buf(kvlangFrame_t *f, const kvlangXvalue_t *in,
                                    int n, char *buf, size_t cap,
                                    char **owned_out, char *err, size_t errsz) {
@@ -200,8 +187,6 @@ static const char *member_path_buf(kvlangFrame_t *f, const kvlangXvalue_t *in,
     size_t blen = 0;
     err[0] = 0;
     if (kvlangXvalueIsPtr(base)) {
-        /* 数据 Ptr（&x）作成员 base：直接取其目标路径，逐段下钻。Ptr 的 head 即目标 kindexpr，
-         * 故容器判定即对目标判定——`p·val`（目标 struct）通过，`p·[0]`（目标 compact 数组）报错。 */
         if (!base_is_container(base))
             return member_not_container(base, err, errsz);
         const uint8_t *b = xh_body(base->bytes);
@@ -212,8 +197,6 @@ static const char *member_path_buf(kvlangFrame_t *f, const kvlangXvalue_t *in,
         blen = (size_t)l;
         buf[blen] = 0;
     } else if (base_is_container(base)) {
-        /* 容器字面量（{...}）layout 只允许作赋值右值，不会出现在读参里，
-         * 故容器 base 必有槽名。 */
         const char *rname = f->instruction->reads[0].name;
         if (rname && rname[0] == '/') {
             blen = strlen(rname);
@@ -245,7 +228,6 @@ static const char *member_path_buf(kvlangFrame_t *f, const kvlangXvalue_t *in,
             goto slow;
         blen += slen;
         buf[blen] = 0;
-        /* Follow intermediate Ptr segments (`t·1·left·val`) to their target paths. */
         if (i + 1 < n) {
             kvlangXvalue_t mid;
             kvlangXvalueZero(&mid);
@@ -290,7 +272,7 @@ slow:;
         free(kk);
         free(bp);
         bp = next;
-        if (bp && i + 1 < n) { /* intermediate Ptr segment: follow target */
+        if (bp && i + 1 < n) {
             kvlangXvalue_t mid;
             kvlangXvalueZero(&mid);
             if (kvlangKvspaceGetOne(f->kvspace, bp, &mid) == 0 &&
@@ -309,7 +291,6 @@ slow:;
     return bp;
 }
 
-/* Report `member_path` error: emit preformatted `"TypeError: ..."` verbatim, else prefix with `op`. */
 static int member_error(kvlangFrame_t *f, const char *op, const char *merr,
                         const char *fallback) {
     if (strncmp(merr, "TypeError: ", 11) == 0)
@@ -361,11 +342,6 @@ int kvlangBuiltinKvspaceGet(kvlangFrame_t *f) {
     return rc;
 }
 
-/* 成员写（memitem）的前置条件：memhead（容器值 base）必须已存在。不存在即拒绝写入——
- * 容器由用户显式建（`m:T = {}`），不隐式补：隐式补会掩盖「写了一个不存在的容器」这一
- * 错误，与「禁止写入未声明的 key」一致（对齐 strict 语义，见 [[容器]]）。
- * `/lib` 下跳过：那是 layout/runtime 的结构域，`·` 是包·函数命名分隔符而非成员写。
- * 返回 0 通过；-1 拒绝（调用方置 TypeError）。 */
 int kvlangBuiltinCheckMemoryHead(kvspace_t *kv, const char *frame_root,
                                  const char *base) {
     if (!base || !base[0] || strncmp(base, "/lib", 4) == 0)
@@ -471,7 +447,7 @@ static int run_path_op(kvlangFrame_t *f, const char *name,
 int kvlangBuiltinKvspaceDelete(kvlangFrame_t *f) {
     int rc = run_path_op(f, "kvspace·del", kvlangKvspaceDelete);
     if (f->addr_epoch)
-        (*f->addr_epoch)++; /* 被删 key 的地址作废，帧层 keyoff 全部重绑 */
+        (*f->addr_epoch)++;
     return rc;
 }
 
@@ -482,14 +458,13 @@ int kvlangBuiltinKvspaceDeleteTree(kvlangFrame_t *f) {
     return rc;
 }
 
-/* 绝对路径 / 路径字符串直取，否则裸标识符解析为本帧槽位 key（对齐 kvspace·listlen/listat 的裸变量处理）。 */
 static char *resolve_path_arg(kvlangFrame_t *f, int idx,
                               const kvlangXvalue_t *in) {
     char *p = path_arg(f, idx, in);
     if (p)
         return p;
     if (!f->instruction->reads[idx].name)
-        return NULL; /* 字面量且不是绝对路径：没有槽路径，调用方报 TypeError */
+        return NULL;
     char *fr = kvlangKeytreeFrameRoot(f->pc);
     char *base = kvlangBuiltinResolveWriteSlot(f->kvspace, fr,
                                                f->instruction->reads[idx].name);
@@ -548,8 +523,6 @@ int kvlangBuiltinKvlangAbs(kvlangFrame_t *f) {
         return member_error(f, "kvlang·abs", n >= 2 ? merr : "",
                             "requires a key");
     }
-    /* 产出 Ptr（ref=1）：langtype = 目标 kindexpr、body = 目标绝对路径。
-     * &x ≡ kvlang·abs(x)：取址返回指向 x 所在节点的软链接（单跳同型），不再产 char 路径串。 */
     kvlangXvalue_t tg;
     kvlangXvalueZero(&tg);
     kvlangKvspaceGetOne(f->kvspace, p, &tg);
@@ -564,12 +537,10 @@ int kvlangBuiltinKvlangAbs(kvlangFrame_t *f) {
     return rc;
 }
 
-/* 解析 obj/map 成员目录 key（<frame>/<name>.），供 kvspace·list/listlen/listn 共用。 */
 static char *list_dir_key(kvlangFrame_t *f, kvlangXvalue_t *in, int n) {
     char *key = n >= 1 ? path_arg(f, 0, in) : NULL;
     if (!key && f->instruction->read_count >= 1 &&
         f->instruction->reads[0].name) {
-        /* 字面量无槽：list 长度为 0 / listat 为 None（调用方按 NULL key 处理）。 */
         const char *name = f->instruction->reads[0].name;
         char *fr = kvlangKeytreeFrameRoot(f->pc);
         char *base = kvlangBuiltinResolveWriteSlot(f->kvspace, fr, name);

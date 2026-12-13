@@ -54,7 +54,6 @@ char *kvlangRwirextParams(void *kvspace, const char *pc) {
     return out;
 }
 
-/* stringkeymap 容器值：遍历 p· 成员 → "[e0, e1, ...]"（成员为 map 时递归）。 */
 static char *display_map(kvspace_t *k, const char *path) {
     char *dir = kvlangKeytreeMember(path, "");
     char **names;
@@ -67,7 +66,7 @@ static char *display_map(kvspace_t *k, const char *path) {
     char **ms = malloc(sizeof(char *) * (size_t)cnt);
     if (!ms)
         kvlangDie("out of memory formatting map");
-    size_t total = 2; /* "[" + "]" */
+    size_t total = 2;
     for (int i = 0; i < cnt; i++) {
         char *mk = kvlangKeytreeMember(path, names[i]);
         kvlangXvalue_t mv;
@@ -104,7 +103,6 @@ static char *display_map(kvspace_t *k, const char *path) {
     return out;
 }
 
-/* 解析读参 idx 为字符串（变量 → 帧槽值；路径 → 该路径下的值）。 */
 char *kvlangRwirextResolveRead(void *kvspace, const char *pc, int idx) {
     kvspace_t k = {kvspace};
     char *fr = kvlangKeytreeFrameRoot(pc);
@@ -140,8 +138,6 @@ char *kvlangRwirextResolveRead(void *kvspace, const char *pc, int idx) {
     return s;
 }
 
-/* 解析读参 idx 为 KV 路径（变量/临时 → 帧槽路径；路径 → 直接返回；内联字面量 →
- * ""）。 */
 char *kvlangRwirextResolveReadPath(void *kvspace, const char *pc, int idx) {
     kvspace_t k = {kvspace};
     char *fr = kvlangKeytreeFrameRoot(pc);
@@ -162,17 +158,16 @@ char *kvlangRwirextResolveReadPath(void *kvspace, const char *pc, int idx) {
     if (!nm || !nm[0] || nm[0] == '"' || (nm[0] >= '0' && nm[0] <= '9') ||
         (nm[0] == '-' && nm[1]) || strcmp(nm, "true") == 0 ||
         strcmp(nm, "false") == 0 || strcmp(nm, "null") == 0) {
-        s = strdup(""); /* 内联字面量：无路径 */
+        s = strdup("");
     } else {
         s = kvlangBuiltinResolveWriteSlot(&k, fr,
-                                          nm); /* 变量/临时/路径 → 帧槽路径 */
+                                          nm);
     }
     free(fr);
     kvlangRwirInstructionFree(&inst);
     return s ? s : strdup("");
 }
 
-/* 解析写参 idx 为 KV 路径（路径 → 直接返回；变量 → 帧槽路径）。 */
 char *kvlangRwirextResolveWrite(void *kvspace, const char *pc, int idx) {
     kvspace_t k = {kvspace};
     char *fr = kvlangKeytreeFrameRoot(pc);

@@ -1,7 +1,3 @@
-/* PC 槽等价值写（C-i）：shm 走 part-write `[2, 64+a)`，其它后端整值写。
- * 覆盖长度边界（9↔10、39↔41、99↔100、255↔257）与跨 key 切换：
- * 每次写入后 Get/GetHead/GetPart 与正典 slack codec 的 [0,64+a) 逐字节一致。 */
-
 #include "runtime_internal.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,7 +13,6 @@ static int failures;
         }                                                                      \
     } while (0)
 
-/* 生成恰好 len 字节的 ASCII PC（内容无语义，只测编码长度）。 */
 static void mkpc(char *out, size_t len) {
     static const char *pre = "/vthread/1/[";
     size_t p = strlen(pre);
@@ -41,13 +36,12 @@ static void check_slot(kvspace_t *kv, const char *key, const char *s,
     CHECK(kvspaceXvalueHeadLen(&xh) == (uint64_t)len);
     uint8_t *ref = NULL;
     uint64_t rl = 0;
-    /* pc 是系统键：空 langtype（空 attr）。 */
     CHECK(kvspaceXvalueHeadNewSlack((const uint8_t *)s, len, len, "", &ref,
                                     &rl) == 0);
     CHECK(v.length == (uint32_t)rl);
     size_t prefix = KVSPACE_XVALUE_HEAD_LEN + len;
     CHECK(prefix <= (size_t)rl && memcmp(v.bytes, ref, prefix) == 0);
-    if (strict_tail) /* 整值写：尾部一致；part-write 的旧字节不属于值 */
+    if (strict_tail)
         CHECK(memcmp(v.bytes, ref, (size_t)rl) == 0);
     uint8_t *d = NULL;
     uint32_t got = 0;
@@ -63,7 +57,7 @@ static void write_pc(kvspace_t *kv, kvspaceKeyOff *ko, const char *s) {
     f.kvspace = kv;
     f.vthread_id = "t";
     f.pc_off = ko;
-    f.status_known = "running"; /* 状态未变：不写 status 槽 */
+    f.status_known = "running";
     kvlangVthreadNextPc(&f, s, "running");
     CHECK(!f.persist_failed);
 }
@@ -93,14 +87,12 @@ int main(void) {
         mkpc(s, lens[i]);
         write_pc(kv, &ko, s);
         check_slot(kv, key, s, !shm);
-        /* 跨 key 切换后回到原 key：缓存必须整体重建，不得串味。 */
         mkpc(sb, 16);
         write_pc(kv, &ko_b, sb);
         check_slot(kv, key_b, sb, !shm);
         write_pc(kv, &ko, s);
         check_slot(kv, key, s, !shm);
     }
-    /* UTF-8 码点：head 的 a 记字节数；pc 系统键 langtype 为空（空 attr）。 */
     static const char *utf8_pcs[] = {
         "/vthread/1/[1]/[2,0]·中文",
         "/vthread/1/[1]/[2,0]·é€𝄞",

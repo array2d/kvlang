@@ -1,22 +1,3 @@
-//! 签名 langtype（runtime篇-07，修订：无家族简写）：语法校验 + 值匹配。
-//!
-//! type   = atom ("|" atom)*
-//! atom   = shape | mapexpr
-//! shape  = [dims] kind
-//! mapexpr= key "·" type      # stringkeymap；value 递归 → 嵌套 map[string]map[…]
-//! key    = "[]" char-enc     # 字符串键（= Go map[string]V）
-//!        | "[" scalar ("," scalar)* "]"   # 标量元组键（物理以字符串格式落 key）
-//! dims   = "[]" | "[" elem ("," elem)* "]"   # 至多一个变元量词 ?/*/+
-//! elem   = integer | "." | "?" | "*" | "+"   # 轴量词（借鉴正则：. .? .* .+）
-//! （空 type_expr = 空 kindexp「不约束」；`any` 不是类型名，见 [[文法与合法性]]）
-//! kind   = 精确 kind 串    # 见 [`known_kind`]
-//!
-//! 铁律：不提供 int/uint/float/num 数值家族简写（位宽开放，纳入须逐个显式命名，
-//! 如低精度浮点 float16/bfloat16/float8/e4m3/float8/e5m2；int4 等仍未纳入），
-//! 也不提供 char 编码简写（编码须写明确，如 char/utf8、char/utf32）。多态靠显式 "|" 枚举。
-//! 变参 "..." 是签名层 arity（吸收 0..N 个实参），不是 langtype 的一部分——由主槽 dynamic 字节承载。
-
-/// 精确 kind 集合（对齐 runtime kind 常量，不含 None）。
 fn known_kind(k: &str) -> bool {
     matches!(
         k,
@@ -39,13 +20,6 @@ fn known_kind(k: &str) -> bool {
             | "char/utf8"
             | "char/ascii"
             | "stringkeymap"
-            // `ptr` = 「任意指针」的类型标记，用于签名里表达「这一槽收指针」而不约束
-            // 指针目标（`string·cmp` 的 `[]char/utf8|…|ptr` 就是这种用法）。
-            //
-            // 必须登记在这里，否则 `expand_struct_refs` 会把它当 structref 糖展开成
-            // `/lib/ptr` —— 于是参数被 `is_value_container_ty` 判成容器，报
-            // 「值复制参数只能是字符串、数值或 bool」。错误文案里那个 `*/lib/ptr`
-            // 就是这个展开的痕迹。
             | "ptr"
             | "rwir"
             | "rwfunc"
@@ -56,14 +30,11 @@ fn known_kind(k: &str) -> bool {
     )
 }
 
-/// structref = "/" path：指向 /lib 下类型定义节点的完整路径（实例 langtype、struct 字段类型）。
-/// 仅做语法承认（`/` + 合法路径段），不解析 /lib 是否存在该类型 —— 存在性/字段一致性留给 runtime。
 fn valid_structref(s: &str) -> bool {
     let rest = match s.strip_prefix('/') {
         Some(r) => r,
         None => return false,
     };
-    // Segment charset matches identifiers (see scanner::is_token_delim_at), allowing CJK struct names.
     !rest.is_empty()
         && rest.split('/').all(|seg| {
             !seg.is_empty()
@@ -83,7 +54,6 @@ fn elem_is_variable(s: &str) -> bool {
     s == "?" || s == "*" || s == "+"
 }
 
-/// elem = integer | "." | "?" | "*" | "+"（借鉴正则的轴量词）。
 fn valid_elem(s: &str) -> bool {
     if s.is_empty() {
         return false;
@@ -91,7 +61,6 @@ fn valid_elem(s: &str) -> bool {
     matches!(s, "." | "?" | "*" | "+") || s.bytes().all(|b| b.is_ascii_digit())
 }
 
-/// dims = ε（空 [] = 1 维任意，等价 [.]） | elem ("," elem)*；至多一个变元量词 ?/*/+。
 fn valid_dims(s: &str) -> bool {
     if s.is_empty() {
         return true;
@@ -129,7 +98,6 @@ fn valid_shape(s: &str) -> bool {
     valid_base(s)
 }
 
-/// 标量 kind（可作元组键元素；不含 char/stringkeymap/index 等）。
 fn valid_scalar(s: &str) -> bool {
     matches!(
         s,
@@ -147,12 +115,7 @@ fn valid_scalar(s: &str) -> bool {
     )
 }
 
-/// stringkeymap 的 key 恒 `[…]` 起头，两式：
-///   `[]char/<enc>`      —— 字符串键（= Go `map[string]V`）
-///   `[T1,T2,…]`         —— 标量元组键（元素为标量 kind，物理以字符串格式落 key）
 fn valid_key(s: &str) -> bool {
-    // memitemkey 三选一（见 [[map容器]]）：裸标量（`int64`）、字符串键 `[]char/<enc>`、
-    // 标量元组键 `[scalar,…]`。裸标量必须认——`b:int64·int64 = {}` 是 spec 的标准写法。
     if valid_scalar(s) {
         return true;
     }
@@ -172,13 +135,8 @@ fn valid_key(s: &str) -> bool {
     tail.is_empty() && inner.split(',').all(valid_scalar)
 }
 
-/// atom = shape | mapexpr | structref；mapexpr = key "·" type；structref = "/" path。
-/// 最前 `*` 是 ref 前缀（Ptr 存储位置），校验剥离后剩余部分（见 [[类型表达式文法]]）。
 fn valid_atom(s: &str) -> bool {
-    // `*`=ref ptr、`@`=ref @ext（见 [[ref存储位置]]）：两者都只是**源码**前缀，
-    // layout 解析时剥离并落成 head.ref 字节，wire langtype 不含前缀。
     if let Some(rest) = s.strip_prefix('*').or_else(|| s.strip_prefix('@')) {
-        // `*`/`@` 后可为空：Ptr 目标空 kindexp = 不约束（见 [[文法与合法性]]）。
         return rest.is_empty() || valid_atom(rest);
     }
     if s.starts_with('/') {
@@ -190,22 +148,13 @@ fn valid_atom(s: &str) -> bool {
     valid_shape(s)
 }
 
-/// 类型表达式语法校验（装载期）。空串 = 空 kindexp（不约束，合法）；变参 `...` 是签名层
-/// arity、不入 langtype 串，此处永不见。`any` 不是类型名。
 pub fn valid_langtype(expr: &str) -> bool {
-    // 括号分组 `(A|B)`：括号内是一个完整的类型表达式，整体当一个 atom 校验。
     if let Some(inner) = expr.strip_prefix('(').and_then(|r| r.strip_suffix(')')) {
         return valid_langtype(inner);
     }
-    /*
-     * **map 类型（`'<formatter>'<value>`，issue #631）**：按文法校验三段——
-     * 首字符 `'`、恰好一个闭引号、闭引号后非空且不含 `'`（本轮不支持嵌套）。
-     *
-     * 不交给 `valid_atom`：它按「裸名 / `[...]`」判，`'...'` 两样都不是。
-     */
     if crate::kvkind::is_map_langtype(expr) {
         let Some(closing) = expr[1..].find('\'') else {
-            return false; /* 引号未闭合 */
+            return false;
         };
         let value = &expr[closing + 2..];
         return !value.is_empty() && !value.contains('\'');
@@ -213,25 +162,10 @@ pub fn valid_langtype(expr: &str) -> bool {
     expr.is_empty() || expr.split('|').all(valid_atom)
 }
 
-/// `rwfunc` 参数/返回值的额外约束：**必须是单一类型**，串里不得出现 `|`。
-///
-/// 判据就是「整串是否含 `|`」——不是「base kind 是否唯一」：`[2]int64|[3]int64` 的 base
-/// kind 相同但形状不同，调用方照样无从定类型；`int64|int64` 是只有一个成员的并集，写它就是错。
-/// 括号分组 `(A|B)` 同样违规。轴量词 `[.,*]float32` 不含 `|`，合法。
-///
-/// 路径段与键表达式都不产生 `|`，所以不必做词法切分。
-///
-/// rwir 算子不受此约束：它有编译期特化器把并集收敛成唯一 opid；`rwfunc` 的调用方只能从
-/// 声明推类型，并集会让编译器没有唯一答案（见 [[langtype签名类型表达式]]）。
 pub fn has_union(expr: &str) -> bool {
     expr.contains('|')
 }
 
-/// 是否只由**已知种类名**构成——即「标量字面量可写入的类型」。
-/// `*`/`@` 前缀先剥（源码传递方式，不是类型本体）；structref（`/lib/…`）与形状、mapexpr 皆否。
-/// 用途见 `parser`（局部声明的写目标、struct 字段默认值）：裸名 `int`/`intg64` 经
-/// [`expand_struct_refs`] 变成 `/lib/int` 后，正是靠这条落网——它**不是**种类名，标量写不进去
-/// （见 [[文法与合法性]]）。
 pub fn is_plain_kind(ty: &str) -> bool {
     !ty.is_empty()
         && ty.split('|').all(|a| {
@@ -240,12 +174,7 @@ pub fn is_plain_kind(ty: &str) -> bool {
         })
 }
 
-/// 隐式 struct 名解析：把 langtype 中裸 struct 名（非 known kind 的标识符）展开为
-/// `/lib/<name>`，使 kv 源可写 `x:Node` / `[int64]·Node`，runtime 恒收到完整 `/lib/…` 路径。
-/// 已 `/` 开头或 known kind 原样返回。mapexpr 只对 value 递归展开（key 恒 `[…]` 非 struct）。
 pub fn expand_struct_refs(s: &str) -> String {
-    // 括号分组内的 `|` 不属于外层的并集切分：`*(int64|float64)` 是一个 atom，
-    // 先在 `depth == 0` 处切，括号内递归展开。
     if let Some(inner) = s.strip_prefix('*').and_then(|r| r.strip_prefix('(')) {
         if let Some(inner) = inner.strip_suffix(')') {
             return format!("*({})", expand_struct_refs(inner));

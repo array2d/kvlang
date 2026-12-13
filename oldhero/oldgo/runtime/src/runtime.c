@@ -9,8 +9,6 @@ kvlangRuntime_t *kvlangRuntimeConnect(const char *dsn) {
   kvspace_t *kv = kvlangKvspaceConnect(dsn);
   if (!kv)
     return NULL;
-  /* 新架构：没有独立控制 store，runtime 不发布 ISA manifest；
-   * 扩展 rwir 声明由 runtime 经 kvlangDefRwir 落到同一 kvspace 的 /lib/<op>。 */
   kvlangRuntime_t *rt = malloc(sizeof(*rt));
   if (!rt) {
     kvlangKvspaceDisconnect(kv);
@@ -31,9 +29,6 @@ int kvlangRuntimeExecutePc(kvlangRuntime_t *rt, const char *pc) {
   return kvlangKvcpuExecute(rt->kvspace, pc);
 }
 
-/* runtime 与 byteseek 必须共用同一 kvspace 句柄——durable 惰性 flush
- * 仅在同句柄内相干， 跨句柄写不可见（shm 共享 mmap
- * 掩盖了此点）。暴露内部句柄，禁止调用方另开连接。 */
 void *kvlangRuntimeKvspaceHandle(kvlangRuntime_t *rt) { return rt->kvspace->handle; }
 
 static char *read_vthread_pc(kvspace_t *kv, const char *vid) {
@@ -74,9 +69,6 @@ static char *alloc_vthread_id(kvspace_t *kv) {
   return rc == 0 ? strdup(buf) : NULL;
 }
 
-/* 创建一个 vthread（分配 vid + 建栈索引 + bootstrap 首指令 + 置 init），返回
- * vid（调用方 free）。 只创建不运行——运行由 kvlangRuntimeRunVthreadId 按 vid
- * 承接。RuntimeBootstrap/ExecuteKv/vthread·create 共用。 */
 char *kvlangVthreadSpawn(kvspace_t *kv, const char *funcname,
                          const char *const *args, int nargs) {
   char *vtid = alloc_vthread_id(kv);
@@ -112,8 +104,6 @@ char *kvlangRuntimeBootstrap(kvlangRuntime_t *rt, const char *funcname,
   return kvlangVthreadSpawn(rt->kvspace, funcname, args, nargs);
 }
 
-/* 按 vid 从其持久化 pc 跑到结束（WATCH 模式，阻塞）。读终态：error 时把消息写
- * err、*ret="error"。 */
 int kvlangRuntimeRunVthreadId(kvspace_t *kv, const char *vid, char **ret, char *err,
                         uint32_t err_cap) {
   char *pc = read_vthread_pc(kv, vid);
@@ -126,7 +116,6 @@ int kvlangRuntimeRunVthreadId(kvspace_t *kv, const char *vid, char **ret, char *
   int rc = kvlangKvcpuExecute(kv, pc);
   free(pc);
 
-  /* 读终态 */
   char st[KV_KEY_MAX];
   kvlangKeytreeVthreadStatus(vid, st, sizeof st);
   kvlangXvalue_t sv;

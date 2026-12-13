@@ -16,11 +16,9 @@
             *out = kvlangXvalueValueString(&v);                                \
     }
 
-/* Read PC and status separately from KVSpace. */
 VT_MEMBER_GET(kvlangVthreadPcGet, false)
 VT_MEMBER_GET(kvlangVthreadStatusGet, true)
 
-/* 系统变量值 → 调用方缓冲；false = 键缺失或 None，超长直接 abort。 */
 static bool value_to_buffer(kvlangXvalue_t *v, char *out, size_t cap) {
     if (kvlangXvalueNone(v)) {
         return false;
@@ -44,7 +42,6 @@ static bool value_to_buffer(kvlangXvalue_t *v, char *out, size_t cap) {
     return true;
 }
 
-/* 绑定：key 由调用方持有；只缓存 key 的 64 位地址，值仍每次读。 */
 void kvspaceKeyOffBind(kvspaceKeyOff *ko, kvspace_t *kvspace, const char *key) {
     ko->kvspace = kvspace;
     ko->key = key;
@@ -98,14 +95,13 @@ bool kvspaceKeyOffRead(kvspaceKeyOff *ko, char *out, size_t cap) {
             0)
             return false;
         if (d && len > 0)
-            kvlangXvalueSetWire(&v, d, len); /* populate langtype from wire attr */
+            kvlangXvalueSetWire(&v, d, len);
     } else if (kvlangKvspaceGetOne(ko->kvspace, ko->key, &v) != 0) {
         return false;
     }
     return value_to_buffer(&v, out, cap);
 }
 
-/* 整值写：已解析走 SetValueByRef；未解析/失败退回按 key 写并补一次绑定。 */
 int kvspaceKeyOffSet(kvspaceKeyOff *ko, const uint8_t *val, uint32_t len,
                      char *err, uint32_t err_cap) {
     if (ko->resolved &&
@@ -126,9 +122,7 @@ void kvlangVthreadGet(kvspace_t *kv, const char *vtid, char **pc,
     kvlangVthreadStatusGet(kv, vtid, status);
 }
 
-/* Slack capacities for `‥pc` and `‥status`; overlong `‥pc` falls back to `VT_SLACK_MAX_CAP`. */
 #define VT_PC_SLACK_CAP 256
-/* Fixed 16-byte slack for `‥status` (64B head + 16B = 80B minimum backend box). */
 #define VT_STATUS_SLACK_CAP 16
 #define VT_SLACK_MAX_CAP KV_KEY_MAX
 
@@ -154,18 +148,15 @@ int kvlangVthreadSet(kvspace_t *kv, const char *vtid, const char *pc,
     return kvlangKvspaceSet(kv, pairs, 2, err, sizeof err);
 }
 
-/* PC 槽缓存：shm 下每步只 part-write `[2, 64+len)`（等价值写），不重写 wire、
- * 不 memset 320B；fs/redis 保持整值写。见 spec [[执行模型-续]]。 */
 typedef struct {
-    char key[KV_KEY_MAX]; /* 缓存所属槽的 key 副本：跨 vthread 时栈/堆地址可能复用 */
+    char key[KV_KEY_MAX];
     uint8_t buf[64 + VT_SLACK_MAX_CAP];
-    uint32_t cap; /* 槽实际容量档（b 字段） */
+    uint32_t cap;
     uint32_t last_cp;
     bool ready;
 } pc_slot_cache_t;
 static __thread pc_slot_cache_t pc_cache;
 
-/* b1b：owned 接管/回退时作废 part-write 缓存，避免指向被 WriteNewPlace 移动的旧 box。 */
 __attribute__((visibility("hidden"))) void kvlangPcCacheInvalidate(void) {
     pc_cache.ready = false;
 }
@@ -234,8 +225,6 @@ static int pc_write_part(kvlangFrame_t *f, struct kvspaceKeyOff *ko,
         capture_pc_view(f, ko);
     if (ko->view_ok) {
         uint8_t *vh = ko->view.head;
-        /* `‥pc` carries empty trailing attr `[02 00]` at `8 + len`; update head, body,
-         * and trailing `[02 00]` in place when `plen + 2 <= body_cap`. */
         if (ko->view.headlen == KVSPACE_XVALUE_HEAD_LEN &&
             xh_storetype(vh) == KVSPACE_XVALUE_ST_SLACK &&
             xh_ptr(vh) == KVSPACE_XVALUE_PTR_INLINE) {
@@ -256,11 +245,10 @@ static int pc_write_part(kvlangFrame_t *f, struct kvspaceKeyOff *ko,
     return -1;
 }
 
-/* 写 pc/status 槽：已绑定的 keyoff 直接写；独立帧没有绑定，按 key 冷写。 */
 static void member_write(kvlangFrame_t *f, struct kvspaceKeyOff *ko,
                          bool is_status, const char *s) {
     uint32_t len = (uint32_t)strlen(s);
-    if (is_status) { /* status 只在变化时写，保持整值写 */
+    if (is_status) {
         uint32_t cap = len > VT_STATUS_SLACK_CAP ? VT_SLACK_MAX_CAP
                                                  : VT_STATUS_SLACK_CAP;
         uint8_t val[64 + VT_SLACK_MAX_CAP];
@@ -283,7 +271,6 @@ static void member_write(kvlangFrame_t *f, struct kvspaceKeyOff *ko,
         strcmp(pc_cache.key, ko->key) == 0 && len <= pc_cache.cap) {
         if (pc_write_part(f, ko, s, len) == 0)
             return;
-        /* part 失败：回退整值写（会重建缓存）。 */
     }
     if (ko) {
         if (pc_write_whole(f, ko, s, len) != 0)
@@ -301,15 +288,12 @@ static void member_write(kvlangFrame_t *f, struct kvspaceKeyOff *ko,
         f->persist_failed = true;
 }
 
-/* Persist PC and changed status after each instruction. */
 void kvlangVthreadNextPc(kvlangFrame_t *f, const char *pc,
                           const char *status) {
     member_write(f, f->pc_off, false, pc);
     if (!f->persist_failed &&
         (!f->status_known || strcmp(f->status_known, status) != 0))
         member_write(f, f->status_off, true, status);
-    /* 回传：值就是刚写进 kvspace 的那条 PC，不引入第二份事实源。
-     * 热路径已直接格式化进 pc_out 时省掉这次 memcpy。 */
     if (!f->persist_failed && f->pc_out) {
         if (pc != f->pc_out) {
             size_t n = strlen(pc);

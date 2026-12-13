@@ -1,17 +1,3 @@
-//! 指令行的计数头必须等于实际槽数（spec 02-kvspace模型/08-指令布局格式）。
-//!
-//! 规约原文：opcode 槽 body = 5 字节 counts `[nr:u16 LE][nw:u16 LE][dynamic:u8]` +
-//! 目标名；`s1 = -j` 为第 j 个读槽、`+j` 为第 j 个写槽。故对每条指令恒有
-//!
-//!   nr == 存在的 `[n,-j]` 槽数，nw == 存在的 `[n,+j]` 槽数。
-//!
-//! 这条是 layout 的**输出契约**，不是某个算子的特例：任何算子声明了 N 个读参
-//! 就必须落 N 个读槽，反之亦然。声明数与槽数不符时 runtime 会按声明数取到空槽
-//! （取值缺失）或多读（越界），两种都是静默错值。
-//!
-//! 判据直接读 kvspace 里的 `[n,0]` 计数头与 `[n,±j]` 槽，不经 layout 的
-//! 内部数据结构——layout 自己认为写了几个不构成证据。
-
 use kvlanglayout::{init_dirs, Kv};
 use std::path::PathBuf;
 use std::process::Command;
@@ -20,10 +6,6 @@ fn bin() -> &'static str {
     env!("CARGO_BIN_EXE_kvlanglayout")
 }
 
-/// 测试用的临时目录，**离开作用域即删**（含 panic 展开时）。
-///
-/// 普通清理语句在断言失败时会被跳过——测试红了反而留下最多垃圾。
-/// 这个守卫挂在 `Drop` 上，成功与失败都清。`/tmp` 曾因这类残留被撑爆。
 struct TempDir(PathBuf);
 
 impl Drop for TempDir {
@@ -44,13 +26,11 @@ fn temp_dir(tag: &str) -> TempDir {
         tag,
         std::process::id()
     ));
-    // 先删同名旧目录：上一次异常退出可能留了残骸。
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     TempDir(dir)
 }
 
-/// layout 一段源码到独立 fs store，返回已连接的 Kv。
 fn compile(tag: &str, src: &str) -> (TempDir, Kv) {
     let dir = temp_dir(tag);
     let file = dir.join("p.kv");
@@ -67,7 +47,6 @@ fn compile(tag: &str, src: &str) -> (TempDir, Kv) {
     (dir, kv)
 }
 
-/// 目录下实际存在的读槽 / 写槽个数（列目录枚举，不预设上界）。
 fn count_slots(kv: &mut Kv, dir: &str, instruction: usize) -> (usize, usize) {
     let mut reads = 0;
     let mut writes = 0;
@@ -94,7 +73,6 @@ fn count_slots(kv: &mut Kv, dir: &str, instruction: usize) -> (usize, usize) {
     (reads, writes)
 }
 
-/// opcode 槽 `[n,0]` 声明的 (nr, nw)：body 前 5 字节是 `[nr:u16 LE][nw:u16 LE][dynamic:u8]`。
 fn declared_counts(kv: &mut Kv, dir: &str, instruction: usize) -> (usize, usize) {
     let wire = kv.get_one(&format!("{dir}/[{instruction},0]"));
     assert!(wire.len() >= 21, "{dir}/[{instruction},0] 缺计数头");
@@ -104,7 +82,6 @@ fn declared_counts(kv: &mut Kv, dir: &str, instruction: usize) -> (usize, usize)
     (nr, nw)
 }
 
-/// 断言一个函数目录里每条指令的声明数 == 实际槽数。
 fn assert_counts_match(kv: &mut Kv, dir: &str, tag: &str) {
     let mut instruction = 1;
     loop {
@@ -122,8 +99,6 @@ fn assert_counts_match(kv: &mut Kv, dir: &str, tag: &str) {
     }
 }
 
-/// 验收：`struct·_new(path, k1, v1, k2, v2)` 是 1 + 2×字段数 个读参，
-/// 两个字段就是 5 个。声明 5 个就必须落 5 个读槽。
 #[test]
 fn struct_literal_with_two_fields_writes_every_argument_slot() {
     let (_dir, mut kv) = compile(
@@ -135,7 +110,6 @@ fn struct_literal_with_two_fields_writes_every_argument_slot() {
     assert_eq!(count_slots(&mut kv, "/lib/p·f", 1), (5, 1));
 }
 
-/// 验收：字段更多时同样成立（6 字段 = 13 个读参），且上界不是写死的窗口。
 #[test]
 fn struct_literal_with_six_fields_writes_every_argument_slot() {
     let (_dir, mut kv) = compile(
@@ -147,7 +121,6 @@ fn struct_literal_with_six_fields_writes_every_argument_slot() {
     assert_eq!(count_slots(&mut kv, "/lib/p·g", 1), (13, 1));
 }
 
-/// 验收：`map·_new(v0, v1)` 是 2 个读参、2 个槽（这条本来就是对的，防回归）。
 #[test]
 fn map_new_stays_two_reads_two_slots() {
     let (_dir, mut kv) = compile(
@@ -155,13 +128,10 @@ fn map_new_stays_two_reads_two_slots() {
         "lib p {\n\trwfunc m() -> () {\n\t\ta:'int64'int64 = {1 2}\n\t}\n}\n",
     );
     assert_counts_match(&mut kv, "/lib/p·m", "map·new");
-    // `map·new` 只建空根（nr=0），元素走成员写——见 container_literal 的同一条注释。
     assert_eq!(declared_counts(&mut kv, "/lib/p·m", 1), (0, 1));
     assert_eq!(count_slots(&mut kv, "/lib/p·m", 1), (0, 1));
 }
 
-/// 判据的自检：故意把计数头读错位置必须被发现，否则上面几条断言无法证明
-/// 「声明数 != 槽数」真的能被区分出来。
 #[test]
 fn the_check_detects_a_mismatch_when_one_is_introduced() {
     let (_dir, mut kv) = compile(
@@ -170,10 +140,7 @@ fn the_check_detects_a_mismatch_when_one_is_introduced() {
     );
     assert_eq!(count_slots(&mut kv, "/lib/p·f", 1), (5, 1));
 
-    // 直接改写 kvspace 里 opcode 槽的读参计数 5 → 3：模拟「声明数与槽数不符」。
     let key = "/lib/p·f/[1,0]";
-    // 直接改写 kvspace 里的 wire（head 之后的前 2 字节是 nr）：模拟「声明数与槽数不符」。
-    // 新 ABI 下没有 `Kv::set`，所以走「取映射地址 → 就地改」这条唯一的写路。
     let langtype = kv.langtype_of(key);
     kv.patch_body_u16(key, 0, 3).unwrap();
 
@@ -181,15 +148,6 @@ fn the_check_detects_a_mismatch_when_one_is_introduced() {
     assert_eq!(count_slots(&mut kv, "/lib/p·f", 1), (5, 1));
 }
 
-/// 全语料普查：tutorial 每个 .kv 单独一个 store，每条指令的声明数都必须等于实际槽数。
-///
-/// 必须先把 runtime-c 跑起来发布 `/‥isa`（`byteseek -c '_print("boot")'`）——
-/// layout 校验算子名要有这份能力表，否则 tutorial 里的 `println` 之类一律被判未定义。
-/// 这与 `tutorial/test.py` 的 `_run_case` 一致。
-///
-/// **当前被 `bin/byteseek` 缺失阻塞**（TASK-035 期间它构建不出），不是测试本身坏。
-/// 显式 `#[ignore]` 并写明依赖，而不是让它以红的形式长期存在——红的原因指向
-/// 「被测代码错」，而真相是「依赖没装」，两者混在一起会把真回归淹掉。
 #[ignore = "依赖 bin/byteseek，等 TASK-035"]
 #[test]
 fn every_tutorial_instruction_has_matching_slot_counts() {
@@ -198,8 +156,6 @@ fn every_tutorial_instruction_has_matching_slot_counts() {
         .unwrap()
         .to_path_buf();
     let runtime = repo.join("bin").join("byteseek");
-    // 缺 runtime 时**必须失败**：静默 `return` 会让「没跑」与「通过」在计数上不可区分，
-    // 一次干净树复验因此得出 121 而非 120。没跑就是没跑，不能冒充绿。
     assert!(
         runtime.exists(),
         "缺 {}：无法 boot /‥isa；请先构建 byteseek",
@@ -221,14 +177,6 @@ fn every_tutorial_instruction_has_matching_slot_counts() {
     files.sort();
     assert!(!files.is_empty(), "tutorial 下没有找到 .kv");
 
-    // 语料取**工作树**：本判据要验的是「当前布局能否吃下当前语料」。
-    // 早先为绕开别人在途的半成品而取 HEAD，那只是权宜——迁移落盘后工作树才是真相，
-    // 取 HEAD 会让已迁移的文件仍按旧语法被拒。
-    //
-    // 但整棵树逐文件拷贝时要**跳过读不了的**：别人可能正写到一半（文件不存在或读失败），
-    // 那不该让本判据红；那份文件本就不在 `files` 里。
-    // 快照**保留相对路径**（`snapshot/tutorial/…/x.kv`），诊断里就能看出是哪个语料文件；
-    // 扁平化成 `caseN.kv` 会让报错指向一个无意义的编号，把定位成本转给下一个人。
     let snapshot = temp_dir("corpus-worktree");
     let mut materialized = Vec::new();
     for file in files.iter() {

@@ -1,18 +1,3 @@
-/*
- * 组件：test/binirgroup
- * 作用：**只生产 `.bin`**——临时造一份 iops 的 bin 产物，写进 kvspace。
- *
- *   binirgroup_test <dsn>
- *
- * 固定写到 `/lib/test/iops.bin`：这是 v9 的产物 key 形态（`/lib/<pkg>·<func>.bin`）。
- * 夹具按 benchmark/cases/iops/iops.kv 的循环形状摆成线性指令流；opid 取自
- * `runtimec/binir/runtimec_v9_binir_opids.yml`，临时硬编码在下面。
- *
- * 产出遵守 639 §5.1：body = 8 字节 × N（N 为格数），langtype 记在 attr 的
- * tag 1 记录里，写作 `[8N]uint8`（8N 是总字节数）。不执行、不断言、不计时——
- * 执行侧由解释器消费这个 key。
- */
-
 #define _POSIX_C_SOURCE 200809L
 
 #include <stdbool.h>
@@ -28,10 +13,8 @@
 
 #include "binir/print.h"
 
-/* 产物 key：`/lib/<pkg>·<func>.bin`。 */
 #define BINIRGROUP_OUTPUT_KEY "/lib/test/iops.bin"
 
-/* opid 取自 runtimec_v9_binir_opids.yml（临时硬编码，v9 落地后删掉）。 */
 #define BINIR_OPID_ADD_INT64 37U
 #define BINIR_OPID_LE_INT64 1005U
 #define BINIR_OPID_MEMCPY 1810U
@@ -39,7 +22,6 @@
 #define BINIR_OPID_GOTO 1818U
 #define BINIR_OPID_BRANCH 1819U
 
-/* 占位操作数：等 v9 的操作数形态定下来，替换成立即数/槽下标/静态符号/常量下标。 */
 #define PLACEHOLDER_I 0xB1U
 #define PLACEHOLDER_N 0xB2U
 #define PLACEHOLDER_ONE 0xB3U
@@ -48,20 +30,6 @@
 #define PLACEHOLDER_EIGHT 0xB6U
 #define PLACEHOLDER_COND 0xB7U
 
-/*
- * 夹具：iops 循环体的线性摆法。bin 层不再区分读写参，也不再需要跳字面量区：
- *
- *   [op: le_int64][i][n][cond]
- *   [op: branch][cond][taken][not_taken]
- *   [op: add_int64][a][one][tmp]
- *   [op: C·memcpy][tmp][byte_count][a]
- *   [op: add_int64][i][one][i]
- *   [op: return]
- *
- * 每条指令 = 1 个 op 字 + `payload_count` 个 payload 格；下一条 op 字在
- * `cell + 1 + payload_count`。payload 语义由 opcode 完全确定（生成表），
- * 当前都放占位值（0xB1 起），等 v9 的真实操作数形态落地再替换。
- */
 enum { ENTRY_CELL = 0 };
 
 static const binir_t FIXTURE[] = {
@@ -113,7 +81,6 @@ int main(int argc, char **argv) {
                 (size_t)langtype_length < sizeof(langtype),
             "langtype text does not fit");
 
-    /* attr 记录：`[tag:u8][len:u16 LE][data]`，langtype 的 tag 是 1。 */
     const uint16_t attr_length =
         (uint16_t)(3U + (uint16_t)langtype_length);
     uint64_t value_offset = 0U;
@@ -145,7 +112,7 @@ int main(int argc, char **argv) {
     const binir_group_t written = {
         .cells = (const binir_t *)(const void *)body,
         .cell_count = (uint32_t)(sizeof(FIXTURE) / sizeof(FIXTURE[0])),
-        .entry_cell = (uint32_t)ENTRY_CELL, /* s0=0 的 le 的 op 字 */
+        .entry_cell = (uint32_t)ENTRY_CELL,
     };
     binir_group_print(stdout, &written);
     kvspaceClose(kvspace);

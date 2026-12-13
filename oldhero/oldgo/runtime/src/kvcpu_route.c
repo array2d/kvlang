@@ -2,13 +2,9 @@
 #include "func_code.h"
 #include "kvcpu_internal.h"
 
-/* ── 路由判定 + 扩展 handoff（自 rwirext.c 迁入）────────────── */
 
 int kvlangHandoffExternalRwir(kvspace_t *kv, const char *vtid, const char *pc,
                           kvlangRwirInst_t *inst) {
-    /* handoff：把 pc 挂到共享队列 /lib/<opcode>/vids/<vtid>（各 rwir 的 vids 已 Ptr 统一到
-     * 第一个 rwir 的 vids 下，Set 经路径穿透落到同一 strkeymap）。外部执行器认领并驱动该 vthread，
-     * 完成后删除该条目。本端 watch 同一 key 直至变 None（== 认领方已完成），单键交接、无 id。 */
     char *base = kvlangKeytreeRwir(inst->opcode);
     char vids[KV_KEY_MAX];
     kvlangKeyFormat(vids, sizeof vids, "%s/vids/%s", base, vtid);
@@ -24,7 +20,7 @@ int kvlangHandoffExternalRwir(kvspace_t *kv, const char *vtid, const char *pc,
     }
 
     kvlangXvalue_t none;
-    kvlangXvalueZero(&none); /* 目标 None：等条目被删除 */
+    kvlangXvalueZero(&none);
     kvlangXvalue_t got;
     kvlangXvalueZero(&got);
     int rc = kvlangKvspaceWatch(kv, vids, &none, 30000000000ULL, &got);
@@ -40,10 +36,6 @@ int kvlangHandoffExternalRwir(kvspace_t *kv, const char *vtid, const char *pc,
 }
 
 
-/* kvlangNotInMyRwirCaps：opcode 是一条不在本 runtime myrwircaps 内、须经 def rwir 路由给
- * 能兑现它的其它 runtime 的 rwir。判据是 /lib/<opcode> 存在 def rwir 路由头
- * （langtype=def rwir，storetype=index）。kvspace 是能力唯一事实源；本判定在独立
- * kvlang 进程内发生，进程内 myrwircaps 恒不含它，故只有 /lib 路由头可信。 */
 bool kvlangNotInMyRwirCaps(kvspace_t *k, const char *opcode) {
     if (opcode[0] == '/')
         return false;
@@ -77,9 +69,6 @@ int kvlangRwirextHandoff(void *kvspace, const char *vtid, const char *pc) {
     return rc;
 }
 
-/* ── Phase 1：非 native 指令的统一 route ─────────────────────────────
- * 顺序、addr_epoch 失效与 yield 语义与重构前的分支树一致。
- * native handler 不走这里。 */
 __attribute__((visibility("hidden"))) int kvlangKvcpuRoute(kvlangFrame_t *f) {
     kvspace_t *kv = f->kvspace;
     const char *vtid = f->vthread_id;
@@ -90,7 +79,7 @@ __attribute__((visibility("hidden"))) int kvlangKvcpuRoute(kvlangFrame_t *f) {
         int rc = kvlangDispatchDelegate(kv, vtid, cur, inst);
         if (rc == KVLANG_DELEGATE_LOCAL)
             goto user_call;
-        *f->addr_epoch += 1; /* 委托会删除输出槽 */
+        *f->addr_epoch += 1;
         return rc;
     }
     if (row->is_def_rwir) {
@@ -104,14 +93,12 @@ __attribute__((visibility("hidden"))) int kvlangKvcpuRoute(kvlangFrame_t *f) {
             rc = check_write_types(kv, vtid, cur, inst->opcode,
                                    row->def_write_sig, row->def_write_count);
         if (rc == 0 && f->mode == KVMODE_RETURN) {
-            /* 交给主循环既有 yield 出口。out_pc==NULL 时给空串作哨兵：
-             * execute_yield 会 free 它并返回 1，与重构前 yield NULL 的行为一致。 */
             *f->yield_pc = f->out_pc ? strdup(cur) : strdup("");
             return 0;
         }
         if (rc == 0)
             rc = kvlangHandoffExternalRwir(kv, vtid, cur, inst);
-        *f->addr_epoch += 1; /* 外部执行器可能删除/重建 key */
+        *f->addr_epoch += 1;
         return rc;
     }
 user_call:

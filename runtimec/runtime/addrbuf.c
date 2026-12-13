@@ -1,8 +1,3 @@
-/*
- * 组件：runtime/addrbuf 的实现
- * 作用：线性地址缓冲；帧 = [mark, count)。所有越界路径直接 abort（p0）。
- */
-
 #include "runtime/addrbuf.h"
 
 #include <stdlib.h>

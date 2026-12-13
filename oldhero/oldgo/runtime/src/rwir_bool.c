@@ -1,7 +1,6 @@
 #include "runtime_internal.h"
 #include "rwir_internal.h"
 
-/* ── 比较 / 逻辑 ──────────────────────────────────────────── */
 
 typedef enum { CMP_EQ, CMP_NEQ, CMP_LT, CMP_GT, CMP_LE, CMP_GE } cmp_op;
 
@@ -32,8 +31,6 @@ static int kvlangBuiltinCompare(kvlangFrame_t *f, cmp_op op) {
         bool av = kvlangScalarI64(a) != 0, bv = kvlangScalarI64(b) != 0;
         r = op == CMP_EQ ? av == bv : op == CMP_NEQ ? av != bv : op == CMP_LT ? av < bv : op == CMP_GT ? av > bv : op == CMP_LE ? av <= bv : av >= bv;
     } else if (kvlangXvalueIsPtr(&in[0]) || kvlangXvalueIsPtr(&in[1])) {
-        // 指针比较恒判身份（target 串），且只允许 Ptr 对 Ptr——空指针即 None，已在上方
-        // None 分支处理；不设 char 哨兵（`p == ""` 是非法比较，正是被砍掉的歧义分支）。
         if (op != CMP_EQ && op != CMP_NEQ) {
             kvlangBuiltinSetError(f, "TypeError: cannot order ptr with %s", kvlangXvalueKind(&in[0])); kvlangBuiltinFreeInputs(in, n); return -1;
         }

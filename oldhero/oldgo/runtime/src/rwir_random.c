@@ -1,5 +1,3 @@
-// rwir_random —— random·* 随机数 rwir
-
 #include "rwir_internal.h"
 
 static uint64_t crypto_rand_u64(void) {

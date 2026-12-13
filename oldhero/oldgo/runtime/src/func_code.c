@@ -1,8 +1,6 @@
 #include "func_code.h"
 #include "kvcpu_internal.h"
 
-/* 函数级二维指令表：见 func_code.h。
- * 函数层按需加载行；帧层首次执行某行时绑定帧相对操作数的 key 与 64 位地址。 */
 
 static size_t str_hash(const char *s) {
     size_t h = 1469598103934665603ull;
@@ -85,7 +83,6 @@ void kvlangFuncCacheFree(kvlangFuncCache_t *c) {
 
 static kvlangFuncCode_t *func_code_get(kvlangFuncCache_t *c,
                                        const char *func_dir) {
-    /* ‥lib 存的是 /lib/<pkg>·<name>（无尾 /）；表内统一补尾 / 供 GetMember 拼接。 */
     char *canon = kvlangKeytreeStack(func_dir);
     kvlangFuncCode_t **slot = cache_slot(c, canon);
     if (*slot) {
@@ -123,11 +120,10 @@ static int parse_cell(kvspace_t *kv, const char *func_dir, int s0, int s1,
         snprintf(err, err_cap, "Decode: missing operand %s", slot);
         return -1;
     }
-    /* 行加载期一次性分配，code_free 统一释放。 */
     cell->type = type;
     if (is_literal) {
         cell->is_literal = true;
-        kvlangXvalueCopy(&literal); /* 字面量是 GetMember 的借用视图，拷成行内副本 */
+        kvlangXvalueCopy(&literal);
         cell->literal = literal;
     } else {
         cell->descriptor = descriptor;
@@ -157,7 +153,7 @@ static kvlangCodeRow_t *row_load(kvspace_t *kv, kvlangFuncCode_t *code, int s0,
         return NULL;
     }
     if (kvlangXvalueNone(&v)) {
-        return NULL; /* 无此指令：err 留空 */
+        return NULL;
     }
     const uint8_t *body = xh_body(v.bytes);
     int32_t len = xh_content_len(v.bytes);
@@ -189,7 +185,6 @@ static kvlangCodeRow_t *row_load(kvspace_t *kv, kvlangFuncCode_t *code, int s0,
                        err_cap) != 0)
             goto fail;
     }
-    /* 路由判定与签名加载只做一次（行加载期固化）。 */
     if (row->opcode_id < 0 && kvlangNotInMyRwirCaps(kv, row->opcode)) {
         row->is_def_rwir = true;
         char *rk = kvlangKeytreeRwir(row->opcode);
@@ -200,12 +195,9 @@ static kvlangCodeRow_t *row_load(kvspace_t *kv, kvlangFuncCode_t *code, int s0,
     }
     row->handler_id =
         row->opcode_id >= 0 ? row->opcode_id : kvlangRwirRouteId();
-    /* typed_core：能力表里声明了定长结果类型的行（156 项），与派发同源。 */
     if (row->opcode_id >= 0)
         row->typed_core =
             kvlangRwirCaps()[row->opcode_id].result_kind != NULL;
-    /* T-120 A：typed 行操作数 langtype 由 opcode 前缀承载（`int64·add`），
-     * 装载期解析一次；cell->type 在 typed 行上通常为空。 */
     row->view_pack = 0;
     if (row->typed_core && row->opcode && row->opcode[0]) {
         const char *sep = strstr(row->opcode, MEMBER_SEP);
@@ -224,8 +216,6 @@ static kvlangCodeRow_t *row_load(kvspace_t *kv, kvlangFuncCode_t *code, int s0,
             }
         }
         if (!homogeneous && sep) {
-            /* Mixed-kind promotion (`int8 + int64 -> int64·add`, `float64·sqrt(int64)`):
-             * route through the generic numeric handler so each operand decodes at its own width. */
             int gid = kvlangOpClassify(sep + MEMBER_SEP_LEN);
             if (gid >= 0) {
                 row->opcode_id = gid;
@@ -239,7 +229,6 @@ static kvlangCodeRow_t *row_load(kvspace_t *kv, kvlangFuncCode_t *code, int s0,
                 row->view_pack = (uint32_t)tid | ((uint32_t)w << 8);
         }
     }
-    /* 结果类型只取自同一张能力表；nw>1 不进快路径。 */
     if (row->opcode_id >= 0 && row->nw == 1) {
         const kvlangRwirCap *cap = &kvlangRwirCaps()[row->opcode_id];
         row->result_kind = cap->result_kind;
@@ -321,10 +310,6 @@ static kvlangCodeRow_t *row_ensure(kvspace_t *kv, kvlangFrameCtx_t *ctx, int s0,
     return row;
 }
 
-/* ── 定长标量写：body 指针的捕获、失效与全局登记 ────────────────────
- * 只有本 vthread 子树（/vthread/<vid>/）内的 shm 槽可捕获；任何整值写/删除
- * 命中该 key 时精确清掉对应槽的指针（不清别的 key、不动 keyoff 世代）。
- * 状态放在每候选行一个 kvlangBodySlot，不放大每个操作数 cell。 */
 #define BODY_BUCKETS 256
 static kvlangBodySlot *body_buckets[BODY_BUCKETS];
 static uint64_t body_nonempty[4];
@@ -416,7 +401,6 @@ void kvlangBodyInvalidateKind(const char *key, const uint8_t *langtype,
 void kvlangBodyInvalidateTree(const char *prefix) {
     if (!prefix || body_reg_count == 0)
         return;
-    /* Include `·` in subtree boundary so DelTree("/m") invalidates `/m·k` views. */
     size_t n = kvlangSubtreeBaseLen(prefix);
     for (int w = 0; w < BODY_BUCKETS / 64; w++) {
         uint64_t mask = body_nonempty[w];
@@ -437,7 +421,6 @@ void kvlangBodyInvalidateTree(const char *prefix) {
     }
 }
 
-/* frame_root 的 /vthread/<vid> 前缀（不含尾部 /）。 */
 static bool vthread_root(const char *frame_root, char *out, size_t cap) {
     static const char pfx[] = "/vthread/";
     if (!frame_root || strncmp(frame_root, pfx, sizeof pfx - 1) != 0)
@@ -457,7 +440,6 @@ __attribute__((visibility("hidden"))) bool
 kvlangVthreadRootOfKey(const char *key, char *out, size_t cap) {
     return vthread_root(key, out, cap);
 }
-/* Register slot in the global invalidation table (paired with `body_unlink` for count/bitmap). */
 static void body_register(kvlangBodySlot *slot) {
     if (slot->reg)
         return;
@@ -481,8 +463,6 @@ bool kvlangBodyAdopt(kvlangBodySlot *slot, const uint8_t *val, uint32_t len) {
     slot->body = NULL;
     if (!val || !slot->kind || len < KVSPACE_XVALUE_HEAD_LEN)
         return false;
-    /* v2 SHORT inline view: body width and wire attr langtype must match `slot->kind`
-     * so same-width kinds (e.g. int64 vs float64) never overwrite in place with stale attr. */
     if (xh_storetype(val) != KVSPACE_XVALUE_ST_SHORT ||
         xh_ptr(val) != KVSPACE_XVALUE_PTR_INLINE)
         return false;
@@ -508,12 +488,10 @@ bool kvlangBodyCapture(kvspace_t *kv, kvlangBodySlot *slot,
     slot->head = NULL;
     slot->headlen = 0;
     slot->body = NULL;
-    /* 永久不资格（非 shm / 不在本 vthread 子树）：不再重试。 */
     if (!kv || !kv->shm) {
         slot->dead = true;
         return false;
     }
-    /* 槽还不存在：不算失败，等写使其 resolved 后再来。 */
     if (!slot->off->resolved)
         return false;
     char root[KV_KEY_MAX];
@@ -526,14 +504,12 @@ bool kvlangBodyCapture(kvspace_t *kv, kvlangBodySlot *slot,
         slot->dead = true;
         return false;
     }
-    /* 真正的候选槽：失败才算 dead，并登记以便该 key 被写后唤醒重试。 */
     slot->dead = true;
 #ifdef KV_COUNT
     kvCBodyCapAttempt++;
 #endif
     body_register(slot);
     if (tok) {
-        /* 读 view：一次带版本的解析；-2/STALE 都当失败（dead 已置）。 */
         if (kvspaceViewResolve(kv->handle, slot->key, tok) != 0)
             return false;
         uint32_t tcap = tok->cap > UINT32_MAX ? UINT32_MAX : (uint32_t)tok->cap;
@@ -561,12 +537,9 @@ kvlangOperandViewPromote(kvspace_t *kv, kvlangBoundCell_t *cell,
     if (!kv || !kv->shm || !cell->off.resolved || !d ||
         len < KVSPACE_XVALUE_HEAD_LEN)
         return false;
-    /* v2 固定头：SHORT inline，body 宽 = 静态声明类型宽（langtype 在值 attr
-     * 区，kind 取绑定期静态声明）。 */
     if (xh_storetype(d) != KVSPACE_XVALUE_ST_SHORT ||
         xh_ptr(d) != KVSPACE_XVALUE_PTR_INLINE)
         return false;
-    /* 类型/宽度取绑定期静态声明（cell->coerce.tid 已在 bind_row 固化）。 */
     int tid = cell->coerce.tid;
     int w = tid > 0 ? kvlangLangtypeElemSize(tid) : 0;
     if (w <= 0 || tid == KVLANG_LT_UNKNOWN || !kvlangLangtypeIsNum(tid) &&
@@ -575,8 +548,6 @@ kvlangOperandViewPromote(kvspace_t *kv, kvlangBoundCell_t *cell,
     if (xh_len(d) != (uint64_t)w ||
         len < KVSPACE_XVALUE_HEAD_LEN + (uint32_t)w)
         return false;
-    /* Fast kernel reads `rview` raw bytes by declared kind: verify wire langtype matches
-     * `slot->kind`; subsequent whole-value writes invalidate `rview` via the registry. */
     kvlangXvalue_t wv;
     kvlangXvalueSetWire(&wv, d, len);
     if (!cell->type || wv.langtype_len != cell->coerce.len ||
@@ -619,7 +590,6 @@ void kvlangBodyInvalidateAll(void) {
             c->headlen = 0;
             c->body = NULL;
             c->dead = false;
-            /* Invalidate `rview_bytes` too: old pointers are stale after an epoch change. */
             if (c->rcell)
                 rcell_invalidate(c->rcell);
         }
@@ -632,12 +602,9 @@ void kvlangReadViewSlotFree(kvlangReadViewSlot *rs) {
     free(rs);
 }
 
-/* goto/br：目标 irseq 是 layout 写死的 int64 字面量，本帧内恒定。
- * 绑定期只固化 irseq（不分配字符串）；异常形状保持 0，执行期回退动态路径。 */
 static void bind_jump_targets(kvlangCodeRow_t *row, kvlangRowBind_t *b) {
     if (!row->opcode || row->nw != 0)
         return;
-    /* br 的读参顺序：cond, true, false；jump_pc[0]=false、[1]=true。 */
     int which[2] = {0, 0};
     int n = 0;
     if (strcmp(row->opcode, OP_GOTO) == 0 && row->nr == 1) {
@@ -691,7 +658,6 @@ static void bind_free(kvlangRowBind_t *b) {
     memset(b, 0, sizeof *b);
 }
 
-/* key 是否位于 base 之下（含相等）：写槽会改写 base，其子树的读视图一并失效。 */
 static bool key_under(const char *key, const char *base) {
     if (!key || !base)
         return false;
@@ -721,8 +687,6 @@ static void compute_row_pins(const kvlangCodeRow_t *row, kvlangRowBind_t *b) {
     }
 }
 
-/* 帧层绑定：字面量只留行内值（不落 operand 槽、无 key/off）；
- * 描述符按本帧根解析成绝对 key。 */
 static int bind_row(kvspace_t *kv, kvlangFrameCtx_t *ctx, int s0,
                     kvlangCodeRow_t *row, kvlangRowBind_t *b, char *err,
                     uint32_t err_cap) {
@@ -745,8 +709,6 @@ static int bind_row(kvspace_t *kv, kvlangFrameCtx_t *ctx, int s0,
                 dyn_dot = m;
         }
         if (dyn_dot) {
-            /* Relative/dynamic member writes (`base·*key`, `base·field`, `a·b·c`): resolve
-             * the target key per execution (`kvlangRowBindDynWrites`) without a fast body view. */
             if (!b->dyn_name) {
                 b->dyn_name = calloc((size_t)row->nw, sizeof *b->dyn_name);
                 if (!b->dyn_name) {
@@ -793,8 +755,6 @@ static int bind_row(kvspace_t *kv, kvlangFrameCtx_t *ctx, int s0,
                      "Runtime: cannot resolve operand %d at [%d,0]", i, s0);
             goto fail;
         }
-        /* typed 读视图的 kind id 在绑定期解析一次，热路径不再扫 langtype 表。
-         * P1b3：typed_core row 的 kind 由 layout 保证，不建读侧转换视图。 */
         if (!row->typed_core && cell->type && cell->type[0]) {
             int tid = kvlangLangtypeId(cell->type, strlen(cell->type));
             if (kvlangLangtypeIsNum(tid) || tid == KVLANG_LT_BOOL) {
@@ -802,10 +762,8 @@ static int bind_row(kvspace_t *kv, kvlangFrameCtx_t *ctx, int s0,
                 cell->coerce.len = (uint16_t)strlen(cell->type);
             }
         }
-        /* 变量可能尚未创建：失败留待执行时重试，不阻断加载。 */
         kvspaceKeyOffBind(&cell->off, kv, cell->key);
     }
-    /* 候选行：挂一个 body 绑定槽（只此一处分配，不放大每个 cell）。 */
     if (row->opcode_id >= 0 && row->nw == 1 && !row->load_write_value &&
         !b->dyn_wmask) {
         kvlangBodySlot *slot = calloc(1, sizeof *slot);
@@ -857,7 +815,6 @@ void kvlangFrameCtxSync(kvlangFrameCtx_t *ctx, uint32_t epoch) {
             ctx->binds[i].cell[j].off.resolved = false;
             rcell_invalidate(&ctx->binds[i].cell[j]);
         }
-        /* 地址世代前进后槽可能已被删/重建，body 指针同样作废。 */
         if (ctx->binds[i].body) {
             ctx->binds[i].body->ok = false;
             ctx->binds[i].body->head = NULL;
@@ -865,8 +822,6 @@ void kvlangFrameCtxSync(kvlangFrameCtx_t *ctx, uint32_t epoch) {
             ctx->binds[i].body->body = NULL;
             ctx->binds[i].body->dead = false;
         }
-        /* 地址世代变化后 operand 读 view 的 head/body 同样作废；不在此 free，
-         * 读路径看到 ok=false 后降级。 */
         for (int j = 0; j < ctx->binds[i].n; j++) {
             kvlangBoundCell_t *c = &ctx->binds[i].cell[j];
             if (c->view_state == 2) {

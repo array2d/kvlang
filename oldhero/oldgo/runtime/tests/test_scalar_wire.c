@@ -1,7 +1,3 @@
-/* 标量栈写 wire vs 正典 codec 的逐字节一致性。
- * 覆盖 runtime 标量快路径用到的全部 kind：int8/16/32/64、uint8/16/32/64、
- * float32/float64、bool。新增 kind 必须在此登记，防止第二份 head 写静默漂移。 */
-
 #include "runtime_internal.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -18,7 +14,6 @@ static int failures;
         }                                                                      \
     } while (0)
 
-/* raw 低位字节为 0x2a，其余 0；与 kvspaceXvalueHeadNewScalar 逐字节比对。 */
 static void check_kind(const char *kind, uint32_t len) {
     uint8_t raw[8] = {0x2a, 0, 0, 0, 0, 0, 0, 0};
     uint8_t buf[64];
@@ -34,8 +29,6 @@ static void check_kind(const char *kind, uint32_t len) {
     free(ref);
 }
 
-/* NextPc 写出的槽：解出的 b 即槽容量，再按该容量与正典 slack codec 逐字节比对。
- * 不写死实现档位——容量是实现自选的，布局与内容才是契约。 */
 static void check_member(kvspace_t *kv, bool is_status, const char *s) {
     char key[KV_KEY_MAX];
     if (is_status)
@@ -65,12 +58,9 @@ static void check_member(kvspace_t *kv, bool is_status, const char *s) {
     CHECK(blen == (uint32_t)strlen(s));
     uint8_t *ref = NULL;
     uint64_t rl = 0;
-    /* pc/status 是系统键：空 langtype（空 attr）。 */
     CHECK(kvspaceXvalueHeadNewSlack((const uint8_t *)s, strlen(s), strlen(s),
                                     "", &ref, &rl) == 0);
     CHECK(v.length == (uint32_t)rl);
-    /* 等价值写（part-write）只保证 [0, 8+a) 是对的；旧字节不属于值
-     * （spec 05/02：值语义只取前 a 字节）。整值写时两者自然相同。 */
     size_t prefix = KVSPACE_XVALUE_HEAD_LEN + (size_t)blen;
     CHECK(prefix <= (size_t)rl && prefix <= (size_t)v.length);
     CHECK(prefix > 0 && memcmp(v.bytes, ref, prefix) == 0);
@@ -93,7 +83,6 @@ int main(void) {
     check_kind(KVSPACE_KIND_FLOAT32, 4);
     check_kind(KVSPACE_KIND_FLOAT64, 8);
 
-    /* int64/float64/bool 与 kvspaceNew* 入口再比一次（更贴近实际写入路径）。 */
     const int64_t ints[] = {0, 1, -1, 42, INT64_MAX, INT64_MIN};
     for (size_t i = 0; i < sizeof ints / sizeof ints[0]; i++) {
         uint8_t raw[8], buf[64];
@@ -133,7 +122,6 @@ int main(void) {
         CHECK(bl == rl && bl > 0 && memcmp(buf, ref, bl) == 0);
         free(ref);
     }
-    /* pc/status 的变长 char：固定 cap（含多字节 UTF-8）逐字节对齐正典。 */
     char dir[] = "/tmp/kvlang-slack-XXXXXX";
     if (!mkdtemp(dir)) {
         fprintf(stderr, "mkdtemp failed\n");
@@ -148,7 +136,6 @@ int main(void) {
                            "/lib/名字/[7,1]", "running"};
     for (size_t i = 0; i < sizeof texts / sizeof texts[0]; i++)
         check_slack(kv, texts[i]);
-    /* 超过 pc 常态档 → 全尺寸槽（不截断）；status 单独一档。 */
     char long_pc[301], long_status[41], max_pc[KV_KEY_MAX];
     memset(long_pc, 'a', 300);
     long_pc[300] = 0;

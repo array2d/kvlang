@@ -1,8 +1,3 @@
-/*
- * 组件：binir/print 的实现
- * 作用：把 op 字字段与整组格打成文本；不含任何执行或语义推断。
- */
-
 #include "binir/print.h"
 
 #include <inttypes.h>

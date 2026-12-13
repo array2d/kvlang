@@ -1,6 +1,5 @@
 #include "runtime_internal.h"
 
-/* XValue helpers use the shared KVSpace wire codec. */
 
 static uint32_t read_u32(const uint8_t *p) {
     return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) |
@@ -13,14 +12,12 @@ static uint64_t read_u64(const uint8_t *p) {
     return (uint64_t)read_u32(p) | ((uint64_t)read_u32(p + 4) << 32);
 }
 
-/* 释放构造出来的值（kvlangXvalueNew* / Copy 的产物）。从 kvspace 读到的视图不得调用。 */
 void kvlangXvalueFree(kvlangXvalue_t *v) {
     free(v->bytes);
     v->bytes = NULL;
     v->length = 0;
 }
 
-/* 显式复制：把后端借用的视图拷成独立堆副本，调用方负责 kvlangXvalueFree。 */
 void kvlangXvalueCopy(kvlangXvalue_t *v) {
     if (!v->bytes || !v->length)
         return;
@@ -29,13 +26,10 @@ void kvlangXvalueCopy(kvlangXvalue_t *v) {
         kvlangDie("out of memory copying xvalue");
     memcpy(p, v->bytes, v->length);
     v->bytes = p;
-    /* langtype 缓存随行内副本走（视图 → 堆副本）。 */
     v->langtype[255] = 0;
     v->langtype_len = (uint32_t)strlen(v->langtype);
 }
 
-/* 标量 inline 写 wire：为省掉「每个标量结果一次 malloc」而写的第二份 head 写入。
- * 固定 8 字节头 + body + 值内 attr 区（langtype=kind，#571 单 key 写）。 */
 uint32_t kvlangScalarToWire(const char *kind, const uint8_t *raw, uint32_t len,
                             uint8_t *buf, uint32_t cap) {
     uint32_t ltl = kind ? (uint32_t)strlen(kind) : 0;
@@ -56,8 +50,6 @@ uint32_t kvlangScalarToWire(const char *kind, const uint8_t *raw, uint32_t len,
     return KVSPACE_XVALUE_HEAD_LEN + len + alen;
 }
 
-/* 变长 char/utf8 的 SLACK 写 wire：固定 8 字节头 + body + 空 attr
- * （`‥` 系统键无类型，#571）。返回值 = 写出总长。 */
 __attribute__((visibility("hidden"))) uint32_t
 kvlangSlackCharToWire(const uint8_t *raw, uint32_t len, uint32_t cap,
                       uint8_t *buf, uint32_t bufsize) {
@@ -73,7 +65,6 @@ kvlangSlackCharToWire(const uint8_t *raw, uint32_t len, uint32_t cap,
     memcpy(buf, &h, sizeof h);
     if (len)
         memcpy(buf + KVSPACE_XVALUE_HEAD_LEN, raw, len);
-    /* 空 attr = [attr_len:2]，位置恒 @8+len。 */
     buf[KVSPACE_XVALUE_HEAD_LEN + len] = 2;
     buf[KVSPACE_XVALUE_HEAD_LEN + len + 1] = 0;
     return KVSPACE_XVALUE_HEAD_LEN + len + 2;
@@ -84,7 +75,6 @@ void kvlangXvalueSetBytes(kvlangXvalue_t *v, uint8_t *data, uint32_t len) {
     v->length = len;
 }
 
-/* 有界查找 MEMBER_SEP（多字节）；无则 -1。 */
 static int32_t find_member_separator(const uint8_t *p, int32_t n) {
     for (int32_t i = 0; i + MEMBER_SEP_LEN <= n; i++)
         if (memcmp(p + i, MEMBER_SEP, MEMBER_SEP_LEN) == 0)
@@ -92,10 +82,6 @@ static int32_t find_member_separator(const uint8_t *p, int32_t n) {
     return -1;
 }
 
-/* 解析 langtype 内容 → (dims, base kind)。langtype 为「指针 + 长度」、无前缀（ref 归 head.ref）；
- * 区内无 NUL 保证，禁止按 C 串读。**map langtype 无形状段**：`{keylt}·{valt}` 里 `·` 之前的
- * 方括号是键类型（`[int64]`、`[float64,float64]`），不是维度——与 `[2]float64`（数组形状）
- * 截然不同，故整串即 base kind。 */
 void kvlangLangtypeParse(const uint8_t *kx, int32_t klen, kvlangLangtype *out) {
     memset(out, 0, sizeof(*out));
     if (!kx)
@@ -131,7 +117,6 @@ void kvlangLangtypeParse(const uint8_t *kx, int32_t klen, kvlangLangtype *out) {
         out->array_len *= out->dims[d];
 }
 
-/* array_len → dims：char/* 恒一维（含空串/单字符）；其余标量(≤1)=0 维、多元素=1 维。 */
 static int32_t array_len_to_dims(const char *kind, int32_t array_len, int32_t *dims) {
     if (strncmp(kind, "char/", 5) == 0) {
         dims[0] = array_len < 0 ? 0 : array_len;
@@ -144,7 +129,6 @@ static int32_t array_len_to_dims(const char *kind, int32_t array_len, int32_t *d
     return 0;
 }
 
-/* 接管 wire codec 返回的堆缓冲：同进程同一 libc，free 兼容；省一次 malloc+memcpy。 */
 static uint8_t *kvlangXvalueOwn(uint8_t *tmp, uint32_t tl, uint32_t *out_len) {
     if (!tmp) {
         *out_len = 0;
@@ -195,9 +179,6 @@ static uint8_t *kvlangXvalueToWire(const char *kind, const uint8_t *raw,
     return kvlangXvalueOwn(tmp, (uint32_t)tl, out_len);
 }
 
-/* head 视图：把 wire 原位解进调用方给的 kvspaceHead_t（不校验）。
- * 这是**测试/外部**用的完整 head 入口（runtime/tests/ 两处调用，Linux CI 编译）；
- * 热路径走 xh_* 访问器，不建 328B head。langtype 取 v 的缓存（GetHead 读值 attr 区）。 */
 static void xh_fill_head(const uint8_t *d, kvspaceHead_t *h,
                          const char *lt, uint32_t ltlen) {
     memset(h, 0, sizeof(*h));
@@ -259,7 +240,6 @@ bool kvlangXvalueKindIs(const kvlangXvalue_t *v, const char *kind) {
            memcmp(kx.kind, kind, (size_t)kx.kind_len) == 0;
 }
 
-/* 完整 langtype（去 dims 前缀）拷入 buf：写槽带 map langtype 标注时据此取容器类型。 */
 int kvlangXvalueLangtype(const kvlangXvalue_t *v, char *buf, size_t cap) {
     buf[0] = 0;
     if (cap == 0 || kvlangXvalueNone(v))
@@ -277,14 +257,12 @@ int kvlangXvalueLangtype(const kvlangXvalue_t *v, char *buf, size_t cap) {
 
 static char *str_dup_n(const uint8_t *p, int32_t n);
 
-/* 有界拷出完整 langtype（malloc，调用方 free）。None → ""。 */
 char *kvlangXvalueLangtypeDup(const kvlangXvalue_t *v) {
     if (kvlangXvalueNone(v))
         return strdup("");
     return str_dup_n((const uint8_t *)v->langtype, (int32_t)v->langtype_len);
 }
 
-/* Code slots store a five-byte prefix before the target name. */
 char *kvlangXvalueSlotName(const kvlangXvalue_t *v) {
     const char *k = kvlangXvalueKind(v);
     if (strcmp(k, KVSPACE_KIND_RWIR) == 0 || strcmp(k, KVSPACE_KIND_RWFUNC) == 0) {
@@ -295,8 +273,6 @@ char *kvlangXvalueSlotName(const kvlangXvalue_t *v) {
     return kvlangXvalueValueString(v);
 }
 
-/* 值容器判定：裸种类名 `stringkeymap`，或完整 map langtype `{keylt}·{valt}`（见 [[map容器]]）。
- * 后者 `·` 之前是键类型（可能是 `[int64]`/`[float64,float64]`），故不能与 KIND_MAP 比串。 */
 bool kvlangKindIsMap(const char *kind) {
     return kind && strstr(kind, MEMBER_SEP) != NULL;
 }
@@ -329,7 +305,6 @@ const uint8_t *kvlangXvalueBody(const kvlangXvalue_t *v, const kvspaceHead_t *h,
     return v->bytes + off;
 }
 
-/* kind 分类：经 langtypetable intern 成 id 后整数区间判定（替代旧 strcmp 链）。 */
 bool kvlangXvalueIsCharKind(const char *kind) {
     return kvlangLangtypeIsChar(kvlangLangtypeId(kind, strlen(kind)));
 }
@@ -350,7 +325,6 @@ int32_t kvlangXvalueElemSize(const char *kind) {
     return kvlangLangtypeElemSize(kvlangLangtypeId(kind, strlen(kind)));
 }
 
-/* 0copy 标量视图：原位取 langtype id + 指向 body 首字节的借用指针。 */
 kvlangScalar_t kvlangXvalueScalar(const kvlangXvalue_t *v) {
     kvlangScalar_t s = {KVLANG_LT_NONE, NULL, 0};
     if (kvlangXvalueNone(v))
@@ -361,7 +335,6 @@ kvlangScalar_t kvlangXvalueScalar(const kvlangXvalue_t *v) {
     s.kind_id = kvlangLangtypeId(kx.kind, (size_t)kx.kind_len);
     s.bytes = xh_body(v->bytes);
     s.length = xh_content_len(v->bytes);
-    /* Require `s.length >= elem_size` for fixed-width scalars so empty-body markers never read past `body`. */
     int w = (kvlangLangtypeIsNum(s.kind_id) || s.kind_id == KVLANG_LT_BOOL)
                 ? kvlangLangtypeElemSize(s.kind_id)
                 : 0;
@@ -374,7 +347,6 @@ kvlangScalar_t kvlangXvalueScalar(const kvlangXvalue_t *v) {
     return s;
 }
 
-/* 按 langtype id 直接从 body 指针读标量（0copy）。body==NULL → 0。 */
 int64_t kvlangScalarReadInt64(int id, const uint8_t *b) {
     if (!b)
         return 0;
@@ -463,7 +435,6 @@ uint32_t kvlangXvalueChar32At(const kvlangXvalue_t *v, int32_t idx) {
     return read_u32(xh_body(v->bytes) + idx * 4);
 }
 
-/* ── UTF-8 ↔ UTF-32 ────────────────────────────────────────────────── */
 
 static size_t utf8_putc(char *out, uint32_t cp) {
     if (cp < 0x80) {
@@ -542,7 +513,6 @@ char *kvlangXvaluePtrTarget(const kvlangXvalue_t *v) {
     return str_dup_n(xh_body(v->bytes), xh_content_len(v->bytes));
 }
 
-/* ── value_string（对齐 Go ValueString）────────────────────────────── */
 
 char *kvlangXvalueValueString(const kvlangXvalue_t *v) {
     if (kvlangXvalueNone(v))
@@ -604,10 +574,7 @@ char *kvlangXvalueValueString(const kvlangXvalue_t *v) {
     return str_dup_n(body, blen);
 }
 
-/* ── 构造 ──────────────────────────────────────────────────────────── */
 
-/* 完整 langtype 串（标量裸 kind；char/数组加 `[N]` 维度前缀）写入 buf、
- * 返回长度。kind 空 → 0（None）。与写值 wire 的 attr 区同源（#571）。 */
 static int32_t lt_fmt(char *buf, size_t cap, const char *kind, int32_t al,
                       const int32_t *dims, int32_t ndim) {
     if (!kind || kind[0] == '\0')
@@ -618,7 +585,6 @@ static int32_t lt_fmt(char *buf, size_t cap, const char *kind, int32_t al,
         dims = dd;
     }
     if (ndim > 0) {
-        /* Format shape prefix `[d0,d1,...]kind` with bounded writes (`n < cap`). */
         size_t n = 0;
         for (int i = 0; i < ndim && n < cap; i++) {
             int w = snprintf(buf + n, cap - n, "%s%d", i ? "," : "[", dims[i]);
@@ -645,7 +611,6 @@ void kvlangXvalueNew(kvlangXvalue_t *v, const char *kind, const uint8_t *raw,
     kvlangXvalueSetLangtype(v, lt, (uint32_t)ltl);
 }
 
-/* 显式 ndim/dims 构造（保留多维 shape，供 xv.shape/xv.set 用）。 */
 void kvlangXvalueNewDims(kvlangXvalue_t *v, const char *kind,
                             const uint8_t *raw, uint32_t raw_len,
                             const int32_t *dims, int32_t ndim) {
@@ -737,8 +702,6 @@ void kvlangXvalueNewCharUtf32(kvlangXvalue_t *v, const char *s) {
                        (int32_t)(off / 4));
     free(raw);
 }
-/* 指针：值 attr 区 langtype = target_langtype（目标完整 kindexpr，codec 拼入），
- * body = 目标 key。 */
 void kvlangXvalueNewPtr(kvlangXvalue_t *v, const char *target_langtype,
                         const char *target) {
     uint8_t *tmp = NULL;
@@ -752,8 +715,6 @@ void kvlangXvalueNewPtr(kvlangXvalue_t *v, const char *target_langtype,
     kvlangXvalueSetLangtype(v, target_langtype,
                             (uint32_t)strlen(target_langtype));
 }
-/* def rwir 路由头：body 仅计数头 [nr:u16 LE][nw:u16 LE][dynamic:u8]，无参数载荷。
- * 各参数类型由 kvlangDefRwir 落 /lib/<op>/[0,x] 签名行槽（def langtype）。 */
 void kvlangXvalueNewDefRwir(kvlangXvalue_t *v, int32_t nr, int32_t nw,
                             int dynamic) {
     uint8_t raw[5] = {nr & 0xFF, (nr >> 8) & 0xFF, nw & 0xFF, (nw >> 8) & 0xFF,
@@ -761,7 +722,6 @@ void kvlangXvalueNewDefRwir(kvlangXvalue_t *v, int32_t nr, int32_t nw,
     kvlangXvalueNew(v, KVSPACE_KIND_DEF_RWIR, raw, 5, 1);
 }
 
-/* 签名行 [0,x] 槽：一个参数的类型定义，body=该参数完整 langtype 串。 */
 void kvlangXvalueNewDefLangtype(kvlangXvalue_t *v, const char *langtype) {
     kvlangXvalueNew(v, KVSPACE_KIND_DEF_LANGTYPE, (const uint8_t *)langtype,
                        (uint32_t)strlen(langtype), 1);

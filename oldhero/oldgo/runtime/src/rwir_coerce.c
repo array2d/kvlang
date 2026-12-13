@@ -1,6 +1,3 @@
-/* typed 槽赋值转换（[[赋值转换]]）。整段逻辑单独成 TU 并**最后链接**：
- * 加进热 TU（数组/映射/读写）会位移其后的字符串/算术代码，实测 k_nucleotide
- * 回退约 8%（与执行路径无关的布局效应，同 rwir_special_gen.c 的经验）。 */
 #include "runtime_internal.h"
 #include "rwir_internal.h"
 
@@ -19,8 +16,6 @@ kvlangXvalueCoerce(const char *type, const kvlangXvalue_t *v, uint8_t *buf,
                             (int32_t)xh_langtype_len_of(v), &vkx);
         sk = kvlangXvalueScalar(v).kind_id;
     }
-    /* 数值/bool 目标只接受标量值：同 kind 的数组不是标量（typed 槽不变量）。
-     * char 族是字符串（ndim≥1 合法），不在此列。 */
     if ((kvlangLangtypeIsNum(tid) || tid == KVLANG_LT_BOOL) && vkx.ndim != 0)
         return -1;
     if (kvlangLangtypeIsInt(tid) || kvlangLangtypeIsFloat(tid)) {
@@ -44,13 +39,11 @@ kvlangXvalueCoerce(const char *type, const kvlangXvalue_t *v, uint8_t *buf,
     return 0;
 }
 
-/* 单值：转换失败即置 TypeError，返回 -1。 */
 __attribute__((visibility("hidden"))) int
 kvlangCoerceAssign(kvlangFrame_t *f, const char *type, const kvlangXvalue_t *v,
                    uint8_t *buf, size_t cap, kvlangXvalue_t *out) {
     if (kvlangXvalueCoerce(type, v, buf, cap, out) == 0)
         return 0;
-    /* Fixed-width numeric slots reject `None` (only Ptr or unconstrained slots accept `None`). */
     if (kvlangXvalueNone(v) && kvlangTypeIsNumScalar(type))
         return kvlangBuiltinSetError(f, "TypeError: cannot write None to %s slot",
                                      type);
@@ -58,7 +51,6 @@ kvlangCoerceAssign(kvlangFrame_t *f, const char *type, const kvlangXvalue_t *v,
                                  kvlangXvalueKind(v), type, f->pc);
 }
 
-/* 整组：数组字面量逐元素按声明元素 kind 转换（bufs/out 由调用方提供 [n]）。 */
 __attribute__((visibility("hidden"))) int
 kvlangCoerceAll(kvlangFrame_t *f, const char *type, const kvlangXvalue_t *in,
                 int n, uint8_t (*bufs)[64], kvlangXvalue_t *out) {

@@ -2,7 +2,6 @@
 #include "rwir_internal.h"
 #include "kvlang_runtime.h"
 
-/* Keep the shared queue in KVSpace. */
 static int register_vids(kvspace_t *k, const char *opcode) {
     char queue[] = "/vthread/‥vids";
     const char *queue_type = "[]char/utf32·[]char/utf32";
@@ -40,7 +39,6 @@ static int register_vids(kvspace_t *k, const char *opcode) {
     return rc;
 }
 
-/* 写 [0,x] 签名行槽 = def langtype（body 为该参数 langtype 串）。 */
 static void write_signature_slot(kvspace_t *k, const char *base, int x,
                            const char *lt, size_t lt_len) {
     char sk[KV_KEY_MAX];
@@ -55,9 +53,6 @@ static void write_signature_slot(kvspace_t *k, const char *base, int x,
     kvlangXvalueFree(&sv);
 }
 
-/* 注册一条 rwir：/lib/<op> 路由头（仅计数头）+ 各参数落 [0,x] 签名行槽（def langtype）。
- * 参数类型逐条传入（读参 rp[0..read_count]、写参 wp[0..write_count]），不再拼签名串——避免其它 runtime
- * 把「拼接 sig 串」误当注册标准。末读参尾缀 "..." → 变参 arity（落 dynamic 字节）。 */
 int kvlangDefRwir(void *kvspace, const char *opcode, const char *const *rp,
                   int32_t nr, const char *const *wp, int32_t nw) {
     kvspace_t k = {kvspace};
@@ -85,14 +80,11 @@ int kvlangDefRwir(void *kvspace, const char *opcode, const char *const *rp,
         write_signature_slot(&k, base, i + 1, wp[i], strlen(wp[i]));
 
     free(base);
-    /* Register the shared KVSpace queue. */
     if (rc == 0)
         rc = register_vids(&k, opcode);
     return rc;
 }
 
-/* 精度前缀（int64·add / float32·add …）保留：CapIndex 两级查表——先按完整 opcode 命中特化，
- * 未命中且前缀是 C native 数字 kind 时才剥前缀归到裸 op（如 add），kvlangBuiltin* 按操作数 kind 归约。 */
 static int kvlangControlCopy(kvlangFrame_t *f) { return kvlangBuiltinExecuteCopy(f); }
 
 #ifdef KV_COUNT
@@ -100,11 +92,9 @@ unsigned long kvCSpec, kvCGen;
 #endif
 
 static const kvlangRwirCap myrwircaps[] = {
-    /* control / copy：与 native 算子同表，opcode_id 单跳派发 */
     {OP_CALL, kvlangControlCall, false}, {OP_RETURN, kvlangControlReturn, false}, {OP_GOTO, kvlangControlGoto, false},
     {OP_BR, kvlangControlBr, false}, {OP_COPY, kvlangControlCopy, false},
     {"add", kvlangBuiltinAdd, false}, {"+", kvlangBuiltinAdd, false},
-    /* layout 特化 opcode：<kind>·<op> 直达对应族的实现（A1 原型）。 */
     {"int64" MEMBER_SEP "add", kvlangBuiltinI64Add, false, KVSPACE_KIND_INT64, 8},
     {"int64" MEMBER_SEP "sub", kvlangBuiltinI64Sub, false, KVSPACE_KIND_INT64, 8},
     {"int64" MEMBER_SEP "mul", kvlangBuiltinI64Mul, false, KVSPACE_KIND_INT64, 8},
@@ -145,7 +135,6 @@ static const kvlangRwirCap myrwircaps[] = {
     {"float64" MEMBER_SEP "le", kvlangBuiltinF64Le, false, KVSPACE_KIND_BOOL, 1},
     {"float64" MEMBER_SEP "gt", kvlangBuiltinF64Gt, false, KVSPACE_KIND_BOOL, 1},
     {"float64" MEMBER_SEP "ge", kvlangBuiltinF64Ge, false, KVSPACE_KIND_BOOL, 1},
-    /* Phase 2 整数族（int64 族见上；结果类型与此表同源）。 */
 #define CAP_INT_BASE(ktok, kstr, w, U, kid)                                         \
     {kstr MEMBER_SEP "add", kvlangBuiltin##ktok##Add, false, kstr, w},         \
     {kstr MEMBER_SEP "sub", kvlangBuiltin##ktok##Sub, false, kstr, w},         \
@@ -172,7 +161,6 @@ static const kvlangRwirCap myrwircaps[] = {
     KVLANG_INT_BASE_KINDS(CAP_INT_BASE)
     KVLANG_INT_SIGNED_KINDS(CAP_INT_SIGNED)
     KVLANG_INT_U64_KINDS(CAP_INT_U64)
-    /* Phase 2 浮点：float32（float64 族见上）。 */
 #define CAP_F32(ktok, kstr, w)                                                 \
     {kstr MEMBER_SEP "add", kvlangBuiltin##ktok##Add, false, kstr, w},         \
     {kstr MEMBER_SEP "sub", kvlangBuiltin##ktok##Sub, false, kstr, w},         \
@@ -215,22 +203,17 @@ static const kvlangRwirCap myrwircaps[] = {
     {"abs", kvlangBuiltinAbs, false},
     {"sign", kvlangBuiltinSign, false},
     {"max", kvlangBuiltinMax, false}, {"min", kvlangBuiltinMin, false},
-    /* cast */
     {"bool", kvlangBuiltinCastBool, false}, {"int8", kvlangBuiltinCastInt8, false}, {"int16", kvlangBuiltinCastInt16, false},
     {"int32", kvlangBuiltinCastInt32, false}, {"int64", kvlangBuiltinCastInt64, false}, {"uint8", kvlangBuiltinCastUint8, false},
     {"uint16", kvlangBuiltinCastUint16, false}, {"uint32", kvlangBuiltinCastUint32, false}, {"uint64", kvlangBuiltinCastUint64, false},
     {"float32", kvlangBuiltinCastFloat32, false}, {"float64", kvlangBuiltinCastFloat64, false},
     {"char/utf32", kvlangBuiltinCastCharUtf32, false}, {"char/utf8", kvlangBuiltinCastCharUtf8, false}, {"char/ascii", kvlangBuiltinCastCharAscii, false},
-    /* collection。`array·*` 六条已按 #622 裁决 E 删除：仓库只剩 compactarray /
-     * scatterarray 两形态，handler 仍由 `<form>·*` 行引用，不在此重复注册。 */
     {"obj", kvlangBuiltinObj, true}, {"map·new", kvlangBuiltinMap, true}, {"struct·new", kvlangBuiltinStructNew, false},
     {"ndarray·numel", kvlangBuiltinNdarrayNumel, false}, {"ndarray·dim", kvlangBuiltinNdarrayDim, false}, {"ndarray·shape", kvlangBuiltinNdarrayShape, false},
     {"xv·at", kvlangBuiltinXvAt, false}, {"xv·set", kvlangBuiltinXvSet, false}, {"xv·reshape", kvlangBuiltinXvReshape, false},
     {"xv·reinterpret", kvlangBuiltinXvReinterpret, false},
     {"xv·langtype", kvlangBuiltinXvLangtype, false}, {"xv·bodylen", kvlangBuiltinXvBodyLen, false},
     {"xv·parselangtype", kvlangBuiltinXvParseLangtype, false},
-    /* `compactarray·*` / `scatterarray·*` ops emitted by layout (legacy names kept for older segments);
-     * `compactarray·copy(a) -> b` performs an unaliased whole-value copy with destination coercion. */
     {"compactarray·copy", kvlangBuiltinCompactCopy, false, NULL, 0},
     {"compactarray·newslice", kvlangBuiltinCompactNewSlice, false, NULL, 0},
     {"compactarray·new", kvlangBuiltinArray, false, NULL, 0}, {"compactarray·fill", kvlangBuiltinArrayFill, false, NULL, 0},
@@ -273,7 +256,6 @@ static const kvlangRwirCap myrwircaps[] = {
     {"vthread·sleep", kvlangBuiltinVthreadSleep, false},
     {"vthread·setstatus", kvlangBuiltinVthreadSetStatus, false},
     {"debugger", kvlangBuiltinDebugger, false},
-    /* 表尾：非 native（delegated / def rwir / user call）统一路由。 */
     {NULL, kvlangKvcpuRoute, false},
 };
 
@@ -286,8 +268,6 @@ __attribute__((visibility("hidden"))) int kvlangRwirRouteId(void) {
     return (int)myrwircaps_n - 1;
 }
 
-/* C 原生数值 langtype 集：仅这些精度的算术走 kvlangBuiltinAdd 等通用实现。
- * int4/fp8/bf16 等 C 表达不了的量化精度不在此列，其 <langtype>·op 走专精 fn 或 handoff。 */
 static const char *NUM_KINDS[] = {"int8", "int16", "int32", "int64", "uint8",
                                   "uint16", "uint32", "uint64", "float32", "float64"};
 static bool is_num_kind_prefix(const char *op, size_t n) {
@@ -296,9 +276,6 @@ static bool is_num_kind_prefix(const char *op, size_t n) {
     return false;
 }
 
-/* rwirtable 两级查找：先查完整 opcode（命中=专精实现，如 fp8·add，或 time·add 等成员算子），
- * 未命中且末段前缀是 C 原生数值 langtype 才拆前缀查裸算子（int64·add → add，通用实现）。
- * 非数值前缀（time/duration·max 等用户 rwfunc）不剥离，两级皆 miss → 非本 runtime native。 */
 int kvlangBuiltinCapabilityIndex(const char *opcode) {
     for (size_t i = 0; i < myrwircaps_n; i++)
         if (myrwircaps[i].opcode && strcmp(myrwircaps[i].opcode, opcode) == 0)
@@ -313,13 +290,10 @@ int kvlangBuiltinCapabilityIndex(const char *opcode) {
     return -1;
 }
 
-/* 该算子是否需在 decode/执行时读回写参旧值（仅 obj/map）。 */
 bool kvlangBuiltinLoadWriteValue(int opcode_id) {
     return opcode_id >= 0 && myrwircaps[opcode_id].load_write_value;
 }
 
-/* kvlangNotInMyCaps：查 myrwircaps table。opcode 不在本 runtime 能力表内 → true
- * （即须经 /lib/<op> 的 def rwir 路由给能兑现它的其它 runtime，或为用户 rwfunc）。 */
 bool kvlangNotInMyCaps(const char *opcode) {
     return kvlangBuiltinCapabilityIndex(opcode) < 0;
 }

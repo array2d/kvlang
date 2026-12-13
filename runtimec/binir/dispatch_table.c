@@ -1,9 +1,3 @@
-/*
- * 组件：binir/dispatch_table（生成物，勿手改）
- * 作用：opid → 组 handler。下标是 opid，0 号不用。
- * 生成：由 generate_v9_binir.py 从产物分组生成。
- */
-
 #include "binir/handler.h"
 
 const binir_handler_t binir_handler_table[] = {

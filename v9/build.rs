@@ -1,6 +1,3 @@
-// 链接 repo 内的 kvspace 前端（与 layout 同一套定位方式）：
-//   <root>/lib/libkvspace.so
-// 运行期用 $ORIGIN 相对解析，产物放到任意 prefix 都能跑。
 fn main() {
     let manifest = std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR");
     let lib = format!("{manifest}/../lib");

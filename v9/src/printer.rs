@@ -1,23 +1,12 @@
-//! 只读的 `.bin` 打印：把编译产物还原成人能核对的形态。
-//!
-//! 与 `compile.rs` 方向相反：那边写格，这边读格。两边的格解码必须同源，
-//! 否则「打印出来对」与「执行器读到对」会分叉——所以这里复用同一套常量与
-//! `describe_*` 语义，只多一层**结构校验**（编译期不会产出畸形，读回来可能）。
-
 use crate::compile::{CELL, KIND_ADDRBUF, KIND_LITERAL, KIND_TARGET};
 
-/// 解析后的产物结构。
 pub struct Bin {
     pub cells: Vec<[u8; CELL]>,
-    /// cell 1 声明的解析表项数。
     pub table_len: usize,
-    /// 入口格（cell 0 的 next_distance）。
     pub entry: usize,
 }
 
-/// 校验失败一律 `Err`（调用方非零退出），不静默降级。
 pub fn parse(bytes: &[u8], langtype: &str, bodylen: u64) -> Result<Bin, String> {
-    /* langtype 必须是 `[8N]uint8`，且 N 与 bodylen 自洽。 */
     let inner = langtype
         .strip_prefix('[')
         .and_then(|s| s.strip_suffix("]uint8"))
@@ -43,7 +32,6 @@ pub fn parse(bytes: &[u8], langtype: &str, bodylen: u64) -> Result<Bin, String> 
         return Err(format!("只有 {} 格，连 cell0 + 表头 + 一项目录都不够", cells.len()));
     }
 
-    /* cell 0 必须是 goto，其 next 是入口格。 */
     let word0 = u64::from_le_bytes(cells[0]);
     let opcode0 = word0 & 0xFFFF;
     if opcode0 == 0 {
@@ -67,7 +55,6 @@ pub fn parse(bytes: &[u8], langtype: &str, bodylen: u64) -> Result<Bin, String> 
     Ok(Bin { cells, table_len, entry })
 }
 
-/// 一格按操作数解：`kind 2 位 + payload 62 位`，deref 在 bit 63。
 pub fn operand_text(word: u64) -> Result<String, String> {
     let deref = word >> 63 & 1 == 1;
     let kind = ((word >> 62) & 3) as u8;
@@ -82,7 +69,6 @@ pub fn operand_text(word: u64) -> Result<String, String> {
     Ok(format!("{star}{body}"))
 }
 
-/// op 字按位段解，并校验 `next_distance` 非零。
 pub fn op_fields(word: u64) -> (u16, usize, usize, usize) {
     let opcode = (word & 0xFFFF) as u16;
     let reads = ((word >> 16) & 0xF) as usize;

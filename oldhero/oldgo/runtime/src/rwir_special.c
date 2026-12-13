@@ -1,10 +1,3 @@
-// rwir_special —— layout 特化 opcode（`<kind>·<op>`）的原生 handler 原型。
-//
-// layout 按操作数静态 kind 把算术/比较改写成 `int64·add` / `float64·lt` 等；
-// 这里为 int64 / float64 两族提供直接实现：跳过每步 char/num/int 判别与结果宽度选择，
-// 只做值相关检查（除零、None）与读写。其它宽度（int8…uint32）继续走通用实现。
-// 所有函数对 .so 内部可见、不新增导出符号（避免布局效应）。
-
 #include "runtime_internal.h"
 #include "rwir_internal.h"
 #include "intops.h"
@@ -15,8 +8,6 @@ typedef double F64_t;
 
 #define HIDDEN __attribute__((visibility("hidden")))
 
-/* P1b3：typed_core 行不保留“kind 不等 → 通用回退”分支（layout 已证明）；
- * 仅 KV_DEBUG_TYPES 构建保留为断言 + 兜底。 */
 #ifdef KV_DEBUG_TYPES
 #define SPEC_FALLBACK2(f, in, n, ka, kb, kid, gfn)                             \
     do {                                                                       \
@@ -245,7 +236,6 @@ HIDDEN int kvlangBuiltinF64Sign(kvlangFrame_t *f) {
     return rc;
 }
 
-/* 比较：None 语义保留（eq/neq 允许 None，其它报错）。 */
 #define DEF_CMP_BODY(KT, NAME, EXPR, ...)                                      \
     HIDDEN int kvlangBuiltin##KT##NAME(kvlangFrame_t *f) {                     \
         kvlangXvalue_t in[2];                                                  \
@@ -300,10 +290,6 @@ DEF_CMP_BODY(F64, Ge, a >= b,
              kvlangBuiltinFreeInputs(in, n);
              return kvlangBuiltinSetError(f, "TypeError: None in comparison"))
 
-/* ── Phase 2：整数族同型特化（其余 7 种 kind）────────────────────────
- * 语义逐字节复刻通用实现：一律在 int64 位型上算，再按结果 kind 截断。
- * typed 操作数已被读侧 coercion 变成声明 kind，故实际 kind 必等于 kid；
- * 不等只可能来自动态（无声明）操作数 → 回退通用实现（debug 下声明不符直接 die）。 */
 
 static int emit_int_kind(kvlangFrame_t *f, const char *kind, uint32_t width,
                          int64_t v) {

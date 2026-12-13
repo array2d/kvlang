@@ -1,8 +1,3 @@
-/*
- * 组件：binirgrouprun 的实现
- * 作用：遍历一组格，按 opid 派发到组 handler。
- */
-
 #include "binirgrouprun/grouprun.h"
 
 #include <stddef.h>
@@ -29,7 +24,6 @@ void binirgrouprun(struct runtimec_runtime *runtime,
         if (payload_count > group->cell_count - cell - 1U) {
             abort();
         }
-        /* 控制转移是 kvcpu 核心规则：目标在 payload 里，是 cells 数组的索引（2 字节）。 */
         if (word.opcode == BINIR_OPID_GOTO || word.opcode == BINIR_OPID_BRANCH) {
             const binir_operand_t *payloads =
                 (const binir_operand_t *)(const void *)(group->cells + cell + 1U);
