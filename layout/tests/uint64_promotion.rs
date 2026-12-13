@@ -183,16 +183,6 @@ fn uint64_comparison_and_max_yield_unsigned_values() {
         boot.env(k, v);
     }
     let booted = boot.output().unwrap();
-    /* runtimec2 是**按裁决冻结**在 8 字节 XValue ABI 上的（#622：C 迁移完成后删除），
-     * 不随新 ABI 更新。于是本用例的前提——存在一个能按当前 wire 跑起来的 runtime——
-     * **按设计不再成立**。
-     *
-     * 这与「依赖坏了」不同：坏是意外，冻结是决定。所以这里 skip 并说明缘由，免得
-     * 有人把它读成「这个测试坏了」或「layout/ABI 坏了」。
-     *
-     * 判据要**正面识别冻结 runtime**，不能只看 boot 退出码：旧 runtime 读新 wire 时
-     * stdlib 初始化会整片报 `unknown rwir` / `invalid XValue`，但进程仍以 0 退出——
-     * 那时测试会拿错误的值去断言，把「runtime 冻结」报成「layout 算错」。 */
     let boot_err = String::from_utf8_lossy(&booted.stderr).into_owned();
     let frozen_runtime = !booted.status.success()
         || boot_err.contains("runtimec2:")
@@ -233,7 +223,6 @@ fn uint64_comparison_and_max_yield_unsigned_values() {
         "run failed: {stderr}\nstdout:\n{stdout}"
     );
 
-    // 值断言：无符号比较为 true、max 取大者、÷2 得 2^63-1、动态槽不得打出 -1。
     assert!(
         stdout.contains("gt true"),
         "uint64 > 1 必须为 true（有符号比较会得 false）：\n{stdout}"

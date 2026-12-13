@@ -403,7 +403,96 @@ pub fn scan_with_diags(src: &str) -> (Vec<Token>, Vec<Diagnostic>) {
             if !closed {
                 diags.push(lex_error(p, "unterminated string literal"));
             }
-             `)"));
+            let quote = c;
+            tokens.push(Token {
+                kind: Kind::Literal,
+                value: val,
+                pos: p,
+                quote,
+            });
+            advance_line_count(src, i, next, &mut line, &mut line_start);
+            i = next;
+            continue;
+        }
+
+        if c == b'-' && i + 1 < src.len() && src[i + 1] == b'>' {
+            tokens.push(Token {
+                kind: Kind::Arrow,
+                value: "->".to_string(),
+                pos: p,
+                quote: 0,
+            });
+            i += 2;
+            continue;
+        }
+
+        if i + 1 < src.len() {
+            let two = &src[i..i + 2];
+            if symbol::scanner_two_char_ops()
+                .iter()
+                .any(|op| op.as_bytes() == two)
+            {
+                tokens.push(Token {
+                    kind: Kind::Ident,
+                    value: String::from_utf8_lossy(two).into_owned(),
+                    pos: p,
+                    quote: 0,
+                });
+                i += 2;
+                continue;
+            }
+        }
+
+        if c == b'=' {
+            tokens.push(Token {
+                kind: Kind::Arrow,
+                value: "=".to_string(),
+                pos: p,
+                quote: 0,
+            });
+            i += 1;
+            continue;
+        }
+
+        if c == b'#' {
+            let start = i;
+            i += 1;
+            while i < src.len() && !is_token_delim_at(src, i) {
+                i += 1;
+            }
+            if i == start + 1 {
+                diags.push(lex_error(
+                    p,
+                    "空注释：`#` 后必须紧跟一个词（如 `#acc`）；`#` 与注释体之间不能有空白",
+                ));
+            }
+            tokens.push(Token {
+                kind: Kind::Comment,
+                value: String::from_utf8_lossy(&src[start..i]).into_owned(),
+                pos: p,
+                quote: 0,
+            });
+            continue;
+        }
+
+        if c == b'/' {
+            if i + 1 < src.len() && src[i + 1] == b'/' {
+                let start = i;
+                while i < src.len() && src[i] != b'\n' {
+                    i += 1;
+                }
+                tokens.push(Token {
+                    kind: Kind::Comment,
+                    value: String::from_utf8_lossy(&src[start..i]).into_owned(),
+                    pos: p,
+                    quote: 0,
+                });
+                continue;
+            }
+            if i + 1 < src.len() && src[i + 1] == b'*' {
+                let (val, next, closed) = scan_block_comment(src, i);
+                if !closed {
+                    diags.push(lex_error(p, "unterminated block comment (missing `*/`)"));
                 }
                 tokens.push(Token {
                     kind: Kind::Comment,

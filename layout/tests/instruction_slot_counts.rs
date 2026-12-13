@@ -192,17 +192,6 @@ fn every_tutorial_instruction_has_matching_slot_counts() {
     let mut checked = 0;
     let mut skipped = Vec::new();
 
-    /*
-     * `byteseek` 自己启动不起来 = **依赖未就绪**，不是本判据要验的东西。
-     *
-     * 它与「找不到 .kv」「布局吃不下语料」是两类：后者是**被验对象**的失败，
-     * 必须红；前者是**工具链**没就绪（当前形态：byteseek 仍链着已冻结的
-     * `libkvlang_runtimec2.so`，缺已删除的 `kvspaceGetHead`，重链接归 tier A/B/C
-     * 的独立任务）。为它补那个符号是把工时投在将被删的东西上（p11）。
-     *
-     * **跳过必须可见**：打印依赖名与原因，测试名里写明「跳过」，不假装通过。
-     * 先跑一次真 boot 探针——不能靠解析 stderr 猜。
-     */
     {
         let probe_db = format!("shm://{}", root.join("bootprobe").display());
         let probe = Command::new(&runtime)
@@ -246,28 +235,7 @@ fn every_tutorial_instruction_has_matching_slot_counts() {
             .output()
             .unwrap();
         if !out.status.success() {
-            // layout 失败的**唯一**可豁免原因是本机没装那条能力（`未定义函数 X`）：
-            // 那时 layout 根本没产出指令，谈不上计数不符。除它之外一律红。
             let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
-            /*
-             * 已知红项（不是教程写错）：`tutorial/byteseek-stdlib/07-lib/walk_lib.kv`
-             * 用 `/tmp/walk_lib_leaf -> v` + `v == None` 做**存在性判定**，v 的类型
-             * 是运行期才知道的。当前严格规则要求空引用比较的左值类型可静态确定，
-             * 于是 layout 报「无法判定空引用比较的类型」。
-             *
-             * 根因是**缺 `nonnull` / `nonnull·not` 能力行**（存在性判定对任意类型
-             * 成立），已由架构师定为独立立项，排在条目甲/乙之后。此处保持红、
-             * 不加白名单：红要红得有根因，但不能用放宽规则换绿。
-             *
-             * **`nonnull` 落地后的预期（已实测验证）**：把该文件里的
-             * `if (v == None)` 换成等价的非 None 形状后，`vet` 与 layout **都成功**，
-             * 没有第二个 layout 阻塞点。所以 `nonnull` 到位后**本测试应变绿**
-             * （它只做 layout + 槽位计数一致性，不做执行）。
-             *
-             * 注意区分：该文件**在运行期仍会失败**——它用了容器局部
-             * （`ms:[int64]·[]char/utf32` 等）与动态成员读，属「动态 key」批次，
-             * 与 `nonnull` 无关。也就是说：本测试绿 ≠ 这个教程能跑。
-             */
             assert!(
                 stderr.contains("未定义函数"),
                 "{}: layout 失败且不是缺能力：{stderr}",
@@ -282,11 +250,9 @@ fn every_tutorial_instruction_has_matching_slot_counts() {
             assert_counts_match(&mut kv, &dir, &file.display().to_string());
             checked += 1;
         }
-        // 逐个删掉这份 store：250 个 fs 目录留着不删，一天几十轮就把 /tmp 撑爆过。
         drop(kv);
         let _ = std::fs::remove_dir_all(root.join(format!("case{index}")));
     }
-    // 语料快照也一并清掉。
     assert!(checked > 0, "tutorial 一个函数目录都没扫到");
     eprintln!(
         "扫描 {checked} 个函数目录；{} 个用例缺能力跳过：{skipped:?}",
@@ -294,7 +260,6 @@ fn every_tutorial_instruction_has_matching_slot_counts() {
     );
 }
 
-/// 收集 `prefix` 下的函数目录（有指令槽的那些）。`list` 返回裸子名，故拼接父前缀。
 fn function_dirs(kv: &mut Kv, prefix: &str) -> Vec<String> {
     let mut out = Vec::new();
     for child in kv.list(prefix, false, false) {
@@ -308,20 +273,8 @@ fn function_dirs(kv: &mut Kv, prefix: &str) -> Vec<String> {
     out
 }
 
-/// **缺口（已知、文档化）**：同一槽的类型事实存在两份——
-/// `tm`（`infer_types`，lowering 之前）与 `stable`/`derived`（lowering 之后）。
-/// 数字族算子（`%`/`×`/`+`）只查 `tm`；由成员读产生的局部（`(*p)·x -> nv`）在
-/// `tm` 里不存在，于是算子保持**字面符号**、写槽没有类型。
-///
-/// 这不是回归测试，是**提醒修复者的测试**：
-/// - A 形态（操作数是普通局部）：算子已归一成 `mod`，结果有类型；
-/// - B 形态（操作数来自成员读）：算子仍是 `%`，结果空。
-///
-/// **修好后**：B 形态应与其他算术一样归一成 `mod`（并带 int64）。那时把 B 的断言
-/// 从 `"%"` 改成 `"mod"`——它变红就是在提醒你改这一行，**不是回归**。
 #[test]
 fn numeric_op_after_member_read_is_a_known_gap() {
-    // A 形态：操作数是普通局部（`infer_types` 认识它）。
     let (_dir_a, mut kv_a) = compile(
         "numop-a",
         "rwfunc f() -> () {\n\toperand:int64 = 5\n\tq:int64 = operand % 2\n}\n",
@@ -329,19 +282,15 @@ fn numeric_op_after_member_read_is_a_known_gap() {
     let op_a = slot_text(&mut kv_a, "/lib/f", 2, 0);
     assert_eq!(op_a, "mod", "A 形态：算子应已归一成 mod（实测 {op_a:?}）");
 
-    // B 形态：操作数由成员读产生（`infer_types` 不认识它，类型在 lowering 后才出现）。
     let (_dir_b, mut kv_b) = compile(
         "numop-b",
         "struct P {\n\tx:int64=0\n}\n\
          rwfunc f(*P #p) -> () {\n\tnv:int64 = (*p)·x\n\tq:int64 = nv % 2\n}\n",
     );
     let op_b = slot_text(&mut kv_b, "/lib/f", 3, 0);
-    /* 缺口已修：`nv:int64` 有了声明类型，算子与其他算术一样归一成 `mod`。
-     * 原来这里期望 `"%"` 并按测试头部说明改成 `"mod"`——那条说明随缺口一起删。 */
     assert_eq!(op_b, "mod", "B 形态：算子已归一成 mod（实测 {op_b:?}）");
 }
 
-/// 取 `[i,j]` 槽的文本（opcode 槽与字面量槽都是纯文本 body）。
 fn slot_text(kv: &mut Kv, dir: &str, instruction: usize, column: i32) -> String {
     let wire = kv.get_one(&format!("{dir}/[{instruction},{column}]"));
     let text: String = wire

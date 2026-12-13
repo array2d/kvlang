@@ -99,7 +99,134 @@ rwfunc bad(inplace *int64 #a) -> (*int64 #acc) {
 \t*a + 1 -> *acc
 }
 ";
-     lib/Counter #p) {
+    assert!(!passes(src), "读参上的 inplace 必须被拒");
+}
+
+#[test]
+fn inplace_multiple_parameters_each_validated() {
+    let src = "\
+rwfunc two(*int64 #d) -> (inplace *int64 #a, inplace *int64 #b) {
+\t*a + d -> *a
+\tb -> x:int64
+\t5 -> *b
+}
+";
+    let message = diagnostic(src);
+    assert!(
+        !message.is_empty(),
+        "第二个 inplace 参数不满足第 3 条，必须报"
+    );
+    assert!(
+        message.contains("`b`"),
+        "诊断应指向不满足的那个参数 `b`，实际={message:?}"
+    );
+}
+
+#[test]
+fn without_inplace_modifier_the_same_bodies_are_accepted() {
+    for body in [
+        "5 -> *acc\n",
+        "*acc -> x:int64\n\t_print(x)\n",
+        "*acc -> x:int64\n\t5 -> *acc\n\t_print(x)\n",
+    ] {
+        let src = format!("rwfunc f(*int64 #a) -> (*int64 #acc) {{\n\t{body}}}\n");
+        assert!(
+            passes(&src),
+            "没有 inplace 修饰符时该函数体应当通过；诊断={:?}",
+            diagnostic(&src)
+        );
+    }
+}
+
+#[test]
+fn rwir_decl_supports_inplace_on_write_parameter_and_rejects_on_read() {
+    let valid = "rwir _accumulate(*int64 #delta) -> (inplace *int64 #acc)\n";
+    assert!(
+        passes(valid),
+        "inplace on an rwir write param must pass; diag={:?}",
+        diagnostic(valid)
+    );
+    let formatted = format(valid).unwrap();
+    assert!(
+        formatted.contains("inplace *int64 #acc"),
+        "format must keep inplace on rwir write params, got={formatted:?}"
+    );
+
+    let invalid = "rwir _bad_op(inplace *int64 #delta) -> (*int64 #acc)\n";
+    assert!(
+        !passes(invalid),
+        "inplace on an rwir read param must be rejected"
+    );
+    assert!(
+        diagnostic(invalid).contains("rwfunc 或 rwir 的写参"),
+        "diagnostic must name rwfunc or rwir write params, got={:?}",
+        diagnostic(invalid)
+    );
+}
+
+#[test]
+fn compile_persists_inplace_in_kvspace_and_printlib_reconstructs_it() {
+    let (_store, mut kv) = fresh_kv();
+    let src = concat!(
+        "rwir _native_acc(*int64 #d) -> (inplace *int64 #acc)\n",
+        "rwfunc add_to(*int64 #d) -> (inplace *int64 #acc) {\n",
+        "    *acc + *d -> *acc\n",
+        "}\n",
+    );
+    compile(&mut kv, src).unwrap();
+
+    let write_param_wire = kv.get_one("/lib/add_to.[0,1]");
+    assert_eq!(
+        kvkind::def_param_full(&write_param_wire),
+        Some(("int64".to_string(), true))
+    );
+    let read_param_wire = kv.get_one("/lib/add_to.[0,-1]");
+    assert_eq!(
+        kvkind::def_param_full(&read_param_wire),
+        Some(("int64".to_string(), false))
+    );
+
+    let rwir_write_wire = kv.get_one("/lib/_native_acc/[0,1]");
+    assert_eq!(
+        kvkind::def_langtype_full(&rwir_write_wire),
+        Some(("int64".to_string(), true))
+    );
+    let rwir_read_wire = kv.get_one("/lib/_native_acc/[0,-1]");
+    assert_eq!(
+        kvkind::def_langtype_full(&rwir_read_wire),
+        Some(("int64".to_string(), false))
+    );
+
+    let src_copy = kvkind::value_string(&kv.get_one("/lib/add_to.src"));
+    assert!(
+        src_copy.contains("inplace *int64 #acc"),
+        ".src must keep inplace before the type, got={src_copy:?}"
+    );
+    let dumped = printlib(&mut kv, "/lib/add_to");
+    assert!(
+        dumped.contains("inplace int64)"),
+        "printlib must restore inplace from .[0,1], got={dumped:?}"
+    );
+    let full_dump = printlib(&mut kv, "/lib");
+    assert!(
+        !full_dump.contains("rwfunc native_acc()"),
+        "printlib(/lib) printed a def rwir as an empty rwfunc, got={full_dump:?}"
+    );
+    assert!(
+        full_dump.contains("/lib/_native_acc/[0,1] def langtype:int64 inplace"),
+        "printlib(/lib) must list the def rwir write slot, got={full_dump:?}"
+    );
+
+    assert_eq!(record(&mut kv, "/lib/add_to"), "ALWAYS_RESUMABLE");
+}
+
+#[test]
+fn inplace_supports_member_writes_and_delegation_and_crash_resume_propagation() {
+    let member_src = "\
+struct Counter {
+    x:int64=0
+}
+rwfunc bump(*int64 #d) -> (inplace */lib/Counter #p) {
     (*p)·x + *d -> (*p)·x
 }
 ";
