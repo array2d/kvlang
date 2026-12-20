@@ -1,78 +1,105 @@
-use crate::compile::{CELL, KIND_ADDRBUF, KIND_LITERAL, KIND_TARGET};
+use crate::compile::{Kernel, Value};
+use std::fmt::Write;
+use std::io::Write as _;
+use std::process::{Command, Stdio};
 
-pub struct Bin {
-    pub cells: Vec<[u8; CELL]>,
-    pub table_len: usize,
-    pub entry: usize,
-}
-
-pub fn parse(bytes: &[u8], langtype: &str, bodylen: u64) -> Result<Bin, String> {
-    let inner = langtype
-        .strip_prefix('[')
-        .and_then(|s| s.strip_suffix("]uint8"))
-        .ok_or_else(|| format!("langtype 不是 `[8N]uint8`：{langtype:?}"))?;
-    let declared: usize = inner
-        .parse()
-        .map_err(|_| format!("langtype 里的 N 不是整数：{inner:?}"))?;
-    if declared != bytes.len() {
-        return Err(format!("langtype 的 N={declared} 与 body {} 不等", bytes.len()));
-    }
-    if bodylen != bytes.len() as u64 {
-        return Err(format!("bodylen={bodylen} 与 body 实际 {} 不等", bytes.len()));
-    }
-    if bytes.len() % CELL != 0 {
-        return Err(format!("body {} 字节不是 8 的倍数", bytes.len()));
-    }
-
-    let cells: Vec<[u8; CELL]> = bytes
-        .chunks_exact(CELL)
-        .map(|c| <[u8; CELL]>::try_from(c).expect("chunks_exact 保证 8 字节"))
-        .collect();
-    if cells.len() < 3 {
-        return Err(format!("只有 {} 格，连 cell0 + 表头 + 一项目录都不够", cells.len()));
-    }
-
-    let word0 = u64::from_le_bytes(cells[0]);
-    let opcode0 = word0 & 0xFFFF;
-    if opcode0 == 0 {
-        return Err("cell0 的 opcode 为 0".into());
-    }
-    let entry = ((word0 >> 24) & 0xFF) as usize;
-    if entry == 0 || entry >= cells.len() {
-        return Err(format!("cell0 的入口格 {entry} 越界（共 {} 格）", cells.len()));
-    }
-
-    let table_len = u64::from_le_bytes(cells[1]) as usize;
-    if 2 + table_len > cells.len() {
-        return Err(format!(
-            "解析表 {table_len} 项越界（2+{table_len} > {} 格）",
-            cells.len()
-        ));
-    }
-    if table_len > entry {
-        return Err(format!("解析表 {table_len} 项超过入口格 {entry}"));
-    }
-    Ok(Bin { cells, table_len, entry })
-}
-
-pub fn operand_text(word: u64) -> Result<String, String> {
-    let deref = word >> 63 & 1 == 1;
-    let kind = ((word >> 62) & 3) as u8;
-    let payload = word & ((1u64 << 62) - 1);
-    let star = if deref { "*" } else { "" };
-    let body = match kind {
-        KIND_LITERAL => format!("literal#{payload}"),
-        KIND_ADDRBUF => format!("addrbuf#{payload}"),
-        KIND_TARGET => format!("target s0={payload}"),
-        other => return Err(format!("未知 kind {other}（payload={payload}）")),
+pub fn llvm(kernel: &Kernel) -> String {
+    let symbol = kernel.name.rsplit('/').next().unwrap();
+    let operand = |value| match value {
+        Value::Input(index) => format!("%input{index}"),
+        Value::Local(index) => format!("%value{index}"),
+        Value::Constant(bits) => (bits as i64).to_string(),
     };
-    Ok(format!("{star}{body}"))
+    let mut source = format!(
+        "@kvlang_parameters = constant [2 x i16] [i16 {}, i16 1]\ndefine void @{symbol}(ptr %reads, ptr %writes) {{\n",
+        kernel.inputs
+    );
+    for index in 0..kernel.inputs {
+        writeln!(source, "  %address{index} = getelementptr i64, ptr %reads, i64 {index}\n  %input{index} = load i64, ptr %address{index}").unwrap();
+    }
+    for (index, &(operation, left, right)) in kernel.instructions.iter().enumerate() {
+        writeln!(
+            source,
+            "  %value{index} = {operation} i64 {}, {}",
+            operand(left),
+            operand(right)
+        )
+        .unwrap();
+    }
+    writeln!(
+        source,
+        "  store i64 {}, ptr %writes\n  ret void\n}}",
+        operand(kernel.result)
+    )
+    .unwrap();
+    source
 }
 
-pub fn op_fields(word: u64) -> (u16, usize, usize, usize) {
-    let opcode = (word & 0xFFFF) as u16;
-    let reads = ((word >> 16) & 0xF) as usize;
-    let writes = ((word >> 20) & 0xF) as usize;
-    let next = ((word >> 24) & 0xFF) as usize;
-    (opcode, reads, writes, next)
+pub fn cuda(kernel: &Kernel) -> Result<String, String> {
+    if kernel.inputs != 3 {
+        return Err("CUDA requires three inputs".into());
+    }
+    let symbol = kernel.name.rsplit('/').next().unwrap();
+    let operand = |value| match value {
+        Value::Input(index) => format!("input{index}"),
+        Value::Local(index) => format!("value{index}"),
+        Value::Constant(bits) => format!("{bits}ULL"),
+    };
+    let mut source = format!(
+        "typedef unsigned long long Word;\nextern \"C\" __global__ void {symbol}(const Word *values, Word input1, Word input2, Word *output, Word count) {{\n    const Word index = (Word)blockIdx.x * blockDim.x + threadIdx.x;\n    if (index >= count) return;\n    const Word input0 = values[index];\n"
+    );
+    for (index, &(operation, left, right)) in kernel.instructions.iter().enumerate() {
+        let token = match operation {
+            "add" => "+",
+            "sub" => "-",
+            "mul" => "*",
+            _ => unreachable!(),
+        };
+        writeln!(
+            source,
+            "    const Word value{index} = {} {token} {};",
+            operand(left),
+            operand(right)
+        )
+        .unwrap();
+    }
+    writeln!(
+        source,
+        "    output[index] = {};\n}}",
+        operand(kernel.result)
+    )
+    .unwrap();
+    Ok(source)
+}
+
+pub fn build(kernel: &Kernel) -> Result<Vec<u8>, String> {
+    let source = llvm(kernel);
+    let directory = std::env::temp_dir().join(format!("v9-{}", std::process::id()));
+    std::fs::create_dir(&directory).map_err(|error| error.to_string())?;
+    let output = directory.join(format!("kernel{}", std::env::consts::DLL_SUFFIX));
+    let compile = || -> std::io::Result<Vec<u8>> {
+        let mut child = Command::new("clang")
+            .args([
+                "-x",
+                "ir",
+                "-O3",
+                "-shared",
+                "-fPIC",
+                "-Wno-override-module",
+            ])
+            .args(["-", "-o"])
+            .arg(&output)
+            .stdin(Stdio::piped())
+            .spawn()?;
+        let sent = child.stdin.take().unwrap().write_all(source.as_bytes());
+        let status = child.wait()?;
+        sent?;
+        if !status.success() {
+            return Err(std::io::Error::other(status.to_string()));
+        }
+        std::fs::read(&output)
+    };
+    let image = compile().map_err(|error| format!("clang: {error}"));
+    std::fs::remove_dir_all(directory).map_err(|error| error.to_string())?;
+    image
 }
