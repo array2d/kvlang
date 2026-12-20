@@ -1,6 +1,6 @@
 # kvlang 统一构建：各自包含在 repo 内（可执行 bin/，库 lib/，后端 lib/kvspace/），
 # 不装 /usr；各组件独立编译。
-#   make runtimec2  旧 c2 runtime（已归档 oldhero/oldgo/runtimec2，非默认）
+#   make runtimec2  旧 c2 runtime（已归档 oldhero/runtimec2，非默认）
 #   make byteseek   功能完整 Rust runtime → 编译为 byteseek（term/json/http/kvlanglayout/networld 就地 rwkernel）
 #   make layout     Rust layout（kvlanglayout）
 #   make oldhero    Go 旧 runtime（kvlang-go，兼容保留，即将归档）
@@ -136,7 +136,7 @@ runtimec3: kvspace-frontend
 	cmake --install build/runtimec3 --prefix "$(CURDIR)" --component Runtime
 
 runtimec2:
-	cmake -S oldhero/oldgo/runtimec2 -B build/runtimec2 -DCMAKE_BUILD_TYPE=Release
+	cmake -S oldhero/runtimec2 -B build/runtimec2 -DCMAKE_BUILD_TYPE=Release
 	cmake --build build/runtimec2 --target kvlang_runtimec2 binircompiler -j
 
 # stdlib 是 byteseek 的**编译期输入**：build.rs 用 include_str! 把 stdlib/**/*.kv
@@ -391,7 +391,7 @@ json:
 	cd extruntime_tutorial/go/json && CGO_LDFLAGS="-L$(CURDIR)/$(LIB) -lkvspace" go build -o ../../../bin/json-rwkernelext ./cmd/
 
 oldhero:
-	cd oldhero && go build -ldflags="-s -w" -o ../bin/kvlang-go ./cmd/kvlang/
+	cd oldhero/oldgo && go build -ldflags="-s -w" -o ../../bin/kvlang-go ./cmd/kvlang/
 
 clean:
 	rm -rf $(BIN) $(LIB) build

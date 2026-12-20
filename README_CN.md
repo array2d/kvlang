@@ -96,7 +96,6 @@ kvspace 是核心的寻址空间与内存空间；语言本体是小核心 runti
 kvlang/
 ├── runtimec3/            #676 C11 解释器与 rwkernel 装载
 ├── v9/                   rwfunc 融合及 LLVM 代码生成
-├── oldcode/runtimec/     #639 运行时归档
 ├── layout/               layout，o0 编译器（Rust）
 ├── byteseek/             byteseek，参考宿主与 CLI（Rust）
 ├── stdlib/               标准库；stdlib/kvlang/spec/ 即规范
@@ -106,8 +105,7 @@ kvlang/
 ├── extruntime_tutorial/  扩展 runtime 示例：json（Go）、numpy（Python）
 ├── extensions/kvlang/    .kv 的 VS Code 语言支持
 ├── site/                 kvlang.com 源码
-├── oldhero/              已归档实现：oldhero/oldgo（最初的 Go 实现，以及
-│                         退役的 runtime/ C runtime 与 runtimec2/ C++20 重写）
+├── oldhero/              归档的 oldgo/、runtime/、runtimec/（#639）和 runtimec2/
 ├── docs/                 logo 与架构图
 ├── article/              设计随笔
 └── ci/  tools/           依赖拉取与单文件二进制打包脚本
@@ -146,7 +144,7 @@ make all                                     # runtime(C) + layout(Rust) + bytes
 ./bin/byteseek printlib my.kv                # 把 /lib 重建为可运行 kvlang（看 layout 结果，不读 .src）
 ```
 
-`make` 目标：`all` · `runtime` · `layout` · `byteseek` · `json` · `oldhero` · `test` · `install` · `clean`。`make install` 把库装到 `/usr/lib`、CLI（`byteseek`、`kvlanglayout`）装到 `/usr/bin`、头文件装到 `/usr/include/kvlang`。
+`make` 目标：`all` · `runtimec3` · `layout` · `byteseek` · `json` · `oldhero` · `test` · `install` · `clean`。`make install` 把库装到 `/usr/lib`、CLI（`byteseek`、`kvlanglayout`）装到 `/usr/bin`、头文件装到 `/usr/include/kvlang`。
 
 **兄弟仓库不是默认值。** 碰 kvspace 源仓的目标（`kvspace-libs`、`kvspace-frontend`、`kvspace-cli`、`kvspace-durable-lib`、`kvlang-xvalue`、`runtimec3`、`check-kvspace-head`）**必须显式传路径**，不传直接 `$(error)` 停下并给出可照抄的命令：
 

@@ -96,7 +96,6 @@ Cross-process handoff uses the queue `/lib/<opcode>/vids/<vtid> = pc`: the calli
 kvlang/
 ├── runtimec3/            C11 interpreter and rwkernel loader for #676
 ├── v9/                   rwfunc fusion and LLVM code generation
-├── oldcode/runtimec/     archived #639 runtime
 ├── layout/               layout, the o0 compiler (Rust)
 ├── byteseek/             byteseek, the reference host and CLI (Rust)
 ├── stdlib/               standard library; stdlib/kvlang/spec/ is the specification
@@ -106,9 +105,7 @@ kvlang/
 ├── extruntime_tutorial/  example extension runtimes: json (Go), numpy (Python)
 ├── extensions/kvlang/    VS Code language support for .kv files
 ├── site/                 source of kvlang.com
-├── oldhero/              archived implementations: oldhero/oldgo (original Go
-│                         implementation, plus the retired runtime/ C runtime and
-│                         runtimec2/ C++20 rewrite under oldgo/)
+├── oldhero/              archived oldgo/, runtime/, runtimec/ (#639), runtimec2/
 ├── docs/                 logo and architecture figures
 ├── article/              design essays
 └── ci/  tools/           dependency fetch and single-binary staging scripts
@@ -147,7 +144,7 @@ make all                                     # runtime(C) + layout(Rust) + bytes
 ./bin/byteseek printlib my.kv                # reconstruct /lib as runnable kvlang (layout result, no .src)
 ```
 
-`make` targets: `all` · `runtime` · `layout` · `byteseek` · `json` · `oldhero` · `test` · `install` · `clean`. `make install` places the libraries in `/usr/lib`, the CLIs (`byteseek`, `kvlanglayout`) in `/usr/bin`, and headers in `/usr/include/kvlang`.
+`make` targets: `all` · `runtimec3` · `layout` · `byteseek` · `json` · `oldhero` · `test` · `install` · `clean`. `make install` places the libraries in `/usr/lib`, the CLIs (`byteseek`, `kvlanglayout`) in `/usr/bin`, and headers in `/usr/include/kvlang`.
 
 **Sibling repositories are not defaults.** Targets that touch the kvspace source repo (`kvspace-libs`, `kvspace-frontend`, `kvspace-cli`, `kvspace-durable-lib`, `kvlang-xvalue`, `runtimec3`, `check-kvspace-head`) **require explicit paths** and stop with `$(error)` plus a copy-pasteable command when one is missing:
 
