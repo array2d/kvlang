@@ -43,7 +43,7 @@ TEXT = {
         "stage_top": "/lib", "stage_bottom": "instruction tree",
         "inproc": "in-process",
         "ext_title": "Extension runtimes", "ext_desc": "separate processes",
-        "json_1": "json·to · json·from", "numpy_1": "tensor operators",
+        "json_1": "json/to · json/from", "numpy_1": "tensor operators",
         "abi": "C ABI", "handoff": "handoff",
         "kv_desc": "addressing space = memory space",
         "kv_domains": "one KV tree · three fixed domains", "kv_queue": "handoff queue",
@@ -62,7 +62,7 @@ TEXT = {
         "stage_top": "/lib", "stage_bottom": "指令树",
         "inproc": "进程内",
         "ext_title": "扩展 runtime", "ext_desc": "独立进程",
-        "json_1": "json·to · json·from", "numpy_1": "tensor 算子",
+        "json_1": "json/to · json/from", "numpy_1": "tensor 算子",
         "abi": "C ABI", "handoff": "handoff",
         "kv_desc": "寻址空间 = 内存空间",
         "kv_domains": "一棵 KV 树 · 三个固定域", "kv_queue": "handoff 队列",
@@ -280,7 +280,7 @@ class Figure:
         sy = cy + ch + 18
         lw = self.text(hx + 24, sy + 18, t["inproc"], 12.5, 500, BLUE["text"])
         x = hx + 24 + lw + 14
-        for fam in ("term", "json", "http", "networld", "kvlang·*"):
+        for fam in ("term", "json", "http", "networld", "kvlang/*"):
             x += self.chip(x, sy, fam, BLUE["chip"], BLUE["stroke"]) + 8
 
         # Extension runtimes in separate processes.
@@ -288,7 +288,7 @@ class Figure:
         self.rect(ex, hy, ew, hh, r=18, fill=VIOLET["bg"], stroke=VIOLET["stroke"], sw=1.5)
         tw = self.text(ex + 24, hy + 36, t["ext_title"], 19, 700, VIOLET["title"])
         self.text(ex + 24 + tw + 12, hy + 35, t["ext_desc"], 13, 400, VIOLET["text"])
-        self.card(ex + 24, cy, ew - 48, 84, "json-rwirext", "Go", [(t["json_1"], True)])
+        self.card(ex + 24, cy, ew - 48, 84, "json-rwkernelext", "Go", [(t["json_1"], True)])
         self.card(ex + 24, cy + 100, ew - 48, 84, "numpy / op-gpu", "Python", [(t["numpy_1"], False)])
 
         # kvspace: the one store every runtime talks to.

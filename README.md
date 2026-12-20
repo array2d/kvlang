@@ -22,7 +22,7 @@ Code and data live in one KV tree; the PC is a KV path (crash-resumable), the so
 
 - [Use Cases](#use-cases)
 - [Core Model in One Screen](#core-model-in-one-screen)
-- [Ecosystem Architecture](#ecosystem-architecture) — [myrwircaps](#myrwircaps-how-an-opcode-is-fulfilled)
+- [Ecosystem Architecture](#ecosystem-architecture) — [myrwkernelcaps](#myrwkernelcaps-how-an-opcode-is-fulfilled)
 - [Repository Layout](#repository-layout)
 - [Getting Started](#getting-started) — [Install](#install) · [Quick Start](#quick-start-from-source) · [Single-file binary](#single-file-binary-linux)
 - [Language Guide](#language-guide) — [Ten Rules](#ten-rules-read-this-first) · [Program Structure](#program-structure) · [Write Forms](#write-forms--and--) · [Types](#types) · [langtype](#langtype-two-forms) · [Arrays](#arrays-compact-) · [Maps and struct](#maps-member-access-and-struct) · [Pointers](#pointers) · [Control Flow](#control-flow-inside-rwfunc-bodies-only) · [Operators](#operators) · [Builtins](#builtins) · [Worked Example](#worked-example)
@@ -49,22 +49,28 @@ goto/br = rewrite the irseq in the same frame  if/while do not create frames
 
 Every instruction occupies a 2-D coordinate `[s0, s1]`: `s0=0` is the signature row, `s0≥1` the instructions (the **irseq**); along `s1`, `[s0,0]` is always the opcode, `[s0,-j]` read params, `[s0,+j]` write params.
 
-Code has three levels — `lib` (package) / `rwfunc` (function) / `rwir` (atomic instruction) — each aligned with a level of the KV tree. `if` / `while` / `for` are not a fourth level: layout lowers them to `goto`/`br`.
+Within a `lib` package, `rwfunc` defines a function and `rwkernel` declares a kernel provided by an execution backend. Only the last segment of a kernel name starts with `_`. Here `math/square` calls `math/_square` in one dispatch.
 
 ```kv
-lib main {
-    rwfunc add(a:int64, b:int64) -> (c:int64) { a + b -> c }
+lib math {
+    rwkernel _square(int64 #value) -> (*int64 #result)
+    rwfunc square(int64 #value) -> (*int64 #result) {
+        math/_square(value) -> *result
+    }
 }
 ```
 
 ```
-/lib/main·add/[0,0]  = "+"     /lib/main·add/[0,-1] = "a"
-/lib/main·add/[0,-2] = "b"     /lib/main·add/[0,1]  = "c"
+/lib/math/_square               def rwkernel
+/lib/math/square/.param/[0,-1]  def langtype  int64
+/lib/math/square/.param/[0,1]   def langtype  int64
+/lib/math/square/.text/[0,0]    rwfunc
+/lib/math/square/.text/[1,0]    rwkernel      math/_square
 ```
 
-Three address-space domains have fixed structural semantics: `/lib` (function library — signatures, instruction trees, and the `def rwir` route headers), `/vthread` (runtime frames) and `/networld` (external-world registry). Everything else under `/` is user-defined, with no core schema. There is **no `/dev` device domain and no terminal** — the KV world holds only keys and values; I/O such as `print` is not a core-language primitive.
+Three address-space domains have fixed structural semantics: `/lib` (function library — signatures, instruction trees, and the `def rwkernel` route headers), `/vthread` (runtime frames) and `/networld` (external-world registry). Everything else under `/` is user-defined, with no core schema. There is **no `/dev` device domain and no terminal** — the KV world holds only keys and values; I/O such as `print` is not a core-language primitive.
 
-Key forms are three-way split, and the three classes never overlap: `X/name` (structure — frames, slots, directories; core-owned), `X·name` (user data member), `X/‥name` (system variable — shadow metadata; core-owned).
+Packages, functions, directories and members use `/`. The `‥` prefix marks system keys such as `X/‥pc`.
 
 ## Ecosystem Architecture
 
@@ -74,21 +80,23 @@ kvspace is the addressing and memory space at the core; the language is a small 
 
 - **kvspace** — one C ABI in PascalCase with no underscores (`kvspaceResolveOffset`, `kvspaceRealloc`, `kvspaceList`); two implementations of that ABI, **chosen at link time, not by DSN**: `libkvspace` (C, serves `shm://` only) and `kvspace-durable` (Rust, `redis://` / `fs://`; being migrated to the current ABI). There is no runtime dispatch and no `dlopen` — `kvspaceConnect` rejects any DSN whose scheme is not `shm`.
 - **layout** — Rust crate (`bin/libkvlanglayout.so`, CLI `bin/kvlanglayout`). The **o0 compiler**: scan → parse → lower (control-flow lowering, type inference, specialization) → write the KV instruction tree into `/lib`. It performs **no optimization** — optimizing here would erase the high-level semantics that other runtimes rely on to optimize on heterogeneous hardware. It writes only to `/lib`, and diagnoses at three levels: `error` / `warn` / `info`.
-- **runtime-c** — the core interpreter (`bin/libkvlang_runtime.so`, C11). Pure interpretation: fetch-decode-execute, native rwir dispatch, the copy opcode `=`, call/return/br/goto, and the user-function call. It does not compile, optimize, or reorder. Depends only on the `kvspace*` C ABI.
-- **byteseek** — Rust (`bin/byteseek`, the `byteseek` CLI). A reference **myrwir host**: it links layout and runtime-c, interprets its own opcodes, and routes the rest. Its in-process families: `term`, `json`, `http`, `networld`, `kvlang·*`.
+- **runtimec3** reads rwfunc instructions from KVSpace and calls native rwkernels through `launchrwkernel()`. The #676 experiment runs straight-line int64 arithmetic and nested function calls.
+- **byteseek** — Rust (`bin/byteseek`, the `byteseek` CLI). A reference **myrwkernel host**: it links layout and runtime-c, interprets its own opcodes, and routes the rest. Its in-process families: `term`, `json`, `http`, `networld`, `kvlang/*`.
 - **Three stages** — layout (o0) → compiler (an extension) → runtime (pure interpretation). The compiler is not part of the language core; §06 of the spec defines only its contract with the core (front-end/back-end operators, backend binding, operator versioning). Uncompiled `/lib` runs as-is.
 
-### myrwircaps: how an opcode is fulfilled
+### myrwkernelcaps: how an opcode is fulfilled
 
-Each runtime declares **`myrwircaps`** — the table of opcodes it can interpret in place (`opcode → handler`). Dispatch is a fixed integer jump table: an opcode in `myrwircaps` is fulfilled locally; control ops, the copy opcode, and user-function calls are handled by the core; anything else is `notinmyrwircaps` — the runtime looks up `/lib/<opcode>`, where a **`def rwir` route header** registers the op, and hands it to a runtime whose `myrwircaps` contains it. `def rwir` exists only at `/lib/<op>`: it is never declared in kv source and never produced by layout. Because an `rwfunc` carries an interpretable body, it needs no route header — hence `def rwir` exists but there is no `def rwfunc`.
+Each runtime declares **`myrwkernelcaps`** — the table of opcodes it can interpret in place (`opcode → handler`). Dispatch is a fixed integer jump table: an opcode in `myrwkernelcaps` is fulfilled locally; control ops, the copy opcode, and user-function calls are handled by the core; anything else is `notinmyrwkernelcaps` — the runtime looks up `/lib/<opcode>`, where a **`def rwkernel` route header** registers the op, and hands it to a runtime whose `myrwkernelcaps` contains it. For a source declaration such as `rwkernel _square(...)`, layout writes a `def rwkernel` header at `/lib/<op>`. Extension runtimes can register kernels there too. An `rwfunc` stores its own body and signature under `/lib/<name>`.
 
-Cross-process handoff uses the queue `/lib/<opcode>/vids/<vtid> = pc`: the calling runtime `kvspace·watch`es until the item disappears; an in-process opcode dispatches in the driver loop with no handoff.
+Cross-process handoff uses the queue `/lib/<opcode>/vids/<vtid> = pc`: the calling runtime `kvspace/watch`es until the item disappears; an in-process opcode dispatches in the driver loop with no handoff.
 
 ## Repository Layout
 
 ```
 kvlang/
-├── runtimec/             runtimec, the C runtime (the new target of #622)
+├── runtimec3/            C11 interpreter and rwkernel loader for #676
+├── v9/                   rwfunc fusion and LLVM code generation
+├── oldcode/runtimec/     archived #639 runtime
 ├── layout/               layout, the o0 compiler (Rust)
 ├── byteseek/             byteseek, the reference host and CLI (Rust)
 ├── stdlib/               standard library; stdlib/kvlang/spec/ is the specification
@@ -141,7 +149,7 @@ make all                                     # runtime(C) + layout(Rust) + bytes
 
 `make` targets: `all` · `runtime` · `layout` · `byteseek` · `json` · `oldhero` · `test` · `install` · `clean`. `make install` places the libraries in `/usr/lib`, the CLIs (`byteseek`, `kvlanglayout`) in `/usr/bin`, and headers in `/usr/include/kvlang`.
 
-**Sibling repositories are not defaults.** Targets that touch the kvspace source repo (`kvspace-libs`, `kvspace-frontend`, `kvspace-cli`, `kvspace-durable-lib`, `kvlang-xvalue`, `runtimec_runner`, `check-kvspace-head`) **require explicit paths** and stop with `$(error)` plus a copy-pasteable command when one is missing:
+**Sibling repositories are not defaults.** Targets that touch the kvspace source repo (`kvspace-libs`, `kvspace-frontend`, `kvspace-cli`, `kvspace-durable-lib`, `kvlang-xvalue`, `runtimec3`, `check-kvspace-head`) **require explicit paths** and stop with `$(error)` plus a copy-pasteable command when one is missing:
 
 ```bash
 make kvspace-libs KVSPACE_SRC=/path/to/kvspace KVSPACE_DUR_SRC=/path/to/kvspace-durable
@@ -213,13 +221,13 @@ PATH=/tmp:$PATH KVLANG_TERM_BIN="$PWD/bin/kvlang-single" KVLANG_LAYOUT_BIN=/tmp/
 5. Comments are `//` line and `/* */` block (block comments nest). There is no `#` comment.
 6. Strings are only `"…"` (escaped) or `r"…"` / `r#"…"#` (raw). No `"""` triple quotes, no backticks.
 7. A write param copies in the caller's current value, which is `None` if the position is unassigned — so initialize before accumulating: `0 -> acc`, or `None + x` errors.
-8. Arrays carry a `[]` prefix: `a:[]int64 = [1, 2, 3]`. Empty containers must be typed: `d:[]char/utf32·int64 = {}`.
+8. Arrays carry a `[]` prefix: `a:[]int64 = [1, 2, 3]`. Empty containers must be typed: `d:'[]char/utf32'int64 = {}`.
 9. `+` only joins like with like: char+char concatenates, number+number adds; `"label" + n` is a TypeError. For labeled output use multiple arguments: `println("answer =", n)` (space-separated).
 10. Functions have no return value; results leave through write params: `rwfunc f(x:int64) -> (r:int64) { x + 1 -> r }`, called as `f(3) -> y`.
 
 ### Program Structure
 
-A file is a sequence of `lib` blocks, `rwfunc` declarations, and instructions. There is **no `import`** — the `/lib` tree itself is the global namespace, and a cross-lib call is written with the full path or the qualified name `pkg·func`. Every parameter must carry a type annotation.
+A file is a sequence of `lib` blocks, `rwfunc` declarations, and instructions. There is **no `import`** — the `/lib` tree itself is the global namespace, and a cross-lib call is written with the full path or the qualified name `pkg/func`. Every parameter must carry a type annotation.
 
 ```kv
 rwfunc test() -> () {
@@ -245,9 +253,9 @@ x × y -> z                  // -> : write slot on the right
 f(a, b) -> r                // write-param mapping for calls; multiple: -> x, y; discard: -> _
 ```
 
-`=` is only a source-level alias for "write left"; what lands in kvspace is always the `->` axis structure, with read params on the negative axis and write params on the positive axis. A write slot must be a **location**: a bare name (frame-local), `/abs/path` (global key), or `base·member`. Literals are not locations.
+`=` is only a source-level alias for "write left"; what lands in kvspace is always the `->` axis structure, with read params on the negative axis and write params on the positive axis. A write slot must be a **location**: a bare name (frame-local), `/abs/path` (global key), or `base/member`. Literals are not locations.
 
-**Read params are read-only** — including through member/index writes and `kvspace·set(base, …)`, and aliasing does not launder them. Write params are readable and writable. To mutate an array or map inside a function, declare it as a write param: `a[i] = v` writes through `a`.
+**Read params are read-only** — including through member/index writes and `kvspace/set(base, …)`, and aliasing does not launder them. Write params are readable and writable. To mutate an array or map inside a function, declare it as a write param: `a[i] = v` writes through `a`.
 
 ### Types
 
@@ -263,47 +271,48 @@ char/utf32(x) -> s       // string encoding conversion (e.g. char/utf8 → char/
 
 The ten numeric operators are both constructors and converters. Arithmetic keeps width (same-width ops stay same-width and wrap on overflow); mixed widths promote to the wider (`int32 + int64 → int64`), and any float promotes to float. `index` and `extindex` are **storetypes**, not kinds; `p` (ptr) and `None` are not kinds either.
 
-`string·formatint(n, base)` / `string·formatuint(n, base)` render integers in a base; `string·parseint(s, base)` / `string·parseuint(s, base)` parse them (base 2..36).
+`string/formatint(n, base)` / `string/formatuint(n, base)` render integers in a base; `string/parseint(s, base)` / `string/parseuint(s, base)` parse them (base 2..36).
 
 ### langtype: two forms
 
-A **langtype** is a value's real type: one concrete kind plus determinate `[dims]`, with no unions and no axis quantifiers. A **def langtype** is the matching type at a definition site (a `def rwir` signature row, or an `rwfunc` param definition) and may contain unions `A|B`, the axis quantifiers `.` `?` `*` `+`, `any`, and mapexpr — one def langtype can match many langtypes. Both roles share one grammar (the appendix grammar is authoritative), and both are called a **kindexpr** when the emphasis is on "one concrete type-expression string".
+A **langtype** is a value's real type: one concrete kind plus determinate `[dims]`, with no unions and no axis quantifiers. A **def langtype** is the matching type at a definition site (a `def rwkernel` signature row, or an `rwfunc` param definition) and may contain unions `A|B`, the axis quantifiers `.` `?` `*` `+`, `any`, and mapexpr — one def langtype can match many langtypes. Both roles share one grammar (the appendix grammar is authoritative), and both are called a **kindexpr** when the emphasis is on "one concrete type-expression string".
 
 ### Arrays (compact `[…]`)
 
 ```kv
 a:[]int64 = [7, 2, 9, 4]
-ndarray·numel(a) -> n     // 4 (element count)
-ndarray·dim(a) -> d       // 1 (rank)
-ndarray·shape(a) -> sh    // per-axis lengths
-xv·at(a, 2) -> e          // 9 (out of range errors)
-xv·set(a, 1, 99) -> b     // new array [7, 99, 9, 4]
+ndarray/numel(a) -> n     // 4 (element count)
+ndarray/dim(a) -> d       // 1 (rank)
+ndarray/shape(a) -> sh    // per-axis lengths
+xv/at(a, 2) -> e          // 9 (out of range errors)
+xv/set(a, 1, 99) -> b     // new array [7, 99, 9, 4]
 a[0] -> head              // 7
-xv·langtype(a) -> lt      // "[4]int64"
-xv·bodylen(a) -> bl       // 32 (body bytes)
+xv/langtype(a) -> lt      // "[4]int64"
+xv/bodylen(a) -> bl       // 32 (body bytes)
 ```
 
-An array has two physical forms, and **the literal brackets determine which**: `[1,2,3]` is **compact** (fixed-length, same-type elements packed contiguously in one XValue; `[N]T` / `[d0,d1]T`), while `{v0,v1,…}` is **stringkeymap** form (each element an independent child key, growable; variable-length strings live here, not in `[…]`). Multi-dimensional `[2,3]int64` is a compact ndarray. Fixed-length initialization is written `a:[1024]int32 = []` (all zero). Conversions are `array·scatter` (compact → stringkeymap) and `array·compact` (reverse).
+An array has two physical forms, and **the literal brackets determine which**: `[1,2,3]` is **compact** (fixed-length, same-type elements packed contiguously in one XValue; `[N]T` / `[d0,d1]T`), while `{v0,v1,…}` is **stringkeymap** form (each element an independent child key, growable; variable-length strings live here, not in `[…]`). Multi-dimensional `[2,3]int64` is a compact ndarray. Fixed-length initialization is written `a:[1024]int32 = []` (all zero). Conversions are `array/scatter` (compact → stringkeymap) and `array/compact` (reverse).
 
-Traverse a compact array with `while` + `ndarray·numel` + `xv·at`. A string array or a variable-length collection uses the `{}` form.
+Traverse a compact array with `while` + `ndarray/numel` + `xv/at`. A string array or a variable-length collection uses the `{}` form.
 
 ### Maps, Member Access, and struct
 
-Container members are accessed with `·` (U+00B7) — **never** `[]`, which indexes only compact arrays. The access key is, verbatim, the key formatter's output; kvspace and the runtime must not rewrite, normalize, or auto-wrap it. A bare-scalar key and a 1-tuple key are different formatters and never interconvert: `b:int64·int64 = {}` is reached as `b·200`, not `b·[200]`. An array shape (`[N]T`) may not be a key at all.
+Container members are accessed with `/` (U+002F) — **never** `[]`, which indexes only compact arrays. The access key is, verbatim, the key formatter's output; kvspace and the runtime must not rewrite, normalize, or auto-wrap it. A bare-scalar key and a 1-tuple key are different formatters and never interconvert: `b:'int64'int64 = {}` is reached as `b/200`, not `b/[200]`. An array shape (`[N]T`) may not be a key at all.
 
 ```kv
-d:[]char/utf32·int64 = {}     // empty stringkeymap must be typed
-d·a = 10                      // static member write
-kvspace·get(d, "a") -> x      // dynamic read (missing → None)
+d:'[]char/utf32'int64 = {}     // empty stringkeymap must be typed
+d/a = 10                      // static member write
+d/a -> x
 k = "a"
-d·*k -> v                     // dynamic member read: k's value becomes the key
-kvspace·set(d, "c", 30) -> _  // dynamic member write
+d/{k} -> v                     // dynamic member read: k's value becomes the key
+k = "c"
+30 -> d/{k}                   // dynamic member write
 
 m = map()                     // stringkeymap constructed empty
 
 r = {name="kv", ver=1}        // struct literal (heterogeneous record; there is no object)
-r·name -> n                   // member read
-5 -> r·ver                    // struct members are writable
+r/name -> n                   // member read
+5 -> r/ver                    // struct members are writable
 ```
 
 A map's declaration form is `memheadname : memitemkey_formatter · memitemvalue = {}` — the key side is a **formatter** (a key lives only in the path system, never in an XValue body), choosing among a bare scalar, a string key `[]char/<encoding>`, or a scalar tuple `[scalar,…]`. The value side recurses, so maps nest.
@@ -314,19 +323,19 @@ Named struct (for field defaults or a reusable type):
 struct Point { x:int64=0 y:int64=0 }
 rwfunc test() -> () {
     p:Point = {x=3 y=4}
-    println(p·x, p·y)         // 3 4
+    println(p/x, p/y)         // 3 4
 }
 ```
 
 `struct Name { field:type=default }` registers a prototype at `/lib/Name`; instantiating `Name{f=v}` clones the prototype, overrides the given fields, and type-checks them. A struct is not a parallel type registry — the prototype is itself KV data.
 
-Data shared across functions lives at **absolute paths** (frame-locals die when the frame returns): `/n1·val = 1`.
+Data shared across functions lives at **absolute paths** (frame-locals die when the frame returns): `/n1/val = 1`.
 
 ### Pointers
 
-`&x` is the **absolute-address** operator (`&x ≡ kvlang·abs(x)`): it yields a pointer, a `ref=1` value whose head storetype/langtype describe the target's full form and whose body is the target key path. `*p` dereferences; `p·field` auto-derefs for member access. Assignment checks the pointer's declared target langtype against the pointed-to key's actual langtype for **one hop only**. Value containers (a map langtype or a struct prototype path) have no body to copy and must be passed as `*T`. **An empty pointer is `None`** — there is no `""` sentinel, and `p == ""` is illegal; test `p != None`. A plain string variable is not a pointer.
+`&x` is the **absolute-address** operator (`&x ≡ kvlang/abs(x)`): it yields a pointer, a `ref=1` value whose head storetype/langtype describe the target's full form and whose body is the target key path. `*p` dereferences; `(*p)/field` accesses a member of the target. Assignment checks the pointer's declared target langtype against the pointed-to key's actual langtype for **one hop only**. Value containers (a map langtype or a struct prototype path) have no body to copy and must be passed as `*T`. **An empty pointer is `None`** — there is no `""` sentinel, and `p == ""` is illegal; test `p != None`. A plain string variable is not a pointer.
 
-A pointer used as a map key must be written with a leading `*` (`base·*k`); omitting it is illegal, because there is no auto-dereference. This is explicit dereference, not automatic key rewriting.
+`base/k` selects the literal key `k`. `base/{k}` uses the value of `k`. Dereference a pointer before selecting a member, as in `(*p)/{k}`.
 
 ### Control Flow (inside rwfunc bodies only)
 
@@ -338,7 +347,7 @@ break / continue
 return                      // no return value
 ```
 
-Map traversal uses `while` + `kvspace·listlen` + `kvspace·listat` (`for`-`in` is not reliable on maps) — note the directory path needs a trailing `/`. Control flow is source syntax only; layout flattens it into a linear irseq and lowers it to `goto` / `br`.
+Map traversal uses `while` + `kvspace/listlen` + `kvspace/listat` (`for`-`in` is not reliable on maps) — note the directory path needs a trailing `/`. Control flow is source syntax only; layout flattens it into a linear irseq and lowers it to `goto` / `br`.
 
 ### Operators
 
@@ -354,18 +363,18 @@ Map traversal uses `while` + `kvspace·listlen` + `kvspace·listat` (`for`-`in` 
 
 ### Builtins
 
-**Builtins** are the rwir in the core runtime's `myrwircaps`: pure KV→KV computation, no I/O.
+**Builtins** are the rwkernel in the core runtime's `myrwkernelcaps`: pure KV→KV computation, no I/O.
 
 **Math / compare / logic / bit:** `add`(`+`) `sub`(`-`) `mul`(`×`) `div`(`÷`) `mod`(`%`) `pow` `sqrt`(`√`) `exp` `log` `neg` `abs` `sign` `min` `max`; `eq` `neq` `lt` `gt` `le` `ge` `and` `or` `not` `bitand` `bitor` `bitxor` `shl` `shr`
-**Type constructors:** `bool` `int8` … `int64` `uint8` … `uint64` `float32` `float64` `char/utf32` `char/utf8` `char/ascii`; container constructors `map` `array` `struct·new`
-**`array·`:** `scatter` `compact` `append` `slice` `fill`  ·  **`ndarray·`:** `numel` `dim` `shape`
-**`xv·`:** `at` `set` `reshape` `reinterpret` `langtype` `bodylen`
-**`string·`:** `len` `char` `ord` `cmp` `find` `slice` `concat` `set` `formatint` `formatuint` `parseint` `parseuint`
-**`kvspace·`:** `get` `set` `del` `deltree` `cp` `cpdir` `cplist` `list` `listlen` `listn` `mkindex` `extindex` `rmindexext` `watch`
-**`time·` / `time/duration·` / `random·`:** `now` `sub` `add` `before` `after`; `nanos` `millis` `seconds` `minutes` `hours` and the `as_*` forms; `uint64` `int63` `intn`
-**`vthread·` / debug:** `create` `run` `call` `sleep` `setstatus`; `debugger` (≡ `vthread·setstatus("paused")`)
+**Type constructors:** `bool` `int8` … `int64` `uint8` … `uint64` `float32` `float64` `char/utf32` `char/utf8` `char/ascii`; container constructors `map` `array` `struct/new`
+**`array/`:** `scatter` `compact` `append` `slice` `fill`  ·  **`ndarray/`:** `numel` `dim` `shape`
+**`xv/`:** `at` `set` `reshape` `reinterpret` `langtype` `bodylen`
+**`string/`:** `len` `char` `ord` `cmp` `find` `slice` `concat` `set` `formatint` `formatuint` `parseint` `parseuint`
+**`kvspace/`:** `get` `set` `del` `deltree` `cp` `cpdir` `cplist` `list` `listlen` `listn` `mkindex` `extindex` `rmindexext` `watch`
+**`time/` / `time/duration/` / `random/`:** `now` `sub` `add` `before` `after`; `nanos` `millis` `seconds` `minutes` `hours` and the `as_*` forms; `uint64` `int63` `intn`
+**`vthread/` / debug:** `create` `run` `call` `sleep` `setstatus`; `debugger` (≡ `vthread/setstatus("paused")`)
 
-`print` / `println` / `cerr` / `printf` / `input` are **not** builtins. In the KV world there is no terminal — only keys and values — so I/O is not a core-language primitive. They are opcodes of the `term` runtime, reached through the `def rwir` route-header mechanism described above. The same mechanism covers `json·to` / `json·from`, `http·call` / `http·get|post|put|del`, `networld/proc·exec`, `networld/fs·size|read|write|append|list|del|mkdir|exists`, and the self-hosting `kvlang·vet|format|layout|printlib|printstack`.
+`print` / `println` / `cerr` / `printf` / `input` are **not** builtins. In the KV world there is no terminal — only keys and values — so I/O is not a core-language primitive. They are opcodes of the `term` runtime, reached through the `def rwkernel` route-header mechanism described above. The same mechanism covers `json/to` / `json/from`, `http/call` / `http/get|post|put|del`, `networld/proc/exec`, `networld/fs/size|read|write|append|list|del|mkdir|exists`, and the self-hosting `kvlang/vet|format|layout|printlib|printstack`.
 
 ```kv
 print(x,…)              // no spaces, no newline
@@ -375,29 +384,29 @@ printf(fmt,…)           // C-style: %d %i %u %o %x %X %f %e %g %c %s %%; no ne
 input(prompt) -> line   // read one line of stdin
 ```
 
-String↔bytes goes through `xv·reinterpret`. A small kvlang-level stdlib wraps common patterns as rwfuncs: the [`stdlib/`](stdlib/) libs `kvspace` (`has`, `get_or`, `set_default`), `string`, `math`, `time`, `time/duration`, `xv`, `http`.
+String↔bytes goes through `xv/reinterpret`. A small kvlang-level stdlib wraps common patterns as rwfuncs: the [`stdlib/`](stdlib/) libs `kvspace` (`has`, `get_or`, `set_default`), `string`, `math`, `time`, `time/duration`, `xv`, `http`.
 
 ### Worked Example
 
 ```kv
 rwfunc test() -> () {
     s = "hello"
-    string·len(s) -> n
+    string/len(s) -> n
     println(n)                  // 5
 
     a:[]int64 = [1,2,3,4]
     0 -> acc
     0 -> i
-    while (i < ndarray·numel(a)) {
-        xv·at(a, i) -> e
+    while (i < ndarray/numel(a)) {
+        xv/at(a, i) -> e
         acc + e -> acc
         i + 1 -> i
     }
     println(acc)                // 10
 
-    d:[]char/utf32·int64 = {}
-    d·a = 10
-    kvspace·get(d, "a") -> x
+    d:'[]char/utf32'int64 = {}
+    d/a = 10
+    d/a -> x
     println(x)                  // 10
 }
 ```
@@ -461,7 +470,7 @@ The normative language definition lives in [`stdlib/kvlang/spec/`](stdlib/kvlang
 | [02 kvspace model](stdlib/kvlang/spec/02-kvspace模型/) | Address space, structure domains, addressing and naming, the C ABI, XValue head wire format, the two array forms, instruction layout, vthread, system variables |
 | [03 Type system](stdlib/kvlang/spec/03-类型系统/) | Kinds and fixed-width types, langtype, the map container, member access, ptr, struct, the head's three axes, wire layout, string encodings |
 | [04 layout semantics](stdlib/kvlang/spec/04-layout语义/) | Instruction architecture, slot encoding, functions and write slots, control flow and its lowering, the layout pipeline and ABI, diagnostics |
-| [05 runtime semantics](stdlib/kvlang/spec/05-runtime语义/) | Execution model, member access, calls, runtime-c builtins, runtime development norms, notinmyrwircaps, the C ABI |
+| [05 runtime semantics](stdlib/kvlang/spec/05-runtime语义/) | Execution model, member access, calls, runtime-c builtins, runtime development norms, notinmyrwkernelcaps, the C ABI |
 | [06 Compiler semantics](stdlib/kvlang/spec/06-编译器语义/) | The contract between the core and extension compilers: front-end/back-end operators, backend binding, operator versioning |
 | [Appendix](stdlib/kvlang/spec/附录/) | The authoritative grammar: program structure, type expressions, instructions, expressions, control flow, builtins |
 | [Design rationale](stdlib/kvlang/spec/设计理由/) | Non-normative rationale: storage/compute separation, everything is plaintext, program as data, code hierarchy, how to design a language |

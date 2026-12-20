@@ -22,7 +22,7 @@
 
 - [应用场景](#应用场景)
 - [核心模型：一屏看懂](#核心模型一屏看懂)
-- [生态架构](#生态架构) — [myrwircaps](#myrwircaps一个操作码如何被兑现)
+- [生态架构](#生态架构) — [myrwkernelcaps](#myrwkernelcaps一个操作码如何被兑现)
 - [目录结构](#目录结构)
 - [开始使用](#开始使用) — [安装](#安装) · [Quick Start](#quick-start从源码) · [单文件二进制](#单文件二进制linux)
 - [Language Guide](#language-guide) — [十条铁律](#十条铁律先读这条) · [程序结构](#程序结构) · [写入两形态](#写入两形态-与--) · [类型](#类型) · [langtype](#langtype两型) · [数组](#数组compact-) · [map 与 struct](#map成员访问与-struct) · [指针](#指针) · [控制流](#控制流仅限-rwfunc-体内) · [操作符](#操作符) · [内建函数](#内建函数) · [完整示例](#完整示例)
@@ -49,22 +49,28 @@ goto/br = 只改同一帧的 irseq                if/while 不建帧
 
 每条指令占据二维坐标 `[s0, s1]`：`s0=0` 是签名行，`s0≥1` 是指令（即 **irseq**）；沿 `s1` 轴，`[s0,0]` 恒为操作码，`[s0,-j]` 读参，`[s0,+j]` 写参。
 
-代码三级——`lib`（包）/ `rwfunc`（函数）/ `rwir`（原子指令）——每级与 KV 树的层次对齐。`if` / `while` / `for` 不是第四级：由 layout lower 成 `goto`/`br`。
+在 `lib` 包中，`rwfunc` 定义函数，`rwkernel` 声明由执行后端提供的内核。内核名的最后一段以 `_` 开头。下面的 `math/square` 通过一次派发调用 `math/_square`。
 
 ```kv
-lib main {
-    rwfunc add(a:int64, b:int64) -> (c:int64) { a + b -> c }
+lib math {
+    rwkernel _square(int64 #value) -> (*int64 #result)
+    rwfunc square(int64 #value) -> (*int64 #result) {
+        math/_square(value) -> *result
+    }
 }
 ```
 
 ```
-/lib/main·add/[0,0]  = "+"     /lib/main·add/[0,-1] = "a"
-/lib/main·add/[0,-2] = "b"     /lib/main·add/[0,1]  = "c"
+/lib/math/_square               def rwkernel
+/lib/math/square/.param/[0,-1]  def langtype  int64
+/lib/math/square/.param/[0,1]   def langtype  int64
+/lib/math/square/.text/[0,0]    rwfunc
+/lib/math/square/.text/[1,0]    rwkernel      math/_square
 ```
 
-三个地址空间域有固定的结构语义：`/lib`（函数库——签名、指令树、`def rwir` 路由头）、`/vthread`（运行时栈帧）、`/networld`（外部世界登记域）。`/` 下其余路径全部由用户自定义，无核心约定。**没有 `/dev` 设备域，也没有终端**——KV 世界里只有 key 和 value；`print` 这类 I/O 不是核心语言原语。
+三个地址空间域有固定的结构语义：`/lib`（函数库——签名、指令树、`def rwkernel` 路由头）、`/vthread`（运行时栈帧）、`/networld`（外部世界登记域）。`/` 下其余路径全部由用户自定义，无核心约定。**没有 `/dev` 设备域，也没有终端**——KV 世界里只有 key 和 value；`print` 这类 I/O 不是核心语言原语。
 
-键形态三分，三类零交集：`X/名`（结构——帧、指令槽、目录；核心所有）、`X·名`（用户数据成员）、`X/‥名`（系统变量——影子元数据；核心所有）。
+`/` 统一分隔包、函数、目录和成员。`X/名` 是普通子键，`X/‥名` 是系统变量。
 
 ## 生态架构
 
@@ -74,21 +80,23 @@ kvspace 是核心的寻址空间与内存空间；语言本体是小核心 runti
 
 - **kvspace** — 一套 PascalCase、无下划线的 C ABI（`kvspaceResolveOffset`、`kvspaceRealloc`、`kvspaceList`）；两种实现，**由链接期选择、不是由 DSN 选择**：`libkvspace`（C，只服务 `shm://`）与 `kvspace-durable`（Rust，`redis://` / `fs://`；正在迁到当前 ABI）。没有运行期 dispatch，也没有 `dlopen`——`kvspaceConnect` 对任何非 `shm` scheme 的 DSN 直接返回 NULL。
 - **layout** — Rust crate（`bin/libkvlanglayout.so`，CLI `bin/kvlanglayout`）。**o0 编译器**：scan → parse → lower（控制流降级、类型推断、特化）→ 把 KV 指令树写进 `/lib`。它**不做任何优化**——在此优化会丢掉其它 runtime 赖以在异构硬件上优化所需的高层语义。只写 `/lib`，诊断三级：`error` / `warn` / `info`。
-- **runtime-c** — 核心解释器（`bin/libkvlang_runtime.so`，C11）。纯解释：取指-译码-执行、native rwir 派发、拷贝操作码 `=`、call/return/br/goto、用户函数调用。不编译、不优化、不重排。只依赖 `kvspace*` C ABI。
-- **byteseek** — Rust（`bin/byteseek`，即 `byteseek` CLI）。一个参考 **myrwir 宿主**：链接 layout 与 runtime-c，解释自己的操作码、路由其余。其进程内 families：`term`、`json`、`http`、`networld`、`kvlang·*`。
+- **runtimec3** 从 KVSpace 逐行解释 rwfunc，通过 `launchrwkernel()` 调用原生 rwkernel。#676 实验支持直线执行的 int64 算术和嵌套函数调用。
+- **byteseek** — Rust（`bin/byteseek`，即 `byteseek` CLI）。一个参考 **myrwkernel 宿主**：链接 layout 与 runtime-c，解释自己的操作码、路由其余。其进程内 families：`term`、`json`、`http`、`networld`、`kvlang/*`。
 - **三个阶段** — layout（o0）→ 编译器（一种扩展）→ runtime（纯解释）。编译器不属语言核心；规范卷 06 只界定它与核心的契约（前端算子/后端算子、后端绑定、算子版本化）。未编译的 `/lib` 可直接运行。
 
-### myrwircaps：一个操作码如何被兑现
+### myrwkernelcaps：一个操作码如何被兑现
 
-每个 runtime 声明 **`myrwircaps`**——它能就地解释的操作码表（`opcode → handler`）。派发是固定的整数跳转表：在 `myrwircaps` 内的操作码本地兑现；控制类操作码、拷贝操作码、用户函数调用由核心处理；其余走 `notinmyrwircaps`——runtime 查 `/lib/<opcode>`，那里由 **`def rwir` 路由头**登记该 op，再交给 `myrwircaps` 含它的 runtime。`def rwir` 只存在于 `/lib/<op>`：绝不在 kv 源码中声明、也绝不由 layout 产生。`rwfunc` 自带可解释的实现体，故无需路由头——所以有 `def rwir` 而无 `def rwfunc`。
+每个 runtime 声明 **`myrwkernelcaps`**——它能就地解释的操作码表（`opcode → handler`）。派发是固定的整数跳转表：在 `myrwkernelcaps` 内的操作码本地兑现；控制类操作码、拷贝操作码、用户函数调用由核心处理；其余走 `notinmyrwkernelcaps`——runtime 查 `/lib/<opcode>`，那里由 **`def rwkernel` 路由头**登记该 op，再交给 `myrwkernelcaps` 含它的 runtime。源码用 `rwkernel _square(...)` 声明内核，layout 在 `/lib/<op>` 写入 `def rwkernel` 路由头。扩展运行时也可以在这里注册内核。`rwfunc` 自身的签名和函数体存放在 `/lib/<name>` 子树下。
 
-跨进程 handoff 走队列 `/lib/<opcode>/vids/<vtid> = pc`：调用方 runtime `kvspace·watch` 到该项消失为止；进程内操作码在驱动循环里直接派发，无 handoff。
+跨进程 handoff 走队列 `/lib/<opcode>/vids/<vtid> = pc`：调用方 runtime `kvspace/watch` 到该项消失为止；进程内操作码在驱动循环里直接派发，无 handoff。
 
 ## 目录结构
 
 ```
 kvlang/
-├── runtimec/             runtimec，C 版 runtime（#622 的新落点）
+├── runtimec3/            #676 C11 解释器与 rwkernel 装载
+├── v9/                   rwfunc 融合及 LLVM 代码生成
+├── oldcode/runtimec/     #639 运行时归档
 ├── layout/               layout，o0 编译器（Rust）
 ├── byteseek/             byteseek，参考宿主与 CLI（Rust）
 ├── stdlib/               标准库；stdlib/kvlang/spec/ 即规范
@@ -140,7 +148,7 @@ make all                                     # runtime(C) + layout(Rust) + bytes
 
 `make` 目标：`all` · `runtime` · `layout` · `byteseek` · `json` · `oldhero` · `test` · `install` · `clean`。`make install` 把库装到 `/usr/lib`、CLI（`byteseek`、`kvlanglayout`）装到 `/usr/bin`、头文件装到 `/usr/include/kvlang`。
 
-**兄弟仓库不是默认值。** 碰 kvspace 源仓的目标（`kvspace-libs`、`kvspace-frontend`、`kvspace-cli`、`kvspace-durable-lib`、`kvlang-xvalue`、`runtimec_runner`、`check-kvspace-head`）**必须显式传路径**，不传直接 `$(error)` 停下并给出可照抄的命令：
+**兄弟仓库不是默认值。** 碰 kvspace 源仓的目标（`kvspace-libs`、`kvspace-frontend`、`kvspace-cli`、`kvspace-durable-lib`、`kvlang-xvalue`、`runtimec3`、`check-kvspace-head`）**必须显式传路径**，不传直接 `$(error)` 停下并给出可照抄的命令：
 
 ```bash
 make kvspace-libs KVSPACE_SRC=/path/to/kvspace KVSPACE_DUR_SRC=/path/to/kvspace-durable
@@ -208,13 +216,13 @@ PATH=/tmp:$PATH KVLANG_TERM_BIN="$PWD/bin/kvlang-single" KVLANG_LAYOUT_BIN=/tmp/
 5. 注释是 `//` 行注释、`/* */` 块注释（块注释可嵌套）。没有 `#` 注释。
 6. 字符串只有 `"…"`（转义）和 `r"…"` / `r#"…"#`（原始）。没有 `"""` 三引号、没有反引号。
 7. 写参会拷入调用方当前位置的当前值，该位置未赋值时初值为 `None`——故累加前必须先置初值：`0 -> acc`，否则 `None + x` 报错。
-8. 数组要带 `[]` 前缀：`a:[]int64 = [1, 2, 3]`。空容器必须标类型：`d:[]char/utf32·int64 = {}`。
+8. 数组要带 `[]` 前缀：`a:[]int64 = [1, 2, 3]`。空容器必须标类型：`d:'[]char/utf32'int64 = {}`。
 9. `+` 只允许同类：字符+字符=拼接，数值+数值=相加；`"标签" + 数字` 会 TypeError。带标签打印用多参数：`println("answer =", n)`（自动空格）。
 10. 函数没有返回值，结果通过写参传出：`rwfunc f(x:int64) -> (r:int64) { x + 1 -> r }`，调用 `f(3) -> y`。
 
 ### 程序结构
 
-一个文件由 `lib` 块、`rwfunc` 声明与指令构成。**没有 `import`**——`/lib` 树本身就是全局命名空间，跨库调用写全路径或限定名 `pkg·func`。每个参数都必须带类型标注。
+一个文件由 `lib` 块、`rwfunc` 声明与指令构成。**没有 `import`**——`/lib` 树本身就是全局命名空间，跨库调用写全路径或限定名 `pkg/func`。每个参数都必须带类型标注。
 
 ```kv
 rwfunc test() -> () {
@@ -240,9 +248,9 @@ x × y -> z                  // -> ：写槽在右
 f(a, b) -> r                // 函数写参映射；多写参 -> x, y；丢弃用 -> _
 ```
 
-`=` 只是"写左"的源码别名；落进 kvspace 的**永远**是 `->` 轴结构——读参在负轴、写参在正轴。写槽必须是**位置**：裸名（帧内变量）、`/abs/path`（全局键）或 `base·成员`。字面量不是位置。
+`=` 只是"写左"的源码别名；落进 kvspace 的**永远**是 `->` 轴结构——读参在负轴、写参在正轴。写槽必须是**位置**：裸名（帧内变量）、`/abs/path`（全局键）或 `base/成员`。字面量不是位置。
 
-**读参只读**——经成员/下标写、`kvspace·set(base, …)` 写、以及别名（`q = p` 后写 `q`）都不豁免。写参可读可写。要在函数内修改数组或 map，须把它声明为写参：`a[i] = v` 写穿 `a`。
+**读参只读**——经成员/下标写、`kvspace/set(base, …)` 写、以及别名（`q = p` 后写 `q`）都不豁免。写参可读可写。要在函数内修改数组或 map，须把它声明为写参：`a[i] = v` 写穿 `a`。
 
 ### 类型
 
@@ -258,47 +266,48 @@ char/utf32(x) -> s       // 字符串编码转换（如 char/utf8 → char/utf32
 
 十个数值算子既是构造函数也是类型转换。算术保宽（同宽运算保持同宽、溢出回绕）；混宽提升到更宽（`int32 + int64 → int64`），混入浮点走浮点。`index` 与 `extindex` 是 **storetype**、不是 kind；`p`（ptr）与 `None` 也不是 kind。
 
-`string·formatint(n, base)` / `string·formatuint(n, base)` 整数按进制转字符串；`string·parseint(s, base)` / `string·parseuint(s, base)` 字符串转整数（base 2..36）。
+`string/formatint(n, base)` / `string/formatuint(n, base)` 整数按进制转字符串；`string/parseint(s, base)` / `string/parseuint(s, base)` 字符串转整数（base 2..36）。
 
 ### langtype：两型
 
-**langtype** 是一个值的真实类型：单一具体 kind 加确定的 `[dims]`，不含并集与轴量词。**def langtype** 是定义处的匹配类型（`def rwir` 签名行、或 `rwfunc` 参数定义），可含并集 `A|B`、轴量词 `.` `?` `*` `+`、`any` 与 mapexpr——一条 def langtype 可匹配许多 langtype。两型共用同一套文法（附录文法为唯一权威）；强调"一条具体类型表达式串"时统称 **kindexpr**。
+**langtype** 是一个值的真实类型：单一具体 kind 加确定的 `[dims]`，不含并集与轴量词。**def langtype** 是定义处的匹配类型（`def rwkernel` 签名行、或 `rwfunc` 参数定义），可含并集 `A|B`、轴量词 `.` `?` `*` `+`、`any` 与 mapexpr——一条 def langtype 可匹配许多 langtype。两型共用同一套文法（附录文法为唯一权威）；强调"一条具体类型表达式串"时统称 **kindexpr**。
 
 ### 数组（compact `[…]`）
 
 ```kv
 a:[]int64 = [7, 2, 9, 4]
-ndarray·numel(a) -> n     // 4（元素数）
-ndarray·dim(a) -> d       // 1（维数）
-ndarray·shape(a) -> sh    // 各轴长度
-xv·at(a, 2) -> e          // 9（越界报错）
-xv·set(a, 1, 99) -> b     // 新数组 [7, 99, 9, 4]
+ndarray/numel(a) -> n     // 4（元素数）
+ndarray/dim(a) -> d       // 1（维数）
+ndarray/shape(a) -> sh    // 各轴长度
+xv/at(a, 2) -> e          // 9（越界报错）
+xv/set(a, 1, 99) -> b     // 新数组 [7, 99, 9, 4]
 a[0] -> head              // 7
-xv·langtype(a) -> lt      // "[4]int64"
-xv·bodylen(a) -> bl       // 32（body 字节数）
+xv/langtype(a) -> lt      // "[4]int64"
+xv/bodylen(a) -> bl       // 32（body 字节数）
 ```
 
-数组有两种物理形态，**由字面量括号决定**：`[1,2,3]` 是 **compact**（定长同型元素连续打包进单个 XValue；`[N]T` / `[d0,d1]T`），`{v0,v1,…}` 是 **stringkeymap** 形态（每元素独立子 key、可增长；变长字符串落这里，不落 `[…]`）。多维 `[2,3]int64` 也是 compact ndarray。定长初始化写 `a:[1024]int32 = []`（全零）。互转是 `array·scatter`（compact → stringkeymap）与 `array·compact`（反向）。
+数组有两种物理形态，**由字面量括号决定**：`[1,2,3]` 是 **compact**（定长同型元素连续打包进单个 XValue；`[N]T` / `[d0,d1]T`），`{v0,v1,…}` 是 **stringkeymap** 形态（每元素独立子 key、可增长；变长字符串落这里，不落 `[…]`）。多维 `[2,3]int64` 也是 compact ndarray。定长初始化写 `a:[1024]int32 = []`（全零）。互转是 `array/scatter`（compact → stringkeymap）与 `array/compact`（反向）。
 
-遍历 compact 数组用 `while` + `ndarray·numel` + `xv·at`。字符串数组或变长集合用 `{}` 形态。
+遍历 compact 数组用 `while` + `ndarray/numel` + `xv/at`。字符串数组或变长集合用 `{}` 形态。
 
 ### map、成员访问与 struct
 
-容器成员一律用 `·`（U+00B7）访问，**绝不用 `[]`**——`[]` 只索引 compact 数组。访问键**逐字即键侧 formatter 的输出**；kvspace 与 runtime 均不得改写、归一化或自动加壳。裸标量键与 1 元元组键是不同 formatter，永不互转：`b:int64·int64 = {}` 的访问键是 `b·200`，不是 `b·[200]`。数组形状（`[N]T`）根本不能作键。
+容器成员一律用 `/`（U+002F）访问，**绝不用 `[]`**——`[]` 只索引 compact 数组。访问键**逐字即键侧 formatter 的输出**；kvspace 与 runtime 均不得改写、归一化或自动加壳。裸标量键与 1 元元组键是不同 formatter，永不互转：`b:'int64'int64 = {}` 的访问键是 `b/200`，不是 `b/[200]`。数组形状（`[N]T`）根本不能作键。
 
 ```kv
-d:[]char/utf32·int64 = {}     // 空 stringkeymap 必须标类型
-d·a = 10                      // 静态成员写
-kvspace·get(d, "a") -> x      // 动态读（缺失返回 None）
+d:'[]char/utf32'int64 = {}     // 空 stringkeymap 必须标类型
+d/a = 10                      // 静态成员写
+d/a -> x
 k = "a"
-d·*k -> v                     // 动态成员读：k 的值作键
-kvspace·set(d, "c", 30) -> _  // 动态成员写
+d/{k} -> v                     // 动态成员读：k 的值作键
+k = "c"
+30 -> d/{k}                   // 动态成员写
 
 m = map()                     // 构造空 stringkeymap
 
 r = {name="kv", ver=1}        // struct 字面量（异构记录；没有 object）
-r·name -> n                   // 成员读
-5 -> r·ver                    // struct 成员可写
+r/name -> n                   // 成员读
+5 -> r/ver                    // struct 成员可写
 ```
 
 map 的声明形式是 `memheadname : memitemkey_formatter · memitemvalue = {}`——键侧是**格式器**（key 只活在路径系统里、从不进入 XValue body），三选一：裸标量、字符串键 `[]char/<编码>`、标量元组 `[scalar,…]`。值侧递归，故 map 可嵌套。
@@ -309,19 +318,19 @@ map 的声明形式是 `memheadname : memitemkey_formatter · memitemvalue = {}`
 struct Point { x:int64=0 y:int64=0 }
 rwfunc test() -> () {
     p:Point = {x=3 y=4}
-    println(p·x, p·y)         // 3 4
+    println(p/x, p/y)         // 3 4
 }
 ```
 
 `struct Name { field:type=default }` 在 `/lib/Name` 注册一个原型；实例化 `Name{f=v}` 克隆原型、覆盖给定字段并做类型校验。struct 不是平行的类型注册表——原型本身就是 KV 数据。
 
-跨函数共享的数据放**绝对路径**（帧内变量随帧返回销毁）：`/n1·val = 1`。
+跨函数共享的数据放**绝对路径**（帧内变量随帧返回销毁）：`/n1/val = 1`。
 
 ### 指针
 
-`&x` 是**绝对地址**运算符（`&x ≡ kvlang·abs(x)`）：产生一个指针，即 `ref=1` 的值，其 head 的 storetype/langtype 描述目标的完整形态、body 是目标 key 路径。`*p` 解引用；`p·字段` 自动解引用取成员。赋值时只做**单跳**类型检查——指针声明的目标 langtype 对所指 key 的实际 langtype，不递归展开链。值容器（map langtype 或 struct 原型路径）没有 body 可拷贝，必须以 `*T` 传递。**空指针就是 `None`**——没有 `""` 哨兵，`p == ""` 非法；判空写 `p != None`。普通字符串变量不是指针。
+`&x` 是**绝对地址**运算符（`&x ≡ kvlang/abs(x)`）：产生一个指针，即 `ref=1` 的值，其 head 的 storetype/langtype 描述目标的完整形态、body 是目标 key 路径。`*p` 解引用；`(*p)/字段` 访问指针指向的成员。赋值时只做**单跳**类型检查——指针声明的目标 langtype 对所指 key 的实际 langtype，不递归展开链。值容器（map langtype 或 struct 原型路径）没有 body 可拷贝，必须以 `*T` 传递。**空指针就是 `None`**——没有 `""` 哨兵，`p == ""` 非法；判空写 `p != None`。普通字符串变量不是指针。
 
-指针作 map 键必须写前导 `*`（`base·*k`）；省略非法，因为不会自动解引用。这是**显式**解引用，不是自动改键。
+`base/k` 访问字面键 `k`，`base/{k}` 取变量 `k` 的值作键，指针基座写成 `(*p)/{k}`。
 
 ### 控制流（仅限 rwfunc 体内）
 
@@ -333,7 +342,7 @@ break / continue
 return                      // 无返回值
 ```
 
-map 遍历用 `while` + `kvspace·listlen` + `kvspace·listat`（`for`-`in` 对 map 不可靠）——注意目录路径要带尾 `/`。控制流只是源码语法；layout 把它展平成线性 irseq，再 lower 成 `goto` / `br`。
+map 遍历用 `while` + `kvspace/listlen` + `kvspace/listat`（`for`-`in` 对 map 不可靠）——注意目录路径要带尾 `/`。控制流只是源码语法；layout 把它展平成线性 irseq，再 lower 成 `goto` / `br`。
 
 ### 操作符
 
@@ -349,18 +358,18 @@ map 遍历用 `while` + `kvspace·listlen` + `kvspace·listat`（`for`-`in` 对 
 
 ### 内建函数
 
-**内建**是核心 runtime `myrwircaps` 里的 rwir：纯 KV→KV 计算，不做 I/O。
+**内建**是核心 runtime `myrwkernelcaps` 里的 rwkernel：纯 KV→KV 计算，不做 I/O。
 
 **算术 / 比较 / 逻辑 / 位：** `add`(`+`) `sub`(`-`) `mul`(`×`) `div`(`÷`) `mod`(`%`) `pow` `sqrt`(`√`) `exp` `log` `neg` `abs` `sign` `min` `max`；`eq` `neq` `lt` `gt` `le` `ge` `and` `or` `not` `bitand` `bitor` `bitxor` `shl` `shr`
-**类型构造：** `bool` `int8` … `int64` `uint8` … `uint64` `float32` `float64` `char/utf32` `char/utf8` `char/ascii`；容器构造 `map` `array` `struct·new`
-**`array·`：** `scatter` `compact` `append` `slice` `fill`  ·  **`ndarray·`：** `numel` `dim` `shape`
-**`xv·`：** `at` `set` `reshape` `reinterpret` `langtype` `bodylen`
-**`string·`：** `len` `char` `ord` `cmp` `find` `slice` `concat` `set` `formatint` `formatuint` `parseint` `parseuint`
-**`kvspace·`：** `get` `set` `del` `deltree` `cp` `cpdir` `cplist` `list` `listlen` `listn` `mkindex` `extindex` `rmindexext` `watch`
-**`time·` / `time/duration·` / `random·`：** `now` `sub` `add` `before` `after`；`nanos` `millis` `seconds` `minutes` `hours` 及各 `as_*` 形式；`uint64` `int63` `intn`
-**`vthread·` / 调试：** `create` `run` `call` `sleep` `setstatus`；`debugger`（≡ `vthread·setstatus("paused")`）
+**类型构造：** `bool` `int8` … `int64` `uint8` … `uint64` `float32` `float64` `char/utf32` `char/utf8` `char/ascii`；容器构造 `map` `array` `struct/new`
+**`array/`：** `scatter` `compact` `append` `slice` `fill`  ·  **`ndarray/`：** `numel` `dim` `shape`
+**`xv/`：** `at` `set` `reshape` `reinterpret` `langtype` `bodylen`
+**`string/`：** `len` `char` `ord` `cmp` `find` `slice` `concat` `set` `formatint` `formatuint` `parseint` `parseuint`
+**`kvspace/`：** `get` `set` `del` `deltree` `cp` `cpdir` `cplist` `list` `listlen` `listn` `mkindex` `extindex` `rmindexext` `watch`
+**`time/` / `time/duration/` / `random/`：** `now` `sub` `add` `before` `after`；`nanos` `millis` `seconds` `minutes` `hours` 及各 `as_*` 形式；`uint64` `int63` `intn`
+**`vthread/` / 调试：** `create` `run` `call` `sleep` `setstatus`；`debugger`（≡ `vthread/setstatus("paused")`）
 
-`print` / `println` / `cerr` / `printf` / `input` **不是**内建。KV 世界里没有终端，只有 key 和 value——I/O 不是核心语言原语。它们是 `term` runtime 的操作码，经上文所述的 `def rwir` 路由头机制到达。同一机制覆盖 `json·to` / `json·from`、`http·call` / `http·get|post|put|del`、`networld/proc·exec`、`networld/fs·size|read|write|append|list|del|mkdir|exists`，以及自举的 `kvlang·vet|format|layout|printlib|printstack`。
+`print` / `println` / `cerr` / `printf` / `input` **不是**内建。KV 世界里没有终端，只有 key 和 value——I/O 不是核心语言原语。它们是 `term` runtime 的操作码，经上文所述的 `def rwkernel` 路由头机制到达。同一机制覆盖 `json/to` / `json/from`、`http/call` / `http/get|post|put|del`、`networld/proc/exec`、`networld/fs/size|read|write|append|list|del|mkdir|exists`，以及自举的 `kvlang/vet|format|layout|printlib|printstack`。
 
 ```kv
 print(x,…)              // 无空格、无换行
@@ -370,29 +379,29 @@ printf(fmt,…)           // C 风格：%d %i %u %o %x %X %f %e %g %c %s %%；�
 input(prompt) -> line   // 读一行 stdin
 ```
 
-字符串↔字节走 `xv·reinterpret`。一小层 kvlang 级 stdlib 把常见模式包成 rwfunc：[`stdlib/`](stdlib/) 下的 `kvspace`（`has`、`get_or`、`set_default`）、`string`、`math`、`time`、`time/duration`、`xv`、`http`。
+字符串↔字节走 `xv/reinterpret`。一小层 kvlang 级 stdlib 把常见模式包成 rwfunc：[`stdlib/`](stdlib/) 下的 `kvspace`（`has`、`get_or`、`set_default`）、`string`、`math`、`time`、`time/duration`、`xv`、`http`。
 
 ### 完整示例
 
 ```kv
 rwfunc test() -> () {
     s = "hello"
-    string·len(s) -> n
+    string/len(s) -> n
     println(n)                  // 5
 
     a:[]int64 = [1,2,3,4]
     0 -> acc
     0 -> i
-    while (i < ndarray·numel(a)) {
-        xv·at(a, i) -> e
+    while (i < ndarray/numel(a)) {
+        xv/at(a, i) -> e
         acc + e -> acc
         i + 1 -> i
     }
     println(acc)                // 10
 
-    d:[]char/utf32·int64 = {}
-    d·a = 10
-    kvspace·get(d, "a") -> x
+    d:'[]char/utf32'int64 = {}
+    d/a = 10
+    d/a -> x
     println(x)                  // 10
 }
 ```
@@ -459,7 +468,7 @@ case、计时约定、CSV 字段见 [benchmark/README.md](benchmark/README.md)�
 | [02-kvspace模型](stdlib/kvlang/spec/02-kvspace模型/) | 地址空间、结构域、寻址与命名、C ABI、XValue head 线格式、数组两种形态、指令布局、vthread、系统变量 |
 | [03-类型系统](stdlib/kvlang/spec/03-类型系统/) | 种类与定宽类型、langtype、map 容器、成员访问、ptr、struct、head 三正交维、wire 布局、字符串编码 |
 | [04-layout语义](stdlib/kvlang/spec/04-layout语义/) | 指令架构、指令槽编码、函数与写槽、控制流及其降级、layout 流水线与 ABI、诊断 |
-| [05-runtime语义](stdlib/kvlang/spec/05-runtime语义/) | 执行模型、成员访问、函数调用、runtime-c 内建、runtime 开发规范、notinmyrwircaps、C ABI |
+| [05-runtime语义](stdlib/kvlang/spec/05-runtime语义/) | 执行模型、成员访问、函数调用、runtime-c 内建、runtime 开发规范、notinmyrwkernelcaps、C ABI |
 | [06-编译器语义](stdlib/kvlang/spec/06-编译器语义/) | 核心与扩展编译器的契约：前端算子/后端算子、后端绑定、算子版本化 |
 | [附录](stdlib/kvlang/spec/附录/) | 唯一权威文法：程序结构、类型表达式、指令、表达式、控制流、内建函数 |
 | [设计理由](stdlib/kvlang/spec/设计理由/) | 非规范动机说明：存算分离、一切皆明文、程序即数据结构、代码层级、如何设计一门语言 |

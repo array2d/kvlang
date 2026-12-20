@@ -78,10 +78,10 @@
       {
         "featureClass": "feature",
         "title": "代码即数据",
-        "body": "一个函数就是一棵子树。参数在负轴是读参、正轴是写参——与 kvspace 里每个值的形状完全一致。",
-        "code": "    rwfunc add(a:int64, b:int64) -> (c:int64) { a + b -> c }",
+        "body": "一个函数是 kvspace 里的一棵子树。.param/ 保存参数类型，.text/ 的第 0 行存放签名计数，第 1 行调用 math/_square 内核。",
+        "code": "/lib/math/_square               def rwkernel\n/lib/math/square/.param/[0,-1]  def langtype  int64\n/lib/math/square/.param/[0,1]   def langtype  int64\n/lib/math/square/.text/[0,0]    rwfunc\n/lib/math/square/.text/[1,0]    rwkernel      math/_square",
         "source": "README.md",
-        "codeHtml": "<pre class=\"code\"><code><!-- source: README.md -->\n    rwfunc add(a:int64, b:int64) -> (c:int64) { a + b -> c }</code></pre>"
+        "codeHtml": "<pre class=\"code\"><code><!-- source: README.md -->\n/lib/math/_square               def rwkernel\n/lib/math/square/.param/[0,-1]  def langtype  int64\n/lib/math/square/.param/[0,1]   def langtype  int64\n/lib/math/square/.text/[0,0]    rwfunc\n/lib/math/square/.text/[1,0]    rwkernel      math/_square</code></pre>"
       },
       {
         "featureClass": "feature",
@@ -209,7 +209,7 @@
     "heroTitle": "运行时扩展",
     "heroLeads": [
       "kvlang 是以扩展为主的编程语言。核心刻意保持最小，能力由 runtime 扩展与 lib 提供。多个 runtime 扩展运行在同一个 kvspace 中——同一棵树里的代码、帧与值，对所有参与者可见。",
-      "runtime 把 opcode 注册到 <code class=\"inline\">/lib/&lt;opcode&gt;</code>；lib 是一组 rwir/rwfunc 定义，layout 进同一棵树。",
+      "runtime 把 opcode 注册到 <code class=\"inline\">/lib/&lt;opcode&gt;</code>；lib 是一组 rwkernel/rwfunc 定义，layout 进同一棵树。",
       "<a href=\"https://github.com/array2d/deepx\">deepx</a> 仓库是模型定义，不是 runtime 扩展；<a href=\"https://github.com/array2d/deepx-design\">deepx-design</a> 是文档。二者都不列入下表。",
       "<strong>注册方式并不统一。</strong> runtime-c 就是 C 核心；runtime-rs 与 deepx-cpu-compute 嵌入它并声明能力集。deepx-cpu-compute 还会把签名写入 <code class=\"inline\">/lib/&lt;opcode&gt;</code> 供分布式调度。deepx-compute-cuda 通过自建的 <code class=\"inline\">TfFactory</code> 注册 tensor 函数。Metal 的 compute / heap / io 平面与 heap-cuda 则在 Redis 任务队列上交换裸 opcode（<code class=\"inline\">add</code>、<code class=\"inline\">load</code>、<code class=\"inline\">print</code>、<code class=\"inline\">save</code>），不走 <code class=\"inline\">/lib</code> 路由。",
       "所有 deepx 扩展都将迁移为嵌入 runtime-c 核心并通过能力集/路由契约注册；迁移完成前，表中如实记录当前机制。"
@@ -266,7 +266,7 @@
           "darwin-x86_64",
           "darwin-arm64"
         ],
-        "notes": "CPU <strong>op-plat</strong>：基于 OpenBLAS / Highway / OpenMP 的 tensor kernel。声明 <code class=\"inline\">myrwircaps = deepx/miaobyte·*</code>（<code class=\"inline\">add</code>、<code class=\"inline\">sub</code>、<code class=\"inline\">mul</code>、<code class=\"inline\">div</code> 等），嵌入 C 核心，并把签名写入 <code class=\"inline\">/lib</code> 供分布式调度。",
+        "notes": "CPU <strong>op-plat</strong>：基于 OpenBLAS / Highway / OpenMP 的 tensor kernel。声明 <code class=\"inline\">myrwkernelcaps = deepx/miaobyte/*</code>（<code class=\"inline\">add</code>、<code class=\"inline\">sub</code>、<code class=\"inline\">mul</code>、<code class=\"inline\">div</code> 等），嵌入 C 核心，并把签名写入 <code class=\"inline\">/lib</code> 供分布式调度。",
         "libHtml": "<span class=\"muted\">—</span>",
         "archHtml": "<code class=\"inline\">linux-x86_64</code>、<code class=\"inline\">linux-arm64</code>、<code class=\"inline\">darwin-x86_64</code>、<code class=\"inline\">darwin-arm64</code>",
         "archNote": ""
@@ -321,7 +321,7 @@
         "arch": [
           "linux-x86_64"
         ],
-        "notes": "CUDA <strong>op-plat</strong>：通过自建 <code class=\"inline\">TfFactory</code> 注册 <code class=\"inline\">deepx/miaobyte·*</code> tensor 函数；在 CUDA 12.8 容器中构建，CMake 目标为 <code class=\"inline\">sm_75</code>。",
+        "notes": "CUDA <strong>op-plat</strong>：通过自建 <code class=\"inline\">TfFactory</code> 注册 <code class=\"inline\">deepx/miaobyte/*</code> tensor 函数；在 CUDA 12.8 容器中构建，CMake 目标为 <code class=\"inline\">sm_75</code>。",
         "libHtml": "<span class=\"muted\">—</span>",
         "archHtml": "<code class=\"inline\">linux-x86_64</code>",
         "archNote": " + CUDA"

@@ -78,10 +78,10 @@
       {
         "featureClass": "feature",
         "title": "Code is data",
-        "body": "A function is a subtree. Its parameters are reads on the negative axis and writes on the positive one — the same shape as every value in kvspace.",
-        "code": "    rwfunc add(a:int64, b:int64) -> (c:int64) { a + b -> c }",
+        "body": "A function is a subtree in kvspace. Parameter types live in .param/. In .text/, row 0 stores the signature counts and row 1 calls math/_square.",
+        "code": "/lib/math/_square               def rwkernel\n/lib/math/square/.param/[0,-1]  def langtype  int64\n/lib/math/square/.param/[0,1]   def langtype  int64\n/lib/math/square/.text/[0,0]    rwfunc\n/lib/math/square/.text/[1,0]    rwkernel      math/_square",
         "source": "README.md",
-        "codeHtml": "<pre class=\"code\"><code><!-- source: README.md -->\n    rwfunc add(a:int64, b:int64) -> (c:int64) { a + b -> c }</code></pre>"
+        "codeHtml": "<pre class=\"code\"><code><!-- source: README.md -->\n/lib/math/_square               def rwkernel\n/lib/math/square/.param/[0,-1]  def langtype  int64\n/lib/math/square/.param/[0,1]   def langtype  int64\n/lib/math/square/.text/[0,0]    rwfunc\n/lib/math/square/.text/[1,0]    rwkernel      math/_square</code></pre>"
       },
       {
         "featureClass": "feature",
@@ -209,7 +209,7 @@
     "heroTitle": "Runtime extensions",
     "heroLeads": [
       "kvlang is an extension-first language. The core stays small; capabilities arrive as runtime extensions and libs. Multiple runtime extensions execute in the same kvspace — one tree of code, frames, and values, visible to every participant.",
-      "A runtime registers its opcodes at <code class=\"inline\">/lib/&lt;opcode&gt;</code>; a lib is a set of rwir/rwfunc definitions laid out into the same tree.",
+      "A runtime registers its opcodes at <code class=\"inline\">/lib/&lt;opcode&gt;</code>; a lib is a set of rwkernel/rwfunc definitions laid out into the same tree.",
       "The <a href=\"https://github.com/array2d/deepx\">deepx</a> repository holds model definitions rather than a runtime extension, and <a href=\"https://github.com/array2d/deepx-design\">deepx-design</a> is documentation; neither is listed as a runtime below.",
       "<strong>Registration styles differ.</strong> runtime-c is the C core; runtime-rs and deepx-cpu-compute embed it and declare a capability set. deepx-cpu-compute additionally writes its signatures to <code class=\"inline\">/lib/&lt;opcode&gt;</code> for distributed scheduling. deepx-compute-cuda registers tensor functions through its own <code class=\"inline\">TfFactory</code>. The Metal compute/heap/io planes and heap-cuda exchange bare opcodes (<code class=\"inline\">add</code>, <code class=\"inline\">load</code>, <code class=\"inline\">print</code>, <code class=\"inline\">save</code>) over a Redis task queue rather than through <code class=\"inline\">/lib</code> routing.",
       "All deepx extensions are being migrated to embed the runtime-c core and register through the capability/route contract; until that migration completes, the table records their current mechanisms."
@@ -266,7 +266,7 @@
           "darwin-x86_64",
           "darwin-arm64"
         ],
-        "notes": "The CPU <strong>op-plat</strong>: tensor kernels over OpenBLAS/Highway/OpenMP. Declares <code class=\"inline\">myrwircaps = deepx/miaobyte·*</code> (<code class=\"inline\">add</code>, <code class=\"inline\">sub</code>, <code class=\"inline\">mul</code>, <code class=\"inline\">div</code>, …), embeds the C core, and writes signatures to <code class=\"inline\">/lib</code> for distributed scheduling.",
+        "notes": "The CPU <strong>op-plat</strong>: tensor kernels over OpenBLAS/Highway/OpenMP. Declares <code class=\"inline\">myrwkernelcaps = deepx/miaobyte/*</code> (<code class=\"inline\">add</code>, <code class=\"inline\">sub</code>, <code class=\"inline\">mul</code>, <code class=\"inline\">div</code>, …), embeds the C core, and writes signatures to <code class=\"inline\">/lib</code> for distributed scheduling.",
         "libHtml": "<span class=\"muted\">—</span>",
         "archHtml": "<code class=\"inline\">linux-x86_64</code>, <code class=\"inline\">linux-arm64</code>, <code class=\"inline\">darwin-x86_64</code>, <code class=\"inline\">darwin-arm64</code>",
         "archNote": ""
@@ -321,7 +321,7 @@
         "arch": [
           "linux-x86_64"
         ],
-        "notes": "The CUDA <strong>op-plat</strong>. Registers <code class=\"inline\">deepx/miaobyte·*</code> tensor functions through its own <code class=\"inline\">TfFactory</code>; built in a CUDA 12.8 container, CMake targets <code class=\"inline\">sm_75</code>.",
+        "notes": "The CUDA <strong>op-plat</strong>. Registers <code class=\"inline\">deepx/miaobyte/*</code> tensor functions through its own <code class=\"inline\">TfFactory</code>; built in a CUDA 12.8 container, CMake targets <code class=\"inline\">sm_75</code>.",
         "libHtml": "<span class=\"muted\">—</span>",
         "archHtml": "<code class=\"inline\">linux-x86_64</code>",
         "archNote": " + CUDA"
