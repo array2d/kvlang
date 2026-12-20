@@ -11,8 +11,8 @@ pub fn llvm(kernel: &Kernel) -> String {
         Value::Constant(bits) => (bits as i64).to_string(),
     };
     let mut source = format!(
-        "@kvlang_parameters = constant [2 x i16] [i16 {}, i16 1]\ndefine void @{symbol}(ptr %reads, ptr %writes) {{\n",
-        kernel.inputs
+        "@kvlang_parameters = constant [2 x i16] [i16 {}, i16 {}]\ndefine void @{symbol}(ptr %reads, ptr %writes) {{\n",
+        kernel.inputs, kernel.results.len()
     );
     for index in 0..kernel.inputs {
         writeln!(source, "  %address{index} = getelementptr i64, ptr %reads, i64 {index}\n  %input{index} = load i64, ptr %address{index}").unwrap();
@@ -26,18 +26,16 @@ pub fn llvm(kernel: &Kernel) -> String {
         )
         .unwrap();
     }
-    writeln!(
-        source,
-        "  store i64 {}, ptr %writes\n  ret void\n}}",
-        operand(kernel.result)
-    )
-    .unwrap();
+    for (index, &result) in kernel.results.iter().enumerate() {
+        writeln!(source, "  %output{index} = getelementptr i64, ptr %writes, i64 {index}\n  store i64 {}, ptr %output{index}", operand(result)).unwrap();
+    }
+    source.push_str("  ret void\n}\n");
     source
 }
 
 pub fn cuda(kernel: &Kernel) -> Result<String, String> {
-    if kernel.inputs != 3 {
-        return Err("CUDA requires three inputs".into());
+    if kernel.inputs != 3 || kernel.results.len() != 1 {
+        return Err("CUDA requires three inputs and one output".into());
     }
     let symbol = kernel.name.rsplit('/').next().unwrap();
     let operand = |value| match value {
@@ -66,7 +64,7 @@ pub fn cuda(kernel: &Kernel) -> Result<String, String> {
     writeln!(
         source,
         "    output[index] = {};\n}}",
-        operand(kernel.result)
+        operand(kernel.results[0])
     )
     .unwrap();
     Ok(source)

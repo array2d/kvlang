@@ -107,9 +107,10 @@ fn run(arguments: &[String]) -> Result<(), String> {
     let kernel = compile::lower(&library, function)?;
     match action {
         "check" => println!(
-            "{function} -> {} ({} inputs, {} operations)",
+            "{function} -> {} (reads={}, writes={}, operations={})",
             kernel.name,
             kernel.inputs,
+            kernel.results.len(),
             kernel.instructions.len()
         ),
         "llvm" => print!("{}", printer::llvm(&kernel)),

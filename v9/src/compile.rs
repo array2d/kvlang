@@ -12,16 +12,20 @@ pub struct Kernel {
     pub name: String,
     pub inputs: usize,
     pub instructions: Vec<(&'static str, Value, Value)>,
-    pub result: Value,
+    pub results: Vec<Value>,
 }
 
-fn signature(library: &Library, function: &str) -> Result<usize, String> {
+fn signature(library: &Library, function: &str) -> Result<(usize, usize), String> {
     let (kind, body) = library.read(&format!("{function}/.text/[0,0]"))?;
-    if kind != "rwfunc" || body.len() != 5 || body[2..] != [1, 0, 0] {
-        return Err(format!("{function}: expected fixed rwfunc with one output"));
+    if kind != "rwfunc" || body.len() != 5 || body[4] != 0 {
+        return Err(format!("{function}: expected fixed rwfunc"));
     }
-    let count = u16::from_le_bytes([body[0], body[1]]);
-    for column in (-i32::from(count)..0).chain([1]) {
+    let inputs = u16::from_le_bytes([body[0], body[1]]);
+    let outputs = u16::from_le_bytes([body[2], body[3]]);
+    if outputs == 0 {
+        return Err(format!("{function}: expected at least one output"));
+    }
+    for column in (-i32::from(inputs)..0).chain(1..=i32::from(outputs)) {
         let key = format!("{function}/.param/[0,{column}]");
         let (kind, body) = library.read(&key)?;
         if kind != "def langtype" || body != b"int64" {
@@ -31,7 +35,7 @@ fn signature(library: &Library, function: &str) -> Result<usize, String> {
             ));
         }
     }
-    Ok(count.into())
+    Ok((inputs.into(), outputs.into()))
 }
 
 fn reference(key: &str, kind: &str, body: &[u8]) -> Result<String, String> {
@@ -52,9 +56,10 @@ fn inline(
     library: &Library,
     function: &str,
     arguments: Vec<Value>,
+    outputs: usize,
     callers: &mut Vec<String>,
     instructions: &mut Vec<(&'static str, Value, Value)>,
-) -> Result<Value, String> {
+) -> Result<Vec<Value>, String> {
     if callers.iter().any(|name| name == function) {
         return Err(format!("recursive call to {function}"));
     }
@@ -64,7 +69,7 @@ fn inline(
         .enumerate()
         .map(|(index, value)| (format!("*[0,-{}]", index + 1), value))
         .collect();
-    let mut result = None;
+    let mut results = vec![None; outputs];
     for row in 1.. {
         let slot = |column: i32| format!("{function}/.text/[{row},{column}]");
         let location = slot(0);
@@ -78,22 +83,25 @@ fn inline(
         let operation = match (kind.as_str(), target, reads, writes) {
             ("rwkernel", "_return", 0, 0) => {
                 callers.pop();
-                return result.ok_or_else(|| format!("{location}: missing output"));
+                return results
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, result)| {
+                        result.ok_or_else(|| format!("{location}: missing output {}", index + 1))
+                    })
+                    .collect();
             }
             ("rwkernel", "_copy", 1, 1) => "copy",
             ("rwkernel", "_add", 2, 1) => "add",
             ("rwkernel", "_sub", 2, 1) => "sub",
             ("rwkernel", "_mul", 2, 1) => "mul",
-            ("rwfunc", name, _, 1) if name.starts_with("/lib/") => "call",
+            ("rwfunc", name, _, _) if name.starts_with("/lib/") => "call",
             _ => {
                 return Err(format!(
                     "{location}: unsupported {kind} {target} ({reads} -> {writes})"
                 ))
             }
         };
-        if result.is_some() {
-            return Err(format!("{location}: instruction after output write"));
-        }
         let mut inputs = Vec::new();
         for column in 1..=reads {
             let key = slot(-i32::from(column));
@@ -111,33 +119,49 @@ fn inline(
             };
             inputs.push(value);
         }
-        let value = match operation {
-            "copy" => inputs[0],
+        let values = match operation {
+            "copy" => inputs,
             "call" => {
-                if signature(library, target)? != inputs.len() {
-                    return Err(format!("{location}: argument count mismatch for {target}"));
+                let outputs = usize::from(writes);
+                if signature(library, target)? != (inputs.len(), outputs) {
+                    return Err(format!(
+                        "{location}: read/write count mismatch for {target}"
+                    ));
                 }
-                inline(library, target, inputs, callers, instructions)
+                inline(library, target, inputs, outputs, callers, instructions)
                     .map_err(|reason| format!("{location} -> {reason}"))?
             }
             _ => {
                 let index = instructions.len();
                 instructions.push((operation, inputs[0], inputs[1]));
-                Value::Local(index)
+                vec![Value::Local(index)]
             }
         };
-        let key = slot(1);
-        let (kind, body) = library.read(&key)?;
-        let name = reference(&key, &kind, &body)?;
-        if name == "*[0,1]" {
-            result = Some(value);
-        } else if name.is_empty()
-            || !name
-                .chars()
-                .all(|character| character.is_alphanumeric() || character == '_')
-            || frame.insert(name.clone(), value).is_some()
-        {
-            return Err(format!("{key}: nonlocal or repeated write {name}"));
+        for (index, value) in values.into_iter().enumerate() {
+            let key = slot(index as i32 + 1);
+            let (kind, body) = library.read(&key)?;
+            let name = reference(&key, &kind, &body)?;
+            if name == "_" {
+                continue;
+            }
+            if let Some(position) = name.strip_prefix("*[0,").and_then(|s| s.strip_suffix(']')) {
+                let output = position
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|n| n.checked_sub(1))
+                    .and_then(|n| results.get_mut(n))
+                    .ok_or_else(|| format!("{key}: invalid output {name}"))?;
+                if output.replace(value).is_some() {
+                    return Err(format!("{key}: repeated output {name}"));
+                }
+            } else if name.is_empty()
+                || !name
+                    .chars()
+                    .all(|character| character.is_alphanumeric() || character == '_')
+                || frame.insert(name.clone(), value).is_some()
+            {
+                return Err(format!("{key}: nonlocal or repeated write {name}"));
+            }
         }
     }
     unreachable!()
@@ -158,12 +182,13 @@ pub fn lower(library: &Library, function: &str) -> Result<Kernel, String> {
     {
         return Err(format!("{function}: expected an ASCII rwfunc basename"));
     }
-    let inputs = signature(library, function)?;
+    let (inputs, outputs) = signature(library, function)?;
     let mut instructions = Vec::new();
-    let result = inline(
+    let results = inline(
         library,
         function,
         (0..inputs).map(Value::Input).collect(),
+        outputs,
         &mut Vec::new(),
         &mut instructions,
     )?;
@@ -171,6 +196,6 @@ pub fn lower(library: &Library, function: &str) -> Result<Kernel, String> {
         name: format!("{package}_{basename}"),
         inputs,
         instructions,
-        result,
+        results,
     })
 }
