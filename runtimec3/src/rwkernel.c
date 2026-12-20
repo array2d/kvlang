@@ -105,7 +105,7 @@ int loadrwkernel(KVLangRuntime *runtime, const char *artifact) {
         return status;
     const uint16_t *parameters = dlsym(module, "kvlang_parameters");
     Entry entry = (Entry)dlsym(module, symbol);
-    if (!entry || !parameters || parameters[1] != 1) {
+    if (!entry || !parameters || !parameters[1]) {
         dlclose(module);
         return -ENOEXEC;
     }

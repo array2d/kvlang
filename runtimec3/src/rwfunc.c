@@ -23,6 +23,11 @@ typedef struct Local {
     struct Local *next;
 } Local;
 
+typedef struct {
+    uint64_t value;
+    bool assigned;
+} Result;
+
 typedef struct Frame {
     const KVLangRuntime *runtime;
     const struct Frame *caller;
@@ -31,8 +36,7 @@ typedef struct Frame {
     uint16_t read_count;
     uint16_t write_count;
     Local *locals;
-    uint64_t result;
-    bool assigned;
+    Result *results;
 } Frame;
 
 static bool equals(Slice slice, const char *text) {
@@ -68,7 +72,7 @@ static int signature(const Frame *frame) {
     const uint8_t *header = anchor.body.data;
     if (!equals(anchor.type, "rwfunc") || anchor.body.length != 5)
         return -EBADMSG;
-    if (header[4] || count(header + 2) > 1)
+    if (header[4])
         return -ENOTSUP;
     if (count(header) != frame->read_count || count(header + 2) != frame->write_count)
         return -EINVAL;
@@ -106,6 +110,21 @@ static Local *local(const Frame *frame, Slice name) {
     return NULL;
 }
 
+static int parameter_index(Slice name, bool input, uint16_t limit) {
+    size_t first = input ? 5 : 4;
+    if (name.length < first + 2 || memcmp(name.data, input ? "*[0,-" : "*[0,", first) ||
+        name.data[name.length - 1] != ']')
+        return -ENOTSUP;
+    unsigned position = 0;
+    for (size_t index = first; index < name.length - 1; ++index) {
+        unsigned digit = name.data[index] - '0';
+        if (digit > 9 || position * 10 + digit > limit)
+            return -EBADMSG;
+        position = position * 10 + digit;
+    }
+    return position ? (int)position - 1 : -EBADMSG;
+}
+
 static int read_operand(const Frame *frame, unsigned row, int column, uint64_t *value) {
     Slot operand;
     int status = slot(frame, ".text", row, column, &operand);
@@ -120,18 +139,10 @@ static int read_operand(const Frame *frame, unsigned row, int column, uint64_t *
     if (status)
         return status;
     if (*name.data == '*') {
-        if (name.length < 7 || memcmp(name.data, "*[0,-", 5) || name.data[name.length - 1] != ']')
-            return -ENOTSUP;
-        unsigned position = 0;
-        for (size_t index = 5; index < name.length - 1; ++index) {
-            unsigned digit = name.data[index] - '0';
-            if (digit > 9 || position * 10 + digit > frame->read_count)
-                return -EBADMSG;
-            position = position * 10 + digit;
-        }
-        if (!position)
-            return -EBADMSG;
-        *value = frame->reads[position - 1];
+        int index = parameter_index(name, true, frame->read_count);
+        if (index < 0)
+            return index;
+        *value = frame->reads[index];
         return 0;
     }
     Local *item = local(frame, name);
@@ -141,20 +152,22 @@ static int read_operand(const Frame *frame, unsigned row, int column, uint64_t *
     return 0;
 }
 
-static int destination(Frame *frame, unsigned row, uint64_t **write) {
+static int write_operand(Frame *frame, unsigned row, int column, uint64_t value) {
     Slot operand;
-    int status = slot(frame, ".text", row, 1, &operand);
+    int status = slot(frame, ".text", row, column, &operand);
     if (status)
         return status;
     Slice name;
     status = reference(operand, &name);
     if (status)
         return status;
-    if (equals(name, "*[0,1]")) {
-        if (!frame->write_count)
-            return -EINVAL;
-        frame->assigned = true;
-        *write = &frame->result;
+    if (equals(name, "_"))
+        return 0;
+    if (*name.data == '*') {
+        int index = parameter_index(name, false, frame->write_count);
+        if (index < 0)
+            return index;
+        frame->results[index] = (Result){value, true};
         return 0;
     }
     if (memchr(name.data, '/', name.length) || memchr(name.data, '*', name.length))
@@ -167,7 +180,7 @@ static int destination(Frame *frame, unsigned row, uint64_t **write) {
         *item = (Local){name, 0, frame->locals};
         frame->locals = item;
     }
-    *write = &item->value;
+    item->value = value;
     return 0;
 }
 
@@ -180,17 +193,18 @@ static int instruction(Frame *frame, unsigned row, const char *name, bool functi
         if (status)
             return status;
     }
-    uint64_t *write = NULL;
-    if (write_count) {
-        int status = destination(frame, row, &write);
-        if (status)
-            return status;
+    uint64_t *writes = reads + read_count;
+    int status;
+    if (function) {
+        Frame child = {.runtime = frame->runtime, .caller = frame, .function = name,
+                       .reads = reads, .read_count = read_count, .write_count = write_count};
+        status = execute(&child, writes);
+    } else {
+        status = launchrwkernel(frame->runtime, name, reads, read_count, writes, write_count);
     }
-    if (!function)
-        return launchrwkernel(frame->runtime, name, reads, read_count, write, write_count);
-    Frame child = {.runtime = frame->runtime, .caller = frame, .function = name,
-                   .reads = reads, .read_count = read_count, .write_count = write_count};
-    return execute(&child, write);
+    for (int index = 0; !status && index < write_count; ++index)
+        status = write_operand(frame, row, index + 1, writes[index]);
+    return status;
 }
 
 static int interpret(Frame *frame) {
@@ -202,6 +216,11 @@ static int interpret(Frame *frame) {
     int status = signature(frame);
     if (status)
         return status;
+    if (frame->write_count) {
+        frame->results = calloc(frame->write_count, sizeof *frame->results);
+        if (!frame->results)
+            return -ENOMEM;
+    }
     for (unsigned row = 1; ; ++row) {
         Slot operation;
         status = slot(frame, ".text", row, 0, &operation);
@@ -215,15 +234,20 @@ static int interpret(Frame *frame) {
             return -EBADMSG;
         uint16_t read_count = count(header);
         uint16_t write_count = count(header + 2);
-        if (header[4] || write_count > 1)
+        if (header[4])
             return -ENOTSUP;
         Slice name = {header + 5, operation.body.length - 5};
-        if (!function && equals(name, "_return"))
-            return !read_count && !write_count && frame->assigned == frame->write_count ? 0 : -EBADMSG;
-        uint64_t *reads = malloc(sizeof *reads * read_count + name.length + 1);
+        if (!function && equals(name, "_return")) {
+            for (int index = 0; index < frame->write_count; ++index)
+                if (!frame->results[index].assigned)
+                    return -EBADMSG;
+            return read_count || write_count ? -EBADMSG : 0;
+        }
+        size_t slots = read_count + write_count;
+        uint64_t *reads = malloc(sizeof *reads * slots + name.length + 1);
         if (!reads)
             return -ENOMEM;
-        char *target = (char *)(reads + read_count);
+        char *target = (char *)(reads + slots);
         memcpy(target, name.data, name.length);
         target[name.length] = 0;
         status = instruction(frame, row, target, function, read_count, write_count, reads);
@@ -235,8 +259,10 @@ static int interpret(Frame *frame) {
 
 static int execute(Frame *frame, uint64_t *writes) {
     int status = interpret(frame);
-    if (!status && frame->write_count)
-        writes[0] = frame->result;
+    if (!status)
+        for (int index = 0; index < frame->write_count; ++index)
+            writes[index] = frame->results[index].value;
+    free(frame->results);
     while (frame->locals) {
         Local *item = frame->locals;
         frame->locals = item->next;
