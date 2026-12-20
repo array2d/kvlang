@@ -49,85 +49,56 @@
     </script>
     <script type="module" src="/src/home.ts"></script>
   </head>
-  <body class="home-body">
-    <header class="site-nav">
-      <div class="wrap">
-        <a class="wordmark" href="{{ nav.home }}"
-          ><img src="/img/kvlang-mark.svg" alt="" width="26" height="26" />kvlang</a
-        >
-        {{#each nav.items}}<a href="{{ href }}">{{ label }}</a>
-        {{/each}}<a
-          href="{{ runtimes.nav.switch.href }}"
-          hreflang="{{ runtimes.nav.switch.hreflang }}"
-          lang="{{ runtimes.nav.switch.lang }}"
-          >{{ runtimes.nav.switch.label }}</a
-        >
-        <button
-          id="theme"
-          class="theme"
-          type="button"
-          title="{{ nav.themeTitle }}"
-          aria-label="{{ nav.themeLabel }}"
-          aria-pressed="false"
-        >
-          ◐
-        </button>
-      </div>
-    </header>
+  <body>
+    {{{ navigation }}}
 
-    <main>
+    <main class="container">
       <section class="hero">
-        <div class="wrap">
-          <h1>{{ runtimes.heroTitle }}</h1>
-          {{#each runtimes.heroLeads}}
-          <p class="lead">
-            {{{ this }}}
-          </p>
-          {{/each}}
-        </div>
+        <h1>{{ runtimes.heroTitle }}</h1>
+        {{#each runtimes.heroLeads}}
+        <p class="lead">
+          {{{ this }}}
+        </p>
+        {{/each}}
       </section>
 
-      <section class="runtimes">
-        <div class="wrap">
-          <div class="table-wrap">
-            <table class="runtime-table">
-              <thead>
-                <tr>
-                  {{#each runtimes.tableHeaders}}<th scope="col">{{ this }}</th>
-                  {{/each}}
-                </tr>
-              </thead>
-              <tbody>
-                {{#each runtimes.rows}}
-                <tr>
-                  <td><a href="{{ href }}">{{ name }}</a></td>
-                  <td>{{{ archHtml }}}{{ archNote }}</td>
-                  <td>{{{ libHtml }}}</td>
-                  <td>
-                    {{{ notes }}}
-                  </td>
-                </tr>
+      <section class="runtimes panel">
+        <div class="table-wrap">
+          <table class="runtime-table">
+            <thead>
+              <tr>
+                {{#each runtimes.tableHeaders}}<th scope="col">{{ this }}</th>
                 {{/each}}
-              </tbody>
-            </table>
-          </div>
-          <p class="runtime-footnote">
-            {{{ runtimes.footnote }}}
-          </p>
+              </tr>
+            </thead>
+            <tbody>
+              {{#each runtimes.rows}}
+              <tr>
+                <td><a href="{{ href }}">{{ name }}</a></td>
+                <td>{{{ archHtml }}}{{ archNote }}</td>
+                <td>{{{ libHtml }}}</td>
+                <td>
+                  {{{ notes }}}
+                </td>
+              </tr>
+              {{/each}}
+            </tbody>
+          </table>
         </div>
+        <p class="runtime-footnote">
+          {{{ runtimes.footnote }}}
+        </p>
       </section>
     </main>
 
-    <footer class="site-footer">
-      <div class="wrap">
-        <nav>
-          {{#each footer.links}}<a href="{{ href }}">{{ label }}</a>
-          {{/each}}
-        </nav>
-        <p>
-          {{{ footer.note }}}
-        </p>
-      </div>
+    <footer class="site-footer container">
+      <nav>
+        {{#each footer.links}}<a href="{{ href }}">{{ label }}</a>
+        {{/each}}
+      </nav>
+      <p>
+        {{{ footer.note }}}
+      </p>
     </footer>
   </body>
 </html>

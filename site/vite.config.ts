@@ -78,6 +78,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: resolve(SITE, "index.html"),
+        missing: resolve(SITE, "404.html"),
         zh: resolve(SITE, "zh/index.html"),
         stdlib: resolve(SITE, "stdlib/index.html"),
         runtimes: resolve(SITE, "runtimes/index.html"),

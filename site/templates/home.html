@@ -43,65 +43,39 @@
       }
     </script>
     <script>
-      // 旧站深链：array2d.github.io/kvlang/#/stdlib/... → kvlang.com/stdlib/#/...
       if (location.hash.indexOf("#/") === 0) {
         location.replace("/stdlib/" + location.hash);
       }
     </script>
     <script type="module" src="/src/home.ts"></script>
   </head>
-  <body class="home-body">
-    <header class="site-nav">
-      <div class="wrap">
-        <a class="wordmark" href="{{ nav.home }}"
-          ><img src="/img/kvlang-mark.svg" alt="" width="26" height="26" />kvlang</a
-        >
-        {{#each nav.items}}<a href="{{ href }}">{{ label }}</a>
-        {{/each}}<a
-          href="{{ nav.switch.href }}"
-          hreflang="{{ nav.switch.hreflang }}"
-          lang="{{ nav.switch.lang }}"
-          >{{ nav.switch.label }}</a
-        >
-        <button
-          id="theme"
-          class="theme"
-          type="button"
-          title="{{ nav.themeTitle }}"
-          aria-label="{{ nav.themeLabel }}"
-          aria-pressed="false"
-        >
-          ◐
-        </button>
-      </div>
-    </header>
+  <body>
+    {{{ navigation }}}
 
-    <main>
+    <main class="container">
       <section class="hero">
-        <div class="wrap">
-          <h1>{{ home.hero.title }}</h1>
-          <p class="lead">
-            {{ home.hero.lead }}
-          </p>
-          <div class="actions">
-            <a class="btn primary" href="{{ home.hero.downloadHref }}">{{ home.hero.download }}</a>
-            <a class="btn" href="{{ home.hero.quickStartHref }}">{{ home.hero.quickStart }}</a>
-            <span class="version">{{ home.hero.released }}</span>
-          </div>
-          <div class="install">
-            <code id="install-cmd">{{ home.hero.install }}</code
-            ><button type="button" data-copy="#install-cmd">{{ home.hero.copy }}</button>
-          </div>
+        <h1>{{ home.hero.title }}</h1>
+        <p class="lead">
+          {{ home.hero.lead }}
+        </p>
+        <div class="actions">
+          <a class="action primary" href="{{ home.hero.downloadHref }}">{{ home.hero.download }}</a>
+          <a class="action" href="{{ home.hero.quickStartHref }}">{{ home.hero.quickStart }}</a>
+          <span class="version">{{ home.hero.released }}</span>
+        </div>
+        <div class="install panel">
+          <code id="install-cmd">{{ home.hero.install }}</code
+          ><button type="button" data-copy="#install-cmd">{{ home.hero.copy }}</button>
         </div>
       </section>
 
       <section id="features">
-        <div class="wrap">
-          <h2>{{ home.featuresTitle }}</h2>
-          <p class="section-lead">{{ home.featuresLead }}</p>
+        <h2>{{ home.featuresTitle }}</h2>
+        <p class="section-lead">{{ home.featuresLead }}</p>
 
+        <div class="features">
           {{#each home.features}}
-          <div class="{{ featureClass }}">
+          <div class="{{ featureClass }} panel">
             <div>
               <h3>{{ title }}</h3>
               <p>
@@ -115,12 +89,12 @@
       </section>
 
       <section id="ecosystem">
-        <div class="wrap">
-          <h2>{{ home.ecosystem.title }}</h2>
-          <p class="section-lead">
-            {{ home.ecosystem.lead }}
-          </p>
-          <figure class="eco-figure">
+        <h2>{{ home.ecosystem.title }}</h2>
+        <p class="section-lead">
+          {{ home.ecosystem.lead }}
+        </p>
+        <figure class="eco-figure panel">
+          <a href="{{ home.ecosystem.image }}">
             <img
               src="{{ home.ecosystem.image }}"
               alt="{{ home.ecosystem.alt }}"
@@ -128,64 +102,58 @@
               width="1201"
               height="1091"
             />
-          </figure>
-          <div class="eco-text">
-            {{#each home.ecosystem.layers}}
-            <div>
-              <h3>{{ title }}</h3>
-              <p>{{{ body }}}</p>
-            </div>
-            {{/each}}
+          </a>
+        </figure>
+        <div class="eco-text">
+          {{#each home.ecosystem.layers}}
+          <div>
+            <h3>{{ title }}</h3>
+            <p>{{{ body }}}</p>
           </div>
+          {{/each}}
         </div>
       </section>
 
       <section id="start">
-        <div class="wrap">
-          <h2>{{ home.start.title }}</h2>
-          <p class="section-lead">{{ home.start.lead }}</p>
-          <div class="steps">
-            {{#each home.start.steps}}
-            <div class="step">
-              <h3>{{ title }}</h3>
-              {{{ codeHtml }}}{{{ bodyHtml }}}
-            </div>
-            {{/each}}
+        <h2>{{ home.start.title }}</h2>
+        <p class="section-lead">{{ home.start.lead }}</p>
+        <div class="steps">
+          {{#each home.start.steps}}
+          <div class="step panel">
+            <h3>{{ title }}</h3>
+            {{{ codeHtml }}}{{{ bodyHtml }}}
           </div>
-          <details class="source-build">
-            <summary>{{ home.start.sourceBuild.summary }}</summary>
-            {{{ home.start.sourceBuild.codeHtml }}}{{{ home.start.sourceBuild.bodyHtml }}}
-          </details>
+          {{/each}}
         </div>
+        <details class="source-build panel">
+          <summary>{{ home.start.sourceBuild.summary }}</summary>
+          {{{ home.start.sourceBuild.codeHtml }}}{{{ home.start.sourceBuild.bodyHtml }}}
+        </details>
       </section>
 
       <section id="learn">
-        <div class="wrap">
-          <h2>{{ home.learn.title }}</h2>
-          <p class="section-lead">{{ home.learn.lead }}</p>
-          <div class="cards">
-            {{#each home.learn.cards}}
-            <div class="card">
-              <h3>{{ title }}</h3>
-              <p>{{{ body }}}</p>
-              <a href="{{ href }}">{{ label }}</a>
-            </div>
-            {{/each}}
+        <h2>{{ home.learn.title }}</h2>
+        <p class="section-lead">{{ home.learn.lead }}</p>
+        <div class="cards">
+          {{#each home.learn.cards}}
+          <div class="card panel">
+            <h3>{{ title }}</h3>
+            <p>{{{ body }}}</p>
+            <a href="{{ href }}">{{ label }}</a>
           </div>
+          {{/each}}
         </div>
       </section>
     </main>
 
-    <footer class="site-footer">
-      <div class="wrap">
-        <nav>
-          {{#each footer.links}}<a href="{{ href }}">{{ label }}</a>
-          {{/each}}
-        </nav>
-        <p>
-          {{{ footer.note }}}
-        </p>
-      </div>
+    <footer class="site-footer container">
+      <nav>
+        {{#each footer.links}}<a href="{{ href }}">{{ label }}</a>
+        {{/each}}
+      </nav>
+      <p>
+        {{{ footer.note }}}
+      </p>
     </footer>
   </body>
 </html>

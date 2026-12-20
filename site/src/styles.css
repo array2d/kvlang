@@ -1,74 +1,18 @@
-
-* {
-  box-sizing: border-box;
+:root {
+  --code-bg: var(--bg-alt);
+  --tok-comment: var(--fg-dim);
+  --tok-string: light-dark(#126559, #7ed8bc);
+  --tok-kw: var(--accent);
+  --tok-type: var(--chart-5);
+  --tok-num: light-dark(#165492, #9ac8f4);
+  --tok-op: var(--accent);
+  --tok-path: light-dark(#83520b, #f1bc64);
+  --tok-lit: var(--tok-num);
 }
-html,
-body {
-  margin: 0;
-  height: 100%;
-}
-body {
-  display: flex;
-  flex-direction: column;
-  background: var(--bg);
-  color: var(--fg);
-  font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
-    "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-}
-
-#topbar {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 18px;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg-alt);
-}
-#brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-weight: 700;
-  font-size: 17px;
-  text-decoration: none;
-  color: var(--fg);
-}
-#brand img {
-  display: block;
-  width: 22px;
-  height: 22px;
-  flex: none;
-}
-#brand span {
-  color: var(--fg-dim);
-  font-weight: 400;
-}
-.branch {
-  color: var(--fg-dim);
-  font-size: 13px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-}
-.agent-link {
-  margin-left: auto;
-  font-size: 13px;
-  color: var(--fg-dim);
-  text-decoration: none;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 3px 9px;
-}
-.agent-link:hover {
-  color: var(--accent);
-  border-color: var(--accent);
-}
-#theme {
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--fg);
-  border-radius: 6px;
-  padding: 4px 10px;
-  cursor: pointer;
-}
+html, body { height: 100%; }
+body { display: flex; flex-direction: column; background: var(--bg); font-size: 15px; line-height: 1.6; }
+.brand span, .branch { color: var(--fg-dim); font-weight: 400; }
+.branch { font: 13px ui-monospace, monospace; }
 
 #app {
   flex: 1;
@@ -141,7 +85,7 @@ summary.dir-name:hover {
 }
 .file.active a {
   background: var(--accent);
-  color: #fff;
+  color: var(--bg);
 }
 
 .loading,
@@ -157,12 +101,15 @@ summary.dir-name:hover {
 }
 
 .doc {
+  overflow-wrap: anywhere;
   max-width: 860px;
   margin: 0 auto;
 }
 .doc-title {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   border-bottom: 1px solid var(--border);
+  font-size: 25px;
+  margin-bottom: 18px;
   padding-bottom: 10px;
 }
 .doc h1,
@@ -308,6 +255,9 @@ code.inline {
 @media (max-width: 720px) {
   #app {
     flex-direction: column;
+  }
+  .branch {
+    display: none;
   }
   #sidebar {
     width: 100%;
