@@ -27,9 +27,25 @@ jobs:
           rwfunc full(int64 #value) -> (*int64 #result) {
               _score(value) -> *result
           }
+          rwfunc pair(int64 #value) -> (*int64 #plus, *int64 #minus) {
+              value - 1 -> *minus
+              score(value) -> *plus
+          }
+          rwfunc reverse(int64 #value) -> (*int64 #minus, *int64 #plus) {
+              pair(value) -> (*plus, *minus)
+          }
+          rwfunc fused(int64 #value) -> (*int64 #minus, *int64 #plus) {
+              _reverse(value) -> (*minus, *plus)
+          }
+          rwfunc interrupted(int64 #value) -> (*int64 #first, *int64 #second) {
+              value -> *first
+              _missing(value) -> *second
+          }
           SOURCE
           bin/kvlanglayout "$RUNNER_TEMP/score.kv" "$store"
           v9/target/debug/v9 compile "$store" /lib/score
+          v9/target/debug/v9 compile "$store" /lib/reverse
+          if v9/target/debug/v9 compile "$store" /lib/interrupted; then exit 1; fi
           cc -std=c11 -Iruntimec3/include -I"$RUNNER_TEMP/kvspace/include" -x c - \
             -o "$RUNNER_TEMP/launchrwkernel" -Llib -Wl,-rpath,"$PWD/lib" -lruntimec3 -lkvspace <<'SOURCE'
           #include <assert.h>
@@ -48,6 +64,16 @@ jobs:
               output = 0;
               assert(interpretrwfunc(&runtime, "/lib/full", &input, 1, &output, 1) == 0);
               assert(output == input + 1);
+              uint64_t results[2] = {11, 22};
+              assert(interpretrwfunc(&runtime, "/lib/interrupted", &input, 1, results, 2) == -ENOENT);
+              assert(results[0] == 11 && results[1] == 22);
+              assert(interpretrwfunc(&runtime, "/lib/reverse", &input, 1, results, 2) == 0);
+              assert(results[0] == input - 1 && results[1] == input + 1);
+              assert(loadrwkernel(&runtime, "/rwkernel/llvm/_reverse") == 0);
+              assert(launchrwkernel(&runtime, "_reverse", &input, 1, results, 1) == -EINVAL);
+              input = 0;
+              assert(interpretrwfunc(&runtime, "/lib/fused", &input, 1, results, 2) == 0);
+              assert(results[0] == UINT64_MAX && results[1] == 1);
               unloadrwkernels(&runtime);
               kvspaceClose(runtime.kvspace);
           }
