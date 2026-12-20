@@ -18,7 +18,7 @@ runtimec does not have today:
 
 ## Step model
 
-- Every lowered instruction of the function is one step (step i is stored at `[i+1,·]`).
+- Every lowered instruction of the function is one step (step i is stored at `[i+1,/]`).
 - A crash may land after any subset of a step's writes and before its pc commit.
 - Replaying from step a re-runs a, a+1, ..., c in order; frame locals survive the crash.
 
@@ -31,12 +31,12 @@ Each operand is mapped to classes:
 | any parameter, by name or `*[0,±k]` (read params are bound by address too) | `Params` (one class: callers may pass one storage twice) |
 | absolute key `/a/b` | its own class (P2: does not alias a parameter; checked for callers in the same unit) |
 | bare local | its own class; a local of a container or unknown type also touches `Heap` |
-| member or subscript of any base (`m·k`, `m·*k`, `_1·v`, `p·k`, `/a·k`) | `Heap`, plus a read of the base and the keys |
+| member or subscript of any base (`m/k`, `m/{k}`, `_1/v`, `p/k`, `/a/k`) | `Heap`, plus a read of the base and the keys |
 | deref of a local, absolute key or `**param` | `Heap` and `Bare` |
 | literal, label | ignored |
 
 `Heap` aliases Params and every absolute key; `Bare` aliases every address-taken local: one
-named by `kvspace/key·abs` / `kvlang·resolvekey`, passed to a non-builtin callee, or copied from as a
+named by `kvspace/key/abs` / `kvlang/_resolvekey`, passed to a non-builtin callee, or copied from as a
 container. When a same-unit caller passes an absolute key or a path, `Params` also aliases every
 absolute key. An operand that cannot be parsed makes the step `unknown`.
 
@@ -45,18 +45,18 @@ absolute key. An operand that cannot be parsed makes the step `unknown`.
 `OP_TABLE` in `crash_resume.rs` records, per catalog row, what its runtimec handler does:
 which read operand it writes in place, whether its write slots are replaced whole or only
 patched or conditionally written, and its Heap / volatile / opaque effects. A surface name
-reaches its rows through `rwir_alias_table.def` (specializations included). Examples:
+reaches its rows through `rwkernel_alias_table.def` (specializations included). Examples:
 
-- `compactarray·set(a, i, v) -> b` patches `a` and never writes `b`;
-- `string·set` on utf32 patches 4 bytes of its write slot; `kvspace·listat` leaves the slot alone
-  when the entry is absent; `compactarray·at` writes one element (whole only when the slot has
+- `compactarray/set(a, i, v) -> b` patches `a` and never writes `b`;
+- `string/set` on utf32 patches 4 bytes of its write slot; `kvspace/listat` leaves the slot alone
+  when the entry is absent; `compactarray/at` writes one element (whole only when the slot has
   the element type and that type is fixed width, so no `char/*`: layout lets a text result
   into a char slot);
-- `random·*`, `time·now`, `vthread·pc` are volatile (replayed only as the crashed step itself);
-  `vthread·create/run/call/setstatus`, `kvspace·watch`, `debugger` are opaque (never replayed);
+- `random/*`, `time/now`, `vthread/pc` are volatile (replayed only as the crashed step itself);
+  `vthread/create/run/call/setstatus`, `kvspace/watch`, `debugger` are opaque (never replayed);
 - `println`, `print`, `cerr` read their operands and write stdout only; replay repeats them.
 
-Any other op, a catalog row without an entry, and every declared or extern rwir (this unit or
+Any other op, a catalog row without an entry, and every declared or extern rwkernel (this unit or
 the store) are unverified: they may read and write any storage, all read operands may be
 written in place, write slots are partial and may be stored either way, the step never joins a
 range with a < c, and its function is not REPLAYABLE.
@@ -68,15 +68,15 @@ through its own calls) writes the matching argument of the call step; a store or
 callee may write every argument. Calls to same-unit rwfuncs also carry the callee's
 absolute-key and Heap reads/writes. A kill is a whole write by a verified op to a bare local or
 absolute key whose slot type is a fixed-width scalar (not `char/utf8`) or a string; container
-writes (`map·new` keeps old members, a container `=` binds a path), member writes, partial
+writes (`map/new` keeps old members, a container `=` binds a path), member writes, partial
 writes and call writes are not.
 
 ## Slot size
 
 `write_body` stores in place and fails unless the value has the bound slot's size;
 `write_new_value` rebinds the slot at the value's size. The table records which one each op
-uses (copy, string·set: either; text results, compactarray creates, map·new, struct·new,
-`kvspace/key·abs`/`kvspace/key·tostr`/`kvlang·resolvekey`, time·now: rebind; everything else: in place). An in-place op that
+uses (copy, string/set: either; text results, compactarray creates, map/new, struct/new,
+`kvspace/key/abs`/`kvspace/key/tostr`/`kvlang/_resolvekey`, time/now: rebind; everything else: in place). An in-place op that
 writes an absolute key or a member counts as either, since `write_body` creates a key unresolved
 at encode time and every member. Every slot whose type is not fixed width (strings, `char/*`,
 pointers, arrays, containers, unknown) also has a size class `Size(slot)`:
@@ -112,7 +112,7 @@ is read before being killed in the range and then written in the range.
    frame from step 0 with fresh locals).
 3. else, if f is REPLAYABLE: `c<-caller` (drop the frame, rewind the caller's pc to its call
    step, apply the caller's verdict for that step; the CALL exit already committed the caller's
-   pc past the call). In a frame without a caller (vthread root, `vthread·call` target, init),
+   pc past the call). In a frame without a caller (vthread root, `vthread/call` target, init),
    or when the caller's function is NOT_RESUMABLE, `caller` means not resumable.
 4. else the function is `NOT_RESUMABLE:<c>:<reason>`, reason = the absolute key, `heap`,
    `unknown`, `volatile:<op>`, `unverified:<op>` or `callee:<name>`. It covers the whole
@@ -126,14 +126,14 @@ Record: `ALWAYS_RESUMABLE` (every step case 1 with a == c),
 - `x:int64 = 1; x = x + 1; x -> /resume/y` => `CONDITIONALLY_RESUMABLE:1<-0`.
 - `while (i < 10) { i = i + 1 }` => the increment is `<-entry` (the loop body is its own block).
 - `*acc + *d -> *acc` => `ALWAYS_RESUMABLE`: lowering loads `*acc` into a temp first.
-- `native_acc(*d) -> *acc` with a user `rwir native_acc` => `NOT_RESUMABLE:1:unverified:native_acc`;
-  `(*acc)[0] = 9` (verified `compactarray·set` on a write param) => `0<-caller`.
-- `t = a[0]; compactarray·set(a, 0, 9) -> b; x = x + t` => no range across the set (it writes `a`).
+- `native_acc(*d) -> *acc` with a user `rwkernel native_acc` => `NOT_RESUMABLE:1:unverified:native_acc`;
+  `(*acc)[0] = 9` (verified `compactarray/set` on a write param) => `0<-caller`.
+- `t = a[0]; compactarray/set(a, 0, 9) -> b; x = x + t` => no range across the set (it writes `a`).
 - `10 -> /tmp/g; add_to(5) -> /tmp/g` => `NOT_RESUMABLE:1:/tmp/g`.
 - `rwfunc f(int64 #a) -> (*int64 #r)` reading `a` after writing `*r` => `caller`: `f(v) -> v`
   binds both to `v`.
-- `m2 = m1; m1·b -> t; t + 1 -> m2·b` => no range across the member write (`m2` aliases `m1`).
-- `k = random·intn(2)` inside any longer range => `NOT_RESUMABLE:<c>:volatile:random·intn`.
+- `m2 = m1; m1/b -> t; t + 1 -> m2/b` => no range across the member write (`m2` aliases `m1`).
+- `k = random/intn(2)` inside any longer range => `NOT_RESUMABLE:<c>:volatile:random/intn`.
 
 ## Corpus
 

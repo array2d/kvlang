@@ -7,18 +7,18 @@ expr        = primary { infix_primary }
             | prefix_unary primary
 
 primary     = literal | ident | path
-            | primary "·" ident                       (* 成员读：静态键 *)
-            | primary "·" "*" ident                   (* 成员读：动态键 *)
-            | primary "·" "[" expr { "," expr } "]"   (* 坐标访问（stringkeymap 元素/张量坐标） *)
+            | primary "/" ident                       (* 成员读：静态键 *)
+            | primary "/" "{" ident "}"                   (* 成员读：动态键 *)
+            | primary "/" "[" expr { "," expr } "]"   (* 坐标访问（stringkeymap 元素/张量坐标） *)
             | primary "[" expr { "," expr } "]"       (* compact 下标读 *)
             | "(" expr ")"                            (* 分组 *)
             | ident "(" [ arg_list ] ")"              (* 函数调用 *)
-            | ident "·" ident { "·" ident } "(" [ arg_list ] ")"  (* 点号限定调用 *)
+            | ident "/" ident { "/" ident } "(" [ arg_list ] ")"  (* 路径限定调用 *)
             | array_literal
             | struct_literal
             | map_literal
 
-prefix_unary = "-" | "!" | "√" | "&" | "*"           (* √ = sqrt（U+221A）；&x ≡ kvspace/key·abs(x) 绝对地址（产 ref=1 Ptr）；*p 解引用该 Ptr 槽（唯一解引用路径，[] 不隐式解引用，见 [[ptr]]） *)
+prefix_unary = "-" | "!" | "√" | "&" | "*"           (* √ = sqrt（U+221A）；&x ≡ kvspace/key/abs(x) 绝对地址（产 ref=1 Ptr）；*p 解引用该 Ptr 槽（唯一解引用路径，[] 不隐式解引用，见 [[ptr]]） *)
 
 infix_primary = binary_op expr
 
@@ -42,7 +42,7 @@ struct_literal = "{" [ ident "=" expr { (stmt_sep) ident "=" expr } ] "}"
 
 map_literal    = "{" [ expr { (stmt_sep | ",") expr } ] "}"
                (* 散 key 容器形态：{v0, v1, ...}（写目标须标注 map langtype），
-                  每元素落坐标段 base·[i] 独立 key；字符串数组等变长集合用此形式 *)
+                  每元素落坐标段 base/[i] 独立 key；字符串数组等变长集合用此形式 *)
 ```
 "## -> /lib/kvlang/spec/附录/表达式
 }

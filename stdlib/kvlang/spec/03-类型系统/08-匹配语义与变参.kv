@@ -13,7 +13,7 @@ lib kvlang/spec/类型系统/匹配语义与变参 {
 [[文法与合法性]]）→ 直接命中任意值（含 None）。否则按 `|` 拆成若干 atom，**任一** atom 命中即匹配。
 单个 atom 的判定：
 
-1. atom 含 `·`（mapexpr）→ 命中当且仅当 `k == stringkeymap`。键/值结构在**匹配期不再校验**（已在装载
+1. atom 含 `/`（mapexpr）→ 命中当且仅当 `k == stringkeymap`。键/值结构在**匹配期不再校验**（已在装载
    期校验合法性）。
 2. atom 有 `[` 前缀（shape）→ 先按维度段做形状匹配，再以剩余基种类匹配 `k`。
 3. atom 无 `[` 前缀（标量）→ 命中当且仅当 `n == 0` 且基种类等于 `k`（精确字符串相等）。
@@ -36,7 +36,7 @@ lib kvlang/spec/类型系统/匹配语义与变参 {
 ## 参数变参（签名层,非类型）
 
 一个**参数位**吸收 0..N 个同型实参（`print`/`println`/`min`/`max` 等 arity 开放算子）是**签名**的
-arity 属性,**不属于类型表达式**——源码在末读参尾缀 `...` 声明,由签名解析器剥离,落成签名行锚点 `[0,0]`
+arity 属性,**不属于类型表达式**——源码在末读参尾缀 `...` 声明,由签名解析器剥离,落成签名行锚点 `.text/[0,0]`
 的 `dynamic` 字节,该参数 langtype 子槽保持纯净（见 [[函数]]、[[指令布局格式]]）。派发时:`dynamic=1` →
 末读参对**每个**尾随实参按其（纯净）langtype 逐个判定。`LangtypeValid`/`LangtypeMatch` 永不见 `...`。
 
@@ -45,10 +45,10 @@ XValue head 三正交维编码见 [[总体方案]]（本卷只界定 langtype �
 ## 多态派发
 
 - **native 算子**（如 `+`）内建多态，签名只做类型检查；分派在 C 算子内部按实参种类完成。
-- **rwir 指令**（如 `numpy·add`）经 def rwir 路由到有对应 myrwircaps 的 runtime，按实参实际种类分
+- **rwkernel 指令**（如 `numpy/add`）经 def rwkernel 路由到有对应 myrwkernelcaps 的 runtime，按实参实际种类分
   派；高维形状由该 runtime 自行处理。
 - **用户函数**（rwfunc）的参数与返回值必须是**单一类型**，不得用并集（见 [[langtype签名类型表达式]]）；
-  需要多态就写多个具体类型的 rwfunc，或把多态交给 rwir 语义算子。
+  需要多态就写多个具体类型的 rwfunc，或把多态交给 rwkernel 语义算子。
 
 ## 语法冲突规避
 

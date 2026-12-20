@@ -1,6 +1,6 @@
 // 欢迎加入kvspace世界
-// lib xv —— 数组操作便利库。native rwir：compactarray·at/set/newreshape/newreinterpret/
-// langtype/bodylen/parselangtype、compactarray·numel/dim/shape；
+// lib xv —— 数组操作便利库。native rwkernel：compactarray/at/set/newreshape/newreinterpret/
+// langtype/bodylen/parselangtype、compactarray/numel/dim/shape；
 // rwfunc 补充（[]int64 一维/多维 compact 数组）：
 //   first / last         首/尾元素
 //   swap                 交换两下标元素，返回新数组
@@ -8,42 +8,42 @@
 //   contains / find / count  包含判定、首次出现下标（无则 -1）、元素计数
 //   sum / min / max      求和、最小值、最大值
 //   flatten              多维 compact 数组展平为一维 []int64
-// 值语义铁律：compactarray·set 仅同槽 patch；异槽变换必须先 compactarray·copy。
+// 值语义铁律：compactarray/set 仅同槽 patch；异槽变换必须先 compactarray/copy。
 
 lib xv {
 	rwfunc swap(*[]int64 #arr, *int64 #i, *int64 #j) -> (*[]int64 #result) {
-		vi:int64 = compactarray·_at(*arr, *i)
-		vj:int64 = compactarray·_at(*arr, *j)
-		tmp:[]int64 = compactarray·_copy(*arr)
-		compactarray·_set(tmp, *i, vj) -> tmp
-		compactarray·_set(tmp, *j, vi) -> tmp
+		vi:int64 = compactarray/_at(*arr, *i)
+		vj:int64 = compactarray/_at(*arr, *j)
+		tmp:[]int64 = compactarray/_copy(*arr)
+		compactarray/_set(tmp, *i, vj) -> tmp
+		compactarray/_set(tmp, *j, vi) -> tmp
 		*result = tmp
 	}
 
 	rwfunc first(*[]int64 #arr) -> (*int64 #result) {
-		*result = compactarray·_at(*arr, 0)
+		*result = compactarray/_at(*arr, 0)
 	}
 	rwfunc last(*[]int64 #arr) -> (*int64 #result) {
-		n:int64 = compactarray·_numel(*arr)
-		*result = compactarray·_at(*arr, n - 1)
+		n:int64 = compactarray/_numel(*arr)
+		*result = compactarray/_at(*arr, n - 1)
 	}
 	rwfunc reverse(*[]int64 #arr) -> (*[]int64 #result) {
 		*result = *arr
-		n:int64 = compactarray·_numel(*arr)
+		n:int64 = compactarray/_numel(*arr)
 		i:int64 = 0
 		j:int64 = n - 1
 		while (i < j) {
-			xv·swap(*result, i, j) -> *result
+			xv/swap(*result, i, j) -> *result
 			i = i + 1
 			j = j - 1
 		}
 	}
 	rwfunc find(*[]int64 #arr, *int64 #val) -> (*int64 #idx) {
 		*idx = -1
-		n:int64 = compactarray·_numel(*arr)
+		n:int64 = compactarray/_numel(*arr)
 		i:int64 = 0
 		while (i < n) {
-			compactarray·_at(*arr, i) -> v:int64
+			compactarray/_at(*arr, i) -> v:int64
 			if (v == *val) {
 				*idx = i
 				break
@@ -52,15 +52,15 @@ lib xv {
 		}
 	}
 	rwfunc contains(*[]int64 #arr, *int64 #val) -> (*bool #ok) {
-		xv·find(*arr, *val) -> idx:int64
+		xv/find(*arr, *val) -> idx:int64
 		idx != -1 -> *ok
 	}
 	rwfunc count(*[]int64 #arr, *int64 #val) -> (*int64 #cnt) {
 		*cnt = 0
-		n:int64 = compactarray·_numel(*arr)
+		n:int64 = compactarray/_numel(*arr)
 		i:int64 = 0
 		while (i < n) {
-			compactarray·_at(*arr, i) -> v:int64
+			compactarray/_at(*arr, i) -> v:int64
 			if (v == *val) {
 				*cnt = *cnt + 1
 			}
@@ -69,20 +69,20 @@ lib xv {
 	}
 	rwfunc sum(*[]int64 #arr) -> (*int64 #total) {
 		*total = 0
-		n:int64 = compactarray·_numel(*arr)
+		n:int64 = compactarray/_numel(*arr)
 		i:int64 = 0
 		while (i < n) {
-			compactarray·_at(*arr, i) -> v:int64
+			compactarray/_at(*arr, i) -> v:int64
 			*total = *total + v
 			i = i + 1
 		}
 	}
 	rwfunc min(*[]int64 #arr) -> (*int64 #m) {
-		compactarray·_at(*arr, 0) -> *m
-		n:int64 = compactarray·_numel(*arr)
+		compactarray/_at(*arr, 0) -> *m
+		n:int64 = compactarray/_numel(*arr)
 		i:int64 = 1
 		while (i < n) {
-			compactarray·_at(*arr, i) -> v:int64
+			compactarray/_at(*arr, i) -> v:int64
 			if (v < *m) {
 				*m = v
 			}
@@ -90,11 +90,11 @@ lib xv {
 		}
 	}
 	rwfunc max(*[]int64 #arr) -> (*int64 #m) {
-		compactarray·_at(*arr, 0) -> *m
-		n:int64 = compactarray·_numel(*arr)
+		compactarray/_at(*arr, 0) -> *m
+		n:int64 = compactarray/_numel(*arr)
 		i:int64 = 1
 		while (i < n) {
-			compactarray·_at(*arr, i) -> v:int64
+			compactarray/_at(*arr, i) -> v:int64
 			if (v > *m) {
 				*m = v
 			}
@@ -102,21 +102,21 @@ lib xv {
 		}
 	}
 	rwfunc flatten(*[]int64 #arr) -> (*[]int64 #result) {
-		n:int64 = compactarray·_numel(*arr)
-		compactarray·newreshape(*arr, n) -> *result
+		n:int64 = compactarray/_numel(*arr)
+		compactarray/newreshape(*arr, n) -> *result
 	}
-	// ── 以下为 #514 增补吸收（原 xv·at/set、ndarray·numel 改写为
-	//    compactarray 系；mutating 函数先 compactarray·copy 再 set）──
+	// ── 以下为 #514 增补吸收（原 xv/at/set、ndarray/numel 改写为
+	//    compactarray 系；mutating 函数先 compactarray/copy 再 set）──
 	rwfunc argmin(*[]int64 #arr) -> (*int64 #idx) {
-		n:int64 = compactarray·_numel(*arr)
+		n:int64 = compactarray/_numel(*arr)
 		if (n == 0) {
 			*idx = -1
 		} else {
 			*idx = 0
-			best:int64 = compactarray·_at(*arr, 0)
+			best:int64 = compactarray/_at(*arr, 0)
 			i:int64 = 1
 			while (i < n) {
-				v:int64 = compactarray·_at(*arr, i)
+				v:int64 = compactarray/_at(*arr, i)
 				if (v < best) {
 					best = v
 					*idx = i
@@ -126,15 +126,15 @@ lib xv {
 		}
 	}
 	rwfunc argmax(*[]int64 #arr) -> (*int64 #idx) {
-		n:int64 = compactarray·_numel(*arr)
+		n:int64 = compactarray/_numel(*arr)
 		if (n == 0) {
 			*idx = -1
 		} else {
 			*idx = 0
-			best:int64 = compactarray·_at(*arr, 0)
+			best:int64 = compactarray/_at(*arr, 0)
 			i:int64 = 1
 			while (i < n) {
-				v:int64 = compactarray·_at(*arr, i)
+				v:int64 = compactarray/_at(*arr, i)
 				if (v > best) {
 					best = v
 					*idx = i
@@ -145,9 +145,9 @@ lib xv {
 	}
 	rwfunc rfind(*[]int64 #arr, *int64 #target) -> (*int64 #idx) {
 		*idx = -1
-		i:int64 = compactarray·_numel(*arr) - 1
+		i:int64 = compactarray/_numel(*arr) - 1
 		while (i >= 0) {
-			if (compactarray·_at(*arr, i) == *target) {
+			if (compactarray/_at(*arr, i) == *target) {
 				*idx = i
 				break
 			}
@@ -155,14 +155,14 @@ lib xv {
 		}
 	}
 	rwfunc eq(*[]int64 #a, *[]int64 #b) -> (*bool #r) {
-		na:int64 = compactarray·_numel(*a)
-		if (na != compactarray·_numel(*b)) {
+		na:int64 = compactarray/_numel(*a)
+		if (na != compactarray/_numel(*b)) {
 			*r = false
 		} else {
 			*r = true
 			i:int64 = 0
 			while (i < na) {
-				if (compactarray·_at(*a, i) != compactarray·_at(*b, i)) {
+				if (compactarray/_at(*a, i) != compactarray/_at(*b, i)) {
 					*r = false
 					break
 				}
@@ -171,11 +171,11 @@ lib xv {
 		}
 	}
 	rwfunc is_sorted(*[]int64 #arr) -> (*bool #r) {
-		n:int64 = compactarray·_numel(*arr)
+		n:int64 = compactarray/_numel(*arr)
 		*r = true
 		i:int64 = 1
 		while (i < n) {
-			if (compactarray·_at(*arr, i) < compactarray·_at(*arr, i - 1)) {
+			if (compactarray/_at(*arr, i) < compactarray/_at(*arr, i - 1)) {
 				*r = false
 				break
 			}
@@ -183,31 +183,31 @@ lib xv {
 		}
 	}
 	rwfunc sort(*[]int64 #arr) -> (*[]int64 #result) {
-		*result = compactarray·_copy(*arr)
-		n:int64 = compactarray·_numel(*result)
+		*result = compactarray/_copy(*arr)
+		n:int64 = compactarray/_numel(*result)
 		i:int64 = 1
 		while (i < n) {
-			key:int64 = compactarray·_at(*result, i)
+			key:int64 = compactarray/_at(*result, i)
 			j:int64 = i - 1
 			while (j >= 0) {
-				vj:int64 = compactarray·_at(*result, j)
+				vj:int64 = compactarray/_at(*result, j)
 				if (vj <= key) {
 					break
 				}
-				compactarray·_set(*result, j + 1, vj) -> *result
+				compactarray/_set(*result, j + 1, vj) -> *result
 				j = j - 1
 			}
-			compactarray·_set(*result, j + 1, key) -> *result
+			compactarray/_set(*result, j + 1, key) -> *result
 			i = i + 1
 		}
 	}
 	rwfunc binary_search(*[]int64 #arr, *int64 #target) -> (*int64 #idx) {
 		lo:int64 = 0
-		hi:int64 = compactarray·_numel(*arr) - 1
+		hi:int64 = compactarray/_numel(*arr) - 1
 		*idx = -1
 		while (lo <= hi) {
 			mid:int64 = lo + (hi - lo) ÷ 2
-			vm:int64 = compactarray·_at(*arr, mid)
+			vm:int64 = compactarray/_at(*arr, mid)
 			if (vm == *target) {
 				*idx = mid
 				break
@@ -219,11 +219,11 @@ lib xv {
 		}
 	}
 	rwfunc fill(*[]int64 #arr, *int64 #val) -> (*[]int64 #result) {
-		*result = compactarray·_copy(*arr)
-		n:int64 = compactarray·_numel(*result)
+		*result = compactarray/_copy(*arr)
+		n:int64 = compactarray/_numel(*result)
 		i:int64 = 0
 		while (i < n) {
-			compactarray·_set(*result, i, *val) -> *result
+			compactarray/_set(*result, i, *val) -> *result
 			i = i + 1
 		}
 	}

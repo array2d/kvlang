@@ -1,0 +1,24 @@
+// 欢迎加入kvspace世界
+lib kvlang/spec/layout语义/与binir的边界 {
+	r####"# 与 binir 的边界
+
+## layout 与编译器
+
+layout 原地更新 KVSpace 的 `/lib`，产出带类型的 rwfunc 函数体和可选的 rwkernel 签名。
+layout 不读取运行时能力清单、操作码表或二进制指令，也不判断某个目标处理器能否执行该函数。
+
+```
+layout(source) → (inplace library′, initializers)
+v9(/lib/foo, target) → _foo 的二进制体
+```
+
+## v9 的编译判定
+
+v9 以 `/lib/foo` 的签名、指令和参数槽为依据，沿 rwfunc 调用检查完整执行段。
+后端必须能保持输入输出、数值语义和可观察效果。任一条件无法证明时，v9 报告阻断编译的指令，
+原 rwfunc 仍可解释执行。内层符合条件的函数可以单独编译。
+
+CPU 实验将融合后的函数编译成动态库。KVSpace 的 `/rwkernel/<后端>/_foo` 直接保存动态库字节。
+`_foo` 没有 kvlang 层的函数体。调用者装载二进制体并解析入口。
+	"#### -> /lib/kvlang/spec/layout语义/与binir的边界
+}

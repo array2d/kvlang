@@ -88,7 +88,7 @@ head 不再有 `storetype`。原先五个取值的归属：
 ## 值内 attr 区
 
 每个 XValue 在 body 之后携带 attr 区，存完整 langtype 串（含 `[N,M]` 形状段与前缀）。只有创建
-（T·new）与 **reinterpret** 写它；其余读写只碰主键。**单 key 一次写（head+body+attr 整体）
+（T/new）与 **reinterpret** 写它；其余读写只碰主键。**单 key 一次写（head+body+attr 整体）
 → 天然原子**——无 attr key、无顺写裁决、无孤儿清理。
 
 attr 区编码（normative）：**TLV 记录首尾相接**。
@@ -130,7 +130,7 @@ attr 区编码（normative）：**TLV 记录首尾相接**。
 枚举成员按实际物理 key 前缀进行，不存在 index 成员矩阵或 memindex 载体。
 
 目录 key 以 `/` 结尾，值与不带斜杠的 base key 独立。例如 `/lib/f/` 的 rwfunc 目录值为空 body；
-map 的 base key 为空 body、成员位于 `base·name` 的独立 key。扩展目录叠加通过 `@` 前缀的
+map 的 base key 为空 body、成员位于 `base/name` 的独立 key。扩展目录叠加通过 `@` 前缀的
 langtype 定位串表示。
 	"#### -> /lib/kvlang/spec/kvspace模型/XValueHead线格式
 }

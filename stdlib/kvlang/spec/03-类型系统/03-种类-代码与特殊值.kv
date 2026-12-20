@@ -5,12 +5,11 @@ lib kvlang/spec/类型系统/种类_代码与特殊值 {
 本节只描述**代码值与特殊值**；存储格式细节见 [[XValueHead线格式]]。新头已没有
 `storetype`/`ptr` 字段：存储形态由 langtype 推，引用性由 langtype 的 `*`/`@` 前缀表达。
 
-- `rwir`：无 kvlang 实现体。调用槽是**代码值**——空 langtype，body 为 5 字节计数头加目标名，
-  由 runtime 兑现。
-- `rwfunc`：有 kvlang 实现体。目录（key 以 `/` 结尾）的值为**空 body**；`[0,0]` 签名锚点为
-  代码值（5 字节计数头）；调用槽为代码值（计数头加函数名）。
-- `def rwir`：位于 `/lib/<op>` 的路由头，body 为 5 字节计数头；layout 写 native、runtime
-  写扩展，myrwircaps 按名绑定。**同一 key 不能既是 `rwfunc` 又是 `rwir`**——一个 key 只有一种定义。
+- `rwkernel` 调用槽存 5 字节计数头和目标名，由运行时执行。
+- `rwfunc` 目录的 body 为空。`.text/[0,0]` 的 langtype 为 `rwfunc`，body 是 5 字节计数头。
+  调用槽的计数头后接函数路径，参数类型保存在函数的 `.param/` 中。
+- `def rwkernel` 在 `/lib/<op>` 保存声明的 5 字节计数头。声明与调用均无 kvlang 函数体。
+
 - `None`：空 langtype、空 body，且**该 key 不是目录**（目录以 `/` 结尾）。
 - 指针：langtype 以 `*` 开头（如 `*int64`），body 为目标 KV 路径。**空引用**（语言层的
   `None`）编码为 `*T` + 空 body——它有类型，与**无类型的 `None`** 是两回事。
@@ -24,7 +23,7 @@ lib kvlang/spec/类型系统/种类_代码与特殊值 {
 2. wire 无 langtype 记录；
 3. 该 key 不是目录（不以 `/` 结尾）。
 
-**代码值不是 None**：它们同样没有 langtype，但 body 非空（5 字节计数头+名字）。
+**代码值**有明确的 langtype，body 包含计数头。
 **目录不是 None**：目录值 body 为空，但 key 以 `/` 结尾。
 **空字符串**（langtype `[]char/*`、body 为空）、**空数组/空 map/空 struct**（都有 langtype）
 都不是 None。阵营：C `NULL`、Go `nil`、Python `None`、Rust `None`、JS `null` 均区分

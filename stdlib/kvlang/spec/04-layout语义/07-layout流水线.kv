@@ -14,7 +14,7 @@ kvspace 的 `/lib/` 子树，供 runtime 解释执行。layout 是 **o0 编译�
 源码 → scanner（scan）→ [Token]
      → parser（parse_code）→ ast::File   （递归下降，累积全量诊断）
      → lower（lower_func）  控制流降级 + 表达式/操作数 kind 推断 + 编译器临时槽标注
-     → write_func           AST → KV 指令树 /lib/<pkg>·<name>/[i,j]
+     → write_func           AST → KV 指令树 /lib/<pkg>/<name>/.text/[i,j]
 ```
 
 关键性质：
@@ -29,21 +29,22 @@ kvspace 的 `/lib/` 子树，供 runtime 解释执行。layout 是 **o0 编译�
 ## compile 的处理顺序
 
 顶层 `compile` 依次处理：`struct` 声明 → `rwfunc`（各自 lower + write_func）→ **init**。裸顶层语句与
-各 `init` 体合并为 init 函数：空 pkg → `init`，`lib X { }` → `X·init`。无任何可执行代码报
+各 `init` 体合并为 init 函数：空 pkg → `init`，`lib X { }` → `X/init`。无任何可执行代码报
 `no executable code found`。compile 返回本次写入的 init 函数名列表（供消费方按 lib 声明驱动 init，非
 文件系统路径推导）。
 
-compile 前把 native 作者清单写成/刷新 `/lib/<op>` 的
-`def rwir` 并读回；未知 opcode 硬失败，不 layout、不 fallback。
+layout(source) → (inplace library′, initializers)
+
+每个键只出现在签名的一侧。源码中的声明和函数定义原地更新 `/lib`。layout 根据名称末段的 `_` 区分
+rwkernel 和 rwfunc，生成指令时无需运行时清单。
 
 ## write_func 步骤
 
 1. 推断表达式/操作数的 kind 并标注算子结果；以源码注解为写槽类型，校验可赋性与字面量可表示性（见 [[赋值转换]]、[[函数]]「局部变量必须声明类型」）。
 2. `del_tree` 本函数目录（增量覆盖，仅本函数子树）。
-3. 写 `[0,0]` 签名锚点、`.src` 源码副本、各**参数定义键** `funcDir.[0,±j]`。
-4. 三类 target 归类（Rwir/User）；Rwir 检查 arity；
-   `sub` 恒 2r→1w；未知 opcode 硬失败；不把类型写进槽。
-5. 从 `[1,0]` 起写线性指令；goto/br 标签解析为整数 irseq。
+3. 写 `.text/[0,0]` 签名锚点、`.src` 源码副本、各**参数定义键** `funcDir/.param/[0,±j]`。
+4. 普通调用保存函数路径，rwkernel 调用和隐式指令保存带 `_` 的名称。
+5. 从 `.text/[1,0]` 起写线性指令。将 `_goto` 和 `_branch` 的标签解析为目标指令序号。
 6. 若有标签，写 `‥labels/<label>` → irseq。
 7. 写/刷新每函数 `/lib/<func>/‥ctime`：`max(旧 ctime + 1, now_ns)`。
 	"#### -> /lib/kvlang/spec/layout语义/layout流水线

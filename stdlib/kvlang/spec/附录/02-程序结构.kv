@@ -3,7 +3,7 @@ lib kvlang/spec/附录/程序结构 {
 	r##"# 程序结构
 
 ```
-              (* 无 import——lib 树即全局命名空间，跨 lib 调用走全路径 /lib/{pkg}·{func}() *)
+              (* 无 import——lib 树即全局命名空间，跨 lib 调用走全路径 /lib/{pkg}/{func}() *)
 
 file         = { lib_block | rwfunc_decl | instruction }
 
@@ -11,7 +11,7 @@ lib_block    = "lib" lib_path "{" { lib_item } "}"
 lib_path     = ident { "/" ident }         (* lib 名可为多段路径，如 kvlang/spec/词法 *)
 lib_item     = lib_block | rwfunc_decl | instruction
               (* lib 内的裸 instruction 收集为隐式 init 函数，无 init 关键字 *)
-              (* 源码无 rwir 声明：rwir 由 runtime 注册 def rwir 路由头，源码只调用 *)
+              (* 源码无 rwkernel 声明：rwkernel 由 runtime 注册 def rwkernel 路由头，源码只调用 *)
 
 rwfunc_decl  = "rwfunc" ident "(" [ param_list ] ")"
               [ "->" ( "(" [ param_list ] ")" | param_list ) ]

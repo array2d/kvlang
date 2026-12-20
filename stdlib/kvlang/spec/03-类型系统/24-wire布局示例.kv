@@ -13,12 +13,12 @@ None              : H(0, 0)             lang=无                    body=空
 int64             : H(8, A)             lang="int64"               body=8 字节
 []char/utf8       : H(字节数, A)        lang="[码点数]char/utf8"   body=UTF-8
 [3,4]float32      : H(48, A)            lang="[3,4]float32"        body=48 字节
-map               : H(0, A)             lang="[]char/utf8·int64"   body=空；成员在 base·key
-struct 实例       : H(0, A)             lang="/lib/Point"          body=空；成员在 base·field
-/lib/pkg·f/       : H(0, A)             lang="rwfunc"              body=空；成员在目录下
-/lib/pkg·f/[0,0]  : H(5, A)             lang="rwfunc"              body=[nr][nw][dynamic]
-/lib/op           : H(0, A)             lang="def rwir"            body=[nr][nw][dynamic]
-rwir 调用槽       : H(len, A)           lang="rwir"                body=计数头+目标名
+map               : H(0, A)             lang="'[]char/utf8'int64"   body=空；成员在 base/key
+struct 实例       : H(0, A)             lang="/lib/Point"          body=空；成员在 base/field
+/lib/pkg/f/       : H(0, A)             lang="rwfunc"              body=空；成员在目录下
+/lib/pkg/f/.text/[0,0]  : H(5, A)             lang="rwfunc"              body=[nr][nw][dynamic]
+/lib/op           : H(0, A)             lang="def rwkernel"            body=[nr][nw][dynamic]
+rwkernel 调用槽       : H(len, A)           lang="rwkernel"                body=计数头+目标名
 rwfunc 调用槽     : H(len, A)           lang="rwfunc"              body=计数头+目标名
 空引用            : H(0, A)             lang="*int64"              body=空
 ptr→int64         : H(len, A)           lang="*int64"              body=目标 KV 路径

@@ -31,9 +31,9 @@ lib kvlang/spec/kvspace模型/存储层ABI {
 生态里有两个都叫 resolve 的东西，**它们不是一回事，不可互换**——一个返回偏移、一个返回
 Ptr；一个在存储层、一个在语言层。
 
-| | **存储层** `kvspaceResolveOffset` | **语言层** `kvlang·resolvekey` |
+| | **存储层** `kvspaceResolveOffset` | **语言层** `kvlang/_resolvekey` |
 |---|---|---|
-| 全名 | `kvspaceResolveOffset(handle, key, parent_key_anchor, out_offset, err, cap)` | rwir 算子 `kvlang·resolvekey(base, k)` |
+| 全名 | `kvspaceResolveOffset(handle, key, parent_key_anchor, out_offset, err, cap)` | rwkernel 算子 `kvlang/_resolvekey(base, k)` |
 | 输入 | 一条 key 文本 + 父节点 key 区偏移 | base（容器或 Ptr）+ **运行期键值** |
 | 输出 | **int64 值区偏移**（地址 = `base + offset`） | **Ptr（位置）** |
 | 读目标值？ | 否 | 否 |
@@ -44,14 +44,14 @@ Ptr；一个在存储层、一个在语言层。
 
 - `kvspaceResolveOffset` 要的是**一条已经算好的 key 文本**——它不知道也不关心这条文本是怎么
   拼出来的（首址 + 下标 + 分隔符）。存储层只做「这条文本指向哪」。
-- `kvlang·resolvekey` 要的是**运行期才知道的键值**——`base` 加一个当时求值的 `k`，语言层负责
+- `kvlang/_resolvekey` 要的是**运行期才知道的键值**——`base` 加一个当时求值的 `k`，语言层负责
   把两者拼成一条 key 文本，**再**去存储层定位。
 
-所以顺序是**先 `kvlang·resolvekey`、后 `kvspaceResolveOffset`**，不能反过来：语言层不知道拼出来的
+所以顺序是**先 `kvlang/_resolvekey`、后 `kvspaceResolveOffset`**，不能反过来：语言层不知道拼出来的
 文本该怎么在存储树里查找，存储层也不知道运行期键值怎么拼。
 
 **本章与本文档其余部分举例时，裸写 `resolve` 一律指 `kvspaceResolveOffset`**；讲语言层算子时
-一律写全 `kvlang·resolvekey`。历史段落若出现裸写，会带「旧 ABI 的」这类限定语。
+一律写全 `kvlang/_resolvekey`。历史段落若出现裸写，会带「旧 ABI 的」这类限定语。
 
 ## 三个基本量
 
@@ -123,7 +123,7 @@ int kvspaceList(void *h, const char *key, char *out_names, uint32_t out_capacity
 `kvspaceXvalueInProcessAddress`（见上，不计入这 9 个）。**`kvspace.h` 共 12 个符号**：
 9 个语义操作 + Connect + Close + `kvspaceXvalueInProcessAddress`。
 
-**语言层的 key 参数位**：`kvspace·*` 算子的 `key` / `old_key` / `new_key` / `source_key` /
+**语言层的 key 参数位**：`kvspace/*` 算子的 `key` / `old_key` / `new_key` / `source_key` /
 `destination_key` 这些形参，在 kvlang 源码里既能用路径字面量也能用字符串字面量书写，**两者都表示
 key**，运行时必须编码成 **STATIC key reference**——不是先把字面量物化成字符值再当参数传。
 判据是**参数语义**而非文本长相：同一段文本在数据参数位仍是值。详见 [[绝对路径字面量]] §key 参数位。
@@ -164,7 +164,7 @@ key → 偏移。**不跟 Ptr**：指针解引用是语义层的事，由上层�
 
 ### `mkindex`
 
-**只建 index 位置。** key 必须尾 `·` 或 `/`；只保证该位置存在。
+**只建 index 位置。** key 必须尾 `/` 或 `/`；只保证该位置存在。
 
 **body 与 langtype 归上层**：`kvspaceMkindex` 不带 `capacity` 参数，也不规定 body 内容，
 不建成员表、不复制值。index 的 XValue（`index`/`map`/struct 名的 langtype、是否带 body）
@@ -204,10 +204,10 @@ langtype `"lib"`）**只是各自的历史写法，不是新 ABI 的约定**—�
 
 ## 存在性规则：按 key 形态分开
 
-「这个 key 存在吗」没有统一答案——**它取决于 key 的形态**。`·` 与 `/` 是分隔符而不是摆设：
+「这个 key 存在吗」没有统一答案——**它取决于 key 的形态**。`/` 与 `/` 是分隔符而不是摆设：
 带索引尾的 key 是非索引形态的**另一个 key**，不是它的目录形式。
 
-### index 形态（尾 `·` 或 `/`）
+### index 形态（尾 `/` 或 `/`）
 
 **有根值或有后代，都算存在。**
 
@@ -221,7 +221,7 @@ langtype `"lib"`）**只是各自的历史写法，不是新 ABI 的约定**—�
 无根值时照样可以返回 `MISSING`；而 `listlen("/only/")` 问的是**子项**，此时返回 `OK n=1`。
 两者不矛盾——一个问值，一个问下级。
 
-### 非 index 形态（不带尾 `·` / `/`）
+### 非 index 形态（不带尾 `/` / `/`）
 
 **只认根值。** 不看后代、不看同名的索引 key。
 

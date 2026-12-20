@@ -33,10 +33,10 @@ kvlang 自解析与自校验。
 
 ## 核心与扩展边界
 
-kvlang 是**小核心 + 扩展主导**的语言。本规范只界定语言核心必须保证的语义，以及核心与 rwir 兑现方之间
-的契约（def rwir 路由头与各 runtime 的 myrwircaps）。具体 runtime（numpy、fs、networld、gpu 等）提供
-的 rwir 实现不属本规范，由各 runtime 文档界定；kv 源码**不声明** rwir——`def rwir` 路由头由各 runtime
-注册到 `/lib`，本规范只规定 kvlang 如何定位与调用 rwir、经 def rwir 路由兑现（见卷 05）。
+kvlang 是**小核心 + 扩展主导**的语言。本规范只界定语言核心必须保证的语义，以及核心与 rwkernel 兑现方之间
+的契约（def rwkernel 路由头与各 runtime 的 myrwkernelcaps）。具体 runtime（numpy、fs、networld、gpu 等）提供
+的 rwkernel 实现不属本规范，由各 runtime 文档界定；kv 源码**不声明** rwkernel——`def rwkernel` 路由头由各 runtime
+注册到 `/lib`，本规范只规定 kvlang 如何定位与调用 rwkernel、经 def rwkernel 路由兑现（见卷 05）。
 
 ## 一致性
 
