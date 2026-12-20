@@ -1,0 +1,18 @@
+cmake_minimum_required(VERSION 3.20)
+project(runtimec3 LANGUAGES C)
+
+find_path(KVSPACE_HEADERS kvspace/kvspace.h PATHS "${KVSPACE_INCLUDE_DIRECTORY}" REQUIRED NO_DEFAULT_PATH)
+find_library(KVSPACE_LIBRARY kvspace PATHS "${PROJECT_SOURCE_DIR}/../lib" REQUIRED NO_DEFAULT_PATH)
+
+add_library(runtimec3 SHARED src/rwfunc.c src/rwkernel.c)
+target_compile_features(runtimec3 PRIVATE c_std_11)
+target_compile_options(runtimec3 PRIVATE -Wall -Wextra -Werror)
+target_include_directories(runtimec3 PUBLIC include PRIVATE "../include" "${KVSPACE_HEADERS}")
+target_link_libraries(runtimec3 PRIVATE "${KVSPACE_LIBRARY}" ${CMAKE_DL_LIBS})
+if(APPLE)
+    set_target_properties(runtimec3 PROPERTIES INSTALL_RPATH "@loader_path")
+else()
+    set_target_properties(runtimec3 PROPERTIES INSTALL_RPATH "$ORIGIN")
+endif()
+install(TARGETS runtimec3 LIBRARY DESTINATION lib COMPONENT Runtime)
+install(FILES include/kvlang_runtime.h DESTINATION include)
