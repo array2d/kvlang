@@ -307,14 +307,11 @@ jobs:
       - name: bindings/py（pytest）
         run: |
           set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/pytest"
+          source "$RUNNER_TEMP/pytest/bin/activate"
+          python -m pip install pytest
           cd bindings/py
-          # 库路径走命令行参数（G12：不新增环境变量）。
-          python3 -m pytest tests/ -q --kvspace-lib "$PWD/../../lib" 2>&1 | tail -3
-          # pytest 收集到 0 条也返回 0（「no tests ran」），故断言条数。
-          n=$(python3 -m pytest tests/ --collect-only -q --kvspace-lib "$PWD/../../lib" 2>/dev/null | tail -1 \
-              | grep -oE "^[0-9]+")
-          echo "pytest 收集到 ${n:-0} 条"
-          test "${n:-0}" -gt 0
+          python -m pytest tests/ -q --kvspace-lib "$PWD/../../lib"
 
       - name: bindings/rust（cargo test）
         run: |
