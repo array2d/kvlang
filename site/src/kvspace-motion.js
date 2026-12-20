@@ -11,19 +11,22 @@ function point(horizontal, height, width, depth = 0) {
   return { horizontal, height, width, depth }
 }
 
+const walkingTorso = {
+  hip: point(left, hipHeight, 73.95),
+  shoulder: point(left, shoulderHeight, 73.95),
+  hand: point(right, shoulderHeight, 60.9)
+}
+
 export function walk(phase) {
+  const { hip } = walkingTorso
   const angle = phase * Math.PI * 2
   const passing = (1 - Math.cos(angle)) / 2
   const swing = phase - Math.sin(angle) * 0.2
-  const rise = 10 * passing - 7 * Math.sin(angle)
-  const hip = point(left + 19 * passing, hipHeight + rise, 73.95)
-  const shoulder = point(hip.horizontal + 22 * passing, shoulderHeight + rise, 73.95)
-  const hand = point(right - 63 * passing, shoulderHeight - 47 * passing, 60.9)
   const planted = point(right - span * phase, 0, 60.9 + 13.05 * phase)
   const lifted = point(left + span * swing, 30 * passing, 73.95 - 13.05 * swing)
   const knee = point((hip.horizontal + lifted.horizontal) / 2 + 57 * passing,
     (hip.height + lifted.height) / 2 + 5 * passing, (hip.width + lifted.width) / 2)
-  return { hip, shoulder, hand, legs: [[planted], [knee, lifted]] }
+  return { ...walkingTorso, legs: [[planted], [knee, lifted]] }
 }
 
 export function dance(phase) {
