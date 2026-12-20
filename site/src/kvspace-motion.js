@@ -70,3 +70,45 @@ export function projectPose({ hip, shoulder, hand, legs }) {
   }
   return [person, projection]
 }
+
+export function animateLogo(image, mark) {
+  const wordmark = image.parentElement
+  const logo = new DOMParser().parseFromString(mark, "image/svg+xml").documentElement
+  const [body, shadow] = logo.querySelectorAll("path")
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)")
+  const durations = new Map([[walk, 800], [dance, 1600]])
+  let motion = walk
+  let frame
+  let previous
+  let phase = 0
+
+  function animate(now) {
+    const requested = wordmark.matches(":hover, :focus-visible") ? dance : walk
+    const duration = requested === motion ? durations.get(motion) : 280
+    phase += Math.max(0, now - previous) / duration
+    previous = now
+    if (phase >= 1) {
+      motion = requested
+      phase %= 1
+    }
+    const [person, projection] = projectPose(motion(phase))
+    body.setAttribute("d", person)
+    shadow.setAttribute("d", projection)
+    frame = requestAnimationFrame(animate)
+  }
+
+  function update() {
+    cancelAnimationFrame(frame)
+    if (reducedMotion.matches) {
+      logo.replaceWith(image)
+      return
+    }
+    image.replaceWith(logo)
+    previous = performance.now()
+    frame = requestAnimationFrame(animate)
+  }
+
+  logo.setAttribute("aria-hidden", "true")
+  reducedMotion.addEventListener("change", update)
+  update()
+}

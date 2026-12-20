@@ -1,6 +1,9 @@
-import "./kvspace-logo";
+import mark from "../public/img/kvlang-mark.svg?raw";
+import { animateLogo } from "./kvspace-motion.js";
 import "./tokens.css";
 import "./home.css";
+
+animateLogo(document.querySelector<HTMLImageElement>(".wordmark img")!, mark);
 
 const root = document.documentElement;
 const themeBtn = document.getElementById("theme");
