@@ -1,8 +1,5 @@
 #include "runtime_internal.h"
 
-/* P1b4-a4：typed_core 读参快路径（晚链接 TU，控制热 TU 布局，见 #476）。
- * 值已在 operand_load 装入 reads[i].value，直接借用；限本指令、n<=cap。
- * 该函数必须保持 hidden 且真实被 ReadInputs 调用——不得用作布局补丁。 */
 __attribute__((visibility("hidden"))) int
 kvlangBuiltinReadInputsTyped(kvlangFrame_t *f, kvlangXvalue_t *out, int cap) {
     int n = f->instruction->read_count;
@@ -15,13 +12,9 @@ kvlangBuiltinReadInputsTyped(kvlangFrame_t *f, kvlangXvalue_t *out, int cap) {
 #include "rwir_internal.h"
 #include <math.h>
 
-/* Phase 2 浮点族生成实现：单独 TU，且由 CMake 链接在最后，避免改动既有
- * 函数在 .text 中的布局（实测同 TU 追加代码会造成约 1.5% 的布局回退）。 */
 
 #define HIDDEN __attribute__((visibility("hidden")))
 
-/* P1b3：typed_core 行不保留“kind 不等 → 通用回退”分支（layout 已证明）；
- * 仅 KV_DEBUG_TYPES 构建保留为断言 + 兜底。 */
 #ifdef KV_DEBUG_TYPES
 #define SPEC_FALLBACK2(f, in, n, ka, kb, kid, gfn)                             \
     do {                                                                       \
@@ -54,10 +47,6 @@ kvlangBuiltinReadInputsTyped(kvlangFrame_t *f, kvlangXvalue_t *out, int cap) {
         return kvlangBuiltinSetError(f, "TypeError: binary op requires 2");    \
     }
 
-/* ── Phase 2 浮点：float32 同型特化 ──────────────────────────────────
- * 通用实现一律在 double 上算、再 (float) 收窄；这里逐字复刻。
- * typed 操作数已被读侧 coercion 变成声明 kind，故实际 kind 必等于 float32；
- * 不等只可能来自动态（无声明）操作数 → 回退通用实现（debug 下声明不符直接 die）。 */
 
 static int emit_float_kind(kvlangFrame_t *f, const char *kind, uint32_t width,
                            double v) {

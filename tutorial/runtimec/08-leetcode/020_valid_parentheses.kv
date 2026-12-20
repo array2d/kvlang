@@ -7,7 +7,7 @@
 rwfunc is_valid(*[]char/utf32 #s) -> (*int64 #ok) {
 	*ok = 1
 	si:int64 = -1
-	n:int64 = string·len(*s)
+	n:int64 = string·_len(*s)
 	i:int64 = 0
 	while (i < n) {
 		c:char/utf32 = (*s)[i]
@@ -55,9 +55,9 @@ rwfunc is_valid(*[]char/utf32 #s) -> (*int64 #ok) {
 
 rwfunc test() -> () {
 	r1:int64 = is_valid("()")
-	if (r1 == 1) { println("true") } else { println("false") }
+	if (r1 == 1) { _println("true") } else { _println("false") }
 	r2:int64 = is_valid("()[]{}")
-	if (r2 == 1) { println("true") } else { println("false") }
+	if (r2 == 1) { _println("true") } else { _println("false") }
 	r3:int64 = is_valid("(]")
-	if (r3 == 1) { println("true") } else { println("false") }
+	if (r3 == 1) { _println("true") } else { _println("false") }
 }

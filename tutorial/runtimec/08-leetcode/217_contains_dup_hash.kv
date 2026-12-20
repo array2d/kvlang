@@ -4,7 +4,7 @@
 //   true
 //   false
 rwfunc has_dup(*[]int64 #a) -> () {
-	compactarray·numel(*a) -> n:int64
+	compactarray·_numel(*a) -> n:int64
 	seen:'[]char/utf8'int64 = {}
 	found:bool = false
 	i:int64 = 0
@@ -23,16 +23,16 @@ rwfunc has_dup(*[]int64 #a) -> () {
 	f:bool = found
 
 	if (f) {
-		println("true")
+		_println("true")
 	} else {
-		println("false")
+		_println("false")
 	}
 }
 
 rwfunc no_dup() -> () {
 	a:[]int64 = [1, 2, 3, 4]
 	seen:'[]char/utf8'int64 = {}
-	compactarray·numel(a) -> n:int64
+	compactarray·_numel(a) -> n:int64
 	found:bool = false
 	i:int64 = 0
 	while (i < n) {
@@ -50,9 +50,9 @@ rwfunc no_dup() -> () {
 	f:bool = found
 
 	if (f) {
-		println("true")
+		_println("true")
 	} else {
-		println("false")
+		_println("false")
 	}
 }
 

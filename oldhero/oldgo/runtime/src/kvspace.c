@@ -14,7 +14,7 @@ kvspace_t *kvlangKvspaceConnect(const char *dsn) {
     }
     k->shm = strncmp(dsn, "shm://", 6) == 0;
     if (k->shm)
-        (void)kvspaceViewQuiesce(k->handle, 0);  /* 退出 open 的默认静默 */
+        (void)kvspaceViewQuiesce(k->handle, 0);
     return k;
 }
 
@@ -27,8 +27,6 @@ void kvlangKvspaceDisconnect(kvspace_t *k) {
     free(k);
 }
 
-/* Borrowed read (resolve=0). Empty -> out len=0.
- * Populate `langtype` directly from the wire's trailing attr section (`langtype_len = 0` if empty). */
 int kvlangKvspaceGetOne(kvspace_t *k, const char *key, kvlangXvalue_t *out) {
     kvlangXvalueZero(out);
     uint8_t *d = NULL;
@@ -60,7 +58,6 @@ int kvlangKvspaceGetMember(kvspace_t *k, const char *dir, const char *name,
     return rc;
 }
 
-/* Borrowed slice of the value body. Empty/OOB -> out len=0. */
 int kvlangKvspaceGetPart(kvspace_t *k, const char *key, uint32_t off, uint32_t len, kvlangXvalue_t *out) {
     kvlangXvalueZero(out);
     uint8_t *d;
@@ -74,13 +71,11 @@ int kvlangKvspaceGetPart(kvspace_t *k, const char *key, uint32_t off, uint32_t l
     return 0;
 }
 
-/* In-place write into an existing value. Key must already exist. */
 int kvlangKvspaceSetPart(kvspace_t *k, const char *key, uint32_t off, const uint8_t *buf, uint32_t buf_len,
                      char *err, uint32_t err_cap) {
     return kvspaceSetPart(k->handle, key, off, buf, buf_len, err, err_cap);
 }
 
-/* Read head only (no body). Missing/empty -> non-zero. */
 int kvlangKvspaceGetHead(kvspace_t *k, const char *key, kvspaceHead_t *out) {
     return kvspaceGetHead(k->handle, key, out);
 }
@@ -206,7 +201,6 @@ int kvlangKvspaceWatch(kvspace_t *k, const char *key, const kvlangXvalue_t *targ
     uint32_t tl = target->length;
     uint8_t *d;
     uint32_t len;
-    /* 阻塞点：作废全部 body slot 并声明静默；返回后再放开、惰性重捕。 */
     kvlangBodyInvalidateAll();
     (void)kvspaceViewQuiesce(k->handle, 1);
     int wrc = kvspaceWatch(k->handle, key, t, tl, tick_ns, &d, &len);
@@ -214,7 +208,7 @@ int kvlangKvspaceWatch(kvspace_t *k, const char *key, const kvlangXvalue_t *targ
     kvlangViewAckNow(k);
     if (wrc != 0)
         return -1;
-    if (d && len) /* borrowed view valid for the current instruction; do not free */
+    if (d && len)
         kvlangXvalueSetWire(out, d, len);
     return 0;
 }

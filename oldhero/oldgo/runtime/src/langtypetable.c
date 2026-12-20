@@ -1,8 +1,5 @@
 #include "runtime_internal.h"
 
-/* langtypetable：base kind 串 ↔ int id 双向映射（runtime 本地，IV-0，不入
- * kvspace）。 decode 期把 head.langtype 的 base kind intern 成
- * id，此后热路径纯整数比较。 */
 
 typedef struct {
     const char *text;

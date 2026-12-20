@@ -16,7 +16,7 @@ rwfunc inorder(*TNode #node) -> () {
 		(*node)·left -> l:*/lib/TNode
 		inorder(l)
 		(*node)·val -> v:int64
-		println(v)
+		_println(v)
 		(*node)·right -> r:*/lib/TNode
 		inorder(r)
 	}

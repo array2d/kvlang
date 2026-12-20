@@ -5,7 +5,7 @@
 //   -1
 rwfunc test() -> () {
 	s:[]char/utf32 = "hello world"
-	println(string·find(s, "world"))
-	println(string·slice(s, 0, 5))
-	println(string·find(s, "zz"))
+	_println(string·_find(s, "world"))
+	_println(string·_slice(s, 0, 5))
+	_println(string·_find(s, "zz"))
 }

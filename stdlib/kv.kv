@@ -13,39 +13,39 @@ lib kvspace {
 	// 调用方先声明空容器：`m:'[int64]'[]char/utf32 = {}` + `kvspace·members(p) -> (m, n)`。
 	rwfunc members(*[]char/utf32 #path) -> (
 	               *'[int64]'[]char/utf32 #names, *int64 #n) {
-		kvspace·listlen(*path) -> total:int64
+		kvspace·_listlen(*path) -> total:int64
 		*n = 0
 		i:int64 = 0
 		while (i < total) {
-			kvspace·listat(*path, i) -> m8:char/utf8
+			kvspace·_listat(*path, i) -> m8:char/utf8
 			char/utf32(m8) -> m:[]char/utf32
 			skip:bool = false
-			string·len(m) -> ml:int64
+			string·_len(m) -> ml:int64
 			if (ml > 0) {
-				string·char(m, ml - 1) -> tail:char/utf32
+				string·_char(m, ml - 1) -> tail:char/utf32
 				if (tail != "/" && tail != "·") {
 					// 名字带 `.[…]`/`.src` 的兄弟把裸名与 `<名>/` 隔开
 					// （列举按 cmp_coord 排序），所以要向后扫完同前缀条目，
 					// 不能只看下一条。
 					j:int64 = i + 1
 					while (j < total) {
-						kvspace·listat(*path, j) -> n8:char/utf8
+						kvspace·_listat(*path, j) -> n8:char/utf8
 						char/utf32(n8) -> nx:[]char/utf32
-						string·len(nx) -> xl:int64
+						string·_len(nx) -> xl:int64
 						if (xl < ml) {
 							break
 						}
-						string·slice(nx, 0, ml) -> head:char/utf32
-						if (string·cmp(head, m) != 0) {
+						string·_slice(nx, 0, ml) -> head:char/utf32
+						if (string·_cmp(head, m) != 0) {
 							break
 						}
 						m + "/" -> t1:[]char/utf32
 						m + "·" -> t2:[]char/utf32
-						if (string·cmp(nx, t1) == 0) {
+						if (string·_cmp(nx, t1) == 0) {
 							skip = true
 							break
 						}
-						if (string·cmp(nx, t2) == 0) {
+						if (string·_cmp(nx, t2) == 0) {
 							skip = true
 							break
 						}

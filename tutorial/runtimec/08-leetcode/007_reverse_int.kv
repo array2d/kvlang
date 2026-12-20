@@ -31,7 +31,7 @@ rwfunc reverse(*int64 #x) -> (*int64 #result) {
 rwfunc test() -> () {
 
 	reverse(123) -> r1:int64
-	println(r1)
+	_println(r1)
 	r2:int64 = reverse(-123)
-	println(r2)
+	_println(r2)
 }

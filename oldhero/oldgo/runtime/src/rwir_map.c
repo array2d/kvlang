@@ -1,15 +1,10 @@
 #include "rwir_internal.h"
 
-/* ── 容器值 / 成员索引 ──────────────────────────────────────────── */
 
-/* map 容器值（p）：body 空、storetype=index，langtype 为 map langtype（见 [[map容器]]）。
- * langtype 恒非空——layout 强制容器字面量写目标带 map langtype（缺则 layout 报错）。 */
 void kvlangBuiltinMapMarker(kvlangXvalue_t *out, const char *langtype) {
     kvlangXvalueNew(out, langtype, (const uint8_t *)"", 0, 1);
 }
 
-/* Return write slot `w`'s declared map `langtype` (stripping a leading `*` from Ptr-param slots
- * so empty-body markers are not mistaken for null `*T` pointers); caller frees. */
 static char *declared_map_langtype(kvlangFrame_t *f, int w) {
     if (w >= f->instruction->write_count) {
         fprintf(stderr,
@@ -46,10 +41,7 @@ static char *declared_map_langtype(kvlangFrame_t *f, int w) {
     return type;
 }
 
-/* ── obj / map ─────────────────────────────────────────────────── */
 
-/* 清旧成员（map 连同旧容器值）：一次多键 Del 取代逐键往返。成员无子树
- * （DeleteTree 对 `‥` 成员命名空间也只删该键本身）。 */
 static void clear_old(kvspace_t *kv, const char *ok, char **old, int oc,
                       bool drop_container, char *err, uint32_t cap) {
     int n = oc + (drop_container ? 1 : 0);
@@ -76,7 +68,6 @@ int kvlangBuiltinObj(kvlangFrame_t *f) {
         char *ok =
             kvlangBuiltinResolveWriteSlot(f->kvspace, fr, f->instruction->writes[w].name);
         char err[256];
-        /* 重建：清旧成员（p·name），容器值随后重写。 */
         char *dir = kvlangKeytreeMember(ok, "");
         char **old = NULL;
         int oc = 0;
@@ -86,7 +77,6 @@ int kvlangBuiltinObj(kvlangFrame_t *f) {
             free(old[i]);
         free(old);
         free(dir);
-        /* 收集成员名（跳过 None）。 */
         int cnt = 0;
         for (int i = 0; i + 1 < n; i += 2)
             if (!kvlangXvalueNone(&in[i + 1]))
@@ -97,7 +87,6 @@ int kvlangBuiltinObj(kvlangFrame_t *f) {
                 continue;
             names[j++] = kvlangXvalueValueString(&in[i]);
         }
-        /* 容器值 p：langtype=声明的 map langtype，dims=[0]（命名字典无形状，成员在 memindex）。 */
         char *wty = declared_map_langtype(f, w);
         kvlangXvalue_t mark;
         kvlangBuiltinMapMarker(&mark, wty);
@@ -147,7 +136,6 @@ int kvlangBuiltinMap(kvlangFrame_t *f) {
         char *ok =
             kvlangBuiltinResolveWriteSlot(f->kvspace, fr, f->instruction->writes[w].name);
         char err[256];
-        /* 重建：清旧成员（p·name）与旧容器值，随后重写。 */
         char *dir = kvlangKeytreeMember(ok, "");
         char **old = NULL;
         int oc = 0;
@@ -158,7 +146,6 @@ int kvlangBuiltinMap(kvlangFrame_t *f) {
         free(old);
         free(dir);
 
-        /* 容器值 p：langtype=声明的 map langtype，body 空，dims=[n] 落 head。 */
         char *wty = declared_map_langtype(f, w);
         kvlangXvalue_t mark;
         kvlangBuiltinMapMarker(&mark, wty);

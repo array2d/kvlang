@@ -7,8 +7,8 @@
 //   -42
 //   ff
 rwfunc test() -> () {
-	a:char/utf32 = string·formatint(-42)
-	println(a)
-	b:char/utf32 = string·formatuint(255, 16)
-	println(b)
+	a:char/utf32 = string·_formatint(-42)
+	_println(a)
+	b:char/utf32 = string·_formatuint(255, 16)
+	_println(b)
 }

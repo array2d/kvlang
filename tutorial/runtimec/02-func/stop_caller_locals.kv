@@ -8,14 +8,14 @@
 //   x= 5  w= 16
 rwfunc f(*int64 #n) -> (*int64 #r) {
 	*r = *n + 1
-	println("in f r=", *r)
+	_println("in f r=", *r)
 }
 rwfunc g(*int64 #n) -> (*int64 #r) {
 	f(*n) -> *r
-	println("in g r=", *r)
+	_println("in g r=", *r)
 }
 rwfunc leaf(*int64 #n) -> () {
-	println("leaf n=", *n)
+	_println("leaf n=", *n)
 }
 rwfunc mid(*int64 #n) -> (*int64 #r) {
 	*r = *n + 1
@@ -26,7 +26,7 @@ rwfunc test() -> () {
 	x:int64 = 5
 	y:int64 = x + 2
 	g(y) -> z:int64
-	println("x=", x, " y=", y, " z=", z)
+	_println("x=", x, " y=", y, " z=", z)
 	mid(x) -> w:int64
-	println("x=", x, " w=", w)
+	_println("x=", x, " w=", w)
 }

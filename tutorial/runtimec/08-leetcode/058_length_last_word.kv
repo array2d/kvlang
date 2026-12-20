@@ -3,11 +3,11 @@
 // 期望输出:
 //   5
 rwfunc last_word_len(*[]char/utf32 #s) -> () {
-	n:int64 = string·len(*s)
+	n:int64 = string·_len(*s)
 	n - 1 -> i:int64
 	count:int64 = 0
 	while (i >= 0) {
-		c:char/utf32 = string·char(*s, i)
+		c:char/utf32 = string·_char(*s, i)
 		c == " " -> sp:bool
 
 		if (sp) {
@@ -18,7 +18,7 @@ rwfunc last_word_len(*[]char/utf32 #s) -> () {
 
 		i - 1 -> i
 	}
-	println(count)
+	_println(count)
 }
 
 rwfunc test() -> () {

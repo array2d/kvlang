@@ -23,22 +23,22 @@ rwfunc replace_at(*[]char/utf32 #s, *int64 #i,*[]char/utf32 #ch) -> (*[]char/utf
 
 rwfunc test() -> () {
 	s:[]char/utf32 = "hello"
-	println(s[1])
+	_println(s[1])
 	replace_at(s, 0, "H") -> s
-	println(s)
+	_println(s)
 
 	t:[]char/utf32 = "kv" + "lang"
-	println(t)
+	_println(t)
 	s + " " + t -> w:[]char/utf32
-	println(w)
-	println(string·len(w))
+	_println(w)
+	_println(string·_len(w))
 
-	println(string·cmp("abc", "abd"))
-	println(string·cmp("x", "x"))
-	println(string·find(w, "kv"))
-	println(string·find(w, "zz"))
+	_println(string·_cmp("abc", "abd"))
+	_println(string·_cmp("x", "x"))
+	_println(string·_find(w, "kv"))
+	_println(string·_find(w, "zz"))
 
 	c:char/utf32 = w[3]
-	println(c)
-	println(string·ord(c))
+	_println(c)
+	_println(string·_ord(c))
 }

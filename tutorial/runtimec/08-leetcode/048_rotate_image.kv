@@ -53,7 +53,7 @@ rwfunc rotate(*int64 #N) -> () {
 			idx:int64 = row × *N + col
 			idx_m:int64 = row × *N + col
 			v:int64 = mat[idx]
-			println(v)
+			_println(v)
 			col + 1 -> col
 		}
 		row + 1 -> row

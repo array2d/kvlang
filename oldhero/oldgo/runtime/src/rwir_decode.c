@@ -9,8 +9,6 @@ int kvlangRwirExtractAddress(const char *coord) {
     return end == p ? 0 : (int)n;
 }
 
-/* [n,0] 的无格式化写出：返回尾长，不写 NUL。保留 int 负数语义（损坏 PC 时与
- * snprintf("%d") 输出一致）。 */
 static size_t fmt_coord(char *out, long long n) {
     char tmp[24];
     int d = 0;
@@ -33,7 +31,6 @@ static size_t fmt_coord(char *out, long long n) {
     return p;
 }
 
-/* 用已知前缀（到末个 '/'，含）+ irseq 直接拼下一 PC：顺序推进热路径。 */
 __attribute__((visibility("hidden"))) size_t
 kvlangRwirNextPcFromPrefix(const char *prefix, size_t plen, int irseq, char *buf,
                            size_t cap) {
@@ -49,8 +46,6 @@ kvlangRwirNextPcFromPrefix(const char *prefix, size_t plen, int irseq, char *buf
     return plen + tl;
 }
 
-/* 把 pc 末段 [n,0] 换成 [n+1,0] 写入 buf，返回长度；cap 不足返回 0。
- * 供每指令的 PC 推进热路径复用调用方缓冲。 */
 size_t kvlangRwirNextPcBuffer(const char *pc, char *buf, size_t cap) {
     const char *slash = strrchr(pc, '/');
     size_t plen = slash ? (size_t)(slash - pc) + 1 : 0;
@@ -97,12 +92,6 @@ static char *operand_type(const kvlangXvalue_t *v) {
                : NULL;
 }
 
-/* 解析一个操作数槽，供单条 decode 与函数级行加载共用。
- * 返回 1=有操作数；0=None；-1=错误。
- *   literal       -> *out_literal（值，owned），*out_descriptor=NULL
- *   Ptr           -> *out_descriptor=Ptr 目标（owned），*out_is_absolute_key=true
- *   rwir/rwfunc   -> *out_descriptor=槽名（owned），*out_is_absolute_key=false
- * *out_type = 声明类型（owned）。 */
 int kvlangRwirOperandParse(kvspace_t *kv, const char *link_base,
                            const char *slot, char **out_descriptor,
                            bool *out_is_literal, bool *out_is_absolute_key,
@@ -145,8 +134,6 @@ int kvlangRwirOperandParse(kvspace_t *kv, const char *link_base,
     return 1;
 }
 
-/* 描述符 -> 当前帧的绝对 key。类型不在此细化：槽 langtype 只取声明
- * （[[赋值转换]]），动态槽保持无声明，handler 按实际 kind 走通用回退。 */
 char *kvlangRwirOperandTarget(kvspace_t *kv, const char *frame_root,
                               const char *descriptor) {
     return kvlangBuiltinResolveWriteSlot(kv, frame_root, descriptor);

@@ -6,8 +6,8 @@
 //   kvlang
 rwfunc test() -> () {
 	s:[]char/utf32 = "hello"
-	println(s)
-	println(string·len(s))
+	_println(s)
+	_println(string·_len(s))
 	t:[]char/utf32 = "kv" + "lang"
-	println(t)
+	_println(t)
 }

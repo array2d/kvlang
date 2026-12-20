@@ -2,7 +2,6 @@
 #include "func_code.h"
 #include <assert.h>
 
-/* 找末个成员分隔符（·，多字节），对齐 strrchr('.') 的单字节旧语义。 */
 static const char *rfind_separator(const char *s) {
     const char *found = NULL, *p = s;
     while ((p = strstr(p, MEMBER_SEP)) != NULL) {
@@ -12,7 +11,6 @@ static const char *rfind_separator(const char *s) {
     return found;
 }
 
-/* goto/br 目标：layout 已把 label 解析为 int64 irseq（≥1）。非 int64 / 越界返回 -1。 */
 static int irseq_of(const kvlangParam_t *p) {
     if (kvlangXvalueNone(&p->value) ||
         !kvlangXvalueKindIs(&p->value, KVSPACE_KIND_INT64))
@@ -23,9 +21,6 @@ static int irseq_of(const kvlangParam_t *p) {
     return (int)n;
 }
 
-/* 函数内跳转：只改 PC 的 [irseq]，帧不变。目标非法 → RuntimeError，返回 -1。
- * 目标 irseq 已在行绑定期从 int64 字面量固化；PC 在栈缓冲里格式化，
- * 不按帧/按步分配。异常形状回退动态路径。 */
 static int jump_to(kvlangFrame_t *f, int which, const kvlangParam_t *target,
                    const char *op) {
     const kvlangRowBind_t *b = f->bind;
@@ -98,7 +93,6 @@ static bool is_literal(const char *s) {
 }
 
 
-/* Resolve a caller operand to its KVSpace key into stack buffer `out`. */
 static const char *resolve_read_path_buf(kvspace_t *kv, const char *frame_root,
                                          const char *name, char *out,
                                          size_t cap) {
@@ -262,7 +256,7 @@ typedef struct {
     int nr, nw;
     char read_lt[FUNC_SIG_MAX_CACHE_PARAMS][64];
     char write_lt[FUNC_SIG_MAX_CACHE_PARAMS][64];
-    bool read_num[FUNC_SIG_MAX_CACHE_PARAMS]; /* true when declared as fixed-width numeric scalar */
+    bool read_num[FUNC_SIG_MAX_CACHE_PARAMS];
     bool valid;
 } func_sig_entry_t;
 
@@ -277,7 +271,6 @@ static uint32_t sig_hash(const char *s) {
     return h;
 }
 
-/* Read the declared target type; the argument value may be None. */
 static void param_decl_type(kvspace_t *kv, const char *func_key, int x,
                             char *lt, size_t cap) {
     if (cap)
@@ -294,7 +287,6 @@ static void param_decl_type(kvspace_t *kv, const char *func_key, int x,
             if (ab[bi] != 0)
                 continue;
             int tl = al - (bi + 1);
-            /* Write params may carry the layout `inplace` mark. */
             static const char mark[] = " inplace";
             const int ml = (int)(sizeof mark - 1U);
             if (x > 0 && tl > ml &&
@@ -349,9 +341,6 @@ static const func_sig_entry_t *lookup_func_sig(kvspace_t *kv,
     return NULL;
 }
 
-/* v2 固定头 Ptr 写 wire：[len:u48][storetype=SLACK][ptr=PTR][body=target]
- * + 值内 attr 区（langtype=目标 kindexpr，#571）。放不进 buf → 0（调用方
- * 回退 kvspaceNewPtr 堆构造）。 */
 static uint32_t ptr_wire_buf(const char *type, const char *target,
                              uint8_t *buf, size_t cap) {
     if (!type || !target || strcmp(type, "any") == 0)
@@ -444,7 +433,6 @@ static int add_param_binding(kvlangKvPair_t *pairs, bool *owned, int *np,
         return -1;
     while (*type == '*' || *type == '@')
         type++;
-    /* 空 kindexp（`name:` / `*`）：Ptr 目标不约束，照常绑定（[[文法与合法性]]）。 */
     char *arg_key = kvlangStringFormat("%s/%sarg[0,%d]", frame_root,
                                RUNTIME_MEMBER_SEP, x);
     char *slot_key = kvlangStringFormat("%s/[0,%d]", frame_root, x);
@@ -465,8 +453,6 @@ static int add_param_binding(kvlangKvPair_t *pairs, bool *owned, int *np,
     return 0;
 }
 
-/* Check whether a read argument is `None` (using preloaded `val` or reading its slot key).
- * Binding `None` to a fixed-width numeric parameter raises `TypeError`. */
 static __attribute__((noinline)) bool read_arg_is_none(kvspace_t *kv,
                                                       const kvlangParam_t *arg,
                                                       const char *rk) {
@@ -480,7 +466,6 @@ static __attribute__((noinline)) bool read_arg_is_none(kvspace_t *kv,
     return kvlangXvalueNone(&v);
 }
 
-/* Create the callee frame and write its entry PC into ep_out. */
 static int handle_call_buf(kvspace_t *kv, const char *pc,
                            kvlangRwirInst_t *inst, char *ep_out,
                            size_t ep_cap, kvlangExecCursor *cursor) {
@@ -1037,7 +1022,6 @@ int kvlangControlBr(kvlangFrame_t *f) {
     return jump_to(f, taken ? 1 : 0, &inst->reads[taken ? 1 : 2], OP_BR);
 }
 
-/* 以伪 OP_CALL 进入被调函数：reads[0] 是目标函数，其后为实参。 */
 int kvlangKvcpuCallOpcode(kvspace_t *kv, const char *vtid, const char *pc,
                           const char *status_known, const char *opcode,
                           kvlangParam_t *reads, int nr,
@@ -1079,8 +1063,6 @@ int kvlangKvcpuCallOpcode(kvspace_t *kv, const char *vtid, const char *pc,
     return rc;
 }
 
-/* 动态调用：以运行时得到的 funckey 在当前 vthread 造一次 OP_CALL（不新开 vid），
- * pc 落在被调入口，帧结束回到本指令 NextPc。供 native vthread·call 用。 */
 int kvlangKvcpuDynamicCall(kvlangFrame_t *f, const char *funckey) {
     return kvlangKvcpuCallOpcode(f->kvspace, f->vthread_id, f->pc, NULL, funckey,
                                  NULL, 0, NULL, 0, f->pc_out, f->pc_out_cap,

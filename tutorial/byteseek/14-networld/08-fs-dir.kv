@@ -10,14 +10,14 @@
 //   deldir= 0
 // print_dir 列目录成员（map 两步遍历）并打印成员数与逐个名字
 rwfunc print_dir(*[]char/utf32 #d) -> () {
-	networld/fs·list(*d) -> names:'[int64]'[]char/utf32
-	kvspace·listlen(names) -> nc:int64
-	println("count=", nc)
+	networld/fs·_list(*d) -> names:'[int64]'[]char/utf32
+	kvspace·_listlen(names) -> nc:int64
+	_println("count=", nc)
 	i:int64 = 0
 	while (i < nc) {
-		kvspace·listat(names, i) -> key:[int64]
+		kvspace·_listat(names, i) -> key:[int64]
 		names·*key -> nm:[]char/utf32
-		println("name=", nm)
+		_println("name=", nm)
 		i = i + 1
 	}
 }
@@ -28,14 +28,14 @@ rwfunc test() -> () {
 	db:[]char/utf32 = "/tmp/kvlang_fs_dir/b.txt"
 	noenv:'[int64]'[]char/utf32 = {}
 	clean:'[int64]'[]char/utf32 = {"rm", "-rf", "/tmp/kvlang_fs_dir"}
-	networld/proc·exec(clean, noenv) -> rc:uint8
-	networld/fs·mkdir(d) -> mc:int64
-	networld/fs·write(da, compactarray·newreinterpret("A", "[]uint8")) -> w1:int64
-	networld/fs·write(db, compactarray·newreinterpret("B", "[]uint8")) -> w2:int64
+	networld/proc·_exec(clean, noenv) -> rc:uint8
+	networld/fs·_mkdir(d) -> mc:int64
+	networld/fs·_write(da, compactarray·newreinterpret("A", "[]uint8")) -> w1:int64
+	networld/fs·_write(db, compactarray·newreinterpret("B", "[]uint8")) -> w2:int64
 	print_dir(d)
-	networld/fs·del(da) -> d1:int64
-	networld/fs·del(db) -> d2:int64
-	networld/fs·del(d) -> dd:int64
-	println("delfile=", d1)
-	println("deldir=", dd)
+	networld/fs·_del(da) -> d1:int64
+	networld/fs·_del(db) -> d2:int64
+	networld/fs·_del(d) -> dd:int64
+	_println("delfile=", d1)
+	_println("deldir=", dd)
 }

@@ -6,12 +6,12 @@
 //   hello from dynamic call
 //   after call
 rwfunc greet() -> () {
-	println("hello from dynamic call")
+	_println("hello from dynamic call")
 }
 
 rwfunc test() -> () {
-	println("before call")
+	_println("before call")
 	name:[]char/utf32 = "greet"
-	vthread·call(name)
-	println("after call")
+	vthread·_call(name)
+	_println("after call")
 }

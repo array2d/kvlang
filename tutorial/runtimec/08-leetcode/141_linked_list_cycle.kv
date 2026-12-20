@@ -36,11 +36,11 @@ rwfunc test() -> () {
 	c3·next = &c1
 	&c1 -> h1:*/lib/Node
 	has_cycle(h1) -> r1:int64
-	println(r1)
+	_println(r1)
 
 	d2:Node = {val=2}
 	d1:Node = {val=1 next=&d2}
 	&d1 -> h2:*/lib/Node
 	has_cycle(h2) -> r2:int64
-	println(r2)
+	_println(r2)
 }

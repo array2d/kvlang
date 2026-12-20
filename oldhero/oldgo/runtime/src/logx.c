@@ -1,11 +1,9 @@
 #include <errno.h>
-#include <stdlib.h>   /* getprogname（macOS/BSD） */
+#include <stdlib.h>
 #include "runtime_internal.h"
 
-/* 可执行文件名（basename）：runtime 诊断日志前缀，区别于 kvcode print（stdout、无前缀）。 */
 static const char *executable_name(void) {
 #if defined(__APPLE__)
-    /* macOS/BSD 无 glibc 的 program_invocation_short_name，用 getprogname()。 */
     const char *p = getprogname();
 #else
     const char *p = program_invocation_short_name;
@@ -14,7 +12,6 @@ static const char *executable_name(void) {
 }
 
 static int kvlangLogLevel(void) {
-    /* LOG_LEVEL 运行期不变：首调解析后缓存，免每条日志（每指令一次）重复 getenv+strcmp。 */
     static int cached = -1;
     if (cached >= 0) return cached;
     const char *lv = getenv("LOG_LEVEL");

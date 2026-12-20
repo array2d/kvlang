@@ -16,45 +16,44 @@
 //   1000 ms
 //   1 s = 1000000000 ns
 rwfunc test() -> () {
-    println("before")
-    t0:time = time·now()
-    t1:time = time·now()
-    println("after")
+    _println("before")
+    t0:int64 = time·_now()
+    t1:int64 = time·_now()
+    _println("after")
 
-    before:bool = time·before(t0, t1)
-    print("t0 < t1: ")
-    println(before)
+    before:bool = t0 < t1
+    _print("t0 < t1: ")
+    _println(before)
 
-    after:bool = time·after(t0, t1)
-    print("t0 > t1: ")
-    println(after)
+    after:bool = t0 > t1
+    _print("t0 > t1: ")
+    _println(after)
 
-    delta:time/duration = time·sub(t1, t0)
-    print("delta >= 0 ns: ")
-    zero:time/duration = time/duration·nanos(0)
-    println(time/duration·before(zero, delta))
+    delta:int64 = t1 - t0
+    _print("delta >= 0 ns: ")
+    _println(0 < delta)
 
-    ms:int64 = time/duration·as_millis(delta)
-    print("delta ms = ")
-    println(ms)
+    ms:int64 = delta ÷ 1000000
+    _print("delta ms = ")
+    _println(ms)
 
-    s:int64 = time/duration·as_seconds(delta)
-    print("delta s = ")
-    println(s)
+    s:int64 = delta ÷ 1000000000
+    _print("delta s = ")
+    _println(s)
 
-    sum:time = time·add(t0, delta)
-    print("t0 + delta == t1: ")
-    a:bool = not(time·before(sum, t1))
-    b:bool = not(time·after(sum, t1))
-    println(and(a, b))
+    sum:int64 = t0 + delta
+    _print("t0 + delta == t1: ")
+    a:bool = _not(sum < t1)
+    b:bool = _not(sum > t1)
+    _println(_and(a, b))
 
     1000 -> n:int64
-    print(n)
-    println(" ms")
+    _print(n)
+    _println(" ms")
 
-    one_sec:time/duration = time/duration·seconds(1)
-    ns:int64 = time/duration·as_nanos(one_sec)
-    print("1 s = ")
-    print(ns)
-    println(" ns")
+    one_sec:int64 = 1000000000
+    ns:int64 = one_sec
+    _print("1 s = ")
+    _print(ns)
+    _println(" ns")
 }

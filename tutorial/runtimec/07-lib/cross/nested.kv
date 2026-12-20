@@ -4,11 +4,11 @@
 //   42
 lib a {
     lib b {
-        rwfunc greet() -> () { println("nested") }
+        rwfunc greet() -> () { _println("nested") }
     }
 }
 lib x/y {
-    rwfunc answer() -> () { println(42) }
+    rwfunc answer() -> () { _println(42) }
 }
 rwfunc test() -> () {
     /lib/a/b·greet()

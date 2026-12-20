@@ -1,21 +1,3 @@
-/* kvcpu_fast —— 快核：typed 标量行的连续执行内核（#474 P3 大优化 F1）。
- *
- * 通用执行循环每步都要：读 ‥pc 串 → 读 ‥status 串 → 刷 inst 模板 → 逐操作数
- * operand_load → 表派发 → handler 内 ReadInputs/arg_* → Emit → WriteBody →
- * NextPc（拼完整 PC 串 → cp_count → 62B 头 + 整串 memcpy → 回传缓冲 memcpy）。
- * 单步十几层调用，iops 每步约 100ns。
- *
- * 快核只接管「形状在绑定期即可判定」的行：int64/float64 typed 算术与比较、
- * 定长标量 copy、goto、br。前提全部复用通用路径已建立的借用视图：
- *   - 读：cell 的 rview（kvlangOperandViewPromote 建立，失效表/世代统一清理），
- *         或行内字面量；
- *   - 写：行的 body 槽（kvlangBodyCapture 建立，同一失效表）；
- *   - ‥pc / ‥status：kvspaceXvalueBodyView 槽视图（通用路径首次写/读时捕获）。
- * 任何前提不满足（视图未建、kind/宽度不符、None、除零、status 非 running、
- * rview 周期复核点……）立即停下，把这一行原样交还通用路径——语义不分叉。
- *
- * 持久化语义不变：每步先写值槽，再写 ‥pc（串值与通用路径逐字节一致），并在
- * 每步开始前检查 ‥status == "running"，pause/kill/crash 恢复行为与通用路径相同。 */
 #include "func_code.h"
 #include "intops.h"
 
@@ -24,16 +6,11 @@ enum {
     FK_GOTO,
     FK_BR,
     FK_COPY,
-    /* int64 二元 → int64 */
     FK_I_ADD, FK_I_SUB, FK_I_MUL, FK_I_DIV, FK_I_MOD,
     FK_I_AND, FK_I_OR, FK_I_XOR, FK_I_SHL, FK_I_SHR, FK_I_MAX, FK_I_MIN,
-    /* int64 一元 → int64 */
     FK_I_NEG,
-    /* int64 比较 → bool */
     FK_I_EQ, FK_I_NE, FK_I_LT, FK_I_LE, FK_I_GT, FK_I_GE,
-    /* float64 二元 → float64 */
     FK_F_ADD, FK_F_SUB, FK_F_MUL, FK_F_DIV,
-    /* float64 比较 → bool */
     FK_F_EQ, FK_F_NE, FK_F_LT, FK_F_LE, FK_F_GT, FK_F_GE,
 };
 
@@ -69,7 +46,6 @@ static bool fk_is_cmp(uint8_t op) {
 }
 static bool fk_is_float(uint8_t op) { return op >= FK_F_ADD; }
 
-/* 行形状分类：只在本 bind 首次进入快核时做一次。 */
 __attribute__((noinline)) static void fk_classify(const kvlangCodeRow_t *row,
                                                   kvlangRowBind_t *b) {
     b->fk_state = FK_ST_NO;
@@ -115,9 +91,6 @@ __attribute__((noinline)) static void fk_classify(const kvlangCodeRow_t *row,
     }
 }
 
-/* SHORT inline 标量值（v2 固定头、body 宽 w）→ body 指针。
- * langtype 在值 attr 区：kind 由调用方静态声明（fk_read 传参），
- * 只验 storetype/ptr/body 宽。 */
 static inline const uint8_t *fk_scalar(const uint8_t *d, uint32_t len,
                                        const char *kind, uint32_t kl,
                                        uint32_t w) {
@@ -131,8 +104,6 @@ static inline const uint8_t *fk_scalar(const uint8_t *d, uint32_t len,
     return d + KVSPACE_XVALUE_HEAD_LEN;
 }
 
-/* 读一个操作数为 kind 标量：字面量或已提升的 rview；其它情形 NULL（交还通用路径）。
- * rview 的周期复核点（每 128 次）不在快核里消费，留给 operand_load。 */
 static inline const uint8_t *fk_read(kvlangBoundCell_t *c, const char *kind,
                                      uint32_t kl, uint32_t w) {
     if (c->literal)
@@ -170,7 +141,6 @@ static inline void wr_f64(uint8_t *p, double d) {
     wr_i64(p, (int64_t)u);
 }
 
-/* 写槽：body 已捕获且 kind/宽度一致才可写。 */
 static inline uint8_t *fk_dst(kvlangRowBind_t *b, const char *kind,
                               uint32_t kl, uint32_t w) {
     kvlangBodySlot *s = b->body;
@@ -180,12 +150,10 @@ static inline uint8_t *fk_dst(kvlangRowBind_t *b, const char *kind,
     return s->body;
 }
 
-/* ‥pc 槽视图上的原地写状态。串 = prefix + "[<irseq>,0]"，与
- * kvlangRwirNextPcFromPrefix 逐字节一致；头部 a 与 langtype 码点数只在尾长变化时改。 */
 typedef struct {
     uint8_t *head;
     uint8_t *body;
-    uint64_t cap; /* min(view.body_cap, 头部 b) */
+    uint64_t cap;
     uint32_t plen;
     uint32_t prefix_cp;
     uint32_t cur_len;
@@ -222,14 +190,12 @@ static bool fk_pc_open(fk_pc_t *pc, kvspaceKeyOff *ko, const char *prefix,
     if (!ko->view_ok || plen <= 0)
         return false;
     uint8_t *h = ko->view.head;
-    /* v2 固定头：SLACK inline，body = PC 串，len = 有效字节。 */
     if (ko->view.headlen != KVSPACE_XVALUE_HEAD_LEN ||
         xh_storetype(h) != KVSPACE_XVALUE_ST_SLACK ||
         xh_ptr(h) != KVSPACE_XVALUE_PTR_INLINE)
         return false;
     uint64_t a = xh_len(h);
     uint64_t cap = ko->view.body_cap;
-    /* `‥pc` is a system key with empty trailing attr `[02 00]` at `8 + len`; fall back if shape differs. */
     if (a + 2 > cap || a < (uint64_t)plen ||
         ko->view.body[a] != 2 || ko->view.body[a + 1] != 0 ||
         memcmp(ko->view.body, prefix, (size_t)plen) != 0)
@@ -243,8 +209,6 @@ static bool fk_pc_open(fk_pc_t *pc, kvspaceKeyOff *ko, const char *prefix,
     return true;
 }
 
-/* Rewrite PC tail `[irseq,0]` in place (returning false if capacity is insufficient)
- * and relocate the trailing empty attr `[02 00]` to `8 + new_len`. */
 static inline bool fk_pc_write(fk_pc_t *pc, int irseq) {
     char tail[16];
     size_t tl = fk_tail(tail, irseq);
@@ -276,7 +240,6 @@ static inline bool fk_status_running(kvspaceKeyOff *ko) {
            ko->view.body_cap >= 7 && memcmp(ko->view.body, "running", 7) == 0;
 }
 
-/* 单步：成功返回下一 irseq（>0）；不可快返回 0（未产生任何副作用）。 */
 static inline int fk_step(kvlangRowBind_t *b, int irseq, uint8_t **dst_out,
                           uint8_t *val, uint32_t *w_out) {
     kvlangBoundCell_t *c = b->cell;
@@ -332,8 +295,6 @@ static inline int fk_step(kvlangRowBind_t *b, int irseq, uint8_t **dst_out,
         int64_t x = rd_i64(pa), y = pb ? rd_i64(pb) : 0, r = 0;
         bool br = false;
         switch (op) {
-        /* Delegate integer ops to `intops.h` (wraparound, `MIN / -1`, `& 63` shifts);
-         * fall back to the slow path on division by zero to raise `ZeroDivisionError`. */
         case FK_I_ADD: r = kvi_add(x, y); break;
         case FK_I_SUB: r = kvi_sub(x, y); break;
         case FK_I_MUL: r = kvi_mul(x, y); break;
@@ -426,7 +387,6 @@ int kvlangFastRun(kvlangFrameCtx_t *ctx, int *irseq_io, kvspaceKeyOff *pc_off,
             if (b->fk_state != FK_ST_YES)
                 break;
         }
-        /* 每步开始前读 ‥status（与通用循环相同的检查点）。 */
         if (!fk_status_running(status_off))
             break;
         uint8_t val[8];
@@ -435,15 +395,13 @@ int kvlangFastRun(kvlangFrameCtx_t *ctx, int *irseq_io, kvspaceKeyOff *pc_off,
         int next = fk_step(b, irseq, &dst, val, &w);
         if (next <= 0)
             break;
-        /* 先值后 PC：与通用路径（WriteBody → NextPc）的落盘顺序一致。
-         * PC 容量不足时值也不写，整行交还通用路径。 */
         char tail[16];
         if ((uint64_t)pc.plen + fk_tail(tail, next) + 2 > pc.cap)
             break;
         if (w)
             memcpy(dst, val, w);
         if (!fk_pc_write(&pc, next))
-            break; /* 不可达：容量已预检 */
+            break;
         irseq = next;
         steps++;
     }

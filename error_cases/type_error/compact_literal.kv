@@ -4,5 +4,5 @@
 // 旧行为静默空转（dst 不写），现显式报错（p1：不容许奇怪的成功）。
 rwfunc test() -> () {
 	scatterarray·newcompact([1, 2]) -> c
-	println(c)
+	_println(c)
 }

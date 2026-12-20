@@ -20,7 +20,7 @@ rwfunc dfs() -> (**GNode #node) {
 			n:*/lib/GNode = *node
 			true -> (*n)·seen
 			(*node)·val -> v
-			println(v)
+			_println(v)
 			(*node)·e0 -> a:*/lib/GNode
 			dfs() -> a
 			(*node)·e1 -> b:*/lib/GNode

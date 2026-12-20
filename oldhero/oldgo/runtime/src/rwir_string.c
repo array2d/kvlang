@@ -1,5 +1,3 @@
-// rwir_string —— string·* 字符串 rwir
-
 #include "rwir_internal.h"
 
 static uint32_t utf8_decode_next(const char *s, size_t *i, size_t len) {
@@ -79,7 +77,6 @@ static int write_char32(kvlangFrame_t *f, const uint32_t *r, int n) {
             sbuf[8 + i * 4 + 3] = (uint8_t)((r[i] >> 24) & 0xFF);
         }
         kvlangXvalue_t e = {sbuf, KVSPACE_XVALUE_HEAD_LEN + blen};
-        /* 值内 attr 区：langtype 随值单 key（#571）。 */
         e.length += xh_attr_write(e.bytes + e.length, lt);
         kvlangXvalueSetLangtype(&e, lt, (uint32_t)ln);
         return kvlangBuiltinWriteResult(f, &e);
@@ -257,8 +254,6 @@ int kvlangBuiltinStringSlice(kvlangFrame_t *f) {
 
 bool kvlangBuiltinCharConcat(const kvlangXvalue_t *a, const kvlangXvalue_t *b, kvlangXvalue_t *out) {
     const char *ka = kvlangXvalueKind(a), *kb = kvlangXvalueKind(b);
-    /* utf32（4字节/码点布局）只能与 utf32 互拼；ascii ⊆ utf8 字节兼容，可互拼且不转码，
-       同种保持、异种取 utf8。utf32 与非 utf32 混拼须显式转码，返 false 让调用方 throw。 */
     bool a32 = strcmp(ka, KVSPACE_KIND_CHAR) == 0, b32 = strcmp(kb, KVSPACE_KIND_CHAR) == 0;
     if (a32 != b32) return false;
     const char *rk = a32 ? KVSPACE_KIND_CHAR : (strcmp(ka, kb) == 0 ? ka : KVSPACE_KIND_CHAR_UTF8);
@@ -355,8 +350,6 @@ int kvlangBuiltinStringParseUint(kvlangFrame_t *f) {
     return rc;
 }
 
-/* string·parsefloat(s) -> f：对齐 Go strconv.ParseFloat / Python float() / Rust parse::<f64>()。
- * 与 parseint 同形：整串须消费完（无尾随空白/垃圾），否则 ValueError；无 base（浮点无进制）。 */
 int kvlangBuiltinStringParseFloat(kvlangFrame_t *f) {
     kvlangXvalue_t in[2]; int n = kvlangBuiltinReadInputs(f, in, 2);
     if (n < 1) return kvlangBuiltinSetError(f, "TypeError: string.parsefloat requires a string");

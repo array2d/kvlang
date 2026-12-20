@@ -1,9 +1,7 @@
-//! Control-flow after lower: one [irseq,j] plane, goto/br to int64, no scope keys.
 use std::collections::{BTreeMap, HashMap};
 
 use kvlanglayout::{compile, init_dirs, kvkind, Kv};
 
-/// 读 tutorial 语料：找不到就红并指名，不静默跳过。
 fn read_tutorial(path: &str) -> String {
     std::fs::read_to_string(path)
         .unwrap_or_else(|e| panic!("读不到语料 {path:?}（tutorial 分组可能变了）: {e}"))
@@ -31,10 +29,6 @@ fn slot_text(data: &[u8], lt: &str) -> String {
     }
 }
 
-/// 测试用 store：离开作用域时删掉目录（含 panic 展开）。
-///
-/// `Kv` 持有 store 句柄，不 drop 就删不掉目录；而用例结束时 `kv` 通常还在作用域里。
-/// 这个守卫让删除发生在 `Kv` 之后（声明顺序 -> drop 顺序相反）。
 struct TempStore {
     dir: String,
 }
@@ -46,14 +40,8 @@ impl Drop for TempStore {
 }
 
 fn fresh_kv() -> (TempStore, Kv) {
-    // 路径必须**每个用例唯一**：`cargo test` 默认多线程并行，同 pid 同路径会互相冲掉。
-    // 用进程内自增序号代替原来的 `as_nanos()`——同样唯一，但目录名不含时间戳，
-    // 便于清理时按前缀批量删。
     static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    /* 临时目录**放仓库内**，不放 `/tmp`：后者是 tmpfs、跨会话共享，
-     * 别的会话的残留目录会让本仓测试红绿颠倒（实测过一次 8 红 / 清目录后全绿）。
-     * `workspace/` 已 gitignore，且 `/home` 跨 pod 持久。 */
     let dsn = format!(
         "shm://{}/../workspace/tmp/layout-tests/i116_{}_{seq}",
         env!("CARGO_MANIFEST_DIR"),
@@ -63,15 +51,8 @@ fn fresh_kv() -> (TempStore, Kv) {
 
     let mut kv = Kv::conn(&dsn);
     init_dirs(&mut kv).unwrap();
-    // 裸名必须有声明来源：运行时 boot 会发布这些内建的 /lib/<op> def rwir，
-    // 测试直接在空 store 上布局源码，按同样形状补声明（变参）。
     for op in ["println", "print", "cerr"] {
-        kv.set(&[(
-            format!("/lib/{op}"),
-            kvkind::KIND_DEF_RWIR.to_string(),
-            kvkind::new_defrwir(1, 0, true).unwrap(),
-        )])
-        .unwrap();
+        kvkind::new_defrwir(&mut kv, &format!("/lib/{op}"), 1, 0, true).unwrap();
     }
     let store = TempStore {
         dir: dsn.trim_start_matches("shm://").to_string(),
@@ -84,7 +65,7 @@ fn children_of(kv: &mut Kv, dir: &str) -> Vec<String> {
 }
 
 fn is_terminator_op(op: &str) -> bool {
-    matches!(op, "return" | "goto" | "br")
+    matches!(op, "return" | "goto" | "branch")
 }
 
 fn parse_coord(name: &str) -> Option<(i32, i32)> {
@@ -230,35 +211,46 @@ fn assert_single_plane(kv: &mut Kv, fn_: &str) {
 }
 
 fn assert_jumps_are_int64(kv: &mut Kv, fn_: &str, p: &BTreeMap<i32, Inst>) {
+    let labels = labels_of(kv, fn_);
     let mut saw = false;
     for (n, inst) in p {
-        if inst.op != "goto" && inst.op != "br" {
+        if inst.op != "goto" && inst.op != "branch" {
             continue;
         }
         saw = true;
         let prefix = format!("/lib/{fn_}/");
-        let cols: &[i32] = if inst.op == "goto" { &[-1] } else { &[-2, -3] };
-        for col in cols {
-            let key = format!("{prefix}[{n},{col}]");
+        if inst.op == "goto" {
+            let key = format!("{prefix}[{n},-1]");
             let v = kv.get_one(&key);
             let lt = kv.langtype_of(&key);
             assert_eq!(
                 kvkind::kind(&v, &lt),
                 "int64",
-                "{fn_} [{n},{col}] {} {}",
-                inst.op,
+                "{fn_} [{n},-1] goto {}",
                 kvkind::display(&v, &lt)
             );
             let irseq: i32 = slot_text(&v, &lt).parse().unwrap();
-            assert!(irseq >= 1, "{fn_} [{n}] {} target {irseq} < 1", inst.op);
+            assert!(irseq >= 1, "{fn_} [{n}] goto target {irseq} < 1");
+            assert!(p.contains_key(&irseq), "{fn_} [{n}] goto -> missing {irseq}");
+            continue;
+        }
+        for col in [-2, -3] {
+            let key = format!("{prefix}[{n},{col}]");
+            let v = kv.get_one(&key);
+            let lt = kv.langtype_of(&key);
+            let name = slot_text(&v, &lt);
+            let irseq = labels
+                .get(&name)
+                .copied()
+                .unwrap_or_else(|| panic!("{fn_} [{n},{col}] branch target {name:?} 不在 ‥labels"));
+            assert!(irseq >= 1, "{fn_} [{n},{col}] branch target {name} -> {irseq} < 1");
             assert!(
                 p.contains_key(&irseq),
-                "{fn_} [{n}] {} -> missing {irseq}",
-                inst.op
+                "{fn_} [{n},{col}] branch target {name} -> missing {irseq}"
             );
         }
     }
-    assert!(saw, "{fn_}: no goto/br in\n{}", dump_ir(p));
+    assert!(saw, "{fn_}: no goto/branch in\n{}", dump_ir(p));
 }
 
 fn assert_no_scope_opcode(p: &BTreeMap<i32, Inst>, fn_: &str) {
@@ -319,7 +311,6 @@ fn lib_plane_has_no_scope_flat_keys() {
             children.iter().any(|c| c.starts_with('[')),
             "{fn_} has no [i,j]: {children:?}"
         );
-        // `kvspace` parent listings omit `‥` system segments; query `‥labels/` directly.
         assert!(
             !labels_of(&mut kv, fn_).is_empty(),
             "{fn_} missing ‥labels: {children:?}"
@@ -388,31 +379,28 @@ fn br_true_false_are_int64() {
     )
     .unwrap();
     let children = children_of(&mut kv, "/lib/f/");
-    let mut saw_br = false;
+    let labels = labels_of(&mut kv, "f");
+    let mut saw_branch = false;
     for c in &children {
         let Some(row) = parse_row(c) else { continue };
-        if sig(&kv.get_one(&format!("/lib/f/[{row},0]"))) != "br" {
+        if sig(&kv.get_one(&format!("/lib/f/[{row},0]"))) != "branch" {
             continue;
         }
-        let tk = format!("/lib/f/[{row},-2]");
-        let fk = format!("/lib/f/[{row},-3]");
-        let t = kv.get_one(&tk);
-        let f = kv.get_one(&fk);
-        assert_eq!(
-            kvkind::kind(&t, &kv.langtype_of(&tk)),
-            "int64",
-            "br true {}",
-            kvkind::display(&t, &kv.langtype_of(&tk))
-        );
-        assert_eq!(
-            kvkind::kind(&f, &kv.langtype_of(&fk)),
-            "int64",
-            "br false {}",
-            kvkind::display(&f, &kv.langtype_of(&fk))
-        );
-        saw_br = true;
+        let ck = format!("/lib/f/[{row},-1]");
+        let cond = sig(&kv.get_one(&ck));
+        let cond_type = cond.rsplit('\0').next().unwrap_or("");
+        assert_eq!(cond_type, "bool", "branch condition {cond:?}");
+        for col in [-2, -3] {
+            let key = format!("/lib/f/[{row},{col}]");
+            let name = sig(&kv.get_one(&key));
+            assert!(
+                labels.contains_key(&name),
+                "branch target {name:?} 不在 ‥labels（列 {col}）"
+            );
+        }
+        saw_branch = true;
     }
-    assert!(saw_br, "no br in {children:?}");
+    assert!(saw_branch, "no branch in {children:?}");
 }
 
 #[test]
@@ -431,7 +419,7 @@ fn abs_if_is_numbered_jumps() {
         .filter(|(n, _)| **n > 0)
         .map(|(_, i)| i.op.as_str())
         .collect();
-    assert!(ops.contains(&"br"), "abs missing br:\n{ir}");
+    assert!(ops.contains(&"branch"), "abs missing branch:\n{ir}");
     assert!(ops.contains(&"goto"), "abs missing goto:\n{ir}");
     assert!(ops.contains(&"return"), "abs missing return:\n{ir}");
     assert!(!ops.contains(&"call"), "abs if lowered to call:\n{ir}");
@@ -564,7 +552,6 @@ fn continue_is_goto_cond() {
 #[test]
 fn for_is_br_goto_single_plane() {
     let (_store, mut kv) = compile_fn(
-        // Declare container before member writes (`lower::check_map_defined`).
         "rwfunc f() -> () {\n    data:'[int64]'int64 = {}\n    data·0 = 0\n    data·1 = 1\n    for (x in data) {\n        x -> _\n    }\n}\n",
     );
     assert_single_plane(&mut kv, "f");
@@ -578,7 +565,7 @@ fn for_is_br_goto_single_plane() {
         labs.keys().any(|k| k.contains("_for_")),
         "for labels={labs:?}"
     );
-    assert!(p.values().any(|i| i.op == "br"), "for missing br:\n{ir}");
+    assert!(p.values().any(|i| i.op == "branch"), "for missing branch:\n{ir}");
     assert!(
         !p.values().any(|i| i.op == "call"
             && i.reads
@@ -598,10 +585,10 @@ fn nested_if_while_single_plane() {
     let p = plane(&mut kv, "f");
     assert_jumps_are_int64(&mut kv, "f", &p);
     assert_no_scope_opcode(&p, "f");
-    let brs = p.values().filter(|i| i.op == "br").count();
+    let brs = p.values().filter(|i| i.op == "branch").count();
     assert!(
         brs >= 2,
-        "nested if+while should have >=2 br, got {brs}:\n{}",
+        "nested if+while should have >=2 branch, got {brs}:\n{}",
         dump_ir(&p)
     );
 }
@@ -625,8 +612,6 @@ fn tutorial_control_files_single_plane() {
         ("../tutorial/runtimec/03-control/for.kv", &["test"][..]),
     ] {
         let (_store, mut kv) = fresh_kv();
-        // 找不到就红并指名——路径会随 tutorial 分组调整而变，
-        // 静默跳过会让这条用例变成空跑。
         let src = std::fs::read_to_string(file)
             .unwrap_or_else(|e| panic!("读不到语料 {file:?}（tutorial 分组可能变了）: {e}"));
         compile(&mut kv, &src).unwrap();

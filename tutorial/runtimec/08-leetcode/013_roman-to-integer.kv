@@ -3,7 +3,7 @@
 rwfunc romanToInt(*[]char/utf32 #s) -> (*int64 #val) {
 	0 -> *val
 	i:int64 = 0
-	n:int64 = string·len(*s)
+	n:int64 = string·_len(*s)
 	"" -> prev:[]char/utf32
 	while (i < n) {
 		c:char/utf32 = (*s)[i]
@@ -94,8 +94,8 @@ rwfunc romanToInt(*[]char/utf32 #s) -> (*int64 #val) {
 rwfunc test() -> () {
 
 	romanToInt("LVIII") -> a:int64
-	println("LVIII =", a)
+	_println("LVIII =", a)
 	b:int64 = romanToInt("MCMXCIV")
-	println("MCMXCIV =", b)
+	_println("MCMXCIV =", b)
 	/roman_lviii = a
 }

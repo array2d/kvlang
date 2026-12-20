@@ -5,6 +5,6 @@
 //   中文
 rwfunc test() -> () {
 	s:[]char/utf32 = "中文测试"
-	t:char/utf32 = string·slice(s, 0, 2)
-	println(t)
+	t:char/utf32 = string·_slice(s, 0, 2)
+	_println(t)
 }

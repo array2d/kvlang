@@ -1,6 +1,3 @@
-/* M1 冒烟：模拟 byteseek 的驱动循环，验证 runtimec2 的
- * Bootstrap / ExecuteVthread / Params / ResolveRead / NextPc。
- * 用法：m1_smoke <dsn> <funcname>   （kvspace 里需已有 layout 结果） */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,7 +8,6 @@
 #include "kvlang_runtime.h"
 #include "kvlang_vthread.h"
 
-/* ‥pc 是系统键：无类型（langtype 空 = 空 attr）。 */
 static void set_pc(void *kv, const char *vid, const char *pc) {
     char key[512];
     snprintf(key, sizeof key, "/vthread/%s/\xE2\x80\xA5pc", vid);

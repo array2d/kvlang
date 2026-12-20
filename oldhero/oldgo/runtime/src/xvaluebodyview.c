@@ -1,12 +1,9 @@
-/* P1b4-b1a：shm xvalue body view 的 runtime 薄封装（晚链接 TU，控制热 TU 布局）。 */
-
 #include "xvaluebodyview.h"
 #include "func_code.h"
 
 __attribute__((visibility("hidden"))) int
 kvlangXvalueBodyViewBind(kvspace_t *kv, kvspaceKeyOff *ko,
                        kvspaceXvalueBodyView_t *view) {
-    /* ref 未解析（槽未创建）时不取 view：后端零 ref 会落到错误叶子。 */
     if (!kv || !ko || !view || !ko->key || !ko->resolved)
         return -1;
     return kvspaceXvalueBodyView(kv->handle, &ko->off, ko->key, view);
@@ -17,7 +14,6 @@ kvlangStatusXvalueBodyViewRead(const kvspaceXvalueBodyView_t *view, char *out,
                           size_t cap) {
     if (!view || !view->head || !out || cap == 0)
         return false;
-    /* 规范 status：v2 SLACK inline 固定头；任何不自洽都不暴露。 */
     if (view->headlen < KVSPACE_XVALUE_HEAD_LEN ||
         xh_storetype(view->head) != KVSPACE_XVALUE_ST_SLACK ||
         xh_ptr(view->head) != KVSPACE_XVALUE_PTR_INLINE)
@@ -30,16 +26,14 @@ kvlangStatusXvalueBodyViewRead(const kvspaceXvalueBodyView_t *view, char *out,
     return true;
 }
 
-/* ── b1b：PC owned view ─────────────────────────────────────────────── */
 
-#define PC_FIXED_CAP KV_KEY_MAX /* 1024 */
+#define PC_FIXED_CAP KV_KEY_MAX
 
 __attribute__((visibility("hidden"))) void
 kvlangPcViewInit(kvlangPcViewState *st) {
     memset(st, 0, sizeof *st);
 }
 
-/* Acquire and validate `st->view` (v2 SLACK inline head with empty attr `[02 00]` for `‥pc`). */
 static bool pc_view_adopt(kvlangPcViewState *st, kvspace_t *kv,
                           kvspaceKeyOff *ko) {
     kvspaceXvalueBodyView_t nv;
@@ -57,29 +51,25 @@ static bool pc_view_adopt(kvlangPcViewState *st, kvspace_t *kv,
     return true;
 }
 
-/* 永久回退：同时作废 part-write 缓存（其可能指向被移动的旧 box）。 */
 static int pc_fallback(kvlangPcViewState *st) {
     st->fallback = true;
     kvlangPcCacheInvalidate();
     return 0;
 }
 
-/* 首次：WriteNewPlace 一次预留 PC_FIXED_CAP 并写实际值（不得用 SetValue）。 */
 static bool pc_fixed_init(kvlangFrame_t *f, kvspaceKeyOff *ko, const char *pc,
                           uint32_t len, kvlangPcViewState *st) {
     if ((uint64_t)len + 2 > PC_FIXED_CAP)
         return false;
     uint8_t *body = NULL;
     char err[256];
-    /* `‥pc` is untyped (empty attr `[02 00]`): reserve `PC_FIXED_CAP` to get `body_cap >= 1024`,
-     * then write the actual length and trailing `[02 00]` into the view. */
     if (kvspaceWriteNewPlace(f->kvspace->handle, ko->key, KVSPACE_REF_INLINE,
                              KVSPACE_STORETYPE_SLACK,
                              PC_FIXED_CAP, PC_FIXED_CAP, "", &body, err,
                              sizeof err) != 0 ||
         !body)
         return false;
-    kvlangPcCacheInvalidate(); /* box 可能被移动/重建 */
+    kvlangPcCacheInvalidate();
     if (kvspaceResolveRef(f->kvspace->handle, ko->key, &ko->off) != 0)
         return false;
     ko->resolved = true;
@@ -107,20 +97,18 @@ kvlangPcViewWrite(kvlangFrame_t *f, kvspaceKeyOff *ko, const char *pc,
     if (!st || st->fallback || !f->kvspace->shm)
         return 0;
     if (!st->ready) {
-        /* 已有固定档槽（如前一次运行）直接采用；否则首次建/扩。 */
         if (ko->resolved && pc_view_adopt(st, f->kvspace, ko)) {
             st->ready = true;
         } else {
             if (!pc_fixed_init(f, ko, pc, len, st))
                 return pc_fallback(st);
             st->ready = true;
-            return 1; /* 本次值已由 WriteNewPlace 写入 */
+            return 1;
         }
     }
     if ((uint64_t)len + 2 > st->view.body_cap)
         return pc_fallback(st);
     if ((++st->recheck & 127u) == 0) {
-        /* 删除/重建检测：强制重解析 keyoff 再取 view。 */
         if (kvspaceResolveRef(f->kvspace->handle, ko->key, &ko->off) != 0 ||
             !pc_view_adopt(st, f->kvspace, ko))
             return pc_fallback(st);
@@ -144,13 +132,8 @@ kvlangPcViewWrite(kvlangFrame_t *f, kvspaceKeyOff *ko, const char *pc,
     return 1;
 }
 
-/* ── T-120 A：lazy operand 只读 view ────────────────────────────────── */
 
-/* kind/width 由 row 装载期固化（见 kvlangCodeRow_t.view_pack）。
- * pin cell 允许：pin 只在 handler 前把读值 copy 一份，view 在慢写后由既有
- * Invalidate* 失效；iops 的 `a = a + 1` 读参正是 pin。 */
 
-/* 提升：一次 calloc + capture。失败解注册并释放，调用方清零计数重来。 */
 #ifdef KV_COUNT
 unsigned long kvCReadViewProm, kvCReadViewDemote, kvCReadViewHit;
 #endif
@@ -165,8 +148,6 @@ static bool rv_promote(kvspace_t *kv, kvlangBoundCell_t *cell) {
     slot->kind_len = slot->kind ? (uint8_t)strlen(slot->kind) : 0;
     slot->width = cell->view.width;
     slot->off = &cell->off;
-    /* 读 cell 的 key 是帧内绝对路径；显式取 /vthread/<vid> 前缀交给
-     * capture（global/绝对 key 取不到前缀 → 拒绝提升，不隐式借用 key）。 */
     char root[KV_KEY_MAX];
     if (!slot->kind || !slot->kind[0] || !slot->width ||
         !kvlangVthreadRootOfKey(cell->key, root, sizeof root) ||
@@ -194,15 +175,13 @@ static void rv_demote(kvlangBoundCell_t *cell) {
     cell->view_state = 1;
 }
 
-/* 每 RECHECK 次命中重验一次：版本化 Check（gen/epoch/has_value/box）；
- * STALE → Refresh 原地重解析并重新校验形状。 */
 static bool rv_recheck(kvspace_t *kv, kvlangBoundCell_t *cell) {
     kvlangReadViewSlot *rs = (kvlangReadViewSlot *)cell->off.fast;
     int rc = kvspaceViewCheck(kv->handle, &rs->token);
     if (rc == 0)
         return true;
     if (rc != 1)
-        return false;                  /* -2/-1：回退 */
+        return false;
     if (kvspaceViewRefresh(kv->handle, &rs->token, cell->key) != 0)
         return false;
     uint32_t tcap =
@@ -212,7 +191,6 @@ static bool rv_recheck(kvspace_t *kv, kvlangBoundCell_t *cell) {
     return true;
 }
 
-/* 立即 ack（bracket 退出时用：token 已在进入时作废，无需再失效）。 */
 __attribute__((visibility("hidden"))) void
 kvlangViewAckNow(kvspace_t *kv) {
     static uint32_t ack_epoch;
@@ -231,7 +209,6 @@ kvlangViewAckNow(kvspace_t *kv) {
     }
 }
 
-/* Q1：op 边界 ack。epoch 变了先作废全部 body slot，两步重试后再 ack。 */
 __attribute__((visibility("hidden"))) void
 kvlangViewQuiesce(kvspace_t *kv) {
     static uint32_t view_epoch;
@@ -245,7 +222,7 @@ kvlangViewQuiesce(kvspace_t *kv) {
             return;
         }
         if (rc != 1)
-            return;                    /* -2：后端无 view，不 ack */
+            return;
         kvlangBodyInvalidateAll();
         view_epoch = ep;
     }
@@ -264,7 +241,6 @@ kvlangReadViewTry(kvspace_t *kv, struct kvlangBoundCell *cell, uint32_t pack,
         cell->view.width = (uint16_t)(pack >> 8);
         cell->view_state = 1;
         cell->view.hits = 0;
-        /* fall through */
     case 1:
         if (++cell->view.hits < KV_READ_VIEW_N)
             return 0;

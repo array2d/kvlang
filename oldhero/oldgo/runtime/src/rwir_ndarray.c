@@ -1,7 +1,5 @@
 #include "rwir_internal.h"
 
-/* ndarray 形状算子只认带形状段的 langtype。map 容器（langtype=`{keylt}·{valt}`）无形状段——
- * 成员数在 memindex（`p·`）而非容器值，用 ndarray·numel 取是范畴错误，直接报错逼用 kvspace·listlen。 */
 static int ndarray_shape_guard(kvlangFrame_t *f, const char *op,
                                const xv_head_t *h) {
     kvlangLangtype kx;

@@ -16,10 +16,10 @@ rwfunc run_steps(*int64 #limit) -> (*int64 #final) {
 	while (i < *limit) {
 		i + 1 -> i
 		i -> /crashtest/step
-		println("step", i)
+		_println("step", i)
 		noenv:'[int64]'[]char/utf32 = {}
 		a:'[int64]'[]char/utf32 = {"sleep", "0.2"}
-		networld/proc·exec(a, noenv) -> code:uint8
+		networld/proc·_exec(a, noenv) -> code:uint8
 	}
 	i -> *final
 }
@@ -27,5 +27,5 @@ rwfunc run_steps(*int64 #limit) -> (*int64 #final) {
 rwfunc test() -> () {
 	run_steps(5) -> i:int64
 	1 -> /crashtest/done
-	println("complete final=", i)
+	_println("complete final=", i)
 }

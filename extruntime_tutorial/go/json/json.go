@@ -591,7 +591,7 @@ var (
 
 func init() {
 	sep = cconst("KVSPACE_MEMBER_SEP")
-	runtimeSep = cconst("KVSPACE_RUNTIME_MEMBER_SEP")
+	runtimeSep = cconst("KVLANG_RUNTIME_MEMBER_SEP")
 	dirSuf = cconst("KVSPACE_DIR_INDEX_SUF")
 	kindMap = cconst("KVLANG_KIND_MAP")
 	kindInt64 = cconst("KVLANG_KIND_INT64")
@@ -599,8 +599,8 @@ func init() {
 	kindBool = cconst("KVLANG_KIND_BOOL")
 
 	myrwircaps = []op{
-		{"json" + sep + "to", []string{"*"}, []string{"*"}},
-		{"json" + sep + "from", []string{""}, []string{"*"}},
+		{"json" + sep + "_to", []string{"*"}, []string{"*"}},
+		{"json" + sep + "_from", []string{""}, []string{"*"}},
 	}
 }
 

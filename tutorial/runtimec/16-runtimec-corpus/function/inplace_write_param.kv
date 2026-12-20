@@ -8,5 +8,5 @@ rwfunc add_to(*int64 #d) -> (inplace *int64 #acc) {
 rwfunc test() -> () {
 	10 -> v:int64
 	add_to(5) -> v
-	println(v)
+	_println(v)
 }

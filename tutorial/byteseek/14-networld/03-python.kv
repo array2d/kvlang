@@ -4,12 +4,12 @@
 //   exit= 0
 rwfunc run_proc(*'[int64]'[]char/utf32 #args,
 		*'[int64]'[]char/utf32 #envs) -> (*uint8 #code) {
-	networld/proc·exec(*args, *envs) -> *code
+	networld/proc·_exec(*args, *envs) -> *code
 }
 
 rwfunc test() -> () {
 	noenv:'[int64]'[]char/utf32 = {}
 	args:'[int64]'[]char/utf32 = {"python3", "-c", "print('python', 2**10)"}
 	run_proc(args, noenv) -> code:uint8
-	println("exit=", code)
+	_println("exit=", code)
 }

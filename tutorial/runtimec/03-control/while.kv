@@ -45,11 +45,11 @@ rwfunc sum_odds(*int64 #n) -> (*int64 #total) {
 rwfunc test() -> () {
 
 	sum_to(10) -> a:int64
-	println("sum(1..10) =", a)
+	_println("sum(1..10) =", a)
 	b:int64 = first_div7(20)
-	println("first div7 in [1,20] =", b)
+	_println("first div7 in [1,20] =", b)
 	c:int64 = sum_odds(10)
-	println("sum odds(1..10) =", c)
+	_println("sum odds(1..10) =", c)
 	a + b -> ab:int64
 	/last_sum = ab + c
 }

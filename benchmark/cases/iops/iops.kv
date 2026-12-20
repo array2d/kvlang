@@ -12,12 +12,11 @@ rwfunc iops(*int64 #n) -> (*int64 #a) {
 }
 
 rwfunc test() -> () {
-	t0:time = time·now()
+	t0:int64 = time·_now()
 	iops(__SCALE__) -> ans:int64
-	t1:time = time·now()
-	println("iops a =", ans)
-	delta:time/duration = time·sub(t1, t0)
-	ns:int64 = time/duration·as_nanos(delta)
-	println("__bench_ns:", ns)
-	println("__bench_input: N=__SCALE__")
+	t1:int64 = time·_now()
+	_println("iops a =", ans)
+	ns:int64 = t1 - t0
+	_println("__bench_ns:", ns)
+	_println("__bench_input: N=__SCALE__")
 }

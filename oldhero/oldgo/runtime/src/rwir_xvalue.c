@@ -1,6 +1,5 @@
 #include "rwir_internal.h"
 
-/* Valid body byte length (`xh_len` clamped to available wire bytes). */
 static uint64_t xv_wire_body_len(const kvlangXvalue_t *v) {
     if (!v->bytes || v->length < KVSPACE_XVALUE_HEAD_LEN)
         return 0;
@@ -9,8 +8,6 @@ static uint64_t xv_wire_body_len(const kvlangXvalue_t *v) {
     return n < avail ? n : avail;
 }
 
-/* Compute row-major flat index, returning -1 on out-of-bounds. Checks both `kx->dims`
- * and `body_len` so untrusted/reinterpreted `dims` cannot read or write past `body`. */
 static int64_t flat_index(const kvlangLangtype *kx, const int64_t *idx,
                           int nidx, uint64_t body_len, int sz) {
     if (sz <= 0)
@@ -28,7 +25,6 @@ static int64_t flat_index(const kvlangLangtype *kx, const int64_t *idx,
     return (int64_t)flat;
 }
 
-/* base kind（kx.kind 为非 NUL 终止子串）拷成 NUL 终止串，取元素字节大小；空 kind → 0。 */
 static int xv_elem_size(const kvlangLangtype *kx) {
     if (!kx->kind || kx->kind_len <= 0)
         return 0;
@@ -39,10 +35,6 @@ static int xv_elem_size(const kvlangLangtype *kx) {
     return kvlangXvalueElemSize(kb);
 }
 
-/* 读参 ri 的 head：变量走 GetHead 只读前缀（不借 body，*key=malloc'd 键），字面量数组取整块
- * 视图解 head（*key=NULL，view 指向内联/arena 数据，无需释放）。
- * 下标操作数须是 compact 数组**值**本身：Ptr（ref=1）是寻址间接层，不是数组（见 spec [[ptr]]）。
- * 返回 0 成功、-1 空/不存在、-2 是 Ptr（下标须先 `*p` 解引用）。 */
 static int xv_read_head(kvlangFrame_t *f, const char *fr, int ri,
                         xv_head_t *h, char **key, kvlangXvalue_t *view) {
     kvlangXvalueZero(view);
@@ -72,8 +64,6 @@ static int xv_read_head(kvlangFrame_t *f, const char *fr, int ri,
     return 0;
 }
 
-/* 单读参 head：GetHead-only（变量）或原位视图（字面量），完毕只释放键。
- * 返回 0 并填 *h；空/不存在返回 -1（调用方给默认值）。 */
 int xv_head1(kvlangFrame_t *f, xv_head_t *h) {
     char *fr = kvlangKeytreeFrameRoot(f->pc);
     char *key;
@@ -84,7 +74,6 @@ int xv_head1(kvlangFrame_t *f, xv_head_t *h) {
     return rc;
 }
 
-/* Read integer indices `first..first+nidx-1` into `idx[]`, or raise `TypeError` and return -1. */
 static int xv_read_indices(kvlangFrame_t *f, const char *fr, int first,
                            int nidx, int64_t *idx) {
     for (int i = 0; i < nidx && i < X_MAX_NDIM; i++) {
@@ -514,7 +503,6 @@ int kvlangBuiltinXvReshape(kvlangFrame_t *f) {
     return rc;
 }
 
-/* xv·reinterpret(arr, langtype) -> a：body 字节原样，整个 langtype 换成传入的（kind+dims 一起），不做校验。 */
 int kvlangBuiltinXvReinterpret(kvlangFrame_t *f) {
     if (f->instruction->read_count < 2)
         return kvlangBuiltinSetError(
@@ -529,7 +517,6 @@ int kvlangBuiltinXvReinterpret(kvlangFrame_t *f) {
     kvlangLangtypeParse((const uint8_t *)ke, (int32_t)strlen(ke), &nkx);
     const uint8_t *body = xh_body_of(&in[0]);
     int32_t blen = xh_content_len_of(&in[0]);
-    /* 动态 "[]kind"（parse 得 ndim0 但带方括号）：按 body 字节数补出一维长度，与落盘数组表示一致。 */
     int32_t ndim = nkx.ndim;
     if (nkx.ndim == 0 && strchr(ke, '[')) {
         int32_t es = kvlangXvalueElemSize(nkx.kind);
@@ -544,7 +531,6 @@ int kvlangBuiltinXvReinterpret(kvlangFrame_t *f) {
     return rc;
 }
 
-/* xv·langtype(v) -> s：返回 v 的 head langtype 串（含 ref 前缀与 [dims]），作为字符串。 */
 int kvlangBuiltinXvLangtype(kvlangFrame_t *f) {
     if (f->instruction->write_count == 0)
         return kvlangBuiltinSetError(
@@ -559,7 +545,6 @@ int kvlangBuiltinXvLangtype(kvlangFrame_t *f) {
     return rc;
 }
 
-/* xv·bodylen(v) -> n：返回 v 的 body 字节数（int64）。 */
 int kvlangBuiltinXvBodyLen(kvlangFrame_t *f) {
     if (f->instruction->write_count == 0)
         return kvlangBuiltinSetError(
@@ -572,7 +557,6 @@ int kvlangBuiltinXvBodyLen(kvlangFrame_t *f) {
     return rc;
 }
 
-/* 写第 i 个写参槽并释放构造值（多输出用；不接受借用视图）。 */
 static void xv_write_slot(kvlangFrame_t *f, int i, kvlangXvalue_t *v) {
     char *owned = NULL;
     const char *fr = f->frame_root;
@@ -589,12 +573,6 @@ static void xv_write_slot(kvlangFrame_t *f, int i, kvlangXvalue_t *v) {
     free(owned);
 }
 
-/* xv·parselangtype(v) -> (kind[, ndim])：解析 v 的 langtype（三轴正交的第三轴）。
- *   kind —— 剥掉前导 [dims] 与 "def " 前缀后的基名：char / char/utf8 / float64 /
- *           rwfunc / rwir / langtype / stringkeymap / index …
- *   ndim —— 维数（可省：只绑一个写参时不出）
- * 用途：按类型给 KV 成员分类（如 def langtype = 形参槽、def rwir = 路由头），
- *       调用方不必对 langtype 串做字符串手术。 */
 int kvlangBuiltinXvParseLangtype(kvlangFrame_t *f) {
     if (f->instruction->write_count == 0)
         return kvlangBuiltinSetError(

@@ -5,7 +5,7 @@
 //   1
 //   5
 rwfunc length_of_longest(*[]char/utf32 #s) -> (*int64 #max_len) {
-	n:int64 = string·len(*s)
+	n:int64 = string·_len(*s)
 	last:'[]char/utf8'int64 = {}
 	*max_len = 0
 	left:int64 = 0
@@ -27,8 +27,8 @@ rwfunc length_of_longest(*[]char/utf32 #s) -> (*int64 #max_len) {
 
 rwfunc test() -> () {
 	r1:int64 = length_of_longest("abcabcbb")
-	println(r1)
-	println(length_of_longest("bbbbb"))
+	_println(r1)
+	_println(length_of_longest("bbbbb"))
 	r3:int64 = length_of_longest("abcde")
-	println(r3)
+	_println(r3)
 }

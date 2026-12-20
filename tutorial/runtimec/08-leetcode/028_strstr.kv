@@ -4,8 +4,8 @@
 //   2
 //   2
 rwfunc str_str(*[]char/utf32 #hay, *[]char/utf32 #needle) -> () {
-	string·len(*hay) -> nh:int64
-	nn:int64 = string·len(*needle)
+	string·_len(*hay) -> nh:int64
+	nn:int64 = string·_len(*needle)
 	i:int64 = 0
 	-1 -> ans:int64
 	limit:int64 = nh - nn
@@ -13,8 +13,8 @@ rwfunc str_str(*[]char/utf32 #hay, *[]char/utf32 #needle) -> () {
 		match:bool = true
 		0 -> j:int64
 		while (j < nn) {
-			hc:char/utf32 = string·char(*hay, i + j)
-			nc:char/utf32 = string·char(*needle, j)
+			hc:char/utf32 = string·_char(*hay, i + j)
+			nc:char/utf32 = string·_char(*needle, j)
 			hc == nc -> eq:bool
 
 			if (eq) {
@@ -32,7 +32,7 @@ rwfunc str_str(*[]char/utf32 #hay, *[]char/utf32 #needle) -> () {
 			i + 1 -> i
 		}
 	}
-	println(ans)
+	_println(ans)
 }
 
 rwfunc test() -> () {

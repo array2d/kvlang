@@ -17,8 +17,6 @@ static char *struct_field_type(kvspace_t *kv, const char *base,
     return type;
 }
 
-/* struct·new：克隆 /lib/Name 原型子树到写槽，覆盖给定字段（校验字段存在性+类型）。
- * in[0]=structref（"/lib/Name"），其后成对 (字段名, 值)。实例基值 kind=structref。 */
 int kvlangBuiltinStructNew(kvlangFrame_t *f) {
     kvlangXvalue_t in[64];
     int n = kvlangBuiltinReadInputs(f, in, 64);
@@ -75,8 +73,6 @@ int kvlangBuiltinStructNew(kvlangFrame_t *f) {
             kvlangLangtype vkx;
             kvlangLangtypeParse(xh_langtype_of(&cv),
                                 (int32_t)xh_langtype_len_of(&cv), &vkx);
-            // *T 指针字段：字段类型剥离前导 * 后与值的 langtype 比对，并校验值 ref=1；
-            // None 是合法空指针（见 [[ptr]]），不算类型不符。
             const char *fx = (ftype[0] == '*') ? ftype + 1 : ftype;
             bool type_ok =
                 coerced && (ftype[0]

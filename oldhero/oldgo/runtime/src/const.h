@@ -1,9 +1,6 @@
 #pragma once
 
-/* ── 字符串常量唯一定义处（对齐 kvspace-durable/src/const.rs）──────────
- * kind 常量 + 路径/成员分隔符。C 源码一律引用此处，禁止硬编码裸字符串。 */
 
-/* ── XValueHead kind ───────────────────────────────────────────────── */
 
 #define KVSPACE_KIND_NONE       "None"
 #define KVSPACE_KIND_BOOL       "bool"
@@ -34,14 +31,13 @@
 #define KVSPACE_KIND_TIME       "time"
 #define KVSPACE_KIND_DURATION   "duration"
 
-/* ── 路径/成员分隔符 ───────────────────────────────────────────────── */
 
 #define PATH_SEP           "/"
-#define MEMBER_SEP         "\xC2\xB7"   /* · U+00B7 中点号：成员分隔符，释放 '.' 供小数 key */
-#define MEMBER_SEP_LEN     2            /* MEMBER_SEP 的 UTF-8 字节数 */
+#define MEMBER_SEP         "\xC2\xB7"
+#define MEMBER_SEP_LEN     2
 #define INDEX_VALUE_SEP    "\n"
-#define RUNTIME_MEMBER_SEP "\xE2\x80\xA5"   /* ‥ U+2025 */
-#define EXT_INDEX_HEAD     "\xE2\x80\xA6"   /* … U+2026 */
+#define RUNTIME_MEMBER_SEP "\xE2\x80\xA5"
+#define EXT_INDEX_HEAD     "\xE2\x80\xA6"
 
 #define SYS_ROOT            "/sys"
 #define DEV_ROOT            "/dev"

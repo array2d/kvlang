@@ -9,7 +9,7 @@
 rwfunc remove_element() -> () {
 	a:[]int64 = [3, 2, 2, 3]
 	3 -> val:int64
-	n:int64 = compactarray·numel(a)
+	n:int64 = compactarray·_numel(a)
 	k:int64 = 0
 	0 -> i:int64
 	while (i < n) {
@@ -24,11 +24,11 @@ rwfunc remove_element() -> () {
 			i = i + 1
 		}
 	}
-	println("k =", k)
+	_println("k =", k)
 	0 -> j:int64
 	while (j < k) {
 		v:int64 = a[j]
-		println(v)
+		_println(v)
 		j = j + 1
 	}
 }

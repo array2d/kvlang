@@ -7,12 +7,12 @@
 //   hello from vthread
 //   done
 rwfunc greet() -> () {
-	println("hello from vthread")
+	_println("hello from vthread")
 }
 
 rwfunc test() -> () {
-	vthread·create("greet") -> vid:char/utf8
-	println("created")
-	vthread·run(vid)
-	println("done")
+	vthread·_create("greet") -> vid:char/utf8
+	_println("created")
+	vthread·_run(vid)
+	_println("done")
 }

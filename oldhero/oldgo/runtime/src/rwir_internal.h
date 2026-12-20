@@ -1,13 +1,10 @@
 #pragma once
 #include "runtime_internal.h"
 
-/* 读参 head 的原位视图：变量（GetHead）路径解出 head；字面量路径直接持 wire 指针。
- * 视图字段不拷 langtype、不校验——调用方按 langtype/body_offset/body_len 直取。
- * 内嵌的 head 只作变量路径 kvspaceGetHead 的输出缓冲，字面量路径不使用它。 */
 typedef struct {
-    kvspaceHead_t head; /* 变量路径的数据源（其 langtype 为 langtype 宿主） */
+    kvspaceHead_t head;
     const uint8_t *langtype;
-    int32_t langtype_len; /* langtype 字节数（不含 NUL），langtype 无 NUL 保证 */
+    int32_t langtype_len;
     int32_t body_offset;
     int32_t body_len;
 } xv_head_t;
@@ -18,7 +15,6 @@ static inline void xv_head_from_head(xv_head_t *o) {
     o->body_offset = o->head.body_offset;
     o->body_len = o->head.body_len;
 }
-/* 有界拷 head.langtype 成 NUL 终止串（langtype 本身无 NUL 保证）。 */
 static inline void xv_head_langtype_str(const xv_head_t *o, char *buf,
                                         size_t cap) {
     if (cap == 0)
@@ -31,7 +27,6 @@ static inline void xv_head_langtype_str(const xv_head_t *o, char *buf,
     memcpy(buf, o->langtype, (size_t)n);
     buf[n] = 0;
 }
-/* 字面量路径：langtype 取 v 的缓存（值 attr 区，GetHead 读），body 偏移恒 8。 */
 static inline void xv_head_from_value(xv_head_t *o, const kvlangXvalue_t *v) {
     o->langtype = (const uint8_t *)v->langtype;
     o->langtype_len = (int32_t)v->langtype_len;
@@ -39,15 +34,12 @@ static inline void xv_head_from_value(xv_head_t *o, const kvlangXvalue_t *v) {
     o->body_len = xh_content_len(v->bytes);
 }
 
-/* ── 跨模块共享 helper ─────────────────────────────────────────────
-   frame I/O 与 xvalue_at 定义在 rwir_func.c；容器 key/index helper 定义在 rwir_array.c / rwir_map.c。*/
 int kvlangBuiltinReadInputs(kvlangFrame_t *f, kvlangXvalue_t *out, int cap);
 int kvlangBuiltinReadInputsTyped(kvlangFrame_t *f, kvlangXvalue_t *out,
                                   int cap);
 void kvlangBuiltinFreeInputs(kvlangXvalue_t *in, int n);
 void kvlangBuiltinNextPc(kvlangFrame_t *f);
 int kvlangBuiltinWriteResult(kvlangFrame_t *f, const kvlangXvalue_t *result);
-/* A1 原型：layout 特化 opcode 的 int64/float64 族 handler。 */
 int kvlangBuiltinI64Add(kvlangFrame_t *f);
 int kvlangBuiltinI64Sub(kvlangFrame_t *f);
 int kvlangBuiltinI64Mul(kvlangFrame_t *f);
@@ -89,9 +81,7 @@ int kvlangBuiltinF64Le(kvlangFrame_t *f);
 int kvlangBuiltinF64Gt(kvlangFrame_t *f);
 int kvlangBuiltinF64Ge(kvlangFrame_t *f);
 
-/* 写结果槽并释放构造值（to-wire→write→free 的唯一入口）。 */
 int kvlangBuiltinEmitResult(kvlangFrame_t *f, kvlangXvalue_t *v);
-/* 标量结果：栈上写 wire + 直接写，不经过堆。 */
 int kvlangBuiltinEmitInt64(kvlangFrame_t *f, int64_t n);
 int kvlangBuiltinEmitFloat64(kvlangFrame_t *f, double d);
 int kvlangBuiltinEmitBool(kvlangFrame_t *f, bool b);
@@ -100,14 +90,10 @@ void kvlangXvalueElementAt(const kvlangXvalue_t *v, int i, kvlangXvalue_t *out);
 char *kvlangBuiltinScatterKey(const char *base, const int64_t *coords,
                               int ncoord);
 void kvlangBuiltinMapMarker(kvlangXvalue_t *out, const char *langtype);
-/* char 拼接（+ 与 string·concat 共用）：均须 char kind；wire 编码不同返 false（调用方 throw），相同则 out=拼接结果并保持该编码。 */
 bool kvlangBuiltinCharConcat(const kvlangXvalue_t *a, const kvlangXvalue_t *b,
                              kvlangXvalue_t *out);
 
-/* ── 各 lib 的 rwir handler 原型（表在 rwir_func.c 引用）────────────── */
-/* 单读参 head（定义在 rwir_xvalue.c，rwir_ndarray.c 复用） */
 int xv_head1(kvlangFrame_t *f, xv_head_t *h);
-/* 算术 / 位 / cast（rwir_int.c） */
 int compare_int(kvlangScalar_t a, kvlangScalar_t b);
 int kvlangBuiltinAdd(kvlangFrame_t *f), kvlangBuiltinSub(kvlangFrame_t *f),
     kvlangBuiltinMul(kvlangFrame_t *f), kvlangBuiltinDiv(kvlangFrame_t *f),
@@ -126,7 +112,6 @@ int kvlangBuiltinAdd(kvlangFrame_t *f), kvlangBuiltinSub(kvlangFrame_t *f),
     kvlangBuiltinCastUint64(kvlangFrame_t *f), kvlangBuiltinCastFloat32(kvlangFrame_t *f),
     kvlangBuiltinCastFloat64(kvlangFrame_t *f), kvlangBuiltinCastCharUtf32(kvlangFrame_t *f),
     kvlangBuiltinCastCharUtf8(kvlangFrame_t *f), kvlangBuiltinCastCharAscii(kvlangFrame_t *f);
-/* 比较 / 逻辑（rwir_bool.c） */
 int kvlangBuiltinEq(kvlangFrame_t *f), kvlangBuiltinNeq(kvlangFrame_t *f),
     kvlangBuiltinLt(kvlangFrame_t *f), kvlangBuiltinGt(kvlangFrame_t *f),
     kvlangBuiltinLe(kvlangFrame_t *f), kvlangBuiltinGe(kvlangFrame_t *f),
@@ -198,8 +183,6 @@ int kvlangBuiltinArray(kvlangFrame_t *f),
     kvlangBuiltinVthreadSleep(kvlangFrame_t *f),
     kvlangBuiltinVthreadSetStatus(kvlangFrame_t *f);
 
-/* Phase 2：整数族同型特化的 kind 列表（X-macro，handler 与能力表同源）。
- * 参数：函数名 token、langtype 字面量、宽度、是否无符号。 */
 #define KVLANG_INT_BASE_KINDS(X)                                               \
     X(Int8, "int8", 1, 0, KVLANG_LT_INT8)                                                      \
     X(Int16, "int16", 2, 0, KVLANG_LT_INT16)                                                    \
@@ -246,7 +229,6 @@ KVLANG_INT_BASE_KINDS(DECL_INT_BASE)
 KVLANG_INT_SIGNED_KINDS(DECL_INT_SIGNED)
 KVLANG_INT_U64_KINDS(DECL_INT_U64)
 
-/* Phase 2 浮点：float32 同型特化（float64 族沿用 A1）。 */
 #define KVLANG_FLOAT32_KINDS(X) X(Float32, "float32", 4)
 
 #define DECL_F32_BASE(ktok, kstr, w)                                           \

@@ -5,7 +5,7 @@
 //   [ 3 , 4 ]
 rwfunc search_range() -> () {
 	[5, 7, 7, 8, 8, 10] -> a:[]int64
-	n:int64 = compactarray·numel(a)
+	n:int64 = compactarray·_numel(a)
 	target:int64 = 8
 	// find left
 	0 -> lo:int64
@@ -43,7 +43,7 @@ rwfunc search_range() -> () {
 			lo2 = mid2 + 1
 		}
 	}
-	println("[", left, ",", right, "]")
+	_println("[", left, ",", right, "]")
 }
 
 rwfunc test() -> () {

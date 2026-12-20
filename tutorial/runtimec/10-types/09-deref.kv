@@ -9,12 +9,12 @@ rwfunc test() -> () {
 	42 -> x:int64
 	&x -> p:*int64
 	*p -> q:int64
-	println("q=", q)
+	_println("q=", q)
 	100 -> *p
-	println("x=", x)
+	_println("x=", x)
 	list:[]int64 = [11, 22, 33]
 	&list -> lp:*[]int64
 	*lp -> lv:[]int64
 	lv[0] -> e:int64
-	println("e=", e)
+	_println("e=", e)
 }

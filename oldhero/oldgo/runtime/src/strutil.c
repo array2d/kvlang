@@ -40,8 +40,6 @@ static void key_append_int(char *buf, size_t cap, size_t *off, int v) {
         buf[(*off)++] = tmp[--n];
 }
 
-/* 热路径专用：只接受 %s / %d / %.*s（当前所有调用点即此三类）。
- * 其它格式直接 abort，避免静默产出错误的 key；冷路径用 kvlangStringFormat。 */
 size_t kvlangKeyFormat(char *buf, size_t cap, const char *fmt, ...) {
     if (!buf || cap == 0)
         kvlangDie("key format: empty buffer");

@@ -10,7 +10,7 @@
 //   0
 rwfunc plus_one() -> () {
 	a:[]int64 = [1, 2, 3]
-	n:int64 = compactarray·numel(a)
+	n:int64 = compactarray·_numel(a)
 	n - 1 -> i:int64
 	carry:int64 = 1
 	while (i >= 0) {
@@ -34,14 +34,14 @@ rwfunc plus_one() -> () {
 	j:int64 = 0
 	while (j < n) {
 		a[j] -> v:int64
-		println(v)
+		_println(v)
 		j:int64 = j + 1
 	}
 }
 
 rwfunc plus_one_nines() -> () {
 	a:[]int64 = [9, 9, 9]
-	compactarray·numel(a) -> n:int64
+	compactarray·_numel(a) -> n:int64
 	i:int64 = n - 1
 	carry:int64 = 1
 	while (i >= 0) {
@@ -63,7 +63,7 @@ rwfunc plus_one_nines() -> () {
 	j:int64 = 0
 	while (j < n) {
 		v:int64 = a[j]
-		println(v)
+		_println(v)
 		j + 1 -> j
 	}
 }

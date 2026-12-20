@@ -1,12 +1,9 @@
-/* b1b：读取 /vthread/<vid>/‥pc 的 xvalue body view 并打印字段，供 shell 断言。 */
 #include <kvspace/kvspace.h>
 #include <kvspace/xvalue_head.h>
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>
 
-/* shrink：把 ‥pc 重写为 langtype 基类型不符的槽（模拟 owned 后不合规），
- * 用于验证 runtime 回退仍能正确写 PC。langtype 写进值内 attr 区（#571）。 */
 static int shrink(void *h, const char *key) {
     uint8_t *val = NULL;
     uint32_t vlen = 0;
@@ -28,9 +25,6 @@ static int shrink(void *h, const char *key) {
     if (a >= sizeof saved)
         return 1;
     memcpy(saved, val + KVSPACE_XVALUE_HEAD_LEN, (size_t)a);
-    /* ‥pc 是系统键（末段含 ‥）：契约不写 langtype——但本测试要模拟
-       「langtype 基类型不符」槽，特此把 langtype 写进值 attr 区验证
-       runtime 回退（#571 单 key 写，无 attr key）。 */
     if (kvspaceWriteNewPlace(h, key, KVSPACE_REF_INLINE,
                              KVSPACE_STORETYPE_SLACK, (uint32_t)a, 1024,
                              lt, &body, err, sizeof err) != 0 ||

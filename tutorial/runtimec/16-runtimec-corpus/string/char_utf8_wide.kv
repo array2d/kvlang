@@ -6,10 +6,10 @@
 //   中文
 rwfunc test() -> () {
 	x:[]char/utf32 = "hi"
-	a:char/utf32 = string·char(x, 0)
-	println(a)
+	a:char/utf32 = string·_char(x, 0)
+	_println(a)
 
 	y:[]char/utf32 = "中文"
-	b:char/utf32 = string·slice(y, 0, 2)
-	println(b)
+	b:char/utf32 = string·_slice(y, 0, 2)
+	_println(b)
 }

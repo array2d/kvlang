@@ -25,8 +25,6 @@ char *kvlangKeytreeStack(const char *root) {
     return r;
 }
 
-/* 栈缓冲版：把 root（去尾 /）拷进 buf 并补 '/'，返回写入长度（含尾 /）；cap 不足返回 0。
- * 读参热路径复用调用方缓冲，免每操作一次 malloc。 */
 size_t kvlangKeytreeStackBuffer(const char *root, char *buf, size_t cap) {
     size_t n = strlen(root);
     while (n > 0 && root[n - 1] == '/') n--;
@@ -47,8 +45,6 @@ char *kvlangKeytreeFrameRoot(const char *pc) {
     return r;
 }
 
-/* 栈缓冲版：帧根（末个 "/[" 之前）拷进 buf 并 NUL 终止，返回长度（不含 NUL）。
- * 无 "/[" 或 cap 不足返回 0（buf 内容不可用），调用方回退 kvlangKeytreeFrameRoot。 */
 size_t kvlangKeytreeFrameRootBuffer(const char *pc, char *buf, size_t cap) {
     const char *last = NULL;
     for (const char *p = pc; (p = strstr(p, "/[")) != NULL; p += 2) last = p;
@@ -78,7 +74,6 @@ char *kvlangKeytreeFrameAt(const char *vtid, int depth) {
 }
 
 int kvlangKeytreeFrameNum(const char *path) {
-    /* 免分配：/vthread/<vtid>/[d][/...] —— 直接定位 vtid 后的帧坐标，不构造前缀串。 */
     const size_t rl = sizeof(VTHREAD_ROOT) - 1;
     if (strncmp(path, VTHREAD_ROOT PATH_SEP, rl + 1) != 0)
         kvlangDie("FrameNum: not a vthread path: %s", path);
@@ -102,7 +97,6 @@ int kvlangKeytreeFrameNum(const char *path) {
     if (ep == buf || *ep != 0 || n < 1) kvlangDie("FrameNum: invalid frame number %s in %s", buf, path);
     const char *after = end + 1;
     if (after[0] == 0 || (after[0] == '/' && after[1] == 0)) {
-        /* frame root */
     } else if (after[0] == '/' && after[1] == '[') {
         const char *tail = after + 1;
         if (strchr(tail, '/')) kvlangDie("FrameNum: nested path after [d]: %s", path);

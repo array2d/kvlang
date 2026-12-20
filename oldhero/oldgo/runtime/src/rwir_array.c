@@ -1,6 +1,5 @@
 #include "rwir_internal.h"
 
-/* ── 数组打包 / 散 key 辅助 ──────────────────────────────────────── */
 
 static void pack_typed_array(const char *kind, const kvlangXvalue_t *elems,
                              int n, kvlangXvalue_t *out) {
@@ -21,7 +20,6 @@ static void pack_typed_array(const char *kind, const kvlangXvalue_t *elems,
 }
 
 static int separated_len(kvspace_t *kv, const char *base) {
-    /* 一次 ListLen 取代逐 key GetOne 探测（数组元素为 base·[i]）。 */
     char *dir = kvlangKeytreeMember(base, "");
     int count = 0;
     if (kvlangKvspaceListLen(kv, dir, false, false, &count) != 0)
@@ -33,8 +31,6 @@ static int separated_len(kvspace_t *kv, const char *base) {
 static int64_t separated_next(kvspace_t *kv, const char *base) {
     char *dir = kvlangKeytreeMember(base, "");
     int count = 0;
-    /* memindex 的坐标段按 cmp_coord 升序（spec 07），故末元素即最大坐标：
-     * next = max_index + 1。两次后端调用，且天然覆盖用户直写 [100] 造成的洞。 */
     if (kvlangKvspaceListLen(kv, dir, false, false, &count) == 0 && count > 0) {
         char *last = NULL;
         if (kvlangKvspaceListAt(kv, dir, false, false, count - 1, &last) == 0 &&
@@ -84,7 +80,6 @@ static int clear_members(kvlangFrame_t *f, const char *base) {
     char err[256];
     int rc = 0;
     if (count > 0) {
-        /* 一次多键 Del 取代 N 次逐键删除（成员均为标量，无子树）。 */
         char **keys = malloc(sizeof *keys * (size_t)count);
         for (int i = 0; i < count; i++) {
             keys[i] = kvlangStringFormat("%s%s", prefix, names[i]);
@@ -104,7 +99,6 @@ static int clear_members(kvlangFrame_t *f, const char *base) {
     return rc;
 }
 
-/* 坐标段 key：base·[s0,s1,...]。1 维即 base·[s0]。 */
 char *kvlangBuiltinScatterKey(const char *base, const int64_t *coords,
                               int ncoord) {
     char buf[KV_KEY_MAX];
@@ -131,7 +125,6 @@ static int ensure_scattered(kvlangFrame_t *f, const char *base, const char *fall
     kvlangXvalue_t arr;
     kvlangXvalueZero(&arr);
     kvlangKvspaceGetOne(f->kvspace, base, &arr);
-    /* base 即将被 marker 覆盖；shm 的读是 mmap 视图，写会使其失效，先显式 copy。 */
     kvlangXvalueCopy(&arr);
     bool missing = kvlangXvalueNone(&arr);
     const char *kind = missing ? fallback_kind : kvlangXvalueKind(&arr);
@@ -221,8 +214,6 @@ int kvlangBuiltinArray(kvlangFrame_t *f) {
     return 0;
 }
 
-/* array·fill(langtype[, value]) -> a：按 langtype 的定长维度一次成型 compact 数组，
- * 每元素填 value（缺省全零）。用于大数组初始化，无需逐元素赋值。 */
 int kvlangBuiltinArrayFill(kvlangFrame_t *f) {
     if (f->instruction->write_count == 0)
         return kvlangBuiltinSetError(
@@ -283,7 +274,6 @@ int kvlangBuiltinArrayFill(kvlangFrame_t *f) {
     return rc;
 }
 
-/* ── array· 系列 ────────────────────────────────────────────────── */
 
 int kvlangBuiltinScatter(kvlangFrame_t *f) {
     if (f->instruction->write_count == 0)
@@ -356,8 +346,6 @@ int kvlangBuiltinCompact(kvlangFrame_t *f) {
     if (f->instruction->read_count == 0 || f->instruction->write_count == 0)
         return kvlangBuiltinSetError(
             f, "TypeError: array.compact requires read and write params");
-    /* 源必须是散 key 形态（map 标记）。已经是 compact 值（数组/字符串）就没有目录
-     * 可打包：显式拒绝，不静默空转。 */
     kvlangXvalue_t sin[1];
     int sn = kvlangBuiltinReadInputs(f, sin, 1);
     if (sn >= 1 && !kvlangXvalueNone(&sin[0]) &&
@@ -375,7 +363,6 @@ int kvlangBuiltinCompact(kvlangFrame_t *f) {
             f, "TypeError: array.compact requires a scattered array variable");
     char *fr = kvlangKeytreeFrameRoot(f->pc);
     char *src = kvlangBuiltinResolveWriteSlot(f->kvspace, fr, src_name);
-    /* ListLen 给出元素数，逐元素读；省掉结尾那一次“再探一个空槽”的后端调用。 */
     char *cdir = kvlangKeytreeMember(src, "");
     int ccnt = 0;
     kvlangKvspaceListLen(f->kvspace, cdir, false, false, &ccnt);
@@ -460,7 +447,7 @@ int kvlangBuiltinAppend(kvlangFrame_t *f) {
     }
     int64_t c[1] = {separated_next(f->kvspace, base)};
     char *k = kvlangBuiltinScatterKey(base, c, 1);
-    kvlangKvPair_t p = {k, ev}; /* nr >= 2 已由上面拦下，ReadInputs(cap=2) 必返 2 */
+    kvlangKvPair_t p = {k, ev};
     char err[256];
     rc = kvlangKvspaceSet(f->kvspace, &p, 1, err, sizeof err);
     free(k);
@@ -472,7 +459,6 @@ int kvlangBuiltinAppend(kvlangFrame_t *f) {
     return rc == 0 ? 0 : kvlangBuiltinSetError(f, "%s", err);
 }
 
-/* 一维坐标段 "[i]" 解析；非该形式（多维/非坐标）返回 -1。 */
 static int64_t coord_of_name(const char *name) {
     if (!name || name[0] != '[')
         return -1;
@@ -517,8 +503,6 @@ int kvlangBuiltinSlice(kvlangFrame_t *f) {
         if (kvlangKvspaceListLen(f->kvspace, dir, false, false, &al) != 0)
             al = 0;
         if (al > 0) {
-            /* 末元素坐标 == al-1 ⇒ dense（坐标连续），可按坐标切片；
-             * 否则带洞，需枚举名字走元素序列路径。 */
             char *last = NULL;
             if (kvlangKvspaceListAt(f->kvspace, dir, false, false, al - 1,
                                     &last) == 0 &&
@@ -548,8 +532,6 @@ int kvlangBuiltinSlice(kvlangFrame_t *f) {
     }
     char err[256];
     if (rank_path) {
-        /* 带洞数组：洞不是元素。按 memindex 排序后的元素序列取 [lo,hi)，
-         * 写连续坐标 [0,hi-lo)；源中坐标 >= hi-lo 的旧元素删除。 */
         int cut = al;
         for (int r = 0; r < al; r++) {
             int64_t c = coord_of_name(names[r]);

@@ -8,22 +8,22 @@
 rwfunc map_reduce(*'[int64]'int64 #nums) -> (*int64 #count, *int64 #total) {
 	0 -> *count
 	*total = 0
-	kvspace·listlen(*nums) -> n:int64
+	kvspace·_listlen(*nums) -> n:int64
 	0 -> i:int64
 	while (i < n) {
-		kvspace·listat(*nums, i) -> k:int64
+		kvspace·_listat(*nums, i) -> k:int64
 		(*nums)·*k -> nv:int64
 		rem:int64 = nv % 2
 		rem == 1 -> is_odd:bool
 
 		if (is_odd) {
-			println("  keep:", nv)
+			_println("  keep:", nv)
 			sq:int64 = nv × nv
 			sq_m:int64 = nv × nv
 			*total = *total + sq
 			*count + 1 -> *count
 		} else {
-			println("  skip:", nv)
+			_println("  skip:", nv)
 		}
 		i = i + 1
 	}
@@ -42,7 +42,7 @@ rwfunc test() -> () {
 	nums·8 = 8
 	nums·9 = 10
 	map_reduce(nums) -> (count:int64, total:int64)
-	println("odd squares count:", count)
-	println("sum of squares:", total)
+	_println("odd squares count:", count)
+	_println("sum of squares:", total)
 	/last_sum = total
 }

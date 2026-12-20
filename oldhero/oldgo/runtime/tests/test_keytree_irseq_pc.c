@@ -1,7 +1,3 @@
-/* P1b4-a3：跳转目标 PC 的栈缓冲格式化。
- * 重点覆盖 frame_root 尾部 '/'：helper 与 jump_to 的 cursor prefix 必须先剥掉，
- * 否则顺序推进会出现 `//`。 */
-
 #include "runtime_internal.h"
 #include <stdio.h>
 #include <string.h>
@@ -31,10 +27,8 @@ int main(void) {
     expect("//", 1, "/[1,0]");
     expect("/a", 2147483647, "/a/[2147483647,0]");
 
-    /* cap 不足：返回 0，不越界写。 */
     char small[8];
     CHECK(kvlangKeytreeIrseqPcBuffer("/abcdef", 12, small, sizeof small) == 0);
-    /* 非法参数：返回 0。 */
     CHECK(kvlangKeytreeIrseqPcBuffer(NULL, 1, small, sizeof small) == 0);
     CHECK(kvlangKeytreeIrseqPcBuffer("/a", -1, small, sizeof small) == 0);
 

@@ -36,7 +36,7 @@ rwfunc test() -> () {
 	&v·1 -> rv:*'[int64]'/lib/TNode
 
 	same(rt, rt) -> r1:int64
-	if (r1 == 1) { println("true") } else { println("false") }
+	if (r1 == 1) { _println("true") } else { _println("false") }
 	same(rt, rv) -> r2:int64
-	if (r2 == 1) { println("true") } else { println("false") }
+	if (r2 == 1) { _println("true") } else { _println("false") }
 }

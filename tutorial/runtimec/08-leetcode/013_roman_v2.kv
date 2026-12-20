@@ -3,11 +3,11 @@
 // 期望输出:
 //   58
 rwfunc roman_to_int(*[]char/utf32 #s) -> () {
-	string·len(*s) -> n:int64
+	string·_len(*s) -> n:int64
 	result:int64 = 0
 	i:int64 = 0
 	while (i < n) {
-		string·char(*s, i) -> c:char/utf32
+		string·_char(*s, i) -> c:char/utf32
 		is_I:bool = c == "I"
 		is_V:bool = c == "V"
 		c == "X" -> is_X:bool
@@ -21,7 +21,7 @@ rwfunc roman_to_int(*[]char/utf32 #s) -> () {
 			ni < n -> has_next:bool
 
 			if (has_next) {
-				nc:char/utf32 = string·char(*s, ni)
+				nc:char/utf32 = string·_char(*s, ni)
 				iv:bool = nc == "V"
 				nc == "X" -> ix:bool
 
@@ -66,7 +66,7 @@ rwfunc roman_to_int(*[]char/utf32 #s) -> () {
 		result = result + val
 		i = i + 1
 	}
-	println(result)
+	_println(result)
 }
 
 rwfunc test() -> () {

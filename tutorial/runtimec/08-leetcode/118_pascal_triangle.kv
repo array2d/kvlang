@@ -22,11 +22,11 @@ rwfunc generate(*int64 #num_rows) -> () {
 	// store prev row in dict
 	/tmp/pt:'[int64]'int64 = {}
 	1 -> "/tmp/pt"·*0
-	println(1)
+	_println(1)
 	if (*num_rows == 1) { }
 	r:int64 = 1
 	while (r < *num_rows) {
-		println(1)
+		_println(1)
 		1 -> "/tmp/cur"·*0
 		i:int64 = 1
 		while (i < r) {
@@ -34,11 +34,11 @@ rwfunc generate(*int64 #num_rows) -> () {
 			"/tmp/pt"·*im1 -> a:char/utf32
 			"/tmp/pt"·*i -> b:char/utf32
 			v:[]char/utf32 = a + b
-			println(v)
+			_println(v)
 			v -> "/tmp/cur"·*i
 			i + 1 -> i
 		}
-		println(1)
+		_println(1)
 		1 -> "/tmp/cur"·*r
 		// copy cur to pt
 		k:int64 = 0

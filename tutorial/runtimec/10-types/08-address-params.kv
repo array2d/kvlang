@@ -14,9 +14,9 @@ rwfunc own() -> (*int64 #t) {
 rwfunc test() -> () {
     3 -> v:int64
     inc(v) -> r:int64
-    println("inc r=", r, " v=", v)
+    _println("inc r=", r, " v=", v)
     bump() -> v
-    println("bump v=", v)
+    _println("bump v=", v)
     own() -> v
-    println("own v=", v)
+    _println("own v=", v)
 }

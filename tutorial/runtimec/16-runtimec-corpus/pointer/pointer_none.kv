@@ -7,9 +7,9 @@
 //   7
 rwfunc test() -> () {
 	p:*int64 = None
-	println(p == None)
+	_println(p == None)
 	x:int64 = 7
 	&x -> p
-	println(p != None)
-	println(*p)
+	_println(p != None)
+	_println(*p)
 }

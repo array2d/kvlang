@@ -25,59 +25,59 @@
 rwfunc test() -> () {
 	// 算术 — 同类型 int64
 	5 + 3 -> a:int64
-	println(a)
+	_println(a)
 	7 - 2 - 2 -> b:int64
-	println(b)
+	_println(b)
 	// 算术 — 混合 int+float（float 提升）
 	7.5 ÷ 3 -> c:float64
 	7.5 ÷ 3 -> c_m:float64
-	println(c_m)
-	println(c)
+	_println(c_m)
+	_println(c)
 	7 % 3 -> d:int64
-	println(d)
+	_println(d)
 
 	// 位运算 — 仅整数
 	5 & 3 -> e:int64
-	println(e)
-	neg(2) -> f:int64
-	println(f)
+	_println(e)
+	_neg(2) -> f:int64
+	_println(f)
 	3 | 4 -> g:int64
-	println(g)
+	_println(g)
 
 	// 比较 — 同类型
 	5 > 3 -> h:bool
-	println(h)
+	_println(h)
 	3 > 5 -> i:bool
-	println(i)
+	_println(i)
 	// 比较 — C 式 double 提升
 	3 == 3.0 -> j:bool
-	println(j)
+	_println(j)
 
 	// 数学函数 — 仅数字
-	sqrt(64.0) -> k:float64
+	_sqrt(64.0) -> k:float64
 	√(64.0) -> k_m:float64
-	println(k_m)
-	println(k)
-	abs(-3) -> l:int64
-	println(l)
-	pow(2, 3) -> m:float64
-	println(m)
-	log(exp(1.0)) -> n:float64
-	println(n)
+	_println(k_m)
+	_println(k)
+	_abs(-3) -> l:int64
+	_println(l)
+	_pow(2, 3) -> m:float64
+	_println(m)
+	_log(_exp(1.0)) -> n:float64
+	_println(n)
 
 	// min/max — 全数字（max 嵌套 fold）
-	max(max(1, 3), 2) -> o:int64
-	println(o)
+	_max(_max(1, 3), 2) -> o:int64
+	_println(o)
 
 	// 字符串拼接
 	"a" + "bc" -> p:[]char/utf32
-	println(p)
+	_println(p)
 
 	// 字符串比较（C 语义）
-	string·cmp("a", "b") -> q:int64
-	println(q)
+	string·_cmp("a", "b") -> q:int64
+	_println(q)
 
 	// bool 显式比较
 	true == true -> r:bool
-	println(r)
+	_println(r)
 }

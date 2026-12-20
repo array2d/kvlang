@@ -5,7 +5,7 @@
 //   4
 rwfunc search() -> () {
 	a:[]int64 = [4, 5, 6, 7, 0, 1, 2]
-	n:int64 = compactarray·numel(a)
+	n:int64 = compactarray·_numel(a)
 	0 -> target:int64
 	lo:int64 = 0
 	hi:int64 = n - 1
@@ -50,7 +50,7 @@ rwfunc search() -> () {
 			}
 		}
 	}
-	println(result)
+	_println(result)
 }
 
 rwfunc test() -> () {

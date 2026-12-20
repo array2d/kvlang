@@ -37,12 +37,12 @@ rwfunc print_seq_len(*int64 #seq_len) -> () {
 		"/tmp/s"·*i1 -> val:char/utf32
 		k:int64 = 0
 		while (k < cnt) {
-			print(val)
+			_print(val)
 			k + 1 -> k
 		}
 		i + 2 -> i
 	}
-	println()
+	_println()
 }
 
 rwfunc copy_from_s2_to_s(*int64 #s2_len) -> () {

@@ -32,7 +32,7 @@ rwfunc mk(*int64 #a, *int64 #b) -> (*P #r) {
 	*b -> (*r)·y
 }
 rwfunc mk2(*int64 #a) -> (*P #s, *P #t) {
-	println("mk2 runs")
+	_println("mk2 runs")
 	*a -> (*s)·x
 	*a + 10 -> (*t)·x
 }
@@ -44,19 +44,19 @@ rwfunc test() -> () {
 	t·1·val -> a
 	t·*k·val -> b
 	t·1·left·val -> c
-	println("chain=", a, b, c)
+	_println("chain=", a, b, c)
 	&t·1 -> root
 	i1 = isnone(root)
 	v1 = rootval(root)
 	i2 = isnone(None)
-	println("isnone=", i1, v1, i2)
+	_println("isnone=", i1, v1, i2)
 	dd = depth(root)
-	println("depth=", dd)
+	_println("depth=", dd)
 	r0:P = {}
 	mk(1, 2) -> r0
-	println("mk=", r0·x, r0·y)
+	_println("mk=", r0·x, r0·y)
 	s0:P = {}
 	t0:P = {}
 	mk2(5) -> (s0, t0)
-	println("mk2=", s0·x, t0·x)
+	_println("mk2=", s0·x, t0·x)
 }

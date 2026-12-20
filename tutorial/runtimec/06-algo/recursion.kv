@@ -26,9 +26,9 @@ rwfunc factorial(*int64 #n) -> (*int64 #r) {
 
 rwfunc test() -> () {
 	fib(10) -> (f:int64, _)
-	println("fib(10) =", f)
+	_println("fib(10) =", f)
 	factorial(10) -> ans:int64
-	println("fact(10) =", ans)
+	_println("fact(10) =", ans)
 	/last_fib = f
 	/last_fact = ans
 }

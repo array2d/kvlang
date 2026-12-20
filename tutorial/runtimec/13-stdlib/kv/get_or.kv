@@ -8,11 +8,11 @@ rwfunc test() -> () {
 	if (v1 == None) {
 		"default_val" -> v1
 	}
-	println("get_or missing:", v1)
+	_println("get_or missing:", v1)
 	"world" -> /exists_key
 	v2:[]char/utf32 = /exists_key
 	if (v2 == None) {
 		"default_val" -> v2
 	}
-	println("get_or existing:", v2)
+	_println("get_or existing:", v2)
 }

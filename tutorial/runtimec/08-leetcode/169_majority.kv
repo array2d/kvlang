@@ -5,7 +5,7 @@
 //   3
 rwfunc majority() -> () {
 	a:[]int64 = [3, 2, 3]
-	compactarray·numel(a) -> n:int64
+	compactarray·_numel(a) -> n:int64
 	candidate:int64 = a[0]
 	count:int64 = 1
 	1 -> i:int64
@@ -28,7 +28,7 @@ rwfunc majority() -> () {
 
 		i = i + 1
 	}
-	println(candidate)
+	_println(candidate)
 }
 
 rwfunc test() -> () {

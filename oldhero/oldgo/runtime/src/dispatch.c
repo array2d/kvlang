@@ -235,7 +235,6 @@ static void parts_push(parts_t *p, char *s) {
     p->length += strlen(s);
 }
 
-/* 拼接后释放所有片段；sep 仅用于分隔。 */
 static char *parts_join(parts_t *p, const char *sep) {
     size_t sl = strlen(sep);
     size_t total = p->length + (p->count > 1 ? (p->count - 1) * sl : 0);
@@ -260,7 +259,7 @@ static char *parts_join(parts_t *p, const char *sep) {
 }
 
 static char *json_escape_dup(const char *s) {
-    size_t n = 2; /* quotes */
+    size_t n = 2;
     for (const char *p = s ? s : ""; *p; p++) {
         unsigned char c = (unsigned char)*p;
         n += (c == '"' || c == '\\' || c == '\n' || c == '\r' || c == '\t')
@@ -611,7 +610,6 @@ int kvlangDispatchDelegate(kvspace_t *kv, const char *vtid, const char *pc, kvla
     kvlangXvalueZero(&got);
     kvlangKvspaceWatch(kv, status_key, &want, (uint64_t)timeout_for(kv, backend), &got);
     kvlangXvalueFree(&want);
-    /* got 是后端借用视图，不 free。 */
 
     char *st = get_char(kv, status_key);
     if (!st || strcmp(st, "done") != 0) {

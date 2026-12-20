@@ -18,7 +18,7 @@ rwfunc test() -> () {
 	"/tmp/adk"·*j -> a1:char/utf32
 	j = 2
 	/tmp/adk·*j -> a2:int64
-	println("a0=", a0, "a1=", a1, "a2=", a2)
+	_println("a0=", a0, "a1=", a1, "a2=", a2)
 	/tmp/adb:'int64'int64 = {}
 	k:int64 = 1
 	while (k < 3) {
@@ -27,10 +27,10 @@ rwfunc test() -> () {
 	}
 	/tmp/adb·1 -> b1:int64
 	/tmp/adb·2 -> b2:int64
-	println("b1=", b1, "b2=", b2)
+	_println("b1=", b1, "b2=", b2)
 	/tmp/ads:'[]char/utf32'int64 = {}
 	name:[]char/utf32 = "x"
 	5 -> /tmp/ads·*name
 	/tmp/ads·x -> s:int64
-	println("s=", s)
+	_println("s=", s)
 }

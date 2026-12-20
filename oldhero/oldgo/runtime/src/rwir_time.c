@@ -1,5 +1,3 @@
-// rwir_time —— time·* / time/duration·* 时间与时长 rwir
-
 #include "rwir_internal.h"
 #include <time.h>
 

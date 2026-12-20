@@ -10,9 +10,9 @@ rwfunc build() -> (*'[]char/utf8'int64 #m) {
 rwfunc test() -> () {
 	build() -> r:'[]char/utf8'int64
 	r·*"n" -> n:int64
-	println("n =", n)
+	_println("n =", n)
 	r·*"x" -> x:int64
-	println("x =", x)
+	_println("x =", x)
 	r·*"none" == None -> miss:bool
-	println("miss =", miss)
+	_println("miss =", miss)
 }

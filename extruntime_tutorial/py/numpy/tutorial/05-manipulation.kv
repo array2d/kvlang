@@ -11,17 +11,17 @@ lib demo {
 	rwfunc main() -> () {
 		numpy.arange(6) -> r
 		numpy.reshape(r, [2, 3]) -> m
-		numpy.print("m:", m)
+		numpy._print("m:", m)
 		numpy.transpose(m) -> t
-		numpy.print("transpose:", t)
+		numpy._print("transpose:", t)
 		numpy.ravel(t) -> f
-		numpy.print("ravel:", f)
+		numpy._print("ravel:", f)
 		a:[]int64 = [1, 2, 3]
 		b:[]int64 = [4, 5, 6]
 		numpy.concatenate(a, b) -> c
-		numpy.print("concatenate:", c)
+		numpy._print("concatenate:", c)
 		numpy.stack(a, b) -> s
-		numpy.print("stack:", s)
+		numpy._print("stack:", s)
 	}
 }
 demo.main()

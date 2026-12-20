@@ -12,13 +12,10 @@ unsigned long kvCNarrow, kvCCompare;
 #define CNT_CMP() do {} while (0)
 #endif
 
-/* ── 类型 helper ─────────────────────────────────────────────── */
 
-/* ── 类型 helper：全经 langtype id + 标量 0copy 视图，热路径零 strcmp、每值只解 head 一次 ── */
 
 static const kvlangScalar_t SCALAR_NONE = { KVLANG_LT_NONE, NULL, 0 };
 
-/* 两操作数结果整型 id（对齐旧 wider_int_kind：同号取宽者，异号升一档有符号）。 */
 static int wider_int_id(int a, int b) {
     int aw = kvlangLangtypeIntWidth(a), bw = kvlangLangtypeIntWidth(b);
     bool au = kvlangLangtypeIsUint(a), bu = kvlangLangtypeIsUint(b);
@@ -56,7 +53,6 @@ static void narrow_int(int a, int b, int64_t v, uint8_t *buf, size_t cap,
     const char *kind = kvlangLangtypeKind(k);
     out->length = kvlangScalarToWire(kind, raw, len, buf, cap);
     out->bytes = buf;
-    /* Keep `langtype` cache synchronized with wire attr (`out` may be uninitialized). */
     kvlangXvalueSetLangtype(out, kind, (uint32_t)strlen(kind));
 }
 
@@ -81,7 +77,6 @@ static void narrow_float(int a, int b, double v, uint8_t *buf, size_t cap,
     kvlangXvalueSetLangtype(out, kind, (uint32_t)strlen(kind));
 }
 
-/* Result is unsigned iff both operands are unsigned (see `wider_int_id`). */
 static bool int_result_unsigned(int a, int b) {
     return kvlangLangtypeIsUint(a) && kvlangLangtypeIsUint(b);
 }
@@ -90,7 +85,6 @@ static const char *xv_kind_or_none(const kvlangXvalue_t *v) {
     return (!v || kvlangXvalueNone(v)) ? "None" : kvlangXvalueKind(v);
 }
 
-/* Unary negation (`-x` / `neg`): wrap signed ints, negate floats, and reject unsigned/other kinds. */
 static int emit_neg(kvlangFrame_t *f, const kvlangXvalue_t *in,
                     kvlangScalar_t sa) {
     if (!kvlangLangtypeIsNum(sa.kind_id))
@@ -108,8 +102,6 @@ static int emit_neg(kvlangFrame_t *f, const kvlangXvalue_t *in,
     return kvlangBuiltinWriteResult(f, &r);
 }
 
-/* Compare in the promoted integer kind (matching arithmetic promotion): unsigned iff both are
- * unsigned, else signed (`uint64 >= 2^63` wraps as `int64`, keeping `==`, `min`, and `max` consistent). */
 int compare_int(kvlangScalar_t a, kvlangScalar_t b) {
     CNT_CMP();
     if (int_result_unsigned(a.kind_id, b.kind_id)) {
@@ -120,9 +112,7 @@ int compare_int(kvlangScalar_t a, kvlangScalar_t b) {
     return ai < bi ? -1 : ai > bi ? 1 : 0;
 }
 
-/* ── 算术算子 ─────────────────────────────────────────────── */
 
-/* ── 数值算子 ─────────────────────────────────────────────────────── */
 
 int kvlangBuiltinAdd(kvlangFrame_t *f) {
     kvlangXvalue_t in[2]; int n = kvlangBuiltinReadInputs(f, in, 2);
@@ -140,7 +130,7 @@ int kvlangBuiltinAdd(kvlangFrame_t *f) {
             narrow_int(a.kind_id, b.kind_id, kvi_add(kvlangScalarI64(a), kvlangScalarI64(b)), sbuf, sizeof sbuf, &r);
         else
             narrow_float(a.kind_id, b.kind_id, kvlangScalarF64(a) + kvlangScalarF64(b), sbuf, sizeof sbuf, &r);
-        rc = kvlangBuiltinWriteResult(f, &r); /* 栈上 wire，不 free */
+        rc = kvlangBuiltinWriteResult(f, &r);
     } else rc = kvlangBuiltinSetError(f, "TypeError: expected numeric, got %s",
                                       n == 0 ? "None" : (!kvlangLangtypeIsNum(a.kind_id) ? xv_kind_or_none(&in[0]) : (n >= 2 ? xv_kind_or_none(&in[1]) : "None")));
     kvlangBuiltinFreeInputs(in, n);
@@ -153,7 +143,7 @@ int kvlangBuiltinSub(kvlangFrame_t *f) {
     uint8_t sbuf[64];
     int rc;
     if (n == 1) {
-        rc = emit_neg(f, &in[0], a); /* unary minus per operand kind */
+        rc = emit_neg(f, &in[0], a);
     } else if (n >= 2 && kvlangLangtypeIsInt(a.kind_id) && kvlangLangtypeIsInt(b.kind_id)) {
         kvlangXvalue_t r;
         narrow_int(a.kind_id, b.kind_id, kvi_sub(kvlangScalarI64(a), kvlangScalarI64(b)), sbuf, sizeof sbuf, &r);
@@ -234,7 +224,6 @@ int kvlangBuiltinMod(kvlangFrame_t *f) {
     return rc;
 }
 
-/* ── 位运算 ───────────────────────────────────────────────── */
 
 static int kvlangBuiltinBit(kvlangFrame_t *f, int op) {
     kvlangXvalue_t in[2]; int n = kvlangBuiltinReadInputs(f, in, 2);
@@ -245,7 +234,6 @@ static int kvlangBuiltinBit(kvlangFrame_t *f, int op) {
         kvlangBuiltinFreeInputs(in, n); return -1;
     }
     int64_t a = kvlangScalarI64(sa), b = kvlangScalarI64(sb);
-    /* Right-shift signedness follows the left operand; shift count masks with `& 63`. */
     int64_t v = op == 0 ? a & b : op == 1 ? a | b : op == 2 ? a ^ b
               : op == 3 ? kvi_shl(a, b)
                         : kvi_shr(a, b, kvlangLangtypeIsUint(sa.kind_id));
@@ -262,7 +250,6 @@ int kvlangBuiltinBitxor(kvlangFrame_t *f) { return kvlangBuiltinBit(f, 2); }
 int kvlangBuiltinShl(kvlangFrame_t *f) { return kvlangBuiltinBit(f, 3); }
 int kvlangBuiltinShr(kvlangFrame_t *f) { return kvlangBuiltinBit(f, 4); }
 
-/* math */
 static int kvlangBuiltinMathUnary(kvlangFrame_t *f, int op) {
     kvlangXvalue_t in[2]; int n = kvlangBuiltinReadInputs(f, in, 2);
     kvlangScalar_t sa = kvlangXvalueScalar(&in[0]);
@@ -278,7 +265,7 @@ static int kvlangBuiltinMathUnary(kvlangFrame_t *f, int op) {
         else rc = kvlangBuiltinEmitFloat64(f, log(x));
         break;
     case 3: rc = emit_neg(f, &in[0], sa); break;
-    case 4: { kvlangXvalue_t r; /* `abs` is identity on unsigned kinds */
+    case 4: { kvlangXvalue_t r;
         if (kvlangLangtypeIsFloat(sa.kind_id)) narrow_float(sa.kind_id, sa.kind_id, fabs(x), sbuf, sizeof sbuf, &r);
         else if (kvlangLangtypeIsUint(sa.kind_id)) narrow_int(sa.kind_id, sa.kind_id, (int64_t)kvlangScalarU64(sa), sbuf, sizeof sbuf, &r);
         else narrow_int(sa.kind_id, sa.kind_id, kvi_abs(kvlangScalarI64(sa)), sbuf, sizeof sbuf, &r);
@@ -327,9 +314,7 @@ static int kvlangBuiltinMaxMin(kvlangFrame_t *f, bool is_max) {
 int kvlangBuiltinMax(kvlangFrame_t *f) { return kvlangBuiltinMaxMin(f, true); }
 int kvlangBuiltinMin(kvlangFrame_t *f) { return kvlangBuiltinMaxMin(f, false); }
 
-/* ── cast ─────────────────────────────────────────────────── */
 
-/* cast */
 __attribute__((visibility("hidden"))) int
 kvlangScalarCast(int target_id, kvlangScalar_t s, uint8_t *buf, size_t cap,
                  kvlangXvalue_t *out) {

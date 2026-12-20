@@ -8,16 +8,16 @@ lib math {
 	/lib/math·Tau = 6.283185307179586
 
 	rwfunc clamp(*int64 #x, *int64 #lo, *int64 #hi) -> (*int64 #r) {
-		*r = max(*lo, min(*x, *hi))
+		*r = _max(*lo, _min(*x, *hi))
 	}
 
 	rwfunc fclamp(*float64 #x, *float64 #lo, *float64 #hi) -> (*float64 #r) {
-		*r = max(*lo, min(*x, *hi))
+		*r = _max(*lo, _min(*x, *hi))
 	}
 
 	rwfunc gcd(*int64 #a, *int64 #b) -> (*int64 #r) {
-		x:int64 = abs(*a)
-		y:int64 = abs(*b)
+		x:int64 = _abs(*a)
+		y:int64 = _abs(*b)
 		while (y != 0) {
 			t:int64 = x % y
 			x = y
@@ -31,7 +31,7 @@ lib math {
 			*r = 0
 		} else {
 			g:int64 = math·gcd(*a, *b)
-			*r = abs(*a ÷ g × *b)
+			*r = _abs(*a ÷ g × *b)
 		}
 	}
 
@@ -48,7 +48,7 @@ lib math {
 		if (*n <= 0) {
 			*r = 0
 		} else {
-			*r = int64(sqrt(float64(*n)))
+			*r = int64(_sqrt(float64(*n)))
 			while ((*r + 1) × (*r + 1) <= *n) {
 				*r = *r + 1
 			}

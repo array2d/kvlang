@@ -4,7 +4,7 @@
 //   [ 0 , 1 ]
 //   [-1, -1]
 rwfunc two_sum(*[]int64 #nums, *int64 #target) -> () {
-	n:int64 = compactarray·numel(*nums)
+	n:int64 = compactarray·_numel(*nums)
 	found:int64 = 0
 	0 -> i:int64
 	while (i < n) {
@@ -21,7 +21,7 @@ rwfunc two_sum(*[]int64 #nums, *int64 #target) -> () {
 				hit:bool = s == *target
 
 				if (hit) {
-					println("[", i, ",", j, "]")
+					_println("[", i, ",", j, "]")
 					found = 1
 					n -> i
 					j = n
@@ -35,7 +35,7 @@ rwfunc two_sum(*[]int64 #nums, *int64 #target) -> () {
 	nf:bool = found == 0
 
 	if (nf) {
-		println("[-1, -1]")
+		_println("[-1, -1]")
 	}
 }
 

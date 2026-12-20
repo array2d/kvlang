@@ -18,7 +18,7 @@ rwfunc test() -> () {
 	42 -> x:int64
 	&x -> p:*int64
 	*p -> q:int64
-	println(q)
+	_println(q)
 	100 -> *p
-	println(x)
+	_println(x)
 }
