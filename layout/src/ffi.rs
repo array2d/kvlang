@@ -360,11 +360,6 @@ pub fn xvalue_to_wire(
     let h = kv.handle();
     let ck = CString::new(key).expect("no NUL in key");
     let lt = langtype_cstr(langtype);
-    if (kind.is_empty() || kind == "None") && raw.is_empty() {
-        return call_ctor("NewBufferArray", key, |_, _| unsafe {
-            kvlangXvalueNewBufferArray(h, ck.as_ptr(), std::ptr::null(), 0, lt.as_ptr())
-        });
-    }
     if kind == "char" || kind.starts_with("char/") {
         return call_ctor("NewBufferArray", key, |_, _| unsafe {
             kvlangXvalueNewBufferArray(
@@ -449,15 +444,6 @@ pub fn new_char_byte(kv: &mut Kv, key: &str, bytes: &[u8], langtype: &str) -> Re
     let lt = langtype_cstr(langtype);
     call_ctor("NewChar", key, |_, _| unsafe {
         kvlangXvalueNewChar(h, ck.as_ptr(), bytes.as_ptr(), bytes.len() as u32, lt.as_ptr())
-    })
-}
-
-pub fn new_none(kv: &mut Kv, key: &str) -> Result<(), String> {
-    let h = kv.handle();
-    let ck = CString::new(key).expect("no NUL in key");
-    let lt = langtype_cstr("");
-    call_ctor("NewBufferArray", key, |_, _| unsafe {
-        kvlangXvalueNewBufferArray(h, ck.as_ptr(), std::ptr::null(), 0, lt.as_ptr())
     })
 }
 

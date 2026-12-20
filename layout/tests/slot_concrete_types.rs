@@ -107,3 +107,25 @@ fn narrowing_never_invents_a_kind_outside_the_union() {
     );
     assert!(!ty.contains("int64"), "不得把并集外的 int64 写上去：{ty:?}");
 }
+
+#[test]
+fn none_preserves_the_pointer_type_and_leaves_missing_values_untyped() {
+    let (_pointer_directory, mut pointers) = compile(
+        "pointer_none",
+        include_str!("../../tutorial/runtimec/16-runtimec-corpus/pointer/pointer_none.kv"),
+    );
+    let listing = kvlanglayout::printlib(&mut pointers, "/lib/test");
+    assert!(listing.contains("p:*int64 = None"));
+    assert!(listing.contains("_neq(p, None)"));
+    for slot in ["[1,-1]", "[2,-2]", "[6,-2]"] {
+        let key = format!("/lib/test/.text/{slot}");
+        assert_eq!(pointers.langtype_of(&key), "*int64");
+        assert!(kvkind::body(&pointers.get_one(&key)).is_empty());
+    }
+
+    let (_dictionary_directory, mut dictionary) = compile(
+        "dictionary_none",
+        include_str!("../../tutorial/runtimec/05-dict/literal.kv"),
+    );
+    assert_eq!(dictionary.get_one("/lib/test/.text/[10,-2]"), [0; 16]);
+}

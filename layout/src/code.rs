@@ -1037,7 +1037,9 @@ fn read_insts(kv: &mut Kv, dir: &str) -> Vec<RawInst> {
 
 fn operand_from_wire(data: &[u8], lt: &str) -> Operand {
     let k = kvkind::kind(data, lt);
-    if matches!(k.as_str(), "rwkernel" | "rwfunc" | "def rwkernel") {
+    if kvkind::body(data).is_empty() && (lt.is_empty() || kvkind::is_ptr(data, lt)) {
+        Operand::Lit("None".to_string())
+    } else if matches!(k.as_str(), "rwkernel" | "rwfunc" | "def rwkernel") {
         Operand::Ref(kvkind::rwkernel_sig(data))
     } else if kvkind::is_ptr(data, lt) {
         Operand::Str(kvkind::ptr_target(data))
@@ -1961,34 +1963,17 @@ fn write_linear_inst(
         "_goto" | "_branch" => return Err(format!("{opcode}: bad arity {}", reads.len())),
         _ => {}
     }
-    let none_index = reads.iter().position(|operand| operand == "None");
-    if let Some(index) = none_index {
-        if matches!(opcode.as_str(), "_eq" | "_neq") {
-            let other = reads
-                .get(if index == 0 { 1 } else { 0 })
-                .ok_or_else(|| format!("{opcode}: None 比较缺少另一侧操作数"))?;
-            let other_type = read_slot_type(
-                other,
-                param_langtype,
-                source_langtypes,
-                declared,
-                declared_source,
-                type_sets,
-                structs,
-                stable,
-            );
-            if other_type.is_empty() {
-                return Err(format!(
-                    "{opcode}: 无法判定空引用比较的类型——另一侧 `{other}` 没有具体类型"
-                ));
-            }
-            if !lower::is_none_comparable(&other_type) {
-                return Err(format!(
-                    "{opcode}: 无法与 None 比较——另一侧 `{other}` 的类型 `{other_type}` 不在判空能力面内"
-                ));
-            }
-        }
-    }
+    let input_type = |name: &str| {
+        read_slot_type(
+            name, param_langtype, source_langtypes, declared, declared_source, type_sets, structs, stable,
+        )
+    };
+    let output_type = |index: usize| {
+        write_slot_type(
+            s, index, &s.writes[index], param_langtype, source_langtypes, declared, declared_source,
+            type_sets, structs, stable,
+        )
+    };
 
     let target_char = if s.writes.len() == 1
         && !s.write_types.is_empty()
@@ -2012,63 +1997,36 @@ fn write_linear_inst(
             ffi::xvalue_to_wire(kv, &key, &kind, &raw, 1, &kind)?;
             continue;
         }
-        if Some(j) == none_index {
-            let other_index = if j == 0 { 1 } else { 0 };
-            let other_type = reads
-                .get(other_index)
-                .map(|other| {
-                    read_slot_type(
-                        other,
-                        param_langtype,
-                        source_langtypes,
-                        declared,
-                        declared_source,
-                        type_sets,
-                        structs,
-                        stable,
-                    )
-                })
-                .unwrap_or_default();
-            let slot_type = if lower::is_none_comparable(&other_type)
-                && (other_type.starts_with('*') || other_type.starts_with('/'))
-            {
-                other_type
-            } else {
-                String::new()
+        let key = format!("{text_dir}[{n},-{}]", j + 1);
+        if r == "None" {
+            let ty = match opcode.as_str() {
+                "_copy" if s.writes.len() == 1 => output_type(0),
+                "_eq" | "_neq" => {
+                    let other = reads
+                        .get(if j == 0 { 1 } else { 0 })
+                        .ok_or_else(|| format!("{opcode}: None 比较缺少另一侧操作数"))?;
+                    let ty = input_type(other);
+                    if ty.is_empty() {
+                        return Err(format!("{opcode}: 无法判定空引用比较的类型——另一侧 `{other}` 没有具体类型"));
+                    }
+                    if !lower::is_none_comparable(&ty) {
+                        return Err(format!("{opcode}: 无法与 None 比较——另一侧 `{other}` 的类型 `{ty}` 不在判空能力面内"));
+                    }
+                    ty
+                }
+                _ => String::new(),
             };
-            let key = format!("{text_dir}[{n},-{}]", j + 1);
-            ffi::new_none(kv, &key)?;
-            let _ = slot_type;
+            let reference = if ty.starts_with(['*', '/']) { &ty[..] } else { "" };
+            ffi::xvalue_to_wire(kv, &key, reference, &[], 0, reference)?;
             continue;
         }
-        let ty = read_slot_type(
-            r,
-            param_langtype,
-            source_langtypes,
-            declared,
-            declared_source,
-            type_sets,
-            structs,
-            stable,
-        );
-        let key = format!("{text_dir}[{n},-{}]", j + 1);
+        let ty = input_type(r);
         typed_slot_value(kv, &key, rv, &ty, target_char)?;
     }
     for (j, w) in s.writes.iter().enumerate() {
         let orig = w.as_str();
         let wv = param_slot(params, orig);
-        let ty = write_slot_type(
-            s,
-            j,
-            orig,
-            param_langtype,
-            source_langtypes,
-            declared,
-            declared_source,
-            type_sets,
-            structs,
-            stable,
-        );
+        let ty = output_type(j);
         let key = format!("{text_dir}[{n},{}]", j + 1);
         typed_slot_value(kv, &key, wv, &ty, "")?;
     }
@@ -2149,10 +2107,6 @@ fn slot_value(
     val: &str,
     target_char: &str,
 ) -> Result<String, String> {
-    if val == "None" {
-        ffi::new_none(kv, key)?;
-        return Ok(String::new());
-    }
     if !is_literal(val) {
         kvkind::new_rwkernel(kv, key, 0, 0, val)?;
         return Ok(kvkind::KIND_RWKERNEL.to_string());
