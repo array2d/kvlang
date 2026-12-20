@@ -137,7 +137,7 @@ def CommitScheduleConsistent (S : Executor → StepStarts) (starts : StepStarts)
     vmkv / vmbin / JIT 的提交点一致。
 
     **边界（显式未完成项）**：本定理只证「已知三个执行体拿到同一份 `starts` 时，
-    它们的提交点一致」。`binrwircompiler` 是否真的对三个执行体产出同一份 `starts`
+    它们的提交点一致」。`binircompiler` 是否真的对三个执行体产出同一份 `starts`
     **不在本骨架内**，也没有被证明。论文与报告不得把这条读成「三执行体同步已经证完」；
     它只是一个条件定理，前提 `CommitScheduleConsistent` 必须由 compiler 的实现/测试提供。 -/
 theorem commit_schedule_consistency (S : Executor → StepStarts) (starts : StepStarts)

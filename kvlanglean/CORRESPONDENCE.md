@@ -15,13 +15,13 @@
 | `applyWrites` | 把写集应用到 kvspace | 写到的 key 取新值，没写到的保留旧值。 |
 | `PartialLe` | 崩溃时已落库的子写集 | `w'` 的每个写都在完整写集 `w` 里且值相同。 |
 | `AtomicCommit` | 非 inplace 指令的效果原子 | **不再当公理**：由 `atomic_commit_of_disjoint` 从读写不相交 + 效果只依赖读集 + 效果只写写集推出。 |
-| `Instr.reads` / `Instr.writes` | BinRWIR 指令的读参 / 写参 | 对应 `instruction.read_arguments` / `write_arguments`。 |
+| `Instr.reads` / `Instr.writes` | BinIR 指令的读参 / 写参 | 对应 `instruction.read_arguments` / `write_arguments`。 |
 | `Instr.inplace` | `inplace` 修饰符（设计稿 §2.3） | 本模型把它当输入布尔量；layout 的三条深度校验不在本批证明范围内。 |
 | `Instr.effect` | 指令的值计算与待写值 | 抽象为 `Store → Writes`；本模型不证明值计算本身。 |
 | `State.data` | kvspace 持久数据面 | 双栈里的 kv 栈。 |
 | `State.pc` | `‥pc`（`[stackid,s0]`，`[2]int32`） | 抽象为「下一条待执行指令」的 `Nat` 下标；映射见第二节。 |
 | `State.status` | `‥status`（`init/running/wait/paused/error`） | 词表与 spec 一致。 |
-| `step` | 执行一条 BinRWIR 指令并提交 | 提交效果、PC 前进一格、status 不变。 |
+| `step` | 执行一条 BinIR 指令并提交 | 提交效果、PC 前进一格、status 不变。 |
 | `runFuel` / `run` | 解释器执行循环 | `runFuel` 的燃料是显式的有界调度；`run` 给足 `p.length + 1`。 |
 | `pause` / `resume` | `‥status = paused` → 进程退出 → 新进程恢复 | `pause` 只改 status；`resume` 只把 status 改回 `running`。 |
 | `interrupted` | SIGKILL 落在指令 c 的中间 | PC 未前进，指令只落库子写集 `partialWrites`。 |
@@ -63,7 +63,7 @@
 
 - **wire 编解码与地址计算**：属 P1；本模型只把 `Value` 当不透明字节串，不证明 head/body/attr 布局。
 - **`AtomicCommit` 的来源**：已由 `atomic_commit_of_disjoint` 证出，不再是前提。它的三条输入是：读集与写集不相交（非 inplace 定义）、`ReadsDetermined`（效果只由读集决定）、`EffectWritesOnly`（效果只写写集）。后两条是指令语义的抽象，不证。单 key 原子由 P1 给出。
-- **写集的 map 抽象**：`Instr.effect` 抽象为 `Store → Writes`（key 到新值的部分映射），而不是有序写列表。真实 BinRWIR 的写参是有限集合；map 抽象丢弃了写顺序，但恢复性质只依赖「每个 key 的最终值」，所以不影响 P2a/P2b。
+- **写集的 map 抽象**：`Instr.effect` 抽象为 `Store → Writes`（key 到新值的部分映射），而不是有序写列表。真实 BinIR 的写参是有限集合；map 抽象丢弃了写顺序，但恢复性质只依赖「每个 key 的最终值」，所以不影响 P2a/P2b。
 - **inplace 的 layout 静态校验**：设计稿 §2.3 的三条（读过、写过、同一指令既读又写）不在本批；模型只消费 `Instr.inplace` 布尔量。
 - **依赖图的构造**：`prev` 是输入；layout 如何生成它（coding3 的工作）不在本批。
 - **status 与执行的关系**：模型里 `runFuel` 不读 status，因此暂停只影响控制面。实现必须保证执行循环不在指令内部依据 status 改变数据路径；这是实现约束，不是本模型的定理。
@@ -75,7 +75,7 @@
 
 | 名称 | 含义 | 将来怎么消掉 |
 |---|---|---|
-| `ReadsDetermined i` | 指令效果只由读集决定：`∀ s₁ s₂, (∀ k ∈ i.reads, s₁ k = s₂ k) → i.effect s₁ = i.effect s₂`。 | 建模 BinRWIR 的值计算与读参取数语义，从指令结构证明 `effect` 只读 `i.reads`；需要把 Value 的算子语义形式化（P1 只管线格式，不含算子）。在完成前，它是重放确定性证明的输入。 |
+| `ReadsDetermined i` | 指令效果只由读集决定：`∀ s₁ s₂, (∀ k ∈ i.reads, s₁ k = s₂ k) → i.effect s₁ = i.effect s₂`。 | 建模 BinIR 的值计算与读参取数语义，从指令结构证明 `effect` 只读 `i.reads`；需要把 Value 的算子语义形式化（P1 只管线格式，不含算子）。在完成前，它是重放确定性证明的输入。 |
 | `EffectWritesOnly i` | 指令效果写到的 key 必在 `i.writes` 里：`∀ s k v, i.effect s k = some v → k ∈ i.writes`。 | 建模写参形状：让 `effect` 由 `writes` 与值计算结构性生成，而不是任意函数；这样 key 属于 `writes` 是构造性质，不需要假设。 |
 
 与这两条相邻、但不属于「定理假设」的建模选择：
@@ -122,7 +122,7 @@ lake build
 |---|---|---|
 | T1 `fusion_refines_sequence` | **本轮不证**（sorry） | 缺一条索引引理，把 `runFuel` 的 pc 步进与 `List.foldl` 按序应用对齐；当前模型没有「pc 偏移 = 列表下标」的桥。等 coding5 的 K 扫描数据、步定义改成「周期块」后再补。 |
 | T2 `block_replay_atomic_of_closed` | **本轮不证**（sorry） | 缺：对 `instrs` 的归纳；逐指令调用 `atomic_commit_of_disjoint`（依赖 §4.1 的 `ReadsDetermined` / `EffectWritesOnly`）；从 C1* 推后向读恢复；从 C2 推未写 key 不变；`Reachable` 完备性。同样等「周期块」步定义。 |
-| T3 `commit_schedule_consistency` | 已证（0 axiom） | **边界（显式未完成项）**：只证「给定同一份 `starts`，vmkv/vmbin/JIT 提交点一致」；`binrwircompiler` 是否对三执行体产出同一份 `starts` 不在骨架内，论文不得读成「三执行体同步已证完」。 |
+| T3 `commit_schedule_consistency` | 已证（0 axiom） | **边界（显式未完成项）**：只证「给定同一份 `starts`，vmkv/vmbin/JIT 提交点一致」；`binircompiler` 是否对三执行体产出同一份 `starts` 不在骨架内，论文不得读成「三执行体同步已证完」。 |
 
 C1 = `BlockNonInplace`；C1* = `LaterWriteRecovered`；C1'（保守近似）= `NoFutureRead`；C2 = `ExternalReadsStable`；C3 = `CommitOrdered`。C2/C3 目前是前提谓词：C3 的 `effectsBeforeCommit` / `alignedAtomicPcWrite` 在模型里是 `True` 占位，需在 runtime/编译器模型里细化。
 
