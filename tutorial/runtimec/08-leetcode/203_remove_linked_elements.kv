@@ -14,7 +14,7 @@ struct Node {
 rwfunc remove(*Node #head, *int64 #val) -> () {
 	head -> p:*/lib/Node
 	while (p != None) {
-		v:int64 = (*p)·val
+		v:int64 = (*p)/val
 		v == *val -> skip:bool
 
 		if (skip) {
@@ -22,7 +22,7 @@ rwfunc remove(*Node #head, *int64 #val) -> () {
 			_println(v)
 		}
 
-		p = (*p)·next
+		p = (*p)/next
 	}
 }
 

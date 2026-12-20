@@ -27,11 +27,11 @@ rwfunc nq(*int64 #cols, *int64 #d1, *int64 #d2, *int64 #all) -> (*int64 #cnt) {
 }
 
 rwfunc test() -> () {
-	t0:int64 = time·_now()
+	t0:int64 = time/_now()
 	1 << __SCALE__ -> sh:int64
 	sh - 1 -> all:int64
 	nq(0, 0, 0, all) -> ans:int64
-	t1:int64 = time·_now()
+	t1:int64 = time/_now()
 	_println("queens =", ans)
 	ns:int64 = t1 - t0
 	_println("__bench_ns:", ns)

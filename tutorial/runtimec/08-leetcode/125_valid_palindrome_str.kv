@@ -4,13 +4,13 @@
 //   1
 //   0
 rwfunc is_pal(*[]char/utf32 #s) -> () {
-	n:int64 = string·_len(*s)
+	n:int64 = string/_len(*s)
 	0 -> l:int64
 	r:int64 = n - 1
 	ok:int64 = 1
 	while (l < r) {
-		string·_char(*s, l) -> lc:char/utf32
-		rc:char/utf32 = string·_char(*s, r)
+		string/_char(*s, l) -> lc:char/utf32
+		rc:char/utf32 = string/_char(*s, r)
 		match:bool = lc == rc
 
 		if (match) {

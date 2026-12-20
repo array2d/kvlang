@@ -14,21 +14,21 @@ struct Node {
 rwfunc dedup() -> (**Node #head) {
 	cur:*/lib/Node = *head
 	while (cur != None) {
-		(*cur)·next -> nxt:*/lib/Node
+		(*cur)/next -> nxt:*/lib/Node
 		advance:bool = true
 
 		if (nxt != None) {
-			(*cur)·val -> v:int64
-			(*nxt)·val -> nv:int64
+			(*cur)/val -> v:int64
+			(*nxt)/val -> nv:int64
 
 			if (nv == v) {
-				(*nxt)·next -> nn:*/lib/Node
-				nn -> (*cur)·next
+				(*nxt)/next -> nn:*/lib/Node
+				nn -> (*cur)/next
 				false -> advance
 			}
 		}
 		if (advance) {
-			(*cur)·next -> cur
+			(*cur)/next -> cur
 		}
 	}
 }
@@ -36,9 +36,9 @@ rwfunc dedup() -> (**Node #head) {
 rwfunc show(**Node #head) -> () {
 	p:*/lib/Node = *head
 	while (p != None) {
-		(*p)·val -> v:int64
+		(*p)/val -> v:int64
 		_println(v)
-		(*p)·next -> p
+		(*p)/next -> p
 	}
 }
 

@@ -101,7 +101,7 @@ kvlang 那份再打印一行 `__bench_input: <规模>`（算法输入，与语�
 runner 用正则取这两行，其余 stdout 为功能输出，用于**校验四语言输出逐字节一致**
 （`valid` 列）——不一致说明某实现逻辑跑偏，该行数据不可信。
 
-- kvlang：`time·now` / `time·sub` / `time/duration·as_nanos`
+- kvlang：`time/now` / `time/sub` / `time/duration/as_nanos`
 - Python：`time.perf_counter_ns()`
 - Rust：`std::time::Instant`
 - C：`clock_gettime(CLOCK_MONOTONIC)`

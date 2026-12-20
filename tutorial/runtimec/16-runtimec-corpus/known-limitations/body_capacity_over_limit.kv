@@ -2,7 +2,7 @@
 //
 // ── 这条要测什么 ──────────────────────────────────────────────────────
 //
-// `compactarray·new` 的 body 打包缓冲上限是 8192 字节（`CONTAINER_NEW_BODY_CAPACITY`，
+// `compactarray/new` 的 body 打包缓冲上限是 8192 字节（`CONTAINER_NEW_BODY_CAPACITY`，
 // 见 `vmbin/handlers/container.c` 定义处）。**恰好 1024 个 int64 必须成功**
 // （已由 `array/body_capacity_exact.kv` 钉住），**1025 个必须报 `0x4301`**
 // （`RUNTIMEC_CONTAINER_DIAG_NEW_BODY_EXCEEDS_BUFFER`），不截断、不降级。
@@ -35,7 +35,7 @@
 //   // 期望运行期失败: 0x4301
 //   rwfunc test() -> () {
 //       vals = [<1025 个 int64>]
-//       println(compactarray·numel(vals))
+//       println(compactarray/numel(vals))
 //   }
 //
 // 下面保留一份**不可执行**的占位（1025 个元素的字面量太长，不在此重复），

@@ -5,12 +5,12 @@
 rwfunc test() -> () {
 	__SCALE__ -> n:int64
 	h:'[int64]'int64 = {}
-	t0:int64 = time·_now()
+	t0:int64 = time/_now()
 	0 -> i:int64
 	while (i < n) {
 		i × 2654435761 -> k0:int64
 		k0 % 100003 -> key:int64
-		i -> h·*key
+		i -> h/{key}
 		i + 1 -> i
 	}
 	0 -> sum:int64
@@ -19,15 +19,15 @@ rwfunc test() -> () {
 	while (i < n) {
 		i × 2654435761 -> k0:int64
 		k0 % 100003 -> key:int64
-		h·*key != None -> ex:bool
+		h/{key} != None -> ex:bool
 		if (ex) {
 			hits + 1 -> hits
-			h·*key -> v:int64
+			h/{key} -> v:int64
 			sum + v -> sum
 		}
 		i + 1 -> i
 	}
-	t1:int64 = time·_now()
+	t1:int64 = time/_now()
 	_println("hash: hits =", hits, "sum =", sum)
 	ns:int64 = t1 - t0
 	_println("__bench_ns:", ns)

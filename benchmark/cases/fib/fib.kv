@@ -15,9 +15,9 @@ rwfunc fib(*int64 #n) -> (*int64 #r) {
 }
 
 rwfunc test() -> () {
-	t0:int64 = time·_now()
+	t0:int64 = time/_now()
 	fib(__SCALE__) -> ans:int64
-	t1:int64 = time·_now()
+	t1:int64 = time/_now()
 	_println("fib =", ans)
 	ns:int64 = t1 - t0
 	_println("__bench_ns:", ns)

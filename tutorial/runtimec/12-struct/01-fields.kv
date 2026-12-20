@@ -12,9 +12,9 @@ struct User {
 
 rwfunc test() -> () {
 	u:User = {name="alice" age=30 active=true}
-	u·name, u·age, u·active -> n:[]char/utf32, a:int64, ac:bool
+	u/name, u/age, u/active -> n:[]char/utf32, a:int64, ac:bool
 	_println(n, a, ac)
 	d:User = {}
-	d·name, d·age, d·active -> dn:[]char/utf32, da:int64, dac:bool
+	d/name, d/age, d/active -> dn:[]char/utf32, da:int64, dac:bool
 	_println(dn, da, dac)
 }

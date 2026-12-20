@@ -9,7 +9,7 @@
 rwfunc run_capture(*'[int64]'[]char/utf32 #args,
 		*'[int64]'[]char/utf32 #envs) -> (*uint8 #c, @[]char/utf32 #out,
 		@[]char/utf32 #err) {
-	networld/proc·_exec(*args, *envs) -> *c, *out, *err
+	networld/proc/_exec(*args, *envs) -> *c, *out, *err
 }
 rwfunc test() -> () {
 	noenv:'[int64]'[]char/utf32 = {}

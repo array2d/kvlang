@@ -9,7 +9,7 @@ rwfunc bsearch(*'[int64]'int64 #arr, *int64 #n, *int64 #target) -> (*int64 #idx)
 	while (lo <= hi) {
 		lo + hi -> s:int64
 		s ÷ 2 -> mid:int64
-		(*arr)·*mid -> mv:int64
+		(*arr)/{mid} -> mv:int64
 		if (mv == *target) {
 			mid -> *idx
 			hi + 1 -> lo
@@ -26,10 +26,10 @@ rwfunc test() -> () {
 	arr:'[int64]'int64 = {}
 	0 -> i:int64
 	while (i < n) {
-		i -> arr·*i
+		i -> arr/{i}
 		i + 1 -> i
 	}
-	t0:int64 = time·_now()
+	t0:int64 = time/_now()
 	0 -> sum:int64
 	0 -> found:int64
 	0 -> q:int64
@@ -41,7 +41,7 @@ rwfunc test() -> () {
 		}
 		q + 1 -> q
 	}
-	t1:int64 = time·_now()
+	t1:int64 = time/_now()
 	_println("bsearch: found =", found, "sum =", sum)
 	ns:int64 = t1 - t0
 	_println("__bench_ns:", ns)

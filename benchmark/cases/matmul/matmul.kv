@@ -1,6 +1,6 @@
 // matrix multiplication benchmark（compact 形式）— 同 matmul 算法，矩阵落**单个 compact XValue**
-// （`[N,N]float64`，storetype=ARRAYND，元素连续打包），而非散 key 的 `[int64]·float64` map。
-// 对比点：同一算法的两种 kv 物理形态——map 每次元素访问一次 KV 往返，compact 一次 xv·at/set。
+// （`[N,N]float64`，storetype=ARRAYND，元素连续打包），而非散 key 的 `'[int64]'float64` map。
+// 对比点：同一算法的两种 kv 物理形态——map 每次元素访问一次 KV 往返，compact 一次 xv/at/set。
 // 方阵阶 N 由 __SCALE__ 占位（O(N^3)，勿改逻辑）
 // 期望输出（N=6 时）:
 //   matmul: check = 82750000
@@ -29,7 +29,7 @@ rwfunc test() -> () {
 		}
 		i + 1 -> i:int64
 	}
-	t0:int64 = time·_now()
+	t0:int64 = time/_now()
 	0.0 -> checksum:float64
 	0 -> i:int64
 	while (i < n) {
@@ -49,7 +49,7 @@ rwfunc test() -> () {
 		}
 		i + 1 -> i:int64
 	}
-	t1:int64 = time·_now()
+	t1:int64 = time/_now()
 	checksum × 1000000.0 -> scaled:float64
 	int64(scaled) -> out:int64
 	_println("matmul: check =", out)

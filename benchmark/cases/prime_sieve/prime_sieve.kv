@@ -31,9 +31,9 @@ rwfunc prime_sieve(*int64 #limit) -> () {
 }
 
 rwfunc test() -> () {
-	t0:int64 = time·_now()
+	t0:int64 = time/_now()
 	prime_sieve(__SCALE__)
-	t1:int64 = time·_now()
+	t1:int64 = time/_now()
 	ns:int64 = t1 - t0
 	_println("__bench_ns:", ns)
 	_println("__bench_input: N=__SCALE__")

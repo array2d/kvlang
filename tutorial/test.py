@@ -133,7 +133,7 @@ def parse_expects(f: Path) -> list[str]:
 
 
 def _needs_skip(f: Path) -> bool:
-    """文件头含 // extern 或 // wip 标记 = 不参与自动测试（外部 rwirext / 待实现特性）。"""
+    """文件头含 // extern 或 // wip 标记 = 不参与自动测试（外部 rwkernelext / 待实现特性）。"""
     with open(f) as fh:
         for line in fh:
             if line.startswith("// extern") or line.startswith("// wip"):

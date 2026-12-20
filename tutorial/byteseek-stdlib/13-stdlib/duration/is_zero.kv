@@ -3,10 +3,10 @@
 //   true
 //   false
 rwfunc test() -> () {
-	time/duration·nanos(0) -> z:int64
-	time/duration·is_zero(z) -> r:bool
+	time/duration/nanos(0) -> z:int64
+	time/duration/is_zero(z) -> r:bool
 	_println(r)
-	time/duration·seconds(1) -> one:int64
-	time/duration·is_zero(one) -> r2:bool
+	time/duration/seconds(1) -> one:int64
+	time/duration/is_zero(one) -> r2:bool
 	_println(r2)
 }

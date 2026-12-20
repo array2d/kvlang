@@ -16,30 +16,30 @@ rwfunc merge(*Node #a, *Node #b) -> () {
 	pa:/lib/Node = *a
 	pb:/lib/Node = *b
 	while (pa != None) {
-		pa·val -> av:int64
+		pa/val -> av:int64
 		pick_a:bool = pb == None
 
 		if (pick_a) {
 			_println(av)
-			pa = pa·next
+			pa = pa/next
 		} else {
-			pb·val -> bv:int64
+			pb/val -> bv:int64
 			take:bool = av <= bv
 			take_m:bool = av ≤ bv
 
 			if (take) {
 				_println(av)
-				pa = pa·next
+				pa = pa/next
 			} else {
 				_println(bv)
-				pb·next -> pb
+				pb/next -> pb
 			}
 		}
 	}
 	while (pb != None) {
-		bv = pb·val
+		bv = pb/val
 		_println(bv)
-		pb = pb·next
+		pb = pb/next
 	}
 }
 

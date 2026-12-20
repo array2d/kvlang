@@ -5,20 +5,20 @@
 //   1
 //   5
 rwfunc length_of_longest(*[]char/utf32 #s) -> (*int64 #max_len) {
-	n:int64 = string·_len(*s)
+	n:int64 = string/_len(*s)
 	last:'[]char/utf8'int64 = {}
 	*max_len = 0
 	left:int64 = 0
 	right:int64 = 0
 	while (right < n) {
 		(*s)[right] -> c:char/utf32
-		exists:bool = last·*c != None
+		exists:bool = last/{c} != None
 		if (exists) {
-			prev:int64 = last·*c
+			prev:int64 = last/{c}
 			cand:int64 = prev + 1
 			if (cand > left) { left = cand }
 		}
-		right -> last·*c
+		right -> last/{c}
 		cur:int64 = right - left + 1
 		if (cur > *max_len) { cur -> *max_len }
 		right + 1 -> right

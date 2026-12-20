@@ -7,22 +7,22 @@
 rwfunc is_valid(*[]char/utf32 #s) -> (*int64 #ok) {
 	*ok = 1
 	si:int64 = -1
-	n:int64 = string·_len(*s)
+	n:int64 = string/_len(*s)
 	i:int64 = 0
 	while (i < n) {
 		c:char/utf32 = (*s)[i]
 		if (c == "(") {
 			si + 1 -> si
 			/tmp/vp:'[int64]'int64 = {}
-			1 -> "/tmp/vp"·*si
+			1 -> "/tmp/vp"/{si}
 		}
 		if (c == "[") {
 			si = si + 1
-			2 -> "/tmp/vp"·*si
+			2 -> "/tmp/vp"/{si}
 		}
 		if (c == "{") {
 			si + 1 -> si
-			3 -> "/tmp/vp"·*si
+			3 -> "/tmp/vp"/{si}
 		}
 		if (c == ")") {
 			if (si < 0) { 0 -> *ok ; n -> i }

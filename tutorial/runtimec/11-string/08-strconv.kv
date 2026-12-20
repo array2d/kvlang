@@ -10,18 +10,18 @@
 //   f= 3.5
 //   g= -1000
 rwfunc test() -> () {
-	string·_formatint(255, 16) -> hex:char/utf32
+	string/_formatint(255, 16) -> hex:char/utf32
 	_println(hex)
-	string·_formatuint(255, 2) -> bin:char/utf32
+	string/_formatuint(255, 2) -> bin:char/utf32
 	_println(bin)
-	string·_formatint(-42, 10) -> neg:char/utf32
+	string/_formatint(-42, 10) -> neg:char/utf32
 	_println(neg)
-	string·_parseint("ff", 16) -> n:int64
+	string/_parseint("ff", 16) -> n:int64
 	_println(n)
-	string·_parseuint("101", 2) -> u:uint64
+	string/_parseuint("101", 2) -> u:uint64
 	_println(u)
-	string·_parsefloat("3.5") -> f:float64
+	string/_parsefloat("3.5") -> f:float64
 	_println("f=", f)
-	string·_parsefloat("-1e3") -> g:float64
+	string/_parsefloat("-1e3") -> g:float64
 	_println("g=", g)
 }
