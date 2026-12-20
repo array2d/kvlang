@@ -61,7 +61,7 @@ pre {
   text-decoration: none;
   margin-right: auto;
 }
-.wordmark img {
+.wordmark :is(img, svg) {
   display: block;
   width: 26px;
   height: 26px;

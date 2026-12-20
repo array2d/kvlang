@@ -5,7 +5,7 @@
      viewBox="0 0 512 512"
      role="img"
      aria-labelledby="title desc">
-  <title id="title">kvlang k-v mark</title>
+  <title id="title">KVSpace</title>
   <desc id="desc">A parametric six-point, five-line k-v mark.</desc>
   <rect width="512" height="512" fill="#D07E64"
         data-base-color="#C86749"

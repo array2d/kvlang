@@ -1,3 +1,4 @@
+import "./kvspace-logo";
 import "./tokens.css";
 import "./home.css";
 
