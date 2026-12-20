@@ -27,7 +27,7 @@ extern "C" {
         anchor: *const Anchor,
         out_value_offset: *mut u64,
     ) -> c_int;
-    fn kvspaceFree(handle: *mut c_void, key: *const c_char) -> c_int;
+    fn kvspaceFree(handle: *mut c_void, key: *const c_char, anchor: *const c_void) -> c_int;
     fn kvspaceCp(handle: *mut c_void, old_key: *const c_char, new_key: *const c_char) -> c_int;
     fn kvspaceListlen(
         handle: *mut c_void,
@@ -119,7 +119,7 @@ impl Store {
 
     pub fn delete(&self, key: &str) -> c_int {
         let name = CString::new(key).expect("key contains NUL");
-        unsafe { kvspaceFree(self.handle, name.as_ptr()) }
+        unsafe { kvspaceFree(self.handle, name.as_ptr(), std::ptr::null()) }
     }
 
     pub fn copy(&self, source: &str, destination: &str) -> c_int {

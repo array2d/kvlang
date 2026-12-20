@@ -249,24 +249,12 @@ fn collect(
 }
 
 fn is_directory_name(name: &str) -> bool {
-    name.ends_with('/') || name.ends_with('·')
+    name.ends_with('/')
 }
 
 fn parent_directory(key: &str) -> Option<String> {
-    let mut stripped = key;
-    loop {
-        match stripped.chars().last() {
-            Some('/') => stripped = &stripped[..stripped.len() - 1],
-            Some('·') => stripped = &stripped[..stripped.len() - 2],
-            _ => break,
-        }
-    }
-    match stripped.rfind('/') {
-        Some(index) => Some(stripped[..=index].to_string()),
-        None => stripped
-            .rfind('·')
-            .map(|index| stripped[..index + 2].to_string()),
-    }
+    let stripped = key.trim_end_matches('/');
+    stripped.rfind('/').map(|index| stripped[..=index].to_string())
 }
 
 fn draw(

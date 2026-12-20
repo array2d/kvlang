@@ -67,10 +67,10 @@ check_exit "未知命令" 2 $?
 "$CLI" newT /list/'[2]' int8 1 >/dev/null
 check_output "list 排序" "$(printf '[2]\n[10]\na\nb')" "$("$CLI" list /list/)"
 
-"$CLI" newT /lib/demo·f '[]char/utf8' hello >/dev/null
+"$CLI" newT /lib/demo/f '[]char/utf8' hello >/dev/null
 check_output "print 文本 body" \
     "$(printf 'langtype=[]char/utf8\nbodylen=5\nhello')" \
-    "$("$CLI" print /lib/demo·f)"
+    "$("$CLI" print /lib/demo/f)"
 
 "$CLI" newT /bin int64 42 >/dev/null
 bin_first=$("$CLI" print /bin | sed -n '3p')
