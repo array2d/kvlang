@@ -43,6 +43,8 @@ jobs:
           }
           SOURCE
           bin/kvlanglayout "$RUNNER_TEMP/score.kv" "$store"
+          bin/kvlanglayout tutorial/runtimec/01-basics/chinese_ident.kv "$store"
+          v9/target/debug/v9 compile "$store" /lib/数学/几何/相加
           v9/target/debug/v9 compile "$store" /lib/score
           v9/target/debug/v9 compile "$store" /lib/reverse
           if v9/target/debug/v9 compile "$store" /lib/interrupted; then exit 1; fi
@@ -74,7 +76,15 @@ jobs:
               input = 0;
               assert(interpretrwfunc(&runtime, "/lib/fused", &input, 1, results, 2) == 0);
               assert(results[0] == UINT64_MAX && results[1] == 1);
+              uint64_t arguments[2] = {3, 4};
+              assert(interpretrwfunc(&runtime, "/lib/数学/几何/相加", arguments, 2, &output, 1) == 0);
+              assert(output == 7);
+              assert(loadrwkernel(&runtime, "/rwkernel/llvm/数学/几何/_相加") == 0);
+              arguments[0] = 26;
+              assert(launchrwkernel(&runtime, "数学/几何/_相加", arguments, 2, &output, 1) == 0);
+              assert(output == 30);
               unloadrwkernels(&runtime);
+              assert(launchrwkernel(&runtime, "数学/几何/_相加", arguments, 2, &output, 1) == -ENOENT);
               kvspaceClose(runtime.kvspace);
           }
           SOURCE

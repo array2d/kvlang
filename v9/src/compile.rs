@@ -175,12 +175,12 @@ pub fn lower(library: &Library, function: &str) -> Result<Kernel, String> {
             (format!("{package}/"), name)
         });
     if path.split('/').any(|part| matches!(part, "" | "." | ".."))
-        || !basename.starts_with(|letter: char| letter.is_ascii_alphabetic())
+        || !basename.starts_with(|letter: char| letter.is_alphabetic())
         || !basename
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+            .chars()
+            .all(|letter| letter.is_alphanumeric() || letter == '_')
     {
-        return Err(format!("{function}: expected an ASCII rwfunc basename"));
+        return Err(format!("{function}: expected a rwfunc basename"));
     }
     let (inputs, outputs) = signature(library, function)?;
     let mut instructions = Vec::new();

@@ -11,7 +11,7 @@ pub fn llvm(kernel: &Kernel) -> String {
         Value::Local(index) => format!("%value{index}"),
         Value::Constant(bits) => (bits as i64).to_string(),
     };
-    let mut source = format!("define void @{symbol}(ptr %reads, ptr %writes) {{\n");
+    let mut source = format!("define void @\"{symbol}\"(ptr %reads, ptr %writes) {{\n");
     for index in 0..kernel.inputs {
         writeln!(source, "  %address{index} = getelementptr i64, ptr %reads, i64 {index}\n  %input{index} = load i64, ptr %address{index}").unwrap();
     }
