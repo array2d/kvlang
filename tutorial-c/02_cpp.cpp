@@ -30,7 +30,7 @@ struct KV {
         const uint16_t lt_len = (langtype && langtype[0]) ? (uint16_t)strlen(langtype) : 0;
         const uint64_t attr_len = lt_len ? 3ull + lt_len : 0ull;
         uint64_t offset = 0;
-        if (kvspaceRealloc(kv, key, len, attr_len, &offset) != KVSPACE_OK)
+        if (kvspaceRealloc(kv, key, nullptr, len, attr_len, &offset) != KVSPACE_OK)
             throw std::runtime_error(std::string("set ") + key);
         uint8_t *base = kvspaceXvalueInProcessAddress(kv);
         if (!base) throw std::runtime_error("no in-process address space");
@@ -78,7 +78,7 @@ struct KV {
                    static_cast<size_t>(kvspaceXvalueHeadLen(h)));
         return true;
     }
-    void del(const char *key) { kvspaceFree(kv, key); }
+    void del(const char *key) { kvspaceFree(kv, key, nullptr); }
     void deltree(const char *p) { kvspaceDeltree(kv, p); }
     void mkindex(const char *p) { kvspaceMkindex(kv, p); }
 

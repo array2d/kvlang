@@ -59,9 +59,10 @@ extern "C" {
 
     fn kvspaceResolveOffset(h: *mut c_void, key: *const c_char, anchor: *const KvspaceAnchor,
                       out_offset: *mut u64) -> c_int;
-    fn kvspaceRealloc(h: *mut c_void, key: *const c_char, body_len: u64,
+    fn kvspaceRealloc(h: *mut c_void, key: *const c_char, anchor: *const KvspaceAnchor,
+                      body_len: u64,
                       attr_len: u64, out_offset: *mut u64) -> c_int;
-    fn kvspaceFree(h: *mut c_void, key: *const c_char) -> c_int;
+    fn kvspaceFree(h: *mut c_void, key: *const c_char, anchor: *const KvspaceAnchor) -> c_int;
     fn kvspaceDeltree(h: *mut c_void, key: *const c_char) -> c_int;
     fn kvspaceMkindex(h: *mut c_void, key: *const c_char) -> c_int;
     fn kvspaceListlen(h: *mut c_void, key: *const c_char, out_count: *mut i64,
@@ -98,7 +99,7 @@ impl KV {
         let ck = cs(key);
         let mut off: u64 = 0;
         let rc = unsafe {
-            kvspaceRealloc(self.ptr, ck.as_ptr(), body.len() as u64, attr_len,
+            kvspaceRealloc(self.ptr, ck.as_ptr(), ptr::null(), body.len() as u64, attr_len,
                            &mut off)
         };
         assert_eq!(rc, 0, "realloc {key} failed");
@@ -151,7 +152,7 @@ impl KV {
     }
     fn del(&self, key: &str) {
         let ck = cs(key);
-        unsafe { kvspaceFree(self.ptr, ck.as_ptr()); }
+        unsafe { kvspaceFree(self.ptr, ck.as_ptr(), ptr::null()); }
     }
     fn deltree(&self, prefix: &str) {
         let cp = cs(prefix);
