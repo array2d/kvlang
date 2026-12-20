@@ -1,9 +1,9 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use super::ast::{self, Expr, Func, Instruction, LitKind, Stmt, MEMBER_READ_OP};
+use super::ast::{self, Expr, Func, Instruction, LitKind, PathScope, Stmt, MEMBER_READ_OP};
 use super::scanner::{Diagnostic, Pos};
-use super::{builtin, keytree, symbol};
+use super::{builtin, symbol};
 
 pub fn deref_value_type(pointer_type: &str) -> &str {
     pointer_type.strip_prefix('*').unwrap_or(pointer_type)
@@ -211,7 +211,7 @@ fn check_container_body(body: &[Stmt], fn_: &Func, diags: &mut Vec<Diagnostic>) 
 
 fn check_container_inst(s: &Instruction, fn_: &Func, diags: &mut Vec<Diagnostic>) {
     let Some(e) = &s.expr else { return };
-    if e.op != "map·new" {
+    if e.op != "map/new" {
         return;
     }
     let Some(target) = s.writes.first() else {
@@ -323,7 +323,7 @@ fn check_map_base(base: &str, defined: &HashSet<String>, pos: Pos, diags: &mut V
         warn: false,
         info: false,
         message: format!(
-            "member write on undefined container {base:?} — declare it first with an explicit type, e.g. `{base}:[]char/utf8·int64 = {{}}`"
+            "member write on undefined container {base:?} — declare it first with an explicit type, e.g. `{base}:'[]char/utf8'int64 = {{}}`"
         ),
         source: String::new(),
         src_file: String::new(),
@@ -333,7 +333,7 @@ fn check_map_base(base: &str, defined: &HashSet<String>, pos: Pos, diags: &mut V
 
 fn check_map_inst(s: &Instruction, defined: &HashSet<String>, diags: &mut Vec<Diagnostic>) {
     for w in &s.writes {
-        if let Some(i) = w.find(keytree::MEMBER_SEP) {
+        if let Some(i) = w.find('/') {
             if i > 0 {
                 check_map_base(&w[..i], defined, Pos { line: 0, col: 0 }, diags);
             }
@@ -401,13 +401,13 @@ fn check_subscript_expr(
     addr: &[&str],
     diags: &mut Vec<Diagnostic>,
 ) {
-    if e.op == "compactarray·at" && !e.args.is_empty() {
+    if e.op == "compactarray/at" && !e.args.is_empty() {
         let base = &e.args[0];
         if base.is_leaf() && !addr.contains(&base.val.as_str()) {
             if let Some(t) = tm.get(&base.val) {
                 let msg = if is_container_type(t) {
                     Some(format!(
-                        "`[]` 下标不能用于容器 `{}`（类型 {}）；容器成员访问用 `{}·key`，`[]` 仅限 compact array",
+                        "`[]` 下标不能用于容器 `{}`（类型 {}）；容器成员访问用 `{}/key`，`[]` 仅限 compact array",
                         base.val, t, base.val
                     ))
                 } else if t.starts_with('*') {
@@ -481,7 +481,7 @@ fn annotate_position_slots_in(body: &mut [Stmt], tm: &HashMap<String, String>) {
         .enumerate()
         .filter(|(_, st)| {
             matches!(st, Stmt::Instruction(inst)
-                if inst.expr.as_ref().is_some_and(|e| e.op == "kvlang·resolvekey"))
+                if inst.expr.as_ref().is_some_and(|e| e.op == "kvlang/resolvekey"))
         })
         .map(|(index, _)| index)
         .collect();
@@ -544,7 +544,7 @@ fn annotate_position_slots_in(body: &mut [Stmt], tm: &HashMap<String, String>) {
         .enumerate()
         .filter(|(_, st)| {
             matches!(st, Stmt::Instruction(inst)
-                if inst.expr.as_ref().is_some_and(|e| e.op == "kvlang·resolvekey")
+                if inst.expr.as_ref().is_some_and(|e| e.op == "kvlang/resolvekey")
                     && inst.write_types.first().is_none_or(|t| t.is_empty()))
         })
         .map(|(index, _)| index)
@@ -670,14 +670,14 @@ fn annotate_returns_inst(inst: &mut Instruction, sigs: &SigTable) {
         Some(e) if !e.is_leaf() => e,
         _ => return,
     };
-    if matches!(e.op.as_str(), "compactarray·set" | "string·set" | "key·abs") {
+    if matches!(e.op.as_str(), "compactarray/set" | "string/set" | "key/abs") {
         return;
     }
     let sym = symbol::lookup(&e.op);
     if sym.arith || sym.cmp || is_cast_op(&e.op) {
         return;
     }
-    let Some(sig) = sig_lookup(sigs, &e.op) else {
+    let Some(sig) = sig_lookup(sigs, e) else {
         return;
     };
     for (j, ret) in sig.returns.iter().enumerate() {
@@ -695,55 +695,11 @@ fn annotate_returns_inst(inst: &mut Instruction, sigs: &SigTable) {
     }
 }
 
-const NATIVE_RWIR_DECLS: &str = include_str!("../../runtimec/rwir/runtimec_rwircap.kv");
-
-fn native_rwir_signatures() -> &'static HashMap<String, ast::FuncSig> {
-    static TABLE: std::sync::OnceLock<HashMap<String, ast::FuncSig>> = std::sync::OnceLock::new();
-    TABLE.get_or_init(|| {
-        let (file, diags) = crate::parser::parse_code(NATIVE_RWIR_DECLS)
-            .unwrap_or_else(|e| panic!("runtimec_rwircap.kv: parse failed: {e}"));
-        let errors: Vec<String> = diags
-            .iter()
-            .filter(|d| !d.warn && !d.info)
-            .map(|d| d.string())
-            .collect();
-        assert!(
-            errors.is_empty(),
-            "runtimec_rwircap.kv: {} error diagnostic(s): {:?}",
-            errors.len(),
-            errors
-        );
-        assert!(
-            !file.rwir_decls.is_empty(),
-            "runtimec_rwircap.kv: parsed 0 rwir declarations; the capability file is empty"
-        );
-        file.rwir_decls
-            .iter()
-            .map(|declaration| {
-                let name = symbol::rwir_instruction_unprefixed_name(&declaration.sig.name).unwrap();
-                (name, declaration.sig.clone())
-            })
-            .collect()
-    })
+pub fn sig_lookup<'a>(signatures: &'a SigTable, expression: &Expr) -> Option<&'a ast::FuncSig> {
+    signatures.get(&expression.call_name())
 }
 
-pub fn sig_lookup<'a>(sigs: &'a SigTable, op: &str) -> Option<&'a ast::FuncSig> {
-    match op.strip_prefix("/lib/") {
-        Some(function) => sigs.get(function),
-        None => native_rwir_signatures().get(op).or_else(|| sigs.get(op)),
-    }
-}
-
-pub fn native_rwir_sig(name: &str) -> Option<&'static ast::FuncSig> {
-    native_rwir_signatures().get(name)
-}
-
-
-pub fn native_catalog_has(name: &str) -> bool {
-    native_rwir_signatures().contains_key(name)
-}
-
-  fn is_fixed_width_array(ty: &str) -> bool {
+fn is_fixed_width_array(ty: &str) -> bool {
     let t = ty.trim_start_matches('*');
     let Some(rest) = t.strip_prefix('[') else {
         return false;
@@ -788,7 +744,7 @@ fn desugar_string_subscript_expr(e: &mut Expr, tm: &HashMap<String, String>) {
     for argument in e.args.iter_mut() {
         desugar_string_subscript_expr(argument, tm);
     }
-    if e.op != "compactarray·at" || e.args.len() != 2 {
+    if e.op != "compactarray/at" || e.args.len() != 2 {
         return;
     }
     let Some(base) = e.args.first() else { return };
@@ -801,7 +757,7 @@ fn desugar_string_subscript_expr(e: &mut Expr, tm: &HashMap<String, String>) {
     if is_fixed_width_array(base_type) || !is_string_kind(base_type) {
         return;
     }
-    e.op = "string·char".to_string();
+    e.op = "string/char".to_string();
 }
 
 pub fn lower_func(fn_: &Func, structs: &StructTable) -> Result<Func, String> {
@@ -817,6 +773,7 @@ pub fn lower_func(fn_: &Func, structs: &StructTable) -> Result<Func, String> {
         return Err(format!("{}: {e}", fn_.sig.name));
     }
     Ok(Func {
+        declaration: fn_.declaration,
         comments: Vec::new(),
         sig: fn_.sig.clone(),
         body,
@@ -831,7 +788,6 @@ fn return_inst() -> Stmt {
         writes: Vec::new(),
         write_types: Vec::new(),
         arrow_left: false,
-        operator: false,
         operand_kind: String::new(),
         pos: Pos::default(),
     })
@@ -867,7 +823,7 @@ fn collect_goto_targets(stmts: &[Stmt], targets: &mut HashSet<String>) {
                                 targets.insert(a.val.clone());
                             }
                         }
-                        "br" => {
+                        "branch" => {
                             if e.args.len() >= 3 {
                                 targets.insert(e.args[1].val.clone());
                                 targets.insert(e.args[2].val.clone());
@@ -906,7 +862,7 @@ fn lower_body(
             Stmt::Instruction(s) => {
                 if s.writes.len() == 1 {
                     if let Some(e) = &s.expr {
-                        if e.op == "map·new" {
+                        if e.op == "map/new" {
                             preamble.extend(expand_sparse(&s.writes[0], e, &s.write_types, lg));
                             continue;
                         }
@@ -1106,7 +1062,7 @@ fn lower_for_with_cont(
     let cond_slot = lg.tmp();
     let len_slot = lg.tmp();
     let key_slot = lg.tmp();
-    let is_container = s.iter.op == "map·new"
+    let is_container = s.iter.op == "map/new"
         || (s.iter.is_leaf()
             && tm
                 .get(&s.iter.val)
@@ -1115,7 +1071,7 @@ fn lower_for_with_cont(
     let mut init_body = Vec::new();
     let iter_slot = if s.iter.is_leaf() {
         s.iter.val.clone()
-    } else if s.iter.op == "map·new" {
+    } else if s.iter.op == "map/new" {
         let slot = lg.tmp();
         let wty = infer_sparse_type(&s.iter, tm);
         init_body.extend(expand_sparse(&slot, &s.iter, &wty, lg));
@@ -1128,7 +1084,6 @@ fn lower_for_with_cont(
             writes: vec![slot.clone()],
             write_types: Vec::new(),
             arrow_left: true,
-            operator: false,
             operand_kind: String::new(),
             pos: Pos::default(),
         }));
@@ -1138,22 +1093,20 @@ fn lower_for_with_cont(
     if is_container {
         init_body.push(Stmt::Instruction(Instruction {
             comments: Vec::new(),
-            expr: Some(ast::call("kvspace·listlen", vec![ast::leaf(&iter_slot)])),
+            expr: Some(ast::call("kvspace/listlen", vec![ast::leaf(&iter_slot)])),
             writes: vec![len_slot.clone()],
             write_types: Vec::new(),
             arrow_left: false,
-            operator: false,
             operand_kind: String::new(),
             pos: Pos::default(),
         }));
     } else {
         init_body.push(Stmt::Instruction(Instruction {
             comments: Vec::new(),
-            expr: Some(ast::call("compactarray·numel", vec![ast::leaf(&iter_slot)])),
+            expr: Some(ast::call("compactarray/numel", vec![ast::leaf(&iter_slot)])),
             writes: vec![len_slot.clone()],
             write_types: Vec::new(),
             arrow_left: false,
-            operator: false,
             operand_kind: String::new(),
             pos: Pos::default(),
         }));
@@ -1166,7 +1119,6 @@ fn lower_for_with_cont(
         writes: vec![idx_slot.clone()],
         write_types: Vec::new(),
         arrow_left: false,
-        operator: false,
         operand_kind: String::new(),
         pos: Pos::default(),
     };
@@ -1179,7 +1131,6 @@ fn lower_for_with_cont(
         writes: vec![cond_slot.clone()],
         write_types: Vec::new(),
         arrow_left: false,
-        operator: false,
         operand_kind: String::new(),
         pos: Pos::default(),
     };
@@ -1199,13 +1150,12 @@ fn lower_for_with_cont(
         body_insts.push(Stmt::Instruction(Instruction {
             comments: Vec::new(),
             expr: Some(ast::call(
-                "kvspace·listat",
+                "kvspace/listat",
                 vec![ast::leaf(&iter_slot), ast::leaf(&idx_slot)],
             )),
             writes: vec![key_slot.clone()],
             write_types: Vec::new(),
             arrow_left: false,
-            operator: false,
             operand_kind: String::new(),
             pos: Pos::default(),
         }));
@@ -1218,7 +1168,6 @@ fn lower_for_with_cont(
             writes: vec![s.var.clone()],
             write_types: Vec::new(),
             arrow_left: false,
-            operator: false,
             operand_kind: String::new(),
             pos: Pos::default(),
         }));
@@ -1226,13 +1175,12 @@ fn lower_for_with_cont(
         body_insts.push(Stmt::Instruction(Instruction {
             comments: Vec::new(),
             expr: Some(ast::call(
-                "compactarray·at",
+                "compactarray/at",
                 vec![ast::leaf(&iter_slot), ast::leaf(&idx_slot)],
             )),
             writes: vec![s.var.clone()],
             write_types: Vec::new(),
             arrow_left: false,
-            operator: false,
             operand_kind: String::new(),
             pos: Pos::default(),
         }));
@@ -1303,7 +1251,7 @@ fn flatten_expr_with(e: &Expr, lg: &mut LabelGen, extra: &mut Vec<Stmt>, none_te
     }
     if none_test && e.op == ast::DEREF_OP {
         if let Some(inner) = e.args.first() {
-            if inner.op == "kvlang·resolvekey" {
+            if inner.op == "kvlang/resolvekey" {
                 let position_slot = lg.tmp();
                 extra.push(Stmt::Instruction(Instruction {
                     comments: Vec::new(),
@@ -1311,7 +1259,6 @@ fn flatten_expr_with(e: &Expr, lg: &mut LabelGen, extra: &mut Vec<Stmt>, none_te
                     writes: vec![position_slot.clone()],
                     write_types: Vec::new(),
                     arrow_left: false,
-                    operator: false,
                     operand_kind: String::new(),
                     pos: Pos::default(),
                 }));
@@ -1328,7 +1275,7 @@ fn flatten_expr_with(e: &Expr, lg: &mut LabelGen, extra: &mut Vec<Stmt>, none_te
                 continue;
             }
             let tmp = lg.tmp();
-            let prototype = if flat_expr.op == format!("struct{}new", keytree::MEMBER_SEP) {
+            let prototype = if flat_expr.op == "struct/new" {
                 flat_expr
                     .args
                     .first()
@@ -1348,7 +1295,6 @@ fn flatten_expr_with(e: &Expr, lg: &mut LabelGen, extra: &mut Vec<Stmt>, none_te
                     vec![prototype]
                 },
                 arrow_left: false,
-                operator: false,
                 operand_kind: String::new(),
                 pos: Pos::default(),
             }));
@@ -1358,7 +1304,7 @@ fn flatten_expr_with(e: &Expr, lg: &mut LabelGen, extra: &mut Vec<Stmt>, none_te
         }
     }
     Expr {
-        source_call: e.source_call,
+        call_kind: e.call_kind,
         op: e.op.clone(),
         args: new_args,
         val: String::new(),
@@ -1372,13 +1318,12 @@ fn br_inst(cond: &str, t_label: &str, f_label: &str) -> Stmt {
     Stmt::Instruction(Instruction {
         comments: Vec::new(),
         expr: Some(ast::call(
-            "br",
+            "branch",
             vec![ast::leaf(cond), ast::leaf(t_label), ast::leaf(f_label)],
         )),
         writes: Vec::new(),
         write_types: Vec::new(),
         arrow_left: false,
-        operator: false,
         operand_kind: String::new(),
         pos: Pos::default(),
     })
@@ -1391,14 +1336,13 @@ fn goto_label(label: &str) -> Stmt {
         writes: Vec::new(),
         write_types: Vec::new(),
         arrow_left: false,
-        operator: false,
         operand_kind: String::new(),
         pos: Pos::default(),
     })
 }
 
 fn infer_sparse_type(e: &Expr, tm: &HashMap<String, String>) -> Vec<String> {
-    let (keylt, val) = if e.op == "map·new" {
+    let (keylt, val) = if e.op == "map/new" {
         ("[int64]", e.args.first())
     } else {
         ("[]char/utf8", e.args.get(1))
@@ -1410,18 +1354,17 @@ fn infer_sparse_type(e: &Expr, tm: &HashMap<String, String>) -> Vec<String> {
     if vt.is_empty() {
         Vec::new()
     } else {
-        vec![format!("{keylt}{}{vt}", keytree::MEMBER_SEP)]
+        vec![format!("'{keylt}'{vt}")]
     }
 }
 
 fn expand_sparse(base: &str, e: &Expr, wtypes: &[String], _lg: &mut LabelGen) -> Vec<Stmt> {
     let root = Instruction {
         comments: Vec::new(),
-        expr: Some(ast::call("map·new", Vec::new())),
+        expr: Some(ast::call("map/new", Vec::new())),
         writes: vec![base.to_string()],
         write_types: wtypes.to_vec(),
         arrow_left: true,
-        operator: false,
         operand_kind: String::new(),
         pos: Pos::default(),
     };
@@ -1434,12 +1377,12 @@ fn expand_sparse(base: &str, e: &Expr, wtypes: &[String], _lg: &mut LabelGen) ->
                 break;
             };
             (
-                format!("{}{}{}", base, keytree::MEMBER_SEP, e.args[i].val),
+                format!("{base}/{}", e.args[i].val),
                 v.clone(),
             )
         } else {
             (
-                format!("{}{}{}", base, keytree::MEMBER_SEP, i),
+                format!("{base}/{i}"),
                 e.args[i].clone(),
             )
         };
@@ -1449,7 +1392,6 @@ fn expand_sparse(base: &str, e: &Expr, wtypes: &[String], _lg: &mut LabelGen) ->
             writes: vec![key],
             write_types: Vec::new(),
             arrow_left: false,
-            operator: false,
             operand_kind: String::new(),
             pos: Pos::default(),
         }));
@@ -1465,7 +1407,6 @@ fn make_copy_inst(val: &str, dest: &str) -> Stmt {
         writes: vec![dest.to_string()],
         write_types: Vec::new(),
         arrow_left: false,
-        operator: false,
         operand_kind: String::new(),
         pos: Pos::default(),
     })
@@ -1520,7 +1461,7 @@ fn inject_goto(mut body: Vec<Stmt>, label: &str) -> Vec<Stmt> {
 fn is_terminator(s: &Instruction) -> bool {
     match &s.expr {
         Some(e) if e.is_leaf() => e.val == "return",
-        Some(e) => matches!(e.op.as_str(), "return" | "goto" | "br"),
+        Some(e) => matches!(e.op.as_str(), "return" | "goto" | "branch"),
         None => false,
     }
 }
@@ -1715,7 +1656,7 @@ fn infer_inst(inst: &Instruction, tm: &mut HashMap<String, String>, structs: &St
     let mut ignored_conflict = None;
     let types = per_write_types(inst, tm, structs, &mut ignored_conflict);
     for (w, t) in inst.writes.iter().zip(types) {
-        if w.is_empty() || w.starts_with(keytree::MEMBER_SEP) {
+        if w.is_empty() || w.starts_with('/') {
             continue;
         }
         if let Some(t) = t {
@@ -1842,7 +1783,7 @@ fn record_inst_sets(
 ) {
     let (op, reads) = s.flat();
     for r in &reads {
-        let base = r.split(keytree::MEMBER_SEP).next().unwrap_or(r);
+        let base = r.split('/').next().unwrap_or(r);
         if !base.is_empty()
             && !base.starts_with('*')
             && literal_slot_type(base).is_empty()
@@ -1853,11 +1794,11 @@ fn record_inst_sets(
         }
     }
     let nullable_lookup = (symbol::lookup(&op).word == "assign" && reads.len() > 1)
-        || matches!(op.as_str(), "scatterarray·at" | "kvspace·get");
+        || matches!(op.as_str(), "scatterarray/at" | "kvspace/get");
     let mut concat_conflict = None;
     let types = per_write_types(s, tm, structs, &mut concat_conflict);
     for (j, w) in s.writes.iter().enumerate() {
-        if w.is_empty() || w.starts_with(keytree::MEMBER_SEP) {
+        if w.is_empty() || w.starts_with('/') {
             continue;
         }
         let has_explicit_wt = s.write_types.get(j).is_some_and(|t| !t.is_empty());
@@ -1965,7 +1906,7 @@ fn infer_op_type(
     structs: &StructTable,
     output_type_failure: &mut Option<String>,
 ) -> String {
-    if matches!(opcode, "return" | "goto" | "br" | "call") {
+    if matches!(opcode, "return" | "goto" | "branch" | "call") {
         return String::new();
     }
     if matches!(opcode, "not" | "and" | "or") {
@@ -1973,7 +1914,7 @@ fn infer_op_type(
     }
     if symbol::lookup(opcode).word == "assign" {
         if let Some(first) = reads.first() {
-            if let Some((base, tail)) = first.split_once(keytree::MEMBER_SEP) {
+            if let Some((base, tail)) = first.split_once('/') {
                 let base_type = slot_type(base, tm);
                 return match member_chain_type(&base_type, tail, structs) {
                     Some(t) => t,
@@ -2106,33 +2047,33 @@ fn infer_op_type(
     if symbol::lookup(opcode).cmp {
         return "bool".to_string();
     }
-    if opcode == "key·abs" {
+    if opcode == "key/abs" {
         let t = reads.first().map(|r| slot_type(r, tm)).unwrap_or_default();
         return format!("*{t}");
     }
     if is_cast_op(opcode) {
         return opcode.to_string();
     }
-    if opcode == "map·new" {
+    if opcode == "map/new" {
         return annotated.to_string();
     }
     match opcode {
         "kvlen"
-        | "compactarray·numel"
-        | "compactarray·dim"
-        | "kvspace·listlen"
-        | "string·len"
-        | "string·ord"
-        | "string·cmp"
-        | "string·find"
-        | "string·parseint"
-        | "compactarray·bodylen"
-        | "scatterarray·len" => {
+        | "compactarray/numel"
+        | "compactarray/dim"
+        | "kvspace/listlen"
+        | "string/len"
+        | "string/ord"
+        | "string/cmp"
+        | "string/find"
+        | "string/parseint"
+        | "compactarray/bodylen"
+        | "scatterarray/len" => {
             return "int64".to_string();
         }
-        "compactarray·langtype" => return "[]char/utf8".to_string(),
-        "compactarray·shape" => return "[]int64".to_string(),
-        "kvlang·resolvekey" => {
+        "compactarray/langtype" => return "[]char/utf8".to_string(),
+        "compactarray/shape" => return "[]int64".to_string(),
+        "kvlang/resolvekey" => {
             let base = reads.first().map(|r| slot_type(r, tm)).unwrap_or_default();
             let container = deref_value_type(&base);
             if base_is_path_string(container) {
@@ -2146,16 +2087,16 @@ fn infer_op_type(
             }
             return format!("*{member}");
         }
-        "string·set" => return String::new(),
-        "string·char" | "string·slice" | "string·formatint"
-        | "string·formatuint" => return "char/utf32".to_string(),
+        "string/set" => return String::new(),
+        "string/char" | "string/slice" | "string/formatint"
+        | "string/formatuint" => return "char/utf32".to_string(),
         "random.int63" => return "int64".to_string(),
-        "random·intn" | "random.uint64" | "string·parseuint" => return "uint64".to_string(),
-        "pow" | "sqrt" | "exp" | "log" | "string·parsefloat" | "math·sin" | "math·cos"
-        | "math·tan" | "math·asin" | "math·acos" | "math·atan" | "math·atan2" | "math·sinh"
-        | "math·cosh" | "math·tanh" | "math·floor" | "math·ceil" | "math·round" | "math·trunc"
-        | "math·log2" | "math·log10" | "math·hypot" => return "float64".to_string(),
-        "math·isnan" | "math·isinf" | "math·isfinite" => return "bool".to_string(),
+        "random/intn" | "random.uint64" | "string/parseuint" => return "uint64".to_string(),
+        "pow" | "sqrt" | "exp" | "log" | "string/parsefloat" | "math/sin" | "math/cos"
+        | "math/tan" | "math/asin" | "math/acos" | "math/atan" | "math/atan2" | "math/sinh"
+        | "math/cosh" | "math/tanh" | "math/floor" | "math/ceil" | "math/round" | "math/trunc"
+        | "math/log2" | "math/log10" | "math/hypot" => return "float64".to_string(),
+        "math/isnan" | "math/isinf" | "math/isfinite" => return "bool".to_string(),
         "sign" => return "int64".to_string(),
         "abs" | "neg" => {
             return if !reads.is_empty() {
@@ -2179,7 +2120,7 @@ fn infer_op_type(
             }
             return kind;
         }
-        "compactarray·new" => {
+        "compactarray/new" => {
             let mut kind = String::new();
             for r in reads {
                 let t = slot_type(r, tm);
@@ -2197,13 +2138,13 @@ fn infer_op_type(
             }
             return format!("[{}]{}", reads.len(), kind);
         }
-        "compactarray·at" | "scatterarray·at" => {
+        "compactarray/at" | "scatterarray/at" => {
             if !reads.is_empty() {
                 if let Some(t) = tm.get(&format!("{}.0", reads[0])) {
                     return t.clone();
                 }
                 if let Some(t) = tm.get(&reads[0]) {
-                    if opcode == "scatterarray·at" {
+                    if opcode == "scatterarray/at" {
                         if let Some(v) = container_value(t) {
                             return v;
                         }
@@ -2214,7 +2155,7 @@ fn infer_op_type(
             }
             return String::new();
         }
-        "compactarray·set" => {
+        "compactarray/set" => {
             if let Some(last) = reads.last() {
                 let t = slot_type(last, tm);
                 if !t.is_empty() {
@@ -2223,7 +2164,7 @@ fn infer_op_type(
             }
             return String::new();
         }
-        "compactarray·newreshape" => {
+        "compactarray/newreshape" => {
             return if !reads.is_empty() {
                 slot_type(&reads[0], tm)
             } else {
@@ -2252,7 +2193,7 @@ fn arg_type(e: &Expr, tm: &HashMap<String, String>) -> String {
                 let tail: Vec<&str> = e.args.iter().skip(1).map(|a| a.val.as_str()).collect();
                 return member_chain_type(
                     &base,
-                    &tail.join(&keytree::MEMBER_SEP.to_string()),
+                    &tail.join("/"),
                     &StructTable::default(),
                 )
                 .unwrap_or_default();
@@ -2285,7 +2226,7 @@ fn slot_type(name: &str, tm: &HashMap<String, String>) -> String {
     if let Some(t) = tm.get(name) {
         return t.clone();
     }
-    if name.starts_with('"') && !name.contains(keytree::MEMBER_SEP) {
+    if name.starts_with('"') {
         return lit_to_type(LitKind::LitString).to_string();
     }
     if name == "true" || name == "false" {
@@ -2445,7 +2386,7 @@ fn exact_kind(
             .and_then(|a| exact_kind(a, declared, stable))?;
         return Some(deref_value_type(&inner).to_string());
     }
-    if op == "key·abs" {
+    if op == "key/abs" {
         let inner = e
             .args
             .first()
@@ -2470,42 +2411,42 @@ fn exact_kind(
         return Some(ty);
     }
     match word.as_str() {
-        "compactarray·at"
-        | "scatterarray·at"
-        | "scatterarray·newcompact"
-        | "compactarray·newreshape" => {
+        "compactarray/at"
+        | "scatterarray/at"
+        | "scatterarray/newcompact"
+        | "compactarray/newreshape" => {
             let base = e.args.first()?;
             let t = exact_kind(base, declared, stable)?;
             return container_elem(&t);
         }
-        "kvspace·get" => {
+        "kvspace/get" => {
             let base = e.args.first()?;
             let t = exact_kind(base, declared, stable)?;
             return container_value(&t);
         }
-        "sqrt" | "exp" | "log" | "pow" | "math·sin" | "math·cos" | "math·tan" | "math·asin"
-        | "math·acos" | "math·atan" | "math·atan2" | "math·sinh" | "math·cosh" | "math·tanh"
-        | "math·floor" | "math·ceil" | "math·round" | "math·trunc" | "math·log2" | "math·log10"
-        | "math·hypot" => return Some("float64".to_string()),
-        "math·isnan" | "math·isinf" | "math·isfinite" => return Some("bool".to_string()),
+        "sqrt" | "exp" | "log" | "pow" | "math/sin" | "math/cos" | "math/tan" | "math/asin"
+        | "math/acos" | "math/atan" | "math/atan2" | "math/sinh" | "math/cosh" | "math/tanh"
+        | "math/floor" | "math/ceil" | "math/round" | "math/trunc" | "math/log2" | "math/log10"
+        | "math/hypot" => return Some("float64".to_string()),
+        "math/isnan" | "math/isinf" | "math/isfinite" => return Some("bool".to_string()),
         "sign" => return Some("int64".to_string()),
         "kvlen"
-        | "compactarray·numel"
-        | "compactarray·dim"
-        | "kvspace·listlen"
-        | "string·len"
-        | "string·ord"
-        | "string·cmp"
-        | "string·find"
-        | "string·parseint"
-        | "compactarray·bodylen"
-        | "scatterarray·len"
+        | "compactarray/numel"
+        | "compactarray/dim"
+        | "kvspace/listlen"
+        | "string/len"
+        | "string/ord"
+        | "string/cmp"
+        | "string/find"
+        | "string/parseint"
+        | "compactarray/bodylen"
+        | "scatterarray/len"
         | "random.int63" => return Some("int64".to_string()),
-        "random·intn" | "random.uint64" | "string·parseuint" => {
+        "random/intn" | "random.uint64" | "string/parseuint" => {
             return Some("uint64".to_string())
         }
-        "string·parsefloat" => return Some("float64".to_string()),
-        "string·concat" => {
+        "string/parsefloat" => return Some("float64".to_string()),
+        "string/concat" => {
             let operand_types: Vec<String> = e
                 .args
                 .iter()
@@ -2516,9 +2457,9 @@ fn exact_kind(
                 .collect();
             return concat_result_encoding(&operand_types);
         }
-        "string·set" => return None,
-        "string·char" | "string·slice" | "string·formatint"
-        | "string·formatuint" => return Some("char/utf32".to_string()),
+        "string/set" => return None,
+        "string/char" | "string/slice" | "string/formatint"
+        | "string/formatuint" => return Some("char/utf32".to_string()),
         _ => {}
     }
     let arith = entry.arith;
@@ -2526,7 +2467,7 @@ fn exact_kind(
     if !arith && !maxmin {
         return None;
     }
-    if word == "sub" && e.args.len() == 1 {
+    if word == "sub" && e.args.len() == 1 && e.call_kind == ast::CallKind::Syntax {
         return Some("int64".to_string());
     }
     let mut kind = String::new();
@@ -2688,7 +2629,7 @@ fn collect_inst_stability(
             sources.entry(w.clone()).or_default().push(e.clone());
         }
     }
-    if e.op == "key·abs" {
+    if e.op == "key/abs" {
         if let Some(a) = e.args.first() {
             if a.is_leaf() {
                 disq.insert(a.val.clone());
@@ -2741,7 +2682,7 @@ pub fn exact_name_kind(
     if name.is_empty()
         || name.starts_with('*')
         || name.starts_with('/')
-        || name.contains(keytree::MEMBER_SEP)
+        || name.contains('/')
         || name.contains('[')
     {
         return None;
@@ -2803,6 +2744,17 @@ fn specialize_body(
     }
 }
 
+fn pointer_literal(expression: &Expr, target: &str) -> bool {
+    target.starts_with('*')
+        && !target.contains('|')
+        && expression.lit == LitKind::LitString
+        && expression.val.starts_with('/')
+        && !expression.val.contains('\0')
+        && super::scanner::scan(&expression.val)
+            .first()
+            .is_some_and(|token| token.kind == super::scanner::Kind::Literal && token.value == expression.val)
+}
+
 fn specialize_inst(
     inst: &mut Instruction,
     tm: &HashMap<String, String>,
@@ -2815,7 +2767,16 @@ fn specialize_inst(
         Some(e) => e,
         None => return,
     };
-    if e.is_leaf() || (e.source_call && !symbol::rwir_instruction_has_prefix(&e.op)) {
+    if e.lit == LitKind::LitString {
+        if let [destination] = inst.writes.as_slice() {
+            let target = inst.write_types.first().filter(|t| !t.is_empty()).or_else(|| declared.get(destination));
+            if let Some(kind) = target.filter(|kind| pointer_literal(e, kind)) {
+                inst.operand_kind = kind.clone();
+            }
+        }
+        return;
+    }
+    if e.is_leaf() || e.call_kind == ast::CallKind::Rwfunc {
         return;
     }
     let opcode = e.op.clone();
@@ -2856,7 +2817,7 @@ fn specialize_inst(
         return;
     }
     if string_operands > 0 {
-        if word != "add" {
+        if word != "add" || e.call_kind == ast::CallKind::Rwkernel {
             return;
         }
         if string_operands != kinds.len() {
@@ -2868,8 +2829,7 @@ fn specialize_inst(
             }
             return;
         }
-        e.op = "string·concat".to_string();
-        inst.operator = true;
+        e.op = "string/concat".to_string();
         return;
     }
     let is_cmp = matches!(word.as_str(), "eq" | "neq" | "lt" | "le" | "gt" | "ge");
@@ -2877,12 +2837,11 @@ fn specialize_inst(
         Some(k) => k,
         None => return,
     };
-    if word == "sub" && e.args.len() == 1 {
+    if word == "sub" && e.args.len() == 1 && e.call_kind == ast::CallKind::Syntax {
         if builtin::is_unsigned_kind(&k) {
             return;
         }
         e.op = "neg".to_string();
-        inst.operator = true;
         inst.operand_kind = k;
         return;
     }
@@ -2914,7 +2873,6 @@ fn specialize_inst(
         return;
     }
     e.op = word;
-    inst.operator = true;
     inst.operand_kind = k;
 }
 
@@ -3058,7 +3016,7 @@ pub(crate) fn slot_is_plain_name(w: &str) -> bool {
         && !w.starts_with('/')
         && !w.starts_with('*')
         && !w.starts_with("(*")
-        && !w.contains(keytree::MEMBER_SEP)
+        && !w.contains('/')
         && !w.contains('[')
         && !w.contains(']')
 }
@@ -3101,7 +3059,7 @@ pub fn call_result_type(
     argument_literals: &[Option<String>],
 ) -> Option<String> {
     match operation {
-        "string·concat" => {
+        "string/concat" => {
             let types: Vec<String> = argument_types
                 .iter()
                 .enumerate()
@@ -3115,12 +3073,12 @@ pub fn call_result_type(
                 .collect();
             concat_result_encoding(&types)
         }
-        "kvspace·listat" => container_key_type(argument_types.first()?.as_deref()?),
-        "scatterarray·newscatter" => compact_to_scatter(argument_types.first()?.as_deref()?),
-        "scatterarray·newcompact" => scatter_to_compact(argument_types.first()?.as_deref()?),
-        "compactarray·newslice" => compact_argument_type(argument_types.first()?.as_deref()?),
-        "compactarray·at" => container_elem(argument_types.first()?.as_deref()?),
-        "compactarray·newreinterpret" => reinterpret_target_type(
+        "kvspace/listat" => container_key_type(argument_types.first()?.as_deref()?),
+        "scatterarray/newscatter" => compact_to_scatter(argument_types.first()?.as_deref()?),
+        "scatterarray/newcompact" => scatter_to_compact(argument_types.first()?.as_deref()?),
+        "compactarray/newslice" => compact_argument_type(argument_types.first()?.as_deref()?),
+        "compactarray/at" => container_elem(argument_types.first()?.as_deref()?),
+        "compactarray/newreinterpret" => reinterpret_target_type(
             argument_literals
                 .get(1)
                 .and_then(|literal| literal.as_deref()),
@@ -3206,7 +3164,7 @@ pub fn resolve_slot_type(
         return declared.get(w).cloned();
     }
     if let Some(rest) = w.strip_prefix("(*") {
-        if let Some((base, tail)) = rest.split_once(keytree::MEMBER_SEP) {
+        if let Some((base, tail)) = rest.split_once('/') {
             let inner = base.strip_suffix(')')?;
             let t = declared.get(inner)?;
             return Some(member_chain_type(deref_value_type(t), tail, structs)?);
@@ -3219,14 +3177,14 @@ pub fn resolve_slot_type(
         let t = declared.get(rest)?;
         return Some(deref_value_type(t).to_string());
     }
-    if !w.contains(keytree::MEMBER_SEP) {
+    if !w.contains('/') {
         if let Some(open) = w.find('[') {
             let base = &w[..open];
             let t = declared.get(base)?;
             return container_elem(t);
         }
     }
-    let mut it = w.split(keytree::MEMBER_SEP);
+    let mut it = w.split('/');
     let base = it.next()?;
     let ty = declared.get(base)?.clone();
     let tail: Vec<&str> = it.collect();
@@ -3237,7 +3195,7 @@ pub fn resolve_slot_type(
     {
         return container_value(&ty);
     }
-    member_chain_type(&ty, &tail.join(&keytree::MEMBER_SEP.to_string()), structs)
+    member_chain_type(&ty, &tail.join("/"), structs)
 }
 
 pub(crate) fn base_is_path_string(base: &str) -> bool {
@@ -3251,7 +3209,7 @@ pub(crate) fn member_chain_type(start: &str, tail: &str, structs: &StructTable) 
     if tail.is_empty() {
         return Some(ty);
     }
-    for (index, part) in tail.split(keytree::MEMBER_SEP).enumerate() {
+    for (index, part) in tail.split('/').enumerate() {
         if index > 0 {
             if let Some(inner) = ty.strip_prefix('*') {
                 ty = inner.to_string();
@@ -3278,8 +3236,12 @@ pub(crate) fn member_chain_type(start: &str, tail: &str, structs: &StructTable) 
 }
 
 fn push_write_diag(diags: &mut Vec<Diagnostic>, message: String) {
+    write_diagnostic(diags, Pos::default(), message);
+}
+
+fn write_diagnostic(diags: &mut Vec<Diagnostic>, pos: Pos, message: String) {
     diags.push(Diagnostic {
-        pos: Pos { line: 0, col: 0 },
+        pos,
         warn: false,
         info: false,
         message,
@@ -3465,7 +3427,7 @@ fn check_assignable(target: &str, rhs: &str, diags: &mut Vec<Diagnostic>) {
         }
         return;
     }
-    if target.starts_with('[') || target.contains(keytree::MEMBER_SEP) || target.starts_with('/') {
+    if target.starts_with('[') || target.contains('/') {
         if rhs != target {
             push_write_diag(diags, format!("TypeError: cannot assign {rhs} to {target}"));
         }
@@ -3485,7 +3447,11 @@ fn check_rhs(target: &str, e: &Expr, rhs: &str, nullable: bool, diags: &mut Vec<
                 return;
             }
             LitKind::LitString | LitKind::LitRawString => {
-                if !is_string_kind(target) {
+                if target.starts_with('*') {
+                    if !pointer_literal(e, target) {
+                        push_write_diag(diags, format!("指针 {target} 的字面量必须是双引号包裹的绝对路径"));
+                    }
+                } else if !is_string_kind(target) {
                     push_write_diag(
                         diags,
                         format!("TypeError: cannot assign string to {target}"),
@@ -3511,7 +3477,7 @@ fn check_rhs(target: &str, e: &Expr, rhs: &str, nullable: bool, diags: &mut Vec<
 
 fn check_container_literal(target: &str, e: &Expr, diags: &mut Vec<Diagnostic>) {
     match e.op.as_str() {
-        "compactarray·new" => {
+        "compactarray/new" => {
             if let Some(elem) = container_elem(target) {
                 if builtin::is_num_kind(&elem) {
                     for a in &e.args {
@@ -3520,7 +3486,7 @@ fn check_container_literal(target: &str, e: &Expr, diags: &mut Vec<Diagnostic>) 
                 }
             }
         }
-        "map·new" => {
+        "map/new" => {
             let Some(v) = container_value(target) else {
                 return;
             };
@@ -3560,12 +3526,12 @@ fn expr_result_type(
         let tail: Vec<&str> = e.args.iter().skip(1).map(|a| a.val.as_str()).collect();
         return member_chain_type(
             &base,
-            &tail.join(&keytree::MEMBER_SEP.to_string()),
+            &tail.join("/"),
             &StructTable::default(),
         )
         .unwrap_or_default();
     }
-    if matches!(e.op.as_str(), "compactarray·new" | "map·new") {
+    if matches!(e.op.as_str(), "compactarray/new" | "map/new") {
         return annotated.to_string();
     }
     let sym = symbol::lookup(&e.op);
@@ -3610,11 +3576,11 @@ fn expr_result_type(
     if sym.cmp {
         return "bool".to_string();
     }
-    if e.op == "key·abs" {
+    if e.op == "key/abs" {
         let t = e.args.first().map(|a| arg_type(a, tm)).unwrap_or_default();
         return format!("*{t}");
     }
-    if e.op == "kvlang·resolvekey" {
+    if e.op == "kvlang/resolvekey" {
         let base = e.args.first().map(|a| arg_type(a, tm)).unwrap_or_default();
         let container = deref_value_type(&base);
         if base_is_path_string(container) {
@@ -3735,17 +3701,17 @@ fn check_call_args(
     if sym.arith
         || sym.cmp
         || is_cast_op(&e.op)
-        || matches!(e.op.as_str(), "compactarray·new" | "map·new")
+        || matches!(e.op.as_str(), "compactarray/new" | "map/new")
     {
         return;
     }
-    if e.op == format!("key{}abs", keytree::MEMBER_SEP) {
+    if e.op == "key/abs" {
         return;
     }
-    if matches!(e.op.as_str(), "kvspace·listat" | "kvspace·listlen") {
+    if matches!(e.op.as_str(), "kvspace/listat" | "kvspace/listlen") {
         return;
     }
-    let Some(sig) = sig_lookup(sigs, &e.op) else {
+    let Some(sig) = sig_lookup(sigs, e) else {
         return;
     };
     let np = sig.params.len();
@@ -3822,12 +3788,12 @@ fn is_variable_arg(e: &Expr) -> bool {
 fn is_matchable_kindexpr(ty: &str) -> bool {
     !ty.is_empty()
         && !ty.starts_with("/lib/")
-        && !ty.contains(keytree::MEMBER_SEP)
+        && !super::kvkind::is_map_langtype(&ty)
         && ty != "stringkeymap"
 }
 
 fn container_literal_type(e: &Expr, tm: &HashMap<String, String>) -> Option<String> {
-    if e.op != "compactarray·new" || e.args.is_empty() {
+    if e.op != "compactarray/new" || e.args.is_empty() {
         return None;
     }
     let mut kind = String::new();
@@ -3883,10 +3849,10 @@ fn is_concat_instruction(s: &Instruction, tm: &HashMap<String, String>) -> bool 
     let Some(e) = s.expr.as_ref() else {
         return false;
     };
-    if e.op != "string·concat" && !matches!(e.op.as_str(), "+" | "add") {
+    if e.op != "string/concat" && !matches!(e.op.as_str(), "+" | "add") {
         return false;
     }
-    if e.op == "string·concat" {
+    if e.op == "string/concat" {
         return true;
     }
     e.args.iter().any(|a| is_string_kind(&arg_type(a, tm)))
@@ -3977,10 +3943,10 @@ fn walk_inst(
     check_call_args(e, sigs, tm, declared, diags);
     check_implicit_deref_member(e, tm, declared, diags);
     check_resolve_write_slot(s, e, tm, diags);
-    if e.op == format!("struct{}new", keytree::MEMBER_SEP) {
+    if e.op == "struct/new" {
         check_struct_literal(e, structs, diags);
     }
-    if (e.op == "compactarray·set") && e.args.len() >= 2 {
+    if (e.op == "compactarray/set") && e.args.len() >= 2 {
         if let Some(w) = s.writes.first() {
             if let Some(cty) = declared.get(w) {
                 let elem = container_elem(cty);
@@ -4041,8 +4007,8 @@ fn walk_inst(
         if ty.is_empty() || ty.contains('|') || ty.starts_with('@') {
             return;
         }
-        if matches!(e.op.as_str(), "compactarray·new" | "map·new")
-            && (ty.starts_with('[') || ty.contains(keytree::MEMBER_SEP) || ty.starts_with('/'))
+        if matches!(e.op.as_str(), "compactarray/new" | "map/new")
+            && (ty.starts_with('[') || super::kvkind::is_map_langtype(&ty) || ty.starts_with('/'))
         {
             check_container_literal(&ty, e, diags);
         } else {
@@ -4105,10 +4071,10 @@ fn check_one_call_shape(
     tm: &HashMap<String, String>,
     diags: &mut Vec<Diagnostic>,
 ) {
-    if e.op == "map·new" && !e.args.is_empty() {
+    if e.op == "map/new" && !e.args.is_empty() {
         return;
     }
-    let Some(sig) = sig_lookup(sigs, &e.op) else {
+    let Some(sig) = sig_lookup(sigs, e) else {
         return;
     };
     let np = sig.params.len();
@@ -4150,35 +4116,27 @@ fn check_one_call_shape(
     }
 }
 
-pub fn check_inplace_unit(
+pub fn check_parameter_unit(
+    functions: &[Func],
     facts: &[InplaceFacts],
+    scope: &dyn Fn(&str, bool, usize, &[ast::FuncSig]) -> PathScope,
     resolve: &dyn Fn(&str) -> InplaceCallee,
-) -> Vec<Vec<Diagnostic>> {
-    let resolved: Vec<Vec<InplaceCallee>> = facts
-        .iter()
-        .map(|f| f.calls.iter().map(|(callee, _)| resolve(callee)).collect())
-        .collect();
+) -> Vec<(Vec<Diagnostic>, ast::FuncSig)> {
+    let resolved: Vec<Vec<InplaceCallee>> =
+        facts.iter().map(|f| f.calls.iter().map(|(callee, _)| resolve(callee)).collect()).collect();
     let judge = |fi: usize, name: &str, credited: &[Vec<bool>]| -> (bool, bool, bool) {
         let f = &facts[fi];
-        let delegated = f
-            .calls
-            .iter()
-            .zip(&resolved[fi])
-            .any(|((_, slots), callee)| {
-                slots.iter().enumerate().any(|(j, slot)| {
-                    slot == name
-                        && match callee {
-                            InplaceCallee::Unit(g) => credited[*g].get(j).copied().unwrap_or(false),
-                            InplaceCallee::Marks(marks) => marks.get(j).copied().unwrap_or(false),
-                            InplaceCallee::Unknown => false,
-                        }
-                })
-            });
-        (
-            f.reads.contains(name) || delegated,
-            f.writes.contains(name),
-            f.same.contains(name) || delegated,
-        )
+        let delegated = f.calls.iter().zip(&resolved[fi]).any(|((_, slots), callee)| {
+            slots.iter().enumerate().any(|(j, slot)| {
+                slot == name
+                    && match callee {
+                        InplaceCallee::Unit(g) => credited[*g].get(j).copied().unwrap_or(false),
+                        InplaceCallee::Marks(marks) => marks.get(j).copied().unwrap_or(false),
+                        InplaceCallee::Unknown => false,
+                    }
+            })
+        });
+        (f.reads.contains(name) || delegated, f.writes.contains(name), f.same.contains(name) || delegated)
     };
     let mut credited: Vec<Vec<bool>> = facts.iter().map(|f| vec![false; f.nwrites]).collect();
     loop {
@@ -4195,11 +4153,33 @@ pub fn check_inplace_unit(
             break;
         }
     }
-    facts
-        .iter()
+    let mut signatures: Vec<_> = functions.iter().map(|function| function.sig.clone()).collect();
+    let mut diagnostics = vec![Vec::new(); functions.len()];
+    loop {
+        let mut changed = false;
+        for (index, function) in functions.iter().enumerate() {
+            if function.declaration.is_none() {
+                continue;
+            }
+            diagnostics[index].clear();
+            let mut signature = signatures[index].clone();
+            changed |= check_parameter_paths(
+                function,
+                functions,
+                &mut signature,
+                &|name, write, slot| scope(name, write, slot, &signatures),
+                resolve,
+                &mut diagnostics[index],
+            );
+            signatures[index] = signature;
+        }
+        if !changed {
+            break;
+        }
+    }
+    facts.iter().zip(diagnostics).zip(signatures)
         .enumerate()
-        .map(|(fi, f)| {
-            let mut diags = Vec::new();
+        .map(|(fi, ((f, mut diags), signature))| {
             for (name, k) in &f.marks {
                 if credited[fi][*k] {
                     continue;
@@ -4216,7 +4196,7 @@ pub fn check_inplace_unit(
                 };
                 push_write_diag(&mut diags, message);
             }
-            diags
+            (diags, signature)
         })
         .collect()
 }
@@ -4267,7 +4247,7 @@ pub fn inplace_facts(fn_: &Func) -> InplaceFacts {
         calls: Vec::new(),
     };
     let mut positions: HashMap<String, String> = HashMap::new();
-    walk_inplace_usage(&fn_.body, &coords, &mut positions, &mut facts);
+    visit_instructions(&fn_.body, &mut |inst| record_inst_inplace_usage(inst, &coords, &mut positions, &mut facts));
     facts
 }
 
@@ -4290,8 +4270,11 @@ fn usage_name(
 }
 
 fn inplace_slot_base(text: &str) -> String {
+    if text.starts_with('/') {
+        return text.to_string();
+    }
     let base = text
-        .split(keytree::MEMBER_SEP)
+        .split('/')
         .next()
         .unwrap_or(text)
         .trim();
@@ -4312,7 +4295,7 @@ fn collect_operand_names(e: &Expr, out: &mut Vec<String>) {
         return;
     }
     for (i, arg) in e.args.iter().enumerate() {
-        if e.op == "goto" || (e.op == "br" && i > 0) {
+        if e.op == "goto" || (e.op == "branch" && i > 0) {
             continue;
         }
         collect_operand_names(arg, out);
@@ -4339,9 +4322,9 @@ fn record_inst_inplace_usage(
         .map(|w| usage_name(w, coords, positions))
         .collect();
     if let Some(e) = &inst.expr {
-        if e.op == "kvlang·resolvekey" && inst.writes.len() == 1 {
+        if e.op == "kvlang/resolvekey" && inst.writes.len() == 1 {
             let mut root = e;
-            while root.op == "kvlang·resolvekey" && !root.args.is_empty() {
+            while root.op == "kvlang/resolvekey" && !root.args.is_empty() {
                 root = &root.args[0];
             }
             let mut names = Vec::new();
@@ -4351,13 +4334,12 @@ fn record_inst_inplace_usage(
                 positions.insert(inst.writes[0].clone(), base);
             }
         }
+        if matches!(e.op.as_str(), "compactarray/set" | "string/set") {
+            facts.reads.extend(writes.iter().cloned());
+            facts.same.extend(writes.iter().cloned());
+        }
         if !e.is_leaf() {
-            let name = if !e.source_call && native_catalog_has(&e.op) {
-                symbol::rwir_instruction_prefixed_name(&e.op)
-            } else {
-                e.op.clone()
-            };
-            facts.calls.push((name, writes.clone()));
+            facts.calls.push((e.call_name(), writes.clone()));
         }
     }
     for r in reads.iter().filter(|r| !r.is_empty()) {
@@ -4371,40 +4353,346 @@ fn record_inst_inplace_usage(
     }
 }
 
-fn walk_inplace_usage(
-    body: &[Stmt],
-    coords: &HashMap<String, String>,
-    positions: &mut HashMap<String, String>,
-    facts: &mut InplaceFacts,
-) {
-    for st in body {
-        match st {
-            Stmt::Instruction(inst) => record_inst_inplace_usage(inst, coords, positions, facts),
-            Stmt::Scope(s) => walk_inplace_usage(&s.body, coords, positions, facts),
-            Stmt::If(s) => {
-                if let Some(c) = &s.cond {
-                    record_inst_inplace_usage(c, coords, positions, facts);
-                }
-                walk_inplace_usage(&s.then_, coords, positions, facts);
-                walk_inplace_usage(&s.else_, coords, positions, facts);
+fn visit_instructions(body: &[Stmt], visit: &mut impl FnMut(&Instruction)) {
+    for statement in body {
+        match statement {
+            Stmt::Instruction(instruction) => visit(instruction),
+            Stmt::Scope(scope) => visit_instructions(&scope.body, visit),
+            Stmt::If(branch) => {
+                branch.cond.iter().for_each(&mut *visit);
+                visit_instructions(&branch.then_, visit);
+                visit_instructions(&branch.else_, visit);
             }
-            Stmt::While(s) => {
-                if let Some(c) = &s.cond {
-                    record_inst_inplace_usage(c, coords, positions, facts);
-                }
-                walk_inplace_usage(&s.body, coords, positions, facts);
+            Stmt::While(repeat) => {
+                repeat.cond.iter().for_each(&mut *visit);
+                visit_instructions(&repeat.body, visit);
             }
-            Stmt::For(s) => {
-                let mut raw = Vec::new();
-                collect_operand_names(&s.iter, &mut raw);
-                for r in raw {
-                    facts.reads.insert(usage_name(&r, coords, positions));
-                }
-                walk_inplace_usage(&s.body, coords, positions, facts);
+            Stmt::For(repeat) => {
+                visit(&Instruction { pos: repeat.pos, expr: Some(repeat.iter.clone()), ..Instruction::default() });
+                visit_instructions(&repeat.body, visit);
             }
             _ => {}
         }
     }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Access {
+    Read,
+    Write,
+    Inplace,
+}
+
+struct ParameterPaths<'a> {
+    parameters: HashMap<String, (Access, usize)>,
+    declared: HashMap<String, String>,
+    aliases: HashMap<String, Origin>,
+    signature: &'a mut ast::FuncSig,
+    changed: bool,
+    scope: &'a dyn Fn(&str, bool, usize) -> PathScope,
+}
+
+#[derive(PartialEq)]
+enum Origin {
+    Local,
+    Address(String),
+    Alias(String),
+    Entry(String),
+    Child(String, Vec<Option<String>>),
+    Unknown,
+}
+
+fn location_base(expression: &Expr) -> Option<&str> {
+    match expression.op.as_str() {
+        "" if expression.quote == 0 && expression.lit == LitKind::LitNone => Some(&expression.val),
+        ast::DEREF_OP | "kvlang/resolvekey" | "key/abs" | MEMBER_READ_OP => {
+            expression.args.first().and_then(location_base)
+        }
+        _ => None,
+    }
+}
+
+fn child_path(expression: &Expr) -> Option<(String, String)> {
+    let [parent, name] = expression.args.as_slice() else { return None };
+    if expression.op != "+" || !name.is_leaf() || name.quote != 0 || name.lit != LitKind::LitNone {
+        return None;
+    }
+    Some((location_base(parent)?.to_owned(), name.val.clone()))
+}
+
+impl<'a> ParameterPaths<'a> {
+    fn new(
+        function: &Func,
+        signature: &'a mut ast::FuncSig,
+        scope: &'a dyn Fn(&str, bool, usize) -> PathScope,
+    ) -> Self {
+        let mut parameters = HashMap::new();
+        for (side, params) in [(-1, &function.sig.params), (1, &function.sig.returns)] {
+            for (index, parameter) in params.iter().enumerate() {
+                let access = match (side, parameter.inplace) {
+                    (-1, _) => Access::Read,
+                    (_, true) => Access::Inplace,
+                    _ => Access::Write,
+                };
+                parameters.insert(format!("[0,{}]", side * (index as i32 + 1)), (access, index));
+                if !parameter.name.is_empty() {
+                    parameters.insert(parameter.name.clone(), (access, index));
+                }
+            }
+        }
+        let mut paths = Self {
+            parameters,
+            declared: declared_langtypes_by_origin(function),
+            aliases: HashMap::new(),
+            signature,
+            changed: false,
+            scope,
+        };
+        visit_instructions(&function.body, &mut |instruction| {
+            let Some(expression) = &instruction.expr else { return };
+            if expression.quote == 0 && expression.val == "None" {
+                return;
+            }
+            for destination in &instruction.writes {
+                if paths.parameters.contains_key(destination) || destination.contains(['*', '/', '[']) {
+                    continue;
+                }
+                let kind = paths.declared.get(destination).map(String::as_str).unwrap_or("");
+                let origin = match location_base(expression).map(inplace_slot_base) {
+                    Some(name) if expression.op == "key/abs" && expression.args[0].is_leaf() => {
+                        Origin::Address(name)
+                    }
+                    Some(name) if expression.op == "kvlang/resolvekey" && paths.string_base(&name) => {
+                        let mut segments = Vec::new();
+                        let mut node = expression;
+                        while node.op == "kvlang/resolvekey" {
+                            let member = &node.args[1];
+                            segments.push((member.quote == 0).then(|| member.val.clone()));
+                            node = &node.args[0];
+                        }
+                        Origin::Child(name, segments)
+                    }
+                    Some(_) if expression.op == MEMBER_READ_OP && base_is_path_string(kind) => Origin::Unknown,
+                    Some(name) => Origin::Alias(name),
+                    None if expression.op == "kvspace/listat" => expression
+                        .args
+                        .first()
+                        .and_then(location_base)
+                        .map(|name| Origin::Entry(name.to_owned()))
+                        .unwrap_or(Origin::Unknown),
+                    None if matches!(expression.op.as_str(), "map/new" | "struct/new")
+                        || (!kind.starts_with('*') && is_container_ty(kind)) =>
+                    {
+                        Origin::Local
+                    }
+                    None => child_path(expression)
+                        .map(|(parent, name)| Origin::Child(parent, vec![Some(name)]))
+                        .unwrap_or(Origin::Unknown),
+                };
+                paths
+                    .aliases
+                    .entry(destination.clone())
+                    .and_modify(|existing| {
+                        if *existing != origin {
+                            *existing = Origin::Unknown;
+                        }
+                    })
+                    .or_insert(origin);
+            }
+        });
+        paths
+    }
+
+    fn string_base(&self, name: &str) -> bool {
+        self.declared.get(name).is_some_and(|kind| base_is_path_string(kind))
+    }
+
+    fn parent_scope(&self, parent: &str, name: Option<&str>, scope: PathScope) -> Result<PathScope, String> {
+        if let Some(name) = name {
+            let coordinate = self.declared.get(name).is_some_and(|kind| builtin::is_int_kind(kind));
+            if !coordinate && !matches!(self.aliases.get(name), Some(Origin::Entry(source)) if source == parent) {
+                return Err(format!("动态路径 {parent} + {name} 的成员必须是整数坐标或由同一目录的 listat 取得"));
+            }
+        }
+        Ok(if scope <= PathScope::Key { PathScope::Children } else { PathScope::Tree })
+    }
+
+    fn check(&mut self, text: &str, access: Access, mut scope: PathScope) -> Result<(), String> {
+        let base = inplace_slot_base(text);
+        let mut root = base.trim_start_matches('*');
+        scope = match text.matches('/').count() {
+            0 => scope,
+            1 if scope <= PathScope::Key => PathScope::Children,
+            _ => PathScope::Tree,
+        };
+        let indirect = scope != PathScope::Value
+            || text.contains(['*', '/'])
+            || (text.contains('[') && !text.starts_with('['));
+        for _ in 0..=self.aliases.len() {
+            if root.starts_with('/') {
+                return Err(format!("全局路径 {root} 必须由调用者通过参数传入"));
+            }
+            if let Some(&(permission, index)) = self.parameters.get(root) {
+                match (permission, access) {
+                    (Access::Read, Access::Write | Access::Inplace) => {
+                        return Err(format!("读参 {root} 不能写入，请声明写参"))
+                    }
+                    (Access::Write, Access::Read | Access::Inplace) => {
+                        return Err(format!("普通写参 {root} 不能读取，请声明 inplace 写参"))
+                    }
+                    _ => {}
+                }
+                let parameter = if permission == Access::Read {
+                    &mut self.signature.params[index]
+                } else {
+                    &mut self.signature.returns[index]
+                };
+                if scope > parameter.scope && base_is_path_string(&parameter.ty) {
+                    if scope > PathScope::Key {
+                        return Err(format!("参数 {root} 的路径范围不足，需要 #{root}{}", scope.suffix()));
+                    }
+                    parameter.scope = scope;
+                    self.changed = true;
+                }
+                return Ok(());
+            }
+            if !indirect {
+                return Ok(());
+            }
+            match self.aliases.get(root) {
+                Some(Origin::Address(source))
+                    if scope == PathScope::Value && !self.parameters.contains_key(source) =>
+                {
+                    return Ok(())
+                }
+                Some(Origin::Address(source) | Origin::Alias(source)) => root = source,
+                Some(Origin::Child(parent, segments)) => {
+                    for name in segments {
+                        scope = self.parent_scope(parent, name.as_deref(), scope)?;
+                    }
+                    root = parent;
+                }
+                Some(Origin::Local) => return Ok(()),
+                _ => break,
+            }
+        }
+        Err(format!("动态路径 {text} 无法追溯到参数或局部存储"))
+    }
+
+    fn read(&mut self, expression: &Expr, scope: PathScope, access: Access) -> Result<(), String> {
+        use PathScope::*;
+        let operation = expression.op.as_str();
+        if expression.is_leaf() {
+            if expression.quote != 0 {
+                return if scope != Value {
+                    Err(format!("路径字面量 {:?} 必须由调用者通过参数传入", expression.val))
+                } else {
+                    Ok(())
+                };
+            }
+            return self.check(&expression.val, access, scope);
+        }
+        if scope != Value {
+            if let Some((parent, name)) = child_path(expression) {
+                self.check(&name, Access::Read, Value)?;
+                return self.check(&parent, access, self.parent_scope(&parent, Some(&name), scope)?);
+            }
+            if !matches!(operation, "kvlang/resolvekey" | ast::DEREF_OP | MEMBER_READ_OP | "key/abs") {
+                return Err(format!("动态路径 {expression} 无法追溯到参数"));
+            }
+        }
+        if operation == MEMBER_READ_OP
+            && expression.args.iter().skip(1).any(|part| part.val.contains('/') || part.val == "..")
+        {
+            return Err(format!("成员路径 {expression} 不能跨目录"));
+        }
+        for (index, argument) in expression.args.iter().enumerate() {
+            let (required, direction) = match (operation, index) {
+                (ast::DEREF_OP, 0) if argument.is_leaf() && argument.quote == 0 => {
+                    self.check(&format!("*{}", argument.val), access, scope)?;
+                    continue;
+                }
+                ("kvlang/resolvekey", 0) => {
+                    let parent =
+                        location_base(argument).ok_or_else(|| format!("动态路径 {expression} 无法追溯到参数"))?;
+                    let member = &expression.args[1];
+                    let name = (member.quote == 0 && self.string_base(parent)).then_some(member.val.as_str());
+                    (self.parent_scope(parent, name, scope)?, access)
+                }
+                (MEMBER_READ_OP, 0) => (if expression.args.len() == 2 && scope <= Key { Children } else { Tree }, access),
+                (ast::DEREF_OP, 0) => (scope.max(Key), access),
+                ("kvspace/deltree", 0) => (Tree, Access::Write),
+                ("kvspace/del" | "kvspace/mkindex" | "kvspace/delextindex", 0) => (Key, Access::Write),
+                ("kvspace/cplist", 1) => (Children, Access::Write),
+                ("kvspace/listat" | "kvspace/cplist", 0) => (Children, Access::Read),
+                ("kvspace/cpdir", 0) => (Tree, Access::Read),
+                (
+                    "key/resolve"
+                    | "kvspace/exist"
+                    | "kvspace/listlen"
+                    | "xvaluehead/getlangtype"
+                    | "xvaluehead/bodylen"
+                    | "kvspace/cp"
+                    | "kvspace/watch",
+                    0,
+                ) => (Key, Access::Read),
+                ("key/abs", 0) if argument.quote != 0 => (Key, Access::Read),
+                _ if expression.call_kind == ast::CallKind::Rwfunc => ((self.scope)(operation, false, index), Access::Read),
+                _ => (Value, Access::Read),
+            };
+            self.read(argument, required, direction)?;
+        }
+        Ok(())
+    }
+}
+
+fn check_parameter_paths(
+    function: &Func,
+    functions: &[Func],
+    signature: &mut ast::FuncSig,
+    scope: &dyn Fn(&str, bool, usize) -> PathScope,
+    resolve: &dyn Fn(&str) -> InplaceCallee,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> bool {
+    let mut paths = ParameterPaths::new(function, signature, scope);
+    let mut report = |pos: Pos, reason: String| {
+        write_diagnostic(diagnostics, pos, format!("rwfunc {}: {reason}", function.sig.name));
+    };
+    visit_instructions(&function.body, &mut |instruction| {
+        let Some(expression) = &instruction.expr else { return };
+        let mut check = || -> Result<(), String> {
+            if expression.op == "kvlang/resolvekey" {
+                for key in expression.args.iter().skip(1) {
+                    paths.read(key, PathScope::Value, Access::Read)?;
+                }
+            } else {
+                paths.read(expression, PathScope::Value, Access::Read)?;
+            }
+            let callee = resolve(&expression.call_name());
+            for (index, output) in instruction.writes.iter().enumerate() {
+                let inplace = match &callee {
+                    InplaceCallee::Unit(target) => {
+                        functions[*target].sig.returns.get(index).is_some_and(|p| p.inplace)
+                    }
+                    InplaceCallee::Marks(marks) => marks.get(index) == Some(&true),
+                    InplaceCallee::Unknown => false,
+                };
+                let access = if inplace { Access::Inplace } else { Access::Write };
+                let required = match expression.op.as_str() {
+                    "kvspace/cpdir" => PathScope::Tree,
+                    "kvspace/cp" | "xvaluehead/setlangtype" => PathScope::Key,
+                    name if expression.call_kind == ast::CallKind::Rwfunc => scope(name, true, index),
+                    _ => PathScope::Value,
+                };
+                paths.check(output, access, required)?;
+            }
+            Ok(())
+        };
+        if let Err(reason) = check() {
+            report(instruction.pos, reason);
+        }
+    });
+    paths.changed
 }
 
 pub fn check_for_shadowing(fn_: &Func, diags: &mut Vec<Diagnostic>) {
@@ -4464,7 +4752,7 @@ fn check_resolve_write_slot(
     tm: &HashMap<String, String>,
     diags: &mut Vec<Diagnostic>,
 ) {
-    if e.op != "kvlang·resolvekey" || s.writes.len() != 1 {
+    if e.op != "kvlang/resolvekey" || s.writes.len() != 1 {
         return;
     }
     let write_name = s.writes.first().cloned().unwrap_or_default();
@@ -4480,7 +4768,7 @@ fn check_resolve_write_slot(
     let display = if write_name.starts_with('_') {
         let base_text = e.args.first().map(|a| a.val.as_str()).unwrap_or("");
         let key_text = e.args.get(1).map(|a| a.val.as_str()).unwrap_or("");
-        format!("{base_text}·*{key_text}")
+        format!("{base_text}/{{{key_text}}}")
     } else {
         write_name.clone()
     };
@@ -4495,7 +4783,7 @@ fn check_resolve_write_slot(
         return;
     }
     if container_elem(container).is_some()
-        && !(!container.contains(super::keytree::MEMBER_SEP) && is_string_kind(container))
+        && !is_string_kind(container)
     {
         return;
     }
@@ -4519,7 +4807,7 @@ fn check_resolve_write_slot(
         warn: false,
         info: false,
         message: format!(
-            "kvspace/key·deref（由 `{display}` 展开）：写槽 {:?} 需要显式类型注解\
+            "kvspace/key/deref（由 `{display}` 展开）：写槽 {:?} 需要显式类型注解\
              （如 `{}:T = …`）——base {base:?} 的形态是{base_kind}，成员类型无法静态得出",
             display, write_name
         ),
@@ -4545,7 +4833,7 @@ mod union_match_tests {
             normalize_slot_name("*(a + 1)"),
             ("*(a + 1)".to_string(), false)
         );
-        assert_eq!(normalize_slot_name("a·b"), ("a·b".to_string(), false));
+        assert_eq!(normalize_slot_name("a/b"), ("a/b".to_string(), false));
         assert_eq!(normalize_slot_name("/lib/x"), ("/lib/x".to_string(), false));
         assert_eq!(
             normalize_slot_name("(a) + (b)"),
@@ -4614,7 +4902,7 @@ fn check_implicit_deref_member(
         warn: false,
         info: false,
         message: format!(
-            "对指针类型的成员访问必须显式解引用：写 `(*{})·name`",
+            "对指针类型的成员访问必须显式解引用：写 `(*{})/name`",
             base.val
         ),
         source: String::new(),
@@ -4639,7 +4927,7 @@ mod call_result_type_tests {
     fn listat_returns_the_key_type_not_the_value_type() {
         assert_eq!(
             call_result_type(
-                "kvspace·listat",
+                "kvspace/listat",
                 &types(&["\'[]char/utf32\'int64"]),
                 &no_literals()
             ),
@@ -4647,7 +4935,7 @@ mod call_result_type_tests {
         );
         assert_eq!(
             call_result_type(
-                "kvspace·listat",
+                "kvspace/listat",
                 &types(&["\'[int64]\'int64"]),
                 &no_literals()
             ),
@@ -4655,7 +4943,7 @@ mod call_result_type_tests {
         );
         assert_eq!(
             call_result_type(
-                "kvspace·listat",
+                "kvspace/listat",
                 &types(&["\'int32\'int32"]),
                 &no_literals()
             ),
@@ -4666,23 +4954,23 @@ mod call_result_type_tests {
     #[test]
     fn listat_fails_closed_on_shapes_it_cannot_prove() {
         assert_eq!(
-            call_result_type("kvspace·listat", &types(&["/lib/Point"]), &no_literals()),
+            call_result_type("kvspace/listat", &types(&["/lib/Point"]), &no_literals()),
             None
         );
         assert_eq!(
             call_result_type(
-                "kvspace·listat",
+                "kvspace/listat",
                 &types(&["\'[int64,int64]\'int64"]),
                 &no_literals()
             ),
             None
         );
         assert_eq!(
-            call_result_type("kvspace·listat", &[None], &no_literals()),
+            call_result_type("kvspace/listat", &[None], &no_literals()),
             None
         );
         assert_eq!(
-            call_result_type("kvspace·listat", &[], &no_literals()),
+            call_result_type("kvspace/listat", &[], &no_literals()),
             None
         );
     }
@@ -4691,7 +4979,7 @@ mod call_result_type_tests {
     fn form_transforms_are_symmetric_and_fail_closed() {
         assert_eq!(
             call_result_type(
-                "scatterarray·newscatter",
+                "scatterarray/newscatter",
                 &types(&["[]int64"]),
                 &no_literals()
             ),
@@ -4699,7 +4987,7 @@ mod call_result_type_tests {
         );
         assert_eq!(
             call_result_type(
-                "scatterarray·newcompact",
+                "scatterarray/newcompact",
                 &types(&["\'[int64]\'int64"]),
                 &no_literals()
             ),
@@ -4707,7 +4995,7 @@ mod call_result_type_tests {
         );
         assert_eq!(
             call_result_type(
-                "scatterarray·newscatter",
+                "scatterarray/newscatter",
                 &types(&["\'[int64]\'int64"]),
                 &no_literals()
             ),
@@ -4715,7 +5003,7 @@ mod call_result_type_tests {
         );
         assert_eq!(
             call_result_type(
-                "scatterarray·newcompact",
+                "scatterarray/newcompact",
                 &types(&["[]int64"]),
                 &no_literals()
             ),
@@ -4723,7 +5011,7 @@ mod call_result_type_tests {
         );
         assert_eq!(
             call_result_type(
-                "compactarray·newslice",
+                "compactarray/newslice",
                 &types(&["[]int64"]),
                 &no_literals()
             ),
@@ -4731,14 +5019,14 @@ mod call_result_type_tests {
         );
         assert_eq!(
             call_result_type(
-                "compactarray·newslice",
+                "compactarray/newslice",
                 &types(&["\'[int64]\'int64"]),
                 &no_literals()
             ),
             None
         );
         assert_eq!(
-            call_result_type("compactarray·at", &types(&["[]int64"]), &no_literals()),
+            call_result_type("compactarray/at", &types(&["[]int64"]), &no_literals()),
             Some("int64".to_string())
         );
     }
@@ -4748,7 +5036,7 @@ mod call_result_type_tests {
         let with = |text: &str| vec![None, Some(text.to_string())];
         assert_eq!(
             call_result_type(
-                "compactarray·newreinterpret",
+                "compactarray/newreinterpret",
                 &types(&["[]int64"]),
                 &with("[]uint8")
             ),
@@ -4756,7 +5044,7 @@ mod call_result_type_tests {
         );
         assert_eq!(
             call_result_type(
-                "compactarray·newreinterpret",
+                "compactarray/newreinterpret",
                 &types(&["[]int64"]),
                 &with("int64|float64")
             ),
@@ -4764,7 +5052,7 @@ mod call_result_type_tests {
         );
         assert_eq!(
             call_result_type(
-                "compactarray·newreinterpret",
+                "compactarray/newreinterpret",
                 &types(&["[]int64"]),
                 &with("garbage")
             ),
@@ -4772,7 +5060,7 @@ mod call_result_type_tests {
         );
         assert_eq!(
             call_result_type(
-                "compactarray·newreinterpret",
+                "compactarray/newreinterpret",
                 &types(&["[]int64"]),
                 &with("")
             ),
@@ -4780,7 +5068,7 @@ mod call_result_type_tests {
         );
         assert_eq!(
             call_result_type(
-                "compactarray·newreinterpret",
+                "compactarray/newreinterpret",
                 &types(&["[]int64"]),
                 &no_literals()
             ),
@@ -4791,11 +5079,11 @@ mod call_result_type_tests {
     #[test]
     fn operators_outside_the_rule_table_get_no_type() {
         assert_eq!(
-            call_result_type("string·concat", &types(&["char/utf32"]), &no_literals()),
+            call_result_type("string/concat", &types(&["char/utf32"]), &no_literals()),
             Some("[]char/utf32".to_string())
         );
         assert_eq!(
-            call_result_type("compactarray·fill", &types(&["[]int64"]), &no_literals()),
+            call_result_type("compactarray/fill", &types(&["[]int64"]), &no_literals()),
             None
         );
         assert_eq!(container_key_type("int64"), None);

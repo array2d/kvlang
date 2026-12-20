@@ -253,7 +253,7 @@ fn parse_kindexpr(s: &str) -> Option<kvlangKindexpr> {
 }
 
 #[no_mangle]
-pub extern "C" fn kvlangLayoutDefineRwir(
+pub extern "C" fn kvlangLayoutDefineRwkernel(
     dsn: *const c_char,
     opcode: *const c_char,
     read_langtypes: *const *const c_char,
@@ -276,7 +276,7 @@ pub extern "C" fn kvlangLayoutDefineRwir(
             write_out(
                 err_out,
                 err_cap,
-                "define rwir: read_count > 0 but read_langtypes is NULL",
+                "define rwkernel: read_count > 0 but read_langtypes is NULL",
             );
             return -1;
         }
@@ -284,7 +284,7 @@ pub extern "C" fn kvlangLayoutDefineRwir(
             write_out(
                 err_out,
                 err_cap,
-                "define rwir: write_count > 0 but write_langtypes is NULL",
+                "define rwkernel: write_count > 0 but write_langtypes is NULL",
             );
             return -1;
         }
@@ -297,7 +297,7 @@ pub extern "C" fn kvlangLayoutDefineRwir(
             .collect()
     };
 
-    let r = catch_unwind(|| define_rwir_core(&dsn, &opcode, reads, writes, inplace, variadic != 0));
+    let r = catch_unwind(|| define_rwkernel_core(&dsn, &opcode, reads, writes, inplace, variadic != 0));
     match r {
         Ok(Ok(())) => 0,
         Ok(Err(e)) => {
@@ -305,7 +305,7 @@ pub extern "C" fn kvlangLayoutDefineRwir(
             -1
         }
         Err(_) => {
-            write_out(err_out, err_cap, "define rwir panicked (invalid input)");
+            write_out(err_out, err_cap, "define rwkernel panicked (invalid input)");
             -1
         }
     }
@@ -325,7 +325,7 @@ fn collect_langtypes(ptr: *const *const c_char, count: u32) -> Option<Vec<String
     )
 }
 
-fn define_rwir_core(
+fn define_rwkernel_core(
     dsn: &str,
     opcode: &str,
     reads: Vec<String>,
@@ -334,16 +334,14 @@ fn define_rwir_core(
     variadic: bool,
 ) -> Result<(), String> {
     if opcode.is_empty() {
-        return Err("define rwir: opcode is empty".to_string());
+        return Err("define rwkernel: opcode is empty".to_string());
     }
-    if opcode.contains('/') {
-        return Err(format!(
-            "define rwir {opcode}: opcode must not contain '/'; use `·` for package separation"
-        ));
+    if opcode.split('/').any(|part| matches!(part, "" | "." | "..") || part.contains('\u{b7}')) {
+        return Err(format!("define rwkernel {opcode}: expected a relative path"));
     }
     if inplace.len() != writes.len() {
         return Err(format!(
-            "define rwir {opcode}: internal write_inplace/write_count mismatch \
+            "define rwkernel {opcode}: internal write_inplace/write_count mismatch \
              ({} vs {})",
             inplace.len(),
             writes.len()
@@ -351,7 +349,7 @@ fn define_rwir_core(
     }
     if variadic && reads.is_empty() {
         return Err(format!(
-            "define rwir {opcode}: variadic requires at least one read parameter"
+            "define rwkernel {opcode}: variadic requires at least one read parameter"
         ));
     }
     let mut params: Vec<crate::ast::Param> = reads.into_iter().map(|ty| param(ty, false)).collect();
@@ -364,7 +362,7 @@ fn define_rwir_core(
         .zip(inplace)
         .map(|(ty, ip)| param(ty, ip))
         .collect();
-    let decl = crate::ast::RwirDecl {
+    let decl = crate::ast::RwkernelDecl {
         comments: Vec::new(),
         sig: crate::ast::FuncSig {
             name: opcode.to_string(),
@@ -375,11 +373,14 @@ fn define_rwir_core(
     };
     let mut kv = Kv::conn(dsn);
     init_dirs(&mut kv)?;
-    crate::code::write_rwir_decl(&mut kv, &decl)
+    let key = crate::keytree::lib_symbol(opcode);
+    crate::code::check_library_names(Some(&mut kv), [(key, crate::kvkind::KIND_DEF_RWKERNEL)])?;
+    crate::code::write_rwkernel_decl(&mut kv, &decl)
 }
 
 fn param(ty: String, inplace: bool) -> crate::ast::Param {
     crate::ast::Param {
+        scope: crate::ast::PathScope::Value,
         name: String::new(),
         ty,
         by_ref: String::new(),

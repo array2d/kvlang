@@ -36,7 +36,7 @@ fn same_package_qualified_call_is_accepted() {
     let (_store, mut kv) = fresh_kv("qual");
     compile(
         &mut kv,
-        "lib p {\n    rwfunc helper_int(*int64 #x) -> (*int64 #r) { *x -> *r }\n    rwfunc caller() -> (*int64 #r) { p·helper_int(1) -> *r }\n}\n",
+        "lib p {\n    rwfunc helper_int(*int64 #x) -> (*int64 #r) { *x -> *r }\n    rwfunc caller() -> (*int64 #r) { p/helper_int(1) -> *r }\n}\n",
     )
     .unwrap();
 }
@@ -56,7 +56,7 @@ fn absolute_lib_path_is_accepted() {
     let (_store, mut kv) = fresh_kv("abs");
     compile(
         &mut kv,
-        "lib p {\n    rwfunc helper_int(*int64 #x) -> (*int64 #r) { *x -> *r }\n    rwfunc caller() -> (*int64 #r) { /lib/p·helper_int(1) -> *r }\n}\n",
+        "lib p {\n    rwfunc helper_int(*int64 #x) -> (*int64 #r) { *x -> *r }\n    rwfunc caller() -> (*int64 #r) { /lib/p/helper_int(1) -> *r }\n}\n",
     )
     .unwrap();
 }

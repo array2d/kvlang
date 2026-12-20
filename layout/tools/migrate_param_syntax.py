@@ -12,7 +12,7 @@
 
    | 上下文 | 改写为 |
    |---|---|
-   | 后面紧跟 `·` 或 `[` | `(*name)`（基座要加括号，`*arr[i]` 是 `*(arr[i])`，错） |
+   | 后面紧跟 `/` 或 `[` | `(*name)`（基座要加括号，`*arr[i]` 是 `*(arr[i])`，错） |
    | 其余（实参、右值、写槽） | `*name` |
    | 已经是 `*name` | 跳过（幂等） |
    | 字符串字面量 / 注释内 | 跳过 |
@@ -31,7 +31,7 @@ import re
 import sys
 
 SIGNATURE = re.compile(
-    r"\b(rwfunc|rwir)\s+([^\s(]+)\s*\(([^)]*)\)\s*->\s*\(([^)]*)\)"
+    r"\b(rwfunc|rwkernel)\s+([^\s(]+)\s*\(([^)]*)\)\s*->\s*\(([^)]*)\)"
 )
 # 函数体：签名后第一个 `{` 到配对的 `}`。
 COMMENT = re.compile(r"//[^\n]*")
@@ -128,9 +128,9 @@ def convert_params(raw: str) -> str:
 def body_span(text: str, start: int) -> tuple[int, int]:
     """从签名结束处找到函数体 `{…}` 的范围（花括号配对，跳过字符串与注释）。
 
-    **签名之后只允许跳过空白**：`rwfunc` 的 `{` 紧随其后（同一行或下一行），而 `rwir` 声明
+    **签名之后只允许跳过空白**：`rwfunc` 的 `{` 紧随其后（同一行或下一行），而 `rwkernel` 声明
     根本没有函数体。早先直接 `find("{")` 会把**下一个函数**的花括号当成自己的函数体，
-    于是 `rwir` 声明后面被插进一段重复的函数体（HEAD 版工具即有此 bug）。
+    于是 `rwkernel` 声明后面被插进一段重复的函数体（HEAD 版工具即有此 bug）。
     """
     i = start
     while i < len(text) and text[i].isspace():
@@ -191,21 +191,21 @@ def rewrite_body(body: str, pointer_names: set[str]) -> str:
     体内 `*name` 沿链直达调用方目标）。所以没有「读位置求值」这回事——
     传裸名会把「指向形参槽的地址」再叠一层。
 
-    唯一需要变换的是基座：`*name·k` 会解析成 `*(name·k)`，必须写 `(*name)·k`。
+    唯一需要变换的是基座：`*name/k` 会解析成 `*(name/k)`，必须写 `(*name)/k`。
     """
     masked = mask_noncode(body)
     edits: list[tuple[int, int, str]] = []
     for name in pointer_names:
-        # `·` 后面的标识符是 **key 段**，不是变量：`string·lines(t)` 里的 `lines` 是
-        # 算子名的第二段。动态键源码本来就写 `·*name`，工具不该替它造一个。
-        pattern = re.compile(rf"(?<![*\w.$·]){re.escape(name)}\b")
+        # `/` 后面的标识符是 **key 段**，不是变量：`string/lines(t)` 里的 `lines` 是
+        # 算子名的第二段。动态键源码本来就写 `/{name}`，工具不该替它造一个。
+        pattern = re.compile(rf"(?<![*\w.$/]){re.escape(name)}\b")
         for m in pattern.finditer(masked):
             tail = masked[m.end():].lstrip()
             # 判空保持裸名：`p == None` / `p != None` 比的是指针本身，
             # 是唯一的空指针判定写法（spec 16-ptr），解引用就变成比值了。
             if tail.startswith(("== None", "!= None")):
                 continue
-            bracketed = tail[:1] in ("·", "[")
+            bracketed = tail[:1] in ("/", "[")
             replacement = f"(*{name})" if bracketed else f"*{name}"
             edits.append((m.start(), m.end(), replacement))
     for start, end, replacement in sorted(edits, reverse=True):

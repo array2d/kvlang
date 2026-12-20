@@ -57,8 +57,28 @@ pub fn stmt_comments(st: &Stmt) -> &[String] {
 }
 
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[repr(u8)]
+pub enum PathScope {
+    Value,
+    Key,
+    Children,
+    Tree,
+}
+
+impl PathScope {
+    pub fn suffix(self) -> &'static str {
+        match self {
+            Self::Value | Self::Key => "",
+            Self::Children => "/*",
+            Self::Tree => "/**",
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct Param {
+    pub scope: PathScope,
     pub name: String,
     pub ty: String,
     pub by_ref: String,
@@ -106,6 +126,7 @@ fn param_decl(p: &Param) -> String {
         }
         sb.push('#');
         sb.push_str(&p.name);
+        sb.push_str(p.scope.suffix());
     }
     sb
 }
@@ -167,6 +188,7 @@ impl fmt::Display for FuncSig {
 
 #[derive(Clone)]
 pub struct Func {
+    pub declaration: Option<Pos>,
     pub comments: Vec<String>,
     pub sig: FuncSig,
     pub body: Vec<Stmt>,
@@ -198,15 +220,15 @@ impl Func {
 }
 
 #[derive(Clone)]
-pub struct RwirDecl {
+pub struct RwkernelDecl {
     pub comments: Vec<String>,
     pub sig: FuncSig,
     pub pkg: String,
 }
 
-impl RwirDecl {
+impl RwkernelDecl {
     pub fn sig_string(&self) -> String {
-        self.sig.sig_string("rwir")
+        self.sig.sig_string("rwkernel")
     }
 }
 
@@ -273,9 +295,16 @@ impl fmt::Display for LitKind {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum CallKind {
+    Syntax,
+    Rwfunc,
+    Rwkernel,
+}
+
 #[derive(Clone)]
 pub struct Expr {
-    pub source_call: bool,
+    pub call_kind: CallKind,
     pub op: String,
     pub args: Vec<Expr>,
     pub val: String,
@@ -288,6 +317,14 @@ pub const DEREF_OP: &str = "*";
 pub const MEMBER_READ_OP: &str = "=";
 
 impl Expr {
+    pub fn call_name(&self) -> String {
+        match self.call_kind {
+            CallKind::Rwfunc => self.op.strip_prefix("/lib/").unwrap_or(&self.op).to_owned(),
+            CallKind::Rwkernel => symbol::rwkernel_instruction_prefixed_name(&self.op),
+            CallKind::Syntax => symbol::rwkernel_instruction_prefixed_name(&symbol::semantic_rwkernel_name(&self.op)),
+        }
+    }
+
     pub fn is_leaf(&self) -> bool {
         self.op.is_empty()
     }
@@ -295,7 +332,7 @@ impl Expr {
 
 pub fn leaf(v: &str) -> Expr {
     Expr {
-        source_call: false,
+        call_kind: CallKind::Syntax,
         op: String::new(),
         args: Vec::new(),
         val: v.to_string(),
@@ -306,7 +343,7 @@ pub fn leaf(v: &str) -> Expr {
 
 pub fn str_lit(v: &str) -> Expr {
     Expr {
-        source_call: false,
+        call_kind: CallKind::Syntax,
         op: String::new(),
         args: Vec::new(),
         val: v.to_string(),
@@ -317,7 +354,7 @@ pub fn str_lit(v: &str) -> Expr {
 
 pub fn raw_str(v: &str) -> Expr {
     Expr {
-        source_call: false,
+        call_kind: CallKind::Syntax,
         op: String::new(),
         args: Vec::new(),
         val: v.to_string(),
@@ -328,7 +365,7 @@ pub fn raw_str(v: &str) -> Expr {
 
 pub fn int_lit(v: &str) -> Expr {
     Expr {
-        source_call: false,
+        call_kind: CallKind::Syntax,
         op: String::new(),
         args: Vec::new(),
         val: v.to_string(),
@@ -339,7 +376,7 @@ pub fn int_lit(v: &str) -> Expr {
 
 pub fn float_lit(v: &str) -> Expr {
     Expr {
-        source_call: false,
+        call_kind: CallKind::Syntax,
         op: String::new(),
         args: Vec::new(),
         val: v.to_string(),
@@ -350,7 +387,7 @@ pub fn float_lit(v: &str) -> Expr {
 
 pub fn call(op: &str, args: Vec<Expr>) -> Expr {
     Expr {
-        source_call: false,
+        call_kind: CallKind::Syntax,
         op: op.to_string(),
         args,
         val: String::new(),
@@ -386,7 +423,7 @@ impl Expr {
                 format!("({})", base.string_prec(0))
             };
             for seg in &self.args[1..] {
-                s.push_str(super::keytree::MEMBER_SEP);
+                s.push('/');
                 s.push_str(&member_seg_text(seg));
             }
             return s;
@@ -405,7 +442,12 @@ impl Expr {
             return format!("{}{}", self.op, self.args[0].string_prec(200));
         }
         let args: Vec<String> = self.args.iter().map(|a| a.to_string()).collect();
-        format!("{}({})", self.op, args.join(", "))
+        let name = if self.call_kind == CallKind::Syntax && self.op.contains('/') && !self.op.starts_with("char/") {
+            self.call_name()
+        } else {
+            self.op.clone()
+        };
+        format!("{name}({})", args.join(", "))
     }
 }
 
@@ -423,7 +465,6 @@ pub struct Instruction {
     pub writes: Vec<String>,
     pub write_types: Vec<String>,
     pub arrow_left: bool,
-    pub operator: bool,
     pub operand_kind: String,
     pub pos: Pos,
 }
@@ -458,9 +499,6 @@ impl Instruction {
                     )
                 }
             }
-        }
-        if e.op == MEMBER_READ_OP && e.args.len() >= 2 {
-            return ("=".to_string(), vec![e.to_string()]);
         }
         if e.op == MEMBER_READ_OP && e.args.len() >= 2 {
             return ("=".to_string(), vec![e.to_string()]);
@@ -519,7 +557,7 @@ impl fmt::Display for Instruction {
             None => return write!(f, ""),
         };
         let writes = self.join_typed_writes();
-        if e.op == "compactarray·fill" {
+        if e.op == "compactarray/fill" {
             let s = match e.args.get(1) {
                 Some(v) => format!("[{}...]", v),
                 None => "[]".to_string(),
@@ -532,7 +570,7 @@ impl fmt::Display for Instruction {
             }
             return write!(f, "{s}");
         }
-        if e.op == "compactarray·new" {
+        if e.op == "compactarray/new" {
             let args: Vec<String> = e.args.iter().map(|a| a.to_string()).collect();
             let s = format!("[{}]", args.join(", "));
             if !self.writes.is_empty() {
@@ -543,7 +581,7 @@ impl fmt::Display for Instruction {
             }
             return write!(f, "{s}");
         }
-        if e.op == "map·new" {
+        if e.op == "map/new" {
             let items: Vec<String> = e.args.iter().map(ToString::to_string).collect();
             let s = if items.is_empty() {
                 "{}".to_string()
@@ -617,6 +655,7 @@ impl fmt::Display for IfStmt {
 
 #[derive(Clone)]
 pub struct ForStmt {
+    pub pos: Pos,
     pub comments: Vec<String>,
     pub var: String,
     pub iter: Expr,
@@ -699,7 +738,7 @@ impl fmt::Display for ScopeStmt {
 #[derive(Clone, Default)]
 pub struct File {
     pub package: String,
-    pub rwir_decls: Vec<RwirDecl>,
+    pub rwkernel_decls: Vec<RwkernelDecl>,
     pub structs: Vec<StructDecl>,
     pub funcs: Vec<Func>,
     pub top_level_calls: Vec<Instruction>,
@@ -708,7 +747,7 @@ pub struct File {
 
 #[derive(Default)]
 struct PkgNode {
-    rwirs: Vec<RwirDecl>,
+    rwkernels: Vec<RwkernelDecl>,
     structs: Vec<StructDecl>,
     funcs: Vec<Func>,
     body: Vec<Stmt>,
@@ -739,7 +778,7 @@ fn emit_node(sb: &mut String, node: &PkgNode, indent: &str) {
         s.push_str(&d.sig_string());
         items.push(s);
     }
-    for d in &node.rwirs {
+    for d in &node.rwkernels {
         let mut s = String::new();
         for c in &d.comments {
             s.push_str(indent);
@@ -790,8 +829,8 @@ impl File {
         for d in &self.structs {
             pkg_node(&mut root, &d.pkg).structs.push(d.clone());
         }
-        for d in &self.rwir_decls {
-            pkg_node(&mut root, &d.pkg).rwirs.push(d.clone());
+        for d in &self.rwkernel_decls {
+            pkg_node(&mut root, &d.pkg).rwkernels.push(d.clone());
         }
         for f in &self.funcs {
             let n = pkg_node(&mut root, &f.pkg);
@@ -931,13 +970,13 @@ fn is_operator_char(c: u8) -> bool {
 
 fn member_seg_text(seg: &Expr) -> String {
     if !seg.is_leaf() {
-        return format!("*({seg})");
+        return format!("{{{seg}}}");
     }
     if seg.quote == 0 {
         if matches!(seg.lit, LitKind::LitInt | LitKind::LitFloat) {
             return seg.val.clone();
         }
-        return format!("{DEREF_OP}{}", seg.val);
+        return format!("{{{}}}", seg.val);
     }
     let v = seg.val.as_str();
     if seg.lit != LitKind::LitRawString && is_bare_member_key(v) {
@@ -960,7 +999,7 @@ fn is_bare_member_key(v: &str) -> bool {
                 .bytes()
                 .all(|c| c.is_ascii_digit() || matches!(c, b',' | b'.' | b'-'));
     }
-    let ident_start = c0.is_ascii_alphabetic() || c0 == b'_' || (c0 >= 0x80 && !v.starts_with('·'));
+    let ident_start = c0.is_ascii_alphabetic() || c0 == b'_' || c0 >= 0x80;
     ident_start
         && !super::scanner::has_token_delim(v)
         && !v.contains(['"', '\'', '.'])

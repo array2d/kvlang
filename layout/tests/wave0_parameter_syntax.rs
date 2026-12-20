@@ -64,7 +64,7 @@ fn implicit_deref_on_member_access_is_rejected() {
     assert_err(
         "implicit-member",
         "struct Point {\n\tx:int64=0\n\ty:int64=0\n}\n\
-         rwfunc read(*Point #p) -> (int64 #r) {\n\tp·x -> r\n}\n",
+         rwfunc read(*Point #p) -> (int64 #r) {\n\tp/x -> r\n}\n",
         "对指针类型的成员访问必须显式解引用",
     );
 }
@@ -73,7 +73,7 @@ fn implicit_deref_on_member_access_is_rejected() {
 fn implicit_deref_on_coordinate_access_is_rejected() {
     assert_err(
         "implicit-coord",
-        "rwfunc first(*int64·int64 #p) -> (int64 #r) {\n\tp·[1] -> r\n}\n",
+        "rwfunc first(*'int64'int64 #p) -> (int64 #r) {\n\tp/[1] -> r\n}\n",
         "对指针类型的坐标访问必须显式解引用",
     );
 }
@@ -91,7 +91,7 @@ fn old_parameter_syntax_is_rejected() {
 fn value_copy_of_container_requires_pointer_form() {
     assert_err(
         "valuecopy-container",
-        "rwfunc take(int64·int64 #p) -> (int64 #r) {\n\t1 -> r\n}\n",
+        "rwfunc take('int64'int64 #p) -> (int64 #r) {\n\t1 -> r\n}\n",
         "值复制参数只能是字符串、数值或 bool",
     );
 }
@@ -101,7 +101,7 @@ fn value_copy_of_container_requires_pointer_form() {
 fn bare_write_to_pointer_parameter_is_rejected() {
     assert_err(
         "bare-write",
-        "rwfunc f(*[]int64 #arr) -> (*[]int64 #acc) {\n\tscatterarray·append(*arr, 1) -> acc\n}\n",
+        "rwfunc f(*[]int64 #arr) -> (*[]int64 #acc) {\n\tscatterarray/append(*arr, 1) -> acc\n}\n",
         "写指针形参必须显式解引用",
     );
 }
@@ -110,7 +110,7 @@ fn bare_write_to_pointer_parameter_is_rejected() {
 fn explicit_deref_write_target_is_allowed() {
     assert_ok(
         "deref-write",
-        "rwfunc f(*[]int64 #arr) -> (*[]int64 #acc) {\n\tscatterarray·append(*arr, 1) -> *acc\n}\n",
+        "rwfunc f(*[]int64 #arr) -> (*[]int64 #acc) {\n\tscatterarray/append(*arr, 1) -> *acc\n}\n",
     );
 }
 
@@ -126,7 +126,7 @@ fn untyped_value_copy_parameter_is_rejected() {
 
 #[test]
 fn unnamed_parameters_are_accepted() {
-    assert_ok("unnamed-param", "rwir _op(*int64) -> (*int64)\n");
+    assert_ok("unnamed-param", "rwkernel _op(*int64) -> (*int64)\n");
 }
 
 #[test]
@@ -169,7 +169,7 @@ fn unconstrained_pointer_parameter_is_rejected() {
 fn implicit_deref_on_write_param_member_is_rejected() {
     assert_err(
         "implicit-write-member",
-        "struct N {\n\tval:int64=0\n}\nrwfunc f() -> (*N #r) {\n\tr·val = 5\n}\n",
+        "struct N {\n\tval:int64=0\n}\nrwfunc f() -> (*N #r) {\n\tr/val = 5\n}\n",
         "对指针类型的成员访问必须显式解引用",
     );
 }
@@ -178,7 +178,7 @@ fn implicit_deref_on_write_param_member_is_rejected() {
 fn explicit_deref_write_member_is_allowed() {
     assert_ok(
         "deref-write-member",
-        "struct N {\n\tval:int64=0\n}\nrwfunc f() -> (*N #r) {\n\t(*r)·val = 5\n}\n",
+        "struct N {\n\tval:int64=0\n}\nrwfunc f() -> (*N #r) {\n\t(*r)/val = 5\n}\n",
     );
 }
 
@@ -188,7 +188,7 @@ fn explicit_deref_write_member_is_allowed() {
 fn parenthesized_union_pointer_is_allowed() {
     assert_ok(
         "union-paren",
-        "rwir _f(*(int64|float64) #x) -> (*int64 #r)\n",
+        "rwkernel _f(*(int64|float64) #x) -> (*int64 #r)\n",
     );
 }
 

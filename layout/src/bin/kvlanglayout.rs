@@ -4,39 +4,6 @@ use std::fs;
 
 use kvlanglayout::{compile, format, init_dirs, printlib, vet, vet_with_store, Kv};
 
-fn find_entry(kv: &mut Kv, prefix: &str, pkg: &str) -> String {
-    let children = kv.list(prefix, false, true);
-    for c in &children {
-        let base = c.trim_end_matches('/');
-        if base.ends_with(".src") {
-            continue;
-        }
-        let full = if pkg.is_empty() {
-            base.to_string()
-        } else {
-            format!("{pkg}·{base}")
-        };
-        if base == "init" {
-            return full;
-        }
-        let next_pkg = if pkg.is_empty() {
-            base.to_string()
-        } else {
-            format!("{pkg}/{base}")
-        };
-        let sub = if c.ends_with('/') {
-            format!("{prefix}{base}/")
-        } else {
-            format!("{prefix}{base}·")
-        };
-        let entry = find_entry(kv, &sub, &next_pkg);
-        if !entry.is_empty() {
-            return entry;
-        }
-    }
-    String::new()
-}
-
 fn read_src(path: &str) -> String {
     fs::read_to_string(path).unwrap_or_else(|e| die(&format!("read {path}: {e}")))
 }
@@ -58,15 +25,13 @@ fn die(msg: &str) -> ! {
     std::process::exit(1);
 }
 
-fn layout_or_die(src: &str, dsn: &str) -> Kv {
+fn layout_or_die(src: &str, dsn: &str) -> (Kv, Vec<String>) {
     let mut kv = Kv::try_conn(dsn).unwrap_or_else(|e| die(&e));
     if let Err(e) = init_dirs(&mut kv) {
         die(&format!("init_dirs {dsn}: {e}"));
     }
-    if let Err(e) = compile(&mut kv, src) {
-        die(&format!("layout failed: {e}"));
-    }
-    kv
+    let initializers = compile(&mut kv, src).unwrap_or_else(|error| die(&format!("layout failed: {error}")));
+    (kv, initializers)
 }
 
 fn main() {
@@ -104,7 +69,7 @@ fn main() {
         let prefix = args.get(3).map(String::as_str).unwrap_or("/lib");
         let dsn = require_dsn(args.get(4).map(String::as_str));
         let src = read_src(&args[2]);
-        let mut kv = layout_or_die(&src, &dsn);
+        let (mut kv, _) = layout_or_die(&src, &dsn);
         print!("{}", printlib(&mut kv, prefix));
         return;
     }
@@ -115,10 +80,7 @@ fn main() {
     let dsn = require_dsn(args.get(2).map(String::as_str));
     let src = read_src(&args[1]);
 
-    let mut kv = layout_or_die(&src, &dsn);
-
-    let entry = find_entry(&mut kv, "/lib/", "");
-    let entry = if entry.is_empty() { "init" } else { &entry };
-    println!("ENTRY={entry}");
-    eprintln!("[rust-layout] {} -> {} (entry={entry})", args[1], dsn);
+    let (_, initializers) = layout_or_die(&src, &dsn);
+    println!("ENTRY={}", initializers.join("\n"));
+    eprintln!("[rust-layout] {} -> {}", args[1], dsn);
 }

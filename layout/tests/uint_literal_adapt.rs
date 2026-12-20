@@ -25,7 +25,7 @@ fn slot_text(kv: &mut Kv, key: &str) -> String {
 }
 
 fn ops(kv: &mut Kv, func: &str) -> Vec<String> {
-    let prefix = format!("/lib/{func}/");
+    let prefix = format!("/lib/{func}/.text/");
     let children = kv.list(&prefix, false, false);
     let mut out = Vec::new();
     for c in children {
@@ -39,7 +39,7 @@ fn ops(kv: &mut Kv, func: &str) -> Vec<String> {
 }
 
 fn literal_kinds(kv: &mut Kv, func: &str) -> Vec<String> {
-    let prefix = format!("/lib/{func}/");
+    let prefix = format!("/lib/{func}/.text/");
     let mut out = Vec::new();
     for c in kv.list(&prefix, false, false) {
         let t = c.trim_end_matches('/');
@@ -48,7 +48,7 @@ fn literal_kinds(kv: &mut Kv, func: &str) -> Vec<String> {
         }
         let key = format!("{prefix}{c}");
         let lt = kv.langtype_of(&key);
-        if !lt.is_empty() && lt != "rwir" {
+        if !lt.is_empty() && lt != "rwkernel" {
             out.push(lt);
         }
     }
@@ -71,7 +71,7 @@ fn cast_plus_literal_adapts_to_unsigned() {
         compile(&mut kv, src).unwrap();
         let os = ops(&mut kv, "f");
         assert!(
-            os.iter().any(|o| o == "add"),
+            os.iter().any(|o| o == "_add"),
             "应发语义算子 add：{os:?} src={src}"
         );
         assert!(
@@ -85,7 +85,7 @@ fn cast_plus_literal_adapts_to_unsigned() {
 fn write_slot_kind_matches_specialized_op() {
     let (_store, mut kv) = fresh_kv("kind");
     compile(&mut kv, "rwfunc f() -> () {\n    uint64(5) + 1 -> r:uint64\n}\n").unwrap();
-    let k = write_kind(&mut kv, "/lib/f/[2,1]");
+    let k = write_kind(&mut kv, "/lib/f/.text/[2,1]");
     assert_eq!(k, "uint64", "写槽 kind 应为 uint64，实际 {k}");
 }
 
@@ -137,7 +137,7 @@ fn two_unsigned_widths_still_widen() {
     )
     .unwrap();
     let os = ops(&mut kv, "f");
-    assert!(os.iter().any(|o| o == "add"), "应发语义算子 add：{os:?}");
+    assert!(os.iter().any(|o| o == "_add"), "应发语义算子 add：{os:?}");
 }
 
 #[test]
@@ -150,11 +150,11 @@ fn confirmed_mixed_signs_stay_untyped() {
     .unwrap();
     let os = ops(&mut kv, "f");
     assert!(
-        os.iter().any(|o| o == "add" || o == "+"),
+        os.iter().any(|o| o == "_add" || o == "+"),
         "应发通用算子（add/+）：{os:?}"
     );
     assert!(
-        !os.iter().any(|o| o.contains('·')),
+        !os.iter().any(|o| o.contains('/')),
         "不得发 typed opcode：{os:?}"
     );
     assert!(

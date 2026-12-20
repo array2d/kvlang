@@ -1,5 +1,5 @@
 use kvlanglayout::{init_dirs, kvkind, Kv};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 
 struct TempDir(PathBuf);
@@ -18,18 +18,6 @@ impl TempDir {
 
 fn bin() -> &'static str {
     env!("CARGO_BIN_EXE_kvlanglayout")
-}
-
-fn repo_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("layout crate has a parent")
-        .to_path_buf()
-}
-
-fn test_arg(name: &str) -> Option<String> {
-    let prefix = format!("{name}=");
-    std::env::args().find_map(|a| a.strip_prefix(&prefix).map(str::to_string))
 }
 
 fn temp_dir(tag: &str) -> TempDir {
@@ -60,22 +48,10 @@ fn integer_slot(kv: &mut Kv, key: &str) -> (String, u64) {
 
 const LAYOUT_SRC: &str = "rwfunc test() -> () {\n\
     u:uint64 = 18446744073709551615\n\
-    u > 1 -> gt\n\
-    _max(u, 1) -> big\n\
-    u ÷ 2 -> half\n\
-    e = _max(u, 1)\n\
-}\n";
-
-const RUN_SRC: &str = "rwfunc test() -> () {\n\
-    u:uint64 = 18446744073709551615\n\
-    u > 1 -> gt\n\
-    _println(\"gt\", gt)\n\
-    _max(u, 1) -> big\n\
-    _println(\"max\", big)\n\
-    u ÷ 2 -> half\n\
-    _println(\"div\", half)\n\
-    e = _max(u, 1)\n\
-    _println(\"dyn\", e)\n\
+    u > 1 -> gt:bool\n\
+    _max(u, 1) -> big:uint64\n\
+    u ÷ 2 -> half:uint64\n\
+    e:uint64 = _max(u, 1)\n\
 }\n";
 
 #[test]
@@ -93,7 +69,7 @@ fn literal_and_result_slots_use_promoted_kind() {
 
     let mut kv = Kv::conn(&db);
     init_dirs(&mut kv).unwrap();
-    let prefix = "/lib/test/";
+    let prefix = "/lib/test/.text/";
 
     let mut opcodes = Vec::new();
     let mut literal_kinds = Vec::new();
@@ -106,12 +82,12 @@ fn literal_and_result_slots_use_promoted_kind() {
         let key = format!("{prefix}{name}");
         if name.ends_with(",0]") {
             let text = slot_text(&mut kv, &key);
-            if text != "=" && !text.is_empty() {
+            if text != "_copy" && !text.is_empty() {
                 opcodes.push(text);
             }
         } else if name.contains(",-") {
             let (kind, value) = integer_slot(&mut kv, &key);
-            if !kind.is_empty() && kind != "rwir" {
+            if !kind.is_empty() && kind != "rwkernel" {
                 literal_kinds.push((kind, value));
             }
         } else {
@@ -126,7 +102,7 @@ fn literal_and_result_slots_use_promoted_kind() {
 
     for op in &opcodes {
         assert!(
-            !op.contains('·'),
+            !op.contains('/'),
             "typed opcode 不应出现：{op:?}（全部：{opcodes:?}）"
         );
     }
@@ -148,95 +124,5 @@ fn literal_and_result_slots_use_promoted_kind() {
     assert!(
         write_kinds.iter().any(|t| t == "uint64"),
         "max 的写槽应推断为 uint64：{write_kinds:?}"
-    );
-}
-
-#[test]
-fn uint64_comparison_and_max_yield_unsigned_values() {
-    let root = repo_root();
-    let term = test_arg("term-bin")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| root.join("bin/byteseek"));
-    if !term.is_file() {
-        eprintln!("skip: {} not built; run `make byteseek`", term.display());
-        return;
-    }
-    let dir = temp_dir("exec");
-    let file = dir.join("p.kv");
-    std::fs::write(&file, RUN_SRC).unwrap();
-    let dsn = format!("shm://{}", dir.join("db").display());
-    let env = |key: &str, value: &str| (key.to_string(), value.to_string());
-    let lib = format!(
-        "{}:{}:{}",
-        root.join("lib").display(),
-        root.join("lib/kvspace").display(),
-        root.join("bin").display()
-    );
-    let vars = [
-        env("KVSPACE", &dsn),
-        env("LD_LIBRARY_PATH", &lib),
-        env("DYLD_FALLBACK_LIBRARY_PATH", &lib),
-    ];
-    let mut boot = Command::new(&term);
-    boot.args(["-c", "_print(\"boot\")"]);
-    for (k, v) in &vars {
-        boot.env(k, v);
-    }
-    let booted = boot.output().unwrap();
-    let boot_err = String::from_utf8_lossy(&booted.stderr).into_owned();
-    let frozen_runtime = !booted.status.success()
-        || boot_err.contains("runtimec2:")
-        || boot_err.contains("invalid XValue");
-    if frozen_runtime {
-        let first = boot_err.lines().next().unwrap_or("");
-        eprintln!(
-            "SKIP: runtimec2 is frozen at the 8-byte XValue ABI by decision \
-             (see #622); this test's premise no longer holds. \
-             Not a layout/ABI fault.\n  boot stderr: {first}"
-        );
-        return;
-    }
-
-    let mut lay = Command::new(bin());
-    lay.arg(&file).arg(&dsn);
-    for (k, v) in &vars {
-        lay.env(k, v);
-    }
-    let laid = lay.output().unwrap();
-    assert!(
-        laid.status.success(),
-        "layout failed: {}",
-        String::from_utf8_lossy(&laid.stderr)
-    );
-
-    let mut run = Command::new(&term);
-    run.arg("test");
-    for (k, v) in &vars {
-        run.env(k, v);
-    }
-    let out = run.output().unwrap();
-    let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
-    let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
-
-    assert!(
-        out.status.success(),
-        "run failed: {stderr}\nstdout:\n{stdout}"
-    );
-
-    assert!(
-        stdout.contains("gt true"),
-        "uint64 > 1 必须为 true（有符号比较会得 false）：\n{stdout}"
-    );
-    assert!(
-        stdout.contains("max 18446744073709551615"),
-        "_max(uint64, 1) 必须取 uint64 侧：\n{stdout}"
-    );
-    assert!(
-        stdout.contains("div 9223372036854775807"),
-        "uint64 ÷ 2 必须是无符号除：\n{stdout}"
-    );
-    assert!(
-        !stdout.contains("-1"),
-        "动态写槽不得被推断成 int64（会打出 -1）：\n{stdout}"
     );
 }

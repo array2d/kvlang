@@ -42,7 +42,7 @@ fn fresh_kv(tag: &str) -> (TempStore, Kv) {
 #[test]
 fn union_members_accepted() {
     let (_store, mut kv) = fresh_kv("ok");
-    let decl = "rwir _f(*int64|float64 #x) -> (*int64 #r)\n";
+    let decl = "rwkernel _f(*int64|float64 #x) -> (*int64 #r)\n";
     compile(&mut kv, decl).unwrap();
     compile(
         &mut kv,
@@ -64,7 +64,7 @@ fn union_members_accepted() {
 #[test]
 fn union_non_members_rejected() {
     let (_store, mut kv) = fresh_kv("bad");
-    let decl = "rwir _f(*int64|float64 #x) -> (*int64 #r)\n";
+    let decl = "rwkernel _f(*int64|float64 #x) -> (*int64 #r)\n";
     compile(&mut kv, decl).unwrap();
     assert!(compile(
         &mut kv,
@@ -88,11 +88,11 @@ fn union_pointer_and_string_members() {
     let (_store, mut kv) = fresh_kv("ptr");
     compile(
         &mut kv,
-        "struct P {\n\tx:int64 = 0\n}\nrwir _f(*P|int64 #p) -> () \n",
+        "struct P {\n\tx:int64 = 0\n}\nrwkernel _f(*P|int64 #p) -> () \n",
     )
     .unwrap();
     compile(&mut kv, "rwfunc g() -> () {\n    1\n    _f(1)\n}\n").unwrap();
-    compile(&mut kv, "rwir _f2(*[]char/utf8|int64 #s) -> ()\n").unwrap();
+    compile(&mut kv, "rwkernel _f2(*[]char/utf8|int64 #s) -> ()\n").unwrap();
     compile(&mut kv, "rwfunc h() -> () {\n    _f2(\"x\")\n}\n").unwrap();
 }
 
@@ -100,7 +100,7 @@ fn union_pointer_and_string_members() {
 fn union_mismatch_reports_both_sides() {
     let file = temp_file(
         "bad",
-        "rwir _f(*int64|float64 #x) -> (*int64 #r)\nrwfunc g() -> () {\n    _f(true)\n}\n",
+        "rwkernel _f(*int64|float64 #x) -> (*int64 #r)\nrwfunc g() -> () {\n    _f(true)\n}\n",
     );
     let db = dsn("bad");
     let out = Command::new(bin()).arg(&file).arg(&db).output().unwrap();

@@ -25,7 +25,6 @@ fn store() -> Store {
     let _ = std::fs::remove_dir_all(&dir);
     let mut kv = Kv::conn(&format!("shm://{dir}"));
     init_dirs(&mut kv).unwrap();
-    kvkind::new_defrwir(&mut kv, "/lib/println", 1, 0, true).unwrap();
     Store { kv, dir }
 }
 
@@ -65,14 +64,14 @@ fn slot(kv: &mut Kv, key: &str) -> String {
 fn plane(kv: &mut Kv, func: &str) -> BTreeMap<i32, (String, Vec<String>)> {
     let mut out = BTreeMap::new();
     for row in 1.. {
-        let op_key = format!("/lib/{func}/[{row},0]");
+        let op_key = format!("/lib/{func}/.text/[{row},0]");
         if kv.get_one(&op_key).is_empty() {
             break;
         }
         let op = slot(kv, &op_key);
         let mut reads = Vec::new();
         for j in 1.. {
-            let k = format!("/lib/{func}/[{row},-{j}]");
+            let k = format!("/lib/{func}/.text/[{row},-{j}]");
             if kv.get_one(&k).is_empty() {
                 break;
             }
@@ -101,7 +100,7 @@ fn break_continue_outside_loop_is_positioned_error() {
     let mut s = store();
     assert!(compile(&mut s.kv, src).is_err());
     assert!(
-        s.kv.get_one("/lib/test/[0,0]").is_empty(),
+        s.kv.get_one("/lib/test/.text/[0,0]").is_empty(),
         "rejected program must not be written"
     );
     let ok = "rwfunc t(*int64 #n) -> () {\n\ti:int64 = 0\n\twhile (i < *n) {\n\t\tif (i == 2) { break }\n\t\ti + 1 -> i\n\t}\n}\n";
@@ -135,7 +134,7 @@ fn user_label_errors_are_positioned() {
 
 #[test]
 fn targeted_label_is_entered_by_fallthrough() {
-    let top = "rwfunc f(*int64 #c) -> (*int64 #r) {\n\tif (*c == 1) {\n\t\t_goto(L)\n\t}\n\t1 -> *r\n\tL: {\n\t\t*r + 10 -> *r\n\t\treturn\n\t}\n}\n";
+    let top = "rwfunc f(*int64 #c) -> (inplace *int64 #r) {\n\tif (*c == 1) {\n\t\t_goto(L)\n\t}\n\t1 -> *r\n\tL: {\n\t\t*r + 10 -> *r\n\t\treturn\n\t}\n}\n";
     assert!(vet(top).is_ok());
     let mut s = store();
     compile(&mut s.kv, top).unwrap();
@@ -144,10 +143,10 @@ fn targeted_label_is_entered_by_fallthrough() {
     let p = plane(&mut s.kv, "f");
     let (row, _) = p
         .iter()
-        .find(|(_, (op, reads))| op == "copy" && reads == &vec!["1".to_string()])
+        .find(|(_, (op, reads))| op == "_copy" && reads == &vec!["1".to_string()])
         .expect("`1 -> r` missing");
     let next = &p[&(row + 1)];
-    assert_eq!(next.0, "goto", "after `1 -> r` must fall into L: {p:?}");
+    assert_eq!(next.0, "_goto", "after `1 -> r` must fall into L: {p:?}");
     assert_eq!(next.1, vec![l], "goto target must be L's irseq");
 }
 
@@ -180,22 +179,22 @@ fn malformed_write_slots_are_errors_not_panics() {
             "unterminated `[`",
         ),
         (
-            "rwfunc f() -> () {\n\ti = 1\n\t2 -> \"/tmp/s\"·*i+1\n}\n",
+            "rwfunc f() -> () {\n\ti = 1\n\t2 -> \"/tmp/s\"/{i+1}\n}\n",
             3,
-            19,
-            "single name",
+            18,
+            "expected RBRACE",
         ),
         (
-            "rwfunc f() -> () {\n\t3 -> m·*\n}\n",
+            "rwfunc f() -> () {\n\t3 -> m/{}\n}\n",
             2,
             10,
-            "expected a name after `·*`",
+            "expected a single path segment",
         ),
         (
-            "rwfunc f() -> () {\n\tk = 1\n\tm·*(k) -> z\n}\n",
+            "rwfunc f() -> () {\n\tk = 1\n\tm/{(k)} -> z\n}\n",
             3,
             5,
-            "expected a name after `·*`",
+            "expected a single path segment",
         ),
     ] {
         assert!(
@@ -205,13 +204,13 @@ fn malformed_write_slots_are_errors_not_panics() {
         );
         assert!(vet(src).is_err());
     }
-    let a = "rwfunc f() -> () {\n\t/tmp/s:'[int64]'int64 = {}\n\t1 -> \"/tmp/s\"·*0\n}\n";
-    let b = "rwfunc f() -> () {\n\t/tmp/s:'[int64]'int64 = {}\n\t1 -> \"/tmp/s\"·0\n}\n";
+    let a = "lib example {\n\t/tmp/s:'[int64]'int64 = {}\n\t1 -> \"/tmp/s\"/{0}\n}\n";
+    let b = "lib example {\n\t/tmp/s:'[int64]'int64 = {}\n\t1 -> \"/tmp/s\"/0\n}\n";
     let (mut sa, mut sb) = (store(), store());
     compile(&mut sa.kv, a).unwrap();
     compile(&mut sb.kv, b).unwrap();
-    assert_eq!(slot(&mut sa.kv, "/lib/f/[2,1]"), "/tmp/s·0");
-    assert_eq!(plane(&mut sa.kv, "f"), plane(&mut sb.kv, "f"));
+    assert_eq!(slot(&mut sa.kv, "/lib/example/init/.text/[2,1]"), "/tmp/s/0");
+    assert_eq!(plane(&mut sa.kv, "example/init"), plane(&mut sb.kv, "example/init"));
 }
 
 #[test]
@@ -219,7 +218,7 @@ fn non_expression_in_list_does_not_hang() {
     for src in [
         "rwfunc t() -> () {\n\t_println(q=1)\n}\n",
         "rwfunc t() -> () {\n\tx = f(a = 1)\n}\n",
-        "rwfunc t() -> () {\n\tx = json·to(a = 1)\n}\n",
+        "rwfunc t() -> () {\n\tx = json/to(a = 1)\n}\n",
         "rwfunc t() -> () {\n\tx = [1, =]\n}\n",
         "rwfunc t() -> () {\n\tx = a[=]\n}\n",
     ] {
@@ -240,12 +239,12 @@ fn integral_float_default_for_int_field_is_kept() {
     let mut s = store();
     compile(&mut s.kv, "struct P {\n\tx:int64=3.0\n\ty:uint8=255\n}\n").unwrap();
     assert_eq!(
-        kvkind::display(&s.kv.get_one("/lib/P·x"), "int64")
+        kvkind::display(&s.kv.get_one("/lib/P/x"), "int64")
             .rsplit(':')
             .next(),
         Some("3")
     );
-    let y = s.kv.get_one("/lib/P·y");
+    let y = s.kv.get_one("/lib/P/y");
     assert_eq!(body(&y), vec![255u8]);
 }
 
@@ -253,16 +252,16 @@ fn integral_float_default_for_int_field_is_kept() {
 fn failed_compile_keeps_previous_function_intact() {
     let mut s = store();
     compile(&mut s.kv, "rwfunc g() -> () {\n\t_println(1)\n}\n").unwrap();
-    let before = s.kv.get_one("/lib/g/[1,0]");
+    let before = s.kv.get_one("/lib/g/.text/[1,0]");
     assert!(!before.is_empty());
     let err = compile(&mut s.kv, "rwfunc g() -> () {\n\tx:int8 = 300\n}\n").unwrap_err();
     assert!(err.contains("refusing to load"), "{err}");
     assert_eq!(
-        s.kv.get_one("/lib/g/[1,0]"),
+        s.kv.get_one("/lib/g/.text/[1,0]"),
         before,
         "old body must survive a failed re-layout"
     );
-    let src = slot(&mut s.kv, "/lib/g.src");
+    let src = slot(&mut s.kv, "/lib/g/.src");
     assert!(src.contains("println"), "old .src must survive: {src:?}");
     let err = compile(
         &mut s.kv,
@@ -271,10 +270,10 @@ fn failed_compile_keeps_previous_function_intact() {
     .unwrap_err();
     assert!(err.contains("refusing to load"), "{err}");
     assert!(
-        s.kv.get_one("/lib/h/[0,0]").is_empty(),
+        s.kv.get_one("/lib/h/.text/[0,0]").is_empty(),
         "no half-written signature"
     );
-    assert!(s.kv.get_one("/lib/h.src").is_empty());
+    assert!(s.kv.get_one("/lib/h/.src").is_empty());
     let err = compile(
         &mut s.kv,
         "rwfunc g() -> () {\n\t_println(2)\n}\nrwfunc h() -> () {\n\tx:int8 = 300\n}\n",
@@ -282,7 +281,7 @@ fn failed_compile_keeps_previous_function_intact() {
     .unwrap_err();
     assert!(err.contains("refusing to load"), "{err}");
     assert_eq!(
-        s.kv.get_one("/lib/g/[1,0]"),
+        s.kv.get_one("/lib/g/.text/[1,0]"),
         before,
         "earlier function must not be written either"
     );
@@ -366,13 +365,13 @@ fn truncated_corpus_never_panics() {
 
 #[test]
 fn format_round_trips_member_reads_and_empty_kindexp() {
-    let src = "rwfunc f(*int64 #a, *int64 #n) -> (*int64 #r) {\n\tm:'[]char/utf8'int64 = {}\n\tk:[]char/utf32 = \"x\"\n\tm·x = 1\n\tm·x -> v1:int64\n\tm·*k -> v2:int64\n\t\"/tmp/up\"·*n -> v3:int64\n\t\"/tmp/up\"·0 -> v4:int64\n\tm·\"a b\" -> v5:int64\n\tm·\"if\" -> v6:int64\n\tv1 + m·x -> *r\n}\n";
+    let src = "rwfunc f(*int64 #a, *int64 #n, []char/utf8 #base/*) -> (*int64 #r) {\n\tm:'[]char/utf8'int64 = {}\n\tk:[]char/utf32 = \"x\"\n\tm/x = 1\n\tm/x -> v1:int64\n\tm/{k} -> v2:int64\n\tbase/{n} -> v3:int64\n\tbase/0 -> v4:int64\n\tm/\"a b\" -> v5:int64\n\tm/\"if\" -> v6:int64\n\tv1 + m/x -> *r\n}\n";
     let once = kvlanglayout::format(src).unwrap();
     assert!(
         !once.contains("=("),
         "member read rendered as a call:\n{once}"
     );
-    assert!(once.contains("f(*int64 #a, *int64 #n)"), "{once}");
+    assert!(once.contains("f(*int64 #a, *int64 #n, []char/utf8 #base/*)"), "{once}");
     assert!(
         errors(&once).is_empty(),
         "formatted output must parse:\n{once}\n{:?}",
@@ -390,22 +389,18 @@ fn format_round_trips_member_reads_and_empty_kindexp() {
 }
 
 #[test]
-fn deref_of_expression_does_not_panic() {
-    let src = "rwfunc t(*int64 #a) -> () {\n\t*(*a + 1) -> x:int64\n\t(*a)·b -> y:int64\n}\n";
-    assert!(vet(src).is_ok());
-    let mut s = store();
-    compile(&mut s.kv, src).unwrap();
-    let p = plane(&mut s.kv, "t");
-    assert_eq!(p[&1], ("copy".to_string(), vec!["*[0,-1]".to_string()]));
-    assert_eq!(p[&2].0, "add");
-    assert_eq!(p[&3], ("copy".to_string(), vec!["*_2".to_string()]));
-    let src2 = "rwfunc f(*int64 #a) -> (*int64 #r) { *a -> *r }\nrwfunc t(*int64 #a) -> () {\n\tx:int64 = *f(*a)\n}\n";
-    assert!(vet(src2).is_ok());
-    compile(&mut store().kv, src2).unwrap();
+fn dereference_requires_a_proven_target() {
+    for source in [
+        "rwfunc t(*int64 #a) -> () {\n\t*(*a + 1) -> x:int64\n}\n",
+        "rwfunc f(*int64 #a) -> (*int64 #r) { *a -> *r }\nrwfunc t(*int64 #a) -> () {\n\tx:int64 = *f(*a)\n}\n",
+    ] {
+        assert!(vet(source).unwrap_err().contains("动态路径"));
+        assert!(compile(&mut store().kv, source).is_err());
+    }
 }
 
 #[test]
-fn rwfunc_signature_rejects_union_but_rwir_declaration_keeps_it() {
+fn rwfunc_signature_rejects_union_but_rwkernel_declaration_keeps_it() {
     let single = "rwfunc f(int64 #a) -> (int64 #r) {\n\t*a -> #r\n}\n";
     assert!(
         errors(single)
@@ -433,13 +428,13 @@ fn rwfunc_signature_rejects_union_but_rwir_declaration_keeps_it() {
         errors(return_union)
     );
 
-    let rwir_union = "rwir demo·_pick(*int64|float64 #a) -> (*int64|float64 #r)\n";
+    let rwkernel_union = "rwkernel demo/_pick(*int64|float64 #a) -> (*int64|float64 #r)\n";
     assert!(
-        errors(rwir_union)
+        errors(rwkernel_union)
             .iter()
             .all(|(_, _, m)| !m.contains("single type")),
         "{:?}",
-        errors(rwir_union)
+        errors(rwkernel_union)
     );
 }
 
