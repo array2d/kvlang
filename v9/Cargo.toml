@@ -8,3 +8,6 @@ description = "v9：从 KVSpace 判定并融合 rwfunc，生成 CPU rwkernel"
 [[bin]]
 name = "v9"
 path = "src/main.rs"
+
+[dependencies]
+object = { version = "0.37", default-features = false, features = ["read_core", "elf", "macho", "std", "unaligned"] }

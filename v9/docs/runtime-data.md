@@ -19,29 +19,31 @@
 
 v9 接受固定数量的 int64 输入和至少一个普通 int64 写参。每个局部变量只能写一次，每个写参必须恰好赋值一次。读取限于输入参数、已定义的局部变量和 int64 常量。v9 递归展开满足相同约束的 rwfunc，允许 `_copy`、`_add`、`_sub`、`_mul` 和 `_return`。加减乘按模 2⁶⁴ 回绕。
 
-`score` 展开 `affine` 后只剩乘、加、乘。含 `_println` 的 `report` 可以解释执行，v9 会拒绝整段编译，错误定位到 `/lib/observed/.text/[2,0]`。分支、循环、递归、`inplace` 和容器操作都尚未接入这版实验。
+`score` 展开 `affine` 后只剩乘、加、乘。`runtimec3` 只访问 KVSpace。它不写终端，`_println` 没有装载时返回 `-ENOENT`。v9 拒绝整段编译含 `_println` 的 `report`，错误定位到 `/lib/observed/.text/[2,0]`。分支、循环、递归、`inplace` 和容器操作都尚未接入这版实验。
 
-编译 `/lib/math/score` 得到 `/rwkernel/llvm/math/_score`。最后一段是导出符号，包路径属于逻辑名。这个键一次保存一个本机镜像，尚未定义多种指令集的并存方式。
+编译 `/lib/math/score` 得到 `/rwkernel/llvm/math/_score`。完整调用名是 `math/_score`。每个键保存一个本机产物，多指令集并存的命名仍待确定。
+
+v9 用管道将 LLVM 中间表示交给 Clang，读取它输出的目标文件，按函数符号提取代码节。入口必须位于节首，代码节中不能有重定位项。这样能在发布前拒绝依赖其他节或外部符号的代码。当前关闭了将相邻标量运算合为向量的优化，因为它可能把常量移到独立的数据节。
 
 ```text
 KVSpace XValue
   head    16 bytes   bodylen:u64 | attrslen:u16 | padding:6
-  body    N bytes    Mach-O 动态库或 ELF 共享对象
+  body    N bytes    architecture:8 | reads:u16 | writes:u16 | code:N-12
   attrs              langtype = [N]uint8
 ```
 
-镜像导出两个符号。只读数据 `kvlang_parameters` 是两个 uint16，依次为读数量和写数量。函数 `_score` 使用统一的 C 调用约定。
+架构名为 `aarch64` 或 `x86_64`，尾部补零到 8 字节。两个小端 uint16 依次为读数量和写数量。第 12 字节偏移处开始存放机器码，首条指令使用统一的 C 调用约定。
 
 ```c
 void _score(const uint64_t *reads, uint64_t *writes);
 ```
 
-每个槽保存一个 int64 的 64 位位模式。第 i 个读参对应 `reads[i-1]`，第 i 个写参对应 `writes[i-1]`。顺序由形参列号决定，与赋值先后无关。调用方可以用 `_` 丢弃某个结果。解释器在 `_return` 时确认全部写参已赋值，成功后才写回调用方。失败时保留原输出，已经发生的打印等外部效果无法撤销。KVSpace 保存可重定位的库文件字节。模块句柄和入口地址只存在于加载它的进程内。
+每个槽保存一个 int64 的 64 位位模式。第 i 个读参对应 `reads[i-1]`，第 i 个写参对应 `writes[i-1]`。顺序由形参列号决定，与赋值先后无关。调用方可以用 `_` 丢弃某个结果。解释器在 `_return` 时确认全部写参已赋值，成功后才写回调用方。失败时保留原输出。入口地址只存在于当前进程。
 
 1. 调用方以连接句柄初始化 `KVLangRuntime`，其余字段置零。实验期间保持函数库和镜像不变，只装载可信的本机代码。
-2. `loadrwkernel` 从 KVSpace 读取指定镜像，经临时文件交给系统动态装载器，装载后移除该文件。读取签名和入口，注册完整逻辑名。重复注册返回 `-EEXIST`。
+2. `loadrwkernel` 从 KVSpace 读取二进制体并校验类型、长度、架构和写参数量。将机器码复制到进程私有的匿名读写内存，刷新指令缓存，切换为只读可执行，再注册完整逻辑名。重复注册返回 `-EEXIST`。KVSpace 数据页保持原权限。
 3. `interpretrwfunc` 按槽位类型逐行执行。普通调用 `affine()` 保持解释执行。显式调用 `_affine()` 和内建算术都经 `launchrwkernel` 查找入口、核对读写数量和传入数据。缺少入口返回 `-ENOENT`，数量不符返回 `-EINVAL`。
-4. 全部调用结束后先 `unloadrwkernels`，再 `kvspaceClose`。重新布局后需要重新编译和装载关联的融合结果。实验没有自动失效或热更新机制。
+4. 全部调用结束后先用 `unloadrwkernels` 解除映射，再 `kvspaceClose`。重新布局后需要重新编译和装载关联的融合结果。实验没有自动失效或热更新机制。
 
 ## 本地 C 验收
 
@@ -64,6 +66,6 @@ v9/target/debug/v9 compile "$store" /lib/combine
 build/runtimec3/launchrwkernel "$store" --compiled
 ```
 
-输入 `(3,4,5)` 时，纯解释 `score` 执行 `_mul → _add → _mul`，部分融合 `partial` 执行 `_affine → _mul`，完整融合 `full` 执行 `_score`。三者及直接调用 `launchrwkernel` 都得到 289。驱动另外检查了 `report` 的返回值 17、缺少入口、重复装载、参数不符和卸载后调用。
+输入 `(3,4,5)` 时，纯解释 `score` 执行 `_mul → _add → _mul`，部分融合 `partial` 执行 `_affine → _mul`，完整融合 `full` 执行 `_score`。三者及直接调用 `launchrwkernel` 都得到 289。驱动另外检查了 `report` 缺少打印入口时不写回、重复装载、参数不符和卸载后调用。
 
-`combine(3,4)` 调用 `sum_difference`，先写和，再写积，按声明顺序返回 `(-7,7)`。`mixed` 仅编译内层，结果相同。`fused` 交换 `_combine` 的两个输出，得到 `(7,-7)`。`interrupted` 写入第一个结果后因找不到 `_missing` 而失败，调用方的两个输出都保持原值。Python 脚本可独立核对返回值与打印记录。
+`combine(3,4)` 调用 `sum_difference`，先写和，再写积，按声明顺序返回 `(-7,7)`。`mixed` 仅编译内层，结果相同。`fused` 交换 `_combine` 的两个输出，得到 `(7,-7)`。`interrupted` 写入第一个结果后因找不到 `_missing` 而失败，调用方的两个输出都保持原值。Python 脚本可在宿主侧记录打印并对照结果。只编译 `affine` 时，`report(3,4,5)` 在脚本中的返回值和打印记录都是 17。

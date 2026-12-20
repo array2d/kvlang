@@ -1,24 +1,29 @@
-#define _POSIX_C_SOURCE 200809L
+#define _DEFAULT_SOURCE
 #include "kvlang_runtime.h"
 
-#include <dlfcn.h>
 #include <errno.h>
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
+#include <sys/mman.h>
 #include <kvspace/kvspace.h>
 #include <kvlangxvalue/kvlangxvalue.h>
 
 typedef void (*Entry)(const uint64_t *, uint64_t *);
+
+typedef struct {
+    char architecture[8];
+    uint16_t read_count;
+    uint16_t write_count;
+} KernelHeader;
 
 typedef struct RWKernel {
     const char *name;
     uint16_t read_count;
     uint16_t write_count;
     Entry entry;
-    void *module;
+    size_t code_length;
     struct RWKernel *next;
 } RWKernel;
 
@@ -26,17 +31,12 @@ static void add(const uint64_t *reads, uint64_t *writes) { writes[0] = reads[0] 
 static void subtract(const uint64_t *reads, uint64_t *writes) { writes[0] = reads[0] - reads[1]; }
 static void multiply(const uint64_t *reads, uint64_t *writes) { writes[0] = reads[0] * reads[1]; }
 static void copy(const uint64_t *reads, uint64_t *writes) { writes[0] = reads[0]; }
-static void print_integer(const uint64_t *reads, uint64_t *writes) {
-    (void)writes;
-    printf("%" PRId64 "\n", (int64_t)reads[0]);
-}
 
 static const RWKernel builtins[] = {
-    {"_add", 2, 1, add, NULL, NULL},
-    {"_copy", 1, 1, copy, NULL, NULL},
-    {"_mul", 2, 1, multiply, NULL, NULL},
-    {"_println", 1, 0, print_integer, NULL, NULL},
-    {"_sub", 2, 1, subtract, NULL, NULL},
+    {"_add", 2, 1, add, 0, NULL},
+    {"_copy", 1, 1, copy, 0, NULL},
+    {"_mul", 2, 1, multiply, 0, NULL},
+    {"_sub", 2, 1, subtract, 0, NULL},
 };
 
 static const RWKernel *lookup(const KVLangRuntime *runtime, const char *name) {
@@ -47,32 +47,6 @@ static const RWKernel *lookup(const KVLangRuntime *runtime, const char *name) {
         if (strcmp(builtins[index].name, name) == 0)
             return &builtins[index];
     return NULL;
-}
-
-static int open_image(const uint8_t *image, size_t length, void **module) {
-    char path[] = "/tmp/kvlang-kernel-XXXXXX";
-    int descriptor = mkstemp(path);
-    if (descriptor < 0)
-        return -errno;
-    int status = 0;
-    while (length) {
-        ssize_t written = write(descriptor, image, length);
-        if (written <= 0) {
-            status = written < 0 ? -errno : -EIO;
-            break;
-        }
-        image += written;
-        length -= (size_t)written;
-    }
-    if (close(descriptor) && !status)
-        status = -errno;
-    if (!status) {
-        *module = dlopen(path, RTLD_NOW | RTLD_LOCAL);
-        if (!*module)
-            status = -ENOEXEC;
-    }
-    unlink(path);
-    return status;
 }
 
 int loadrwkernel(KVLangRuntime *runtime, const char *artifact) {
@@ -99,23 +73,41 @@ int loadrwkernel(KVLangRuntime *runtime, const char *artifact) {
     if (size != length || memcmp(type, expected, size))
         return -EBADMSG;
 
-    void *module = NULL;
-    status = open_image(wire + KVSPACE_XVALUE_HEAD_LEN, head->bodylen, &module);
-    if (status)
-        return status;
-    const uint16_t *parameters = dlsym(module, "kvlang_parameters");
-    Entry entry = (Entry)dlsym(module, symbol);
-    if (!entry || !parameters || !parameters[1]) {
-        dlclose(module);
+#if defined(__aarch64__)
+    static const char architecture[8] = "aarch64";
+#elif defined(__x86_64__)
+    static const char architecture[8] = "x86_64";
+#else
+#error Unsupported processor
+#endif
+    const uint8_t *body = wire + KVSPACE_XVALUE_HEAD_LEN;
+    KernelHeader header;
+    if (head->bodylen <= sizeof header)
         return -ENOEXEC;
-    }
+    memcpy(&header, body, sizeof header);
+    if (memcmp(header.architecture, architecture, sizeof architecture) || !header.write_count)
+        return -ENOEXEC;
+
+    const size_t code_length = head->bodylen - sizeof header;
     RWKernel *kernel = malloc(sizeof *kernel + strlen(name) + 1);
-    if (!kernel) {
-        dlclose(module);
+    if (!kernel)
         return -ENOMEM;
+    void *code = mmap(NULL, code_length, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (code == MAP_FAILED) {
+        status = -errno;
+        free(kernel);
+        return status;
+    }
+    memcpy(code, body + sizeof header, code_length);
+    __builtin___clear_cache(code, (char *)code + code_length);
+    if (mprotect(code, code_length, PROT_READ | PROT_EXEC)) {
+        status = -errno;
+        munmap(code, code_length);
+        free(kernel);
+        return status;
     }
     char *owned_name = strcpy((char *)(kernel + 1), name);
-    *kernel = (RWKernel){owned_name, parameters[0], parameters[1], entry, module, runtime->kernels};
+    *kernel = (RWKernel){owned_name, header.read_count, header.write_count, (Entry)code, code_length, runtime->kernels};
     runtime->kernels = kernel;
     return 0;
 }
@@ -124,7 +116,7 @@ void unloadrwkernels(KVLangRuntime *runtime) {
     while (runtime->kernels) {
         RWKernel *kernel = runtime->kernels;
         runtime->kernels = kernel->next;
-        dlclose(kernel->module);
+        munmap((void *)kernel->entry, kernel->code_length);
         free(kernel);
     }
 }

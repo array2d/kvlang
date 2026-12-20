@@ -1,4 +1,5 @@
 use crate::compile::{Kernel, Value};
+use object::{Object, ObjectSection, ObjectSymbol};
 use std::fmt::Write;
 use std::io::Write as _;
 use std::process::{Command, Stdio};
@@ -10,10 +11,7 @@ pub fn llvm(kernel: &Kernel) -> String {
         Value::Local(index) => format!("%value{index}"),
         Value::Constant(bits) => (bits as i64).to_string(),
     };
-    let mut source = format!(
-        "@kvlang_parameters = constant [2 x i16] [i16 {}, i16 {}]\ndefine void @{symbol}(ptr %reads, ptr %writes) {{\n",
-        kernel.inputs, kernel.results.len()
-    );
+    let mut source = format!("define void @{symbol}(ptr %reads, ptr %writes) {{\n");
     for index in 0..kernel.inputs {
         writeln!(source, "  %address{index} = getelementptr i64, ptr %reads, i64 {index}\n  %input{index} = load i64, ptr %address{index}").unwrap();
     }
@@ -71,33 +69,66 @@ pub fn cuda(kernel: &Kernel) -> Result<String, String> {
 }
 
 pub fn build(kernel: &Kernel) -> Result<Vec<u8>, String> {
-    let source = llvm(kernel);
-    let directory = std::env::temp_dir().join(format!("v9-{}", std::process::id()));
-    std::fs::create_dir(&directory).map_err(|error| error.to_string())?;
-    let output = directory.join(format!("kernel{}", std::env::consts::DLL_SUFFIX));
-    let compile = || -> std::io::Result<Vec<u8>> {
-        let mut child = Command::new("clang")
-            .args([
-                "-x",
-                "ir",
-                "-O3",
-                "-shared",
-                "-fPIC",
-                "-Wno-override-module",
-            ])
-            .args(["-", "-o"])
-            .arg(&output)
-            .stdin(Stdio::piped())
-            .spawn()?;
-        let sent = child.stdin.take().unwrap().write_all(source.as_bytes());
-        let status = child.wait()?;
-        sent?;
-        if !status.success() {
-            return Err(std::io::Error::other(status.to_string()));
-        }
-        std::fs::read(&output)
+    let mut child = Command::new("clang")
+        .args([
+            "-x",
+            "ir",
+            "-O3",
+            "-fPIC",
+            "-fno-slp-vectorize",
+            "-Wno-override-module",
+            "-c",
+            "-",
+            "-o",
+            "-",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("clang: {error}"))?;
+    let sent = child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(llvm(kernel).as_bytes());
+    let output = child
+        .wait_with_output()
+        .map_err(|error| error.to_string())?;
+    sent.map_err(|error| error.to_string())?;
+    if !output.status.success() {
+        return Err(format!("clang: {}", output.status));
+    }
+    let file = object::File::parse(output.stdout.as_slice()).map_err(|error| error.to_string())?;
+    let architecture = match file.architecture() {
+        object::Architecture::Aarch64 => b"aarch64\0",
+        object::Architecture::X86_64 => b"x86_64\0\0",
+        other => return Err(format!("unsupported CPU: {other:?}")),
     };
-    let image = compile().map_err(|error| format!("clang: {error}"));
-    std::fs::remove_dir_all(directory).map_err(|error| error.to_string())?;
-    image
+    let name = kernel.name.rsplit('/').next().unwrap();
+    let prefix = if file.format() == object::BinaryFormat::MachO {
+        "_"
+    } else {
+        ""
+    };
+    let symbol = file
+        .symbol_by_name(&format!("{prefix}{name}"))
+        .ok_or_else(|| format!("missing entry {name}"))?;
+    let section = file
+        .section_by_index(symbol.section_index().ok_or("missing code section")?)
+        .map_err(|error| error.to_string())?;
+    if section.kind() != object::SectionKind::Text
+        || symbol.address() != section.address()
+        || section.relocations().next().is_some()
+    {
+        return Err(format!(
+            "{name}: expected standalone code at offset zero without relocations"
+        ));
+    }
+    let code = section.data().map_err(|error| error.to_string())?;
+    let mut image = Vec::with_capacity(12 + code.len());
+    image.extend_from_slice(architecture);
+    image.extend_from_slice(&(kernel.inputs as u16).to_le_bytes());
+    image.extend_from_slice(&(kernel.results.len() as u16).to_le_bytes());
+    image.extend_from_slice(code);
+    Ok(image)
 }
