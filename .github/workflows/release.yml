@@ -40,7 +40,7 @@ jobs:
       # 并冻结在旧 kvspace ABI 上——它们的源码连 `kvspace/kvspace.h` 都找不到，
       # 在这里调 `make runtimec2` 会让 release 在第一步就死掉。
       #
-      # byteseek 暂不发：缺 kvlangDefRwir / kvlangRuntime* / kvlangRwirext* 十二个 ABI
+      # byteseek 暂不发：缺 kvlangDefRwkernel / kvlangRuntime* / kvlangRwkernelext* 十二个 ABI
       # （TASK-035），修复后恢复。它的 Makefile target 保留，不要删。
       - name: 构建 layout + runtimec 运行库
         run: |
@@ -130,7 +130,7 @@ jobs:
           test -z "$leaked" || { echo "可执行依赖了包外的 kvlang/kvspace 库："; echo "$leaked"; exit 1; }
       # 单一二进制（#493）**已停用**，此处不再构建：
       #   `make single` 是硬失败桩（Makefile:59），embed 源 runtimec2 已归档且
-      #   runtimec 尚无 kvlangDefRwir 等价 ABI（TASK-035）。等 TASK-035 落地后
+      #   runtimec 尚无 kvlangDefRwkernel 等价 ABI（TASK-035）。等 TASK-035 落地后
       #   连同这两步一起恢复。
       - name: 发布 release
         if: github.event_name == 'push'
@@ -170,7 +170,7 @@ jobs:
             sudo cmake --install "$RUNNER_TEMP/$repo/build"
           done
           # durable 不建不发（先不管）。
-      # byteseek 暂不发：缺 kvlangDefRwir / kvlangRuntime* / kvlangRwirext* 十二个 ABI
+      # byteseek 暂不发：缺 kvlangDefRwkernel / kvlangRuntime* / kvlangRwkernelext* 十二个 ABI
       # （TASK-035），修复后恢复。它的 Makefile target 保留，不要删。
       - name: 构建 layout + runtimec 运行库 + kvspace CLI
         run: |
