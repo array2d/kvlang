@@ -3,10 +3,8 @@ use serde_json::{Map, Value};
 use crate::engine::{Engine, KvResult};
 use crate::ffi::*;
 
-const SEP: &str = "·";
-const DIR_SUF: &str = "/";
-const OBJECT_TYPE: &str = "[]char/utf32·";
-const ARRAY_TYPE: &str = "[int64]·";
+const OBJECT_TYPE: &str = "'[]char/utf32'";
+const ARRAY_TYPE: &str = "'[int64]'";
 
 pub fn to(eng: &Engine, pc: &str) -> KvResult {
     let root = root_of(eng, pc, 0);
@@ -31,14 +29,14 @@ fn ptr_target(eng: &Engine, path: &str) -> String {
 fn root_of(eng: &Engine, pc: &str, idx: i32) -> String {
     let names = params(eng, pc);
     let rname = names.get((idx + 1) as usize).map(String::as_str).unwrap_or("");
-    if rname.starts_with('/') && !rname.contains("·*") {
+    if rname.starts_with('/') && !rname.contains("/{") {
         return ptr_target(eng, rname);
     }
     let v = eng.read_at(pc, idx);
     if v.starts_with('/') {
         return ptr_target(eng, &v);
     }
-    let p = take(unsafe { kvlangRwirextResolveReadPath(eng.kv, cs(pc).as_ptr(), idx) });
+    let p = take(unsafe { kvlangRwkernelextResolveReadPath(eng.kv, cs(pc).as_ptr(), idx) });
     if p.is_empty() {
         return String::new();
     }
@@ -49,7 +47,7 @@ pub fn from(eng: &Engine, pc: &str) -> KvResult {
     let names = params(eng, pc);
     let src = eng.read0(pc);
     let wname = names.get(2).map(String::as_str).unwrap_or("");
-    let root = if wname.starts_with('/') && !wname.contains("·*") {
+    let root = if wname.starts_with('/') && !wname.contains("/{") {
         wname.to_string()
     } else {
         eng.write0(pc)
@@ -62,17 +60,14 @@ pub fn from(eng: &Engine, pc: &str) -> KvResult {
 }
 
 fn params(eng: &Engine, pc: &str) -> Vec<String> {
-    let s = take(unsafe { kvlangRwirextParams(eng.kv, cs(pc).as_ptr()) });
+    let s = take(unsafe { kvlangRwkernelextParams(eng.kv, cs(pc).as_ptr()) });
     s.split('\n').map(str::to_string).collect()
 }
 
 fn read_value(eng: &Engine, path: &str) -> Value {
     let (kind, raw, arr_len) = parse_xvalue(eng, path, &eng.get_xvalue(path));
-    if path != "/" && (kind.contains(SEP) || !member_names(eng, path).is_empty()) {
-        return read_container(eng, path, &kind);
-    }
-    if !eng.list_kv(&format!("{path}{DIR_SUF}")).is_empty() {
-        return read_dir(eng, path);
+    if path == "/" || kind.starts_with('\'') || !eng.list_kv(&format!("{path}/")).is_empty() {
+        return read_container(eng, path.trim_end_matches('/'), &kind);
     }
     if kind.is_empty() {
         return Value::Null;
@@ -80,32 +75,10 @@ fn read_value(eng: &Engine, path: &str) -> Value {
     xvalue_to_json(&kind, &raw, arr_len)
 }
 
-fn read_dir(eng: &Engine, path: &str) -> Value {
-    let prefix = if path == "/" {
-        "/".to_string()
-    } else {
-        format!("{path}{DIR_SUF}")
-    };
-    let mut map = Map::new();
-    for name in eng.list_kv(&prefix) {
-        let key = name.trim_end_matches('/').trim_end_matches(SEP).to_string();
-        if key.is_empty() {
-            continue;
-        }
-        let child = if path == "/" {
-            format!("/{key}")
-        } else {
-            format!("{path}{DIR_SUF}{key}")
-        };
-        map.insert(key, read_value(eng, &child));
-    }
-    Value::Object(map)
-}
-
 fn member_names(eng: &Engine, path: &str) -> Vec<String> {
     let mut names = Vec::new();
-    for n in eng.list_kv(&format!("{path}{SEP}")) {
-        let n = n.trim_end_matches(SEP).to_string();
+    for n in eng.list_kv(&format!("{path}/")) {
+        let n = n.trim_end_matches('/').to_string();
         if !n.is_empty() && !names.contains(&n) {
             names.push(n);
         }
@@ -123,7 +96,7 @@ fn read_container(eng: &Engine, path: &str, langtype: &str) -> Value {
         })
     {
         read_arr(eng, path, &names)
-    } else if names.is_empty() && langtype.starts_with("[int64]·") {
+    } else if names.is_empty() && langtype.starts_with("'[int64]'") {
         Value::Array(Vec::new())
     } else {
         read_obj(eng, path, &names)
@@ -133,7 +106,7 @@ fn read_container(eng: &Engine, path: &str, langtype: &str) -> Value {
 fn read_obj(eng: &Engine, path: &str, names: &[String]) -> Value {
     let mut map = Map::new();
     for name in names {
-        map.insert(name.clone(), read_value(eng, &format!("{path}{SEP}{name}")));
+        map.insert(name.clone(), read_value(eng, &format!("{path}/{name}")));
     }
     Value::Object(map)
 }
@@ -149,7 +122,7 @@ fn read_arr(eng: &Engine, path: &str, names: &[String]) -> Value {
     idxs.sort_unstable();
     Value::Array(
         idxs.iter()
-            .map(|i| read_value(eng, &format!("{path}{SEP}[{i}]")))
+            .map(|i| read_value(eng, &format!("{path}/[{i}]")))
             .collect(),
     )
 }
@@ -246,7 +219,7 @@ fn write_value(eng: &Engine, path: &str, v: &Value) -> KvResult {
 fn write_obj(eng: &Engine, path: &str, m: &Map<String, Value>) -> KvResult {
     eng.set_xvalue(path, &mk_obj_value())?;
     for k in m.keys() {
-        write_value(eng, &format!("{path}{SEP}{k}"), &m[k])?;
+        write_value(eng, &format!("{path}/{k}"), &m[k])?;
     }
     Ok(())
 }
@@ -254,7 +227,7 @@ fn write_obj(eng: &Engine, path: &str, m: &Map<String, Value>) -> KvResult {
 fn write_arr(eng: &Engine, path: &str, arr: &[Value]) -> KvResult {
     eng.set_xvalue(path, &mk_map_value())?;
     for (i, v) in arr.iter().enumerate() {
-        write_value(eng, &format!("{path}{SEP}[{i}]"), v)?;
+        write_value(eng, &format!("{path}/[{i}]"), v)?;
     }
     Ok(())
 }
@@ -283,7 +256,7 @@ fn mk_map_value() -> Vec<u8> {
 }
 
 fn parse_langtype(kx: &str) -> (Vec<i32>, String) {
-    if kx.contains(SEP) {
+    if kx.starts_with('\'') {
         return (Vec::new(), kx.to_string());
     }
     if kx.starts_with('[') {
@@ -316,7 +289,6 @@ fn new_char_byte(bytes: &[u8]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::ffi::c_char;
 
     fn i64_xvalue(vals: &[i64]) -> Vec<u8> {
         let mut raw = Vec::with_capacity(vals.len() * 8);
@@ -331,11 +303,9 @@ mod tests {
     fn test_engine() -> Engine {
         static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let dsn = format!("fs:///tmp/kvlang-json-{}-{n}", std::process::id());
+        let dsn = format!("shm:///tmp/kvlang-json-{}-{n}.shm", std::process::id());
         let kv = unsafe { kvspaceConnect(cs(&dsn).as_ptr()) };
         assert!(!kv.is_null());
-        let mut err = [0u8; 256];
-        unsafe { kvspaceClear(kv, err.as_mut_ptr() as *mut c_char, 256) };
         Engine {
             rt: std::ptr::null_mut(),
             kv,
@@ -366,12 +336,12 @@ mod tests {
     fn native_data_to() {
         let eng = test_engine();
         eng.set_xvalue("/data", &mk_obj_value()).unwrap();
-        eng.set_xvalue("/data·age", &i64_xvalue(&[42])).unwrap();
-        eng.set_xvalue("/data·name", &new_char_byte(b"alice")).unwrap();
-        eng.set_xvalue("/data·scat", &mk_map_value()).unwrap();
-        eng.set_xvalue("/data·scat·[0]", &i64_xvalue(&[10])).unwrap();
-        eng.set_xvalue("/data·scat·[1]", &i64_xvalue(&[20])).unwrap();
-        eng.set_xvalue("/data·scat·[2]", &i64_xvalue(&[30])).unwrap();
+        eng.set_xvalue("/data/age", &i64_xvalue(&[42])).unwrap();
+        eng.set_xvalue("/data/name", &new_char_byte(b"alice")).unwrap();
+        eng.set_xvalue("/data/scat", &mk_map_value()).unwrap();
+        eng.set_xvalue("/data/scat/[0]", &i64_xvalue(&[10])).unwrap();
+        eng.set_xvalue("/data/scat/[1]", &i64_xvalue(&[20])).unwrap();
+        eng.set_xvalue("/data/scat/[2]", &i64_xvalue(&[30])).unwrap();
 
         let j = read_value(&eng, "/data").to_string();
         assert_eq!(j, r#"{"age":42,"name":"alice","scat":[10,20,30]}"#);
@@ -382,11 +352,11 @@ mod tests {
         let eng = test_engine();
         let prof_wire = xvalue_to_wire("/lib/Profile", &[], &[]);
         eng.set_xvalue("/vthread/1/[1]/profile", &prof_wire).unwrap();
-        eng.set_xvalue("/vthread/1/[1]/profile·name", &new_char_byte(b"alice"))
+        eng.set_xvalue("/vthread/1/[1]/profile/name", &new_char_byte(b"alice"))
             .unwrap();
-        eng.set_xvalue("/vthread/1/[1]/profile·age", &i64_xvalue(&[42]))
+        eng.set_xvalue("/vthread/1/[1]/profile/age", &i64_xvalue(&[42]))
             .unwrap();
-        eng.set_xvalue("/vthread/1/[1]/profile·nums", &i64_xvalue(&[1, 2, 3]))
+        eng.set_xvalue("/vthread/1/[1]/profile/nums", &i64_xvalue(&[1, 2, 3]))
             .unwrap();
         assert_eq!(
             read_value(&eng, "/vthread/1/[1]/profile").to_string(),

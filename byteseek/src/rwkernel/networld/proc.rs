@@ -9,8 +9,6 @@ use std::process::{Command, Stdio};
 use crate::engine::{Engine, KvResult};
 use crate::ffi::*;
 
-const SEP: &str = "·";
-
 pub fn exec(eng: &Engine, pc: &str) -> KvResult {
     let args = read_str_list(eng, &read_path(eng, pc, 0));
     let envs = read_str_list(eng, &read_path(eng, pc, 1));
@@ -194,7 +192,7 @@ pub fn resolve_read(locator: &str) -> Vec<u8> {
 }
 
 fn read_path(eng: &Engine, pc: &str, idx: i32) -> String {
-    take(unsafe { kvlangRwirextResolveReadPath(eng.kv, cs(pc).as_ptr(), idx) })
+    take(unsafe { kvlangRwkernelextResolveReadPath(eng.kv, cs(pc).as_ptr(), idx) })
 }
 
 fn read_str_list(eng: &Engine, path: &str) -> Vec<String> {
@@ -202,13 +200,13 @@ fn read_str_list(eng: &Engine, path: &str) -> Vec<String> {
         return Vec::new();
     }
     let mut idxs: Vec<usize> = eng
-        .list_kv(&format!("{path}{SEP}"))
+        .list_kv(&format!("{path}/"))
         .iter()
         .filter_map(|n| n.trim_start_matches('[').trim_end_matches(']').parse().ok())
         .collect();
     idxs.sort_unstable();
     idxs.iter()
-        .map(|i| eng.get_kv(&format!("{path}{SEP}[{i}]")))
+        .map(|i| eng.get_kv(&format!("{path}/[{i}]")))
         .collect()
 }
 

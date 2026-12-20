@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// TestNativeDataTo：json·to 对 kvlang 原生数据（/ 目录树 + compact ndarray + 散 key 数组）序列化。
+// TestNativeDataTo：json/to 对 kvlang 原生数据（/ 目录树 + compact ndarray + 散 key 数组）序列化。
 func TestNativeDataTo(t *testing.T) {
 	c := rtConn(t)
 	defer disconnect(c)
@@ -26,7 +26,6 @@ func TestNativeDataTo(t *testing.T) {
 		t.Errorf("compact got %s", got)
 	}
 
-	// 散 key 数组成员目录（/d/scat·）作为 / 目录的子节点，子名带 · 需 strip。
 	if err := write(c, "/d/scat", []interface{}{json.Number("10"), json.Number("20"), json.Number("30")}); err != nil {
 		t.Fatal(err)
 	}

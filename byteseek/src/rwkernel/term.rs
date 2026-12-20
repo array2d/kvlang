@@ -108,7 +108,7 @@ fn zeroed_error() -> kvlang_runtime_error_t {
 }
 
 pub fn print_line(eng: &Engine, pc: &str) -> KvResult {
-    let params = take(unsafe { kvlangRwirextParams(eng.kv, cs(pc).as_ptr()) });
+    let params = take(unsafe { kvlangRwkernelextParams(eng.kv, cs(pc).as_ptr()) });
     let mut it = params.split('\n');
     let opcode = it.next().unwrap_or("");
     let (sep, rawnl, cerr) = match opcode {
@@ -141,7 +141,7 @@ pub fn print_line(eng: &Engine, pc: &str) -> KvResult {
 }
 
 pub fn printf(eng: &Engine, pc: &str) -> KvResult {
-    let params = take(unsafe { kvlangRwirextParams(eng.kv, cs(pc).as_ptr()) });
+    let params = take(unsafe { kvlangRwkernelextParams(eng.kv, cs(pc).as_ptr()) });
     let nslots = params.split('\n').count().saturating_sub(1);
     if nslots == 0 {
         return Ok(());

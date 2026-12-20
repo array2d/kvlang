@@ -13,7 +13,7 @@ pub fn call(eng: &Engine, pc: &str) -> KvResult {
 }
 
 fn read(eng: &Engine, pc: &str, idx: i32) -> String {
-    take(unsafe { kvlangRwirextResolveRead(eng.kv, cs(pc).as_ptr(), idx) })
+    take(unsafe { kvlangRwkernelextResolveRead(eng.kv, cs(pc).as_ptr(), idx) })
 }
 
 fn agent() -> ureq::Agent {
@@ -67,15 +67,12 @@ fn request(method: &str, header: &str, url: &str, body: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::ffi::c_char;
 
     #[test]
     fn http_lib_vets() {
-        let dsn = "fs:///tmp/kvlang-http-test";
-        let kv = unsafe { kvspaceConnect(cs(dsn).as_ptr()) };
+        let dsn = format!("shm:///tmp/kvlang-http-{}.shm", std::process::id());
+        let kv = unsafe { kvspaceConnect(cs(&dsn).as_ptr()) };
         assert!(!kv.is_null());
-        let mut err = [0u8; 256];
-        unsafe { kvspaceClear(kv, err.as_mut_ptr() as *mut c_char, 256) };
         let eng = Engine {
             rt: std::ptr::null_mut(),
             kv,
@@ -85,10 +82,10 @@ mod tests {
         let src = r#"
 lib http {
     rwfunc get(url:[]char/utf32) -> (resp:[]char/utf32) {
-        http·call("GET", "", url, "") -> resp
+        http/call("GET", "", url, "") -> resp
     }
 }
 "#;
-        assert_eq!(crate::rwir::kvlanglayout::vet(&eng, src), "ok");
+        assert_eq!(crate::rwkernel::kvlanglayout::vet(&eng, src), "ok");
     }
 }
