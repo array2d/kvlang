@@ -1,0 +1,14 @@
+<header>
+  <div class="container top">
+    <a class="brand" href="{{ nav.home }}"><img src="/img/kvlang-mark.svg" alt="" width="34" height="34" />kvlang</a>
+    <nav>
+      <div class="sections">
+        {{#each nav.items}}<a href="{{ href }}">{{ label }}</a>
+        {{/each}}
+      </div>
+      <a href="https://array2d.github.io/deepx-infer/">deepx-infer ↗</a>
+      <a id="language" href="{{ language.href }}" hreflang="{{ language.hreflang }}" lang="{{ language.lang }}">{{ language.label }}</a>
+      <button id="theme" type="button" title="{{ nav.themeTitle }}" aria-label="{{ nav.themeLabel }}">◐</button>
+    </nav>
+  </div>
+</header>

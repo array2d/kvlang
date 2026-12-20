@@ -38,45 +38,20 @@
     </script>
     <script type="module" src="/src/home.ts"></script>
   </head>
-  <body class="home-body">
-    <header class="site-nav">
-      <div class="wrap">
-        <a class="wordmark" href="{{ nav.home }}"
-          ><img src="/img/kvlang-mark.svg" alt="" width="26" height="26" />kvlang</a
-        >
-        {{#each nav.items}}<a href="{{ href }}">{{ label }}</a>
-        {{/each}}<a
-          href="{{ benchmarks.nav.switch.href }}"
-          hreflang="{{ benchmarks.nav.switch.hreflang }}"
-          lang="{{ benchmarks.nav.switch.lang }}"
-          >{{ benchmarks.nav.switch.label }}</a
-        >
-        <button
-          id="theme"
-          class="theme"
-          type="button"
-          title="{{ nav.themeTitle }}"
-          aria-label="{{ nav.themeLabel }}"
-          aria-pressed="false"
-        >
-          ◐
-        </button>
-      </div>
-    </header>
+  <body>
+    {{{ navigation }}}
 
-    <main>
+    <main class="container">
       <section class="hero">
-        <div class="wrap">
-          <h1>{{ benchmarks.title }}</h1>
-          <p class="lead">
-            {{{ benchmarks.lead }}}
-          </p>
-          <p class="bench-meta" data-bench-meta>{{{ benchmarks.metaHtml }}}</p>
-        </div>
+        <h1>{{ benchmarks.title }}</h1>
+        <p class="lead">
+          {{{ benchmarks.lead }}}
+        </p>
+        <p class="bench-meta" data-bench-meta>{{{ benchmarks.metaHtml }}}</p>
       </section>
 
       <section id="benchmarks" data-version="{{ benchmarks.key }}">
-        <div class="wrap bench-wrap">
+        <div class="panel">
           <h2>{{ benchmarks.chartTitle }}</h2>
           <div data-bench-chart>{{{ benchmarks.chartSvg }}}</div>
           <details class="bench-details">
@@ -94,7 +69,7 @@
       </section>
 
       <section id="versions">
-        <div class="wrap bench-wrap">
+        <div class="panel">
           <h2>{{ benchmarks.versionsTitle }}</h2>
           <p class="section-lead">{{{ benchmarks.versionsLead }}}</p>
           <div class="bench-meta">{{{ benchmarks.versionsMetaHtml }}}</div>
@@ -107,16 +82,14 @@
       </section>
     </main>
 
-    <footer class="site-footer">
-      <div class="wrap">
-        <nav>
-          {{#each footer.links}}<a href="{{ href }}">{{ label }}</a>
-          {{/each}}
-        </nav>
-        <p>
-          {{{ footer.note }}}
-        </p>
-      </div>
+    <footer class="site-footer container">
+      <nav>
+        {{#each footer.links}}<a href="{{ href }}">{{ label }}</a>
+        {{/each}}
+      </nav>
+      <p>
+        {{{ footer.note }}}
+      </p>
     </footer>
   </body>
 </html>
