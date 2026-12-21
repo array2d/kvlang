@@ -348,7 +348,7 @@ Map traversal uses `while` + `kvspace/listlen` + `kvspace/listat` (`for`-`in` is
 
 ### Builtins
 
-`runtimec3` currently provides four built-in kernels, `_add`, `_copy`, `_mul` and `_sub`. The interpreter handles `_return`. The list below covers the wider language and extension interfaces. Availability varies by release.
+`runtimec3` provides integer arithmetic, comparison, logical, bitwise and copy kernels. The interpreter handles `_goto`, `_branch` and `_return` for conditionals, `while` loops and recursive calls. The list below covers the wider language and extension interfaces. Availability varies by release.
 
 **Math / compare / logic / bit:** `add`(`+`) `sub`(`-`) `mul`(`×`) `div`(`÷`) `mod`(`%`) `pow` `sqrt`(`√`) `exp` `log` `neg` `abs` `sign` `min` `max`; `eq` `neq` `lt` `gt` `le` `ge` `and` `or` `not` `bitand` `bitor` `bitxor` `shl` `shr`
 **Type constructors:** `bool` `int8` … `int64` `uint8` … `uint64` `float32` `float64` `char/utf32` `char/utf8` `char/ascii`; container constructors `map` `array` `struct/new`

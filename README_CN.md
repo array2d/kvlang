@@ -344,7 +344,7 @@ map 遍历用 `while` + `kvspace/listlen` + `kvspace/listat`（`for`-`in` 对 ma
 
 ### 内建函数
 
-`runtimec3` 当前内建 `_add`、`_copy`、`_mul`、`_sub` 四个内核。`_return` 由解释器处理。以下是语言与扩展接口的分类，各发行版的支持范围不同。
+`runtimec3` 内建整数算术、比较、逻辑、位运算和复制。解释器处理 `_goto`、`_branch` 和 `_return`，支持条件分支、`while` 循环和递归。以下是语言与扩展接口的分类，各发行版的支持范围不同。
 
 **算术 / 比较 / 逻辑 / 位：** `add`(`+`) `sub`(`-`) `mul`(`×`) `div`(`÷`) `mod`(`%`) `pow` `sqrt`(`√`) `exp` `log` `neg` `abs` `sign` `min` `max`；`eq` `neq` `lt` `gt` `le` `ge` `and` `or` `not` `bitand` `bitor` `bitxor` `shl` `shr`
 **类型构造：** `bool` `int8` … `int64` `uint8` … `uint64` `float32` `float64` `char/utf32` `char/utf8` `char/ascii`；容器构造 `map` `array` `struct/new`

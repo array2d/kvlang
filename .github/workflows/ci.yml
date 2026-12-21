@@ -36,6 +36,42 @@ jobs:
           rwfunc score(int64 #value) -> (*int64 #result) {
               value + 1 -> *result
           }
+          rwfunc is_even(int64 #number) -> (*bool #answer) {
+              if (number == 0) {
+                  true -> *answer
+              } else {
+                  is_odd(number - 1) -> *answer
+              }
+          }
+          rwfunc is_odd(int64 #number) -> (*bool #answer) {
+              if (number == 0) {
+                  false -> *answer
+              } else {
+                  is_even(number - 1) -> *answer
+              }
+          }
+          rwfunc sum_even(int64 #limit) -> (*int64 #sum) {
+              0 -> index:int64
+              0 -> total:int64
+              while (index < limit) {
+                  index + 1 -> index
+                  if (index > 6) {
+                      break
+                  }
+                  if (is_odd(index)) {
+                      continue
+                  }
+                  total + index -> total
+              }
+              total -> *sum
+          }
+          rwfunc forward(int64 #number) -> (*int64 #answer) {
+              if (number == 0) {
+                  _missing(number) -> *answer
+              } else {
+                  forward(number - 1) -> *answer
+              }
+          }
           rwfunc timed_score(int64 #value) -> (*int64 #result, *int64 #elapsed) {
               time/_now() -> start:int64
               score(value) -> *result
@@ -67,6 +103,9 @@ jobs:
           python3 benchmark/run.py --check-fusion
           sed 's/__SCALE__/64/g' benchmark/cases/quicksort/quicksort.kv | bin/kvlanglayout /dev/stdin "$store"
           v9/target/debug/v9 compile "$store" /lib/split_partition
+          bin/kvlanglayout tutorial/runtimec/06-algo/gcd.kv "$store"
+          sed 's/__SCALE__/10/g' benchmark/cases/fib/fib.kv | bin/kvlanglayout /dev/stdin "$store"
+          sed 's/__SCALE__/6/g' benchmark/cases/nqueens/nqueens.kv | bin/kvlanglayout /dev/stdin "$store"
           sed 's/__SCALE__/2000/g' benchmark/cases/iops/iops.kv | bin/kvlanglayout /dev/stdin "$store"
           v9/target/debug/v9 compile "$store" /lib/increment_counters
           v9/target/debug/v9 compile "$store" /lib/数学/几何/相加
@@ -91,7 +130,29 @@ jobs:
               uint64_t input = INT64_MAX, output = 0;
               assert(interpretrwfunc(&runtime, "score", &input, 1, &output, 1) == 0);
               assert(output == input + 1);
+              uint64_t result = 0, limit = 2000;
+              assert(interpretrwfunc(&runtime, "iops", &limit, 1, &result, 1) == 0 && result == 2000);
+              limit = 10;
+              assert(interpretrwfunc(&runtime, "fib", &limit, 1, &result, 1) == 0 && result == 55);
+              uint64_t board[] = {0, 0, 0, 63};
+              assert(interpretrwfunc(&runtime, "nq", board, 4, &result, 1) == 0 && result == 4);
+              uint64_t numbers[] = {48, 18};
+              assert(interpretrwfunc(&runtime, "gcd", numbers, 2, &result, 1) == 0 && result == 6);
+              assert(interpretrwfunc(&runtime, "sum_even", &limit, 1, &result, 1) == 0 && result == 12);
+              limit = 255;
+              assert(interpretrwfunc(&runtime, "is_odd", &limit, 1, &result, 1) == 0 && result == 1);
+              limit = 256;
+              assert(interpretrwfunc(&runtime, "is_odd", &limit, 1, &result, 1) == -EOVERFLOW);
+              assert(result == 1);
+              limit = 5;
+              assert(interpretrwfunc(&runtime, "forward", &limit, 1, &result, 1) == -ENOENT && result == 1);
+              limit = 0;
+              assert(interpretrwfunc(&runtime, "iops", &limit, 1, &result, 1) == 0 && result == 0);
               assert(!runtime.pages);
+              uint64_t divisions[] = {8, 2, 7, 0}, quotients[] = {19, 23};
+              assert(launchrwkernelbatch(&runtime, "_div", divisions, 2, quotients, 1, 2) == -EDOM);
+              assert(quotients[0] == 19 && quotients[1] == 23);
+              assert(launchrwkernel(&runtime, "_branch", NULL, 0, NULL, 0) == -EINVAL);
               output = 0;
               assert(interpretrwfunc(&runtime, "full", &input, 1, &output, 1) == 0);
               assert(output == input + 1 && runtime.pages);
