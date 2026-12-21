@@ -177,6 +177,12 @@ fn inline(
     unreachable!()
 }
 
+const ROOT_BUILTINS: &[&str] = &[
+    "_add", "_and", "_bitand", "_bitor", "_bitxor", "_branch", "_copy", "_div", "_eq", "_ge",
+    "_goto", "_gt", "_le", "_lt", "_mod", "_mul", "_neg", "_neq", "_not", "_or", "_return", "_shl",
+    "_shr", "_sub",
+];
+
 pub fn lower(library: &Library, function: &str) -> Result<Kernel, String> {
     let path = function.strip_prefix("/lib/").ok_or("expected /lib/foo")?;
     let (package, basename) = path
@@ -193,10 +199,7 @@ pub fn lower(library: &Library, function: &str) -> Result<Kernel, String> {
         return Err(format!("{function}: expected a rwfunc basename"));
     }
     let name = format!("{package}_{basename}");
-    if matches!(
-        name.as_str(),
-        "_add" | "_sub" | "_mul" | "_copy" | "_return"
-    ) {
+    if ROOT_BUILTINS.contains(&name.as_str()) {
         return Err(format!("{function}: {name} belongs to the root builtins"));
     }
     let mut ctimes = Vec::new();

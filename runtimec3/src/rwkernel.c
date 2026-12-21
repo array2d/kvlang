@@ -40,15 +40,49 @@ typedef struct RWKernelPage {
 static const char prefix[] = "/rwkernel/llvm/";
 
 static void add(const uint64_t *reads, uint64_t *writes) { writes[0] = reads[0] + reads[1]; }
-static void subtract(const uint64_t *reads, uint64_t *writes) { writes[0] = reads[0] - reads[1]; }
-static void multiply(const uint64_t *reads, uint64_t *writes) { writes[0] = reads[0] * reads[1]; }
 static void copy(const uint64_t *reads, uint64_t *writes) { writes[0] = reads[0]; }
+static void multiply(const uint64_t *reads, uint64_t *writes) { writes[0] = reads[0] * reads[1]; }
+static void subtract(const uint64_t *reads, uint64_t *writes) { writes[0] = reads[0] - reads[1]; }
+static void negate(const uint64_t *reads, uint64_t *writes) { writes[0] = 0 - reads[0]; }
+static void equal(const uint64_t *reads, uint64_t *writes) { writes[0] = reads[0] == reads[1]; }
+static void not_equal(const uint64_t *reads, uint64_t *writes) { writes[0] = reads[0] != reads[1]; }
+static void less_than(const uint64_t *reads, uint64_t *writes) { writes[0] = (int64_t)reads[0] < (int64_t)reads[1]; }
+static void less_or_equal(const uint64_t *reads, uint64_t *writes) { writes[0] = (int64_t)reads[0] <= (int64_t)reads[1]; }
+static void greater_than(const uint64_t *reads, uint64_t *writes) { writes[0] = (int64_t)reads[0] > (int64_t)reads[1]; }
+static void greater_or_equal(const uint64_t *reads, uint64_t *writes) { writes[0] = (int64_t)reads[0] >= (int64_t)reads[1]; }
+static void logical_not(const uint64_t *reads, uint64_t *writes) { writes[0] = !reads[0]; }
+static void logical_and(const uint64_t *reads, uint64_t *writes) { writes[0] = reads[0] && reads[1]; }
+static void logical_or(const uint64_t *reads, uint64_t *writes) { writes[0] = reads[0] || reads[1]; }
+static void bitwise_and(const uint64_t *reads, uint64_t *writes) { writes[0] = reads[0] & reads[1]; }
+static void bitwise_or(const uint64_t *reads, uint64_t *writes) { writes[0] = reads[0] | reads[1]; }
+static void bitwise_exclusive_or(const uint64_t *reads, uint64_t *writes) { writes[0] = reads[0] ^ reads[1]; }
+static void shift_left(const uint64_t *reads, uint64_t *writes) { writes[0] = reads[0] << (reads[1] & 63); }
+static void shift_right(const uint64_t *reads, uint64_t *writes) { writes[0] = (int64_t)reads[0] >> (reads[1] & 63); }
+static void divide(const uint64_t *reads, uint64_t *writes) { writes[0] = reads[1] == UINT64_MAX ? 0 - reads[0] : (int64_t)reads[0] / (int64_t)reads[1]; }
+static void modulo(const uint64_t *reads, uint64_t *writes) { writes[0] = reads[1] == UINT64_MAX ? 0 : (int64_t)reads[0] % (int64_t)reads[1]; }
 
 static const RWKernel builtins[] = {
     {"_add", 2, 1, add, NULL, NULL},
     {"_copy", 1, 1, copy, NULL, NULL},
     {"_mul", 2, 1, multiply, NULL, NULL},
     {"_sub", 2, 1, subtract, NULL, NULL},
+    {"_neg", 1, 1, negate, NULL, NULL},
+    {"_eq", 2, 1, equal, NULL, NULL},
+    {"_neq", 2, 1, not_equal, NULL, NULL},
+    {"_lt", 2, 1, less_than, NULL, NULL},
+    {"_le", 2, 1, less_or_equal, NULL, NULL},
+    {"_gt", 2, 1, greater_than, NULL, NULL},
+    {"_ge", 2, 1, greater_or_equal, NULL, NULL},
+    {"_not", 1, 1, logical_not, NULL, NULL},
+    {"_and", 2, 1, logical_and, NULL, NULL},
+    {"_or", 2, 1, logical_or, NULL, NULL},
+    {"_bitand", 2, 1, bitwise_and, NULL, NULL},
+    {"_bitor", 2, 1, bitwise_or, NULL, NULL},
+    {"_bitxor", 2, 1, bitwise_exclusive_or, NULL, NULL},
+    {"_shl", 2, 1, shift_left, NULL, NULL},
+    {"_shr", 2, 1, shift_right, NULL, NULL},
+    {"_div", 2, 1, divide, NULL, NULL},
+    {"_mod", 2, 1, modulo, NULL, NULL},
 };
 
 static void release_kernel(RWKernel *kernel) {
@@ -158,7 +192,8 @@ static int place_code(KVLangRuntime *runtime, RWKernel *kernel, const uint8_t *c
 static int load_code(KVLangRuntime *runtime, const char *name, const RWKernel **result) {
     const char *symbol = strrchr(name, '/');
     symbol = symbol ? symbol + 1 : name;
-    if (*name == '/' || *symbol != '_' || !symbol[1] || !strcmp(name, "_return"))
+    if (*name == '/' || *symbol != '_' || !symbol[1] ||
+        !strcmp(name, "_return") || !strcmp(name, "_goto") || !strcmp(name, "_branch"))
         return -EINVAL;
     char artifact[1024];
     int size = snprintf(artifact, sizeof artifact, "%s%s", prefix, name);
@@ -296,6 +331,10 @@ int launchrwkernelbatch(KVLangRuntime *runtime, const char *name,
     if (kernel->read_count != read_count || kernel->write_count != write_count)
         return release(runtime, -EINVAL);
     Entry entry = kernel->entry;
+    if (entry == divide || entry == modulo)
+        for (size_t row = 0; row < rows; ++row)
+            if (!reads[row * read_count + 1])
+                return release(runtime, -EDOM);
     const uint64_t *input = read_count ? reads : writes;
     for (size_t row = 0; row < rows; ++row)
         entry(input + row * read_count, writes + row * write_count);
