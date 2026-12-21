@@ -2,10 +2,7 @@
 """kvlang 跨语言 / 跨后端性能基准。
 
 同一算法四份逻辑等价实现（cases/<name>/<name>.{kv,py,rs,c}）。
-kvlang 是被测对象，分别在三个 kvspace 后端上跑，各占一列：
-    kvlang_shm    —— libkvspace 共享内存（shm://，内存态地板）
-    kvlang_fs     —— kvspace-durable 文件后端（fs://）
-    kvlang_redis  —— kvspace-durable redis 后端（redis://）
+kvlang 使用 runtimec3 和共享内存 KVSpace。历史快照保留其它后端列。
 python / rust / c 与后端无关，作原生/脚本基线各一列。
 
 设计目标：跨版本长期可比。
@@ -19,9 +16,8 @@ python / rust / c 与后端无关，作原生/脚本基线各一列。
     python3 benchmark/run.py                 # 全部 case，min of 3，写快照
     python3 benchmark/run.py -k prime_sieve  # 只跑某 case
     python3 benchmark/run.py --repeat 1      # 快跑（不取 min）
-    python3 benchmark/run.py --backends shm,fs   # 只跑部分后端
     python3 benchmark/run.py --no-write      # 只打印不落 csv
-    python3 benchmark/run.py --no-stdlib     # 向 kvlang 追加 --no-stdlib（跳过 stdlib 引导，隔离用户代码）
+    python3 benchmark/run.py -k iops --no-publish --no-write
     python3 benchmark/run.py --show          # 汇总 results/ 历史，不跑
 """
 import argparse
@@ -29,7 +25,6 @@ import csv
 import os
 import platform
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -42,10 +37,11 @@ CASES_DIR = ROOT / "cases"
 RESULTS_DIR = ROOT / "results"
 BENCH_RE = re.compile(r"__bench_ns:\s*(\d+)")
 INPUT_RE = re.compile(r"__bench_input:\s*(.+)")
-# 输出算子名由**调用方**告诉驱动（TASK-044 后 runtimec 目录 grep 必须为 0，
-# 驱动不内置任何算子名）。这不是 case 契约的一部分，只是运行器管线的输入。
-OPERATORS = "println,print"
-KV_BACKENDS = ("shm", "fs", "redis")  # kvlang 三后端列顺序
+KERNELS = KVLANG_ROOT / "rwkernel"
+HOST_SOURCES = (KERNELS / "_println.c", KERNELS / "time/_now.c")
+COMPUTE_SOURCES = sorted(set(KERNELS.rglob("_*.c")).difference(HOST_SOURCES))
+LAYOUT = KVLANG_ROOT / "bin/kvlanglayout"
+COMPILER = KVLANG_ROOT / "v9/target/debug/v9"
 NATIVE = ("python", "rust", "c")
 EXT = {"kvlang": ".kv", "python": ".py", "rust": ".rs", "c": ".c"}
 
@@ -82,7 +78,7 @@ SCALE_ENV = "BENCH_SCALE"   # python/rust/c 从此环境变量读规模
 SCALE_TOKEN = "__SCALE__"   # kvlang 源码里的规模占位符
 # case 结构版本：历史 CSV 一律视为 1（不回填）；改 case 结构或计时代码路径必须 +1，
 # 只改注释/无关字段不升。跨 harness_rev 只能看趋势，不能做精确回归判定。
-HARNESS_REV = 4
+HARNESS_REV = 5
 FIELDS = ["timestamp", "version", "commit", "cpu", "case", "input", "samples",
           "kvlang_shm_ns", "kvlang_fs_ns", "kvlang_redis_ns",
           "python_ns", "rust_ns", "c_ns",
@@ -159,76 +155,37 @@ def compile_native(lang, src, workdir):
     return [str(exe)]
 
 
-def kv_dsn(label, workdir, redis_dsn):
-    if label == "shm":
-        return f"shm://{workdir}/bench.shm"
-    if label == "fs":
-        return f"fs://{workdir}/bench.fs"
-    return redis_dsn
-
-
-def kv_reset(label, workdir, redis_dsn):
-    """每次采样前清空该后端，杜绝残留污染。"""
-    if label == "shm":
-        Path(f"{workdir}/bench.shm").unlink(missing_ok=True)
-    elif label == "fs":
-        shutil.rmtree(f"{workdir}/bench.fs", ignore_errors=True)
-    else:
-        addr = redis_dsn.split("://", 1)[-1]
-        host, _, port = addr.partition(":")
-        sh(["redis-cli", "-h", host or "127.0.0.1", "-p", port or "6379",
-            "flushall"], timeout=10)
-
-
 def benchmark_source(case_dir, scale):
     text = (case_dir / (case_dir.name + ".kv")).read_text()
     return text.replace(SCALE_TOKEN, str(scale))
 
 
-def check_fusion(cases):
-    layout = KVLANG_ROOT / "bin/kvlanglayout"
-    compiler = KVLANG_ROOT / "v9/target/debug/v9"
+def check_fusion(cases, args):
     for case in cases:
         for scale in SWEEP[case.name]:
             with tempfile.TemporaryDirectory() as directory:
-                connection = kv_dsn("shm", directory, None)
                 print(f"{case.name} {scale}", flush=True)
-                subprocess.run([layout, "/dev/stdin", connection], check=True,
-                               text=True, input=benchmark_source(case, scale))
-                for function in FUSION_TARGETS[case.name]:
-                    subprocess.run([compiler, "compile", connection, "/lib/" + function],
-                                   check=True)
+                prepare_kvlang(case, args, directory, scale)
 
 
-def run_kvlang(case_dir, label, args, workdir, scale):
-    src = workdir / (case_dir.name + ".kv")
-    src.write_text(benchmark_source(case_dir, scale))
-    dsn = kv_dsn(label, workdir, args.redis)
+def prepare_kvlang(case_dir, args, workdir, scale):
+    connection = f"shm://{workdir}/bench.shm"
 
-    def _run():
-        kv_reset(label, workdir, args.redis)
-        env = {**os.environ, "KVSPACE": dsn}
-        # vthread 的创建与运行分两步：create 只建状态并打印 vid，run 从该 vid
-        # 的持久化 ‥pc 推进。计时段是 run 的 stdout，不含 create 的 vid 行。
-        create = [args.kvlang_bin, "create", str(src), f"--operators={OPERATORS}"]
-        if args.no_stdlib:
-            create.append("--no-stdlib")
-        created = sh(create, timeout=args.timeout, env=env)
-        if created.returncode != 0:
-            tail = (created.stderr.strip().splitlines() or [""])[-1]
-            raise RuntimeError(
-                f"kvlang/{label} create exit {created.returncode}: {tail[:200]}")
-        vid = created.stdout.strip().splitlines()[-1] if created.stdout.strip() else ""
-        if not vid:
-            raise RuntimeError(f"kvlang/{label} create printed no vid")
-        r = sh([args.kvlang_bin, "run", vid, f"--operators={OPERATORS}"],
-               timeout=args.timeout, env=env)
-        if r.returncode != 0:
-            tail = (r.stderr.strip().splitlines() or [""])[-1]
-            raise RuntimeError(
-                f"kvlang/{label} run exit {r.returncode}: {tail[:200]}")
-        return r.stdout
-    return _run
+    def execute(*command, source=None):
+        result = subprocess.run(command, text=True, input=source, timeout=args.timeout, capture_output=True)
+        if result.returncode:
+            raise RuntimeError(f"{Path(command[0]).name} exit {result.returncode}: {result.stderr.strip().splitlines()[-1] if result.stderr else command[0]}")
+        return result.stdout
+
+    execute(LAYOUT, "rwkernel", connection, "clang", *COMPUTE_SOURCES)
+    execute(LAYOUT, "rwkernel", connection, "clang", "--host", *HOST_SOURCES)
+    execute(LAYOUT, "/dev/stdin", connection, source=benchmark_source(case_dir, scale))
+    options = ["--no-publish"] if args.no_publish else []
+    for function in FUSION_TARGETS[case_dir.name]:
+        result = execute(COMPILER, "compile", connection, "/lib/" + function, *options)
+        if args.check_fusion:
+            print(result.strip())
+    return lambda: execute(args.kvlang_bin, "run", connection, "/lib/test")
 
 
 def run_native(lang, case_dir, workdir, scale):
@@ -260,20 +217,13 @@ def sample(runner, repeat, func_sink, key):
 
 def bench_case(case_dir, args, scale):
     best, func, case_input = {}, {}, None
-    for label in args.backends:
-        key = f"kvlang_{label}"
-        with tempfile.TemporaryDirectory(prefix=f"bench-kv-{label}-") as tmp:
-            try:
-                b, inp = sample(
-                    run_kvlang(case_dir, label, args, Path(tmp), scale),
-                    args.repeat, func, key)
-                best[key] = b
-                if inp is not None:
-                    case_input = inp
-            except (subprocess.TimeoutExpired, RuntimeError) as e:
-                print(f"  ! kvlang/{label} 失败: {str(e).splitlines()[0]}",
-                      file=sys.stderr)
-                best[key] = None
+    with tempfile.TemporaryDirectory(prefix="bench-kv-shm-") as directory:
+        try:
+            best["kvlang_shm"], case_input = sample(
+                prepare_kvlang(case_dir, args, directory, scale),
+                args.repeat, func, "kvlang_shm")
+        except (subprocess.TimeoutExpired, RuntimeError) as error:
+            print(f"  ! kvlang/shm 失败: {error}", file=sys.stderr)
     for lang in NATIVE:
         if not (case_dir / (case_dir.name + EXT[lang])).exists():
             best[lang] = None
@@ -288,13 +238,8 @@ def bench_case(case_dir, args, scale):
                       file=sys.stderr)
                 best[lang] = None
     present = [func[k] for k in func if best.get(k) is not None]
-    # valid 的前提：每个被测后端都必须有 kvlang 数据——kvlang 失败/无 __bench_ns
-    # 不再被 python/rust/c 的一致性掩盖。
-    kv_ok = all(best.get(f"kvlang_{l}") is not None for l in args.backends)
-    valid = kv_ok and len(present) >= 2 and all(x == present[0] for x in present)
-    if not kv_ok:
-        print(f"  ! {case_dir.name}: kvlang 无有效数据 → valid=False",
-              file=sys.stderr)
+    valid = bool(case_input and best.get("kvlang_shm") and len(present) == 1 + len(NATIVE)
+                 and all(output == present[0] for output in present))
     return best, valid, case_input
 
 
@@ -354,17 +299,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("-k", "--filter", default="", help="只跑名字含此串的 case")
     ap.add_argument("--repeat", type=int, default=3, help="每列采样次数，取 min")
-    ap.add_argument("--backends", default="shm,fs,redis",
-                    help="kvlang 后端子集，逗号分隔（shm,fs,redis）")
-    ap.add_argument("--redis", default="redis://127.0.0.1:6379",
-                    help="redis 后端 DSN")
-    # 默认用 runtimec 的驱动，不是 byteseek：byteseek 内嵌的是 **runtimec2**
-    # （`libkvlang_runtimec2.so`），那是已冻结的旧运行时；本仓当前主线是
-    # `runtimec/`，`bin/kvlangrun` 才是它的命令行入口。
-    ap.add_argument("--kvlang-bin",
-                    default=str(Path(__file__).resolve().parent.parent / "bin" / "kvlangrun"))
-    ap.add_argument("--no-stdlib", action="store_true",
-                    help="向 kvlang 追加 --no-stdlib（跳过 stdlib 引导，只测用户代码）")
+    ap.add_argument("--backends", choices=["shm"], default="shm")
+    ap.add_argument("--kvlang-bin", default=str(KVLANG_ROOT / "bin" / "kvlang"))
+    ap.add_argument("--no-publish", action="store_true", help="v9 编译验证后不发布机器码，用解释器执行")
     ap.add_argument("--timeout", type=int, default=300)
     ap.add_argument("--no-write", action="store_true", help="不写快照")
     ap.add_argument("--show", action="store_true", help="汇总历史后退出")
@@ -382,13 +319,8 @@ def main():
         sys.exit(1)
 
     if args.check_fusion:
-        check_fusion(cases)
+        check_fusion(cases, args)
         return
-
-    args.backends = [b for b in args.backends.split(",") if b in KV_BACKENDS]
-    if not args.backends:
-        print("无有效后端", file=sys.stderr)
-        sys.exit(1)
 
     version, commit = git_version()
     py_ver, rust_ver, c_ver = tool_versions()
@@ -396,9 +328,9 @@ def main():
     now = datetime.now(timezone.utc)
     ts = now.strftime("%Y-%m-%dT%H:%M:%SZ")
     print(f"version={version} commit={commit} cpu=[{cpu}] "
-          f"harness_rev={HARNESS_REV}\n"
+          f"harness_rev={HARNESS_REV} publish={not args.no_publish}\n"
           f"python={py_ver} rust={rust_ver} gcc={c_ver} opt=[{NATIVE_OPT}] "
-          f"backends={','.join(args.backends)} repeat={args.repeat}\n")
+          f"backend={args.backends} repeat={args.repeat}\n")
     print_header()
     rows = []
     for cd in cases:
@@ -423,7 +355,7 @@ def main():
             })
 
     if args.no_write:
-        return
+        return 0 if all(row["valid"] for row in rows) else 1
     RESULTS_DIR.mkdir(exist_ok=True)
     fname = f"results-{git_tag()}-{now.strftime('%Y%m%dT%H%M%SZ')}.csv"
     out_path = RESULTS_DIR / fname
@@ -435,4 +367,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

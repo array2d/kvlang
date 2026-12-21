@@ -461,13 +461,14 @@ python3 error_cases/error_test.py                 # expected-diagnostic cases
 
 ## Benchmark
 
-`benchmark/` is a cross-language, cross-backend performance harness. Each case is one algorithm implemented identically in kvlang / Python / Rust / C; kvlang runs on all three kvspace backends (`shm` / `fs` / `redis`) as separate columns, with the native/scripting versions as baselines. Scales are fixed for long-term comparability, and every run appends to a versioned CSV — same host + case, sorted by version, gives the perf-evolution curve.
+The [benchmark harness](benchmark/README.md) compares kvlang against Python, Rust and C. All ten programs run in shared memory under runtimec3. Each runs at three input sizes with and without published machine code. The separate fusion check compiles 13 selected functions.
 
 Ten cases: `binary_search`, `binary_trees`, `fib`, `hash_table`, `iops`, `k_nucleotide`, `matmul`, `nqueens`, `prime_sieve`, `quicksort`.
 
 ```bash
-python3 benchmark/run.py            # all cases × three backends, appends a versioned CSV
-python3 benchmark/run.py --show     # print recorded history
+python3 benchmark/run.py -k iops --no-write
+python3 benchmark/run.py --check-fusion
+python3 benchmark/run.py --show
 ```
 
 See [benchmark/README.md](benchmark/README.md) for cases, timing convention, and CSV schema.

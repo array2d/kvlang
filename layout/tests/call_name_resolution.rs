@@ -90,7 +90,7 @@ fn implementations_share_a_qualified_declaration_but_change_independently() {
     let base = "/lib/math/_neg/.implementation";
     let time = format!("{base}/rust/‥ctime");
     let register = |library: &mut Kv, path: &str, compiler, source| {
-        register_rwkernel(library, path.as_ref(), compiler, source, None)
+        register_rwkernel(library, path.as_ref(), compiler, source, None, false)
     };
     let c = include_str!("../../rwkernel/_neg.c").replace("rwkernel _neg(", "rwkernel math/_neg(");
     register(&mut library, "_neg.c", "clang", &c).unwrap();

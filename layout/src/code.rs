@@ -1479,12 +1479,20 @@ fn field_default(
     }
 }
 
+pub fn rwkernel_header(source: &str) -> Option<&str> {
+    source.lines().find_map(|line| {
+        let include = line.trim().strip_prefix("#include \"")?.strip_suffix('"')?;
+        matches!(include, "rwkernel_argument.h" | "rwkernel_slot.h" | "../rwkernel_slot.h").then_some(include)
+    })
+}
+
 pub fn register_rwkernel(
     kv: &mut Kv,
     path: &std::path::Path,
     compiler: &str,
     source: &str,
     argument_header: Option<&str>,
+    host: bool,
 ) -> Result<(), String> {
     let language = match (path.extension().and_then(|value| value.to_str()), compiler) {
         (Some("c"), "clang" | "gcc") => "c",
@@ -1509,9 +1517,15 @@ pub fn register_rwkernel(
         "c" => format!("/lib/{name}.src"),
         _ => format!("{base}/source"),
     };
-    let mut fields = vec![(source_key, source), (format!("{base}/compiler"), compiler)];
+    let slot = rwkernel_header(source).is_some_and(|path| path.ends_with("rwkernel_slot.h"));
+    let mut fields = vec![
+        (source_key, source),
+        (format!("{base}/compiler"), compiler),
+        (format!("{base}/target"), if host { "host" } else if slot { "slot" } else { "compute" }),
+    ];
     if let Some(header) = argument_header {
-        fields.push((format!("{base}/rwkernel_argument.h"), header));
+        let name = if slot { "rwkernel_slot.h" } else { "rwkernel_argument.h" };
+        fields.push((format!("{base}/{name}"), header));
     }
     let key = format!("{base}/‥ctime");
     if !kv.get_one(&key).is_empty() && fields.iter().all(|(path, text)| {
@@ -2051,7 +2065,8 @@ fn check_kernel_arguments(
         } else {
             literal
         };
-        if !lower::value_matches(expected, &actual) {
+        let actual = if read.starts_with('*') { lower::deref_value_type(&actual) } else { &actual };
+        if !lower::value_matches(expected, actual) {
             let label = if parameter.name.is_empty() { (index + 1).to_string() } else { parameter.name.clone() };
             return Err(format!("{name}: TypeError: cannot pass {actual} to {expected} (parameter {label})"));
         }
@@ -2060,7 +2075,8 @@ fn check_kernel_arguments(
         let raw = parameter.declared_type();
         let result = lower::deref_value_type(&raw);
         let destination = slot_type(write);
-        if !result.split('|').any(|member| lower::value_matches(&destination, member)) {
+        let destination = lower::deref_value_type(&destination);
+        if !lower::value_matches(result, destination) {
             return Err(format!("{name}: TypeError: cannot write {result} to {destination} (result {})", index + 1));
         }
     }

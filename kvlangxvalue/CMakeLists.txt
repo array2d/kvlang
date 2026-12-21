@@ -5,7 +5,10 @@ set(KVLANG_XVALUE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/..")
 
 add_library(kvlang_xvalue SHARED
     "${CMAKE_CURRENT_SOURCE_DIR}/src/kvlangxvalue.c")
-set_target_properties(kvlang_xvalue PROPERTIES POSITION_INDEPENDENT_CODE ON)
+set_target_properties(kvlang_xvalue PROPERTIES
+    POSITION_INDEPENDENT_CODE ON
+    BUILD_WITH_INSTALL_RPATH ON
+    INSTALL_RPATH "$<IF:$<PLATFORM_ID:Darwin>,@loader_path,$ORIGIN>")
 
 set(KVLANG_KVSPACE_INCLUDE_DIRECTORY "" CACHE PATH
     "kvspace 仓的 include/（提供 <kvspace/kvspace_xvalue.h>）；必填")

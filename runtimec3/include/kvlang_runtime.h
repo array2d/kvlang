@@ -27,6 +27,21 @@ int launchrwkernel(KVLangRuntime *runtime, const char *name,
                    uint64_t *writes, uint16_t write_count);
 int createvthread(KVLangRuntime *runtime, const char *function, const uint64_t *reads,
                   uint16_t read_count, uint16_t write_count, uint64_t *identifier);
+enum { KVLANG_DONE = 1, KVLANG_HOST = 2 };
+
+typedef struct {
+    const uint8_t *data;
+    size_t length;
+} KVLangSlice;
+
+typedef struct {
+    KVLangSlice type;
+    KVLangSlice body;
+} KVLangSlot;
+
+int readhostoperand(KVLangRuntime *runtime, uint64_t identifier, int column, KVLangSlot *operand);
+int completehostcall(KVLangRuntime *runtime, uint64_t identifier, int status, const int64_t *result);
+int runvthread(KVLangRuntime *runtime, uint64_t identifier);
 int stepvthread(KVLangRuntime *runtime, uint64_t identifier);
 int readvthreadresults(KVLangRuntime *runtime, uint64_t identifier, uint64_t *writes, uint16_t write_count);
 int destroyvthread(KVLangRuntime *runtime, uint64_t identifier);

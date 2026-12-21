@@ -10,8 +10,8 @@ fn main() {
     } else {
         "$ORIGIN"
     };
-    println!("cargo:rustc-link-arg=-Wl,-rpath,{origin}/../../../lib");
     println!("cargo:rustc-link-arg=-Wl,-rpath,{origin}/../lib");
+    println!("cargo:rustc-link-arg=-Wl,-rpath,{origin}/../../../lib");
     if !cfg!(target_os = "macos") {
         println!("cargo:rustc-link-arg=-Wl,--disable-new-dtags");
     }

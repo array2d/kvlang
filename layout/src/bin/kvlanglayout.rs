@@ -42,17 +42,20 @@ fn layout_or_die(src: &str, dsn: &str) -> (Kv, Vec<String>) {
 fn main() {
     let args: Vec<String> = env::args().collect();
     if args.get(1).is_some_and(|action| action == "rwkernel") {
-        if args.len() < 5 {
-            die("usage: kvlanglayout rwkernel <dsn> <clang|gcc|rustc|nvcc> <source>...");
+        let host = args.get(4).is_some_and(|value| value == "--host");
+        let first = 4 + usize::from(host);
+        if args.len() <= first {
+            die("usage: kvlanglayout rwkernel <dsn> <clang|gcc|rustc|nvcc> [--host] <source>...");
         }
         let mut kv = open_store(&args[2]);
-        for path in &args[4..] {
+        for path in &args[first..] {
             let source = read_src(path);
             let path = std::path::Path::new(path);
-            let header = source.lines().any(|line| line.trim() == "#include \"rwkernel_argument.h\"")
-                .then(|| fs::read_to_string(path.with_file_name("rwkernel_argument.h"))
-                    .unwrap_or_else(|error| die(&format!("rwkernel_argument.h: {error}"))));
-            kvlanglayout::code::register_rwkernel(&mut kv, path, &args[3], &source, header.as_deref())
+            let header = kvlanglayout::code::rwkernel_header(&source).map(|include| {
+                fs::read_to_string(path.with_file_name(include))
+                    .unwrap_or_else(|error| die(&format!("{include}: {error}")))
+            });
+            kvlanglayout::code::register_rwkernel(&mut kv, path, &args[3], &source, header.as_deref(), host)
                 .unwrap_or_else(|error| die(&format!("{}: {error}", path.display())));
         }
         return;

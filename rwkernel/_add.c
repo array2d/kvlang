@@ -1,6 +1,12 @@
-// def rwkernel _add(int64 #left, int64 #right) -> (int64 #result)
-#include <stdint.h>
+// def rwkernel _add(int64|float64 #left, int64|float64 #right) -> (int64|float64 #result)
+#include "rwkernel_argument.h"
 
-uint64_t rwkernel_add(uint64_t left, uint64_t right) {
-    return left + right;
+RWKernelArgument rwkernel_add(RWKernelArgument left, RWKernelArgument right) {
+    if (left.type != right.type)
+        return (RWKernelArgument){0};
+    if (left.type == RWKERNEL_INT64)
+        return (RWKernelArgument){left.bits + right.bits, RWKERNEL_INT64};
+    union { uint64_t bits; double number; } first = {.bits = left.bits}, second = {.bits = right.bits};
+    first.number += second.number;
+    return (RWKernelArgument){first.bits, RWKERNEL_FLOAT64};
 }
