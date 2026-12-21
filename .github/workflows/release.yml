@@ -3,12 +3,18 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      benchmark_tag:
+        description: Run the Linux benchmark on a published tag, or leave empty to test packaging
+        required: false
+        type: string
 permissions:
   contents: read
 env:
   ABI_VERSION: ${{ github.event_name == 'push' && github.ref_name || 'dryrun' }}
 jobs:
   package:
+    if: §{{ !inputs.benchmark_tag }}
     strategy:
       matrix:
         include:
@@ -99,3 +105,49 @@ jobs:
           sha256sum -c SHA256SUMS-linux SHA256SUMS-macos
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "$GITHUB_REF_NAME" --generate-notes kvlang-abi-*.tar.gz SHA256SUMS-{linux,macos}
+  benchmark:
+    if: inputs.benchmark_tag != ''
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: §{{ inputs.benchmark_tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/§{{ inputs.benchmark_tag }}
+          fetch-depth: 0
+      - name: Install the published Linux binaries
+        env:
+          GH_TOKEN: §{{ github.token }}
+        run: |
+          set -euo pipefail
+          package="kvlang-abi-$RELEASE_TAG-linux-x86_64.tar.gz"
+          gh release download "$RELEASE_TAG" --pattern "$package" --pattern SHA256SUMS-linux --dir "$RUNNER_TEMP"
+          (cd "$RUNNER_TEMP" && sha256sum -c SHA256SUMS-linux)
+          tar -xzf "$RUNNER_TEMP/$package" --strip-components=1 --wildcards '*/bin/*' '*/lib/*'
+          mkdir -p v9/target/debug
+          ln -s "$PWD/bin/v9" v9/target/debug/v9
+          test "$(git describe --tags --dirty)" = "$RELEASE_TAG"
+      - name: Measure all three scales and check the results
+        run: |
+          set -euo pipefail
+          python3 -u benchmark/run.py --backends shm --repeat 3
+          python3 - <<'PY'
+          import csv, os, subprocess
+          from pathlib import Path
+          from benchmark.run import SWEEP
+          tag = os.environ["RELEASE_TAG"]
+          commit = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], text=True).strip()
+          snapshot, = Path("benchmark/results").glob(f"results-{tag}-*.csv")
+          rows = list(csv.DictReader(snapshot.open()))
+          assert len(rows) == len({(row["case"], row["input"]) for row in rows}) == sum(map(len, SWEEP.values()))
+          for name, scales in SWEEP.items():
+              assert sum(row["case"] == name for row in rows) == len(scales)
+          for row in rows:
+              assert row["version"] == tag and row["commit"] == commit and row["samples"] == "3", row
+              assert row["valid"] == "True" and all(int(row[key]) > 0 for key in ("kvlang_shm_ns", "python_ns", "rust_ns", "c_ns")), row
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-§{{ inputs.benchmark_tag }}
+          path: benchmark/results/results-§{{ inputs.benchmark_tag }}-*.csv
+          if-no-files-found: error
