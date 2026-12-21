@@ -1485,6 +1485,7 @@ pub fn register_rwkernel(
     compiler: &str,
     source: &str,
     argument_header: Option<&str>,
+    host: bool,
 ) -> Result<(), String> {
     let language = match (path.extension().and_then(|value| value.to_str()), compiler) {
         (Some("c"), "clang" | "gcc") => "c",
@@ -1509,7 +1510,11 @@ pub fn register_rwkernel(
         "c" => format!("/lib/{name}.src"),
         _ => format!("{base}/source"),
     };
-    let mut fields = vec![(source_key, source), (format!("{base}/compiler"), compiler)];
+    let mut fields = vec![
+        (source_key, source),
+        (format!("{base}/compiler"), compiler),
+        (format!("{base}/target"), if host { "host" } else { "compute" }),
+    ];
     if let Some(header) = argument_header {
         fields.push((format!("{base}/rwkernel_argument.h"), header));
     }

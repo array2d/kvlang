@@ -127,6 +127,9 @@ fn implementation(
     let base = format!("/lib/{name}");
     let dependency = format!("{name}/.implementation/c");
     let ctime = library.ctime(&dependency)?;
+    if library.text(&format!("/lib/{dependency}/target"))? == "host" {
+        return Err(format!("{name} requires the host"));
+    }
     let unions = match_inputs(library, &base, inputs)?;
     let kind = scalar(&parameter(library, &base, 1)?)?;
     let compiler = library.text(&format!("/lib/{dependency}/compiler"))?;

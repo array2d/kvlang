@@ -173,11 +173,13 @@ impl Library {
 
 fn run(arguments: &[String]) -> Result<(), String> {
     let (action, connection, function) = match arguments {
+        [action, connection, function, option] if action == "compile" && option == "--no-publish" =>
+            ("check", connection, function),
         [action, connection, function] if matches!(action.as_str(), "check" | "compile") =>
             (action.as_str(), connection, function),
         [action, connection, function, language] if action == "emit" && matches!(language.as_str(), "llvm" | "cuda") =>
             (language.as_str(), connection, function),
-        _ => return Err("usage: v9 check|compile <connection> /lib/foo | v9 emit <connection> /lib/foo llvm|cuda".into()),
+        _ => return Err("usage: v9 check <connection> /lib/foo | v9 compile <connection> /lib/foo [--no-publish] | v9 emit <connection> /lib/foo llvm|cuda".into()),
     };
     let connection = CString::new(connection.as_str()).unwrap();
     let library = Library(unsafe { kvspaceConnect(connection.as_ptr()) });
