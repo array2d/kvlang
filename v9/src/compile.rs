@@ -8,10 +8,22 @@ pub enum Value {
     Local(usize),
 }
 
+pub enum Instruction {
+    Arithmetic(&'static str, Value, Value),
+    Call(usize, Vec<Value>),
+}
+
+pub struct Implementation {
+    pub name: String,
+    pub inputs: usize,
+    pub source: String,
+}
+
 pub struct Kernel {
     pub name: String,
     pub inputs: usize,
-    pub instructions: Vec<(&'static str, Value, Value)>,
+    pub instructions: Vec<Instruction>,
+    pub implementations: Vec<Implementation>,
     pub results: Vec<Value>,
     pub ctimes: Vec<(String, i64)>,
 }
@@ -34,8 +46,18 @@ fn signature(
     if outputs == 0 {
         return Err(format!("{function}: expected at least one output"));
     }
+    plain_parameters(library, &format!("{function}/.param"), inputs, outputs)?;
+    Ok((inputs.into(), outputs.into()))
+}
+
+fn plain_parameters(
+    library: &Library,
+    base: &str,
+    inputs: u16,
+    outputs: u16,
+) -> Result<(), String> {
     for column in (-i32::from(inputs)..0).chain(1..=i32::from(outputs)) {
-        let key = format!("{function}/.param/[0,{column}]");
+        let key = format!("{base}/[0,{column}]");
         let (kind, body) = library.read(&key)?;
         if kind != "def langtype" || body != b"int64" {
             return Err(format!(
@@ -44,7 +66,54 @@ fn signature(
             ));
         }
     }
-    Ok((inputs.into(), outputs.into()))
+    Ok(())
+}
+
+fn implementation(
+    library: &Library,
+    kernel: &mut Kernel,
+    name: &str,
+    inputs: u16,
+) -> Result<usize, String> {
+    if let Some(index) = kernel
+        .implementations
+        .iter()
+        .position(|entry| entry.name == name)
+    {
+        return (kernel.implementations[index].inputs == usize::from(inputs))
+            .then_some(index)
+            .ok_or_else(|| format!("{name}: inconsistent input count"));
+    }
+    let base = format!("/lib/{name}");
+    let dependency = format!("{name}/.implementation/c");
+    let ctime = library.ctime(&dependency)?;
+    let (kind, body) = library.read(&base)?;
+    let [low, high] = inputs.to_le_bytes();
+    if kind != "def rwkernel" || body != [low, high, 1, 0, 0] {
+        return Err(format!("{base}: expected fixed scalar signature"));
+    }
+    plain_parameters(library, &base, inputs, 1)?;
+    let text = |field| {
+        let key = format!("/lib/{dependency}/{field}");
+        let (kind, bytes) = library.read(&key)?;
+        if kind != "[]char/utf8" {
+            return Err(format!("{key}: expected UTF-8 text"));
+        }
+        String::from_utf8(bytes).map_err(|error| error.to_string())
+    };
+    let compiler = text("compiler")?;
+    if compiler != "clang" {
+        return Err(format!("{name}: cannot fuse C with {compiler}"));
+    }
+    let source = text("source")?;
+    let index = kernel.implementations.len();
+    kernel.implementations.push(Implementation {
+        name: name.to_string(),
+        inputs: inputs.into(),
+        source,
+    });
+    kernel.ctimes.push((dependency, ctime));
+    Ok(index)
 }
 
 fn reference(key: &str, kind: &str, body: &[u8]) -> Result<String, String> {
@@ -105,6 +174,7 @@ fn inline(
             ("rwkernel", "_sub", 2, 1) => "sub",
             ("rwkernel", "_mul", 2, 1) => "mul",
             ("rwfunc", name, _, _) if !name.starts_with('/') => "call",
+            ("rwkernel", name, 1.., 1) if !matches!(name, "_div" | "_mod") => "source",
             _ => {
                 return Err(format!(
                     "{location}: unsupported {kind} {target} ({reads} -> {writes})"
@@ -143,7 +213,16 @@ fn inline(
             }
             _ => {
                 let index = kernel.instructions.len();
-                kernel.instructions.push((operation, inputs[0], inputs[1]));
+                let instruction = if operation == "source" {
+                    let entry =
+                        implementation(library, kernel, target, reads).map_err(|reason| {
+                            format!("{location}: unsupported rwkernel {target}: {reason}")
+                        })?;
+                    Instruction::Call(entry, inputs)
+                } else {
+                    Instruction::Arithmetic(operation, inputs[0], inputs[1])
+                };
+                kernel.instructions.push(instruction);
                 vec![Value::Local(index)]
             }
         };
@@ -208,6 +287,7 @@ pub fn lower(library: &Library, function: &str) -> Result<Kernel, String> {
         name,
         inputs,
         instructions: Vec::new(),
+        implementations: Vec::new(),
         results: Vec::new(),
         ctimes,
     };

@@ -154,14 +154,19 @@ fn run(arguments: &[String]) -> Result<(), String> {
     }
     let kernel = compile::lower(&library, function)?;
     match action {
-        "check" => println!(
-            "{function} -> {} (reads={}, writes={}, operations={})",
-            kernel.name,
-            kernel.inputs,
-            kernel.results.len(),
-            kernel.instructions.len()
-        ),
-        "llvm" => print!("{}", printer::llvm(&kernel)),
+        "check" => {
+            if !kernel.implementations.is_empty() {
+                printer::build(&kernel)?;
+            }
+            println!(
+                "{function} -> {} (reads={}, writes={}, operations={})",
+                kernel.name,
+                kernel.inputs,
+                kernel.results.len(),
+                kernel.instructions.len()
+            );
+        }
+        "llvm" => print!("{}", printer::llvm(&kernel)?),
         "cuda" => print!("{}", printer::cuda(&kernel)?),
         "compile" => {
             let (architecture, code) = printer::build(&kernel)?;

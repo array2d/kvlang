@@ -36,6 +36,18 @@ jobs:
           rwfunc score(int64 #value) -> (*int64 #result) {
               value + 1 -> *result
           }
+          rwfunc opposite(int64 #value) -> (*int64 #result) {
+              _neg(value) -> negative:int64
+              negative + 3 -> *result
+          }
+          rwfunc shifted(int64 #value, int64 #count) -> (*int64 #result) {
+              opposite(value) -> first:int64
+              _shl(first, count) -> second:int64
+              _bitxor(first, second) -> *result
+          }
+          rwfunc quotient(int64 #numerator, int64 #denominator) -> (*int64 #result) {
+              _div(numerator, denominator) -> *result
+          }
           rwfunc is_even(int64 #number) -> (*bool #answer) {
               if (number == 0) {
                   true -> *answer
@@ -98,6 +110,22 @@ jobs:
           SOURCE
           bin/kvlanglayout "$RUNNER_TEMP/score.kv" "$store"
           bin/kvlanglayout tutorial/runtimec/01-basics/chinese_ident.kv "$store"
+          if v9/target/debug/v9 check "$store" /lib/opposite; then exit 1; fi
+          bin/kvlanglayout rwkernel "$store" gcc rwkernel/_neg.c
+          if reason=$(v9/target/debug/v9 compile "$store" /lib/opposite 2>&1); then exit 1; fi
+          grep -F 'cannot fuse C with gcc' <<<"$reason"
+          sed 's/return 0 - value;/extern void report(uint64_t); report(value); return 0 - value;/' \
+            rwkernel/_neg.c >"$RUNNER_TEMP/_neg.c"
+          bin/kvlanglayout rwkernel "$store" clang "$RUNNER_TEMP/_neg.c"
+          if reason=$(v9/target/debug/v9 check "$store" /lib/opposite 2>&1); then exit 1; fi
+          grep -F 'expected pure integer arithmetic' <<<"$reason"
+          bin/kvlanglayout rwkernel "$store" clang rwkernel/*.c
+          if v9/target/debug/v9 compile "$store" /lib/quotient; then exit 1; fi
+          v9/target/debug/v9 check "$store" /lib/shifted
+          fused=$(v9/target/debug/v9 emit "$store" /lib/shifted llvm)
+          if grep -E ' call |@implementation' <<<"$fused"; then exit 1; fi
+          v9/target/debug/v9 compile "$store" /lib/shifted
+          bin/kvlanglayout rwkernel "$store" clang rwkernel/_neg.c
           if reason=$(v9/target/debug/v9 compile "$store" /lib/timed_score 2>&1); then exit 1; fi
           grep -F 'unsupported rwkernel time/_now' <<<"$reason"
           python3 benchmark/run.py --check-fusion
@@ -157,6 +185,12 @@ jobs:
               assert(interpretrwfunc(&runtime, "full", &input, 1, &output, 1) == 0);
               assert(output == input + 1 && runtime.pages);
               assert(loadrwkernel(&runtime, "/rwkernel/llvm/_score") == -EEXIST);
+              uint64_t shift[] = {9, 65}, interpreted, compiled;
+              assert(interpretrwfunc(&runtime, "shifted", shift, 2, &interpreted, 1) == 0);
+              assert(launchrwkernel(&runtime, "_shifted", shift, 2, &compiled, 1) == 0);
+              assert(compiled == interpreted && compiled == 14);
+              assert(kvspaceFree(runtime.kvspace, "/lib/_neg/.implementation/c/‥ctime", NULL) == 0);
+              assert(launchrwkernel(&runtime, "_shifted", shift, 2, &compiled, 1) == -ESTALE);
               uint64_t partition[] = {8, 3}, bounds[5];
               assert(launchrwkernel(&runtime, "_split_partition", partition, 2, bounds, 5) == 0);
               assert(bounds[0] == 9 && bounds[1] == 8 && bounds[2] == 10);
@@ -211,6 +245,7 @@ jobs:
               assert(launchrwkernelbatch(&runtime, "_reverse", inputs, 1, outputs, 2, 3) == -ESTALE);
               assert(outputs[0] == UINT64_MAX && outputs[5] == 0);
               assert(unloadrwkernels(&runtime) == 0 && !runtime.pages);
+              assert(loadrwkernel(&runtime, "/rwkernel/llvm/_shifted") == -ESTALE);
               assert(loadrwkernel(&runtime, "/rwkernel/llvm/_score") == -ESTALE);
               assert(loadrwkernel(&runtime, "/rwkernel/llvm/_reverse") == -ESTALE);
               assert(launchrwkernel(&runtime, "数学/几何/_相加", arguments, 2, &output, 1) == 0);
