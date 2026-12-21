@@ -21,19 +21,25 @@ class Flow {
 
     const Instruction &instruction(Block *block) const { return function.rows.at(numbers.at(block)); }
 
-    static bool scalarInstruction(const Instruction &step) {
-        if (step.function || step.variadic || !primitive(step.target) || step.target == "_return") return false;
+    static bool loopInstruction(const Instruction &step) {
+        if (step.function || step.variadic || (!primitive(step.target) && step.target != "compactarray/_at") ||
+            step.target == "_return")
+            return false;
         auto local = [](const Operand &operand) {
-            return scalar(operand.type) && operand.name != "_" &&
-                   std::ranges::all_of(operand.name,
-                                       [](unsigned char c) { return c >= 128 || std::isalnum(c) || c == '_'; });
+            return operand.name != "_" && std::ranges::all_of(operand.name, [](unsigned char c) {
+                       return c >= 128 || std::isalnum(c) || c == '_';
+                   });
         };
-        return std::ranges::all_of(step.reads,
-                                   [&](auto &value) {
-                                       return local(value) ||
-                                              (scalar(value.type) && value.name.starts_with("*[0,-"));
-                                   }) &&
-               std::ranges::all_of(step.writes, local);
+        for (size_t index = 0; index < step.reads.size(); ++index) {
+            const auto &value = step.reads[index];
+            if (index == 0 && step.target == "compactarray/_at") {
+                if (!loopInput(value.type) || !local(value) || value.name.empty()) return false;
+            } else if (!scalar(value.type) || (!local(value) && !value.name.starts_with("*[0,-"))) {
+                return false;
+            }
+        }
+        return std::ranges::all_of(step.writes,
+                                   [&](const auto &value) { return scalar(value.type) && local(value); });
     }
 
     bool needed(Block *start, const string &name) const {
@@ -66,7 +72,7 @@ class Flow {
         for (auto block = loop.getLoopPreheader(); block; block = block->getSinglePredecessor()) {
             auto previous = block->getSinglePredecessor();
             if (!previous || previous->isEntryBlock() || !block->getSingleSuccessor() ||
-                !scalarInstruction(instruction(block)))
+                !loopInstruction(instruction(block)))
                 break;
             prefix.insert(block);
             auto &transfer = instruction(previous).target;
@@ -126,7 +132,7 @@ class Flow {
                 Block *block = pending.back();
                 pending.pop_back();
                 if (block == exit || !body.insert(block).second) continue;
-                if (!dominance.dominates(header, block) || !scalarInstruction(instruction(block))) {
+                if (!dominance.dominates(header, block) || !loopInstruction(instruction(block))) {
                     pure = false;
                     break;
                 }

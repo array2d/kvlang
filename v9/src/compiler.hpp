@@ -30,6 +30,7 @@ struct Instruction {
     bool function = false;
     bool variadic = false;
     string implementation;
+    vector<uint32_t> dimensions;
     vector<Operand> reads, writes;
     vector<uint32_t> successors;
 };
@@ -84,6 +85,7 @@ struct Unsupported : runtime_error {
     using runtime_error::runtime_error;
 };
 uint8_t scalar(const string &type);
+uint8_t loopInput(const string &type);
 bool primitive(const string &name);
 vector<Kernel> extractLoops(const Function &function, const string &symbol);
 vector<Kernel> compile(const Library &library, const string &path);

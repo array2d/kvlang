@@ -278,6 +278,7 @@ int unloadrwkernels(KVLangRuntime *runtime) {
 
 static bool accepts(uint8_t allowed, uint8_t actual, uint64_t bits) {
     return (allowed & actual) && (actual == RWKERNEL_INT64 || actual == RWKERNEL_FLOAT64 || actual == RWKERNEL_STRING ||
+                                  (actual == RWKERNEL_READ_ARRAY && bits) ||
                                   (actual == RWKERNEL_BOOL && bits <= 1));
 }
 
@@ -302,6 +303,8 @@ static int launch(KVLangRuntime *runtime, const char *name,
     if (status)
         return release(runtime, status);
     if (kernel->read_count != read_count || kernel->write_count != write_count)
+        return release(runtime, -EINVAL);
+    if (!types && memchr(kernel->signature, RWKERNEL_READ_ARRAY, read_count))
         return release(runtime, -EINVAL);
     if (types) {
         for (int index = 0; index < read_count; ++index)

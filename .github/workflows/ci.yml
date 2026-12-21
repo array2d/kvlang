@@ -473,6 +473,14 @@ jobs:
           test "$(bin/v9 compile "$loops" /lib/sequence/twice | grep -c '^/rwkernel/llvm/sequence/_twice\.loop\.')" = 2
           test "$(bin/kvlang run "$loops" /lib/sequence/twice)" = $'5 10\n7'
           if bin/v9 compile "$loops" /lib/sequence/effect; then exit 1; fi
+          for scale in 4 6 8; do
+            sed "s/__SCALE__/$scale/g" benchmark/cases/matmul/matmul.kv | bin/kvlanglayout /dev/stdin "$loops"
+            expected=$(bin/kvlang run "$loops" /lib/test | grep -F 'matmul: check =')
+            "$RUNNER_TEMP/launchrwkernel" "$loops" interpreted
+            bin/v9 compile "$loops" /lib/test | grep -E '^/rwkernel/llvm/_test\.loop\.[0-9]+$'
+            pending=$("$RUNNER_TEMP/launchrwkernel" "$loops" host)
+            bin/kvlang resume "$loops" "$pending" | grep -Fx "$expected"
+          done
           pending=$("$RUNNER_TEMP/launchrwkernel" "$store" host)
           output=$(bin/kvlang resume "$store" "$pending")
           grep -Fx 'iops a = 2000' <<<"$output"
@@ -501,12 +509,35 @@ jobs:
               3 -> index:int64
               9 -> values[0,index]
           }
+          rwfunc invalid_read() -> () {
+              values:[2,3]int64 = []
+              0 -> total:int64
+              0 -> index:int64
+              while (index < 4) {
+                  values[0,index] -> value:int64
+                  total + value -> total
+                  index + 1 -> index
+              }
+              _println(total)
+          }
+          rwfunc array_write() -> () {
+              values:[4]int64 = []
+              0 -> index:int64
+              while (index < 4) {
+                  index -> values[index]
+                  index + 1 -> index
+              }
+              _println(index)
+          }
           rwfunc mixed_numbers() -> () {
               _add(1, 2.5) -> result:float64
           }
           SOURCE
           test "$(bin/kvlang run "$store" /lib/check_slots)" = '11 22 false true 北京🌱 3'
-          for invalid in invalid_index mixed_numbers; do
+          if bin/v9 compile "$store" /lib/array_write; then exit 1; fi
+          if bin/kvlang run "$store" /lib/invalid_read; then exit 1; fi
+          bin/v9 compile "$store" /lib/invalid_read
+          for invalid in invalid_index invalid_read mixed_numbers; do
             if bin/kvlang run "$store" "/lib/$invalid"; then exit 1; fi
           done
           python3 benchmark/run.py --repeat 1 --no-write

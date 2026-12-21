@@ -504,6 +504,22 @@ static int loop_operand(Frame *operand, const uint8_t *binding) {
     return column;
 }
 
+static int loop_input(const Frame *frame, int column, uint8_t *type, uint64_t *value) {
+    Slot operand;
+    char key[KEY_CAPACITY];
+    REQUIRE_SUCCESS(resolve_operand(frame, column, &operand, key));
+    if (*operand.type.data != '[')
+        return scalar(operand, type, value);
+    size_t bytes, offset;
+    const char *element;
+    REQUIRE_SUCCESS(compact_shape(operand.type, NULL, 0, &bytes, &offset, &element));
+    if (bytes != operand.body.length)
+        return -EBADMSG;
+    *type = RWKERNEL_READ_ARRAY;
+    *value = (uintptr_t)operand.body.data;
+    return 0;
+}
+
 static int run_loop(KVLangRuntime *runtime, const Frame *frame, const char *name, Slice bindings) {
     uint32_t exit_row;
     uint16_t reads, writes;
@@ -521,7 +537,7 @@ static int run_loop(KVLangRuntime *runtime, const Frame *frame, const char *name
     const uint8_t *coordinates = bindings.data + 8;
     for (size_t i = 0; i < reads; ++i) {
         int column = loop_operand(&operand, coordinates + i * 8);
-        REQUIRE_SUCCESS(read_operand(&operand, column, &types[i], &values[i]));
+        REQUIRE_SUCCESS(loop_input(&operand, column, &types[i], &values[i]));
     }
     REQUIRE_SUCCESS(launchrwkerneltyped(runtime, name, values, reads, values + reads, writes, types));
     for (size_t i = reads; i < count; ++i) {

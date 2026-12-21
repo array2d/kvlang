@@ -159,6 +159,24 @@ static Value *compute(Builder &builder, Module &module, const Instruction &step,
     if (name == "_neg") return builder.CreateNeg(left);
     if (name == "_not") return builder.CreateXor(left, 1);
     auto right = values.at(1);
+    if (!step.dimensions.empty()) {
+        Value *offset = builder.getInt64(0);
+        for (size_t axis = 0; axis < step.dimensions.size(); ++axis) {
+            auto width = builder.getInt64(step.dimensions[axis]);
+            auto index = values[axis + 1];
+            reject(builder, builder.CreateICmpUGE(index, width), builder.getInt32(-ERANGE));
+            offset = builder.CreateAdd(builder.CreateMul(offset, width), index);
+        }
+        auto address = builder.CreateIntToPtr(left, builder.getPtrTy());
+        auto element = builder.CreateGEP(builder.getInt64Ty(), address, offset);
+        return builder.CreateAlignedLoad(builder.getInt64Ty(), element, llvm::Align(1));
+    }
+    if (step.reads.front().type == "float64") {
+        auto first = builder.CreateBitCast(left, builder.getDoubleTy());
+        auto second = builder.CreateBitCast(right, builder.getDoubleTy());
+        auto result = name == "_add" ? builder.CreateFAdd(first, second) : builder.CreateFMul(first, second);
+        return builder.CreateBitCast(result, builder.getInt64Ty());
+    }
     if (name == "_div" || name == "_mod") {
         reject(builder, builder.CreateICmpEQ(right, builder.getInt64(0)), builder.getInt32(-EDOM));
         auto negative = builder.CreateICmpEQ(right, builder.getInt64(-1));

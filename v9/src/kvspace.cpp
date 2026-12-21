@@ -133,7 +133,7 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
     append(signature, uint16_t(entry.inputs.size()));
     append(signature, uint16_t(entry.outputs.size()));
     signature.push_back(code.canFail);
-    for (const auto &input : entry.inputs) signature.push_back(scalar(input.type));
+    for (const auto &input : entry.inputs) signature.push_back(loopInput(input.type));
     for (const auto &output : entry.outputs) signature.push_back(scalar(output.type));
     attribute(4, signature);
     for (auto &[source, time] : kernel.sources) {

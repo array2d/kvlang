@@ -1,4 +1,5 @@
 #include "compiler.hpp"
+#include <charconv>
 #include <rwkernel_argument.h>
 
 namespace v9 {
@@ -7,6 +8,12 @@ uint8_t scalar(const string &type) {
     if (type == "bool") return RWKERNEL_BOOL;
     if (type == "float64") return RWKERNEL_FLOAT64;
     return 0;
+}
+
+uint8_t loopInput(const string &type) {
+    if (type.starts_with('[') && (type.ends_with("]int64") || type.ends_with("]float64")))
+        return RWKERNEL_READ_ARRAY;
+    return scalar(type);
 }
 
 static bool comparison(const string &name) {
@@ -72,6 +79,41 @@ static string implementation(const Library &library, Kernel &kernel, Instruction
     return result;
 }
 
+static void arrayRead(const Library &library, Kernel &kernel, Instruction &step) {
+    string base = "/lib/" + step.target;
+    auto dependency = step.target + "/.implementation/c";
+    auto time = library.ctime(dependency);
+    auto &array = step.reads.front();
+    const auto &type = array.type;
+    require(loopInput(type) == RWKERNEL_READ_ARRAY && !array.name.empty(), "expected fixed array");
+    auto cursor = type.data() + 1;
+    auto end = type.data() + type.find(']');
+    size_t bytes = 8;
+    while (true) {
+        uint32_t width;
+        auto [next, error] = std::from_chars(cursor, end, width);
+        require(error == std::errc() && width && width <= UINT32_MAX / bytes, "invalid dimension " + type);
+        bytes *= width;
+        step.dimensions.push_back(width);
+        if (next == end) break;
+        require(*next == ',', "invalid shape " + type);
+        cursor = next + 1;
+    }
+    require(step.dimensions.size() <= 64 && step.reads.size() == 1 + step.dimensions.size(),
+            "wrong array rank");
+    string element(end + 1);
+    require(library.text(base + "/.implementation/c/target") == "slot" &&
+                library.text(base, "def rwkernel") == string("\2\0\1\0\1", 5) &&
+                accepts(library.text(base + "/[0,-1]", "def langtype"), "[+]" + element) &&
+                library.text(base + "/[0,-2]", "def langtype") == "int64" &&
+                accepts(library.text(base + "/[0,1]", "def langtype"), element),
+            "invalid array read signature");
+    for (size_t index = 1; index < step.reads.size(); ++index) typed(step.reads[index], "int64");
+    typed(step.writes.front(), element);
+    if (std::ranges::none_of(kernel.sources, [&](const auto &item) { return item.first == dependency; }))
+        kernel.sources.emplace_back(dependency, time);
+}
+
 static void operation(const Library &library, Kernel &kernel, Instruction &step) {
     auto &name = step.target;
     auto count = step.reads.size();
@@ -83,6 +125,7 @@ static void operation(const Library &library, Kernel &kernel, Instruction &step)
         return;
     }
     require(count && writes == 1, "unsupported rwkernel " + name);
+    if (kernel.exit && name == "compactarray/_at") return arrayRead(library, kernel, step);
     auto base = "/lib/" + name;
     bool registered = library.find(base);
     if (registered) {
@@ -103,10 +146,12 @@ static void operation(const Library &library, Kernel &kernel, Instruction &step)
     }
     bool unary = name == "_copy" || name == "_not" || name == "_neg";
     require(count == (unary ? 1u : 2u), "wrong arity for " + name);
-    string type = name == "_copy" || equality                         ? step.reads[0].type
+    bool arithmetic = name == "_mul" || name == "_add";
+    string type = name == "_copy" || equality || arithmetic           ? step.reads[0].type
                   : name == "_and" || name == "_or" || name == "_not" ? "bool"
                                                                       : "int64";
-    require(type != "float64" || name == "_copy", "unsupported floating operation " + name);
+    if (arithmetic) require(type == "int64" || type == "float64", "expected numeric operands");
+    require(type != "float64" || name == "_copy" || arithmetic, "unsupported floating operation " + name);
     for (auto &input : step.reads) typed(input, type);
     string output = comparison(name) ? "bool" : type;
     if (registered)
@@ -167,13 +212,19 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
     require(!function.outputs.empty(), function.name + ": expected at least one output");
     std::map<string, string> types;
     for (auto &input : function.inputs) {
-        typed(input, input.type);
+        if (!kernel.exit || loopInput(input.type) != RWKERNEL_READ_ARRAY) typed(input, input.type);
         types[input.name] = input.type;
     }
     for (auto &output : function.outputs) typed(output, output.type);
     for (auto &[row, step] : function.rows) {
         require(!step.variadic, "expected fixed instruction");
-        for (auto &input : step.reads) {
+        for (size_t index = 0; index < step.reads.size(); ++index) {
+            auto &input = step.reads[index];
+            if (kernel.exit && step.target == "compactarray/_at" && index == 0) {
+                require(types.contains(input.name) && types.at(input.name) == input.type,
+                        "array type mismatch");
+                continue;
+            }
             if (types.contains(input.name))
                 typed(input, types.at(input.name));
             else
