@@ -45,9 +45,7 @@ typedef struct RWKernelPage {
 
 static const char prefix[] = "/rwkernel/llvm/";
 
-#pragma GCC visibility push(hidden)
 #include "rwkernel_entries.h"
-#pragma GCC visibility pop
 
 static void release_kernel(RWKernel *kernel) {
     while (kernel->sources) {
