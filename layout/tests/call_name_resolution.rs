@@ -92,6 +92,10 @@ fn implementations_share_a_qualified_declaration_but_change_independently() {
     let register = |library: &mut Kv, path: &str, compiler, source| {
         register_rwkernel(library, path.as_ref(), compiler, source)
     };
+    let c = include_str!("../../rwkernel/_neg.c").replace("rwkernel _neg(", "rwkernel math/_neg(");
+    register(&mut library, "_neg.c", "clang", &c).unwrap();
+    assert_eq!(xh_body_slice(&library.get_one("/lib/math/_neg.src")), c.as_bytes());
+    assert!(library.get_one("/lib/math/_neg/.implementation/c/source").is_empty());
     register(&mut library, "_neg.rs", "rustc", &rust).unwrap();
     let original = library.get_one(&time);
     register(&mut library, "_neg.cu", "nvcc", &cuda).unwrap();

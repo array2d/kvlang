@@ -1486,7 +1486,11 @@ pub fn register_rwkernel(
     }
     declare_rwkernel(kv, decl, true)?;
     let base = format!("/lib/{name}/.implementation/{language}");
-    let fields = [(format!("{base}/source"), source), (format!("{base}/compiler"), compiler)];
+    let source_key = match language {
+        "c" => format!("/lib/{name}.src"),
+        _ => format!("{base}/source"),
+    };
+    let fields = [(source_key, source), (format!("{base}/compiler"), compiler)];
     let key = format!("{base}/‥ctime");
     if !kv.get_one(&key).is_empty() && fields.iter().all(|(path, text)| {
         let wire = kv.get_one(path);
