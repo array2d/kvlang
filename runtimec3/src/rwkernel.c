@@ -75,6 +75,10 @@ static int check_ctimes(void *kvspace, const Source *source) {
 }
 
 static int bind_sources(void *space, RWKernel *kernel, const uint8_t *record, size_t length) {
+    kvspace_anchor_t library;
+    int status = kvspaceAnchorOf(space, "/lib/", 5, NULL, KVSPACE_TEXT_LITERAL, &library);
+    if (status)
+        return status;
     const uint8_t *end = record + length;
     const char *name = kernel->name;
     const char *symbol = strrchr(name, '/');
@@ -93,12 +97,11 @@ static int bind_sources(void *space, RWKernel *kernel, const uint8_t *record, si
         if (!kernel->sources && (size + 1 != owner_length || memcmp(function, name, package_length) ||
                                  memcmp(function + package_length, symbol + 1, size - package_length)))
             return -ENOEXEC;
-        char directory[1024];
-        if (size + sizeof "/lib//" > sizeof directory)
-            return -ENAMETOOLONG;
-        snprintf(directory, sizeof directory, "/lib/%s/", function);
+        char directory[size + 1];
+        memcpy(directory, function, size);
+        directory[size] = '/';
         kvspace_anchor_t anchor;
-        int status = kvspaceAnchorOf(space, directory, strlen(directory), NULL, KVSPACE_TEXT_LITERAL, &anchor);
+        status = kvspaceAnchorOf(space, directory, size + 1, &library, KVSPACE_TEXT_STRICT, &anchor);
         if (status)
             return status == -ENOENT ? -ESTALE : status;
         Source *source = malloc(sizeof *source);
@@ -167,14 +170,12 @@ static int load_code(KVLangRuntime *runtime, const char *name, const RWKernel **
     if (*name == '/' || *symbol != '_' || !symbol[1] ||
         !strcmp(name, "_return") || !strcmp(name, "_goto") || !strcmp(name, "_branch"))
         return -EINVAL;
-    if (sizeof prefix + strlen(name) > 1024)
-        return -ENAMETOOLONG;
     kvspace_anchor_t artifacts;
     int status = kvspaceAnchorOf(runtime->kvspace, prefix, strlen(prefix), NULL, KVSPACE_TEXT_LITERAL, &artifacts);
     if (status)
         return status;
     uint64_t offset;
-    status = kvspaceResolveOffset(runtime->kvspace, name, strlen(name), &artifacts, KVSPACE_TEXT_LITERAL, &offset);
+    status = kvspaceResolveOffset(runtime->kvspace, name, strlen(name), &artifacts, KVSPACE_TEXT_STRICT, &offset);
     if (status)
         return status;
     const uint8_t *wire = kvspaceXvalueInProcessAddress(runtime->kvspace) + offset;

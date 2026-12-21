@@ -293,7 +293,6 @@ class Flow {
             auto bind = [&](const Coordinate &position) {
                 auto [row, column] = position;
                 auto &step = region.rows.at(row);
-                kernel.bindings.push_back(position);
                 return column < 0 ? step.reads.at(-column - 1) : step.writes.at(column - 1);
             };
             for (auto &[name, position] : uses) {

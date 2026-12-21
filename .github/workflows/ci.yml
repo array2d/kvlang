@@ -249,6 +249,32 @@ jobs:
           static void check_partition(KVLangRuntime *runtime, uint64_t identifier, const char *name) {
               char path[128];
               snprintf(path, sizeof path, "/vthread/@uint64:%llu/@uint32:1/arr", (unsigned long long)identifier);
+              uint64_t artifact;
+              kvspace_anchor_t kernels;
+              assert(kvspaceAnchorOf(runtime->kvspace, "/rwkernel/llvm/", 15, NULL, KVSPACE_TEXT_LITERAL, &kernels) == 0);
+              assert(kvspaceResolveOffset(runtime->kvspace, name, strlen(name), &kernels, KVSPACE_TEXT_LITERAL, &artifact) == 0);
+              const uint8_t *code = kvspaceXvalueInProcessAddress(runtime->kvspace) + artifact;
+              const uint8_t *bindings;
+              uint16_t length;
+              assert(kvspaceXvalueGetAttr(code, kvspaceXvalueHeadTotalLen((const kvspaceXvalueHead *)code),
+                                         7, &bindings, &length) == 0);
+              size_t cursor = 4;
+              for (unsigned i = 0; i < 5; ++i) {
+                  uint16_t path_size, type_size;
+                  assert(cursor + 4 <= length);
+                  memcpy(&path_size, bindings + cursor, 2);
+                  memcpy(&type_size, bindings + cursor + 2, 2);
+                  cursor += 4;
+                  assert(type_size && cursor + path_size + type_size <= length);
+                  kvspace_segment_t member;
+                  uint64_t segments;
+                  assert(kvspaceKeyDecode(bindings + cursor, path_size, NULL, KVSPACE_KEY_BINARY,
+                                          &member, 1, &segments) == 0);
+                  assert(segments == 1 && member.type == KVSPACE_STRING && !member.directory);
+                  if (i == 2) assert(member.length == 3 && !memcmp(member.data, "arr", 3));
+                  cursor += path_size + type_size;
+              }
+              assert(cursor == length);
               uint64_t before, after;
               assert(kvspaceResolveOffset(runtime->kvspace, path, strlen(path), NULL, KVSPACE_TEXT_STRICT, &before) == 0);
               const uint8_t *wire = kvspaceXvalueInProcessAddress(runtime->kvspace) + before;

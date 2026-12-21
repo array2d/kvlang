@@ -1,4 +1,4 @@
-const KVSPACE_TEXT_LITERAL: i32 = 3;
+const KVSPACE_TEXT_STRICT: i32 = 4;
 use std::cmp::Ordering;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 
@@ -7,7 +7,6 @@ pub const ATTR_TAG_LANGTYPE: u8 = 1;
 
 pub const OK: c_int = 0;
 pub const MISSING: c_int = -2;
-pub const NOT_INDEX: c_int = -20;
 pub const NO_IN_PROCESS_ADDRESS: c_int = -5;
 
 extern "C" {
@@ -21,21 +20,6 @@ extern "C" {
     ) -> c_int;
     fn kvspaceFree(handle: *mut c_void, key: *const c_char, key_length: u64, key_anchor: *const std::ffi::c_void, key_format: i32) -> c_int;
     fn kvspaceCopy(handle: *mut c_void, old_key: *const c_char, old_key_length: u64, old_key_anchor: *const std::ffi::c_void, old_key_format: i32, new_key: *const c_char, new_key_length: u64, new_key_anchor: *const std::ffi::c_void, new_key_format: i32) -> c_int;
-    fn kvspaceListLength(
-        handle: *mut c_void,
-        key: *const c_char, key_length: u64, key_anchor: *const std::ffi::c_void, key_format: i32,
-        out_count: *mut i64,
-        out_max_name_length: *mut u64,
-    ) -> c_int;
-    fn kvspaceList(
-        handle: *mut c_void,
-        key: *const c_char, key_length: u64, key_anchor: *const std::ffi::c_void, key_format: i32,
-        out_names: *mut c_char,
-        out_capacity: u64,
-        out_length: *mut u64,
-        out_count: *mut u64,
-        out_generation: *mut u64,
-    ) -> c_int;
     fn kvspaceXvalueGetAttr(
         wire: *const u8,
         wire_length: u64,
@@ -88,7 +72,7 @@ impl Store {
         let name = CString::new(key).expect("key contains NUL");
         let mut value_offset: u64 = 0;
         let status =
-            unsafe { kvspaceResolveOffset(self.handle, name.as_ptr(), name.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_LITERAL, &mut value_offset) };
+            unsafe { kvspaceResolveOffset(self.handle, name.as_ptr(), name.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_STRICT, &mut value_offset) };
         if status == MISSING {
             return Ok(None);
         }
@@ -111,60 +95,17 @@ impl Store {
 
     pub fn delete(&self, key: &str) -> c_int {
         let name = CString::new(key).expect("key contains NUL");
-        unsafe { kvspaceFree(self.handle, name.as_ptr(), name.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_LITERAL) }
+        unsafe { kvspaceFree(self.handle, name.as_ptr(), name.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_STRICT) }
     }
 
     pub fn copy(&self, source: &str, destination: &str) -> c_int {
         let old_key = CString::new(source).expect("key contains NUL");
         let new_key = CString::new(destination).expect("key contains NUL");
-        unsafe { kvspaceCopy(self.handle, old_key.as_ptr(), old_key.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_LITERAL, new_key.as_ptr(), new_key.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_LITERAL) }
+        unsafe { kvspaceCopy(self.handle, old_key.as_ptr(), old_key.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_STRICT, new_key.as_ptr(), new_key.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_STRICT) }
     }
 
     pub fn list(&self, prefix: &str) -> Result<Vec<String>, c_int> {
-        let name = CString::new(prefix).expect("key contains NUL");
-        let mut count: i64 = 0;
-        let mut max_name_length: u64 = 0;
-        let status = unsafe {
-            kvspaceListLength(self.handle, name.as_ptr(), name.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_LITERAL, &mut count, &mut max_name_length)
-        };
-        if status == MISSING || status == NOT_INDEX {
-            return Ok(Vec::new());
-        }
-        if status != OK {
-            return Err(status);
-        }
-        if count == 0 {
-            return Ok(Vec::new());
-        }
-        let capacity = (count as u64).saturating_mul(max_name_length.saturating_add(1));
-        let mut buffer = vec![0u8; capacity as usize];
-        let mut length: u64 = 0;
-        let mut listed: u64 = 0;
-        let mut generation: u64 = 0;
-        let status = unsafe {
-            kvspaceList(
-                self.handle,
-                name.as_ptr(), name.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_LITERAL,
-                buffer.as_mut_ptr() as *mut c_char,
-                capacity,
-                &mut length,
-                &mut listed,
-                &mut generation,
-            )
-        };
-        if status != OK {
-            return Err(status);
-        }
-        let mut names = Vec::new();
-        let mut start = 0usize;
-        for index in 0..length as usize {
-            if buffer[index] == 0 {
-                if index > start {
-                    names.push(String::from_utf8_lossy(&buffer[start..index]).into_owned());
-                }
-                start = index + 1;
-            }
-        }
+        let mut names = unsafe { kvspace::list_members(self.handle, prefix) }?;
         names.sort_by(|left, right| key_order(left, right));
         Ok(names)
     }

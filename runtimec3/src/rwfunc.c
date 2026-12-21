@@ -506,7 +506,7 @@ static Slice artifact_attribute(const Frame *frame, const char *artifact, uint8_
     uint64_t size = kvspaceXvalueHeadTotalLen((const kvspaceXvalueHead *)wire);
     const uint8_t *rows, *sources;
     uint16_t length, source_length;
-    if (kvspaceXvalueGetAttr(wire, size, tag, &rows, &length) || length % sizeof(uint32_t) ||
+    if (kvspaceXvalueGetAttr(wire, size, tag, &rows, &length) || (tag == 6 && length % sizeof(uint32_t)) ||
         kvspaceXvalueGetAttr(wire, size, 5, &sources, &source_length) ||
         source_length < sizeof(int64_t) + strlen(name) + 1 ||
         memcmp(sources + sizeof(int64_t), name, strlen(name) + 1))
@@ -563,13 +563,6 @@ static int reuse_frame(const Frame *frame, const uint64_t *arguments, const uint
     return status ? status : publish(frame, (Position){.stack = frame->position.stack, .row = 1});
 }
 
-static int loop_operand(Frame *operand, const uint8_t *binding) {
-    int32_t column;
-    memcpy(&operand->position.row, binding, 4);
-    memcpy(&column, binding + 4, 4);
-    return column;
-}
-
 static int loop_array(Slot operand, uint64_t *value) {
     size_t bytes, offset;
     const char *element;
@@ -580,49 +573,55 @@ static int loop_array(Slot operand, uint64_t *value) {
     return 0;
 }
 
-static int loop_input(const Frame *frame, int column, uint8_t *type, uint64_t *value) {
-    Slot operand;
-    REQUIRE_SUCCESS(resolve_operand(frame, column, &operand, NULL));
-    if (*operand.type.data != '[')
-        return scalar(operand, type, value);
-    *type = RWKERNEL_READ_ARRAY;
-    return loop_array(operand, value);
-}
-
 static int run_loop(KVLangRuntime *runtime, const Frame *frame, const char *name,
                     Slice signature, Slice bindings, uint32_t entry_row) {
-    if (signature.length < 5)
+    if (signature.length < 5 || bindings.length < 4)
         return -EBADMSG;
     uint16_t reads = count(signature.data), writes = count(signature.data + 2);
     size_t slots = reads + writes;
-    if (!writes || signature.length != 5 + slots || bindings.length != 4 + slots * 8)
+    if (!writes || signature.length != 5 + slots || slots > (bindings.length - 4) / 6)
         return -EBADMSG;
     uint32_t exit_row;
     memcpy(&exit_row, bindings.data, 4);
     if (!exit_row)
         return -EBADMSG;
-    Frame operand = *frame;
     uint64_t values[slots];
     uint8_t types[slots];
-    const uint8_t *coordinates = bindings.data + 4;
-    for (size_t i = 0; i < reads; ++i) {
-        int column = loop_operand(&operand, coordinates + i * 8);
-        REQUIRE_SUCCESS(loop_input(&operand, column, &types[i], &values[i]));
-    }
-    for (size_t i = reads; i < slots; ++i) {
-        if (signature.data[5 + i] != RWKERNEL_INPLACE_ARRAY)
+    Slice outputs[writes];
+    const uint8_t *cursor = bindings.data + 4, *end = bindings.data + bindings.length;
+    for (size_t i = 0; i < slots; ++i) {
+        if (end - cursor < 4)
+            return -EBADMSG;
+        uint16_t length = count(cursor), type_length = count(cursor + 2);
+        cursor += 4;
+        if (!length || !type_length || end - cursor < length + type_length)
+            return -EBADMSG;
+        Slice path = {cursor, length}, declared = {cursor + length, type_length};
+        cursor += length + type_length;
+        types[i] = signature.data[5 + i];
+        if (i >= reads && types[i] != RWKERNEL_INPLACE_ARRAY) {
+            if (!types[i] || scalar_type(declared) != types[i])
+                return -EBADMSG;
+            outputs[i - reads] = path;
             continue;
-        int column = loop_operand(&operand, coordinates + i * 8);
-        char key[KEY_CAPACITY];
-        Slice declared;
-        Slot array;
-        REQUIRE_SUCCESS(destination(&operand, column, key, &declared));
-        REQUIRE_SUCCESS(frame_lookup(&operand, key, &array));
-        if (!same_type(declared, array.type))
+        }
+        Slot operand;
+        REQUIRE_SUCCESS(lookup_key(frame->space, &frame->stack, path.data, path.length, KVSPACE_KEY_BINARY, &operand));
+        if (*operand.type.data == '*') {
+            if (!operand.body.length)
+                return -ENOENT;
+            REQUIRE_SUCCESS(lookup_key(frame->space, NULL, operand.body.data, operand.body.length,
+                                       KVSPACE_KEY_BINARY, &operand));
+        }
+        if (!same_type(operand.type, declared))
             return -EINVAL;
-        types[i] = RWKERNEL_INPLACE_ARRAY;
-        REQUIRE_SUCCESS(loop_array(array, &values[i]));
+        if (types[i] == RWKERNEL_READ_ARRAY || types[i] == RWKERNEL_INPLACE_ARRAY)
+            REQUIRE_SUCCESS(loop_array(operand, &values[i]));
+        else
+            REQUIRE_SUCCESS(scalar(operand, &types[i], &values[i]));
     }
+    if (cursor != end)
+        return -EBADMSG;
     int status = launchrwkerneltyped(runtime, name, values, reads, values + reads, writes, types);
     if (status == -ESTALE || status == -ENOEXEC)
         return publish(frame, (Position){.stack = frame->position.stack, .row = entry_row});
@@ -631,8 +630,10 @@ static int run_loop(KVLangRuntime *runtime, const Frame *frame, const char *name
     for (size_t i = reads; i < slots; ++i) {
         if (types[i] == RWKERNEL_INPLACE_ARRAY)
             continue;
-        int column = loop_operand(&operand, coordinates + i * 8);
-        REQUIRE_SUCCESS(write_operand(&operand, column, types[i], values[i]));
+        Slice path = outputs[i - reads];
+        if (!kvlangXvalueNewKey(frame->space, path.data, path.length, &frame->stack, KVSPACE_KEY_BINARY,
+                                (const uint8_t *)&values[i], types[i] == RWKERNEL_BOOL ? 1 : 8, scalar_names[types[i]]))
+            return -ENOMEM;
     }
     return publish(frame, (Position){.stack = frame->position.stack, .row = exit_row});
 }

@@ -5,3 +5,10 @@ version = 4
 [[package]]
 name = "kvi"
 version = "0.1.0"
+dependencies = [
+ "kvspace",
+]
+
+[[package]]
+name = "kvspace"
+version = "0.1.0"

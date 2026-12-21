@@ -132,6 +132,12 @@ def main():
     check("shm.list", kv.list("/d/"), ["a", "b"])
     # extindex / delextindex 已随存储 ABI 删除（新 ABI 不提供目录叠加），
     # 故不再有用例。删能力不删测试会留下一条永远跑不到的断言。
+    keys = ["65", "@int64:65", "%40int64:65", "@bool:true", "@float64.e11m52:0x8000000000000000"]
+    for number, key in enumerate(keys):
+        kv.set("/mixed/" + key, xv_int(number))
+    check("mixed", sorted(kv.list("/mixed/")), sorted(keys))
+    for key in kv.list("/mixed/"):
+        check(key, kv.get("/mixed/" + key), xv_int(keys.index(key)))
     kv.close()
     print(f"\n{_total - _fails}/{_total} passed")
     return 1 if _fails else 0

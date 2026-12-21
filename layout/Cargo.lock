@@ -65,8 +65,13 @@ dependencies = [
 name = "kvlang-layout"
 version = "0.1.0"
 dependencies = [
+ "kvspace",
  "sha2",
 ]
+
+[[package]]
+name = "kvspace"
+version = "0.1.0"
 
 [[package]]
 name = "libc"

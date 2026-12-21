@@ -19,31 +19,34 @@ Library::~Library() {
     kvspaceClose(space);
 }
 
-const uint8_t *Library::find(const string &key) const {
-    return findAt(library, key);
-}
-
-const uint8_t *Library::findAt(const kvspace_anchor_t &directory, const string &key) const {
+Library::Record Library::read(const kvspace_anchor_t &directory, const string &suffix) const {
     uint64_t offset;
-    int status = kvspaceResolveOffset(space, std::string_view(key).substr(directory.depth).data(), key.size() - directory.depth, &directory, KVSPACE_TEXT_LITERAL, &offset);
-    if (status == -ENOENT) return nullptr;
-    if (status) throw runtime_error(key + ": KVSpace resolve " + to_string(status));
-    return kvspaceXvalueInProcessAddress(space) + offset;
-}
-
-std::pair<string, string> Library::read(const kvspace_anchor_t &directory, const string &key) const {
-    auto wire = findAt(directory, key);
-    if (!wire) throw runtime_error(key + ": absent from KVSpace");
+    int status = kvspaceResolveOffset(space, suffix.data(), suffix.size(), &directory, KVSPACE_TEXT_STRICT, &offset);
+    if (status == -ENOENT) return {};
+    if (status) throw runtime_error(suffix + ": KVSpace resolve " + to_string(status));
+    auto wire = kvspaceXvalueInProcessAddress(space) + offset;
     const uint8_t *type;
     auto length = kvlangXvalueAttrLangtype(wire, &type);
-    if (!length) throw runtime_error(key + ": missing langtype");
+    if (!length) throw runtime_error(suffix + ": missing langtype");
     auto head = reinterpret_cast<const kvspaceXvalueHead *>(wire);
     return {string(reinterpret_cast<const char *>(type), length),
             string(reinterpret_cast<const char *>(wire + KVSPACE_XVALUE_HEAD_LEN), head->bodylen)};
 }
 
+const Library::Record &Library::definition(const string &key) const {
+    if (!key.starts_with("/lib/")) throw runtime_error(key + ": expected /lib/ key");
+    auto found = definitions.find(key);
+    if (found != definitions.end()) return found->second;
+    return definitions.emplace(key, read(library, key.substr(5))).first->second;
+}
+
+bool Library::find(const string &key) const {
+    return !definition(key).first.empty();
+}
+
 string Library::text(const string &key, const string &expected) const {
-    auto [type, bytes] = read(library, key);
+    auto &[type, bytes] = definition(key);
+    if (type.empty()) throw runtime_error(key + ": absent from KVSpace");
     if (type != expected) throw runtime_error(key + ": expected " + expected);
     return bytes;
 }
@@ -64,7 +67,12 @@ Function Library::function(const string &name) const {
     result.name = name;
     result.ctime = ctime(name);
     string base = "/lib/" + name;
-    auto signature = text(base + "/.text/[0,0]", "rwfunc");
+    kvspace_anchor_t instructions;
+    auto directory = name + "/.text/";
+    if (int status = kvspaceAnchorOf(space, directory.data(), directory.size(), &library, KVSPACE_TEXT_STRICT, &instructions))
+        throw runtime_error(base + "/.text/: KVSpace anchor " + to_string(status));
+    auto [kind, signature] = read(instructions, "[0,0]");
+    if (kind != "rwfunc") throw runtime_error(base + "/.text/[0,0]: expected rwfunc");
     if (signature.size() != 5 || signature[4]) throw Unsupported(base + ": expected fixed rwfunc");
     auto parameter = [&](int column) {
         string slot = "[0," + to_string(column) + "]";
@@ -72,19 +80,15 @@ Function Library::function(const string &name) const {
     };
     for (int i = 1; i <= number<uint16_t>(signature); ++i) result.inputs.push_back(parameter(-i));
     for (int i = 1; i <= number<uint16_t>(signature, 2); ++i) result.outputs.push_back(parameter(i));
-    kvspace_anchor_t instructions;
-    auto directory = base + "/.text/";
-    if (int status = kvspaceAnchorOf(space, directory.c_str(), directory.size(), nullptr, KVSPACE_TEXT_LITERAL, &instructions))
-        throw runtime_error(directory + ": KVSpace anchor " + to_string(status));
     vector<uint32_t> pending{1};
     while (!pending.empty()) {
         uint32_t row = pending.back();
         pending.pop_back();
         if (result.rows.contains(row)) continue;
-        string prefix = directory + "[" + to_string(row) + ",";
+        string prefix = "[" + to_string(row) + ",";
         auto [kind, body] = read(instructions, prefix + "0]");
         if ((kind != "rwfunc" && kind != "rwkernel") || body.size() < 5)
-            throw runtime_error(prefix + "0]: invalid instruction");
+            throw runtime_error(base + "/.text/" + prefix + "0]: invalid instruction");
         auto &step = result.rows[row];
         step.function = kind == "rwfunc";
         step.variadic = body[4];
@@ -100,7 +104,7 @@ Function Library::function(const string &name) const {
                 return {"", type, uint8_t(data[0])};
             if ((type == "int64" || type == "float64") && data.size() == 8)
                 return {"", type, number<uint64_t>(data)};
-            if (scalar(type)) throw runtime_error(prefix + to_string(column) + "]: malformed scalar");
+            if (scalar(type)) throw runtime_error(base + "/.text/" + prefix + to_string(column) + "]: malformed scalar");
             return {"", type};
         };
         for (int i = 1; i <= number<uint16_t>(body); ++i) step.reads.push_back(operand(-i));
@@ -159,14 +163,31 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
     attribute(6, tail);
     if (kernel.exit) {
         append(bindings, kernel.exit);
-        for (auto [row, column] : kernel.bindings) {
-            append(bindings, row);
-            append(bindings, column);
-        }
+        auto bind = [&](const Operand &operand) {
+            std::string_view name = operand.name;
+            if (name.starts_with("*[0,-")) name.remove_prefix(1);
+            kvspace_segment_t member{name.data(), name.size(), KVSPACE_STRING, 0};
+            uint64_t length;
+            if (kvspaceKeyEncode(&member, 1, nullptr, KVSPACE_KEY_SEGMENTS, nullptr, 0, &length) ||
+                length > UINT16_MAX || operand.type.size() > UINT16_MAX)
+                throw runtime_error(key + ": invalid loop slot " + operand.name);
+            append(bindings, uint16_t(length));
+            append(bindings, uint16_t(operand.type.size()));
+            auto start = bindings.size();
+            bindings.resize(start + length);
+            if (kvspaceKeyEncode(&member, 1, nullptr, KVSPACE_KEY_SEGMENTS, bindings.data() + start, length, &length))
+                throw runtime_error(key + ": cannot encode " + operand.name);
+            bindings.insert(bindings.end(), operand.type.begin(), operand.type.end());
+        };
+        for (auto &input : entry.inputs) bind(input);
+        for (auto &output : entry.outputs) bind(output);
         attribute(7, bindings);
     }
-    for (auto &[source, time] : kernel.sources)
-        if (ctime(source) != time) throw runtime_error(source + ": changed during compilation");
+    for (auto &[source, time] : kernel.sources) {
+        auto [type, bytes] = read(library, source + "/‥ctime");
+        if (type != "int64" || bytes.size() != sizeof time || number<int64_t>(bytes) != time)
+            throw runtime_error(source + ": changed during compilation");
+    }
     if (int status = kvspaceMakeIndex(space, "/rwkernel/llvm/", strlen("/rwkernel/llvm/"), NULL, KVSPACE_TEXT_LITERAL))
         throw runtime_error("/rwkernel/llvm/: KVSpace index " + to_string(status));
     auto wire = kvlangxvalueNew(space, key.c_str(), code.bytes.size(), attributes.size());

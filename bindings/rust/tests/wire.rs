@@ -158,6 +158,11 @@ fn shm_roundtrip() {
         (xvalue::REF_INLINE, &[42, 0, 0, 0, 0, 0, 0, 0][..])
     );
     assert_eq!(kv.list("/t/"), vec!["x".to_string()]);
+    for key in ["65", "@int64:65", "%40int64:65", "@bool:true", "@float64.e11m52:0x8000000000000000"] {
+        kv.set(&format!("/t/{key}"), &xvalue::int64(1)).unwrap();
+        assert!(kv.list("/t/").iter().any(|name| name == key));
+    }
+    assert_eq!(kv.list("/t/").len(), 6);
     kv.delete("/t/x").unwrap();
     assert!(kv.get("/t/x").is_none());
     drop(kv);

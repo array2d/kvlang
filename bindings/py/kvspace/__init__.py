@@ -1,18 +1,3 @@
-"""
-kvspace Python wrapper — ctypes FFI over libkvspace (.so / .dylib)
-
-**只用公开 12 存储符号**：Connect / Close / XvalueInProcessAddress / Resolve /
-Realloc / Free / Cp / Mkindex / Deltree / Cpdir / Listlen / List。
-
-原先这里直接调 `kvspaceShm*` 内部引擎符号（Open/Get/Set/Del/List/...）。单库化后
-那些符号在生产配置下已被 `-fvisibility=hidden` 隐藏——它们是实现细节，不是 API。
-依赖内部符号的 wrapper 每次重构都要跟着改，而依赖 12 符号的不会。
-
-wire 在本包内就地拼（L1 示例）：`libkvlang_xvalue` 是静态库，ctypes 加载不了 `.a`，
-为演示再出一个 .so 就是为演示多造一个产物。真链 C 的示例在 kvlang/tutorial-c/
-与 kvlang/bindings/rust/。
-"""
-
 import ctypes, os, struct, sys
 from pathlib import Path
 from typing import Optional
@@ -74,6 +59,19 @@ _U64P = ctypes.POINTER(ctypes.c_uint64)
 # 单库就是标准实现：没有 adapter、没有 dlopen、没有内部引擎符号可调。
 # 读写模型见 docs：Resolve 给偏移，InProcessAddress 给基址，值就在
 # base+offset 起的那段内存里；写走 Realloc（head 由它写，调用方填 body/attr）。
+class Segment(ctypes.Structure):
+    _fields_ = [("data", ctypes.c_void_p), ("length", ctypes.c_uint64),
+                ("kind", ctypes.c_int), ("directory", ctypes.c_uint32)]
+
+
+class Listing(ctypes.Structure):
+    _fields_ = [("members", ctypes.POINTER(Segment)), ("member_capacity", ctypes.c_uint64),
+                ("data", ctypes.c_void_p), ("data_capacity", ctypes.c_uint64),
+                ("count", ctypes.c_uint64), ("size", ctypes.c_uint64),
+                ("maximum", ctypes.c_uint64), ("generation", ctypes.c_uint64)]
+
+
+KVSPACE_KEY_SEGMENTS = 2
 KVSPACE_TEXT_STRICT = 4
 KEY_ARGUMENTS = (ctypes.c_char_p, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_int)
 
@@ -95,8 +93,9 @@ def _bind_all():
     _bind(_L().kvspaceDeleteTree, [ctypes.c_void_p, *KEY_ARGUMENTS], ctypes.c_int)
     _bind(_L().kvspaceCopy, [ctypes.c_void_p, *KEY_ARGUMENTS, *KEY_ARGUMENTS], ctypes.c_int)
     _bind(_L().kvspaceCopyTree, [ctypes.c_void_p, *KEY_ARGUMENTS, *KEY_ARGUMENTS], ctypes.c_int)
-    _bind(_L().kvspaceListLength, [ctypes.c_void_p, *KEY_ARGUMENTS, ctypes.POINTER(ctypes.c_int64), _U64P], ctypes.c_int)
-    _bind(_L().kvspaceList, [ctypes.c_void_p, *KEY_ARGUMENTS, ctypes.c_char_p, ctypes.c_uint64, _U64P, _U64P, _U64P], ctypes.c_int)
+    _bind(_L().kvspaceListMembers, [ctypes.c_void_p, *KEY_ARGUMENTS, ctypes.POINTER(Listing)], ctypes.c_int)
+    _bind(_L().kvspaceKeyToText, [ctypes.c_void_p, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_int,
+                                  ctypes.c_int, ctypes.c_void_p, ctypes.c_uint64, _U64P], ctypes.c_int)
 
 
 # kvspace_status_t（负数 errno，不是 0/-1 哨兵）
@@ -391,25 +390,30 @@ class KVSpace:
     def list(self, prefix: str, resolve: bool = True) -> list[str]:
         """直接子项名。**顺序是后端顺序，不排序**（排序在上层做）。"""
         del resolve
-        n = ctypes.c_int64(0)
-        m = ctypes.c_uint64(0)
-        rc = _L().kvspaceListLength(self._kv, *key_arguments(prefix),
-                                 ctypes.byref(n), ctypes.byref(m))
-        if rc != KVSPACE_OK:
-            if rc == KVSPACE_MISSING:
-                return []
-            raise RuntimeError(f"listlen({prefix}) failed: {os.strerror(-rc)}")
-        if n.value <= 0:
+        listing = Listing()
+        while True:
+            status = _L().kvspaceListMembers(self._kv, *key_arguments(prefix), ctypes.byref(listing))
+            if listing.count <= listing.member_capacity and listing.size <= listing.data_capacity:
+                break
+            listing.members = (Segment * listing.count)()
+            listing.member_capacity = listing.count
+            data = ctypes.create_string_buffer(listing.size)
+            listing.data = ctypes.cast(data, ctypes.c_void_p)
+            listing.data_capacity = listing.size
+        if status == KVSPACE_MISSING:
             return []
-        cap = n.value * (m.value + 1)
-        buf = ctypes.create_string_buffer(cap)
-        length = ctypes.c_uint64(0)
-        count = ctypes.c_uint64(0)
-        generation = ctypes.c_uint64(0)
-        rc = _L().kvspaceList(self._kv, *key_arguments(prefix), buf, cap,
-                              ctypes.byref(length), ctypes.byref(count),
-                              ctypes.byref(generation))
-        if rc != KVSPACE_OK:
-            raise RuntimeError(f"list({prefix}) failed: {os.strerror(-rc)}")
-        raw = buf.raw[:length.value]
-        return [p.decode() for p in raw.split(b"\x00") if p]
+        if status != KVSPACE_OK:
+            raise RuntimeError(f"list({prefix}) failed: {os.strerror(-status)}")
+        result = []
+        for index in range(listing.count):
+            member = listing.members[index]
+            args = (ctypes.byref(member), 1, None, KVSPACE_KEY_SEGMENTS, KVSPACE_TEXT_STRICT)
+            length = ctypes.c_uint64()
+            render = _L().kvspaceKeyToText
+            if render(*args, None, 0, ctypes.byref(length)):
+                raise ValueError(prefix)
+            text = ctypes.create_string_buffer(length.value + 1)
+            if render(*args, text, len(text), ctypes.byref(length)):
+                raise ValueError(prefix)
+            result.append(text.value[1:].decode())
+        return result

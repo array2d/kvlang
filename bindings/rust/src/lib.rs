@@ -1,68 +1,221 @@
 const KVSPACE_TEXT_STRICT: i32 = 4;
 use std::ffi::CString;
-use std::os::raw::c_char;
+use std::os::raw::{c_char, c_int, c_void};
+const KVSPACE_KEY_BINARY: i32 = 1;
+const KVSPACE_KEY_SEGMENTS: i32 = 2;
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct Segment {
+    data: *const u8,
+    length: u64,
+    kind: i32,
+    directory: u32,
+}
+
+#[repr(C)]
+#[derive(Default)]
+struct Listing {
+    members: *mut Segment,
+    member_capacity: u64,
+    data: *mut u8,
+    data_capacity: u64,
+    count: u64,
+    bytes: u64,
+    maximum: u64,
+    generation: u64,
+}
+
 use std::ptr;
 
 mod ffi {
     use super::*;
     extern "C" {
-        pub fn kvspaceKeyEncode(key: *const u8, length: u64, anchor: *const std::ffi::c_void, format: i32,
-                                data: *mut u8, capacity: u64, used: *mut u64) -> i32;
+        pub fn kvspaceListMembers(
+            handle: *mut c_void,
+            key: *const u8,
+            length: u64,
+            anchor: *const c_void,
+            format: i32,
+            listing: *mut Listing,
+        ) -> c_int;
+        pub fn kvspaceKeyToText(
+            key: *const u8,
+            length: u64,
+            anchor: *const c_void,
+            format: i32,
+            output_format: i32,
+            text: *mut u8,
+            capacity: u64,
+            used: *mut u64,
+        ) -> c_int;
+        pub fn kvspaceKeyEncode(
+            key: *const u8,
+            length: u64,
+            anchor: *const c_void,
+            format: i32,
+            data: *mut u8,
+            capacity: u64,
+            used: *mut u64,
+        ) -> c_int;
         pub fn kvspaceConnect(dsn: *const c_char) -> *mut std::ffi::c_void;
         pub fn kvspaceClose(h: *mut std::ffi::c_void);
         pub fn kvspaceXvalueInProcessAddress(h: *mut std::ffi::c_void) -> *mut u8;
         pub fn kvspaceResolveOffset(
             h: *mut std::ffi::c_void,
-            key: *const c_char, key_length: u64, key_anchor: *const std::ffi::c_void, key_format: i32,
+            key: *const c_char,
+            key_length: u64,
+            key_anchor: *const std::ffi::c_void,
+            key_format: i32,
             out_value_offset: *mut u64,
         ) -> i32;
         pub fn kvspaceRealloc(
             h: *mut std::ffi::c_void,
-            key: *const c_char, key_length: u64, key_anchor: *const std::ffi::c_void, key_format: i32,
+            key: *const c_char,
+            key_length: u64,
+            key_anchor: *const std::ffi::c_void,
+            key_format: i32,
             body_length: u64,
             attr_length: u64,
             out_value_offset: *mut u64,
         ) -> i32;
         pub fn kvspaceFree(
             h: *mut std::ffi::c_void,
-            key: *const c_char, key_length: u64, key_anchor: *const std::ffi::c_void, key_format: i32,
+            key: *const c_char,
+            key_length: u64,
+            key_anchor: *const std::ffi::c_void,
+            key_format: i32,
         ) -> i32;
         pub fn kvspaceCopy(
             h: *mut std::ffi::c_void,
-            old_key: *const c_char, old_key_length: u64, old_key_anchor: *const std::ffi::c_void, old_key_format: i32,
-            new_key: *const c_char, new_key_length: u64, new_key_anchor: *const std::ffi::c_void, new_key_format: i32,
+            old_key: *const c_char,
+            old_key_length: u64,
+            old_key_anchor: *const std::ffi::c_void,
+            old_key_format: i32,
+            new_key: *const c_char,
+            new_key_length: u64,
+            new_key_anchor: *const std::ffi::c_void,
+            new_key_format: i32,
         ) -> i32;
         pub fn kvspaceMakeIndex(
             h: *mut std::ffi::c_void,
-            key: *const c_char, key_length: u64, key_anchor: *const std::ffi::c_void, key_format: i32,
+            key: *const c_char,
+            key_length: u64,
+            key_anchor: *const std::ffi::c_void,
+            key_format: i32,
         ) -> i32;
         pub fn kvspaceDeleteTree(
             h: *mut std::ffi::c_void,
-            key: *const c_char, key_length: u64, key_anchor: *const std::ffi::c_void, key_format: i32,
+            key: *const c_char,
+            key_length: u64,
+            key_anchor: *const std::ffi::c_void,
+            key_format: i32,
         ) -> i32;
         pub fn kvspaceCopyTree(
             h: *mut std::ffi::c_void,
-            source_key: *const c_char, source_key_length: u64, source_key_anchor: *const std::ffi::c_void, source_key_format: i32,
-            destination_key: *const c_char, destination_key_length: u64, destination_key_anchor: *const std::ffi::c_void, destination_key_format: i32,
-        ) -> i32;
-        pub fn kvspaceListLength(
-            h: *mut std::ffi::c_void,
-            key: *const c_char, key_length: u64, key_anchor: *const std::ffi::c_void, key_format: i32,
-            out_count: *mut i64,
-            out_max_name_length: *mut u64,
-        ) -> i32;
-        pub fn kvspaceList(
-            h: *mut std::ffi::c_void,
-            key: *const c_char, key_length: u64, key_anchor: *const std::ffi::c_void, key_format: i32,
-            out_names: *mut c_char,
-            out_capacity: u64,
-            out_length: *mut u64,
-            out_count: *mut u64,
-            out_generation: *mut u64,
+            source_key: *const c_char,
+            source_key_length: u64,
+            source_key_anchor: *const std::ffi::c_void,
+            source_key_format: i32,
+            destination_key: *const c_char,
+            destination_key_length: u64,
+            destination_key_anchor: *const std::ffi::c_void,
+            destination_key_format: i32,
         ) -> i32;
     }
 }
 
+pub fn binary_path(path: &str) -> Result<Vec<u8>, String> {
+    let mut length = 0;
+    let encode = |data: *mut u8, capacity, used: &mut u64| unsafe {
+        ffi::kvspaceKeyEncode(
+            path.as_ptr(),
+            path.len() as u64,
+            std::ptr::null(),
+            KVSPACE_TEXT_STRICT,
+            data,
+            capacity,
+            used,
+        )
+    };
+    if encode(std::ptr::null_mut(), 0, &mut length) != 0 || length == 0 {
+        return Err(format!("invalid pointer path {path}"));
+    }
+    let mut bytes = vec![0; length as usize];
+    if encode(bytes.as_mut_ptr(), length, &mut length) != 0 {
+        return Err(format!("invalid pointer path {path}"));
+    }
+    Ok(bytes)
+}
+
+fn path_text(data: *const u8, length: u64, format: i32) -> String {
+    let mut used = 0;
+    let render = |text: *mut u8, capacity, used: &mut u64| unsafe {
+        ffi::kvspaceKeyToText(
+            data,
+            length,
+            std::ptr::null(),
+            format,
+            KVSPACE_TEXT_STRICT,
+            text,
+            capacity,
+            used,
+        )
+    };
+    assert_eq!(render(std::ptr::null_mut(), 0, &mut used), 0);
+    let mut bytes = vec![0; used as usize + 1];
+    assert_eq!(render(bytes.as_mut_ptr(), used + 1, &mut used), 0);
+    bytes.truncate(used as usize);
+    String::from_utf8(bytes).unwrap()
+}
+
+pub fn pointer_text(data: &[u8]) -> String {
+    if data.is_empty() {
+        return String::new();
+    }
+    path_text(data.as_ptr(), data.len() as u64, KVSPACE_KEY_BINARY)
+}
+
+pub unsafe fn list_members(handle: *mut c_void, prefix: &str) -> Result<Vec<String>, i32> {
+    let mut listing = Listing::default();
+    let mut members: Vec<Segment> = Vec::new();
+    let mut bytes = Vec::new();
+    loop {
+        let status = unsafe {
+            ffi::kvspaceListMembers(
+                handle,
+                prefix.as_ptr(),
+                prefix.len() as u64,
+                std::ptr::null(),
+                KVSPACE_TEXT_STRICT,
+                &mut listing,
+            )
+        };
+        if listing.count <= listing.member_capacity && listing.bytes <= listing.data_capacity {
+            if status == KVSPACE_MISSING || status == KVSPACE_NOT_INDEX {
+                return Ok(Vec::new());
+            }
+            if status != KVSPACE_OK {
+                return Err(status);
+            }
+            return Ok(members
+                .iter()
+                .take(listing.count as usize)
+                .map(|member| {
+                    let name =
+                        path_text(std::ptr::from_ref(member).cast(), 1, KVSPACE_KEY_SEGMENTS);
+                    name[1..].to_owned()
+                })
+                .collect());
+        }
+        members.resize(listing.count as usize, Segment::default());
+        bytes.resize(listing.bytes as usize, 0u8);
+        listing.members = members.as_mut_ptr();
+        listing.member_capacity = listing.count;
+        listing.data = bytes.as_mut_ptr();
+        listing.data_capacity = listing.bytes;
+    }
+}
 
 pub mod xvalue {
     pub const REF_INLINE: u8 = 0;
@@ -98,16 +251,10 @@ pub mod xvalue {
         wire(&[], None)
     }
     pub fn link(target: &str) -> Vec<u8> {
-        let encode = |data, capacity, used: &mut u64| unsafe {
-            super::ffi::kvspaceKeyEncode(target.as_ptr(), target.len() as u64, std::ptr::null(),
-                                         super::KVSPACE_TEXT_STRICT, data, capacity, used)
-        };
-        let mut size = 0;
-        assert_eq!(encode(std::ptr::null_mut(), 0, &mut size), 0);
-        assert!(size > 0);
-        let mut bytes = vec![0; size as usize];
-        assert_eq!(encode(bytes.as_mut_ptr(), size, &mut size), 0);
-        wire(&bytes, Some(b'*'))
+        wire(
+            &super::binary_path(target).expect("invalid pointer path"),
+            Some(b'*'),
+        )
     }
     pub fn ext(locator: &str) -> Vec<u8> {
         wire(locator.as_bytes(), Some(b'@'))
@@ -163,6 +310,7 @@ pub mod xvalue {
 
 const KVSPACE_OK: i32 = 0;
 const KVSPACE_MISSING: i32 = -2;
+const KVSPACE_NOT_INDEX: i32 = -20;
 
 pub struct KVSpace {
     ptr: *mut std::ffi::c_void,
@@ -275,43 +423,7 @@ impl KVSpace {
     }
 
     pub fn list(&self, prefix: &str) -> Vec<String> {
-        let cp = match CString::new(prefix) {
-            Ok(c) => c,
-            Err(_) => return vec![],
-        };
-        let mut n: i64 = 0;
-        let mut m: u64 = 0;
-        let rc = unsafe {
-            ffi::kvspaceListLength(self.ptr, cp.as_ptr(), cp.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_STRICT, &mut n, &mut m)
-        };
-        if rc != KVSPACE_OK || n <= 0 {
-            return vec![];
-        }
-        let cap = (n as usize).saturating_mul(m as usize + 1) as u64;
-        if cap == 0 {
-            return vec![];
-        }
-        let mut buf = vec![0u8; cap as usize];
-        let (mut len, mut count, mut gen) = (0u64, 0u64, 0u64);
-        let rc = unsafe {
-            ffi::kvspaceList(
-                self.ptr,
-                cp.as_ptr(), cp.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_STRICT,
-                buf.as_mut_ptr() as *mut c_char,
-                cap,
-                &mut len,
-                &mut count,
-                &mut gen,
-            )
-        };
-        if rc != KVSPACE_OK {
-            return vec![];
-        }
-        buf.truncate(len as usize);
-        buf.split(|b| *b == 0)
-            .filter(|s| !s.is_empty())
-            .map(|s| String::from_utf8_lossy(s).into_owned())
-            .collect()
+        unsafe { list_members(self.ptr, prefix) }.expect("KVSpace list failed")
     }
 }
 

@@ -1,28 +1,5 @@
 const KVSPACE_TEXT_STRICT: i32 = 4;
-const KVSPACE_KEY_BINARY: i32 = 1;
-const KVSPACE_KEY_SEGMENTS: i32 = 2;
-
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-struct Segment {
-    data: *const u8,
-    length: u64,
-    kind: i32,
-    directory: u32,
-}
-
-#[repr(C)]
-#[derive(Default)]
-struct Listing {
-    members: *mut Segment,
-    member_capacity: u64,
-    data: *mut u8,
-    data_capacity: u64,
-    count: u64,
-    bytes: u64,
-    maximum: u64,
-    generation: u64,
-}
+pub use kvspace::{binary_path, pointer_text};
 use std::ffi::CString;
 use std::os::raw::{c_char, c_int, c_void};
 
@@ -40,9 +17,6 @@ extern "C" {
     ) -> c_int;
     fn kvspaceFree(handle: Handle, key: *const c_char, key_length: u64, key_anchor: *const std::ffi::c_void, key_format: i32) -> c_int;
     fn kvspaceXvalueInProcessAddress(handle: Handle) -> *mut u8;
-    fn kvspaceListMembers(handle: Handle, key: *const u8, length: u64, anchor: *const c_void, format: i32, listing: *mut Listing) -> c_int;
-    fn kvspaceKeyToText(key: *const u8, length: u64, anchor: *const c_void, format: i32, output_format: i32, text: *mut u8, capacity: u64, used: *mut u64) -> c_int;
-    fn kvspaceKeyEncode(key: *const u8, length: u64, anchor: *const c_void, format: i32, data: *mut u8, capacity: u64, used: *mut u64) -> c_int;
     fn kvspaceDeleteTree(handle: Handle, key: *const c_char, key_length: u64, key_anchor: *const std::ffi::c_void, key_format: i32) -> c_int;
     fn kvspaceMakeIndex(handle: Handle, key: *const c_char, key_length: u64, key_anchor: *const std::ffi::c_void, key_format: i32) -> c_int;
     fn kvlangXvalueNewT(
@@ -127,36 +101,6 @@ pub fn xh_padding(data: &[u8]) -> Option<&[u8]> {
     data.get(OFF_PADDING..PREFIX)
 }
 #[inline]
-pub fn binary_path(path: &str) -> Result<Vec<u8>, String> {
-    let mut length = 0;
-    let encode = |data: *mut u8, capacity, used: &mut u64| unsafe {
-        kvspaceKeyEncode(path.as_ptr(), path.len() as u64, std::ptr::null(), KVSPACE_TEXT_STRICT, data, capacity, used)
-    };
-    if encode(std::ptr::null_mut(), 0, &mut length) != 0 || length == 0 {
-        return Err(format!("invalid pointer path {path}"));
-    }
-    let mut bytes = vec![0; length as usize];
-    storage_status("encode", path, encode(bytes.as_mut_ptr(), length, &mut length))?;
-    Ok(bytes)
-}
-
-fn path_text(data: *const u8, length: u64, format: i32) -> String {
-    let mut used = 0;
-    let render = |text: *mut u8, capacity, used: &mut u64| unsafe {
-        kvspaceKeyToText(data, length, std::ptr::null(), format, KVSPACE_TEXT_STRICT, text, capacity, used)
-    };
-    assert_eq!(render(std::ptr::null_mut(), 0, &mut used), 0);
-    let mut bytes = vec![0; used as usize + 1];
-    assert_eq!(render(bytes.as_mut_ptr(), used + 1, &mut used), 0);
-    bytes.truncate(used as usize);
-    String::from_utf8(bytes).unwrap()
-}
-
-pub fn pointer_text(data: &[u8]) -> String {
-    if data.is_empty() { return String::new(); }
-    path_text(data.as_ptr(), data.len() as u64, KVSPACE_KEY_BINARY)
-}
-
 pub fn langtype_is_pointer(langtype: &str) -> bool {
     langtype.starts_with('*')
 }
@@ -288,28 +232,7 @@ impl Kv {
     }
 
     pub fn list(&mut self, prefix: &str, _expand_ext: bool, _resolve: bool) -> Vec<String> {
-        let mut listing = Listing::default();
-        let mut members: Vec<Segment> = Vec::new();
-        let mut bytes = Vec::new();
-        loop {
-            let status = unsafe { kvspaceListMembers(self.h, prefix.as_ptr(), prefix.len() as u64,
-                std::ptr::null(), KVSPACE_TEXT_STRICT, &mut listing) };
-            if listing.count <= listing.member_capacity && listing.bytes <= listing.data_capacity {
-                if status != 0 {
-                    return Vec::new();
-                }
-                return members.iter().take(listing.count as usize).map(|member| {
-                    let name = path_text(std::ptr::from_ref(member).cast(), 1, KVSPACE_KEY_SEGMENTS);
-                    name[1..].to_owned()
-                }).collect();
-            }
-            members.resize(listing.count as usize, Segment::default());
-            bytes.resize(listing.bytes as usize, 0u8);
-            listing.members = members.as_mut_ptr();
-            listing.member_capacity = listing.count;
-            listing.data = bytes.as_mut_ptr();
-            listing.data_capacity = listing.bytes;
-        }
+        unsafe { kvspace::list_members(self.h, prefix) }.expect("KVSpace list failed")
     }
 
     pub fn del_tree(&mut self, prefix: &str) -> Result<(), String> {
