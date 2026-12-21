@@ -39,8 +39,8 @@ typedef struct {
     KVLangSlice body;
 } KVLangSlot;
 
-int readhostoperand(KVLangRuntime *runtime, uint64_t identifier, int column, KVLangSlot *operand);
-int completehostcall(KVLangRuntime *runtime, uint64_t identifier, int status, const int64_t *result);
+int bindhostoperand(KVLangRuntime *runtime, uint64_t identifier, int column, KVLangSlot *operand, char key[4096]);
+int completehostcall(KVLangRuntime *runtime, uint64_t identifier, int status);
 int runvthread(KVLangRuntime *runtime, uint64_t identifier);
 int stepvthread(KVLangRuntime *runtime, uint64_t identifier);
 int readvthreadresults(KVLangRuntime *runtime, uint64_t identifier, uint64_t *writes, uint16_t write_count);

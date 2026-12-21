@@ -8,3 +8,8 @@ typedef struct {
     uint64_t bits;
     uint8_t type;
 } RWKernelArgument;
+
+static inline double rwkernel_number(RWKernelArgument value) {
+    union { uint64_t bits; double number; } scalar = {.bits = value.bits};
+    return value.type == RWKERNEL_INT64 ? (double)(int64_t)value.bits : scalar.number;
+}

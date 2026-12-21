@@ -70,12 +70,8 @@ jobs:
           store="shm://$run/library"
           KVSPACE="$store" bin/kvspace mkindex /t/
           KVSPACE="$store" bin/kvspace head /t/ | grep -F 'bodylen=0'
-          compute=()
-          for source in rwkernel/_*.c rwkernel/*/_*.c; do
-            if [[ "$source" != rwkernel/_println.c && "$source" != rwkernel/time/_now.c ]]; then compute+=("$source"); fi
-          done
-          bin/kvlanglayout rwkernel "$store" clang "${compute[@]}"
-          bin/kvlanglayout rwkernel "$store" clang --host rwkernel/time/_now.c rwkernel/_println.c
+          kernels=(rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c)
+          bin/kvlanglayout rwkernel "$store" clang "${kernels[@]}"
           sed 's/__SCALE__/2000/g' "$GITHUB_WORKSPACE/benchmark/cases/iops/iops.kv" | bin/kvlanglayout /dev/stdin "$store"
           bin/kvlang run "$store" /lib/test | grep -Fx 'iops a = 2000'
           bin/v9 compile "$store" /lib/iops

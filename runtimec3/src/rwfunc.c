@@ -268,7 +268,7 @@ static int operand_key(const Frame *frame, int column, Slot operand, char *key, 
     if (indirect) {
         Slot pointer;
         REQUIRE_SUCCESS(lookup_at(frame->space, &frame->stack, key + frame->directory_length, &pointer));
-        if (!slot_is(pointer.type, "*int64") || !pointer.body.length)
+        if ((!slot_is(pointer.type, "*int64") && !slot_is(pointer.type, "*[]char/utf32")) || !pointer.body.length)
             return -EINVAL;
         REQUIRE_SUCCESS(type_text(pointer.body, key));
     }
@@ -380,7 +380,8 @@ static int push_frame(Frame *frame, const Frame *caller, const char *function, c
     for (int i = 1; i <= writes; ++i) {
         Slice declared;
         REQUIRE_SUCCESS(parameter_type(frame, i, &declared));
-        if (scalar_type(declared))
+        if (scalar_type(declared) || (caller && (slot_is(declared, "uint8") ||
+            (declared.length > 1 && declared.data[0] == '[' && declared.data[1] == ']'))))
             continue;
         if (!caller || declared.data[0] != '[')
             return -ENOTSUP;
@@ -416,13 +417,15 @@ static int return_frame(const Frame *frame) {
     for (int i = 1; i <= writes; ++i) {
         Slice declared;
         REQUIRE_SUCCESS(parameter_type(frame, i, &declared));
-        if (!root && declared.data[0] == '[') {
+        if (!root && !scalar_type(declared)) {
             char key[KEY_CAPACITY], type_name[KEY_CAPACITY];
             Slot result;
             Slice expected;
             snprintf(key, sizeof key, "%s[0,%d]", frame->directory, i);
             REQUIRE_SUCCESS(frame_lookup(frame, key, &result));
             REQUIRE_SUCCESS(destination(&caller, i, key, &expected));
+            if (!*key)
+                continue;
             if (!same_type(result.type, declared) || !same_type(expected, declared))
                 return -EINVAL;
             REQUIRE_SUCCESS(type_text(declared, type_name));
@@ -853,26 +856,19 @@ int runvthread(KVLangRuntime *runtime, uint64_t identifier) {
     return advance(runtime, identifier, true);
 }
 
-int readhostoperand(KVLangRuntime *runtime, uint64_t identifier, int column, KVLangSlot *operand) {
+int bindhostoperand(KVLangRuntime *runtime, uint64_t identifier, int column, KVLangSlot *operand, char key[4096]) {
     Frame frame;
     REQUIRE_SUCCESS(current_frame(runtime, identifier, "host", &frame));
     if (!column)
         return instruction_slot(&frame, frame.position.row, 0, operand);
-    if (column > 0)
-        return -EINVAL;
-    char key[KEY_CAPACITY];
-    return resolve_operand(&frame, column, operand, key);
+    if (column < 0)
+        return resolve_operand(&frame, column, operand, key);
+    return destination(&frame, column, key, &operand->type);
 }
 
-int completehostcall(KVLangRuntime *runtime, uint64_t identifier, int status, const int64_t *result) {
+int completehostcall(KVLangRuntime *runtime, uint64_t identifier, int status) {
     Frame frame;
     REQUIRE_SUCCESS(current_frame(runtime, identifier, "host", &frame));
-    Slot operation;
-    REQUIRE_SUCCESS(instruction_slot(&frame, frame.position.row, 0, &operation));
-    if (!status && count(operation.body.data + 2) != (result != NULL))
-        status = -EINVAL;
-    if (!status && result)
-        status = write_operand(&frame, 1, RWKERNEL_INT64, *result);
     if (status)
         return record_step(runtime, identifier, status);
     ++frame.position.row;

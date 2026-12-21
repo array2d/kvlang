@@ -1,40 +1,249 @@
-#include "kvlang_runtime.h"
-#include <errno.h>
-#include <inttypes.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <kvspace/kvspace.h>
+#define _GNU_SOURCE
+#include "rwkernel_slot.h"
+#include <kvlangxvalue/char_codec.h>
+#include <stdarg.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
-int rwkernel_time_now(int64_t *nanoseconds);
-int rwkernel_println(KVLangRuntime *runtime, uint64_t identifier, uint16_t reads);
+typedef struct {
+    KVLangSlot value;
+    char key[4096];
+    char *text;
+    size_t length;
+} HostOperand;
 
-static int service(KVLangRuntime *runtime, uint64_t identifier) {
+typedef struct {
+    void *space;
+    uint64_t identifier;
+    const char *connection;
+    unsigned reads, writes;
+    HostOperand *inputs, *outputs;
+} HostCall;
+
+typedef struct {
+    const char *name;
+    int reads, writes;
+    const char **signature;
+    int (*execute)(HostCall *);
+} HostKernel;
+
+static bool vector_of(KVLangSlice type, const char *element) {
+    const uint8_t *end = memchr(type.data, ']', type.length);
+    return end && type.data[0] == '[' && slot_is((KVLangSlice){end + 1, type.length - (end + 1 - type.data)}, element);
+}
+
+static int decode_text(HostOperand *operand) {
+    KVLangSlot value = operand->value;
+    size_t capacity = value.body.length + 64;
+    operand->text = malloc(capacity);
+    if (!operand->text)
+        return -ENOMEM;
+    if (vector_of(value.type, "uint8") || vector_of(value.type, "char/utf8")) {
+        memcpy(operand->text, value.body.data, value.body.length);
+        operand->length = value.body.length;
+    } else {
+        const char *type = (const char *)value.type.data;
+        size_t length = value.type.length;
+        if (slot_string(value)) {
+            type = "[]char/utf32";
+            length = strlen(type);
+        }
+        if (!kvlangXvalueTextFromBytes(type, length, value.body.data, value.body.length,
+                                       operand->text, capacity, &operand->length, NULL))
+            return -EINVAL;
+    }
+    operand->text[operand->length] = 0;
+    return 0;
+}
+
+static int put_result(HostCall *call, unsigned index, const char *type, const void *data, size_t length) {
+    if (index >= call->writes || !call->outputs[index].key[0])
+        return 0;
+    HostOperand *output = &call->outputs[index];
+    if (output->value.type.length && !slot_is(output->value.type, type))
+        return -EINVAL;
+    if (length > UINT32_MAX)
+        return -EOVERFLOW;
+    return kvlangXvalueNewT(call->space, output->key, data, length, type) ? 0 : -ENOMEM;
+}
+
+static int put_integer(HostCall *call, int64_t value) {
+    return put_result(call, 0, "int64", &value, sizeof value);
+}
+
+static int put_boolean(HostCall *call, uint8_t value) {
+    return put_result(call, 0, "bool", &value, 1);
+}
+
+static int store_text(void *space, const char *key, const char *text, size_t length) {
+    if (length > UINT32_MAX / 4)
+        return -EOVERFLOW;
+    uint8_t *bytes = malloc(length * 4 + 1);
+    if (!bytes)
+        return -ENOMEM;
+    size_t size;
+    int status = -EILSEQ;
+    if (kvlangXvalueCharUtf8ToUtf32((const uint8_t *)text, length, bytes, length * 4, &size))
+        status = kvlangXvalueNewT(space, key, bytes, size, "[]char/utf32") ? 0 : -ENOMEM;
+    free(bytes);
+    return status;
+}
+
+static int put_text(HostCall *call, const char *text, size_t length) {
+    HostOperand *output = call->outputs;
+    if (!output->key[0])
+        return 0;
+    if (output->value.type.length && !slot_is(output->value.type, "[]char/utf32"))
+        return -EINVAL;
+    return store_text(call->space, output->key, text, length);
+}
+
+static int print_values(HostCall *call, FILE *stream, bool line) {
+    for (unsigned i = 0; i < call->reads; ++i) {
+        HostOperand *input = &call->inputs[i];
+        if (i && line && fputc(' ', stream) == EOF)
+            return -EIO;
+        if (fwrite(input->text, 1, input->length, stream) != input->length)
+            return -EIO;
+    }
+    return (line && fputc('\n', stream) == EOF) || fflush(stream) ? -EIO : 0;
+}
+
+static int write_file(HostCall *call, const char *mode) {
+    KVLangSlice data = call->inputs[1].value.body;
+    FILE *file = fopen(call->inputs[0].text, mode);
+    if (!file)
+        return put_integer(call, -1);
+    size_t written = fwrite(data.data, 1, data.length, file);
+    return put_integer(call, fclose(file) || written != data.length ? -1 : (int64_t)written);
+}
+
+static int member_key(char *key, const char *root, const char *format, ...) {
+    int length = snprintf(key, 4096, "%s/", root);
+    if (length < 0 || length >= 4096)
+        return -ENAMETOOLONG;
+    va_list arguments;
+    va_start(arguments, format);
+    int written = vsnprintf(key + length, 4096 - length, format, arguments);
+    va_end(arguments);
+    return written < 0 || written >= 4096 - length ? -ENAMETOOLONG : 0;
+}
+
+static int start_group(void *space, const char *key, const char *type, bool array) {
+    char directory[4096];
+    int status = member_key(directory, key, "%s", "");
+    if (status || !*key)
+        return -EINVAL;
+    status = kvspaceDeltree(space, directory);
+    if (status && status != -ENOENT)
+        return status;
+    status = kvspaceMkindex(space, directory);
+    if (status)
+        return status;
+    return kvlangXvalueNewT(space, key, (const uint8_t *)"[", array, type) ? 0 : -ENOMEM;
+}
+
+static int group_anchor(void *space, const char *key, kvspace_anchor_t *anchor) {
+    char directory[4096];
+    int status = member_key(directory, key, "%s", "");
+    return status ? status : kvspaceAnchorOf(space, directory, anchor);
+}
+
+static int group_member(void *space, const kvspace_anchor_t *anchor, const char *name, KVLangSlot *slot) {
+    uint64_t offset;
+    int status = kvspaceResolveOffset(space, name, anchor, &offset);
+    if (status)
+        return status;
+    const uint8_t *wire = kvspaceXvalueInProcessAddress(space) + offset;
+    slot->type.length = kvlangXvalueAttrLangtype(wire, &slot->type.data);
+    slot->body = (KVLangSlice){wire + KVSPACE_XVALUE_HEAD_LEN, ((const kvspaceXvalueHead *)wire)->bodylen};
+    return slot->type.length ? 0 : -EBADMSG;
+}
+
+#define KVLANG_HOST_KERNELS
+#include "rwkernel_entries.h"
+
+static bool accepts_type(const char *choices, KVLangSlice actual) {
+    while (*choices) {
+        size_t length = strcspn(choices, "|");
+        if (length == actual.length && !memcmp(choices, actual.data, length))
+            return true;
+        if (length > 2 && !strncmp(choices, "[]", 2) && actual.length && actual.data[0] == '[') {
+            const uint8_t *end = memchr(actual.data, ']', actual.length);
+            if (end && !memchr(actual.data, ',', end - actual.data) &&
+                actual.length - (end + 1 - actual.data) == length - 2 && !memcmp(choices + 2, end + 1, length - 2))
+                return true;
+        }
+        choices += length;
+        if (*choices)
+            ++choices;
+    }
+    return false;
+}
+
+static int dispatch(HostCall *call, KVLangSlice name) {
+    for (size_t i = 0; i < sizeof host_kernels / sizeof *host_kernels; ++i) {
+        const HostKernel *kernel = &host_kernels[i];
+        if (!slot_is(name, kernel->name))
+            continue;
+        int reads = call->reads;
+        if (kernel->reads < 0 ? reads < -kernel->reads - 1 : reads != kernel->reads)
+            return -EINVAL;
+        if (call->writes > (unsigned)kernel->writes || (kernel->writes && !call->writes))
+            return -EINVAL;
+        unsigned count = abs(kernel->reads);
+        for (unsigned index = 0; index < call->reads; ++index) {
+            const char *type = kernel->signature[index < count ? index : count - 1];
+            HostOperand *input = &call->inputs[index];
+            if (!accepts_type(type, input->value.type))
+                return -EINVAL;
+            if (*input->value.type.data != '\'' && !slot_is(input->value.type, "map")) {
+                int status = decode_text(input);
+                if (status)
+                    return status;
+            }
+        }
+        for (unsigned index = 0; index < call->writes; ++index) {
+            KVLangSlice type = call->outputs[index].value.type;
+            if (type.length && !accepts_type(kernel->signature[count + index], type))
+                return -EINVAL;
+        }
+        return kernel->execute(call);
+    }
+    return -ENOSYS;
+}
+
+static int service(KVLangRuntime *runtime, uint64_t identifier, const char *connection) {
     KVLangSlot operation;
-    int status = readhostoperand(runtime, identifier, 0, &operation);
+    int status = bindhostoperand(runtime, identifier, 0, &operation, NULL);
     if (status)
         return status;
     const uint8_t *header = operation.body.data;
     unsigned reads = header[0] | header[1] << 8;
     unsigned writes = header[2] | header[3] << 8;
-    const uint8_t *name = header + 5;
-    size_t length = operation.body.length - 5;
-    int64_t result;
-    if (length == strlen("time/_now") && !memcmp(name, "time/_now", length))
-        status = !reads && writes == 1 ? rwkernel_time_now(&result) : -EINVAL;
-    else if (length == strlen("_println") && !memcmp(name, "_println", length))
-        status = !writes ? rwkernel_println(runtime, identifier, reads) : -EINVAL;
-    else
-        status = -ENOSYS;
-    return completehostcall(runtime, identifier, status, writes ? &result : NULL);
+    KVLangSlice name = {header + 5, operation.body.length - 5};
+    HostOperand *slots = calloc(reads + writes + 1, sizeof *slots);
+    if (!slots)
+        return completehostcall(runtime, identifier, -ENOMEM);
+    HostCall call = {runtime->kvspace, identifier, connection, reads, writes, slots, slots + reads};
+    for (unsigned i = 0; !status && i < reads + writes; ++i) {
+        int column = i < reads ? -(int)i - 1 : (int)(i - reads + 1);
+        status = bindhostoperand(runtime, identifier, column, &slots[i].value, slots[i].key);
+    }
+    if (!status)
+        status = dispatch(&call, name);
+    for (unsigned i = 0; i < reads; ++i)
+        free(slots[i].text);
+    free(slots);
+    return completehostcall(runtime, identifier, status);
 }
 
-static int run(KVLangRuntime *runtime, uint64_t identifier) {
+static int run(KVLangRuntime *runtime, uint64_t identifier, const char *connection) {
     int status = 0;
     while (!status) {
         status = runvthread(runtime, identifier);
         if (status == KVLANG_HOST)
-            status = service(runtime, identifier);
+            status = service(runtime, identifier, connection);
     }
     return status == KVLANG_DONE ? 0 : status;
 }
@@ -60,7 +269,7 @@ int main(int count, char **arguments) {
     }
     if (!status) {
         fprintf(stderr, "vid=%" PRIu64 "\n", identifier);
-        status = run(&runtime, identifier);
+        status = run(&runtime, identifier, arguments[2]);
     }
     if (status)
         fprintf(stderr, "kvlang %s %s: %s\n", arguments[1], entry, strerror(-status));

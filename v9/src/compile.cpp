@@ -66,11 +66,13 @@ static string implementation(const Library &library, Kernel &kernel, Instruction
     string compiler = library.text(prefix + "/compiler");
     require(compiler == "clang", "cannot fuse C with " + compiler);
     auto source = library.text(base + ".src");
-    const string include = "#include \"rwkernel_argument.h\"";
-    if (auto position = source.find(include); position != string::npos) {
+    for (string include : {"#include \"rwkernel_argument.h\"", "#include \"../rwkernel_argument.h\""}) {
+        auto position = source.find(include);
+        if (position == string::npos) continue;
         auto header = library.text(prefix + "/rwkernel_argument.h");
         if (header.starts_with("#pragma once")) header.erase(0, 12);
         source.replace(position, include.size(), header);
+        break;
     }
     auto result = library.text(base + "/[0,1]", "def langtype");
     require(scalar(result), "unsupported scalar " + result);

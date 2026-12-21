@@ -1,0 +1,6 @@
+// def rwkernel networld/fs/_exists([]char/utf32|[]char/utf8 #path) -> (bool #result)
+#include "kvlang_runtime.h"
+
+static int rwkernel_networld_fs_exists(HostCall *call) {
+    return put_boolean(call, !access(call->inputs[0].text, F_OK));
+}

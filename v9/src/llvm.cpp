@@ -171,6 +171,11 @@ static void importSource(Module &module, const Implementation &entry, size_t ind
             default:
                 throw Unsupported("unsupported integer operation: " + entry.name);
             }
+        } else if (auto cast = llvm::dyn_cast<llvm::CastInst>(&instruction)) {
+            if (!cast->getSrcTy()->isIntegerTy() ||
+                (!(llvm::isa<llvm::BitCastInst>(cast) && cast->getDestTy()->isDoubleTy()) &&
+                 !llvm::isa<llvm::SIToFPInst, llvm::ZExtInst>(cast)))
+                throw Unsupported("unsupported scalar conversion: " + entry.name, key);
         } else if (!llvm::isa<llvm::ReturnInst>(instruction)) {
             throw Unsupported(string("expected pure scalar arithmetic, found ") + instruction.getOpcodeName(),
                               key);

@@ -179,12 +179,8 @@ jobs:
           assert findings[-1]["level"] == "error" and "kvspaceResolveOffset" in findings[-1]["message"]
           ' "$anchor" <<< "$reason"
           done
-          compute=()
-          for source in rwkernel/_*.c rwkernel/*/_*.c; do
-            if [[ "$source" != rwkernel/_println.c && "$source" != rwkernel/time/_now.c ]]; then compute+=("$source"); fi
-          done
-          bin/kvlanglayout rwkernel "$store" clang "${compute[@]}"
-          bin/kvlanglayout rwkernel "$store" clang --host rwkernel/time/_now.c rwkernel/_println.c
+          kernels=(rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c)
+          bin/kvlanglayout rwkernel "$store" clang "${kernels[@]}"
           for name in bad_root bad_power; do
             if reason=$(bin/v9 check "$store" "/lib/$name" 2>&1); then exit 1; fi
             grep -F 'expected float64, got int64' <<<"$reason"
@@ -224,8 +220,8 @@ jobs:
           bin/v9 compile "$store" /lib/score
           bin/v9 compile "$store" /lib/reverse
           if bin/v9 compile "$store" /lib/interrupted; then exit 1; fi
-          cc -std=c11 -Iruntimec3/include -Irwkernel -I"$RUNNER_TEMP/kvspace/include" -x c - \
-            -o "$RUNNER_TEMP/launchrwkernel" -Llib -Wl,-rpath,"$PWD/lib" -lruntimec3 -lkvlanglayout -lkvspace <<'SOURCE'
+          cc -std=c11 -Iinclude -Iruntimec3/include -Irwkernel -I"$RUNNER_TEMP/kvspace/include" -x c - \
+            -o "$RUNNER_TEMP/launchrwkernel" -Llib -Wl,-rpath,"$PWD/lib" -lruntimec3 -lkvlanglayout -lkvlang_xvalue -lkvspace <<'SOURCE'
           #include <assert.h>
           #include <errno.h>
           #include <stddef.h>
@@ -242,6 +238,14 @@ jobs:
               int64_t first = *(const int64_t *)left, second = *(const int64_t *)right;
               return (first > second) - (first < second);
           }
+          #include <kvlangxvalue/kvlangxvalue.h>
+          static void complete_clock(KVLangRuntime *runtime, uint64_t identifier) {
+              KVLangSlot output;
+              char key[4096];
+              assert(bindhostoperand(runtime, identifier, 1, &output, key) == 0);
+              assert(kvlangXvalueNewInt64(runtime->kvspace, key, 0, "int64"));
+              assert(completehostcall(runtime, identifier, 0) == 0);
+          }
           static void check_partition(KVLangRuntime *runtime, uint64_t identifier, const char *name) {
               char path[128];
               snprintf(path, sizeof path, "/vthread/%llu/1/arr", (unsigned long long)identifier);
@@ -254,7 +258,7 @@ jobs:
               int64_t expected[count];
               memcpy(expected, wire + KVSPACE_XVALUE_HEAD_LEN, bytes);
               qsort(expected, count, sizeof(int64_t), compare_integer);
-              assert(completehostcall(runtime, identifier, 0, &(int64_t){0}) == 0);
+              complete_clock(runtime, identifier);
               assert(runvthread(runtime, identifier) == KVLANG_HOST && runtime->pages);
               assert(kvspaceResolveOffset(runtime->kvspace, path, NULL, &after) == 0 && before == after);
               const uint8_t *body = kvspaceXvalueInProcessAddress(runtime->kvspace) + after + KVSPACE_XVALUE_HEAD_LEN;
@@ -291,7 +295,7 @@ jobs:
                       assert(!runtime.pages);
                       check_partition(&runtime, identifier, argv[2]);
                   } else {
-                      assert(completehostcall(&runtime, identifier, 0, &(int64_t){0}) == 0);
+                      complete_clock(&runtime, identifier);
                       assert(runvthread(&runtime, identifier) == KVLANG_HOST);
                       assert((runtime.pages != NULL) == !strcmp(argv[2], "host"));
                   }
@@ -495,8 +499,7 @@ jobs:
           }
           SOURCE
           loops="shm://$RUNNER_TEMP/loops"
-          bin/kvlanglayout rwkernel "$loops" clang "${compute[@]}"
-          bin/kvlanglayout rwkernel "$loops" clang --host rwkernel/time/_now.c rwkernel/_println.c
+          bin/kvlanglayout rwkernel "$loops" clang "${kernels[@]}"
           sed 's/__SCALE__/100/g' benchmark/cases/prime_sieve/prime_sieve.kv | bin/kvlanglayout /dev/stdin "$loops"
           plan=$(bin/v9 compile "$loops" /lib/prime_sieve --no-publish)
           grep -F 'loop entry=' <<<"$plan"
@@ -657,6 +660,119 @@ jobs:
           for invalid in invalid_index invalid_read invalid_write mixed_numbers; do
             if bin/kvlang run "$store" "/lib/$invalid"; then exit 1; fi
           done
+          python3 - <<'PY'
+          import http.server
+          import math
+          import subprocess
+          import tempfile
+          import threading
+          from pathlib import Path
+          directory=tempfile.TemporaryDirectory()
+          work=Path(directory.name)
+          store='shm://'+str(work/'space')
+          def command(*args,source=None):
+              result = subprocess.run(args, input=source, text=True, capture_output=True, timeout=20)
+              assert result.returncode == 0, (args, result.stderr)
+              return result
+          def layout(source):
+              command("bin/kvlanglayout","/dev/stdin",store,source=source)
+          def run():
+              return command("bin/kvlang","run",store,"/lib/test")
+          command("bin/kvlanglayout","rwkernel",store,"clang",*sorted(Path("rwkernel").rglob("_*.c")))
+          names=['sin','cos','tan','asin','acos','atan','atan2','sinh','cosh','tanh','floor','ceil','round','trunc','log2','log10','hypot','isnan','isinf','isfinite']
+          lines = []
+          expected = []
+          for name in names:
+              inputs = [3, 4.0] if name in ('atan2', 'hypot') else [0.5] if name in ('acos', 'asin') else [1]
+              result = (round if name == "round" else getattr(math, name))(*inputs)
+              kind = 'bool' if isinstance(result, bool) else 'float64'
+              lines.append(f"math/_{name}({', '.join(map(str, inputs))}) -> value_{name}:{kind}")
+              lines.append(f"_println(value_{name})")
+              expected.append(result)
+          layout("rwfunc test() -> () {\n" + "\n".join(lines) + "\n}\n")
+          answers = run().stdout.splitlines()
+          assert len(answers) == len(names)
+          for name, value, result in zip(names, answers, expected):
+              if isinstance(result, bool):
+                  assert value == str(result).lower(), name
+              else:
+                  assert math.isclose(float(value), result), name
+          layout("""rwfunc rounding(*float64 #x) -> (*float64 #y) {
+           math/_floor(*x) -> *y
+          }""")
+          result=command('bin/v9','compile',store,'/lib/rounding')
+          assert '/rwkernel/llvm/_rounding' in result.stdout
+          layout("""rwfunc test() -> () {
+           rounding(3.5) -> value:float64
+           _println(value)
+          }""")
+          assert run().stdout=='3.0\n'
+          folder = work / "test"
+          folder.mkdir()
+          (folder/"source").write_bytes(b"abcdef")
+          layout("""rwfunc test() -> () {
+           networld/fs/_mkdir("DIR/a/b") -> mk:int64
+           networld/fs/_size("DIR/source") -> size:int64
+           networld/fs/_read("DIR/source",1,3) -> raw:[]uint8
+           networld/fs/_write("DIR/a/b/out",raw) -> first:int64
+           networld/fs/_append("DIR/a/b/out",raw) -> second:int64
+           networld/fs/_rename("DIR/a/b/out","DIR/done") -> moved:int64
+           networld/fs/_isutf8("DIR/done") -> valid:bool
+           networld/fs/_exists("DIR/done") -> exists:bool
+           networld/fs/_list("DIR") -> names:'[int64]'[]char/utf32
+           position:int64 = 1
+           names/{position} -> selected:[]char/utf32
+           json/_to(names) -> listing:[]char/utf32
+           networld/fs/_del("DIR/source") -> removed:int64
+           _println(mk,size,raw,first,second,moved,valid,exists,selected,listing,removed)
+          }""".replace('DIR',str(folder)))
+          result=run()
+          assert (folder/"done").read_bytes()==b'bcdbcd' and not (folder/"source").exists()
+          assert result.stdout.strip()=='0 6 bcd 3 3 0 true true done ["a","done","source"] 0'
+          layout(r"""rwfunc test() -> () {
+           _input("enter:") -> input:[]char/utf32
+           _print(input, "!")
+           _cerr("oops")
+           _printf(" %03d\n", 9)
+           kvlang/_vet("rwfunc greeting() -> () {}") -> checked:[]char/utf32
+           kvlang/_format("rwfunc greeting() -> () {}") -> formatted:[]char/utf32
+           kvlang/_layout(formatted) -> entry:[]char/utf32
+           kvlang/_printlib("/lib/greeting") -> code:[]char/utf32
+           kvlang/_printstack("") -> stack:[]char/utf32
+           _println(checked,formatted,entry,code,stack)
+          }""")
+          result=command('bin/kvlang','run',store,'/lib/test',source='好\n')
+          assert result.stdout.startswith("enter:好! 009\nok rwfunc greeting") and result.stdout.count("rwfunc greeting")>=2
+          assert "status=host" in result.stdout and "oops" in result.stderr
+          layout(Path("tutorial/byteseek/14-networld/01-exec.kv").read_text())
+          assert run().stdout=="hello from child\nok= 0\nseven= 7\nmissing= 127\nFOO=bar123\nwithenv= 0\n"
+          layout(r"""rwfunc test() -> () {
+           json/_from("{\"hello\":[1,2.5,true,\"汉字\",null,{},[]]}") -> root:map
+           json/_to(root) -> result:[]char/utf32
+           _println(result)
+          }""")
+          assert run().stdout.strip()=='{"hello":[1,2.5,true,"汉字",null,{},[]]}'
+          layout("""rwfunc test() -> () {
+           args:'[int64]'[]char/utf32 = {"sh","-c","printf hello; printf problem >&2; exit 7"}
+           environment:'[int64]'[]char/utf32 = {}
+           networld/proc/_exec(args,environment) -> code:uint8,output:[]uint8,errors:[]uint8
+           _println(code,output,errors)
+          }""")
+          assert run().stdout=="7 hello problem\n"
+          class Echo(http.server.BaseHTTPRequestHandler):
+              def do_POST(self):
+                  self.send_response(200)
+                  self.end_headers()
+                  self.wfile.write(self.headers["X-Test"].encode()+self.rfile.read(int(self.headers["Content-Length"])))
+          with http.server.HTTPServer(('127.0.0.1',0), Echo) as server:
+              threading.Thread(target=server.handle_request,daemon=True).start()
+              layout("""rwfunc test() -> () {
+              http/_call("POST","X-Test: local","http://127.0.0.1:PORT/", "hello") -> response:[]char/utf32
+              _println(response)
+          }""".replace("PORT",str(server.server_port)))
+              assert run().stdout.strip()=='localhello'
+          directory.cleanup()
+          PY
           python3 benchmark/run.py --repeat 1 --no-write
           python3 benchmark/run.py --repeat 1 --no-write --no-publish
 

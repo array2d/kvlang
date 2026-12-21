@@ -1,7 +1,6 @@
 # kvlang 统一构建：各自包含在 repo 内（可执行 bin/，库 lib/，后端 lib/kvspace/），
 # 不装 /usr；各组件独立编译。
 #   make runtimec2  旧 c2 runtime（已归档 oldhero/runtimec2，非默认）
-#   make byteseek   功能完整 Rust runtime → 编译为 byteseek（term/json/http/kvlanglayout/networld 就地 rwkernel）
 #   make layout     Rust layout（kvlanglayout）
 #   make oldhero    Go 旧 runtime（kvlang-go，兼容保留，即将归档）
 #   make test       全量 tutorial 回归
@@ -15,10 +14,6 @@
 BIN         := bin
 LIB         := lib
 BACKEND     := lib/kvspace
-# #493 embed payload 的落点。byteseek/build.rs 固定从这里读（include_bytes! 的路径
-# 在编译期定死），所以位置不是自由选择——改这里必须同步改 build.rs。
-EMBED_DIR   := build/embed
-
 # 产物后缀：Linux=.so macOS=.dylib（uname 判 Darwin，跨平台确定）。
 # C2_LIB 已随 runtimec2 归档一并删除：它只用于取 c2 产物名，
 # 现在 c2 不进默认构建，留着就是一条指向已归档物的死引用。
@@ -28,106 +23,14 @@ else
 SHARED_LIBRARY_SUFFIX := so
 endif
 
-.PHONY: all runtimec3 runtimec2 byteseek layout json oldhero test clean \
-        status clear clear-headers clear-all single \
+.PHONY: all runtimec3 runtimec2 layout json oldhero test clean \
+        status clear clear-headers clear-all \
         kvspace-libs check-kvspace-head stale-gate
 
-# all 只留已迁移干净的组件。两个被摘的组件各有明确原因，不是临时回避：
-#
-#  · byteseek：boot 阶段经 libkvlang_runtimec2 调 kvlangDefRwkernel，而 c2 已归档、
-#    runtimec 尚无该扩展注册 ABI（TASK-035）。
-#
-#  · json（extruntime_tutorial/go/json）：**不归档**，它是扩展 runtime 实现，
-#    只是升级优先级靠后（排在 TASK-042 之后）。当前源码仍调 13 处旧 kvspace
-#    符号且 cgo 链 -lkvlang_runtimec2，所以此刻构建不出来——等 TASK-042/035
-#    落地后升级。目标保留在下面，不在 all 里。
-#
-# 两者加回 all 的条件见对应位置。
 all: stale-gate layout runtimec3
 
 test: all
-	python3 tutorial/test.py --no-build
-
-# 单一二进制（#493）：把 .so 作为字节嵌进 byteseek，启动时 memfd+dlopen，前端用
-# RTLD_NOLOAD 复用已加载的后端。payload 固定组装到 build/embed（不读构建 env）。
-# FRONTEND_SO 是构建期参数（不是运行时环境变量）：本分支构建的 libkvspace.so.1。
-FRONTEND_SO ?=
-# 单一二进制（#493）：**已停用**。它 embed 的是 runtimec2，而 c2 已归档、
-# runtimec 尚无 kvlangDefRwkernel 等价 ABI（TASK-035）——现在构建出来的是启动即崩的
-# 二进制。等 TASK-035 落地、embed 源改成 runtimec 后再恢复。
-# #493 单一二进制：把三个 .so 的字节嵌进 byteseek（memfd + dlopen，不落盘不 exec）。
-#
-# **不再是桩。** 从前这里是 `@echo "single 已停用" && exit 1`——桩把「TASK-035 没做」
-# 和「这条链写错了」混成同一句话，两种情况的下一步完全不同。
-#
-# **末尾必须有运行期冒烟**：这一段是今天实测出来的，不是保险起见。
-#
-# embed 模式把链接期错误**推迟到运行期**：`build.rs` 为每个符号生成函数指针 + 运行期
-# `dlsym`，于是链接器看不到任何未定义符号，`cargo build --features embed` **一定成功**。
-# 实测：构建 rc=0，`bin/byteseek --help` 打印 `missing symbol kvlangXvalueHeadNewNone`
-# 后退出。非 embed 模式则相反——链接期就红，一眼看得出缺哪 12 个。
-#
-# 所以判据是：**「构建成功」不等于「产物能用」**。别的 target 不必跑自己的产物（它们是
-# 库/中间件），但 `single` 这个 target 的定义就是「产出一个能跑的单一二进制」——跑一次
-# 是它自己的验收，不是外部耦合。
-# **先验收、后安装。** 冒烟验的是 cargo 的产物（`byteseek/target/release/`），验过才
-# `cp` 进 `bin/`。反过来做——先进 `bin/` 再验——失败时会留下一个「看起来有、跑起来崩」
-# 的文件，要靠下一道 `bin-gate` 才发现。制造一个必须由下一道闸清理的垃圾，不如根本
-# 不制造：失败时 `bin/` 保持上一次的干净状态。
-single: embed-payload
-	cargo build --release --features embed --manifest-path byteseek/Cargo.toml
-	@out=$$(byteseek/target/release/byteseek --help 2>&1); rc=$$?; \
-	if [ $$rc -ne 0 ]; then \
-	  echo "single: 构建成功但产物跑不起来（rc=$$rc）——embed 把链接期错误推迟到了运行期。"; \
-	  echo "  首行：$$(printf '%s\n' "$$out" | head -1)"; \
-	  echo "  未安装到 $(BIN)/：先验收、后安装。"; \
-	  exit 1; \
-	fi
-	mkdir -p $(BIN)
-	cp byteseek/target/release/byteseek $(BIN)/byteseek
-
-# embed payload：把要嵌进二进制的三个 .so 摆到 build/embed/（build.rs 固定从那里读，
-# 不读任何构建环境变量）。
-#
-# 布局是**单库化之后的真实形态**，不是旧的六件套：
-#   libkvspace.so.1        本仓单库（shm 引擎直接编在里面），不是 dispatch 前端
-#   libkvlang_runtime.so   runtimec 产物
-#   libkvlanglayout.so     layout 产物
-#
-# 旧布局里的 `kvspace/libkvspace-c.so*`（shm 后端）与 `libkvspace_durable.so*`
-# 都已不存在——单库化后 `kvspaceConnect` 不 dlopen 任何后端，那两个文件是死产物。
-# runtimec2 更是早已归档（TASK-041）。所以这里**没有子目录、没有第四第五个文件**。
-#
-# 三个都从 $(LIB) 取，不重新构建：构建是各自 target 的事（layout / runtimec-lib /
-# kvspace-frontend）。本 target 只做「摆位置 + 过闸」。
-embed-payload: stale-gate
-	@for f in libkvspace.so.1 libkvlang_runtime.so libkvlanglayout.so; do \
-	  if [ ! -f "$(LIB)/$$f" ]; then \
-	    case "$$f" in \
-	      libkvspace.so.1)       hint="kvspace-frontend";; \
-	      libkvlang_runtime.so)  hint="runtimec-lib";; \
-	      libkvlanglayout.so)    hint="layout";; \
-	    esac; \
-	    echo "embed-payload: 缺少 $(LIB)/$$f"; \
-	    echo "  先跑：make $$hint"; \
-	    exit 1; \
-	  fi; \
-	done
-	rm -rf $(EMBED_DIR)
-	mkdir -p $(EMBED_DIR)
-	# **必须是 `cp -L`（解引用），不能是 `cp -P`。** `lib/libkvspace.so.1` 在本仓是
-	# 指向 `libkvspace.so.1.0.0` 的符号链接；`-P` 把它原样拷成链接，而 payload 里没有
-	# 被指向的实体——得到一个**断链**。而 build.rs 用 `include_bytes!` 读的是字节，
-	# 链接对它毫无意义。断了不会在 embed-payload 这一步报错，要等编译期才炸。
-	cp -L $(LIB)/libkvspace.so.1 $(LIB)/libkvlang_runtime.so $(LIB)/libkvlanglayout.so $(EMBED_DIR)/
-	@for f in $(EMBED_DIR)/libkvspace.so.1 $(EMBED_DIR)/libkvlang_runtime.so $(EMBED_DIR)/libkvlanglayout.so; do \
-	  if [ ! -f "$$f" ] || [ -L "$$f" ]; then \
-	    echo "embed-payload: $$f 不是普通文件（断链或仍是链接）"; exit 1; \
-	  fi; \
-	done
-	$(foreach f,$(wildcard $(EMBED_DIR)/*.so*),$(call kvspace_stale_gate,$(f))$(STALE_GATE_NEWLINE))
-	@echo "embed payload: $(EMBED_DIR)"
-	@ls -l $(EMBED_DIR)
+	python3 tutorial/test.py --no-build --kvspace=shm:///tmp/kvlang-test.shm
 
 .PHONY: v9
 v9: kvlang-xvalue
@@ -136,7 +39,7 @@ v9: kvlang-xvalue
 	cmake --build build/v9 --target v9 -j
 	cmake --install build/v9 --prefix "$(CURDIR)"
 
-runtimec3: kvlang-xvalue
+runtimec3: layout
 	cmake -S runtimec3 -B build/runtimec3 -DCMAKE_BUILD_TYPE=Release \
 	  -DKVSPACE_INCLUDE_DIRECTORY="$(KVSPACE_INCLUDE_DIRECTORY)"
 	cmake --build build/runtimec3 --target kvlangrun -j
@@ -146,28 +49,12 @@ runtimec2:
 	cmake -S oldhero/runtimec2 -B build/runtimec2 -DCMAKE_BUILD_TYPE=Release
 	cmake --build build/runtimec2 --target kvlang_runtimec2 binircompiler -j
 
-# stdlib 是 byteseek 的**编译期输入**：build.rs 用 include_str! 把 stdlib/**/*.kv
-# 逐个编进 EMBEDDED_KV。而 cargo 的 rerun-if-changed 只覆盖单次 build，
-# 跨目录（stdlib 在仓库根、byteseek 在子目录）不会触发——于是「改了 stdlib、
-# 忘了重建 byteseek」时，二进制里跑的还是旧 stdlib，且**没有任何提示**。
-# 这条依赖把它变成「改了就必须重跑」：不需要每次无条件重编，改了就一定重编。
-BYTESEEK_STDLIB_SOURCES := $(shell find stdlib -name '*.kv')
-BYTESEEK_BINARY := $(BIN)/byteseek
-
-byteseek: $(BYTESEEK_BINARY)
-
-$(BYTESEEK_BINARY): $(BYTESEEK_STDLIB_SOURCES) byteseek/Cargo.toml
-	cargo build --release --manifest-path byteseek/Cargo.toml
-	mkdir -p $(BIN)
-	cp byteseek/target/release/byteseek $(BIN)/byteseek
-
 # ── kvspace 三库 + 使用它们的三个可执行 ────────────────────────────────────
 # 为什么要有这个目标：head 是跨进程 ABI，四个部件（前端 / shm 后端 / durable 后端 /
 # 使用它们的可执行）必须**按同一份布局**构建。只重建其中一个，就会出现「能跑、读
 # 到错值」或「invalid XValue」——症状指向错的地方，排查一次要半小时。
 # 所以这里一次做完：构建三库 → 装到 lib/ 与 lib/kvspace/ → 用探针验证 16 字节 head。
 #
-#   make kvspace-libs   构建三库 + 重出 layout/byteseek/kvspace CLI + 探针验证
 #   make check-kvspace-head   只跑探针（不改任何文件）
 #
 # 两个源仓库**必填，没有默认值**：兄弟目录布局是开发者本地的偶然状态，不是契约。
@@ -187,11 +74,6 @@ kvspace_require = $(if $(strip $($(1))),,$(error 缺少 $(1)：兄弟仓库不�
 
 # ── 陈旧 .so 闸 ──────────────────────────────────────────────────────
 # **「链接成功」不等于「链接的是当前的库」。**
-#
-# `bin/`、`lib/` 是持久目录，而 make 的重建依赖不覆盖它们：上一次构建留在 `lib/`
-# 里的 .so 会被下一次构建当作输入。真实的坑（TASK-082 之后）：`libkvlang_runtime.so`
-# 仍是旧产物，里面还引用已被迁走的 `kvspaceXvalueHeadNew*`；直到 byteseek 链接时才
-# 报 `undefined reference`，而报错指向的是 byteseek——**症状位置不是原因位置**。
 #
 # 为什么链接器没早报：`--no-allow-shlib-undefined` 只在被引用的符号**完全不存在**时
 # 出声；「符号存在但是旧名字」它检查不到，因为旧名字并不在它的观察范围内。
@@ -239,13 +121,6 @@ endef
 # **白名单只列「现在真能构建、且构建出来真能用」的产物。** 加一条进白名单等于承认
 # 这个产物是当前的、可用的。
 #
-#   - `byteseek`：`make single` 现在**能编译成功**（embed 模式把符号解析推迟到运行期），
-#     但一跑就 `missing symbol kvlangXvalueHeadNewNone`——`kvlangXvalueHeadNew*` 只在
-#     共享库 `libkvlang_xvalue.so` 里，而 embed payload 没有它，运行期 dlsym 找不到。
-#     所以它不在白名单：**「构建成功」不等于「能用」**，白名单收的是后者。
-#   - `json-rwkernelext`：target 构建不出（042/035）。
-#
-# 等 035/042 落地、真的能跑起来，再把名字加回来——那时加才是对的。
 BIN_OWNERS := \
 	kvspace=kvspace-cli \
 	kvlang=runtimec3 \
@@ -283,7 +158,7 @@ stale-gate: bin-gate
 	@echo "闸：$(LIB)/ 下全部库通过"
 
 kvspace-libs: kvspace-frontend kvlang-xvalue kvspace-durable-lib
-	$(MAKE) layout byteseek
+	$(MAKE) layout runtimec3
 	$(MAKE) kvspace-cli
 	$(MAKE) check-kvspace-head
 
@@ -386,6 +261,10 @@ layout: stale-gate kvlang-xvalue
 	mkdir -p $(BIN) $(LIB)
 	cp layout/target/release/kvlanglayout $(BIN)/
 	cp layout/target/release/libkvlanglayout.$(SHARED_LIBRARY_SUFFIX) $(LIB)/
+ifeq ($(shell uname -s),Darwin)
+	install_name_tool -id @rpath/libkvlanglayout.dylib $(LIB)/libkvlanglayout.dylib
+	codesign --force --sign - $(LIB)/libkvlanglayout.dylib
+endif
 
 # json 扩展（extruntime_tutorial/go/json）→ bin/json-rwkernelext。
 #
@@ -405,7 +284,6 @@ oldhero:
 clean:
 	rm -rf $(BIN) $(LIB) build
 	cargo clean --manifest-path layout/Cargo.toml
-	cargo clean --manifest-path byteseek/Cargo.toml
 
 # ── 安装态清理（install 的逆操作，kvspace / kvlang 生态） ─────────────────
 #   make clear         删 .so（/usr/lib、/usr/lib/kvspace、/lib、/usr/local/lib …）+ 可执行
@@ -415,7 +293,7 @@ clean:
 SUDO    ?= sudo
 LIBDIRS := /usr/lib/kvspace /usr/lib/x86_64-linux-gnu /usr/lib /lib/x86_64-linux-gnu /lib /usr/local/lib
 BINDIRS := /usr/bin /bin /usr/local/bin
-BINS    := byteseek kvlang kvlanglayout kvspace
+BINS    := kvlang kvlanglayout kvspace
 HDRDIRS := /usr/include/kvspace /usr/include/kvlang /usr/local/include/kvspace /usr/local/include/kvlang
 PCDIRS  := /usr/lib/x86_64-linux-gnu/pkgconfig /usr/lib/pkgconfig /usr/local/lib/pkgconfig
 

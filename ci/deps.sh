@@ -20,7 +20,7 @@
 set -euo pipefail
 if [[ "${1:-}" == --llvm ]]; then
   if [[ "$(uname -s)" == Darwin ]]; then
-    brew install llvm
+    brew install llvm json-c
     echo "CXX=$(xcrun --find clang++)" >> "$GITHUB_ENV"
     echo "LLVM_DIR=$(brew --prefix llvm)/lib/cmake/llvm" >> "$GITHUB_ENV"
   else
@@ -28,7 +28,7 @@ if [[ "${1:-}" == --llvm ]]; then
     curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | sudo gpg --dearmor -o /usr/share/keyrings/llvm.gpg
     echo "deb [signed-by=/usr/share/keyrings/llvm.gpg] https://apt.llvm.org/$VERSION_CODENAME/ llvm-toolchain-$VERSION_CODENAME-23 main" | sudo tee /etc/apt/sources.list.d/llvm.list
     sudo apt-get update
-    sudo apt-get install -y llvm-23-dev clang-23
+    sudo apt-get install -y llvm-23-dev clang-23 libjson-c-dev libcurl4-openssl-dev libreadline-dev pkg-config
     echo /usr/lib/llvm-23/bin >> "$GITHUB_PATH"
     echo "CXX=clang++" >> "$GITHUB_ENV"
   fi

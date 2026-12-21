@@ -44,8 +44,12 @@ static inline bool slot_string(KVLangSlot slot) {
            !memchr(slot.type.data, ',', slot.type.length);
 }
 
-static inline bool integer_map(KVLangSlice type) {
-    return slot_is(type, "'[int64]'int64") || slot_is(type, "'int64'int64");
+static inline const char *indexed_map_pointer(KVLangSlice type) {
+    if (slot_is(type, "'[int64]'int64") || slot_is(type, "'int64'int64"))
+        return "*int64";
+    if (slot_is(type, "'[int64]'[]char/utf32"))
+        return "*[]char/utf32";
+    return NULL;
 }
 
 static inline int compact_shape(KVLangSlice type, const KVLangSlot *indices, unsigned count,
