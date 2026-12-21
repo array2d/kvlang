@@ -1,8 +1,8 @@
 // kvlang/reflect：自省 —— 枚举一棵 lib 子树的能力名
-//   fnlist(name) -> listing：/lib/<name>· 下的能力名，逗号连接
+//   fnlist(name) -> listing：/lib/<name>/ 下的能力名，逗号连接
 //   分类看 xvalue 的 langtype（三轴正交：ref / storetype / langtype），不看名字猜：
-//   skip `def langtype` param slots and dangling None entries (e.g. deleted `<pkg>·init`);
-//   keep `def rwir`, constants, and functions for caller-side filtering.
+//   skip `def langtype` param slots and dangling None entries (e.g. deleted `<pkg>/init`);
+//   keep `def rwkernel`, constants, and functions for caller-side filtering.
 // 期望输出:
 //   math= E, Pi, Tau
 //   kvlang= format, layout, printlib, printstack, vet
@@ -11,17 +11,17 @@
 //   string-nonempty= true
 //   missing-len= 0
 rwfunc test() -> () {
-	kvlang/reflect·fnlist("math") -> m:[]char/utf32
+	kvlang/reflect/fnlist("math") -> m:[]char/utf32
 	_println("math=", m)
-	kvlang/reflect·fnlist("kvlang") -> k:[]char/utf32
+	kvlang/reflect/fnlist("kvlang") -> k:[]char/utf32
 	_println("kvlang=", k)
-	kvlang/reflect·fnlist("string") -> s:[]char/utf32
-	string·contains(s, "allinset") -> a:bool
+	kvlang/reflect/fnlist("string") -> s:[]char/utf32
+	string/contains(s, "allinset") -> a:bool
 	_println("has-allinset=", a)
-	string·contains(s, "[0,") -> p:bool
+	string/contains(s, "[0,") -> p:bool
 	_println("has-param=", p)
-	string·_len(s) -> sl:int64
+	string/_len(s) -> sl:int64
 	_println("string-nonempty=", sl > 0)
-	kvlang/reflect·fnlist("no_such_lib_xyz") -> e:[]char/utf32
-	_println("missing-len=", string·_len(e))
+	kvlang/reflect/fnlist("no_such_lib_xyz") -> e:[]char/utf32
+	_println("missing-len=", string/_len(e))
 }

@@ -1,0 +1,39 @@
+#pragma once
+
+#include <stdint.h>
+#include <stddef.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct {
+    void *kvspace;
+    struct RWKernelPage *pages;
+    uint32_t active;
+} KVLangRuntime;
+
+int loadrwkernel(KVLangRuntime *runtime, const char *artifact);
+int unloadrwkernels(KVLangRuntime *runtime);
+
+int launchrwkerneltyped(KVLangRuntime *runtime, const char *name,
+                        const uint64_t *reads, uint16_t read_count,
+                        uint64_t *writes, uint16_t write_count, uint8_t *types);
+int launchrwkernelbatch(KVLangRuntime *runtime, const char *name,
+                        const uint64_t *reads, uint16_t read_count,
+                        uint64_t *writes, uint16_t write_count, size_t rows);
+int launchrwkernel(KVLangRuntime *runtime, const char *name,
+                   const uint64_t *reads, uint16_t read_count,
+                   uint64_t *writes, uint16_t write_count);
+int createvthread(KVLangRuntime *runtime, const char *function, const uint64_t *reads,
+                  uint16_t read_count, uint16_t write_count, uint64_t *identifier);
+int stepvthread(KVLangRuntime *runtime, uint64_t identifier);
+int readvthreadresults(KVLangRuntime *runtime, uint64_t identifier, uint64_t *writes, uint16_t write_count);
+int destroyvthread(KVLangRuntime *runtime, uint64_t identifier);
+int interpretrwfunc(KVLangRuntime *runtime, const char *function,
+                    const uint64_t *reads, uint16_t read_count,
+                    uint64_t *writes, uint16_t write_count);
+
+#ifdef __cplusplus
+}
+#endif

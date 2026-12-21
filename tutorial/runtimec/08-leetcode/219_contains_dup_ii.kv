@@ -4,16 +4,16 @@
 //   true
 //   false
 rwfunc near_dup(*[]int64 #nums, *int64 #k) -> () {
-	n:int64 = compactarray·_numel(*nums)
+	n:int64 = compactarray/_numel(*nums)
 	h:'[]char/utf8'int64 = {}
 	found:bool = false
 	0 -> i:int64
 	while (i < n) {
 		(*nums)[i] -> x:int64
-		h·*x != None -> exists:bool
+		h/{x} != None -> exists:bool
 
 		if (exists) {
-			h·*x -> j:int64
+			h/{x} -> j:int64
 			if (j > 0) {
 				d:int64 = i - j + 1
 
@@ -24,7 +24,7 @@ rwfunc near_dup(*[]int64 #nums, *int64 #k) -> () {
 			}
 		}
 		if (found == false) {
-			i + 1 -> h·*x
+			i + 1 -> h/{x}
 		}
 		i = i + 1
 	}

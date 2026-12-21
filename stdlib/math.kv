@@ -1,11 +1,11 @@
 // 欢迎加入kvspace世界
-// lib math —— 数学常量（常量成员式）。绝对路径赋值，math·init 落值；读侧同样用绝对路径：
-//   /lib/math·Pi -> p    (unquoted; `"/lib/math·Pi" -> p` copies the string literal)
+// lib math —— 数学常量（常量成员式）。绝对路径赋值，math/init 落值；读侧同样用绝对路径：
+//   /lib/math/Pi -> p    (unquoted; `"/lib/math/Pi" -> p` copies the string literal)
 
 lib math {
-	/lib/math·Pi = 3.141592653589793
-	/lib/math·E = 2.718281828459045
-	/lib/math·Tau = 6.283185307179586
+	/lib/math/Pi = 3.141592653589793
+	/lib/math/E = 2.718281828459045
+	/lib/math/Tau = 6.283185307179586
 
 	rwfunc clamp(*int64 #x, *int64 #lo, *int64 #hi) -> (*int64 #r) {
 		*r = _max(*lo, _min(*x, *hi))
@@ -30,7 +30,7 @@ lib math {
 		if (*a == 0 || *b == 0) {
 			*r = 0
 		} else {
-			g:int64 = math·gcd(*a, *b)
+			g:int64 = math/gcd(*a, *b)
 			*r = _abs(*a ÷ g × *b)
 		}
 	}
@@ -63,12 +63,12 @@ lib math {
 	}
 
 	rwfunc deg2rad(*float64 #deg) -> (*float64 #rad) {
-		/lib/math·Pi -> pi:float64
+		/lib/math/Pi -> pi:float64
 		*rad = *deg × pi ÷ 180.0
 	}
 
 	rwfunc rad2deg(*float64 #rad) -> (*float64 #deg) {
-		/lib/math·Pi -> pi:float64
+		/lib/math/Pi -> pi:float64
 		*deg = *rad × 180.0 ÷ pi
 	}
 }

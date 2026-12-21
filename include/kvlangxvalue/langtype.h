@@ -188,52 +188,28 @@ void kvlangXvalueLangtypeParse(kvlangXvalueStringView text,
     output->form = KVLANG_XVALUE_FORM_UNRECOGNIZED;
 
     if (text.data[0] == '\'') {
-
-        const char *closing =
-            memchr(text.data + 1U, '\'', text.size - 1U);
-
-        if (closing == NULL) {
+        const char *cursor = text.data;
+        const char *end = text.data + text.size;
+        do {
+            const char *closing = memchr(cursor + 1, '\'', (size_t)(end - cursor - 1));
+            if (!closing || closing == cursor + 1 || closing + 1 == end) {
+                abort();
+            }
+            if (cursor == text.data) {
+                output->base = kvlangXvalueStringViewMake(closing + 1, (size_t)(end - closing - 1));
+            }
+            cursor = closing + 1;
+        } while (*cursor == '\'');
+        if (memchr(cursor, '\'', (size_t)(end - cursor))) {
             abort();
         }
-        {
-            const size_t value_offset =
-                (size_t)(closing - text.data) + 1U;
-
-            if (value_offset >= text.size) {
-                abort();
-            }
-            if (memchr(text.data + value_offset, '\'',
-                       text.size - value_offset) != NULL) {
-                abort();
-            }
-            output->form = KVLANG_XVALUE_FORM_MAPPING;
-            output->dimension_count = 0;
-            output->base = kvlangXvalueStringViewMake(
-                text.data + value_offset, text.size - value_offset);
-        }
+        output->form = KVLANG_XVALUE_FORM_MAPPING;
         return;
     }
     if (text.data[0] == '*' || text.data[0] == '@' || text.data[0] == '/') {
         return;
     }
 
-    {
-        size_t scan = 0U;
-        bool has_member_separator = false;
-
-        while (scan + 1U < text.size) {
-
-            if ((uint8_t)text.data[scan] == 0xC2U &&
-                (uint8_t)text.data[scan + 1U] == 0xB7U) {
-                has_member_separator = true;
-                break;
-            }
-            ++scan;
-        }
-        if (has_member_separator) {
-            abort();
-        }
-    }
     while (offset < text.size && text.data[offset] == '[') {
         const char *closing =
             memchr(text.data + offset, ']', text.size - offset);

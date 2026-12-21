@@ -1,4 +1,4 @@
-// kvlang·printstack(vid)：把 /vthread 的活动栈渲染成文本（帧链 + 实参 + 当前指令）
+// kvlang/printstack(vid)：把 /vthread 的活动栈渲染成文本（帧链 + 实参 + 当前指令）
 //   只读：调用后 ‥pc/‥status 不变；vid 传空串 = 当前 vthread
 // 期望输出:
 //   status= true
@@ -16,14 +16,14 @@ rwfunc ps_outer() -> () {
 }
 
 rwfunc test() -> () {
-	vthread·_create("ps_outer") -> vid:char/utf8
+	vthread/_create("ps_outer") -> vid:char/utf8
 	char/utf32(vid) -> vid
-	vthread·_run(vid)
-	kvlang·_printstack(vid) -> st:[]char/utf32
-	_println("status=", string·contains(st, "status=error"))
-	_println("frames=", string·contains(st, "frames=2"))
-	_println("outer-lib=", string·contains(st, "/lib/ps_outer"))
-	_println("inner-lib=", string·contains(st, "/lib/ps_inner"))
-	_println("arg=", string·contains(st, "int64:3"))
-	_println("cur=", string·contains(st, "cur = rwir:div"))
+	vthread/_run(vid)
+	kvlang/_printstack(vid) -> st:[]char/utf32
+	_println("status=", string/contains(st, "status=error"))
+	_println("frames=", string/contains(st, "frames=2"))
+	_println("outer-lib=", string/contains(st, "/lib/ps_outer"))
+	_println("inner-lib=", string/contains(st, "/lib/ps_inner"))
+	_println("arg=", string/contains(st, "int64:3"))
+	_println("cur=", string/contains(st, "cur = rwkernel:div"))
 }

@@ -143,7 +143,7 @@ func TestStringEdges(t *testing.T) {
 		{"escapes", `{"v":"tab\there\nnewline\r\"quote\"\\backslash"}`},
 		{"nul-byte", "{\"v\":\"before\\u0000after\"}"},
 		{"ctrl-chars", "{\"v\":\"\\u0001\\u001f\"}"},
-		{"slash-dot", `{"v":"a/b.c·d[0]"}`},
+		{"slash-dot", `{"v":"a/b.c-d[0]"}`},
 		{"runtime-sep", `{"v":"x‥y"}`},
 		{"long-10k", `{"v":"` + strings.Repeat("x", 10000) + `"}`},
 		{"json-in-string", `{"v":"{\"nested\":[1,2]}"}`},
@@ -181,7 +181,6 @@ func TestKeyEdges(t *testing.T) {
 		{"symbol-key", `{"$ref":1,"@type":2,"#id":3}`, false},
 		{"brace-key", `{"{}":1}`, false},
 		{"long-key", `{"` + strings.Repeat("k", 500) + `":1}`, false},
-		{"midpoint-key", `{"a·b":1}`, true},
 		{"bracket-key", `{"[0]":1}`, true},
 		{"slash-key", `{"a/b":1}`, true},
 		{"runtime-sep-key", `{"a‥b":1}`, true},
@@ -341,13 +340,13 @@ func TestKindStability(t *testing.T) {
 	c := rtConn(t)
 	defer disconnect(c)
 	cases := []struct{ name, in, path string }{
-		{"float-integral", `{"v":1.0}`, "·v"},
-		{"float-1e10", `{"v":1e10}`, "·v"},
-		{"float-frac", `{"v":1.5}`, "·v"},
-		{"int", `{"v":7}`, "·v"},
-		{"neg-zero", `{"v":-0.0}`, "·v"},
-		{"bool", `{"v":true}`, "·v"},
-		{"str", `{"v":"x"}`, "·v"},
+		{"float-integral", `{"v":1.0}`, "/v"},
+		{"float-1e10", `{"v":1e10}`, "/v"},
+		{"float-frac", `{"v":1.5}`, "/v"},
+		{"int", `{"v":7}`, "/v"},
+		{"neg-zero", `{"v":-0.0}`, "/v"},
+		{"bool", `{"v":true}`, "/v"},
+		{"str", `{"v":"x"}`, "/v"},
 	}
 	for _, cc := range cases {
 		r1 := "/ks/a-" + cc.name

@@ -60,7 +60,7 @@ fn accept_known_kinds_on_literal() {
         "\tx:[]int64 = [1, 2]\n",
         "\tx:[2]float32 = [1.0, 2.0]\n",
         "\tp:Point = {x=1}\n",
-        "\tm:[]char/utf8·int64 = {}\n",
+        "\tm:'[]char/utf8'int64 = {}\n",
     ];
     for body in cases {
         let src = format!("struct Point {{\n\tx:int64=0\n}}\nrwfunc f() -> () {{\n{body}}}\n");

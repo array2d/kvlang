@@ -5,9 +5,9 @@ pub const KIND_CHAR: &str = "char/utf32";
 
 pub const KIND_DEF_STRUCT: &str = "def struct";
 
-pub const KIND_RWIR: &str = "rwir";
+pub const KIND_RWKERNEL: &str = "rwkernel";
 pub const KIND_RWFUNC: &str = "rwfunc";
-pub const KIND_DEF_RWIR: &str = "def rwir";
+pub const KIND_DEF_RWKERNEL: &str = "def rwkernel";
 pub const KIND_DEF_LANGTYPE: &str = "def langtype";
 
 
@@ -153,7 +153,7 @@ fn plain_value(k: &str, b: &[u8]) -> String {
             .chunks(4)
             .map(|c| char::from_u32(le_u32(c)).unwrap_or('\u{FFFD}'))
             .collect(),
-        "rwir" | "rwfunc" | "def rwir" => {
+        "rwkernel" | "rwfunc" | "def rwkernel" => {
             let (nr, nw, dynamic) = if b.len() >= 5 {
                 (
                     u16::from_le_bytes([b[0], b[1]]),
@@ -190,10 +190,10 @@ fn counts_body(nr: i32, nw: i32, dynamic: bool) -> Result<Vec<u8>, String> {
     Ok(raw)
 }
 
-pub fn new_rwir(kv: &mut ffi::Kv, key: &str, nr: i32, nw: i32, sig: &str) -> Result<(), String> {
+pub fn new_rwkernel(kv: &mut ffi::Kv, key: &str, nr: i32, nw: i32, sig: &str) -> Result<(), String> {
     let mut raw = counts_body(nr, nw, false)?;
     raw.extend_from_slice(sig.as_bytes());
-    ffi::xvalue_to_wire(kv, key, KIND_RWIR, &raw, 1, KIND_RWIR)
+    ffi::xvalue_to_wire(kv, key, KIND_RWKERNEL, &raw, 1, KIND_RWKERNEL)
 }
 
 pub fn new_rwfunc_call(kv: &mut ffi::Kv, key: &str, nr: i32, nw: i32, sig: &str) -> Result<(), String> {
@@ -202,16 +202,16 @@ pub fn new_rwfunc_call(kv: &mut ffi::Kv, key: &str, nr: i32, nw: i32, sig: &str)
     ffi::xvalue_to_wire(kv, key, KIND_RWFUNC, &raw, 1, KIND_RWFUNC)
 }
 
-pub fn new_typed_rwir(kv: &mut ffi::Kv, key: &str, name: &str, langtype: &str) -> Result<(), String> {
+pub fn new_typed_rwkernel(kv: &mut ffi::Kv, key: &str, name: &str, langtype: &str) -> Result<(), String> {
     let mut raw = counts_body(0, 0, false)?;
     raw.extend_from_slice(name.as_bytes());
     raw.push(0);
     raw.extend_from_slice(langtype.as_bytes());
-    ffi::xvalue_to_wire(kv, key, KIND_RWIR, &raw, 1, KIND_RWIR)
+    ffi::xvalue_to_wire(kv, key, KIND_RWKERNEL, &raw, 1, KIND_RWKERNEL)
 }
 
-pub fn new_defrwir(kv: &mut ffi::Kv, key: &str, nr: i32, nw: i32, dynamic: bool) -> Result<(), String> {
-    ffi::xvalue_to_wire(kv, key, KIND_DEF_RWIR, &counts_body(nr, nw, dynamic)?, 1, KIND_DEF_RWIR)
+pub fn new_def_rwkernel(kv: &mut ffi::Kv, key: &str, nr: i32, nw: i32, dynamic: bool) -> Result<(), String> {
+    ffi::xvalue_to_wire(kv, key, KIND_DEF_RWKERNEL, &counts_body(nr, nw, dynamic)?, 1, KIND_DEF_RWKERNEL)
 }
 
 pub const INPLACE_SUFFIX: &str = " inplace";
@@ -321,10 +321,10 @@ pub fn write_slot_name(data: &[u8]) -> (String, String) {
             return (name, ty);
         }
     }
-    (rwir_sig(data), String::new())
+    (rwkernel_sig(data), String::new())
 }
 
-pub fn rwir_sig(data: &[u8]) -> String {
+pub fn rwkernel_sig(data: &[u8]) -> String {
     if data.is_empty() {
         return String::new();
     }
@@ -348,7 +348,7 @@ mod map_langtype_tests {
             "'[int64]'int64",
             "'[float64,float64]'[]char/utf32",
             "'[int32,int32]'int64",
-            "'[int64]·[]char/utf8'int64",
+            "'[int64]/[]char/utf8'int64",
             "'bool'int64",
         ] {
             assert!(is_map_langtype(text), "expected map: {text}");

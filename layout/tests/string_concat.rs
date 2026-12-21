@@ -50,12 +50,12 @@ fn op_texts(db: &str) -> Vec<(String, String)> {
     let mut kv = Kv::conn(db);
     init_dirs(&mut kv).unwrap();
     let mut out = Vec::new();
-    for c in kv.list("/lib/t/", false, false) {
+    for c in kv.list("/lib/t/.text/", false, false) {
         let name = c.trim_end_matches('/').to_string();
         if !name.starts_with('[') || !name.ends_with(",0]") {
             continue;
         }
-        let key = format!("/lib/t/{name}");
+        let key = format!("/lib/t/.text/{name}");
         let alloc = kv.get_one(&key);
         let kind = kvkind::kind(&alloc, &kv.langtype_of(&key));
         let b = kvkind::body(&alloc);
@@ -66,7 +66,7 @@ fn op_texts(db: &str) -> Vec<(String, String)> {
 }
 
 const SRC: &str =
-    "rwfunc t() -> (*char/utf32 #r) {\n    a = \"hello\"\n    b = a + \"!\"\n    b -> *r\n}\n";
+    "rwfunc t() -> (*[]char/utf32 #r) {\n    a:[]char/utf32 = \"hello\"\n    b:[]char/utf32 = a + \"!\"\n    b -> *r\n}\n";
 
 #[test]
 fn string_plus_becomes_concat() {
@@ -79,14 +79,14 @@ fn string_plus_becomes_concat() {
     );
     let ops = op_texts(&db);
     assert!(
-        ops.iter().any(|(k, t)| k == "rwir" && t == "string·concat"),
-        "expected string·concat rwir, got {ops:?}"
+        ops.iter().any(|(k, t)| k == "rwkernel" && t == "string/_concat"),
+        "expected string/concat rwkernel, got {ops:?}"
     );
 }
 
 #[test]
 fn mixed_string_and_number_is_layout_error() {
-    let src = "rwfunc t() -> (*char/utf32 #r) {\n    a = \"x\"\n    b = a + 1\n    b -> *r\n}\n";
+    let src = "rwfunc t() -> (*[]char/utf32 #r) {\n    a = \"x\"\n    b = a + 1\n    b -> *r\n}\n";
     let fx = layout("mix", src, &[]);
     let out = &fx.out;
     assert!(!out.status.success());

@@ -24,7 +24,8 @@ KVLANG_ROOT = ROOT.parent
 INCS = [str(KVLANG_ROOT / "include")]
 KVSPACE_INCLUDE = ""
 LIB = ""
-XVALUE_LIB = str(KVLANG_ROOT / "lib" / "libkvlang_xvalue.so")
+LIBRARY_SUFFIX = ".dylib" if sys.platform == "darwin" else ".so"
+XVALUE_LIB = str(KVLANG_ROOT / "lib" / ("libkvlang_xvalue" + LIBRARY_SUFFIX))
 
 passed = 0
 failed = 0
@@ -75,33 +76,33 @@ def test_c():
     src, bin = ROOT / "01_basic.c", BUILD / "01_basic"
     if not cc(src, bin):
         return
-    run("C: run", [str(bin)], {"LD_LIBRARY_PATH": LIB})
+    run("C: run", [str(bin)], LIBRARY_ENVIRONMENT)
 
 
 def test_cpp():
     src, bin = ROOT / "02_cpp.cpp", BUILD / "02_cpp"
     if not cc(src, bin, cpp=True):
         return
-    run("C++: run", [str(bin)], {"LD_LIBRARY_PATH": LIB})
+    run("C++: run", [str(bin)], LIBRARY_ENVIRONMENT)
 
 
 def test_python():
     run("Python: test", [sys.executable, str(ROOT / "03_python.py"),
-                         f"{LIB}/libkvspace.so"])
+                         f"{LIB}/libkvspace{LIBRARY_SUFFIX}"])
 
 
 def test_integrity():
     src, bin = ROOT / "05_integrity.c", BUILD / "05_integrity"
     if not cc(src, bin):
         return
-    run("C: integrity run", [str(bin)], {"LD_LIBRARY_PATH": LIB})
+    run("C: integrity run", [str(bin)], LIBRARY_ENVIRONMENT)
 
 
 def test_multiprocess():
     src, bin = ROOT / "06_multiprocess.c", BUILD / "06_multiprocess"
     if not cc(src, bin):
         return
-    run("C: multiprocess run", [str(bin), "/tmp/kv_mp.shm"], {"LD_LIBRARY_PATH": LIB})
+    run("C: multiprocess run", [str(bin), "/tmp/kv_mp.shm"], LIBRARY_ENVIRONMENT)
 
 
 def test_rust():
@@ -109,7 +110,7 @@ def test_rust():
     if not run("Rust: compile", ["rustc", str(src), "-L", LIB, "-l", "kvspace",
                                  "-o", str(bin)]):
         return
-    run("Rust: run", [str(bin)], {"LD_LIBRARY_PATH": LIB})
+    run("Rust: run", [str(bin)], LIBRARY_ENVIRONMENT)
 
 
 if __name__ == "__main__":
@@ -125,6 +126,7 @@ if __name__ == "__main__":
     args = ap.parse_args()
     KVSPACE_INCLUDE = args.kvspace_include
     LIB = args.kvspace_lib
+    LIBRARY_ENVIRONMENT = {"DYLD_LIBRARY_PATH" if sys.platform == "darwin" else "LD_LIBRARY_PATH": LIB}
     XVALUE_LIB = args.xvalue_lib
     INCS = [str(KVLANG_ROOT / "include"), KVSPACE_INCLUDE]
 

@@ -1,4 +1,4 @@
-// xv·swap：交换数组两下标元素，返回新数组，原数组不变
+// xv/swap：交换数组两下标元素，返回新数组，原数组不变
 // 期望输出:
 //   swap(0,2)[0]: 30
 //   swap(0,2)[2]: 10
@@ -6,7 +6,7 @@
 
 rwfunc test() -> () {
 	a:[]int64 = [10, 20, 30, 40]
-	b:[]int64 = xv·swap(a, 0, 2)
+	b:[]int64 = xv/swap(a, 0, 2)
 	_println("swap(0,2)[0]:", b[0])
 	_println("swap(0,2)[2]:", b[2])
 	_println("original[0]:", a[0])

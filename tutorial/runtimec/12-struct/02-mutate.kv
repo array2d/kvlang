@@ -1,5 +1,5 @@
 // mutate: 实例成员可读可写
-// 语义: p·field 是普通 KV 成员，创建后可用 val -> p·field 改写。
+// 语义: p/field 是普通 KV 成员，创建后可用 val -> p/field 改写。
 // 期望输出:
 //   before x= 1  y= 2
 //   after x= 5  y= 2
@@ -10,9 +10,9 @@ struct P {
 
 rwfunc test() -> () {
 	p:P = {x=1 y=2}
-	p·x, p·y -> a:int64, b:int64
+	p/x, p/y -> a:int64, b:int64
 	_println("before x=", a, " y=", b)
-	5 -> p·x
-	p·x, p·y -> c:int64, d:int64
+	5 -> p/x
+	p/x, p/y -> c:int64, d:int64
 	_println("after x=", c, " y=", d)
 }

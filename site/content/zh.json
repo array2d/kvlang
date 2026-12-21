@@ -2,24 +2,24 @@
   "locale": "zh",
   "meta": {
     "lang": "zh-CN",
-    "title": "kvlang — 纯文本解释型语言",
-    "description": "kvlang 是一门纯文本解释型语言：代码与数据同处一棵 KV 树。程序计数器是一条路径，源码即 IR，每个值都是纯文本。",
+    "title": "kvlang — 从 rwfunc 到原生机器指令",
+    "description": "runtimec3 在 KVSpace 中解释 rwfunc。v9 将可融合的计算编译为带 arch 的 rwkernel，由 runtimec3 通过 launchrwkernel 向匹配的架构发射。",
     "canonical": "https://kvlang.com/zh/",
     "hreflangEn": "https://kvlang.com/",
     "hreflangZh": "https://kvlang.com/zh/",
     "hreflangDefault": "https://kvlang.com/",
     "alternateTitle": "README_CN",
     "alternateHref": "https://raw.githubusercontent.com/array2d/kvlang/master/README_CN.md",
-    "ogTitle": "kvlang — 纯文本解释型语言",
-    "ogDescription": "代码与数据同处一棵 KV 树。程序计数器是一条路径，源码即 IR，每个值都是纯文本。",
+    "ogTitle": "kvlang — 从 rwfunc 到原生机器指令",
+    "ogDescription": "runtimec3 在 KVSpace 中解释 rwfunc。v9 将可融合的计算编译为带 arch 的 rwkernel，由 runtimec3 通过 launchrwkernel 向匹配的架构发射。",
     "ogUrl": "https://kvlang.com/zh/",
     "ogImage": "https://kvlang.com/img/kvlang-architecture.zh.png",
     "ogImageWidth": "2480",
     "ogImageHeight": "1264",
-    "twitterTitle": "kvlang — 纯文本解释型语言",
-    "twitterDescription": "代码与数据同处一棵 KV 树。程序计数器是一条路径，源码即 IR，每个值都是纯文本。",
+    "twitterTitle": "kvlang — 从 rwfunc 到原生机器指令",
+    "twitterDescription": "runtimec3 在 KVSpace 中解释 rwfunc。v9 将可融合的计算编译为带 arch 的 rwkernel，由 runtimec3 通过 launchrwkernel 向匹配的架构发射。",
     "twitterImage": "https://kvlang.com/img/kvlang-architecture.zh.png",
-    "jsonLdDescription": "一门纯文本解释型语言：代码与数据同处一棵 KV 树。"
+    "jsonLdDescription": "runtimec3 在 KVSpace 中解释 rwfunc。v9 将可融合的计算编译为带 arch 的 rwkernel，由 runtimec3 通过 launchrwkernel 向匹配的架构发射。"
   },
   "nav": {
     "home": "/zh/",
@@ -64,8 +64,8 @@
   },
   "home": {
     "hero": {
-      "title": "一门纯文本解释型语言：代码与数据同处一棵 KV 树。",
-      "lead": "程序计数器是一条路径，源码即 IR，每个值都是纯文本——任何 KV 客户端都能查看，崩溃后可从原指令继续。",
+      "title": "同一份函数定义，解释与原生两种执行方式。",
+      "lead": "KVSpace 为代码和数据提供统一寻址。runtimec3 可以逐条解释 rwfunc，也可以调用由同一份定义编译出的原生内核。",
       "download": "下载 {{VERSION}}",
       "downloadHref": "https://github.com/array2d/kvlang/releases",
       "quickStart": "快速开始",
@@ -77,27 +77,43 @@
     "features": [
       {
         "featureClass": "feature",
+        "title": "函数定义",
+        "body": "affine 把 3 乘以 4 再加 5。score 对中间值 17 求平方。",
+        "code": "rwfunc score(int64 #value, int64 #scale, int64 #bias) -> (*int64 #result) {\n    affine(value, scale, bias) -> shifted:int64\n    _mul(shifted, shifted) -> *result\n}",
+        "source": "README.md",
+        "codeHtml": "<pre class=\"code\"><code>rwfunc score(int64 #value, int64 #scale, int64 #bias) -> (*int64 #result) {\n    affine(value, scale, bias) -> shifted:int64\n    _mul(shifted, shifted) -> *result\n}</code></pre>"
+      },
+      {
+        "featureClass": "feature",
+        "title": "定义与产物共存于 KVSpace",
+        "body": "解释器读取 .param 和 .text。编译器保留原函数，把 N 字节机器码写入 /rwkernel。",
+        "code": "/lib/score/.param/[0,-1]    int64\n/lib/score/.text/[1,0]      rwfunc    affine\n/lib/score/.text/[2,0]      rwkernel  _mul\n/rwkernel/llvm/_score       [N]uint8",
+        "source": "README.md",
+        "codeHtml": "<pre class=\"code\"><code>/lib/score/.param/[0,-1]    int64\n/lib/score/.text/[1,0]      rwfunc    affine\n/lib/score/.text/[2,0]      rwkernel  _mul\n/rwkernel/llvm/_score       [N]uint8</code></pre>"
+      },
+      {
+        "featureClass": "feature single",
+        "title": "三次内核调用合为一次",
+        "body": "解释器依次调用 _mul、_add、_mul。v9 将 affine 展开到 score 中，调用方只需发射一次 _score。图中的 AArch64 示例用 madd 和 mul 完成运算。",
+        "code": "",
+        "source": "",
+        "codeHtml": ""
+      },
+      {
+        "featureClass": "feature single",
+        "title": "函数修改后如何处理",
+        "body": "调用前，runtimec3 核对 score 和 affine 的来源时间戳。任一函数变化都会使旧入口失效。批量调用在批首先检查一次。",
+        "code": "",
+        "source": "",
+        "codeHtml": ""
+      },
+      {
+        "featureClass": "feature signature",
         "title": "写出结果与原地更新",
         "body": "参数写作 <code>类型 #参数名</code>。add 写出新结果，add_to 读取并更新原值。原地读写的参数只在写参侧声明一次，类型前加 <code>inplace</code>。",
         "code": "lib main {\n    rwfunc add(int64 #a, int64 #b) -> (*int64 #c) {\n        a + b -> *c\n    }\n\n    rwfunc add_to(int64 #delta) -> (inplace *int64 #total) {\n        *total + delta -> *total\n    }\n}",
         "source": "README.md",
         "codeHtml": "<pre class=\"code\"><code>lib main {\n    rwfunc add(int64 #a, int64 #b) -> (*int64 #c) {\n        a + b -> *c\n    }\n\n    rwfunc add_to(int64 #delta) -> (inplace *int64 #total) {\n        *total + delta -> *total\n    }\n}</code></pre>"
-      },
-      {
-        "featureClass": "feature",
-        "title": "PC 是路径，崩溃可续",
-        "body": "没有独立的调用栈。帧深直接写在程序计数器里，重启后的进程可以从同一条指令继续执行。",
-        "code": "PC    = \"/vthread/&lt;vid&gt;/[1]/[3,0]\"            vthread vid, frame 1, instruction 3",
-        "source": "README.md",
-        "codeHtml": "<pre class=\"code\"><code><!-- source: README.md -->\nPC    = \"/vthread/&lt;vid&gt;/[1]/[3,0]\"            vthread vid, frame 1, instruction 3</code></pre>"
-      },
-      {
-        "featureClass": "feature",
-        "title": "小核心，扩展在上",
-        "body": "核心运行时只负责执行与跳转。其余每个 opcode 都注册在 <code class=\"inline\">/lib/&lt;opcode&gt;</code>，交给声明了它的运行时兑现。",
-        "code": "/lib/&lt;opcode&gt;/vids/&lt;vtid&gt; = pc",
-        "source": "README.md",
-        "codeHtml": "<pre class=\"code\"><code><!-- source: README.md -->\n/lib/&lt;opcode&gt;/vids/&lt;vtid&gt; = pc</code></pre>"
       },
       {
         "featureClass": "feature single",
@@ -108,25 +124,17 @@
         "codeHtml": ""
       },
       {
-        "featureClass": "feature",
-        "title": "字节一致的双后端",
-        "body": "一套 PascalCase C ABI，两个实现由 DSN 选择。同一份程序在共享内存、文件或 Redis 上运行，落盘字节完全一致。",
-        "code": "KVSPACE=shm:///tmp/kvlang.shm ./bin/byteseek tutorial/01-basics/hello.kv   # libkvspace\n# fs:// and redis:// require linking kvspace-durable instead of libkvspace.",
-        "source": "README.md",
-        "codeHtml": "<pre class=\"code\"><code><!-- source: README.md -->\nKVSPACE=shm:///tmp/kvlang.shm ./bin/byteseek tutorial/01-basics/hello.kv   # libkvspace\n# fs:// and redis:// require linking kvspace-durable instead of libkvspace.</code></pre>"
-      },
-      {
         "featureClass": "feature single",
-        "title": "为 Agent 而生",
-        "body": "源码、值与编译产物都是同一棵树里的纯文本。deepx 以 kvlang 作为前端语言；byteseek 通过同样的 KV 读写，读取并改写自己的代码与状态。 <a class=\"fact\" href=\"https://github.com/array2d/kvlang#use-cases\">查看用例 →</a>",
+        "title": "架构设计与实现进展",
+        "body": "提案 #676 定义了融合边界和多架构执行方向。v9 已能为受支持的函数生成 CUDA 源码，GPU 发射仍在规划中。 <a class=\"fact\" href=\"https://github.com/array2d/kvlang/issues/676\">阅读提案 #676 →</a>",
         "code": "",
         "source": "",
         "codeHtml": ""
       }
     ],
     "ecosystem": {
-      "title": "生态架构 · rwfunc → rwkernel → ISA",
-      "lead": "同一个函数可以针对不同 CPU 和 GPU 架构编译。下图展示 runtimec3 如何从解释执行转到原生执行。",
+      "title": "rwfunc → rwkernel → ISA",
+      "lead": "rwfunc 描述计算，rwkernel 确定一次发射执行哪些计算，目标指令集架构（ISA）决定处理器执行哪些机器指令。",
       "alt": "runtimec3 在 KVSpace 中解释 rwfunc，通过 launchrwkernel 向匹配 arch 的处理器发射内核。图中 GPU 发射为规划路径。",
       "layers": [
         {
@@ -139,14 +147,14 @@
         },
         {
           "title": "ISA · 机器指令",
-          "body": "runtimec3 通过 launchrwkernel 向匹配 arch 的处理器发射内核。#676 原型支持本机 aarch64 和 x86_64。GPU 发射仍在规划中。"
+          "body": "runtimec3 通过 launchrwkernel 向匹配 arch 的处理器发射调用。当前支持 aarch64 和 x86_64 本机执行，GPU 发射规划覆盖 sm_80、sm_90 等目标。"
         }
       ],
       "image": "/img/kvlang-architecture.zh.png"
     },
     "start": {
       "title": "开始使用",
-      "lead": "三步跑起来。",
+      "lead": "发行版示例使用 byteseek。runtimec3 和 v9 的源码构建方式见下方。",
       "steps": [
         {
           "title": "1 · 安装",
@@ -167,15 +175,15 @@
           "code": "",
           "source": "",
           "codeHtml": "",
-          "bodyHtml": "<p><a href=\"https://github.com/array2d/kvlang/blob/master/tutorial/01-basics/hello.kv\">tutorial/01-basics/hello.kv</a> — {{TUTORIAL_COUNT}} 个锚定用例中的第一个。</p>"
+          "bodyHtml": "<p><a href=\"https://github.com/array2d/kvlang/tree/master/tutorial/\">tutorial/</a> 按运行时组织示例。</p>"
         }
       ],
       "sourceBuild": {
         "summary": "从源码构建",
-        "code": "make all                                     # runtime(C) + layout(Rust) + byteseek(Rust) + json(Go)",
+        "code": "make layout runtimec3 KVSPACE_SRC=\"$KVSPACE_SRC\"\ncargo build --manifest-path v9/Cargo.toml",
         "source": "README.md",
-        "codeHtml": "<pre class=\"code\"><code><!-- source: README.md -->\nmake all                                     # runtime(C) + layout(Rust) + byteseek(Rust) + json(Go)</code></pre>",
-        "bodyHtml": "<p>需要 C 工具链 + cmake、Rust（cargo）与 kvspace ABI 库。详见 <a href=\"https://github.com/array2d/kvlang/blob/master/README_CN.md#quick-start从源码\">README_CN</a>。</p>"
+        "codeHtml": "<pre class=\"code\"><code>make layout runtimec3 KVSPACE_SRC=\"$KVSPACE_SRC\"\ncargo build --manifest-path v9/Cargo.toml</code></pre>",
+        "bodyHtml": "<p>在 #676 分支中，将 KVSPACE_SRC 设为 KVSpace 源码目录，使用 CMake、Rust 和 Clang 构建。</p>"
       }
     },
     "learn": {
@@ -184,7 +192,7 @@
       "cards": [
         {
           "title": "教程",
-          "body": "{{TUTORIAL_COUNT}} 个可运行用例，分布在 15 章。",
+          "body": "浏览 {{TUTORIAL_COUNT}} 个标有预期输出的示例。",
           "href": "https://github.com/array2d/kvlang/tree/master/tutorial",
           "label": "tutorial/ →"
         },
@@ -202,17 +210,15 @@
         }
       ]
     },
-    "featuresTitle": "为什么是 kvlang",
-    "featuresLead": "小核心，其余能力全部注册在路径上。"
+    "featuresTitle": "score(3, 4, 5) 如何得到 289",
+    "featuresLead": "以同一个函数为例，对照解释执行与 CPU 原生执行。"
   },
   "runtimes": {
-    "heroTitle": "运行时扩展",
+    "heroTitle": "runtimec3 如何发射内核",
     "heroLeads": [
-      "kvlang 是以扩展为主的编程语言。核心刻意保持最小，能力由 runtime 扩展与 lib 提供。多个 runtime 扩展运行在同一个 kvspace 中——同一棵树里的代码、帧与值，对所有参与者可见。",
-      "runtime 把 opcode 注册到 <code class=\"inline\">/lib/&lt;opcode&gt;</code>；lib 是一组 rwir/rwfunc 定义，layout 进同一棵树。",
-      "<a href=\"https://github.com/array2d/deepx\">deepx</a> 仓库是模型定义，不是 runtime 扩展；<a href=\"https://github.com/array2d/deepx-design\">deepx-design</a> 是文档。二者都不列入下表。",
-      "<strong>注册方式并不统一。</strong> runtime-c 就是 C 核心；runtime-rs 与 deepx-cpu-compute 嵌入它并声明能力集。deepx-cpu-compute 还会把签名写入 <code class=\"inline\">/lib/&lt;opcode&gt;</code> 供分布式调度。deepx-compute-cuda 通过自建的 <code class=\"inline\">TfFactory</code> 注册 tensor 函数。Metal 的 compute / heap / io 平面与 heap-cuda 则在 Redis 任务队列上交换裸 opcode（<code class=\"inline\">add</code>、<code class=\"inline\">load</code>、<code class=\"inline\">print</code>、<code class=\"inline\">save</code>），不走 <code class=\"inline\">/lib</code> 路由。",
-      "所有 deepx 扩展都将迁移为嵌入 runtime-c 核心并通过能力集/路由契约注册；迁移完成前，表中如实记录当前机制。"
+      "解释器从 KVSpace 读取函数定义。遇到内核调用时，将内核名、读参和写参交给 <strong>launchrwkernel</strong>。内核的 <strong>arch</strong> 指定目标处理器架构。",
+      "对于编译生成的 CPU 内核，runtimec3 校验架构、签名和来源时间戳，将可信机器码装入进程私有的可执行页。来源未变时复用入口。",
+      "目前每个产物键只保存一份本机机器码。多种架构产物的自动选择和 GPU 设备发射仍在规划中。"
     ],
     "tableHeaders": [
       "运行时",
@@ -221,6 +227,95 @@
       "介绍 / 备注"
     ],
     "rows": [
+      {
+        "name": "deepx-common-metal",
+        "href": "https://github.com/array2d/deepx-common-metal",
+        "arch": [
+          "darwin-arm64"
+        ],
+        "notes": "Metal <strong>HAL</strong>：设备检测与共享 Metal context，供其余 Metal 行使用。",
+        "libHtml": "<span class=\"muted\">—</span>",
+        "archHtml": "<code class=\"inline\">darwin-arm64</code>",
+        "archNote": ""
+      },
+      {
+        "name": "deepx-compute-cuda",
+        "href": "https://github.com/array2d/deepx-compute-cuda",
+        "arch": [
+          "linux-x86_64"
+        ],
+        "notes": "CUDA <strong>op-plat</strong>：通过自建 <code class=\"inline\">TfFactory</code> 注册 <code class=\"inline\">deepx/miaobyte/*</code> tensor 函数；在 CUDA 12.8 容器中构建，CMake 目标为 <code class=\"inline\">sm_75</code>。",
+        "libHtml": "<span class=\"muted\">—</span>",
+        "archHtml": "<code class=\"inline\">linux-x86_64</code>",
+        "archNote": " + CUDA"
+      },
+      {
+        "name": "deepx-compute-metal",
+        "href": "https://github.com/array2d/deepx-compute-metal",
+        "arch": [
+          "darwin-arm64"
+        ],
+        "notes": "Metal <strong>op-plat</strong>：在 GPU 上运行 elementwise / reduce / changeshape kernel；裸 task opcode 经 Redis 到达，不走 <code class=\"inline\">/lib</code>。依赖 Metal，不依赖 CUDA。",
+        "libHtml": "<span class=\"muted\">—</span>",
+        "archHtml": "<code class=\"inline\">darwin-arm64</code>",
+        "archNote": ""
+      },
+      {
+        "name": "deepx-cpu-compute",
+        "href": "https://github.com/array2d/deepx-cpu-compute",
+        "arch": [
+          "linux-x86_64",
+          "linux-arm64",
+          "darwin-x86_64",
+          "darwin-arm64"
+        ],
+        "notes": "CPU <strong>op-plat</strong>：基于 OpenBLAS / Highway / OpenMP 的 tensor kernel。声明 <code class=\"inline\">myrwkernelcaps = deepx/miaobyte/*</code>（<code class=\"inline\">add</code>、<code class=\"inline\">sub</code>、<code class=\"inline\">mul</code>、<code class=\"inline\">div</code> 等），嵌入 C 核心，并把签名写入 <code class=\"inline\">/lib</code> 供分布式调度。",
+        "libHtml": "<span class=\"muted\">—</span>",
+        "archHtml": "<code class=\"inline\">linux-x86_64</code>、<code class=\"inline\">linux-arm64</code>、<code class=\"inline\">darwin-x86_64</code>、<code class=\"inline\">darwin-arm64</code>",
+        "archNote": ""
+      },
+      {
+        "name": "deepx-cuda-kernelcompiler",
+        "href": "https://github.com/array2d/deepx-cuda-kernelcompiler",
+        "arch": [
+          "linux-x86_64"
+        ],
+        "notes": "GPU <strong>kernel compiler</strong>：把 kvlang tensor op 降为 TileLang kernel（AOT <code class=\"inline\">.so</code>）；不注册 opcode。",
+        "libHtml": "<span class=\"muted\">—</span>",
+        "archHtml": "<code class=\"inline\">linux-x86_64</code>",
+        "archNote": " + CUDA"
+      },
+      {
+        "name": "deepx-heap-cuda",
+        "href": "https://github.com/array2d/deepx-heap-cuda",
+        "arch": [],
+        "notes": "CUDA <strong>heap-plat</strong>：设备 / 主机内存生命周期与同步。Redis 驱动的服务，不是 kvlang 能力集。",
+        "libHtml": "<span class=\"muted\">—</span>",
+        "archHtml": "",
+        "archNote": "CUDA（仓库未固定 OS）"
+      },
+      {
+        "name": "deepx-heap-metal",
+        "href": "https://github.com/array2d/deepx-heap-metal",
+        "arch": [
+          "darwin-arm64"
+        ],
+        "notes": "Metal <strong>heap-plat</strong>：与 Metal 计算平面配套的 tensor 生命周期与共享内存簿记。Redis 驱动的服务，不是 kvlang 能力集。",
+        "libHtml": "<span class=\"muted\">—</span>",
+        "archHtml": "<code class=\"inline\">darwin-arm64</code>",
+        "archNote": ""
+      },
+      {
+        "name": "deepx-io-metal",
+        "href": "https://github.com/array2d/deepx-io-metal",
+        "arch": [
+          "darwin-arm64"
+        ],
+        "notes": "Metal <strong>io-plat</strong>：经 Redis 队列驱动的 <code class=\"inline\">load</code> / <code class=\"inline\">print</code> / <code class=\"inline\">save</code> 任务。",
+        "libHtml": "<span class=\"muted\">—</span>",
+        "archHtml": "<code class=\"inline\">darwin-arm64</code>",
+        "archNote": ""
+      },
       {
         "name": "runtime-c",
         "href": "https://github.com/array2d/kvlang/tree/master/runtime",
@@ -256,101 +351,12 @@
         "libHtml": "<a href=\"https://github.com/array2d/byteseek\">byteseek</a>",
         "archHtml": "<code class=\"inline\">linux-x86_64</code>、<code class=\"inline\">darwin-arm64</code>",
         "archNote": ""
-      },
-      {
-        "name": "deepx-cpu-compute",
-        "href": "https://github.com/array2d/deepx-cpu-compute",
-        "arch": [
-          "linux-x86_64",
-          "linux-arm64",
-          "darwin-x86_64",
-          "darwin-arm64"
-        ],
-        "notes": "CPU <strong>op-plat</strong>：基于 OpenBLAS / Highway / OpenMP 的 tensor kernel。声明 <code class=\"inline\">myrwircaps = deepx/miaobyte·*</code>（<code class=\"inline\">add</code>、<code class=\"inline\">sub</code>、<code class=\"inline\">mul</code>、<code class=\"inline\">div</code> 等），嵌入 C 核心，并把签名写入 <code class=\"inline\">/lib</code> 供分布式调度。",
-        "libHtml": "<span class=\"muted\">—</span>",
-        "archHtml": "<code class=\"inline\">linux-x86_64</code>、<code class=\"inline\">linux-arm64</code>、<code class=\"inline\">darwin-x86_64</code>、<code class=\"inline\">darwin-arm64</code>",
-        "archNote": ""
-      },
-      {
-        "name": "deepx-compute-metal",
-        "href": "https://github.com/array2d/deepx-compute-metal",
-        "arch": [
-          "darwin-arm64"
-        ],
-        "notes": "Metal <strong>op-plat</strong>：在 GPU 上运行 elementwise / reduce / changeshape kernel；裸 task opcode 经 Redis 到达，不走 <code class=\"inline\">/lib</code>。依赖 Metal，不依赖 CUDA。",
-        "libHtml": "<span class=\"muted\">—</span>",
-        "archHtml": "<code class=\"inline\">darwin-arm64</code>",
-        "archNote": ""
-      },
-      {
-        "name": "deepx-common-metal",
-        "href": "https://github.com/array2d/deepx-common-metal",
-        "arch": [
-          "darwin-arm64"
-        ],
-        "notes": "Metal <strong>HAL</strong>：设备检测与共享 Metal context，供其余 Metal 行使用。",
-        "libHtml": "<span class=\"muted\">—</span>",
-        "archHtml": "<code class=\"inline\">darwin-arm64</code>",
-        "archNote": ""
-      },
-      {
-        "name": "deepx-heap-metal",
-        "href": "https://github.com/array2d/deepx-heap-metal",
-        "arch": [
-          "darwin-arm64"
-        ],
-        "notes": "Metal <strong>heap-plat</strong>：与 Metal 计算平面配套的 tensor 生命周期与共享内存簿记。Redis 驱动的服务，不是 kvlang 能力集。",
-        "libHtml": "<span class=\"muted\">—</span>",
-        "archHtml": "<code class=\"inline\">darwin-arm64</code>",
-        "archNote": ""
-      },
-      {
-        "name": "deepx-io-metal",
-        "href": "https://github.com/array2d/deepx-io-metal",
-        "arch": [
-          "darwin-arm64"
-        ],
-        "notes": "Metal <strong>io-plat</strong>：经 Redis 队列驱动的 <code class=\"inline\">load</code> / <code class=\"inline\">print</code> / <code class=\"inline\">save</code> 任务。",
-        "libHtml": "<span class=\"muted\">—</span>",
-        "archHtml": "<code class=\"inline\">darwin-arm64</code>",
-        "archNote": ""
-      },
-      {
-        "name": "deepx-compute-cuda",
-        "href": "https://github.com/array2d/deepx-compute-cuda",
-        "arch": [
-          "linux-x86_64"
-        ],
-        "notes": "CUDA <strong>op-plat</strong>：通过自建 <code class=\"inline\">TfFactory</code> 注册 <code class=\"inline\">deepx/miaobyte·*</code> tensor 函数；在 CUDA 12.8 容器中构建，CMake 目标为 <code class=\"inline\">sm_75</code>。",
-        "libHtml": "<span class=\"muted\">—</span>",
-        "archHtml": "<code class=\"inline\">linux-x86_64</code>",
-        "archNote": " + CUDA"
-      },
-      {
-        "name": "deepx-heap-cuda",
-        "href": "https://github.com/array2d/deepx-heap-cuda",
-        "arch": [],
-        "notes": "CUDA <strong>heap-plat</strong>：设备 / 主机内存生命周期与同步。Redis 驱动的服务，不是 kvlang 能力集。",
-        "libHtml": "<span class=\"muted\">—</span>",
-        "archHtml": "",
-        "archNote": "CUDA（仓库未固定 OS）"
-      },
-      {
-        "name": "deepx-cuda-kernelcompiler",
-        "href": "https://github.com/array2d/deepx-cuda-kernelcompiler",
-        "arch": [
-          "linux-x86_64"
-        ],
-        "notes": "GPU <strong>kernel compiler</strong>：把 kvlang tensor op 降为 TileLang kernel（AOT <code class=\"inline\">.so</code>）；不注册 opcode。",
-        "libHtml": "<span class=\"muted\">—</span>",
-        "archHtml": "<code class=\"inline\">linux-x86_64</code>",
-        "archNote": " + CUDA"
       }
     ],
-    "footnote": "扩展通过注册生长，而不是改核心：新能力落在 <code class=\"inline\">/lib</code>，任何 runtime 都可以提供。每个 lib 依赖同一行的 runtime 才能运行；lib 的 opcode 注册在该 runtime 的 <code class=\"inline\">/lib/&lt;opcode&gt;</code> 下。",
+    "footnote": "此表保留早期组件的接入方式。当前执行模型见提案 #676。",
     "meta": {
-      "title": "运行时扩展 — kvlang",
-      "description": "kvlang 是以扩展为主的编程语言：核心保持最小，能力由 runtime 扩展与 lib 提供，多个 runtime 共享同一个 kvspace。",
+      "title": "runtimec3 如何发射内核 — kvlang",
+      "description": "runtimec3 在 KVSpace 中解释 rwfunc。v9 将可融合的计算编译为带 arch 的 rwkernel，由 runtimec3 通过 launchrwkernel 向匹配的架构发射。",
       "canonical": "https://kvlang.com/zh/runtimes/",
       "ogUrl": "https://kvlang.com/zh/runtimes/",
       "alternateTitle": "README_CN",
@@ -369,7 +375,8 @@
         "hreflang": "en",
         "lang": "en"
       }
-    }
+    },
+    "archiveTitle": "早期运行时与扩展目录"
   },
   "footer": {
     "links": [
@@ -410,7 +417,7 @@
         "href": "/llms.txt"
       }
     ],
-    "note": "本页每个事实都可追溯到规范或教程。机器可读的源清单：<a href=\"/llms.txt\">/llms.txt</a>。"
+    "note": "执行架构 · <a href=\"https://github.com/array2d/kvlang/issues/676\">#676</a> · <a href=\"/llms.txt\">llms.txt</a>"
   },
   "benchmarks": {
     "title": "基准测试",

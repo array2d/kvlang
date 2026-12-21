@@ -59,7 +59,7 @@ pub enum Kind {
     RBrace,
     LBrack,
     RBrack,
-    Dot,
+    PathSeparator,
     Colon,
     Return,
     If,
@@ -86,7 +86,7 @@ impl Kind {
             Kind::RBrace => "RBRACE",
             Kind::LBrack => "LBRACK",
             Kind::RBrack => "RBRACK",
-            Kind::Dot => "DOT",
+            Kind::PathSeparator => "PATH_SEPARATOR",
             Kind::Colon => "COLON",
             Kind::Return => "RETURN",
             Kind::If => "IF",
@@ -258,10 +258,7 @@ fn advance_line_count(
 }
 
 pub(crate) fn is_token_delim_at(src: &[u8], i: usize) -> bool {
-    match src[i] {
-        0xC2 => src.get(i + 1) == Some(&0xB7),
-        c => is_ascii_token_delim(c),
-    }
+    is_ascii_token_delim(src[i])
 }
 
 pub(crate) fn has_token_delim(s: &str) -> bool {
@@ -275,6 +272,7 @@ fn is_ascii_token_delim(c: u8) -> bool {
         b' ' | b'\t'
             | b'\n'
             | b'\r'
+            | b'/'
             | b';'
             | b','
             | b')'
@@ -299,10 +297,7 @@ fn is_ascii_token_delim(c: u8) -> bool {
 }
 
 fn is_abs_path_start(c: u8) -> bool {
-    (b'a'..=b'z').contains(&c)
-        || (b'A'..=b'Z').contains(&c)
-        || (b'0'..=b'9').contains(&c)
-        || c == b'_'
+    c.is_ascii_alphanumeric() || c == b'_' || c >= 0x80
 }
 
 pub fn scan(src: &str) -> Vec<Token> {
@@ -460,6 +455,12 @@ pub fn scan_with_diags(src: &str) -> (Vec<Token>, Vec<Diagnostic>) {
             while i < src.len() && !is_token_delim_at(src, i) {
                 i += 1;
             }
+            if src[i..].starts_with(b"/*") {
+                i += 2;
+                while src.get(i) == Some(&b'*') {
+                    i += 1;
+                }
+            }
             if i == start + 1 {
                 diags.push(lex_error(
                     p,
@@ -504,61 +505,35 @@ pub fn scan_with_diags(src: &str) -> (Vec<Token>, Vec<Diagnostic>) {
                 i = next;
                 continue;
             }
-            if i + 1 < src.len() && is_abs_path_start(src[i + 1]) {
-                let start = i;
-                i += 1;
-                while i < src.len() {
-                    if src[i] == 0xC2 && i + 1 < src.len() && src[i + 1] == 0xB7 {
-                        if i + 2 < src.len() && src[i + 2] == b'*' {
-                            break;
-                        }
-                        i += 2;
-                        if i < src.len() && src[i] == b'[' {
-                            while i < src.len() && src[i] != b']' {
-                                i += 1;
-                            }
-                            if i < src.len() {
-                                i += 1;
-                            }
-                        }
-                        continue;
-                    }
-                    if src[i] == b'.' {
-                        i += 1;
-                        continue;
-                    }
-                    if is_token_delim_at(src, i) {
-                        break;
-                    }
+            let adjacent = i > 0 && !src[i - 1].is_ascii_whitespace()
+                && src.get(i + 1).is_some_and(|c| !c.is_ascii_whitespace());
+            let suffix = adjacent && tokens.last().is_some_and(|token| match token.kind {
+                Kind::Ident => !symbol::lookup(&token.value).unary,
+                Kind::Literal => token.quote == b'"' || token.value.starts_with('/')
+                    || tokens.iter().rev().nth(1).is_some_and(|t| t.kind == Kind::PathSeparator),
+                Kind::RParen | Kind::RBrace | Kind::RBrack => true,
+                _ => false,
+            });
+            let start = i;
+            i += 1;
+            let kind = if suffix {
+                Kind::PathSeparator
+            } else if src.get(i).is_some_and(|&c| is_abs_path_start(c))
+                && (!adjacent || !src[start - 1].is_ascii_digit()) {
+                while i < src.len() && (!is_token_delim_at(src, i)
+                    || (src[i] == b'/' && !matches!(src.get(i + 1), Some(b'{' | b'[' | b'/' | b'*')))) {
                     i += 1;
                 }
-                tokens.push(Token {
-                    kind: Kind::Literal,
-                    value: String::from_utf8_lossy(&src[start..i]).into_owned(),
-                    pos: p,
-                    quote: 0,
-                });
+                Kind::Literal
             } else {
-                tokens.push(Token {
-                    kind: Kind::Ident,
-                    value: "/".to_string(),
-                    pos: p,
-                    quote: 0,
-                });
-                i += 1;
-            }
-            continue;
-        }
-
-        if c == 0xC2 && i + 1 < src.len() && src[i + 1] == 0xB7 {
+                Kind::Ident
+            };
             tokens.push(Token {
-                kind: Kind::Dot,
-                value: "·".to_string(),
+                kind,
+                value: String::from_utf8_lossy(&src[start..i]).into_owned(),
                 pos: p,
                 quote: 0,
             });
-            i += 2;
-            prev_newline = false;
             continue;
         }
 
@@ -636,7 +611,7 @@ pub fn scan_with_diags(src: &str) -> (Vec<Token>, Vec<Diagnostic>) {
             continue;
         }
         let word = String::from_utf8_lossy(&src[start..i]).into_owned();
-        if let Some(k) = keyword(&word) {
+        if let Some(k) = keyword(&word).filter(|_| !tokens.last().is_some_and(|t| t.kind == Kind::PathSeparator)) {
             tokens.push(Token {
                 kind: k,
                 value: word,
@@ -653,6 +628,11 @@ pub fn scan_with_diags(src: &str) -> (Vec<Token>, Vec<Diagnostic>) {
         }
     }
 
+    for token in &tokens {
+        if token.quote == 0 && token.kind != Kind::Comment && token.value.contains('\u{b7}') {
+            diags.push(lex_error(token.pos, "invalid path separator, use /"));
+        }
+    }
     tokens.push(Token::eof(pos(i, line, line_start)));
     (tokens, diags)
 }
@@ -668,7 +648,7 @@ mod tests {
             .map(|t| {
                 let k = match t.kind {
                     Kind::Ident => "I",
-                    Kind::Dot => "D",
+                    Kind::PathSeparator => "D",
                     _ => "?",
                 };
                 format!("{k}:{}", t.value)
@@ -682,13 +662,16 @@ mod tests {
     }
 
     #[test]
-    fn only_c2_b7_is_member_delimiter() {
+    fn path_segments_and_division() {
         assert_eq!(toks("温度°C"), vec!["I:温度°C"]);
         assert_eq!(toks("µs"), vec!["I:µs"]);
-        assert_eq!(toks("a·b"), vec!["I:a", "D:·", "I:b"]);
-        assert_eq!(toks("a·*k"), vec!["I:a", "D:·", "I:*", "I:k"]);
+        assert_eq!(toks("a/b"), vec!["I:a", "D:/", "I:b"]);
+        assert_eq!(toks("a/{k}"), vec!["I:a", "D:/", "?:{", "I:k", "?:}"]);
+        assert_eq!(toks("a / b"), vec!["I:a", "I:/", "I:b"]);
+        assert_eq!(toks("1/2"), vec!["?:1", "I:/", "?:2"]);
+        assert_eq!(toks("/lib/数学/相加"), vec!["?:/lib/数学/相加"]);
         assert!(!has_token_delim("点°"));
-        assert!(has_token_delim("a·b"));
+        assert!(has_token_delim("a/b"));
     }
 
     #[test]

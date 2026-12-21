@@ -30,7 +30,7 @@ compact 值按长度是否在类型里固定分为两种；两者都是一个 XV
 - **只有一维**：bufferarray 不允许第二个轴；多维定长走定长数组（tensor）。
 - **元素必须定宽**：`bool`、10 种数值标量、`char/utf32`（4 字节码点）、`char/ascii`（1 字节）。
   `char/utf8` 按 1 字节码元缓冲，码点宽度 1–4 字节，因此不提供 O(1) 码点下标。
-- **有效长度** 就是 `bodylen`——wire 上唯一的长度量。`string·len` 再按编码换算单位：
+- **有效长度** 就是 `bodylen`——wire 上唯一的长度量。`string/len` 再按编码换算单位：
   utf8/ascii 返回字节数，utf32 返回码点数。
 - **容量** 是存储后端的物理分配字节数，可以大于有效长度，用于原地增长，但它**不进 wire**
   （wire 里的 `bodylen` 始终是有效长度，不是容量）。容量是存储分配属性，不是类型的一部分。
@@ -65,37 +65,37 @@ compact 值按长度是否在类型里固定分为两种；两者都是一个 XV
   `[T; len]`。bufferarray 对应运行时长度 + 容量的缓冲（如 Go slice、Rust `Vec<T>` 的
   `len/cap`），但容量只是分配属性，不是类型参数。
 - **实现约束**：定长数组的元素种类与元素宽度在创建时确定，创建后 body 的字节布局不再改变；
-  bufferarray 可在容量内改变有效长度。`compactarray·newreinterpret` 只替换 langtype 视图、
-  body 原样保留；需要不同元素布局时必须新建 compact（`compactarray·new` / `newslice` /
+  bufferarray 可在容量内改变有效长度。`compactarray/newreinterpret` 只替换 langtype 视图、
+  body 原样保留；需要不同元素布局时必须新建 compact（`compactarray/new` / `newslice` /
   `newreshape`），不能就地改。
 
 ### compact 元素访问
 
-下标 `a[i]` 是 compact 元素访问：读降级为 `compactarray·at`，写（`a[i]=v` 或 `v -> a[i]`）降级为
-`compactarray·set`。
+下标 `a[i]` 是 compact 元素访问：读降级为 `compactarray/at`，写（`a[i]=v` 或 `v -> a[i]`）降级为
+`compactarray/set`。
 
 ```kv
-a[1] -> e          // 等价 compactarray·at(a, 1) -> e
-a[2] = 99          // 等价 compactarray·set(a, 2, 99) -> a
-99 -> a[0]         // 右箭头下标写，等价 compactarray·set(a, 0, 99) -> a
+a[1] -> e          // 等价 compactarray/at(a, 1) -> e
+a[2] = 99          // 等价 compactarray/set(a, 2, 99) -> a
+99 -> a[0]         // 右箭头下标写，等价 compactarray/set(a, 0, 99) -> a
 ```
 
-`compactarray·at` / `compactarray·set` **仅接受 compact 数组**（维数非 0）：对 stringkeymap 或标量报
+`compactarray/at` / `compactarray/set` **仅接受 compact 数组**（维数非 0）：对 stringkeymap 或标量报
 TypeError。索引个数**必须**等于维数，按 row-major 折算扁平偏移；越界报 IndexError。写回保持 dims
-不变。`compactarray·set` **只做同槽 patch**（写预创建槽 body）；`tmp = compactarray·set(a, i, v)` 这类
-异槽写法非法，必须先 `compactarray·copy` 再同槽 set：
+不变。`compactarray/set` **只做同槽 patch**（写预创建槽 body）；`tmp = compactarray/set(a, i, v)` 这类
+异槽写法非法，必须先 `compactarray/copy` 再同槽 set：
 
 ```kv
-tmp = compactarray·copy(a)      // 专职创建副本
-compactarray·set(tmp, i, v) -> tmp   // 同槽 patch
+tmp = compactarray/copy(a)      // 专职创建副本
+compactarray/set(tmp, i, v) -> tmp   // 同槽 patch
 ```
 
 ### 多维 compact（tensor）
 
-多维 compact 由 `compactarray·newreshape` 从一维铺开：
+多维 compact 由 `compactarray/newreshape` 从一维铺开：
 
 ```kv
-m = compactarray·newreshape([1, 2, 3, 4], 2, 2)   // dims = [2,2]
+m = compactarray/newreshape([1, 2, 3, 4], 2, 2)   // dims = [2,2]
 7 -> m[1, 0]                          // 多维下标写
 m[0, 1] -> x                          // 多维下标读
 ```
@@ -106,8 +106,8 @@ m[0, 1] -> x                          // 多维下标读
 
 | 算子 | 语义 |
 |------|------|
-| `compactarray·langtype(a)` | 返回 head 的 langtype 串（如 `[4]int64`） |
-| `compactarray·bodylen(a)` | 返回 body 字节数 |
-| `compactarray·newreinterpret(a, "[]uint8")` | 原样保留 body 字节，只替换 langtype（`[3]int64` 24 字节 → `[24]uint8`） |
+| `compactarray/langtype(a)` | 返回 head 的 langtype 串（如 `[4]int64`） |
+| `compactarray/bodylen(a)` | 返回 body 字节数 |
+| `compactarray/newreinterpret(a, "[]uint8")` | 原样保留 body 字节，只替换 langtype（`[3]int64` 24 字节 → `[24]uint8`） |
 "#### -> /lib/kvlang/spec/类型系统/compact形态
 }

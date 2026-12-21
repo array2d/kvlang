@@ -1,29 +1,29 @@
 // 欢迎加入kvspace世界
-// lib http —— 网络抓取标准库。rwir 只有 http·call(method, header, url, body)；
+// lib http —— 网络抓取标准库。rwkernel 只有 http/call(method, header, url, body)；
 // get/post/put/del/patch/head/post_json 都是 rwfunc 封装（kv 源码，可寻址/可自改）。
 // 字符串类型恒 []char/utf32（kvlang 字面量默认编码）。header 是 "K: V\nK2: V2" 原文块，
 // 空串 = 无 header；body 空串 = 无请求体。
 
 lib http {
 	rwfunc get(*[]char/utf32 #url) -> (*[]char/utf32 #resp) {
-		http·_call("GET", "", *url, "") -> *resp
+		http/_call("GET", "", *url, "") -> *resp
 	}
 	rwfunc post(*[]char/utf32 #url, *[]char/utf32 #body) -> (*[]char/utf32 #resp) {
-		http·_call("POST", "", *url, *body) -> *resp
+		http/_call("POST", "", *url, *body) -> *resp
 	}
 	rwfunc put(*[]char/utf32 #url, *[]char/utf32 #body) -> (*[]char/utf32 #resp) {
-		http·_call("PUT", "", *url, *body) -> *resp
+		http/_call("PUT", "", *url, *body) -> *resp
 	}
 	rwfunc del(*[]char/utf32 #url) -> (*[]char/utf32 #resp) {
-		http·_call("DELETE", "", *url, "") -> *resp
+		http/_call("DELETE", "", *url, "") -> *resp
 	}
 	rwfunc patch(*[]char/utf32 #url, *[]char/utf32 #body) -> (*[]char/utf32 #resp) {
-		http·_call("PATCH", "", *url, *body) -> *resp
+		http/_call("PATCH", "", *url, *body) -> *resp
 	}
 	rwfunc head(*[]char/utf32 #url) -> (*[]char/utf32 #resp) {
-		http·_call("HEAD", "", *url, "") -> *resp
+		http/_call("HEAD", "", *url, "") -> *resp
 	}
 	rwfunc post_json(*[]char/utf32 #url, *[]char/utf32 #body) -> (*[]char/utf32 #resp) {
-		http·_call("POST", "Content-Type: application/json", *url, *body) -> *resp
+		http/_call("POST", "Content-Type: application/json", *url, *body) -> *resp
 	}
 }

@@ -166,39 +166,3 @@ pub fn number_body(s: &str, langtype: &str) -> Vec<u8> {
         _ => s.parse::<f64>().unwrap_or(0.0).to_le_bytes().to_vec(),
     }
 }
-
-
-pub fn output_opid(name: &str) -> Option<u16> {
-    match name {
-        "println" => Some(0xFF01),
-        "print" => Some(0xFF02),
-        "cerr" => Some(0xFF03),
-        _ => None,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn output_opid_maps_three_bare_names() {
-        assert_eq!(output_opid("println"), Some(65281));
-        assert_eq!(output_opid("print"), Some(65282));
-        assert_eq!(output_opid("cerr"), Some(65283));
-        assert_eq!(output_opid("println").unwrap().to_string(), "65281");
-        assert_eq!(output_opid("print").unwrap().to_string(), "65282");
-        assert_eq!(output_opid("cerr").unwrap().to_string(), "65283");
-    }
-
-    #[test]
-    fn output_opid_is_exact_match_only() {
-        assert_eq!(output_opid("x·println"), None);
-        assert_eq!(output_opid("mypkg·print"), None);
-        assert_eq!(output_opid("printlns"), None);
-        assert_eq!(output_opid("Print"), None);
-        assert_eq!(output_opid(""), None);
-        assert_eq!(output_opid("add"), None);
-        assert_eq!(output_opid("kvspace·listlen"), None);
-    }
-}

@@ -4,56 +4,50 @@
 //   1) 列 string 包自身成员（38 个函数的签名键 / 源码 / 目录条目，192 条）；
 //   2) Recurse into a single function directory (count/) to inspect instruction and label slots;
 //      ‥labels/ is a system segment hidden from parent listings, so walk it explicitly.
-// 成员经 `kvspace·members` 取：值与同名目录共存时后端会同时给出裸名与目录名（两个实体，
+// 成员经 `kvspace/members` 取：值与同名目录共存时后端会同时给出裸名与目录名（两个实体，
 // 后端不去重），members 折成一条，遍历侧不必各自去重（见 lib kvspace 注释）。
-// 目录判定不看 list 的尾斜杠（三后端不统一）：<名>/ 是结构目录，<名>· 是成员前缀目录。
-// 两种拼写都试，先 / 后 ·。kvspace·listat 返回 utf8，须显式转 char/utf32 才能索引（utf32）。
+// 目录判定不看 list 的尾斜杠（三后端不统一）：<名>/ 是目录。
+// kvspace/listat 返回 utf8，须显式转 char/utf32 才能索引（utf32）。
 // 期望输出:
-//   /lib/string·
+//   /lib/string/
 //   upper
-//   upper.src
+//   upper/.src
 //   count/
-//   [0,-1]
-//   /lib/string·count/
-//   [0,0] rwfunc
+//   .param/[0,-1]
+//   /lib/string/count/
+//   .text/[0,0] rwfunc
 //   ‥labels/
 //   _do_9
 rwfunc walk(*[]char/utf32 #path, *[]char/utf32 #indent, *int64 #down) -> () {
 	ms:'[int64]'[]char/utf32 = {}
-	kvspace·members(*path) -> (ms, n:int64)
+	kvspace/members(*path) -> (ms, n:int64)
 	0 -> i:int64
 	while (i < n) {
-		kvspace·_listat(ms, i) -> mk:char/utf8
-		ms·*mk -> nm8:[]char/utf32
+		kvspace/_listat(ms, i) -> mk:char/utf8
+		ms/{mk} -> nm8:[]char/utf32
 		char/utf32(nm8) -> nm:[]char/utf32
 		*path + nm -> full:[]char/utf32
 		"" -> child:[]char/utf32
-		string·_find(nm, "/") -> sl:int64
+		string/_find(nm, "/") -> sl:int64
 		if (sl >= 0) {
 			full -> child
 		} else {
 			full + "/" -> d1:[]char/utf32
-			kvspace·_listlen(d1) -> c1:int64
+			kvspace/_listlen(d1) -> c1:int64
 			if (c1 > 0) {
 				d1 -> child
-			} else {
-				full + "·" -> d2:[]char/utf32
-				kvspace·_listlen(d2) -> c2:int64
-				if (c2 > 0) {
-					d2 -> child
-				}
 			}
 		}
 		if (child == "") {
 			// `full` is a runtime string (`full -> v` copies the string, not the target key);
 			// copy the leaf to a fixed scratch key and read it via an unquoted path.
-			kvspace·_del("/tmp/walk_lib_leaf") -> _
-			kvspace·_cp(full, "/tmp/walk_lib_leaf")
+			kvspace/_del("/tmp/walk_lib_leaf") -> _
+			kvspace/_cp(full, "/tmp/walk_lib_leaf")
 			/tmp/walk_lib_leaf -> v
 			if (v == None) {
 				_println(*indent, nm)
 			} else {
-				xvaluehead·_getlangtype("/tmp/walk_lib_leaf") -> lt:[]char/utf8
+				xvaluehead/_getlangtype("/tmp/walk_lib_leaf") -> lt:[]char/utf8
 				char/utf32(lt) -> lts:[]char/utf32
 				_println(*indent, nm, lts)
 			}
@@ -67,11 +61,11 @@ rwfunc walk(*[]char/utf32 #path, *[]char/utf32 #indent, *int64 #down) -> () {
 	}
 }
 rwfunc test() -> () {
-	_println("/lib/string·")
-	walk("/lib/string·", "  ", 0)
-	_println("/lib/string·count/")
-	walk("/lib/string·count/", "  ", 1)
+	_println("/lib/string/")
+	walk("/lib/string/", "  ", 0)
+	_println("/lib/string/count/")
+	walk("/lib/string/count/", "  ", 1)
 	// System segments (prefixed with ‥) are omitted from parent listings; walk explicitly.
-	_println("/lib/string·count/‥labels/")
-	walk("/lib/string·count/‥labels/", "  ", 0)
+	_println("/lib/string/count/‥labels/")
+	walk("/lib/string/count/‥labels/", "  ", 0)
 }
