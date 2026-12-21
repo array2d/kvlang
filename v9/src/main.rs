@@ -7,7 +7,7 @@ use std::{ptr, slice};
 
 const LANGTYPE: u8 = 1;
 const ARCHITECTURE: u8 = 3;
-const ARGUMENT_COUNTS: u8 = 4;
+const SIGNATURE: u8 = 4;
 const SOURCE_CTIMES: u8 = 5;
 const TAIL_ROWS: u8 = 6;
 
@@ -116,10 +116,16 @@ impl Library {
             sources.push(0);
         }
         let language_type = format!("[{}]uint8", code.len());
-        let mut counts = [0; 5];
-        counts[4] = can_fail as u8;
-        counts[..2].copy_from_slice(&(kernel.functions[0].inputs as u16).to_le_bytes());
-        counts[2..4].copy_from_slice(&(kernel.functions[0].outputs as u16).to_le_bytes());
+        let function = &kernel.functions[0];
+        let mut signature = Vec::new();
+        signature.extend_from_slice(&(function.inputs as u16).to_le_bytes());
+        signature.extend_from_slice(&(function.outputs as u16).to_le_bytes());
+        signature.push(can_fail as u8);
+        signature.extend(
+            function.slots[..function.inputs + function.outputs]
+                .iter()
+                .map(|&ty| ty as u8),
+        );
         let tail_rows: Vec<u8> = kernel.functions[0]
             .tail_rows()
             .flat_map(u32::to_le_bytes)
@@ -128,7 +134,7 @@ impl Library {
         for (tag, value) in [
             (LANGTYPE, language_type.as_bytes()),
             (ARCHITECTURE, architecture.as_bytes()),
-            (ARGUMENT_COUNTS, &counts[..]),
+            (SIGNATURE, &signature[..]),
             (SOURCE_CTIMES, &sources[..]),
             (TAIL_ROWS, &tail_rows[..]),
         ] {

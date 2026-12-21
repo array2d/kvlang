@@ -1,6 +1,6 @@
-// def rwkernel _copy(int64|bool #value) -> (int64|bool #result)
-#include <stdint.h>
+// def rwkernel _copy(int64|bool|float64 #value) -> (int64|bool|float64 #result)
+#include "rwkernel_argument.h"
 
-uint64_t rwkernel_copy(uint64_t value) {
+RWKernelArgument rwkernel_copy(RWKernelArgument value) {
     return value;
 }

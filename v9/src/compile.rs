@@ -3,9 +3,9 @@ use std::collections::{BTreeMap, HashMap};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Scalar {
-    Integer,
-    Boolean,
-    Float,
+    Integer = 1,
+    Boolean = 2,
+    Float = 4,
 }
 use Scalar::*;
 

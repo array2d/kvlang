@@ -1,0 +1,10 @@
+#pragma once
+
+#include <stdint.h>
+
+enum { RWKERNEL_INT64 = 1, RWKERNEL_BOOL = 2, RWKERNEL_FLOAT64 = 4 };
+
+typedef struct {
+    uint64_t bits;
+    uint8_t type;
+} RWKernelArgument;

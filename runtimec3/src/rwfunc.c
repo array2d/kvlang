@@ -1,4 +1,5 @@
 #include "kvlang_runtime.h"
+#include "rwkernel_argument.h"
 
 #include <errno.h>
 #include <stdbool.h>
@@ -42,6 +43,8 @@ typedef struct Frame {
     size_t local_count;
     Slice tail_rows;
     uint64_t *arguments;
+    uint8_t *argument_types;
+    uint8_t *types;
     size_t capacity;
     Slice locals[];
 } Frame;
@@ -71,8 +74,14 @@ static uint16_t count(const uint8_t *bytes) {
     return (uint16_t)(bytes[0] | (bytes[1] << 8));
 }
 
-static bool scalar_type(Slice type) {
-    return equals(type, "int64") || equals(type, "bool") || equals(type, "float64");
+static uint8_t scalar_type(Slice type) {
+    if (equals(type, "int64"))
+        return RWKERNEL_INT64;
+    if (equals(type, "bool"))
+        return RWKERNEL_BOOL;
+    if (equals(type, "float64"))
+        return RWKERNEL_FLOAT64;
+    return 0;
 }
 
 static int signature(const Frame *frame) {
@@ -94,17 +103,18 @@ static int signature(const Frame *frame) {
         status = slot(frame, ".param", 0, column, &parameter);
         if (status)
             return status;
-        if (!equals(parameter.type, "def langtype") || !scalar_type(parameter.body))
+        uint8_t type = scalar_type(parameter.body);
+        if (!equals(parameter.type, "def langtype") || !type)
             return -ENOTSUP;
-        if (column < 0 && equals(parameter.body, "bool") && frame->reads[-column - 1] > 1)
+        int index = column < 0 ? -column - 1 : frame->read_count + column - 1;
+        frame->types[index] = type;
+        if (column < 0 && frame->caller && type != frame->caller->argument_types[index])
+            return -EINVAL;
+        if (column < 0 && type == RWKERNEL_BOOL && frame->reads[index] > 1)
             return -EINVAL;
     }
     return 0;
 }
-
-enum Input { RAW_INPUT, WORD_INPUT, FLOAT_INPUT, CONDITION };
-
-#include "rwkernel_inputs.h"
 
 static int reference(Slot operand, Slice *name, Slice *type) {
     if (!equals(operand.type, "rwkernel") || operand.body.length <= 5 ||
@@ -144,12 +154,13 @@ static int parameter_index(Slice name, bool input, uint16_t limit) {
     return position ? (int)position - 1 : -EBADMSG;
 }
 
-static int read_operand(const Frame *frame, int column, enum Input input, uint64_t *value) {
+static int read_operand(const Frame *frame, int column, uint8_t *actual, uint64_t *value) {
     Slot operand;
     int status = slot(frame, ".text", frame->row, column, &operand);
     if (status)
         return status;
     Slice type = operand.type;
+    *actual = scalar_type(type);
     if (equals(type, "bool") && operand.body.length == 1) {
         *value = operand.body.data[0];
         if (*value > 1)
@@ -165,24 +176,20 @@ static int read_operand(const Frame *frame, int column, enum Input input, uint64
             int index = parameter_index(name, true, frame->read_count);
             if (index < 0)
                 return index;
+            *actual = frame->types[index];
             *value = frame->reads[index];
         } else {
             size_t index = local(frame, name);
             if (index == frame->local_count)
                 return -ENOENT;
+            *actual = frame->types[frame->read_count + frame->write_count + index];
             *value = frame->values[index];
         }
     }
-    if (input == CONDITION && !equals(type, "bool"))
-        return -EINVAL;
-    if (input == WORD_INPUT && equals(type, "float64"))
-        return -ENOTSUP;
-    if (input == FLOAT_INPUT && !equals(type, "float64"))
-        return -EINVAL;
-    return 0;
+    return type.length && scalar_type(type) != *actual ? -EINVAL : 0;
 }
 
-static int write_operand(Frame *frame, int column, uint64_t value) {
+static int write_operand(Frame *frame, int column, uint8_t actual, uint64_t value) {
     Slot operand;
     int status = slot(frame, ".text", frame->row, column, &operand);
     if (status)
@@ -191,12 +198,16 @@ static int write_operand(Frame *frame, int column, uint64_t value) {
     status = reference(operand, &name, &type);
     if (status)
         return status;
+    if (type.length && scalar_type(type) != actual)
+        return -EINVAL;
     if (equals(name, "_"))
         return 0;
     if (*name.data == '*') {
         int index = parameter_index(name, false, frame->write_count);
         if (index < 0)
             return index;
+        if (frame->types[frame->read_count + index] != actual)
+            return -EINVAL;
         frame->results[index] = (Result){value, true};
         return 0;
     }
@@ -205,6 +216,7 @@ static int write_operand(Frame *frame, int column, uint64_t value) {
     size_t index = local(frame, name);
     if (index == frame->local_count)
         frame->locals[frame->local_count++] = name;
+    frame->types[frame->read_count + frame->write_count + index] = actual;
     frame->values[index] = value;
     return 0;
 }
@@ -224,7 +236,7 @@ static int push_frame(Frame **current, KVLangRuntime *runtime, const char *funct
     int status = kvspaceListlen(runtime->kvspace, path, &slots, &longest);
     if (status)
         return status;
-    Frame *frame = calloc(1, sizeof *frame + slots * sizeof(Slice));
+    Frame *frame = calloc(1, sizeof *frame + slots * sizeof(Slice) + read_count + write_count + slots);
     if (!frame)
         return -ENOMEM;
     static unsigned long long next_stack;
@@ -238,6 +250,7 @@ static int push_frame(Frame **current, KVLangRuntime *runtime, const char *funct
         free(frame);
         return -ENOMEM;
     }
+    frame->types = (uint8_t *)(frame->locals + slots);
     frame->runtime = runtime;
     frame->caller = *current;
     frame->depth = depth;
@@ -315,7 +328,7 @@ static int return_frame(Frame **current, uint64_t *writes) {
     for (int index = 0; index < frame->write_count; ++index) {
         uint64_t value = frame->results[index].value;
         if (caller) {
-            int status = write_operand(caller, index + 1, value);
+            int status = write_operand(caller, index + 1, frame->types[frame->read_count + index], value);
             if (status)
                 return status;
         } else {
@@ -368,16 +381,17 @@ static int step(Frame **current, uint64_t *writes) {
         if (read_count != 3 || write_count)
             return -EBADMSG;
         uint64_t condition;
-        status = read_operand(frame, -1, CONDITION, &condition);
+        uint8_t type;
+        status = read_operand(frame, -1, &type, &condition);
         if (status)
             return status;
-        if (condition > 1)
+        if (type != RWKERNEL_BOOL || condition > 1)
             return -EBADMSG;
         return jump(frame, condition ? -2 : -3);
     }
 
     size_t slots = read_count + write_count;
-    size_t bytes = slots * sizeof(uint64_t) + name.length + 1;
+    size_t bytes = slots * (sizeof(uint64_t) + 1) + name.length + 1;
     if (bytes > frame->capacity) {
         uint64_t *arguments = realloc(frame->arguments, bytes);
         if (!arguments)
@@ -386,12 +400,12 @@ static int step(Frame **current, uint64_t *writes) {
         frame->capacity = bytes;
     }
     uint64_t *reads = frame->arguments;
-    char *target = (char *)(reads + slots);
+    uint8_t *types = frame->argument_types = (uint8_t *)(reads + slots);
+    char *target = (char *)(types + slots);
     memcpy(target, name.data, name.length);
     target[name.length] = 0;
-    enum Input input = function ? RAW_INPUT : builtin_input(target);
     for (int index = 0; index < read_count; ++index) {
-        status = read_operand(frame, -index - 1, input, &reads[index]);
+        status = read_operand(frame, -index - 1, &types[index], &reads[index]);
         if (status)
             return status;
     }
@@ -403,11 +417,11 @@ static int step(Frame **current, uint64_t *writes) {
     }
 
     uint64_t *results = reads + read_count;
-    status = launchrwkernel(frame->runtime, target, reads, read_count, results, write_count);
+    status = launchrwkerneltyped(frame->runtime, target, reads, read_count, results, write_count, types);
     if (status)
         return status;
     for (int index = 0; index < write_count; ++index) {
-        status = write_operand(frame, index + 1, results[index]);
+        status = write_operand(frame, index + 1, types[read_count + index], results[index]);
         if (status)
             return status;
     }

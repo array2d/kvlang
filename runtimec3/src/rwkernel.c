@@ -1,5 +1,6 @@
 #define _DEFAULT_SOURCE
 #include "kvlang_runtime.h"
+#include "rwkernel_argument.h"
 
 #include <errno.h>
 #include <stdio.h>
@@ -14,7 +15,7 @@ typedef union { uint64_t bits; double number; } Scalar;
 
 typedef int (*Entry)(const uint64_t *, uint64_t *);
 
-enum { ARCHITECTURE = 3, ARGUMENT_COUNTS = 4, SOURCE_CTIMES = 5 };
+enum { ARCHITECTURE = 3, SIGNATURE = 4, SOURCE_CTIMES = 5 };
 
 typedef struct Source {
     struct Source *next;
@@ -28,6 +29,8 @@ typedef struct RWKernel {
     uint16_t write_count;
     uint8_t can_fail;
     Entry entry;
+    const uint8_t *signature;
+    RWKernelArgument (*dispatch)(const uint64_t *, const uint8_t *);
     struct RWKernel *next;
     Source *sources;
 } RWKernel;
@@ -175,7 +178,7 @@ static int load_code(KVLangRuntime *runtime, const char *name, const RWKernel **
     int length = snprintf(expected, sizeof expected, "[%zu]uint8", code_length);
     if (!code_length || type_length != length || memcmp(type, expected, type_length) ||
         kvspaceXvalueGetAttr(wire, total, ARCHITECTURE, &architecture, &architecture_length) ||
-        kvspaceXvalueGetAttr(wire, total, ARGUMENT_COUNTS, &counts, &counts_length) ||
+        kvspaceXvalueGetAttr(wire, total, SIGNATURE, &counts, &counts_length) ||
         kvspaceXvalueGetAttr(wire, total, SOURCE_CTIMES, &sources, &sources_length))
         return -EBADMSG;
 
@@ -187,16 +190,19 @@ static int load_code(KVLangRuntime *runtime, const char *name, const RWKernel **
 #error Unsupported processor
 #endif
     if (architecture_length != sizeof target - 1 || memcmp(architecture, target, architecture_length) ||
-        counts_length != 5 || counts[4] > 1 || !(counts[2] | counts[3]))
+        counts_length < 5 || counts[4] > 1 || !(counts[2] | counts[3]) ||
+        counts_length != 5 + (counts[0] | counts[1] << 8) + (counts[2] | counts[3] << 8))
         return -ENOEXEC;
 
-    RWKernel *kernel = calloc(1, sizeof *kernel + strlen(name) + 1);
+    size_t name_size = strlen(name) + 1;
+    RWKernel *kernel = calloc(1, sizeof *kernel + name_size + counts_length - 5);
     if (!kernel)
         return -ENOMEM;
     kernel->name = strcpy((char *)(kernel + 1), name);
     kernel->read_count = counts[0] | (counts[1] << 8);
     kernel->write_count = counts[2] | (counts[3] << 8);
     kernel->can_fail = counts[4];
+    kernel->signature = memcpy((char *)(kernel + 1) + name_size, counts + 5, counts_length - 5);
     status = bind_sources(kernel, sources, sources_length);
     if (!status)
         status = check_ctimes(runtime->kvspace, kernel->sources);
@@ -270,9 +276,14 @@ int unloadrwkernels(KVLangRuntime *runtime) {
     return release(runtime, 0);
 }
 
-int launchrwkernelbatch(KVLangRuntime *runtime, const char *name,
-                        const uint64_t *reads, uint16_t read_count,
-                        uint64_t *writes, uint16_t write_count, size_t rows) {
+static bool accepts(uint8_t allowed, uint8_t actual, uint64_t bits) {
+    return (allowed & actual) && (actual == RWKERNEL_INT64 || actual == RWKERNEL_FLOAT64 ||
+                                  (actual == RWKERNEL_BOOL && bits <= 1));
+}
+
+static int launch(KVLangRuntime *runtime, const char *name,
+                  const uint64_t *reads, uint16_t read_count,
+                  uint64_t *writes, uint16_t write_count, size_t rows, uint8_t *types) {
     if (!rows || (read_count && !reads) || (write_count && !writes))
         return -EINVAL;
     size_t width = read_count > write_count ? read_count : write_count;
@@ -292,6 +303,21 @@ int launchrwkernelbatch(KVLangRuntime *runtime, const char *name,
         return release(runtime, status);
     if (kernel->read_count != read_count || kernel->write_count != write_count)
         return release(runtime, -EINVAL);
+    if (types) {
+        for (int index = 0; index < read_count; ++index)
+            if (!accepts(kernel->signature[index], types[index], reads[index]))
+                return release(runtime, -EINVAL);
+    }
+    if (kernel->dispatch) {
+        if (!types)
+            return release(runtime, -EINVAL);
+        RWKernelArgument result = kernel->dispatch(reads, types);
+        if (!accepts(kernel->signature[read_count], result.type, result.bits))
+            return release(runtime, -EINVAL);
+        types[read_count] = result.type;
+        writes[0] = result.bits;
+        return release(runtime, 0);
+    }
     Entry entry = kernel->entry;
     if (entry == entry_div || entry == entry_mod)
         for (size_t row = 0; row < rows; ++row)
@@ -309,7 +335,23 @@ int launchrwkernelbatch(KVLangRuntime *runtime, const char *name,
             memcpy(writes, results, size);
         free(results);
     }
+    if (types && !status)
+        memcpy(types + read_count, kernel->signature + read_count, write_count);
     return release(runtime, status);
+}
+
+int launchrwkerneltyped(KVLangRuntime *runtime, const char *name,
+                        const uint64_t *reads, uint16_t read_count,
+                        uint64_t *writes, uint16_t write_count, uint8_t *types) {
+    if (!types)
+        return -EINVAL;
+    return launch(runtime, name, reads, read_count, writes, write_count, 1, types);
+}
+
+int launchrwkernelbatch(KVLangRuntime *runtime, const char *name,
+                        const uint64_t *reads, uint16_t read_count,
+                        uint64_t *writes, uint16_t write_count, size_t rows) {
+    return launch(runtime, name, reads, read_count, writes, write_count, rows, NULL);
 }
 
 int launchrwkernel(KVLangRuntime *runtime, const char *name,
