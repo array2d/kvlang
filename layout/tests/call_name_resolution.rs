@@ -78,3 +78,37 @@ fn unknown_bare_call_is_rejected() {
     assert!(err.contains("未定义函数 debugger"), "{err}");
     assert!(err.contains("未给出被调函数的完整路径"), "{err}");
 }
+
+#[test]
+fn implementations_share_a_qualified_declaration_but_change_independently() {
+    use kvlanglayout::{code::register_rwkernel, ffi::xh_body_slice};
+
+    let (_store, mut library) = fresh_kv("implementations");
+    let header = "// def rwkernel math/_neg(int64 #value) -> (int64 #result)";
+    let rust = format!("{header}\npub fn rwkernel_neg(value: u64) -> u64 {{ value.wrapping_neg() }}\n");
+    let cuda = format!("{header}\n__device__ unsigned long long rwkernel_neg(unsigned long long x) {{ return 0ULL - x; }}\n");
+    let base = "/lib/math/_neg/.implementation";
+    let time = format!("{base}/rust/‥ctime");
+    let register = |library: &mut Kv, path: &str, compiler, source| {
+        register_rwkernel(library, path.as_ref(), compiler, source)
+    };
+    register(&mut library, "_neg.rs", "rustc", &rust).unwrap();
+    let original = library.get_one(&time);
+    register(&mut library, "_neg.cu", "nvcc", &cuda).unwrap();
+    register(&mut library, "_neg.rs", "rustc", &rust).unwrap();
+    assert_eq!(library.get_one(&time), original);
+    for (language, compiler, source) in [("rust", "rustc", &rust), ("cuda", "nvcc", &cuda)] {
+        for (field, value) in [("compiler", compiler), ("source", source.as_str())] {
+            let wire = library.get_one(&format!("{base}/{language}/{field}"));
+            assert_eq!(xh_body_slice(&wire), value.as_bytes());
+        }
+    }
+    assert!(register(&mut library, "_neg.rs", "clang", &rust).is_err());
+    assert!(register(&mut library, "_other.rs", "rustc", &rust).is_err());
+    let wrong = rust.replace("int64 #value", "bool #value");
+    assert!(register(&mut library, "_neg.rs", "rustc", &wrong).is_err());
+    assert!(compile(&mut library, "rwkernel math/_neg(bool #value) -> (int64 #result)\n").is_err());
+    assert_eq!(library.get_one(&time), original);
+    register(&mut library, "_neg.rs", "rustc", &format!("{rust}\n")).unwrap();
+    assert_ne!(library.get_one(&time), original);
+}

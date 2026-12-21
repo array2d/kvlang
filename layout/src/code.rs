@@ -1484,7 +1484,7 @@ pub fn register_rwkernel(
     if path.file_stem().and_then(|value| value.to_str()) != name.rsplit('/').next() {
         return Err(format!("file name must match {name}"));
     }
-    write_rwkernel_decl(kv, decl)?;
+    declare_rwkernel(kv, decl, true)?;
     let base = format!("/lib/{name}/.implementation/{language}");
     let fields = [(format!("{base}/source"), source), (format!("{base}/compiler"), compiler)];
     let key = format!("{base}/‥ctime");
@@ -1503,6 +1503,10 @@ pub fn register_rwkernel(
 }
 
 pub fn write_rwkernel_decl(kv: &mut Kv, decl: &RwkernelDecl) -> Result<(), String> {
+    declare_rwkernel(kv, decl, false)
+}
+
+fn declare_rwkernel(kv: &mut Kv, decl: &RwkernelDecl, registering: bool) -> Result<(), String> {
     let opcode = keytree::qualified_name(&decl.pkg, &decl.sig.name);
     if !symbol::rwkernel_instruction_has_prefix(&opcode) {
         return Err(format!("{opcode}: rwkernel instruction name must start with _"));
@@ -1513,7 +1517,9 @@ pub fn write_rwkernel_decl(kv: &mut Kv, decl: &RwkernelDecl) -> Result<(), Strin
     let param_types = decl.sig.langtype_list();
     let werr = |e: String| format!("kvspace write {base}: {e}");
     let existing = kv.get_one(&base);
-    if !existing.is_empty() {
+    if !existing.is_empty()
+        && (registering || !kv.list(&format!("{base}/.implementation/"), false, true).is_empty())
+    {
         let columns = (1..=nr).map(|index| -index).chain(1..=nw);
         if ffi::wire_langtype(&existing).as_deref() != Some(kvkind::KIND_DEF_RWKERNEL)
             || kvkind::counts(&existing) != (nr, nw, decl.sig.dynamic())
