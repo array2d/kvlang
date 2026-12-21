@@ -13,7 +13,7 @@ static int writer(const char *path, int64_t seed) {
     int errors = 0;
     void *kv = kv_open_shm(path);
     if (!kv) { printf("FAIL: writer open\n"); return 1; }
-    kvspaceMkindex(kv, "/mp/");
+    kvspaceMakeIndex(kv, "/mp/", strlen("/mp/"), NULL, KVSPACE_TEXT_LITERAL);
 
     printf("[writer] round 1: write %d ints\n", N_KEYS);
     for (int i = 0; i < N_KEYS; i++) {

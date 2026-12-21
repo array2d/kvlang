@@ -27,7 +27,7 @@ typedef int (*define_rwkernel_fn)(const char *dsn, const char *opcode,
 
 typedef void *(*connect_fn)(const char *dsn);
 typedef void (*close_fn)(void *h);
-typedef int (*resolve_fn)(void *h, const char *key, const kvspace_anchor_t *anchor,
+typedef int (*resolve_fn)(void *h, const void *key, uint64_t length, const kvspace_anchor_t *anchor, kvspace_key_format_t format,
                           uint64_t *out_offset);
 typedef uint8_t *(*inproc_fn)(void *h);
 
@@ -41,7 +41,7 @@ static inproc_fn kv_inproc;
 
 static uint64_t read_wire(void *h, const char *key, uint8_t *out, uint64_t cap) {
     uint64_t off = 0;
-    if (kv_resolve(h, key, NULL, &off) != KVSPACE_OK)
+    if (kv_resolve(h, key, strlen(key), NULL, KVSPACE_TEXT_LITERAL, &off) != KVSPACE_OK)
         return 0;
     uint8_t *base = kv_inproc(h);
     if (!base)

@@ -1,19 +1,11 @@
 
+const KVSPACE_TEXT_LITERAL: i32 = 3;
 use std::convert::TryInto;
 use std::ffi::{c_char, c_int, c_void, CString};
 use std::ptr;
 
 const KVSPACE_XVALUE_HEAD_LEN: usize = 16;
 const KVLANG_XVALUE_ATTR_TAG_LANGTYPE: u8 = 1;
-
-#[repr(C)]
-#[allow(dead_code)]
-struct KvspaceAnchor {
-    node_offset: u64,
-    epoch: u64,
-    depth: u32,
-    flags: u32,
-}
 
 fn xvalue_head_scan(wire: &[u8]) -> Vec<u8> {
     if wire.len() < KVSPACE_XVALUE_HEAD_LEN {
@@ -57,18 +49,18 @@ extern "C" {
     fn kvspaceConnect(dsn: *const c_char) -> *mut c_void;
     fn kvspaceClose(h: *mut c_void);
 
-    fn kvspaceResolveOffset(h: *mut c_void, key: *const c_char, anchor: *const KvspaceAnchor,
+    fn kvspaceResolveOffset(h: *mut c_void, key: *const c_char, key_length: u64, key_anchor: *const std::ffi::c_void, key_format: i32,
                       out_offset: *mut u64) -> c_int;
-    fn kvspaceRealloc(h: *mut c_void, key: *const c_char, anchor: *const KvspaceAnchor,
+    fn kvspaceRealloc(h: *mut c_void, key: *const c_char, key_length: u64, key_anchor: *const std::ffi::c_void, key_format: i32,
                       body_len: u64,
                       attr_len: u64, out_offset: *mut u64) -> c_int;
-    fn kvspaceFree(h: *mut c_void, key: *const c_char, anchor: *const KvspaceAnchor) -> c_int;
-    fn kvspaceDeltree(h: *mut c_void, key: *const c_char) -> c_int;
-    fn kvspaceMkindex(h: *mut c_void, key: *const c_char) -> c_int;
-    fn kvspaceListlen(h: *mut c_void, key: *const c_char, out_count: *mut i64,
-                      out_max_name: *mut u32) -> c_int;
-    fn kvspaceList(h: *mut c_void, key: *const c_char, out_names: *mut c_char,
-                   out_cap: u32, out_len: *mut u32, out_count: *mut u32,
+    fn kvspaceFree(h: *mut c_void, key: *const c_char, key_length: u64, key_anchor: *const std::ffi::c_void, key_format: i32) -> c_int;
+    fn kvspaceDeleteTree(h: *mut c_void, key: *const c_char, key_length: u64, key_anchor: *const std::ffi::c_void, key_format: i32) -> c_int;
+    fn kvspaceMakeIndex(h: *mut c_void, key: *const c_char, key_length: u64, key_anchor: *const std::ffi::c_void, key_format: i32) -> c_int;
+    fn kvspaceListLength(h: *mut c_void, key: *const c_char, key_length: u64, key_anchor: *const std::ffi::c_void, key_format: i32, out_count: *mut i64,
+                      out_max_name: *mut u64) -> c_int;
+    fn kvspaceList(h: *mut c_void, key: *const c_char, key_length: u64, key_anchor: *const std::ffi::c_void, key_format: i32, out_names: *mut c_char,
+                   out_cap: u64, out_len: *mut u64, out_count: *mut u64,
                    out_gen: *mut u64) -> c_int;
 
     fn kvspaceXvalueInProcessAddress(h: *mut c_void) -> *mut u8;
@@ -99,7 +91,7 @@ impl KV {
         let ck = cs(key);
         let mut off: u64 = 0;
         let rc = unsafe {
-            kvspaceRealloc(self.ptr, ck.as_ptr(), ptr::null(), body.len() as u64, attr_len,
+            kvspaceRealloc(self.ptr, ck.as_ptr(), ck.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_LITERAL, body.len() as u64, attr_len,
                            &mut off)
         };
         assert_eq!(rc, 0, "realloc {key} failed");
@@ -124,7 +116,7 @@ impl KV {
         let ck = cs(key);
         let mut off: u64 = 0;
         let rc = unsafe {
-            kvspaceResolveOffset(self.ptr, ck.as_ptr(), ptr::null(), &mut off)
+            kvspaceResolveOffset(self.ptr, ck.as_ptr(), ck.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_LITERAL, &mut off)
         };
         if rc != 0 {
             return None;
@@ -148,35 +140,35 @@ impl KV {
 
     fn mkindex(&self, path: &str) {
         let cp = cs(path);
-        unsafe { kvspaceMkindex(self.ptr, cp.as_ptr()); }
+        unsafe { kvspaceMakeIndex(self.ptr, cp.as_ptr(), cp.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_LITERAL); }
     }
     fn del(&self, key: &str) {
         let ck = cs(key);
-        unsafe { kvspaceFree(self.ptr, ck.as_ptr(), ptr::null()); }
+        unsafe { kvspaceFree(self.ptr, ck.as_ptr(), ck.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_LITERAL); }
     }
     fn deltree(&self, prefix: &str) {
         let cp = cs(prefix);
-        unsafe { kvspaceDeltree(self.ptr, cp.as_ptr()); }
+        unsafe { kvspaceDeleteTree(self.ptr, cp.as_ptr(), cp.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_LITERAL); }
     }
 
     fn list(&self, prefix: &str) -> Vec<String> {
         let cp = cs(prefix);
         let mut count: i64 = 0;
-        let mut max_name: u32 = 0;
+        let mut max_name: u64 = 0;
         let rc = unsafe {
-            kvspaceListlen(self.ptr, cp.as_ptr(), &mut count, &mut max_name)
+            kvspaceListLength(self.ptr, cp.as_ptr(), cp.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_LITERAL, &mut count, &mut max_name)
         };
         if rc != 0 || count <= 0 {
             return vec![];
         }
         let cap = (count as usize) * (max_name as usize + 1);
         let mut buf = vec![0u8; cap];
-        let mut length: u32 = 0;
-        let mut listed: u32 = 0;
+        let mut length: u64 = 0;
+        let mut listed: u64 = 0;
         let mut gen: u64 = 0;
         let rc = unsafe {
-            kvspaceList(self.ptr, cp.as_ptr(), buf.as_mut_ptr() as *mut c_char,
-                        cap as u32, &mut length, &mut listed, &mut gen)
+            kvspaceList(self.ptr, cp.as_ptr(), cp.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_LITERAL, buf.as_mut_ptr() as *mut c_char,
+                        cap as u64, &mut length, &mut listed, &mut gen)
         };
         if rc != 0 {
             return vec![];

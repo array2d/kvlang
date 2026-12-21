@@ -56,6 +56,15 @@ def xvalue_head_effective_len(wire):
         return None
     return int.from_bytes(wire[0:8], "little")
 
+KVSPACE_TEXT_LITERAL = 3
+KEY_ARGUMENTS = (ctypes.c_char_p, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_int)
+
+
+def key_arguments(path):
+    encoded = path.encode()
+    return encoded, len(encoded), None, KVSPACE_TEXT_LITERAL
+
+
 def bind(fn, args, restype):
     fn.argtypes = args
     fn.restype = restype
@@ -63,17 +72,13 @@ def bind(fn, args, restype):
 bind(lib.kvspaceConnect, [ctypes.c_char_p], ctypes.c_void_p)
 bind(lib.kvspaceClose, [ctypes.c_void_p], None)
 
-bind(lib.kvspaceResolveOffset, [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_void_p,
-                          U64P], ctypes.c_int)
-bind(lib.kvspaceRealloc, [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_uint64,
-                          ctypes.c_uint64, U64P], ctypes.c_int)
-bind(lib.kvspaceFree, [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_void_p], ctypes.c_int)
-bind(lib.kvspaceDeltree, [ctypes.c_void_p, ctypes.c_char_p], ctypes.c_int)
-bind(lib.kvspaceMkindex, [ctypes.c_void_p, ctypes.c_char_p], ctypes.c_int)
-bind(lib.kvspaceListlen, [ctypes.c_void_p, ctypes.c_char_p,
-                          ctypes.POINTER(ctypes.c_int64), U32P], ctypes.c_int)
-bind(lib.kvspaceList, [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p,
-                       ctypes.c_uint32, U32P, U32P, U64P], ctypes.c_int)
+bind(lib.kvspaceResolveOffset, [ctypes.c_void_p, *KEY_ARGUMENTS, U64P], ctypes.c_int)
+bind(lib.kvspaceRealloc, [ctypes.c_void_p, *KEY_ARGUMENTS, ctypes.c_uint64, ctypes.c_uint64, U64P], ctypes.c_int)
+bind(lib.kvspaceFree, [ctypes.c_void_p, *KEY_ARGUMENTS], ctypes.c_int)
+bind(lib.kvspaceMakeIndex, [ctypes.c_void_p, *KEY_ARGUMENTS], ctypes.c_int)
+bind(lib.kvspaceDeleteTree, [ctypes.c_void_p, *KEY_ARGUMENTS], ctypes.c_int)
+bind(lib.kvspaceListLength, [ctypes.c_void_p, *KEY_ARGUMENTS, ctypes.POINTER(ctypes.c_int64), U64P], ctypes.c_int)
+bind(lib.kvspaceList, [ctypes.c_void_p, *KEY_ARGUMENTS, ctypes.c_char_p, ctypes.c_uint64, U64P, U64P, U64P], ctypes.c_int)
 
 bind(lib.kvspaceXvalueInProcessAddress, [ctypes.c_void_p], U8P)
 
@@ -113,7 +118,7 @@ class KV:
         lt = langtype.encode() if langtype else b""
         attr_len = 3 + len(lt) if lt else 0
         off = ctypes.c_uint64()
-        rc = lib.kvspaceRealloc(self.kv, key.encode(), None, len(body), attr_len,
+        rc = lib.kvspaceRealloc(self.kv, *key_arguments(key), len(body), attr_len,
                                 ctypes.byref(off))
         if rc != 0:
             raise RuntimeError(f"realloc {key}: rc={rc}")
@@ -131,7 +136,7 @@ class KV:
 
         返回 (kind, body)；不存在或 wire 不合法返回 None。"""
         off = ctypes.c_uint64()
-        rc = lib.kvspaceResolveOffset(self.kv, key.encode(), None, ctypes.byref(off))
+        rc = lib.kvspaceResolveOffset(self.kv, *key_arguments(key), ctypes.byref(off))
         if rc != 0:
             return None
         wire = ctypes.string_at(self._addr(off.value),
@@ -150,28 +155,28 @@ class KV:
         return kind, body
 
     def delete(self, key):
-        lib.kvspaceFree(self.kv, key.encode(), None)
+        lib.kvspaceFree(self.kv, *key_arguments(key))
 
     def deltree(self, prefix):
-        lib.kvspaceDeltree(self.kv, prefix.encode())
+        lib.kvspaceDeleteTree(self.kv, *key_arguments(prefix))
 
     def mkindex(self, path):
-        lib.kvspaceMkindex(self.kv, path.encode())
+        lib.kvspaceMakeIndex(self.kv, *key_arguments(path))
 
     def list(self, prefix):
         """listlen 给 N/M，list 一次取全部名字（NUL 分隔）。"""
         count = ctypes.c_int64()
-        max_name = ctypes.c_uint32()
-        rc = lib.kvspaceListlen(self.kv, prefix.encode(), ctypes.byref(count),
+        max_name = ctypes.c_uint64()
+        rc = lib.kvspaceListLength(self.kv, *key_arguments(prefix), ctypes.byref(count),
                                 ctypes.byref(max_name))
         if rc != 0 or count.value <= 0:
             return []
         cap = count.value * (max_name.value + 1)
         buf = ctypes.create_string_buffer(cap)
-        length = ctypes.c_uint32()
-        listed = ctypes.c_uint32()
+        length = ctypes.c_uint64()
+        listed = ctypes.c_uint64()
         gen = ctypes.c_uint64()
-        rc = lib.kvspaceList(self.kv, prefix.encode(), buf, cap,
+        rc = lib.kvspaceList(self.kv, *key_arguments(prefix), buf, cap,
                              ctypes.byref(length), ctypes.byref(listed),
                              ctypes.byref(gen))
         if rc != 0:

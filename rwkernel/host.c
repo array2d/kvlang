@@ -134,10 +134,10 @@ static int start_group(void *space, const char *key, const char *type, bool arra
     int status = member_key(directory, key, "%s", "");
     if (status || !*key)
         return -EINVAL;
-    status = kvspaceDeltree(space, directory);
+    status = kvspaceDeleteTree(space, directory, strlen(directory), NULL, KVSPACE_TEXT_LITERAL);
     if (status && status != -ENOENT)
         return status;
-    status = kvspaceMkindex(space, directory);
+    status = kvspaceMakeIndex(space, directory, strlen(directory), NULL, KVSPACE_TEXT_LITERAL);
     if (status)
         return status;
     return kvlangXvalueNewT(space, key, (const uint8_t *)"[", array, type) ? 0 : -ENOMEM;
@@ -146,12 +146,12 @@ static int start_group(void *space, const char *key, const char *type, bool arra
 static int group_anchor(void *space, const char *key, kvspace_anchor_t *anchor) {
     char directory[4096];
     int status = member_key(directory, key, "%s", "");
-    return status ? status : kvspaceAnchorOf(space, directory, anchor);
+    return status ? status : kvspaceAnchorOf(space, directory, strlen(directory), NULL, KVSPACE_TEXT_LITERAL, anchor);
 }
 
 static int group_member(void *space, const kvspace_anchor_t *anchor, const char *name, KVLangSlot *slot) {
     uint64_t offset;
-    int status = kvspaceResolveOffset(space, name, anchor, &offset);
+    int status = kvspaceResolveOffset(space, name, strlen(name), anchor, KVSPACE_TEXT_LITERAL, &offset);
     if (status)
         return status;
     const uint8_t *wire = kvspaceXvalueInProcessAddress(space) + offset;

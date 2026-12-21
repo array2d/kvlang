@@ -59,7 +59,7 @@ static void release_kernel(RWKernel *kernel) {
 static int check_ctimes(void *kvspace, const Source *source) {
     for (; source; source = source->next) {
         uint64_t offset;
-        int status = kvspaceResolveOffset(kvspace, "‥ctime", &source->directory, &offset);
+        int status = kvspaceResolveOffset(kvspace, "‥ctime", 8, &source->directory, KVSPACE_TEXT_LITERAL, &offset);
         if (status)
             return status == -ENOENT ? -ESTALE : status;
         const uint8_t *wire = kvspaceXvalueInProcessAddress(kvspace) + offset;
@@ -98,7 +98,7 @@ static int bind_sources(void *space, RWKernel *kernel, const uint8_t *record, si
             return -ENAMETOOLONG;
         snprintf(directory, sizeof directory, "/lib/%s/", function);
         kvspace_anchor_t anchor;
-        int status = kvspaceAnchorOf(space, directory, &anchor);
+        int status = kvspaceAnchorOf(space, directory, strlen(directory), NULL, KVSPACE_TEXT_LITERAL, &anchor);
         if (status)
             return status == -ENOENT ? -ESTALE : status;
         Source *source = malloc(sizeof *source);
@@ -170,11 +170,11 @@ static int load_code(KVLangRuntime *runtime, const char *name, const RWKernel **
     if (sizeof prefix + strlen(name) > 1024)
         return -ENAMETOOLONG;
     kvspace_anchor_t artifacts;
-    int status = kvspaceAnchorOf(runtime->kvspace, prefix, &artifacts);
+    int status = kvspaceAnchorOf(runtime->kvspace, prefix, strlen(prefix), NULL, KVSPACE_TEXT_LITERAL, &artifacts);
     if (status)
         return status;
     uint64_t offset;
-    status = kvspaceResolveOffset(runtime->kvspace, name, &artifacts, &offset);
+    status = kvspaceResolveOffset(runtime->kvspace, name, strlen(name), &artifacts, KVSPACE_TEXT_LITERAL, &offset);
     if (status)
         return status;
     const uint8_t *wire = kvspaceXvalueInProcessAddress(runtime->kvspace) + offset;

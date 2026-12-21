@@ -42,7 +42,7 @@ typedef struct {
 
 static int lookup_at(void *space, const kvspace_anchor_t *anchor, const char *key, Slot *out) {
     uint64_t offset;
-    REQUIRE_SUCCESS(kvspaceResolveOffset(space, key, anchor, &offset));
+    REQUIRE_SUCCESS(kvspaceResolveOffset(space, key, strlen(key), anchor, KVSPACE_TEXT_LITERAL, &offset));
     const uint8_t *wire = kvspaceXvalueInProcessAddress(space) + offset;
     const kvspaceXvalueHead *head = (const kvspaceXvalueHead *)wire;
     out->type.length = kvlangXvalueAttrLangtype(wire, &out->type.data);
@@ -97,14 +97,14 @@ static void locate(Frame *frame, void *space, uint64_t identifier, Position posi
 static int bind_function(Frame *frame) {
     char path[KEY_CAPACITY + sizeof "/lib//.text/"];
     size_t length = snprintf(path, sizeof path, "/lib/%s/", frame->function);
-    REQUIRE_SUCCESS(kvspaceAnchorOf(frame->space, path, &frame->definition));
+    REQUIRE_SUCCESS(kvspaceAnchorOf(frame->space, path, strlen(path), NULL, KVSPACE_TEXT_LITERAL, &frame->definition));
     memcpy(path + length, ".text/", sizeof ".text/");
-    return kvspaceAnchorOf(frame->space, path, &frame->text);
+    return kvspaceAnchorOf(frame->space, path, strlen(path), NULL, KVSPACE_TEXT_LITERAL, &frame->text);
 }
 
 static int open_frame(Frame *frame, void *space, uint64_t identifier, Position position) {
     locate(frame, space, identifier, position);
-    REQUIRE_SUCCESS(kvspaceAnchorOf(space, frame->directory, &frame->stack));
+    REQUIRE_SUCCESS(kvspaceAnchorOf(space, frame->directory, strlen(frame->directory), NULL, KVSPACE_TEXT_LITERAL, &frame->stack));
     Slot link;
     REQUIRE_SUCCESS(lookup_at(space, &frame->stack, "‥lib", &link));
     if (!slot_is(link.type, "*rwfunc") || link.body.length <= 5 ||
@@ -343,8 +343,8 @@ static int push_frame(Frame *frame, const Frame *caller, const char *function, c
     if (reads != read_count || writes != write_count)
         return -EINVAL;
     void *space = frame->space;
-    REQUIRE_SUCCESS(kvspaceMkindex(space, frame->directory));
-    REQUIRE_SUCCESS(kvspaceAnchorOf(space, frame->directory, &frame->stack));
+    REQUIRE_SUCCESS(kvspaceMakeIndex(space, frame->directory, strlen(frame->directory), NULL, KVSPACE_TEXT_LITERAL));
+    REQUIRE_SUCCESS(kvspaceAnchorOf(space, frame->directory, strlen(frame->directory), NULL, KVSPACE_TEXT_LITERAL, &frame->stack));
     char key[96], source[KEY_CAPACITY];
     snprintf(key, sizeof key, "%s‥lib", frame->directory);
     memcpy(source, "/lib/", 5);
@@ -441,7 +441,7 @@ static int return_frame(const Frame *frame) {
     if (root)
         return 1;
     REQUIRE_SUCCESS(publish(frame, resume));
-    return kvspaceDeltree(frame->space, frame->directory);
+    return kvspaceDeleteTree(frame->space, frame->directory, strlen(frame->directory), NULL, KVSPACE_TEXT_LITERAL);
 }
 
 enum { ARTIFACT_CAPACITY = KEY_CAPACITY + 1 };
@@ -456,7 +456,7 @@ static Slice artifact_attribute(const Frame *frame, const char *artifact, uint8_
     void *space = frame->space;
     const char *name = frame->function;
     uint64_t offset;
-    if (kvspaceResolveOffset(space, artifact, &frame->artifacts, &offset))
+    if (kvspaceResolveOffset(space, artifact, strlen(artifact), &frame->artifacts, KVSPACE_TEXT_LITERAL, &offset))
         return (Slice){0};
     const uint8_t *wire = kvspaceXvalueInProcessAddress(space) + offset;
     uint64_t size = kvspaceXvalueHeadTotalLen((const kvspaceXvalueHead *)wire);
@@ -473,7 +473,7 @@ static Slice artifact_attribute(const Frame *frame, const char *artifact, uint8_
             return (Slice){0};
         signature->length = bytes;
     }
-    if (kvspaceResolveOffset(space, "‥ctime", &frame->definition, &offset))
+    if (kvspaceResolveOffset(space, "‥ctime", 8, &frame->definition, KVSPACE_TEXT_LITERAL, &offset))
         return (Slice){0};
     const uint8_t *ctime = kvspaceXvalueInProcessAddress(space) + offset + KVSPACE_XVALUE_HEAD_LEN;
     return memcmp(ctime, sources, sizeof(int64_t)) ? (Slice){0} : (Slice){rows, length};
@@ -504,16 +504,16 @@ static int reuse_frame(const Frame *frame, const uint64_t *arguments, const uint
         snprintf(key, sizeof key, "%s[0,-%d]", frame->directory, i + 1);
         REQUIRE_SUCCESS(store_scalar(frame, key, type, arguments[i]));
     }
-    uint32_t length;
-    REQUIRE_SUCCESS(kvspaceList(frame->space, frame->directory, NULL, 0, &length, NULL, NULL));
+    uint64_t length;
+    REQUIRE_SUCCESS(kvspaceList(frame->space, frame->directory, strlen(frame->directory), NULL, KVSPACE_TEXT_LITERAL, NULL, 0, &length, NULL, NULL));
     char *names = malloc(length);
     if (!names)
         return -ENOMEM;
-    int status = kvspaceList(frame->space, frame->directory, names, length, &length, NULL, NULL);
+    int status = kvspaceList(frame->space, frame->directory, strlen(frame->directory), NULL, KVSPACE_TEXT_LITERAL, names, length, &length, NULL, NULL);
     for (char *name = names; !status && name < names + length; name += strlen(name) + 1) {
         if (!strncmp(name, "‥", 3) || !strncmp(name, "[0,-", 4))
             continue;
-        status = kvspaceFree(frame->space, name, &frame->stack);
+        status = kvspaceFree(frame->space, name, strlen(name), &frame->stack, KVSPACE_TEXT_LITERAL);
     }
     free(names);
     return status ? status : publish(frame, (Position){.stack = frame->position.stack, .row = 1});
@@ -735,7 +735,7 @@ static int step(KVLangRuntime *runtime, const Frame *frame, bool compiled) {
         char key[ARTIFACT_CAPACITY];
         artifact_name(key, target);
         uint64_t offset;
-        int status = kvspaceResolveOffset(frame->space, key, &frame->artifacts, &offset);
+        int status = kvspaceResolveOffset(frame->space, key, strlen(key), &frame->artifacts, KVSPACE_TEXT_LITERAL, &offset);
         if (!status) {
             status = invoke(runtime, frame, key, false, reads, writes);
             if (status != -ESTALE && status != -ENOEXEC)
@@ -756,7 +756,7 @@ static int step(KVLangRuntime *runtime, const Frame *frame, bool compiled) {
 int destroyvthread(KVLangRuntime *runtime, uint64_t identifier) {
     char directory[64];
     snprintf(directory, sizeof directory, "/vthread/%llu/", (unsigned long long)identifier);
-    return kvspaceDeltree(runtime->kvspace, directory);
+    return kvspaceDeleteTree(runtime->kvspace, directory, strlen(directory), NULL, KVSPACE_TEXT_LITERAL);
 }
 
 static int initialize(KVLangRuntime *runtime, uint64_t identifier, const char *function,
@@ -764,7 +764,7 @@ static int initialize(KVLangRuntime *runtime, uint64_t identifier, const char *f
     void *space = runtime->kvspace;
     char key[64];
     snprintf(key, sizeof key, "/vthread/%llu/", (unsigned long long)identifier);
-    REQUIRE_SUCCESS(kvspaceMkindex(space, key));
+    REQUIRE_SUCCESS(kvspaceMakeIndex(space, key, strlen(key), NULL, KVSPACE_TEXT_LITERAL));
     Frame root;
     locate(&root, space, identifier, (Position){.stack = 1, .row = 1});
     REQUIRE_SUCCESS(push_frame(&root, NULL, function, reads, read_count, write_count));
@@ -794,7 +794,7 @@ static int current_frame(KVLangRuntime *runtime, uint64_t identifier, const char
     char key[64];
     Slot status;
     snprintf(key, sizeof key, "/vthread/%llu/", (unsigned long long)identifier);
-    REQUIRE_SUCCESS(kvspaceAnchorOf(runtime->kvspace, key, &frame->thread));
+    REQUIRE_SUCCESS(kvspaceAnchorOf(runtime->kvspace, key, strlen(key), NULL, KVSPACE_TEXT_LITERAL, &frame->thread));
     REQUIRE_SUCCESS(lookup_at(runtime->kvspace, &frame->thread, "‥status", &status));
     if (slot_is(status.body, "host") && !strcmp(state, "running"))
         return KVLANG_HOST;
@@ -802,13 +802,13 @@ static int current_frame(KVLangRuntime *runtime, uint64_t identifier, const char
         return -EINVAL;
     Position position;
     REQUIRE_SUCCESS(position_at(runtime->kvspace, &frame->thread, "‥pc", &position));
-    REQUIRE_SUCCESS(kvspaceAnchorOf(runtime->kvspace, "/lib/", &frame->library));
+    REQUIRE_SUCCESS(kvspaceAnchorOf(runtime->kvspace, "/lib/", 5, NULL, KVSPACE_TEXT_LITERAL, &frame->library));
     return open_frame(frame, runtime->kvspace, identifier, position);
 }
 
 static int execution_frame(KVLangRuntime *runtime, uint64_t identifier, Frame *frame) {
     REQUIRE_SUCCESS(current_frame(runtime, identifier, "running", frame));
-    int status = kvspaceAnchorOf(frame->space, "/rwkernel/llvm/", &frame->artifacts);
+    int status = kvspaceAnchorOf(frame->space, "/rwkernel/llvm/", 15, NULL, KVSPACE_TEXT_LITERAL, &frame->artifacts);
     if (status == -ENOENT) {
         frame->artifacts = (kvspace_anchor_t){0};
         return 0;

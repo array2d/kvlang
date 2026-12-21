@@ -1007,7 +1007,7 @@ static uint8_t *allocate_at(void *handle, const char *key, const kvspace_anchor_
     if (!handle || !key)
         return NULL;
     uint64_t offset = 0;
-    const int status = kvspaceRealloc(handle, key, anchor, body_len, attr_len, &offset);
+    const int status = kvspaceRealloc(handle, key, strlen(key), anchor, KVSPACE_TEXT_LITERAL, body_len, attr_len, &offset);
     if (status != KVSPACE_OK)
         return NULL;
     uint8_t *base = kvspaceXvalueInProcessAddress(handle);

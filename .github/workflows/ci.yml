@@ -165,8 +165,8 @@ jobs:
           grep -F 'external or effectful call' <<<"$reason"
           for anchor in 0 '&value'; do
             awk -v anchor="$anchor" '/return \(int64_t\)value/ {
-                print "    extern int kvspaceResolveOffset(void *, const char *, const void *, uint64_t *);"
-                print "    kvspaceResolveOffset((void *)value, \"/lib/score\", " anchor ", &value);"
+                print "    extern int kvspaceResolveOffset(void *, const void *, uint64_t, const void *, int, uint64_t *);"
+                print "    kvspaceResolveOffset((void *)value, \"/lib/score\", 10, " anchor ", 3, &value);"
             } { print }' rwkernel/_abs.c > "$RUNNER_TEMP/_abs.c"
             bin/kvlanglayout rwkernel "$store" clang "$RUNNER_TEMP/_abs.c"
             if reason=$(bin/v9 check "$store" /lib/absolute -fdiagnostics-format=json 2>&1); then exit 1; fi
@@ -250,7 +250,7 @@ jobs:
               char path[128];
               snprintf(path, sizeof path, "/vthread/%llu/1/arr", (unsigned long long)identifier);
               uint64_t before, after;
-              assert(kvspaceResolveOffset(runtime->kvspace, path, NULL, &before) == 0);
+              assert(kvspaceResolveOffset(runtime->kvspace, path, strlen(path), NULL, KVSPACE_TEXT_LITERAL, &before) == 0);
               const uint8_t *wire = kvspaceXvalueInProcessAddress(runtime->kvspace) + before;
               size_t bytes = ((const kvspaceXvalueHead *)wire)->bodylen;
               size_t count = bytes / sizeof(int64_t);
@@ -260,7 +260,7 @@ jobs:
               qsort(expected, count, sizeof(int64_t), compare_integer);
               complete_clock(runtime, identifier);
               assert(runvthread(runtime, identifier) == KVLANG_HOST && runtime->pages);
-              assert(kvspaceResolveOffset(runtime->kvspace, path, NULL, &after) == 0 && before == after);
+              assert(kvspaceResolveOffset(runtime->kvspace, path, strlen(path), NULL, KVSPACE_TEXT_LITERAL, &after) == 0 && before == after);
               const uint8_t *body = kvspaceXvalueInProcessAddress(runtime->kvspace) + after + KVSPACE_XVALUE_HEAD_LEN;
               assert(!memcmp(expected, body, bytes));
               uint64_t bounds[] = {count, 0}, outputs[] = {(uintptr_t)body, 17, 42};
@@ -279,12 +279,12 @@ jobs:
               kvspace_anchor_t directory;
               int unpublished = argc == 3 && !strcmp(argv[2], "unpublished");
               if (unpublished)
-                  assert(kvspaceAnchorOf(runtime.kvspace, "/rwkernel/llvm/", &directory) == -ENOENT);
+                  assert(kvspaceAnchorOf(runtime.kvspace, "/rwkernel/llvm/", 15, NULL, KVSPACE_TEXT_LITERAL, &directory) == -ENOENT);
               if (argc == 3 && !strcmp(argv[2], "host")) {
                   uint64_t target;
-                  assert(kvspaceAnchorOf(runtime.kvspace, "/lib/time/_now/.implementation/c/", &directory) == 0);
-                  assert(kvspaceResolveOffset(runtime.kvspace, "target", &directory, &target) == 0);
-                  assert(kvspaceAnchorOf(runtime.kvspace, "/rwkernel/llvm/", &directory) == 0);
+                  assert(kvspaceAnchorOf(runtime.kvspace, "/lib/time/_now/.implementation/c/", 33, NULL, KVSPACE_TEXT_LITERAL, &directory) == 0);
+                  assert(kvspaceResolveOffset(runtime.kvspace, "target", 6, &directory, KVSPACE_TEXT_LITERAL, &target) == 0);
+                  assert(kvspaceAnchorOf(runtime.kvspace, "/rwkernel/llvm/", 15, NULL, KVSPACE_TEXT_LITERAL, &directory) == 0);
               }
               uint64_t identifier;
               int partition_loop = argc == 3 && !strncmp(argv[2], "_test.loop.", 11);
@@ -323,9 +323,9 @@ jobs:
               assert(stepvthread(&runtime, identifier) == 0);
               uint64_t offset;
               snprintf(path, sizeof path, "/vthread/%s/2/‥lib", argv[2]);
-              assert(kvspaceResolveOffset(runtime.kvspace, path, NULL, &offset) == -ENOENT);
+              assert(kvspaceResolveOffset(runtime.kvspace, path, strlen(path), NULL, KVSPACE_TEXT_LITERAL, &offset) == -ENOENT);
               snprintf(path, sizeof path, "/vthread/%s/1/a", argv[2]);
-              assert(kvspaceResolveOffset(runtime.kvspace, path, NULL, &offset) == 0);
+              assert(kvspaceResolveOffset(runtime.kvspace, path, strlen(path), NULL, KVSPACE_TEXT_LITERAL, &offset) == 0);
               int progress;
               do { progress = stepvthread(&runtime, identifier); } while (progress == 0);
               assert(progress == 1);
@@ -333,14 +333,14 @@ jobs:
               assert(readvthreadresults(&runtime, identifier, resumed, 2) == 0);
               assert(resumed[0] == 5 && resumed[1] == 27);
               assert(destroyvthread(&runtime, identifier) == 0);
-              assert(kvspaceResolveOffset(runtime.kvspace, path, NULL, &offset) == -ENOENT);
+              assert(kvspaceResolveOffset(runtime.kvspace, path, strlen(path), NULL, KVSPACE_TEXT_LITERAL, &offset) == -ENOENT);
               uint64_t countdown[] = {3, 4}, division[] = {1, 0};
               uint64_t failed;
               assert(createvthread(&runtime, "countdown", countdown, 2, 1, &identifier) == 0);
               assert(createvthread(&runtime, "quotient", division, 2, 1, &failed) == 0 && failed != identifier);
               assert(stepvthread(&runtime, failed) == -EDOM);
               snprintf(path, sizeof path, "/vthread/%llu/‥error", (unsigned long long)failed);
-              assert(kvspaceResolveOffset(runtime.kvspace, path, NULL, &offset) == 0);
+              assert(kvspaceResolveOffset(runtime.kvspace, path, strlen(path), NULL, KVSPACE_TEXT_LITERAL, &offset) == 0);
               assert(destroyvthread(&runtime, failed) == 0);
               for (int index = 0; index < 6; ++index)
                   assert(stepvthread(&runtime, identifier) == 0);
@@ -431,7 +431,7 @@ jobs:
               assert(interpretrwfunc(&runtime, "shifted", shift, 2, &interpreted, 1) == 0);
               assert(launchrwkernel(&runtime, "_shifted", shift, 2, &compiled, 1) == 0);
               assert(compiled == interpreted && compiled == 14);
-              assert(kvspaceFree(runtime.kvspace, "/lib/_abs/.implementation/c/‥ctime", NULL) == 0);
+              assert(kvspaceFree(runtime.kvspace, "/lib/_abs/.implementation/c/‥ctime", 36, NULL, KVSPACE_TEXT_LITERAL) == 0);
               assert(launchrwkernel(&runtime, "_shifted", shift, 2, &compiled, 1) == -ESTALE);
               uint64_t partition[] = {8, 3}, bounds[5];
               assert(launchrwkernel(&runtime, "_split_partition", partition, 2, bounds, 5) == 0);
@@ -476,7 +476,7 @@ jobs:
               assert(launchrwkernelbatch(&runtime, "_reverse", inputs, 1, inputs, 2, 3) == -EINVAL);
               assert(launchrwkernelbatch(&runtime, "_reverse", inputs, 1, outputs, 2, 0) == -EINVAL);
               assert(launchrwkernelbatch(&runtime, "_reverse", inputs, 1, outputs, 2, SIZE_MAX) == -EOVERFLOW);
-              assert(kvspaceFree(runtime.kvspace, "/lib/countdown/‥ctime", NULL) == 0);
+              assert(kvspaceFree(runtime.kvspace, "/lib/countdown/‥ctime", 23, NULL, KVSPACE_TEXT_LITERAL) == 0);
               assert(interpretrwfunc(&runtime, "countdown", tail, 2, &result, 1) == -EOVERFLOW);
               assert(launchrwkernel(&runtime, "_countdown", tail, 2, &result, 1) == -ESTALE);
               const char *changed = "rwfunc score(int64 #value) -> (*int64 #result) { value + 2 -> *result }\n";

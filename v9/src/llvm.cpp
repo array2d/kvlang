@@ -86,9 +86,9 @@ static void checkAnchors(llvm::Function &function, const string &source, Diagnos
             auto callee = call->getCalledFunction();
             if (!callee) continue;
             if (!callee->isDeclaration()) pending.push_back(callee);
-            if (callee->getName() != "kvspaceResolveOffset" || call->arg_size() != 4) continue;
+            if (callee->getName() != "kvspaceResolveOffset" || call->arg_size() != 6) continue;
             resolvesKey = true;
-            if (!llvm::isa<llvm::ConstantPointerNull>(call->getArgOperand(2))) continue;
+            if (!llvm::isa<llvm::ConstantPointerNull>(call->getArgOperand(3))) continue;
             auto location = call->getDebugLoc();
             diagnostics.report("warning", "-Wunanchored-key",
                                location ? source + ":" + to_string(location.getLine()) + ":" +

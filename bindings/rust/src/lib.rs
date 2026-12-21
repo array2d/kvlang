@@ -1,3 +1,4 @@
+const KVSPACE_TEXT_LITERAL: i32 = 3;
 use std::ffi::CString;
 use std::os::raw::c_char;
 use std::ptr;
@@ -10,54 +11,51 @@ mod ffi {
         pub fn kvspaceXvalueInProcessAddress(h: *mut std::ffi::c_void) -> *mut u8;
         pub fn kvspaceResolveOffset(
             h: *mut std::ffi::c_void,
-            key: *const c_char,
-            anchor: *const std::ffi::c_void,
+            key: *const c_char, key_length: u64, key_anchor: *const std::ffi::c_void, key_format: i32,
             out_value_offset: *mut u64,
         ) -> i32;
         pub fn kvspaceRealloc(
             h: *mut std::ffi::c_void,
-            key: *const c_char,
-            anchor: *const std::ffi::c_void,
+            key: *const c_char, key_length: u64, key_anchor: *const std::ffi::c_void, key_format: i32,
             body_length: u64,
             attr_length: u64,
             out_value_offset: *mut u64,
         ) -> i32;
         pub fn kvspaceFree(
             h: *mut std::ffi::c_void,
-            key: *const c_char,
-            anchor: *const std::ffi::c_void,
+            key: *const c_char, key_length: u64, key_anchor: *const std::ffi::c_void, key_format: i32,
         ) -> i32;
-        pub fn kvspaceCp(
+        pub fn kvspaceCopy(
             h: *mut std::ffi::c_void,
-            old_key: *const c_char,
-            new_key: *const c_char,
+            old_key: *const c_char, old_key_length: u64, old_key_anchor: *const std::ffi::c_void, old_key_format: i32,
+            new_key: *const c_char, new_key_length: u64, new_key_anchor: *const std::ffi::c_void, new_key_format: i32,
         ) -> i32;
-        pub fn kvspaceMkindex(
+        pub fn kvspaceMakeIndex(
             h: *mut std::ffi::c_void,
-            key: *const c_char,
+            key: *const c_char, key_length: u64, key_anchor: *const std::ffi::c_void, key_format: i32,
         ) -> i32;
-        pub fn kvspaceDeltree(
+        pub fn kvspaceDeleteTree(
             h: *mut std::ffi::c_void,
-            key: *const c_char,
+            key: *const c_char, key_length: u64, key_anchor: *const std::ffi::c_void, key_format: i32,
         ) -> i32;
-        pub fn kvspaceCpdir(
+        pub fn kvspaceCopyTree(
             h: *mut std::ffi::c_void,
-            source_key: *const c_char,
-            destination_key: *const c_char,
+            source_key: *const c_char, source_key_length: u64, source_key_anchor: *const std::ffi::c_void, source_key_format: i32,
+            destination_key: *const c_char, destination_key_length: u64, destination_key_anchor: *const std::ffi::c_void, destination_key_format: i32,
         ) -> i32;
-        pub fn kvspaceListlen(
+        pub fn kvspaceListLength(
             h: *mut std::ffi::c_void,
-            key: *const c_char,
+            key: *const c_char, key_length: u64, key_anchor: *const std::ffi::c_void, key_format: i32,
             out_count: *mut i64,
-            out_max_name_length: *mut u32,
+            out_max_name_length: *mut u64,
         ) -> i32;
         pub fn kvspaceList(
             h: *mut std::ffi::c_void,
-            key: *const c_char,
+            key: *const c_char, key_length: u64, key_anchor: *const std::ffi::c_void, key_format: i32,
             out_names: *mut c_char,
-            out_capacity: u32,
-            out_length: *mut u32,
-            out_count: *mut u32,
+            out_capacity: u64,
+            out_length: *mut u64,
+            out_count: *mut u64,
             out_generation: *mut u64,
         ) -> i32;
     }
@@ -180,7 +178,7 @@ impl KVSpace {
         let ckey = CString::new(key).ok()?;
         let mut off: u64 = 0;
         let rc = unsafe {
-            ffi::kvspaceResolveOffset(self.ptr, ckey.as_ptr(), ptr::null(), &mut off)
+            ffi::kvspaceResolveOffset(self.ptr, ckey.as_ptr(), ckey.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_LITERAL, &mut off)
         };
         if rc != KVSPACE_OK {
             return None;
@@ -209,8 +207,7 @@ impl KVSpace {
         let rc = unsafe {
             ffi::kvspaceRealloc(
                 self.ptr,
-                ckey.as_ptr(),
-                ptr::null(),
+                ckey.as_ptr(), ckey.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_LITERAL,
                 body_len as u64,
                 attr_len as u64,
                 &mut off,
@@ -229,7 +226,7 @@ impl KVSpace {
 
     pub fn delete(&self, key: &str) -> Result<(), String> {
         let ckey = CString::new(key).map_err(|e| e.to_string())?;
-        let rc = unsafe { ffi::kvspaceFree(self.ptr, ckey.as_ptr(), ptr::null()) };
+        let rc = unsafe { ffi::kvspaceFree(self.ptr, ckey.as_ptr(), ckey.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_LITERAL) };
         if rc == KVSPACE_OK || rc == KVSPACE_MISSING {
             Ok(())
         } else {
@@ -239,14 +236,14 @@ impl KVSpace {
 
     pub fn deltree(&self, prefix: &str) -> Result<(), String> {
         let cp = CString::new(prefix).map_err(|e| e.to_string())?;
-        let rc = unsafe { ffi::kvspaceDeltree(self.ptr, cp.as_ptr()) };
+        let rc = unsafe { ffi::kvspaceDeleteTree(self.ptr, cp.as_ptr(), cp.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_LITERAL) };
         if rc == KVSPACE_OK { Ok(()) } else { Err(std::io::Error::from_raw_os_error(-rc).to_string()) }
     }
 
     pub fn cp(&self, src: &str, dst: &str) -> Result<(), String> {
         let (s, d) = (CString::new(src).unwrap(), CString::new(dst).unwrap());
         let rc = unsafe {
-            ffi::kvspaceCp(self.ptr, s.as_ptr(), d.as_ptr())
+            ffi::kvspaceCopy(self.ptr, s.as_ptr(), s.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_LITERAL, d.as_ptr(), d.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_LITERAL)
         };
         if rc == KVSPACE_OK { Ok(()) } else { Err(std::io::Error::from_raw_os_error(-rc).to_string()) }
     }
@@ -254,7 +251,7 @@ impl KVSpace {
     pub fn cpdir(&self, src: &str, dst: &str) -> Result<(), String> {
         let (s, d) = (CString::new(src).unwrap(), CString::new(dst).unwrap());
         let rc = unsafe {
-            ffi::kvspaceCpdir(self.ptr, s.as_ptr(), d.as_ptr())
+            ffi::kvspaceCopyTree(self.ptr, s.as_ptr(), s.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_LITERAL, d.as_ptr(), d.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_LITERAL)
         };
         if rc == KVSPACE_OK { Ok(()) } else { Err(std::io::Error::from_raw_os_error(-rc).to_string()) }
     }
@@ -262,7 +259,7 @@ impl KVSpace {
     pub fn mkindex(&self, path: &str, capacity: u32) -> Result<(), String> {
         let _ = capacity;
         let cp = CString::new(path).map_err(|e| e.to_string())?;
-        let rc = unsafe { ffi::kvspaceMkindex(self.ptr, cp.as_ptr()) };
+        let rc = unsafe { ffi::kvspaceMakeIndex(self.ptr, cp.as_ptr(), cp.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_LITERAL) };
         if rc == KVSPACE_OK { Ok(()) } else { Err(std::io::Error::from_raw_os_error(-rc).to_string()) }
     }
 
@@ -272,23 +269,23 @@ impl KVSpace {
             Err(_) => return vec![],
         };
         let mut n: i64 = 0;
-        let mut m: u32 = 0;
+        let mut m: u64 = 0;
         let rc = unsafe {
-            ffi::kvspaceListlen(self.ptr, cp.as_ptr(), &mut n, &mut m)
+            ffi::kvspaceListLength(self.ptr, cp.as_ptr(), cp.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_LITERAL, &mut n, &mut m)
         };
         if rc != KVSPACE_OK || n <= 0 {
             return vec![];
         }
-        let cap = (n as usize).saturating_mul(m as usize + 1) as u32;
+        let cap = (n as usize).saturating_mul(m as usize + 1) as u64;
         if cap == 0 {
             return vec![];
         }
         let mut buf = vec![0u8; cap as usize];
-        let (mut len, mut count, mut gen) = (0u32, 0u32, 0u64);
+        let (mut len, mut count, mut gen) = (0u64, 0u64, 0u64);
         let rc = unsafe {
             ffi::kvspaceList(
                 self.ptr,
-                cp.as_ptr(),
+                cp.as_ptr(), cp.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_LITERAL,
                 buf.as_mut_ptr() as *mut c_char,
                 cap,
                 &mut len,

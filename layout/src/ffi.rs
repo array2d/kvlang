@@ -1,3 +1,4 @@
+const KVSPACE_TEXT_LITERAL: i32 = 3;
 use std::ffi::CString;
 use std::os::raw::{c_char, c_int, c_void};
 
@@ -10,23 +11,22 @@ extern "C" {
     fn kvspaceClose(handle: Handle);
     fn kvspaceResolveOffset(
         handle: Handle,
-        key: *const c_char,
-        anchor: *const c_void,
+        key: *const c_char, key_length: u64, key_anchor: *const std::ffi::c_void, key_format: i32,
         value_offset: *mut u64,
     ) -> c_int;
-    fn kvspaceFree(handle: Handle, key: *const c_char, anchor: *const c_void) -> c_int;
+    fn kvspaceFree(handle: Handle, key: *const c_char, key_length: u64, key_anchor: *const std::ffi::c_void, key_format: i32) -> c_int;
     fn kvspaceXvalueInProcessAddress(handle: Handle) -> *mut u8;
     fn kvspaceList(
         handle: Handle,
-        key: *const c_char,
+        key: *const c_char, key_length: u64, key_anchor: *const std::ffi::c_void, key_format: i32,
         names: *mut c_char,
-        capacity: u32,
-        length: *mut u32,
-        count: *mut u32,
+        capacity: u64,
+        length: *mut u64,
+        count: *mut u64,
         generation: *mut u64,
     ) -> c_int;
-    fn kvspaceDeltree(handle: Handle, key: *const c_char) -> c_int;
-    fn kvspaceMkindex(handle: Handle, key: *const c_char) -> c_int;
+    fn kvspaceDeleteTree(handle: Handle, key: *const c_char, key_length: u64, key_anchor: *const std::ffi::c_void, key_format: i32) -> c_int;
+    fn kvspaceMakeIndex(handle: Handle, key: *const c_char, key_length: u64, key_anchor: *const std::ffi::c_void, key_format: i32) -> c_int;
     fn kvlangXvalueNewT(
         handle: *mut c_void,
         key: *const c_char,
@@ -197,7 +197,7 @@ impl Kv {
 
     pub fn del(&mut self, key: &str) -> Result<(), String> {
         let name = CString::new(key).expect("no NUL in key");
-        let status = unsafe { kvspaceFree(self.h, name.as_ptr(), std::ptr::null()) };
+        let status = unsafe { kvspaceFree(self.h, name.as_ptr(), name.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_LITERAL) };
         if std::io::Error::from_raw_os_error(-status).kind() == std::io::ErrorKind::NotFound {
             return Ok(());
         }
@@ -247,9 +247,9 @@ impl Kv {
             let status = unsafe {
                 kvspaceList(
                     self.h,
-                    name.as_ptr(),
+                    name.as_ptr(), name.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_LITERAL,
                     names.as_mut_ptr().cast(),
-                    names.len() as u32,
+                    names.len() as u64,
                     &mut length,
                     std::ptr::null_mut(),
                     std::ptr::null_mut(),
@@ -272,13 +272,13 @@ impl Kv {
 
     pub fn del_tree(&mut self, prefix: &str) -> Result<(), String> {
         let name = CString::new(prefix).expect("no NUL in key");
-        let status = unsafe { kvspaceDeltree(self.h, name.as_ptr()) };
+        let status = unsafe { kvspaceDeleteTree(self.h, name.as_ptr(), name.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_LITERAL) };
         storage_status("deltree", prefix, status)
     }
 
     pub fn mkindex(&mut self, path: &str) -> Result<(), String> {
         let name = CString::new(path).expect("no NUL in key");
-        let status = unsafe { kvspaceMkindex(self.h, name.as_ptr()) };
+        let status = unsafe { kvspaceMakeIndex(self.h, name.as_ptr(), name.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_LITERAL) };
         storage_status("mkindex", path, status)
     }
 
@@ -286,7 +286,7 @@ impl Kv {
         let name = CString::new(key).expect("no NUL in key");
         let mut value_offset = 0;
         let status = unsafe {
-            kvspaceResolveOffset(self.h, name.as_ptr(), std::ptr::null(), &mut value_offset)
+            kvspaceResolveOffset(self.h, name.as_ptr(), name.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_LITERAL, &mut value_offset)
         };
         storage_status("resolve", key, status)?;
         Ok(value_offset)

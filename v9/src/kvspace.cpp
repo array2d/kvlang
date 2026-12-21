@@ -9,7 +9,7 @@ static_assert(std::endian::native == std::endian::little);
 
 Library::Library(const string &connection) : space(kvspaceConnect(connection.c_str())) {
     if (!space) throw runtime_error("KVSpace connection failed");
-    if (int status = kvspaceAnchorOf(space, "/lib/", &library)) {
+    if (int status = kvspaceAnchorOf(space, "/lib/", 5, NULL, KVSPACE_TEXT_LITERAL, &library)) {
         kvspaceClose(space);
         throw runtime_error("/lib/: KVSpace anchor " + to_string(status));
     }
@@ -25,7 +25,7 @@ const uint8_t *Library::find(const string &key) const {
 
 const uint8_t *Library::findAt(const kvspace_anchor_t &directory, const string &key) const {
     uint64_t offset;
-    int status = kvspaceResolveOffset(space, std::string_view(key).substr(directory.depth).data(), &directory, &offset);
+    int status = kvspaceResolveOffset(space, std::string_view(key).substr(directory.depth).data(), key.size() - directory.depth, &directory, KVSPACE_TEXT_LITERAL, &offset);
     if (status == -ENOENT) return nullptr;
     if (status) throw runtime_error(key + ": KVSpace resolve " + to_string(status));
     return kvspaceXvalueInProcessAddress(space) + offset;
@@ -74,7 +74,7 @@ Function Library::function(const string &name) const {
     for (int i = 1; i <= number<uint16_t>(signature, 2); ++i) result.outputs.push_back(parameter(i));
     kvspace_anchor_t instructions;
     auto directory = base + "/.text/";
-    if (int status = kvspaceAnchorOf(space, directory.c_str(), &instructions))
+    if (int status = kvspaceAnchorOf(space, directory.c_str(), directory.size(), nullptr, KVSPACE_TEXT_LITERAL, &instructions))
         throw runtime_error(directory + ": KVSpace anchor " + to_string(status));
     vector<uint32_t> pending{1};
     while (!pending.empty()) {
@@ -167,7 +167,7 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
     }
     for (auto &[source, time] : kernel.sources)
         if (ctime(source) != time) throw runtime_error(source + ": changed during compilation");
-    if (int status = kvspaceMkindex(space, "/rwkernel/llvm/"))
+    if (int status = kvspaceMakeIndex(space, "/rwkernel/llvm/", strlen("/rwkernel/llvm/"), NULL, KVSPACE_TEXT_LITERAL))
         throw runtime_error("/rwkernel/llvm/: KVSpace index " + to_string(status));
     auto wire = kvlangxvalueNew(space, key.c_str(), code.bytes.size(), attributes.size());
     if (!wire) throw runtime_error(key + ": KVSpace allocation failed");

@@ -74,22 +74,28 @@ _U64P = ctypes.POINTER(ctypes.c_uint64)
 # 单库就是标准实现：没有 adapter、没有 dlopen、没有内部引擎符号可调。
 # 读写模型见 docs：Resolve 给偏移，InProcessAddress 给基址，值就在
 # base+offset 起的那段内存里；写走 Realloc（head 由它写，调用方填 body/attr）。
+KVSPACE_TEXT_LITERAL = 3
+KEY_ARGUMENTS = (ctypes.c_char_p, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_int)
+
+
+def key_arguments(path):
+    encoded = path.encode()
+    return encoded, len(encoded), None, KVSPACE_TEXT_LITERAL
+
+
 def _bind_all():
     _bind(_L().kvspaceConnect, [ctypes.c_char_p], ctypes.c_void_p)
     _bind(_L().kvspaceClose, [ctypes.c_void_p], None)
     _bind(_L().kvspaceXvalueInProcessAddress, [ctypes.c_void_p], _U8P)
-    key = [ctypes.c_void_p, ctypes.c_char_p]
-    anchored = key + [ctypes.c_void_p]
-    _bind(_L().kvspaceResolveOffset, anchored + [_U64P], ctypes.c_int)
-    _bind(_L().kvspaceRealloc, anchored + [ctypes.c_uint64, ctypes.c_uint64, _U64P], ctypes.c_int)
-    _bind(_L().kvspaceFree, anchored, ctypes.c_int)
-    _bind(_L().kvspaceCp, key + [ctypes.c_char_p], ctypes.c_int)
-    _bind(_L().kvspaceMkindex, key, ctypes.c_int)
-    _bind(_L().kvspaceDeltree, key, ctypes.c_int)
-    _bind(_L().kvspaceCpdir, key + [ctypes.c_char_p], ctypes.c_int)
-    _bind(_L().kvspaceListlen, key + [ctypes.POINTER(ctypes.c_int64), ctypes.POINTER(ctypes.c_uint32)], ctypes.c_int)
-    _bind(_L().kvspaceList, key + [ctypes.c_char_p, ctypes.c_uint32,
-          ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(ctypes.c_uint32), _U64P], ctypes.c_int)
+    _bind(_L().kvspaceResolveOffset, [ctypes.c_void_p, *KEY_ARGUMENTS, _U64P], ctypes.c_int)
+    _bind(_L().kvspaceRealloc, [ctypes.c_void_p, *KEY_ARGUMENTS, ctypes.c_uint64, ctypes.c_uint64, _U64P], ctypes.c_int)
+    _bind(_L().kvspaceFree, [ctypes.c_void_p, *KEY_ARGUMENTS], ctypes.c_int)
+    _bind(_L().kvspaceMakeIndex, [ctypes.c_void_p, *KEY_ARGUMENTS], ctypes.c_int)
+    _bind(_L().kvspaceDeleteTree, [ctypes.c_void_p, *KEY_ARGUMENTS], ctypes.c_int)
+    _bind(_L().kvspaceCopy, [ctypes.c_void_p, *KEY_ARGUMENTS, *KEY_ARGUMENTS], ctypes.c_int)
+    _bind(_L().kvspaceCopyTree, [ctypes.c_void_p, *KEY_ARGUMENTS, *KEY_ARGUMENTS], ctypes.c_int)
+    _bind(_L().kvspaceListLength, [ctypes.c_void_p, *KEY_ARGUMENTS, ctypes.POINTER(ctypes.c_int64), _U64P], ctypes.c_int)
+    _bind(_L().kvspaceList, [ctypes.c_void_p, *KEY_ARGUMENTS, ctypes.c_char_p, ctypes.c_uint64, _U64P, _U64P, _U64P], ctypes.c_int)
 
 
 # kvspace_status_t（负数 errno，不是 0/-1 哨兵）
@@ -297,7 +303,7 @@ class KVSpace:
     def _view(self, key: str) -> Optional[bytes]:
         """读该 key 的完整 wire（拷贝）；不存在返回 None。"""
         off = ctypes.c_uint64(0)
-        rc = _L().kvspaceResolveOffset(self._kv, key.encode(), None,
+        rc = _L().kvspaceResolveOffset(self._kv, *key_arguments(key),
                                  ctypes.byref(off))
         if rc != KVSPACE_OK:
             return None
@@ -319,7 +325,7 @@ class KVSpace:
             raise ValueError(f"malformed wire for {key}")
         body, attr = parts
         off = ctypes.c_uint64(0)
-        rc = _L().kvspaceRealloc(self._kv, key.encode(), None, len(body), len(attr),
+        rc = _L().kvspaceRealloc(self._kv, *key_arguments(key), len(body), len(attr),
                                  ctypes.byref(off))
         if rc != KVSPACE_OK:
             raise RuntimeError(f"realloc({key}) failed: {os.strerror(-rc)}")
@@ -343,23 +349,23 @@ class KVSpace:
         self._write(key, val)
 
     def delete(self, key: str):
-        rc = _L().kvspaceFree(self._kv, key.encode(), None)
+        rc = _L().kvspaceFree(self._kv, *key_arguments(key))
         # 删不存在的键不算错误（与旧 Del 一致）。
         if rc not in (KVSPACE_OK, KVSPACE_MISSING):
             raise RuntimeError(f"free({key}) failed: {os.strerror(-rc)}")
 
     def deltree(self, prefix: str):
-        rc = _L().kvspaceDeltree(self._kv, prefix.encode())
+        rc = _L().kvspaceDeleteTree(self._kv, *key_arguments(prefix))
         if rc != KVSPACE_OK:
             raise RuntimeError(f"deltree({prefix}) failed: {os.strerror(-rc)}")
 
     def cp(self, src: str, dst: str):
-        rc = _L().kvspaceCp(self._kv, src.encode(), dst.encode())
+        rc = _L().kvspaceCopy(self._kv, *key_arguments(src), *key_arguments(dst))
         if rc != KVSPACE_OK:
             raise RuntimeError(f"cp({src},{dst}) failed: {os.strerror(-rc)}")
 
     def cpdir(self, src: str, dst: str):
-        rc = _L().kvspaceCpdir(self._kv, src.encode(), dst.encode())
+        rc = _L().kvspaceCopyTree(self._kv, *key_arguments(src), *key_arguments(dst))
         if rc != KVSPACE_OK:
             raise RuntimeError(f"cpdir({src},{dst}) failed: {os.strerror(-rc)}")
 
@@ -368,7 +374,7 @@ class KVSpace:
     def mkindex(self, path: str, capacity: int = 0):
         # capacity 随 ABI 删除（容量是存储层的物理分配属性，不进 wire）。
         del capacity
-        rc = _L().kvspaceMkindex(self._kv, path.encode())
+        rc = _L().kvspaceMakeIndex(self._kv, *key_arguments(path))
         if rc != KVSPACE_OK:
             raise RuntimeError(f"mkindex({path}) failed: {os.strerror(-rc)}")
 
@@ -376,8 +382,8 @@ class KVSpace:
         """直接子项名。**顺序是后端顺序，不排序**（排序在上层做）。"""
         del resolve
         n = ctypes.c_int64(0)
-        m = ctypes.c_uint32(0)
-        rc = _L().kvspaceListlen(self._kv, prefix.encode(),
+        m = ctypes.c_uint64(0)
+        rc = _L().kvspaceListLength(self._kv, *key_arguments(prefix),
                                  ctypes.byref(n), ctypes.byref(m))
         if rc != KVSPACE_OK:
             if rc == KVSPACE_MISSING:
@@ -387,10 +393,10 @@ class KVSpace:
             return []
         cap = n.value * (m.value + 1)
         buf = ctypes.create_string_buffer(cap)
-        length = ctypes.c_uint32(0)
-        count = ctypes.c_uint32(0)
+        length = ctypes.c_uint64(0)
+        count = ctypes.c_uint64(0)
         generation = ctypes.c_uint64(0)
-        rc = _L().kvspaceList(self._kv, prefix.encode(), buf, cap,
+        rc = _L().kvspaceList(self._kv, *key_arguments(prefix), buf, cap,
                               ctypes.byref(length), ctypes.byref(count),
                               ctypes.byref(generation))
         if rc != KVSPACE_OK:
