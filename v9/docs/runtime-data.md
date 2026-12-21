@@ -29,6 +29,14 @@
 
 整数除法向零截断，余数与被除数同号。最小有符号整数除以 −1 时结果按 64 位回绕，余数为零。除数为零时在写出整批结果前返回 `-EDOM`。移位量取低 6 位，右移保留符号。
 
+## 形参与实参
+
+每个 `def rwkernel` 独立定义各位置允许的类型。`float64` 只接受浮点实参，`int64|float64` 接受两种实参，`|` 不要求不同参数选中同一个成员。`_sqrt(144.0)` 合法，`_sqrt(144)` 和 `_pow(2.0, 5)` 均非法。layout 在确定最终指令名后检查本次源码或 KVSpace 中已有的声明。缺少声明时仍可生成指令，执行或融合前还要核对实际签名。
+
+解释器调用 `launchrwkerneltyped` 时传入 `read_count + write_count` 字节的 `types` 数组。前段逐个给出输入的实际类型，成功后后段收到输出的实际类型。`rwkernel_argument.h` 中 `RWKERNEL_INT64`、`RWKERNEL_BOOL`、`RWKERNEL_FLOAT64` 分别为 1、2、4。只有形参可以用按位或表示多个允许类型。每个实参只能带一种类型。
+
+联合参数的 C 入口接收 `RWKernelArgument`，其中 `bits` 保存原始位模式，`type` 标识本次调用的具体类型。`_eq` 和 `_neq` 的两个参数分别声明为 `int64|bool`，函数体规定类型不同的两个值不相等，因此 `_eq(1, true)` 得到 `false`。`_copy` 原样返回类型及位模式。固定签名的原始 C 入口 `launchrwkernel` 和 `launchrwkernelbatch` 接收已按声明编码的位模式，无法识别宿主语言中的原始类型，遇到需要类型标签的联合入口会返回 `-EINVAL`。
+
 ## 从 rwkernel 源码继续融合
 
 每份实现用函数名作文件名。例如 `rwkernel/_sqrt.c` 的首行是 `// def rwkernel _sqrt(float64 #value) -> (float64 #result)`，C 入口是 `double rwkernel_sqrt(double value)`。整数实现使用 `uint64_t` 传递位模式。layout 解析首行，并为同一内核的所有实现核对签名。
@@ -47,9 +55,9 @@ v9 的程序输入和编译产物都在 KVSpace 中。C 源码键由完整名称
 | `/lib/_sqrt/.implementation/c/‥ctime` | `int64` | C 实现的变更时间 |
 | `/lib/_sqrt/[0,±1]` | `def langtype` | 两个参数都是 `float64` |
 
-修改源码或编译器后重新登记会更新对应语言的变更时间。相同内容重复登记保持原值。GCC、Rust 和 CUDA 当前只验证登记。根目录中的 C 标量实现静态编入 runtimec3。修改这些文件后需要重建解释器、重新登记和编译相关产物。
+使用 `#include "rwkernel_argument.h"` 的 C 实现由登记命令同时读取同目录头文件，并存入 `/lib/{名称}/.implementation/c/rwkernel_argument.h`。修改源码、所用头文件或编译器后重新登记会更新对应语言的变更时间。相同内容重复登记保持原值。GCC、Rust 和 CUDA 当前只验证登记。根目录中的 C 标量实现静态编入 runtimec3。修改这些文件后需要重建解释器、重新登记和编译相关产物。
 
-优先使用 v9 的基础运算语义。其余内核尝试从 KVSpace 提取可信、自包含的 C 源码，定长同型输入和单输出，当前支持 `int64` 或 `float64`。Clang 通过管道读入源码并返回 LLVM 中间表示。v9 只接收单函数的受限标量计算以及 LLVM 标记为可推测执行且不访问内存的内建调用。拒绝外部函数、访存和未识别的操作。编译时使用 `-fno-math-errno`，数学接口只观察返回值。
+优先使用 v9 的基础运算语义。其余内核尝试从 KVSpace 提取可信、自包含的 C 源码，支持定长输入和一个具体类型的输出。输入可以逐个声明 `int64`、`float64`、`bool` 或它们的联合。v9 按调用点的实际类型组合分别生成 C 入口，给联合实参附上常量类型标签，由 Clang 内联函数体并消除已知分支。无法确定输出类型的普通 C 实现暂不融合。Clang 通过管道读入源码并返回 LLVM 中间表示。v9 只接收单函数的受限标量计算以及 LLVM 标记为可推测执行且不访问内存的内建调用。拒绝外部函数、访存和未识别的操作。编译时使用 `-fno-math-errno`，数学接口只观察返回值。
 
 高级数学函数没有 v9 专用指令。`_abs`、`_min`、`_max` 使用有符号整数语义。`_sqrt`、`_pow`、`_exp`、`_log` 调用 C 数学库，只接受 `float64` 参数。在 Apple ARM64 上，平方根和常量指数 2 的幂可以生成独立机器码。一般的幂、指数和对数即便已消除包装函数，仍可能引用外部符号，此时 v9 拒绝发布。
 
@@ -71,7 +79,7 @@ v9 用管道将 LLVM 中间表示交给 Clang，读取它输出的目标文件�
 KVSpace XValue
   head    16 bytes   bodylen:u64 | attrslen:u16 | padding:6
   body    N bytes    native instructions
-  attrs              langtype | architecture | argument counts and failure flag | source ctimes | optional tail rows
+  attrs              langtype | architecture | scalar signature | source ctimes | optional tail rows
 ```
 
 `bodylen` 即代码长度。第一个字节是入口，机器码不含地址或自定义文件头。按属性编号升序列出编码。
@@ -80,7 +88,7 @@ KVSpace XValue
 | --- | --- |
 | 1 | `[N]uint8`，N 为机器码字节数 |
 | 3 | 目标架构 `aarch64` 或 `x86_64`，无结尾零字节 |
-| 4 | 两个小端 uint16，依次为每组输入和输出的槽数，随后一个字节表示是否可能返回错误 |
+| 4 | 两个小端 uint16，依次为每组输入和输出的槽数，随后一个字节表示是否可能返回错误，再按先输入后输出排列每个槽的具体类型，每槽一个字节 |
 | 5 | 每个来源的 64 位小端 `ctime` 和以零字节结束的 UTF-8 相对路径，如 `score` 或 `_abs/.implementation/c`，相对根为 `/lib/`。入口排在最前，重复展开只记录一次 |
 | 6 | 可选。按升序存放可复用当前帧的直接尾调用行号，每个行号是小端 uint32 |
 

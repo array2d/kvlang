@@ -16,7 +16,7 @@ jobs:
           "$RUNNER_TEMP/kvspace/ci/deps.sh"
           make layout runtimec3 KVSPACE_SRC="$RUNNER_TEMP/kvspace"
           cargo build --manifest-path v9/Cargo.toml
-      - name: Compare interpreted and compiled int64 calls
+      - name: Compare interpreted and compiled scalar calls
         run: |
           set -euo pipefail
           store="shm://$RUNNER_TEMP/library"
@@ -48,6 +48,16 @@ jobs:
               absolute(y) -> b:int64
               _min(a, b) -> *smallest
               _max(a, b) -> *largest
+          }
+          rwfunc bad_root(int64 #x) -> (*float64 #result) {
+              _sqrt(x) -> *result
+          }
+          rwfunc bad_power(float64 #x) -> (*float64 #result) {
+              _pow(x, 2) -> *result
+          }
+          rwfunc compare_tags(int64 #x, bool #y) -> (*bool #same, *bool #different) {
+              _eq(x, y) -> *same
+              _neq(x, y) -> *different
           }
           rwfunc root(float64 #x) -> (*float64 #result) {
               _sqrt(x) -> *result
@@ -153,7 +163,13 @@ jobs:
           if reason=$(v9/target/debug/v9 check "$store" /lib/absolute 2>&1); then exit 1; fi
           grep -F 'external or effectful call' <<<"$reason"
           bin/kvlanglayout rwkernel "$store" clang rwkernel/*.c
-          for name in quotient countdown root distance squared choose; do
+          for name in bad_root bad_power; do
+            if reason=$(v9/target/debug/v9 check "$store" "/lib/$name" 2>&1); then exit 1; fi
+            grep -F 'expected float64, got Integer' <<<"$reason"
+          done
+          if reason=$(echo 'rwfunc invalid() -> () { _sqrt(144) }' | bin/kvlanglayout /dev/stdin "$store" 2>&1); then exit 1; fi
+          grep -F 'cannot pass int64 to float64' <<<"$reason"
+          for name in quotient countdown root distance squared choose compare_tags; do
             v9/target/debug/v9 compile "$store" "/lib/$name"
           done
           v9/target/debug/v9 check "$store" /lib/shifted
@@ -184,13 +200,14 @@ jobs:
           v9/target/debug/v9 compile "$store" /lib/score
           v9/target/debug/v9 compile "$store" /lib/reverse
           if v9/target/debug/v9 compile "$store" /lib/interrupted; then exit 1; fi
-          cc -std=c11 -Iruntimec3/include -I"$RUNNER_TEMP/kvspace/include" -x c - \
+          cc -std=c11 -Iruntimec3/include -Irwkernel -I"$RUNNER_TEMP/kvspace/include" -x c - \
             -o "$RUNNER_TEMP/launchrwkernel" -Llib -Wl,-rpath,"$PWD/lib" -lruntimec3 -lkvlanglayout -lkvspace <<'SOURCE'
           #include <assert.h>
           #include <errno.h>
           #include <stddef.h>
           #include <kvspace/kvspace.h>
           #include <kvlang_runtime.h>
+          #include <rwkernel_argument.h>
           extern int kvlangLayoutCode(const char *, const char *, char *, uint32_t, char *, uint32_t);
           int main(int argc, char **argv) {
               assert(argc == 2);
@@ -217,7 +234,29 @@ jobs:
               assert(interpretrwfunc(&runtime, "forward", &limit, 1, &result, 1) == -ENOENT && result == 1);
               limit = 0;
               assert(interpretrwfunc(&runtime, "iops", &limit, 1, &result, 1) == 0 && result == 0);
+              uint64_t same_bits[] = {1, 1}, comparison[2];
+              uint8_t types[] = {RWKERNEL_INT64, RWKERNEL_BOOL, 0};
+              assert(interpretrwfunc(&runtime, "bad_root", same_bits, 1, &result, 1) == -EINVAL);
+              assert(interpretrwfunc(&runtime, "bad_power", same_bits, 1, &result, 1) == -EINVAL);
+              assert(launchrwkerneltyped(&runtime, "_sqrt", same_bits, 1, &result, 1, types) == -EINVAL);
+              assert(launchrwkernel(&runtime, "_eq", same_bits, 2, &result, 1) == -EINVAL);
+              assert(launchrwkerneltyped(&runtime, "_eq", same_bits, 2, &result, 1, types) == 0);
+              assert(result == 0 && types[2] == RWKERNEL_BOOL);
+              types[0] = RWKERNEL_FLOAT64;
+              assert(launchrwkerneltyped(&runtime, "_eq", same_bits, 2, &result, 1, types) == -EINVAL);
+              assert(launchrwkerneltyped(&runtime, "_copy", same_bits, 1, &result, 1, types) == 0);
+              assert(result == 1 && types[1] == RWKERNEL_FLOAT64);
+              assert(interpretrwfunc(&runtime, "compare_tags", same_bits, 2, comparison, 2) == 0);
+              assert(comparison[0] == 0 && comparison[1] == 1);
               assert(!runtime.pages);
+              types[0] = RWKERNEL_INT64;
+              types[1] = RWKERNEL_BOOL;
+              assert(launchrwkerneltyped(&runtime, "_root", same_bits, 1, &result, 1, types) == -EINVAL);
+              assert(result == 1);
+              uint8_t compiled_types[] = {RWKERNEL_INT64, RWKERNEL_BOOL, 0, 0};
+              assert(launchrwkerneltyped(&runtime, "_compare_tags", same_bits, 2, comparison, 2, compiled_types) == 0);
+              assert(comparison[0] == 0 && comparison[1] == 1);
+              assert(compiled_types[2] == RWKERNEL_BOOL && compiled_types[3] == RWKERNEL_BOOL);
               for (limit = 0; limit <= 2000; limit += 500) {
                   assert(launchrwkernel(&runtime, "_iops", &limit, 1, &result, 1) == 0 && result == limit);
               }
