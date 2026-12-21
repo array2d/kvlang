@@ -78,11 +78,11 @@ jobs:
               uint64_t input = INT64_MAX, output = 0;
               assert(interpretrwfunc(&runtime, "score", &input, 1, &output, 1) == 0);
               assert(output == input + 1);
-              assert(interpretrwfunc(&runtime, "full", &input, 1, &output, 1) == -ENOENT);
-              assert(loadrwkernel(&runtime, "/rwkernel/llvm/_score") == 0);
+              assert(!runtime.pages);
               output = 0;
               assert(interpretrwfunc(&runtime, "full", &input, 1, &output, 1) == 0);
-              assert(output == input + 1);
+              assert(output == input + 1 && runtime.pages);
+              assert(loadrwkernel(&runtime, "/rwkernel/llvm/_score") == -EEXIST);
               uint64_t results[2] = {11, 22};
               assert(interpretrwfunc(&runtime, "interrupted", &input, 1, results, 2) == -ENOENT);
               assert(results[0] == 11 && results[1] == 22);
@@ -96,8 +96,6 @@ jobs:
               uint64_t arguments[2] = {9, 3};
               assert(interpretrwfunc(&runtime, "/lib/a/add", arguments, 2, &output, 1) == -EINVAL);
               assert(interpretrwfunc(&runtime, "a/add", arguments, 2, &output, 1) == 0 && output == 6);
-              assert(interpretrwfunc(&runtime, "a/probe", arguments, 2, results, 2) == -ENOENT);
-              assert(loadrwkernel(&runtime, "/rwkernel/llvm/a/_add") == 0);
               assert(interpretrwfunc(&runtime, "a/probe", arguments, 2, results, 2) == 0);
               assert(results[0] == 12 && results[1] == 6);
               arguments[0] = 3;
@@ -108,6 +106,16 @@ jobs:
               arguments[0] = 26;
               assert(launchrwkernel(&runtime, "数学/几何/_相加", arguments, 2, &output, 1) == 0);
               assert(output == 30);
+              uint64_t inputs[] = {0, 5, UINT64_MAX};
+              uint64_t outputs[6];
+              assert(launchrwkernelbatch(&runtime, "_reverse", inputs, 1, outputs, 2, 3) == 0);
+              for (int row = 0; row < 3; ++row) {
+                  assert(outputs[2 * row] == inputs[row] - 1);
+                  assert(outputs[2 * row + 1] == inputs[row] + 1);
+              }
+              assert(launchrwkernelbatch(&runtime, "_reverse", inputs, 1, inputs, 2, 3) == -EINVAL);
+              assert(launchrwkernelbatch(&runtime, "_reverse", inputs, 1, outputs, 2, 0) == -EINVAL);
+              assert(launchrwkernelbatch(&runtime, "_reverse", inputs, 1, outputs, 2, SIZE_MAX) == -EOVERFLOW);
               const char *changed = "rwfunc score(int64 #value) -> (*int64 #result) { value + 2 -> *result }\n";
               assert(kvlangLayoutCode(changed, argv[1], NULL, 0, NULL, 0) == 0);
               assert(interpretrwfunc(&runtime, "score", &input, 1, &output, 1) == 0 && output == 2);
@@ -116,10 +124,13 @@ jobs:
               assert(interpretrwfunc(&runtime, "fused", &input, 1, results, 2) == -ESTALE);
               assert(results[0] == 12 && results[1] == 6);
               assert(launchrwkernel(&runtime, "a/_add", arguments, 2, &output, 1) == 0 && output == 22);
-              unloadrwkernels(&runtime);
+              assert(launchrwkernelbatch(&runtime, "_reverse", inputs, 1, outputs, 2, 3) == -ESTALE);
+              assert(outputs[0] == UINT64_MAX && outputs[5] == 0);
+              assert(unloadrwkernels(&runtime) == 0 && !runtime.pages);
               assert(loadrwkernel(&runtime, "/rwkernel/llvm/_score") == -ESTALE);
               assert(loadrwkernel(&runtime, "/rwkernel/llvm/_reverse") == -ESTALE);
-              assert(launchrwkernel(&runtime, "数学/几何/_相加", arguments, 2, &output, 1) == -ENOENT);
+              assert(launchrwkernel(&runtime, "数学/几何/_相加", arguments, 2, &output, 1) == 0);
+              assert(output == 30 && unloadrwkernels(&runtime) == 0);
               kvspaceClose(runtime.kvspace);
           }
           SOURCE

@@ -49,10 +49,14 @@ void _score(const uint64_t *reads, uint64_t *writes);
 
 每个槽保存一个 int64 的 64 位位模式。第 i 个读参对应 `reads[i-1]`，第 i 个写参对应 `writes[i-1]`。顺序由形参列号决定，与赋值先后无关。调用方可以用 `_` 丢弃某个结果。解释器在 `_return` 时确认全部写参已赋值，成功后才写回调用方。失败时保留原输出。入口地址只存在于当前进程。
 
-1. 调用方以连接句柄初始化 `KVLangRuntime`，其余字段置零。实验期间保持函数库和镜像不变，只装载可信的本机代码。
-2. `loadrwkernel` 从 KVSpace 读取二进制体并校验类型、长度、架构和写参数量。将机器码复制到进程私有的匿名读写内存，刷新指令缓存，切换为只读可执行，再注册完整逻辑名。重复注册返回 `-EEXIST`。KVSpace 数据页保持原权限。
-3. `interpretrwfunc` 按槽位类型逐行执行。普通调用 `affine()` 保持解释执行。显式调用 `_affine()` 和内建算术都经 `launchrwkernel` 查找入口、核对读写数量和传入数据。缺少入口返回 `-ENOENT`，数量不符返回 `-EINVAL`。
-4. 全部调用结束后先用 `unloadrwkernels` 解除映射，再 `kvspaceClose`。重新布局后需要重新编译和装载关联的融合结果。实验没有自动失效或热更新机制。
+## 入口与有效期
+
+1. 调用方用 KVSpace 连接初始化 `KVLangRuntime`，其余字段置零。仅装载可信的本机产物。调用方须确保读取定义、核对时间及装载期间，其他写入者不会同时改写所读数据。
+2. `interpretrwfunc` 逐行解释普通调用。`launchrwkernel` 首次调用编译入口时自动从 KVSpace 装载，也可提前用 `loadrwkernel` 指定产物键。重复装载有效入口返回 `-EEXIST`。
+3. 装载时校验类型、架构、参数数量及来源。机器码复制一次，写入进程私有的匿名页，刷新指令缓存后切为只读可执行。入口按 16 字节对齐，多个入口共用一页。KVSpace 数据页权限不变。
+4. 每次调用核对入口及所有展开函数的 `‥ctime`。来源变化时移除旧入口，按同名键装载新产物。产物过期返回 `-ESTALE`，缺少产物返回 `-ENOENT`，参数数量不符返回 `-EINVAL`。这些错误都发生在写回之前。页上最后一个入口移除时回收整页。
+5. `launchrwkernelbatch` 把多行独立参数作为一次调用。每行按形参顺序连续存放，行数须为正，多行时读写区域不能重叠。批首只绑定一次，随后逐行通过同一函数指针执行，直接写入调用方数组。批内不再读取机器码、复制指令或切换内存权限。入口绑定后发生的定义变更在下一次调用时检查。单行调用等价于行数为 1。
+6. 同一实例的装载、执行机器码和卸载互斥，冲突返回 `-EBUSY`。调用方须等整批返回后再读取输出。停止使用时先 `unloadrwkernels`，再 `kvspaceClose`。卸载后再次调用会重新装载。
 
 ## 本地 C 验收
 
@@ -75,6 +79,6 @@ v9/target/debug/v9 compile "$store" /lib/combine
 build/runtimec3/launchrwkernel "$store" --compiled
 ```
 
-输入 `(3,4,5)` 时，纯解释 `score` 执行 `_mul → _add → _mul`，部分融合 `partial` 执行 `_affine → _mul`，完整融合 `full` 执行 `_score`。三者及直接调用 `launchrwkernel` 都得到 289。驱动另外检查了 `report` 缺少打印入口时不写回、重复装载、参数不符和卸载后调用。
+输入 `(3,4,5)` 时，纯解释 `score` 执行 `_mul → _add → _mul`，部分融合 `partial` 执行 `_affine → _mul`，完整融合 `full` 执行 `_score`。三者及直接调用 `launchrwkernel` 都得到 289。驱动另外检查了 `report` 缺少打印入口时不写回、重复装载、参数不符、批量结果和卸载后页的回收。
 
 `combine(3,4)` 调用 `sum_difference`，先写和，再写积，按声明顺序返回 `(-7,7)`。`mixed` 仅编译内层，结果相同。`fused` 交换 `_combine` 的两个输出，得到 `(7,-7)`。`interrupted` 写入第一个结果后因找不到 `_missing` 而失败，调用方的两个输出都保持原值。Python 脚本可在宿主侧记录打印并对照结果。只编译 `affine` 时，`report(3,4,5)` 在脚本中的返回值和打印记录都是 17。

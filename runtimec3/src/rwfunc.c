@@ -29,7 +29,7 @@ typedef struct {
 } Result;
 
 typedef struct Frame {
-    const KVLangRuntime *runtime;
+    KVLangRuntime *runtime;
     const struct Frame *caller;
     const char *function;
     const uint64_t *reads;
@@ -271,7 +271,7 @@ static int execute(Frame *frame, uint64_t *writes) {
     return status;
 }
 
-int interpretrwfunc(const KVLangRuntime *runtime, const char *function,
+int interpretrwfunc(KVLangRuntime *runtime, const char *function,
                     const uint64_t *reads, uint16_t read_count,
                     uint64_t *writes, uint16_t write_count) {
     if ((read_count && !reads) || (write_count && !writes))

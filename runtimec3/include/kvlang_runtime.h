@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdint.h>
+#include <stddef.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -8,16 +9,20 @@ extern "C" {
 
 typedef struct {
     void *kvspace;
-    struct RWKernel *kernels;
+    struct RWKernelPage *pages;
+    uint32_t active;
 } KVLangRuntime;
 
 int loadrwkernel(KVLangRuntime *runtime, const char *artifact);
-void unloadrwkernels(KVLangRuntime *runtime);
+int unloadrwkernels(KVLangRuntime *runtime);
 
-int launchrwkernel(const KVLangRuntime *runtime, const char *name,
+int launchrwkernelbatch(KVLangRuntime *runtime, const char *name,
+                        const uint64_t *reads, uint16_t read_count,
+                        uint64_t *writes, uint16_t write_count, size_t rows);
+int launchrwkernel(KVLangRuntime *runtime, const char *name,
                    const uint64_t *reads, uint16_t read_count,
                    uint64_t *writes, uint16_t write_count);
-int interpretrwfunc(const KVLangRuntime *runtime, const char *function,
+int interpretrwfunc(KVLangRuntime *runtime, const char *function,
                     const uint64_t *reads, uint16_t read_count,
                     uint64_t *writes, uint16_t write_count);
 

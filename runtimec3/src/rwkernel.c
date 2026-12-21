@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <unistd.h>
 #include <kvspace/kvspace.h>
 #include <kvlangxvalue/kvlangxvalue.h>
 
@@ -24,10 +25,19 @@ typedef struct RWKernel {
     uint16_t read_count;
     uint16_t write_count;
     Entry entry;
-    size_t code_length;
     struct RWKernel *next;
     Source *sources;
 } RWKernel;
+
+typedef struct RWKernelPage {
+    uint8_t *bytes;
+    size_t used;
+    size_t capacity;
+    RWKernel *kernels;
+    struct RWKernelPage *next;
+} RWKernelPage;
+
+static const char prefix[] = "/rwkernel/llvm/";
 
 static void add(const uint64_t *reads, uint64_t *writes) { writes[0] = reads[0] + reads[1]; }
 static void subtract(const uint64_t *reads, uint64_t *writes) { writes[0] = reads[0] - reads[1]; }
@@ -35,21 +45,11 @@ static void multiply(const uint64_t *reads, uint64_t *writes) { writes[0] = read
 static void copy(const uint64_t *reads, uint64_t *writes) { writes[0] = reads[0]; }
 
 static const RWKernel builtins[] = {
-    {"_add", 2, 1, add, 0, NULL, NULL},
-    {"_copy", 1, 1, copy, 0, NULL, NULL},
-    {"_mul", 2, 1, multiply, 0, NULL, NULL},
-    {"_sub", 2, 1, subtract, 0, NULL, NULL},
+    {"_add", 2, 1, add, NULL, NULL},
+    {"_copy", 1, 1, copy, NULL, NULL},
+    {"_mul", 2, 1, multiply, NULL, NULL},
+    {"_sub", 2, 1, subtract, NULL, NULL},
 };
-
-static const RWKernel *lookup(const KVLangRuntime *runtime, const char *name) {
-    for (const RWKernel *kernel = runtime->kernels; kernel; kernel = kernel->next)
-        if (strcmp(kernel->name, name) == 0)
-            return kernel;
-    for (size_t index = 0; index < sizeof builtins / sizeof builtins[0]; ++index)
-        if (strcmp(builtins[index].name, name) == 0)
-            return &builtins[index];
-    return NULL;
-}
 
 static void release_kernel(RWKernel *kernel) {
     while (kernel->sources) {
@@ -107,17 +107,63 @@ static int bind_sources(RWKernel *kernel, const uint8_t *record, size_t length) 
     return kernel->sources ? 0 : -ENOEXEC;
 }
 
-int loadrwkernel(KVLangRuntime *runtime, const char *artifact) {
-    const char prefix[] = "/rwkernel/llvm/";
-    if (strncmp(artifact, prefix, sizeof prefix - 1))
-        return -EINVAL;
-    const char *name = artifact + sizeof prefix - 1;
-    const char *symbol = strrchr(artifact, '/') + 1;
-    if (*symbol != '_' || !symbol[1] || !strcmp(name, "_return"))
-        return -EINVAL;
-    if (lookup(runtime, name))
-        return -EEXIST;
+static void release_page(RWKernelPage **link) {
+    RWKernelPage *page = *link;
+    *link = page->next;
+    while (page->kernels) {
+        RWKernel *kernel = page->kernels;
+        page->kernels = kernel->next;
+        release_kernel(kernel);
+    }
+    munmap(page->bytes, page->capacity);
+    free(page);
+}
 
+static int place_code(KVLangRuntime *runtime, RWKernel *kernel, const uint8_t *code, size_t length) {
+    RWKernelPage **link = &runtime->pages;
+    while (*link && (*link)->capacity - (*link)->used < length)
+        link = &(*link)->next;
+    RWKernelPage *page = *link;
+    if (!page) {
+        size_t page_size = (size_t)getpagesize();
+        page = calloc(1, sizeof *page);
+        if (!page)
+            return -ENOMEM;
+        page->capacity = (length + page_size - 1) / page_size * page_size;
+        page->bytes = mmap(NULL, page->capacity, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (page->bytes == MAP_FAILED) {
+            int status = -errno;
+            free(page);
+            return status;
+        }
+        *link = page;
+    } else if (mprotect(page->bytes, page->capacity, PROT_READ | PROT_WRITE)) {
+        return -errno;
+    }
+    uint8_t *entry = page->bytes + page->used;
+    memcpy(entry, code, length);
+    __builtin___clear_cache((char *)entry, (char *)entry + length);
+    if (mprotect(page->bytes, page->capacity, PROT_READ | PROT_EXEC)) {
+        int status = -errno;
+        release_page(link);
+        return status;
+    }
+    page->used += (length + 15) & ~(size_t)15;
+    kernel->entry = (Entry)entry;
+    kernel->next = page->kernels;
+    page->kernels = kernel;
+    return 0;
+}
+
+static int load_code(KVLangRuntime *runtime, const char *name, const RWKernel **result) {
+    const char *symbol = strrchr(name, '/');
+    symbol = symbol ? symbol + 1 : name;
+    if (*name == '/' || *symbol != '_' || !symbol[1] || !strcmp(name, "_return"))
+        return -EINVAL;
+    char artifact[1024];
+    int size = snprintf(artifact, sizeof artifact, "%s%s", prefix, name);
+    if (size < 0 || (size_t)size >= sizeof artifact)
+        return -ENAMETOOLONG;
     uint64_t offset;
     int status = kvspaceResolveOffset(runtime->kvspace, artifact, NULL, &offset);
     if (status)
@@ -157,52 +203,107 @@ int loadrwkernel(KVLangRuntime *runtime, const char *artifact) {
     status = bind_sources(kernel, sources, sources_length);
     if (!status)
         status = check_ctimes(runtime->kvspace, kernel->sources);
+    if (!status)
+        status = place_code(runtime, kernel, wire + KVSPACE_XVALUE_HEAD_LEN, code_length);
     if (status) {
         release_kernel(kernel);
         return status;
     }
-    void *code = mmap(NULL, code_length, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    if (code == MAP_FAILED) {
-        status = -errno;
-        release_kernel(kernel);
-        return status;
-    }
-    memcpy(code, wire + KVSPACE_XVALUE_HEAD_LEN, code_length);
-    __builtin___clear_cache(code, (char *)code + code_length);
-    if (mprotect(code, code_length, PROT_READ | PROT_EXEC)) {
-        status = -errno;
-        munmap(code, code_length);
-        release_kernel(kernel);
-        return status;
-    }
-    kernel->entry = (Entry)code;
-    kernel->code_length = code_length;
-    kernel->next = runtime->kernels;
-    runtime->kernels = kernel;
+    if (result)
+        *result = kernel;
     return 0;
 }
 
-void unloadrwkernels(KVLangRuntime *runtime) {
-    while (runtime->kernels) {
-        RWKernel *kernel = runtime->kernels;
-        runtime->kernels = kernel->next;
-        munmap((void *)kernel->entry, kernel->code_length);
-        release_kernel(kernel);
+static int bind_kernel(KVLangRuntime *runtime, const char *name, const RWKernel **result) {
+    for (size_t index = 0; index < sizeof builtins / sizeof builtins[0]; ++index) {
+        if (!strcmp(builtins[index].name, name)) {
+            if (!result)
+                return -EEXIST;
+            *result = &builtins[index];
+            return 0;
+        }
     }
+    for (RWKernelPage **page = &runtime->pages; *page; page = &(*page)->next) {
+        RWKernel **link = &(*page)->kernels;
+        while (*link && strcmp((*link)->name, name))
+            link = &(*link)->next;
+        RWKernel *kernel = *link;
+        if (!kernel)
+            continue;
+        int status = check_ctimes(runtime->kvspace, kernel->sources);
+        if (!status) {
+            if (!result)
+                return -EEXIST;
+            *result = kernel;
+            return 0;
+        }
+        *link = kernel->next;
+        release_kernel(kernel);
+        if (!(*page)->kernels)
+            release_page(page);
+        if (status != -ESTALE)
+            return status;
+        break;
+    }
+    return load_code(runtime, name, result);
 }
 
-int launchrwkernel(const KVLangRuntime *runtime, const char *name,
+static int acquire(KVLangRuntime *runtime) {
+    return __atomic_exchange_n(&runtime->active, 1, __ATOMIC_ACQUIRE);
+}
+
+static int release(KVLangRuntime *runtime, int status) {
+    __atomic_store_n(&runtime->active, 0, __ATOMIC_RELEASE);
+    return status;
+}
+
+int loadrwkernel(KVLangRuntime *runtime, const char *artifact) {
+    if (strncmp(artifact, prefix, sizeof prefix - 1))
+        return -EINVAL;
+    if (acquire(runtime))
+        return -EBUSY;
+    return release(runtime, bind_kernel(runtime, artifact + sizeof prefix - 1, NULL));
+}
+
+int unloadrwkernels(KVLangRuntime *runtime) {
+    if (acquire(runtime))
+        return -EBUSY;
+    while (runtime->pages)
+        release_page(&runtime->pages);
+    return release(runtime, 0);
+}
+
+int launchrwkernelbatch(KVLangRuntime *runtime, const char *name,
+                        const uint64_t *reads, uint16_t read_count,
+                        uint64_t *writes, uint16_t write_count, size_t rows) {
+    if (!rows || (read_count && !reads) || (write_count && !writes))
+        return -EINVAL;
+    size_t width = read_count > write_count ? read_count : write_count;
+    if (width && rows > SIZE_MAX / sizeof(uint64_t) / width)
+        return -EOVERFLOW;
+    if (rows > 1 && read_count) {
+        uintptr_t input = (uintptr_t)reads, output = (uintptr_t)writes;
+        if (input <= output ? output - input < rows * read_count * sizeof *reads
+                            : input - output < rows * write_count * sizeof *writes)
+            return -EINVAL;
+    }
+    if (acquire(runtime))
+        return -EBUSY;
+    const RWKernel *kernel;
+    int status = bind_kernel(runtime, name, &kernel);
+    if (status)
+        return release(runtime, status);
+    if (kernel->read_count != read_count || kernel->write_count != write_count)
+        return release(runtime, -EINVAL);
+    Entry entry = kernel->entry;
+    const uint64_t *input = read_count ? reads : writes;
+    for (size_t row = 0; row < rows; ++row)
+        entry(input + row * read_count, writes + row * write_count);
+    return release(runtime, 0);
+}
+
+int launchrwkernel(KVLangRuntime *runtime, const char *name,
                    const uint64_t *reads, uint16_t read_count,
                    uint64_t *writes, uint16_t write_count) {
-    const RWKernel *kernel = lookup(runtime, name);
-    if (!kernel)
-        return -ENOENT;
-    if (kernel->read_count != read_count || kernel->write_count != write_count ||
-        (read_count && !reads) || (write_count && !writes))
-        return -EINVAL;
-    int status = check_ctimes(runtime->kvspace, kernel->sources);
-    if (status)
-        return status;
-    kernel->entry(reads, writes);
-    return 0;
+    return launchrwkernelbatch(runtime, name, reads, read_count, writes, write_count, 1);
 }
