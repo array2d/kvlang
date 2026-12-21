@@ -1396,7 +1396,7 @@ impl Parser {
         let is_named_map = inst
             .expr
             .as_ref()
-            .is_some_and(|e| e.op == "map/new" && e.args.first().is_some_and(|a| a.quote != 0));
+            .is_some_and(|e| e.op == "map/new" && e.named_members);
         let is_empty_map = inst
             .expr
             .as_ref()
@@ -1927,7 +1927,7 @@ impl Parser {
                 }
             }
             self.expect(Kind::RBrace);
-            return Some(ast::call("map/new", elems));
+            return Some(Expr { named_members: named, ..ast::call("map/new", elems) });
         }
 
         if t.kind == Kind::LParen {
@@ -2481,10 +2481,11 @@ fn bare_ptr_param(p: &Parser, e: &Expr) -> Option<String> {
 
 pub(crate) fn explicit_source_call(name: &str, arguments: Vec<Expr>) -> Expr {
     Expr {
+        named_members: false,
         call_kind: if symbol::rwkernel_instruction_has_prefix(name) {
             ast::CallKind::Rwkernel
         } else if super::lower::is_cast_op(name)
-            || matches!(name, "bool" | "char/utf8" | "char/utf32" | "char/ascii" | "stringkeymap")
+            || matches!(name, "bool" | "char/utf8" | "char/utf32" | "char/ascii" | "map")
         {
             ast::CallKind::Syntax
         } else {

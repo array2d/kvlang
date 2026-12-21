@@ -133,7 +133,7 @@ const char *kvlangXvalueTextFailureText(kvlangXvalueTextFailure failure);
 #define KVLANG_KIND_CHAR       "char/utf32"
 #define KVLANG_KIND_CHAR_UTF8  "char/utf8"
 #define KVLANG_KIND_CHAR_ASCII "char/ascii"
-#define KVLANG_KIND_MAP        "stringkeymap"
+#define KVLANG_KIND_MAP        "map"
 #define KVLANG_KIND_RWKERNEL   "rwkernel"
 #define KVLANG_KIND_RWFUNC     "rwfunc"
 #define KVLANG_KIND_DEF_RWKERNEL "def rwkernel"

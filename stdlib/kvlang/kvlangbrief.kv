@@ -62,7 +62,7 @@ rwfunc main() -> () {
 ## 2. 类型与构造器
 
 数值定宽：`int8 int16 int32 int64 uint8 uint16 uint32 uint64 float32 float64`。
-其它：`bool`、`char/utf8` `char/utf32` `char/ascii`、`stringkeymap`、`index`、`struct`、`time`、`time/duration`；不约束用空 kindexp（`name:`）。
+其它：`bool`、`char/utf8` `char/utf32` `char/ascii`、`map`、`index`、`struct`、`time`、`time/duration`；不约束用空 kindexp（`name:`）。
 
 ```kv
 float64(3) -> f:float64          // 3.0
@@ -115,13 +115,13 @@ compactarray/bodylen(a) -> bl:int64     // 32（body 字节数）
 ```
 
 遍历用 `while + compactarray/numel + compactarray/at`。多维 `[2,3]int64` 也是 compact ndarray。
-字符串数组 / 变长集合用 `{}` stringkeymap 形态（见下），不要用 `[]`。
+字符串数组 / 变长集合用 `{}` map 形态（见下），不要用 `[]`。
 `scatterarray/append/slice/fill/scatter/compact` 当前行为未稳定，数组任务优先用 compact + 下标/`xv/*`。
 
-## 6. 容器：stringkeymap / map / struct（成员一律用 `/`，绝不用 `[]`）
+## 6. 容器：map / map / struct（成员一律用 `/`，绝不用 `[]`）
 
 ```kv
-d:'[]char/utf32'int64 = {}    // 空 stringkeymap 必须标类型
+d:'[]char/utf32'int64 = {}    // 空 map 必须标类型
 d/a = 10                      // 静态成员写
 d/b = 20
 d/{"a"} -> x:int64             // 读（缺失为 None；读进声明槽前先判存在）
@@ -129,7 +129,7 @@ k:[]char/utf32 = "a"
 d/{k} -> v:int64               // 动态键读
 30 -> d/{"c"}                  // 动态键写
 
-m:'[]char/utf32'int64 = {}    // stringkeymap
+m:'[]char/utf32'int64 = {}    // map
 m/k = 5
 
 m2:'[int64]'int64 = {}         // 整型键 map（键落字符串）

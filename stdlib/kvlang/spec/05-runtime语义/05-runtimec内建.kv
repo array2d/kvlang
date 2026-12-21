@@ -37,7 +37,7 @@ rwkernel 不再分 Core/Ext class：native 与扩展都以
 **类型构造兼转换**（裸名）：`bool`、`int8`、`int16`、`int32`、`int64`、`uint8`、`uint16`、`uint32`、
 `uint64`、`float32`、`float64`、`char/utf32`、`char/utf8`、`char/ascii`。
 
-**容器构造**（裸名）：`map/new`（stringkeymap 构造）、`compactarray/new`（compact 数组构造）、
+**容器构造**（裸名）：`map/new`（map 构造）、`compactarray/new`（compact 数组构造）、
 `struct/new`（把 struct 原型子树 `cpdir` 到新树位置，返回新位置 key）。
 
 **调试**：`debugger`（等价 `vthread/setstatus("paused")`）。
@@ -57,7 +57,7 @@ rwkernel 不再分 Core/Ext class：native 与扩展都以
   def rwkernel 与用户扩展保留动态校验。值相关检查（除零、None 比较、越界）语义不变。
 
 **形态边界**：`compactarray/*` 只收 compact 数组（含字符串 char 序列），`scatterarray/*` 只收
-stringkeymap 散列容器；跨形态 TypeError。`compactarray/set` 仅同槽 patch；`scatterarray/append`
+map 散列容器；跨形态 TypeError。`compactarray/set` 仅同槽 patch；`scatterarray/append`
 对 compact 源 TypeError（须先显式 `scatterarray/newscatter`）。
 - `string/`：`set`、`char`、`ord`、`cmp`、`find`、`len`、`slice`、`concat`、`formatint`、
   `formatuint`、`parseint`、`parseuint`、`parsefloat`。

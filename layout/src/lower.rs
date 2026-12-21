@@ -158,7 +158,7 @@ fn atom_matches(a: &str, v: &str) -> bool {
         return ar == vr;
     }
     if super::kvkind::is_map_langtype(&ar)
-        || ar == "stringkeymap"
+        || ar == "map"
         || super::kvkind::is_map_langtype(&vr)
     {
         return ar == vr;
@@ -171,7 +171,7 @@ fn atom_matches(a: &str, v: &str) -> bool {
 }
 
 fn is_container_type(t: &str) -> bool {
-    t == "stringkeymap" || super::kvkind::is_map_langtype(t)
+    t == "map" || super::kvkind::is_map_langtype(t)
 }
 
 fn is_container_ty(ty: &str) -> bool {
@@ -1324,7 +1324,9 @@ fn flatten_expr_with(e: &Expr, lg: &mut LabelGen, extra: &mut Vec<Stmt>, none_te
     }
     let mut new_args = Vec::with_capacity(e.args.len());
     for arg in &e.args {
-        if e.op == "kvlang/resolvekey" && arg.op == ast::DEREF_OP && arg.args[0].is_leaf() {
+        if (e.call_kind == ast::CallKind::Rwkernel || e.op == "kvlang/resolvekey")
+            && arg.op == ast::DEREF_OP && arg.args[0].is_leaf()
+        {
             new_args.push(ast::leaf(&format!("*{}", arg.args[0].val)));
             continue;
         }
@@ -1364,6 +1366,7 @@ fn flatten_expr_with(e: &Expr, lg: &mut LabelGen, extra: &mut Vec<Stmt>, none_te
         }
     }
     Expr {
+        named_members: e.named_members,
         call_kind: e.call_kind,
         op: e.op.clone(),
         args: new_args,
@@ -1429,7 +1432,7 @@ fn expand_sparse(base: &str, e: &Expr, wtypes: &[String], _lg: &mut LabelGen) ->
         pos: Pos::default(),
     };
     let mut out = vec![Stmt::Instruction(root)];
-    let named = e.args.first().is_some_and(|a| a.quote != 0);
+    let named = e.named_members;
     let mut i = 0usize;
     while i < e.args.len() {
         let (key, elem) = if named {
@@ -1442,7 +1445,11 @@ fn expand_sparse(base: &str, e: &Expr, wtypes: &[String], _lg: &mut LabelGen) ->
             )
         } else {
             (
-                format!("{base}/{i}"),
+                if wtypes.first().is_some_and(|kind| kind.starts_with("'[int64]'")) {
+                    format!("{base}/[{i}]")
+                } else {
+                    format!("{base}/{i}")
+                },
                 e.args[i].clone(),
             )
         };
@@ -3553,7 +3560,7 @@ fn check_container_literal(target: &str, e: &Expr, diags: &mut Vec<Diagnostic>) 
             if !builtin::is_num_kind(&v) {
                 return;
             }
-            let named = e.args.first().is_some_and(|a| a.quote != 0);
+            let named = e.named_members;
             let step = if named { 2 } else { 1 };
             let offset = usize::from(named);
             for a in e.args.iter().skip(offset).step_by(step) {
@@ -3838,7 +3845,7 @@ fn is_matchable_kindexpr(ty: &str) -> bool {
     !ty.is_empty()
         && !ty.starts_with("/lib/")
         && !super::kvkind::is_map_langtype(&ty)
-        && ty != "stringkeymap"
+        && ty != "map"
 }
 
 fn container_literal_type(e: &Expr, tm: &HashMap<String, String>) -> Option<String> {
@@ -4916,7 +4923,7 @@ mod union_match_tests {
         assert!(value_matches("[]char/utf8|int64", "char/utf32"));
         assert!(value_matches("[2]int64|[3]float64", "[2]int64"));
         assert!(!value_matches("[2]int64", "[3]int64"));
-        assert!(value_matches("stringkeymap|int64", "stringkeymap"));
+        assert!(value_matches("map|int64", "map"));
         assert!(value_matches("/lib/P|int64", "/lib/P"));
     }
 }

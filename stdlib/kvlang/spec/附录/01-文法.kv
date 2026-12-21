@@ -20,7 +20,7 @@ integer = digit { digit }
               (* 仅十进制；无 hex/oct/bin 前缀、无 "_" 分隔、无前导点 *)
 float   = integer [ "." integer ] [ ("e" | "E") [ "+" | "-" ] integer ]
 path    = "/" ident { "/" ident | "/" "[" integer { "," integer } "]" }
-              (* 绝对路径字面量；"/" 分隔段，"." 为段内普通字符，"/[i,j]" 为坐标段（stringkeymap 元素/张量坐标）。
+              (* 绝对路径字面量；"/" 分隔段，"." 为段内普通字符，"/[i,j]" 为坐标段（map 元素/张量坐标）。
                  langtype 的 ref/dims 前缀语义由类型系统卷承载，不属 path。 *)
 
 string  = '"' { char | escape } '"'                   (* 转义串：\n \t \r \0 \" \\ 等；可直接跨行 *)

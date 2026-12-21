@@ -19,7 +19,7 @@ kvlang 用两个符号访问复合数据，语义严格分离，runtime **不得
 
 ## 容器值与物理成员键
 
-复合命名数据（`stringkeymap`、`struct`）的 `base` 键只存本格的 class-0 空 body 值。
+复合命名数据（`map`、`struct`）的 `base` 键只存本格的 class-0 空 body 值。
 成员 `base/name` 是独立物理 key；kvspace 按 `base/` 前缀枚举成员名，不维护 memindex 矩阵。
 
 - **写成员**：`rec/name = 值` 的写槽是完整成员键 `rec/name`，`=` 为值拷贝。
@@ -143,8 +143,8 @@ ptr 字节：扩展性就是这个 `@` 前缀，详解见 [[XValueHead线格式]
 ## compact 数组下标
 
 数组有两种存储形态：**compact**（`[...]` 字面量，元素连续打包进单个 XValue，langtype 尾段 = 元素类型）与
-**stringkeymap**（`{...}` 字面量，散 key，每元素落 `base/[i]` 坐标段独立子 key）。下标 `a[i]` /
-`compactarray/at` / `compactarray/set` 用于 **compact** 形态；stringkeymap 形态用 `scatterarray/at` /
+**map**（`{...}` 字面量，散 key，每元素落 `base/[i]` 坐标段独立子 key）。下标 `a[i]` /
+`compactarray/at` / `compactarray/set` 用于 **compact** 形态；map 形态用 `scatterarray/at` /
 `scatterarray/set` / `for-in` / 普通 key 读遍历访问。
 
 下标的操作数**必须**是 compact 数组**值**本身。Ptr（ref=1）是寻址用的间接层，不是数组：`p[i]`（`p:*[]T`）

@@ -304,6 +304,7 @@ pub enum CallKind {
 
 #[derive(Clone)]
 pub struct Expr {
+    pub named_members: bool,
     pub call_kind: CallKind,
     pub op: String,
     pub args: Vec<Expr>,
@@ -332,6 +333,7 @@ impl Expr {
 
 pub fn leaf(v: &str) -> Expr {
     Expr {
+        named_members: false,
         call_kind: CallKind::Syntax,
         op: String::new(),
         args: Vec::new(),
@@ -343,6 +345,7 @@ pub fn leaf(v: &str) -> Expr {
 
 pub fn str_lit(v: &str) -> Expr {
     Expr {
+        named_members: false,
         call_kind: CallKind::Syntax,
         op: String::new(),
         args: Vec::new(),
@@ -354,6 +357,7 @@ pub fn str_lit(v: &str) -> Expr {
 
 pub fn raw_str(v: &str) -> Expr {
     Expr {
+        named_members: false,
         call_kind: CallKind::Syntax,
         op: String::new(),
         args: Vec::new(),
@@ -365,6 +369,7 @@ pub fn raw_str(v: &str) -> Expr {
 
 pub fn int_lit(v: &str) -> Expr {
     Expr {
+        named_members: false,
         call_kind: CallKind::Syntax,
         op: String::new(),
         args: Vec::new(),
@@ -376,6 +381,7 @@ pub fn int_lit(v: &str) -> Expr {
 
 pub fn float_lit(v: &str) -> Expr {
     Expr {
+        named_members: false,
         call_kind: CallKind::Syntax,
         op: String::new(),
         args: Vec::new(),
@@ -387,6 +393,7 @@ pub fn float_lit(v: &str) -> Expr {
 
 pub fn call(op: &str, args: Vec<Expr>) -> Expr {
     Expr {
+        named_members: false,
         call_kind: CallKind::Syntax,
         op: op.to_string(),
         args,

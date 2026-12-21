@@ -1482,7 +1482,7 @@ fn field_default(
 pub fn rwkernel_header(source: &str) -> Option<&str> {
     source.lines().find_map(|line| {
         let include = line.trim().strip_prefix("#include \"")?.strip_suffix('"')?;
-        matches!(include, "rwkernel_argument.h" | "rwkernel_slot.h" | "../rwkernel_slot.h").then_some(include)
+        matches!(include, "../rwkernel_argument.h" | "rwkernel_argument.h" | "rwkernel_slot.h" | "../rwkernel_slot.h").then_some(include)
     })
 }
 
@@ -1518,6 +1518,7 @@ pub fn register_rwkernel(
         "c" => format!("/lib/{name}.src"),
         _ => format!("{base}/source"),
     };
+    let host = host || source.lines().any(|line| line == "#include \"kvlang_runtime.h\"");
     let slot = rwkernel_header(source).is_some_and(|path| path.ends_with("rwkernel_slot.h"));
     let mut fields = vec![
         (source_key, source),

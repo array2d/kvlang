@@ -2,7 +2,7 @@
 lib kvlang/spec/类型系统/map容器 {
 	r####"# map 容器
 
-**map** 是 kvlang 的一等键-值容器，groupkv 的三副面孔之一，其种类名为 **`stringkeymap`**。
+**map** 是 kvlang 的一等键-值容器，groupkv 的三副面孔之一，其种类名为 **`map`**。
 异构命名成员容器 **struct** 见 [[struct]]（本卷不再涉及）。kvlang 没有 `dict`、`scope`
 这两种容器种类（见 [[总体方案]]）。
 
@@ -24,7 +24,7 @@ lib kvlang/spec/类型系统/map容器 {
 - 成员由**物理 key 前缀枚举**，不存任何索引矩阵。
 
 **groupkv 是概念名，不是种类名。** 落库时每个值仍需一个具体 langtype：map 是完整 mapexpr
-`'<formatter>'<value>`（**不存在** langtype 为种类名 `stringkeymap` 的落库值），struct 是原型路径
+`'<formatter>'<value>`（**不存在** langtype 为种类名 `map` 的落库值），struct 是原型路径
 `/lib/<Name>`（见 [[langtype语义类型]]）。概念解释
 「为什么三者是同一物理结构」，种类决定「落库时 langtype 的字符形状与 runtime 分派」——
 两者不是替换关系。
@@ -129,7 +129,7 @@ KV key，保存该成员自己的 XValue。成员通过物理 key 前缀枚举�
 `nums:'[int64]'int64 = {10, 20, 30}`）；无标注时 layout 报错。类型来源二选一：写目标的 `:` 标注，
 或签名里形参/写参的声明类型（`{n=42} -> m`，`m:'[]char/utf8'int64`）。
 
-容器值的 langtype **就是**该 map langtype，kvspace 里**不存在**「langtype = 种类名 `stringkeymap` 的
+容器值的 langtype **就是**该 map langtype，kvspace 里**不存在**「langtype = 种类名 `map` 的
 值」——runtime 也**不得**在缺类型时退化兜底（无类型即 layout 漏检，直接 fatal）。空字面量 `{}` 尤其无
 法推断：它不含任何成员。
 

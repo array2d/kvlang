@@ -250,7 +250,7 @@ rwfunc bump(*int64 #d) -> (inplace */lib/Counter #p) {
 
     assert_eq!(
         record(&mut kv, "/lib/wrap_acc"),
-        "NOT_RESUMABLE:1:unverified:_native_acc"
+        "NOT_RESUMABLE:0:unverified:_native_acc"
     );
     assert_eq!(
         record(&mut kv, "/lib/local_caller"),
@@ -314,7 +314,7 @@ fn crash_resume_parameter_rmw_defers_to_caller() {
             "ALWAYS_RESUMABLE",
             "CONDITIONALLY_RESUMABLE:0<-caller",
             "CONDITIONALLY_RESUMABLE:0<-caller",
-            "NOT_RESUMABLE:1:unverified:_native_acc"
+            "NOT_RESUMABLE:0:unverified:_native_acc"
         ]
     );
 }
@@ -420,7 +420,7 @@ fn store_resident_callees_are_resolved() {
     );
     assert_eq!(
         record(&mut kv, "/lib/other/h"),
-        "NOT_RESUMABLE:1:unverified:mp/_native_acc"
+        "NOT_RESUMABLE:0:unverified:mp/_native_acc"
     );
     assert_eq!(
         record(&mut kv, "/lib/other/k"),

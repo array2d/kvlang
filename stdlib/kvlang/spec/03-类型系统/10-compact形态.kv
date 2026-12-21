@@ -13,7 +13,7 @@ a:[]int64 = [10, 20, 30, 40]   // 声明是「任意长一维」，字面量的�
   形状段与 body 逐元素对应（见 `tutorial/runtimec/04-ndarray/xv_meta.kv`）。
 - 字符串是 compact 的字符序列，物理上是 **bufferarray**：`s:char/utf8 = "hi"` 的 langtype 为
   `[2]char/utf8`。单个字符串是 compact 的 bufferarray；**字符串的数组**是变长集合，必须
-  stringkeymap。
+  map。
 
 ## compact 的两种类型
 
@@ -34,7 +34,7 @@ compact 值按长度是否在类型里固定分为两种；两者都是一个 XV
   utf8/ascii 返回字节数，utf32 返回码点数。
 - **容量** 是存储后端的物理分配字节数，可以大于有效长度，用于原地增长，但它**不进 wire**
   （wire 里的 `bodylen` 始终是有效长度，不是容量）。容量是存储分配属性，不是类型的一部分。
-- **不是可追加容器**：需要 append / 删除成员的数组走 stringkeymap；bufferarray 只有容量内的
+- **不是可追加容器**：需要 append / 删除成员的数组走 map；bufferarray 只有容量内的
   原地增长，不提供成员增删语义。
 - **`[N]char/<enc>` 仍是 bufferarray**：`N` 是码点数的类型级约束，不是字节容量；utf8 的 body
   仍是变长字节序列，所以它不能按「元素宽度 × N」计算 bodylen。
@@ -58,7 +58,7 @@ compact 值按长度是否在类型里固定分为两种；两者都是一个 XV
   **字符串**（compact 的字符序列），不是「字符的数组」。`s:char/utf8 = "hi"` 的
   langtype 是 `[2]char/utf8`，body 是字符序列本身。
 - **其它类型不得作为定长数组元素**：`string`、数组、map、struct、ptr 等都不是定长
-  标量；`[]string` 这种字符串数组不是 compact，必须用 stringkeymap（`{...}` 散 key
+  标量；`[]string` 这种字符串数组不是 compact，必须用 map（`{...}` 散 key
   形态）。含变长元素字面量的 `[...]` 在 layout 阶段报错。
 - **定长数组对齐 C 数组**：定长数组创建即 `T[len]`（多维为 `[d0,d1,…]T`），body 连续、
   按元素宽度寻址、下标访问做越界检查；对应 C `T[len]`、Go `[len]T`、Rust
@@ -80,7 +80,7 @@ a[2] = 99          // 等价 compactarray/set(a, 2, 99) -> a
 99 -> a[0]         // 右箭头下标写，等价 compactarray/set(a, 0, 99) -> a
 ```
 
-`compactarray/at` / `compactarray/set` **仅接受 compact 数组**（维数非 0）：对 stringkeymap 或标量报
+`compactarray/at` / `compactarray/set` **仅接受 compact 数组**（维数非 0）：对 map 或标量报
 TypeError。索引个数**必须**等于维数，按 row-major 折算扁平偏移；越界报 IndexError。写回保持 dims
 不变。`compactarray/set` **只做同槽 patch**（写预创建槽 body）；`tmp = compactarray/set(a, i, v)` 这类
 异槽写法非法，必须先 `compactarray/copy` 再同槽 set：

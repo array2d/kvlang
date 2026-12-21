@@ -132,7 +132,7 @@ func baseKind(lt string) string {
 	return lt
 }
 
-// isMapLangtype：值容器判定 —— 裸种类名 stringkeymap，或完整 map langtype。
+// isMapLangtype：值容器判定 —— 裸种类名 map，或完整 map langtype。
 func isMapLangtype(lt string) bool {
 	k := baseKind(lt)
 	return k == kindMap || strings.HasPrefix(k, "'")
@@ -572,7 +572,7 @@ func u64bits(f float64) []byte {
 // ── KV 子树 ↔ JSON ─────────────────────────────────────────────────
 // 容器值落裸 base（p，body 空）；成员落 p/<key>（/ 成员目录）；memindex p/ 由后端按成员自动维护
 // （nv= 值容器写入时建，成员写入时增删），扩展不手写索引。
-// 容器判定与对象/数组分派只看容器值 head：map langtype（或裸种类名 stringkeymap）即容器；
+// 容器判定与对象/数组分派只看容器值 head：map langtype（或裸种类名 map）即容器；
 // 成员名全为坐标段 `[i]` → JSON 数组，否则命名字典 → JSON 对象；空容器按 dims（数组 dims=[n]、
 // 对象无 dims）分派，使空对象 {} 与空数组 [] 往返不混。
 
@@ -664,7 +664,7 @@ func writeValue(c unsafe.Pointer, path string, v interface{}) error {
 }
 
 // writeContainer：容器值落裸 base（body 空）。dims 空 = 命名字典（对象）；dims=[n] = 坐标数组。
-// Uses fixed short head; codec sets langtype (bare stringkeymap or [n]stringkeymap).
+// Uses fixed short head; codec sets langtype (bare map or [n]map).
 func writeContainer(c unsafe.Pointer, path string, dims []int32) {
 	xvalue := encodeXValue(kindMap, nil, dims)
 	h, ok := headOf(xvalue)

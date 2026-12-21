@@ -9,7 +9,7 @@ expr        = primary { infix_primary }
 primary     = literal | ident | path
             | primary "/" ident                       (* 成员读：静态键 *)
             | primary "/" "{" ident "}"                   (* 成员读：动态键 *)
-            | primary "/" "[" expr { "," expr } "]"   (* 坐标访问（stringkeymap 元素/张量坐标） *)
+            | primary "/" "[" expr { "," expr } "]"   (* 坐标访问（map 元素/张量坐标） *)
             | primary "[" expr { "," expr } "]"       (* compact 下标读 *)
             | "(" expr ")"                            (* 分组 *)
             | ident "(" [ arg_list ] ")"              (* 函数调用 *)
