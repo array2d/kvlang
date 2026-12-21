@@ -2,7 +2,6 @@
 #include <bit>
 #include <cerrno>
 #include <kvlangxvalue/kvlangxvalue.h>
-#include <kvspace/kvspace.h>
 #include <rwkernel_argument.h>
 
 namespace v9 {
@@ -10,6 +9,10 @@ static_assert(std::endian::native == std::endian::little);
 
 Library::Library(const string &connection) : space(kvspaceConnect(connection.c_str())) {
     if (!space) throw runtime_error("KVSpace connection failed");
+    if (int status = kvspaceAnchorOf(space, "/lib/", &library)) {
+        kvspaceClose(space);
+        throw runtime_error("/lib/: KVSpace anchor " + to_string(status));
+    }
 }
 
 Library::~Library() {
@@ -17,15 +20,19 @@ Library::~Library() {
 }
 
 const uint8_t *Library::find(const string &key) const {
+    return findAt(library, key);
+}
+
+const uint8_t *Library::findAt(const kvspace_anchor_t &directory, const string &key) const {
     uint64_t offset;
-    int status = kvspaceResolveOffset(space, key.c_str(), nullptr, &offset);
+    int status = kvspaceResolveOffset(space, std::string_view(key).substr(directory.depth).data(), &directory, &offset);
     if (status == -ENOENT) return nullptr;
     if (status) throw runtime_error(key + ": KVSpace resolve " + to_string(status));
     return kvspaceXvalueInProcessAddress(space) + offset;
 }
 
-std::pair<string, string> Library::read(const string &key) const {
-    auto wire = find(key);
+std::pair<string, string> Library::read(const kvspace_anchor_t &directory, const string &key) const {
+    auto wire = findAt(directory, key);
     if (!wire) throw runtime_error(key + ": absent from KVSpace");
     const uint8_t *type;
     auto length = kvlangXvalueAttrLangtype(wire, &type);
@@ -36,7 +43,7 @@ std::pair<string, string> Library::read(const string &key) const {
 }
 
 string Library::text(const string &key, const string &expected) const {
-    auto [type, bytes] = read(key);
+    auto [type, bytes] = read(library, key);
     if (type != expected) throw runtime_error(key + ": expected " + expected);
     return bytes;
 }
@@ -65,13 +72,17 @@ Function Library::function(const string &name) const {
     };
     for (int i = 1; i <= number<uint16_t>(signature); ++i) result.inputs.push_back(parameter(-i));
     for (int i = 1; i <= number<uint16_t>(signature, 2); ++i) result.outputs.push_back(parameter(i));
+    kvspace_anchor_t instructions;
+    auto directory = base + "/.text/";
+    if (int status = kvspaceAnchorOf(space, directory.c_str(), &instructions))
+        throw runtime_error(directory + ": KVSpace anchor " + to_string(status));
     vector<uint32_t> pending{1};
     while (!pending.empty()) {
         uint32_t row = pending.back();
         pending.pop_back();
         if (result.rows.contains(row)) continue;
-        string prefix = base + "/.text/[" + to_string(row) + ",";
-        auto [kind, body] = read(prefix + "0]");
+        string prefix = directory + "[" + to_string(row) + ",";
+        auto [kind, body] = read(instructions, prefix + "0]");
         if ((kind != "rwfunc" && kind != "rwkernel") || body.size() < 5)
             throw runtime_error(prefix + "0]: invalid instruction");
         auto &step = result.rows[row];
@@ -79,7 +90,7 @@ Function Library::function(const string &name) const {
         step.variadic = body[4];
         step.target = body.substr(5);
         auto operand = [&](int column) -> Operand {
-            auto [type, data] = read(prefix + to_string(column) + "]");
+            auto [type, data] = read(instructions, prefix + to_string(column) + "]");
             if (type == "rwkernel" && data.starts_with(string(5, 0))) {
                 auto separator = data.find('\0', 5);
                 return {data.substr(5, separator - 5),
@@ -156,6 +167,8 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
     }
     for (auto &[source, time] : kernel.sources)
         if (ctime(source) != time) throw runtime_error(source + ": changed during compilation");
+    if (int status = kvspaceMkindex(space, "/rwkernel/llvm/"))
+        throw runtime_error("/rwkernel/llvm/: KVSpace index " + to_string(status));
     auto wire = kvlangxvalueNew(space, key.c_str(), code.bytes.size(), attributes.size());
     if (!wire) throw runtime_error(key + ": KVSpace allocation failed");
     auto body = wire + KVSPACE_XVALUE_HEAD_LEN;

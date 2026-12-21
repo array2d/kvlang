@@ -6,6 +6,7 @@
 #include <cstring>
 #include <deque>
 #include <map>
+#include <kvspace/kvspace.h>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -73,6 +74,9 @@ struct MachineCode {
 
 class Library {
     void *space;
+    kvspace_anchor_t library;
+    const uint8_t *findAt(const kvspace_anchor_t &directory, const string &key) const;
+    std::pair<string, string> read(const kvspace_anchor_t &directory, const string &key) const;
 
   public:
     explicit Library(const string &connection);
@@ -80,7 +84,6 @@ class Library {
     Library &operator=(const Library &) = delete;
     ~Library();
     const uint8_t *find(const string &key) const;
-    std::pair<string, string> read(const string &key) const;
     string text(const string &key, const string &expected = "[]char/utf8") const;
     int64_t ctime(const string &name) const;
     Function function(const string &name) const;

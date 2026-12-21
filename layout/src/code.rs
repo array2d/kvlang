@@ -1513,6 +1513,7 @@ pub fn register_rwkernel(
     }
     declare_rwkernel(kv, decl, true)?;
     let base = format!("/lib/{name}/.implementation/{language}");
+    kv.mkindex(&format!("{base}/"))?;
     let source_key = match language {
         "c" => format!("/lib/{name}.src"),
         _ => format!("{base}/source"),
