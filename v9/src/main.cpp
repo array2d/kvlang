@@ -81,6 +81,9 @@ static void run(const vector<string> &arguments) {
         auto &entry = kernel.functions.front();
         if (kernel.exit)
             std::cout << arguments[2] << ": loop entry=" << entry.entry << " exit=" << kernel.exit << "\n";
+        if (!entry.range.array.empty())
+            std::cout << "inplace " << entry.range.array << " (0 <= " << entry.range.begin
+                      << " <= " << entry.range.end << " < " << entry.range.capacity << ")\n";
         size_t operations = 0;
         for (auto &function : kernel.functions) {
             operations += function.rows.size();

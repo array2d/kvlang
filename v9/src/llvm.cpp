@@ -219,6 +219,20 @@ static void lowerFunction(Module &module, const Function &function) {
     reject(builder, builder.CreateICmpUGT(body->getArg(0), builder.getInt32(256)),
            builder.getInt32(-EOVERFLOW));
     auto depth = builder.CreateAdd(body->getArg(0), builder.getInt32(1));
+    auto &range = function.range;
+    Value *array = nullptr;
+    if (!range.array.empty()) {
+        auto output = std::ranges::find(function.outputs, range.array, &Operand::name);
+        auto address = body->getArg(1 + function.inputs.size() + (output - function.outputs.begin()));
+        auto pointer = builder.CreateLoad(word, address);
+        builder.CreateStore(pointer, slots.at(range.array));
+        array = builder.CreateIntToPtr(pointer, builder.getPtrTy());
+        auto lower = builder.CreateLoad(word, slots.at(range.begin));
+        auto upper = builder.CreateLoad(word, slots.at(range.end));
+        auto invalid = builder.CreateOr(builder.CreateICmpUGT(lower, upper),
+                                        builder.CreateICmpUGE(upper, builder.getInt64(range.capacity)));
+        reject(builder, invalid, builder.getInt32(-ENOEXEC));
+    }
     builder.CreateBr(blocks.at(function.entry));
     auto load = [&](const Operand &value) -> Value * {
         if (value.name.empty()) return builder.getInt64(value.bits);
@@ -228,7 +242,9 @@ static void lowerFunction(Module &module, const Function &function) {
         builder.SetInsertPoint(blocks.at(row));
         if (step.target == "_return") {
             for (size_t i = 0; i < function.outputs.size(); ++i)
-                builder.CreateStore(load(function.outputs[i]), body->getArg(1 + function.inputs.size() + i));
+                if (function.outputs[i].name != range.array)
+                    builder.CreateStore(load(function.outputs[i]),
+                                        body->getArg(1 + function.inputs.size() + i));
             builder.CreateRet(builder.getInt32(0));
             continue;
         }
@@ -250,7 +266,15 @@ static void lowerFunction(Module &module, const Function &function) {
             builder.CreateBr(blocks.at(function.entry));
             continue;
         }
-        if (step.function) {
+        if (array && !step.dimensions.empty()) {
+            bool write = step.target == "compactarray/_set";
+            auto address = builder.CreateGEP(word, array, arguments[write ? 0 : 1]);
+            if (write)
+                builder.CreateAlignedStore(arguments[1], address, llvm::Align(1));
+            else
+                builder.CreateStore(builder.CreateAlignedLoad(word, address, llvm::Align(1)),
+                                    slots.at(step.writes.front().name));
+        } else if (step.function) {
             arguments.insert(arguments.begin(), depth);
             for (auto &output : step.writes) arguments.push_back(slots.at(output.name));
             auto status = builder.CreateCall(module.getFunction("body." + step.target), arguments);

@@ -306,6 +306,11 @@ static int launch(KVLangRuntime *runtime, const char *name,
         return release(runtime, -EINVAL);
     if (!types && memchr(kernel->signature, RWKERNEL_READ_ARRAY, read_count))
         return release(runtime, -EINVAL);
+    for (size_t index = 0; index < write_count; ++index) {
+        if (kernel->signature[read_count + index] == RWKERNEL_INPLACE_ARRAY &&
+            (!types || types[read_count + index] != RWKERNEL_INPLACE_ARRAY || !writes[index]))
+            return release(runtime, -EINVAL);
+    }
     if (types) {
         for (int index = 0; index < read_count; ++index)
             if (!accepts(kernel->signature[index], types[index], reads[index]))

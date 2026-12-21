@@ -3,6 +3,7 @@
 #include <cerrno>
 #include <kvlangxvalue/kvlangxvalue.h>
 #include <kvspace/kvspace.h>
+#include <rwkernel_argument.h>
 
 namespace v9 {
 static_assert(std::endian::native == std::endian::little);
@@ -134,7 +135,8 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
     append(signature, uint16_t(entry.outputs.size()));
     signature.push_back(code.canFail);
     for (const auto &input : entry.inputs) signature.push_back(loopInput(input.type));
-    for (const auto &output : entry.outputs) signature.push_back(scalar(output.type));
+    for (const auto &output : entry.outputs)
+        signature.push_back(output.name == entry.range.array ? RWKERNEL_INPLACE_ARRAY : scalar(output.type));
     attribute(4, signature);
     for (auto &[source, time] : kernel.sources) {
         append(sources, time);
@@ -146,7 +148,6 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
     attribute(6, tail);
     if (kernel.exit) {
         append(bindings, kernel.exit);
-        bindings.insert(bindings.end(), signature.begin(), signature.begin() + 4);
         for (auto [row, column] : kernel.bindings) {
             append(bindings, row);
             append(bindings, column);

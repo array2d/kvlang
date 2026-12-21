@@ -442,7 +442,7 @@ static void artifact_key(char *key, const char *name) {
     snprintf(key, ARTIFACT_CAPACITY, "%s%.*s_%s", artifact_prefix, (int)(leaf - name), name, leaf);
 }
 
-static Slice artifact_attribute(const Frame *frame, const char *artifact, uint8_t tag) {
+static Slice artifact_attribute(const Frame *frame, const char *artifact, uint8_t tag, Slice *signature) {
     void *space = frame->space;
     const char *name = frame->function;
     char key[ARTIFACT_CAPACITY];
@@ -458,6 +458,12 @@ static Slice artifact_attribute(const Frame *frame, const char *artifact, uint8_
         source_length < sizeof(int64_t) + strlen(name) + 1 ||
         memcmp(sources + sizeof(int64_t), name, strlen(name) + 1))
         return (Slice){0};
+    if (signature) {
+        uint16_t bytes;
+        if (kvspaceXvalueGetAttr(wire, size, 4, &signature->data, &bytes))
+            return (Slice){0};
+        signature->length = bytes;
+    }
     snprintf(key, sizeof key, "/lib/%s/‥ctime", name);
     if (kvspaceResolveOffset(space, key, NULL, &offset))
         return (Slice){0};
@@ -470,7 +476,7 @@ static bool self_tail(const Frame *frame, Slice name) {
         return false;
     char key[ARTIFACT_CAPACITY];
     artifact_key(key, frame->function);
-    Slice rows = artifact_attribute(frame, key, 6);
+    Slice rows = artifact_attribute(frame, key, 6, NULL);
     for (size_t i = 0; i < rows.length; i += sizeof(uint32_t)) {
         uint32_t row;
         memcpy(&row, rows.data + i, sizeof row);
@@ -512,43 +518,68 @@ static int loop_operand(Frame *operand, const uint8_t *binding) {
     return column;
 }
 
+static int loop_array(Slot operand, uint64_t *value) {
+    size_t bytes, offset;
+    const char *element;
+    REQUIRE_SUCCESS(compact_shape(operand.type, NULL, 0, &bytes, &offset, &element));
+    if (bytes != operand.body.length)
+        return -EBADMSG;
+    *value = (uintptr_t)operand.body.data;
+    return 0;
+}
+
 static int loop_input(const Frame *frame, int column, uint8_t *type, uint64_t *value) {
     Slot operand;
     char key[KEY_CAPACITY];
     REQUIRE_SUCCESS(resolve_operand(frame, column, &operand, key));
     if (*operand.type.data != '[')
         return scalar(operand, type, value);
-    size_t bytes, offset;
-    const char *element;
-    REQUIRE_SUCCESS(compact_shape(operand.type, NULL, 0, &bytes, &offset, &element));
-    if (bytes != operand.body.length)
-        return -EBADMSG;
     *type = RWKERNEL_READ_ARRAY;
-    *value = (uintptr_t)operand.body.data;
-    return 0;
+    return loop_array(operand, value);
 }
 
-static int run_loop(KVLangRuntime *runtime, const Frame *frame, const char *name, Slice bindings) {
-    uint32_t exit_row;
-    uint16_t reads, writes;
-    if (bindings.length < 8)
+static int run_loop(KVLangRuntime *runtime, const Frame *frame, const char *name,
+                    Slice signature, Slice bindings, uint32_t entry_row) {
+    if (signature.length < 5)
         return -EBADMSG;
+    uint16_t reads = count(signature.data), writes = count(signature.data + 2);
+    size_t slots = reads + writes;
+    if (!writes || signature.length != 5 + slots || bindings.length != 4 + slots * 8)
+        return -EBADMSG;
+    uint32_t exit_row;
     memcpy(&exit_row, bindings.data, 4);
-    memcpy(&reads, bindings.data + 4, 2);
-    memcpy(&writes, bindings.data + 6, 2);
-    size_t count = reads + writes;
-    if (!exit_row || !writes || bindings.length != 8 + count * 8)
+    if (!exit_row)
         return -EBADMSG;
     Frame operand = *frame;
-    uint64_t values[count];
-    uint8_t types[count];
-    const uint8_t *coordinates = bindings.data + 8;
+    uint64_t values[slots];
+    uint8_t types[slots];
+    const uint8_t *coordinates = bindings.data + 4;
     for (size_t i = 0; i < reads; ++i) {
         int column = loop_operand(&operand, coordinates + i * 8);
         REQUIRE_SUCCESS(loop_input(&operand, column, &types[i], &values[i]));
     }
-    REQUIRE_SUCCESS(launchrwkerneltyped(runtime, name, values, reads, values + reads, writes, types));
-    for (size_t i = reads; i < count; ++i) {
+    for (size_t i = reads; i < slots; ++i) {
+        if (signature.data[5 + i] != RWKERNEL_INPLACE_ARRAY)
+            continue;
+        int column = loop_operand(&operand, coordinates + i * 8);
+        char key[KEY_CAPACITY];
+        Slice declared;
+        Slot array;
+        REQUIRE_SUCCESS(destination(&operand, column, key, &declared));
+        REQUIRE_SUCCESS(frame_lookup(&operand, key, &array));
+        if (!same_type(declared, array.type))
+            return -EINVAL;
+        types[i] = RWKERNEL_INPLACE_ARRAY;
+        REQUIRE_SUCCESS(loop_array(array, &values[i]));
+    }
+    int status = launchrwkerneltyped(runtime, name, values, reads, values + reads, writes, types);
+    if (status == -ESTALE || status == -ENOEXEC)
+        return publish(frame, (Position){.stack = frame->position.stack, .row = entry_row});
+    if (status)
+        return status;
+    for (size_t i = reads; i < slots; ++i) {
+        if (types[i] == RWKERNEL_INPLACE_ARRAY)
+            continue;
         int column = loop_operand(&operand, coordinates + i * 8);
         REQUIRE_SUCCESS(write_operand(&operand, column, types[i], values[i]));
     }
@@ -569,12 +600,10 @@ static int jump(KVLangRuntime *runtime, const Frame *frame, int column, bool com
         artifact_key(key, frame->function);
         size_t length = strlen(key);
         snprintf(key + length, sizeof key - length, ".loop.%u", (unsigned)row);
-        Slice bindings = artifact_attribute(frame, key, 7);
-        if (bindings.length) {
-            int status = run_loop(runtime, frame, key + sizeof artifact_prefix - 1, bindings);
-            if (status != -ESTALE && status != -ENOEXEC)
-                return status;
-        }
+        Slice signature;
+        Slice bindings = artifact_attribute(frame, key, 7, &signature);
+        if (bindings.length)
+            return run_loop(runtime, frame, key + sizeof artifact_prefix - 1, signature, bindings, (uint32_t)row);
     }
     return publish(frame, (Position){.stack = frame->position.stack, .row = row});
 }

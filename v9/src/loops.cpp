@@ -1,4 +1,6 @@
 #include "compiler.hpp"
+#include <llvm/ADT/PostOrderIterator.h>
+#include <llvm/Analysis/CFG.h>
 #include <llvm/Analysis/LoopInfo.h>
 #include <llvm/Analysis/PostDominators.h>
 #include <llvm/IR/Dominators.h>
@@ -22,7 +24,9 @@ class Flow {
     const Instruction &instruction(Block *block) const { return function.rows.at(numbers.at(block)); }
 
     static bool loopInstruction(const Instruction &step) {
-        if (step.function || step.variadic || (!primitive(step.target) && step.target != "compactarray/_at") ||
+        if (step.function || step.variadic ||
+            (!primitive(step.target) && step.target != "compactarray/_at" &&
+             step.target != "compactarray/_set") ||
             step.target == "_return")
             return false;
         auto local = [](const Operand &operand) {
@@ -38,6 +42,9 @@ class Flow {
                 return false;
             }
         }
+        if (step.target == "compactarray/_set")
+            return step.writes.size() == 1 && step.reads.size() == 2 && local(step.writes.front()) &&
+                   !step.writes.front().name.empty() && step.writes.front().type.ends_with("]int64");
         return std::ranges::all_of(step.writes,
                                    [&](const auto &value) { return scalar(value.type) && local(value); });
     }
@@ -72,7 +79,7 @@ class Flow {
         for (auto block = loop.getLoopPreheader(); block; block = block->getSinglePredecessor()) {
             auto previous = block->getSinglePredecessor();
             if (!previous || previous->isEntryBlock() || !block->getSingleSuccessor() ||
-                !loopInstruction(instruction(block)))
+                instruction(block).target == "compactarray/_set" || !loopInstruction(instruction(block)))
                 break;
             prefix.insert(block);
             auto &transfer = instruction(previous).target;
@@ -82,6 +89,95 @@ class Flow {
             }
         }
         return entry;
+    }
+
+    bool proveWrites(llvm::Loop &loop, Block *entry, const Blocks &body, InplaceRange &range) const {
+        auto write = std::ranges::find_if(
+            body, [&](Block *block) { return instruction(block).target == "compactarray/_set"; });
+        if (write == body.end()) return true;
+        auto header = loop.getHeader();
+        auto latch = loop.getLoopLatch();
+        auto test = header->getSingleSuccessor();
+        if (!loop.isInnermost() || !latch || !test || loop.getExitingBlock() != test ||
+            instruction(latch).target != "_goto")
+            return false;
+        llvm::ReversePostOrderTraversal<llvm::Function *> order(header->getParent());
+        if (llvm::containsIrreducibleCFG<Block *>(order, loops)) return false;
+        const auto &comparison = instruction(header);
+        const auto &branch = instruction(test);
+        if (comparison.target != "_lt" || comparison.reads.size() != 2 || comparison.writes.size() != 1 ||
+            branch.target != "_branch" || branch.reads.size() != 3 ||
+            branch.reads[0].name != comparison.writes[0].name ||
+            !loop.contains(test->getTerminator()->getSuccessor(0)))
+            return false;
+        const auto &array = instruction(*write).writes.front();
+        if (!std::ranges::any_of(function.rows, [&](const auto &item) {
+                const auto &[row, step] = item;
+                return step.target == "compactarray/_fill" && step.writes.size() == 1 &&
+                       step.writes[0].name == array.name && step.writes[0].type == array.type &&
+                       dominance.properlyDominates(blocks.at(row), entry);
+            }))
+            return false;
+
+        std::map<string, vector<Block *>> initializers, updates;
+        for (auto block : body) {
+            auto &step = instruction(block);
+            if (step.target == "_div" || step.target == "_mod") return false;
+            if (step.target == "compactarray/_set") {
+                if (!loop.contains(block) || step.writes[0].name != array.name ||
+                    step.writes[0].type != array.type)
+                    return false;
+                continue;
+            }
+            for (auto &output : step.writes) {
+                if (output.name == array.name) return false;
+                (loop.contains(block) ? updates : initializers)[output.name].push_back(block);
+            }
+        }
+        auto constantOne = [](const Operand &value) {
+            return value.name.empty() && value.type == "int64" && value.bits == 1;
+        };
+        auto increment = [&](const string &name) -> Block * {
+            if (updates[name].size() != 1) return nullptr;
+            auto block = updates[name].front();
+            auto &step = instruction(block);
+            return step.target == "_add" && step.reads.size() == 2 && step.reads[0].name == name &&
+                           constantOne(step.reads[1])
+                       ? block
+                       : nullptr;
+        };
+        auto cursor = comparison.reads[0].name;
+        auto advance = increment(cursor);
+        if (!advance || latch->getSinglePredecessor() != advance || advance->getSingleSuccessor() != latch ||
+            initializers[cursor].size() != 1)
+            return false;
+        auto &start = instruction(initializers[cursor].front());
+        if (start.target != "_copy" || start.reads.size() != 1) return false;
+        range.array = array.name;
+        range.begin = start.reads.front().name;
+        range.end = comparison.reads[1].name;
+        for (const auto &bound : {range.begin, range.end})
+            if (bound.empty() || !initializers[bound].empty() || !updates[bound].empty()) return false;
+
+        for (auto block : body) {
+            auto &step = instruction(block);
+            bool read = step.target == "compactarray/_at";
+            if (!read && step.target != "compactarray/_set") continue;
+            if (read && (step.reads.size() != 2 || step.reads[0].name != array.name ||
+                         step.reads[0].type != array.type))
+                return false;
+            const auto &index = step.reads[read ? 1 : 0].name;
+            if (index == range.end || index == range.begin) continue;
+            if (!loop.contains(block)) return false;
+            if (index == cursor) continue;
+            auto update = increment(index);
+            if (!update || !dominance.dominates(update, block) || initializers[index].size() != 1) return false;
+            auto &before = instruction(initializers[index].front());
+            if (before.target != "_sub" || before.reads.size() != 2 || before.reads[0].name != range.begin ||
+                !constantOne(before.reads[1]))
+                return false;
+        }
+        return true;
     }
 
   public:
@@ -145,6 +241,7 @@ class Flow {
             region.ctime = function.ctime;
             region.entry = numbers.at(entry);
             for (auto block : body) region.rows.emplace(numbers.at(block), instruction(block));
+            if (!proveWrites(*loop, entry, body, region.range)) continue;
             std::map<string, Coordinate> uses, definitions;
             for (auto &[row, step] : region.rows) {
                 for (size_t i = 0; i < step.reads.size(); ++i)
@@ -164,7 +261,7 @@ class Flow {
                 return column < 0 ? step.reads.at(-column - 1) : step.writes.at(column - 1);
             };
             for (auto &[name, position] : uses) {
-                if (!needed(entry, name)) continue;
+                if (name == region.range.array || !needed(entry, name)) continue;
                 if (!initialized(entry, name)) {
                     pure = false;
                     break;
@@ -173,7 +270,7 @@ class Flow {
             }
             if (!pure) continue;
             for (auto &[name, position] : definitions)
-                if (needed(exit, name)) region.outputs.push_back(bind(position));
+                if (name == region.range.array || needed(exit, name)) region.outputs.push_back(bind(position));
             if (region.outputs.empty()) continue;
             region.rows[kernel.exit].target = "_return";
             kernel.functions.push_back(std::move(region));

@@ -79,11 +79,12 @@ static string implementation(const Library &library, Kernel &kernel, Instruction
     return result;
 }
 
-static void arrayRead(const Library &library, Kernel &kernel, Instruction &step) {
+static void arrayAccess(const Library &library, Kernel &kernel, Instruction &step) {
     string base = "/lib/" + step.target;
     auto dependency = step.target + "/.implementation/c";
     auto time = library.ctime(dependency);
-    auto &array = step.reads.front();
+    bool write = step.target == "compactarray/_set";
+    auto &array = write ? step.writes.front() : step.reads.front();
     const auto &type = array.type;
     require(loopInput(type) == RWKERNEL_READ_ARRAY && !array.name.empty(), "expected fixed array");
     auto cursor = type.data() + 1;
@@ -102,14 +103,27 @@ static void arrayRead(const Library &library, Kernel &kernel, Instruction &step)
     require(step.dimensions.size() <= 64 && step.reads.size() == 1 + step.dimensions.size(),
             "wrong array rank");
     string element(end + 1);
-    require(library.text(base + "/.implementation/c/target") == "slot" &&
-                library.text(base, "def rwkernel") == string("\2\0\1\0\1", 5) &&
-                accepts(library.text(base + "/[0,-1]", "def langtype"), "[+]" + element) &&
-                library.text(base + "/[0,-2]", "def langtype") == "int64" &&
-                accepts(library.text(base + "/[0,1]", "def langtype"), element),
-            "invalid array read signature");
-    for (size_t index = 1; index < step.reads.size(); ++index) typed(step.reads[index], "int64");
-    typed(step.writes.front(), element);
+    require(library.text(base + "/.implementation/c/target") == "slot", "expected array slot kernel");
+    auto signature = library.text(base, "def rwkernel");
+    auto input = library.text(base + "/[0,-1]", "def langtype");
+    auto output = library.text(base + "/[0,1]", "def langtype");
+    if (write) {
+        auto &range = kernel.functions.front().range;
+        require(array.name == range.array && step.dimensions.size() == 1 && element == "int64",
+                "unproved inplace array");
+        require(signature == string("\1\0\1\0\1", 5) && accepts(input, element) &&
+                    accepts(output, "[+]" + element),
+                "invalid array write signature");
+        range.capacity = step.dimensions.front();
+        typed(step.reads[0], "int64");
+        typed(step.reads[1], element);
+    } else {
+        require(signature == string("\2\0\1\0\1", 5) && accepts(input, "[+]" + element) &&
+                    library.text(base + "/[0,-2]", "def langtype") == "int64" && accepts(output, element),
+                "invalid array read signature");
+        for (size_t index = 1; index < step.reads.size(); ++index) typed(step.reads[index], "int64");
+        typed(step.writes.front(), element);
+    }
     if (std::ranges::none_of(kernel.sources, [&](const auto &item) { return item.first == dependency; }))
         kernel.sources.emplace_back(dependency, time);
 }
@@ -125,7 +139,8 @@ static void operation(const Library &library, Kernel &kernel, Instruction &step)
         return;
     }
     require(count && writes == 1, "unsupported rwkernel " + name);
-    if (kernel.exit && name == "compactarray/_at") return arrayRead(library, kernel, step);
+    if (kernel.exit && (name == "compactarray/_at" || name == "compactarray/_set"))
+        return arrayAccess(library, kernel, step);
     auto base = "/lib/" + name;
     bool registered = library.find(base);
     if (registered) {
@@ -164,6 +179,7 @@ static void validateFlow(Function &function) {
     using Names = std::set<string>;
     std::map<uint32_t, Names> incoming;
     Names inputs;
+    if (!function.range.array.empty()) inputs.insert(function.range.array);
     for (auto &operand : function.inputs) inputs.insert(operand.name);
     vector<std::pair<uint32_t, Names>> pending{{function.entry, inputs}};
     while (!pending.empty()) {
@@ -215,7 +231,12 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
         if (!kernel.exit || loopInput(input.type) != RWKERNEL_READ_ARRAY) typed(input, input.type);
         types[input.name] = input.type;
     }
-    for (auto &output : function.outputs) typed(output, output.type);
+    for (auto &output : function.outputs) {
+        if (output.name == function.range.array)
+            types[output.name] = output.type;
+        else
+            typed(output, output.type);
+    }
     for (auto &[row, step] : function.rows) {
         require(!step.variadic, "expected fixed instruction");
         for (size_t index = 0; index < step.reads.size(); ++index) {
@@ -248,6 +269,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
             for (size_t i = 0; i < step.reads.size(); ++i) typed(step.reads[i], child->inputs[i].type);
             for (size_t i = 0; i < step.writes.size(); ++i) typed(step.writes[i], child->outputs[i].type);
         }
+        if (step.target == "compactarray/_set") continue;
         for (auto &write : step.writes) {
             require(!write.name.empty() && !write.name.starts_with("*[0,-"), "invalid write " + write.name);
             if (write.name.starts_with("*")) {

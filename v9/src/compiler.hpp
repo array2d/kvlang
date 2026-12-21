@@ -35,7 +35,13 @@ struct Instruction {
     vector<uint32_t> successors;
 };
 
+struct InplaceRange {
+    string array, begin, end;
+    uint32_t capacity = 0;
+};
+
 struct Function {
+    InplaceRange range;
     string name;
     int64_t ctime;
     uint32_t entry = 1;
