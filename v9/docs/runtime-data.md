@@ -160,6 +160,28 @@ int _score(const uint64_t *reads, uint64_t *writes);
 5. `launchrwkernelbatch` 把多行独立参数作为一次调用。每行按形参顺序连续存放，行数须为正，多行时读写区域不能重叠。批首只绑定一次，随后逐行通过同一函数指针执行。单行和不会失败的入口直接写调用方数组。可能失败的多行机器码调用先暂存结果，整批成功后才写回。批内不再读取机器码、复制指令或切换内存权限。入口绑定后发生的定义变更在下一次调用时检查。单行调用等价于行数为 1。
 6. 同一实例的装载、执行机器码和卸载互斥，冲突返回 `-EBUSY`。调用方须等整批返回后再读取输出。停止使用时先 `unloadrwkernels`，再 `kvspaceClose`。卸载后再次调用会重新装载。
 
+## 查看融合诊断
+
+```sh
+bin/v9 check "$store" /lib/test -Rpass=fusion -Rpass-missed=fusion
+bin/v9 check "$store" /lib/test -fdiagnostics-format=json
+bin/v9 compile "$store" /lib/test -Werror=partial-fusion
+```
+
+诊断写入标准错误。JSON 模式每行一个对象，字段为 `level`、`code`、`location`、`message`。标准输出保留检查计划、发布键或生成的代码。位置使用 KVSpace 的 `.text/[行,列]`，负列是读参，正列是写参。C 源码可定位到 `.src` 的行和列。调用链用 `note` 标出上层调用点。
+
+| 选项（按名称升序） | 用途 |
+| --- | --- |
+| `-Rpass-missed=fusion` | 报告未融合的循环头、阻断行及原因。`check` 默认显示 |
+| `-Rpass=fusion` | 报告每个参与融合的函数、产物和原指令行数，排除区域末尾合成的返回指令。JSON 模式的 `check` 默认显示 |
+| `-Wdivision-by-zero` | 入口函数的整除或取余指令使用常量零作除数 |
+| `-Wpartial-fusion` | 仅部分循环可融合，给出整函数被拒绝的原因 |
+| `-Wunanchored-key` | 在参与融合的 C 实现及其可达函数中，LLVM 确认 `kvspaceResolveOffset` 的第三个实参为空。重复查询同一目录时可使用目录锚点和相对后缀 |
+
+三类警告默认开启。`-Wno-名称` 关闭指定警告，`-Werror=名称` 或 `-Werror` 将指定警告或全部警告升级为错误。错误返回非零并阻止本次发布。普通警告允许发布可融合的区域。检查失败不删除之前的产物。
+
+运行时寻址有外部依赖，使用锚点也不能令它成为纯计算。审查 runtimec3 或 v9 自身的 C/C++ 源码时，在构建调用方时加 `-DKVSPACE_WARN_UNANCHORED_KEY=1`，使用支持该开关的 KVSpace 头文件。开启了 `-Werror` 的项目可以在单独审查时为 Clang 加 `-Wno-error=user-defined-warnings`，为 GCC 加 `-Wno-error=attribute-warning`。
+
 ## 编译完整计算函数
 
 在仓库根目录运行以下命令。函数体由 layout 登记到同一个 KVSpace，v9 无需读取工程源码。

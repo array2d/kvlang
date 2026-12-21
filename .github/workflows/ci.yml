@@ -163,6 +163,22 @@ jobs:
           bin/kvlanglayout rwkernel "$store" clang "$RUNNER_TEMP/_abs.c"
           if reason=$(bin/v9 check "$store" /lib/absolute 2>&1); then exit 1; fi
           grep -F 'external or effectful call' <<<"$reason"
+          for anchor in 0 '&value'; do
+            awk -v anchor="$anchor" '/return \(int64_t\)value/ {
+                print "    extern int kvspaceResolveOffset(void *, const char *, const void *, uint64_t *);"
+                print "    kvspaceResolveOffset((void *)value, \"/lib/score\", " anchor ", &value);"
+            } { print }' rwkernel/_abs.c > "$RUNNER_TEMP/_abs.c"
+            bin/kvlanglayout rwkernel "$store" clang "$RUNNER_TEMP/_abs.c"
+            if reason=$(bin/v9 check "$store" /lib/absolute -fdiagnostics-format=json 2>&1); then exit 1; fi
+            python3 -c '
+          import json, sys
+          findings = [json.loads(line) for line in sys.stdin]
+          warnings = [item for item in findings if item["code"] == "-Wunanchored-key"]
+          assert len(warnings) == int(sys.argv[1] == "0")
+          assert all(item["location"].startswith("/lib/_abs.src:6:") for item in warnings)
+          assert findings[-1]["level"] == "error" and "kvspaceResolveOffset" in findings[-1]["message"]
+          ' "$anchor" <<< "$reason"
+          done
           compute=()
           for source in rwkernel/_*.c rwkernel/*/_*.c; do
             if [[ "$source" != rwkernel/_println.c && "$source" != rwkernel/time/_now.c ]]; then compute+=("$source"); fi
@@ -497,6 +513,18 @@ jobs:
                   }
                   _println(total)
               }
+              rwfunc conditional(int64 #limit) -> (*int64 #answer) {
+                  0 -> index:int64
+                  while (index < limit) {
+                      index + 1 -> index
+                  }
+                  if (index > 0) {
+                      index -> *answer
+                  }
+              }
+              rwfunc zero(int64 #value) -> (*int64 #answer) {
+                  value ÷ 0 -> *answer
+              }
               rwfunc effect() -> () {
                   0 -> index:int64
                   while (index < 2) {
@@ -507,9 +535,23 @@ jobs:
               }
           }
           SOURCE
+          if reason=$(bin/v9 compile "$loops" /lib/sequence/conditional 2>&1); then exit 1; fi
+          grep -F 'read before assignment' <<< "$reason"
+          if reason=$(bin/v9 compile "$loops" /lib/sequence/zero -Werror 2>&1); then exit 1; fi
+          grep -F '[-Wdivision-by-zero]' <<< "$reason"
+          if reason=$(bin/v9 compile "$loops" /lib/sequence/twice -Werror=partial-fusion 2>&1); then exit 1; fi
+          grep -F '[-Wpartial-fusion]' <<< "$reason"
+          report=$(bin/v9 check "$loops" /lib/sequence/twice -fdiagnostics-format=json 2>&1 >/dev/null)
+          python3 -c '
+          import json, sys
+          items = [json.loads(line) for line in sys.stdin]
+          assert [item["code"] for item in items].count("-Rpass=fusion") == 2
+          assert any(item["code"] == "-Wpartial-fusion" and "_println" in item["message"] for item in items)
+          ' <<< "$report"
           test "$(bin/v9 compile "$loops" /lib/sequence/twice | grep -c '^/rwkernel/llvm/sequence/_twice\.loop\.')" = 2
           test "$(bin/kvlang run "$loops" /lib/sequence/twice)" = $'5 10\n7'
-          if bin/v9 compile "$loops" /lib/sequence/effect; then exit 1; fi
+          if reason=$(bin/v9 compile "$loops" /lib/sequence/effect 2>&1); then exit 1; fi
+          grep -E 'loop at row .* not fused: _println' <<< "$reason"
           for scale in 4 6 8; do
             sed "s/__SCALE__/$scale/g" benchmark/cases/matmul/matmul.kv | bin/kvlanglayout /dev/stdin "$loops"
             expected=$(bin/kvlang run "$loops" /lib/test | grep -F 'matmul: check =')
