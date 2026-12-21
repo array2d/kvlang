@@ -102,17 +102,19 @@ static int signature(const Frame *frame) {
     return 0;
 }
 
-static int reference(Slot operand, Slice *name, bool condition) {
+enum Input { RAW_INPUT, WORD_INPUT, FLOAT_INPUT, CONDITION };
+
+#include "rwkernel_inputs.h"
+
+static int reference(Slot operand, Slice *name, Slice *type) {
     if (!equals(operand.type, "rwkernel") || operand.body.length <= 5 ||
         memcmp(operand.body.data, (uint8_t[5]){0}, 5))
         return -EBADMSG;
     const uint8_t *start = operand.body.data + 5;
     const uint8_t *end = operand.body.data + operand.body.length;
     const uint8_t *separator = memchr(start, 0, end - start);
-    Slice type = separator ? (Slice){separator + 1, end - separator - 1} : (Slice){0};
-    if (condition && !equals(type, "bool"))
-        return -EINVAL;
-    if (type.length && !scalar_type(type))
+    *type = separator ? (Slice){separator + 1, end - separator - 1} : (Slice){0};
+    if (type->length && !scalar_type(*type))
         return -ENOTSUP;
     *name = (Slice){start, (separator ? separator : end) - start};
     return name->length ? 0 : -EBADMSG;
@@ -142,34 +144,45 @@ static int parameter_index(Slice name, bool input, uint16_t limit) {
     return position ? (int)position - 1 : -EBADMSG;
 }
 
-static int read_operand(const Frame *frame, int column, bool condition, uint64_t *value) {
+static int read_operand(const Frame *frame, int column, enum Input input, uint64_t *value) {
     Slot operand;
     int status = slot(frame, ".text", frame->row, column, &operand);
     if (status)
         return status;
-    if (equals(operand.type, "bool") && operand.body.length == 1) {
+    Slice type = operand.type;
+    if (equals(type, "bool") && operand.body.length == 1) {
         *value = operand.body.data[0];
-        return *value <= 1 ? 0 : -EBADMSG;
-    }
-    if (!condition && (equals(operand.type, "int64") || equals(operand.type, "float64")) && operand.body.length == sizeof *value) {
+        if (*value > 1)
+            return -EBADMSG;
+    } else if ((equals(type, "int64") || equals(type, "float64")) && operand.body.length == sizeof *value) {
         memcpy(value, operand.body.data, sizeof *value);
-        return 0;
+    } else {
+        Slice name;
+        status = reference(operand, &name, &type);
+        if (status)
+            return status;
+        if (*name.data == '*') {
+            int index = parameter_index(name, true, frame->read_count);
+            if (index < 0)
+                return index;
+            *value = frame->reads[index];
+        } else {
+            size_t index = local(frame, name);
+            if (index == frame->local_count)
+                return -ENOENT;
+            *value = frame->values[index];
+        }
     }
-    Slice name;
-    status = reference(operand, &name, condition);
-    if (status)
-        return status;
-    if (*name.data == '*') {
-        int index = parameter_index(name, true, frame->read_count);
-        if (index < 0)
-            return index;
-        *value = frame->reads[index];
-        return 0;
+    if (input == CONDITION && !equals(type, "bool"))
+        return -EINVAL;
+    if (input == WORD_INPUT && equals(type, "float64"))
+        return -ENOTSUP;
+    if (input == FLOAT_INPUT && !equals(type, "float64")) {
+        if (!equals(type, "int64"))
+            return -EINVAL;
+        double number = (double)(int64_t)*value;
+        memcpy(value, &number, sizeof number);
     }
-    size_t index = local(frame, name);
-    if (index == frame->local_count)
-        return -ENOENT;
-    *value = frame->values[index];
     return 0;
 }
 
@@ -178,8 +191,8 @@ static int write_operand(Frame *frame, int column, uint64_t value) {
     int status = slot(frame, ".text", frame->row, column, &operand);
     if (status)
         return status;
-    Slice name;
-    status = reference(operand, &name, false);
+    Slice name, type;
+    status = reference(operand, &name, &type);
     if (status)
         return status;
     if (equals(name, "_"))
@@ -359,7 +372,7 @@ static int step(Frame **current, uint64_t *writes) {
         if (read_count != 3 || write_count)
             return -EBADMSG;
         uint64_t condition;
-        status = read_operand(frame, -1, true, &condition);
+        status = read_operand(frame, -1, CONDITION, &condition);
         if (status)
             return status;
         if (condition > 1)
@@ -377,14 +390,15 @@ static int step(Frame **current, uint64_t *writes) {
         frame->capacity = bytes;
     }
     uint64_t *reads = frame->arguments;
-    for (int index = 0; index < read_count; ++index) {
-        status = read_operand(frame, -index - 1, false, &reads[index]);
-        if (status)
-            return status;
-    }
     char *target = (char *)(reads + slots);
     memcpy(target, name.data, name.length);
     target[name.length] = 0;
+    enum Input input = function ? RAW_INPUT : builtin_input(target);
+    for (int index = 0; index < read_count; ++index) {
+        status = read_operand(frame, -index - 1, input, &reads[index]);
+        if (status)
+            return status;
+    }
     if (function) {
         if (read_count == frame->read_count && write_count == frame->write_count &&
             equals(name, frame->function) && reuse_frame(frame, reads))

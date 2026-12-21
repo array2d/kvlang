@@ -45,12 +45,12 @@ impl Drop for Library {
 }
 
 impl Library {
-    fn contains(&self, key: &str) -> Result<bool, String> {
+    fn offset(&self, key: &str) -> Result<Option<u64>, String> {
         let path = CString::new(key).map_err(|e| e.to_string())?;
         let mut offset = 0;
         match unsafe { kvspaceResolveOffset(self.0, path.as_ptr(), ptr::null(), &mut offset) } {
-            0 => Ok(true),
-            status if status == -libc::ENOENT => Ok(false),
+            0 => Ok(Some(offset)),
+            status if status == -libc::ENOENT => Ok(None),
             status => Err(format!("{key}: KVSpace resolve {status}")),
         }
     }
@@ -64,13 +64,10 @@ impl Library {
     }
 
     fn read(&self, key: &str) -> Result<(String, Vec<u8>), String> {
-        let path = CString::new(key).map_err(|error| error.to_string())?;
-        let mut offset = 0;
+        let offset = self
+            .offset(key)?
+            .ok_or_else(|| format!("{key}: absent from KVSpace"))?;
         unsafe {
-            let status = kvspaceResolveOffset(self.0, path.as_ptr(), ptr::null(), &mut offset);
-            if status != 0 {
-                return Err(format!("{key}: KVSpace resolve {status}"));
-            }
             let address = kvspaceXvalueInProcessAddress(self.0).add(offset as usize);
             let length = u64::from_le(address.cast::<u64>().read_unaligned());
             let attributes = u16::from_le(address.add(8).cast::<u16>().read_unaligned());

@@ -362,7 +362,10 @@ fn instruction(
             Value::Slot(index) => frame.types[index],
         });
     }
-    if types != expected {
+    let promote = matches!(operation, Source(_))
+        && expected[0] == Float
+        && types.iter().all(|&ty| ty == Integer || ty == Float);
+    if types != expected && !promote {
         return Err(format!("{target}: expected {expected:?}, got {types:?}"));
     }
     if target == "_neg" {
@@ -519,7 +522,7 @@ pub fn lower(library: &Library, function: &str) -> Result<Kernel, String> {
     let name = format!("{package}_{basename}");
     if primitive(&name).is_some()
         || matches!(name.as_str(), "_branch" | "_goto" | "_return")
-        || library.contains(&format!("/lib/{name}.src"))?
+        || library.offset(&format!("/lib/{name}.src"))?.is_some()
     {
         return Err(format!("{function}: {name} already belongs to a rwkernel"));
     }

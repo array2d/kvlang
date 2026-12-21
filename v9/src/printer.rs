@@ -200,8 +200,20 @@ body:
                 let mut arguments = Vec::new();
                 for (i, value) in values.iter().enumerate() {
                     if floating {
-                        writeln!(source, "  %number{row}_{i} = bitcast i64 {value} to double")
-                            .unwrap();
+                        let ty = match step.reads[i] {
+                            Value::Constant(_, ty) => ty,
+                            Value::Slot(slot) => function.slots[slot],
+                        };
+                        let convert = if ty == Scalar::Integer {
+                            "sitofp"
+                        } else {
+                            "bitcast"
+                        };
+                        writeln!(
+                            source,
+                            "  %number{row}_{i} = {convert} i64 {value} to double"
+                        )
+                        .unwrap();
                         arguments.push(format!("double %number{row}_{i}"));
                     } else {
                         arguments.push(format!("i64 {value}"));
@@ -364,7 +376,13 @@ fn clang_text(source: &str, arguments: &[&str]) -> Result<String, String> {
 
 fn clang(source: &str, arguments: &[&str]) -> Result<Vec<u8>, String> {
     let mut child = Command::new("clang")
-        .args(["-O3", "-fPIC", "-fno-slp-vectorize", "-Wno-override-module"])
+        .args([
+            "-O3",
+            "-fPIC",
+            "-fno-vectorize",
+            "-fno-slp-vectorize",
+            "-Wno-override-module",
+        ])
         .args(arguments)
         .args(["-", "-o", "-"])
         .stdin(Stdio::piped())
@@ -407,6 +425,15 @@ pub fn build(kernel: &Kernel) -> Result<(&'static str, Vec<u8>, bool), String> {
     let section = file
         .section_by_index(symbol.section_index().ok_or("missing code section")?)
         .map_err(|error| error.to_string())?;
+    if let Some(dependency) = file
+        .symbols()
+        .find(|symbol| symbol.is_undefined() && symbol.name().is_ok_and(|value| !value.is_empty()))
+    {
+        return Err(format!(
+            "{name}: unresolved external symbol {}",
+            dependency.name().unwrap()
+        ));
+    }
     if section.kind() != object::SectionKind::Text
         || symbol.address() != section.address()
         || section.relocations().next().is_some()
