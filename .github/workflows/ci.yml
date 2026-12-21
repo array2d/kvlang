@@ -40,8 +40,30 @@ jobs:
               _neg(value) -> negative:int64
               negative + 3 -> *result
           }
+          rwfunc absolute(int64 #value) -> (*int64 #result) {
+              _abs(value) -> *result
+          }
+          rwfunc distance(int64 #x, int64 #y) -> (*int64 #smallest, *int64 #largest) {
+              absolute(x) -> a:int64
+              absolute(y) -> b:int64
+              _min(a, b) -> *smallest
+              _max(a, b) -> *largest
+          }
+          rwfunc root(float64 #x) -> (*float64 #result) {
+              _sqrt(x) -> *result
+          }
+          rwfunc countdown(int64 #remaining, int64 #count) -> (*int64 #answer) {
+              if (remaining == 0) {
+                  count -> *answer
+              } else {
+                  remaining - 1 -> next:int64
+                  count + 1 -> new_count:int64
+                  countdown(next, new_count) -> *answer
+              }
+          }
           rwfunc shifted(int64 #value, int64 #count) -> (*int64 #result) {
-              opposite(value) -> first:int64
+              absolute(value) -> magnitude:int64
+              opposite(magnitude) -> first:int64
               _shl(first, count) -> second:int64
               _bitxor(first, second) -> *result
           }
@@ -110,22 +132,25 @@ jobs:
           SOURCE
           bin/kvlanglayout "$RUNNER_TEMP/score.kv" "$store"
           bin/kvlanglayout tutorial/runtimec/01-basics/chinese_ident.kv "$store"
-          if v9/target/debug/v9 check "$store" /lib/opposite; then exit 1; fi
-          bin/kvlanglayout rwkernel "$store" gcc rwkernel/_neg.c
-          if reason=$(v9/target/debug/v9 compile "$store" /lib/opposite 2>&1); then exit 1; fi
+          v9/target/debug/v9 check "$store" /lib/opposite
+          if v9/target/debug/v9 check "$store" /lib/absolute; then exit 1; fi
+          bin/kvlanglayout rwkernel "$store" gcc rwkernel/_abs.c
+          if reason=$(v9/target/debug/v9 compile "$store" /lib/absolute 2>&1); then exit 1; fi
           grep -F 'cannot fuse C with gcc' <<<"$reason"
-          sed 's/return 0 - value;/extern void report(uint64_t); report(value); return 0 - value;/' \
-            rwkernel/_neg.c >"$RUNNER_TEMP/_neg.c"
-          bin/kvlanglayout rwkernel "$store" clang "$RUNNER_TEMP/_neg.c"
-          if reason=$(v9/target/debug/v9 check "$store" /lib/opposite 2>&1); then exit 1; fi
-          grep -F 'expected pure integer arithmetic' <<<"$reason"
+          sed 's/return (int64_t)value/extern void report(uint64_t); report(value); return (int64_t)value/' \
+            rwkernel/_abs.c >"$RUNNER_TEMP/_abs.c"
+          bin/kvlanglayout rwkernel "$store" clang "$RUNNER_TEMP/_abs.c"
+          if reason=$(v9/target/debug/v9 check "$store" /lib/absolute 2>&1); then exit 1; fi
+          grep -F 'external or effectful call' <<<"$reason"
           bin/kvlanglayout rwkernel "$store" clang rwkernel/*.c
-          if v9/target/debug/v9 compile "$store" /lib/quotient; then exit 1; fi
+          for name in quotient countdown root distance; do
+            v9/target/debug/v9 compile "$store" "/lib/$name"
+          done
           v9/target/debug/v9 check "$store" /lib/shifted
           fused=$(v9/target/debug/v9 emit "$store" /lib/shifted llvm)
-          if grep -E ' call |@implementation' <<<"$fused"; then exit 1; fi
+          if grep -E '@function|@implementation' <<<"$fused"; then exit 1; fi
           v9/target/debug/v9 compile "$store" /lib/shifted
-          bin/kvlanglayout rwkernel "$store" clang rwkernel/_neg.c
+          bin/kvlanglayout rwkernel "$store" clang rwkernel/_abs.c
           if reason=$(v9/target/debug/v9 compile "$store" /lib/timed_score 2>&1); then exit 1; fi
           grep -F 'unsupported rwkernel time/_now' <<<"$reason"
           python3 benchmark/run.py --check-fusion
@@ -135,6 +160,12 @@ jobs:
           sed 's/__SCALE__/10/g' benchmark/cases/fib/fib.kv | bin/kvlanglayout /dev/stdin "$store"
           sed 's/__SCALE__/6/g' benchmark/cases/nqueens/nqueens.kv | bin/kvlanglayout /dev/stdin "$store"
           sed 's/__SCALE__/2000/g' benchmark/cases/iops/iops.kv | bin/kvlanglayout /dev/stdin "$store"
+          if reason=$(v9/target/debug/v9 check "$store" /lib/fib 2>&1); then exit 1; fi
+          grep -F 'row 10 still calls a function' <<<"$reason"
+          grep -F 'row 11 still computes add' <<<"$reason"
+          v9/target/debug/v9 check "$store" /lib/gcd | grep -F 'reuse frame'
+          v9/target/debug/v9 compile "$store" /lib/gcd
+          v9/target/debug/v9 compile "$store" /lib/iops
           v9/target/debug/v9 compile "$store" /lib/increment_counters
           v9/target/debug/v9 compile "$store" /lib/数学/几何/相加
           if v9/target/debug/v9 check "$store" /lib/add; then exit 1; fi
@@ -177,8 +208,25 @@ jobs:
               limit = 0;
               assert(interpretrwfunc(&runtime, "iops", &limit, 1, &result, 1) == 0 && result == 0);
               assert(!runtime.pages);
+              for (limit = 0; limit <= 2000; limit += 500) {
+                  assert(launchrwkernel(&runtime, "_iops", &limit, 1, &result, 1) == 0 && result == limit);
+              }
+              assert(launchrwkernel(&runtime, "_gcd", numbers, 2, &result, 1) == 0 && result == 6);
+              uint64_t tail[] = {4096, 3};
+              assert(interpretrwfunc(&runtime, "countdown", tail, 2, &result, 1) == 0 && result == 4099);
+              assert(launchrwkernel(&runtime, "_countdown", tail, 2, &result, 1) == 0 && result == 4099);
+              uint64_t signed_pair[] = {INT64_MIN, UINT64_MAX};
+              assert(launchrwkernel(&runtime, "_gcd", signed_pair, 2, &result, 1) == 0 && result == UINT64_MAX);
+              assert(launchrwkernel(&runtime, "_quotient", signed_pair, 2, &result, 1) == 0 && result == (uint64_t)INT64_MIN);
+              uint64_t coordinates[] = {-27, 5}, distance[2];
+              assert(launchrwkernel(&runtime, "_distance", coordinates, 2, distance, 2) == 0);
+              assert(distance[0] == 5 && distance[1] == 27);
+              union { uint64_t bits; double value; } radical = {.value = 144.0}, square_root;
+              assert(launchrwkernel(&runtime, "_root", &radical.bits, 1, &square_root.bits, 1) == 0);
+              assert(square_root.value == 12.0);
               uint64_t divisions[] = {8, 2, 7, 0}, quotients[] = {19, 23};
               assert(launchrwkernelbatch(&runtime, "_div", divisions, 2, quotients, 1, 2) == -EDOM);
+              assert(launchrwkernelbatch(&runtime, "_quotient", divisions, 2, quotients, 1, 2) == -EDOM);
               assert(quotients[0] == 19 && quotients[1] == 23);
               assert(launchrwkernel(&runtime, "_branch", NULL, 0, NULL, 0) == -EINVAL);
               output = 0;
@@ -189,7 +237,7 @@ jobs:
               assert(interpretrwfunc(&runtime, "shifted", shift, 2, &interpreted, 1) == 0);
               assert(launchrwkernel(&runtime, "_shifted", shift, 2, &compiled, 1) == 0);
               assert(compiled == interpreted && compiled == 14);
-              assert(kvspaceFree(runtime.kvspace, "/lib/_neg/.implementation/c/‥ctime", NULL) == 0);
+              assert(kvspaceFree(runtime.kvspace, "/lib/_abs/.implementation/c/‥ctime", NULL) == 0);
               assert(launchrwkernel(&runtime, "_shifted", shift, 2, &compiled, 1) == -ESTALE);
               uint64_t partition[] = {8, 3}, bounds[5];
               assert(launchrwkernel(&runtime, "_split_partition", partition, 2, bounds, 5) == 0);

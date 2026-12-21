@@ -71,7 +71,7 @@ FUSION_TARGETS = {
     "binary_trees": ("expand_node",),
     "fib": ("fibonacci_arguments",),
     "hash_table": ("advance_hash", "record_hit"),
-    "iops": ("increment_counters",),
+    "iops": ("increment_counters", "iops"),
     "k_nucleotide": ("count_nucleotide",),
     "matmul": ("matrix_offsets",),
     "nqueens": ("finish_placement",),
