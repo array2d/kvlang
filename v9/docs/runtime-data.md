@@ -1,6 +1,6 @@
 # 从 rwfunc 到 CPU rwkernel
 
-`layout` 把源码写入 KVSpace。runtimec3 解释 `/lib` 中的 rwfunc，v9 从同一份数据生成 LLVM 中间表示，再交给 Clang 编译。两者都从 `.text` 和 `.param` 读取定义。v9 记录入口、所有展开函数和参与融合的实现各自的 `‥ctime`。`.src` 用于回看源码。
+`layout` 把源码写入 KVSpace。runtimec3 解释 `/lib` 中的 rwfunc，v9 从同一份数据生成 LLVM 中间表示，再交给 Clang 编译。两者都从 `.text` 和 `.param` 读取定义。v9 记录入口、所有展开函数和参与融合的实现各自的 `‥ctime`。`/lib/foo/.src` 可回看 rwfunc 的定义。C 实现使用完整内核名加后缀，如 `/lib/math/_sqrt.src`。
 
 ## 函数与调用点
 
@@ -17,55 +17,61 @@
 
 ## 解释控制流
 
-`interpretrwfunc` 以同步调用方式执行固定数量的 `int64` 和 `bool` 参数。每个参数占一个 64 位槽，布尔值为 0 或 1。调用帧保存在当前进程中，函数定义和指令仍从 KVSpace 读取。此接口不提供虚拟线程的持久化或恢复。
+`interpretrwfunc` 同步执行普通标量参数。每个参数占一个 64 位槽。整数为 `int64`，布尔值为 0 或 1，浮点数学输入输出为 `float64` 位模式。
+
+每个活跃帧的参数、待提交结果、赋值标记和局部值存入 KVSpace 的 `/vthread/stack/[进程号,调用序号,深度]`。进程内的调用链、行号、局部名称索引和实参暂存区由 runtimec3 管理。返回和报错都会释放退栈的键。这个同步接口没有实现跨进程恢复。
 
 - 从 `.text/[1,0]` 开始，普通指令完成后进入下一行。
 - `_goto` 读取第一个参数中的目标行号。`_branch` 要求第一个参数为布尔值，真时跳到第二个参数指定的行，假时跳到第三个。跳转直接设置当前行号。layout 将 `while`、`break` 和 `continue` 转成这两种指令。
 - 调用 rwfunc 时，父帧停在调用行，子帧独立保存行号、局部变量和结果。`_return` 核对全部结果后，按调用行的写槽顺序回传，父帧推进一行。根帧返回前不写调用方的结果数组。
-- 同一个解释循环处理直接和间接递归。沿用旧解释器的 256 帧上限，根帧计入总数。超限返回 `-EOVERFLOW`，执行失败会释放整条调用链。
-- `_goto`、`_branch`、`_return` 是解释器专用的根名称。包内同名入口仍按完整调用名分派。
+- 同一个解释循环处理直接和间接递归。同时占用的帧最多 256 个，包含根帧。超限返回 `-EOVERFLOW`，执行失败会释放整条调用链。
+- `_goto`、`_branch`、`_return` 是控制流保留的根名称。包内同名入口仍按完整调用名分派。
 
 整数除法向零截断，余数与被除数同号。最小有符号整数除以 −1 时结果按 64 位回绕，余数为零。除数为零时在写出整批结果前返回 `-EDOM`。移位量取低 6 位，右移保留符号。
 
 ## 从 rwkernel 源码继续融合
 
-每份实现用函数名作文件名。以 `rwkernel/_neg.c` 为例，首行 `// def rwkernel _neg(int64 #value) -> (int64 #result)` 由 layout 按 kvlang 声明解析。C 入口为 `uint64_t rwkernel_neg(uint64_t value)`，按 64 位槽传递整数位模式。库内的声明保留完整调用名，例如 `a/_neg`。相同末段的实现分别编译，查找时使用全名。
+每份实现用函数名作文件名。例如 `rwkernel/_sqrt.c` 的首行是 `// def rwkernel _sqrt(float64 #value) -> (float64 #result)`，C 入口是 `double rwkernel_sqrt(double value)`。整数实现使用 `uint64_t` 传递位模式。layout 解析首行，并为同一内核的所有实现核对签名。
 
 ```sh
 bin/kvlanglayout rwkernel "$store" clang rwkernel/*.c
 ```
 
-编译器由导入命令指定。每个名称可以分别保存 C（`.c`，`clang` 或 `gcc`）、CUDA（`.cu`，`nvcc`）、Rust（`.rs`，`rustc`）实现，各语言共享同一份读写签名。文件名、声明或编译器不匹配会导致登记失败。以 C 为例，键按名称升序列出。
+v9 的程序输入和编译产物都在 KVSpace 中。C 源码键由完整名称直接加 `.src` 得到，保留库路径。以平方根为例，按键名升序列出。
 
 | 键 | langtype | 内容 |
 | --- | --- | --- |
-| `/lib/_neg` | `def rwkernel` | 读写数量和变长标志 |
-| `/lib/_neg/.implementation/c/compiler` | `[]char/utf8` | `clang` |
-| `/lib/_neg/.implementation/c/source` | `[]char/utf8` | 包含声明的完整源文件 |
-| `/lib/_neg/.implementation/c/‥ctime` | `int64` | 本份实现的变更时间 |
-| `/lib/_neg/[0,±1]` | `def langtype` | 两个参数都是 `int64` |
+| `/lib/_sqrt` | `def rwkernel` | 定长，读 1，写 1 |
+| `/lib/_sqrt.src` | `[]char/utf8` | 唯一的 C 源码，含首行声明 |
+| `/lib/_sqrt/.implementation/c/compiler` | `[]char/utf8` | `clang` |
+| `/lib/_sqrt/.implementation/c/‥ctime` | `int64` | C 实现的变更时间 |
+| `/lib/_sqrt/[0,±1]` | `def langtype` | 两个参数都是 `float64` |
 
-v9 优先直接生成已知操作的 LLVM 指令。遇到其余调用时，当前实验接受定长、至少一个普通 `int64` 输入、一个普通 `int64` 输出、编译器为 Clang 的 C 实现。只导入可信、自包含的源文件。v9 从 KVSpace 取回源码，把每个不同的实现单独交给 Clang。它检查 Clang 输出的 LLVM 文本，只接受单个函数中的 64 位加减乘、位运算、受限移位和返回。移位量须为 0 到 63 的常量或经过 `& 63`。外部调用、访存、分支和未识别的指令都使本次融合失败。`_div`、`_mod` 还依赖解释器的批量除零检查，保留调用边界。
+修改源码或编译器后重新登记会更新对应语言的变更时间。相同内容重复登记保持原值。GCC、Rust 和 CUDA 当前只验证登记。根目录中的 C 标量实现静态编入 runtimec3。修改这些文件后需要重建解释器、重新登记和编译相关产物。
 
-例如，`opposite` 先调用 `_neg(value)` 再加 3。v9 把验证过的函数体设为 LLVM 内部函数，和调用者一起优化，最终只剩 `sub i64 3, %input0` 这一条算术指令。若仍有调用或额外函数，v9 拒绝发布。当前 CUDA 输出不能引用 CPU 实现。
+优先使用 v9 的基础运算语义。其余内核尝试从 KVSpace 提取可信、自包含的 C 源码，定长同型输入和单输出，当前支持 `int64` 或 `float64`。Clang 通过管道读入源码并返回 LLVM 中间表示。v9 只接收单函数的受限标量计算以及 LLVM 标记为可推测执行且不访问内存的内建调用。拒绝外部函数、访存和未识别的操作。编译时使用 `-fno-math-errno`，数学接口只观察返回值。
 
-源码或编译器改变后重新导入，对应语言的 `‥ctime` 更新。重复导入相同内容保持原值，其他语言的变更不会使 C 产物失效。runtimec3 从 KVSpace 校验这些依赖。根目录下的 `rwkernel/_*.c` 在构建 runtimec3 时编入解释器，v9 构建时从文件名取得相同的根保留名。修改内建实现须重新构建解释器，重新登记并编译相关产物。登记本身不会热替换解释器中的函数，也不会自动装载新的外部符号。
+高级数学函数没有 v9 专用指令。`_abs`、`_min`、`_max` 使用有符号整数语义。`_sqrt`、`_pow`、`_exp`、`_log` 调用 C 数学库，接受整数到双精度的数值转换。在 Apple ARM64 上，平方根和常量指数 2 的幂可以生成独立机器码。一般的幂、指数和对数即便已消除包装函数，仍可能引用外部符号，此时 v9 拒绝发布。
 
 ## 编译与装载
 
-v9 接受固定数量的 int64 输入和至少一个普通 int64 写参。每个局部变量只能写一次，每个写参必须恰好赋值一次。读取限于输入参数、已定义的局部变量和 int64 常量。v9 递归展开满足相同约束的 rwfunc，直接处理 `_copy`、`_add`、`_sub`、`_mul` 和 `_return`，其余计算按上述源码规则判定。加减乘按模 2⁶⁴ 回绕。
+v9 按 `.text` 的跳转目标建立控制流图，在每个汇合点取各路径已赋值槽的交集。每次读取必须有定义，返回时所有写参必须有值。局部变量允许重复赋值，多写参调用先取齐读参再更新目标。所有可达路径都必须满足编译条件。LLVM 将局部槽提升为静态单赋值形式，在循环和分支间合流。
 
-`score` 展开 `affine` 后只剩乘、加、乘。`runtimec3` 只访问 KVSpace。它不写终端，`_println` 没有装载时返回 `-ENOENT`。v9 拒绝整段编译含 `_println` 的 `report`，错误定位到 `/lib/observed/.text/[2,0]`。分支、循环和递归由解释器执行，v9 仍拒绝整段融合。`inplace`、容器和依赖容器遍历的 `for` 仍未接入此解释接口。
+内置操作包括 `_goto`、`_branch`、`_return`、`_copy`、六种整数算术、六种比较、三种布尔运算和五种位运算。除法和取余只在执行到该路径时检查除零，最小整数除以 −1 单独按回绕语义处理。时钟、打印和其他外部效果留在调用者。当前仍拒绝变长参数、无输出入口、`inplace`、容器和互递归。
+
+- `iops` 在循环内调用 `increment_counters`。编译后两个计数器和整个循环都在 `_iops` 中，计时、打印仍留在 `test`。
+- `gcd` 的第 11 行按原顺序把所有结果交给调用者，随后只有跳转和返回。v9 把这种直接尾递归编译为循环，并在产物属性 6 中记录可复用的行号。解释器检查源名称和 `‥ctime`，匹配时用已求值的实参覆盖当前帧读槽，清空局部绑定和结果标志，从第一行继续。没有有效判定时正常压栈。
+- `fib` 第 9 行递归返回后还需调用第 10 行，第 10 行递归返回后第 11 行要相加。两处都要保留父帧。v9 拒绝整体编译并分别报告原因，解释器继续执行原函数。
 
 编译 `/lib/math/score` 得到 `/rwkernel/llvm/math/_score`。完整调用名是 `math/_score`。每个键保存一个本机产物，多指令集并存的命名仍待确定。
 
-v9 用管道将 LLVM 中间表示交给 Clang，读取它输出的目标文件，按函数符号提取代码节。入口必须位于节首，代码节中不能有重定位项。这样能在发布前拒绝依赖其他节或外部符号的代码。当前关闭了将相邻标量运算合为向量的优化，因为它可能把常量移到独立的数据节。
+v9 用管道将 LLVM 中间表示交给 Clang，读取它输出的目标文件，按函数符号提取代码节。入口必须位于节首，代码节中不能有重定位项。这样能在发布前拒绝依赖其他节或外部符号的代码。编译器关闭了循环向量化和相邻标量向量化，避免 x86-64 等目标把常量移到独立的数据节。
 
 ```text
 KVSpace XValue
   head    16 bytes   bodylen:u64 | attrslen:u16 | padding:6
   body    N bytes    native instructions
-  attrs              langtype | architecture | argument counts | source ctimes
+  attrs              langtype | architecture | argument counts and failure flag | source ctimes | optional tail rows
 ```
 
 `bodylen` 即代码长度。第一个字节是入口，机器码不含地址或自定义文件头。按属性编号升序列出编码。
@@ -74,16 +80,17 @@ KVSpace XValue
 | --- | --- |
 | 1 | `[N]uint8`，N 为机器码字节数 |
 | 3 | 目标架构 `aarch64` 或 `x86_64`，无结尾零字节 |
-| 4 | 两个小端 uint16，依次为每组输入和输出的槽数 |
-| 5 | 每个来源的 64 位小端 `ctime` 和以零字节结束的 UTF-8 相对路径，如 `score` 或 `_neg/.implementation/c`，相对根为 `/lib/`。入口排在最前，重复展开只记录一次 |
+| 4 | 两个小端 uint16，依次为每组输入和输出的槽数，随后一个字节表示是否可能返回错误 |
+| 5 | 每个来源的 64 位小端 `ctime` 和以零字节结束的 UTF-8 相对路径，如 `score` 或 `_abs/.implementation/c`，相对根为 `/lib/`。入口排在最前，重复展开只记录一次 |
+| 6 | 可选。按升序存放可复用当前帧的直接尾调用行号，每个行号是小端 uint32 |
 
 每条属性使用 KVSpace 的一字节标签和两字节长度。属性区总长度超过 65535 字节时，v9 在发布前拒绝编译产物。统一的 C 入口为
 
 ```c
-void _score(const uint64_t *reads, uint64_t *writes);
+int _score(const uint64_t *reads, uint64_t *writes);
 ```
 
-每个槽保存一个 int64 的 64 位位模式。第 i 个读参对应 `reads[i-1]`，第 i 个写参对应 `writes[i-1]`。顺序由形参列号决定，与赋值先后无关。调用方可以用 `_` 丢弃某个结果。解释器在 `_return` 时确认全部写参已赋值，成功后才写回调用方。失败时保留原输出。入口地址只存在于当前进程。
+返回 0 表示成功，失败返回负错误码。每个槽保存一个标量的 64 位位模式。第 i 个读参对应 `reads[i-1]`，第 i 个写参对应 `writes[i-1]`。顺序由形参列号决定，与赋值先后无关。调用方可以用 `_` 丢弃某个结果。解释器在 `_return` 时确认全部写参已赋值，成功后才写回调用方。失败时保留原输出。入口地址只存在于当前进程。
 
 ## 入口与有效期
 
@@ -91,8 +98,22 @@ void _score(const uint64_t *reads, uint64_t *writes);
 2. `interpretrwfunc` 逐行解释普通调用。`launchrwkernel` 首次调用编译入口时自动从 KVSpace 装载，也可提前用 `loadrwkernel` 指定产物键。重复装载有效入口返回 `-EEXIST`。
 3. 装载时校验类型、架构、参数数量及来源。机器码复制一次，写入进程私有的匿名页，刷新指令缓存后切为只读可执行。入口按 16 字节对齐，多个入口共用一页。KVSpace 数据页权限不变。
 4. 每次调用核对入口、展开函数和融合实现的 `‥ctime`。来源变化时移除旧入口，按同名键装载新产物。产物过期返回 `-ESTALE`，缺少产物返回 `-ENOENT`，参数数量不符返回 `-EINVAL`。这些错误都发生在写回之前。页上最后一个入口移除时回收整页。
-5. `launchrwkernelbatch` 把多行独立参数作为一次调用。每行按形参顺序连续存放，行数须为正，多行时读写区域不能重叠。批首只绑定一次，随后逐行通过同一函数指针执行，直接写入调用方数组。批内不再读取机器码、复制指令或切换内存权限。入口绑定后发生的定义变更在下一次调用时检查。单行调用等价于行数为 1。
+5. `launchrwkernelbatch` 把多行独立参数作为一次调用。每行按形参顺序连续存放，行数须为正，多行时读写区域不能重叠。批首只绑定一次，随后逐行通过同一函数指针执行。单行和不会失败的入口直接写调用方数组。可能失败的多行机器码调用先暂存结果，整批成功后才写回。批内不再读取机器码、复制指令或切换内存权限。入口绑定后发生的定义变更在下一次调用时检查。单行调用等价于行数为 1。
 6. 同一实例的装载、执行机器码和卸载互斥，冲突返回 `-EBUSY`。调用方须等整批返回后再读取输出。停止使用时先 `unloadrwkernels`，再 `kvspaceClose`。卸载后再次调用会重新装载。
+
+## 编译完整计算函数
+
+在仓库根目录运行以下命令。函数体由 layout 登记到同一个 KVSpace，v9 无需读取工程源码。
+
+```sh
+store="shm://$(mktemp -d)/library"
+bin/kvlanglayout rwkernel "$store" clang rwkernel/*.c
+bin/kvlanglayout tutorial/runtimec/06-algo/gcd.kv "$store"
+sed 's/__SCALE__/2000/g' benchmark/cases/iops/iops.kv | bin/kvlanglayout /dev/stdin "$store"
+v9/target/debug/v9 check "$store" /lib/gcd
+v9/target/debug/v9 compile "$store" /lib/gcd
+v9/target/debug/v9 compile "$store" /lib/iops
+```
 
 ## 本地 C 验收
 
