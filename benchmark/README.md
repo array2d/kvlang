@@ -1,5 +1,22 @@
 # kvlang benchmark
 
+## 从源码运行到输出
+
+在仓库根目录构建。`KVSPACE_SRC` 指向 KVSpace 源码目录。`make runtimec3` 同时构建解释器库和宿主程序 `bin/kvlang`。
+
+```sh
+make layout runtimec3 KVSPACE_SRC="$KVSPACE_SRC"
+cargo build --manifest-path v9/Cargo.toml
+for name in iops fib nqueens; do
+    python3 benchmark/run.py -k "$name" --no-write
+    python3 benchmark/run.py -k "$name" --no-write --no-publish
+done
+```
+
+第 5 版基准为每个规模创建独立的共享内存 KVSpace。layout 登记计算与宿主内核的源码、签名和编译器，随后读取该规模的 kvlang 程序。v9 从 `/lib` 编译下表列出的函数。`--no-publish` 仍生成机器码，但不写入 KVSpace。在新建的空间中，这一轮全部由解释器执行。
+
+`kvlang run` 从 `/lib/test` 创建虚拟线程。`iops` 可以整段调用编译后的 `_iops`。`fib` 和 `nq` 仍保留递归栈帧，只将辅助函数编译成内核。三个程序均从原始 `test()` 打印结果、纳秒耗时和规模。手动分步执行与断点接续见 [v9 运行数据](../v9/docs/runtime-data.md#编译完整计算函数)。
+
 ## #676 的融合检查
 
 构建 layout 和 v9 后，在仓库根目录运行 `python3 benchmark/run.py --check-fusion`。可用 `-k quicksort` 只检查快速排序。命令为每个规模单独建立临时 KVSpace，先布局完整程序，再从 `/lib` 编译 `FUSION_TARGETS` 列出的函数。检查覆盖 10 个程序、30 组输入和 39 次编译，不计时、不写历史快照。
@@ -8,7 +25,7 @@
 
 第 4 版中，`prime_sieve` 的四份实现都在计时前准备结果空间，在计时段内按顺序保存质数，结束后统一输出。输入规模和打印内容保持不变。其他程序也调整了函数边界，结果与旧版分开比较。
 
-下表按基准名排序。`runtimec3` 已可直接解释 `iops`、`fib` 和 `nq` 的计算函数，覆盖 `while`、条件分支和递归。`nq` 的四个输入依次为 0、0、0 和棋盘宽度对应的低位掩码，例如六皇后使用 63。完整 `test()` 仍需要计时、打印等宿主能力。
+下表按基准名排序。`runtimec3` 已可直接解释 `iops`、`fib` 和 `nq` 的计算函数，覆盖 `while`、条件分支和递归。`nq` 的四个输入依次为 0、0、0 和棋盘宽度对应的低位掩码，例如六皇后使用 63。融合检查只验证指定函数，完整程序另由上面的命令验证。
 
 | 基准 | 可编译的计算 | 融合范围 |
 | --- | --- | --- |
@@ -53,12 +70,8 @@ kvlang 与 Python / Rust / C 的跨语言性能基准。每个 case 是同一算
 规模阶梯冻结、跨版本可比，用于量化 kvlang 解释执行模型（每操作一次 KV 往返）相对原生/脚本语言的
 常数因子，并**跨版本追踪 kvlang 自身的性能演进**。
 
-当前 v0.2.5 的常数因子仍大，但这是**现阶段的现状、不是 kvlang 的固有属性**：后续版本会持续优化、
-逐步逼近 Python 的水平。这套版本化快照的核心用途，正是把每一版的耗时钉在同一规模点上，
-**逐版本量出 kvlang 的加速曲线**——今天与 Python 的差距，是用来被后续版本收窄的基线。
+以下两代历史数据采用不同的执行模型。第 5 版的数据也应单独比较。
 
-> **执行模型分代（跨版本比较的前提）**：`results/` 里的历史行混着**两代执行模型**，而 CSV
-> schema 相同（用户已裁定不加列），所以「同名同列」不等于「可比」：
 > - `v0.3.30` 及更早——**c2 + JIT**（`--kvlang-bin` 默认 `bin/byteseek`，内嵌 `libkvlang_runtimec2`）；
 > - `v0.3.31` 起——**runtimec 解释器**（`--kvlang-bin` 默认 `bin/kvlangrun`，纯解释、无 JIT）。
 >
@@ -75,16 +88,7 @@ kvlang 与 Python / Rust / C 的跨语言性能基准。每个 case 是同一算
 > 同一个 `(cpu, case, input)` 跨这两段**不可直接比较**，耗时差里既有实现进步也有执行模型换代。
 > 分代比较只在段内做；要跨代，须注明两行的版本落在哪一侧。
 
-kvlang 是被测对象，**分别在三个 kvspace 后端上各跑一遍，占三列**；Python/Rust/C 与后端无关，
-作原生/脚本基线各一列。三后端量的是「同一份 kvlang 程序在不同存储介质下每操作往返的真实代价」：
-
-| 列 | 后端 | DSN | 量什么 |
-|----|------|-----|--------|
-| `kvlang_shm` | libkvspace 共享内存 | `shm://<path>` | 纯内存态地板性能（无 I/O） |
-| `kvlang_fs` | kvspace-durable 文件 | `fs://<dir>` | 每 KV 往返落文件系统的代价 |
-| `kvlang_redis` | kvspace-durable redis | `redis://<host:port>` | 每 KV 往返走 TCP 的代价 |
-
-每次采样前对应后端都会清空（shm 删文件 / fs 删目录 / redis flushall），杜绝残留污染。
+当前运行器只使用 `shm://`。`kvlang_fs` 和 `kvlang_redis` 两列用于读取历史快照。Python、Rust、C 各自编译或直接运行同一规模的基线。
 
 > **冻结契约（可比性的前提）**：case 一经纳入，其四语言实现代码与**规模阶梯**即**永久冻结**，
 > 后续任何 kvlang 版本迭代都**不得改动** `cases/**/*.{kv,py,rs,c}` 的逻辑，也不得改动 `run.py`
@@ -129,19 +133,7 @@ kvlang 的性能瓶颈是「PC/帧/局部全落 KV 树、每步一次往返」�
 
 ## 运行
 
-```bash
-python3 benchmark/run.py                 # 全部 case × 三后端，min of 3，追加 results.csv
-python3 benchmark/run.py -k iops         # 只跑名字含 iops 的 case
-python3 benchmark/run.py --repeat 1      # 快跑（单次，不取 min）
-python3 benchmark/run.py --backends shm,fs   # 只跑部分 kvlang 后端
-python3 benchmark/run.py --redis redis://127.0.0.1:6379   # 换 redis 地址
-python3 benchmark/run.py --no-write      # 只打印不落 csv
-python3 benchmark/run.py --show          # 打印 results.csv 历史后退出
-```
-
-依赖：`/usr/bin/kvlang`（可用 `--kvlang-bin` 覆盖）、`python3`、`rustc`、`gcc`；
-`redis` 列还需本机 redis 与 `redis-cli`（不可用时该列留空，其余照常）。
-shm 走临时文件、fs 走临时目录，均每次采样前清空。
+`-k` 按案例名筛选，`--repeat` 指定每个规模的采样次数，默认取三次中的最小值。`--no-write` 只显示结果，`--show` 读取历史快照。`--kvlang-bin` 可以指定其他位置的 `kvlang`。基线依赖 `python3`、`rustc`、`gcc`。
 
 ## 计时约定
 
@@ -150,7 +142,7 @@ kvlang 那份再打印一行 `__bench_input: <规模>`（算法输入，与语�
 runner 用正则取这两行，其余 stdout 为功能输出，用于**校验四语言输出逐字节一致**
 （`valid` 列）——不一致说明某实现逻辑跑偏，该行数据不可信。
 
-- kvlang：`time/now` / `time/sub` / `time/duration/as_nanos`
+- kvlang 使用两次 `time/_now()` 的差值。宿主读取单调时钟，计时区间包含首次装载和调用，布局、编译和打印都在区间外。
 - Python：`time.perf_counter_ns()`
 - Rust：`std::time::Instant`
 - C：`clock_gettime(CLOCK_MONOTONIC)`

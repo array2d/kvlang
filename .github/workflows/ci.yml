@@ -162,7 +162,12 @@ jobs:
           bin/kvlanglayout rwkernel "$store" clang "$RUNNER_TEMP/_abs.c"
           if reason=$(v9/target/debug/v9 check "$store" /lib/absolute 2>&1); then exit 1; fi
           grep -F 'external or effectful call' <<<"$reason"
-          bin/kvlanglayout rwkernel "$store" clang rwkernel/*.c
+          compute=()
+          for source in rwkernel/_*.c; do
+            if [[ "$source" != rwkernel/_println.c ]]; then compute+=("$source"); fi
+          done
+          bin/kvlanglayout rwkernel "$store" clang "${compute[@]}"
+          bin/kvlanglayout rwkernel "$store" clang --host rwkernel/time/_now.c rwkernel/_println.c
           for name in bad_root bad_power; do
             if reason=$(v9/target/debug/v9 check "$store" "/lib/$name" 2>&1); then exit 1; fi
             grep -F 'expected float64, got Integer' <<<"$reason"
@@ -191,6 +196,8 @@ jobs:
           grep -F 'row 11 still computes add' <<<"$reason"
           v9/target/debug/v9 check "$store" /lib/gcd | grep -F 'reuse frame'
           v9/target/debug/v9 compile "$store" /lib/gcd
+          v9/target/debug/v9 compile "$store" /lib/iops --no-publish
+          if echo 'rwfunc invalid_clock() -> () { time/_now(1) }' | bin/kvlanglayout /dev/stdin "$store"; then exit 1; fi
           v9/target/debug/v9 compile "$store" /lib/iops
           v9/target/debug/v9 compile "$store" /lib/increment_counters
           v9/target/debug/v9 compile "$store" /lib/数学/几何/相加
@@ -218,6 +225,17 @@ jobs:
               KVLangRuntime runtime = {.kvspace = kvspaceConnect(argv[1])};
               assert(runtime.kvspace);
               uint64_t identifier;
+              if (argc == 3 && !strcmp(argv[2], "host")) {
+                  assert(createvthread(&runtime, "test", NULL, 0, 0, &identifier) == 0);
+                  assert(runvthread(&runtime, identifier) == KVLANG_HOST);
+                  assert(completehostcall(&runtime, identifier, 0, &(int64_t){0}) == 0);
+                  assert(runvthread(&runtime, identifier) == KVLANG_HOST);
+                  assert(runtime.pages);
+                  assert(unloadrwkernels(&runtime) == 0);
+                  kvspaceClose(runtime.kvspace);
+                  printf("%llu\n", (unsigned long long)identifier);
+                  return 0;
+              }
               if (argc == 2) {
                   uint64_t arguments[] = {(uint64_t)-27, 5};
                   assert(createvthread(&runtime, "distance", arguments, 2, 2, &identifier) == 0);
@@ -412,8 +430,16 @@ jobs:
               kvspaceClose(runtime.kvspace);
           }
           SOURCE
+          pending=$("$RUNNER_TEMP/launchrwkernel" "$store" host)
+          output=$(bin/kvlang resume "$store" "$pending")
+          grep -Fx 'iops a = 2000' <<<"$output"
+          if bin/kvlang resume "$store" "$pending"; then exit 1; fi
           identifier=$("$RUNNER_TEMP/launchrwkernel" "$store")
           "$RUNNER_TEMP/launchrwkernel" "$store" "$identifier"
+          for name in iops fib nqueens; do
+            python3 benchmark/run.py -k "$name" --repeat 1 --no-write
+            python3 benchmark/run.py -k "$name" --repeat 1 --no-write --no-publish
+          done
 
   kvlang-components:
     runs-on: ubuntu-latest

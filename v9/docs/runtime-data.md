@@ -39,7 +39,7 @@
 
 `‥pc`、`‥callpc` 和 `‥returnpc` 都是 `[2]int32`，依次存栈帧编号和指令行号。`‥lib` 指向共享函数定义。子帧读参指向来源键，写参在当前帧暂存，返回时按调用指令写回。局部变量使用变量名作键，实际类型存在值的 `langtype` 属性中。
 
-`createvthread` 创建根帧并返回编号。`stepvthread` 从 KVSpace 读取状态并执行一条指令，返回 0 表示可继续，1 表示根帧已完成，负值表示失败。失败时保留现场并把错误码写入 `‥error`。`readvthreadresults` 读取已完成的根帧结果，`destroyvthread` 删除整个线程子树。`interpretrwfunc` 将这些步骤封装为同步调用，成功和失败都会清理线程。
+`createvthread` 创建根帧并返回编号。`stepvthread` 从 KVSpace 读取状态并执行一条指令，返回 0 表示可继续，1 表示根帧已完成，2 表示等待宿主，负值表示失败。`runvthread` 连续执行至完成、等待宿主或失败，普通函数调用优先使用有效机器码。`stepvthread` 和 `interpretrwfunc` 保持逐条解释，后者没有宿主调度器，遇到宿主请求返回 `-ENOTSUP`。失败时保留现场并把错误码写入 `‥error`。`readvthreadresults` 读取已完成的根帧结果，`destroyvthread` 删除整个线程子树。`interpretrwfunc` 将这些步骤封装为同步调用，成功和失败都会清理线程。
 
 同一线程同一时刻由一个执行器推进。指令完成后可换进程，通过同一 KVSpace 和线程编号继续执行。一次内核调用的临时实参和本机代码映射只在执行进程内使用。单条指令内部的多键写入没有事务保证，不能据此承诺任意时刻崩溃后的恢复。
 
@@ -64,7 +64,10 @@
 每份实现用函数名作文件名。例如 `rwkernel/_sqrt.c` 的首行是 `// def rwkernel _sqrt(float64 #value) -> (float64 #result)`，C 入口是 `double rwkernel_sqrt(double value)`。整数实现使用 `uint64_t` 传递位模式。layout 解析首行，并为同一内核的所有实现核对签名。
 
 ```sh
-bin/kvlanglayout rwkernel "$store" clang rwkernel/*.c
+for source in rwkernel/_*.c; do
+    [ "$source" = rwkernel/_println.c ] || bin/kvlanglayout rwkernel "$store" clang "$source"
+done
+bin/kvlanglayout rwkernel "$store" clang --host rwkernel/time/_now.c rwkernel/_println.c
 ```
 
 v9 的程序输入和编译产物都在 KVSpace 中。C 源码键由完整名称直接加 `.src` 得到，保留库路径。以平方根为例，按键名升序列出。
@@ -137,13 +140,25 @@ int _score(const uint64_t *reads, uint64_t *writes);
 
 ```sh
 store="shm://$(mktemp -d)/library"
-bin/kvlanglayout rwkernel "$store" clang rwkernel/*.c
+for source in rwkernel/_*.c; do
+    [ "$source" = rwkernel/_println.c ] || bin/kvlanglayout rwkernel "$store" clang "$source"
+done
+bin/kvlanglayout rwkernel "$store" clang --host rwkernel/time/_now.c rwkernel/_println.c
 bin/kvlanglayout tutorial/runtimec/06-algo/gcd.kv "$store"
 sed 's/__SCALE__/2000/g' benchmark/cases/iops/iops.kv | bin/kvlanglayout /dev/stdin "$store"
 v9/target/debug/v9 check "$store" /lib/gcd
 v9/target/debug/v9 compile "$store" /lib/gcd
+v9/target/debug/v9 compile "$store" /lib/iops --no-publish
+bin/kvlang run "$store" /lib/test
 v9/target/debug/v9 compile "$store" /lib/iops
+bin/kvlang run "$store" /lib/test
 ```
+
+`v9 compile` 默认把机器码发布到 `/rwkernel/llvm/_iops`。`--no-publish` 完成编译验证，保留已有产物。普通调用优先使用与目标架构、来源时间一致的机器码，缺失或过期时解释当前定义。显式 `_iops` 调用仍要求内核可用。
+
+`kvlang run <连接地址> /lib/test` 接收无读写参数的入口，把虚拟线程编号写到标准错误。`kvlang resume <连接地址> <vid>` 从现有的 `/vthread/<vid>/‥pc` 和栈帧继续。运行中的线程和等待宿主处理的线程都可以接续。已完成或出错的线程不能重新执行。
+
+`--host` 将 `/lib/{名称}/.implementation/c/target` 设为 `host`。解释器在该指令上停下，保留 `‥pc` 并把 `‥status` 写成 `host`。`bin/kvlang` 通过 KVSpace 读取操作数，处理单调时钟或标准输出，完成后才推进指令位置。宿主内核不参与融合。更新宿主 C 源码后要重建 `kvlang` 并重新登记。
 
 ## 本地 C 验收
 

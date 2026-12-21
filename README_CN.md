@@ -457,16 +457,14 @@ python3 error_cases/error_test.py                 # 期望诊断用例
 
 ## Benchmark
 
-`benchmark/` 是跨语言、跨后端性能基准。每个 case 是同一算法的 kvlang / Python / Rust / C
-等价实现；kvlang 分别在三个 kvspace 后端（`shm` / `fs` / `redis`）上各跑一列，原生/脚本版本作基线。
-规模固定以保证长期可比，每次运行只追加到带版本号的 CSV——按同机同 case、以 version
-排序即得性能演进曲线。
+[跨语言基准](benchmark/README.md) 对比 kvlang、Python、Rust 和 C。runtimec3 使用共享内存运行 `iops`、`fib`、`nqueens` 的完整程序。融合检查覆盖十个案例中的指定函数。
 
 十个 case：`binary_search`、`binary_trees`、`fib`、`hash_table`、`iops`、`k_nucleotide`、`matmul`、`nqueens`、`prime_sieve`、`quicksort`。
 
 ```bash
-python3 benchmark/run.py            # 全部 case × 三后端，追加带版本号 CSV
-python3 benchmark/run.py --show     # 打印历史记录
+python3 benchmark/run.py -k iops --no-write
+python3 benchmark/run.py --check-fusion
+python3 benchmark/run.py --show
 ```
 
 case、计时约定、CSV 字段见 [benchmark/README.md](benchmark/README.md)。
