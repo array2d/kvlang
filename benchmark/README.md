@@ -1,5 +1,28 @@
 # kvlang benchmark
 
+## #676 的融合检查
+
+构建 layout 和 v9 后，在仓库根目录运行 `python3 benchmark/run.py --check-fusion`。可用 `-k quicksort` 只检查快速排序。命令为每个规模单独建立临时 KVSpace，先布局完整程序，再从 `/lib` 编译 `FUSION_TARGETS` 列出的函数。检查覆盖 10 个程序、30 组输入和 36 次编译，不计时、不写历史快照。
+
+`test` 包含两次 `time/_now()`，先读开始时间，执行被测代码，再读结束时间并计算差值，最后打印。两次时钟读取可能返回不同值，不能被合并、删除或移过被测代码。当前 v9 遇到时钟调用会拒绝整段编译。实际测量机器码开销时，C 宿主用 `clock_gettime(CLOCK_MONOTONIC, …)` 计时。
+
+第 4 版中，`prime_sieve` 的四份实现都在计时前准备结果空间，在计时段内按顺序保存质数，结束后统一输出。输入规模和打印内容保持不变。其他程序也调整了函数边界，结果与旧版分开比较。
+
+下表按基准名排序。循环、递归和容器访问仍由外层控制。
+
+| 基准 | 可编译的计算 | 融合范围 |
+| --- | --- | --- |
+| `binary_search` | `record_match` | 命中后同时更新命中数和下标之和 |
+| `binary_trees` | `expand_node` | 两个子节点编号、深度和栈位置 |
+| `fib` | `fibonacci_arguments` | 递归前的两个参数 |
+| `hash_table` | `advance_hash`、`record_hit` | 乘法散列和下一个下标，命中后的计数与求和。取模和查表保留在外层 |
+| `iops` | `increment_counters` | 值与循环计数器自增 |
+| `k_nucleotide` | `count_nucleotide` | 读出字符频次后同时更新频次和位置 |
+| `matmul` | `matrix_offsets` | 仅在计时前计算两个初始化下标。浮点乘加尚未编译 |
+| `nqueens` | `finish_placement` | 回溯后清除已选位并累加解数。选中的位必定为 1，减去该位与异或等价 |
+| `prime_sieve` | `advance_candidate` | 完成试除后更新候选数和质数总数 |
+| `quicksort` | `split_partition`、`partition_bounds` | 前者展开后者，单个入口同时给出枢轴位置、两个分区边界和两个栈位置 |
+
 ## #676 的 CPU 调用实验
 
 第 3 版基准把 `iops` 和 `nqueens` 的累加移到局部变量，最终结果只写出一次。`iops` 的两次自增独立为 `increment_counters`。规模和最终结果不变。调用次数和参数访问方式已改变，耗时与此前快照分开看。

@@ -36,6 +36,12 @@ jobs:
           rwfunc score(int64 #value) -> (*int64 #result) {
               value + 1 -> *result
           }
+          rwfunc timed_score(int64 #value) -> (*int64 #result, *int64 #elapsed) {
+              time/_now() -> start:int64
+              score(value) -> *result
+              time/_now() -> finish:int64
+              finish - start -> *elapsed
+          }
           rwfunc full(int64 #value) -> (*int64 #result) {
               _score(value) -> *result
           }
@@ -56,7 +62,11 @@ jobs:
           SOURCE
           bin/kvlanglayout "$RUNNER_TEMP/score.kv" "$store"
           bin/kvlanglayout tutorial/runtimec/01-basics/chinese_ident.kv "$store"
-          sed 's/__SCALE__/6/g' benchmark/cases/nqueens/nqueens.kv | bin/kvlanglayout vet /dev/stdin
+          if reason=$(v9/target/debug/v9 compile "$store" /lib/timed_score 2>&1); then exit 1; fi
+          grep -F 'unsupported rwkernel time/_now' <<<"$reason"
+          python3 benchmark/run.py --check-fusion
+          sed 's/__SCALE__/64/g' benchmark/cases/quicksort/quicksort.kv | bin/kvlanglayout /dev/stdin "$store"
+          v9/target/debug/v9 compile "$store" /lib/split_partition
           sed 's/__SCALE__/2000/g' benchmark/cases/iops/iops.kv | bin/kvlanglayout /dev/stdin "$store"
           v9/target/debug/v9 compile "$store" /lib/increment_counters
           v9/target/debug/v9 compile "$store" /lib/数学/几何/相加
@@ -86,6 +96,10 @@ jobs:
               assert(interpretrwfunc(&runtime, "full", &input, 1, &output, 1) == 0);
               assert(output == input + 1 && runtime.pages);
               assert(loadrwkernel(&runtime, "/rwkernel/llvm/_score") == -EEXIST);
+              uint64_t partition[] = {8, 3}, bounds[5];
+              assert(launchrwkernel(&runtime, "_split_partition", partition, 2, bounds, 5) == 0);
+              assert(bounds[0] == 9 && bounds[1] == 8 && bounds[2] == 10);
+              assert(bounds[3] == 4 && bounds[4] == 5);
               uint64_t counters[2][4] = {{0, 1, 5, 6}};
               for (unsigned round = 0; round < 2000; ++round)
                   assert(launchrwkernelbatch(&runtime, "_increment_counters", counters[round % 2], 2,

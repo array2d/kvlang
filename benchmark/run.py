@@ -66,6 +66,18 @@ SWEEP = {
     "matmul":        [4, 6, 8],
     "k_nucleotide":  [3, 5, 8],
 }
+FUSION_TARGETS = {
+    "binary_search": ("record_match",),
+    "binary_trees": ("expand_node",),
+    "fib": ("fibonacci_arguments",),
+    "hash_table": ("advance_hash", "record_hit"),
+    "iops": ("increment_counters",),
+    "k_nucleotide": ("count_nucleotide",),
+    "matmul": ("matrix_offsets",),
+    "nqueens": ("finish_placement",),
+    "prime_sieve": ("advance_candidate",),
+    "quicksort": ("partition_bounds", "split_partition"),
+}
 SCALE_ENV = "BENCH_SCALE"   # python/rust/c 从此环境变量读规模
 SCALE_TOKEN = "__SCALE__"   # kvlang 源码里的规模占位符
 # case 结构版本：历史 CSV 一律视为 1（不回填）；改 case 结构或计时代码路径必须 +1，
@@ -168,11 +180,29 @@ def kv_reset(label, workdir, redis_dsn):
             "flushall"], timeout=10)
 
 
-def run_kvlang(case_dir, label, args, workdir, scale):
-    # kvlang 无从脚本读环境变量的 builtin，故按规模把源码里的 __SCALE__ 占位替换后落临时文件再跑。
+def benchmark_source(case_dir, scale):
     text = (case_dir / (case_dir.name + ".kv")).read_text()
+    return text.replace(SCALE_TOKEN, str(scale))
+
+
+def check_fusion(cases):
+    layout = KVLANG_ROOT / "bin/kvlanglayout"
+    compiler = KVLANG_ROOT / "v9/target/debug/v9"
+    for case in cases:
+        for scale in SWEEP[case.name]:
+            with tempfile.TemporaryDirectory() as directory:
+                connection = kv_dsn("shm", directory, None)
+                print(f"{case.name} {scale}", flush=True)
+                subprocess.run([layout, "/dev/stdin", connection], check=True,
+                               text=True, input=benchmark_source(case, scale))
+                for function in FUSION_TARGETS[case.name]:
+                    subprocess.run([compiler, "compile", connection, "/lib/" + function],
+                                   check=True)
+
+
+def run_kvlang(case_dir, label, args, workdir, scale):
     src = workdir / (case_dir.name + ".kv")
-    src.write_text(text.replace(SCALE_TOKEN, str(scale)))
+    src.write_text(benchmark_source(case_dir, scale))
     dsn = kv_dsn(label, workdir, args.redis)
 
     def _run():
@@ -338,10 +368,21 @@ def main():
     ap.add_argument("--timeout", type=int, default=300)
     ap.add_argument("--no-write", action="store_true", help="不写快照")
     ap.add_argument("--show", action="store_true", help="汇总历史后退出")
+    ap.add_argument("--check-fusion", action="store_true", help="逐个规模布局并编译候选函数，不计时")
     args = ap.parse_args()
 
     if args.show:
         show_history()
+        return
+
+    cases = sorted(d for d in CASES_DIR.iterdir()
+                   if d.is_dir() and args.filter in d.name)
+    if not cases:
+        print("无匹配 case", file=sys.stderr)
+        sys.exit(1)
+
+    if args.check_fusion:
+        check_fusion(cases)
         return
 
     args.backends = [b for b in args.backends.split(",") if b in KV_BACKENDS]
@@ -354,12 +395,6 @@ def main():
     cpu = cpu_model()
     now = datetime.now(timezone.utc)
     ts = now.strftime("%Y-%m-%dT%H:%M:%SZ")
-    cases = sorted(d for d in CASES_DIR.iterdir()
-                   if d.is_dir() and args.filter in d.name)
-    if not cases:
-        print("无匹配 case", file=sys.stderr)
-        sys.exit(1)
-
     print(f"version={version} commit={commit} cpu=[{cpu}] "
           f"harness_rev={HARNESS_REV}\n"
           f"python={py_ver} rust={rust_ver} gcc={c_ver} opt=[{NATIVE_OPT}] "
