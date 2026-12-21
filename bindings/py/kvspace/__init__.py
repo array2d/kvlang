@@ -74,16 +74,17 @@ _U64P = ctypes.POINTER(ctypes.c_uint64)
 # 单库就是标准实现：没有 adapter、没有 dlopen、没有内部引擎符号可调。
 # 读写模型见 docs：Resolve 给偏移，InProcessAddress 给基址，值就在
 # base+offset 起的那段内存里；写走 Realloc（head 由它写，调用方填 body/attr）。
-KVSPACE_TEXT_LITERAL = 3
+KVSPACE_TEXT_STRICT = 4
 KEY_ARGUMENTS = (ctypes.c_char_p, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_int)
 
 
 def key_arguments(path):
     encoded = path.encode()
-    return encoded, len(encoded), None, KVSPACE_TEXT_LITERAL
+    return encoded, len(encoded), None, KVSPACE_TEXT_STRICT
 
 
 def _bind_all():
+    _bind(_L().kvspaceKeyEncode, [*KEY_ARGUMENTS, ctypes.c_void_p, ctypes.c_uint64, _U64P], ctypes.c_int)
     _bind(_L().kvspaceConnect, [ctypes.c_char_p], ctypes.c_void_p)
     _bind(_L().kvspaceClose, [ctypes.c_void_p], None)
     _bind(_L().kvspaceXvalueInProcessAddress, [ctypes.c_void_p], _U8P)
@@ -244,7 +245,16 @@ def xv_link(target: str, langtype: str = "") -> bytes:
     """Pointer value：body=target key，`*` 前缀进 langtype（"" = 无约束指针）。"""
     if langtype.startswith(("*", "@")):
         raise ValueError("langtype 已带引用前缀：双重前缀说明两处对格式理解不一致")
-    return _build(target.encode(), langtype, prefix="*")
+    path = target.encode()
+    arguments = (path, len(path), None, KVSPACE_TEXT_STRICT)
+    length = ctypes.c_uint64()
+    encode = _L().kvspaceKeyEncode
+    if encode(*arguments, None, 0, ctypes.byref(length)) or not length.value:
+        raise ValueError(target)
+    data = ctypes.create_string_buffer(length.value)
+    if encode(*arguments, data, len(data), ctypes.byref(length)):
+        raise ValueError(target)
+    return _build(data.raw, langtype, prefix="*")
 
 
 def xv_ext(locator: str, langtype: str = "") -> bytes:

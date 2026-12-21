@@ -13,7 +13,7 @@ pub fn init_dirs(kv: &mut Kv) -> Result<(), String> {
     kv.mkindex("/lib/")?;
     kv.mkindex("/vthread/")?;
     if kv.get_one("/vthread/‥nextvid").is_empty() {
-        ffi::new_int64(kv, "/vthread/‥nextvid", 1, "int64")?;
+        ffi::xvalue_to_wire(kv, "/vthread/‥nextvid", "uint64", &1u64.to_le_bytes(), 0, "uint64")?;
     }
     Ok(())
 }
@@ -2224,7 +2224,7 @@ fn integer_literal_text(s: &str) -> bool {
 fn adapted_literal_slot(text: &str, kind: &str) -> Result<Option<(String, Vec<u8>)>, String> {
     if kind.starts_with('*') {
         let path = text.strip_prefix('"').ok_or_else(|| format!("指针值需要双引号: {text}"))?;
-        return Ok(Some((kind.to_owned(), path.as_bytes().to_vec())));
+        return Ok(Some((kind.to_owned(), ffi::binary_path(path)?)));
     }
     if !builtin::is_unsigned_kind(kind) || !integer_literal_text(text) {
         return Ok(None);
@@ -2324,10 +2324,10 @@ fn frame_dirs(kv: &mut Kv, root: &str) -> Vec<String> {
         .list(&format!("{root}/"), false, false)
         .into_iter()
         .filter_map(|n| {
-            let t = n.trim_end_matches('/');
+            let t = n.strip_suffix('/')?.strip_prefix("@uint32:")?;
             t.parse::<u32>()
                 .ok()
-                .map(|k| (k, format!("{root}/{t}")))
+                .map(|k| (k, format!("{root}/@uint32:{t}")))
         })
         .collect();
     v.sort();
@@ -2368,7 +2368,9 @@ fn plain_of(kv: &mut Kv, key: &str) -> String {
     }
     let lt = kv.langtype_of(key);
     let k = kvkind::kind(&d, &lt);
-    if lt.is_empty() || kvkind::is_char_kind(&k) || kvkind::is_ptr(&d, &lt) {
+    if kvkind::is_ptr(&d, &lt) {
+        kvkind::ptr_target(&d)
+    } else if lt.is_empty() || kvkind::is_char_kind(&k) {
         kvkind::value_string(&d)
     } else {
         let s = kvkind::display(&d, &lt);
@@ -2384,7 +2386,7 @@ pub fn printstack(kv: &mut Kv, vid: &str) -> String {
     if vid.is_empty() {
         return "error: printstack requires vid".to_string();
     }
-    let root = format!("/vthread/{vid}");
+    let root = format!("/vthread/@uint64:{vid}");
     let status = plain_of(kv, &format!("{root}/‥status"));
     let pc = pc_of(kv, &format!("{root}/‥pc"));
     let emsg = plain_of(kv, &format!("{root}/‥error"));
@@ -2401,9 +2403,9 @@ pub fn printstack(kv: &mut Kv, vid: &str) -> String {
         Ok((stackid, s0)) => out.push_str(&format!("pc: stackid={stackid} s0={s0}\n")),
         Err(message) => out.push_str(&format!("pc: error: {message}\n")),
     }
-    let current = pc.as_ref().ok().map(|(stack, _)| format!("{root}/{stack}"));
+    let current = pc.as_ref().ok().map(|(stack, _)| format!("{root}/@uint32:{stack}"));
     for f in &frames {
-        let stackid = f.rsplit('/').next().unwrap();
+        let stackid = f.rsplit(':').next().unwrap();
         let lib = plain_of(kv, &format!("{f}/‥lib"));
         out.push_str(&format!("frame {stackid} {lib}\n"));
         for key in ["‥callpc", "‥returnpc"] {

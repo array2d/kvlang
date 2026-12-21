@@ -39,13 +39,13 @@ static int load_json(void *space, const char *key, KVLangSlot value, struct json
     status = member_key(path, key, "%s", "");
     uint64_t length;
     if (!status)
-        status = kvspaceList(space, path, strlen(path), NULL, KVSPACE_TEXT_LITERAL, NULL, 0, &length, NULL, NULL);
+        status = kvspaceList(space, path, strlen(path), NULL, KVSPACE_TEXT_STRICT, NULL, 0, &length, NULL, NULL);
     if (status)
         return status;
     char *names = malloc(length + 1);
     if (!names)
         return -ENOMEM;
-    status = kvspaceList(space, path, strlen(path), NULL, KVSPACE_TEXT_LITERAL, names, length, &length, NULL, NULL);
+    status = kvspaceList(space, path, strlen(path), NULL, KVSPACE_TEXT_STRICT, names, length, &length, NULL, NULL);
     *out = array ? json_object_new_array() : json_object_new_object();
     for (char *name = names; !status && name < names + length; name += strlen(name) + 1) {
         if (!*name || strchr(name, '/'))

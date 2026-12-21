@@ -1,4 +1,4 @@
-const KVSPACE_TEXT_LITERAL: i32 = 3;
+const KVSPACE_TEXT_STRICT: i32 = 4;
 use std::ffi::CString;
 use std::os::raw::c_char;
 use std::ptr;
@@ -6,6 +6,8 @@ use std::ptr;
 mod ffi {
     use super::*;
     extern "C" {
+        pub fn kvspaceKeyEncode(key: *const u8, length: u64, anchor: *const std::ffi::c_void, format: i32,
+                                data: *mut u8, capacity: u64, used: *mut u64) -> i32;
         pub fn kvspaceConnect(dsn: *const c_char) -> *mut std::ffi::c_void;
         pub fn kvspaceClose(h: *mut std::ffi::c_void);
         pub fn kvspaceXvalueInProcessAddress(h: *mut std::ffi::c_void) -> *mut u8;
@@ -96,7 +98,16 @@ pub mod xvalue {
         wire(&[], None)
     }
     pub fn link(target: &str) -> Vec<u8> {
-        wire(target.as_bytes(), Some(b'*'))
+        let encode = |data, capacity, used: &mut u64| unsafe {
+            super::ffi::kvspaceKeyEncode(target.as_ptr(), target.len() as u64, std::ptr::null(),
+                                         super::KVSPACE_TEXT_STRICT, data, capacity, used)
+        };
+        let mut size = 0;
+        assert_eq!(encode(std::ptr::null_mut(), 0, &mut size), 0);
+        assert!(size > 0);
+        let mut bytes = vec![0; size as usize];
+        assert_eq!(encode(bytes.as_mut_ptr(), size, &mut size), 0);
+        wire(&bytes, Some(b'*'))
     }
     pub fn ext(locator: &str) -> Vec<u8> {
         wire(locator.as_bytes(), Some(b'@'))
@@ -178,7 +189,7 @@ impl KVSpace {
         let ckey = CString::new(key).ok()?;
         let mut off: u64 = 0;
         let rc = unsafe {
-            ffi::kvspaceResolveOffset(self.ptr, ckey.as_ptr(), ckey.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_LITERAL, &mut off)
+            ffi::kvspaceResolveOffset(self.ptr, ckey.as_ptr(), ckey.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_STRICT, &mut off)
         };
         if rc != KVSPACE_OK {
             return None;
@@ -207,7 +218,7 @@ impl KVSpace {
         let rc = unsafe {
             ffi::kvspaceRealloc(
                 self.ptr,
-                ckey.as_ptr(), ckey.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_LITERAL,
+                ckey.as_ptr(), ckey.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_STRICT,
                 body_len as u64,
                 attr_len as u64,
                 &mut off,
@@ -226,7 +237,7 @@ impl KVSpace {
 
     pub fn delete(&self, key: &str) -> Result<(), String> {
         let ckey = CString::new(key).map_err(|e| e.to_string())?;
-        let rc = unsafe { ffi::kvspaceFree(self.ptr, ckey.as_ptr(), ckey.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_LITERAL) };
+        let rc = unsafe { ffi::kvspaceFree(self.ptr, ckey.as_ptr(), ckey.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_STRICT) };
         if rc == KVSPACE_OK || rc == KVSPACE_MISSING {
             Ok(())
         } else {
@@ -236,14 +247,14 @@ impl KVSpace {
 
     pub fn deltree(&self, prefix: &str) -> Result<(), String> {
         let cp = CString::new(prefix).map_err(|e| e.to_string())?;
-        let rc = unsafe { ffi::kvspaceDeleteTree(self.ptr, cp.as_ptr(), cp.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_LITERAL) };
+        let rc = unsafe { ffi::kvspaceDeleteTree(self.ptr, cp.as_ptr(), cp.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_STRICT) };
         if rc == KVSPACE_OK { Ok(()) } else { Err(std::io::Error::from_raw_os_error(-rc).to_string()) }
     }
 
     pub fn cp(&self, src: &str, dst: &str) -> Result<(), String> {
         let (s, d) = (CString::new(src).unwrap(), CString::new(dst).unwrap());
         let rc = unsafe {
-            ffi::kvspaceCopy(self.ptr, s.as_ptr(), s.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_LITERAL, d.as_ptr(), d.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_LITERAL)
+            ffi::kvspaceCopy(self.ptr, s.as_ptr(), s.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_STRICT, d.as_ptr(), d.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_STRICT)
         };
         if rc == KVSPACE_OK { Ok(()) } else { Err(std::io::Error::from_raw_os_error(-rc).to_string()) }
     }
@@ -251,7 +262,7 @@ impl KVSpace {
     pub fn cpdir(&self, src: &str, dst: &str) -> Result<(), String> {
         let (s, d) = (CString::new(src).unwrap(), CString::new(dst).unwrap());
         let rc = unsafe {
-            ffi::kvspaceCopyTree(self.ptr, s.as_ptr(), s.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_LITERAL, d.as_ptr(), d.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_LITERAL)
+            ffi::kvspaceCopyTree(self.ptr, s.as_ptr(), s.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_STRICT, d.as_ptr(), d.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_STRICT)
         };
         if rc == KVSPACE_OK { Ok(()) } else { Err(std::io::Error::from_raw_os_error(-rc).to_string()) }
     }
@@ -259,7 +270,7 @@ impl KVSpace {
     pub fn mkindex(&self, path: &str, capacity: u32) -> Result<(), String> {
         let _ = capacity;
         let cp = CString::new(path).map_err(|e| e.to_string())?;
-        let rc = unsafe { ffi::kvspaceMakeIndex(self.ptr, cp.as_ptr(), cp.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_LITERAL) };
+        let rc = unsafe { ffi::kvspaceMakeIndex(self.ptr, cp.as_ptr(), cp.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_STRICT) };
         if rc == KVSPACE_OK { Ok(()) } else { Err(std::io::Error::from_raw_os_error(-rc).to_string()) }
     }
 
@@ -271,7 +282,7 @@ impl KVSpace {
         let mut n: i64 = 0;
         let mut m: u64 = 0;
         let rc = unsafe {
-            ffi::kvspaceListLength(self.ptr, cp.as_ptr(), cp.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_LITERAL, &mut n, &mut m)
+            ffi::kvspaceListLength(self.ptr, cp.as_ptr(), cp.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_STRICT, &mut n, &mut m)
         };
         if rc != KVSPACE_OK || n <= 0 {
             return vec![];
@@ -285,7 +296,7 @@ impl KVSpace {
         let rc = unsafe {
             ffi::kvspaceList(
                 self.ptr,
-                cp.as_ptr(), cp.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_LITERAL,
+                cp.as_ptr(), cp.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_STRICT,
                 buf.as_mut_ptr() as *mut c_char,
                 cap,
                 &mut len,

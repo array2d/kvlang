@@ -99,7 +99,7 @@ def main():
           (REF_INLINE, "héllo".encode(), "char/utf8"))
     check("index", c_peek(xv_index()), (REF_INLINE, b"", ""))
     # 引用性由构造器补的前缀表达：NewPtr -> `*int64`，NewExt -> 裸 `@`。
-    check("link", c_peek(xv_link("/t/x", "int64")), (REF_PTR, b"/t/x", "*int64"))
+    check("link", c_peek(xv_link("/t/x", "int64")), (REF_PTR, b"\x91t\x11x", "*int64"))
     check("ext", c_peek(xv_ext("s3://b/k")), (REF_EXT, b"s3://b/k", "@"))
 
     print("-- C constructor -> wrapper read --")
@@ -109,7 +109,7 @@ def main():
     v = c_new(REF_INLINE, "héllo".encode(), "char/utf8")
     check("str", _xv_from_wire(v), (REF_INLINE, "héllo".encode()))
     check("str.langtype", xv_langtype(v), "char/utf8")
-    check("ptr", _xv_from_wire(c_new(REF_PTR, b"/t/x")), (REF_PTR, b"/t/x"))
+    check("ptr", _xv_from_wire(c_new(REF_PTR, b"\x91t\x11x")), (REF_PTR, b"\x91t\x11x"))
     check("ext", _xv_from_wire(c_new(REF_EXT, b"s3://b/k")), (REF_EXT, b"s3://b/k"))
     check("none", _xv_from_wire(c_new(REF_INLINE, b"")), (REF_INLINE, b""))
     check("garbage", _xv_from_wire(b"\x00\x01\x02\x03"), (REF_INLINE, b""))

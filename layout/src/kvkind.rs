@@ -86,7 +86,7 @@ pub fn body<'a>(data: &'a [u8]) -> &'a [u8] {
 }
 
 pub fn ptr_target(data: &[u8]) -> String {
-    String::from_utf8_lossy(body(data)).into_owned()
+    ffi::pointer_text(body(data))
 }
 
 pub fn value_string(data: &[u8]) -> String {
@@ -103,7 +103,7 @@ pub fn display(data: &[u8], lt: &str) -> String {
     }
     let b = body(data);
     if ffi::langtype_is_pointer(lt) {
-        return format!("→{}:{}", String::from_utf8_lossy(b), k);
+        return format!("→{}:{}", ptr_target(data), k);
     }
     format!("{}:{}", k, plain_value(&k, b))
 }

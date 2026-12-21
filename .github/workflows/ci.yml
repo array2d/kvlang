@@ -248,9 +248,9 @@ jobs:
           }
           static void check_partition(KVLangRuntime *runtime, uint64_t identifier, const char *name) {
               char path[128];
-              snprintf(path, sizeof path, "/vthread/%llu/1/arr", (unsigned long long)identifier);
+              snprintf(path, sizeof path, "/vthread/@uint64:%llu/@uint32:1/arr", (unsigned long long)identifier);
               uint64_t before, after;
-              assert(kvspaceResolveOffset(runtime->kvspace, path, strlen(path), NULL, KVSPACE_TEXT_LITERAL, &before) == 0);
+              assert(kvspaceResolveOffset(runtime->kvspace, path, strlen(path), NULL, KVSPACE_TEXT_STRICT, &before) == 0);
               const uint8_t *wire = kvspaceXvalueInProcessAddress(runtime->kvspace) + before;
               size_t bytes = ((const kvspaceXvalueHead *)wire)->bodylen;
               size_t count = bytes / sizeof(int64_t);
@@ -260,7 +260,7 @@ jobs:
               qsort(expected, count, sizeof(int64_t), compare_integer);
               complete_clock(runtime, identifier);
               assert(runvthread(runtime, identifier) == KVLANG_HOST && runtime->pages);
-              assert(kvspaceResolveOffset(runtime->kvspace, path, strlen(path), NULL, KVSPACE_TEXT_LITERAL, &after) == 0 && before == after);
+              assert(kvspaceResolveOffset(runtime->kvspace, path, strlen(path), NULL, KVSPACE_TEXT_STRICT, &after) == 0 && before == after);
               const uint8_t *body = kvspaceXvalueInProcessAddress(runtime->kvspace) + after + KVSPACE_XVALUE_HEAD_LEN;
               assert(!memcmp(expected, body, bytes));
               uint64_t bounds[] = {count, 0}, outputs[] = {(uintptr_t)body, 17, 42};
@@ -305,8 +305,11 @@ jobs:
                   return 0;
               }
               if (argc == 2) {
+                  uint64_t first = UINT64_C(4294967343);
+                  assert(kvlangXvalueNewT(runtime.kvspace, "/vthread/‥nextvid", (const uint8_t *)&first, sizeof first, "uint64"));
                   uint64_t arguments[] = {(uint64_t)-27, 5};
                   assert(createvthread(&runtime, "distance", arguments, 2, 2, &identifier) == 0);
+                  assert(identifier == first);
                   assert(stepvthread(&runtime, identifier) == 0);
                   assert(stepvthread(&runtime, identifier) == 0);
                   kvspaceClose(runtime.kvspace);
@@ -322,10 +325,10 @@ jobs:
               assert(strstr(stack, "[0,-1] = int64:-27") && strstr(stack, "[0,1] = int64:27"));
               assert(stepvthread(&runtime, identifier) == 0);
               uint64_t offset;
-              snprintf(path, sizeof path, "/vthread/%s/2/‥lib", argv[2]);
-              assert(kvspaceResolveOffset(runtime.kvspace, path, strlen(path), NULL, KVSPACE_TEXT_LITERAL, &offset) == -ENOENT);
-              snprintf(path, sizeof path, "/vthread/%s/1/a", argv[2]);
-              assert(kvspaceResolveOffset(runtime.kvspace, path, strlen(path), NULL, KVSPACE_TEXT_LITERAL, &offset) == 0);
+              snprintf(path, sizeof path, "/vthread/@uint64:%s/@uint32:2/‥lib", argv[2]);
+              assert(kvspaceResolveOffset(runtime.kvspace, path, strlen(path), NULL, KVSPACE_TEXT_STRICT, &offset) == -ENOENT);
+              snprintf(path, sizeof path, "/vthread/@uint64:%s/@uint32:1/a", argv[2]);
+              assert(kvspaceResolveOffset(runtime.kvspace, path, strlen(path), NULL, KVSPACE_TEXT_STRICT, &offset) == 0);
               int progress;
               do { progress = stepvthread(&runtime, identifier); } while (progress == 0);
               assert(progress == 1);
@@ -333,14 +336,14 @@ jobs:
               assert(readvthreadresults(&runtime, identifier, resumed, 2) == 0);
               assert(resumed[0] == 5 && resumed[1] == 27);
               assert(destroyvthread(&runtime, identifier) == 0);
-              assert(kvspaceResolveOffset(runtime.kvspace, path, strlen(path), NULL, KVSPACE_TEXT_LITERAL, &offset) == -ENOENT);
+              assert(kvspaceResolveOffset(runtime.kvspace, path, strlen(path), NULL, KVSPACE_TEXT_STRICT, &offset) == -ENOENT);
               uint64_t countdown[] = {3, 4}, division[] = {1, 0};
               uint64_t failed;
               assert(createvthread(&runtime, "countdown", countdown, 2, 1, &identifier) == 0);
               assert(createvthread(&runtime, "quotient", division, 2, 1, &failed) == 0 && failed != identifier);
               assert(stepvthread(&runtime, failed) == -EDOM);
-              snprintf(path, sizeof path, "/vthread/%llu/‥error", (unsigned long long)failed);
-              assert(kvspaceResolveOffset(runtime.kvspace, path, strlen(path), NULL, KVSPACE_TEXT_LITERAL, &offset) == 0);
+              snprintf(path, sizeof path, "/vthread/@uint64:%llu/‥error", (unsigned long long)failed);
+              assert(kvspaceResolveOffset(runtime.kvspace, path, strlen(path), NULL, KVSPACE_TEXT_STRICT, &offset) == 0);
               assert(destroyvthread(&runtime, failed) == 0);
               for (int index = 0; index < 6; ++index)
                   assert(stepvthread(&runtime, identifier) == 0);

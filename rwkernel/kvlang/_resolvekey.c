@@ -13,5 +13,5 @@ static int rwkernel_kvlang_resolvekey(const RWKernelCall *call) {
     int length = snprintf(key, sizeof key, pattern, call->source, index);
     if (length < 0 || length >= (int)sizeof key)
         return -ENAMETOOLONG;
-    return slot_put(call, pointer, key, length);
+    return kvlangXvalueNewPtr(call->space, call->destination, (const uint8_t *)key, length, pointer + 1) ? 0 : -ENOMEM;
 }

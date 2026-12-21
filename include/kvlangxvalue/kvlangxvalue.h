@@ -1007,7 +1007,7 @@ static uint8_t *allocate_at(void *handle, const char *key, const kvspace_anchor_
     if (!handle || !key)
         return NULL;
     uint64_t offset = 0;
-    const int status = kvspaceRealloc(handle, key, strlen(key), anchor, KVSPACE_TEXT_LITERAL, body_len, attr_len, &offset);
+    const int status = kvspaceRealloc(handle, key, strlen(key), anchor, KVSPACE_TEXT_STRICT, body_len, attr_len, &offset);
     if (status != KVSPACE_OK)
         return NULL;
     uint8_t *base = kvspaceXvalueInProcessAddress(handle);
@@ -1186,7 +1186,14 @@ uint8_t *kvlangXvalueNewPtr(void *handle, const char *key,
     if (text)
         memcpy(want + 1, langtype, text);
     want[text + 1] = '\0';
-    uint8_t *wire = kvlangXvalueNewT(handle, key, path, path_len, want);
+    uint64_t length = 0;
+    uint8_t *wire = NULL;
+    if (!kvspaceKeyEncode(path, path_len, NULL, KVSPACE_TEXT_STRICT, NULL, 0, &length) && length) {
+        wire = kvlangXvalueHeadReserve(handle, key, length, want);
+        if (wire && kvspaceKeyEncode(path, path_len, NULL, KVSPACE_TEXT_STRICT,
+                                     wire + KVSPACE_XVALUE_HEAD_LEN, length, &length))
+            wire = NULL;
+    }
     free(want);
     return wire;
 }

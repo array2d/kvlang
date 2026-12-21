@@ -100,7 +100,7 @@ fn wrapper_reads_c_peeks() {
     c.eq(
         "link",
         c_peek(&xvalue::link("/t/x")),
-        (xvalue::REF_PTR, b"/t/x".to_vec(), "*".to_string()),
+        (xvalue::REF_PTR, b"\x91t\x11x".to_vec(), "*".to_string()),
     );
     c.eq(
         "ext",
@@ -121,8 +121,8 @@ fn c_new_wrapper_reads() {
         xvalue::from_wire(&enc),
         (xvalue::REF_INLINE, "héllo".as_bytes()),
     );
-    let enc = c_new(xvalue::REF_PTR, b"/t/x", "int64");
-    c.eq("ptr", xvalue::from_wire(&enc), (xvalue::REF_PTR, &b"/t/x"[..]));
+    let enc = c_new(xvalue::REF_PTR, b"\x91t\x11x", "int64");
+    c.eq("ptr", xvalue::from_wire(&enc), (xvalue::REF_PTR, &b"\x91t\x11x"[..]));
     let enc = c_new(xvalue::REF_EXT, b"s3://b/k", "");
     c.eq(
         "ext",

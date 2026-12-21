@@ -75,7 +75,8 @@ lib setup {
     compile(&mut kv, source).unwrap();
     for key in ["/lib/init/.text/[1,-1]", "/lib/setup/init/.text/[1,-1]"] {
         assert_eq!(kv.langtype_of(key), "*int64");
-        assert_eq!(kvkind::body(&kv.get_one(key)), b"/data/x");
+        assert_eq!(kvkind::ptr_target(&kv.get_one(key)), "/data/x");
+        assert_ne!(kvkind::body(&kv.get_one(key)), b"/data/x");
     }
     assert_eq!(kv.langtype_of("/lib/init/.text/[2,-1]"), "rwkernel");
     assert_eq!(slot_text(&mut kv, "/lib/init/.text/[2,-1]"), "/data/x");

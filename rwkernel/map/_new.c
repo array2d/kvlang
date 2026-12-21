@@ -8,9 +8,9 @@ static int rwkernel_map_new(const RWKernelCall *call) {
     char directory[4096];
     if (snprintf(directory, sizeof directory, "%s/", call->destination) >= (int)sizeof directory)
         return -ENAMETOOLONG;
-    int status = kvspaceDeleteTree(call->space, directory, strlen(directory), NULL, KVSPACE_TEXT_LITERAL);
+    int status = kvspaceDeleteTree(call->space, directory, strlen(directory), NULL, KVSPACE_TEXT_STRICT);
     if (status && status != -ENOENT)
         return status;
-    status = kvspaceMakeIndex(call->space, directory, strlen(directory), NULL, KVSPACE_TEXT_LITERAL);
+    status = kvspaceMakeIndex(call->space, directory, strlen(directory), NULL, KVSPACE_TEXT_STRICT);
     return status ? status : slot_put(call, call->type, NULL, 0);
 }
