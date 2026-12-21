@@ -140,25 +140,16 @@ rwfunc test() -> () {
 
 ## 调用名解析（全路径唯一）
 
-函数调用名必须给出**被调函数的完整 key**，合法形态只有两种，二者指向同一个 key：
-
-1. **key 去掉 `/lib`**：`helper`（全局）、`string/eq`、`aaa/bbb/math/sum`；
-2. **绝对 key**：`/lib/helper`、`/lib/string/eq`、`/lib/aaa/bbb/math/sum`。
+调用名取被调函数的完整键，去掉 `/lib/` 前缀。源码与 `.text` 指令槽使用同一个调用名。
+例如 `/lib/a/add` 的调用名为 `a/add`，编译后调用 `a/_add`。根级 `_add` 表示内建加法。
+同一个包内也必须写全包名。裸名只指向根级定义。以 `/` 开头的调用名由 layout 拒绝。
 
 ```kv
-helper(x) -> y:int64              // 全局：key /lib/helper（x 已在别处声明）
-/lib/helper(x) -> y2:int64        // 同上，绝对 key
-string/eq(a, b) -> r:bool         // 包内：key /lib/string/eq（a、b 已声明）
-/lib/string/eq(a, b) -> r2:bool   // 同上，绝对 key
+helper(x) -> y:int64
+a/add(x, y) -> r:int64
+a/_add(x, y) -> s:int64
 ```
 
-- 包内函数（含同一包内调用同包函数）必须写 `包名/name` 或 `/lib/包名/name`；
-  裸 `name` 不合法。
-- 不存在任何回退：不得因为「当前包里有同名函数」就把裸名解析过去。
-- 调用名不等于被调函数的完整 key（例如在 `lib string` 内裸写 `eq(...)`、而目标是
-  `string/eq`；或在 `lib aaa/bbb/math` 内裸写 `sum(...)`）→ **layout 阶段报错**，
-  不生成可执行指令。错误信息统一：
-  「未给出被调函数的完整路径（写 `包名/函数名` 或 `/lib/包名/函数名`）」。
 - 语义算子（源码符号如 `==`，落库为 opcode 名 `eq`）属于算子/opcode，**不是函数
   调用**；本条不改变算子派发，同包 `rwfunc eq` 不得抢走 `==`。
 - 本条只约束函数调用位置；帧内局部变量仍是裸名，不参与 `/lib` 解析。

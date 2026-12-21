@@ -52,23 +52,13 @@ fn global_bare_call_is_accepted() {
 }
 
 #[test]
-fn absolute_lib_path_is_accepted() {
-    let (_store, mut kv) = fresh_kv("abs");
-    compile(
-        &mut kv,
-        "lib p {\n    rwfunc helper_int(*int64 #x) -> (*int64 #r) { *x -> *r }\n    rwfunc caller() -> (*int64 #r) { /lib/p/helper_int(1) -> *r }\n}\n",
-    )
-    .unwrap();
-}
-
-#[test]
-fn absolute_global_path_is_accepted() {
-    let (_store, mut kv) = fresh_kv("absg");
-    compile(
-        &mut kv,
-        "rwfunc helper_int(*int64 #x) -> (*int64 #r) { *x -> *r }\nrwfunc caller() -> (*int64 #r) { /lib/helper_int(1) -> *r }\n",
-    )
-    .unwrap();
+fn calls_use_names_without_the_storage_prefix() {
+    let (_store, mut library) = fresh_kv("absolute");
+    for name in ["/lib/p/helper", "/lib/helper", "/lib/p/_helper", "/lib/_helper"] {
+        let source = format!("rwfunc caller() -> () {{ {name}() }}\n");
+        assert!(kvlanglayout::vet(&source).unwrap_err().contains("去掉 /lib/"));
+        assert!(compile(&mut library, &source).unwrap_err().contains("去掉 /lib/"));
+    }
 }
 
 #[test]

@@ -275,7 +275,10 @@ fn resolve_source_instruction_names(
         *expression = ast::call(ast::DEREF_OP, vec![position]);
         return Ok(());
     }
-    let name = expression.op.strip_prefix("/lib/").unwrap_or(&expression.op);
+    let name = expression.op.as_str();
+    if name.starts_with('/') && expression.call_kind != ast::CallKind::Syntax {
+        return Err(format!("调用名 {name} 必须写成去掉 /lib/ 前缀的完整路径"));
+    }
     match expression.call_kind {
         ast::CallKind::Syntax => {}
         ast::CallKind::Rwkernel => {
@@ -1946,8 +1949,7 @@ fn write_linear_inst(
     };
     let (operation, mut reads) = s.flat();
     let opcode = match expression.call_kind {
-        ast::CallKind::Rwfunc => operation,
-        ast::CallKind::Rwkernel => expression.call_name(),
+        ast::CallKind::Rwfunc | ast::CallKind::Rwkernel => expression.call_name(),
         ast::CallKind::Syntax => symbol::rwkernel_instruction_prefixed_name(
             &symbol::semantic_rwkernel_name(&operation),
         ),
@@ -2049,7 +2051,7 @@ fn resolve_label(labels: &HashMap<String, i32>, name: &str, opcode: &str) -> Res
 }
 
 fn undefined_call(op: &str) -> String {
-    format!("未定义函数 {op}：未给出被调函数的完整路径（写 `包名/函数名` 或 `/lib/包名/函数名`）")
+    format!("未定义函数 {op}：未给出被调函数的完整路径（写 `包名/函数名`）")
 }
 
 fn integer_literal_text(s: &str) -> bool {
@@ -2440,18 +2442,6 @@ mod tests {
             kvkind::kind(
                 &kv.get_one("/lib/later/.text/[1,0]"),
                 &kv.langtype_of("/lib/later/.text/[1,0]")
-            ),
-            "rwfunc"
-        );
-        compile(
-            &mut kv,
-            "rwfunc absolute() -> () {\ny:int64 = /lib/callee(1)\n}\n",
-        )
-        .unwrap();
-        assert_eq!(
-            kvkind::kind(
-                &kv.get_one("/lib/absolute/.text/[1,0]"),
-                &kv.langtype_of("/lib/absolute/.text/[1,0]")
             ),
             "rwfunc"
         );

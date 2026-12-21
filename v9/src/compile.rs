@@ -95,7 +95,7 @@ fn inline(
             ("rwkernel", "_add", 2, 1) => "add",
             ("rwkernel", "_sub", 2, 1) => "sub",
             ("rwkernel", "_mul", 2, 1) => "mul",
-            ("rwfunc", name, _, _) if name.starts_with("/lib/") => "call",
+            ("rwfunc", name, _, _) if !name.starts_with('/') => "call",
             _ => {
                 return Err(format!(
                     "{location}: unsupported {kind} {target} ({reads} -> {writes})"
@@ -123,12 +123,13 @@ fn inline(
             "copy" => inputs,
             "call" => {
                 let outputs = usize::from(writes);
-                if signature(library, target)? != (inputs.len(), outputs) {
+                let target = format!("/lib/{target}");
+                if signature(library, &target)? != (inputs.len(), outputs) {
                     return Err(format!(
                         "{location}: read/write count mismatch for {target}"
                     ));
                 }
-                inline(library, target, inputs, outputs, callers, instructions)
+                inline(library, &target, inputs, outputs, callers, instructions)
                     .map_err(|reason| format!("{location} -> {reason}"))?
             }
             _ => {
@@ -182,6 +183,10 @@ pub fn lower(library: &Library, function: &str) -> Result<Kernel, String> {
     {
         return Err(format!("{function}: expected a rwfunc basename"));
     }
+    let name = format!("{package}_{basename}");
+    if matches!(name.as_str(), "_add" | "_sub" | "_mul" | "_copy" | "_return") {
+        return Err(format!("{function}: {name} belongs to the root builtins"));
+    }
     let (inputs, outputs) = signature(library, function)?;
     let mut instructions = Vec::new();
     let results = inline(
@@ -193,7 +198,7 @@ pub fn lower(library: &Library, function: &str) -> Result<Kernel, String> {
         &mut instructions,
     )?;
     Ok(Kernel {
-        name: format!("{package}_{basename}"),
+        name,
         inputs,
         instructions,
         results,

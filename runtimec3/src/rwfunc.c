@@ -45,7 +45,7 @@ static bool equals(Slice slice, const char *text) {
 
 static int slot(const Frame *frame, const char *section, unsigned row, int column, Slot *out) {
     char key[4096];
-    int length = snprintf(key, sizeof key, "%s/%s/[%u,%d]", frame->function, section, row, column);
+    int length = snprintf(key, sizeof key, "/lib/%s/%s/[%u,%d]", frame->function, section, row, column);
     if (length < 0 || (size_t)length >= sizeof key)
         return -ENAMETOOLONG;
     void *space = frame->runtime->kvspace;
@@ -208,7 +208,7 @@ static int instruction(Frame *frame, unsigned row, const char *name, bool functi
 }
 
 static int interpret(Frame *frame) {
-    if (strncmp(frame->function, "/lib/", 5))
+    if (!*frame->function || *frame->function == '/')
         return -EINVAL;
     for (const Frame *caller = frame->caller; caller; caller = caller->caller)
         if (!strcmp(caller->function, frame->function))

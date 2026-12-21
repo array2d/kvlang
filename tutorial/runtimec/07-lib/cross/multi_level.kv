@@ -1,4 +1,4 @@
-// 多级包名调用：全路径 /lib/aaa/bbb/math/sum() 与短形式 aaa/bbb/math/sum() 等价
+// 多级包名调用：全路径 aaa/bbb/math/sum() 与 aaa/bbb/math/double()
 // 期望输出:
 //   7
 //   7
@@ -10,12 +10,12 @@ lib aaa/bbb/math {
     }
 }
 rwfunc test() -> () {
-    /lib/aaa/bbb/math/sum(3, 4) -> s:int64
+    aaa/bbb/math/sum(3, 4) -> s:int64
     _println(s)
 
     aaa/bbb/math/sum(3, 4) -> t:int64
     _println(t)
 
-    /lib/aaa/bbb/math/double(15) -> d:int64
+    aaa/bbb/math/double(15) -> d:int64
     _println(d)
 }

@@ -113,6 +113,11 @@ fn plane(kv: &mut Kv, fn_: &str) -> BTreeMap<i32, Inst> {
             writes: Vec::new(),
         });
         if col == 0 {
+            if row > 0 {
+                let kind = kv.langtype_of(&format!("{prefix}[{row},0]"));
+                let kernel = text.rsplit('/').next().unwrap().starts_with('_');
+                assert_eq!(kind, if kernel { "rwkernel" } else { "rwfunc" });
+            }
             e.op = text;
         } else if col < 0 {
             let i = ((-col) as usize).saturating_sub(1);
@@ -237,7 +242,7 @@ fn assert_no_scope_opcode(p: &BTreeMap<i32, Inst>, fn_: &str) {
         }
         assert_ne!(inst.op, "_scope", "{fn_} [{n}] still has scope opcode");
         assert!(
-            inst.op.starts_with("/lib/") || inst.op.rsplit('/').next().unwrap().starts_with('_'),
+            !inst.op.is_empty() && !inst.op.starts_with('/'),
             "{fn_} [{n}] unexpected instruction name: {}",
             inst.op
         );

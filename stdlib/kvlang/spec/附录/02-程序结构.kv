@@ -3,7 +3,7 @@ lib kvlang/spec/附录/程序结构 {
 	r##"# 程序结构
 
 ```
-              (* 无 import——lib 树即全局命名空间，跨 lib 调用走全路径 /lib/{pkg}/{func}() *)
+              (* 无 import——lib 树即全局命名空间，跨 lib 调用走全路径 {pkg}/{func}() *)
 
 file         = { lib_block | rwfunc_decl | instruction }
 

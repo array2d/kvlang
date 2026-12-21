@@ -56,10 +56,10 @@ fn instruction_and_function_names_have_distinct_prefixes() {
     assert_eq!(kv.langtype_of("/lib/storage/_read"), "def rwkernel");
     compile(&mut kv, "rwfunc reader() -> () {\nstorage/read()\n}\n").unwrap();
     assert_eq!(kv.langtype_of("/lib/reader/.text/[1,0]"), "rwfunc");
-    assert_eq!(sig(&kv.get_one("/lib/reader/.text/[1,0]")), "/lib/storage/read");
+    assert_eq!(sig(&kv.get_one("/lib/reader/.text/[1,0]")), "storage/read");
     compile(
         &mut kv,
-        "rwfunc new() -> () {\n/lib/storage/_read()\nopen()\n_println(1)\n}\n",
+        "rwfunc new() -> () {\nstorage/_read()\nopen()\n_println(1)\n}\n",
     )
     .unwrap();
     let error = compile(&mut kv, "rwfunc old_output() -> () {\nprintln(1)\n}\n").unwrap_err();
@@ -87,10 +87,10 @@ fn kernel_names_are_independent_of_declarations_and_function_names() {
     let (_store, mut library) = fresh_kv();
     compile(
         &mut library,
-        "rwfunc add() -> () {\nreturn\n}\nrwfunc probe() -> () {\nadd()\n_add(1, 2) -> n:int64\n_foo()\nvendor/_future()\n/lib/vendor/_other()\n_println(n)\n_print(n)\n_cerr(n)\n}\n",
+        "rwfunc add() -> () {\nreturn\n}\nrwfunc probe() -> () {\nadd()\n_add(1, 2) -> n:int64\n_foo()\nvendor/_future()\nvendor/_other()\n_println(n)\n_print(n)\n_cerr(n)\n}\n",
     ).unwrap();
     for (index, name) in [
-        "/lib/add", "_add", "_foo", "vendor/_future", "vendor/_other",
+        "add", "_add", "_foo", "vendor/_future", "vendor/_other",
         "_println", "_print", "_cerr", "_return",
     ].iter().enumerate() {
         let key = format!("/lib/probe/.text/[{},0]", index + 1);
