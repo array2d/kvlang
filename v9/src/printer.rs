@@ -18,7 +18,7 @@ fn scalar_function(entry: &Implementation, index: usize) -> Result<String, Strin
         "#include <stdint.h>\nuint64_t rwkernel{name}({types});\n{}",
         entry.source
     );
-    let module = clang_text(&source, "c")?;
+    let module = clang_text(&source, &["-x", "c", "-std=c11", "-S", "-emit-llvm"])?;
     let mut definitions = module.lines().filter(|line| line.starts_with("define "));
     let header = definitions.next().ok_or("missing C definition")?;
     if definitions.next().is_some() || !header.contains(&format!(" @rwkernel{name}(")) {
@@ -28,20 +28,25 @@ fn scalar_function(entry: &Implementation, index: usize) -> Result<String, Strin
     let (body, _) = definition
         .split_once("\n}")
         .ok_or("missing LLVM function body")?;
-    for line in body.lines().map(str::trim).filter(|line| !line.is_empty()) {
-        let operation = line
-            .split_once(" = ")
-            .and_then(|(_, rhs)| rhs.split_whitespace().next());
-        if line.contains('@')
-            || line.contains("poison")
-            || line.contains("undef")
-            || !(line.starts_with("ret i64 ")
-                || matches!(
-                    operation,
-                    Some("add" | "sub" | "mul" | "and" | "or" | "xor" | "shl" | "lshr" | "ashr")
-                ))
-        {
-            return Err(format!("expected pure integer arithmetic, got {line}"));
+    let mut masked = Vec::new();
+    let word = |value: &str| value.starts_with('%') || value.parse::<i64>().is_ok();
+    for line in body.lines().filter(|line| !line.is_empty()) {
+        let fields: Vec<_> = line.split_whitespace().collect();
+        match fields.as_slice() {
+            ["ret", "i64", value] if word(value) => {}
+            [result, "=", operation, "i64", left, right]
+                if word(left.trim_end_matches(',')) && word(right) =>
+            {
+                match *operation {
+                    "and" if *right == "63" => masked.push(*result),
+                    "add" | "sub" | "mul" | "and" | "or" | "xor" => {}
+                    "shl" | "lshr" | "ashr"
+                        if masked.contains(right)
+                            || right.parse::<u8>().is_ok_and(|count| count < 64) => {}
+                    _ => return Err(format!("unsupported integer operation: {line}")),
+                }
+            }
+            _ => return Err(format!("expected pure integer arithmetic, got {line}")),
         }
     }
     let parameters = (0..entry.inputs)
@@ -103,7 +108,7 @@ pub fn llvm(kernel: &Kernel) -> Result<String, String> {
     if kernel.implementations.is_empty() {
         return Ok(source);
     }
-    let optimized = clang_text(&source, "ir")?;
+    let optimized = clang_text(&source, &["-x", "ir", "-S", "-emit-llvm"])?;
     if optimized
         .lines()
         .filter(|line| line.starts_with("define "))
@@ -157,9 +162,8 @@ pub fn cuda(kernel: &Kernel) -> Result<String, String> {
     Ok(source)
 }
 
-fn clang_text(source: &str, language: &str) -> Result<String, String> {
-    String::from_utf8(clang(source, &["-x", language, "-S", "-emit-llvm"])?)
-        .map_err(|error| error.to_string())
+fn clang_text(source: &str, arguments: &[&str]) -> Result<String, String> {
+    String::from_utf8(clang(source, arguments)?).map_err(|error| error.to_string())
 }
 
 fn clang(source: &str, arguments: &[&str]) -> Result<Vec<u8>, String> {
