@@ -25,7 +25,7 @@ kvlang addresses code and data in one KVSpace tree. `runtimec3` interprets each 
 - [Use cases](#use-cases)
 
 - [Repository Layout](#repository-layout)
-- [Getting Started](#getting-started) — [Install](#install) · [Quick Start](#quick-start-from-source) · [Single-file binary](#single-file-binary-linux)
+- [Getting Started](#getting-started) — [Install](#install) · [Quick Start](#quick-start-from-source)
 - [Language Guide](#language-guide) — [Ten Rules](#ten-rules-read-this-first) · [Program Structure](#program-structure) · [Write Forms](#write-forms--and--) · [Types](#types) · [langtype](#langtype-two-forms) · [Arrays](#arrays-compact-) · [Maps and struct](#maps-member-access-and-struct) · [Pointers](#pointers) · [Control Flow](#control-flow-inside-rwfunc-bodies-only) · [Operators](#operators) · [Builtins](#builtins) · [Worked Example](#worked-example)
 - [Tutorial](#tutorial)
 - [Benchmark](#benchmark)
@@ -82,7 +82,7 @@ kvlang/
 ├── runtimec3/            C11 interpreter and rwkernel loader for #676
 ├── v9/                   rwfunc fusion and LLVM code generation
 ├── layout/               layout, the O0 compiler (Rust)
-├── byteseek/             byteseek, the reference host and CLI (Rust)
+├── rwkernel/             C kernel sources and host entry point
 ├── stdlib/               standard library; stdlib/kvlang/spec/ is the specification
 ├── tutorial/             examples, which double as the conformance suite
 ├── error_cases/          expected-diagnostic cases
@@ -93,7 +93,7 @@ kvlang/
 ├── oldhero/              archived oldgo/, runtime/, runtimec/ (#639), runtimec2/
 ├── docs/                 logo and architecture figures
 ├── article/              design essays
-└── ci/  tools/           dependency fetch and single-binary staging scripts
+└── ci/                   build dependencies
 ```
 
 ## Getting Started
@@ -110,28 +110,26 @@ Detects OS/arch and fetches the **latest** release — `linux-x86_64` or `darwin
 PREFIX=/opt/kvlang VERSION=v0.2.18 sh install.sh   # override prefix / pin a version
 ```
 
-It installs `byteseek` (runtime CLI), `kvlanglayout` (layout CLI) and `kvspace` (backend CLI) into `<prefix>/bin`, the libraries into `<prefix>/lib` + `<prefix>/lib/kvspace`, and the headers into `<prefix>/include/{kvlang,kvspace,…}`.
+The current build provides `kvlang`, `kvlanglayout`, `kvspace`, `v9`.
 
 ### Quick Start (from source)
 
-From the #676 checkout, set `KVSPACE_SRC` to the local KVSpace source directory. Install a C toolchain, CMake, Rust, a C++23 compiler, Clang and LLVM 23 or newer with development headers.
+From the #676 checkout, set `KVSPACE_SRC` to the local KVSpace source directory. Install a C toolchain, CMake, Rust, a C++23 compiler, Clang and LLVM 23 or newer with development headers. Host kernels also require pkg-config, the json-c static library, libcurl and readline development files.
 
 ```bash
 make layout runtimec3 v9 KVSPACE_SRC="$KVSPACE_SRC"
 ```
 
-The commands below are for releases that include `byteseek`. The default build on this branch includes only `layout` and `runtimec3`.
+Register the C kernels and function definitions in one KVSpace, then run the entry with runtimec3.
 
 ```bash
-./bin/byteseek tutorial/runtimec/01-basics/hello.kv   # run a file (entry rwfunc test)
-./bin/byteseek -c 'println("hello, world")'  # inline mode (entry init)
-./bin/byteseek vet my.kv                     # parse + lower only
-./bin/byteseek format my.kv                  # format to stdout
-./bin/byteseek layout my.kv                  # print the entry point
-./bin/byteseek printlib my.kv                # reconstruct /lib as runnable kvlang (layout result, no .src)
+store="shm://$(mktemp -d)/library"
+bin/kvlanglayout rwkernel "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
+bin/kvlanglayout tutorial/runtimec/01-basics/hello.kv "$store"
+bin/kvlang run "$store" /lib/test
 ```
 
-`make` targets: `all` · `runtimec3` · `layout` · `byteseek` · `json` · `oldhero` · `test` · `install` · `clean`. `make install` places the libraries in `/usr/lib`, the CLIs (`byteseek`, `kvlanglayout`) in `/usr/bin`, and headers in `/usr/include/kvlang`.
+Resume a suspended virtual thread with `bin/kvlang resume "$store" <vid>`.
 
 **Sibling repositories are not defaults.** Targets that touch the kvspace source repo (`kvspace-libs`, `kvspace-frontend`, `kvspace-cli`, `kvspace-durable-lib`, `kvlang-xvalue`, `runtimec3`, `check-kvspace-head`) **require explicit paths** and stop with `$(error)` plus a copy-pasteable command when one is missing:
 
@@ -145,54 +143,6 @@ cmake -S xvalue -B build/kvlang-xvalue \
 Rationale: a sibling layout is a local accident, not a contract. It has already caused three classes of incident — the build silently picking up a non-pinned version from the sibling checkout, CI cloning repos into a fixed adjacent directory it then dare not restructure, and pod rebuilds invalidating every path while the error points at the wrong cause. **Once a default exists, the correct path becomes "the one not shadowed by the default", and nobody ever verifies it.**
 
 **Backend** is chosen at link time, not by DSN. The `KVSPACE` DSN names a store; `libkvspace` accepts only `shm://` and returns NULL for any other scheme (no runtime dispatch, no `dlopen`).
-
-```bash
-KVSPACE=shm:///tmp/kvlang.shm ./bin/byteseek tutorial/runtimec/01-basics/hello.kv   # libkvspace
-# fs:// and redis:// require linking kvspace-durable instead of libkvspace.
-```
-
-Two more modes: `byteseek create <func>` prints a vthread `vid`, and `byteseek run <vid>` resumes from the persisted PC (crash recovery). With `--lib p1:p2:…` (instead of an entry), byteseek lays out every `.kv` under those paths and runs each lib's `init`; there is no environment variable for this.
-
-### Single-file binary (Linux)
-
-`make single` builds `bin/kvlang-single`: one executable with every project-owned
-shared library embedded as bytes. At startup they are written to anonymous
-`memfd_create` objects and loaded with `dlopen("/proc/self/fd/N")` — nothing is
-extracted to disk, and the binary needs no `LD_LIBRARY_PATH`, rpath, or installed
-kvspace/kvlang libraries (`ldd` shows only libc/libm/libgcc).
-
-```bash
-./ci/deps.sh          # or point KVSPACE_DEPS_DIR at an existing deps prefix
-make single           # → bin/kvlang-single
-ldd bin/kvlang-single # only system libraries
-KVSPACE=shm:///tmp/s.db bin/kvlang-single -c 'print("ok")'
-```
-
-The self-contained tarball remains the supported/released artifact; the
-single-file binary is an additional Linux artifact (macOS is a follow-up).
-
-<details>
-<summary>How the loader works, and running the tutorial suite on the single binary</summary>
-
-`KVSPACE` (the DSN) selects the backend, and the loader itself sets no environment
-variables. The loader maps the backends from memory; the dispatch front end reuses
-them by SONAME with
-`dlopen(name, RTLD_NOW | RTLD_NOLOAD)`, so no backend directory, rpath, or
-`LD_LIBRARY_PATH` is involved. The front end embedded in the payload must carry
-that NOLOAD support — build it from current kvspace sources and pass
-`FRONTEND_SO=<path> make single` (the build fails loudly otherwise). To run the
-tutorial suite against the single binary, point the layout step at its own
-`layout` subcommand and put a `kvlang` symlink on `PATH` for the nested-exec test
-case:
-
-```bash
-printf '#!/bin/sh\nexec env KVSPACE="$2" "$PWD/bin/kvlang-single" layout "$1"\n' > /tmp/kl.sh
-chmod +x /tmp/kl.sh && ln -sf "$PWD/bin/kvlang-single" /tmp/kvlang
-PATH=/tmp:$PATH KVLANG_TERM_BIN="$PWD/bin/kvlang-single" KVLANG_LAYOUT_BIN=/tmp/kl.sh \
-  KVSPACE=shm:///tmp/tut python3 tutorial/test.py --no-build
-```
-
-</details>
 
 ## Language Guide
 
@@ -271,7 +221,7 @@ f(a, b) -> r                // write-param mapping for calls; multiple: -> x, y;
 
 ### Types
 
-Exact-width numbers: `int8 int16 int32 int64 uint8 uint16 uint32 uint64 float32 float64`. Low-precision kinds for tensor annotation (the runtime moves bytes, it does not arithmetic them): `float16` `bfloat16` `float8/e4m3` `float8/e5m2`. Others: `bool`, `char/utf8` `char/utf32` `char/ascii`, `stringkeymap`, `index`, `struct`, `time`, `duration`, `any`.
+Exact-width numbers: `int8 int16 int32 int64 uint8 uint16 uint32 uint64 float32 float64`. Low-precision kinds for tensor annotation (the runtime moves bytes, it does not arithmetic them): `float16` `bfloat16` `float8/e4m3` `float8/e5m2`. Others: `bool`, `char/utf8` `char/utf32` `char/ascii`, `map`, `index`, `struct`, `time`, `duration`, `any`.
 
 ```kv
 float64(3) -> f          // 3.0
@@ -303,7 +253,7 @@ xv/langtype(a) -> lt      // "[4]int64"
 xv/bodylen(a) -> bl       // 32 (body bytes)
 ```
 
-An array has two physical forms, and **the literal brackets determine which**: `[1,2,3]` is **compact** (fixed-length, same-type elements packed contiguously in one XValue; `[N]T` / `[d0,d1]T`), while `{v0,v1,…}` is **stringkeymap** form (each element an independent child key, growable; variable-length strings live here, not in `[…]`). Multi-dimensional `[2,3]int64` is a compact ndarray. Fixed-length initialization is written `a:[1024]int32 = []` (all zero). Conversions are `array/scatter` (compact → stringkeymap) and `array/compact` (reverse).
+An array has two physical forms, and **the literal brackets determine which**: `[1,2,3]` is **compact** (fixed-length, same-type elements packed contiguously in one XValue; `[N]T` / `[d0,d1]T`), while `{v0,v1,…}` is **map** form (each element an independent child key, growable; variable-length strings live here, not in `[…]`). Multi-dimensional `[2,3]int64` is a compact ndarray. Fixed-length initialization is written `a:[1024]int32 = []` (all zero). Conversions are `array/scatter` (compact → map) and `array/compact` (reverse).
 
 Traverse a compact array with `while` + `ndarray/numel` + `xv/at`. A string array or a variable-length collection uses the `{}` form.
 
@@ -312,7 +262,7 @@ Traverse a compact array with `while` + `ndarray/numel` + `xv/at`. A string arra
 Container members are accessed with `/` (U+002F) — **never** `[]`, which indexes only compact arrays. The access key is, verbatim, the key formatter's output; kvspace and the runtime must not rewrite, normalize, or auto-wrap it. A bare-scalar key and a 1-tuple key are different formatters and never interconvert: `b:'int64'int64 = {}` is reached as `b/200`, not `b/[200]`. An array shape (`[N]T`) may not be a key at all.
 
 ```kv
-d:'[]char/utf32'int64 = {}     // empty stringkeymap must be typed
+d:'[]char/utf32'int64 = {}     // empty map must be typed
 d/a = 10                      // static member write
 d/a -> x
 k = "a"
@@ -320,7 +270,7 @@ d/{k} -> v                     // dynamic member read: k's value becomes the key
 k = "c"
 30 -> d/{k}                   // dynamic member write
 
-m = map()                     // stringkeymap constructed empty
+m = map()                     // map constructed empty
 
 r = {name="kv", ver=1}        // struct literal (heterogeneous record; there is no object)
 r/name -> n                   // member read
@@ -449,11 +399,8 @@ For an LLM-oriented one-page summary of the language, see [`stdlib/kvlang/kvlang
 
 
 ```bash
-./bin/byteseek tutorial/runtimec/01-basics/hello.kv        # run one example
-./bin/byteseek tutorial/runtimec/06-algo/gcd.kv            # gcd = 6
-
-python3 tutorial/test.py                          # whole suite — the conformance test
-python3 error_cases/error_test.py                 # expected-diagnostic cases
+python3 tutorial/test.py --no-build --kvspace=shm:///tmp/tutorial --filter=11-string/09-printf
+python3 error_cases/error_test.py --kvspace=shm:///tmp/errors
 ```
 
 `tutorial/test.py` discovers every `.kv` under `tutorial/`, extracts the `// 期望输出` expectations, lays the file out with `bin/kvlanglayout` and runs it, then matches stdout. The tutorial suite **is** the conformance test: an implementation conforms when, for each anchored example, the output is byte-identical on every backend. `error_cases/` holds 37 cases across 10 diagnostic categories.

@@ -64,11 +64,7 @@
 每份实现用函数名作文件名。例如 `rwkernel/_sqrt.c` 的首行是 `// def rwkernel _sqrt(float64 #value) -> (float64 #result)`，C 入口是 `double rwkernel_sqrt(double value)`。整数实现使用 `uint64_t` 传递位模式。layout 解析首行，并为同一内核的所有实现核对签名。
 
 ```sh
-for source in rwkernel/_*.c rwkernel/*/_*.c; do
-    case "$source" in rwkernel/_println.c|rwkernel/time/_now.c) continue ;; esac
-    bin/kvlanglayout rwkernel "$store" clang "$source"
-done
-bin/kvlanglayout rwkernel "$store" clang --host rwkernel/time/_now.c rwkernel/_println.c
+bin/kvlanglayout rwkernel "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
 ```
 
 使用 `rwkernel_slot.h` 的实现登记为 `slot`，按虚拟线程的输入和目标槽位执行。固定尺寸数组的元素为 `int64` 或 `float64`，按行优先排列，每一维独立检查边界。整数映射的键和值均为 `int64`。字符串按 UTF-32 码点计数和索引。v9 可以在循环中融合满足下述条件的连续数组操作，其余槽位操作由解释器执行。
@@ -192,11 +188,7 @@ bin/v9 compile "$store" /lib/test -Werror=partial-fusion
 
 ```sh
 store="shm://$(mktemp -d)/library"
-for source in rwkernel/_*.c rwkernel/*/_*.c; do
-    case "$source" in rwkernel/_println.c|rwkernel/time/_now.c) continue ;; esac
-    bin/kvlanglayout rwkernel "$store" clang "$source"
-done
-bin/kvlanglayout rwkernel "$store" clang --host rwkernel/time/_now.c rwkernel/_println.c
+bin/kvlanglayout rwkernel "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
 bin/kvlanglayout tutorial/runtimec/06-algo/gcd.kv "$store"
 sed 's/__SCALE__/2000/g' benchmark/cases/iops/iops.kv | bin/kvlanglayout /dev/stdin "$store"
 bin/v9 check "$store" /lib/gcd
@@ -211,7 +203,9 @@ bin/kvlang run "$store" /lib/test
 
 `kvlang run <连接地址> /lib/test` 接收无读写参数的入口，把虚拟线程编号写到标准错误。`kvlang resume <连接地址> <vid>` 从现有的 `/vthread/<vid>/‥pc` 和栈帧继续。运行中的线程和等待宿主处理的线程都可以接续。已完成或出错的线程不能重新执行。
 
-`--host` 将 `/lib/{名称}/.implementation/c/target` 设为 `host`。解释器在该指令上停下，保留 `‥pc` 并把 `‥status` 写成 `host`。`bin/kvlang` 通过 KVSpace 读取操作数，处理单调时钟或标准输出，完成后才推进指令位置。宿主内核不参与融合。更新宿主 C 源码后要重建 `kvlang` 并重新登记。
+runtimec3 统一向目标架构发射内核。包含 `kvlang_runtime.h` 的 C 实现登记为 `host`。构建 `kvlang` 时根据源码路径和首行签名生成宿主入口表。解释器在宿主调用处保留 `‥pc`，将 `‥status` 写成 `host`。宿主按签名校验和绑定读写槽，完成后才推进指令。终端、文件、进程、HTTP、JSON 和 layout 操作由宿主实现。更新宿主源码后要重新构建并登记。v9 只融合可证明无外部依赖的计算。
+
+`json/_from` 将异构对象和数组写成 `map`。对象头的值体为空，数组头的值体为单字节 `[`。每个子键保存真实类型和值，数组元素位于 `[0]`、`[1]` 等坐标。空名称和包含 `/` 的对象成员无法直接表示为一个键段。`json/_to` 根据值类型和子键重建文本。`networld/proc/_exec` 接受两个 `'[int64]'[]char/utf32` 参数，依次为命令参数和环境变量。只绑定退出码时继承标准输出和标准错误，绑定相应写槽时直接写入 KVSpace 的 `[]uint8` 或 `[]char/utf32`。
 
 ## 本地 C 验收
 

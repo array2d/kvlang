@@ -18,17 +18,21 @@
 - kvspace — https://github.com/array2d/kvspace
 - kvlangxvalue — https://github.com/array2d/kvlang（`kvlang/kvlangxvalue/`）
 
-## 4. kvlang/runtimec 依赖
+## 4. kvlang/runtimec3 依赖
 
 - kvspace — https://github.com/array2d/kvspace
 - kvlangxvalue — https://github.com/array2d/kvlang（`kvlang/kvlangxvalue/`）
-- v9 — https://github.com/array2d/kvlang（`kvlang/v9/`）
+runtimec3 统一向目标架构发射所有 rwkernel。执行状态保存在 KVSpace 中。
 
-## 5. byteseek 依赖
+## 5. kvlang/rwkernel 宿主依赖
 
-- kvlangxvalue — https://github.com/array2d/kvlang（`kvlang/kvlangxvalue/`）
-- kvlang/runtimec — https://github.com/array2d/kvlang（`kvlang/runtimec/`）
-- kvlang/layout — https://github.com/array2d/kvlang（`kvlang/layout/`）
+- json-c
+- kvlang/layout
+- kvlang/runtimec3
+- kvlangxvalue
+- kvspace
+- libcurl
+- readline
 
 ## 6. v9 依赖
 

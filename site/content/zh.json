@@ -154,20 +154,20 @@
     },
     "start": {
       "title": "开始使用",
-      "lead": "发行版示例使用 byteseek。runtimec3 和 v9 的源码构建方式见下方。",
+      "lead": "在 kvlang 仓库根目录运行，按本机目录调整 KVSpace 源码路径。",
       "steps": [
         {
-          "title": "1 · 安装",
-          "code": "curl -fsSL https://raw.githubusercontent.com/array2d/kvlang/master/install.sh | sh",
+          "title": "1 · 构建",
+          "code": "make layout runtimec3 KVSPACE_SRC=../kvspace",
           "source": "README.md",
-          "codeHtml": "<pre class=\"code\"><code><!-- source: README.md -->\ncurl -fsSL https://raw.githubusercontent.com/array2d/kvlang/master/install.sh | sh</code></pre>",
+          "codeHtml": "<pre class=\"code\"><code><!-- source: README.md -->\nmake layout runtimec3 KVSPACE_SRC=../kvspace</code></pre>",
           "bodyHtml": ""
         },
         {
           "title": "2 · 运行",
-          "code": "./bin/byteseek -c 'println(\"hello, world\")'  # inline mode (entry init)",
+          "code": "store=\"shm://$(mktemp -d)/library\"\nbin/kvlanglayout rwkernel \"$store\" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c\nbin/kvlanglayout tutorial/runtimec/01-basics/hello.kv \"$store\"\nbin/kvlang run \"$store\" /lib/test",
           "source": "README.md",
-          "codeHtml": "<pre class=\"code\"><code><!-- source: README.md -->\n./bin/byteseek -c 'println(\"hello, world\")'  # inline mode (entry init)</code></pre>",
+          "codeHtml": "<pre class=\"code\"><code>store=\"shm://$(mktemp -d)/library\"\nbin/kvlanglayout rwkernel \"$store\" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c\nbin/kvlanglayout tutorial/runtimec/01-basics/hello.kv \"$store\"\nbin/kvlang run \"$store\" /lib/test</code></pre>",
           "bodyHtml": ""
         },
         {
