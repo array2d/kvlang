@@ -63,7 +63,8 @@ impl Function {
 
 pub struct Implementation {
     pub name: String,
-    pub inputs: usize,
+    pub inputs: Vec<Scalar>,
+    pub unions: Vec<bool>,
     pub kind: Scalar,
     pub source: String,
 }
@@ -75,22 +76,37 @@ pub struct Kernel {
     pub ctimes: Vec<(String, i64)>,
 }
 
-fn parameters(
-    library: &Library,
-    base: &str,
-    reads: usize,
-    writes: usize,
-) -> Result<Vec<Scalar>, String> {
-    (1..=reads)
-        .map(|i| -(i as i32))
-        .chain(1..=writes as i32)
-        .map(|column| {
-            let key = format!("{base}/[0,{column}]");
-            let (kind, body) = library.read(&key)?;
-            if kind != "def langtype" {
-                return Err(format!("{key}: expected def langtype"));
+fn parameter(library: &Library, base: &str, column: i32) -> Result<String, String> {
+    let key = format!("{base}/[0,{column}]");
+    let (kind, body) = library.read(&key)?;
+    if kind != "def langtype" {
+        return Err(format!("{key}: expected def langtype"));
+    }
+    String::from_utf8(body).map_err(|error| error.to_string())
+}
+
+fn match_inputs(library: &Library, base: &str, inputs: &[Scalar]) -> Result<Vec<bool>, String> {
+    let (kind, body) = library.read(base)?;
+    let [low, high] = (inputs.len() as u16).to_le_bytes();
+    if kind != "def rwkernel" || body != [low, high, 1, 0, 0] {
+        return Err(format!("{base}: expected fixed scalar signature"));
+    }
+    inputs
+        .iter()
+        .enumerate()
+        .map(|(index, actual)| {
+            let declared = parameter(library, base, -(index as i32) - 1)?;
+            let allowed = declared
+                .split('|')
+                .map(scalar)
+                .collect::<Result<Vec<_>, _>>()?;
+            if !allowed.contains(actual) {
+                return Err(format!(
+                    "{base}: parameter {} expected {declared}, got {actual:?}",
+                    index + 1
+                ));
             }
-            scalar(&String::from_utf8_lossy(&body)).map_err(|reason| format!("{key}: {reason}"))
+            Ok(allowed.len() > 1)
         })
         .collect()
 }
@@ -99,43 +115,41 @@ fn implementation(
     library: &Library,
     kernel: &mut Kernel,
     name: &str,
-    inputs: usize,
+    inputs: &[Scalar],
 ) -> Result<usize, String> {
     if let Some(index) = kernel
         .implementations
         .iter()
-        .position(|entry| entry.name == name)
+        .position(|entry| entry.name == name && entry.inputs == inputs)
     {
-        return (kernel.implementations[index].inputs == inputs)
-            .then_some(index)
-            .ok_or("inconsistent input count".into());
+        return Ok(index);
     }
     let base = format!("/lib/{name}");
     let dependency = format!("{name}/.implementation/c");
     let ctime = library.ctime(&dependency)?;
-    let (kind, body) = library.read(&base)?;
-    let [low, high] = (inputs as u16).to_le_bytes();
-    if kind != "def rwkernel" || body != [low, high, 1, 0, 0] {
-        return Err(format!("{base}: expected fixed scalar signature"));
-    }
-    let types = parameters(library, &base, inputs, 1)?;
-    let kind = types[0];
-    if kind == Boolean || types.iter().any(|&ty| ty != kind) {
-        return Err("expected homogeneous int64 or float64 signature".into());
-    }
+    let unions = match_inputs(library, &base, inputs)?;
+    let kind = scalar(&parameter(library, &base, 1)?)?;
     let compiler = library.text(&format!("/lib/{dependency}/compiler"))?;
     if compiler != "clang" {
         return Err(format!("cannot fuse C with {compiler}"));
     }
-    let source = library.text(&format!("{base}.src"))?;
+    let mut source = library.text(&format!("{base}.src"))?;
+    const HEADER: &str = "#include \"rwkernel_argument.h\"";
+    if source.lines().any(|line| line.trim() == HEADER) {
+        let header = library.text(&format!("/lib/{dependency}/rwkernel_argument.h"))?;
+        source = source.replace(HEADER, &header.replace("#pragma once", ""));
+    }
     let index = kernel.implementations.len();
     kernel.implementations.push(Implementation {
         name: name.to_owned(),
-        inputs,
+        inputs: inputs.to_vec(),
+        unions,
         kind,
         source,
     });
-    kernel.ctimes.push((dependency, ctime));
+    if !kernel.ctimes.iter().any(|(name, _)| name == &dependency) {
+        kernel.ctimes.push((dependency, ctime));
+    }
     Ok(index)
 }
 
@@ -268,8 +282,16 @@ fn instruction(
     let count = u16::from_le_bytes([body[0], body[1]]) as usize;
     let results = u16::from_le_bytes([body[2], body[3]]) as usize;
     let unsupported = || format!("unsupported {kind} {target} ({count} -> {results})");
-    let mut reads = Vec::new();
-    let mut types = Vec::new();
+    let mut reads = (1..=count)
+        .map(|index| frame.read(library, &slot(-(index as i32)), inputs, outputs))
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut types = reads
+        .iter()
+        .map(|value| match *value {
+            Value::Constant(_, ty) => ty,
+            Value::Slot(index) => frame.types[index],
+        })
+        .collect::<Vec<_>>();
     let (operation, expected, output) = match (kind.as_str(), target, count, results) {
         ("rwkernel", "_return", 0, 0) => {
             return Ok(Instruction {
@@ -279,22 +301,21 @@ fn instruction(
             })
         }
         ("rwkernel", "_goto", 1, 0) | ("rwkernel", "_branch", 3, 0) => {
-            let destination = |i| match frame.read(library, &slot(i), inputs, outputs)? {
+            let destination = |i: usize| match reads[i] {
                 Value::Constant(n, Integer) if n > 0 && n <= i32::MAX as i64 => Ok(n as usize),
                 _ => Err("invalid branch target".to_owned()),
             };
             if count == 1 {
                 return Ok(Instruction {
-                    operation: Jump(destination(-1)?),
-                    reads,
+                    operation: Jump(destination(0)?),
+                    reads: vec![],
                     writes: vec![],
                 });
             }
-            (
-                Branch(destination(-2)?, destination(-3)?),
-                vec![Boolean],
-                vec![],
-            )
+            let branch = Branch(destination(1)?, destination(2)?);
+            reads.truncate(1);
+            types.truncate(1);
+            (branch, vec![Boolean], vec![])
         }
         ("rwfunc", name, _, _) if !name.starts_with('/') => {
             let child = if name == function.name {
@@ -312,29 +333,38 @@ fn instruction(
                 callee.slots[callee.results()].to_vec(),
             )
         }
-        ("rwkernel", name, 1.., 1) if primitive(name).is_some() => {
+        ("rwkernel", name, 1.., 1)
+            if primitive(name).is_some()
+                && !(matches!(name, "_eq" | "_neq") && count == 2 && types[0] != types[1]) =>
+        {
             let (operation, arity) = primitive(name).unwrap();
             if arity != count {
                 return Err(unsupported());
             }
-            let left = frame.read(library, &slot(-1), inputs, outputs)?;
             let input = match name {
-                "_copy" | "_eq" | "_neq" => match left {
-                    Value::Constant(_, ty) => ty,
-                    Value::Slot(index) => frame.types[index],
-                },
+                "_copy" | "_eq" | "_neq" => types[0],
                 "_and" | "_or" | "_not" => Boolean,
                 _ => Integer,
             };
             if input == Float && name != "_copy" {
                 return Err(unsupported());
             }
-            reads.push(left);
+
             let result = if operation.starts_with("icmp") {
                 Boolean
             } else {
                 input
             };
+            let base = format!("/lib/{name}");
+            if library.offset(&base)?.is_some() {
+                match_inputs(library, &base, &types)?;
+                let output = parameter(library, &base, 1)?;
+                if !output.split('|').any(|ty| scalar(ty) == Ok(result)) {
+                    return Err(format!(
+                        "{base}: primitive result {result:?} violates {output}"
+                    ));
+                }
+            }
             (
                 if name == "_copy" {
                     Copy
@@ -346,22 +376,13 @@ fn instruction(
             )
         }
         ("rwkernel", name, 1.., 1) => {
-            let index = implementation(library, kernel, name, count)
+            let index = implementation(library, kernel, name, &types)
                 .map_err(|reason| format!("{}: {reason}", unsupported()))?;
             let ty = kernel.implementations[index].kind;
-            (Source(index), vec![ty; count], vec![ty])
+            (Source(index), types.clone(), vec![ty])
         }
         _ => return Err(unsupported()),
     };
-    for column in reads.len()..expected.len() {
-        reads.push(frame.read(library, &slot(-(column as i32) - 1), inputs, outputs)?);
-    }
-    for value in &reads {
-        types.push(match *value {
-            Value::Constant(_, ty) => ty,
-            Value::Slot(index) => frame.types[index],
-        });
-    }
     if types != expected {
         return Err(format!("{target}: expected {expected:?}, got {types:?}"));
     }
@@ -402,7 +423,12 @@ fn load(library: &Library, kernel: &mut Kernel, name: &str) -> Result<usize, Str
     if outputs == 0 {
         return Err(format!("{path}: expected at least one output"));
     }
-    let slots = parameters(library, &format!("{path}/.param"), inputs, outputs)?;
+    let parameters = format!("{path}/.param");
+    let slots = (1..=inputs)
+        .map(|i| -(i as i32))
+        .chain(1..=outputs as i32)
+        .map(|column| scalar(&parameter(library, &parameters, column)?))
+        .collect::<Result<Vec<_>, _>>()?;
     let mut frame = Frame {
         types: slots.clone(),
         ..Frame::default()

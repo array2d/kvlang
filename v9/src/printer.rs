@@ -14,23 +14,51 @@ fn scalar_function(
     if !name.starts_with('_') || !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') {
         return Err(format!("{name}: expected a C identifier"));
     }
-    let (ctype, ty) = match entry.kind {
-        Scalar::Float => ("double", "double"),
-        Scalar::Integer => ("uint64_t", "i64"),
-        Scalar::Boolean => unreachable!(),
+    let ctype = |kind| {
+        if kind == Scalar::Float {
+            "double"
+        } else {
+            "uint64_t"
+        }
     };
-    let types = vec![ctype; entry.inputs].join(", ");
+    let ty = if entry.kind == Scalar::Float {
+        "double"
+    } else {
+        "i64"
+    };
+    let mut declaration = Vec::new();
+    let mut parameters = Vec::new();
+    let mut arguments = Vec::new();
+    let mut instructions = Vec::new();
+    for (i, (&kind, &union)) in entry.inputs.iter().zip(&entry.unions).enumerate() {
+        let floating = kind == Scalar::Float && !union;
+        let input = if floating { "double" } else { "uint64_t" };
+        let word = if floating { "double" } else { "i64" };
+        parameters.push(format!("{input} arg{i}"));
+        instructions.push(format!("{word} %{i}"));
+        if union {
+            declaration.push("RWKernelArgument");
+            arguments.push(format!("(RWKernelArgument){{arg{i}, {}}}", kind as u8));
+        } else {
+            declaration.push(input);
+            arguments.push(format!("arg{i}"));
+        }
+    }
+    let result = ctype(entry.kind);
+    let declaration = format!("{result} rwkernel{name}({});", declaration.join(", "));
     let source = format!(
-        "#include <stdint.h>\n{ctype} rwkernel{name}({types});\n{}",
-        entry.source
+        "#include <stdint.h>\n{}\n{declaration}\n{result} invoke({}) {{ return rwkernel{name}({}); }}",
+        entry.source, parameters.join(", "), arguments.join(", ")
     );
     let module = clang_text(
         &source,
         &["-x", "c", "-std=c11", "-fno-math-errno", "-S", "-emit-llvm"],
     )?;
-    let mut definitions = module.lines().filter(|line| line.starts_with("define "));
+    let mut definitions = module
+        .lines()
+        .filter(|line| line.starts_with("define ") && line.contains(" @invoke("));
     let header = definitions.next().ok_or("missing C definition")?;
-    if definitions.next().is_some() || !header.contains(&format!(" {ty} @rwkernel{name}(")) {
+    if definitions.next().is_some() || !header.contains(&format!(" {ty} @invoke(")) {
         return Err(format!("expected one definition of rwkernel{name}"));
     }
     for line in module.lines().filter(|line| line.starts_with("declare ")) {
@@ -59,11 +87,12 @@ fn scalar_function(
         let fields: Vec<_> = line.split_whitespace().collect();
         match fields.as_slice() {
             ["ret", kind, value] if *kind == ty && word(value) => {}
-            [_, "=", "tail", "call", kind, callee, ..] | [_, "=", "call", kind, callee, ..]
-                if *kind == ty
-                    && callee.starts_with("@llvm.")
+            [_, "=", "tail", "call", signature @ ..] | [_, "=", "call", signature @ ..]
+                if signature
+                    .windows(2)
+                    .any(|words| words[0] == ty && words[1].starts_with("@llvm."))
                     && !line.contains("poison")
-                    && !line.contains("undef") => {}
+                    && !line.contains(" undef") => {}
             [result, "=", operation, "i64", left, right]
                 if word(left.trim_end_matches(',')) && word(right) =>
             {
@@ -79,10 +108,7 @@ fn scalar_function(
             _ => return Err(format!("expected pure scalar arithmetic, got {line}")),
         }
     }
-    let parameters = (0..entry.inputs)
-        .map(|slot| format!("{ty} %{slot}"))
-        .collect::<Vec<_>>()
-        .join(", ");
+    let parameters = instructions.join(", ");
     Ok(format!(
         "define internal {ty} @implementation{index}({parameters}) alwaysinline {{{body}\n}}\n"
     ))
@@ -195,11 +221,12 @@ body:
             Copy => values.remove(0),
             Binary(operation) => binary(source, row, operation, &values),
             Source(entry) => {
-                let floating = kernel.implementations[entry].kind == Scalar::Float;
+                let implementation = &kernel.implementations[entry];
+                let floating = implementation.kind == Scalar::Float;
                 let ty = if floating { "double" } else { "i64" };
                 let mut arguments = Vec::new();
                 for (i, value) in values.iter().enumerate() {
-                    if floating {
+                    if implementation.inputs[i] == Scalar::Float && !implementation.unions[i] {
                         writeln!(source, "  %number{row}_{i} = bitcast i64 {value} to double")
                             .unwrap();
                         arguments.push(format!("double %number{row}_{i}"));
