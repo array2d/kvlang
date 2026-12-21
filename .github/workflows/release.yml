@@ -14,7 +14,7 @@ env:
   ABI_VERSION: ${{ github.event_name == 'push' && github.ref_name || 'dryrun' }}
 jobs:
   package:
-    if: §{{ !inputs.benchmark_tag }}
+    if: ${{ !inputs.benchmark_tag }}
     strategy:
       matrix:
         include:
@@ -109,15 +109,15 @@ jobs:
     if: inputs.benchmark_tag != ''
     runs-on: ubuntu-latest
     env:
-      RELEASE_TAG: §{{ inputs.benchmark_tag }}
+      RELEASE_TAG: ${{ inputs.benchmark_tag }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: refs/tags/§{{ inputs.benchmark_tag }}
+          ref: refs/tags/${{ inputs.benchmark_tag }}
           fetch-depth: 0
       - name: Install the published Linux binaries
         env:
-          GH_TOKEN: §{{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           package="kvlang-abi-$RELEASE_TAG-linux-x86_64.tar.gz"
@@ -148,6 +148,6 @@ jobs:
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: benchmark-§{{ inputs.benchmark_tag }}
-          path: benchmark/results/results-§{{ inputs.benchmark_tag }}-*.csv
+          name: benchmark-${{ inputs.benchmark_tag }}
+          path: benchmark/results/results-${{ inputs.benchmark_tag }}-*.csv
           if-no-files-found: error
