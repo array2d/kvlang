@@ -12,6 +12,9 @@ use super::{builtin, crash_resume, ffi, keytree, kvkind, lower, parser};
 pub fn init_dirs(kv: &mut Kv) -> Result<(), String> {
     kv.mkindex("/lib/")?;
     kv.mkindex("/vthread/")?;
+    if kv.get_one("/vthread/‥nextvid").is_empty() {
+        ffi::new_int64(kv, "/vthread/‥nextvid", 1, "int64")?;
+    }
     Ok(())
 }
 
@@ -2299,16 +2302,12 @@ fn is_literal(s: &str) -> bool {
 
 
 fn frame_dirs(kv: &mut Kv, root: &str) -> Vec<String> {
-    let mut v: Vec<(i64, String)> = kv
+    let mut v: Vec<(u32, String)> = kv
         .list(&format!("{root}/"), false, false)
         .into_iter()
         .filter_map(|n| {
             let t = n.trim_end_matches('/');
-            if !(t.starts_with('[') && t.ends_with(']')) {
-                return None;
-            }
-            t[1..t.len() - 1]
-                .parse::<i64>()
+            t.parse::<u32>()
                 .ok()
                 .map(|k| (k, format!("{root}/{t}")))
         })
@@ -2351,7 +2350,7 @@ fn plain_of(kv: &mut Kv, key: &str) -> String {
     }
     let lt = kv.langtype_of(key);
     let k = kvkind::kind(&d, &lt);
-    if lt.is_empty() || kvkind::is_char_kind(&k) {
+    if lt.is_empty() || kvkind::is_char_kind(&k) || kvkind::is_ptr(&d, &lt) {
         kvkind::value_string(&d)
     } else {
         let s = kvkind::display(&d, &lt);
@@ -2370,7 +2369,7 @@ pub fn printstack(kv: &mut Kv, vid: &str) -> String {
     let root = format!("/vthread/{vid}");
     let status = plain_of(kv, &format!("{root}/‥status"));
     let pc = pc_of(kv, &format!("{root}/‥pc"));
-    let emsg = plain_of(kv, &format!("{root}/‥msg"));
+    let emsg = plain_of(kv, &format!("{root}/‥error"));
     let frames = frame_dirs(kv, &root);
     let mut out = String::new();
     out.push_str(&format!(
@@ -2384,20 +2383,11 @@ pub fn printstack(kv: &mut Kv, vid: &str) -> String {
         Ok((stackid, s0)) => out.push_str(&format!("pc: stackid={stackid} s0={s0}\n")),
         Err(message) => out.push_str(&format!("pc: error: {message}\n")),
     }
-    let cur = match &pc {
-        Ok((stackid, _)) => {
-            let want = format!("[{stackid}]");
-            frames
-                .iter()
-                .rev()
-                .find(|f| f.rsplit('/').next() == Some(want.as_str()))
-                .cloned()
-        }
-        Err(_) => None,
-    };
-    for (i, f) in frames.iter().enumerate() {
+    let current = pc.as_ref().ok().map(|(stack, _)| format!("{root}/{stack}"));
+    for f in &frames {
+        let stackid = f.rsplit('/').next().unwrap();
         let lib = plain_of(kv, &format!("{f}/‥lib"));
-        out.push_str(&format!("frame[{i}] {lib}\n"));
+        out.push_str(&format!("frame {stackid} {lib}\n"));
         for key in ["‥callpc", "‥returnpc"] {
             let full = format!("{f}/{key}");
             if kv.get_one(&full).is_empty() {
@@ -2442,7 +2432,7 @@ pub fn printstack(kv: &mut Kv, vid: &str) -> String {
             let v = kvkind::display(&v, &kv.langtype_of(&cur_key));
             out.push_str(&format!("  {n} = {}\n", clip(v)));
         }
-        if let (true, Ok((_, pc_s0))) = (cur.as_deref() == Some(f.as_str()), &pc) {
+        if let (true, Ok((_, pc_s0))) = (current.as_ref() == Some(f), &pc) {
             let pc_key = format!("{}[{pc_s0},0]", keytree::lib_text_dir(&lib));
             let opcode = kv.get_one(&pc_key);
             let lt = kv.langtype_of(&pc_key);

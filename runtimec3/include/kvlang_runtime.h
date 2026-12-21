@@ -25,6 +25,11 @@ int launchrwkernelbatch(KVLangRuntime *runtime, const char *name,
 int launchrwkernel(KVLangRuntime *runtime, const char *name,
                    const uint64_t *reads, uint16_t read_count,
                    uint64_t *writes, uint16_t write_count);
+int createvthread(KVLangRuntime *runtime, const char *function, const uint64_t *reads,
+                  uint16_t read_count, uint16_t write_count, uint64_t *identifier);
+int stepvthread(KVLangRuntime *runtime, uint64_t identifier);
+int readvthreadresults(KVLangRuntime *runtime, uint64_t identifier, uint64_t *writes, uint16_t write_count);
+int destroyvthread(KVLangRuntime *runtime, uint64_t identifier);
 int interpretrwfunc(KVLangRuntime *runtime, const char *function,
                     const uint64_t *reads, uint16_t read_count,
                     uint64_t *writes, uint16_t write_count);
