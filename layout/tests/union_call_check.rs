@@ -113,3 +113,30 @@ fn union_mismatch_reports_both_sides() {
     let _ = std::fs::remove_file(&file);
     kvlanglayout::ffi::remove_test_store(&db);
 }
+
+#[test]
+fn kernel_parameters_match_each_position_from_source_or_library() {
+    let declaration = "rwkernel math/_choose(int64|float64 #x, float64 #y) -> (int64 #result)\n";
+    for origin in ["source", "library"] {
+        let (_store, mut library) = fresh_kv(origin);
+        let prefix = if origin == "library" {
+            compile(&mut library, declaration).unwrap();
+            ""
+        } else {
+            declaration
+        };
+        for (index, arguments) in ["2, 1.0", "3.0, 1.0"].iter().enumerate() {
+            let source = format!("{prefix}rwfunc valid{index}() -> () {{ math/_choose({arguments}) }}\n");
+            compile(&mut library, &source).unwrap();
+        }
+        for call in ["math/_choose(1)", "math/_choose(1, 2.0, 3)", "_outer(math/_choose(2, 1))"] {
+            let source = format!("{prefix}rwfunc wrong() -> () {{ {call} }}\n");
+            assert!(compile(&mut library, &source).is_err(), "{origin}: {call}");
+        }
+        for arguments in ["true, 2.0", "2, 1", "3.0, x", "2, 1 + 1"] {
+            let source = format!("{prefix}rwfunc wrong(int64 #x) -> () {{ math/_choose({arguments}) }}\n");
+            let error = compile(&mut library, &source).expect_err(arguments);
+            assert!(error.contains("cannot pass"), "{origin} {arguments}: {error}");
+        }
+    }
+}

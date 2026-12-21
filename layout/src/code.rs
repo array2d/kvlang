@@ -93,7 +93,7 @@ fn collect_struct_table(file: &ast::File) -> lower::StructTable {
 
 pub enum StoreCallee {
     Rwfunc(FuncSig),
-    DefRwkernel(Vec<bool>),
+    DefRwkernel(FuncSig),
 }
 
 fn store_callee(kv: &mut Kv, op: &str) -> Option<StoreCallee> {
@@ -111,14 +111,9 @@ fn store_callee(kv: &mut Kv, op: &str) -> Option<StoreCallee> {
     let decl = keytree::lib_symbol(name);
     let value = kv.get_one(&decl);
     if kvkind::kind(&value, &kv.langtype_of(&decl)) == kvkind::KIND_DEF_RWKERNEL {
-        let (_, nw, _) = kvkind::counts(&value);
-        let marks = (1..=nw)
-            .map(|k| {
-                kvkind::def_langtype_full(&kv.get_one(&format!("{decl}/[0,{k}]")))
-                    .is_some_and(|(_, inplace)| inplace)
-            })
-            .collect();
-        return Some(StoreCallee::DefRwkernel(marks));
+        let (nr, nw, dynamic) = kvkind::counts(&value);
+        let signature = read_signature(kv, &dir, name, nr, nw, dynamic);
+        return Some(StoreCallee::DefRwkernel(signature));
     }
     None
 }
@@ -169,10 +164,9 @@ fn inplace_callee(name: &str, unit: &UnitNames, ext: &mut Externals) -> lower::I
         return lower::InplaceCallee::Marks(marks.clone());
     }
     match ext.get(name) {
-        Some(StoreCallee::Rwfunc(signature)) => {
+        Some(StoreCallee::Rwfunc(signature) | StoreCallee::DefRwkernel(signature)) => {
             lower::InplaceCallee::Marks(signature.returns.iter().map(|p| p.inplace).collect())
         }
-        Some(StoreCallee::DefRwkernel(marks)) => lower::InplaceCallee::Marks(marks.clone()),
         None => lower::InplaceCallee::Unknown,
     }
 }
@@ -280,8 +274,13 @@ fn resolve_source_instruction_names(
         return Err(format!("调用名 {name} 必须写成去掉 /lib/ 前缀的完整路径"));
     }
     match expression.call_kind {
-        ast::CallKind::Syntax => {}
+        ast::CallKind::Syntax => {
+            if !name.is_empty() {
+                external.get(&expression.call_name());
+            }
+        }
         ast::CallKind::Rwkernel => {
+            external.get(name);
             expression.op = symbol::rwkernel_instruction_unprefixed_name(name).unwrap();
         }
         ast::CallKind::Rwfunc => {
@@ -433,7 +432,11 @@ fn analyze_file(
         let qual = keytree::qualified_name(&d.pkg, &d.sig.name);
         sigs.entry(qual).or_insert_with(|| d.sig.clone());
     }
-    let structs = collect_struct_table(&file);
+    for (name, callee) in &ext.cache {
+        if let Some(StoreCallee::DefRwkernel(signature)) = callee {
+            sigs.entry(name.clone()).or_insert_with(|| signature.clone());
+        }
+    }
     let facts: Vec<lower::InplaceFacts> = normalized_functions.iter().map(lower::inplace_facts).collect();
     let mut credit: HashMap<String, lower::InplaceCallee> = HashMap::new();
     for name in facts.iter().flat_map(|f| f.callees()) {
@@ -917,7 +920,24 @@ fn reconstruct(kv: &mut Kv, dir: &str, name: &str) -> String {
 }
 
 fn reconstruct_sig(kv: &mut Kv, dir: &str, name: &str, nr: i32, nw: i32, dynamic: bool) -> FuncSig {
-    let parameters = keytree::lib_parameter_dir(dir);
+    let mut signature = read_signature(kv, &keytree::lib_parameter_dir(dir), name, nr, nw, dynamic);
+    let FuncSig { params, returns, .. } = &mut signature;
+    let scopes = kv.get_one(&keytree::lib_path_scopes(dir.trim_end_matches('/')));
+    let scopes = kvkind::body(&scopes);
+    if !scopes.is_empty() {
+        use ast::PathScope::*;
+        assert_eq!(scopes.len(), params.len() + returns.len());
+        for (index, (parameter, &scope)) in params.iter_mut().chain(returns).zip(scopes).enumerate() {
+            parameter.scope = [Value, Key, Children, Tree][scope as usize];
+            if parameter.scope >= Children {
+                parameter.name = format!("path{}", index + 1);
+            }
+        }
+    }
+    signature
+}
+
+fn read_signature(kv: &mut Kv, parameters: &str, name: &str, nr: i32, nw: i32, dynamic: bool) -> FuncSig {
     let mut read_parameter = |column: i32| {
         let key = format!("{parameters}[0,{column}]");
         let (ty, inplace) = kvkind::def_param_full(&kv.get_one(&key))
@@ -932,19 +952,7 @@ fn reconstruct_sig(kv: &mut Kv, dir: &str, name: &str, nr: i32, nw: i32, dynamic
         }
     };
     let mut params: Vec<_> = (1..=nr).map(|index| read_parameter(-index)).collect();
-    let mut returns: Vec<_> = (1..=nw).map(read_parameter).collect();
-    let scopes = kv.get_one(&keytree::lib_path_scopes(dir.trim_end_matches('/')));
-    let scopes = kvkind::body(&scopes);
-    if !scopes.is_empty() {
-        use ast::PathScope::*;
-        assert_eq!(scopes.len(), params.len() + returns.len());
-        for (index, (parameter, &scope)) in params.iter_mut().chain(&mut returns).zip(scopes).enumerate() {
-            parameter.scope = [Value, Key, Children, Tree][scope as usize];
-            if parameter.scope >= Children {
-                parameter.name = format!("path{}", index + 1);
-            }
-        }
-    }
+    let returns: Vec<_> = (1..=nw).map(read_parameter).collect();
     if dynamic {
         params.last_mut().expect("missing variadic parameter").ty.push_str("...");
     }

@@ -3697,19 +3697,21 @@ fn check_call_args(
     declared: &HashMap<String, String>,
     diags: &mut Vec<Diagnostic>,
 ) {
-    let sym = symbol::lookup(&e.op);
-    if sym.arith
-        || sym.cmp
-        || is_cast_op(&e.op)
-        || matches!(e.op.as_str(), "compactarray/new" | "map/new")
-    {
-        return;
-    }
-    if e.op == "key/abs" {
-        return;
-    }
-    if matches!(e.op.as_str(), "kvspace/listat" | "kvspace/listlen") {
-        return;
+    if e.call_kind != ast::CallKind::Rwkernel {
+        let sym = symbol::lookup(&e.op);
+        if sym.arith
+            || sym.cmp
+            || is_cast_op(&e.op)
+            || matches!(e.op.as_str(), "compactarray/new" | "map/new")
+        {
+            return;
+        }
+        if e.op == "key/abs" {
+            return;
+        }
+        if matches!(e.op.as_str(), "kvspace/listat" | "kvspace/listlen") {
+            return;
+        }
     }
     let Some(sig) = sig_lookup(sigs, e) else {
         return;
@@ -3733,7 +3735,9 @@ fn check_call_args(
         }
         let declared_value_type = deref_value_type(&raw).to_string();
         if is_matchable_kindexpr(&declared_value_type) {
-            if let Some(vt) = provable_arg_type(arg, declared, tm) {
+            let actual = provable_arg_type(arg, declared, tm)
+                .or_else(|| tm.get(&arg.val).cloned());
+            if let Some(vt) = actual {
                 if is_variable_arg(arg) && !value_matches(&declared_value_type, &vt) {
                     push_write_diag(
                         diags,
@@ -4071,6 +4075,9 @@ fn check_one_call_shape(
     tm: &HashMap<String, String>,
     diags: &mut Vec<Diagnostic>,
 ) {
+    for arg in &e.args {
+        check_one_call_shape(arg, sigs, tm, diags);
+    }
     if e.op == "map/new" && !e.args.is_empty() {
         return;
     }
@@ -4078,6 +4085,12 @@ fn check_one_call_shape(
         return;
     };
     let np = sig.params.len();
+    if e.call_kind == ast::CallKind::Rwkernel
+        && if sig.dynamic() { e.args.len() + 1 < np } else { e.args.len() != np }
+    {
+        push_write_diag(diags, format!("TypeError: {} expects {} arguments, got {}", e.call_name(), np, e.args.len()));
+        return;
+    }
     for (i, arg) in e.args.iter().enumerate() {
         let param = if i < np {
             &sig.params[i]
@@ -4106,13 +4119,10 @@ fn check_one_call_shape(
                 diags,
                 format!(
                     "TypeError: cannot pass {vt} to {declared_value_type} (parameter {})",
-                    param.name
+                    if param.name.is_empty() { (i + 1).to_string() } else { param.name.clone() }
                 ),
             );
         }
-    }
-    for arg in &e.args {
-        check_one_call_shape(arg, sigs, tm, diags);
     }
 }
 
