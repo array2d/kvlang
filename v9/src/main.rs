@@ -10,6 +10,7 @@ const ARCHITECTURE: u8 = 3;
 const SIGNATURE: u8 = 4;
 const SOURCE_CTIMES: u8 = 5;
 const TAIL_ROWS: u8 = 6;
+const LOOP_BINDINGS: u8 = 7;
 
 extern "C" {
     fn kvspaceConnect(connection: *const c_char) -> *mut c_void;
@@ -130,6 +131,15 @@ impl Library {
             .tail_rows()
             .flat_map(u32::to_le_bytes)
             .collect();
+        let mut bindings = Vec::new();
+        if let Some(region) = &kernel.loop_bindings {
+            bindings.extend_from_slice(&(region.exit as u32).to_le_bytes());
+            bindings.extend_from_slice(&signature[..4]);
+            for &(row, column) in &region.coordinates {
+                bindings.extend_from_slice(&(row as u32).to_le_bytes());
+                bindings.extend_from_slice(&column.to_le_bytes());
+            }
+        }
         let mut attributes = Vec::new();
         for (tag, value) in [
             (LANGTYPE, language_type.as_bytes()),
@@ -137,6 +147,7 @@ impl Library {
             (SIGNATURE, &signature[..]),
             (SOURCE_CTIMES, &sources[..]),
             (TAIL_ROWS, &tail_rows[..]),
+            (LOOP_BINDINGS, &bindings[..]),
         ] {
             if value.is_empty() {
                 continue;
@@ -186,10 +197,31 @@ fn run(arguments: &[String]) -> Result<(), String> {
     if library.0.is_null() {
         return Err("KVSpace connection failed".into());
     }
-    let kernel = compile::lower(&library, function)?;
+    let kernels = compile::lower(&library, function)?;
+    if kernels.len() > 1 && matches!(action, "llvm" | "cuda") {
+        return Err("cannot emit multiple loop kernels as one module".into());
+    }
+    for kernel in &kernels {
+        process(&library, function, action, kernel)?;
+    }
+    Ok(())
+}
+
+fn process(
+    library: &Library,
+    function: &str,
+    action: &str,
+    kernel: &compile::Kernel,
+) -> Result<(), String> {
     match action {
         "check" => {
-            printer::build(&kernel)?;
+            printer::build(kernel)?;
+            if let Some(region) = &kernel.loop_bindings {
+                println!(
+                    "{function}: loop entry={} exit={}",
+                    region.entry, region.exit
+                );
+            }
             for body in &kernel.functions {
                 for row in body.tail_rows() {
                     println!(
@@ -206,12 +238,12 @@ fn run(arguments: &[String]) -> Result<(), String> {
                 kernel.functions.iter().map(|f| f.rows.len()).sum::<usize>()
             );
         }
-        "llvm" => print!("{}", printer::llvm(&kernel)?),
-        "cuda" => print!("{}", printer::cuda(&kernel)?),
+        "llvm" => print!("{}", printer::llvm(kernel)?),
+        "cuda" => print!("{}", printer::cuda(kernel)?),
         "compile" => {
-            let (architecture, code, can_fail) = printer::build(&kernel)?;
+            let (architecture, code, can_fail) = printer::build(kernel)?;
             let key = format!("/rwkernel/llvm/{}", kernel.name);
-            library.publish(&key, &kernel, architecture, &code, can_fail)?;
+            library.publish(&key, kernel, architecture, &code, can_fail)?;
             println!("{key}");
         }
         _ => unreachable!(),

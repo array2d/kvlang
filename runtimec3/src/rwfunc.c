@@ -419,19 +419,18 @@ static void artifact_key(char *key, const char *name) {
     snprintf(key, ARTIFACT_CAPACITY, "%s%.*s_%s", artifact_prefix, (int)(leaf - name), name, leaf);
 }
 
-static Slice tail_rows(const Frame *frame) {
+static Slice artifact_attribute(const Frame *frame, const char *artifact, uint8_t tag) {
     void *space = frame->space;
     const char *name = frame->function;
     char key[ARTIFACT_CAPACITY];
-    artifact_key(key, name);
     uint64_t offset;
-    if (kvspaceResolveOffset(space, key, NULL, &offset))
+    if (kvspaceResolveOffset(space, artifact, NULL, &offset))
         return (Slice){0};
     const uint8_t *wire = kvspaceXvalueInProcessAddress(space) + offset;
     uint64_t size = kvspaceXvalueHeadTotalLen((const kvspaceXvalueHead *)wire);
     const uint8_t *rows, *sources;
     uint16_t length, source_length;
-    if (kvspaceXvalueGetAttr(wire, size, 6, &rows, &length) || length % sizeof(uint32_t) ||
+    if (kvspaceXvalueGetAttr(wire, size, tag, &rows, &length) || length % sizeof(uint32_t) ||
         kvspaceXvalueGetAttr(wire, size, 5, &sources, &source_length) ||
         source_length < sizeof(int64_t) + strlen(name) + 1 ||
         memcmp(sources + sizeof(int64_t), name, strlen(name) + 1))
@@ -446,7 +445,9 @@ static Slice tail_rows(const Frame *frame) {
 static bool self_tail(const Frame *frame, Slice name) {
     if (!slot_is(name, frame->function))
         return false;
-    Slice rows = tail_rows(frame);
+    char key[ARTIFACT_CAPACITY];
+    artifact_key(key, frame->function);
+    Slice rows = artifact_attribute(frame, key, 6);
     for (size_t i = 0; i < rows.length; i += sizeof(uint32_t)) {
         uint32_t row;
         memcpy(&row, rows.data + i, sizeof row);
@@ -482,7 +483,41 @@ static int reuse_frame(const Frame *frame, const uint64_t *arguments, const uint
     return status ? status : publish(frame, (Position){.stack = frame->position.stack, .row = 1});
 }
 
-static int jump(const Frame *frame, int column) {
+static int loop_operand(Frame *operand, const uint8_t *binding) {
+    int32_t column;
+    memcpy(&operand->position.row, binding, 4);
+    memcpy(&column, binding + 4, 4);
+    return column;
+}
+
+static int run_loop(KVLangRuntime *runtime, const Frame *frame, const char *name, Slice bindings) {
+    uint32_t exit_row;
+    uint16_t reads, writes;
+    if (bindings.length < 8)
+        return -EBADMSG;
+    memcpy(&exit_row, bindings.data, 4);
+    memcpy(&reads, bindings.data + 4, 2);
+    memcpy(&writes, bindings.data + 6, 2);
+    size_t count = reads + writes;
+    if (!exit_row || !writes || bindings.length != 8 + count * 8)
+        return -EBADMSG;
+    Frame operand = *frame;
+    uint64_t values[count];
+    uint8_t types[count];
+    const uint8_t *coordinates = bindings.data + 8;
+    for (size_t i = 0; i < reads; ++i) {
+        int column = loop_operand(&operand, coordinates + i * 8);
+        REQUIRE_SUCCESS(read_operand(&operand, column, &types[i], &values[i]));
+    }
+    REQUIRE_SUCCESS(launchrwkerneltyped(runtime, name, values, reads, values + reads, writes, types));
+    for (size_t i = reads; i < count; ++i) {
+        int column = loop_operand(&operand, coordinates + i * 8);
+        REQUIRE_SUCCESS(write_operand(&operand, column, types[i], values[i]));
+    }
+    return publish(frame, (Position){.stack = frame->position.stack, .row = exit_row});
+}
+
+static int jump(KVLangRuntime *runtime, const Frame *frame, int column, bool compiled) {
     Slot target;
     REQUIRE_SUCCESS(slot(frame, ".text", frame->position.row, column, &target));
     int64_t row;
@@ -491,6 +526,18 @@ static int jump(const Frame *frame, int column) {
     memcpy(&row, target.body.data, sizeof row);
     if (row < 1 || row > INT32_MAX)
         return -EBADMSG;
+    if (compiled) {
+        char key[ARTIFACT_CAPACITY + 20];
+        artifact_key(key, frame->function);
+        size_t length = strlen(key);
+        snprintf(key + length, sizeof key - length, ".loop.%u", (unsigned)row);
+        Slice bindings = artifact_attribute(frame, key, 7);
+        if (bindings.length) {
+            int status = run_loop(runtime, frame, key + sizeof artifact_prefix - 1, bindings);
+            if (status != -ESTALE && status != -ENOEXEC)
+                return status;
+        }
+    }
     return publish(frame, (Position){.stack = frame->position.stack, .row = row});
 }
 
@@ -578,7 +625,7 @@ static int step(KVLangRuntime *runtime, const Frame *frame, bool compiled) {
     if (!function && slot_is(name, "_return"))
         return reads || writes ? -EBADMSG : return_frame(frame);
     if (!function && slot_is(name, "_goto"))
-        return reads != 1 || writes ? -EBADMSG : jump(frame, -1);
+        return reads != 1 || writes ? -EBADMSG : jump(runtime, frame, -1, compiled);
     if (!function && slot_is(name, "_branch")) {
         if (reads != 3 || writes)
             return -EBADMSG;
@@ -587,7 +634,7 @@ static int step(KVLangRuntime *runtime, const Frame *frame, bool compiled) {
         REQUIRE_SUCCESS(read_operand(frame, -1, &type, &condition));
         if (type != RWKERNEL_BOOL)
             return -EBADMSG;
-        return jump(frame, condition ? -2 : -3);
+        return jump(runtime, frame, condition ? -2 : -3, compiled);
     }
     char target[KEY_CAPACITY];
     if (name.length >= sizeof target)

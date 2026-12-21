@@ -80,6 +80,8 @@ static int bind_sources(RWKernel *kernel, const uint8_t *record, size_t length) 
     const char *symbol = strrchr(name, '/');
     symbol = symbol ? symbol + 1 : name;
     size_t package_length = symbol - name;
+    const char *loop = strstr(symbol, ".loop.");
+    size_t owner_length = loop ? (size_t)(loop - name) : strlen(name);
     while (record < end) {
         if ((size_t)(end - record) <= sizeof(int64_t))
             return -ENOEXEC;
@@ -88,8 +90,8 @@ static int bind_sources(RWKernel *kernel, const uint8_t *record, size_t length) 
         if (!terminator || terminator == function)
             return -ENOEXEC;
         size_t size = terminator - function;
-        if (!kernel->sources && (size + 1 != strlen(name) || memcmp(function, name, package_length) ||
-                                 strcmp((const char *)function + package_length, symbol + 1)))
+        if (!kernel->sources && (size + 1 != owner_length || memcmp(function, name, package_length) ||
+                                 memcmp(function + package_length, symbol + 1, size - package_length)))
             return -ENOEXEC;
         Source *source = malloc(sizeof *source + size + sizeof "/lib//‥ctime");
         if (!source)
