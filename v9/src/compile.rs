@@ -21,10 +21,9 @@ fn signature(
     function: &str,
     ctimes: &mut Vec<(String, i64)>,
 ) -> Result<(usize, usize), String> {
-    let key = format!("{function}/‥ctime");
-    if !ctimes.iter().any(|(source, _)| source == &key) {
-        let ctime = library.ctime(&key)?;
-        ctimes.push((key, ctime));
+    let name = function.strip_prefix("/lib/").ok_or("expected /lib/foo")?;
+    if !ctimes.iter().any(|(source, _)| source == name) {
+        ctimes.push((name.to_owned(), library.ctime(name)?));
     }
     let (kind, body) = library.read(&format!("{function}/.text/[0,0]"))?;
     if kind != "rwfunc" || body.len() != 5 || body[4] != 0 {

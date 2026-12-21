@@ -1,6 +1,6 @@
 # 从 rwfunc 到 CPU rwkernel
 
-`layout` 把源码写入 KVSpace。runtimec3 解释 `/lib` 中的 rwfunc，v9 从同一份数据生成 LLVM 中间表示，再交给 Clang 编译。两者都只读函数的 `.text` 和 `.param`。`.src` 用于回看源码。
+`layout` 把源码写入 KVSpace。runtimec3 解释 `/lib` 中的 rwfunc，v9 从同一份数据生成 LLVM 中间表示，再交给 Clang 编译。两者都从 `.text` 和 `.param` 读取定义。v9 记录入口与所有展开函数的 `‥ctime`。`.src` 用于回看源码。
 
 ## 函数与调用点
 
@@ -9,7 +9,7 @@
 | 键 | langtype | body |
 | --- | --- | --- |
 | `/lib/score/.text/[0,0]` | `rwfunc` | 读 3，写 1，定长 |
-| `/lib/score/.text/[1,0]` | `rwfunc` | 读 3，写 1，定长，目标 `/lib/affine` |
+| `/lib/score/.text/[1,0]` | `rwfunc` | 读 3，写 1，定长，目标 `affine` |
 | `/lib/score/.text/[2,0]` | `rwkernel` | 读 2，写 1，定长，目标 `_mul` |
 | `/lib/score/.text/[3,0]` | `rwkernel` | 读 0，写 0，定长，目标 `_return` |
 
@@ -28,11 +28,20 @@ v9 用管道将 LLVM 中间表示交给 Clang，读取它输出的目标文件�
 ```text
 KVSpace XValue
   head    16 bytes   bodylen:u64 | attrslen:u16 | padding:6
-  body    N bytes    architecture:8 | reads:u16 | writes:u16 | code:N-12
-  attrs              langtype = [N]uint8
+  body    N bytes    native instructions
+  attrs              langtype | architecture | argument counts | source ctimes
 ```
 
-架构名为 `aarch64` 或 `x86_64`，尾部补零到 8 字节。两个小端 uint16 依次为读数量和写数量。第 12 字节偏移处开始存放机器码，首条指令使用统一的 C 调用约定。
+`bodylen` 即代码长度。第一个字节是入口，机器码不含地址或自定义文件头。按属性编号升序列出编码。
+
+| 属性编号 | 内容 |
+| --- | --- |
+| 1 | `[N]uint8`，N 为机器码字节数 |
+| 3 | 目标架构 `aarch64` 或 `x86_64`，无结尾零字节 |
+| 4 | 两个小端 uint16，依次为每组输入和输出的槽数 |
+| 5 | 每个来源的 64 位小端 `ctime` 和以零字节结束的完整 UTF-8 调用名。入口排在最前，重复展开只记录一次 |
+
+每条属性使用 KVSpace 的一字节标签和两字节长度。属性区总长度超过 65535 字节时，v9 在发布前拒绝编译产物。统一的 C 入口为
 
 ```c
 void _score(const uint64_t *reads, uint64_t *writes);

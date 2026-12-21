@@ -68,7 +68,7 @@ pub fn cuda(kernel: &Kernel) -> Result<String, String> {
     Ok(source)
 }
 
-pub fn build(kernel: &Kernel) -> Result<Vec<u8>, String> {
+pub fn build(kernel: &Kernel) -> Result<(&'static str, Vec<u8>), String> {
     let mut child = Command::new("clang")
         .args([
             "-x",
@@ -100,8 +100,8 @@ pub fn build(kernel: &Kernel) -> Result<Vec<u8>, String> {
     }
     let file = object::File::parse(output.stdout.as_slice()).map_err(|error| error.to_string())?;
     let architecture = match file.architecture() {
-        object::Architecture::Aarch64 => b"aarch64\0",
-        object::Architecture::X86_64 => b"x86_64\0\0",
+        object::Architecture::Aarch64 => "aarch64",
+        object::Architecture::X86_64 => "x86_64",
         other => return Err(format!("unsupported CPU: {other:?}")),
     };
     let name = kernel.name.rsplit('/').next().unwrap();
@@ -125,25 +125,8 @@ pub fn build(kernel: &Kernel) -> Result<Vec<u8>, String> {
         ));
     }
     let code = section.data().map_err(|error| error.to_string())?;
-    let ctimes_length = kernel
-        .ctimes
-        .iter()
-        .map(|(key, _)| 8 + key.len() + 1)
-        .sum::<usize>();
-    let mut image = Vec::with_capacity(16 + ctimes_length + code.len());
-    image.extend_from_slice(architecture);
-    image.extend_from_slice(&(kernel.inputs as u16).to_le_bytes());
-    image.extend_from_slice(&(kernel.results.len() as u16).to_le_bytes());
-    image.extend_from_slice(
-        &u32::try_from(ctimes_length)
-            .map_err(|e| e.to_string())?
-            .to_le_bytes(),
-    );
-    for (key, ctime) in &kernel.ctimes {
-        image.extend_from_slice(&ctime.to_le_bytes());
-        image.extend_from_slice(key.as_bytes());
-        image.push(0);
+    if code.is_empty() {
+        return Err(format!("{name}: empty code section"));
     }
-    image.extend_from_slice(code);
-    Ok(image)
+    Ok((architecture, code.to_vec()))
 }

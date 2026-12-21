@@ -2,7 +2,6 @@
 #include "kvlang_runtime.h"
 
 #include <errno.h>
-#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,12 +11,13 @@
 
 typedef void (*Entry)(const uint64_t *, uint64_t *);
 
-typedef struct {
-    char architecture[8];
-    uint16_t read_count;
-    uint16_t write_count;
-    uint32_t ctimes_length;
-} KernelHeader;
+enum { ARCHITECTURE = 3, ARGUMENT_COUNTS = 4, SOURCE_CTIMES = 5 };
+
+typedef struct Source {
+    struct Source *next;
+    int64_t ctime;
+    char key[];
+} Source;
 
 typedef struct RWKernel {
     const char *name;
@@ -26,7 +26,7 @@ typedef struct RWKernel {
     Entry entry;
     size_t code_length;
     struct RWKernel *next;
-    uint32_t ctimes_length;
+    Source *sources;
 } RWKernel;
 
 static void add(const uint64_t *reads, uint64_t *writes) { writes[0] = reads[0] + reads[1]; }
@@ -35,10 +35,10 @@ static void multiply(const uint64_t *reads, uint64_t *writes) { writes[0] = read
 static void copy(const uint64_t *reads, uint64_t *writes) { writes[0] = reads[0]; }
 
 static const RWKernel builtins[] = {
-    {"_add", 2, 1, add, 0, NULL, 0},
-    {"_copy", 1, 1, copy, 0, NULL, 0},
-    {"_mul", 2, 1, multiply, 0, NULL, 0},
-    {"_sub", 2, 1, subtract, 0, NULL, 0},
+    {"_add", 2, 1, add, 0, NULL, NULL},
+    {"_copy", 1, 1, copy, 0, NULL, NULL},
+    {"_mul", 2, 1, multiply, 0, NULL, NULL},
+    {"_sub", 2, 1, subtract, 0, NULL, NULL},
 };
 
 static const RWKernel *lookup(const KVLangRuntime *runtime, const char *name) {
@@ -51,17 +51,19 @@ static const RWKernel *lookup(const KVLangRuntime *runtime, const char *name) {
     return NULL;
 }
 
-static int check_ctimes(void *kvspace, const uint8_t *record, size_t length) {
-    const uint8_t *end = record + length;
-    while (record < end) {
-        if ((size_t)(end - record) <= sizeof(int64_t))
-            return -ENOEXEC;
-        const uint8_t *key = record + sizeof(int64_t);
-        const uint8_t *terminator = memchr(key, 0, end - key);
-        if (!terminator || terminator == key)
-            return -ENOEXEC;
+static void release_kernel(RWKernel *kernel) {
+    while (kernel->sources) {
+        Source *source = kernel->sources;
+        kernel->sources = source->next;
+        free(source);
+    }
+    free(kernel);
+}
+
+static int check_ctimes(void *kvspace, const Source *source) {
+    for (; source; source = source->next) {
         uint64_t offset;
-        int status = kvspaceResolveOffset(kvspace, (const char *)key, NULL, &offset);
+        int status = kvspaceResolveOffset(kvspace, source->key, NULL, &offset);
         if (status)
             return status == -ENOENT ? -ESTALE : status;
         const uint8_t *wire = kvspaceXvalueInProcessAddress(kvspace) + offset;
@@ -70,11 +72,39 @@ static int check_ctimes(void *kvspace, const uint8_t *record, size_t length) {
         if (head->bodylen != sizeof(int64_t) || kvlangXvalueAttrLangtype(wire, &type) != 5 ||
             memcmp(type, "int64", 5))
             return -EBADMSG;
-        if (memcmp(record, wire + KVSPACE_XVALUE_HEAD_LEN, sizeof(int64_t)))
+        if (memcmp(&source->ctime, wire + KVSPACE_XVALUE_HEAD_LEN, sizeof(int64_t)))
             return -ESTALE;
-        record = terminator + 1;
     }
     return 0;
+}
+
+static int bind_sources(RWKernel *kernel, const uint8_t *record, size_t length) {
+    const uint8_t *end = record + length;
+    const char *name = kernel->name;
+    const char *symbol = strrchr(name, '/');
+    symbol = symbol ? symbol + 1 : name;
+    size_t package_length = symbol - name;
+    while (record < end) {
+        if ((size_t)(end - record) <= sizeof(int64_t))
+            return -ENOEXEC;
+        const uint8_t *function = record + sizeof(int64_t);
+        const uint8_t *terminator = memchr(function, 0, end - function);
+        if (!terminator || terminator == function)
+            return -ENOEXEC;
+        size_t size = terminator - function;
+        if (!kernel->sources && (size + 1 != strlen(name) || memcmp(function, name, package_length) ||
+                                 strcmp((const char *)function + package_length, symbol + 1)))
+            return -ENOEXEC;
+        Source *source = malloc(sizeof *source + size + sizeof "/lib//‥ctime");
+        if (!source)
+            return -ENOMEM;
+        memcpy(&source->ctime, record, sizeof source->ctime);
+        snprintf(source->key, size + sizeof "/lib//‥ctime", "/lib/%s/‥ctime", function);
+        source->next = kernel->sources;
+        kernel->sources = source;
+        record = terminator + 1;
+    }
+    return kernel->sources ? 0 : -ENOEXEC;
 }
 
 int loadrwkernel(KVLangRuntime *runtime, const char *artifact) {
@@ -94,61 +124,60 @@ int loadrwkernel(KVLangRuntime *runtime, const char *artifact) {
         return status;
     const uint8_t *wire = kvspaceXvalueInProcessAddress(runtime->kvspace) + offset;
     const kvspaceXvalueHead *head = (const kvspaceXvalueHead *)wire;
-    const uint8_t *type;
-    uint16_t size = kvlangXvalueAttrLangtype(wire, &type);
+    const uint64_t total = kvspaceXvalueHeadTotalLen(head);
+    const size_t code_length = head->bodylen;
+    const uint8_t *type, *architecture, *counts, *sources;
+    uint16_t architecture_length, counts_length, sources_length;
+    uint16_t type_length = kvlangXvalueAttrLangtype(wire, &type);
     char expected[32];
-    int length = snprintf(expected, sizeof expected, "[%" PRIu64 "]uint8", head->bodylen);
-    if (size != length || memcmp(type, expected, size))
+    int length = snprintf(expected, sizeof expected, "[%zu]uint8", code_length);
+    if (!code_length || type_length != length || memcmp(type, expected, type_length) ||
+        kvspaceXvalueGetAttr(wire, total, ARCHITECTURE, &architecture, &architecture_length) ||
+        kvspaceXvalueGetAttr(wire, total, ARGUMENT_COUNTS, &counts, &counts_length) ||
+        kvspaceXvalueGetAttr(wire, total, SOURCE_CTIMES, &sources, &sources_length))
         return -EBADMSG;
 
 #if defined(__aarch64__)
-    static const char architecture[8] = "aarch64";
+    static const char target[] = "aarch64";
 #elif defined(__x86_64__)
-    static const char architecture[8] = "x86_64";
+    static const char target[] = "x86_64";
 #else
 #error Unsupported processor
 #endif
-    const uint8_t *body = wire + KVSPACE_XVALUE_HEAD_LEN;
-    KernelHeader header;
-    if (head->bodylen <= sizeof header)
-        return -ENOEXEC;
-    memcpy(&header, body, sizeof header);
-    if (memcmp(header.architecture, architecture, sizeof architecture) || !header.write_count)
+    if (architecture_length != sizeof target - 1 || memcmp(architecture, target, architecture_length) ||
+        counts_length != 4 || !(counts[2] | counts[3]))
         return -ENOEXEC;
 
-    const uint8_t *ctimes = body + sizeof header;
-    if (!header.ctimes_length || header.ctimes_length >= head->bodylen - sizeof header)
-        return -ENOEXEC;
-    status = check_ctimes(runtime->kvspace, ctimes, header.ctimes_length);
-    if (status)
-        return status;
-    char source[4096];
-    int written = snprintf(source, sizeof source, "/lib/%.*s%s/‥ctime", (int)(symbol - name), name, symbol + 1);
-    if (written < 0 || (size_t)written >= sizeof source ||
-        strcmp(source, (const char *)ctimes + sizeof(int64_t)))
-        return -ENOEXEC;
-    const size_t code_length = head->bodylen - sizeof header - header.ctimes_length;
-    RWKernel *kernel = malloc(sizeof *kernel + header.ctimes_length + strlen(name) + 1);
+    RWKernel *kernel = calloc(1, sizeof *kernel + strlen(name) + 1);
     if (!kernel)
         return -ENOMEM;
+    kernel->name = strcpy((char *)(kernel + 1), name);
+    kernel->read_count = counts[0] | (counts[1] << 8);
+    kernel->write_count = counts[2] | (counts[3] << 8);
+    status = bind_sources(kernel, sources, sources_length);
+    if (!status)
+        status = check_ctimes(runtime->kvspace, kernel->sources);
+    if (status) {
+        release_kernel(kernel);
+        return status;
+    }
     void *code = mmap(NULL, code_length, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (code == MAP_FAILED) {
         status = -errno;
-        free(kernel);
+        release_kernel(kernel);
         return status;
     }
-    memcpy(code, ctimes + header.ctimes_length, code_length);
+    memcpy(code, wire + KVSPACE_XVALUE_HEAD_LEN, code_length);
     __builtin___clear_cache(code, (char *)code + code_length);
     if (mprotect(code, code_length, PROT_READ | PROT_EXEC)) {
         status = -errno;
         munmap(code, code_length);
-        free(kernel);
+        release_kernel(kernel);
         return status;
     }
-    memcpy(kernel + 1, ctimes, header.ctimes_length);
-    char *owned_name = strcpy((char *)(kernel + 1) + header.ctimes_length, name);
-    *kernel = (RWKernel){owned_name, header.read_count, header.write_count, (Entry)code,
-                         code_length, runtime->kernels, header.ctimes_length};
+    kernel->entry = (Entry)code;
+    kernel->code_length = code_length;
+    kernel->next = runtime->kernels;
     runtime->kernels = kernel;
     return 0;
 }
@@ -158,7 +187,7 @@ void unloadrwkernels(KVLangRuntime *runtime) {
         RWKernel *kernel = runtime->kernels;
         runtime->kernels = kernel->next;
         munmap((void *)kernel->entry, kernel->code_length);
-        free(kernel);
+        release_kernel(kernel);
     }
 }
 
@@ -171,7 +200,7 @@ int launchrwkernel(const KVLangRuntime *runtime, const char *name,
     if (kernel->read_count != read_count || kernel->write_count != write_count ||
         (read_count && !reads) || (write_count && !writes))
         return -EINVAL;
-    int status = check_ctimes(runtime->kvspace, (const uint8_t *)(kernel + 1), kernel->ctimes_length);
+    int status = check_ctimes(runtime->kvspace, kernel->sources);
     if (status)
         return status;
     kernel->entry(reads, writes);

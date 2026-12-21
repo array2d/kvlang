@@ -5,6 +5,11 @@ use std::ffi::{c_char, c_void, CString};
 use std::process::ExitCode;
 use std::{ptr, slice};
 
+const LANGTYPE: u8 = 1;
+const ARCHITECTURE: u8 = 3;
+const ARGUMENT_COUNTS: u8 = 4;
+const SOURCE_CTIMES: u8 = 5;
+
 extern "C" {
     fn kvspaceConnect(connection: *const c_char) -> *mut c_void;
     fn kvspaceClose(handle: *mut c_void);
@@ -22,12 +27,11 @@ extern "C" {
         data: *mut *const u8,
         size: *mut u16,
     ) -> i32;
-    fn kvlangXvalueNewBufferArray(
+    fn kvlangxvalueNew(
         handle: *mut c_void,
         key: *const c_char,
-        data: *const u8,
-        size: u64,
-        language_type: *const c_char,
+        body_length: u64,
+        attributes_length: u16,
     ) -> *mut u8;
 }
 
@@ -56,7 +60,7 @@ impl Library {
             if kvspaceXvalueGetAttr(
                 address,
                 16 + length + u64::from(attributes),
-                1,
+                LANGTYPE,
                 &mut language_type,
                 &mut size,
             ) != 0
@@ -72,28 +76,64 @@ impl Library {
         }
     }
 
-    fn ctime(&self, key: &str) -> Result<i64, String> {
-        let (kind, body) = self.read(key)?;
+    fn ctime(&self, name: &str) -> Result<i64, String> {
+        let key = format!("/lib/{name}/‥ctime");
+        let (kind, body) = self.read(&key)?;
         if kind != "int64" || body.len() != 8 {
             return Err(format!("{key}: expected int64 ctime"));
         }
         Ok(i64::from_le_bytes(body.try_into().unwrap()))
     }
 
-    fn publish(&self, key: &str, image: &[u8]) -> Result<(), String> {
+    fn publish(
+        &self,
+        key: &str,
+        kernel: &compile::Kernel,
+        architecture: &str,
+        code: &[u8],
+    ) -> Result<(), String> {
+        let mut sources = Vec::new();
+        for (source, ctime) in &kernel.ctimes {
+            sources.extend_from_slice(&ctime.to_le_bytes());
+            sources.extend_from_slice(source.as_bytes());
+            sources.push(0);
+        }
+        let language_type = format!("[{}]uint8", code.len());
+        let mut counts = [0; 4];
+        counts[..2].copy_from_slice(&(kernel.inputs as u16).to_le_bytes());
+        counts[2..].copy_from_slice(&(kernel.results.len() as u16).to_le_bytes());
+        let mut attributes = Vec::new();
+        for (tag, value) in [
+            (LANGTYPE, language_type.as_bytes()),
+            (ARCHITECTURE, architecture.as_bytes()),
+            (ARGUMENT_COUNTS, &counts[..]),
+            (SOURCE_CTIMES, &sources[..]),
+        ] {
+            let length =
+                u16::try_from(value.len()).map_err(|_| format!("{key}: attribute too long"))?;
+            attributes.push(tag);
+            attributes.extend_from_slice(&length.to_le_bytes());
+            attributes.extend_from_slice(value);
+        }
+        let size = u16::try_from(attributes.len())
+            .map_err(|_| format!("{key}: attributes exceed 65535 bytes"))?;
+        for (source, ctime) in &kernel.ctimes {
+            if self.ctime(source)? != *ctime {
+                return Err(format!("{source}: changed during compilation"));
+            }
+        }
         let path = CString::new(key).unwrap();
-        let language_type = CString::new(format!("[{}]uint8", image.len())).unwrap();
-        let stored = unsafe {
-            kvlangXvalueNewBufferArray(
-                self.0,
-                path.as_ptr(),
-                image.as_ptr(),
-                image.len() as u64,
-                language_type.as_ptr(),
-            )
-        };
-        if stored.is_null() {
-            return Err(format!("{key}: KVSpace write failed"));
+        unsafe {
+            let wire = kvlangxvalueNew(self.0, path.as_ptr(), code.len() as u64, size);
+            if wire.is_null() {
+                return Err(format!("{key}: KVSpace allocation failed"));
+            }
+            ptr::copy_nonoverlapping(code.as_ptr(), wire.add(16), code.len());
+            ptr::copy_nonoverlapping(
+                attributes.as_ptr(),
+                wire.add(16 + code.len()),
+                attributes.len(),
+            );
         }
         Ok(())
     }
@@ -124,14 +164,9 @@ fn run(arguments: &[String]) -> Result<(), String> {
         "llvm" => print!("{}", printer::llvm(&kernel)),
         "cuda" => print!("{}", printer::cuda(&kernel)?),
         "compile" => {
-            let image = printer::build(&kernel)?;
+            let (architecture, code) = printer::build(&kernel)?;
             let key = format!("/rwkernel/llvm/{}", kernel.name);
-            for (source, ctime) in &kernel.ctimes {
-                if library.ctime(source)? != *ctime {
-                    return Err(format!("{source}: changed during compilation"));
-                }
-            }
-            library.publish(&key, &image)?;
+            library.publish(&key, &kernel, architecture, &code)?;
             println!("{key}");
         }
         _ => unreachable!(),
