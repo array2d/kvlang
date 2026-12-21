@@ -41,7 +41,7 @@ KERNELS = KVLANG_ROOT / "rwkernel"
 HOST_SOURCES = (KERNELS / "_println.c", KERNELS / "time/_now.c")
 COMPUTE_SOURCES = sorted(set(KERNELS.rglob("_*.c")).difference(HOST_SOURCES))
 LAYOUT = KVLANG_ROOT / "bin/kvlanglayout"
-COMPILER = KVLANG_ROOT / "v9/target/debug/v9"
+COMPILER = KVLANG_ROOT / "bin/v9"
 NATIVE = ("python", "rust", "c")
 EXT = {"kvlang": ".kv", "python": ".py", "rust": ".rs", "c": ".c"}
 

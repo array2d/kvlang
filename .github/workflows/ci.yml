@@ -8,14 +8,15 @@ jobs:
     runs-on: ${{ matrix.system }}
     steps:
       - uses: actions/checkout@v4
+      - name: Install LLVM development tools
+        run: bash ci/deps.sh --llvm
       - name: Build layout, runtimec3 and v9
         run: |
           set -euo pipefail
           version=$(python3 -c 'import json; print(json.load(open("deps.json"))["kvspace"])')
           git clone --depth 1 --branch "$version" https://github.com/array2d/kvspace.git "$RUNNER_TEMP/kvspace"
           "$RUNNER_TEMP/kvspace/ci/deps.sh"
-          make layout runtimec3 KVSPACE_SRC="$RUNNER_TEMP/kvspace"
-          cargo build --manifest-path v9/Cargo.toml
+          make layout runtimec3 v9 KVSPACE_SRC="$RUNNER_TEMP/kvspace"
       - name: Compare interpreted and compiled scalar calls
         run: |
           set -euo pipefail
@@ -152,15 +153,15 @@ jobs:
           SOURCE
           bin/kvlanglayout "$RUNNER_TEMP/score.kv" "$store"
           bin/kvlanglayout tutorial/runtimec/01-basics/chinese_ident.kv "$store"
-          v9/target/debug/v9 check "$store" /lib/opposite
-          if v9/target/debug/v9 check "$store" /lib/absolute; then exit 1; fi
+          bin/v9 check "$store" /lib/opposite
+          if bin/v9 check "$store" /lib/absolute; then exit 1; fi
           bin/kvlanglayout rwkernel "$store" gcc rwkernel/_abs.c
-          if reason=$(v9/target/debug/v9 compile "$store" /lib/absolute 2>&1); then exit 1; fi
+          if reason=$(bin/v9 compile "$store" /lib/absolute 2>&1); then exit 1; fi
           grep -F 'cannot fuse C with gcc' <<<"$reason"
           sed 's/return (int64_t)value/extern void report(uint64_t); report(value); return (int64_t)value/' \
             rwkernel/_abs.c >"$RUNNER_TEMP/_abs.c"
           bin/kvlanglayout rwkernel "$store" clang "$RUNNER_TEMP/_abs.c"
-          if reason=$(v9/target/debug/v9 check "$store" /lib/absolute 2>&1); then exit 1; fi
+          if reason=$(bin/v9 check "$store" /lib/absolute 2>&1); then exit 1; fi
           grep -F 'external or effectful call' <<<"$reason"
           compute=()
           for source in rwkernel/_*.c rwkernel/*/_*.c; do
@@ -169,44 +170,44 @@ jobs:
           bin/kvlanglayout rwkernel "$store" clang "${compute[@]}"
           bin/kvlanglayout rwkernel "$store" clang --host rwkernel/time/_now.c rwkernel/_println.c
           for name in bad_root bad_power; do
-            if reason=$(v9/target/debug/v9 check "$store" "/lib/$name" 2>&1); then exit 1; fi
-            grep -F 'expected float64, got Integer' <<<"$reason"
+            if reason=$(bin/v9 check "$store" "/lib/$name" 2>&1); then exit 1; fi
+            grep -F 'expected float64, got int64' <<<"$reason"
           done
           if reason=$(echo 'rwfunc invalid() -> () { _sqrt(144) }' | bin/kvlanglayout /dev/stdin "$store" 2>&1); then exit 1; fi
           grep -F 'cannot pass int64 to float64' <<<"$reason"
           for name in quotient countdown root distance squared choose compare_tags; do
-            v9/target/debug/v9 compile "$store" "/lib/$name"
+            bin/v9 compile "$store" "/lib/$name"
           done
-          v9/target/debug/v9 check "$store" /lib/shifted
-          fused=$(v9/target/debug/v9 emit "$store" /lib/shifted llvm)
-          if grep -E '@function|@implementation' <<<"$fused"; then exit 1; fi
-          v9/target/debug/v9 compile "$store" /lib/shifted
+          bin/v9 check "$store" /lib/shifted
+          fused=$(bin/v9 emit "$store" /lib/shifted llvm)
+          if grep -E '@body\.|@implementation' <<<"$fused"; then exit 1; fi
+          bin/v9 compile "$store" /lib/shifted
           bin/kvlanglayout rwkernel "$store" clang rwkernel/_abs.c
-          if reason=$(v9/target/debug/v9 compile "$store" /lib/timed_score 2>&1); then exit 1; fi
+          if reason=$(bin/v9 compile "$store" /lib/timed_score 2>&1); then exit 1; fi
           grep -F 'unsupported rwkernel time/_now' <<<"$reason"
           python3 benchmark/run.py --check-fusion
           sed 's/__SCALE__/64/g' benchmark/cases/quicksort/quicksort.kv | bin/kvlanglayout /dev/stdin "$store"
-          v9/target/debug/v9 compile "$store" /lib/split_partition
+          bin/v9 compile "$store" /lib/split_partition
           bin/kvlanglayout tutorial/runtimec/06-algo/gcd.kv "$store"
           sed 's/__SCALE__/10/g' benchmark/cases/fib/fib.kv | bin/kvlanglayout /dev/stdin "$store"
           sed 's/__SCALE__/6/g' benchmark/cases/nqueens/nqueens.kv | bin/kvlanglayout /dev/stdin "$store"
           sed 's/__SCALE__/2000/g' benchmark/cases/iops/iops.kv | bin/kvlanglayout /dev/stdin "$store"
-          if reason=$(v9/target/debug/v9 check "$store" /lib/fib 2>&1); then exit 1; fi
+          if reason=$(bin/v9 check "$store" /lib/fib 2>&1); then exit 1; fi
           grep -F 'row 10 still calls a function' <<<"$reason"
           grep -F 'row 11 still computes add' <<<"$reason"
-          v9/target/debug/v9 check "$store" /lib/gcd | grep -F 'reuse frame'
-          v9/target/debug/v9 compile "$store" /lib/gcd
-          v9/target/debug/v9 compile "$store" /lib/iops --no-publish
+          bin/v9 check "$store" /lib/gcd | grep -F 'reuse frame'
+          bin/v9 compile "$store" /lib/gcd
+          bin/v9 compile "$store" /lib/iops --no-publish
           if echo 'rwfunc invalid_clock() -> () { time/_now(1) }' | bin/kvlanglayout /dev/stdin "$store"; then exit 1; fi
-          v9/target/debug/v9 compile "$store" /lib/iops
-          v9/target/debug/v9 compile "$store" /lib/increment_counters
-          v9/target/debug/v9 compile "$store" /lib/数学/几何/相加
-          if v9/target/debug/v9 check "$store" /lib/add; then exit 1; fi
-          if v9/target/debug/v9 compile "$store" /lib/add; then exit 1; fi
-          v9/target/debug/v9 compile "$store" /lib/a/add
-          v9/target/debug/v9 compile "$store" /lib/score
-          v9/target/debug/v9 compile "$store" /lib/reverse
-          if v9/target/debug/v9 compile "$store" /lib/interrupted; then exit 1; fi
+          bin/v9 compile "$store" /lib/iops
+          bin/v9 compile "$store" /lib/increment_counters
+          bin/v9 compile "$store" /lib/数学/几何/相加
+          if bin/v9 check "$store" /lib/add; then exit 1; fi
+          if bin/v9 compile "$store" /lib/add; then exit 1; fi
+          bin/v9 compile "$store" /lib/a/add
+          bin/v9 compile "$store" /lib/score
+          bin/v9 compile "$store" /lib/reverse
+          if bin/v9 compile "$store" /lib/interrupted; then exit 1; fi
           cc -std=c11 -Iruntimec3/include -Irwkernel -I"$RUNNER_TEMP/kvspace/include" -x c - \
             -o "$RUNNER_TEMP/launchrwkernel" -Llib -Wl,-rpath,"$PWD/lib" -lruntimec3 -lkvlanglayout -lkvspace <<'SOURCE'
           #include <assert.h>
@@ -434,9 +435,12 @@ jobs:
           bin/kvlanglayout rwkernel "$loops" clang "${compute[@]}"
           bin/kvlanglayout rwkernel "$loops" clang --host rwkernel/time/_now.c rwkernel/_println.c
           sed 's/__SCALE__/100/g' benchmark/cases/prime_sieve/prime_sieve.kv | bin/kvlanglayout /dev/stdin "$loops"
-          v9/target/debug/v9 compile "$loops" /lib/prime_sieve --no-publish | grep -F 'loop entry='
+          plan=$(bin/v9 compile "$loops" /lib/prime_sieve --no-publish)
+          grep -F 'loop entry=' <<<"$plan"
+          grep -F 'reads=1, writes=1' <<<"$plan"
+          bin/v9 emit "$loops" /lib/prime_sieve llvm | grep -F 'ret i32 0'
           "$RUNNER_TEMP/launchrwkernel" "$loops" interpreted
-          v9/target/debug/v9 compile "$loops" /lib/prime_sieve | grep -E '^/rwkernel/llvm/_prime_sieve\.loop\.[0-9]+$'
+          bin/v9 compile "$loops" /lib/prime_sieve | grep -E '^/rwkernel/llvm/_prime_sieve\.loop\.[0-9]+$'
           pending=$("$RUNNER_TEMP/launchrwkernel" "$loops" host)
           bin/kvlang resume "$loops" "$pending" | grep -Fx 'total primes up to 100 = 25'
           sed 's/__SCALE__/50/g' benchmark/cases/prime_sieve/prime_sieve.kv | bin/kvlanglayout /dev/stdin "$loops"
@@ -466,9 +470,9 @@ jobs:
               }
           }
           SOURCE
-          test "$(v9/target/debug/v9 compile "$loops" /lib/sequence/twice | grep -c '^/rwkernel/llvm/sequence/_twice\.loop\.')" = 2
+          test "$(bin/v9 compile "$loops" /lib/sequence/twice | grep -c '^/rwkernel/llvm/sequence/_twice\.loop\.')" = 2
           test "$(bin/kvlang run "$loops" /lib/sequence/twice)" = $'5 10\n7'
-          if v9/target/debug/v9 compile "$loops" /lib/sequence/effect; then exit 1; fi
+          if bin/v9 compile "$loops" /lib/sequence/effect; then exit 1; fi
           pending=$("$RUNNER_TEMP/launchrwkernel" "$store" host)
           output=$(bin/kvlang resume "$store" "$pending")
           grep -Fx 'iops a = 2000' <<<"$output"

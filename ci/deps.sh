@@ -18,6 +18,21 @@
 #
 # 没有 kvspace-c：该仓已冻结，shm 引擎并入 kvspace 仓，随 libkvspace 一起发布。
 set -euo pipefail
+if [[ "${1:-}" == --llvm ]]; then
+  if [[ "$(uname -s)" == Darwin ]]; then
+    brew install llvm
+    echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
+  else
+    . /etc/os-release
+    curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | sudo gpg --dearmor -o /usr/share/keyrings/llvm.gpg
+    echo "deb [signed-by=/usr/share/keyrings/llvm.gpg] https://apt.llvm.org/$VERSION_CODENAME/ llvm-toolchain-$VERSION_CODENAME-23 main" | sudo tee /etc/apt/sources.list.d/llvm.list
+    sudo apt-get update
+    sudo apt-get install -y llvm-23-dev clang-23
+    echo /usr/lib/llvm-23/bin >> "$GITHUB_PATH"
+  fi
+  echo "CXX=clang++" >> "$GITHUB_ENV"
+  exit 0
+fi
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PREFIX="${1:-}"
 if [ -z "$PREFIX" ]; then

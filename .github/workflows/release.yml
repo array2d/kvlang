@@ -27,6 +27,8 @@ jobs:
     runs-on: ${{ matrix.system }}
     steps:
       - uses: actions/checkout@v4
+      - name: Install LLVM development tools
+        run: bash ci/deps.sh --llvm
       - name: Build against the matching KVSpace release
         run: |
           set -euo pipefail
@@ -36,15 +38,14 @@ jobs:
           echo "KVSPACE_SRC=$KVSPACE_SRC" >> "$GITHUB_ENV"
           git clone --depth 1 --branch "$version" https://github.com/array2d/kvspace.git "$KVSPACE_SRC"
           "$KVSPACE_SRC/ci/deps.sh"
-          make layout runtimec3 kvspace-cli KVSPACE_SRC="$KVSPACE_SRC"
-          cargo build --release --manifest-path v9/Cargo.toml
+          make layout runtimec3 kvspace-cli v9 KVSPACE_SRC="$KVSPACE_SRC"
           make stale-gate
       - name: Package runtimec3, layout, v9 and KVSpace
         run: |
           set -euo pipefail
           package="kvlang-abi-$ABI_VERSION-${{ matrix.target }}"
           mkdir -p "$package"/{bin,lib,include}
-          cp bin/{kvlang,kvlanglayout,kvspace} v9/target/release/v9 "$package/bin/"
+          cp bin/{kvlang,kvlanglayout,kvspace,v9} "$package/bin/"
           cp -R include/kvlangxvalue "$KVSPACE_SRC/include/kvspace" "$package/include/"
           cp runtimec3/include/kvlang_runtime.h rwkernel/*.h "$package/include/"
           cp -R rwkernel "$package/"
@@ -124,8 +125,6 @@ jobs:
           gh release download "$RELEASE_TAG" --pattern "$package" --pattern SHA256SUMS-linux --dir "$RUNNER_TEMP"
           (cd "$RUNNER_TEMP" && sha256sum -c SHA256SUMS-linux)
           tar -xzf "$RUNNER_TEMP/$package" --strip-components=1 --wildcards '*/bin/*' '*/lib/*'
-          mkdir -p v9/target/debug
-          ln -s "$PWD/bin/v9" v9/target/debug/v9
           test "$(git describe --tags --dirty)" = "$RELEASE_TAG"
       - name: Measure all three scales and check the results
         run: |
