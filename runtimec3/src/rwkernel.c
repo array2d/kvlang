@@ -20,7 +20,7 @@ enum { ARCHITECTURE = 3, SIGNATURE = 4, SOURCE_CTIMES = 5 };
 typedef struct Source {
     struct Source *next;
     int64_t ctime;
-    char key[];
+    kvspace_anchor_t directory;
 } Source;
 
 typedef struct RWKernel {
@@ -59,7 +59,7 @@ static void release_kernel(RWKernel *kernel) {
 static int check_ctimes(void *kvspace, const Source *source) {
     for (; source; source = source->next) {
         uint64_t offset;
-        int status = kvspaceResolveOffset(kvspace, source->key, NULL, &offset);
+        int status = kvspaceResolveOffset(kvspace, "‥ctime", &source->directory, &offset);
         if (status)
             return status == -ENOENT ? -ESTALE : status;
         const uint8_t *wire = kvspaceXvalueInProcessAddress(kvspace) + offset;
@@ -74,7 +74,7 @@ static int check_ctimes(void *kvspace, const Source *source) {
     return 0;
 }
 
-static int bind_sources(RWKernel *kernel, const uint8_t *record, size_t length) {
+static int bind_sources(void *space, RWKernel *kernel, const uint8_t *record, size_t length) {
     const uint8_t *end = record + length;
     const char *name = kernel->name;
     const char *symbol = strrchr(name, '/');
@@ -93,11 +93,19 @@ static int bind_sources(RWKernel *kernel, const uint8_t *record, size_t length) 
         if (!kernel->sources && (size + 1 != owner_length || memcmp(function, name, package_length) ||
                                  memcmp(function + package_length, symbol + 1, size - package_length)))
             return -ENOEXEC;
-        Source *source = malloc(sizeof *source + size + sizeof "/lib//‥ctime");
+        char directory[1024];
+        if (size + sizeof "/lib//" > sizeof directory)
+            return -ENAMETOOLONG;
+        snprintf(directory, sizeof directory, "/lib/%s/", function);
+        kvspace_anchor_t anchor;
+        int status = kvspaceAnchorOf(space, directory, &anchor);
+        if (status)
+            return status == -ENOENT ? -ESTALE : status;
+        Source *source = malloc(sizeof *source);
         if (!source)
             return -ENOMEM;
         memcpy(&source->ctime, record, sizeof source->ctime);
-        snprintf(source->key, size + sizeof "/lib//‥ctime", "/lib/%s/‥ctime", function);
+        source->directory = anchor;
         source->next = kernel->sources;
         kernel->sources = source;
         record = terminator + 1;
@@ -159,12 +167,14 @@ static int load_code(KVLangRuntime *runtime, const char *name, const RWKernel **
     if (*name == '/' || *symbol != '_' || !symbol[1] ||
         !strcmp(name, "_return") || !strcmp(name, "_goto") || !strcmp(name, "_branch"))
         return -EINVAL;
-    char artifact[1024];
-    int size = snprintf(artifact, sizeof artifact, "%s%s", prefix, name);
-    if (size < 0 || (size_t)size >= sizeof artifact)
+    if (sizeof prefix + strlen(name) > 1024)
         return -ENAMETOOLONG;
+    kvspace_anchor_t artifacts;
+    int status = kvspaceAnchorOf(runtime->kvspace, prefix, &artifacts);
+    if (status)
+        return status;
     uint64_t offset;
-    int status = kvspaceResolveOffset(runtime->kvspace, artifact, NULL, &offset);
+    status = kvspaceResolveOffset(runtime->kvspace, name, &artifacts, &offset);
     if (status)
         return status;
     const uint8_t *wire = kvspaceXvalueInProcessAddress(runtime->kvspace) + offset;
@@ -203,7 +213,7 @@ static int load_code(KVLangRuntime *runtime, const char *name, const RWKernel **
     kernel->write_count = counts[2] | (counts[3] << 8);
     kernel->can_fail = counts[4];
     kernel->signature = memcpy((char *)(kernel + 1) + name_size, counts + 5, counts_length - 5);
-    status = bind_sources(kernel, sources, sources_length);
+    status = bind_sources(runtime->kvspace, kernel, sources, sources_length);
     if (!status)
         status = check_ctimes(runtime->kvspace, kernel->sources);
     if (!status)
