@@ -183,3 +183,33 @@ fn slot_text(kv: &mut Kv, dir: &str, instruction: usize, column: i32) -> String 
         .collect::<Vec<_>>()
         .join(" ")
 }
+
+#[test]
+fn reuse_only_the_checked_integer_map_path() {
+    for (case, condition, access, expected) in [
+        ("direct", "if (h/{key} != None)", "h/{key}", 1),
+        ("named", "h/{key} != None -> found:bool\nif (found)", "h/{key}", 1),
+        ("inverse", "if (h/{key} == None) {\n0 -> value:int64\n} else", "h/{key}", 1),
+        ("index", "if (h/{key} != None)", "h/{other}", 2),
+        ("container", "if (h/{key} != None)", "second/{key}", 2),
+        ("write", "if (h/{key} != None)", "other -> key\nh/{key}", 2),
+        ("missing", "if (h/{key} == None)", "h/{key}", 2),
+    ] {
+        let source = format!("rwfunc lookup() -> () {{
+            h:'int64'int64 = {{}}
+            second:'int64'int64 = {{}}
+            1 -> key:int64
+            2 -> other:int64
+            {condition} {{
+                {access} -> value:int64
+            }}
+        }}");
+        let (_directory, mut library) = compile(case, &source);
+        let resolutions = (1..)
+            .map(|row| slot_text(&mut library, "/lib/lookup", row, 0))
+            .take_while(|operation| !operation.is_empty())
+            .filter(|operation| operation == "kvlang/_resolvekey")
+            .count();
+        assert_eq!(resolutions, expected, "{case}");
+    }
+}
