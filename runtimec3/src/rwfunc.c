@@ -100,12 +100,16 @@ static int publish(const Frame *frame, Position position) {
     return 0;
 }
 
-static int slot(const Frame *frame, const char *section, unsigned row, int column, Slot *out) {
-    char key[KEY_CAPACITY];
-    int length = snprintf(key, sizeof key, "/lib/%s/%s/[%u,%d]", frame->function, section, row, column);
-    if (length < 0 || (size_t)length >= sizeof key)
+static int slot_at(const Frame *frame, const char *section, unsigned row, int column, Slot *out, char *key) {
+    int length = snprintf(key, KEY_CAPACITY, "/lib/%s/%s/[%u,%d]", frame->function, section, row, column);
+    if (length < 0 || length >= KEY_CAPACITY)
         return -ENAMETOOLONG;
     return lookup(frame->space, key, out);
+}
+
+static int slot(const Frame *frame, const char *section, unsigned row, int column, Slot *out) {
+    char key[KEY_CAPACITY];
+    return slot_at(frame, section, row, column, out, key);
 }
 
 static uint16_t count(const uint8_t *bytes) {
@@ -212,25 +216,21 @@ static int operand_key(const Frame *frame, int column, Slot operand, char *key, 
 
 static int read_operand(const Frame *frame, int column, uint8_t *type, uint64_t *value, char *source) {
     Slot operand;
-    REQUIRE_SUCCESS(slot(frame, ".text", frame->position.row, column, &operand));
-    if (!equals(operand.type, "rwkernel")) {
-        if (source)
-            snprintf(source, KEY_CAPACITY, "/lib/%s/.text/[%u,%d]", frame->function, frame->position.row, column);
+    char temporary[KEY_CAPACITY];
+    char *key = source ? source : temporary;
+    REQUIRE_SUCCESS(slot_at(frame, ".text", frame->position.row, column, &operand, key));
+    if (!equals(operand.type, "rwkernel"))
         return scalar(operand, type, value);
-    }
-    char key[KEY_CAPACITY];
     uint8_t annotation;
     REQUIRE_SUCCESS(operand_key(frame, column, operand, key, &annotation));
     REQUIRE_SUCCESS(lookup(frame->space, key, &operand));
     if (*operand.type.data == '*') {
-        if (operand.body.length >= sizeof key)
+        if (operand.body.length >= KEY_CAPACITY)
             return -ENAMETOOLONG;
         memcpy(key, operand.body.data, operand.body.length);
         key[operand.body.length] = 0;
         REQUIRE_SUCCESS(lookup(frame->space, key, &operand));
     }
-    if (source)
-        strcpy(source, key);
     REQUIRE_SUCCESS(scalar(operand, type, value));
     return annotation && annotation != *type ? -EINVAL : 0;
 }
@@ -341,7 +341,7 @@ static Slice tail_rows(const Frame *frame) {
     const char *name = frame->function;
     const char *leaf = strrchr(name, '/');
     leaf = leaf ? leaf + 1 : name;
-    char key[4096];
+    char key[KEY_CAPACITY + sizeof "/rwkernel/llvm/_"];
     snprintf(key, sizeof key, "/rwkernel/llvm/%.*s_%s", (int)(leaf - name), name, leaf);
     uint64_t offset;
     if (kvspaceResolveOffset(space, key, NULL, &offset))

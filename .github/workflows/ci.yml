@@ -248,6 +248,22 @@ jobs:
               assert(resumed[0] == 5 && resumed[1] == 27);
               assert(destroyvthread(&runtime, identifier) == 0);
               assert(kvspaceResolveOffset(runtime.kvspace, path, NULL, &offset) == -ENOENT);
+              uint64_t countdown[] = {3, 4}, division[] = {1, 0};
+              uint64_t failed;
+              assert(createvthread(&runtime, "countdown", countdown, 2, 1, &identifier) == 0);
+              assert(createvthread(&runtime, "quotient", division, 2, 1, &failed) == 0 && failed != identifier);
+              assert(stepvthread(&runtime, failed) == -EDOM);
+              snprintf(path, sizeof path, "/vthread/%llu/‥error", (unsigned long long)failed);
+              assert(kvspaceResolveOffset(runtime.kvspace, path, NULL, &offset) == 0);
+              assert(destroyvthread(&runtime, failed) == 0);
+              for (int index = 0; index < 6; ++index)
+                  assert(stepvthread(&runtime, identifier) == 0);
+              snprintf(path, sizeof path, "%llu", (unsigned long long)identifier);
+              assert(kvlangLayoutPrintstack(path, argv[1], stack, sizeof stack, error, sizeof error) == 0);
+              assert(strstr(stack, "frames=1") && strstr(stack, "pc: stackid=1 s0=1"));
+              assert(strstr(stack, "[0,-1] = int64:2") && strstr(stack, "[0,-2] = int64:5"));
+              assert(!strstr(stack, "next =") && !strstr(stack, "new_count ="));
+              assert(destroyvthread(&runtime, identifier) == 0);
               uint64_t input = INT64_MAX, output = 0;
               assert(interpretrwfunc(&runtime, "score", &input, 1, &output, 1) == 0);
               assert(output == input + 1);
