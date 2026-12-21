@@ -461,7 +461,7 @@ python3 error_cases/error_test.py                 # expected-diagnostic cases
 
 ## Benchmark
 
-The [benchmark harness](benchmark/README.md) compares kvlang against Python, Rust and C. Under runtimec3 the complete `iops`, `fib` and `nqueens` programs run in shared memory. The fusion check covers selected functions from all ten cases.
+The [benchmark harness](benchmark/README.md) compares kvlang against Python, Rust and C. All ten programs run in shared memory under runtimec3. Each runs at three input sizes with and without published machine code. The separate fusion check compiles 13 selected functions.
 
 Ten cases: `binary_search`, `binary_trees`, `fib`, `hash_table`, `iops`, `k_nucleotide`, `matmul`, `nqueens`, `prime_sieve`, `quicksort`.
 

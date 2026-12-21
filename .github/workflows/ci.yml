@@ -163,8 +163,8 @@ jobs:
           if reason=$(v9/target/debug/v9 check "$store" /lib/absolute 2>&1); then exit 1; fi
           grep -F 'external or effectful call' <<<"$reason"
           compute=()
-          for source in rwkernel/_*.c; do
-            if [[ "$source" != rwkernel/_println.c ]]; then compute+=("$source"); fi
+          for source in rwkernel/_*.c rwkernel/*/_*.c; do
+            if [[ "$source" != rwkernel/_println.c && "$source" != rwkernel/time/_now.c ]]; then compute+=("$source"); fi
           done
           bin/kvlanglayout rwkernel "$store" clang "${compute[@]}"
           bin/kvlanglayout rwkernel "$store" clang --host rwkernel/time/_now.c rwkernel/_println.c
@@ -436,10 +436,38 @@ jobs:
           if bin/kvlang resume "$store" "$pending"; then exit 1; fi
           identifier=$("$RUNNER_TEMP/launchrwkernel" "$store")
           "$RUNNER_TEMP/launchrwkernel" "$store" "$identifier"
-          for name in iops fib nqueens; do
-            python3 benchmark/run.py -k "$name" --repeat 1 --no-write
-            python3 benchmark/run.py -k "$name" --repeat 1 --no-write --no-publish
+          bin/kvlanglayout /dev/stdin "$store" <<'SOURCE'
+          rwfunc check_slots() -> () {
+              values:[2,3]int64 = []
+              11 -> values[0,2]
+              22 -> values[1,0]
+              values[0,2] -> left:int64
+              values[1,0] -> right:int64
+              counters:'int64'int64 = {}
+              1 -> key:int64
+              counters/{key} != None -> before:bool
+              0 -> counters/{key}
+              counters/{key} != None -> after:bool
+              "北京" -> message:[]char/utf32
+              message + "🌱" -> message:[]char/utf32
+              string/_len(message) -> length:int64
+              _println(left, right, before, after, message, length)
+          }
+          rwfunc invalid_index() -> () {
+              values:[2,3]int64 = []
+              3 -> index:int64
+              9 -> values[0,index]
+          }
+          rwfunc mixed_numbers() -> () {
+              _add(1, 2.5) -> result:float64
+          }
+          SOURCE
+          test "$(bin/kvlang run "$store" /lib/check_slots)" = '11 22 false true 北京🌱 3'
+          for invalid in invalid_index mixed_numbers; do
+            if bin/kvlang run "$store" "/lib/$invalid"; then exit 1; fi
           done
+          python3 benchmark/run.py --repeat 1 --no-write
+          python3 benchmark/run.py --repeat 1 --no-write --no-publish
 
   kvlang-components:
     runs-on: ubuntu-latest

@@ -160,26 +160,21 @@ def benchmark_source(case_dir, scale):
     return text.replace(SCALE_TOKEN, str(scale))
 
 
-def check_fusion(cases):
+def check_fusion(cases, args):
     for case in cases:
         for scale in SWEEP[case.name]:
             with tempfile.TemporaryDirectory() as directory:
-                connection = f"shm://{directory}/bench.shm"
                 print(f"{case.name} {scale}", flush=True)
-                subprocess.run([LAYOUT, "/dev/stdin", connection], check=True,
-                               text=True, input=benchmark_source(case, scale))
-                for function in FUSION_TARGETS[case.name]:
-                    subprocess.run([COMPILER, "compile", connection, "/lib/" + function],
-                                   check=True)
+                prepare_kvlang(case, args, directory, scale)
 
 
-def run_kvlang(case_dir, args, workdir, scale):
+def prepare_kvlang(case_dir, args, workdir, scale):
     connection = f"shm://{workdir}/bench.shm"
 
     def execute(*command, source=None):
         result = subprocess.run(command, text=True, input=source, timeout=args.timeout, capture_output=True)
         if result.returncode:
-            raise RuntimeError(f"{Path(command[0]).name} exit {result.returncode}: {result.stderr.strip().splitlines()[-1:]}")
+            raise RuntimeError(f"{Path(command[0]).name} exit {result.returncode}: {result.stderr.strip().splitlines()[-1] if result.stderr else command[0]}")
         return result.stdout
 
     execute(LAYOUT, "rwkernel", connection, "clang", *COMPUTE_SOURCES)
@@ -187,7 +182,9 @@ def run_kvlang(case_dir, args, workdir, scale):
     execute(LAYOUT, "/dev/stdin", connection, source=benchmark_source(case_dir, scale))
     options = ["--no-publish"] if args.no_publish else []
     for function in FUSION_TARGETS[case_dir.name]:
-        execute(COMPILER, "compile", connection, "/lib/" + function, *options)
+        result = execute(COMPILER, "compile", connection, "/lib/" + function, *options)
+        if args.check_fusion:
+            print(result.strip())
     return lambda: execute(args.kvlang_bin, "run", connection, "/lib/test")
 
 
@@ -223,7 +220,7 @@ def bench_case(case_dir, args, scale):
     with tempfile.TemporaryDirectory(prefix="bench-kv-shm-") as directory:
         try:
             best["kvlang_shm"], case_input = sample(
-                run_kvlang(case_dir, args, Path(directory), scale),
+                prepare_kvlang(case_dir, args, directory, scale),
                 args.repeat, func, "kvlang_shm")
         except (subprocess.TimeoutExpired, RuntimeError) as error:
             print(f"  ! kvlang/shm 失败: {error}", file=sys.stderr)
@@ -322,7 +319,7 @@ def main():
         sys.exit(1)
 
     if args.check_fusion:
-        check_fusion(cases)
+        check_fusion(cases, args)
         return
 
     version, commit = git_version()

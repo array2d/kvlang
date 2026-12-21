@@ -7,15 +7,13 @@
 ```sh
 make layout runtimec3 KVSPACE_SRC="$KVSPACE_SRC"
 cargo build --manifest-path v9/Cargo.toml
-for name in iops fib nqueens; do
-    python3 benchmark/run.py -k "$name" --no-write
-    python3 benchmark/run.py -k "$name" --no-write --no-publish
-done
+python3 benchmark/run.py --no-write
+python3 benchmark/run.py --no-write --no-publish
 ```
 
 第 5 版基准为每个规模创建独立的共享内存 KVSpace。layout 登记计算与宿主内核的源码、签名和编译器，随后读取该规模的 kvlang 程序。v9 从 `/lib` 编译下表列出的函数。`--no-publish` 仍生成机器码，但不写入 KVSpace。在新建的空间中，这一轮全部由解释器执行。
 
-`kvlang run` 从 `/lib/test` 创建虚拟线程。`iops` 可以整段调用编译后的 `_iops`。`fib` 和 `nq` 仍保留递归栈帧，只将辅助函数编译成内核。三个程序均从原始 `test()` 打印结果、纳秒耗时和规模。手动分步执行与断点接续见 [v9 运行数据](../v9/docs/runtime-data.md#编译完整计算函数)。
+`kvlang run` 从 `/lib/test` 创建虚拟线程。`iops` 可以整段调用编译后的 `_iops`。`fib` 和 `nq` 仍保留递归栈帧，只将辅助函数编译成内核。十个程序均从原始 `test()` 打印结果、纳秒耗时和规模。每种执行方式各有 30 组结果，逐组与 Python、Rust、C 对照。手动分步执行与断点接续见 [v9 运行数据](../v9/docs/runtime-data.md#编译完整计算函数)。
 
 ## #676 的融合检查
 
@@ -25,7 +23,7 @@ done
 
 第 4 版中，`prime_sieve` 的四份实现都在计时前准备结果空间，在计时段内按顺序保存质数，结束后统一输出。输入规模和打印内容保持不变。其他程序也调整了函数边界，结果与旧版分开比较。
 
-下表按基准名排序。`runtimec3` 已可直接解释 `iops`、`fib` 和 `nq` 的计算函数，覆盖 `while`、条件分支和递归。`nq` 的四个输入依次为 0、0、0 和棋盘宽度对应的低位掩码，例如六皇后使用 63。融合检查只验证指定函数，完整程序另由上面的命令验证。
+下表按基准名排序。数组、映射和字符串操作通过 KVSpace 槽位执行。当前 v9 只融合表中列出的计算函数。`nq` 的四个输入依次为 0、0、0 和棋盘宽度对应的低位掩码，例如六皇后使用 63。融合检查只验证指定函数，完整程序另由上面的命令验证。
 
 | 基准 | 可编译的计算 | 融合范围 |
 | --- | --- | --- |

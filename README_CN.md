@@ -457,7 +457,7 @@ python3 error_cases/error_test.py                 # 期望诊断用例
 
 ## Benchmark
 
-[跨语言基准](benchmark/README.md) 对比 kvlang、Python、Rust 和 C。runtimec3 使用共享内存运行 `iops`、`fib`、`nqueens` 的完整程序。融合检查覆盖十个案例中的指定函数。
+[跨语言基准](benchmark/README.md) 对比 kvlang、Python、Rust 和 C。runtimec3 使用共享内存运行全部十个程序。每个案例测试三档规模，分别验证发布和不发布机器码的结果。融合检查单独编译 13 个指定函数。
 
 十个 case：`binary_search`、`binary_trees`、`fib`、`hash_table`、`iops`、`k_nucleotide`、`matmul`、`nqueens`、`prime_sieve`、`quicksort`。
 
