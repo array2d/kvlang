@@ -336,7 +336,8 @@ static Bytes machineCode(Module &module, llvm::TargetMachine &machine, const str
         checked(llvm::object::ObjectFile::createObjectFile(llvm::MemoryBufferRef(stream.str(), "kernel")));
     string expected = object->isMachO() ? "_" + symbol : symbol;
     for (auto item : object->symbols()) {
-        if (checked(item.getName()) != expected) continue;
+        if (checked(item.getName()) != expected || checked(item.getType()) != llvm::object::SymbolRef::ST_Function)
+            continue;
         auto section = checked(item.getSection());
         if (section == object->section_end() || !section->isText() ||
             checked(item.getAddress()) != section->getAddress())
