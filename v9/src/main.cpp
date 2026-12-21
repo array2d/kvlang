@@ -1,5 +1,7 @@
 #include "compiler.hpp"
 #include <iostream>
+#include <llvm/Support/JSON.h>
+#include <llvm/Support/raw_ostream.h>
 
 namespace v9 {
 static vector<string> cudaBody(const Kernel &kernel, const Function &function, const vector<string> &inputs,
@@ -48,7 +50,51 @@ string cuda(const Kernel &kernel) {
     return source + "    output[index] = " + results.at(0) + ";\n}\n";
 }
 
-static void run(const vector<string> &arguments) {
+void Diagnostics::report(string level, const string &code, const string &location, const string &message) {
+    if (level == "warning") {
+        if (disabled.contains(code)) return;
+        if (warningsAsErrors || promoted.contains(code)) level = "error";
+    }
+    failed |= level == "error";
+    if (json) {
+        llvm::errs() << llvm::json::Value(llvm::json::Object{
+                            {"level", level}, {"code", code}, {"location", location}, {"message", message}})
+                     << "\n";
+    } else {
+        std::cerr << location << ": " << level << ": " << message << " [" << code << "]\n";
+    }
+}
+
+void Diagnostics::explain(const Failure &error, const string &fallback, bool partial) {
+    if (partial && disabled.contains("-Wpartial-fusion")) return;
+    report(partial ? "warning" : "error", partial ? "-Wpartial-fusion" : error.code,
+           error.location.empty() ? fallback : error.location,
+           (partial ? "partial fusion only. Whole function rejected: " : "") + string(error.what()));
+    for (auto &note : error.notes)
+        report("note", error.code, note.location, note.message);
+}
+
+static void run(vector<string> arguments, Diagnostics &diagnostics) {
+    diagnostics.json = std::ranges::find(arguments, "-fdiagnostics-format=json") != arguments.end();
+    std::erase_if(arguments, [&](const string &option) {
+        if (option == "-fdiagnostics-format=json") return true;
+        if (option == "-Rpass=fusion") diagnostics.passed = true;
+        else if (option == "-Rpass-missed=fusion") diagnostics.missed = true;
+        else if (option == "-Werror") diagnostics.warningsAsErrors = true;
+        else if (option.starts_with("-W")) {
+            bool disable = option.starts_with("-Wno-");
+            bool promote = option.starts_with("-Werror=");
+            auto code = "-W" + option.substr(disable ? 5 : promote ? 8 : 2);
+            if (code != "-Wpartial-fusion" && code != "-Wunanchored-key" && code != "-Wdivision-by-zero")
+                throw Failure("unknown warning option " + option, "invalid-option", "v9");
+            diagnostics.disabled.erase(code);
+            if (disable) diagnostics.disabled.insert(code);
+            if (promote) diagnostics.promoted.insert(code);
+        } else if (option.starts_with("-R") || option.starts_with("-fdiagnostics-"))
+            throw Failure("unknown option " + option, "invalid-option", "v9");
+        else return false;
+        return true;
+    });
     string action;
     if (arguments.size() == 3 && (arguments[0] == "compile" || arguments[0] == "check"))
         action = arguments[0];
@@ -61,7 +107,10 @@ static void run(const vector<string> &arguments) {
         throw runtime_error("usage: v9 check <connection> /lib/foo | v9 compile <connection> /lib/foo "
                             "[--no-publish] | v9 emit <connection> /lib/foo llvm|cuda");
     Library library(arguments[1]);
-    auto kernels = compile(library, arguments[2]);
+    diagnostics.missed |= action == "check";
+    diagnostics.passed |= diagnostics.json && action == "check";
+    auto kernels = compile(library, arguments[2], diagnostics);
+    if (diagnostics.failed) return;
     if (kernels.size() != 1 && (action == "llvm" || action == "cuda"))
         throw Unsupported("cannot emit multiple loop kernels as one module");
     if (action == "cuda") {
@@ -69,7 +118,17 @@ static void run(const vector<string> &arguments) {
         return;
     }
     vector<MachineCode> results;
-    for (auto &kernel : kernels) results.push_back(generate(kernel, action == "llvm"));
+    for (auto &kernel : kernels) {
+        results.push_back(generate(kernel, action == "llvm", diagnostics));
+        if (diagnostics.passed) {
+            for (auto &function : kernel.functions)
+                diagnostics.report("remark", "-Rpass=fusion", instructionKey(function.name, function.entry),
+                                   "fused into " + kernel.name + " (" +
+                                       to_string(function.rows.size() - bool(kernel.exit)) +
+                                       " original rows)");
+        }
+    }
+    if (diagnostics.failed) return;
     if (action == "llvm") return;
     for (size_t i = 0; i < kernels.size(); ++i) {
         auto &kernel = kernels[i];
@@ -86,7 +145,7 @@ static void run(const vector<string> &arguments) {
                       << " <= " << entry.range.end << " < " << entry.range.capacity << ")\n";
         size_t operations = 0;
         for (auto &function : kernel.functions) {
-            operations += function.rows.size();
+            operations += function.rows.size() - bool(kernel.exit);
             for (auto row : function.tail)
                 std::cout << "/lib/" << function.name << "/.text/[" << row
                           << ",0]: self tail call, reuse frame\n";
@@ -98,11 +157,18 @@ static void run(const vector<string> &arguments) {
 }
 
 int main(int count, char **arguments) {
-    try {
-        v9::run({arguments + 1, arguments + count});
-        return 0;
-    } catch (const std::exception &error) {
-        std::cerr << "v9: " << error.what() << "\n";
-        return 1;
+    v9::Diagnostics diagnostics;
+    std::string location = "v9";
+    for (int index = 1; index < count; ++index) {
+        std::string option = arguments[index];
+        if (option.starts_with("/lib/")) location = option;
     }
+    try {
+        v9::run({arguments + 1, arguments + count}, diagnostics);
+    } catch (const v9::Failure &error) {
+        diagnostics.explain(error, location);
+    } catch (const std::exception &error) {
+        diagnostics.report("error", "v9", location, error.what());
+    }
+    return diagnostics.failed ? 1 : 0;
 }

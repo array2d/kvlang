@@ -1,6 +1,8 @@
 #include "compiler.hpp"
 #include <cerrno>
+#include <future>
 #include <llvm/AsmParser/Parser.h>
+#include <llvm/IR/DebugInfo.h>
 #include <llvm/IR/IRBuilder.h>
 #include <llvm/IR/InstIterator.h>
 #include <llvm/IR/LegacyPassManager.h>
@@ -22,21 +24,38 @@ using llvm::Module;
 using llvm::Value;
 using Builder = llvm::IRBuilder<>;
 
-static string clangSource(const string &source) {
-    int input[2], output[2];
-    if (pipe(input) || pipe(output)) throw runtime_error("cannot open clang pipes");
+static string readPipe(int descriptor) {
+    string result;
+    char buffer[8192];
+    for (;;) {
+        auto count = read(descriptor, buffer, sizeof buffer);
+        if (count < 0) throw runtime_error("cannot read clang output");
+        if (!count) break;
+        result.append(buffer, count);
+    }
+    close(descriptor);
+    return result;
+}
+
+static string clangSource(const string &source, const string &key, Diagnostics &diagnostics) {
+    int input[2], output[2], errors[2];
+    if (pipe(input) || pipe(output) || pipe(errors)) throw runtime_error("cannot open clang pipes");
     auto child = fork();
     if (child < 0) throw runtime_error("cannot start clang");
     if (!child) {
         dup2(input[0], STDIN_FILENO);
         dup2(output[1], STDOUT_FILENO);
-        for (int descriptor : {input[0], input[1], output[0], output[1]}) close(descriptor);
-        execlp("clang", "clang", "-x", "c", "-std=c11", "-O3", "-fno-math-errno", "-S", "-emit-llvm", "-o", "-",
-               "-", static_cast<char *>(nullptr));
+        dup2(errors[1], STDERR_FILENO);
+        for (int descriptor : {input[0], input[1], output[0], output[1], errors[0], errors[1]})
+            close(descriptor);
+        execlp("clang", "clang", "-x", "c", "-std=c11", "-O3", "-gline-tables-only", "-fno-math-errno", "-S",
+               "-emit-llvm", "-o", "-", "-", static_cast<char *>(nullptr));
         _exit(127);
     }
     close(input[0]);
     close(output[1]);
+    close(errors[1]);
+    auto messages = std::async(std::launch::async, readPipe, errors[0]);
     size_t sent = 0;
     while (sent < source.size()) {
         auto written = write(input[1], source.data() + sent, source.size() - sent);
@@ -44,22 +63,49 @@ static string clangSource(const string &source) {
         sent += written;
     }
     close(input[1]);
-    string result;
-    char buffer[8192];
-    for (;;) {
-        auto count = read(output[0], buffer, sizeof buffer);
-        if (count < 0) throw runtime_error("cannot read clang output");
-        if (!count) break;
-        result.append(buffer, count);
-    }
-    close(output[0]);
+    auto result = readPipe(output[0]);
+    auto message = messages.get();
     int status;
     if (waitpid(child, &status, 0) < 0 || !WIFEXITED(status) || WEXITSTATUS(status))
-        throw runtime_error("clang failed");
+        throw Failure(message.empty() ? "clang failed" : message, "clang", key);
+    if (!message.empty()) diagnostics.report("warning", "clang", key, message);
     return result;
 }
 
-static void importSource(Module &module, const Implementation &entry, size_t index) {
+static void checkAnchors(llvm::Function &function, const string &source, Diagnostics &diagnostics) {
+    std::set<llvm::Function *> visited;
+    bool resolvesKey = false;
+    vector<llvm::Function *> pending{&function};
+    while (!pending.empty()) {
+        auto current = pending.back();
+        pending.pop_back();
+        if (!visited.insert(current).second) continue;
+        for (auto &instruction : llvm::instructions(current)) {
+            auto call = llvm::dyn_cast<llvm::CallBase>(&instruction);
+            if (!call) continue;
+            auto callee = call->getCalledFunction();
+            if (!callee) continue;
+            if (!callee->isDeclaration()) pending.push_back(callee);
+            if (callee->getName() != "kvspaceResolveOffset" || call->arg_size() != 4) continue;
+            resolvesKey = true;
+            if (!llvm::isa<llvm::ConstantPointerNull>(call->getArgOperand(2))) continue;
+            auto location = call->getDebugLoc();
+            diagnostics.report("warning", "-Wunanchored-key",
+                               location ? source + ":" + to_string(location.getLine()) + ":" +
+                                              to_string(location.getCol())
+                                        : source,
+                               "kvspaceResolveOffset starts at the root. For repeated lookups use "
+                               "kvspaceAnchorOf and a relative key");
+        }
+    }
+    if (resolvesKey)
+        throw Unsupported(
+            "kvspaceResolveOffset needs runtime dispatch. Pass the resolved scalar to pure computation",
+            source);
+}
+
+static void importSource(Module &module, const Implementation &entry, size_t index,
+                         Diagnostics &diagnostics) {
     string leaf = entry.name.substr(entry.name.rfind('/') + 1);
     if (!leaf.starts_with('_') ||
         !std::ranges::all_of(leaf, [](unsigned char c) { return std::isalnum(c) || c == '_'; }))
@@ -81,20 +127,25 @@ static void importSource(Module &module, const Implementation &entry, size_t ind
                          ? "(RWKernelArgument){" + name + "," + to_string(scalar(entry.inputs[i])) + "}"
                          : name;
     }
-    string source = "#include <stdint.h>\n" + entry.source + "\n" + result + " rwkernel" + leaf + "(" +
-                    prototype + ");\n" + result + " " + symbol + "(" + parameters + ") {return rwkernel" +
-                    leaf + "(" + arguments + ");}\n";
+    string key = "/lib/" + entry.name + ".src";
+    string source = "#include <stdint.h>\n#line 1 \"" + key + "\"\n" + entry.source + "\n" + result +
+                    " rwkernel" + leaf + "(" + prototype + ");\n" + result + " " + symbol + "(" + parameters +
+                    ") {return rwkernel" + leaf + "(" + arguments + ");}\n";
     llvm::SMDiagnostic diagnostic;
-    auto input = llvm::parseAssemblyString(clangSource(source), diagnostic, module.getContext());
+    auto input =
+        llvm::parseAssemblyString(clangSource(source, key, diagnostics), diagnostic, module.getContext());
     if (!input) throw runtime_error(diagnostic.getMessage().str());
     auto wrapper = input->getFunction(symbol);
     if (!wrapper || wrapper->isDeclaration()) throw Unsupported("missing implementation of " + entry.name);
+    checkAnchors(*wrapper, key, diagnostics);
+    llvm::StripDebugInfo(*input);
     for (auto &instruction : llvm::instructions(wrapper)) {
         if (auto call = llvm::dyn_cast<llvm::CallBase>(&instruction)) {
             auto callee = call->getCalledFunction();
             if (!callee || !callee->isIntrinsic() || !callee->doesNotAccessMemory() ||
                 !callee->hasFnAttribute(llvm::Attribute::Speculatable))
-                throw Unsupported("external or effectful call: " + entry.name);
+                throw Unsupported(
+                    "external or effectful call: " + (callee ? callee->getName().str() : entry.name), key);
         } else if (auto binary = llvm::dyn_cast<llvm::BinaryOperator>(&instruction)) {
             using Operation = llvm::Instruction;
             switch (binary->getOpcode()) {
@@ -121,7 +172,8 @@ static void importSource(Module &module, const Implementation &entry, size_t ind
                 throw Unsupported("unsupported integer operation: " + entry.name);
             }
         } else if (!llvm::isa<llvm::ReturnInst>(instruction)) {
-            throw Unsupported("expected pure scalar arithmetic: " + entry.name);
+            throw Unsupported(string("expected pure scalar arithmetic, found ") + instruction.getOpcodeName(),
+                              key);
         }
     }
     for (auto &function : *input)
@@ -287,14 +339,14 @@ static void lowerFunction(Module &module, const Function &function) {
     }
 }
 
-static llvm::Function *buildModule(Module &module, const Kernel &kernel) {
+static llvm::Function *buildModule(Module &module, const Kernel &kernel, Diagnostics &diagnostics) {
     auto &context = module.getContext();
     Builder builder(context);
     auto word = builder.getInt64Ty();
     auto pointer = builder.getPtrTy();
     auto status = builder.getInt32Ty();
     for (size_t i = 0; i < kernel.implementations.size(); ++i)
-        importSource(module, kernel.implementations[i], i);
+        importSource(module, kernel.implementations[i], i, diagnostics);
     for (auto &function : kernel.functions) {
         vector<llvm::Type *> types{status};
         types.insert(types.end(), function.inputs.size(), word);
@@ -378,7 +430,7 @@ static Bytes machineCode(Module &module, llvm::TargetMachine &machine, const str
     throw Unsupported("missing entry " + symbol);
 }
 
-MachineCode generate(const Kernel &kernel, bool emit) {
+MachineCode generate(const Kernel &kernel, bool emit, Diagnostics &diagnostics) {
     llvm::InitializeNativeTarget();
     llvm::InitializeNativeTargetAsmPrinter();
     llvm::Triple triple(llvm::sys::getDefaultTargetTriple());
@@ -392,7 +444,7 @@ MachineCode generate(const Kernel &kernel, bool emit) {
     Module module(kernel.name, context);
     module.setTargetTriple(triple);
     module.setDataLayout(machine->createDataLayout());
-    auto entry = buildModule(module, kernel);
+    auto entry = buildModule(module, kernel, diagnostics);
     optimize(module, *machine);
     for (auto &function : module)
         if (&function != entry && !function.isIntrinsic())

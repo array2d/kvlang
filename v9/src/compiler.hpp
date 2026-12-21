@@ -87,14 +87,38 @@ class Library {
     void publish(const Kernel &kernel, const MachineCode &code) const;
 };
 
-struct Unsupported : runtime_error {
-    using runtime_error::runtime_error;
+struct Finding {
+    string location, message;
 };
+
+struct Failure : runtime_error {
+    string code, location;
+    int column;
+    vector<Finding> notes;
+    Failure(string message, string code = "invalid-program", string location = {}, int column = 0)
+        : runtime_error(message), code(code), location(location), column(column) {}
+};
+
+struct Unsupported : Failure {
+    explicit Unsupported(string message, string location = {})
+        : Failure(message, "fusion-blocked", location) {}
+};
+
+struct Diagnostics {
+    bool json = false, passed = false, missed = false, warningsAsErrors = false, failed = false;
+    std::set<string> disabled, promoted;
+    void report(string level, const string &code, const string &location, const string &message);
+    void explain(const Failure &error, const string &fallback, bool partial = false);
+};
+
+inline string instructionKey(const string &name, uint32_t row, int column = 0) {
+    return "/lib/" + name + "/.text/[" + to_string(row) + "," + to_string(column) + "]";
+}
 uint8_t scalar(const string &type);
 uint8_t loopInput(const string &type);
 bool primitive(const string &name);
-vector<Kernel> extractLoops(const Function &function, const string &symbol);
-vector<Kernel> compile(const Library &library, const string &path);
-MachineCode generate(const Kernel &kernel, bool emit);
+vector<Kernel> extractLoops(const Function &function, const string &symbol, vector<Finding> &missed);
+vector<Kernel> compile(const Library &library, const string &path, Diagnostics &diagnostics);
+MachineCode generate(const Kernel &kernel, bool emit, Diagnostics &diagnostics);
 string cuda(const Kernel &kernel);
 }

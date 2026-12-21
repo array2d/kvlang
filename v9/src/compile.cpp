@@ -35,11 +35,15 @@ static void require(bool valid, const string &reason) {
     if (!valid) throw Unsupported(reason);
 }
 
-static void typed(Operand &operand, const string &expected) {
-    require(operand.type.empty() || operand.type == expected,
-            operand.name + ": expected " + expected + ", got " + operand.type);
+static void typed(Operand &operand, const string &expected, int column = 0) {
+    if (!operand.type.empty() && operand.type != expected)
+        throw Failure("expected " + expected + ", got " + operand.type, "type-mismatch", {}, column);
     operand.type = expected;
-    require(scalar(expected), "unsupported scalar " + expected);
+    if (!scalar(expected)) {
+        Unsupported failure("unsupported scalar " + expected);
+        failure.column = column;
+        throw failure;
+    }
 }
 
 static string implementation(const Library &library, Kernel &kernel, Instruction &step) {
@@ -56,7 +60,9 @@ static string implementation(const Library &library, Kernel &kernel, Instruction
     }
     if (!library.find(prefix + "/‥ctime")) throw Unsupported("unsupported rwkernel " + step.target);
     auto time = library.ctime(dependency);
-    require(library.text(prefix + "/target") == "compute", "unsupported rwkernel " + step.target);
+    auto target = library.text(prefix + "/target");
+    require(target == "compute",
+            "unsupported rwkernel " + step.target + " (" + target + " execution requires the runtime)");
     string compiler = library.text(prefix + "/compiler");
     require(compiler == "clang", "cannot fuse C with " + compiler);
     auto source = library.text(base + ".src");
@@ -138,7 +144,8 @@ static void operation(const Library &library, Kernel &kernel, Instruction &step)
         if (name == "_branch") typed(step.reads[0], "bool");
         return;
     }
-    require(count && writes == 1, "unsupported rwkernel " + name);
+    require(count && writes == 1,
+            "unsupported rwkernel " + name + ". Whole-function fusion requires a scalar result here");
     if (kernel.exit && (name == "compactarray/_at" || name == "compactarray/_set"))
         return arrayAccess(library, kernel, step);
     auto base = "/lib/" + name;
@@ -151,7 +158,8 @@ static void operation(const Library &library, Kernel &kernel, Instruction &step)
         for (size_t i = 0; i < count; ++i) {
             string declared = library.text(base + "/[0,-" + to_string(i + 1) + "]", "def langtype");
             auto &actual = step.reads[i].type;
-            require(accepts(declared, actual), base + ": expected " + declared + ", got " + actual);
+            if (!accepts(declared, actual))
+                throw Failure("expected " + declared + ", got " + actual, "type-mismatch", {}, -int(i + 1));
         }
     }
     bool equality = name == "_eq" || name == "_neq";
@@ -167,7 +175,8 @@ static void operation(const Library &library, Kernel &kernel, Instruction &step)
                                                                       : "int64";
     if (arithmetic) require(type == "int64" || type == "float64", "expected numeric operands");
     require(type != "float64" || name == "_copy" || arithmetic, "unsupported floating operation " + name);
-    for (auto &input : step.reads) typed(input, type);
+    for (size_t i = 0; i < count; ++i)
+        typed(step.reads[i], type, -int(i + 1));
     string output = comparison(name) ? "bool" : type;
     if (registered)
         require(accepts(library.text(base + "/[0,1]", "def langtype"), output),
@@ -179,7 +188,8 @@ static void validateFlow(Function &function) {
     using Names = std::set<string>;
     std::map<uint32_t, Names> incoming;
     Names inputs;
-    if (!function.range.array.empty()) inputs.insert(function.range.array);
+    for (auto &output : function.outputs)
+        if (loopInput(output.type) == RWKERNEL_READ_ARRAY) inputs.insert(output.name);
     for (auto &operand : function.inputs) inputs.insert(operand.name);
     vector<std::pair<uint32_t, Names>> pending{{function.entry, inputs}};
     while (!pending.empty()) {
@@ -192,16 +202,21 @@ static void validateFlow(Function &function) {
         }
         auto &step = function.rows.at(row);
         auto &uses = step.target == "_return" ? function.outputs : step.reads;
-        for (auto &read : uses)
-            require(read.name.empty() || defined.contains(read.name),
-                    function.name + " row " + to_string(row) + ": read before assignment " + read.name);
+        for (size_t index = 0; index < uses.size(); ++index) {
+            auto &name = uses[index].name;
+            if (name.empty() || defined.contains(name)) continue;
+            auto key = instructionKey(function.name, row, step.target == "_return" ? 0 : -int(index + 1));
+            if (step.target != "_return" && (name.contains('/') || name.starts_with('*')))
+                throw Unsupported("path " + name + " needs runtime lookup", key);
+            throw Failure("read before assignment " + name + ". Assign it on every path", "unassigned", key);
+        }
         for (auto &write : step.writes) defined.insert(write.name);
         for (auto next : step.successors) pending.emplace_back(next, defined);
     }
 }
 
 static void tailCalls(Function &function) {
-    string reasons;
+    vector<Finding> reasons;
     for (auto &[row, step] : function.rows) {
         if (!step.function || step.target != function.name) continue;
         auto next = row + 1;
@@ -213,79 +228,103 @@ static void tailCalls(Function &function) {
             function.tail.insert(row);
             continue;
         }
-        string reason = after.function           ? "still calls a function"
-                        : after.target == "_add" ? "still computes add"
-                                                 : "still needs the caller";
-        reasons += "/lib/" + function.name + "/.text/[" + to_string(row) +
-                   ",0]: non-tail recursion, retain frame: row " + to_string(next) + " " + reason + "\n";
+        string reason = after.function ? "still calls a function " + after.target
+                                       : "still computes " + after.target.substr(1);
+        if (after.target == "_return") reason = "does not return the recursive outputs directly";
+        reasons.push_back({instructionKey(function.name, row),
+                           "non-tail recursion, retain frame: row " + to_string(next) + " " + reason});
     }
-    require(reasons.empty(), reasons);
+    if (!reasons.empty()) {
+        Unsupported error("recursive results must be returned directly to reuse the frame",
+                          "/lib/" + function.name);
+        error.notes = std::move(reasons);
+        throw error;
+    }
 }
 
 static void lower(const Library &library, Kernel &kernel, Function &function, std::set<string> &active) {
     active.insert(function.name);
     kernel.sources.emplace_back(function.name, function.ctime);
-    require(!function.outputs.empty(), function.name + ": expected at least one output");
+    validateFlow(function);
     std::map<string, string> types;
     for (auto &input : function.inputs) {
         if (!kernel.exit || loopInput(input.type) != RWKERNEL_READ_ARRAY) typed(input, input.type);
         types[input.name] = input.type;
     }
     for (auto &output : function.outputs) {
+        if (!kernel.exit && loopInput(output.type) == RWKERNEL_READ_ARRAY)
+            throw Unsupported("whole-function fusion cannot return " + output.type +
+                                  ". Checking loop regions",
+                              "/lib/" + function.name + "/.param/" + output.name.substr(1));
         if (output.name == function.range.array)
             types[output.name] = output.type;
         else
             typed(output, output.type);
     }
     for (auto &[row, step] : function.rows) {
-        require(!step.variadic, "expected fixed instruction");
-        for (size_t index = 0; index < step.reads.size(); ++index) {
-            auto &input = step.reads[index];
-            if (kernel.exit && step.target == "compactarray/_at" && index == 0) {
-                require(types.contains(input.name) && types.at(input.name) == input.type,
-                        "array type mismatch");
-                continue;
+        try {
+            require(!step.variadic, "expected fixed instruction");
+            for (size_t index = 0; index < step.reads.size(); ++index) {
+                auto &input = step.reads[index];
+                if (kernel.exit && step.target == "compactarray/_at" && index == 0) {
+                    require(types.contains(input.name) && types.at(input.name) == input.type,
+                            "array type mismatch");
+                    continue;
+                }
+                if (types.contains(input.name)) typed(input, types.at(input.name), -int(index + 1));
+                else typed(input, input.type, -int(index + 1));
+                require(kernel.exit || !input.name.starts_with("*[0,") || input.name.starts_with("*[0,-"),
+                        "cannot read output parameter");
             }
-            if (types.contains(input.name))
-                typed(input, types.at(input.name));
-            else
-                typed(input, input.type);
-            require(kernel.exit || !input.name.starts_with("*[0,") || input.name.starts_with("*[0,-"),
-                    "cannot read output parameter");
-        }
-        if (!step.function) {
-            operation(library, kernel, step);
-        } else {
-            require(step.target == function.name || !active.contains(step.target),
-                    "mutual recursion through " + step.target);
-            auto child = std::ranges::find(kernel.functions, step.target, &Function::name);
-            if (child == kernel.functions.end()) {
-                auto &callee = kernel.functions.emplace_back(library.function(step.target));
-                lower(library, kernel, callee, active);
-                child = std::ranges::find(kernel.functions, step.target, &Function::name);
+            if (!step.function) {
+                operation(library, kernel, step);
+            } else {
+                require(step.target == function.name || !active.contains(step.target),
+                        "mutual recursion through " + step.target);
+                auto child = std::ranges::find(kernel.functions, step.target, &Function::name);
+                if (child == kernel.functions.end()) {
+                    auto &callee = kernel.functions.emplace_back(library.function(step.target));
+                    lower(library, kernel, callee, active);
+                    child = std::ranges::find(kernel.functions, step.target, &Function::name);
+                }
+                require(step.reads.size() == child->inputs.size() &&
+                            step.writes.size() == child->outputs.size(),
+                        "wrong argument count for " + step.target);
+                for (size_t i = 0; i < step.reads.size(); ++i)
+                    typed(step.reads[i], child->inputs[i].type, -int(i + 1));
+                for (size_t i = 0; i < step.writes.size(); ++i)
+                    typed(step.writes[i], child->outputs[i].type, int(i + 1));
             }
-            require(step.reads.size() == child->inputs.size() && step.writes.size() == child->outputs.size(),
-                    "wrong argument count for " + step.target);
-            for (size_t i = 0; i < step.reads.size(); ++i) typed(step.reads[i], child->inputs[i].type);
-            for (size_t i = 0; i < step.writes.size(); ++i) typed(step.writes[i], child->outputs[i].type);
-        }
-        if (step.target == "compactarray/_set") continue;
-        for (auto &write : step.writes) {
-            require(!write.name.empty() && !write.name.starts_with("*[0,-"), "invalid write " + write.name);
-            if (write.name.starts_with("*")) {
-                auto output = std::ranges::find(function.outputs, write.name, &Operand::name);
-                require(output != function.outputs.end(), "nonlocal write " + write.name);
-                typed(write, output->type);
+            if (step.target == "compactarray/_set") continue;
+            for (auto &write : step.writes) {
+                require(!write.name.empty() && !write.name.starts_with("*[0,-"),
+                        "invalid write " + write.name);
+                if (write.name.starts_with("*")) {
+                    auto output = std::ranges::find(function.outputs, write.name, &Operand::name);
+                    require(output != function.outputs.end(), "nonlocal write " + write.name);
+                    typed(write, output->type);
+                }
+                if (write.name != "_") typed(write, types.emplace(write.name, write.type).first->second);
             }
-            if (write.name != "_") typed(write, types.emplace(write.name, write.type).first->second);
+        } catch (Failure &failure) {
+            if (failure.location.empty()) {
+                failure.location = instructionKey(function.name, row, failure.column);
+                if (failure.column || step.function)
+                    failure.notes.push_back(
+                        {instructionKey(function.name, row), "while checking " + step.target});
+            } else {
+                failure.notes.push_back(
+                    {instructionKey(function.name, row), "called " + step.target + " here"});
+            }
+            throw;
         }
     }
-    validateFlow(function);
+    require(!function.outputs.empty(), function.name + " has no output slots for a whole-function kernel");
     tailCalls(function);
     active.erase(function.name);
 }
 
-vector<Kernel> compile(const Library &library, const string &path) {
+vector<Kernel> compile(const Library &library, const string &path, Diagnostics &diagnostics) {
     require(path.starts_with("/lib/"), "expected /lib/foo");
     string name = path.substr(5);
     auto start = name.rfind('/') + 1;
@@ -299,19 +338,41 @@ vector<Kernel> compile(const Library &library, const string &path) {
     require(!primitive(symbol) && !library.find("/lib/" + symbol + ".src"),
             symbol + " already belongs to a rwkernel");
     auto root = library.function(name);
+    for (auto &[row, step] : root.rows) {
+        if (!step.function && (step.target == "_div" || step.target == "_mod") && step.reads.size() == 2) {
+            auto &divisor = step.reads[1];
+            if (divisor.name.empty() && divisor.type == "int64" && !divisor.bits)
+                diagnostics.report("warning", "-Wdivision-by-zero", instructionKey(name, row, -2),
+                                   step.target + " has a constant zero divisor. This path returns -EDOM");
+        }
+    }
     Kernel kernel;
     kernel.name = symbol;
     kernel.functions.push_back(root);
     std::set<string> active;
     try {
         lower(library, kernel, kernel.functions.front(), active);
-    } catch (const Unsupported &) {
-        auto regions = extractLoops(root, symbol);
-        if (regions.empty()) throw;
-        for (auto &region : regions) {
+    } catch (Unsupported &failure) {
+        vector<Finding> missed;
+        vector<Kernel> regions;
+        for (auto &region : extractLoops(root, symbol, missed)) {
             active.clear();
-            lower(library, region, region.functions.front(), active);
+            try {
+                lower(library, region, region.functions.front(), active);
+                regions.push_back(std::move(region));
+            } catch (const Unsupported &reason) {
+                missed.push_back(
+                    {reason.location.empty() ? path : reason.location, region.name + ": " + reason.what()});
+            }
         }
+        if (regions.empty()) {
+            failure.notes.insert(failure.notes.end(), missed.begin(), missed.end());
+            throw;
+        }
+        diagnostics.explain(failure, path, true);
+        if (diagnostics.missed)
+            for (auto &item : missed)
+                diagnostics.report("remark", "-Rpass-missed=fusion", item.location, item.message);
         return regions;
     }
     vector<Kernel> result;
