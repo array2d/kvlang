@@ -6,6 +6,10 @@ find_library(KVLANG_XVALUE_LIBRARY kvlang_xvalue PATHS "${PROJECT_SOURCE_DIR}/..
 find_library(KVSPACE_LIBRARY kvspace PATHS "${PROJECT_SOURCE_DIR}/../lib" REQUIRED NO_DEFAULT_PATH)
 
 file(GLOB implementations CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../rwkernel/_*.c")
+set(host_sources
+    "${CMAKE_CURRENT_SOURCE_DIR}/../rwkernel/_println.c"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../rwkernel/time/_now.c")
+list(REMOVE_ITEM implementations ${host_sources})
 foreach(source IN LISTS implementations)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${source}")
     get_filename_component(name "${source}" NAME_WE)
@@ -81,3 +85,11 @@ else()
 endif()
 install(TARGETS runtimec3 LIBRARY DESTINATION lib COMPONENT Runtime)
 install(FILES include/kvlang_runtime.h ../rwkernel/rwkernel_argument.h DESTINATION include)
+
+add_executable(kvlangrun ../rwkernel/host.c ${host_sources})
+target_include_directories(kvlangrun PRIVATE "../include" "${KVSPACE_HEADERS}")
+target_compile_features(kvlangrun PRIVATE c_std_11)
+target_compile_options(kvlangrun PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(kvlangrun PRIVATE runtimec3 "${KVSPACE_LIBRARY}" "${KVLANG_XVALUE_LIBRARY}")
+set_target_properties(kvlangrun PROPERTIES OUTPUT_NAME kvlang INSTALL_RPATH "$<TARGET_PROPERTY:runtimec3,INSTALL_RPATH>/../lib")
+install(TARGETS kvlangrun RUNTIME DESTINATION bin COMPONENT Runtime)

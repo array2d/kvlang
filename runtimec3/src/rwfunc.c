@@ -13,15 +13,8 @@
 
 enum { MAXIMUM_STACK_DEPTH = 256, KEY_CAPACITY = 4096 };
 
-typedef struct {
-    const uint8_t *data;
-    size_t length;
-} Slice;
-
-typedef struct {
-    Slice type;
-    Slice body;
-} Slot;
+typedef KVLangSlice Slice;
+typedef KVLangSlot Slot;
 
 typedef union {
     struct { uint32_t stack, row; };
@@ -214,25 +207,28 @@ static int operand_key(const Frame *frame, int column, Slot operand, char *key, 
     return 0;
 }
 
+static int resolve_operand(const Frame *frame, int column, Slot *operand, char *key) {
+    uint8_t annotation;
+    REQUIRE_SUCCESS(slot_at(frame, ".text", frame->position.row, column, operand, key));
+    if (!equals(operand->type, "rwkernel"))
+        return 0;
+    REQUIRE_SUCCESS(operand_key(frame, column, *operand, key, &annotation));
+    REQUIRE_SUCCESS(lookup(frame->space, key, operand));
+    if (*operand->type.data == '*') {
+        if (operand->body.length >= KEY_CAPACITY)
+            return -ENAMETOOLONG;
+        memcpy(key, operand->body.data, operand->body.length);
+        key[operand->body.length] = 0;
+        REQUIRE_SUCCESS(lookup(frame->space, key, operand));
+    }
+    return annotation && annotation != scalar_type(operand->type) ? -EINVAL : 0;
+}
+
 static int read_operand(const Frame *frame, int column, uint8_t *type, uint64_t *value, char *source) {
     Slot operand;
     char temporary[KEY_CAPACITY];
-    char *key = source ? source : temporary;
-    REQUIRE_SUCCESS(slot_at(frame, ".text", frame->position.row, column, &operand, key));
-    if (!equals(operand.type, "rwkernel"))
-        return scalar(operand, type, value);
-    uint8_t annotation;
-    REQUIRE_SUCCESS(operand_key(frame, column, operand, key, &annotation));
-    REQUIRE_SUCCESS(lookup(frame->space, key, &operand));
-    if (*operand.type.data == '*') {
-        if (operand.body.length >= KEY_CAPACITY)
-            return -ENAMETOOLONG;
-        memcpy(key, operand.body.data, operand.body.length);
-        key[operand.body.length] = 0;
-        REQUIRE_SUCCESS(lookup(frame->space, key, &operand));
-    }
-    REQUIRE_SUCCESS(scalar(operand, type, value));
-    return annotation && annotation != *type ? -EINVAL : 0;
+    REQUIRE_SUCCESS(resolve_operand(frame, column, &operand, source ? source : temporary));
+    return scalar(operand, type, value);
 }
 
 static int write_operand(const Frame *frame, int column, uint8_t actual, uint64_t value) {
@@ -336,13 +332,20 @@ static int return_frame(const Frame *frame) {
     return kvspaceDeltree(frame->space, frame->directory);
 }
 
+static const char artifact_prefix[] = "/rwkernel/llvm/";
+enum { ARTIFACT_CAPACITY = KEY_CAPACITY + sizeof artifact_prefix + 1 };
+
+static void artifact_key(char *key, const char *name) {
+    const char *leaf = strrchr(name, '/');
+    leaf = leaf ? leaf + 1 : name;
+    snprintf(key, ARTIFACT_CAPACITY, "%s%.*s_%s", artifact_prefix, (int)(leaf - name), name, leaf);
+}
+
 static Slice tail_rows(const Frame *frame) {
     void *space = frame->space;
     const char *name = frame->function;
-    const char *leaf = strrchr(name, '/');
-    leaf = leaf ? leaf + 1 : name;
-    char key[KEY_CAPACITY + sizeof "/rwkernel/llvm/_"];
-    snprintf(key, sizeof key, "/rwkernel/llvm/%.*s_%s", (int)(leaf - name), name, leaf);
+    char key[ARTIFACT_CAPACITY];
+    artifact_key(key, name);
     uint64_t offset;
     if (kvspaceResolveOffset(space, key, NULL, &offset))
         return (Slice){0};
@@ -429,7 +432,20 @@ static int execute(KVLangRuntime *runtime, const Frame *frame, const char *targe
     return publish(frame, next);
 }
 
-static int step(KVLangRuntime *runtime, const Frame *frame) {
+static int invoke(KVLangRuntime *runtime, const Frame *frame, const char *target, bool tail,
+                  uint16_t reads, uint16_t writes) {
+    size_t slots = reads + writes;
+    uint64_t local_arguments[4];
+    uint64_t *arguments = slots <= 3 ? local_arguments : malloc(slots * (sizeof(uint64_t) + 1));
+    if (!arguments)
+        return -ENOMEM;
+    int status = execute(runtime, frame, target, tail, reads, writes, arguments);
+    if (arguments != local_arguments)
+        free(arguments);
+    return status;
+}
+
+static int step(KVLangRuntime *runtime, const Frame *frame, bool compiled) {
     Slot operation;
     REQUIRE_SUCCESS(slot(frame, ".text", frame->position.row, 0, &operation));
     bool function = equals(operation.type, "rwfunc");
@@ -461,21 +477,37 @@ static int step(KVLangRuntime *runtime, const Frame *frame) {
         return -ENAMETOOLONG;
     memcpy(target, name.data, name.length);
     target[name.length] = 0;
-    if (function && !self_tail(frame, name)) {
+    if (!function) {
+        char binding[KEY_CAPACITY + sizeof "/lib//.implementation/c/target"];
+        snprintf(binding, sizeof binding, "/lib/%s/.implementation/c/target", target);
+        Slot target_kind;
+        int status = lookup(frame->space, binding, &target_kind);
+        if (!status && equals(target_kind.body, "host"))
+            return KVLANG_HOST;
+        if (status && status != -ENOENT)
+            return status;
+        return invoke(runtime, frame, target, false, reads, writes);
+    }
+    if (compiled) {
+        char key[ARTIFACT_CAPACITY];
+        artifact_key(key, target);
+        uint64_t offset;
+        int status = kvspaceResolveOffset(frame->space, key, NULL, &offset);
+        if (!status) {
+            status = invoke(runtime, frame, key + sizeof artifact_prefix - 1, false, reads, writes);
+            if (status != -ESTALE && status != -ENOEXEC)
+                return status;
+        } else if (status != -ENOENT) {
+            return status;
+        }
+    }
+    if (!self_tail(frame, name)) {
         Frame child;
         locate(&child, frame->space, frame->identifier, (Position){.stack = frame->position.stack + 1, .row = 1});
         REQUIRE_SUCCESS(push_frame(&child, frame, target, NULL, reads, writes));
         return publish(frame, child.position);
     }
-    size_t slots = reads + writes;
-    uint64_t local_arguments[4];
-    uint64_t *arguments = slots <= 3 ? local_arguments : malloc(slots * (sizeof(uint64_t) + 1));
-    if (!arguments)
-        return -ENOMEM;
-    int status = execute(runtime, frame, target, function, reads, writes, arguments);
-    if (arguments != local_arguments)
-        free(arguments);
-    return status;
+    return invoke(runtime, frame, target, true, reads, writes);
 }
 
 int destroyvthread(KVLangRuntime *runtime, uint64_t identifier) {
@@ -520,6 +552,8 @@ static int current_frame(KVLangRuntime *runtime, uint64_t identifier, const char
     Slot status;
     snprintf(key, sizeof key, "/vthread/%llu/‥status", (unsigned long long)identifier);
     REQUIRE_SUCCESS(lookup(runtime->kvspace, key, &status));
+    if (equals(status.body, "host") && !strcmp(state, "running"))
+        return KVLANG_HOST;
     if (!equals(status.body, state))
         return -EINVAL;
     Position position;
@@ -528,19 +562,63 @@ static int current_frame(KVLangRuntime *runtime, uint64_t identifier, const char
     return open_frame(frame, runtime->kvspace, identifier, position);
 }
 
-int stepvthread(KVLangRuntime *runtime, uint64_t identifier) {
-    Frame frame;
-    REQUIRE_SUCCESS(current_frame(runtime, identifier, "running", &frame));
-    int status = step(runtime, &frame);
+static int record_step(KVLangRuntime *runtime, uint64_t identifier, int status) {
     if (status < 0) {
         char key[64];
         snprintf(key, sizeof key, "/vthread/%llu/‥error", (unsigned long long)identifier);
         REQUIRE_SUCCESS(store(runtime->kvspace, key, "int32", &status, sizeof status));
         REQUIRE_SUCCESS(thread_status(runtime->kvspace, identifier, "error"));
-    } else if (status == 1) {
+    } else if (status == KVLANG_DONE) {
         REQUIRE_SUCCESS(thread_status(runtime->kvspace, identifier, "done"));
+    } else if (status == KVLANG_HOST) {
+        REQUIRE_SUCCESS(thread_status(runtime->kvspace, identifier, "host"));
     }
     return status;
+}
+
+static int advance(KVLangRuntime *runtime, uint64_t identifier, bool compiled) {
+    Frame frame;
+    REQUIRE_SUCCESS(current_frame(runtime, identifier, "running", &frame));
+    return record_step(runtime, identifier, step(runtime, &frame, compiled));
+}
+
+int stepvthread(KVLangRuntime *runtime, uint64_t identifier) {
+    return advance(runtime, identifier, false);
+}
+
+int runvthread(KVLangRuntime *runtime, uint64_t identifier) {
+    int status;
+    do {
+        status = advance(runtime, identifier, true);
+    } while (!status);
+    return status;
+}
+
+int readhostoperand(KVLangRuntime *runtime, uint64_t identifier, int column, KVLangSlot *operand) {
+    Frame frame;
+    REQUIRE_SUCCESS(current_frame(runtime, identifier, "host", &frame));
+    if (!column)
+        return slot(&frame, ".text", frame.position.row, 0, operand);
+    if (column > 0)
+        return -EINVAL;
+    char key[KEY_CAPACITY];
+    return resolve_operand(&frame, column, operand, key);
+}
+
+int completehostcall(KVLangRuntime *runtime, uint64_t identifier, int status, const int64_t *result) {
+    Frame frame;
+    REQUIRE_SUCCESS(current_frame(runtime, identifier, "host", &frame));
+    Slot operation;
+    REQUIRE_SUCCESS(slot(&frame, ".text", frame.position.row, 0, &operation));
+    if (!status && count(operation.body.data + 2) != (result != NULL))
+        status = -EINVAL;
+    if (!status && result)
+        status = write_operand(&frame, 1, RWKERNEL_INT64, *result);
+    if (status)
+        return record_step(runtime, identifier, status);
+    ++frame.position.row;
+    REQUIRE_SUCCESS(publish(&frame, frame.position));
+    return thread_status(runtime->kvspace, identifier, "running");
 }
 
 int readvthreadresults(KVLangRuntime *runtime, uint64_t identifier, uint64_t *writes, uint16_t write_count) {
@@ -577,7 +655,9 @@ int interpretrwfunc(KVLangRuntime *runtime, const char *function,
     do {
         status = stepvthread(runtime, identifier);
     } while (!status);
-    if (status == 1)
+    if (status == KVLANG_HOST)
+        status = -ENOTSUP;
+    if (status == KVLANG_DONE)
         status = readvthreadresults(runtime, identifier, writes, write_count);
     int cleanup = destroyvthread(runtime, identifier);
     return status ? status : cleanup;

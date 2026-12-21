@@ -132,7 +132,7 @@ embed-payload: stale-gate
 runtimec3: kvlang-xvalue
 	cmake -S runtimec3 -B build/runtimec3 -DCMAKE_BUILD_TYPE=Release \
 	  -DKVSPACE_INCLUDE_DIRECTORY="$(KVSPACE_INCLUDE_DIRECTORY)"
-	cmake --build build/runtimec3 --target runtimec3 -j
+	cmake --build build/runtimec3 --target kvlangrun -j
 	cmake --install build/runtimec3 --prefix "$(CURDIR)" --component Runtime
 
 runtimec2:
@@ -241,6 +241,7 @@ endef
 # 等 035/042 落地、真的能跑起来，再把名字加回来——那时加才是对的。
 BIN_OWNERS := \
 	kvspace=kvspace-cli \
+	kvlang=runtimec3 \
 	kvlanglayout=layout
 
 # 两个判据，各一次集合运算，无循环、无 case、无标志位：
