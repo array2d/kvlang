@@ -205,14 +205,49 @@ jobs:
           #include <assert.h>
           #include <errno.h>
           #include <stddef.h>
+          #include <stdio.h>
+          #include <stdlib.h>
+          #include <string.h>
           #include <kvspace/kvspace.h>
           #include <kvlang_runtime.h>
           #include <rwkernel_argument.h>
           extern int kvlangLayoutCode(const char *, const char *, char *, uint32_t, char *, uint32_t);
+          extern int kvlangLayoutPrintstack(const char *, const char *, char *, uint32_t, char *, uint32_t);
           int main(int argc, char **argv) {
-              assert(argc == 2);
+              assert(argc == 2 || argc == 3);
               KVLangRuntime runtime = {.kvspace = kvspaceConnect(argv[1])};
               assert(runtime.kvspace);
+              uint64_t identifier;
+              if (argc == 2) {
+                  uint64_t arguments[] = {(uint64_t)-27, 5};
+                  assert(createvthread(&runtime, "distance", arguments, 2, 2, &identifier) == 0);
+                  assert(stepvthread(&runtime, identifier) == 0);
+                  assert(stepvthread(&runtime, identifier) == 0);
+                  kvspaceClose(runtime.kvspace);
+                  printf("%llu\n", (unsigned long long)identifier);
+                  return 0;
+              }
+              identifier = strtoull(argv[2], NULL, 10);
+              char stack[4096], error[256], path[128];
+              assert(kvlangLayoutPrintstack(argv[2], argv[1], stack, sizeof stack, error, sizeof error) == 0);
+              assert(strstr(stack, "status=running frames=2") && strstr(stack, "pc: stackid=2 s0=2"));
+              assert(strstr(stack, "frame 1 /lib/distance") && strstr(stack, "frame 2 /lib/absolute"));
+              assert(strstr(stack, "‥callpc = stackid=1 s0=1") && strstr(stack, "‥returnpc = stackid=1 s0=2"));
+              assert(strstr(stack, "[0,-1] = int64:-27") && strstr(stack, "[0,1] = int64:27"));
+              assert(stepvthread(&runtime, identifier) == 0);
+              uint64_t offset;
+              snprintf(path, sizeof path, "/vthread/%s/2/‥lib", argv[2]);
+              assert(kvspaceResolveOffset(runtime.kvspace, path, NULL, &offset) == -ENOENT);
+              snprintf(path, sizeof path, "/vthread/%s/1/a", argv[2]);
+              assert(kvspaceResolveOffset(runtime.kvspace, path, NULL, &offset) == 0);
+              int progress;
+              do { progress = stepvthread(&runtime, identifier); } while (progress == 0);
+              assert(progress == 1);
+              uint64_t resumed[2];
+              assert(readvthreadresults(&runtime, identifier, resumed, 2) == 0);
+              assert(resumed[0] == 5 && resumed[1] == 27);
+              assert(destroyvthread(&runtime, identifier) == 0);
+              assert(kvspaceResolveOffset(runtime.kvspace, path, NULL, &offset) == -ENOENT);
               uint64_t input = INT64_MAX, output = 0;
               assert(interpretrwfunc(&runtime, "score", &input, 1, &output, 1) == 0);
               assert(output == input + 1);
@@ -361,7 +396,8 @@ jobs:
               kvspaceClose(runtime.kvspace);
           }
           SOURCE
-          "$RUNNER_TEMP/launchrwkernel" "$store"
+          identifier=$("$RUNNER_TEMP/launchrwkernel" "$store")
+          "$RUNNER_TEMP/launchrwkernel" "$store" "$identifier"
 
   kvlang-components:
     runs-on: ubuntu-latest
