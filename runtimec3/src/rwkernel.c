@@ -275,7 +275,7 @@ int unloadrwkernels(KVLangRuntime *runtime) {
 }
 
 static bool accepts(uint8_t allowed, uint8_t actual, uint64_t bits) {
-    return (allowed & actual) && (actual == RWKERNEL_INT64 || actual == RWKERNEL_FLOAT64 ||
+    return (allowed & actual) && (actual == RWKERNEL_INT64 || actual == RWKERNEL_FLOAT64 || actual == RWKERNEL_STRING ||
                                   (actual == RWKERNEL_BOOL && bits <= 1));
 }
 
