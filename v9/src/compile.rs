@@ -362,10 +362,7 @@ fn instruction(
             Value::Slot(index) => frame.types[index],
         });
     }
-    let promote = matches!(operation, Source(_))
-        && expected[0] == Float
-        && types.iter().all(|&ty| ty == Integer || ty == Float);
-    if types != expected && !promote {
+    if types != expected {
         return Err(format!("{target}: expected {expected:?}, got {types:?}"));
     }
     if target == "_neg" {

@@ -200,20 +200,8 @@ body:
                 let mut arguments = Vec::new();
                 for (i, value) in values.iter().enumerate() {
                     if floating {
-                        let ty = match step.reads[i] {
-                            Value::Constant(_, ty) => ty,
-                            Value::Slot(slot) => function.slots[slot],
-                        };
-                        let convert = if ty == Scalar::Integer {
-                            "sitofp"
-                        } else {
-                            "bitcast"
-                        };
-                        writeln!(
-                            source,
-                            "  %number{row}_{i} = {convert} i64 {value} to double"
-                        )
-                        .unwrap();
+                        writeln!(source, "  %number{row}_{i} = bitcast i64 {value} to double")
+                            .unwrap();
                         arguments.push(format!("double %number{row}_{i}"));
                     } else {
                         arguments.push(format!("i64 {value}"));

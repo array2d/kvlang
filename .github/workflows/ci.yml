@@ -53,7 +53,7 @@ jobs:
               _sqrt(x) -> *result
           }
           rwfunc squared(float64 #x) -> (*float64 #result) {
-              _pow(x, 2) -> *result
+              _pow(x, 2.0) -> *result
           }
           rwfunc choose(bool #enabled, int64 #number, int64 #divisor) -> (*int64 #result) {
               if (enabled) {

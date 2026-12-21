@@ -177,12 +177,8 @@ static int read_operand(const Frame *frame, int column, enum Input input, uint64
         return -EINVAL;
     if (input == WORD_INPUT && equals(type, "float64"))
         return -ENOTSUP;
-    if (input == FLOAT_INPUT && !equals(type, "float64")) {
-        if (!equals(type, "int64"))
-            return -EINVAL;
-        double number = (double)(int64_t)*value;
-        memcpy(value, &number, sizeof number);
-    }
+    if (input == FLOAT_INPUT && !equals(type, "float64"))
+        return -EINVAL;
     return 0;
 }
 
