@@ -4,8 +4,8 @@
 
 # kvlang
 
-**A plaintext, interpreted language whose addressing space and memory space are both kvspace**<br>
-a small core with extensions on top · the front-end language of deepx (formerly dxlang)
+**Interpreted in KVSpace and compiled for native execution**<br>
+`rwfunc` → `rwkernel` → instruction set architecture (ISA)
 
 [![CI](https://github.com/array2d/kvlang/actions/workflows/ci.yml/badge.svg)](https://github.com/array2d/kvlang/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Tutorial Examples](https://img.shields.io/badge/tutorials-236%20examples-4c1)](tutorial/) [![Spec](https://img.shields.io/badge/spec-84%20chapters-blueviolet)](stdlib/kvlang/spec/)
 
@@ -13,16 +13,17 @@ a small core with extensions on top · the front-end language of deepx (formerly
 
 </div>
 
-Code and data live in one KV tree; the PC is a KV path (crash-resumable), the source is the IR, and every KV value is plaintext. The core runtime does only the execute loop and control flow; every other capability is supplied by other runtimes and registered at `/lib/<opcode>`.
+kvlang addresses code and data in one KVSpace tree. `runtimec3` interprets each `rwfunc` and calls `launchrwkernel` when it reaches a kernel call. Each compiled `rwkernel` carries an `arch` attribute identifying the processor architecture that can execute its machine code.
 
 > [!IMPORTANT]
 > **The specification is the single source of truth.** Language facts live in [`stdlib/kvlang/spec/`](stdlib/kvlang/spec/) — 84 chapters of normative text plus the authoritative grammar, written in kvlang itself and laid out into `/lib/kvlang/spec/…`. Any change to language behavior is spec-driven: edit the spec clause and its anchored example first, then the implementation, until the anchored tutorials pass on every backend. When spec and implementation disagree, the spec wins and the implementation is the defect. This README is a teaching derivative.
 
 ## Contents
 
-- [Use Cases](#use-cases)
-- [Core Model in One Screen](#core-model-in-one-screen)
-- [Ecosystem Architecture](#ecosystem-architecture) — [myrwkernelcaps](#myrwkernelcaps-how-an-opcode-is-fulfilled)
+- [Execution architecture](#execution-architecture)
+- [From score to _score](#from-score-to-_score)
+- [Use cases](#use-cases)
+
 - [Repository Layout](#repository-layout)
 - [Getting Started](#getting-started) — [Install](#install) · [Quick Start](#quick-start-from-source) · [Single-file binary](#single-file-binary-linux)
 - [Language Guide](#language-guide) — [Ten Rules](#ten-rules-read-this-first) · [Program Structure](#program-structure) · [Write Forms](#write-forms--and--) · [Types](#types) · [langtype](#langtype-two-forms) · [Arrays](#arrays-compact-) · [Maps and struct](#maps-member-access-and-struct) · [Pointers](#pointers) · [Control Flow](#control-flow-inside-rwfunc-bodies-only) · [Operators](#operators) · [Builtins](#builtins) · [Worked Example](#worked-example)
@@ -31,64 +32,48 @@ Code and data live in one KV tree; the PC is a KV path (crash-resumable), the so
 - [Specification](#specification)
 - [License](#license)
 
-## Use Cases
+## Execution architecture
 
-- **Model front-end for deepx**: the front-end language of the train-and-infer framework deepx (formerly dxlang) — model structure and operator graphs are expressed as a KV tree, with code, parameters, and intermediate results living in one tree addressed by path.
-- **Self-iterating agents (e.g. byteseek)**: the agent harness is written in kvlang; because code is data, the PC is a path, and execution resumes from the PC after a crash, the agent reads and rewrites its own code and state through the same KV reads/writes.
+[Proposal #676](https://github.com/array2d/kvlang/issues/676) separates what a function reads and writes, how much work a kernel performs in one call, and which instructions the processor executes. Several functions can fuse into one kernel, or one function can split into several kernels, while the caller keeps the same read/write interface.
 
-## Core Model in One Screen
+![runtimec3 interprets rwfunc in KVSpace. v9 produces an architecture-specific rwkernel. runtimec3 dispatches it through launchrwkernel to a matching CPU or, as planned, GPU.](docs/kvlang-architecture.en.png)
 
-**No IR layers — source IS the IR.** The program counter is a kvspace path string; call-stack depth is the frame number in that path:
+1. **rwfunc · KVSpace addressing** [`layout`](layout/) places source definitions in `/lib` at O0, preserving parameter types, instructions and calls. In [`runtimec3`](runtimec3/src/rwfunc.c), `interpretrwfunc` reads the definition from KVSpace one instruction at a time. A function call creates a frame. A kernel call goes to `launchrwkernel`.
+2. **rwkernel · OS process memory** [`v9`](v9/) reads the same definitions and fuses eligible operations. KVSpace stores the resulting machine code in the artifact body, with `arch`, argument counts and source timestamps in its attributes. [`runtimec3`](runtimec3/src/rwkernel.c) validates the native artifact, copies its code into private process memory and marks the pages read-only and executable. The entry address belongs to that process alone.
+3. **ISA · Machine instructions** The same logical kernel can have separate builds for different CPU and GPU architectures. In the proposed design, `runtimec3` uses `launchrwkernel` to dispatch a call to a target matching the artifact’s `arch`. A CPU runs a native entry in the process. A GPU executes device instructions after the host launches the kernel through the device interface.
 
-```
-PC    = "/vthread/<vid>/[1]/[3,0]"            vthread vid, frame 1, instruction 3
-fetch = GetBatch(frame/, ["[3,0]"])           take opcode from the frame dir (extindex → /lib)
-call  = create frame [d+1]; return = DelTree  crash? restart and resume from PC
-goto/br = rewrite the irseq in the same frame  if/while do not create frames
-```
+**Current support.** Each artifact key holds one native build. The loader supports `aarch64` and `x86_64` and rejects a mismatched host architecture. `v9 emit "$store" /lib/score cuda` emits CUDA source for supported functions. Storing multiple builds per kernel, selecting a target automatically and launching on a GPU are planned. The diagram shows `sm_80` and `sm_90` as example targets.
 
-Every instruction occupies a 2-D coordinate `[s0, s1]`: `s0=0` is the signature row, `s0≥1` the instructions (the **irseq**); along `s1`, `[s0,0]` is always the opcode, `[s0,-j]` read params, `[s0,+j]` write params.
+## From score to _score
 
-Within a `lib` package, `rwfunc` defines a function and `rwkernel` declares a kernel provided by an execution backend. Only the last segment of a kernel name starts with `_`. Here `math/square` calls `math/_square` in one dispatch.
+`score(3, 4, 5)` calls `affine` to get 17, then squares it to produce **289**.
 
 ```kv
-lib math {
-    rwkernel _square(int64 #value) -> (*int64 #result)
-    rwfunc square(int64 #value) -> (*int64 #result) {
-        math/_square(value) -> *result
-    }
+rwfunc affine(int64 #value, int64 #scale, int64 #bias) -> (*int64 #result) {
+    _add(_mul(value, scale), bias) -> *result
+}
+
+rwfunc score(int64 #value, int64 #scale, int64 #bias) -> (*int64 #result) {
+    affine(value, scale, bias) -> shifted:int64
+    _mul(shifted, shifted) -> *result
 }
 ```
 
+Interpreting `score` calls `_mul → _add → _mul`. During compilation, `v9` inlines `affine` and uses LLVM and Clang to produce `_score`. Calling `_score` takes one kernel launch. In the AArch64 example, `madd` computes the multiply-add and `mul` squares the result.
+
+```text
+/lib/score/.param/[0,-1]    int64
+/lib/score/.text/[1,0]      rwfunc    affine
+/lib/score/.text/[2,0]      rwkernel  _mul
+/rwkernel/llvm/_score       [N]uint8
 ```
-/lib/math/_square               def rwkernel
-/lib/math/square/.param/[0,-1]  def langtype  int64
-/lib/math/square/.param/[0,1]   def langtype  int64
-/lib/math/square/.text/[0,0]    rwfunc
-/lib/math/square/.text/[1,0]    rwkernel      math/_square
-```
 
-Three address-space domains have fixed structural semantics: `/lib` (function library — signatures, instruction trees, and the `def rwkernel` route headers), `/vthread` (runtime frames) and `/networld` (external-world registry). Everything else under `/` is user-defined, with no core schema. There is **no `/dev` device domain and no terminal** — the KV world holds only keys and values; I/O such as `print` is not a core-language primitive.
+The last row holds N bytes of machine code. The original function remains at `/lib/score`. The loader and dispatcher check source timestamps for both `score` and `affine` to prevent stale code from running. See [compilation, loading and batched calls](v9/docs/runtime-data.md).
 
-Packages, functions, directories and members use `/`. The `‥` prefix marks system keys such as `X/‥pc`.
+## Use cases
 
-## Ecosystem Architecture
-
-kvspace is the addressing and memory space at the core; the language is a small runtime with extensions on top.
-
-![kvlang ecosystem architecture](docs/kvlang-architecture.en.png)
-
-- **kvspace** — one C ABI in PascalCase with no underscores (`kvspaceResolveOffset`, `kvspaceRealloc`, `kvspaceList`); two implementations of that ABI, **chosen at link time, not by DSN**: `libkvspace` (C, serves `shm://` only) and `kvspace-durable` (Rust, `redis://` / `fs://`; being migrated to the current ABI). There is no runtime dispatch and no `dlopen` — `kvspaceConnect` rejects any DSN whose scheme is not `shm`.
-- **layout** — Rust crate (`bin/libkvlanglayout.so`, CLI `bin/kvlanglayout`). The **o0 compiler**: scan → parse → lower (control-flow lowering, type inference, specialization) → write the KV instruction tree into `/lib`. It performs **no optimization** — optimizing here would erase the high-level semantics that other runtimes rely on to optimize on heterogeneous hardware. It writes only to `/lib`, and diagnoses at three levels: `error` / `warn` / `info`.
-- **runtimec3** reads rwfunc instructions from KVSpace and calls native rwkernels through `launchrwkernel()`. The #676 experiment runs straight-line int64 arithmetic and nested function calls.
-- **byteseek** — Rust (`bin/byteseek`, the `byteseek` CLI). A reference **myrwkernel host**: it links layout and runtime-c, interprets its own opcodes, and routes the rest. Its in-process families: `term`, `json`, `http`, `networld`, `kvlang/*`.
-- **Three stages** — layout (o0) → compiler (an extension) → runtime (pure interpretation). The compiler is not part of the language core; §06 of the spec defines only its contract with the core (front-end/back-end operators, backend binding, operator versioning). Uncompiled `/lib` runs as-is.
-
-### myrwkernelcaps: how an opcode is fulfilled
-
-Each runtime declares **`myrwkernelcaps`** — the table of opcodes it can interpret in place (`opcode → handler`). Dispatch is a fixed integer jump table: an opcode in `myrwkernelcaps` is fulfilled locally; control ops, the copy opcode, and user-function calls are handled by the core; anything else is `notinmyrwkernelcaps` — the runtime looks up `/lib/<opcode>`, where a **`def rwkernel` route header** registers the op, and hands it to a runtime whose `myrwkernelcaps` contains it. For a source declaration such as `rwkernel _square(...)`, layout writes a `def rwkernel` header at `/lib/<op>`. Extension runtimes can register kernels there too. An `rwfunc` stores its own body and signature under `/lib/<name>`.
-
-Cross-process handoff uses the queue `/lib/<opcode>/vids/<vtid> = pc`: the calling runtime `kvspace/watch`es until the item disappears; an in-process opcode dispatches in the driver loop with no handoff.
+- **deepx** describes model structure and operator dependencies in kvlang so a compiler can choose fusion boundaries for each target.
+- **byteseek** uses KVSpace paths to access definitions and data, letting an agent inspect and edit the computations it runs.
 
 ## Repository Layout
 
@@ -96,7 +81,7 @@ Cross-process handoff uses the queue `/lib/<opcode>/vids/<vtid> = pc`: the calli
 kvlang/
 ├── runtimec3/            C11 interpreter and rwkernel loader for #676
 ├── v9/                   rwfunc fusion and LLVM code generation
-├── layout/               layout, the o0 compiler (Rust)
+├── layout/               layout, the O0 compiler (Rust)
 ├── byteseek/             byteseek, the reference host and CLI (Rust)
 ├── stdlib/               standard library; stdlib/kvlang/spec/ is the specification
 ├── tutorial/             examples, which double as the conformance suite
@@ -129,14 +114,17 @@ It installs `byteseek` (runtime CLI), `kvlanglayout` (layout CLI) and `kvspace` 
 
 ### Quick Start (from source)
 
-Requirements: a C toolchain + cmake, Rust (cargo), and the kvspace ABI libraries installed to `/usr/lib/kvspace` (fetched by [`ci/deps.sh`](ci/deps.sh) from the tags in [`deps.json`](deps.json)). Go is needed only for the Go `json` example extension.
+From the #676 checkout, set `KVSPACE_SRC` to the local KVSpace source directory. Install a C toolchain, CMake, Rust and Clang.
 
 ```bash
-git clone git@github.com:array2d/kvlang.git
-cd kvlang
-make all                                     # runtime(C) + layout(Rust) + byteseek(Rust) + json(Go)
+make layout runtimec3 KVSPACE_SRC="$KVSPACE_SRC"
+cargo build --manifest-path v9/Cargo.toml
+```
 
-./bin/byteseek tutorial/01-basics/hello.kv   # run a file (entry rwfunc test)
+The commands below are for releases that include `byteseek`. The default build on this branch includes only `layout` and `runtimec3`.
+
+```bash
+./bin/byteseek tutorial/runtimec/01-basics/hello.kv   # run a file (entry rwfunc test)
 ./bin/byteseek -c 'println("hello, world")'  # inline mode (entry init)
 ./bin/byteseek vet my.kv                     # parse + lower only
 ./bin/byteseek format my.kv                  # format to stdout
@@ -160,7 +148,7 @@ Rationale: a sibling layout is a local accident, not a contract. It has already 
 **Backend** is chosen at link time, not by DSN. The `KVSPACE` DSN names a store; `libkvspace` accepts only `shm://` and returns NULL for any other scheme (no runtime dispatch, no `dlopen`).
 
 ```bash
-KVSPACE=shm:///tmp/kvlang.shm ./bin/byteseek tutorial/01-basics/hello.kv   # libkvspace
+KVSPACE=shm:///tmp/kvlang.shm ./bin/byteseek tutorial/runtimec/01-basics/hello.kv   # libkvspace
 # fs:// and redis:// require linking kvspace-durable instead of libkvspace.
 ```
 
@@ -360,7 +348,7 @@ Map traversal uses `while` + `kvspace/listlen` + `kvspace/listat` (`for`-`in` is
 
 ### Builtins
 
-**Builtins** are the rwkernel in the core runtime's `myrwkernelcaps`: pure KV→KV computation, no I/O.
+`runtimec3` currently provides four built-in kernels, `_add`, `_copy`, `_mul` and `_sub`. The interpreter handles `_return`. The list below covers the wider language and extension interfaces. Availability varies by release.
 
 **Math / compare / logic / bit:** `add`(`+`) `sub`(`-`) `mul`(`×`) `div`(`÷`) `mod`(`%`) `pow` `sqrt`(`√`) `exp` `log` `neg` `abs` `sign` `min` `max`; `eq` `neq` `lt` `gt` `le` `ge` `and` `or` `not` `bitand` `bitor` `bitxor` `shl` `shr`
 **Type constructors:** `bool` `int8` … `int64` `uint8` … `uint64` `float32` `float64` `char/utf32` `char/utf8` `char/ascii`; container constructors `map` `array` `struct/new`
@@ -371,7 +359,7 @@ Map traversal uses `while` + `kvspace/listlen` + `kvspace/listat` (`for`-`in` is
 **`time/` / `time/duration/` / `random/`:** `now` `sub` `add` `before` `after`; `nanos` `millis` `seconds` `minutes` `hours` and the `as_*` forms; `uint64` `int63` `intn`
 **`vthread/` / debug:** `create` `run` `call` `sleep` `setstatus`; `debugger` (≡ `vthread/setstatus("paused")`)
 
-`print` / `println` / `cerr` / `printf` / `input` are **not** builtins. In the KV world there is no terminal — only keys and values — so I/O is not a core-language primitive. They are opcodes of the `term` runtime, reached through the `def rwkernel` route-header mechanism described above. The same mechanism covers `json/to` / `json/from`, `http/call` / `http/get|post|put|del`, `networld/proc/exec`, `networld/fs/size|read|write|append|list|del|mkdir|exists`, and the self-hosting `kvlang/vet|format|layout|printlib|printstack`.
+`runtimec3` accesses only KVSpace. A host or extension supplies terminal operations.
 
 ```kv
 print(x,…)              // no spaces, no newline
@@ -416,26 +404,26 @@ For an LLM-oriented one-page summary of the language, see [`stdlib/kvlang/kvlang
 
 | Directory | Topics | Examples |
 |---|---|--:|
-| [`01-basics/`](tutorial/01-basics/) | hello, arith, precision, numtypes, strings, … | 18 |
-| [`02-func/`](tutorial/02-func/) | rwfunc, call, accumulator | 4 |
-| [`03-control/`](tutorial/03-control/) | if, while, for, guess | 5 |
-| [`04-ndarray/`](tutorial/04-ndarray/) | compact arrays, subscript, multi-dim | 12 |
-| [`05-dict/`](tutorial/05-dict/) | maps, dynamic keys, missing-key → None | 3 |
-| [`06-algo/`](tutorial/06-algo/) | gcd, collatz, power, factorial, … | 8 |
-| [`07-lib/`](tutorial/07-lib/) | lib blocks, nested, cross-lib, anonymous | 13 |
-| [`08-leetcode/`](tutorial/08-leetcode/) | LeetCode solutions | 88 |
-| [`09-debugger/`](tutorial/09-debugger/) | debugger builtin | 3 |
-| [`10-types/`](tutorial/10-types/) | typed maps, nested types, tuple keys | 8 |
-| [`11-string/`](tutorial/11-string/) | string operations | 9 |
-| [`12-struct/`](tutorial/12-struct/) | struct declaration, fields, pointers, lists | 10 |
-| [`13-stdlib/`](tutorial/13-stdlib/) | stdlib libs: time, duration, kv, xv, math, string | 15 |
-| [`14-networld/`](tutorial/14-networld/) | process exec, filesystem, http | 10 |
-| [`15-vthread/`](tutorial/15-vthread/) | vthread create/call/run | 4 |
+| [`01-basics/`](tutorial/runtimec/01-basics/) | hello, arith, precision, numtypes, strings, … | 18 |
+| [`02-func/`](tutorial/runtimec/02-func/) | rwfunc, call, accumulator | 4 |
+| [`03-control/`](tutorial/runtimec/03-control/) | if, while, for, guess | 5 |
+| [`04-ndarray/`](tutorial/runtimec/04-ndarray/) | compact arrays, subscript, multi-dim | 12 |
+| [`05-dict/`](tutorial/runtimec/05-dict/) | maps, dynamic keys, missing-key → None | 3 |
+| [`06-algo/`](tutorial/runtimec/06-algo/) | gcd, collatz, power, factorial, … | 8 |
+| [`07-lib/`](tutorial/runtimec/07-lib/) | lib blocks, nested, cross-lib, anonymous | 13 |
+| [`08-leetcode/`](tutorial/runtimec/08-leetcode/) | LeetCode solutions | 88 |
+| [`09-debugger/`](tutorial/runtimec/09-debugger/) | debugger builtin | 3 |
+| [`10-types/`](tutorial/runtimec/10-types/) | typed maps, nested types, tuple keys | 8 |
+| [`11-string/`](tutorial/runtimec/11-string/) | string operations | 9 |
+| [`12-struct/`](tutorial/runtimec/12-struct/) | struct declaration, fields, pointers, lists | 10 |
+| [`13-stdlib/`](tutorial/runtimec/13-stdlib/) | stdlib libs: time, duration, kv, xv, math, string | 15 |
+| [`14-networld/`](tutorial/byteseek/14-networld/) | process exec, filesystem, http | 10 |
+| [`15-vthread/`](tutorial/runtimec/15-vthread/) | vthread create/call/run | 4 |
 
 
 ```bash
-./bin/byteseek tutorial/01-basics/hello.kv        # run one example
-./bin/byteseek tutorial/06-algo/gcd.kv            # gcd = 6
+./bin/byteseek tutorial/runtimec/01-basics/hello.kv        # run one example
+./bin/byteseek tutorial/runtimec/06-algo/gcd.kv            # gcd = 6
 
 python3 tutorial/test.py                          # whole suite — the conformance test
 python3 error_cases/error_test.py                 # expected-diagnostic cases
@@ -467,10 +455,10 @@ The normative language definition lives in [`stdlib/kvlang/spec/`](stdlib/kvlang
 | [02 kvspace model](stdlib/kvlang/spec/02-kvspace模型/) | Address space, structure domains, addressing and naming, the C ABI, XValue head wire format, the two array forms, instruction layout, vthread, system variables |
 | [03 Type system](stdlib/kvlang/spec/03-类型系统/) | Kinds and fixed-width types, langtype, the map container, member access, ptr, struct, the head's three axes, wire layout, string encodings |
 | [04 layout semantics](stdlib/kvlang/spec/04-layout语义/) | Instruction architecture, slot encoding, functions and write slots, control flow and its lowering, the layout pipeline and ABI, diagnostics |
-| [05 runtime semantics](stdlib/kvlang/spec/05-runtime语义/) | Execution model, member access, calls, runtime-c builtins, runtime development norms, notinmyrwkernelcaps, the C ABI |
+| [05 runtime semantics](stdlib/kvlang/spec/05-runtime语义/) | Execution model, member access, calls, built-in operations and the C calling interface |
 | [06 Compiler semantics](stdlib/kvlang/spec/06-编译器语义/) | The contract between the core and extension compilers: front-end/back-end operators, backend binding, operator versioning |
 | [Appendix](stdlib/kvlang/spec/附录/) | The authoritative grammar: program structure, type expressions, instructions, expressions, control flow, builtins |
-| [Design rationale](stdlib/kvlang/spec/设计理由/) | Non-normative rationale: storage/compute separation, everything is plaintext, program as data, code hierarchy, how to design a language |
+| [Design rationale](stdlib/kvlang/spec/设计理由/) | Non-normative rationale: storage/compute separation, program as data, code hierarchy, how to design a language |
 
 A rendered view of the stdlib and spec is published at [kvlang.com/stdlib](https://kvlang.com/stdlib/).
 

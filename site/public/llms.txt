@@ -1,10 +1,12 @@
 # kvlang
 
-> A plaintext, interpreted language where code and data live in one KV tree.
-> The program counter is a path, the source is the IR, every value is plaintext.
+> KVSpace provides a shared address space for code and data. runtimec3 interprets rwfunc definitions.
+> v9 fuses eligible operations into rwkernels. Each native artifact stores its target architecture in arch.
+> launchrwkernel invokes native CPU code in process memory. GPU dispatch is planned.
 
 ## Canonical sources
 
+- [Execution architecture and dispatch (#676)](https://github.com/array2d/kvlang/issues/676)
 - [README (English)](https://raw.githubusercontent.com/array2d/kvlang/master/README.md)
 - [README (Chinese)](https://raw.githubusercontent.com/array2d/kvlang/master/README_CN.md)
 - [Specification](https://github.com/array2d/kvlang/tree/master/stdlib/kvlang/spec)
@@ -16,6 +18,6 @@
 
 ## Notes
 
-- This homepage is static HTML; all facts are traceable to the spec or the tutorial.
+- The homepage distinguishes the architecture proposal from current runtime support.
 - The stdlib page is client-rendered. Crawlers that do not execute JS should use the
   raw sources above (the GitHub trees API or raw.githubusercontent.com).

@@ -69,6 +69,32 @@
         </div>
       </section>
 
+      <section id="ecosystem">
+        <h2>{{ home.ecosystem.title }}</h2>
+        <p class="section-lead">
+          {{ home.ecosystem.lead }}
+        </p>
+        <figure class="eco-figure panel">
+          <a href="/img/kvlang-architecture.{{ locale }}.png">
+            <img
+              src="/img/kvlang-architecture.{{ locale }}.png"
+              alt="{{ home.ecosystem.alt }}"
+              fetchpriority="high"
+              width="2480"
+              height="1264"
+            />
+          </a>
+        </figure>
+        <div class="eco-text">
+          {{#each home.ecosystem.layers}}
+          <div>
+            <h3>{{ title }}</h3>
+            <p>{{{ body }}}</p>
+          </div>
+          {{/each}}
+        </div>
+      </section>
+
       <section id="features">
         <h2>{{ home.featuresTitle }}</h2>
         <p class="section-lead">{{ home.featuresLead }}</p>
@@ -83,32 +109,6 @@
               </p>
             </div>
             {{{ codeHtml }}}
-          </div>
-          {{/each}}
-        </div>
-      </section>
-
-      <section id="ecosystem">
-        <h2>{{ home.ecosystem.title }}</h2>
-        <p class="section-lead">
-          {{ home.ecosystem.lead }}
-        </p>
-        <figure class="eco-figure panel">
-          <a href="{{ home.ecosystem.image }}">
-            <img
-              src="{{ home.ecosystem.image }}"
-              alt="{{ home.ecosystem.alt }}"
-              loading="lazy"
-              width="1201"
-              height="1091"
-            />
-          </a>
-        </figure>
-        <div class="eco-text">
-          {{#each home.ecosystem.layers}}
-          <div>
-            <h3>{{ title }}</h3>
-            <p>{{{ body }}}</p>
           </div>
           {{/each}}
         </div>

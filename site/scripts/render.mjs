@@ -196,6 +196,10 @@ function render(template, data) {
 }
 
 copyFileSync(join(SITE, "node_modules/@fontsource-variable/inter/LICENSE"), join(SITE, "public/inter-LICENSE.txt"));
+for (const language of ["en", "zh"]) {
+  const filename = `kvlang-architecture.${language}.png`;
+  copyFileSync(join(REPO, "docs", filename), join(SITE, "public/img", filename));
+}
 const navigation = readFileSync(join(TEMPLATES, "navigation.html"), "utf8");
 for (const page of PAGES) {
   const data = JSON.parse(readFileSync(join(CONTENT, page.data), "utf8"));

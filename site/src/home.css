@@ -26,8 +26,10 @@ pre.code, code.inline { background: var(--bg-alt); border: 1px solid var(--borde
 pre.code { padding: 12px; margin: 12px 0 0; border-radius: 8px; font-size: 12.5px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 pre.code code { font-size: inherit; }
 code.inline { padding: 1px 4px; border-radius: 4px; font-size: .92em; }
+#ecosystem .section-lead { max-width: none; text-wrap: pretty; }
 .eco-figure { margin: 0 0 20px; overflow: hidden; }
-.eco-figure img { display: block; width: 100%; max-width: 860px; height: auto; margin: auto; }
+.runtimes[open] summary { margin-bottom: 16px; }
+.eco-figure img { display: block; width: 100%; height: auto; margin: auto; }
 .step p { margin-top: 10px; }
 .source-build, .bench-details { padding: 14px 18px; margin-top: 16px; }
 summary { cursor: pointer; font-weight: 600; }
