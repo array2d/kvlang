@@ -46,7 +46,8 @@ fn integer_slot(kv: &mut Kv, key: &str) -> (String, u64) {
     (kv.langtype_of(key), u64::from_le_bytes(raw))
 }
 
-const LAYOUT_SRC: &str = "rwfunc test() -> () {\n\
+const LAYOUT_SRC: &str = "rwkernel _max(uint64 #left, int64 #right) -> (uint64 #result)\n\
+    rwfunc test() -> () {\n\
     u:uint64 = 18446744073709551615\n\
     u > 1 -> gt:bool\n\
     _max(u, 1) -> big:uint64\n\
@@ -55,7 +56,7 @@ const LAYOUT_SRC: &str = "rwfunc test() -> () {\n\
 }\n";
 
 #[test]
-fn literal_and_result_slots_use_promoted_kind() {
+fn explicit_kernel_keeps_argument_types_independent_of_operator_promotion() {
     let dir = temp_dir("layout");
     let file = dir.join("p.kv");
     std::fs::write(&file, LAYOUT_SRC).unwrap();
@@ -106,20 +107,16 @@ fn literal_and_result_slots_use_promoted_kind() {
             "typed opcode 不应出现：{op:?}（全部：{opcodes:?}）"
         );
     }
-    assert!(
-        !literal_kinds.iter().any(|(k, _)| k == "int64"),
-        "不得有 int64 落槽的字面量：{literal_kinds:?}"
-    );
-    let mut values: Vec<u64> = literal_kinds.iter().map(|(_, v)| *v).collect();
-    values.sort_unstable();
+    literal_kinds.sort_unstable();
     assert_eq!(
-        values,
-        vec![1, 1, 1, 2, u64::MAX],
-        "字面量槽的编码值不对：{literal_kinds:?}"
-    );
-    assert!(
-        literal_kinds.iter().all(|(k, _)| k == "uint64"),
-        "全部字面量都应为 uint64：{literal_kinds:?}"
+        literal_kinds,
+        vec![
+            ("int64".to_string(), 1),
+            ("int64".to_string(), 1),
+            ("uint64".to_string(), 1),
+            ("uint64".to_string(), 2),
+            ("uint64".to_string(), u64::MAX),
+        ]
     );
     assert!(
         write_kinds.iter().any(|t| t == "uint64"),

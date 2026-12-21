@@ -674,7 +674,7 @@ fn annotate_returns_inst(inst: &mut Instruction, sigs: &SigTable) {
         return;
     }
     let sym = symbol::lookup(&e.op);
-    if sym.arith || sym.cmp || is_cast_op(&e.op) {
+    if e.call_kind == ast::CallKind::Syntax && (sym.arith || sym.cmp || is_cast_op(&e.op)) {
         return;
     }
     let Some(sig) = sig_lookup(sigs, e) else {
@@ -2776,7 +2776,7 @@ fn specialize_inst(
         }
         return;
     }
-    if e.is_leaf() || e.call_kind == ast::CallKind::Rwfunc {
+    if e.is_leaf() || e.call_kind != ast::CallKind::Syntax {
         return;
     }
     let opcode = e.op.clone();
@@ -2817,7 +2817,7 @@ fn specialize_inst(
         return;
     }
     if string_operands > 0 {
-        if word != "add" || e.call_kind == ast::CallKind::Rwkernel {
+        if word != "add" {
             return;
         }
         if string_operands != kinds.len() {
@@ -2837,7 +2837,7 @@ fn specialize_inst(
         Some(k) => k,
         None => return,
     };
-    if word == "sub" && e.args.len() == 1 && e.call_kind == ast::CallKind::Syntax {
+    if word == "sub" && e.args.len() == 1 {
         if builtin::is_unsigned_kind(&k) {
             return;
         }
@@ -3690,6 +3690,14 @@ fn check_struct_literal(e: &Expr, structs: &StructTable, diags: &mut Vec<Diagnos
     }
 }
 
+fn parameter_label(parameter: &ast::Param, index: usize) -> String {
+    if parameter.name.is_empty() {
+        (index + 1).to_string()
+    } else {
+        parameter.name.clone()
+    }
+}
+
 fn check_call_args(
     e: &Expr,
     sigs: &SigTable,
@@ -3743,7 +3751,7 @@ fn check_call_args(
                         diags,
                         format!(
                             "TypeError: cannot pass {vt} to {declared_value_type} (parameter {})",
-                            param.name
+                            parameter_label(param, i)
                         ),
                     );
                 }
@@ -4119,7 +4127,7 @@ fn check_one_call_shape(
                 diags,
                 format!(
                     "TypeError: cannot pass {vt} to {declared_value_type} (parameter {})",
-                    if param.name.is_empty() { (i + 1).to_string() } else { param.name.clone() }
+                    parameter_label(param, i)
                 ),
             );
         }
