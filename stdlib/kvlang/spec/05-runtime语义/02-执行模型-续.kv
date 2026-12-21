@@ -4,16 +4,18 @@ lib kvlang/spec/runtime语义/执行模型_续 {
 
 ## 栈帧字段
 
-每个调用帧的运行时字段以 `‥`（U+2025，TWO DOT LEADER）为前缀，不进普通目录索引：
+运行时字段以 `‥`（U+2025，TWO DOT LEADER）为前缀。下表按路径排序。
 
-| 字段 | 含义 |
+| 路径 | 含义 |
 |------|------|
-| `‥lib` | 软链接到 `/lib/<pkg>/<name>`——指令树零拷贝共享，全帧只存一份 |
-| `‥callpc` | 发起本帧调用的指令 PC |
-| `‥returnpc` | 返回后继续的 PC |
-| `‥pc` / `‥status` | **仅根帧**（`/vthread/<vid>/`）持有，记录整个 vthread 的当前 PC 与状态 |
+| `/vthread/<vid>/<stackid>/‥callpc` | 发起本帧调用的指令位置 |
+| `/vthread/<vid>/<stackid>/‥lib` | 指向 `/lib/<pkg>/<name>` 的共享函数定义 |
+| `/vthread/<vid>/<stackid>/‥returnpc` | 返回后继续执行的位置 |
+| `/vthread/<vid>/‥error` | 执行失败时的错误码 |
+| `/vthread/<vid>/‥pc` | 当前帧编号和指令行号 |
+| `/vthread/<vid>/‥status` | 线程状态 |
 
-runtime **不得**另存独立的调用栈结构：帧序号本身即调用链（`/vthread/<vid>/[d]`，`d` 递增）。
+每个帧都是虚拟线程根目录的直接子目录，如 `/vthread/42/1/` 和 `/vthread/42/2/`。执行器从 KVSpace 读取完整调用链。
 
 ### `‥pc` 槽编码
 
@@ -127,7 +129,7 @@ kvlang **没有独立调试器进程，也没有 `--debug` 开关**。调试模�
   复执行断点处指令。
 - **观察 PC 与状态**：`‥` 前缀字段用 `kvspace get` 按 key 直读（不进目录索引）：
   `/vthread/<vid>/‥status`、`/vthread/<vid>/‥pc`。
-- **PC 即调用栈**：嵌套帧路径 `/vthread/<vid>/[1,0]/[1,0]/[2,0]` 逐段即调用链，无需另存栈结构。
+- **调用栈**由 `‥pc` 定位当前帧，再沿 `‥callpc` 回溯到根帧。
 - **观察源码**：`kvlang printlib` 把 `/lib` 子树逆向重建为可运行 kvlang，并以 `#` 注释标出每条指令的
   `[s0,s1]` 槽位，是核对 layout 结果与坐标 bug 的透视镜；`kvlang/printstack(vid)` 渲染活动栈。
 - **恢复**：`kvspace set /vthread/<vid>/‥status running` 后
