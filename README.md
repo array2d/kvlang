@@ -51,16 +51,31 @@ Every instruction occupies a 2-D coordinate `[s0, s1]`: `s0=0` is the signature 
 
 Code has three levels — `lib` (package) / `rwfunc` (function) / `rwir` (atomic instruction) — each aligned with a level of the KV tree. `if` / `while` / `for` are not a fourth level: layout lowers them to `goto`/`br`.
 
+A named parameter starts with its type, followed by `#name`. The body uses the name without `#`. Each key appears on only one side of the signature. Read parameters go on the left of `->`. Outputs and in-place updates go on the right.
+
 ```kv
 lib main {
-    rwfunc add(a:int64, b:int64) -> (c:int64) { a + b -> c }
+    rwfunc add(int64 #a, int64 #b) -> (*int64 #c) {
+        a + b -> *c
+    }
+
+    rwfunc add_to(int64 #delta) -> (inplace *int64 #total) {
+        *total + delta -> *total
+    }
 }
 ```
 
+- **Write only.** `add` reads `a` and `b` and writes the sum through `*c`. The caller can supply a fresh output slot.
+- **Read and update.** `add_to` declares `total` once, as `inplace *int64 #total`. The keyword goes before the type. The instruction `*total + delta -> *total` reads the old value and writes back the new one.
+
+```kv
+rwfunc test() -> () {
+    main·add(7, 3) -> total:int64
+    main·add_to(5) -> total
+}
 ```
-/lib/main·add/[0,0]  = "+"     /lib/main·add/[0,-1] = "a"
-/lib/main·add/[0,-2] = "b"     /lib/main·add/[0,1]  = "c"
-```
+
+The first call initializes the local slot `total:int64` to 10. The second updates it to 15. The `name:type` syntax declares a local slot. A function signature uses `type #name`.
 
 Three address-space domains have fixed structural semantics: `/lib` (function library — signatures, instruction trees, and the `def rwir` route headers), `/vthread` (runtime frames) and `/networld` (external-world registry). Everything else under `/` is user-defined, with no core schema. There is **no `/dev` device domain and no terminal** — the KV world holds only keys and values; I/O such as `print` is not a core-language primitive.
 
@@ -210,12 +225,12 @@ PATH=/tmp:$PATH KVLANG_TERM_BIN="$PWD/bin/kvlang-single" KVLANG_LAYOUT_BIN=/tmp/
 2. There is no `int` / `float` / `char` shorthand and no `object`. Numbers are exact-width (`int64`, `float64`, …); a string is `[]char/<encoding>`; heterogeneous records are `{k=v}` literals or `struct`.
 3. Assignment goes both ways: `expr -> slot` (write slot on the right) and `slot = expr` (write slot on the left). `=` is not an expression — equality is `==`. There is no `<-`.
 4. One instruction per line, clearest; `;` is equivalent to a newline (`a = 1; b = 2` is legal).
-5. Comments are `//` line and `/* */` block (block comments nest). There is no `#` comment.
+5. Use `//` for line comments and `/* */` for nested block comments. In signatures, `#name` labels a parameter after its type.
 6. Strings are only `"…"` (escaped) or `r"…"` / `r#"…"#` (raw). No `"""` triple quotes, no backticks.
-7. A write param copies in the caller's current value, which is `None` if the position is unassigned — so initialize before accumulating: `0 -> acc`, or `None + x` errors.
+7. Read parameters are read-only. Ordinary write parameters are write-only. To update an existing value, initialize it at the call site and declare it once on the write side as `inplace *int64 #total`.
 8. Arrays carry a `[]` prefix: `a:[]int64 = [1, 2, 3]`. Empty containers must be typed: `d:[]char/utf32·int64 = {}`.
 9. `+` only joins like with like: char+char concatenates, number+number adds; `"label" + n` is a TypeError. For labeled output use multiple arguments: `println("answer =", n)` (space-separated).
-10. Functions have no return value; results leave through write params: `rwfunc f(x:int64) -> (r:int64) { x + 1 -> r }`, called as `f(3) -> y`.
+10. Functions pass results through write parameters. For `rwfunc f(int64 #x) -> (*int64 #result) { x + 1 -> *result }`, the call `f(3) -> y:int64` writes 4 into `y`.
 
 ### Program Structure
 
@@ -247,7 +262,7 @@ f(a, b) -> r                // write-param mapping for calls; multiple: -> x, y;
 
 `=` is only a source-level alias for "write left"; what lands in kvspace is always the `->` axis structure, with read params on the negative axis and write params on the positive axis. A write slot must be a **location**: a bare name (frame-local), `/abs/path` (global key), or `base·member`. Literals are not locations.
 
-**Read params are read-only** — including through member/index writes and `kvspace·set(base, …)`, and aliasing does not launder them. Write params are readable and writable. To mutate an array or map inside a function, declare it as a write param: `a[i] = v` writes through `a`.
+**Read parameters stay read-only** through aliases, members and indices. To update an array or map in place, put it only on the write side and prefix its type with `inplace`. The update must read and write the same slot in one instruction, either directly or through an `inplace` call.
 
 ### Types
 

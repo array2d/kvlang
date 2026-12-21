@@ -77,11 +77,11 @@
     "features": [
       {
         "featureClass": "feature",
-        "title": "Code is data",
-        "body": "A function is a subtree. Its parameters are reads on the negative axis and writes on the positive one — the same shape as every value in kvspace.",
-        "code": "    rwfunc add(a:int64, b:int64) -> (c:int64) { a + b -> c }",
+        "title": "Write a result or update it in place",
+        "body": "A parameter is written as <code>type #name</code>. The first function writes a new result. The second reads and updates the same slot, declared once on the write side with <code>inplace</code>.",
+        "code": "lib main {\n    rwfunc add(int64 #a, int64 #b) -> (*int64 #c) {\n        a + b -> *c\n    }\n\n    rwfunc add_to(int64 #delta) -> (inplace *int64 #total) {\n        *total + delta -> *total\n    }\n}",
         "source": "README.md",
-        "codeHtml": "<pre class=\"code\"><code><!-- source: README.md -->\n    rwfunc add(a:int64, b:int64) -> (c:int64) { a + b -> c }</code></pre>"
+        "codeHtml": "<pre class=\"code\"><code>lib main {\n    rwfunc add(int64 #a, int64 #b) -> (*int64 #c) {\n        a + b -> *c\n    }\n\n    rwfunc add_to(int64 #delta) -> (inplace *int64 #total) {\n        *total + delta -> *total\n    }\n}</code></pre>"
       },
       {
         "featureClass": "feature",

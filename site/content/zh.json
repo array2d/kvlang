@@ -77,11 +77,11 @@
     "features": [
       {
         "featureClass": "feature",
-        "title": "代码即数据",
-        "body": "一个函数就是一棵子树。参数在负轴是读参、正轴是写参——与 kvspace 里每个值的形状完全一致。",
-        "code": "    rwfunc add(a:int64, b:int64) -> (c:int64) { a + b -> c }",
+        "title": "写出结果与原地更新",
+        "body": "参数写作 <code>类型 #参数名</code>。add 写出新结果，add_to 读取并更新原值。原地读写的参数只在写参侧声明一次，类型前加 <code>inplace</code>。",
+        "code": "lib main {\n    rwfunc add(int64 #a, int64 #b) -> (*int64 #c) {\n        a + b -> *c\n    }\n\n    rwfunc add_to(int64 #delta) -> (inplace *int64 #total) {\n        *total + delta -> *total\n    }\n}",
         "source": "README.md",
-        "codeHtml": "<pre class=\"code\"><code><!-- source: README.md -->\n    rwfunc add(a:int64, b:int64) -> (c:int64) { a + b -> c }</code></pre>"
+        "codeHtml": "<pre class=\"code\"><code>lib main {\n    rwfunc add(int64 #a, int64 #b) -> (*int64 #c) {\n        a + b -> *c\n    }\n\n    rwfunc add_to(int64 #delta) -> (inplace *int64 #total) {\n        *total + delta -> *total\n    }\n}</code></pre>"
       },
       {
         "featureClass": "feature",
