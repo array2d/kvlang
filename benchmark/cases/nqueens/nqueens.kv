@@ -6,7 +6,7 @@ rwfunc nq(*int64 #cols, *int64 #d1, *int64 #d2, *int64 #all) -> (*int64 #cnt) {
 	if (*cols == *all) {
 		1 -> *cnt
 	} else {
-		0 -> *cnt
+		0 -> count:int64
 		*cols | *d1 -> occ0:int64
 		occ0 | *d2 -> occ1:int64
 		occ1 & *all -> occ:int64
@@ -21,8 +21,9 @@ rwfunc nq(*int64 #cols, *int64 #d1, *int64 #d2, *int64 #all) -> (*int64 #cnt) {
 			*d2 | p -> u2:int64
 			u2 >> 1 -> nd2:int64
 			nq(nc, nd1, nd2, *all) -> sub:int64
-			*cnt = *cnt + sub
+			count = count + sub
 		}
+		count -> *cnt
 	}
 }
 

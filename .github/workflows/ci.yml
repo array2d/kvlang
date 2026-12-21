@@ -56,6 +56,9 @@ jobs:
           SOURCE
           bin/kvlanglayout "$RUNNER_TEMP/score.kv" "$store"
           bin/kvlanglayout tutorial/runtimec/01-basics/chinese_ident.kv "$store"
+          sed 's/__SCALE__/6/g' benchmark/cases/nqueens/nqueens.kv | bin/kvlanglayout vet /dev/stdin
+          sed 's/__SCALE__/2000/g' benchmark/cases/iops/iops.kv | bin/kvlanglayout /dev/stdin "$store"
+          v9/target/debug/v9 compile "$store" /lib/increment_counters
           v9/target/debug/v9 compile "$store" /lib/数学/几何/相加
           if v9/target/debug/v9 check "$store" /lib/add; then exit 1; fi
           if v9/target/debug/v9 compile "$store" /lib/add; then exit 1; fi
@@ -83,6 +86,12 @@ jobs:
               assert(interpretrwfunc(&runtime, "full", &input, 1, &output, 1) == 0);
               assert(output == input + 1 && runtime.pages);
               assert(loadrwkernel(&runtime, "/rwkernel/llvm/_score") == -EEXIST);
+              uint64_t counters[2][4] = {{0, 1, 5, 6}};
+              for (unsigned round = 0; round < 2000; ++round)
+                  assert(launchrwkernelbatch(&runtime, "_increment_counters", counters[round % 2], 2,
+                                             counters[(round + 1) % 2], 2, 2) == 0);
+              assert(counters[0][0] == 2000 && counters[0][1] == 2001);
+              assert(counters[0][2] == 2005 && counters[0][3] == 2006);
               uint64_t results[2] = {11, 22};
               assert(interpretrwfunc(&runtime, "interrupted", &input, 1, results, 2) == -ENOENT);
               assert(results[0] == 11 && results[1] == 22);

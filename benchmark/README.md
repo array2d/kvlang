@@ -1,5 +1,31 @@
 # kvlang benchmark
 
+## #676 的 CPU 调用实验
+
+第 3 版基准把 `iops` 和 `nqueens` 的累加移到局部变量，最终结果只写出一次。`iops` 的两次自增独立为 `increment_counters`。规模和最终结果不变。调用次数和参数访问方式已改变，耗时与此前快照分开看。
+
+按 [v9 本地 C 验收](../v9/docs/runtime-data.md#本地-c-验收) 构建 layout、v9、runtimec3 和本地 C 驱动 `workspace/676/launchrwkernel.c`，然后在仓库根目录运行下面的命令。每个规模第一轮用于预热，取随后五轮各列的中位数。
+
+```sh
+(
+  set -eu
+  directory=$(mktemp -d)
+  trap 'rm -rf "$directory"' EXIT
+  for rounds in 500 1000 2000; do
+    store="shm://$directory/library-$rounds"
+    sed "s/__SCALE__/$rounds/g" benchmark/cases/iops/iops.kv | bin/kvlanglayout /dev/stdin "$store"
+    v9/target/debug/v9 compile "$store" /lib/increment_counters
+    for trial in 0 1 2 3 4 5; do
+      build/runtimec3/launchrwkernel "$store" --benchmark "$rounds"
+    done
+  done
+)
+```
+
+三列依次为解释调用、逐次调用编译入口、每批 256 行的编译入口调用。单位为每组计数器每轮的平均纳秒数。C 驱动从 256 组 `(0, 1)` 开始，上一轮输出作为下一轮输入，逐组校验 `(N, N+1)`。计时包含参数数组切换和对应的调用检查，排除布局、编译、首次装载和结果校验。外层循环由 C 驱动，v9 只编译循环体。此实验不写入整程序的历史结果。
+
+## 跨语言基准
+
 kvlang 与 Python / Rust / C 的跨语言性能基准。每个 case 是同一算法的**四份逻辑等价实现**，
 规模阶梯冻结、跨版本可比，用于量化 kvlang 解释执行模型（每操作一次 KV 往返）相对原生/脚本语言的
 常数因子，并**跨版本追踪 kvlang 自身的性能演进**。

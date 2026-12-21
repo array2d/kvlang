@@ -65,7 +65,7 @@ void _score(const uint64_t *reads, uint64_t *writes);
 ```sh
 make layout runtimec3 KVSPACE_SRC="$KVSPACE_SRC"
 cargo build --manifest-path v9/Cargo.toml
-cc -std=c11 -O2 -Iruntimec3/include -I"$KVSPACE_SRC/include" \
+cc -std=c11 -O3 -Iruntimec3/include -I"$KVSPACE_SRC/include" \
   workspace/676/launchrwkernel.c -Llib -lruntimec3 -lkvspace \
   -Wl,-rpath,"$PWD/lib" -o build/runtimec3/launchrwkernel
 store="shm://$(mktemp -d)/library"

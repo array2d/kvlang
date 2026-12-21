@@ -70,7 +70,7 @@ SCALE_ENV = "BENCH_SCALE"   # python/rust/c 从此环境变量读规模
 SCALE_TOKEN = "__SCALE__"   # kvlang 源码里的规模占位符
 # case 结构版本：历史 CSV 一律视为 1（不回填）；改 case 结构或计时代码路径必须 +1，
 # 只改注释/无关字段不升。跨 harness_rev 只能看趋势，不能做精确回归判定。
-HARNESS_REV = 2
+HARNESS_REV = 3
 FIELDS = ["timestamp", "version", "commit", "cpu", "case", "input", "samples",
           "kvlang_shm_ns", "kvlang_fs_ns", "kvlang_redis_ns",
           "python_ns", "rust_ns", "c_ns",
