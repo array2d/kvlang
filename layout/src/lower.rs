@@ -3690,14 +3690,6 @@ fn check_struct_literal(e: &Expr, structs: &StructTable, diags: &mut Vec<Diagnos
     }
 }
 
-fn parameter_label(parameter: &ast::Param, index: usize) -> String {
-    if parameter.name.is_empty() {
-        (index + 1).to_string()
-    } else {
-        parameter.name.clone()
-    }
-}
-
 fn check_call_args(
     e: &Expr,
     sigs: &SigTable,
@@ -3705,21 +3697,8 @@ fn check_call_args(
     declared: &HashMap<String, String>,
     diags: &mut Vec<Diagnostic>,
 ) {
-    if e.call_kind != ast::CallKind::Rwkernel {
-        let sym = symbol::lookup(&e.op);
-        if sym.arith
-            || sym.cmp
-            || is_cast_op(&e.op)
-            || matches!(e.op.as_str(), "compactarray/new" | "map/new")
-        {
-            return;
-        }
-        if e.op == "key/abs" {
-            return;
-        }
-        if matches!(e.op.as_str(), "kvspace/listat" | "kvspace/listlen") {
-            return;
-        }
+    if e.call_kind != ast::CallKind::Rwfunc {
+        return;
     }
     let Some(sig) = sig_lookup(sigs, e) else {
         return;
@@ -3743,15 +3722,13 @@ fn check_call_args(
         }
         let declared_value_type = deref_value_type(&raw).to_string();
         if is_matchable_kindexpr(&declared_value_type) {
-            let actual = provable_arg_type(arg, declared, tm)
-                .or_else(|| tm.get(&arg.val).cloned());
-            if let Some(vt) = actual {
+            if let Some(vt) = provable_arg_type(arg, declared, tm) {
                 if is_variable_arg(arg) && !value_matches(&declared_value_type, &vt) {
                     push_write_diag(
                         diags,
                         format!(
                             "TypeError: cannot pass {vt} to {declared_value_type} (parameter {})",
-                            parameter_label(param, i)
+                            param.name
                         ),
                     );
                 }
@@ -4086,19 +4063,13 @@ fn check_one_call_shape(
     for arg in &e.args {
         check_one_call_shape(arg, sigs, tm, diags);
     }
-    if e.op == "map/new" && !e.args.is_empty() {
+    if e.call_kind != ast::CallKind::Rwfunc {
         return;
     }
     let Some(sig) = sig_lookup(sigs, e) else {
         return;
     };
     let np = sig.params.len();
-    if e.call_kind == ast::CallKind::Rwkernel
-        && if sig.dynamic() { e.args.len() + 1 < np } else { e.args.len() != np }
-    {
-        push_write_diag(diags, format!("TypeError: {} expects {} arguments, got {}", e.call_name(), np, e.args.len()));
-        return;
-    }
     for (i, arg) in e.args.iter().enumerate() {
         let param = if i < np {
             &sig.params[i]
@@ -4127,7 +4098,7 @@ fn check_one_call_shape(
                 diags,
                 format!(
                     "TypeError: cannot pass {vt} to {declared_value_type} (parameter {})",
-                    parameter_label(param, i)
+                    param.name
                 ),
             );
         }

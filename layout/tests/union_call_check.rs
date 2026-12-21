@@ -140,3 +140,22 @@ fn kernel_parameters_match_each_position_from_source_or_library() {
         }
     }
 }
+
+#[test]
+fn validate_the_resolved_kernel_and_its_destination() {
+    let (_store, mut library) = fresh_kv("resolved");
+    compile(&mut library, "rwkernel _add(int64 #a, int64 #b) -> (int64 #r)\nrwkernel _sqrt(float64 #x) -> (float64 #r)\n").unwrap();
+    compile(&mut library, "rwfunc join() -> () { \"a\" + \"b\" -> text:[]char/utf32 }\n").unwrap();
+    for call in ["√(144)", "_sqrt(144)", "_sqrt(1 + 2)"] {
+        let source = format!("rwfunc wrong() -> () {{ {call} -> value:float64 }}\n");
+        let error = compile(&mut library, &source).expect_err(call);
+        assert!(error.contains("cannot pass int64 to float64"), "{error}");
+    }
+    for source in [
+        "rwfunc wrong() -> () { _sqrt(144.0) -> value:int64 }\n",
+        "rwfunc wrong() -> (*int64 #result) { _sqrt(144.0) -> *result }\n",
+    ] {
+        let error = compile(&mut library, source).expect_err(source);
+        assert!(error.contains("cannot write float64 to int64"), "{error}");
+    }
+}

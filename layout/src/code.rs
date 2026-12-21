@@ -274,11 +274,7 @@ fn resolve_source_instruction_names(
         return Err(format!("调用名 {name} 必须写成去掉 /lib/ 前缀的完整路径"));
     }
     match expression.call_kind {
-        ast::CallKind::Syntax => {
-            if !name.is_empty() {
-                external.get(&expression.call_name());
-            }
-        }
+        ast::CallKind::Syntax => {}
         ast::CallKind::Rwkernel => {
             external.get(name);
             expression.op = symbol::rwkernel_instruction_unprefixed_name(name).unwrap();
@@ -466,7 +462,7 @@ fn analyze_file(
     for (func, original) in normalized_functions.iter().zip(&file.funcs) {
         let pkg = func.pkg.clone();
         let (own, signature) = checks.next().unwrap();
-        let mut analyzed = analyze_func(func, pkg, &structs, &sigs, own)?;
+        let mut analyzed = analyze_func(func, pkg, &structs, &sigs, &mut ext, own)?;
         analyzed.func = original.clone();
         analyzed.func.sig = signature;
         funcs.push(analyzed);
@@ -484,7 +480,7 @@ fn analyze_file(
             body,
             pkg: String::new(),
         };
-        let mut analyzed = analyze_func(&init_fn, String::new(), &structs, &sigs, Vec::new())?;
+        let mut analyzed = analyze_func(&init_fn, String::new(), &structs, &sigs, &mut ext, Vec::new())?;
         analyzed.func.body = original_body;
         top_init = Some(analyzed);
     }
@@ -524,6 +520,7 @@ fn analyze_func(
     pkg: String,
     structs: &lower::StructTable,
     sigs: &lower::SigTable,
+    external: &mut Externals,
     inplace_diags: Vec<crate::scanner::Diagnostic>,
 ) -> Result<AnalyzedFunc, String> {
     let mut src = func.clone();
@@ -615,6 +612,16 @@ fn analyze_func(
             &stable,
         );
         for inst in &seq {
+            check_kernel_arguments(inst, sigs, external, |slot| {
+                let (name, _) = lower::normalize_slot_name(slot);
+                if let Some(ty) = param_langtype.get(&name) {
+                    return ty.clone();
+                }
+                read_slot_type(
+                    slot, &param_langtype, &source_langtypes, &declared,
+                    &declared_source, &type_sets, structs, &stable,
+                )
+            }).map_err(|error| format!("{}: {error}", fn_.sig.name))?;
             slot_types.push(
                 (0..inst.writes.len())
                     .map(|j| {
@@ -1474,6 +1481,7 @@ pub fn register_rwkernel(
     path: &std::path::Path,
     compiler: &str,
     source: &str,
+    argument_header: Option<&str>,
 ) -> Result<(), String> {
     let language = match (path.extension().and_then(|value| value.to_str()), compiler) {
         (Some("c"), "clang" | "gcc") => "c",
@@ -1498,7 +1506,10 @@ pub fn register_rwkernel(
         "c" => format!("/lib/{name}.src"),
         _ => format!("{base}/source"),
     };
-    let fields = [(source_key, source), (format!("{base}/compiler"), compiler)];
+    let mut fields = vec![(source_key, source), (format!("{base}/compiler"), compiler)];
+    if let Some(header) = argument_header {
+        fields.push((format!("{base}/rwkernel_argument.h"), header));
+    }
     let key = format!("{base}/‥ctime");
     if !kv.get_one(&key).is_empty() && fields.iter().all(|(path, text)| {
         let wire = kv.get_one(path);
@@ -2001,6 +2012,67 @@ fn param_slot<'a>(params: &'a HashMap<String, String>, text: &'a str) -> &'a str
     text
 }
 
+fn check_kernel_arguments(
+    instruction: &Instruction,
+    signatures: &lower::SigTable,
+    external: &mut Externals,
+    slot_type: impl Fn(&str) -> String,
+) -> Result<(), String> {
+    let Some(expression) = instruction.expr.as_ref() else { return Ok(()) };
+    if expression.call_kind == ast::CallKind::Rwfunc {
+        return Ok(());
+    }
+    let (operation, reads) = instruction.flat();
+    let name = instruction_name(expression, &operation);
+    let signature = match signatures.get(&name) {
+        Some(signature) => signature,
+        None => match external.get(&name) {
+            Some(StoreCallee::DefRwkernel(signature)) => signature,
+            _ => return Ok(()),
+        },
+    };
+    let count = signature.params.len();
+    let fixed = count - usize::from(signature.dynamic());
+    if reads.len() < fixed || (!signature.dynamic() && reads.len() != count) {
+        return Err(format!("TypeError: {name} expects {fixed} fixed inputs, got {}", reads.len()));
+    }
+    for (index, read) in reads.iter().enumerate() {
+        let parameter = &signature.params[index.min(fixed)];
+        let raw = parameter.declared_type();
+        let expected = lower::deref_value_type(&raw);
+        let literal = lower::literal_slot_type(read);
+        let actual = if let Some((kind, _)) = adapted_literal_slot(read, &instruction.operand_kind)? {
+            kind
+        } else if literal.is_empty() {
+            slot_type(read)
+        } else {
+            literal
+        };
+        if !lower::value_matches(expected, &actual) {
+            let label = if parameter.name.is_empty() { (index + 1).to_string() } else { parameter.name.clone() };
+            return Err(format!("{name}: TypeError: cannot pass {actual} to {expected} (parameter {label})"));
+        }
+    }
+    for (index, (write, parameter)) in instruction.writes.iter().zip(&signature.returns).enumerate() {
+        let raw = parameter.declared_type();
+        let result = lower::deref_value_type(&raw);
+        let destination = slot_type(write);
+        if !result.split('|').any(|member| lower::value_matches(&destination, member)) {
+            return Err(format!("{name}: TypeError: cannot write {result} to {destination} (result {})", index + 1));
+        }
+    }
+    Ok(())
+}
+
+fn instruction_name(expression: &Expr, operation: &str) -> String {
+    match expression.call_kind {
+        ast::CallKind::Rwfunc | ast::CallKind::Rwkernel => expression.call_name(),
+        ast::CallKind::Syntax => symbol::rwkernel_instruction_prefixed_name(
+            &symbol::semantic_rwkernel_name(operation),
+        ),
+    }
+}
+
 fn write_linear_inst(
     kv: &mut Kv,
     text_dir: &str,
@@ -2020,12 +2092,7 @@ fn write_linear_inst(
         return Ok(());
     };
     let (operation, mut reads) = s.flat();
-    let opcode = match expression.call_kind {
-        ast::CallKind::Rwfunc | ast::CallKind::Rwkernel => expression.call_name(),
-        ast::CallKind::Syntax => symbol::rwkernel_instruction_prefixed_name(
-            &symbol::semantic_rwkernel_name(&operation),
-        ),
-    };
+    let opcode = instruction_name(expression, &operation);
     match opcode.as_str() {
         "_goto" if reads.len() == 1 => {
             reads[0] = resolve_label(labels, &reads[0], &opcode)?.to_string();

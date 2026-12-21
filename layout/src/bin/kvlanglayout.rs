@@ -47,8 +47,13 @@ fn main() {
         }
         let mut kv = open_store(&args[2]);
         for path in &args[4..] {
-            kvlanglayout::code::register_rwkernel(&mut kv, path.as_ref(), &args[3], &read_src(path))
-                .unwrap_or_else(|error| die(&format!("{path}: {error}")));
+            let source = read_src(path);
+            let path = std::path::Path::new(path);
+            let header = source.lines().any(|line| line.trim() == "#include \"rwkernel_argument.h\"")
+                .then(|| fs::read_to_string(path.with_file_name("rwkernel_argument.h"))
+                    .unwrap_or_else(|error| die(&format!("rwkernel_argument.h: {error}"))));
+            kvlanglayout::code::register_rwkernel(&mut kv, path, &args[3], &source, header.as_deref())
+                .unwrap_or_else(|error| die(&format!("{}: {error}", path.display())));
         }
         return;
     }
