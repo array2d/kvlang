@@ -2137,6 +2137,20 @@ fn write_linear_inst(
         )
     };
 
+    let member_path = |slot: &str| -> Result<Option<String>, String> {
+        let Some((base, member)) = slot.split_once('/') else { return Ok(None) };
+        if !integer_literal_text(member) || base.is_empty() {
+            return Ok(None);
+        }
+        let Some(kind) = lower::container_key_type(&input_type(base)) else { return Ok(None) };
+        if !matches!(kind.as_str(), "int8" | "int16" | "int32" | "int64" | "uint8" | "uint16" | "uint32" | "uint64") {
+            return Ok(None);
+        }
+        let suffix = format!("@{kind}:{member}");
+        ffi::binary_path(&format!("/{suffix}"))?;
+        Ok(Some(format!("{base}/{suffix}")))
+    };
+
     let target_char = if s.writes.len() == 1
         && !s.write_types.is_empty()
         && kvkind::is_char_kind(&s.write_types[0])
@@ -2183,14 +2197,16 @@ fn write_linear_inst(
             continue;
         }
         let ty = input_type(r);
-        typed_slot_value(kv, &key, rv, &ty, target_char)?;
+        let path = member_path(rv)?;
+        typed_slot_value(kv, &key, path.as_deref().unwrap_or(rv), &ty, target_char)?;
     }
     for (j, w) in s.writes.iter().enumerate() {
         let orig = w.as_str();
         let wv = param_slot(params, orig);
         let ty = output_type(j);
         let key = format!("{text_dir}[{n},{}]", j + 1);
-        typed_slot_value(kv, &key, wv, &ty, "")?;
+        let path = member_path(wv)?;
+        typed_slot_value(kv, &key, path.as_deref().unwrap_or(wv), &ty, "")?;
     }
     Ok(())
 }

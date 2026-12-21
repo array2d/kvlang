@@ -16,40 +16,34 @@ static const char *json_type_name(struct json_object *value) {
     return NULL;
 }
 
-static int store_json(void *space, const char *key, struct json_object *value) {
+static int store_json(void *space, HostKey key, struct json_object *value) {
     const char *type = json_type_name(value);
-    char member[4096];
+    kvspace_anchor_t anchor;
     int status;
     switch (json_object_get_type(value)) {
     case json_type_object:
-        status = start_group(space, key, type, false);
+        status = start_group(space, key, type, false, &anchor);
         json_object_object_foreach(value, name, child) {
-            if (!*name || strchr(name, '/'))
-                return -EINVAL;
-            if (!status)
-                status = member_key(member, key, "%s", name);
+            HostKey member = {.parent = &anchor, .member = {name, strlen(name), KVSPACE_STRING, 0}};
             if (!status)
                 status = store_json(space, member, child);
         }
         return status;
     case json_type_array:
-        status = start_group(space, key, type, true);
-        for (size_t i = 0; !status && i < json_object_array_length(value); ++i) {
-            status = member_key(member, key, "[%zu]", i);
-            if (!status)
-                status = store_json(space, member, json_object_array_get_idx(value, i));
-        }
+        status = start_group(space, key, type, true, &anchor);
+        for (int64_t i = 0; !status && (size_t)i < json_object_array_length(value); ++i)
+            status = store_json(space, integer_member(&anchor, &i), json_object_array_get_idx(value, i));
         return status;
     case json_type_string:
         return store_text(space, key, json_object_get_string(value), json_object_get_string_len(value));
     case json_type_int:
-        return kvlangXvalueNewInt64(space, key, json_object_get_int64(value), type) ? 0 : -ENOMEM;
+        return store_member(space, key, &(int64_t){json_object_get_int64(value)}, sizeof(int64_t), type);
     case json_type_boolean:
-        return kvlangXvalueNewBool(space, key, json_object_get_boolean(value), type) ? 0 : -ENOMEM;
+        return store_member(space, key, &(uint8_t){json_object_get_boolean(value)}, 1, type);
     case json_type_double:
-        return kvlangXvalueNewFloat64(space, key, json_object_get_double(value), type) ? 0 : -ENOMEM;
+        return store_member(space, key, &(double){json_object_get_double(value)}, sizeof(double), type);
     case json_type_null:
-        return kvlangXvalueNewT(space, key, NULL, 0, type) ? 0 : -ENOMEM;
+        return store_member(space, key, NULL, 0, type);
     }
     return -EINVAL;
 }
@@ -64,7 +58,7 @@ static int rwkernel_json_from(HostCall *call) {
     int status = -EINVAL;
     if (json_tokener_get_error(parser) == json_tokener_success && call->inputs[0].length == strlen(call->inputs[0].text) &&
         (!output->value.type.length || slot_is(output->value.type, json_type_name(value))))
-        status = *output->key ? store_json(call->space, output->key, value) : 0;
+        status = *output->key ? store_json(call->space, (HostKey){.root = output->key}, value) : 0;
     json_object_put(value);
     json_tokener_free(parser);
     return status;

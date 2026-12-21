@@ -750,6 +750,21 @@ jobs:
           layout(Path("tutorial/byteseek/14-networld/01-exec.kv").read_text())
           assert run().stdout=="hello from child\nok= 0\nseven= 7\nmissing= 127\nFOO=bar123\nwithenv= 0\n"
           layout(r"""rwfunc test() -> () {
+           json/_from("{\"@int64:65\":[1,2],\"65\":3,\"a%b\":4}") -> root:map
+           json/_to(root) -> result:[]char/utf32
+           _println(result)
+          }""")
+          import json
+          assert json.loads(run().stdout)=={"@int64:65":[1,2],"65":3,"a%b":4}
+          layout("""rwfunc test() -> () {
+           table:'int64'int64 = {}
+           65 -> index:int64
+           17 -> table/{index}
+           table/65 -> value:int64
+           _println(value)
+          }""")
+          assert run().stdout.strip()=="17"
+          layout(r"""rwfunc test() -> () {
            json/_from("{\"hello\":[1,2.5,true,\"汉字\",null,{},[]]}") -> root:map
            json/_to(root) -> result:[]char/utf32
            _println(result)

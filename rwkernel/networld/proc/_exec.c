@@ -9,14 +9,12 @@ extern char **environ;
 
 static int read_arguments(HostCall *call, int column, char ***values) {
     kvspace_anchor_t anchor;
-    int status = group_anchor(call->space, call->inputs[column].key, &anchor);
+    int status = group_anchor(call->space, (HostKey){.root = call->inputs[column].key}, &anchor, false);
     if (status)
         return status;
-    for (unsigned i = 0; ; ++i) {
-        char name[32];
-        snprintf(name, sizeof name, "[%u]", i);
+    for (int64_t i = 0; ; ++i) {
         HostOperand input = {0};
-        status = group_member(call->space, &anchor, name, &input.value);
+        status = group_member(call->space, integer_member(&anchor, &i), &input.value);
         if (status == -ENOENT)
             return 0;
         if (status || !slot_string(input.value))
@@ -129,7 +127,7 @@ static int spawn_process(HostCall *call, char **arguments, char **environment) {
         if (!status && i + 1 < call->writes && call->outputs[i + 1].key[0]) {
             HostOperand *output = &call->outputs[i + 1];
             if (slot_is(output->value.type, "[]char/utf32"))
-                status = store_text(call->space, output->key, stream.data ? (char *)stream.data : "", stream.size);
+                status = store_text(call->space, (HostKey){.root = output->key}, stream.data ? (char *)stream.data : "", stream.size);
             else
                 status = put_result(call, i + 1, "[]uint8", stream.data, stream.size);
         }

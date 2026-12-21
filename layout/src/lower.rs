@@ -1445,11 +1445,7 @@ fn expand_sparse(base: &str, e: &Expr, wtypes: &[String], _lg: &mut LabelGen) ->
             )
         } else {
             (
-                if wtypes.first().is_some_and(|kind| kind.starts_with("'[int64]'")) {
-                    format!("{base}/[{i}]")
-                } else {
-                    format!("{base}/{i}")
-                },
+                format!("{base}/{i}"),
                 e.args[i].clone(),
             )
         };

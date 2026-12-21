@@ -1,7 +1,6 @@
 #define _GNU_SOURCE
 #include "rwkernel_slot.h"
 #include <kvlangxvalue/char_codec.h>
-#include <stdarg.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -75,7 +74,26 @@ static int put_boolean(HostCall *call, uint8_t value) {
     return put_result(call, 0, "bool", &value, 1);
 }
 
-static int store_text(void *space, const char *key, const char *text, size_t length) {
+typedef struct {
+    const char *root;
+    const kvspace_anchor_t *parent;
+    kvspace_segment_t member;
+} HostKey;
+
+static HostKey integer_member(const kvspace_anchor_t *parent, const int64_t *index) {
+    return (HostKey){.parent = parent, .member = {index, sizeof *index, KVSPACE_INT64, 0}};
+}
+
+static int store_member(void *space, HostKey key, const void *data, size_t length, const char *type) {
+    if (length > UINT32_MAX)
+        return -EOVERFLOW;
+    return kvlangXvalueNewKey(space, key.root ? (const void *)key.root : &key.member,
+                              key.root ? strlen(key.root) : 1, key.parent,
+                              key.root ? KVSPACE_TEXT_STRICT : KVSPACE_KEY_SEGMENTS,
+                              data, length, type) ? 0 : -ENOMEM;
+}
+
+static int store_text(void *space, HostKey key, const char *text, size_t length) {
     if (length > UINT32_MAX / 4)
         return -EOVERFLOW;
     uint8_t *bytes = malloc(length * 4 + 1);
@@ -84,7 +102,7 @@ static int store_text(void *space, const char *key, const char *text, size_t len
     size_t size;
     int status = -EILSEQ;
     if (kvlangXvalueCharUtf8ToUtf32((const uint8_t *)text, length, bytes, length * 4, &size))
-        status = kvlangXvalueNewT(space, key, bytes, size, "[]char/utf32") ? 0 : -ENOMEM;
+        status = store_member(space, key, bytes, size, "[]char/utf32");
     free(bytes);
     return status;
 }
@@ -95,7 +113,7 @@ static int put_text(HostCall *call, const char *text, size_t length) {
         return 0;
     if (output->value.type.length && !slot_is(output->value.type, "[]char/utf32"))
         return -EINVAL;
-    return store_text(call->space, output->key, text, length);
+    return store_text(call->space, (HostKey){.root = output->key}, text, length);
 }
 
 static int print_values(HostCall *call, FILE *stream, bool line) {
@@ -118,40 +136,38 @@ static int write_file(HostCall *call, const char *mode) {
     return put_integer(call, fclose(file) || written != data.length ? -1 : (int64_t)written);
 }
 
-static int member_key(char *key, const char *root, const char *format, ...) {
-    int length = snprintf(key, 4096, "%s/", root);
-    if (length < 0 || length >= 4096)
-        return -ENAMETOOLONG;
-    va_list arguments;
-    va_start(arguments, format);
-    int written = vsnprintf(key + length, 4096 - length, format, arguments);
-    va_end(arguments);
-    return written < 0 || written >= 4096 - length ? -ENAMETOOLONG : 0;
-}
-
-static int start_group(void *space, const char *key, const char *type, bool array) {
+static int group_anchor(void *space, HostKey key, kvspace_anchor_t *anchor, bool create) {
     char directory[4096];
-    int status = member_key(directory, key, "%s", "");
-    if (status || !*key)
-        return -EINVAL;
-    status = kvspaceDeleteTree(space, directory, strlen(directory), NULL, KVSPACE_TEXT_STRICT);
-    if (status && status != -ENOENT)
-        return status;
-    status = kvspaceMakeIndex(space, directory, strlen(directory), NULL, KVSPACE_TEXT_STRICT);
-    if (status)
-        return status;
-    return kvlangXvalueNewT(space, key, (const uint8_t *)"[", array, type) ? 0 : -ENOMEM;
+    key.member.directory = 1;
+    const void *path = &key.member;
+    size_t length = 1;
+    kvspace_key_format_t format = KVSPACE_KEY_SEGMENTS;
+    if (key.root) {
+        length = snprintf(directory, sizeof directory, "%s/", key.root);
+        if (length >= sizeof directory)
+            return -ENAMETOOLONG;
+        path = directory;
+        format = KVSPACE_TEXT_STRICT;
+    }
+    if (create) {
+        int status = kvspaceDeleteTree(space, path, length, key.parent, format);
+        if (status && status != -ENOENT)
+            return status;
+        status = kvspaceMakeIndex(space, path, length, key.parent, format);
+        if (status)
+            return status;
+    }
+    return kvspaceAnchorOf(space, path, length, key.parent, format, anchor);
 }
 
-static int group_anchor(void *space, const char *key, kvspace_anchor_t *anchor) {
-    char directory[4096];
-    int status = member_key(directory, key, "%s", "");
-    return status ? status : kvspaceAnchorOf(space, directory, strlen(directory), NULL, KVSPACE_TEXT_STRICT, anchor);
+static int start_group(void *space, HostKey key, const char *type, bool array, kvspace_anchor_t *anchor) {
+    int status = group_anchor(space, key, anchor, true);
+    return status ? status : store_member(space, key, "[", array, type);
 }
 
-static int group_member(void *space, const kvspace_anchor_t *anchor, const char *name, KVLangSlot *slot) {
+static int group_member(void *space, HostKey key, KVLangSlot *slot) {
     uint64_t offset;
-    int status = kvspaceResolveOffset(space, name, strlen(name), anchor, KVSPACE_TEXT_STRICT, &offset);
+    int status = kvspaceResolveOffset(space, &key.member, 1, key.parent, KVSPACE_KEY_SEGMENTS, &offset);
     if (status)
         return status;
     const uint8_t *wire = kvspaceXvalueInProcessAddress(space) + offset;

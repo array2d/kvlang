@@ -8,10 +8,16 @@ static int rwkernel_kvlang_resolvekey(const RWKernelCall *call) {
     const char *pointer = indexed_map_pointer(call->inputs[0].type);
     if (!pointer)
         return -EINVAL;
-    char key[4096];
-    const char *pattern = call->inputs[0].type.data[1] == '[' ? "%s/[%" PRId64 "]" : "%s/%" PRId64;
-    int length = snprintf(key, sizeof key, pattern, call->source, index);
-    if (length < 0 || length >= (int)sizeof key)
+    char directory[4096];
+    int length = snprintf(directory, sizeof directory, "%s/", call->source);
+    if (length < 0 || length >= (int)sizeof directory)
         return -ENAMETOOLONG;
-    return kvlangXvalueNewPtr(call->space, call->destination, (const uint8_t *)key, length, pointer + 1) ? 0 : -ENOMEM;
+    uint8_t path[4096];
+    uint64_t prefix, suffix;
+    int status = kvspaceKeyEncode(directory, length, NULL, KVSPACE_TEXT_STRICT, path, sizeof path, &prefix);
+    if (status)
+        return status;
+    kvspace_segment_t member = {&index, sizeof index, KVSPACE_INT64, 0};
+    status = kvspaceKeyEncode(&member, 1, NULL, KVSPACE_KEY_SEGMENTS, path + prefix, sizeof path - prefix, &suffix);
+    return status ? status : slot_put(call, pointer, path, prefix + suffix);
 }

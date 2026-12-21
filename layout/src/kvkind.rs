@@ -346,8 +346,6 @@ mod map_langtype_tests {
             "'[]char/utf8'int64",
             "'[]char/utf32'int64",
             "'[int64]'int64",
-            "'[float64,float64]'[]char/utf32",
-            "'[int32,int32]'int64",
             "'[int64]/[]char/utf8'int64",
             "'bool'int64",
         ] {

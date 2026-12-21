@@ -232,7 +232,7 @@ static int signature(const Frame *frame, uint16_t *reads, uint16_t *writes) {
     return 0;
 }
 
-static int operand_key(const Frame *frame, int column, Slot operand, char *key, Slice *type) {
+static int operand_key(const Frame *frame, int column, Slot operand, char *key, Slice *type, Slice *binary) {
     if (!slot_is(operand.type, "rwkernel") || operand.body.length <= 5 ||
         memcmp(operand.body.data, (uint8_t[5]){0}, 5))
         return -EBADMSG;
@@ -292,7 +292,10 @@ static int operand_key(const Frame *frame, int column, Slot operand, char *key, 
         REQUIRE_SUCCESS(lookup_at(frame->space, &frame->stack, key + frame->directory_length, &pointer));
         if ((!slot_is(pointer.type, "*int64") && !slot_is(pointer.type, "*[]char/utf32")) || !pointer.body.length)
             return -EINVAL;
-        REQUIRE_SUCCESS(pointer_path(pointer.body, key));
+        if (binary)
+            *binary = pointer.body;
+        else
+            return pointer_path(pointer.body, key);
     }
     return 0;
 }
@@ -300,30 +303,39 @@ static int operand_key(const Frame *frame, int column, Slot operand, char *key, 
 static int destination(const Frame *frame, int column, char *key, Slice *type) {
     Slot operand;
     REQUIRE_SUCCESS(instruction_slot(frame, frame->position.row, column, &operand));
-    return operand_key(frame, column, operand, key, type);
+    return operand_key(frame, column, operand, key, type, NULL);
 }
 
 static int resolve_operand(const Frame *frame, int column, Slot *operand, char *key) {
-    Slice annotation;
+    Slice annotation, binary = {0};
+    char local[KEY_CAPACITY];
+    char *name = key ? key : local;
     REQUIRE_SUCCESS(instruction_slot(frame, frame->position.row, column, operand));
     if (!slot_is(operand->type, "rwkernel")) {
+        if (!key)
+            return 0;
         int length = snprintf(key, KEY_CAPACITY, "/lib/%s/.text/[%u,%d]", frame->function, frame->position.row, column);
         return length >= KEY_CAPACITY ? -ENAMETOOLONG : 0;
     }
-    REQUIRE_SUCCESS(operand_key(frame, column, *operand, key, &annotation));
-    REQUIRE_SUCCESS(frame_lookup(frame, key, operand));
-    if (*operand->type.data == '*') {
-        Slice path = operand->body;
-        REQUIRE_SUCCESS(pointer_path(path, key));
-        REQUIRE_SUCCESS(lookup_key(frame->space, NULL, path.data, path.length, KVSPACE_KEY_BINARY, operand));
+    REQUIRE_SUCCESS(operand_key(frame, column, *operand, name, &annotation, &binary));
+    if (!binary.data) {
+        REQUIRE_SUCCESS(frame_lookup(frame, name, operand));
+        if (*operand->type.data == '*')
+            binary = operand->body;
+    }
+    if (binary.data) {
+        if (!binary.length)
+            return -ENOENT;
+        if (key)
+            REQUIRE_SUCCESS(pointer_path(binary, key));
+        REQUIRE_SUCCESS(lookup_key(frame->space, NULL, binary.data, binary.length, KVSPACE_KEY_BINARY, operand));
     }
     return annotation.length && !same_type(annotation, operand->type) ? -EINVAL : 0;
 }
 
 static int read_operand(const Frame *frame, int column, uint8_t *type, uint64_t *value) {
     Slot operand;
-    char key[KEY_CAPACITY];
-    REQUIRE_SUCCESS(resolve_operand(frame, column, &operand, key));
+    REQUIRE_SUCCESS(resolve_operand(frame, column, &operand, NULL));
     if (slot_string(operand)) {
         *type = RWKERNEL_STRING;
         *value = operand.body.data - kvspaceXvalueInProcessAddress(frame->space) - KVSPACE_XVALUE_HEAD_LEN;
@@ -334,19 +346,28 @@ static int read_operand(const Frame *frame, int column, uint8_t *type, uint64_t 
 
 static int write_operand(const Frame *frame, int column, uint8_t actual, uint64_t value) {
     char key[KEY_CAPACITY];
-    Slice expected;
-    REQUIRE_SUCCESS(destination(frame, column, key, &expected));
+    Slice expected, binary = {0};
+    Slot output;
+    REQUIRE_SUCCESS(instruction_slot(frame, frame->position.row, column, &output));
+    REQUIRE_SUCCESS(operand_key(frame, column, output, key, &expected, &binary));
     if (!*key)
         return 0;
     if (actual == RWKERNEL_STRING) {
         if (!slot_is(expected, "[]char/utf32"))
             return -EINVAL;
         const uint8_t *wire = kvspaceXvalueInProcessAddress(frame->space) + value;
-        return store(frame->space, key, "[]char/utf32", wire + KVSPACE_XVALUE_HEAD_LEN,
-                     ((const kvspaceXvalueHead *)wire)->bodylen);
+        return kvlangXvalueNewKey(frame->space, binary.data ? (const void *)binary.data : key,
+                                  binary.data ? binary.length : strlen(key), NULL,
+                                  binary.data ? KVSPACE_KEY_BINARY : KVSPACE_TEXT_STRICT,
+                                  wire + KVSPACE_XVALUE_HEAD_LEN, ((const kvspaceXvalueHead *)wire)->bodylen,
+                                  "[]char/utf32") ? 0 : -ENOMEM;
     }
     if (expected.length && scalar_type(expected) != actual)
         return -EINVAL;
+    if (binary.data)
+        return kvlangXvalueNewKey(frame->space, binary.data, binary.length, NULL, KVSPACE_KEY_BINARY,
+                                  (const uint8_t *)&value, actual == RWKERNEL_BOOL ? 1 : 8,
+                                  scalar_names[actual]) ? 0 : -ENOMEM;
     return store_scalar(frame, key, actual, value);
 }
 
@@ -561,8 +582,7 @@ static int loop_array(Slot operand, uint64_t *value) {
 
 static int loop_input(const Frame *frame, int column, uint8_t *type, uint64_t *value) {
     Slot operand;
-    char key[KEY_CAPACITY];
-    REQUIRE_SUCCESS(resolve_operand(frame, column, &operand, key));
+    REQUIRE_SUCCESS(resolve_operand(frame, column, &operand, NULL));
     if (*operand.type.data != '[')
         return scalar(operand, type, value);
     *type = RWKERNEL_READ_ARRAY;
@@ -651,8 +671,7 @@ static int execute(KVLangRuntime *runtime, const Frame *frame, const char *targe
     }
     if (presence) {
         Slot left;
-        char key[KEY_CAPACITY];
-        int status = resolve_operand(frame, -1, &left, key);
+        int status = resolve_operand(frame, -1, &left, NULL);
         if (status && status != -ENOENT)
             return status;
         types[0] = types[1] = RWKERNEL_BOOL;

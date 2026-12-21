@@ -120,9 +120,7 @@ fn valid_key(key: &str) -> bool {
     while let Some(segment) = segments.next() {
         let valid = match segment {
             "[]char" => matches!(segments.next(), Some("utf8" | "utf32" | "ascii")),
-            tuple if tuple.starts_with('[') && tuple.ends_with(']') => {
-                tuple[1..tuple.len() - 1].split(',').all(valid_scalar)
-            }
+            "[int64]" => true,
             scalar => valid_scalar(scalar),
         };
         if !valid {
@@ -326,9 +324,6 @@ mod tests {
             "'[]char/utf32'[]char/utf8",
             "'[]char/utf8''[]char/utf8'int64",
             "'[int64]/[]char/utf8'int64",
-            "'[int32,int32]'[]char/utf8",
-            "'[float32,float32]'[]char/utf8",
-            "'[float32,int8,uint32]'int64",
             "struct",
             "/lib/Point",
             "/lib/geom/Point",
@@ -337,7 +332,6 @@ mod tests {
             "*int64",
             "@int64",
             "@[256,256]uint8",
-            "*'[int32,int32]'[]char/utf8",
             "",
             "'[int64]'*/lib/Node",
             "*",
@@ -351,6 +345,10 @@ mod tests {
             "'[]char/utf8'nope",
             "'[]int32'int64",
             "'[.]'int64",
+            "'[int32,int32]'[]char/utf8",
+            "'[float32,float32]'[]char/utf8",
+            "'[float32,int8,uint32]'int64",
+            "*'[int32,int32]'[]char/utf8",
             "'[int32,]'int64",
             "'[foo,int32]'int64",
             "any...",
