@@ -1461,6 +1461,47 @@ fn field_default(
     }
 }
 
+pub fn register_rwkernel(
+    kv: &mut Kv,
+    path: &std::path::Path,
+    compiler: &str,
+    source: &str,
+) -> Result<(), String> {
+    let language = match (path.extension().and_then(|value| value.to_str()), compiler) {
+        (Some("c"), "clang" | "gcc") => "c",
+        (Some("rs"), "rustc") => "rust",
+        (Some("cu"), "nvcc") => "cuda",
+        _ => return Err(format!("invalid source language for compiler {compiler}")),
+    };
+    let header = source.lines().next().and_then(|line| line.strip_prefix("// def "))
+        .filter(|line| line.starts_with("rwkernel "))
+        .ok_or("expected // def rwkernel on the first line")?;
+    let file = analyze_file(header, Some(kv))?.file;
+    let [decl] = file.rwkernel_decls.as_slice() else {
+        return Err("expected one rwkernel declaration".into());
+    };
+    let name = keytree::qualified_name(&decl.pkg, &decl.sig.name);
+    if path.file_stem().and_then(|value| value.to_str()) != name.rsplit('/').next() {
+        return Err(format!("file name must match {name}"));
+    }
+    write_rwkernel_decl(kv, decl)?;
+    let base = format!("/lib/{name}/.implementation/{language}");
+    let fields = [(format!("{base}/source"), source), (format!("{base}/compiler"), compiler)];
+    let key = format!("{base}/‥ctime");
+    if !kv.get_one(&key).is_empty() && fields.iter().all(|(path, text)| {
+        let wire = kv.get_one(path);
+        !wire.is_empty() && ffi::xh_body_slice(&wire) == text.as_bytes()
+    }) {
+        return Ok(());
+    }
+    let ctime = next_ctime(kv, &key)?;
+    kv.del(&key)?;
+    for (path, text) in fields {
+        ffi::new_char_byte(kv, &path, text.as_bytes(), "[]char/utf8")?;
+    }
+    ffi::new_int64(kv, &key, ctime, "int64")
+}
+
 pub fn write_rwkernel_decl(kv: &mut Kv, decl: &RwkernelDecl) -> Result<(), String> {
     let opcode = keytree::qualified_name(&decl.pkg, &decl.sig.name);
     if !symbol::rwkernel_instruction_has_prefix(&opcode) {
@@ -1471,6 +1512,21 @@ pub fn write_rwkernel_decl(kv: &mut Kv, decl: &RwkernelDecl) -> Result<(), Strin
     let nw = decl.sig.num_writes();
     let param_types = decl.sig.langtype_list();
     let werr = |e: String| format!("kvspace write {base}: {e}");
+    let existing = kv.get_one(&base);
+    if !existing.is_empty() {
+        let columns = (1..=nr).map(|index| -index).chain(1..=nw);
+        if ffi::wire_langtype(&existing).as_deref() != Some(kvkind::KIND_DEF_RWKERNEL)
+            || kvkind::counts(&existing) != (nr, nw, decl.sig.dynamic())
+            || columns.zip(param_types).any(|(column, ty)| {
+                let wire = kv.get_one(&format!("{base}/[0,{column}]"));
+                let inplace = column > 0 && decl.sig.returns[column as usize - 1].inplace;
+                kvkind::def_langtype_full(&wire) != Some((ty, inplace))
+            })
+        {
+            return Err(format!("{base}: conflicting rwkernel declaration"));
+        }
+        return Ok(());
+    }
     kvkind::new_def_rwkernel(kv, &base, nr, nw, decl.sig.dynamic()).map_err(werr)?;
     for i in 0..nr as usize {
         kvkind::new_def_langtype(kv, &format!("{base}/[0,-{}]", i + 1), &param_types[i])

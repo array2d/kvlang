@@ -25,17 +25,33 @@ fn die(msg: &str) -> ! {
     std::process::exit(1);
 }
 
-fn layout_or_die(src: &str, dsn: &str) -> (Kv, Vec<String>) {
+fn open_store(dsn: &str) -> Kv {
     let mut kv = Kv::try_conn(dsn).unwrap_or_else(|e| die(&e));
     if let Err(e) = init_dirs(&mut kv) {
         die(&format!("init_dirs {dsn}: {e}"));
     }
+    kv
+}
+
+fn layout_or_die(src: &str, dsn: &str) -> (Kv, Vec<String>) {
+    let mut kv = open_store(dsn);
     let initializers = compile(&mut kv, src).unwrap_or_else(|error| die(&format!("layout failed: {error}")));
     (kv, initializers)
 }
 
 fn main() {
     let args: Vec<String> = env::args().collect();
+    if args.get(1).is_some_and(|action| action == "rwkernel") {
+        if args.len() < 5 {
+            die("usage: kvlanglayout rwkernel <dsn> <clang|gcc|rustc|nvcc> <source>...");
+        }
+        let mut kv = open_store(&args[2]);
+        for path in &args[4..] {
+            kvlanglayout::code::register_rwkernel(&mut kv, path.as_ref(), &args[3], &read_src(path))
+                .unwrap_or_else(|error| die(&format!("{path}: {error}")));
+        }
+        return;
+    }
     if args.len() >= 3 && args[1] == "vet" {
         let src = read_src(&args[2]);
         let result = match args.get(3) {
