@@ -129,7 +129,7 @@ embed-payload: stale-gate
 	@echo "embed payload: $(EMBED_DIR)"
 	@ls -l $(EMBED_DIR)
 
-runtimec3: kvspace-frontend
+runtimec3: kvlang-xvalue
 	cmake -S runtimec3 -B build/runtimec3 -DCMAKE_BUILD_TYPE=Release \
 	  -DKVSPACE_INCLUDE_DIRECTORY="$(KVSPACE_INCLUDE_DIRECTORY)"
 	cmake --build build/runtimec3 --target runtimec3 -j

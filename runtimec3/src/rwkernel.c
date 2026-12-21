@@ -10,7 +10,9 @@
 #include <kvspace/kvspace.h>
 #include <kvlangxvalue/kvlangxvalue.h>
 
-typedef void (*Entry)(const uint64_t *, uint64_t *);
+typedef union { uint64_t bits; double number; } Scalar;
+
+typedef int (*Entry)(const uint64_t *, uint64_t *);
 
 enum { ARCHITECTURE = 3, ARGUMENT_COUNTS = 4, SOURCE_CTIMES = 5 };
 
@@ -24,6 +26,7 @@ typedef struct RWKernel {
     const char *name;
     uint16_t read_count;
     uint16_t write_count;
+    uint8_t can_fail;
     Entry entry;
     struct RWKernel *next;
     Source *sources;
@@ -184,7 +187,7 @@ static int load_code(KVLangRuntime *runtime, const char *name, const RWKernel **
 #error Unsupported processor
 #endif
     if (architecture_length != sizeof target - 1 || memcmp(architecture, target, architecture_length) ||
-        counts_length != 4 || !(counts[2] | counts[3]))
+        counts_length != 5 || counts[4] > 1 || !(counts[2] | counts[3]))
         return -ENOEXEC;
 
     RWKernel *kernel = calloc(1, sizeof *kernel + strlen(name) + 1);
@@ -193,6 +196,7 @@ static int load_code(KVLangRuntime *runtime, const char *name, const RWKernel **
     kernel->name = strcpy((char *)(kernel + 1), name);
     kernel->read_count = counts[0] | (counts[1] << 8);
     kernel->write_count = counts[2] | (counts[3] << 8);
+    kernel->can_fail = counts[4];
     status = bind_sources(kernel, sources, sources_length);
     if (!status)
         status = check_ctimes(runtime->kvspace, kernel->sources);
@@ -294,9 +298,18 @@ int launchrwkernelbatch(KVLangRuntime *runtime, const char *name,
             if (!reads[row * read_count + 1])
                 return release(runtime, -EDOM);
     const uint64_t *input = read_count ? reads : writes;
-    for (size_t row = 0; row < rows; ++row)
-        entry(input + row * read_count, writes + row * write_count);
-    return release(runtime, 0);
+    size_t size = rows * write_count * sizeof(uint64_t);
+    uint64_t *results = rows > 1 && kernel->can_fail ? malloc(size) : writes;
+    if (!results)
+        return release(runtime, -ENOMEM);
+    for (size_t row = 0; row < rows && !status; ++row)
+        status = entry(input + row * read_count, results + row * write_count);
+    if (results != writes) {
+        if (!status)
+            memcpy(writes, results, size);
+        free(results);
+    }
+    return release(runtime, status);
 }
 
 int launchrwkernel(KVLangRuntime *runtime, const char *name,

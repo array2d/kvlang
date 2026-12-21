@@ -9,6 +9,7 @@ const LANGTYPE: u8 = 1;
 const ARCHITECTURE: u8 = 3;
 const ARGUMENT_COUNTS: u8 = 4;
 const SOURCE_CTIMES: u8 = 5;
+const TAIL_ROWS: u8 = 6;
 
 extern "C" {
     fn kvspaceConnect(connection: *const c_char) -> *mut c_void;
@@ -44,6 +45,24 @@ impl Drop for Library {
 }
 
 impl Library {
+    fn contains(&self, key: &str) -> Result<bool, String> {
+        let path = CString::new(key).map_err(|e| e.to_string())?;
+        let mut offset = 0;
+        match unsafe { kvspaceResolveOffset(self.0, path.as_ptr(), ptr::null(), &mut offset) } {
+            0 => Ok(true),
+            status if status == -libc::ENOENT => Ok(false),
+            status => Err(format!("{key}: KVSpace resolve {status}")),
+        }
+    }
+
+    fn text(&self, key: &str) -> Result<String, String> {
+        let (kind, bytes) = self.read(key)?;
+        if kind != "[]char/utf8" {
+            return Err(format!("{key}: expected UTF-8 text"));
+        }
+        String::from_utf8(bytes).map_err(|e| e.to_string())
+    }
+
     fn read(&self, key: &str) -> Result<(String, Vec<u8>), String> {
         let path = CString::new(key).map_err(|error| error.to_string())?;
         let mut offset = 0;
@@ -91,6 +110,7 @@ impl Library {
         kernel: &compile::Kernel,
         architecture: &str,
         code: &[u8],
+        can_fail: bool,
     ) -> Result<(), String> {
         let mut sources = Vec::new();
         for (source, ctime) in &kernel.ctimes {
@@ -99,16 +119,25 @@ impl Library {
             sources.push(0);
         }
         let language_type = format!("[{}]uint8", code.len());
-        let mut counts = [0; 4];
-        counts[..2].copy_from_slice(&(kernel.inputs as u16).to_le_bytes());
-        counts[2..].copy_from_slice(&(kernel.results.len() as u16).to_le_bytes());
+        let mut counts = [0; 5];
+        counts[4] = can_fail as u8;
+        counts[..2].copy_from_slice(&(kernel.functions[0].inputs as u16).to_le_bytes());
+        counts[2..4].copy_from_slice(&(kernel.functions[0].outputs as u16).to_le_bytes());
+        let tail_rows: Vec<u8> = kernel.functions[0]
+            .tail_rows()
+            .flat_map(u32::to_le_bytes)
+            .collect();
         let mut attributes = Vec::new();
         for (tag, value) in [
             (LANGTYPE, language_type.as_bytes()),
             (ARCHITECTURE, architecture.as_bytes()),
             (ARGUMENT_COUNTS, &counts[..]),
             (SOURCE_CTIMES, &sources[..]),
+            (TAIL_ROWS, &tail_rows[..]),
         ] {
+            if value.is_empty() {
+                continue;
+            }
             let length =
                 u16::try_from(value.len()).map_err(|_| format!("{key}: attribute too long"))?;
             attributes.push(tag);
@@ -155,23 +184,29 @@ fn run(arguments: &[String]) -> Result<(), String> {
     let kernel = compile::lower(&library, function)?;
     match action {
         "check" => {
-            if !kernel.implementations.is_empty() {
-                printer::build(&kernel)?;
+            printer::build(&kernel)?;
+            for body in &kernel.functions {
+                for row in body.tail_rows() {
+                    println!(
+                        "/lib/{}/.text/[{row},0]: self tail call, reuse frame",
+                        body.name
+                    );
+                }
             }
             println!(
                 "{function} -> {} (reads={}, writes={}, operations={})",
                 kernel.name,
-                kernel.inputs,
-                kernel.results.len(),
-                kernel.instructions.len()
+                kernel.functions[0].inputs,
+                kernel.functions[0].outputs,
+                kernel.functions.iter().map(|f| f.rows.len()).sum::<usize>()
             );
         }
         "llvm" => print!("{}", printer::llvm(&kernel)?),
         "cuda" => print!("{}", printer::cuda(&kernel)?),
         "compile" => {
-            let (architecture, code) = printer::build(&kernel)?;
+            let (architecture, code, can_fail) = printer::build(&kernel)?;
             let key = format!("/rwkernel/llvm/{}", kernel.name);
-            library.publish(&key, &kernel, architecture, &code)?;
+            library.publish(&key, &kernel, architecture, &code, can_fail)?;
             println!("{key}");
         }
         _ => unreachable!(),

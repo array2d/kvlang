@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include <kvspace/kvspace.h>
 #include <kvlangxvalue/kvlangxvalue.h>
 
@@ -18,15 +19,9 @@ typedef struct {
     Slice body;
 } Slot;
 
-typedef struct Local {
-    Slice name;
-    uint64_t value;
-    struct Local *next;
-} Local;
-
 typedef struct {
     uint64_t value;
-    bool assigned;
+    uint64_t assigned;
 } Result;
 
 enum { MAXIMUM_STACK_DEPTH = 256 };
@@ -37,13 +32,18 @@ typedef struct Frame {
     unsigned depth;
     unsigned row;
     const char *function;
-    const uint64_t *reads;
+    uint64_t *reads;
     uint16_t read_count;
     uint16_t write_count;
-    Local *locals;
+    char key[96];
+    unsigned long long stack;
+    Result *results;
+    uint64_t *values;
+    size_t local_count;
+    Slice tail_rows;
     uint64_t *arguments;
     size_t capacity;
-    Result results[];
+    Slice locals[];
 } Frame;
 
 static bool equals(Slice slice, const char *text) {
@@ -72,7 +72,7 @@ static uint16_t count(const uint8_t *bytes) {
 }
 
 static bool scalar_type(Slice type) {
-    return equals(type, "int64") || equals(type, "bool");
+    return equals(type, "int64") || equals(type, "bool") || equals(type, "float64");
 }
 
 static int signature(const Frame *frame) {
@@ -118,11 +118,13 @@ static int reference(Slot operand, Slice *name, bool condition) {
     return name->length ? 0 : -EBADMSG;
 }
 
-static Local *local(const Frame *frame, Slice name) {
-    for (Local *item = frame->locals; item; item = item->next)
-        if (name.length == item->name.length && !memcmp(name.data, item->name.data, name.length))
-            return item;
-    return NULL;
+static size_t local(const Frame *frame, Slice name) {
+    for (size_t i = 0; i < frame->local_count; ++i) {
+        Slice slot = frame->locals[i];
+        if (name.length == slot.length && !memcmp(name.data, slot.data, name.length))
+            return i;
+    }
+    return frame->local_count;
 }
 
 static int parameter_index(Slice name, bool input, uint16_t limit) {
@@ -149,7 +151,7 @@ static int read_operand(const Frame *frame, int column, bool condition, uint64_t
         *value = operand.body.data[0];
         return *value <= 1 ? 0 : -EBADMSG;
     }
-    if (!condition && equals(operand.type, "int64") && operand.body.length == sizeof *value) {
+    if (!condition && (equals(operand.type, "int64") || equals(operand.type, "float64")) && operand.body.length == sizeof *value) {
         memcpy(value, operand.body.data, sizeof *value);
         return 0;
     }
@@ -164,10 +166,10 @@ static int read_operand(const Frame *frame, int column, bool condition, uint64_t
         *value = frame->reads[index];
         return 0;
     }
-    Local *item = local(frame, name);
-    if (!item)
+    size_t index = local(frame, name);
+    if (index == frame->local_count)
         return -ENOENT;
-    *value = item->value;
+    *value = frame->values[index];
     return 0;
 }
 
@@ -191,15 +193,10 @@ static int write_operand(Frame *frame, int column, uint64_t value) {
     }
     if (memchr(name.data, '/', name.length) || memchr(name.data, '*', name.length))
         return -ENOTSUP;
-    Local *item = local(frame, name);
-    if (!item) {
-        item = malloc(sizeof *item);
-        if (!item)
-            return -ENOMEM;
-        *item = (Local){name, 0, frame->locals};
-        frame->locals = item;
-    }
-    item->value = value;
+    size_t index = local(frame, name);
+    if (index == frame->local_count)
+        frame->locals[frame->local_count++] = name;
+    frame->values[index] = value;
     return 0;
 }
 
@@ -210,12 +207,41 @@ static int push_frame(Frame **current, KVLangRuntime *runtime, const char *funct
     unsigned depth = *current ? (*current)->depth + 1 : 1;
     if (depth > MAXIMUM_STACK_DEPTH)
         return -EOVERFLOW;
-    Frame *frame = calloc(1, sizeof *frame + write_count * sizeof(Result));
+    char path[4096];
+    if (snprintf(path, sizeof path, "/lib/%s/.text/", function) >= (int)sizeof path)
+        return -ENAMETOOLONG;
+    int64_t slots;
+    uint32_t longest;
+    int status = kvspaceListlen(runtime->kvspace, path, &slots, &longest);
+    if (status)
+        return status;
+    Frame *frame = calloc(1, sizeof *frame + slots * sizeof(Slice));
     if (!frame)
         return -ENOMEM;
-    *frame = (Frame){.runtime = runtime, .caller = *current, .depth = depth, .row = 1,
-                     .function = function, .reads = reads, .read_count = read_count,
-                     .write_count = write_count};
+    static unsigned long long next_stack;
+    frame->stack = *current ? (*current)->stack : __atomic_add_fetch(&next_stack, 1, __ATOMIC_RELAXED);
+    snprintf(frame->key, sizeof frame->key, "/vthread/stack/[%ld,%llu,%u]", (long)getpid(), frame->stack, depth);
+    size_t words = read_count + 2 * write_count + slots;
+    char type[64];
+    snprintf(type, sizeof type, "[%zu]uint64", words);
+    uint8_t *wire = kvlangXvalueHeadReserve(runtime->kvspace, frame->key, words * sizeof(uint64_t), type);
+    if (!wire) {
+        free(frame);
+        return -ENOMEM;
+    }
+    frame->runtime = runtime;
+    frame->caller = *current;
+    frame->depth = depth;
+    frame->row = 1;
+    frame->function = function;
+    frame->read_count = read_count;
+    frame->write_count = write_count;
+    frame->reads = (uint64_t *)(wire + KVSPACE_XVALUE_HEAD_LEN);
+    frame->results = (Result *)(frame->reads + read_count);
+    frame->values = (uint64_t *)(frame->results + write_count);
+    if (read_count)
+        memcpy(frame->reads, reads, read_count * sizeof *reads);
+    memset(frame->results, 0, write_count * sizeof(Result));
     *current = frame;
     return signature(frame);
 }
@@ -223,13 +249,52 @@ static int push_frame(Frame **current, KVLangRuntime *runtime, const char *funct
 static void pop_frame(Frame **current) {
     Frame *frame = *current;
     *current = frame->caller;
-    while (frame->locals) {
-        Local *item = frame->locals;
-        frame->locals = item->next;
-        free(item);
-    }
+    kvspaceFree(frame->runtime->kvspace, frame->key, NULL);
     free(frame->arguments);
     free(frame);
+}
+
+static Slice tail_rows(const Frame *frame) {
+    void *space = frame->runtime->kvspace;
+    const char *name = frame->function;
+    const char *leaf = strrchr(name, '/');
+    leaf = leaf ? leaf + 1 : name;
+    char key[4096];
+    snprintf(key, sizeof key, "/rwkernel/llvm/%.*s_%s", (int)(leaf - name), name, leaf);
+    uint64_t offset;
+    if (kvspaceResolveOffset(space, key, NULL, &offset))
+        return (Slice){0};
+    const uint8_t *wire = kvspaceXvalueInProcessAddress(space) + offset;
+    uint64_t size = kvspaceXvalueHeadTotalLen((const kvspaceXvalueHead *)wire);
+    const uint8_t *rows, *sources;
+    uint16_t length, source_length;
+    if (kvspaceXvalueGetAttr(wire, size, 6, &rows, &length) || length % sizeof(uint32_t) ||
+        kvspaceXvalueGetAttr(wire, size, 5, &sources, &source_length) ||
+        source_length < sizeof(int64_t) + strlen(name) + 1 ||
+        memcmp(sources + sizeof(int64_t), name, strlen(name) + 1))
+        return (Slice){0};
+    snprintf(key, sizeof key, "/lib/%s/‥ctime", name);
+    if (kvspaceResolveOffset(space, key, NULL, &offset))
+        return (Slice){0};
+    const uint8_t *ctime = kvspaceXvalueInProcessAddress(space) + offset + KVSPACE_XVALUE_HEAD_LEN;
+    return memcmp(ctime, sources, sizeof(int64_t)) ? (Slice){0} : (Slice){rows, length};
+}
+
+static bool reuse_frame(Frame *frame, const uint64_t *reads) {
+    if (!frame->tail_rows.data)
+        frame->tail_rows = tail_rows(frame);
+    for (size_t i = 0; i < frame->tail_rows.length; i += sizeof(uint32_t)) {
+        uint32_t row;
+        memcpy(&row, frame->tail_rows.data + i, sizeof row);
+        if (row == frame->row) {
+            memcpy(frame->reads, reads, frame->read_count * sizeof *reads);
+            memset(frame->results, 0, frame->write_count * sizeof(Result));
+            frame->local_count = 0;
+            frame->row = 1;
+            return true;
+        }
+    }
+    return false;
 }
 
 static int return_frame(Frame **current, uint64_t *writes) {
@@ -320,8 +385,12 @@ static int step(Frame **current, uint64_t *writes) {
     char *target = (char *)(reads + slots);
     memcpy(target, name.data, name.length);
     target[name.length] = 0;
-    if (function)
+    if (function) {
+        if (read_count == frame->read_count && write_count == frame->write_count &&
+            equals(name, frame->function) && reuse_frame(frame, reads))
+            return 0;
         return push_frame(current, frame->runtime, target, reads, read_count, write_count);
+    }
 
     uint64_t *results = reads + read_count;
     status = launchrwkernel(frame->runtime, target, reads, read_count, results, write_count);

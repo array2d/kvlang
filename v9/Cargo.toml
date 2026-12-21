@@ -10,4 +10,5 @@ name = "v9"
 path = "src/main.rs"
 
 [dependencies]
+libc = "0.2"
 object = { version = "0.37", default-features = false, features = ["read_core", "elf", "macho", "std", "unaligned"] }
