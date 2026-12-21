@@ -1,0 +1,248 @@
+#include "compiler.hpp"
+#include <rwkernel_argument.h>
+
+namespace v9 {
+uint8_t scalar(const string &type) {
+    if (type == "int64") return RWKERNEL_INT64;
+    if (type == "bool") return RWKERNEL_BOOL;
+    if (type == "float64") return RWKERNEL_FLOAT64;
+    return 0;
+}
+
+static bool comparison(const string &name) {
+    return name == "_eq" || name == "_neq" || name == "_lt" || name == "_le" || name == "_gt" || name == "_ge";
+}
+
+bool primitive(const string &name) {
+    static const std::set<string> operations{"_copy",   "_neg", "_not", "_add",    "_sub",    "_mul",
+                                             "_div",    "_mod", "_and", "_or",     "_bitand", "_bitor",
+                                             "_bitxor", "_shl", "_shr", "_branch", "_goto",   "_return"};
+    return operations.contains(name) || comparison(name);
+}
+
+static bool accepts(const string &allowed, const string &type) {
+    return ("|" + allowed + "|").find("|" + type + "|") != string::npos;
+}
+
+static void require(bool valid, const string &reason) {
+    if (!valid) throw Unsupported(reason);
+}
+
+static void typed(Operand &operand, const string &expected) {
+    require(operand.type.empty() || operand.type == expected,
+            operand.name + ": expected " + expected + ", got " + operand.type);
+    operand.type = expected;
+    require(scalar(expected), "unsupported scalar " + expected);
+}
+
+static string implementation(const Library &library, Kernel &kernel, Instruction &step) {
+    string base = "/lib/" + step.target;
+    string dependency = step.target + "/.implementation/c";
+    string prefix = "/lib/" + dependency;
+    vector<string> types;
+    for (auto &input : step.reads) types.push_back(input.type);
+    for (auto &entry : kernel.implementations) {
+        if (entry.name == step.target && entry.inputs == types) {
+            step.implementation = "implementation" + to_string(&entry - kernel.implementations.data());
+            return entry.result;
+        }
+    }
+    if (!library.find(prefix + "/‥ctime")) throw Unsupported("unsupported rwkernel " + step.target);
+    auto time = library.ctime(dependency);
+    require(library.text(prefix + "/target") == "compute", "unsupported rwkernel " + step.target);
+    string compiler = library.text(prefix + "/compiler");
+    require(compiler == "clang", "cannot fuse C with " + compiler);
+    auto source = library.text(base + ".src");
+    const string include = "#include \"rwkernel_argument.h\"";
+    if (auto position = source.find(include); position != string::npos) {
+        auto header = library.text(prefix + "/rwkernel_argument.h");
+        if (header.starts_with("#pragma once")) header.erase(0, 12);
+        source.replace(position, include.size(), header);
+    }
+    auto result = library.text(base + "/[0,1]", "def langtype");
+    require(scalar(result), "unsupported scalar " + result);
+    vector<bool> unions;
+    for (size_t index = 0; index < types.size(); ++index)
+        unions.push_back(
+            library.text(base + "/[0,-" + to_string(index + 1) + "]", "def langtype").contains('|'));
+    step.implementation = "implementation" + to_string(kernel.implementations.size());
+    kernel.implementations.push_back({step.target, source, result, types, unions});
+    if (std::ranges::none_of(kernel.sources, [&](const auto &item) { return item.first == dependency; }))
+        kernel.sources.emplace_back(dependency, time);
+    return result;
+}
+
+static void operation(const Library &library, Kernel &kernel, Instruction &step) {
+    auto &name = step.target;
+    auto count = step.reads.size();
+    auto writes = step.writes.size();
+    if (name == "_return" || name == "_goto" || name == "_branch") {
+        size_t arity = name == "_return" ? 0 : name == "_goto" ? 1 : 3;
+        require(!writes && count == arity, "invalid control flow " + name);
+        if (name == "_branch") typed(step.reads[0], "bool");
+        return;
+    }
+    require(count && writes == 1, "unsupported rwkernel " + name);
+    auto base = "/lib/" + name;
+    bool registered = library.find(base);
+    if (registered) {
+        auto signature = library.text(base, "def rwkernel");
+        require(signature.size() == 5 && uint8_t(signature[0]) + (uint8_t(signature[1]) << 8) == int(count) &&
+                    signature.substr(2) == string("\1\0\0", 3),
+                base + ": expected fixed scalar signature");
+        for (size_t i = 0; i < count; ++i) {
+            string declared = library.text(base + "/[0,-" + to_string(i + 1) + "]", "def langtype");
+            auto &actual = step.reads[i].type;
+            require(accepts(declared, actual), base + ": expected " + declared + ", got " + actual);
+        }
+    }
+    bool equality = name == "_eq" || name == "_neq";
+    if (!primitive(name) || (equality && count == 2 && step.reads[0].type != step.reads[1].type)) {
+        typed(step.writes[0], implementation(library, kernel, step));
+        return;
+    }
+    bool unary = name == "_copy" || name == "_not" || name == "_neg";
+    require(count == (unary ? 1u : 2u), "wrong arity for " + name);
+    string type = name == "_copy" || equality                         ? step.reads[0].type
+                  : name == "_and" || name == "_or" || name == "_not" ? "bool"
+                                                                      : "int64";
+    require(type != "float64" || name == "_copy", "unsupported floating operation " + name);
+    for (auto &input : step.reads) typed(input, type);
+    string output = comparison(name) ? "bool" : type;
+    if (registered)
+        require(accepts(library.text(base + "/[0,1]", "def langtype"), output),
+                base + ": wrong primitive result");
+    typed(step.writes[0], output);
+}
+
+static void validateFlow(Function &function) {
+    using Names = std::set<string>;
+    std::map<uint32_t, Names> incoming;
+    Names inputs;
+    for (auto &operand : function.inputs) inputs.insert(operand.name);
+    vector<std::pair<uint32_t, Names>> pending{{function.entry, inputs}};
+    while (!pending.empty()) {
+        auto [row, defined] = std::move(pending.back());
+        pending.pop_back();
+        auto [previous, first] = incoming.emplace(row, defined);
+        if (!first) {
+            if (!std::erase_if(previous->second, [&](auto &name) { return !defined.contains(name); })) continue;
+            defined = previous->second;
+        }
+        auto &step = function.rows.at(row);
+        auto &uses = step.target == "_return" ? function.outputs : step.reads;
+        for (auto &read : uses)
+            require(read.name.empty() || defined.contains(read.name),
+                    function.name + " row " + to_string(row) + ": read before assignment " + read.name);
+        for (auto &write : step.writes) defined.insert(write.name);
+        for (auto next : step.successors) pending.emplace_back(next, defined);
+    }
+}
+
+static void tailCalls(Function &function) {
+    string reasons;
+    for (auto &[row, step] : function.rows) {
+        if (!step.function || step.target != function.name) continue;
+        auto next = row + 1;
+        for (size_t n = 0; n < function.rows.size() && function.rows.at(next).target == "_goto"; ++n)
+            next = function.rows.at(next).successors.front();
+        auto &after = function.rows.at(next);
+        if (after.target == "_return" &&
+            std::ranges::equal(step.writes, function.outputs, {}, &Operand::name, &Operand::name)) {
+            function.tail.insert(row);
+            continue;
+        }
+        string reason = after.function           ? "still calls a function"
+                        : after.target == "_add" ? "still computes add"
+                                                 : "still needs the caller";
+        reasons += "/lib/" + function.name + "/.text/[" + to_string(row) +
+                   ",0]: non-tail recursion, retain frame: row " + to_string(next) + " " + reason + "\n";
+    }
+    require(reasons.empty(), reasons);
+}
+
+static void lower(const Library &library, Kernel &kernel, Function &function, std::set<string> &active) {
+    active.insert(function.name);
+    kernel.sources.emplace_back(function.name, function.ctime);
+    require(!function.outputs.empty(), function.name + ": expected at least one output");
+    std::map<string, string> types;
+    for (auto &input : function.inputs) {
+        typed(input, input.type);
+        types[input.name] = input.type;
+    }
+    for (auto &output : function.outputs) typed(output, output.type);
+    for (auto &[row, step] : function.rows) {
+        require(!step.variadic, "expected fixed instruction");
+        for (auto &input : step.reads) {
+            if (types.contains(input.name))
+                typed(input, types.at(input.name));
+            else
+                typed(input, input.type);
+            require(kernel.exit || !input.name.starts_with("*[0,") || input.name.starts_with("*[0,-"),
+                    "cannot read output parameter");
+        }
+        if (!step.function) {
+            operation(library, kernel, step);
+        } else {
+            require(step.target == function.name || !active.contains(step.target),
+                    "mutual recursion through " + step.target);
+            auto child = std::ranges::find(kernel.functions, step.target, &Function::name);
+            if (child == kernel.functions.end()) {
+                auto &callee = kernel.functions.emplace_back(library.function(step.target));
+                lower(library, kernel, callee, active);
+                child = std::ranges::find(kernel.functions, step.target, &Function::name);
+            }
+            require(step.reads.size() == child->inputs.size() && step.writes.size() == child->outputs.size(),
+                    "wrong argument count for " + step.target);
+            for (size_t i = 0; i < step.reads.size(); ++i) typed(step.reads[i], child->inputs[i].type);
+            for (size_t i = 0; i < step.writes.size(); ++i) typed(step.writes[i], child->outputs[i].type);
+        }
+        for (auto &write : step.writes) {
+            require(!write.name.empty() && !write.name.starts_with("*[0,-"), "invalid write " + write.name);
+            if (write.name.starts_with("*")) {
+                auto output = std::ranges::find(function.outputs, write.name, &Operand::name);
+                require(output != function.outputs.end(), "nonlocal write " + write.name);
+                typed(write, output->type);
+            }
+            if (write.name != "_") typed(write, types.emplace(write.name, write.type).first->second);
+        }
+    }
+    validateFlow(function);
+    tailCalls(function);
+    active.erase(function.name);
+}
+
+vector<Kernel> compile(const Library &library, const string &path) {
+    require(path.starts_with("/lib/"), "expected /lib/foo");
+    string name = path.substr(5);
+    auto start = name.rfind('/') + 1;
+    string leaf = name.substr(start);
+    require(
+        !leaf.empty() && !name.starts_with('/') && name.find("//") == string::npos &&
+            name.find('.') == string::npos && (std::isalpha(uint8_t(leaf[0])) || uint8_t(leaf[0]) >= 128) &&
+            std::ranges::all_of(leaf, [](unsigned char c) { return c >= 128 || std::isalnum(c) || c == '_'; }),
+        "expected a rwfunc basename");
+    string symbol = name.substr(0, start) + "_" + leaf;
+    require(!primitive(symbol) && !library.find("/lib/" + symbol + ".src"),
+            symbol + " already belongs to a rwkernel");
+    auto root = library.function(name);
+    Kernel kernel;
+    kernel.name = symbol;
+    kernel.functions.push_back(root);
+    std::set<string> active;
+    try {
+        lower(library, kernel, kernel.functions.front(), active);
+    } catch (const Unsupported &) {
+        auto regions = extractLoops(root, symbol);
+        if (regions.empty()) throw;
+        for (auto &region : regions) {
+            active.clear();
+            lower(library, region, region.functions.front(), active);
+        }
+        return regions;
+    }
+    vector<Kernel> result;
+    result.push_back(std::move(kernel));
+    return result;
+}
+}

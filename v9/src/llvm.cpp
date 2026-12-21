@@ -1,0 +1,371 @@
+#include "compiler.hpp"
+#include <cerrno>
+#include <llvm/AsmParser/Parser.h>
+#include <llvm/IR/IRBuilder.h>
+#include <llvm/IR/InstIterator.h>
+#include <llvm/IR/LegacyPassManager.h>
+#include <llvm/IR/Verifier.h>
+#include <llvm/Linker/Linker.h>
+#include <llvm/MC/TargetRegistry.h>
+#include <llvm/Object/ObjectFile.h>
+#include <llvm/Passes/PassBuilder.h>
+#include <llvm/Support/SourceMgr.h>
+#include <llvm/Support/TargetSelect.h>
+#include <llvm/Target/TargetMachine.h>
+#include <llvm/TargetParser/Host.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+namespace v9 {
+using llvm::BasicBlock;
+using llvm::Module;
+using llvm::Value;
+using Builder = llvm::IRBuilder<>;
+
+static string clangSource(const string &source) {
+    int input[2], output[2];
+    if (pipe(input) || pipe(output)) throw runtime_error("cannot open clang pipes");
+    auto child = fork();
+    if (child < 0) throw runtime_error("cannot start clang");
+    if (!child) {
+        dup2(input[0], STDIN_FILENO);
+        dup2(output[1], STDOUT_FILENO);
+        for (int descriptor : {input[0], input[1], output[0], output[1]}) close(descriptor);
+        execlp("clang", "clang", "-x", "c", "-std=c11", "-O3", "-fno-math-errno", "-S", "-emit-llvm", "-o", "-",
+               "-", static_cast<char *>(nullptr));
+        _exit(127);
+    }
+    close(input[0]);
+    close(output[1]);
+    size_t sent = 0;
+    while (sent < source.size()) {
+        auto written = write(input[1], source.data() + sent, source.size() - sent);
+        if (written < 0) throw runtime_error("cannot write clang input");
+        sent += written;
+    }
+    close(input[1]);
+    string result;
+    char buffer[8192];
+    for (;;) {
+        auto count = read(output[0], buffer, sizeof buffer);
+        if (count < 0) throw runtime_error("cannot read clang output");
+        if (!count) break;
+        result.append(buffer, count);
+    }
+    close(output[0]);
+    int status;
+    if (waitpid(child, &status, 0) < 0 || !WIFEXITED(status) || WEXITSTATUS(status))
+        throw runtime_error("clang failed");
+    return result;
+}
+
+static void importSource(Module &module, const Implementation &entry, size_t index) {
+    string leaf = entry.name.substr(entry.name.rfind('/') + 1);
+    if (!leaf.starts_with('_') ||
+        !std::ranges::all_of(leaf, [](unsigned char c) { return std::isalnum(c) || c == '_'; }))
+        throw Unsupported("expected C kernel identifier");
+    string symbol = "implementation" + to_string(index);
+    string result = entry.result == "float64" ? "double" : "uint64_t";
+    string parameters, arguments, prototype;
+    for (size_t i = 0; i < entry.inputs.size(); ++i) {
+        if (i) {
+            parameters += ",";
+            arguments += ",";
+            prototype += ",";
+        }
+        string type = entry.inputs[i] == "float64" && !entry.unions[i] ? "double" : "uint64_t";
+        string name = "value" + to_string(i);
+        parameters += type + " " + name;
+        prototype += entry.unions[i] ? "RWKernelArgument" : type;
+        arguments += entry.unions[i]
+                         ? "(RWKernelArgument){" + name + "," + to_string(scalar(entry.inputs[i])) + "}"
+                         : name;
+    }
+    string source = "#include <stdint.h>\n" + entry.source + "\n" + result + " rwkernel" + leaf + "(" +
+                    prototype + ");\n" + result + " " + symbol + "(" + parameters + ") {return rwkernel" +
+                    leaf + "(" + arguments + ");}\n";
+    llvm::SMDiagnostic diagnostic;
+    auto input = llvm::parseAssemblyString(clangSource(source), diagnostic, module.getContext());
+    if (!input) throw runtime_error(diagnostic.getMessage().str());
+    auto wrapper = input->getFunction(symbol);
+    if (!wrapper || wrapper->isDeclaration()) throw Unsupported("missing implementation of " + entry.name);
+    for (auto &instruction : llvm::instructions(wrapper)) {
+        if (auto call = llvm::dyn_cast<llvm::CallBase>(&instruction)) {
+            auto callee = call->getCalledFunction();
+            if (!callee || !callee->isIntrinsic() || !callee->doesNotAccessMemory() ||
+                !callee->hasFnAttribute(llvm::Attribute::Speculatable))
+                throw Unsupported("external or effectful call: " + entry.name);
+        } else if (auto binary = llvm::dyn_cast<llvm::BinaryOperator>(&instruction)) {
+            using Operation = llvm::Instruction;
+            switch (binary->getOpcode()) {
+            case Operation::Add:
+            case Operation::Sub:
+            case Operation::Mul:
+            case Operation::And:
+            case Operation::Or:
+            case Operation::Xor:
+                break;
+            case Operation::Shl:
+            case Operation::LShr:
+            case Operation::AShr: {
+                auto shift = binary->getOperand(1);
+                auto constant = llvm::dyn_cast<llvm::ConstantInt>(shift);
+                auto mask = llvm::dyn_cast<llvm::BinaryOperator>(shift);
+                if ((constant && constant->getValue().ult(64)) ||
+                    (mask && mask->getOpcode() == Operation::And &&
+                     mask->getOperand(1) == llvm::ConstantInt::get(shift->getType(), 63)))
+                    break;
+                throw Unsupported("unbounded shift: " + entry.name);
+            }
+            default:
+                throw Unsupported("unsupported integer operation: " + entry.name);
+            }
+        } else if (!llvm::isa<llvm::ReturnInst>(instruction)) {
+            throw Unsupported("expected pure scalar arithmetic: " + entry.name);
+        }
+    }
+    for (auto &function : *input)
+        if (&function != wrapper && !function.isDeclaration())
+            function.setLinkage(llvm::GlobalValue::InternalLinkage);
+    wrapper->setAttributes({});
+    wrapper->addFnAttr(llvm::Attribute::AlwaysInline);
+    input->setDataLayout(module.getDataLayout());
+    input->setTargetTriple(module.getTargetTriple());
+    if (llvm::Linker::linkModules(module, std::move(input))) throw runtime_error("LLVM linking failed");
+    module.getFunction(symbol)->setLinkage(llvm::GlobalValue::InternalLinkage);
+}
+
+static void reject(Builder &builder, Value *condition, Value *status) {
+    auto function = builder.GetInsertBlock()->getParent();
+    auto failure = BasicBlock::Create(builder.getContext(), "failure", function);
+    auto next = BasicBlock::Create(builder.getContext(), "success", function);
+    builder.CreateCondBr(condition, failure, next);
+    builder.SetInsertPoint(failure);
+    builder.CreateRet(status);
+    builder.SetInsertPoint(next);
+}
+
+static Value *compute(Builder &builder, Module &module, const Instruction &step, vector<Value *> values) {
+    auto &name = step.target;
+    if (!step.implementation.empty()) {
+        auto callee = module.getFunction(step.implementation);
+        for (size_t i = 0; i < values.size(); ++i)
+            if (callee->getArg(i)->getType()->isDoubleTy())
+                values[i] = builder.CreateBitCast(values[i], builder.getDoubleTy());
+        return builder.CreateBitCast(builder.CreateCall(callee, values), builder.getInt64Ty());
+    }
+    auto left = values[0];
+    if (name == "_copy") return left;
+    if (name == "_neg") return builder.CreateNeg(left);
+    if (name == "_not") return builder.CreateXor(left, 1);
+    auto right = values.at(1);
+    if (name == "_div" || name == "_mod") {
+        reject(builder, builder.CreateICmpEQ(right, builder.getInt64(0)), builder.getInt32(-EDOM));
+        auto negative = builder.CreateICmpEQ(right, builder.getInt64(-1));
+        auto safe = builder.CreateSelect(negative, builder.getInt64(1), right);
+        if (name == "_mod") return builder.CreateSRem(left, safe);
+        return builder.CreateSelect(negative, builder.CreateNeg(left), builder.CreateSDiv(left, safe));
+    }
+    if (name == "_shl") return builder.CreateShl(left, builder.CreateAnd(right, 63));
+    if (name == "_shr") return builder.CreateAShr(left, builder.CreateAnd(right, 63));
+    if (name == "_add") return builder.CreateAdd(left, right);
+    if (name == "_sub") return builder.CreateSub(left, right);
+    if (name == "_mul") return builder.CreateMul(left, right);
+    if (name == "_bitand" || name == "_and") return builder.CreateAnd(left, right);
+    if (name == "_bitor" || name == "_or") return builder.CreateOr(left, right);
+    if (name == "_bitxor") return builder.CreateXor(left, right);
+    using Predicate = llvm::CmpInst;
+    static const std::map<string, Predicate::Predicate> predicates{
+        {"_eq", Predicate::ICMP_EQ},  {"_neq", Predicate::ICMP_NE}, {"_lt", Predicate::ICMP_SLT},
+        {"_le", Predicate::ICMP_SLE}, {"_gt", Predicate::ICMP_SGT}, {"_ge", Predicate::ICMP_SGE}};
+    return builder.CreateZExt(builder.CreateICmp(predicates.at(name), left, right), builder.getInt64Ty());
+}
+
+static void lowerFunction(Module &module, const Function &function) {
+    auto body = module.getFunction("body." + function.name);
+    auto &context = module.getContext();
+    Builder builder(BasicBlock::Create(context, "entry", body));
+    auto word = builder.getInt64Ty();
+    std::map<string, Value *> slots;
+    auto allocate = [&](const Operand &value) {
+        if (!slots.contains(value.name)) slots[value.name] = builder.CreateAlloca(word);
+    };
+    for (auto &input : function.inputs) allocate(input);
+    std::map<uint32_t, BasicBlock *> blocks;
+    for (auto &[row, step] : function.rows) {
+        for (auto &output : step.writes) allocate(output);
+        blocks[row] = BasicBlock::Create(context, "row" + to_string(row), body);
+    }
+    for (size_t i = 0; i < function.inputs.size(); ++i)
+        builder.CreateStore(body->getArg(i + 1), slots.at(function.inputs[i].name));
+    reject(builder, builder.CreateICmpUGT(body->getArg(0), builder.getInt32(256)),
+           builder.getInt32(-EOVERFLOW));
+    auto depth = builder.CreateAdd(body->getArg(0), builder.getInt32(1));
+    builder.CreateBr(blocks.at(function.entry));
+    auto load = [&](const Operand &value) -> Value * {
+        if (value.name.empty()) return builder.getInt64(value.bits);
+        return builder.CreateLoad(word, slots.at(value.name));
+    };
+    for (auto &[row, step] : function.rows) {
+        builder.SetInsertPoint(blocks.at(row));
+        if (step.target == "_return") {
+            for (size_t i = 0; i < function.outputs.size(); ++i)
+                builder.CreateStore(load(function.outputs[i]), body->getArg(1 + function.inputs.size() + i));
+            builder.CreateRet(builder.getInt32(0));
+            continue;
+        }
+        auto next = blocks.at(step.successors.at(0));
+        if (step.target == "_goto") {
+            builder.CreateBr(next);
+            continue;
+        }
+        if (step.target == "_branch") {
+            builder.CreateCondBr(builder.CreateICmpNE(load(step.reads[0]), builder.getInt64(0)), next,
+                                 blocks.at(step.successors[1]));
+            continue;
+        }
+        vector<Value *> arguments;
+        for (auto &value : step.reads) arguments.push_back(load(value));
+        if (function.tail.contains(row)) {
+            for (size_t i = 0; i < arguments.size(); ++i)
+                builder.CreateStore(arguments[i], slots.at(function.inputs[i].name));
+            builder.CreateBr(blocks.at(function.entry));
+            continue;
+        }
+        if (step.function) {
+            arguments.insert(arguments.begin(), depth);
+            for (auto &output : step.writes) arguments.push_back(slots.at(output.name));
+            auto status = builder.CreateCall(module.getFunction("body." + step.target), arguments);
+            reject(builder, builder.CreateICmpNE(status, builder.getInt32(0)), status);
+        } else {
+            auto result = compute(builder, module, step, std::move(arguments));
+            builder.CreateStore(result, slots.at(step.writes[0].name));
+        }
+        builder.CreateBr(next);
+    }
+}
+
+static llvm::Function *buildModule(Module &module, const Kernel &kernel) {
+    auto &context = module.getContext();
+    Builder builder(context);
+    auto word = builder.getInt64Ty();
+    auto pointer = builder.getPtrTy();
+    auto status = builder.getInt32Ty();
+    for (size_t i = 0; i < kernel.implementations.size(); ++i)
+        importSource(module, kernel.implementations[i], i);
+    for (auto &function : kernel.functions) {
+        vector<llvm::Type *> types{status};
+        types.insert(types.end(), function.inputs.size(), word);
+        types.insert(types.end(), function.outputs.size(), pointer);
+        auto signature = llvm::FunctionType::get(status, types, false);
+        auto body = llvm::Function::Create(signature, llvm::GlobalValue::InternalLinkage,
+                                           "body." + function.name, module);
+        body->addFnAttr(llvm::Attribute::AlwaysInline);
+    }
+    for (auto &function : kernel.functions) lowerFunction(module, function);
+    auto &root = kernel.functions.front();
+    auto signature = llvm::FunctionType::get(status, {pointer, pointer}, false);
+    auto symbol = kernel.name.substr(kernel.name.rfind('/') + 1);
+    auto entry = llvm::Function::Create(signature, llvm::GlobalValue::ExternalLinkage, symbol, module);
+    builder.SetInsertPoint(BasicBlock::Create(context, "entry", entry));
+    vector<Value *> arguments{builder.getInt32(1)};
+    for (size_t i = 0; i < root.inputs.size(); ++i) {
+        auto address = builder.CreateConstGEP1_64(word, entry->getArg(0), i);
+        auto input = builder.CreateLoad(word, address);
+        if (root.inputs[i].type == "bool")
+            reject(builder, builder.CreateICmpUGT(input, builder.getInt64(1)), builder.getInt32(-EINVAL));
+        arguments.push_back(input);
+    }
+    for (size_t i = 0; i < root.outputs.size(); ++i)
+        arguments.push_back(builder.CreateConstGEP1_64(word, entry->getArg(1), i));
+    builder.CreateRet(builder.CreateCall(module.getFunction("body." + root.name), arguments));
+    if (llvm::verifyModule(module, &llvm::errs())) throw runtime_error("invalid LLVM module");
+    return entry;
+}
+
+static void optimize(Module &module, llvm::TargetMachine &machine) {
+    llvm::LoopAnalysisManager loops;
+    llvm::FunctionAnalysisManager functions;
+    llvm::CGSCCAnalysisManager components;
+    llvm::ModuleAnalysisManager modules;
+    llvm::PipelineTuningOptions options;
+    options.LoopVectorization = false;
+    options.SLPVectorization = false;
+    llvm::PassBuilder builder(&machine, options);
+    builder.registerModuleAnalyses(modules);
+    builder.registerCGSCCAnalyses(components);
+    builder.registerFunctionAnalyses(functions);
+    builder.registerLoopAnalyses(loops);
+    builder.crossRegisterProxies(loops, functions, components, modules);
+    auto passes = builder.buildPerModuleDefaultPipeline(llvm::OptimizationLevel::O3);
+    passes.run(module, modules);
+    if (llvm::verifyModule(module, &llvm::errs())) throw runtime_error("invalid optimized LLVM module");
+}
+
+template <class T> static T checked(llvm::Expected<T> result) {
+    if (!result) throw runtime_error(llvm::toString(result.takeError()));
+    return std::move(*result);
+}
+
+static Bytes machineCode(Module &module, llvm::TargetMachine &machine, const string &symbol) {
+    llvm::SmallVector<char, 0> output;
+    llvm::raw_svector_ostream stream(output);
+    llvm::legacy::PassManager passes;
+    if (machine.addPassesToEmitFile(passes, stream, nullptr, llvm::CodeGenFileType::ObjectFile))
+        throw runtime_error("cannot emit native object");
+    passes.run(module);
+    auto object =
+        checked(llvm::object::ObjectFile::createObjectFile(llvm::MemoryBufferRef(stream.str(), "kernel")));
+    string expected = object->isMachO() ? "_" + symbol : symbol;
+    for (auto item : object->symbols()) {
+        if (checked(item.getName()) != expected) continue;
+        auto section = checked(item.getSection());
+        if (section == object->section_end() || !section->isText() ||
+            checked(item.getAddress()) != section->getAddress())
+            throw Unsupported(symbol + ": expected entry at beginning of code");
+        for (auto candidate : object->sections()) {
+            if (candidate.relocation_begin() == candidate.relocation_end()) continue;
+            if (candidate == *section || checked(candidate.getRelocatedSection()) == section)
+                throw Unsupported(symbol + ": code needs relocation");
+        }
+        auto code = checked(section->getContents());
+        if (code.empty()) throw Unsupported(symbol + ": empty code");
+        return Bytes(code.bytes_begin(), code.bytes_end());
+    }
+    throw Unsupported("missing entry " + symbol);
+}
+
+MachineCode generate(const Kernel &kernel, bool emit) {
+    llvm::InitializeNativeTarget();
+    llvm::InitializeNativeTargetAsmPrinter();
+    llvm::Triple triple(llvm::sys::getDefaultTargetTriple());
+    string error;
+    auto target = llvm::TargetRegistry::lookupTarget(triple, error);
+    if (!target) throw runtime_error(error);
+    std::unique_ptr<llvm::TargetMachine> machine(
+        target->createTargetMachine(triple, "generic", "", llvm::TargetOptions(), llvm::Reloc::PIC_,
+                                    std::nullopt, llvm::CodeGenOptLevel::Aggressive));
+    llvm::LLVMContext context;
+    Module module(kernel.name, context);
+    module.setTargetTriple(triple);
+    module.setDataLayout(machine->createDataLayout());
+    auto entry = buildModule(module, kernel);
+    optimize(module, *machine);
+    for (auto &function : module)
+        if (&function != entry && !function.isIntrinsic())
+            throw Unsupported(kernel.name + ": LLVM did not fully inline " + function.getName().str());
+    bool canFail = false;
+    for (auto &block : *entry) {
+        if (auto result = llvm::dyn_cast<llvm::ReturnInst>(block.getTerminator())) {
+            auto constant = llvm::dyn_cast<llvm::ConstantInt>(result->getReturnValue());
+            canFail |= !constant || !constant->isZero();
+        }
+    }
+    if (emit) {
+        module.print(llvm::outs(), nullptr);
+        return {};
+    }
+    return {triple.isAArch64() ? "aarch64" : triple.getArchName().str(),
+            machineCode(module, *machine, entry->getName().str()), canFail};
+}
+}

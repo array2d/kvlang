@@ -129,6 +129,13 @@ embed-payload: stale-gate
 	@echo "embed payload: $(EMBED_DIR)"
 	@ls -l $(EMBED_DIR)
 
+.PHONY: v9
+v9: kvlang-xvalue
+	cmake -S v9 -B build/v9 -DCMAKE_BUILD_TYPE=Release \
+	  -DKVSPACE_INCLUDE_DIRECTORY="$(KVSPACE_INCLUDE_DIRECTORY)"
+	cmake --build build/v9 --target v9 -j
+	cmake --install build/v9 --prefix "$(CURDIR)"
+
 runtimec3: kvlang-xvalue
 	cmake -S runtimec3 -B build/runtimec3 -DCMAKE_BUILD_TYPE=Release \
 	  -DKVSPACE_INCLUDE_DIRECTORY="$(KVSPACE_INCLUDE_DIRECTORY)"
@@ -242,6 +249,7 @@ endef
 BIN_OWNERS := \
 	kvspace=kvspace-cli \
 	kvlang=runtimec3 \
+	v9=v9 \
 	kvlanglayout=layout
 
 # 两个判据，各一次集合运算，无循环、无 case、无标志位：
