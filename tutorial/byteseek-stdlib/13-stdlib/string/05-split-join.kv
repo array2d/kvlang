@@ -1,5 +1,5 @@
 // string 切分与连接：split / splitn / lines / fields / join
-//   散 key 容器由调用方先声明，rwfunc 往写参里填成员（scatterarray·append）
+//   散 key 容器由调用方先声明，rwfunc 往写参里填成员（scatterarray/append）
 // 期望输出:
 //   split a-b-c
 //   split-empty a|b|c
@@ -8,18 +8,18 @@
 //   fields a/b/c
 rwfunc test() -> () {
 	p:'[int64]'[]char/utf32 = {}
-	string·split("a,b,c", ",") -> (p, np:int64)
-	_println("split", string·join(p, "-"))
+	string/split("a,b,c", ",") -> (p, np:int64)
+	_println("split", string/join(p, "-"))
 	q:'[int64]'[]char/utf32 = {}
-	string·split("abc", "") -> (q, nq:int64)
-	_println("split-empty", string·join(q, "|"))
+	string/split("abc", "") -> (q, nq:int64)
+	_println("split-empty", string/join(q, "|"))
 	s2:'[int64]'[]char/utf32 = {}
-	string·splitn("a,b,c", ",", 2) -> (s2, ns:int64)
-	_println("splitn", string·join(s2, "/"))
+	string/splitn("a,b,c", ",", 2) -> (s2, ns:int64)
+	_println("splitn", string/join(s2, "/"))
 	l:'[int64]'[]char/utf32 = {}
-	string·lines("a\nb\r\nc\n") -> (l, nl:int64)
-	_println("lines", string·join(l, "/"))
+	string/lines("a\nb\r\nc\n") -> (l, nl:int64)
+	_println("lines", string/join(l, "/"))
 	f:'[int64]'[]char/utf32 = {}
-	string·fields("  a  b\tc ") -> (f, nf:int64)
-	_println("fields", string·join(f, "/"))
+	string/fields("  a  b\tc ") -> (f, nf:int64)
+	_println("fields", string/join(f, "/"))
 }

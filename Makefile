@@ -1,20 +1,16 @@
 # kvlang 统一构建：各自包含在 repo 内（可执行 bin/，库 lib/，后端 lib/kvspace/），
 # 不装 /usr；各组件独立编译。
-#   make runtime    旧 C runtime（已归档 oldhero/oldgo/runtime，非默认）
-#   make runtimec2  旧 c2 runtime（已归档 oldhero/oldgo/runtimec2，非默认）
-#   make byteseek   功能完整 Rust runtime → 编译为 byteseek（term/json/http/kvlanglayout/networld 就地 rwir）
+#   make runtimec2  旧 c2 runtime（已归档 oldhero/runtimec2，非默认）
+#   make byteseek   功能完整 Rust runtime → 编译为 byteseek（term/json/http/kvlanglayout/networld 就地 rwkernel）
 #   make layout     Rust layout（kvlanglayout）
 #   make oldhero    Go 旧 runtime（kvlang-go，兼容保留，即将归档）
 #   make test       全量 tutorial 回归
-#   make json       Go json 扩展（json-rwirext；待 TASK-042 升级，当前构建不出）
+#   make json       Go json 扩展（json-rwkernelext；待 TASK-042 升级，当前构建不出）
 #   make clean      清理 bin/ 与各构建目录
 #   make clear      install 的逆操作：删系统目录里 kvspace/kvlang 的 .so 与可执行
 #   make status     列出系统目录里已安装的库 / 可执行 / 头
 # kvspace 后端由 libkvspace dispatch 前端按 DSN 运行时选择，不再编译期切换。
 
-# runtime / runtimec2 已归档到 oldhero/oldgo/（TASK-041），不再参与默认构建：
-# 它们的源码冻结在旧 kvspace ABI 上，构建出来的是链接旧符号的库。
-# 归档目录的产物落点是 oldhero/oldgo/lib，**不再落 kvlang/lib**，别误用。
 # 两级布局（repo 即 prefix）：可执行 → bin/，库 → lib/（后端在 lib/kvspace/）。
 BIN         := bin
 LIB         := lib
@@ -27,18 +23,18 @@ EMBED_DIR   := build/embed
 # C2_LIB 已随 runtimec2 归档一并删除：它只用于取 c2 产物名，
 # 现在 c2 不进默认构建，留着就是一条指向已归档物的死引用。
 ifeq ($(shell uname -s),Darwin)
-LAYOUT_LIB := libkvlanglayout.dylib
+SHARED_LIBRARY_SUFFIX := dylib
 else
-LAYOUT_LIB := libkvlanglayout.so
+SHARED_LIBRARY_SUFFIX := so
 endif
 
-.PHONY: all runtime runtimec2 byteseek layout json oldhero test clean \
+.PHONY: all runtimec3 runtimec2 byteseek layout json oldhero test clean \
         status clear clear-headers clear-all single \
         kvspace-libs check-kvspace-head stale-gate
 
 # all 只留已迁移干净的组件。两个被摘的组件各有明确原因，不是临时回避：
 #
-#  · byteseek：boot 阶段经 libkvlang_runtimec2 调 kvlangDefRwir，而 c2 已归档、
+#  · byteseek：boot 阶段经 libkvlang_runtimec2 调 kvlangDefRwkernel，而 c2 已归档、
 #    runtimec 尚无该扩展注册 ABI（TASK-035）。
 #
 #  · json（extruntime_tutorial/go/json）：**不归档**，它是扩展 runtime 实现，
@@ -47,7 +43,7 @@ endif
 #    落地后升级。目标保留在下面，不在 all 里。
 #
 # 两者加回 all 的条件见对应位置。
-all: stale-gate layout
+all: stale-gate layout runtimec3
 
 test: all
 	python3 tutorial/test.py --no-build
@@ -57,7 +53,7 @@ test: all
 # FRONTEND_SO 是构建期参数（不是运行时环境变量）：本分支构建的 libkvspace.so.1。
 FRONTEND_SO ?=
 # 单一二进制（#493）：**已停用**。它 embed 的是 runtimec2，而 c2 已归档、
-# runtimec 尚无 kvlangDefRwir 等价 ABI（TASK-035）——现在构建出来的是启动即崩的
+# runtimec 尚无 kvlangDefRwkernel 等价 ABI（TASK-035）——现在构建出来的是启动即崩的
 # 二进制。等 TASK-035 落地、embed 源改成 runtimec 后再恢复。
 # #493 单一二进制：把三个 .so 的字节嵌进 byteseek（memfd + dlopen，不落盘不 exec）。
 #
@@ -133,53 +129,14 @@ embed-payload: stale-gate
 	@echo "embed payload: $(EMBED_DIR)"
 	@ls -l $(EMBED_DIR)
 
-# 归档靶：源码在 oldhero/oldgo/，产物落 oldhero/oldgo/lib（不进 kvlang/lib）。
-# 仅用于归档构建/取证，**不是**日常构建路径。
-runtime:
-	cmake -S oldhero/oldgo/runtime -B build/runtime -DCMAKE_BUILD_TYPE=Release
-	cmake --build build/runtime --target kvlang_runtime -j
-
-# runtimec 的两个命令行入口，**并存且分工不同**：
-#   kv_runner  —— 吃语料目录，批量编/跑（tools/ 下的诊断与回归用）
-#   kvlangrun  —— 单文件 `create <src>` / `run <vid>` 两阶段驱动，
-#                 benchmark/run.py 默认调的就是它（`--kvlang-bin` 可覆盖）
-# 两个都要拷进 bin/：只拷 kv_runner 会让 benchmark 捡到 bin/ 里的陈旧二进制。
-runtimec_runner: stale-gate
-	@$(call kvspace_require,KVSPACE_SRC,runtimec_runner,kvspace)
-	cmake -S runtimec -B build/runtimec -DCMAKE_BUILD_TYPE=Release \
-	  -DKVSPACE_INCLUDE_DIRECTORY="$(KVSPACE_INCLUDE_DIRECTORY)" \
-	  -DRUNTIMEC_KVSPACE_LIBRARY_DIRECTORY="$(CURDIR)/$(LIB)"
-	cmake --build build/runtimec --target kv_runner kvlangrun -j
-	mkdir -p $(BIN)
-	cp build/runtimec/kv_runner $(BIN)/
-	cp build/runtimec/kvlangrun $(BIN)/
-
-# runtimec 的运行库 → lib/libkvlang_runtime.so。
-#
-# 为什么单独一个 target：`runtimec_runner` 只拷**可执行文件**，不拷 .so。于是
-# `lib/libkvlang_runtime.so` 长期靠手工 `cp`，没人重建——TASK-082 把构造器迁到
-# kvlang 之后，那份旧 .so 仍引用 `kvspaceXvalueHeadNew*`，直到 byteseek 链接才炸，
-# 而报错指向 byteseek。手工产物没有 target 就没有闸，没有闸就会变成陈旧输入。
-#
-# 闸在入口（`stale-gate`），不在拷完之后：见闸定义处「挂在拷贝后的闸恒绿」。
-# 依赖 kvlang-xvalue：runtimec 动态链接 libkvlang_xvalue.so。
-runtimec-lib: stale-gate kvlang-xvalue
-	@$(call kvspace_require,KVSPACE_SRC,runtimec-lib,kvspace)
-	@test -f "$(LIB)/libkvlang_xvalue.so" || { \
-	  echo "缺少 $(LIB)/libkvlang_xvalue.so：先跑 make kvlang-xvalue"; exit 1; }
-	cmake -S runtimec -B build/runtimec -DCMAKE_BUILD_TYPE=Release \
-	  -DKVSPACE_INCLUDE_DIRECTORY="$(KVSPACE_INCLUDE_DIRECTORY)" \
-	  -DRUNTIMEC_KVSPACE_LIBRARY_DIRECTORY="$(CURDIR)/$(LIB)" \
-	  -DKVLANG_XVALUE_LIBRARY_PATH="$(CURDIR)/$(LIB)/libkvlang_xvalue.so"
-	cmake --build build/runtimec --target kvlang_runtimec_scaffold -j
-	mkdir -p $(LIB)
-	# 通配而不是 `.so`：macOS 的产物是 `libkvlang_runtime.dylib`，写死 `.so` 在
-	# darwin 上必然 `No such file or directory`。`libkvlang_runtime.*` 两平台各自
-	# 只匹配该库自己的产物，比再维护一个 Darwin 分支少一条路。
-	cp build/runtimec/libkvlang_runtime.* $(LIB)/
+runtimec3: kvlang-xvalue
+	cmake -S runtimec3 -B build/runtimec3 -DCMAKE_BUILD_TYPE=Release \
+	  -DKVSPACE_INCLUDE_DIRECTORY="$(KVSPACE_INCLUDE_DIRECTORY)"
+	cmake --build build/runtimec3 --target runtimec3 -j
+	cmake --install build/runtimec3 --prefix "$(CURDIR)" --component Runtime
 
 runtimec2:
-	cmake -S oldhero/oldgo/runtimec2 -B build/runtimec2 -DCMAKE_BUILD_TYPE=Release
+	cmake -S oldhero/runtimec2 -B build/runtimec2 -DCMAKE_BUILD_TYPE=Release
 	cmake --build build/runtimec2 --target kvlang_runtimec2 binircompiler -j
 
 # stdlib 是 byteseek 的**编译期输入**：build.rs 用 include_str! 把 stdlib/**/*.kv
@@ -279,12 +236,10 @@ endef
 #     但一跑就 `missing symbol kvlangXvalueHeadNewNone`——`kvlangXvalueHeadNew*` 只在
 #     共享库 `libkvlang_xvalue.so` 里，而 embed payload 没有它，运行期 dlsym 找不到。
 #     所以它不在白名单：**「构建成功」不等于「能用」**，白名单收的是后者。
-#   - `json-rwirext`：target 构建不出（042/035）。
+#   - `json-rwkernelext`：target 构建不出（042/035）。
 #
 # 等 035/042 落地、真的能跑起来，再把名字加回来——那时加才是对的。
 BIN_OWNERS := \
-	kv_runner=runtimec_runner \
-	kvlangrun=runtimec_runner \
 	kvspace=kvspace-cli \
 	kvlanglayout=layout
 
@@ -359,7 +314,7 @@ kvlang-xvalue: kvspace-frontend
 	  -DKVLANG_KVSPACE_LIB_DIRECTORY="$(CURDIR)/$(LIB)"
 	cmake --build build/kvlang-xvalue -j
 	mkdir -p $(LIB)
-	cp build/kvlang-xvalue/libkvlang_xvalue.so $(LIB)/
+	cp build/kvlang-xvalue/libkvlang_xvalue.$(SHARED_LIBRARY_SUFFIX) $(LIB)/
 
 # kvspace-c 已冻结：shm 引擎并入 kvspace 仓，随 kvspace-frontend 一起产出 libkvspace。
 # 该仓现在只有一条 FATAL_ERROR 桩，保留 target 等于留一条必断的依赖边。
@@ -421,9 +376,9 @@ layout: stale-gate kvlang-xvalue
 	cargo build --release --manifest-path layout/Cargo.toml
 	mkdir -p $(BIN) $(LIB)
 	cp layout/target/release/kvlanglayout $(BIN)/
-	cp layout/target/release/$(LAYOUT_LIB) $(LIB)/
+	cp layout/target/release/libkvlanglayout.$(SHARED_LIBRARY_SUFFIX) $(LIB)/
 
-# json 扩展（extruntime_tutorial/go/json）→ bin/json-rwirext。
+# json 扩展（extruntime_tutorial/go/json）→ bin/json-rwkernelext。
 #
 # **不归档**：它是扩展 runtime 实现，只是升级优先级靠后。**当前不在 all 里**
 # （见上面 all 的注释），需要时显式 `make json`。
@@ -433,10 +388,10 @@ layout: stale-gate kvlang-xvalue
 # -lkvlang_runtimec2——该 .so 已随 c2 归档从 bin/ 删除，不会伪造恢复。
 # 等 TASK-042（runtimec 补齐扩展 ABI）后升级源码并重建。
 json:
-	cd extruntime_tutorial/go/json && CGO_LDFLAGS="-L$(CURDIR)/$(LIB) -lkvspace" go build -o ../../../bin/json-rwirext ./cmd/
+	cd extruntime_tutorial/go/json && CGO_LDFLAGS="-L$(CURDIR)/$(LIB) -lkvspace" go build -o ../../../bin/json-rwkernelext ./cmd/
 
 oldhero:
-	cd oldhero && go build -ldflags="-s -w" -o ../bin/kvlang-go ./cmd/kvlang/
+	cd oldhero/oldgo && go build -ldflags="-s -w" -o ../../bin/kvlang-go ./cmd/kvlang/
 
 clean:
 	rm -rf $(BIN) $(LIB) build

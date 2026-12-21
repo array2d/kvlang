@@ -46,15 +46,15 @@ fn body<'a>(wire: &'a [u8]) -> &'a [u8] {
 }
 
 fn opcode(kv: &mut Kv, dir: &str, instruction: usize) -> String {
-    let wire = kv.get_one(&format!("{dir}/[{instruction},0]"));
-    assert!(!wire.is_empty(), "{dir}/[{instruction},0] 不存在");
+    let wire = kv.get_one(&format!("{dir}/.text/[{instruction},0]"));
+    assert!(!wire.is_empty(), "{dir}/.text/[{instruction},0] 不存在");
     let body = body(&wire);
     String::from_utf8_lossy(&body[5..]).into_owned()
 }
 
 fn write_type(kv: &mut Kv, dir: &str, instruction: usize) -> String {
-    let wire = kv.get_one(&format!("{dir}/[{instruction},1]"));
-    assert!(!wire.is_empty(), "{dir}/[{instruction},1] 不存在");
+    let wire = kv.get_one(&format!("{dir}/.text/[{instruction},1]"));
+    assert!(!wire.is_empty(), "{dir}/.text/[{instruction},1] 不存在");
     let body = body(&wire);
     let text = String::from_utf8_lossy(&body[5..]).into_owned();
     text.rsplit_once('\0')
@@ -81,8 +81,8 @@ fn empty_map_literal_is_map_new_with_annotated_type() {
         String::from_utf8_lossy(&out.stderr)
     );
     let mut kv = connect(&dir);
-    let dir_key = "/lib/p·f";
-    assert_eq!(opcode(&mut kv, dir_key, 1), "map·new");
+    let dir_key = "/lib/p/f";
+    assert_eq!(opcode(&mut kv, dir_key, 1), "map/_new");
     let (nr, nw) = declared(&mut kv, dir_key, 1);
     assert_eq!((nr, nw), (0, 1), "空 map 是零读参、一写参");
     assert_eq!(
@@ -100,8 +100,8 @@ fn non_empty_map_literal_is_map_new() {
     );
     assert!(out.unwrap().status.success());
     let mut kv = connect(&dir);
-    assert_eq!(opcode(&mut kv, "/lib/p·f", 1), "map·new");
-    assert_eq!(declared(&mut kv, "/lib/p·f", 1), (0, 1));
+    assert_eq!(opcode(&mut kv, "/lib/p/f", 1), "map/_new");
+    assert_eq!(declared(&mut kv, "/lib/p/f", 1), (0, 1));
 }
 
 #[test]
@@ -112,8 +112,8 @@ fn struct_literal_is_struct_new_not_map() {
     );
     assert!(out.unwrap().status.success());
     let mut kv = connect(&dir);
-    assert_eq!(opcode(&mut kv, "/lib/p·f", 1), "struct·new");
-    assert_eq!(declared(&mut kv, "/lib/p·f", 1), (5, 1));
+    assert_eq!(opcode(&mut kv, "/lib/p/f", 1), "struct/_new");
+    assert_eq!(declared(&mut kv, "/lib/p/f", 1), (5, 1));
 }
 
 #[test]
@@ -148,12 +148,12 @@ fn no_literal_form_emits_obj() {
         let mut kv = connect(&dir);
         let mut instruction = 1;
         loop {
-            let wire = kv.get_one(&format!("/lib/p·f/[{instruction},0]"));
+            let wire = kv.get_one(&format!("/lib/p/f/.text/[{instruction},0]"));
             if wire.is_empty() {
                 break;
             }
             assert_ne!(
-                opcode(&mut kv, "/lib/p·f", instruction),
+                opcode(&mut kv, "/lib/p/f", instruction),
                 "obj",
                 "{tag}: 第 {instruction} 条指令仍在发 obj"
             );
@@ -179,7 +179,7 @@ fn signature_declaration_supplies_the_map_type() {
 }
 
 fn declared(kv: &mut Kv, dir: &str, instruction: usize) -> (usize, usize) {
-    let wire = kv.get_one(&format!("{dir}/[{instruction},0]"));
+    let wire = kv.get_one(&format!("{dir}/.text/[{instruction},0]"));
     let body = body(&wire);
     (
         u16::from_le_bytes([body[0], body[1]]) as usize,

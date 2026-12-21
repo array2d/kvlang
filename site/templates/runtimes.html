@@ -62,7 +62,20 @@
         {{/each}}
       </section>
 
-      <section class="runtimes panel">
+      <figure class="eco-figure panel">
+        <a href="/img/kvlang-architecture.{{ locale }}.png">
+          <img
+            src="/img/kvlang-architecture.{{ locale }}.png"
+            alt="{{ home.ecosystem.alt }}"
+            fetchpriority="high"
+            width="2480"
+            height="1264"
+          />
+        </a>
+      </figure>
+
+      <details class="runtimes panel">
+        <summary>{{ runtimes.archiveTitle }}</summary>
         <div class="table-wrap">
           <table class="runtime-table">
             <thead>
@@ -88,7 +101,7 @@
         <p class="runtime-footnote">
           {{{ runtimes.footnote }}}
         </p>
-      </section>
+      </details>
     </main>
 
     <footer class="site-footer container">

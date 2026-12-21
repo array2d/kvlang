@@ -6,7 +6,7 @@
 // 用整数数组模拟字符串，1='a', 2='b', etc.
 rwfunc is_pal() -> () {
 	s:[]int64 = [1, 2, 1]
-	compactarray·_numel(s) -> n:int64
+	compactarray/_numel(s) -> n:int64
 	l:int64 = 0
 	r:int64 = n - 1
 	1 -> ok:int64
@@ -28,7 +28,7 @@ rwfunc is_pal() -> () {
 
 rwfunc not_pal() -> () {
 	s:[]int64 = [1, 2]
-	compactarray·_numel(s) -> n:int64
+	compactarray/_numel(s) -> n:int64
 	l:int64 = 0
 	r:int64 = n - 1
 	1 -> ok:int64

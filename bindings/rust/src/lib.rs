@@ -1,4 +1,4 @@
-use std::ffi::{CStr, CString};
+use std::ffi::CString;
 use std::os::raw::c_char;
 use std::ptr;
 
@@ -11,59 +11,45 @@ mod ffi {
         pub fn kvspaceResolveOffset(
             h: *mut std::ffi::c_void,
             key: *const c_char,
-            parent_key_anchor: u64,
+            anchor: *const std::ffi::c_void,
             out_value_offset: *mut u64,
-            err: *mut c_char,
-            err_cap: u32,
         ) -> i32;
         pub fn kvspaceRealloc(
             h: *mut std::ffi::c_void,
             key: *const c_char,
+            anchor: *const std::ffi::c_void,
             body_length: u64,
             attr_length: u64,
             out_value_offset: *mut u64,
-            err: *mut c_char,
-            err_cap: u32,
         ) -> i32;
         pub fn kvspaceFree(
             h: *mut std::ffi::c_void,
             key: *const c_char,
-            err: *mut c_char,
-            err_cap: u32,
+            anchor: *const std::ffi::c_void,
         ) -> i32;
         pub fn kvspaceCp(
             h: *mut std::ffi::c_void,
             old_key: *const c_char,
             new_key: *const c_char,
-            err: *mut c_char,
-            err_cap: u32,
         ) -> i32;
         pub fn kvspaceMkindex(
             h: *mut std::ffi::c_void,
             key: *const c_char,
-            err: *mut c_char,
-            err_cap: u32,
         ) -> i32;
         pub fn kvspaceDeltree(
             h: *mut std::ffi::c_void,
             key: *const c_char,
-            err: *mut c_char,
-            err_cap: u32,
         ) -> i32;
         pub fn kvspaceCpdir(
             h: *mut std::ffi::c_void,
             source_key: *const c_char,
             destination_key: *const c_char,
-            err: *mut c_char,
-            err_cap: u32,
         ) -> i32;
         pub fn kvspaceListlen(
             h: *mut std::ffi::c_void,
             key: *const c_char,
             out_count: *mut i64,
             out_max_name_length: *mut u32,
-            err: *mut c_char,
-            err_cap: u32,
         ) -> i32;
         pub fn kvspaceList(
             h: *mut std::ffi::c_void,
@@ -73,46 +59,12 @@ mod ffi {
             out_length: *mut u32,
             out_count: *mut u32,
             out_generation: *mut u64,
-            err: *mut c_char,
-            err_cap: u32,
         ) -> i32;
-        pub fn kvlangXvalueHeadNewScalar(
-            raw: *const u8,
-            raw_len: u32,
-            langtype: *const c_char,
-            out: *mut *mut u8,
-            out_len: *mut u64,
-        ) -> i32;
-        pub fn kvlangXvalueHeadNewSlack(
-            data: *const u8,
-            data_len: u64,
-            langtype: *const c_char,
-            out: *mut *mut u8,
-            out_len: *mut u64,
-        ) -> i32;
-        pub fn kvlangXvalueHeadNewPtr(
-            path: *const u8,
-            path_len: u32,
-            langtype: *const c_char,
-            out: *mut *mut u8,
-            out_len: *mut u64,
-        ) -> i32;
-        pub fn kvlangXvalueHeadNewExt(
-            locator: *const u8,
-            locator_len: u32,
-            langtype: *const c_char,
-            out: *mut *mut u8,
-            out_len: *mut u64,
-        ) -> i32;
-        pub fn free(p: *mut std::ffi::c_void);
     }
 }
 
 
 pub mod xvalue {
-    use super::ffi;
-    use super::*;
-
     pub const REF_INLINE: u8 = 0;
     pub const REF_PTR: u8 = 1;
     pub const REF_EXT: u8 = 2;
@@ -120,87 +72,36 @@ pub mod xvalue {
     pub const PADDING_LEN: usize = 6;
     pub const ATTR_TAG_LANGTYPE: u8 = 1;
     pub const BANNED_ATTR_TAG_REALLEN: u8 = 2;
-    const NO_TYPE: *const c_char = b"\0".as_ptr() as *const c_char;
-
-    fn take(out: *mut u8, total: u64) -> Vec<u8> {
-        let bytes = unsafe { std::slice::from_raw_parts(out, total as usize).to_vec() };
-        unsafe { ffi::free(out as *mut std::ffi::c_void) };
-        bytes
+    fn wire(body: &[u8], prefix: Option<u8>) -> Vec<u8> {
+        let attributes = if prefix.is_some() { 4u16 } else { 0 };
+        let mut value = Vec::with_capacity(HEAD_LEN + body.len() + usize::from(attributes));
+        value.extend_from_slice(&(body.len() as u64).to_le_bytes());
+        value.extend_from_slice(&attributes.to_le_bytes());
+        value.resize(HEAD_LEN, 0);
+        value.extend_from_slice(body);
+        if let Some(marker) = prefix {
+            value.extend_from_slice(&[ATTR_TAG_LANGTYPE, 1, 0, marker]);
+        }
+        value
     }
 
-    pub fn int64(v: i64) -> Vec<u8> {
-        let mut out: *mut u8 = ptr::null_mut();
-        let mut total: u64 = 0;
-        let raw = v.to_le_bytes();
-        let rc = unsafe {
-            ffi::kvlangXvalueHeadNewScalar(raw.as_ptr(), 8, NO_TYPE, &mut out, &mut total)
-        };
-        if rc != 0 {
-            return Vec::new();
-        }
-        take(out, total)
+    pub fn int64(value: i64) -> Vec<u8> {
+        wire(&value.to_le_bytes(), None)
     }
-    pub fn float64(v: f64) -> Vec<u8> {
-        let mut out: *mut u8 = ptr::null_mut();
-        let mut total: u64 = 0;
-        let raw = v.to_le_bytes();
-        let rc = unsafe {
-            ffi::kvlangXvalueHeadNewScalar(raw.as_ptr(), 8, NO_TYPE, &mut out, &mut total)
-        };
-        if rc != 0 {
-            return Vec::new();
-        }
-        take(out, total)
+    pub fn float64(value: f64) -> Vec<u8> {
+        wire(&value.to_le_bytes(), None)
     }
-    pub fn string(s: &str) -> Vec<u8> {
-        let mut out: *mut u8 = ptr::null_mut();
-        let mut total: u64 = 0;
-        let rc = unsafe {
-            ffi::kvlangXvalueHeadNewSlack(s.as_ptr(), s.len() as u64, NO_TYPE, &mut out, &mut total)
-        };
-        if rc != 0 {
-            return Vec::new();
-        }
-        take(out, total)
+    pub fn string(text: &str) -> Vec<u8> {
+        wire(text.as_bytes(), None)
     }
     pub fn index() -> Vec<u8> {
-        let mut out: *mut u8 = ptr::null_mut();
-        let mut total: u64 = 0;
-        let rc = unsafe {
-            ffi::kvlangXvalueHeadNewScalar(ptr::null(), 0, NO_TYPE, &mut out, &mut total)
-        };
-        if rc != 0 {
-            return Vec::new();
-        }
-        take(out, total)
+        wire(&[], None)
     }
     pub fn link(target: &str) -> Vec<u8> {
-        let mut out: *mut u8 = ptr::null_mut();
-        let mut total: u64 = 0;
-        let rc = unsafe {
-            ffi::kvlangXvalueHeadNewPtr(target.as_ptr(), target.len() as u32, NO_TYPE, &mut out, &mut total)
-        };
-        if rc != 0 {
-            return Vec::new();
-        }
-        take(out, total)
+        wire(target.as_bytes(), Some(b'*'))
     }
     pub fn ext(locator: &str) -> Vec<u8> {
-        let mut out: *mut u8 = ptr::null_mut();
-        let mut total: u64 = 0;
-        let rc = unsafe {
-            ffi::kvlangXvalueHeadNewExt(
-                locator.as_ptr(),
-                locator.len() as u32,
-                NO_TYPE,
-                &mut out,
-                &mut total,
-            )
-        };
-        if rc != 0 {
-            return Vec::new();
-        }
-        take(out, total)
+        wire(locator.as_bytes(), Some(b'@'))
     }
 
     pub fn from_wire(data: &[u8]) -> (u8, &[u8]) {
@@ -278,9 +179,8 @@ impl KVSpace {
     pub fn get(&self, key: &str) -> Option<Vec<u8>> {
         let ckey = CString::new(key).ok()?;
         let mut off: u64 = 0;
-        let mut err = [0 as c_char; 256];
         let rc = unsafe {
-            ffi::kvspaceResolveOffset(self.ptr, ckey.as_ptr(), 0, &mut off, err.as_mut_ptr(), 256)
+            ffi::kvspaceResolveOffset(self.ptr, ckey.as_ptr(), ptr::null(), &mut off)
         };
         if rc != KVSPACE_OK {
             return None;
@@ -306,80 +206,64 @@ impl KVSpace {
         }
         let ckey = CString::new(key).map_err(|e| e.to_string())?;
         let mut off: u64 = 0;
-        let mut err = [0 as c_char; 256];
         let rc = unsafe {
             ffi::kvspaceRealloc(
                 self.ptr,
                 ckey.as_ptr(),
+                ptr::null(),
                 body_len as u64,
                 attr_len as u64,
                 &mut off,
-                err.as_mut_ptr(),
-                256,
             )
         };
         if rc != KVSPACE_OK {
-            return Err(err_str(&err));
+            return Err(std::io::Error::from_raw_os_error(-rc).to_string());
         }
         let base = self.base().ok_or("no in-process value region")?;
         unsafe {
             let dst = base.add(off as usize);
-            if body_len > 0 {
-                std::ptr::copy_nonoverlapping(wire[16..].as_ptr(), dst.add(16), body_len);
-            }
-            if attr_len > 0 {
-                std::ptr::copy_nonoverlapping(
-                    wire[16 + body_len..].as_ptr(),
-                    dst.add(16 + body_len),
-                    attr_len,
-                );
-            }
+            ptr::copy_nonoverlapping(wire[16..].as_ptr(), dst.add(16), body_len + attr_len);
         }
         Ok(())
     }
 
     pub fn delete(&self, key: &str) -> Result<(), String> {
         let ckey = CString::new(key).map_err(|e| e.to_string())?;
-        let mut err = [0 as c_char; 256];
-        let rc = unsafe { ffi::kvspaceFree(self.ptr, ckey.as_ptr(), err.as_mut_ptr(), 256) };
+        let rc = unsafe { ffi::kvspaceFree(self.ptr, ckey.as_ptr(), ptr::null()) };
         if rc == KVSPACE_OK || rc == KVSPACE_MISSING {
             Ok(())
         } else {
-            Err(err_str(&err))
+            Err(std::io::Error::from_raw_os_error(-rc).to_string())
         }
     }
 
     pub fn deltree(&self, prefix: &str) -> Result<(), String> {
         let cp = CString::new(prefix).map_err(|e| e.to_string())?;
-        let mut err = [0 as c_char; 256];
-        let rc = unsafe { ffi::kvspaceDeltree(self.ptr, cp.as_ptr(), err.as_mut_ptr(), 256) };
-        if rc == KVSPACE_OK { Ok(()) } else { Err(err_str(&err)) }
+        let rc = unsafe { ffi::kvspaceDeltree(self.ptr, cp.as_ptr()) };
+        if rc == KVSPACE_OK { Ok(()) } else { Err(std::io::Error::from_raw_os_error(-rc).to_string()) }
     }
 
     pub fn cp(&self, src: &str, dst: &str) -> Result<(), String> {
         let (s, d) = (CString::new(src).unwrap(), CString::new(dst).unwrap());
-        let mut err = [0 as c_char; 256];
         let rc = unsafe {
-            ffi::kvspaceCp(self.ptr, s.as_ptr(), d.as_ptr(), err.as_mut_ptr(), 256)
+            ffi::kvspaceCp(self.ptr, s.as_ptr(), d.as_ptr())
         };
-        if rc == KVSPACE_OK { Ok(()) } else { Err(err_str(&err)) }
+        if rc == KVSPACE_OK { Ok(()) } else { Err(std::io::Error::from_raw_os_error(-rc).to_string()) }
     }
 
     pub fn cpdir(&self, src: &str, dst: &str) -> Result<(), String> {
         let (s, d) = (CString::new(src).unwrap(), CString::new(dst).unwrap());
-        let mut err = [0 as c_char; 256];
         let rc = unsafe {
-            ffi::kvspaceCpdir(self.ptr, s.as_ptr(), d.as_ptr(), err.as_mut_ptr(), 256)
+            ffi::kvspaceCpdir(self.ptr, s.as_ptr(), d.as_ptr())
         };
-        if rc == KVSPACE_OK { Ok(()) } else { Err(err_str(&err)) }
+        if rc == KVSPACE_OK { Ok(()) } else { Err(std::io::Error::from_raw_os_error(-rc).to_string()) }
     }
 
     pub fn mkindex(&self, path: &str, capacity: u32) -> Result<(), String> {
         let _ = capacity;
         let cp = CString::new(path).map_err(|e| e.to_string())?;
-        let mut err = [0 as c_char; 256];
-        let rc = unsafe { ffi::kvspaceMkindex(self.ptr, cp.as_ptr(), err.as_mut_ptr(), 256) };
-        if rc == KVSPACE_OK { Ok(()) } else { Err(err_str(&err)) }
+        let rc = unsafe { ffi::kvspaceMkindex(self.ptr, cp.as_ptr()) };
+        if rc == KVSPACE_OK { Ok(()) } else { Err(std::io::Error::from_raw_os_error(-rc).to_string()) }
     }
 
     pub fn list(&self, prefix: &str) -> Vec<String> {
@@ -389,9 +273,8 @@ impl KVSpace {
         };
         let mut n: i64 = 0;
         let mut m: u32 = 0;
-        let mut err = [0 as c_char; 256];
         let rc = unsafe {
-            ffi::kvspaceListlen(self.ptr, cp.as_ptr(), &mut n, &mut m, err.as_mut_ptr(), 256)
+            ffi::kvspaceListlen(self.ptr, cp.as_ptr(), &mut n, &mut m)
         };
         if rc != KVSPACE_OK || n <= 0 {
             return vec![];
@@ -411,8 +294,6 @@ impl KVSpace {
                 &mut len,
                 &mut count,
                 &mut gen,
-                err.as_mut_ptr(),
-                256,
             )
         };
         if rc != KVSPACE_OK {
@@ -424,16 +305,6 @@ impl KVSpace {
             .map(|s| String::from_utf8_lossy(s).into_owned())
             .collect()
     }
-}
-
-fn err_str(err: &[c_char; 256]) -> String {
-    let bytes: Vec<u8> = err
-        .iter()
-        .take_while(|c| **c != 0)
-        .map(|c| *c as u8)
-        .collect();
-    let s = String::from_utf8_lossy(&bytes).into_owned();
-    if s.is_empty() { "kvspace: operation failed".into() } else { s }
 }
 
 impl Drop for KVSpace {

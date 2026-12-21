@@ -1,65 +1,54 @@
-use std::path::{Path, PathBuf};
+mod support;
+
+use kvlanglayout::Kv;
+use std::collections::BTreeMap;
 use std::process::Command;
+use support::TempDirectory;
 
-fn seed_builtins(dsn: &str) {
-    let mut kv = kvlanglayout::Kv::conn(dsn);
-    kvlanglayout::init_dirs(&mut kv).unwrap();
-    for op in ["println", "print", "cerr"] {
-        kvlanglayout::kvkind::new_defrwir(&mut kv, &format!("/lib/{op}"), 1, 0, true)
-            .unwrap();
-    }
+fn layout_in_process(run: usize) -> BTreeMap<String, Vec<u8>> {
+    let directory = TempDirectory::new(&format!("layout_determinism_{run}"));
+    let source = directory.join("input.kv");
+    std::fs::write(&source, "rwfunc probe(int64 #x) -> (*int64 #y) {\n    x + 1 -> z:int64\n    vendor/_future(z) -> *y\n}\n").unwrap();
+    let status = Command::new(env!("CARGO_BIN_EXE_kvlanglayout"))
+        .arg(source)
+        .arg(directory.dsn())
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let mut library = Kv::conn(&directory.dsn());
+    let prefix = "/lib/probe/.text/";
+    let slots: BTreeMap<_, _> = library.list(prefix, false, false).into_iter()
+        .filter(|name| name.starts_with('['))
+        .map(|name| {
+            let value = library.get_one(&format!("{prefix}{name}"));
+            (name, value)
+        }).collect();
+    assert!(slots.contains_key("[2,0]"));
+    slots
 }
 
-fn tree(dir: &Path) -> Vec<(String, Vec<u8>)> {
-    fn walk(base: &Path, cur: &Path, out: &mut Vec<(String, Vec<u8>)>) {
-        let mut ents: Vec<_> = std::fs::read_dir(cur)
-            .unwrap()
-            .map(|e| e.unwrap())
-            .collect();
-        ents.sort_by_key(|e| e.file_name());
-        for e in ents {
-            let p = e.path();
-            if p.file_name().is_some_and(|n| n == "‥ctime") {
-                continue;
-            }
-            if p.is_dir() {
-                walk(base, &p, out);
-            } else {
-                out.push((
-                    p.strip_prefix(base).unwrap().to_string_lossy().into_owned(),
-                    std::fs::read(&p).unwrap(),
-                ));
-            }
-        }
-    }
-    let mut out = Vec::new();
-    walk(dir, dir, &mut out);
-    out
-}
-
-#[ignore = "待改用 kvspace API 遍历 KV 空间：shm 下 KV 树不在文件系统布局里"]
 #[test]
 fn layout_is_deterministic_across_processes() {
-    let bin = env!("CARGO_BIN_EXE_kvlanglayout");
-    let src =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../benchmark/cases/nqueens/nqueens.kv");
-    let pid = std::process::id();
-    let mut first: Option<Vec<(String, Vec<u8>)>> = None;
-    for run in 0..16 {
-        let db = PathBuf::from(format!("/tmp/kvlanglayout_det_{pid}_{run}"));
-        let _ = std::fs::remove_dir_all(&db);
-        seed_builtins(&format!("shm://{}", db.display()));
-        let out = Command::new(bin)
-            .arg(&src)
-            .arg(format!("shm://{}", db.display()))
-            .output()
-            .expect("run kvlanglayout");
-        assert!(out.status.success(), "layout failed: {:?}", out);
-        let t = tree(&db.join("lib"));
-        let _ = std::fs::remove_dir_all(&db);
-        match &first {
-            None => first = Some(t),
-            Some(f) => assert_eq!(f, &t, "第 {run} 次 layout 与第 0 次不一致"),
-        }
+    let expected = layout_in_process(0);
+    for run in 1..16 {
+        assert_eq!(layout_in_process(run), expected);
     }
+}
+
+#[test]
+fn command_reports_only_initializers_from_this_source() {
+    let directory = TempDirectory::new("layout_initializers");
+    let source = directory.join("input.kv");
+    let run = |code: &str| {
+        std::fs::write(&source, code).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_kvlanglayout"))
+            .arg(&source)
+            .arg(directory.dsn())
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        String::from_utf8(output.stdout).unwrap()
+    };
+    assert_eq!(run("lib a {\nx:int64 = 1\n}\ny:int64 = 2\n"), "ENTRY=a/init\ninit\n");
+    assert_eq!(run("lib a {\nrwfunc foo() -> () {\nreturn\n}\n}\n"), "ENTRY=\n");
 }

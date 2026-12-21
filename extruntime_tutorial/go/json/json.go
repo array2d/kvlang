@@ -1,5 +1,5 @@
-// Package json 是 rwirext 扩展运行时（json.to/json.from）。经 C runtime 的
-// rwirext_* ABI 取指令语义，经 kvspace 正典 ABI 读写 KV（扩展宿主自连，不经 runtime）。
+// Package json 是 rwkernelext 扩展运行时（json.to/json.from）。经 C runtime 的
+// rwkernelext_* ABI 取指令语义，经 kvspace 正典 ABI 读写 KV（扩展宿主自连，不经 runtime）。
 package json
 
 /*
@@ -45,7 +45,7 @@ func gostr(s *C.char) string {
 	if s == nil {
 		return ""
 	}
-	defer C.free(unsafe.Pointer(s)) // rwirext ABI 产出为 malloc，须 free
+	defer C.free(unsafe.Pointer(s)) // rwkernelext ABI 产出为 malloc，须 free
 	return C.GoString(s)
 }
 
@@ -98,7 +98,7 @@ func headOf(data []byte) (C.kvspaceHead_t, bool) {
 		}
 		h.langtype[n] = 0
 		h.langtype_len = C.int32_t(n)
-		if !strings.Contains(lt, sep) && strings.HasPrefix(lt, "[") {
+		if strings.HasPrefix(lt, "[") {
 			if closeIdx := strings.IndexByte(lt, ']'); closeIdx > 1 {
 				parts := strings.Split(lt[1:closeIdx], ",")
 				ndim := 0
@@ -121,12 +121,9 @@ func headOf(data []byte) (C.kvspaceHead_t, bool) {
 // langtypeOf：head 的完整 kindexpr 串（含 [dims] 前缀）。
 func langtypeOf(h *C.kvspaceHead_t) string { return C.GoString(&h.langtype[0]) }
 
-// baseKind：剥去 [dims] 形状前缀后的种类名。`·` 分隔的 map langtype 原样返回（键侧方括号是
+// baseKind：剥去 [dims] 形状前缀后的种类名。单引号标记的 map langtype 原样返回（键侧方括号是
 // 键类型，不是形状，见 spec map容器）。
 func baseKind(lt string) string {
-	if strings.Contains(lt, sep) {
-		return lt
-	}
 	if strings.HasPrefix(lt, "[") {
 		if i := strings.IndexByte(lt, ']'); i >= 0 {
 			return lt[i+1:]
@@ -135,10 +132,10 @@ func baseKind(lt string) string {
 	return lt
 }
 
-// isMapLangtype：值容器判定 —— 裸种类名 stringkeymap，或完整 map langtype（含 ·）。
+// isMapLangtype：值容器判定 —— 裸种类名 stringkeymap，或完整 map langtype。
 func isMapLangtype(lt string) bool {
 	k := baseKind(lt)
-	return k == kindMap || strings.Contains(k, sep)
+	return k == kindMap || strings.HasPrefix(k, "'")
 }
 
 // getXValue：借用读。resolve=1 穿透 link（handoff 队列经 Ptr 统一到首个 op，须穿透）。
@@ -298,31 +295,31 @@ func mkindex(c unsafe.Pointer, path string) {
 func resolveRead(c unsafe.Pointer, pc string, idx int) string {
 	cp := cstr(pc)
 	defer C.free(unsafe.Pointer(cp))
-	return gostr(C.kvlangRwirextResolveRead(c, cp, C.int(idx)))
+	return gostr(C.kvlangRwkernelextResolveRead(c, cp, C.int(idx)))
 }
 
 func resolveReadPath(c unsafe.Pointer, pc string, idx int) string {
 	cp := cstr(pc)
 	defer C.free(unsafe.Pointer(cp))
-	return gostr(C.kvlangRwirextResolveReadPath(c, cp, C.int(idx)))
+	return gostr(C.kvlangRwkernelextResolveReadPath(c, cp, C.int(idx)))
 }
 
 func resolveWrite(c unsafe.Pointer, pc string, idx int) string {
 	cp := cstr(pc)
 	defer C.free(unsafe.Pointer(cp))
-	return gostr(C.kvlangRwirextResolveWrite(c, cp, C.int(idx)))
+	return gostr(C.kvlangRwkernelextResolveWrite(c, cp, C.int(idx)))
 }
 
 func nextPC(pc string) string {
 	cp := cstr(pc)
 	defer C.free(unsafe.Pointer(cp))
-	return gostr(C.kvlangRwirextNextPc(cp))
+	return gostr(C.kvlangRwkernelextNextPc(cp))
 }
 
 func params(c unsafe.Pointer, pc string) []string {
 	cp := cstr(pc)
 	defer C.free(unsafe.Pointer(cp))
-	return strings.Split(gostr(C.kvlangRwirextParams(c, cp)), "\n")
+	return strings.Split(gostr(C.kvlangRwkernelextParams(c, cp)), "\n")
 }
 
 // ── XValue 编解码（走权威 codec：DecodeHead 读头 + XvalueEncode/NewChar 编码）──
@@ -373,7 +370,7 @@ func encodeXValue(kind string, raw []byte, dims []int32) []byte {
 		rc = C.kvlangXvalueHeadNewNone(&out, &ol)
 	} else if kind == "char" || strings.HasPrefix(kind, "char/") {
 		rc = C.kvlangXvalueHeadNewSlack((*C.uint8_t)(buf), C.uint64_t(len(raw)), C.uint64_t(len(raw)), clt, &out, &ol)
-	} else if len(dims) > 0 && kind != kindMap && !strings.Contains(kind, sep) && !strings.HasPrefix(kind, "/") {
+	} else if len(dims) > 0 && kind != kindMap && !strings.HasPrefix(kind, "'") && !strings.HasPrefix(kind, "/") {
 		udims := make([]C.uint64_t, len(dims))
 		for i, d := range dims {
 			udims[i] = C.uint64_t(d)
@@ -573,16 +570,14 @@ func u64bits(f float64) []byte {
 }
 
 // ── KV 子树 ↔ JSON ─────────────────────────────────────────────────
-// 容器值落裸 base（p，body 空）；成员落 p·<key>（· 成员目录）；memindex p· 由后端按成员自动维护
+// 容器值落裸 base（p，body 空）；成员落 p/<key>（/ 成员目录）；memindex p/ 由后端按成员自动维护
 // （nv= 值容器写入时建，成员写入时增删），扩展不手写索引。
 // 容器判定与对象/数组分派只看容器值 head：map langtype（或裸种类名 stringkeymap）即容器；
 // 成员名全为坐标段 `[i]` → JSON 数组，否则命名字典 → JSON 对象；空容器按 dims（数组 dims=[n]、
 // 对象无 dims）分派，使空对象 {} 与空数组 [] 往返不混。
 
 var (
-	sep         string
 	runtimeSep  string
-	dirSuf      string
 	kindMap     string
 	kindInt64   string
 	kindFloat64 string
@@ -590,17 +585,15 @@ var (
 )
 
 func init() {
-	sep = cconst("KVSPACE_MEMBER_SEP")
 	runtimeSep = cconst("KVLANG_RUNTIME_MEMBER_SEP")
-	dirSuf = cconst("KVSPACE_DIR_INDEX_SUF")
 	kindMap = cconst("KVLANG_KIND_MAP")
 	kindInt64 = cconst("KVLANG_KIND_INT64")
 	kindFloat64 = cconst("KVLANG_KIND_FLOAT64")
 	kindBool = cconst("KVLANG_KIND_BOOL")
 
-	myrwircaps = []op{
-		{"json" + sep + "_to", []string{"*"}, []string{"*"}},
-		{"json" + sep + "_from", []string{""}, []string{"*"}},
+	myrwkernelcaps = []op{
+		{"json/_to", []string{"*"}, []string{"*"}},
+		{"json/_from", []string{""}, []string{"*"}},
 	}
 }
 
@@ -625,7 +618,7 @@ func cconst(name string) string {
 }
 
 // validateKey：JSON 对象 key 不能含影响 kvspace 存储分隔的字符（spec 成员名字符约束）。
-// 空串、/ · [ ] \n \r \0 U+2025 U+2026 及 ASCII 控制字符一律拒绝（不静默丢键、不转义）。
+// 空串、/ [ ] \n \r \0 U+2025 U+2026 及 ASCII 控制字符一律拒绝（不静默丢键、不转义）。
 // '.' 已释放给小数 key，可作成员名。
 func validateKey(k string) error {
 	if k == "" {
@@ -633,7 +626,7 @@ func validateKey(k string) error {
 	}
 	for _, r := range k {
 		if r == '[' || r == ']' || r == '\r' || r == 0 || r < 0x20 || r == 0x2025 || r == 0x2026 ||
-			strings.ContainsRune(sep+dirSuf, r) {
+			r == '/' {
 			return fmt.Errorf("json: forbidden char %q in key %q", r, k)
 		}
 	}
@@ -692,7 +685,7 @@ func writeObj(c unsafe.Pointer, path string, m map[string]any) error {
 	sort.Strings(keys)
 	writeContainer(c, path, nil)
 	for _, k := range keys {
-		if err := writeValue(c, path+sep+k, m[k]); err != nil {
+		if err := writeValue(c, path+"/"+k, m[k]); err != nil {
 			return err
 		}
 	}
@@ -702,7 +695,7 @@ func writeObj(c unsafe.Pointer, path string, m map[string]any) error {
 func writeArr(c unsafe.Pointer, path string, arr []interface{}) error {
 	writeContainer(c, path, []int32{int32(len(arr))})
 	for i, v := range arr {
-		if err := writeValue(c, path+sep+fmt.Sprintf("[%d]", i), v); err != nil {
+		if err := writeValue(c, path+"/"+fmt.Sprintf("[%d]", i), v); err != nil {
 			return err
 		}
 	}
@@ -716,12 +709,9 @@ func hasPrefixChildren(c unsafe.Pointer, prefix string) bool {
 	return C.kvspaceListLen(c, cp, 0, 0, &count) == 0 && count > 0
 }
 
-// isContainer reports whether path holds a map container marker or has p· members.
 func isContainer(c unsafe.Pointer, path string) bool {
-	if h, ok := headAt(c, path); ok && h.ref == 0 && isMapLangtype(langtypeOf(&h)) {
-		return true
-	}
-	return hasPrefixChildren(c, path+sep)
+	h, ok := headAt(c, path)
+	return ok && h.ref == 0 && isMapLangtype(langtypeOf(&h))
 }
 
 // isDir reports whether path/ has hierarchical children.
@@ -745,23 +735,23 @@ func readValue(c unsafe.Pointer, path string) interface{} {
 	return xvalueToJSONValue(kind, raw, arrLen)
 }
 
-// readDir：/ 目录树 → JSON object；子名带尾 /（子目录）或 ·（成员目录）先 strip。
+// readDir：/ 目录树 → JSON object；子名带尾 /先 strip。
 func readDir(c unsafe.Pointer, path string) map[string]any {
 	m := map[string]any{}
 	for _, name := range list(c, dirPrefix(path), 0) {
-		key := strings.TrimSuffix(strings.TrimSuffix(name, dirSuf), sep)
+		key := strings.TrimSuffix(name, "/")
 		m[key] = readValue(c, childPath(path, key))
 	}
 	return m
 }
 
-// memberNames：p· 的成员名。尾 `·` 项是成员的 memindex 目录（fs 后端按原始目录项列出），
-// 成员名本身禁 `·`（spec 成员名字符约束），故剥尾 `·` 并按名字去重。
+// memberNames：p/ 的成员名。尾 `/` 项是成员的 memindex 目录（fs 后端按原始目录项列出），
+// 成员名本身禁 `/`（spec 成员名字符约束），故剥尾 `/` 并按名字去重。
 func memberNames(c unsafe.Pointer, prefix string) []string {
 	var names []string
 	seen := map[string]bool{}
 	for _, n := range list(c, prefix, 0) {
-		n = strings.TrimSuffix(n, sep)
+		n = strings.TrimSuffix(n, "/")
 		if n == "" || seen[n] {
 			continue
 		}
@@ -771,12 +761,12 @@ func memberNames(c unsafe.Pointer, prefix string) []string {
 	return names
 }
 
-// readContainer：p· 成员枚举 → 数组或对象。
+// readContainer：p/ 成员枚举 → 数组或对象。
 func readContainer(c unsafe.Pointer, path string) interface{} {
-	names := memberNames(c, path+sep)
+	names := memberNames(c, path+"/")
 	if len(names) == 0 {
-		if h, ok := headAt(c, path); ok && (h.ndim >= 1 || strings.HasPrefix(langtypeOf(&h), "[int64]"+sep)) {
-			return []interface{}{} // Array container marker (dims=[n] or [int64]·).
+		if h, ok := headAt(c, path); ok && (h.ndim >= 1 || strings.HasPrefix(langtypeOf(&h), "'[int64]'")) {
+			return []interface{}{} // Array container marker (dims=[n] or [int64]/).
 		}
 		return map[string]any{}
 	}
@@ -796,7 +786,7 @@ func readContainer(c unsafe.Pointer, path string) interface{} {
 func readObj(c unsafe.Pointer, path string, names []string) map[string]any {
 	m := map[string]any{}
 	for _, name := range names {
-		m[name] = readValue(c, path+sep+name)
+		m[name] = readValue(c, path+"/"+name)
 	}
 	return m
 }
@@ -811,23 +801,23 @@ func readArr(c unsafe.Pointer, path string, names []string) []interface{} {
 	sort.Ints(idxs)
 	arr := make([]interface{}, len(idxs))
 	for i, idx := range idxs {
-		arr[i] = readValue(c, path+sep+fmt.Sprintf("[%d]", idx))
+		arr[i] = readValue(c, path+"/"+fmt.Sprintf("[%d]", idx))
 	}
 	return arr
 }
 
 func dirPrefix(path string) string {
 	if path == "" || path == "/" {
-		return dirSuf
+		return "/"
 	}
-	return path + dirSuf
+	return path + "/"
 }
 
 func childPath(path, name string) string {
 	if path == "" || path == "/" {
-		return dirSuf + name
+		return "/" + name
 	}
-	return path + dirSuf + name
+	return path + "/" + name
 }
 
 // ptrTarget：路径上是 Ptr（ref=1）时取其 body（目标 key），否则原样返回。
@@ -846,7 +836,7 @@ func ptrTarget(c unsafe.Pointer, path string) string {
 
 // rootOf resolves read arg idx to a traversable absolute path (literal/Ptr target or frame slot).
 func rootOf(c unsafe.Pointer, pc string, name string, idx int) string {
-	if strings.HasPrefix(name, "/") && !strings.Contains(name, sep+"*") {
+	if strings.HasPrefix(name, "/") && !strings.Contains(name, "/{") {
 		return ptrTarget(c, name)
 	}
 	if p := resolveRead(c, pc, idx); strings.HasPrefix(p, "/") {
@@ -879,7 +869,7 @@ func fromJSON(data []byte) (interface{}, error) {
 	return v, nil
 }
 
-// ── rwir handoff ───────────────────────────────────────────────────
+// ── rwkernel handoff ───────────────────────────────────────────────────
 
 type op struct {
 	name string
@@ -887,7 +877,7 @@ type op struct {
 	wp   []string
 }
 
-var myrwircaps []op
+var myrwkernelcaps []op
 
 func cstrSlice(ss []string) (**C.char, []*C.char) {
 	if len(ss) == 0 {
@@ -901,11 +891,11 @@ func cstrSlice(ss []string) (**C.char, []*C.char) {
 }
 
 func register(c unsafe.Pointer) {
-	for _, o := range myrwircaps {
+	for _, o := range myrwkernelcaps {
 		co := cstr(o.name)
 		rp, ra := cstrSlice(o.rp)
 		wp, wa := cstrSlice(o.wp)
-		C.kvlangDefRwir(c, co, rp, C.int32_t(len(o.rp)), wp, C.int32_t(len(o.wp)))
+		C.kvlangDefRwkernel(c, co, rp, C.int32_t(len(o.rp)), wp, C.int32_t(len(o.wp)))
 		C.free(unsafe.Pointer(co))
 		for _, p := range ra {
 			C.free(unsafe.Pointer(p))
@@ -933,7 +923,7 @@ func fail(c unsafe.Pointer, vid string, msg string) {
 func doFrom(c unsafe.Pointer, pc string, writeNames []string, vid string) {
 	src := resolveRead(c, pc, 0)
 	root := writeNames[0]
-	if !strings.HasPrefix(root, "/") || strings.Contains(root, sep+"*") {
+	if !strings.HasPrefix(root, "/") || strings.Contains(root, "/{") {
 		root = resolveWrite(c, pc, 0)
 	}
 	v, err := fromJSON([]byte(src))
@@ -946,9 +936,9 @@ func doFrom(c unsafe.Pointer, pc string, writeNames []string, vid string) {
 	}
 }
 
-// specOf：opcode → 本扩展的 op 签名（非本扩展的 rwir 返回 false）。
+// specOf：opcode → 本扩展的 op 签名（非本扩展的 rwkernel 返回 false）。
 func specOf(name string) (op, bool) {
-	for _, o := range myrwircaps {
+	for _, o := range myrwkernelcaps {
 		if o.name == name {
 			return o, true
 		}
@@ -957,11 +947,11 @@ func specOf(name string) (op, bool) {
 }
 
 // serveOp：认领 handoff 条目（/lib/<op>/vids/<vid>，值为 pc），执行后推进 vthread PC 并删除该
-// 条目（runtime 端 watch 该键直至变 None）。各 rwir 的 vids 队列被 Ptr 统一到最早注册者，故按
+// 条目（runtime 端 watch 该键直至变 None）。各 rwkernel 的 vids 队列被 Ptr 统一到最早注册者，故按
 // params 首行的 opcode 分派——他 runtime 的条目一律不认领、不删除。
 func serveOp(c unsafe.Pointer) {
 	claimed := map[string]bool{}
-	for _, o := range myrwircaps {
+	for _, o := range myrwkernelcaps {
 		for _, vid := range list(c, "/lib/"+o.name+"/vids/", 1) {
 			if claimed[vid] {
 				continue
@@ -978,7 +968,7 @@ func serveOp(c unsafe.Pointer) {
 				continue
 			}
 			key := "/lib/" + spec.name + "/vids/" + vid
-			if spec.name == "json"+sep+"to" {
+			if spec.name == "json/_to" {
 				doTo(c, pc, ps[1:1+nr])
 			} else {
 				doFrom(c, pc, ps[1+nr:1+nr+nw], vid)

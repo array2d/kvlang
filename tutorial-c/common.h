@@ -73,7 +73,7 @@ static inline int kv_write(void *h, const char *key, const uint8_t *body,
     const uint16_t lt_len = langtype && langtype[0] ? (uint16_t)strlen(langtype) : 0;
     const uint64_t attr_len = lt_len ? 3u + lt_len : 0u;
     uint64_t offset = 0;
-    if (kvspaceRealloc(h, key, body_len, attr_len, &offset) != KVSPACE_OK)
+    if (kvspaceRealloc(h, key, NULL, body_len, attr_len, &offset) != KVSPACE_OK)
         return -1;
     uint8_t *base = kv_base(h);
     if (!base)
@@ -108,7 +108,7 @@ static inline int kv_set_raw(void *h, const char *key, const uint8_t *raw,
 }
 
 static inline void kv_del(void *h, const char *key) {
-    (void)kvspaceFree(h, key);
+    (void)kvspaceFree(h, key, NULL);
 }
 
 static inline void kv_mkindex(void *h, const char *prefix) {

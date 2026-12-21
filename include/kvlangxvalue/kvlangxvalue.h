@@ -130,9 +130,9 @@ const char *kvlangXvalueTextFailureText(kvlangXvalueTextFailure failure);
 #define KVLANG_KIND_CHAR_UTF8  "char/utf8"
 #define KVLANG_KIND_CHAR_ASCII "char/ascii"
 #define KVLANG_KIND_MAP        "stringkeymap"
-#define KVLANG_KIND_RWIR       "rwir"
+#define KVLANG_KIND_RWKERNEL   "rwkernel"
 #define KVLANG_KIND_RWFUNC     "rwfunc"
-#define KVLANG_KIND_DEF_RWIR   "def rwir"
+#define KVLANG_KIND_DEF_RWKERNEL "def rwkernel"
 #define KVLANG_KIND_SCOPE      "scope"
 #define KVLANG_KIND_TIME       "time"
 #define KVLANG_KIND_DURATION   "duration"
@@ -155,9 +155,9 @@ const char *kvlangXvalueTextFailureText(kvlangXvalueTextFailure failure);
     X(KVLANG_KIND_CHAR_UTF8) \
     X(KVLANG_KIND_CHAR_ASCII) \
     X(KVLANG_KIND_MAP) \
-    X(KVLANG_KIND_RWIR) \
+    X(KVLANG_KIND_RWKERNEL) \
     X(KVLANG_KIND_RWFUNC) \
-    X(KVLANG_KIND_DEF_RWIR) \
+    X(KVLANG_KIND_DEF_RWKERNEL) \
     X(KVLANG_KIND_SCOPE) \
     X(KVLANG_KIND_TIME) \
     X(KVLANG_KIND_DURATION) \
@@ -1005,7 +1005,7 @@ uint8_t *kvlangxvalueNew(void *handle, const char *key, uint64_t body_len,
     if (!handle || !key)
         return NULL;
     uint64_t offset = 0;
-    const int status = kvspaceRealloc(handle, key, body_len, attr_len, &offset);
+    const int status = kvspaceRealloc(handle, key, NULL, body_len, attr_len, &offset);
     if (status != KVSPACE_OK)
         return NULL;
     uint8_t *base = kvspaceXvalueInProcessAddress(handle);

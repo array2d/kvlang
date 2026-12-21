@@ -93,14 +93,6 @@ static ENTRIES: &[Entry] = &[
         unary: false,
     },
     Entry {
-        word: "dot",
-        glyphs: &["·"],
-        precedence: 0,
-        arith: false,
-        cmp: false,
-        unary: false,
-    },
-    Entry {
         word: "colon",
         glyphs: &[":"],
         precedence: 0,
@@ -296,15 +288,6 @@ pub fn lookup(glyph: &str) -> Entry {
     Entry::default()
 }
 
-pub fn by_word(word: &str) -> Entry {
-    for e in ENTRIES {
-        if e.word == word {
-            return *e;
-        }
-    }
-    Entry::default()
-}
-
 fn is_ascii(s: &str) -> bool {
     s.bytes().all(|b| b < 128)
 }
@@ -346,10 +329,9 @@ pub fn unicode_ops() -> &'static [String] {
     })
 }
 
-pub fn semantic_rwir_name(op: &str) -> String {
+pub fn semantic_rwkernel_name(op: &str) -> String {
     match op {
         "=" => "copy".to_string(),
-        "br" => "branch".to_string(),
         glyph => {
             let word = lookup(glyph).word;
             if word.is_empty() {
@@ -361,20 +343,20 @@ pub fn semantic_rwir_name(op: &str) -> String {
     }
 }
 
-pub fn rwir_instruction_basename(name: &str) -> &str {
-    name.rsplit(['·', '/']).next().unwrap()
+pub fn rwkernel_instruction_basename(name: &str) -> &str {
+    name.rsplit('/').next().unwrap()
 }
 
-pub fn rwir_instruction_has_prefix(name: &str) -> bool {
-    rwir_instruction_basename(name).starts_with('_')
+pub fn rwkernel_instruction_has_prefix(name: &str) -> bool {
+    rwkernel_instruction_basename(name).starts_with('_')
 }
 
-pub fn rwir_instruction_prefixed_name(name: &str) -> String {
-    let basename = rwir_instruction_basename(name);
+pub fn rwkernel_instruction_prefixed_name(name: &str) -> String {
+    let basename = rwkernel_instruction_basename(name);
     format!("{}_{}", &name[..name.len() - basename.len()], basename)
 }
 
-pub fn rwir_instruction_unprefixed_name(name: &str) -> Option<String> {
-    let basename = rwir_instruction_basename(name);
+pub fn rwkernel_instruction_unprefixed_name(name: &str) -> Option<String> {
+    let basename = rwkernel_instruction_basename(name);
     Some(format!("{}{}", &name[..name.len() - basename.len()], basename.strip_prefix('_')?))
 }

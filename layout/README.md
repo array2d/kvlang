@@ -1,6 +1,8 @@
 # layout
 
-把 kvlang 源码布局到 kvspace。**输入**：一个 `.kv` 文件；**输出**：`/lib` 下可直接执行的明文指令树。
+`layout(source) → (inplace library′, initializers)`
+
+每个键只在签名的一侧出现。layout 按源码原地更新 KVSpace 的 `/lib`，返回本次产生的初始化函数名。
 
 ## 用户的话（本目录的第一原则）
 
@@ -26,35 +28,33 @@
   空类型本身是合法的「缺席」——用它当哨兵就是「哨兵越出数据域」。
 - **不写注释解释烂代码**，而是把烂代码改成不需要解释。
 
-## 边界：layout 生成 rwir，永远不参与 binrwir
+## layout 与 v9 的边界
 
-**layout 生成的是 rwir**——kvlang 的通用明文指令，带 `langtype`（含并集 `T1|T2`、指针
-`*T`、容器 `[n]T` / `[]T` / `'K'T`）。它的产物就是 kvspace `/lib` 下的明文指令树，
-到此为止。
+`rwfunc foo` 在 kvlang 层有函数体。`rwkernel _foo` 只能声明签名，调用点可以直接写 `_foo(...)`。
+layout 按名称末段的前缀判断调用类别，无需运行时清单。显式声明可以提供类型和 `inplace` 约束。
 
-**v9 负责把 rwir 生成 binrwir**：把明文编译成 `/lib/<pkg>·<func>.bin` 的 8 字节格序列。
-**binrwir 没有类型**：一格 8 字节全是 byte，操作数字是 `*byte`（64 位地址字节），
-类型在 v9 编译时已被消化干净。
+- `foo()` 写入 `rwfunc` 槽，目标为 `/lib/foo`。
+- `math/_foo()` 写入 `rwkernel` 槽，目标为 `math/_foo`。是否有实现由执行方判定。
+- 算术、赋值和控制流也使用同一套名称，如 `_add`、`_copy`、`_branch` 和 `_return`。前缀规则只作用于指令名。
 
-```
-layout →（明文 rwir）→ v9 →（binrwir .bin）→ runtime
-```
+`rwfunc` 的函数目录以 `/lib/a/foo/` 为例。`.text/[0,0]` 存读参数量、写参数量和变参标记。
+从 `.text/[1,0]` 起，每行的第 0 列存指令，负列存读槽，正列存写槽。
+`.param/[0,-1]` 和 `.param/[0,1]` 分别定义首个读参和写参的类型，写参可带 `inplace`。
+`.src` 保存源码副本。删除函数子树会同时清除这三部分。
+运行时帧中的 `[0,±i]` 仍绑定本次调用的实参。`rwkernel` 声明的参数仍在 `/lib/a/_foo/[0,±i]`。
 
-**layout 永远不参与 binrwir。** 判据是结构性的：layout 的构建输入里不得出现
-`runtimec/binrwir/` 的任何路径——源码 include、`include_str!`、构建脚本读取都不行。
-layout 一旦看见 binrwir，只会二选一：把 langtype 带进字节层（「binrwir 没有类型」失效），
-或把字节格式带进 layout（layout 变成半个编译器）。两种都不允许。
-
-规范文本见 `stdlib/kvlang/spec/04-layout语义/13-与binrwir的边界.kv`。
+v9 从 `.text/`、`.param/` 和被调用函数判断能否融合。成功时把 CPU 动态库字节写入
+`/rwkernel/<后端>/_foo`，原函数仍可解释执行。拒绝时报告阻断融合的槽位。
+编译器不读取源文件或 `.src`，layout 也不加载编译器和运行时。
 
 ## 为什么读的人不看 Rust 也不影响正确性
 
 因为**布局产物是可验证的**：
 
 ```bash
-./bin/kvlanglayout my.kv shm:///tmp/probe
-KVSPACE=shm:///tmp/probe ./bin/kvspace tree /lib/<function>   # 看指令槽
-./bin/kvlanglayout printlib my.kv /lib/<function>             # 反向重建源码 + 槽位注释
+store="shm://$(mktemp -d)/library"
+./bin/kvlanglayout my.kv "$store"
+./bin/kvlanglayout printlib my.kv /lib/a/foo "$store"
 ```
 
 `printlib` 会把产物重建成可读的 kvlang 源码并逐槽标注类型——**产物对不对，

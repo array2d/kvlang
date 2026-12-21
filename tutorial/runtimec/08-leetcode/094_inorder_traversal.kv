@@ -13,19 +13,19 @@ struct TNode {
 rwfunc inorder(**TNode #root) -> () {
 	// iterative stack simulation
 	si = 0
-	stack:[int64]·*TNode = {}
+	stack:'[int64]'*TNode = {}
 	cur = *root
 	while (cur != None || si > 0) {
 		while (cur != None) {
-			cur -> stack·*si
+			cur -> stack/{si}
 			si + 1 -> si
-			(*cur)·left -> cur
+			(*cur)/left -> cur
 		}
 		si - 1 -> si
-		stack·*si -> node
-		(*node)·val -> v
+		stack/{si} -> node
+		(*node)/val -> v
 		_println(v)
-		(*node)·right -> cur
+		(*node)/right -> cur
 	}
 }
 

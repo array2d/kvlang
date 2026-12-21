@@ -3,7 +3,7 @@
 
   这里只建模 P2a/P2b 与三条引理需要的部分：
   - kvspace 数据面 (Store)；
-  - 一条 BinRWIR 指令的读集、写集、inplace 标记与效果；
+  - 一条 BinIR 指令的读集、写集、inplace 标记与效果；
   - 指令边界上的执行、暂停/恢复、崩溃中断。
 
   线格式（head/body/attr 的字节布局）由 P1 负责，本模型把 Value 视为不透明字节串，

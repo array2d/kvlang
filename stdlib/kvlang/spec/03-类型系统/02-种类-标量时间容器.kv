@@ -47,7 +47,7 @@ kvlang 的数字种类**必须携带精确位宽**：
 | `char/utf8` | UTF-8 字节序列，1B×N，变宽、**禁索引**（仅存储与交换） |
 
 字符三种编码的判定为前缀相等：某种类是字符种类当且仅当它以 `char/` 起始。定宽编码（`utf32`、
-`ascii`）**必须**支持 O(1) 码点索引；变宽编码 `utf8` 的按码点索引操作（`string·char`、`s[i]` 等）**
+`ascii`）**必须**支持 O(1) 码点索引；变宽编码 `utf8` 的按码点索引操作（`string/char`、`s[i]` 等）**
 必须**报 TypeError。单个字符标注为 `char/<编码>`（标量），字符串标注为 `[]char/<编码>`（序列）；字符
 种类的值恒为一维序列。
 
@@ -55,17 +55,17 @@ kvlang 的数字种类**必须携带精确位宽**：
 
 | 名 | 性质 | 说明 |
 |----|------|------|
-| `stringkeymap` | 种类（kind） | map 容器，langtype 为 `key·value`（如 `[]char/utf8·int64`） |
+| `stringkeymap` | 种类（kind） | map 容器，langtype 为 `'key'value`（如 `'[]char/utf8'int64`） |
 | `struct` | 种类（kind） | 结构原型实例的种类（见 [[struct]]） |
 
-map/struct 的 base key 为空 body 的容器头，成员使用物理 `base·member` key；函数和 lib 使用目录子路径。容器物理结构见 [[map容器]]。
+map/struct 的 base key 为空 body 的容器头，成员使用物理 `base/member` key；函数和 lib 使用目录子路径。容器物理结构见 [[map容器]]。
 
 ### 时间种类
 
 | 种类 | 说明 |
 |------|------|
-| `time` | 时刻，由 `time·now()` 等产生 |
-| `time/duration` | 时长，由 `time/duration·*` 产生 |
+| `time` | 时刻，由 `time/now()` 等产生 |
+| `time/duration` | 时长，由 `time/duration/*` 产生 |
 
 `time`/`time/duration` 是不透明标量种类，其运算由 time 标准库提供，语义上不暴露内部结构；
 **物理布局为本卷规定的定长 8 字节有符号整数（纳秒，小端）**。

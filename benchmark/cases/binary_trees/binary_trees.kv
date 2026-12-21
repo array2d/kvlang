@@ -3,6 +3,14 @@
 // 再用遍历栈跟随指针逐结点计数。深度 depth 由 __SCALE__ 占位（勿改逻辑）
 // 期望输出（depth=6 时）:
 //   bintree: nodes = 127
+rwfunc expand_node(int64 #last_node, int64 #depth, int64 #top) -> (*int64 #left, *int64 #right, *int64 #child_depth, *int64 #right_slot, *int64 #next_top) {
+	last_node + 1 -> *left
+	last_node + 2 -> *right
+	depth - 1 -> *child_depth
+	top + 1 -> *right_slot
+	top + 2 -> *next_top
+}
+
 rwfunc test() -> () {
 	__SCALE__ -> depth:int64
 	L:'[int64]'int64 = {}
@@ -10,62 +18,58 @@ rwfunc test() -> () {
 	bid:'[int64]'int64 = {}
 	bdep:'[int64]'int64 = {}
 	0 -> nid:int64
-	t0:int64 = time·_now()
+	t0:int64 = time/_now()
 	nid + 1 -> nid:int64
 	nid -> root:int64
-	0 -> L·*root
-	0 -> R·*root
+	0 -> L/{root}
+	0 -> R/{root}
 	0 -> top:int64
-	root -> bid·*top
-	depth -> bdep·*top
+	root -> bid/{top}
+	depth -> bdep/{top}
 	top + 1 -> top:int64
 	while (top > 0) {
 		top - 1 -> top:int64
-		bid·*top -> cur:int64
-		bdep·*top -> d:int64
+		bid/{top} -> cur:int64
+		bdep/{top} -> d:int64
 		if (d > 0) {
-			nid + 1 -> nid:int64
-			nid -> lc:int64
-			nid + 1 -> nid:int64
-			nid -> rc:int64
-			lc -> L·*cur
-			rc -> R·*cur
-			0 -> L·*lc
-			0 -> R·*lc
-			0 -> L·*rc
-			0 -> R·*rc
-			d - 1 -> nd:int64
-			lc -> bid·*top
-			nd -> bdep·*top
-			top + 1 -> top:int64
-			rc -> bid·*top
-			nd -> bdep·*top
-			top + 1 -> top:int64
+			expand_node(nid, d, top) -> (lc:int64, rc:int64, nd:int64, right_slot:int64, next_top:int64)
+			rc -> nid
+			lc -> L/{cur}
+			rc -> R/{cur}
+			0 -> L/{lc}
+			0 -> R/{lc}
+			0 -> L/{rc}
+			0 -> R/{rc}
+			lc -> bid/{top}
+			nd -> bdep/{top}
+			rc -> bid/{right_slot}
+			nd -> bdep/{right_slot}
+			next_top -> top
 		}
 	}
 	0 -> count:int64
 	tid:'[int64]'int64 = {}
 	0 -> tp:int64
-	root -> tid·*tp
+	root -> tid/{tp}
 	tp + 1 -> tp:int64
 	while (tp > 0) {
 		tp - 1 -> tp:int64
-		tid·*tp -> cur:int64
+		tid/{tp} -> cur:int64
 		count + 1 -> count:int64
-		L·*cur -> lc:int64
-		R·*cur -> rc:int64
+		L/{cur} -> lc:int64
+		R/{cur} -> rc:int64
 		if (lc != 0) {
-			lc -> tid·*tp
+			lc -> tid/{tp}
 			tp + 1 -> tp:int64
 		}
 		if (rc != 0) {
-			rc -> tid·*tp
+			rc -> tid/{tp}
 			tp + 1 -> tp:int64
 		}
 	}
-	t1:int64 = time·_now()
-	_println("bintree: nodes =", count)
+	t1:int64 = time/_now()
 	ns:int64 = t1 - t0
+	_println("bintree: nodes =", count)
 	_println("__bench_ns:", ns)
 	_println("__bench_input: depth=__SCALE__")
 }

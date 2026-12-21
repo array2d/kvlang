@@ -14,7 +14,7 @@ rwfunc sum6(*[6]int32 #a) -> (*int64 #total) {
 
 rwfunc test() -> () {
 	a:[4]int32 = []
-	compactarray·_numel(a) -> na:int64
+	compactarray/_numel(a) -> na:int64
 	_println("na =", na)
 	x0:int32 = a[0]
 	_println("a0 =", x0)

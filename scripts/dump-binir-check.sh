@@ -3,7 +3,7 @@
 #
 # 运行指定 case，抓 stderr 上的 `[binir]` 转储，逐段校验：
 #   段头 `[binir] func=... ninsn=... nreg=... nconst=...`
-#   指令行 `  0000  add r2, r0, r1 ; int64·add [JIT]`（含 [JIT]/[INTERP] 覆盖标记）
+#   指令行 `  0000  add r2, r0, r1 ; int64/add [JIT]`（含 [JIT]/[INTERP] 覆盖标记）
 #   `const[i] ...`、`reg[i] ...`、`exit: JIT x / INTERP y`
 # 并校验每段 JIT + INTERP == ninsn（#583 §2·7.1 全覆盖契约）。
 #

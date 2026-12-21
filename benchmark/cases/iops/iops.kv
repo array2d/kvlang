@@ -2,21 +2,26 @@
 // 循环次数 N 由 __SCALE__ 占位（勿改逻辑）
 // 期望输出（N=2000 时）:
 //   iops a = 2000
+rwfunc increment_counters(int64 #value, int64 #iteration) -> (*int64 #next_value, *int64 #next_iteration) {
+	value + 1 -> *next_value
+	iteration + 1 -> *next_iteration
+}
+
 rwfunc iops(*int64 #n) -> (*int64 #a) {
-	*a = 0
-	1 -> i:int64
-	while (i <= *n) {
-		*a = *a + 1
-		i = i + 1
+	0 -> value:int64
+	1 -> iteration:int64
+	while (iteration <= *n) {
+		increment_counters(value, iteration) -> (value, iteration)
 	}
+	value -> *a
 }
 
 rwfunc test() -> () {
-	t0:int64 = time·_now()
+	t0:int64 = time/_now()
 	iops(__SCALE__) -> ans:int64
-	t1:int64 = time·_now()
-	_println("iops a =", ans)
+	t1:int64 = time/_now()
 	ns:int64 = t1 - t0
+	_println("iops a =", ans)
 	_println("__bench_ns:", ns)
 	_println("__bench_input: N=__SCALE__")
 }

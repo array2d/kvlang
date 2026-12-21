@@ -194,11 +194,12 @@ static void test_ptr(void) {
 static void test_code_reserve(void) {
     const uint8_t body[5] = {1, 2, 3, 4, 5};
     uint8_t *wire = kvlangXvalueNewCode(store, next_key(), body, sizeof body,
-                                        "rwir");
+                                        KVLANG_KIND_RWKERNEL);
     CHECK(wire != NULL, "code new");
     if (wire) {
-        CHECK(wire_total(wire) == 16 + 5 + 7, "code len");
-        CHECK(value_ok(wire, wire_total(wire), 5, "rwir"), "code attr");
+        CHECK(wire_total(wire) == KVSPACE_XVALUE_HEAD_LEN + sizeof body + 3 +
+                                  strlen(KVLANG_KIND_RWKERNEL), "code len");
+        CHECK(value_ok(wire, wire_total(wire), sizeof body, "rwkernel"), "code attr");
     }
 
     wire = kvlangXvalueHeadReserve(store, next_key(), 4, "[]u8");

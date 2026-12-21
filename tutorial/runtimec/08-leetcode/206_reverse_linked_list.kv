@@ -15,16 +15,16 @@ rwfunc reverse() -> (**Node #head) {
 	prev:*/lib/Node = None
 	cur:*/lib/Node = *head
 	while (cur != None) {
-		nxt:*/lib/Node = (*cur)·next
-		(*cur)·next = prev
+		nxt:*/lib/Node = (*cur)/next
+		(*cur)/next = prev
 		prev = cur
 		cur = nxt
 	}
 	p:*/lib/Node = prev
 	while (p != None) {
-		(*p)·val -> v:int64
+		(*p)/val -> v:int64
 		_println(v)
-		p = (*p)·next
+		p = (*p)/next
 	}
 }
 

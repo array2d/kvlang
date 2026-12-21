@@ -92,7 +92,7 @@ fn build_checked(f: impl FnOnce(*mut *mut u8, *mut u64) -> c_int,
 pub fn xvalue_to_wire(kind: &str, raw: &[u8], dims: &[i32]) -> Vec<u8> {
     let lt = full_langtype(kind, dims);
     let c_lt = CString::new(lt.clone()).expect("langtype contains NUL");
-    if !dims.is_empty() && !kind.contains('\u{b7}') && !kind.starts_with('/') {
+    if !dims.is_empty() && !kind.starts_with('\'') && !kind.starts_with('/') {
         let d: Vec<u64> = dims.iter().map(|&x| x as u64).collect();
         return build_checked(
             |out, out_len| unsafe {
@@ -110,7 +110,7 @@ pub fn xvalue_to_wire(kind: &str, raw: &[u8], dims: &[i32]) -> Vec<u8> {
             },
             &lt, raw.len());
     }
-    if kind == "rwir" || kind == "def langtype" || (kind == "rwfunc" && !raw.is_empty()) {
+    if kind == "rwkernel" || kind == "def langtype" || (kind == "rwfunc" && !raw.is_empty()) {
         return build_checked(
             |out, out_len| unsafe {
                 kvlangXvalueNewCode(raw.as_ptr(), raw.len() as u64,
@@ -128,7 +128,7 @@ pub fn xvalue_to_wire(kind: &str, raw: &[u8], dims: &[i32]) -> Vec<u8> {
 
 pub fn xvalue_to_wire_untyped(kind: &str, raw: &[u8], dims: &[i32]) -> Vec<u8> {
     let empty = CString::new("").expect("empty");
-    if !dims.is_empty() && !kind.contains('\u{b7}') && !kind.starts_with('/') {
+    if !dims.is_empty() && !kind.starts_with('\'') && !kind.starts_with('/') {
         let d: Vec<u64> = dims.iter().map(|&x| x as u64).collect();
         return build_checked(
             |out, out_len| unsafe {
@@ -188,13 +188,7 @@ pub fn ext_wire(base_langtype: &str, locator: &[u8]) -> Vec<u8> {
 
 pub fn langtype_of(h: *mut c_void, key: &str) -> String {
     let mut off: u64 = 0;
-    let mut err = [0u8; 256];
-    let rc = unsafe {
-        kvspaceResolveOffset(
-            h, cs(key).as_ptr(), 0, &mut off,
-            err.as_mut_ptr() as *mut c_char, err.len() as u32,
-        )
-    };
+    let rc = unsafe { kvspaceResolveOffset(h, cs(key).as_ptr(), std::ptr::null(), &mut off) };
     if rc != 0 {
         return String::new();
     }
@@ -324,34 +318,27 @@ unsafe extern "C" {
     pub fn kvspaceResolveOffset(
         h: *mut c_void,
         key: *const c_char,
-        parent_key_anchor: u64,
+        anchor: *const c_void,
         out_value_offset: *mut u64,
-        err: *mut c_char,
-        err_cap: u32,
     ) -> c_int;
     pub fn kvspaceRealloc(
         h: *mut c_void,
         key: *const c_char,
+        anchor: *const c_void,
         body_length: u64,
         attr_length: u64,
         out_value_offset: *mut u64,
-        err: *mut c_char,
-        err_cap: u32,
     ) -> c_int;
-    pub fn kvspaceFree(h: *mut c_void, key: *const c_char, err: *mut c_char, err_cap: u32) -> c_int;
+    pub fn kvspaceFree(h: *mut c_void, key: *const c_char, anchor: *const c_void) -> c_int;
     pub fn kvspaceDeltree(
         h: *mut c_void,
         key: *const c_char,
-        err: *mut c_char,
-        err_cap: u32,
     ) -> c_int;
     pub fn kvspaceListlen(
         h: *mut c_void,
         key: *const c_char,
         out_count: *mut i64,
         out_max_name_length: *mut u32,
-        err: *mut c_char,
-        err_cap: u32,
     ) -> c_int;
     pub fn kvspaceList(
         h: *mut c_void,
@@ -361,8 +348,6 @@ unsafe extern "C" {
         out_length: *mut u32,
         out_count: *mut u32,
         out_generation: *mut u64,
-        err: *mut c_char,
-        err_cap: u32,
     ) -> c_int;
     pub fn kvspaceXvalueGetAttr(
         wire: *const u8,
@@ -469,7 +454,7 @@ unsafe extern "C" {
         out_pc: *mut *mut c_char,
     ) -> c_int;
 
-    pub fn kvlangDefRwir(
+    pub fn kvlangDefRwkernel(
         kvspace: *mut c_void,
         opcode: *const c_char,
         rp: *const *const c_char,
@@ -477,24 +462,24 @@ unsafe extern "C" {
         wp: *const *const c_char,
         nw: c_int,
     ) -> c_int;
-    pub fn kvlangRwirextParams(kvspace: *mut c_void, pc: *const c_char) -> *mut c_char;
-    pub fn kvlangRwirextResolveRead(
+    pub fn kvlangRwkernelextParams(kvspace: *mut c_void, pc: *const c_char) -> *mut c_char;
+    pub fn kvlangRwkernelextResolveRead(
         kvspace: *mut c_void,
         pc: *const c_char,
         idx: c_int,
     ) -> *mut c_char;
-    pub fn kvlangRwirextResolveReadPath(
+    pub fn kvlangRwkernelextResolveReadPath(
         kvspace: *mut c_void,
         pc: *const c_char,
         idx: c_int,
     ) -> *mut c_char;
-    pub fn kvlangRwirextResolveWrite(
+    pub fn kvlangRwkernelextResolveWrite(
         kvspace: *mut c_void,
         pc: *const c_char,
         idx: c_int,
     ) -> *mut c_char;
-    pub fn kvlangRwirextNextPc(pc: *const c_char) -> *mut c_char;
-    pub fn kvlangRwirextHandoff(
+    pub fn kvlangRwkernelextNextPc(pc: *const c_char) -> *mut c_char;
+    pub fn kvlangRwkernelextHandoff(
         kvspace: *mut c_void,
         vtid: *const c_char,
         pc: *const c_char,

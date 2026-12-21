@@ -1,4 +1,4 @@
-// vthread·run 嵌套：父 vthread 循环创建子 vthread 并阻塞运行到结束；
+// vthread/run 嵌套：父 vthread 循环创建子 vthread 并阻塞运行到结束；
 // 每次子返回后父继续构造/写值（验证嵌套 ExecuteMode 的 arena 归还）
 // 期望输出:
 //   child
@@ -13,8 +13,8 @@ rwfunc test() -> () {
 	sum:int64 = 0
 	xs:[]int64 = [0, 1, 2]
 	for (i in xs) {
-		vthread·_create("child") -> vid:char/utf8
-		vthread·_run(vid)
+		vthread/_create("child") -> vid:char/utf8
+		vthread/_run(vid)
 		sum = sum + i + 1
 	}
 	_println("sum =", sum)

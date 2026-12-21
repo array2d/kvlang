@@ -1,255 +1,420 @@
 name: ci
 on: [push, pull_request, repository_dispatch]
 jobs:
-  # #622 阶段 0：runtimec（C11 新底座）独立构建与门禁。
-  # 不碰 runtimec2、不跑 tutorial，所以现有红灯不会污染本 job 的判读。
-  runtimec:
-    runs-on: ubuntu-latest
-    name: runtimec
-    steps:
-      - uses: actions/checkout@v4
-      - name: 取 kvspace（按提交固定接口）
-        run: |
-          set -euo pipefail
-          kvspace_commit=9e16c6a6146452974ba4a60fc1c20c296c380e54
-          kvspace_directory="$RUNNER_TEMP/kvspace"
-          git init "$kvspace_directory"
-          git -C "$kvspace_directory" fetch --depth 1 https://github.com/array2d/kvspace.git "$kvspace_commit"
-          git -C "$kvspace_directory" checkout --detach FETCH_HEAD
-          test -f "$RUNNER_TEMP/kvspace/include/kvspace/kvspace_xvalue.h"
-      # kvspace 的 shm 引擎要两个 header-only 依赖（blockmalloc / slotsboxmalloc），
-      # 版本钉在 kvspace 仓自己的 ci/deps.sh 里。直接用它，不在这里再抄一份 pin
-      # ——两个版本号写两处就是第二个真相。
-      - name: 构建 kvspace（runtimec 要链它）
-        env: { GH_TOKEN: "${{ github.token }}" }
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP/kvspace"
-          ./ci/deps.sh
-          cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
-          cmake --build build -j"$(nproc)"
-          mkdir -p "$GITHUB_WORKSPACE/lib"
-          cp -P build/libkvspace.so* "$GITHUB_WORKSPACE/lib/"
-      - name: 构建 kvlangxvalue
-        run: |
-          set -euo pipefail
-          cmake -S kvlangxvalue -B build/kvlangxvalue -DCMAKE_BUILD_TYPE=Release \
-                -DBUILD_TESTING=OFF \
-                -DKVLANG_KVSPACE_INCLUDE_DIRECTORY="$RUNNER_TEMP/kvspace/include" \
-                -DKVLANG_KVSPACE_LIB_DIRECTORY="$PWD/lib"
-          cmake --build build/kvlangxvalue -j"$(nproc)"
-          cp -P build/kvlangxvalue/libkvlang_xvalue.so* lib/
-      - name: 守卫：runtimec 不得依赖 runtimec2 / runtime
-        run: |
-          set -euo pipefail
-          # grep 的 0=命中、1=无命中、2=执行错误；三者必须分开判，不能用 `! grep`
-          # （它会把执行错误也翻成成功）。
-          guard() {
-            local rc=0
-            grep -rn "$@" > /tmp/runtimec-guard.txt || rc=$?
-            case $rc in
-              0) echo "runtimec 引用了已删除的树："; cat /tmp/runtimec-guard.txt; return 1 ;;
-              1) return 0 ;;
-              *) echo "守卫执行失败 rc=$rc"; return 1 ;;
-            esac
-          }
-          guard --include=*.c --include=*.h --include=*.txt --include=*.cmake \
-            -E '(^|[/"<])(runtimec2|runtime)/' runtimec
-          guard --include=CMakeLists.txt -E 'runtimec2|\.\./runtime/' runtimec
-      - name: 配置与构建（Debug，-Werror）
-        run: |
-          set -euo pipefail
-          cmake -S runtimec -B /tmp/kvlang-runtimec-build \
-            -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON \
-            -DKVSPACE_INCLUDE_DIRECTORY="$RUNNER_TEMP/kvspace/include" \
-            -DRUNTIMEC_KVSPACE_LIBRARY_DIRECTORY="$GITHUB_WORKSPACE/lib"
-          cmake --build /tmp/kvlang-runtimec-build --parallel
-      # **先断言测试数非零，再跑**：`ctest` 在没有注册任何测试时输出
-      # `No tests were found!!!` 而**退出码是 0**——CI 因此恒绿，一个测试都没跑过。
-      # 这条断言把「假绿」变成「红」。判据是 `ctest -N` 的实际条目数，不是构建成功。
-      - name: ctest（先断言测试数非零）
-        run: |
-          set -euo pipefail
-          n=$(ctest --test-dir /tmp/kvlang-runtimec-build -N | grep -cE "^ *Test +#")
-          echo "ctest 发现 $n 个测试"
-          test "$n" -gt 0
-          ctest --test-dir /tmp/kvlang-runtimec-build --output-on-failure
-      - name: 架构校验（三个结构脚本，各自非零退出即失败）
-        run: |
-          set -euo pipefail
-          # check_behavior_matrix.py 只扫 specification/ 规范树与 manifest，
-          # 不扫源码：它不会因源码改动变红，也不会拦下源码里新增的、
-          # 未进矩阵的行为决策。不要把它当成「已覆盖所有架构漂移」。
-          python3 runtimec/tools/architecture/check_layers.py \
-            --source-root "$PWD"
-          python3 runtimec/tools/architecture/check_names.py \
-            --source-root "$PWD"
-          python3 runtimec/tools/architecture/check_behavior_matrix.py \
-            --source-root "$PWD"
-      - name: 导出符号校验
-        run: |
-          set -euo pipefail
-          # 产物名是 `libkvlang_runtime.so`（target 早先叫 ..._scaffold，已改名）；
-          # 写成旧名字会让 nm 直接报「文件不存在」，这条检查就永远不会真的跑。
-          python3 runtimec/tools/architecture/check_exports.py \
-            --library /tmp/kvlang-runtimec-build/libkvlang_runtime.so \
-            --manifest runtimec/interface/exports.txt
-      - name: RWIR manifest 校验
-        run: |
-          set -euo pipefail
-          # 断言注册表 == manifest ∪ 缺口（双向）、identifier/opid/opcode 无重复、
-          # decision 在矩阵存在、无第二份签名表、两个产物与生成结果字节一致。
-          # 该脚本以 gcc -E 读 runtime/src/mywircaps.c 作为输入（旧 C runtime 的
-          # 注册表是唯一事实源），这只是只读消费，不是 runtimec 的构建依赖。
-          if [ ! -f runtimec/tools/architecture/generate_rwir_catalog.py ]; then
-            echo "::error::generate_rwir_catalog.py 未提交到本 commit（coding1 归属）"
-            exit 1
-          fi
-          gcc --version | head -1
-          python3 runtimec/tools/architecture/generate_rwir_catalog.py \
-            --check --root "$PWD"
-
-  test:
-    runs-on: ubuntu-latest
-    name: test-${{ matrix.backend.name }}
+  runtimec3:
     strategy:
-      fail-fast: false
       matrix:
-        backend:
-          - { name: shm, dsn: "shm:///tmp/kvlang_ci_shm.shm" }
-          - { name: fs,  dsn: "fs:///tmp/kvlang_ci_fs" }
+        system: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.system }}
     steps:
       - uses: actions/checkout@v4
-      - name: 下载 ABI 依赖
-        env: { GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
-        run: ./ci/deps.sh
-      - name: 构建
-        run: |
-          # 产物全部落 repo：bin/ 可执行、lib/ 库（不装 /usr）。
-          make runtimec2
-          cmake --build build/runtimec2 -j
-          make runtime      # C runtime（可选 A/B 臂；c2_symbol_parity 需要同目录兄弟库）
-          make layout       # → bin/kvlanglayout + lib/libkvlanglayout.so
-          make byteseek     # → bin/byteseek
-      - name: runtimec2 ctest
-        run: |
-          export PATH="$PWD/bin:$PATH"
-          export LD_LIBRARY_PATH="$PWD/lib:$PWD/lib/kvspace:$PWD/bin"
-          KVLANG_BIN="$PWD/bin/byteseek" ctest --test-dir build/runtimec2 --output-on-failure
-      - name: 测试 (${{ matrix.backend.name }})
-        env: { KVSPACE: "${{ matrix.backend.dsn }}", KV_CASE_TIMEOUT: "600" }
-        run: |
-          # repo 即 prefix：tutorial 依赖 bin/ 里的 kvspace CLI 与 lib/ 里的库。
-          export PATH="$PWD/bin:$PATH"
-          export LD_LIBRARY_PATH="$PWD/lib:$PWD/lib/kvspace:$PWD/bin"
-          python3 tutorial/test.py
-
-  typed-debug:
-    runs-on: ubuntu-latest
-    name: typed-debug
-    steps:
-      - uses: actions/checkout@v4
-      - name: 下载 ABI 依赖
-        env: { GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
-        run: ./ci/deps.sh
-      - name: 构建 layout + byteseek（提供 bin/byteseek、kvlanglayout）
-        run: |
-          mkdir -p bin
-          make runtimec2
-          make runtime
-          make layout
-          make byteseek
-      - name: 构建 KV_DEBUG_TYPES runtime
-        run: |
-          cmake -S runtime -B build/runtime-debug -DCMAKE_BUILD_TYPE=Release \
-            -DKVLANG_DEBUG_TYPES=ON
-          cmake --build build/runtime-debug --target kvlang_runtime -j
-      - name: typed violation（必须真跑，不能 SKIP）
-        run: |
-          test -f "$PWD/lib/libkvlang_runtime.so"
-          KVLANG_DEBUG_RUNTIME_LIB="$PWD/lib/libkvlang_runtime.so" \
-          KVLANG_LAYOUT_BIN="$PWD/bin/kvlanglayout" \
-          KVLANG_TERM_BIN="$PWD/bin/byteseek" \
-          bash runtime/tests/isa_typed_violation.sh
-      - name: 156 entry conformance
-        run: |
-          KVLANG_LAYOUT_BIN="$PWD/bin/kvlanglayout" \
-          KVLANG_TERM_BIN="$PWD/bin/byteseek" \
-          python3 runtime/tests/isa_conformance.py
-
-  # #493 单一二进制：嵌入 .so + memfd dlsym。构建、无自有库/rpath 校验、冒烟。
-  single:
-    runs-on: ubuntu-latest
-    name: single-binary
-    steps:
-      - uses: actions/checkout@v4
-      - name: 下载 ABI 依赖
-        env: { GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
-        run: ./ci/deps.sh
-      - name: 构建 kvspace 前端（含 RTLD_NOLOAD 能力标记；v0.3.18 发布版没有）
+      - name: Build layout, runtimec3 and v9
         run: |
           set -euo pipefail
-          git clone --depth 1 https://github.com/array2d/kvspace /tmp/kvspace-src
-          cmake -S /tmp/kvspace-src -B /tmp/kvspace-src/build -DCMAKE_BUILD_TYPE=Release
-          cmake --build /tmp/kvspace-src/build -j
-          # 守卫：前端必须带 RTLD_NOLOAD 能力标记，否则单文件会静默回退到系统目录后端
-          grep -aq "kvspace:embed-noload" /tmp/kvspace-src/build/libkvspace.so.1
-      - name: 启动本地 redis（redis:// 冒烟）
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq redis-server
-          sudo redis-server --daemonize yes --port 6379
-          sleep 1
-      - name: 构建 runtime + layout（单文件 payload 里的两份）
-        run: |
-          make runtimec2
-          make layout
-      - name: 构建单一二进制
-        run: FRONTEND_SO=/tmp/kvspace-src/build/libkvspace.so.1 make single
-      - name: 校验：运行时只有 KVSPACE 一个环境变量
+          version=$(python3 -c 'import json; print(json.load(open("deps.json"))["kvspace"])')
+          git clone --depth 1 --branch "$version" https://github.com/array2d/kvspace.git "$RUNNER_TEMP/kvspace"
+          "$RUNNER_TEMP/kvspace/ci/deps.sh"
+          make layout runtimec3 KVSPACE_SRC="$RUNNER_TEMP/kvspace"
+          cargo build --manifest-path v9/Cargo.toml
+      - name: Compare interpreted and compiled scalar calls
         run: |
           set -euo pipefail
-          # 单二进制不得在运行期 setenv 任何 KVSPACE*（只认 KVSPACE 选后端）
-          ! grep -rn 'setenv.*KVSPACE' byteseek/src/
-      - name: 校验：无自有 .so、无 RPATH
-        run: |
-          set -euo pipefail
-          ldd bin/byteseek | tee /tmp/ldd.txt
-          ! grep -E 'kvspace|kvlang' /tmp/ldd.txt
-          ! readelf -d bin/byteseek | grep -E 'RPATH|RUNPATH'
-      - name: 冒烟（移走系统库后 shm/fs + tutorial 子集）
-        run: |
-          set -euo pipefail
-          rm -rf /tmp/single-ci && mkdir -p /tmp/single-ci
-          # 证明单文件自包含：把 repo lib/ 整体移走（runtime/layout/前端/后端全在 payload）
-          mv lib lib.hidden
-          restore() { mv lib.hidden lib; }
-          trap restore EXIT
-          # 三种 DSN，且环境里只有 KVSPACE（绝对路径调用）
-          for dsn in "shm:///tmp/single-ci/s" "fs:///tmp/single-ci/fs" \
-                     "redis://127.0.0.1:6379"; do
-            out=$(env -i KVSPACE="$dsn" "$PWD/bin/byteseek" -c 'print("ok")')
-            echo "$dsn -> $out"
-            [ "$out" = "ok" ]
+          store="shm://$RUNNER_TEMP/library"
+          cat >"$RUNNER_TEMP/score.kv" <<'SOURCE'
+          rwfunc add(int64 #left, int64 #right) -> (*int64 #difference) {
+              left - right -> *difference
+          }
+          lib a {
+              rwfunc add(int64 #left, int64 #right) -> (*int64 #difference) {
+                  left - right -> *difference
+              }
+              rwfunc probe(int64 #left, int64 #right) -> (*int64 #sum, *int64 #difference) {
+                  _add(left, right) -> *sum
+                  a/_add(left, right) -> *difference
+              }
+          }
+          rwfunc score(int64 #value) -> (*int64 #result) {
+              value + 1 -> *result
+          }
+          rwfunc opposite(int64 #value) -> (*int64 #result) {
+              _neg(value) -> negative:int64
+              negative + 3 -> *result
+          }
+          rwfunc absolute(int64 #value) -> (*int64 #result) {
+              _abs(value) -> *result
+          }
+          rwfunc distance(int64 #x, int64 #y) -> (*int64 #smallest, *int64 #largest) {
+              absolute(x) -> a:int64
+              absolute(y) -> b:int64
+              _min(a, b) -> *smallest
+              _max(a, b) -> *largest
+          }
+          rwfunc bad_root(int64 #x) -> (*float64 #result) {
+              _sqrt(x) -> *result
+          }
+          rwfunc bad_power(float64 #x) -> (*float64 #result) {
+              _pow(x, 2) -> *result
+          }
+          rwfunc compare_tags(int64 #x, bool #y) -> (*bool #same, *bool #different) {
+              _eq(x, y) -> *same
+              _neq(x, y) -> *different
+          }
+          rwfunc root(float64 #x) -> (*float64 #result) {
+              _sqrt(x) -> *result
+          }
+          rwfunc squared(float64 #x) -> (*float64 #result) {
+              _pow(x, 2.0) -> *result
+          }
+          rwfunc choose(bool #enabled, int64 #number, int64 #divisor) -> (*int64 #result) {
+              if (enabled) {
+                  _div(number, divisor) -> *result
+              } else {
+                  number -> *result
+              }
+          }
+          rwfunc countdown(int64 #remaining, int64 #count) -> (*int64 #answer) {
+              if (remaining == 0) {
+                  count -> *answer
+              } else {
+                  remaining - 1 -> next:int64
+                  count + 1 -> new_count:int64
+                  countdown(next, new_count) -> *answer
+              }
+          }
+          rwfunc shifted(int64 #value, int64 #count) -> (*int64 #result) {
+              absolute(value) -> magnitude:int64
+              opposite(magnitude) -> first:int64
+              _shl(first, count) -> second:int64
+              _bitxor(first, second) -> *result
+          }
+          rwfunc quotient(int64 #numerator, int64 #denominator) -> (*int64 #result) {
+              _div(numerator, denominator) -> *result
+          }
+          rwfunc is_even(int64 #number) -> (*bool #answer) {
+              if (number == 0) {
+                  true -> *answer
+              } else {
+                  is_odd(number - 1) -> *answer
+              }
+          }
+          rwfunc is_odd(int64 #number) -> (*bool #answer) {
+              if (number == 0) {
+                  false -> *answer
+              } else {
+                  is_even(number - 1) -> *answer
+              }
+          }
+          rwfunc sum_even(int64 #limit) -> (*int64 #sum) {
+              0 -> index:int64
+              0 -> total:int64
+              while (index < limit) {
+                  index + 1 -> index
+                  if (index > 6) {
+                      break
+                  }
+                  if (is_odd(index)) {
+                      continue
+                  }
+                  total + index -> total
+              }
+              total -> *sum
+          }
+          rwfunc forward(int64 #number) -> (*int64 #answer) {
+              if (number == 0) {
+                  _missing(number) -> *answer
+              } else {
+                  forward(number - 1) -> *answer
+              }
+          }
+          rwfunc timed_score(int64 #value) -> (*int64 #result, *int64 #elapsed) {
+              time/_now() -> start:int64
+              score(value) -> *result
+              time/_now() -> finish:int64
+              finish - start -> *elapsed
+          }
+          rwfunc full(int64 #value) -> (*int64 #result) {
+              _score(value) -> *result
+          }
+          rwfunc pair(int64 #value) -> (*int64 #plus, *int64 #minus) {
+              value - 1 -> *minus
+              score(value) -> *plus
+          }
+          rwfunc reverse(int64 #value) -> (*int64 #minus, *int64 #plus) {
+              pair(value) -> (*plus, *minus)
+          }
+          rwfunc fused(int64 #value) -> (*int64 #minus, *int64 #plus) {
+              _reverse(value) -> (*minus, *plus)
+          }
+          rwfunc interrupted(int64 #value) -> (*int64 #first, *int64 #second) {
+              value -> *first
+              _missing(value) -> *second
+          }
+          SOURCE
+          bin/kvlanglayout "$RUNNER_TEMP/score.kv" "$store"
+          bin/kvlanglayout tutorial/runtimec/01-basics/chinese_ident.kv "$store"
+          v9/target/debug/v9 check "$store" /lib/opposite
+          if v9/target/debug/v9 check "$store" /lib/absolute; then exit 1; fi
+          bin/kvlanglayout rwkernel "$store" gcc rwkernel/_abs.c
+          if reason=$(v9/target/debug/v9 compile "$store" /lib/absolute 2>&1); then exit 1; fi
+          grep -F 'cannot fuse C with gcc' <<<"$reason"
+          sed 's/return (int64_t)value/extern void report(uint64_t); report(value); return (int64_t)value/' \
+            rwkernel/_abs.c >"$RUNNER_TEMP/_abs.c"
+          bin/kvlanglayout rwkernel "$store" clang "$RUNNER_TEMP/_abs.c"
+          if reason=$(v9/target/debug/v9 check "$store" /lib/absolute 2>&1); then exit 1; fi
+          grep -F 'external or effectful call' <<<"$reason"
+          bin/kvlanglayout rwkernel "$store" clang rwkernel/*.c
+          for name in bad_root bad_power; do
+            if reason=$(v9/target/debug/v9 check "$store" "/lib/$name" 2>&1); then exit 1; fi
+            grep -F 'expected float64, got Integer' <<<"$reason"
           done
-          env -i KVSPACE=fs:///tmp/single-ci/fs2 \
-            "$PWD/bin/byteseek" tutorial/01-basics/hello.kv >/dev/null
-          # tutorial 子集：TERM 用 single，layout 用 single 的 layout 子命令
-          printf '#!/bin/sh\nexec env KVSPACE="$2" "$PWD/bin/byteseek" layout "$1"\n' \
-            > /tmp/kl-wrap.sh
-          chmod +x /tmp/kl-wrap.sh
-          ln -sf "$PWD/bin/byteseek" /tmp/kvlang
-          PATH="$PWD/bin:/tmp:$PATH" KVLANG_TERM_BIN="$PWD/bin/byteseek" \
-          KVLANG_LAYOUT_BIN=/tmp/kl-wrap.sh KVSPACE=shm:///tmp/single-ci/tut \
-            python3 tutorial/test.py --no-build --filter 01
+          if reason=$(echo 'rwfunc invalid() -> () { _sqrt(144) }' | bin/kvlanglayout /dev/stdin "$store" 2>&1); then exit 1; fi
+          grep -F 'cannot pass int64 to float64' <<<"$reason"
+          for name in quotient countdown root distance squared choose compare_tags; do
+            v9/target/debug/v9 compile "$store" "/lib/$name"
+          done
+          v9/target/debug/v9 check "$store" /lib/shifted
+          fused=$(v9/target/debug/v9 emit "$store" /lib/shifted llvm)
+          if grep -E '@function|@implementation' <<<"$fused"; then exit 1; fi
+          v9/target/debug/v9 compile "$store" /lib/shifted
+          bin/kvlanglayout rwkernel "$store" clang rwkernel/_abs.c
+          if reason=$(v9/target/debug/v9 compile "$store" /lib/timed_score 2>&1); then exit 1; fi
+          grep -F 'unsupported rwkernel time/_now' <<<"$reason"
+          python3 benchmark/run.py --check-fusion
+          sed 's/__SCALE__/64/g' benchmark/cases/quicksort/quicksort.kv | bin/kvlanglayout /dev/stdin "$store"
+          v9/target/debug/v9 compile "$store" /lib/split_partition
+          bin/kvlanglayout tutorial/runtimec/06-algo/gcd.kv "$store"
+          sed 's/__SCALE__/10/g' benchmark/cases/fib/fib.kv | bin/kvlanglayout /dev/stdin "$store"
+          sed 's/__SCALE__/6/g' benchmark/cases/nqueens/nqueens.kv | bin/kvlanglayout /dev/stdin "$store"
+          sed 's/__SCALE__/2000/g' benchmark/cases/iops/iops.kv | bin/kvlanglayout /dev/stdin "$store"
+          if reason=$(v9/target/debug/v9 check "$store" /lib/fib 2>&1); then exit 1; fi
+          grep -F 'row 10 still calls a function' <<<"$reason"
+          grep -F 'row 11 still computes add' <<<"$reason"
+          v9/target/debug/v9 check "$store" /lib/gcd | grep -F 'reuse frame'
+          v9/target/debug/v9 compile "$store" /lib/gcd
+          v9/target/debug/v9 compile "$store" /lib/iops
+          v9/target/debug/v9 compile "$store" /lib/increment_counters
+          v9/target/debug/v9 compile "$store" /lib/数学/几何/相加
+          if v9/target/debug/v9 check "$store" /lib/add; then exit 1; fi
+          if v9/target/debug/v9 compile "$store" /lib/add; then exit 1; fi
+          v9/target/debug/v9 compile "$store" /lib/a/add
+          v9/target/debug/v9 compile "$store" /lib/score
+          v9/target/debug/v9 compile "$store" /lib/reverse
+          if v9/target/debug/v9 compile "$store" /lib/interrupted; then exit 1; fi
+          cc -std=c11 -Iruntimec3/include -Irwkernel -I"$RUNNER_TEMP/kvspace/include" -x c - \
+            -o "$RUNNER_TEMP/launchrwkernel" -Llib -Wl,-rpath,"$PWD/lib" -lruntimec3 -lkvlanglayout -lkvspace <<'SOURCE'
+          #include <assert.h>
+          #include <errno.h>
+          #include <stddef.h>
+          #include <stdio.h>
+          #include <stdlib.h>
+          #include <string.h>
+          #include <kvspace/kvspace.h>
+          #include <kvlang_runtime.h>
+          #include <rwkernel_argument.h>
+          extern int kvlangLayoutCode(const char *, const char *, char *, uint32_t, char *, uint32_t);
+          extern int kvlangLayoutPrintstack(const char *, const char *, char *, uint32_t, char *, uint32_t);
+          int main(int argc, char **argv) {
+              assert(argc == 2 || argc == 3);
+              KVLangRuntime runtime = {.kvspace = kvspaceConnect(argv[1])};
+              assert(runtime.kvspace);
+              uint64_t identifier;
+              if (argc == 2) {
+                  uint64_t arguments[] = {(uint64_t)-27, 5};
+                  assert(createvthread(&runtime, "distance", arguments, 2, 2, &identifier) == 0);
+                  assert(stepvthread(&runtime, identifier) == 0);
+                  assert(stepvthread(&runtime, identifier) == 0);
+                  kvspaceClose(runtime.kvspace);
+                  printf("%llu\n", (unsigned long long)identifier);
+                  return 0;
+              }
+              identifier = strtoull(argv[2], NULL, 10);
+              char stack[4096], error[256], path[128];
+              assert(kvlangLayoutPrintstack(argv[2], argv[1], stack, sizeof stack, error, sizeof error) == 0);
+              assert(strstr(stack, "status=running frames=2") && strstr(stack, "pc: stackid=2 s0=2"));
+              assert(strstr(stack, "frame 1 /lib/distance") && strstr(stack, "frame 2 /lib/absolute"));
+              assert(strstr(stack, "‥callpc = stackid=1 s0=1") && strstr(stack, "‥returnpc = stackid=1 s0=2"));
+              assert(strstr(stack, "[0,-1] = int64:-27") && strstr(stack, "[0,1] = int64:27"));
+              assert(stepvthread(&runtime, identifier) == 0);
+              uint64_t offset;
+              snprintf(path, sizeof path, "/vthread/%s/2/‥lib", argv[2]);
+              assert(kvspaceResolveOffset(runtime.kvspace, path, NULL, &offset) == -ENOENT);
+              snprintf(path, sizeof path, "/vthread/%s/1/a", argv[2]);
+              assert(kvspaceResolveOffset(runtime.kvspace, path, NULL, &offset) == 0);
+              int progress;
+              do { progress = stepvthread(&runtime, identifier); } while (progress == 0);
+              assert(progress == 1);
+              uint64_t resumed[2];
+              assert(readvthreadresults(&runtime, identifier, resumed, 2) == 0);
+              assert(resumed[0] == 5 && resumed[1] == 27);
+              assert(destroyvthread(&runtime, identifier) == 0);
+              assert(kvspaceResolveOffset(runtime.kvspace, path, NULL, &offset) == -ENOENT);
+              uint64_t countdown[] = {3, 4}, division[] = {1, 0};
+              uint64_t failed;
+              assert(createvthread(&runtime, "countdown", countdown, 2, 1, &identifier) == 0);
+              assert(createvthread(&runtime, "quotient", division, 2, 1, &failed) == 0 && failed != identifier);
+              assert(stepvthread(&runtime, failed) == -EDOM);
+              snprintf(path, sizeof path, "/vthread/%llu/‥error", (unsigned long long)failed);
+              assert(kvspaceResolveOffset(runtime.kvspace, path, NULL, &offset) == 0);
+              assert(destroyvthread(&runtime, failed) == 0);
+              for (int index = 0; index < 6; ++index)
+                  assert(stepvthread(&runtime, identifier) == 0);
+              snprintf(path, sizeof path, "%llu", (unsigned long long)identifier);
+              assert(kvlangLayoutPrintstack(path, argv[1], stack, sizeof stack, error, sizeof error) == 0);
+              assert(strstr(stack, "frames=1") && strstr(stack, "pc: stackid=1 s0=1"));
+              assert(strstr(stack, "[0,-1] = int64:2") && strstr(stack, "[0,-2] = int64:5"));
+              assert(!strstr(stack, "next =") && !strstr(stack, "new_count ="));
+              assert(destroyvthread(&runtime, identifier) == 0);
+              uint64_t input = INT64_MAX, output = 0;
+              assert(interpretrwfunc(&runtime, "score", &input, 1, &output, 1) == 0);
+              assert(output == input + 1);
+              uint64_t result = 0, limit = 2000;
+              assert(interpretrwfunc(&runtime, "iops", &limit, 1, &result, 1) == 0 && result == 2000);
+              limit = 10;
+              assert(interpretrwfunc(&runtime, "fib", &limit, 1, &result, 1) == 0 && result == 55);
+              uint64_t board[] = {0, 0, 0, 63};
+              assert(interpretrwfunc(&runtime, "nq", board, 4, &result, 1) == 0 && result == 4);
+              uint64_t numbers[] = {48, 18};
+              assert(interpretrwfunc(&runtime, "gcd", numbers, 2, &result, 1) == 0 && result == 6);
+              assert(interpretrwfunc(&runtime, "sum_even", &limit, 1, &result, 1) == 0 && result == 12);
+              limit = 255;
+              assert(interpretrwfunc(&runtime, "is_odd", &limit, 1, &result, 1) == 0 && result == 1);
+              limit = 256;
+              assert(interpretrwfunc(&runtime, "is_odd", &limit, 1, &result, 1) == -EOVERFLOW);
+              assert(result == 1);
+              limit = 5;
+              assert(interpretrwfunc(&runtime, "forward", &limit, 1, &result, 1) == -ENOENT && result == 1);
+              limit = 0;
+              assert(interpretrwfunc(&runtime, "iops", &limit, 1, &result, 1) == 0 && result == 0);
+              uint64_t same_bits[] = {1, 1}, comparison[2];
+              uint8_t types[] = {RWKERNEL_INT64, RWKERNEL_BOOL, 0};
+              assert(interpretrwfunc(&runtime, "bad_root", same_bits, 1, &result, 1) == -EINVAL);
+              assert(interpretrwfunc(&runtime, "bad_power", same_bits, 1, &result, 1) == -EINVAL);
+              assert(launchrwkerneltyped(&runtime, "_sqrt", same_bits, 1, &result, 1, types) == -EINVAL);
+              assert(launchrwkernel(&runtime, "_eq", same_bits, 2, &result, 1) == -EINVAL);
+              assert(launchrwkerneltyped(&runtime, "_eq", same_bits, 2, &result, 1, types) == 0);
+              assert(result == 0 && types[2] == RWKERNEL_BOOL);
+              types[0] = RWKERNEL_FLOAT64;
+              assert(launchrwkerneltyped(&runtime, "_eq", same_bits, 2, &result, 1, types) == -EINVAL);
+              assert(launchrwkerneltyped(&runtime, "_copy", same_bits, 1, &result, 1, types) == 0);
+              assert(result == 1 && types[1] == RWKERNEL_FLOAT64);
+              assert(interpretrwfunc(&runtime, "compare_tags", same_bits, 2, comparison, 2) == 0);
+              assert(comparison[0] == 0 && comparison[1] == 1);
+              assert(!runtime.pages);
+              types[0] = RWKERNEL_INT64;
+              types[1] = RWKERNEL_BOOL;
+              assert(launchrwkerneltyped(&runtime, "_root", same_bits, 1, &result, 1, types) == -EINVAL);
+              assert(result == 1);
+              uint8_t compiled_types[] = {RWKERNEL_INT64, RWKERNEL_BOOL, 0, 0};
+              assert(launchrwkerneltyped(&runtime, "_compare_tags", same_bits, 2, comparison, 2, compiled_types) == 0);
+              assert(comparison[0] == 0 && comparison[1] == 1);
+              assert(compiled_types[2] == RWKERNEL_BOOL && compiled_types[3] == RWKERNEL_BOOL);
+              for (limit = 0; limit <= 2000; limit += 500) {
+                  assert(launchrwkernel(&runtime, "_iops", &limit, 1, &result, 1) == 0 && result == limit);
+              }
+              assert(launchrwkernel(&runtime, "_gcd", numbers, 2, &result, 1) == 0 && result == 6);
+              uint64_t tail[] = {4096, 3};
+              assert(interpretrwfunc(&runtime, "countdown", tail, 2, &result, 1) == 0 && result == 4099);
+              assert(launchrwkernel(&runtime, "_countdown", tail, 2, &result, 1) == 0 && result == 4099);
+              uint64_t signed_pair[] = {INT64_MIN, UINT64_MAX};
+              assert(launchrwkernel(&runtime, "_gcd", signed_pair, 2, &result, 1) == 0 && result == UINT64_MAX);
+              assert(launchrwkernel(&runtime, "_quotient", signed_pair, 2, &result, 1) == 0 && result == (uint64_t)INT64_MIN);
+              uint64_t coordinates[] = {-27, 5}, distance[2];
+              assert(launchrwkernel(&runtime, "_distance", coordinates, 2, distance, 2) == 0);
+              assert(distance[0] == 5 && distance[1] == 27);
+              union { uint64_t bits; double value; } radical = {.value = 144.0}, square_root;
+              assert(launchrwkernel(&runtime, "_root", &radical.bits, 1, &square_root.bits, 1) == 0);
+              assert(square_root.value == 12.0);
+              assert(interpretrwfunc(&runtime, "squared", &square_root.bits, 1, &result, 1) == 0 && result == radical.bits);
+              assert(launchrwkernel(&runtime, "_squared", &square_root.bits, 1, &result, 1) == 0 && result == radical.bits);
+              uint64_t branch[] = {0, 23, 0};
+              assert(launchrwkernel(&runtime, "_choose", branch, 3, &result, 1) == 0 && result == 23);
+              branch[0] = 1;
+              assert(launchrwkernel(&runtime, "_choose", branch, 3, &result, 1) == -EDOM && result == 23);
+              branch[0] = 2;
+              assert(launchrwkernel(&runtime, "_choose", branch, 3, &result, 1) == -EINVAL && result == 23);
+              uint64_t divisions[] = {8, 2, 7, 0}, quotients[] = {19, 23};
+              assert(launchrwkernelbatch(&runtime, "_div", divisions, 2, quotients, 1, 2) == -EDOM);
+              assert(launchrwkernelbatch(&runtime, "_quotient", divisions, 2, quotients, 1, 2) == -EDOM);
+              assert(quotients[0] == 19 && quotients[1] == 23);
+              assert(launchrwkernel(&runtime, "_branch", NULL, 0, NULL, 0) == -EINVAL);
+              output = 0;
+              assert(interpretrwfunc(&runtime, "full", &input, 1, &output, 1) == 0);
+              assert(output == input + 1 && runtime.pages);
+              assert(loadrwkernel(&runtime, "/rwkernel/llvm/_score") == -EEXIST);
+              uint64_t shift[] = {9, 65}, interpreted, compiled;
+              assert(interpretrwfunc(&runtime, "shifted", shift, 2, &interpreted, 1) == 0);
+              assert(launchrwkernel(&runtime, "_shifted", shift, 2, &compiled, 1) == 0);
+              assert(compiled == interpreted && compiled == 14);
+              assert(kvspaceFree(runtime.kvspace, "/lib/_abs/.implementation/c/‥ctime", NULL) == 0);
+              assert(launchrwkernel(&runtime, "_shifted", shift, 2, &compiled, 1) == -ESTALE);
+              uint64_t partition[] = {8, 3}, bounds[5];
+              assert(launchrwkernel(&runtime, "_split_partition", partition, 2, bounds, 5) == 0);
+              assert(bounds[0] == 9 && bounds[1] == 8 && bounds[2] == 10);
+              assert(bounds[3] == 4 && bounds[4] == 5);
+              uint64_t counters[2][4] = {{0, 1, 5, 6}};
+              for (unsigned round = 0; round < 2000; ++round)
+                  assert(launchrwkernelbatch(&runtime, "_increment_counters", counters[round % 2], 2,
+                                             counters[(round + 1) % 2], 2, 2) == 0);
+              assert(counters[0][0] == 2000 && counters[0][1] == 2001);
+              assert(counters[0][2] == 2005 && counters[0][3] == 2006);
+              uint64_t results[2] = {11, 22};
+              assert(interpretrwfunc(&runtime, "interrupted", &input, 1, results, 2) == -ENOENT);
+              assert(results[0] == 11 && results[1] == 22);
+              assert(interpretrwfunc(&runtime, "reverse", &input, 1, results, 2) == 0);
+              assert(results[0] == input - 1 && results[1] == input + 1);
+              assert(loadrwkernel(&runtime, "/rwkernel/llvm/_reverse") == 0);
+              assert(launchrwkernel(&runtime, "_reverse", &input, 1, results, 1) == -EINVAL);
+              input = 0;
+              assert(interpretrwfunc(&runtime, "fused", &input, 1, results, 2) == 0);
+              assert(results[0] == UINT64_MAX && results[1] == 1);
+              uint64_t arguments[2] = {9, 3};
+              assert(interpretrwfunc(&runtime, "/lib/a/add", arguments, 2, &output, 1) == -EINVAL);
+              assert(interpretrwfunc(&runtime, "a/add", arguments, 2, &output, 1) == 0 && output == 6);
+              assert(interpretrwfunc(&runtime, "a/probe", arguments, 2, results, 2) == 0);
+              assert(results[0] == 12 && results[1] == 6);
+              arguments[0] = 3;
+              arguments[1] = 4;
+              assert(interpretrwfunc(&runtime, "数学/几何/相加", arguments, 2, &output, 1) == 0);
+              assert(output == 7);
+              assert(loadrwkernel(&runtime, "/rwkernel/llvm/数学/几何/_相加") == 0);
+              arguments[0] = 26;
+              assert(launchrwkernel(&runtime, "数学/几何/_相加", arguments, 2, &output, 1) == 0);
+              assert(output == 30);
+              uint64_t inputs[] = {0, 5, UINT64_MAX};
+              uint64_t outputs[6];
+              assert(launchrwkernelbatch(&runtime, "_reverse", inputs, 1, outputs, 2, 3) == 0);
+              for (int row = 0; row < 3; ++row) {
+                  assert(outputs[2 * row] == inputs[row] - 1);
+                  assert(outputs[2 * row + 1] == inputs[row] + 1);
+              }
+              assert(launchrwkernelbatch(&runtime, "_reverse", inputs, 1, inputs, 2, 3) == -EINVAL);
+              assert(launchrwkernelbatch(&runtime, "_reverse", inputs, 1, outputs, 2, 0) == -EINVAL);
+              assert(launchrwkernelbatch(&runtime, "_reverse", inputs, 1, outputs, 2, SIZE_MAX) == -EOVERFLOW);
+              assert(kvspaceFree(runtime.kvspace, "/lib/countdown/‥ctime", NULL) == 0);
+              assert(interpretrwfunc(&runtime, "countdown", tail, 2, &result, 1) == -EOVERFLOW);
+              assert(launchrwkernel(&runtime, "_countdown", tail, 2, &result, 1) == -ESTALE);
+              const char *changed = "rwfunc score(int64 #value) -> (*int64 #result) { value + 2 -> *result }\n";
+              assert(kvlangLayoutCode(changed, argv[1], NULL, 0, NULL, 0) == 0);
+              assert(interpretrwfunc(&runtime, "score", &input, 1, &output, 1) == 0 && output == 2);
+              assert(launchrwkernel(&runtime, "_score", &input, 1, &output, 1) == -ESTALE);
+              assert(output == 2);
+              assert(interpretrwfunc(&runtime, "fused", &input, 1, results, 2) == -ESTALE);
+              assert(results[0] == 12 && results[1] == 6);
+              assert(launchrwkernel(&runtime, "a/_add", arguments, 2, &output, 1) == 0 && output == 22);
+              assert(launchrwkernelbatch(&runtime, "_reverse", inputs, 1, outputs, 2, 3) == -ESTALE);
+              assert(outputs[0] == UINT64_MAX && outputs[5] == 0);
+              assert(unloadrwkernels(&runtime) == 0 && !runtime.pages);
+              assert(loadrwkernel(&runtime, "/rwkernel/llvm/_shifted") == -ESTALE);
+              assert(loadrwkernel(&runtime, "/rwkernel/llvm/_score") == -ESTALE);
+              assert(loadrwkernel(&runtime, "/rwkernel/llvm/_reverse") == -ESTALE);
+              assert(launchrwkernel(&runtime, "数学/几何/_相加", arguments, 2, &output, 1) == 0);
+              assert(output == 30 && unloadrwkernels(&runtime) == 0);
+              kvspaceClose(runtime.kvspace);
+          }
+          SOURCE
+          identifier=$("$RUNNER_TEMP/launchrwkernel" "$store")
+          "$RUNNER_TEMP/launchrwkernel" "$store" "$identifier"
 
-  # ── kvlang 语言层组件：xvalue 库 + tutorial-c + 两套 bindings ──────────
-  #
-  # 这四个产物是 TASK-082/085 从 kvspace 搬进 kvlang 的，此前**没有任何 CI
-  # 触发**——全靠本地手动跑。注册了但没人跑的测试等于没注册。
-  #
-  # 为什么独立 job 而不并进 runtimec / test-*：那两个已有红灯，混在一起时
-  # 失败的是谁分不清。这里的红只可能来自这四套。
   kvlang-components:
     runs-on: ubuntu-latest
     name: kvlang-components
@@ -336,14 +501,11 @@ jobs:
       - name: bindings/py（pytest）
         run: |
           set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/pytest"
+          source "$RUNNER_TEMP/pytest/bin/activate"
+          python -m pip install pytest
           cd bindings/py
-          # 库路径走命令行参数（G12：不新增环境变量）。
-          python3 -m pytest tests/ -q --kvspace-lib "$PWD/../../lib" 2>&1 | tail -3
-          # pytest 收集到 0 条也返回 0（「no tests ran」），故断言条数。
-          n=$(python3 -m pytest tests/ --collect-only -q --kvspace-lib "$PWD/../../lib" 2>/dev/null | tail -1 \
-              | grep -oE "^[0-9]+")
-          echo "pytest 收集到 ${n:-0} 条"
-          test "${n:-0}" -gt 0
+          python -m pytest tests/ -q --kvspace-lib "$PWD/../../lib"
 
       - name: bindings/rust（cargo test）
         run: |

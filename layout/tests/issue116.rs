@@ -51,9 +51,6 @@ fn fresh_kv() -> (TempStore, Kv) {
 
     let mut kv = Kv::conn(&dsn);
     init_dirs(&mut kv).unwrap();
-    for op in ["println", "print", "cerr"] {
-        kvkind::new_defrwir(&mut kv, &format!("/lib/{op}"), 1, 0, true).unwrap();
-    }
     let store = TempStore {
         dir: dsn.trim_start_matches("shm://").to_string(),
     };
@@ -65,7 +62,7 @@ fn children_of(kv: &mut Kv, dir: &str) -> Vec<String> {
 }
 
 fn is_terminator_op(op: &str) -> bool {
-    matches!(op, "return" | "goto" | "branch")
+    matches!(op, "_return" | "_goto" | "_branch")
 }
 
 fn parse_coord(name: &str) -> Option<(i32, i32)> {
@@ -95,7 +92,7 @@ struct Inst {
 }
 
 fn plane(kv: &mut Kv, fn_: &str) -> BTreeMap<i32, Inst> {
-    let prefix = format!("/lib/{fn_}/");
+    let prefix = format!("/lib/{fn_}/.text/");
     let children = children_of(kv, &prefix);
     let mut slots: BTreeMap<(i32, i32), String> = BTreeMap::new();
     for c in &children {
@@ -116,6 +113,11 @@ fn plane(kv: &mut Kv, fn_: &str) -> BTreeMap<i32, Inst> {
             writes: Vec::new(),
         });
         if col == 0 {
+            if row > 0 {
+                let kind = kv.langtype_of(&format!("{prefix}[{row},0]"));
+                let kernel = text.rsplit('/').next().unwrap().starts_with('_');
+                assert_eq!(kind, if kernel { "rwkernel" } else { "rwfunc" });
+            }
             e.op = text;
         } else if col < 0 {
             let i = ((-col) as usize).saturating_sub(1);
@@ -181,7 +183,7 @@ fn labels_of(kv: &mut Kv, fn_: &str) -> HashMap<String, i32> {
 }
 
 fn assert_single_plane(kv: &mut Kv, fn_: &str) {
-    let children = children_of(kv, &format!("/lib/{fn_}/"));
+    let children = children_of(kv, &format!("/lib/{fn_}/.text/"));
     assert!(!children.is_empty(), "{fn_}: empty");
     let nested: Vec<_> = children
         .iter()
@@ -214,40 +216,20 @@ fn assert_jumps_are_int64(kv: &mut Kv, fn_: &str, p: &BTreeMap<i32, Inst>) {
     let labels = labels_of(kv, fn_);
     let mut saw = false;
     for (n, inst) in p {
-        if inst.op != "goto" && inst.op != "branch" {
+        if inst.op != "_goto" && inst.op != "_branch" {
             continue;
         }
         saw = true;
-        let prefix = format!("/lib/{fn_}/");
-        if inst.op == "goto" {
-            let key = format!("{prefix}[{n},-1]");
-            let v = kv.get_one(&key);
-            let lt = kv.langtype_of(&key);
-            assert_eq!(
-                kvkind::kind(&v, &lt),
-                "int64",
-                "{fn_} [{n},-1] goto {}",
-                kvkind::display(&v, &lt)
-            );
-            let irseq: i32 = slot_text(&v, &lt).parse().unwrap();
-            assert!(irseq >= 1, "{fn_} [{n}] goto target {irseq} < 1");
-            assert!(p.contains_key(&irseq), "{fn_} [{n}] goto -> missing {irseq}");
-            continue;
-        }
-        for col in [-2, -3] {
-            let key = format!("{prefix}[{n},{col}]");
-            let v = kv.get_one(&key);
-            let lt = kv.langtype_of(&key);
-            let name = slot_text(&v, &lt);
-            let irseq = labels
-                .get(&name)
-                .copied()
-                .unwrap_or_else(|| panic!("{fn_} [{n},{col}] branch target {name:?} 不在 ‥labels"));
-            assert!(irseq >= 1, "{fn_} [{n},{col}] branch target {name} -> {irseq} < 1");
-            assert!(
-                p.contains_key(&irseq),
-                "{fn_} [{n},{col}] branch target {name} -> missing {irseq}"
-            );
+        let prefix = format!("/lib/{fn_}/.text/");
+        let targets: &[i32] = if inst.op == "_goto" { &[-1] } else { &[-2, -3] };
+        for column in targets {
+            let key = format!("{prefix}[{n},{column}]");
+            let value = kv.get_one(&key);
+            let kind = kv.langtype_of(&key);
+            assert_eq!(kind, "int64", "{key}");
+            let target: i32 = slot_text(&value, &kind).parse().unwrap();
+            assert!(labels.values().any(|&row| row == target), "{key} -> {target}");
+            assert!(p.contains_key(&target), "{key} -> missing {target}");
         }
     }
     assert!(saw, "{fn_}: no goto/branch in\n{}", dump_ir(p));
@@ -258,13 +240,13 @@ fn assert_no_scope_opcode(p: &BTreeMap<i32, Inst>, fn_: &str) {
         if *n == 0 {
             continue;
         }
-        assert_ne!(inst.op, "scope", "{fn_} [{n}] still has scope opcode");
+        assert_ne!(inst.op, "_scope", "{fn_} [{n}] still has scope opcode");
         assert!(
-            !inst.op.starts_with('_'),
-            "{fn_} [{n}] opcode looks like a lowered label: {}",
+            !inst.op.is_empty() && !inst.op.starts_with('/'),
+            "{fn_} [{n}] unexpected instruction name: {}",
             inst.op
         );
-        if inst.op == "call" {
+        if inst.op == "_call" {
             let target = inst.reads.first().map(String::as_str).unwrap_or("");
             assert!(
                 !target.contains("_then_")
@@ -292,7 +274,7 @@ fn lib_plane_has_no_scope_flat_keys() {
     let src = read_tutorial("../tutorial/runtimec/03-control/while.kv");
     compile(&mut kv, &src).unwrap();
     for fn_ in ["sum_to", "first_div7", "sum_odds"] {
-        let prefix = format!("/lib/{fn_}/");
+        let prefix = format!("/lib/{fn_}/.text/");
         let children = children_of(&mut kv, &prefix);
         assert!(!children.is_empty(), "{fn_}: empty");
         let bad: Vec<_> = children
@@ -348,6 +330,7 @@ fn labeled_irseq_is_not_fallen_into() {
             .unwrap_or_else(|_| panic!("label {n} display={disp}"));
         labeled.insert(irseq);
     }
+    let prefix = format!("{prefix}.text/");
     let children = children_of(&mut kv, &prefix);
     let mut ops = std::collections::BTreeMap::new();
     for c in &children {
@@ -378,25 +361,24 @@ fn br_true_false_are_int64() {
         "rwfunc f(*int64 #X) -> (*int64 #Y) {\n    if (*X > 0) { *X -> *Y } else { 0 -> *Y }\n}\n",
     )
     .unwrap();
-    let children = children_of(&mut kv, "/lib/f/");
+    let children = children_of(&mut kv, "/lib/f/.text/");
     let labels = labels_of(&mut kv, "f");
     let mut saw_branch = false;
     for c in &children {
         let Some(row) = parse_row(c) else { continue };
-        if sig(&kv.get_one(&format!("/lib/f/[{row},0]"))) != "branch" {
+        if sig(&kv.get_one(&format!("/lib/f/.text/[{row},0]"))) != "_branch" {
             continue;
         }
-        let ck = format!("/lib/f/[{row},-1]");
+        let ck = format!("/lib/f/.text/[{row},-1]");
         let cond = sig(&kv.get_one(&ck));
         let cond_type = cond.rsplit('\0').next().unwrap_or("");
         assert_eq!(cond_type, "bool", "branch condition {cond:?}");
         for col in [-2, -3] {
-            let key = format!("/lib/f/[{row},{col}]");
-            let name = sig(&kv.get_one(&key));
-            assert!(
-                labels.contains_key(&name),
-                "branch target {name:?} 不在 ‥labels（列 {col}）"
-            );
+            let key = format!("/lib/f/.text/[{row},{col}]");
+            let kind = kv.langtype_of(&key);
+            assert_eq!(kind, "int64");
+            let target: i32 = slot_text(&kv.get_one(&key), &kind).parse().unwrap();
+            assert!(labels.values().any(|&row| row == target), "{key} -> {target}");
         }
         saw_branch = true;
     }
@@ -419,9 +401,9 @@ fn abs_if_is_numbered_jumps() {
         .filter(|(n, _)| **n > 0)
         .map(|(_, i)| i.op.as_str())
         .collect();
-    assert!(ops.contains(&"branch"), "abs missing branch:\n{ir}");
-    assert!(ops.contains(&"goto"), "abs missing goto:\n{ir}");
-    assert!(ops.contains(&"return"), "abs missing return:\n{ir}");
+    assert!(ops.contains(&"_branch"), "abs missing branch:\n{ir}");
+    assert!(ops.contains(&"_goto"), "abs missing goto:\n{ir}");
+    assert!(ops.contains(&"_return"), "abs missing return:\n{ir}");
     assert!(!ops.contains(&"call"), "abs if lowered to call:\n{ir}");
     let labs = labels_of(&mut kv, "abs");
     assert!(
@@ -451,7 +433,7 @@ fn abs_if_is_numbered_jumps() {
 #[test]
 fn while_back_edge_is_goto_int64() {
     let (_store, mut kv) = compile_fn(
-        "rwfunc sum_to(*int64 #n) -> (*int64 #acc) {\n    0 -> *acc\n    i:int64 = 1\n    while (i <= *n) {\n        *acc + i -> *acc\n        i + 1 -> i\n    }\n}\n",
+        "rwfunc sum_to(*int64 #n) -> (inplace *int64 #acc) {\n    0 -> *acc\n    i:int64 = 1\n    while (i <= *n) {\n        *acc + i -> *acc\n        i + 1 -> i\n    }\n}\n",
     );
     assert_single_plane(&mut kv, "sum_to");
     let p = plane(&mut kv, "sum_to");
@@ -467,7 +449,7 @@ fn while_back_edge_is_goto_int64() {
         .unwrap_or_else(|| panic!("no _while_ label: {labs:?}"));
     let back = p.iter().any(|(n, inst)| {
         *n > 0
-            && inst.op == "goto"
+            && inst.op == "_goto"
             && inst
                 .reads
                 .first()
@@ -479,7 +461,7 @@ fn while_back_edge_is_goto_int64() {
         "while body has no goto {cond}:\n{ir}\nlabels={labs:?}"
     );
     assert!(
-        !p.values().any(|i| i.op == "call"),
+        !p.values().any(|i| i.op == "_call"),
         "while lowered to call:\n{ir}"
     );
 }
@@ -487,7 +469,7 @@ fn while_back_edge_is_goto_int64() {
 #[test]
 fn break_is_goto_exit() {
     let (_store, mut kv) = compile_fn(
-        "rwfunc f() -> (*int64 #i) {\n    0 -> *i\n    while (*i < 10) {\n        if (*i == 5) {\n            break\n        }\n        *i = *i + 1\n    }\n}\n",
+        "rwfunc f() -> (inplace *int64 #i) {\n    0 -> *i\n    while (*i < 10) {\n        if (*i == 5) {\n            break\n        }\n        *i = *i + 1\n    }\n}\n",
     );
     assert_single_plane(&mut kv, "f");
     let p = plane(&mut kv, "f");
@@ -504,7 +486,7 @@ fn break_is_goto_exit() {
     let to_exit = p
         .iter()
         .filter(|(_, inst)| {
-            inst.op == "goto"
+            inst.op == "_goto"
                 && inst
                     .reads
                     .first()
@@ -521,7 +503,7 @@ fn break_is_goto_exit() {
 #[test]
 fn continue_is_goto_cond() {
     let (_store, mut kv) = compile_fn(
-        "rwfunc f() -> (*int64 #acc) {\n    0 -> *acc\n    i:int64 = 1\n    while (i <= 5) {\n        if (i == 3) {\n            i = i + 1\n            continue\n        }\n        *acc = *acc + i\n        i = i + 1\n    }\n}\n",
+        "rwfunc f() -> (inplace *int64 #acc) {\n    0 -> *acc\n    i:int64 = 1\n    while (i <= 5) {\n        if (i == 3) {\n            i = i + 1\n            continue\n        }\n        *acc = *acc + i\n        i = i + 1\n    }\n}\n",
     );
     assert_single_plane(&mut kv, "f");
     let p = plane(&mut kv, "f");
@@ -538,7 +520,7 @@ fn continue_is_goto_cond() {
     let to_cond = p
         .iter()
         .filter(|(_, inst)| {
-            inst.op == "goto"
+            inst.op == "_goto"
                 && inst
                     .reads
                     .first()
@@ -552,7 +534,7 @@ fn continue_is_goto_cond() {
 #[test]
 fn for_is_br_goto_single_plane() {
     let (_store, mut kv) = compile_fn(
-        "rwfunc f() -> () {\n    data:'[int64]'int64 = {}\n    data·0 = 0\n    data·1 = 1\n    for (x in data) {\n        x -> _\n    }\n}\n",
+        "rwfunc f() -> () {\n    data:'[int64]'int64 = {}\n    data/0 = 0\n    data/1 = 1\n    for (x in data) {\n        x -> _\n    }\n}\n",
     );
     assert_single_plane(&mut kv, "f");
     let p = plane(&mut kv, "f");
@@ -565,9 +547,9 @@ fn for_is_br_goto_single_plane() {
         labs.keys().any(|k| k.contains("_for_")),
         "for labels={labs:?}"
     );
-    assert!(p.values().any(|i| i.op == "branch"), "for missing branch:\n{ir}");
+    assert!(p.values().any(|i| i.op == "_branch"), "for missing branch:\n{ir}");
     assert!(
-        !p.values().any(|i| i.op == "call"
+        !p.values().any(|i| i.op == "_call"
             && i.reads
                 .first()
                 .map(|s| s.contains("_for_"))
@@ -579,13 +561,13 @@ fn for_is_br_goto_single_plane() {
 #[test]
 fn nested_if_while_single_plane() {
     let (_store, mut kv) = compile_fn(
-        "rwfunc f() -> (*int64 #acc) {\n    0 -> *acc\n    i:int64 = 1\n    while (i <= 3) {\n        if (i == 2) {\n            *acc = *acc + i\n        } else {\n            *acc = *acc + 1\n        }\n        i = i + 1\n    }\n}\n",
+        "rwfunc f() -> (inplace *int64 #acc) {\n    0 -> *acc\n    i:int64 = 1\n    while (i <= 3) {\n        if (i == 2) {\n            *acc = *acc + i\n        } else {\n            *acc = *acc + 1\n        }\n        i = i + 1\n    }\n}\n",
     );
     assert_single_plane(&mut kv, "f");
     let p = plane(&mut kv, "f");
     assert_jumps_are_int64(&mut kv, "f", &p);
     assert_no_scope_opcode(&p, "f");
-    let brs = p.values().filter(|i| i.op == "branch").count();
+    let brs = p.values().filter(|i| i.op == "_branch").count();
     assert!(
         brs >= 2,
         "nested if+while should have >=2 branch, got {brs}:\n{}",
@@ -596,7 +578,7 @@ fn nested_if_while_single_plane() {
 #[test]
 fn tutorial_control_files_single_plane() {
     for (file, fns) in [
-        ("../tutorial/runtimec/03-control/if.kv", &["my·abs"][..]),
+        ("../tutorial/runtimec/03-control/if.kv", &["my/abs"][..]),
         (
             "../tutorial/runtimec/03-control/while.kv",
             &["sum_to", "first_div7", "sum_odds"][..],

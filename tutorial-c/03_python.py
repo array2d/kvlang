@@ -65,9 +65,9 @@ bind(lib.kvspaceClose, [ctypes.c_void_p], None)
 
 bind(lib.kvspaceResolveOffset, [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_void_p,
                           U64P], ctypes.c_int)
-bind(lib.kvspaceRealloc, [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint64,
+bind(lib.kvspaceRealloc, [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_uint64,
                           ctypes.c_uint64, U64P], ctypes.c_int)
-bind(lib.kvspaceFree, [ctypes.c_void_p, ctypes.c_char_p], ctypes.c_int)
+bind(lib.kvspaceFree, [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_void_p], ctypes.c_int)
 bind(lib.kvspaceDeltree, [ctypes.c_void_p, ctypes.c_char_p], ctypes.c_int)
 bind(lib.kvspaceMkindex, [ctypes.c_void_p, ctypes.c_char_p], ctypes.c_int)
 bind(lib.kvspaceListlen, [ctypes.c_void_p, ctypes.c_char_p,
@@ -113,7 +113,7 @@ class KV:
         lt = langtype.encode() if langtype else b""
         attr_len = 3 + len(lt) if lt else 0
         off = ctypes.c_uint64()
-        rc = lib.kvspaceRealloc(self.kv, key.encode(), len(body), attr_len,
+        rc = lib.kvspaceRealloc(self.kv, key.encode(), None, len(body), attr_len,
                                 ctypes.byref(off))
         if rc != 0:
             raise RuntimeError(f"realloc {key}: rc={rc}")
@@ -150,7 +150,7 @@ class KV:
         return kind, body
 
     def delete(self, key):
-        lib.kvspaceFree(self.kv, key.encode())
+        lib.kvspaceFree(self.kv, key.encode(), None)
 
     def deltree(self, prefix):
         lib.kvspaceDeltree(self.kv, prefix.encode())

@@ -21,7 +21,7 @@ fn known_kind(k: &str) -> bool {
             | "char/ascii"
             | "stringkeymap"
             | "ptr"
-            | "rwir"
+            | "rwkernel"
             | "rwfunc"
             | "scope"
             | "struct"
@@ -115,24 +115,21 @@ fn valid_scalar(s: &str) -> bool {
     )
 }
 
-fn valid_key(s: &str) -> bool {
-    if valid_scalar(s) {
-        return true;
+fn valid_key(key: &str) -> bool {
+    let mut segments = key.split('/');
+    while let Some(segment) = segments.next() {
+        let valid = match segment {
+            "[]char" => matches!(segments.next(), Some("utf8" | "utf32" | "ascii")),
+            tuple if tuple.starts_with('[') && tuple.ends_with(']') => {
+                tuple[1..tuple.len() - 1].split(',').all(valid_scalar)
+            }
+            scalar => valid_scalar(scalar),
+        };
+        if !valid {
+            return false;
+        }
     }
-    let rest = match s.strip_prefix('[') {
-        Some(r) => r,
-        None => return false,
-    };
-    let end = match rest.find(']') {
-        Some(e) => e,
-        None => return false,
-    };
-    let inner = &rest[..end];
-    let tail = &rest[end + 1..];
-    if inner.is_empty() {
-        return matches!(tail, "char/utf8" | "char/utf32" | "char/ascii");
-    }
-    tail.is_empty() && inner.split(',').all(valid_scalar)
+    true
 }
 
 fn valid_atom(s: &str) -> bool {
@@ -142,8 +139,10 @@ fn valid_atom(s: &str) -> bool {
     if s.starts_with('/') {
         return valid_structref(s);
     }
-    if let Some(i) = s.find('·') {
-        return valid_key(&s[..i]) && valid_langtype(&s[i + '·'.len_utf8()..]);
+    if let Some(mapping) = s.strip_prefix('\'') {
+        return mapping.split_once('\'').is_some_and(|(key, value)| {
+            valid_key(key) && !value.is_empty() && valid_langtype(value)
+        });
     }
     valid_shape(s)
 }
@@ -151,13 +150,6 @@ fn valid_atom(s: &str) -> bool {
 pub fn valid_langtype(expr: &str) -> bool {
     if let Some(inner) = expr.strip_prefix('(').and_then(|r| r.strip_suffix(')')) {
         return valid_langtype(inner);
-    }
-    if crate::kvkind::is_map_langtype(expr) {
-        let Some(closing) = expr[1..].find('\'') else {
-            return false;
-        };
-        let value = &expr[closing + 2..];
-        return !value.is_empty() && !value.contains('\'');
     }
     expr.is_empty() || expr.split('|').all(valid_atom)
 }
@@ -206,12 +198,6 @@ fn expand_atom(s: &str) -> String {
             return format!("'{key}'{}", expand_struct_refs(value));
         }
         return s.to_string();
-    }
-    if let Some(i) = s.find('·') {
-        let key = &s[..i];
-        if valid_key(key) {
-            return format!("{key}·{}", expand_struct_refs(&s[i + '·'.len_utf8()..]));
-        }
     }
     if s.starts_with('[') {
         return s.to_string();
@@ -278,7 +264,7 @@ fn match_shape(s: &str, ndim: i32, dims: &[i32]) -> bool {
 }
 
 fn match_atom(s: &str, kind: &str, ndim: i32, dims: &[i32]) -> bool {
-    if s.contains('·') {
+    if crate::kvkind::is_map_langtype(s) {
         return kind == "stringkeymap";
     }
     if let Some(rest) = s.strip_prefix('[') {
@@ -336,12 +322,13 @@ mod tests {
             "[]float32|[]float64",
             "bool|char/utf8",
             "int64|stringkeymap",
-            "[]char/utf8·int64",
-            "[]char/utf32·[]char/utf8",
-            "[]char/utf8·[]char/utf8·int64",
-            "[int32,int32]·[]char/utf8",
-            "[float32,float32]·[]char/utf8",
-            "[float32,int8,uint32]·int64",
+            "'[]char/utf8'int64",
+            "'[]char/utf32'[]char/utf8",
+            "'[]char/utf8''[]char/utf8'int64",
+            "'[int64]/[]char/utf8'int64",
+            "'[int32,int32]'[]char/utf8",
+            "'[float32,float32]'[]char/utf8",
+            "'[float32,int8,uint32]'int64",
             "struct",
             "/lib/Point",
             "/lib/geom/Point",
@@ -350,22 +337,22 @@ mod tests {
             "*int64",
             "@int64",
             "@[256,256]uint8",
-            "*[int32,int32]·[]char/utf8",
+            "*'[int32,int32]'[]char/utf8",
             "",
-            "[]char/utf8·",
+            "'[int64]'*/lib/Node",
             "*",
         ] {
             assert!(valid_langtype(e), "{e} should be valid");
         }
         for e in [
-            "·int64",
-            "char/utf8·int64",
-            "int·int64",
-            "[]char/utf8·nope",
-            "[]int32·int64",
-            "[.]·int64",
-            "[int32,]·int64",
-            "[foo,int32]·int64",
+            "''int64",
+            "'char/utf8'int64",
+            "'int'int64",
+            "'[]char/utf8'nope",
+            "'[]int32'int64",
+            "'[.]'int64",
+            "'[int32,]'int64",
+            "'[foo,int32]'int64",
             "any...",
             "int64|float64...",
             "[]float32...",
@@ -381,7 +368,7 @@ mod tests {
         }
         assert!(match_langtype("/lib/Point", "/lib/Point", 0, &[]));
         assert!(!match_langtype("/lib/Point", "/lib/Node", 0, &[]));
-        assert!(match_langtype("[]char/utf8·int64", "stringkeymap", 1, &[3]));
+        assert!(match_langtype("'[]char/utf8'int64", "stringkeymap", 1, &[3]));
     }
 
     #[test]

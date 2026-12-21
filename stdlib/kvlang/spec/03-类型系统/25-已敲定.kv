@@ -12,13 +12,13 @@ lib kvlang/spec/类型系统/已敲定 {
   前缀，**原样写入 wire langtype**，任何一层都不剥。
 - `None` = 空 body + 无 langtype + 非目录 key（目录以 `/` 结尾）；空引用（`*T` + 空 body）是
   有类型的空，不是 None。
-- map/struct 的 base key 是空 body 的容器头，成员在 `base·member`；函数与 lib 用 `/` 目录。
+- map/struct 的 base key 是空 body 的容器头，成员在 `base/member`；函数与 lib 用 `/` 目录。
   成员由物理 key 前缀枚举，无 index 矩阵或 memindex body。
 - **存储层 ABI 收敛**：kvspace 只负责存储层，9 个操作
   （`kvspaceResolveOffset`/`realloc`/`free`/`cp`/`makeindex`/`deltree`/`cpdir`/`listlen`/`list`）；
   extindex 已删除，`listlen`/`list` 不排序（排序上移到上层按 `cmp_coord`）。见 [[存储层ABI]]。
-- rwfunc 目录值为空 body；`[0,0]` 锚点与调用槽都是**代码值**（空 langtype，5 字节计数头+名字）。
-  def rwir 路由头同为代码值。
+- `rwfunc` 目录值的 body 为空。`.text/[0,0]` 存 5 字节计数头，调用槽额外存目标名。`.param/` 存参数定义。
+  def rwkernel 路由头同为代码值。
 - 字符串形状段记录码点数、bodylen 记录 UTF-8 字节数，解码时两者都校验。
 - 定长张量用形状段 `[d0,d1,…]T`，body 为连续定宽元素。
 - kvlang 指针 langtype 以 `*` 开头、body 为目标 KV 路径；`@` 本期只保留线格式，运行时不实现。

@@ -4,7 +4,7 @@
 pub mod embed;
 pub mod engine;
 pub mod ffi;
-pub mod rwir;
+pub mod rwkernel;
 
 pub fn exe() -> &'static str {
     use std::sync::OnceLock;

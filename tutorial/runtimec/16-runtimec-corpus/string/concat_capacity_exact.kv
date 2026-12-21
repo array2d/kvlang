@@ -1,4 +1,4 @@
-// `string·concat` 的**恰好上限**：16 × 64 = 1024 码点，必须成功。
+// `string/concat` 的**恰好上限**：16 × 64 = 1024 码点，必须成功。
 //
 // 与 `body_capacity_exact.kv`（容器那条）同一个形态：容量是**行为**判据，
 // 改小 `STRING_TEXT_CODEPOINT_CAPACITY` 这条会红。
@@ -17,6 +17,6 @@ rwfunc test() -> () {
 		s + base -> s
 		r + 1 -> r
 	}
-	string·_len(s) -> n:int64
+	string/_len(s) -> n:int64
 	_println("len =", n)
 }

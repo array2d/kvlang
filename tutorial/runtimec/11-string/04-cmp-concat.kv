@@ -1,10 +1,10 @@
-// 比较与拼接：string·cmp（-1/0/1，按码点序）、string·concat
+// 比较与拼接：string/cmp（-1/0/1，按码点序）、string/concat
 // 期望输出:
 //   -1
 //   0
 //   foobar
 rwfunc test() -> () {
-	_println(string·_cmp("abc", "abd"))
-	_println(string·_cmp("x", "x"))
-	_println(string·_concat("foo", "bar"))
+	_println(string/_cmp("abc", "abd"))
+	_println(string/_cmp("x", "x"))
+	_println(string/_concat("foo", "bar"))
 }

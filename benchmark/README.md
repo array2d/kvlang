@@ -1,5 +1,54 @@
 # kvlang benchmark
 
+## #676 的融合检查
+
+构建 layout 和 v9 后，在仓库根目录运行 `python3 benchmark/run.py --check-fusion`。可用 `-k quicksort` 只检查快速排序。命令为每个规模单独建立临时 KVSpace，先布局完整程序，再从 `/lib` 编译 `FUSION_TARGETS` 列出的函数。检查覆盖 10 个程序、30 组输入和 39 次编译，不计时、不写历史快照。
+
+`test` 包含两次 `time/_now()`，先读开始时间，执行被测代码，再读结束时间并计算差值，最后打印。两次时钟读取可能返回不同值，不能被合并、删除或移过被测代码。当前 v9 遇到时钟调用会拒绝整段编译。实际测量机器码开销时，C 宿主用 `clock_gettime(CLOCK_MONOTONIC, …)` 计时。
+
+第 4 版中，`prime_sieve` 的四份实现都在计时前准备结果空间，在计时段内按顺序保存质数，结束后统一输出。输入规模和打印内容保持不变。其他程序也调整了函数边界，结果与旧版分开比较。
+
+下表按基准名排序。`runtimec3` 已可直接解释 `iops`、`fib` 和 `nq` 的计算函数，覆盖 `while`、条件分支和递归。`nq` 的四个输入依次为 0、0、0 和棋盘宽度对应的低位掩码，例如六皇后使用 63。完整 `test()` 仍需要计时、打印等宿主能力。
+
+| 基准 | 可编译的计算 | 融合范围 |
+| --- | --- | --- |
+| `binary_search` | `record_match` | 命中后同时更新命中数和下标之和 |
+| `binary_trees` | `expand_node` | 两个子节点编号、深度和栈位置 |
+| `fib` | `fibonacci_arguments` | 递归前的两个参数 |
+| `hash_table` | `advance_hash`、`record_hit` | 乘法散列和下一个下标，命中后的计数与求和。取模和查表保留在外层 |
+| `iops` | `increment_counters`、`iops` | 单步自增与包含整个循环的入口 |
+| `k_nucleotide` | `count_nucleotide` | 读出字符频次后同时更新频次和位置 |
+| `matmul` | `matrix_offsets` | 仅在计时前计算两个初始化下标。浮点乘加尚未编译 |
+| `nqueens` | `finish_placement` | 回溯后清除已选位并累加解数。选中的位必定为 1，减去该位与异或等价 |
+| `prime_sieve` | `advance_candidate` | 完成试除后更新候选数和质数总数 |
+| `quicksort` | `split_partition`、`partition_bounds` | 前者展开后者，单个入口同时给出枢轴位置、两个分区边界和两个栈位置 |
+
+## #676 的 CPU 调用实验
+
+第 3 版基准把 `iops` 和 `nqueens` 的累加移到局部变量，最终结果只写出一次。`iops` 的两次自增独立为 `increment_counters`。规模和最终结果不变。调用次数和参数访问方式已改变，耗时与此前快照分开看。
+
+按 [v9 本地 C 验收](../v9/docs/runtime-data.md#本地-c-验收) 构建 layout、v9、runtimec3 和本地 C 驱动 `workspace/676/launchrwkernel.c`，然后在仓库根目录运行下面的命令。每个规模第一轮用于预热，取随后五轮各列的中位数。
+
+```sh
+(
+  set -eu
+  directory=$(mktemp -d)
+  trap 'rm -rf "$directory"' EXIT
+  for rounds in 500 1000 2000; do
+    store="shm://$directory/library-$rounds"
+    sed "s/__SCALE__/$rounds/g" benchmark/cases/iops/iops.kv | bin/kvlanglayout /dev/stdin "$store"
+    v9/target/debug/v9 compile "$store" /lib/increment_counters
+    for trial in 0 1 2 3 4 5; do
+      build/runtimec3/launchrwkernel "$store" --benchmark "$rounds"
+    done
+  done
+)
+```
+
+三列依次为解释调用、逐次调用编译入口、每批 256 行的编译入口调用。单位为每组计数器每轮的平均纳秒数。C 驱动从 256 组 `(0, 1)` 开始，上一轮输出作为下一轮输入，逐组校验 `(N, N+1)`。计时包含参数数组切换和对应的调用检查，排除布局、编译、首次装载和结果校验。这组计时由 C 驱动外层循环，单独测量编译循环体的调用开销。完整的 `_iops` 由融合检查和 C 验收单独验证。此实验不写入整程序的历史结果。
+
+## 跨语言基准
+
 kvlang 与 Python / Rust / C 的跨语言性能基准。每个 case 是同一算法的**四份逻辑等价实现**，
 规模阶梯冻结、跨版本可比，用于量化 kvlang 解释执行模型（每操作一次 KV 往返）相对原生/脚本语言的
 常数因子，并**跨版本追踪 kvlang 自身的性能演进**。
@@ -101,7 +150,7 @@ kvlang 那份再打印一行 `__bench_input: <规模>`（算法输入，与语�
 runner 用正则取这两行，其余 stdout 为功能输出，用于**校验四语言输出逐字节一致**
 （`valid` 列）——不一致说明某实现逻辑跑偏，该行数据不可信。
 
-- kvlang：`time·now` / `time·sub` / `time/duration·as_nanos`
+- kvlang：`time/now` / `time/sub` / `time/duration/as_nanos`
 - Python：`time.perf_counter_ns()`
 - Rust：`std::time::Instant`
 - C：`clock_gettime(CLOCK_MONOTONIC)`

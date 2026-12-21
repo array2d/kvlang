@@ -30,15 +30,15 @@ kvlang 的三阶段：**layout（o0）→ 编译器（优化）→ runtime（纯
 | 产物 | 首次布进 `/lib` 的 rwfunc/指令 | 就地改写调用点 opcode、新增版本化函数，仍是合法 `/lib` 树 |
 | 是否可选 | 必经 | 可选——未经编译的 `/lib` 树 runtime 亦能跑（除抽象算子外，见 [[前端算子与后端算子]]） |
 
-编译器的输入是**一棵已 layout、且各计算 runtime 已注册其 myrwircaps（后端算子 def rwir 路由头，见
-[[rwfunc布局与def_rwir]]）的 kvspace `/lib` 树**；输出仍是合法 `/lib` 树，交 runtime 纯解释。
+编译器的输入是**一棵已 layout、且各计算 runtime 已注册其 myrwkernelcaps（后端算子 def rwkernel 路由头，见
+[[rwfunc布局与def_rwkernel]]）的 kvspace `/lib` 树**；输出仍是合法 `/lib` 树，交 runtime 纯解释。
 
 ## 三职责
 
-1. **后端绑定**——把前端抽象算子调用点（`deepx·argmax`）改写为具体后端算子
-   （`deepx/miaobyte·argmax`），见 [[前端算子与后端算子]]。
+1. **后端绑定**——把前端抽象算子调用点（`deepx/argmax`）改写为具体后端算子
+   （`deepx/miaobyte/argmax`），见 [[前端算子与后端算子]]。
 2. **复合算子分解/融合**——把由基础算子组合的复合 rwfunc（如 `softmax` = exp/sum/div）融合成单条自解
-   释 rwir。
+   释 rwkernel。
 3. **算子版本化**——融合产物作为版本递增并存，runtime 调用时优先高版本，见 [[算子版本化与高版本优
    先]]。
 
@@ -46,18 +46,18 @@ kvlang 的三阶段：**layout（o0）→ 编译器（优化）→ runtime（纯
 
 融合不是一步，分**两层**，职责必须切开：
 
-- **kvlang 编译器（编排器）**：读整棵 `/lib`，做后端绑定、复合算子分解、**识别可融合的相邻 rwir 组
-  **、编排、并把结果**回写**——把融合产物注册为 `/lib/<op>` def rwir + myrwircaps、改写调用点
+- **kvlang 编译器（编排器）**：读整棵 `/lib`，做后端绑定、复合算子分解、**识别可融合的相邻 rwkernel 组
+  **、编排、并把结果**回写**——把融合产物注册为 `/lib/<op>` def rwkernel + myrwkernelcaps、改写调用点
   opcode、登记版本。回写是编排器的职责。
-- **kernel 编译器（叶子 codegen）**：把「一组 rwir + shape + dtype」codegen 成**单个硬件 kernel**
-  （如 op-gpu / TileLang，GPU 上多个 `deepx·{rwir/rwfunc}` 融成一次 kernel 调用 = 一条 rwir）。它是
+- **kernel 编译器（叶子 codegen）**：把「一组 rwkernel + shape + dtype」codegen 成**单个硬件 kernel**
+  （如 op-gpu / TileLang，GPU 上多个 `deepx/{rwkernel/rwfunc}` 融成一次 kernel 调用 = 一条 rwkernel）。它是
   **纯函数式服务**：吃 `op序列 + shape + dtype`，吐 `.so + meta`，**不回写 kvspace、不感知调度/分布
   式**，便于独立测试与对拍。
 
 对照 PyTorch：编排器 ≈ Inductor 的 lowering + Scheduler（识别融合组）；kernel 编译器 ≈ Inductor 的
 codegen 后端（Triton / C++）。
 
-**融合匹配须是子序列/滑窗匹配**（在 rwir 线性序列上），不可退化为整段 opcode 元组精确匹配（否则每种
+**融合匹配须是子序列/滑窗匹配**（在 rwkernel 线性序列上），不可退化为整段 opcode 元组精确匹配（否则每种
 顺序/shape 变体都要新增一条规则、不可扩展）。切分边界的硬启发式：**重算子（GEMM/conv 一类）计数**——
 一个融合组内重算子超阈值（典型 ≥2 GEMM）即拆成多 kernel。融合规则宜用「规则即数据」的表 + 四态标签
 （可融单核 / 缺模板 / 须拆多核 / 不可融）。

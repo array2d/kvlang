@@ -11,9 +11,9 @@ runtime 的核心**只有一套**：**runtimec2（`kvlang/runtimec2/`，C++20）
 一律是**扩展运行时**：嵌入 runtimec2 核心、套用其取指-解码-执行、native 派发与正典
 codec，只在其上追加己方 opcode 的解释，绝不另起一套核心或编解码器（见
 [[runtime开发规范]]、[[cruntime与后端abi]]）。**byteseek（`kvlang/byteseek/`，二进制名
-`byteseek`）是携带 stdlib 的完整解释器**，也是扩展运行时的参考实现——它是 myrwir
+`byteseek`）是携带 stdlib 的完整解释器**，也是扩展运行时的参考实现——它是 myrwkernel
 宿主，而非第二套等价核心；未来的 **deepx-gpu-compute（GPU 算子融合计算引擎）与之
-同架构**：同样嵌入 runtimec2 核心，只把 tensor 融合算子作为己方 rwir 追加。扩展运行
+同架构**：同样嵌入 runtimec2 核心，只把 tensor 融合算子作为己方 rwkernel 追加。扩展运行
 时**必须**与 runtimec2 核心表现相同的核心动态语义。
 
 ## runtimec 的形态：被上层 runtime 调用的单线程解释函数
@@ -21,31 +21,31 @@ codec，只在其上追加己方 opcode 的解释，绝不另起一套核心或�
 runtimec 只提供**一种**形态：**作为函数被上层（扩展）runtime 调用**。
 
 - **输入**：kvspace 句柄、当前 vthread 的 PC 与帧；
-- **执行**：**拥有自己的执行大循环**——在一个 vthread 内连续执行自己的 rwir（含 call/return
-  内联与帧栈），不是每条指令返回；循环里只执行**自己 myrwircaps 内的 rwir**；
-- **返回**：遇到**不属于自己 myrwircaps 的 rwir**，立即 `return`，把控制权交回上层 runtime；
+- **执行**：**拥有自己的执行大循环**——在一个 vthread 内连续执行自己的 rwkernel（含 call/return
+  内联与帧栈），不是每条指令返回；循环里只执行**自己 myrwkernelcaps 内的 rwkernel**；
+- **返回**：遇到**不属于自己 myrwkernelcaps 的 rwkernel**，立即 `return`，把控制权交回上层 runtime；
 - **不做**：不在 runtime / 进程之间调度、不等待外部事件。
 
 **两个大循环，边界不同**：
 
 | 大循环 | 归属 | 职责 |
 |---|---|---|
-| 单线程解释执行循环 | **runtimec** | 在自己的 rwir 上连续取指-解码-执行，含 call/return |
-| 跨 runtime / 进程派发循环 | **上层 runtime**（如 byteseek 的 vmkv） | 决定下一个执行体是谁、处理外部 rwir |
+| 单线程解释执行循环 | **runtimec** | 在自己的 rwkernel 上连续取指-解码-执行，含 call/return |
+| 跨 runtime / 进程派发循环 | **上层 runtime**（如 byteseek 的 vmkv） | 决定下一个执行体是谁、处理外部 rwkernel |
 
-运行时外侧只看到「调用一次 runtimec → 它跑到遇见外部 rwir 才返回」；内侧是 runtimec 自己的大循环。
+运行时外侧只看到「调用一次 runtimec → 它跑到遇见外部 rwkernel 才返回」；内侧是 runtimec 自己的大循环。
 跨 runtime、跨进程的调度由**上层 runtime** 完成；runtimec 不感知上层还有多少个 runtime，
 也不决定下一步由谁执行。
 
 **多个大循环在时序上是接力，不是嵌套、也不是并发**：同一时刻只有一个执行大循环在跑。
 
 ```
-runtimec 大循环  ──遇到外部 rwir──▶ return ──▶ 上层派发循环
+runtimec 大循环  ──遇到外部 rwkernel──▶ return ──▶ 上层派发循环
        ▲                                          │
        └────────── 处理完，交回继续 ◀──────────────┘
 ```
 
-交接点就是 `return`：runtimec 交还控制权，上层派发循环接管该 rwir（可能交给另一个运行时的大循环执行），
+交接点就是 `return`：runtimec 交还控制权，上层派发循环接管该 rwkernel（可能交给另一个运行时的大循环执行），
 完成后把控制交回 runtimec，后者从断点继续自己的循环。**任意时刻只有一个循环在推进**，
 没有两个循环同时跑同一个 vthread。
 
@@ -74,16 +74,15 @@ runtime **不得**在 kvspace 之外持有执行状态。PC、栈帧、局部变
   随缓存一并丢弃。注意：地址不变不等于值不变，`‥status` 仍须每次都读。
 - **派生量可缓存**：由 PC 派生的执行量（帧深、帧内 irseq、帧根、行与操作数绑定）**可以**在进程内
   缓存以避免每步重解析；其值仍以 kvspace 的 `‥pc` 为唯一事实源。任何**非顺序推进**（call/return/
-  goto/br、委托/扩展 handoff、vthread·setstatus 等）或重新进入执行循环（暂停/恢复、崩溃恢复）时
+  goto/br、委托/扩展 handoff、vthread/setstatus 等）或重新进入执行循环（暂停/恢复、崩溃恢复）时
   **必须**重新解析。运行中直接改写 `‥pc` **不是**控制通道：暂停/恢复一律走「重新进入执行循环 →
   重新解析」。
 
 ## 坐标系
 
-一条指令在其所属函数子树内由二元坐标 `[s0,s1]` 定位：`s0` 为指令行（行 0 为签名，指令从行 1 起），
-`s1` 为参数轴（0 为 opcode，负数为读参绑定 `[0,-k]`，正数为写参绑定 `[0,k]`）。签名槽 `[0,0]` 为
-opcode/签名行锚点；计数头落该锚点——rwfunc 的计数头在 `/lib/<pkg>·<name>/[0,0]`（langtype `rwfunc`），
-rwir 路由头的在 `/lib/<op>` 节点自身（langtype `def rwir`，见 [[runtime开发规范]]）。
+`rwfunc` 的 `.text/[0,0]` 存签名计数，`.param/[0,±k]` 存参数类型。
+从第 1 行开始，`.text/[s0,s1]` 表示第 s0 条指令的第 s1 列。零列为操作码，负列为读槽，正列为写槽。
+`def rwkernel` 的计数头在 `/lib/<op>`，参数定义在 `/lib/<op>/[0,±k]`。
 
 ## 指令解释循环
 
@@ -93,7 +92,7 @@ runtime 对一个 vthread 的执行是如下循环（C 实现 `runtime/src/kvcpu
    状态即**停机**——`paused` 为调试暂停、`error` 为出错，其余为**终态返回值串**（默认 `"ok"`），进程可
    正常退出。
 2. **深度检查**：帧深超过实现上限（`MAX_STACK_DEPTH`）时置 `RecursionError` 并停该 vthread。
-3. **取指解码**：由 PC 定帧根、经帧的 `‥lib` 软链定位共享指令树。`RwirDecode` 首次读取读写槽时
+3. **取指解码**：由 PC 定帧根、经帧的 `‥lib` 软链定位共享指令树。`RwkernelDecode` 首次读取读写槽时
    将模板描述实体化为执行帧同坐标的 `*T`，之后读取物理槽并回读目标 KV 值；稠密探查遇空即停。
    opcode 仍从共享指令树读取。空 opcode 视为 `/lib` 损坏或跳转越界，报 `RuntimeError` 停该 vthread。
    读 typed 槽时按 [[赋值转换]] 的「读侧 typed 视图」给出声明类型的值；写回一律按写侧规则转换。
@@ -105,31 +104,28 @@ runtime 对一个 vthread 的执行是如下循环（C 实现 `runtime/src/kvcpu
 
 每条指令的归属互斥。decode 期从当前 KV 指令槽计算派发码 `op_id`，执行期据此查静态能力表：
 
-1. **myrwircaps 内的核心算子**（`op_id ≥ 0`，直查静态能力表，枚举见 [[runtimec内建]]）——本 runtime
+1. **myrwkernelcaps 内的核心算子**（`op_id ≥ 0`，直查静态能力表，枚举见 [[runtimec内建]]）——本 runtime
    就地兑现。
 2. **控制指令**（`op_id ∈ {OPID_CALL/RETURN/BR/GOTO}`）——`call` / `return` / `br` / `goto`。
 3. **`=` 拷贝**（`op_id == OPID_COPY`）——值拷贝语义。
-4. 以上皆否（`op_id == OPID_notinmyrwircaps`，即 `notinmycaps`）时查
-`/lib`：**`notinmyrwircaps`**——
-   `/lib/<op>` 存在 def rwir 路由头（kind=`def rwir`）→ 路由到能兑现它的其它 runtime（见
+4. 以上皆否（`op_id == OPID_notinmyrwkernelcaps`，即 `notinmycaps`）时查
+`/lib`：**`notinmyrwkernelcaps`**——
+   `/lib/<op>` 存在 def rwkernel 路由头（kind=`def rwkernel`）→ 路由到能兑现它的其它 runtime（见
    [[runtime开发规范]]）。
 5. **否则视为用户 rwfunc 调用**——opcode 移入 `reads[0]`，改写为 `call` 指令。
 
-layout 的 target selection（Rwir/User）在 **layout 期**完成；runtime
-runtime 只按 `/lib/<op>` 与 myrwircaps 名字表对账。
+layout 的 target selection（Rwkernel/User）在 **layout 期**完成；runtime
+runtime 只按 `/lib/<op>` 与 myrwkernelcaps 名字表对账。
 
-`op_id` 每条指令重新计算，控制/拷贝/myrwircaps 成员全折入同一整数字段，热路径无 opcode 字符串匹
-配。myrwircaps 判定先于 `/lib` 函数查表；`/lib` 下的 def rwir 只提供签名，不改变派发。
+`op_id` 每条指令重新计算，控制/拷贝/myrwkernelcaps 成员全折入同一整数字段，热路径无 opcode 字符串匹
+配。myrwkernelcaps 判定先于 `/lib` 函数查表；`/lib` 下的 def rwkernel 只提供签名，不改变派发。
 
 ## 调用即无返回值——输出走写参映射
 
-kvlang 的调用**没有返回值表达式**。函数/rwir 的输出一律经**写参映射** `f(a) -> r` 显式落到调用者指定
+kvlang 的调用**没有返回值表达式**。函数/rwkernel 的输出一律经**写参映射** `f(a) -> r` 显式落到调用者指定
 的写槽；一条指令可有零个或多个写参。
 
-- **call**：创建子帧 `/vthread/<vid>/[d]/`（`d` 是**帧序号**，根帧为 `1`，每次调用递增；
-  **平铺**，不嵌在父帧路径下——调用链由帧序号本身表达），把实参经 Ptr 链绑定进子帧的读参槽
-  `[0,-k]`、写参槽 `[0,k]`（零拷贝跨帧传参，不复制实参内容），子帧记 `‥callpc`（发起本帧调用的
-  指令位置）与 `‥returnpc`（返回后继续的位置），PC 进入子帧首指令。
+- **call** 在 `/vthread/<vid>/<stackid>/` 创建子帧。两个编号均为裸十进制数。根帧编号为 1，普通调用进入下一层，返回后该层编号可复用。子帧记录发起调用的 `‥callpc` 和返回后继续执行的 `‥returnpc`。读参 `[0,-k]` 指向来源键，写参 `[0,k]` 暂存结果，返回时按调用指令写回。经 v9 判定的自尾调用可复用本帧。
 - **return**：先把父 PC 或终态写入 kvspace，再清理子帧；顶层帧返回使整个 vthread 结束。
   返回链断裂（帧无 `‥returnpc`）**必须**报 `RuntimeError` 并保留该帧供排查。
 

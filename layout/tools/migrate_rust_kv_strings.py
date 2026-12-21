@@ -19,7 +19,7 @@ Rust 测试把 kv 源码写成字符串字面量：
 1. **整文件排除**：`EXCLUDED_FILES` 里的文件不参与迁移。语法形态测试的字符串是**样本**，
    不是待迁移的代码——改了就把负向测试变成假绿。
 2. **函数级幂等**：一个 rwfunc 的签名已经是全 `*T $name` / `T $name` 形态 → **整块跳过**，
-   含函数体。这样刻意写的 `p·x`（负向样本）永远不会被碰。
+   含函数体。这样刻意写的 `p/x`（负向样本）永远不会被碰。
 3. **空 kindexpr**：`f(a:)` 这种形参没有类型，新写法尚未定义。**跳过该函数并报告**，
    不发明语法。
 
@@ -214,7 +214,7 @@ def convert_source(source: str, path: str) -> tuple[str, list[str], list[str]]:
         pieces.append(source[pos:start])
         body = source[start:end]
         kv = body if raw else unescape(body)
-        if "rwfunc" not in kv and "rwir" not in kv:
+        if "rwfunc" not in kv and "rwkernel" not in kv:
             pieces.append(body)
             pos = end
             continue

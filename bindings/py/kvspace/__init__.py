@@ -78,39 +78,18 @@ def _bind_all():
     _bind(_L().kvspaceConnect, [ctypes.c_char_p], ctypes.c_void_p)
     _bind(_L().kvspaceClose, [ctypes.c_void_p], None)
     _bind(_L().kvspaceXvalueInProcessAddress, [ctypes.c_void_p], _U8P)
-    _bind(_L().kvspaceResolveOffset,
-          [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint64,
-           ctypes.POINTER(ctypes.c_uint64), ctypes.c_char_p, ctypes.c_uint32],
-          ctypes.c_int)
-    _bind(_L().kvspaceRealloc,
-          [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint64, ctypes.c_uint64,
-           ctypes.POINTER(ctypes.c_uint64), ctypes.c_char_p, ctypes.c_uint32],
-          ctypes.c_int)
-    _bind(_L().kvspaceFree,
-          [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint32],
-          ctypes.c_int)
-    _bind(_L().kvspaceCp,
-          [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p,
-           ctypes.c_uint32], ctypes.c_int)
-    _bind(_L().kvspaceMkindex,
-          [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint32],
-          ctypes.c_int)
-    _bind(_L().kvspaceDeltree,
-          [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint32],
-          ctypes.c_int)
-    _bind(_L().kvspaceCpdir,
-          [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p,
-           ctypes.c_uint32], ctypes.c_int)
-    _bind(_L().kvspaceListlen,
-          [ctypes.c_void_p, ctypes.c_char_p, ctypes.POINTER(ctypes.c_int64),
-           ctypes.POINTER(ctypes.c_uint32), ctypes.c_char_p, ctypes.c_uint32],
-          ctypes.c_int)
-    _bind(_L().kvspaceList,
-          [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint32,
-           ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(ctypes.c_uint32),
-           ctypes.POINTER(ctypes.c_uint64), ctypes.c_char_p, ctypes.c_uint32],
-          ctypes.c_int)
-
+    key = [ctypes.c_void_p, ctypes.c_char_p]
+    anchored = key + [ctypes.c_void_p]
+    _bind(_L().kvspaceResolveOffset, anchored + [_U64P], ctypes.c_int)
+    _bind(_L().kvspaceRealloc, anchored + [ctypes.c_uint64, ctypes.c_uint64, _U64P], ctypes.c_int)
+    _bind(_L().kvspaceFree, anchored, ctypes.c_int)
+    _bind(_L().kvspaceCp, key + [ctypes.c_char_p], ctypes.c_int)
+    _bind(_L().kvspaceMkindex, key, ctypes.c_int)
+    _bind(_L().kvspaceDeltree, key, ctypes.c_int)
+    _bind(_L().kvspaceCpdir, key + [ctypes.c_char_p], ctypes.c_int)
+    _bind(_L().kvspaceListlen, key + [ctypes.POINTER(ctypes.c_int64), ctypes.POINTER(ctypes.c_uint32)], ctypes.c_int)
+    _bind(_L().kvspaceList, key + [ctypes.c_char_p, ctypes.c_uint32,
+          ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(ctypes.c_uint32), _U64P], ctypes.c_int)
 
 
 # kvspace_status_t（负数 errno，不是 0/-1 哨兵）
@@ -318,9 +297,8 @@ class KVSpace:
     def _view(self, key: str) -> Optional[bytes]:
         """读该 key 的完整 wire（拷贝）；不存在返回 None。"""
         off = ctypes.c_uint64(0)
-        err = ctypes.create_string_buffer(256)
-        rc = _L().kvspaceResolveOffset(self._kv, key.encode(), 0,
-                                 ctypes.byref(off), err, len(err))
+        rc = _L().kvspaceResolveOffset(self._kv, key.encode(), None,
+                                 ctypes.byref(off))
         if rc != KVSPACE_OK:
             return None
         base = _L().kvspaceXvalueInProcessAddress(self._kv)
@@ -341,11 +319,10 @@ class KVSpace:
             raise ValueError(f"malformed wire for {key}")
         body, attr = parts
         off = ctypes.c_uint64(0)
-        err = ctypes.create_string_buffer(256)
-        rc = _L().kvspaceRealloc(self._kv, key.encode(), len(body), len(attr),
-                                 ctypes.byref(off), err, len(err))
+        rc = _L().kvspaceRealloc(self._kv, key.encode(), None, len(body), len(attr),
+                                 ctypes.byref(off))
         if rc != KVSPACE_OK:
-            raise RuntimeError(err.value.decode() or f"realloc({key}) failed")
+            raise RuntimeError(f"realloc({key}) failed: {os.strerror(-rc)}")
         base = _L().kvspaceXvalueInProcessAddress(self._kv)
         self._base = base
         addr = ctypes.cast(base, ctypes.c_void_p).value + off.value
@@ -366,52 +343,46 @@ class KVSpace:
         self._write(key, val)
 
     def delete(self, key: str):
-        err = ctypes.create_string_buffer(256)
-        rc = _L().kvspaceFree(self._kv, key.encode(), err, len(err))
+        rc = _L().kvspaceFree(self._kv, key.encode(), None)
         # 删不存在的键不算错误（与旧 Del 一致）。
         if rc not in (KVSPACE_OK, KVSPACE_MISSING):
-            raise RuntimeError(err.value.decode() or f"free({key}) failed")
+            raise RuntimeError(f"free({key}) failed: {os.strerror(-rc)}")
 
     def deltree(self, prefix: str):
-        err = ctypes.create_string_buffer(256)
-        rc = _L().kvspaceDeltree(self._kv, prefix.encode(), err, len(err))
+        rc = _L().kvspaceDeltree(self._kv, prefix.encode())
         if rc != KVSPACE_OK:
-            raise RuntimeError(err.value.decode() or f"deltree({prefix}) failed")
+            raise RuntimeError(f"deltree({prefix}) failed: {os.strerror(-rc)}")
 
     def cp(self, src: str, dst: str):
-        err = ctypes.create_string_buffer(256)
-        rc = _L().kvspaceCp(self._kv, src.encode(), dst.encode(), err, len(err))
+        rc = _L().kvspaceCp(self._kv, src.encode(), dst.encode())
         if rc != KVSPACE_OK:
-            raise RuntimeError(err.value.decode() or f"cp({src},{dst}) failed")
+            raise RuntimeError(f"cp({src},{dst}) failed: {os.strerror(-rc)}")
 
     def cpdir(self, src: str, dst: str):
-        err = ctypes.create_string_buffer(256)
-        rc = _L().kvspaceCpdir(self._kv, src.encode(), dst.encode(), err, len(err))
+        rc = _L().kvspaceCpdir(self._kv, src.encode(), dst.encode())
         if rc != KVSPACE_OK:
-            raise RuntimeError(err.value.decode() or f"cpdir({src},{dst}) failed")
+            raise RuntimeError(f"cpdir({src},{dst}) failed: {os.strerror(-rc)}")
 
     # ── Directory ────────────────────────────────────────────
 
     def mkindex(self, path: str, capacity: int = 0):
         # capacity 随 ABI 删除（容量是存储层的物理分配属性，不进 wire）。
         del capacity
-        err = ctypes.create_string_buffer(256)
-        rc = _L().kvspaceMkindex(self._kv, path.encode(), err, len(err))
+        rc = _L().kvspaceMkindex(self._kv, path.encode())
         if rc != KVSPACE_OK:
-            raise RuntimeError(err.value.decode() or f"mkindex({path}) failed")
+            raise RuntimeError(f"mkindex({path}) failed: {os.strerror(-rc)}")
 
     def list(self, prefix: str, resolve: bool = True) -> list[str]:
         """直接子项名。**顺序是后端顺序，不排序**（排序在上层做）。"""
         del resolve
-        err = ctypes.create_string_buffer(256)
         n = ctypes.c_int64(0)
         m = ctypes.c_uint32(0)
         rc = _L().kvspaceListlen(self._kv, prefix.encode(),
-                                 ctypes.byref(n), ctypes.byref(m), err, len(err))
+                                 ctypes.byref(n), ctypes.byref(m))
         if rc != KVSPACE_OK:
             if rc == KVSPACE_MISSING:
                 return []
-            raise RuntimeError(err.value.decode() or f"listlen({prefix}) failed")
+            raise RuntimeError(f"listlen({prefix}) failed: {os.strerror(-rc)}")
         if n.value <= 0:
             return []
         cap = n.value * (m.value + 1)
@@ -421,8 +392,8 @@ class KVSpace:
         generation = ctypes.c_uint64(0)
         rc = _L().kvspaceList(self._kv, prefix.encode(), buf, cap,
                               ctypes.byref(length), ctypes.byref(count),
-                              ctypes.byref(generation), err, len(err))
+                              ctypes.byref(generation))
         if rc != KVSPACE_OK:
-            raise RuntimeError(err.value.decode() or f"list({prefix}) failed")
+            raise RuntimeError(f"list({prefix}) failed: {os.strerror(-rc)}")
         raw = buf.raw[:length.value]
         return [p.decode() for p in raw.split(b"\x00") if p]

@@ -124,7 +124,7 @@ Erlang 的轻量进程 + mailbox 模型：每个进程有独立内存，通过�
 | Erlang | 1986 | Joe Armstrong（Ericsson） |
 | Plan 9 | 1987 开发，1992 发布 | Bell Labs |
 | Blackboard | 1970s～80s | CMU（HEARSAY-II） |
-| Temporal/DBOS | 2019/2022 | 前 Uber 团队 / Stanford·MIT |
+| Temporal/DBOS | 2019/2022 | 前 Uber 团队 / Stanford/MIT |
 
 论年份，**SECD（1964）最古老**。
 

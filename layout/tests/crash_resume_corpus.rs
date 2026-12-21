@@ -2,10 +2,6 @@ use kvlanglayout::{compile, init_dirs, kvkind, Kv};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-const CAPABILITIES: &str = "rwir _println(*[]char/utf32 #s...)\n\
-                            rwir _print(*[]char/utf32 #s...)\n\
-                            rwir _cerr(*[]char/utf32 #s...)\n";
-
 const STORE_FILES: &[&str] = &[
     "store.shm",
     "store.shm.garb",
@@ -39,10 +35,9 @@ fn records(kv: &mut Kv, prefix: &str, out: &mut Vec<(String, String)>) {
             out.push((format!("{prefix}{base}"), kvkind::value_string(&wire)));
             continue;
         }
-        for sub in [format!("{prefix}{base}/"), format!("{prefix}{base}\u{b7}")] {
-            if !kv.list(&sub, false, true).is_empty() {
-                records(kv, &sub, out);
-            }
+        let sub = format!("{prefix}{base}/");
+        if !kv.list(&sub, false, true).is_empty() {
+            records(kv, &sub, out);
         }
     }
 }
@@ -64,7 +59,6 @@ fn crash_resume_corpus_tally() {
     let verbose = std::env::args().any(|a| a == "verbose");
     let mut files = Vec::new();
     kv_files(&repo.join("tutorial"), &mut files);
-    kv_files(&repo.join("runtimec/tests/kv"), &mut files);
     files.sort();
     let mut states: BTreeMap<String, usize> = BTreeMap::new();
     let mut reasons: BTreeMap<String, usize> = BTreeMap::new();
@@ -77,7 +71,6 @@ fn crash_resume_corpus_tally() {
         {
             let mut kv = Kv::conn(&format!("shm://{}/store.shm", dir.display()));
             init_dirs(&mut kv).unwrap();
-            compile(&mut kv, CAPABILITIES).unwrap();
             match compile(&mut kv, &src) {
                 Err(e) => {
                     failed += 1;

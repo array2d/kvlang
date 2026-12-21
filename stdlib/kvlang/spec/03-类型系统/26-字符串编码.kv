@@ -11,7 +11,7 @@ bufferarray 提供连续字节缓冲、有效长度与容量。本章规定这�
 
 **key 侧与 value 侧的默认编码不同**（2026-11-06 用户裁决）：
 
-- **key 侧**：字符串键（`[]char/utf8·value` 中 key 侧的 `[]char/<enc>`）与路径名，**utf8 是默认**；
+- **key 侧**：字符串键（`[]char/utf8/value` 中 key 侧的 `[]char/<enc>`）与路径名，**utf8 是默认**；
 - **value 侧**：落到 KV 树的字符串值，**未显式标注时以 utf32 承载**——与 §三「string 包工作面是
   utf32」一致，源码里的字符串字面量与 string 包函数因此无需逐处显式转码；
 - **key 本身与 ptr 类型的 body 恒 utf8**：kvlang 指针（`*T`）的 body 是目标 **key 路径**，
@@ -33,7 +33,7 @@ utf32 是码点序列（4B×N），**定宽、可索引**，供用户 kv 代码�
 
 ```
 // 存储读出的串默认 utf8；要逐码点处理，先显式转 utf32
-d·name -> s8                     // s8: []char/utf8（普通 key 读；按名访问不经算子）
+d/name -> s8                     // s8: []char/utf8（普通 key 读；按名访问不经算子）
 char/utf32(s8) -> s32            // s32: []char/utf32，定宽可索引
 s32[0] -> c                      // O(1) 码点取
 ```
@@ -43,7 +43,7 @@ utf8 → utf32 的转换是**显式**的（编码纪律，见 [[字符串与空�
 
 ## 三、string 标准库只处理定宽（utf32）
 
-string 包的处理函数（`string·len`、`string·find`、`string·slice`、`string·concat` 等）
+string 包的处理函数（`string/len`、`string/find`、`string/slice`、`string/concat` 等）
 **通常只能处理定宽编码的字符串**——utf32（及 utf8 转换后的工作形态）：
 
 - 传入 utf8 串必须先转 utf32 再交 string 包处理；

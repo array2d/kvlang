@@ -4,16 +4,18 @@ lib kvlang/spec/runtime语义/执行模型_续 {
 
 ## 栈帧字段
 
-每个调用帧的运行时字段以 `‥`（U+2025，TWO DOT LEADER）为前缀，不进普通目录索引：
+运行时字段以 `‥`（U+2025，TWO DOT LEADER）为前缀。下表按路径排序。
 
-| 字段 | 含义 |
+| 路径 | 含义 |
 |------|------|
-| `‥lib` | 软链接到 `/lib/<pkg>·<name>`——指令树零拷贝共享，全帧只存一份 |
-| `‥callpc` | 发起本帧调用的指令 PC |
-| `‥returnpc` | 返回后继续的 PC |
-| `‥pc` / `‥status` | **仅根帧**（`/vthread/<vid>/`）持有，记录整个 vthread 的当前 PC 与状态 |
+| `/vthread/<vid>/<stackid>/‥callpc` | 发起本帧调用的指令位置 |
+| `/vthread/<vid>/<stackid>/‥lib` | 指向 `/lib/<pkg>/<name>` 的共享函数定义 |
+| `/vthread/<vid>/<stackid>/‥returnpc` | 返回后继续执行的位置 |
+| `/vthread/<vid>/‥error` | 执行失败时的错误码 |
+| `/vthread/<vid>/‥pc` | 当前帧编号和指令行号 |
+| `/vthread/<vid>/‥status` | 线程状态 |
 
-runtime **不得**另存独立的调用栈结构：帧序号本身即调用链（`/vthread/<vid>/[d]`，`d` 递增）。
+每个帧都是虚拟线程根目录的直接子目录，如 `/vthread/42/1/` 和 `/vthread/42/2/`。执行器从 KVSpace 读取完整调用链。
 
 ### `‥pc` 槽编码
 
@@ -23,9 +25,9 @@ source logical program counter。整值写，热路径不缺省。
 `‥callpc`、`‥returnpc` **同编码**，区别只在指向：`‥callpc` 是「哪条指令发起了本帧」，
 `‥returnpc` 是「本帧返回后在调用方继续的位置」。
 
-### `vthread·pc()`
+### `vthread/pc()`
 
-`vthread·pc()` 无读参，返回**两个结果**（`int32` 与 `[2]int32`），给调试、崩溃恢复与调度
+`vthread/pc()` 无读参，返回**两个结果**（`int32` 与 `[2]int32`），给调试、崩溃恢复与调度
 提供可比较的执行位置：
 
 | 结果 | 类型 | 含义 |
@@ -35,14 +37,14 @@ source logical program counter。整值写，热路径不缺省。
 
 ## 两个轴：s0 与 s1
 
-函数体以二元坐标 `[s0,s1]` 定位（见 [[指令布局格式]]）：
+函数体以 `.text/[s0,s1]` 定位（见 [[指令布局格式]]）：
 
 | 轴 | 含义 |
 |---|---|
-| `s0` | **指令轴**：行号。`[0,·]` 是签名行，指令从 `[1,·]` 起（指令 0 落在第 1 行） |
+| `s0` | **指令轴**：行号。`[0,/]` 是签名行，指令从 `[1,/]` 起（指令 0 落在第 1 行） |
 | `s1` | **参数轴**：该指令内的槽序号（读参、写参各占一段） |
 
-`vthread·pc()` 的 `result1[1]` 是**当前指令的 s0**，不是参数轴、不是 source pc。
+`vthread/pc()` 的 `result1[1]` 是**当前指令的 s0**，不是参数轴、不是 source pc。
 
 **与执行游标的关系**：执行器内部用稠密指令标识符（从 0 起），它等于 `s0 - 1`；两者不得混用——
 `s0` 是坐标轴上的行号，稠密标识符是 Program 内的序号。取 s0 必须由坐标轴换算，不得把稠密
@@ -50,7 +52,7 @@ source logical program counter。整值写，热路径不缺省。
 
 - **纯读**：不创建、不修改任何 key，也不改变执行位置；
 - 任一结果取不到 ⇒ **具名失败**，不得用 0 顶替（0 是合法的 stackid，顶替会制造假位置）；
-- 与 `‥pc` 的关系：`‥pc` 是持久化的 `[stackid, source pc]`，`vthread·pc()` 的 `result1` 是
+- 与 `‥pc` 的关系：`‥pc` 是持久化的 `[stackid, source pc]`，`vthread/pc()` 的 `result1` 是
   **当前活跃帧**的 `[stackid, s0]`；两者不是同一事实，不得互相推导。
 
 ### `‥status` 槽编码
@@ -86,31 +88,31 @@ runtime **可以**为本 vthread 帧子树内、`FIXED_SMALL` 的读槽缓存按
 ## vthread
 
 vthread 是 kvlang 的执行线程，句柄为整数 `vid`，根在 `/vthread/<vid>/`。进程与 vid 为 1:1（当前驱动
-模型）。以下为 native 的 `vthread·*` 指令语义：
+模型）。以下为 native 的 `vthread/*` 指令语义：
 
-- `vthread·create(funckey) -> vid`：分配新 vid、建栈索引、bootstrap 被调函数首指令、置 `init`，返回
+- `vthread/create(funckey) -> vid`：分配新 vid、建栈索引、bootstrap 被调函数首指令、置 `init`，返回
   vid 句柄。**只创建不运行**。
-- `vthread·run(vid)`：以 vid 为参数，从其持久化 `‥pc` 驱动到结束（阻塞）。这是 create 之外的独立子
-  vid 的运行入口，也是崩溃恢复入口（`byteseek run <vid>`）。子 vid 命中须经 def rwir 路由的 rwir 时经
+- `vthread/run(vid)`：以 vid 为参数，从其持久化 `‥pc` 驱动到结束（阻塞）。这是 create 之外的独立子
+  vid 的运行入口，也是崩溃恢复入口（`byteseek run <vid>`）。子 vid 命中须经 def rwkernel 路由的 rwkernel 时经
   `out_pc` 冒泡给上层驱动派发、推进子 pc 后重入续驱。
-- `vthread·call(funckey)`：在**当前 vthread（同 vid）**内按运行时 funckey 造一次动态 `call`，被调函
-  数跑到结束再回本指令后继。**不新开 vid、不挂起**——被调里的 rwir 由当前驱动就地派发。
-- `vthread·sleep(dur)`：让当前 vthread 阻塞 `dur`（`time/duration`，纳秒），到点后推进 PC。
-- `vthread·setstatus(status)`：置本 vthread 状态并把 PC 前进到下一指令。恢复执行即把 `‥status` 改回
+- `vthread/call(funckey)`：在**当前 vthread（同 vid）**内按运行时 funckey 造一次动态 `call`，被调函
+  数跑到结束再回本指令后继。**不新开 vid、不挂起**——被调里的 rwkernel 由当前驱动就地派发。
+- `vthread/sleep(dur)`：让当前 vthread 阻塞 `dur`（`time/duration`，纳秒），到点后推进 PC。
+- `vthread/setstatus(status)`：置本 vthread 状态并把 PC 前进到下一指令。恢复执行即把 `‥status` 改回
   `running` 再驱动该 vid。
 
-`vthread·create` 与 `vthread·run` 是**两步分离**（对应 `byteseek create <fn>` /
-`byteseek run <vid>` 两个子命令）；`vthread·call` 是同 vid 内的动态调用。
+`vthread/create` 与 `vthread/run` 是**两步分离**（对应 `byteseek create <fn>` /
+`byteseek run <vid>` 两个子命令）；`vthread/call` 是同 vid 内的动态调用。
 三者**不得**混同。锚例：`tutorial/{runtimec,byteseek,byteseek-stdlib}/15-vthread/`
 （`01-call.kv`、`03-create-run.kv`、`04-sleep.kv`、`02-crashrecover.kv`）。
 
 ## networld 与外部世界
 
-runtime 核心不含 I/O；与外部世界（进程、文件系统、网络）的交互一律经 `networld/*` rwir（见 [[runtime
+runtime 核心不含 I/O；与外部世界（进程、文件系统、网络）的交互一律经 `networld/*` rwkernel（见 [[runtime
 开发规范]]）。`/networld/<host>` 是本机在该命名空间下的身份（`host` 取裸 hostname）。外部产物（如子
 进程 stdout/stderr）经**扩展世界句柄（`@` 前缀，@ext）**登记：写槽的 wire langtype 带 `@` 前缀，
 body 为逻辑定位串（如 `/networld/<host>/proc/<pid>-<n>/stdout`），读取时由**支持 `@` 的
-rwir**（如 byteseek 的 networld/proc、networld/fs 一族）按该定位串兑现真实字节。锚例：
+rwkernel**（如 byteseek 的 networld/proc、networld/fs 一族）按该定位串兑现真实字节。锚例：
 `tutorial/byteseek/14-networld/`。
 
 > **实现现状**（规范外提示）：当前 Rust runtime 以 `bootstrap → run_vid` 循环主导驱动 vthread；尚未
@@ -122,14 +124,14 @@ rwir**（如 byteseek 的 networld/proc、networld/fs 一族）按该定位串�
 kvlang **没有独立调试器进程，也没有 `--debug` 开关**。调试模型是：**让 vthread 停在某处、把整个执行
 状态留在 kvspace，再用 kvspace 命令静态读取**。
 
-- **暂停**：`debugger()` 是 native builtin，等价 `vthread·setstatus("paused")`——置 `‥status=paused`
+- **暂停**：`debugger()` 是 native builtin，等价 `vthread/setstatus("paused")`——置 `‥status=paused`
   并**先把 PC 前进到下一条指令**，解释循环因状态门停机，进程正常退出。恢复后从下一条继续，**不得**重
   复执行断点处指令。
 - **观察 PC 与状态**：`‥` 前缀字段用 `kvspace get` 按 key 直读（不进目录索引）：
   `/vthread/<vid>/‥status`、`/vthread/<vid>/‥pc`。
-- **PC 即调用栈**：嵌套帧路径 `/vthread/<vid>/[1,0]/[1,0]/[2,0]` 逐段即调用链，无需另存栈结构。
+- **调用栈**由 `‥pc` 定位当前帧，再沿 `‥callpc` 回溯到根帧。
 - **观察源码**：`kvlang printlib` 把 `/lib` 子树逆向重建为可运行 kvlang，并以 `#` 注释标出每条指令的
-  `[s0,s1]` 槽位，是核对 layout 结果与坐标 bug 的透视镜；`kvlang·printstack(vid)` 渲染活动栈。
+  `[s0,s1]` 槽位，是核对 layout 结果与坐标 bug 的透视镜；`kvlang/printstack(vid)` 渲染活动栈。
 - **恢复**：`kvspace set /vthread/<vid>/‥status running` 后
   `byteseek run <vid>` 从持久化 `‥pc` 续跑。
 

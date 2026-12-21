@@ -2,16 +2,21 @@
 // 建 arr[i]=i，对 0..N-1 逐个二分，累加命中下标；N 由 __SCALE__ 占位（勿改逻辑）
 // 期望输出（N=32 时）:
 //   bsearch: found = 32 sum = 496
+rwfunc record_match(int64 #found, int64 #sum, int64 #index) -> (*int64 #next_found, *int64 #next_sum) {
+	found + 1 -> *next_found
+	sum + index -> *next_sum
+}
+
 rwfunc bsearch(*'[int64]'int64 #arr, *int64 #n, *int64 #target) -> (*int64 #idx) {
 	0 -> lo:int64
 	*n - 1 -> hi:int64
-	-1 -> *idx
+	-1 -> result:int64
 	while (lo <= hi) {
 		lo + hi -> s:int64
 		s ÷ 2 -> mid:int64
-		(*arr)·*mid -> mv:int64
+		(*arr)/{mid} -> mv:int64
 		if (mv == *target) {
-			mid -> *idx
+			mid -> result
 			hi + 1 -> lo
 		} else if (mv < *target) {
 			mid + 1 -> lo
@@ -19,6 +24,7 @@ rwfunc bsearch(*'[int64]'int64 #arr, *int64 #n, *int64 #target) -> (*int64 #idx)
 			mid - 1 -> hi
 		}
 	}
+	result -> *idx
 }
 
 rwfunc test() -> () {
@@ -26,24 +32,23 @@ rwfunc test() -> () {
 	arr:'[int64]'int64 = {}
 	0 -> i:int64
 	while (i < n) {
-		i -> arr·*i
+		i -> arr/{i}
 		i + 1 -> i
 	}
-	t0:int64 = time·_now()
+	t0:int64 = time/_now()
 	0 -> sum:int64
 	0 -> found:int64
 	0 -> q:int64
 	while (q < n) {
 		bsearch(arr, n, q) -> idx:int64
 		if (idx != -1) {
-			found + 1 -> found
-			sum + idx -> sum
+			record_match(found, sum, idx) -> (found, sum)
 		}
 		q + 1 -> q
 	}
-	t1:int64 = time·_now()
-	_println("bsearch: found =", found, "sum =", sum)
+	t1:int64 = time/_now()
 	ns:int64 = t1 - t0
+	_println("bsearch: found =", found, "sum =", sum)
 	_println("__bench_ns:", ns)
 	_println("__bench_input: N=__SCALE__")
 }

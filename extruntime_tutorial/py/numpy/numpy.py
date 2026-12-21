@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""numpy rwirext —— 单文件引擎 + 编排器。
+"""numpy rwkernelext —— 单文件引擎 + 编排器。
 
     python numpy.py <file.kv>
 
 依序执行：
   1. Publish /‥isa control store via `byteseek isa publish`;
-  2. Register numpy·* ops under /lib/numpy·* via kvlangDefRwir and serve vids/<vid> handoffs;
+  2. Register numpy/* ops under /lib/numpy/* via kvlangDefRwkernel and serve vids/<vid> handoffs;
   3. Lay out .kv into kvspace via kvlanglayout (normalizing legacy numpy.foo syntax);
-  4. Run main via byteseek, handing off numpy·* ops through /lib/<op>/vids/<vid>.
+  4. Run main via byteseek, handing off numpy/* ops through /lib/<op>/vids/<vid>.
 
 设计要点：
   · ndarray 不是新类型，就是 [dims]dtype——一维字面量由 kvlang 产生，更高的秩由 numpy
@@ -15,9 +15,9 @@
   - Uses kvspace v2 single-key wire format (8B head + trailing attr):
     reads via kvspaceGet + kvspaceGetHead across shm:// and fs://;
     writes via kvlangXvalueHeadNewTensor / kvlangXvalueHeadNewScalar.
-  - Resolves opcode and operands via kvlangRwirextParams, reading ndarray slots by path first
-    and falling back to kvlangRwirextResolveRead; resolves write slots via kvlangRwirextResolveWrite.
-  - numpy·print writes directly to this process's stdout.
+  - Resolves opcode and operands via kvlangRwkernelextParams, reading ndarray slots by path first
+    and falling back to kvlangRwkernelextResolveRead; resolves write slots via kvlangRwkernelextResolveWrite.
+  - numpy/print writes directly to this process's stdout.
 """
 
 import ast
@@ -130,19 +130,19 @@ def _bind():
                                                ctypes.POINTER(ctypes.POINTER(ctypes.c_uint8)),
                                                ctypes.POINTER(ctypes.c_uint64)]
     _ks.kvlangXvalueHeadNewTensor.restype = ctypes.c_int
-    # rwirext ABI（kvspace 不提供的 runtime 语义）：句柄传扩展自连的 kvspace
-    for fn in ("kvlangRwirextParams", "kvlangRwirextResolveRead", "kvlangRwirextResolveReadPath",
-               "kvlangRwirextResolveWrite", "kvlangRwirextNextPc"):
+    # rwkernelext ABI（kvspace 不提供的 runtime 语义）：句柄传扩展自连的 kvspace
+    for fn in ("kvlangRwkernelextParams", "kvlangRwkernelextResolveRead", "kvlangRwkernelextResolveReadPath",
+               "kvlangRwkernelextResolveWrite", "kvlangRwkernelextNextPc"):
         getattr(_rt, fn).restype = ctypes.c_void_p
-    _rt.kvlangDefRwir.restype = ctypes.c_int
-    _rt.kvlangDefRwir.argtypes = [ctypes.c_void_p, ctypes.c_char_p,
+    _rt.kvlangDefRwkernel.restype = ctypes.c_int
+    _rt.kvlangDefRwkernel.argtypes = [ctypes.c_void_p, ctypes.c_char_p,
                                   ctypes.POINTER(ctypes.c_char_p), ctypes.c_int32,
                                   ctypes.POINTER(ctypes.c_char_p), ctypes.c_int32]
-    _rt.kvlangRwirextParams.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
-    _rt.kvlangRwirextResolveRead.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
-    _rt.kvlangRwirextResolveReadPath.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
-    _rt.kvlangRwirextResolveWrite.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
-    _rt.kvlangRwirextNextPc.argtypes = [ctypes.c_char_p]
+    _rt.kvlangRwkernelextParams.argtypes = [ctypes.c_void_p, ctypes.c_char_p]
+    _rt.kvlangRwkernelextResolveRead.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
+    _rt.kvlangRwkernelextResolveReadPath.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
+    _rt.kvlangRwkernelextResolveWrite.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
+    _rt.kvlangRwkernelextNextPc.argtypes = [ctypes.c_char_p]
     _lay.kvlangLayoutCode.restype = ctypes.c_int
     _lay.kvlangLayoutCode.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_char_p,
                                       ctypes.c_uint32, ctypes.c_char_p, ctypes.c_uint32]
@@ -231,10 +231,10 @@ _MANIPULATION = {
 }
 _CATEGORIES = {"creation": _CREATION, "elementwise": _ELEMENTWISE, "matmul": _MATMUL,
                "reduce": _REDUCE, "manipulation": _MANIPULATION}
-OPS = {f"numpy·_{n}": spec for cat in _CATEGORIES.values() for n, spec in cat.items()}
-PRINT_OP = "numpy·_print"
+OPS = {f"numpy/_{n}": spec for cat in _CATEGORIES.values() for n, spec in cat.items()}
+PRINT_OP = "numpy/_print"
 SHARED_VIDS = "/vthread/‥vids"
-SHARED_VIDS_TYPE = "[]char/utf32·[]char/utf32"
+SHARED_VIDS_TYPE = "'[]char/utf32'[]char/utf32"
 
 
 class Engine:
@@ -354,12 +354,12 @@ class Engine:
 
     # Read arg: load ndarray from frame slot path, or fall back to resolve_read for literals.
     def read_arg(self, pc, i):
-        path = _s(_rt.kvlangRwirextResolveReadPath(self.kv, pc.encode(), i))
+        path = _s(_rt.kvlangRwkernelextResolveReadPath(self.kv, pc.encode(), i))
         if path:
             v = self.view(path)
             if v is not None:
                 return v
-        return _parse(_s(_rt.kvlangRwirextResolveRead(self.kv, pc.encode(), i)))
+        return _parse(_s(_rt.kvlangRwkernelextResolveRead(self.kv, pc.encode(), i)))
 
     def _ensure_vids_queue(self, op):
         if not self.kv_exists(SHARED_VIDS):
@@ -392,25 +392,25 @@ class Engine:
         for op, (nr, _) in OPS.items():
             rp = _arr(["*"] * nr)
             wp = _arr(["*"])
-            _rt.kvlangDefRwir(self.kv, op.encode(), rp, nr, wp, 1)
+            _rt.kvlangDefRwkernel(self.kv, op.encode(), rp, nr, wp, 1)
             self._ensure_vids_queue(op)
         rp = _arr(["*..."])
-        _rt.kvlangDefRwir(self.kv, PRINT_OP.encode(), rp, 1, None, 0)
+        _rt.kvlangDefRwkernel(self.kv, PRINT_OP.encode(), rp, 1, None, 0)
         self._ensure_vids_queue(PRINT_OP)
 
     def _handle(self, op, nr, fn, pc):
-        params = _s(_rt.kvlangRwirextParams(self.kv, pc.encode())).split("\n")
+        params = _s(_rt.kvlangRwkernelextParams(self.kv, pc.encode())).split("\n")
         if op == PRINT_OP:
             parts = []
             for i in range(len(params) - 1):
-                path = _s(_rt.kvlangRwirextResolveReadPath(self.kv, pc.encode(), i))
+                path = _s(_rt.kvlangRwkernelextResolveReadPath(self.kv, pc.encode(), i))
                 v = self.view(path) if path else None
                 parts.append(_fmt(v) if v is not None
-                             else _s(_rt.kvlangRwirextResolveRead(self.kv, pc.encode(), i)))
+                             else _s(_rt.kvlangRwkernelextResolveRead(self.kv, pc.encode(), i)))
             print(" ".join(parts), flush=True)
         else:
             args = [self.read_arg(pc, i) for i in range(nr)]
-            self.alloc(_s(_rt.kvlangRwirextResolveWrite(self.kv, pc.encode(), 0)), np.asarray(fn(args)))
+            self.alloc(_s(_rt.kvlangRwkernelextResolveWrite(self.kv, pc.encode(), 0)), np.asarray(fn(args)))
 
     def serve(self, stop):
         table = {**OPS, PRINT_OP: (1, None)}
@@ -425,7 +425,7 @@ class Engine:
                     if not pc:
                         continue
                     claimed.add(vid)
-                    ps = _s(_rt.kvlangRwirextParams(self.kv, pc.encode())).split("\n")
+                    ps = _s(_rt.kvlangRwkernelextParams(self.kv, pc.encode())).split("\n")
                     op = ps[0] if ps else ""
                     if op not in table:
                         continue
@@ -434,22 +434,10 @@ class Engine:
                         self._handle(op, nr, fn, pc)
                     except Exception as e:                 # 计算失败也要放行，避免 run 阻塞超时
                         print(f"[numpy] {op} @ {pc}: {e}", file=sys.stderr, flush=True)
-                    nxt = _s(_rt.kvlangRwirextNextPc(pc.encode()))
+                    nxt = _s(_rt.kvlangRwkernelextNextPc(pc.encode()))
                     self.kv_set(f"/vthread/{vid}/‥pc", nxt)
                     self.kv_del(f"/lib/{op}/vids/{vid}")
             time.sleep(0.005)
-
-
-def _normalize_legacy_syntax(src: str) -> str:
-    # Normalize legacy dot member syntax (numpy.foo / demo.main) outside comments and strings.
-    out = []
-    for line in src.splitlines():
-        if line.lstrip().startswith("//"):
-            out.append(line)
-            continue
-        line = re.sub(r"\b(numpy|demo)\.([A-Za-z_]\w*)\b", r"\1·\2", line)
-        out.append(line)
-    return "\n".join(out) + ("\n" if src.endswith("\n") else "")
 
 
 def _env():
@@ -511,7 +499,7 @@ def run(kvfile, dsn=None):
         eng = Engine(dsn)
         eng.register()
 
-        src = _normalize_legacy_syntax(kvfile.read_text(encoding="utf-8"))
+        src = kvfile.read_text(encoding="utf-8")
         entry_buf = ctypes.create_string_buffer(512)
         err_buf = ctypes.create_string_buffer(512)
         if _lay.kvlangLayoutCode(src.encode(), dsn.encode(),

@@ -7,7 +7,7 @@ lib kvlang/spec/设计理由/代码层级 {
 代码组织层级是语言的骨架。层级太少则无法表达大型程序的模块化需求；层级太多则概念负担重、规则相互干
 扰。
 
-kvlang 选择三级：lib（包）、rwfunc（函数）、rwir（原子指令）。选三级的根本理由是：这三级与 kvspace
+kvlang 的三个层级是 lib（包）、rwfunc（函数）、rwkernel（读写内核）。这三级与 kvspace
 树的层次结构天然对齐，每级都有对应的路径层次，没有一级是多余的抽象。if/while/for 等控制流结构由
 layout lower 阶段展平为 goto/br，不构成独立的代码组织层级。
 
@@ -28,22 +28,18 @@ if/while/for 等控制结构经 layout lower 阶段展平为 goto/br（目标解
 使语义规范变成两套：一套是高级控制流语法，一套是 goto/br 展开形式，维护者须同时保证一致性。保持
 lower 不可见消除了这个负担。
 
-## 为什么 rwir 是原子不可分的
+## 为什么 rwkernel 以一次派发为界
 
-rwir（read-write IR）是最小执行单元，原子性是其定义的一部分。
+rwkernel（read-write kernel）声明一段连续执行的计算。layout 检查它的读写签名。
+独立执行时，运行时派发一次，内核内部无需逐条返回 kvlang 取指。
 
-原子不可分的动机来自 rwir 的兑现机制：rwir 可由任意后端引擎（GPU kernel、numpy、OS 调用）实现，
-runtime 对每条 rwir 的唯一承诺是"单次原子调用"——它不能拆开一条 rwir 的执行、在中间插入其他指令。若
-rwir 可再分，这个承诺就无法成立，后端引擎的实现自由度会大幅收窄。
+一次派发只规定执行边界。输出何时可见、崩溃后能否从入口重放，仍由读写关系和进度提交规则决定。
 
-原子性还带来 layout 层面的好处：layout 对 rwir 签名做完整的类型检查，若 rwir 可拆分则类型检查边界模
-糊。
+## 为什么 native rwkernel 声明也落入 kvspace
 
-## 为什么 native rwir 声明也落入 kvspace
-
-def rwir 路由头（myrwircaps 对外的统一声明入口）存于
+def rwkernel 路由头（myrwkernelcaps 对外的统一声明入口）存于
 `/lib/<op>`，native 与扩展同形。签名由 layout 按 native
-作者清单写入，runtime 启动按名与 myrwircaps 对账，缺一/多一硬错；
+作者清单写入，runtime 启动按名与 myrwkernelcaps 对账，缺一/多一硬错；
 不再把签名内联在 C 表形成第二份事实源。
 	"#### -> /lib/kvlang/spec/设计理由/代码层级
 }

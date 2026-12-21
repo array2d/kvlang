@@ -10,11 +10,11 @@ struct 点 {
 	y:int64=0
 }
 rwfunc 求和(*点 #p) -> (*int64 #s) {
-	(*p)·x + (*p)·y -> *s
+	(*p)/x + (*p)/y -> *s
 }
 rwfunc 造点(*int64 #a, *int64 #b) -> (*点 #r) {
-	*a -> (*r)·x
-	*b -> (*r)·y
+	*a -> (*r)/x
+	*b -> (*r)/y
 }
 rwfunc test() -> () {
 	a:点 = {x=3 y=4}

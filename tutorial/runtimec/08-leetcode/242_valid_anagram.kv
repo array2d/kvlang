@@ -1,11 +1,11 @@
-// 242: Valid Anagram — dict 字符计数（动态键读写 h·*c，用 has 检存在）
+// 242: Valid Anagram — dict 字符计数（动态键读写 h/{c}，用 has 检存在）
 // 来源: LeetCode #242
 // 期望输出:
 //   true
 //   false
 rwfunc is_anagram(*[]char/utf32 #s, *[]char/utf32 #t) -> () {
-	ns:int64 = string·_len(*s)
-	nt:int64 = string·_len(*t)
+	ns:int64 = string/_len(*s)
+	nt:int64 = string/_len(*t)
 	ok:bool = true
 
 	if (ns != nt) {
@@ -14,22 +14,22 @@ rwfunc is_anagram(*[]char/utf32 #s, *[]char/utf32 #t) -> () {
 		h:'[]char/utf8'int64 = {}
 		0 -> i:int64
 		while (i < ns) {
-			string·_char(*s, i) -> c:char/utf32
-			h·*c != None -> exists:bool
+			string/_char(*s, i) -> c:char/utf32
+			h/{c} != None -> exists:bool
 			if (exists) {
-				h·*c + 1 -> h·*c
+				h/{c} + 1 -> h/{c}
 			} else {
-				1 -> h·*c
+				1 -> h/{c}
 			}
 			i = i + 1
 		}
 		0 -> i
 		while (i < nt) {
-			string·_char(*t, i) -> c
-			h·*c != None -> exists
+			string/_char(*t, i) -> c
+			h/{c} != None -> exists
 			if (exists) {
-				h·*c -> v:int64
-				v - 1 -> h·*c
+				h/{c} -> v:int64
+				v - 1 -> h/{c}
 			} else {
 				false -> ok
 				nt -> i
@@ -38,8 +38,8 @@ rwfunc is_anagram(*[]char/utf32 #s, *[]char/utf32 #t) -> () {
 		}
 		0 -> i
 		while (i < ns) {
-			string·_char(*s, i) -> c
-			h·*c -> v
+			string/_char(*s, i) -> c
+			h/{c} -> v
 
 			if (v != 0) {
 				false -> ok

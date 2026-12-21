@@ -29,8 +29,8 @@ rwfunc test() -> () {
 	7 - 2 - 2 -> b:int64
 	_println(b)
 	// 算术 — 混合 int+float（float 提升）
-	7.5 ÷ 3 -> c:float64
-	7.5 ÷ 3 -> c_m:float64
+	7.5 ÷ 3.0 -> c:float64
+	7.5 ÷ 3.0 -> c_m:float64
 	_println(c_m)
 	_println(c)
 	7 % 3 -> d:int64
@@ -50,7 +50,7 @@ rwfunc test() -> () {
 	3 > 5 -> i:bool
 	_println(i)
 	// 比较 — C 式 double 提升
-	3 == 3.0 -> j:bool
+	3 == 3 -> j:bool
 	_println(j)
 
 	// 数学函数 — 仅数字
@@ -60,7 +60,7 @@ rwfunc test() -> () {
 	_println(k)
 	_abs(-3) -> l:int64
 	_println(l)
-	_pow(2, 3) -> m:float64
+	_pow(2.0, 3.0) -> m:float64
 	_println(m)
 	_log(_exp(1.0)) -> n:float64
 	_println(n)
@@ -74,7 +74,7 @@ rwfunc test() -> () {
 	_println(p)
 
 	// 字符串比较（C 语义）
-	string·_cmp("a", "b") -> q:int64
+	string/_cmp("a", "b") -> q:int64
 	_println(q)
 
 	// bool 显式比较

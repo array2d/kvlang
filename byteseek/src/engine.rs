@@ -3,7 +3,7 @@ use std::ffi::{c_char, c_void};
 use std::ptr::null_mut;
 
 use crate::ffi::*;
-use crate::rwir;
+use crate::rwkernel;
 
 pub struct Engine {
     pub rt: *mut c_void,
@@ -23,13 +23,7 @@ impl Engine {
     fn read_wire(&self, key: &str) -> Option<Vec<u8>> {
         let ck = cs(key);
         let mut off: u64 = 0;
-        let mut err = [0u8; 256];
-        let rc = unsafe {
-            kvspaceResolveOffset(
-                self.kv, ck.as_ptr(), 0, &mut off,
-                err.as_mut_ptr() as *mut c_char, err.len() as u32,
-            )
-        };
+        let rc = unsafe { kvspaceResolveOffset(self.kv, ck.as_ptr(), std::ptr::null(), &mut off) };
         if rc != 0 {
             return None;
         }
@@ -64,15 +58,9 @@ impl Engine {
         }
         let ck = cs(key);
         let mut off: u64 = 0;
-        let mut err = [0u8; 256];
-        let rc = unsafe {
-            kvspaceRealloc(
-                self.kv, ck.as_ptr(), bodylen, attrslen, &mut off,
-                err.as_mut_ptr() as *mut c_char, err.len() as u32,
-            )
-        };
+        let rc = unsafe { kvspaceRealloc(self.kv, ck.as_ptr(), std::ptr::null(), bodylen, attrslen, &mut off) };
         if rc != 0 {
-            return Err(format!("kvspace set {key}: {}", cbuf(&err)));
+            return Err(format!("kvspace set {key}: {rc}"));
         }
         unsafe {
             let base = kvspaceXvalueInProcessAddress(self.kv);
@@ -89,13 +77,7 @@ impl Engine {
         let cp = cs(prefix);
         let mut count: i64 = 0;
         let mut maxlen: u32 = 0;
-        let mut err = [0u8; 256];
-        let rc = unsafe {
-            kvspaceListlen(
-                self.kv, cp.as_ptr(), &mut count, &mut maxlen,
-                err.as_mut_ptr() as *mut c_char, err.len() as u32,
-            )
-        };
+        let rc = unsafe { kvspaceListlen(self.kv, cp.as_ptr(), &mut count, &mut maxlen) };
         if rc != 0 || count <= 0 {
             return Vec::new();
         }
@@ -111,7 +93,6 @@ impl Engine {
             kvspaceList(
                 self.kv, cp.as_ptr(), buf.as_mut_ptr() as *mut c_char, cap,
                 &mut length, &mut got, &mut generation,
-                err.as_mut_ptr() as *mut c_char, err.len() as u32,
             )
         };
         if rc != 0 {
@@ -230,7 +211,7 @@ impl Engine {
 
     fn resolve_ext_bytes(&self, locator: &str) -> Vec<u8> {
         if locator.starts_with("/networld/") && locator.contains("/proc/") {
-            return rwir::networld::proc::resolve_read(locator);
+            return rwkernel::networld::proc::resolve_read(locator);
         }
         locator.as_bytes().to_vec()
     }
@@ -243,7 +224,7 @@ impl Engine {
     }
 
     pub fn read_f64(&self, pc: &str, idx: i32) -> f64 {
-        let p = take(unsafe { kvlangRwirextResolveReadPath(self.kv, cs(pc).as_ptr(), idx) });
+        let p = take(unsafe { kvlangRwkernelextResolveReadPath(self.kv, cs(pc).as_ptr(), idx) });
         if !p.is_empty() {
             let xv = self.get_xvalue(&p);
             if !xv.is_empty() && !value_is_ptr(&xv) && !value_is_ext(&xv) {
@@ -260,26 +241,26 @@ impl Engine {
     }
 
     pub fn read_at(&self, pc: &str, idx: i32) -> String {
-        let p = take(unsafe { kvlangRwirextResolveReadPath(self.kv, cs(pc).as_ptr(), idx) });
+        let p = take(unsafe { kvlangRwkernelextResolveReadPath(self.kv, cs(pc).as_ptr(), idx) });
         if !p.is_empty() {
             let (r, body) = self.head_ref_body(&p);
             if r == 2 {
                 return self.resolve_ext(&body);
             }
         }
-        take(unsafe { kvlangRwirextResolveRead(self.kv, cs(pc).as_ptr(), idx) })
+        take(unsafe { kvlangRwkernelextResolveRead(self.kv, cs(pc).as_ptr(), idx) })
     }
     pub fn read0(&self, pc: &str) -> String {
         self.read_at(pc, 0)
     }
     pub fn write_at(&self, pc: &str, idx: i32) -> String {
-        take(unsafe { kvlangRwirextResolveWrite(self.kv, cs(pc).as_ptr(), idx) })
+        take(unsafe { kvlangRwkernelextResolveWrite(self.kv, cs(pc).as_ptr(), idx) })
     }
     pub fn write0(&self, pc: &str) -> String {
         self.write_at(pc, 0)
     }
     pub fn read_bytes(&self, pc: &str, idx: i32) -> Vec<u8> {
-        let p = take(unsafe { kvlangRwirextResolveReadPath(self.kv, cs(pc).as_ptr(), idx) });
+        let p = take(unsafe { kvlangRwkernelextResolveReadPath(self.kv, cs(pc).as_ptr(), idx) });
         if p.is_empty() {
             return self.read_at(pc, idx).into_bytes();
         }
@@ -304,32 +285,16 @@ impl Engine {
     pub fn set_str_list(&self, dst: &str, items: &[String]) -> KvResult {
         self.set_xvalue_wire(dst, "'[int64]'[]char/utf32", &[], &[])?;
         for (i, it) in items.iter().enumerate() {
-            self.set_kv(&format!("{dst}\u{b7}[{i}]"), it)?;
+            self.set_kv(&format!("{dst}/[{i}]"), it)?;
         }
         Ok(())
     }
 
     pub fn del_tree(&self, prefix: &str) {
-        unsafe {
-            let mut err = [0u8; 256];
-            kvspaceDeltree(
-                self.kv,
-                cs(prefix).as_ptr(),
-                err.as_mut_ptr() as *mut c_char,
-                256,
-            );
-        }
+        unsafe { kvspaceDeltree(self.kv, cs(prefix).as_ptr()) };
     }
     pub fn del(&self, key: &str) {
-        unsafe {
-            let mut err = [0u8; 256];
-            kvspaceFree(
-                self.kv,
-                cs(key).as_ptr(),
-                err.as_mut_ptr() as *mut c_char,
-                256,
-            );
-        }
+        unsafe { kvspaceFree(self.kv, cs(key).as_ptr(), std::ptr::null()) };
     }
     pub fn get_xvalue(&self, key: &str) -> Vec<u8> {
         self.read_wire(key).unwrap_or_default()
@@ -343,7 +308,7 @@ impl Engine {
     }
 
     pub fn register(&self) {
-        rwir::register(self);
+        rwkernel::register(self);
     }
 
     pub fn layout_src(&self, name: &str, src: &str) -> Vec<String> {
@@ -422,14 +387,10 @@ impl Engine {
         inits.dedup();
         inits.sort_by_key(|f| f.matches('/').count());
         for initfn in inits {
-            if self.get_kv(&format!("/lib/{initfn}.src")).is_empty() {
-                continue;
-            }
             if let Err(e) = self.run_fn(&initfn) {
                 crate::elog!("init {initfn}: {e}");
             }
             self.del_tree(&format!("/lib/{initfn}"));
-            self.del(&format!("/lib/{initfn}.src"));
         }
     }
 
@@ -485,8 +446,8 @@ impl Engine {
             let mut c = c0;
             let stop_op = loop {
                 let op = self.op_at(&c);
-                let handled = if rwir::is_inproc(&op) {
-                    if let Err(e) = rwir::dispatch(self, &op, &c) {
+                let handled = if rwkernel::is_inproc(&op) {
+                    if let Err(e) = rwkernel::dispatch(self, &op, &c) {
                         let owner = pc_vid(&c, vid);
                         let msg = format!("{op}: {e}");
                         self.set_vthread_error(owner, &c, &msg);
@@ -502,7 +463,7 @@ impl Engine {
                     break op;
                 }
                 guard_ran = true;
-                let nxt = take(unsafe { kvlangRwirextNextPc(cs(&c).as_ptr()) });
+                let nxt = take(unsafe { kvlangRwkernelextNextPc(cs(&c).as_ptr()) });
                 let nsub = pc_vid(&nxt, vid);
                 self.set_sys_text(&format!("/vthread/{nsub}/\u{2025}pc"), &nxt)?;
                 c = nxt;
@@ -513,7 +474,7 @@ impl Engine {
             let claimed =
                 !stop_op.is_empty() && self.kv_exists(&format!("/lib/{stop_op}/vids"));
             if claimed {
-                if unsafe { kvlangRwirextHandoff(self.kv, cs(sub).as_ptr(), cs(&c).as_ptr()) } != 0 {
+                if unsafe { kvlangRwkernelextHandoff(self.kv, cs(sub).as_ptr(), cs(&c).as_ptr()) } != 0 {
                     return Err(format!("handoff {stop_op} failed @ {c}"));
                 }
             } else {
@@ -523,7 +484,7 @@ impl Engine {
     }
 
     fn op_at(&self, pc: &str) -> String {
-        let params = take(unsafe { kvlangRwirextParams(self.kv, cs(pc).as_ptr()) });
+        let params = take(unsafe { kvlangRwkernelextParams(self.kv, cs(pc).as_ptr()) });
         params.split('\n').next().unwrap_or("").to_string()
     }
 }
@@ -533,7 +494,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn init_with_unclaimed_rwir_errors_instead_of_skipping() {
+    fn init_with_unclaimed_rwkernel_errors_instead_of_skipping() {
         let base = std::env::temp_dir().join(format!("byteseek-drive-{}.shm", std::process::id()));
         let dsn = format!("shm://{}", base.display());
         let rt = unsafe { kvlangRuntimeConnect(cs(&dsn).as_ptr()) };
@@ -548,14 +509,14 @@ mod tests {
         eng.register();
         let rp = [cs("*")];
         let rpp = [rp[0].as_ptr()];
-        let op = cs("drivetest·_unclaimed");
-        unsafe { kvlangDefRwir(kv, op.as_ptr(), rpp.as_ptr(), 1, std::ptr::null(), 0) };
-        let src = "lib drivetest {\n\trwfunc init() -> () {\n\t\tdrivetest·_unclaimed(1)\n\t}\n}\n";
+        let op = cs("drivetest/_unclaimed");
+        unsafe { kvlangDefRwkernel(kv, op.as_ptr(), rpp.as_ptr(), 1, std::ptr::null(), 0) };
+        let src = "lib drivetest {\n\trwfunc init() -> () {\n\t\tdrivetest/_unclaimed(1)\n\t}\n}\n";
         let inits = eng.layout_libs(&[("drivetest.kv", src)]);
-        assert_eq!(inits, ["drivetest·init"]);
+        assert_eq!(inits, ["drivetest/init"]);
         let err = eng.run_fn(&inits[0]).unwrap_err();
         assert!(
-            err.contains("'drivetest·_unclaimed' not implemented by any runtime"),
+            err.contains("'drivetest/_unclaimed' not implemented by any runtime"),
             "{err}"
         );
         unsafe { kvlangRuntimeDisconnect(rt) };

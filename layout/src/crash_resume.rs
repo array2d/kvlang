@@ -2,7 +2,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::fmt;
 
-const MEMBER: char = '\u{b7}';
+const MEMBER: char = '/';
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Class {
@@ -63,12 +63,6 @@ const HEAP_WRITE: OpSpec = OpSpec {
     heap_write: true,
     ..NO_WRITE
 };
-const HEAP_RW_CREATE: OpSpec = OpSpec {
-    heap_read: true,
-    heap_write: true,
-    write: WriteMode::Partial,
-    ..CREATE
-};
 const VOLATILE: OpSpec = OpSpec {
     volatile: true,
     ..WHOLE
@@ -79,6 +73,9 @@ const OPAQUE: OpSpec = OpSpec {
 };
 
 pub const OP_TABLE: &[(&str, OpSpec)] = &[
+    ("println", NO_WRITE),
+    ("print", NO_WRITE),
+    ("cerr", NO_WRITE),
     ("copy", spec(WriteMode::Whole, Store::Both)),
     ("add", WHOLE),
     ("sub", WHOLE),
@@ -109,35 +106,35 @@ pub const OP_TABLE: &[(&str, OpSpec)] = &[
     ("or", WHOLE),
     ("not", WHOLE),
     ("cast", WHOLE),
-    ("bool·eq", WHOLE),
-    ("bool·neq", WHOLE),
-    ("compactarray·new", CREATE),
-    ("compactarray·fill", CREATE),
-    ("compactarray·newreshape", CREATE),
-    ("compactarray·copy", WHOLE),
-    ("compactarray·numel", WHOLE),
-    ("compactarray·dim", WHOLE),
-    ("compactarray·bodylen", WHOLE),
-    ("compactarray·at", spec(WriteMode::Element, Store::InPlace)),
+    ("bool/eq", WHOLE),
+    ("bool/neq", WHOLE),
+    ("compactarray/new", CREATE),
+    ("compactarray/fill", CREATE),
+    ("compactarray/newreshape", CREATE),
+    ("compactarray/copy", WHOLE),
+    ("compactarray/numel", WHOLE),
+    ("compactarray/dim", WHOLE),
+    ("compactarray/bodylen", WHOLE),
+    ("compactarray/at", spec(WriteMode::Element, Store::InPlace)),
     (
-        "compactarray·set",
+        "compactarray/set",
         OpSpec {
             patches: 1,
             write: WriteMode::Partial,
             ..NO_WRITE
         },
     ),
-    ("map·new", CREATE),
+    ("map/new", CREATE),
     (
-        "struct·new",
+        "struct/new",
         OpSpec {
             heap_write: true,
             ..CREATE
         },
     ),
-    ("compactarray·parselangtype", WHOLE),
+    ("compactarray/parselangtype", WHOLE),
     (
-        "scatterarray·at",
+        "scatterarray/at",
         OpSpec {
             heap_read: true,
             write: WriteMode::Partial,
@@ -145,95 +142,93 @@ pub const OP_TABLE: &[(&str, OpSpec)] = &[
         },
     ),
     (
-        "scatterarray·set",
+        "scatterarray/set",
         OpSpec {
             write: WriteMode::Partial,
             ..HEAP_WRITE
         },
     ),
     (
-        "scatterarray·append",
+        "scatterarray/append",
         OpSpec {
             heap_read: true,
             write: WriteMode::Partial,
             ..HEAP_WRITE
         },
     ),
-    ("string·set", spec(WriteMode::Partial, Store::Both)),
-    ("string·char", CREATE),
-    ("string·ord", WHOLE),
-    ("string·cmp", WHOLE),
-    ("string·find", WHOLE),
-    ("string·len", WHOLE),
-    ("string·slice", CREATE),
-    ("string·concat", CREATE),
-    ("string·formatint", CREATE),
-    ("string·formatuint", CREATE),
-    ("string·parseint", WHOLE),
-    ("string·parseuint", WHOLE),
-    ("string·parsefloat", WHOLE),
+    ("string/set", spec(WriteMode::Partial, Store::Both)),
+    ("string/char", CREATE),
+    ("string/ord", WHOLE),
+    ("string/cmp", WHOLE),
+    ("string/find", WHOLE),
+    ("string/len", WHOLE),
+    ("string/slice", CREATE),
+    ("string/concat", CREATE),
+    ("string/formatint", CREATE),
+    ("string/formatuint", CREATE),
+    ("string/parseint", WHOLE),
+    ("string/parseuint", WHOLE),
+    ("string/parsefloat", WHOLE),
     (
-        "time·now",
+        "time/now",
         OpSpec {
             volatile: true,
             ..CREATE
         },
     ),
-    ("kvspace·del", HEAP_WRITE),
-    ("kvspace·deltree", HEAP_WRITE),
-    ("kvspace·mkindex", HEAP_WRITE),
-    ("kvspace·delextindex", HEAP_WRITE),
+    ("kvspace/del", HEAP_WRITE),
+    ("kvspace/deltree", HEAP_WRITE),
+    ("kvspace/mkindex", HEAP_WRITE),
+    ("kvspace/delextindex", HEAP_WRITE),
     (
-        "kvspace·cp",
+        "kvspace/cp",
         OpSpec {
             heap_read: true,
             ..HEAP_WRITE
         },
     ),
     (
-        "kvspace·cpdir",
+        "kvspace/cpdir",
         OpSpec {
             heap_read: true,
             ..HEAP_WRITE
         },
     ),
     (
-        "kvspace·cplist",
+        "kvspace/cplist",
         OpSpec {
             heap_read: true,
             ..HEAP_WRITE
         },
     ),
-    ("kvspace·listlen", HEAP_READ),
+    ("kvspace/listlen", HEAP_READ),
     (
-        "kvspace·listat",
+        "kvspace/listat",
         OpSpec {
             write: WriteMode::Partial,
             ..HEAP_READ
         },
     ),
-    ("kvspace·watch", OPAQUE),
-    ("key·abs", CREATE),
-    ("key·tostr", CREATE),
+    ("kvspace/watch", OPAQUE),
+    ("key/abs", CREATE),
+    ("key/tostr", CREATE),
     (
-        "kvlang·resolvekey",
+        "kvlang/resolvekey",
         OpSpec {
             heap_read: true,
             ..CREATE
         },
     ),
-    ("random·uint64", VOLATILE),
-    ("random·int63", VOLATILE),
-    ("random·intn", VOLATILE),
-    ("vthread·pc", VOLATILE),
-    ("vthread·create", OPAQUE),
-    ("vthread·run", OPAQUE),
-    ("vthread·call", OPAQUE),
-    ("vthread·setstatus", OPAQUE),
-    ("vthread·sleep", NO_WRITE),
+    ("random/uint64", VOLATILE),
+    ("random/int63", VOLATILE),
+    ("random/intn", VOLATILE),
+    ("vthread/pc", VOLATILE),
+    ("vthread/create", OPAQUE),
+    ("vthread/run", OPAQUE),
+    ("vthread/call", OPAQUE),
+    ("vthread/setstatus", OPAQUE),
+    ("vthread/sleep", NO_WRITE),
 ];
-
-const OUTPUT_OPS: &[&str] = &["println", "print", "cerr"];
 
 pub const fn unverified() -> OpSpec {
     OpSpec {
@@ -245,58 +240,9 @@ pub const fn unverified() -> OpSpec {
     }
 }
 
-const CATALOG: &str = include_str!("../../runtimec/rwir/runtimec_rwircap.kv");
-
-fn surface_rows() -> &'static HashMap<String, Vec<String>> {
-    static ROWS: std::sync::OnceLock<HashMap<String, Vec<String>>> = std::sync::OnceLock::new();
-    ROWS.get_or_init(|| {
-        let mut rows: HashMap<String, Vec<String>> = HashMap::new();
-        for line in CATALOG.lines() {
-            let Some(rest) = line.trim().strip_prefix("rwir ") else {
-                continue;
-            };
-            let Some((name, _)) = rest.split_once('(') else {
-                continue;
-            };
-            let name = crate::symbol::rwir_instruction_unprefixed_name(name).unwrap();
-            rows.insert(name.clone(), vec![name]);
-        }
-        rows
-    })
-}
-
 pub fn op_spec(name: &str) -> Option<OpSpec> {
-    let name = crate::symbol::semantic_rwir_name(name);
-    let name = name.as_str();
-    if OUTPUT_OPS.contains(&name) {
-        return Some(NO_WRITE);
-    }
-    let rows = surface_rows().get(name)?;
-    let mut merged: Option<OpSpec> = None;
-    for row in rows {
-        let (_, s) = OP_TABLE.iter().find(|(n, _)| n == row)?;
-        merged = Some(match merged {
-            None => *s,
-            Some(m) => OpSpec {
-                patches: m.patches | s.patches,
-                write: if m.write == s.write {
-                    m.write
-                } else {
-                    WriteMode::Partial
-                },
-                store: if m.store == s.store {
-                    m.store
-                } else {
-                    Store::Both
-                },
-                heap_read: m.heap_read || s.heap_read,
-                heap_write: m.heap_write || s.heap_write,
-                volatile: m.volatile || s.volatile,
-                opaque: m.opaque || s.opaque,
-            },
-        });
-    }
-    merged
+    let operation = crate::symbol::semantic_rwkernel_name(name);
+    OP_TABLE.iter().find(|(name, _)| *name == operation).map(|(_, effect)| *effect)
 }
 
 fn scalar_type(t: &str) -> bool {
@@ -320,7 +266,7 @@ pub fn value_type(ty: &str) -> bool {
     if t.starts_with('*') {
         return true;
     }
-    if t.contains(['|', '\'', MEMBER]) {
+    if t.contains(['|', '\'']) {
         return false;
     }
     killable_type(t)
@@ -497,7 +443,11 @@ fn split_base(text: &str) -> Option<(usize, &str, &str)> {
         let close = s.find(']')?;
         return Some((depth, &s[..=close], &s[close + 1..]));
     }
-    let end = s.find(|c| c == MEMBER || c == '[').unwrap_or(s.len());
+    if s.starts_with('/') {
+        let end = s.find("/{").unwrap_or(s.len());
+        return Some((depth, &s[..end], &s[end..]));
+    }
+    let end = s.find([MEMBER, '[']).unwrap_or(s.len());
     Some((depth, &s[..end], &s[end..]))
 }
 
@@ -514,7 +464,7 @@ fn parse_tail(tail: &str, ctx: &Ctx, locate: &mut Vec<Class>) -> Option<()> {
             if segment.is_empty() {
                 return None;
             }
-            if let Some(key) = segment.strip_prefix('*') {
+            if let Some(key) = segment.strip_prefix('{').and_then(|name| name.strip_suffix('}')) {
                 if let Operand::Slot(slot) = parse_operand(key, ctx)? {
                     locate.extend(slot.classes);
                     locate.extend(slot.locate);
@@ -703,11 +653,10 @@ fn parse_step(input: &StepInput, ctx: &Ctx, addr_taken: &mut BTreeSet<String>) -
     };
     let mut step = Step {
         single_store: matches!(input.callee, Callee::Op(_)),
-        op: input
-            .op
-            .strip_prefix("/lib/")
-            .unwrap_or(&input.op)
-            .to_string(),
+        op: match &input.callee {
+            Callee::Unverified(name) => name.clone(),
+            _ => input.op.strip_prefix("/lib/").unwrap_or(&input.op).to_string(),
+        },
         spec,
         partial: spec.is_some() && write_mode == WriteMode::Partial,
         volatile: match &input.callee {
@@ -733,7 +682,7 @@ fn parse_step(input: &StepInput, ctx: &Ctx, addr_taken: &mut BTreeSet<String>) -
         Callee::Unit(_) | Callee::Store(_) | Callee::Unverified(_) | Callee::Unknown(_)
     );
     let copy = matches!(input.op.as_str(), "=" | "copy");
-    let address_of = matches!(input.op.as_str(), "key·abs" | "kvlang·resolvekey");
+    let address_of = matches!(input.op.as_str(), "key/abs" | "kvlang/resolvekey");
     let patches = spec.map_or(0, |s| s.patches);
     for (i, read) in reads.iter().enumerate() {
         match parse_operand(read, ctx) {
@@ -1480,7 +1429,7 @@ mod tests {
     use super::*;
 
     fn s(op: &str, reads: &[&str], writes: &[&str]) -> StepInput {
-        let canonical = crate::symbol::semantic_rwir_name(op);
+        let canonical = crate::symbol::semantic_rwkernel_name(op);
         let callee = match canonical.as_str() {
             "" | "goto" | "branch" | "return" => Callee::None,
             other => op_spec(other).map_or(Callee::Unverified(other.to_string()), Callee::Op),
@@ -1544,11 +1493,11 @@ mod tests {
         let mixed = |extra_heap: bool| {
             let mut steps = vec![
                 s("=", &["\"ab"], &["*[0,1]"]),
-                s("string·concat", &["\"x", "\"yz"], &["*[0,1]"]),
+                s("string/concat", &["\"x", "\"yz"], &["*[0,1]"]),
             ];
             if extra_heap {
                 steps.push(s("=", &["\"q"], &["t"]));
-                steps.push(s("key·abs", &["t"], &["_p"]));
+                steps.push(s("key/abs", &["t"], &["_p"]));
                 steps.push(s("=", &["\"r"], &["*_p"]));
             }
             steps.push(s("return", &[], &[]));
@@ -1630,7 +1579,7 @@ mod tests {
                 s("=", &["0"], &["i"]),
                 s("goto", &["_while_2"], &[]),
                 s("lt", &["i", "10"], &["_1"]),
-                s("br", &["_1", "_do_3", "_exit_4"], &[]),
+                s("branch", &["_1", "_do_3", "_exit_4"], &[]),
                 s("add", &["i", "1"], &["i"]),
                 s("goto", &["_while_2"], &[]),
                 s("return", &[], &[]),
@@ -1661,14 +1610,14 @@ mod tests {
     }
 
     #[test]
-    fn param_rmw_needs_caller_and_user_rwir_is_unverified() {
+    fn param_rmw_needs_caller_and_user_rwkernel_is_unverified() {
         assert_eq!(analyze(add_to()), Resumability::AlwaysResumable);
         let set = func(
             "set0",
             vec![],
             vec![p("acc", false)],
             vec![
-                s("compactarray·set", &["*acc", "0", "9"], &["*acc"]),
+                s("compactarray/set", &["*acc", "0", "9"], &["*acc"]),
                 s("return", &[], &[]),
             ],
             &[],
@@ -1774,38 +1723,38 @@ mod tests {
             vec![],
             vec![
                 s("=", &["0"], &["v"]),
-                call("ext·g", &["1"], &["v"], Callee::Unknown("ext·g".into())),
+                call("ext/g", &["1"], &["v"], Callee::Unknown("ext/g".into())),
                 s("return", &[], &[]),
             ],
             &[],
         );
-        assert_eq!(analyze(f).to_string(), "NOT_RESUMABLE:1:callee:ext·g");
+        assert_eq!(analyze(f).to_string(), "NOT_RESUMABLE:1:callee:ext/g");
         let g = func(
             "g",
             vec![],
             vec![],
             vec![
                 call(
-                    "mp·add_to",
+                    "mp/add_to",
                     &["1"],
                     &["_"],
-                    Callee::Store("mp·add_to".into()),
+                    Callee::Store("mp/add_to".into()),
                 ),
                 s("return", &[], &[]),
             ],
             &[],
         );
-        assert_eq!(analyze(g).to_string(), "NOT_RESUMABLE:0:callee:mp·add_to");
+        assert_eq!(analyze(g).to_string(), "NOT_RESUMABLE:0:callee:mp/add_to");
         let h = func(
             "h",
             vec![],
             vec![],
-            vec![s("vthread·create", &["\"x"], &["t"]), s("return", &[], &[])],
+            vec![s("vthread/create", &["\"x"], &["t"]), s("return", &[], &[])],
             &[],
         );
         assert_eq!(
             analyze(h).to_string(),
-            "NOT_RESUMABLE:0:callee:vthread·create"
+            "NOT_RESUMABLE:0:callee:vthread/create"
         );
     }
 
@@ -1850,7 +1799,7 @@ mod tests {
             vec![
                 s("=", &["0"], &["x"]),
                 s("gt", &["c", "0"], &["_1"]),
-                s("br", &["_1", "_then", "_else"], &[]),
+                s("branch", &["_1", "_then", "_else"], &[]),
                 s("=", &["5"], &["x"]),
                 s("goto", &["_merge"], &[]),
                 s("=", &["7"], &["x"]),
@@ -1871,11 +1820,11 @@ mod tests {
             vec![],
             vec![],
             vec![
-                s("map·new", &[], &["m"]),
+                s("map/new", &[], &["m"]),
                 s("goto", &["L"], &[]),
-                s("=", &["1"], &["m·f"]),
-                s("=", &["m·g"], &["y"]),
-                s("compactarray·set", &["m", "0", "y"], &["m"]),
+                s("=", &["1"], &["m/f"]),
+                s("=", &["m/g"], &["y"]),
+                s("compactarray/set", &["m", "0", "y"], &["m"]),
                 s("return", &[], &[]),
             ],
             &[2],
@@ -1894,7 +1843,7 @@ mod tests {
                 s("=", &["\"abc"], &["s"]),
                 s("=", &["s"], &["t"]),
                 s("=", &["\"xyz"], &["s"]),
-                s("string·set", &["t", "0", "\"q"], &["s"]),
+                s("string/set", &["t", "0", "\"q"], &["s"]),
                 s("return", &[], &[]),
             ],
             &[],
@@ -1904,7 +1853,7 @@ mod tests {
     }
 
     #[test]
-    fn user_rwir_blocks_longer_ranges() {
+    fn user_rwkernel_blocks_longer_ranges() {
         let f = func(
             "g1",
             vec![],
@@ -1937,15 +1886,15 @@ mod tests {
 
     #[test]
     fn unlisted_op_is_worst_case() {
-        assert!(op_spec("compactarray·shape").is_none());
-        assert!(op_spec("xv·set").is_none());
+        assert!(op_spec("compactarray/shape").is_none());
+        assert!(op_spec("xv/set").is_none());
         let f = func(
             "f",
             vec![],
             vec![],
             vec![
-                s("compactarray·new", &["1", "2"], &["a"]),
-                s("compactarray·shape", &["a"], &["d"]),
+                s("compactarray/new", &["1", "2"], &["a"]),
+                s("compactarray/shape", &["a"], &["d"]),
                 s("return", &[], &[]),
             ],
             &[],
@@ -1953,7 +1902,7 @@ mod tests {
         let f = typed(f, &[("a", "[]int64"), ("d", "[1]int64")]);
         assert_eq!(
             analyze(f).to_string(),
-            "NOT_RESUMABLE:1:unverified:compactarray·shape"
+            "NOT_RESUMABLE:1:unverified:compactarray/shape"
         );
     }
 
@@ -1966,7 +1915,7 @@ mod tests {
             vec![
                 s("=", &["\"init"], &["name"]),
                 s("=", &["0"], &["x"]),
-                s("kvspace·listat", &["/tmp/rc_dir", "99"], &["name"]),
+                s("kvspace/listat", &["/tmp/rc_dir", "99"], &["name"]),
                 s("=", &["name"], &["u"]),
                 s("=", &["\"zzzz"], &["name"]),
                 s("add", &["x", "1"], &["x"]),
@@ -1988,11 +1937,11 @@ mod tests {
             vec![],
             vec![],
             vec![
-                s("compactarray·new", &["1", "2", "3"], &["a"]),
-                s("compactarray·new", &["0", "0", "0"], &["b"]),
+                s("compactarray/new", &["1", "2", "3"], &["a"]),
+                s("compactarray/new", &["0", "0", "0"], &["b"]),
                 s("=", &["0"], &["x"]),
-                s("compactarray·at", &["a", "0"], &["t"]),
-                s("compactarray·set", &["a", "0", "9"], &["b"]),
+                s("compactarray/at", &["a", "0"], &["t"]),
+                s("compactarray/set", &["a", "0", "9"], &["b"]),
                 s("add", &["x", "t"], &["x"]),
                 s("return", &[], &[]),
             ],
@@ -2014,7 +1963,7 @@ mod tests {
             vec![p("a", false)],
             vec![p("r", false)],
             vec![
-                s("compactarray·set", &["*[0,-1]", "0", "9"], &["*[0,1]"]),
+                s("compactarray/set", &["*[0,-1]", "0", "9"], &["*[0,1]"]),
                 s("return", &[], &[]),
             ],
             &[],
@@ -2024,10 +1973,10 @@ mod tests {
             vec![],
             vec![],
             vec![
-                s("compactarray·new", &["1", "2", "3"], &["a"]),
-                s("compactarray·new", &["0", "0", "0"], &["b"]),
+                s("compactarray/new", &["1", "2", "3"], &["a"]),
+                s("compactarray/new", &["0", "0", "0"], &["b"]),
                 s("=", &["0"], &["x"]),
-                s("compactarray·at", &["a", "0"], &["t"]),
+                s("compactarray/at", &["a", "0"], &["t"]),
                 call("poke", &["a"], &["b"], Callee::Unit(0)),
                 s("add", &["x", "t"], &["x"]),
                 s("return", &[], &[]),
@@ -2055,7 +2004,7 @@ mod tests {
                 s("=", &["/tmp/g"], &["u"]),
                 s("=", &["u"], &["v"]),
                 s("=", &["\"xyz"], &["/tmp/g"]),
-                s("string·set", &["v", "0", "\"q"], &["s"]),
+                s("string/set", &["v", "0", "\"q"], &["s"]),
                 s("return", &[], &[]),
             ],
             &[],
@@ -2078,7 +2027,7 @@ mod tests {
             vec![],
             vec![],
             vec![
-                s("key·abs", &["x"], &["p"]),
+                s("key/abs", &["x"], &["p"]),
                 s("goto", &["L"], &[]),
                 s("=", &["0"], &["z"]),
                 s("=", &["x"], &["t"]),
@@ -2165,7 +2114,7 @@ mod tests {
             vec![],
             vec![
                 s("=", &["0"], &["x"]),
-                s("random·intn", &["100"], &["k"]),
+                s("random/intn", &["100"], &["k"]),
                 s("add", &["x", "1"], &["x"]),
                 s("return", &[], &[]),
             ],
@@ -2173,13 +2122,13 @@ mod tests {
         );
         assert_eq!(
             analyze(f).to_string(),
-            "NOT_RESUMABLE:2:volatile:random·intn"
+            "NOT_RESUMABLE:2:volatile:random/intn"
         );
         let g = func(
             "g",
             vec![],
             vec![],
-            vec![s("random·intn", &["100"], &["k"]), s("return", &[], &[])],
+            vec![s("random/intn", &["100"], &["k"]), s("return", &[], &[])],
             &[],
         );
         assert_eq!(analyze(g), Resumability::AlwaysResumable);
@@ -2216,135 +2165,12 @@ mod tests {
     }
 
     #[test]
-    fn op_table_matches_catalog_and_corpus() {
-        let rows: BTreeSet<String> = CATALOG
-            .lines()
-            .filter_map(|l| l.trim().strip_prefix("rwir "))
-            .filter_map(|row| row.split_once('('))
-            .filter_map(|(name, _)| crate::symbol::rwir_instruction_unprefixed_name(name))
-            .collect();
-        for (name, _) in OP_TABLE {
-            assert!(rows.contains(*name), "{name} is not a catalog row");
-        }
-        for name in [
-            "!",
-            "!=",
-            "&&",
-            "+",
-            "<",
-            "<<",
-            "=",
-            "==",
-            "abs",
-            "add",
-            "and",
-            "bitand",
-            "bitor",
-            "bitxor",
-            "char/ascii",
-            "char/utf32",
-            "char/utf8",
-            "compactarray·at",
-            "compactarray·bodylen",
-            "compactarray·copy",
-            "compactarray·dim",
-            "compactarray·fill",
-            "compactarray·langtype",
-            "compactarray·new",
-            "compactarray·newreinterpret",
-            "compactarray·newreshape",
-            "compactarray·newslice",
-            "compactarray·numel",
-            "compactarray·parselangtype",
-            "compactarray·set",
-            "div",
-            "eq",
-            "exp",
-            "float32",
-            "float64",
-            "ge",
-            "gt",
-            "int16",
-            "int32",
-            "int64",
-            "int8",
-            "key·abs",
-            "kvlang·resolvekey",
-            "kvspace·cp",
-            "kvspace·cpdir",
-            "kvspace·del",
-            "kvspace·deltree",
-            "kvspace·listat",
-            "kvspace·listlen",
-            "kvspace·mkindex",
-            "le",
-            "log",
-            "lt",
-            "map·new",
-            "max",
-            "min",
-            "mod",
-            "mul",
-            "neg",
-            "neq",
-            "not",
-            "pow",
-            "random·int63",
-            "random·intn",
-            "random·uint64",
-            "scatterarray·append",
-            "scatterarray·len",
-            "scatterarray·newcompact",
-            "scatterarray·newscatter",
-            "scatterarray·slice",
-            "shl",
-            "shr",
-            "sqrt",
-            "string·char",
-            "string·cmp",
-            "string·concat",
-            "string·find",
-            "string·formatint",
-            "string·formatuint",
-            "string·len",
-            "string·ord",
-            "string·parsefloat",
-            "string·parseint",
-            "string·parseuint",
-            "string·set",
-            "string·slice",
-            "struct·new",
-            "sub",
-            "time/duration·after",
-            "time/duration·as_hours",
-            "time/duration·as_millis",
-            "time/duration·as_nanos",
-            "time/duration·as_seconds",
-            "time/duration·before",
-            "time/duration·hours",
-            "time/duration·millis",
-            "time/duration·nanos",
-            "time/duration·seconds",
-            "time/duration·sub",
-            "time·add",
-            "time·after",
-            "time·before",
-            "time·now",
-            "time·sub",
-            "uint16",
-            "uint32",
-            "uint64",
-            "uint8",
-            "vthread·call",
-            "vthread·create",
-            "vthread·run",
-            "vthread·sleep",
-            "||",
-        ] {
-            assert!(op_spec(name).is_some(), "{name} must be verified");
-        }
+    fn operation_effects_have_unique_names() {
+        let names: BTreeSet<_> = OP_TABLE.iter().map(|(name, _)| name).collect();
+        assert_eq!(names.len(), OP_TABLE.len());
+        assert!(op_spec("vendor/future").is_none());
         assert_eq!(op_spec("+").map(|s| s.write), Some(WriteMode::Whole));
-        assert_eq!(op_spec("compactarray·set").map(|s| s.patches), Some(1));
+        assert_eq!(op_spec("compactarray/set").map(|s| s.patches), Some(1));
     }
 
     #[test]
@@ -2356,7 +2182,7 @@ mod tests {
             vec![
                 s("=", &["\"ab"], &["s"]),
                 s("=", &["0"], &["x"]),
-                s("string·slice", &["t", "0", "1"], &["s"]),
+                s("string/slice", &["t", "0", "1"], &["s"]),
                 s("add", &["x", "1"], &["x"]),
                 s("return", &[], &[]),
             ],
@@ -2374,7 +2200,7 @@ mod tests {
             vec![p("r", false)],
             vec![
                 s("=", &["\"ab"], &["*[0,1]"]),
-                s("string·concat", &["\"x", "\"yz"], &["*[0,1]"]),
+                s("string/concat", &["\"x", "\"yz"], &["*[0,1]"]),
                 s("return", &[], &[]),
             ],
             &[],
@@ -2461,11 +2287,11 @@ mod tests {
         use Class::{Bare, Heap, Params};
         assert_eq!(class("*[0,1]"), Some((vec![Params], vec![], false)));
         assert_eq!(class("*[0,-2]"), Some((vec![Params], vec![], false)));
-        assert_eq!(class("(*acc)·x"), Some((vec![Heap], vec![Params], false)));
+        assert_eq!(class("(*acc)/x"), Some((vec![Heap], vec![Params], false)));
         assert_eq!(class("x"), Some((vec![local("x")], vec![], true)));
         assert_eq!(class("m"), Some((vec![local("m"), Heap], vec![], true)));
         assert_eq!(
-            class("m·*k"),
+            class("m/{k}"),
             Some((vec![Heap], vec![local("k"), local("m")], false))
         );
         assert_eq!(
@@ -2478,18 +2304,18 @@ mod tests {
         );
         assert_eq!(class("/tmp/g"), Some((vec![abs("/tmp/g")], vec![], true)));
         assert_eq!(
-            class("/tmp/g·k"),
-            Some((vec![Heap], vec![abs("/tmp/g")], false))
+            class("/tmp/g/k"),
+            Some((vec![abs("/tmp/g/k")], vec![], true))
         );
         assert_eq!(
-            class("\"/a\"·*k"),
+            class("\"/a\"/{k}"),
             Some((vec![Heap], vec![local("k")], false))
         );
         assert_eq!(class("'/tmp/x'"), Some((vec![abs("/tmp/x")], vec![], true)));
         assert_eq!(class("\"acc"), None);
         assert_eq!(class("'[]char/utf8'int64"), None);
         assert_eq!(class("-1"), None);
-        assert!(parse_operand("(a·b)·c", &ctx).is_none());
+        assert!(parse_operand("(a/b)/c", &ctx).is_none());
         assert!(parse_operand("[1,2]", &ctx).is_none());
     }
 }

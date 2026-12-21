@@ -1,6 +1,6 @@
 
 use super::ast::{
-    self, Expr, Field, Func, FuncSig, Instruction, Param, RwirDecl, Stmt, StructDecl,
+    self, Expr, Field, Func, FuncSig, Instruction, Param, RwkernelDecl, Stmt, StructDecl,
     MEMBER_READ_OP,
 };
 use super::keytree;
@@ -24,7 +24,6 @@ pub fn parse_code(src: &str) -> Result<(ast::File, Vec<Diagnostic>), String> {
         ptr_params: Vec::new(),
         value_params: Vec::new(),
         flow: FlowCtx::default(),
-        position_slot_counter: 0,
     };
     let f = p.parse_file();
     for d in &mut p.errors {
@@ -50,7 +49,6 @@ struct Parser {
     ptr_params: Vec<String>,
     value_params: Vec<String>,
     flow: FlowCtx,
-    position_slot_counter: u32,
 }
 
 #[derive(Default)]
@@ -246,13 +244,12 @@ impl Parser {
         }
     }
 
-    fn next_statement_token_after_colon(&self) -> Kind {
-        let mut offset: isize = 2;
+    fn next_statement_token(&self, mut offset: isize) -> Token {
         loop {
             let token = self.peek_at(offset);
             match token.kind {
                 Kind::Newline | Kind::Comment => offset += 1,
-                _ => return token.kind,
+                _ => return token,
             }
         }
     }
@@ -292,8 +289,7 @@ impl Parser {
 
             let is_lib = self.peek().kind == Kind::Ident
                 && self.peek().value == "lib"
-                && self.peek_at(1).kind == Kind::Ident
-                && self.peek_at(2).kind == Kind::LBrace;
+                && self.peek_at(1).kind == Kind::Ident;
             if is_lib {
                 self.parse_lib_body(&mut f, "");
                 continue;
@@ -310,9 +306,9 @@ impl Parser {
                 continue;
             }
 
-            if self.peek().kind == Kind::Ident && self.peek().value == "rwir" {
-                let decl = self.parse_rwir_decl();
-                f.rwir_decls.push(decl);
+            if self.peek().kind == Kind::Ident && self.peek().value == "rwkernel" {
+                let decl = self.parse_rwkernel_decl();
+                f.rwkernel_decls.push(decl);
             } else if self.peek().kind == Kind::Ident && self.peek().value == "rwfunc" {
                 if f.package.is_empty() {
                     let pos = self.peek().pos;
@@ -328,18 +324,6 @@ impl Parser {
                 }
                 let mut func = self.parse_func();
                 func.comments = comments;
-                if f.package.is_empty() && symbol::by_word(&func.sig.name).word == func.sig.name {
-                    let pos = self.peek().pos;
-                    self.errors.push(Diagnostic {
-                        pos,
-                        message: format!("function {:?} shadows builtin {:?} — wrap in 'lib pkg {{ }}' or rename", func.sig.name, func.sig.name),
-                        warn: false,
-                        info: false,
-                        source: String::new(),
-                        src_file: String::new(),
-                        src_name: String::new(),
-                    });
-                }
                 f.funcs.push(func);
             } else if matches!(self.peek().kind, Kind::If | Kind::While | Kind::For) {
                 let t = self.peek();
@@ -390,9 +374,18 @@ impl Parser {
         f
     }
 
+    fn qualified_name(&mut self) -> String {
+        let mut name = self.advance().value;
+        while self.eat(Kind::PathSeparator) {
+            name.push('/');
+            name.push_str(&self.expect(Kind::Ident).value);
+        }
+        name
+    }
+
     fn parse_lib_body(&mut self, f: &mut ast::File, prefix: &str) {
         self.advance();
-        let name = self.advance().value;
+        let name = self.qualified_name();
         let pkg = if prefix.is_empty() {
             name.clone()
         } else {
@@ -424,8 +417,7 @@ impl Parser {
             }
             let is_nested_lib = self.peek().kind == Kind::Ident
                 && self.peek().value == "lib"
-                && self.peek_at(1).kind == Kind::Ident
-                && self.peek_at(2).kind == Kind::LBrace;
+                && self.peek_at(1).kind == Kind::Ident;
             if is_nested_lib {
                 self.parse_lib_body(f, &pkg);
                 continue;
@@ -441,11 +433,11 @@ impl Parser {
                 f.structs.push(decl);
                 continue;
             }
-            if self.peek().kind == Kind::Ident && self.peek().value == "rwir" {
-                let mut decl = self.parse_rwir_decl();
+            if self.peek().kind == Kind::Ident && self.peek().value == "rwkernel" {
+                let mut decl = self.parse_rwkernel_decl();
                 decl.pkg = pkg.clone();
                 decl.comments = comments;
-                f.rwir_decls.push(decl);
+                f.rwkernel_decls.push(decl);
                 continue;
             } else if self.peek().kind == Kind::Ident && self.peek().value == "rwfunc" {
                 let mut func = self.parse_func();
@@ -467,6 +459,7 @@ impl Parser {
         self.finish_flow(outer_flow);
         if !body.is_empty() {
             f.funcs.push(Func {
+                declaration: None,
                 comments: Vec::new(),
                 sig: FuncSig {
                     name: "init".to_string(),
@@ -481,6 +474,7 @@ impl Parser {
     }
 
     fn parse_func(&mut self) -> Func {
+        let declaration = Some(self.peek().pos);
         let sig = self.parse_func_sig();
         self.check_param_types(&sig, SignatureSite::Rwfunc);
         self.check_variadic(&sig);
@@ -489,7 +483,7 @@ impl Parser {
             .params
             .iter()
             .chain(sig.returns.iter())
-            .filter(|p| !p.by_ref.is_empty() || p.ty.starts_with('/') || p.ty.contains('\u{b7}'))
+            .filter(|p| !p.by_ref.is_empty() || p.ty.starts_with('/') || super::kvkind::is_map_langtype(&p.ty))
             .map(|p| p.name.clone())
             .collect();
         self.value_params = sig
@@ -506,19 +500,18 @@ impl Parser {
         self.finish_flow(outer_flow);
         self.ptr_params.clear();
         self.value_params.clear();
-        let func = Func {
+        Func {
+            declaration,
             comments: Vec::new(),
             sig,
             body,
             pkg: String::new(),
-        };
-        self.check_read_only_params(&func);
-        func
+        }
     }
 
-    fn parse_rwir_decl(&mut self) -> RwirDecl {
+    fn parse_rwkernel_decl(&mut self) -> RwkernelDecl {
         let declaration_position = self.advance().pos;
-        let mut decl = RwirDecl {
+        let mut decl = RwkernelDecl {
             comments: Vec::new(),
             sig: FuncSig {
                 name: String::new(),
@@ -528,14 +521,7 @@ impl Parser {
             pkg: String::new(),
         };
         if self.peek().kind == Kind::Ident {
-            decl.sig.name = self.advance().value;
-            if self.peek().kind == Kind::Dot {
-                self.advance();
-                decl.sig.name.push_str(keytree::MEMBER_SEP);
-                if self.peek().kind == Kind::Ident {
-                    decl.sig.name.push_str(&self.advance().value);
-                }
-            }
+            decl.sig.name = self.qualified_name();
         }
         if self.peek().kind == Kind::LParen {
             self.advance();
@@ -551,8 +537,19 @@ impl Parser {
                 self.expect(Kind::RParen);
             }
         }
-        if !symbol::rwir_instruction_has_prefix(&decl.sig.name) {
-            self.error_at(declaration_position, format!("rwir {}: instruction name must start with _", decl.sig.name));
+        let next = self.next_statement_token(0);
+        if next.kind == Kind::LBrace {
+            self.error_at(next.pos, format!("rwkernel {} 只能声明签名，不能有 kvlang 函数体", decl.sig.name));
+            self.skip_newlines_and_comments();
+            self.advance();
+            self.parse_body();
+            self.expect(Kind::RBrace);
+        }
+        if !symbol::rwkernel_instruction_has_prefix(&decl.sig.name) {
+            self.error_at(declaration_position, format!("rwkernel {}: instruction name must start with _", decl.sig.name));
+        }
+        if decl.sig.params.iter().chain(&decl.sig.returns).any(|p| p.scope != ast::PathScope::Value) {
+            self.error_at(declaration_position, "子路径范围只用于 rwfunc 参数".to_string());
         }
         self.check_param_types(&decl.sig, SignatureSite::RwDeclaration);
         self.check_variadic(&decl.sig);
@@ -649,7 +646,7 @@ impl Parser {
         if self.peek().kind == Kind::Ident {
             sig.name = self.advance().value;
         }
-        if symbol::rwir_instruction_has_prefix(&sig.name) {
+        if symbol::rwkernel_instruction_has_prefix(&sig.name) {
             self.error_at(declaration_position, format!("rwfunc {}: function name must not start with _", sig.name));
         }
         if self.peek().kind == Kind::LParen {
@@ -676,7 +673,7 @@ impl Parser {
         if type_has_any(&raw) {
             self.errors.push(Diagnostic {
                 pos: Pos { line: 0, col: 0 },
-                message: "unknown type \"any\" — `any` 不再是类型名；不约束请写空 kindexp：                          签名槽 `name:`、Ptr 目标 `*`、mapexpr value `[k]·`"
+                message: "unknown type \"any\" — `any` 不再是类型名；不约束请写空 kindexp：                          签名槽 `name:`、Ptr 目标 `*`、mapexpr value `[k]/`"
                     .to_string(),
                 warn: false,
                 info: false,
@@ -752,20 +749,9 @@ impl Parser {
                         return sb;
                     }
                 }
-                Kind::Dot if depth == 0 => {
-                    let mut dots = 0;
-                    while self.peek().kind == Kind::Dot {
-                        self.advance();
-                        dots += 1;
-                    }
-                    if dots == 1 {
-                        sb.push('·');
-                        continue;
-                    }
-                    if dots == 3 {
-                        sb.push_str("...");
-                    }
-                    return sb;
+                Kind::PathSeparator => {
+                    sb.push('/');
+                    self.advance();
                 }
                 _ => return sb,
             }
@@ -791,7 +777,7 @@ impl Parser {
                         pos: at.pos,
                         warn: false,
                         info: false,
-                        message: "`inplace` 只能修饰 rwfunc 或 rwir 的写参；读参不得标记 \
+                        message: "`inplace` 只能修饰 rwfunc 或 rwkernel 的写参；读参不得标记 \
                                   ——正确形态是写参列表里的 `inplace T #name`，读参直接写 `T #name`"
                             .to_string(),
                         source: String::new(),
@@ -817,6 +803,7 @@ impl Parser {
                     src_name: String::new(),
                 });
                 params.push(Param {
+                    scope: ast::PathScope::Value,
                     name,
                     ty: String::new(),
                     by_ref: String::new(),
@@ -846,6 +833,7 @@ impl Parser {
                     src_name: String::new(),
                 });
                 params.push(Param {
+                    scope: ast::PathScope::Value,
                     name: start.value,
                     ty,
                     by_ref: String::new(),
@@ -892,13 +880,19 @@ impl Parser {
                     src_name: String::new(),
                 });
             }
-            params.push(Param {
-                name,
-                ty: ty_value,
-                by_ref,
-                has_ty: true,
-                inplace,
-            });
+            let (name, scope) = match name.split_once('/') {
+                Some((base, "*")) if !base.is_empty() => (base.to_owned(), ast::PathScope::Children),
+                Some((base, "**")) if !base.is_empty() => (base.to_owned(), ast::PathScope::Tree),
+                Some(_) => {
+                    self.error_at(t.pos, format!("参数名 {name} 只能以 /* 或 /** 声明子路径"));
+                    (name, ast::PathScope::Value)
+                }
+                None => (name, ast::PathScope::Value),
+            };
+            if scope != ast::PathScope::Value && !super::lower::base_is_path_string(&ty_value) {
+                self.error_at(t.pos, format!("子路径参数 {name} 需要字符路径类型"));
+            }
+            params.push(Param { scope, name, ty: ty_value, by_ref, has_ty: true, inplace });
         }
         params
     }
@@ -1015,7 +1009,7 @@ impl Parser {
                         ret.ty
                             .split('|')
                             .map(|a| {
-                                if !a.starts_with('*') && (a.starts_with('/') || a.contains('·')) {
+                                if !a.starts_with('*') && (a.starts_with('/') || super::kvkind::is_map_langtype(a)) {
                                     format!("*{a}")
                                 } else {
                                     a.to_string()
@@ -1193,116 +1187,6 @@ impl Parser {
         }
     }
 
-    fn check_read_only_params(&mut self, func: &Func) {
-        let mut ro = std::collections::HashSet::new();
-        for p in func.sig.params.iter().filter(|p| !p.name.is_empty()) {
-            ro.insert(p.name.clone());
-        }
-        if ro.is_empty() {
-            return;
-        }
-        let bad = |p: &mut Self, w: &str, fname: &str| {
-            p.errors.push(Diagnostic {
-                pos: Pos { line: 1, col: 1 },
-                message: format!("func {fname}: read param {w:?} cannot be used as write slot (read params are read-only)"),
-                warn: false,
-                info: false,
-                source: String::new(),
-                src_file: String::new(),
-                src_name: String::new(),
-            });
-        };
-        let mut tainted: std::collections::HashMap<String, String> =
-            std::collections::HashMap::new();
-        let mut all: Vec<&Instruction> = Vec::new();
-        collect_body_insts(&func.body, &mut all);
-        loop {
-            let mut grew = false;
-            for inst in &all {
-                let Some(e) = &inst.expr else { continue };
-                if !e.is_leaf() {
-                    continue;
-                }
-                let src = if ro.contains(&e.val) {
-                    e.val.clone()
-                } else {
-                    match tainted.get(&e.val) {
-                        Some(s0) => s0.clone(),
-                        None => continue,
-                    }
-                };
-                for w in &inst.writes {
-                    if w.contains('/') || w.contains('[') || w.contains(keytree::MEMBER_SEP) {
-                        continue;
-                    }
-                    if !ro.contains(w) && !tainted.contains_key(w) {
-                        tainted.insert(w.clone(), src.clone());
-                        grew = true;
-                    }
-                }
-            }
-            if !grew {
-                break;
-            }
-        }
-        let check = |p: &mut Self,
-                     inst: &Instruction,
-                     ro: &std::collections::HashSet<String>,
-                     fname: &str| {
-            for w in inst.writes.iter() {
-                if w.contains('/') || w.contains('[') || w.contains(keytree::MEMBER_SEP) {
-                    continue;
-                }
-                if ro.contains(w) {
-                    bad(p, w, fname);
-                    continue;
-                }
-                if let Some(base) = w.strip_prefix(ast::DEREF_OP) {
-                    if ro.contains(base) {
-                        bad(p, base, fname);
-                    }
-                }
-            }
-            if let Some(base) = inst
-                .writes
-                .iter()
-                .find(|w| w.contains(keytree::MEMBER_SEP))
-                .and_then(|w| w.split(keytree::MEMBER_SEP).next())
-                .filter(|b| !b.contains('/'))
-            {
-                let bare = base
-                    .strip_prefix("(*")
-                    .and_then(|r| r.strip_suffix(')'))
-                    .unwrap_or(base);
-                if ro.contains(bare) {
-                    bad(p, bare, fname);
-                } else if let Some(src) = tainted.get(base) {
-                    let ty = func
-                        .sig
-                        .params
-                        .iter()
-                        .find(|pp| &pp.name == src)
-                        .map(|pp| pp.ty.clone())
-                        .unwrap_or_default();
-                    p.errors.push(Diagnostic {
-                        pos: Pos { line: 1, col: 1 },
-                        message: format!(
-                            "func {fname}: {base:?} aliases read param {src:?} (`{base} = {src}`); writing its members writes that value — put it on the write side: `-> ({src}:{ty})`"
-                        ),
-                        warn: false,
-                        info: false,
-                        source: String::new(),
-                        src_file: String::new(),
-                        src_name: String::new(),
-                    });
-                }
-            }
-        };
-        let fname = func.sig.name.clone();
-        walk_read_only(self, &func.body, &ro, &fname, &check);
-    }
-
-
     fn parse_body(&mut self) -> Vec<Stmt> {
         let mut stmts = Vec::new();
         loop {
@@ -1334,7 +1218,7 @@ impl Parser {
 
     fn parse_stmt(&mut self) -> Vec<Stmt> {
         if self.peek_at(1).kind == Kind::Colon {
-            if self.next_statement_token_after_colon() == Kind::LBrace {
+            if self.next_statement_token(2).kind == Kind::LBrace {
                 return vec![self.parse_block_label()];
             }
             if self.peek_at(2).kind == Kind::Arrow && self.peek_at(2).value == "=" {
@@ -1471,7 +1355,7 @@ impl Parser {
     }
 
     fn parse_for(&mut self) -> Stmt {
-        self.advance();
+        let pos = self.advance().pos;
         self.expect(Kind::LParen);
         let mut var = String::new();
         let t = self.peek();
@@ -1500,6 +1384,7 @@ impl Parser {
         self.flow.loop_depth -= 1;
         self.expect(Kind::RBrace);
         Stmt::For(ast::ForStmt {
+            pos,
             comments: Vec::new(),
             var,
             iter,
@@ -1511,11 +1396,11 @@ impl Parser {
         let is_named_map = inst
             .expr
             .as_ref()
-            .is_some_and(|e| e.op == "map·new" && e.args.first().is_some_and(|a| a.quote != 0));
+            .is_some_and(|e| e.op == "map/new" && e.args.first().is_some_and(|a| a.quote != 0));
         let is_empty_map = inst
             .expr
             .as_ref()
-            .is_some_and(|e| e.op == "map·new" && e.args.is_empty());
+            .is_some_and(|e| e.op == "map/new" && e.args.is_empty());
         if !is_named_map && !is_empty_map {
             return;
         }
@@ -1527,13 +1412,13 @@ impl Parser {
         let mut args = vec![ast::str_lit(ty)];
         args.extend(e.args);
         inst.expr = Some(ast::call(
-            &format!("struct{}new", keytree::MEMBER_SEP),
+            "struct/new",
             args,
         ));
     }
 
     fn check_sparse_usage(&mut self, e: &Expr, top_legal: bool) {
-        let top_is_sparse = e.op == "map·new";
+        let top_is_sparse = e.op == "map/new";
         let bad = if top_is_sparse && top_legal {
             e.args.iter().any(expr_contains_sparse)
         } else {
@@ -1588,7 +1473,7 @@ impl Parser {
 
     fn parse_cond_inst(&mut self) -> Option<Instruction> {
         self.expect(Kind::LParen);
-        let mut inst = Instruction::default();
+        let mut inst = Instruction { pos: self.peek().pos, ..Instruction::default() };
         inst.expr = self.parse_pratt(0);
         self.expect(Kind::RParen);
         Some(inst)
@@ -1599,13 +1484,12 @@ impl Parser {
         let start_pos = self.peek().pos;
         let mut inst = Instruction::default();
         let mut multi: Vec<Instruction> = Vec::new();
-        let mut expanded: Vec<Instruction> = Vec::new();
 
         match self.find_top_level_arrow() {
             Some(v) if v == "=" => {
                 inst.arrow_left = true;
-                let (writes, wtypes) = self.collect_writes_until_arrow();
-                self.advance();
+                let (writes, wtypes) = self.collect_write_list();
+                self.expect(Kind::Arrow);
                 let reads = self.parse_read_list();
                 if reads.len() > 1 {
                     multi = self.expand_multi(reads, &writes, &wtypes, true);
@@ -1616,12 +1500,12 @@ impl Parser {
                     self.dispatch_struct_literal(&mut inst);
                     self.lower_array_fill(&mut inst);
                     self.desugar_subscript_write(&mut inst);
-                    self.desugar_member_write(&mut inst, &mut expanded);
+                    self.desugar_member_write(&mut inst);
                 }
             }
             Some(_) => {
                 let reads = self.parse_read_list();
-                self.advance();
+                self.expect(Kind::Arrow);
                 let (writes, wtypes) = self.collect_write_list();
                 if reads.len() > 1 {
                     multi = self.expand_multi(reads, &writes, &wtypes, false);
@@ -1631,7 +1515,7 @@ impl Parser {
                     inst.write_types = wtypes;
                     self.dispatch_struct_literal(&mut inst);
                     self.desugar_subscript_write(&mut inst);
-                    self.desugar_member_write(&mut inst, &mut expanded);
+                    self.desugar_member_write(&mut inst);
                 }
             }
             None => {
@@ -1639,7 +1523,7 @@ impl Parser {
                     let (name, typ) = self.parse_write_slot();
                     inst.writes = vec![name];
                     inst.write_types = vec![typ];
-                    inst.expr = Some(ast::call("compactarray·new", Vec::new()));
+                    inst.expr = Some(ast::call("compactarray/new", Vec::new()));
                 } else {
                     inst.expr = self.parse_pratt(0);
                 }
@@ -1649,10 +1533,11 @@ impl Parser {
         if self.peek().kind == Kind::Comment {
             self.advance();
         }
-        self.eat(Kind::Newline);
+        if !matches!(self.peek().kind, Kind::RBrace | Kind::EOF) {
+            self.expect(Kind::Newline);
+        }
 
         let mut out = if multi.is_empty() { vec![inst] } else { multi };
-        out.append(&mut expanded);
         for k in 0..out.len() {
             let i = std::mem::take(&mut out[k]);
             self.check_write_type_match(&i);
@@ -1722,24 +1607,16 @@ impl Parser {
                 writes: vec![w],
                 write_types: vec![wt],
                 arrow_left,
-                operator: false,
                 operand_kind: String::new(),
                 pos: Pos::default(),
             };
             self.dispatch_struct_literal(&mut i);
             self.lower_array_fill(&mut i);
             self.desugar_subscript_write(&mut i);
-            let mut expanded: Vec<Instruction> = Vec::new();
-            self.desugar_member_write(&mut i, &mut expanded);
+            self.desugar_member_write(&mut i);
             out.push(i);
-            out.append(&mut expanded);
         }
         out
-    }
-
-    fn fresh_position_slot(&mut self) -> String {
-        self.position_slot_counter += 1;
-        format!("_p{}", self.position_slot_counter)
     }
 
     fn find_top_level_arrow(&self) -> Option<String> {
@@ -1773,107 +1650,18 @@ impl Parser {
 
     fn parse_pratt(&mut self, min_prec: i32) -> Option<Expr> {
         let mut left = self.parse_primary_expr()?;
-        let mut chain_base: Option<Expr> = None;
-        let mut chain_segs: Vec<Expr> = Vec::new();
-        let mut dynamic_segments: Vec<Expr> = Vec::new();
         loop {
-            if self.peek().kind == Kind::Dot {
-                if chain_base.is_none() && chain_segs.is_empty() {
-                    if let Some(name) = bare_ptr_param(self, &left) {
-                        let coordinate = matches!(self.peek_at(1).kind, Kind::LBrack);
-                        let pos = self.peek().pos;
-                        let message = if coordinate {
-                            format!("对指针类型的坐标访问必须显式解引用：写 (*{name})·[i]")
-                        } else {
-                            format!("对指针类型的成员访问必须显式解引用：写 (*{name})·name")
-                        };
-                        self.errors.push(Diagnostic {
-                            pos,
-                            warn: false,
-                            info: false,
-                            message,
-                            source: String::new(),
-                            src_file: String::new(),
-                            src_name: String::new(),
-                        });
-                    }
+            if self.peek().kind == Kind::PathSeparator {
+                if let Some(name) = bare_ptr_param(self, &left) {
+                    let part = if self.peek_at(1).kind == Kind::LBrack { "坐标" } else { "成员" };
+                    self.error_at(self.peek().pos, format!("对指针类型的{part}访问必须显式解引用：写 (*{name})/…"));
                 }
-                self.advance();
-                if self.peek().kind == Kind::Ident && self.peek().value == "*" {
-                    let star = self.advance();
-                    if self.peek().kind == Kind::Ident {
-                        let key = self.advance().value;
-                        if chain_base.is_none() {
-                            chain_base = Some(left.clone());
-                        }
-                        dynamic_segments.push(ast::leaf(&key));
-                        continue;
-                    }
-                    if self.peek().kind != Kind::Literal {
-                        self.error_at(
-                            star.pos,
-                            "dynamic member read: expected a name after `·*` (`base·*k`)"
-                                .to_string(),
-                        );
-                        return None;
-                    }
+                let mut args = vec![left];
+                while self.eat(Kind::PathSeparator) {
+                    args.push(self.member_segment()?);
                 }
-                if self.peek().kind == Kind::Ident || self.peek().kind == Kind::Literal {
-                    let field = self.advance().value;
-                    if chain_base.is_none() {
-                        chain_base = Some(left.clone());
-                    }
-                    chain_segs.push(ast::str_lit(&field));
-                    continue;
-                }
-                if self.peek().kind == Kind::LBrack {
-                    self.advance();
-                    let mut parts: Vec<String> = vec!["[".to_string()];
-                    while self.peek().kind != Kind::RBrack && self.peek().kind != Kind::EOF {
-                        let t = self.advance();
-                        if t.kind == Kind::Comma {
-                            parts.push(",".to_string());
-                        } else if t.kind != Kind::Newline && t.kind != Kind::Comment {
-                            parts.push(t.value.clone());
-                        }
-                    }
-                    self.expect(Kind::RBrack);
-                    parts.push("]".to_string());
-                    if chain_base.is_none() {
-                        chain_base = Some(left.clone());
-                    }
-                    chain_segs.push(ast::str_lit(&parts.concat()));
-                    continue;
-                }
-            }
-            if let Some(base) = chain_base.take() {
-                if dynamic_segments.is_empty() {
-                    let mut args = vec![base];
-                    args.append(&mut chain_segs);
-                    left = ast::call(MEMBER_READ_OP, args);
-                } else {
-                    if !chain_segs.is_empty() {
-                        self.error_at(
-                            Pos { line: 0, col: 0 },
-                            "dynamic member key mixed with static segments: not supported this round"
-                                .to_string(),
-                        );
-                        return None;
-                    }
-                    let mut segments = std::mem::take(&mut dynamic_segments).into_iter();
-                    let mut position = match segments.next() {
-                        Some(first) => ast::call("kvlang·resolvekey", vec![base, first]),
-                        None => base,
-                    };
-                    for segment in segments {
-                        position = ast::call("kvlang·resolvekey", vec![position, segment]);
-                    }
-                    left = ast::call(ast::DEREF_OP, vec![position]);
-                    debug_assert!(
-                        left.op == ast::DEREF_OP && left.args.len() == 1,
-                        "dynamic-key read must wrap its position in an explicit `*`"
-                    );
-                }
+                left = ast::call(MEMBER_READ_OP, args);
+                continue;
             }
             if self.peek().kind == Kind::LBrack {
                 if let Some(name) = bare_ptr_param(self, &left) {
@@ -1904,7 +1692,7 @@ impl Parser {
                     if is_path {
                         MEMBER_READ_OP
                     } else {
-                        "compactarray·at"
+                        "compactarray/at"
                     },
                     args,
                 );
@@ -1942,11 +1730,6 @@ impl Parser {
             let op = self.advance().value;
             let right = self.parse_pratt(prec)?;
             left = ast::call(&op, vec![left, right]);
-        }
-        if let Some(base) = chain_base.take() {
-            let mut args = vec![base];
-            args.append(&mut chain_segs);
-            left = ast::call(MEMBER_READ_OP, args);
         }
         Some(left)
     }
@@ -1991,11 +1774,11 @@ impl Parser {
             }
             if symbol::lookup(&t.value).word == "bitand" {
                 let arg = self.parse_pratt(UNARY_PREC)?;
-                let op = format!("key{}abs", keytree::MEMBER_SEP);
+                let op = "key/abs";
                 if arg.op == ast::MEMBER_READ_OP && arg.args.len() >= 2 {
-                    return Some(ast::call(&op, arg.args));
+                    return Some(ast::call(op, arg.args));
                 }
-                return Some(ast::call(&op, vec![arg]));
+                return Some(ast::call(op, vec![arg]));
             }
             let arg = self.parse_pratt(UNARY_PREC)?;
             return Some(ast::call(&t.value, vec![arg]));
@@ -2029,7 +1812,7 @@ impl Parser {
                         src_name: String::new(),
                     });
                 }
-                return Some(ast::call("compactarray·fill", elems));
+                return Some(ast::call("compactarray/fill", elems));
             }
             if let Some(bad) = elems.iter().find(|e| e.is_leaf() && e.quote != 0) {
                 self.errors.push(Diagnostic {
@@ -2045,24 +1828,15 @@ impl Parser {
                     src_name: String::new(),
                 });
             }
-            return Some(ast::call("compactarray·new", elems));
+            return Some(ast::call("compactarray/new", elems));
         }
 
-        let struct_lit = t.kind == Kind::Ident
-            && (self.peek_at(1).kind == Kind::LBrace || {
-                let mut j = 1isize;
-                while self.peek_at(j).kind == Kind::Dot && self.peek_at(j + 1).kind == Kind::Ident {
-                    j += 2;
-                }
-                j > 1 && self.peek_at(j).kind == Kind::LBrace
-            });
-        if struct_lit {
-            let mut path = format!("{}/{}", keytree::LIB_ROOT, self.advance().value);
-            while self.peek().kind == Kind::Dot && self.peek_at(1).kind == Kind::Ident {
-                self.advance();
-                path.push_str(keytree::MEMBER_SEP);
-                path.push_str(&self.advance().value);
-            }
+        let mut end = 1;
+        while self.peek_at(end).kind == Kind::PathSeparator && self.peek_at(end + 1).kind == Kind::Ident {
+            end += 2;
+        }
+        if t.kind == Kind::Ident && self.peek_at(end).kind == Kind::LBrace {
+            let path = keytree::lib_symbol(&self.qualified_name());
             let mut args = vec![ast::str_lit(&path)];
             self.advance();
             loop {
@@ -2112,7 +1886,7 @@ impl Parser {
             }
             self.expect(Kind::RBrace);
             return Some(ast::call(
-                &format!("struct{}new", keytree::MEMBER_SEP),
+                "struct/new",
                 args,
             ));
         }
@@ -2153,7 +1927,7 @@ impl Parser {
                 }
             }
             self.expect(Kind::RBrace);
-            return Some(ast::call("map·new", elems));
+            return Some(ast::call("map/new", elems));
         }
 
         if t.kind == Kind::LParen {
@@ -2163,8 +1937,8 @@ impl Parser {
             return expr;
         }
 
-        if self.peek_at(1).kind == Kind::LParen {
-            let name = self.advance().value;
+        if self.peek_at(end).kind == Kind::LParen {
+            let name = self.qualified_name();
             if name == "return" {
                 let pos = self
                     .tokens
@@ -2192,60 +1966,6 @@ impl Parser {
             }
             self.expect(Kind::RParen);
             return Some(explicit_source_call(&name, args));
-        }
-
-        let is_dotted_call = {
-            let lhs = self.peek();
-            let lhs_ok = lhs.kind == Kind::Ident
-                || (lhs.kind == Kind::Literal
-                    && !lhs.value.is_empty()
-                    && lhs.value.as_bytes()[0] == b'/');
-            let seg = |t: Token| t.kind == Kind::Ident && t.value != ast::DEREF_OP;
-            lhs_ok && self.peek_at(1).kind == Kind::Dot && seg(self.peek_at(2)) && {
-                let mut j = 3isize;
-                while self.peek_at(j).kind == Kind::Dot && seg(self.peek_at(j + 1)) {
-                    j += 2;
-                }
-                self.peek_at(j).kind == Kind::LParen
-            }
-        };
-        if is_dotted_call {
-            let mut opcode = self.advance().value;
-            while self.peek().kind == Kind::Dot && self.peek_at(1).kind == Kind::Ident {
-                self.advance();
-                opcode.push_str(keytree::MEMBER_SEP);
-                opcode.push_str(&self.advance().value);
-            }
-            self.advance();
-            let mut args = Vec::new();
-            while self.peek().kind != Kind::RParen && self.peek().kind != Kind::EOF {
-                if self.eat(Kind::Comma) {
-                    continue;
-                }
-                self.parse_list_item(&mut args, "argument list");
-            }
-            self.expect(Kind::RParen);
-            return Some(explicit_source_call(&opcode, args));
-        }
-
-        if self.peek().kind == Kind::Ident
-            && self.peek_at(1).kind == Kind::Literal
-            && !self.peek_at(1).value.is_empty()
-            && self.peek_at(1).value.as_bytes()[0] == b'/'
-            && self.peek_at(2).kind == Kind::LParen
-        {
-            let mut opcode = self.advance().value;
-            opcode.push_str(&self.advance().value);
-            self.advance();
-            let mut args = Vec::new();
-            while self.peek().kind != Kind::RParen && self.peek().kind != Kind::EOF {
-                if self.eat(Kind::Comma) {
-                    continue;
-                }
-                self.parse_list_item(&mut args, "argument list");
-            }
-            self.expect(Kind::RParen);
-            return Some(explicit_source_call(&opcode, args));
         }
 
         let t = self.advance();
@@ -2320,203 +2040,39 @@ impl Parser {
     }
 
 
-    fn collect_write_list(&mut self) -> (Vec<String>, Vec<String>) {
-        let is_deref_member = self.peek().kind == Kind::LParen
-            && self.peek_at(1).kind == Kind::Ident
+    fn dereferenced_base(&self) -> bool {
+        self.peek().kind == Kind::LParen
             && self.peek_at(1).value == ast::DEREF_OP
             && self.peek_at(2).kind == Kind::Ident
             && self.peek_at(3).kind == Kind::RParen
-            && self.peek_at(4).kind == Kind::Dot;
-        let is_write_param_list = self.peek().kind == Kind::LParen && !is_deref_member;
-        if is_write_param_list {
-            self.advance();
-            let mut writes = Vec::new();
-            let mut wtypes = Vec::new();
-            while self.peek().kind != Kind::RParen && self.peek().kind != Kind::EOF {
-                if self.eat(Kind::Comma) {
-                    continue;
-                }
-                let (name, typ) = self.parse_write_slot();
-                writes.push(name);
-                wtypes.push(typ);
-            }
-            self.expect(Kind::RParen);
-            return (writes, wtypes);
-        }
-        let mut writes = Vec::new();
-        let mut wtypes = Vec::new();
-        loop {
-            let t = self.peek();
-            if matches!(
-                t.kind,
-                Kind::Newline | Kind::RBrace | Kind::EOF | Kind::RParen | Kind::Comment
-            ) {
-                break;
-            }
-            if t.kind == Kind::Comma {
-                self.advance();
-                continue;
-            }
-            let is_path_literal = t.kind == Kind::Literal
-                && t.quote == 0
-                && !t.value.is_empty()
-                && t.value.as_bytes()[0] == b'/';
-            let is_quoted_literal = t.kind == Kind::Literal && t.quote != 0;
-            let is_ident = t.kind == Kind::Ident;
-            let is_call_start = is_ident && self.peek_at(1).kind == Kind::LParen;
-            let is_invalid_literal = t.kind == Kind::Literal && !is_path_literal;
+            && matches!(self.peek_at(4).kind, Kind::PathSeparator | Kind::LBrack)
+    }
 
-            if is_call_start {
-                self.errors.push(Diagnostic {
-                    pos: t.pos,
-                    warn: true,
-                    message: format!("function call {:?} on same line as write slot — each instruction must be on its own line", t.value),
-                    info: false,
-                    source: String::new(),
-                    src_file: String::new(),
-                    src_name: String::new(),
-                });
-                return (writes, wtypes);
-            }
-            if t.kind == Kind::Ident
-                && (self.peek_at(1).kind == Kind::LBrack
-                    || (self.peek_at(1).kind == Kind::Dot && self.peek_at(2).kind == Kind::LBrack))
-            {
-                let mut w = self.advance().value;
-                if self.peek().kind == Kind::Dot {
-                    self.advance();
-                    w.push_str(keytree::MEMBER_SEP);
+    fn collect_write_list(&mut self) -> (Vec<String>, Vec<String>) {
+        let grouped = !self.dereferenced_base() && self.eat(Kind::LParen);
+        let mut writes = Vec::new();
+        let mut types = Vec::new();
+        loop {
+            let token = self.peek();
+            match token.kind {
+                Kind::Comma => { self.advance(); continue; }
+                Kind::Comment | Kind::Newline if grouped => { self.advance(); continue; }
+                Kind::LParen if self.dereferenced_base() => {}
+                Kind::Ident if self.peek_at(1).kind == Kind::LParen => {
+                    self.error_at(token.pos, "function call in write slot".to_string());
+                    break;
                 }
-                w.push_str(&self.advance().value);
-                let mut depth = 1i32;
-                while depth > 0
-                    && !matches!(self.peek().kind, Kind::EOF | Kind::Newline | Kind::RBrace)
-                {
-                    if self.peek().kind == Kind::RBrack {
-                        depth -= 1;
-                    }
-                    if self.peek().kind == Kind::LBrack {
-                        depth += 1;
-                    }
-                    w.push_str(&self.advance().value);
-                }
-                if depth > 0 {
-                    let pos = self.peek().pos;
-                    self.error_at(pos, format!("unterminated `[` in write slot {w:?}"));
-                }
-                writes.push(w);
-                wtypes.push(String::new());
-                continue;
+                Kind::Ident | Kind::Literal => {}
+                _ => break,
             }
-            let member_chain = (is_ident
-                && self.peek_at(1).kind == Kind::Dot
-                && self.peek_at(2).kind != Kind::LBrack)
-                || (is_path_literal && self.peek_at(1).kind == Kind::Dot)
-                || (is_quoted_literal
-                    && self.peek_at(1).kind == Kind::Dot
-                    && self.peek_at(2).kind != Kind::LBrack);
-            if member_chain {
-                let base_token = self.peek();
-                let mut w = self.advance().value;
-                if self.ptr_params.contains(&w) {
-                    self.errors.push(Diagnostic {
-                        pos: base_token.pos,
-                        warn: false,
-                        info: false,
-                        message: format!("对指针类型的成员访问必须显式解引用：写 `(*{w})·name`"),
-                        source: String::new(),
-                        src_file: String::new(),
-                        src_name: String::new(),
-                    });
-                }
-                while self.peek().kind == Kind::Dot {
-                    self.advance();
-                    w.push_str(keytree::MEMBER_SEP);
-                    if !self.member_write_segment(&mut w) {
-                        break;
-                    }
-                }
-                writes.push(w);
-                wtypes.push(String::new());
-                continue;
-            }
-            let is_deref_base = t.kind == Kind::LParen
-                && self.peek_at(1).kind == Kind::Ident
-                && self.peek_at(1).value == ast::DEREF_OP
-                && self.peek_at(2).kind == Kind::Ident
-                && self.peek_at(3).kind == Kind::RParen
-                && matches!(self.peek_at(4).kind, Kind::Dot | Kind::LBrack);
-            if is_deref_base {
-                let mut w = String::from("(*");
-                self.advance();
-                self.advance();
-                w.push_str(&self.advance().value);
-                self.advance();
-                w.push(')');
-                if self.peek().kind == Kind::LBrack {
-                    self.advance();
-                    w.push('[');
-                    let mut depth = 1;
-                    while self.peek().kind != Kind::EOF && depth > 0 {
-                        let t = self.peek();
-                        if t.kind == Kind::LBrack {
-                            depth += 1;
-                        } else if t.kind == Kind::RBrack {
-                            depth -= 1;
-                            if depth == 0 {
-                                self.advance();
-                                break;
-                            }
-                        }
-                        w.push_str(&t.value);
-                        self.advance();
-                    }
-                    w.push(']');
-                } else {
-                    while self.peek().kind == Kind::Dot {
-                        self.advance();
-                        w.push_str(keytree::MEMBER_SEP);
-                        if !self.member_write_segment(&mut w) {
-                            break;
-                        }
-                    }
-                }
-                writes.push(w);
-                wtypes.push(String::new());
-                continue;
-            }
-            if is_quoted_literal && t.value.as_bytes().first() == Some(&b'/') {
-                self.errors.push(Diagnostic {
-                    pos: t.pos,
-                    warn: false,
-                    message: format!(
-                        "string {:?} is not a path; absolute paths must be unquoted",
-                        t.value
-                    ),
-                    info: false,
-                    source: String::new(),
-                    src_file: String::new(),
-                    src_name: String::new(),
-                });
-                return (writes, wtypes);
-            }
-            if is_invalid_literal || (!is_ident && !is_path_literal) {
-                self.errors.push(Diagnostic {
-                    pos: t.pos,
-                    warn: true,
-                    message: format!("unexpected token {:?} in write slot position — did you put two instructions on the same line? each instruction must be on its own line", t.value),
-                    info: false,
-                    source: String::new(),
-                    src_file: String::new(),
-                    src_name: String::new(),
-                });
-                return (writes, wtypes);
-            }
-            let (name, typ) = self.parse_write_slot();
+            let (name, ty) = self.parse_write_slot();
             writes.push(name);
-            wtypes.push(typ);
+            types.push(ty);
         }
-        (writes, wtypes)
+        if grouped {
+            self.expect(Kind::RParen);
+        }
+        (writes, types)
     }
 
     fn check_deref_operand(&mut self, arg: &Expr, pos: Pos) {
@@ -2544,115 +2100,94 @@ impl Parser {
         });
     }
 
-    fn member_write_segment(&mut self, w: &mut String) -> bool {
-        let t = self.peek();
-        if t.kind == Kind::Ident && t.value == ast::DEREF_OP {
-            let next = self.peek_at(1);
-            let is_path = next.kind == Kind::Literal && next.value.starts_with('/');
-            match next.kind {
-                Kind::Ident => {
-                    self.advance();
-                    w.push_str(ast::DEREF_OP);
-                    w.push_str(&self.advance().value);
-                    let after = self.peek();
-                    if after.kind == Kind::Ident && symbol::lookup(&after.value).precedence > 0 {
-                        self.error_at(
-                            after.pos,
-                            format!(
-                                "dynamic member write key must be a single name (`base·*k`), got `·*{}{}…`; compute the key into a variable first",
-                                next.value, after.value
-                            ),
-                        );
-                        self.skip_rest_of_slot();
-                        return false;
-                    }
-                    true
-                }
-                Kind::Literal if !is_path => {
-                    self.advance();
-                    w.push_str(&self.advance().value);
-                    true
-                }
-                _ => {
-                    self.error_at(
-                        t.pos,
-                        "dynamic member write: expected a name after `·*` (`base·*k`)".to_string(),
-                    );
-                    self.advance();
-                    self.skip_rest_of_slot();
-                    false
-                }
+    fn member_segment(&mut self) -> Option<Expr> {
+        if self.eat(Kind::LBrack) {
+            let mut coordinate = String::from("[");
+            while !matches!(self.peek().kind, Kind::RBrack | Kind::Newline | Kind::EOF) {
+                coordinate.push_str(&self.advance().value);
             }
-        } else if t.kind == Kind::Ident || t.kind == Kind::Literal {
-            w.push_str(&self.advance().value);
-            true
+            self.expect(Kind::RBrack);
+            coordinate.push(']');
+            return Some(ast::str_lit(&coordinate));
+        }
+        let dynamic = self.eat(Kind::LBrace);
+        let segment = self.advance();
+        if dynamic {
+            self.expect(Kind::RBrace);
+        }
+        if !matches!(segment.kind, Kind::Ident | Kind::Literal)
+            || matches!(segment.value.as_str(), "" | "." | "..")
+            || segment.value.contains(['/', '{', '}'])
+            || (segment.kind == Kind::Ident && !symbol::lookup(&segment.value).word.is_empty())
+        {
+            self.error_at(segment.pos, "expected a single path segment or {key}".to_string());
+            return None;
+        }
+        Some(if dynamic && segment.kind == Kind::Ident {
+            ast::leaf(&segment.value)
         } else {
-            false
-        }
-    }
-
-    fn skip_rest_of_slot(&mut self) {
-        while !matches!(
-            self.peek().kind,
-            Kind::Newline | Kind::RBrace | Kind::EOF | Kind::Arrow
-        ) {
-            self.advance();
-        }
+            ast::str_lit(&segment.value)
+        })
     }
 
     fn parse_write_slot(&mut self) -> (String, String) {
-        let mut name = String::new();
-        if self.peek().kind == Kind::LParen
-            && self.peek_at(1).kind == Kind::Ident
-            && self.peek_at(1).value == ast::DEREF_OP
-            && self.peek_at(2).kind == Kind::Ident
-            && self.peek_at(3).kind == Kind::RParen
-        {
-            self.advance();
-            self.advance();
-            name.push('(');
-            name.push_str(ast::DEREF_OP);
-            name.push_str(&self.advance().value);
-            self.advance();
-            name.push(')');
-            if self.peek().kind == Kind::Dot {
+        let token = self.advance();
+        let mut name = match token.kind {
+            Kind::LParen => {
                 self.advance();
-                name.push_str(keytree::MEMBER_SEP);
-                self.member_write_segment(&mut name);
+                let pointer = self.advance().value;
+                self.expect(Kind::RParen);
+                format!("(*{pointer})")
             }
-            return (name, String::new());
+            Kind::Ident if token.value == ast::DEREF_OP => {
+                let pointer = self.expect(Kind::Ident).value;
+                if matches!(self.peek().kind, Kind::PathSeparator | Kind::LBrack) {
+                    self.error_at(token.pos, format!("成员写用 (*{pointer})/name，下标写用 (*{pointer})[i]"));
+                }
+                format!("*{pointer}")
+            }
+            Kind::Literal => {
+                if !token.value.starts_with('/') || (token.quote != 0 && self.peek().kind != Kind::PathSeparator) {
+                    self.error_at(token.pos, format!("string {:?} is not a path; absolute paths must be unquoted", token.value));
+                }
+                token.value
+            }
+            _ => token.value,
+        };
+        if self.ptr_params.contains(&name) {
+            let message = match self.peek().kind {
+                Kind::PathSeparator => format!("对指针类型的成员访问必须显式解引用：写 (*{name})/name"),
+                Kind::LBrack => format!("对指针类型的坐标访问必须显式解引用：写 (*{name})[i]"),
+                _ => format!("写指针形参必须显式解引用：写 -> *{name}"),
+            };
+            self.error_at(token.pos, message);
         }
-        if self.peek().kind == Kind::Ident
-            && self.peek().value == ast::DEREF_OP
-            && self.peek_at(1).kind == Kind::Ident
-        {
-            self.advance();
-            name.push_str(ast::DEREF_OP);
+        while self.eat(Kind::PathSeparator) {
+            let Some(segment) = self.member_segment() else { break };
+            name.push('/');
+            if segment.quote == 0 {
+                name.push('{');
+                name.push_str(&segment.val);
+                name.push('}');
+            } else {
+                name.push_str(&segment.val);
+            }
         }
-        name.push_str(&self.advance().value);
-        if !name.starts_with(ast::DEREF_OP) && self.ptr_params.contains(&name) {
-            self.errors.push(Diagnostic {
-                pos: self.peek().pos,
-                warn: false,
-                info: false,
-                message: format!("写指针形参必须显式解引用：写 `-> *{name}`"),
-                source: String::new(),
-                src_file: String::new(),
-                src_name: String::new(),
-            });
-        }
-        if name.starts_with(ast::DEREF_OP) && matches!(self.peek().kind, Kind::Dot | Kind::LBrack) {
-            self.errors.push(Diagnostic {
-                pos: self.peek().pos,
-                message:
-                    "`*` 解引用写槽只接名字（如 `*p`）：成员写用 `p·x`，下标写先 `*p` 解引用到变量"
-                        .to_string(),
-                warn: false,
-                info: false,
-                source: String::new(),
-                src_file: String::new(),
-                src_name: String::new(),
-            });
+        if self.eat(Kind::LBrack) {
+            name.push('[');
+            let mut depth = 1;
+            while depth > 0 {
+                match self.peek().kind {
+                    Kind::RBrack => depth -= 1,
+                    Kind::LBrack => depth += 1,
+                    Kind::Newline | Kind::EOF | Kind::Arrow | Kind::RBrace => {
+                        self.error_at(self.peek().pos, format!("unterminated `[` in write slot {name:?}"));
+                        break;
+                    }
+                    _ => {}
+                }
+                name.push_str(&self.advance().value);
+            }
         }
         let mut typ = String::new();
         if self.peek().kind == Kind::Colon {
@@ -2688,236 +2223,19 @@ impl Parser {
         (name, typ)
     }
 
-    fn collect_writes_until_arrow(&mut self) -> (Vec<String>, Vec<String>) {
-        let is_deref_base = self.peek().kind == Kind::LParen
-            && self.peek_at(1).kind == Kind::Ident
-            && self.peek_at(1).value == ast::DEREF_OP
-            && self.peek_at(2).kind == Kind::Ident
-            && self.peek_at(3).kind == Kind::RParen
-            && matches!(self.peek_at(4).kind, Kind::Dot | Kind::LBrack);
-        let has_paren = self.peek().kind == Kind::LParen && !is_deref_base;
-        if has_paren {
-            self.advance();
-        }
-        let mut writes = Vec::new();
-        let mut wtypes = Vec::new();
-        loop {
-            let t = self.peek();
-            if t.kind == Kind::Comment || (!has_paren && t.kind == Kind::Newline) {
-                self.advance();
-                continue;
-            }
-            if t.kind == Kind::Arrow || t.kind == Kind::EOF {
-                break;
-            }
-            if has_paren && t.kind == Kind::RParen {
-                self.advance();
-                break;
-            }
-            if t.kind == Kind::Comma {
-                self.advance();
-                continue;
-            }
-            let is_deref_base_here = t.kind == Kind::LParen
-                && self.peek_at(1).kind == Kind::Ident
-                && self.peek_at(1).value == ast::DEREF_OP
-                && self.peek_at(2).kind == Kind::Ident
-                && self.peek_at(3).kind == Kind::RParen
-                && matches!(self.peek_at(4).kind, Kind::Dot | Kind::LBrack);
-            if is_deref_base_here {
-                let mut w = String::from("(*");
-                self.advance();
-                self.advance();
-                w.push_str(&self.advance().value);
-                self.advance();
-                w.push(')');
-                if self.peek().kind == Kind::LBrack {
-                    self.advance();
-                    w.push('[');
-                    let mut depth = 1;
-                    while self.peek().kind != Kind::EOF && depth > 0 {
-                        let inner = self.peek();
-                        if inner.kind == Kind::LBrack {
-                            depth += 1;
-                        } else if inner.kind == Kind::RBrack {
-                            depth -= 1;
-                            if depth == 0 {
-                                self.advance();
-                                break;
-                            }
-                        }
-                        w.push_str(&inner.value);
-                        self.advance();
-                    }
-                    w.push(']');
-                } else {
-                    while self.peek().kind == Kind::Dot {
-                        self.advance();
-                        w.push_str(keytree::MEMBER_SEP);
-                        if !self.member_write_segment(&mut w) {
-                            break;
-                        }
-                    }
-                }
-                writes.push(w);
-                wtypes.push(String::new());
-                continue;
-            }
-            let is_path_lit = t.kind == Kind::Literal
-                && t.quote == 0
-                && !t.value.is_empty()
-                && t.value.as_bytes()[0] == b'/';
-            let is_quoted_lit = t.kind == Kind::Literal && t.quote != 0;
-            let is_string_member_base = is_quoted_lit
-                && self.peek_at(1).kind == Kind::Dot
-                && self.peek_at(2).kind != Kind::LBrack;
-            if (t.kind == Kind::Ident || is_path_lit || is_string_member_base)
-                && self.peek_at(1).kind == Kind::Dot
-                && self.peek_at(2).kind != Kind::LBrack
-            {
-                let mut w = self.advance().value;
-                if self.ptr_params.contains(&w) {
-                    self.errors.push(Diagnostic {
-                        pos: t.pos,
-                        warn: false,
-                        info: false,
-                        message: format!("对指针类型的成员访问必须显式解引用：写 `(*{w})·name`"),
-                        source: String::new(),
-                        src_file: String::new(),
-                        src_name: String::new(),
-                    });
-                }
-                while self.peek().kind == Kind::Dot && self.peek_at(1).kind != Kind::LBrack {
-                    self.advance();
-                    w.push_str(keytree::MEMBER_SEP);
-                    if !self.member_write_segment(&mut w) {
-                        break;
-                    }
-                }
-                let mut ty = String::new();
-                if self.peek().kind == Kind::Colon {
-                    self.advance();
-                    ty = self.parse_type();
-                    if ty.is_empty() {
-                        self.errors.push(Diagnostic {
-                            pos: Pos { line: 0, col: 0 },
-                            message: "empty kindexp is only allowed in signature slots                                       (`name:`); 成员写槽标注必须写具体类型"
-                                .to_string(),
-                            warn: false,
-                            info: false,
-                            source: String::new(),
-                            src_file: String::new(),
-                            src_name: String::new(),
-                        });
-                    }
-                }
-                writes.push(w);
-                wtypes.push(ty);
-                continue;
-            }
-            if is_quoted_lit && t.value.as_bytes().first() == Some(&b'/') {
-                self.errors.push(Diagnostic {
-                    pos: t.pos,
-                    warn: false,
-                    message: format!(
-                        "string {:?} is not a path; absolute paths must be unquoted",
-                        t.value
-                    ),
-                    info: false,
-                    source: String::new(),
-                    src_file: String::new(),
-                    src_name: String::new(),
-                });
-                self.advance();
-                continue;
-            }
-            if t.kind == Kind::Ident && self.peek_at(1).kind == Kind::LBrack {
-                let mut w = self.advance().value;
-                w.push_str(&self.advance().value);
-                let mut depth = 1i32;
-                while depth > 0 && self.peek().kind != Kind::EOF && self.peek().kind != Kind::Arrow
-                {
-                    if self.peek().kind == Kind::RBrack {
-                        depth -= 1;
-                    }
-                    if self.peek().kind == Kind::LBrack {
-                        depth += 1;
-                    }
-                    w.push_str(&self.advance().value);
-                }
-                if depth > 0 {
-                    let pos = self.peek().pos;
-                    self.error_at(pos, format!("unterminated `[` in write slot {w:?}"));
-                }
-                writes.push(w);
-                wtypes.push(String::new());
-                continue;
-            }
-            if t.kind == Kind::Ident
-                && self.peek_at(1).kind == Kind::Dot
-                && self.peek_at(2).kind == Kind::LBrack
-            {
-                let mut w = self.advance().value;
-                self.advance();
-                w.push_str(keytree::MEMBER_SEP);
-                w.push_str(&self.advance().value);
-                let mut depth = 1i32;
-                while depth > 0 && self.peek().kind != Kind::EOF && self.peek().kind != Kind::Arrow
-                {
-                    if self.peek().kind == Kind::RBrack {
-                        depth -= 1;
-                    }
-                    if self.peek().kind == Kind::LBrack {
-                        depth += 1;
-                    }
-                    w.push_str(&self.advance().value);
-                }
-                if depth > 0 {
-                    let pos = self.peek().pos;
-                    self.error_at(pos, format!("unterminated `[` in write slot {w:?}"));
-                }
-                writes.push(w);
-                wtypes.push(String::new());
-                continue;
-            }
-            let (name, typ) = self.parse_write_slot();
-            writes.push(name);
-            wtypes.push(typ);
-        }
-        (writes, wtypes)
-    }
-
     fn desugar_subscript_write(&mut self, inst: &mut Instruction) {
         if inst.writes.len() != 1 || !inst.writes[0].contains('[') {
             return;
         }
         let s = inst.writes[0].clone();
         let br = s.find('[').unwrap_or(s.len());
-        let arr = s[..br].to_string();
-        let end = s.len().saturating_sub(1).max(br + 1);
-        let idxs = s.get(br + 1..end).unwrap_or("").to_string();
-        let e = inst.expr.take();
-        let dot_coord = arr.ends_with(keytree::MEMBER_SEP);
-        let arr = arr.trim_end_matches(keytree::MEMBER_SEP).to_string();
-        let deref_base = arr.starts_with("(*") && arr.ends_with(')');
-        let arr_canonical = canonical_write_slot_text(&arr);
-        if !deref_base && self.ptr_params.contains(&arr) {
-            self.errors.push(Diagnostic {
-                pos: Pos { line: 0, col: 0 },
-                warn: false,
-                info: false,
-                message: format!("对指针类型的坐标访问必须显式解引用：写 (*{arr})[i]"),
-                source: String::new(),
-                src_file: String::new(),
-                src_name: String::new(),
-            });
-        }
-        if dot_coord || arr.starts_with('/') {
-            inst.writes = vec![format!("{arr}{}[{}]", keytree::MEMBER_SEP, idxs)];
-            inst.write_types = Vec::new();
-            inst.expr = e;
+        let arr = &s[..br];
+        if arr.ends_with('/') {
             return;
         }
+        let idxs = s[br + 1..].strip_suffix(']').unwrap_or("");
+        let arr_canonical = canonical_write_slot_text(arr);
+        let e = inst.expr.take();
         let mut args = Vec::new();
         for idx in idxs.split(',').map(|x| x.trim()) {
             if !idx.is_empty() {
@@ -2925,25 +2243,25 @@ impl Parser {
             }
         }
         args.push(e.unwrap_or(ast::leaf("")));
-        inst.expr = Some(ast::call("compactarray·set", args));
+        inst.expr = Some(ast::call("compactarray/set", args));
         inst.writes = vec![arr_canonical];
         inst.write_types = Vec::new();
     }
 
-    fn desugar_member_write(&mut self, inst: &mut Instruction, outputs: &mut Vec<Instruction>) {
-        if inst.writes.len() != 1 || !inst.writes[0].contains(keytree::MEMBER_SEP) {
+    fn desugar_member_write(&mut self, inst: &mut Instruction) {
+        if inst.writes.len() != 1 || !inst.writes[0].contains('/') {
             return;
         }
         let s = inst.writes[0].clone();
-        if s.starts_with('/') && !s.contains(&format!("{}*", keytree::MEMBER_SEP)) {
+        if s.starts_with('/') {
             return;
         }
         let is_struct_new = inst
             .expr
             .as_ref()
-            .map(|e| e.op == format!("struct{}new", keytree::MEMBER_SEP))
+            .map(|e| e.op == "struct/new")
             .unwrap_or(false);
-        if is_struct_new && !s.contains('*') {
+        if is_struct_new && !s.contains('*') && !s.contains("/{") {
             let e = inst.expr.take().unwrap();
             let prototype = e
                 .args
@@ -2951,90 +2269,14 @@ impl Parser {
                 .filter(|a| a.quote != 0)
                 .map(|a| a.val.clone())
                 .unwrap_or_default();
-            inst.expr = Some(ast::call("kvspace·cplist", vec![e]));
+            inst.expr = Some(ast::call("kvspace/cplist", vec![e]));
             inst.writes = vec![s.clone()];
             inst.write_types = if prototype.is_empty() {
                 Vec::new()
             } else {
                 vec![prototype]
             };
-            return;
         }
-        let mut parts = s.split(keytree::MEMBER_SEP);
-        let base = parts.next().unwrap_or("").to_string();
-        let mut args = vec![ast::leaf(&base)];
-        for field in parts {
-            if field.starts_with('*') {
-                if field.len() == 1 {
-                    let t = self.peek();
-                    self.errors.push(Diagnostic {
-                        pos: t.pos,
-                        warn: false,
-                        message: "dynamic member write: expected identifier after '.*'".to_string(),
-                        info: false,
-                        source: String::new(),
-                        src_file: String::new(),
-                        src_name: String::new(),
-                    });
-                    return;
-                }
-                args.push(ast::leaf(&field[1..]));
-            } else {
-                args.push(ast::str_lit(field));
-            }
-        }
-        if s.split(keytree::MEMBER_SEP)
-            .skip(1)
-            .any(|field| field.starts_with('*'))
-        {
-            if s.split(keytree::MEMBER_SEP)
-                .skip(1)
-                .any(|field| !field.starts_with('*'))
-            {
-                self.errors.push(Diagnostic {
-                    pos: Pos { line: 0, col: 0 },
-                    warn: false,
-                    info: false,
-                    message: format!(
-                        "dynamic member write mixed with static segments ({s}): not supported this round"
-                    ),
-                    source: String::new(),
-                    src_file: String::new(),
-                    src_name: String::new(),
-                });
-                return;
-            }
-            let value = match inst.expr.take() {
-                Some(e) => e,
-                None => return,
-            };
-            let mut position = ast::leaf(&base);
-            for field in s.split(keytree::MEMBER_SEP).skip(1) {
-                position = ast::call("kvlang·resolvekey", vec![position, ast::leaf(&field[1..])]);
-            }
-            let slot = self.fresh_position_slot();
-            inst.expr = Some(position);
-            inst.writes = vec![slot.clone()];
-            inst.write_types = Vec::new();
-            let deref_text = format!("*{slot}");
-            debug_assert!(
-                deref_text.starts_with('*') && deref_text.len() > 1,
-                "position slot must be referenced with an explicit `*`: {deref_text:?}"
-            );
-            outputs.push(Instruction {
-                comments: Vec::new(),
-                expr: Some(value),
-                writes: vec![deref_text],
-                write_types: Vec::new(),
-                arrow_left: inst.arrow_left,
-                operator: false,
-                operand_kind: String::new(),
-                pos: Pos::default(),
-            });
-            return;
-        }
-        inst.writes = vec![s.clone()];
-        inst.write_types = Vec::new();
     }
 
     fn lower_array_fill(&mut self, inst: &mut Instruction) {
@@ -3047,7 +2289,7 @@ impl Parser {
             Some(e) => e,
             None => return,
         };
-        if e.op == "compactarray·fill" {
+        if e.op == "compactarray/fill" {
             if !fixed {
                 self.errors.push(Diagnostic {
                     pos: Pos { line: 0, col: 0 },
@@ -3064,9 +2306,9 @@ impl Parser {
             }
             let mut args = vec![ast::str_lit(&wt)];
             args.extend(e.args.iter().cloned());
-            inst.expr = Some(ast::call("compactarray·fill", args));
-        } else if e.op == "compactarray·new" && e.args.is_empty() && fixed {
-            inst.expr = Some(ast::call("compactarray·fill", vec![ast::str_lit(&wt)]));
+            inst.expr = Some(ast::call("compactarray/fill", args));
+        } else if e.op == "compactarray/new" && e.args.is_empty() && fixed {
+            inst.expr = Some(ast::call("compactarray/fill", vec![ast::str_lit(&wt)]));
         }
     }
 
@@ -3075,7 +2317,7 @@ impl Parser {
             Some(e) => e,
             None => return,
         };
-        let expr_is_array = e.op == "compactarray·new";
+        let expr_is_array = e.op == "compactarray/new";
         let scalar_lit = expr_is_scalar_lit(e);
 
         for (j, wt) in inst.write_types.iter().enumerate() {
@@ -3151,7 +2393,7 @@ fn is_float_literal(v: &str) -> bool {
 }
 
 fn expr_contains_sparse(e: &Expr) -> bool {
-    e.op == "map·new" || e.args.iter().any(expr_contains_sparse)
+    e.op == "map/new" || e.args.iter().any(expr_contains_sparse)
 }
 
 fn attach_comments(st: Stmt, comments: Vec<String>) -> Stmt {
@@ -3211,70 +2453,11 @@ fn is_fixed_dim_array(t: &str) -> bool {
 }
 
 fn is_value_container_ty(ty: &str) -> bool {
-    ty.split('|').any(|a| a.starts_with('/') || a.contains('·'))
+    ty.split('|').any(|a| a.starts_with('/') || super::kvkind::is_map_langtype(a))
 }
 
 fn type_error(_kind: &str) -> String {
-    "unknown type — valid: int8/16/32/64, uint8/16/32/64, float32/64, bool, char/utf32, char, any, []T, [2,3]T, [?,N]T, A|B, key·value, /lib/Name".to_string()
-}
-
-fn collect_body_insts<'a>(body: &'a [Stmt], out: &mut Vec<&'a Instruction>) {
-    for st in body {
-        match st {
-            Stmt::Instruction(s) => out.push(s),
-            Stmt::Scope(s) => collect_body_insts(&s.body, out),
-            Stmt::If(s) => {
-                if let Some(c) = &s.cond {
-                    out.push(c);
-                }
-                collect_body_insts(&s.then_, out);
-                collect_body_insts(&s.else_, out);
-            }
-            Stmt::While(s) => {
-                if let Some(c) = &s.cond {
-                    out.push(c);
-                }
-                collect_body_insts(&s.body, out);
-            }
-            Stmt::For(s) => collect_body_insts(&s.body, out),
-            _ => {}
-        }
-    }
-}
-
-fn walk_read_only(
-    p: &mut Parser,
-    body: &[Stmt],
-    ro: &std::collections::HashSet<String>,
-    fname: &str,
-    check: &dyn Fn(&mut Parser, &Instruction, &std::collections::HashSet<String>, &str),
-) {
-    for st in body {
-        match st {
-            Stmt::Instruction(s) => check(p, s, ro, fname),
-            Stmt::If(s) => {
-                walk_read_only(p, &s.then_, ro, fname, check);
-                walk_read_only(p, &s.else_, ro, fname, check);
-            }
-            Stmt::While(s) => walk_read_only(p, &s.body, ro, fname, check),
-            Stmt::For(s) => {
-                if ro.contains(&s.var) {
-                    p.errors.push(Diagnostic {
-                        pos: Pos { line: 1, col: 1 },
-                        message: format!("func {fname}: read param {:?} cannot be used as write slot (read params are read-only)", s.var),
-                        warn: false,
-                        info: false,
-                        source: String::new(),
-                        src_file: String::new(),
-                        src_name: String::new(),
-                    });
-                }
-                walk_read_only(p, &s.body, ro, fname, check);
-            }
-            Stmt::Scope(s) => walk_read_only(p, &s.body, ro, fname, check),
-            _ => {}
-        }
-    }
+    "unknown type — valid: int8/16/32/64, uint8/16/32/64, float32/64, bool, char/utf32, char, any, []T, [2,3]T, [?,N]T, A|B, 'key'value, /lib/Name".to_string()
 }
 
 fn type_has_any(raw: &str) -> bool {
@@ -3284,10 +2467,7 @@ fn type_has_any(raw: &str) -> bool {
             Some(i) => &a[i + 1..],
             None => a,
         };
-        let base = match base.rfind('·') {
-            Some(i) => &base[i + '·'.len_utf8()..],
-            None => base,
-        };
+        let base = base.rsplit('\'').next().unwrap();
         base == "any"
     })
 }
@@ -3299,9 +2479,17 @@ fn bare_ptr_param(p: &Parser, e: &Expr) -> Option<String> {
     p.ptr_params.iter().find(|n| **n == e.val).cloned()
 }
 
-fn explicit_source_call(name: &str, arguments: Vec<Expr>) -> Expr {
+pub(crate) fn explicit_source_call(name: &str, arguments: Vec<Expr>) -> Expr {
     Expr {
-        source_call: true,
+        call_kind: if symbol::rwkernel_instruction_has_prefix(name) {
+            ast::CallKind::Rwkernel
+        } else if super::lower::is_cast_op(name)
+            || matches!(name, "bool" | "char/utf8" | "char/utf32" | "char/ascii" | "stringkeymap")
+        {
+            ast::CallKind::Syntax
+        } else {
+            ast::CallKind::Rwfunc
+        },
         ..ast::call(name, arguments)
     }
 }

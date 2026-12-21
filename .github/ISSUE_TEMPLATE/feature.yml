@@ -10,7 +10,7 @@ body:
       description: 想要什么能力？给出期望的 kvlang 写法（函数名/签名/示例）。
       placeholder: |
         ```kv
-        kvspace·find(path, pattern) -> (keys:...)
+        kvspace/find(path, pattern) -> (keys:...)
         ```
     validations:
       required: true
@@ -25,7 +25,7 @@ body:
     id: scope
     attributes:
       label: 落点
-      description: 属哪一层（kvspace 原语 / layout 语法 / runtime rwir / stdlib rwfunc），是否需改 spec 条款
+      description: 属哪一层（kvspace 原语 / layout 语法 / runtime rwkernel / stdlib rwfunc），是否需改 spec 条款
     validations:
       required: true
   - type: textarea
