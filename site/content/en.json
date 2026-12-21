@@ -13,12 +13,12 @@
     "ogTitle": "kvlang — a plaintext, interpreted language",
     "ogDescription": "Code and data live in one KV tree. The PC is a path, the source is the IR, every value is plaintext.",
     "ogUrl": "https://kvlang.com/",
-    "ogImage": "https://kvlang.com/img/ecosystem.png",
-    "ogImageWidth": "1201",
-    "ogImageHeight": "1091",
+    "ogImage": "https://kvlang.com/img/ecosystem.png?676",
+    "ogImageWidth": "2480",
+    "ogImageHeight": "1264",
     "twitterTitle": "kvlang — a plaintext, interpreted language",
     "twitterDescription": "Code and data live in one KV tree. The PC is a path, the source is the IR, every value is plaintext.",
-    "twitterImage": "https://kvlang.com/img/ecosystem.png",
+    "twitterImage": "https://kvlang.com/img/ecosystem.png?676",
     "jsonLdDescription": "A plaintext, interpreted language where code and data live in one KV tree."
   },
   "nav": {
@@ -125,24 +125,24 @@
       }
     ],
     "ecosystem": {
-      "title": "Ecosystem",
-      "lead": "Three layers, one tree. Each layer is independently replaceable.",
-      "image": "/img/ecosystem.png",
-      "alt": "kvspace at the bottom, layout in the middle, runtime on top",
+      "title": "Architecture · rwfunc → rwkernel → ISA",
+      "lead": "One function can target different CPU and GPU architectures. Follow a call from interpretation in KVSpace to native execution.",
+      "alt": "runtimec3 interprets rwfunc in KVSpace and uses launchrwkernel to dispatch native kernels by arch. The GPU path is planned.",
       "layers": [
         {
-          "title": "kvspace",
-          "body": "Addressing and memory. One C ABI; shm and durable backends must match byte for byte."
+          "title": "rwfunc · KVSpace",
+          "body": "layout places typed definitions in /lib at O0. runtimec3 reads each instruction through interpretrwfunc. A nested function call creates a new frame."
         },
         {
-          "title": "layout",
-          "body": "The o0 compiler. Parses source and writes the KV tree — no optimization, no IR."
+          "title": "rwkernel · Process memory",
+          "body": "v9 stores machine code and its target arch in KVSpace. runtimec3 validates the native artifact and copies its code into private executable pages in the OS process."
         },
         {
-          "title": "runtime",
-          "body": "Pure interpretation: fetch, decode, execute, route. Extensions live at /lib/&lt;opcode&gt;."
+          "title": "ISA · Machine instructions",
+          "body": "runtimec3 uses launchrwkernel to dispatch by arch. The #676 prototype supports native aarch64 and x86_64 execution. GPU launches are planned."
         }
-      ]
+      ],
+      "image": "/img/ecosystem.png?676"
     },
     "start": {
       "title": "Get started",
@@ -358,9 +358,9 @@
       "hreflangEn": "https://kvlang.com/runtimes/",
       "hreflangZh": "https://kvlang.com/zh/runtimes/",
       "hreflangDefault": "https://kvlang.com/runtimes/",
-      "ogImage": "https://kvlang.com/img/ecosystem.png",
-      "ogImageWidth": "1201",
-      "ogImageHeight": "1091"
+      "ogImage": "https://kvlang.com/img/ecosystem.png?676",
+      "ogImageWidth": "2480",
+      "ogImageHeight": "1264"
     },
     "nav": {
       "switch": {
@@ -461,9 +461,9 @@
       "hreflangEn": "https://kvlang.com/benchmarks/",
       "hreflangZh": "https://kvlang.com/zh/benchmarks/",
       "hreflangDefault": "https://kvlang.com/benchmarks/",
-      "ogImage": "https://kvlang.com/img/ecosystem.png",
-      "ogImageWidth": "1201",
-      "ogImageHeight": "1091"
+      "ogImage": "https://kvlang.com/img/ecosystem.png?676",
+      "ogImageWidth": "2480",
+      "ogImageHeight": "1264"
     },
     "nav": {
       "switch": {

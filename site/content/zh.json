@@ -13,12 +13,12 @@
     "ogTitle": "kvlang — 纯文本解释型语言",
     "ogDescription": "代码与数据同处一棵 KV 树。程序计数器是一条路径，源码即 IR，每个值都是纯文本。",
     "ogUrl": "https://kvlang.com/zh/",
-    "ogImage": "https://kvlang.com/img/ecosystem.png",
-    "ogImageWidth": "1201",
-    "ogImageHeight": "1091",
+    "ogImage": "https://kvlang.com/img/kvlang-architecture.zh.png",
+    "ogImageWidth": "2480",
+    "ogImageHeight": "1264",
     "twitterTitle": "kvlang — 纯文本解释型语言",
     "twitterDescription": "代码与数据同处一棵 KV 树。程序计数器是一条路径，源码即 IR，每个值都是纯文本。",
-    "twitterImage": "https://kvlang.com/img/ecosystem.png",
+    "twitterImage": "https://kvlang.com/img/kvlang-architecture.zh.png",
     "jsonLdDescription": "一门纯文本解释型语言：代码与数据同处一棵 KV 树。"
   },
   "nav": {
@@ -125,24 +125,24 @@
       }
     ],
     "ecosystem": {
-      "title": "生态",
-      "lead": "三层，一棵树。每一层都可以独立替换。",
-      "image": "/img/ecosystem.png",
-      "alt": "底层 kvspace、中层 layout、上层 runtime",
+      "title": "生态架构 · rwfunc → rwkernel → ISA",
+      "lead": "同一个函数可以针对不同 CPU 和 GPU 架构编译。下图展示 runtimec3 如何从解释执行转到原生执行。",
+      "alt": "runtimec3 在 KVSpace 中解释 rwfunc，通过 launchrwkernel 向匹配 arch 的处理器发射内核。图中 GPU 发射为规划路径。",
       "layers": [
         {
-          "title": "kvspace",
-          "body": "寻址与内存。一套 C ABI；shm 与 durable 后端必须逐字节一致。"
+          "title": "rwfunc · 统一寻址",
+          "body": "layout 在 O0 级别将带类型的定义写入 /lib。runtimec3 通过 interpretrwfunc 逐条解释指令，调用另一个函数时建立新帧。"
         },
         {
-          "title": "layout",
-          "body": "o0 编译器。解析源码并写入 KV 树——不做优化，没有 IR。"
+          "title": "rwkernel · 进程内存",
+          "body": "v9 把机器码与目标架构 arch 存入 KVSpace。runtimec3 校验本机产物，将机器码装入操作系统进程的私有可执行页。"
         },
         {
-          "title": "runtime",
-          "body": "纯解释：取指、解码、执行、路由。扩展放在 /lib/&lt;opcode&gt;。"
+          "title": "ISA · 机器指令",
+          "body": "runtimec3 通过 launchrwkernel 向匹配 arch 的处理器发射内核。#676 原型支持本机 aarch64 和 x86_64。GPU 发射仍在规划中。"
         }
-      ]
+      ],
+      "image": "/img/kvlang-architecture.zh.png"
     },
     "start": {
       "title": "开始使用",
@@ -358,9 +358,9 @@
       "hreflangEn": "https://kvlang.com/runtimes/",
       "hreflangZh": "https://kvlang.com/zh/runtimes/",
       "hreflangDefault": "https://kvlang.com/runtimes/",
-      "ogImage": "https://kvlang.com/img/ecosystem.png",
-      "ogImageWidth": "1201",
-      "ogImageHeight": "1091"
+      "ogImage": "https://kvlang.com/img/kvlang-architecture.zh.png",
+      "ogImageWidth": "2480",
+      "ogImageHeight": "1264"
     },
     "nav": {
       "switch": {
@@ -461,9 +461,9 @@
       "hreflangEn": "https://kvlang.com/benchmarks/",
       "hreflangZh": "https://kvlang.com/zh/benchmarks/",
       "hreflangDefault": "https://kvlang.com/benchmarks/",
-      "ogImage": "https://kvlang.com/img/ecosystem.png",
-      "ogImageWidth": "1201",
-      "ogImageHeight": "1091"
+      "ogImage": "https://kvlang.com/img/kvlang-architecture.zh.png",
+      "ogImageWidth": "2480",
+      "ogImageHeight": "1264"
     },
     "nav": {
       "switch": {
