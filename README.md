@@ -59,7 +59,7 @@ rwfunc score(int64 #value, int64 #scale, int64 #bias) -> (*int64 #result) {
 }
 ```
 
-Interpreting `score` calls `_mul → _add → _mul`. During compilation, `v9` inlines `affine` and uses LLVM and Clang to produce `_score`. Calling `_score` takes one kernel launch. In the AArch64 example, `madd` computes the multiply-add and `mul` squares the result.
+Interpreting `score` calls `_mul → _add → _mul`. During compilation, `v9` inlines `affine` and uses the LLVM C++ API to generate `_score`. Calling `_score` takes one kernel launch. In the AArch64 example, `madd` computes the multiply-add and `mul` squares the result.
 
 ```text
 /lib/score/.param/[0,-1]    int64
@@ -114,11 +114,10 @@ It installs `byteseek` (runtime CLI), `kvlanglayout` (layout CLI) and `kvspace` 
 
 ### Quick Start (from source)
 
-From the #676 checkout, set `KVSPACE_SRC` to the local KVSpace source directory. Install a C toolchain, CMake, Rust and Clang.
+From the #676 checkout, set `KVSPACE_SRC` to the local KVSpace source directory. Install a C toolchain, CMake, Rust, a C++23 compiler, Clang and LLVM 23 or newer with development headers.
 
 ```bash
-make layout runtimec3 KVSPACE_SRC="$KVSPACE_SRC"
-cargo build --manifest-path v9/Cargo.toml
+make layout runtimec3 v9 KVSPACE_SRC="$KVSPACE_SRC"
 ```
 
 The commands below are for releases that include `byteseek`. The default build on this branch includes only `layout` and `runtimec3`.
@@ -461,7 +460,7 @@ python3 error_cases/error_test.py                 # expected-diagnostic cases
 
 ## Benchmark
 
-The [benchmark harness](benchmark/README.md) compares kvlang against Python, Rust and C. All ten programs run in shared memory under runtimec3. Each runs at three input sizes with and without published machine code. The separate fusion check compiles 13 selected functions.
+The [benchmark harness](benchmark/README.md) compares kvlang against Python, Rust and C. All ten programs run in shared memory under runtimec3. Each runs at three input sizes with and without published machine code. The separate fusion check compiles 14 selected functions, including the inner loop of prime_sieve.
 
 Ten cases: `binary_search`, `binary_trees`, `fib`, `hash_table`, `iops`, `k_nucleotide`, `matmul`, `nqueens`, `prime_sieve`, `quicksort`.
 

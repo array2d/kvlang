@@ -1,6 +1,6 @@
 # 从 rwfunc 到 CPU rwkernel
 
-`layout` 把源码写入 KVSpace。runtimec3 解释 `/lib` 中的 rwfunc，v9 从同一份数据生成 LLVM 中间表示，再交给 Clang 编译。两者都从 `.text` 和 `.param` 读取定义。v9 记录入口、所有展开函数和参与融合的实现各自的 `‥ctime`。`/lib/foo/.src` 可回看 rwfunc 的定义。C 实现使用完整内核名加后缀，如 `/lib/math/_sqrt.src`。
+`layout` 把源码写入 KVSpace。runtimec3 解释 `/lib` 中的 rwfunc，v9 用 LLVM C++ 接口把同一份数据编译为本机指令。两者都从 `.text` 和 `.param` 读取定义。v9 记录入口、所有展开函数和参与融合的实现各自的 `‥ctime`。`/lib/foo/.src` 可回看 rwfunc 的定义。C 实现使用完整内核名加后缀，如 `/lib/math/_sqrt.src`。
 
 ## 函数与调用点
 
@@ -101,9 +101,9 @@ v9 按 `.text` 的跳转目标建立控制流图，在每个汇合点取各路�
 
 ### 自动提取标量循环
 
-v9 优先编译整个函数。无法整体降低为标量运算时，v9 从 KVSpace 的 `.text` 跟踪可达跳转，沿回边识别循环入口，以循环条件的假分支为出口。提取范围只有一个入口和一个出口，允许 `break` 到同一出口。区域内仅支持带明确类型的标量局部变量、只读标量入参、基础运算和跳转。包含容器、宿主调用或其他函数调用的外层循环仍可在内部找到独立的标量循环。
+v9 优先编译整个函数。无法整体降低为标量运算时，v9 用 KVSpace 的 `.text` 建立控制流图。LLVM 的 `LoopInfo` 和支配树识别自然循环，后支配树找出各退出路径的公共汇合点。v9 检查从入口至汇合点之间的读写及副作用，并将前置块中只有一条路径的标量初始化纳入编译区。提取范围只有一个入口和一个出口，允许 `break` 到同一出口。区域内仅支持带明确类型的标量局部变量、只读标量入参、基础运算和跳转。包含容器、宿主调用或其他函数调用的外层循环仍可在内部找到独立的标量循环。
 
-以 `prime_sieve` 为例，执行 `v9 compile "$store" /lib/prime_sieve` 后，原函数及其调用名保持不变。v9 按当前布局自动产生 `/rwkernel/llvm/_prime_sieve.loop.11`。末尾数字是入口行号。入口读入 `accepted`、`candidate` 和 `divisor`，退出后只写回仍被使用的 `accepted`。第一次判断就退出时保留原值，遇到整除时写回 0。解释器从第 15 行继续执行。行号来自控制流图，重新布局后可能变化。
+以 `prime_sieve` 为例，执行 `v9 compile "$store" /lib/prime_sieve` 后，原函数及其调用名保持不变。v9 按当前布局自动产生 `/rwkernel/llvm/_prime_sieve.loop.6`。末尾数字是入口行号。第 6、7 行的初始化和第 11 行开始的试除循环一起编译，入口只读入 `candidate`，退出后只写回 `accepted`。LLVM 可以推导出除数从 2 开始递增。第一次判断就退出时保留初值 1，遇到整除时写回 0。解释器从第 15 行继续执行。行号来自控制流图，重新布局后可能变化。
 
 `runvthread` 在跳转到入口时检查产物与原函数的 `‥ctime`，沿用当前栈帧。缺少有效产物就按原指令解释。`stepvthread` 始终单步解释。`v9 check` 和 `v9 compile --no-publish` 只验证编译，不写入产物。一个函数可以有多个独立的循环产物。
 
@@ -111,7 +111,7 @@ v9 优先编译整个函数。无法整体降低为标量运算时，v9 从 KVSp
 
 编译 `/lib/math/score` 得到 `/rwkernel/llvm/math/_score`。完整调用名是 `math/_score`。每个键保存一个本机产物，多指令集并存的命名仍待确定。
 
-v9 用管道将 LLVM 中间表示交给 Clang，读取它输出的目标文件，按函数符号提取代码节。入口必须位于节首，代码节中不能有重定位项。这样能在发布前拒绝依赖其他节或外部符号的代码。编译器关闭了循环向量化和相邻标量向量化，避免 x86-64 等目标把常量移到独立的数据节。
+v9 用 LLVM C++ 接口构造中间表示，运行优化流水线，在内存中生成本机目标文件并按函数符号提取代码节。Clang 仅用于把 KVSpace 中的 C 内核源码转换为可链接的中间表示。入口必须位于节首，代码节中不能有重定位项。这样能在发布前拒绝依赖其他节或外部符号的代码。编译器关闭了循环向量化和相邻标量向量化，避免 x86-64 等目标把常量移到独立的数据节。
 
 ```text
 KVSpace XValue
@@ -161,11 +161,11 @@ done
 bin/kvlanglayout rwkernel "$store" clang --host rwkernel/time/_now.c rwkernel/_println.c
 bin/kvlanglayout tutorial/runtimec/06-algo/gcd.kv "$store"
 sed 's/__SCALE__/2000/g' benchmark/cases/iops/iops.kv | bin/kvlanglayout /dev/stdin "$store"
-v9/target/debug/v9 check "$store" /lib/gcd
-v9/target/debug/v9 compile "$store" /lib/gcd
-v9/target/debug/v9 compile "$store" /lib/iops --no-publish
+bin/v9 check "$store" /lib/gcd
+bin/v9 compile "$store" /lib/gcd
+bin/v9 compile "$store" /lib/iops --no-publish
 bin/kvlang run "$store" /lib/test
-v9/target/debug/v9 compile "$store" /lib/iops
+bin/v9 compile "$store" /lib/iops
 bin/kvlang run "$store" /lib/test
 ```
 
@@ -180,19 +180,18 @@ bin/kvlang run "$store" /lib/test
 在仓库根目录执行。先把 `KVSPACE_SRC` 设为 KVSpace 源码目录。实验输入和 C 驱动保存在本地忽略的 `workspace/676/`。
 
 ```sh
-make layout runtimec3 KVSPACE_SRC="$KVSPACE_SRC"
-cargo build --manifest-path v9/Cargo.toml
+make layout runtimec3 v9 KVSPACE_SRC="$KVSPACE_SRC"
 cc -std=c11 -O3 -Iruntimec3/include -I"$KVSPACE_SRC/include" \
   workspace/676/launchrwkernel.c -Llib -lruntimec3 -lkvspace \
   -Wl,-rpath,"$PWD/lib" -o build/runtimec3/launchrwkernel
 store="shm://$(mktemp -d)/library"
 bin/kvlanglayout workspace/676/score.kv "$store"
 build/runtimec3/launchrwkernel "$store"
-v9/target/debug/v9 emit "$store" /lib/score llvm
-v9/target/debug/v9 compile "$store" /lib/affine
-v9/target/debug/v9 compile "$store" /lib/score
-v9/target/debug/v9 compile "$store" /lib/sum_difference
-v9/target/debug/v9 compile "$store" /lib/combine
+bin/v9 emit "$store" /lib/score llvm
+bin/v9 compile "$store" /lib/affine
+bin/v9 compile "$store" /lib/score
+bin/v9 compile "$store" /lib/sum_difference
+bin/v9 compile "$store" /lib/combine
 build/runtimec3/launchrwkernel "$store" --compiled
 ```
 

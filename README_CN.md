@@ -59,7 +59,7 @@ rwfunc score(int64 #value, int64 #scale, int64 #bias) -> (*int64 #result) {
 }
 ```
 
-解释执行时，`score` 依次调用 `_mul → _add → _mul`。编译时，`v9` 展开 `affine`，通过 LLVM 和 Clang 生成 `_score`。调用 `_score` 只需一次内核发射。在本机 AArch64 示例中，乘加与平方分别对应 `madd` 和 `mul`。
+解释执行时，`score` 依次调用 `_mul → _add → _mul`。编译时，`v9` 展开 `affine`，通过 LLVM C++ 接口直接生成 `_score`。调用 `_score` 只需一次内核发射。在本机 AArch64 示例中，乘加与平方分别对应 `madd` 和 `mul`。
 
 ```text
 /lib/score/.param/[0,-1]    int64
@@ -114,11 +114,10 @@ PREFIX=/opt/kvlang VERSION=v0.2.18 sh install.sh   # 覆盖前缀 / 指定版本
 
 ### Quick Start（从源码）
 
-在 #676 分支的仓库根目录执行。将 `KVSPACE_SRC` 设为本地 KVSpace 源码目录，安装 C 工具链、CMake、Rust 和 Clang。
+在 #676 分支的仓库根目录执行。将 `KVSPACE_SRC` 设为本地 KVSpace 源码目录，安装 C 工具链、CMake、Rust、C++23 编译器、Clang 和 LLVM 23 或更新版本的开发包。
 
 ```bash
-make layout runtimec3 KVSPACE_SRC="$KVSPACE_SRC"
-cargo build --manifest-path v9/Cargo.toml
+make layout runtimec3 v9 KVSPACE_SRC="$KVSPACE_SRC"
 ```
 
 以下命令适用于附带 `byteseek` 的发行版。当前分支的默认构建只包含 `layout` 和 `runtimec3`。
@@ -457,7 +456,7 @@ python3 error_cases/error_test.py                 # 期望诊断用例
 
 ## Benchmark
 
-[跨语言基准](benchmark/README.md) 对比 kvlang、Python、Rust 和 C。runtimec3 使用共享内存运行全部十个程序。每个案例测试三档规模，分别验证发布和不发布机器码的结果。融合检查单独编译 13 个指定函数。
+[跨语言基准](benchmark/README.md) 对比 kvlang、Python、Rust 和 C。runtimec3 使用共享内存运行全部十个程序。每个案例测试三档规模，分别验证发布和不发布机器码的结果。融合检查单独编译 14 个指定函数，其中 prime_sieve 只编译内层循环。
 
 十个 case：`binary_search`、`binary_trees`、`fib`、`hash_table`、`iops`、`k_nucleotide`、`matmul`、`nqueens`、`prime_sieve`、`quicksort`。
 

@@ -180,10 +180,10 @@
       ],
       "sourceBuild": {
         "summary": "Build from source",
-        "code": "make layout runtimec3 KVSPACE_SRC=\"$KVSPACE_SRC\"\ncargo build --manifest-path v9/Cargo.toml",
+        "code": "make layout runtimec3 v9 KVSPACE_SRC=\"$KVSPACE_SRC\"",
         "source": "README.md",
-        "codeHtml": "<pre class=\"code\"><code>make layout runtimec3 KVSPACE_SRC=\"$KVSPACE_SRC\"\ncargo build --manifest-path v9/Cargo.toml</code></pre>",
-        "bodyHtml": "<p>On the #676 branch, set KVSPACE_SRC to your KVSpace source directory. Build with CMake, Rust and Clang.</p>"
+        "codeHtml": "<pre class=\"code\"><code>make layout runtimec3 v9 KVSPACE_SRC=\"$KVSPACE_SRC\"</code></pre>",
+        "bodyHtml": "<p>On the #676 branch, set KVSPACE_SRC to your KVSpace source directory. Build with CMake, Rust, a C++23 compiler, Clang and LLVM 23 or newer with development headers.</p>"
       }
     },
     "learn": {

@@ -5,8 +5,7 @@
 在仓库根目录构建。`KVSPACE_SRC` 指向 KVSpace 源码目录。`make runtimec3` 同时构建解释器库和宿主程序 `bin/kvlang`。
 
 ```sh
-make layout runtimec3 KVSPACE_SRC="$KVSPACE_SRC"
-cargo build --manifest-path v9/Cargo.toml
+make layout runtimec3 v9 KVSPACE_SRC="$KVSPACE_SRC"
 python3 benchmark/run.py --no-write
 python3 benchmark/run.py --no-write --no-publish
 ```
@@ -52,7 +51,7 @@ python3 benchmark/run.py --no-write --no-publish
   for rounds in 500 1000 2000; do
     store="shm://$directory/library-$rounds"
     sed "s/__SCALE__/$rounds/g" benchmark/cases/iops/iops.kv | bin/kvlanglayout /dev/stdin "$store"
-    v9/target/debug/v9 compile "$store" /lib/increment_counters
+    bin/v9 compile "$store" /lib/increment_counters
     for trial in 0 1 2 3 4 5; do
       build/runtimec3/launchrwkernel "$store" --benchmark "$rounds"
     done

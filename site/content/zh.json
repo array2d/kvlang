@@ -180,10 +180,10 @@
       ],
       "sourceBuild": {
         "summary": "从源码构建",
-        "code": "make layout runtimec3 KVSPACE_SRC=\"$KVSPACE_SRC\"\ncargo build --manifest-path v9/Cargo.toml",
+        "code": "make layout runtimec3 v9 KVSPACE_SRC=\"$KVSPACE_SRC\"",
         "source": "README.md",
-        "codeHtml": "<pre class=\"code\"><code>make layout runtimec3 KVSPACE_SRC=\"$KVSPACE_SRC\"\ncargo build --manifest-path v9/Cargo.toml</code></pre>",
-        "bodyHtml": "<p>在 #676 分支中，将 KVSPACE_SRC 设为 KVSpace 源码目录，使用 CMake、Rust 和 Clang 构建。</p>"
+        "codeHtml": "<pre class=\"code\"><code>make layout runtimec3 v9 KVSPACE_SRC=\"$KVSPACE_SRC\"</code></pre>",
+        "bodyHtml": "<p>在 #676 分支中，将 KVSPACE_SRC 设为 KVSpace 源码目录，使用 CMake、Rust、C++23 编译器、Clang 和 LLVM 23 或更新版本的开发包构建。</p>"
       }
     },
     "learn": {
