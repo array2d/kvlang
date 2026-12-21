@@ -13,7 +13,7 @@ fn xvalue_head_scan(wire: &[u8]) -> Vec<u8> {
     }
     let bodylen = u64::from_le_bytes(wire[0..8].try_into().unwrap()) as usize;
     let attrslen = u16::from_le_bytes(wire[8..10].try_into().unwrap()) as usize;
-    if wire[10..16] != [0u8; 6] {
+    if wire[10] > 6 || wire[11..16] != [0u8; 5] {
         return vec![];
     }
     if KVSPACE_XVALUE_HEAD_LEN + bodylen + attrslen > wire.len() {

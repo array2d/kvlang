@@ -215,45 +215,13 @@ kvspace-cli: kvspace-frontend
 	mkdir -p $(BIN)
 	cp "$(KVSPACE_SRC)/cli/target/release/kvspace" $(BIN)/kvspace
 
-# 探针：从**已装**的两个库产一个 XValue，检查 head 是 16 字节、字段落在正确偏移。
-# 装错版本时在构建期就报错，而不是等到测试期看到一片 invalid XValue。
-#
-# 两个库缺一不可：构造器（kvlangXvalueHeadNewScalar）在 kvlang 的 libkvlang_xvalue.so
-# （TASK-082 从 kvspace 搬出），head 布局与字节访问器在 libkvspace。只链其中一个，
-# 探到的就不是「两者对同一份格式的理解」——那正是要防的那种错误。
 check-kvspace-head:
 	@$(call kvspace_require,KVSPACE_SRC,check-kvspace-head,kvspace)
-	@test -f "$(LIB)/libkvlang_xvalue.so" || { \
-	  echo "缺少 $(LIB)/libkvlang_xvalue.so：先构建 kvlang/kvlangxvalue"; exit 1; }
-	@tmp=$$(mktemp -d); \
-	printf '%s\n' \
-	  '#include <kvspace/kvspace_xvalue.h>' \
-	  '#include <kvlang/xvalue.h>' \
-	  '#include <stdio.h>' \
-	  '#include <stdlib.h>' \
-	  'int main(void) {' \
-	  '  uint8_t *o = NULL; uint64_t n = 0;' \
-	  '  if (kvlangXvalueHeadNewScalar(' \
-	  '        (const uint8_t *)"\x2a\0\0\0\0\0\0\0", 8, "int64",' \
-	  '        &o, &n) != 0) { puts("ctor failed"); return 1; }' \
-	  '  int bad = 0;' \
-	  '  if (KVSPACE_XVALUE_HEAD_LEN != 16) { puts("HEAD_LEN != 16"); bad = 1; }' \
-	  '  if (n != 16 + 8 + 1 + 2 + 5) { printf("total=%llu, want 32\\n", (unsigned long long)n); bad = 1; }' \
-	  '  if (o[0] != 8 || o[1] != 0) { puts("bodylen != 8"); bad = 1; }' \
-	  '  if (o[8] != 8 || o[9] != 0 || o[10] != 0 || o[11] != 0) { puts("attrslen != 8"); bad = 1; }' \
-	  '  if (o[12] != 0) { puts("padding@12 != 0"); bad = 1; }' \
-	  '  if (o[13] != 0 || o[14] != 0 || o[15] != 0) { puts("padding != 0"); bad = 1; }' \
-	  '  free(o);' \
-	  '  if (bad) return 1;' \
-	  '  puts("head: 16 bytes, bodylen@0 attrslen@8 padding@10..15 = 0");' \
-	  '  return 0;' \
-	  '}' > $$tmp/probe.c; \
-	cc $$tmp/probe.c -o $$tmp/probe -I"$(KVSPACE_SRC)/include" -I"$(CURDIR)/include" \
-	  -L"$(LIB)" -lkvspace -lkvlang_xvalue \
-	  -Wl,-rpath,"$(CURDIR)/$(LIB)" || { rm -rf $$tmp; exit 1; }; \
-	$$tmp/probe; rc=$$?; rm -rf $$tmp; \
-	if [ $$rc -ne 0 ]; then echo "kvspace 库的 head 布局不是 16 字节——先跑 make kvspace-libs"; fi; \
-	exit $$rc
+	@temporary=$$(mktemp -d); trap 'rm -rf "$$temporary"' EXIT; \
+	cc -std=c11 tests/test_xvalue.c -o "$$temporary/test_xvalue" \
+	  -I"$(KVSPACE_INCLUDE_DIRECTORY)" -I"$(CURDIR)/include" \
+	  -L"$(LIB)" -lkvlang_xvalue -lkvspace -Wl,-rpath,"$(CURDIR)/$(LIB)" && \
+	"$$temporary/test_xvalue"
 
 # 依赖 kvlang-xvalue：layout 的 build.rs 动态链接 libkvlang_xvalue.so。
 layout: stale-gate kvlang-xvalue

@@ -1,32 +1,10 @@
-const KVSPACE_TEXT_STRICT: i32 = 4;
 use std::cmp::Ordering;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
+pub use kvspace::{HEAD_LENGTH, KVSPACE_MISSING as MISSING, KVSPACE_OK as OK};
 
-pub const HEAD_LENGTH: usize = 16;
 pub const ATTR_TAG_LANGTYPE: u8 = 1;
 
-pub const OK: c_int = 0;
-pub const MISSING: c_int = -2;
-pub const NO_IN_PROCESS_ADDRESS: c_int = -5;
-
 extern "C" {
-    fn kvspaceConnect(data_source_name: *const c_char) -> *mut c_void;
-    fn kvspaceClose(handle: *mut c_void);
-    fn kvspaceXvalueInProcessAddress(handle: *mut c_void) -> *mut u8;
-    fn kvspaceResolveOffset(
-        handle: *mut c_void,
-        key: *const c_char, key_length: u64, key_anchor: *const std::ffi::c_void, key_format: i32,
-        out_value_offset: *mut u64,
-    ) -> c_int;
-    fn kvspaceFree(handle: *mut c_void, key: *const c_char, key_length: u64, key_anchor: *const std::ffi::c_void, key_format: i32) -> c_int;
-    fn kvspaceCopy(handle: *mut c_void, old_key: *const c_char, old_key_length: u64, old_key_anchor: *const std::ffi::c_void, old_key_format: i32, new_key: *const c_char, new_key_length: u64, new_key_anchor: *const std::ffi::c_void, new_key_format: i32) -> c_int;
-    fn kvspaceXvalueGetAttr(
-        wire: *const u8,
-        wire_length: u64,
-        tag: u8,
-        out_data: *mut *const u8,
-        out_length: *mut u16,
-    ) -> c_int;
     fn kvlangXvalueNewT(
         handle: *mut c_void,
         key: *const c_char,
@@ -58,74 +36,34 @@ extern "C" {
 }
 
 pub struct Store {
-    handle: *mut c_void,
+    space: kvspace::KVSpace,
 }
 
 impl Store {
-    pub fn connect(data_source_name: &str) -> Option<Store> {
-        let name = CString::new(data_source_name).ok()?;
-        let handle = unsafe { kvspaceConnect(name.as_ptr()) };
-        (!handle.is_null()).then_some(Store { handle })
+    pub fn connect(address: &str) -> Option<Self> {
+        kvspace::KVSpace::connect(address).ok().map(|space| Self { space })
     }
 
     pub fn resolve(&self, key: &str) -> Result<Option<Vec<u8>>, c_int> {
-        let name = CString::new(key).expect("key contains NUL");
-        let mut value_offset: u64 = 0;
-        let status =
-            unsafe { kvspaceResolveOffset(self.handle, name.as_ptr(), name.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_STRICT, &mut value_offset) };
-        if status == MISSING {
-            return Ok(None);
-        }
-        if status != OK {
-            return Err(status);
-        }
-        let base = unsafe { kvspaceXvalueInProcessAddress(self.handle) };
-        if base.is_null() {
-            return Err(NO_IN_PROCESS_ADDRESS);
-        }
-        let wire = unsafe { std::slice::from_raw_parts(base.add(value_offset as usize), HEAD_LENGTH) };
-        let body_length = u64::from_le_bytes(wire[0..8].try_into().unwrap());
-        let attribute_length = u16::from_le_bytes([wire[8], wire[9]]) as u64;
-        let total = HEAD_LENGTH as u64 + body_length + attribute_length;
-        let bytes = unsafe {
-            std::slice::from_raw_parts(base.add(value_offset as usize), total as usize).to_vec()
-        };
-        Ok(Some(bytes))
+        self.space.get(key)
     }
 
     pub fn delete(&self, key: &str) -> c_int {
-        let name = CString::new(key).expect("key contains NUL");
-        unsafe { kvspaceFree(self.handle, name.as_ptr(), name.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_STRICT) }
+        self.space.delete(key).err().unwrap_or(OK)
     }
 
     pub fn copy(&self, source: &str, destination: &str) -> c_int {
-        let old_key = CString::new(source).expect("key contains NUL");
-        let new_key = CString::new(destination).expect("key contains NUL");
-        unsafe { kvspaceCopy(self.handle, old_key.as_ptr(), old_key.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_STRICT, new_key.as_ptr(), new_key.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_STRICT) }
+        self.space.copy(source, destination).err().unwrap_or(OK)
     }
 
     pub fn list(&self, prefix: &str) -> Result<Vec<String>, c_int> {
-        let mut names = unsafe { kvspace::list_members(self.handle, prefix) }?;
+        let mut names = self.space.list(prefix)?;
         names.sort_by(|left, right| key_order(left, right));
         Ok(names)
     }
 
     pub fn langtype(&self, wire: &[u8]) -> Option<Vec<u8>> {
-        let mut data: *const u8 = std::ptr::null();
-        let mut length: u16 = 0;
-        let status = unsafe {
-            kvspaceXvalueGetAttr(
-                wire.as_ptr(),
-                wire.len() as u64,
-                ATTR_TAG_LANGTYPE,
-                &mut data,
-                &mut length,
-            )
-        };
-        if status != OK || data.is_null() || length == 0 {
-            return None;
-        }
-        Some(unsafe { std::slice::from_raw_parts(data, length as usize) }.to_vec())
+        kvspace::attribute(wire, ATTR_TAG_LANGTYPE).map(<[u8]>::to_vec)
     }
 
     pub fn head_fields(wire: &[u8]) -> (u64, u16) {
@@ -182,7 +120,7 @@ impl Store {
         }
         let wire = unsafe {
             kvlangXvalueNewT(
-                self.handle,
+                self.space.handle(),
                 name.as_ptr(),
                 body.as_ptr(),
                 body_length as u32,
@@ -243,12 +181,6 @@ impl Store {
             String::from_utf8_lossy(&langtype).into_owned(),
             String::from_utf8_lossy(&output).into_owned(),
         )))
-    }
-}
-
-impl Drop for Store {
-    fn drop(&mut self) {
-        unsafe { kvspaceClose(self.handle) }
     }
 }
 

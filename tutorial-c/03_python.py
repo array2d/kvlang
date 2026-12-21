@@ -1,8 +1,3 @@
-
-"""03_python — ctypes 直调 libkvspace（dispatch 前端），shm:// 后端
-head 固定 16 字节 [bodylen:u64@0][attrslen:u16@8][padding:6@10-15]，body 偏移恒 16，
-langtype 在 body 之后的 attr 区。bodylen 恒为有效字节数，容量归存储后端。"""
-
 import ctypes
 import os
 import struct
@@ -22,17 +17,11 @@ KVSPACE_XVALUE_HEAD_LEN = 16
 KVLANG_XVALUE_ATTR_TAG_LANGTYPE = 1
 
 def xvalue_head_scan(wire):
-    """扫描 16 字节 head + attr 区，返回 langtype_bytes（无记录/坏 wire → b""）。
-
-    与 C 的 `kvspaceXvalueGetAttr` 同语义；Python 侧没有 inline 头可用，
-    这里按线格式直接解，**不复制 C 的结构体字段**（那是第二份字段真相）。
-    wire: [bodylen:u64][attrslen:u16][padding:6][body][attrs]
-    """
     if len(wire) < KVSPACE_XVALUE_HEAD_LEN:
         return b""
     bodylen = int.from_bytes(wire[0:8], "little")
     attrslen = int.from_bytes(wire[8:10], "little")
-    if wire[10:16] != b"\0" * 6:
+    if wire[10] > 6 or wire[11:16] != b"\0" * 5:
         return b""
     if KVSPACE_XVALUE_HEAD_LEN + bodylen + attrslen > len(wire):
         return b""

@@ -1,24 +1,12 @@
-const KVSPACE_TEXT_STRICT: i32 = 4;
-pub use kvspace::{binary_path, pointer_text};
+pub use kvspace::{binary_path, path_from_binary as pointer_text, HEAD_LENGTH as PREFIX};
 use std::ffi::CString;
-use std::os::raw::{c_char, c_int, c_void};
+use std::os::raw::{c_char, c_void};
 
 
 pub type Handle = *mut c_void;
 
 
 extern "C" {
-    fn kvspaceConnect(dsn: *const c_char) -> Handle;
-    fn kvspaceClose(handle: Handle);
-    fn kvspaceResolveOffset(
-        handle: Handle,
-        key: *const c_char, key_length: u64, key_anchor: *const std::ffi::c_void, key_format: i32,
-        value_offset: *mut u64,
-    ) -> c_int;
-    fn kvspaceFree(handle: Handle, key: *const c_char, key_length: u64, key_anchor: *const std::ffi::c_void, key_format: i32) -> c_int;
-    fn kvspaceXvalueInProcessAddress(handle: Handle) -> *mut u8;
-    fn kvspaceDeleteTree(handle: Handle, key: *const c_char, key_length: u64, key_anchor: *const std::ffi::c_void, key_format: i32) -> c_int;
-    fn kvspaceMakeIndex(handle: Handle, key: *const c_char, key_length: u64, key_anchor: *const std::ffi::c_void, key_format: i32) -> c_int;
     fn kvlangXvalueNewT(
         handle: *mut c_void,
         key: *const c_char,
@@ -77,28 +65,12 @@ extern "C" {
 }
 
 
-pub const PREFIX: usize = 16;
-
-const OFF_ATTRSLEN: usize = 8;
-const OFF_PADDING: usize = 10;
-
 #[inline]
 pub fn xh_len(data: &[u8]) -> u64 {
     match data.get(0..8) {
         Some(b) => u64::from_le_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]),
         None => 0,
     }
-}
-#[inline]
-pub fn xh_attrs_len(data: &[u8]) -> u16 {
-    match data.get(OFF_ATTRSLEN..OFF_ATTRSLEN + 2) {
-        Some(b) => u16::from_le_bytes([b[0], b[1]]),
-        None => 0,
-    }
-}
-#[inline]
-pub fn xh_padding(data: &[u8]) -> Option<&[u8]> {
-    data.get(OFF_PADDING..PREFIX)
 }
 #[inline]
 pub fn langtype_is_pointer(langtype: &str) -> bool {
@@ -121,12 +93,9 @@ pub fn xh_body_slice(data: &[u8]) -> &[u8] {
 }
 
 
-fn storage_status(operation: &str, key: &str, status: c_int) -> Result<(), String> {
-    if status == 0 {
-        return Ok(());
-    }
+fn storage_error(operation: &str, key: &str, status: i32) -> String {
     let error = std::io::Error::from_raw_os_error(-status);
-    Err(format!("kvspace {operation} {key:?}: {error}"))
+    format!("kvspace {operation} {key:?}: {error}")
 }
 
 fn call_ctor(
@@ -143,15 +112,6 @@ fn call_ctor(
 }
 
 
-fn connect_or_panic(dsn: &str) -> Handle {
-    let c = CString::new(dsn).expect("no NUL in dsn");
-    let h = unsafe { kvspaceConnect(c.as_ptr()) };
-    if h.is_null() {
-        panic!("kvspace connect failed: {dsn}");
-    }
-    h
-}
-
 pub fn test_dsn(tag: &str) -> String {
     format!("shm:///tmp/kvlanglayout_{}_{}", tag, std::process::id())
 }
@@ -164,106 +124,56 @@ pub fn remove_test_store(dsn: &str) {
 }
 
 pub struct Kv {
-    h: Handle,
+    space: kvspace::KVSpace,
 }
 
 impl Kv {
-    pub fn conn(dsn: &str) -> Kv {
-        Kv {
-            h: connect_or_panic(dsn),
-        }
+    pub fn conn(address: &str) -> Self {
+        Self::try_conn(address).unwrap()
     }
 
     pub fn handle(&self) -> Handle {
-        self.h
+        self.space.handle()
     }
 
-    pub fn try_conn(dsn: &str) -> Result<Kv, String> {
-        let c = CString::new(dsn).map_err(|_| format!("dsn contains NUL: {dsn:?}"))?;
-        let h = unsafe { kvspaceConnect(c.as_ptr()) };
-        if h.is_null() {
-            return Err(format!("kvspace connect failed: {dsn}"));
-        }
-        Ok(Kv { h })
+    pub fn try_conn(address: &str) -> Result<Self, String> {
+        kvspace::KVSpace::connect(address).map(|space| Self { space })
     }
 
     pub fn del(&mut self, key: &str) -> Result<(), String> {
-        let name = CString::new(key).expect("no NUL in key");
-        let status = unsafe { kvspaceFree(self.h, name.as_ptr(), name.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_STRICT) };
-        if std::io::Error::from_raw_os_error(-status).kind() == std::io::ErrorKind::NotFound {
-            return Ok(());
+        match self.space.delete(key) {
+            Ok(()) | Err(kvspace::KVSPACE_MISSING) => Ok(()),
+            Err(status) => Err(storage_error("delete", key, status)),
         }
-        storage_status("free", key, status)
     }
 
-    pub fn patch_body_u16(&mut self, key: &str, offset: usize, v: u16) -> Result<(), String> {
-        let off = self.resolve_value_offset(key)?;
-        let base = unsafe { kvspaceXvalueInProcessAddress(self.h) };
-        if base.is_null() {
-            return Err(format!("{key}: backend has no in-process address space"));
-        }
-        unsafe {
-            let dst = base.add(off as usize + 16 + offset) as *mut u8;
-            std::ptr::copy_nonoverlapping(v.to_le_bytes().as_ptr(), dst, 2);
-        }
-        Ok(())
+    pub fn patch_body_u16(&mut self, key: &str, offset: usize, value: u16) -> Result<(), String> {
+        self.space.write_body(key, offset, &value.to_le_bytes())
+            .map_err(|status| storage_error("patch", key, status))
     }
 
     pub fn get_one(&mut self, key: &str) -> Vec<u8> {
-        let Ok(off) = self.resolve_value_offset(key) else {
-            return Vec::new();
-        };
-        let base = unsafe { kvspaceXvalueInProcessAddress(self.h) };
-        if base.is_null() {
-            return Vec::new();
-        }
-        unsafe {
-            let head = std::slice::from_raw_parts(base.add(off as usize), 16);
-            let body_len = u64::from_le_bytes(head[0..8].try_into().unwrap()) as usize;
-            let attrs_len = u16::from_le_bytes([head[8], head[9]]) as usize;
-            let total = 16 + body_len + attrs_len;
-            std::slice::from_raw_parts(base.add(off as usize), total).to_vec()
-        }
+        self.space.get(key)
+            .unwrap_or_else(|status| panic!("{}", storage_error("get", key, status)))
+            .unwrap_or_default()
     }
 
     pub fn langtype_of(&mut self, key: &str) -> String {
-        let wire = self.get_one(key);
-        wire_langtype(&wire).unwrap_or_default()
+        wire_langtype(&self.get_one(key)).unwrap_or_default()
     }
 
     pub fn list(&mut self, prefix: &str, _expand_ext: bool, _resolve: bool) -> Vec<String> {
-        unsafe { kvspace::list_members(self.h, prefix) }.expect("KVSpace list failed")
+        self.space.list(prefix).expect("KVSpace list failed")
     }
 
     pub fn del_tree(&mut self, prefix: &str) -> Result<(), String> {
-        let name = CString::new(prefix).expect("no NUL in key");
-        let status = unsafe { kvspaceDeleteTree(self.h, name.as_ptr(), name.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_STRICT) };
-        storage_status("deltree", prefix, status)
+        self.space.delete_tree(prefix).map_err(|status| storage_error("delete_tree", prefix, status))
     }
 
     pub fn mkindex(&mut self, path: &str) -> Result<(), String> {
-        let name = CString::new(path).expect("no NUL in key");
-        let status = unsafe { kvspaceMakeIndex(self.h, name.as_ptr(), name.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_STRICT) };
-        storage_status("mkindex", path, status)
-    }
-
-    fn resolve_value_offset(&self, key: &str) -> Result<u64, String> {
-        let name = CString::new(key).expect("no NUL in key");
-        let mut value_offset = 0;
-        let status = unsafe {
-            kvspaceResolveOffset(self.h, name.as_ptr(), name.as_bytes().len() as u64, std::ptr::null(), KVSPACE_TEXT_STRICT, &mut value_offset)
-        };
-        storage_status("resolve", key, status)?;
-        Ok(value_offset)
+        self.space.make_index(path).map_err(|status| storage_error("make_index", path, status))
     }
 }
-
-impl Drop for Kv {
-    fn drop(&mut self) {
-        unsafe { kvspaceClose(self.h) };
-    }
-}
-
 
 fn al_to_dims(kind: &str, array_len: i32) -> Vec<i32> {
     if kind.starts_with("char/") {
@@ -293,10 +203,8 @@ pub fn with_langtype(wire: &[u8], langtype: &str) -> Vec<u8> {
         return wire.to_vec();
     }
     let mut out = wire[..body_end].to_vec();
-    let attr_len_pos = OFF_ATTRSLEN;
-    out[OFF_PADDING..PREFIX].fill(0);
     if langtype.is_empty() {
-        out[attr_len_pos..attr_len_pos + 2].copy_from_slice(&0u16.to_le_bytes());
+        out[8..10].copy_from_slice(&0u16.to_le_bytes());
         return out;
     }
     let l = langtype.len();
@@ -308,7 +216,7 @@ pub fn with_langtype(wire: &[u8], langtype: &str) -> Vec<u8> {
     attr.extend_from_slice(&(l as u16).to_le_bytes());
     attr.extend_from_slice(langtype.as_bytes());
     let alen = u16::try_from(attr.len()).expect("attr region fits u16");
-    out[attr_len_pos..attr_len_pos + 2].copy_from_slice(&alen.to_le_bytes());
+    out[8..10].copy_from_slice(&alen.to_le_bytes());
     out.extend_from_slice(&attr);
     out
 }
@@ -354,36 +262,8 @@ pub fn xvalue_to_wire(
 }
 
 pub fn wire_langtype(wire: &[u8]) -> Option<String> {
-    if wire.len() < PREFIX {
-        return None;
-    }
-    if !xh_padding(wire).is_some_and(|p| p.iter().all(|&b| b == 0)) {
-        return None;
-    }
-    let body_len = xh_len(wire) as usize;
-    let attrs_len = xh_attrs_len(wire) as usize;
-    let start = PREFIX.checked_add(body_len)?;
-    let end = start.checked_add(attrs_len)?;
-    if end > wire.len() {
-        return None;
-    }
-    let mut at = start;
-    while at + 3 <= end {
-        let tag = wire[at];
-        let rlen = u16::from_le_bytes([wire[at + 1], wire[at + 2]]) as usize;
-        let data_start = at + 3;
-        let data_end = data_start.checked_add(rlen)?;
-        if data_end > end {
-            return None;
-        }
-        if tag == 1 {
-            return Some(String::from_utf8_lossy(&wire[data_start..data_end]).into_owned());
-        }
-        at = data_end;
-    }
-    None
+    kvspace::attribute(wire, 1).map(|data| String::from_utf8_lossy(data).into_owned())
 }
-
 
 pub fn new_char(kv: &mut Kv, key: &str, kind: &str, s: &str, langtype: &str) -> Result<(), String> {
     let bytes = s.as_bytes();

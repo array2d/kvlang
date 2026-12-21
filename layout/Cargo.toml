@@ -11,7 +11,7 @@ path = "src/lib.rs"
 crate-type = ["rlib", "cdylib"]
 
 [dependencies]
-kvspace = { path = "../bindings/rust" }
+kvspace = { git = "https://github.com/array2d/kvspace.git", tag = "v0.3.40" }
 sha2 = "0.11"
 
 [features]

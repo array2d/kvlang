@@ -902,35 +902,3 @@ jobs:
           n=$(echo "$out" | grep -c "^PASS ")
           echo "tutorial-c PASS 行数: $n"
           test "$n" -ge 11
-
-      - name: bindings/py（pytest）
-        run: |
-          set -euo pipefail
-          python3 -m venv "$RUNNER_TEMP/pytest"
-          source "$RUNNER_TEMP/pytest/bin/activate"
-          python -m pip install pytest
-          cd bindings/py
-          python -m pytest tests/ -q --kvspace-lib "$PWD/../../lib"
-
-      - name: bindings/rust（cargo test）
-        run: |
-          set -euo pipefail
-          cd bindings/rust
-          # 链接路径写进 Cargo 配置文件（文件不是环境变量）；该文件被 gitignore。
-          mkdir -p .cargo
-          cat > .cargo/config.toml <<EOF2
-          [target.'cfg(all())']
-          rustflags = [
-            "-L", "native=$PWD/../../lib",
-            "-C", "link-arg=-Wl,-rpath,$PWD/../../lib",
-          ]
-          EOF2
-          out=$(cargo test --release 2>&1) || { echo "$out"; exit 1; }
-          echo "$out" | grep -E "^(test result|running)" | tail -6
-          # `cargo test` 在没有任何测试时输出 `running 0 tests` 且**整体成功**。
-          # 所以断言「总通过数 > 0」，而不是只看退出码。
-          # 用 awk 求和而不是 grep|paste|bc：`bc` 不在 ubuntu-latest 的默认镜像里，
-          # 且 grep 多行输出拼接时容易把 "running 0 tests" 与 result 行搞混。
-          total=$(echo "$out" | awk '/^test result:/ {for (i=1;i<=NF;i++) if ($i=="passed;") s+=$(i-1)} END {print s+0}')
-          echo "cargo 总通过数: $total"
-          test "$total" -gt 0

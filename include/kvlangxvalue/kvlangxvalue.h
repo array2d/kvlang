@@ -1017,7 +1017,7 @@ static uint8_t *allocate_at(void *handle, const void *key, uint64_t length, cons
     if (!base)
         return NULL;
     uint8_t *wire = base + offset;
-    kvspaceXvalueHead head = {.padding = {0u, 0u, 0u, 0u, 0u, 0u}};
+    kvspaceXvalueHead head = {0};
     kvspaceXvalueHeadSetLen(&head, body_len);
     kvspaceXvalueHeadSetAttrsLen(&head, attr_len);
     memcpy(wire, &head, sizeof head);

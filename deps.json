@@ -1,5 +1,5 @@
 {
-  "kvspace": "v0.3.38",
+  "kvspace": "v0.3.40",
   "blockmalloc": "v0.2.1",
   "nestedslotboxmalloc": "v0.2.1"
 }
