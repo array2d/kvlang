@@ -72,6 +72,14 @@ impl Library {
         }
     }
 
+    fn ctime(&self, key: &str) -> Result<i64, String> {
+        let (kind, body) = self.read(key)?;
+        if kind != "int64" || body.len() != 8 {
+            return Err(format!("{key}: expected int64 ctime"));
+        }
+        Ok(i64::from_le_bytes(body.try_into().unwrap()))
+    }
+
     fn publish(&self, key: &str, image: &[u8]) -> Result<(), String> {
         let path = CString::new(key).unwrap();
         let language_type = CString::new(format!("[{}]uint8", image.len())).unwrap();
@@ -118,6 +126,11 @@ fn run(arguments: &[String]) -> Result<(), String> {
         "compile" => {
             let image = printer::build(&kernel)?;
             let key = format!("/rwkernel/llvm/{}", kernel.name);
+            for (source, ctime) in &kernel.ctimes {
+                if library.ctime(source)? != *ctime {
+                    return Err(format!("{source}: changed during compilation"));
+                }
+            }
             library.publish(&key, &image)?;
             println!("{key}");
         }

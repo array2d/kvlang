@@ -64,11 +64,13 @@ jobs:
           v9/target/debug/v9 compile "$store" /lib/reverse
           if v9/target/debug/v9 compile "$store" /lib/interrupted; then exit 1; fi
           cc -std=c11 -Iruntimec3/include -I"$RUNNER_TEMP/kvspace/include" -x c - \
-            -o "$RUNNER_TEMP/launchrwkernel" -Llib -Wl,-rpath,"$PWD/lib" -lruntimec3 -lkvspace <<'SOURCE'
+            -o "$RUNNER_TEMP/launchrwkernel" -Llib -Wl,-rpath,"$PWD/lib" -lruntimec3 -lkvlanglayout -lkvspace <<'SOURCE'
           #include <assert.h>
           #include <errno.h>
+          #include <stddef.h>
           #include <kvspace/kvspace.h>
           #include <kvlang_runtime.h>
+          extern int kvlangLayoutCode(const char *, const char *, char *, uint32_t, char *, uint32_t);
           int main(int argc, char **argv) {
               assert(argc == 2);
               KVLangRuntime runtime = {.kvspace = kvspaceConnect(argv[1])};
@@ -106,7 +108,17 @@ jobs:
               arguments[0] = 26;
               assert(launchrwkernel(&runtime, "数学/几何/_相加", arguments, 2, &output, 1) == 0);
               assert(output == 30);
+              const char *changed = "rwfunc score(int64 #value) -> (*int64 #result) { value + 2 -> *result }\n";
+              assert(kvlangLayoutCode(changed, argv[1], NULL, 0, NULL, 0) == 0);
+              assert(interpretrwfunc(&runtime, "score", &input, 1, &output, 1) == 0 && output == 2);
+              assert(launchrwkernel(&runtime, "_score", &input, 1, &output, 1) == -ESTALE);
+              assert(output == 2);
+              assert(interpretrwfunc(&runtime, "fused", &input, 1, results, 2) == -ESTALE);
+              assert(results[0] == 12 && results[1] == 6);
+              assert(launchrwkernel(&runtime, "a/_add", arguments, 2, &output, 1) == 0 && output == 22);
               unloadrwkernels(&runtime);
+              assert(loadrwkernel(&runtime, "/rwkernel/llvm/_score") == -ESTALE);
+              assert(loadrwkernel(&runtime, "/rwkernel/llvm/_reverse") == -ESTALE);
               assert(launchrwkernel(&runtime, "数学/几何/_相加", arguments, 2, &output, 1) == -ENOENT);
               kvspaceClose(runtime.kvspace);
           }

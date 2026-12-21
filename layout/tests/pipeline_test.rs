@@ -105,12 +105,20 @@ fn replacing_rwfunc_replaces_both_sections() {
     let (_store, mut library) = fresh_kv();
     let source = "lib a {\nrwfunc foo(int64 #x) -> (*int64 #result) {\nx + 1 -> *result\n}\n}\n";
     compile(&mut library, source).unwrap();
+    let ctime = |library: &mut Kv| {
+        let key = "/lib/a/foo/‥ctime";
+        assert_eq!(library.langtype_of(key), "int64");
+        i64::from_le_bytes(body(&library.get_one(key)).try_into().unwrap())
+    };
+    let original = ctime(&mut library);
+    assert!(original > 0);
     assert_eq!(library.langtype_of("/lib/a/foo/.param/[0,-1]"), "def langtype");
     assert_eq!(library.langtype_of("/lib/a/foo/.param/[0,1]"), "def langtype");
     assert_eq!(sig(&library.get_one("/lib/a/foo/.text/[1,0]")), "_add");
     assert_eq!(sig(&library.get_one("/lib/a/foo/.text/[2,0]")), "_return");
 
     compile(&mut library, "lib a {\nrwfunc foo() -> () {\nreturn\n}\n}\n").unwrap();
+    assert!(ctime(&mut library) > original);
     assert!(library.list("/lib/a/foo/.param/", false, false).is_empty());
     assert_eq!(body(&library.get_one("/lib/a/foo/.text/[0,0]")), &[0; 5]);
     assert_eq!(sig(&library.get_one("/lib/a/foo/.text/[1,0]")), "_return");

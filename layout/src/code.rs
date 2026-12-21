@@ -1174,24 +1174,22 @@ pub fn check_sub_arity(op: &str, reads: usize, writes: usize) -> Result<(), Stri
     Ok(())
 }
 
-fn read_ctime(kv: &mut Kv, key: &str) -> i64 {
-    let v = kv.get_one(key);
-    if v.is_empty() || ffi::xh_is_none(&v) {
-        return 0;
-    }
-    let b = ffi::xh_body_slice(&v);
-    if b.len() < 8 {
-        return 0;
-    }
-    i64::from_le_bytes(b[..8].try_into().unwrap())
-}
-
-fn next_ctime(old: i64) -> i64 {
+fn next_ctime(kv: &mut Kv, key: &str) -> Result<i64, String> {
+    let previous = kv.get_one(key);
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos() as i64)
-        .unwrap_or(0);
-    old.saturating_add(1).max(now)
+        .map_err(|error| error.to_string())?;
+    let now = i64::try_from(now.as_nanos()).map_err(|error| error.to_string())?;
+    if previous.is_empty() {
+        return Ok(now);
+    }
+    let bytes = ffi::xh_body_slice(&previous)
+        .try_into()
+        .map_err(|_| format!("{key}: invalid ctime"))?;
+    let next = i64::from_le_bytes(bytes)
+        .checked_add(1)
+        .ok_or_else(|| format!("{key}: ctime overflow"))?;
+    Ok(next.max(now))
 }
 
 pub fn write_func(
@@ -1223,7 +1221,7 @@ pub fn write_func(
     }
 
     let ctime_key = format!("{func_dir}/‥ctime");
-    let ctime = next_ctime(read_ctime(kv, &ctime_key));
+    let ctime = next_ctime(kv, &ctime_key)?;
 
     let nr = fn_.sig.num_reads();
     let nw = fn_.sig.num_writes();
@@ -1402,7 +1400,7 @@ pub fn write_func(
         );
         ffi::new_char_byte(kv, &key, text.as_bytes(), &langtype).map_err(werr)?;
     }
-    ffi::new_int64(kv, &ctime_key, ctime, "").map_err(werr)?;
+    ffi::new_int64(kv, &ctime_key, ctime, "int64").map_err(werr)?;
     Ok(())
 }
 

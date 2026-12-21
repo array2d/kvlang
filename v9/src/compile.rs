@@ -13,9 +13,19 @@ pub struct Kernel {
     pub inputs: usize,
     pub instructions: Vec<(&'static str, Value, Value)>,
     pub results: Vec<Value>,
+    pub ctimes: Vec<(String, i64)>,
 }
 
-fn signature(library: &Library, function: &str) -> Result<(usize, usize), String> {
+fn signature(
+    library: &Library,
+    function: &str,
+    ctimes: &mut Vec<(String, i64)>,
+) -> Result<(usize, usize), String> {
+    let key = format!("{function}/‥ctime");
+    if !ctimes.iter().any(|(source, _)| source == &key) {
+        let ctime = library.ctime(&key)?;
+        ctimes.push((key, ctime));
+    }
     let (kind, body) = library.read(&format!("{function}/.text/[0,0]"))?;
     if kind != "rwfunc" || body.len() != 5 || body[4] != 0 {
         return Err(format!("{function}: expected fixed rwfunc"));
@@ -58,7 +68,7 @@ fn inline(
     arguments: Vec<Value>,
     outputs: usize,
     callers: &mut Vec<String>,
-    instructions: &mut Vec<(&'static str, Value, Value)>,
+    kernel: &mut Kernel,
 ) -> Result<Vec<Value>, String> {
     if callers.iter().any(|name| name == function) {
         return Err(format!("recursive call to {function}"));
@@ -124,17 +134,17 @@ fn inline(
             "call" => {
                 let outputs = usize::from(writes);
                 let target = format!("/lib/{target}");
-                if signature(library, &target)? != (inputs.len(), outputs) {
+                if signature(library, &target, &mut kernel.ctimes)? != (inputs.len(), outputs) {
                     return Err(format!(
                         "{location}: read/write count mismatch for {target}"
                     ));
                 }
-                inline(library, &target, inputs, outputs, callers, instructions)
+                inline(library, &target, inputs, outputs, callers, kernel)
                     .map_err(|reason| format!("{location} -> {reason}"))?
             }
             _ => {
-                let index = instructions.len();
-                instructions.push((operation, inputs[0], inputs[1]));
+                let index = kernel.instructions.len();
+                kernel.instructions.push((operation, inputs[0], inputs[1]));
                 vec![Value::Local(index)]
             }
         };
@@ -184,23 +194,28 @@ pub fn lower(library: &Library, function: &str) -> Result<Kernel, String> {
         return Err(format!("{function}: expected a rwfunc basename"));
     }
     let name = format!("{package}_{basename}");
-    if matches!(name.as_str(), "_add" | "_sub" | "_mul" | "_copy" | "_return") {
+    if matches!(
+        name.as_str(),
+        "_add" | "_sub" | "_mul" | "_copy" | "_return"
+    ) {
         return Err(format!("{function}: {name} belongs to the root builtins"));
     }
-    let (inputs, outputs) = signature(library, function)?;
-    let mut instructions = Vec::new();
-    let results = inline(
+    let mut ctimes = Vec::new();
+    let (inputs, outputs) = signature(library, function, &mut ctimes)?;
+    let mut kernel = Kernel {
+        name,
+        inputs,
+        instructions: Vec::new(),
+        results: Vec::new(),
+        ctimes,
+    };
+    kernel.results = inline(
         library,
         function,
         (0..inputs).map(Value::Input).collect(),
         outputs,
         &mut Vec::new(),
-        &mut instructions,
+        &mut kernel,
     )?;
-    Ok(Kernel {
-        name,
-        inputs,
-        instructions,
-        results,
-    })
+    Ok(kernel)
 }

@@ -9,7 +9,7 @@ rwkernel 与 rwfunc 都可以有 lib（`/lib/<pkg>/<name>`、`/lib/<name>`），
 把同族 rwkernel/rwfunc/常量组织在同一 `/lib/<name>` 前缀下，避免 key 冲突、提供寻址命名空间——
 类比 C++ 的 `namespace`、Java 的 `module`/`package`。
 
-- `rwkernel` 带 lib：`/lib/<pkg>/<op>`（如 `time/_now`、`string/_len`），签名在 `/lib/<op>`。
+- `rwkernel` 带 lib：`/lib/<pkg>/<op>`（如 `time/_now`、`string/_len`），签名在 `/lib/<pkg>/<op>`。
 - `rwfunc` 带 lib：`/lib/<pkg>/<name>`（用户函数），签名锚点在 `.text/[0,0]`。
 - `lib` 数据（常量）：`/lib/<name>`（如 `/lib/math/Pi`）。
 
@@ -25,7 +25,7 @@ rwkernel 与 rwfunc 都可以有 lib（`/lib/<pkg>/<name>`、`/lib/<name>`），
 - `.text/[i,j]` 在 i ≥ 1 时存放第 i 条指令的槽。第 0 列存操作码，负列为读槽，正列为写槽。
 - `‥labels/<label>` 将标签映射到指令行号。
 
-源码副本在 `/lib/a/foo/.src`。调用目标仍写作 `/lib/a/foo`。
+源码副本在 `/lib/a/foo/.src`。调用名为 `a/foo`，编译后的入口名为 `a/_foo`。
 
 ## rwkernel 只有声明和调用
 
@@ -34,6 +34,20 @@ rwkernel 与 rwfunc 都可以有 lib（`/lib/<pkg>/<name>`、`/lib/<name>`），
 
 layout 从名称末段的 `_` 判断调用类别。声明可提供参数约束。调用无需事先注册，也不会触发运行时能力查询。
 `foo()` 仍调用 rwfunc。v9 生成的 `_foo` 是单独的二进制入口。
+
+## 编译产物的有效期
+
+layout 写完函数后更新 `/lib/a/foo/‥ctime`，类型为 `int64`。每次重新布局都使该时间严格递增。
+v9 从 KVSpace 读取入口与所有展开的函数，逐个保存其 `‥ctime`。同一个函数只记录一次。
+发布前再次核对，任何一个定义改变都停止发布。
+
+`/rwkernel/llvm/a/_foo` 的值体依次存放 8 字节架构名、两个 16 位读写参数计数、
+32 位时间记录区字节数、时间记录和本机代码。整数按小端存放。
+第一条记录对应 `a/foo`，后续记录对应被展开的函数。每条记录由 64 位 `ctime` 和
+以零字节结束的完整时间键组成。记录的时间取自编译所用的定义。
+
+runtimec3 在装载和每次调用编译入口前逐项比较。定义缺失或时间不一致时返回 `-ESTALE`，
+保留调用方的输出。重新编译后需卸载旧入口并装载新产物。无关函数重新布局不影响该入口。
 
 ## lib 数据（常量）
 

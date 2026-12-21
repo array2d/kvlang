@@ -125,10 +125,25 @@ pub fn build(kernel: &Kernel) -> Result<Vec<u8>, String> {
         ));
     }
     let code = section.data().map_err(|error| error.to_string())?;
-    let mut image = Vec::with_capacity(12 + code.len());
+    let ctimes_length = kernel
+        .ctimes
+        .iter()
+        .map(|(key, _)| 8 + key.len() + 1)
+        .sum::<usize>();
+    let mut image = Vec::with_capacity(16 + ctimes_length + code.len());
     image.extend_from_slice(architecture);
     image.extend_from_slice(&(kernel.inputs as u16).to_le_bytes());
     image.extend_from_slice(&(kernel.results.len() as u16).to_le_bytes());
+    image.extend_from_slice(
+        &u32::try_from(ctimes_length)
+            .map_err(|e| e.to_string())?
+            .to_le_bytes(),
+    );
+    for (key, ctime) in &kernel.ctimes {
+        image.extend_from_slice(&ctime.to_le_bytes());
+        image.extend_from_slice(key.as_bytes());
+        image.push(0);
+    }
     image.extend_from_slice(code);
     Ok(image)
 }
