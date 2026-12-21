@@ -17,7 +17,7 @@ python3 benchmark/run.py --no-write --no-publish
 
 ## #676 的融合检查
 
-构建 layout 和 v9 后，在仓库根目录运行 `python3 benchmark/run.py --check-fusion`。可用 `-k quicksort` 只检查快速排序。命令为每个规模单独建立临时 KVSpace，先布局完整程序，再从 `/lib` 编译 `FUSION_TARGETS` 列出的函数。检查覆盖 10 个程序、30 组输入和 39 次编译，不计时、不写历史快照。
+构建 layout 和 v9 后，在仓库根目录运行 `python3 benchmark/run.py --check-fusion`。可用 `-k quicksort` 只检查快速排序。命令为每个规模单独建立临时 KVSpace，先布局完整程序，再从 `/lib` 编译 `FUSION_TARGETS` 列出的函数。检查覆盖 10 个程序、30 组输入和 42 次编译，不计时、不写历史快照。
 
 `test` 包含两次 `time/_now()`，先读开始时间，执行被测代码，再读结束时间并计算差值，最后打印。两次时钟读取可能返回不同值，不能被合并、删除或移过被测代码。当前 v9 遇到时钟调用会拒绝整段编译。实际测量机器码开销时，C 宿主用 `clock_gettime(CLOCK_MONOTONIC, …)` 计时。
 
@@ -35,7 +35,7 @@ python3 benchmark/run.py --no-write --no-publish
 | `k_nucleotide` | `count_nucleotide` | 读出字符频次后同时更新频次和位置 |
 | `matmul` | `matrix_offsets` | 仅在计时前计算两个初始化下标。浮点乘加尚未编译 |
 | `nqueens` | `finish_placement` | 回溯后清除已选位并累加解数。选中的位必定为 1，减去该位与异或等价 |
-| `prime_sieve` | `advance_candidate` | 完成试除后更新候选数和质数总数 |
+| `prime_sieve` | `advance_candidate`、`prime_sieve` 内的试除循环 | v9 自动提取带 `break` 的内层循环。外层解释执行，质数写入数组后由 `advance_candidate` 更新候选数和总数 |
 | `quicksort` | `split_partition`、`partition_bounds` | 前者展开后者，单个入口同时给出枢轴位置、两个分区边界和两个栈位置 |
 
 ## #676 的 CPU 调用实验

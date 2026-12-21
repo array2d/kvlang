@@ -71,7 +71,7 @@ FUSION_TARGETS = {
     "k_nucleotide": ("count_nucleotide",),
     "matmul": ("matrix_offsets",),
     "nqueens": ("finish_placement",),
-    "prime_sieve": ("advance_candidate",),
+    "prime_sieve": ("advance_candidate", "prime_sieve"),
     "quicksort": ("partition_bounds", "split_partition"),
 }
 SCALE_ENV = "BENCH_SCALE"   # python/rust/c 从此环境变量读规模

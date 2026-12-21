@@ -225,12 +225,12 @@ jobs:
               KVLangRuntime runtime = {.kvspace = kvspaceConnect(argv[1])};
               assert(runtime.kvspace);
               uint64_t identifier;
-              if (argc == 3 && !strcmp(argv[2], "host")) {
+              if (argc == 3 && (!strcmp(argv[2], "host") || !strcmp(argv[2], "interpreted"))) {
                   assert(createvthread(&runtime, "test", NULL, 0, 0, &identifier) == 0);
                   assert(runvthread(&runtime, identifier) == KVLANG_HOST);
                   assert(completehostcall(&runtime, identifier, 0, &(int64_t){0}) == 0);
                   assert(runvthread(&runtime, identifier) == KVLANG_HOST);
-                  assert(runtime.pages);
+                  assert((runtime.pages != NULL) == !strcmp(argv[2], "host"));
                   assert(unloadrwkernels(&runtime) == 0);
                   kvspaceClose(runtime.kvspace);
                   printf("%llu\n", (unsigned long long)identifier);
@@ -430,6 +430,45 @@ jobs:
               kvspaceClose(runtime.kvspace);
           }
           SOURCE
+          loops="shm://$RUNNER_TEMP/loops"
+          bin/kvlanglayout rwkernel "$loops" clang "${compute[@]}"
+          bin/kvlanglayout rwkernel "$loops" clang --host rwkernel/time/_now.c rwkernel/_println.c
+          sed 's/__SCALE__/100/g' benchmark/cases/prime_sieve/prime_sieve.kv | bin/kvlanglayout /dev/stdin "$loops"
+          v9/target/debug/v9 compile "$loops" /lib/prime_sieve --no-publish | grep -F 'loop entry='
+          "$RUNNER_TEMP/launchrwkernel" "$loops" interpreted
+          v9/target/debug/v9 compile "$loops" /lib/prime_sieve | grep -E '^/rwkernel/llvm/_prime_sieve\.loop\.[0-9]+$'
+          pending=$("$RUNNER_TEMP/launchrwkernel" "$loops" host)
+          bin/kvlang resume "$loops" "$pending" | grep -Fx 'total primes up to 100 = 25'
+          sed 's/__SCALE__/50/g' benchmark/cases/prime_sieve/prime_sieve.kv | bin/kvlanglayout /dev/stdin "$loops"
+          "$RUNNER_TEMP/launchrwkernel" "$loops" interpreted
+          bin/kvlanglayout /dev/stdin "$loops" <<'SOURCE'
+          lib sequence {
+              rwfunc twice() -> () {
+                  1 -> number:int64
+                  0 -> total:int64
+                  while (number <= 4) {
+                      total + number -> total
+                      number + 1 -> number
+                  }
+                  _println(number, total)
+                  while (total > 7) {
+                      total - 1 -> total
+                  }
+                  _println(total)
+              }
+              rwfunc effect() -> () {
+                  0 -> index:int64
+                  while (index < 2) {
+                      _println(index)
+                      index + 1 -> index
+                  }
+                  _println(index)
+              }
+          }
+          SOURCE
+          test "$(v9/target/debug/v9 compile "$loops" /lib/sequence/twice | grep -c '^/rwkernel/llvm/sequence/_twice\.loop\.')" = 2
+          test "$(bin/kvlang run "$loops" /lib/sequence/twice)" = $'5 10\n7'
+          if v9/target/debug/v9 compile "$loops" /lib/sequence/effect; then exit 1; fi
           pending=$("$RUNNER_TEMP/launchrwkernel" "$store" host)
           output=$(bin/kvlang resume "$store" "$pending")
           grep -Fx 'iops a = 2000' <<<"$output"
