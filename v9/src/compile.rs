@@ -96,17 +96,13 @@ fn match_inputs(library: &Library, base: &str, inputs: &[Scalar]) -> Result<Vec<
         .enumerate()
         .map(|(index, actual)| {
             let declared = parameter(library, base, -(index as i32) - 1)?;
-            let allowed = declared
-                .split('|')
-                .map(scalar)
-                .collect::<Result<Vec<_>, _>>()?;
-            if !allowed.contains(actual) {
+            if !declared.split('|').any(|member| scalar(member) == Ok(*actual)) {
                 return Err(format!(
                     "{base}: parameter {} expected {declared}, got {actual:?}",
                     index + 1
                 ));
             }
-            Ok(allowed.len() > 1)
+            Ok(declared.contains('|'))
         })
         .collect()
 }
@@ -127,8 +123,9 @@ fn implementation(
     let base = format!("/lib/{name}");
     let dependency = format!("{name}/.implementation/c");
     let ctime = library.ctime(&dependency)?;
-    if library.text(&format!("/lib/{dependency}/target"))? == "host" {
-        return Err(format!("{name} requires the host"));
+    let target = library.text(&format!("/lib/{dependency}/target"))?;
+    if target != "compute" {
+        return Err(format!("{name} requires {target} execution"));
     }
     let unions = match_inputs(library, &base, inputs)?;
     let kind = scalar(&parameter(library, &base, 1)?)?;

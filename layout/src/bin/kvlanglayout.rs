@@ -51,9 +51,10 @@ fn main() {
         for path in &args[first..] {
             let source = read_src(path);
             let path = std::path::Path::new(path);
-            let header = source.lines().any(|line| line.trim() == "#include \"rwkernel_argument.h\"")
-                .then(|| fs::read_to_string(path.with_file_name("rwkernel_argument.h"))
-                    .unwrap_or_else(|error| die(&format!("rwkernel_argument.h: {error}"))));
+            let header = kvlanglayout::code::rwkernel_header(&source).map(|include| {
+                fs::read_to_string(path.with_file_name(include))
+                    .unwrap_or_else(|error| die(&format!("{include}: {error}")))
+            });
             kvlanglayout::code::register_rwkernel(&mut kv, path, &args[3], &source, header.as_deref(), host)
                 .unwrap_or_else(|error| die(&format!("{}: {error}", path.display())));
         }
