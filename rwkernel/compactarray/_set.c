@@ -5,7 +5,7 @@ static int rwkernel_compactarray_set(const RWKernelCall *call) {
     if (call->count < 2)
         return -EINVAL;
     uint64_t address;
-    int status = kvspaceResolveOffset(call->space, call->destination, NULL, &address);
+    int status = kvspaceResolveOffset(call->space, call->suffix, call->anchor, &address);
     if (status)
         return status;
     uint8_t *wire = kvspaceXvalueInProcessAddress(call->space) + address;

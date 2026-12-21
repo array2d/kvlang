@@ -17,6 +17,8 @@ typedef struct {
     const char *type;
     const KVLangSlot *inputs;
     unsigned count;
+    const kvspace_anchor_t *anchor;
+    const char *suffix;
 } RWKernelCall;
 
 static inline bool slot_is(KVLangSlice slice, const char *type) {
@@ -26,7 +28,7 @@ static inline bool slot_is(KVLangSlice slice, const char *type) {
 static inline int slot_put(const RWKernelCall *call, const char *type, const void *data, uint32_t length) {
     if (*call->type && strcmp(call->type, type))
         return -EINVAL;
-    return kvlangXvalueNewT(call->space, call->destination, data, length, type) ? 0 : -ENOMEM;
+    return kvlangXvalueNewAt(call->space, call->suffix, call->anchor, data, length, type) ? 0 : -ENOMEM;
 }
 
 static inline bool slot_integer(KVLangSlot slot, int64_t *number) {

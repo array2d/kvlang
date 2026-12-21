@@ -141,10 +141,24 @@ static uint8_t scalar_type(Slice type) {
     return 0;
 }
 
-static int store_scalar(void *space, const char *key, uint8_t type, uint64_t value) {
+static const kvspace_anchor_t *frame_anchor(const Frame *frame, const char **key) {
+    if (strncmp(frame->directory, *key, frame->directory_length))
+        return NULL;
+    *key += frame->directory_length;
+    return &frame->stack;
+}
+
+static int frame_lookup(const Frame *frame, const char *key, Slot *value) {
+    const kvspace_anchor_t *anchor = frame_anchor(frame, &key);
+    return lookup_at(frame->space, anchor, key, value);
+}
+
+static int store_scalar(const Frame *frame, const char *key, uint8_t type, uint64_t value) {
     if (type == RWKERNEL_BOOL && value > 1)
         return -EINVAL;
-    return store(space, key, scalar_names[type], &value, type == RWKERNEL_BOOL ? 1 : 8);
+    const kvspace_anchor_t *anchor = frame_anchor(frame, &key);
+    return kvlangXvalueNewAt(frame->space, key, anchor, (const uint8_t *)&value,
+                             type == RWKERNEL_BOOL ? 1 : 8, scalar_names[type]) ? 0 : -ENOMEM;
 }
 
 static int scalar(Slot slot, uint8_t *type, uint64_t *value) {
@@ -186,12 +200,6 @@ static int signature(const Frame *frame, uint16_t *reads, uint16_t *writes) {
     *reads = count(anchor.body.data);
     *writes = count(anchor.body.data + 2);
     return 0;
-}
-
-static int frame_lookup(const Frame *frame, const char *key, Slot *value) {
-    if (!strncmp(frame->directory, key, frame->directory_length))
-        return lookup_at(frame->space, &frame->stack, key + frame->directory_length, value);
-    return lookup(frame->space, key, value);
 }
 
 static int operand_key(const Frame *frame, int column, Slot operand, char *key, Slice *type) {
@@ -308,7 +316,7 @@ static int write_operand(const Frame *frame, int column, uint8_t actual, uint64_
     }
     if (expected.length && scalar_type(expected) != actual)
         return -EINVAL;
-    return store_scalar(frame->space, key, actual, value);
+    return store_scalar(frame, key, actual, value);
 }
 
 static int push_frame(Frame *frame, const Frame *caller, const char *function, const uint64_t *arguments,
@@ -328,6 +336,7 @@ static int push_frame(Frame *frame, const Frame *caller, const char *function, c
         return -EINVAL;
     void *space = frame->space;
     REQUIRE_SUCCESS(kvspaceMkindex(space, frame->directory));
+    REQUIRE_SUCCESS(kvspaceAnchorOf(space, frame->directory, &frame->stack));
     char key[96], source[KEY_CAPACITY];
     snprintf(key, sizeof key, "%s‥lib", frame->directory);
     memcpy(source, "/lib/", 5);
@@ -357,7 +366,7 @@ static int push_frame(Frame *frame, const Frame *caller, const char *function, c
         } else {
             uint8_t type;
             REQUIRE_SUCCESS(parameter(frame, -i, &type));
-            REQUIRE_SUCCESS(store_scalar(space, key, type, arguments[i - 1]));
+            REQUIRE_SUCCESS(store_scalar(frame, key, type, arguments[i - 1]));
         }
     }
     for (int i = 1; i <= writes; ++i) {
@@ -479,7 +488,7 @@ static int reuse_frame(const Frame *frame, const uint64_t *arguments, const uint
         if (type != types[i])
             return -EINVAL;
         snprintf(key, sizeof key, "%s[0,-%d]", frame->directory, i + 1);
-        REQUIRE_SUCCESS(store_scalar(frame->space, key, type, arguments[i]));
+        REQUIRE_SUCCESS(store_scalar(frame, key, type, arguments[i]));
     }
     uint32_t length;
     REQUIRE_SUCCESS(kvspaceList(frame->space, frame->directory, NULL, 0, &length, NULL, NULL));
@@ -490,8 +499,7 @@ static int reuse_frame(const Frame *frame, const uint64_t *arguments, const uint
     for (char *name = names; !status && name < names + length; name += strlen(name) + 1) {
         if (!strncmp(name, "‥", 3) || !strncmp(name, "[0,-", 4))
             continue;
-        snprintf(key, sizeof key, "%s%s", frame->directory, name);
-        status = kvspaceFree(frame->space, key, NULL);
+        status = kvspaceFree(frame->space, name, &frame->stack);
     }
     free(names);
     return status ? status : publish(frame, (Position){.stack = frame->position.stack, .row = 1});
@@ -627,7 +635,9 @@ static int invoke_slots(const Frame *frame, const char *target, unsigned reads, 
     Slice declared;
     REQUIRE_SUCCESS(destination(frame, 1, output, &declared));
     REQUIRE_SUCCESS(type_text(declared, type));
-    RWKernelCall call = {frame->space, source, output, type, inputs, reads};
+    const char *suffix = output;
+    const kvspace_anchor_t *anchor = frame_anchor(frame, &suffix);
+    RWKernelCall call = {frame->space, source, output, type, inputs, reads, anchor, suffix};
     for (size_t i = 0; i < sizeof slot_kernels / sizeof slot_kernels[0]; ++i) {
         if (!strcmp(slot_kernels[i].name, target)) {
             REQUIRE_SUCCESS(slot_kernels[i].execute(&call));
