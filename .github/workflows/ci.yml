@@ -217,21 +217,58 @@ jobs:
           #include <stdlib.h>
           #include <string.h>
           #include <kvspace/kvspace.h>
+          #include <kvspace/kvspace_xvalue.h>
           #include <kvlang_runtime.h>
           #include <rwkernel_argument.h>
           extern int kvlangLayoutCode(const char *, const char *, char *, uint32_t, char *, uint32_t);
           extern int kvlangLayoutPrintstack(const char *, const char *, char *, uint32_t, char *, uint32_t);
+          static int compare_integer(const void *left, const void *right) {
+              int64_t first = *(const int64_t *)left, second = *(const int64_t *)right;
+              return (first > second) - (first < second);
+          }
+          static void check_partition(KVLangRuntime *runtime, uint64_t identifier, const char *name) {
+              char path[128];
+              snprintf(path, sizeof path, "/vthread/%llu/1/arr", (unsigned long long)identifier);
+              uint64_t before, after;
+              assert(kvspaceResolveOffset(runtime->kvspace, path, NULL, &before) == 0);
+              const uint8_t *wire = kvspaceXvalueInProcessAddress(runtime->kvspace) + before;
+              size_t bytes = ((const kvspaceXvalueHead *)wire)->bodylen;
+              size_t count = bytes / sizeof(int64_t);
+              assert(count && !(bytes % sizeof(int64_t)));
+              int64_t expected[count];
+              memcpy(expected, wire + KVSPACE_XVALUE_HEAD_LEN, bytes);
+              qsort(expected, count, sizeof(int64_t), compare_integer);
+              assert(completehostcall(runtime, identifier, 0, &(int64_t){0}) == 0);
+              assert(runvthread(runtime, identifier) == KVLANG_HOST && runtime->pages);
+              assert(kvspaceResolveOffset(runtime->kvspace, path, NULL, &after) == 0 && before == after);
+              const uint8_t *body = kvspaceXvalueInProcessAddress(runtime->kvspace) + after + KVSPACE_XVALUE_HEAD_LEN;
+              assert(!memcmp(expected, body, bytes));
+              uint64_t bounds[] = {count, 0}, outputs[] = {(uintptr_t)body, 17, 42};
+              uint8_t types[] = {RWKERNEL_INT64, RWKERNEL_INT64, RWKERNEL_INPLACE_ARRAY, 0, 0};
+              assert(launchrwkernel(runtime, name, bounds, 2, outputs, 3) == -EINVAL);
+              assert(launchrwkerneltyped(runtime, name, bounds, 2, outputs, 3, types) == -ENOEXEC);
+              bounds[0] = count - 1;
+              bounds[1] = UINT64_MAX;
+              assert(launchrwkerneltyped(runtime, name, bounds, 2, outputs, 3, types) == -ENOEXEC);
+              assert(!memcmp(expected, body, bytes) && outputs[1] == 17 && outputs[2] == 42);
+          }
           int main(int argc, char **argv) {
               assert(argc == 2 || argc == 3);
               KVLangRuntime runtime = {.kvspace = kvspaceConnect(argv[1])};
               assert(runtime.kvspace);
               uint64_t identifier;
-              if (argc == 3 && (!strcmp(argv[2], "host") || !strcmp(argv[2], "interpreted"))) {
+              int partition_loop = argc == 3 && !strncmp(argv[2], "_test.loop.", 11);
+              if (argc == 3 && (partition_loop || !strcmp(argv[2], "host") || !strcmp(argv[2], "interpreted"))) {
                   assert(createvthread(&runtime, "test", NULL, 0, 0, &identifier) == 0);
                   assert(runvthread(&runtime, identifier) == KVLANG_HOST);
-                  assert(completehostcall(&runtime, identifier, 0, &(int64_t){0}) == 0);
-                  assert(runvthread(&runtime, identifier) == KVLANG_HOST);
-                  assert((runtime.pages != NULL) == !strcmp(argv[2], "host"));
+                  if (partition_loop) {
+                      assert(!runtime.pages);
+                      check_partition(&runtime, identifier, argv[2]);
+                  } else {
+                      assert(completehostcall(&runtime, identifier, 0, &(int64_t){0}) == 0);
+                      assert(runvthread(&runtime, identifier) == KVLANG_HOST);
+                      assert((runtime.pages != NULL) == !strcmp(argv[2], "host"));
+                  }
                   assert(unloadrwkernels(&runtime) == 0);
                   kvspaceClose(runtime.kvspace);
                   printf("%llu\n", (unsigned long long)identifier);
@@ -481,6 +518,14 @@ jobs:
             pending=$("$RUNNER_TEMP/launchrwkernel" "$loops" host)
             bin/kvlang resume "$loops" "$pending" | grep -Fx "$expected"
           done
+          for scale in 32 64 128; do
+            sed "s/__SCALE__/$scale/g" benchmark/cases/quicksort/quicksort.kv | bin/kvlanglayout /dev/stdin "$loops"
+            expected=$(bin/kvlang run "$loops" /lib/test | grep -F 'qsort:')
+            bin/v9 check "$loops" /lib/test | grep -F 'inplace arr'
+            artifact=$(bin/v9 compile "$loops" /lib/test)
+            pending=$("$RUNNER_TEMP/launchrwkernel" "$loops" "${artifact##*/}")
+            bin/kvlang resume "$loops" "$pending" | grep -Fx "$expected"
+          done
           pending=$("$RUNNER_TEMP/launchrwkernel" "$store" host)
           output=$(bin/kvlang resume "$store" "$pending")
           grep -Fx 'iops a = 2000' <<<"$output"
@@ -520,24 +565,44 @@ jobs:
               }
               _println(total)
           }
-          rwfunc array_write() -> () {
+          rwfunc invalid_write() -> () {
               values:[4]int64 = []
-              0 -> index:int64
-              while (index < 4) {
-                  index -> values[index]
-                  index + 1 -> index
+              0 -> first:int64
+              5 -> limit:int64
+              if (first < limit) {
+                  first -> index:int64
+                  while (index < limit) {
+                      index + 1 -> value:int64
+                      value -> values[index]
+                      index + 1 -> index
+                  }
               }
-              _println(index)
+          }
+          rwfunc unbounded_index() -> () {
+              values:[4]int64 = []
+              0 -> first:int64
+              3 -> limit:int64
+              if (first < limit) {
+                  first - 1 -> target:int64
+                  first -> index:int64
+                  while (index < limit) {
+                      target + 2 -> target
+                      index -> values[target]
+                      index + 1 -> index
+                  }
+              }
           }
           rwfunc mixed_numbers() -> () {
               _add(1, 2.5) -> result:float64
           }
           SOURCE
           test "$(bin/kvlang run "$store" /lib/check_slots)" = '11 22 false true 北京🌱 3'
-          if bin/v9 compile "$store" /lib/array_write; then exit 1; fi
+          if bin/kvlang run "$store" /lib/invalid_write; then exit 1; fi
+          bin/v9 compile "$store" /lib/invalid_write | grep -F '_invalid_write.loop.'
+          if bin/v9 compile "$store" /lib/unbounded_index; then exit 1; fi
           if bin/kvlang run "$store" /lib/invalid_read; then exit 1; fi
           bin/v9 compile "$store" /lib/invalid_read
-          for invalid in invalid_index invalid_read mixed_numbers; do
+          for invalid in invalid_index invalid_read invalid_write mixed_numbers; do
             if bin/kvlang run "$store" "/lib/$invalid"; then exit 1; fi
           done
           python3 benchmark/run.py --repeat 1 --no-write
