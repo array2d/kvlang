@@ -8,7 +8,7 @@ static void swap(long *a, long i, long j) {
     a[j] = t;
 }
 
-static void qsort_r(long *a, long lo, long hi) {
+static void quicksort_range(long *a, long lo, long hi) {
     if (lo < hi) {
         long pivot = a[hi];
         long i = lo - 1;
@@ -20,8 +20,8 @@ static void qsort_r(long *a, long lo, long hi) {
         }
         swap(a, i + 1, hi);
         long p = i + 1;
-        qsort_r(a, lo, p - 1);
-        qsort_r(a, p + 1, hi);
+        quicksort_range(a, lo, p - 1);
+        quicksort_range(a, p + 1, hi);
     }
 }
 
@@ -35,7 +35,7 @@ int main(void) {
     }
     struct timespec t0, t1;
     clock_gettime(CLOCK_MONOTONIC, &t0);
-    qsort_r(arr, 0, n - 1);
+    quicksort_range(arr, 0, n - 1);
     clock_gettime(CLOCK_MONOTONIC, &t1);
     long ns = (t1.tv_sec - t0.tv_sec) * 1000000000L + (t1.tv_nsec - t0.tv_nsec);
     printf("qsort: a0 = %ld amid = %ld alast = %ld\n", arr[0], arr[n / 2], arr[n - 1]);

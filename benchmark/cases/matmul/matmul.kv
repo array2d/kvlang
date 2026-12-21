@@ -4,6 +4,11 @@
 // 方阵阶 N 由 __SCALE__ 占位（O(N^3)，勿改逻辑）
 // 期望输出（N=6 时）:
 //   matmul: check = 82750000
+rwfunc matrix_offsets(int64 #row, int64 #column) -> (*int64 #left, *int64 #right) {
+	row + column -> *left
+	row × 2 + column -> *right
+}
+
 rwfunc test() -> () {
 	__SCALE__ -> n:int64
 	A:[__SCALE__,__SCALE__]float64 = []
@@ -12,14 +17,12 @@ rwfunc test() -> () {
 	while (i < n) {
 		0 -> j:int64
 		while (j < n) {
-			i + j -> ta:int64
+			matrix_offsets(i, j) -> (ta:int64, tb:int64)
 			ta % 4 -> qa:int64
 			float64(qa) -> qaf:float64
 			qaf × 0.25 -> pa:float64
 			pa + 0.25 -> av:float64
 			av -> A[i, j]
-			i × 2 -> i2:int64
-			i2 + j -> tb:int64
 			tb % 4 -> qb:int64
 			float64(qb) -> qbf:float64
 			qbf × 0.25 -> pb:float64
@@ -50,10 +53,10 @@ rwfunc test() -> () {
 		i + 1 -> i:int64
 	}
 	t1:int64 = time/_now()
+	ns:int64 = t1 - t0
 	checksum × 1000000.0 -> scaled:float64
 	int64(scaled) -> out:int64
 	_println("matmul: check =", out)
-	ns:int64 = t1 - t0
 	_println("__bench_ns:", ns)
 	_println("__bench_input: N=__SCALE__")
 }

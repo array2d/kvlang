@@ -3,6 +3,11 @@
 // 重复次数 rep 由 __SCALE__ 占位（勿改逻辑）
 // 期望输出（rep=5 时）:
 //   knuc: A = 80 C = 70 G = 90 T = 85
+rwfunc count_nucleotide(int64 #count, int64 #index) -> (*int64 #next_count, *int64 #next_index) {
+	count + 1 -> *next_count
+	index + 1 -> *next_index
+}
+
 rwfunc test() -> () {
 	"GGTATTGAGCACTGGCAATTGACGTCAGGTATCCGAATTGCACGTTAGCATGCATGCATGCACGT" -> base:[]char/utf32
 	"" -> s:[]char/utf32
@@ -23,17 +28,16 @@ rwfunc test() -> () {
 		} else {
 			0 -> cur:int64
 		}
-		cur + 1 -> cnt:int64
+		count_nucleotide(cur, i) -> (cnt:int64, i)
 		cnt -> h/{c}
-		i + 1 -> i:int64
 	}
 	t1:int64 = time/_now()
+	ns:int64 = t1 - t0
 	h/65 -> a:int64
 	h/67 -> cc:int64
 	h/71 -> g:int64
 	h/84 -> t:int64
 	_println("knuc: A =", a, "C =", cc, "G =", g, "T =", t)
-	ns:int64 = t1 - t0
 	_println("__bench_ns:", ns)
 	_println("__bench_input: rep=__SCALE__")
 }

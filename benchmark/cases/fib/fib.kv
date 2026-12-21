@@ -2,12 +2,16 @@
 // 递归深度 n 由 __SCALE__ 占位，run.py 按扫描点替换；naive 递归调用次数指数级
 // 期望输出（n=10 时）:
 //   fib = 55
+rwfunc fibonacci_arguments(int64 #number) -> (*int64 #one_less, *int64 #two_less) {
+	number - 1 -> *one_less
+	number - 2 -> *two_less
+}
+
 rwfunc fib(*int64 #n) -> (*int64 #r) {
 	if (*n <= 1) {
 		*n -> *r
 	} else {
-		a:int64 = *n - 1
-		b:int64 = *n - 2
+		fibonacci_arguments(*n) -> (a:int64, b:int64)
 		fib(a) -> x:int64
 		fib(b) -> y:int64
 		*r = x + y
@@ -18,8 +22,8 @@ rwfunc test() -> () {
 	t0:int64 = time/_now()
 	fib(__SCALE__) -> ans:int64
 	t1:int64 = time/_now()
-	_println("fib =", ans)
 	ns:int64 = t1 - t0
+	_println("fib =", ans)
 	_println("__bench_ns:", ns)
 	_println("__bench_input: n=__SCALE__")
 }

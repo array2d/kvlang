@@ -2,34 +2,43 @@
 // 键由 Knuth 乘法散列生成，规模 N 由 __SCALE__ 占位（勿改逻辑）
 // 期望输出（N=100 时）:
 //   hash: hits = 100 sum = 4950
+rwfunc advance_hash(int64 #index) -> (*int64 #product, *int64 #next_index) {
+	index × 2654435761 -> *product
+	index + 1 -> *next_index
+}
+
+rwfunc record_hit(int64 #hits, int64 #sum, int64 #value) -> (*int64 #next_hits, *int64 #next_sum) {
+	hits + 1 -> *next_hits
+	sum + value -> *next_sum
+}
+
 rwfunc test() -> () {
 	__SCALE__ -> n:int64
 	h:'[int64]'int64 = {}
 	t0:int64 = time/_now()
 	0 -> i:int64
 	while (i < n) {
-		i × 2654435761 -> k0:int64
-		k0 % 100003 -> key:int64
+		advance_hash(i) -> (product:int64, next_index:int64)
+		product % 100003 -> key:int64
 		i -> h/{key}
-		i + 1 -> i
+		next_index -> i
 	}
 	0 -> sum:int64
 	0 -> hits:int64
 	0 -> i:int64
 	while (i < n) {
-		i × 2654435761 -> k0:int64
-		k0 % 100003 -> key:int64
+		advance_hash(i) -> (product:int64, next_index:int64)
+		product % 100003 -> key:int64
 		h/{key} != None -> ex:bool
 		if (ex) {
-			hits + 1 -> hits
 			h/{key} -> v:int64
-			sum + v -> sum
+			record_hit(hits, sum, v) -> (hits, sum)
 		}
-		i + 1 -> i
+		next_index -> i
 	}
 	t1:int64 = time/_now()
-	_println("hash: hits =", hits, "sum =", sum)
 	ns:int64 = t1 - t0
+	_println("hash: hits =", hits, "sum =", sum)
 	_println("__bench_ns:", ns)
 	_println("__bench_input: N=__SCALE__")
 }

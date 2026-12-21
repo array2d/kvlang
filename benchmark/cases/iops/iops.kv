@@ -20,8 +20,8 @@ rwfunc test() -> () {
 	t0:int64 = time/_now()
 	iops(__SCALE__) -> ans:int64
 	t1:int64 = time/_now()
-	_println("iops a =", ans)
 	ns:int64 = t1 - t0
+	_println("iops a =", ans)
 	_println("__bench_ns:", ns)
 	_println("__bench_input: N=__SCALE__")
 }

@@ -3,6 +3,14 @@
 // 再用遍历栈跟随指针逐结点计数。深度 depth 由 __SCALE__ 占位（勿改逻辑）
 // 期望输出（depth=6 时）:
 //   bintree: nodes = 127
+rwfunc expand_node(int64 #last_node, int64 #depth, int64 #top) -> (*int64 #left, *int64 #right, *int64 #child_depth, *int64 #right_slot, *int64 #next_top) {
+	last_node + 1 -> *left
+	last_node + 2 -> *right
+	depth - 1 -> *child_depth
+	top + 1 -> *right_slot
+	top + 2 -> *next_top
+}
+
 rwfunc test() -> () {
 	__SCALE__ -> depth:int64
 	L:'[int64]'int64 = {}
@@ -24,23 +32,19 @@ rwfunc test() -> () {
 		bid/{top} -> cur:int64
 		bdep/{top} -> d:int64
 		if (d > 0) {
-			nid + 1 -> nid:int64
-			nid -> lc:int64
-			nid + 1 -> nid:int64
-			nid -> rc:int64
+			expand_node(nid, d, top) -> (lc:int64, rc:int64, nd:int64, right_slot:int64, next_top:int64)
+			rc -> nid
 			lc -> L/{cur}
 			rc -> R/{cur}
 			0 -> L/{lc}
 			0 -> R/{lc}
 			0 -> L/{rc}
 			0 -> R/{rc}
-			d - 1 -> nd:int64
 			lc -> bid/{top}
 			nd -> bdep/{top}
-			top + 1 -> top:int64
-			rc -> bid/{top}
-			nd -> bdep/{top}
-			top + 1 -> top:int64
+			rc -> bid/{right_slot}
+			nd -> bdep/{right_slot}
+			next_top -> top
 		}
 	}
 	0 -> count:int64
@@ -64,8 +68,8 @@ rwfunc test() -> () {
 		}
 	}
 	t1:int64 = time/_now()
-	_println("bintree: nodes =", count)
 	ns:int64 = t1 - t0
+	_println("bintree: nodes =", count)
 	_println("__bench_ns:", ns)
 	_println("__bench_input: depth=__SCALE__")
 }
