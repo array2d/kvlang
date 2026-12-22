@@ -204,9 +204,17 @@ jobs:
           sed 's/__SCALE__/10/g' benchmark/cases/fib/fib.kv | bin/kvlanglayout /dev/stdin "$store"
           sed 's/__SCALE__/6/g' benchmark/cases/nqueens/nqueens.kv | bin/kvlanglayout /dev/stdin "$store"
           sed 's/__SCALE__/2000/g' benchmark/cases/iops/iops.kv | bin/kvlanglayout /dev/stdin "$store"
-          if reason=$(bin/v9 check "$store" /lib/fib 2>&1); then exit 1; fi
+          reason=$(bin/v9 check "$store" /lib/fib 2>&1)
+          grep -F 'region entry=7 exit=9' <<<"$reason"
+          grep -F 'region entry=11 exit=12' <<<"$reason"
           grep -F 'row 10 still calls a function' <<<"$reason"
           grep -F 'row 11 still computes add' <<<"$reason"
+          bin/v9 emit "$store" /lib/fib llvm --region=7 | grep -F '_fib.region.7'
+          bin/v9 emit "$store" /lib/fib llvm --region=11 | grep -F 'add i64'
+          if bin/v9 emit "$store" /lib/fib llvm --region=9; then exit 1; fi
+          if bin/v9 compile "$store" /lib/fib -Werror=partial-fusion; then exit 1; fi
+          bin/v9 compile "$store" /lib/fib
+          bin/v9 compile "$store" /lib/nq
           bin/v9 check "$store" /lib/gcd | grep -F 'reuse frame'
           bin/v9 compile "$store" /lib/gcd
           bin/v9 compile "$store" /lib/iops --no-publish
@@ -245,6 +253,14 @@ jobs:
               assert(bindhostoperand(runtime, identifier, 1, &output, key) == 0);
               assert(kvlangXvalueNewInt64(runtime->kvspace, key, 0, "int64"));
               assert(completehostcall(runtime, identifier, 0) == 0);
+          }
+          static void check_recursion(KVLangRuntime *runtime, const char *name, const uint64_t *inputs,
+                                      uint16_t count, uint64_t expected) {
+              uint64_t identifier, result;
+              assert(createvthread(runtime, name, inputs, count, 1, &identifier) == 0);
+              assert(runvthread(runtime, identifier) == KVLANG_DONE);
+              assert(readvthreadresults(runtime, identifier, &result, 1) == 0 && result == expected);
+              assert(destroyvthread(runtime, identifier) == 0);
           }
           static void check_partition(KVLangRuntime *runtime, uint64_t identifier, const char *name) {
               char path[128];
@@ -313,7 +329,7 @@ jobs:
                   assert(kvspaceAnchorOf(runtime.kvspace, "/rwkernel/llvm/", 15, NULL, KVSPACE_TEXT_LITERAL, &directory) == 0);
               }
               uint64_t identifier;
-              int partition_loop = argc == 3 && !strncmp(argv[2], "_test.loop.", 11);
+              int partition_loop = argc == 3 && !strncmp(argv[2], "_test.region.", 13);
               if (argc == 3 && (partition_loop || unpublished || !strcmp(argv[2], "host") || !strcmp(argv[2], "interpreted"))) {
                   assert(createvthread(&runtime, "test", NULL, 0, 0, &identifier) == 0);
                   assert(runvthread(&runtime, identifier) == KVLANG_HOST);
@@ -388,6 +404,19 @@ jobs:
               assert(interpretrwfunc(&runtime, "fib", &limit, 1, &result, 1) == 0 && result == 55);
               uint64_t board[] = {0, 0, 0, 63};
               assert(interpretrwfunc(&runtime, "nq", board, 4, &result, 1) == 0 && result == 4);
+              assert(!runtime.pages);
+              check_recursion(&runtime, "fib", &limit, 1, 55);
+              assert(loadrwkernel(&runtime, "/rwkernel/llvm/_fib.region.7") == -EEXIST);
+              assert(loadrwkernel(&runtime, "/rwkernel/llvm/_fib.region.11") == -EEXIST);
+              check_recursion(&runtime, "nq", board, 4, 4);
+              assert(loadrwkernel(&runtime, "/rwkernel/llvm/_nq.region.22") == -EEXIST);
+              assert(loadrwkernel(&runtime, "/rwkernel/llvm/_nq.region.34") == -EEXIST);
+              const char *helper = "rwfunc fibonacci_arguments(int64 #number) -> (*int64 #a, *int64 #b) {\n"
+                                   "number - 1 -> *a\nnumber - 1 -> *b\n}\n";
+              assert(kvlangLayoutCode(helper, argv[1], NULL, 0, NULL, 0) == 0);
+              check_recursion(&runtime, "fib", &limit, 1, 512);
+              assert(loadrwkernel(&runtime, "/rwkernel/llvm/_fib.region.7") == -ESTALE);
+              assert(unloadrwkernels(&runtime) == 0);
               uint64_t numbers[] = {48, 18};
               assert(interpretrwfunc(&runtime, "gcd", numbers, 2, &result, 1) == 0 && result == 6);
               assert(interpretrwfunc(&runtime, "sum_even", &limit, 1, &result, 1) == 0 && result == 12);
@@ -531,11 +560,11 @@ jobs:
           bin/kvlanglayout rwkernel "$loops" clang "${kernels[@]}"
           sed 's/__SCALE__/100/g' benchmark/cases/prime_sieve/prime_sieve.kv | bin/kvlanglayout /dev/stdin "$loops"
           plan=$(bin/v9 compile "$loops" /lib/prime_sieve --no-publish)
-          grep -F 'loop entry=' <<<"$plan"
+          grep -F 'region entry=' <<<"$plan"
           grep -F 'reads=1, writes=1' <<<"$plan"
           bin/v9 emit "$loops" /lib/prime_sieve llvm | grep -F 'ret i32 0'
           "$RUNNER_TEMP/launchrwkernel" "$loops" unpublished
-          bin/v9 compile "$loops" /lib/prime_sieve | grep -E '^/rwkernel/llvm/_prime_sieve\.loop\.[0-9]+$'
+          bin/v9 compile "$loops" /lib/prime_sieve | grep -E '^/rwkernel/llvm/_prime_sieve\.region\.[0-9]+$'
           pending=$("$RUNNER_TEMP/launchrwkernel" "$loops" host)
           bin/kvlang resume "$loops" "$pending" | grep -Fx 'total primes up to 100 = 25'
           sed 's/__SCALE__/50/g' benchmark/cases/prime_sieve/prime_sieve.kv | bin/kvlanglayout /dev/stdin "$loops"
@@ -590,7 +619,7 @@ jobs:
           assert [item["code"] for item in items].count("-Rpass=fusion") == 2
           assert any(item["code"] == "-Wpartial-fusion" and "_println" in item["message"] for item in items)
           ' <<< "$report"
-          test "$(bin/v9 compile "$loops" /lib/sequence/twice | grep -c '^/rwkernel/llvm/sequence/_twice\.loop\.')" = 2
+          test "$(bin/v9 compile "$loops" /lib/sequence/twice | grep -c '^/rwkernel/llvm/sequence/_twice\.region\.')" = 2
           test "$(bin/kvlang run "$loops" /lib/sequence/twice)" = $'5 10\n7'
           if reason=$(bin/v9 compile "$loops" /lib/sequence/effect 2>&1); then exit 1; fi
           grep -E 'loop at row .* not fused: _println' <<< "$reason"
@@ -598,7 +627,7 @@ jobs:
             sed "s/__SCALE__/$scale/g" benchmark/cases/matmul/matmul.kv | bin/kvlanglayout /dev/stdin "$loops"
             expected=$(bin/kvlang run "$loops" /lib/test | grep -F 'matmul: check =')
             "$RUNNER_TEMP/launchrwkernel" "$loops" interpreted
-            bin/v9 compile "$loops" /lib/test | grep -E '^/rwkernel/llvm/_test\.loop\.[0-9]+$'
+            bin/v9 compile "$loops" /lib/test | grep -E '^/rwkernel/llvm/_test\.region\.[0-9]+$'
             pending=$("$RUNNER_TEMP/launchrwkernel" "$loops" host)
             bin/kvlang resume "$loops" "$pending" | grep -Fx "$expected"
           done
@@ -682,7 +711,7 @@ jobs:
           SOURCE
           test "$(bin/kvlang run "$store" /lib/check_slots)" = '11 22 false true 北京🌱 3'
           if bin/kvlang run "$store" /lib/invalid_write; then exit 1; fi
-          bin/v9 compile "$store" /lib/invalid_write | grep -F '_invalid_write.loop.'
+          bin/v9 compile "$store" /lib/invalid_write | grep -F '_invalid_write.region.'
           if bin/v9 compile "$store" /lib/unbounded_index; then exit 1; fi
           if bin/kvlang run "$store" /lib/invalid_read; then exit 1; fi
           bin/v9 compile "$store" /lib/invalid_read

@@ -100,19 +100,29 @@ static void run(vector<string> arguments, Diagnostics &diagnostics) {
         action = arguments[0];
     else if (arguments.size() == 4 && arguments[0] == "compile" && arguments[3] == "--no-publish")
         action = "check";
+    else if (arguments.size() == 5 && arguments[0] == "emit" && arguments[3] == "llvm" &&
+             arguments[4].starts_with("--region="))
+        action = "llvm";
     else if (arguments.size() == 4 && arguments[0] == "emit" &&
              (arguments[3] == "llvm" || arguments[3] == "cuda"))
         action = arguments[3];
     else
         throw runtime_error("usage: v9 check <connection> /lib/foo | v9 compile <connection> /lib/foo "
-                            "[--no-publish] | v9 emit <connection> /lib/foo llvm|cuda");
+                            "[--no-publish] | v9 emit <connection> /lib/foo llvm [--region=<entry-row>]|cuda");
     Library library(arguments[1]);
     diagnostics.missed |= action == "check";
     diagnostics.passed |= diagnostics.json && action == "check";
     auto kernels = compile(library, arguments[2], diagnostics);
     if (diagnostics.failed) return;
-    if (kernels.size() != 1 && (action == "llvm" || action == "cuda"))
-        throw Unsupported("cannot emit multiple loop kernels as one module");
+    if (arguments.size() == 5) {
+        auto row = arguments[4].substr(9);
+        std::erase_if(kernels, [&](const Kernel &kernel) {
+            return !kernel.exit || to_string(kernel.functions.front().entry) != row;
+        });
+        if (kernels.empty()) throw Failure("no region at row " + row, "invalid-region", arguments[2]);
+    }
+    if (kernels.size() != 1 && action == "llvm")
+        throw Unsupported("multiple regions. Select one with --region=<entry-row>");
     if (action == "cuda") {
         std::cout << cuda(kernels.front());
         return;
@@ -124,7 +134,7 @@ static void run(vector<string> arguments, Diagnostics &diagnostics) {
             for (auto &function : kernel.functions)
                 diagnostics.report("remark", "-Rpass=fusion", instructionKey(function.name, function.entry),
                                    "fused into " + kernel.name + " (" +
-                                       to_string(function.rows.size() - bool(kernel.exit)) +
+                                       to_string(function.rows.size() - (kernel.exit && &function == &kernel.functions.front())) +
                                        " original rows)");
         }
     }
@@ -139,13 +149,13 @@ static void run(vector<string> arguments, Diagnostics &diagnostics) {
         }
         auto &entry = kernel.functions.front();
         if (kernel.exit)
-            std::cout << arguments[2] << ": loop entry=" << entry.entry << " exit=" << kernel.exit << "\n";
+            std::cout << arguments[2] << ": region entry=" << entry.entry << " exit=" << kernel.exit << "\n";
         if (!entry.range.array.empty())
             std::cout << "inplace " << entry.range.array << " (0 <= " << entry.range.begin
                       << " <= " << entry.range.end << " < " << entry.range.capacity << ")\n";
         size_t operations = 0;
         for (auto &function : kernel.functions) {
-            operations += function.rows.size() - bool(kernel.exit);
+            operations += function.rows.size() - (kernel.exit && &function == &kernel.functions.front());
             for (auto row : function.tail)
                 std::cout << "/lib/" << function.name << "/.text/[" << row
                           << ",0]: self tail call, reuse frame\n";

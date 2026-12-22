@@ -563,7 +563,7 @@ static int reuse_frame(const Frame *frame, const uint64_t *arguments, const uint
     return status ? status : publish(frame, (Position){.stack = frame->position.stack, .row = 1});
 }
 
-static int loop_array(Slot operand, uint64_t *value) {
+static int region_array(Slot operand, uint64_t *value) {
     size_t bytes, offset;
     const char *element;
     REQUIRE_SUCCESS(compact_shape(operand.type, NULL, 0, &bytes, &offset, &element));
@@ -573,8 +573,8 @@ static int loop_array(Slot operand, uint64_t *value) {
     return 0;
 }
 
-static int run_loop(KVLangRuntime *runtime, const Frame *frame, const char *name,
-                    Slice signature, Slice bindings, uint32_t entry_row) {
+static int run_region(KVLangRuntime *runtime, const Frame *frame, const char *name,
+                      Slice signature, Slice bindings) {
     if (signature.length < 5 || bindings.length < 4)
         return -EBADMSG;
     uint16_t reads = count(signature.data), writes = count(signature.data + 2);
@@ -616,7 +616,7 @@ static int run_loop(KVLangRuntime *runtime, const Frame *frame, const char *name
         if (!same_type(operand.type, declared))
             return -EINVAL;
         if (types[i] == RWKERNEL_READ_ARRAY || types[i] == RWKERNEL_INPLACE_ARRAY)
-            REQUIRE_SUCCESS(loop_array(operand, &values[i]));
+            REQUIRE_SUCCESS(region_array(operand, &values[i]));
         else
             REQUIRE_SUCCESS(scalar(operand, &types[i], &values[i]));
     }
@@ -624,7 +624,7 @@ static int run_loop(KVLangRuntime *runtime, const Frame *frame, const char *name
         return -EBADMSG;
     int status = launchrwkerneltyped(runtime, name, values, reads, values + reads, writes, types);
     if (status == -ESTALE || status == -ENOEXEC)
-        return publish(frame, (Position){.stack = frame->position.stack, .row = entry_row});
+        return 0;
     if (status)
         return status;
     for (size_t i = reads; i < slots; ++i) {
@@ -638,7 +638,8 @@ static int run_loop(KVLangRuntime *runtime, const Frame *frame, const char *name
     return publish(frame, (Position){.stack = frame->position.stack, .row = exit_row});
 }
 
-static int jump(KVLangRuntime *runtime, const Frame *frame, int column, bool compiled) {
+static int jump(const Frame *frame, int column, bool *enter) {
+    *enter = true;
     Slot target;
     REQUIRE_SUCCESS(instruction_slot(frame, frame->position.row, column, &target));
     int64_t row;
@@ -647,16 +648,6 @@ static int jump(KVLangRuntime *runtime, const Frame *frame, int column, bool com
     memcpy(&row, target.body.data, sizeof row);
     if (row < 1 || row > INT32_MAX)
         return -EBADMSG;
-    if (compiled) {
-        char key[ARTIFACT_CAPACITY + 20];
-        artifact_name(key, frame->function);
-        size_t length = strlen(key);
-        snprintf(key + length, sizeof key - length, ".loop.%u", (unsigned)row);
-        Slice signature;
-        Slice bindings = artifact_attribute(frame, key, 7, &signature);
-        if (bindings.length)
-            return run_loop(runtime, frame, key, signature, bindings, (uint32_t)row);
-    }
     return publish(frame, (Position){.stack = frame->position.stack, .row = row});
 }
 
@@ -729,7 +720,18 @@ static int invoke_slots(const Frame *frame, const char *target, unsigned reads, 
     return -ENOENT;
 }
 
-static int step(KVLangRuntime *runtime, const Frame *frame, bool compiled) {
+static int step(KVLangRuntime *runtime, const Frame *frame, bool compiled, bool *enter) {
+    if (compiled && *enter) {
+        *enter = false;
+        char key[ARTIFACT_CAPACITY + 20];
+        artifact_name(key, frame->function);
+        size_t length = strlen(key);
+        snprintf(key + length, sizeof key - length, ".region.%u", frame->position.row);
+        Slice signature;
+        Slice bindings = artifact_attribute(frame, key, 7, &signature);
+        if (bindings.length)
+            return run_region(runtime, frame, key, signature, bindings);
+    }
     Slot operation;
     REQUIRE_SUCCESS(instruction_slot(frame, frame->position.row, 0, &operation));
     bool function = slot_is(operation.type, "rwfunc");
@@ -745,7 +747,7 @@ static int step(KVLangRuntime *runtime, const Frame *frame, bool compiled) {
     if (!function && slot_is(name, "_return"))
         return reads || writes ? -EBADMSG : return_frame(frame);
     if (!function && slot_is(name, "_goto"))
-        return reads != 1 || writes ? -EBADMSG : jump(runtime, frame, -1, compiled);
+        return reads != 1 || writes ? -EBADMSG : jump(frame, -1, enter);
     if (!function && slot_is(name, "_branch")) {
         if (reads != 3 || writes)
             return -EBADMSG;
@@ -754,7 +756,7 @@ static int step(KVLangRuntime *runtime, const Frame *frame, bool compiled) {
         REQUIRE_SUCCESS(read_operand(frame, -1, &type, &condition));
         if (type != RWKERNEL_BOOL)
             return -EBADMSG;
-        return jump(runtime, frame, condition ? -2 : -3, compiled);
+        return jump(frame, condition ? -2 : -3, enter);
     }
     char target[KEY_CAPACITY];
     if (name.length >= sizeof target)
@@ -873,15 +875,17 @@ static int record_step(KVLangRuntime *runtime, uint64_t identifier, int status) 
 static int advance(KVLangRuntime *runtime, uint64_t identifier, bool compiled) {
     Frame frame;
     REQUIRE_SUCCESS(execution_frame(runtime, identifier, &frame));
+    bool enter = true;
     for (;;) {
-        int status = step(runtime, &frame, compiled && frame.artifacts.node_offset);
+        int status = step(runtime, &frame, compiled && frame.artifacts.node_offset, &enter);
         if (status)
             return record_step(runtime, identifier, status);
         Position next;
         REQUIRE_SUCCESS(position_at(frame.space, &frame.thread, "‥pc", &next));
-        if (next.stack != frame.position.stack)
+        if (next.stack != frame.position.stack) {
+            enter = true;
             REQUIRE_SUCCESS(open_frame(&frame, frame.space, identifier, next));
-        else
+        } else
             frame.position = next;
     }
 }
@@ -889,7 +893,7 @@ static int advance(KVLangRuntime *runtime, uint64_t identifier, bool compiled) {
 int stepvthread(KVLangRuntime *runtime, uint64_t identifier) {
     Frame frame;
     REQUIRE_SUCCESS(execution_frame(runtime, identifier, &frame));
-    return record_step(runtime, identifier, step(runtime, &frame, false));
+    return record_step(runtime, identifier, step(runtime, &frame, false, &(bool){false}));
 }
 
 int runvthread(KVLangRuntime *runtime, uint64_t identifier) {

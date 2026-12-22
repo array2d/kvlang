@@ -41,6 +41,10 @@ struct InplaceRange {
     uint32_t capacity = 0;
 };
 
+struct Finding {
+    string location, message;
+};
+
 struct Function {
     InplaceRange range;
     string name;
@@ -49,6 +53,7 @@ struct Function {
     vector<Operand> inputs, outputs;
     std::map<uint32_t, Instruction> rows;
     std::set<uint32_t> tail;
+    vector<Finding> retained;
 };
 
 struct Implementation {
@@ -91,10 +96,6 @@ class Library {
     void publish(const Kernel &kernel, const MachineCode &code) const;
 };
 
-struct Finding {
-    string location, message;
-};
-
 struct Failure : runtime_error {
     string code, location;
     int column;
@@ -121,7 +122,7 @@ inline string instructionKey(const string &name, uint32_t row, int column = 0) {
 uint8_t scalar(const string &type);
 uint8_t loopInput(const string &type);
 bool primitive(const string &name);
-vector<Kernel> extractLoops(const Function &function, const string &symbol, vector<Finding> &missed);
+vector<Kernel> extractRegions(const Function &function, const string &symbol, vector<Finding> &missed);
 vector<Kernel> compile(const Library &library, const string &path, Diagnostics &diagnostics);
 MachineCode generate(const Kernel &kernel, bool emit, Diagnostics &diagnostics);
 string cuda(const Kernel &kernel);

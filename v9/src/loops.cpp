@@ -58,7 +58,8 @@ class Flow {
             pending.pop_back();
             if (!visited.insert(block).second) continue;
             const auto &step = instruction(block);
-            if (std::ranges::find(step.reads, name, &Operand::name) != step.reads.end()) return true;
+            const auto &reads = step.target == "_return" ? function.outputs : step.reads;
+            if (std::ranges::find(reads, name, &Operand::name) != reads.end()) return true;
             if (std::ranges::find(step.writes, name, &Operand::name) != step.writes.end()) continue;
             for (auto next : llvm::successors(block)) pending.push_back(next);
         }
@@ -225,6 +226,50 @@ class Flow {
     vector<Kernel> extract(const string &symbol, vector<Finding> &missed) {
         vector<Kernel> kernels;
         Blocks covered;
+        auto appendRegion = [&](Block *entry, Block *exit, const Blocks &body, InplaceRange range) {
+            Function region;
+            region.name = function.name;
+            region.ctime = function.ctime;
+            region.entry = numbers.at(entry);
+            for (auto block : body) region.rows.emplace(numbers.at(block), instruction(block));
+            region.range = std::move(range);
+            std::map<string, Coordinate> uses, definitions;
+            for (auto &[row, step] : region.rows) {
+                for (size_t i = 0; i < step.reads.size(); ++i)
+                    if (!step.reads[i].name.empty()) uses.try_emplace(step.reads[i].name, row, -int(i + 1));
+                for (size_t i = 0; i < step.writes.size(); ++i) {
+                    definitions.try_emplace(step.writes[i].name, row, int(i + 1));
+                    uses.try_emplace(step.writes[i].name, row, int(i + 1));
+                }
+            }
+            Kernel kernel;
+            kernel.name = symbol + ".region." + to_string(region.entry);
+            kernel.exit = numbers.at(exit);
+            auto bind = [&](const Coordinate &position) {
+                auto [row, column] = position;
+                auto &step = region.rows.at(row);
+                return column < 0 ? step.reads.at(-column - 1) : step.writes.at(column - 1);
+            };
+            for (auto &[name, position] : uses) {
+                if (name == region.range.array || !needed(entry, name)) continue;
+                if (!initialized(entry, name)) {
+                    missed.push_back({instructionKey(function.name, position.first),
+                                      "no dominating initialization for " + name});
+                    return;
+                }
+                region.inputs.push_back(bind(position));
+            }
+            for (auto &[name, position] : definitions)
+                if (name == region.range.array || needed(exit, name)) region.outputs.push_back(bind(position));
+            if (region.outputs.empty()) {
+                missed.push_back({instructionKey(function.name, region.entry), "no output used after region"});
+                return;
+            }
+            region.rows[kernel.exit].target = "_return";
+            kernel.functions.push_back(std::move(region));
+            kernels.push_back(std::move(kernel));
+            covered.insert(body.begin(), body.end());
+        };
         for (auto loop : loops.getLoopsInPreorder()) {
             auto header = loop->getHeader();
             if (covered.contains(header)) continue;
@@ -267,60 +312,40 @@ class Flow {
             }
             if (!pure) continue;
             auto entry = includeInitializers(*loop, body);
-            Function region;
-            region.name = function.name;
-            region.ctime = function.ctime;
-            region.entry = numbers.at(entry);
-            for (auto block : body) region.rows.emplace(numbers.at(block), instruction(block));
-            if (auto barrier = writeBarrier(*loop, entry, body, region.range)) {
+            InplaceRange range;
+            if (auto barrier = writeBarrier(*loop, entry, body, range)) {
                 barrier->message =
                     "loop at row " + to_string(numbers.at(header)) + " not fused: " + barrier->message;
                 missed.push_back(std::move(*barrier));
                 continue;
             }
-            std::map<string, Coordinate> uses, definitions;
-            for (auto &[row, step] : region.rows) {
-                for (size_t i = 0; i < step.reads.size(); ++i)
-                    if (!step.reads[i].name.empty()) uses.try_emplace(step.reads[i].name, row, -int(i + 1));
-                for (size_t i = 0; i < step.writes.size(); ++i) {
-                    definitions.try_emplace(step.writes[i].name, row, int(i + 1));
-                    uses.try_emplace(step.writes[i].name, row, int(i + 1));
+            appendRegion(entry, exit, body, std::move(range));
+        }
+        if (!function.retained.empty()) {
+            std::set<uint32_t> entries{function.entry};
+            for (auto &[row, step] : function.rows)
+                if (step.target == "_branch" || step.target == "_goto" || step.target == function.name)
+                    entries.insert(step.successors.begin(), step.successors.end());
+            for (auto row : entries) {
+                auto entry = blocks.at(row);
+                auto exit = entry;
+                Blocks body;
+                while (!covered.contains(exit)) {
+                    auto &step = instruction(exit);
+                    if (step.target == function.name || step.target == "_goto" || step.successors.size() != 1)
+                        break;
+                    body.insert(exit);
+                    exit = exit->getSingleSuccessor();
+                    if (entries.contains(numbers.at(exit))) break;
                 }
+                if (!body.empty()) appendRegion(entry, exit, body, {});
             }
-            Kernel kernel;
-            kernel.name = symbol + ".loop." + to_string(region.entry);
-            kernel.exit = numbers.at(exit);
-            auto bind = [&](const Coordinate &position) {
-                auto [row, column] = position;
-                auto &step = region.rows.at(row);
-                return column < 0 ? step.reads.at(-column - 1) : step.writes.at(column - 1);
-            };
-            for (auto &[name, position] : uses) {
-                if (name == region.range.array || !needed(entry, name)) continue;
-                if (!initialized(entry, name)) {
-                    reject(blocks.at(position.first), "has no dominating initialization for " + name);
-                    pure = false;
-                    break;
-                }
-                region.inputs.push_back(bind(position));
-            }
-            if (!pure) continue;
-            for (auto &[name, position] : definitions)
-                if (name == region.range.array || needed(exit, name)) region.outputs.push_back(bind(position));
-            if (region.outputs.empty()) {
-                reject(header, "has no output used after the loop");
-                continue;
-            }
-            region.rows[kernel.exit].target = "_return";
-            kernel.functions.push_back(std::move(region));
-            kernels.push_back(std::move(kernel));
-            covered.insert(body.begin(), body.end());
         }
         return kernels;
     }
 };
 
-vector<Kernel> extractLoops(const Function &function, const string &symbol, vector<Finding> &missed) {
+vector<Kernel> extractRegions(const Function &function, const string &symbol, vector<Finding> &missed) {
     return Flow(function).extract(symbol, missed);
 }
 }

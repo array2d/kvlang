@@ -217,8 +217,7 @@ static void validateFlow(Function &function) {
     }
 }
 
-static void tailCalls(Function &function) {
-    vector<Finding> reasons;
+static void classifyRecursion(Function &function) {
     for (auto &[row, step] : function.rows) {
         if (!step.function || step.target != function.name) continue;
         auto next = row + 1;
@@ -233,14 +232,8 @@ static void tailCalls(Function &function) {
         string reason = after.function ? "still calls a function " + after.target
                                        : "still computes " + after.target.substr(1);
         if (after.target == "_return") reason = "does not return the recursive outputs directly";
-        reasons.push_back({instructionKey(function.name, row),
-                           "non-tail recursion, retain frame: row " + to_string(next) + " " + reason});
-    }
-    if (!reasons.empty()) {
-        Unsupported error("recursive results must be returned directly to reuse the frame",
-                          "/lib/" + function.name);
-        error.notes = std::move(reasons);
-        throw error;
+        function.retained.push_back(
+            {instructionKey(function.name, row), "non-tail recursion, retain frame: row " + to_string(next) + " " + reason});
     }
 }
 
@@ -322,7 +315,12 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
         }
     }
     require(!function.outputs.empty(), function.name + " has no output slots for a whole-function kernel");
-    tailCalls(function);
+    classifyRecursion(function);
+    if (!function.retained.empty()) {
+        Unsupported error("non-tail recursion requires a KVSpace frame for each call", "/lib/" + function.name);
+        error.notes = function.retained;
+        throw error;
+    }
     active.erase(function.name);
 }
 
@@ -357,7 +355,8 @@ vector<Kernel> compile(const Library &library, const string &path, Diagnostics &
     } catch (Unsupported &failure) {
         vector<Finding> missed;
         vector<Kernel> regions;
-        for (auto &region : extractLoops(root, symbol, missed)) {
+        auto &checked = kernel.functions.front();
+        for (auto &region : extractRegions(checked.retained.empty() ? root : checked, symbol, missed)) {
             active.clear();
             try {
                 lower(library, region, region.functions.front(), active);

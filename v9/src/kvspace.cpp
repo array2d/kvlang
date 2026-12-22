@@ -165,12 +165,12 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
         append(bindings, kernel.exit);
         auto bind = [&](const Operand &operand) {
             std::string_view name = operand.name;
-            if (name.starts_with("*[0,-")) name.remove_prefix(1);
+            if (name.starts_with("*[0,")) name.remove_prefix(1);
             kvspace_segment_t member{name.data(), name.size(), KVSPACE_STRING, 0};
             uint64_t length;
             if (kvspaceKeyEncode(&member, 1, nullptr, KVSPACE_KEY_SEGMENTS, nullptr, 0, &length) ||
                 length > UINT16_MAX || operand.type.size() > UINT16_MAX)
-                throw runtime_error(key + ": invalid loop slot " + operand.name);
+                throw runtime_error(key + ": invalid region slot " + operand.name);
             append(bindings, uint16_t(length));
             append(bindings, uint16_t(operand.type.size()));
             auto start = bindings.size();

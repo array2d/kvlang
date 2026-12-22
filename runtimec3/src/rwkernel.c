@@ -84,8 +84,8 @@ static int bind_sources(void *space, RWKernel *kernel, const uint8_t *record, si
     const char *symbol = strrchr(name, '/');
     symbol = symbol ? symbol + 1 : name;
     size_t package_length = symbol - name;
-    const char *loop = strstr(symbol, ".loop.");
-    size_t owner_length = loop ? (size_t)(loop - name) : strlen(name);
+    const char *region = strstr(symbol, ".region.");
+    size_t owner_length = region ? (size_t)(region - name) : strlen(name);
     while (record < end) {
         if ((size_t)(end - record) <= sizeof(int64_t))
             return -ENOEXEC;
