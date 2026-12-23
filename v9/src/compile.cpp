@@ -285,7 +285,6 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
     }
     for (auto &[row, step] : function.rows) {
         try {
-            require(!step.variadic, "expected fixed instruction");
             for (size_t index = 0; index < step.reads.size(); ++index) {
                 auto &input = step.reads[index];
                 if (kernel.exit && step.target == "compactarray/_at" && index == 0) {
@@ -393,6 +392,8 @@ vector<Kernel> compile(const Library &library, const string &path, Diagnostics &
         vector<Finding> missed;
         vector<Kernel> regions;
         auto &checked = kernel.functions.front();
+        if (!root.loopCandidate && checked.retained.empty()) throw;
+        library.verifyPositions(root);
         for (auto &region : extractRegions(checked.retained.empty() ? root : checked, symbol, missed)) {
             active.clear();
             try {
@@ -413,6 +414,7 @@ vector<Kernel> compile(const Library &library, const string &path, Diagnostics &
                 diagnostics.report("remark", "-Rpass-missed=fusion", item.location, item.message);
         return regions;
     }
+    if (!kernel.functions.front().tail.empty()) library.verifyPositions(root);
     vector<Kernel> result;
     result.push_back(std::move(kernel));
     return result;

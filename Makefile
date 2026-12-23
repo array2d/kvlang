@@ -33,7 +33,7 @@ test: all
 	python3 tutorial/test.py --no-build --kvspace=shm:///tmp/kvlang-test.shm
 
 .PHONY: v9
-v9: kvlang-xvalue
+v9: layout
 	cmake -S v9 -B build/v9 -DCMAKE_BUILD_TYPE=Release \
 	  -DKVSPACE_INCLUDE_DIRECTORY="$(KVSPACE_INCLUDE_DIRECTORY)"
 	cmake --build build/v9 --target v9 -j

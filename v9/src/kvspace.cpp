@@ -62,53 +62,61 @@ int64_t Library::ctime(const string &name) const {
     return number<int64_t>(text("/lib/" + name + "/‥ctime", "int64"));
 }
 
+using SourceVisitor = void (*)(void *, uint32_t, int32_t, const char *, size_t, const char *, size_t, uint64_t);
+extern "C" int kvlangLayoutVisitSource(const char *, const char *, size_t, void *, SourceVisitor, char *, uint32_t);
+
+static void collectSource(void *context, uint32_t row, int32_t column, const char *name, size_t length,
+                          const char *kind, size_t size, uint64_t bits) {
+    auto &function = *static_cast<Function *>(context);
+    if (!row) {
+        auto &parameters = column < 0 ? function.inputs : function.outputs;
+        parameters.push_back({"*[0," + to_string(column) + "]", string(kind, size)});
+        return;
+    }
+    auto &step = function.rows[row];
+    if (!column) {
+        step.function = bits;
+        step.target.assign(name, length);
+        return;
+    }
+    auto &operands = column < 0 ? step.reads : step.writes;
+    operands.push_back({string(name, length), string(kind, size), bits});
+}
+
 Function Library::function(const string &name) const {
     Function result;
     result.name = name;
     result.ctime = ctime(name);
     string base = "/lib/" + name;
-    kvspace_anchor_t instructions;
-    auto directory = name + "/.text/";
-    if (int status = kvspaceAnchorOf(space, directory.data(), directory.size(), &library, KVSPACE_TEXT_STRICT, &instructions))
-        throw runtime_error(base + "/.text/: KVSpace anchor " + to_string(status));
-    auto [kind, signature] = read(instructions, "[0,0]");
-    if (kind != "rwfunc") throw runtime_error(base + "/.text/[0,0]: expected rwfunc");
-    if (signature.size() != 5 || signature[4]) throw Unsupported(base + ": expected fixed rwfunc");
-    auto parameter = [&](int column) {
-        string slot = "[0," + to_string(column) + "]";
-        return Operand{"*" + slot, text(base + "/.param/" + slot, "def langtype")};
+    string key = base + "/.src";
+    if (!find(key)) throw Unsupported("no rwfunc source declaration", key);
+    const auto &source = definition(key);
+    if (source.first != "[]char/utf8") throw Failure("expected []char/utf8", "invalid-source", key);
+    char error[1024] = {};
+    int candidate = kvlangLayoutVisitSource(name.c_str(), source.second.data(), source.second.size(),
+                                             &result, collectSource, error, sizeof error);
+    if (candidate < 0) throw Failure(error, "invalid-source", key);
+    result.loopCandidate = candidate;
+    auto signature = text(base + "/.text/[0,0]", "rwfunc");
+    if (signature.size() != 5 || number<uint16_t>(signature) != result.inputs.size() ||
+        number<uint16_t>(signature, 2) != result.outputs.size())
+        throw Failure("signature differs from " + key, "layout-mismatch", base + "/.text/[0,0]");
+    if (signature[4]) throw Unsupported("variadic rwfunc requires runtime dispatch", key);
+    auto verify = [&](const Operand &parameter) {
+        auto path = base + "/.param/" + parameter.name.substr(1);
+        auto type = text(path, "def langtype");
+        if (type.ends_with(" inplace")) throw Unsupported("inplace parameter requires a key binding", path);
+        if (type != parameter.type) throw Failure("parameter differs from " + key, "layout-mismatch", path);
     };
-    for (int i = 1; i <= number<uint16_t>(signature); ++i) result.inputs.push_back(parameter(-i));
-    for (int i = 1; i <= number<uint16_t>(signature, 2); ++i) result.outputs.push_back(parameter(i));
+    for (auto &parameter : result.inputs) verify(parameter);
+    for (auto &parameter : result.outputs) verify(parameter);
+    std::set<uint32_t> reachable;
     vector<uint32_t> pending{1};
     while (!pending.empty()) {
         uint32_t row = pending.back();
         pending.pop_back();
-        if (result.rows.contains(row)) continue;
-        string prefix = "[" + to_string(row) + ",";
-        auto [kind, body] = read(instructions, prefix + "0]");
-        if ((kind != "rwfunc" && kind != "rwkernel") || body.size() < 5)
-            throw runtime_error(base + "/.text/" + prefix + "0]: invalid instruction");
-        auto &step = result.rows[row];
-        step.function = kind == "rwfunc";
-        step.variadic = body[4];
-        step.target = body.substr(5);
-        auto operand = [&](int column) -> Operand {
-            auto [type, data] = read(instructions, prefix + to_string(column) + "]");
-            if (type == "rwkernel" && data.starts_with(string(5, 0))) {
-                auto separator = data.find('\0', 5);
-                return {data.substr(5, separator - 5),
-                        separator == string::npos ? "" : data.substr(separator + 1)};
-            }
-            if (type == "bool" && data.size() == 1 && uint8_t(data[0]) <= 1)
-                return {"", type, uint8_t(data[0])};
-            if ((type == "int64" || type == "float64") && data.size() == 8)
-                return {"", type, number<uint64_t>(data)};
-            if (scalar(type)) throw runtime_error(base + "/.text/" + prefix + to_string(column) + "]: malformed scalar");
-            return {"", type};
-        };
-        for (int i = 1; i <= number<uint16_t>(body); ++i) step.reads.push_back(operand(-i));
-        for (int i = 1; i <= number<uint16_t>(body, 2); ++i) step.writes.push_back(operand(i));
+        if (!reachable.insert(row).second) continue;
+        auto &step = result.rows.at(row);
         auto jump = [&](size_t index) {
             auto &target = step.reads.at(index);
             if (!target.name.empty() || target.type != "int64" || !target.bits || target.bits > INT32_MAX)
@@ -123,7 +131,51 @@ Function Library::function(const string &name) const {
             step.successors = {row + 1};
         pending.insert(pending.end(), step.successors.begin(), step.successors.end());
     }
+    std::erase_if(result.rows, [&](const auto &item) { return !reachable.contains(item.first); });
     return result;
+}
+
+void Library::verifyPositions(const Function &function) const {
+    auto &name = function.name;
+    string base = "/lib/" + name;
+    kvspace_anchor_t instructions;
+    auto directory = name + "/.text/";
+    if (int status = kvspaceAnchorOf(space, directory.data(), directory.size(), &library, KVSPACE_TEXT_STRICT, &instructions))
+        throw runtime_error(base + "/.text/: KVSpace anchor " + to_string(status));
+    auto mismatch = [&](uint32_t row, int column) {
+        return Failure("interpreter binding differs from " + base + "/.src", "layout-mismatch",
+                       instructionKey(name, row, column));
+    };
+    for (auto &[row, step] : function.rows) {
+        string prefix = "[" + to_string(row) + ",";
+        auto [kind, body] = read(instructions, prefix + "0]");
+        if (kind != (step.function ? "rwfunc" : "rwkernel") || body.size() < 5 || body[4] ||
+            body.substr(5) != step.target || number<uint16_t>(body) != step.reads.size() ||
+            number<uint16_t>(body, 2) != step.writes.size())
+            throw mismatch(row, 0);
+        auto operand = [&](int column) -> Operand {
+            auto [type, data] = read(instructions, prefix + to_string(column) + "]");
+            if (type == "rwkernel" && data.starts_with(string(5, 0))) {
+                auto separator = data.find('\0', 5);
+                return {data.substr(5, separator - 5),
+                        separator == string::npos ? "" : data.substr(separator + 1)};
+            }
+            if (type == "bool" && data.size() == 1 && uint8_t(data[0]) <= 1)
+                return {"", type, uint8_t(data[0])};
+            if ((type == "int64" || type == "float64") && data.size() == 8)
+                return {"", type, number<uint64_t>(data)};
+            if (scalar(type)) throw runtime_error(base + "/.text/" + prefix + to_string(column) + "]: malformed scalar");
+            return {"", type};
+        };
+        auto check = [&](int side, const vector<Operand> &operands) {
+            for (int index = 0; index < int(operands.size()); ++index) {
+                int column = side * (index + 1);
+                if (operand(column) != operands[index]) throw mismatch(row, column);
+            }
+        };
+        check(-1, step.reads);
+        check(1, step.writes);
+    }
 }
 
 template <class T> static void append(Bytes &bytes, T value) {

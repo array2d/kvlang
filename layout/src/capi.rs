@@ -55,6 +55,45 @@ fn finish(
 }
 
 #[no_mangle]
+pub extern "C" fn kvlangLayoutVisitSource(
+    name: *const c_char,
+    source: *const u8,
+    length: usize,
+    context: *mut std::ffi::c_void,
+    emit: extern "C" fn(*mut std::ffi::c_void, u32, i32, *const u8, usize, *const u8, usize, u64),
+    error: *mut c_char,
+    capacity: u32,
+) -> i32 {
+    use crate::code::Cell;
+    let result = catch_unwind(|| {
+        let bytes = unsafe { std::slice::from_raw_parts(source, length) };
+        let text = std::str::from_utf8(bytes).map_err(|message| message.to_string())?;
+        crate::code::visit_source(cstr(name), text, |row, column, cell| {
+            let (name, kind, bits) = match cell {
+                Cell::Call(function, name, _, _) => (name, "", u64::from(function)),
+                Cell::Slot(name, kind) => (name, kind, 0),
+                Cell::Characters(_, _, kind) => ("", kind, 0),
+                Cell::Literal(kind, bytes) => {
+                    let bits = match bytes {
+                        [value] => *value as u64,
+                        bytes if bytes.len() == 8 => u64::from_le_bytes(bytes.try_into().unwrap()),
+                        _ => 0,
+                    };
+                    ("", kind, bits)
+                }
+            };
+            emit(context, row, column, name.as_ptr(), name.len(), kind.as_ptr(), kind.len(), bits);
+            Ok(())
+        })
+    });
+    match result {
+        Ok(Ok(loop_candidate)) => i32::from(loop_candidate),
+        Ok(Err(message)) => finish(Ok(Err(message)), std::ptr::null_mut(), 0, error, capacity),
+        Err(panic) => finish(Err(panic), std::ptr::null_mut(), 0, error, capacity),
+    }
+}
+
+#[no_mangle]
 pub extern "C" fn kvlangLayoutFile(
     path: *const c_char,
     dsn: *const c_char,

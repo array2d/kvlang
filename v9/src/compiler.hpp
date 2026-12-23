@@ -24,12 +24,12 @@ struct Operand {
     string name;
     string type;
     uint64_t bits = 0;
+    bool operator==(const Operand &) const = default;
 };
 
 struct Instruction {
     string target;
     bool function = false;
-    bool variadic = false;
     string implementation;
     vector<uint32_t> dimensions;
     vector<Operand> reads, writes;
@@ -50,6 +50,7 @@ struct Function {
     string name;
     int64_t ctime;
     uint32_t entry = 1;
+    bool loopCandidate = false;
     vector<Operand> inputs, outputs;
     std::map<uint32_t, Instruction> rows;
     std::set<uint32_t> tail;
@@ -95,6 +96,7 @@ class Library {
     string text(const string &key, const string &expected = "[]char/utf8") const;
     int64_t ctime(const string &name) const;
     Function function(const string &name) const;
+    void verifyPositions(const Function &function) const;
     void publish(const Kernel &kernel, const MachineCode &code) const;
 };
 

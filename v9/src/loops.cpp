@@ -25,7 +25,7 @@ class Flow {
     const Instruction &instruction(Block *block) const { return function.rows.at(numbers.at(block)); }
 
     static bool loopInstruction(const Instruction &step) {
-        if (step.function || step.variadic ||
+        if (step.function ||
             (!primitive(step.target) && step.target != "compactarray/_at" &&
              step.target != "compactarray/_set") ||
             step.target == "_return")
@@ -301,7 +301,6 @@ class Flow {
                     reject(block, !dominance.dominates(header, block)
                                       ? "can also be reached outside this loop"
                                   : step.function ? "is a rwfunc call. Loop extraction cannot inline calls"
-                                  : step.variadic ? "has a variable argument count"
                                   : !primitive(step.target) && !step.target.starts_with("compactarray/")
                                       ? "requires runtime dispatch in extracted loops"
                                       : "uses an unsupported operand type or nonlocal slot");
