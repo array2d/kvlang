@@ -29,15 +29,14 @@ pub fn compile(kv: &mut Kv, src: &str) -> Result<Vec<String>, String> {
     for decl in &file.rwkernel_decls {
         write_rwkernel_decl(kv, decl)?;
     }
-    for a in &checked.funcs {
-        write_func(kv, a, &checked.structs)?;
+    let lines: Vec<usize> = std::iter::once(0).chain(src.match_indices('\n').map(|(index, _)| index + 1)).collect();
+    let offset = |position: Pos| lines[position.line as usize - 1] + position.col as usize - 1;
+    for a in checked.funcs.iter().chain(&checked.top_init) {
+        let source = a.func.declaration.map(|(start, end)| &src[offset(start)..=offset(end)]);
+        write_func(kv, a, &checked.structs, source)?;
         if a.is_init {
             inits.push(init_fn_name(&a.pkg));
         }
-    }
-    if let Some(a) = &checked.top_init {
-        write_func(kv, a, &checked.structs)?;
-        inits.push(init_fn_name(""));
     }
     Ok(inits)
 }
@@ -1210,10 +1209,11 @@ fn next_ctime(kv: &mut Kv, key: &str) -> Result<i64, String> {
     Ok(next.max(now))
 }
 
-pub fn write_func(
+fn write_func(
     kv: &mut Kv,
     a: &AnalyzedFunc,
     structs: &lower::StructTable,
+    source: Option<&str>,
 ) -> Result<(), String> {
     let pkg = a.pkg.as_str();
     let fn_ = &a.func;
@@ -1276,13 +1276,10 @@ pub fn write_func(
     }
     kvkind::new_rwfunc_anchor(kv, &format!("{text_dir}[0,0]"), nr, nw, fn_.sig.dynamic())
         .map_err(werr)?;
-    ffi::new_char_byte(
-        kv,
-        &keytree::lib_source(&func_dir),
-        fn_.full_text().as_bytes(),
-        "[]char/utf8",
-    )
-    .map_err(werr)?;
+    if let Some(source) = source {
+        ffi::new_char_byte(kv, &keytree::lib_source(&func_dir), source.as_bytes(), "[]char/utf8")
+            .map_err(werr)?;
+    }
     for (i, _) in fn_.sig.params.iter().enumerate() {
         kvkind::new_def_param(kv, &format!("{parameters}[0,-{}]", i + 1), &param_types[i])
             .map_err(werr)?;

@@ -188,7 +188,7 @@ impl fmt::Display for FuncSig {
 
 #[derive(Clone)]
 pub struct Func {
-    pub declaration: Option<Pos>,
+    pub declaration: Option<(Pos, Pos)>,
     pub comments: Vec<String>,
     pub sig: FuncSig,
     pub body: Vec<Stmt>,

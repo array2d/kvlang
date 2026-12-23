@@ -474,7 +474,7 @@ impl Parser {
     }
 
     fn parse_func(&mut self) -> Func {
-        let declaration = Some(self.peek().pos);
+        let start = self.peek().pos;
         let sig = self.parse_func_sig();
         self.check_param_types(&sig, SignatureSite::Rwfunc);
         self.check_variadic(&sig);
@@ -496,12 +496,12 @@ impl Parser {
         self.expect(Kind::LBrace);
         let outer_flow = std::mem::take(&mut self.flow);
         let body = self.parse_body();
-        self.expect(Kind::RBrace);
+        let end = self.expect(Kind::RBrace).pos;
         self.finish_flow(outer_flow);
         self.ptr_params.clear();
         self.value_params.clear();
         Func {
-            declaration,
+            declaration: Some((start, end)),
             comments: Vec::new(),
             sig,
             body,

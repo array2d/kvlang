@@ -32,6 +32,18 @@ fn fresh_kv() -> (TempStore, Kv) {
 }
 
 #[test]
+fn source_keeps_exact_function_bytes() {
+    let (_store, mut kv) = fresh_kv();
+    let first = "rwfunc  示例() -> () {\r\n\t_println(\"汉字}\")\r\n}";
+    let second = "rwfunc next() -> () { values:[3]int64 = []\n  5 -> values[1]\n}";
+    compile(&mut kv, &format!("lib 中文 {{ {first}\n  {second}\n}}\n_println(1)\n")).unwrap();
+    assert_eq!(body(&kv.get_one("/lib/中文/示例/.src")), first.as_bytes());
+    assert_eq!(body(&kv.get_one("/lib/中文/next/.src")), second.as_bytes());
+    assert!(kv.get_one("/lib/init/.src").is_empty());
+    assert!(!kv.get_one("/lib/init/.text/[0,0]").is_empty());
+}
+
+#[test]
 fn unknown_declaration_word_cannot_consume_a_call() {
     assert!(kvlanglayout::vet("unknown _open() -> ()\n").is_err());
     assert!(kvlanglayout::vet("lib storage { unknown _open() }\n").is_err());
