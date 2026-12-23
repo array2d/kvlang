@@ -46,23 +46,29 @@ static void typed(Operand &operand, const string &expected, int column = 0) {
     }
 }
 
-static string implementation(const Library &library, Kernel &kernel, Instruction &step) {
-    string base = "/lib/" + step.target;
-    string dependency = step.target + "/.implementation/c";
-    string prefix = "/lib/" + dependency;
-    vector<string> types;
-    for (auto &input : step.reads) types.push_back(input.type);
-    for (auto &entry : kernel.implementations) {
-        if (entry.name == step.target && entry.inputs == types) {
-            step.implementation = "implementation" + to_string(&entry - kernel.implementations.data());
-            return entry.result;
-        }
+uint8_t argumentMask(const string &type) {
+    uint8_t mask = 0;
+    size_t start = 0;
+    for (;;) {
+        auto end = type.find('|', start);
+        auto member = type.substr(start, end - start);
+        auto tag = member == "[]char/utf32" ? int(RWKERNEL_STRING) : scalar(member);
+        require(tag && !(mask & tag), "invalid scalar declaration " + type);
+        mask |= tag;
+        if (end == string::npos) return mask;
+        start = end + 1;
     }
-    if (!library.find(prefix + "/‥ctime")) throw Unsupported("unsupported rwkernel " + step.target);
+}
+
+static Implementation readImplementation(const Library &library, Kernel &kernel, const string &name) {
+    string base = "/lib/" + name;
+    string dependency = name + "/.implementation/c";
+    string prefix = "/lib/" + dependency;
+    if (!library.find(prefix + "/‥ctime")) throw Unsupported("unsupported rwkernel " + name);
     auto time = library.ctime(dependency);
     auto target = library.text(prefix + "/target");
     require(target == "compute",
-            "unsupported rwkernel " + step.target + " (" + target + " execution requires the runtime)");
+            "unsupported rwkernel " + name + " (" + target + " execution requires the runtime)");
     string compiler = library.text(prefix + "/compiler");
     require(compiler == "clang", "cannot fuse C with " + compiler);
     auto source = library.text(base + ".src");
@@ -74,17 +80,38 @@ static string implementation(const Library &library, Kernel &kernel, Instruction
         source.replace(position, include.size(), header);
         break;
     }
-    auto result = library.text(base + "/[0,1]", "def langtype");
-    require(scalar(result), "unsupported scalar " + result);
-    vector<bool> unions;
-    for (size_t index = 0; index < types.size(); ++index)
-        unions.push_back(
-            library.text(base + "/[0,-" + to_string(index + 1) + "]", "def langtype").contains('|'));
-    step.implementation = "implementation" + to_string(kernel.implementations.size());
-    kernel.implementations.push_back({step.target, source, result, types, unions});
+    auto signature = library.text(base, "def rwkernel");
+    require(signature.size() == 5 && signature.substr(2) == string("\1\0\0", 3),
+            base + ": expected fixed inputs and one scalar output");
+    unsigned count = uint8_t(signature[0]) | (uint8_t(signature[1]) << 8);
+    Implementation entry{name, std::move(source), library.text(base + "/[0,1]", "def langtype"), {}, {}};
+    argumentMask(entry.result);
+    for (unsigned i = 1; i <= count; ++i) {
+        auto type = library.text(base + "/[0,-" + to_string(i) + "]", "def langtype");
+        argumentMask(type);
+        entry.unions.push_back(type.contains('|'));
+        entry.inputs.push_back(std::move(type));
+    }
     if (std::ranges::none_of(kernel.sources, [&](const auto &item) { return item.first == dependency; }))
         kernel.sources.emplace_back(dependency, time);
-    return result;
+    return entry;
+}
+
+static string implementation(const Library &library, Kernel &kernel, Instruction &step) {
+    vector<string> types;
+    for (auto &input : step.reads) types.push_back(input.type);
+    for (auto &entry : kernel.implementations) {
+        if (entry.name == step.target && entry.inputs == types) {
+            step.implementation = "implementation" + to_string(&entry - kernel.implementations.data());
+            return entry.result;
+        }
+    }
+    auto entry = readImplementation(library, kernel, step.target);
+    require(scalar(entry.result), "unsupported scalar " + entry.result);
+    entry.inputs = std::move(types);
+    step.implementation = "implementation" + to_string(kernel.implementations.size());
+    kernel.implementations.push_back(std::move(entry));
+    return kernel.implementations.back().result;
 }
 
 static void arrayAccess(const Library &library, Kernel &kernel, Instruction &step) {
@@ -329,11 +356,21 @@ vector<Kernel> compile(const Library &library, const string &path, Diagnostics &
     string name = path.substr(5);
     auto start = name.rfind('/') + 1;
     string leaf = name.substr(start);
+    bool direct = leaf.starts_with('_');
+    if (direct) leaf.erase(0, 1);
     require(
         !leaf.empty() && !name.starts_with('/') && name.find("//") == string::npos &&
             name.find('.') == string::npos && (std::isalpha(uint8_t(leaf[0])) || uint8_t(leaf[0]) >= 128) &&
             std::ranges::all_of(leaf, [](unsigned char c) { return c >= 128 || std::isalnum(c) || c == '_'; }),
-        "expected a rwfunc basename");
+        "expected a rwfunc or rwkernel name");
+    if (direct) {
+        Kernel kernel;
+        kernel.name = name;
+        kernel.implementations.push_back(readImplementation(library, kernel, name));
+        vector<Kernel> result;
+        result.push_back(std::move(kernel));
+        return result;
+    }
     string symbol = name.substr(0, start) + "_" + leaf;
     require(!primitive(symbol) && !library.find("/lib/" + symbol + ".src"),
             symbol + " already belongs to a rwkernel");

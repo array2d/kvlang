@@ -68,12 +68,14 @@ struct Kernel {
     vector<Implementation> implementations;
     vector<std::pair<string, int64_t>> sources;
     uint32_t exit = 0;
+    bool standalone() const { return functions.empty(); }
 };
 
 struct MachineCode {
     string architecture;
     Bytes bytes;
     bool canFail;
+    string math;
 };
 
 class Library {
@@ -120,6 +122,7 @@ inline string instructionKey(const string &name, uint32_t row, int column = 0) {
     return "/lib/" + name + "/.text/[" + to_string(row) + "," + to_string(column) + "]";
 }
 uint8_t scalar(const string &type);
+uint8_t argumentMask(const string &type);
 uint8_t loopInput(const string &type);
 bool primitive(const string &name);
 vector<Kernel> extractRegions(const Function &function, const string &symbol, vector<Finding> &missed);

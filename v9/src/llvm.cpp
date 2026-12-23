@@ -1,4 +1,5 @@
 #include "compiler.hpp"
+#include <rwkernel_argument.h>
 #include <cerrno>
 #include <future>
 #include <llvm/AsmParser/Parser.h>
@@ -104,48 +105,14 @@ static void checkAnchors(llvm::Function &function, const string &source, Diagnos
             source);
 }
 
-static void importSource(Module &module, const Implementation &entry, size_t index,
-                         Diagnostics &diagnostics) {
-    string leaf = entry.name.substr(entry.name.rfind('/') + 1);
-    if (!leaf.starts_with('_') ||
-        !std::ranges::all_of(leaf, [](unsigned char c) { return std::isalnum(c) || c == '_'; }))
-        throw Unsupported("expected C kernel identifier");
-    string symbol = "implementation" + to_string(index);
-    string result = entry.result == "float64" ? "double" : "uint64_t";
-    string parameters, arguments, prototype;
-    for (size_t i = 0; i < entry.inputs.size(); ++i) {
-        if (i) {
-            parameters += ",";
-            arguments += ",";
-            prototype += ",";
-        }
-        string type = entry.inputs[i] == "float64" && !entry.unions[i] ? "double" : "uint64_t";
-        string name = "value" + to_string(i);
-        parameters += type + " " + name;
-        prototype += entry.unions[i] ? "RWKernelArgument" : type;
-        arguments += entry.unions[i]
-                         ? "(RWKernelArgument){" + name + "," + to_string(scalar(entry.inputs[i])) + "}"
-                         : name;
-    }
-    string key = "/lib/" + entry.name + ".src";
-    string source = "#include <stdint.h>\n#line 1 \"" + key + "\"\n" + entry.source + "\n" + result +
-                    " rwkernel" + leaf + "(" + prototype + ");\n" + result + " " + symbol + "(" + parameters +
-                    ") {return rwkernel" + leaf + "(" + arguments + ");}\n";
-    llvm::SMDiagnostic diagnostic;
-    auto input =
-        llvm::parseAssemblyString(clangSource(source, key, diagnostics), diagnostic, module.getContext());
-    if (!input) throw runtime_error(diagnostic.getMessage().str());
-    auto wrapper = input->getFunction(symbol);
-    if (!wrapper || wrapper->isDeclaration()) throw Unsupported("missing implementation of " + entry.name);
-    checkAnchors(*wrapper, key, diagnostics);
-    llvm::StripDebugInfo(*input);
+static void checkFusion(llvm::Function &wrapper, const string &name, const string &key) {
     for (auto &instruction : llvm::instructions(wrapper)) {
         if (auto call = llvm::dyn_cast<llvm::CallBase>(&instruction)) {
             auto callee = call->getCalledFunction();
             if (!callee || !callee->isIntrinsic() || !callee->doesNotAccessMemory() ||
                 !callee->hasFnAttribute(llvm::Attribute::Speculatable))
                 throw Unsupported(
-                    "external or effectful call: " + (callee ? callee->getName().str() : entry.name), key);
+                    "external or effectful call: " + (callee ? callee->getName().str() : name), key);
         } else if (auto binary = llvm::dyn_cast<llvm::BinaryOperator>(&instruction)) {
             using Operation = llvm::Instruction;
             switch (binary->getOpcode()) {
@@ -166,21 +133,93 @@ static void importSource(Module &module, const Implementation &entry, size_t ind
                     (mask && mask->getOpcode() == Operation::And &&
                      mask->getOperand(1) == llvm::ConstantInt::get(shift->getType(), 63)))
                     break;
-                throw Unsupported("unbounded shift: " + entry.name);
+                throw Unsupported("unbounded shift: " + name);
             }
             default:
-                throw Unsupported("unsupported integer operation: " + entry.name);
+                throw Unsupported("unsupported integer operation: " + name);
             }
         } else if (auto cast = llvm::dyn_cast<llvm::CastInst>(&instruction)) {
             if (!cast->getSrcTy()->isIntegerTy() ||
                 (!(llvm::isa<llvm::BitCastInst>(cast) && cast->getDestTy()->isDoubleTy()) &&
                  !llvm::isa<llvm::SIToFPInst, llvm::ZExtInst>(cast)))
-                throw Unsupported("unsupported scalar conversion: " + entry.name, key);
+                throw Unsupported("unsupported scalar conversion: " + name, key);
         } else if (!llvm::isa<llvm::ReturnInst>(instruction)) {
             throw Unsupported(string("expected pure scalar arithmetic, found ") + instruction.getOpcodeName(),
                               key);
         }
     }
+}
+
+static string cType(const string &type) {
+    if (type.contains('|')) return "RWKernelArgument";
+    return type == "float64" ? "double" : "uint64_t";
+}
+
+static llvm::Function *importSource(Module &module, const Implementation &entry, size_t index,
+                                    Diagnostics &diagnostics, bool standalone) {
+    string leaf = entry.name.substr(entry.name.rfind('/') + 1);
+    if (!leaf.starts_with('_') ||
+        !std::ranges::all_of(leaf, [](unsigned char c) { return std::isalnum(c) || c == '_'; }))
+        throw Unsupported("expected C kernel identifier");
+    string symbol = standalone ? leaf : "implementation" + to_string(index);
+    string result = cType(entry.result);
+    string parameters, arguments, prototype;
+    bool dynamic = entry.result.contains('|') || std::ranges::any_of(entry.unions, [](bool value) { return value; });
+    for (size_t i = 0; i < entry.inputs.size(); ++i) {
+        if (i) {
+            parameters += ",";
+            arguments += ",";
+            prototype += ",";
+        }
+        string type = entry.unions[i] ? "uint64_t" : cType(entry.inputs[i]);
+        string slot = to_string(i);
+        string name = "value" + slot;
+        parameters += type + " " + name;
+        prototype += entry.unions[i] ? "RWKernelArgument" : type;
+        if (standalone) {
+            name = "reads[" + slot + "]";
+            if (type == "double") name = "((Word){.bits=" + name + "}).number";
+        }
+        if (entry.unions[i]) {
+            string tag = standalone ? "types[" + slot + "]" : to_string(scalar(entry.inputs[i]));
+            name = "(RWKernelArgument){" + name + "," + tag + "}";
+        }
+        arguments += name;
+    }
+    string key = "/lib/" + entry.name + ".src";
+    string source = "#include <stdint.h>\n#line 1 \"" + key + "\"\n" + entry.source + "\n" + result +
+                    " rwkernel" + leaf + "(" + (prototype.empty() ? "void" : prototype) + ");\n";
+    string call = "rwkernel" + leaf + "(" + arguments + ")";
+    if (!standalone) {
+        source += result + " " + symbol + "(" + parameters + ") {return " + call + ";}\n";
+    } else {
+        source += "typedef union {uint64_t bits; double number;} Word;\n";
+        if (result == "double") call = "((Word){.number=" + call + "}).bits";
+        source += "int " + symbol + "(const uint64_t *reads,uint64_t *writes,uint8_t *types,void (*math)(void)){";
+        if (dynamic) source += "if(!types)return -" + to_string(EINVAL) + ";";
+        if (entry.name == "_div" || entry.name == "_mod") {
+            if (entry.inputs != vector<string>{"int64", "int64"} || entry.result != "int64")
+                throw Unsupported("invalid integer division signature", key);
+            source += "if(!reads[1])return -" + to_string(EDOM) + ";";
+        }
+        if (result == "RWKernelArgument") {
+            source += "RWKernelArgument result=" + call + ";"
+                      "if(!(result.type & " + to_string(argumentMask(entry.result)) +
+                      ") || (result.type & (result.type-1)) || (result.type==RWKERNEL_BOOL && result.bits>1))return -" +
+                      to_string(EINVAL) + ";types[" + to_string(entry.inputs.size()) + "]=result.type;";
+            call = "result.bits";
+        }
+        source += "writes[0]=" + call + ";return 0;}\n";
+    }
+    llvm::SMDiagnostic diagnostic;
+    auto input =
+        llvm::parseAssemblyString(clangSource(source, key, diagnostics), diagnostic, module.getContext());
+    if (!input) throw runtime_error(diagnostic.getMessage().str());
+    auto wrapper = input->getFunction(symbol);
+    if (!wrapper || wrapper->isDeclaration()) throw Unsupported("missing implementation of " + entry.name);
+    checkAnchors(*wrapper, key, diagnostics);
+    llvm::StripDebugInfo(*input);
+    if (!standalone) checkFusion(*wrapper, entry.name, key);
     for (auto &function : *input)
         if (&function != wrapper && !function.isDeclaration())
             function.setLinkage(llvm::GlobalValue::InternalLinkage);
@@ -189,7 +228,9 @@ static void importSource(Module &module, const Implementation &entry, size_t ind
     input->setDataLayout(module.getDataLayout());
     input->setTargetTriple(module.getTargetTriple());
     if (llvm::Linker::linkModules(module, std::move(input))) throw runtime_error("LLVM linking failed");
-    module.getFunction(symbol)->setLinkage(llvm::GlobalValue::InternalLinkage);
+    auto linked = module.getFunction(symbol);
+    if (!standalone) linked->setLinkage(llvm::GlobalValue::InternalLinkage);
+    return linked;
 }
 
 static void reject(Builder &builder, Value *condition, Value *status) {
@@ -350,8 +391,10 @@ static llvm::Function *buildModule(Module &module, const Kernel &kernel, Diagnos
     auto word = builder.getInt64Ty();
     auto pointer = builder.getPtrTy();
     auto status = builder.getInt32Ty();
+    if (kernel.standalone())
+        return importSource(module, kernel.implementations.front(), 0, diagnostics, true);
     for (size_t i = 0; i < kernel.implementations.size(); ++i)
-        importSource(module, kernel.implementations[i], i, diagnostics);
+        importSource(module, kernel.implementations[i], i, diagnostics, false);
     for (auto &function : kernel.functions) {
         vector<llvm::Type *> types{status};
         types.insert(types.end(), function.inputs.size(), word);
@@ -435,6 +478,33 @@ static Bytes machineCode(Module &module, llvm::TargetMachine &machine, const str
     throw Unsupported("missing entry " + symbol);
 }
 
+static string bindMath(llvm::Function &entry) {
+#define MATH_ARITY(name, count) {#name, count},
+    static const std::map<string, unsigned> allowed{RWKERNEL_MATH_FUNCTIONS(MATH_ARITY)};
+#undef MATH_ARITY
+    string binding;
+    for (auto &instruction : llvm::instructions(entry)) {
+        auto call = llvm::dyn_cast<llvm::CallInst>(&instruction);
+        if (!call) continue;
+        auto callee = call->getCalledFunction();
+        if (!callee) throw Unsupported("unexpected indirect call in C kernel");
+        auto name = callee->getName();
+        if (callee->isIntrinsic()) {
+            if (!name.consume_front("llvm.") || !name.consume_back(".f64") || !allowed.contains(name.str()))
+                continue;
+        }
+        auto arity = allowed.find(name.str());
+        if (arity == allowed.end() || !callee->isDeclaration() || call->arg_size() != arity->second ||
+            !call->getType()->isDoubleTy() || callee->isVarArg() ||
+            !llvm::all_of(call->args(), [](const auto &value) { return value->getType()->isDoubleTy(); }))
+            throw Unsupported("unbound external call: " + name.str());
+        if (!binding.empty() && binding != name) throw Unsupported("multiple math bindings in C kernel");
+        binding = name.str();
+        call->setCalledOperand(entry.getArg(3));
+    }
+    return binding;
+}
+
 MachineCode generate(const Kernel &kernel, bool emit, Diagnostics &diagnostics) {
     llvm::InitializeNativeTarget();
     llvm::InitializeNativeTargetAsmPrinter();
@@ -451,6 +521,13 @@ MachineCode generate(const Kernel &kernel, bool emit, Diagnostics &diagnostics) 
     module.setDataLayout(machine->createDataLayout());
     auto entry = buildModule(module, kernel, diagnostics);
     optimize(module, *machine);
+    string math;
+    if (kernel.standalone()) {
+        math = bindMath(*entry);
+        for (auto &function : llvm::make_early_inc_range(module))
+            if (function.isDeclaration() && function.use_empty()) function.eraseFromParent();
+        if (llvm::verifyModule(module, &llvm::errs())) throw runtime_error("invalid C kernel");
+    }
     for (auto &function : module)
         if (&function != entry && !function.isIntrinsic())
             throw Unsupported(kernel.name + ": LLVM did not fully inline " + function.getName().str());
@@ -466,6 +543,6 @@ MachineCode generate(const Kernel &kernel, bool emit, Diagnostics &diagnostics) 
         return {};
     }
     return {triple.isAArch64() ? "aarch64" : triple.getArchName().str(),
-            machineCode(module, *machine, entry->getName().str()), canFail};
+            machineCode(module, *machine, entry->getName().str()), canFail, math};
 }
 }

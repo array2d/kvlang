@@ -2,6 +2,12 @@
 
 #include <stdint.h>
 
+#define RWKERNEL_MATH_FUNCTIONS(apply) \
+    apply(acos, 1) apply(asin, 1) apply(atan, 1) apply(atan2, 2) apply(ceil, 1) \
+    apply(cos, 1) apply(cosh, 1) apply(exp, 1) apply(floor, 1) apply(hypot, 2) \
+    apply(log, 1) apply(log10, 1) apply(log2, 1) apply(pow, 2) apply(round, 1) \
+    apply(sin, 1) apply(sinh, 1) apply(tan, 1) apply(tanh, 1) apply(trunc, 1)
+
 enum { RWKERNEL_INT64 = 1, RWKERNEL_BOOL = 2, RWKERNEL_FLOAT64 = 4, RWKERNEL_STRING = 8, RWKERNEL_READ_ARRAY = 16, RWKERNEL_INPLACE_ARRAY = 32 };
 
 typedef struct {

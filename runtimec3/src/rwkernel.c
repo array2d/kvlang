@@ -3,6 +3,8 @@
 #include "rwkernel_argument.h"
 
 #include <errno.h>
+#include <math.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -15,7 +17,10 @@ typedef union { uint64_t bits; double number; } Scalar;
 
 typedef int (*Entry)(const uint64_t *, uint64_t *);
 
-enum { ARCHITECTURE = 3, SIGNATURE = 4, SOURCE_CTIMES = 5 };
+typedef void (*MathFunction)(void);
+typedef int (*ComputeEntry)(const uint64_t *, uint64_t *, uint8_t *, MathFunction);
+
+enum { ARCHITECTURE = 3, SIGNATURE = 4, SOURCE_CTIMES = 5, C_IMPLEMENTATION = 8 };
 
 typedef struct Source {
     struct Source *next;
@@ -25,10 +30,13 @@ typedef struct Source {
 
 typedef struct RWKernel {
     const char *name;
+    bool standalone;
     uint16_t read_count;
     uint16_t write_count;
     uint8_t can_fail;
     Entry entry;
+    ComputeEntry compute;
+    MathFunction math;
     const uint8_t *signature;
     RWKernelArgument (*dispatch)(const uint64_t *, const uint8_t *);
     struct RWKernel *next;
@@ -94,9 +102,18 @@ static int bind_sources(void *space, RWKernel *kernel, const uint8_t *record, si
         if (!terminator || terminator == function)
             return -ENOEXEC;
         size_t size = terminator - function;
-        if (!kernel->sources && (size + 1 != owner_length || memcmp(function, name, package_length) ||
-                                 memcmp(function + package_length, symbol + 1, size - package_length)))
-            return -ENOEXEC;
+        if (!kernel->sources) {
+            const char suffix[] = "/.implementation/c";
+            if (size == owner_length + sizeof suffix - 1 && !memcmp(function, name, owner_length) &&
+                !memcmp(function + owner_length, suffix, sizeof suffix - 1)) {
+                kernel->standalone = true;
+                if (region || terminator + 1 != end || kernel->write_count != 1)
+                    return -ENOEXEC;
+            } else if (size + 1 != owner_length || memcmp(function, name, package_length) ||
+                       memcmp(function + package_length, symbol + 1, size - package_length)) {
+                return -ENOEXEC;
+            }
+        }
         char directory[size + 1];
         memcpy(directory, function, size);
         directory[size] = '/';
@@ -158,10 +175,34 @@ static int place_code(KVLangRuntime *runtime, RWKernel *kernel, const uint8_t *c
         return status;
     }
     page->used += (length + 15) & ~(size_t)15;
-    kernel->entry = (Entry)entry;
+    if (kernel->standalone)
+        kernel->compute = (ComputeEntry)entry;
+    else
+        kernel->entry = (Entry)entry;
     kernel->next = page->kernels;
     page->kernels = kernel;
     return 0;
+}
+
+static int bind_compute(RWKernel *kernel, const uint8_t *wire, uint64_t total) {
+    const uint8_t *binding;
+    uint16_t length;
+    if (kvspaceXvalueGetAttr(wire, total, C_IMPLEMENTATION, &binding, &length))
+        return -ENOEXEC;
+    if (length == 1 && *binding == 'c')
+        return 0;
+#define MATH_BINDING(name, count) { "c:" #name, (MathFunction)name },
+    static const struct { const char *name; MathFunction function; } bindings[] = {
+        RWKERNEL_MATH_FUNCTIONS(MATH_BINDING)
+    };
+#undef MATH_BINDING
+    for (size_t i = 0; i < sizeof bindings / sizeof bindings[0]; ++i) {
+        if (strlen(bindings[i].name) == length && !memcmp(binding, bindings[i].name, length)) {
+            kernel->math = bindings[i].function;
+            return 0;
+        }
+    }
+    return -ENOEXEC;
 }
 
 static int load_code(KVLangRuntime *runtime, const char *name, const RWKernel **result) {
@@ -217,6 +258,8 @@ static int load_code(KVLangRuntime *runtime, const char *name, const RWKernel **
     status = bind_sources(runtime->kvspace, kernel, sources, sources_length);
     if (!status)
         status = check_ctimes(runtime->kvspace, kernel->sources);
+    if (!status && kernel->standalone)
+        status = bind_compute(kernel, wire, total);
     if (!status)
         status = place_code(runtime, kernel, wire + KVSPACE_XVALUE_HEAD_LEN, code_length);
     if (status) {
@@ -229,14 +272,6 @@ static int load_code(KVLangRuntime *runtime, const char *name, const RWKernel **
 }
 
 static int bind_kernel(KVLangRuntime *runtime, const char *name, const RWKernel **result) {
-    for (size_t index = 0; index < sizeof builtins / sizeof builtins[0]; ++index) {
-        if (!strcmp(builtins[index].name, name)) {
-            if (!result)
-                return -EEXIST;
-            *result = &builtins[index];
-            return 0;
-        }
-    }
     for (RWKernelPage **page = &runtime->pages; *page; page = &(*page)->next) {
         RWKernel **link = &(*page)->kernels;
         while (*link && strcmp((*link)->name, name))
@@ -259,7 +294,16 @@ static int bind_kernel(KVLangRuntime *runtime, const char *name, const RWKernel 
             return status;
         break;
     }
-    return load_code(runtime, name, result);
+    int status = load_code(runtime, name, result);
+    if (status != -ENOENT || !result)
+        return status;
+    for (size_t index = 0; index < sizeof builtins / sizeof builtins[0]; ++index) {
+        if (!strcmp(builtins[index].name, name)) {
+            *result = &builtins[index];
+            return 0;
+        }
+    }
+    return status;
 }
 
 static int acquire(KVLangRuntime *runtime) {
@@ -347,15 +391,24 @@ static int launch(KVLangRuntime *runtime, const char *name,
     uint64_t *results = rows > 1 && kernel->can_fail ? malloc(size) : writes;
     if (!results)
         return release(runtime, -ENOMEM);
-    for (size_t row = 0; row < rows && !status; ++row)
-        status = entry(input + row * read_count, results + row * write_count);
+    for (size_t row = 0; row < rows && !status; ++row) {
+        const uint64_t *arguments = input + row * read_count;
+        uint64_t *output = results + row * write_count;
+        status = kernel->compute ? kernel->compute(arguments, output, types, kernel->math)
+                                 : entry(arguments, output);
+    }
     if (results != writes) {
         if (!status)
             memcpy(writes, results, size);
         free(results);
     }
-    if (types && !status)
-        memcpy(types + read_count, kernel->signature + read_count, write_count);
+    if (types && !status) {
+        for (size_t i = read_count; i < (size_t)read_count + write_count; ++i) {
+            uint8_t type = kernel->signature[i];
+            if (!(type & (type - 1)))
+                types[i] = type;
+        }
+    }
     return release(runtime, status);
 }
 

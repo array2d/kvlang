@@ -124,12 +124,15 @@ static void run(vector<string> arguments, Diagnostics &diagnostics) {
     if (kernels.size() != 1 && action == "llvm")
         throw Unsupported("multiple regions. Select one with --region=<entry-row>");
     if (action == "cuda") {
+        if (kernels.front().standalone()) throw Unsupported("C kernels require the CPU backend");
         std::cout << cuda(kernels.front());
         return;
     }
     vector<MachineCode> results;
     for (auto &kernel : kernels) {
         results.push_back(generate(kernel, action == "llvm", diagnostics));
+        if (diagnostics.passed && kernel.standalone())
+            diagnostics.report("remark", "-Rpass=fusion", arguments[2] + ".src", "compiled C kernel " + kernel.name);
         if (diagnostics.passed) {
             for (auto &function : kernel.functions)
                 diagnostics.report("remark", "-Rpass=fusion", instructionKey(function.name, function.entry),
@@ -145,6 +148,12 @@ static void run(vector<string> arguments, Diagnostics &diagnostics) {
         if (action == "compile") {
             library.publish(kernel, results[i]);
             std::cout << "/rwkernel/llvm/" << kernel.name << "\n";
+            continue;
+        }
+        if (kernel.standalone()) {
+            auto &entry = kernel.implementations.front();
+            std::cout << arguments[2] << " -> " << kernel.name << " (C, reads=" << entry.inputs.size()
+                      << ", writes=1)\n";
             continue;
         }
         auto &entry = kernel.functions.front();

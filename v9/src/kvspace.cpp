@@ -132,7 +132,6 @@ template <class T> static void append(Bytes &bytes, T value) {
 }
 
 void Library::publish(const Kernel &kernel, const MachineCode &code) const {
-    auto &entry = kernel.functions.front();
     string key = "/rwkernel/llvm/" + kernel.name;
     Bytes attributes;
     auto attribute = [&](uint8_t tag, const auto &bytes) {
@@ -146,12 +145,23 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
     attribute(1, "[" + to_string(code.bytes.size()) + "]uint8");
     attribute(3, code.architecture);
     Bytes signature, sources, tail, bindings;
-    append(signature, uint16_t(entry.inputs.size()));
-    append(signature, uint16_t(entry.outputs.size()));
-    signature.push_back(code.canFail);
-    for (const auto &input : entry.inputs) signature.push_back(loopInput(input.type));
-    for (const auto &output : entry.outputs)
-        signature.push_back(output.name == entry.range.array ? RWKERNEL_INPLACE_ARRAY : scalar(output.type));
+    if (kernel.standalone()) {
+        auto &entry = kernel.implementations.front();
+        append(signature, uint16_t(entry.inputs.size()));
+        append(signature, uint16_t(1));
+        signature.push_back(code.canFail);
+        for (auto &input : entry.inputs) signature.push_back(argumentMask(input));
+        signature.push_back(argumentMask(entry.result));
+    } else {
+        auto &entry = kernel.functions.front();
+        append(signature, uint16_t(entry.inputs.size()));
+        append(signature, uint16_t(entry.outputs.size()));
+        signature.push_back(code.canFail);
+        for (const auto &input : entry.inputs) signature.push_back(loopInput(input.type));
+        for (const auto &output : entry.outputs)
+            signature.push_back(output.name == entry.range.array ? RWKERNEL_INPLACE_ARRAY : scalar(output.type));
+        for (auto row : entry.tail) append(tail, row);
+    }
     attribute(4, signature);
     for (auto &[source, time] : kernel.sources) {
         append(sources, time);
@@ -159,9 +169,9 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
         sources.push_back(0);
     }
     attribute(5, sources);
-    for (auto row : entry.tail) append(tail, row);
     attribute(6, tail);
     if (kernel.exit) {
+        auto &entry = kernel.functions.front();
         append(bindings, kernel.exit);
         auto bind = [&](const Operand &operand) {
             std::string_view name = operand.name;
@@ -183,6 +193,7 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
         for (auto &output : entry.outputs) bind(output);
         attribute(7, bindings);
     }
+    if (kernel.standalone()) attribute(8, code.math.empty() ? string("c") : "c:" + code.math);
     for (auto &[source, time] : kernel.sources) {
         auto [type, bytes] = read(library, source + "/‥ctime");
         if (type != "int64" || bytes.size() != sizeof time || number<int64_t>(bytes) != time)
