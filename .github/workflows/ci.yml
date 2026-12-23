@@ -319,6 +319,21 @@ jobs:
               KVLangRuntime runtime = {.kvspace = kvspaceConnect(argv[1])};
               assert(runtime.kvspace);
               kvspace_anchor_t directory;
+              if (argc == 3 && !strcmp(argv[2], "source")) {
+                  const char *keys[] = {"/lib/increment_counters/.text/[1,0]", "/lib/prime_sieve/.text/[6,0]", "/lib/test/.src"};
+                  for (size_t index = 0; index < sizeof keys / sizeof keys[0]; ++index)
+                      assert(kvspaceFree(runtime.kvspace, keys[index], strlen(keys[index]), NULL, KVSPACE_TEXT_STRICT) == 0);
+                  kvspaceClose(runtime.kvspace);
+                  return 0;
+              }
+              if (argc == 3 && !strcmp(argv[2], "source-result")) {
+                  uint64_t input = 100, output;
+                  assert(launchrwkernel(&runtime, "_iops", &input, 1, &output, 1) == 0 && output == 100);
+                  assert(loadrwkernel(&runtime, "/rwkernel/llvm/_prime_sieve.region.6") == -ENOENT);
+                  assert(unloadrwkernels(&runtime) == 0);
+                  kvspaceClose(runtime.kvspace);
+                  return 0;
+              }
               int unpublished = argc == 3 && !strcmp(argv[2], "unpublished");
               if (unpublished)
                   assert(kvspaceAnchorOf(runtime.kvspace, "/rwkernel/llvm/", 15, NULL, KVSPACE_TEXT_LITERAL, &directory) == -ENOENT);
@@ -556,6 +571,19 @@ jobs:
               kvspaceClose(runtime.kvspace);
           }
           SOURCE
+          source_store="shm://$RUNNER_TEMP/source"
+          bin/kvlanglayout rwkernel "$source_store" clang "${kernels[@]}"
+          for name in iops prime_sieve; do
+            sed 's/__SCALE__/100/g' "benchmark/cases/$name/$name.kv" | bin/kvlanglayout /dev/stdin "$source_store"
+          done
+          bin/v9 check "$source_store" /lib/prime_sieve | grep -F 'region entry=6 exit=15'
+          "$RUNNER_TEMP/launchrwkernel" "$source_store" source
+          bin/v9 compile "$source_store" /lib/iops
+          if reason=$(bin/v9 compile "$source_store" /lib/prime_sieve 2>&1); then exit 1; fi
+          grep -F 'layout-mismatch' <<<"$reason"
+          if reason=$(bin/v9 check "$source_store" /lib/test 2>&1); then exit 1; fi
+          grep -F 'no rwfunc source declaration' <<<"$reason"
+          "$RUNNER_TEMP/launchrwkernel" "$source_store" source-result
           loops="shm://$RUNNER_TEMP/loops"
           bin/kvlanglayout rwkernel "$loops" clang "${kernels[@]}"
           sed 's/__SCALE__/100/g' benchmark/cases/prime_sieve/prime_sieve.kv | bin/kvlanglayout /dev/stdin "$loops"
