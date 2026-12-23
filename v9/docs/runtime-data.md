@@ -1,6 +1,6 @@
 # 从 rwfunc 到 CPU rwkernel
 
-`layout` 把源码写入 KVSpace。runtimec3 解释 `/lib` 中的 rwfunc，v9 用 LLVM C++ 接口把同一份数据编译为本机指令。两者都从 `.text` 和 `.param` 读取定义。v9 记录入口、所有展开函数和参与融合的实现各自的 `‥ctime`。`/lib/foo/.src` 可回看 rwfunc 的定义。C 实现使用完整内核名加后缀，如 `/lib/math/_sqrt.src`。
+`layout` 把源码写入 KVSpace。runtimec3 解释 `/lib` 中的 rwfunc，v9 用 LLVM C++ 接口把同一份数据编译为本机指令。当前两者都从 `.text` 和 `.param` 读取 rwfunc 定义。KVLang 层的 rwkernel 输入和输出都是 KVSpace 键。同一键同时读写时只声明一次 `inplace` 写参。执行期间，运行时把键绑定到值或地址。v9 记录入口、所有展开函数和参与融合的实现各自的 `‥ctime`。`/lib/foo/.src` 可回看 rwfunc 的定义。C 实现使用完整内核名加后缀，如 `/lib/math/_sqrt.src`。
 
 ## 函数与调用点
 
@@ -81,9 +81,15 @@ v9 的程序输入和编译产物都在 KVSpace 中。C 源码键由完整名称
 
 使用 `#include "rwkernel_argument.h"` 的 C 实现由登记命令同时读取同目录头文件，并存入 `/lib/{名称}/.implementation/c/rwkernel_argument.h`。修改源码、所用头文件或编译器后重新登记会更新对应语言的变更时间。相同内容重复登记保持原值。GCC、Rust 和 CUDA 当前只验证登记。根目录中的 C 标量实现静态编入 runtimec3。修改这些文件后需要重建解释器、重新登记和编译相关产物。
 
-优先使用 v9 的基础运算语义。其余内核尝试从 KVSpace 提取可信、自包含的 C 源码，支持定长输入和一个具体类型的输出。输入可以逐个声明 `int64`、`float64`、`bool` 或它们的联合。v9 按调用点的实际类型组合分别生成 C 入口，给联合实参附上常量类型标签，由 Clang 内联函数体并消除已知分支。无法确定输出类型的普通 C 实现暂不融合。Clang 通过管道读入源码并返回 LLVM 中间表示。v9 只接收单函数的受限标量计算以及 LLVM 标记为可推测执行且不访问内存的内建调用。拒绝外部函数、访存和未识别的操作。编译时使用 `-fno-math-errno`，数学接口只观察返回值。
+融合进 rwfunc 时，优先使用 v9 的基础运算语义。其余内核尝试从 KVSpace 提取可信、自包含的 C 源码，支持定长输入和一个具体类型的输出。输入可以逐个声明 `int64`、`float64`、`bool` 或它们的联合。v9 按调用点的实际类型组合分别生成 C 入口，给联合实参附上常量类型标签，由 Clang 内联函数体并消除已知分支。无法确定输出类型的普通 C 实现暂不融合。Clang 通过管道读入源码并返回 LLVM 中间表示。v9 只接收单函数的受限标量计算以及 LLVM 标记为可推测执行且不访问内存的内建调用。拒绝外部函数、访存和未识别的操作。编译时使用 `-fno-math-errno`，数学接口只观察返回值。
 
-高级数学函数没有 v9 专用指令。`_abs`、`_min`、`_max` 使用有符号整数语义。`_sqrt`、`_pow`、`_exp`、`_log` 调用 C 数学库，只接受 `float64` 参数。在 Apple ARM64 上，平方根和常量指数 2 的幂可以生成独立机器码。一般的幂、指数和对数即便已消除包装函数，仍可能引用外部符号，此时 v9 拒绝发布。
+高级数学函数没有 v9 专用指令。`_abs`、`_min`、`_max` 使用有符号整数语义。`_sqrt`、`_pow`、`_exp`、`_log` 调用 C 数学库，只接受 `float64` 参数。在 Apple ARM64 上，平方根和常量指数 2 的幂可以生成独立机器码。一般的幂、指数和对数即便已消除包装函数，仍可能引用外部符号，此时 v9 拒绝发布融合后的 rwfunc。
+
+## 单独编译 C 计算内核
+
+`bin/v9 compile "$store" /lib/math/_cos` 读取 KVSpace 中已登记的 `/lib/math/_cos.src`、头文件、签名和实现时间，生成 `/rwkernel/llvm/math/_cos`。内核须登记为 `compute` 并使用 Clang。输入定长，输出为一个标量。联合类型按声明生成掩码，调用时传入具体类型，联合输出类型由内核给出。`slot` 和 `host` 沿用原调度。
+
+单独编译时，允许绑定一个数学函数名。v9 按 `rwkernel_argument.h` 中的清单检查函数名、参数数量和双精度签名。runtimec3 装载时从同一清单绑定进程内的函数指针。机器码和属性中都不保存进程地址。编译产物优先于静态计算实现，来源过期时显式调用报错，重新编译后生效。
 
 ## 编译与装载
 
@@ -131,7 +137,7 @@ v9 用 LLVM C++ 接口构造中间表示，运行优化流水线，在内存中�
 KVSpace XValue
   head    16 bytes   bodylen:u64 | attrslen:u16 | padding:6
   body    N bytes    native instructions
-  attrs              langtype | architecture | slot signature | source ctimes | optional tail rows | optional region bindings
+  attrs              langtype | architecture | slot signature | source ctimes | optional tail rows | optional region bindings | optional C binding
 ```
 
 `bodylen` 即代码长度。第一个字节是入口，机器码不含地址或自定义文件头。按属性编号升序列出编码。
@@ -140,17 +146,19 @@ KVSpace XValue
 | --- | --- |
 | 1 | `[N]uint8`，N 为机器码字节数 |
 | 3 | 目标架构 `aarch64` 或 `x86_64`，无结尾零字节 |
-| 4 | 两个小端 uint16，依次为每组输入和输出的槽数，随后一个字节表示是否可能返回错误，再按先输入后输出排列每个槽的具体类型，每槽一个字节 |
+| 4 | 两个小端 uint16，依次为每组输入和输出的槽数，随后一个字节表示是否可能返回错误，再按先输入后输出排列每个槽的类型掩码，每槽一个字节 |
 | 5 | 每个来源的 64 位小端 `ctime` 和以零字节结束的 UTF-8 相对路径，如 `score` 或 `_abs/.implementation/c`，相对根为 `/lib/`。入口排在最前，重复展开只记录一次 |
 | 6 | 可选。按升序存放可复用当前帧的直接尾调用行号，每个行号是小端 uint32 |
 | 7 | 区域产物专用。小端 uint32 出口行号，随后按属性 4 的顺序存放每个槽位。每项依次为小端 uint16 路径字节数、小端 uint16 类型字节数、相对栈帧的 KVSpace 二进制路径、无结尾零字节的类型串 |
+| 8 | 独立 C 计算内核专用。`c` 表示无需外部函数，`c:cos` 表示装载时绑定 `cos` |
 
 v9 在单次编译中复用读过的声明，发布前直接从 KVSpace 重读每个来源的变更时间。提取区域时按槽位名合并重复读写，提前编码每个输入和输出。runtimec3 在区域入口用当前栈帧锚点解析二进制路径并核对具体类型和数组形状。区域内部直接使用传入的值或数组地址。标量输出在成功后按相对路径写回。
 
-每条属性使用 KVSpace 的一字节标签和两字节长度。属性区总长度超过 65535 字节时，v9 在发布前拒绝编译产物。统一的 C 入口为
+每条属性使用 KVSpace 的一字节标签和两字节长度。属性区总长度超过 65535 字节时，v9 在发布前拒绝编译产物。rwfunc 的编译入口与单独编译的 C 计算入口分别为
 
 ```c
 int _score(const uint64_t *reads, uint64_t *writes);
+int _cos(const uint64_t *reads, uint64_t *writes, uint8_t *types, void (*math)(void));
 ```
 
 返回 0 表示成功，失败返回负错误码。标量槽保存 64 位位模式。只读数组的读槽标记为 16，原地数组只占一个标记为 32 的写槽。两者都要求带类型的单次调用，由调用方提前填入与编译形状一致的值体地址。该地址仅在本次同步调用中使用，机器码和 KVSpace 槽位绑定均不持久化它。第 i 个读参对应 `reads[i-1]`，第 i 个写参对应 `writes[i-1]`。顺序由形参列号决定，与赋值先后无关。调用方可以用 `_` 丢弃某个结果。解释器在 `_return` 时确认全部写参已赋值，成功后才写回调用方。标量结果在失败时保留原值。入口地址只存在于当前进程。

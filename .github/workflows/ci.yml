@@ -736,7 +736,30 @@ jobs:
               command("bin/kvlanglayout","/dev/stdin",store,source=source)
           def run():
               return command("bin/kvlang","run",store,"/lib/test")
-          command("bin/kvlanglayout","rwkernel",store,"clang",*sorted(Path("rwkernel").rglob("_*.c")))
+          sources = sorted(Path("rwkernel").rglob("_*.c"))
+          command("bin/kvlanglayout","rwkernel",store,"clang",*sources)
+          for path in sources:
+              name = str(path.relative_to("rwkernel").with_suffix(""))
+              source = path.read_text()
+              target = "host" if "kvlang_runtime.h" in source else "slot" if "rwkernel_slot.h" in source else "compute"
+              result = subprocess.run(["bin/v9","compile",store,"/lib/"+name],capture_output=True,text=True,timeout=20)
+              if target == "compute":
+                  assert result.returncode == 0 and result.stdout.strip() == "/rwkernel/llvm/"+name, (name,result.stderr)
+              else:
+                  assert result.returncode and target+" execution requires the runtime" in result.stderr, (name,result.stderr)
+          layout("""rwfunc test() -> () {
+           7 -> input:int64
+           _abs(input) -> output:int64
+           _println(output)
+          }""")
+          assert run().stdout == "7\n"
+          alternate = work / "_abs.c"
+          alternate.write_text(Path("rwkernel/_abs.c").read_text().replace("0 - value : value;", "0 - value : value + 100;"))
+          command("bin/kvlanglayout","rwkernel",store,"clang",alternate)
+          alternate.unlink()
+          assert subprocess.run(["bin/kvlang","run",store,"/lib/test"],capture_output=True).returncode
+          command("bin/v9","compile",store,"/lib/_abs")
+          assert run().stdout == "107\n"
           names=['sin','cos','tan','asin','acos','atan','atan2','sinh','cosh','tanh','floor','ceil','round','trunc','log2','log10','hypot','isnan','isinf','isfinite']
           lines = []
           expected = []
