@@ -46,17 +46,11 @@ struct Instruction {
     vector<uint32_t> successors;
 };
 
-struct InplaceRange {
-    string array, begin, end;
-    uint32_t capacity = 0;
-};
-
 struct Finding {
     string location, message;
 };
 
 struct Function {
-    InplaceRange range;
     string name;
     int64_t ctime;
     uint32_t entry = 1;
@@ -64,7 +58,7 @@ struct Function {
     vector<Operand> inputs, outputs;
     std::map<uint32_t, Instruction> rows;
     std::set<string> optional, inplace, conditionalLocals, recovery;
-    bool writesMembers = false;
+    bool writesElements = false;
     size_t outputCount() const { return outputs.size() - recovery.size(); }
     std::set<uint32_t> tail;
     vector<Finding> retained;

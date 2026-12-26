@@ -427,6 +427,7 @@ jobs:
                   {"deep_failure", {0}, 0, 0, -EDOM, 150, 20, "/lib/recursive_division/.text/[4,0]"},
                   {"late_member", {0}, 0, 0, -ENOENT, 37, 39, "/lib/late_member/.text/[22,0]"},
                   {"late_character", {0}, 0, 0, -ERANGE, 127793, 3, "/lib/late_character/.text/[8,0]"},
+                  {"late_array", {0}, 0, 0, -EDOM, 2, 36, "/lib/late_array/.text/[12,0]"},
               };
               for (unsigned index = 0; index < sizeof cases / sizeof *cases; ++index) {
                   const struct WriteCase *item = &cases[index];
@@ -454,6 +455,12 @@ jobs:
                   check_value(&call, "int64", &item->one, 8);
                   call.suffix = "two";
                   check_value(&call, "int64", &item->two, 8);
+                  if (!strcmp(item->function, "late_array")) {
+                      call.suffix = "left";
+                      check_value(&call, "[4]int64", (int64_t[]){4, 5, 6, 0}, 32);
+                      call.suffix = "right";
+                      check_value(&call, "[4]int64", (int64_t[]){12, 24, 0, 0}, 32);
+                  }
                   if (!strcmp(item->function, "late_character")) {
                       call.suffix = "letter";
                       check_value(&call, "char/utf32", &(uint32_t){127793}, 4);
@@ -576,9 +583,13 @@ jobs:
               uint16_t length;
               assert(kvspaceXvalueGetAttr(code, kvspaceXvalueHeadTotalLen((const kvspaceXvalueHead *)code),
                                          7, &bindings, &length) == 0);
-              assert(length >= 6 && !bindings[4] && !bindings[5]);
+              assert(length >= 6);
+              uint16_t recovery;
+              memcpy(&recovery, bindings + 4, 2);
+              assert(recovery);
               size_t cursor = 6;
-              for (unsigned i = 0; i < 5; ++i) {
+              const char *parameters[] = {"arr", "st_hi", "st_lo", "top"};
+              for (unsigned i = 0; i < 4u + recovery; ++i) {
                   uint16_t path_size, type_size;
                   assert(cursor + 4 <= length);
                   memcpy(&path_size, bindings + cursor, 2);
@@ -590,7 +601,7 @@ jobs:
                   assert(kvspaceKeyDecode(bindings + cursor, path_size, NULL, KVSPACE_KEY_BINARY,
                                           &member, 1, &segments) == 0);
                   assert(segments == 1 && member.type == KVSPACE_STRING && !member.directory);
-                  if (i == 2) assert(member.length == 3 && !memcmp(member.data, "arr", 3));
+                  if (i < 4) assert(member.length == strlen(parameters[i]) && !memcmp(member.data, parameters[i], member.length));
                   cursor += path_size + type_size;
               }
               assert(cursor == length);
@@ -608,14 +619,11 @@ jobs:
               assert(kvspaceResolveOffset(runtime->kvspace, path, strlen(path), NULL, KVSPACE_TEXT_STRICT, &after) == 0 && before == after);
               const uint8_t *body = kvspaceXvalueInProcessAddress(runtime->kvspace) + after + KVSPACE_XVALUE_HEAD_LEN;
               assert(!memcmp(expected, body, bytes));
-              uint64_t bounds[] = {count, 0}, outputs[] = {(uintptr_t)body, 17, 42};
-              uint8_t types[] = {RWKERNEL_INT64, RWKERNEL_INT64, RWKERNEL_INPLACE_ARRAY, 0, 0};
-              assert(launchrwkernel(runtime, name, bounds, 2, outputs, 3) == -EINVAL);
-              assert(launchrwkerneltyped(runtime, name, bounds, 2, outputs, 3, types) == -ENOEXEC);
-              bounds[0] = count - 1;
-              bounds[1] = UINT64_MAX;
-              assert(launchrwkerneltyped(runtime, name, bounds, 2, outputs, 3, types) == -ENOEXEC);
-              assert(!memcmp(expected, body, bytes) && outputs[1] == 17 && outputs[2] == 42);
+              uint64_t outputs[] = {(uintptr_t)body, (uintptr_t)body, (uintptr_t)body, 0};
+              uint8_t types[] = {RWKERNEL_INPLACE_ARRAY, RWKERNEL_INPLACE_ARRAY, RWKERNEL_INPLACE_ARRAY, RWKERNEL_INT64};
+              assert(launchrwkernel(runtime, name, NULL, 0, outputs, 4) == -EINVAL);
+              assert(launchrwkerneltyped(runtime, name, NULL, 0, outputs, 4, types) == -EINVAL);
+              assert(!memcmp(expected, body, bytes));
           }
           int main(int argc, char **argv) {
               assert(argc == 2 || argc == 3);
@@ -697,7 +705,7 @@ jobs:
                   assert(createvthread(&runtime, "test", NULL, 0, 0, &identifier) == 0);
                   assert(runvthread(&runtime, identifier) == KVLANG_HOST);
                   if (partition_loop) {
-                      assert(!runtime.pages);
+                      assert(runtime.pages);
                       check_partition(&runtime, identifier, argv[2]);
                   } else {
                       complete_clock(&runtime, identifier);
@@ -1019,6 +1027,23 @@ jobs:
               20 -> two:int64
               recursive_division(9) -> one
           }
+          def late_array() -> () {
+              left:[4]int64 = []
+              right:[4]int64 = []
+              0 -> one:int64
+              0 -> two:int64
+              while (one < 5) {
+                  one + 4 -> value:int64
+                  value -> left[one]
+                  one + 1 -> next:int64
+                  24 ÷ (2 - one) -> quotient:int64
+                  quotient -> right[one]
+                  right[one] -> previous:int64
+                  two + previous -> two
+                  next -> one
+              }
+              _println(two)
+          }
           def late_character() -> () {
               "A中🌱" -> text:[]char/utf32
               table:'int64'int64 = {}
@@ -1068,7 +1093,7 @@ jobs:
           bin/v9 compile "$source_store" /lib/optional_value
           "$RUNNER_TEMP/launchrwkernel" "$source_store" partial
           bin/v9 check "$source_store" /lib/fails 2>&1 | grep -F 'forwarding temporary outputs'
-          for name in divide_pair reorder fails late_failure recursive_division late_member late_character; do
+          for name in divide_pair reorder fails late_failure recursive_division late_member late_character late_array; do
             bin/v9 compile "$source_store" "/lib/$name"
             "$RUNNER_TEMP/launchrwkernel" "$source_store" partial
           done
@@ -1205,8 +1230,12 @@ jobs:
           for scale in 32 64 128; do
             sed "s/__SCALE__/$scale/g" "$cases"/quicksort/quicksort.kv | bin/kvlanglayout /dev/stdin "$loops"
             expected=$(bin/kvlang run "$loops" /lib/test | grep -F 'qsort:')
-            bin/v9 check "$loops" /lib/test | grep -F 'inplace arr'
+            bin/v9 check "$loops" /lib/test | grep -Fx 'inplace arr'
             artifact=$(bin/v9 compile "$loops" /lib/test)
+            grep -Fx '/rwkernel/llvm/_test.region.6' <<<"$artifact"
+            grep -Fx '/rwkernel/llvm/_test.region.26' <<<"$artifact"
+            statistics=$(bin/kvlang run "$loops" /lib/test --statistics 2>&1)
+            if grep -F 'backedges=' <<<"$statistics"; then exit 1; fi
             pending=$("$RUNNER_TEMP/launchrwkernel" "$loops" "${artifact##*/}")
             bin/kvlang resume "$loops" "$pending" | grep -Fx "$expected"
           done
@@ -1361,10 +1390,10 @@ jobs:
           if bin/kvlang run "$store" /lib/invalid_segment; then exit 1; fi
           if bin/kvlang run "$store" /lib/invalid_write; then exit 1; fi
           bin/v9 compile "$store" /lib/invalid_write | grep -F '_invalid_write.region.'
-          if bin/v9 compile "$store" /lib/unbounded_index; then exit 1; fi
+          bin/v9 compile "$store" /lib/unbounded_index | grep -F '_unbounded_index.region.'
           if bin/kvlang run "$store" /lib/invalid_read; then exit 1; fi
           bin/v9 compile "$store" /lib/invalid_read
-          for invalid in invalid_index invalid_read invalid_write mixed_numbers; do
+          for invalid in invalid_index invalid_read invalid_write unbounded_index mixed_numbers; do
             if bin/kvlang run "$store" "/lib/$invalid"; then exit 1; fi
           done
           python3 -B - <<'PY'

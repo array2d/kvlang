@@ -157,9 +157,6 @@ static void compileTarget(const Library &library, const string &path, const stri
         auto &entry = kernel.functions.front();
         if (kernel.exit)
             std::cout << path << ": region entry=" << entry.entry << " exit=" << kernel.exit << "\n";
-        if (!entry.range.array.empty())
-            std::cout << "inplace " << entry.range.array << " (0 <= " << entry.range.begin
-                      << " <= " << entry.range.end << " < " << entry.range.capacity << ")\n";
         if (kernel.exit)
             for (auto &name : entry.inplace)
                 std::cout << "inplace " << name << "\n";

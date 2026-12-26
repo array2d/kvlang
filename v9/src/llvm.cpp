@@ -275,18 +275,6 @@ static Value *compute(Builder &builder, Module &module, const Instruction &step,
     if (name == "_neg") return builder.CreateNeg(left);
     if (name == "_not") return builder.CreateXor(left, 1);
     auto right = values.at(1);
-    if (!step.dimensions.empty()) {
-        Value *offset = builder.getInt64(0);
-        for (size_t axis = 0; axis < step.dimensions.size(); ++axis) {
-            auto width = builder.getInt64(step.dimensions[axis]);
-            auto index = values[axis + 1];
-            reject(builder, builder.CreateICmpUGE(index, width), builder.getInt32(-ERANGE));
-            offset = builder.CreateAdd(builder.CreateMul(offset, width), index);
-        }
-        auto address = builder.CreateIntToPtr(left, builder.getPtrTy());
-        auto element = builder.CreateGEP(builder.getInt64Ty(), address, offset);
-        return builder.CreateAlignedLoad(builder.getInt64Ty(), element, llvm::Align(1));
-    }
     if (step.reads.front().type == "float64") {
         auto first = builder.CreateBitCast(left, builder.getDoubleTy());
         auto second = builder.CreateBitCast(right, builder.getDoubleTy());
@@ -294,7 +282,6 @@ static Value *compute(Builder &builder, Module &module, const Instruction &step,
         return builder.CreateBitCast(result, builder.getInt64Ty());
     }
     if (name == "_div" || name == "_mod") {
-        reject(builder, builder.CreateICmpEQ(right, builder.getInt64(0)), builder.getInt32(-EDOM));
         auto negative = builder.CreateICmpEQ(right, builder.getInt64(-1));
         auto safe = builder.CreateSelect(negative, builder.getInt64(1), right);
         if (name == "_mod") return builder.CreateSRem(left, safe);
@@ -539,31 +526,17 @@ static void lowerFunction(Module &module, const Function &function, bool region,
     reject(builder, builder.CreateICmpUGT(body->getArg(0), builder.getInt32(RWKERNEL_MAXIMUM_DEPTH)),
            builder.getInt32(-EOVERFLOW));
     auto depth = builder.CreateAdd(body->getArg(0), builder.getInt32(1));
-    auto &range = function.range;
     for (size_t i = 0; region && i < function.outputs.size(); ++i) {
         auto &output = function.outputs[i];
         if (function.inplace.contains(output.name)) {
             auto address = body->getArg(1 + function.inputs.size() + i);
             builder.CreateStore(builder.CreateLoad(word, address), slots.at(output.name));
-        } else if (function.writesMembers) {
+        } else if (function.writesElements) {
             builder.CreateStore(builder.getInt64(0), slots.at(output.name));
         } else continue;
-        if (rwkernel_map_binding(loopInput(output.type))) continue;
+        if (loopInput(output.type) == RWKERNEL_READ_ARRAY || rwkernel_map_binding(loopInput(output.type))) continue;
         written[output.name] = builder.CreateAlloca(builder.getInt8Ty());
         builder.CreateStore(builder.getInt8(0), written[output.name]);
-    }
-    Value *array = nullptr;
-    if (!range.array.empty()) {
-        auto output = std::ranges::find(function.outputs, range.array, &Operand::name);
-        auto address = body->getArg(1 + function.inputs.size() + (output - function.outputs.begin()));
-        auto pointer = builder.CreateLoad(word, address);
-        builder.CreateStore(pointer, slots.at(range.array));
-        array = builder.CreateIntToPtr(pointer, builder.getPtrTy());
-        auto lower = builder.CreateLoad(word, slots.at(range.begin));
-        auto upper = builder.CreateLoad(word, slots.at(range.end));
-        auto invalid = builder.CreateOr(builder.CreateICmpUGT(lower, upper),
-                                        builder.CreateICmpUGE(upper, builder.getInt64(range.capacity)));
-        reject(builder, invalid, builder.getInt32(-ENOEXEC));
     }
     builder.CreateBr(blocks.at(function.entry));
     auto requireBinding = [&](const string &name) {
@@ -582,7 +555,7 @@ static void lowerFunction(Module &module, const Function &function, bool region,
     auto finish = [&](uint32_t resume) {
         for (size_t i = 0; region && i < function.outputs.size(); ++i) {
             auto &output = function.outputs[i];
-            if (output.name == range.array || rwkernel_map_binding(loopInput(output.type)) ||
+            if (loopInput(output.type) == RWKERNEL_READ_ARRAY || rwkernel_map_binding(loopInput(output.type)) ||
                 (!resume && function.recovery.contains(output.name))) continue;
             auto index = 1 + function.inputs.size() + i;
             builder.CreateStore(builder.CreateLoad(word, slots.at(output.name)), body->getArg(index));
@@ -593,8 +566,8 @@ static void lowerFunction(Module &module, const Function &function, bool region,
         }
         builder.CreateRet(builder.getInt32(resume));
     };
-    auto failAccess = [&](Value *failure, Value *status, uint32_t row) {
-        if (!function.writesMembers) return reject(builder, failure, status);
+    auto failAtRow = [&](Value *failure, Value *status, uint32_t row) {
+        if (!function.writesElements) return reject(builder, failure, status);
         auto resume = BasicBlock::Create(context, "resume", body);
         auto success = BasicBlock::Create(context, "success", body);
         builder.CreateCondBr(failure, resume, success);
@@ -647,7 +620,7 @@ static void lowerFunction(Module &module, const Function &function, bool region,
                 auto bytes = builder.CreateAlignedLoad(word, header, llvm::Align(1));
                 result = builder.CreateLShr(bytes, 2);
                 if (step.target == "string/_char") {
-                    failAccess(builder.CreateICmpUGE(arguments[1], result), builder.getInt32(-ERANGE), row);
+                    failAtRow(builder.CreateICmpUGE(arguments[1], result), builder.getInt32(-ERANGE), row);
                     auto data = builder.CreateConstGEP1_64(builder.getInt8Ty(), header, KVSPACE_XVALUE_HEAD_LEN);
                     auto address = builder.CreateGEP(builder.getInt32Ty(), data, arguments[1]);
                     result = builder.CreateZExt(builder.CreateAlignedLoad(builder.getInt32Ty(), address, llvm::Align(1)), word);
@@ -669,12 +642,20 @@ static void lowerFunction(Module &module, const Function &function, bool region,
                 failure = builder.CreateAnd(failure, builder.CreateICmpNE(status, builder.getInt32(-ENOENT)));
                 builder.CreateStore(builder.CreateZExt(present, word), result);
             }
-            failAccess(failure, status, row);
-        } else if (array && !step.dimensions.empty()) {
+            failAtRow(failure, status, row);
+        } else if (!step.dimensions.empty()) {
             bool write = step.target == "compactarray/_set";
-            auto address = builder.CreateGEP(word, array, arguments[write ? 0 : 1]);
+            Value *offset = builder.getInt64(0);
+            for (size_t axis = 0; axis < step.dimensions.size(); ++axis) {
+                auto width = builder.getInt64(step.dimensions[axis]);
+                auto index = arguments[axis + !write];
+                failAtRow(builder.CreateICmpUGE(index, width), builder.getInt32(-ERANGE), row);
+                offset = builder.CreateAdd(builder.CreateMul(offset, width), index);
+            }
+            auto array = builder.CreateIntToPtr(write ? load(step.writes.front()) : arguments[0], builder.getPtrTy());
+            auto address = builder.CreateGEP(word, array, offset);
             if (write)
-                builder.CreateAlignedStore(arguments[1], address, llvm::Align(1));
+                builder.CreateAlignedStore(arguments.back(), address, llvm::Align(1));
             else
                 builder.CreateStore(builder.CreateAlignedLoad(word, address, llvm::Align(1)),
                                     slots.at(step.writes.front().name));
@@ -702,6 +683,8 @@ static void lowerFunction(Module &module, const Function &function, bool region,
                 auto name = "*" + step.reads.front().name;
                 result = unbound.contains(name) ? builder.CreateZExt(unbound.at(name), word) : builder.getInt64(0);
             } else {
+                if (step.target == "_div" || step.target == "_mod")
+                    failAtRow(builder.CreateICmpEQ(arguments[1], builder.getInt64(0)), builder.getInt32(-EDOM), row);
                 result = compute(builder, module, step, std::move(arguments));
             }
             auto &output = step.writes.front();
@@ -770,7 +753,7 @@ static llvm::Function *buildModule(Module &module, const Kernel &kernel, Diagnos
     arguments.insert(arguments.end(), unbound.begin(), unbound.end());
     if (root.frameWords) arguments.push_back(entry->getArg(4));
     Value *result = builder.CreateCall(module.getFunction("body." + root.name), arguments);
-    if (kernel.exit && root.range.array.empty() && !root.writesMembers)
+    if (kernel.exit && !root.writesElements)
         result = builder.CreateSelect(builder.CreateICmpEQ(result, builder.getInt32(0)), result, builder.getInt32(-ENOEXEC));
     builder.CreateRet(result);
     if (llvm::verifyModule(module, &llvm::errs())) throw runtime_error("invalid LLVM module");

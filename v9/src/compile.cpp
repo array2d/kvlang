@@ -180,15 +180,12 @@ static void arrayAccess(const Library &library, Kernel &kernel, Instruction &ste
     auto input = library.parameter(base + "/.param/[0,-1]");
     auto output = library.parameter(base + "/.param/[0,1]");
     if (write) {
-        auto &range = kernel.functions.front().range;
-        require(array.name == range.array && step.dimensions.size() == 1 && element == "int64",
-                "unproved inplace array");
+        require(kernel.functions.front().inplace.contains(array.name), "unproved array destination");
         require(signature == string("\1\0\1\0\1", 5) && accepts(input, element) &&
                     accepts(output, "[+]" + element),
                 "invalid array write signature");
-        range.capacity = step.dimensions.front();
-        typed(step.reads[0], "int64");
-        typed(step.reads[1], element);
+        for (size_t axis = 0; axis < step.dimensions.size(); ++axis) typed(step.reads[axis], "int64");
+        typed(step.reads.back(), element);
     } else {
         require(signature == string("\2\0\1\0\1", 5) && accepts(input, "[+]" + element) &&
                     library.parameter(base + "/.param/[0,-2]") == "int64" && accepts(output, element),
@@ -506,7 +503,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
             throw Unsupported("whole-function fusion cannot return " + output.type +
                                   ". Checking loop regions",
                               "/lib/" + function.name + "/.param/" + output.name.substr(1));
-        if (output.name == function.range.array || (region && rwkernel_map_binding(loopInput(output.type))) ||
+        if ((region && (loopInput(output.type) == RWKERNEL_READ_ARRAY || rwkernel_map_binding(loopInput(output.type)))) ||
             (function.recovery.contains(output.name) && output.type == "char/utf32"))
             types[output.name] = output.type;
         else {
@@ -623,15 +620,15 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
 void lowerRegion(const Library &library, Kernel &region) {
     std::set<string> active;
     lower(library, region, region.functions.front(), active);
-    if (!region.functions.front().writesMembers) return;
+    if (!region.functions.front().writesElements) return;
     for (auto &function : region.functions) {
         require(function.conditionalLocals.empty() && function.optional.empty() && function.tail.empty(),
-                "map update cannot replay a call with conditional bindings or recursion");
+                "element update cannot replay a call with conditional bindings or recursion");
+        if (function.writesElements) continue;
         for (auto &[row, step] : function.rows) {
             if (step.target == "_div" || step.target == "_mod")
-                require(step.reads[1].name.empty() && step.reads[1].bits, "map update requires a nonzero constant divisor");
-            require(step.dimensions.empty() && (function.writesMembers || step.target != "kvlang/_resolvekey"),
-                    "map update cannot replay a failing nested member or array access");
+                require(step.reads[1].name.empty() && step.reads[1].bits, "nested call requires a nonzero constant divisor");
+            require(step.target != "kvlang/_resolvekey", "element update cannot replay a nested member access");
         }
     }
 }

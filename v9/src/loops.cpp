@@ -1,8 +1,5 @@
 #include "compiler.hpp"
-#include <optional>
 #include <rwkernel_argument.h>
-#include <llvm/ADT/PostOrderIterator.h>
-#include <llvm/Analysis/CFG.h>
 #include <llvm/Analysis/LoopInfo.h>
 #include <llvm/Analysis/PostDominators.h>
 #include <llvm/IR/Dominators.h>
@@ -54,8 +51,8 @@ class Flow {
         if (step.implementation == integerMemberStore || step.target == "string/_char")
             return step.writes.size() == 1 && local(step.writes.front()) && !step.writes.front().name.empty();
         if (step.target == "compactarray/_set")
-            return step.writes.size() == 1 && step.reads.size() == 2 && local(step.writes.front()) &&
-                   !step.writes.front().name.empty() && step.writes.front().type.ends_with("]int64");
+            return step.writes.size() == 1 && step.reads.size() >= 2 && local(step.writes.front()) &&
+                   !step.writes.front().name.empty() && loopInput(step.writes.front().type) == RWKERNEL_READ_ARRAY;
         return std::ranges::all_of(step.writes,
                                    [&](const auto &value) { return scalar(value.type) && local(value); });
     }
@@ -112,113 +109,6 @@ class Flow {
         return entry;
     }
 
-    std::optional<Finding> writeBarrier(llvm::Loop &loop, Block *entry, const Blocks &body,
-                                        InplaceRange &range) const {
-        auto write = std::ranges::find_if(
-            body, [&](Block *block) { return instruction(block).target == "compactarray/_set"; });
-        if (write == body.end()) return std::nullopt;
-        auto barrier = [&](Block *block, const string &reason) {
-            return Finding{instructionKey(function.name, numbers.at(block)),
-                           instruction(block).target + " " + reason};
-        };
-        auto header = loop.getHeader();
-        auto latch = loop.getLoopLatch();
-        auto test = header->getSingleSuccessor();
-        if (!loop.isInnermost() || !latch || !test || loop.getExitingBlock() != test ||
-            instruction(latch).target != "_goto")
-            return barrier(header, "requires an innermost single-exit loop for in-place writes");
-        llvm::ReversePostOrderTraversal<llvm::Function *> order(header->getParent());
-        if (llvm::containsIrreducibleCFG<Block *>(order, loops))
-            return barrier(header, "has irreducible control flow");
-        const auto &comparison = instruction(header);
-        const auto &branch = instruction(test);
-        if (comparison.target != "_lt" || comparison.reads.size() != 2 || comparison.writes.size() != 1 ||
-            branch.target != "_branch" || branch.reads.size() != 3 ||
-            branch.reads[0].name != comparison.writes[0].name ||
-            !loop.contains(test->getTerminator()->getSuccessor(0)))
-            return barrier(header, "requires a strict upper bound for in-place writes");
-        const auto &array = instruction(*write).writes.front();
-        if (!std::ranges::any_of(function.rows, [&](const auto &item) {
-                const auto &[row, step] = item;
-                return step.target == "compactarray/_fill" && step.writes.size() == 1 &&
-                       step.writes[0].name == array.name && step.writes[0].type == array.type &&
-                       dominance.properlyDominates(blocks.at(row), entry);
-            }))
-            return barrier(*write, "requires local allocation of " + array.name + " on every incoming path");
-
-        std::map<string, vector<Block *>> initializers, updates;
-        for (auto block : body) {
-            auto &step = instruction(block);
-            if (step.function || step.target == "kvlang/_resolvekey" || step.target == "string/_char" ||
-                step.target == "_div" || step.target == "_mod")
-                return barrier(block, "can fail after an in-place write");
-            if (step.target == "compactarray/_set") {
-                if (!loop.contains(block) || step.writes[0].name != array.name ||
-                    step.writes[0].type != array.type)
-                    return barrier(block, "requires all writes to target one local array inside the loop");
-                continue;
-            }
-            for (auto &output : step.writes) {
-                if (output.name == array.name) return barrier(block, "rebinds " + array.name);
-                (loop.contains(block) ? updates : initializers)[output.name].push_back(block);
-            }
-        }
-        auto constantOne = [](const Operand &value) {
-            return value.name.empty() && value.type == "int64" && value.bits == 1;
-        };
-        auto increment = [&](const string &name) -> Block * {
-            if (updates[name].size() != 1) return nullptr;
-            auto block = updates[name].front();
-            auto &assignment = instruction(block);
-            auto previous = block->getSinglePredecessor();
-            if (assignment.target != "_copy" || !previous || !loop.contains(previous)) return nullptr;
-            auto &step = instruction(previous);
-            return step.target == "_add" && step.reads.size() == 2 && step.reads[0].name == name &&
-                           constantOne(step.reads[1]) && step.writes[0].name == assignment.reads[0].name
-                       ? block
-                       : nullptr;
-        };
-        auto cursor = comparison.reads[0].name;
-        auto advance = increment(cursor);
-        if (!advance || latch->getSinglePredecessor() != advance || advance->getSingleSuccessor() != latch ||
-            initializers[cursor].size() != 1)
-            return barrier(header, "requires one initialization and one unit increment of " + cursor +
-                                       " per back edge");
-        auto &start = instruction(initializers[cursor].front());
-        if (start.target != "_copy" || start.reads.size() != 1)
-            return barrier(initializers[cursor].front(),
-                           "must initialize " + cursor + " from the lower bound");
-        range.array = array.name;
-        range.begin = start.reads.front().name;
-        range.end = comparison.reads[1].name;
-        for (const auto &bound : {range.begin, range.end})
-            if (bound.empty() || !initializers[bound].empty() || !updates[bound].empty())
-                return barrier(header, "requires loop-invariant lower and upper slots");
-
-        for (auto block : body) {
-            auto &step = instruction(block);
-            bool read = step.target == "compactarray/_at";
-            if (!read && step.target != "compactarray/_set") continue;
-            if (read && (step.reads.size() != 2 || step.reads[0].name != array.name ||
-                         step.reads[0].type != array.type))
-                return barrier(block, "reads outside the single in-place array " + array.name);
-            const auto &index = step.reads[read ? 1 : 0].name;
-            if (index == range.end || index == range.begin) continue;
-            if (!loop.contains(block)) return barrier(block, "uses an index outside the bounded loop");
-            if (index == cursor) continue;
-            auto update = increment(index);
-            if (!update || !dominance.dominates(update, block) || initializers[index].size() != 1)
-                return barrier(block, "cannot prove bounds for index " + index +
-                                          ". Each access needs a dominating unit increment");
-            auto &before = instruction(initializers[index].front());
-            if (before.target != "_sub" || before.reads.size() != 2 || before.reads[0].name != range.begin ||
-                !constantOne(before.reads[1]))
-                return barrier(initializers[index].front(),
-                               "must initialize " + index + " to the lower bound minus one");
-        }
-        return std::nullopt;
-    }
-
   public:
     Flow(const Library &store, const Function &source) : library(store), function(source) {
         auto signature = llvm::FunctionType::get(llvm::Type::getVoidTy(context), false);
@@ -249,28 +139,28 @@ class Flow {
     vector<Kernel> extract(const string &symbol, vector<Finding> &missed, uint32_t requestedHeader) {
         vector<Kernel> kernels;
         Blocks covered;
-        auto appendRegion = [&](Block *entry, Block *exit, const Blocks &body, InplaceRange range) {
+        auto appendRegion = [&](Block *entry, Block *exit, const Blocks &body) {
             Function region;
             region.name = function.name;
             region.ctime = function.ctime;
             region.entry = numbers.at(entry);
             for (auto block : body) region.rows.emplace(numbers.at(block), instruction(block));
-            region.range = std::move(range);
             std::map<string, Coordinate> uses, definitions;
             for (auto &[row, step] : region.rows) {
-                if (step.implementation == integerMemberStore) {
-                    const auto &map = step.writes.front();
+                if (step.implementation == integerMemberStore || step.target == "compactarray/_set") {
+                    const auto &container = step.writes.front();
+                    string allocator = step.target == "compactarray/_set" ? "compactarray/_fill" : "map/_new";
                     if (!std::ranges::any_of(function.rows, [&](const auto &item) {
                         auto &[initial, allocation] = item;
-                        return allocation.target == "map/_new" && allocation.writes.size() == 1 &&
-                               allocation.writes[0].name == map.name && allocation.writes[0].type == map.type &&
+                        return allocation.target == allocator && allocation.writes.size() == 1 &&
+                               allocation.writes[0] == container &&
                                dominance.properlyDominates(blocks.at(initial), entry);
                     })) {
-                        missed.push_back({instructionKey(function.name, row), "map update needs a dominating local map/_new"});
+                        missed.push_back({instructionKey(function.name, row), "element update needs a dominating local " + allocator});
                         return;
                     }
-                    region.writesMembers = true;
-                    region.inplace.insert(map.name);
+                    region.writesElements = true;
+                    region.inplace.insert(container.name);
                 }
                 for (size_t i = 0; i < step.reads.size(); ++i)
                     if (!step.reads[i].name.empty()) uses.try_emplace(step.reads[i].name, row, -int(i + 1));
@@ -288,20 +178,20 @@ class Flow {
                 return column < 0 ? step.reads.at(-column - 1) : step.writes.at(column - 1);
             };
             for (auto &[name, position] : uses) {
-                if (name == region.range.array || region.inplace.contains(name) || !needed(entry, name)) continue;
+                if (region.inplace.contains(name) || !needed(entry, name)) continue;
                 if (!initialized(entry, name)) {
                     missed.push_back({instructionKey(function.name, position.first),
                                       "no dominating initialization for " + name});
                     return;
                 }
-                if (definitions.contains(name) && (region.writesMembers || needed(exit, name)))
+                if (definitions.contains(name) && (region.writesElements || needed(exit, name)))
                     region.inplace.insert(name);
                 else
                     region.inputs.push_back(bind(position));
             }
             for (auto &[name, position] : definitions) {
-                if (name != region.range.array && !region.inplace.contains(name) && !needed(exit, name)) {
-                    if (!region.writesMembers || region.rows.at(position.first).implementation == integerMemberLookup)
+                if (!region.inplace.contains(name) && !needed(exit, name)) {
+                    if (!region.writesElements || region.rows.at(position.first).implementation == integerMemberLookup)
                         continue;
                     region.recovery.insert(name);
                 }
@@ -368,14 +258,7 @@ class Flow {
             }
             if (!pure) continue;
             auto entry = requestedHeader ? header : includeInitializers(*loop, body);
-            InplaceRange range;
-            if (auto barrier = writeBarrier(*loop, entry, body, range)) {
-                barrier->message =
-                    "loop at row " + to_string(numbers.at(header)) + " not fused: " + barrier->message;
-                missed.push_back(std::move(*barrier));
-                continue;
-            }
-            appendRegion(entry, exit, body, std::move(range));
+            appendRegion(entry, exit, body);
         }
         if (requestedHeader) return kernels;
         if (!function.retained.empty() || !function.loopCandidate) {
@@ -399,7 +282,7 @@ class Flow {
                     exit = exit->getSingleSuccessor();
                     if (entries.contains(numbers.at(exit))) break;
                 }
-                if (body.size() >= (recursive ? 1u : 2u)) appendRegion(entry, exit, body, {});
+                if (body.size() >= (recursive ? 1u : 2u)) appendRegion(entry, exit, body);
             }
         }
         return kernels;

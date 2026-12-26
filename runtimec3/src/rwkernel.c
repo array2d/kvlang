@@ -427,7 +427,6 @@ int unloadrwkernels(KVLangRuntime *runtime) {
 static bool accepts(uint8_t allowed, uint8_t actual, uint64_t bits) {
     return (allowed & actual) && (actual == RWKERNEL_INT64 || actual == RWKERNEL_FLOAT64 || actual == RWKERNEL_UTF32 ||
                                   actual == RWKERNEL_UTF8 || actual == RWKERNEL_ASCII ||
-                                  (actual == RWKERNEL_READ_ARRAY && bits) ||
                                   (actual == RWKERNEL_BOOL && bits <= 1));
 }
 
@@ -537,7 +536,7 @@ static int launch(KVLangRuntime *runtime, const char *name,
         uint8_t output = kernel->signature[read_count + index];
         if (output == RWKERNEL_INPLACE_ARRAY || rwkernel_map_binding(output)) {
             if (!types || types[read_count + index] != output || !writes[index] ||
-                (rwkernel_map_binding(output) && (!bindings || bindings->bind || !bindings->frame)))
+                !bindings || bindings->bind || !bindings->frame)
                 return release(runtime, -EINVAL);
             continue;
         }
@@ -553,13 +552,13 @@ static int launch(KVLangRuntime *runtime, const char *name,
     if (types) {
         for (int index = 0; index < read_count; ++index) {
             uint8_t allowed = kernel->signature[index];
-            if (rwkernel_map_binding(allowed) || allowed == RWKERNEL_UTF32_VIEW) {
+            if (rwkernel_map_binding(allowed) || allowed == RWKERNEL_UTF32_VIEW || allowed == RWKERNEL_READ_ARRAY) {
                 if (!bindings || !bindings->frame || allowed != types[index] || !reads[index] ||
-                    (allowed == RWKERNEL_UTF32_VIEW && bindings->bind))
+                    (!rwkernel_map_binding(allowed) && bindings->bind))
                     return release(runtime, -EINVAL);
                 continue;
             }
-            if (report && allowed != RWKERNEL_READ_ARRAY && (allowed & RWKERNEL_OPTIONAL_SCALAR)) {
+            if (report && (allowed & RWKERNEL_OPTIONAL_SCALAR)) {
                 if (types[index] == RWKERNEL_UNBOUND) continue;
                 allowed &= ~RWKERNEL_OPTIONAL_SCALAR;
             }
