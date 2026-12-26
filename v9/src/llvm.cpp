@@ -3,8 +3,9 @@
 #include <kvspace/kvspace_xvalue.h>
 #include <algorithm>
 #include <cerrno>
-#include <future>
-#include <llvm/AsmParser/Parser.h>
+#include <clang/CodeGen/CodeGenAction.h>
+#include <clang/Frontend/TextDiagnosticPrinter.h>
+#include <clang/Tooling/Tooling.h>
 #include <llvm/IR/DebugInfo.h>
 #include <llvm/IR/IRBuilder.h>
 #include <llvm/IR/InstIterator.h>
@@ -14,12 +15,10 @@
 #include <llvm/MC/TargetRegistry.h>
 #include <llvm/Object/ObjectFile.h>
 #include <llvm/Passes/PassBuilder.h>
-#include <llvm/Support/SourceMgr.h>
+#include <llvm/Support/VirtualFileSystem.h>
 #include <llvm/Support/TargetSelect.h>
 #include <llvm/Target/TargetMachine.h>
 #include <llvm/TargetParser/Host.h>
-#include <sys/wait.h>
-#include <unistd.h>
 
 namespace v9 {
 using llvm::BasicBlock;
@@ -27,49 +26,57 @@ using llvm::Module;
 using llvm::Value;
 using Builder = llvm::IRBuilder<>;
 
-static string readPipe(int descriptor) {
-    string result;
-    char buffer[8192];
-    for (;;) {
-        auto count = read(descriptor, buffer, sizeof buffer);
-        if (count < 0) throw runtime_error("cannot read clang output");
-        if (!count) break;
-        result.append(buffer, count);
+class GenerateModule final : public clang::EmitLLVMOnlyAction {
+    std::unique_ptr<Module> &result;
+
+    void EndSourceFileAction() override {
+        clang::EmitLLVMOnlyAction::EndSourceFileAction();
+        result = takeModule();
     }
-    close(descriptor);
-    return result;
+
+  public:
+    GenerateModule(llvm::LLVMContext &context, std::unique_ptr<Module> &output)
+        : clang::EmitLLVMOnlyAction(&context), result(output) {}
+};
+
+static llvm::IntrusiveRefCntPtr<llvm::vfs::FileSystem> compilerHeaders() {
+    using Redirect = llvm::vfs::RedirectingFileSystem;
+    constexpr auto mapping =
+        "{'version':0,'use-external-names':false,'redirecting-with':'redirect-only','roots':["
+        "{'type':'directory-remap','name':'/compiler','external-contents':'" CLANG_HEADERS "'},"
+        "{'type':'directory-remap','name':'/system','external-contents':'" SYSTEM_HEADERS "'}]}";
+    auto files = Redirect::create(llvm::MemoryBuffer::getMemBuffer(mapping), nullptr, "", nullptr,
+                                  llvm::vfs::getRealFileSystem());
+    if (!files) throw runtime_error("invalid Clang header directories");
+    return files.release();
 }
 
-static string clangSource(const string &source, const string &key, Diagnostics &diagnostics) {
-    int input[2], output[2], errors[2];
-    if (pipe(input) || pipe(output) || pipe(errors)) throw runtime_error("cannot open clang pipes");
-    auto child = fork();
-    if (child < 0) throw runtime_error("cannot start clang");
-    if (!child) {
-        dup2(input[0], STDIN_FILENO);
-        dup2(output[1], STDOUT_FILENO);
-        dup2(errors[1], STDERR_FILENO);
-        for (int descriptor : {input[0], input[1], output[0], output[1], errors[0], errors[1]})
-            close(descriptor);
-        execlp("clang", "clang", "-x", "c", "-std=c11", "-O3", "-gline-tables-only", "-fno-math-errno", "-S",
-               "-emit-llvm", "-o", "-", "-", static_cast<char *>(nullptr));
-        _exit(127);
-    }
-    close(input[0]);
-    close(output[1]);
-    close(errors[1]);
-    auto messages = std::async(std::launch::async, readPipe, errors[0]);
-    size_t sent = 0;
-    while (sent < source.size()) {
-        auto written = write(input[1], source.data() + sent, source.size() - sent);
-        if (written < 0) throw runtime_error("cannot write clang input");
-        sent += written;
-    }
-    close(input[1]);
-    auto result = readPipe(output[0]);
-    auto message = messages.get();
-    int status;
-    if (waitpid(child, &status, 0) < 0 || !WIFEXITED(status) || WEXITSTATUS(status))
+static std::unique_ptr<Module> clangSource(llvm::LLVMContext &context, const Implementation &entry, const string &source,
+                                           const string &key, Diagnostics &diagnostics) {
+    static auto headers = compilerHeaders();
+    auto files = llvm::makeIntrusiveRefCnt<llvm::vfs::OverlayFileSystem>(headers);
+    auto tree = llvm::makeIntrusiveRefCnt<llvm::vfs::InMemoryFileSystem>();
+    for (auto &[path, bytes] : entry.files)
+        tree->addFile(path, 0, llvm::MemoryBuffer::getMemBuffer(path == key ? source : bytes));
+    auto root = key.substr(0, key.rfind('/') + 1);
+    if (entry.files.contains(root + "rwkernel_argument.h"))
+        tree->addHardLink(root + "../rwkernel_argument.h", root + "rwkernel_argument.h");
+    files->pushOverlay(tree);
+    clang::FileSystemOptions locations;
+    auto manager = llvm::makeIntrusiveRefCnt<clang::FileManager>(locations, files);
+    std::unique_ptr<Module> result;
+    clang::tooling::ToolInvocation compiler(
+        {"clang", "-x", "c", "-std=c11", "-O3", "-gline-tables-only", "-fno-math-errno", "-nostdinc", "--no-default-config",
+         "-isystem", "/compiler", "-isystem", "/system/" SYSTEM_ARCHITECTURE, "-isystem", "/system",
+         "-fno-caret-diagnostics", "-fsyntax-only", key},
+        std::make_unique<GenerateModule>(context, result), manager.get());
+    string message;
+    llvm::raw_string_ostream stream(message);
+    clang::DiagnosticOptions options;
+    options.ShowPresumedLoc = true;
+    clang::TextDiagnosticPrinter printer(stream, options);
+    compiler.setDiagnosticConsumer(&printer);
+    if (!compiler.run() || !result)
         throw Failure(message.empty() ? "clang failed" : message, "clang", key);
     if (!message.empty()) diagnostics.report("warning", "clang", key, message);
     return result;
@@ -206,7 +213,7 @@ static llvm::Function *importSource(Module &module, const Implementation &entry,
         arguments += name;
     }
     string key = cSourceKey(entry.name);
-    string source = "#include <stdint.h>\n#line 1 \"" + key + "\"\n" + entry.source + "\n" + result +
+    string source = "#include <stdint.h>\n#line 1 \"" + key + "\"\n" + entry.files.at(key) + "\n" + result +
                     " rwkernel" + leaf + "(" + (prototype.empty() ? "void" : prototype) + ");\n";
     string call = "rwkernel" + leaf + "(" + arguments + ")";
     if (!standalone) {
@@ -236,10 +243,7 @@ static llvm::Function *importSource(Module &module, const Implementation &entry,
         }
         source += "writes[0]=" + call + ";return 0;}\n";
     }
-    llvm::SMDiagnostic diagnostic;
-    auto input =
-        llvm::parseAssemblyString(clangSource(source, key, diagnostics), diagnostic, module.getContext());
-    if (!input) throw runtime_error(diagnostic.getMessage().str());
+    auto input = clangSource(module.getContext(), entry, source, key, diagnostics);
     auto wrapper = input->getFunction(symbol);
     if (!wrapper || wrapper->isDeclaration()) throw Unsupported("missing implementation of " + entry.name);
     checkAnchors(*wrapper, key, diagnostics);

@@ -39,6 +39,40 @@ const Library::Record &Library::definition(const string &key) const {
     return definitions.emplace(key, read(library, key.substr(5))).first->second;
 }
 
+vector<string> Library::members(const string &base) const {
+    vector<string> result;
+    uint64_t bytes;
+    auto list = [&](char *names, uint64_t size) {
+        if (kvspaceList(space, base.data(), base.size(), &library, KVSPACE_TEXT_STRICT, names, size, &bytes, nullptr, nullptr))
+            throw Failure("cannot list definitions", "invalid-path", "/lib/" + base);
+    };
+    list(nullptr, 0);
+    vector<char> names(bytes);
+    list(names.data(), names.size());
+    for (size_t index = 0; index < bytes;) {
+        string member(names.data() + index);
+        index += member.size() + 1;
+        result.push_back(std::move(member));
+    }
+    return result;
+}
+
+std::map<string, string> Library::sources(const string &name) const {
+    std::map<string, string> files;
+    vector<string> pending{name + "/.src/c/"};
+    while (!pending.empty()) {
+        auto base = std::move(pending.back());
+        pending.pop_back();
+        for (auto &member : members(base)) {
+            auto key = base + member;
+            if (member.ends_with('/')) pending.push_back(std::move(key));
+            else files.emplace("/lib/" + key, text("/lib/" + key));
+        }
+    }
+    if (!files.contains(cSourceKey(name))) throw Failure("missing main C source", "invalid-source", cSourceKey(name));
+    return files;
+}
+
 vector<string> Library::targets(const string &path) const {
     if (!path.starts_with("/lib/") || path.contains("//") || path.contains('.'))
         throw Failure("expected a library directory", "invalid-path", path);
@@ -46,17 +80,7 @@ vector<string> Library::targets(const string &path) const {
     while (!pending.empty()) {
         auto base = std::move(pending.back());
         pending.pop_back();
-        uint64_t bytes;
-        auto list = [&](char *names, uint64_t size) {
-            if (kvspaceList(space, base.data(), base.size(), &library, KVSPACE_TEXT_STRICT, names, size, &bytes, nullptr, nullptr))
-                throw Failure("cannot list definitions", "invalid-path", "/lib/" + base);
-        };
-        list(nullptr, 0);
-        vector<char> names(bytes);
-        list(names.data(), names.size());
-        for (size_t index = 0; index < bytes;) {
-            string member(names.data() + index);
-            index += member.size() + 1;
+        for (auto &member : members(base)) {
             if (member == ".src") result.push_back("/lib/" + base.substr(0, base.size() - 1));
             else if (member == ".param/" && !base.empty()) {
                 auto key = "/lib/" + base.substr(0, base.size() - 1);

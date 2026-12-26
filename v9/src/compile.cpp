@@ -1,7 +1,5 @@
 #include "compiler.hpp"
 #include <charconv>
-#include <filesystem>
-#include <sstream>
 #include <ranges>
 #include <rwkernel_argument.h>
 
@@ -79,35 +77,6 @@ static void requireCompute(const Library &library, const string &name) {
                           {}, "runtime-dispatch");
 }
 
-static string sourceTree(const Library &library, const string &root, const string &file,
-                         std::set<string> &headers) {
-    std::istringstream input(library.text(root + file));
-    string result, line;
-    unsigned number = 0;
-    while (std::getline(input, line)) {
-        ++number;
-        auto start = line.find_first_not_of(" \t");
-        if (start == string::npos || line.compare(start, 10, "#include \"") != 0) {
-            if (line != "#pragma once") result += line;
-            result += '\n';
-            continue;
-        }
-        auto end = line.find('"', start + 10);
-        if (end == string::npos) throw Unsupported("invalid local include", root + file);
-        auto include = line.substr(start + 10, end - start - 10);
-        if (include == "../rwkernel_argument.h") include.erase(0, 3);
-        auto path = (std::filesystem::path(file).parent_path() / include).lexically_normal();
-        if (path.is_absolute() || path.string().starts_with("../"))
-            throw Unsupported("include outside source tree", root + file);
-        if (headers.insert(path.string()).second) {
-            result += "#line 1 \"" + root + path.string() + "\"\n";
-            result += sourceTree(library, root, path.string(), headers);
-        }
-        result += "#line " + to_string(number + 1) + " \"" + root + file + "\"\n";
-    }
-    return result;
-}
-
 static Implementation readImplementation(const Library &library, Kernel &kernel, const string &name) {
     requireCompute(library, name);
     string base = "/lib/" + name;
@@ -116,14 +85,11 @@ static Implementation readImplementation(const Library &library, Kernel &kernel,
     auto time = library.ctime(dependency);
     string compiler = library.text(prefix + "/compiler");
     require(compiler == "clang", "cannot fuse C with " + compiler);
-    std::set<string> headers;
-    auto root = base + "/.src/c/";
-    auto source = sourceTree(library, root, cSourceKey(name).substr(root.size()), headers);
     auto signature = library.text(base, "def rwkernel");
     require(signature.size() == 5 && signature.substr(2) == string("\1\0\0", 3),
             base + ": expected fixed inputs and one scalar output");
     unsigned count = uint8_t(signature[0]) | (uint8_t(signature[1]) << 8);
-    Implementation entry{name, std::move(source), library.parameter(base + "/.param/[0,1]"), {}, {}};
+    Implementation entry{name, library.parameter(base + "/.param/[0,1]"), library.sources(name), {}, {}};
     argumentMask(entry.result);
     for (unsigned i = 1; i <= count; ++i) {
         auto type = library.parameter(base + "/.param/[0,-" + to_string(i) + "]");

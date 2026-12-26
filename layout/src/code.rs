@@ -1493,14 +1493,19 @@ pub fn write_struct_decl(kv: &mut Kv, decl: &StructDecl) -> Result<(), String> {
     Ok(())
 }
 
+fn local_header(line: &str) -> Option<&str> {
+    let directive = line.trim_start().strip_prefix('#')?.trim_start();
+    let filename = directive.strip_prefix("include")?.trim_start().strip_prefix('"')?;
+    Some(filename.split_once('"')?.0)
+}
+
 fn collect_headers(
     path: &std::path::Path,
     source: &str,
     directory: &str,
     files: &mut std::collections::BTreeMap<String, String>,
 ) -> Result<(), String> {
-    for line in source.lines() {
-        let Some(include) = line.trim().strip_prefix("#include \"").and_then(|s| s.strip_suffix('"')) else { continue };
+    for include in source.lines().filter_map(local_header) {
         if include == "kvlang_runtime.h" { continue; }
         if std::path::Path::new(include).is_absolute() {
             return Err(format!("include outside source tree: {include}"));
@@ -1600,9 +1605,12 @@ fn register_implementation(
     let name = keytree::qualified_name(&decl.pkg, &decl.sig.name);
     let filename = &name.rsplit('/').next().unwrap()[1..];
     let (mut files, digest) = implementation_sources(path.filter(|_| language == "c"), source)?;
-    let host = host || source.lines().any(|line| line.trim() == "#include \"kvlang_runtime.h\"");
+    let host = host || source.lines().filter_map(local_header).any(|name| name == "kvlang_runtime.h");
     let target = if host { "host" } else if files.contains_key("rwkernel_slot.h") { "slot" } else { "compute" };
-    files.insert(format!("{filename}.{extension}"), source.to_owned());
+    let main = format!("{filename}.{extension}");
+    if files.insert(main.clone(), source.to_owned()).is_some() {
+        return Err(format!("header conflicts with main source: {main}"));
+    }
     declare_rwkernel(kv, decl, true)?;
     let base = format!("/lib/{name}/.implementation/{language}");
     let sources = format!("/lib/{name}/.src/{language}/");

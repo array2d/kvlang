@@ -72,7 +72,8 @@ inline string cSourceKey(const string &name) {
 }
 
 struct Implementation {
-    string name, source, result;
+    string name, result;
+    std::map<string, string> files;
     vector<string> inputs;
     vector<bool> unions;
 };
@@ -107,12 +108,14 @@ class Library {
     mutable std::map<string, Record> definitions;
     Record read(const kvspace_anchor_t &directory, const string &suffix) const;
     const Record &definition(const string &key) const;
+    vector<string> members(const string &directory) const;
 
   public:
     Library(const string &connection, Diagnostics &diagnostics);
     Library(const Library &) = delete;
     Library &operator=(const Library &) = delete;
     vector<string> targets(const string &path) const;
+    std::map<string, string> sources(const string &name) const;
     string parameter(const string &key, const Operand *source = nullptr) const;
     string implementationTarget(const string &name) const;
     void bindBuiltin(Kernel &kernel, const string &name) const;

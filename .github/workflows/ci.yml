@@ -1297,7 +1297,7 @@ jobs:
           grep -F '[-Wpartial-fusion]' <<< "$reason"
           bin/v9 check "$loops" /lib/sequence/zero -fdiagnostics-format=json 2>&1 >/dev/null | python3 -c '
           import json, sys
-          warning = next(item for item in map(json.loads,sys.stdin) if item["code"] == "-Wdivision-by-zero")
+          warning, = [item for item in map(json.loads,sys.stdin) if item["code"] == "-Wdivision-by-zero"]
           assert warning["source"].startswith("/lib/sequence/zero/.src:2:") and int(warning["ctime"]) > 0
           assert warning["location"] == "/lib/sequence/zero/.text/[1,-2]"
           '
@@ -1964,11 +1964,27 @@ jobs:
                       entry=Path(folder)/"change.c"
                       headers=entry.parent/"helpers"
                       headers.mkdir()
-                      entry.write_text(Path("rwkernel/_neg.c").read_text().splitlines()[0].replace("_neg(","demo/_change(")+'\n#include "helpers/first.h"\nuint64_t rwkernel_change(uint64_t value) { return value + amount; }\n')
-                      (headers/"first.h").write_text('#include "second.h"\n')
+                      entry.write_text(Path("rwkernel/_neg.c").read_text().splitlines()[0].replace("_neg(","demo/_change(")+'\n# include "helpers/first.h"\nuint64_t rwkernel_change(uint64_t value) { return value + amount; }\n')
+                      (headers/"first.h").write_text('#if 0\n#include "second.h"\n#endif\n# include\t"second.h"\n')
                       (headers/"second.h").write_text(f'#define amount {amount}\n')
                       command("bin/kvlanglayout","rwkernel",store,"clang",entry)
               external(2)
+              import json
+              with tempfile.TemporaryDirectory() as folder:
+                  header = Path(folder)/"local.h"
+                  header.write_text("#define outside 20\n")
+                  layout(f"""def _invisible(int64 #value) -> (int64 #out) {{
+                      c = r#"
+          #define FILENAME "{header}"
+          #include FILENAME
+          uint64_t rwkernel_invisible(uint64_t value) {{return value+outside;}}"#
+                  }}""")
+                  report = subprocess.run(["bin/v9","compile",store,"/lib/_invisible","-fdiagnostics-format=json"],
+                                          text=True,capture_output=True)
+                  failure, = map(json.loads, report.stderr.splitlines())
+                  assert report.returncode and failure["code"] == "clang", report
+                  assert "/lib/_invisible/.src/c/invisible.c:3:" in failure["message"], failure
+                  assert "file not found" in failure["message"] and ".isa" not in tree("_invisible"), failure
               layout("""def demo/_change(int64 #value) -> (int64 #result) {
                   c = r#"uint64_t rwkernel_change(uint64_t x) { return x; }"#
               }""",success=False)
