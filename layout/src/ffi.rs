@@ -44,22 +44,10 @@ extern "C" {
         len: u32,
         langtype: *const c_char,
     ) -> *mut u8;
-    fn kvlangXvalueNewBool(
-        handle: *mut c_void,
-        key: *const c_char,
-        v: u8,
-        langtype: *const c_char,
-    ) -> *mut u8;
     fn kvlangXvalueNewInt64(
         handle: *mut c_void,
         key: *const c_char,
         v: i64,
-        langtype: *const c_char,
-    ) -> *mut u8;
-    fn kvlangXvalueNewFloat64(
-        handle: *mut c_void,
-        key: *const c_char,
-        v: f64,
         langtype: *const c_char,
     ) -> *mut u8;
 }
@@ -175,16 +163,6 @@ impl Kv {
     }
 }
 
-fn al_to_dims(kind: &str, array_len: i32) -> Vec<i32> {
-    if kind.starts_with("char/") {
-        vec![array_len.max(0)]
-    } else if array_len > 1 {
-        vec![array_len]
-    } else {
-        Vec::new()
-    }
-}
-
 pub static EMPTY_CSTR: [u8; 1] = [0];
 
 pub fn langtype_cstr(langtype: &str) -> CString {
@@ -221,30 +199,22 @@ pub fn with_langtype(wire: &[u8], langtype: &str) -> Vec<u8> {
     out
 }
 
-pub fn xvalue_to_wire(
-    kv: &mut Kv,
-    key: &str,
-    kind: &str,
-    raw: &[u8],
-    array_len: i32,
-    langtype: &str,
-) -> Result<(), String> {
-    let dims = al_to_dims(kind, array_len);
+pub fn xvalue_to_wire(kv: &mut Kv, key: &str, kind: &str, raw: &[u8]) -> Result<(), String> {
     let h = kv.handle();
     let ck = CString::new(key).expect("no NUL in key");
-    let lt = langtype_cstr(langtype);
-    if kind == "char" || kind.starts_with("char/") {
+    let lt = langtype_cstr(kind);
+    if kind.starts_with("[]char/") {
         return call_ctor("NewBufferArray", key, |_, _| unsafe {
             kvlangXvalueNewBufferArray(
                 h, ck.as_ptr(), raw.as_ptr(), raw.len() as u64, lt.as_ptr(),
             )
         });
     }
-    if !dims.is_empty() && !kind.starts_with('\'') && !kind.starts_with('/') {
-        let d: Vec<u64> = dims.iter().map(|&x| x as u64).collect();
+    if kind.starts_with('[') {
+        let dimensions: Vec<u64> = super::kvkind::parse_langtype(kind).0.into_iter().map(|size| size as u64).collect();
         return call_ctor("NewCompactArray", key, |_, _| unsafe {
             kvlangXvalueNewCompactArray(
-                h, ck.as_ptr(), d.as_ptr(), d.len() as u32,
+                h, ck.as_ptr(), dimensions.as_ptr(), dimensions.len() as u32,
                 raw.as_ptr(), raw.len() as u64, lt.as_ptr(),
             )
         });
@@ -292,14 +262,6 @@ pub fn new_char_byte(kv: &mut Kv, key: &str, bytes: &[u8], langtype: &str) -> Re
     })
 }
 
-pub fn new_bool(kv: &mut Kv, key: &str, v: bool, langtype: &str) -> Result<(), String> {
-    let h = kv.handle();
-    let ck = CString::new(key).expect("no NUL in key");
-    let lt = langtype_cstr(langtype);
-    call_ctor("NewBool", key, |_, _| unsafe {
-        kvlangXvalueNewBool(h, ck.as_ptr(), v as u8, lt.as_ptr())
-    })
-}
 
 pub fn new_int64(kv: &mut Kv, key: &str, v: i64, langtype: &str) -> Result<(), String> {
     let h = kv.handle();
@@ -307,14 +269,5 @@ pub fn new_int64(kv: &mut Kv, key: &str, v: i64, langtype: &str) -> Result<(), S
     let lt = langtype_cstr(langtype);
     call_ctor("NewInt64", key, |_, _| unsafe {
         kvlangXvalueNewInt64(h, ck.as_ptr(), v, lt.as_ptr())
-    })
-}
-
-pub fn new_float64(kv: &mut Kv, key: &str, v: f64, langtype: &str) -> Result<(), String> {
-    let h = kv.handle();
-    let ck = CString::new(key).expect("no NUL in key");
-    let lt = langtype_cstr(langtype);
-    call_ctor("NewFloat64", key, |_, _| unsafe {
-        kvlangXvalueNewFloat64(h, ck.as_ptr(), v, lt.as_ptr())
     })
 }

@@ -241,6 +241,7 @@ pub struct Field {
     pub name: String,
     pub ty: String,
     pub default: Option<Expr>,
+    pub body: std::sync::Arc<[u8]>,
 }
 
 #[derive(Clone)]

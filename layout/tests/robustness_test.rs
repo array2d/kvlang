@@ -235,6 +235,54 @@ fn non_expression_in_list_does_not_hang() {
 }
 
 #[test]
+fn struct_defaults_preserve_typed_paths_and_element_bytes() {
+    let mut library = store();
+    let kv = &mut library.kv;
+    let source = r#"struct Point {
+    pointer:*int64="/data/@int64:65"
+    root:*map="/"
+    absent:*int64=None
+    pair:[2]int64=[4,5]
+    narrow:[2,2]int16=[1,-2,3,-4]
+    ones:[3]uint8=[1 ...]
+    cleared:[1]uint32=[]
+    flags:[2]bool=[true,false]
+    chinese:[]char/utf32="汉"
+    scalar:int64=7
+}"#;
+    compile(kv, source).unwrap();
+    for (field, expected) in [
+        ("pointer", kvlanglayout::ffi::binary_path("/data/@int64:65").unwrap()),
+        ("root", kvlanglayout::ffi::binary_path("/").unwrap()),
+        ("absent", vec![]),
+        ("pair", [4i64, 5].into_iter().flat_map(i64::to_le_bytes).collect()),
+        ("narrow", [1i16, -2, 3, -4].into_iter().flat_map(i16::to_le_bytes).collect()),
+        ("ones", vec![1; 3]),
+        ("cleared", vec![0; 4]),
+        ("flags", vec![1, 0]),
+        ("chinese", ('汉' as u32).to_le_bytes().to_vec()),
+        ("scalar", 7i64.to_le_bytes().to_vec()),
+    ] {
+        let value = kv.get_one(&format!("/lib/Point/{field}"));
+        assert!(!value.is_empty(), "{field}");
+        assert_eq!(body(&value), expected, "{field}");
+    }
+    assert_eq!(kv.langtype_of("/lib/Point/narrow"), "[2,2]int16");
+    let before = kv.get_one("/lib/Point/pair");
+    for invalid in [
+        "*int64=/data/x", "*int64=\"relative\"", "*int64=\"/@int64:bad\"", "*int64=\"None\"",
+        "[2]int64=[1]", "[2]uint8=[0,256]", "[2]int64=[4,other]", "[2]int64=[4,1.5]",
+        "[2]bool=[true,2]", "[]char/ascii=\"汉\"", "[2]Point=[1,2]", "float16=0.5",
+        "int64=9223372036854775808", "uint64=18446744073709551616",
+    ] {
+        let bad = format!("struct Point {{\nfield:{invalid}\n}}\n");
+        assert!(vet(&bad).is_err(), "{invalid}");
+        assert!(compile(kv, &bad).is_err(), "{invalid}");
+        assert_eq!(kv.get_one("/lib/Point/pair"), before, "{invalid}");
+    }
+}
+
+#[test]
 fn integral_float_default_for_int_field_is_kept() {
     let mut s = store();
     compile(&mut s.kv, "struct P {\n\tx:int64=3.0\n\ty:uint8=255\n}\n").unwrap();

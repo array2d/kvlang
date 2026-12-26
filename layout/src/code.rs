@@ -13,7 +13,7 @@ pub fn init_dirs(kv: &mut Kv) -> Result<(), String> {
     kv.mkindex("/lib/")?;
     kv.mkindex("/vthread/")?;
     if kv.get_one("/vthread/‥nextvid").is_empty() {
-        ffi::xvalue_to_wire(kv, "/vthread/‥nextvid", "uint64", &1u64.to_le_bytes(), 0, "uint64")?;
+        ffi::xvalue_to_wire(kv, "/vthread/‥nextvid", "uint64", &1u64.to_le_bytes())?;
     }
     Ok(())
 }
@@ -1437,7 +1437,7 @@ fn write_func(
             Cell::Slot(name, "", _) => kvkind::new_call(kv, &key, kvkind::KIND_RWKERNEL, (0, 0), 0, name),
             Cell::Slot(name, kind, _) => kvkind::new_typed_rwkernel(kv, &key, name, kind),
             Cell::Characters(value, kind, ty) => ffi::new_char(kv, &key, kind, value, ty),
-            Cell::Literal(kind, bytes) => ffi::xvalue_to_wire(kv, &key, kind, bytes, i32::from(!bytes.is_empty()), kind),
+            Cell::Literal(kind, bytes) => ffi::xvalue_to_wire(kv, &key, kind, bytes),
         }
     }).map_err(werr)?;
     let labels = &a.labels;
@@ -1476,52 +1476,11 @@ pub fn write_struct_decl(kv: &mut Kv, decl: &StructDecl) -> Result<(), String> {
     let werr = |e: String| format!("kvspace write {base}: {e}");
     kv.del_tree(&base).map_err(werr)?;
     kvkind::new_struct(kv, &base).map_err(werr)?;
-    for fld in &decl.fields {
-        field_default(kv, &keytree::member(&base, &fld.name), &fld.ty, fld.default.as_ref())
-            .map_err(werr)?;
+    for field in &decl.fields {
+        let key = keytree::member(&base, &field.name);
+        ffi::xvalue_to_wire(kv, &key, &field.ty, &field.body).map_err(werr)?;
     }
     Ok(())
-}
-
-fn field_default(
-    kv: &mut Kv,
-    key: &str,
-    ty: &str,
-    default: Option<&Expr>,
-) -> Result<(), String> {
-    if ty.starts_with('*') || kvkind::is_map_langtype(ty) {
-        return ffi::xvalue_to_wire(kv, key, ty, &[], 0, ty);
-    }
-    let (dims, base) = kvkind::parse_langtype(ty);
-    let s = default.map(|e| e.val.clone()).unwrap_or_default();
-    let langtype = ty;
-    if base.starts_with("char/") {
-        return ffi::new_char(kv, key, &base, &s, langtype);
-    }
-    if !dims.is_empty() {
-        return ffi::xvalue_to_wire(kv, key, &base, &[], dims.iter().product(), langtype);
-    }
-    let i = || {
-        s.parse::<i128>()
-            .ok()
-            .or_else(|| s.parse::<f64>().ok().map(|f| f as i128))
-            .unwrap_or(0)
-    };
-    let f = || s.parse::<f64>().unwrap_or(0.0);
-    match base.as_str() {
-        "bool" => ffi::new_bool(kv, key, s == "true", langtype),
-        "int8" => ffi::xvalue_to_wire(kv, key, "int8", &(i() as i8).to_le_bytes(), 1, langtype),
-        "int16" => ffi::xvalue_to_wire(kv, key, "int16", &(i() as i16).to_le_bytes(), 1, langtype),
-        "int32" => ffi::xvalue_to_wire(kv, key, "int32", &(i() as i32).to_le_bytes(), 1, langtype),
-        "int64" => ffi::new_int64(kv, key, i() as i64, langtype),
-        "uint8" => ffi::xvalue_to_wire(kv, key, "uint8", &[i() as u8], 1, langtype),
-        "uint16" => ffi::xvalue_to_wire(kv, key, "uint16", &(i() as u16).to_le_bytes(), 1, langtype),
-        "uint32" => ffi::xvalue_to_wire(kv, key, "uint32", &(i() as u32).to_le_bytes(), 1, langtype),
-        "uint64" => ffi::xvalue_to_wire(kv, key, "uint64", &(i() as u64).to_le_bytes(), 1, langtype),
-        "float32" => ffi::xvalue_to_wire(kv, key, "float32", &(f() as f32).to_le_bytes(), 1, langtype),
-        "float64" => ffi::new_float64(kv, key, f(), langtype),
-        _ => ffi::xvalue_to_wire(kv, key, &base, &[], 1, langtype),
-    }
 }
 
 fn collect_headers(

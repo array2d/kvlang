@@ -204,7 +204,7 @@ pub(crate) fn new_call(
 ) -> Result<(), String> {
     let mut raw = counts_body(counts.0, counts.1, flags)?;
     raw.extend_from_slice(name.as_bytes());
-    ffi::xvalue_to_wire(kv, key, kind, &raw, 1, kind)
+    ffi::xvalue_to_wire(kv, key, kind, &raw)
 }
 
 pub fn new_typed_rwkernel(kv: &mut ffi::Kv, key: &str, name: &str, langtype: &str) -> Result<(), String> {
@@ -212,13 +212,13 @@ pub fn new_typed_rwkernel(kv: &mut ffi::Kv, key: &str, name: &str, langtype: &st
     raw.extend_from_slice(name.as_bytes());
     raw.push(0);
     raw.extend_from_slice(langtype.as_bytes());
-    ffi::xvalue_to_wire(kv, key, KIND_RWKERNEL, &raw, 1, KIND_RWKERNEL)
+    ffi::xvalue_to_wire(kv, key, KIND_RWKERNEL, &raw)
 }
 
 pub fn new_def_rwkernel(kv: &mut ffi::Kv, key: &str, nr: i32, nw: i32, dynamic: bool, source: &str) -> Result<(), String> {
     let mut header = counts_body(nr, nw, dynamic.into())?;
     header.extend_from_slice(source.as_bytes());
-    ffi::xvalue_to_wire(kv, key, KIND_DEF_RWKERNEL, &header, 1, KIND_DEF_RWKERNEL)
+    ffi::xvalue_to_wire(kv, key, KIND_DEF_RWKERNEL, &header)
 }
 
 pub(crate) const OPTIONAL: u8 = 1;
@@ -246,7 +246,7 @@ pub fn new_def_param(kv: &mut ffi::Kv, key: &str, parameter: &crate::ast::Param)
     raw.extend_from_slice(parameter.value_type().as_bytes());
     raw.push(0);
     raw.extend_from_slice(parameter.name.as_bytes());
-    ffi::xvalue_to_wire(kv, key, KIND_DEF_LANGTYPE, &raw, 1, KIND_DEF_LANGTYPE)
+    ffi::xvalue_to_wire(kv, key, KIND_DEF_LANGTYPE, &raw)
 }
 
 pub fn def_param_full(data: &[u8]) -> Option<crate::ast::Param> {
@@ -274,15 +274,15 @@ pub fn def_param_full(data: &[u8]) -> Option<crate::ast::Param> {
 }
 
 pub fn new_struct(kv: &mut ffi::Kv, key: &str) -> Result<(), String> {
-    ffi::xvalue_to_wire(kv, key, KIND_DEF_STRUCT, &[], 1, KIND_DEF_STRUCT)
+    ffi::xvalue_to_wire(kv, key, KIND_DEF_STRUCT, &[])
 }
 
 pub fn new_rwfunc_dir(kv: &mut ffi::Kv, key: &str) -> Result<(), String> {
-    ffi::xvalue_to_wire(kv, key, KIND_RWFUNC, &[], 1, KIND_RWFUNC)
+    ffi::xvalue_to_wire(kv, key, KIND_RWFUNC, &[])
 }
 
 pub fn new_rwfunc_anchor(kv: &mut ffi::Kv, key: &str, nr: i32, nw: i32, dynamic: bool) -> Result<(), String> {
-    ffi::xvalue_to_wire(kv, key, KIND_RWFUNC, &counts_body(nr, nw, dynamic.into())?, 1, KIND_RWFUNC)
+    ffi::xvalue_to_wire(kv, key, KIND_RWFUNC, &counts_body(nr, nw, dynamic.into())?)
 }
 
 pub fn rwfunc_num_reads(body: &[u8]) -> i32 {

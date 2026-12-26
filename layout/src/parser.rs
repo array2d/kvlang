@@ -538,6 +538,7 @@ impl Parser {
                 });
                 break;
             }
+            let position = self.peek().pos;
             let fname = self.advance().value;
             let mut ty = String::new();
             if self.peek().kind == Kind::Colon {
@@ -567,14 +568,16 @@ impl Parser {
                 {
                     self.push_unknown_type("struct field", &fname, &ty, pos);
                 }
-                if let Some(d) = &default {
-                    for mut diag in super::lower::check_field_default(&fname, &ty, d) {
-                        diag.pos = pos;
-                        self.errors.push(diag);
-                    }
-                }
             }
+            let body = match super::lower::field_body(&ty, default.as_ref()) {
+                Ok(bytes) => bytes.into(),
+                Err(error) => {
+                    self.error_at(position, format!("struct field {fname:?}: {error}"));
+                    continue;
+                }
+            };
             fields.push(Field {
+                body,
                 name: fname,
                 ty,
                 default,

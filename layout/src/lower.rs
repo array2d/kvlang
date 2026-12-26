@@ -3319,42 +3319,95 @@ fn check_literal(target: &str, e: &Expr, diags: &mut Vec<Diagnostic>) -> bool {
     }
 }
 
-pub fn check_field_default(name: &str, ty: &str, e: &Expr) -> Vec<Diagnostic> {
-    let mut diags = Vec::new();
-    if ty.starts_with('*') || ty.starts_with('@') {
-        return diags;
+fn field_scalar(kind: &str, value: Option<&Expr>) -> Result<Vec<u8>, String> {
+    let invalid = || format!("invalid default for {kind}");
+    let text = value.map_or("0", |expression| expression.val.as_str());
+    if kind == "bool" {
+        return match value {
+            None => Ok(vec![0]),
+            Some(expression) if expression.is_leaf() && expression.quote == 0 => {
+                text.parse::<bool>().map(|flag| vec![u8::from(flag)]).map_err(|_| invalid())
+            }
+            _ => Err(invalid()),
+        };
     }
-    let (dims, base) = super::kvkind::parse_langtype(ty);
-    let scalar = dims.is_empty()
-        && (builtin::is_int_kind(&base) || builtin::is_float_kind(&base) || base == "bool");
-    if !scalar {
-        return diags;
+    if value.is_some_and(|expression| !matches!(expression.lit, LitKind::LitInt | LitKind::LitFloat)) {
+        return Err(invalid());
     }
-    if !e.is_leaf() {
-        push_write_diag(
-            &mut diags,
-            format!("struct field {name:?}: default for {ty} must be a literal, got `{e}`"),
-        );
-    } else if base == "bool" {
-        if e.quote != 0 || (e.val != "true" && e.val != "false") {
-            push_write_diag(
-                &mut diags,
-                format!(
-                    "struct field {name:?}: bool default must be true/false, got {:?}",
-                    e.val
-                ),
-            );
+    let decimal = || text.parse::<f64>().ok().filter(|number| number.is_finite()).ok_or_else(invalid);
+    match kind {
+        "float64" => Ok(decimal()?.to_le_bytes().to_vec()),
+        "float32" => text.parse::<f32>().ok().filter(|number| number.is_finite())
+            .map(|number| number.to_le_bytes().to_vec()).ok_or_else(invalid),
+        _ => {
+            let (minimum, maximum) = int_bounds(kind).ok_or_else(invalid)?;
+            let integer = if value.is_some_and(|expression| expression.lit == LitKind::LitFloat) {
+                let number = decimal()?;
+                if number.fract() != 0.0 { return Err(invalid()); }
+                number as i128
+            } else {
+                text.parse::<i128>().map_err(|_| invalid())?
+            };
+            if !(minimum..=maximum).contains(&integer) {
+                return Err(format!("{text} out of range for {kind}"));
+            }
+            let width = builtin::int_kind_width(kind) as usize / 8;
+            Ok(integer.to_le_bytes()[..width].to_vec())
         }
-    } else if !check_literal(&base, e, &mut diags) {
-        push_write_diag(
-            &mut diags,
-            format!(
-                "struct field {name:?}: default for {ty} must be a numeric literal, got {:?}",
-                e.val
-            ),
-        );
     }
-    diags
+}
+
+pub(crate) fn field_body(ty: &str, default: Option<&Expr>) -> Result<Vec<u8>, String> {
+    let invalid = || format!("invalid default for {ty}");
+    if ty.starts_with('*') {
+        return match default {
+            None => Ok(Vec::new()),
+            Some(value) if value.quote == 0 && is_none_lit(value) => Ok(Vec::new()),
+            Some(value) if pointer_literal(value, ty) => super::ffi::binary_path(&value.val),
+            _ => Err(invalid()),
+        };
+    }
+    if ty == "map" || super::kvkind::is_map_langtype(ty) {
+        return match default {
+            None => Ok(Vec::new()),
+            Some(value) if value.op == "map/new" && value.args.is_empty() => Ok(Vec::new()),
+            _ => Err(invalid()),
+        };
+    }
+    if matches!(ty, "[]char/utf8" | "[]char/ascii" | "[]char/utf32") {
+        let Some(value) = default else { return Ok(Vec::new()) };
+        if value.quote == 0 || (ty == "[]char/ascii" && !value.val.is_ascii()) {
+            return Err(invalid());
+        }
+        return Ok(if ty == "[]char/utf32" {
+            value.val.chars().flat_map(|character| (character as u32).to_le_bytes()).collect()
+        } else {
+            value.val.as_bytes().to_vec()
+        });
+    }
+    if !ty.starts_with('[') { return field_scalar(ty, default); }
+    let (dimensions, kind) = super::kvkind::parse_langtype(ty);
+    if dimensions.is_empty() || dimensions.len() > 64 || dimensions.iter().any(|size| *size <= 0) {
+        return Err(invalid());
+    }
+    let count = dimensions.iter().try_fold(1usize, |count, size| count.checked_mul(*size as usize)).ok_or_else(invalid)?;
+    let zero = field_scalar(&kind, None)?;
+    if count > u32::MAX as usize / zero.len() { return Err(invalid()); }
+    match default {
+        None => Ok(zero.repeat(count)),
+        Some(value) if value.op == "compactarray/new" && value.args.is_empty() => Ok(zero.repeat(count)),
+        Some(value) if value.op == "compactarray/fill" && value.args.len() == 1 => {
+            Ok(field_scalar(&kind, value.args.first())?.repeat(count))
+        }
+        Some(value) if value.op == "compactarray/new" && value.args.len() == count => {
+            let mut bytes = Vec::with_capacity(count * zero.len());
+            for element in &value.args {
+                bytes.extend(field_scalar(&kind, Some(element))?);
+            }
+            Ok(bytes)
+        }
+        _ => Err(invalid()),
+    }
 }
 
 fn check_element(kind: &str, e: &Expr, diags: &mut Vec<Diagnostic>) {
