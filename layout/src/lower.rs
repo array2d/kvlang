@@ -1233,24 +1233,13 @@ fn lower_for_with_cont(
 }
 
 
-fn is_none_comparison(inst: &Instruction) -> bool {
-    let Some(e) = inst.expr.as_ref() else {
-        return false;
-    };
-    if e.op != "==" && e.op != "!=" {
-        return false;
-    }
-    e.args.iter().any(|a| a.is_leaf() && a.val == "None")
-}
-
 fn flatten_nested_calls(inst: &Instruction, lg: &mut LabelGen) -> (Instruction, Vec<Stmt>) {
     let mut extra = Vec::new();
     let mut flat = inst.clone();
-    let none_test = is_none_comparison(inst);
     flat.expr = inst
         .expr
         .as_ref()
-        .map(|e| flatten_expr_with(e, lg, &mut extra, none_test));
+        .map(|e| flatten_expr_with(e, lg, &mut extra));
     for statement in &mut extra {
         if let Stmt::Instruction(nested) = statement {
             nested.pos = inst.pos;
@@ -1259,27 +1248,11 @@ fn flatten_nested_calls(inst: &Instruction, lg: &mut LabelGen) -> (Instruction, 
     (flat, extra)
 }
 
-fn flatten_expr_with(e: &Expr, lg: &mut LabelGen, extra: &mut Vec<Stmt>, none_test: bool) -> Expr {
+fn flatten_expr_with(e: &Expr, lg: &mut LabelGen, extra: &mut Vec<Stmt>) -> Expr {
     if e.is_leaf() {
         return e.clone();
     }
-    if none_test && e.op == ast::DEREF_OP {
-        if let Some(inner) = e.args.first() {
-            if inner.op == "kvlang/resolvekey" {
-                let position_slot = lg.tmp();
-                extra.push(Stmt::Instruction(Instruction {
-                    comments: Vec::new(),
-                    expr: Some(inner.clone()),
-                    writes: vec![position_slot.clone()],
-                    write_types: Vec::new(),
-                    arrow_left: false,
-                    operand_kind: String::new(),
-                    pos: Pos::default(),
-                }));
-                return ast::leaf(&format!("*{position_slot}"));
-            }
-        }
-    }
+    let presence = matches!(e.op.as_str(), "==" | "!=") && e.args.iter().any(is_none_lit);
     let mut new_args = Vec::with_capacity(e.args.len());
     for arg in &e.args {
         if arg.op == ast::DEREF_OP && arg.args[0].is_leaf() {
@@ -1287,9 +1260,9 @@ fn flatten_expr_with(e: &Expr, lg: &mut LabelGen, extra: &mut Vec<Stmt>, none_te
             continue;
         }
         if !arg.is_leaf() {
-            let flat_expr = flatten_expr_with(arg, lg, extra, none_test);
-            if none_test && flat_expr.is_leaf() && flat_expr.val.starts_with(ast::DEREF_OP) {
-                new_args.push(flat_expr);
+            let flat_expr = flatten_expr_with(arg, lg, extra);
+            if presence && flat_expr.op == ast::DEREF_OP {
+                new_args.push(ast::leaf(&format!("*{}", flat_expr.args[0].val)));
                 continue;
             }
             let tmp = lg.tmp();
@@ -1320,6 +1293,9 @@ fn flatten_expr_with(e: &Expr, lg: &mut LabelGen, extra: &mut Vec<Stmt>, none_te
         } else {
             new_args.push(arg.clone());
         }
+    }
+    if presence && is_none_lit(&new_args[0]) {
+        new_args.swap(0, 1);
     }
     Expr {
         named_members: e.named_members,
@@ -2948,7 +2924,7 @@ pub(crate) fn slot_is_plain_name(w: &str) -> bool {
 }
 
 fn is_none_lit(e: &Expr) -> bool {
-    e.is_leaf() && e.val == "None"
+    e.is_leaf() && e.quote == 0 && e.val == "None"
 }
 
 pub(crate) fn container_elem(ty: &str) -> Option<String> {

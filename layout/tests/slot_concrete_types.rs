@@ -62,6 +62,18 @@ fn compile(tag: &str, src: &str) -> (TempDir, Kv) {
 }
 
 #[test]
+fn map_parameter_presence_uses_member_pointer_type() {
+    let (_directory, mut space) = compile("parameter_presence", r#"
+def probe(*'int64'int64 #members, *int64 #key) -> (*bool #found) {
+    *key -> index:int64
+    (*members)/{index} != None -> *found
+}
+"#);
+    assert_eq!(read_slot_type(&mut space, "/lib/probe/.text/[2,1]"), "*int64");
+    assert_eq!(space.langtype_of("/lib/probe/.text/[3,-2]"), "*int64");
+}
+
+#[test]
 fn parameter_slots_remove_one_pointer_layer() {
     let (_dir, mut kv) = compile(
         "pointer_depth",
