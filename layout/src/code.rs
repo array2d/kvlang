@@ -98,7 +98,7 @@ pub enum StoreCallee {
     DefRwkernel(FuncSig),
 }
 
-fn store_callee(kv: &mut Kv, op: &str) -> Option<StoreCallee> {
+fn store_callee(kv: &Kv, op: &str) -> Option<StoreCallee> {
     let name = op.strip_prefix("/lib/").unwrap_or(op);
     if name.is_empty() {
         return None;
@@ -143,14 +143,22 @@ impl UnitNames {
 }
 
 struct Externals<'a> {
-    store: Option<&'a mut Kv>,
+    store: Option<&'a Kv>,
     cache: HashMap<String, Option<StoreCallee>>,
 }
 
 impl Externals<'_> {
+    fn add_kernel_signatures(&self, signatures: &mut lower::SigTable) {
+        for (name, callee) in &self.cache {
+            if let Some(StoreCallee::DefRwkernel(signature)) = callee {
+                signatures.entry(name.clone()).or_insert_with(|| signature.clone());
+            }
+        }
+    }
+
     fn get(&mut self, name: &str) -> Option<&StoreCallee> {
         if !self.cache.contains_key(name) {
-            let found = self.store.as_mut().and_then(|kv| store_callee(kv, name));
+            let found = self.store.and_then(|kv| store_callee(kv, name));
             self.cache.insert(name.to_string(), found);
         }
         self.cache.get(name).and_then(Option::as_ref)
@@ -357,7 +365,7 @@ fn resolve_source_instruction_body(
 }
 
 pub(crate) fn check_library_names(
-    mut store: Option<&mut Kv>,
+    store: Option<&Kv>,
     definitions: impl IntoIterator<Item = (String, &'static str)>,
 ) -> Result<(), String> {
     let mut names = HashMap::new();
@@ -371,7 +379,7 @@ pub(crate) fn check_library_names(
                 }
                 break;
             }
-            if let Some(kv) = store.as_deref_mut() {
+            if let Some(kv) = store {
                 let directory = format!("{path}/");
                 let existing = match kv.langtype_of(path).as_str() {
                     kvkind::KIND_DEF_STRUCT => kvkind::KIND_DEF_STRUCT,
@@ -393,7 +401,7 @@ pub(crate) fn check_library_names(
 
 fn analyze_file(
     src: &str,
-    store: Option<&mut Kv>,
+    store: Option<&Kv>,
 ) -> Result<CheckedFile, String> {
     let (file, mut diags) = parser::parse_code(src)?;
     let structs = collect_struct_table(&file);
@@ -429,11 +437,7 @@ fn analyze_file(
         let qual = keytree::qualified_name(&d.pkg, &d.sig.name);
         sigs.entry(qual).or_insert_with(|| d.sig.clone());
     }
-    for (name, callee) in &ext.cache {
-        if let Some(StoreCallee::DefRwkernel(signature)) = callee {
-            sigs.entry(name.clone()).or_insert_with(|| signature.clone());
-        }
-    }
+    ext.add_kernel_signatures(&mut sigs);
     let facts: Vec<lower::InplaceFacts> = normalized_functions.iter().map(lower::inplace_facts).collect();
     let mut credit: HashMap<String, lower::InplaceCallee> = HashMap::new();
     for name in facts.iter().flat_map(|f| f.callees()) {
@@ -930,7 +934,7 @@ fn reconstruct(kv: &mut Kv, dir: &str, name: &str) -> String {
     .full_text()
 }
 
-fn reconstruct_sig(kv: &mut Kv, dir: &str, name: &str, nr: i32, nw: i32, dynamic: bool) -> FuncSig {
+fn reconstruct_sig(kv: &Kv, dir: &str, name: &str, nr: i32, nw: i32, dynamic: bool) -> FuncSig {
     let mut signature = read_signature(kv, &keytree::lib_parameter_dir(dir), name, nr, nw, dynamic);
     let FuncSig { params, returns, .. } = &mut signature;
     let scopes = kv.get_one(&keytree::lib_path_scopes(dir.trim_end_matches('/')));
@@ -948,8 +952,8 @@ fn reconstruct_sig(kv: &mut Kv, dir: &str, name: &str, nr: i32, nw: i32, dynamic
     signature
 }
 
-fn read_signature(kv: &mut Kv, parameters: &str, name: &str, nr: i32, nw: i32, dynamic: bool) -> FuncSig {
-    let mut read_parameter = |column: i32| {
+fn read_signature(kv: &Kv, parameters: &str, name: &str, nr: i32, nw: i32, dynamic: bool) -> FuncSig {
+    let read_parameter = |column: i32| {
         let key = format!("{parameters}[0,{column}]");
         let (ty, inplace) = kvkind::def_param_full(&kv.get_one(&key))
             .unwrap_or_else(|| panic!("{key}: missing parameter type"));
@@ -1227,6 +1231,7 @@ fn may_loop(body: &[Stmt]) -> bool {
 }
 
 pub(crate) fn visit_source(
+    library: &Kv,
     name: &str,
     source: &str,
     mut emit: impl FnMut(u32, i32, Cell) -> Result<(), String>,
@@ -1254,9 +1259,10 @@ pub(crate) fn visit_source(
             emit(0, column, Cell::Slot(&parameter.name, &parameter.ty))?;
         }
     }
-    let signatures = HashMap::from([(name.to_string(), signature.clone())]);
-    let mut external = Externals { store: None, cache: HashMap::new() };
+    let mut signatures = HashMap::from([(name.to_string(), signature.clone())]);
+    let mut external = Externals { store: Some(library), cache: HashMap::new() };
     resolve_source_instruction_body(&mut function.body, &mut 0, &unit, &mut external)?;
+    external.add_kernel_signatures(&mut signatures);
     let structures = lower::StructTable::new();
     let analyzed = analyze_func(function, package.to_string(), &structures, &signatures, &mut external, Vec::new())?;
     visit_instructions(&analyzed, &structures, emit)?;

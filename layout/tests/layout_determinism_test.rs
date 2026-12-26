@@ -15,7 +15,7 @@ fn layout_in_process(run: usize) -> BTreeMap<String, Vec<u8>> {
         .status()
         .unwrap();
     assert!(status.success());
-    let mut library = Kv::conn(&directory.dsn());
+    let library = Kv::conn(&directory.dsn());
     let prefix = "/lib/probe/.text/";
     let slots: BTreeMap<_, _> = library.list(prefix, false, false).into_iter()
         .filter(|name| name.starts_with('['))

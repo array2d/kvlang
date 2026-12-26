@@ -6,6 +6,7 @@
 #include <cstring>
 #include <deque>
 #include <map>
+#include <memory>
 #include <kvspace/kvspace.h>
 #include <set>
 #include <stdexcept>
@@ -82,9 +83,13 @@ struct MachineCode {
 
 struct Diagnostics;
 
+struct LayoutLibrary;
+extern "C" void kvlangLayoutCloseLibrary(LayoutLibrary *);
+
 class Library {
     Diagnostics &diagnostics;
-    void *space;
+    void *space = nullptr;
+    std::unique_ptr<LayoutLibrary, decltype(&kvlangLayoutCloseLibrary)> layout;
     kvspace_anchor_t library;
     using Record = std::pair<string, string>;
     mutable std::map<string, Record> definitions;
@@ -95,7 +100,6 @@ class Library {
     Library(const string &connection, Diagnostics &diagnostics);
     Library(const Library &) = delete;
     Library &operator=(const Library &) = delete;
-    ~Library();
     vector<string> targets(const string &path) const;
     string implementationTarget(const string &name) const;
     bool find(const string &key) const;

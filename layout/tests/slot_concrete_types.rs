@@ -123,7 +123,7 @@ fn none_preserves_the_pointer_type_and_leaves_missing_values_untyped() {
         assert!(kvkind::body(&pointers.get_one(&key)).is_empty());
     }
 
-    let (_dictionary_directory, mut dictionary) = compile(
+    let (_dictionary_directory, dictionary) = compile(
         "dictionary_none",
         include_str!("../../tutorial/runtimec/05-dict/literal.kv"),
     );

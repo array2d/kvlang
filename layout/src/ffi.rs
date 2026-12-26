@@ -152,17 +152,17 @@ impl Kv {
             .map_err(|status| storage_error("patch", key, status))
     }
 
-    pub fn get_one(&mut self, key: &str) -> Vec<u8> {
+    pub fn get_one(&self, key: &str) -> Vec<u8> {
         self.space.get(key)
             .unwrap_or_else(|status| panic!("{}", storage_error("get", key, status)))
             .unwrap_or_default()
     }
 
-    pub fn langtype_of(&mut self, key: &str) -> String {
+    pub fn langtype_of(&self, key: &str) -> String {
         wire_langtype(&self.get_one(key)).unwrap_or_default()
     }
 
-    pub fn list(&mut self, prefix: &str, _expand_ext: bool, _resolve: bool) -> Vec<String> {
+    pub fn list(&self, prefix: &str, _expand_ext: bool, _resolve: bool) -> Vec<String> {
         self.space.list(prefix).expect("KVSpace list failed")
     }
 

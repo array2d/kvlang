@@ -55,7 +55,20 @@ fn finish(
 }
 
 #[no_mangle]
+pub extern "C" fn kvlangLayoutOpenLibrary(connection: *const c_char, space: &mut crate::ffi::Handle) -> Option<Box<Kv>> {
+    let library = Kv::try_conn(cstr(connection)).ok()?;
+    *space = library.handle();
+    Some(Box::new(library))
+}
+
+#[no_mangle]
+pub extern "C" fn kvlangLayoutCloseLibrary(library: Box<Kv>) {
+    drop(library);
+}
+
+#[no_mangle]
 pub extern "C" fn kvlangLayoutVisitSource(
+    library: &Kv,
     name: *const c_char,
     source: *const u8,
     length: usize,
@@ -68,7 +81,7 @@ pub extern "C" fn kvlangLayoutVisitSource(
     let result = catch_unwind(|| {
         let bytes = unsafe { std::slice::from_raw_parts(source, length) };
         let text = std::str::from_utf8(bytes).map_err(|message| message.to_string())?;
-        crate::code::visit_source(cstr(name), text, |row, column, cell| {
+        crate::code::visit_source(library, cstr(name), text, |row, column, cell| {
             let mut position = crate::scanner::Pos::default();
             let (name, kind, bits) = match cell {
                 Cell::Call(function, name, _, _, start) => {

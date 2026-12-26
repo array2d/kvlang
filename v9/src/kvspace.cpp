@@ -7,16 +7,13 @@
 namespace v9 {
 static_assert(std::endian::native == std::endian::little);
 
-Library::Library(const string &connection, Diagnostics &output) : diagnostics(output), space(kvspaceConnect(connection.c_str())) {
-    if (!space) throw runtime_error("KVSpace connection failed");
-    if (int status = kvspaceAnchorOf(space, "/lib/", 5, NULL, KVSPACE_TEXT_LITERAL, &library)) {
-        kvspaceClose(space);
-        throw runtime_error("/lib/: KVSpace anchor " + to_string(status));
-    }
-}
+extern "C" LayoutLibrary *kvlangLayoutOpenLibrary(const char *, void **);
 
-Library::~Library() {
-    kvspaceClose(space);
+Library::Library(const string &connection, Diagnostics &output)
+    : diagnostics(output), layout(kvlangLayoutOpenLibrary(connection.c_str(), &space), kvlangLayoutCloseLibrary) {
+    if (!layout) throw runtime_error("KVSpace connection failed");
+    if (int status = kvspaceAnchorOf(space, "/lib/", 5, NULL, KVSPACE_TEXT_LITERAL, &library))
+        throw runtime_error("/lib/: KVSpace anchor " + to_string(status));
 }
 
 Library::Record Library::read(const kvspace_anchor_t &directory, const string &suffix) const {
@@ -101,7 +98,7 @@ int64_t Library::ctime(const string &name) const {
 }
 
 using SourceVisitor = void (*)(void *, uint32_t, int32_t, const char *, size_t, const char *, size_t, uint64_t, int32_t, int32_t);
-extern "C" int kvlangLayoutVisitSource(const char *, const char *, size_t, void *, SourceVisitor, char *, uint32_t);
+extern "C" int kvlangLayoutVisitSource(LayoutLibrary *, const char *, const char *, size_t, void *, SourceVisitor, char *, uint32_t);
 
 static void collectSource(void *context, uint32_t row, int32_t column, const char *name, size_t length,
                           const char *kind, size_t size, uint64_t bits, int32_t line, int32_t sourceColumn) {
@@ -133,7 +130,7 @@ Function Library::function(const string &name) const {
     const auto &source = definition(key);
     if (source.first != "[]char/utf8") throw Failure("expected []char/utf8", "invalid-source", key);
     char error[1024] = {};
-    int candidate = kvlangLayoutVisitSource(name.c_str(), source.second.data(), source.second.size(),
+    int candidate = kvlangLayoutVisitSource(layout.get(), name.c_str(), source.second.data(), source.second.size(),
                                              &result, collectSource, error, sizeof error);
     if (candidate < 0) throw Failure(error, "invalid-source", key);
     result.loopCandidate = candidate;

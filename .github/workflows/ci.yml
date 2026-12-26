@@ -192,7 +192,7 @@ jobs:
           bin/kvlanglayout rwkernel "$store" clang "${kernels[@]}"
           for name in bad_root bad_power; do
             if reason=$(bin/v9 check "$store" "/lib/$name" 2>&1); then exit 1; fi
-            grep -F 'expected float64, got int64' <<<"$reason"
+            grep -F 'TypeError: cannot pass int64 to float64' <<<"$reason"
           done
           if reason=$(echo 'rwfunc invalid() -> () { _sqrt(144) }' | bin/kvlanglayout /dev/stdin "$store" 2>&1); then exit 1; fi
           grep -F 'cannot pass int64 to float64' <<<"$reason"
@@ -813,6 +813,12 @@ jobs:
           compiled = command("bin/v9","compile",store,"/lib/time/duration/","--statistics","-fdiagnostics-format=json")
           assert json.loads(compiled.stderr.splitlines()[-1]) == {"level":"summary","whole":24}
           check_duration()
+          clock = Path("tutorial/byteseek-stdlib/13-stdlib/time/until_max_min.kv")
+          command("bin/kvlanglayout",clock,store)
+          reference = run().stdout
+          assert tutorial._compare_lines(tutorial.parse_expects(clock), reference)[0]
+          assert "/_test.region." in command("bin/v9","compile",store,"/lib/test").stdout
+          assert run().stdout == reference
           for path in sources:
               name = str(path.relative_to("rwkernel").with_suffix(""))
               source = path.read_text()

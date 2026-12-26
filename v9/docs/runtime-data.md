@@ -2,7 +2,7 @@
 
 layout 把每个显式声明的 rwfunc 从 `rwfunc` 关键字到配对的 `}` 按原始 UTF-8 字节写入 `/lib/foo/.src`。函数内部的空白、换行、注释、运算符和数组下标写法都保留。库路径由键确定。顶层语句和库初始化语句自动生成的 `init` 只有解释用的布局，不生成虚构的函数源码。显式声明的 `rwfunc init` 与其他函数相同。
 
-runtimec3 按 `.text` 解释执行。v9 对入口及每个展开的 rwfunc 先读取 KVSpace 中的 `.src`，通过 `kvlangLayoutVisitSource` 调用 layout 的解析、类型分析和指令生成逻辑。源码没有对应的函数声明时，编译停止。v9 核对 `.text/[0,0]` 的签名计数和 `.param` 的参数类型。普通整函数编译不读取解释指令正文。C 实现使用完整内核名加后缀，如 `/lib/math/_sqrt.src`。
+runtimec3 按 `.text` 解释执行。v9 对入口及每个展开的 rwfunc 先读取 KVSpace 中的 `.src`，通过 `kvlangLayoutVisitSource` 调用 layout 的解析、类型分析和指令生成逻辑。两者共用同一连接读取已登记的内核签名，嵌套调用的临时槽类型也由签名决定。源码没有对应的函数声明时，编译停止。v9 核对 `.text/[0,0]` 的签名计数和 `.param` 的参数类型。普通整函数编译不读取解释指令正文。C 实现使用完整内核名加后缀，如 `/lib/math/_sqrt.src`。
 
 KVLang 层的 rwkernel 输入和输出都是 KVSpace 键。同一键同时读写时只声明一次 `inplace` 写参。执行期间，运行时把键绑定到值或地址。v9 记录入口、所有展开函数和参与融合的实现各自的 `‥ctime`。
 
@@ -115,7 +115,7 @@ runtimec3 连续执行时复用虚拟线程、库和产物目录锚点。换帧�
 
 ### 按目录检查和编译
 
-命令 `bin/v9 check "$store" /lib/ --statistics -fdiagnostics-format=json` 遍历库下的源码，路径以斜线结尾时也可限定子库。每条诊断标明位置和原因。统计按位置、原因和消息计数，末行汇总整函数、部分融合、计算内核、保留调度、阻塞和错误。统计只输出到标准错误，生命周期为本次命令。目录内的不可融合项保留解释或原调度，硬错误使命令失败。单独指定不可融合函数仍返回失败。
+命令 `bin/v9 check "$store" /lib/ --statistics -fdiagnostics-format=json` 遍历库下的源码，路径以斜线结尾时也可限定子库。每条诊断标明位置和原因。`missing-rwkernel` 表示没有登记 C 实现，`missing-rwfunc` 表示缺少函数声明，`runtime-dispatch` 表示保留宿主或槽位调度。统计按位置、原因和消息计数，末行汇总整函数、部分融合、计算内核、保留调度、阻塞和错误。统计只输出到标准错误，生命周期为本次命令。目录内的不可融合项保留解释或原调度，硬错误使命令失败。单独指定不可融合函数仍返回失败。
 
 `compile` 使用同样的范围并逐项发布。已发布项不会因其他项出错而撤回。`check` 和 `compile --no-publish` 都不发布。
 
