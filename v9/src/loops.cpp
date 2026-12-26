@@ -44,8 +44,8 @@ class Flow {
             } else if (function.optional.contains(value.name) && !scalar(value.type)) {
                 return false;
             } else if ((!index && utf32Access(step.target)) ||
-                       ((step.function || (!index && step.implementation == integerMemberLookup)) &&
-                        rwkernel_map_binding(loopInput(value.type)))) {
+                       (step.function && readView(value.type)) ||
+                       (!index && step.implementation == integerMemberLookup && rwkernel_map_binding(loopInput(value.type)))) {
                 if (!input || (value.name.empty() && !utf32Access(step.target))) return false;
             } else if (!index && step.target == "compactarray/_at") {
                 if (loopInput(value.type) != RWKERNEL_READ_ARRAY || value.name.empty() ||

@@ -224,11 +224,7 @@ static int scalar(Slot slot, uint8_t *type, uint64_t *value) {
     return *type == RWKERNEL_BOOL && *value > 1 ? -EINVAL : 0;
 }
 
-static int parameter_type(const Frame *frame, int column, Slice *type, uint8_t *flags) {
-    Slot declaration;
-    char key[32];
-    snprintf(key, sizeof key, ".param/[0,%d]", column);
-    REQUIRE_SUCCESS(lookup_at(frame->space, &frame->definition, key, &declaration));
+static int parameter_declaration(Slot declaration, Slice *type, uint8_t *flags) {
     if (!slot_is(declaration.type, "def langtype") || !declaration.body.length)
         return -EBADMSG;
     const uint8_t *start = declaration.body.data + 1;
@@ -238,6 +234,14 @@ static int parameter_type(const Frame *frame, int column, Slice *type, uint8_t *
     if (flags) *flags = declaration.body.data[0];
     *type = (Slice){start, (size_t)(end - start)};
     return 0;
+}
+
+static int parameter_type(const Frame *frame, int column, Slice *type, uint8_t *flags) {
+    Slot declaration;
+    char key[32];
+    snprintf(key, sizeof key, ".param/[0,%d]", column);
+    REQUIRE_SUCCESS(lookup_at(frame->space, &frame->definition, key, &declaration));
+    return parameter_declaration(declaration, type, flags);
 }
 
 static int signature(const Frame *frame, uint16_t *reads, uint16_t *writes) {
@@ -467,7 +471,18 @@ static int bind_integer_map(void *space, const kvspace_anchor_t *anchor, Slice p
     return 0;
 }
 
-static int read_operand(const Frame *frame, int column, uint8_t *type, uint64_t *value, IntegerMapBinding *mapping) {
+static int bind_array(Slot operand, uint64_t *value) {
+    size_t bytes, offset;
+    const char *element;
+    REQUIRE_SUCCESS(compact_shape(operand.type, NULL, 0, &bytes, &offset, &element));
+    if (bytes != operand.body.length)
+        return -EBADMSG;
+    *value = (uintptr_t)operand.body.data;
+    return 0;
+}
+
+static int read_operand(const Frame *frame, int column, uint8_t *type, uint64_t *value,
+                        IntegerMapBinding *mapping, const char *compiled) {
     Slot operand;
     REQUIRE_SUCCESS(instruction_slot(frame, frame->position.row, column, &operand));
     if (unbound_argument(operand)) {
@@ -487,6 +502,22 @@ static int read_operand(const Frame *frame, int column, uint8_t *type, uint64_t 
         }
     }
     *type = slot_string_encoding(operand);
+    if (compiled && *type == RWKERNEL_UTF32) {
+        *type = RWKERNEL_UTF32_VIEW;
+        *value = (uintptr_t)(operand.body.data - KVSPACE_XVALUE_HEAD_LEN);
+        return 0;
+    }
+    if (compiled && !*type && *operand.type.data == '[') {
+        char key[KEY_CAPACITY + 32];
+        snprintf(key, sizeof key, "%s/.param/[0,%d]", compiled, column);
+        Slot parameter;
+        REQUIRE_SUCCESS(lookup_at(frame->space, &frame->library, key, &parameter));
+        Slice declared;
+        REQUIRE_SUCCESS(parameter_declaration(parameter, &declared, NULL));
+        if (!same_bytes(declared, operand.type)) return -EINVAL;
+        *type = RWKERNEL_READ_ARRAY;
+        return bind_array(operand, value);
+    }
     if (*type) {
         *value = operand.body.data - kvspaceXvalueInProcessAddress(frame->space) - KVSPACE_XVALUE_HEAD_LEN;
         return 0;
@@ -506,7 +537,7 @@ static int bind_output(const void *context, int column, uint8_t signature, uint8
     }
     if (!(signature & RWKERNEL_INPLACE_SCALAR)) return 0;
     uint8_t type;
-    int status = read_operand(frame, column, &type, value, NULL);
+    int status = read_operand(frame, column, &type, value, NULL, NULL);
     if (status == -ENOENT) {
         *tag = RWKERNEL_UNINITIALIZED;
         return 0;
@@ -881,16 +912,6 @@ static int reuse_frame(const Frame *frame, uint16_t reads, uint16_t writes) {
     return publish(frame, (Position){.stack = frame->position.stack, .row = 1});
 }
 
-static int region_array(Slot operand, uint64_t *value) {
-    size_t bytes, offset;
-    const char *element;
-    REQUIRE_SUCCESS(compact_shape(operand.type, NULL, 0, &bytes, &offset, &element));
-    if (bytes != operand.body.length)
-        return -EBADMSG;
-    *value = (uintptr_t)operand.body.data;
-    return 0;
-}
-
 static int region_binding(const uint8_t **cursor, const uint8_t *end, Slice *path, Slice *declared) {
     if (end - *cursor < 4) return -EBADMSG;
     uint16_t length = count(*cursor), type_length = count(*cursor + 2);
@@ -960,7 +981,7 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
                 } else {
                     if (status) return status;
                     if (!same_bytes(initial.type, declared)) return -EINVAL;
-                    if (array) REQUIRE_SUCCESS(region_array(initial, &values[i]));
+                    if (array) REQUIRE_SUCCESS(bind_array(initial, &values[i]));
                     else REQUIRE_SUCCESS(scalar(initial, &types[i], &values[i]));
                 }
             }
@@ -998,7 +1019,7 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
             if (i >= reads || !slot_string(operand)) return -EINVAL;
             values[i] = (uintptr_t)(operand.body.data - KVSPACE_XVALUE_HEAD_LEN);
         } else if (types[i] == RWKERNEL_READ_ARRAY || types[i] == RWKERNEL_INPLACE_ARRAY)
-            REQUIRE_SUCCESS(region_array(operand, &values[i]));
+            REQUIRE_SUCCESS(bind_array(operand, &values[i]));
         else
             REQUIRE_SUCCESS(scalar(operand, &types[i], &values[i]));
     }
@@ -1084,13 +1105,9 @@ static int execute(KVLangRuntime *runtime, Frame *frame, const char *target,
         arguments[0] = !status;
         arguments[1] = 0;
     } else {
-        for (int i = 0; i < reads; ++i) {
-            REQUIRE_SUCCESS(read_operand(frame, -i - 1, &types[i], &arguments[i], &mappings[i]));
-            if (types[i] == RWKERNEL_UTF32 && (!implementation || !implementation->body.data)) {
-                types[i] = RWKERNEL_UTF32_VIEW;
-                arguments[i] += (uintptr_t)kvspaceXvalueInProcessAddress(frame->space);
-            }
-        }
+        const char *compiled = implementation && implementation->body.data ? NULL : target;
+        for (int i = 0; i < reads; ++i)
+            REQUIRE_SUCCESS(read_operand(frame, -i - 1, &types[i], &arguments[i], &mappings[i], compiled));
     }
     memset(types + reads, 0, writes);
     KVLangBindings bindings = {frame, bind_output, &frame->stack, frame->position.stack, frame->position.row, frame->suspend,
@@ -1195,7 +1212,7 @@ static int step(KVLangRuntime *runtime, Frame *frame, bool compiled, bool *enter
             return -EBADMSG;
         uint64_t condition;
         uint8_t type;
-        REQUIRE_SUCCESS(read_operand(frame, -1, &type, &condition, NULL));
+        REQUIRE_SUCCESS(read_operand(frame, -1, &type, &condition, NULL, NULL));
         if (type != RWKERNEL_BOOL)
             return -EBADMSG;
         return jump(frame, condition ? -2 : -3, enter, backedge);

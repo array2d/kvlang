@@ -2116,6 +2116,34 @@ jobs:
                       assert float(command("bin/kvlang","run",numbers,"/lib/finite")) == -3
                       failed = subprocess.run(["bin/kvlang","run",numbers,"/lib/out_of_range"],text=True,capture_output=True)
                       assert failed.returncode and "/lib/checked_cast/.text/[1,0]" in failed.stderr, failed
+              with tempfile.TemporaryDirectory() as folder:
+                  matrix = "shm://"+folder+"/matrix"
+                  command("bin/kvlanglayout","rwkernel",matrix,"clang",*sorted(Path("rwkernel").rglob("_*.c")))
+                  command("bin/kvlanglayout","/dev/stdin",matrix,source="""def pick(*[2,3]int64 #a, *int64 #i, *int64 #j) -> (*int64 #first,*int64 #result) {
+                      (*a)[0,0] -> *first
+                      (*a)[*i,*j] -> *result
+                  }
+                  def row(*[2,3]int64 #a,*int64 #i) -> (*int64 #first,*int64 #result) {
+                      pick(*a,*i,2) -> *first,*result
+                  }
+                  def test() -> () {
+                      a:[2,3]int64 = []
+                      91 -> a[0,0]
+                      74 -> a[1,2]
+                      row(a,1) -> now:int64,last:int64
+                      _println(now,last)
+                  }
+                  def fail() -> () {
+                      a:[2,3]int64 = []
+                      91 -> a[0,0]
+                      row(a,2) -> now:int64,last:int64
+                  }""")
+                  for target in ["","pick","row"]:
+                      if target:
+                          assert command("bin/v9","compile",matrix,"/lib/"+target) == "/rwkernel/llvm/_" + target
+                      assert command("bin/kvlang","run",matrix,"/lib/test") == "91 74"
+                      failed = subprocess.run(["bin/kvlang","run",matrix,"/lib/fail"],text=True,capture_output=True)
+                      assert failed.returncode and "/lib/pick/.text/[2,0]" in failed.stderr, failed
               def external(amount):
                   with tempfile.TemporaryDirectory() as folder:
                       entry=Path(folder)/"change.c"

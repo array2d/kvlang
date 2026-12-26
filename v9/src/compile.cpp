@@ -20,6 +20,11 @@ uint8_t loopInput(const string &type) {
     return scalar(type);
 }
 
+bool readView(const string &type) {
+    auto binding = loopInput(type);
+    return rwkernel_map_binding(binding) || binding == RWKERNEL_UTF32_VIEW || binding == RWKERNEL_READ_ARRAY;
+}
+
 static bool comparison(const string &name) {
     return name == "_eq" || name == "_neq" || name == "_lt" || name == "_le" || name == "_gt" || name == "_ge";
 }
@@ -279,7 +284,7 @@ static void operation(const Library &library, Kernel &kernel, Instruction &step)
         typed(step.writes.front(), "bool");
         return;
     }
-    if (kernel.exit && (name == "compactarray/_at" || name == "compactarray/_set"))
+    if (name == "compactarray/_at" || (kernel.exit && name == "compactarray/_set"))
         return arrayAccess(library, kernel, step);
     auto base = "/lib/" + name;
     bool registered = library.find(base);
@@ -494,12 +499,12 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
     bool region = kernel.exit && &function == &kernel.functions.front();
     std::map<string, string> types;
     for (auto &input : function.inputs) {
-        if (rwkernel_map_binding(loopInput(input.type)) || loopInput(input.type) == RWKERNEL_UTF32_VIEW) {
+        if (readView(input.type)) {
             require(!function.optional.contains(input.name), "optional view requires runtime binding");
             require(std::ranges::none_of(function.rows, [&](const auto &row) {
                 return row.second.function && row.second.target == function.name;
             }), "cannot suspend a transient view across recursive calls");
-        } else if (!region || loopInput(input.type) != RWKERNEL_READ_ARRAY)
+        } else
             typed(input, input.type);
         types[input.name] = input.type;
     }
@@ -524,7 +529,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
             }
             bool member = step.target == "kvlang/_resolvekey";
             if (!step.function && !member && !primitive(step.target) && !numericConversion(step.target) &&
-                !(region && (step.target == "compactarray/_at" || step.target == "compactarray/_set")))
+                step.target != "compactarray/_at" && !(region && step.target == "compactarray/_set"))
                 requireCompute(library, step.target);
             for (size_t index = 0; index < step.reads.size(); ++index) {
                 auto &input = step.reads[index];
@@ -536,13 +541,13 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
                     continue;
                 }
                 if (input.name == "_" && step.function) continue;
-                if ((step.function && loopInput(input.type) == RWKERNEL_UTF32_VIEW) ||
-                    (rwkernel_map_binding(loopInput(input.type)) && (step.function || (member && index == 0)))) {
+                if ((step.function && readView(input.type)) ||
+                    (member && index == 0 && rwkernel_map_binding(loopInput(input.type)))) {
                     require(types.contains(input.name) && types.at(input.name) == input.type,
                             "view needs a matching bound input");
                     continue;
                 }
-                if (region && step.target == "compactarray/_at" && index == 0) {
+                if (step.target == "compactarray/_at" && index == 0) {
                     require(types.contains(input.name) && types.at(input.name) == input.type,
                             "array type mismatch");
                     continue;
@@ -575,8 +580,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
                 auto bind = [&](Operand &argument, const Operand &parameter, int column) {
                     if (argument.name == "_" && !child->optional.contains(parameter.name))
                         throw Failure("only optional parameters allow _", "missing-binding", {}, column);
-                    if (column < 0 && argument.type == parameter.type &&
-                        (rwkernel_map_binding(loopInput(parameter.type)) || loopInput(parameter.type) == RWKERNEL_UTF32_VIEW))
+                    if (column < 0 && argument.type == parameter.type && readView(parameter.type))
                         return;
                     typed(argument, parameter.type, column);
                 };
@@ -634,8 +638,8 @@ void lowerRegion(const Library &library, Kernel &region) {
                 "element update cannot replay a call with conditional bindings or recursion");
         if (function.writesElements) continue;
         for (auto &[row, step] : function.rows) {
-            require(step.target != "string/_char" && step.target != "string/_ord",
-                    "element update cannot replay a nested character access");
+            require(step.target != "string/_char" && step.target != "string/_ord" && step.target != "compactarray/_at",
+                    "element update cannot replay a nested indexed access");
             if ((step.target == "_div" || step.target == "_mod") && step.reads[0].type == "int64")
                 require(step.reads[1].name.empty() && step.reads[1].bits, "nested call requires a nonzero constant divisor");
             require(step.target != "_int64" || step.reads.front().type == "int64",

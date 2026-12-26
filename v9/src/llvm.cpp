@@ -736,6 +736,7 @@ static void lowerFunction(Module &module, const Function &function, bool region,
             continue;
         }
         if (utf32Access(step.target)) {
+            requireBinding(step.writes.front().name);
             Value *result = arguments[0];
             if (step.reads.front().name.empty()) {
                 const auto &characters = step.reads.front().characters;
@@ -759,7 +760,6 @@ static void lowerFunction(Module &module, const Function &function, bool region,
                     result = builder.CreateZExt(builder.CreateAlignedLoad(builder.getInt32Ty(), address, llvm::Align(1)), word);
                 }
             }
-            requireBinding(step.writes.front().name);
             builder.CreateStore(result, slots.at(step.writes.front().name));
         } else if (step.target == "kvlang/_resolvekey") {
             auto pointer = builder.getPtrTy();
@@ -778,6 +778,7 @@ static void lowerFunction(Module &module, const Function &function, bool region,
             }
             failAtRow(failure, status, function.writesElements ? row : step.successors.front());
         } else if (!step.dimensions.empty()) {
+            requireBinding(step.writes.front().name);
             bool write = step.target == "compactarray/_set";
             Value *offset = builder.getInt64(0);
             for (size_t axis = 0; axis < step.dimensions.size(); ++axis) {

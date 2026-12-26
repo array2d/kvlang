@@ -553,8 +553,7 @@ static int launch(KVLangRuntime *runtime, const char *name,
         for (int index = 0; index < read_count; ++index) {
             uint8_t allowed = kernel->signature[index];
             if (rwkernel_map_binding(allowed) || allowed == RWKERNEL_UTF32_VIEW || allowed == RWKERNEL_READ_ARRAY) {
-                if (!bindings || !bindings->frame || allowed != types[index] || !reads[index] ||
-                    (allowed == RWKERNEL_READ_ARRAY && bindings->bind))
+                if (!bindings || !bindings->frame || allowed != types[index] || !reads[index])
                     return release(runtime, -EINVAL);
                 continue;
             }
