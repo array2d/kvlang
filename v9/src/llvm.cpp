@@ -13,7 +13,8 @@
 #include <llvm/IR/Verifier.h>
 #include <llvm/Linker/Linker.h>
 #include <llvm/MC/TargetRegistry.h>
-#include <llvm/Object/ObjectFile.h>
+#include <llvm/Object/ELFObjectFile.h>
+#include <llvm/Object/RelocationResolver.h>
 #include <llvm/Passes/PassBuilder.h>
 #include <llvm/Support/VirtualFileSystem.h>
 #include <llvm/Support/TargetSelect.h>
@@ -921,14 +922,39 @@ static Bytes machineCode(Module &module, llvm::TargetMachine &machine, const str
         if (section == object->section_end() || !section->isText() ||
             checked(item.getAddress()) != section->getAddress())
             throw Unsupported(symbol + ": expected entry at beginning of code");
-        for (auto candidate : object->sections()) {
-            if (candidate.relocation_begin() == candidate.relocation_end()) continue;
-            if (candidate == *section || checked(candidate.getRelocatedSection()) == section)
-                throw Unsupported(symbol + ": code needs relocation");
-        }
         auto code = checked(section->getContents());
         if (code.empty()) throw Unsupported(symbol + ": empty code");
-        return Bytes(code.bytes_begin(), code.bytes_end());
+        Bytes image(code.bytes_begin(), code.bytes_end());
+        std::map<uint64_t, size_t> offsets;
+        for (auto candidate : object->sections()) {
+            if (candidate.relocation_begin() == candidate.relocation_end() ||
+                (candidate != *section && checked(candidate.getRelocatedSection()) != section))
+                continue;
+            if (!object->isELF() || object->getArch() != llvm::Triple::x86_64)
+                throw Unsupported(symbol + ": code needs relocation");
+            auto [supports, resolve] = llvm::object::getRelocationResolver(*object);
+            for (const auto &reference : candidate.relocations()) {
+                auto target = reference.getSymbol();
+                if (reference.getType() != llvm::ELF::R_X86_64_PC32 || !supports(reference.getType()) ||
+                    target == object->symbol_end() || reference.getOffset() + 4 > code.size())
+                    throw Unsupported(symbol + ": unsupported code relocation");
+                auto constant = checked(target->getSection());
+                if (constant == object->section_end() || !checked(constant->getName()).starts_with(".rodata.cst") ||
+                    constant->getAlignment().value() > 16)
+                    throw Unsupported(symbol + ": expected local constant pool");
+                auto [offset, added] = offsets.try_emplace(constant->getIndex());
+                if (added) {
+                    auto bytes = checked(constant->getContents());
+                    image.resize(llvm::alignTo(image.size(), constant->getAlignment()));
+                    offset->second = image.size();
+                    image.insert(image.end(), bytes.bytes_begin(), bytes.bytes_end());
+                }
+                auto address = offset->second + checked(target->getValue());
+                auto displacement = llvm::object::resolveRelocation(resolve, reference, address, 0);
+                llvm::support::endian::write32le(image.data() + reference.getOffset(), displacement);
+            }
+        }
+        return image;
     }
     throw Unsupported("missing entry " + symbol);
 }
