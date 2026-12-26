@@ -548,6 +548,7 @@ static void lowerFunction(Module &module, const Function &function, bool region,
     Builder builder(BasicBlock::Create(context, "entry", body));
     auto word = builder.getInt64Ty();
     std::map<string, Value *> slots, written, unbound, pending;
+    auto memberValue = builder.CreateAlloca(word);
     auto localWrite = builder.CreateAlloca(builder.getInt8Ty());
     builder.CreateStore(builder.getInt8(0), localWrite);
     auto omitted = builder.CreateAlloca(builder.getInt8Ty());
@@ -772,22 +773,27 @@ static void lowerFunction(Module &module, const Function &function, bool region,
                 }
             }
             builder.CreateStore(result, slots.at(step.writes.front().name));
-        } else if (step.target == "kvlang/_resolvekey") {
+        } else if (step.target == "kvlang/_resolvekey" || step.implementation == integerMemberLookup) {
             auto pointer = builder.getPtrTy();
             auto &output = step.writes.front();
             bool write = step.implementation == integerMemberStore;
             auto mapping = builder.CreateIntToPtr(write ? load(output) : arguments[0], pointer);
             auto key = arguments[write ? 0 : 1];
-            auto result = write ? arguments[1] : slots.at(output.name);
+            auto result = write ? arguments[1] : memberValue;
             auto access = module.getOrInsertFunction(step.implementation, builder.getInt32Ty(), pointer, word, result->getType());
             auto status = builder.CreateCall(access, {mapping, key, result});
             auto present = builder.CreateICmpEQ(status, builder.getInt32(0));
             Value *failure = builder.CreateNot(present);
-            if (output.type == "bool") {
+            if (output.type == "bool")
                 failure = builder.CreateAnd(failure, builder.CreateICmpNE(status, builder.getInt32(-ENOENT)));
-                builder.CreateStore(builder.CreateZExt(present, word), result);
+            bool direct = step.target != "kvlang/_resolvekey" || function.writesElements;
+            failAtRow(failure, status, direct ? row : step.successors.front());
+            if (!write) {
+                requireBinding(output.name);
+                if (step.target == "_eq") present = builder.CreateNot(present);
+                Value *value = output.type == "bool" ? builder.CreateZExt(present, word) : builder.CreateLoad(word, memberValue);
+                builder.CreateStore(value, slots.at(output.name));
             }
-            failAtRow(failure, status, function.writesElements ? row : step.successors.front());
         } else if (!step.dimensions.empty()) {
             requireBinding(step.writes.front().name);
             bool write = step.target == "compactarray/_set";

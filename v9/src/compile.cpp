@@ -175,7 +175,34 @@ static void arrayAccess(const Library &library, Kernel &kernel, Instruction &ste
     library.bindBuiltin(kernel, step.target);
 }
 
+static void bindConstantMembers(Function &function) {
+    for (auto &[row, step] : function.rows) {
+        bool copy = step.target == "_copy" && step.reads.size() == 1;
+        bool presence = (step.target == "_eq" || step.target == "_neq") && step.reads.size() == 2 &&
+                        step.reads[1] == Operand{"", "*int64"};
+        if ((!copy && !presence) || step.writes.size() != 1) continue;
+        auto &path = step.reads.front().name;
+        auto separator = path.find('/');
+        if (separator == string::npos) continue;
+        auto input = std::ranges::find(function.inputs, path.substr(0, separator), &Operand::name);
+        if (input == function.inputs.end() || !rwkernel_map_binding(loopInput(input->type))) continue;
+        uint8_t binary[32];
+        uint64_t length, count;
+        kvspace_segment_t member;
+        if (kvspaceKeyEncode(path.data() + separator, path.size() - separator, nullptr, KVSPACE_TEXT_STRICT,
+                             binary, sizeof binary, &length) ||
+            kvspaceKeyDecode(binary, length, nullptr, KVSPACE_KEY_BINARY, &member, 1, &count) ||
+            count != 1 || member.directory || member.type != KVSPACE_INT64) continue;
+        uint64_t key;
+        std::memcpy(&key, member.data, sizeof key);
+        step.reads = {{input->name, input->type}, {"", "int64", key}};
+        step.implementation = integerMemberLookup;
+    }
+}
+
 static Function foldMemberReads(Function function) {
+    if (std::ranges::any_of(function.inputs, [](const auto &input) { return rwkernel_map_binding(loopInput(input.type)); }))
+        bindConstantMembers(function);
     if (std::ranges::none_of(function.rows, [](const auto &row) { return row.second.target == "kvlang/_resolvekey"; }))
         return function;
     std::map<string, unsigned> uses;
@@ -249,6 +276,11 @@ static void stringAccess(const Library &library, Kernel &kernel, Instruction &st
 }
 
 static void mapMember(const Library &library, Kernel &kernel, Instruction &step) {
+    if (step.target != "kvlang/_resolvekey") {
+        library.bindBuiltin(kernel, step.target);
+        typed(step.writes.front(), step.target == "_copy" ? "int64" : "bool");
+        return;
+    }
     bool write = step.implementation == integerMemberStore;
     require(write || step.implementation == integerMemberLookup,
             "map path escapes an immediate integer read or presence check. Retain the original key binding");
@@ -529,7 +561,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
                 stringAccess(library, kernel, step, types);
                 continue;
             }
-            bool member = step.target == "kvlang/_resolvekey";
+            bool member = step.target == "kvlang/_resolvekey" || step.implementation == integerMemberLookup;
             if (!step.function && !member && !primitive(step.target) && !numericConversion(step.target) &&
                 step.target != "compactarray/_at" && step.target != "compactarray/_set")
                 requireCompute(library, step.target);

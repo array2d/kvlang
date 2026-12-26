@@ -2137,6 +2137,12 @@ jobs:
                       }
                       total -> *result
                   }
+                  def constant_member(*'int64'int64 #table) -> (*int64 #result) { (*table)/{9007199254740997} -> *result }
+                  def constant_missing(*'int64'int64 #table) -> (*bool #result) { (*table)/{9007199254740997} == None -> *result }
+                  def missing_member() -> () {
+                      table:'int64'int64 = {}
+                      constant_member(table) -> absent:int64
+                  }
                   def read_missing(optional *[3]int64 #array) -> (*int64 #result) { (*array)[0] -> *result }
                   def write_optional(*int64 #n) -> (optional *[3]int64 #array) {
                       if (!isnullptr(array)) { *n -> (*array)[1] }
@@ -2165,14 +2171,21 @@ jobs:
                       accumulate_views(_,_,_) -> w:int64
                       accumulate_views(a,_,_) -> z:int64
                       _println(s,v,w,z)
+                      constant_missing(t) -> missing:bool
+                      71 -> t/{9007199254740997}
+                      constant_member(t) -> member:int64
+                      constant_missing(t) -> found:bool
+                      _println(missing,member,found)
                   }""")
               for mode in ["interpret","region","whole"]:
                   if mode == "region":
                       assert compile_code("accumulate_views","--loop=4") == "/rwkernel/llvm/_accumulate_views.region.4"
                   if mode == "whole":
-                      for name in ["accumulate_views","read_missing","write_optional","add_optional"]:
+                      for name in ["accumulate_views","read_missing","write_optional","add_optional","constant_member","constant_missing"]:
                           assert compile_code(name) == "/rwkernel/llvm/_" + name
-                  assert execute("view_test") == "28\n33 7 0 20"
+                  assert execute("view_test") == "28\n33 7 0 20\ntrue 71 false"
+                  failed = subprocess.run(["bin/kvlang","run",store,"/lib/missing_member"],text=True,capture_output=True)
+                  assert failed.returncode and "/lib/constant_member/.text/[1,0]" in failed.stderr, failed
                   failed = subprocess.run(["bin/kvlang","run",store,"/lib/fail_missing"],text=True,capture_output=True)
                   assert failed.returncode and "/lib/read_missing/.text/[1,0]" in failed.stderr and "[unbound-parameter]" in failed.stderr, failed
               with tempfile.TemporaryDirectory() as folder:
