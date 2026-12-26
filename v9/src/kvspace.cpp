@@ -251,7 +251,7 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
         for (auto &output : entry.outputs) bind(output);
         attribute(7, bindings);
     }
-    if (kernel.standalone()) attribute(8, code.math.empty() ? string("c") : "c:" + code.math);
+    attribute(8, code.math);
     for (auto &[source, time] : kernel.sources) {
         auto [type, bytes] = read(library, source + "/‥ctime");
         if (type != "int64" || bytes.size() != sizeof time || number<int64_t>(bytes) != time)

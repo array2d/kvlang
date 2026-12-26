@@ -831,6 +831,23 @@ jobs:
           }""")
           assert command("bin/v9","compile",store,"/lib/test").stdout.count("/_test.region.") == 2
           assert run().stdout == "8\n36\n"
+          layout("""rwfunc transform(float64 #x) -> (*float64 #result) {
+              math/_cos(x) -> c:float64
+              _exp(c) -> *result
+          }
+          rwfunc mixedmath(float64 #x) -> (*float64 #result) {
+              transform(x) -> a:float64
+              math/_sin(x) -> b:float64
+              math/_hypot(a, b) -> *result
+          }
+          rwfunc test() -> () {
+              mixedmath(0.75) -> answer:float64
+              _println(answer)
+          }""")
+          expected = math.hypot(math.exp(math.cos(0.75)), math.sin(0.75))
+          assert math.isclose(float(run().stdout), expected)
+          command("bin/v9","compile",store,"/lib/mixedmath")
+          assert math.isclose(float(run().stdout), expected)
           names=['sin','cos','tan','asin','acos','atan','atan2','sinh','cosh','tanh','floor','ceil','round','trunc','log2','log10','hypot','isnan','isinf','isfinite']
           lines = []
           expected = []

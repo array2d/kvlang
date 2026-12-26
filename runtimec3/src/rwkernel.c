@@ -18,9 +18,9 @@ typedef union { uint64_t bits; double number; } Scalar;
 typedef int (*Entry)(const uint64_t *, uint64_t *);
 
 typedef void (*MathFunction)(void);
-typedef int (*ComputeEntry)(const uint64_t *, uint64_t *, uint8_t *, MathFunction);
+typedef int (*ComputeEntry)(const uint64_t *, uint64_t *, uint8_t *, const MathFunction *);
 
-enum { ARCHITECTURE = 3, SIGNATURE = 4, SOURCE_CTIMES = 5, C_IMPLEMENTATION = 8 };
+enum { ARCHITECTURE = 3, SIGNATURE = 4, SOURCE_CTIMES = 5, MATH_FUNCTIONS = 8 };
 
 typedef struct Source {
     struct Source *next;
@@ -30,13 +30,12 @@ typedef struct Source {
 
 typedef struct RWKernel {
     const char *name;
-    bool standalone;
     uint16_t read_count;
     uint16_t write_count;
     uint8_t can_fail;
     Entry entry;
     ComputeEntry compute;
-    MathFunction math;
+    MathFunction *math;
     const uint8_t *signature;
     RWKernelArgument (*dispatch)(const uint64_t *, const uint8_t *);
     struct RWKernel *next;
@@ -61,6 +60,7 @@ static void release_kernel(RWKernel *kernel) {
         kernel->sources = source->next;
         free(source);
     }
+    free(kernel->math);
     free(kernel);
 }
 
@@ -106,7 +106,6 @@ static int bind_sources(void *space, RWKernel *kernel, const uint8_t *record, si
             const char suffix[] = "/.implementation/c";
             if (size == owner_length + sizeof suffix - 1 && !memcmp(function, name, owner_length) &&
                 !memcmp(function + owner_length, suffix, sizeof suffix - 1)) {
-                kernel->standalone = true;
                 if (region || terminator + 1 != end || kernel->write_count != 1)
                     return -ENOEXEC;
             } else if (size + 1 != owner_length || memcmp(function, name, package_length) ||
@@ -175,34 +174,39 @@ static int place_code(KVLangRuntime *runtime, RWKernel *kernel, const uint8_t *c
         return status;
     }
     page->used += (length + 15) & ~(size_t)15;
-    if (kernel->standalone)
-        kernel->compute = (ComputeEntry)entry;
-    else
-        kernel->entry = (Entry)entry;
+    kernel->compute = (ComputeEntry)entry;
     kernel->next = page->kernels;
     page->kernels = kernel;
     return 0;
 }
 
-static int bind_compute(RWKernel *kernel, const uint8_t *wire, uint64_t total) {
-    const uint8_t *binding;
-    uint16_t length;
-    if (kvspaceXvalueGetAttr(wire, total, C_IMPLEMENTATION, &binding, &length))
-        return -ENOEXEC;
-    if (length == 1 && *binding == 'c')
-        return 0;
-#define MATH_BINDING(name, count) { "c:" #name, (MathFunction)name },
+static int bind_math(RWKernel *kernel, const uint8_t *wire, uint64_t total) {
+#define MATH_BINDING(name, count) { #name, (MathFunction)name },
     static const struct { const char *name; MathFunction function; } bindings[] = {
         RWKERNEL_MATH_FUNCTIONS(MATH_BINDING)
     };
 #undef MATH_BINDING
-    for (size_t i = 0; i < sizeof bindings / sizeof bindings[0]; ++i) {
-        if (strlen(bindings[i].name) == length && !memcmp(binding, bindings[i].name, length)) {
-            kernel->math = bindings[i].function;
-            return 0;
-        }
+    const uint8_t *names;
+    uint16_t length;
+    if (kvspaceXvalueGetAttr(wire, total, MATH_FUNCTIONS, &names, &length))
+        return 0;
+    const size_t count = sizeof bindings / sizeof bindings[0];
+    kernel->math = calloc(count, sizeof *kernel->math);
+    if (!kernel->math)
+        return -ENOMEM;
+    const uint8_t *end = names + length;
+    for (size_t slot = 0; names < end; ++slot) {
+        const uint8_t *next = memchr(names, 0, end - names);
+        if (!next || slot >= count)
+            return -ENOEXEC;
+        for (size_t i = 0; i < count; ++i)
+            if (!strcmp((const char *)names, bindings[i].name))
+                kernel->math[slot] = bindings[i].function;
+        if (!kernel->math[slot])
+            return -ENOEXEC;
+        names = next + 1;
     }
-    return -ENOEXEC;
+    return 0;
 }
 
 static int load_code(KVLangRuntime *runtime, const char *name, const RWKernel **result) {
@@ -258,8 +262,8 @@ static int load_code(KVLangRuntime *runtime, const char *name, const RWKernel **
     status = bind_sources(runtime->kvspace, kernel, sources, sources_length);
     if (!status)
         status = check_ctimes(runtime->kvspace, kernel->sources);
-    if (!status && kernel->standalone)
-        status = bind_compute(kernel, wire, total);
+    if (!status)
+        status = bind_math(kernel, wire, total);
     if (!status)
         status = place_code(runtime, kernel, wire + KVSPACE_XVALUE_HEAD_LEN, code_length);
     if (status) {

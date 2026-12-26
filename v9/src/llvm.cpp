@@ -105,10 +105,27 @@ static void checkAnchors(llvm::Function &function, const string &source, Diagnos
             source);
 }
 
+static string mathName(const llvm::CallBase &call) {
+#define MATH_ARITY(name, count) {#name, count},
+    static const std::map<string, unsigned> allowed{RWKERNEL_MATH_FUNCTIONS(MATH_ARITY)};
+#undef MATH_ARITY
+    auto callee = call.getCalledFunction();
+    if (!callee || !callee->isDeclaration() || callee->isVarArg() || !call.getType()->isDoubleTy())
+        return {};
+    auto name = callee->getName();
+    if (callee->isIntrinsic() && (!name.consume_front("llvm.") || !name.consume_back(".f64"))) return {};
+    auto arity = allowed.find(name.str());
+    if (arity == allowed.end() || call.arg_size() != arity->second ||
+        !llvm::all_of(call.args(), [](const auto &value) { return value->getType()->isDoubleTy(); }))
+        return {};
+    return name.str();
+}
+
 static void checkFusion(llvm::Function &wrapper, const string &name, const string &key) {
     for (auto &instruction : llvm::instructions(wrapper)) {
         if (auto call = llvm::dyn_cast<llvm::CallBase>(&instruction)) {
             auto callee = call->getCalledFunction();
+            if (!mathName(*call).empty()) continue;
             if (!callee || !callee->isIntrinsic() || !callee->doesNotAccessMemory() ||
                 !callee->hasFnAttribute(llvm::Attribute::Speculatable))
                 throw Unsupported(
@@ -195,7 +212,7 @@ static llvm::Function *importSource(Module &module, const Implementation &entry,
     } else {
         source += "typedef union {uint64_t bits; double number;} Word;\n";
         if (result == "double") call = "((Word){.number=" + call + "}).bits";
-        source += "int " + symbol + "(const uint64_t *reads,uint64_t *writes,uint8_t *types,void (*math)(void)){";
+        source += "int " + symbol + "(const uint64_t *reads,uint64_t *writes,uint8_t *types,void (*const *math)(void)){";
         if (dynamic) source += "if(!types)return -" + to_string(EINVAL) + ";";
         if (entry.name == "_div" || entry.name == "_mod") {
             if (entry.inputs != vector<string>{"int64", "int64"} || entry.result != "int64")
@@ -406,7 +423,7 @@ static llvm::Function *buildModule(Module &module, const Kernel &kernel, Diagnos
     }
     for (auto &function : kernel.functions) lowerFunction(module, function);
     auto &root = kernel.functions.front();
-    auto signature = llvm::FunctionType::get(status, {pointer, pointer}, false);
+    auto signature = llvm::FunctionType::get(status, {pointer, pointer, pointer, pointer}, false);
     auto symbol = kernel.name.substr(kernel.name.rfind('/') + 1);
     auto entry = llvm::Function::Create(signature, llvm::GlobalValue::ExternalLinkage, symbol, module);
     builder.SetInsertPoint(BasicBlock::Create(context, "entry", entry));
@@ -479,30 +496,25 @@ static Bytes machineCode(Module &module, llvm::TargetMachine &machine, const str
 }
 
 static string bindMath(llvm::Function &entry) {
-#define MATH_ARITY(name, count) {#name, count},
-    static const std::map<string, unsigned> allowed{RWKERNEL_MATH_FUNCTIONS(MATH_ARITY)};
-#undef MATH_ARITY
-    string binding;
+    std::map<string, unsigned> slots;
+    string names;
     for (auto &instruction : llvm::instructions(entry)) {
         auto call = llvm::dyn_cast<llvm::CallInst>(&instruction);
         if (!call) continue;
-        auto callee = call->getCalledFunction();
-        if (!callee) throw Unsupported("unexpected indirect call in C kernel");
-        auto name = callee->getName();
-        if (callee->isIntrinsic()) {
-            if (!name.consume_front("llvm.") || !name.consume_back(".f64") || !allowed.contains(name.str()))
-                continue;
+        auto name = mathName(*call);
+        if (name.empty()) {
+            auto callee = call->getCalledFunction();
+            if (callee && callee->isIntrinsic()) continue;
+            throw Unsupported("unbound external call: " + (callee ? callee->getName().str() : "indirect"));
         }
-        auto arity = allowed.find(name.str());
-        if (arity == allowed.end() || !callee->isDeclaration() || call->arg_size() != arity->second ||
-            !call->getType()->isDoubleTy() || callee->isVarArg() ||
-            !llvm::all_of(call->args(), [](const auto &value) { return value->getType()->isDoubleTy(); }))
-            throw Unsupported("unbound external call: " + name.str());
-        if (!binding.empty() && binding != name) throw Unsupported("multiple math bindings in C kernel");
-        binding = name.str();
-        call->setCalledOperand(entry.getArg(3));
+        auto [position, added] = slots.emplace(name, slots.size());
+        if (added) names.append(name).push_back('\0');
+        Builder builder(call);
+        auto address = builder.CreateConstGEP1_64(builder.getPtrTy(), entry.getArg(3), position->second);
+        call->setCalledOperand(builder.CreateLoad(builder.getPtrTy(), address));
     }
-    return binding;
+    if (!names.empty()) entry.setAttributes({});
+    return names;
 }
 
 MachineCode generate(const Kernel &kernel, bool emit, Diagnostics &diagnostics) {
@@ -521,13 +533,10 @@ MachineCode generate(const Kernel &kernel, bool emit, Diagnostics &diagnostics) 
     module.setDataLayout(machine->createDataLayout());
     auto entry = buildModule(module, kernel, diagnostics);
     optimize(module, *machine);
-    string math;
-    if (kernel.standalone()) {
-        math = bindMath(*entry);
-        for (auto &function : llvm::make_early_inc_range(module))
-            if (function.isDeclaration() && function.use_empty()) function.eraseFromParent();
-        if (llvm::verifyModule(module, &llvm::errs())) throw runtime_error("invalid C kernel");
-    }
+    auto math = bindMath(*entry);
+    for (auto &function : llvm::make_early_inc_range(module))
+        if (function.isDeclaration() && function.use_empty()) function.eraseFromParent();
+    if (llvm::verifyModule(module, &llvm::errs())) throw runtime_error("invalid math bindings");
     for (auto &function : module)
         if (&function != entry && !function.isIntrinsic())
             throw Unsupported(kernel.name + ": LLVM did not fully inline " + function.getName().str());
