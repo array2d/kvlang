@@ -96,6 +96,7 @@ class Library {
     Library(const Library &) = delete;
     Library &operator=(const Library &) = delete;
     ~Library();
+    vector<string> targets(const string &path) const;
     bool find(const string &key) const;
     string text(const string &key, const string &expected = "[]char/utf8") const;
     int64_t ctime(const string &name) const;
@@ -122,6 +123,10 @@ struct Diagnostics {
     std::set<string> disabled, promoted;
     std::map<string, string> sourceLocations;
     std::map<string, int64_t> times;
+    bool statistics = false;
+    std::map<std::tuple<string, string, string>, unsigned> counts;
+    std::map<string, unsigned> outcomes;
+    void summary() const;
     void report(string level, const string &code, const string &location, const string &message);
     void explain(const Failure &error, const string &fallback, bool partial = false);
 };

@@ -40,6 +40,35 @@ const Library::Record &Library::definition(const string &key) const {
     return definitions.emplace(key, read(library, key.substr(5))).first->second;
 }
 
+vector<string> Library::targets(const string &path) const {
+    if (!path.starts_with("/lib/") || path.contains("//") || path.contains('.'))
+        throw Failure("expected a library directory", "invalid-path", path);
+    vector<string> result, pending{path.substr(5)};
+    while (!pending.empty()) {
+        auto base = std::move(pending.back());
+        pending.pop_back();
+        uint64_t bytes;
+        auto list = [&](char *names, uint64_t size) {
+            if (kvspaceList(space, base.data(), base.size(), &library, KVSPACE_TEXT_STRICT, names, size, &bytes, nullptr, nullptr))
+                throw Failure("cannot list definitions", "invalid-path", "/lib/" + base);
+        };
+        list(nullptr, 0);
+        vector<char> names(bytes);
+        list(names.data(), names.size());
+        for (size_t index = 0; index < bytes;) {
+            string member(names.data() + index);
+            index += member.size() + 1;
+            if (member == ".src") result.push_back("/lib/" + base.substr(0, base.size() - 1));
+            else if (member.ends_with(".src")) result.push_back("/lib/" + base + member.substr(0, member.size() - 4));
+            else if (member.ends_with('/') && !member.starts_with('.'))
+                pending.push_back(base + member);
+        }
+    }
+    std::ranges::sort(result);
+    if (result.empty()) throw Failure("no registered sources", "empty-library", path);
+    return result;
+}
+
 bool Library::find(const string &key) const {
     return !definition(key).first.empty();
 }

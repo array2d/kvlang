@@ -56,6 +56,7 @@ void Diagnostics::report(string level, const string &code, const string &locatio
         if (warningsAsErrors || promoted.contains(code)) level = "error";
     }
     failed |= level == "error";
+    if (statistics) ++counts[{location, code, message}];
     auto offset = location.find("/.text/[");
     auto position = offset == string::npos ? sourceLocations.end()
         : sourceLocations.find(location.substr(0, location.rfind(',') + 1) + "0]");
@@ -63,6 +64,7 @@ void Diagnostics::report(string level, const string &code, const string &locatio
         llvm::json::Object item{{"level", level}, {"code", code}, {"location", location}, {"message", message}};
         if (position != sourceLocations.end()) item["source"] = position->second;
         auto owner = location.substr(0, location.find("/."));
+        if (owner.ends_with(".src")) owner.resize(owner.size() - 4);
         if (times.contains(owner)) item["ctime"] = to_string(times.at(owner));
         llvm::errs() << llvm::json::Value(std::move(item)) << "\n";
     } else {
@@ -80,11 +82,101 @@ void Diagnostics::explain(const Failure &error, const string &fallback, bool par
         report("note", error.code, note.location, note.message);
 }
 
+void Diagnostics::summary() const {
+    if (!statistics) return;
+    for (auto &[key, count] : counts) {
+        auto &[location, code, message] = key;
+        auto owner = location.substr(0, location.find("/."));
+        if (owner.ends_with(".src")) owner.resize(owner.size() - 4);
+        auto time = times.contains(owner) ? to_string(times.at(owner)) : "";
+        if (json)
+            llvm::errs() << llvm::json::Value(llvm::json::Object{
+                {"level", "statistic"}, {"location", location}, {"ctime", time},
+                {"code", code}, {"count", count}, {"message", message}}) << "\n";
+        else
+            std::cerr << count << "x " << location << " " << time << " [" << code << "] " << message << "\n";
+    }
+    if (json) {
+        llvm::json::Object totals{{"level", "summary"}};
+        for (auto &[outcome, count] : outcomes) totals[outcome] = count;
+        llvm::errs() << llvm::json::Value(std::move(totals)) << "\n";
+    } else {
+        for (auto &[outcome, count] : outcomes) std::cerr << outcome << "=" << count << " ";
+        std::cerr << "\n";
+    }
+}
+
+static void compileTarget(const Library &library, const string &path, const string &action,
+                          const vector<string> &arguments, Diagnostics &diagnostics) {
+    auto kernels = compile(library, path, diagnostics);
+    if (diagnostics.failed) return;
+    if (arguments.size() == 5) {
+        auto row = arguments[4].substr(9);
+        std::erase_if(kernels, [&](const Kernel &kernel) {
+            return !kernel.exit || to_string(kernel.functions.front().entry) != row;
+        });
+        if (kernels.empty()) throw Failure("no region at row " + row, "invalid-region", path);
+    }
+    if (kernels.size() != 1 && action == "llvm")
+        throw Unsupported("multiple regions. Select one with --region=<entry-row>");
+    if (action == "cuda") {
+        if (kernels.front().standalone()) throw Unsupported("C kernels require the CPU backend");
+        std::cout << cuda(kernels.front());
+        return;
+    }
+    vector<MachineCode> results;
+    for (auto &kernel : kernels) {
+        results.push_back(generate(kernel, action == "llvm", diagnostics));
+        if (diagnostics.passed && kernel.standalone())
+            diagnostics.report("remark", "-Rpass=fusion", path + ".src", "compiled C kernel " + kernel.name);
+        if (diagnostics.passed) {
+            for (auto &function : kernel.functions)
+                diagnostics.report("remark", "-Rpass=fusion", instructionKey(function.name, function.entry),
+                                   "fused into " + kernel.name + " (" +
+                                       to_string(function.rows.size() - (kernel.exit && &function == &kernel.functions.front())) +
+                                       " original rows)");
+        }
+    }
+    if (diagnostics.failed) return;
+    if (action == "llvm") return;
+    for (size_t i = 0; i < kernels.size(); ++i) {
+        auto &kernel = kernels[i];
+        if (action == "compile") {
+            library.publish(kernel, results[i]);
+            std::cout << "/rwkernel/llvm/" << kernel.name << "\n";
+            continue;
+        }
+        if (kernel.standalone()) {
+            auto &entry = kernel.implementations.front();
+            std::cout << path << " -> " << kernel.name << " (C, reads=" << entry.inputs.size()
+                      << ", writes=1)\n";
+            continue;
+        }
+        auto &entry = kernel.functions.front();
+        if (kernel.exit)
+            std::cout << path << ": region entry=" << entry.entry << " exit=" << kernel.exit << "\n";
+        if (!entry.range.array.empty())
+            std::cout << "inplace " << entry.range.array << " (0 <= " << entry.range.begin
+                      << " <= " << entry.range.end << " < " << entry.range.capacity << ")\n";
+        size_t operations = 0;
+        for (auto &function : kernel.functions) {
+            operations += function.rows.size() - (kernel.exit && &function == &kernel.functions.front());
+            for (auto row : function.tail)
+                std::cout << "/lib/" << function.name << "/.text/[" << row
+                          << ",0]: self tail call, reuse frame\n";
+        }
+        std::cout << path << " -> " << kernel.name << " (reads=" << entry.inputs.size()
+                  << ", writes=" << entry.outputs.size() << ", operations=" << operations << ")\n";
+    }
+    ++diagnostics.outcomes[kernels.front().standalone() ? "compute" : kernels.front().exit ? "partial" : "whole"];
+}
+
 static void run(vector<string> arguments, Diagnostics &diagnostics) {
     diagnostics.json = std::ranges::find(arguments, "-fdiagnostics-format=json") != arguments.end();
     std::erase_if(arguments, [&](const string &option) {
         if (option == "-fdiagnostics-format=json") return true;
-        if (option == "-Rpass=fusion") diagnostics.passed = true;
+        if (option == "--statistics") diagnostics.statistics = true;
+        else if (option == "-Rpass=fusion") diagnostics.passed = true;
         else if (option == "-Rpass-missed=fusion") diagnostics.missed = true;
         else if (option == "-Werror") diagnostics.warningsAsErrors = true;
         else if (option.starts_with("-W")) {
@@ -114,70 +206,52 @@ static void run(vector<string> arguments, Diagnostics &diagnostics) {
         action = arguments[3];
     else
         throw runtime_error("usage: v9 check <connection> /lib/foo | v9 compile <connection> /lib/foo "
-                            "[--no-publish] | v9 emit <connection> /lib/foo llvm [--region=<entry-row>]|cuda");
+                            "[--no-publish] [--statistics] | v9 emit <connection> /lib/foo llvm [--region=<entry-row>]|cuda");
     Library library(arguments[1], diagnostics);
     diagnostics.missed |= action == "check";
     diagnostics.passed |= diagnostics.json && action == "check";
-    auto kernels = compile(library, arguments[2], diagnostics);
-    if (diagnostics.failed) return;
-    if (arguments.size() == 5) {
-        auto row = arguments[4].substr(9);
-        std::erase_if(kernels, [&](const Kernel &kernel) {
-            return !kernel.exit || to_string(kernel.functions.front().entry) != row;
-        });
-        if (kernels.empty()) throw Failure("no region at row " + row, "invalid-region", arguments[2]);
-    }
-    if (kernels.size() != 1 && action == "llvm")
-        throw Unsupported("multiple regions. Select one with --region=<entry-row>");
-    if (action == "cuda") {
-        if (kernels.front().standalone()) throw Unsupported("C kernels require the CPU backend");
-        std::cout << cuda(kernels.front());
-        return;
-    }
-    vector<MachineCode> results;
-    for (auto &kernel : kernels) {
-        results.push_back(generate(kernel, action == "llvm", diagnostics));
-        if (diagnostics.passed && kernel.standalone())
-            diagnostics.report("remark", "-Rpass=fusion", arguments[2] + ".src", "compiled C kernel " + kernel.name);
-        if (diagnostics.passed) {
-            for (auto &function : kernel.functions)
-                diagnostics.report("remark", "-Rpass=fusion", instructionKey(function.name, function.entry),
-                                   "fused into " + kernel.name + " (" +
-                                       to_string(function.rows.size() - (kernel.exit && &function == &kernel.functions.front())) +
-                                       " original rows)");
-        }
-    }
-    if (diagnostics.failed) return;
-    if (action == "llvm") return;
-    for (size_t i = 0; i < kernels.size(); ++i) {
-        auto &kernel = kernels[i];
-        if (action == "compile") {
-            library.publish(kernel, results[i]);
-            std::cout << "/rwkernel/llvm/" << kernel.name << "\n";
+    diagnostics.passed |= diagnostics.statistics;
+    bool directory = arguments[2].ends_with('/');
+    if (directory && (action == "llvm" || action == "cuda"))
+        throw Failure("emit requires a single function", "invalid-option", arguments[2]);
+    auto targets = directory ? library.targets(arguments[2]) : vector<string>{arguments[2]};
+    bool failed = false;
+    for (auto &path : targets) {
+        diagnostics.failed = false;
+        try {
+            auto leaf = path.substr(path.rfind('/') + 1);
+            if (leaf.starts_with('_')) {
+                auto base = path + "/.implementation/c";
+                if (library.find(base + "/target")) {
+                    auto target = library.text(base + "/target");
+                    diagnostics.times[path] = library.ctime(base.substr(5));
+                    if (directory && target != "compute") {
+                        ++diagnostics.outcomes[target];
+                        if (diagnostics.missed)
+                            diagnostics.report("remark", "runtime-dispatch", path, target + " execution");
+                        continue;
+                    }
+                }
+            }
+            compileTarget(library, path, action, arguments, diagnostics);
+        } catch (const Unsupported &error) {
+            ++diagnostics.outcomes["blocked"];
+            if (directory) {
+                diagnostics.report("remark", error.code, error.location.empty() ? path : error.location, error.what());
+                for (auto &note : error.notes) diagnostics.report("note", error.code, note.location, note.message);
+            } else diagnostics.explain(error, path);
+            failed |= diagnostics.failed;
             continue;
+        } catch (const Failure &error) {
+            diagnostics.explain(error, path);
+        } catch (const std::exception &error) {
+            diagnostics.report("error", "v9", path, error.what());
         }
-        if (kernel.standalone()) {
-            auto &entry = kernel.implementations.front();
-            std::cout << arguments[2] << " -> " << kernel.name << " (C, reads=" << entry.inputs.size()
-                      << ", writes=1)\n";
-            continue;
-        }
-        auto &entry = kernel.functions.front();
-        if (kernel.exit)
-            std::cout << arguments[2] << ": region entry=" << entry.entry << " exit=" << kernel.exit << "\n";
-        if (!entry.range.array.empty())
-            std::cout << "inplace " << entry.range.array << " (0 <= " << entry.range.begin
-                      << " <= " << entry.range.end << " < " << entry.range.capacity << ")\n";
-        size_t operations = 0;
-        for (auto &function : kernel.functions) {
-            operations += function.rows.size() - (kernel.exit && &function == &kernel.functions.front());
-            for (auto row : function.tail)
-                std::cout << "/lib/" << function.name << "/.text/[" << row
-                          << ",0]: self tail call, reuse frame\n";
-        }
-        std::cout << arguments[2] << " -> " << kernel.name << " (reads=" << entry.inputs.size()
-                  << ", writes=" << entry.outputs.size() << ", operations=" << operations << ")\n";
+        if (diagnostics.failed) ++diagnostics.outcomes["errors"];
+        failed |= diagnostics.failed;
     }
+    diagnostics.failed = failed;
+    diagnostics.summary();
 }
 }
 

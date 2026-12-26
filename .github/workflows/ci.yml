@@ -767,6 +767,7 @@ jobs:
           done
           python3 - <<'PY'
           import http.server
+          import json
           import math
           import subprocess
           import tempfile
@@ -785,6 +786,17 @@ jobs:
               return command("bin/kvlang","run",store,"/lib/test")
           sources = sorted(Path("rwkernel").rglob("_*.c"))
           command("bin/kvlanglayout","rwkernel",store,"clang",*sources)
+          def statistics(path):
+              result = command("bin/v9","check",store,path,"--statistics","-fdiagnostics-format=json")
+              return [json.loads(line) for line in result.stderr.splitlines()]
+          assert statistics("/lib/")[-1] == {"level":"summary","compute":48,"slot":11,"host":25}
+          layout("""lib analysis {
+           rwfunc increment(int64 #x) -> (*int64 #result) { x + 1 -> *result }
+           rwfunc report() -> () { _println(1) }
+          }""")
+          findings = statistics("/lib/analysis/")
+          assert findings[-1] == {"level":"summary","whole":1,"blocked":1}, findings
+          assert any(item["level"] == "statistic" and item["location"].startswith("/lib/analysis/report/.text/") and item["ctime"] and item["count"] == 1 for item in findings)
           for path in sources:
               name = str(path.relative_to("rwkernel").with_suffix(""))
               source = path.read_text()
