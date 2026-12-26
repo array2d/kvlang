@@ -144,9 +144,6 @@ fn atom_matches(a: &str, v: &str) -> bool {
     if ap != vp {
         return false;
     }
-    if let Some(encoding) = char_encoding_of(ar) {
-        return char_encoding_of(vr) == Some(encoding);
-    }
     if ar == "bool" || vr == "bool" {
         return ar == vr;
     }
@@ -4567,6 +4564,10 @@ mod union_match_tests {
         assert!(value_matches("*int64|int64", "*int64"));
         assert!(!value_matches("*int64", "int64"));
         assert!(!value_matches("[]char/utf8|int64", "char/utf32"));
+        assert!(!value_matches("[]char/utf32", "char/utf32"));
+        assert!(!value_matches("char/utf32", "[]char/utf32"));
+        assert!(!value_matches("[2]char/utf32", "[3]char/utf32"));
+        assert!(value_matches("char/utf32|[]char/utf32", "char/utf32"));
         assert!(value_matches("[]char/utf8|int64", "[3]char/utf8"));
         assert!(value_matches("[2]int64|[3]float64", "[2]int64"));
         assert!(!value_matches("[2]int64", "[3]int64"));

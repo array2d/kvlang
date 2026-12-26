@@ -212,7 +212,7 @@ static void stringAccess(const Library &library, Kernel &kernel, Instruction &st
     require(step.reads.size() == (character ? 2u : 1u) && step.writes.size() == 1 &&
                 library.implementationTarget(step.target) == "slot" &&
                 library.text(base, "def rwkernel") == string{char(step.reads.size()), 0, 1, 0, 0} &&
-                library.parameter(base + "/.param/[0,-1]") == input &&
+                accepts(library.parameter(base + "/.param/[0,-1]"), input) &&
                 (!character || library.parameter(base + "/.param/[0,-2]") == "int64") &&
                 library.parameter(base + "/.param/[0,1]") == output,
             "incompatible UTF-32 slot signature for " + step.target);
