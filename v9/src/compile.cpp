@@ -400,8 +400,10 @@ static bool writesOnlyAtReturn(const Function &function) {
         auto next = step.successors.front();
         while (function.rows.at(next).target != "_return") {
             auto &transfer = function.rows.at(next);
-            if ((transfer.target != "_copy" && transfer.target != "_goto") || !seen.insert(next).second)
-                return false;
+            if (!seen.insert(next).second) return false;
+            if (transfer.target != "_goto" && (transfer.target != "_copy" ||
+                function.optional.contains(transfer.reads.front().name) ||
+                function.optional.contains(transfer.writes.front().name))) return false;
             next = transfer.successors.front();
         }
     }
@@ -409,12 +411,11 @@ static bool writesOnlyAtReturn(const Function &function) {
 }
 
 static void classifyRecursion(Function &function) {
+    bool optionalOutput = std::ranges::any_of(function.outputs, [&](const Operand &output) {
+        return function.optional.contains(output.name);
+    });
     for (auto &[row, step] : function.rows) {
         if (!step.function || step.target != function.name) continue;
-        if (std::ranges::any_of(function.outputs, [&](const Operand &output) {
-                return function.optional.contains(output.name);
-            }))
-            throw Unsupported("recursive optional writes require separate return bindings");
         std::map<string, size_t> origin;
         for (size_t i = 0; i < step.writes.size(); ++i) origin[step.writes[i].name] = i;
         auto next = row + 1;
@@ -435,8 +436,11 @@ static void classifyRecursion(Function &function) {
                 direct &= step.writes[i].name == function.outputs[i].name;
             }
             if (forwarded) {
-                if (direct || writesOnlyAtReturn(function))
+                if (direct || (!optionalOutput && writesOnlyAtReturn(function)))
                     function.tail.insert(row);
+                else if (optionalOutput)
+                    function.retained.push_back({instructionKey(function.name, row),
+                        "retain frame: a temporary and an optional output can have different bindings"});
                 else
                     function.retained.push_back({instructionKey(function.name, row),
                         "retain frame: forwarding temporary outputs may expose writes before a failed call returns"});
@@ -487,6 +491,7 @@ static void planContinuations(const Kernel &kernel, Function &function) {
         if (!step.function || step.target != function.name) continue;
         auto saved = live.at(step.successors.front());
         saved.erase(step.writes.front().name);
+        saved.erase(function.outputs.front().name);
         if (saved.size() >= UINT16_MAX) throw Unsupported("too many live values at recursive call");
         function.frameWords = std::max(function.frameWords, uint16_t(1 + saved.size()));
         function.continuations[row] = {saved.begin(), saved.end()};

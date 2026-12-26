@@ -430,7 +430,7 @@ static int recursion_stack(void *space, const RWKernel *kernel, const kvspace_an
                            uint32_t limit, uint32_t row, int suspend, uint64_t **stack) {
     if (!limit) return -EOVERFLOW;
     uint32_t words = RWKERNEL_ARGUMENTS + kernel->read_count + kernel->frame_words * (limit - 1);
-    for (uint16_t index = 0; index < kernel->read_count; ++index)
+    for (unsigned index = 0; index < kernel->read_count + kernel->write_count; ++index)
         words += !!(kernel->signature[index] & RWKERNEL_OPTIONAL_SCALAR);
     uint32_t length = words * sizeof(uint64_t);
     uint64_t offset;

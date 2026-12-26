@@ -823,6 +823,16 @@ static int release_locals(const Frame *frame, const TailInput *inputs, uint16_t 
 }
 
 static int reuse_frame(const Frame *frame, uint16_t reads, uint16_t writes) {
+    for (int i = 1; i <= writes; ++i) {
+        Slice type;
+        uint8_t flags;
+        REQUIRE_SUCCESS(parameter_type(frame, i, &type, &flags));
+        if (flags & 1) {
+            char key[KEY_CAPACITY];
+            REQUIRE_SUCCESS(binding_key(frame, i, key));
+        }
+        require_write(frame, i, flags);
+    }
     TailInput *inputs = calloc(reads, sizeof *inputs);
     if (reads && !inputs) return -ENOMEM;
     int status = rebind_inputs(frame, inputs, reads);
@@ -830,12 +840,6 @@ static int reuse_frame(const Frame *frame, uint16_t reads, uint16_t writes) {
     for (int i = 0; i < reads; ++i) free(inputs[i].path);
     free(inputs);
     if (status) return status;
-    for (int i = 1; i <= writes; ++i) {
-        Slice type;
-        uint8_t flags;
-        REQUIRE_SUCCESS(parameter_type(frame, i, &type, &flags));
-        require_write(frame, i, flags);
-    }
     return publish(frame, (Position){.stack = frame->position.stack, .row = 1});
 }
 

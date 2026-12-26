@@ -440,7 +440,11 @@ struct Continuations {
         for (auto &name : function.continuations.at(row))
             builder.CreateStore(load(slots.at(name)), address(record, index++));
         builder.CreateStore(next, field(RWKERNEL_DEPTH));
-        bindInputs(function.rows.at(row), arguments);
+        auto &step = function.rows.at(row);
+        bindInputs(step, arguments);
+        auto &output = function.outputs.front().name;
+        if (function.optional.contains(output))
+            builder.CreateStore(builder.getInt64(step.writes.front().name == "_"), slots.at(output.substr(1)));
         auto pause = block("suspend");
         builder.CreateCondBr(builder.CreateICmpNE(load(field(RWKERNEL_SUSPEND)), builder.getInt64(0)),
                              pause, blocks.at(function.entry));
@@ -458,6 +462,14 @@ struct Continuations {
         auto resume = block("resume");
         builder.CreateCondBr(builder.CreateICmpEQ(depth, builder.getInt64(0)), finish, resume);
         builder.SetInsertPoint(finish);
+        if (function.optional.contains(output.name)) {
+            auto skip = block("unbound");
+            auto commit = block("write");
+            builder.CreateCondBr(builder.CreateICmpNE(load(slots.at(output.name.substr(1))), builder.getInt64(0)), skip, commit);
+            builder.SetInsertPoint(skip);
+            builder.CreateRet(builder.getInt32(0));
+            builder.SetInsertPoint(commit);
+        }
         builder.CreateStore(result, body->getArg(1 + function.inputs.size()));
         builder.CreateStore(builder.getInt8(scalar(output.type)), body->getArg(2 + function.inputs.size()));
         builder.CreateRet(builder.getInt32(0));
@@ -477,7 +489,7 @@ struct Continuations {
             size_t index = 1;
             for (auto &name : live)
                 builder.CreateStore(load(address(record, index++)), slots.at(name));
-            builder.CreateStore(result, slots.at(step.writes.front().name));
+            if (step.writes.front().name != "_") builder.CreateStore(result, slots.at(step.writes.front().name));
             builder.CreateBr(blocks.at(step.successors.front()));
         }
     }
@@ -498,18 +510,23 @@ static void lowerFunction(Module &module, const Function &function, bool region,
         if (function.optional.contains(name))
             unbound[name] = body->getArg(1 + function.inputs.size() + 2 * function.outputs.size() + i);
     }
-    if (!region && !function.frameWords) {
+    if (!region) {
         for (size_t i = 0; i < function.outputs.size(); ++i) {
             auto &output = function.outputs[i];
             auto argument = 1 + function.inputs.size() + i;
-            slots[output.name] = body->getArg(argument);
-            written[output.name] = body->getArg(argument + function.outputs.size());
+            auto tag = body->getArg(argument + function.outputs.size());
+            if (function.frameWords) {
+                slots[output.name] = builder.CreateAlloca(word);
+            } else {
+                slots[output.name] = body->getArg(argument);
+                written[output.name] = tag;
+            }
             if (function.optional.contains(output.name)) {
-                auto state = builder.CreateLoad(builder.getInt8Ty(), written.at(output.name));
+                auto state = builder.CreateLoad(builder.getInt8Ty(), tag);
                 unbound[output.name] = builder.CreateICmpEQ(state, builder.getInt8(RWKERNEL_UNBOUND));
                 if (!function.inplace.contains(output.name)) {
                     pending[output.name] = builder.CreateAlloca(builder.getInt1Ty());
-                    builder.CreateStore(builder.CreateNot(unbound.at(output.name)), pending.at(output.name));
+                    builder.CreateStore(builder.getTrue(), pending.at(output.name));
                 }
             }
         }
@@ -621,17 +638,16 @@ static void lowerFunction(Module &module, const Function &function, bool region,
         currentRow = row;
         builder.SetInsertPoint(blocks.at(row));
         if (step.target == "_return") {
-            if (function.frameWords) {
-                calls.pop();
-                continue;
-            }
             for (size_t i = 0; i < function.outputs.size(); ++i) {
-                auto missing = pending.find(function.outputs[i].name);
-                if (missing != pending.end())
-                    reject(builder, builder.CreateLoad(builder.getInt1Ty(), missing->second), builder.getInt32(-ENODATA),
-                           location(-int32_t(i + 1)));
+                auto &name = function.outputs[i].name;
+                if (!pending.contains(name)) continue;
+                auto missing = builder.CreateLoad(builder.getInt1Ty(), pending.at(name));
+                reject(builder, builder.CreateAnd(missing, builder.CreateNot(missingBinding(name))),
+                       builder.getInt32(-ENODATA), location(-int32_t(i + 1)));
+                if (function.frameWords) builder.CreateStore(builder.getTrue(), pending.at(name));
             }
-            finish(0);
+            if (function.frameWords) calls.pop();
+            else finish(0);
             continue;
         }
         auto next = blocks.at(step.successors.at(0));
@@ -657,6 +673,8 @@ static void lowerFunction(Module &module, const Function &function, bool region,
             continue;
         }
         if (function.tail.contains(row)) {
+            for (auto &output : step.writes) requireBinding(output.name);
+            for (auto &[name, missing] : pending) builder.CreateStore(builder.getTrue(), missing);
             for (auto &name : function.conditionalLocals)
                 builder.CreateStore(builder.getInt8(RWKERNEL_UNINITIALIZED), written.at(name));
             calls.bindInputs(step, arguments);

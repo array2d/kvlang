@@ -643,6 +643,8 @@ jobs:
                   if (!strcmp(argv[2], "pause_fib")) {
                       assert(inputs[0] == 9 && inputs[1] == 7 && inputs[2] == 8);
                       inputs[2] = 0;
+                  } else if (!strcmp(argv[2], "pause_write")) {
+                      assert(inputs[0] == 7 && inputs[1] == 1 && inputs[3] == 8 && inputs[4] == 0);
                   } else if (!strcmp(argv[2], "pause_optional")) {
                       assert(inputs[0] == 7 && inputs[2] == 1 && inputs[5] == 1);
                       inputs[5] = 0;
@@ -682,6 +684,12 @@ jobs:
                   assert(output == 31 && types[2] == RWKERNEL_INT64);
                   types[1] = RWKERNEL_INT64;
                   assert(launchrwkerneltyped(&runtime, "_sum_optional", inputs, 2, &output, 1, types) == 0 && output == 28);
+                  types[1] = RWKERNEL_UNBOUND;
+                  assert(launchrwkerneltyped(&runtime, "_skip_write", inputs, 1, &output, 1, types) == 0);
+                  assert(types[1] == RWKERNEL_UNBOUND && output == 28);
+                  types[1] = 0;
+                  assert(launchrwkerneltyped(&runtime, "_repeat_write", inputs, 1, &output, 1, types) == -ENODATA);
+                  assert(types[1] == RWKERNEL_INT64 && output == 1);
                   assert(unloadrwkernels(&runtime) == 0);
                   kvspaceClose(runtime.kvspace);
                   return 0;
@@ -1005,6 +1013,21 @@ jobs:
                   tail_optional(next,_) -> *total
               }
           }
+          def skip_write(*int64 #n) -> (optional *int64 #result) {
+              if (*n > 0) { skip_write(*n - 1) -> _ }
+              isnullptr(result) -> missing:bool
+              if (missing) { return }
+              *n -> *result
+          }
+          def repeat_write(*int64 #n) -> (optional *int64 #result) {
+              if (*n == 0) { return }
+              *n -> *result
+              repeat_write(*n - 1) -> *result
+          }
+          def pause_write() -> () {
+              skip_write(8) -> value:int64
+              _println(value)
+          }
           def pause_optional() -> () {
               sum_optional(8,_) -> value:int64
               _println(value)
@@ -1014,6 +1037,11 @@ jobs:
           test "$(bin/kvlang run "$store" /lib/pause_optional)" = 31
           bin/v9 compile "$store" /lib/sum_optional | grep -Fx '/rwkernel/llvm/_sum_optional'
           bin/v9 compile "$store" /lib/tail_optional | grep -Fx '/rwkernel/llvm/_tail_optional'
+          test "$(bin/kvlang run "$store" /lib/pause_write)" = 8
+          bin/v9 compile "$store" /lib/skip_write | grep -Fx '/rwkernel/llvm/_skip_write'
+          bin/v9 compile "$store" /lib/repeat_write | grep -Fx '/rwkernel/llvm/_repeat_write'
+          pending=$("$RUNNER_TEMP/launchrwkernel" "$store" pause_write)
+          test "$(bin/kvlang resume "$store" "$pending")" = 8
           "$RUNNER_TEMP/launchrwkernel" "$store" optional
           test "$(bin/kvlang run "$store" /lib/pause_optional)" = 31
           pending=$("$RUNNER_TEMP/launchrwkernel" "$store" pause_optional)
