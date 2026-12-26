@@ -3,7 +3,7 @@
 //   out= 42
 //   str= abc
 //   exec= 5 pyout pyerr
-rwfunc test() -> () {
+def test() -> () {
 	networld/python/run("print(6*7)") -> o:[]char/utf32
 	_println("out=", o)
 	networld/python/run("print('a'+'bc')") -> s:[]char/utf32

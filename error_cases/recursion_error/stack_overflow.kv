@@ -1,9 +1,9 @@
 // expected:
 //   error: RecursionError: stack overflow
-rwfunc f() -> () {
+def f() -> () {
     f()
 }
 
-rwfunc test() -> () {
+def test() -> () {
 	f()
 }

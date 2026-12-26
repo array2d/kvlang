@@ -3,7 +3,7 @@
 // 期望输出:
 //   [ 0 , 1 ]
 //   [-1, -1]
-rwfunc two_sum(*[]int64 #nums, *int64 #target) -> () {
+def two_sum(*[]int64 #nums, *int64 #target) -> () {
 	n:int64 = compactarray/_numel(*nums)
 	found:int64 = 0
 	0 -> i:int64
@@ -39,7 +39,7 @@ rwfunc two_sum(*[]int64 #nums, *int64 #target) -> () {
 	}
 }
 
-rwfunc test() -> () {
+def test() -> () {
 
 	a1:[]int64 = [2, 7, 11, 15]
 	two_sum(a1, 9)

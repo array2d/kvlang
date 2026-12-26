@@ -3,7 +3,7 @@
 //   child: 1
 //   after: 1
 
-rwfunc test() -> () {
+def test() -> () {
 	1 -> /cptree/a
 	kvspace/_cpdir("/cptree") -> /cptree2:int64
 	v:int64 = /cptree2/a      // 类型依据：同文件第 7 行字面量 1 写入 /cptree/a

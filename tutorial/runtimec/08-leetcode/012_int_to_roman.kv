@@ -3,7 +3,7 @@
 // 期望输出:
 //   LVIII
 //   MCMXCIV
-rwfunc int_to_roman(*int64 #n) -> () {
+def int_to_roman(*int64 #n) -> () {
 	result:[]char/utf32 = ""
 	val:int64 = *n
 	while (val >= 1000) { result + "M" -> result ; val = val - 1000 }
@@ -22,7 +22,7 @@ rwfunc int_to_roman(*int64 #n) -> () {
 	_println(result)
 }
 
-rwfunc test() -> () {
+def test() -> () {
 	int_to_roman(58)
 	int_to_roman(1994)
 }

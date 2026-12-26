@@ -51,7 +51,7 @@ layout 遇到「对 `*T` 槽做成员/坐标访问而没有显式 `*`」→ 直�
 例如，调用方执行 `relay(initial) -> final:int64`，中间函数只转交两个键。
 
 ```
-rwfunc relay(*int64 #source) -> (*int64 #target) {
+def relay(*int64 #source) -> (*int64 #target) {
     increment(*source) -> *target
 }
 ```

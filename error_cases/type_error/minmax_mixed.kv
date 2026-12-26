@@ -1,6 +1,6 @@
 // expected
 //   TypeError: min cannot mix string and numeric operands
 // min/max are native per-kind ops; mixed string/numeric operands raise TypeError.
-rwfunc test() -> () {
+def test() -> () {
 	_min(int64(1), "a") -> x
 }

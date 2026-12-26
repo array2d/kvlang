@@ -5,7 +5,7 @@
 //   sum of squares: 165
 // 散 key 数组作实参时 for-in 在 layout 脱糖成 compact 取值（compactarray/at），
 // 函数内改用 kvspace/listlen/kvspace/listat/kvspace/get 显式遍历。
-rwfunc map_reduce(*'[int64]'int64 #nums) -> (*int64 #count, *int64 #total) {
+def map_reduce(*'[int64]'int64 #nums) -> (*int64 #count, *int64 #total) {
 	0 -> *count
 	*total = 0
 	kvspace/_listlen(*nums) -> n:int64
@@ -29,7 +29,7 @@ rwfunc map_reduce(*'[int64]'int64 #nums) -> (*int64 #count, *int64 #total) {
 	}
 }
 
-rwfunc test() -> () {
+def test() -> () {
 	nums:'[int64]'int64 = {}
 	nums/0 = 1
 	3 -> nums/1

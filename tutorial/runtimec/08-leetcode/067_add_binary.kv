@@ -3,7 +3,7 @@
 // 期望输出:
 //   100
 //   10101
-rwfunc add_binary(*[]char/utf32 #a, *[]char/utf32 #b) -> () {
+def add_binary(*[]char/utf32 #a, *[]char/utf32 #b) -> () {
 	na:int64 = string/_len(*a)
 	nb:int64 = string/_len(*b)
 	carry:int64 = 0
@@ -31,7 +31,7 @@ rwfunc add_binary(*[]char/utf32 #a, *[]char/utf32 #b) -> () {
 	_println(result)
 }
 
-rwfunc test() -> () {
+def test() -> () {
 	add_binary("11", "1")
 	add_binary("1010", "1011")
 }

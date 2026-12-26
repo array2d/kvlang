@@ -3,7 +3,7 @@
 // 期望输出:
 //   28
 //   3
-rwfunc dp(*int64 #m, *int64 #n) -> (*int64 #result) {
+def dp(*int64 #m, *int64 #n) -> (*int64 #result) {
 	/tmp/up:'[int64]'int64 = {}
 	i:int64 = 0
 	while (i < *n) {
@@ -26,7 +26,7 @@ rwfunc dp(*int64 #m, *int64 #n) -> (*int64 #result) {
 	"/tmp/up"/{last} -> *result
 }
 
-rwfunc test() -> () {
+def test() -> () {
 	r1 = dp(3, 7)
 	_println(r1)
 	r2 = dp(3, 2)

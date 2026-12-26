@@ -10,7 +10,7 @@
 //   padstart= 121abc
 //   padend= abc121
 //   padshort= abcdef
-rwfunc test() -> () {
+def test() -> () {
 	_println("trim=[" + string/trim("  hi\t\n") + "]")
 	_println("tstart=[" + string/trimstart("  hi  ") + "]")
 	_println("tend=[" + string/trimend("  hi  ") + "]")

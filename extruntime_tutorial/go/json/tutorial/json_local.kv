@@ -18,7 +18,7 @@ struct Profile {
 	nums:[3]int64=[0, 0, 0]
 }
 
-rwfunc test() -> () {
+def test() -> () {
 	profile:Profile = {name="alice" age=42 active=true score=3.14 nums=[1, 2, 3]}
 	json/_to(profile) -> j1
 	_println("profile =", j1)

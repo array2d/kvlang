@@ -11,7 +11,7 @@ struct Node {
 	next:*Node=None
 }
 
-rwfunc reverse() -> (**Node #head) {
+def reverse() -> (**Node #head) {
 	prev:*/lib/Node = None
 	cur:*/lib/Node = *head
 	while (cur != None) {
@@ -28,7 +28,7 @@ rwfunc reverse() -> (**Node #head) {
 	}
 }
 
-rwfunc test() -> () {
+def test() -> () {
 	n5:Node = {val=5}
 	n4:Node = {val=4 next=&n5}
 	n3:Node = {val=3 next=&n4}

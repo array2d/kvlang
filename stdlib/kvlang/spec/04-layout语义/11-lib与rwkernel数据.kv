@@ -24,7 +24,7 @@ lib kvlang/spec/layout语义/lib与rwkernel数据 {
 pkg **严格取自 `lib` 声明**（非文件名）。嵌套 lib 的 pkg 以 `/` 累积，函数名以 `/` 附于末段：
 
 ```
-lib a { lib b { rwfunc f() -> (r:int64) { 1 -> r } } }
+lib a { lib b { def f() -> (r:int64) { 1 -> r } } }
 → /lib/a/b/f/.text/[0,0]
 ```
 

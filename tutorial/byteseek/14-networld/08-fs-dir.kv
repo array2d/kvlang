@@ -9,7 +9,7 @@
 //   delfile= 0
 //   deldir= 0
 // print_dir 列目录成员（map 两步遍历）并打印成员数与逐个名字
-rwfunc print_dir(*[]char/utf32 #d) -> () {
+def print_dir(*[]char/utf32 #d) -> () {
 	networld/fs/_list(*d) -> names:'[int64]'[]char/utf32
 	kvspace/_listlen(names) -> nc:int64
 	_println("count=", nc)
@@ -22,7 +22,7 @@ rwfunc print_dir(*[]char/utf32 #d) -> () {
 	}
 }
 
-rwfunc test() -> () {
+def test() -> () {
 	d:[]char/utf32 = "/tmp/kvlang_fs_dir"
 	da:[]char/utf32 = "/tmp/kvlang_fs_dir/a.txt"
 	db:[]char/utf32 = "/tmp/kvlang_fs_dir/b.txt"

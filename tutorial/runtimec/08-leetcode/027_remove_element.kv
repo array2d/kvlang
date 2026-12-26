@@ -6,7 +6,7 @@
 //   k = 2
 //   2
 //   2
-rwfunc remove_element() -> () {
+def remove_element() -> () {
 	a:[]int64 = [3, 2, 2, 3]
 	3 -> val:int64
 	n:int64 = compactarray/_numel(a)
@@ -33,7 +33,7 @@ rwfunc remove_element() -> () {
 	}
 }
 
-rwfunc test() -> () {
+def test() -> () {
 
 	remove_element()
 }

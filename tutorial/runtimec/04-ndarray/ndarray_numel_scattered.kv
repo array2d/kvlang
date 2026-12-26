@@ -5,7 +5,7 @@
 // 语义: 散列数组 b 有 3 个成员 → numel = 3
 // 期望输出:
 //   3
-rwfunc test() -> () {
+def test() -> () {
 	a:[]int64 = [1, 2, 3]
 	b:'[int64]'int64 = scatterarray/newscatter(a)
 	compactarray/_numel(b) -> n:int64

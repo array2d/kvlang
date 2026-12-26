@@ -5,12 +5,12 @@
 //   after-has-fn= true
 //   stable= 0
 lib pl_probe {
-	rwfunc add(*int64 #a, *int64 #b) -> (*int64 #c) {
+	def add(*int64 #a, *int64 #b) -> (*int64 #c) {
 		*a + *b -> *c
 	}
 }
 
-rwfunc test() -> () {
+def test() -> () {
 	kvlang/_printlib("/lib/pl_probe") -> before:[]char/utf32
 	string/contains(before, "rwfunc add") -> h1:bool
 	_println("before-has-fn=", h1)

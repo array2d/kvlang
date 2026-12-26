@@ -6,7 +6,7 @@
 //   l
 //   e
 //   h
-rwfunc reverse_str() -> () {
+def reverse_str() -> () {
 	// char 值数组: "hello" → ASCII [104, 101, 108, 108, 111]
 	a:[]int64 = [104, 101, 108, 108, 111]
 	n:int64 = compactarray/_numel(a)
@@ -29,7 +29,7 @@ rwfunc reverse_str() -> () {
 	}
 }
 
-rwfunc test() -> () {
+def test() -> () {
 
 	reverse_str()
 }

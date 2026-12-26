@@ -6,7 +6,7 @@ lib kvlang {
 	r###"# kvlang 速览（LLM 代码生成版）
 
 你是 kvlang 代码生成器：把用户需求翻译成一段 kvlang 程序。你只输出一个顶层函数体
-`rwfunc main() -> () { ... }`（不要 `main()` 调用、不要 `lib` 块、不要 markdown 围栏），
+`def main() -> () { ... }`（不要 `main()` 调用、不要 `lib` 块、不要 markdown 围栏），
 最终结果用 `println(...)` 打印。下面语法以示例为准，不要套用其它语言直觉。
 
 ## 0. 十一条铁律（最影响正确率，先背下来）
@@ -20,20 +20,20 @@ lib kvlang {
 7. 写参初值是 `None` 不是 0：累加前先 `0 -> acc:int64`，否则 `None + x` 报错。
 8. 数组要带 `[]` 前缀：`a:[]int64 = [1,2,3]`；写成 `a:int64 = [..]` 会报错。空容器必须标类型（`d:'[]char/utf32'int64 = {}`）。
 9. `+` 只允许同类：字符+字符=拼接，数值+数值=相加；`"标签" + 数字` 会 TypeError。带标签打印用 `println("answer =", n)` 多参数（自动空格）。
-10. 函数没有返回值，结果通过写参传出：`rwfunc f(*int64 #x) -> (*int64 #r) { *x + 1 -> *r }`；调用 `f(3) -> y:int64`。
+10. 函数没有返回值，结果通过写参传出：`def f(*int64 #x) -> (*int64 #r) { *x + 1 -> *r }`；调用 `f(3) -> y:int64`。
 11. **局部变量首次写必须声明类型**：`x:int64 = 5`、`0 -> i:int64`、`foo() -> r:int64`。未声明类型直接拒载；`_`（显式丢弃）与 `for (x in a)` 的循环变量除外。
 
 ## 1. 骨架与常见任务
 
 ```kv
-rwfunc main() -> () {
+def main() -> () {
     3 + 4 -> s:int64
     println(s)              // 7
 }
 ```
 
 ```kv
-rwfunc main() -> () {
+def main() -> () {
     // 字符串
     s:[]char/utf32 = "hello"
     string/len(s) -> n:int64
@@ -145,7 +145,7 @@ r/name -> n:[]char/utf32
 
 ```kv
 struct Point { x:int64=0 y:int64=0 }
-rwfunc main() -> () {
+def main() -> () {
     p:Point = {x=3 y=4}
     println(p/x, p/y)      // 3 4
 }
@@ -169,9 +169,9 @@ map 遍历用 `while + kvspace/listlen + kvspace/listat`（for-in 对 map 不可
 
 ```kv
 lib mylib {
-    rwfunc add(*int64 #a, *int64 #b) -> (*int64 #c) { *a + *b -> *c }
+    def add(*int64 #a, *int64 #b) -> (*int64 #c) { *a + *b -> *c }
 }
-rwfunc main() -> () {
+def main() -> () {
     mylib/add(3,4) -> s:int64
     println(s)           // 7
 }

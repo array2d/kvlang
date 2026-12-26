@@ -3,7 +3,7 @@
 // 期望输出:
 //   2
 //   2
-rwfunc str_str(*[]char/utf32 #hay, *[]char/utf32 #needle) -> () {
+def str_str(*[]char/utf32 #hay, *[]char/utf32 #needle) -> () {
 	string/_len(*hay) -> nh:int64
 	nn:int64 = string/_len(*needle)
 	i:int64 = 0
@@ -35,7 +35,7 @@ rwfunc str_str(*[]char/utf32 #hay, *[]char/utf32 #needle) -> () {
 	_println(ans)
 }
 
-rwfunc test() -> () {
+def test() -> () {
 
 	str_str("hello", "ll")
 }

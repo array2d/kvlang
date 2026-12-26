@@ -3,7 +3,7 @@
 // 期望输出:
 //   true
 //   false
-rwfunc can_jump(*[]int64 #nums) -> (*int64 #ok) {
+def can_jump(*[]int64 #nums) -> (*int64 #ok) {
 	*ok = 1
 	n:int64 = compactarray/_numel(*nums)
 	0 -> reach:int64
@@ -23,7 +23,7 @@ rwfunc can_jump(*[]int64 #nums) -> (*int64 #ok) {
 	}
 }
 
-rwfunc test() -> () {
+def test() -> () {
 	a1:[]int64 = [2, 3, 1, 1, 4]
 	a2:[]int64 = [3, 2, 1, 0, 4]
 	r1:int64 = can_jump(a1)

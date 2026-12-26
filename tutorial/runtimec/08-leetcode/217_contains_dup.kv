@@ -4,7 +4,7 @@
 // 期望输出:
 //   true
 //   false
-rwfunc has_dup() -> () {
+def has_dup() -> () {
 	a:[]int64 = [1, 2, 3, 1]
 	compactarray/_numel(a) -> n:int64
 	found:bool = false
@@ -35,7 +35,7 @@ rwfunc has_dup() -> () {
 	}
 }
 
-rwfunc no_dup() -> () {
+def no_dup() -> () {
 	a:[]int64 = [1, 2, 3, 4]
 	n:int64 = compactarray/_numel(a)
 	false -> found:bool
@@ -66,7 +66,7 @@ rwfunc no_dup() -> () {
 	}
 }
 
-rwfunc test() -> () {
+def test() -> () {
 
 	has_dup()
 	no_dup()

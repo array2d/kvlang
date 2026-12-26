@@ -4,7 +4,7 @@
 // 语义: 散列 {[0],[1],[2],[5]} 追加 7，应落 [6]（最大坐标 5 + 1），不得落 [3]
 // 期望输出:
 //   7
-rwfunc test() -> () {
+def test() -> () {
 	a:[]int64 = [1, 2, 3]
 	b:'[int64]'int64 = scatterarray/newscatter(a)
 	b/[5] = 9

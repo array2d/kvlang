@@ -7,15 +7,15 @@
 //   inner-lib= true
 //   arg= true
 //   cur= true
-rwfunc ps_inner(*int64 #n) -> (*int64 #r) {
+def ps_inner(*int64 #n) -> (*int64 #r) {
 	_div(*n, 0) -> x:int64
 }
 
-rwfunc ps_outer() -> () {
+def ps_outer() -> () {
 	ps_inner(3) -> out:int64
 }
 
-rwfunc test() -> () {
+def test() -> () {
 	vthread/_create("ps_outer") -> vid:char/utf8
 	char/utf32(vid) -> vid
 	vthread/_run(vid)

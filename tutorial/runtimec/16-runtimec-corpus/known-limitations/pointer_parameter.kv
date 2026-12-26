@@ -15,12 +15,12 @@
 //
 // 期望输出:
 //   41
-rwfunc read_target(**int64 #p) -> (*int64 #r) {
+def read_target(**int64 #p) -> (*int64 #r) {
 	*p -> local:int64
 	*local -> *r
 }
 
-rwfunc test() -> () {
+def test() -> () {
 	x:int64 = 41
 	read_target(&x) -> v:int64
 	_println(v)

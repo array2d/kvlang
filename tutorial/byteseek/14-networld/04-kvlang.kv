@@ -3,12 +3,12 @@
 // 期望输出:
 //   kvlang in kvlang
 //   exit= 0
-rwfunc run_proc(*'[int64]'[]char/utf32 #args,
+def run_proc(*'[int64]'[]char/utf32 #args,
 		*'[int64]'[]char/utf32 #envs) -> (*uint8 #code) {
 	networld/proc/_exec(*args, *envs) -> *code
 }
 
-rwfunc test() -> () {
+def test() -> () {
 	noenv:'[int64]'[]char/utf32 = {}
 	args:'[int64]'[]char/utf32 = {"./bin/byteseek", "-c", "print(\"kvlang in kvlang\")"}
 	run_proc(args, noenv) -> code:uint8

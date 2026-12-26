@@ -9,7 +9,7 @@
 //   min: 0
 //   mean: 2.5
 lib demo {
-	rwfunc main() -> () {
+	def main() -> () {
 		numpy.arange(6) -> r
 		numpy.reshape(r, [2, 3]) -> m
 		numpy._print("m:", m)

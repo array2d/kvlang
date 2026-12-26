@@ -6,7 +6,7 @@
 //   splitn a/b,c
 //   lines a/b/c
 //   fields a/b/c
-rwfunc test() -> () {
+def test() -> () {
 	p:'[int64]'[]char/utf32 = {}
 	string/split("a,b,c", ",") -> (p, np:int64)
 	_println("split", string/join(p, "-"))

@@ -35,11 +35,11 @@ layout 在 `/lib/<pkg>/<name>/` 下写入两张表。
 `inplace` 写在**写参**的类型**之前**：
 
 ```kv
-rwfunc add_to(*int64 #n, int64 #d) -> (inplace *int64 #acc) {
+def add_to(*int64 #n, int64 #d) -> (inplace *int64 #acc) {
     *acc + d -> *acc          // 同一条指令里既读 *acc 又写 *acc
 }
 
-rwkernel _accumulate(int64 #delta) -> (inplace int64 #acc)
+def _accumulate(int64 #delta) -> (inplace int64 #acc)
 ```
 
 写在名字之后（`*int64 #acc inplace`）是语法错误；读参带 `inplace` 也是错误。
@@ -84,7 +84,7 @@ rwkernel _accumulate(int64 #delta) -> (inplace int64 #acc)
   position slot `_pN` and a write to `*_pN`) counts as a write of `m`. Quoted literals and
   static member keys (`(*q)/acc`) are not reads.
 - A call `g(...) -> (..., *P, ...)` reads and writes `P` when `g` marks that write position
-  `inplace`. rwkernel declarations (this unit, the store, native) and rwfuncs already in the store
+  `inplace`. def declarations (this unit, the store, native) and rwfuncs already in the store
   count as declared; a same-unit rwfunc counts only once its own mark verifies (least fixpoint
   over the unit), so recursion never justifies a mark.
 - A `for` variable must not reuse a parameter name (it would be emitted as that parameter's slot).

@@ -3,7 +3,7 @@
 // 期望输出:
 //   1
 //   0
-rwfunc is_pal(*[]char/utf32 #s) -> () {
+def is_pal(*[]char/utf32 #s) -> () {
 	n:int64 = string/_len(*s)
 	0 -> l:int64
 	r:int64 = n - 1
@@ -24,7 +24,7 @@ rwfunc is_pal(*[]char/utf32 #s) -> () {
 	_println(ok)
 }
 
-rwfunc test() -> () {
+def test() -> () {
 
 	is_pal("aba")
 	is_pal("ab")

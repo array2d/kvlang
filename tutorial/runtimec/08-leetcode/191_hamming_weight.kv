@@ -2,7 +2,7 @@
 // 来源: LeetCode #191
 // 期望输出:
 //   3
-rwfunc hamming(*int64 #n) -> () {
+def hamming(*int64 #n) -> () {
 	*n -> nv:int64
 	count:int64 = 0
 	while (nv > 0) {
@@ -17,7 +17,7 @@ rwfunc hamming(*int64 #n) -> () {
 	_println(count)
 }
 
-rwfunc test() -> () {
+def test() -> () {
 
 	hamming(11)
 }

@@ -11,7 +11,7 @@ struct Node {
 	next:*Node=None
 }
 
-rwfunc dedup() -> (**Node #head) {
+def dedup() -> (**Node #head) {
 	cur:*/lib/Node = *head
 	while (cur != None) {
 		(*cur)/next -> nxt:*/lib/Node
@@ -33,7 +33,7 @@ rwfunc dedup() -> (**Node #head) {
 	}
 }
 
-rwfunc show(**Node #head) -> () {
+def show(**Node #head) -> () {
 	p:*/lib/Node = *head
 	while (p != None) {
 		(*p)/val -> v:int64
@@ -42,7 +42,7 @@ rwfunc show(**Node #head) -> () {
 	}
 }
 
-rwfunc test() -> () {
+def test() -> () {
 	e3:Node = {val=2}
 	e2:Node = {val=1 next=&e3}
 	e1:Node = {val=1 next=&e2}

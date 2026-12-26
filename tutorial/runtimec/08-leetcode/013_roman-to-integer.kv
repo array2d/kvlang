@@ -1,6 +1,6 @@
 // 013 Roman to Integer
 // 期望输出: 58, 1994
-rwfunc romanToInt(*[]char/utf32 #s) -> (*int64 #val) {
+def romanToInt(*[]char/utf32 #s) -> (*int64 #val) {
 	0 -> *val
 	i:int64 = 0
 	n:int64 = string/_len(*s)
@@ -91,7 +91,7 @@ rwfunc romanToInt(*[]char/utf32 #s) -> (*int64 #val) {
 	}
 }
 
-rwfunc test() -> () {
+def test() -> () {
 
 	romanToInt("LVIII") -> a:int64
 	_println("LVIII =", a)

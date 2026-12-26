@@ -3,7 +3,7 @@
 // 期望输出:
 //   1
 //   0
-rwfunc is_pal(*int64 #x) -> (*int64 #r) {
+def is_pal(*int64 #x) -> (*int64 #r) {
 	neg:bool = *x < 0
 
 	if (neg) {
@@ -29,7 +29,7 @@ rwfunc is_pal(*int64 #x) -> (*int64 #r) {
 	}
 }
 
-rwfunc test() -> () {
+def test() -> () {
 
 	r1:int64 = is_pal(121)
 	_println(r1)

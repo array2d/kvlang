@@ -13,7 +13,7 @@
 //   11
 //   12
 //   15
-rwfunc is_self(*int64 #n) -> (*bool #r) {
+def is_self(*int64 #n) -> (*bool #r) {
 	*n -> num:int64
 	ok:bool = true
 	while (num > 0) {
@@ -39,7 +39,7 @@ rwfunc is_self(*int64 #n) -> (*bool #r) {
 	*r = ok
 }
 
-rwfunc test() -> () {
+def test() -> () {
 	1 -> i:int64
 	while (i <= 15) {
 		r:bool = is_self(i)

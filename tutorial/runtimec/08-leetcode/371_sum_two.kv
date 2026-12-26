@@ -2,7 +2,7 @@
 // 来源: LeetCode #371
 // 期望输出:
 //   5
-rwfunc get_sum(*int64 #a, *int64 #b) -> () {
+def get_sum(*int64 #a, *int64 #b) -> () {
 	*a -> av:int64
 	*b -> bv:int64
 	while (bv != 0) {
@@ -14,7 +14,7 @@ rwfunc get_sum(*int64 #a, *int64 #b) -> () {
 	_println(av)
 }
 
-rwfunc test() -> () {
+def test() -> () {
 
 	get_sum(2, 3)
 }

@@ -12,7 +12,7 @@
 //   norm1= /a/c
 //   norm2= ../b
 //   norm3= .
-rwfunc test() -> () {
+def test() -> () {
 	_println("isabs=", path/isabs("/usr/bin"), path/isabs("src/main.kv"))
 	_println("join1=", path/join("/usr/local", "bin"))
 	_println("join2=", path/join("/usr/local", "/etc/hosts"))

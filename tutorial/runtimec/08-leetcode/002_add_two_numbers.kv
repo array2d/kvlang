@@ -10,7 +10,7 @@ struct Node {
 }
 
 lib lc {
-rwfunc add(*Node #a, *Node #b) -> () {
+def add(*Node #a, *Node #b) -> () {
 	carry:int64 = 0
 	result:'[int64]'int64 = {  }
 	0 -> ri:int64
@@ -46,7 +46,7 @@ rwfunc add(*Node #a, *Node #b) -> () {
 }
 }
 
-rwfunc test() -> () {
+def test() -> () {
 	a3:Node = {val=3}
 	a2:Node = {val=4 next=&a3}
 	a1:Node = {val=2 next=&a2}

@@ -2,7 +2,7 @@
 //   abs(-5) = 5
 //   false
 lib my {
-    rwfunc abs(*int64 #x) -> (*int64 #r) {
+    def abs(*int64 #x) -> (*int64 #r) {
         if (*x < 0) {
             -*x -> *r
         } else {
@@ -11,7 +11,7 @@ lib my {
     }
 }
 
-rwfunc test() -> () {
+def test() -> () {
 
 	a:int64 = my/abs(-5)
 	_println("abs(-5) =", a)

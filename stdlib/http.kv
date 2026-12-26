@@ -5,25 +5,25 @@
 // 空串 = 无 header；body 空串 = 无请求体。
 
 lib http {
-	rwfunc get(*[]char/utf32 #url) -> (*[]char/utf32 #resp) {
+	def get(*[]char/utf32 #url) -> (*[]char/utf32 #resp) {
 		http/_call("GET", "", *url, "") -> *resp
 	}
-	rwfunc post(*[]char/utf32 #url, *[]char/utf32 #body) -> (*[]char/utf32 #resp) {
+	def post(*[]char/utf32 #url, *[]char/utf32 #body) -> (*[]char/utf32 #resp) {
 		http/_call("POST", "", *url, *body) -> *resp
 	}
-	rwfunc put(*[]char/utf32 #url, *[]char/utf32 #body) -> (*[]char/utf32 #resp) {
+	def put(*[]char/utf32 #url, *[]char/utf32 #body) -> (*[]char/utf32 #resp) {
 		http/_call("PUT", "", *url, *body) -> *resp
 	}
-	rwfunc del(*[]char/utf32 #url) -> (*[]char/utf32 #resp) {
+	def del(*[]char/utf32 #url) -> (*[]char/utf32 #resp) {
 		http/_call("DELETE", "", *url, "") -> *resp
 	}
-	rwfunc patch(*[]char/utf32 #url, *[]char/utf32 #body) -> (*[]char/utf32 #resp) {
+	def patch(*[]char/utf32 #url, *[]char/utf32 #body) -> (*[]char/utf32 #resp) {
 		http/_call("PATCH", "", *url, *body) -> *resp
 	}
-	rwfunc head(*[]char/utf32 #url) -> (*[]char/utf32 #resp) {
+	def head(*[]char/utf32 #url) -> (*[]char/utf32 #resp) {
 		http/_call("HEAD", "", *url, "") -> *resp
 	}
-	rwfunc post_json(*[]char/utf32 #url, *[]char/utf32 #body) -> (*[]char/utf32 #resp) {
+	def post_json(*[]char/utf32 #url, *[]char/utf32 #body) -> (*[]char/utf32 #resp) {
 		http/_call("POST", "Content-Type: application/json", *url, *body) -> *resp
 	}
 }

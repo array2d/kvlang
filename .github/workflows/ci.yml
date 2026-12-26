@@ -22,58 +22,58 @@ jobs:
           set -euo pipefail
           store="shm://$RUNNER_TEMP/library"
           cat >"$RUNNER_TEMP/score.kv" <<'SOURCE'
-          rwfunc add(int64 #left, int64 #right) -> (*int64 #difference) {
+          def add(int64 #left, int64 #right) -> (*int64 #difference) {
               left - right -> *difference
           }
           lib a {
-              rwfunc add(int64 #left, int64 #right) -> (*int64 #difference) {
+              def add(int64 #left, int64 #right) -> (*int64 #difference) {
                   left - right -> *difference
               }
-              rwfunc probe(int64 #left, int64 #right) -> (*int64 #sum, *int64 #difference) {
+              def probe(int64 #left, int64 #right) -> (*int64 #sum, *int64 #difference) {
                   _add(left, right) -> *sum
                   a/_add(left, right) -> *difference
               }
           }
-          rwfunc score(int64 #value) -> (*int64 #result) {
+          def score(int64 #value) -> (*int64 #result) {
               value + 1 -> *result
           }
-          rwfunc opposite(int64 #value) -> (*int64 #result) {
+          def opposite(int64 #value) -> (*int64 #result) {
               _neg(value) -> negative:int64
               negative + 3 -> *result
           }
-          rwfunc absolute(int64 #value) -> (*int64 #result) {
+          def absolute(int64 #value) -> (*int64 #result) {
               _abs(value) -> *result
           }
-          rwfunc distance(int64 #x, int64 #y) -> (*int64 #smallest, *int64 #largest) {
+          def distance(int64 #x, int64 #y) -> (*int64 #smallest, *int64 #largest) {
               absolute(x) -> a:int64
               absolute(y) -> b:int64
               _min(a, b) -> *smallest
               _max(a, b) -> *largest
           }
-          rwfunc bad_root(int64 #x) -> (*float64 #result) {
+          def bad_root(int64 #x) -> (*float64 #result) {
               _sqrt(x) -> *result
           }
-          rwfunc bad_power(float64 #x) -> (*float64 #result) {
+          def bad_power(float64 #x) -> (*float64 #result) {
               _pow(x, 2) -> *result
           }
-          rwfunc compare_tags(int64 #x, bool #y) -> (*bool #same, *bool #different) {
+          def compare_tags(int64 #x, bool #y) -> (*bool #same, *bool #different) {
               _eq(x, y) -> *same
               _neq(x, y) -> *different
           }
-          rwfunc root(float64 #x) -> (*float64 #result) {
+          def root(float64 #x) -> (*float64 #result) {
               _sqrt(x) -> *result
           }
-          rwfunc squared(float64 #x) -> (*float64 #result) {
+          def squared(float64 #x) -> (*float64 #result) {
               _pow(x, 2.0) -> *result
           }
-          rwfunc choose(bool #enabled, int64 #number, int64 #divisor) -> (*int64 #result) {
+          def choose(bool #enabled, int64 #number, int64 #divisor) -> (*int64 #result) {
               if (enabled) {
                   _div(number, divisor) -> *result
               } else {
                   number -> *result
               }
           }
-          rwfunc countdown(int64 #remaining, int64 #count) -> (*int64 #answer) {
+          def countdown(int64 #remaining, int64 #count) -> (*int64 #answer) {
               if (remaining == 0) {
                   count -> *answer
               } else {
@@ -82,30 +82,30 @@ jobs:
                   countdown(next, new_count) -> *answer
               }
           }
-          rwfunc shifted(int64 #value, int64 #count) -> (*int64 #result) {
+          def shifted(int64 #value, int64 #count) -> (*int64 #result) {
               absolute(value) -> magnitude:int64
               opposite(magnitude) -> first:int64
               _shl(first, count) -> second:int64
               _bitxor(first, second) -> *result
           }
-          rwfunc quotient(int64 #numerator, int64 #denominator) -> (*int64 #result) {
+          def quotient(int64 #numerator, int64 #denominator) -> (*int64 #result) {
               _div(numerator, denominator) -> *result
           }
-          rwfunc is_even(int64 #number) -> (*bool #answer) {
+          def is_even(int64 #number) -> (*bool #answer) {
               if (number == 0) {
                   true -> *answer
               } else {
                   is_odd(number - 1) -> *answer
               }
           }
-          rwfunc is_odd(int64 #number) -> (*bool #answer) {
+          def is_odd(int64 #number) -> (*bool #answer) {
               if (number == 0) {
                   false -> *answer
               } else {
                   is_even(number - 1) -> *answer
               }
           }
-          rwfunc sum_even(int64 #limit) -> (*int64 #sum) {
+          def sum_even(int64 #limit) -> (*int64 #sum) {
               0 -> index:int64
               0 -> total:int64
               while (index < limit) {
@@ -120,14 +120,14 @@ jobs:
               }
               total -> *sum
           }
-          rwfunc forward(int64 #number) -> (*int64 #answer) {
+          def forward(int64 #number) -> (*int64 #answer) {
               if (number == 0) {
                   _missing(number) -> *answer
               } else {
                   forward(number - 1) -> *answer
               }
           }
-          rwfunc forwarding(int64 #n, int64 #acc) -> (*int64 #answer) {
+          def forwarding(int64 #n, int64 #acc) -> (*int64 #answer) {
               if (n == 0) {
                   acc -> *answer
               } else {
@@ -136,26 +136,26 @@ jobs:
                   copied -> *answer
               }
           }
-          rwfunc timed_score(int64 #value) -> (*int64 #result, *int64 #elapsed) {
+          def timed_score(int64 #value) -> (*int64 #result, *int64 #elapsed) {
               time/_now() -> start:int64
               score(value) -> *result
               time/_now() -> finish:int64
               finish - start -> *elapsed
           }
-          rwfunc full(int64 #value) -> (*int64 #result) {
+          def full(int64 #value) -> (*int64 #result) {
               _score(value) -> *result
           }
-          rwfunc pair(int64 #value) -> (*int64 #plus, *int64 #minus) {
+          def pair(int64 #value) -> (*int64 #plus, *int64 #minus) {
               value - 1 -> *minus
               score(value) -> *plus
           }
-          rwfunc reverse(int64 #value) -> (*int64 #minus, *int64 #plus) {
+          def reverse(int64 #value) -> (*int64 #minus, *int64 #plus) {
               pair(value) -> (*plus, *minus)
           }
-          rwfunc fused(int64 #value) -> (*int64 #minus, *int64 #plus) {
+          def fused(int64 #value) -> (*int64 #minus, *int64 #plus) {
               _reverse(value) -> (*minus, *plus)
           }
-          rwfunc interrupted(int64 #value) -> (*int64 #first, *int64 #second) {
+          def interrupted(int64 #value) -> (*int64 #first, *int64 #second) {
               value -> *first
               _missing(value) -> *second
           }
@@ -184,7 +184,7 @@ jobs:
           findings = [json.loads(line) for line in sys.stdin]
           warnings = [item for item in findings if item["code"] == "-Wunanchored-key"]
           assert len(warnings) == int(sys.argv[1] == "0")
-          assert all(item["location"].startswith("/lib/_abs.src:6:") for item in warnings)
+          assert all(item["location"].startswith("/lib/_abs/.src/c/abs.c:6:") for item in warnings)
           assert findings[-1]["level"] == "error" and "kvspaceResolveOffset" in findings[-1]["message"]
           ' "$anchor" <<< "$reason"
           done
@@ -194,7 +194,7 @@ jobs:
             if reason=$(bin/v9 check "$store" "/lib/$name" 2>&1); then exit 1; fi
             grep -F 'TypeError: cannot pass int64 to float64' <<<"$reason"
           done
-          if reason=$(echo 'rwfunc invalid() -> () { _sqrt(144) }' | bin/kvlanglayout /dev/stdin "$store" 2>&1); then exit 1; fi
+          if reason=$(echo 'def invalid() -> () { _sqrt(144) }' | bin/kvlanglayout /dev/stdin "$store" 2>&1); then exit 1; fi
           grep -F 'cannot pass int64 to float64' <<<"$reason"
           for name in quotient countdown root distance squared choose compare_tags; do
             bin/v9 compile "$store" "/lib/$name"
@@ -206,13 +206,28 @@ jobs:
           bin/kvlanglayout rwkernel "$store" clang rwkernel/_abs.c
           if reason=$(bin/v9 compile "$store" /lib/timed_score 2>&1); then exit 1; fi
           grep -F 'unsupported rwkernel time/_now' <<<"$reason"
-          python3 benchmark/run.py --check-fusion
-          sed 's/__SCALE__/64/g' benchmark/cases/quicksort/quicksort.kv | bin/kvlanglayout /dev/stdin "$store"
+          cases="$RUNNER_TEMP/cases"
+          cp -R benchmark/cases "$cases"
+          for source in "$cases"/*/*.kv; do
+            sed 's/rwfunc /def /g' "$source" > "$source.def"
+            mv "$source.def" "$source"
+          done
+          measure() {
+            python3 - "$cases" "$@" <<'PYTHON'
+          import sys
+          from pathlib import Path
+          from benchmark import run
+          run.CASES_DIR = Path(sys.argv.pop(1))
+          sys.exit(run.main())
+          PYTHON
+          }
+          measure --check-fusion
+          sed 's/__SCALE__/64/g' "$cases"/quicksort/quicksort.kv | bin/kvlanglayout /dev/stdin "$store"
           bin/v9 compile "$store" /lib/split_partition
           bin/kvlanglayout tutorial/runtimec/06-algo/gcd.kv "$store"
-          sed 's/__SCALE__/10/g' benchmark/cases/fib/fib.kv | bin/kvlanglayout /dev/stdin "$store"
-          sed 's/__SCALE__/6/g' benchmark/cases/nqueens/nqueens.kv | bin/kvlanglayout /dev/stdin "$store"
-          sed 's/__SCALE__/2000/g' benchmark/cases/iops/iops.kv | bin/kvlanglayout /dev/stdin "$store"
+          sed 's/__SCALE__/10/g' "$cases"/fib/fib.kv | bin/kvlanglayout /dev/stdin "$store"
+          sed 's/__SCALE__/6/g' "$cases"/nqueens/nqueens.kv | bin/kvlanglayout /dev/stdin "$store"
+          sed 's/__SCALE__/2000/g' "$cases"/iops/iops.kv | bin/kvlanglayout /dev/stdin "$store"
           reason=$(bin/v9 check "$store" /lib/fib 2>&1)
           grep -F 'region entry=6 exit=7' <<<"$reason"
           grep -F 'region entry=9 exit=10' <<<"$reason"
@@ -229,7 +244,7 @@ jobs:
           bin/v9 check "$store" /lib/forwarding | grep -F 'reuse frame'
           bin/v9 compile "$store" /lib/forwarding
           bin/v9 compile "$store" /lib/iops --no-publish
-          if echo 'rwfunc invalid_clock() -> () { time/_now(1) }' | bin/kvlanglayout /dev/stdin "$store"; then exit 1; fi
+          if echo 'def invalid_clock() -> () { time/_now(1) }' | bin/kvlanglayout /dev/stdin "$store"; then exit 1; fi
           bin/v9 compile "$store" /lib/iops
           bin/v9 compile "$store" /lib/increment_counters
           bin/v9 compile "$store" /lib/数学/几何/相加
@@ -541,7 +556,7 @@ jobs:
               check_recursion(&runtime, "nq", board, 4, 4);
               assert(loadrwkernel(&runtime, "/rwkernel/llvm/_nq.region.15") == -EEXIST);
               assert(loadrwkernel(&runtime, "/rwkernel/llvm/_nq.region.23") == -EEXIST);
-              const char *helper = "rwfunc fibonacci_arguments(int64 #number) -> (*int64 #a, *int64 #b) {\n"
+              const char *helper = "def fibonacci_arguments(int64 #number) -> (*int64 #a, *int64 #b) {\n"
                                    "number - 1 -> *a\nnumber - 1 -> *b\n}\n";
               assert(kvlangLayoutCode(helper, argv[1], NULL, 0, NULL, 0) == 0);
               check_recursion(&runtime, "fib", &limit, 1, 512);
@@ -669,7 +684,7 @@ jobs:
               assert(kvspaceFree(runtime.kvspace, "/lib/countdown/‥ctime", 23, NULL, KVSPACE_TEXT_LITERAL) == 0);
               assert(interpretrwfunc(&runtime, "countdown", tail, 2, &result, 1) == -EOVERFLOW);
               assert(launchrwkernel(&runtime, "_countdown", tail, 2, &result, 1) == -ESTALE);
-              const char *changed = "rwfunc score(int64 #value) -> (*int64 #result) { value + 2 -> *result }\n";
+              const char *changed = "def score(int64 #value) -> (*int64 #result) { value + 2 -> *result }\n";
               assert(kvlangLayoutCode(changed, argv[1], NULL, 0, NULL, 0) == 0);
               assert(interpretrwfunc(&runtime, "score", &input, 1, &output, 1) == 0 && output == 2);
               assert(launchrwkernel(&runtime, "_score", &input, 1, &output, 1) == -ESTALE);
@@ -691,7 +706,7 @@ jobs:
           source_store="shm://$RUNNER_TEMP/source"
           bin/kvlanglayout rwkernel "$source_store" clang "${kernels[@]}"
           for name in iops prime_sieve; do
-            sed 's/__SCALE__/100/g' "benchmark/cases/$name/$name.kv" | bin/kvlanglayout /dev/stdin "$source_store"
+            sed 's/__SCALE__/100/g' "$cases/$name/$name.kv" | bin/kvlanglayout /dev/stdin "$source_store"
           done
           bin/v9 check "$source_store" /lib/prime_sieve | grep -F 'region entry=6 exit=15'
           "$RUNNER_TEMP/launchrwkernel" "$source_store" source
@@ -702,14 +717,14 @@ jobs:
           grep -F 'no rwfunc source declaration' <<<"$reason"
           "$RUNNER_TEMP/launchrwkernel" "$source_store" source-result
           bin/kvlanglayout /dev/stdin "$source_store" <<'SOURCE'
-          rwfunc increment(*int64 #value) -> (*int64 #result) {
+          def increment(*int64 #value) -> (*int64 #result) {
               *value + 1 -> next:int64
               next -> *result
           }
-          rwfunc relay(*int64 #source) -> (*int64 #target) {
+          def relay(*int64 #source) -> (*int64 #target) {
               increment(*source) -> *target
           }
-          rwfunc test() -> () {
+          def test() -> () {
               6 -> initial:int64
               relay(initial) -> final:int64
               _println(final)
@@ -723,7 +738,7 @@ jobs:
           done
           loops="shm://$RUNNER_TEMP/loops"
           bin/kvlanglayout rwkernel "$loops" clang "${kernels[@]}"
-          sed 's/__SCALE__/100/g' benchmark/cases/prime_sieve/prime_sieve.kv | bin/kvlanglayout /dev/stdin "$loops"
+          sed 's/__SCALE__/100/g' "$cases"/prime_sieve/prime_sieve.kv | bin/kvlanglayout /dev/stdin "$loops"
           plan=$(bin/v9 compile "$loops" /lib/prime_sieve --no-publish)
           grep -F 'region entry=' <<<"$plan"
           grep -F 'reads=1, writes=1' <<<"$plan"
@@ -732,11 +747,11 @@ jobs:
           bin/v9 compile "$loops" /lib/prime_sieve | grep -E '^/rwkernel/llvm/_prime_sieve\.region\.[0-9]+$'
           pending=$("$RUNNER_TEMP/launchrwkernel" "$loops" host)
           bin/kvlang resume "$loops" "$pending" | grep -Fx 'total primes up to 100 = 25'
-          sed 's/__SCALE__/50/g' benchmark/cases/prime_sieve/prime_sieve.kv | bin/kvlanglayout /dev/stdin "$loops"
+          sed 's/__SCALE__/50/g' "$cases"/prime_sieve/prime_sieve.kv | bin/kvlanglayout /dev/stdin "$loops"
           "$RUNNER_TEMP/launchrwkernel" "$loops" interpreted
           bin/kvlanglayout /dev/stdin "$loops" <<'SOURCE'
           lib sequence {
-              rwfunc twice() -> () {
+              def twice() -> () {
                   1 -> number:int64
                   0 -> total:int64
                   while (number <= 4) {
@@ -749,7 +764,7 @@ jobs:
                   }
                   _println(total)
               }
-              rwfunc conditional(int64 #limit) -> (*int64 #answer) {
+              def conditional(int64 #limit) -> (*int64 #answer) {
                   0 -> index:int64
                   while (index < limit) {
                       index + 1 -> index
@@ -758,10 +773,10 @@ jobs:
                       index -> *answer
                   }
               }
-              rwfunc zero(int64 #value) -> (*int64 #answer) {
+              def zero(int64 #value) -> (*int64 #answer) {
                   value ÷ 0 -> *answer
               }
-              rwfunc effect() -> () {
+              def effect() -> () {
                   0 -> index:int64
                   while (index < 2) {
                       _println(index)
@@ -795,7 +810,7 @@ jobs:
           if reason=$(bin/v9 compile "$loops" /lib/sequence/effect 2>&1); then exit 1; fi
           grep -E 'loop at row .* not fused: _println' <<< "$reason"
           for scale in 4 6 8; do
-            sed "s/__SCALE__/$scale/g" benchmark/cases/matmul/matmul.kv | bin/kvlanglayout /dev/stdin "$loops"
+            sed "s/__SCALE__/$scale/g" "$cases"/matmul/matmul.kv | bin/kvlanglayout /dev/stdin "$loops"
             expected=$(bin/kvlang run "$loops" /lib/test | grep -F 'matmul: check =')
             "$RUNNER_TEMP/launchrwkernel" "$loops" interpreted
             bin/v9 compile "$loops" /lib/test | grep -E '^/rwkernel/llvm/_test\.region\.[0-9]+$'
@@ -803,7 +818,7 @@ jobs:
             bin/kvlang resume "$loops" "$pending" | grep -Fx "$expected"
           done
           for scale in 32 64 128; do
-            sed "s/__SCALE__/$scale/g" benchmark/cases/quicksort/quicksort.kv | bin/kvlanglayout /dev/stdin "$loops"
+            sed "s/__SCALE__/$scale/g" "$cases"/quicksort/quicksort.kv | bin/kvlanglayout /dev/stdin "$loops"
             expected=$(bin/kvlang run "$loops" /lib/test | grep -F 'qsort:')
             bin/v9 check "$loops" /lib/test | grep -F 'inplace arr'
             artifact=$(bin/v9 compile "$loops" /lib/test)
@@ -817,10 +832,10 @@ jobs:
           identifier=$("$RUNNER_TEMP/launchrwkernel" "$store")
           "$RUNNER_TEMP/launchrwkernel" "$store" "$identifier"
           bin/kvlanglayout /dev/stdin "$store" <<'SOURCE'
-          rwfunc append([]char/utf8 #left, []char/utf8 #right) -> (*[]char/utf8 #out) {
+          def append([]char/utf8 #left, []char/utf8 #right) -> (*[]char/utf8 #out) {
               string/_concat(left, right) -> *out
           }
-          rwfunc check_strings() -> () {
+          def check_strings() -> () {
               "a" -> first:[]char/ascii
               "bc" -> second:[]char/ascii
               first + second -> joined:[]char/ascii
@@ -832,14 +847,14 @@ jobs:
               "广" + "州" -> wide:[]char/utf32
               _println(longer, place, wide)
           }
-          rwfunc check_numbers() -> () {
+          def check_numbers() -> () {
               _int64(-42) -> first:int64
               _int64(-9.75) -> second:int64
               _float64(17) -> third:float64
               _float64(3.25) -> fourth:float64
               _println(first, second, third, fourth)
           }
-          rwfunc check_slots() -> () {
+          def check_slots() -> () {
               values:[2,3]int64 = []
               11 -> values[0,2]
               22 -> values[1,0]
@@ -855,12 +870,12 @@ jobs:
               string/_len(message) -> length:int64
               _println(left, right, before, after, message, length)
           }
-          rwfunc invalid_index() -> () {
+          def invalid_index() -> () {
               values:[2,3]int64 = []
               3 -> index:int64
               9 -> values[0,index]
           }
-          rwfunc invalid_read() -> () {
+          def invalid_read() -> () {
               values:[2,3]int64 = []
               0 -> total:int64
               0 -> index:int64
@@ -871,7 +886,7 @@ jobs:
               }
               _println(total)
           }
-          rwfunc invalid_write() -> () {
+          def invalid_write() -> () {
               values:[4]int64 = []
               0 -> first:int64
               5 -> limit:int64
@@ -884,7 +899,7 @@ jobs:
                   }
               }
           }
-          rwfunc unbounded_index() -> () {
+          def unbounded_index() -> () {
               values:[4]int64 = []
               0 -> first:int64
               3 -> limit:int64
@@ -898,7 +913,7 @@ jobs:
                   }
               }
           }
-          rwfunc mixed_numbers() -> () {
+          def mixed_numbers() -> () {
               _add(1, 2.5) -> result:float64
           }
           SOURCE
@@ -939,9 +954,9 @@ jobs:
               return [json.loads(line) for line in result.stderr.splitlines()]
           assert statistics("/lib/")[-1] == {"level":"summary","compute":48,"slot":11,"host":25}
           layout("""lib analysis {
-           rwfunc increment(int64 #x) -> (*int64 #result) { x + 1 -> *result }
-           rwfunc report() -> () { _println(1) }
-           rwfunc unknown() -> () { _unregistered(1) }
+           def increment(int64 #x) -> (*int64 #result) { x + 1 -> *result }
+           def report() -> () { _println(1) }
+           def unknown() -> () { _unregistered(1) }
           }""")
           findings = statistics("/lib/analysis/")
           assert findings[-1] == {"level":"summary","whole":1,"blocked":2}, findings
@@ -976,7 +991,7 @@ jobs:
                   assert result.returncode == 0 and result.stdout.strip() == "/rwkernel/llvm/"+name, (name,result.stderr)
               else:
                   assert result.returncode and target+" execution requires the runtime" in result.stderr, (name,result.stderr)
-          layout("""rwfunc test() -> () {
+          layout("""def test() -> () {
            7 -> input:int64
            _abs(input) -> output:int64
            _println(output)
@@ -989,10 +1004,10 @@ jobs:
           assert subprocess.run(["bin/kvlang","run",store,"/lib/test"],capture_output=True).returncode
           command("bin/v9","compile",store,"/lib/_abs")
           assert run().stdout == "107\n"
-          layout("""rwfunc bump(int64 #x) -> (*int64 #result) {
+          layout("""def bump(int64 #x) -> (*int64 #result) {
            x + 1 -> *result
           }
-          rwfunc test() -> () {
+          def test() -> () {
            0 -> x:int64
            while (x < 30) {
             bump(x) -> x
@@ -1008,10 +1023,10 @@ jobs:
           assert hot.stderr.count("/rwkernel/llvm/_test.region.3\n") == 1
           published = observe()
           assert published.stdout == cold.stdout and "backedges=" not in published.stderr
-          layout("rwfunc bump(int64 #x) -> (*int64 #result) { x + 7 -> *result }")
+          layout("def bump(int64 #x) -> (*int64 #result) { x + 7 -> *result }")
           stale = observe()
           assert stale.stdout == "35\n" and "backedges=5\n" in stale.stderr
-          layout("""rwfunc test() -> () {
+          layout("""def test() -> () {
            0 -> i:int64
            while (i < 4) {
             _println(i)
@@ -1021,7 +1036,7 @@ jobs:
           blocked = observe("--hot=2")
           assert blocked.stdout == "0\n1\n2\n3\n" and "backedges=4\n" in blocked.stderr
           assert blocked.stderr.count("no compilable loop") == 1 and "/rwkernel/llvm/" not in blocked.stderr
-          layout("""rwfunc test() -> () {
+          layout("""def test() -> () {
            3 -> x:int64
            x + 5 -> y:int64
            _println(y)
@@ -1031,16 +1046,16 @@ jobs:
           }""")
           assert command("bin/v9","compile",store,"/lib/test").stdout.count("/_test.region.") == 2
           assert run().stdout == "8\n36\n"
-          layout("""rwfunc transform(float64 #x) -> (*float64 #result) {
+          layout("""def transform(float64 #x) -> (*float64 #result) {
               math/_cos(x) -> c:float64
               _exp(c) -> *result
           }
-          rwfunc mixedmath(float64 #x) -> (*float64 #result) {
+          def mixedmath(float64 #x) -> (*float64 #result) {
               transform(x) -> a:float64
               math/_sin(x) -> b:float64
               math/_hypot(a, b) -> *result
           }
-          rwfunc test() -> () {
+          def test() -> () {
               mixedmath(0.75) -> answer:float64
               _println(answer)
           }""")
@@ -1058,7 +1073,7 @@ jobs:
               lines.append(f"math/_{name}({', '.join(map(str, inputs))}) -> value_{name}:{kind}")
               lines.append(f"_println(value_{name})")
               expected.append(result)
-          layout("rwfunc test() -> () {\n" + "\n".join(lines) + "\n}\n")
+          layout("def test() -> () {\n" + "\n".join(lines) + "\n}\n")
           answers = run().stdout.splitlines()
           assert len(answers) == len(names)
           for name, value, result in zip(names, answers, expected):
@@ -1066,12 +1081,12 @@ jobs:
                   assert value == str(result).lower(), name
               else:
                   assert math.isclose(float(value), result), name
-          layout("""rwfunc rounding(*float64 #x) -> (*float64 #y) {
+          layout("""def rounding(*float64 #x) -> (*float64 #y) {
            math/_floor(*x) -> *y
           }""")
           result=command('bin/v9','compile',store,'/lib/rounding')
           assert '/rwkernel/llvm/_rounding' in result.stdout
-          layout("""rwfunc test() -> () {
+          layout("""def test() -> () {
            rounding(3.5) -> value:float64
            _println(value)
           }""")
@@ -1079,7 +1094,7 @@ jobs:
           folder = work / "test"
           folder.mkdir()
           (folder/"source").write_bytes(b"abcdef")
-          layout("""rwfunc test() -> () {
+          layout("""def test() -> () {
            networld/fs/_mkdir("DIR/a/b") -> mk:int64
            networld/fs/_size("DIR/source") -> size:int64
            networld/fs/_read("DIR/source",1,3) -> raw:[]uint8
@@ -1098,31 +1113,31 @@ jobs:
           result=run()
           assert (folder/"done").read_bytes()==b'bcdbcd' and not (folder/"source").exists()
           assert result.stdout.strip()=='0 6 bcd 3 3 0 true true done ["a","done","source"] 0'
-          layout(r"""rwfunc test() -> () {
+          layout(r"""def test() -> () {
            _input("enter:") -> input:[]char/utf32
            _print(input, "!")
            _cerr("oops")
            _printf(" %03d\n", 9)
-           kvlang/_vet("rwfunc greeting() -> () {}") -> checked:[]char/utf32
-           kvlang/_format("rwfunc greeting() -> () {}") -> formatted:[]char/utf32
+           kvlang/_vet("def greeting() -> () {}") -> checked:[]char/utf32
+           kvlang/_format("def greeting() -> () {}") -> formatted:[]char/utf32
            kvlang/_layout(formatted) -> entry:[]char/utf32
            kvlang/_printlib("/lib/greeting") -> code:[]char/utf32
            kvlang/_printstack("") -> stack:[]char/utf32
            _println(checked,formatted,entry,code,stack)
           }""")
           result=command('bin/kvlang','run',store,'/lib/test',source='好\n')
-          assert result.stdout.startswith("enter:好! 009\nok rwfunc greeting") and result.stdout.count("rwfunc greeting")>=2
+          assert result.stdout.startswith("enter:好! 009\nok def greeting") and result.stdout.count("def greeting")>=2
           assert "status=host" in result.stdout and "oops" in result.stderr
           layout(Path("tutorial/byteseek/14-networld/01-exec.kv").read_text())
           assert run().stdout=="hello from child\nok= 0\nseven= 7\nmissing= 127\nFOO=bar123\nwithenv= 0\n"
-          layout(r"""rwfunc test() -> () {
+          layout(r"""def test() -> () {
            json/_from("{\"@int64:65\":[1,2],\"65\":3,\"a%b\":4}") -> root:map
            json/_to(root) -> result:[]char/utf32
            _println(result)
           }""")
           import json
           assert json.loads(run().stdout)=={"@int64:65":[1,2],"65":3,"a%b":4}
-          layout("""rwfunc test() -> () {
+          layout("""def test() -> () {
            table:'int64'int64 = {}
            65 -> index:int64
            17 -> table/{index}
@@ -1130,13 +1145,13 @@ jobs:
            _println(value)
           }""")
           assert run().stdout.strip()=="17"
-          layout(r"""rwfunc test() -> () {
+          layout(r"""def test() -> () {
            json/_from("{\"hello\":[1,2.5,true,\"汉字\",null,{},[]]}") -> root:map
            json/_to(root) -> result:[]char/utf32
            _println(result)
           }""")
           assert run().stdout.strip()=='{"hello":[1,2.5,true,"汉字",null,{},[]]}'
-          layout("""rwfunc test() -> () {
+          layout("""def test() -> () {
            args:'[int64]'[]char/utf32 = {"sh","-c","printf hello; printf problem >&2; exit 7"}
            environment:'[int64]'[]char/utf32 = {}
            networld/proc/_exec(args,environment) -> code:uint8,output:[]uint8,errors:[]uint8
@@ -1150,15 +1165,15 @@ jobs:
                   self.wfile.write(self.headers["X-Test"].encode()+self.rfile.read(int(self.headers["Content-Length"])))
           with http.server.HTTPServer(('127.0.0.1',0), Echo) as server:
               threading.Thread(target=server.handle_request,daemon=True).start()
-              layout("""rwfunc test() -> () {
+              layout("""def test() -> () {
               http/_call("POST","X-Test: local","http://127.0.0.1:PORT/", "hello") -> response:[]char/utf32
               _println(response)
           }""".replace("PORT",str(server.server_port)))
               assert run().stdout.strip()=='localhello'
           directory.cleanup()
           PY
-          python3 benchmark/run.py --repeat 1 --no-write
-          python3 benchmark/run.py --repeat 1 --no-write --no-publish
+          measure --repeat 1 --no-write
+          measure --repeat 1 --no-write --no-publish
 
   kvlang-components:
     runs-on: ubuntu-latest

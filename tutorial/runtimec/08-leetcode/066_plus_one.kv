@@ -8,7 +8,7 @@
 //   0
 //   0
 //   0
-rwfunc plus_one() -> () {
+def plus_one() -> () {
 	a:[]int64 = [1, 2, 3]
 	n:int64 = compactarray/_numel(a)
 	n - 1 -> i:int64
@@ -39,7 +39,7 @@ rwfunc plus_one() -> () {
 	}
 }
 
-rwfunc plus_one_nines() -> () {
+def plus_one_nines() -> () {
 	a:[]int64 = [9, 9, 9]
 	compactarray/_numel(a) -> n:int64
 	i:int64 = n - 1
@@ -68,7 +68,7 @@ rwfunc plus_one_nines() -> () {
 	}
 }
 
-rwfunc test() -> () {
+def test() -> () {
 
 	plus_one()
 	plus_one_nines()

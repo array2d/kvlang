@@ -2,7 +2,7 @@
 // 来源: LeetCode #171
 // 期望输出:
 //   28
-rwfunc title_to_num(*[]char/utf32 #s) -> () {
+def title_to_num(*[]char/utf32 #s) -> () {
 	string/_len(*s) -> n:int64
 	result:int64 = 0
 	i:int64 = 0
@@ -18,7 +18,7 @@ rwfunc title_to_num(*[]char/utf32 #s) -> () {
 	_println(result)
 }
 
-rwfunc test() -> () {
+def test() -> () {
 
 	title_to_num("AB")
 }

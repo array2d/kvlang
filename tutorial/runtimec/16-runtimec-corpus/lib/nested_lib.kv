@@ -6,12 +6,12 @@
 //   42
 lib outer {
 	lib inner {
-		rwfunc add1(*int64 #x) -> (*int64 #r) {
+		def add1(*int64 #x) -> (*int64 #r) {
 			*x + 1 -> *r
 		}
 	}
 }
 
-rwfunc test() -> () {
+def test() -> () {
 	_println(outer/inner/add1(41))
 }

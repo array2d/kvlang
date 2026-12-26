@@ -6,11 +6,11 @@
 //   created
 //   hello from vthread
 //   done
-rwfunc greet() -> () {
+def greet() -> () {
 	_println("hello from vthread")
 }
 
-rwfunc test() -> () {
+def test() -> () {
 	vthread/_create("greet") -> vid:char/utf8
 	_println("created")
 	vthread/_run(vid)

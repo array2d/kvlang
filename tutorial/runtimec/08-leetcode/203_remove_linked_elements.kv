@@ -11,7 +11,7 @@ struct Node {
 	next:*Node=None
 }
 
-rwfunc remove(*Node #head, *int64 #val) -> () {
+def remove(*Node #head, *int64 #val) -> () {
 	head -> p:*/lib/Node
 	while (p != None) {
 		v:int64 = (*p)/val
@@ -26,7 +26,7 @@ rwfunc remove(*Node #head, *int64 #val) -> () {
 	}
 }
 
-rwfunc test() -> () {
+def test() -> () {
 	n7:Node = {val=6}
 	n6:Node = {val=5 next=&n7}
 	n5:Node = {val=4 next=&n6}

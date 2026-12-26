@@ -3,7 +3,7 @@
 // 来源: Python Tutorial §4.4
 // 期望输出:
 //   found 73 in 6 guesses
-rwfunc guess_number() -> (*int64 #attempts) {
+def guess_number() -> (*int64 #attempts) {
 	73 -> target:int64
 	lo:int64 = 1
 	hi:int64 = 100
@@ -37,7 +37,7 @@ rwfunc guess_number() -> (*int64 #attempts) {
 	*attempts = tries
 }
 
-rwfunc test() -> () {
+def test() -> () {
 
 	guess_number() -> attempts:int64
 }

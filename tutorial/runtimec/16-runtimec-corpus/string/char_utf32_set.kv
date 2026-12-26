@@ -6,7 +6,7 @@
 //       `string_text_encode` 的 utf32 分支。
 // 期望输出:
 //   h中
-rwfunc test() -> () {
+def test() -> () {
 	s:[]char/utf8 = "hi"
 	t:char/utf32 = string/_set(s, 1, "中")
 	_println(t)
