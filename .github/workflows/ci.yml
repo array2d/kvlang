@@ -2003,6 +2003,28 @@ jobs:
                   command("bin/kvlanglayout","rwkernel",store,"clang",entry)
                   failed = subprocess.run(["bin/v9","compile",store,"/lib/specialized"],text=True,capture_output=True)
                   assert failed.returncode and "[unproven-result]" in failed.stderr, failed
+              command("bin/kvlanglayout","rwkernel",store,"clang",*sorted(Path("rwkernel/string").glob("_*.c")))
+              layout("""def decode(*[]char/utf32 #s, *int64 #i) -> (*int64 #len, *int64 #first, *int64 #out) {
+                  string/_len(*s) -> *len
+                  string/_ord(*s) -> *first
+                  string/_char(*s,*i) -> letter:char/utf32
+                  string/_ord(letter) -> *out
+              }
+              def relay_text(*[]char/utf32 #s, *int64 #i) -> (*int64 #len, *int64 #first, *int64 #out) {
+                  decode(*s,*i) -> *len,*first,*out
+              }
+              def unicode_text() -> () {
+                  relay_text("A🍐中",1) -> size:int64, first:int64, out:int64
+                  _println(size,first,out)
+              }
+              def bad_index() -> () {relay_text("A🍐中",-1) -> size:int64, first:int64, out:int64}
+              def empty_text() -> () {relay_text("",0) -> size:int64, first:int64, out:int64}""")
+              for target in ["","decode","relay_text"]:
+                  if target: assert compile_code(target) == "/rwkernel/llvm/_" + target
+                  assert execute("unicode_text") == "3 65 127824"
+                  for case, row in [("empty_text",2), ("bad_index",3)]:
+                      failed = subprocess.run(["bin/kvlang","run",store,"/lib/"+case],text=True,capture_output=True)
+                      assert failed.returncode and f"/lib/decode/.text/[{row},0]" in failed.stderr, failed
               def external(amount):
                   with tempfile.TemporaryDirectory() as folder:
                       entry=Path(folder)/"change.c"

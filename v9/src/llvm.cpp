@@ -724,19 +724,21 @@ static void lowerFunction(Module &module, const Function &function, bool region,
             builder.CreateBr(blocks.at(function.entry));
             continue;
         }
-        if (region && utf32Access(step.target)) {
+        if (utf32Access(step.target)) {
             Value *result = arguments[0];
-            if (step.target != "string/_ord") {
+            if (step.reads.front().type == "[]char/utf32") {
                 auto header = builder.CreateIntToPtr(arguments[0], builder.getPtrTy());
                 auto bytes = builder.CreateAlignedLoad(word, header, llvm::Align(1));
                 result = builder.CreateLShr(bytes, 2);
-                if (step.target == "string/_char") {
-                    failAtRow(builder.CreateICmpUGE(arguments[1], result), builder.getInt32(-ERANGE), row);
+                if (step.target != "string/_len") {
+                    auto index = step.target == "string/_char" ? arguments[1] : builder.getInt64(0);
+                    failAtRow(builder.CreateICmpUGE(index, result), builder.getInt32(-ERANGE), row);
                     auto data = builder.CreateConstGEP1_64(builder.getInt8Ty(), header, KVSPACE_XVALUE_HEAD_LEN);
-                    auto address = builder.CreateGEP(builder.getInt32Ty(), data, arguments[1]);
+                    auto address = builder.CreateGEP(builder.getInt32Ty(), data, index);
                     result = builder.CreateZExt(builder.CreateAlignedLoad(builder.getInt32Ty(), address, llvm::Align(1)), word);
                 }
             }
+            requireBinding(step.writes.front().name);
             builder.CreateStore(result, slots.at(step.writes.front().name));
         } else if (step.target == "kvlang/_resolvekey") {
             auto pointer = builder.getPtrTy();

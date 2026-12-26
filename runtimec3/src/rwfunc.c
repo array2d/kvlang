@@ -1084,8 +1084,13 @@ static int execute(KVLangRuntime *runtime, Frame *frame, const char *target,
         arguments[0] = !status;
         arguments[1] = 0;
     } else {
-        for (int i = 0; i < reads; ++i)
+        for (int i = 0; i < reads; ++i) {
             REQUIRE_SUCCESS(read_operand(frame, -i - 1, &types[i], &arguments[i], &mappings[i]));
+            if (types[i] == RWKERNEL_UTF32 && (!implementation || !implementation->body.data)) {
+                types[i] = RWKERNEL_UTF32_VIEW;
+                arguments[i] += (uintptr_t)kvspaceXvalueInProcessAddress(frame->space);
+            }
+        }
     }
     memset(types + reads, 0, writes);
     KVLangBindings bindings = {frame, bind_output, &frame->stack, frame->position.stack, frame->position.row, frame->suspend,

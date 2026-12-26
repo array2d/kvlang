@@ -214,7 +214,10 @@ static void stringAccess(const Library &library, Kernel &kernel, Instruction &st
                          std::map<string, string> &types) {
     auto base = "/lib/" + step.target;
     bool character = step.target == "string/_char";
-    string input = step.target == "string/_ord" ? "char/utf32" : "[]char/utf32";
+    require(!step.reads.empty() && types.contains(step.reads.front().name),
+            "string access requires a bound input or a character from string/_char");
+    string input = step.target == "string/_ord" && step.reads.front().type == "char/utf32"
+                       ? "char/utf32" : "[]char/utf32";
     string output = character ? "char/utf32" : "int64";
     require(step.reads.size() == (character ? 2u : 1u) && step.writes.size() == 1 &&
                 library.implementationTarget(step.target) == "slot" &&
@@ -229,6 +232,7 @@ static void stringAccess(const Library &library, Kernel &kernel, Instruction &st
     };
     check(step.reads[0], input);
     if (character) check(step.reads[1], "int64");
+    require(!step.writes.front().name.starts_with("*[0,-"), "cannot write a string result to a read parameter");
     check(step.writes[0], output);
     library.bindBuiltin(kernel, step.target);
 }
@@ -476,12 +480,12 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
     bool region = kernel.exit && &function == &kernel.functions.front();
     std::map<string, string> types;
     for (auto &input : function.inputs) {
-        if (rwkernel_map_binding(loopInput(input.type))) {
-            require(!function.optional.contains(input.name), "optional map requires runtime binding");
+        if (rwkernel_map_binding(loopInput(input.type)) || loopInput(input.type) == RWKERNEL_UTF32_VIEW) {
+            require(!function.optional.contains(input.name), "optional view requires runtime binding");
             require(std::ranges::none_of(function.rows, [&](const auto &row) {
                 return row.second.function && row.second.target == function.name;
-            }), "cannot suspend a transient map anchor across recursive calls");
-        } else if (!region || (loopInput(input.type) != RWKERNEL_READ_ARRAY && loopInput(input.type) != RWKERNEL_UTF32_VIEW))
+            }), "cannot suspend a transient view across recursive calls");
+        } else if (!region || loopInput(input.type) != RWKERNEL_READ_ARRAY)
             typed(input, input.type);
         types[input.name] = input.type;
     }
@@ -500,7 +504,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
     }
     for (auto &[row, step] : function.rows) {
         try {
-            if (region && utf32Access(step.target)) {
+            if (utf32Access(step.target)) {
                 stringAccess(library, kernel, step, types);
                 continue;
             }
@@ -518,9 +522,10 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
                     continue;
                 }
                 if (input.name == "_" && step.function) continue;
-                if (rwkernel_map_binding(loopInput(input.type)) && (step.function || (member && index == 0))) {
+                if ((step.function && loopInput(input.type) == RWKERNEL_UTF32_VIEW) ||
+                    (rwkernel_map_binding(loopInput(input.type)) && (step.function || (member && index == 0)))) {
                     require(types.contains(input.name) && types.at(input.name) == input.type,
-                            "map needs a matching bound input");
+                            "view needs a matching bound input");
                     continue;
                 }
                 if (region && step.target == "compactarray/_at" && index == 0) {
@@ -556,7 +561,8 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
                 auto bind = [&](Operand &argument, const Operand &parameter, int column) {
                     if (argument.name == "_" && !child->optional.contains(parameter.name))
                         throw Failure("only optional parameters allow _", "missing-binding", {}, column);
-                    if (column < 0 && rwkernel_map_binding(loopInput(parameter.type)) && argument.type == parameter.type)
+                    if (column < 0 && argument.type == parameter.type &&
+                        (rwkernel_map_binding(loopInput(parameter.type)) || loopInput(parameter.type) == RWKERNEL_UTF32_VIEW))
                         return;
                     typed(argument, parameter.type, column);
                 };
