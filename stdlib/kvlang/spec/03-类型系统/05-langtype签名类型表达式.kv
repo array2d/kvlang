@@ -32,7 +32,7 @@ def rwkernel _float64(int8|int16|int32|int64|uint8|uint16|uint32|uint64|float32|
 def rwkernel _int64(int8|int16|int32|int64|uint8|uint16|uint32|uint64|float32|float64 #value) -> (int64 #result)
 ```
 
-`|` 只列出这个位置接受的类型。调用方传入带具体类型的值，内核按实际类型执行转换。其他只声明了 `float64` 的参数仍拒绝 `int64`。
+`|` 只列出这个位置接受的类型。调用方传入带具体类型的值，读写码按实际类型执行转换。其他只声明了 `float64` 的参数仍拒绝 `int64`。
 
 - 转换到 `float64` 按双精度表示，较大的整数可能舍入。
 - 转换到 `int64` 时，整数须在有符号 64 位范围内。浮点输入须满足 `-2⁶³ ≤ x < 2⁶³`，向零截断。无穷、非数值和越界输入报错。

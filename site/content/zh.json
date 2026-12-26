@@ -65,7 +65,7 @@
   "home": {
     "hero": {
       "title": "同一份函数定义，解释与原生两种执行方式。",
-      "lead": "KVSpace 为代码和数据提供统一寻址。runtimec3 可以逐条解释 rwfunc，也可以调用由同一份定义编译出的原生内核。",
+      "lead": "KVSpace 为代码和数据提供统一寻址。runtimec3 可以逐条解释 rwfunc，也可以调用由同一份定义编译出的原生读写码。",
       "download": "下载 {{VERSION}}",
       "downloadHref": "https://github.com/array2d/kvlang/releases",
       "quickStart": "快速开始",
@@ -93,7 +93,7 @@
       },
       {
         "featureClass": "feature single",
-        "title": "三次内核调用合为一次",
+        "title": "三次读写码调用合为一次",
         "body": "解释器依次调用 _mul、_add、_mul。v9 将 affine 展开到 score 中，调用方只需发射一次 _score。图中的 AArch64 示例用 madd 和 mul 完成运算。",
         "code": "",
         "source": "",
@@ -135,7 +135,7 @@
     "ecosystem": {
       "title": "rwfunc → rwkernel → ISA",
       "lead": "rwfunc 描述计算，rwkernel 确定一次发射执行哪些计算，目标指令集架构（ISA）决定处理器执行哪些机器指令。",
-      "alt": "runtimec3 在 KVSpace 中解释 rwfunc，通过 launchrwkernel 向匹配 arch 的处理器发射内核。图中 GPU 发射为规划路径。",
+      "alt": "runtimec3 在 KVSpace 中解释 rwfunc，通过 launchrwkernel 向匹配 arch 的处理器发射读写码。图中 GPU 发射为规划路径。",
       "layers": [
         {
           "title": "rwfunc · 统一寻址",
@@ -154,13 +154,13 @@
     },
     "start": {
       "title": "开始使用",
-      "lead": "在 kvlang 仓库根目录运行，按本机目录调整 KVSpace 源码路径。",
+      "lead": "先将 KVSPACE_SRC 设为 KVSpace 源码目录，再从 kvlang 仓库根目录运行。",
       "steps": [
         {
           "title": "1 · 构建",
-          "code": "make layout runtimec3 KVSPACE_SRC=../kvspace",
+          "code": "make layout runtimec3 v9 KVSPACE_SRC=\"$KVSPACE_SRC\"",
           "source": "README.md",
-          "codeHtml": "<pre class=\"code\"><code><!-- source: README.md -->\nmake layout runtimec3 KVSPACE_SRC=../kvspace</code></pre>",
+          "codeHtml": "<pre class=\"code\"><code><!-- source: README.md -->\nmake layout runtimec3 v9 KVSPACE_SRC=\"$KVSPACE_SRC\"</code></pre>",
           "bodyHtml": ""
         },
         {
@@ -214,10 +214,10 @@
     "featuresLead": "以同一个函数为例，对照解释执行与 CPU 原生执行。"
   },
   "runtimes": {
-    "heroTitle": "runtimec3 如何发射内核",
+    "heroTitle": "runtimec3 如何发射读写码",
     "heroLeads": [
-      "解释器从 KVSpace 读取函数定义。遇到内核调用时，将内核名、读参和写参交给 <strong>launchrwkernel</strong>。内核的 <strong>arch</strong> 指定目标处理器架构。",
-      "对于编译生成的 CPU 内核，runtimec3 校验架构、签名和来源时间戳，将可信机器码装入进程私有的可执行页。来源未变时复用入口。",
+      "解释器从 KVSpace 读取函数定义。遇到读写码调用时，将读写码名、读参和写参交给 <strong>launchrwkernel</strong>。读写码的 <strong>arch</strong> 指定目标处理器架构。",
+      "对于编译生成的 CPU 读写码，runtimec3 校验架构、签名和来源时间戳，将可信机器码装入进程私有的可执行页。来源未变时复用入口。",
       "目前每个产物键只保存一份本机机器码。多种架构产物的自动选择和 GPU 设备发射仍在规划中。"
     ],
     "tableHeaders": [
@@ -355,7 +355,7 @@
     ],
     "footnote": "此表保留早期组件的接入方式。当前执行模型见提案 #676。",
     "meta": {
-      "title": "runtimec3 如何发射内核 — kvlang",
+      "title": "runtimec3 如何发射读写码 — kvlang",
       "description": "runtimec3 在 KVSpace 中解释 rwfunc。v9 将可融合的计算编译为带 arch 的 rwkernel，由 runtimec3 通过 launchrwkernel 向匹配的架构发射。",
       "canonical": "https://kvlang.com/zh/runtimes/",
       "ogUrl": "https://kvlang.com/zh/runtimes/",

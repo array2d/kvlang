@@ -4,7 +4,7 @@ lib kvlang/spec/runtime语义/函数调用 {
 
 调用名为完整键去掉 `/lib/` 前缀，同包调用也写全包名。layout 将 `pkg/name` 写入 `rwfunc` 指令槽，
 将 `pkg/_name` 写入 `rwkernel` 指令槽。解释执行时，runtime 用 `/lib/pkg/name/.text/[0,0]` 和
-`/lib/pkg/name/.param/` 读取定义。内核按完整调用名匹配（见 [[函数]]）。
+`/lib/pkg/name/.param/` 读取定义。读写码按完整调用名匹配（见 [[函数]]）。
 
 解释执行普通 `rwfunc` 调用时，在 `/vthread/<vid>/<stackid>/` 创建子帧，用 `‥lib` 定位共享指令树。`‥callpc` 和 `‥returnpc` 存在子帧中。每条指令边界从虚拟线程根目录读取 `‥pc` 和 `‥status`。
 
@@ -46,7 +46,7 @@ layout 遇到「对 `*T` 槽做成员/坐标访问而没有显式 `*`」→ 直�
 
 1. layout 把 `rwfunc` 参数类型写入 `.param/[0,±i]`，把读写数量和变参标记写入 `.text/[0,0]`。指令中的形参引用按读写方向和位置编码。
 2. 调用时，runtime 将实参键的路径绑定到本次调用的参数位。读参使用 `[0,-i]`，写参使用 `[0,i]`。原地读写只绑定一个 `inplace` 写参。
-3. 函数体用 `*param` 取得所绑定的键。若将它直接传给另一个 `rwfunc`，下一帧的参数位绑定同一个目标路径。若交给 `rwkernel`，内核按读写方向使用这个键。
+3. 函数体用 `*param` 取得所绑定的键。若将它直接传给另一个 `rwfunc`，下一帧的参数位绑定同一个目标路径。若交给 `rwkernel`，读写码按读写方向使用这个键。
 
 例如，调用方执行 `relay(initial) -> final:int64`，中间函数只转交两个键。
 
@@ -58,7 +58,7 @@ rwfunc relay(*int64 #source) -> (*int64 #target) {
 
 `increment` 的定义见 [[函数]]。它的读参仍绑定最初调用方的 `initial`，写参仍绑定最初调用方的 `final`。中间帧中的临时键即使保存了相同的值，也不能代替原键。
 
-`rwkernel` 声明的计数头位于 `/lib/<op>`，参数类型位于 `/lib/<op>/[0,±i]`。内核按位置使用调用方的输入和输出键，不为别名分配帧。
+`rwkernel` 声明的计数头位于 `/lib/<op>`，参数类型位于 `/lib/<op>/[0,±i]`。读写码按位置使用调用方的输入和输出键，不为别名分配帧。
 
 ## 调度
 

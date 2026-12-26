@@ -13,7 +13,7 @@
 
 </div>
 
-kvlang 用一棵 KVSpace 树统一寻址代码和数据。`runtimec3` 逐条解释 `rwfunc`，遇到内核调用时通过 `launchrwkernel` 发射 `rwkernel`。每份编译产物都有目标架构 `arch`，决定哪种处理器能执行其中的机器指令。
+kvlang 用一棵 KVSpace 树统一寻址代码和数据。`runtimec3` 逐条解释 `rwfunc`，遇到读写码调用时通过 `launchrwkernel` 发射 `rwkernel`。每份编译产物都有目标架构 `arch`，决定哪种处理器能执行其中的机器指令。
 
 > [!IMPORTANT]
 > **规范是唯一事实源。** 语言事实在 [`stdlib/kvlang/spec/`](stdlib/kvlang/spec/)——84 章规范性条文加唯一权威文法，以 kvlang 自身书写、layout 落进 `/lib/kvlang/spec/…`。语言行为的任何改动一律规范驱动：先改规范条款及其锚定示例，再改实现，直至锚定 tutorial 在所有后端通过。规范与实现不符时以规范为准，实现视为缺陷。本 README 为教学衍生。
@@ -34,13 +34,13 @@ kvlang 用一棵 KVSpace 树统一寻址代码和数据。`runtimec3` 逐条解�
 
 ## 执行架构
 
-[提案 #676](https://github.com/array2d/kvlang/issues/676) 把函数的读写语义、一次内核调用的执行范围和目标处理器的机器指令分开。多个函数可以融合成一个内核，一个函数也可以拆成多个内核。调用方只需知道读写接口。
+[提案 #676](https://github.com/array2d/kvlang/issues/676) 把函数的读写语义、一次读写码调用的执行范围和目标处理器的机器指令分开。多个函数可以融合成一个读写码，一个函数也可以拆成多个读写码。调用方只需知道读写接口。
 
 ![rwfunc 在 KVSpace 中由 runtimec3 解释。v9 融合生成带 arch 的 rwkernel，runtimec3 通过 launchrwkernel 向匹配的 CPU 或 GPU 发射。GPU 发射为设计目标。](docs/kvlang-architecture.zh.png)
 
-1. **rwfunc · KVSpace 统一寻址**　[`layout`](layout/) 在 O0 级别把源码写入 `/lib`，保留参数类型、指令和调用关系。[`runtimec3`](runtimec3/src/rwfunc.c) 的 `interpretrwfunc` 从 KVSpace 读取定义，逐条解释。遇到普通函数调用时创建调用帧，遇到内核调用时交给 `launchrwkernel`。
-2. **rwkernel · 操作系统进程内存**　[`v9`](v9/) 从同一份定义中展开可融合的计算，生成内核。KVSpace 保存编译产物，`body` 只含机器码，属性记录 `arch`、读写参数数量和来源时间戳。[`runtimec3`](runtimec3/src/rwkernel.c) 校验本机产物后，将机器码复制到进程私有页，切换为只读可执行。入口地址只在当前进程中有效。
-3. **ISA · 机器指令**　同一逻辑内核可针对不同 CPU 或 GPU 架构分别编译。按设计，`runtimec3` 通过 `launchrwkernel` 将调用发射到与产物 `arch` 匹配的目标。CPU 执行进程中的原生入口，GPU 由宿主通过设备接口发射，在设备上执行相应指令。
+1. **rwfunc · KVSpace 统一寻址**　[`layout`](layout/) 在 O0 级别把源码写入 `/lib`，保留参数类型、指令和调用关系。[`runtimec3`](runtimec3/src/rwfunc.c) 的 `interpretrwfunc` 从 KVSpace 读取定义，逐条解释。遇到普通函数调用时创建调用帧，遇到读写码调用时交给 `launchrwkernel`。
+2. **rwkernel · 操作系统进程内存**　[`v9`](v9/) 从同一份定义中展开可融合的计算，生成读写码。KVSpace 保存编译产物，`body` 只含机器码，属性记录 `arch`、读写参数数量和来源时间戳。[`runtimec3`](runtimec3/src/rwkernel.c) 校验本机产物后，将机器码复制到进程私有页，切换为只读可执行。入口地址只在当前进程中有效。
+3. **ISA · 机器指令**　同一逻辑读写码可针对不同 CPU 或 GPU 架构分别编译。按设计，`runtimec3` 通过 `launchrwkernel` 将调用发射到与产物 `arch` 匹配的目标。CPU 执行进程中的原生入口，GPU 由宿主通过设备接口发射，在设备上执行相应指令。
 
 **当前进度**　每个产物键保存一份本机机器码。装载器支持 `aarch64`、`x86_64`，拒绝与本机架构不符的产物。`v9 emit "$store" /lib/score cuda` 可为受支持的函数生成 CUDA 源码。多架构产物并存、自动选取和 GPU 发射仍在设计中。图中的 `sm_80` 和 `sm_90` 是目标示例。
 
@@ -59,7 +59,7 @@ rwfunc score(int64 #value, int64 #scale, int64 #bias) -> (*int64 #result) {
 }
 ```
 
-解释执行时，`score` 依次调用 `_mul → _add → _mul`。编译时，`v9` 展开 `affine`，通过 LLVM C++ 接口直接生成 `_score`。调用 `_score` 只需一次内核发射。在本机 AArch64 示例中，乘加与平方分别对应 `madd` 和 `mul`。
+解释执行时，`score` 依次调用 `_mul → _add → _mul`。编译时，`v9` 展开 `affine`，通过 LLVM C++ 接口直接生成 `_score`。调用 `_score` 只需一次读写码发射。在本机 AArch64 示例中，乘加与平方分别对应 `madd` 和 `mul`。
 
 ```text
 /lib/score/.param/[0,-1]    int64
@@ -82,7 +82,7 @@ kvlang/
 ├── runtimec3/            #676 C11 解释器与 rwkernel 装载
 ├── v9/                   rwfunc 融合及 LLVM 代码生成
 ├── layout/               layout，O0 编译器（Rust）
-├── rwkernel/             C 内核源码与宿主入口
+├── rwkernel/             C 读写码源码与宿主入口
 ├── stdlib/               标准库；stdlib/kvlang/spec/ 即规范
 ├── tutorial/             示例，同时是一致性测试套件
 ├── error_cases/          期望诊断用例
@@ -114,13 +114,13 @@ PREFIX=/opt/kvlang VERSION=v0.2.18 sh install.sh   # 覆盖前缀 / 指定版本
 
 ### Quick Start（从源码）
 
-在 #676 分支的仓库根目录执行。将 `KVSPACE_SRC` 设为本地 KVSpace 源码目录，安装 C 工具链、CMake、Rust、C++23 编译器、Clang 和 LLVM 23 或更新版本的开发包。宿主内核还需要 pkg-config、json-c 静态库、libcurl 和 readline 开发文件。
+在 #676 分支的仓库根目录执行。将 `KVSPACE_SRC` 设为本地 KVSpace 源码目录，安装 C 工具链、CMake、Rust、C++23 编译器、Clang 和 LLVM 23 或更新版本的开发包。宿主读写码还需要 pkg-config、json-c 静态库、libcurl 和 readline 开发文件。
 
 ```bash
 make layout runtimec3 v9 KVSPACE_SRC="$KVSPACE_SRC"
 ```
 
-先将 C 内核和函数定义写入同一个 KVSpace，再由 runtimec3 执行。
+先将 C 读写码和函数定义写入同一个 KVSpace，再由 runtimec3 执行。
 
 ```bash
 store="shm://$(mktemp -d)/library"

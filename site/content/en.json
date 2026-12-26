@@ -154,13 +154,13 @@
     },
     "start": {
       "title": "Get started",
-      "lead": "Run from the kvlang repository root. Adjust the path to the KVSpace checkout.",
+      "lead": "Set KVSPACE_SRC to the KVSpace source directory, then run from the kvlang repository root.",
       "steps": [
         {
           "title": "1 · Build",
-          "code": "make layout runtimec3 KVSPACE_SRC=../kvspace",
+          "code": "make layout runtimec3 v9 KVSPACE_SRC=\"$KVSPACE_SRC\"",
           "source": "README.md",
-          "codeHtml": "<pre class=\"code\"><code><!-- source: README.md -->\nmake layout runtimec3 KVSPACE_SRC=../kvspace</code></pre>",
+          "codeHtml": "<pre class=\"code\"><code><!-- source: README.md -->\nmake layout runtimec3 v9 KVSPACE_SRC=\"$KVSPACE_SRC\"</code></pre>",
           "bodyHtml": ""
         },
         {

@@ -7,7 +7,7 @@ lib kvlang/spec/设计理由/代码层级 {
 代码组织层级是语言的骨架。层级太少则无法表达大型程序的模块化需求；层级太多则概念负担重、规则相互干
 扰。
 
-kvlang 的三个层级是 lib（包）、rwfunc（函数）、rwkernel（读写内核）。这三级与 kvspace
+kvlang 的三个层级是 lib（包）、rwfunc（函数）、rwkernel（读写码）。这三级与 kvspace
 树的层次结构天然对齐，每级都有对应的路径层次，没有一级是多余的抽象。if/while/for 等控制流结构由
 layout lower 阶段展平为 goto/br，不构成独立的代码组织层级。
 
@@ -31,7 +31,7 @@ lower 不可见消除了这个负担。
 ## 为什么 rwkernel 以一次派发为界
 
 rwkernel（read-write kernel）声明一段连续执行的计算。layout 检查它的读写签名。
-独立执行时，运行时派发一次，内核内部无需逐条返回 kvlang 取指。
+独立执行时，运行时派发一次，读写码内部无需逐条返回 kvlang 取指。
 
 一次派发只规定执行边界。输出何时可见、崩溃后能否从入口重放，仍由读写关系和进度提交规则决定。
 

@@ -29,7 +29,7 @@ runtime 写扩展，按同一文法写入。签名**不写
 
 ## 强制类型标注
 
-`rwfunc` 和 `rwkernel` 的读写参数都必须声明类型。layout 解析内核源码首行的 `def rwkernel` 声明，将签名按位置写入 KVSpace。`rwkernel` 可以省略别名，允许用 `|` 声明多个可接受的类型，见 [[langtype签名类型表达式]]。
+`rwfunc` 和 `rwkernel` 的读写参数都必须声明类型。layout 解析读写码源码首行的 `def rwkernel` 声明，将签名按位置写入 KVSpace。`rwkernel` 可以省略别名，允许用 `|` 声明多个可接受的类型，见 [[langtype签名类型表达式]]。
 
 局部变量的首次写槽同样必须声明类型；缺注解时 layout 拒绝装载（见 [[函数]]「局部变量必须声明类型」）。
 "#### -> /lib/kvlang/spec/类型系统/归属与存储

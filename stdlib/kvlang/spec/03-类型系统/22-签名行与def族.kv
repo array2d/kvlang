@@ -21,7 +21,7 @@ lib kvlang/spec/类型系统/签名行与def族 {
 
 | langtype | 落点 | 表示 |
 |----------|------|------|
-| `def rwkernel` | `/lib/<op>` | 内核的路由头和读写签名 |
+| `def rwkernel` | `/lib/<op>` | 读写码的路由头和读写签名 |
 | `def struct` | `/lib/<Name>` | 一个 struct 原型的定义节点（字段类型定义在其子槽） |
 | `def langtype` | def rwkernel 签名行 `[0,x]` 槽 / rwfunc 参数定义键 `.param/[0,±j]` | 一个参数的类型定义（def rwkernel body=该参数 langtype 串；rwfunc body=langtype 串（可带 ` inplace`）） |
 
