@@ -25,9 +25,18 @@ lib kvlang/spec/类型系统/langtype签名类型表达式 {
 [[匹配语义与变参]]）。`any` **不是**类型名，写 `:any` 报 unknown type。
 参数变参 `...` 是签名层 arity 构造，**不在** def langtype 串内（见 [[函数]]）。
 
-opcode 槽 `[s0,0]` 使用实际的 `rwkernel` 或 `rwfunc` langtype；layout 在生成时区分已知调用目标，
-runtime 按 myrwkernelcaps 派发；跨 runtime 路由再读
-`/lib/<op>` 签名（见 [[指令槽编码]]）。
+## 显式数值转换
+
+```
+def rwkernel _float64(int8|int16|int32|int64|uint8|uint16|uint32|uint64|float32|float64 #value) -> (float64 #result)
+def rwkernel _int64(int8|int16|int32|int64|uint8|uint16|uint32|uint64|float32|float64 #value) -> (int64 #result)
+```
+
+`|` 只列出这个位置接受的类型。调用方传入带具体类型的值，内核按实际类型执行转换。其他只声明了 `float64` 的参数仍拒绝 `int64`。
+
+- 转换到 `float64` 按双精度表示，较大的整数可能舍入。
+- 转换到 `int64` 时，整数须在有符号 64 位范围内。浮点输入须满足 `-2⁶³ ≤ x < 2⁶³`，向零截断。无穷、非数值和越界输入报错。
+- 两个声明均不接受布尔值和字符串。实际写入的值只带一个类型，联合声明不作为值的类型写入 KVSpace。
 
 ## `rwfunc` 参数与返回值不得是并集（normative）
 

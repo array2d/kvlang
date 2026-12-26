@@ -37,7 +37,7 @@ rwkernel_runtimecimpl 选定与派发模型不因 `/lib` 下的 def rwkernel 改
   类型时（如 `uint8_var + 300`）按自然类型处理，随后落入混合符号报错；
   不另设字面量越界诊断。
 - **char/字符串不在 `+`/`add` 的接受集合内**：字符串拼接由 layout 在语法层脱糖为
-  `string/concat`，不发射 `+`/`add`；详见下文「字符串拼接」。
+  `string/_concat`，不发射 `+`/`add`；详见下文「字符串拼接」。
 
 ## 数值 promotion（normative，唯一书面定义）
 
@@ -58,7 +58,7 @@ layout 的 `specialize`（定槽上 kind 标注）与 binircompiler 的按实参
 - **sqrt / exp / log / pow**：结果 kind 恒为 `float64`；`float32` 操作数按
   `float64` 计算。
 - **char/字符串不参与数值 promotion**：`+`/`add` 的操作数 union 不含 char/字符串，
-  因此数值算子永不接收 char/字符串操作数。字符串拼接是 `string/concat` 的语义，
+  因此数值算子永不接收 char/字符串操作数。字符串拼接是 `string/_concat` 的语义，
   由 layout 在语法层脱糖；字符串比较不受本条影响（见本表 `eq/neq/…` 的接受集合）。
 - **结果宽度与操作数顺序无关**：任何实现（解释器、即时编译）都不得按操作数位置
   选择宽度；同一组输入的两个顺序必须得到逐位相同的结果。
@@ -90,18 +90,9 @@ layout 的 `specialize`（定槽上 kind 标注）与 binircompiler 的按实参
 `int × uint` 在算术/位运算里两个集合都接受，但混合符号按
 [[种类与定宽类型]] 直接 TypeError；比较类按精确数学值比较，不报错。
 
-### 字符串拼接（layout 脱糖，normative）
+### 字符串拼接
 
-`+` 与 `add` 在 rwkernel 层是**纯数值算子**，参数 union 就是本表数值部分的并集：
-`int8/16/32/64`、`uint8/16/32/64`、`float32/float64`。char/字符串不在其中。
-
-- **源码写法不变**：两个字符串操作数（含 char 族，如 `"a" + "b"`、`s + "!"`）仍可
-  写 `+`；layout 在语法/类型检查阶段改写为 `string/concat(a, b)`，落入 kvspace 的
-  opcode 是 `string/concat`，不是 `+`/`add`。
-- **错误时机在 layout**：字符串与非字符串相加（如 `"x" + 1`、`char + int`）在 layout
-  阶段报错，不生成可执行指令；这**不是**运行时错误。
-- **runtime 不做字符串拼接**：`+`/`add` 的 rwkernel_runtimecimpl 只接受数值操作数，不得按值判别后
-  偷偷拼接字符串。自定义 rwkernel/扩展若需要字符串拼接，调用 `string/concat`。
+两个字符串相加时，layout 将 `+` 降为 `string/_concat`，完整声明及同编码约束见 [[字符串编码]]。字符串与数值混用在 layout 阶段报错。数值加法只接收数值。
 
 ## 值相关检查（保留）
 
@@ -129,7 +120,7 @@ layout 的 `specialize`（定槽上 kind 标注）与 binircompiler 的按实参
 ## 变更记录
 
 - 2026-11-01：`+`/`add` 的 rwkernel 参数 union 收紧为纯数值；字符串拼接改由 layout 在
-  语法层脱糖为 `string/concat`。旧表述「`add` 的通用实现直接拼接字符串」废除。
+  语法层脱糖为 `string/_concat`。旧表述「`add` 的通用实现直接拼接字符串」废除。
   用户可见差异：字符串与非字符串相加的错误时机由运行期提前到 **layout 阶段**
   （layout 报 TypeError），不再拖到 runtime；字符串+字符串的源码写法不变。
 	"#### -> /lib/kvlang/spec/runtime语义/指令派发与特化
