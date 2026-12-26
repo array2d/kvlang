@@ -167,16 +167,14 @@ fn compile_simple_func() {
         .collect();
     assert_eq!(types, vec!["int64", "int64", "int64"]);
 
-    let op_key = "/lib/sum/.text/[3,0]";
+    let op_key = "/lib/sum/.text/[1,0]";
     let op = kv.get_one(op_key);
     assert_eq!(kvkind::kind(&op, &kv.langtype_of(op_key)), "rwkernel");
     assert_eq!(sig(&op), "_add");
-    assert_eq!(sig(&kv.get_one("/lib/sum/.text/[3,-1]")), "_1\0int64");
-    assert_eq!(sig(&kv.get_one("/lib/sum/.text/[3,-2]")), "_2\0int64");
-    assert_eq!(sig(&kv.get_one("/lib/sum/.text/[3,1]")), "*[0,1]\0int64");
     assert_eq!(sig(&kv.get_one("/lib/sum/.text/[1,-1]")), "*[0,-1]\0int64");
-    assert_eq!(sig(&kv.get_one("/lib/sum/.text/[2,-1]")), "*[0,-2]\0int64");
-    assert_eq!(sig(&kv.get_one("/lib/sum/.text/[4,0]")), "_return");
+    assert_eq!(sig(&kv.get_one("/lib/sum/.text/[1,-2]")), "*[0,-2]\0int64");
+    assert_eq!(sig(&kv.get_one("/lib/sum/.text/[1,1]")), "*[0,1]\0int64");
+    assert_eq!(sig(&kv.get_one("/lib/sum/.text/[2,0]")), "_return");
 
     let src_key = "/lib/sum/.src";
     assert_eq!(kv.langtype_of(src_key), "[]char/utf8");

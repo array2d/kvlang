@@ -68,7 +68,7 @@ fn mixed_precision_params_keep_their_own_types() {
         "lib p {\n\trwfunc f(*int64 #a, *float64 #b) -> (*float64 #r) {\n\t\t*a + *b -> *r\n\t}\n}\n",
     );
     assert_eq!(read_slot_type(&mut kv, "/lib/p/f/.text/[1,-1]"), "int64");
-    assert_eq!(read_slot_type(&mut kv, "/lib/p/f/.text/[2,-1]"), "float64");
+    assert_eq!(read_slot_type(&mut kv, "/lib/p/f/.text/[1,-2]"), "float64");
 }
 
 #[test]

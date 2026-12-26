@@ -212,7 +212,7 @@ fn compile_persists_inplace_in_kvspace_and_printlib_reconstructs_it() {
         "printlib(/lib) must list the def rwkernel write slot, got={full_dump:?}"
     );
 
-    assert_eq!(record(&mut kv, "/lib/add_to"), "ALWAYS_RESUMABLE");
+    assert_eq!(record(&mut kv, "/lib/add_to"), "CONDITIONALLY_RESUMABLE:0<-caller");
 }
 
 #[test]
@@ -291,12 +291,12 @@ fn crash_resume_loop_increment_needs_entry() {
 }
 
 #[test]
-fn crash_resume_window_replays_each_step_alone() {
+fn crash_resume_window_tracks_each_inplace_parameter() {
     let src = concat!(
         "rwfunc window(*int64 #b0) -> (inplace *int64 #c, inplace *int64 #x) {\n",
         "\t*b0 + 0 -> b:int64\n\t*c + 1 -> *c\n\t*x + b -> *x\n}\n",
     );
-    assert_eq!(verdicts(src, &["window"]), ["ALWAYS_RESUMABLE"]);
+    assert_eq!(verdicts(src, &["window"]), ["CONDITIONALLY_RESUMABLE:1<-caller,2<-caller"]);
 }
 
 #[test]
@@ -311,7 +311,7 @@ fn crash_resume_parameter_rmw_defers_to_caller() {
     assert_eq!(
         verdicts(&src, &["add_to", "set0", "outer", "wrap_acc"]),
         [
-            "ALWAYS_RESUMABLE",
+            "CONDITIONALLY_RESUMABLE:0<-caller",
             "CONDITIONALLY_RESUMABLE:0<-caller",
             "CONDITIONALLY_RESUMABLE:0<-caller",
             "NOT_RESUMABLE:0:unverified:_native_acc"
@@ -424,7 +424,7 @@ fn store_resident_callees_are_resolved() {
     );
     assert_eq!(
         record(&mut kv, "/lib/other/k"),
-        "NOT_RESUMABLE:1:callee:mp/add_to"
+        "NOT_RESUMABLE:0:callee:mp/add_to"
     );
 }
 

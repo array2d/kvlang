@@ -149,7 +149,7 @@ fn the_check_detects_a_mismatch_when_one_is_introduced() {
 }
 
 #[test]
-fn numeric_op_after_member_read_is_a_known_gap() {
+fn numeric_op_after_member_read_uses_the_next_row() {
     let (_dir_a, mut kv_a) = compile(
         "numop-a",
         "rwfunc f() -> () {\n\toperand:int64 = 5\n\tq:int64 = operand % 2\n}\n",
@@ -162,7 +162,7 @@ fn numeric_op_after_member_read_is_a_known_gap() {
         "struct P {\n\tx:int64=0\n}\n\
          rwfunc f(*P #p) -> () {\n\tnv:int64 = (*p)/x\n\tq:int64 = nv % 2\n}\n",
     );
-    let op_b = slot_text(&mut kv_b, "/lib/f", 3, 0);
+    let op_b = slot_text(&mut kv_b, "/lib/f", 2, 0);
     assert_eq!(op_b, "_mod", "B 形态：算子已归一成 mod（实测 {op_b:?}）");
 }
 

@@ -1322,9 +1322,7 @@ fn flatten_expr_with(e: &Expr, lg: &mut LabelGen, extra: &mut Vec<Stmt>, none_te
     }
     let mut new_args = Vec::with_capacity(e.args.len());
     for arg in &e.args {
-        if (e.call_kind == ast::CallKind::Rwkernel || e.op == "kvlang/resolvekey")
-            && arg.op == ast::DEREF_OP && arg.args[0].is_leaf()
-        {
+        if arg.op == ast::DEREF_OP && arg.args[0].is_leaf() {
             new_args.push(ast::leaf(&format!("*{}", arg.args[0].val)));
             continue;
         }

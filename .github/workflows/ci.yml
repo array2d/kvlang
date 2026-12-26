@@ -214,13 +214,13 @@ jobs:
           sed 's/__SCALE__/6/g' benchmark/cases/nqueens/nqueens.kv | bin/kvlanglayout /dev/stdin "$store"
           sed 's/__SCALE__/2000/g' benchmark/cases/iops/iops.kv | bin/kvlanglayout /dev/stdin "$store"
           reason=$(bin/v9 check "$store" /lib/fib 2>&1)
-          grep -F 'region entry=7 exit=9' <<<"$reason"
-          grep -F 'region entry=11 exit=12' <<<"$reason"
-          grep -F 'row 10 still calls a function' <<<"$reason"
-          grep -F 'row 11 still computes add' <<<"$reason"
-          bin/v9 emit "$store" /lib/fib llvm --region=7 | grep -F '_fib.region.7'
-          bin/v9 emit "$store" /lib/fib llvm --region=11 | grep -F 'add i64'
-          if bin/v9 emit "$store" /lib/fib llvm --region=9; then exit 1; fi
+          grep -F 'region entry=6 exit=7' <<<"$reason"
+          grep -F 'region entry=9 exit=10' <<<"$reason"
+          grep -F 'row 8 still calls a function' <<<"$reason"
+          grep -F 'row 9 still computes add' <<<"$reason"
+          bin/v9 emit "$store" /lib/fib llvm --region=6 | grep -F '_fib.region.6'
+          bin/v9 emit "$store" /lib/fib llvm --region=9 | grep -F 'add i64'
+          if bin/v9 emit "$store" /lib/fib llvm --region=7; then exit 1; fi
           if bin/v9 compile "$store" /lib/fib -Werror=partial-fusion; then exit 1; fi
           bin/v9 compile "$store" /lib/fib
           bin/v9 compile "$store" /lib/nq
@@ -326,6 +326,38 @@ jobs:
               assert(kvlangXvalueNewInt64(runtime->kvspace, key, 0, "int64"));
               assert(completehostcall(runtime, identifier, 0) == 0);
           }
+          static void check_relay(KVLangRuntime *runtime) {
+              uint64_t identifier, offset;
+              assert(createvthread(runtime, "test", NULL, 0, 0, &identifier) == 0);
+              for (int step = 0; step < 4; ++step)
+                  assert(stepvthread(runtime, identifier) == 0);
+              kvspace_anchor_t frames[3];
+              char path[128];
+              for (unsigned index = 0; index < 3; ++index) {
+                  snprintf(path, sizeof path, "/vthread/@uint64:%llu/@uint32:%u/", (unsigned long long)identifier, index + 1);
+                  assert(kvspaceAnchorOf(runtime->kvspace, path, strlen(path), NULL, KVSPACE_TEXT_STRICT, &frames[index]) == 0);
+              }
+              assert(kvspaceResolveOffset(runtime->kvspace, "_1", 2, &frames[1], KVSPACE_TEXT_LITERAL, &offset) == -ENOENT);
+              assert(kvspaceResolveOffset(runtime->kvspace, "final", 5, &frames[0], KVSPACE_TEXT_LITERAL, &offset) == -ENOENT);
+              assert(stepvthread(runtime, identifier) == 0);
+              RWKernelCall call = {.space = runtime->kvspace, .anchor = &frames[0], .suffix = "initial"};
+              check_value(&call, "int64", &(int64_t){6}, 8);
+              call.suffix = "final";
+              check_value(&call, "int64", &(int64_t){7}, 8);
+              for (int column = -1; column <= 1; column += 2) {
+                  uint8_t encoded[128];
+                  uint64_t length;
+                  const char *leaf = column < 0 ? "initial" : "final";
+                  snprintf(path, sizeof path, "/vthread/@uint64:%llu/@uint32:1/%s", (unsigned long long)identifier, leaf);
+                  assert(kvspaceKeyEncode(path, strlen(path), NULL, KVSPACE_TEXT_STRICT, encoded, sizeof encoded, &length) == 0);
+                  call.suffix = column < 0 ? "[0,-1]" : "[0,1]";
+                  for (unsigned index = 1; index < 3; ++index) {
+                      call.anchor = &frames[index];
+                      check_value(&call, "*int64", encoded, length);
+                  }
+              }
+              assert(destroyvthread(runtime, identifier) == 0);
+          }
           static void check_recursion(KVLangRuntime *runtime, const char *name, const uint64_t *inputs,
                                       uint16_t count, uint64_t expected) {
               uint64_t identifier, result;
@@ -391,6 +423,11 @@ jobs:
               KVLangRuntime runtime = {.kvspace = kvspaceConnect(argv[1])};
               assert(runtime.kvspace);
               kvspace_anchor_t directory;
+              if (argc == 3 && !strcmp(argv[2], "relay")) {
+                  check_relay(&runtime);
+                  kvspaceClose(runtime.kvspace);
+                  return 0;
+              }
               if (argc == 3 && !strcmp(argv[2], "source")) {
                   const char *keys[] = {"/lib/increment_counters/.text/[1,0]", "/lib/prime_sieve/.text/[6,0]", "/lib/test/.src"};
                   for (size_t index = 0; index < sizeof keys / sizeof keys[0]; ++index)
@@ -499,16 +536,16 @@ jobs:
               assert(interpretrwfunc(&runtime, "nq", board, 4, &result, 1) == 0 && result == 4);
               assert(!runtime.pages);
               check_recursion(&runtime, "fib", &limit, 1, 55);
-              assert(loadrwkernel(&runtime, "/rwkernel/llvm/_fib.region.7") == -EEXIST);
-              assert(loadrwkernel(&runtime, "/rwkernel/llvm/_fib.region.11") == -EEXIST);
+              assert(loadrwkernel(&runtime, "/rwkernel/llvm/_fib.region.6") == -EEXIST);
+              assert(loadrwkernel(&runtime, "/rwkernel/llvm/_fib.region.9") == -EEXIST);
               check_recursion(&runtime, "nq", board, 4, 4);
-              assert(loadrwkernel(&runtime, "/rwkernel/llvm/_nq.region.22") == -EEXIST);
-              assert(loadrwkernel(&runtime, "/rwkernel/llvm/_nq.region.34") == -EEXIST);
+              assert(loadrwkernel(&runtime, "/rwkernel/llvm/_nq.region.15") == -EEXIST);
+              assert(loadrwkernel(&runtime, "/rwkernel/llvm/_nq.region.23") == -EEXIST);
               const char *helper = "rwfunc fibonacci_arguments(int64 #number) -> (*int64 #a, *int64 #b) {\n"
                                    "number - 1 -> *a\nnumber - 1 -> *b\n}\n";
               assert(kvlangLayoutCode(helper, argv[1], NULL, 0, NULL, 0) == 0);
               check_recursion(&runtime, "fib", &limit, 1, 512);
-              assert(loadrwkernel(&runtime, "/rwkernel/llvm/_fib.region.7") == -ESTALE);
+              assert(loadrwkernel(&runtime, "/rwkernel/llvm/_fib.region.6") == -ESTALE);
               assert(unloadrwkernels(&runtime) == 0);
               uint64_t numbers[] = {48, 18};
               assert(interpretrwfunc(&runtime, "gcd", numbers, 2, &result, 1) == 0 && result == 6);
@@ -664,6 +701,26 @@ jobs:
           if reason=$(bin/v9 check "$source_store" /lib/test 2>&1); then exit 1; fi
           grep -F 'no rwfunc source declaration' <<<"$reason"
           "$RUNNER_TEMP/launchrwkernel" "$source_store" source-result
+          bin/kvlanglayout /dev/stdin "$source_store" <<'SOURCE'
+          rwfunc increment(*int64 #value) -> (*int64 #result) {
+              *value + 1 -> next:int64
+              next -> *result
+          }
+          rwfunc relay(*int64 #source) -> (*int64 #target) {
+              increment(*source) -> *target
+          }
+          rwfunc test() -> () {
+              6 -> initial:int64
+              relay(initial) -> final:int64
+              _println(final)
+          }
+          SOURCE
+          "$RUNNER_TEMP/launchrwkernel" "$source_store" relay
+          test "$(bin/kvlang run "$source_store" /lib/test)" = 7
+          for name in increment relay; do
+            bin/v9 compile "$source_store" "/lib/$name"
+            test "$(bin/kvlang run "$source_store" /lib/test)" = 7
+          done
           loops="shm://$RUNNER_TEMP/loops"
           bin/kvlanglayout rwkernel "$loops" clang "${kernels[@]}"
           sed 's/__SCALE__/100/g' benchmark/cases/prime_sieve/prime_sieve.kv | bin/kvlanglayout /dev/stdin "$loops"
