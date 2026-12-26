@@ -987,7 +987,7 @@ static int execute(KVLangRuntime *runtime, const Frame *frame, const char *targe
     KVLangBindings bindings = {frame, bind_output, &frame->stack, frame->position.stack, frame->position.row, frame->suspend,
                                implementation ? implementation->body.data : NULL};
     int status = launchrwkernelbound(runtime, target, arguments, reads, results, writes, types, &bindings);
-    if (!implementation && maps && status == -ENOENT) return -ENOEXEC;
+    if (!implementation && status == -ENOENT) return -ENOEXEC;
     for (int i = 0; i < writes; ++i)
         if (types[reads + i] && types[reads + i] < RWKERNEL_UNINITIALIZED)
             REQUIRE_SUCCESS(write_operand(frame, i + 1, types[reads + i], results[i]));

@@ -519,6 +519,10 @@ static void lowerFunction(Module &module, const Function &function, bool region,
         for (auto &output : step.writes) allocate(output);
         blocks[row] = BasicBlock::Create(context, "row" + to_string(row), body);
     }
+    for (auto &name : function.conditionalLocals) {
+        written[name] = builder.CreateAlloca(builder.getInt8Ty());
+        builder.CreateStore(builder.getInt8(RWKERNEL_UNINITIALIZED), written[name]);
+    }
     Continuations calls{builder, body, function, slots, blocks, planLeaf(function, diagnostics)};
     if (calls.leaf.branch && diagnostics.passed)
         diagnostics.report("remark", "-Rpass=fusion", instructionKey(function.name, calls.leaf.branch),
@@ -564,7 +568,7 @@ static void lowerFunction(Module &module, const Function &function, bool region,
         if (value.name == "_") return builder.getInt64(0);
         if (value.name.empty()) return builder.getInt64(value.bits);
         requireBinding(value.name);
-        if (!region && function.inplace.contains(value.name)) {
+        if ((!region && function.inplace.contains(value.name)) || function.conditionalLocals.contains(value.name)) {
             auto state = builder.CreateLoad(builder.getInt8Ty(), written.at(value.name));
             reject(builder, builder.CreateICmpEQ(state, builder.getInt8(RWKERNEL_UNINITIALIZED)), builder.getInt32(-ENOENT));
         }
@@ -611,6 +615,8 @@ static void lowerFunction(Module &module, const Function &function, bool region,
             continue;
         }
         if (function.tail.contains(row)) {
+            for (auto &name : function.conditionalLocals)
+                builder.CreateStore(builder.getInt8(RWKERNEL_UNINITIALIZED), written.at(name));
             for (size_t i = 0; i < arguments.size(); ++i)
                 builder.CreateStore(arguments[i], slots.at(function.inputs[i].name));
             builder.CreateBr(blocks.at(function.entry));

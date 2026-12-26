@@ -299,7 +299,7 @@ static void operation(const Library &library, Kernel &kernel, Instruction &step)
     typed(step.writes[0], output);
 }
 
-static void validateFlow(const Kernel &kernel, const Function &function) {
+static void validateFlow(const Kernel &kernel, Function &function) {
     using Names = std::set<string>;
     std::map<uint32_t, Names> incoming;
     Names inputs = function.inplace;
@@ -339,9 +339,10 @@ static void validateFlow(const Kernel &kernel, const Function &function) {
             for (size_t i = 0; i < step.writes.size(); ++i) {
                 const string &name = step.writes[i].name;
                 if (name == "_" || !child->inplace.contains(child->outputs[i].name)) continue;
-                if (!defined.contains(name) || (name.starts_with("*[0,") && !function.inplace.contains(name)))
-                    throw Failure("inplace requires an initialized writable key " + name, "unassigned",
+                if (name.starts_with("*[0,") && !function.inplace.contains(name))
+                    throw Failure("inplace requires read and write access to " + name, "permission",
                                   instructionKey(function.name, row, int(i + 1)));
+                if (!defined.contains(name)) function.conditionalLocals.insert(name);
             }
         }
         for (auto &write : step.writes) {
@@ -561,7 +562,8 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
     validateFlow(kernel, function);
     classifyRecursion(function);
     if (!function.retained.empty() && !kernel.exit && &function == &kernel.functions.front() &&
-        function.outputs.size() == 1 && function.tail.empty() && writesOnlyAtReturn(function)) {
+        function.outputs.size() == 1 && function.tail.empty() && function.conditionalLocals.empty() &&
+        writesOnlyAtReturn(function)) {
         planContinuations(kernel, function);
     } else if (!function.retained.empty()) {
         Unsupported error("non-tail recursion requires a KVSpace frame for each call", "/lib/" + function.name);

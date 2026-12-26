@@ -1702,13 +1702,30 @@ jobs:
               }
               def empty() -> () { fill(1) -> sample:int64
                   _println(sample) }
+              def prepare(*int64 #amount) -> (inplace *int64 #out) {
+                  if (*amount > 0) { *amount -> *out }
+                  else if (*amount < 0) { *out + 1 -> *out }
+              }
+              def combine(*int64 #amount) -> (*int64 #result) {
+                  fill(1) -> first:int64
+                  prepare(*amount) -> second:int64
+                  fill(0) -> first
+                  first + second -> *result
+              }
+              def prepared() -> () { combine(3) -> result:int64
+                  _println(result) }
+              def skipped() -> () { combine(0) -> result:int64 }
+              def premature() -> () { combine(-1) -> result:int64 }
               def bad_read() -> () { fill(0) -> sample:int64
                   _println(sample) }
               """)
-              for name in ["", "fill"]:
+              for name in ["", "fill", "prepare", "combine"]:
                   if name: compile_code(name)
                   assert execute("empty") == "11"
                   execute("bad_read", success=False)
+                  assert execute("prepared") == "15"
+                  execute("skipped", success=False)
+                  execute("premature", success=False)
               layout("""def use_generated() -> () {
                   6 -> initial:int64
                   _fill(0) -> initial
