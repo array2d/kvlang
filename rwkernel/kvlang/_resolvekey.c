@@ -9,13 +9,9 @@ static int rwkernel_kvlang_resolvekey(const RWKernelCall *call) {
     KVLangSlot key = call->inputs[1];
     if (!map || !slot_is(key.type, map->key))
         return -EINVAL;
-    char directory[4096];
-    int length = snprintf(directory, sizeof directory, "%s/", call->source);
-    if (length < 0 || length >= (int)sizeof directory)
-        return -ENAMETOOLONG;
     uint8_t path[4096];
     uint64_t prefix, suffix;
-    int status = kvspaceKeyEncode(directory, length, NULL, KVSPACE_TEXT_STRICT, path, sizeof path, &prefix);
+    int status = map_directory(call->source, NULL, path, sizeof path, &prefix);
     if (status)
         return status;
     kvspace_segment_t member = {key.body.data, key.body.length, map->segment, 0};

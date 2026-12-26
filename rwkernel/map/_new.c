@@ -5,12 +5,13 @@ static int rwkernel_map_new(const RWKernelCall *call) {
     KVLangSlice type = {(const uint8_t *)call->type, strlen(call->type)};
     if (call->count || !indexed_map(type))
         return -EINVAL;
-    char directory[4096];
-    if (snprintf(directory, sizeof directory, "%s/", call->suffix) >= (int)sizeof directory)
-        return -ENAMETOOLONG;
-    int status = kvspaceDeleteTree(call->space, directory, strlen(directory), call->anchor, KVSPACE_TEXT_STRICT);
+    uint8_t directory[4096];
+    uint64_t length;
+    int status = map_directory(call->destination, call->anchor, directory, sizeof directory, &length);
+    if (status) return status;
+    status = kvspaceDeleteTree(call->space, directory, length, call->anchor, KVSPACE_KEY_BINARY);
     if (status && status != -ENOENT)
         return status;
-    status = kvspaceMakeIndex(call->space, directory, strlen(directory), call->anchor, KVSPACE_TEXT_STRICT);
+    status = kvspaceMakeIndex(call->space, directory, length, call->anchor, KVSPACE_KEY_BINARY);
     return status ? status : slot_put(call, call->type, NULL, 0);
 }

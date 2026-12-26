@@ -14,13 +14,11 @@
 
 typedef struct {
     void *space;
-    const char *source;
-    const char *destination;
+    KVLangSlice source, destination;
     const char *type;
     const KVLangSlot *inputs;
     unsigned count;
     const kvspace_anchor_t *anchor;
-    const char *suffix;
 } RWKernelCall;
 
 static inline bool slot_is(KVLangSlice slice, const char *type) {
@@ -55,7 +53,8 @@ static inline int check_implementation(void *space, const char *name, const char
 static inline int slot_put(const RWKernelCall *call, const char *type, const void *data, uint32_t length) {
     if (*call->type && strcmp(call->type, type))
         return -EINVAL;
-    return kvlangXvalueNewAt(call->space, call->suffix, call->anchor, data, length, type) ? 0 : -ENOMEM;
+    return kvlangXvalueNewKey(call->space, call->destination.data, call->destination.length, call->anchor,
+                              KVSPACE_KEY_BINARY, data, length, type) ? 0 : -ENOMEM;
 }
 
 static inline bool slot_integer(KVLangSlot slot, int64_t *number) {
@@ -165,6 +164,19 @@ static inline const IndexedMap *indexed_map(KVLangSlice type) {
     return NULL;
 }
 
+static inline int map_directory(KVLangSlice key, const kvspace_anchor_t *anchor,
+                                uint8_t *directory, uint64_t capacity, uint64_t *length) {
+    if (key.length > capacity) return -ENAMETOOLONG;
+    uint64_t count;
+    int status = kvspaceKeyDecode(key.data, key.length, anchor, KVSPACE_KEY_BINARY, NULL, 0, &count);
+    if (status || !count) return status ? status : -EINVAL;
+    kvspace_segment_t segments[count];
+    status = kvspaceKeyDecode(key.data, key.length, anchor, KVSPACE_KEY_BINARY, segments, count, &count);
+    if (status) return status;
+    segments[count - 1].directory = 1;
+    return kvspaceKeyEncode(segments, count, anchor, KVSPACE_KEY_SEGMENTS, directory, capacity, length);
+}
+
 static inline int compact_shape(KVLangSlice type, const KVLangSlot *indices, unsigned count,
                                 size_t *size, size_t *offset, const char **element) {
     const uint8_t *cursor = type.data, *end = cursor + type.length;
@@ -209,14 +221,16 @@ static inline int compact_shape(KVLangSlice type, const KVLangSlot *indices, uns
     return *element ? 0 : -ENOTSUP;
 }
 
-static inline int compact_create(void *space, const char *destination, const char *type) {
+static inline int compact_create(void *space, KVLangSlice destination, const kvspace_anchor_t *anchor, const char *type) {
     size_t size, offset;
     const char *element;
     int status = compact_shape((KVLangSlice){(const uint8_t *)type, strlen(type)}, NULL, 0,
                                &size, &offset, &element);
     if (status)
         return status;
-    uint8_t *wire = kvlangXvalueHeadReserve(space, destination, size, type);
+    if (size > UINT32_MAX) return -EOVERFLOW;
+    uint8_t *wire = kvlangXvalueNewKey(space, destination.data, destination.length, anchor,
+                                       KVSPACE_KEY_BINARY, NULL, size, type);
     if (!wire)
         return -ENOMEM;
     memset(wire + KVSPACE_XVALUE_HEAD_LEN, 0, size);

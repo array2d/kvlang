@@ -299,10 +299,10 @@ jobs:
           static KVLangSlot test_input(const char *type, const void *body, size_t length) {
               return (KVLangSlot){{(const uint8_t *)type, strlen(type)}, {body, length}};
           }
-          static void check_value(const RWKernelCall *call, const char *type, const void *body, size_t length) {
+          static void check_value(void *space, const kvspace_anchor_t *anchor, const char *key, const char *type, const void *body, size_t length) {
               uint64_t offset;
-              assert(kvspaceResolveOffset(call->space, call->suffix, strlen(call->suffix), call->anchor, KVSPACE_TEXT_STRICT, &offset) == 0);
-              const uint8_t *wire = kvspaceXvalueInProcessAddress(call->space) + offset;
+              assert(kvspaceResolveOffset(space, key, strlen(key), anchor, KVSPACE_TEXT_STRICT, &offset) == 0);
+              const uint8_t *wire = kvspaceXvalueInProcessAddress(space) + offset;
               const uint8_t *actual;
               assert(kvlangXvalueAttrLangtype(wire, &actual) == strlen(type) && !memcmp(type, actual, strlen(type)));
               assert(((const kvspaceXvalueHead *)wire)->bodylen == length);
@@ -310,7 +310,11 @@ jobs:
           }
           static void check_slot_types(void *space, const kvspace_anchor_t *frame) {
               KVLangSlot inputs[2];
-              RWKernelCall call = {.space = space, .type = "", .inputs = inputs, .count = 1, .anchor = frame, .suffix = "converted"};
+              uint8_t encoded[32];
+              uint64_t length;
+              assert(kvspaceKeyEncode("converted", 9, frame, KVSPACE_TEXT_STRICT, encoded, sizeof encoded, &length) == 0);
+              RWKernelCall call = {.space = space, .type = "", .inputs = inputs, .count = 1, .anchor = frame,
+                                   .destination = {encoded, length}};
               const char *types[] = {"int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "float32", "float64"};
               int64_t negative = -7;
               uint64_t positive = 200;
@@ -324,17 +328,17 @@ jobs:
                   int64_t integer = index >= 4 && index < 8 ? 200 : -7;
                   double number = index < 8 ? (double)integer : fraction;
                   assert(rwkernel_int64(&call) == 0);
-                  check_value(&call, "int64", &integer, sizeof integer);
+                  check_value(space, frame, "converted", "int64", &integer, sizeof integer);
                   assert(rwkernel_float64(&call) == 0);
-                  check_value(&call, "float64", &number, sizeof number);
+                  check_value(space, frame, "converted", "float64", &number, sizeof number);
               }
               inputs[0] = test_input("int64", &(int64_t){INT64_MAX}, 8);
               assert(rwkernel_int64(&call) == 0);
-              check_value(&call, "int64", inputs[0].body.data, 8);
+              check_value(space, frame, "converted", "int64", inputs[0].body.data, 8);
               inputs[0] = test_input("uint64", &(uint64_t){UINT64_MAX}, 8);
               assert(rwkernel_int64(&call) == -ERANGE);
               assert(rwkernel_float64(&call) == 0);
-              check_value(&call, "float64", &(double){0x1p64}, 8);
+              check_value(space, frame, "converted", "float64", &(double){0x1p64}, 8);
               double invalid[] = {0x1p63, -0x1.0000000000001p63, NAN, INFINITY};
               for (unsigned index = 0; index < sizeof invalid / sizeof *invalid; ++index) {
                   inputs[0] = test_input("float64", &invalid[index], 8);
@@ -351,7 +355,7 @@ jobs:
               assert(rwkernel_string_concat(&call) == -EINVAL);
               call.type = "[]char/ascii";
               assert(rwkernel_string_concat(&call) == 0);
-              check_value(&call, "[]char/ascii", "ab", 2);
+              check_value(space, frame, "converted", "[]char/ascii", "ab", 2);
           }
           static void complete_clock(KVLangRuntime *runtime, uint64_t identifier) {
               KVLangSlot output;
@@ -381,8 +385,7 @@ jobs:
               snprintf(path, sizeof path, "/vthread/@uint64:%llu/@uint32:1/", (unsigned long long)identifier);
               kvspace_anchor_t frame;
               assert(kvspaceAnchorOf(runtime->kvspace, path, strlen(path), NULL, KVSPACE_TEXT_STRICT, &frame) == 0);
-              RWKernelCall call = {.space = runtime->kvspace, .anchor = &frame, .suffix = "one"};
-              check_value(&call, "int64", &(int64_t){7}, 8);
+              check_value(runtime->kvspace, &frame, "one", "int64", &(int64_t){7}, 8);
               assert(destroyvthread(runtime, identifier) == 0);
           }
           static void check_partial_writes(KVLangRuntime *runtime) {
@@ -451,29 +454,20 @@ jobs:
                   snprintf(path, sizeof path, "/vthread/@uint64:%llu/@uint32:1/", (unsigned long long)identifier);
                   kvspace_anchor_t frame;
                   assert(kvspaceAnchorOf(runtime->kvspace, path, strlen(path), NULL, KVSPACE_TEXT_STRICT, &frame) == 0);
-                  RWKernelCall call = {.space = runtime->kvspace, .anchor = &frame, .suffix = "one"};
-                  check_value(&call, "int64", &item->one, 8);
-                  call.suffix = "two";
-                  check_value(&call, "int64", &item->two, 8);
+                  check_value(runtime->kvspace, &frame, "one", "int64", &item->one, 8);
+                  check_value(runtime->kvspace, &frame, "two", "int64", &item->two, 8);
                   if (!strcmp(item->function, "late_array")) {
-                      call.suffix = "left";
-                      check_value(&call, "[4]int64", (int64_t[]){4, 5, 6, 0}, 32);
-                      call.suffix = "right";
-                      check_value(&call, "[4]int64", (int64_t[]){12, 24, 0, 0}, 32);
+                      check_value(runtime->kvspace, &frame, "left", "[4]int64", (int64_t[]){4, 5, 6, 0}, 32);
+                      check_value(runtime->kvspace, &frame, "right", "[4]int64", (int64_t[]){12, 24, 0, 0}, 32);
                   }
                   if (!strcmp(item->function, "late_character")) {
-                      call.suffix = "letter";
-                      check_value(&call, "char/utf32", &(uint32_t){127793}, 4);
-                      call.suffix = "table/@int64:127793";
-                      check_value(&call, "int64", &(int64_t){2}, 8);
+                      check_value(runtime->kvspace, &frame, "letter", "char/utf32", &(uint32_t){127793}, 4);
+                      check_value(runtime->kvspace, &frame, "table/@int64:127793", "int64", &(int64_t){2}, 8);
                   }
                   if (!strcmp(item->function, "late_member")) {
-                      call.suffix = "table/@int64:0";
-                      check_value(&call, "int64", &(int64_t){38}, 8);
-                      call.suffix = "previous";
-                      check_value(&call, "int64", &(int64_t){37}, 8);
-                      call.suffix = "next";
-                      check_value(&call, "int64", &(int64_t){38}, 8);
+                      check_value(runtime->kvspace, &frame, "table/@int64:0", "int64", &(int64_t){38}, 8);
+                      check_value(runtime->kvspace, &frame, "previous", "int64", &(int64_t){37}, 8);
+                      check_value(runtime->kvspace, &frame, "next", "int64", &(int64_t){38}, 8);
                   }
                   assert(destroyvthread(runtime, identifier) == 0);
               }
@@ -521,8 +515,7 @@ jobs:
                   uint64_t length;
                   snprintf(path, sizeof path, "/vthread/@uint64:%llu/%s", (unsigned long long)identifier, targets[index]);
                   assert(kvspaceKeyEncode(path, strlen(path), NULL, KVSPACE_TEXT_STRICT, encoded, sizeof encoded, &length) == 0);
-                  RWKernelCall call = {.space = resumed.kvspace, .anchor = &frame, .suffix = columns[index]};
-                  check_value(&call, "*int64", encoded, length);
+                  check_value(resumed.kvspace, &frame, columns[index], "*int64", encoded, length);
               }
               int status;
               do { status = stepvthread(&resumed, identifier); } while (!status);
@@ -545,20 +538,16 @@ jobs:
               assert(kvspaceResolveOffset(runtime->kvspace, "_1", 2, &frames[1], KVSPACE_TEXT_LITERAL, &offset) == -ENOENT);
               assert(kvspaceResolveOffset(runtime->kvspace, "final", 5, &frames[0], KVSPACE_TEXT_LITERAL, &offset) == -ENOENT);
               assert(stepvthread(runtime, identifier) == 0);
-              RWKernelCall call = {.space = runtime->kvspace, .anchor = &frames[0], .suffix = "initial"};
-              check_value(&call, "int64", &(int64_t){6}, 8);
-              call.suffix = "final";
-              check_value(&call, "int64", &(int64_t){7}, 8);
+              check_value(runtime->kvspace, &frames[0], "initial", "int64", &(int64_t){6}, 8);
+              check_value(runtime->kvspace, &frames[0], "final", "int64", &(int64_t){7}, 8);
               for (int column = -1; column <= 1; column += 2) {
                   uint8_t encoded[128];
                   uint64_t length;
                   const char *leaf = column < 0 ? "initial" : "final";
                   snprintf(path, sizeof path, "/vthread/@uint64:%llu/@uint32:1/%s", (unsigned long long)identifier, leaf);
                   assert(kvspaceKeyEncode(path, strlen(path), NULL, KVSPACE_TEXT_STRICT, encoded, sizeof encoded, &length) == 0);
-                  call.suffix = column < 0 ? "[0,-1]" : "[0,1]";
                   for (unsigned index = 1; index < 3; ++index) {
-                      call.anchor = &frames[index];
-                      check_value(&call, "*int64", encoded, length);
+                      check_value(runtime->kvspace, &frames[index], column < 0 ? "[0,-1]" : "[0,1]", "*int64", encoded, length);
                   }
               }
               assert(destroyvthread(runtime, identifier) == 0);
