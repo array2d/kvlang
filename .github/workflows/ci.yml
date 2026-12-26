@@ -1268,6 +1268,31 @@ jobs:
               assert execute("test_adjust") == "-2 0 7"
               compile_code("adjust",success=False)
               layout("def bad() -> (*int64 #acc) { if (*acc > 0) { 0 -> *acc } }",success=False)
+              layout("""def math/_positive_part(int64 #value) -> (int64 #result) {
+                  c = r#"uint64_t rwkernel_positive_part(uint64_t x) { return x + 10; }"#
+              }""",success=False)
+              assert execute("test") == "0 0 7"
+              layout("""def choose(*int64 #initial, optional *int64 #delta, *int64 #extra) -> (*int64 #first, optional *int64 #middle, *int64 #last) {
+                  *initial -> *first
+                  *extra -> *last
+                  isnullptr(middle) -> skip:bool
+                  if (skip) { return }
+                  isnullptr(delta) -> absent:bool
+                  if (absent) { 1 -> *middle } else { *delta -> *middle }
+              }
+              def middle() -> () {
+                  choose(1, _, 3) -> (a:int64, _, c:int64)
+                  choose(4, 5, 6) -> (d:int64, e:int64, f:int64)
+                  choose(7, _, 9) -> (g:int64, h:int64, i:int64)
+                  _println(a, c, d, e, f, g, h, i)
+              }""")
+              assert execute("middle") == "1 3 4 5 6 7 1 9"
+              layout("def bad() -> () { choose(1, 3) -> (a:int64, _, c:int64) }",success=False)
+              layout("def bad() -> () { choose(1, _, 3) -> (a:int64, c:int64) }",success=False)
+              layout("def bad() -> () { choose(_, _, 3) -> (a:int64, _, c:int64) }",success=False)
+              layout("def bad() -> () { choose(1, _, 3) -> (a:int64, _, _) }",success=False)
+              layout("""def maths/identity(*int64 #x) -> (*int64 #y) { *x -> *y }""")
+              compile_code("maths/identity")
           PROOF
           make benchmark BENCHMARK_OPTIONS="--repeat 1 --no-write"
           make benchmark BENCHMARK_OPTIONS="--repeat 1 --no-write --no-publish"

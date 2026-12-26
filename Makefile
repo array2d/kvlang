@@ -33,8 +33,10 @@ test: all
 	python3 tutorial/test.py --no-build --kvspace=shm:///tmp/kvlang-test.shm
 
 define BENCHMARK_FIXTURES
-import re, shutil
+import re, shutil, sys, tempfile
 from pathlib import Path
+from benchmark import run
+
 def migrate(source):
     declarations = source.split("rwfunc ")
     for index in range(1, len(declarations)):
@@ -43,8 +45,10 @@ def migrate(source):
             body = re.sub(r"\b" + name + r"\b", "*" + name, body)
         declarations[index] = re.sub(r"(?<=[( ])int64 #", "*int64 #", signature) + "{" + body
     return "def ".join(declarations)
-import sys, tempfile
-from benchmark import run
+
+if sys.argv.pop(1) == "benchmark-library":
+    run.FUSION_TARGETS = dict.fromkeys(run.SWEEP, ("",))
+    sys.argv.append("--no-write")
 with tempfile.TemporaryDirectory() as directory:
     destination = sys.argv.pop(1)
     run.CASES_DIR = shutil.copytree(run.CASES_DIR, Path(destination or directory) / "cases")
@@ -54,10 +58,10 @@ with tempfile.TemporaryDirectory() as directory:
         sys.exit(run.main())
 endef
 
-.PHONY: benchmark
-benchmark: export BENCHMARK_FIXTURES := $(BENCHMARK_FIXTURES)
-benchmark:
-	@python3 -B -u -c "$$BENCHMARK_FIXTURES" "$(BENCHMARK_DIRECTORY)" $(BENCHMARK_OPTIONS)
+.PHONY: benchmark benchmark-library
+benchmark benchmark-library: export BENCHMARK_FIXTURES := $(BENCHMARK_FIXTURES)
+benchmark benchmark-library:
+	@python3 -B -u -c "$$BENCHMARK_FIXTURES" "$@" "$(BENCHMARK_DIRECTORY)" $(BENCHMARK_OPTIONS)
 
 .PHONY: v9
 v9: layout
