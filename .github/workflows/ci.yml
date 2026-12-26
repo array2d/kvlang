@@ -231,6 +231,11 @@ jobs:
           grep -F 'resume row 8, live b (2 words per frame)' <<<"$reason"
           grep -F 'resume row 9, live x (2 words per frame)' <<<"$reason"
           bin/v9 check "$store" /lib/nq | grep -F 'avail count p (8 words per frame)'
+          bin/v9 check "$store" /lib/fib -Rpass=fusion 2>&1 | grep -F 'inline terminal branch at 2 recursive call sites'
+          bin/v9 check "$store" /lib/fib --recursive-inline-budget=7 2>&1 | grep -F 'retain recursive calls'
+          bin/v9 check "$store" /lib/nq 2>&1 | grep -F 'retain recursive calls'
+          bin/v9 check "$store" /lib/nq --recursive-inline-budget=4 -Rpass=fusion 2>&1 | grep -F 'inline terminal branch'
+          if bin/v9 check "$store" /lib/fib --recursive-inline-budget=-1; then exit 1; fi
           bin/v9 compile "$store" /lib/fib -Werror=partial-fusion | grep -Fx '/rwkernel/llvm/_fib'
           bin/v9 compile "$store" /lib/nq -Werror=partial-fusion | grep -Fx '/rwkernel/llvm/_nq'
           bin/kvlanglayout /dev/stdin "$store" <<'SOURCE'

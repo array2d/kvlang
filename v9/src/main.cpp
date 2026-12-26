@@ -184,9 +184,21 @@ static void run(vector<string> arguments, Diagnostics &diagnostics) {
     uint32_t requestedHeader = 0;
     std::erase_if(arguments, [&](const string &option) {
         if (option == "-fdiagnostics-format=json") return true;
+        constexpr std::string_view budget = "--recursive-inline-budget=";
+        if (option.starts_with(budget)) {
+            const char *end = option.data() + option.size();
+            unsigned amount;
+            auto parsed = std::from_chars(option.data() + budget.size(), end, amount);
+            if (diagnostics.recursiveBudget || parsed.ptr != end || parsed.ec != std::errc())
+                throw Failure("expected one nonnegative recursive inline budget", "invalid-option", "v9");
+            diagnostics.recursiveBudget = amount;
+            return true;
+        }
         if (option.starts_with("--loop=")) {
             auto end = option.data() + option.size();
-            if (requestedHeader || std::from_chars(option.data() + 7, end, requestedHeader).ptr != end || !requestedHeader)
+            if (requestedHeader) throw Failure("duplicate loop selector", "invalid-option", "v9");
+            auto parsed = std::from_chars(option.data() + 7, end, requestedHeader);
+            if (parsed.ptr != end || parsed.ec != std::errc() || !requestedHeader)
                 throw Failure("expected one positive loop row", "invalid-option", "v9");
             return true;
         }
@@ -221,7 +233,7 @@ static void run(vector<string> arguments, Diagnostics &diagnostics) {
         action = arguments[3];
     else
         throw runtime_error("usage: v9 check <connection> /lib/foo | v9 compile <connection> /lib/foo "
-                            "[--loop=<row>] [--no-publish] [--statistics] | v9 emit <connection> /lib/foo llvm [--region=<entry-row>]|cuda");
+                            "[--loop=<row>] [--recursive-inline-budget=<operations>] [--no-publish] [--statistics] | v9 emit <connection> /lib/foo llvm [--region=<entry-row>]|cuda");
     Library library(arguments[1], diagnostics);
     diagnostics.missed |= action == "check";
     diagnostics.passed |= diagnostics.json && action == "check";

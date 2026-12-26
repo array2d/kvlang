@@ -139,6 +139,7 @@ struct Diagnostics {
     std::map<string, string> sourceLocations;
     std::map<string, int64_t> times;
     bool statistics = false;
+    std::optional<unsigned> recursiveBudget;
     std::map<std::tuple<string, string, string>, unsigned> counts;
     std::map<string, unsigned> outcomes;
     void summary() const;

@@ -314,12 +314,64 @@ static Value *compute(Builder &builder, Module &module, const Instruction &step,
     return builder.CreateZExt(builder.CreateICmp(predicates.at(name), left, right), builder.getInt64Ty());
 }
 
+struct LeafReturn {
+    vector<uint32_t> guard, result;
+    uint32_t branch = 0;
+    bool first = true;
+};
+
+static bool branchesRecursively(const Function &function, uint32_t row) {
+    std::set<uint32_t> visited;
+    unsigned calls = 0;
+    while (visited.insert(row).second) {
+        const auto &step = function.rows.at(row);
+        if (step.function && step.target == function.name && ++calls == 2) return true;
+        if (step.successors.size() != 1) break;
+        row = step.successors.front();
+    }
+    return false;
+}
+
+static LeafReturn planLeaf(const Function &function, const Diagnostics &diagnostics) {
+    if (!function.frameWords) return {};
+    unsigned budget = diagnostics.recursiveBudget.value_or(8) / function.continuations.size();
+    if (!budget) return {};
+    auto straight = [&](uint32_t row, vector<uint32_t> &path) {
+        std::set<uint32_t> seen;
+        while (seen.insert(row).second && path.size() < budget) {
+            auto &step = function.rows.at(row);
+            if (step.target == "_return" || step.target == "_branch") return row;
+            if (!primitive(step.target) || step.target == "_div" || step.target == "_mod" ||
+                step.target == "_isnullptr" || !step.implementation.empty()) break;
+            if (step.target != "_goto") path.push_back(row);
+            row = step.successors.front();
+        }
+        return 0u;
+    };
+    LeafReturn leaf;
+    leaf.branch = straight(function.entry, leaf.guard);
+    if (!leaf.branch) return {};
+    auto &branch = function.rows.at(leaf.branch);
+    if (branch.target != "_branch") return {};
+    for (size_t side = 0; side < 2; ++side) {
+        leaf.result.clear();
+        auto end = straight(branch.successors[side], leaf.result);
+        if (end && function.rows.at(end).target == "_return" && leaf.guard.size() + leaf.result.size() + 2 <= budget) {
+            if (!diagnostics.recursiveBudget && !branchesRecursively(function, branch.successors[1 - side])) return {};
+            leaf.first = side == 0;
+            return leaf;
+        }
+    }
+    return {};
+}
+
 struct Continuations {
     Builder &builder;
     llvm::Function *body;
     const Function &function;
     const std::map<string, Value *> &slots;
     const std::map<uint32_t, BasicBlock *> &blocks;
+    LeafReturn leaf;
 
     BasicBlock *block(const char *name) const { return BasicBlock::Create(builder.getContext(), name, body); }
     Value *address(Value *base, size_t index) const {
@@ -343,10 +395,40 @@ struct Continuations {
         }
     }
 
+    void inlineLeaf(uint32_t row, const vector<Value *> &arguments) const {
+        std::map<string, Value *> values;
+        for (size_t i = 0; i < arguments.size(); ++i) values[function.inputs[i].name] = arguments[i];
+        auto read = [&](const Operand &input) -> Value * {
+            return input.name.empty() ? builder.getInt64(input.bits) : values.at(input.name);
+        };
+        auto emit = [&](const vector<uint32_t> &path) {
+            for (auto number : path) {
+                auto &step = function.rows.at(number);
+                vector<Value *> operands;
+                for (auto &operand : step.reads) operands.push_back(read(operand));
+                values[step.writes.front().name] = compute(builder, *body->getParent(), step, std::move(operands));
+            }
+        };
+        emit(leaf.guard);
+        auto test = read(function.rows.at(leaf.branch).reads.front());
+        auto direct = builder.CreateICmpEQ(test, builder.getInt64(leaf.first));
+        auto active = builder.CreateICmpEQ(load(field(RWKERNEL_SUSPEND)), builder.getInt64(0));
+        auto terminal = block("leaf");
+        auto recurse = block("recurse");
+        builder.CreateCondBr(builder.CreateAnd(direct, active), terminal, recurse);
+        builder.SetInsertPoint(terminal);
+        emit(leaf.result);
+        auto &step = function.rows.at(row);
+        builder.CreateStore(values.at(function.outputs.front().name), slots.at(step.writes.front().name));
+        builder.CreateBr(blocks.at(step.successors.front()));
+        builder.SetInsertPoint(recurse);
+    }
+
     void push(uint32_t row, const vector<Value *> &arguments) const {
         auto depth = load(field(RWKERNEL_DEPTH));
         auto next = builder.CreateAdd(depth, builder.getInt64(1));
         reject(builder, builder.CreateICmpUGE(next, load(field(RWKERNEL_DEPTH_LIMIT))), builder.getInt32(-EOVERFLOW));
+        if (leaf.branch) inlineLeaf(row, arguments);
         auto record = frame(depth);
         builder.CreateStore(builder.getInt64(row), record);
         size_t index = 1;
@@ -397,7 +479,7 @@ struct Continuations {
     }
 };
 
-static void lowerFunction(Module &module, const Function &function, bool region) {
+static void lowerFunction(Module &module, const Function &function, bool region, Diagnostics &diagnostics) {
     auto body = module.getFunction("body." + function.name);
     auto &context = module.getContext();
     Builder builder(BasicBlock::Create(context, "entry", body));
@@ -437,7 +519,13 @@ static void lowerFunction(Module &module, const Function &function, bool region)
         for (auto &output : step.writes) allocate(output);
         blocks[row] = BasicBlock::Create(context, "row" + to_string(row), body);
     }
-    Continuations calls{builder, body, function, slots, blocks};
+    Continuations calls{builder, body, function, slots, blocks, planLeaf(function, diagnostics)};
+    if (calls.leaf.branch && diagnostics.passed)
+        diagnostics.report("remark", "-Rpass=fusion", instructionKey(function.name, calls.leaf.branch),
+                           "inline terminal branch at " + to_string(function.continuations.size()) + " recursive call sites");
+    if (function.frameWords && !calls.leaf.branch && diagnostics.missed)
+        diagnostics.report("remark", "-Rpass-missed=fusion", instructionKey(function.name, function.entry),
+                           "retain recursive calls: no safe terminal branch within the inline budget and branching policy");
     if (function.frameWords)
         calls.enter();
     else
@@ -582,7 +670,7 @@ static llvm::Function *buildModule(Module &module, const Kernel &kernel, Diagnos
         body->addFnAttr(llvm::Attribute::AlwaysInline);
     }
     auto &root = kernel.functions.front();
-    for (auto &function : kernel.functions) lowerFunction(module, function, kernel.exit && &function == &root);
+    for (auto &function : kernel.functions) lowerFunction(module, function, kernel.exit && &function == &root, diagnostics);
     vector<llvm::Type *> parameters(root.frameWords ? 5 : 4, pointer);
     auto signature = llvm::FunctionType::get(status, parameters, false);
     auto symbol = kernel.name.substr(kernel.name.rfind('/') + 1);
