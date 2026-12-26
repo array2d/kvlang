@@ -1247,6 +1247,27 @@ jobs:
               assert execute("observe") == "11"
               compile_code("change")
               assert execute("observe") == "11"
+              layout("""def adjust() -> (inplace *int64 #acc) {
+                  if (*acc > 0) { 0 -> *acc }
+              }
+              def relay_adjust() -> (inplace *int64 #acc) { adjust() -> *acc }
+              def write_optional() -> (optional *int64 #out) {
+                  isnullptr(out) -> missing:bool
+                  if (missing) { return }
+                  7 -> *out
+              }
+              def test_adjust() -> () {
+                  -2 -> negative:int64
+                  5 -> positive:int64
+                  relay_adjust() -> negative
+                  relay_adjust() -> positive
+                  write_optional() -> _
+                  write_optional() -> result:int64
+                  _println(negative, positive, result)
+              }""")
+              assert execute("test_adjust") == "-2 0 7"
+              compile_code("adjust",success=False)
+              layout("def bad() -> (*int64 #acc) { if (*acc > 0) { 0 -> *acc } }",success=False)
           PROOF
           make benchmark BENCHMARK_OPTIONS="--repeat 1 --no-write"
           make benchmark BENCHMARK_OPTIONS="--repeat 1 --no-write --no-publish"

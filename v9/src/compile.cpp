@@ -432,7 +432,7 @@ vector<Kernel> compile(const Library &library, const string &path, Diagnostics &
     string symbol = name.substr(0, start) + "_" + leaf;
     string owner = "/lib/" + symbol;
     require(!primitive(symbol) && (!library.find(owner) || library.text(owner, "def rwkernel").substr(5) == name),
-            symbol + " already belongs to a rwkernel");
+            "/lib/" + name + " cannot publish " + owner + ": " + symbol + " already belongs to a rwkernel");
     auto root = library.function(name);
     if (requestedHeader) {
         vector<Finding> missed;

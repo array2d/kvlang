@@ -1535,6 +1535,9 @@ fn collect_headers(
     for line in source.lines() {
         let Some(include) = line.trim().strip_prefix("#include \"").and_then(|s| s.strip_suffix('"')) else { continue };
         if include == "kvlang_runtime.h" { continue; }
+        if std::path::Path::new(include).is_absolute() {
+            return Err(format!("include outside source tree: {include}"));
+        }
         let key = match include {
             "../rwkernel_argument.h" | "../rwkernel_slot.h" => include[3..].to_owned(),
             _ => {

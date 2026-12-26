@@ -27,28 +27,20 @@ lib kvlang/spec/kvspace模型/指令布局格式 {
 `nr` 和 `nw` 是读参和写参的个数，`dynamic` 表示末位读参是否为变参。
 
 `.param/[0,-j]` 定义第 j 个读参，`.param/[0,j]` 定义第 j 个写参，j 从 1 开始。
-每个参数的 langtype 为 `def langtype`，body 存类型串，写参可带 ` inplace` 尾缀。
-源码中的参数名保留在源码副本中。函数体使用 `*[0,±j]` 访问本次调用的帧槽。
+两类定义共用 `.param/`。每位的 langtype 为 `def langtype`，值体为 `[标记:u8][目标类型][零字节][别名]`。省略别名时，零字节后没有内容。
+标记从低位到高位依次表示 `optional`、`inplace`、外层 `*`、外层 `@`、变参。第 5 至 6 位表示路径范围。函数体用 `*[0,±j]` 访问帧内的原键绑定。
 
-`def rwkernel` 节点位于 `/lib/<op>`，
-langtype = `def rwkernel`（裸种类名），body 同计数格式；
-各参数类型落**位置化**签名行 `[0,x]` 子槽
-（`x<0` 读参、`x>0` 写参，class=1、
-langtype=`def langtype`，body 为该参数 langtype 串），
-无 `{param}` 命名键、无实现指令行——跨 runtime 队列
-按位置收参故须有序签名（见 [[总体方案]]）。
-`<op>` 就是算子全名，**不折叠**：`networld/fs/read` 落在 `/lib/networld/fs/read`，
-`add` 落在 `/lib/add`。**同一 key 不能既是 `rwfunc` 又是 `rwkernel`**，撞名硬错，不允许静默覆盖；
-native 与扩展同形。
+读写码 `a/_foo` 的定义头在 `/lib/a/_foo`，langtype 为 `def rwkernel`。前五字节沿用计数格式。整函数编译产生的定义头在计数后记录来源调用名 `a/foo`。独立定义的计数后没有来源调用名。
+读写码没有 `.text/`，实现源码树及发布架构见 [[rwfunc布局与def_rwkernel]]。
 
 ### 指令行
 
-以 `def id_val(int64 #x) -> (*int64 #result) { _add(x, 0) -> *result }` 为例，`/lib/id_val/` 下：
+以 `def id_val(*int64 #x) -> (*int64 #result) { _add(*x, 0) -> *result }` 为例，`/lib/id_val/` 下：
 
 ```
 /lib/id_val/    rwfunc        body=empty
-.param/[0,-1]   def langtype  body="int64"
-.param/[0,1]    def langtype  body="int64"
+.param/[0,-1]   def langtype  body=[4]+"int64\0x"
+.param/[0,1]    def langtype  body=[4]+"int64\0result"
 .text/[0,0]     rwfunc        body=[nr=1,nw=1,dynamic=0]
 .text/[1,0]     rwkernel      body=counts+"_add"
 .text/[1,-1]    rwkernel      body=counts+"*[0,-1]\0int64"

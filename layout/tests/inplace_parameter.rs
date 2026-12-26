@@ -73,23 +73,16 @@ def only_read(*int64 #a) -> (inplace *int64 #acc) {
 }
 
 #[test]
-fn inplace_negative_read_then_overwrite() {
-    let src = "\
-def read_then_overwrite(*int64 #a) -> (inplace *int64 #acc) {
-\t*acc -> x:int64
-\t5 -> *acc
-\t_print(x)
-}
-";
-    let message = diagnostic(src);
-    assert!(
-        !message.is_empty(),
-        "`*p -> x; 5 -> *p` 不是 inplace，必须被拒"
-    );
-    assert!(
-        message.contains("没有**同一条指令**同时读写它"),
-        "诊断应指名第 3 条（无同指令读写），实际={message:?}"
-    );
+fn inplace_reads_and_writes_can_use_separate_instructions() {
+    for body in [
+        "*acc -> x:int64\n5 -> *acc",
+        "if (*acc > 0) { 0 -> *acc }",
+        "while (*acc > 0) { *acc - 1 -> *acc }",
+    ] {
+        let source = format!("def update() -> (inplace *int64 #acc) {{\n{body}\n}}");
+        vet(&source).unwrap();
+        assert!(vet(&source.replace("inplace ", "")).unwrap_err().contains("inplace"));
+    }
 }
 
 #[test]
@@ -106,15 +99,14 @@ def bad(inplace *int64 #a) -> (*int64 #acc) {
 fn inplace_multiple_parameters_each_validated() {
     let src = "\
 def two(*int64 #d) -> (inplace *int64 #a, inplace *int64 #b) {
-\t*a + d -> *a
-\tb -> x:int64
+\t*a + *d -> *a
 \t5 -> *b
 }
 ";
     let message = diagnostic(src);
     assert!(
         !message.is_empty(),
-        "第二个 inplace 参数不满足第 3 条，必须报"
+        "第二个 inplace 参数未读"
     );
     assert!(
         message.contains("`b`"),

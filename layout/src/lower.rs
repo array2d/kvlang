@@ -4173,7 +4173,7 @@ pub fn check_parameter_unit(
 ) -> Vec<(Vec<Diagnostic>, ast::FuncSig)> {
     let resolved: Vec<Vec<InplaceCallee>> =
         facts.iter().map(|f| f.calls.iter().map(|(callee, _)| resolve(callee)).collect()).collect();
-    let judge = |fi: usize, name: &str, credited: &[Vec<bool>]| -> (bool, bool, bool) {
+    let judge = |fi: usize, name: &str, credited: &[Vec<bool>]| {
         let f = &facts[fi];
         let delegated = f.calls.iter().zip(&resolved[fi]).any(|((_, slots), callee)| {
             slots.iter().enumerate().any(|(j, slot)| {
@@ -4185,14 +4185,14 @@ pub fn check_parameter_unit(
                     }
             })
         });
-        (f.reads.contains(name) || delegated, f.writes.contains(name), f.same.contains(name) || delegated)
+        (f.reads.contains(name) || delegated, f.writes.contains(name))
     };
     let mut credited: Vec<Vec<bool>> = facts.iter().map(|f| vec![false; f.nwrites]).collect();
     loop {
         let mut changed = false;
         for (fi, f) in facts.iter().enumerate() {
             for (name, k) in &f.marks {
-                if !credited[fi][*k] && judge(fi, name, &credited) == (true, true, true) {
+                if !credited[fi][*k] && judge(fi, name, &credited) == (true, true) {
                     credited[fi][*k] = true;
                     changed = true;
                 }
@@ -4233,16 +4233,8 @@ pub fn check_parameter_unit(
                 if credited[fi][*k] {
                     continue;
                 }
-                let (read, written, _) = judge(fi, name, &credited);
-                let message = if !read {
-                    format!("inplace 写参 `{name}` 在函数体内从未被读；`inplace` 要求「同一指令内既读又写」")
-                } else if !written {
-                    format!("inplace 写参 `{name}` 在函数体内从未被写；`inplace` 要求「同一指令内既读又写」")
-                } else {
-                    format!(
-                        "inplace 写参 `{name}` 只是「先读后写」或「先写后读」，没有**同一条指令**同时读写它——那不是 inplace，请去掉修饰符"
-                    )
-                };
+                let action = if judge(fi, name, &credited).0 { "写" } else { "读" };
+                let message = format!("inplace 写参 `{name}` 在函数体内从未被{action}");
                 push_write_diag(&mut diags, message);
             }
             (diags, signature)
@@ -4262,7 +4254,6 @@ pub struct InplaceFacts {
     nwrites: usize,
     reads: HashSet<String>,
     writes: HashSet<String>,
-    same: HashSet<String>,
     calls: Vec<(String, Vec<String>)>,
 }
 
@@ -4292,7 +4283,6 @@ pub fn inplace_facts(fn_: &Func) -> InplaceFacts {
         nwrites: fn_.sig.returns.len(),
         reads: HashSet::new(),
         writes: HashSet::new(),
-        same: HashSet::new(),
         calls: Vec::new(),
     };
     let mut positions: HashMap<String, String> = HashMap::new();
@@ -4337,6 +4327,9 @@ fn inplace_slot_base(text: &str) -> String {
 }
 
 fn collect_operand_names(e: &Expr, out: &mut Vec<String>) {
+    if e.op == "isnullptr" {
+        return;
+    }
     if e.is_leaf() {
         if e.quote == 0 && !e.val.is_empty() {
             out.push(e.val.clone());
@@ -4385,7 +4378,6 @@ fn record_inst_inplace_usage(
         }
         if matches!(e.op.as_str(), "compactarray/set" | "string/set") {
             facts.reads.extend(writes.iter().cloned());
-            facts.same.extend(writes.iter().cloned());
         }
         if !e.is_leaf() {
             facts.calls.push((e.call_name(), writes.clone()));
@@ -4393,9 +4385,6 @@ fn record_inst_inplace_usage(
     }
     for r in reads.iter().filter(|r| !r.is_empty()) {
         facts.reads.insert(r.clone());
-        if writes.contains(r) {
-            facts.same.insert(r.clone());
-        }
     }
     for w in writes.iter().filter(|w| !w.is_empty()) {
         facts.writes.insert(w.clone());
@@ -4631,6 +4620,9 @@ impl<'a> ParameterPaths<'a> {
     fn read(&mut self, expression: &Expr, scope: PathScope, access: Access) -> Result<(), String> {
         use PathScope::*;
         let operation = expression.op.as_str();
+        if operation == "isnullptr" {
+            return Ok(());
+        }
         if expression.is_leaf() {
             if expression.quote != 0 {
                 return if scope != Value {
