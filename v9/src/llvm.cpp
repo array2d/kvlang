@@ -321,7 +321,7 @@ static bool branchesRecursively(const Function &function, uint32_t row) {
 }
 
 static LeafReturn planLeaf(const Function &function, const Diagnostics &diagnostics) {
-    if (!function.frameWords) return {};
+    if (!function.frameWords || !function.optional.empty()) return {};
     unsigned budget = diagnostics.recursiveBudget.value_or(8) / function.continuations.size();
     if (!budget) return {};
     auto straight = [&](uint32_t row, vector<uint32_t> &path) {
@@ -368,7 +368,7 @@ struct Continuations {
     Value *field(size_t index) const { return address(body->getArg(body->arg_size() - 1), index); }
     Value *load(Value *pointer) const { return builder.CreateLoad(builder.getInt64Ty(), pointer); }
     Value *frame(Value *depth) const {
-        auto first = field(RWKERNEL_ARGUMENTS + function.inputs.size());
+        auto first = field(RWKERNEL_ARGUMENTS + function.inputs.size() + function.optional.size());
         auto offset = builder.CreateMul(depth, builder.getInt64(function.frameWords));
         return builder.CreateGEP(builder.getInt64Ty(), first, offset);
     }
@@ -380,6 +380,15 @@ struct Continuations {
         for (size_t i = 0; i < function.inputs.size(); ++i) {
             auto value = builder.CreateSelect(fresh, body->getArg(1 + i), load(field(RWKERNEL_ARGUMENTS + i)));
             builder.CreateStore(value, slots.at(function.inputs[i].name));
+        }
+    }
+
+    void bindInputs(const Instruction &call, const vector<Value *> &arguments) const {
+        for (size_t i = 0; i < arguments.size(); ++i) {
+            const auto &name = function.inputs[i].name;
+            builder.CreateStore(arguments[i], slots.at(name));
+            if (function.optional.contains(name))
+                builder.CreateStore(builder.getInt64(call.reads[i].name == "_"), slots.at(name.substr(1)));
         }
     }
 
@@ -423,8 +432,7 @@ struct Continuations {
         for (auto &name : function.continuations.at(row))
             builder.CreateStore(load(slots.at(name)), address(record, index++));
         builder.CreateStore(next, field(RWKERNEL_DEPTH));
-        for (size_t i = 0; i < arguments.size(); ++i)
-            builder.CreateStore(arguments[i], slots.at(function.inputs[i].name));
+        bindInputs(function.rows.at(row), arguments);
         auto pause = block("suspend");
         builder.CreateCondBr(builder.CreateICmpNE(load(field(RWKERNEL_SUSPEND)), builder.getInt64(0)),
                              pause, blocks.at(function.entry));
@@ -518,6 +526,23 @@ static void lowerFunction(Module &module, const Function &function, bool region,
     if (function.frameWords && !calls.leaf.branch && diagnostics.missed)
         diagnostics.report("remark", "-Rpass-missed=fusion", instructionKey(function.name, function.entry),
                            "retain recursive calls: no safe terminal branch within the inline budget and branching policy");
+    bool recursive = function.frameWords || !function.tail.empty();
+    if (recursive) {
+        size_t position = RWKERNEL_ARGUMENTS + function.inputs.size();
+        for (const auto &name : function.optional) {
+            Value *initial = builder.CreateZExt(unbound.at(name), word);
+            Value *binding;
+            if (function.frameWords) {
+                binding = calls.field(position++);
+                auto fresh = builder.CreateICmpEQ(calls.load(calls.field(RWKERNEL_DEPTH)), builder.getInt64(0));
+                initial = builder.CreateSelect(fresh, initial, calls.load(binding));
+            } else {
+                binding = builder.CreateAlloca(word);
+            }
+            builder.CreateStore(initial, binding);
+            slots[name.substr(1)] = binding;
+        }
+    }
     if (function.frameWords)
         calls.enter();
     else
@@ -540,8 +565,12 @@ static void lowerFunction(Module &module, const Function &function, bool region,
         builder.CreateStore(builder.getInt8(0), written[output.name]);
     }
     builder.CreateBr(blocks.at(function.entry));
+    auto missingBinding = [&](const string &name) {
+        return recursive ? builder.CreateICmpNE(calls.load(slots.at(name.substr(1))), builder.getInt64(0))
+                         : unbound.at(name);
+    };
     auto requireBinding = [&](const string &name) {
-        if (!region && unbound.contains(name)) reject(builder, unbound.at(name), builder.getInt32(-ENOLINK));
+        if (!region && unbound.contains(name)) reject(builder, missingBinding(name), builder.getInt32(-ENOLINK));
     };
     auto load = [&](const Operand &value) -> Value * {
         if (value.name == "_") return builder.getInt64(0);
@@ -614,8 +643,7 @@ static void lowerFunction(Module &module, const Function &function, bool region,
         if (function.tail.contains(row)) {
             for (auto &name : function.conditionalLocals)
                 builder.CreateStore(builder.getInt8(RWKERNEL_UNINITIALIZED), written.at(name));
-            for (size_t i = 0; i < arguments.size(); ++i)
-                builder.CreateStore(arguments[i], slots.at(function.inputs[i].name));
+            calls.bindInputs(step, arguments);
             builder.CreateBr(blocks.at(function.entry));
             continue;
         }
@@ -689,7 +717,7 @@ static void lowerFunction(Module &module, const Function &function, bool region,
                 result = load(step.reads.front());
             } else if (checkBinding) {
                 auto name = "*" + step.reads.front().name;
-                result = unbound.contains(name) ? builder.CreateZExt(unbound.at(name), word) : builder.getInt64(0);
+                result = unbound.contains(name) ? builder.CreateZExt(missingBinding(name), word) : builder.getInt64(0);
             } else {
                 if (step.target == "_div" || step.target == "_mod")
                     failAtRow(builder.CreateICmpEQ(arguments[1], builder.getInt64(0)), builder.getInt32(-EDOM), row);

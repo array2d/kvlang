@@ -238,13 +238,6 @@ static int parameter_type(const Frame *frame, int column, Slice *type, uint8_t *
     return 0;
 }
 
-static int parameter(const Frame *frame, int column, uint8_t *type) {
-    Slice declared;
-    REQUIRE_SUCCESS(parameter_type(frame, column, &declared, NULL));
-    *type = scalar_type(declared);
-    return *type ? 0 : -ENOTSUP;
-}
-
 static int signature(const Frame *frame, uint16_t *reads, uint16_t *writes) {
     Slot anchor;
     REQUIRE_SUCCESS(instruction_slot(frame, 0, 0, &anchor));
@@ -758,9 +751,17 @@ static int rebind_inputs(const Frame *frame, TailInput *inputs, uint16_t reads) 
     bool occupied[reads + 1];
     memset(occupied, 0, sizeof occupied);
     for (int i = 0; i < reads; ++i) {
+        Slice declared;
+        uint8_t flags;
+        REQUIRE_SUCCESS(parameter_type(frame, -i - 1, &declared, &flags));
+        inputs[i].type = scalar_type(declared);
+        if (!inputs[i].type) return -ENOTSUP;
         Slot operand;
+        if (flags & 1) {
+            REQUIRE_SUCCESS(instruction_slot(frame, frame->position.row, -i - 1, &operand));
+            if (unbound_argument(operand)) continue;
+        }
         REQUIRE_SUCCESS(resolve_operand(frame, -i - 1, &operand, key));
-        REQUIRE_SUCCESS(parameter(frame, -i - 1, &inputs[i].type));
         if (scalar_type(operand.type) != inputs[i].type)
             return -EINVAL;
         inputs[i].path = strdup(key);
@@ -776,6 +777,12 @@ static int rebind_inputs(const Frame *frame, TailInput *inputs, uint16_t reads) 
     for (int i = 0; i < reads; ++i) {
         snprintf(key, sizeof key, "%s[0,-%d]", frame->directory, i + 1);
         TailInput input = inputs[i];
+        if (!input.path) {
+            char pointer[16];
+            snprintf(pointer, sizeof pointer, "*%s", scalar_names[input.type]);
+            REQUIRE_SUCCESS(store(frame->space, key, pointer, NULL, 0));
+            continue;
+        }
         if (!kvlangXvalueNewPtr(frame->space, key, (const uint8_t *)input.path, strlen(input.path), scalar_names[input.type]))
             return -ENOMEM;
     }
@@ -1172,7 +1179,7 @@ static int step(KVLangRuntime *runtime, Frame *frame, bool compiled, bool *enter
             if (length >= sizeof(int64_t) + name.length + 1 &&
                 !memcmp(sources + sizeof(int64_t), target, name.length + 1)) {
                 status = invoke(runtime, frame, key, reads, writes, NULL);
-                if (status == -EDOM || status == -EOVERFLOW) {
+                if (status == -EDOM || status == -EOVERFLOW || status == -ENOLINK) {
                     const uint8_t *signature;
                     if (kvspaceXvalueGetAttr(wire, total, 4, &signature, &length) || length < 5)
                         return -EBADMSG;

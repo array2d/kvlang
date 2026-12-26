@@ -643,6 +643,9 @@ jobs:
                   if (!strcmp(argv[2], "pause_fib")) {
                       assert(inputs[0] == 9 && inputs[1] == 7 && inputs[2] == 8);
                       inputs[2] = 0;
+                  } else if (!strcmp(argv[2], "pause_optional")) {
+                      assert(inputs[0] == 7 && inputs[2] == 1 && inputs[5] == 1);
+                      inputs[5] = 0;
                   } else {
                       assert(inputs[4] == 22 && inputs[10] == 0);
                       inputs[10] = 40;
@@ -661,6 +664,24 @@ jobs:
                       assert(tags[1] == (index < 5 ? RWKERNEL_INT64 : 0));
                       assert(value == (index < 5 ? 12 - index : 7));
                   }
+                  assert(unloadrwkernels(&runtime) == 0);
+                  kvspaceClose(runtime.kvspace);
+                  return 0;
+              }
+              if (argc == 3 && !strcmp(argv[2], "optional")) {
+                  uint64_t identifier, output;
+                  assert(createvthread(&runtime, "alternate", NULL, 0, 1, &identifier) == 0);
+                  int status;
+                  do status = stepvthread(&runtime, identifier); while (!status);
+                  assert(status == KVLANG_DONE);
+                  assert(readvthreadresults(&runtime, identifier, &output, 1) == 0 && output == 77);
+                  assert(destroyvthread(&runtime, identifier) == 0);
+                  uint64_t inputs[] = {8, 0};
+                  uint8_t types[] = {RWKERNEL_INT64, RWKERNEL_UNBOUND, 0};
+                  assert(launchrwkerneltyped(&runtime, "_sum_optional", inputs, 2, &output, 1, types) == 0);
+                  assert(output == 31 && types[2] == RWKERNEL_INT64);
+                  types[1] = RWKERNEL_INT64;
+                  assert(launchrwkerneltyped(&runtime, "_sum_optional", inputs, 2, &output, 1, types) == 0 && output == 28);
                   assert(unloadrwkernels(&runtime) == 0);
                   kvspaceClose(runtime.kvspace);
                   return 0;
@@ -953,6 +974,50 @@ jobs:
           test "$(bin/kvlang resume "$store" "$pending")" = 34
           pending=$("$RUNNER_TEMP/launchrwkernel" "$store" pause_nq)
           test "$(bin/kvlang resume "$store" "$pending")" = 44
+          bin/kvlanglayout /dev/stdin "$store" <<'SOURCE'
+          def sum_optional(*int64 #n, optional *int64 #delta) -> (*int64 #total) {
+              if (*n == 0) {
+                  isnullptr(delta) -> absent:bool
+                  if (absent) { 77 -> *total } else { *delta -> *total }
+                  return
+              }
+              *n - 1 -> next:int64
+              *n % 2 -> parity:int64
+              if (parity == 0) {
+                  sum_optional(next,_) -> child:int64
+              } else {
+                  sum_optional(next,*n) -> child:int64
+              }
+              isnullptr(delta) -> missing:bool
+              if (missing) { child + 3 -> *total } else { child + *delta -> *total }
+          }
+          def tail_optional(*int64 #n, optional *int64 #delta) -> (*int64 #total) {
+              if (*n == 0) {
+                  isnullptr(delta) -> absent:bool
+                  if (absent) { 77 -> *total } else { *delta -> *total }
+                  return
+              }
+              *n - 1 -> next:int64
+              isnullptr(delta) -> missing:bool
+              if (missing) {
+                  tail_optional(next,*n) -> *total
+              } else {
+                  tail_optional(next,_) -> *total
+              }
+          }
+          def pause_optional() -> () {
+              sum_optional(8,_) -> value:int64
+              _println(value)
+          }
+          def alternate() -> (*int64 #result) { tail_optional(400,_) -> *result }
+          SOURCE
+          test "$(bin/kvlang run "$store" /lib/pause_optional)" = 31
+          bin/v9 compile "$store" /lib/sum_optional | grep -Fx '/rwkernel/llvm/_sum_optional'
+          bin/v9 compile "$store" /lib/tail_optional | grep -Fx '/rwkernel/llvm/_tail_optional'
+          "$RUNNER_TEMP/launchrwkernel" "$store" optional
+          test "$(bin/kvlang run "$store" /lib/pause_optional)" = 31
+          pending=$("$RUNNER_TEMP/launchrwkernel" "$store" pause_optional)
+          test "$(bin/kvlang resume "$store" "$pending")" = 28
           source_store="shm://$RUNNER_TEMP/source"
           bin/kvlanglayout rwkernel "$source_store" clang "${kernels[@]}"
           for name in iops prime_sieve; do

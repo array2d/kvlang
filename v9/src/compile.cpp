@@ -411,7 +411,10 @@ static bool writesOnlyAtReturn(const Function &function) {
 static void classifyRecursion(Function &function) {
     for (auto &[row, step] : function.rows) {
         if (!step.function || step.target != function.name) continue;
-        if (!function.optional.empty()) throw Unsupported("optional recursion requires a KVSpace frame");
+        if (std::ranges::any_of(function.outputs, [&](const Operand &output) {
+                return function.optional.contains(output.name);
+            }))
+            throw Unsupported("recursive optional writes require separate return bindings");
         std::map<string, size_t> origin;
         for (size_t i = 0; i < step.writes.size(); ++i) origin[step.writes[i].name] = i;
         auto next = row + 1;
@@ -465,9 +468,15 @@ static void planContinuations(const Kernel &kernel, Function &function) {
                 for (size_t i = 0; i < step.writes.size(); ++i)
                     if (child->inplace.contains(child->outputs[i].name)) required.insert(step.writes[i].name);
             }
-            if (step.target != "_isnullptr")
-                for (auto &input : step.target == "_return" ? function.outputs : step.reads)
-                    if (!input.name.empty() && input.name != "_") required.insert(input.name);
+            for (const auto &input : step.target == "_return" ? function.outputs : step.reads) {
+                if (input.name.empty() || input.name == "_") continue;
+                if (step.target == "_isnullptr") {
+                    if (function.optional.contains("*" + input.name)) required.insert(input.name);
+                } else {
+                    required.insert(input.name);
+                    if (function.optional.contains(input.name)) required.insert(input.name.substr(1));
+                }
+            }
             if (live[row] != required) {
                 changed = true;
                 live[row] = std::move(required);
