@@ -380,6 +380,33 @@ fn delegated_subtree_writes_cannot_expand_the_callers_scope() {
 }
 
 #[test]
+fn nested_calls_keep_the_same_path_scope_across_files() {
+    let (_store, mut library) = fresh_kv("nested_scope");
+    let definition = "lib p {\ndef count(*[]char/utf8 #root/**) -> (*int64 #result) {\nkvspace/_listlen(*root) -> *result\n}\n}\n";
+    let caller = |argument: &str| format!("def visit(*[]char/utf8 #root/*) -> () {{\n_println({argument})\n}}\n");
+    let shallow = caller("p/count(*root)");
+    let recursive = shallow.replace("#root/*", "#root/**");
+    assert!(compile(&mut library, &recursive).unwrap_err().contains("未定义函数 p/count"));
+    assert!(library.get_one("/lib/visit/.src").is_empty());
+    compile(&mut library, definition).unwrap();
+    for target in ["*root", "\"/data/\""] {
+        let mut expression = format!("p/count({target})");
+        for _ in 0..4 {
+            let call = caller(&expression);
+            for source in [format!("{call}{definition}"), format!("{definition}{call}"), call] {
+                let error = compile(&mut library, &source).unwrap_err();
+                assert!(error.contains(if target == "*root" { "#root/**" } else { "路径字面量" }), "{error}");
+                assert!(library.get_one("/lib/visit/.src").is_empty());
+            }
+            expression = format!("1 + ({expression})");
+        }
+    }
+    compile(&mut library, &recursive).unwrap();
+    compile(&mut library, &format!("{recursive}{definition}")).unwrap();
+    compile(&mut library, &caller("\"/data/\"")).unwrap();
+}
+
+#[test]
 fn mixed_member_access_requires_the_full_path_scope() {
     let direct = "def lookup(*[]char/utf8 #root/*, *int64 #key) -> () {\n*key -> child:int64\n(*root)/{child} -> value:int64\n}\n";
     vet(direct).unwrap();

@@ -292,8 +292,7 @@ fn resolve_source_instruction_names(
             expression.op = symbol::rwkernel_instruction_unprefixed_name(name).unwrap();
         }
         ast::CallKind::Rwfunc => {
-            if !name.contains('/')
-                && external.store.is_some()
+            if external.store.is_some()
                 && !unit.funcs.contains_key(name)
                 && !matches!(external.get(name), Some(StoreCallee::Rwfunc(_)))
             {
@@ -2384,6 +2383,9 @@ fn resolve_label(labels: &HashMap<String, i32>, name: &str, opcode: &str) -> Res
 }
 
 fn undefined_call(op: &str) -> String {
+    if op.contains('/') {
+        return format!("未定义函数 {op}，请先登记被调函数");
+    }
     format!("未定义函数 {op}：未给出被调函数的完整路径（写 `包名/函数名`）")
 }
 

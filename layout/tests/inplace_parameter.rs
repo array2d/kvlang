@@ -316,7 +316,7 @@ fn crash_resume_callers_of_a_reading_callee() {
 fn crash_resume_plain_unresolved_and_inplace_read() {
     let src = concat!(
         "def plain(*int64 #a) -> (*int64 #r) {\n\tb:int64 = *a + 1\n\tb -> *r\n}\n",
-        "def unres() -> () {\n\t0 -> v:int64\n\text/f(1) -> v\n}\n",
+        "def unres() -> () {\n\t0 -> v:int64\n\text/_f(1) -> v\n}\n",
         "def bump() -> (inplace *int64 #acc) {\n\t*acc + 1 -> *acc\n}\n",
         "def user() -> () {\n\tv:int64 = 3\n\tbump() -> v\n\t_println(v)\n}\n",
     );
@@ -324,7 +324,7 @@ fn crash_resume_plain_unresolved_and_inplace_read() {
         verdicts(src, &["plain", "unres", "user"]),
         [
             "ALWAYS_RESUMABLE",
-            "NOT_RESUMABLE:1:callee:ext/f",
+            "NOT_RESUMABLE:1:unverified:ext/_f",
             "CONDITIONALLY_RESUMABLE:1<-0"
         ]
     );

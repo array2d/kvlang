@@ -65,7 +65,10 @@ fn instruction_and_function_names_have_distinct_prefixes() {
     assert_eq!(kv.langtype_of("/lib/open/.text/[1,0]"), "rwkernel");
     compile(&mut kv, "lib storage { def _read() -> () { c = r#\"#include <stdint.h>\nvoid rwkernel_read(void) {  }\"# } }\n").unwrap();
     assert_eq!(kv.langtype_of("/lib/storage/_read"), "def rwkernel");
-    compile(&mut kv, "def reader() -> () {\nstorage/read()\n}\n").unwrap();
+    let reader = "def reader() -> () {\nstorage/read()\n}\n";
+    assert!(compile(&mut kv, reader).unwrap_err().contains("未定义函数 storage/read"));
+    compile(&mut kv, "lib storage { def read() -> () {} }\n").unwrap();
+    compile(&mut kv, reader).unwrap();
     assert_eq!(kv.langtype_of("/lib/reader/.text/[1,0]"), "rwfunc");
     assert_eq!(sig(&kv.get_one("/lib/reader/.text/[1,0]")), "storage/read");
     compile(
