@@ -1963,62 +1963,14 @@ fn infer_op_type(
             }
         }
         let word = symbol::lookup(opcode).word.to_string();
-        if word == "sub" && reads.len() == 1 {
-            return "int64".to_string();
-        }
-        {
-            let mut ak: Vec<String> = Vec::new();
-            let mut al: Vec<Option<&str>> = Vec::new();
-            for r in reads {
-                let t = slot_type(r, tm);
-                let members = type_members(&t);
-                if members.is_empty() {
-                    return String::new();
-                }
-                if matches!(literal_text_kind(r), Some("int64")) {
-                    ak.push("int64".to_string());
-                    al.push(Some(r.as_str()));
-                } else {
-                    for m in &members {
-                        if !builtin::is_num_kind(m) {
-                            return String::new();
-                        }
-                        ak.push(m.to_string());
-                        al.push(None);
-                    }
-                }
-            }
-            if let Some(target) = adapt_int_uint(&ak, &al) {
-                let rk = builtin::op_kind(&word, &target);
-                return if rk.is_empty() { target } else { rk };
-            }
-        }
-        let mut combos: BTreeSet<String> = BTreeSet::new();
-        for r in reads {
-            let t = slot_type(r, tm);
-            let members = type_members(&t);
-            if members.is_empty() {
-                return String::new();
-            }
-            for m in &members {
-                if !builtin::is_num_kind(m) {
-                    return String::new();
-                }
-            }
-            if combos.is_empty() {
-                combos = members.into_iter().map(str::to_string).collect();
-            } else {
-                let mut next = BTreeSet::new();
-                for a in &combos {
-                    for b in &members {
-                        next.insert(builtin::wider_num_kind(a, b));
-                    }
-                }
-                combos = next;
-            }
-        }
-        if combos.is_empty() {
-            return String::new();
+        let mut operands = reads.iter().filter(|read| literal_text_kind(read).is_none());
+        let Some(first) = operands.next().or_else(|| reads.first()) else { return String::new() };
+        let mut combos: BTreeSet<String> = type_members(&slot_type(first, tm)).into_iter()
+            .filter(|kind| builtin::is_num_kind(kind)).map(str::to_owned).collect();
+        for read in operands {
+            let kind = slot_type(read, tm);
+            let members = type_members(&kind);
+            combos.retain(|candidate| members.contains(&candidate.as_str()));
         }
         let mut out = BTreeSet::new();
         for kind in &combos {
@@ -2499,8 +2451,10 @@ pub fn stable_kinds(
     }
     loop {
         let conflicts: Vec<_> = stable.iter()
-            .filter(|(name, kind)| sources[*name].iter()
-                .any(|e| exact_kind(e, declared, &stable).as_ref() != Some(kind)))
+            .filter(|(name, kind)| {
+                declared.get(*name).is_some_and(|types| !type_members(types).contains(&kind.as_str()))
+                    || sources[*name].iter().any(|e| exact_kind(e, declared, &stable).as_ref() != Some(kind))
+            })
             .map(|(name, _)| name.clone())
             .collect();
         if conflicts.is_empty() { return stable; }
@@ -2681,7 +2635,6 @@ fn specialize_inst(
     let diags_before = diags.len();
     validate_num_op(&word, &e.args, tm, diags);
     let mut kinds: Vec<String> = Vec::new();
-    let mut literals: Vec<Option<&str>> = Vec::new();
     let mut string_operands = 0usize;
     for arg in &e.args {
         let t = match exact_operand_kind(arg, declared, stable) {
@@ -2690,7 +2643,6 @@ fn specialize_inst(
                 if arg.is_leaf() && sets_all_string(type_sets, &arg.val) {
                     string_operands += 1;
                     kinds.push("char/utf32".to_string());
-                    literals.push(None);
                     continue;
                 }
                 return;
@@ -2701,7 +2653,6 @@ fn specialize_inst(
         } else if !builtin::is_num_kind(&t) {
             return;
         }
-        literals.push(untyped_int_literal(arg));
         kinds.push(t);
     }
     if kinds.is_empty() {
@@ -2724,9 +2675,12 @@ fn specialize_inst(
         return;
     }
     let is_cmp = matches!(word.as_str(), "eq" | "neq" | "lt" | "le" | "gt" | "ge");
-    let mut k = match promoted_numeric_kind(&kinds, !is_cmp, &literals) {
-        Some(k) => k,
-        None => return,
+    let mut k = match numeric_operand_kind(&e.args, &kinds) {
+        Ok(kind) => kind.to_owned(),
+        Err(reason) => {
+            write_diagnostic(diags, inst.pos, format!("TypeError: {word} {reason}"));
+            return;
+        }
     };
     if word == "sub" && e.args.len() == 1 {
         if builtin::is_unsigned_kind(&k) {
@@ -2767,128 +2721,18 @@ fn specialize_inst(
     inst.operand_kind = k;
 }
 
-fn untyped_int_literal(e: &Expr) -> Option<&str> {
-    if !e.is_leaf() || e.quote != 0 {
-        return None;
-    }
-    match e.lit {
-        LitKind::LitInt => Some(e.val.as_str()),
-        LitKind::LitNone if matches!(literal_text_kind(&e.val), Some("int64")) => {
-            Some(e.val.as_str())
+fn numeric_operand_kind<'a>(arguments: &[Expr], kinds: &'a [String]) -> Result<&'a str, String> {
+    let literal = |argument: &Expr| matches!(argument.lit, LitKind::LitInt | LitKind::LitFloat);
+    let target = &kinds[arguments.iter().position(|argument| !literal(argument)).unwrap_or(0)];
+    for (argument, kind) in arguments.iter().zip(kinds) {
+        if literal(argument) {
+            builtin::number_body(&argument.val, target)?;
+        } else if kind != target {
+            return Err(format!("expected {target}, got {kind}"));
         }
-        _ => None,
     }
+    Ok(target)
 }
-
-fn literal_fits(text: &str, kind: &str) -> bool {
-    let Ok(v) = text.parse::<i128>() else {
-        return false;
-    };
-    let (signed, width) = match kind {
-        "int8" => (true, 8),
-        "int16" => (true, 16),
-        "int32" => (true, 32),
-        "int64" => (true, 64),
-        "uint8" => (false, 8),
-        "uint16" => (false, 16),
-        "uint32" => (false, 32),
-        "uint64" => (false, 64),
-        _ => return false,
-    };
-    if signed {
-        let max = (1i128 << (width - 1)) - 1;
-        v >= -max - 1 && v <= max
-    } else {
-        v >= 0 && (v as u128) <= (1u128 << width) - 1
-    }
-}
-
-fn adapt_int_uint(kinds: &[String], literals: &[Option<&str>]) -> Option<String> {
-    let (mut det_int, mut det_uint) = (None::<String>, None::<String>);
-    let mut has_lit = false;
-    for (i, k) in kinds.iter().enumerate() {
-        if literals.get(i).is_some_and(|l| l.is_some()) {
-            has_lit = true;
-            continue;
-        }
-        if builtin::is_unsigned_kind(k) {
-            det_uint = Some(match det_uint {
-                Some(t) => builtin::wider_int_kind(&t, k),
-                None => k.clone(),
-            });
-        } else if builtin::is_int_kind(k) {
-            det_int = Some(match det_int {
-                Some(t) => builtin::wider_int_kind(&t, k),
-                None => k.clone(),
-            });
-        } else {
-            return None;
-        }
-    }
-    if !has_lit {
-        return None;
-    }
-    let target = match (det_int, det_uint) {
-        (Some(_), Some(_)) => return None,
-        (Some(t), None) | (None, Some(t)) => t,
-        (None, None) => return None,
-    };
-    for (i, lit) in literals.iter().enumerate() {
-        if let Some(text) = lit {
-            if !literal_fits(text, &target) {
-                return None;
-            }
-        }
-        if kinds.get(i).is_some_and(|k| builtin::is_float_kind(k)) {
-            return None;
-        }
-    }
-    Some(target)
-}
-
-fn promoted_numeric_kind(
-    kinds: &[String],
-    allow_mixed_classes: bool,
-    literals: &[Option<&str>],
-) -> Option<String> {
-    if kinds.is_empty() { return None; }
-    let (mut has_int, mut has_uint, mut has_float) = (false, false, false);
-    let mut has_float64 = false;
-    for k in kinds {
-        match k.as_str() {
-            "int8" | "int16" | "int32" | "int64" => has_int = true,
-            "uint8" | "uint16" | "uint32" | "uint64" => has_uint = true,
-            "float32" => has_float = true,
-            "float64" => {
-                has_float = true;
-                has_float64 = true;
-            }
-            _ => return None,
-        }
-    }
-    if has_int && has_uint {
-        if has_float {
-            return None;
-        }
-        return adapt_int_uint(kinds, literals);
-    }
-    let mixed_class = has_float && (has_int || has_uint);
-    if mixed_class {
-        if !allow_mixed_classes {
-            return None;
-        }
-        return Some(if has_float64 { "float64" } else { "float32" }.to_string());
-    }
-    if has_float {
-        return Some(if has_float64 { "float64" } else { "float32" }.to_string());
-    }
-    let mut k = kinds[0].clone();
-    for t in &kinds[1..] {
-        k = builtin::wider_num_kind(&k, t);
-    }
-    Some(k)
-}
-
 
 pub type StructTable = HashMap<String, ast::StructDecl>;
 
@@ -3430,9 +3274,11 @@ fn expr_result_type(
             };
         }
         let kinds: Vec<_> = e.args.iter().map(|argument| arg_type(argument, tm)).collect();
-        let literals: Vec<_> = e.args.iter().map(untyped_int_literal).collect();
-        return promoted_numeric_kind(&kinds, true, &literals)
-            .map(|kind| builtin::op_kind(sym.word, &kind)).unwrap_or_default();
+        if kinds.is_empty() || !kinds.iter().all(|kind| builtin::is_num_kind(kind)) {
+            return String::new();
+        }
+        return numeric_operand_kind(&e.args, &kinds)
+            .map(|kind| builtin::op_kind(sym.word, kind)).unwrap_or_default();
     }
     if sym.cmp {
         return "bool".to_string();

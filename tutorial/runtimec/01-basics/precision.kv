@@ -37,10 +37,10 @@
 def test() -> () {
 	a:int64 = 2 + 3
 	_println(a)
-	b:float64 = 2 + 3.5
+	b:float64 = 2.0 + 3.5
 	_println(b)
-	1.5 × 2 -> c:float64
-	1.5 × 2 -> c_m:float64
+	1.5 × 2.0 -> c:float64
+	1.5 × 2.0 -> c_m:float64
 	_println(c_m)
 	_println(c)
 
@@ -52,8 +52,8 @@ def test() -> () {
 	-9 ÷ 2 -> qz_m:int64
 	_println(qz_m)
 	_println(qz)
-	fq:float64 = 7.0 ÷ 2
-	fq_m:float64 = 7.0 ÷ 2
+	fq:float64 = 7.0 ÷ 2.0
+	fq_m:float64 = 7.0 ÷ 2.0
 	_println(fq_m)
 	_println(fq)
 	r:int64 = 7 % 3
@@ -72,7 +72,7 @@ def test() -> () {
 	0.1 + 0.2 -> sum:float64
 	_println(sum)
 
-	eq:bool = 3 == 3.0
+	eq:bool = float64(3) == 3.0
 	_println(eq)
 
 	big:int64 = 9223372036854775807

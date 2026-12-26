@@ -91,7 +91,7 @@ fn parameter_slots_remove_one_pointer_layer() {
 fn mixed_precision_params_keep_their_own_types() {
     let (_dir, mut kv) = compile(
         "mixed",
-        "lib p {\n\tdef f(*int64 #a, *float64 #b) -> (*float64 #r) {\n\t\t*a + *b -> *r\n\t}\n}\n",
+        "lib p {\n\tdef f(*int64 #a, *float64 #b) -> (*float64 #r) {\n\t\t_add(*a, *b) -> *r\n\t}\n}\n",
     );
     assert_eq!(read_slot_type(&mut kv, "/lib/p/f/.text/[1,-1]"), "int64");
     assert_eq!(read_slot_type(&mut kv, "/lib/p/f/.text/[1,-2]"), "float64");

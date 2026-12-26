@@ -126,77 +126,35 @@ fn uint8_literal_boundary_fits_and_overflows() {
         "255 应按 uint8 落槽"
     );
 
-    let (_store, mut kv) = fresh_kv("overflow");
-    compile(
-        &mut kv,
-        "def f() -> () {\n    u:uint8 = 200\n    u + 256 -> r:int64\n}\n",
-    )
-    .unwrap();
-    assert_eq!(kv.langtype_of("/lib/f/.text/[2,-2]"), "int64");
+    let error = compile(&mut kv, "def f() -> () {\n    u:uint8 = 200\n    u + 256 -> r:int64\n}\n").unwrap_err();
+    assert!(error.contains("out of range for uint8"), "{error}");
 }
 
 #[test]
-fn float_still_wins_over_literal_adaptation() {
-    let (_store, mut kv) = fresh_kv("float");
-    compile(
-        &mut kv,
-        "def f() -> () {\n    u:uint64 = 5\n    u + 1.0 -> r:float64\n}\n",
-    )
-    .unwrap();
-    assert!(
-        literal_kinds(&mut kv, "f").contains(&"float64".to_string()),
-        "浮点在场应提升为 float64"
-    );
+fn operators_reject_implicit_numeric_conversions() {
+    let (_store, mut kv) = fresh_kv("strict");
+    for (expression, reason) in [
+        ("a + b", "expected uint64, got uint8"),
+        ("a == -1", "out of range for uint64"),
+        ("a + i", "expected uint64, got int64"),
+        ("i + x", "expected int64, got float64"),
+        ("x + 1", "cannot assign int64 to float64"),
+        ("1 + 2.0", "cannot assign float64 to int64"),
+        ("1.5 × i", "cannot assign float64 to int64"),
+        ("a + 1.0", "cannot assign float64 to uint64"),
+    ] {
+        let output = if expression.contains("==") { "bool" } else { "float64" };
+        let source = format!("def f(*int64 #n) -> () {{\na:uint64 = 5\nb:uint8 = 1\ni:int64 = *n\nx:float64 = 2.5\n{expression} -> r:{output}\n}}");
+        let error = compile(&mut kv, &source).unwrap_err();
+        assert!(error.contains("6:") && error.contains(reason), "{expression}: {error}");
+    }
 }
 
 #[test]
-fn two_unsigned_widths_still_widen() {
-    let (_store, mut kv) = fresh_kv("widen");
-    compile(
-        &mut kv,
-        "def f() -> () {\n    a:uint64 = 5\n    b:uint8 = 1\n    a + b -> r:uint64\n}\n",
-    )
-    .unwrap();
-    let os = ops(&mut kv, "f");
-    assert!(os.iter().any(|o| o == "_add"), "应发语义算子 add：{os:?}");
-}
-
-#[test]
-fn confirmed_mixed_signs_stay_untyped() {
-    let (_store, mut kv) = fresh_kv("mixed");
-    compile(
-        &mut kv,
-        "def f() -> () {\n    a:uint64 = 5\n    b:int64 = 1\n    a + b -> r:int64\n}\n",
-    )
-    .unwrap();
-    let os = ops(&mut kv, "f");
-    assert!(
-        os.iter().any(|o| o == "_add" || o == "+"),
-        "应发通用算子（add/+）：{os:?}"
-    );
-    assert!(
-        !os.iter().any(|o| o.contains('/')),
-        "不得发 typed opcode：{os:?}"
-    );
-    assert_eq!(write_kind(&mut kv, "/lib/f/.text/[3,-1]"), "uint64");
-    assert_eq!(write_kind(&mut kv, "/lib/f/.text/[3,-2]"), "int64");
-}
-
-#[test]
-fn comparison_with_literal_adapts_but_negative_does_not() {
-    let (_store, mut kv) = fresh_kv("cmp");
-    compile(
-        &mut kv,
-        "def f() -> () {\n    u:uint64 = 5\n    u == 1 -> r:bool\n}\n",
-    )
-    .unwrap();
-    assert_eq!(kv.langtype_of("/lib/f/.text/[2,-2]"), "uint64");
-
-    let (_store, mut kv) = fresh_kv("cmpneg");
-    compile(
-        &mut kv,
-        "def f() -> () {\n    u:uint64 = 5\n    u == -1 -> r:bool\n}\n",
-    )
-    .unwrap();
-    assert_eq!(kv.langtype_of("/lib/f/.text/[2,-2]"), "int64");
+fn operators_encode_literals_at_the_concrete_operand_width() {
+    let (_store, mut kv) = fresh_kv("operands");
+    compile(&mut kv, "def f() -> () {\nu:uint64 = 5\nu == 1 -> r:bool\nx:float32 = 1.0\n2.0 + x -> y:float32\ni:int8 = 5\ni + 1 -> j:int8\n}").unwrap();
+    for (slot, kind) in [("2,-2", "uint64"), ("4,-1", "float32"), ("6,-2", "int8")] {
+        assert_eq!(kv.langtype_of(&format!("/lib/f/.text/[{slot}]")), kind);
+    }
 }
