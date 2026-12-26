@@ -562,7 +562,8 @@ static void lowerFunction(Module &module, const Function &function, bool region,
                 auto state = builder.CreateLoad(builder.getInt8Ty(), tag);
                 unbound[output.name] = builder.CreateICmpEQ(state, builder.getInt8(RWKERNEL_UNBOUND));
             }
-            if ((function.optional.contains(output.name) && !function.inplace.contains(output.name)) ||
+            if (((function.optional.contains(output.name) || loopInput(output.type) == RWKERNEL_READ_ARRAY) &&
+                 !function.inplace.contains(output.name)) ||
                 function.unprovenWrites.contains(output.name)) {
                 pending[output.name] = builder.CreateAlloca(builder.getInt1Ty());
                 builder.CreateStore(builder.getTrue(), pending.at(output.name));
@@ -699,8 +700,8 @@ static void lowerFunction(Module &module, const Function &function, bool region,
                     builder.CreateRet(builder.CreateCall(check));
                     builder.SetInsertPoint(success);
                 } else {
-                    reject(builder, builder.CreateAnd(missing, builder.CreateNot(missingBinding(name))),
-                           builder.getInt32(-ENODATA), location(-int32_t(i + 1)));
+                    auto required = unbound.contains(name) ? builder.CreateNot(missingBinding(name)) : builder.getTrue();
+                    reject(builder, builder.CreateAnd(missing, required), builder.getInt32(-ENODATA), location(-int32_t(i + 1)));
                 }
                 if (function.frameWords) builder.CreateStore(builder.getTrue(), pending.at(name));
             }

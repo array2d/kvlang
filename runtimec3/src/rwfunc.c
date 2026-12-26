@@ -471,6 +471,37 @@ static int bind_integer_map(void *space, const kvspace_anchor_t *anchor, Slice p
     return 0;
 }
 
+static int prepare_output(const Frame *frame, Slice path, Slice declared, const char *type, Slot *output) {
+    bool structure = !strncmp(type, "/lib/", 5);
+    if (!structure && (type[0] != '[' || type[1] == ']')) return output ? -EINVAL : 0;
+    Slot target;
+    int status = lookup_key(frame->space, NULL, path.data, path.length, KVSPACE_KEY_BINARY, &target);
+    if (!status) {
+        if (!same_bytes(target.type, declared)) return -EINVAL;
+        if (output) *output = target;
+        return 0;
+    }
+    if (status != -ENOENT) return status;
+    if (structure) {
+        Slot prototype;
+        REQUIRE_SUCCESS(lookup_at(frame->space, &frame->library, type + 5, &prototype));
+        if (!slot_is(prototype.type, "def struct")) return -EINVAL;
+        if (!kvlangXvalueNewKey(frame->space, path.data, path.length, NULL, KVSPACE_KEY_BINARY, NULL, 0, type))
+            return -ENOMEM;
+    } else {
+        REQUIRE_SUCCESS(compact_create(frame->space, path, NULL, type));
+    }
+    return output ? lookup_key(frame->space, NULL, path.data, path.length, KVSPACE_KEY_BINARY, output) : 0;
+}
+
+static int compiled_parameter(const Frame *frame, const char *target, int column, Slice *declared) {
+    char key[KEY_CAPACITY + 32];
+    snprintf(key, sizeof key, "%s/.param/[0,%d]", target, column);
+    Slot parameter;
+    REQUIRE_SUCCESS(lookup_at(frame->space, &frame->library, key, &parameter));
+    return parameter_declaration(parameter, declared, NULL);
+}
+
 static int bind_array(Slot operand, uint64_t *value) {
     size_t bytes, offset;
     const char *element;
@@ -508,12 +539,8 @@ static int read_operand(const Frame *frame, int column, uint8_t *type, uint64_t 
         return 0;
     }
     if (compiled && !*type && *operand.type.data == '[') {
-        char key[KEY_CAPACITY + 32];
-        snprintf(key, sizeof key, "%s/.param/[0,%d]", compiled, column);
-        Slot parameter;
-        REQUIRE_SUCCESS(lookup_at(frame->space, &frame->library, key, &parameter));
         Slice declared;
-        REQUIRE_SUCCESS(parameter_declaration(parameter, &declared, NULL));
+        REQUIRE_SUCCESS(compiled_parameter(frame, compiled, column, &declared));
         if (!same_bytes(declared, operand.type)) return -EINVAL;
         *type = RWKERNEL_READ_ARRAY;
         return bind_array(operand, value);
@@ -525,8 +552,27 @@ static int read_operand(const Frame *frame, int column, uint8_t *type, uint64_t 
     return scalar(operand, type, value);
 }
 
+typedef struct {
+    const Frame *frame;
+    const char *target;
+} Invocation;
+
 static int bind_output(const void *context, int column, uint8_t signature, uint8_t *tag, uint64_t *value) {
-    const Frame *frame = context;
+    const Invocation *call = context;
+    const Frame *frame = call->frame;
+    if (signature == RWKERNEL_WRITE_ARRAY || signature == RWKERNEL_INPLACE_ARRAY) {
+        char key[KEY_CAPACITY], type[KEY_CAPACITY];
+        Binding binding;
+        Slice actual, declared;
+        REQUIRE_SUCCESS(compiled_parameter(frame, call->target, column, &declared));
+        REQUIRE_SUCCESS(destination(frame, column, key, &actual, &binding));
+        if (actual.length && !same_bytes(declared, actual)) return -EINVAL;
+        REQUIRE_SUCCESS(type_text(declared, type));
+        REQUIRE_SUCCESS(encode_key(&binding, key, NULL));
+        Slot array;
+        REQUIRE_SUCCESS(prepare_output(frame, binding.path, declared, type, &array));
+        return bind_array(array, value);
+    }
     if (signature & RWKERNEL_OPTIONAL_SCALAR) {
         Slot argument;
         REQUIRE_SUCCESS(instruction_slot(frame, frame->position.row, column, &argument));
@@ -670,23 +716,7 @@ static int bind_parameter(const Frame *frame, const Frame *caller, int column, c
         return -EINVAL;
     REQUIRE_SUCCESS(encode_key(&binding, source, NULL));
     Slice path = binding.path;
-    bool structure = !strncmp(type, "/lib/", 5);
-    if (column > 0 && (structure || (type[0] == '[' && type[1] != ']'))) {
-        Slot target;
-        int status = lookup_key(frame->space, NULL, path.data, path.length, KVSPACE_KEY_BINARY, &target);
-        if (status != -ENOENT) {
-            if (status) return status;
-            if (!same_bytes(target.type, declared)) return -EINVAL;
-        } else if (structure) {
-            Slot prototype;
-            REQUIRE_SUCCESS(lookup_at(frame->space, &frame->library, type + 5, &prototype));
-            if (!slot_is(prototype.type, "def struct")) return -EINVAL;
-            if (!kvlangXvalueNewKey(frame->space, path.data, path.length, NULL, KVSPACE_KEY_BINARY, NULL, 0, type))
-                return -ENOMEM;
-        } else {
-            REQUIRE_SUCCESS(compact_create(frame->space, path, NULL, type));
-        }
-    }
+    if (column > 0) REQUIRE_SUCCESS(prepare_output(frame, path, declared, type, NULL));
     return store(frame->space, key, pointer, path.data, path.length);
 }
 
@@ -1110,12 +1140,13 @@ static int execute(KVLangRuntime *runtime, Frame *frame, const char *target,
             REQUIRE_SUCCESS(read_operand(frame, -i - 1, &types[i], &arguments[i], &mappings[i], compiled));
     }
     memset(types + reads, 0, writes);
-    KVLangBindings bindings = {frame, bind_output, &frame->stack, frame->position.stack, frame->position.row, frame->suspend,
+    Invocation call = {frame, target};
+    KVLangBindings bindings = {&call, bind_output, &frame->stack, frame->position.stack, frame->position.row, frame->suspend,
                                implementation ? implementation->body.data : NULL, 0, &frame->failure};
     int status = launchrwkernelbound(runtime, target, arguments, reads, results, writes, types, &bindings);
     if (!implementation && status == -ENOENT && !frame->failure.function) return -ENOEXEC;
     for (int i = 0; i < writes; ++i)
-        if (types[reads + i] && types[reads + i] < RWKERNEL_UNINITIALIZED)
+        if (types[reads + i] && types[reads + i] != RWKERNEL_WRITE_ARRAY && types[reads + i] < RWKERNEL_UNINITIALIZED)
             REQUIRE_SUCCESS(write_operand(frame, i + 1, types[reads + i], results[i]));
     if (status)
         return status;

@@ -432,6 +432,7 @@ jobs:
                   {"late_member", {0}, 0, 0, -ENOENT, 37, 39, "/lib/late_member/.text/[22,0]"},
                   {"late_character", {0}, 0, 0, -ERANGE, 127793, 3, "/lib/late_character/.text/[8,0]"},
                   {"late_array", {0}, 0, 0, -EDOM, 2, 36, "/lib/late_array/.text/[12,0]"},
+                  {"overflow_pair", {0}, 0, 0, -ERANGE, 11, 102, "/lib/write_pair/.text/[3,0]"},
               };
               for (unsigned index = 0; index < sizeof cases / sizeof *cases; ++index) {
                   const struct WriteCase *item = &cases[index];
@@ -457,6 +458,8 @@ jobs:
                   assert(kvspaceAnchorOf(runtime->kvspace, path, strlen(path), NULL, KVSPACE_TEXT_STRICT, &frame) == 0);
                   check_value(runtime->kvspace, &frame, "one", "int64", &item->one, 8);
                   check_value(runtime->kvspace, &frame, "two", "int64", &item->two, 8);
+                  if (!strcmp(item->function, "overflow_pair"))
+                      check_value(runtime->kvspace, &frame, "data", "[3]int64", (int64_t[]){10, 0, 0}, 24);
                   if (!strcmp(item->function, "late_array")) {
                       check_value(runtime->kvspace, &frame, "left", "[4]int64", (int64_t[]){4, 5, 6, 0}, 32);
                       check_value(runtime->kvspace, &frame, "right", "[4]int64", (int64_t[]){12, 24, 0, 0}, 32);
@@ -1086,14 +1089,14 @@ jobs:
           for name in iops prime_sieve; do
             sed 's/__SCALE__/100/g' "$cases/$name/$name.kv" | bin/kvlanglayout /dev/stdin "$source_store"
           done
-          bin/v9 check "$source_store" /lib/prime_sieve | grep -F 'region entry=4 exit=9'
+          bin/v9 check "$source_store" /lib/prime_sieve --loop=4 | grep -F 'region entry=4 exit=9'
           echo 'def renamed(*int64 #delta) -> (*int64 #total) { *delta -> *total }' | bin/kvlanglayout /dev/stdin "$source_store"
           bin/v9 compile "$source_store" /lib/renamed --no-publish
           "$RUNNER_TEMP/launchrwkernel" "$source_store" source
           bin/v9 compile "$source_store" /lib/iops
           if reason=$(bin/v9 compile "$source_store" /lib/renamed 2>&1); then exit 1; fi
           grep -F '/lib/renamed/.param/[0,-1]: error: parameter differs from source [layout-mismatch]' <<<"$reason"
-          if reason=$(bin/v9 compile "$source_store" /lib/prime_sieve 2>&1); then exit 1; fi
+          if reason=$(bin/v9 compile "$source_store" /lib/prime_sieve --loop=4 2>&1); then exit 1; fi
           grep -F 'layout-mismatch' <<<"$reason"
           if reason=$(bin/v9 check "$source_store" /lib/test 2>&1); then exit 1; fi
           grep -F 'no rwfunc source declaration' <<<"$reason"
@@ -1184,6 +1187,26 @@ jobs:
               20 -> two:int64
               recursive_division(9) -> one
           }
+          def write_pair(*int64 #index) -> (*[3]int64 #array, *int64 #first, *int64 #second) {
+              10 -> (*array)[0]
+              11 -> *first
+              20 -> (*array)[*index]
+              21 -> *second
+          }
+          def increment_pair() -> (inplace *[3]int64 #array) {
+              (*array)[0] + 1 -> item:int64
+              item -> (*array)[2]
+          }
+          def check_pair() -> () {
+              write_pair(1) -> data:[3]int64, first:int64, second:int64
+              increment_pair() -> data
+              _println(data[0],data[1],data[2],first,second)
+          }
+          def overflow_pair() -> () {
+              101 -> one:int64
+              102 -> two:int64
+              write_pair(3) -> data:[3]int64, one, two
+          }
           def late_array() -> () {
               left:[4]int64 = []
               right:[4]int64 = []
@@ -1250,11 +1273,13 @@ jobs:
           bin/v9 compile "$source_store" /lib/optional_value
           "$RUNNER_TEMP/launchrwkernel" "$source_store" partial
           bin/v9 check "$source_store" /lib/fails 2>&1 | grep -F 'forwarding temporary outputs'
-          for name in divide_pair reorder fails late_failure recursive_division late_member late_character late_array; do
+          test "$(bin/kvlang run "$source_store" /lib/check_pair)" = "10 20 11 11 21"
+          for name in divide_pair reorder fails late_failure recursive_division late_member late_character late_array write_pair increment_pair; do
             bin/v9 compile "$source_store" "/lib/$name"
             "$RUNNER_TEMP/launchrwkernel" "$source_store" partial
           done
           test "$(bin/kvlang run "$source_store" /lib/test)" = 7
+          test "$(bin/kvlang run "$source_store" /lib/check_pair)" = "10 20 11 11 21"
           for name in increment relay; do
             bin/v9 compile "$source_store" "/lib/$name"
             test "$(bin/kvlang run "$source_store" /lib/test)" = 7
@@ -1262,18 +1287,21 @@ jobs:
           loops="shm://$RUNNER_TEMP/loops"
           bin/kvlanglayout rwkernel "$loops" clang "${kernels[@]}"
           sed 's/__SCALE__/100/g' "$cases"/prime_sieve/prime_sieve.kv | bin/kvlanglayout /dev/stdin "$loops"
-          plan=$(bin/v9 compile "$loops" /lib/prime_sieve --no-publish)
+          plan=$(bin/v9 compile "$loops" /lib/prime_sieve --loop=4 --no-publish)
           grep -F 'region entry=4 exit=9' <<<"$plan"
           grep -F 'reads=1, writes=3' <<<"$plan"
           bin/v9 emit "$loops" /lib/prime_sieve llvm | grep -F 'ret i32 '
           "$RUNNER_TEMP/launchrwkernel" "$loops" unpublished
-          bin/v9 compile "$loops" /lib/prime_sieve | grep -E '^/rwkernel/llvm/_prime_sieve\.region\.[0-9]+$'
+          bin/v9 compile "$loops" /lib/prime_sieve --loop=4 | grep -Fx '/rwkernel/llvm/_prime_sieve.region.4'
+          partial=$(bin/kvlang run "$loops" /lib/test | grep -v '__bench_')
+          bin/v9 compile "$loops" /lib/prime_sieve | grep -Fx '/rwkernel/llvm/_prime_sieve'
           pending=$("$RUNNER_TEMP/launchrwkernel" "$loops" host)
           output=$(bin/kvlang resume "$loops" "$pending")
+          test "$(grep -v '__bench_' <<<"$output")" = "$partial"
           grep -Fx 'total primes up to 100 = 25' <<<"$output"
           test "$(awk '/^  prime:/ {print $2}' <<<"$output" | paste -sd ' ' -)" = '2 3 5 7 11 13 17 19 23 29 31 37 41 43 47 53 59 61 67 71 73 79 83 89 97'
           sed 's/__SCALE__/1/g' "$cases"/prime_sieve/prime_sieve.kv | bin/kvlanglayout /dev/stdin "$loops"
-          bin/v9 compile "$loops" /lib/prime_sieve | grep -Fx '/rwkernel/llvm/_prime_sieve.region.4'
+          bin/v9 compile "$loops" /lib/prime_sieve | grep -Fx '/rwkernel/llvm/_prime_sieve'
           if empty=$(bin/kvlang run "$loops" /lib/test 2>&1); then exit 1; fi
           grep -F '/lib/prime_sieve/.param/[0,1]' <<<"$empty"
           grep -F '[missing-write]' <<<"$empty"

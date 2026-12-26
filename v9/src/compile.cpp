@@ -159,7 +159,8 @@ static void arrayAccess(const Library &library, Kernel &kernel, Instruction &ste
     auto output = library.parameter(base + "/.param/[0,1]");
     if (write) {
         auto &outputs = kernel.functions.front().outputs;
-        require(std::ranges::find(outputs, array) != outputs.end(), "unbound array destination");
+        auto destination = std::ranges::find(outputs, array.name, &Operand::name);
+        require(destination != outputs.end() && destination->type == array.type, "unbound array destination");
         require(signature == string("\1\0\1\0\1", 5) && accepts(input, element) &&
                     accepts(output, "[+]" + element),
                 "invalid array write signature");
@@ -284,7 +285,7 @@ static void operation(const Library &library, Kernel &kernel, Instruction &step)
         typed(step.writes.front(), "bool");
         return;
     }
-    if (name == "compactarray/_at" || (kernel.exit && name == "compactarray/_set"))
+    if (name == "compactarray/_at" || name == "compactarray/_set")
         return arrayAccess(library, kernel, step);
     auto base = "/lib/" + name;
     bool registered = library.find(base);
@@ -498,22 +499,25 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
     kernel.sources.emplace_back(function.name, function.ctime);
     bool region = kernel.exit && &function == &kernel.functions.front();
     std::map<string, string> types;
+    auto requireView = [&](const Operand &parameter) {
+        require(!function.optional.contains(parameter.name), "optional view requires runtime binding");
+        require(std::ranges::none_of(function.rows, [&](const auto &row) {
+            return row.second.function && row.second.target == function.name;
+        }), "cannot suspend a transient view across recursive calls");
+    };
     for (auto &input : function.inputs) {
-        if (readView(input.type)) {
-            require(!function.optional.contains(input.name), "optional view requires runtime binding");
-            require(std::ranges::none_of(function.rows, [&](const auto &row) {
-                return row.second.function && row.second.target == function.name;
-            }), "cannot suspend a transient view across recursive calls");
-        } else
-            typed(input, input.type);
+        if (readView(input.type)) requireView(input);
+        else typed(input, input.type);
         types[input.name] = input.type;
     }
     for (auto &output : function.outputs) {
-        if (!region && loopInput(output.type) == RWKERNEL_READ_ARRAY)
-            throw Unsupported("whole-function fusion cannot return " + output.type +
-                                  ". Checking loop regions",
-                              "/lib/" + function.name + "/.param/" + output.name.substr(1));
-        if ((region && (loopInput(output.type) == RWKERNEL_READ_ARRAY || rwkernel_map_binding(loopInput(output.type)))) ||
+        if (loopInput(output.type) == RWKERNEL_READ_ARRAY) {
+            require(&function == &kernel.functions.front(), "nested array output requires a separate call");
+            requireView(output);
+            if (region || function.inplace.contains(output.name)) types[output.name] = output.type;
+            continue;
+        }
+        if ((region && rwkernel_map_binding(loopInput(output.type))) ||
             (function.recovery.contains(output.name) && output.type == "char/utf32"))
             types[output.name] = output.type;
         else {
@@ -529,7 +533,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
             }
             bool member = step.target == "kvlang/_resolvekey";
             if (!step.function && !member && !primitive(step.target) && !numericConversion(step.target) &&
-                step.target != "compactarray/_at" && !(region && step.target == "compactarray/_set"))
+                step.target != "compactarray/_at" && step.target != "compactarray/_set")
                 requireCompute(library, step.target);
             for (size_t index = 0; index < step.reads.size(); ++index) {
                 auto &input = step.reads[index];

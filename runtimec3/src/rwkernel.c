@@ -532,23 +532,6 @@ static int launch(KVLangRuntime *runtime, const char *name,
                    memchr(kernel->signature, RWKERNEL_POSITION_MAP, read_count)))
         return release(runtime, -EINVAL);
     bool report = kernel->flags & RWKERNEL_REPORT_WRITES;
-    for (int index = 0; index < write_count; ++index) {
-        uint8_t output = kernel->signature[read_count + index];
-        if (output == RWKERNEL_INPLACE_ARRAY || output == RWKERNEL_WRITE_ARRAY || rwkernel_map_binding(output)) {
-            if (!types || types[read_count + index] != output || !writes[index] ||
-                !bindings || bindings->bind || !bindings->frame)
-                return release(runtime, -EINVAL);
-            continue;
-        }
-        if (!report || !types || (bindings && !bindings->bind)) continue;
-        uint8_t *tag = types + read_count + index;
-        if (!bindings && (output & RWKERNEL_OPTIONAL_SCALAR) && *tag == RWKERNEL_UNBOUND) continue;
-        *tag = 0;
-        if (bindings && bindings->bind && (output & (RWKERNEL_INPLACE_SCALAR | RWKERNEL_OPTIONAL_SCALAR))) {
-            status = bindings->bind(bindings->frame, index + 1, output, tag, writes + index);
-            if (status) return release(runtime, status);
-        }
-    }
     if (types) {
         for (int index = 0; index < read_count; ++index) {
             uint8_t allowed = kernel->signature[index];
@@ -564,6 +547,29 @@ static int launch(KVLangRuntime *runtime, const char *name,
             }
             if (!accepts(allowed, types[index], reads[index]))
                 return release(runtime, -EINVAL);
+        }
+    }
+    for (int index = 0; index < write_count; ++index) {
+        uint8_t output = kernel->signature[read_count + index];
+        if (output == RWKERNEL_INPLACE_ARRAY || output == RWKERNEL_WRITE_ARRAY || rwkernel_map_binding(output)) {
+            if (!types || !bindings || !bindings->frame) return release(runtime, -EINVAL);
+            uint8_t *tag = types + read_count + index;
+            if (bindings->bind) {
+                if (rwkernel_map_binding(output)) return release(runtime, -EINVAL);
+                status = bindings->bind(bindings->frame, index + 1, output, tag, writes + index);
+                if (status) return release(runtime, status);
+            } else if (*tag != output || !writes[index]) {
+                return release(runtime, -EINVAL);
+            }
+            continue;
+        }
+        if (!report || !types || (bindings && !bindings->bind)) continue;
+        uint8_t *tag = types + read_count + index;
+        if (!bindings && (output & RWKERNEL_OPTIONAL_SCALAR) && *tag == RWKERNEL_UNBOUND) continue;
+        *tag = 0;
+        if (bindings && bindings->bind && (output & (RWKERNEL_INPLACE_SCALAR | RWKERNEL_OPTIONAL_SCALAR))) {
+            status = bindings->bind(bindings->frame, index + 1, output, tag, writes + index);
+            if (status) return release(runtime, status);
         }
     }
     if (kernel->dispatch) {
