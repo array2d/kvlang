@@ -16,6 +16,7 @@ enum { KEY_CAPACITY = 4096, FRAME_STATE = 3, ERROR_LOCATION = 3, INDIRECT_BINDIN
 
 typedef KVLangSlice Slice;
 typedef KVLangSlot Slot;
+typedef KVLangBinding Binding;
 
 typedef struct {
     const char *name;
@@ -303,11 +304,6 @@ static int satisfy_member(const Frame *frame, Slice path) {
     return 0;
 }
 
-typedef struct {
-    Slice path;
-    uint8_t encoded[KEY_CAPACITY];
-} Binding;
-
 static int encode_key(Binding *binding, const char *key, const kvspace_anchor_t *anchor) {
     if (binding->path.data) return 0;
     uint64_t length;
@@ -426,9 +422,7 @@ static int resolve_operand(const Frame *frame, int column, Slot *operand, char *
     }
     char local[KEY_CAPACITY];
     Binding temporary;
-    REQUIRE_SUCCESS(resolve_reference(frame, operand, key ? key : local, binding ? binding : &temporary));
-    if (key && !binding && temporary.path.data) return pointer_path(temporary.path, key);
-    return 0;
+    return resolve_reference(frame, operand, key ? key : local, binding ? binding : &temporary);
 }
 
 typedef struct IntegerMapBinding {
@@ -1404,11 +1398,14 @@ int runvthreaduntilbackedge(KVLangRuntime *runtime, uint64_t identifier, KVLangB
     return advance(runtime, identifier, true, false, backedge);
 }
 
-int bindhostoperand(KVLangRuntime *runtime, uint64_t identifier, int column, KVLangSlot *operand, char key[4096]) {
+int bindhostoperand(KVLangRuntime *runtime, uint64_t identifier, int column, KVLangSlot *operand, Binding *binding) {
     Frame frame;
     REQUIRE_SUCCESS(current_frame(runtime, identifier, "host", &frame));
     if (!column)
         return instruction_slot(&frame, frame.position.row, 0, operand);
+    if (!binding) return -EINVAL;
+    binding->path = (Slice){0};
+    char key[KEY_CAPACITY];
     Slot argument;
     REQUIRE_SUCCESS(instruction_slot(&frame, frame.position.row, column, &argument));
     if (unbound_argument(argument)) {
@@ -1422,15 +1419,14 @@ int bindhostoperand(KVLangRuntime *runtime, uint64_t identifier, int column, KVL
         REQUIRE_SUCCESS(lookup_at(frame.space, &frame.library, key, &parameter));
         if (!slot_is(parameter.type, "def langtype") || !parameter.body.length || !(parameter.body.data[0] & 1))
             return -EINVAL;
-        key[0] = 0;
         *operand = (Slot){0};
         return 0;
     }
     if (column < 0)
-        return resolve_operand(&frame, column, operand, key, NULL);
-    Binding binding;
-    REQUIRE_SUCCESS(operand_key(&frame, column, argument, key, &operand->type, &binding));
-    return binding.path.data ? pointer_path(binding.path, key) : 0;
+        REQUIRE_SUCCESS(resolve_operand(&frame, column, operand, key, binding));
+    else
+        REQUIRE_SUCCESS(operand_key(&frame, column, argument, key, &operand->type, binding));
+    return encode_key(binding, key, NULL);
 }
 
 int completehostcall(KVLangRuntime *runtime, uint64_t identifier, int status) {

@@ -8,7 +8,7 @@
 
 typedef struct {
     KVLangSlot value;
-    char key[4096];
+    KVLangBinding binding;
     char *text;
     size_t length;
 } HostOperand;
@@ -59,14 +59,16 @@ static int decode_text(HostOperand *operand) {
 }
 
 static int put_result(HostCall *call, unsigned index, const char *type, const void *data, size_t length) {
-    if (index >= call->writes || !call->outputs[index].key[0])
+    if (index >= call->writes || !call->outputs[index].binding.path.length)
         return 0;
     HostOperand *output = &call->outputs[index];
     if (output->value.type.length && !slot_is(output->value.type, type))
         return -EINVAL;
     if (length > UINT32_MAX)
         return -EOVERFLOW;
-    return kvlangXvalueNewT(call->space, output->key, data, length, type) ? 0 : -ENOMEM;
+    KVLangSlice path = output->binding.path;
+    return kvlangXvalueNewKey(call->space, path.data, path.length, NULL, KVSPACE_KEY_BINARY,
+                              data, length, type) ? 0 : -ENOMEM;
 }
 
 static int put_integer(HostCall *call, int64_t value) {
@@ -78,7 +80,7 @@ static int put_boolean(HostCall *call, uint8_t value) {
 }
 
 typedef struct {
-    const char *root;
+    KVLangSlice root;
     const kvspace_anchor_t *parent;
     kvspace_segment_t member;
 } HostKey;
@@ -90,9 +92,9 @@ static HostKey integer_member(const kvspace_anchor_t *parent, const int64_t *ind
 static int store_member(void *space, HostKey key, const void *data, size_t length, const char *type) {
     if (length > UINT32_MAX)
         return -EOVERFLOW;
-    return kvlangXvalueNewKey(space, key.root ? (const void *)key.root : &key.member,
-                              key.root ? strlen(key.root) : 1, key.parent,
-                              key.root ? KVSPACE_TEXT_STRICT : KVSPACE_KEY_SEGMENTS,
+    return kvlangXvalueNewKey(space, key.root.data ? (const void *)key.root.data : &key.member,
+                              key.root.data ? key.root.length : 1, key.parent,
+                              key.root.data ? KVSPACE_KEY_BINARY : KVSPACE_KEY_SEGMENTS,
                               data, length, type) ? 0 : -ENOMEM;
 }
 
@@ -112,11 +114,11 @@ static int store_text(void *space, HostKey key, const char *text, size_t length)
 
 static int put_text(HostCall *call, const char *text, size_t length) {
     HostOperand *output = call->outputs;
-    if (!output->key[0])
+    if (!output->binding.path.length)
         return 0;
     if (output->value.type.length && !slot_is(output->value.type, "[]char/utf32"))
         return -EINVAL;
-    return store_text(call->space, (HostKey){.root = output->key}, text, length);
+    return store_text(call->space, (HostKey){.root = output->binding.path}, text, length);
 }
 
 static int print_values(HostCall *call, FILE *stream, bool line) {
@@ -140,17 +142,16 @@ static int write_file(HostCall *call, const char *mode) {
 }
 
 static int group_anchor(void *space, HostKey key, kvspace_anchor_t *anchor, bool create) {
-    char directory[4096];
+    uint8_t directory[4096];
     key.member.directory = 1;
     const void *path = &key.member;
-    size_t length = 1;
+    uint64_t length = 1;
     kvspace_key_format_t format = KVSPACE_KEY_SEGMENTS;
-    if (key.root) {
-        length = snprintf(directory, sizeof directory, "%s/", key.root);
-        if (length >= sizeof directory)
-            return -ENAMETOOLONG;
+    if (key.root.data) {
+        int status = index_path(key.root, NULL, directory, sizeof directory, &length);
+        if (status) return status;
         path = directory;
-        format = KVSPACE_TEXT_STRICT;
+        format = KVSPACE_KEY_BINARY;
     }
     if (create) {
         int status = kvspaceDeleteTree(space, path, length, key.parent, format);
@@ -216,7 +217,7 @@ static int dispatch(HostCall *call, KVLangSlice name) {
         for (unsigned index = 0; index < call->reads; ++index) {
             const char *type = kernel->signature[index < count ? index : count - 1];
             HostOperand *input = &call->inputs[index];
-            if (!input->key[0])
+            if (!input->binding.path.length)
                 continue;
             if (!accepts_type(type, input->value.type))
                 return -EINVAL;
@@ -251,7 +252,7 @@ static int service(KVLangRuntime *runtime, uint64_t identifier, const char *conn
     HostCall call = {runtime->kvspace, identifier, connection, reads, writes, slots, slots + reads};
     for (unsigned i = 0; !status && i < reads + writes; ++i) {
         int column = i < reads ? -(int)i - 1 : (int)(i - reads + 1);
-        status = bindhostoperand(runtime, identifier, column, &slots[i].value, slots[i].key);
+        status = bindhostoperand(runtime, identifier, column, &slots[i].value, &slots[i].binding);
     }
     if (!status)
         status = dispatch(&call, name);

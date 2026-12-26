@@ -359,9 +359,10 @@ jobs:
           }
           static void complete_clock(KVLangRuntime *runtime, uint64_t identifier) {
               KVLangSlot output;
-              char key[4096];
-              assert(bindhostoperand(runtime, identifier, 1, &output, key) == 0);
-              assert(kvlangXvalueNewInt64(runtime->kvspace, key, 0, "int64"));
+              KVLangBinding binding;
+              assert(bindhostoperand(runtime, identifier, 1, &output, &binding) == 0);
+              assert(kvlangXvalueNewKey(runtime->kvspace, binding.path.data, binding.path.length, NULL, KVSPACE_KEY_BINARY,
+                                       (const uint8_t *)&(int64_t){0}, sizeof(int64_t), "int64"));
               assert(completehostcall(runtime, identifier, 0) == 0);
           }
           static void check_replay(KVLangRuntime *runtime) {
@@ -572,6 +573,19 @@ jobs:
               uint64_t actual;
               memcpy(&actual, kvspaceXvalueInProcessAddress(runtime->kvspace) + offset + KVSPACE_XVALUE_HEAD_LEN, sizeof actual);
               assert(actual == 212);
+              assert(destroyvthread(runtime, identifier) == 0);
+              assert(createvthread(runtime, "clock_path", NULL, 0, 1, &identifier) == 0);
+              uint8_t encoded[1600];
+              uint64_t length;
+              assert(kvspaceKeyEncode(key, 2, NULL, KVSPACE_KEY_SEGMENTS, encoded, sizeof encoded, &length) == 0);
+              snprintf(path, sizeof path, "/vthread/@uint64:%llu/@uint32:1/[0,1]", (unsigned long long)identifier);
+              assert(kvlangXvalueNewT(runtime->kvspace, path, encoded, length, "*int64"));
+              assert(runvthread(runtime, identifier) == KVLANG_HOST);
+              complete_clock(runtime, identifier);
+              assert(runvthread(runtime, identifier) == KVLANG_DONE);
+              assert(kvspaceResolveOffset(runtime->kvspace, key, 2, NULL, KVSPACE_KEY_SEGMENTS, &offset) == 0);
+              memcpy(&actual, kvspaceXvalueInProcessAddress(runtime->kvspace) + offset + KVSPACE_XVALUE_HEAD_LEN, sizeof actual);
+              assert(actual == 0);
               assert(kvspaceDeleteTree(runtime->kvspace, key, 1, NULL, KVSPACE_KEY_SEGMENTS) == 0);
               assert(destroyvthread(runtime, identifier) == 0);
           }
@@ -1092,6 +1106,7 @@ jobs:
           def relay(*int64 #source) -> (*int64 #target) {
               increment(*source) -> *target
           }
+          def clock_path() -> (*int64 #now) { time/_now() -> *now }
           def test() -> () {
               6 -> initial:int64
               relay(initial) -> final:int64

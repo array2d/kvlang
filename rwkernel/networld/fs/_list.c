@@ -13,7 +13,7 @@ static int rwkernel_networld_fs_list(HostCall *call) {
     if (count < 0)
         return -errno;
     kvspace_anchor_t anchor;
-    int status = start_group(call->space, (HostKey){.root = call->outputs[0].key}, "'[int64]'[]char/utf32", false, &anchor);
+    int status = start_group(call->space, (HostKey){.root = call->outputs[0].binding.path}, "'[int64]'[]char/utf32", false, &anchor);
     for (int64_t i = 0; i < count; ++i) {
         if (!status)
             status = store_text(call->space, integer_member(&anchor, &i), names[i]->d_name, strlen(names[i]->d_name));

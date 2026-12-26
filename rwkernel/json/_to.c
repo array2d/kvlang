@@ -88,7 +88,7 @@ static int load_json(void *space, HostKey key, KVLangSlot value, struct json_obj
 
 static int rwkernel_json_to(HostCall *call) {
     struct json_object *value = NULL;
-    int status = load_json(call->space, (HostKey){.root = call->inputs[0].key}, call->inputs[0].value, &value);
+    int status = load_json(call->space, (HostKey){.root = call->inputs[0].binding.path}, call->inputs[0].value, &value);
     if (!status) {
         const char *text = json_object_to_json_string_ext(value, JSON_C_TO_STRING_PLAIN | JSON_C_TO_STRING_NOSLASHESCAPE);
         status = put_text(call, text, strlen(text));

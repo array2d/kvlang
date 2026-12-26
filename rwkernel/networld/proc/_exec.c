@@ -9,7 +9,7 @@ extern char **environ;
 
 static int read_arguments(HostCall *call, int column, char ***values) {
     kvspace_anchor_t anchor;
-    int status = group_anchor(call->space, (HostKey){.root = call->inputs[column].key}, &anchor, false);
+    int status = group_anchor(call->space, (HostKey){.root = call->inputs[column].binding.path}, &anchor, false);
     if (status)
         return status;
     for (int64_t i = 0; ; ++i) {
@@ -86,7 +86,7 @@ static int spawn_process(HostCall *call, char **arguments, char **environment) {
     if (status)
         return -status;
     for (int i = 0; !status && i < 2; ++i) {
-        if (!call->outputs[i + 1].key[0])
+        if (!call->outputs[i + 1].binding.path.length)
             continue;
         int *handles = streams[i].handles;
         if (pipe(handles))
@@ -124,10 +124,10 @@ static int spawn_process(HostCall *call, char **arguments, char **environment) {
         status = put_result(call, 0, "uint8", &code, 1);
     for (unsigned i = 0; i < 2; ++i) {
         Capture stream = streams[i];
-        if (!status && call->outputs[i + 1].key[0]) {
+        if (!status && call->outputs[i + 1].binding.path.length) {
             HostOperand *output = &call->outputs[i + 1];
             if (slot_is(output->value.type, "[]char/utf32"))
-                status = store_text(call->space, (HostKey){.root = output->key}, stream.data ? (char *)stream.data : "", stream.size);
+                status = store_text(call->space, (HostKey){.root = output->binding.path}, stream.data ? (char *)stream.data : "", stream.size);
             else
                 status = put_result(call, i + 1, "[]uint8", stream.data, stream.size);
         }

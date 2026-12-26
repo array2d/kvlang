@@ -58,7 +58,7 @@ static int rwkernel_json_from(HostCall *call) {
     int status = -EINVAL;
     if (json_tokener_get_error(parser) == json_tokener_success && call->inputs[0].length == strlen(call->inputs[0].text) &&
         (!output->value.type.length || slot_is(output->value.type, json_type_name(value))))
-        status = *output->key ? store_json(call->space, (HostKey){.root = output->key}, value) : 0;
+        status = output->binding.path.length ? store_json(call->space, (HostKey){.root = output->binding.path}, value) : 0;
     json_object_put(value);
     json_tokener_free(parser);
     return status;

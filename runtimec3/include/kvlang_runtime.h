@@ -67,7 +67,12 @@ typedef struct {
     KVLangSlice body;
 } KVLangSlot;
 
-int bindhostoperand(KVLangRuntime *runtime, uint64_t identifier, int column, KVLangSlot *operand, char key[4096]);
+typedef struct {
+    KVLangSlice path;
+    uint8_t encoded[4096];
+} KVLangBinding;
+
+int bindhostoperand(KVLangRuntime *runtime, uint64_t identifier, int column, KVLangSlot *operand, KVLangBinding *binding);
 int completehostcall(KVLangRuntime *runtime, uint64_t identifier, int status);
 int runvthread(KVLangRuntime *runtime, uint64_t identifier);
 int runvthreaduntilcall(KVLangRuntime *runtime, uint64_t identifier);
