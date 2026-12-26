@@ -699,12 +699,18 @@ static int push_frame(Frame *frame, const Frame *caller, const char *function, c
     return 0;
 }
 
-static int result_at(const Frame *frame, int column, uint8_t *type, uint64_t *value) {
-    char key[32];
-    snprintf(key, sizeof key, "[0,%d]", column);
-    Slot result;
-    REQUIRE_SUCCESS(lookup_at(frame->space, &frame->thread, key, &result));
-    return scalar(result, type, value);
+static int read_results(const Frame *frame, uint64_t *writes, uint16_t count, bool partial) {
+    for (int column = 1; column <= count; ++column) {
+        char key[32];
+        snprintf(key, sizeof key, "[0,%d]", column);
+        Slot result;
+        int status = lookup_at(frame->space, &frame->thread, key, &result);
+        if (partial && status == -ENOENT) continue;
+        if (status) return status;
+        uint8_t type;
+        REQUIRE_SUCCESS(scalar(result, &type, &writes[column - 1]));
+    }
+    return 0;
 }
 
 static int missing_write(const Frame *frame) {
@@ -1446,23 +1452,12 @@ int readvthreadresults(KVLangRuntime *runtime, uint64_t identifier, uint64_t *wr
     REQUIRE_SUCCESS(signature(&root, &inputs, &outputs));
     if (outputs != write_count)
         return -EINVAL;
-    uint64_t *pending = calloc(outputs, sizeof *pending);
-    if (outputs && !pending)
-        return -ENOMEM;
-    int status = 0;
-    for (int i = 0; !status && i < outputs; ++i) {
-        uint8_t type;
-        status = result_at(&root, i + 1, &type, &pending[i]);
-    }
-    if (!status && outputs)
-        memcpy(writes, pending, outputs * sizeof *writes);
-    free(pending);
-    return status;
+    return read_results(&root, writes, outputs, false);
 }
 
-static int initialize_inplace(KVLangRuntime *runtime, uint64_t identifier, const uint64_t *writes, uint16_t count) {
+static int interpret(KVLangRuntime *runtime, uint64_t identifier, uint64_t *writes, uint16_t count) {
     Frame frame;
-    REQUIRE_SUCCESS(current_frame(runtime, identifier, "running", &frame));
+    if (count) REQUIRE_SUCCESS(current_frame(runtime, identifier, "running", &frame));
     for (int column = 1; column <= count; ++column) {
         Slice declared;
         uint8_t flags;
@@ -1474,7 +1469,10 @@ static int initialize_inplace(KVLangRuntime *runtime, uint64_t identifier, const
         argument_key(&frame, column, key);
         REQUIRE_SUCCESS(store_scalar(&frame, key, type, writes[column - 1]));
     }
-    return 0;
+    int status = advance(runtime, identifier, false, false, NULL);
+    if (count) REQUIRE_SUCCESS(read_results(&frame, writes, count, status != KVLANG_DONE));
+    if (status == KVLANG_HOST) return -ENOTSUP;
+    return status == KVLANG_DONE ? 0 : status;
 }
 
 int interpretrwfunc(KVLangRuntime *runtime, const char *function,
@@ -1484,13 +1482,7 @@ int interpretrwfunc(KVLangRuntime *runtime, const char *function,
         return -EINVAL;
     uint64_t identifier;
     REQUIRE_SUCCESS(createvthread(runtime, function, reads, read_count, write_count, &identifier));
-    int status = write_count ? initialize_inplace(runtime, identifier, writes, write_count) : 0;
-    if (!status)
-        status = advance(runtime, identifier, false, false, NULL);
-    if (status == KVLANG_HOST)
-        status = -ENOTSUP;
-    if (status == KVLANG_DONE)
-        status = readvthreadresults(runtime, identifier, writes, write_count);
+    int status = interpret(runtime, identifier, writes, write_count);
     int cleanup = destroyvthread(runtime, identifier);
     return status ? status : cleanup;
 }

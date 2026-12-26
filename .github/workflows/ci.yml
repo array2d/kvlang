@@ -946,7 +946,7 @@ jobs:
               assert(counters[2] == 2005 && counters[3] == 2006);
               uint64_t results[2] = {11, 22};
               assert(interpretrwfunc(&runtime, "interrupted", &input, 1, results, 2) == -ENOENT);
-              assert(results[0] == 11 && results[1] == 22);
+              assert(results[0] == input && results[1] == 22);
               assert(interpretrwfunc(&runtime, "reverse", &input, 1, results, 2) == 0);
               assert(results[0] == input - 1 && results[1] == input + 1);
               assert(loadrwkernel(&runtime, "/rwkernel/llvm/_reverse") == 0);
