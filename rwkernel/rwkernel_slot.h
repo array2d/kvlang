@@ -118,11 +118,25 @@ static inline bool slot_string(KVLangSlot slot) {
     return slot_string_encoding(slot) == RWKERNEL_UTF32;
 }
 
-static inline const char *indexed_map_pointer(KVLangSlice type) {
-    if (slot_is(type, "'[int64]'int64") || slot_is(type, "'int64'int64"))
-        return "*int64";
-    if (slot_is(type, "'[int64]'[]char/utf32"))
-        return "*[]char/utf32";
+typedef struct {
+    const char *name, *key, *pointer;
+    kvspace_key_type_t segment;
+} IndexedMap;
+
+static inline const IndexedMap *indexed_map(KVLangSlice type) {
+    static const IndexedMap maps[] = {
+        {"'[int64]'int64", "int64", "*int64", KVSPACE_INT64},
+        {"'int64'int64", "int64", "*int64", KVSPACE_INT64},
+        {"'[int64]'[]char/utf32", "int64", "*[]char/utf32", KVSPACE_INT64},
+        {"'bool'int64", "bool", "*int64", KVSPACE_BOOL},
+        {"'float64'int64", "float64", "*int64", KVSPACE_FLOAT64_E11M52},
+        {"'[]char/utf8'int64", "[]char/utf8", "*int64", KVSPACE_STRING},
+        {"'[]char/utf32'int64", "[]char/utf32", "*int64", KVSPACE_STRING},
+        {"'[]char/ascii'int64", "[]char/ascii", "*int64", KVSPACE_STRING},
+    };
+    for (size_t i = 0; i < sizeof maps / sizeof maps[0]; ++i)
+        if (slot_is(type, maps[i].name))
+            return &maps[i];
     return NULL;
 }
 

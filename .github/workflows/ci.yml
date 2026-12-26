@@ -1153,6 +1153,57 @@ jobs:
               string/_len(message) -> length:int64
               _println(left, right, before, after, message, length)
           }
+          def put_member(*int64 #index) -> (*'int64'int64 #table) {
+              25 -> (*table)/{index}
+          }
+          def lookup_member(*'int64'int64 #table, *int64 #index) -> (*int64 #static_value, *int64 #dynamic_value) {
+              (*table)/65 -> *static_value
+              (*table)/{index} -> *dynamic_value
+          }
+          def map_keys() -> () {
+              numbers:'int64'int64 = {}
+              text:'[]char/utf8'int64 = {}
+              wide:'[]char/utf32'int64 = {}
+              ascii:'[]char/ascii'int64 = {}
+              flags:'bool'int64 = {}
+              prices:'float64'int64 = {}
+              65 -> integer:int64
+              put_member(integer) -> numbers
+              lookup_member(numbers, integer) -> (first:int64, second:int64)
+              "65" -> digits:[]char/utf8
+              "@int64:65" -> name:[]char/utf8
+              "字🌱" -> sprout:[]char/utf32
+              "%2F" -> percent:[]char/ascii
+              true -> flag:bool
+              12.5 -> price:float64
+              31 -> text/{digits}
+              32 -> text/"@int64:65"
+              33 -> wide/{sprout}
+              34 -> ascii/{percent}
+              35 -> flags/true
+              36 -> prices/{price}
+              text/65 -> third:int64
+              text/{name} -> fourth:int64
+              wide/"字🌱" -> fifth:int64
+              ascii/"%2F" -> sixth:int64
+              flags/{flag} -> seventh:int64
+              prices/"12.5" -> eighth:int64
+              _println(first, second, third, fourth, fifth, sixth, seventh, eighth)
+          }
+          def wrong_group() -> (*'int64'int64 #table) {
+              local:'int64'int64 = {}
+              0 -> i:int64
+              1 -> local/{i}
+          }
+          def pending_member() -> () {
+              table:'int64'int64 = {}
+              wrong_group() -> table
+          }
+          def invalid_segment() -> () {
+              table:'[]char/utf8'int64 = {}
+              "sub/key" -> key:[]char/utf8
+              1 -> table/{key}
+          }
           def invalid_index() -> () {
               values:[2,3]int64 = []
               3 -> index:int64
@@ -1203,6 +1254,9 @@ jobs:
           test "$(bin/kvlang run "$store" /lib/check_numbers)" = '-42 -9 17.0 3.25'
           test "$(bin/kvlang run "$store" /lib/check_strings)" = 'abca 北京🌱 广州'
           test "$(bin/kvlang run "$store" /lib/check_slots)" = '11 22 false true 北京🌱 3'
+          test "$(bin/kvlang run "$store" /lib/map_keys)" = '25 25 31 32 33 34 35 36'
+          if bin/kvlang run "$store" /lib/pending_member; then exit 1; fi
+          if bin/kvlang run "$store" /lib/invalid_segment; then exit 1; fi
           if bin/kvlang run "$store" /lib/invalid_write; then exit 1; fi
           bin/v9 compile "$store" /lib/invalid_write | grep -F '_invalid_write.region.'
           if bin/v9 compile "$store" /lib/unbounded_index; then exit 1; fi

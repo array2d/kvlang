@@ -940,59 +940,6 @@ fn lower_body(
     preamble
 }
 
-fn integer_map_position<'a>(
-    instruction: &'a Instruction,
-    types: &HashMap<String, String>,
-) -> Option<((&'a str, &'a str), &'a str)> {
-    let expression = instruction.expr.as_ref()?;
-    let [base, key] = expression.args.as_slice() else { return None };
-    let [position] = instruction.writes.as_slice() else { return None };
-    (expression.call_kind == ast::CallKind::Syntax
-        && expression.op == "kvlang/resolvekey"
-        && !types.contains_key(position)
-        && [base, key].iter().all(|argument| {
-            argument.is_leaf() && argument.lit == LitKind::LitNone && slot_is_plain_name(&argument.val)
-        })
-        && matches!(types.get(&base.val)?.as_str(), "'int64'int64" | "'[int64]'int64")
-        && types.get(&key.val)? == "int64")
-        .then_some(((&base.val, &key.val), position))
-}
-
-fn reuse_checked_position(
-    condition: &[Stmt],
-    result: &str,
-    then_body: &mut Vec<Stmt>,
-    else_body: &mut Vec<Stmt>,
-    types: &HashMap<String, String>,
-) -> Option<()> {
-    let [.., Stmt::Instruction(resolve), Stmt::Instruction(test)] = condition else { return None };
-    let comparison = test.expr.as_ref()?;
-    let branch = match comparison.op.as_str() {
-        "!=" => then_body,
-        "==" => else_body,
-        _ => return None,
-    };
-    let [pointer, missing] = comparison.args.as_slice() else { return None };
-    let (path, position) = integer_map_position(resolve, types)?;
-    if !is_none_lit(missing) || missing.quote != 0 || pointer.val.strip_prefix('*') != Some(position)
-        || test.writes != [result] || [path.0, path.1, position].contains(&result)
-    {
-        return None;
-    }
-    let [Stmt::Instruction(repeated), Stmt::Instruction(read), ..] = branch.as_mut_slice() else {
-        return None;
-    };
-    let (repeated_path, temporary) = integer_map_position(repeated, types)?;
-    let dereference = read.expr.as_mut()?;
-    let [operand] = dereference.args.as_mut_slice() else { return None };
-    if repeated_path != path || dereference.op != ast::DEREF_OP || operand.val != temporary {
-        return None;
-    }
-    operand.val = position.to_owned();
-    branch.remove(0);
-    Some(())
-}
-
 fn lower_if_with_cont(
     pre: &[Stmt],
     s: &ast::IfStmt,
@@ -1016,12 +963,8 @@ fn lower_if_with_cont(
         lower_body(&s.else_, lg, lc, tm, targets, false),
         &merge_label,
     );
-    let (mut then_insts, mut then_blocks) = split_insts_and_blocks(then_);
-    let (mut else_insts, mut else_blocks) = split_insts_and_blocks(else_);
-    if [&if_label, &then_label, &else_label].iter().all(|label| !targets.contains(*label)) {
-        let condition = if cond_eval.is_empty() { pre } else { &cond_eval };
-        reuse_checked_position(condition, &cond_slot, &mut then_insts, &mut else_insts, tm);
-    }
+    let (then_insts, mut then_blocks) = split_insts_and_blocks(then_);
+    let (else_insts, mut else_blocks) = split_insts_and_blocks(else_);
     let mut cond_body = cond_eval;
     cond_body.push(br_inst(&cond_slot, &then_label, &else_label));
     let (cont_insts, cont_blocks) = split_insts_and_blocks(cont);
@@ -1230,18 +1173,13 @@ fn lower_for_with_cont(
             operand_kind: String::new(),
             pos: Pos::default(),
         }));
+        let position = lg.tmp();
         body_insts.push(Stmt::Instruction(Instruction {
-            comments: Vec::new(),
-            expr: Some(ast::call(
-                MEMBER_READ_OP,
-                vec![ast::leaf(&iter_slot), ast::leaf(&key_slot)],
-            )),
-            writes: vec![s.var.clone()],
-            write_types: Vec::new(),
-            arrow_left: false,
-            operand_kind: String::new(),
-            pos: Pos::default(),
+            expr: Some(ast::call("kvlang/resolvekey", vec![ast::leaf(&iter_slot), ast::leaf(&key_slot)])),
+            writes: vec![position.clone()],
+            ..Instruction::default()
         }));
+        body_insts.push(make_copy_inst(&format!("*{position}"), &s.var));
     } else {
         body_insts.push(Stmt::Instruction(Instruction {
             comments: Vec::new(),

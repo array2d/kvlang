@@ -44,7 +44,7 @@ fn volatile_result_blocks_the_range() {
 
 #[test]
 fn volatile_key_blocks_the_range() {
-    let src = "lib f {\n\tx:int64 = 0\n\tm:'[]char/utf8'int64 = {}\n\tk:uint64 = random/_intn(100)\n\t1 -> m/{k}\n\taccumulate(1) -> x\n\tx -> /tmp/rev_a_x\n\tm -> /tmp/rev_a_m\n}\n";
+    let src = "lib f {\n\tx:int64 = 0\n\tm:'uint64'int64 = {}\n\tk:uint64 = random/_intn(100)\n\t1 -> m/{k}\n\taccumulate(1) -> x\n\tx -> /tmp/rev_a_x\n\tm -> /tmp/rev_a_m\n}\n";
     assert_eq!(
         verdicts(src, &["f/init"]),
         ["NOT_RESUMABLE:5:volatile:random/intn"]

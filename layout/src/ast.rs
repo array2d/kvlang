@@ -512,6 +512,9 @@ impl Instruction {
             }
         }
         if e.op == MEMBER_READ_OP && e.args.len() >= 2 {
+            if let [base, member] = e.args.as_slice() {
+                return ("=".to_string(), vec![format!("{base}/{}", member.val)]);
+            }
             return ("=".to_string(), vec![e.to_string()]);
         }
         let opcode = e.op.clone();

@@ -53,6 +53,7 @@ pub struct AnalyzedFunc {
     is_init: bool,
     crash_resume: Option<crash_resume::Resumability>,
     slot_types: Vec<Vec<String>>,
+    slots: HashMap<String, String>,
     string_literals: HashMap<(usize, usize), String>,
 }
 
@@ -582,7 +583,7 @@ fn analyze_func(
     check_jumps(&seq, &labels).map_err(|e| format!("{}: {e}", fn_.sig.name))?;
     let mut string_literals = HashMap::new();
     let mut slot_types: Vec<Vec<String>> = Vec::with_capacity(seq.len());
-    let slot_coord = parameter_coordinates(&fn_.sig);
+    let mut slot_coord = parameter_coordinates(&fn_.sig);
     annotate_slot_types(
         &mut seq,
         &declared,
@@ -632,14 +633,21 @@ fn analyze_func(
         );
         for (row, inst) in seq.iter().enumerate() {
             let mut bind_string = |column, kind: &str| {
-                string_literals.insert((row, column), kind.to_owned());
+                string_literals.entry((row, column)).or_insert_with(|| kind.to_owned());
             };
-            check_call_arguments(inst, sigs, external, &mut bind_string, |slot| {
-                read_slot_type(
-                    slot, &param_langtype, &source_langtypes, &declared,
-                    &declared_source, &type_sets, structs, &stable,
-                )
-            }).map_err(|error| format!("{}: {error}", fn_.sig.name))?;
+            let slot_type = |slot: &str| read_slot_type(
+                slot, &param_langtype, &source_langtypes, &declared, &declared_source, &type_sets, structs, &stable,
+            );
+            check_call_arguments(inst, sigs, external, &mut bind_string, slot_type)
+                .map_err(|error| format!("{}: {error}", fn_.sig.name))?;
+            let (_, reads) = inst.flat();
+            for slot in reads.iter().chain(&inst.writes) {
+                let Some((base, member)) = slot.split_once('/') else { continue };
+                if base.is_empty() || base.starts_with('"') || slot_coord.contains_key(slot) { continue; }
+                let Some(kind) = lower::container_key_type(&slot_type(base)) else { continue };
+                let suffix = map_member_path(&kind, member)?;
+                slot_coord.insert(slot.clone(), format!("{}/{suffix}", param_slot(&slot_coord, base)));
+            }
             slot_types.push(
                 (0..inst.writes.len())
                     .map(|j| {
@@ -687,6 +695,7 @@ fn analyze_func(
         seq,
         labels,
         slot_types,
+        slots: slot_coord,
         string_literals,
         crash_resume: None,
     })
@@ -1269,7 +1278,7 @@ fn visit_instructions(
     let fn_ = &a.func;
     let (seq, labels, declared, type_sets, stable) =
         (&a.seq, &a.labels, &a.declared, &a.type_sets, &a.stable);
-    let param_coord = parameter_coordinates(&fn_.sig);
+    let param_coord = &a.slots;
 
     let source_langtypes = lower::SourceLangtypes::new(&fn_.sig);
     let mut declared_source = source_langtypes.merged_under(declared);
@@ -1301,7 +1310,7 @@ fn visit_instructions(
             &declared_source,
             type_sets,
             structs,
-            &param_coord,
+            param_coord,
             &param_langtype,
             &source_langtypes,
             stable,
@@ -2103,6 +2112,36 @@ fn param_slot<'a>(params: &'a HashMap<String, String>, text: &'a str) -> &'a str
     text
 }
 
+fn map_member_path(kind: &str, member: &str) -> Result<String, String> {
+    let invalid = || format!("TypeError: invalid {kind} map key {member:?}");
+    let suffix = match kind {
+        "[]char/ascii" if !member.is_ascii() => return Err(invalid()),
+        "[]char/ascii" | "[]char/utf8" | "[]char/utf32" => {
+            use std::fmt::Write;
+            let mut text = String::new();
+            for character in member.chars() {
+                if character == '%' || (text.is_empty() && character == '@') || character.is_ascii_control() {
+                    write!(text, "%{:02X}", character as u32).unwrap();
+                } else {
+                    text.push(character);
+                }
+            }
+            text
+        }
+        "float64" => {
+            let value = member.parse::<f64>().map_err(|_| invalid())?;
+            format!("@float64.e11m52:0x{:016x}", value.to_bits())
+        }
+        "float32" => {
+            let value = member.parse::<f32>().map_err(|_| invalid())?;
+            format!("@float32.e8m23:0x{:08x}", value.to_bits())
+        }
+        _ => format!("@{kind}:{member}"),
+    };
+    let encoded = ffi::binary_path(&format!("/{suffix}")).map_err(|_| invalid())?;
+    Ok(ffi::pointer_text(&encoded)[1..].to_string())
+}
+
 fn check_call_arguments(
     instruction: &Instruction,
     signatures: &lower::SigTable,
@@ -2121,6 +2160,22 @@ fn check_call_arguments(
         }
         if instruction.writes[..index].contains(key) {
             return Err(format!("{name}: duplicate write key {key} at output {}", index + 1));
+        }
+    }
+    if expression.op == "kvlang/resolvekey" && reads.len() == 2 {
+        if let Some(expected) = lower::container_key_type(&slot_type(&reads[0])) {
+            let key = &reads[1];
+            let actual = if key.starts_with('"') && expected.starts_with("[]char/") {
+                bind_string(1, &expected);
+                expected.clone()
+            } else {
+                let literal = lower::literal_slot_type(key);
+                if literal.is_empty() { slot_type(key) } else { literal }
+            };
+            let actual = if key.starts_with('*') { lower::deref_value_type(&actual) } else { &actual };
+            if !lower::value_matches(&expected, actual) {
+                return Err(format!("TypeError: map key {key} has type {actual}, expected {expected}"));
+            }
         }
     }
     let signature = match signatures.get(&name) {
@@ -2246,20 +2301,6 @@ fn visit_instruction<'a>(
         )
     };
 
-    let member_path = |slot: &str| -> Result<Option<String>, String> {
-        let Some((base, member)) = slot.split_once('/') else { return Ok(None) };
-        if !integer_literal_text(member) || base.is_empty() {
-            return Ok(None);
-        }
-        let Some(kind) = lower::container_key_type(&input_type(base)) else { return Ok(None) };
-        if !matches!(kind.as_str(), "int8" | "int16" | "int32" | "int64" | "uint8" | "uint16" | "uint32" | "uint64") {
-            return Ok(None);
-        }
-        let suffix = format!("@{kind}:{member}");
-        ffi::binary_path(&format!("/{suffix}"))?;
-        Ok(Some(format!("{base}/{suffix}")))
-    };
-
     let target_type = if opcode == "_copy" && s.writes.len() == 1 {
         output_type(0)
     } else {
@@ -2308,20 +2349,18 @@ fn visit_instruction<'a>(
             continue;
         }
         let ty = input_type(r);
-        let path = member_path(rv)?;
         let literal_type = if opcode == "_copy" {
             target_type.strip_prefix("[]").unwrap_or(&target_type)
         } else {
             string_literal(j).unwrap_or("")
         };
-        visit_slot(path.as_deref().unwrap_or(rv), &ty, literal_type, |cell| emit(column, cell))?;
+        visit_slot(rv, &ty, literal_type, |cell| emit(column, cell))?;
     }
     for (j, w) in s.writes.iter().enumerate() {
         let orig = w.as_str();
         let wv = param_slot(params, orig);
         let ty = output_type(j);
-        let path = member_path(wv)?;
-        visit_slot(path.as_deref().unwrap_or(wv), &ty, "", |cell| emit(j as i32 + 1, cell))?;
+        visit_slot(wv, &ty, "", |cell| emit(j as i32 + 1, cell))?;
     }
     Ok(())
 }

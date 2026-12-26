@@ -288,6 +288,27 @@ static int satisfy_write(const Frame *frame, int column) {
     return 0;
 }
 
+static int satisfy_member(const Frame *frame, Slice path) {
+    for (int index = 0; index < frame->pending_bytes; ++index) {
+        for (unsigned pending = frame->state->pending[index]; pending; pending &= pending - 1) {
+            int column = index * 8 + 1 + __builtin_ctz(pending);
+            char coordinate[32];
+            snprintf(coordinate, sizeof coordinate, "[0,%d]", column);
+            Slot parameter;
+            REQUIRE_SUCCESS(lookup_at(frame->space, &frame->stack, coordinate, &parameter));
+            if (same_type(path, parameter.body)) return satisfy_write(frame, column);
+            if (parameter.type.length < 2 || parameter.type.data[1] != '\'') continue;
+            char parent[KEY_CAPACITY], target[KEY_CAPACITY];
+            REQUIRE_SUCCESS(pointer_path(parameter.body, parent));
+            REQUIRE_SUCCESS(pointer_path(path, target));
+            size_t length = strlen(parent);
+            if (!strncmp(parent, target, length) && target[length] == '/')
+                return satisfy_write(frame, column);
+        }
+    }
+    return 0;
+}
+
 static int operand_key(const Frame *frame, int column, Slot operand, char *key, Slice *type, Slice *binary) {
     if (!slot_is(operand.type, "rwkernel") || operand.body.length <= 5 ||
         memcmp(operand.body.data, (uint8_t[5]){0}, 5))
@@ -301,17 +322,23 @@ static int operand_key(const Frame *frame, int column, Slot operand, char *key, 
         return -EINVAL;
     bool indirect = *start == '*';
     bool parameter_slot = indirect && name.length > 1 && start[1] == '[';
+    const uint8_t *member = parameter_slot ? memchr(name.data, '/', name.length) : NULL;
+    Slice parent = {0};
     if (parameter_slot) {
         ++name.data;
         --name.length;
+        if (member) name.length = member - name.data;
         int parameter;
         REQUIRE_SUCCESS(parameter_column(name, &parameter));
         if (column > 0) REQUIRE_SUCCESS(satisfy_write(frame, parameter));
         Slice declared;
         REQUIRE_SUCCESS(parameter_type(frame, parameter, &declared, NULL));
-        if (type->length && !same_type(*type, declared))
-            return -EINVAL;
-        *type = declared;
+        parent = declared;
+        if (!member) {
+            if (type->length && !same_type(*type, declared))
+                return -EINVAL;
+            *type = declared;
+        }
     } else {
         if (indirect) {
             ++name.data;
@@ -338,9 +365,19 @@ static int operand_key(const Frame *frame, int column, Slot operand, char *key, 
         Slot pointer;
         REQUIRE_SUCCESS(lookup_at(frame->space, &frame->stack, key + frame->directory_length, &pointer));
         Slice path;
-        REQUIRE_SUCCESS(pointer_target(pointer, parameter_slot ? *type : (Slice){0}, &path));
+        REQUIRE_SUCCESS(pointer_target(pointer, parent, &path));
         if (!path.length)
             return parameter_slot ? -ENOLINK : -ENOENT;
+        if (!parameter_slot && column > 0) REQUIRE_SUCCESS(satisfy_member(frame, path));
+        if (member) {
+            REQUIRE_SUCCESS(pointer_path(path, key));
+            size_t prefix = strlen(key);
+            size_t suffix = (separator ? separator : end) - member;
+            if (prefix + suffix >= KEY_CAPACITY) return -ENAMETOOLONG;
+            memcpy(key + prefix, member, suffix);
+            key[prefix + suffix] = 0;
+            return 0;
+        }
         if (binary)
             *binary = path;
         else
