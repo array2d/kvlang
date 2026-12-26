@@ -271,7 +271,13 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
         auto &entry = kernel.functions.front();
         append(signature, uint16_t(entry.inputs.size()));
         append(signature, uint16_t(entry.outputs.size()));
-        signature.push_back(code.canFail | (kernel.exit ? 0 : RWKERNEL_REPORT_WRITES));
+        signature.push_back(code.canFail | (kernel.exit ? 0 : RWKERNEL_REPORT_WRITES) |
+                            (entry.frameWords ? RWKERNEL_RECURSIVE : 0));
+        if (entry.frameWords) {
+            Bytes frame;
+            append(frame, entry.frameWords);
+            attribute(10, frame);
+        }
         auto slot = [&](const Operand &operand, uint8_t type) {
             if (entry.optional.contains(operand.name)) type |= RWKERNEL_OPTIONAL_SCALAR;
             if (entry.inplace.contains(operand.name)) type |= RWKERNEL_INPLACE_SCALAR;

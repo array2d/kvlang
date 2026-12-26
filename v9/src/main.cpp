@@ -7,6 +7,7 @@
 namespace v9 {
 static vector<string> cudaBody(const Kernel &kernel, const Function &function, const vector<string> &inputs,
                                string &source, unsigned &counter) {
+    if (function.frameWords) throw Unsupported("CUDA cannot resume recursive calls");
     if (!function.inplace.empty() || !function.optional.empty())
         throw Unsupported("CUDA cannot bind inplace or optional parameters");
     std::map<string, string> slots;
@@ -162,6 +163,12 @@ static void compileTarget(const Library &library, const string &path, const stri
         size_t operations = 0;
         for (auto &function : kernel.functions) {
             operations += function.rows.size() - (kernel.exit && &function == &kernel.functions.front());
+            for (auto &[row, live] : function.continuations) {
+                std::cout << instructionKey(function.name, row) << ": retain frame in KVSpace, resume row "
+                          << function.rows.at(row).successors.front() << ", live";
+                for (auto &name : live) std::cout << " " << name;
+                std::cout << " (" << function.frameWords << " words per frame)\n";
+            }
             for (auto row : function.tail)
                 std::cout << "/lib/" << function.name << "/.text/[" << row
                           << ",0]: self tail call, reuse frame\n";

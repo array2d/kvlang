@@ -314,6 +314,89 @@ static Value *compute(Builder &builder, Module &module, const Instruction &step,
     return builder.CreateZExt(builder.CreateICmp(predicates.at(name), left, right), builder.getInt64Ty());
 }
 
+struct Continuations {
+    Builder &builder;
+    llvm::Function *body;
+    const Function &function;
+    const std::map<string, Value *> &slots;
+    const std::map<uint32_t, BasicBlock *> &blocks;
+
+    BasicBlock *block(const char *name) const { return BasicBlock::Create(builder.getContext(), name, body); }
+    Value *address(Value *base, size_t index) const {
+        return builder.CreateConstGEP1_64(builder.getInt64Ty(), base, index);
+    }
+    Value *field(size_t index) const { return address(body->getArg(body->arg_size() - 1), index); }
+    Value *load(Value *pointer) const { return builder.CreateLoad(builder.getInt64Ty(), pointer); }
+    Value *frame(Value *depth) const {
+        auto first = field(RWKERNEL_ARGUMENTS + function.inputs.size());
+        auto offset = builder.CreateMul(depth, builder.getInt64(function.frameWords));
+        return builder.CreateGEP(builder.getInt64Ty(), first, offset);
+    }
+
+    void enter() const {
+        auto depth = load(field(RWKERNEL_DEPTH));
+        reject(builder, builder.CreateICmpUGE(depth, load(field(RWKERNEL_DEPTH_LIMIT))), builder.getInt32(-EOVERFLOW));
+        auto fresh = builder.CreateICmpEQ(depth, builder.getInt64(0));
+        for (size_t i = 0; i < function.inputs.size(); ++i) {
+            auto value = builder.CreateSelect(fresh, body->getArg(1 + i), load(field(RWKERNEL_ARGUMENTS + i)));
+            builder.CreateStore(value, slots.at(function.inputs[i].name));
+        }
+    }
+
+    void push(uint32_t row, const vector<Value *> &arguments) const {
+        auto depth = load(field(RWKERNEL_DEPTH));
+        auto next = builder.CreateAdd(depth, builder.getInt64(1));
+        reject(builder, builder.CreateICmpUGE(next, load(field(RWKERNEL_DEPTH_LIMIT))), builder.getInt32(-EOVERFLOW));
+        auto record = frame(depth);
+        builder.CreateStore(builder.getInt64(row), record);
+        size_t index = 1;
+        for (auto &name : function.continuations.at(row))
+            builder.CreateStore(load(slots.at(name)), address(record, index++));
+        builder.CreateStore(next, field(RWKERNEL_DEPTH));
+        for (size_t i = 0; i < arguments.size(); ++i)
+            builder.CreateStore(arguments[i], slots.at(function.inputs[i].name));
+        auto pause = block("suspend");
+        builder.CreateCondBr(builder.CreateICmpNE(load(field(RWKERNEL_SUSPEND)), builder.getInt64(0)),
+                             pause, blocks.at(function.entry));
+        builder.SetInsertPoint(pause);
+        for (size_t i = 0; i < arguments.size(); ++i)
+            builder.CreateStore(arguments[i], field(RWKERNEL_ARGUMENTS + i));
+        builder.CreateRet(builder.getInt32(RWKERNEL_SUSPENDED));
+    }
+
+    void pop() const {
+        auto &output = function.outputs.front();
+        auto result = load(slots.at(output.name));
+        auto depth = load(field(RWKERNEL_DEPTH));
+        auto finish = block("finish");
+        auto resume = block("resume");
+        builder.CreateCondBr(builder.CreateICmpEQ(depth, builder.getInt64(0)), finish, resume);
+        builder.SetInsertPoint(finish);
+        builder.CreateStore(result, body->getArg(1 + function.inputs.size()));
+        builder.CreateStore(builder.getInt8(scalar(output.type)), body->getArg(2 + function.inputs.size()));
+        builder.CreateRet(builder.getInt32(0));
+        builder.SetInsertPoint(resume);
+        auto previous = builder.CreateSub(depth, builder.getInt64(1));
+        auto record = frame(previous);
+        builder.CreateStore(previous, field(RWKERNEL_DEPTH));
+        auto invalid = block("invalid.row");
+        auto dispatch = builder.CreateSwitch(load(record), invalid, function.continuations.size());
+        builder.SetInsertPoint(invalid);
+        builder.CreateRet(builder.getInt32(-EBADMSG));
+        for (auto &[row, live] : function.continuations) {
+            auto &step = function.rows.at(row);
+            auto restore = block("return.to.caller");
+            dispatch->addCase(builder.getInt64(row), restore);
+            builder.SetInsertPoint(restore);
+            size_t index = 1;
+            for (auto &name : live)
+                builder.CreateStore(load(address(record, index++)), slots.at(name));
+            builder.CreateStore(result, slots.at(step.writes.front().name));
+            builder.CreateBr(blocks.at(step.successors.front()));
+        }
+    }
+};
+
 static void lowerFunction(Module &module, const Function &function, bool region) {
     auto body = module.getFunction("body." + function.name);
     auto &context = module.getContext();
@@ -324,7 +407,7 @@ static void lowerFunction(Module &module, const Function &function, bool region)
     builder.CreateStore(builder.getInt8(0), localWrite);
     auto omitted = builder.CreateAlloca(builder.getInt8Ty());
     builder.CreateStore(builder.getInt8(RWKERNEL_UNBOUND), omitted);
-    if (!region) {
+    if (!region && !function.frameWords) {
         for (size_t i = 0; i < function.inputs.size(); ++i) {
             const auto &name = function.inputs[i].name;
             if (function.optional.contains(name))
@@ -354,9 +437,13 @@ static void lowerFunction(Module &module, const Function &function, bool region)
         for (auto &output : step.writes) allocate(output);
         blocks[row] = BasicBlock::Create(context, "row" + to_string(row), body);
     }
-    for (size_t i = 0; i < function.inputs.size(); ++i)
-        builder.CreateStore(body->getArg(i + 1), slots.at(function.inputs[i].name));
-    reject(builder, builder.CreateICmpUGT(body->getArg(0), builder.getInt32(256)),
+    Continuations calls{builder, body, function, slots, blocks};
+    if (function.frameWords)
+        calls.enter();
+    else
+        for (size_t i = 0; i < function.inputs.size(); ++i)
+            builder.CreateStore(body->getArg(i + 1), slots.at(function.inputs[i].name));
+    reject(builder, builder.CreateICmpUGT(body->getArg(0), builder.getInt32(RWKERNEL_MAXIMUM_DEPTH)),
            builder.getInt32(-EOVERFLOW));
     auto depth = builder.CreateAdd(body->getArg(0), builder.getInt32(1));
     auto &range = function.range;
@@ -390,6 +477,10 @@ static void lowerFunction(Module &module, const Function &function, bool region)
     for (auto &[row, step] : function.rows) {
         builder.SetInsertPoint(blocks.at(row));
         if (step.target == "_return") {
+            if (function.frameWords) {
+                calls.pop();
+                continue;
+            }
             for (auto &[name, missing] : pending)
                 reject(builder, builder.CreateLoad(builder.getInt1Ty(), missing), builder.getInt32(-ENODATA));
             for (size_t i = 0; region && i < function.outputs.size(); ++i)
@@ -413,6 +504,10 @@ static void lowerFunction(Module &module, const Function &function, bool region)
         bool checkBinding = step.target == "_isnullptr";
         if (!checkBinding)
             for (auto &value : step.reads) arguments.push_back(load(value));
+        if (function.continuations.contains(row)) {
+            calls.push(row, arguments);
+            continue;
+        }
         if (function.tail.contains(row)) {
             for (size_t i = 0; i < arguments.size(); ++i)
                 builder.CreateStore(arguments[i], slots.at(function.inputs[i].name));
@@ -428,7 +523,12 @@ static void lowerFunction(Module &module, const Function &function, bool region)
                 builder.CreateStore(builder.CreateAlignedLoad(word, address, llvm::Align(1)),
                                     slots.at(step.writes.front().name));
         } else if (step.function) {
-            arguments.insert(arguments.begin(), depth);
+            Value *calleeDepth = depth;
+            if (function.frameWords) {
+                auto active = builder.CreateSub(builder.getInt64(RWKERNEL_MAXIMUM_DEPTH + 2), calls.load(calls.field(RWKERNEL_DEPTH_LIMIT)));
+                calleeDepth = builder.CreateTrunc(builder.CreateAdd(active, calls.load(calls.field(RWKERNEL_DEPTH))), builder.getInt32Ty());
+            }
+            arguments.insert(arguments.begin(), calleeDepth);
             for (auto &output : step.writes) {
                 requireBinding(output.name);
                 arguments.push_back(slots.at(output.name));
@@ -475,6 +575,7 @@ static llvm::Function *buildModule(Module &module, const Kernel &kernel, Diagnos
         types.insert(types.end(), function.inputs.size(), word);
         types.insert(types.end(), 2 * function.outputs.size(), pointer);
         types.insert(types.end(), function.inputs.size(), builder.getInt1Ty());
+        if (function.frameWords) types.push_back(pointer);
         auto signature = llvm::FunctionType::get(status, types, false);
         auto body = llvm::Function::Create(signature, llvm::GlobalValue::InternalLinkage,
                                            "body." + function.name, module);
@@ -482,9 +583,11 @@ static llvm::Function *buildModule(Module &module, const Kernel &kernel, Diagnos
     }
     auto &root = kernel.functions.front();
     for (auto &function : kernel.functions) lowerFunction(module, function, kernel.exit && &function == &root);
-    auto signature = llvm::FunctionType::get(status, {pointer, pointer, pointer, pointer}, false);
+    vector<llvm::Type *> parameters(root.frameWords ? 5 : 4, pointer);
+    auto signature = llvm::FunctionType::get(status, parameters, false);
     auto symbol = kernel.name.substr(kernel.name.rfind('/') + 1);
     auto entry = llvm::Function::Create(signature, llvm::GlobalValue::ExternalLinkage, symbol, module);
+    if (root.frameWords) entry->addFnAttr("no-jump-tables", "true");
     builder.SetInsertPoint(BasicBlock::Create(context, "entry", entry));
     vector<Value *> arguments{builder.getInt32(1)}, unbound;
     for (size_t i = 0; i < root.inputs.size(); ++i) {
@@ -507,6 +610,7 @@ static llvm::Function *buildModule(Module &module, const Kernel &kernel, Diagnos
     for (size_t i = 0; i < root.outputs.size(); ++i)
         arguments.push_back(builder.CreateConstGEP1_64(builder.getInt8Ty(), entry->getArg(2), root.inputs.size() + i));
     arguments.insert(arguments.end(), unbound.begin(), unbound.end());
+    if (root.frameWords) arguments.push_back(entry->getArg(4));
     Value *result = builder.CreateCall(module.getFunction("body." + root.name), arguments);
     if (kernel.exit && root.range.array.empty())
         result = builder.CreateSelect(builder.CreateICmpEQ(result, builder.getInt32(0)), result, builder.getInt32(-ENOEXEC));

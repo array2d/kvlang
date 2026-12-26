@@ -228,16 +228,31 @@ jobs:
           sed 's/__SCALE__/6/g' "$cases"/nqueens/nqueens.kv | bin/kvlanglayout /dev/stdin "$store"
           sed 's/__SCALE__/2000/g' "$cases"/iops/iops.kv | bin/kvlanglayout /dev/stdin "$store"
           reason=$(bin/v9 check "$store" /lib/fib 2>&1)
-          grep -F 'region entry=6 exit=7' <<<"$reason"
-          grep -F 'region entry=9 exit=10' <<<"$reason"
-          grep -F 'row 8 still calls a function' <<<"$reason"
-          grep -F 'row 9 still computes add' <<<"$reason"
-          bin/v9 emit "$store" /lib/fib llvm --region=6 | grep -F '_fib.region.6'
-          bin/v9 emit "$store" /lib/fib llvm --region=9 | grep -F 'add i64'
-          if bin/v9 emit "$store" /lib/fib llvm --region=7; then exit 1; fi
-          if bin/v9 compile "$store" /lib/fib -Werror=partial-fusion; then exit 1; fi
-          bin/v9 compile "$store" /lib/fib
-          bin/v9 compile "$store" /lib/nq
+          grep -F 'resume row 8, live b (2 words per frame)' <<<"$reason"
+          grep -F 'resume row 9, live x (2 words per frame)' <<<"$reason"
+          bin/v9 check "$store" /lib/nq | grep -F 'avail count p (8 words per frame)'
+          bin/v9 compile "$store" /lib/fib -Werror=partial-fusion | grep -Fx '/rwkernel/llvm/_fib'
+          bin/v9 compile "$store" /lib/nq -Werror=partial-fusion | grep -Fx '/rwkernel/llvm/_nq'
+          bin/kvlanglayout /dev/stdin "$store" <<'SOURCE'
+          def permute(*int64 #n, *int64 #x, *int64 #y, *int64 #z) -> (*int64 #result) {
+              if (*n == 0) {
+                  *x × 29 + *y × 3 + *z -> *result
+              } else {
+                  permute(*n - 1, *y, *z, *x) -> partial:int64
+                  isnullptr(n) -> absent:bool
+                  if (absent) { 0 -> *result } else { partial + *x -> *result }
+              }
+          }
+          def pause_fib() -> () {
+              fib(10) -> answer:int64
+              _println(answer)
+          }
+          def pause_nq() -> () {
+              _nq(0, 0, 0, 63) -> answer:int64
+              _println(answer)
+          }
+          SOURCE
+          bin/v9 compile "$store" /lib/permute -Werror=partial-fusion
           bin/v9 check "$store" /lib/gcd | grep -F 'reuse frame'
           bin/v9 compile "$store" /lib/gcd
           bin/v9 check "$store" /lib/forwarding | grep -F 'reuse frame'
@@ -404,6 +419,7 @@ jobs:
                   {"observe_failure", {0}, 1, 0, -EDOM, 7, 102, "/lib/fails/.text/[5,0]"},
                   {"observe_failure", {2}, 1, 0, -EDOM, 101, 102, "/lib/fails/.text/[5,0]"},
                   {"late_failure", {0}, 0, 0, -EDOM, 4096, 12, "/lib/late_failure/.text/[9,0]"},
+                  {"deep_failure", {0}, 0, 0, -EDOM, 150, 20, "/lib/recursive_division/.text/[4,0]"},
               };
               for (unsigned index = 0; index < sizeof cases / sizeof *cases; ++index) {
                   const struct WriteCase *item = &cases[index];
@@ -584,6 +600,29 @@ jobs:
               KVLangRuntime runtime = {.kvspace = kvspaceConnect(argv[1])};
               assert(runtime.kvspace);
               kvspace_anchor_t directory;
+              if (argc == 3 && !strncmp(argv[2], "pause_", 6)) {
+                  uint64_t identifier, offset;
+                  assert(createvthread(&runtime, argv[2], NULL, 0, 0, &identifier) == 0);
+                  assert(runvthreaduntilcall(&runtime, identifier) == KVLANG_SUSPENDED);
+                  char path[128];
+                  snprintf(path, sizeof path, "/vthread/@uint64:%llu/@uint32:1/", (unsigned long long)identifier);
+                  assert(kvspaceResolveOffset(runtime.kvspace, path, strlen(path), NULL, KVSPACE_TEXT_STRICT, &offset) == 0);
+                  uint64_t *state = (uint64_t *)(kvspaceXvalueInProcessAddress(runtime.kvspace) + offset + KVSPACE_XVALUE_HEAD_LEN);
+                  assert(state[RWKERNEL_PUBLICATION] && state[RWKERNEL_DEPTH] == 1);
+                  uint64_t *inputs = state + RWKERNEL_ARGUMENTS;
+                  if (!strcmp(argv[2], "pause_fib")) {
+                      assert(inputs[0] == 9 && inputs[1] == 7 && inputs[2] == 8);
+                      inputs[2] = 0;
+                  } else {
+                      assert(inputs[4] == 22 && inputs[10] == 0);
+                      inputs[10] = 40;
+                  }
+                  for (int i = 0; i < 2; ++i) assert(runvthreaduntilcall(&runtime, identifier) == KVLANG_SUSPENDED);
+                  assert(unloadrwkernels(&runtime) == 0);
+                  kvspaceClose(runtime.kvspace);
+                  printf("%llu\n", (unsigned long long)identifier);
+                  return 0;
+              }
               if (argc == 3 && !strcmp(argv[2], "partial")) {
                   check_partial_writes(&runtime);
                   kvspaceClose(runtime.kvspace);
@@ -703,16 +742,29 @@ jobs:
               assert(interpretrwfunc(&runtime, "nq", board, 4, &result, 1) == 0 && result == 4);
               assert(!runtime.pages);
               check_recursion(&runtime, "fib", &limit, 1, 55);
-              assert(loadrwkernel(&runtime, "/rwkernel/llvm/_fib.region.6") == -EEXIST);
-              assert(loadrwkernel(&runtime, "/rwkernel/llvm/_fib.region.9") == -EEXIST);
+              assert(loadrwkernel(&runtime, "/rwkernel/llvm/_fib") == -EEXIST);
+              assert(launchrwkernel(&runtime, "_fib", &limit, 1, &result, 1) == 0 && result == 55);
+              uint64_t permutation[] = {255, 1, 2, 3};
+              assert(launchrwkernel(&runtime, "_permute", permutation, 4, &result, 1) == 0 && result == 548);
+              ++permutation[0];
+              assert(launchrwkernel(&runtime, "_permute", permutation, 4, &result, 1) == -EOVERFLOW && result == 548);
+              uint64_t depths[] = {10, 257}, protected_outputs[] = {11, 22};
+              assert(launchrwkernelbatch(&runtime, "_fib", depths, 1, protected_outputs, 1, 2) == -EOVERFLOW);
+              assert(protected_outputs[0] == 11 && protected_outputs[1] == 22);
               check_recursion(&runtime, "nq", board, 4, 4);
-              assert(loadrwkernel(&runtime, "/rwkernel/llvm/_nq.region.15") == -EEXIST);
-              assert(loadrwkernel(&runtime, "/rwkernel/llvm/_nq.region.23") == -EEXIST);
+              assert(loadrwkernel(&runtime, "/rwkernel/llvm/_nq") == -EEXIST);
+              assert(launchrwkernel(&runtime, "_nq", board, 4, &result, 1) == 0 && result == 4);
+              uint64_t suspended;
+              assert(createvthread(&runtime, "fib", &limit, 1, 1, &suspended) == 0);
+              assert(runvthreaduntilcall(&runtime, suspended) == KVLANG_SUSPENDED);
               const char *helper = "def fibonacci_arguments(*int64 #number) -> (*int64 #a, *int64 #b) {\n"
                                    "*number - 1 -> *a\n*number - 1 -> *b\n}\n";
               assert(kvlangLayoutCode(helper, argv[1], NULL, 0, NULL, 0) == 0);
               check_recursion(&runtime, "fib", &limit, 1, 512);
-              assert(loadrwkernel(&runtime, "/rwkernel/llvm/_fib.region.6") == -ESTALE);
+              assert(loadrwkernel(&runtime, "/rwkernel/llvm/_fib") == -ESTALE);
+              assert(runvthread(&runtime, suspended) == KVLANG_DONE);
+              assert(readvthreadresults(&runtime, suspended, &result, 1) == 0 && result == 384);
+              assert(destroyvthread(&runtime, suspended) == 0);
               assert(unloadrwkernels(&runtime) == 0);
               uint64_t numbers[] = {48, 18};
               assert(interpretrwfunc(&runtime, "gcd", numbers, 2, &result, 1) == 0 && result == 6);
@@ -855,6 +907,10 @@ jobs:
               kvspaceClose(runtime.kvspace);
           }
           SOURCE
+          pending=$("$RUNNER_TEMP/launchrwkernel" "$store" pause_fib)
+          test "$(bin/kvlang resume "$store" "$pending")" = 34
+          pending=$("$RUNNER_TEMP/launchrwkernel" "$store" pause_nq)
+          test "$(bin/kvlang resume "$store" "$pending")" = 44
           source_store="shm://$RUNNER_TEMP/source"
           bin/kvlanglayout rwkernel "$source_store" clang "${kernels[@]}"
           for name in iops prime_sieve; do
@@ -918,6 +974,17 @@ jobs:
               102 -> two:int64
               fails(*n) -> (one, two)
           }
+          def recursive_division(*int64 #n) -> (*int64 #result) {
+              if (*n == 0) { 11 ÷ *n -> *result } else {
+                  recursive_division(*n - 1) -> r:int64
+                  r + *n -> *result
+              }
+          }
+          def deep_failure() -> () {
+              150 -> one:int64
+              20 -> two:int64
+              recursive_division(9) -> one
+          }
           def late_failure() -> () {
               0 -> one:int64
               0 -> two:int64
@@ -937,7 +1004,7 @@ jobs:
           bin/v9 compile "$source_store" /lib/optional_value
           "$RUNNER_TEMP/launchrwkernel" "$source_store" partial
           bin/v9 check "$source_store" /lib/fails 2>&1 | grep -F 'forwarding temporary outputs'
-          for name in divide_pair reorder fails late_failure; do
+          for name in divide_pair reorder fails late_failure recursive_division; do
             bin/v9 compile "$source_store" "/lib/$name"
             "$RUNNER_TEMP/launchrwkernel" "$source_store" partial
           done

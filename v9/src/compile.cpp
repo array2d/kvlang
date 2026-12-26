@@ -2,6 +2,7 @@
 #include <charconv>
 #include <filesystem>
 #include <sstream>
+#include <ranges>
 #include <rwkernel_argument.h>
 
 namespace v9 {
@@ -358,6 +359,42 @@ static void classifyRecursion(Function &function) {
     }
 }
 
+static void planContinuations(const Kernel &kernel, Function &function) {
+    std::map<uint32_t, std::set<string>> live;
+    bool changed;
+    do {
+        changed = false;
+        for (auto &[row, step] : std::views::reverse(function.rows)) {
+            std::set<string> required;
+            for (auto next : step.successors) {
+                const auto &successor = live[next];
+                required.insert(successor.begin(), successor.end());
+            }
+            for (auto &output : step.writes) required.erase(output.name);
+            if (step.function) {
+                auto child = std::ranges::find(kernel.functions, step.target, &Function::name);
+                for (size_t i = 0; i < step.writes.size(); ++i)
+                    if (child->inplace.contains(child->outputs[i].name)) required.insert(step.writes[i].name);
+            }
+            if (step.target != "_isnullptr")
+                for (auto &input : step.target == "_return" ? function.outputs : step.reads)
+                    if (!input.name.empty() && input.name != "_") required.insert(input.name);
+            if (live[row] != required) {
+                changed = true;
+                live[row] = std::move(required);
+            }
+        }
+    } while (changed);
+    for (auto &[row, step] : function.rows) {
+        if (!step.function || step.target != function.name) continue;
+        auto saved = live.at(step.successors.front());
+        saved.erase(step.writes.front().name);
+        if (saved.size() >= UINT16_MAX) throw Unsupported("too many live values at recursive call");
+        function.frameWords = std::max(function.frameWords, uint16_t(1 + saved.size()));
+        function.continuations[row] = {saved.begin(), saved.end()};
+    }
+}
+
 static void lower(const Library &library, Kernel &kernel, Function &function, std::set<string> &active) {
     active.insert(function.name);
     kernel.sources.emplace_back(function.name, function.ctime);
@@ -456,7 +493,10 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
     require(!function.outputs.empty(), function.name + " has no output slots for a whole-function kernel");
     validateFlow(kernel, function);
     classifyRecursion(function);
-    if (!function.retained.empty()) {
+    if (!function.retained.empty() && !kernel.exit && &function == &kernel.functions.front() &&
+        function.outputs.size() == 1 && function.tail.empty() && writesOnlyAtReturn(function)) {
+        planContinuations(kernel, function);
+    } else if (!function.retained.empty()) {
         Unsupported error("non-tail recursion requires a KVSpace frame for each call", "/lib/" + function.name);
         error.notes = function.retained;
         throw error;
@@ -538,7 +578,7 @@ vector<Kernel> compile(const Library &library, const string &path, Diagnostics &
                 diagnostics.report("remark", "-Rpass-missed=fusion", item.location, item.message);
         return regions;
     }
-    if (!kernel.functions.front().tail.empty()) library.verifyPositions(root);
+    if (!kernel.functions.front().tail.empty() || kernel.functions.front().frameWords) library.verifyPositions(root);
     vector<Kernel> result;
     result.push_back(std::move(kernel));
     return result;

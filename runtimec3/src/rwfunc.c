@@ -12,7 +12,7 @@
 
 #define REQUIRE_SUCCESS(expression) do { int error = (expression); if (error) return error; } while (0)
 
-enum { MAXIMUM_STACK_DEPTH = 256, KEY_CAPACITY = 4096, FRAME_STATE = 3, INDIRECT_BINDINGS = 2 };
+enum { KEY_CAPACITY = 4096, FRAME_STATE = 3, INDIRECT_BINDINGS = 2 };
 
 typedef KVLangSlice Slice;
 typedef KVLangSlot Slot;
@@ -40,6 +40,7 @@ typedef struct {
     uint64_t identifier;
     Position position;
     uint32_t rejected_entry;
+    bool suspend;
     kvspace_anchor_t thread, stack, text, definition, library, artifacts;
     FrameState *state;
     uint16_t pending_bytes;
@@ -116,6 +117,7 @@ static void locate(Frame *frame, void *space, uint64_t identifier, Position posi
     frame->identifier = identifier;
     frame->position = position;
     frame->rejected_entry = 0;
+    frame->suspend = false;
     frame->directory_length = snprintf(frame->directory, sizeof frame->directory, "/vthread/@uint64:%llu/@uint32:%u/",
              (unsigned long long)identifier, position.stack);
 }
@@ -557,7 +559,7 @@ static int push_frame(Frame *frame, const Frame *caller, const char *function, c
                       uint16_t read_count, uint16_t write_count) {
     if (!*function || *function == '/')
         return -EINVAL;
-    if (frame->position.stack > MAXIMUM_STACK_DEPTH)
+    if (frame->position.stack > RWKERNEL_MAXIMUM_DEPTH)
         return -EOVERFLOW;
     size_t length = strlen(function);
     if (length + 5 >= KEY_CAPACITY)
@@ -880,7 +882,8 @@ static int execute(KVLangRuntime *runtime, const Frame *frame, const char *targe
             REQUIRE_SUCCESS(read_operand(frame, -i - 1, &types[i], &arguments[i]));
     }
     memset(types + reads, 0, writes);
-    int status = launchrwkernelbound(runtime, target, arguments, reads, results, writes, types, frame, bind_output);
+    KVLangBindings bindings = {frame, bind_output, &frame->stack, frame->position.stack, frame->position.row, frame->suspend};
+    int status = launchrwkernelbound(runtime, target, arguments, reads, results, writes, types, &bindings);
     for (int i = 0; i < writes; ++i)
         if (types[reads + i] && types[reads + i] < RWKERNEL_UNINITIALIZED)
             REQUIRE_SUCCESS(write_operand(frame, i + 1, types[reads + i], results[i]));
@@ -1014,7 +1017,13 @@ static int step(KVLangRuntime *runtime, Frame *frame, bool compiled, bool *enter
             if (length >= sizeof(int64_t) + name.length + 1 &&
                 !memcmp(sources + sizeof(int64_t), target, name.length + 1)) {
                 status = invoke(runtime, frame, key, reads, writes);
-                if (status != -ESTALE && status != -ENOEXEC)
+                if (status == -EDOM || status == -EOVERFLOW) {
+                    const uint8_t *signature;
+                    if (kvspaceXvalueGetAttr(wire, total, 4, &signature, &length) || length < 5)
+                        return -EBADMSG;
+                    if (!(signature[4] & RWKERNEL_RECURSIVE)) return status;
+                    frame->artifacts = (kvspace_anchor_t){0};
+                } else if (status != -ESTALE && status != -ENOEXEC)
                     return status;
             }
         } else if (status != -ENOENT) {
@@ -1115,11 +1124,12 @@ static int record_step(KVLangRuntime *runtime, uint64_t identifier, int status) 
     return status;
 }
 
-static int advance(KVLangRuntime *runtime, uint64_t identifier, bool compiled, KVLangBackedge *backedge) {
+static int advance(KVLangRuntime *runtime, uint64_t identifier, bool compiled, bool suspend, KVLangBackedge *backedge) {
     Frame frame;
     REQUIRE_SUCCESS(execution_frame(runtime, identifier, &frame));
     bool enter = true;
     for (;;) {
+        frame.suspend = suspend;
         int status = step(runtime, &frame, compiled && frame.artifacts.node_offset, &enter, backedge);
         if (status)
             return record_step(runtime, identifier, status);
@@ -1140,11 +1150,15 @@ int stepvthread(KVLangRuntime *runtime, uint64_t identifier) {
 }
 
 int runvthread(KVLangRuntime *runtime, uint64_t identifier) {
-    return advance(runtime, identifier, true, NULL);
+    return advance(runtime, identifier, true, false, NULL);
+}
+
+int runvthreaduntilcall(KVLangRuntime *runtime, uint64_t identifier) {
+    return advance(runtime, identifier, true, true, NULL);
 }
 
 int runvthreaduntilbackedge(KVLangRuntime *runtime, uint64_t identifier, KVLangBackedge *backedge) {
-    return advance(runtime, identifier, true, backedge);
+    return advance(runtime, identifier, true, false, backedge);
 }
 
 int bindhostoperand(KVLangRuntime *runtime, uint64_t identifier, int column, KVLangSlot *operand, char key[4096]) {
@@ -1233,7 +1247,7 @@ int interpretrwfunc(KVLangRuntime *runtime, const char *function,
     REQUIRE_SUCCESS(createvthread(runtime, function, reads, read_count, write_count, &identifier));
     int status = write_count ? initialize_inplace(runtime, identifier, writes, write_count) : 0;
     if (!status)
-        status = advance(runtime, identifier, false, NULL);
+        status = advance(runtime, identifier, false, false, NULL);
     if (status == KVLANG_HOST)
         status = -ENOTSUP;
     if (status == KVLANG_DONE)

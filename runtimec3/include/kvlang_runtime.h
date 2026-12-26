@@ -18,10 +18,18 @@ int loadrwkernel(KVLangRuntime *runtime, const char *artifact);
 int unloadrwkernels(KVLangRuntime *runtime);
 
 typedef int (*KVLangBindOutput)(const void *, int, uint8_t, uint8_t *, uint64_t *);
+typedef struct {
+    const void *frame;
+    KVLangBindOutput bind;
+    const void *stack;
+    uint32_t depth, row;
+    int suspend;
+} KVLangBindings;
+
 int launchrwkernelbound(KVLangRuntime *runtime, const char *name,
                         const uint64_t *reads, uint16_t read_count,
                         uint64_t *writes, uint16_t write_count, uint8_t *types,
-                        const void *frame, KVLangBindOutput bind_output);
+                        const KVLangBindings *bindings);
 int launchrwkerneltyped(KVLangRuntime *runtime, const char *name,
                         const uint64_t *reads, uint16_t read_count,
                         uint64_t *writes, uint16_t write_count, uint8_t *types);
@@ -33,7 +41,7 @@ int launchrwkernel(KVLangRuntime *runtime, const char *name,
                    uint64_t *writes, uint16_t write_count);
 int createvthread(KVLangRuntime *runtime, const char *function, const uint64_t *reads,
                   uint16_t read_count, uint16_t write_count, uint64_t *identifier);
-enum { KVLANG_DONE = 1, KVLANG_HOST = 2, KVLANG_BACKEDGE = 3 };
+enum { KVLANG_DONE = 1, KVLANG_HOST = 2, KVLANG_BACKEDGE = 3, KVLANG_SUSPENDED = 4 };
 
 typedef struct {
     char function[4096];
@@ -54,6 +62,7 @@ typedef struct {
 int bindhostoperand(KVLangRuntime *runtime, uint64_t identifier, int column, KVLangSlot *operand, char key[4096]);
 int completehostcall(KVLangRuntime *runtime, uint64_t identifier, int status);
 int runvthread(KVLangRuntime *runtime, uint64_t identifier);
+int runvthreaduntilcall(KVLangRuntime *runtime, uint64_t identifier);
 int runvthreaduntilbackedge(KVLangRuntime *runtime, uint64_t identifier, KVLangBackedge *backedge);
 int stepvthread(KVLangRuntime *runtime, uint64_t identifier);
 int vthreaderrorlocation(KVLangRuntime *runtime, uint64_t identifier, char key[4096]);

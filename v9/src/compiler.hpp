@@ -59,6 +59,8 @@ struct Function {
     std::set<string> optional, inplace;
     std::set<uint32_t> tail;
     vector<Finding> retained;
+    std::map<uint32_t, vector<string>> continuations;
+    uint16_t frameWords = 0;
 };
 
 inline string cSourceKey(const string &name) {
