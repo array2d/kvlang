@@ -604,10 +604,17 @@ static void lowerFunction(Module &module, const Function &function, bool region,
         }
         if (step.target == "kvlang/_resolvekey") {
             auto pointer = builder.getPtrTy();
-            auto lookup = module.getOrInsertFunction("kvlangReadIntegerMember", builder.getInt32Ty(), pointer, word, pointer);
-            auto status = builder.CreateCall(lookup, {builder.CreateIntToPtr(arguments[0], pointer), arguments[1],
-                                                     slots.at(step.writes.front().name)});
-            reject(builder, builder.CreateICmpNE(status, builder.getInt32(0)), status);
+            auto lookup = module.getOrInsertFunction(integerMemberLookup, builder.getInt32Ty(), pointer, word, pointer);
+            auto &output = step.writes.front();
+            auto result = slots.at(output.name);
+            auto status = builder.CreateCall(lookup, {builder.CreateIntToPtr(arguments[0], pointer), arguments[1], result});
+            auto present = builder.CreateICmpEQ(status, builder.getInt32(0));
+            Value *failure = builder.CreateNot(present);
+            if (output.type == "bool") {
+                failure = builder.CreateAnd(failure, builder.CreateICmpNE(status, builder.getInt32(-ENOENT)));
+                builder.CreateStore(builder.CreateZExt(present, word), result);
+            }
+            reject(builder, failure, status);
         } else if (array && !step.dimensions.empty()) {
             bool write = step.target == "compactarray/_set";
             auto address = builder.CreateGEP(word, array, arguments[write ? 0 : 1]);
@@ -772,7 +779,7 @@ static string bindCalls(llvm::Function &entry) {
     for (auto &instruction : llvm::instructions(entry)) {
         auto call = llvm::dyn_cast<llvm::CallInst>(&instruction);
         if (!call) continue;
-        if (auto target = call->getCalledFunction(); target && target->getName() == "kvlangReadIntegerMember") {
+        if (auto target = call->getCalledFunction(); target && target->getName() == integerMemberLookup) {
             Builder builder(call);
             call->setCalledOperand(builder.CreateLoad(builder.getPtrTy(), call->getArgOperand(0)));
             continue;

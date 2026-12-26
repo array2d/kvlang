@@ -29,7 +29,8 @@ class Flow {
     bool loopInstruction(const Instruction &step) const {
         if (step.target == function.name || step.target == "_return") return false;
         if (!primitive(step.target) && !step.function && step.target != "compactarray/_at" &&
-            step.target != "compactarray/_set" && library.implementationTarget(step.target) != "compute")
+            step.target != "compactarray/_set" && step.implementation != integerMemberLookup &&
+            library.implementationTarget(step.target) != "compute")
             return false;
         auto local = [](const Operand &operand) {
             return operand.name != "_" && std::ranges::all_of(operand.name, [](unsigned char c) {
@@ -38,7 +39,8 @@ class Flow {
         };
         for (size_t index = 0; index < step.reads.size(); ++index) {
             const auto &value = step.reads[index];
-            if (step.function && rwkernel_map_input(loopInput(value.type))) {
+            if ((step.function || (step.implementation == integerMemberLookup && !index)) &&
+                rwkernel_map_input(loopInput(value.type))) {
                 if (value.name.empty() || (!local(value) && !value.name.starts_with("*[0,-"))) return false;
             } else if (index == 0 && step.target == "compactarray/_at") {
                 if (!loopInput(value.type) || !local(value) || value.name.empty()) return false;
@@ -141,7 +143,7 @@ class Flow {
         std::map<string, vector<Block *>> initializers, updates;
         for (auto block : body) {
             auto &step = instruction(block);
-            if (step.function || step.target == "_div" || step.target == "_mod")
+            if (step.function || step.target == "kvlang/_resolvekey" || step.target == "_div" || step.target == "_mod")
                 return barrier(block, "can fail after an in-place write");
             if (step.target == "compactarray/_set") {
                 if (!loop.contains(block) || step.writes[0].name != array.name ||

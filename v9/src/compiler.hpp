@@ -28,6 +28,8 @@ struct Operand {
     bool operator==(const Operand &) const = default;
 };
 
+inline constexpr auto integerMemberLookup = "kvspace.integer.member";
+
 struct Instruction {
     string target;
     uint32_t line = 0, column = 0;

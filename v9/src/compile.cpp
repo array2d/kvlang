@@ -201,26 +201,40 @@ static void arrayAccess(const Library &library, Kernel &kernel, Instruction &ste
         kernel.sources.emplace_back(dependency, time);
 }
 
-static void readMember(const Library &library, Kernel &kernel, Function &function, Instruction &step) {
-    require(step.reads.size() == 2 && step.writes.size() == 1 && step.successors.size() == 1 &&
-                rwkernel_map_input(loopInput(step.reads[0].type)), "expected an integer map and an integer key");
-    auto &pointer = step.writes.front();
-    auto &read = function.rows.at(step.successors.front());
-    auto indirect = "*" + pointer.name;
-    require(pointer.type == "*int64" && pointer.name.starts_with('_') &&
-                read.target == "_copy" && read.reads.size() == 1 && read.reads[0].name == indirect,
-            "map path escapes an immediate read. Retain the original key binding");
-    for (auto &[row, other] : function.rows) {
-        if (&other != &step) {
-            require(std::ranges::find(other.successors, step.successors.front()) == other.successors.end(),
-                    "map read has another predecessor");
-            for (auto &write : other.writes)
-                require(write.name != pointer.name && write.name != indirect, "map path may be written");
-        }
-        for (auto &input : other.reads)
-            require(input.name != pointer.name && (input.name != indirect || &other == &read),
-                    "map path is used more than once");
+static Function foldMemberReads(Function function) {
+    if (std::ranges::none_of(function.rows, [](const auto &row) { return row.second.target == "kvlang/_resolvekey"; }))
+        return function;
+    std::map<string, unsigned> uses;
+    std::map<uint32_t, unsigned> predecessors;
+    for (auto &[row, step] : function.rows) {
+        for (auto &value : step.reads) ++uses[value.name];
+        for (auto &value : step.writes) ++uses[value.name];
+        for (auto next : step.successors) ++predecessors[next];
     }
+    for (auto &[row, step] : function.rows) {
+        if (step.target != "kvlang/_resolvekey" || step.reads.size() != 2 || step.writes.size() != 1 ||
+            step.successors.size() != 1 || !rwkernel_map_input(loopInput(step.reads[0].type))) continue;
+        auto &pointer = step.writes.front();
+        auto next = step.successors.front();
+        auto &consumer = function.rows.at(next);
+        auto indirect = "*" + pointer.name;
+        if (pointer.type != "*int64" || !pointer.name.starts_with('_') || uses[pointer.name] != 1 ||
+            uses[indirect] != 1 || predecessors[next] != 1 || consumer.reads.empty() ||
+            consumer.reads[0].name != indirect) continue;
+        bool presence = (consumer.target == "_eq" || consumer.target == "_neq") &&
+                        consumer.reads.size() == 2 && consumer.reads[1] == Operand{"", "*int64"};
+        if (!presence && (consumer.target != "_copy" || consumer.reads.size() != 1)) continue;
+        step.implementation = integerMemberLookup;
+        pointer.type = presence ? "bool" : "int64";
+        consumer.reads = {pointer};
+        consumer.target = consumer.target == "_eq" ? "_not" : "_copy";
+    }
+    return function;
+}
+
+static void readMember(const Library &library, Kernel &kernel, Instruction &step) {
+    require(step.implementation == integerMemberLookup,
+            "map path escapes an immediate integer read or presence check. Retain the original key binding");
     string base = "/lib/" + step.target;
     auto dependency = step.target + "/.implementation/c";
     require(library.implementationTarget(step.target) == "slot" &&
@@ -232,8 +246,6 @@ static void readMember(const Library &library, Kernel &kernel, Function &functio
     if (std::ranges::none_of(kernel.sources, [&](const auto &item) { return item.first == dependency; }))
         kernel.sources.emplace_back(dependency, library.ctime(dependency));
     typed(step.reads[1], "int64", -2);
-    pointer.type = "int64";
-    read.reads[0] = pointer;
 }
 
 static void operation(const Library &library, Kernel &kernel, Instruction &step) {
@@ -498,7 +510,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
                         "cannot read output parameter");
             }
             if (member) {
-                readMember(library, kernel, function, step);
+                readMember(library, kernel, step);
             } else if (!step.function) {
                 operation(library, kernel, step);
             } else {
@@ -506,7 +518,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
                         "mutual recursion through " + step.target);
                 auto child = std::ranges::find(kernel.functions, step.target, &Function::name);
                 if (child == kernel.functions.end()) {
-                    auto &callee = kernel.functions.emplace_back(library.function(step.target));
+                    auto &callee = kernel.functions.emplace_back(foldMemberReads(library.function(step.target)));
                     lower(library, kernel, callee, active);
                     child = std::ranges::find(kernel.functions, step.target, &Function::name);
                 }
@@ -598,7 +610,7 @@ vector<Kernel> compile(const Library &library, const string &path, Diagnostics &
         throw Unsupported("optional parameters require whole-function compilation");
     if (requestedHeader) {
         vector<Finding> missed;
-        auto regions = extractRegions(library, root, symbol, missed, requestedHeader);
+        auto regions = extractRegions(library, foldMemberReads(root), symbol, missed, requestedHeader);
         if (regions.empty()) {
             Unsupported failure("no compilable loop at this entry", instructionKey(name, requestedHeader));
             failure.notes = std::move(missed);
@@ -617,7 +629,7 @@ vector<Kernel> compile(const Library &library, const string &path, Diagnostics &
     }
     Kernel kernel;
     kernel.name = symbol;
-    kernel.functions.push_back(root);
+    kernel.functions.push_back(foldMemberReads(root));
     std::set<string> active;
     try {
         lower(library, kernel, kernel.functions.front(), active);
@@ -625,7 +637,7 @@ vector<Kernel> compile(const Library &library, const string &path, Diagnostics &
         if (!root.optional.empty()) throw;
         vector<Finding> missed;
         auto &checked = kernel.functions.front();
-        auto regions = extractRegions(library, checked.retained.empty() ? root : checked, symbol, missed, 0);
+        auto regions = extractRegions(library, checked.retained.empty() ? foldMemberReads(root) : checked, symbol, missed, 0);
         if (regions.empty()) {
             failure.notes.insert(failure.notes.end(), missed.begin(), missed.end());
             throw;

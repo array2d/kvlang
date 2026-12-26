@@ -1110,6 +1110,10 @@ jobs:
           bin/v9 compile "$loops" /lib/test
           if missing=$(bin/kvlang run "$loops" /lib/test 2>&1); then exit 1; fi
           grep -F '/lib/bsearch/.text/[10,0]: error:' <<<"$missing"
+          sed -e 's/__SCALE__/64/g' -e 's|i -> h/{key}|if (i % 2 == 0) { i -> h/{key} }|' "$cases"/hash_table/hash_table.kv | bin/kvlanglayout /dev/stdin "$loops"
+          bin/kvlang run "$loops" /lib/test | grep -Fx 'hash: hits = 32 sum = 992'
+          bin/v9 compile "$loops" /lib/test | grep -E '^/rwkernel/llvm/_test\.region\.[0-9]+$'
+          bin/kvlang run "$loops" /lib/test | grep -Fx 'hash: hits = 32 sum = 992'
           for scale in 32 64 128; do
             sed "s/__SCALE__/$scale/g" "$cases"/quicksort/quicksort.kv | bin/kvlanglayout /dev/stdin "$loops"
             expected=$(bin/kvlang run "$loops" /lib/test | grep -F 'qsort:')
