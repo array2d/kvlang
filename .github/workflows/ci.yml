@@ -82,6 +82,18 @@ jobs:
                   countdown(next, new_count) -> *answer
               }
           }
+          def rotate(*int64 #remaining, *int64 #first, *int64 #second, *int64 #bias) -> (*int64 #answer) {
+              if (*remaining == 0) {
+                  *first × 100 + *second + *bias -> *answer
+              } else {
+                  *remaining - 1 -> next:int64
+                  *first + *second -> sum:int64
+                  rotate(next, sum, *first, *bias) -> *answer
+              }
+          }
+          def relay_rotation(*int64 #input) -> (*int64 #output) {
+              rotate(4, 1, 2, *input) -> *output
+          }
           def shifted(*int64 #value, *int64 #count) -> (*int64 #result) {
               absolute(*value) -> magnitude:int64
               opposite(magnitude) -> first:int64
@@ -196,7 +208,7 @@ jobs:
           done
           if reason=$(echo 'def invalid() -> () { _sqrt(144) }' | bin/kvlanglayout /dev/stdin "$store" 2>&1); then exit 1; fi
           grep -F 'cannot pass int64 to float64' <<<"$reason"
-          for name in quotient countdown root distance squared choose compare_tags; do
+          for name in quotient countdown rotate root distance squared choose compare_tags; do
             bin/v9 compile "$store" "/lib/$name"
           done
           bin/v9 check "$store" /lib/shifted
@@ -422,6 +434,34 @@ jobs:
                   assert(destroyvthread(runtime, identifier) == 0);
               }
           }
+          static void check_rotation(KVLangRuntime *runtime, const char *store) {
+              uint64_t identifier, output, bias = 5;
+              assert(createvthread(runtime, "relay_rotation", &bias, 1, 1, &identifier) == 0);
+              for (int step = 0; step < 13; ++step)
+                  assert(stepvthread(runtime, identifier) == 0);
+              KVLangRuntime resumed = {.kvspace = kvspaceConnect(store)};
+              assert(resumed.kvspace);
+              char path[160];
+              snprintf(path, sizeof path, "/vthread/@uint64:%llu/@uint32:2/", (unsigned long long)identifier);
+              kvspace_anchor_t frame;
+              assert(kvspaceAnchorOf(resumed.kvspace, path, strlen(path), NULL, KVSPACE_TEXT_STRICT, &frame) == 0);
+              const char *targets[] = {"@uint32:2/next‥1", "@uint32:2/sum‥1", "@uint32:2/sum", "[0,-1]", "[0,1]"};
+              const char *columns[] = {"[0,-1]", "[0,-2]", "[0,-3]", "[0,-4]", "[0,1]"};
+              for (unsigned index = 0; index < sizeof columns / sizeof *columns; ++index) {
+                  uint8_t encoded[160];
+                  uint64_t length;
+                  snprintf(path, sizeof path, "/vthread/@uint64:%llu/%s", (unsigned long long)identifier, targets[index]);
+                  assert(kvspaceKeyEncode(path, strlen(path), NULL, KVSPACE_TEXT_STRICT, encoded, sizeof encoded, &length) == 0);
+                  RWKernelCall call = {.space = resumed.kvspace, .anchor = &frame, .suffix = columns[index]};
+                  check_value(&call, "*int64", encoded, length);
+              }
+              int status;
+              do { status = stepvthread(&resumed, identifier); } while (!status);
+              assert(status == KVLANG_DONE);
+              assert(readvthreadresults(&resumed, identifier, &output, 1) == 0 && output == 1112);
+              assert(destroyvthread(&resumed, identifier) == 0);
+              kvspaceClose(resumed.kvspace);
+          }
           static void check_relay(KVLangRuntime *runtime) {
               uint64_t identifier, offset;
               assert(createvthread(runtime, "test", NULL, 0, 0, &identifier) == 0);
@@ -624,8 +664,9 @@ jobs:
               assert(kvlangLayoutPrintstack(path, argv[1], stack, sizeof stack, error, sizeof error) == 0);
               assert(strstr(stack, "frames=1") && strstr(stack, "pc: stackid=1 s0=1"));
               assert(strstr(stack, "[0,-1] = int64:2") && strstr(stack, "[0,-2] = int64:5"));
-              assert(!strstr(stack, "next =") && !strstr(stack, "new_count ="));
+              assert(strstr(stack, "next = int64:2") && strstr(stack, "new_count = int64:5"));
               assert(destroyvthread(&runtime, identifier) == 0);
+              check_rotation(&runtime, argv[1]);
               uint64_t input = INT64_MAX, output = 0;
               assert(interpretrwfunc(&runtime, "score", &input, 1, &output, 1) == 0);
               assert(output == input + 1);
