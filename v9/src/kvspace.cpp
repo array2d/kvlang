@@ -262,7 +262,7 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
         auto &entry = kernel.functions.front();
         append(signature, uint16_t(entry.inputs.size()));
         append(signature, uint16_t(entry.outputs.size()));
-        signature.push_back(code.canFail);
+        signature.push_back(code.canFail | (kernel.exit ? 0 : RWKERNEL_REPORT_WRITES));
         for (const auto &input : entry.inputs) signature.push_back(loopInput(input.type));
         for (const auto &output : entry.outputs)
             signature.push_back(output.name == entry.range.array ? RWKERNEL_INPLACE_ARRAY : scalar(output.type));

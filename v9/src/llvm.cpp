@@ -314,12 +314,21 @@ static Value *compute(Builder &builder, Module &module, const Instruction &step,
     return builder.CreateZExt(builder.CreateICmp(predicates.at(name), left, right), builder.getInt64Ty());
 }
 
-static void lowerFunction(Module &module, const Function &function) {
+static void lowerFunction(Module &module, const Function &function, bool region) {
     auto body = module.getFunction("body." + function.name);
     auto &context = module.getContext();
     Builder builder(BasicBlock::Create(context, "entry", body));
     auto word = builder.getInt64Ty();
-    std::map<string, Value *> slots;
+    std::map<string, Value *> slots, written;
+    auto localWrite = builder.CreateAlloca(builder.getInt8Ty());
+    if (!region) {
+        for (size_t i = 0; i < function.outputs.size(); ++i) {
+            auto &output = function.outputs[i];
+            auto argument = 1 + function.inputs.size() + i;
+            slots[output.name] = body->getArg(argument);
+            written[output.name] = body->getArg(argument + function.outputs.size());
+        }
+    }
     auto allocate = [&](const Operand &value) {
         if (!slots.contains(value.name)) slots[value.name] = builder.CreateAlloca(word);
     };
@@ -356,7 +365,7 @@ static void lowerFunction(Module &module, const Function &function) {
     for (auto &[row, step] : function.rows) {
         builder.SetInsertPoint(blocks.at(row));
         if (step.target == "_return") {
-            for (size_t i = 0; i < function.outputs.size(); ++i)
+            for (size_t i = 0; region && i < function.outputs.size(); ++i)
                 if (function.outputs[i].name != range.array)
                     builder.CreateStore(load(function.outputs[i]),
                                         body->getArg(1 + function.inputs.size() + i));
@@ -392,11 +401,16 @@ static void lowerFunction(Module &module, const Function &function) {
         } else if (step.function) {
             arguments.insert(arguments.begin(), depth);
             for (auto &output : step.writes) arguments.push_back(slots.at(output.name));
+            for (auto &output : step.writes)
+                arguments.push_back(written.contains(output.name) ? written.at(output.name) : localWrite);
             auto status = builder.CreateCall(module.getFunction("body." + step.target), arguments);
             reject(builder, builder.CreateICmpNE(status, builder.getInt32(0)), status);
         } else {
             auto result = compute(builder, module, step, std::move(arguments));
-            builder.CreateStore(result, slots.at(step.writes[0].name));
+            auto &output = step.writes.front();
+            builder.CreateStore(result, slots.at(output.name));
+            if (written.contains(output.name))
+                builder.CreateStore(builder.getInt8(scalar(output.type)), written.at(output.name));
         }
         builder.CreateBr(next);
     }
@@ -415,14 +429,14 @@ static llvm::Function *buildModule(Module &module, const Kernel &kernel, Diagnos
     for (auto &function : kernel.functions) {
         vector<llvm::Type *> types{status};
         types.insert(types.end(), function.inputs.size(), word);
-        types.insert(types.end(), function.outputs.size(), pointer);
+        types.insert(types.end(), 2 * function.outputs.size(), pointer);
         auto signature = llvm::FunctionType::get(status, types, false);
         auto body = llvm::Function::Create(signature, llvm::GlobalValue::InternalLinkage,
                                            "body." + function.name, module);
         body->addFnAttr(llvm::Attribute::AlwaysInline);
     }
-    for (auto &function : kernel.functions) lowerFunction(module, function);
     auto &root = kernel.functions.front();
+    for (auto &function : kernel.functions) lowerFunction(module, function, kernel.exit && &function == &root);
     auto signature = llvm::FunctionType::get(status, {pointer, pointer, pointer, pointer}, false);
     auto symbol = kernel.name.substr(kernel.name.rfind('/') + 1);
     auto entry = llvm::Function::Create(signature, llvm::GlobalValue::ExternalLinkage, symbol, module);
@@ -437,6 +451,8 @@ static llvm::Function *buildModule(Module &module, const Kernel &kernel, Diagnos
     }
     for (size_t i = 0; i < root.outputs.size(); ++i)
         arguments.push_back(builder.CreateConstGEP1_64(word, entry->getArg(1), i));
+    for (size_t i = 0; i < root.outputs.size(); ++i)
+        arguments.push_back(builder.CreateConstGEP1_64(builder.getInt8Ty(), entry->getArg(2), root.inputs.size() + i));
     builder.CreateRet(builder.CreateCall(module.getFunction("body." + root.name), arguments));
     if (llvm::verifyModule(module, &llvm::errs())) throw runtime_error("invalid LLVM module");
     return entry;

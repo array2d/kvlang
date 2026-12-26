@@ -738,9 +738,13 @@ static int execute(KVLangRuntime *runtime, const Frame *frame, const char *targe
         for (int i = 0; i < reads; ++i)
             REQUIRE_SUCCESS(read_operand(frame, -i - 1, &types[i], &arguments[i]));
     }
-    REQUIRE_SUCCESS(launchrwkerneltyped(runtime, target, arguments, reads, results, writes, types));
+    memset(types + reads, 0, writes);
+    int status = launchrwkerneltyped(runtime, target, arguments, reads, results, writes, types);
     for (int i = 0; i < writes; ++i)
-        REQUIRE_SUCCESS(write_operand(frame, i + 1, types[reads + i], results[i]));
+        if (types[reads + i])
+            REQUIRE_SUCCESS(write_operand(frame, i + 1, types[reads + i], results[i]));
+    if (status)
+        return status;
     Position next = frame->position;
     ++next.row;
     return publish(frame, next);

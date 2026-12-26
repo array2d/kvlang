@@ -8,6 +8,8 @@
     apply(log, 1) apply(log10, 1) apply(log2, 1) apply(pow, 2) apply(round, 1) \
     apply(sin, 1) apply(sinh, 1) apply(tan, 1) apply(tanh, 1) apply(trunc, 1)
 
+enum { RWKERNEL_CAN_FAIL = 1, RWKERNEL_REPORT_WRITES = 2 };
+
 enum { RWKERNEL_INT64 = 1, RWKERNEL_BOOL = 2, RWKERNEL_FLOAT64 = 4, RWKERNEL_UTF32 = 8,
        RWKERNEL_READ_ARRAY = 16, RWKERNEL_INPLACE_ARRAY = 32, RWKERNEL_UTF8 = 64, RWKERNEL_ASCII = 128 };
 

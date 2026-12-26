@@ -32,7 +32,7 @@ typedef struct RWKernel {
     const char *name;
     uint16_t read_count;
     uint16_t write_count;
-    uint8_t can_fail;
+    uint8_t flags;
     Entry entry;
     ComputeEntry compute;
     MathFunction *math;
@@ -246,7 +246,7 @@ static int load_code(KVLangRuntime *runtime, const char *name, const RWKernel **
 #error Unsupported processor
 #endif
     if (architecture_length != sizeof target - 1 || memcmp(architecture, target, architecture_length) ||
-        counts_length < 5 || counts[4] > 1 || !(counts[2] | counts[3]) ||
+        counts_length < 5 || (counts[4] & ~(RWKERNEL_CAN_FAIL | RWKERNEL_REPORT_WRITES)) || !(counts[2] | counts[3]) ||
         counts_length != 5 + (counts[0] | counts[1] << 8) + (counts[2] | counts[3] << 8))
         return -ENOEXEC;
 
@@ -257,7 +257,7 @@ static int load_code(KVLangRuntime *runtime, const char *name, const RWKernel **
     kernel->name = strcpy((char *)(kernel + 1), name);
     kernel->read_count = counts[0] | (counts[1] << 8);
     kernel->write_count = counts[2] | (counts[3] << 8);
-    kernel->can_fail = counts[4];
+    kernel->flags = counts[4];
     kernel->signature = memcpy((char *)(kernel + 1) + name_size, counts + 5, counts_length - 5);
     status = bind_sources(runtime->kvspace, kernel, sources, sources_length);
     if (!status)
@@ -393,13 +393,16 @@ static int launch(KVLangRuntime *runtime, const char *name,
                 return release(runtime, -EDOM);
     const uint64_t *input = read_count ? reads : writes;
     size_t size = rows * write_count * sizeof(uint64_t);
-    uint64_t *results = rows > 1 && kernel->can_fail ? malloc(size) : writes;
+    bool report = kernel->flags & RWKERNEL_REPORT_WRITES;
+    uint8_t ignored[!types && report ? (size_t)read_count + write_count : 1];
+    uint8_t *tags = !types && report ? ignored : types;
+    uint64_t *results = rows > 1 && (kernel->flags & RWKERNEL_CAN_FAIL) ? malloc(size) : writes;
     if (!results)
         return release(runtime, -ENOMEM);
     for (size_t row = 0; row < rows && !status; ++row) {
         const uint64_t *arguments = input + row * read_count;
         uint64_t *output = results + row * write_count;
-        status = kernel->compute ? kernel->compute(arguments, output, types, kernel->math)
+        status = kernel->compute ? kernel->compute(arguments, output, tags, kernel->math)
                                  : entry(arguments, output);
     }
     if (results != writes) {
@@ -407,7 +410,7 @@ static int launch(KVLangRuntime *runtime, const char *name,
             memcpy(writes, results, size);
         free(results);
     }
-    if (types && !status) {
+    if (types && !status && !report) {
         for (size_t i = read_count; i < (size_t)read_count + write_count; ++i) {
             uint8_t type = kernel->signature[i];
             if (!(type & (type - 1)))

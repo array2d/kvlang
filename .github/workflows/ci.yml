@@ -328,6 +328,23 @@ jobs:
               assert(kvlangXvalueNewInt64(runtime->kvspace, key, 0, "int64"));
               assert(completehostcall(runtime, identifier, 0) == 0);
           }
+          static void check_partial_writes(KVLangRuntime *runtime) {
+              uint64_t cases[][4] = {{0, 3, 101, 102}, {1, 0, 101, 12}, {1, 3, 4, 12}};
+              for (unsigned index = 0; index < 3; ++index) {
+                  uint64_t identifier;
+                  assert(createvthread(runtime, "observe", cases[index], 2, 0, &identifier) == 0);
+                  assert(runvthread(runtime, identifier) == (index == 2 ? KVLANG_DONE : -EDOM));
+                  char path[128];
+                  snprintf(path, sizeof path, "/vthread/@uint64:%llu/@uint32:1/", (unsigned long long)identifier);
+                  kvspace_anchor_t frame;
+                  assert(kvspaceAnchorOf(runtime->kvspace, path, strlen(path), NULL, KVSPACE_TEXT_STRICT, &frame) == 0);
+                  RWKernelCall call = {.space = runtime->kvspace, .anchor = &frame, .suffix = "one"};
+                  check_value(&call, "int64", &cases[index][2], 8);
+                  call.suffix = "two";
+                  check_value(&call, "int64", &cases[index][3], 8);
+                  assert(destroyvthread(runtime, identifier) == 0);
+              }
+          }
           static void check_relay(KVLangRuntime *runtime) {
               uint64_t identifier, offset;
               assert(createvthread(runtime, "test", NULL, 0, 0, &identifier) == 0);
@@ -425,6 +442,11 @@ jobs:
               KVLangRuntime runtime = {.kvspace = kvspaceConnect(argv[1])};
               assert(runtime.kvspace);
               kvspace_anchor_t directory;
+              if (argc == 3 && !strcmp(argv[2], "partial")) {
+                  check_partial_writes(&runtime);
+                  kvspaceClose(runtime.kvspace);
+                  return 0;
+              }
               if (argc == 3 && !strcmp(argv[2], "relay")) {
                   check_relay(&runtime);
                   kvspaceClose(runtime.kvspace);
@@ -718,6 +740,25 @@ jobs:
           }
           SOURCE
           "$RUNNER_TEMP/launchrwkernel" "$source_store" relay
+          bin/kvlanglayout /dev/stdin "$source_store" <<'SOURCE'
+          def divide_pair(*int64 #first, *int64 #second) -> (*int64 #a, *int64 #b) {
+              12 ÷ *first -> *a
+              12 ÷ *second -> *b
+          }
+          def reorder(*int64 #first, *int64 #second) -> (*int64 #left, *int64 #right) {
+              divide_pair(*first, *second) -> (*right, *left)
+          }
+          def observe(*int64 #first, *int64 #second) -> () {
+              101 -> one:int64
+              102 -> two:int64
+              reorder(*first, *second) -> (one, two)
+          }
+          SOURCE
+          "$RUNNER_TEMP/launchrwkernel" "$source_store" partial
+          for name in divide_pair reorder; do
+            bin/v9 compile "$source_store" "/lib/$name"
+            "$RUNNER_TEMP/launchrwkernel" "$source_store" partial
+          done
           test "$(bin/kvlang run "$source_store" /lib/test)" = 7
           for name in increment relay; do
             bin/v9 compile "$source_store" "/lib/$name"
