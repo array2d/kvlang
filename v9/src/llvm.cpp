@@ -333,7 +333,7 @@ static bool branchesRecursively(const Function &function, uint32_t row) {
 }
 
 static LeafReturn planLeaf(const Function &function, const Diagnostics &diagnostics) {
-    if (!function.frameWords || !function.optional.empty()) return {};
+    if (!function.frameWords || !function.optional.empty() || !function.unprovenWrites.empty()) return {};
     unsigned budget = diagnostics.recursiveBudget.value_or(8) / function.continuations.size();
     if (!budget) return {};
     auto straight = [&](uint32_t row, vector<uint32_t> &path) {
@@ -499,6 +499,10 @@ struct Continuations {
     }
 };
 
+static string writeProof(const Function &function, const string &name) {
+    return "kvlang.unwritten." + function.name + "/" + name;
+}
+
 static void lowerFunction(Module &module, const Function &function, bool region, uint32_t sourceIndex, Diagnostics &diagnostics) {
     auto body = module.getFunction("body." + function.name);
     auto &context = module.getContext();
@@ -528,10 +532,11 @@ static void lowerFunction(Module &module, const Function &function, bool region,
             if (function.optional.contains(output.name)) {
                 auto state = builder.CreateLoad(builder.getInt8Ty(), tag);
                 unbound[output.name] = builder.CreateICmpEQ(state, builder.getInt8(RWKERNEL_UNBOUND));
-                if (!function.inplace.contains(output.name)) {
-                    pending[output.name] = builder.CreateAlloca(builder.getInt1Ty());
-                    builder.CreateStore(builder.getTrue(), pending.at(output.name));
-                }
+            }
+            if ((function.optional.contains(output.name) && !function.inplace.contains(output.name)) ||
+                function.unprovenWrites.contains(output.name)) {
+                pending[output.name] = builder.CreateAlloca(builder.getInt1Ty());
+                builder.CreateStore(builder.getTrue(), pending.at(output.name));
             }
         }
     }
@@ -656,8 +661,18 @@ static void lowerFunction(Module &module, const Function &function, bool region,
                 auto &name = function.outputs[i].name;
                 if (!pending.contains(name)) continue;
                 auto missing = builder.CreateLoad(builder.getInt1Ty(), pending.at(name));
-                reject(builder, builder.CreateAnd(missing, builder.CreateNot(missingBinding(name))),
-                       builder.getInt32(-ENODATA), location(-int32_t(i + 1)));
+                if (function.unprovenWrites.contains(name)) {
+                    auto failure = BasicBlock::Create(context, "unwritten", body);
+                    auto success = BasicBlock::Create(context, "written", body);
+                    builder.CreateCondBr(missing, failure, success);
+                    builder.SetInsertPoint(failure);
+                    auto check = module.getOrInsertFunction(writeProof(function, name), builder.getInt32Ty());
+                    builder.CreateRet(builder.CreateCall(check));
+                    builder.SetInsertPoint(success);
+                } else {
+                    reject(builder, builder.CreateAnd(missing, builder.CreateNot(missingBinding(name))),
+                           builder.getInt32(-ENODATA), location(-int32_t(i + 1)));
+                }
                 if (function.frameWords) builder.CreateStore(builder.getTrue(), pending.at(name));
             }
             if (function.frameWords) calls.pop();
@@ -947,6 +962,16 @@ MachineCode generate(const Kernel &kernel, bool emit, Diagnostics &diagnostics) 
     module.setDataLayout(machine->createDataLayout());
     auto entry = buildModule(module, kernel, diagnostics);
     optimize(module, *machine);
+    for (auto &function : kernel.functions) {
+        for (auto &[name, row] : function.unprovenWrites) {
+            auto check = module.getFunction(writeProof(function, name));
+            if (!check || check->use_empty()) continue;
+            auto origin = "/lib/" + function.name + "/.param/" + name.substr(1);
+            Failure missing("cannot prove a required output is written on every normal return path", "missing-write", origin);
+            missing.notes.push_back({instructionKey(function.name, row), "return may be reached without writing " + name});
+            throw missing;
+        }
+    }
     auto math = bindCalls(*entry);
     for (auto &function : llvm::make_early_inc_range(module))
         if (function.isDeclaration() && function.use_empty()) function.eraseFromParent();

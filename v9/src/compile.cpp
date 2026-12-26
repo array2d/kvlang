@@ -325,11 +325,8 @@ static void validateFlow(const Kernel &kernel, Function &function) {
             if (name.empty() || defined.contains(name) || name == "_" || step.target == "_isnullptr") continue;
             if (step.target == "_return" && (function.optional.contains(name) || function.recovery.contains(name))) continue;
             if (step.target == "_return" && name.starts_with("*[0,")) {
-                if (region) continue;
-                auto origin = "/lib/" + function.name + "/.param/" + name.substr(1);
-                Failure missing("required output is not written on every normal return path", "missing-write", origin);
-                missing.notes.push_back({instructionKey(function.name, row), "return reached without writing " + name});
-                throw missing;
+                if (!region) function.unprovenWrites.try_emplace(name, row);
+                continue;
             }
             auto key = instructionKey(function.name, row, step.target == "_return" ? 0 : -int(index + 1));
             if (rwkernel_map_binding(loopInput(uses[index].type)))

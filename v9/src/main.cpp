@@ -7,6 +7,7 @@
 namespace v9 {
 static vector<string> cudaBody(const Kernel &kernel, const Function &function, const vector<string> &inputs,
                                string &source, unsigned &counter) {
+    if (!function.unprovenWrites.empty()) throw Unsupported("CUDA requires proven writes on all return paths");
     if (function.frameWords) throw Unsupported("CUDA cannot resume recursive calls");
     if (!function.inplace.empty() || !function.optional.empty())
         throw Unsupported("CUDA cannot bind inplace or optional parameters");

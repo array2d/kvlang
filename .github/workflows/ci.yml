@@ -1965,6 +1965,10 @@ jobs:
                   command("bin/kvlanglayout","tutorial/runtimec/10-types/01-typed-map.kv",members)
                   command("bin/v9","compile",members,"/lib/")
                   assert command("bin/kvlang","run",members,"/lib/test") == "total = 30\nmax = 20"
+                  command("bin/kvlanglayout","tutorial/runtimec/08-leetcode/202_happy_number.kv",members)
+                  assert command("bin/kvlang","run",members,"/lib/test") == "1"
+                  assert command("bin/v9","compile",members,"/lib/is_happy") == "/rwkernel/llvm/_is_happy"
+                  assert command("bin/kvlang","run",members,"/lib/test") == "1"
               def external(amount):
                   with tempfile.TemporaryDirectory() as folder:
                       entry=Path(folder)/"change.c"
