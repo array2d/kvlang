@@ -212,20 +212,20 @@ class Flow {
                     if (function.optional.contains(name)) region.optional.insert(name);
                 }
             }
+            vector<Operand> recovery;
             for (auto &[name, position] : definitions) {
                 if (!name.starts_with('*') && !region.inplace.contains(name) && !needed(exit, name)) {
                     if (!region.writesElements || region.rows.at(position.first).implementation == integerMemberLookup)
                         continue;
                     region.recovery.insert(name);
+                    recovery.push_back(bind(position));
+                    continue;
                 }
                 if (function.inplace.contains(name)) region.inplace.insert(name);
                 if (function.optional.contains(name)) region.optional.insert(name);
                 region.outputs.push_back(bind(position));
             }
-            if (!region.recovery.empty())
-                std::ranges::stable_partition(region.outputs, [&](const Operand &output) {
-                    return !region.recovery.contains(output.name);
-                });
+            region.outputs.insert(region.outputs.end(), recovery.begin(), recovery.end());
             if (!region.outputCount()) {
                 missed.push_back({instructionKey(function.name, region.entry), "no output used after region"});
                 return;

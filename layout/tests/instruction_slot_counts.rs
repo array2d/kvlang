@@ -190,7 +190,7 @@ fn structure_fields_use_parameter_coordinates_on_both_sides() {
         def transfer(*Entry #source) -> (*Entry #target) {
             (*source)/score -> (*target)/score
         }";
-    let (_directory, mut library) = compile("structure_fields", source);
+    let (_directory, library) = compile("structure_fields", source);
     for (column, path) in [(-1, "*[0,-1]/score"), (1, "*[0,1]/score")] {
         let wire = library.get_one(&format!("/lib/transfer/.text/[1,{column}]"));
         let body = u64::from_le_bytes(wire[..8].try_into().unwrap()) as usize;

@@ -7,6 +7,7 @@
 #include <deque>
 #include <map>
 #include <memory>
+#include <optional>
 #include <kvspace/kvspace.h>
 #include <set>
 #include <stdexcept>
