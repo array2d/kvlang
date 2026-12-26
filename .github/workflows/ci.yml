@@ -717,6 +717,11 @@ jobs:
                   return 0;
               }
               if (argc == 3 && !strcmp(argv[2], "source")) {
+                  const char *parameter = "/lib/renamed/.param/[0,-1]";
+                  uint64_t offset;
+                  assert(kvspaceResolveOffset(runtime.kvspace, parameter, strlen(parameter), NULL, KVSPACE_TEXT_STRICT, &offset) == 0);
+                  uint8_t *wire = kvspaceXvalueInProcessAddress(runtime.kvspace) + offset;
+                  wire[KVSPACE_XVALUE_HEAD_LEN + ((kvspaceXvalueHead *)wire)->bodylen - 1] = 'z';
                   const char *keys[] = {"/lib/increment_counters/.text/[1,0]", "/lib/prime_sieve/.text/[6,0]", "/lib/test/.src"};
                   for (size_t index = 0; index < sizeof keys / sizeof keys[0]; ++index)
                       assert(kvspaceFree(runtime.kvspace, keys[index], strlen(keys[index]), NULL, KVSPACE_TEXT_STRICT) == 0);
@@ -1064,8 +1069,12 @@ jobs:
             sed 's/__SCALE__/100/g' "$cases/$name/$name.kv" | bin/kvlanglayout /dev/stdin "$source_store"
           done
           bin/v9 check "$source_store" /lib/prime_sieve | grep -F 'region entry=4 exit=9'
+          echo 'def renamed(*int64 #delta) -> (*int64 #total) { *delta -> *total }' | bin/kvlanglayout /dev/stdin "$source_store"
+          bin/v9 compile "$source_store" /lib/renamed --no-publish
           "$RUNNER_TEMP/launchrwkernel" "$source_store" source
           bin/v9 compile "$source_store" /lib/iops
+          if reason=$(bin/v9 compile "$source_store" /lib/renamed 2>&1); then exit 1; fi
+          grep -F '/lib/renamed/.param/[0,-1]: error: parameter differs from source [layout-mismatch]' <<<"$reason"
           if reason=$(bin/v9 compile "$source_store" /lib/prime_sieve 2>&1); then exit 1; fi
           grep -F 'layout-mismatch' <<<"$reason"
           if reason=$(bin/v9 check "$source_store" /lib/test 2>&1); then exit 1; fi

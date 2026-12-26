@@ -100,7 +100,8 @@ string Library::parameter(const string &key, const Operand *source) const {
     auto raw = text(key, "def langtype");
     auto end = raw.find('\0', 1);
     if (end == string::npos || end < 2) throw Failure("invalid parameter", "layout-mismatch", key);
-    if (source && (uint8_t(raw[0]) != source->bits || raw.substr(1, end - 1) != source->type))
+    if (source && (uint8_t(raw[0]) != source->bits || raw.substr(1, end - 1) != source->type ||
+                   raw.substr(end + 1) != source->name))
         throw Failure("parameter differs from source", "layout-mismatch", key);
     if (!source && (raw[0] & 1)) throw Unsupported("optional parameter requires a key binding", key);
     if (!source && (raw[0] & 2)) throw Unsupported("inplace parameter requires a key binding", key);
@@ -175,9 +176,7 @@ static void collectSource(void *context, uint32_t row, int32_t column, const cha
     auto &function = *static_cast<Function *>(context);
     if (!row) {
         auto &parameters = column < 0 ? function.inputs : function.outputs;
-        parameters.push_back({"*[0," + to_string(column) + "]", string(kind, size), bits});
-        if (bits & 1) function.optional.insert(parameters.back().name);
-        if (bits & 2) function.inplace.insert(parameters.back().name);
+        parameters.push_back({string(name, length), string(kind, size), bits});
         return;
     }
     auto &step = function.rows[row];
@@ -216,12 +215,19 @@ Function Library::function(const string &name) const {
         number<uint16_t>(signature, 2) != result.outputs.size())
         throw Failure("signature differs from " + key, "layout-mismatch", base + "/.text/[0,0]");
     if (signature[4]) throw Unsupported("variadic rwfunc requires runtime dispatch", key);
-    auto verify = [&](const Operand &parameter) {
-        auto path = base + "/.param/" + parameter.name.substr(1);
-        this->parameter(path, &parameter);
+    auto bind = [&](vector<Operand> &parameters, int direction) {
+        int column = 0;
+        for (auto &parameter : parameters) {
+            column += direction;
+            auto coordinate = "[0," + to_string(column) + "]";
+            this->parameter(base + "/.param/" + coordinate, &parameter);
+            parameter.name = "*" + coordinate;
+            if (parameter.bits & 1) result.optional.insert(parameter.name);
+            if (parameter.bits & 2) result.inplace.insert(parameter.name);
+        }
     };
-    for (auto &parameter : result.inputs) verify(parameter);
-    for (auto &parameter : result.outputs) verify(parameter);
+    bind(result.inputs, -1);
+    bind(result.outputs, 1);
     std::set<uint32_t> reachable;
     vector<uint32_t> pending{1};
     while (!pending.empty()) {
