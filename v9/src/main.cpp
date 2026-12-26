@@ -160,6 +160,9 @@ static void compileTarget(const Library &library, const string &path, const stri
         if (!entry.range.array.empty())
             std::cout << "inplace " << entry.range.array << " (0 <= " << entry.range.begin
                       << " <= " << entry.range.end << " < " << entry.range.capacity << ")\n";
+        if (kernel.exit)
+            for (auto &name : entry.inplace)
+                std::cout << "inplace " << name << "\n";
         size_t operations = 0;
         for (auto &function : kernel.functions) {
             operations += function.rows.size() - (kernel.exit && &function == &kernel.functions.front());

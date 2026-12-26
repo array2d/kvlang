@@ -852,7 +852,7 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
         cursor += length + type_length;
         types[i] = signature.data[5 + i];
         if (i >= reads && types[i] != RWKERNEL_INPLACE_ARRAY) {
-            if (!types[i] || scalar_type(declared) != types[i])
+            if (!scalar_type(declared) || scalar_type(declared) != (types[i] & ~RWKERNEL_INPLACE_SCALAR))
                 return -EBADMSG;
             const kvspace_anchor_t *anchor = &frame->stack;
             kvspace_segment_t member;
@@ -868,6 +868,12 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
                 REQUIRE_SUCCESS(lookup_key(frame->space, anchor, path.data, path.length, KVSPACE_KEY_BINARY, &pointer));
                 REQUIRE_SUCCESS(pointer_target(pointer, declared, &path));
                 anchor = NULL;
+            }
+            if (types[i] & RWKERNEL_INPLACE_SCALAR) {
+                Slot initial;
+                REQUIRE_SUCCESS(lookup_key(frame->space, anchor, path.data, path.length, KVSPACE_KEY_BINARY, &initial));
+                if (!same_type(initial.type, declared)) return -EINVAL;
+                REQUIRE_SUCCESS(scalar(initial, &types[i], &values[i]));
             }
             outputs[i - reads].parameter = parameter;
             outputs[i - reads].path = path;
@@ -897,7 +903,7 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
     }
     if (cursor != end)
         return -EBADMSG;
-    KVLangBindings invocation = {frame, bind_output, &frame->stack, frame->position.stack, frame->position.row, false, NULL};
+    KVLangBindings invocation = {frame, NULL, &frame->stack, frame->position.stack, frame->position.row, false, NULL};
     int status = launchrwkernelbound(runtime, name, values, reads, values + reads, writes, types, &invocation);
     if (status == -ESTALE || status == -ENOEXEC) {
         frame->rejected_entry = frame->position.row;
@@ -906,7 +912,7 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
     if (status)
         return status;
     for (size_t i = reads; i < slots; ++i) {
-        if (types[i] == RWKERNEL_INPLACE_ARRAY)
+        if (!types[i] || types[i] == RWKERNEL_INPLACE_ARRAY)
             continue;
         Slice path = outputs[i - reads].path;
         if (!path.length)

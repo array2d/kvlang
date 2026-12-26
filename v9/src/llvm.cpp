@@ -535,6 +535,14 @@ static void lowerFunction(Module &module, const Function &function, bool region,
            builder.getInt32(-EOVERFLOW));
     auto depth = builder.CreateAdd(body->getArg(0), builder.getInt32(1));
     auto &range = function.range;
+    for (size_t i = 0; region && i < function.outputs.size(); ++i) {
+        auto &output = function.outputs[i];
+        if (!function.inplace.contains(output.name)) continue;
+        auto address = body->getArg(1 + function.inputs.size() + i);
+        builder.CreateStore(builder.CreateLoad(word, address), slots.at(output.name));
+        written[output.name] = builder.CreateAlloca(builder.getInt8Ty());
+        builder.CreateStore(builder.getInt8(0), written[output.name]);
+    }
     Value *array = nullptr;
     if (!range.array.empty()) {
         auto output = std::ranges::find(function.outputs, range.array, &Operand::name);
@@ -556,7 +564,7 @@ static void lowerFunction(Module &module, const Function &function, bool region,
         if (value.name == "_") return builder.getInt64(0);
         if (value.name.empty()) return builder.getInt64(value.bits);
         requireBinding(value.name);
-        if (function.inplace.contains(value.name)) {
+        if (!region && function.inplace.contains(value.name)) {
             auto state = builder.CreateLoad(builder.getInt8Ty(), written.at(value.name));
             reject(builder, builder.CreateICmpEQ(state, builder.getInt8(RWKERNEL_UNINITIALIZED)), builder.getInt32(-ENOENT));
         }
@@ -571,10 +579,16 @@ static void lowerFunction(Module &module, const Function &function, bool region,
             }
             for (auto &[name, missing] : pending)
                 reject(builder, builder.CreateLoad(builder.getInt1Ty(), missing), builder.getInt32(-ENODATA));
-            for (size_t i = 0; region && i < function.outputs.size(); ++i)
-                if (function.outputs[i].name != range.array)
-                    builder.CreateStore(load(function.outputs[i]),
-                                        body->getArg(1 + function.inputs.size() + i));
+            for (size_t i = 0; region && i < function.outputs.size(); ++i) {
+                auto &output = function.outputs[i];
+                if (output.name == range.array) continue;
+                auto index = 1 + function.inputs.size() + i;
+                builder.CreateStore(load(output), body->getArg(index));
+                Value *tag = builder.getInt8(scalar(output.type));
+                if (function.inplace.contains(output.name))
+                    tag = builder.CreateLoad(builder.getInt8Ty(), written.at(output.name));
+                builder.CreateStore(tag, body->getArg(index + function.outputs.size()));
+            }
             builder.CreateRet(builder.getInt32(0));
             continue;
         }
@@ -652,11 +666,12 @@ static void lowerFunction(Module &module, const Function &function, bool region,
             auto &output = step.writes.front();
             requireBinding(output.name);
             builder.CreateStore(result, slots.at(output.name));
-            if (written.contains(output.name))
-                builder.CreateStore(builder.getInt8(scalar(output.type)), written.at(output.name));
         }
-        for (auto &output : step.writes)
+        for (auto &output : step.writes) {
+            if (!step.function && written.contains(output.name))
+                builder.CreateStore(builder.getInt8(scalar(output.type)), written.at(output.name));
             if (pending.contains(output.name)) builder.CreateStore(builder.getFalse(), pending.at(output.name));
+        }
         builder.CreateBr(next);
     }
 }

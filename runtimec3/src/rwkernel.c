@@ -524,14 +524,16 @@ static int launch(KVLangRuntime *runtime, const char *name,
     bool report = kernel->flags & RWKERNEL_REPORT_WRITES;
     for (int index = 0; index < write_count; ++index) {
         uint8_t output = kernel->signature[read_count + index];
-        if (output == RWKERNEL_INPLACE_ARRAY &&
-            (!types || types[read_count + index] != RWKERNEL_INPLACE_ARRAY || !writes[index]))
-            return release(runtime, -EINVAL);
+        if (output == RWKERNEL_INPLACE_ARRAY) {
+            if (!types || types[read_count + index] != RWKERNEL_INPLACE_ARRAY || !writes[index])
+                return release(runtime, -EINVAL);
+            continue;
+        }
         if (!report || !types) continue;
         uint8_t *tag = types + read_count + index;
         if (!bindings && (output & RWKERNEL_OPTIONAL_SCALAR) && *tag == RWKERNEL_UNBOUND) continue;
         *tag = 0;
-        if (bindings && (output & (RWKERNEL_INPLACE_SCALAR | RWKERNEL_OPTIONAL_SCALAR))) {
+        if (bindings && bindings->bind && (output & (RWKERNEL_INPLACE_SCALAR | RWKERNEL_OPTIONAL_SCALAR))) {
             status = bindings->bind(bindings->frame, index + 1, output, tag, writes + index);
             if (status) return release(runtime, status);
         }
@@ -544,7 +546,7 @@ static int launch(KVLangRuntime *runtime, const char *name,
                     return release(runtime, -EINVAL);
                 continue;
             }
-            if (report && (allowed & RWKERNEL_OPTIONAL_SCALAR)) {
+            if (report && allowed != RWKERNEL_READ_ARRAY && (allowed & RWKERNEL_OPTIONAL_SCALAR)) {
                 if (types[index] == RWKERNEL_UNBOUND) continue;
                 allowed &= ~RWKERNEL_OPTIONAL_SCALAR;
             }

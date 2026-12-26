@@ -273,7 +273,10 @@ class Flow {
                                       "no dominating initialization for " + name});
                     return;
                 }
-                region.inputs.push_back(bind(position));
+                if (definitions.contains(name) && needed(exit, name))
+                    region.inplace.insert(name);
+                else
+                    region.inputs.push_back(bind(position));
             }
             for (auto &[name, position] : definitions)
                 if (name == region.range.array || needed(exit, name)) region.outputs.push_back(bind(position));

@@ -628,6 +628,18 @@ jobs:
                   printf("%llu\n", (unsigned long long)identifier);
                   return 0;
               }
+              if (argc == 3 && !strncmp(argv[2], "_accumulate.region.", 19)) {
+                  for (uint64_t index = 0; index <= 11; ++index) {
+                      uint64_t value = 7;
+                      uint8_t tags[] = {RWKERNEL_INT64, RWKERNEL_INT64};
+                      assert(launchrwkerneltyped(&runtime, argv[2], &index, 1, &value, 1, tags) == 0);
+                      assert(tags[1] == (index < 5 ? RWKERNEL_INT64 : 0));
+                      assert(value == (index < 5 ? 12 - index : 7));
+                  }
+                  assert(unloadrwkernels(&runtime) == 0);
+                  kvspaceClose(runtime.kvspace);
+                  return 0;
+              }
               if (argc == 3 && !strcmp(argv[2], "partial")) {
                   check_partial_writes(&runtime);
                   kvspaceClose(runtime.kvspace);
@@ -1092,6 +1104,23 @@ jobs:
           test "$(bin/kvlang run "$loops" /lib/sequence/twice)" = $'5 10\n7'
           if reason=$(bin/v9 compile "$loops" /lib/sequence/effect 2>&1); then exit 1; fi
           grep -E 'loop at row .* not fused: _println' <<< "$reason"
+          bin/kvlanglayout /dev/stdin "$loops" <<'SOURCE'
+          def accumulate() -> () {
+              0 -> index:int64
+              7 -> value:int64
+              while (index < 10) {
+                  if (index < 5) { value + 1 -> value }
+                  index + 1 -> index
+              }
+              _println(value)
+          }
+          SOURCE
+          plan=$(bin/v9 check "$loops" /lib/accumulate)
+          grep -Fx 'inplace value' <<<"$plan"
+          grep -F 'reads=1, writes=1' <<<"$plan"
+          artifact=$(bin/v9 compile "$loops" /lib/accumulate)
+          "$RUNNER_TEMP/launchrwkernel" "$loops" "${artifact##*/}"
+          test "$(bin/kvlang run "$loops" /lib/accumulate)" = 12
           for scale in 4 6 8; do
             sed "s/__SCALE__/$scale/g" "$cases"/matmul/matmul.kv | bin/kvlanglayout /dev/stdin "$loops"
             expected=$(bin/kvlang run "$loops" /lib/test | grep -F 'matmul: check =')
