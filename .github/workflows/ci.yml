@@ -2059,6 +2059,27 @@ jobs:
                   command("bin/kvlanglayout","rwkernel",store,"clang",entry)
                   failed = subprocess.run(["bin/v9","compile",store,"/lib/specialized"],text=True,capture_output=True)
                   assert failed.returncode and "[unproven-result]" in failed.stderr, failed
+                  copy = Path("rwkernel/_copy.c").read_text().replace("def _copy(", "def sample/_copy(")
+                  entry = entry.with_name("copy.c")
+                  entry.write_text(copy.replace("return value;", "value.type = RWKERNEL_UTF8; return value;"))
+                  command("bin/kvlanglayout","rwkernel",store,"clang",entry)
+                  layout("""def sample/_choose([]char/utf32 #a, []char/utf32 #b, bool #first) -> ([]char/utf32 #selected) {
+                      c = r#"uint64_t rwkernel_choose(uint64_t a,uint64_t b,uint64_t first) {return first ? a : b;}"#
+                  }
+                  def sample/_invalid([]char/utf32 #text) -> ([]char/utf32 #other) {
+                      c = r#"uint64_t rwkernel_invalid(uint64_t text) {return 42;}"#
+                  }
+                  def sample/choose() -> () {
+                      sample/_choose("abc","荔枝",false) -> fruit:[]char/utf32
+                      _println(fruit)
+                  }
+                  def sample/invalid_encoding() -> () {sample/_copy("A") -> invalid:[]char/utf8}
+                  def sample/invalid_key() -> () {sample/_invalid("A") -> invalid:[]char/utf32}""")
+                  for name in ["sample/_copy","sample/_choose","sample/_invalid"]: compile_code(name)
+                  assert execute("sample/choose") == "荔枝"
+                  for name in ["sample/invalid_encoding","sample/invalid_key"]:
+                      failed = subprocess.run(["bin/kvlang","run",store,"/lib/"+name],text=True,capture_output=True)
+                      assert failed.returncode and "Invalid argument" in failed.stderr, failed
               command("bin/kvlanglayout","rwkernel",store,"clang",*sorted(Path("rwkernel/string").glob("_*.c")))
               layout("""def decode(*[]char/utf32 #s, *int64 #i) -> (*int64 #len, *int64 #first, *int64 #out) {
                   string/_len(*s) -> *len

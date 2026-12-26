@@ -233,7 +233,8 @@ static llvm::Function *importSource(Module &module, const Implementation &entry,
         source += "typedef union {uint64_t bits; double number;} Word;\n";
         if (result == "double") call = "((Word){.number=" + call + "}).bits";
         source += "int " + symbol + "(const uint64_t *reads,uint64_t *writes,uint8_t *types,void (*const *math)(void),uint64_t *state){";
-        if (dynamic) source += "if(!types)return -" + to_string(EINVAL) + ";";
+        auto strings = argumentMask(entry.result) & (RWKERNEL_UTF8 | RWKERNEL_UTF32 | RWKERNEL_ASCII);
+        if (dynamic || strings) source += "if(!types)return -" + to_string(EINVAL) + ";";
         for (size_t i = 0; i < entry.inputs.size(); ++i)
             if (entry.inputs[i] == "bool")
                 source += "if(reads[" + to_string(i) + "]>1)return -" + to_string(EINVAL) + ";";
@@ -248,12 +249,21 @@ static llvm::Function *importSource(Module &module, const Implementation &entry,
             source += "RWKernelArgument result=" + call + ";"
                       "if(!(result.type & " + to_string(argumentMask(entry.result)) +
                       ") || (result.type & (result.type-1)) || (result.type==RWKERNEL_BOOL && result.bits>1))return -" +
-                      to_string(EINVAL) + ";types[" + to_string(entry.inputs.size()) + "]=result.type;";
+                      to_string(EINVAL) + ";";
             call = "result.bits";
-        } else if (entry.result == "bool") {
-            source += "uint64_t result=" + call + ";if(result>1)return -" + to_string(EINVAL) + ";";
+        } else if (entry.result == "bool" || strings) {
+            source += "uint64_t result=" + call + ";";
+            if (!strings) source += "if(result>1)return -" + to_string(EINVAL) + ";";
             call = "result";
         }
+        if (strings) {
+            string tag = entry.unionResult ? "result.type" : to_string(strings);
+            string count = to_string(entry.inputs.size());
+            source += "if(" + tag + "&" + to_string(strings) + "){unsigned i=0;for(;i<" + count +
+                      ";++i)if(types[i]==" + tag + "&&reads[i]==" + call + ")break;if(i==" + count +
+                      ")return -" + to_string(EINVAL) + ";}";
+        }
+        if (entry.unionResult) source += "types[" + to_string(entry.inputs.size()) + "]=result.type;";
         source += "writes[0]=" + call + ";return 0;}\n";
     }
     auto input = clangSource(module.getContext(), entry, source, key, diagnostics);
