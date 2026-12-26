@@ -1,6 +1,7 @@
 #include "compiler.hpp"
 #include <rwkernel_argument.h>
 #include <kvspace/kvspace_xvalue.h>
+#include <algorithm>
 #include <cerrno>
 #include <future>
 #include <llvm/AsmParser/Parser.h>
@@ -213,7 +214,7 @@ static llvm::Function *importSource(Module &module, const Implementation &entry,
     } else {
         source += "typedef union {uint64_t bits; double number;} Word;\n";
         if (result == "double") call = "((Word){.number=" + call + "}).bits";
-        source += "int " + symbol + "(const uint64_t *reads,uint64_t *writes,uint8_t *types,void (*const *math)(void)){";
+        source += "int " + symbol + "(const uint64_t *reads,uint64_t *writes,uint8_t *types,void (*const *math)(void),uint64_t *state){";
         if (dynamic) source += "if(!types)return -" + to_string(EINVAL) + ";";
         for (size_t i = 0; i < entry.inputs.size(); ++i)
             if (entry.inputs[i] == "bool")
@@ -257,12 +258,13 @@ static llvm::Function *importSource(Module &module, const Implementation &entry,
     return linked;
 }
 
-static void reject(Builder &builder, Value *condition, Value *status) {
+static void reject(Builder &builder, Value *condition, Value *status, uint64_t location = 0) {
     auto function = builder.GetInsertBlock()->getParent();
     auto failure = BasicBlock::Create(builder.getContext(), "failure", function);
     auto next = BasicBlock::Create(builder.getContext(), "success", function);
     builder.CreateCondBr(condition, failure, next);
     builder.SetInsertPoint(failure);
+    if (location) builder.CreateStore(builder.getInt64(location), function->getArg(function->arg_size() - 1));
     builder.CreateRet(status);
     builder.SetInsertPoint(next);
 }
@@ -481,7 +483,7 @@ struct Continuations {
     }
 };
 
-static void lowerFunction(Module &module, const Function &function, bool region, Diagnostics &diagnostics) {
+static void lowerFunction(Module &module, const Function &function, bool region, uint32_t sourceIndex, Diagnostics &diagnostics) {
     auto body = module.getFunction("body." + function.name);
     auto &context = module.getContext();
     Builder builder(BasicBlock::Create(context, "entry", body));
@@ -575,8 +577,10 @@ static void lowerFunction(Module &module, const Function &function, bool region,
         return recursive ? builder.CreateICmpNE(calls.load(slots.at(name.substr(1))), builder.getInt64(0))
                          : unbound.at(name);
     };
+    uint32_t currentRow = 0;
+    auto location = [&](int32_t coordinate) { return uint64_t(sourceIndex) << 32 | uint32_t(coordinate); };
     auto requireBinding = [&](const string &name) {
-        if (!region && unbound.contains(name)) reject(builder, missingBinding(name), builder.getInt32(-ENOLINK));
+        if (!region && unbound.contains(name)) reject(builder, missingBinding(name), builder.getInt32(-ENOLINK), location(currentRow));
     };
     auto load = [&](const Operand &value) -> Value * {
         if (value.name == "_") return builder.getInt64(0);
@@ -584,7 +588,8 @@ static void lowerFunction(Module &module, const Function &function, bool region,
         requireBinding(value.name);
         if ((!region && function.inplace.contains(value.name)) || function.conditionalLocals.contains(value.name)) {
             auto state = builder.CreateLoad(builder.getInt8Ty(), written.at(value.name));
-            reject(builder, builder.CreateICmpEQ(state, builder.getInt8(RWKERNEL_UNINITIALIZED)), builder.getInt32(-ENOENT));
+            reject(builder, builder.CreateICmpEQ(state, builder.getInt8(RWKERNEL_UNINITIALIZED)),
+                   builder.getInt32(-ENOENT), location(currentRow));
         }
         return builder.CreateLoad(word, slots.at(value.name));
     };
@@ -604,7 +609,7 @@ static void lowerFunction(Module &module, const Function &function, bool region,
         builder.CreateRet(builder.getInt32(resume));
     };
     auto failAtRow = [&](Value *failure, Value *status, uint32_t row) {
-        if (!function.writesElements) return reject(builder, failure, status);
+        if (!function.writesElements) return reject(builder, failure, status, location(row));
         auto resume = BasicBlock::Create(context, "resume", body);
         auto success = BasicBlock::Create(context, "success", body);
         builder.CreateCondBr(failure, resume, success);
@@ -613,14 +618,19 @@ static void lowerFunction(Module &module, const Function &function, bool region,
         builder.SetInsertPoint(success);
     };
     for (auto &[row, step] : function.rows) {
+        currentRow = row;
         builder.SetInsertPoint(blocks.at(row));
         if (step.target == "_return") {
             if (function.frameWords) {
                 calls.pop();
                 continue;
             }
-            for (auto &[name, missing] : pending)
-                reject(builder, builder.CreateLoad(builder.getInt1Ty(), missing), builder.getInt32(-ENODATA));
+            for (size_t i = 0; i < function.outputs.size(); ++i) {
+                auto missing = pending.find(function.outputs[i].name);
+                if (missing != pending.end())
+                    reject(builder, builder.CreateLoad(builder.getInt1Ty(), missing->second), builder.getInt32(-ENODATA),
+                           location(-int32_t(i + 1)));
+            }
             finish(0);
             continue;
         }
@@ -682,7 +692,7 @@ static void lowerFunction(Module &module, const Function &function, bool region,
                 failure = builder.CreateAnd(failure, builder.CreateICmpNE(status, builder.getInt32(-ENOENT)));
                 builder.CreateStore(builder.CreateZExt(present, word), result);
             }
-            failAtRow(failure, status, row);
+            failAtRow(failure, status, function.writesElements ? row : step.successors.front());
         } else if (!step.dimensions.empty()) {
             bool write = step.target == "compactarray/_set";
             Value *offset = builder.getInt64(0);
@@ -715,6 +725,7 @@ static void lowerFunction(Module &module, const Function &function, bool region,
                 arguments.push_back(written.contains(output.name) ? written.at(output.name) : marker);
             }
             for (auto &value : step.reads) arguments.push_back(builder.getInt1(value.name == "_"));
+            arguments.push_back(body->getArg(body->arg_size() - 1));
             auto status = builder.CreateCall(module.getFunction("body." + step.target), arguments);
             reject(builder, builder.CreateICmpNE(status, builder.getInt32(0)), status);
         } else {
@@ -762,15 +773,18 @@ static llvm::Function *buildModule(Module &module, const Kernel &kernel, Diagnos
         types.insert(types.end(), function.inputs.size(), word);
         types.insert(types.end(), 2 * function.outputs.size(), pointer);
         types.insert(types.end(), function.inputs.size(), builder.getInt1Ty());
-        if (function.frameWords) types.push_back(pointer);
+        types.push_back(pointer);
         auto signature = llvm::FunctionType::get(status, types, false);
         auto body = llvm::Function::Create(signature, llvm::GlobalValue::InternalLinkage,
                                            "body." + function.name, module);
         body->addFnAttr(llvm::Attribute::AlwaysInline);
     }
     auto &root = kernel.functions.front();
-    for (auto &function : kernel.functions) lowerFunction(module, function, kernel.exit && &function == &root, diagnostics);
-    vector<llvm::Type *> parameters(root.frameWords ? 5 : 4, pointer);
+    for (auto &function : kernel.functions) {
+        auto source = std::ranges::find(kernel.sources, function.name, &std::pair<string, int64_t>::first);
+        lowerFunction(module, function, kernel.exit && &function == &root, source - kernel.sources.begin() + 1, diagnostics);
+    }
+    vector<llvm::Type *> parameters(5, pointer);
     auto signature = llvm::FunctionType::get(status, parameters, false);
     auto symbol = kernel.name.substr(kernel.name.rfind('/') + 1);
     auto entry = llvm::Function::Create(signature, llvm::GlobalValue::ExternalLinkage, symbol, module);
@@ -797,7 +811,7 @@ static llvm::Function *buildModule(Module &module, const Kernel &kernel, Diagnos
     for (size_t i = 0; i < root.outputs.size(); ++i)
         arguments.push_back(builder.CreateConstGEP1_64(builder.getInt8Ty(), entry->getArg(2), root.inputs.size() + i));
     arguments.insert(arguments.end(), unbound.begin(), unbound.end());
-    if (root.frameWords) arguments.push_back(entry->getArg(4));
+    arguments.push_back(entry->getArg(4));
     Value *result = builder.CreateCall(module.getFunction("body." + root.name), arguments);
     if (kernel.exit && !root.writesElements)
         result = builder.CreateSelect(builder.CreateICmpEQ(result, builder.getInt32(0)), result, builder.getInt32(-ENOEXEC));

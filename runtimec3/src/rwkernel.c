@@ -18,9 +18,7 @@ typedef union { uint64_t bits; double number; } Scalar;
 typedef int (*Entry)(const uint64_t *, uint64_t *);
 
 typedef void (*MathFunction)(void);
-typedef int (*ComputeEntry)(const uint64_t *, uint64_t *, uint8_t *, const MathFunction *);
-
-typedef int (*ResumeEntry)(const uint64_t *, uint64_t *, uint8_t *, const MathFunction *, uint64_t *);
+typedef int (*ComputeEntry)(const uint64_t *, uint64_t *, uint8_t *, const MathFunction *, uint64_t *);
 
 enum { ARCHITECTURE = 3, SIGNATURE = 4, SOURCE_CTIMES = 5, REGION_BINDINGS = 7, MATH_FUNCTIONS = 8, PUBLICATION = 9, FRAME_WORDS = 10 };
 
@@ -28,7 +26,8 @@ typedef struct Source {
     struct Source *next;
     int64_t ctime;
     kvspace_anchor_t directory;
-    char implicit[];
+    uint32_t index;
+    char name[];
 } Source;
 
 typedef struct RWKernel {
@@ -38,7 +37,6 @@ typedef struct RWKernel {
     uint8_t flags;
     Entry entry;
     ComputeEntry compute;
-    ResumeEntry resume;
     uint16_t frame_words, recovery;
     MathFunction *math;
     const uint8_t *signature;
@@ -107,7 +105,7 @@ static int check_sources(void *kvspace, const RWKernel *kernel) {
     for (const Source *source = kernel->sources; source; source = source->next) {
         uint64_t offset;
         if (!source->ctime) {
-            int status = kvspaceResolveOffset(kvspace, source->implicit, strlen(source->implicit),
+            int status = kvspaceResolveOffset(kvspace, source->name, strlen(source->name),
                                               &source->directory, KVSPACE_TEXT_STRICT, &offset);
             if (status != -ENOENT) return status ? status : -ESTALE;
             continue;
@@ -175,10 +173,11 @@ static int bind_sources(void *space, RWKernel *kernel, const uint8_t *record, si
             status = kvspaceAnchorOf(space, directory, size + 1, &library, KVSPACE_TEXT_STRICT, &anchor);
             if (status) return status == -ENOENT ? -ESTALE : status;
         } else if (!kernel->sources) return -ENOEXEC;
-        Source *source = malloc(sizeof *source + (timestamp ? 0 : size + 1));
+        Source *source = malloc(sizeof *source + size + 1);
         if (!source) return -ENOMEM;
         source->ctime = timestamp;
-        if (!timestamp) memcpy(source->implicit, function, size + 1);
+        source->index = kernel->sources ? kernel->sources->index + 1 : 1;
+        memcpy(source->name, function, size + 1);
         source->directory = anchor;
         source->next = kernel->sources;
         kernel->sources = source;
@@ -229,10 +228,7 @@ static int place_code(KVLangRuntime *runtime, RWKernel *kernel, const uint8_t *c
         return status;
     }
     page->used += (length + 15) & ~(size_t)15;
-    if (kernel->frame_words)
-        kernel->resume = (ResumeEntry)entry;
-    else
-        kernel->compute = (ComputeEntry)entry;
+    kernel->compute = (ComputeEntry)entry;
     kernel->next = page->kernels;
     page->kernels = kernel;
     return 0;
@@ -461,7 +457,7 @@ static int recursion_stack(void *space, const RWKernel *kernel, const kvspace_an
 }
 
 static int run_recursive(KVLangRuntime *runtime, const RWKernel *kernel, const KVLangBindings *bindings,
-                         const uint64_t *inputs, uint64_t *outputs, uint8_t *tags, size_t rows) {
+                         const uint64_t *inputs, uint64_t *outputs, uint8_t *tags, size_t rows, uint64_t *failure) {
     uint64_t identifier = 0;
     kvspace_anchor_t temporary;
     uint32_t limit = RWKERNEL_MAXIMUM_DEPTH, row = 0;
@@ -488,7 +484,9 @@ static int run_recursive(KVLangRuntime *runtime, const RWKernel *kernel, const K
     uint64_t *stack;
     if (!status) status = recursion_stack(runtime->kvspace, kernel, anchor, limit, row, suspend, &stack);
     for (size_t i = 0; i < rows && !status; ++i) {
-        status = kernel->resume(inputs + i * kernel->read_count, outputs + i, tags, kernel->math, stack);
+        stack[RWKERNEL_FAILURE] = 0;
+        status = kernel->compute(inputs + i * kernel->read_count, outputs + i, tags, kernel->math, stack);
+        *failure = stack[RWKERNEL_FAILURE];
         if (status == RWKERNEL_SUSPENDED) stack[RWKERNEL_PUBLICATION] = kernel->publication;
     }
     if (!bindings) {
@@ -595,13 +593,20 @@ static int launch(KVLangRuntime *runtime, const char *name,
         return release(runtime, -ENOMEM);
     if (results != writes && report)
         memcpy(results, writes, size);
-    if (kernel->resume)
-        status = run_recursive(runtime, kernel, bindings, input, results, tags, rows);
-    for (size_t row = 0; !kernel->resume && row < rows && !status; ++row) {
+    uint64_t failure = 0;
+    if (kernel->frame_words)
+        status = run_recursive(runtime, kernel, bindings, input, results, tags, rows, &failure);
+    for (size_t row = 0; !kernel->frame_words && row < rows && !status; ++row) {
         const uint64_t *arguments = input + row * read_count;
         uint64_t *output = results + row * write_count;
-        status = kernel->compute ? kernel->compute(arguments, output, tags, kernel->math)
+        status = kernel->compute ? kernel->compute(arguments, output, tags, kernel->math, &failure)
                                  : entry(arguments, output);
+    }
+    if (failure && status != -ENOEXEC && bindings && bindings->failure) {
+        const Source *source = kernel->sources;
+        while (source && source->index != failure >> 32) source = source->next;
+        if (!source) status = -EBADMSG;
+        else *bindings->failure = (KVLangFailure){source->name, (int32_t)failure};
     }
     if (results != writes) {
         if (!status)

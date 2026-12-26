@@ -416,8 +416,8 @@ jobs:
                   uint64_t one, two;
                   const char *location;
               } cases[] = {
-                  {"observe", {0, 3}, 2, 0, -EDOM, 101, 102, NULL},
-                  {"observe", {1, 0}, 2, 0, -EDOM, 101, 12, NULL},
+                  {"observe", {0, 3}, 2, 0, -EDOM, 101, 102, "/lib/divide_pair/.text/[1,0]"},
+                  {"observe", {1, 0}, 2, 0, -EDOM, 101, 12, "/lib/divide_pair/.text/[2,0]"},
                   {"observe", {1, 3}, 2, 0, KVLANG_DONE, 4, 12, NULL},
                   {"observe", {1, 3}, 2, 2, -EINVAL, 101, 102, NULL},
                   {"observe", {1, 3}, 2, -1, -EINVAL, 101, 102, NULL},
@@ -1828,7 +1828,8 @@ jobs:
                       compile_code("strict/check")
                       compile_code("strict/read")
                   assert execute("strict/test") == "false true 11 10"
-                  execute("strict/fail",success=False)
+                  failed = subprocess.run(["bin/kvlang","run",store,"/lib/strict/fail"], capture_output=True, text=True)
+                  assert failed.returncode and "/lib/strict/read/.text/[1,0]" in failed.stderr, failed
               optional_loop = """def scan(optional *int64 #delta) -> (optional *int64 #answer) {
                   0 -> i:int64
                   0 -> total:int64
@@ -2038,7 +2039,7 @@ jobs:
                   assert failed.returncode and f"/lib/{owner}/.param/[0,1]" in failed.stderr and "[missing-write]" in failed.stderr, failed
               compile_code("maybe")
               failed = subprocess.run(["bin/kvlang","run",store,"/lib/miss"], capture_output=True, text=True)
-              assert failed.returncode and "/lib/miss/.text/" in failed.stderr and "[missing-write]" in failed.stderr, failed
+              assert failed.returncode and "/lib/maybe/.param/[0,1]" in failed.stderr and "[missing-write]" in failed.stderr, failed
           PROOF
           make benchmark BENCHMARK_OPTIONS="--repeat 1 --no-write"
           make benchmark BENCHMARK_OPTIONS="--repeat 1 --no-write --no-publish"

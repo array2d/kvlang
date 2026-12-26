@@ -17,6 +17,11 @@ int checkrwkernel(KVLangRuntime *runtime, const char *name);
 int loadrwkernel(KVLangRuntime *runtime, const char *artifact);
 int unloadrwkernels(KVLangRuntime *runtime);
 
+typedef struct {
+    const char *function;
+    int32_t coordinate;
+} KVLangFailure;
+
 typedef int (*KVLangBindOutput)(const void *, int, uint8_t, uint8_t *, uint64_t *);
 typedef struct {
     const void *frame;
@@ -26,6 +31,7 @@ typedef struct {
     int suspend;
     const uint8_t *implementation;
     uint16_t recovery;
+    KVLangFailure *failure;
 } KVLangBindings;
 
 int launchrwkernelbound(KVLangRuntime *runtime, const char *name,
