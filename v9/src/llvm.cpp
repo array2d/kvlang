@@ -528,13 +528,14 @@ static void lowerFunction(Module &module, const Function &function, bool region,
     auto depth = builder.CreateAdd(body->getArg(0), builder.getInt32(1));
     for (size_t i = 0; region && i < function.outputs.size(); ++i) {
         auto &output = function.outputs[i];
-        if (function.inplace.contains(output.name)) {
+        bool array = loopInput(output.type) == RWKERNEL_READ_ARRAY;
+        if (array || function.inplace.contains(output.name)) {
             auto address = body->getArg(1 + function.inputs.size() + i);
             builder.CreateStore(builder.CreateLoad(word, address), slots.at(output.name));
         } else if (function.writesElements) {
             builder.CreateStore(builder.getInt64(0), slots.at(output.name));
         } else continue;
-        if (loopInput(output.type) == RWKERNEL_READ_ARRAY || rwkernel_map_binding(loopInput(output.type))) continue;
+        if ((array && function.inplace.contains(output.name)) || rwkernel_map_binding(loopInput(output.type))) continue;
         written[output.name] = builder.CreateAlloca(builder.getInt8Ty());
         builder.CreateStore(builder.getInt8(0), written[output.name]);
     }
@@ -555,10 +556,11 @@ static void lowerFunction(Module &module, const Function &function, bool region,
     auto finish = [&](uint32_t resume) {
         for (size_t i = 0; region && i < function.outputs.size(); ++i) {
             auto &output = function.outputs[i];
-            if (loopInput(output.type) == RWKERNEL_READ_ARRAY || rwkernel_map_binding(loopInput(output.type)) ||
+            bool array = loopInput(output.type) == RWKERNEL_READ_ARRAY;
+            if ((array && function.inplace.contains(output.name)) || rwkernel_map_binding(loopInput(output.type)) ||
                 (!resume && function.recovery.contains(output.name))) continue;
             auto index = 1 + function.inputs.size() + i;
-            builder.CreateStore(builder.CreateLoad(word, slots.at(output.name)), body->getArg(index));
+            if (!array) builder.CreateStore(builder.CreateLoad(word, slots.at(output.name)), body->getArg(index));
             Value *tag = builder.getInt8(scalar(output.type));
             if (written.contains(output.name))
                 tag = builder.CreateLoad(builder.getInt8Ty(), written.at(output.name));
@@ -692,9 +694,11 @@ static void lowerFunction(Module &module, const Function &function, bool region,
             builder.CreateStore(result, slots.at(output.name));
         }
         for (auto &output : step.writes) {
-            if (!step.function && written.contains(output.name))
-                builder.CreateStore(builder.getInt8(function.recovery.contains(output.name) ? 1 : scalar(output.type)),
-                                    written.at(output.name));
+            if (!step.function && written.contains(output.name)) {
+                uint8_t marker = step.target == "compactarray/_set" ? RWKERNEL_WRITE_ARRAY :
+                                 function.recovery.contains(output.name) ? 1 : scalar(output.type);
+                builder.CreateStore(builder.getInt8(marker), written.at(output.name));
+            }
             if (pending.contains(output.name)) builder.CreateStore(builder.getFalse(), pending.at(output.name));
         }
         builder.CreateBr(next);

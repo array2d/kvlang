@@ -534,7 +534,7 @@ static int launch(KVLangRuntime *runtime, const char *name,
     bool report = kernel->flags & RWKERNEL_REPORT_WRITES;
     for (int index = 0; index < write_count; ++index) {
         uint8_t output = kernel->signature[read_count + index];
-        if (output == RWKERNEL_INPLACE_ARRAY || rwkernel_map_binding(output)) {
+        if (output == RWKERNEL_INPLACE_ARRAY || output == RWKERNEL_WRITE_ARRAY || rwkernel_map_binding(output)) {
             if (!types || types[read_count + index] != output || !writes[index] ||
                 !bindings || bindings->bind || !bindings->frame)
                 return release(runtime, -EINVAL);

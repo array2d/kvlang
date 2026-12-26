@@ -43,16 +43,23 @@ class Flow {
                 rwkernel_map_binding(loopInput(value.type))) {
                 if (value.name.empty() || (!local(value) && !value.name.starts_with("*[0,-"))) return false;
             } else if (index == 0 && step.target == "compactarray/_at") {
-                if (!loopInput(value.type) || !local(value) || value.name.empty()) return false;
+                if (loopInput(value.type) != RWKERNEL_READ_ARRAY || value.name.empty() ||
+                    (!local(value) && !value.name.starts_with("*[0,-") && !function.inplace.contains(value.name)))
+                    return false;
             } else if (!scalar(value.type) || (!local(value) && !value.name.starts_with("*[0,-"))) {
                 return false;
             }
         }
         if (step.implementation == integerMemberStore || step.target == "string/_char")
             return step.writes.size() == 1 && local(step.writes.front()) && !step.writes.front().name.empty();
-        if (step.target == "compactarray/_set")
-            return step.writes.size() == 1 && step.reads.size() >= 2 && local(step.writes.front()) &&
-                   !step.writes.front().name.empty() && loopInput(step.writes.front().type) == RWKERNEL_READ_ARRAY;
+        if (step.target == "compactarray/_set") {
+            if (step.writes.size() != 1 || step.reads.size() < 2) return false;
+            const auto &array = step.writes.front();
+            return loopInput(array.type) == RWKERNEL_READ_ARRAY && !array.name.empty() &&
+                   (local(array) || std::ranges::any_of(function.outputs, [&](const Operand &parameter) {
+                        return array.name == parameter.name && array.type == parameter.type;
+                    }));
+        }
         return std::ranges::all_of(step.writes,
                                    [&](const auto &value) { return scalar(value.type) && local(value); });
     }
@@ -82,7 +89,7 @@ class Flow {
     }
 
     bool initialized(Block *entry, const string &name) const {
-        if (name.starts_with("*[0,-")) return true;
+        if (name.starts_with("*[0,-") || function.inplace.contains(name)) return true;
         for (auto &[row, step] : function.rows)
             if (std::ranges::find(step.writes, name, &Operand::name) != step.writes.end() &&
                 dominance.properlyDominates(blocks.at(row), entry))
@@ -150,7 +157,8 @@ class Flow {
                 if (step.implementation == integerMemberStore || step.target == "compactarray/_set") {
                     const auto &container = step.writes.front();
                     string allocator = step.target == "compactarray/_set" ? "compactarray/_fill" : "map/_new";
-                    if (!std::ranges::any_of(function.rows, [&](const auto &item) {
+                    bool parameter = container.name.starts_with("*[0,");
+                    if (!parameter && !std::ranges::any_of(function.rows, [&](const auto &item) {
                         auto &[initial, allocation] = item;
                         return allocation.target == allocator && allocation.writes.size() == 1 &&
                                allocation.writes[0] == container &&
@@ -160,7 +168,7 @@ class Flow {
                         return;
                     }
                     region.writesElements = true;
-                    region.inplace.insert(container.name);
+                    if (!parameter || function.inplace.contains(container.name)) region.inplace.insert(container.name);
                 }
                 for (size_t i = 0; i < step.reads.size(); ++i)
                     if (!step.reads[i].name.empty()) uses.try_emplace(step.reads[i].name, row, -int(i + 1));
@@ -178,7 +186,8 @@ class Flow {
                 return column < 0 ? step.reads.at(-column - 1) : step.writes.at(column - 1);
             };
             for (auto &[name, position] : uses) {
-                if (region.inplace.contains(name) || !needed(entry, name)) continue;
+                if (region.inplace.contains(name) || (name.starts_with('*') && definitions.contains(name)) ||
+                    !needed(entry, name)) continue;
                 if (!initialized(entry, name)) {
                     missed.push_back({instructionKey(function.name, position.first),
                                       "no dominating initialization for " + name});
@@ -190,7 +199,7 @@ class Flow {
                     region.inputs.push_back(bind(position));
             }
             for (auto &[name, position] : definitions) {
-                if (!region.inplace.contains(name) && !needed(exit, name)) {
+                if (!name.starts_with('*') && !region.inplace.contains(name) && !needed(exit, name)) {
                     if (!region.writesElements || region.rows.at(position.first).implementation == integerMemberLookup)
                         continue;
                     region.recovery.insert(name);

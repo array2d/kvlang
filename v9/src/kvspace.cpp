@@ -316,7 +316,8 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
         for (size_t index = 0; index < entry.outputCount(); ++index) {
             auto &output = entry.outputs[index];
             auto type = loopInput(output.type);
-            if (type == RWKERNEL_READ_ARRAY) type = RWKERNEL_INPLACE_ARRAY;
+            if (type == RWKERNEL_READ_ARRAY)
+                type = entry.inplace.contains(output.name) ? RWKERNEL_INPLACE_ARRAY : RWKERNEL_WRITE_ARRAY;
             slot(output, type);
         }
         for (auto row : entry.tail) append(tail, row);

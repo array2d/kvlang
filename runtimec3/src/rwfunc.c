@@ -866,7 +866,8 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
         REQUIRE_SUCCESS(region_binding(&cursor, end, &path, &declared));
         types[i] = signature.data[5 + i];
         if (i >= reads && types[i] != RWKERNEL_INPLACE_ARRAY && !rwkernel_map_binding(types[i])) {
-            if (!scalar_type(declared) || scalar_type(declared) != (types[i] & ~RWKERNEL_INPLACE_SCALAR))
+            bool array = types[i] == RWKERNEL_WRITE_ARRAY;
+            if (!array && (!scalar_type(declared) || scalar_type(declared) != (types[i] & ~RWKERNEL_INPLACE_SCALAR)))
                 return -EBADMSG;
             const kvspace_anchor_t *anchor = &frame->stack;
             kvspace_segment_t member;
@@ -883,11 +884,13 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
                 REQUIRE_SUCCESS(pointer_target(pointer, declared, &path));
                 anchor = NULL;
             }
-            if (types[i] & RWKERNEL_INPLACE_SCALAR) {
+            if (array && !parameter) return -EBADMSG;
+            if (array || (types[i] & RWKERNEL_INPLACE_SCALAR)) {
                 Slot initial;
                 REQUIRE_SUCCESS(lookup_key(frame->space, anchor, path.data, path.length, KVSPACE_KEY_BINARY, &initial));
                 if (!same_type(initial.type, declared)) return -EINVAL;
-                REQUIRE_SUCCESS(scalar(initial, &types[i], &values[i]));
+                if (array) REQUIRE_SUCCESS(region_array(initial, &values[i]));
+                else REQUIRE_SUCCESS(scalar(initial, &types[i], &values[i]));
             }
             outputs[i - reads].parameter = parameter;
             outputs[i - reads].path = path;
@@ -949,7 +952,8 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
         Slice path = outputs[i - reads].path;
         if (!path.length)
             return -ENOENT;
-        if (!kvlangXvalueNewKey(frame->space, path.data, path.length, outputs[i - reads].anchor, KVSPACE_KEY_BINARY,
+        if (types[i] != RWKERNEL_WRITE_ARRAY &&
+            !kvlangXvalueNewKey(frame->space, path.data, path.length, outputs[i - reads].anchor, KVSPACE_KEY_BINARY,
                                 (const uint8_t *)&values[i], types[i] == RWKERNEL_BOOL ? 1 : 8, scalar_names[types[i]]))
             return -ENOMEM;
         if (outputs[i - reads].parameter)

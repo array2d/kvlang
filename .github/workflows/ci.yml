@@ -685,7 +685,7 @@ jobs:
               if (argc == 3 && !strcmp(argv[2], "source-result")) {
                   uint64_t input = 100, output;
                   assert(launchrwkernel(&runtime, "_iops", &input, 1, &output, 1) == 0 && output == 100);
-                  assert(loadrwkernel(&runtime, "/rwkernel/llvm/_prime_sieve.region.6") == -ENOENT);
+                  assert(loadrwkernel(&runtime, "/rwkernel/llvm/_prime_sieve.region.4") == -ENOENT);
                   assert(unloadrwkernels(&runtime) == 0);
                   kvspaceClose(runtime.kvspace);
                   return 0;
@@ -958,7 +958,7 @@ jobs:
           for name in iops prime_sieve; do
             sed 's/__SCALE__/100/g' "$cases/$name/$name.kv" | bin/kvlanglayout /dev/stdin "$source_store"
           done
-          bin/v9 check "$source_store" /lib/prime_sieve | grep -F 'region entry=6 exit=15'
+          bin/v9 check "$source_store" /lib/prime_sieve | grep -F 'region entry=4 exit=9'
           "$RUNNER_TEMP/launchrwkernel" "$source_store" source
           bin/v9 compile "$source_store" /lib/iops
           if reason=$(bin/v9 compile "$source_store" /lib/prime_sieve 2>&1); then exit 1; fi
@@ -1106,13 +1106,20 @@ jobs:
           bin/kvlanglayout rwkernel "$loops" clang "${kernels[@]}"
           sed 's/__SCALE__/100/g' "$cases"/prime_sieve/prime_sieve.kv | bin/kvlanglayout /dev/stdin "$loops"
           plan=$(bin/v9 compile "$loops" /lib/prime_sieve --no-publish)
-          grep -F 'region entry=' <<<"$plan"
-          grep -F 'reads=1, writes=1' <<<"$plan"
-          bin/v9 emit "$loops" /lib/prime_sieve llvm | grep -F 'ret i32 0'
+          grep -F 'region entry=4 exit=9' <<<"$plan"
+          grep -F 'reads=1, writes=3' <<<"$plan"
+          bin/v9 emit "$loops" /lib/prime_sieve llvm | grep -F 'ret i32 '
           "$RUNNER_TEMP/launchrwkernel" "$loops" unpublished
           bin/v9 compile "$loops" /lib/prime_sieve | grep -E '^/rwkernel/llvm/_prime_sieve\.region\.[0-9]+$'
           pending=$("$RUNNER_TEMP/launchrwkernel" "$loops" host)
-          bin/kvlang resume "$loops" "$pending" | grep -Fx 'total primes up to 100 = 25'
+          output=$(bin/kvlang resume "$loops" "$pending")
+          grep -Fx 'total primes up to 100 = 25' <<<"$output"
+          test "$(awk '/^  prime:/ {print $2}' <<<"$output" | paste -sd ' ' -)" = '2 3 5 7 11 13 17 19 23 29 31 37 41 43 47 53 59 61 67 71 73 79 83 89 97'
+          sed 's/__SCALE__/1/g' "$cases"/prime_sieve/prime_sieve.kv | bin/kvlanglayout /dev/stdin "$loops"
+          bin/v9 compile "$loops" /lib/prime_sieve | grep -Fx '/rwkernel/llvm/_prime_sieve.region.4'
+          if empty=$(bin/kvlang run "$loops" /lib/test 2>&1); then exit 1; fi
+          grep -F '/lib/prime_sieve/.param/[0,1]' <<<"$empty"
+          grep -F '[missing-write]' <<<"$empty"
           sed 's/__SCALE__/50/g' "$cases"/prime_sieve/prime_sieve.kv | bin/kvlanglayout /dev/stdin "$loops"
           "$RUNNER_TEMP/launchrwkernel" "$loops" interpreted
           bin/kvlanglayout /dev/stdin "$loops" <<'SOURCE'

@@ -180,7 +180,8 @@ static void arrayAccess(const Library &library, Kernel &kernel, Instruction &ste
     auto input = library.parameter(base + "/.param/[0,-1]");
     auto output = library.parameter(base + "/.param/[0,1]");
     if (write) {
-        require(kernel.functions.front().inplace.contains(array.name), "unproved array destination");
+        auto &outputs = kernel.functions.front().outputs;
+        require(std::ranges::find(outputs, array) != outputs.end(), "unbound array destination");
         require(signature == string("\1\0\1\0\1", 5) && accepts(input, element) &&
                     accepts(output, "[+]" + element),
                 "invalid array write signature");
