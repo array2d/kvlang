@@ -14,6 +14,7 @@ uint8_t scalar(const string &type) {
 }
 
 uint8_t loopInput(const string &type) {
+    if (type == "[]char/utf32") return RWKERNEL_UTF32_VIEW;
     if (type == "'int64'int64") return RWKERNEL_INTEGER_MAP;
     if (type == "'[int64]'int64") return RWKERNEL_POSITION_MAP;
     if (type.starts_with('[') && (type.ends_with("]int64") || type.ends_with("]float64")))
@@ -236,6 +237,29 @@ static Function foldMemberReads(Function function) {
         if (presence) consumer.reads[1] = {"", "bool"};
     }
     return function;
+}
+
+static void stringAccess(const Library &library, Kernel &kernel, Instruction &step,
+                         std::map<string, string> &types) {
+    auto base = "/lib/" + step.target;
+    bool character = step.target == "string/_char";
+    string input = step.target == "string/_ord" ? "char/utf32" : "[]char/utf32";
+    string output = character ? "char/utf32" : "int64";
+    require(step.reads.size() == (character ? 2u : 1u) && step.writes.size() == 1 &&
+                library.implementationTarget(step.target) == "slot" &&
+                library.text(base, "def rwkernel") == string{char(step.reads.size()), 0, 1, 0, 0} &&
+                library.parameter(base + "/.param/[0,-1]") == input &&
+                (!character || library.parameter(base + "/.param/[0,-2]") == "int64") &&
+                library.parameter(base + "/.param/[0,1]") == output,
+            "incompatible UTF-32 slot signature for " + step.target);
+    auto check = [&](const Operand &value, const string &type) {
+        require(value.type == type && (value.name.empty() || types.emplace(value.name, type).first->second == type),
+                "expected " + type + " for " + step.target);
+    };
+    check(step.reads[0], input);
+    if (character) check(step.reads[1], "int64");
+    check(step.writes[0], output);
+    library.bindBuiltin(kernel, step.target);
 }
 
 static void mapMember(const Library &library, Kernel &kernel, Instruction &step) {
@@ -473,7 +497,8 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
             require(std::ranges::none_of(function.rows, [&](const auto &row) {
                 return row.second.function && row.second.target == function.name;
             }), "cannot suspend a transient map anchor across recursive calls");
-        } else if (!region || loopInput(input.type) != RWKERNEL_READ_ARRAY) typed(input, input.type);
+        } else if (!region || (loopInput(input.type) != RWKERNEL_READ_ARRAY && loopInput(input.type) != RWKERNEL_UTF32_VIEW))
+            typed(input, input.type);
         types[input.name] = input.type;
     }
     for (auto &output : function.outputs) {
@@ -481,7 +506,8 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
             throw Unsupported("whole-function fusion cannot return " + output.type +
                                   ". Checking loop regions",
                               "/lib/" + function.name + "/.param/" + output.name.substr(1));
-        if (output.name == function.range.array || (region && rwkernel_map_binding(loopInput(output.type))))
+        if (output.name == function.range.array || (region && rwkernel_map_binding(loopInput(output.type))) ||
+            (function.recovery.contains(output.name) && output.type == "char/utf32"))
             types[output.name] = output.type;
         else {
             typed(output, output.type);
@@ -490,6 +516,10 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
     }
     for (auto &[row, step] : function.rows) {
         try {
+            if (region && utf32Access(step.target)) {
+                stringAccess(library, kernel, step, types);
+                continue;
+            }
             bool member = step.target == "kvlang/_resolvekey";
             if (!step.function && !member && !primitive(step.target) &&
                 !(region && (step.target == "compactarray/_at" || step.target == "compactarray/_set")))

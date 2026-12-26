@@ -528,6 +528,7 @@ static int launch(KVLangRuntime *runtime, const char *name,
         kernel->recovery != (bindings ? bindings->recovery : 0))
         return release(runtime, -EINVAL);
     if (!types && (memchr(kernel->signature, RWKERNEL_READ_ARRAY, read_count) ||
+                   memchr(kernel->signature, RWKERNEL_UTF32_VIEW, read_count) ||
                    memchr(kernel->signature, RWKERNEL_INTEGER_MAP, read_count) ||
                    memchr(kernel->signature, RWKERNEL_POSITION_MAP, read_count)))
         return release(runtime, -EINVAL);
@@ -552,8 +553,9 @@ static int launch(KVLangRuntime *runtime, const char *name,
     if (types) {
         for (int index = 0; index < read_count; ++index) {
             uint8_t allowed = kernel->signature[index];
-            if (rwkernel_map_binding(allowed)) {
-                if (!bindings || allowed != types[index] || !reads[index])
+            if (rwkernel_map_binding(allowed) || allowed == RWKERNEL_UTF32_VIEW) {
+                if (!bindings || !bindings->frame || allowed != types[index] || !reads[index] ||
+                    (allowed == RWKERNEL_UTF32_VIEW && bindings->bind))
                     return release(runtime, -EINVAL);
                 continue;
             }

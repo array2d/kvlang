@@ -28,6 +28,10 @@ struct Operand {
     bool operator==(const Operand &) const = default;
 };
 
+inline bool utf32Access(const string &name) {
+    return name == "string/_char" || name == "string/_ord" || name == "string/_len";
+}
+
 inline constexpr auto integerMemberLookup = "kvspace.integer.member";
 inline constexpr auto integerMemberStore = "kvspace.integer.store";
 

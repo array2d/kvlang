@@ -28,7 +28,7 @@ class Flow {
 
     bool loopInstruction(const Instruction &step) const {
         if (step.target == function.name || step.target == "_return") return false;
-        if (!primitive(step.target) && !step.function && step.target != "compactarray/_at" &&
+        if (!primitive(step.target) && !step.function && !utf32Access(step.target) && step.target != "compactarray/_at" &&
             step.target != "compactarray/_set" && step.implementation != integerMemberLookup &&
             step.implementation != integerMemberStore &&
             library.implementationTarget(step.target) != "compute")
@@ -40,7 +40,9 @@ class Flow {
         };
         for (size_t index = 0; index < step.reads.size(); ++index) {
             const auto &value = step.reads[index];
-            if ((step.function || (step.implementation == integerMemberLookup && !index)) &&
+            if (index == 0 && utf32Access(step.target)) {
+                if (value.name.empty() || (!local(value) && !value.name.starts_with("*[0,-"))) return false;
+            } else if ((step.function || (step.implementation == integerMemberLookup && !index)) &&
                 rwkernel_map_binding(loopInput(value.type))) {
                 if (value.name.empty() || (!local(value) && !value.name.starts_with("*[0,-"))) return false;
             } else if (index == 0 && step.target == "compactarray/_at") {
@@ -49,8 +51,8 @@ class Flow {
                 return false;
             }
         }
-        if (step.implementation == integerMemberStore)
-            return local(step.writes.front()) && !step.writes.front().name.empty();
+        if (step.implementation == integerMemberStore || step.target == "string/_char")
+            return step.writes.size() == 1 && local(step.writes.front()) && !step.writes.front().name.empty();
         if (step.target == "compactarray/_set")
             return step.writes.size() == 1 && step.reads.size() == 2 && local(step.writes.front()) &&
                    !step.writes.front().name.empty() && step.writes.front().type.ends_with("]int64");
@@ -147,7 +149,8 @@ class Flow {
         std::map<string, vector<Block *>> initializers, updates;
         for (auto block : body) {
             auto &step = instruction(block);
-            if (step.function || step.target == "kvlang/_resolvekey" || step.target == "_div" || step.target == "_mod")
+            if (step.function || step.target == "kvlang/_resolvekey" || step.target == "string/_char" ||
+                step.target == "_div" || step.target == "_mod")
                 return barrier(block, "can fail after an in-place write");
             if (step.target == "compactarray/_set") {
                 if (!loop.contains(block) || step.writes[0].name != array.name ||

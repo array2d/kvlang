@@ -1,5 +1,6 @@
 #include "compiler.hpp"
 #include <rwkernel_argument.h>
+#include <kvspace/kvspace_xvalue.h>
 #include <cerrno>
 #include <future>
 #include <llvm/AsmParser/Parser.h>
@@ -592,6 +593,15 @@ static void lowerFunction(Module &module, const Function &function, bool region,
         }
         builder.CreateRet(builder.getInt32(resume));
     };
+    auto failAccess = [&](Value *failure, Value *status, uint32_t row) {
+        if (!function.writesMembers) return reject(builder, failure, status);
+        auto resume = BasicBlock::Create(context, "resume", body);
+        auto success = BasicBlock::Create(context, "success", body);
+        builder.CreateCondBr(failure, resume, success);
+        builder.SetInsertPoint(resume);
+        finish(row);
+        builder.SetInsertPoint(success);
+    };
     for (auto &[row, step] : function.rows) {
         builder.SetInsertPoint(blocks.at(row));
         if (step.target == "_return") {
@@ -630,7 +640,21 @@ static void lowerFunction(Module &module, const Function &function, bool region,
             builder.CreateBr(blocks.at(function.entry));
             continue;
         }
-        if (step.target == "kvlang/_resolvekey") {
+        if (region && utf32Access(step.target)) {
+            Value *result = arguments[0];
+            if (step.target != "string/_ord") {
+                auto header = builder.CreateIntToPtr(arguments[0], builder.getPtrTy());
+                auto bytes = builder.CreateAlignedLoad(word, header, llvm::Align(1));
+                result = builder.CreateLShr(bytes, 2);
+                if (step.target == "string/_char") {
+                    failAccess(builder.CreateICmpUGE(arguments[1], result), builder.getInt32(-ERANGE), row);
+                    auto data = builder.CreateConstGEP1_64(builder.getInt8Ty(), header, KVSPACE_XVALUE_HEAD_LEN);
+                    auto address = builder.CreateGEP(builder.getInt32Ty(), data, arguments[1]);
+                    result = builder.CreateZExt(builder.CreateAlignedLoad(builder.getInt32Ty(), address, llvm::Align(1)), word);
+                }
+            }
+            builder.CreateStore(result, slots.at(step.writes.front().name));
+        } else if (step.target == "kvlang/_resolvekey") {
             auto pointer = builder.getPtrTy();
             auto &output = step.writes.front();
             bool write = step.implementation == integerMemberStore;
@@ -645,14 +669,7 @@ static void lowerFunction(Module &module, const Function &function, bool region,
                 failure = builder.CreateAnd(failure, builder.CreateICmpNE(status, builder.getInt32(-ENOENT)));
                 builder.CreateStore(builder.CreateZExt(present, word), result);
             }
-            if (function.writesMembers) {
-                auto resume = BasicBlock::Create(context, "resume", body);
-                auto success = BasicBlock::Create(context, "success", body);
-                builder.CreateCondBr(failure, resume, success);
-                builder.SetInsertPoint(resume);
-                finish(row);
-                builder.SetInsertPoint(success);
-            } else reject(builder, failure, status);
+            failAccess(failure, status, row);
         } else if (array && !step.dimensions.empty()) {
             bool write = step.target == "compactarray/_set";
             auto address = builder.CreateGEP(word, array, arguments[write ? 0 : 1]);
@@ -693,7 +710,8 @@ static void lowerFunction(Module &module, const Function &function, bool region,
         }
         for (auto &output : step.writes) {
             if (!step.function && written.contains(output.name))
-                builder.CreateStore(builder.getInt8(scalar(output.type)), written.at(output.name));
+                builder.CreateStore(builder.getInt8(function.recovery.contains(output.name) ? 1 : scalar(output.type)),
+                                    written.at(output.name));
             if (pending.contains(output.name)) builder.CreateStore(builder.getFalse(), pending.at(output.name));
         }
         builder.CreateBr(next);

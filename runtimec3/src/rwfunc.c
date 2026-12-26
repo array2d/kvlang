@@ -830,6 +830,17 @@ static int region_array(Slot operand, uint64_t *value) {
     return 0;
 }
 
+static int region_binding(const uint8_t **cursor, const uint8_t *end, Slice *path, Slice *declared) {
+    if (end - *cursor < 4) return -EBADMSG;
+    uint16_t length = count(*cursor), type_length = count(*cursor + 2);
+    const uint8_t *data = *cursor + 4;
+    if (!length || !type_length || end - data < length + type_length) return -EBADMSG;
+    *path = (Slice){data, length};
+    *declared = (Slice){data + length, type_length};
+    *cursor = data + length + type_length;
+    return 0;
+}
+
 static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
                       Slice signature, Slice bindings) {
     if (signature.length < 5 || bindings.length < 6)
@@ -848,18 +859,12 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
     unsigned maps = 0;
     for (size_t i = 0; i < parameters; ++i) maps += rwkernel_map_binding(signature.data[5 + i]);
     IntegerMapBinding mappings[maps ? maps : 1];
-    struct { Slice path; const kvspace_anchor_t *anchor; int parameter; } outputs[writes + recovery];
+    struct { Slice path; const kvspace_anchor_t *anchor; int parameter; } outputs[writes];
     const uint8_t *cursor = bindings.data + 6, *end = bindings.data + bindings.length;
-    for (size_t i = 0; i < slots; ++i) {
-        if (end - cursor < 4)
-            return -EBADMSG;
-        uint16_t length = count(cursor), type_length = count(cursor + 2);
-        cursor += 4;
-        if (!length || !type_length || end - cursor < length + type_length)
-            return -EBADMSG;
-        Slice path = {cursor, length}, declared = {cursor + length, type_length};
-        cursor += length + type_length;
-        types[i] = i < parameters ? signature.data[5 + i] : scalar_type(declared);
+    for (size_t i = 0; i < parameters; ++i) {
+        Slice path, declared;
+        REQUIRE_SUCCESS(region_binding(&cursor, end, &path, &declared));
+        types[i] = signature.data[5 + i];
         if (i >= reads && types[i] != RWKERNEL_INPLACE_ARRAY && !rwkernel_map_binding(types[i])) {
             if (!scalar_type(declared) || scalar_type(declared) != (types[i] & ~RWKERNEL_INPLACE_SCALAR))
                 return -EBADMSG;
@@ -906,13 +911,15 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
             REQUIRE_SUCCESS(pointer_path(path, key));
             REQUIRE_SUCCESS(bind_integer_map(frame->space, anchor, anchor ? key + 1 : key,
                                              i >= reads, &mappings[--maps], &values[i]));
+        } else if (types[i] == RWKERNEL_UTF32_VIEW) {
+            if (i >= reads || !slot_string(operand)) return -EINVAL;
+            values[i] = (uintptr_t)(operand.body.data - KVSPACE_XVALUE_HEAD_LEN);
         } else if (types[i] == RWKERNEL_READ_ARRAY || types[i] == RWKERNEL_INPLACE_ARRAY)
             REQUIRE_SUCCESS(region_array(operand, &values[i]));
         else
             REQUIRE_SUCCESS(scalar(operand, &types[i], &values[i]));
     }
-    if (cursor != end)
-        return -EBADMSG;
+    if (!recovery && cursor != end) return -EBADMSG;
     KVLangBindings invocation = {frame, NULL, &frame->stack, frame->position.stack, frame->position.row, false, NULL, recovery};
     int status = launchrwkernelbound(runtime, name, values, reads, values + reads, writes, types, &invocation);
     if (status == -ESTALE || status == -ENOEXEC) {
@@ -923,8 +930,20 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
     if (status > 0) {
         frame->rejected_entry = frame->position.row;
         exit_row = status;
+        for (size_t i = parameters; i < slots; ++i) {
+            Slice path, declared;
+            REQUIRE_SUCCESS(region_binding(&cursor, end, &path, &declared));
+            if (!types[i]) continue;
+            uint8_t scalar = scalar_type(declared);
+            if (!scalar && !slot_is(declared, "char/utf32")) return -EBADMSG;
+            if (!kvlangXvalueNewKey(frame->space, path.data, path.length, &frame->stack, KVSPACE_KEY_BINARY,
+                                    (const uint8_t *)&values[i], !scalar ? 4 : scalar == RWKERNEL_BOOL ? 1 : 8,
+                                    scalar ? scalar_names[scalar] : "char/utf32"))
+                return -ENOMEM;
+        }
+        if (cursor != end) return -EBADMSG;
     }
-    for (size_t i = reads; i < (status > 0 ? slots : parameters); ++i) {
+    for (size_t i = reads; i < parameters; ++i) {
         if (!types[i] || types[i] == RWKERNEL_INPLACE_ARRAY || rwkernel_map_binding(types[i]))
             continue;
         Slice path = outputs[i - reads].path;

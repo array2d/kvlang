@@ -426,6 +426,7 @@ jobs:
                   {"late_failure", {0}, 0, 0, -EDOM, 4096, 12, "/lib/late_failure/.text/[9,0]"},
                   {"deep_failure", {0}, 0, 0, -EDOM, 150, 20, "/lib/recursive_division/.text/[4,0]"},
                   {"late_member", {0}, 0, 0, -ENOENT, 37, 39, "/lib/late_member/.text/[22,0]"},
+                  {"late_character", {0}, 0, 0, -ERANGE, 127793, 3, "/lib/late_character/.text/[8,0]"},
               };
               for (unsigned index = 0; index < sizeof cases / sizeof *cases; ++index) {
                   const struct WriteCase *item = &cases[index];
@@ -453,6 +454,12 @@ jobs:
                   check_value(&call, "int64", &item->one, 8);
                   call.suffix = "two";
                   check_value(&call, "int64", &item->two, 8);
+                  if (!strcmp(item->function, "late_character")) {
+                      call.suffix = "letter";
+                      check_value(&call, "char/utf32", &(uint32_t){127793}, 4);
+                      call.suffix = "table/@int64:127793";
+                      check_value(&call, "int64", &(int64_t){2}, 8);
+                  }
                   if (!strcmp(item->function, "late_member")) {
                       call.suffix = "table/@int64:0";
                       check_value(&call, "int64", &(int64_t){38}, 8);
@@ -1012,6 +1019,20 @@ jobs:
               20 -> two:int64
               recursive_division(9) -> one
           }
+          def late_character() -> () {
+              "A中🌱" -> text:[]char/utf32
+              table:'int64'int64 = {}
+              0 -> one:int64
+              0 -> two:int64
+              while (two < 4) {
+                  string/_char(text,two) -> letter:char/utf32
+                  string/_ord(letter) -> code:int64
+                  two -> table/{code}
+                  code -> one
+                  two + 1 -> two
+              }
+              _println(one)
+          }
           def late_member() -> () {
               table:'int64'int64 = {}
               0 -> zero:int64
@@ -1047,7 +1068,7 @@ jobs:
           bin/v9 compile "$source_store" /lib/optional_value
           "$RUNNER_TEMP/launchrwkernel" "$source_store" partial
           bin/v9 check "$source_store" /lib/fails 2>&1 | grep -F 'forwarding temporary outputs'
-          for name in divide_pair reorder fails late_failure recursive_division late_member; do
+          for name in divide_pair reorder fails late_failure recursive_division late_member late_character; do
             bin/v9 compile "$source_store" "/lib/$name"
             "$RUNNER_TEMP/launchrwkernel" "$source_store" partial
           done
@@ -1175,6 +1196,12 @@ jobs:
           check_map_loops 'hash: hits = 32 sum = 992'
           sed 's/__SCALE__/6/g' "$cases"/binary_trees/binary_trees.kv | bin/kvlanglayout /dev/stdin "$loops"
           check_map_loops 'bintree: nodes = 127'
+          sed 's/__SCALE__/5/g' "$cases"/k_nucleotide/k_nucleotide.kv | bin/kvlanglayout /dev/stdin "$loops"
+          bin/v9 compile "$loops" /lib/test | grep -Fx '/rwkernel/llvm/_test.region.17'
+          output=$(bin/kvlang run "$loops" /lib/test --statistics 2>&1)
+          grep -Fx 'knuc: A = 80 C = 70 G = 90 T = 85' <<<"$output"
+          test "$(grep -c 'backedges=' <<<"$output")" = 1
+          grep -F 'backedges=5' <<<"$output"
           for scale in 32 64 128; do
             sed "s/__SCALE__/$scale/g" "$cases"/quicksort/quicksort.kv | bin/kvlanglayout /dev/stdin "$loops"
             expected=$(bin/kvlang run "$loops" /lib/test | grep -F 'qsort:')
