@@ -130,7 +130,8 @@ static void collectSource(void *context, uint32_t row, int32_t column, const cha
     if (!column) {
         step.line = line;
         step.column = sourceColumn;
-        step.function = bits;
+        step.function = bits & 1;
+        step.bindingFlags = bits & ~1u;
         step.target.assign(name, length);
         return;
     }
@@ -206,7 +207,7 @@ void Library::verifyPositions(const Function &function) const {
     for (auto &[row, step] : function.rows) {
         string prefix = "[" + to_string(row) + ",";
         auto [kind, body] = read(instructions, prefix + "0]");
-        if (kind != (step.function ? "rwfunc" : "rwkernel") || body.size() < 5 || body[4] ||
+        if (kind != (step.function ? "rwfunc" : "rwkernel") || body.size() < 5 || uint8_t(body[4]) != step.bindingFlags ||
             body.substr(5) != step.target || number<uint16_t>(body) != step.reads.size() ||
             number<uint16_t>(body, 2) != step.writes.size())
             throw mismatch(row, 0);

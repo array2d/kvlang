@@ -354,6 +354,13 @@ jobs:
               assert(destroyvthread(runtime, identifier) == 0);
           }
           static void check_partial_writes(KVLangRuntime *runtime) {
+              const char *calls[] = {"/lib/observe/.text/[1,0]", "/lib/reorder/.text/[1,0]"};
+              for (unsigned index = 0; index < 2; ++index) {
+                  uint64_t offset;
+                  assert(kvspaceResolveOffset(runtime->kvspace, calls[index], strlen(calls[index]), NULL, KVSPACE_TEXT_STRICT, &offset) == 0);
+                  const uint8_t *header = kvspaceXvalueInProcessAddress(runtime->kvspace) + offset + KVSPACE_XVALUE_HEAD_LEN;
+                  assert(header[4] == index * 2);
+              }
               check_replay(runtime);
               uint64_t value = 6;
               assert(interpretrwfunc(runtime, "advance_value", NULL, 0, &value, 1) == 0 && value == 7);

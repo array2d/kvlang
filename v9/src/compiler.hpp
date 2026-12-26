@@ -32,6 +32,7 @@ struct Instruction {
     string target;
     uint32_t line = 0, column = 0;
     bool function = false;
+    uint8_t bindingFlags = 0;
     string implementation;
     vector<uint32_t> dimensions;
     vector<Operand> reads, writes;

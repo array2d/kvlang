@@ -1208,7 +1208,7 @@ fn next_ctime(kv: &mut Kv, key: &str) -> Result<i64, String> {
 }
 
 pub(crate) enum Cell<'a> {
-    Call(bool, &'a str, i32, i32, Pos),
+    Call(bool, &'a str, i32, i32, u8, Pos),
     Slot(&'a str, &'a str, u8),
     Characters(&'a str, &'a str, &'a str),
     Literal(&'a str, &'a [u8]),
@@ -1431,9 +1431,11 @@ fn write_func(
     visit_instructions(a, structs, |row, column, cell| {
         let key = format!("{text_dir}[{row},{column}]");
         match cell {
-            Cell::Call(true, name, reads, writes, _) => kvkind::new_rwfunc_call(kv, &key, reads, writes, name),
-            Cell::Call(false, name, reads, writes, _) => kvkind::new_rwkernel(kv, &key, reads, writes, name),
-            Cell::Slot(name, "", _) => kvkind::new_rwkernel(kv, &key, 0, 0, name),
+            Cell::Call(function, name, reads, writes, flags, _) => {
+                let kind = if function { kvkind::KIND_RWFUNC } else { kvkind::KIND_RWKERNEL };
+                kvkind::new_call(kv, &key, kind, (reads, writes), flags, name)
+            }
+            Cell::Slot(name, "", _) => kvkind::new_call(kv, &key, kvkind::KIND_RWKERNEL, (0, 0), 0, name),
             Cell::Slot(name, kind, _) => kvkind::new_typed_rwkernel(kv, &key, name, kind),
             Cell::Characters(value, kind, ty) => ffi::new_char(kv, &key, kind, value, ty),
             Cell::Literal(kind, bytes) => ffi::xvalue_to_wire(kv, &key, kind, bytes, i32::from(!bytes.is_empty()), kind),
@@ -2306,7 +2308,13 @@ fn visit_instruction<'a>(
         String::new()
     };
 
-    emit(0, Cell::Call(expression.call_kind == ast::CallKind::Rwfunc, &opcode, reads.len() as i32, s.writes.len() as i32, s.pos))?;
+    let indirect = reads.iter().chain(&s.writes).any(|key| {
+        let path = param_slot(params, key);
+        path.starts_with('*') || path.contains('/') || input_type(key).starts_with(['*', '@'])
+    });
+    let flags = if indirect { kvkind::INDIRECT_BINDINGS } else { 0 };
+    emit(0, Cell::Call(expression.call_kind == ast::CallKind::Rwfunc, &opcode,
+                       reads.len() as i32, s.writes.len() as i32, flags, s.pos))?;
     for (j, r) in reads.iter().enumerate() {
         let rv = param_slot(params, r);
         let column = -(j as i32 + 1);

@@ -12,7 +12,7 @@
 
 #define REQUIRE_SUCCESS(expression) do { int error = (expression); if (error) return error; } while (0)
 
-enum { MAXIMUM_STACK_DEPTH = 256, KEY_CAPACITY = 4096, PENDING_WRITES = 3 };
+enum { MAXIMUM_STACK_DEPTH = 256, KEY_CAPACITY = 4096, PENDING_WRITES = 3, INDIRECT_BINDINGS = 2 };
 
 typedef KVLangSlice Slice;
 typedef KVLangSlot Slot;
@@ -921,7 +921,7 @@ static int step(KVLangRuntime *runtime, const Frame *frame, bool compiled, bool 
     if (operation.body.length <= 5 || memchr(header + 5, 0, operation.body.length - 5))
         return -EBADMSG;
     uint16_t reads = count(header), writes = count(header + 2);
-    if (header[4])
+    if (header[4] & ~INDIRECT_BINDINGS)
         return -ENOTSUP;
     Slice name = {header + 5, operation.body.length - 5};
     if (!function && slot_is(name, "_isnullptr")) {
@@ -953,7 +953,7 @@ static int step(KVLangRuntime *runtime, const Frame *frame, bool compiled, bool 
             return -EBADMSG;
         return jump(frame, condition ? -2 : -3, enter, backedge);
     }
-    if (writes && reads + writes > 1)
+    if ((header[4] & INDIRECT_BINDINGS) && writes && reads + writes > 1)
         REQUIRE_SUCCESS(distinct_bindings(frame, reads, writes));
     char target[KEY_CAPACITY];
     if (name.length >= sizeof target)

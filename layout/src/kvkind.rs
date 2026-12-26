@@ -165,7 +165,7 @@ fn plain_value(k: &str, b: &[u8]) -> String {
                 (
                     u16::from_le_bytes([b[0], b[1]]),
                     u16::from_le_bytes([b[2], b[3]]),
-                    b[4] != 0,
+                    b[4] & 1 != 0,
                 )
             } else {
                 (0, 0, false)
@@ -187,30 +187,28 @@ pub fn is_char_kind(k: &str) -> bool {
 }
 
 
-fn counts_body(nr: i32, nw: i32, dynamic: bool) -> Result<Vec<u8>, String> {
+fn counts_body(nr: i32, nw: i32, flags: u8) -> Result<Vec<u8>, String> {
     let mut raw = Vec::with_capacity(5);
     let nr = u16::try_from(nr).map_err(|_| format!("read count {nr} exceeds 65535"))?;
     let nw = u16::try_from(nw).map_err(|_| format!("write count {nw} exceeds 65535"))?;
     raw.extend_from_slice(&nr.to_le_bytes());
     raw.extend_from_slice(&nw.to_le_bytes());
-    raw.push(dynamic as u8);
+    raw.push(flags);
     Ok(raw)
 }
 
-pub fn new_rwkernel(kv: &mut ffi::Kv, key: &str, nr: i32, nw: i32, sig: &str) -> Result<(), String> {
-    let mut raw = counts_body(nr, nw, false)?;
-    raw.extend_from_slice(sig.as_bytes());
-    ffi::xvalue_to_wire(kv, key, KIND_RWKERNEL, &raw, 1, KIND_RWKERNEL)
-}
+pub(crate) const INDIRECT_BINDINGS: u8 = 2;
 
-pub fn new_rwfunc_call(kv: &mut ffi::Kv, key: &str, nr: i32, nw: i32, sig: &str) -> Result<(), String> {
-    let mut raw = counts_body(nr, nw, false)?;
-    raw.extend_from_slice(sig.as_bytes());
-    ffi::xvalue_to_wire(kv, key, KIND_RWFUNC, &raw, 1, KIND_RWFUNC)
+pub(crate) fn new_call(
+    kv: &mut ffi::Kv, key: &str, kind: &str, counts: (i32, i32), flags: u8, name: &str,
+) -> Result<(), String> {
+    let mut raw = counts_body(counts.0, counts.1, flags)?;
+    raw.extend_from_slice(name.as_bytes());
+    ffi::xvalue_to_wire(kv, key, kind, &raw, 1, kind)
 }
 
 pub fn new_typed_rwkernel(kv: &mut ffi::Kv, key: &str, name: &str, langtype: &str) -> Result<(), String> {
-    let mut raw = counts_body(0, 0, false)?;
+    let mut raw = counts_body(0, 0, 0)?;
     raw.extend_from_slice(name.as_bytes());
     raw.push(0);
     raw.extend_from_slice(langtype.as_bytes());
@@ -218,7 +216,7 @@ pub fn new_typed_rwkernel(kv: &mut ffi::Kv, key: &str, name: &str, langtype: &st
 }
 
 pub fn new_def_rwkernel(kv: &mut ffi::Kv, key: &str, nr: i32, nw: i32, dynamic: bool, source: &str) -> Result<(), String> {
-    let mut header = counts_body(nr, nw, dynamic)?;
+    let mut header = counts_body(nr, nw, dynamic.into())?;
     header.extend_from_slice(source.as_bytes());
     ffi::xvalue_to_wire(kv, key, KIND_DEF_RWKERNEL, &header, 1, KIND_DEF_RWKERNEL)
 }
@@ -284,7 +282,7 @@ pub fn new_rwfunc_dir(kv: &mut ffi::Kv, key: &str) -> Result<(), String> {
 }
 
 pub fn new_rwfunc_anchor(kv: &mut ffi::Kv, key: &str, nr: i32, nw: i32, dynamic: bool) -> Result<(), String> {
-    ffi::xvalue_to_wire(kv, key, KIND_RWFUNC, &counts_body(nr, nw, dynamic)?, 1, KIND_RWFUNC)
+    ffi::xvalue_to_wire(kv, key, KIND_RWFUNC, &counts_body(nr, nw, dynamic.into())?, 1, KIND_RWFUNC)
 }
 
 pub fn rwfunc_num_reads(body: &[u8]) -> i32 {
@@ -310,7 +308,7 @@ pub fn counts(data: &[u8]) -> (i32, i32, bool) {
         (
             u16::from_le_bytes([b[0], b[1]]) as i32,
             u16::from_le_bytes([b[2], b[3]]) as i32,
-            b[4] != 0,
+            b[4] & 1 != 0,
         )
     } else {
         (0, 0, false)

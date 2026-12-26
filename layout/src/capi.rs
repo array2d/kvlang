@@ -100,9 +100,9 @@ pub extern "C" fn kvlangLayoutVisitSource(
         crate::code::visit_source(library, cstr(name), text, |row, column, cell| {
             let mut position = crate::scanner::Pos::default();
             let (name, kind, bits) = match cell {
-                Cell::Call(function, name, _, _, start) => {
+                Cell::Call(function, name, _, _, flags, start) => {
                     position = start;
-                    (name, "", u64::from(function))
+                    (name, "", u64::from(function) | u64::from(flags))
                 }
                 Cell::Slot(name, kind, flags) => (name, kind, flags.into()),
                 Cell::Characters(_, _, kind) => ("", kind, 0),
