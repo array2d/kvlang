@@ -142,6 +142,34 @@ fn kernel_parameters_match_each_position_from_source_or_library() {
 }
 
 #[test]
+fn function_bindings_use_the_same_types_and_locations_across_files() {
+    let declaration = "lib typed {\ndef check(*'int64'int64 #table, *[2]int64 #pair, *float64 #number) -> (*int64 #result) {\n1 -> *result\n}\n}\n";
+    for origin in ["source", "stored"] {
+        let (_store, mut library) = fresh_kv(&format!("function_{origin}"));
+        let (prefix, line) = if origin == "stored" {
+            compile(&mut library, declaration).unwrap();
+            ("", 4)
+        } else {
+            (declaration, 9)
+        };
+        let caller = |arguments, result| format!("{prefix}def test() -> () {{\nintegers:'int64'int64 = {{}}\nstrings:'[]char/utf8'int64 = {{}}\ntyped/check({arguments}) -> value:{result}\n}}\n");
+        compile(&mut library, &caller("integers, [1,2], 2.0", "int64")).unwrap();
+        let saved = library.get_one("/lib/test/.src");
+        for (arguments, result, reason) in [
+            ("strings, [1,2], 2.0", "int64", "cannot pass '[]char/utf8'int64 to 'int64'int64"),
+            ("integers, [1,2,3], 2.0", "int64", "cannot pass [3]int64 to [2]int64"),
+            ("integers, [1,2], 2", "int64", "cannot pass int64 to float64"),
+            ("integers, [1,2], 1+2", "int64", "cannot pass int64 to float64"),
+            ("integers, [1,2], 2.0", "float64", "cannot write int64 to float64"),
+        ] {
+            let error = compile(&mut library, &caller(arguments, result)).unwrap_err();
+            assert!(error.contains(&format!("{line}:1: test: typed/check: TypeError: {reason}")), "{error}");
+            assert_eq!(library.get_one("/lib/test/.src"), saved);
+        }
+    }
+}
+
+#[test]
 fn validate_the_resolved_kernel_and_its_destination() {
     let (_store, mut library) = fresh_kv("resolved");
     compile(&mut library, "def _add(int64 #a, int64 #b) -> (int64 #r) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_add(uint64_t a, uint64_t b) { return a + b; }\"# }\ndef _sqrt(float64 #x) -> (float64 #r) { c = r#\"double rwkernel_sqrt(double x) { return __builtin_sqrt(x); }\"# }\n").unwrap();

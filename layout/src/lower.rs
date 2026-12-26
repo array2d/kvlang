@@ -3619,7 +3619,6 @@ fn collect_declared(body: &[Stmt], declared: &mut HashMap<String, String>) {
 
 fn walk_writes(
     body: &[Stmt],
-    sigs: &SigTable,
     tm: &HashMap<String, String>,
     structs: &StructTable,
     declared: &HashMap<String, String>,
@@ -3628,22 +3627,22 @@ fn walk_writes(
 ) {
     for st in body {
         match st {
-            Stmt::Instruction(s) => walk_inst(s, sigs, tm, structs, declared, annotated, diags),
-            Stmt::Scope(s) => walk_writes(&s.body, sigs, tm, structs, declared, annotated, diags),
+            Stmt::Instruction(s) => walk_inst(s, tm, structs, declared, annotated, diags),
+            Stmt::Scope(s) => walk_writes(&s.body, tm, structs, declared, annotated, diags),
             Stmt::If(s) => {
                 if let Some(c) = &s.cond {
-                    walk_inst(c, sigs, tm, structs, declared, annotated, diags);
+                    walk_inst(c, tm, structs, declared, annotated, diags);
                 }
-                walk_writes(&s.then_, sigs, tm, structs, declared, annotated, diags);
-                walk_writes(&s.else_, sigs, tm, structs, declared, annotated, diags);
+                walk_writes(&s.then_, tm, structs, declared, annotated, diags);
+                walk_writes(&s.else_, tm, structs, declared, annotated, diags);
             }
             Stmt::While(s) => {
                 if let Some(c) = &s.cond {
-                    walk_inst(c, sigs, tm, structs, declared, annotated, diags);
+                    walk_inst(c, tm, structs, declared, annotated, diags);
                 }
-                walk_writes(&s.body, sigs, tm, structs, declared, annotated, diags);
+                walk_writes(&s.body, tm, structs, declared, annotated, diags);
             }
-            Stmt::For(s) => walk_writes(&s.body, sigs, tm, structs, declared, annotated, diags),
+            Stmt::For(s) => walk_writes(&s.body, tm, structs, declared, annotated, diags),
             _ => {}
         }
     }
@@ -3668,150 +3667,6 @@ fn check_struct_literal(e: &Expr, structs: &StructTable, diags: &mut Vec<Diagnos
             }
         }
         i += 2;
-    }
-}
-
-fn check_call_args(
-    e: &Expr,
-    sigs: &SigTable,
-    tm: &HashMap<String, String>,
-    declared: &HashMap<String, String>,
-    diags: &mut Vec<Diagnostic>,
-) {
-    if e.call_kind != ast::CallKind::Rwfunc {
-        return;
-    }
-    let Some(sig) = sig_lookup(sigs, e) else {
-        return;
-    };
-    let np = sig.params.len();
-    for (i, arg) in e.args.iter().enumerate() {
-        let param = if i < np {
-            &sig.params[i]
-        } else if np > 0 && sig.params[np - 1].ty.ends_with("...") {
-            &sig.params[np - 1]
-        } else {
-            break;
-        };
-        let raw = param
-            .pointer_type()
-            .trim_end_matches("...")
-            .trim()
-            .to_string();
-        if raw.is_empty() || raw.starts_with('@') {
-            continue;
-        }
-        let declared_value_type = deref_value_type(&raw).to_string();
-        if is_matchable_kindexpr(&declared_value_type) {
-            if let Some(vt) = provable_arg_type(arg, declared, tm) {
-                if is_variable_arg(arg) && !value_matches(&declared_value_type, &vt) {
-                    push_write_diag(
-                        diags,
-                        format!(
-                            "TypeError: cannot pass {vt} to {declared_value_type} (parameter {})",
-                            param.name
-                        ),
-                    );
-                }
-                continue;
-            }
-        }
-        if !arg.is_leaf() {
-            continue;
-        }
-        let is_ptr = raw.starts_with('*');
-        let vt = deref_value_type(&raw).to_string();
-        if is_none_lit(arg) {
-            continue;
-        }
-        if check_literal(&vt, arg, diags) {
-            continue;
-        }
-        match arg.lit {
-            LitKind::LitBool => {
-                if vt != "bool" {
-                    push_write_diag(diags, format!("TypeError: cannot pass bool to {}", raw));
-                }
-                continue;
-            }
-            LitKind::LitString | LitKind::LitRawString => {
-                if !is_string_kind(&vt) {
-                    push_write_diag(diags, format!("TypeError: cannot pass string to {}", raw));
-                }
-                continue;
-            }
-            _ => {}
-        }
-        if let Some(at) = declared.get(&arg.val) {
-            if is_ptr && (at == &raw || at == &format!("*{vt}")) {
-                continue;
-            }
-            check_assignable(&vt, at, diags);
-        }
-    }
-}
-
-fn is_variable_arg(e: &Expr) -> bool {
-    e.is_leaf() && e.quote == 0 && !e.val.is_empty() && literal_slot_type(&e.val).is_empty()
-}
-
-fn is_matchable_kindexpr(ty: &str) -> bool {
-    !ty.is_empty()
-        && !ty.starts_with("/lib/")
-        && !super::kvkind::is_map_langtype(&ty)
-        && ty != "map"
-}
-
-fn container_literal_type(e: &Expr, tm: &HashMap<String, String>) -> Option<String> {
-    if e.op != "compactarray/new" || e.args.is_empty() {
-        return None;
-    }
-    let mut kind = String::new();
-    for element in &e.args {
-        let t = provable_arg_type(element, &HashMap::new(), tm)?;
-        let t = t.trim().to_string();
-        if !builtin::is_num_kind(&t) && t != "bool" {
-            return None;
-        }
-        if kind.is_empty() {
-            kind = t;
-        } else if kind != t {
-            return None;
-        }
-    }
-    Some(format!("[{}]{}", e.args.len(), kind))
-}
-
-fn provable_arg_type(
-    e: &Expr,
-    declared: &HashMap<String, String>,
-    tm: &HashMap<String, String>,
-) -> Option<String> {
-    if let Some(t) = container_literal_type(e, tm) {
-        return Some(t);
-    }
-    if !e.is_leaf() {
-        return None;
-    }
-    if e.quote != 0 || matches!(e.lit, LitKind::LitString | LitKind::LitRawString) {
-        return Some("char/utf32".to_string());
-    }
-    match e.lit {
-        LitKind::LitBool => return Some("bool".to_string()),
-        LitKind::LitInt => return Some("int64".to_string()),
-        LitKind::LitFloat => return Some("float64".to_string()),
-        _ => {}
-    }
-    if let Some(t) = declared.get(&e.val) {
-        if !t.is_empty() {
-            return Some(t.clone());
-        }
-    }
-    let t = literal_slot_type(&e.val);
-    if t.is_empty() {
-        None
-    } else {
-        Some(t)
     }
 }
 
@@ -3901,7 +3756,6 @@ fn check_declared_write_slots(
 
 fn walk_inst(
     s: &Instruction,
-    sigs: &SigTable,
     tm: &HashMap<String, String>,
     structs: &StructTable,
     declared: &HashMap<String, String>,
@@ -3910,7 +3764,6 @@ fn walk_inst(
 ) {
     let Some(e) = &s.expr else { return };
     check_declared_write_slots(s, tm, annotated, diags);
-    check_call_args(e, sigs, tm, declared, diags);
     check_implicit_deref_member(e, tm, declared, diags);
     check_resolve_write_slot(s, e, tm, diags);
     if e.op == "struct/new" {
@@ -3987,104 +3840,6 @@ fn walk_inst(
                 .or_else(|| tm.get(w.as_str()))
                 .is_some_and(|t| t.starts_with('*'));
             check_rhs(&ty, e, &rhs, nullable, diags);
-        }
-    }
-}
-
-pub fn check_call_shapes(fn_: &Func, sigs: &SigTable) -> Vec<Diagnostic> {
-    let mut diags = Vec::new();
-    let empty = HashMap::new();
-    walk_call_shapes(&fn_.body, sigs, &empty, &mut diags);
-    diags
-}
-
-fn walk_call_shapes(
-    body: &[Stmt],
-    sigs: &SigTable,
-    tm: &HashMap<String, String>,
-    diags: &mut Vec<Diagnostic>,
-) {
-    for st in body {
-        match st {
-            Stmt::Instruction(s) => {
-                if let Some(e) = &s.expr {
-                    check_one_call_shape(e, sigs, tm, diags);
-                }
-            }
-            Stmt::Scope(s) => walk_call_shapes(&s.body, sigs, tm, diags),
-            Stmt::If(s) => {
-                if let Some(c) = &s.cond {
-                    if let Some(e) = &c.expr {
-                        check_one_call_shape(e, sigs, tm, diags);
-                    }
-                }
-                walk_call_shapes(&s.then_, sigs, tm, diags);
-                walk_call_shapes(&s.else_, sigs, tm, diags);
-            }
-            Stmt::While(s) => {
-                if let Some(c) = &s.cond {
-                    if let Some(e) = &c.expr {
-                        check_one_call_shape(e, sigs, tm, diags);
-                    }
-                }
-                walk_call_shapes(&s.body, sigs, tm, diags);
-            }
-            Stmt::For(s) => walk_call_shapes(&s.body, sigs, tm, diags),
-            _ => {}
-        }
-    }
-}
-
-fn check_one_call_shape(
-    e: &Expr,
-    sigs: &SigTable,
-    tm: &HashMap<String, String>,
-    diags: &mut Vec<Diagnostic>,
-) {
-    for arg in &e.args {
-        check_one_call_shape(arg, sigs, tm, diags);
-    }
-    if e.call_kind != ast::CallKind::Rwfunc {
-        return;
-    }
-    let Some(sig) = sig_lookup(sigs, e) else {
-        return;
-    };
-    let np = sig.params.len();
-    for (i, arg) in e.args.iter().enumerate() {
-        let param = if i < np {
-            &sig.params[i]
-        } else if np > 0 && sig.params[np - 1].ty.ends_with("...") {
-            &sig.params[np - 1]
-        } else {
-            break;
-        };
-        let raw = param
-            .pointer_type()
-            .trim_end_matches("...")
-            .trim()
-            .to_string();
-        if raw.is_empty() || raw.starts_with('@') {
-            continue;
-        }
-        let declared_value_type = deref_value_type(&raw).to_string();
-        if !is_matchable_kindexpr(&declared_value_type) {
-            continue;
-        }
-        let Some(vt) = provable_arg_type(arg, &HashMap::new(), tm) else {
-            continue;
-        };
-        if arg.quote != 0 && string_literal_type(&declared_value_type).is_some() {
-            continue;
-        }
-        if !value_matches(&declared_value_type, &vt) {
-            push_write_diag(
-                diags,
-                format!(
-                    "TypeError: cannot pass {vt} to {declared_value_type} (parameter {})",
-                    param.name
-                ),
-            );
         }
     }
 }
@@ -4700,13 +4455,12 @@ pub fn validate_writes(
     fn_: &Func,
     tm: &HashMap<String, String>,
     structs: &StructTable,
-    sigs: &SigTable,
     annotated: &std::collections::HashSet<String>,
 ) -> Vec<Diagnostic> {
     let mut diags = Vec::new();
     let declared = declared_langtypes_by_origin(fn_);
     walk_writes(
-        &fn_.body, sigs, tm, structs, &declared, annotated, &mut diags,
+        &fn_.body, tm, structs, &declared, annotated, &mut diags,
     );
     diags
 }

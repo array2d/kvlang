@@ -151,9 +151,9 @@ struct Externals<'a> {
 }
 
 impl Externals<'_> {
-    fn add_kernel_signatures(&self, signatures: &mut lower::SigTable) {
+    fn add_signatures(&self, signatures: &mut lower::SigTable) {
         for (name, callee) in &self.cache {
-            if let Some(StoreCallee::DefRwkernel(signature)) = callee {
+            if let Some(StoreCallee::DefRwkernel(signature) | StoreCallee::Rwfunc(signature)) = callee {
                 signatures.entry(name.clone()).or_insert_with(|| signature.clone());
             }
         }
@@ -451,7 +451,7 @@ fn analyze_file(
         let qual = keytree::qualified_name(&d.pkg, &d.sig.name);
         sigs.entry(qual).or_insert_with(|| d.sig.clone());
     }
-    ext.add_kernel_signatures(&mut sigs);
+    ext.add_signatures(&mut sigs);
     let facts: Vec<lower::InplaceFacts> = normalized_functions.iter().map(lower::inplace_facts).collect();
     let mut credit: HashMap<String, lower::InplaceCallee> = HashMap::new();
     for name in facts.iter().flat_map(|f| f.callees()) {
@@ -554,18 +554,15 @@ fn analyze_func(
     let mut src = func.clone();
     let annotated = lower::declared_annotated_names(&src);
     lower::annotate_call_returns(&mut src, sigs);
-    let mut shape_diags = lower::check_call_shapes(&src, sigs);
-    lower::check_for_shadowing(&src, &mut shape_diags);
-    shape_diags.extend(inplace_diags);
+    let mut diags = Vec::new();
+    lower::check_for_shadowing(&src, &mut diags);
+    diags.extend(inplace_diags);
     let mut fn_ = lower::lower_func(&src, structs)?;
     let type_map = lower::infer_types(&fn_, structs);
     let declared = lower::declared_langtypes_by_origin(&fn_);
     let type_sets = lower::infer_type_sets(&fn_, structs);
     lower::annotate_position_slot_types(&mut fn_, &type_map);
-    let mut diags = std::mem::take(&mut shape_diags);
-    diags.extend(lower::validate_writes(
-        &fn_, &type_map, structs, sigs, &annotated,
-    ));
+    diags.extend(lower::validate_writes(&fn_, &type_map, structs, &annotated));
     let mut stable = lower::stable_kinds(&fn_, &type_map, &declared);
     diags.extend(lower::specialize(
         &mut fn_, &type_map, &declared, &type_sets, &stable,
@@ -639,7 +636,7 @@ fn analyze_func(
                 slot, &param_langtype, &source_langtypes, &declared, &declared_source, &type_sets, structs, &stable,
             );
             check_call_arguments(inst, sigs, external, &mut bind_string, slot_type)
-                .map_err(|error| format!("{}: {error}", fn_.sig.name))?;
+                .map_err(|error| format!("{}:{}: {}: {error}", inst.pos.line, inst.pos.col, fn_.sig.name))?;
             let (_, reads) = inst.flat();
             for slot in reads.iter().chain(&inst.writes) {
                 let Some((base, member)) = slot.split_once('/') else { continue };
@@ -1263,7 +1260,7 @@ pub(crate) fn visit_source(
     let mut signatures = HashMap::from([(name.to_string(), signature.clone())]);
     let mut external = Externals { store: Some(library), cache: HashMap::new() };
     resolve_source_instruction_body(&mut function.body, &mut 0, &unit, &mut external)?;
-    external.add_kernel_signatures(&mut signatures);
+    external.add_signatures(&mut signatures);
     let structures = lower::StructTable::new();
     let analyzed = analyze_func(function, package.to_string(), &structures, &signatures, &mut external, Vec::new())?;
     visit_instructions(&analyzed, &structures, emit)?;
@@ -2215,9 +2212,6 @@ fn check_call_arguments(
                 literal = kind.to_owned();
             }
         }
-        if function {
-            continue;
-        }
         let actual = if let Some((kind, _)) = adapted_literal_slot(read, &instruction.operand_kind)? {
             kind
         } else if literal.is_empty() {
@@ -2225,7 +2219,7 @@ fn check_call_arguments(
         } else {
             literal
         };
-        let actual = if read.starts_with('*') { lower::deref_value_type(&actual) } else { &actual };
+        let actual = if !function && read.starts_with('*') { lower::deref_value_type(&actual) } else { &actual };
         if !lower::value_matches(expected, actual) {
             let label = if parameter.name.is_empty() { (index + 1).to_string() } else { parameter.name.clone() };
             return Err(format!("{name}: TypeError: cannot pass {actual} to {expected} (parameter {label})"));
@@ -2234,15 +2228,12 @@ fn check_call_arguments(
     if instruction.writes.len() != signature.returns.len() {
         return Err(format!("{name}: expected {} write slots, got {}", signature.returns.len(), instruction.writes.len()));
     }
-    if function {
-        return Ok(());
-    }
     for (index, (write, parameter)) in instruction.writes.iter().zip(&signature.returns).enumerate() {
         if write == "_" { continue; }
         let raw = parameter.declared_type();
         let result = lower::deref_value_type(&raw);
         let destination = slot_type(write);
-        let destination = lower::deref_value_type(&destination);
+        let destination = if function { &destination } else { lower::deref_value_type(&destination) };
         if !lower::value_matches(result, destination) {
             return Err(format!("{name}: TypeError: cannot write {result} to {destination} (result {})", index + 1));
         }
