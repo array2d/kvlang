@@ -146,23 +146,36 @@ pub fn num_op(opcode: &str) -> bool {
 }
 
 
-pub fn number_langtype(s: &str) -> &'static str {
-    if s.parse::<i64>().is_ok() {
-        return "int64";
+pub fn number_langtype(text: &str) -> &'static str {
+    if text.contains(['.', 'e', 'E']) {
+        "float64"
+    } else if text.parse::<i64>().is_err() && !text.starts_with('-') {
+        "uint64"
+    } else {
+        "int64"
     }
-    let c0 = s.as_bytes().first().copied().unwrap_or(0);
-    if c0 != b'-' && !s.contains('.') && !s.contains('e') && !s.contains('E')
-        && s.parse::<u64>().is_ok()
-    {
-        return "uint64";
-    }
-    "float64"
 }
 
-pub fn number_body(s: &str, langtype: &str) -> Vec<u8> {
-    match langtype {
-        "int64" => s.parse::<i64>().unwrap_or(0).to_le_bytes().to_vec(),
-        "uint64" => s.parse::<u64>().unwrap_or(0).to_le_bytes().to_vec(),
-        _ => s.parse::<f64>().unwrap_or(0.0).to_le_bytes().to_vec(),
+pub fn number_body(text: &str, kind: &str) -> Result<Vec<u8>, String> {
+    let actual = number_langtype(text);
+    if is_float_kind(kind) != is_float_kind(actual) {
+        return Err(format!("cannot assign {actual} to {kind}"));
+    }
+    let overflow = || format!("literal {text} out of range for {kind}");
+    match kind {
+        "float32" => text.parse::<f32>().ok().filter(|value| value.is_finite())
+            .map(|value| value.to_le_bytes().to_vec()).ok_or_else(overflow),
+        "float64" => text.parse::<f64>().ok().filter(|value| value.is_finite())
+            .map(|value| value.to_le_bytes().to_vec()).ok_or_else(overflow),
+        _ => {
+            let width = int_kind_width(kind);
+            if width == 0 { return Err(format!("unknown numeric type {kind}")); }
+            let value = text.parse::<i128>().map_err(|_| overflow())?;
+            let signed = !is_unsigned_kind(kind);
+            let limit = 1i128 << (width - i32::from(signed));
+            let minimum = if signed { -limit } else { 0 };
+            if !(minimum..limit).contains(&value) { return Err(overflow()); }
+            Ok(value.to_le_bytes()[..width as usize / 8].to_vec())
+        }
     }
 }

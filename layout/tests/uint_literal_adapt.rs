@@ -61,6 +61,30 @@ fn write_kind(kv: &mut Kv, key: &str) -> String {
 }
 
 #[test]
+fn assignments_preserve_numeric_types_without_inserted_calls() {
+    let (_store, mut kv) = fresh_kv("strict_assign");
+    for statement in [
+        "1 -> x:float64", "3.0 -> x:int64", "i -> x:float64", "i -> x:uint64",
+        "i + 1 -> x:float64", "*p -> *out", "256 -> x:uint8", "-129 -> x:int8",
+        "18446744073709551616 -> x:uint64", "1e400 -> x:float64",
+    ] {
+        let source = format!("def invalid(*int64 #p) -> (*float64 #out) {{\n1 -> i:int64\n{statement}\n}}");
+        let error = compile(&mut kv, &source).unwrap_err();
+        assert!(error.contains("3:") && error.contains("TypeError"), "{statement}: {error}");
+    }
+    compile(&mut kv, "def widths() -> () {\n-128 -> a:int8\n255 -> b:uint8\n1.25 -> c:float32\n18446744073709551615 -> d:uint64\n}").unwrap();
+    for (row, kind, bytes) in [
+        (1, "int8", vec![128]), (2, "uint8", vec![255]),
+        (3, "float32", 1.25f32.to_le_bytes().to_vec()), (4, "uint64", u64::MAX.to_le_bytes().to_vec()),
+    ] {
+        let key = format!("/lib/widths/.text/[{row},-1]");
+        assert_eq!(kv.langtype_of(&key), kind);
+        assert_eq!(kvkind::body(&kv.get_one(&key)), bytes);
+        assert_eq!(slot_text(&mut kv, &format!("/lib/widths/.text/[{row},0]")), "_copy");
+    }
+}
+
+#[test]
 fn cast_plus_literal_adapts_to_unsigned() {
     for src in [
         "def f() -> () {\n    uint64(5) + 1 -> r:uint64\n}\n",
@@ -108,10 +132,7 @@ fn uint8_literal_boundary_fits_and_overflows() {
         "def f() -> () {\n    u:uint8 = 200\n    u + 256 -> r:int64\n}\n",
     )
     .unwrap();
-    assert!(
-        !literal_kinds(&mut kv, "f").contains(&"uint8".to_string()),
-        "256 超出 uint8，不得适配"
-    );
+    assert_eq!(kv.langtype_of("/lib/f/.text/[2,-2]"), "int64");
 }
 
 #[test]
@@ -157,10 +178,8 @@ fn confirmed_mixed_signs_stay_untyped() {
         !os.iter().any(|o| o.contains('/')),
         "不得发 typed opcode：{os:?}"
     );
-    assert!(
-        !literal_kinds(&mut kv, "f").contains(&"uint64".to_string()),
-        "符号冲突时不得把字面量适配成无符号"
-    );
+    assert_eq!(write_kind(&mut kv, "/lib/f/.text/[3,-1]"), "uint64");
+    assert_eq!(write_kind(&mut kv, "/lib/f/.text/[3,-2]"), "int64");
 }
 
 #[test]
@@ -171,10 +190,7 @@ fn comparison_with_literal_adapts_but_negative_does_not() {
         "def f() -> () {\n    u:uint64 = 5\n    u == 1 -> r:bool\n}\n",
     )
     .unwrap();
-    assert!(
-        literal_kinds(&mut kv, "f").contains(&"uint64".to_string()),
-        "u == 1 应适配 uint64"
-    );
+    assert_eq!(kv.langtype_of("/lib/f/.text/[2,-2]"), "uint64");
 
     let (_store, mut kv) = fresh_kv("cmpneg");
     compile(
@@ -182,8 +198,5 @@ fn comparison_with_literal_adapts_but_negative_does_not() {
         "def f() -> () {\n    u:uint64 = 5\n    u == -1 -> r:bool\n}\n",
     )
     .unwrap();
-    assert!(
-        !literal_kinds(&mut kv, "f").contains(&"uint64".to_string()),
-        "-1 不能适配 uint64，应保持通用比较"
-    );
+    assert_eq!(kv.langtype_of("/lib/f/.text/[2,-2]"), "int64");
 }

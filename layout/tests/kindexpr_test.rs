@@ -55,7 +55,7 @@ fn reject_non_kind_annotation_on_literal() {
 fn accept_known_kinds_on_literal() {
     let cases = [
         "\tx:int64 = 7\n",
-        "\tx:float64 = 7\n",
+        "\tx:float64 = 7.0\n",
         "\ts:char/utf8 = \"hi\"\n",
         "\tx:[]int64 = [1, 2]\n",
         "\tx:[2]float32 = [1.0, 2.0]\n",

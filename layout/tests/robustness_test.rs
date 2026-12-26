@@ -283,9 +283,11 @@ fn struct_defaults_preserve_typed_paths_and_element_bytes() {
 }
 
 #[test]
-fn integral_float_default_for_int_field_is_kept() {
+fn field_defaults_preserve_numeric_categories() {
     let mut s = store();
-    compile(&mut s.kv, "struct P {\n\tx:int64=3.0\n\ty:uint8=255\n}\n").unwrap();
+    assert!(compile(&mut s.kv, "struct P {\n\tx:int64=3.0\n}\n").is_err());
+    assert!(compile(&mut s.kv, "struct P {\n\tx:float64=3\n}\n").is_err());
+    compile(&mut s.kv, "struct P {\n\tx:int64=3\n\ty:uint8=255\n}\n").unwrap();
     assert_eq!(
         kvkind::display(&s.kv.get_one("/lib/P/x"), "int64")
             .rsplit(':')

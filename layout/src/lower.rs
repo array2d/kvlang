@@ -1881,22 +1881,6 @@ pub fn is_cast_op(op: &str) -> bool {
 }
 
 
-pub fn exact_numeric_kind(
-    e: &Expr,
-    declared: &HashMap<String, String>,
-    stable: &HashMap<String, String>,
-) -> Option<String> {
-    let kind = exact_kind(e, declared, stable)?;
-    builtin::is_num_kind(&kind).then_some(kind)
-}
-
-pub fn wrap_cast(expr: &Expr, kind: &str) -> Expr {
-    if !expr.is_leaf() && expr.op == kind {
-        return expr.clone();
-    }
-    ast::call(kind, vec![expr.clone()])
-}
-
 fn infer_op_type(
     opcode: &str,
     reads: &[String],
@@ -2673,16 +2657,17 @@ fn specialize_inst(
         Some(e) => e,
         None => return,
     };
-    if e.lit == LitKind::LitString {
+    if e.is_leaf() {
         if let [destination] = inst.writes.as_slice() {
-            let target = inst.write_types.first().filter(|t| !t.is_empty()).or_else(|| declared.get(destination));
-            if let Some(kind) = target.filter(|kind| pointer_literal(e, kind)) {
-                inst.operand_kind = kind.clone();
+            let kind = inst.write_types.first().filter(|kind| !kind.is_empty()).cloned()
+                .unwrap_or_else(|| slot_type(destination, declared));
+            if pointer_literal(e, &kind) || (builtin::is_num_kind(&kind) && matches!(e.lit, LitKind::LitInt | LitKind::LitFloat)) {
+                inst.operand_kind = kind;
             }
         }
         return;
     }
-    if e.is_leaf() || e.call_kind != ast::CallKind::Syntax {
+    if e.call_kind != ast::CallKind::Syntax {
         return;
     }
     let opcode = e.op.clone();
@@ -2866,6 +2851,7 @@ fn promoted_numeric_kind(
     allow_mixed_classes: bool,
     literals: &[Option<&str>],
 ) -> Option<String> {
+    if kinds.is_empty() { return None; }
     let (mut has_int, mut has_uint, mut has_float) = (false, false, false);
     let mut has_float64 = false;
     for k in kinds {
@@ -3157,84 +3143,14 @@ fn write_diagnostic(diags: &mut Vec<Diagnostic>, pos: Pos, message: String) {
     });
 }
 
-fn int_bounds(kind: &str) -> Option<(i128, i128)> {
-    Some(match kind {
-        "int8" => (-128, 127),
-        "int16" => (-32768, 32767),
-        "int32" => (i32::MIN as i128, i32::MAX as i128),
-        "int64" => (i64::MIN as i128, i64::MAX as i128),
-        "uint8" => (0, 255),
-        "uint16" => (0, 65535),
-        "uint32" => (0, u32::MAX as i128),
-        "uint64" => (0, u64::MAX as i128),
-        _ => return None,
-    })
-}
-
-fn check_literal(target: &str, e: &Expr, diags: &mut Vec<Diagnostic>) -> bool {
-    let is_int = builtin::is_int_kind(target);
-    let is_float = builtin::is_float_kind(target);
-    if !is_int && !is_float {
+fn check_literal(target: &str, expression: &Expr, diagnostics: &mut Vec<Diagnostic>) -> bool {
+    if !builtin::is_num_kind(target) || !matches!(expression.lit, LitKind::LitInt | LitKind::LitFloat) {
         return false;
     }
-    match e.lit {
-        LitKind::LitInt => {
-            let Ok(v) = e.val.trim().parse::<i128>() else {
-                return true;
-            };
-            if is_int {
-                if let Some((lo, hi)) = int_bounds(target) {
-                    if v < lo || v > hi {
-                        push_write_diag(
-                            diags,
-                            format!(
-                                "TypeError: literal {} is not representable as {target} \
-                                 (range {lo}..={hi})",
-                                e.val
-                            ),
-                        );
-                    }
-                }
-            }
-            true
-        }
-        LitKind::LitFloat => {
-            let Ok(v) = e.val.trim().parse::<f64>() else {
-                return true;
-            };
-            if is_int {
-                if !v.is_finite() || v.fract() != 0.0 {
-                    push_write_diag(
-                        diags,
-                        format!(
-                            "TypeError: literal {} is not an integer; cannot assign to {target}",
-                            e.val
-                        ),
-                    );
-                    return true;
-                }
-                if let Some((lo, hi)) = int_bounds(target) {
-                    if v < lo as f64 || v > hi as f64 {
-                        push_write_diag(
-                            diags,
-                            format!("TypeError: literal {} is out of range for {target}", e.val),
-                        );
-                    }
-                }
-            } else if target == "float32" {
-                if !v.is_finite() || v.abs() > f32::MAX as f64 {
-                    push_write_diag(
-                        diags,
-                        format!("TypeError: literal {} is out of float32 range", e.val),
-                    );
-                }
-            } else if !v.is_finite() {
-                push_write_diag(diags, format!("TypeError: literal {} is not finite", e.val));
-            }
-            true
-        }
-        _ => false,
+    if let Err(error) = builtin::number_body(&expression.val, target) {
+        push_write_diag(diagnostics, format!("TypeError: {error}"));
     }
+    true
 }
 
 fn field_scalar(kind: &str, value: Option<&Expr>) -> Result<Vec<u8>, String> {
@@ -3252,27 +3168,10 @@ fn field_scalar(kind: &str, value: Option<&Expr>) -> Result<Vec<u8>, String> {
     if value.is_some_and(|expression| !matches!(expression.lit, LitKind::LitInt | LitKind::LitFloat)) {
         return Err(invalid());
     }
-    let decimal = || text.parse::<f64>().ok().filter(|number| number.is_finite()).ok_or_else(invalid);
-    match kind {
-        "float64" => Ok(decimal()?.to_le_bytes().to_vec()),
-        "float32" => text.parse::<f32>().ok().filter(|number| number.is_finite())
-            .map(|number| number.to_le_bytes().to_vec()).ok_or_else(invalid),
-        _ => {
-            let (minimum, maximum) = int_bounds(kind).ok_or_else(invalid)?;
-            let integer = if value.is_some_and(|expression| expression.lit == LitKind::LitFloat) {
-                let number = decimal()?;
-                if number.fract() != 0.0 { return Err(invalid()); }
-                number as i128
-            } else {
-                text.parse::<i128>().map_err(|_| invalid())?
-            };
-            if !(minimum..=maximum).contains(&integer) {
-                return Err(format!("{text} out of range for {kind}"));
-            }
-            let width = builtin::int_kind_width(kind) as usize / 8;
-            Ok(integer.to_le_bytes()[..width].to_vec())
-        }
+    if value.is_none() && builtin::is_float_kind(kind) {
+        return builtin::number_body("0.0", kind);
     }
+    builtin::number_body(text, kind)
 }
 
 pub(crate) fn field_body(ty: &str, default: Option<&Expr>) -> Result<Vec<u8>, String> {
@@ -3360,7 +3259,7 @@ fn check_assignable(target: &str, rhs: &str, diags: &mut Vec<Diagnostic>) {
         return;
     }
     if builtin::is_num_kind(target) {
-        if !builtin::is_num_kind(rhs) {
+        if target != rhs {
             push_write_diag(diags, format!("TypeError: cannot assign {rhs} to {target}"));
         }
         return;
@@ -3492,6 +3391,9 @@ fn expr_result_type(
         )
         .unwrap_or_default();
     }
+    if e.call_kind != ast::CallKind::Syntax {
+        return String::new();
+    }
     if matches!(e.op.as_str(), "compactarray/new" | "map/new") {
         return annotated.to_string();
     }
@@ -3527,12 +3429,10 @@ fn expr_result_type(
                 }
             };
         }
-        for a in &e.args {
-            if arg_type(a, tm) == "float64" {
-                return "float64".to_string();
-            }
-        }
-        return "int64".to_string();
+        let kinds: Vec<_> = e.args.iter().map(|argument| arg_type(argument, tm)).collect();
+        let literals: Vec<_> = e.args.iter().map(untyped_int_literal).collect();
+        return promoted_numeric_kind(&kinds, true, &literals)
+            .map(|kind| builtin::op_kind(sym.word, &kind)).unwrap_or_default();
     }
     if sym.cmp {
         return "bool".to_string();
@@ -3605,20 +3505,27 @@ fn walk_writes(
     annotated: &std::collections::HashSet<String>,
     diags: &mut Vec<Diagnostic>,
 ) {
+    let check = |statement: &Instruction, diagnostics: &mut Vec<Diagnostic>| {
+        let start = diagnostics.len();
+        walk_inst(statement, tm, structs, declared, annotated, diagnostics);
+        for diagnostic in &mut diagnostics[start..] {
+            diagnostic.pos = statement.pos;
+        }
+    };
     for st in body {
         match st {
-            Stmt::Instruction(s) => walk_inst(s, tm, structs, declared, annotated, diags),
+            Stmt::Instruction(s) => check(s, diags),
             Stmt::Scope(s) => walk_writes(&s.body, tm, structs, declared, annotated, diags),
             Stmt::If(s) => {
                 if let Some(c) = &s.cond {
-                    walk_inst(c, tm, structs, declared, annotated, diags);
+                    check(c, diags);
                 }
                 walk_writes(&s.then_, tm, structs, declared, annotated, diags);
                 walk_writes(&s.else_, tm, structs, declared, annotated, diags);
             }
             Stmt::While(s) => {
                 if let Some(c) = &s.cond {
-                    walk_inst(c, tm, structs, declared, annotated, diags);
+                    check(c, diags);
                 }
                 walk_writes(&s.body, tm, structs, declared, annotated, diags);
             }

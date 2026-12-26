@@ -609,25 +609,6 @@ fn analyze_func(
             let offset = fn_.sig.num_reads() as usize + index;
             param_langtype.insert(result.name.clone(), param_types[offset].clone());
         }
-        insert_write_casts(
-            &mut seq,
-            |inst, ordinal, slot| {
-                write_slot_type(
-                    inst,
-                    ordinal,
-                    slot,
-                    &param_langtype,
-                    &source_langtypes,
-                    &declared,
-                    &declared_source,
-                    &type_sets,
-                    structs,
-                    &stable,
-                )
-            },
-            &declared,
-            &stable,
-        );
         for (row, inst) in seq.iter().enumerate() {
             let mut bind_string = |column, kind: &str| {
                 string_literals.entry((row, column)).or_insert_with(|| kind.to_owned());
@@ -2095,43 +2076,6 @@ fn narrow_union(ty: String, name: &str, stable: &HashMap<String, String>) -> Str
 }
 
 
-fn write_scalar_kind(resolved: &str) -> Option<String> {
-    let ty = resolved.trim();
-    if ty.is_empty()
-        || ty.contains('|')
-        || ty.starts_with('*')
-        || ty.starts_with('@')
-        || ty.starts_with('[')
-        || kvkind::is_map_langtype(ty)
-        || ty.contains('/')
-    {
-        return None;
-    }
-    builtin::is_num_kind(ty).then(|| ty.to_string())
-}
-
-fn insert_write_casts(
-    seq: &mut [Instruction],
-    resolve_write_type: impl Fn(&Instruction, usize, &str) -> String,
-    declared: &HashMap<String, String>,
-    stable: &HashMap<String, String>,
-) {
-    for inst in seq.iter_mut() {
-        let (Some(expression), [slot]) = (&inst.expr, inst.writes.as_slice()) else {
-            continue;
-        };
-        if !expression.is_leaf() {
-            continue;
-        }
-        let Some(target) = write_scalar_kind(&resolve_write_type(inst, 0, slot)) else {
-            continue;
-        };
-        if lower::exact_numeric_kind(expression, declared, stable).is_some_and(|kind| kind != target) {
-            inst.expr = Some(lower::wrap_cast(expression, &target));
-        }
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
 fn param_slot<'a>(params: &'a HashMap<String, String>, text: &'a str) -> &'a str {
     if let Some(value) = params.get(text) {
@@ -2415,39 +2359,17 @@ fn undefined_call(op: &str) -> String {
     format!("未定义函数 {op}：未给出被调函数的完整路径（写 `包名/函数名`）")
 }
 
-fn integer_literal_text(s: &str) -> bool {
-    let b = s.as_bytes();
-    let start = usize::from(b.first() == Some(&b'-'));
-    let rest = &b[start..];
-    !rest.is_empty() && rest.iter().all(u8::is_ascii_digit)
-}
-
 fn adapted_literal_slot(text: &str, kind: &str) -> Result<Option<(String, Vec<u8>)>, String> {
     if kind.starts_with('*') {
         let path = text.strip_prefix('"').ok_or_else(|| format!("指针值需要双引号: {text}"))?;
         return Ok(Some((kind.to_owned(), ffi::binary_path(path)?)));
     }
-    if !builtin::is_unsigned_kind(kind) || !integer_literal_text(text) {
+    if !builtin::is_num_kind(kind) || !text.trim_start_matches('-').starts_with(|c: char| c.is_ascii_digit())
+        || builtin::is_float_kind(kind) != text.contains(['.', 'e', 'E'])
+    {
         return Ok(None);
     }
-    let Ok(v) = text.parse::<i128>() else {
-        return Ok(None);
-    };
-    if v < 0 {
-        return Ok(None);
-    }
-    let v = v as u128;
-    let (bytes, max): (Vec<u8>, u128) = match kind {
-        "uint8" => (vec![v as u8], u8::MAX as u128),
-        "uint16" => ((v as u16).to_le_bytes().to_vec(), u16::MAX as u128),
-        "uint32" => ((v as u32).to_le_bytes().to_vec(), u32::MAX as u128),
-        "uint64" => ((v as u64).to_le_bytes().to_vec(), u64::MAX as u128),
-        _ => return Ok(None),
-    };
-    if v > max {
-        return Ok(None);
-    }
-    Ok(Some((kind.to_string(), bytes)))
+    Ok(Some((kind.to_string(), builtin::number_body(text, kind)?)))
 }
 
 fn visit_slot(
@@ -2475,7 +2397,7 @@ fn visit_slot(
         return emit(Cell::Literal("bool", &[u8::from(value == "true")]));
     }
     let kind = builtin::number_langtype(value);
-    emit(Cell::Literal(kind, &builtin::number_body(value, kind)))
+    emit(Cell::Literal(kind, &builtin::number_body(value, kind)?))
 }
 
 fn is_literal(s: &str) -> bool {
