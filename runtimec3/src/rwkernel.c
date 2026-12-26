@@ -500,7 +500,9 @@ static int launch(KVLangRuntime *runtime, const char *name,
         return release(runtime, status);
     if (kernel->read_count != read_count || kernel->write_count != write_count)
         return release(runtime, -EINVAL);
-    if (!types && memchr(kernel->signature, RWKERNEL_READ_ARRAY, read_count))
+    if (!types && (memchr(kernel->signature, RWKERNEL_READ_ARRAY, read_count) ||
+                   memchr(kernel->signature, RWKERNEL_INTEGER_MAP, read_count) ||
+                   memchr(kernel->signature, RWKERNEL_POSITION_MAP, read_count)))
         return release(runtime, -EINVAL);
     bool report = kernel->flags & RWKERNEL_REPORT_WRITES;
     for (int index = 0; index < write_count; ++index) {
@@ -520,6 +522,11 @@ static int launch(KVLangRuntime *runtime, const char *name,
     if (types) {
         for (int index = 0; index < read_count; ++index) {
             uint8_t allowed = kernel->signature[index];
+            if (rwkernel_map_input(allowed)) {
+                if (!bindings || allowed != types[index] || !reads[index])
+                    return release(runtime, -EINVAL);
+                continue;
+            }
             if (report && (allowed & RWKERNEL_OPTIONAL_SCALAR)) {
                 if (types[index] == RWKERNEL_UNBOUND) continue;
                 allowed &= ~RWKERNEL_OPTIONAL_SCALAR;

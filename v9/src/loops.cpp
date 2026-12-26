@@ -1,5 +1,6 @@
 #include "compiler.hpp"
 #include <optional>
+#include <rwkernel_argument.h>
 #include <llvm/ADT/PostOrderIterator.h>
 #include <llvm/Analysis/CFG.h>
 #include <llvm/Analysis/LoopInfo.h>
@@ -37,7 +38,9 @@ class Flow {
         };
         for (size_t index = 0; index < step.reads.size(); ++index) {
             const auto &value = step.reads[index];
-            if (index == 0 && step.target == "compactarray/_at") {
+            if (step.function && rwkernel_map_input(loopInput(value.type))) {
+                if (value.name.empty() || (!local(value) && !value.name.starts_with("*[0,-"))) return false;
+            } else if (index == 0 && step.target == "compactarray/_at") {
                 if (!loopInput(value.type) || !local(value) || value.name.empty()) return false;
             } else if (!scalar(value.type) || (!local(value) && !value.name.starts_with("*[0,-"))) {
                 return false;

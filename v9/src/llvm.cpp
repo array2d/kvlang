@@ -602,7 +602,13 @@ static void lowerFunction(Module &module, const Function &function, bool region,
             builder.CreateBr(blocks.at(function.entry));
             continue;
         }
-        if (array && !step.dimensions.empty()) {
+        if (step.target == "kvlang/_resolvekey") {
+            auto pointer = builder.getPtrTy();
+            auto lookup = module.getOrInsertFunction("kvlangReadIntegerMember", builder.getInt32Ty(), pointer, word, pointer);
+            auto status = builder.CreateCall(lookup, {builder.CreateIntToPtr(arguments[0], pointer), arguments[1],
+                                                     slots.at(step.writes.front().name)});
+            reject(builder, builder.CreateICmpNE(status, builder.getInt32(0)), status);
+        } else if (array && !step.dimensions.empty()) {
             bool write = step.target == "compactarray/_set";
             auto address = builder.CreateGEP(word, array, arguments[write ? 0 : 1]);
             if (write)
@@ -760,12 +766,17 @@ static Bytes machineCode(Module &module, llvm::TargetMachine &machine, const str
     throw Unsupported("missing entry " + symbol);
 }
 
-static string bindMath(llvm::Function &entry) {
+static string bindCalls(llvm::Function &entry) {
     std::map<string, unsigned> slots;
     string names;
     for (auto &instruction : llvm::instructions(entry)) {
         auto call = llvm::dyn_cast<llvm::CallInst>(&instruction);
         if (!call) continue;
+        if (auto target = call->getCalledFunction(); target && target->getName() == "kvlangReadIntegerMember") {
+            Builder builder(call);
+            call->setCalledOperand(builder.CreateLoad(builder.getPtrTy(), call->getArgOperand(0)));
+            continue;
+        }
         auto name = mathName(*call);
         if (name.empty()) {
             auto callee = call->getCalledFunction();
@@ -798,10 +809,10 @@ MachineCode generate(const Kernel &kernel, bool emit, Diagnostics &diagnostics) 
     module.setDataLayout(machine->createDataLayout());
     auto entry = buildModule(module, kernel, diagnostics);
     optimize(module, *machine);
-    auto math = bindMath(*entry);
+    auto math = bindCalls(*entry);
     for (auto &function : llvm::make_early_inc_range(module))
         if (function.isDeclaration() && function.use_empty()) function.eraseFromParent();
-    if (llvm::verifyModule(module, &llvm::errs())) throw runtime_error("invalid math bindings");
+    if (llvm::verifyModule(module, &llvm::errs())) throw runtime_error("invalid call bindings");
     for (auto &function : module)
         if (&function != entry && !function.isIntrinsic())
             throw Unsupported(kernel.name + ": LLVM did not fully inline " + function.getName().str());

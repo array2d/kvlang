@@ -1100,6 +1100,16 @@ jobs:
             pending=$("$RUNNER_TEMP/launchrwkernel" "$loops" host)
             bin/kvlang resume "$loops" "$pending" | grep -Fx "$expected"
           done
+          sed 's/__SCALE__/64/g' "$cases"/binary_search/binary_search.kv | bin/kvlanglayout /dev/stdin "$loops"
+          bin/v9 compile "$loops" /lib/bsearch | grep -Fx '/rwkernel/llvm/_bsearch'
+          bin/kvlang run "$loops" /lib/test | grep -Fx 'bsearch: found = 64 sum = 2016'
+          bin/v9 compile "$loops" /lib/test | grep -E '^/rwkernel/llvm/_test\.region\.[0-9]+$'
+          bin/kvlang run "$loops" /lib/test | grep -Fx 'bsearch: found = 64 sum = 2016'
+          sed -e 's/__SCALE__/64/g' -e 's|i -> arr/{i}|if (i != 31) { i -> arr/{i} }|' "$cases"/binary_search/binary_search.kv | bin/kvlanglayout /dev/stdin "$loops"
+          bin/v9 compile "$loops" /lib/bsearch
+          bin/v9 compile "$loops" /lib/test
+          if missing=$(bin/kvlang run "$loops" /lib/test 2>&1); then exit 1; fi
+          grep -F '/lib/bsearch/.text/[10,0]: error:' <<<"$missing"
           for scale in 32 64 128; do
             sed "s/__SCALE__/$scale/g" "$cases"/quicksort/quicksort.kv | bin/kvlanglayout /dev/stdin "$loops"
             expected=$(bin/kvlang run "$loops" /lib/test | grep -F 'qsort:')
