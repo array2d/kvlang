@@ -142,6 +142,9 @@ static void checkFusion(llvm::Function &wrapper, const string &name, const strin
         } else if (auto binary = llvm::dyn_cast<llvm::BinaryOperator>(&instruction)) {
             using Operation = llvm::Instruction;
             switch (binary->getOpcode()) {
+            case Operation::FAdd:
+            case Operation::FSub:
+            case Operation::FMul:
             case Operation::Add:
             case Operation::Sub:
             case Operation::Mul:
@@ -165,9 +168,11 @@ static void checkFusion(llvm::Function &wrapper, const string &name, const strin
                 throw Unsupported("unsupported integer operation: " + name);
             }
         } else if (auto cast = llvm::dyn_cast<llvm::CastInst>(&instruction)) {
-            if (!cast->getSrcTy()->isIntegerTy() ||
-                (!(llvm::isa<llvm::BitCastInst>(cast) && cast->getDestTy()->isDoubleTy()) &&
-                 !llvm::isa<llvm::SIToFPInst, llvm::ZExtInst>(cast)))
+            auto from = cast->getSrcTy();
+            auto to = cast->getDestTy();
+            if (llvm::isa<llvm::BitCastInst>(cast) &&
+                ((from->isIntegerTy(64) && to->isDoubleTy()) || (from->isDoubleTy() && to->isIntegerTy(64)))) continue;
+            if (!from->isIntegerTy() || !llvm::isa<llvm::SIToFPInst, llvm::ZExtInst>(cast))
                 throw Unsupported("unsupported scalar conversion: " + name, key);
         } else if (!llvm::isa<llvm::ReturnInst, llvm::ICmpInst, llvm::FCmpInst, llvm::SelectInst>(instruction)) {
             throw Unsupported(string("expected pure scalar arithmetic, found ") + instruction.getOpcodeName(),
@@ -188,9 +193,9 @@ static llvm::Function *importSource(Module &module, const Implementation &entry,
         !std::ranges::all_of(leaf, [](unsigned char c) { return std::isalnum(c) || c == '_'; }))
         throw Unsupported("expected C kernel identifier");
     string symbol = standalone ? leaf : "implementation" + to_string(index);
-    string result = cType(entry.result);
+    string result = entry.unionResult ? "RWKernelArgument" : cType(entry.result);
     string parameters, arguments, prototype;
-    bool dynamic = entry.result.contains('|') || std::ranges::any_of(entry.unions, [](bool value) { return value; });
+    bool dynamic = entry.unionResult || std::ranges::any_of(entry.unions, [](bool value) { return value; });
     for (size_t i = 0; i < entry.inputs.size(); ++i) {
         if (i) {
             parameters += ",";
@@ -217,7 +222,12 @@ static llvm::Function *importSource(Module &module, const Implementation &entry,
                     " rwkernel" + leaf + "(" + (prototype.empty() ? "void" : prototype) + ");\n";
     string call = "rwkernel" + leaf + "(" + arguments + ")";
     if (!standalone) {
-        source += result + " " + symbol + "(" + parameters + ") {return " + call + ";}\n";
+        if (entry.unionResult) {
+            source += "uint64_t " + symbol + "(" + parameters + ") {RWKernelArgument result=" + call +
+                      ";if(result.type!=" + to_string(scalar(entry.result)) + ")__builtin_trap();return result.bits;}\n";
+        } else {
+            source += result + " " + symbol + "(" + parameters + ") {return " + call + ";}\n";
+        }
     } else {
         source += "typedef union {uint64_t bits; double number;} Word;\n";
         if (result == "double") call = "((Word){.number=" + call + "}).bits";
@@ -248,6 +258,13 @@ static llvm::Function *importSource(Module &module, const Implementation &entry,
     if (!wrapper || wrapper->isDeclaration()) throw Unsupported("missing implementation of " + entry.name);
     checkAnchors(*wrapper, key, diagnostics);
     llvm::StripDebugInfo(*input);
+    if (!standalone && entry.unionResult) {
+        for (auto &instruction : llvm::instructions(wrapper)) {
+            auto call = llvm::dyn_cast<llvm::CallBase>(&instruction);
+            if (call && call->getIntrinsicID() == llvm::Intrinsic::trap)
+                throw Unsupported("cannot prove result type " + entry.result + " for " + entry.name, key, "unproven-result");
+        }
+    }
     if (!standalone) checkFusion(*wrapper, entry.name, key);
     for (auto &function : *input)
         if (&function != wrapper && !function.isDeclaration())

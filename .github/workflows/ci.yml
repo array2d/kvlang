@@ -1974,6 +1974,35 @@ jobs:
                   assert command("bin/kvlang","run",members,"/lib/test") == "1"
                   assert command("bin/v9","compile",members,"/lib/is_happy") == "/rwkernel/llvm/_is_happy"
                   assert command("bin/kvlang","run",members,"/lib/test") == "1"
+              with tempfile.TemporaryDirectory() as folder:
+                  entry = Path(folder)/"add.c"
+                  union = Path("rwkernel/_add.c").read_text().replace("def _add(","def sample/_add(")
+                  entry.with_name("rwkernel_argument.h").write_bytes(Path("rwkernel/rwkernel_argument.h").read_bytes())
+                  entry.write_text(union)
+                  command("bin/kvlanglayout","rwkernel",store,"clang",entry)
+                  layout("""def sample/_constant() -> (int64 #answer) {
+                      c = r#"uint64_t rwkernel_constant(void) {return 42;}"#
+                  }
+                  def specialized(*int64 #i, *float64 #x) -> (*int64 #next, *float64 #sum, *int64 #answer) {
+                      sample/_add(*i,1) -> *next
+                      sample/_add(*x,1.5) -> *sum
+                      sample/_constant() -> *answer
+                  }
+                  def measure() -> () {
+                      specialized(6,2.0) -> first:int64, second:float64, answer:int64
+                      _println(first,second,answer)
+                  }""")
+                  compile_code("sample/_add")
+                  compile_code("sample/_constant")
+                  assert execute("measure") == "7 3.5 42"
+                  compile_code("specialized")
+                  assert execute("measure") == "7 3.5 42"
+                  entry.write_text(union.split("    if (left.type")[0]+"""
+                  return (RWKernelArgument){left.bits, right.bits ? RWKERNEL_INT64 : RWKERNEL_FLOAT64};
+                  }""")
+                  command("bin/kvlanglayout","rwkernel",store,"clang",entry)
+                  failed = subprocess.run(["bin/v9","compile",store,"/lib/specialized"],text=True,capture_output=True)
+                  assert failed.returncode and "[unproven-result]" in failed.stderr, failed
               def external(amount):
                   with tempfile.TemporaryDirectory() as folder:
                       entry=Path(folder)/"change.c"

@@ -77,6 +77,7 @@ struct Implementation {
     std::map<string, string> files;
     vector<string> inputs;
     vector<bool> unions;
+    bool unionResult = false;
 };
 
 struct Kernel {

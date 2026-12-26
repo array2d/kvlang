@@ -91,6 +91,7 @@ static Implementation readImplementation(const Library &library, Kernel &kernel,
     unsigned count = uint8_t(signature[0]) | (uint8_t(signature[1]) << 8);
     Implementation entry{name, library.parameter(base + "/.param/[0,1]"), library.sources(name), {}, {}};
     argumentMask(entry.result);
+    entry.unionResult = entry.result.contains('|');
     for (unsigned i = 1; i <= count; ++i) {
         auto type = library.parameter(base + "/.param/[0,-" + to_string(i) + "]");
         argumentMask(type);
@@ -106,12 +107,18 @@ static string implementation(const Library &library, Kernel &kernel, Instruction
     vector<string> types;
     for (auto &input : step.reads) types.push_back(input.type);
     for (auto &entry : kernel.implementations) {
-        if (entry.name == step.target && entry.inputs == types) {
+        if (entry.name == step.target && entry.inputs == types &&
+            (!entry.unionResult || entry.result == step.writes.front().type)) {
             step.implementation = "implementation" + to_string(&entry - kernel.implementations.data());
             return entry.result;
         }
     }
     auto entry = readImplementation(library, kernel, step.target);
+    if (entry.unionResult) {
+        const auto &output = step.writes.front().type;
+        require(scalar(output) && accepts(entry.result, output), "expected one scalar result from " + entry.result);
+        entry.result = output;
+    }
     require(scalar(entry.result), "unsupported scalar " + entry.result);
     entry.inputs = std::move(types);
     step.implementation = "implementation" + to_string(kernel.implementations.size());
@@ -255,7 +262,7 @@ static void operation(const Library &library, Kernel &kernel, Instruction &step)
         if (name == "_branch") typed(step.reads[0], "bool");
         return;
     }
-    require(count && writes == 1,
+    require(writes == 1,
             "unsupported rwkernel " + name + ". Whole-function fusion requires a scalar result here");
     if (name == "_isnullptr") {
         require(count == 1, "isnullptr requires one parameter");
