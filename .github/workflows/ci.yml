@@ -2308,10 +2308,23 @@ jobs:
               compile_code("demo/_change")
               compile_code("change")
               assert execute("observe") == "10"
+              layout("""def consumer/relay(*int64 #x) -> (*int64 #out) { change(*x) -> *out }
+              def consumer/entry(*int64 #x) -> (*int64 #out) { consumer/relay(*x) -> *out }""")
+              assert len(compile_code("consumer/", "--rwfunc-only").splitlines()) == 2
+              layout("""def machine() -> () { consumer/_entry(8) -> result:int64
+                  _println(result)
+              }""")
+              assert execute("machine") == "10"
               external(3)
+              execute("machine", success=False)
               assert ".isa" not in tree("demo/_change")
               compile_code("demo/_change")
               assert execute("observe") == "11"
+              command("bin/v9","check",store,"/lib/consumer/","--rwfunc-only")
+              compile_code("consumer/", "--rwfunc-only", "--no-publish")
+              execute("machine", success=False)
+              compile_code("consumer/", "--rwfunc-only")
+              assert execute("machine") == "11"
               compile_code("change")
               assert execute("observe") == "11"
               layout("""def adjust() -> (inplace *int64 #acc) {
