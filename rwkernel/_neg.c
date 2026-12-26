@@ -1,6 +1,7 @@
-// def _neg(int64 #value) -> (int64 #result)
-#include <stdint.h>
+// def _neg(int64|float64 #value) -> (int64|float64 #result)
+#include "rwkernel_argument.h"
 
-uint64_t rwkernel_neg(uint64_t value) {
-    return 0 - value;
+RWKernelArgument rwkernel_neg(RWKernelArgument value) {
+    value.bits = value.type == RWKERNEL_INT64 ? 0 - value.bits : value.bits ^ (UINT64_C(1) << 63);
+    return value;
 }

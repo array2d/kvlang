@@ -303,12 +303,12 @@ static void operation(const Library &library, Kernel &kernel, Instruction &step)
     library.bindBuiltin(kernel, name);
     bool unary = name == "_copy" || name == "_not" || name == "_neg";
     require(count == (unary ? 1u : 2u), "wrong arity for " + name);
-    bool arithmetic = name == "_mul" || name == "_add";
-    string type = name == "_copy" || equality || arithmetic           ? step.reads[0].type
+    bool numeric = name == "_mul" || name == "_add" || name == "_sub" || name == "_neg" || name == "_div" ||
+                   (comparison(name) && !equality);
+    string type = name == "_copy" || equality || numeric               ? step.reads[0].type
                   : name == "_and" || name == "_or" || name == "_not" ? "bool"
                                                                       : "int64";
-    if (arithmetic) require(type == "int64" || type == "float64", "expected numeric operands");
-    require(type != "float64" || name == "_copy" || arithmetic, "unsupported floating operation " + name);
+    if (numeric) require(type == "int64" || type == "float64", "expected numeric operands");
     for (size_t i = 0; i < count; ++i)
         typed(step.reads[i], type, -int(i + 1));
     string output = comparison(name) ? "bool" : type;
@@ -626,7 +626,9 @@ void lowerRegion(const Library &library, Kernel &region) {
                 "element update cannot replay a call with conditional bindings or recursion");
         if (function.writesElements) continue;
         for (auto &[row, step] : function.rows) {
-            if (step.target == "_div" || step.target == "_mod")
+            require(step.target != "string/_char" && step.target != "string/_ord",
+                    "element update cannot replay a nested character access");
+            if ((step.target == "_div" || step.target == "_mod") && step.reads[0].type == "int64")
                 require(step.reads[1].name.empty() && step.reads[1].bits, "nested call requires a nonzero constant divisor");
             require(step.target != "kvlang/_resolvekey", "element update cannot replay a nested member access");
             require(step.implementation.empty() || step.writes.front().type != "bool",

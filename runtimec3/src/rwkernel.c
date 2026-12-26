@@ -570,6 +570,8 @@ static int launch(KVLangRuntime *runtime, const char *name,
     if (kernel->dispatch) {
         if (!types)
             return release(runtime, -EINVAL);
+        if (kernel->dispatch == entry_div && types[0] == RWKERNEL_INT64 && types[1] == RWKERNEL_INT64 && !reads[1])
+            return release(runtime, -EDOM);
         RWKernelArgument result = kernel->dispatch(reads, types);
         if (!accepts(kernel->signature[read_count], result.type, result.bits))
             return release(runtime, -EINVAL);
@@ -578,7 +580,7 @@ static int launch(KVLangRuntime *runtime, const char *name,
         return release(runtime, 0);
     }
     Entry entry = kernel->entry;
-    if (entry == entry_div || entry == entry_mod)
+    if (entry == entry_mod)
         for (size_t row = 0; row < rows; ++row)
             if (!reads[row * read_count + 1])
                 return release(runtime, -EDOM);

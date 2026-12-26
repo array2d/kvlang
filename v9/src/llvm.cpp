@@ -238,9 +238,11 @@ static llvm::Function *importSource(Module &module, const Implementation &entry,
             if (entry.inputs[i] == "bool")
                 source += "if(reads[" + to_string(i) + "]>1)return -" + to_string(EINVAL) + ";";
         if (entry.name == "_div" || entry.name == "_mod") {
-            if (entry.inputs != vector<string>{"int64", "int64"} || entry.result != "int64")
-                throw Unsupported("invalid integer division signature", key);
-            source += "if(!reads[1])return -" + to_string(EDOM) + ";";
+            string type = entry.name == "_div" ? "int64|float64" : "int64";
+            if (entry.inputs != vector<string>{type, type} || entry.result != type)
+                throw Unsupported("invalid division signature", key);
+            string integer = entry.name == "_div" ? "types[0]==RWKERNEL_INT64 && types[1]==RWKERNEL_INT64 && " : "";
+            source += "if(" + integer + "!reads[1])return -" + to_string(EDOM) + ";";
         }
         if (result == "RWKernelArgument") {
             source += "RWKernelArgument result=" + call + ";"
@@ -302,15 +304,24 @@ static Value *compute(Builder &builder, Module &module, const Instruction &step,
     }
     auto left = values[0];
     if (name == "_copy") return left;
+    if (step.reads.front().type == "float64") {
+        auto first = builder.CreateBitCast(left, builder.getDoubleTy());
+        auto bits = [&](Value *result) { return builder.CreateBitCast(result, builder.getInt64Ty()); };
+        if (name == "_neg") return bits(builder.CreateFNeg(first));
+        auto second = builder.CreateBitCast(values.at(1), builder.getDoubleTy());
+        if (name == "_add") return bits(builder.CreateFAdd(first, second));
+        if (name == "_sub") return bits(builder.CreateFSub(first, second));
+        if (name == "_mul") return bits(builder.CreateFMul(first, second));
+        if (name == "_div") return bits(builder.CreateFDiv(first, second));
+        using Predicate = llvm::CmpInst;
+        static const std::map<string, Predicate::Predicate> predicates{
+            {"_eq", Predicate::FCMP_OEQ}, {"_neq", Predicate::FCMP_UNE}, {"_lt", Predicate::FCMP_OLT},
+            {"_le", Predicate::FCMP_OLE}, {"_gt", Predicate::FCMP_OGT}, {"_ge", Predicate::FCMP_OGE}};
+        return builder.CreateZExt(builder.CreateFCmp(predicates.at(name), first, second), builder.getInt64Ty());
+    }
     if (name == "_neg") return builder.CreateNeg(left);
     if (name == "_not") return builder.CreateXor(left, 1);
     auto right = values.at(1);
-    if (step.reads.front().type == "float64") {
-        auto first = builder.CreateBitCast(left, builder.getDoubleTy());
-        auto second = builder.CreateBitCast(right, builder.getDoubleTy());
-        auto result = name == "_add" ? builder.CreateFAdd(first, second) : builder.CreateFMul(first, second);
-        return builder.CreateBitCast(result, builder.getInt64Ty());
-    }
     if (name == "_div" || name == "_mod") {
         auto negative = builder.CreateICmpEQ(right, builder.getInt64(-1));
         auto safe = builder.CreateSelect(negative, builder.getInt64(1), right);
@@ -809,7 +820,7 @@ static void lowerFunction(Module &module, const Function &function, bool region,
                 auto name = "*" + step.reads.front().name;
                 result = unbound.contains(name) ? builder.CreateZExt(missingBinding(name), word) : builder.getInt64(0);
             } else {
-                if (step.target == "_div" || step.target == "_mod")
+                if ((step.target == "_div" || step.target == "_mod") && step.reads.front().type == "int64")
                     failAtRow(builder.CreateICmpEQ(arguments[1], builder.getInt64(0)), builder.getInt32(-EDOM), row);
                 result = compute(builder, module, step, std::move(arguments));
             }

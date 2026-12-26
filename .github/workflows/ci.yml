@@ -875,7 +875,9 @@ jobs:
               assert(launchrwkerneltyped(&runtime, "_eq", same_bits, 2, &result, 1, types) == 0);
               assert(result == 0 && types[2] == RWKERNEL_BOOL);
               types[0] = RWKERNEL_FLOAT64;
-              assert(launchrwkerneltyped(&runtime, "_eq", same_bits, 2, &result, 1, types) == -EINVAL);
+              assert(launchrwkerneltyped(&runtime, "_eq", same_bits, 2, &result, 1, types) == 0);
+              assert(result == 0 && types[2] == RWKERNEL_BOOL);
+              assert(launchrwkerneltyped(&runtime, "_lt", same_bits, 2, &result, 1, types) == -EINVAL);
               assert(launchrwkerneltyped(&runtime, "_copy", same_bits, 1, &result, 1, types) == 0);
               assert(result == 1 && types[1] == RWKERNEL_FLOAT64);
               assert(interpretrwfunc(&runtime, "compare_tags", same_bits, 2, comparison, 2) == 0);
@@ -917,7 +919,9 @@ jobs:
               branch[0] = 2;
               assert(launchrwkernel(&runtime, "_choose", branch, 3, &result, 1) == -EINVAL && result == 23);
               uint64_t divisions[] = {8, 2, 7, 0}, quotients[] = {19, 23};
-              assert(launchrwkernelbatch(&runtime, "_div", divisions, 2, quotients, 1, 2) == -EDOM);
+              uint8_t division_types[] = {RWKERNEL_INT64, RWKERNEL_INT64, 0};
+              assert(launchrwkerneltyped(&runtime, "_div", divisions + 2, 2, quotients, 1, division_types) == -EDOM);
+              assert(launchrwkernelbatch(&runtime, "_div", divisions, 2, quotients, 1, 2) == -EINVAL);
               assert(launchrwkernelbatch(&runtime, "_quotient", divisions, 2, quotients, 1, 2) == -EDOM);
               assert(quotients[0] == 19 && quotients[1] == 23);
               assert(launchrwkernel(&runtime, "_branch", NULL, 0, NULL, 0) == -EINVAL);
@@ -2047,12 +2051,48 @@ jobs:
                   for case, row in [("empty_text",2), ("bad_index",3)]:
                       failed = subprocess.run(["bin/kvlang","run",store,"/lib/"+case],text=True,capture_output=True)
                       assert failed.returncode and f"/lib/decode/.text/[{row},0]" in failed.stderr, failed
+              with tempfile.TemporaryDirectory() as folder:
+                  numbers = "shm://"+folder+"/numbers"
+                  command("bin/kvlanglayout","rwkernel",numbers,"clang",*sorted(Path("rwkernel").glob("_*.c")))
+                  command("bin/kvlanglayout","/dev/stdin",numbers,source="""def arithmetic(*float64 #a, *float64 #b) -> (*float64 #difference,*float64 #quotient,*float64 #negative) {
+                      *a - *b -> *difference
+                      *a ÷ *b -> *quotient
+                      _neg(*a) -> *negative
+                  }
+                  def compare(*float64 #a, *float64 #b) -> (*bool #same,*bool #different,*bool #lower,*bool #atmost,*bool #greater,*bool #atleast) {
+                      *a == *b -> *same
+                      *a != *b -> *different
+                      *a < *b -> *lower
+                      *a <= *b -> *atmost
+                      *a > *b -> *greater
+                      *a >= *b -> *atleast
+                  }
+                  def test() -> () {
+                      arithmetic(3.5,2.0) -> a:float64,b:float64,c:float64
+                      _println(a,b,c)
+                      _neg(0.0) -> negative:float64
+                      _div(0.0,0.0) -> invalid:float64
+                      compare(negative,0.0) -> equal:bool,ne:bool,lt:bool,le:bool,gt:bool,ge:bool
+                      _println(equal,ne,lt,le,gt,ge)
+                      compare(invalid,3.0) -> equal,ne,lt,le,gt,ge
+                      _println(equal,ne,lt,le,gt,ge)
+                      compare(9.0,0.0) -> equal,ne,lt,le,gt,ge
+                      _println(equal,ne,lt,le,gt,ge)
+                  }""")
+                  expected = """1.5 1.75 -3.5
+          true false false true false true
+          false true false false false false
+          false true false false true true"""
+                  for stage in [(), ("_sub","_neg","_div","_eq","_neq","_lt","_le","_gt","_ge"), ("arithmetic","compare")]:
+                      for target in stage:
+                          command("bin/v9","compile",numbers,"/lib/"+target)
+                      assert command("bin/kvlang","run",numbers,"/lib/test") == expected
               def external(amount):
                   with tempfile.TemporaryDirectory() as folder:
                       entry=Path(folder)/"change.c"
                       headers=entry.parent/"helpers"
                       headers.mkdir()
-                      entry.write_text(Path("rwkernel/_neg.c").read_text().splitlines()[0].replace("_neg(","demo/_change(")+'\n# include "helpers/first.h"\nuint64_t rwkernel_change(uint64_t value) { return value + amount; }\n')
+                      entry.write_text(Path("rwkernel/_neg.c").read_text().splitlines()[0].replace("_neg(","demo/_change(").replace("int64|float64","int64")+'\n# include "helpers/first.h"\nuint64_t rwkernel_change(uint64_t value) { return value + amount; }\n')
                       (headers/"first.h").write_text('#if 0\n#include "second.h"\n#endif\n# include\t"second.h"\n')
                       (headers/"second.h").write_text(f'#define amount {amount}\n')
                       command("bin/kvlanglayout","rwkernel",store,"clang",entry)

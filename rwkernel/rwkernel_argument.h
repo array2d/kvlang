@@ -28,6 +28,11 @@ typedef struct {
     uint8_t type;
 } RWKernelArgument;
 
+static inline RWKernelArgument rwkernel_float_result(double value) {
+    union { uint64_t bits; double number; } scalar = {.number = value};
+    return (RWKernelArgument){scalar.bits, RWKERNEL_FLOAT64};
+}
+
 static inline double rwkernel_number(RWKernelArgument value) {
     union { uint64_t bits; double number; } scalar = {.bits = value.bits};
     return value.type == RWKERNEL_INT64 ? (double)(int64_t)value.bits : scalar.number;
