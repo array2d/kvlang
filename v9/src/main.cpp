@@ -231,10 +231,9 @@ static void run(vector<string> arguments, Diagnostics &diagnostics) {
         try {
             auto leaf = path.substr(path.rfind('/') + 1);
             if (leaf.starts_with('_')) {
-                auto base = path + "/.implementation/c";
-                if (library.find(base + "/target")) {
-                    auto target = library.text(base + "/target");
-                    diagnostics.times[path] = library.ctime(base.substr(5));
+                auto target = library.implementationTarget(path.substr(5));
+                if (!target.empty()) {
+                    diagnostics.times[path] = library.ctime(path.substr(5) + "/.implementation/c");
                     if (directory && target != "compute") {
                         ++diagnostics.outcomes[target];
                         if (diagnostics.missed)

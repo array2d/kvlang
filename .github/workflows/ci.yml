@@ -765,7 +765,7 @@ jobs:
           for invalid in invalid_index invalid_read invalid_write mixed_numbers; do
             if bin/kvlang run "$store" "/lib/$invalid"; then exit 1; fi
           done
-          python3 - <<'PY'
+          python3 -B - <<'PY'
           import http.server
           import json
           import math
@@ -793,10 +793,26 @@ jobs:
           layout("""lib analysis {
            rwfunc increment(int64 #x) -> (*int64 #result) { x + 1 -> *result }
            rwfunc report() -> () { _println(1) }
+           rwfunc unknown() -> () { _unregistered(1) }
           }""")
           findings = statistics("/lib/analysis/")
-          assert findings[-1] == {"level":"summary","whole":1,"blocked":1}, findings
-          assert any(item["level"] == "statistic" and item["location"].startswith("/lib/analysis/report/.text/") and item["ctime"] and item["count"] == 1 for item in findings)
+          assert findings[-1] == {"level":"summary","whole":1,"blocked":2}, findings
+          for name, code in (("report","runtime-dispatch"),("unknown","missing-rwkernel")):
+              assert any(item["level"] == "statistic" and item["code"] == code and
+                         item["location"] == f"/lib/analysis/{name}/.text/[1,0]" and
+                         item["ctime"] and item["count"] == 1 for item in findings)
+          import tutorial.test as tutorial
+          command("bin/kvlanglayout","stdlib/time/duration.kv",store)
+          def check_duration():
+              cases = sorted(Path("tutorial/byteseek-stdlib/13-stdlib/duration").glob("*.kv"))
+              assert cases
+              for case in cases:
+                  command("bin/kvlanglayout",case,store)
+                  assert tutorial._compare_lines(tutorial.parse_expects(case), run().stdout)[0], case
+          check_duration()
+          compiled = command("bin/v9","compile",store,"/lib/time/duration/","--statistics","-fdiagnostics-format=json")
+          assert json.loads(compiled.stderr.splitlines()[-1]) == {"level":"summary","whole":24}
+          check_duration()
           for path in sources:
               name = str(path.relative_to("rwkernel").with_suffix(""))
               source = path.read_text()

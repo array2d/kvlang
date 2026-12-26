@@ -97,6 +97,7 @@ class Library {
     Library &operator=(const Library &) = delete;
     ~Library();
     vector<string> targets(const string &path) const;
+    string implementationTarget(const string &name) const;
     bool find(const string &key) const;
     string text(const string &key, const string &expected = "[]char/utf8") const;
     int64_t ctime(const string &name) const;
@@ -114,8 +115,8 @@ struct Failure : runtime_error {
 };
 
 struct Unsupported : Failure {
-    explicit Unsupported(string message, string location = {})
-        : Failure(message, "fusion-blocked", location) {}
+    explicit Unsupported(string message, string location = {}, string code = "fusion-blocked")
+        : Failure(message, code, location) {}
 };
 
 struct Diagnostics {

@@ -28,10 +28,8 @@ class Flow {
     bool loopInstruction(const Instruction &step) const {
         if (step.target == function.name || step.target == "_return") return false;
         if (!primitive(step.target) && !step.function && step.target != "compactarray/_at" &&
-            step.target != "compactarray/_set") {
-            auto target = "/lib/" + step.target + "/.implementation/c/target";
-            if (!library.find(target) || library.text(target) != "compute") return false;
-        }
+            step.target != "compactarray/_set" && library.implementationTarget(step.target) != "compute")
+            return false;
         auto local = [](const Operand &operand) {
             return operand.name != "_" && std::ranges::all_of(operand.name, [](unsigned char c) {
                        return c >= 128 || std::isalnum(c) || c == '_';

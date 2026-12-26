@@ -60,15 +60,22 @@ uint8_t argumentMask(const string &type) {
     }
 }
 
+static void requireCompute(const Library &library, const string &name) {
+    auto target = library.implementationTarget(name);
+    if (target.empty())
+        throw Unsupported("unsupported rwkernel " + name + ". No C implementation registered in /lib/" + name,
+                          {}, "missing-rwkernel");
+    if (target != "compute")
+        throw Unsupported("unsupported rwkernel " + name + " (" + target + " execution requires the runtime)",
+                          {}, "runtime-dispatch");
+}
+
 static Implementation readImplementation(const Library &library, Kernel &kernel, const string &name) {
+    requireCompute(library, name);
     string base = "/lib/" + name;
     string dependency = name + "/.implementation/c";
     string prefix = "/lib/" + dependency;
-    if (!library.find(prefix + "/‥ctime")) throw Unsupported("unsupported rwkernel " + name);
     auto time = library.ctime(dependency);
-    auto target = library.text(prefix + "/target");
-    require(target == "compute",
-            "unsupported rwkernel " + name + " (" + target + " execution requires the runtime)");
     string compiler = library.text(prefix + "/compiler");
     require(compiler == "clang", "cannot fuse C with " + compiler);
     auto source = library.text(base + ".src");
@@ -300,6 +307,9 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
     }
     for (auto &[row, step] : function.rows) {
         try {
+            if (!step.function && !primitive(step.target) &&
+                !(region && (step.target == "compactarray/_at" || step.target == "compactarray/_set")))
+                requireCompute(library, step.target);
             for (size_t index = 0; index < step.reads.size(); ++index) {
                 auto &input = step.reads[index];
                 if (region && step.target == "compactarray/_at" && index == 0) {

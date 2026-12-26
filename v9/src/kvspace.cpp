@@ -69,6 +69,15 @@ vector<string> Library::targets(const string &path) const {
     return result;
 }
 
+string Library::implementationTarget(const string &name) const {
+    string path = "/lib/" + name + "/.implementation/c/target";
+    if (!find(path)) return {};
+    auto target = text(path);
+    if (target != "compute" && target != "slot" && target != "host")
+        throw Failure("unknown execution target " + target, "invalid-target", path);
+    return target;
+}
+
 bool Library::find(const string &key) const {
     return !definition(key).first.empty();
 }
@@ -117,10 +126,10 @@ static void collectSource(void *context, uint32_t row, int32_t column, const cha
 Function Library::function(const string &name) const {
     Function result;
     result.name = name;
-    result.ctime = diagnostics.times["/lib/" + name] = ctime(name);
     string base = "/lib/" + name;
     string key = base + "/.src";
-    if (!find(key)) throw Unsupported("no rwfunc source declaration", key);
+    if (!find(key)) throw Unsupported("no rwfunc source declaration", key, "missing-rwfunc");
+    result.ctime = diagnostics.times[base] = ctime(name);
     const auto &source = definition(key);
     if (source.first != "[]char/utf8") throw Failure("expected []char/utf8", "invalid-source", key);
     char error[1024] = {};
