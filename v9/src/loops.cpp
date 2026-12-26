@@ -37,21 +37,19 @@ class Flow {
         };
         for (size_t index = 0; index < step.reads.size(); ++index) {
             const auto &value = step.reads[index];
+            bool input = local(value) || std::ranges::find(function.inputs, value.name, &Operand::name) != function.inputs.end();
             if (step.target == "_isnullptr") {
                 if (index || !value.name.starts_with("[0,")) return false;
             } else if (function.optional.contains(value.name) && !scalar(value.type)) {
                 return false;
-            } else if (index == 0 && utf32Access(step.target)) {
-                if (value.name.empty() || (!local(value) && !value.name.starts_with("*[0,-"))) return false;
-            } else if ((step.function || (step.implementation == integerMemberLookup && !index)) &&
-                rwkernel_map_binding(loopInput(value.type))) {
-                if (value.name.empty() || (!local(value) && !value.name.starts_with("*[0,-"))) return false;
-            } else if (index == 0 && step.target == "compactarray/_at") {
+            } else if ((!index && utf32Access(step.target)) ||
+                       ((step.function || (!index && step.implementation == integerMemberLookup)) &&
+                        rwkernel_map_binding(loopInput(value.type)))) {
+                if (value.name.empty() || !input) return false;
+            } else if (!index && step.target == "compactarray/_at") {
                 if (loopInput(value.type) != RWKERNEL_READ_ARRAY || value.name.empty() ||
-                    (!local(value) && !value.name.starts_with("*[0,-") && !function.inplace.contains(value.name)))
-                    return false;
-            } else if (!scalar(value.type) || (!local(value) && !value.name.starts_with("*[0,-") &&
-                                               !function.inplace.contains(value.name))) {
+                    (!input && !function.inplace.contains(value.name))) return false;
+            } else if (!scalar(value.type) || (!input && !function.inplace.contains(value.name))) {
                 return false;
             }
         }

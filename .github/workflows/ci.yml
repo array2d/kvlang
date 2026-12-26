@@ -1959,6 +1959,12 @@ jobs:
                   if target: compile_code(target)
                   failure = subprocess.run(["bin/kvlang","run",store,"/lib/invalid"], text=True, capture_output=True)
                   assert failure.returncode and "[unbound-parameter]" in failure.stderr, failure
+              with tempfile.TemporaryDirectory() as folder:
+                  members = "shm://"+folder+"/members"
+                  command("bin/kvlanglayout","rwkernel",members,"clang",*sorted(Path("rwkernel").rglob("_*.c")))
+                  command("bin/kvlanglayout","tutorial/runtimec/10-types/01-typed-map.kv",members)
+                  command("bin/v9","compile",members,"/lib/")
+                  assert command("bin/kvlang","run",members,"/lib/test") == "total = 30\nmax = 20"
               def external(amount):
                   with tempfile.TemporaryDirectory() as folder:
                       entry=Path(folder)/"change.c"
