@@ -247,18 +247,32 @@ static void validateFlow(Function &function) {
 static void classifyRecursion(Function &function) {
     for (auto &[row, step] : function.rows) {
         if (!step.function || step.target != function.name) continue;
+        std::map<string, size_t> origin;
+        for (size_t i = 0; i < step.writes.size(); ++i) origin[step.writes[i].name] = i;
         auto next = row + 1;
-        for (size_t n = 0; n < function.rows.size() && function.rows.at(next).target == "_goto"; ++n)
-            next = function.rows.at(next).successors.front();
+        std::set<uint32_t> seen;
+        while (seen.insert(next).second) {
+            auto &transfer = function.rows.at(next);
+            if (transfer.target == "_copy" && origin.contains(transfer.reads[0].name)) {
+                origin[transfer.writes[0].name] = origin.at(transfer.reads[0].name);
+            } else if (transfer.target != "_goto") break;
+            next = transfer.successors.front();
+        }
         auto &after = function.rows.at(next);
-        if (after.target == "_return" &&
-            std::ranges::equal(step.writes, function.outputs, {}, &Operand::name, &Operand::name)) {
-            function.tail.insert(row);
-            continue;
+        if (after.target == "_return") {
+            bool forwarded = true;
+            for (size_t i = 0; i < function.outputs.size(); ++i) {
+                auto source = origin.find(function.outputs[i].name);
+                forwarded &= source != origin.end() && source->second == i;
+            }
+            if (forwarded) {
+                function.tail.insert(row);
+                continue;
+            }
         }
         string reason = after.function ? "still calls a function " + after.target
                                        : "still computes " + after.target.substr(1);
-        if (after.target == "_return") reason = "does not return the recursive outputs directly";
+        if (after.target == "_return") reason = "changes the recursive output order or values";
         function.retained.push_back(
             {instructionKey(function.name, row), "non-tail recursion, retain frame: row " + to_string(next) + " " + reason});
     }

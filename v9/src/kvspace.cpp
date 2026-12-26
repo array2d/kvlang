@@ -7,7 +7,7 @@
 namespace v9 {
 static_assert(std::endian::native == std::endian::little);
 
-Library::Library(const string &connection) : space(kvspaceConnect(connection.c_str())) {
+Library::Library(const string &connection, Diagnostics &output) : diagnostics(output), space(kvspaceConnect(connection.c_str())) {
     if (!space) throw runtime_error("KVSpace connection failed");
     if (int status = kvspaceAnchorOf(space, "/lib/", 5, NULL, KVSPACE_TEXT_LITERAL, &library)) {
         kvspaceClose(space);
@@ -62,11 +62,11 @@ int64_t Library::ctime(const string &name) const {
     return number<int64_t>(text("/lib/" + name + "/‥ctime", "int64"));
 }
 
-using SourceVisitor = void (*)(void *, uint32_t, int32_t, const char *, size_t, const char *, size_t, uint64_t);
+using SourceVisitor = void (*)(void *, uint32_t, int32_t, const char *, size_t, const char *, size_t, uint64_t, int32_t, int32_t);
 extern "C" int kvlangLayoutVisitSource(const char *, const char *, size_t, void *, SourceVisitor, char *, uint32_t);
 
 static void collectSource(void *context, uint32_t row, int32_t column, const char *name, size_t length,
-                          const char *kind, size_t size, uint64_t bits) {
+                          const char *kind, size_t size, uint64_t bits, int32_t line, int32_t sourceColumn) {
     auto &function = *static_cast<Function *>(context);
     if (!row) {
         auto &parameters = column < 0 ? function.inputs : function.outputs;
@@ -75,6 +75,8 @@ static void collectSource(void *context, uint32_t row, int32_t column, const cha
     }
     auto &step = function.rows[row];
     if (!column) {
+        step.line = line;
+        step.column = sourceColumn;
         step.function = bits;
         step.target.assign(name, length);
         return;
@@ -86,7 +88,7 @@ static void collectSource(void *context, uint32_t row, int32_t column, const cha
 Function Library::function(const string &name) const {
     Function result;
     result.name = name;
-    result.ctime = ctime(name);
+    result.ctime = diagnostics.times["/lib/" + name] = ctime(name);
     string base = "/lib/" + name;
     string key = base + "/.src";
     if (!find(key)) throw Unsupported("no rwfunc source declaration", key);
@@ -97,6 +99,10 @@ Function Library::function(const string &name) const {
                                              &result, collectSource, error, sizeof error);
     if (candidate < 0) throw Failure(error, "invalid-source", key);
     result.loopCandidate = candidate;
+    for (auto &[row, step] : result.rows)
+        if (step.line)
+            diagnostics.sourceLocations[instructionKey(name, row)] =
+                key + ":" + to_string(step.line) + ":" + to_string(step.column);
     auto signature = text(base + "/.text/[0,0]", "rwfunc");
     if (signature.size() != 5 || number<uint16_t>(signature) != result.inputs.size() ||
         number<uint16_t>(signature, 2) != result.outputs.size())

@@ -1212,7 +1212,7 @@ fn next_ctime(kv: &mut Kv, key: &str) -> Result<i64, String> {
 }
 
 pub(crate) enum Cell<'a> {
-    Call(bool, &'a str, i32, i32),
+    Call(bool, &'a str, i32, i32, Pos),
     Slot(&'a str, &'a str),
     Characters(&'a str, &'a str, &'a str),
     Literal(&'a str, &'a [u8]),
@@ -1452,8 +1452,8 @@ fn write_func(
     visit_instructions(a, structs, |row, column, cell| {
         let key = format!("{text_dir}[{row},{column}]");
         match cell {
-            Cell::Call(true, name, reads, writes) => kvkind::new_rwfunc_call(kv, &key, reads, writes, name),
-            Cell::Call(false, name, reads, writes) => kvkind::new_rwkernel(kv, &key, reads, writes, name),
+            Cell::Call(true, name, reads, writes, _) => kvkind::new_rwfunc_call(kv, &key, reads, writes, name),
+            Cell::Call(false, name, reads, writes, _) => kvkind::new_rwkernel(kv, &key, reads, writes, name),
             Cell::Slot(name, "") => kvkind::new_rwkernel(kv, &key, 0, 0, name),
             Cell::Slot(name, kind) => kvkind::new_typed_rwkernel(kv, &key, name, kind),
             Cell::Characters(value, kind, ty) => ffi::new_char(kv, &key, kind, value, ty),
@@ -2223,7 +2223,7 @@ fn visit_instruction(
         ""
     };
 
-    emit(0, Cell::Call(expression.call_kind == ast::CallKind::Rwfunc, &opcode, reads.len() as i32, s.writes.len() as i32))?;
+    emit(0, Cell::Call(expression.call_kind == ast::CallKind::Rwfunc, &opcode, reads.len() as i32, s.writes.len() as i32, s.pos))?;
     for (j, r) in reads.iter().enumerate() {
         let rv = param_slot(params, r);
         let column = -(j as i32 + 1);

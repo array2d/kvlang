@@ -1298,6 +1298,11 @@ fn flatten_nested_calls(inst: &Instruction, lg: &mut LabelGen) -> (Instruction, 
         .expr
         .as_ref()
         .map(|e| flatten_expr_with(e, lg, &mut extra, none_test));
+    for statement in &mut extra {
+        if let Stmt::Instruction(nested) = statement {
+            nested.pos = inst.pos;
+        }
+    }
     (flat, extra)
 }
 

@@ -29,6 +29,7 @@ struct Operand {
 
 struct Instruction {
     string target;
+    uint32_t line = 0, column = 0;
     bool function = false;
     string implementation;
     vector<uint32_t> dimensions;
@@ -79,7 +80,10 @@ struct MachineCode {
     string math;
 };
 
+struct Diagnostics;
+
 class Library {
+    Diagnostics &diagnostics;
     void *space;
     kvspace_anchor_t library;
     using Record = std::pair<string, string>;
@@ -88,7 +92,7 @@ class Library {
     const Record &definition(const string &key) const;
 
   public:
-    explicit Library(const string &connection);
+    Library(const string &connection, Diagnostics &diagnostics);
     Library(const Library &) = delete;
     Library &operator=(const Library &) = delete;
     ~Library();
@@ -116,6 +120,8 @@ struct Unsupported : Failure {
 struct Diagnostics {
     bool json = false, passed = false, missed = false, warningsAsErrors = false, failed = false;
     std::set<string> disabled, promoted;
+    std::map<string, string> sourceLocations;
+    std::map<string, int64_t> times;
     void report(string level, const string &code, const string &location, const string &message);
     void explain(const Failure &error, const string &fallback, bool partial = false);
 };

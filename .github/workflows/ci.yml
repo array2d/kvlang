@@ -127,6 +127,15 @@ jobs:
                   forward(number - 1) -> *answer
               }
           }
+          rwfunc forwarding(int64 #n, int64 #acc) -> (*int64 #answer) {
+              if (n == 0) {
+                  acc -> *answer
+              } else {
+                  forwarding(n - 1, acc + 1) -> intermediate:int64
+                  intermediate -> copied:int64
+                  copied -> *answer
+              }
+          }
           rwfunc timed_score(int64 #value) -> (*int64 #result, *int64 #elapsed) {
               time/_now() -> start:int64
               score(value) -> *result
@@ -217,6 +226,8 @@ jobs:
           bin/v9 compile "$store" /lib/nq
           bin/v9 check "$store" /lib/gcd | grep -F 'reuse frame'
           bin/v9 compile "$store" /lib/gcd
+          bin/v9 check "$store" /lib/forwarding | grep -F 'reuse frame'
+          bin/v9 compile "$store" /lib/forwarding
           bin/v9 compile "$store" /lib/iops --no-publish
           if echo 'rwfunc invalid_clock() -> () { time/_now(1) }' | bin/kvlanglayout /dev/stdin "$store"; then exit 1; fi
           bin/v9 compile "$store" /lib/iops
@@ -472,6 +483,8 @@ jobs:
               }
               assert(launchrwkernel(&runtime, "_gcd", numbers, 2, &result, 1) == 0 && result == 6);
               uint64_t tail[] = {4096, 3};
+              assert(interpretrwfunc(&runtime, "forwarding", tail, 2, &result, 1) == 0 && result == 4099);
+              assert(launchrwkernel(&runtime, "_forwarding", tail, 2, &result, 1) == 0 && result == 4099);
               assert(interpretrwfunc(&runtime, "countdown", tail, 2, &result, 1) == 0 && result == 4099);
               assert(launchrwkernel(&runtime, "_countdown", tail, 2, &result, 1) == 0 && result == 4099);
               uint64_t signed_pair[] = {INT64_MIN, UINT64_MAX};
@@ -640,6 +653,12 @@ jobs:
           grep -F '[-Wdivision-by-zero]' <<< "$reason"
           if reason=$(bin/v9 compile "$loops" /lib/sequence/twice -Werror=partial-fusion 2>&1); then exit 1; fi
           grep -F '[-Wpartial-fusion]' <<< "$reason"
+          bin/v9 check "$loops" /lib/sequence/zero -fdiagnostics-format=json 2>&1 >/dev/null | python3 -c '
+          import json, sys
+          warning = next(item for item in map(json.loads,sys.stdin) if item["code"] == "-Wdivision-by-zero")
+          assert warning["source"].startswith("/lib/sequence/zero/.src:2:") and int(warning["ctime"]) > 0
+          assert warning["location"] == "/lib/sequence/zero/.text/[1,-2]"
+          '
           report=$(bin/v9 check "$loops" /lib/sequence/twice -fdiagnostics-format=json 2>&1 >/dev/null)
           python3 -c '
           import json, sys

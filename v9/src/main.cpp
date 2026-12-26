@@ -56,11 +56,17 @@ void Diagnostics::report(string level, const string &code, const string &locatio
         if (warningsAsErrors || promoted.contains(code)) level = "error";
     }
     failed |= level == "error";
+    auto offset = location.find("/.text/[");
+    auto position = offset == string::npos ? sourceLocations.end()
+        : sourceLocations.find(location.substr(0, location.rfind(',') + 1) + "0]");
     if (json) {
-        llvm::errs() << llvm::json::Value(llvm::json::Object{
-                            {"level", level}, {"code", code}, {"location", location}, {"message", message}})
-                     << "\n";
+        llvm::json::Object item{{"level", level}, {"code", code}, {"location", location}, {"message", message}};
+        if (position != sourceLocations.end()) item["source"] = position->second;
+        auto owner = location.substr(0, location.find("/."));
+        if (times.contains(owner)) item["ctime"] = to_string(times.at(owner));
+        llvm::errs() << llvm::json::Value(std::move(item)) << "\n";
     } else {
+        if (position != sourceLocations.end()) std::cerr << position->second << ": ";
         std::cerr << location << ": " << level << ": " << message << " [" << code << "]\n";
     }
 }
@@ -109,7 +115,7 @@ static void run(vector<string> arguments, Diagnostics &diagnostics) {
     else
         throw runtime_error("usage: v9 check <connection> /lib/foo | v9 compile <connection> /lib/foo "
                             "[--no-publish] | v9 emit <connection> /lib/foo llvm [--region=<entry-row>]|cuda");
-    Library library(arguments[1]);
+    Library library(arguments[1], diagnostics);
     diagnostics.missed |= action == "check";
     diagnostics.passed |= diagnostics.json && action == "check";
     auto kernels = compile(library, arguments[2], diagnostics);

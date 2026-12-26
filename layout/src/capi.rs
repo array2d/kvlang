@@ -60,7 +60,7 @@ pub extern "C" fn kvlangLayoutVisitSource(
     source: *const u8,
     length: usize,
     context: *mut std::ffi::c_void,
-    emit: extern "C" fn(*mut std::ffi::c_void, u32, i32, *const u8, usize, *const u8, usize, u64),
+    emit: extern "C" fn(*mut std::ffi::c_void, u32, i32, *const u8, usize, *const u8, usize, u64, i32, i32),
     error: *mut c_char,
     capacity: u32,
 ) -> i32 {
@@ -69,8 +69,12 @@ pub extern "C" fn kvlangLayoutVisitSource(
         let bytes = unsafe { std::slice::from_raw_parts(source, length) };
         let text = std::str::from_utf8(bytes).map_err(|message| message.to_string())?;
         crate::code::visit_source(cstr(name), text, |row, column, cell| {
+            let mut position = crate::scanner::Pos::default();
             let (name, kind, bits) = match cell {
-                Cell::Call(function, name, _, _) => (name, "", u64::from(function)),
+                Cell::Call(function, name, _, _, start) => {
+                    position = start;
+                    (name, "", u64::from(function))
+                }
                 Cell::Slot(name, kind) => (name, kind, 0),
                 Cell::Characters(_, _, kind) => ("", kind, 0),
                 Cell::Literal(kind, bytes) => {
@@ -82,7 +86,7 @@ pub extern "C" fn kvlangLayoutVisitSource(
                     ("", kind, bits)
                 }
             };
-            emit(context, row, column, name.as_ptr(), name.len(), kind.as_ptr(), kind.len(), bits);
+            emit(context, row, column, name.as_ptr(), name.len(), kind.as_ptr(), kind.len(), bits, position.line, position.col);
             Ok(())
         })
     });
