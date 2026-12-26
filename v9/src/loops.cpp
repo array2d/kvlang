@@ -60,7 +60,15 @@ class Flow {
             const auto &step = instruction(block);
             const auto &reads = step.target == "_return" ? function.outputs : step.reads;
             if (std::ranges::find(reads, name, &Operand::name) != reads.end()) return true;
-            if (std::ranges::find(step.writes, name, &Operand::name) != step.writes.end()) continue;
+            auto output = std::ranges::find(step.writes, name, &Operand::name);
+            if (output != step.writes.end()) {
+                if (step.function) {
+                    auto column = output - step.writes.begin() + 1;
+                    auto key = "/lib/" + step.target + "/.param/[0," + to_string(column) + "]";
+                    if (library.find(key) && (library.text(key, "def langtype").at(0) & 2)) return true;
+                }
+                continue;
+            }
             for (auto next : llvm::successors(block)) pending.push_back(next);
         }
         return false;

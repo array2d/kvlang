@@ -38,12 +38,34 @@ from pathlib import Path
 from benchmark import run
 
 def migrate(source):
+    inplace = {}
+    def bind(match):
+        name, inputs, outputs = match.groups()
+        reads = inputs.split(", ")
+        writes = [slot.split(":")[0] for slot in outputs.split(", ")]
+        pairs = [(i, writes.index(key)) for i,key in enumerate(reads) if key in writes]
+        if not pairs:
+            return match[0]
+        assert inplace.setdefault(name, pairs) == pairs
+        return name + "(" + ", ".join(key for key in reads if key not in writes) + ") -> (" + outputs + ")"
+    source = re.sub(r"(?m)(?<=\t)(\w+)\(([\w, ]+)\) -> \(([\w,: ]+)\)", bind, source)
     declarations = source.split("rwfunc ")
     for index in range(1, len(declarations)):
         signature, body = declarations[index].split("{", 1)
         for name in re.findall(r"(?<=[( ])int64 #(\w+)", signature):
             body = re.sub(r"\b" + name + r"\b", "*" + name, body)
-        declarations[index] = re.sub(r"(?<=[( ])int64 #", "*int64 #", signature) + "{" + body
+        signature = re.sub(r"(?<=[( ])int64 #", "*int64 #", signature)
+        name, slots = signature.split("(", 1)
+        if name in inplace:
+            inputs, outputs = slots.split(") -> (")
+            reads, writes = inputs.split(", "), outputs.rstrip(") ").split(", ")
+            for read, write in reversed(inplace[name]):
+                old = reads.pop(read).split("#")[1]
+                new = writes[write].split("#")[1]
+                body = re.sub(r"\*" + old + r"\b", "*" + new, body)
+                writes[write] = "inplace " + writes[write]
+            signature = name + "(" + ", ".join(reads) + ") -> (" + ", ".join(writes) + ") "
+        declarations[index] = signature + "{" + body
     return "def ".join(declarations)
 
 if sys.argv.pop(1) == "benchmark-library":
