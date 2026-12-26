@@ -507,7 +507,10 @@ static llvm::Function *buildModule(Module &module, const Kernel &kernel, Diagnos
     for (size_t i = 0; i < root.outputs.size(); ++i)
         arguments.push_back(builder.CreateConstGEP1_64(builder.getInt8Ty(), entry->getArg(2), root.inputs.size() + i));
     arguments.insert(arguments.end(), unbound.begin(), unbound.end());
-    builder.CreateRet(builder.CreateCall(module.getFunction("body." + root.name), arguments));
+    Value *result = builder.CreateCall(module.getFunction("body." + root.name), arguments);
+    if (kernel.exit && root.range.array.empty())
+        result = builder.CreateSelect(builder.CreateICmpEQ(result, builder.getInt32(0)), result, builder.getInt32(-ENOEXEC));
+    builder.CreateRet(result);
     if (llvm::verifyModule(module, &llvm::errs())) throw runtime_error("invalid LLVM module");
     return entry;
 }

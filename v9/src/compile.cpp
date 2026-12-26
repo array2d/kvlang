@@ -301,6 +301,23 @@ static void validateFlow(const Kernel &kernel, const Function &function) {
     }
 }
 
+static bool writesOnlyAtReturn(const Function &function) {
+    if (!function.inplace.empty()) return false;
+    for (auto &[row, step] : function.rows) {
+        if (std::ranges::none_of(step.writes, [](auto &output) { return output.name.starts_with("*[0,"); })) continue;
+        if (step.function) return false;
+        std::set<uint32_t> seen;
+        auto next = step.successors.front();
+        while (function.rows.at(next).target != "_return") {
+            auto &transfer = function.rows.at(next);
+            if ((transfer.target != "_copy" && transfer.target != "_goto") || !seen.insert(next).second)
+                return false;
+            next = transfer.successors.front();
+        }
+    }
+    return true;
+}
+
 static void classifyRecursion(Function &function) {
     for (auto &[row, step] : function.rows) {
         if (!step.function || step.target != function.name) continue;
@@ -318,15 +335,18 @@ static void classifyRecursion(Function &function) {
         }
         auto &after = function.rows.at(next);
         if (after.target == "_return") {
-            bool forwarded = true;
+            bool forwarded = true, direct = true;
             for (size_t i = 0; i < function.outputs.size(); ++i) {
                 auto source = origin.find(function.outputs[i].name);
                 forwarded &= source != origin.end() && source->second == i;
-                if (function.inplace.contains(function.outputs[i].name))
-                    forwarded &= step.writes[i].name == function.outputs[i].name;
+                direct &= step.writes[i].name == function.outputs[i].name;
             }
             if (forwarded) {
-                function.tail.insert(row);
+                if (direct || writesOnlyAtReturn(function))
+                    function.tail.insert(row);
+                else
+                    function.retained.push_back({instructionKey(function.name, row),
+                        "retain frame: forwarding temporary outputs may expose writes before a failed call returns"});
                 continue;
             }
         }

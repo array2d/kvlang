@@ -34,6 +34,7 @@ typedef struct {
     void *space;
     uint64_t identifier;
     Position position;
+    uint32_t rejected_entry;
     kvspace_anchor_t thread, stack, text, definition, library, artifacts;
     uint8_t *pending;
     uint16_t pending_bytes;
@@ -109,6 +110,7 @@ static void locate(Frame *frame, void *space, uint64_t identifier, Position posi
     frame->space = space;
     frame->identifier = identifier;
     frame->position = position;
+    frame->rejected_entry = 0;
     frame->directory_length = snprintf(frame->directory, sizeof frame->directory, "/vthread/@uint64:%llu/@uint32:%u/",
              (unsigned long long)identifier, position.stack);
 }
@@ -719,7 +721,7 @@ static int region_array(Slot operand, uint64_t *value) {
     return 0;
 }
 
-static int run_region(KVLangRuntime *runtime, const Frame *frame, const char *name,
+static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
                       Slice signature, Slice bindings) {
     if (signature.length < 5 || bindings.length < 4)
         return -EBADMSG;
@@ -788,8 +790,10 @@ static int run_region(KVLangRuntime *runtime, const Frame *frame, const char *na
     if (cursor != end)
         return -EBADMSG;
     int status = launchrwkerneltyped(runtime, name, values, reads, values + reads, writes, types);
-    if (status == -ESTALE || status == -ENOEXEC)
+    if (status == -ESTALE || status == -ENOEXEC) {
+        frame->rejected_entry = frame->position.row;
         return 0;
+    }
     if (status)
         return status;
     for (size_t i = reads; i < slots; ++i) {
@@ -900,8 +904,8 @@ static int invoke_slots(const Frame *frame, const char *target, unsigned reads, 
     return -ENOENT;
 }
 
-static int step(KVLangRuntime *runtime, const Frame *frame, bool compiled, bool *enter, KVLangBackedge *backedge) {
-    if (compiled && *enter) {
+static int step(KVLangRuntime *runtime, Frame *frame, bool compiled, bool *enter, KVLangBackedge *backedge) {
+    if (compiled && *enter && frame->position.row != frame->rejected_entry) {
         *enter = false;
         char key[ARTIFACT_CAPACITY + 20];
         artifact_name(key, frame->function);

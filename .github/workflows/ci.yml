@@ -376,29 +376,49 @@ jobs:
               uint64_t batch[] = {6, 0, UINT64_MAX};
               assert(launchrwkernelbatch(runtime, "_advance_value", NULL, 0, batch, 1, 3) == 0);
               assert(batch[0] == 7 && batch[1] == 1 && batch[2] == 0);
-              uint64_t cases[][4] = {{0, 3, 101, 102}, {1, 0, 101, 12}, {1, 3, 4, 12}, {1, 3, 101, 102}, {1, 3, 101, 102}};
-              for (unsigned index = 0; index < 5; ++index) {
+              struct WriteCase {
+                  const char *function;
+                  uint64_t inputs[2];
+                  uint16_t count;
+                  int rebind, status;
+                  uint64_t one, two;
+                  const char *location;
+              } cases[] = {
+                  {"observe", {0, 3}, 2, 0, -EDOM, 101, 102, NULL},
+                  {"observe", {1, 0}, 2, 0, -EDOM, 101, 12, NULL},
+                  {"observe", {1, 3}, 2, 0, KVLANG_DONE, 4, 12, NULL},
+                  {"observe", {1, 3}, 2, 2, -EINVAL, 101, 102, NULL},
+                  {"observe", {1, 3}, 2, -1, -EINVAL, 101, 102, NULL},
+                  {"observe_failure", {0}, 1, 0, -EDOM, 7, 102, "/lib/fails/.text/[5,0]"},
+                  {"observe_failure", {2}, 1, 0, -EDOM, 101, 102, "/lib/fails/.text/[5,0]"},
+                  {"late_failure", {0}, 0, 0, -EDOM, 4096, 12, "/lib/late_failure/.text/[9,0]"},
+              };
+              for (unsigned index = 0; index < sizeof cases / sizeof *cases; ++index) {
+                  const struct WriteCase *item = &cases[index];
                   uint64_t identifier;
-                  assert(createvthread(runtime, "observe", cases[index], 2, 0, &identifier) == 0);
-                  if (index >= 3) {
+                  assert(createvthread(runtime, item->function, item->inputs, item->count, 0, &identifier) == 0);
+                  if (item->rebind) {
                       for (int step = 0; step < 3; ++step) assert(stepvthread(runtime, identifier) == 0);
                       char binding[128], key[128];
                       snprintf(binding, sizeof binding, "/vthread/@uint64:%llu/@uint32:2/[0,%d]",
-                               (unsigned long long)identifier, index == 3 ? 2 : -1);
+                               (unsigned long long)identifier, item->rebind);
                       snprintf(key, sizeof key, "/vthread/@uint64:%llu/@uint32:1/one", (unsigned long long)identifier);
                       assert(kvlangXvalueNewPtr(runtime->kvspace, binding, (const uint8_t *)key, strlen(key), "int64"));
-                      assert(runvthread(runtime, identifier) == -EINVAL);
-                  } else {
-                      assert(runvthread(runtime, identifier) == (index == 2 ? KVLANG_DONE : -EDOM));
+                  }
+                  assert(runvthread(runtime, identifier) == item->status);
+                  if (item->location) {
+                      char location[4096];
+                      assert(vthreaderrorlocation(runtime, identifier, location) == 0);
+                      assert(!strcmp(location, item->location));
                   }
                   char path[128];
                   snprintf(path, sizeof path, "/vthread/@uint64:%llu/@uint32:1/", (unsigned long long)identifier);
                   kvspace_anchor_t frame;
                   assert(kvspaceAnchorOf(runtime->kvspace, path, strlen(path), NULL, KVSPACE_TEXT_STRICT, &frame) == 0);
                   RWKernelCall call = {.space = runtime->kvspace, .anchor = &frame, .suffix = "one"};
-                  check_value(&call, "int64", &cases[index][2], 8);
+                  check_value(&call, "int64", &item->one, 8);
                   call.suffix = "two";
-                  check_value(&call, "int64", &cases[index][3], 8);
+                  check_value(&call, "int64", &item->two, 8);
                   assert(destroyvthread(runtime, identifier) == 0);
               }
           }
@@ -815,6 +835,31 @@ jobs:
           def reorder(*int64 #first, *int64 #second) -> (*int64 #left, *int64 #right) {
               divide_pair(*first, *second) -> (*right, *left)
           }
+          def fails(*int64 #n) -> (*int64 #a, *int64 #b) {
+              if (*n == 0) {
+                  7 -> *a
+                  *n ÷ *n -> *b
+              } else {
+                  *n - 1 -> less:int64
+                  fails(less) -> (x:int64, y:int64)
+                  x -> *a
+                  y -> *b
+              }
+          }
+          def observe_failure(*int64 #n) -> () {
+              101 -> one:int64
+              102 -> two:int64
+              fails(*n) -> (one, two)
+          }
+          def late_failure() -> () {
+              0 -> one:int64
+              0 -> two:int64
+              while (one < 4100) {
+                  one + 1 -> one
+                  12 ÷ (4096 - one) -> two
+              }
+              _println(one, two)
+          }
           def observe(*int64 #first, *int64 #second) -> () {
               101 -> one:int64
               102 -> two:int64
@@ -824,7 +869,8 @@ jobs:
           bin/v9 compile "$source_store" /lib/advance_value
           bin/v9 compile "$source_store" /lib/optional_value
           "$RUNNER_TEMP/launchrwkernel" "$source_store" partial
-          for name in divide_pair reorder; do
+          bin/v9 check "$source_store" /lib/fails 2>&1 | grep -F 'forwarding temporary outputs'
+          for name in divide_pair reorder fails late_failure; do
             bin/v9 compile "$source_store" "/lib/$name"
             "$RUNNER_TEMP/launchrwkernel" "$source_store" partial
           done
