@@ -27,7 +27,13 @@ int launchrwkernel(KVLangRuntime *runtime, const char *name,
                    uint64_t *writes, uint16_t write_count);
 int createvthread(KVLangRuntime *runtime, const char *function, const uint64_t *reads,
                   uint16_t read_count, uint16_t write_count, uint64_t *identifier);
-enum { KVLANG_DONE = 1, KVLANG_HOST = 2 };
+enum { KVLANG_DONE = 1, KVLANG_HOST = 2, KVLANG_BACKEDGE = 3 };
+
+typedef struct {
+    char function[4096];
+    int64_t ctime;
+    uint32_t row;
+} KVLangBackedge;
 
 typedef struct {
     const uint8_t *data;
@@ -42,6 +48,7 @@ typedef struct {
 int bindhostoperand(KVLangRuntime *runtime, uint64_t identifier, int column, KVLangSlot *operand, char key[4096]);
 int completehostcall(KVLangRuntime *runtime, uint64_t identifier, int status);
 int runvthread(KVLangRuntime *runtime, uint64_t identifier);
+int runvthreaduntilbackedge(KVLangRuntime *runtime, uint64_t identifier, KVLangBackedge *backedge);
 int stepvthread(KVLangRuntime *runtime, uint64_t identifier);
 int readvthreadresults(KVLangRuntime *runtime, uint64_t identifier, uint64_t *writes, uint16_t write_count);
 int destroyvthread(KVLangRuntime *runtime, uint64_t identifier);

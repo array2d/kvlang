@@ -829,10 +829,28 @@ jobs:
            }
            _println(x)
           }""")
-          assert "/_test.region." in command("bin/v9","compile",store,"/lib/test").stdout
-          assert run().stdout == "30\n"
+          def observe(*options):
+              return command("bin/kvlang","run",store,"/lib/test","--statistics",*options)
+          cold = observe()
+          assert cold.stdout == "30\n" and "backedges=30\n" in cold.stderr
+          hot = observe("--hot=3")
+          assert hot.stdout == cold.stdout and "backedges=3\n" in hot.stderr
+          assert hot.stderr.count("/rwkernel/llvm/_test.region.3\n") == 1
+          published = observe()
+          assert published.stdout == cold.stdout and "backedges=" not in published.stderr
           layout("rwfunc bump(int64 #x) -> (*int64 #result) { x + 7 -> *result }")
-          assert run().stdout == "35\n"
+          stale = observe()
+          assert stale.stdout == "35\n" and "backedges=5\n" in stale.stderr
+          layout("""rwfunc test() -> () {
+           0 -> i:int64
+           while (i < 4) {
+            _println(i)
+            i + 1 -> i
+           }
+          }""")
+          blocked = observe("--hot=2")
+          assert blocked.stdout == "0\n1\n2\n3\n" and "backedges=4\n" in blocked.stderr
+          assert blocked.stderr.count("no compilable loop") == 1 and "/rwkernel/llvm/" not in blocked.stderr
           layout("""rwfunc test() -> () {
            3 -> x:int64
            x + 5 -> y:int64

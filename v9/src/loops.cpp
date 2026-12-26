@@ -225,7 +225,7 @@ class Flow {
         loops.analyze(dominance);
     }
 
-    vector<Kernel> extract(const string &symbol, vector<Finding> &missed) {
+    vector<Kernel> extract(const string &symbol, vector<Finding> &missed, uint32_t requestedHeader) {
         vector<Kernel> kernels;
         Blocks covered;
         auto appendRegion = [&](Block *entry, Block *exit, const Blocks &body, InplaceRange range) {
@@ -281,7 +281,7 @@ class Flow {
         };
         for (auto loop : loops.getLoopsInPreorder()) {
             auto header = loop->getHeader();
-            if (covered.contains(header)) continue;
+            if (covered.contains(header) || (requestedHeader && requestedHeader != numbers.at(header))) continue;
             auto reject = [&](Block *block, const string &reason) {
                 missed.push_back({instructionKey(function.name, numbers.at(block)),
                                   "loop at row " + to_string(numbers.at(header)) +
@@ -319,7 +319,7 @@ class Flow {
                 for (auto next : llvm::successors(block)) pending.push_back(next);
             }
             if (!pure) continue;
-            auto entry = includeInitializers(*loop, body);
+            auto entry = requestedHeader ? header : includeInitializers(*loop, body);
             InplaceRange range;
             if (auto barrier = writeBarrier(*loop, entry, body, range)) {
                 barrier->message =
@@ -329,6 +329,7 @@ class Flow {
             }
             appendRegion(entry, exit, body, std::move(range));
         }
+        if (requestedHeader) return kernels;
         if (!function.retained.empty() || !function.loopCandidate) {
             bool recursive = !function.retained.empty();
             std::set<uint32_t> entries{function.entry};
@@ -357,7 +358,7 @@ class Flow {
     }
 };
 
-vector<Kernel> extractRegions(const Library &library, const Function &function, const string &symbol, vector<Finding> &missed) {
-    return Flow(library, function).extract(symbol, missed);
+vector<Kernel> extractRegions(const Library &library, const Function &function, const string &symbol, vector<Finding> &missed, uint32_t requestedHeader) {
+    return Flow(library, function).extract(symbol, missed, requestedHeader);
 }
 }

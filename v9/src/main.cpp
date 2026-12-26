@@ -1,4 +1,5 @@
 #include "compiler.hpp"
+#include <charconv>
 #include <iostream>
 #include <llvm/Support/JSON.h>
 #include <llvm/Support/raw_ostream.h>
@@ -107,8 +108,8 @@ void Diagnostics::summary() const {
 }
 
 static void compileTarget(const Library &library, const string &path, const string &action,
-                          const vector<string> &arguments, Diagnostics &diagnostics) {
-    auto kernels = compile(library, path, diagnostics);
+                          const vector<string> &arguments, Diagnostics &diagnostics, uint32_t requestedHeader) {
+    auto kernels = compile(library, path, diagnostics, requestedHeader);
     if (diagnostics.failed) return;
     if (arguments.size() == 5) {
         auto row = arguments[4].substr(9);
@@ -173,8 +174,15 @@ static void compileTarget(const Library &library, const string &path, const stri
 
 static void run(vector<string> arguments, Diagnostics &diagnostics) {
     diagnostics.json = std::ranges::find(arguments, "-fdiagnostics-format=json") != arguments.end();
+    uint32_t requestedHeader = 0;
     std::erase_if(arguments, [&](const string &option) {
         if (option == "-fdiagnostics-format=json") return true;
+        if (option.starts_with("--loop=")) {
+            auto end = option.data() + option.size();
+            if (requestedHeader || std::from_chars(option.data() + 7, end, requestedHeader).ptr != end || !requestedHeader)
+                throw Failure("expected one positive loop row", "invalid-option", "v9");
+            return true;
+        }
         if (option == "--statistics") diagnostics.statistics = true;
         else if (option == "-Rpass=fusion") diagnostics.passed = true;
         else if (option == "-Rpass-missed=fusion") diagnostics.missed = true;
@@ -206,12 +214,14 @@ static void run(vector<string> arguments, Diagnostics &diagnostics) {
         action = arguments[3];
     else
         throw runtime_error("usage: v9 check <connection> /lib/foo | v9 compile <connection> /lib/foo "
-                            "[--no-publish] [--statistics] | v9 emit <connection> /lib/foo llvm [--region=<entry-row>]|cuda");
+                            "[--loop=<row>] [--no-publish] [--statistics] | v9 emit <connection> /lib/foo llvm [--region=<entry-row>]|cuda");
     Library library(arguments[1], diagnostics);
     diagnostics.missed |= action == "check";
     diagnostics.passed |= diagnostics.json && action == "check";
     diagnostics.passed |= diagnostics.statistics;
     bool directory = arguments[2].ends_with('/');
+    if (requestedHeader && (directory || (action != "compile" && action != "check")))
+        throw Failure("--loop requires check or compile of one rwfunc", "invalid-option", arguments[2]);
     if (directory && (action == "llvm" || action == "cuda"))
         throw Failure("emit requires a single function", "invalid-option", arguments[2]);
     auto targets = directory ? library.targets(arguments[2]) : vector<string>{arguments[2]};
@@ -233,10 +243,10 @@ static void run(vector<string> arguments, Diagnostics &diagnostics) {
                     }
                 }
             }
-            compileTarget(library, path, action, arguments, diagnostics);
+            compileTarget(library, path, action, arguments, diagnostics, requestedHeader);
         } catch (const Unsupported &error) {
-            ++diagnostics.outcomes["blocked"];
-            if (directory) {
+            ++diagnostics.outcomes[requestedHeader ? "loop-blocked" : "blocked"];
+            if (directory || requestedHeader) {
                 diagnostics.report("remark", error.code, error.location.empty() ? path : error.location, error.what());
                 for (auto &note : error.notes) diagnostics.report("note", error.code, note.location, note.message);
             } else diagnostics.explain(error, path);
@@ -269,5 +279,6 @@ int main(int count, char **arguments) {
     } catch (const std::exception &error) {
         diagnostics.report("error", "v9", location, error.what());
     }
-    return diagnostics.failed ? 1 : 0;
+    if (diagnostics.failed) return 1;
+    return diagnostics.outcomes.contains("loop-blocked") ? 3 : 0;
 }

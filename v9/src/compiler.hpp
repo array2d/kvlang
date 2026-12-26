@@ -139,8 +139,8 @@ uint8_t argumentMask(const string &type);
 uint8_t loopInput(const string &type);
 bool primitive(const string &name);
 void lowerRegion(const Library &library, Kernel &region);
-vector<Kernel> extractRegions(const Library &library, const Function &function, const string &symbol, vector<Finding> &missed);
-vector<Kernel> compile(const Library &library, const string &path, Diagnostics &diagnostics);
+vector<Kernel> extractRegions(const Library &library, const Function &function, const string &symbol, vector<Finding> &missed, uint32_t requestedHeader);
+vector<Kernel> compile(const Library &library, const string &path, Diagnostics &diagnostics, uint32_t requestedHeader);
 MachineCode generate(const Kernel &kernel, bool emit, Diagnostics &diagnostics);
 string cuda(const Kernel &kernel);
 }

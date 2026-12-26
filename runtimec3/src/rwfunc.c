@@ -638,7 +638,7 @@ static int run_region(KVLangRuntime *runtime, const Frame *frame, const char *na
     return publish(frame, (Position){.stack = frame->position.stack, .row = exit_row});
 }
 
-static int jump(const Frame *frame, int column, bool *enter) {
+static int jump(const Frame *frame, int column, bool *enter, KVLangBackedge *backedge) {
     *enter = true;
     Slot target;
     REQUIRE_SUCCESS(instruction_slot(frame, frame->position.row, column, &target));
@@ -648,7 +648,16 @@ static int jump(const Frame *frame, int column, bool *enter) {
     memcpy(&row, target.body.data, sizeof row);
     if (row < 1 || row > INT32_MAX)
         return -EBADMSG;
-    return publish(frame, (Position){.stack = frame->position.stack, .row = row});
+    REQUIRE_SUCCESS(publish(frame, (Position){.stack = frame->position.stack, .row = row}));
+    if (!backedge || row > frame->position.row)
+        return 0;
+    Slot timestamp;
+    REQUIRE_SUCCESS(lookup_at(frame->space, &frame->definition, "‥ctime", &timestamp));
+    if (!slot_integer(timestamp, &backedge->ctime))
+        return -EBADMSG;
+    strcpy(backedge->function, frame->function);
+    backedge->row = row;
+    return KVLANG_BACKEDGE;
 }
 
 static int execute(KVLangRuntime *runtime, const Frame *frame, const char *target, bool tail,
@@ -720,7 +729,7 @@ static int invoke_slots(const Frame *frame, const char *target, unsigned reads, 
     return -ENOENT;
 }
 
-static int step(KVLangRuntime *runtime, const Frame *frame, bool compiled, bool *enter) {
+static int step(KVLangRuntime *runtime, const Frame *frame, bool compiled, bool *enter, KVLangBackedge *backedge) {
     if (compiled && *enter) {
         *enter = false;
         char key[ARTIFACT_CAPACITY + 20];
@@ -747,7 +756,7 @@ static int step(KVLangRuntime *runtime, const Frame *frame, bool compiled, bool 
     if (!function && slot_is(name, "_return"))
         return reads || writes ? -EBADMSG : return_frame(frame);
     if (!function && slot_is(name, "_goto"))
-        return reads != 1 || writes ? -EBADMSG : jump(frame, -1, enter);
+        return reads != 1 || writes ? -EBADMSG : jump(frame, -1, enter, backedge);
     if (!function && slot_is(name, "_branch")) {
         if (reads != 3 || writes)
             return -EBADMSG;
@@ -756,7 +765,7 @@ static int step(KVLangRuntime *runtime, const Frame *frame, bool compiled, bool 
         REQUIRE_SUCCESS(read_operand(frame, -1, &type, &condition));
         if (type != RWKERNEL_BOOL)
             return -EBADMSG;
-        return jump(frame, condition ? -2 : -3, enter);
+        return jump(frame, condition ? -2 : -3, enter, backedge);
     }
     char target[KEY_CAPACITY];
     if (name.length >= sizeof target)
@@ -874,12 +883,12 @@ static int record_step(KVLangRuntime *runtime, uint64_t identifier, int status) 
     return status;
 }
 
-static int advance(KVLangRuntime *runtime, uint64_t identifier, bool compiled) {
+static int advance(KVLangRuntime *runtime, uint64_t identifier, bool compiled, KVLangBackedge *backedge) {
     Frame frame;
     REQUIRE_SUCCESS(execution_frame(runtime, identifier, &frame));
     bool enter = true;
     for (;;) {
-        int status = step(runtime, &frame, compiled && frame.artifacts.node_offset, &enter);
+        int status = step(runtime, &frame, compiled && frame.artifacts.node_offset, &enter, backedge);
         if (status)
             return record_step(runtime, identifier, status);
         Position next;
@@ -895,11 +904,15 @@ static int advance(KVLangRuntime *runtime, uint64_t identifier, bool compiled) {
 int stepvthread(KVLangRuntime *runtime, uint64_t identifier) {
     Frame frame;
     REQUIRE_SUCCESS(execution_frame(runtime, identifier, &frame));
-    return record_step(runtime, identifier, step(runtime, &frame, false, &(bool){false}));
+    return record_step(runtime, identifier, step(runtime, &frame, false, &(bool){false}, NULL));
 }
 
 int runvthread(KVLangRuntime *runtime, uint64_t identifier) {
-    return advance(runtime, identifier, true);
+    return advance(runtime, identifier, true, NULL);
+}
+
+int runvthreaduntilbackedge(KVLangRuntime *runtime, uint64_t identifier, KVLangBackedge *backedge) {
+    return advance(runtime, identifier, true, backedge);
 }
 
 int bindhostoperand(KVLangRuntime *runtime, uint64_t identifier, int column, KVLangSlot *operand, char key[4096]) {
@@ -952,7 +965,7 @@ int interpretrwfunc(KVLangRuntime *runtime, const char *function,
         return -EINVAL;
     uint64_t identifier;
     REQUIRE_SUCCESS(createvthread(runtime, function, reads, read_count, write_count, &identifier));
-    int status = advance(runtime, identifier, false);
+    int status = advance(runtime, identifier, false, NULL);
     if (status == KVLANG_HOST)
         status = -ENOTSUP;
     if (status == KVLANG_DONE)

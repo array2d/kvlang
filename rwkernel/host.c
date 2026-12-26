@@ -1,7 +1,9 @@
 #define _GNU_SOURCE
 #include "rwkernel_slot.h"
 #include <kvlangxvalue/char_codec.h>
+#include <spawn.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 typedef struct {
@@ -254,19 +256,104 @@ static int service(KVLangRuntime *runtime, uint64_t identifier, const char *conn
     return completehostcall(runtime, identifier, status);
 }
 
-static int run(KVLangRuntime *runtime, uint64_t identifier, const char *connection) {
+typedef struct LoopCount {
+    struct LoopCount *next;
+    int64_t ctime;
+    uint64_t count;
+    uint32_t row;
+    char function[];
+} LoopCount;
+
+static int compile_loop(char **arguments, const KVLangBackedge *backedge) {
+    const char *last = strrchr(arguments[0], '/');
+    size_t prefix = last ? (size_t)(last + 1 - arguments[0]) : 0;
+    char compiler[prefix + sizeof "v9"], path[sizeof backedge->function + 5], option[24];
+    memcpy(compiler, arguments[0], prefix);
+    strcpy(compiler + prefix, "v9");
+    snprintf(path, sizeof path, "/lib/%s", backedge->function);
+    snprintf(option, sizeof option, "--loop=%u", backedge->row);
+    char *command[] = {compiler, "compile", arguments[2], path, option, NULL};
+    posix_spawn_file_actions_t actions;
+    int status = posix_spawn_file_actions_init(&actions);
+    if (status)
+        return -status;
+    pid_t child;
+    status = posix_spawn_file_actions_adddup2(&actions, STDERR_FILENO, STDOUT_FILENO);
+    if (!status)
+        status = posix_spawnp(&child, compiler, &actions, NULL, command, environ);
+    posix_spawn_file_actions_destroy(&actions);
+    if (status)
+        return -status;
+    while (waitpid(child, &status, 0) < 0)
+        if (errno != EINTR)
+            return -errno;
+    return WIFEXITED(status) && (WEXITSTATUS(status) == 0 || WEXITSTATUS(status) == 3) ? 0 : -EIO;
+}
+
+static int observe(LoopCount **head, char **arguments, uint64_t threshold, const KVLangBackedge *backedge) {
+    LoopCount *loop = *head;
+    while (loop && (loop->row != backedge->row || loop->ctime != backedge->ctime ||
+                    strcmp(loop->function, backedge->function)))
+        loop = loop->next;
+    if (!loop) {
+        loop = malloc(sizeof *loop + strlen(backedge->function) + 1);
+        if (!loop)
+            return -ENOMEM;
+        *loop = (LoopCount){.next = *head, .ctime = backedge->ctime, .row = backedge->row};
+        strcpy(loop->function, backedge->function);
+        *head = loop;
+    }
+    return ++loop->count == threshold ? compile_loop(arguments, backedge) : 0;
+}
+
+static int run(KVLangRuntime *runtime, uint64_t identifier, char **arguments, uint64_t threshold, bool statistics) {
     int status = 0;
+    LoopCount *head = NULL;
+    KVLangBackedge backedge;
     while (!status) {
-        status = runvthread(runtime, identifier);
+        status = threshold || statistics ? runvthreaduntilbackedge(runtime, identifier, &backedge)
+                                         : runvthread(runtime, identifier);
         if (status == KVLANG_HOST)
-            status = service(runtime, identifier, connection);
+            status = service(runtime, identifier, arguments[2]);
+        else if (status == KVLANG_BACKEDGE)
+            status = observe(&head, arguments, threshold, &backedge);
+    }
+    while (head) {
+        LoopCount *loop = head;
+        head = loop->next;
+        if (statistics)
+            fprintf(stderr, "/lib/%s/.text/[%u,0] ctime=%" PRId64 " backedges=%" PRIu64 "\n",
+                    loop->function, loop->row, loop->ctime, loop->count);
+        free(loop);
     }
     return status == KVLANG_DONE ? 0 : status;
 }
 
+static uint64_t positive_integer(const char *value) {
+    char *end;
+    errno = 0;
+    uint64_t number = strtoull(value, &end, 10);
+    return errno || *end || *value < '1' || *value > '9' ? 0 : number;
+}
+
 int main(int count, char **arguments) {
-    if (count != 4 || (strcmp(arguments[1], "run") && strcmp(arguments[1], "resume"))) {
-        fprintf(stderr, "usage: kvlang run <connection> /lib/function | kvlang resume <connection> <vid>\n");
+    uint64_t threshold = 0;
+    bool statistics = false;
+    for (int i = 4; i < count; ++i) {
+        if (!strcmp(arguments[i], "--statistics") && !statistics) {
+            statistics = true;
+            continue;
+        }
+        if (!strncmp(arguments[i], "--hot=", 6) && !threshold) {
+            threshold = positive_integer(arguments[i] + 6);
+            if (threshold)
+                continue;
+        }
+        fprintf(stderr, "invalid option: %s\n", arguments[i]);
+        return 2;
+    }
+    if (count < 4 || (strcmp(arguments[1], "run") && strcmp(arguments[1], "resume"))) {
+        fprintf(stderr, "usage: kvlang run <connection> /lib/function | kvlang resume <connection> <vid> [--hot=<count>] [--statistics]\n");
         return 2;
     }
     KVLangRuntime runtime = {.kvspace = kvspaceConnect(arguments[2])};
@@ -278,14 +365,12 @@ int main(int count, char **arguments) {
     if (!strcmp(arguments[1], "run")) {
         status = strncmp(entry, "/lib/", 5) ? -EINVAL : createvthread(&runtime, entry + 5, NULL, 0, 0, &identifier);
     } else {
-        char *end;
-        errno = 0;
-        identifier = strtoull(entry, &end, 10);
-        status = errno || *end || *entry < '1' || *entry > '9' ? -EINVAL : 0;
+        identifier = positive_integer(entry);
+        status = identifier ? 0 : -EINVAL;
     }
     if (!status) {
         fprintf(stderr, "vid=%" PRIu64 "\n", identifier);
-        status = run(&runtime, identifier, arguments[2]);
+        status = run(&runtime, identifier, arguments, threshold, statistics);
     }
     if (status)
         fprintf(stderr, "kvlang %s %s: %s\n", arguments[1], entry, strerror(-status));

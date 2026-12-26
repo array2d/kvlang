@@ -370,7 +370,7 @@ void lowerRegion(const Library &library, Kernel &region) {
     lower(library, region, region.functions.front(), active);
 }
 
-vector<Kernel> compile(const Library &library, const string &path, Diagnostics &diagnostics) {
+vector<Kernel> compile(const Library &library, const string &path, Diagnostics &diagnostics, uint32_t requestedHeader) {
     require(path.starts_with("/lib/"), "expected /lib/foo");
     string name = path.substr(5);
     auto start = name.rfind('/') + 1;
@@ -383,6 +383,7 @@ vector<Kernel> compile(const Library &library, const string &path, Diagnostics &
             std::ranges::all_of(leaf, [](unsigned char c) { return c >= 128 || std::isalnum(c) || c == '_'; }),
         "expected a rwfunc or rwkernel name");
     if (direct) {
+        require(!requestedHeader, "loop entry requires a rwfunc");
         Kernel kernel;
         kernel.name = name;
         kernel.implementations.push_back(readImplementation(library, kernel, name));
@@ -394,6 +395,17 @@ vector<Kernel> compile(const Library &library, const string &path, Diagnostics &
     require(!primitive(symbol) && !library.find("/lib/" + symbol + ".src"),
             symbol + " already belongs to a rwkernel");
     auto root = library.function(name);
+    if (requestedHeader) {
+        vector<Finding> missed;
+        auto regions = extractRegions(library, root, symbol, missed, requestedHeader);
+        if (regions.empty()) {
+            Unsupported failure("no compilable loop at this entry", instructionKey(name, requestedHeader));
+            failure.notes = std::move(missed);
+            throw failure;
+        }
+        library.verifyPositions(root);
+        return regions;
+    }
     for (auto &[row, step] : root.rows) {
         if (!step.function && (step.target == "_div" || step.target == "_mod") && step.reads.size() == 2) {
             auto &divisor = step.reads[1];
@@ -411,7 +423,7 @@ vector<Kernel> compile(const Library &library, const string &path, Diagnostics &
     } catch (Unsupported &failure) {
         vector<Finding> missed;
         auto &checked = kernel.functions.front();
-        auto regions = extractRegions(library, checked.retained.empty() ? root : checked, symbol, missed);
+        auto regions = extractRegions(library, checked.retained.empty() ? root : checked, symbol, missed, 0);
         if (regions.empty()) {
             failure.notes.insert(failure.notes.end(), missed.begin(), missed.end());
             throw;
