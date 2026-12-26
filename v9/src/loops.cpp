@@ -157,9 +157,12 @@ class Flow {
         auto increment = [&](const string &name) -> Block * {
             if (updates[name].size() != 1) return nullptr;
             auto block = updates[name].front();
-            auto &step = instruction(block);
+            auto &assignment = instruction(block);
+            auto previous = block->getSinglePredecessor();
+            if (assignment.target != "_copy" || !previous || !loop.contains(previous)) return nullptr;
+            auto &step = instruction(previous);
             return step.target == "_add" && step.reads.size() == 2 && step.reads[0].name == name &&
-                           constantOne(step.reads[1])
+                           constantOne(step.reads[1]) && step.writes[0].name == assignment.reads[0].name
                        ? block
                        : nullptr;
         };

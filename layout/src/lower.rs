@@ -761,7 +761,8 @@ pub fn lower_func(fn_: &Func, structs: &StructTable) -> Result<Func, String> {
     let mut lg = LabelGen { n: 0, err: None };
     let mut targets = HashSet::new();
     collect_goto_targets(&fn_.body, &mut targets);
-    let body = terminate(lower_body(&fn_.body, &mut lg, None, &tm, &targets, true));
+    let mut body = terminate(lower_body(&fn_.body, &mut lg, None, &tm, &targets, true));
+    separate_updates(&mut body, &mut lg);
     if let Some(e) = lg.err {
         return Err(format!("{}: {e}", fn_.sig.name));
     }
@@ -772,6 +773,27 @@ pub fn lower_func(fn_: &Func, structs: &StructTable) -> Result<Func, String> {
         body,
         pkg: String::new(),
     })
+}
+
+fn separate_updates(body: &mut Vec<Stmt>, labels: &mut LabelGen) {
+    for mut statement in std::mem::take(body) {
+        match &mut statement {
+            Stmt::Scope(block) => separate_updates(&mut block.body, labels),
+            Stmt::Instruction(instruction) if instruction.writes.len() == 1
+                && instruction.expr.as_ref().is_some_and(|e| e.call_kind == ast::CallKind::Syntax)
+                && instruction.flat().1.contains(&instruction.writes[0]) => {
+                let temporary = labels.tmp();
+                let mut computation = instruction.clone();
+                computation.writes[0] = temporary.clone();
+                computation.comments.clear();
+                body.push(Stmt::Instruction(computation));
+                instruction.expr = Some(ast::leaf(&temporary));
+                instruction.operand_kind.clear();
+            }
+            _ => {}
+        }
+        body.push(statement);
+    }
 }
 
 fn return_inst() -> Stmt {
@@ -2547,129 +2569,41 @@ fn exact_kind(
 }
 
 pub fn stable_kinds(
-    fn_: &Func,
-    tm: &HashMap<String, String>,
+    function: &Func,
+    inferred: &HashMap<String, String>,
     declared: &HashMap<String, String>,
 ) -> HashMap<String, String> {
-    let mut sources: HashMap<String, Vec<Expr>> = HashMap::new();
-    let mut disq: HashSet<String> = HashSet::new();
-    collect_stability(&fn_.body, &mut sources, &mut disq);
-    let mut cands: HashMap<String, String> = HashMap::new();
-    for (v, es) in &sources {
-        if disq.contains(v) || es.is_empty() {
-            continue;
-        }
-        if let Some(t) = tm.get(v) {
-            if !t.is_empty() && !t.contains('|') && builtin::is_num_kind(t) {
-                cands.insert(v.clone(), t.clone());
-            }
+    let mut sources = HashMap::new();
+    let mut addressed = HashSet::new();
+    collect_stability(&function.body, &mut sources, &mut addressed);
+    sources.retain(|name, _| !addressed.contains(name));
+    let mut stable = HashMap::new();
+    let numeric = |kind: &String| !kind.contains('|') && builtin::is_num_kind(kind);
+    for name in sources.keys() {
+        if let Some(kind) = inferred.get(name).filter(|kind| numeric(kind)) {
+            stable.insert(name.clone(), kind.clone());
         }
     }
-    let mut stable: HashMap<String, String> = HashMap::new();
-    let mut dead: HashSet<String> = HashSet::new();
-    let mut order: Vec<&String> = cands.keys().collect();
-    order.sort_unstable();
     loop {
-        let mut changed = false;
-        for v in &order {
-            let k = &cands[*v];
-            if stable.contains_key(*v) || dead.contains(*v) {
-                continue;
-            }
-            let boot = sources
-                .get(*v)
-                .map(|es| {
-                    es.iter()
-                        .any(|e| exact_kind(e, declared, &cands).as_deref() == Some(k.as_str()))
-                })
-                .unwrap_or(false);
-            if boot {
-                stable.insert((*v).clone(), k.clone());
-                changed = true;
-            }
-        }
-        let mut bad: Vec<String> = stable
-            .iter()
-            .filter(|(v, k)| {
-                !sources
-                    .get(*v)
-                    .map(|es| {
-                        es.iter().all(|e| {
-                            exact_kind(e, declared, &stable).as_deref() == Some(k.as_str())
-                        })
-                    })
-                    .unwrap_or(false)
+        let candidates: Vec<_> = sources.iter()
+            .filter(|(name, _)| !stable.contains_key(*name))
+            .filter_map(|(name, expressions)| {
+                expressions.iter().filter_map(|e| exact_kind(e, declared, &stable))
+                    .find(numeric).map(|kind| (name.clone(), kind))
             })
-            .map(|(v, _)| v.clone())
             .collect();
-        bad.sort_unstable();
-        for v in bad {
-            stable.remove(&v);
-            dead.insert(v);
-            changed = true;
-        }
-        if !changed {
-            break;
-        }
+        if candidates.is_empty() { break; }
+        stable.extend(candidates);
     }
-    stable
-}
-
-pub fn assigned_concrete_kinds(
-    fn_: &Func,
-    declared: &HashMap<String, String>,
-) -> HashMap<String, String> {
-    let mut sources: HashMap<String, Vec<Expr>> = HashMap::new();
-    let mut disq: HashSet<String> = HashSet::new();
-    collect_stability(&fn_.body, &mut sources, &mut disq);
-    let mut order: Vec<String> = sources
-        .iter()
-        .filter(|(v, es)| !disq.contains(*v) && !es.is_empty())
-        .map(|(v, _)| v.clone())
-        .collect();
-    order.sort_unstable();
-    let mut found: HashMap<String, String> = HashMap::new();
-    let mut dead: HashSet<String> = HashSet::new();
-    for _ in 0..4 {
-        let mut changed = false;
-        for v in &order {
-            if found.contains_key(v) || dead.contains(v) {
-                continue;
-            }
-            let Some(es) = sources.get(v) else { continue };
-            let boot = es
-                .iter()
-                .filter_map(|e| exact_kind(e, declared, &found))
-                .find(|k| builtin::is_num_kind(k) && !k.contains('|'));
-            if let Some(k) = boot {
-                found.insert(v.clone(), k);
-                changed = true;
-            }
-        }
-        let mut bad: Vec<String> = found
-            .iter()
-            .filter(|(v, k)| {
-                !sources
-                    .get(*v)
-                    .map(|es| {
-                        es.iter()
-                            .all(|e| exact_kind(e, declared, &found).as_deref() == Some(k.as_str()))
-                    })
-                    .unwrap_or(false)
-            })
-            .map(|(v, _)| v.clone())
+    loop {
+        let conflicts: Vec<_> = stable.iter()
+            .filter(|(name, kind)| sources[*name].iter()
+                .any(|e| exact_kind(e, declared, &stable).as_ref() != Some(kind)))
+            .map(|(name, _)| name.clone())
             .collect();
-        bad.sort_unstable();
-        for v in bad {
-            found.remove(&v);
-            dead.insert(v);
-            changed = true;
-        }
-        if !changed {
-            break;
-        }
+        if conflicts.is_empty() { return stable; }
+        for name in conflicts { stable.remove(&name); }
     }
-    found
 }
 
 fn collect_inst_stability(

@@ -328,21 +328,48 @@ jobs:
               assert(kvlangXvalueNewInt64(runtime->kvspace, key, 0, "int64"));
               assert(completehostcall(runtime, identifier, 0) == 0);
           }
+          static void check_replay(KVLangRuntime *runtime) {
+              uint64_t identifier, offset;
+              assert(createvthread(runtime, "replay", NULL, 0, 0, &identifier) == 0);
+              assert(stepvthread(runtime, identifier) == 0);
+              assert(stepvthread(runtime, identifier) == 0);
+              char path[128];
+              snprintf(path, sizeof path, "/vthread/@uint64:%llu/‥pc", (unsigned long long)identifier);
+              assert(kvspaceResolveOffset(runtime->kvspace, path, strlen(path), NULL, KVSPACE_TEXT_STRICT, &offset) == 0);
+              uint8_t *position = kvspaceXvalueInProcessAddress(runtime->kvspace) + offset + KVSPACE_XVALUE_HEAD_LEN;
+              for (uint32_t row = 1; row <= 2; ++row) {
+                  uint32_t saved[2];
+                  memcpy(saved, position, sizeof saved);
+                  assert(saved[0] == 2 && saved[1] == row);
+                  assert(stepvthread(runtime, identifier) == 0);
+                  memcpy(position, saved, sizeof saved);
+                  assert(stepvthread(runtime, identifier) == 0);
+              }
+              assert(runvthread(runtime, identifier) == KVLANG_DONE);
+              snprintf(path, sizeof path, "/vthread/@uint64:%llu/@uint32:1/", (unsigned long long)identifier);
+              kvspace_anchor_t frame;
+              assert(kvspaceAnchorOf(runtime->kvspace, path, strlen(path), NULL, KVSPACE_TEXT_STRICT, &frame) == 0);
+              RWKernelCall call = {.space = runtime->kvspace, .anchor = &frame, .suffix = "one"};
+              check_value(&call, "int64", &(int64_t){7}, 8);
+              assert(destroyvthread(runtime, identifier) == 0);
+          }
           static void check_partial_writes(KVLangRuntime *runtime) {
+              check_replay(runtime);
               uint64_t value = 6;
               assert(interpretrwfunc(runtime, "advance_value", NULL, 0, &value, 1) == 0 && value == 7);
               assert(launchrwkernel(runtime, "_advance_value", NULL, 0, &value, 1) == 0 && value == 8);
               uint64_t batch[] = {6, 0, UINT64_MAX};
               assert(launchrwkernelbatch(runtime, "_advance_value", NULL, 0, batch, 1, 3) == 0);
               assert(batch[0] == 7 && batch[1] == 1 && batch[2] == 0);
-              uint64_t cases[][4] = {{0, 3, 101, 102}, {1, 0, 101, 12}, {1, 3, 4, 12}};
-              for (unsigned index = 0; index < 4; ++index) {
+              uint64_t cases[][4] = {{0, 3, 101, 102}, {1, 0, 101, 12}, {1, 3, 4, 12}, {1, 3, 101, 102}, {1, 3, 101, 102}};
+              for (unsigned index = 0; index < 5; ++index) {
                   uint64_t identifier;
-                  assert(createvthread(runtime, "observe", cases[index % 3], 2, 0, &identifier) == 0);
-                  if (index == 3) {
+                  assert(createvthread(runtime, "observe", cases[index], 2, 0, &identifier) == 0);
+                  if (index >= 3) {
                       for (int step = 0; step < 3; ++step) assert(stepvthread(runtime, identifier) == 0);
                       char binding[128], key[128];
-                      snprintf(binding, sizeof binding, "/vthread/@uint64:%llu/@uint32:2/[0,2]", (unsigned long long)identifier);
+                      snprintf(binding, sizeof binding, "/vthread/@uint64:%llu/@uint32:2/[0,%d]",
+                               (unsigned long long)identifier, index == 3 ? 2 : -1);
                       snprintf(key, sizeof key, "/vthread/@uint64:%llu/@uint32:1/one", (unsigned long long)identifier);
                       assert(kvlangXvalueNewPtr(runtime->kvspace, binding, (const uint8_t *)key, strlen(key), "int64"));
                       assert(runvthread(runtime, identifier) == -EINVAL);
@@ -354,9 +381,9 @@ jobs:
                   kvspace_anchor_t frame;
                   assert(kvspaceAnchorOf(runtime->kvspace, path, strlen(path), NULL, KVSPACE_TEXT_STRICT, &frame) == 0);
                   RWKernelCall call = {.space = runtime->kvspace, .anchor = &frame, .suffix = "one"};
-                  check_value(&call, "int64", &cases[index % 3][2], 8);
+                  check_value(&call, "int64", &cases[index][2], 8);
                   call.suffix = "two";
-                  check_value(&call, "int64", &cases[index % 3][3], 8);
+                  check_value(&call, "int64", &cases[index][3], 8);
                   assert(destroyvthread(runtime, identifier) == 0);
               }
           }
@@ -756,6 +783,10 @@ jobs:
           "$RUNNER_TEMP/launchrwkernel" "$source_store" relay
           bin/kvlanglayout /dev/stdin "$source_store" <<'SOURCE'
           def advance_value() -> (inplace *int64 #value) { *value + 1 -> *value }
+          def replay() -> () {
+              6 -> one:int64
+              advance_value() -> one
+          }
           def divide_pair(*int64 #first, *int64 #second) -> (*int64 #a, *int64 #b) {
               12 ÷ *first -> *a
               12 ÷ *second -> *b
@@ -1048,13 +1079,13 @@ jobs:
           assert subprocess.run(["bin/kvlang","run",store,"/lib/test"],capture_output=True).returncode
           command("bin/v9","compile",store,"/lib/_abs")
           assert run().stdout == "107\n"
-          layout("""def bump(*int64 #x) -> (*int64 #result) {
-           *x + 1 -> *result
+          layout("""def bump() -> (inplace *int64 #x) {
+           *x + 1 -> *x
           }
           def test() -> () {
            0 -> x:int64
            while (x < 30) {
-            bump(x) -> x
+            bump() -> x
            }
            _println(x)
           }""")
@@ -1067,7 +1098,7 @@ jobs:
           assert hot.stderr.count("/rwkernel/llvm/_test.region.3\n") == 1
           published = observe()
           assert published.stdout == cold.stdout and "backedges=" not in published.stderr
-          layout("def bump(*int64 #x) -> (*int64 #result) { *x + 7 -> *result }")
+          layout("def bump() -> (inplace *int64 #x) { *x + 7 -> *x }")
           stale = observe()
           assert stale.stdout == "35\n" and "backedges=5\n" in stale.stderr
           layout("""def test() -> () {

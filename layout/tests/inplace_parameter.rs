@@ -192,7 +192,7 @@ fn compile_persists_inplace_in_kvspace_and_printlib_reconstructs_it() {
         "printlib(/lib) must list the def rwkernel write slot, got={full_dump:?}"
     );
 
-    assert_eq!(record(&mut kv, "/lib/add_to"), "CONDITIONALLY_RESUMABLE:0<-caller");
+    assert_eq!(record(&mut kv, "/lib/add_to"), "ALWAYS_RESUMABLE");
 }
 
 #[test]
@@ -259,28 +259,28 @@ fn verdicts(src: &str, names: &[&str]) -> Vec<String> {
 const NATIVE_ACC: &str = "def _native_acc(int64 #d) -> (inplace int64 #acc) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_native_acc(uint64_t a) { return a; }\"# }\n";
 
 #[test]
-fn crash_resume_self_increment_anchors_at_initial_write() {
+fn crash_resume_separates_self_increment_from_writeback() {
     let src = "def inc() -> () {\n\tx:int64 = 1\n\tx = x + 1\n\t_println(x)\n}\n";
-    assert_eq!(verdicts(src, &["inc"]), ["CONDITIONALLY_RESUMABLE:1<-0"]);
+    assert_eq!(verdicts(src, &["inc"]), ["ALWAYS_RESUMABLE"]);
 }
 
 #[test]
-fn crash_resume_loop_increment_needs_entry() {
+fn crash_resume_loop_increment_uses_independent_slots() {
     let src = "def lp() -> () {\n\ti:int64 = 0\n\twhile (i < 10) {\n\t\ti = i + 1\n\t}\n}\n";
-    assert_eq!(verdicts(src, &["lp"]), ["CONDITIONALLY_RESUMABLE:4<-entry"]);
+    assert_eq!(verdicts(src, &["lp"]), ["ALWAYS_RESUMABLE"]);
 }
 
 #[test]
-fn crash_resume_window_tracks_each_inplace_parameter() {
+fn crash_resume_inplace_expressions_write_from_temporaries() {
     let src = concat!(
         "def window(*int64 #b0) -> (inplace *int64 #c, inplace *int64 #x) {\n",
         "\t*b0 + 0 -> b:int64\n\t*c + 1 -> *c\n\t*x + b -> *x\n}\n",
     );
-    assert_eq!(verdicts(src, &["window"]), ["CONDITIONALLY_RESUMABLE:1<-caller,2<-caller"]);
+    assert_eq!(verdicts(src, &["window"]), ["ALWAYS_RESUMABLE"]);
 }
 
 #[test]
-fn crash_resume_parameter_rmw_defers_to_caller() {
+fn crash_resume_distinguishes_scalar_expressions_from_inplace_calls() {
     let src = format!(
         "{NATIVE_ACC}{}{}{}{}",
         "def add_to(*int64 #d) -> (inplace *int64 #acc) {\n\t*acc + *d -> *acc\n}\n",
@@ -291,7 +291,7 @@ fn crash_resume_parameter_rmw_defers_to_caller() {
     assert_eq!(
         verdicts(&src, &["add_to", "set0", "outer", "wrap_acc"]),
         [
-            "CONDITIONALLY_RESUMABLE:0<-caller",
+            "ALWAYS_RESUMABLE",
             "CONDITIONALLY_RESUMABLE:0<-caller",
             "CONDITIONALLY_RESUMABLE:0<-caller",
             "NOT_RESUMABLE:0:unverified:_native_acc"
@@ -341,8 +341,8 @@ fn crash_resume_read_then_overwrite_and_join() {
     assert_eq!(
         verdicts(src, &["rto", "join"]),
         [
-            "CONDITIONALLY_RESUMABLE:6<-5",
-            "CONDITIONALLY_RESUMABLE:8<-entry"
+            "ALWAYS_RESUMABLE",
+            "ALWAYS_RESUMABLE"
         ]
     );
 }
@@ -362,7 +362,7 @@ fn crash_resume_anchor_regressions() {
             "NOT_RESUMABLE:3:unverified:_native_acc",
             "NOT_RESUMABLE:4:unverified:_native_acc",
             "NOT_RESUMABLE:5:unverified:_native_acc",
-            "CONDITIONALLY_RESUMABLE:7<-entry,8<-entry"
+            "CONDITIONALLY_RESUMABLE:7<-entry"
         ]
     );
 }

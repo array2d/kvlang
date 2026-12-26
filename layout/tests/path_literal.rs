@@ -171,6 +171,19 @@ fn dynamic_members_permissions_follow_the_root() {
 }
 
 #[test]
+fn expressions_compute_before_assignment_and_calls_cannot_alias() {
+    let source = "def bump() -> (inplace *int64 #x) {\n*x + 1 -> *x\n}\n";
+    let (_store, mut kv) = fresh_kv("separate_updates");
+    compile(&mut kv, source).unwrap();
+    let temporary = slot_text(&mut kv, "/lib/bump/.text/[1,1]");
+    assert_ne!(temporary.split('\0').next(), Some("*[0,1]"));
+    assert_eq!(temporary, slot_text(&mut kv, "/lib/bump/.text/[2,-1]"));
+    assert_eq!(slot_text(&mut kv, "/lib/bump/.text/[2,1]").split('\0').next(), Some("*[0,1]"));
+    let caller = "def invalid() -> () {\n1 -> x:int64\n_add(x, 1) -> x\n}\n";
+    assert!(vet(caller).unwrap_err().contains("both input and output"));
+}
+
+#[test]
 fn write_keys_are_unique_after_forwarding() {
     let pair = "def pair(*int64 #left, *int64 #right) -> (*int64 #a, *int64 #b) {\n*left -> *a\n*right -> *b\n}\n";
     let valid = "def caller(*int64 #value) -> (*int64 #x, *int64 #y) {\npair(*value, *value) -> (*x, *y)\n}\n";

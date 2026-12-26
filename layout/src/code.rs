@@ -567,9 +567,6 @@ fn analyze_func(
         &fn_, &type_map, structs, sigs, &annotated,
     ));
     let mut stable = lower::stable_kinds(&fn_, &type_map, &declared);
-    for (name, kind) in lower::assigned_concrete_kinds(&fn_, &declared) {
-        stable.entry(name).or_insert(kind);
-    }
     diags.extend(lower::specialize(
         &mut fn_, &type_map, &declared, &type_sets, &stable,
     ));
@@ -2158,7 +2155,11 @@ fn check_call_arguments(
     let (operation, reads) = instruction.flat();
     let name = instruction_name(expression, &operation);
     for (index, key) in instruction.writes.iter().enumerate() {
-        if key != "_" && instruction.writes[..index].contains(key) {
+        if key == "_" { continue; }
+        if reads.contains(key) {
+            return Err(format!("{name}: key {key} cannot be both input and output. Use one inplace output"));
+        }
+        if instruction.writes[..index].contains(key) {
             return Err(format!("{name}: duplicate write key {key} at output {}", index + 1));
         }
     }
