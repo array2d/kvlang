@@ -433,6 +433,42 @@ fn dynamic_write_forms_share_the_same_key_resolution() {
 }
 
 #[test]
+fn typed_member_arguments_preserve_coordinates_and_limits() {
+    let (_store, mut kv) = fresh_kv("member_parameters");
+    let source = r#"def read(*'int64'int64 #table, *int64 #key) -> (*int64 #result) {
+        (*table)/{*key} -> *result
+    }
+    def assign(*int64 #key, *int64 #value) -> (inplace *'int64'int64 #table) {
+        *value -> (*table)/{*key}
+    }
+    def check(*'int64'int64 #table) -> (*int64 #x) {
+        (*table)/{-9223372036854775808} -> *x
+    }
+    def test() -> () {
+        data:'int64'int64 = {}
+        15 -> data/{-17}
+        22 -> data/{-9223372036854775808}
+        read(data,-17) -> a:int64
+        assign(-17,55) -> data
+        read(data,-17) -> b:int64
+        check(data) -> c:int64
+        _println(a,b,c)
+    }"#;
+    let rendered = kvlanglayout::format(source).unwrap();
+    assert_eq!(rendered.matches("/{*key}").count(), 2, "{rendered}");
+    compile(&mut kv, &rendered).unwrap();
+    for (name, index) in [("read", -2), ("assign", -1)] {
+        let key = format!("/lib/{name}/.text/[1,-2]");
+        assert_eq!(slot_text(&mut kv, &key), format!("*[0,{index}]\0int64"));
+    }
+    assert_eq!(slot_text(&mut kv, "/lib/check/.text/[1,-1]"), "*[0,-1]/@int64:-9223372036854775808\0int64");
+    for invalid in ["{*missing}", "{*1}", "{-key}"] {
+        assert!(vet(&source.replace("{*key}",invalid)).is_err(), "{invalid}");
+    }
+    assert!(vet(&source.replace("*int64 #key", "*float64 #key")).is_err());
+}
+
+#[test]
 fn definitions_cannot_replace_packages_or_become_packages() {
     let child = "lib a/f {\ndef g() -> () {}\n}\n";
     let parent = "lib a {\ndef f() -> () {}\n}\n";

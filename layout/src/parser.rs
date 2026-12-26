@@ -1986,7 +1986,22 @@ impl Parser {
             return Some(ast::str_lit(&coordinate));
         }
         let dynamic = self.eat(Kind::LBrace);
-        let segment = self.advance();
+        let mut segment = self.advance();
+        if segment.kind == Kind::Ident {
+            let operator = symbol::lookup(&segment.value).word;
+            let next = self.peek();
+            if operator == "sub" && next.kind == Kind::Literal && next.quote == 0
+                && next.value.starts_with(|c: char| c.is_ascii_digit())
+            {
+                segment = self.advance();
+                segment.value.insert(0, '-');
+            } else if dynamic && operator == "pointer" && next.kind == Kind::Ident
+                && symbol::lookup(&next.value).word.is_empty()
+            {
+                segment = self.advance();
+                segment.value.insert(0, '*');
+            }
+        }
         if dynamic {
             self.expect(Kind::RBrace);
         }
