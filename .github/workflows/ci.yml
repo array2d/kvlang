@@ -258,6 +258,67 @@ jobs:
               return (first > second) - (first < second);
           }
           #include <kvlangxvalue/kvlangxvalue.h>
+          #include "_int64.c"
+          #include "_float64.c"
+          #include "string/_concat.c"
+          #include <math.h>
+          static KVLangSlot test_input(const char *type, const void *body, size_t length) {
+              return (KVLangSlot){{(const uint8_t *)type, strlen(type)}, {body, length}};
+          }
+          static void check_value(const RWKernelCall *call, const char *type, const void *body, size_t length) {
+              uint64_t offset;
+              assert(kvspaceResolveOffset(call->space, call->suffix, strlen(call->suffix), call->anchor, KVSPACE_TEXT_LITERAL, &offset) == 0);
+              const uint8_t *wire = kvspaceXvalueInProcessAddress(call->space) + offset;
+              const uint8_t *actual;
+              assert(kvlangXvalueAttrLangtype(wire, &actual) == strlen(type) && !memcmp(type, actual, strlen(type)));
+              assert(((const kvspaceXvalueHead *)wire)->bodylen == length);
+              assert(!memcmp(wire + KVSPACE_XVALUE_HEAD_LEN, body, length));
+          }
+          static void check_slot_types(void *space, const kvspace_anchor_t *frame) {
+              KVLangSlot inputs[2];
+              RWKernelCall call = {.space = space, .type = "", .inputs = inputs, .count = 1, .anchor = frame, .suffix = "converted"};
+              const char *types[] = {"int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64", "float32", "float64"};
+              int64_t negative = -7;
+              uint64_t positive = 200;
+              float single = -7.75f;
+              double fraction = -7.75;
+              for (unsigned index = 0; index < 10; ++index) {
+                  const void *body = index < 4 ? (void *)&negative : index < 8 ? (void *)&positive :
+                                     index == 8 ? (void *)&single : (void *)&fraction;
+                  size_t length = index < 8 ? 1u << (index % 4) : index == 8 ? 4 : 8;
+                  inputs[0] = test_input(types[index], body, length);
+                  int64_t integer = index >= 4 && index < 8 ? 200 : -7;
+                  double number = index < 8 ? (double)integer : fraction;
+                  assert(rwkernel_int64(&call) == 0);
+                  check_value(&call, "int64", &integer, sizeof integer);
+                  assert(rwkernel_float64(&call) == 0);
+                  check_value(&call, "float64", &number, sizeof number);
+              }
+              inputs[0] = test_input("int64", &(int64_t){INT64_MAX}, 8);
+              assert(rwkernel_int64(&call) == 0);
+              check_value(&call, "int64", inputs[0].body.data, 8);
+              inputs[0] = test_input("uint64", &(uint64_t){UINT64_MAX}, 8);
+              assert(rwkernel_int64(&call) == -ERANGE);
+              assert(rwkernel_float64(&call) == 0);
+              check_value(&call, "float64", &(double){0x1p64}, 8);
+              double invalid[] = {0x1p63, -0x1.0000000000001p63, NAN, INFINITY};
+              for (unsigned index = 0; index < sizeof invalid / sizeof *invalid; ++index) {
+                  inputs[0] = test_input("float64", &invalid[index], 8);
+                  assert(rwkernel_int64(&call) == -ERANGE);
+              }
+              inputs[0] = test_input("bool", &(uint8_t){1}, 1);
+              assert(rwkernel_int64(&call) == -EINVAL && rwkernel_float64(&call) == -EINVAL);
+              call.count = 2;
+              inputs[0] = test_input("[1]char/ascii", "a", 1);
+              inputs[1] = test_input("[]char/utf8", "b", 1);
+              assert(rwkernel_string_concat(&call) == -EINVAL);
+              inputs[1] = test_input("[]char/ascii", "b", 1);
+              call.type = "[]char/utf8";
+              assert(rwkernel_string_concat(&call) == -EINVAL);
+              call.type = "[]char/ascii";
+              assert(rwkernel_string_concat(&call) == 0);
+              check_value(&call, "[]char/ascii", "ab", 2);
+          }
           static void complete_clock(KVLangRuntime *runtime, uint64_t identifier) {
               KVLangSlot output;
               char key[4096];
@@ -395,6 +456,7 @@ jobs:
               kvspace_anchor_t frame;
               snprintf(path, sizeof path, "/vthread/@uint64:%s/@uint32:2/", argv[2]);
               assert(kvspaceAnchorOf(runtime.kvspace, path, strlen(path), NULL, KVSPACE_TEXT_STRICT, &frame) == 0);
+              check_slot_types(runtime.kvspace, &frame);
               assert(kvspaceResolveOffset(runtime.kvspace, "value", 5, &frame, KVSPACE_TEXT_LITERAL, &offset) == -ENOENT);
               assert(kvspaceResolveOffset(runtime.kvspace, "result", 6, &frame, KVSPACE_TEXT_LITERAL, &offset) == -ENOENT);
               assert(stepvthread(&runtime, identifier) == 0);
@@ -698,6 +760,28 @@ jobs:
           identifier=$("$RUNNER_TEMP/launchrwkernel" "$store")
           "$RUNNER_TEMP/launchrwkernel" "$store" "$identifier"
           bin/kvlanglayout /dev/stdin "$store" <<'SOURCE'
+          rwfunc append([]char/utf8 #left, []char/utf8 #right) -> (*[]char/utf8 #out) {
+              string/_concat(left, right) -> *out
+          }
+          rwfunc check_strings() -> () {
+              "a" -> first:[]char/ascii
+              "bc" -> second:[]char/ascii
+              first + second -> joined:[]char/ascii
+              string/_concat(joined, first) -> longer:[]char/ascii
+              "北" -> city:[]char/utf8
+              "京" -> tail:[]char/utf8
+              string/_concat(city, tail) -> location:[]char/utf8
+              append(location, "🌱") -> place:[]char/utf8
+              "广" + "州" -> wide:[]char/utf32
+              _println(longer, place, wide)
+          }
+          rwfunc check_numbers() -> () {
+              _int64(-42) -> first:int64
+              _int64(-9.75) -> second:int64
+              _float64(17) -> third:float64
+              _float64(3.25) -> fourth:float64
+              _println(first, second, third, fourth)
+          }
           rwfunc check_slots() -> () {
               values:[2,3]int64 = []
               11 -> values[0,2]
@@ -761,6 +845,8 @@ jobs:
               _add(1, 2.5) -> result:float64
           }
           SOURCE
+          test "$(bin/kvlang run "$store" /lib/check_numbers)" = '-42 -9 17.0 3.25'
+          test "$(bin/kvlang run "$store" /lib/check_strings)" = 'abca 北京🌱 广州'
           test "$(bin/kvlang run "$store" /lib/check_slots)" = '11 22 false true 北京🌱 3'
           if bin/kvlang run "$store" /lib/invalid_write; then exit 1; fi
           bin/v9 compile "$store" /lib/invalid_write | grep -F '_invalid_write.region.'

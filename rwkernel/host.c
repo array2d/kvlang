@@ -39,7 +39,7 @@ static int decode_text(HostOperand *operand) {
     operand->text = malloc(capacity);
     if (!operand->text)
         return -ENOMEM;
-    if (vector_of(value.type, "uint8") || vector_of(value.type, "char/utf8")) {
+    if (vector_of(value.type, "uint8") || vector_of(value.type, "char/utf8") || vector_of(value.type, "char/ascii")) {
         memcpy(operand->text, value.body.data, value.body.length);
         operand->length = value.body.length;
     } else {

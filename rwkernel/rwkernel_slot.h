@@ -1,6 +1,7 @@
 #pragma once
 
 #include "kvlang_runtime.h"
+#include "rwkernel_argument.h"
 #include <errno.h>
 #include <inttypes.h>
 #include <stdbool.h>
@@ -9,6 +10,7 @@
 #include <string.h>
 #include <kvspace/kvspace.h>
 #include <kvlangxvalue/kvlangxvalue.h>
+#include <kvlangxvalue/langtype.h>
 
 typedef struct {
     void *space;
@@ -38,10 +40,82 @@ static inline bool slot_integer(KVLangSlot slot, int64_t *number) {
     return true;
 }
 
+static inline int slot_convert_number(const RWKernelCall *call, bool to_integer) {
+    if (call->count != 1)
+        return -EINVAL;
+    KVLangSlot input = call->inputs[0];
+    kvlangXvalueLangtype type;
+    kvlangXvalueLangtypeParse(kvlangXvalueStringViewMake((const char *)input.type.data, input.type.length), &type);
+    if (type.form != KVLANG_XVALUE_FORM_SCALAR || type.scalar_width != input.body.length)
+        return -EINVAL;
+    int64_t integer;
+    double number;
+    switch (type.scalar) {
+    case KVLANG_XVALUE_SCALAR_SIGNED_INTEGER:
+    case KVLANG_XVALUE_SCALAR_UNSIGNED_INTEGER: {
+        uint64_t bits = 0;
+        memcpy(&bits, input.body.data, type.scalar_width);
+        if (type.scalar == KVLANG_XVALUE_SCALAR_SIGNED_INTEGER) {
+            unsigned shift = 64 - 8 * type.scalar_width;
+            integer = (int64_t)(bits << shift) >> shift;
+            number = (double)integer;
+        } else {
+            if (to_integer && bits > INT64_MAX)
+                return -ERANGE;
+            integer = (int64_t)bits;
+            number = (double)bits;
+        }
+        break;
+    }
+    case KVLANG_XVALUE_SCALAR_FLOAT:
+        if (type.scalar_width == sizeof(float)) {
+            float single;
+            memcpy(&single, input.body.data, sizeof single);
+            number = single;
+        } else {
+            memcpy(&number, input.body.data, sizeof number);
+        }
+        if (to_integer) {
+            if (!(number >= -0x1p63 && number < 0x1p63))
+                return -ERANGE;
+            integer = (int64_t)number;
+        }
+        break;
+    default:
+        return -EINVAL;
+    }
+    return to_integer ? slot_put(call, "int64", &integer, sizeof integer)
+                      : slot_put(call, "float64", &number, sizeof number);
+}
+
+static inline uint8_t slot_string_encoding(KVLangSlot slot) {
+    KVLangSlice type = slot.type;
+    if (type.length < 2 || type.data[0] != '[')
+        return 0;
+    size_t index = 1;
+    while (index < type.length && type.data[index] >= '0' && type.data[index] <= '9')
+        ++index;
+    if (index == type.length || type.data[index] != ']')
+        return 0;
+    KVLangSlice element = {type.data + index + 1, type.length - index - 1};
+    if (slot_is(element, "char/utf8"))
+        return RWKERNEL_UTF8;
+    if (slot_is(element, "char/ascii"))
+        return RWKERNEL_ASCII;
+    return slot_is(element, "char/utf32") && !(slot.body.length % 4) ? RWKERNEL_UTF32 : 0;
+}
+
+static inline const char *string_langtype(uint8_t encoding) {
+    switch (encoding) {
+    case RWKERNEL_UTF8: return "[]char/utf8";
+    case RWKERNEL_UTF32: return "[]char/utf32";
+    case RWKERNEL_ASCII: return "[]char/ascii";
+    default: return NULL;
+    }
+}
+
 static inline bool slot_string(KVLangSlot slot) {
-    return slot.type.length >= 12 && slot.type.data[0] == '[' && !(slot.body.length % 4) &&
-           !memcmp(slot.type.data + slot.type.length - 11, "]char/utf32", 11) &&
-           !memchr(slot.type.data, ',', slot.type.length);
+    return slot_string_encoding(slot) == RWKERNEL_UTF32;
 }
 
 static inline const char *indexed_map_pointer(KVLangSlice type) {

@@ -1,4 +1,4 @@
-// def rwkernel _println([]char/utf32|[]char/utf8|[]uint8|uint8|int64|bool|float64...) -> ()
+// def rwkernel _println([]char/utf32|[]char/utf8|[]char/ascii|[]uint8|uint8|int64|bool|float64...) -> ()
 #include "kvlang_runtime.h"
 
 static int rwkernel_println(HostCall *call) {

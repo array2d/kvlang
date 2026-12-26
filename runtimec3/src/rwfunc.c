@@ -336,8 +336,8 @@ static int resolve_operand(const Frame *frame, int column, Slot *operand, char *
 static int read_operand(const Frame *frame, int column, uint8_t *type, uint64_t *value) {
     Slot operand;
     REQUIRE_SUCCESS(resolve_operand(frame, column, &operand, NULL));
-    if (slot_string(operand)) {
-        *type = RWKERNEL_STRING;
+    *type = slot_string_encoding(operand);
+    if (*type) {
         *value = operand.body.data - kvspaceXvalueInProcessAddress(frame->space) - KVSPACE_XVALUE_HEAD_LEN;
         return 0;
     }
@@ -352,15 +352,16 @@ static int write_operand(const Frame *frame, int column, uint8_t actual, uint64_
     REQUIRE_SUCCESS(operand_key(frame, column, output, key, &expected, &binary));
     if (!*key)
         return 0;
-    if (actual == RWKERNEL_STRING) {
-        if (!slot_is(expected, "[]char/utf32"))
+    const char *string_type = string_langtype(actual);
+    if (string_type) {
+        if (expected.length && !slot_is(expected, string_type))
             return -EINVAL;
         const uint8_t *wire = kvspaceXvalueInProcessAddress(frame->space) + value;
         return kvlangXvalueNewKey(frame->space, binary.data ? (const void *)binary.data : key,
                                   binary.data ? binary.length : strlen(key), NULL,
                                   binary.data ? KVSPACE_KEY_BINARY : KVSPACE_TEXT_STRICT,
                                   wire + KVSPACE_XVALUE_HEAD_LEN, ((const kvspaceXvalueHead *)wire)->bodylen,
-                                  "[]char/utf32") ? 0 : -ENOMEM;
+                                  string_type) ? 0 : -ENOMEM;
     }
     if (expected.length && scalar_type(expected) != actual)
         return -EINVAL;

@@ -1,10 +1,6 @@
-// def rwkernel _float64(int64 #value) -> (float64 #result)
+// def rwkernel _float64(int8|int16|int32|int64|uint8|uint16|uint32|uint64|float32|float64 #value) -> (float64 #result)
 #include "rwkernel_slot.h"
 
 static int rwkernel_float64(const RWKernelCall *call) {
-    int64_t integer;
-    if (call->count != 1 || !slot_integer(call->inputs[0], &integer))
-        return -EINVAL;
-    double number = (double)integer;
-    return slot_put(call, "float64", &number, sizeof number);
+    return slot_convert_number(call, false);
 }

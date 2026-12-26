@@ -54,7 +54,7 @@ pub fn normalize_slot_name(text: &str) -> (String, bool) {
     (name.to_string(), dereferenced)
 }
 
-fn char_encoding_of(langtype: &str) -> Option<String> {
+fn char_encoding_of(langtype: &str) -> Option<&str> {
     let mut text = langtype.trim();
     while let Some(rest) = text.strip_prefix('*') {
         text = rest;
@@ -63,7 +63,13 @@ fn char_encoding_of(langtype: &str) -> Option<String> {
         let end = rest.find(']')?;
         text = &rest[end + 1..];
     }
-    text.strip_prefix("char/").map(str::to_string)
+    text.strip_prefix("char/").filter(|encoding| matches!(*encoding, "utf8" | "utf32" | "ascii"))
+}
+
+pub fn string_literal_type(expected: &str) -> Option<&str> {
+    let mut strings = expected.split('|').filter(|member| member.starts_with("[]char/"));
+    let first = strings.next()?;
+    if strings.next().is_none() { Some(first) } else { Some("[]char/utf32") }
 }
 
 fn concat_operand_type(langtype: &str) -> Option<String> {
@@ -76,22 +82,9 @@ fn concat_operand_type(langtype: &str) -> Option<String> {
 }
 
 fn concat_result_encoding(operand_types: &[String]) -> Option<String> {
-    let mut encoding: Option<String> = None;
-    for langtype in operand_types {
-        let this = char_encoding_of(langtype)?;
-        if this == "ascii" {
-            continue;
-        }
-        match &encoding {
-            None => encoding = Some(this),
-            Some(known) if *known == this => {}
-            Some(_) => return None,
-        }
-    }
-    Some(match encoding {
-        None => format!("[]{}", super::kvkind::KIND_CHAR),
-        Some(known) => format!("[]char/{known}"),
-    })
+    let encoding = char_encoding_of(operand_types.first()?)?;
+    operand_types.iter().all(|operand| char_encoding_of(operand) == Some(encoding))
+        .then(|| format!("[]char/{encoding}"))
 }
 
 fn is_string_kind(t: &str) -> bool {
@@ -151,8 +144,8 @@ fn atom_matches(a: &str, v: &str) -> bool {
     if ap != vp {
         return false;
     }
-    if ar.contains("char") || vr.contains("char") {
-        return ar.contains("char") && vr.contains("char");
+    if let Some(encoding) = char_encoding_of(ar) {
+        return char_encoding_of(vr) == Some(encoding);
     }
     if ar == "bool" || vr == "bool" {
         return ar == vr;
@@ -689,7 +682,7 @@ fn annotate_returns_inst(inst: &mut Instruction, sigs: &SigTable) {
         }
         let full = ret.pointer_type();
         let value_type = deref_value_type(&full);
-        if inst.write_types[j].is_empty() && !value_type.is_empty() {
+        if inst.write_types[j].is_empty() && !value_type.is_empty() && !value_type.contains('|') {
             inst.write_types[j] = value_type.to_string();
         }
     }
@@ -2156,8 +2149,7 @@ fn infer_op_type(
             return format!("*{member}");
         }
         "string/set" => return String::new(),
-        "string/char" | "string/slice" | "string/formatint"
-        | "string/formatuint" => return "char/utf32".to_string(),
+        "string/formatint" | "string/formatuint" => return "char/utf32".to_string(),
         "random.int63" => return "int64".to_string(),
         "random/intn" | "random.uint64" | "string/parseuint" => return "uint64".to_string(),
         "pow" | "sqrt" | "exp" | "log" | "string/parsefloat" | "math/sin" | "math/cos"
@@ -2526,8 +2518,7 @@ fn exact_kind(
             return concat_result_encoding(&operand_types);
         }
         "string/set" => return None,
-        "string/char" | "string/slice" | "string/formatint"
-        | "string/formatuint" => return Some("char/utf32".to_string()),
+        "string/formatint" | "string/formatuint" => return Some("char/utf32".to_string()),
         _ => {}
     }
     let arith = entry.arith;
@@ -3474,8 +3465,8 @@ fn check_assignable(target: &str, rhs: &str, diags: &mut Vec<Diagnostic>) {
         }
         return;
     }
-    if is_string_kind(target) {
-        if !is_string_kind(rhs) {
+    if let Some(encoding) = char_encoding_of(target) {
+        if char_encoding_of(rhs) != Some(encoding) {
             push_write_diag(diags, format!("TypeError: cannot assign {rhs} to {target}"));
         }
         return;
@@ -3603,7 +3594,7 @@ fn expr_result_type(
         return annotated.to_string();
     }
     let sym = symbol::lookup(&e.op);
-    if sym.arith {
+    if sym.arith || e.op == "string/concat" {
         let known: Vec<String> = e
             .args
             .iter()
@@ -4161,6 +4152,9 @@ fn check_one_call_shape(
         let Some(vt) = provable_arg_type(arg, &HashMap::new(), tm) else {
             continue;
         };
+        if arg.quote != 0 && string_literal_type(&declared_value_type).is_some() {
+            continue;
+        }
         if !value_matches(&declared_value_type, &vt) {
             push_write_diag(
                 diags,
@@ -4921,7 +4915,8 @@ mod union_match_tests {
         assert!(value_matches("*int64|*float64", "*int64"));
         assert!(value_matches("*int64|int64", "*int64"));
         assert!(!value_matches("*int64", "int64"));
-        assert!(value_matches("[]char/utf8|int64", "char/utf32"));
+        assert!(!value_matches("[]char/utf8|int64", "char/utf32"));
+        assert!(value_matches("[]char/utf8|int64", "[3]char/utf8"));
         assert!(value_matches("[2]int64|[3]float64", "[2]int64"));
         assert!(!value_matches("[2]int64", "[3]int64"));
         assert!(value_matches("map|int64", "map"));

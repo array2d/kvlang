@@ -52,6 +52,7 @@ pub struct AnalyzedFunc {
     is_init: bool,
     crash_resume: Option<crash_resume::Resumability>,
     slot_types: Vec<Vec<String>>,
+    string_literals: HashMap<(usize, usize), String>,
 }
 
 pub struct CheckedFile {
@@ -570,6 +571,7 @@ fn analyze_func(
     collect_insts(&fn_.body, &mut seq, &mut labels)
         .map_err(|e| format!("{}: {e}", fn_.sig.name))?;
     check_jumps(&seq, &labels).map_err(|e| format!("{}: {e}", fn_.sig.name))?;
+    let mut string_literals = HashMap::new();
     let mut slot_types: Vec<Vec<String>> = Vec::with_capacity(seq.len());
     let slot_coord = parameter_coordinates(&fn_.sig);
     annotate_slot_types(
@@ -619,8 +621,11 @@ fn analyze_func(
             &declared,
             &stable,
         );
-        for inst in &seq {
-            check_kernel_arguments(inst, sigs, external, |slot| {
+        for (row, inst) in seq.iter().enumerate() {
+            let mut bind_string = |column, kind: &str| {
+                string_literals.insert((row, column), kind.to_owned());
+            };
+            check_call_arguments(inst, sigs, external, &mut bind_string, |slot| {
                 let (name, _) = lower::normalize_slot_name(slot);
                 if let Some(ty) = param_langtype.get(&name) {
                     return ty.clone();
@@ -677,6 +682,7 @@ fn analyze_func(
         seq,
         labels,
         slot_types,
+        string_literals,
         crash_resume: None,
     })
 }
@@ -1302,6 +1308,7 @@ fn visit_instructions(
     for (i, inst) in seq.iter().enumerate() {
         visit_instruction(
             |column, cell| emit(i as u32 + 1, column, cell),
+            |column| a.string_literals.get(&(i, column)).map(String::as_str),
             inst,
             labels,
             declared,
@@ -2102,35 +2109,43 @@ fn param_slot<'a>(params: &'a HashMap<String, String>, text: &'a str) -> &'a str
     text
 }
 
-fn check_kernel_arguments(
+fn check_call_arguments(
     instruction: &Instruction,
     signatures: &lower::SigTable,
     external: &mut Externals,
+    mut bind_string: impl FnMut(usize, &str),
     slot_type: impl Fn(&str) -> String,
 ) -> Result<(), String> {
     let Some(expression) = instruction.expr.as_ref() else { return Ok(()) };
-    if expression.call_kind == ast::CallKind::Rwfunc {
-        return Ok(());
-    }
+    let function = expression.call_kind == ast::CallKind::Rwfunc;
     let (operation, reads) = instruction.flat();
     let name = instruction_name(expression, &operation);
     let signature = match signatures.get(&name) {
         Some(signature) => signature,
         None => match external.get(&name) {
-            Some(StoreCallee::DefRwkernel(signature)) => signature,
-            _ => return Ok(()),
+            Some(StoreCallee::DefRwkernel(signature) | StoreCallee::Rwfunc(signature)) => signature,
+            None => return Ok(()),
         },
     };
     let count = signature.params.len();
     let fixed = count - usize::from(signature.dynamic());
-    if reads.len() < fixed || (!signature.dynamic() && reads.len() != count) {
+    if !function && (reads.len() < fixed || (!signature.dynamic() && reads.len() != count)) {
         return Err(format!("TypeError: {name} expects {fixed} fixed inputs, got {}", reads.len()));
     }
-    for (index, read) in reads.iter().enumerate() {
-        let parameter = &signature.params[index.min(fixed)];
+    let parameters = signature.params.iter().take(fixed).chain(signature.params[fixed..].iter().cycle());
+    for (index, (read, parameter)) in reads.iter().zip(parameters).enumerate() {
         let raw = parameter.declared_type();
         let expected = lower::deref_value_type(&raw);
-        let literal = lower::literal_slot_type(read);
+        let mut literal = lower::literal_slot_type(read);
+        if read.starts_with('"') {
+            if let Some(kind) = lower::string_literal_type(expected) {
+                bind_string(index, kind);
+                literal = kind.to_owned();
+            }
+        }
+        if function {
+            continue;
+        }
         let actual = if let Some((kind, _)) = adapted_literal_slot(read, &instruction.operand_kind)? {
             kind
         } else if literal.is_empty() {
@@ -2143,6 +2158,9 @@ fn check_kernel_arguments(
             let label = if parameter.name.is_empty() { (index + 1).to_string() } else { parameter.name.clone() };
             return Err(format!("{name}: TypeError: cannot pass {actual} to {expected} (parameter {label})"));
         }
+    }
+    if function {
+        return Ok(());
     }
     for (index, (write, parameter)) in instruction.writes.iter().zip(&signature.returns).enumerate() {
         let raw = parameter.declared_type();
@@ -2165,8 +2183,9 @@ fn instruction_name(expression: &Expr, operation: &str) -> String {
     }
 }
 
-fn visit_instruction(
+fn visit_instruction<'a>(
     mut emit: impl FnMut(i32, Cell) -> Result<(), String>,
+    string_literal: impl Fn(usize) -> Option<&'a str>,
     s: &Instruction,
     labels: &HashMap<String, i32>,
     declared: &HashMap<String, String>,
@@ -2220,13 +2239,10 @@ fn visit_instruction(
         Ok(Some(format!("{base}/{suffix}")))
     };
 
-    let target_char = if s.writes.len() == 1
-        && !s.write_types.is_empty()
-        && kvkind::is_char_kind(&s.write_types[0])
-    {
-        s.write_types[0].as_str()
+    let target_type = if opcode == "_copy" && s.writes.len() == 1 {
+        output_type(0)
     } else {
-        ""
+        String::new()
     };
 
     emit(0, Cell::Call(expression.call_kind == ast::CallKind::Rwfunc, &opcode, reads.len() as i32, s.writes.len() as i32, s.pos))?;
@@ -2261,7 +2277,12 @@ fn visit_instruction(
         }
         let ty = input_type(r);
         let path = member_path(rv)?;
-        visit_slot(path.as_deref().unwrap_or(rv), &ty, target_char, |cell| emit(column, cell))?;
+        let literal_type = if opcode == "_copy" {
+            target_type.strip_prefix("[]").unwrap_or(&target_type)
+        } else {
+            string_literal(j).unwrap_or("")
+        };
+        visit_slot(path.as_deref().unwrap_or(rv), &ty, literal_type, |cell| emit(column, cell))?;
     }
     for (j, w) in s.writes.iter().enumerate() {
         let orig = w.as_str();
@@ -2337,8 +2358,16 @@ fn visit_slot(
         return emit(Cell::Slot(value, ty));
     }
     if let Some(text) = value.strip_prefix('"') {
-        let kind = if target_char.is_empty() { kvkind::KIND_CHAR } else { target_char };
-        return emit(Cell::Characters(text, kind, &format!("[{}]{kind}", text.chars().count())));
+        let element = target_char.strip_prefix("[]").unwrap_or(target_char);
+        let kind = if kvkind::is_char_kind(element) { element } else { kvkind::KIND_CHAR };
+        if kind == "char/ascii" && !text.is_ascii() {
+            return Err("ASCII 字符串字面量只能包含 ASCII 字符".to_string());
+        }
+        if target_char.starts_with("[]char/") {
+            return emit(Cell::Characters(text, kind, target_char));
+        }
+        let length = if kind == "char/utf32" { text.chars().count() } else { text.len() };
+        return emit(Cell::Characters(text, kind, &format!("[{length}]{kind}")));
     }
     if matches!(value, "true" | "false") {
         return emit(Cell::Literal("bool", &[u8::from(value == "true")]));

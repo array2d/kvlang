@@ -52,7 +52,10 @@ uint8_t argumentMask(const string &type) {
     for (;;) {
         auto end = type.find('|', start);
         auto member = type.substr(start, end - start);
-        auto tag = member == "[]char/utf32" ? int(RWKERNEL_STRING) : scalar(member);
+        auto tag = member == "[]char/utf32" ? int(RWKERNEL_UTF32)
+                 : member == "[]char/utf8"  ? int(RWKERNEL_UTF8)
+                 : member == "[]char/ascii" ? int(RWKERNEL_ASCII)
+                                            : scalar(member);
         require(tag && !(mask & tag), "invalid scalar declaration " + type);
         mask |= tag;
         if (end == string::npos) return mask;

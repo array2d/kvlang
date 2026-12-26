@@ -1,4 +1,4 @@
-use kvlanglayout::{compile, init_dirs, Kv};
+use kvlanglayout::{compile, init_dirs, kvkind, Kv};
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -157,5 +157,55 @@ fn validate_the_resolved_kernel_and_its_destination() {
     ] {
         let error = compile(&mut library, source).expect_err(source);
         assert!(error.contains("cannot write float64 to int64"), "{error}");
+    }
+}
+
+#[test]
+fn kernel_nicknames_do_not_change_parameter_keys() {
+    let (_store, mut library) = fresh_kv("names");
+    for declaration in [
+        "rwkernel _sum(int64 #left, int64 #right) -> (int64 #total)",
+        "rwkernel _sum(int64, int64 #right) -> (int64)",
+        "rwkernel _sum(int64, int64) -> (int64)",
+    ] {
+        compile(&mut library, declaration).unwrap();
+        for key in ["[0,-1]", "[0,-2]", "[0,1]"] {
+            let path = format!("/lib/_sum/{key}");
+            assert_eq!(library.langtype_of(&path), "def langtype");
+            assert_eq!(kvkind::body(&library.get_one(&path)), b"int64");
+        }
+        for nickname in ["left", "right", "total"] {
+            assert!(library.get_one(&format!("/lib/_sum/{nickname}")).is_empty());
+        }
+    }
+}
+
+#[test]
+fn kernel_union_result_uses_the_declared_write_slot() {
+    let (_store, mut library) = fresh_kv("result");
+    compile(&mut library, "rwkernel _add(int64|float64, int64|float64) -> (int64|float64)\n").unwrap();
+    let source = "rwfunc sum(int64 #a, int64 #b) -> (*int64 #result) { _add(a, b) -> *result }";
+    compile(&mut library, source).unwrap();
+    let result = library.get_one("/lib/sum/.text/[1,1]");
+    assert_eq!(&kvkind::body(&result)[5..], b"*[0,1]\0int64");
+    assert_eq!(kvkind::body(&library.get_one("/lib/sum/.src")), source.as_bytes());
+}
+
+#[test]
+fn concatenation_requires_one_encoding() {
+    let (_store, mut library) = fresh_kv("encoding");
+    for left in ["ascii", "utf8", "utf32"] {
+        for right in ["ascii", "utf8", "utf32"] {
+            for expression in ["a + b", "string/_concat(a, b)"] {
+                let source = format!("rwfunc join([]char/{left} #a, []char/{right} #b) -> () {{ {expression} -> text:[]char/{left} }}\n");
+                assert_eq!(compile(&mut library, &source).is_ok(), left == right, "{source}");
+            }
+        }
+    }
+    for source in [
+        "rwfunc f() -> () { \"中\" -> text:[]char/ascii }",
+        "rwfunc f() -> () { \"a\" + \"b\" -> text:[]char/utf8 }",
+    ] {
+        assert!(compile(&mut library, source).is_err(), "{source}");
     }
 }

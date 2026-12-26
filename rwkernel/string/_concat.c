@@ -1,8 +1,11 @@
-// def rwkernel string/_concat([]char/utf32 #left, []char/utf32 #right) -> ([]char/utf32 #result)
+// def rwkernel string/_concat([]char/utf8|[]char/utf32|[]char/ascii #left, []char/utf8|[]char/utf32|[]char/ascii #right) -> ([]char/utf8|[]char/utf32|[]char/ascii #result)
 #include "../rwkernel_slot.h"
 
 static int rwkernel_string_concat(const RWKernelCall *call) {
-    if (call->count != 2 || !slot_string(call->inputs[0]) || !slot_string(call->inputs[1]))
+    if (call->count != 2)
+        return -EINVAL;
+    uint8_t encoding = slot_string_encoding(call->inputs[0]);
+    if (!encoding || encoding != slot_string_encoding(call->inputs[1]))
         return -EINVAL;
     KVLangSlice left = call->inputs[0].body, right = call->inputs[1].body;
     if (left.length > UINT32_MAX || right.length > UINT32_MAX - left.length)
@@ -13,7 +16,7 @@ static int rwkernel_string_concat(const RWKernelCall *call) {
         return -ENOMEM;
     memcpy(joined, left.data, left.length);
     memcpy(joined + left.length, right.data, right.length);
-    int status = slot_put(call, "[]char/utf32", joined, length);
+    int status = slot_put(call, string_langtype(encoding), joined, length);
     free(joined);
     return status;
 }
