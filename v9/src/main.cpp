@@ -163,6 +163,8 @@ static void compileTarget(const Library &library, const string &path, const stri
         if (kernel.exit)
             for (auto &name : entry.inplace)
                 std::cout << "inplace " << name << "\n";
+        if (!entry.recovery.empty())
+            std::cout << "recovery locals=" << entry.recovery.size() << "\n";
         size_t operations = 0;
         for (auto &function : kernel.functions) {
             operations += function.rows.size() - (kernel.exit && &function == &kernel.functions.front());
@@ -177,7 +179,7 @@ static void compileTarget(const Library &library, const string &path, const stri
                           << ",0]: self tail call, reuse frame\n";
         }
         std::cout << path << " -> " << kernel.name << " (reads=" << entry.inputs.size()
-                  << ", writes=" << entry.outputs.size() << ", operations=" << operations << ")\n";
+                  << ", writes=" << entry.outputCount() << ", operations=" << operations << ")\n";
     }
     ++diagnostics.outcomes[kernels.front().standalone() ? "compute" : kernels.front().exit ? "partial" : "whole"];
 }

@@ -301,7 +301,7 @@ jobs:
           }
           static void check_value(const RWKernelCall *call, const char *type, const void *body, size_t length) {
               uint64_t offset;
-              assert(kvspaceResolveOffset(call->space, call->suffix, strlen(call->suffix), call->anchor, KVSPACE_TEXT_LITERAL, &offset) == 0);
+              assert(kvspaceResolveOffset(call->space, call->suffix, strlen(call->suffix), call->anchor, KVSPACE_TEXT_STRICT, &offset) == 0);
               const uint8_t *wire = kvspaceXvalueInProcessAddress(call->space) + offset;
               const uint8_t *actual;
               assert(kvlangXvalueAttrLangtype(wire, &actual) == strlen(type) && !memcmp(type, actual, strlen(type)));
@@ -425,6 +425,7 @@ jobs:
                   {"observe_failure", {2}, 1, 0, -EDOM, 101, 102, "/lib/fails/.text/[5,0]"},
                   {"late_failure", {0}, 0, 0, -EDOM, 4096, 12, "/lib/late_failure/.text/[9,0]"},
                   {"deep_failure", {0}, 0, 0, -EDOM, 150, 20, "/lib/recursive_division/.text/[4,0]"},
+                  {"late_member", {0}, 0, 0, -ENOENT, 37, 39, "/lib/late_member/.text/[22,0]"},
               };
               for (unsigned index = 0; index < sizeof cases / sizeof *cases; ++index) {
                   const struct WriteCase *item = &cases[index];
@@ -452,6 +453,14 @@ jobs:
                   check_value(&call, "int64", &item->one, 8);
                   call.suffix = "two";
                   check_value(&call, "int64", &item->two, 8);
+                  if (!strcmp(item->function, "late_member")) {
+                      call.suffix = "table/@int64:0";
+                      check_value(&call, "int64", &(int64_t){38}, 8);
+                      call.suffix = "previous";
+                      check_value(&call, "int64", &(int64_t){37}, 8);
+                      call.suffix = "next";
+                      check_value(&call, "int64", &(int64_t){38}, 8);
+                  }
                   assert(destroyvthread(runtime, identifier) == 0);
               }
           }
@@ -560,7 +569,8 @@ jobs:
               uint16_t length;
               assert(kvspaceXvalueGetAttr(code, kvspaceXvalueHeadTotalLen((const kvspaceXvalueHead *)code),
                                          7, &bindings, &length) == 0);
-              size_t cursor = 4;
+              assert(length >= 6 && !bindings[4] && !bindings[5]);
+              size_t cursor = 6;
               for (unsigned i = 0; i < 5; ++i) {
                   uint16_t path_size, type_size;
                   assert(cursor + 4 <= length);
@@ -1002,6 +1012,22 @@ jobs:
               20 -> two:int64
               recursive_division(9) -> one
           }
+          def late_member() -> () {
+              table:'int64'int64 = {}
+              0 -> zero:int64
+              0 -> table/{zero}
+              0 -> one:int64
+              10 -> two:int64
+              while (one < 40) {
+                  table/{zero} -> previous:int64
+                  previous + 1 -> next:int64
+                  next -> table/{zero}
+                  one + 2 -> two
+                  if (one == 37) { table/{one} -> missed:int64 }
+                  one + 1 -> one
+              }
+              _println(two)
+          }
           def late_failure() -> () {
               0 -> one:int64
               0 -> two:int64
@@ -1021,7 +1047,7 @@ jobs:
           bin/v9 compile "$source_store" /lib/optional_value
           "$RUNNER_TEMP/launchrwkernel" "$source_store" partial
           bin/v9 check "$source_store" /lib/fails 2>&1 | grep -F 'forwarding temporary outputs'
-          for name in divide_pair reorder fails late_failure recursive_division; do
+          for name in divide_pair reorder fails late_failure recursive_division late_member; do
             bin/v9 compile "$source_store" "/lib/$name"
             "$RUNNER_TEMP/launchrwkernel" "$source_store" partial
           done
@@ -1132,8 +1158,13 @@ jobs:
           sed 's/__SCALE__/64/g' "$cases"/binary_search/binary_search.kv | bin/kvlanglayout /dev/stdin "$loops"
           bin/v9 compile "$loops" /lib/bsearch | grep -Fx '/rwkernel/llvm/_bsearch'
           bin/kvlang run "$loops" /lib/test | grep -Fx 'bsearch: found = 64 sum = 2016'
-          bin/v9 compile "$loops" /lib/test | grep -E '^/rwkernel/llvm/_test\.region\.[0-9]+$'
-          bin/kvlang run "$loops" /lib/test | grep -Fx 'bsearch: found = 64 sum = 2016'
+          check_map_loops() {
+            test "$(bin/v9 compile "$loops" /lib/test | grep -c '^/rwkernel/llvm/_test\.region\.')" = 2
+            output=$(bin/kvlang run "$loops" /lib/test --statistics 2>&1)
+            grep -Fx "$1" <<<"$output"
+            if grep -F 'backedges=' <<<"$output"; then exit 1; fi
+          }
+          check_map_loops 'bsearch: found = 64 sum = 2016'
           sed -e 's/__SCALE__/64/g' -e 's|i -> arr/{i}|if (i != 31) { i -> arr/{i} }|' "$cases"/binary_search/binary_search.kv | bin/kvlanglayout /dev/stdin "$loops"
           bin/v9 compile "$loops" /lib/bsearch
           bin/v9 compile "$loops" /lib/test
@@ -1141,8 +1172,9 @@ jobs:
           grep -F '/lib/bsearch/.text/[10,0]: error:' <<<"$missing"
           sed -e 's/__SCALE__/64/g' -e 's|i -> h/{key}|if (i % 2 == 0) { i -> h/{key} }|' "$cases"/hash_table/hash_table.kv | bin/kvlanglayout /dev/stdin "$loops"
           bin/kvlang run "$loops" /lib/test | grep -Fx 'hash: hits = 32 sum = 992'
-          bin/v9 compile "$loops" /lib/test | grep -E '^/rwkernel/llvm/_test\.region\.[0-9]+$'
-          bin/kvlang run "$loops" /lib/test | grep -Fx 'hash: hits = 32 sum = 992'
+          check_map_loops 'hash: hits = 32 sum = 992'
+          sed 's/__SCALE__/6/g' "$cases"/binary_trees/binary_trees.kv | bin/kvlanglayout /dev/stdin "$loops"
+          check_map_loops 'bintree: nodes = 127'
           for scale in 32 64 128; do
             sed "s/__SCALE__/$scale/g" "$cases"/quicksort/quicksort.kv | bin/kvlanglayout /dev/stdin "$loops"
             expected=$(bin/kvlang run "$loops" /lib/test | grep -F 'qsort:')

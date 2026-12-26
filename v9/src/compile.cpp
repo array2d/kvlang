@@ -210,36 +210,50 @@ static Function foldMemberReads(Function function) {
     }
     for (auto &[row, step] : function.rows) {
         if (step.target != "kvlang/_resolvekey" || step.reads.size() != 2 || step.writes.size() != 1 ||
-            step.successors.size() != 1 || !rwkernel_map_input(loopInput(step.reads[0].type))) continue;
+            step.successors.size() != 1 || !rwkernel_map_binding(loopInput(step.reads[0].type))) continue;
         auto &pointer = step.writes.front();
         auto next = step.successors.front();
         auto &consumer = function.rows.at(next);
         auto indirect = "*" + pointer.name;
         if (pointer.type != "*int64" || !pointer.name.starts_with('_') || uses[pointer.name] != 1 ||
-            uses[indirect] != 1 || predecessors[next] != 1 || consumer.reads.empty() ||
-            consumer.reads[0].name != indirect) continue;
+            uses[indirect] != 1 || predecessors[next] != 1 || consumer.reads.empty()) continue;
+        if (consumer.target == "_copy" && consumer.reads.size() == 1 && consumer.writes.size() == 1 &&
+            consumer.writes.front().name == indirect && consumer.successors.size() == 1) {
+            step.implementation = integerMemberStore;
+            step.writes = {step.reads[0]};
+            step.reads = {step.reads[1], consumer.reads.front()};
+            step.successors = consumer.successors;
+            function.rows.erase(next);
+            continue;
+        }
+        if (consumer.reads[0].name != indirect) continue;
         bool presence = (consumer.target == "_eq" || consumer.target == "_neq") &&
                         consumer.reads.size() == 2 && consumer.reads[1] == Operand{"", "*int64"};
         if (!presence && (consumer.target != "_copy" || consumer.reads.size() != 1)) continue;
         step.implementation = integerMemberLookup;
         pointer.type = presence ? "bool" : "int64";
-        consumer.reads = {pointer};
-        consumer.target = consumer.target == "_eq" ? "_not" : "_copy";
+        consumer.reads[0] = pointer;
+        if (presence) consumer.reads[1] = {"", "bool"};
     }
     return function;
 }
 
-static void readMember(const Library &library, Kernel &kernel, Instruction &step) {
-    require(step.implementation == integerMemberLookup,
+static void mapMember(const Library &library, Kernel &kernel, Instruction &step) {
+    bool write = step.implementation == integerMemberStore;
+    require(write || step.implementation == integerMemberLookup,
             "map path escapes an immediate integer read or presence check. Retain the original key binding");
     string base = "/lib/" + step.target;
     require(library.implementationTarget(step.target) == "slot" &&
                 library.text(base, "def rwkernel") == string("\2\0\1\0\0", 5) &&
-                accepts(library.parameter(base + "/.param/[0,-1]"), step.reads[0].type) &&
+                accepts(library.parameter(base + "/.param/[0,-1]"), write ? step.writes[0].type : step.reads[0].type) &&
                 accepts(library.parameter(base + "/.param/[0,-2]"), "int64") &&
                 accepts(library.parameter(base + "/.param/[0,1]"), "int64"),
-            "integer map read does not match registered slot signature");
+            "integer map access does not match registered slot signature");
     library.bindBuiltin(kernel, step.target);
+    if (write) {
+        library.bindBuiltin(kernel, "_copy");
+        typed(step.reads[0], "int64", -1);
+    }
     typed(step.reads[1], "int64", -2);
 }
 
@@ -320,7 +334,7 @@ static void validateFlow(const Kernel &kernel, Function &function) {
         for (size_t index = 0; index < uses.size(); ++index) {
             auto &name = uses[index].name;
             if (name.empty() || defined.contains(name) || name == "_" || step.target == "_isnullptr") continue;
-            if (step.target == "_return" && function.optional.contains(name)) continue;
+            if (step.target == "_return" && (function.optional.contains(name) || function.recovery.contains(name))) continue;
             if (step.target == "_return" && name.starts_with("*[0,")) {
                 auto origin = "/lib/" + function.name + "/.param/" + name.substr(1);
                 Failure missing("required output is not written on every normal return path", "missing-write", origin);
@@ -328,7 +342,7 @@ static void validateFlow(const Kernel &kernel, Function &function) {
                 throw missing;
             }
             auto key = instructionKey(function.name, row, step.target == "_return" ? 0 : -int(index + 1));
-            if (rwkernel_map_input(loopInput(uses[index].type)))
+            if (rwkernel_map_binding(loopInput(uses[index].type)))
                 throw Unsupported("map read may alias an earlier write to a bound output", key);
             if (name.contains('/') || name.starts_with('*'))
                 throw Unsupported("path " + name + " needs runtime lookup", key);
@@ -349,7 +363,7 @@ static void validateFlow(const Kernel &kernel, Function &function) {
             defined.insert(write.name);
             if (write.name.starts_with("*[0,"))
                 for (auto &input : function.inputs)
-                    if (rwkernel_map_input(loopInput(input.type))) defined.erase(input.name);
+                    if (rwkernel_map_binding(loopInput(input.type))) defined.erase(input.name);
         }
         for (auto next : step.successors) pending.emplace_back(next, defined);
     }
@@ -454,7 +468,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
     bool region = kernel.exit && &function == &kernel.functions.front();
     std::map<string, string> types;
     for (auto &input : function.inputs) {
-        if (rwkernel_map_input(loopInput(input.type))) {
+        if (rwkernel_map_binding(loopInput(input.type))) {
             require(!function.optional.contains(input.name), "optional map requires runtime binding");
             require(std::ranges::none_of(function.rows, [&](const auto &row) {
                 return row.second.function && row.second.target == function.name;
@@ -467,7 +481,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
             throw Unsupported("whole-function fusion cannot return " + output.type +
                                   ". Checking loop regions",
                               "/lib/" + function.name + "/.param/" + output.name.substr(1));
-        if (output.name == function.range.array)
+        if (output.name == function.range.array || (region && rwkernel_map_binding(loopInput(output.type))))
             types[output.name] = output.type;
         else {
             typed(output, output.type);
@@ -490,7 +504,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
                     continue;
                 }
                 if (input.name == "_" && step.function) continue;
-                if (rwkernel_map_input(loopInput(input.type)) && (step.function || (member && index == 0))) {
+                if (rwkernel_map_binding(loopInput(input.type)) && (step.function || (member && index == 0))) {
                     require(types.contains(input.name) && types.at(input.name) == input.type,
                             "map needs a matching bound input");
                     continue;
@@ -507,7 +521,10 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
                         "cannot read output parameter");
             }
             if (member) {
-                readMember(library, kernel, step);
+                if (step.implementation == integerMemberStore)
+                    require(region && function.inplace.contains(step.writes.front().name),
+                            "map updates require a local writable binding and a recovery point");
+                mapMember(library, kernel, step);
             } else if (!step.function) {
                 operation(library, kernel, step);
             } else {
@@ -525,7 +542,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
                 auto bind = [&](Operand &argument, const Operand &parameter, int column) {
                     if (argument.name == "_" && !child->optional.contains(parameter.name))
                         throw Failure("only optional parameters allow _", "missing-binding", {}, column);
-                    if (column < 0 && rwkernel_map_input(loopInput(parameter.type)) && argument.type == parameter.type)
+                    if (column < 0 && rwkernel_map_binding(loopInput(parameter.type)) && argument.type == parameter.type)
                         return;
                     typed(argument, parameter.type, column);
                 };
@@ -534,7 +551,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
                 for (size_t i = 0; i < step.writes.size(); ++i)
                     bind(step.writes[i], child->outputs[i], int(i + 1));
             }
-            if (step.target == "compactarray/_set") continue;
+            if (step.target == "compactarray/_set" || step.implementation == integerMemberStore) continue;
             for (auto &write : step.writes) {
                 require(!write.name.empty() && !write.name.starts_with("*[0,-"),
                         "invalid write " + write.name);
@@ -576,6 +593,17 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
 void lowerRegion(const Library &library, Kernel &region) {
     std::set<string> active;
     lower(library, region, region.functions.front(), active);
+    if (!region.functions.front().writesMembers) return;
+    for (auto &function : region.functions) {
+        require(function.conditionalLocals.empty() && function.optional.empty() && function.tail.empty(),
+                "map update cannot replay a call with conditional bindings or recursion");
+        for (auto &[row, step] : function.rows) {
+            if (step.target == "_div" || step.target == "_mod")
+                require(step.reads[1].name.empty() && step.reads[1].bits, "map update requires a nonzero constant divisor");
+            require(step.dimensions.empty() && (function.writesMembers || step.target != "kvlang/_resolvekey"),
+                    "map update cannot replay a failing nested member or array access");
+        }
+    }
 }
 
 vector<Kernel> compile(const Library &library, const string &path, Diagnostics &diagnostics, uint32_t requestedHeader) {

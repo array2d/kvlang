@@ -15,7 +15,7 @@ enum { RWKERNEL_SUSPENDED = 4, RWKERNEL_MAXIMUM_DEPTH = 256 };
 enum { RWKERNEL_OPTIONAL_SCALAR = 16, RWKERNEL_INPLACE_SCALAR = 32 };
 enum { RWKERNEL_INTEGER_MAP = 224, RWKERNEL_POSITION_MAP = 225 };
 
-static inline int rwkernel_map_input(uint8_t type) {
+static inline int rwkernel_map_binding(uint8_t type) {
     return type == RWKERNEL_INTEGER_MAP || type == RWKERNEL_POSITION_MAP;
 }
 enum { RWKERNEL_UNINITIALIZED = 254, RWKERNEL_UNBOUND = 255 };

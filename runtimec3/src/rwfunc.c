@@ -426,11 +426,12 @@ static int resolve_operand(const Frame *frame, int column, Slot *operand, char *
     return annotation.length && !same_type(annotation, operand->type) ? -EINVAL : 0;
 }
 
-typedef struct IntegerMapReader {
-    int (*read)(const struct IntegerMapReader *, int64_t, uint64_t *);
+typedef struct IntegerMapBinding {
+    int (*read)(const struct IntegerMapBinding *, int64_t, uint64_t *);
+    int (*write)(const struct IntegerMapBinding *, int64_t, uint64_t);
     void *space;
     kvspace_anchor_t directory;
-} IntegerMapReader;
+} IntegerMapBinding;
 
 static uint8_t integer_map_type(Slice type) {
     if (slot_is(type, "'int64'int64")) return RWKERNEL_INTEGER_MAP;
@@ -438,25 +439,32 @@ static uint8_t integer_map_type(Slice type) {
     return 0;
 }
 
-static int read_integer_member(const IntegerMapReader *reader, int64_t key, uint64_t *result) {
+static int read_integer_member(const IntegerMapBinding *mapping, int64_t key, uint64_t *result) {
     kvspace_segment_t member = {&key, sizeof key, KVSPACE_INT64, 0};
     Slot value;
-    REQUIRE_SUCCESS(lookup_key(reader->space, &reader->directory, &member, 1, KVSPACE_KEY_SEGMENTS, &value));
+    REQUIRE_SUCCESS(lookup_key(mapping->space, &mapping->directory, &member, 1, KVSPACE_KEY_SEGMENTS, &value));
     if (!slot_is(value.type, "int64") || value.body.length != sizeof *result)
         return -EINVAL;
     memcpy(result, value.body.data, sizeof *result);
     return 0;
 }
 
-static int bind_map_reader(void *space, const kvspace_anchor_t *anchor, const char *key,
-                           IntegerMapReader *reader, uint64_t *value) {
+static int write_integer_member(const IntegerMapBinding *mapping, int64_t key, uint64_t value) {
+    kvspace_segment_t member = {&key, sizeof key, KVSPACE_INT64, 0};
+    return kvlangXvalueNewKey(mapping->space, &member, 1, &mapping->directory, KVSPACE_KEY_SEGMENTS,
+                              (const uint8_t *)&value, sizeof value, "int64") ? 0 : -ENOMEM;
+}
+
+static int bind_integer_map(void *space, const kvspace_anchor_t *anchor, const char *key,
+                            bool writable, IntegerMapBinding *mapping, uint64_t *value) {
     char directory[KEY_CAPACITY];
     int length = snprintf(directory, sizeof directory, "%s/", key);
     if (length < 0 || length >= (int)sizeof directory) return -ENAMETOOLONG;
-    REQUIRE_SUCCESS(kvspaceAnchorOf(space, directory, length, anchor, KVSPACE_TEXT_STRICT, &reader->directory));
-    reader->space = space;
-    reader->read = read_integer_member;
-    *value = (uintptr_t)reader;
+    REQUIRE_SUCCESS(kvspaceAnchorOf(space, directory, length, anchor, KVSPACE_TEXT_STRICT, &mapping->directory));
+    mapping->space = space;
+    mapping->read = read_integer_member;
+    mapping->write = writable ? write_integer_member : NULL;
+    *value = (uintptr_t)mapping;
     return 0;
 }
 
@@ -824,11 +832,12 @@ static int region_array(Slot operand, uint64_t *value) {
 
 static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
                       Slice signature, Slice bindings) {
-    if (signature.length < 5 || bindings.length < 4)
+    if (signature.length < 5 || bindings.length < 6)
         return -EBADMSG;
     uint16_t reads = count(signature.data), writes = count(signature.data + 2);
-    size_t slots = reads + writes;
-    if (!writes || signature.length != 5 + slots || slots > (bindings.length - 4) / 6)
+    uint16_t recovery = count(bindings.data + 4);
+    size_t parameters = reads + writes, slots = parameters + recovery;
+    if (!writes || signature.length != 5 + parameters || slots > (bindings.length - 6) / 6)
         return -EBADMSG;
     uint32_t exit_row;
     memcpy(&exit_row, bindings.data, 4);
@@ -837,10 +846,10 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
     uint64_t values[slots];
     uint8_t types[slots];
     unsigned maps = 0;
-    for (int i = 0; i < reads; ++i) maps += rwkernel_map_input(signature.data[5 + i]);
-    IntegerMapReader readers[maps ? maps : 1];
-    struct { Slice path; const kvspace_anchor_t *anchor; int parameter; } outputs[writes];
-    const uint8_t *cursor = bindings.data + 4, *end = bindings.data + bindings.length;
+    for (size_t i = 0; i < parameters; ++i) maps += rwkernel_map_binding(signature.data[5 + i]);
+    IntegerMapBinding mappings[maps ? maps : 1];
+    struct { Slice path; const kvspace_anchor_t *anchor; int parameter; } outputs[writes + recovery];
+    const uint8_t *cursor = bindings.data + 6, *end = bindings.data + bindings.length;
     for (size_t i = 0; i < slots; ++i) {
         if (end - cursor < 4)
             return -EBADMSG;
@@ -850,8 +859,8 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
             return -EBADMSG;
         Slice path = {cursor, length}, declared = {cursor + length, type_length};
         cursor += length + type_length;
-        types[i] = signature.data[5 + i];
-        if (i >= reads && types[i] != RWKERNEL_INPLACE_ARRAY) {
+        types[i] = i < parameters ? signature.data[5 + i] : scalar_type(declared);
+        if (i >= reads && types[i] != RWKERNEL_INPLACE_ARRAY && !rwkernel_map_binding(types[i])) {
             if (!scalar_type(declared) || scalar_type(declared) != (types[i] & ~RWKERNEL_INPLACE_SCALAR))
                 return -EBADMSG;
             const kvspace_anchor_t *anchor = &frame->stack;
@@ -891,11 +900,12 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
         }
         if (!same_type(operand.type, declared))
             return -EINVAL;
-        if (i < reads && rwkernel_map_input(types[i])) {
+        if (rwkernel_map_binding(types[i])) {
             if (integer_map_type(declared) != types[i]) return -EINVAL;
             char key[KEY_CAPACITY];
             REQUIRE_SUCCESS(pointer_path(path, key));
-            REQUIRE_SUCCESS(bind_map_reader(frame->space, anchor, anchor ? key + 1 : key, &readers[--maps], &values[i]));
+            REQUIRE_SUCCESS(bind_integer_map(frame->space, anchor, anchor ? key + 1 : key,
+                                             i >= reads, &mappings[--maps], &values[i]));
         } else if (types[i] == RWKERNEL_READ_ARRAY || types[i] == RWKERNEL_INPLACE_ARRAY)
             REQUIRE_SUCCESS(region_array(operand, &values[i]));
         else
@@ -903,16 +913,19 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
     }
     if (cursor != end)
         return -EBADMSG;
-    KVLangBindings invocation = {frame, NULL, &frame->stack, frame->position.stack, frame->position.row, false, NULL};
+    KVLangBindings invocation = {frame, NULL, &frame->stack, frame->position.stack, frame->position.row, false, NULL, recovery};
     int status = launchrwkernelbound(runtime, name, values, reads, values + reads, writes, types, &invocation);
     if (status == -ESTALE || status == -ENOEXEC) {
         frame->rejected_entry = frame->position.row;
         return 0;
     }
-    if (status)
-        return status;
-    for (size_t i = reads; i < slots; ++i) {
-        if (!types[i] || types[i] == RWKERNEL_INPLACE_ARRAY)
+    if (status < 0) return status;
+    if (status > 0) {
+        frame->rejected_entry = frame->position.row;
+        exit_row = status;
+    }
+    for (size_t i = reads; i < (status > 0 ? slots : parameters); ++i) {
+        if (!types[i] || types[i] == RWKERNEL_INPLACE_ARRAY || rwkernel_map_binding(types[i]))
             continue;
         Slice path = outputs[i - reads].path;
         if (!path.length)
@@ -970,22 +983,22 @@ static int execute(KVLangRuntime *runtime, const Frame *frame, const char *targe
     } else {
         for (int i = 0; i < reads; ++i) {
             REQUIRE_SUCCESS(read_operand(frame, -i - 1, &types[i], &arguments[i]));
-            maps += rwkernel_map_input(types[i]);
+            maps += rwkernel_map_binding(types[i]);
         }
     }
-    IntegerMapReader readers[maps ? maps : 1];
+    IntegerMapBinding mappings[maps ? maps : 1];
     for (unsigned i = 0, bound = 0; bound < maps; ++i) {
-        if (!rwkernel_map_input(types[i])) continue;
+        if (!rwkernel_map_binding(types[i])) continue;
         char source[KEY_CAPACITY];
         Slot operand;
         REQUIRE_SUCCESS(resolve_operand(frame, -(int)i - 1, &operand, source));
         const char *key = source;
         const kvspace_anchor_t *anchor = frame_anchor(frame, &key);
-        REQUIRE_SUCCESS(bind_map_reader(frame->space, anchor, key, &readers[bound++], &arguments[i]));
+        REQUIRE_SUCCESS(bind_integer_map(frame->space, anchor, key, false, &mappings[bound++], &arguments[i]));
     }
     memset(types + reads, 0, writes);
     KVLangBindings bindings = {frame, bind_output, &frame->stack, frame->position.stack, frame->position.row, frame->suspend,
-                               implementation ? implementation->body.data : NULL};
+                               implementation ? implementation->body.data : NULL, 0};
     int status = launchrwkernelbound(runtime, target, arguments, reads, results, writes, types, &bindings);
     if (!implementation && status == -ENOENT) return -ENOEXEC;
     for (int i = 0; i < writes; ++i)
@@ -1045,8 +1058,11 @@ static int step(KVLangRuntime *runtime, Frame *frame, bool compiled, bool *enter
         snprintf(key + length, sizeof key - length, ".region.%u", frame->position.row);
         Slice signature;
         Slice bindings = artifact_attribute(frame, key, 7, &signature);
-        if (bindings.length)
-            return run_region(runtime, frame, key, signature, bindings);
+        if (bindings.length) {
+            int status = run_region(runtime, frame, key, signature, bindings);
+            *enter = frame->rejected_entry != frame->position.row;
+            return status;
+        }
     }
     Slot operation;
     REQUIRE_SUCCESS(instruction_slot(frame, frame->position.row, 0, &operation));

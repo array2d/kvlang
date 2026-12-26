@@ -541,9 +541,13 @@ static void lowerFunction(Module &module, const Function &function, bool region,
     auto &range = function.range;
     for (size_t i = 0; region && i < function.outputs.size(); ++i) {
         auto &output = function.outputs[i];
-        if (!function.inplace.contains(output.name)) continue;
-        auto address = body->getArg(1 + function.inputs.size() + i);
-        builder.CreateStore(builder.CreateLoad(word, address), slots.at(output.name));
+        if (function.inplace.contains(output.name)) {
+            auto address = body->getArg(1 + function.inputs.size() + i);
+            builder.CreateStore(builder.CreateLoad(word, address), slots.at(output.name));
+        } else if (function.writesMembers) {
+            builder.CreateStore(builder.getInt64(0), slots.at(output.name));
+        } else continue;
+        if (rwkernel_map_binding(loopInput(output.type))) continue;
         written[output.name] = builder.CreateAlloca(builder.getInt8Ty());
         builder.CreateStore(builder.getInt8(0), written[output.name]);
     }
@@ -574,6 +578,20 @@ static void lowerFunction(Module &module, const Function &function, bool region,
         }
         return builder.CreateLoad(word, slots.at(value.name));
     };
+    auto finish = [&](uint32_t resume) {
+        for (size_t i = 0; region && i < function.outputs.size(); ++i) {
+            auto &output = function.outputs[i];
+            if (output.name == range.array || rwkernel_map_binding(loopInput(output.type)) ||
+                (!resume && function.recovery.contains(output.name))) continue;
+            auto index = 1 + function.inputs.size() + i;
+            builder.CreateStore(builder.CreateLoad(word, slots.at(output.name)), body->getArg(index));
+            Value *tag = builder.getInt8(scalar(output.type));
+            if (written.contains(output.name))
+                tag = builder.CreateLoad(builder.getInt8Ty(), written.at(output.name));
+            builder.CreateStore(tag, body->getArg(index + function.outputs.size()));
+        }
+        builder.CreateRet(builder.getInt32(resume));
+    };
     for (auto &[row, step] : function.rows) {
         builder.SetInsertPoint(blocks.at(row));
         if (step.target == "_return") {
@@ -583,17 +601,7 @@ static void lowerFunction(Module &module, const Function &function, bool region,
             }
             for (auto &[name, missing] : pending)
                 reject(builder, builder.CreateLoad(builder.getInt1Ty(), missing), builder.getInt32(-ENODATA));
-            for (size_t i = 0; region && i < function.outputs.size(); ++i) {
-                auto &output = function.outputs[i];
-                if (output.name == range.array) continue;
-                auto index = 1 + function.inputs.size() + i;
-                builder.CreateStore(load(output), body->getArg(index));
-                Value *tag = builder.getInt8(scalar(output.type));
-                if (function.inplace.contains(output.name))
-                    tag = builder.CreateLoad(builder.getInt8Ty(), written.at(output.name));
-                builder.CreateStore(tag, body->getArg(index + function.outputs.size()));
-            }
-            builder.CreateRet(builder.getInt32(0));
+            finish(0);
             continue;
         }
         auto next = blocks.at(step.successors.at(0));
@@ -624,17 +632,27 @@ static void lowerFunction(Module &module, const Function &function, bool region,
         }
         if (step.target == "kvlang/_resolvekey") {
             auto pointer = builder.getPtrTy();
-            auto lookup = module.getOrInsertFunction(integerMemberLookup, builder.getInt32Ty(), pointer, word, pointer);
             auto &output = step.writes.front();
-            auto result = slots.at(output.name);
-            auto status = builder.CreateCall(lookup, {builder.CreateIntToPtr(arguments[0], pointer), arguments[1], result});
+            bool write = step.implementation == integerMemberStore;
+            auto mapping = builder.CreateIntToPtr(write ? load(output) : arguments[0], pointer);
+            auto key = arguments[write ? 0 : 1];
+            auto result = write ? arguments[1] : slots.at(output.name);
+            auto access = module.getOrInsertFunction(step.implementation, builder.getInt32Ty(), pointer, word, result->getType());
+            auto status = builder.CreateCall(access, {mapping, key, result});
             auto present = builder.CreateICmpEQ(status, builder.getInt32(0));
             Value *failure = builder.CreateNot(present);
             if (output.type == "bool") {
                 failure = builder.CreateAnd(failure, builder.CreateICmpNE(status, builder.getInt32(-ENOENT)));
                 builder.CreateStore(builder.CreateZExt(present, word), result);
             }
-            reject(builder, failure, status);
+            if (function.writesMembers) {
+                auto resume = BasicBlock::Create(context, "resume", body);
+                auto success = BasicBlock::Create(context, "success", body);
+                builder.CreateCondBr(failure, resume, success);
+                builder.SetInsertPoint(resume);
+                finish(row);
+                builder.SetInsertPoint(success);
+            } else reject(builder, failure, status);
         } else if (array && !step.dimensions.empty()) {
             bool write = step.target == "compactarray/_set";
             auto address = builder.CreateGEP(word, array, arguments[write ? 0 : 1]);
@@ -734,7 +752,7 @@ static llvm::Function *buildModule(Module &module, const Kernel &kernel, Diagnos
     arguments.insert(arguments.end(), unbound.begin(), unbound.end());
     if (root.frameWords) arguments.push_back(entry->getArg(4));
     Value *result = builder.CreateCall(module.getFunction("body." + root.name), arguments);
-    if (kernel.exit && root.range.array.empty())
+    if (kernel.exit && root.range.array.empty() && !root.writesMembers)
         result = builder.CreateSelect(builder.CreateICmpEQ(result, builder.getInt32(0)), result, builder.getInt32(-ENOEXEC));
     builder.CreateRet(result);
     if (llvm::verifyModule(module, &llvm::errs())) throw runtime_error("invalid LLVM module");
@@ -800,9 +818,12 @@ static string bindCalls(llvm::Function &entry) {
     for (auto &instruction : llvm::instructions(entry)) {
         auto call = llvm::dyn_cast<llvm::CallInst>(&instruction);
         if (!call) continue;
-        if (auto target = call->getCalledFunction(); target && target->getName() == integerMemberLookup) {
+        if (auto target = call->getCalledFunction(); target &&
+            (target->getName() == integerMemberLookup || target->getName() == integerMemberStore)) {
             Builder builder(call);
-            call->setCalledOperand(builder.CreateLoad(builder.getPtrTy(), call->getArgOperand(0)));
+            auto address = builder.CreateConstGEP1_64(builder.getPtrTy(), call->getArgOperand(0),
+                                                      target->getName() == integerMemberStore);
+            call->setCalledOperand(builder.CreateLoad(builder.getPtrTy(), address));
             continue;
         }
         auto name = mathName(*call);

@@ -29,6 +29,7 @@ struct Operand {
 };
 
 inline constexpr auto integerMemberLookup = "kvspace.integer.member";
+inline constexpr auto integerMemberStore = "kvspace.integer.store";
 
 struct Instruction {
     string target;
@@ -58,7 +59,9 @@ struct Function {
     bool loopCandidate = false;
     vector<Operand> inputs, outputs;
     std::map<uint32_t, Instruction> rows;
-    std::set<string> optional, inplace, conditionalLocals;
+    std::set<string> optional, inplace, conditionalLocals, recovery;
+    bool writesMembers = false;
+    size_t outputCount() const { return outputs.size() - recovery.size(); }
     std::set<uint32_t> tail;
     vector<Finding> retained;
     std::map<uint32_t, vector<string>> continuations;

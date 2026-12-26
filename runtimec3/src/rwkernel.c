@@ -22,7 +22,7 @@ typedef int (*ComputeEntry)(const uint64_t *, uint64_t *, uint8_t *, const MathF
 
 typedef int (*ResumeEntry)(const uint64_t *, uint64_t *, uint8_t *, const MathFunction *, uint64_t *);
 
-enum { ARCHITECTURE = 3, SIGNATURE = 4, SOURCE_CTIMES = 5, MATH_FUNCTIONS = 8, PUBLICATION = 9, FRAME_WORDS = 10 };
+enum { ARCHITECTURE = 3, SIGNATURE = 4, SOURCE_CTIMES = 5, REGION_BINDINGS = 7, MATH_FUNCTIONS = 8, PUBLICATION = 9, FRAME_WORDS = 10 };
 
 typedef struct Source {
     struct Source *next;
@@ -39,7 +39,7 @@ typedef struct RWKernel {
     Entry entry;
     ComputeEntry compute;
     ResumeEntry resume;
-    uint16_t frame_words;
+    uint16_t frame_words, recovery;
     MathFunction *math;
     const uint8_t *signature;
     const char *digest;
@@ -313,6 +313,15 @@ static int prepare_code(KVLangRuntime *runtime, const char *name, bool load, con
     kernel->write_count = counts[2] | (counts[3] << 8);
     kernel->flags = counts[4];
     kernel->signature = memcpy((char *)(kernel + 1) + name_size, counts + 5, counts_length - 5);
+    const uint8_t *region;
+    uint16_t region_length;
+    if (!kvspaceXvalueGetAttr(wire, total, REGION_BINDINGS, &region, &region_length)) {
+        if (region_length < 6) {
+            release_kernel(kernel);
+            return -EBADMSG;
+        }
+        memcpy(&kernel->recovery, region + 4, sizeof kernel->recovery);
+    }
     if (kernel->flags & RWKERNEL_RECURSIVE) {
         const uint8_t *width;
         uint16_t size;
@@ -515,7 +524,8 @@ static int launch(KVLangRuntime *runtime, const char *name,
                    : check_implementation(runtime->kvspace, name, kernel->digest, true);
         if (status) return release(runtime, status);
     }
-    if (kernel->read_count != read_count || kernel->write_count != write_count)
+    if (kernel->read_count != read_count || kernel->write_count != write_count ||
+        kernel->recovery != (bindings ? bindings->recovery : 0))
         return release(runtime, -EINVAL);
     if (!types && (memchr(kernel->signature, RWKERNEL_READ_ARRAY, read_count) ||
                    memchr(kernel->signature, RWKERNEL_INTEGER_MAP, read_count) ||
@@ -524,8 +534,9 @@ static int launch(KVLangRuntime *runtime, const char *name,
     bool report = kernel->flags & RWKERNEL_REPORT_WRITES;
     for (int index = 0; index < write_count; ++index) {
         uint8_t output = kernel->signature[read_count + index];
-        if (output == RWKERNEL_INPLACE_ARRAY) {
-            if (!types || types[read_count + index] != RWKERNEL_INPLACE_ARRAY || !writes[index])
+        if (output == RWKERNEL_INPLACE_ARRAY || rwkernel_map_binding(output)) {
+            if (!types || types[read_count + index] != output || !writes[index] ||
+                (rwkernel_map_binding(output) && (!bindings || bindings->bind || !bindings->frame)))
                 return release(runtime, -EINVAL);
             continue;
         }
@@ -541,7 +552,7 @@ static int launch(KVLangRuntime *runtime, const char *name,
     if (types) {
         for (int index = 0; index < read_count; ++index) {
             uint8_t allowed = kernel->signature[index];
-            if (rwkernel_map_input(allowed)) {
+            if (rwkernel_map_binding(allowed)) {
                 if (!bindings || allowed != types[index] || !reads[index])
                     return release(runtime, -EINVAL);
                 continue;

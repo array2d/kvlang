@@ -299,7 +299,7 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
     } else {
         auto &entry = kernel.functions.front();
         append(signature, uint16_t(entry.inputs.size()));
-        append(signature, uint16_t(entry.outputs.size()));
+        append(signature, uint16_t(entry.outputCount()));
         signature.push_back(code.canFail | RWKERNEL_REPORT_WRITES |
                             (entry.frameWords ? RWKERNEL_RECURSIVE : 0));
         if (entry.frameWords) {
@@ -313,8 +313,10 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
             signature.push_back(type);
         };
         for (const auto &input : entry.inputs) slot(input, loopInput(input.type));
-        for (const auto &output : entry.outputs)
-            slot(output, output.name == entry.range.array ? RWKERNEL_INPLACE_ARRAY : scalar(output.type));
+        for (size_t index = 0; index < entry.outputCount(); ++index) {
+            auto &output = entry.outputs[index];
+            slot(output, output.name == entry.range.array ? RWKERNEL_INPLACE_ARRAY : loopInput(output.type));
+        }
         for (auto row : entry.tail) append(tail, row);
     }
     attribute(4, signature);
@@ -328,6 +330,7 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
     if (kernel.exit) {
         auto &entry = kernel.functions.front();
         append(bindings, kernel.exit);
+        append(bindings, uint16_t(entry.recovery.size()));
         auto bind = [&](const Operand &operand) {
             std::string_view name = operand.name;
             if (name.starts_with("*[0,")) name.remove_prefix(1);

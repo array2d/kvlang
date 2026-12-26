@@ -25,6 +25,7 @@ typedef struct {
     uint32_t depth, row;
     int suspend;
     const uint8_t *implementation;
+    uint16_t recovery;
 } KVLangBindings;
 
 int launchrwkernelbound(KVLangRuntime *runtime, const char *name,
