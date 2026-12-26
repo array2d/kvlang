@@ -73,7 +73,7 @@ std::map<string, string> Library::sources(const string &name) const {
     return files;
 }
 
-vector<string> Library::targets(const string &path) const {
+vector<string> Library::targets(const string &path, bool functionsOnly) const {
     if (!path.starts_with("/lib/") || path.contains("//") || path.contains('.'))
         throw Failure("expected a library directory", "invalid-path", path);
     vector<string> result, pending{path.substr(5)};
@@ -82,7 +82,7 @@ vector<string> Library::targets(const string &path) const {
         pending.pop_back();
         for (auto &member : members(base)) {
             if (member == ".src") result.push_back("/lib/" + base.substr(0, base.size() - 1));
-            else if (member == ".param/" && !base.empty()) {
+            else if (!functionsOnly && member == ".param/" && !base.empty()) {
                 auto key = "/lib/" + base.substr(0, base.size() - 1);
                 if (key[key.rfind('/') + 1] == '_' && find(key) && text(key, "def rwkernel").size() == 5)
                     result.push_back(key);
@@ -92,7 +92,7 @@ vector<string> Library::targets(const string &path) const {
         }
     }
     std::ranges::sort(result);
-    if (result.empty()) throw Failure("no registered definitions", "empty-library", path);
+    if (result.empty()) throw Failure(functionsOnly ? "no rwfunc sources" : "no registered definitions", "empty-library", path);
     return result;
 }
 

@@ -184,6 +184,7 @@ static void compileTarget(const Library &library, const string &path, const stri
 
 static void run(vector<string> arguments, Diagnostics &diagnostics) {
     diagnostics.json = std::ranges::find(arguments, "-fdiagnostics-format=json") != arguments.end();
+    bool functionsOnly = false;
     uint32_t requestedHeader = 0;
     std::erase_if(arguments, [&](const string &option) {
         if (option == "-fdiagnostics-format=json") return true;
@@ -205,7 +206,8 @@ static void run(vector<string> arguments, Diagnostics &diagnostics) {
                 throw Failure("expected one positive loop row", "invalid-option", "v9");
             return true;
         }
-        if (option == "--statistics") diagnostics.statistics = true;
+        if (option == "--rwfunc-only") functionsOnly = true;
+        else if (option == "--statistics") diagnostics.statistics = true;
         else if (option == "-Rpass=fusion") diagnostics.passed = true;
         else if (option == "-Rpass-missed=fusion") diagnostics.missed = true;
         else if (option == "-Werror") diagnostics.warningsAsErrors = true;
@@ -236,7 +238,7 @@ static void run(vector<string> arguments, Diagnostics &diagnostics) {
         action = arguments[3];
     else
         throw runtime_error("usage: v9 check <connection> /lib/foo | v9 compile <connection> /lib/foo "
-                            "[--loop=<row>] [--recursive-inline-budget=<operations>] [--no-publish] [--statistics] | v9 emit <connection> /lib/foo llvm [--region=<entry-row>]|cuda");
+                            "[--loop=<row> | --rwfunc-only] [--recursive-inline-budget=<operations>] [--no-publish] [--statistics] | v9 emit <connection> /lib/foo llvm [--region=<entry-row>]|cuda");
     Library library(arguments[1], diagnostics);
     diagnostics.missed |= action == "check";
     diagnostics.passed |= diagnostics.json && action == "check";
@@ -246,7 +248,9 @@ static void run(vector<string> arguments, Diagnostics &diagnostics) {
         throw Failure("--loop requires check or compile of one rwfunc", "invalid-option", arguments[2]);
     if (directory && (action == "llvm" || action == "cuda"))
         throw Failure("emit requires a single function", "invalid-option", arguments[2]);
-    auto targets = directory ? library.targets(arguments[2]) : vector<string>{arguments[2]};
+    if (functionsOnly && !directory)
+        throw Failure("--rwfunc-only requires a library directory", "invalid-option", arguments[2]);
+    auto targets = directory ? library.targets(arguments[2], functionsOnly) : vector<string>{arguments[2]};
     bool failed = false;
     for (auto &path : targets) {
         diagnostics.failed = false;

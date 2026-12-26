@@ -42,6 +42,8 @@ KVSPACE="$store" bin/kvspace tree /lib/_max/
 KVSPACE="$store" bin/kvspace tree /rwkernel/llvm/
 ```
 
+`bin/v9 compile "$store" /lib/` 默认同时编译普通函数和可独立发布的 C 读写码。只需加速普通函数时，执行 `bin/v9 compile "$store" /lib/ --rwfunc-only`。目录级 `check` 也接受这个选项。v9 仍从 KVSpace 读取调用链上的 C 源码参与融合。上例可以生成 `math/_positive_part`，同时保留 `_max` 的源码，跳过它的独立发布。仍需单独调用的外语读写码要有可用的宿主实现或另外发布的产物。
+
 ## 定义与实现
 
 两类定义都用 `def`。完整调用名去掉了 `/lib/`，末段以 `_` 开头的名称属于读写码。单独的 `_` 只占可选实参位。下表按完整键名升序排列。

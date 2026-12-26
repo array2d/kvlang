@@ -1887,7 +1887,13 @@ jobs:
                   math/positive_part(7) -> positive:int64
                   _println(negative, zero, positive)
               }"""
+              compile_code("","--rwfunc-only",success=False)
               layout(definition+example)
+              compile_code("math/positive_part","--rwfunc-only",success=False)
+              publications = compile_code("","--rwfunc-only").splitlines()
+              assert "/rwkernel/llvm/math/_positive_part" in publications
+              assert "/rwkernel/llvm/_max" not in publications and ".isa" not in tree("_max")
+              assert execute() == "0 0 7"
               compile_code("_max","--no-publish")
               assert ".isa" not in tree("_max")
               compile_code("_max")

@@ -122,7 +122,7 @@ class Library {
     Library(const string &connection, Diagnostics &diagnostics);
     Library(const Library &) = delete;
     Library &operator=(const Library &) = delete;
-    vector<string> targets(const string &path) const;
+    vector<string> targets(const string &path, bool functionsOnly) const;
     std::map<string, string> sources(const string &name) const;
     string parameter(const string &key, const Operand *source = nullptr) const;
     string implementationTarget(const string &name) const;
