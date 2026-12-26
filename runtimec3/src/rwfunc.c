@@ -560,6 +560,16 @@ typedef struct {
 static int bind_output(const void *context, int column, uint8_t signature, uint8_t *tag, uint64_t *value) {
     const Invocation *call = context;
     const Frame *frame = call->frame;
+    if (signature & RWKERNEL_OPTIONAL) {
+        signature &= ~RWKERNEL_OPTIONAL;
+        Slot argument;
+        REQUIRE_SUCCESS(instruction_slot(frame, frame->position.row, column, &argument));
+        if (unbound_argument(argument)) {
+            *tag = RWKERNEL_UNBOUND;
+            *value = 0;
+            return 0;
+        }
+    }
     if (signature == RWKERNEL_WRITE_ARRAY || signature == RWKERNEL_INPLACE_ARRAY) {
         char key[KEY_CAPACITY], type[KEY_CAPACITY];
         Binding binding;
@@ -572,14 +582,6 @@ static int bind_output(const void *context, int column, uint8_t signature, uint8
         Slot array;
         REQUIRE_SUCCESS(prepare_output(frame, binding.path, declared, type, &array));
         return bind_array(array, value);
-    }
-    if (signature & RWKERNEL_OPTIONAL_SCALAR) {
-        Slot argument;
-        REQUIRE_SUCCESS(instruction_slot(frame, frame->position.row, column, &argument));
-        if (unbound_argument(argument)) {
-            *tag = RWKERNEL_UNBOUND;
-            return 0;
-        }
     }
     if (!(signature & RWKERNEL_INPLACE_SCALAR)) return 0;
     uint8_t type;
@@ -969,7 +971,7 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
     uint64_t values[slots];
     uint8_t types[slots];
     unsigned maps = 0;
-    for (size_t i = 0; i < parameters; ++i) maps += rwkernel_map_binding(signature.data[5 + i]);
+    for (size_t i = 0; i < parameters; ++i) maps += rwkernel_map_binding(signature.data[5 + i] & ~RWKERNEL_OPTIONAL);
     IntegerMapBinding mappings[maps ? maps : 1];
     struct { Slice path; const kvspace_anchor_t *anchor; int parameter; } outputs[writes];
     const uint8_t *cursor = bindings.data + 6, *end = bindings.data + bindings.length;
@@ -980,7 +982,7 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
         if (i >= reads && types[i] != RWKERNEL_INPLACE_ARRAY && !rwkernel_map_binding(types[i])) {
             bool array = types[i] == RWKERNEL_WRITE_ARRAY;
             uint8_t scalar_kind = scalar_type(declared);
-            if (!array && (!scalar_kind || scalar_kind != (types[i] & ~(RWKERNEL_INPLACE_SCALAR | RWKERNEL_OPTIONAL_SCALAR))))
+            if (!array && (!scalar_kind || scalar_kind != (types[i] & ~(RWKERNEL_INPLACE_SCALAR | RWKERNEL_OPTIONAL))))
                 return -EBADMSG;
             const kvspace_anchor_t *anchor = &frame->stack;
             kvspace_segment_t member;
@@ -999,7 +1001,7 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
             }
             if (array && !parameter) return -EBADMSG;
             if (!path.length) {
-                if (array || !(types[i] & RWKERNEL_OPTIONAL_SCALAR)) return -ENOLINK;
+                if (array || !(types[i] & RWKERNEL_OPTIONAL)) return -ENOLINK;
                 types[i] = RWKERNEL_UNBOUND;
                 values[i] = 0;
             } else if (array || (types[i] & RWKERNEL_INPLACE_SCALAR)) {
@@ -1033,7 +1035,7 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
             path = operand.body;
             anchor = NULL;
             if (!path.length) {
-                if (i >= reads || !(types[i] & RWKERNEL_OPTIONAL_SCALAR) || !scalar_type(declared)) return -ENOLINK;
+                if (i >= reads || !(types[i] & RWKERNEL_OPTIONAL)) return -ENOLINK;
                 types[i] = RWKERNEL_UNBOUND;
                 values[i] = 0;
                 continue;
@@ -1042,6 +1044,7 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
         }
         if (!same_bytes(operand.type, declared))
             return -EINVAL;
+        types[i] &= ~RWKERNEL_OPTIONAL;
         if (rwkernel_map_binding(types[i])) {
             if (integer_map_type(declared) != types[i]) return -EINVAL;
             REQUIRE_SUCCESS(bind_integer_map(frame->space, anchor, path, i >= reads, &mappings[--maps], &values[i]));

@@ -41,8 +41,6 @@ class Flow {
             bool input = local(value) || std::ranges::find(function.inputs, value.name, &Operand::name) != function.inputs.end();
             if (step.target == "_isnullptr") {
                 if (index || !value.name.starts_with("[0,")) return false;
-            } else if (function.optional.contains(value.name) && !scalar(value.type)) {
-                return false;
             } else if ((!index && utf32Access(step.target)) ||
                        (step.function && readView(value.type)) ||
                        (!index && step.implementation == integerMemberLookup && rwkernel_map_binding(loopInput(value.type)))) {

@@ -21,8 +21,7 @@ uint8_t loopInput(const string &type) {
 }
 
 bool readView(const string &type) {
-    auto binding = loopInput(type);
-    return rwkernel_map_binding(binding) || binding == RWKERNEL_UTF32_VIEW || binding == RWKERNEL_READ_ARRAY;
+    return rwkernel_read_view(loopInput(type));
 }
 
 static bool comparison(const string &name) {
@@ -499,21 +498,20 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
     kernel.sources.emplace_back(function.name, function.ctime);
     bool region = kernel.exit && &function == &kernel.functions.front();
     std::map<string, string> types;
-    auto requireView = [&](const Operand &parameter) {
-        require(!function.optional.contains(parameter.name), "optional view requires runtime binding");
+    auto requireView = [&] {
         require(std::ranges::none_of(function.rows, [&](const auto &row) {
             return row.second.function && row.second.target == function.name;
         }), "cannot suspend a transient view across recursive calls");
     };
     for (auto &input : function.inputs) {
-        if (readView(input.type)) requireView(input);
+        if (readView(input.type)) requireView();
         else typed(input, input.type);
         types[input.name] = input.type;
     }
     for (auto &output : function.outputs) {
         if (loopInput(output.type) == RWKERNEL_READ_ARRAY) {
             require(&function == &kernel.functions.front(), "nested array output requires a separate call");
-            requireView(output);
+            requireView();
             if (region || function.inplace.contains(output.name)) types[output.name] = output.type;
             continue;
         }
@@ -584,7 +582,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
                 auto bind = [&](Operand &argument, const Operand &parameter, int column) {
                     if (argument.name == "_" && !child->optional.contains(parameter.name))
                         throw Failure("only optional parameters allow _", "missing-binding", {}, column);
-                    if (column < 0 && argument.type == parameter.type && readView(parameter.type))
+                    if (column < 0 && readView(parameter.type) && (argument.name == "_" || argument.type == parameter.type))
                         return;
                     typed(argument, parameter.type, column);
                 };

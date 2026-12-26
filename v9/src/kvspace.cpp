@@ -340,7 +340,7 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
             attribute(10, frame);
         }
         auto slot = [&](const Operand &operand, uint8_t type) {
-            if (entry.optional.contains(operand.name)) type |= RWKERNEL_OPTIONAL_SCALAR;
+            if (entry.optional.contains(operand.name)) type |= RWKERNEL_OPTIONAL;
             if (entry.inplace.contains(operand.name)) type |= RWKERNEL_INPLACE_SCALAR;
             signature.push_back(type);
         };

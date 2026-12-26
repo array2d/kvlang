@@ -2115,6 +2115,66 @@ jobs:
                   for case, row in [("empty_text",2), ("bad_index",3)]:
                       failed = subprocess.run(["bin/kvlang","run",store,"/lib/"+case],text=True,capture_output=True)
                       assert failed.returncode and f"/lib/decode/.text/[{row},0]" in failed.stderr, failed
+              command("bin/kvlanglayout","rwkernel",store,"clang",*sorted(Path("rwkernel/compactarray").glob("_*.c")),
+                      "rwkernel/map/_new.c", "rwkernel/kvlang/_resolvekey.c")
+              layout("""def accumulate_views(optional *[3]int64 #data, optional *[]char/utf32 #text, optional *'int64'int64 #table) -> (*int64 #result) {
+                      0 -> i:int64
+                      0 -> total:int64
+                      while (i < 3) {
+                          if (!isnullptr(data)) {
+                              (*data)[i] -> n:int64
+                              total + n -> total
+                          }
+                          if (!isnullptr(text)) {
+                              string/_len(*text) -> size:int64
+                              total + size -> total
+                          }
+                          if (!isnullptr(table)) {
+                              (*table)/{i} -> x:int64
+                              total + x -> total
+                          }
+                          i + 1 -> i
+                      }
+                      total -> *result
+                  }
+                  def read_missing(optional *[3]int64 #array) -> (*int64 #result) { (*array)[0] -> *result }
+                  def write_optional(*int64 #n) -> (optional *[3]int64 #array) {
+                      if (!isnullptr(array)) { *n -> (*array)[1] }
+                  }
+                  def add_optional() -> (optional inplace *[3]int64 #array) {
+                      if (!isnullptr(array)) {
+                          (*array)[1] + 1 -> next:int64
+                          next -> (*array)[1]
+                      }
+                  }
+                  def fail_missing() -> () { read_missing(_) -> absent:int64 }
+                  def view_test() -> () {
+                      write_optional(2) -> _
+                      add_optional() -> _
+                      write_optional(27) -> pair:[3]int64
+                      add_optional() -> pair
+                      _println(pair[1])
+                      a:[3]int64 = []
+                      20 -> a[2]
+                      t:'int64'int64 = {}
+                      1 -> t/{0}
+                      2 -> t/{1}
+                      4 -> t/{2}
+                      accumulate_views(a,"好🌏",t) -> s:int64
+                      accumulate_views(_,"",t) -> v:int64
+                      accumulate_views(_,_,_) -> w:int64
+                      accumulate_views(a,_,_) -> z:int64
+                      _println(s,v,w,z)
+                  }""")
+              for mode in ["interpret","region","whole"]:
+                  if mode == "region":
+                      assert compile_code("accumulate_views","--loop=4") == "/rwkernel/llvm/_accumulate_views.region.4"
+                  if mode == "whole":
+                      for name in ["accumulate_views","read_missing","write_optional","add_optional"]:
+                          assert compile_code(name) == "/rwkernel/llvm/_" + name
+                  assert execute("view_test") == "28\n33 7 0 20"
+                  failed = subprocess.run(["bin/kvlang","run",store,"/lib/fail_missing"],text=True,capture_output=True)
+                  assert failed.returncode and "/lib/read_missing/.text/[1,0]" in failed.stderr and "[unbound-parameter]" in failed.stderr, failed
               with tempfile.TemporaryDirectory() as folder:
                   numbers = "shm://"+folder+"/numbers"
                   command("bin/kvlanglayout","rwkernel",numbers,"clang",*sorted(Path("rwkernel").glob("_*.c")))
