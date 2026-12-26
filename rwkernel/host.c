@@ -165,7 +165,7 @@ static int start_group(void *space, HostKey key, const char *type, bool array, k
     return status ? status : store_member(space, key, "[", array, type);
 }
 
-static int group_member(void *space, HostKey key, KVLangSlot *slot) {
+static int read_group_member(void *space, HostKey key, KVLangSlot *slot) {
     uint64_t offset;
     int status = kvspaceResolveOffset(space, &key.member, 1, key.parent, KVSPACE_KEY_SEGMENTS, &offset);
     if (status)

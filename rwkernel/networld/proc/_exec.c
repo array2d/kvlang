@@ -14,7 +14,7 @@ static int read_arguments(HostCall *call, int column, char ***values) {
         return status;
     for (int64_t i = 0; ; ++i) {
         HostOperand input = {0};
-        status = group_member(call->space, integer_member(&anchor, &i), &input.value);
+        status = read_group_member(call->space, integer_member(&anchor, &i), &input.value);
         if (status == -ENOENT)
             return 0;
         if (status || !slot_string(input.value))

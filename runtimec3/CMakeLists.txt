@@ -7,7 +7,7 @@ find_library(KVSPACE_LIBRARY kvspace PATHS "${PROJECT_SOURCE_DIR}/../lib" REQUIR
 
 file(GLOB_RECURSE implementations CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../rwkernel/_*.c")
 find_package(PkgConfig REQUIRED)
-pkg_check_modules(CURL REQUIRED IMPORTED_TARGET libcurl)
+pkg_check_modules(CURL REQUIRED IMPORTED_TARGET libcurl>=7.85.0)
 pkg_check_modules(JSON REQUIRED json-c)
 find_file(JSON_LIBRARY libjson-c.a PATHS "${JSON_LIBRARY_DIRS}" REQUIRED NO_DEFAULT_PATH)
 find_library(READLINE_LIBRARY readline REQUIRED)

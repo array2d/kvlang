@@ -56,7 +56,7 @@ static int load_json(void *space, HostKey key, KVLangSlot value, struct json_obj
             continue;
         HostKey member = {.parent = &anchor, .member = name};
         KVLangSlot item;
-        status = group_member(space, member, &item);
+        status = read_group_member(space, member, &item);
         struct json_object *child = NULL;
         if (!status)
             status = load_json(space, member, item, &child);
