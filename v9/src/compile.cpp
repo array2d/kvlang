@@ -248,10 +248,10 @@ static void operation(const Library &library, Kernel &kernel, Instruction &step)
     typed(step.writes[0], output);
 }
 
-static void validateFlow(Function &function) {
+static void validateFlow(const Kernel &kernel, const Function &function) {
     using Names = std::set<string>;
     std::map<uint32_t, Names> incoming;
-    Names inputs;
+    Names inputs = function.inplace;
     for (auto &output : function.outputs)
         if (loopInput(output.type) == RWKERNEL_READ_ARRAY) inputs.insert(output.name);
     for (auto &operand : function.inputs) inputs.insert(operand.name);
@@ -273,6 +273,16 @@ static void validateFlow(Function &function) {
             if (step.target != "_return" && (name.contains('/') || name.starts_with('*')))
                 throw Unsupported("path " + name + " needs runtime lookup", key);
             throw Failure("read before assignment " + name + ". Assign it on every path", "unassigned", key);
+        }
+        if (step.function) {
+            auto child = std::ranges::find(kernel.functions, step.target, &Function::name);
+            for (size_t i = 0; i < step.writes.size(); ++i) {
+                const string &name = step.writes[i].name;
+                if (!child->inplace.contains(child->outputs[i].name)) continue;
+                if (!defined.contains(name) || (name.starts_with("*[0,") && !function.inplace.contains(name)))
+                    throw Failure("inplace requires an initialized writable key " + name, "unassigned",
+                                  instructionKey(function.name, row, int(i + 1)));
+            }
         }
         for (auto &write : step.writes) defined.insert(write.name);
         for (auto next : step.successors) pending.emplace_back(next, defined);
@@ -299,6 +309,8 @@ static void classifyRecursion(Function &function) {
             for (size_t i = 0; i < function.outputs.size(); ++i) {
                 auto source = origin.find(function.outputs[i].name);
                 forwarded &= source != origin.end() && source->second == i;
+                if (function.inplace.contains(function.outputs[i].name))
+                    forwarded &= step.writes[i].name == function.outputs[i].name;
             }
             if (forwarded) {
                 function.tail.insert(row);
@@ -316,7 +328,6 @@ static void classifyRecursion(Function &function) {
 static void lower(const Library &library, Kernel &kernel, Function &function, std::set<string> &active) {
     active.insert(function.name);
     kernel.sources.emplace_back(function.name, function.ctime);
-    validateFlow(function);
     bool region = kernel.exit && &function == &kernel.functions.front();
     std::map<string, string> types;
     for (auto &input : function.inputs) {
@@ -330,8 +341,10 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
                               "/lib/" + function.name + "/.param/" + output.name.substr(1));
         if (output.name == function.range.array)
             types[output.name] = output.type;
-        else
+        else {
             typed(output, output.type);
+            if (function.inplace.contains(output.name)) types[output.name] = output.type;
+        }
     }
     for (auto &[row, step] : function.rows) {
         try {
@@ -347,7 +360,8 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
                 }
                 if (types.contains(input.name)) typed(input, types.at(input.name), -int(index + 1));
                 else typed(input, input.type, -int(index + 1));
-                require(region || !input.name.starts_with("*[0,") || input.name.starts_with("*[0,-"),
+                require(region || !input.name.starts_with("*[0,") || input.name.starts_with("*[0,-") ||
+                            function.inplace.contains(input.name),
                         "cannot read output parameter");
             }
             if (!step.function) {
@@ -394,6 +408,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
         }
     }
     require(!function.outputs.empty(), function.name + " has no output slots for a whole-function kernel");
+    validateFlow(kernel, function);
     classifyRecursion(function);
     if (!function.retained.empty()) {
         Unsupported error("non-tail recursion requires a KVSpace frame for each call", "/lib/" + function.name);

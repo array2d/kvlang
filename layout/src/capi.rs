@@ -104,7 +104,7 @@ pub extern "C" fn kvlangLayoutVisitSource(
                     position = start;
                     (name, "", u64::from(function))
                 }
-                Cell::Slot(name, kind) => (name, kind, 0),
+                Cell::Slot(name, kind, flags) => (name, kind, flags.into()),
                 Cell::Characters(_, _, kind) => ("", kind, 0),
                 Cell::Literal(kind, bytes) => {
                     let bits = match bytes {

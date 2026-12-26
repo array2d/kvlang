@@ -16,6 +16,11 @@ typedef struct {
 int loadrwkernel(KVLangRuntime *runtime, const char *artifact);
 int unloadrwkernels(KVLangRuntime *runtime);
 
+typedef int (*KVLangReadOperand)(const void *, int, uint8_t *, uint64_t *);
+int launchrwkernelbound(KVLangRuntime *runtime, const char *name,
+                        const uint64_t *reads, uint16_t read_count,
+                        uint64_t *writes, uint16_t write_count, uint8_t *types,
+                        const void *frame, KVLangReadOperand read_operand);
 int launchrwkerneltyped(KVLangRuntime *runtime, const char *name,
                         const uint64_t *reads, uint16_t read_count,
                         uint64_t *writes, uint16_t write_count, uint8_t *types);

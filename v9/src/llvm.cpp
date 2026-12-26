@@ -321,6 +321,7 @@ static void lowerFunction(Module &module, const Function &function, bool region)
     auto word = builder.getInt64Ty();
     std::map<string, Value *> slots, written;
     auto localWrite = builder.CreateAlloca(builder.getInt8Ty());
+    builder.CreateStore(builder.getInt8(0), localWrite);
     if (!region) {
         for (size_t i = 0; i < function.outputs.size(); ++i) {
             auto &output = function.outputs[i];
@@ -360,6 +361,10 @@ static void lowerFunction(Module &module, const Function &function, bool region)
     builder.CreateBr(blocks.at(function.entry));
     auto load = [&](const Operand &value) -> Value * {
         if (value.name.empty()) return builder.getInt64(value.bits);
+        if (function.inplace.contains(value.name)) {
+            auto state = builder.CreateLoad(builder.getInt8Ty(), written.at(value.name));
+            reject(builder, builder.CreateICmpEQ(state, builder.getInt8(RWKERNEL_UNINITIALIZED)), builder.getInt32(-ENOENT));
+        }
         return builder.CreateLoad(word, slots.at(value.name));
     };
     for (auto &[row, step] : function.rows) {

@@ -1212,7 +1212,7 @@ fn next_ctime(kv: &mut Kv, key: &str) -> Result<i64, String> {
 
 pub(crate) enum Cell<'a> {
     Call(bool, &'a str, i32, i32, Pos),
-    Slot(&'a str, &'a str),
+    Slot(&'a str, &'a str, u8),
     Characters(&'a str, &'a str, &'a str),
     Literal(&'a str, &'a [u8]),
 }
@@ -1251,7 +1251,7 @@ pub(crate) fn visit_source(
     for (side, parameters) in [(-1, &signature.params), (1, &signature.returns)] {
         for (index, parameter) in parameters.iter().enumerate() {
             let column = side * (index as i32 + 1);
-            emit(0, column, Cell::Slot(&parameter.name, &parameter.value_type()))?;
+            emit(0, column, Cell::Slot(&parameter.name, &parameter.value_type(), kvkind::parameter_flags(parameter)))?;
         }
     }
     let mut signatures = HashMap::from([(name.to_string(), signature.clone())]);
@@ -1436,8 +1436,8 @@ fn write_func(
         match cell {
             Cell::Call(true, name, reads, writes, _) => kvkind::new_rwfunc_call(kv, &key, reads, writes, name),
             Cell::Call(false, name, reads, writes, _) => kvkind::new_rwkernel(kv, &key, reads, writes, name),
-            Cell::Slot(name, "") => kvkind::new_rwkernel(kv, &key, 0, 0, name),
-            Cell::Slot(name, kind) => kvkind::new_typed_rwkernel(kv, &key, name, kind),
+            Cell::Slot(name, "", _) => kvkind::new_rwkernel(kv, &key, 0, 0, name),
+            Cell::Slot(name, kind, _) => kvkind::new_typed_rwkernel(kv, &key, name, kind),
             Cell::Characters(value, kind, ty) => ffi::new_char(kv, &key, kind, value, ty),
             Cell::Literal(kind, bytes) => ffi::xvalue_to_wire(kv, &key, kind, bytes, i32::from(!bytes.is_empty()), kind),
         }
@@ -2306,7 +2306,7 @@ fn visit_instruction<'a>(
         let column = -(j as i32 + 1);
         if opcode == "_isnullptr" {
             let coordinate = params.get(r).ok_or_else(|| format!("isnullptr: unknown parameter {r}"))?;
-            emit(column, Cell::Slot(&coordinate[1..], ""))?;
+            emit(column, Cell::Slot(&coordinate[1..], "", 0))?;
             continue;
         }
         if let Some((kind, raw)) = adapted_literal_slot(rv, &s.operand_kind)? {
@@ -2415,7 +2415,7 @@ fn visit_slot(
     emit: impl FnOnce(Cell) -> Result<(), String>,
 ) -> Result<(), String> {
     if !is_literal(value) || value.starts_with('/') {
-        return emit(Cell::Slot(value, ty));
+        return emit(Cell::Slot(value, ty, 0));
     }
     if let Some(text) = value.strip_prefix('"') {
         let element = target_char.strip_prefix("[]").unwrap_or(target_char);

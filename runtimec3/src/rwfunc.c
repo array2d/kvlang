@@ -352,7 +352,8 @@ static int resolve_operand(const Frame *frame, int column, Slot *operand, char *
     return annotation.length && !same_type(annotation, operand->type) ? -EINVAL : 0;
 }
 
-static int read_operand(const Frame *frame, int column, uint8_t *type, uint64_t *value) {
+static int read_operand(const void *context, int column, uint8_t *type, uint64_t *value) {
+    const Frame *frame = context;
     Slot operand;
     REQUIRE_SUCCESS(resolve_operand(frame, column, &operand, NULL));
     *type = slot_string_encoding(operand);
@@ -739,9 +740,9 @@ static int execute(KVLangRuntime *runtime, const Frame *frame, const char *targe
             REQUIRE_SUCCESS(read_operand(frame, -i - 1, &types[i], &arguments[i]));
     }
     memset(types + reads, 0, writes);
-    int status = launchrwkerneltyped(runtime, target, arguments, reads, results, writes, types);
+    int status = launchrwkernelbound(runtime, target, arguments, reads, results, writes, types, frame, read_operand);
     for (int i = 0; i < writes; ++i)
-        if (types[reads + i])
+        if (types[reads + i] && types[reads + i] != RWKERNEL_UNINITIALIZED)
             REQUIRE_SUCCESS(write_operand(frame, i + 1, types[reads + i], results[i]));
     if (status)
         return status;
@@ -1056,6 +1057,23 @@ int readvthreadresults(KVLangRuntime *runtime, uint64_t identifier, uint64_t *wr
     return status;
 }
 
+static int initialize_inplace(KVLangRuntime *runtime, uint64_t identifier, const uint64_t *writes, uint16_t count) {
+    Frame frame;
+    REQUIRE_SUCCESS(current_frame(runtime, identifier, "running", &frame));
+    for (int column = 1; column <= count; ++column) {
+        Slice declared;
+        uint8_t flags;
+        REQUIRE_SUCCESS(parameter_type(&frame, column, &declared, &flags));
+        if (!(flags & 2)) continue;
+        uint8_t type = scalar_type(declared);
+        if (!type) return -ENOTSUP;
+        char key[128];
+        snprintf(key, sizeof key, "%s[0,%d]", frame.directory, column);
+        REQUIRE_SUCCESS(store_scalar(&frame, key, type, writes[column - 1]));
+    }
+    return 0;
+}
+
 int interpretrwfunc(KVLangRuntime *runtime, const char *function,
                     const uint64_t *reads, uint16_t read_count,
                     uint64_t *writes, uint16_t write_count) {
@@ -1063,7 +1081,9 @@ int interpretrwfunc(KVLangRuntime *runtime, const char *function,
         return -EINVAL;
     uint64_t identifier;
     REQUIRE_SUCCESS(createvthread(runtime, function, reads, read_count, write_count, &identifier));
-    int status = advance(runtime, identifier, false, NULL);
+    int status = write_count ? initialize_inplace(runtime, identifier, writes, write_count) : 0;
+    if (!status)
+        status = advance(runtime, identifier, false, NULL);
     if (status == KVLANG_HOST)
         status = -ENOTSUP;
     if (status == KVLANG_DONE)

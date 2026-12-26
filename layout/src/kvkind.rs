@@ -230,18 +230,21 @@ const ADDRESS: u8 = 8;
 const VARIADIC: u8 = 16;
 const SCOPE_SHIFT: u8 = 5;
 
-pub fn new_def_param(kv: &mut ffi::Kv, key: &str, parameter: &crate::ast::Param) -> Result<(), String> {
+pub(crate) fn parameter_flags(parameter: &crate::ast::Param) -> u8 {
     let reference = match parameter.by_ref.as_bytes().first() {
         Some(b'*') => POINTER,
         Some(b'@') => ADDRESS,
         _ => 0,
     };
-    let flags = reference
+    reference
         | u8::from(parameter.optional) * OPTIONAL
         | u8::from(parameter.inplace) * INPLACE
         | u8::from(parameter.ty.ends_with("...")) * VARIADIC
-        | ((parameter.scope as u8) << SCOPE_SHIFT);
-    let mut raw = vec![flags];
+        | ((parameter.scope as u8) << SCOPE_SHIFT)
+}
+
+pub fn new_def_param(kv: &mut ffi::Kv, key: &str, parameter: &crate::ast::Param) -> Result<(), String> {
+    let mut raw = vec![parameter_flags(parameter)];
     raw.extend_from_slice(parameter.value_type().as_bytes());
     raw.push(0);
     raw.extend_from_slice(parameter.name.as_bytes());
