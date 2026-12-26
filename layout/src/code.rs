@@ -1524,6 +1524,27 @@ fn collect_headers(
     Ok(())
 }
 
+pub fn implementation_sources(
+    path: Option<&std::path::Path>,
+    source: &str,
+) -> Result<(std::collections::BTreeMap<String, String>, [u8; 32]), String> {
+    use sha2::{Digest, Sha256};
+    let mut headers = std::collections::BTreeMap::new();
+    if let Some(path) = path {
+        collect_headers(path, source, "", &mut headers)?;
+    }
+    let mut digest = Sha256::new();
+    digest.update((source.len() as u64).to_le_bytes());
+    digest.update(source);
+    for (path, text) in &headers {
+        for part in [path, text] {
+            digest.update((part.len() as u64).to_le_bytes());
+            digest.update(part);
+        }
+    }
+    Ok((headers, digest.finalize().into()))
+}
+
 pub fn register_rwkernel(
     kv: &mut Kv,
     path: &std::path::Path,
@@ -1574,10 +1595,7 @@ fn register_implementation(
 ) -> Result<(), String> {
     let name = keytree::qualified_name(&decl.pkg, &decl.sig.name);
     let filename = &name.rsplit('/').next().unwrap()[1..];
-    let mut files = std::collections::BTreeMap::new();
-    if let (Some(path), "c") = (path, language) {
-        collect_headers(path, source, "", &mut files)?;
-    }
+    let (mut files, digest) = implementation_sources(path.filter(|_| language == "c"), source)?;
     let host = host || source.lines().any(|line| line.trim() == "#include \"kvlang_runtime.h\"");
     let target = if host { "host" } else if files.contains_key("rwkernel_slot.h") { "slot" } else { "compute" };
     files.insert(format!("{filename}.{extension}"), source.to_owned());
@@ -1591,21 +1609,28 @@ fn register_implementation(
     if !registered.is_empty() && kvkind::body(&registered) != origin.as_bytes() {
         return Err(format!("{name}: conflicting {language} implementations (inline and file)"));
     }
-    let mut fields = vec![(origin_key, origin), (format!("{base}/compiler"), compiler), (format!("{base}/target"), target)];
+    let target_key = format!("{base}/target");
+    let mut fields = vec![(origin_key, origin), (format!("{base}/compiler"), compiler)];
     fields.extend(files.iter().map(|(path, text)| (format!("{sources}{path}"), text.as_str())));
     let key = format!("{base}/‥ctime");
-    if !kv.get_one(&key).is_empty() && fields.iter().all(|(path, text)| {
-        let wire = kv.get_one(path);
-        !wire.is_empty() && ffi::xh_body_slice(&wire) == text.as_bytes()
-    }) {
+    let previous = kv.get_one(&target_key);
+    let published = !kv.get_one(&key).is_empty();
+    if published && kvspace::attribute(&previous, ffi::SOURCE_DIGEST) == Some(&digest)
+        && ffi::xh_body_slice(&previous) == target.as_bytes()
+        && fields.iter().all(|(path, text)| {
+            let wire = kv.get_one(path);
+            !wire.is_empty() && ffi::xh_body_slice(&wire) == text.as_bytes()
+        })
+    {
         return Ok(());
     }
     let ctime = next_ctime(kv, &key)?;
-    if !kv.get_one(&key).is_empty() {
+    if published {
         kv.del(&key)?;
         kv.del_tree(&sources)?;
     }
     if language == "c" { kv.del(&format!("/lib/{name}/.isa"))?; }
+    kv.set_implementation_target(&target_key, target, &digest)?;
     for (path, text) in fields {
         ffi::new_char_byte(kv, &path, text.as_bytes(), "[]char/utf8")?;
     }

@@ -154,8 +154,6 @@ static string implementation(const Library &library, Kernel &kernel, Instruction
 
 static void arrayAccess(const Library &library, Kernel &kernel, Instruction &step) {
     string base = "/lib/" + step.target;
-    auto dependency = step.target + "/.implementation/c";
-    auto time = library.ctime(dependency);
     bool write = step.target == "compactarray/_set";
     auto &array = write ? step.writes.front() : step.reads.front();
     const auto &type = array.type;
@@ -197,8 +195,7 @@ static void arrayAccess(const Library &library, Kernel &kernel, Instruction &ste
         for (size_t index = 1; index < step.reads.size(); ++index) typed(step.reads[index], "int64");
         typed(step.writes.front(), element);
     }
-    if (std::ranges::none_of(kernel.sources, [&](const auto &item) { return item.first == dependency; }))
-        kernel.sources.emplace_back(dependency, time);
+    library.bindBuiltin(kernel, step.target);
 }
 
 static Function foldMemberReads(Function function) {
@@ -236,15 +233,13 @@ static void readMember(const Library &library, Kernel &kernel, Instruction &step
     require(step.implementation == integerMemberLookup,
             "map path escapes an immediate integer read or presence check. Retain the original key binding");
     string base = "/lib/" + step.target;
-    auto dependency = step.target + "/.implementation/c";
     require(library.implementationTarget(step.target) == "slot" &&
                 library.text(base, "def rwkernel") == string("\2\0\1\0\0", 5) &&
                 accepts(library.parameter(base + "/.param/[0,-1]"), step.reads[0].type) &&
                 accepts(library.parameter(base + "/.param/[0,-2]"), "int64") &&
                 accepts(library.parameter(base + "/.param/[0,1]"), "int64"),
             "integer map read does not match registered slot signature");
-    if (std::ranges::none_of(kernel.sources, [&](const auto &item) { return item.first == dependency; }))
-        kernel.sources.emplace_back(dependency, library.ctime(dependency));
+    library.bindBuiltin(kernel, step.target);
     typed(step.reads[1], "int64", -2);
 }
 
@@ -286,6 +281,7 @@ static void operation(const Library &library, Kernel &kernel, Instruction &step)
         typed(step.writes[0], implementation(library, kernel, step));
         return;
     }
+    library.bindBuiltin(kernel, name);
     bool unary = name == "_copy" || name == "_not" || name == "_neg";
     require(count == (unary ? 1u : 2u), "wrong arity for " + name);
     bool arithmetic = name == "_mul" || name == "_add";

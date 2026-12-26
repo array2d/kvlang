@@ -24,6 +24,7 @@ typedef struct {
     const void *stack;
     uint32_t depth, row;
     int suspend;
+    const uint8_t *implementation;
 } KVLangBindings;
 
 int launchrwkernelbound(KVLangRuntime *runtime, const char *name,

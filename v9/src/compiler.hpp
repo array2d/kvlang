@@ -114,6 +114,7 @@ class Library {
     vector<string> targets(const string &path) const;
     string parameter(const string &key, const Operand *source = nullptr) const;
     string implementationTarget(const string &name) const;
+    void bindBuiltin(Kernel &kernel, const string &name) const;
     bool find(const string &key) const;
     string text(const string &key, const string &expected = "[]char/utf8") const;
     int64_t ctime(const string &name) const;

@@ -26,6 +26,7 @@ typedef struct {
     int reads, writes;
     const char **signature;
     int (*execute)(HostCall *);
+    const char *digest;
 } HostKernel;
 
 static bool vector_of(KVLangSlice type, const char *element) {
@@ -204,6 +205,8 @@ static int dispatch(HostCall *call, KVLangSlice name) {
         const HostKernel *kernel = &host_kernels[i];
         if (!slot_is(name, kernel->name))
             continue;
+        int status = check_implementation(call->space, kernel->name, kernel->digest, false);
+        if (status) return status;
         int reads = call->reads;
         if (kernel->reads < 0 ? reads < -kernel->reads - 1 : reads != kernel->reads)
             return -EINVAL;

@@ -111,6 +111,8 @@ pub fn remove_test_store(dsn: &str) {
     }
 }
 
+pub const SOURCE_DIGEST: u8 = 11;
+
 pub struct Kv {
     space: kvspace::KVSpace,
 }
@@ -138,6 +140,17 @@ impl Kv {
     pub fn patch_body_u16(&mut self, key: &str, offset: usize, value: u16) -> Result<(), String> {
         self.space.write_body(key, offset, &value.to_le_bytes())
             .map_err(|status| storage_error("patch", key, status))
+    }
+
+    pub fn set_implementation_target(&self, key: &str, target: &str, digest: &[u8; 32]) -> Result<(), String> {
+        let mut attributes = Vec::new();
+        for (tag, bytes) in [(1, b"[]char/utf8".as_slice()), (SOURCE_DIGEST, digest)] {
+            attributes.push(tag);
+            attributes.extend_from_slice(&(bytes.len() as u16).to_le_bytes());
+            attributes.extend_from_slice(bytes);
+        }
+        self.space.set(key, target.as_bytes(), &attributes, 0)
+            .map_err(|status| storage_error("set", key, status))
     }
 
     pub fn get_one(&self, key: &str) -> Vec<u8> {

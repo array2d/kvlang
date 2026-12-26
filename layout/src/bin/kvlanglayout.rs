@@ -42,6 +42,15 @@ fn layout_or_die(src: &str, dsn: &str) -> (Kv, Vec<String>) {
 fn main() {
     let args: Vec<String> = env::args().collect();
     if args.get(1).is_some_and(|action| action == "rwkernel") {
+        if args.get(2).is_some_and(|action| action == "--digest") {
+            for path in &args[3..] {
+                let (_, digest) = kvlanglayout::code::implementation_sources(Some(path.as_ref()), &read_src(path))
+                    .unwrap_or_else(|error| die(&format!("{path}: {error}")));
+                for byte in digest { print!("{byte:02x}"); }
+                println!();
+            }
+            return;
+        }
         let host = args.get(4).is_some_and(|value| value == "--host");
         let first = 4 + usize::from(host);
         if args.len() <= first {

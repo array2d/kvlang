@@ -92,6 +92,35 @@ string Library::implementationTarget(const string &name) const {
     return target;
 }
 
+void Library::bindBuiltin(Kernel &kernel, const string &name) const {
+    auto dependency = name + "/.implementation/c";
+    bool registered = find("/lib/" + name);
+    if (!registered) dependency = name;
+    if (std::ranges::find(kernel.sources, dependency, &std::pair<string, int64_t>::first) != kernel.sources.end()) return;
+    if (!registered) {
+        kernel.sources.emplace_back(name, 0);
+        return;
+    }
+    static const std::map<string, const char *> sources{
+#include "rwkernel_entries.h"
+    };
+    auto path = dependency + "/target";
+    if (!find("/lib/" + path)) throw Unsupported("missing C implementation for " + name, "/lib/" + path);
+    int64_t timestamp = ctime(dependency);
+    uint64_t offset;
+    if (kvspaceResolveOffset(space, path.data(), path.size(), &library, KVSPACE_TEXT_STRICT, &offset))
+        throw Failure("implementation changed during analysis", "stale-entry", "/lib/" + path);
+    const auto *wire = kvspaceXvalueInProcessAddress(space) + offset;
+    auto total = kvspaceXvalueHeadTotalLen(reinterpret_cast<const kvspaceXvalueHead *>(wire));
+    const uint8_t *digest;
+    uint16_t length;
+    if (!sources.contains(name) || kvspaceXvalueGetAttr(wire, total, RWKERNEL_SOURCE_DIGEST, &digest, &length) ||
+        length != RWKERNEL_DIGEST_LENGTH || std::memcmp(sources.at(name), digest, length))
+        throw Unsupported("registered source differs from built-in semantics for " + name,
+                          "/lib/" + name + "/.src/c/", "source-mismatch");
+    kernel.sources.emplace_back(dependency, timestamp);
+}
+
 bool Library::find(const string &key) const {
     return !definition(key).first.empty();
 }
@@ -321,8 +350,8 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
     }
     attribute(8, code.math);
     for (auto &[source, time] : kernel.sources) {
-        auto [type, bytes] = read(library, source + "/‥ctime");
-        if (type != "int64" || bytes.size() != sizeof time || number<int64_t>(bytes) != time)
+        auto [type, bytes] = read(library, time ? source + "/‥ctime" : source);
+        if (!time ? !type.empty() : type != "int64" || bytes.size() != sizeof time || number<int64_t>(bytes) != time)
             throw runtime_error(source + ": changed during compilation");
     }
     if (int status = kvspaceMakeIndex(space, "/rwkernel/llvm/", strlen("/rwkernel/llvm/"), NULL, KVSPACE_TEXT_LITERAL))

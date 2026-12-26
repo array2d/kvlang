@@ -1,6 +1,6 @@
 #define _DEFAULT_SOURCE
 #include "kvlang_runtime.h"
-#include "rwkernel_argument.h"
+#include "rwkernel_slot.h"
 
 #include <errno.h>
 #include <math.h>
@@ -28,6 +28,7 @@ typedef struct Source {
     struct Source *next;
     int64_t ctime;
     kvspace_anchor_t directory;
+    char implicit[];
 } Source;
 
 typedef struct RWKernel {
@@ -41,6 +42,7 @@ typedef struct RWKernel {
     uint16_t frame_words;
     MathFunction *math;
     const uint8_t *signature;
+    const char *digest;
     RWKernelArgument (*dispatch)(const uint64_t *, const uint8_t *);
     struct RWKernel *next;
     Source *sources;
@@ -104,6 +106,12 @@ static int check_sources(void *kvspace, const RWKernel *kernel) {
     }
     for (const Source *source = kernel->sources; source; source = source->next) {
         uint64_t offset;
+        if (!source->ctime) {
+            int status = kvspaceResolveOffset(kvspace, source->implicit, strlen(source->implicit),
+                                              &source->directory, KVSPACE_TEXT_STRICT, &offset);
+            if (status != -ENOENT) return status ? status : -ESTALE;
+            continue;
+        }
         int status = kvspaceResolveOffset(kvspace, "‥ctime", 8, &source->directory, KVSPACE_TEXT_LITERAL, &offset);
         if (status)
             return status == -ENOENT ? -ESTALE : status;
@@ -157,17 +165,20 @@ static int bind_sources(void *space, RWKernel *kernel, const uint8_t *record, si
                 return -ENOEXEC;
             }
         }
-        char directory[size + 1];
-        memcpy(directory, function, size);
-        directory[size] = '/';
-        kvspace_anchor_t anchor;
-        status = kvspaceAnchorOf(space, directory, size + 1, &library, KVSPACE_TEXT_STRICT, &anchor);
-        if (status)
-            return status == -ENOENT ? -ESTALE : status;
-        Source *source = malloc(sizeof *source);
-        if (!source)
-            return -ENOMEM;
-        memcpy(&source->ctime, record, sizeof source->ctime);
+        int64_t timestamp;
+        memcpy(&timestamp, record, sizeof timestamp);
+        kvspace_anchor_t anchor = library;
+        if (timestamp) {
+            char directory[size + 1];
+            memcpy(directory, function, size);
+            directory[size] = '/';
+            status = kvspaceAnchorOf(space, directory, size + 1, &library, KVSPACE_TEXT_STRICT, &anchor);
+            if (status) return status == -ENOENT ? -ESTALE : status;
+        } else if (!kernel->sources) return -ENOEXEC;
+        Source *source = malloc(sizeof *source + (timestamp ? 0 : size + 1));
+        if (!source) return -ENOMEM;
+        source->ctime = timestamp;
+        if (!timestamp) memcpy(source->implicit, function, size + 1);
         source->directory = anchor;
         source->next = kernel->sources;
         kernel->sources = source;
@@ -498,6 +509,12 @@ static int launch(KVLangRuntime *runtime, const char *name,
     int status = bind_kernel(runtime, name, &kernel);
     if (status)
         return release(runtime, status);
+    if (kernel->digest) {
+        status = bindings && bindings->implementation
+                   ? match_implementation(bindings->implementation, kernel->digest)
+                   : check_implementation(runtime->kvspace, name, kernel->digest, true);
+        if (status) return release(runtime, status);
+    }
     if (kernel->read_count != read_count || kernel->write_count != write_count)
         return release(runtime, -EINVAL);
     if (!types && (memchr(kernel->signature, RWKERNEL_READ_ARRAY, read_count) ||

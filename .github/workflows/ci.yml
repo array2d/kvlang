@@ -1315,6 +1315,36 @@ jobs:
               assert any(item["level"] == "statistic" and item["code"] == code and
                          item["location"] == f"/lib/analysis/{name}/.text/[1,0]" and
                          item["ctime"] and item["count"] == 1 for item in findings)
+          layout("""def plus_one(*int64 #value) -> (*int64 #result) { *value + 1 -> *result }
+          def test() -> () {
+            plus_one(7) -> x:int64
+            _int64(42.5) -> y:int64
+            _println(x, y)
+          }""")
+          command("bin/v9","compile",store,"/lib/plus_one")
+          assert run().stdout == "8 42\n"
+          for path in Path("rwkernel").glob("*.h"):
+              (work/path.name).write_bytes(path.read_bytes())
+          for name in ("_int64", "_println", "_add"):
+              original = Path("rwkernel", name + ".c")
+              alternate = work / original.name
+              alternate.write_bytes(original.read_bytes() + b"\n")
+              command("bin/kvlanglayout","rwkernel",store,"clang",alternate)
+              failed = subprocess.run(["bin/kvlang","run",store,"/lib/test"],capture_output=True,text=True)
+              assert failed.returncode and not failed.stdout and "[stale-entry]" in failed.stderr, (name, failed)
+              command("bin/kvlanglayout","rwkernel",store,"clang",original)
+              assert run().stdout == "8 42\n"
+          (work/"rwkernel_argument.h").write_bytes(Path("rwkernel/rwkernel_argument.h").read_bytes() + b"\n")
+          alternate.write_bytes(original.read_bytes())
+          command("bin/kvlanglayout","rwkernel",store,"clang",alternate)
+          failed = subprocess.run(["bin/v9","compile",store,"/lib/plus_one"],capture_output=True,text=True)
+          assert failed.returncode and "[source-mismatch]" in failed.stderr, failed
+          alternate.write_text(original.read_text().replace("left.bits + right.bits", "left.bits - right.bits"))
+          command("bin/kvlanglayout","rwkernel",store,"clang",alternate)
+          command("bin/v9","compile",store,"/lib/_add")
+          assert run().stdout == "6 42\n"
+          command("bin/kvlanglayout","rwkernel",store,"clang",original)
+          command("bin/v9","compile",store,"/lib/_add")
           import tutorial.test as tutorial
           command("bin/kvlanglayout","stdlib/time/duration.kv",store)
           def check_duration():

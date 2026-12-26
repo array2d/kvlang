@@ -27,6 +27,31 @@ static inline bool slot_is(KVLangSlice slice, const char *type) {
     return slice.length == strlen(type) && !memcmp(slice.data, type, slice.length);
 }
 
+static inline int match_implementation(const uint8_t *body, const char *expected) {
+    const uint8_t *wire = body - KVSPACE_XVALUE_HEAD_LEN;
+    uint64_t total = kvspaceXvalueHeadTotalLen((const kvspaceXvalueHead *)wire);
+    const uint8_t *digest;
+    uint16_t length;
+    if (kvspaceXvalueGetAttr(wire, total, RWKERNEL_SOURCE_DIGEST, &digest, &length) ||
+        length != RWKERNEL_DIGEST_LENGTH) return -EBADMSG;
+    return memcmp(digest, expected, length) ? -ESTALE : 0;
+}
+
+static inline int check_implementation(void *space, const char *name, const char *digest, bool implicit) {
+    kvspace_anchor_t library;
+    int status = kvspaceAnchorOf(space, "/lib/", 5, NULL, KVSPACE_TEXT_STRICT, &library);
+    if (status) return status;
+    uint64_t offset;
+    status = kvspaceResolveOffset(space, name, strlen(name), &library, KVSPACE_TEXT_STRICT, &offset);
+    if (status) return implicit && status == -ENOENT ? 0 : status;
+    char key[4096];
+    int length = snprintf(key, sizeof key, "%s/.implementation/c/target", name);
+    if (length < 0 || length >= (int)sizeof key) return -ENAMETOOLONG;
+    status = kvspaceResolveOffset(space, key, length, &library, KVSPACE_TEXT_STRICT, &offset);
+    if (status) return status;
+    return match_implementation(kvspaceXvalueInProcessAddress(space) + offset + KVSPACE_XVALUE_HEAD_LEN, digest);
+}
+
 static inline int slot_put(const RWKernelCall *call, const char *type, const void *data, uint32_t length) {
     if (*call->type && strcmp(call->type, type))
         return -EINVAL;

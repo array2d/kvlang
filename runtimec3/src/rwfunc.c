@@ -20,6 +20,7 @@ typedef KVLangSlot Slot;
 typedef struct {
     const char *name;
     int (*execute)(const RWKernelCall *);
+    const char *digest;
 } SlotKernel;
 
 #define KVLANG_SLOT_KERNELS
@@ -896,7 +897,7 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
     }
     if (cursor != end)
         return -EBADMSG;
-    KVLangBindings invocation = {frame, bind_output, &frame->stack, frame->position.stack, frame->position.row, false};
+    KVLangBindings invocation = {frame, bind_output, &frame->stack, frame->position.stack, frame->position.row, false, NULL};
     int status = launchrwkernelbound(runtime, name, values, reads, values + reads, writes, types, &invocation);
     if (status == -ESTALE || status == -ENOEXEC) {
         frame->rejected_entry = frame->position.row;
@@ -942,7 +943,7 @@ static int jump(const Frame *frame, int column, bool *enter, KVLangBackedge *bac
 }
 
 static int execute(KVLangRuntime *runtime, const Frame *frame, const char *target,
-                   uint16_t reads, uint16_t writes, uint64_t *arguments, bool automatic) {
+                   uint16_t reads, uint16_t writes, uint64_t *arguments, const Slot *implementation) {
     uint64_t *results = arguments + reads;
     uint8_t *types = (uint8_t *)(results + writes);
     unsigned maps = 0;
@@ -977,9 +978,10 @@ static int execute(KVLangRuntime *runtime, const Frame *frame, const char *targe
         REQUIRE_SUCCESS(bind_map_reader(frame->space, anchor, key, &readers[bound++], &arguments[i]));
     }
     memset(types + reads, 0, writes);
-    KVLangBindings bindings = {frame, bind_output, &frame->stack, frame->position.stack, frame->position.row, frame->suspend};
+    KVLangBindings bindings = {frame, bind_output, &frame->stack, frame->position.stack, frame->position.row, frame->suspend,
+                               implementation ? implementation->body.data : NULL};
     int status = launchrwkernelbound(runtime, target, arguments, reads, results, writes, types, &bindings);
-    if (automatic && maps && status == -ENOENT) return -ENOEXEC;
+    if (!implementation && maps && status == -ENOENT) return -ENOEXEC;
     for (int i = 0; i < writes; ++i)
         if (types[reads + i] && types[reads + i] < RWKERNEL_UNINITIALIZED)
             REQUIRE_SUCCESS(write_operand(frame, i + 1, types[reads + i], results[i]));
@@ -991,19 +993,19 @@ static int execute(KVLangRuntime *runtime, const Frame *frame, const char *targe
 }
 
 static int invoke(KVLangRuntime *runtime, const Frame *frame, const char *target,
-                  uint16_t reads, uint16_t writes, bool automatic) {
+                  uint16_t reads, uint16_t writes, const Slot *implementation) {
     size_t slots = reads + writes;
     uint64_t local_arguments[4];
     uint64_t *arguments = slots <= 3 ? local_arguments : malloc(slots * (sizeof(uint64_t) + 1));
     if (!arguments)
         return -ENOMEM;
-    int status = execute(runtime, frame, target, reads, writes, arguments, automatic);
+    int status = execute(runtime, frame, target, reads, writes, arguments, implementation);
     if (arguments != local_arguments)
         free(arguments);
     return status;
 }
 
-static int invoke_slots(const Frame *frame, const char *target, unsigned reads, unsigned writes) {
+static int invoke_slots(const Frame *frame, const char *target, unsigned reads, unsigned writes, const uint8_t *implementation) {
     if (writes != 1 || reads > 65)
         return -EINVAL;
     char source[KEY_CAPACITY], output[KEY_CAPACITY], type[KEY_CAPACITY];
@@ -1018,6 +1020,7 @@ static int invoke_slots(const Frame *frame, const char *target, unsigned reads, 
     RWKernelCall call = {frame->space, source, output, type, inputs, reads, anchor, suffix};
     for (size_t i = 0; i < sizeof slot_kernels / sizeof slot_kernels[0]; ++i) {
         if (!strcmp(slot_kernels[i].name, target)) {
+            REQUIRE_SUCCESS(match_implementation(implementation, slot_kernels[i].digest));
             REQUIRE_SUCCESS(slot_kernels[i].execute(&call));
             Position next = frame->position;
             ++next.row;
@@ -1086,17 +1089,17 @@ static int step(KVLangRuntime *runtime, Frame *frame, bool compiled, bool *enter
     if (!function) {
         char binding[KEY_CAPACITY + sizeof "/.implementation/c/target"];
         snprintf(binding, sizeof binding, "%s/.implementation/c/target", target);
-        Slot target_kind;
+        Slot target_kind = {0};
         int status = lookup_at(frame->space, &frame->library, binding, &target_kind);
         if (!status && slot_is(target_kind.body, "slot")) {
             *enter = true;
-            return invoke_slots(frame, target, reads, writes);
+            return invoke_slots(frame, target, reads, writes, target_kind.body.data);
         }
         if (!status && slot_is(target_kind.body, "host"))
             return KVLANG_HOST;
         if (status && status != -ENOENT)
             return status;
-        return invoke(runtime, frame, target, reads, writes, false);
+        return invoke(runtime, frame, target, reads, writes, &target_kind);
     }
     if (compiled) {
         char key[ARTIFACT_CAPACITY];
@@ -1112,7 +1115,7 @@ static int step(KVLangRuntime *runtime, Frame *frame, bool compiled, bool *enter
                 return -EBADMSG;
             if (length >= sizeof(int64_t) + name.length + 1 &&
                 !memcmp(sources + sizeof(int64_t), target, name.length + 1)) {
-                status = invoke(runtime, frame, key, reads, writes, true);
+                status = invoke(runtime, frame, key, reads, writes, NULL);
                 if (status == -EDOM || status == -EOVERFLOW) {
                     const uint8_t *signature;
                     if (kvspaceXvalueGetAttr(wire, total, 4, &signature, &length) || length < 5)

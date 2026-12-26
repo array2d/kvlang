@@ -8,6 +8,7 @@
     apply(log, 1) apply(log10, 1) apply(log2, 1) apply(pow, 2) apply(round, 1) \
     apply(sin, 1) apply(sinh, 1) apply(tan, 1) apply(tanh, 1) apply(trunc, 1)
 
+enum { RWKERNEL_SOURCE_DIGEST = 11, RWKERNEL_DIGEST_LENGTH = 32 };
 enum { RWKERNEL_CAN_FAIL = 1, RWKERNEL_REPORT_WRITES = 2, RWKERNEL_RECURSIVE = 4 };
 enum { RWKERNEL_PUBLICATION, RWKERNEL_DEPTH_LIMIT, RWKERNEL_DEPTH, RWKERNEL_SUSPEND, RWKERNEL_CALL_ROW, RWKERNEL_ARGUMENTS };
 enum { RWKERNEL_SUSPENDED = 4, RWKERNEL_MAXIMUM_DEPTH = 256 };
