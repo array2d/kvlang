@@ -956,6 +956,7 @@ fn reconstruct_sig(kv: &Kv, dir: &str, name: &str, nr: i32, nw: i32, dynamic: bo
 }
 
 fn write_parameters(kv: &mut Kv, base: &str, signature: &FuncSig) -> Result<(), String> {
+    kv.mkindex(&format!("{base}/"))?;
     let directory = keytree::lib_parameter_dir(base);
     kv.mkindex(&directory)?;
     for (direction, parameters) in [(-1, &signature.params), (1, &signature.returns)] {
@@ -1416,12 +1417,11 @@ fn write_func(
     let nw = fn_.sig.num_writes();
     let werr = |e: String| format!("kvspace write {func_dir}: {e}");
     kv.del_tree(&func_dir).map_err(werr)?;
-    kv.mkindex(&format!("{func_dir}/")).map_err(werr)?;
+    write_parameters(kv, &func_dir, &fn_.sig)?;
 
     kvkind::new_rwfunc_dir(kv, &format!("{func_dir}/")).map_err(werr)?;
     let text_dir = keytree::lib_text_dir(&func_dir);
     kv.mkindex(&text_dir).map_err(werr)?;
-    write_parameters(kv, &func_dir, &fn_.sig)?;
     kvkind::new_rwfunc_anchor(kv, &format!("{text_dir}[0,0]"), nr, nw, fn_.sig.dynamic())
         .map_err(werr)?;
     if let Some(source) = source {

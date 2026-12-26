@@ -13,6 +13,7 @@ typedef struct {
     uint32_t active;
 } KVLangRuntime;
 
+int checkrwkernel(KVLangRuntime *runtime, const char *name);
 int loadrwkernel(KVLangRuntime *runtime, const char *artifact);
 int unloadrwkernels(KVLangRuntime *runtime);
 

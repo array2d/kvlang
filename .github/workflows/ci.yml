@@ -434,6 +434,31 @@ jobs:
                   assert(destroyvthread(runtime, identifier) == 0);
               }
           }
+          static void check_publication(KVLangRuntime *runtime) {
+              uint64_t input[] = {4, 1, 2, 5}, output, offset;
+              const char *architecture = "/lib/_rotate/.isa";
+              const char *artifact = "/rwkernel/llvm/_rotate";
+              assert(checkrwkernel(runtime, "_rotate") == 0);
+              assert(launchrwkernel(runtime, "_rotate", input, 4, &output, 1) == 0 && output == 1112);
+              assert(kvspaceResolveOffset(runtime->kvspace, architecture, strlen(architecture), NULL, KVSPACE_TEXT_STRICT, &offset) == 0);
+              uint8_t *target = kvspaceXvalueInProcessAddress(runtime->kvspace) + offset + KVSPACE_XVALUE_HEAD_LEN;
+              uint8_t initial = target[0];
+              target[0] = 'x';
+              output = 17;
+              assert(launchrwkernel(runtime, "_rotate", input, 4, &output, 1) == -ENOEXEC && output == 17);
+              assert(loadrwkernel(runtime, artifact) == -ENOEXEC);
+              target[0] = initial;
+              assert(launchrwkernel(runtime, "_rotate", input, 4, &output, 1) == 0 && output == 1112);
+              assert(kvspaceFree(runtime->kvspace, architecture, strlen(architecture), NULL, KVSPACE_TEXT_STRICT) == 0);
+              assert(launchrwkernel(runtime, "_rotate", input, 4, &output, 1) == -ESTALE);
+              assert(checkrwkernel(runtime, "_rotate") == -ESTALE);
+              uint64_t deep[] = {301, 1, 2, 5};
+              assert(interpretrwfunc(runtime, "rotate", deep, 4, &output, 1) == -EOVERFLOW);
+              assert(launchrwkernel(runtime, "_forwarding", input, 2, &output, 1) == 0 && output == 5);
+              const char *forwarding = "/rwkernel/llvm/_forwarding";
+              assert(kvspaceFree(runtime->kvspace, forwarding, strlen(forwarding), NULL, KVSPACE_TEXT_STRICT) == 0);
+              assert(launchrwkernel(runtime, "_forwarding", input, 2, &output, 1) == -ENOENT);
+          }
           static void check_rotation(KVLangRuntime *runtime, const char *store) {
               uint64_t identifier, output, bias = 5;
               assert(createvthread(runtime, "relay_rotation", &bias, 1, 1, &identifier) == 0);
@@ -733,6 +758,7 @@ jobs:
               assert(launchrwkernel(&runtime, "_forwarding", tail, 2, &result, 1) == 0 && result == 4099);
               assert(interpretrwfunc(&runtime, "countdown", tail, 2, &result, 1) == 0 && result == 4099);
               assert(launchrwkernel(&runtime, "_countdown", tail, 2, &result, 1) == 0 && result == 4099);
+              check_publication(&runtime);
               uint64_t signed_pair[] = {INT64_MIN, UINT64_MAX};
               assert(launchrwkernel(&runtime, "_gcd", signed_pair, 2, &result, 1) == 0 && result == UINT64_MAX);
               assert(launchrwkernel(&runtime, "_quotient", signed_pair, 2, &result, 1) == 0 && result == (uint64_t)INT64_MIN);

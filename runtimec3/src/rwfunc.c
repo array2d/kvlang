@@ -649,7 +649,7 @@ static Slice artifact_attribute(const Frame *frame, const char *artifact, uint8_
     return memcmp(ctime, sources, sizeof(int64_t)) ? (Slice){0} : (Slice){rows, length};
 }
 
-static bool self_tail(const Frame *frame, Slice name) {
+static bool self_tail(KVLangRuntime *runtime, const Frame *frame, Slice name) {
     if (!frame->artifacts.node_offset || !slot_is(name, frame->function))
         return false;
     char key[ARTIFACT_CAPACITY];
@@ -659,7 +659,7 @@ static bool self_tail(const Frame *frame, Slice name) {
         uint32_t row;
         memcpy(&row, rows.data + i, sizeof row);
         if (row == frame->position.row)
-            return true;
+            return checkrwkernel(runtime, key) == 0;
     }
     return false;
 }
@@ -1021,7 +1021,7 @@ static int step(KVLangRuntime *runtime, Frame *frame, bool compiled, bool *enter
             return status;
         }
     }
-    if (self_tail(frame, name))
+    if (!compiled && self_tail(runtime, frame, name))
         return reuse_frame(frame, reads, writes);
     Frame child = {.thread = frame->thread, .library = frame->library};
     locate(&child, frame->space, frame->identifier, (Position){.stack = frame->position.stack + 1, .row = 1});

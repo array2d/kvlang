@@ -375,12 +375,19 @@ int main(int count, char **arguments) {
         status = run(&runtime, identifier, arguments, threshold, statistics);
     }
     char location[4096];
-    if ((status == -ENODATA || status == -ENOLINK) && !vthreaderrorlocation(&runtime, identifier, location)) {
-        const char *reason = status == -ENODATA ? "required output was not written before return [missing-write]"
-                                                : "cannot dereference an unbound parameter [unbound-parameter]";
-        fprintf(stderr, "%s: error: %s\n", location, reason);
-    } else if (status)
-        fprintf(stderr, "kvlang %s %s: %s\n", arguments[1], entry, strerror(-status));
+    if (status) {
+        const char *reason = strerror(-status);
+        switch (status) {
+            case -ENODATA: reason = "required output was not written before return [missing-write]"; break;
+            case -ENOLINK: reason = "cannot dereference an unbound parameter [unbound-parameter]"; break;
+            case -ESTALE: reason = "KVSpace binding or compiled dependency has changed [stale-entry]"; break;
+            case -ENOEXEC: reason = "incompatible rwkernel entry or target architecture [invalid-entry]"; break;
+        }
+        if (identifier && !vthreaderrorlocation(&runtime, identifier, location))
+            fprintf(stderr, "%s: error: %s\n", location, reason);
+        else
+            fprintf(stderr, "kvlang %s %s: %s\n", arguments[1], entry, reason);
+    }
     unloadrwkernels(&runtime);
     kvspaceClose(runtime.kvspace);
     return status ? 1 : 0;

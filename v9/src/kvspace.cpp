@@ -1,5 +1,6 @@
 #include "compiler.hpp"
 #include <bit>
+#include <chrono>
 #include <cerrno>
 #include <kvlangxvalue/kvlangxvalue.h>
 #include <rwkernel_argument.h>
@@ -254,6 +255,10 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
     };
     attribute(1, "[" + to_string(code.bytes.size()) + "]uint8");
     attribute(3, code.architecture);
+    auto now = std::chrono::system_clock::now().time_since_epoch();
+    Bytes publication;
+    append(publication, int64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(now).count()));
+    attribute(9, publication);
     Bytes signature, sources, tail, bindings;
     if (kernel.standalone()) {
         auto &entry = kernel.implementations.front();
