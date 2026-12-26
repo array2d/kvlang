@@ -640,6 +640,8 @@ void lowerRegion(const Library &library, Kernel &region) {
             if (step.target == "_div" || step.target == "_mod")
                 require(step.reads[1].name.empty() && step.reads[1].bits, "nested call requires a nonzero constant divisor");
             require(step.target != "kvlang/_resolvekey", "element update cannot replay a nested member access");
+            require(step.implementation.empty() || step.writes.front().type != "bool",
+                    "element update cannot replay a nested C boolean check");
         }
     }
 }

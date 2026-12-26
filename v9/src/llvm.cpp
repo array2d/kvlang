@@ -161,7 +161,7 @@ static void checkFusion(llvm::Function &wrapper, const string &name, const strin
                 (!(llvm::isa<llvm::BitCastInst>(cast) && cast->getDestTy()->isDoubleTy()) &&
                  !llvm::isa<llvm::SIToFPInst, llvm::ZExtInst>(cast)))
                 throw Unsupported("unsupported scalar conversion: " + name, key);
-        } else if (!llvm::isa<llvm::ReturnInst>(instruction)) {
+        } else if (!llvm::isa<llvm::ReturnInst, llvm::ICmpInst, llvm::FCmpInst, llvm::SelectInst>(instruction)) {
             throw Unsupported(string("expected pure scalar arithmetic, found ") + instruction.getOpcodeName(),
                               key);
         }
@@ -215,6 +215,9 @@ static llvm::Function *importSource(Module &module, const Implementation &entry,
         if (result == "double") call = "((Word){.number=" + call + "}).bits";
         source += "int " + symbol + "(const uint64_t *reads,uint64_t *writes,uint8_t *types,void (*const *math)(void)){";
         if (dynamic) source += "if(!types)return -" + to_string(EINVAL) + ";";
+        for (size_t i = 0; i < entry.inputs.size(); ++i)
+            if (entry.inputs[i] == "bool")
+                source += "if(reads[" + to_string(i) + "]>1)return -" + to_string(EINVAL) + ";";
         if (entry.name == "_div" || entry.name == "_mod") {
             if (entry.inputs != vector<string>{"int64", "int64"} || entry.result != "int64")
                 throw Unsupported("invalid integer division signature", key);
@@ -226,6 +229,9 @@ static llvm::Function *importSource(Module &module, const Implementation &entry,
                       ") || (result.type & (result.type-1)) || (result.type==RWKERNEL_BOOL && result.bits>1))return -" +
                       to_string(EINVAL) + ";types[" + to_string(entry.inputs.size()) + "]=result.type;";
             call = "result.bits";
+        } else if (entry.result == "bool") {
+            source += "uint64_t result=" + call + ";if(result>1)return -" + to_string(EINVAL) + ";";
+            call = "result";
         }
         source += "writes[0]=" + call + ";return 0;}\n";
     }
@@ -724,6 +730,8 @@ static void lowerFunction(Module &module, const Function &function, bool region,
                 result = compute(builder, module, step, std::move(arguments));
             }
             auto &output = step.writes.front();
+            if (!step.implementation.empty() && output.type == "bool")
+                failAtRow(builder.CreateICmpUGT(result, builder.getInt64(1)), builder.getInt32(-EINVAL), row);
             requireBinding(output.name);
             builder.CreateStore(result, slots.at(output.name));
         }

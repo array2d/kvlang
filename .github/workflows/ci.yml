@@ -1802,6 +1802,33 @@ jobs:
               assert execute("inspect") == "true false"
               compile_code("probe")
               assert execute("inspect") == "true false"
+              layout("""def strict/_flag(int64 #value) -> (bool #result) {
+                  c = r#"uint64_t rwkernel_flag(uint64_t value) { return value; }"#
+              }
+              def strict/_positive(int64 #value) -> (bool #result) {
+                  c = r#"uint64_t rwkernel_positive(uint64_t value) { return (int64_t)value > 0; }"#
+              }
+              def strict/read(*int64 #value) -> (*int64 #result) {
+                  strict/_flag(*value) -> flag:bool
+                  if (flag) { 10 -> *result } else { 11 -> *result }
+              }
+              def strict/check(*int64 #value) -> (*bool #result) { strict/_positive(*value) -> *result }
+              def strict/fail() -> () { strict/read(3) -> invalid:int64 }
+              def strict/test() -> () {
+                  strict/check(-1) -> a:bool
+                  strict/check(1) -> b:bool
+                  strict/read(0) -> c:int64
+                  strict/read(1) -> d:int64
+                  _println(a,b,c,d)
+              }""")
+              compile_code("strict/_flag")
+              compile_code("strict/_positive")
+              for compiled in [False,True]:
+                  if compiled:
+                      compile_code("strict/check")
+                      compile_code("strict/read")
+                  assert execute("strict/test") == "false true 11 10"
+                  execute("strict/fail",success=False)
               optional_loop = """def scan(optional *int64 #delta) -> (optional *int64 #answer) {
                   0 -> i:int64
                   0 -> total:int64
