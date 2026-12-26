@@ -1261,9 +1261,16 @@ fn flatten_expr_with(e: &Expr, lg: &mut LabelGen, extra: &mut Vec<Stmt>) -> Expr
         }
         if !arg.is_leaf() {
             let flat_expr = flatten_expr_with(arg, lg, extra);
-            if presence && flat_expr.op == ast::DEREF_OP {
-                new_args.push(ast::leaf(&format!("*{}", flat_expr.args[0].val)));
-                continue;
+            if presence {
+                let path = match flat_expr.op.as_str() {
+                    ast::DEREF_OP => Some(format!("*{}", flat_expr.args[0].val)),
+                    MEMBER_READ_OP => Some(flat_expr.member_path()),
+                    _ => None,
+                };
+                if let Some(path) = path {
+                    new_args.push(ast::leaf(&path));
+                    continue;
+                }
             }
             let tmp = lg.tmp();
             let prototype = if flat_expr.op == "struct/new" {

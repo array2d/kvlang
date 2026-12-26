@@ -412,6 +412,13 @@ impl Expr {
         symbol::lookup(op).precedence
     }
 
+    pub(crate) fn member_path(&self) -> String {
+        if let [base, member] = self.args.as_slice() {
+            return format!("{base}/{}", member.val);
+        }
+        self.to_string()
+    }
+
     fn string_prec(&self, outer_prec: i32) -> String {
         if self.is_leaf() {
             if self.quote != 0 {
@@ -512,10 +519,7 @@ impl Instruction {
             }
         }
         if e.op == MEMBER_READ_OP && e.args.len() >= 2 {
-            if let [base, member] = e.args.as_slice() {
-                return ("=".to_string(), vec![format!("{base}/{}", member.val)]);
-            }
-            return ("=".to_string(), vec![e.to_string()]);
+            return ("=".to_string(), vec![e.member_path()]);
         }
         let opcode = e.op.clone();
         let reads: Vec<String> = e

@@ -1965,6 +1965,10 @@ jobs:
                   command("bin/kvlanglayout","tutorial/runtimec/10-types/01-typed-map.kv",members)
                   command("bin/v9","compile",members,"/lib/")
                   assert command("bin/kvlang","run",members,"/lib/test") == "total = 30\nmax = 20"
+                  for case, expected in [("05-dict/literal", "h/x = 1\nh/z = 42\nhas x: true"),
+                                         ("10-types/03-map-return", "n = 42\nx = 7\nmiss = true")]:
+                      command("bin/kvlanglayout", "tutorial/runtimec/"+case+".kv",members)
+                      assert command("bin/kvlang","run",members,"/lib/test") == expected
                   command("bin/kvlanglayout","tutorial/runtimec/08-leetcode/202_happy_number.kv",members)
                   assert command("bin/kvlang","run",members,"/lib/test") == "1"
                   assert command("bin/v9","compile",members,"/lib/is_happy") == "/rwkernel/llvm/_is_happy"

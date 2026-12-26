@@ -2368,7 +2368,7 @@ fn visit_instruction<'a>(
                     if !lower::is_none_comparable(&ty) {
                         return Err(format!("{opcode}: 无法与 None 比较——另一侧 `{other}` 的类型 `{ty}` 不在判空能力面内"));
                     }
-                    ty
+                    if ty.starts_with(['*', '/']) { ty } else { format!("*{ty}") }
                 }
                 _ => String::new(),
             };

@@ -135,7 +135,7 @@ fn narrowing_never_invents_a_kind_outside_the_union() {
 }
 
 #[test]
-fn none_preserves_the_pointer_type_and_leaves_missing_values_untyped() {
+fn none_preserves_the_pointer_type_of_static_and_dynamic_members() {
     let (_pointer_directory, mut pointers) = compile(
         "pointer_none",
         include_str!("../../tutorial/runtimec/16-runtimec-corpus/pointer/pointer_none.kv"),
@@ -149,9 +149,10 @@ fn none_preserves_the_pointer_type_and_leaves_missing_values_untyped() {
         assert!(kvkind::body(&pointers.get_one(&key)).is_empty());
     }
 
-    let (_dictionary_directory, dictionary) = compile(
+    let (_dictionary_directory, mut dictionary) = compile(
         "dictionary_none",
         include_str!("../../tutorial/runtimec/05-dict/literal.kv"),
     );
-    assert_eq!(dictionary.get_one("/lib/test/.text/[10,-2]"), [0; 16]);
+    assert_eq!(slot_text(&mut dictionary, "/lib/test/.text/[9,-1]"), "h/x\0int64");
+    assert_eq!(dictionary.langtype_of("/lib/test/.text/[9,-2]"), "*int64");
 }
