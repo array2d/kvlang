@@ -62,6 +62,20 @@ fn compile(tag: &str, src: &str) -> (TempDir, Kv) {
 }
 
 #[test]
+fn parameter_slots_remove_one_pointer_layer() {
+    let (_dir, mut kv) = compile(
+        "pointer_depth",
+        "rwfunc pass(**int64 #source) -> (**int64 #target) {\n    *source -> *target\n}\n",
+    );
+    for column in [-1, 1] {
+        let slot = kv.get_one(&format!("/lib/pass/.param/[0,{column}]"));
+        assert_eq!(kvkind::body(&slot), b"*int64");
+        let key = format!("/lib/pass/.text/[1,{column}]");
+        assert_eq!(slot_text(&mut kv, &key), format!("*[0,{column}]\0*int64"));
+    }
+}
+
+#[test]
 fn mixed_precision_params_keep_their_own_types() {
     let (_dir, mut kv) = compile(
         "mixed",

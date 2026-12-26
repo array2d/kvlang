@@ -98,11 +98,8 @@ impl Param {
 
     pub fn value_type(&self) -> String {
         let ty = self.ty.strip_suffix("...").unwrap_or(&self.ty);
-        if ty.starts_with('/') || ty.starts_with('*') {
-            format!("{}{ty}", self.by_ref)
-        } else {
-            ty.to_string()
-        }
+        let prefix = self.by_ref.strip_prefix(['*', '@']).unwrap_or(&self.by_ref);
+        format!("{prefix}{ty}")
     }
 }
 
@@ -159,10 +156,7 @@ impl FuncSig {
         self.params
             .iter()
             .chain(self.returns.iter())
-            .map(|p| {
-                let ty = p.ty.strip_suffix("...").unwrap_or(&p.ty);
-                ty.trim_start_matches(['*', '@']).to_string()
-            })
+            .map(Param::value_type)
             .collect()
     }
 

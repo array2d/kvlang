@@ -626,10 +626,6 @@ fn analyze_func(
                 string_literals.insert((row, column), kind.to_owned());
             };
             check_call_arguments(inst, sigs, external, &mut bind_string, |slot| {
-                let (name, _) = lower::normalize_slot_name(slot);
-                if let Some(ty) = param_langtype.get(&name) {
-                    return ty.clone();
-                }
                 read_slot_type(
                     slot, &param_langtype, &source_langtypes, &declared,
                     &declared_source, &type_sets, structs, &stable,
@@ -1265,7 +1261,7 @@ pub(crate) fn visit_source(
     for (side, parameters) in [(-1, &signature.params), (1, &signature.returns)] {
         for (index, parameter) in parameters.iter().enumerate() {
             let column = side * (index as i32 + 1);
-            emit(0, column, Cell::Slot(&parameter.name, &parameter.ty))?;
+            emit(0, column, Cell::Slot(&parameter.name, &parameter.value_type()))?;
         }
     }
     let mut signatures = HashMap::from([(name.to_string(), signature.clone())]);
@@ -1758,6 +1754,11 @@ fn slot_static_type(
     structs: &lower::StructTable,
     stable: &HashMap<String, String>,
 ) -> String {
+    let (lookup_name_owned, is_deref) = lower::normalize_slot_name(name);
+    let lookup_name = lookup_name_owned.as_str();
+    if let Some(t) = param_langtype.get(lookup_name) {
+        return narrow_union(t.clone(), lookup_name, stable);
+    }
     if !lower::slot_is_plain_name(name) {
         let resolved = lower::resolve_slot_type(name, declared_source, structs, declared_source)
             .or_else(|| lower::resolve_slot_type(name, declared, structs, declared));
@@ -1768,8 +1769,6 @@ fn slot_static_type(
             }
         }
     }
-    let (lookup_name_owned, is_deref) = lower::normalize_slot_name(name);
-    let lookup_name = lookup_name_owned.as_str();
     let declared_any = declared.get(lookup_name).filter(|t| !t.is_empty());
     if let Some(t) = declared_any {
         let value = if is_deref {
@@ -1785,9 +1784,6 @@ fn slot_static_type(
         if !t.is_empty() {
             return narrow_union(t, lookup_name, stable);
         }
-    }
-    if let Some(t) = param_langtype.get(lookup_name).filter(|t| !t.is_empty()) {
-        return narrow_union(t.clone(), lookup_name, stable);
     }
     if let Some(t) = stable.get(lookup_name).filter(|t| !t.is_empty()) {
         return t.clone();
@@ -2016,6 +2012,10 @@ fn write_slot_type(
     structs: &lower::StructTable,
     stable: &HashMap<String, String>,
 ) -> String {
+    let (name, _) = lower::normalize_slot_name(orig);
+    if let Some(t) = param_langtype.get(&name) {
+        return t.clone();
+    }
     if let Some(t) = s.write_types.get(j).filter(|t| !t.is_empty()) {
         return t.clone();
     }
@@ -2031,9 +2031,6 @@ fn write_slot_type(
     }
     if let Some(t) = member_read_type(s, declared, structs, stable) {
         return t;
-    }
-    if let Some(t) = param_langtype.get(orig).filter(|t| !t.is_empty()) {
-        return t.clone();
     }
     if let Some(t) = lower::resolve_slot_type(orig, declared_source, structs, declared_source) {
         return narrow_union(t, orig, stable);
