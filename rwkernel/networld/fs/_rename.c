@@ -1,4 +1,4 @@
-// def rwkernel networld/fs/_rename([]char/utf32|[]char/utf8 #source, []char/utf32|[]char/utf8 #destination) -> (int64 #result)
+// def networld/fs/_rename([]char/utf32|[]char/utf8 #source, []char/utf32|[]char/utf8 #destination) -> (int64 #result)
 #include "kvlang_runtime.h"
 
 static int rwkernel_networld_fs_rename(HostCall *call) {

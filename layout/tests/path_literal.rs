@@ -42,7 +42,7 @@ fn quoted_path_in_write_slot_is_rejected() {
     ));
     std::fs::write(
         &file,
-        "rwfunc f() -> () {\n    42 -> \"/tmp/pathlit/a\"\n}\n",
+        "def f() -> () {\n    42 -> \"/tmp/pathlit/a\"\n}\n",
     )
     .unwrap();
     let dsn = kvlanglayout::ffi::test_dsn(&format!("pathlit_cli_{}", std::process::id()));
@@ -140,40 +140,40 @@ fn global_data_access_requires_parameters() {
         "path:[]char/utf8 = \"/data/x\"\nkvspace/_del(path)",
         "kvspace/_listlen(\"/data/\" + \"x\") -> n:int64",
     ] {
-        let source = format!("rwfunc bad(int64 #key) -> () {{\n{statement}\n}}\n");
+        let source = format!("def bad(int64 #key) -> () {{\n{statement}\n}}\n");
         let error = vet(&source).expect_err(statement);
         assert!(error.contains("rwfunc bad") && error.contains("路径"), "{source}: {error}");
         assert!(vet_with_store(&mut kv, &source).is_err());
         assert!(compile(&mut kv, &source).is_err());
         assert!(kv.get_one("/lib/bad/.text/[0,0]").is_empty());
     }
-    assert!(vet("rwfunc init() -> () {\n 1 -> /data/x\n}\n").is_err());
-    assert!(vet("rwfunc bad(int64 #/data/x) -> () {}\n").is_err());
-    vet("rwfunc display() -> () {\n_println(\"/data/x\")\n}\n").unwrap();
-    vet("rwfunc read([]char/utf8 #path) -> (*int64 #count) {\nkvspace/_listlen(path) -> *count\n}\n").unwrap();
+    assert!(vet("def init() -> () {\n 1 -> /data/x\n}\n").is_err());
+    assert!(vet("def bad(int64 #/data/x) -> () {}\n").is_err());
+    vet("def display() -> () {\n_println(\"/data/x\")\n}\n").unwrap();
+    vet("def read([]char/utf8 #path) -> (*int64 #count) {\nkvspace/_listlen(path) -> *count\n}\n").unwrap();
 }
 
 #[test]
 fn dynamic_members_permissions_follow_the_root() {
-    vet("rwfunc put(*int64 #key) -> (*'[int64]'int64 #table) {\n1 -> (*table)/{key}\n}\n").unwrap();
-    vet("rwfunc put(*int64 #key) -> (inplace *'[int64]'int64 #table) {\n(*table)/{key} + 1 -> (*table)/{key}\n}\n")
+    vet("def put(*int64 #key) -> (*'[int64]'int64 #table) {\n1 -> (*table)/{key}\n}\n").unwrap();
+    vet("def put(*int64 #key) -> (inplace *'[int64]'int64 #table) {\n(*table)/{key} + 1 -> (*table)/{key}\n}\n")
         .unwrap();
     for source in [
-        "rwfunc bad(*int64 #key, *'[int64]'int64 #table) -> () {\n1 -> (*table)/{key}\n}\n",
-        "rwfunc bad(*int64 #key) -> (*'[int64]'int64 #table) {\n(*table)/{key} + 1 -> (*table)/{key}\n}\n",
-        "rwfunc bad([]char/utf8 #path) -> () {\nkvspace/_del(path)\n}\n",
-        "rwfunc bad(int64 #value) -> () {\np:*int64 = &value\nq:*int64 = p\n1 -> *q\n}\n",
+        "def bad(*int64 #key, *'[int64]'int64 #table) -> () {\n1 -> (*table)/{key}\n}\n",
+        "def bad(*int64 #key) -> (*'[int64]'int64 #table) {\n(*table)/{key} + 1 -> (*table)/{key}\n}\n",
+        "def bad([]char/utf8 #path) -> () {\nkvspace/_del(path)\n}\n",
+        "def bad(int64 #value) -> () {\np:*int64 = &value\nq:*int64 = p\n1 -> *q\n}\n",
     ] {
         let error = vet(source).unwrap_err();
         assert!(error.contains("读参") || error.contains("inplace"), "{source}: {error}");
     }
-    vet("rwfunc local() -> () {\nv:int64 = 2\np:*int64 = &v\nq:*int64 = p\n1 -> *q\n}\n").unwrap();
+    vet("def local() -> () {\nv:int64 = 2\np:*int64 = &v\nq:*int64 = p\n1 -> *q\n}\n").unwrap();
 }
 
 #[test]
 fn inplace_is_required_through_calls() {
-    let definition = "rwfunc increment() -> (inplace *int64 #counter) {\n*counter + 1 -> *counter\n}\n";
-    let caller = "rwfunc forward() -> (*int64 #counter) {\nincrement() -> *counter\n}\n";
+    let definition = "def increment() -> (inplace *int64 #counter) {\n*counter + 1 -> *counter\n}\n";
+    let caller = "def forward() -> (*int64 #counter) {\nincrement() -> *counter\n}\n";
     let (_store, mut kv) = fresh_kv("inplace");
     assert!(vet(&format!("{definition}{caller}")).unwrap_err().contains("inplace"));
     compile(&mut kv, definition).unwrap();
@@ -192,7 +192,7 @@ fn raw_quoted_path_in_write_slot_is_rejected() {
     ));
     std::fs::write(
         &file,
-        "rwfunc f() -> () {\n    42 -> r\"/tmp/pathlit/c\"\n}\n",
+        "def f() -> () {\n    42 -> r\"/tmp/pathlit/c\"\n}\n",
     )
     .unwrap();
     let dsn = kvlanglayout::ffi::test_dsn(&format!("pathlit_raw_{}", std::process::id()));
@@ -214,23 +214,23 @@ fn raw_quoted_path_in_write_slot_is_rejected() {
 #[test]
 fn paths_follow_arguments_across_calls() {
     let (_store, mut kv) = fresh_kv("delegated");
-    let leaf = "rwfunc count([]char/utf8 #base) -> () {\nkvspace/_listlen(base) -> total:int64\n}\n";
-    let wrapper = "rwfunc relay([]char/utf8 #path) -> () {\ncount(path)\n}\n";
-    let caller = "rwfunc bypass() -> () {\nrelay(\"/data/\")\n}\n";
+    let leaf = "def count([]char/utf8 #base) -> () {\nkvspace/_listlen(base) -> total:int64\n}\n";
+    let wrapper = "def relay([]char/utf8 #path) -> () {\ncount(path)\n}\n";
+    let caller = "def bypass() -> () {\nrelay(\"/data/\")\n}\n";
     assert!(vet(&format!("{caller}{wrapper}{leaf}")).unwrap_err().contains("路径字面量"));
     compile(&mut kv, leaf).unwrap();
     compile(&mut kv, wrapper).unwrap();
     assert!(vet_with_store(&mut kv, caller).unwrap_err().contains("路径字面量"));
     assert!(compile(&mut kv, caller).is_err());
     compile(&mut kv, "relay(\"/data/\")\n").unwrap();
-    vet("rwfunc show([]char/utf8 #text) -> () {\n_println(text)\n}\nrwfunc display() -> () {\nshow(\"/data/\")\n}\n").unwrap();
+    vet("def show([]char/utf8 #text) -> () {\n_println(text)\n}\ndef display() -> () {\nshow(\"/data/\")\n}\n").unwrap();
 }
 
 #[test]
 fn printlib_follows_the_declared_tree() {
     let (_store, mut kv) = fresh_kv("printlib");
     let recursive = r#"
-rwfunc printlib([]char/utf8 #root/**) -> () {
+def printlib([]char/utf8 #root/**) -> () {
     kvspace/_listlen(root) -> count:int64
     index:int64 = 0
     while (index < count) {
@@ -257,15 +257,15 @@ printlib("/lib/")
     let children = recursive.replace("#root/**", "#root/*");
     let direct = children.replace("printlib(child)", "");
     compile(&mut kv, &direct).unwrap();
-    let key = "/lib/printlib/‥path_scopes";
-    assert_eq!(kvkind::body(&kv.get_one(key)), &[2]);
+    let scope = |kv: &Kv| kvkind::def_param_full(&kv.get_one("/lib/printlib/.param/[0,-1]")).unwrap().scope as u8;
+    assert_eq!(scope(&kv), 2);
     assert!(compile(&mut kv, &children).unwrap_err().contains("#root/**"));
-    assert_eq!(kvkind::body(&kv.get_one(key)), &[2]);
+    assert_eq!(scope(&kv), 2);
     compile(&mut kv, recursive).unwrap();
-    assert_eq!(kvkind::body(&kv.get_one(key)), &[3]);
-    assert!(kvlanglayout::printlib(&mut kv, "/lib/printlib").contains("#path1/**"));
+    assert_eq!(scope(&kv), 3);
+    assert!(kvlanglayout::printlib(&mut kv, "/lib/printlib").contains("#root/**"));
     assert!(kvlanglayout::format(recursive).unwrap().contains("#root/**"));
-    let caller = "rwfunc inspect([]char/utf8 #base/*) -> () {\nprintlib(base)\n}\n";
+    let caller = "def inspect([]char/utf8 #base/*) -> () {\nprintlib(base)\n}\n";
     assert!(vet_with_store(&mut kv, caller).unwrap_err().contains("#base/**"));
     compile(&mut kv, &caller.replace("#base/*", "#base/**")).unwrap();
 }
@@ -273,7 +273,7 @@ printlib("/lib/")
 #[test]
 fn child_access_requires_the_same_parent_and_preserves_read_only() {
     let lookup = r#"
-rwfunc lookup([]char/utf8 #root/*, []char/utf8 #other/**) -> () {
+def lookup([]char/utf8 #root/*, []char/utf8 #other/**) -> () {
     kvspace/_listat(root, 0) -> name:[]char/utf8
     child:[]char/utf8 = root + name
     kvspace/_exist(child) -> found:bool
@@ -301,19 +301,19 @@ rwfunc lookup([]char/utf8 #root/*, []char/utf8 #other/**) -> () {
 
 #[test]
 fn string_paths_do_not_gain_access_through_addresses_or_members() {
-    let body = "rwfunc inspect([]char/utf8 #root/*) -> () {\nkvspace/_listat(root, 0) -> name:[]char/utf8\nroot/{name} -> value:int64\n}\n";
+    let body = "def inspect([]char/utf8 #root/*) -> () {\nkvspace/_listat(root, 0) -> name:[]char/utf8\nroot/{name} -> value:int64\n}\n";
     vet(body).unwrap();
     assert!(vet(&body.replace("root/{name}", "root/{root}")).is_err());
     assert!(vet(&body.replace("root/{name}", "root/\"../private\"")).is_err());
-    assert!(vet("rwfunc bad() -> () {\ntext:[]char/utf8 = \"/data/\"\np:*[]char/utf8 = &text\nkvspace/_listlen(*p) -> count:int64\n}\n").is_err());
-    vet("rwfunc local() -> () {\np:*int64 = None\nx:int64 = 7\n&x -> p\n_println(*p)\n}\n").unwrap();
+    assert!(vet("def bad() -> () {\ntext:[]char/utf8 = \"/data/\"\np:*[]char/utf8 = &text\nkvspace/_listlen(*p) -> count:int64\n}\n").is_err());
+    vet("def local() -> () {\np:*int64 = None\nx:int64 = 7\n&x -> p\n_println(*p)\n}\n").unwrap();
 }
 
 #[test]
 fn delegated_subtree_writes_cannot_expand_the_callers_scope() {
     let (_store, mut kv) = fresh_kv("subtree_write");
-    let remove = "rwfunc remove() -> (*[]char/utf8 #root/**) {\nkvspace/_deltree(*root)\n}\n";
-    let forward = "rwfunc forward() -> (*[]char/utf8 #target/*) {\nremove() -> *target\n}\n";
+    let remove = "def remove() -> (*[]char/utf8 #root/**) {\nkvspace/_deltree(*root)\n}\n";
+    let forward = "def forward() -> (*[]char/utf8 #target/*) {\nremove() -> *target\n}\n";
     assert!(vet(&remove.replace("#root/**", "#root/*")).unwrap_err().contains("#root/**"));
     assert!(vet(&format!("{forward}{remove}")).unwrap_err().contains("#target/**"));
     compile(&mut kv, remove).unwrap();
@@ -323,7 +323,7 @@ fn delegated_subtree_writes_cannot_expand_the_callers_scope() {
 
 #[test]
 fn mixed_member_access_requires_the_full_path_scope() {
-    let direct = "rwfunc lookup([]char/utf8 #root/*, int64 #key) -> () {\nroot/{key} -> value:int64\n}\n";
+    let direct = "def lookup([]char/utf8 #root/*, int64 #key) -> () {\nroot/{key} -> value:int64\n}\n";
     vet(direct).unwrap();
     for path in ["root/{key}/name", "root/name/{key}", "root/{key}/{key}"] {
         let shallow = direct.replace("root/{key}", path);
@@ -335,7 +335,7 @@ fn mixed_member_access_requires_the_full_path_scope() {
 #[test]
 fn dynamic_write_forms_share_the_same_key_resolution() {
     let (_store, mut kv) = fresh_kv("dynamic_write");
-    let source = "rwfunc set() -> () {\nm:'[]char/utf8'int64 = {}\nk:[]char/utf8 = \"a\"\nm/{k} = 4\n5 -> m/{k}\nm/{k} -> v:int64\n}\n";
+    let source = "def set() -> () {\nm:'[]char/utf8'int64 = {}\nk:[]char/utf8 = \"a\"\nm/{k} = 4\n5 -> m/{k}\nm/{k} -> v:int64\n}\n";
     let rendered = kvlanglayout::format(source).unwrap();
     assert_eq!(rendered.matches("m/{k}").count(), 3, "{rendered}");
     compile(&mut kv, &rendered).unwrap();
@@ -349,8 +349,8 @@ fn dynamic_write_forms_share_the_same_key_resolution() {
 
 #[test]
 fn definitions_cannot_replace_packages_or_become_packages() {
-    let child = "lib a/f {\nrwfunc g() -> () {}\n}\n";
-    let parent = "lib a {\nrwfunc f() -> () {}\n}\n";
+    let child = "lib a/f {\ndef g() -> () {}\n}\n";
+    let parent = "lib a {\ndef f() -> () {}\n}\n";
     for (first, second, path) in [(child, parent, "a/f/g"), (parent, child, "a/f")] {
         let (_store, mut kv) = fresh_kv(&path.replace('/', "_"));
         assert!(vet(&format!("{first}{second}")).unwrap_err().contains("/lib/a/f"));

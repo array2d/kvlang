@@ -239,9 +239,9 @@ static int load_code(KVLangRuntime *runtime, const char *name, const RWKernel **
         return -EBADMSG;
 
 #if defined(__aarch64__)
-    static const char target[] = "aarch64";
+    static const char target[] = "cpu/arm/aarch64";
 #elif defined(__x86_64__)
-    static const char target[] = "x86_64";
+    static const char target[] = "cpu/x86/x86_64";
 #else
 #error Unsupported processor
 #endif

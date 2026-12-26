@@ -1,4 +1,4 @@
-// def rwkernel kvlang/_printstack([]char/utf32 #thread) -> ([]char/utf32 #result)
+// def kvlang/_printstack([]char/utf32 #thread) -> ([]char/utf32 #result)
 #include "kvlang_runtime.h"
 
 extern int kvlangLayoutPrintstack(const char *, const char *, char *, uint32_t, char *, uint32_t);

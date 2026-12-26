@@ -1,4 +1,4 @@
-// def rwkernel http/_call([]char/utf32 #method, []char/utf32 #header, []char/utf32 #url, []char/utf32 #body) -> ([]char/utf32 #response)
+// def http/_call([]char/utf32 #method, []char/utf32 #header, []char/utf32 #url, []char/utf32 #body) -> ([]char/utf32 #response)
 #include "kvlang_runtime.h"
 
 #include <curl/curl.h>

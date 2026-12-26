@@ -1,4 +1,4 @@
-// def rwkernel networld/fs/_list([]char/utf32|[]char/utf8 #path) -> (*'[int64]'[]char/utf32 #names)
+// def networld/fs/_list([]char/utf32|[]char/utf8 #path) -> (*'[int64]'[]char/utf32 #names)
 #include "kvlang_runtime.h"
 
 #include <dirent.h>

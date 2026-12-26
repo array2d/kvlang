@@ -1,4 +1,4 @@
-// def rwkernel math/_floor(int64|float64 #value) -> (float64 #result)
+// def math/_floor(int64|float64 #value) -> (float64 #result)
 #include "../rwkernel_argument.h"
 #include <math.h>
 

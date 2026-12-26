@@ -2154,7 +2154,7 @@ fn infer_op_type(
         | "math/tan" | "math/asin" | "math/acos" | "math/atan" | "math/atan2" | "math/sinh"
         | "math/cosh" | "math/tanh" | "math/floor" | "math/ceil" | "math/round" | "math/trunc"
         | "math/log2" | "math/log10" | "math/hypot" => return "float64".to_string(),
-        "math/isnan" | "math/isinf" | "math/isfinite" => return "bool".to_string(),
+        "isnullptr" | "math/isnan" | "math/isinf" | "math/isfinite" => return "bool".to_string(),
         "sign" => return "int64".to_string(),
         "abs" | "neg" => {
             return if !reads.is_empty() {
@@ -2486,7 +2486,7 @@ fn exact_kind(
         | "math/acos" | "math/atan" | "math/atan2" | "math/sinh" | "math/cosh" | "math/tanh"
         | "math/floor" | "math/ceil" | "math/round" | "math/trunc" | "math/log2" | "math/log10"
         | "math/hypot" => return Some("float64".to_string()),
-        "math/isnan" | "math/isinf" | "math/isfinite" => return Some("bool".to_string()),
+        "isnullptr" | "math/isnan" | "math/isinf" | "math/isfinite" => return Some("bool".to_string()),
         "sign" => return Some("int64".to_string()),
         "kvlen"
         | "compactarray/numel"

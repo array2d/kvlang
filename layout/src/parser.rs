@@ -306,25 +306,8 @@ impl Parser {
                 continue;
             }
 
-            if self.peek().kind == Kind::Ident && self.peek().value == "rwkernel" {
-                let decl = self.parse_rwkernel_decl();
-                f.rwkernel_decls.push(decl);
-            } else if self.peek().kind == Kind::Ident && self.peek().value == "rwfunc" {
-                if f.package.is_empty() {
-                    let pos = self.peek().pos;
-                    self.errors.push(Diagnostic {
-                        pos,
-                        message: "rwfunc outside lib block — registering under /lib/<name>; consider wrapping in 'lib pkgname { }'".to_string(),
-                        info: true,
-                        warn: false,
-                        source: String::new(),
-                        src_file: String::new(),
-                        src_name: String::new(),
-                    });
-                }
-                let mut func = self.parse_func();
-                func.comments = comments;
-                f.funcs.push(func);
+            if self.peek().kind == Kind::Ident && self.peek().value == "def" {
+                self.parse_definition(&mut f, "", comments);
             } else if matches!(self.peek().kind, Kind::If | Kind::While | Kind::For) {
                 let t = self.peek();
                 let lower = t.kind.to_str().to_lowercase();
@@ -433,17 +416,8 @@ impl Parser {
                 f.structs.push(decl);
                 continue;
             }
-            if self.peek().kind == Kind::Ident && self.peek().value == "rwkernel" {
-                let mut decl = self.parse_rwkernel_decl();
-                decl.pkg = pkg.clone();
-                decl.comments = comments;
-                f.rwkernel_decls.push(decl);
-                continue;
-            } else if self.peek().kind == Kind::Ident && self.peek().value == "rwfunc" {
-                let mut func = self.parse_func();
-                func.pkg = pkg.clone();
-                func.comments = comments;
-                f.funcs.push(func);
+            if self.peek().kind == Kind::Ident && self.peek().value == "def" {
+                self.parse_definition(f, &pkg, comments);
                 continue;
             }
             let sts = self.parse_stmt();
@@ -473,12 +447,60 @@ impl Parser {
         f.package = prev_pkg;
     }
 
-    fn parse_func(&mut self) -> Func {
-        let start = self.peek().pos;
-        let sig = self.parse_func_sig();
-        self.check_param_types(&sig, SignatureSite::Rwfunc);
+    fn parse_definition(&mut self, file: &mut ast::File, package: &str, comments: Vec<String>) {
+        let start = self.advance().pos;
+        let name = self.qualified_name();
+        let leaf = symbol::rwkernel_instruction_basename(&name);
+        if leaf == "_" || leaf.is_empty() {
+            self.error_at(start, "定义名末段不能是 _".into());
+        }
+        let is_kernel = symbol::rwkernel_instruction_has_prefix(&name);
+        let mut sig = FuncSig { name, params: Vec::new(), returns: Vec::new() };
+        self.expect(Kind::LParen);
+        sig.params = self.parse_param_list_side(Kind::RParen, true);
+        self.expect(Kind::RParen);
+        if self.eat(Kind::Arrow) {
+            self.skip_newlines();
+            if self.eat(Kind::LParen) {
+                sig.returns = self.parse_param_list_side(Kind::RParen, false);
+                self.expect(Kind::RParen);
+            } else {
+                sig.returns = self.parse_param_list_side(Kind::LBrace, false);
+            }
+        }
+        self.check_param_types(&sig, if is_kernel { SignatureSite::RwDeclaration } else { SignatureSite::Rwfunc });
         self.check_variadic(&sig);
         self.check_param_dup(&sig);
+        let pkg = package.to_owned();
+        if is_kernel {
+            if sig.params.iter().chain(&sig.returns).any(|p| p.scope != ast::PathScope::Value) {
+                self.error_at(start, "子路径范围只用于 rwfunc 参数".to_string());
+            }
+            let implementation = if self.next_statement_token(0).kind == Kind::LBrace {
+                self.skip_newlines_and_comments();
+                self.advance();
+                self.skip_newlines_and_comments();
+                let language = self.peek();
+                if language.value != "c" || self.peek_at(1).value != "=" {
+                    self.error_at(language.pos, format!("{}: 读写码只允许登记实现，期待 c = 原始字符串", sig.name));
+                    while !matches!(self.peek().kind, Kind::EOF | Kind::RBrace) { self.advance(); }
+                    self.expect(Kind::RBrace);
+                    None
+                } else {
+                    self.advance();
+                    self.advance();
+                    let literal = self.expect(Kind::Literal);
+                    if literal.quote != b'r' || literal.value.trim().is_empty() {
+                        self.error_at(literal.pos, "c 实现必须是非空原始字符串".into());
+                    }
+                    self.skip_newlines_and_comments();
+                    self.expect(Kind::RBrace);
+                    Some(literal.value)
+                }
+            } else { None };
+            file.rwkernel_decls.push(RwkernelDecl { comments, sig, pkg, implementation });
+            return;
+        }
         self.ptr_params = sig
             .params
             .iter()
@@ -500,61 +522,7 @@ impl Parser {
         self.finish_flow(outer_flow);
         self.ptr_params.clear();
         self.value_params.clear();
-        Func {
-            declaration: Some((start, end)),
-            comments: Vec::new(),
-            sig,
-            body,
-            pkg: String::new(),
-        }
-    }
-
-    fn parse_rwkernel_decl(&mut self) -> RwkernelDecl {
-        let declaration_position = self.advance().pos;
-        let mut decl = RwkernelDecl {
-            comments: Vec::new(),
-            sig: FuncSig {
-                name: String::new(),
-                params: Vec::new(),
-                returns: Vec::new(),
-            },
-            pkg: String::new(),
-        };
-        if self.peek().kind == Kind::Ident {
-            decl.sig.name = self.qualified_name();
-        }
-        if self.peek().kind == Kind::LParen {
-            self.advance();
-            decl.sig.params = self.parse_param_list_side(Kind::RParen, true);
-            self.expect(Kind::RParen);
-        }
-        if self.peek().kind == Kind::Arrow {
-            self.advance();
-            self.skip_newlines();
-            if self.peek().kind == Kind::LParen {
-                self.advance();
-                decl.sig.returns = self.parse_param_list_side(Kind::RParen, false);
-                self.expect(Kind::RParen);
-            }
-        }
-        let next = self.next_statement_token(0);
-        if next.kind == Kind::LBrace {
-            self.error_at(next.pos, format!("rwkernel {} 只能声明签名，不能有 kvlang 函数体", decl.sig.name));
-            self.skip_newlines_and_comments();
-            self.advance();
-            self.parse_body();
-            self.expect(Kind::RBrace);
-        }
-        if !symbol::rwkernel_instruction_has_prefix(&decl.sig.name) {
-            self.error_at(declaration_position, format!("rwkernel {}: instruction name must start with _", decl.sig.name));
-        }
-        if decl.sig.params.iter().chain(&decl.sig.returns).any(|p| p.scope != ast::PathScope::Value) {
-            self.error_at(declaration_position, "子路径范围只用于 rwfunc 参数".to_string());
-        }
-        self.check_param_types(&decl.sig, SignatureSite::RwDeclaration);
-        self.check_variadic(&decl.sig);
-        self.check_param_dup(&decl.sig);
-        decl
+        file.funcs.push(Func { declaration: Some((start, end)), comments, sig, body, pkg });
     }
 
     fn parse_struct_decl(&mut self) -> StructDecl {
@@ -636,38 +604,6 @@ impl Parser {
         }
     }
 
-    fn parse_func_sig(&mut self) -> FuncSig {
-        let declaration_position = self.advance().pos;
-        let mut sig = FuncSig {
-            name: String::new(),
-            params: Vec::new(),
-            returns: Vec::new(),
-        };
-        if self.peek().kind == Kind::Ident {
-            sig.name = self.advance().value;
-        }
-        if symbol::rwkernel_instruction_has_prefix(&sig.name) {
-            self.error_at(declaration_position, format!("rwfunc {}: function name must not start with _", sig.name));
-        }
-        if self.peek().kind == Kind::LParen {
-            self.advance();
-            sig.params = self.parse_param_list_side(Kind::RParen, true);
-            self.expect(Kind::RParen);
-        }
-        if self.peek().kind == Kind::Arrow {
-            self.advance();
-            self.skip_newlines();
-            if self.peek().kind == Kind::LParen {
-                self.advance();
-                sig.returns = self.parse_param_list_side(Kind::RParen, false);
-                self.expect(Kind::RParen);
-            } else {
-                sig.returns = self.parse_param_list_side(Kind::LBrace, false);
-            }
-        }
-        sig
-    }
-
     fn parse_type(&mut self) -> String {
         let raw = self.parse_type_raw();
         if type_has_any(&raw) {
@@ -713,7 +649,7 @@ impl Parser {
                     self.advance();
                 }
                 Kind::Comment => return sb,
-                Kind::Ident if t.value == "inplace" && depth == 0 && !sb.is_empty() => return sb,
+                Kind::Ident if matches!(t.value.as_str(), "inplace" | "optional") && depth == 0 && !sb.is_empty() => return sb,
                 Kind::Ident | Kind::Literal if t.value.starts_with('#') => {
                     self.errors.push(Diagnostic {
                         pos: t.pos,
@@ -769,23 +705,21 @@ impl Parser {
                 continue;
             }
             let mut inplace = false;
-            let at = self.peek();
-            if at.kind == Kind::Ident && at.value == "inplace" {
+            let mut optional = false;
+            while self.peek().kind == Kind::Ident {
+                let modifier = self.peek();
+                let flag = match modifier.value.as_str() {
+                    "inplace" => &mut inplace,
+                    "optional" => &mut optional,
+                    _ => break,
+                };
                 self.advance();
-                if is_read_side {
-                    self.errors.push(Diagnostic {
-                        pos: at.pos,
-                        warn: false,
-                        info: false,
-                        message: "`inplace` 只能修饰 rwfunc 或 rwkernel 的写参；读参不得标记 \
-                                  ——正确形态是写参列表里的 `inplace T #name`，读参直接写 `T #name`"
-                            .to_string(),
-                        source: String::new(),
-                        src_file: String::new(),
-                        src_name: String::new(),
-                    });
-                } else {
-                    inplace = true;
+                if *flag {
+                    self.error_at(modifier.pos, format!("重复的参数修饰符 {}", modifier.value));
+                }
+                *flag = true;
+                if is_read_side && modifier.value == "inplace" {
+                    self.error_at(modifier.pos, "`inplace` 只能修饰 rwfunc 或 rwkernel 的写参；读参不得标记".to_string());
                 }
             }
             if self.peek().kind == Kind::Comment {
@@ -809,6 +743,7 @@ impl Parser {
                     by_ref: String::new(),
                     has_ty: false,
                     inplace,
+                    optional,
                 });
                 continue;
             }
@@ -839,6 +774,7 @@ impl Parser {
                     by_ref: String::new(),
                     has_ty: true,
                     inplace: false,
+                    optional,
                 });
                 continue;
             }
@@ -865,15 +801,15 @@ impl Parser {
                 });
             }
             let after = self.peek();
-            if after.kind == Kind::Ident && after.value == "inplace" {
+            if after.kind == Kind::Ident && matches!(after.value.as_str(), "inplace" | "optional") {
                 self.advance();
                 self.errors.push(Diagnostic {
                     pos: after.pos,
                     warn: false,
                     info: false,
                     message: format!(
-                        "`inplace` 写在参数类型之前：`inplace {}`；写在名字之后不再接受",
-                        ty.trim()
+                        "`{0}` 写在参数类型之前：`{0} {1}`；写在名字之后不再接受",
+                        after.value, ty.trim()
                     ),
                     source: String::new(),
                     src_file: String::new(),
@@ -892,7 +828,7 @@ impl Parser {
             if scope != ast::PathScope::Value && !super::lower::base_is_path_string(&ty_value) {
                 self.error_at(t.pos, format!("子路径参数 {name} 需要字符路径类型"));
             }
-            params.push(Param { scope, name, ty: ty_value, by_ref, has_ty: true, inplace });
+            params.push(Param { scope, name, ty: ty_value, by_ref, has_ty: true, inplace, optional });
         }
         params
     }
@@ -1965,6 +1901,16 @@ impl Parser {
                 self.parse_list_item(&mut args, "argument list");
             }
             self.expect(Kind::RParen);
+            if symbol::rwkernel_instruction_basename(&name) == "_" {
+                self.error_at(self.peek().pos, "调用名末段不能是 _".into());
+            }
+            if name == "isnullptr" {
+                let valid = matches!(args.as_slice(), [parameter] if bare_ptr_param(self, parameter).is_some());
+                if !valid {
+                    self.error_at(self.peek().pos, "isnullptr 必须传入一个未解引用的指针形参名".into());
+                }
+                return Some(ast::call("isnullptr", args));
+            }
             return Some(explicit_source_call(&name, args));
         }
 

@@ -102,6 +102,9 @@ pub fn display(data: &[u8], lt: &str) -> String {
     if k.is_empty() {
         return "None".to_string();
     }
+    if k == KIND_DEF_LANGTYPE {
+        return format!("{k}:{}", crate::ast::param_decl(&def_param_full(data).expect("invalid parameter")));
+    }
     let b = body(data);
     if ffi::langtype_is_pointer(lt) {
         return match ptr_target(data) {
@@ -214,53 +217,59 @@ pub fn new_typed_rwkernel(kv: &mut ffi::Kv, key: &str, name: &str, langtype: &st
     ffi::xvalue_to_wire(kv, key, KIND_RWKERNEL, &raw, 1, KIND_RWKERNEL)
 }
 
-pub fn new_def_rwkernel(kv: &mut ffi::Kv, key: &str, nr: i32, nw: i32, dynamic: bool) -> Result<(), String> {
-    ffi::xvalue_to_wire(kv, key, KIND_DEF_RWKERNEL, &counts_body(nr, nw, dynamic)?, 1, KIND_DEF_RWKERNEL)
+pub fn new_def_rwkernel(kv: &mut ffi::Kv, key: &str, nr: i32, nw: i32, dynamic: bool, source: &str) -> Result<(), String> {
+    let mut header = counts_body(nr, nw, dynamic)?;
+    header.extend_from_slice(source.as_bytes());
+    ffi::xvalue_to_wire(kv, key, KIND_DEF_RWKERNEL, &header, 1, KIND_DEF_RWKERNEL)
 }
 
-pub const INPLACE_SUFFIX: &str = " inplace";
+const OPTIONAL: u8 = 1;
+const INPLACE: u8 = 2;
+const POINTER: u8 = 4;
+const ADDRESS: u8 = 8;
+const VARIADIC: u8 = 16;
+const SCOPE_SHIFT: u8 = 5;
 
-pub fn new_def_langtype(kv: &mut ffi::Kv, key: &str, langtype: &str) -> Result<(), String> {
-    ffi::xvalue_to_wire(kv, key, KIND_DEF_LANGTYPE, langtype.as_bytes(), 1, KIND_DEF_LANGTYPE)
+pub fn new_def_param(kv: &mut ffi::Kv, key: &str, parameter: &crate::ast::Param) -> Result<(), String> {
+    let reference = match parameter.by_ref.as_bytes().first() {
+        Some(b'*') => POINTER,
+        Some(b'@') => ADDRESS,
+        _ => 0,
+    };
+    let flags = reference
+        | u8::from(parameter.optional) * OPTIONAL
+        | u8::from(parameter.inplace) * INPLACE
+        | u8::from(parameter.ty.ends_with("...")) * VARIADIC
+        | ((parameter.scope as u8) << SCOPE_SHIFT);
+    let mut raw = vec![flags];
+    raw.extend_from_slice(parameter.value_type().as_bytes());
+    raw.push(0);
+    raw.extend_from_slice(parameter.name.as_bytes());
+    ffi::xvalue_to_wire(kv, key, KIND_DEF_LANGTYPE, &raw, 1, KIND_DEF_LANGTYPE)
 }
 
-pub fn new_def_langtype_with_inplace(kv: &mut ffi::Kv, key: &str, langtype: &str, inplace: bool) -> Result<(), String> {
-    let clean = langtype.strip_suffix(INPLACE_SUFFIX).unwrap_or(langtype);
-    if inplace {
-        let mut raw = String::with_capacity(clean.len() + INPLACE_SUFFIX.len());
-        raw.push_str(clean);
-        raw.push_str(INPLACE_SUFFIX);
-        ffi::xvalue_to_wire(kv, key, KIND_DEF_LANGTYPE, raw.as_bytes(), 1, KIND_DEF_LANGTYPE)
-    } else {
-        new_def_langtype(kv, key, clean)
-    }
-}
-
-pub fn def_langtype_full(data: &[u8]) -> Option<(String, bool)> {
-    if data.is_empty() || ffi::xh_is_none(data) {
-        return None;
-    }
-    let b = body(data);
-    if b.is_empty() {
-        return None;
-    }
-    let raw = String::from_utf8_lossy(b);
-    match raw.strip_suffix(INPLACE_SUFFIX) {
-        Some(ty) => Some((ty.to_string(), true)),
-        None => Some((raw.into_owned(), false)),
-    }
-}
-
-pub fn new_def_param(kv: &mut ffi::Kv, key: &str, langtype: &str) -> Result<(), String> {
-    new_def_param_with_inplace(kv, key, langtype, false)
-}
-
-pub fn new_def_param_with_inplace(kv: &mut ffi::Kv, key: &str, langtype: &str, inplace: bool) -> Result<(), String> {
-    new_def_langtype_with_inplace(kv, key, langtype, inplace)
-}
-
-pub fn def_param_full(data: &[u8]) -> Option<(String, bool)> {
-    def_langtype_full(data)
+pub fn def_param_full(data: &[u8]) -> Option<crate::ast::Param> {
+    use crate::ast::{Param, PathScope};
+    let (&flags, payload) = body(data).split_first()?;
+    let (value, name) = std::str::from_utf8(payload).ok()?.split_once('\0')?;
+    let reference = match flags & (POINTER | ADDRESS) {
+        0 => "",
+        POINTER => "*",
+        ADDRESS => "@",
+        _ => return None,
+    };
+    let ty = value.trim_start_matches(['*', '@']);
+    let by_ref = format!("{reference}{}", &value[..value.len() - ty.len()]);
+    let scope = [PathScope::Value, PathScope::Key, PathScope::Children, PathScope::Tree];
+    Some(Param {
+        name: name.to_owned(),
+        scope: *scope.get((flags >> SCOPE_SHIFT) as usize)?,
+        ty: if flags & VARIADIC != 0 { format!("{ty}...") } else { ty.to_owned() },
+        by_ref,
+        has_ty: true,
+        optional: flags & OPTIONAL != 0,
+        inplace: flags & INPLACE != 0,
+    })
 }
 
 pub fn new_struct(kv: &mut ffi::Kv, key: &str) -> Result<(), String> {

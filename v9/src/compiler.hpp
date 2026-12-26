@@ -59,6 +59,10 @@ struct Function {
     vector<Finding> retained;
 };
 
+inline string cSourceKey(const string &name) {
+    return "/lib/" + name + "/.src/c/" + name.substr(name.rfind('/') + 2) + ".c";
+}
+
 struct Implementation {
     string name, source, result;
     vector<string> inputs;
@@ -101,6 +105,7 @@ class Library {
     Library(const Library &) = delete;
     Library &operator=(const Library &) = delete;
     vector<string> targets(const string &path) const;
+    string parameter(const string &key) const;
     string implementationTarget(const string &name) const;
     bool find(const string &key) const;
     string text(const string &key, const string &expected = "[]char/utf8") const;

@@ -1,5 +1,7 @@
 #include "compiler.hpp"
 #include <charconv>
+#include <filesystem>
+#include <sstream>
 #include <rwkernel_argument.h>
 
 namespace v9 {
@@ -73,6 +75,35 @@ static void requireCompute(const Library &library, const string &name) {
                           {}, "runtime-dispatch");
 }
 
+static string sourceTree(const Library &library, const string &root, const string &file,
+                         std::set<string> &headers) {
+    std::istringstream input(library.text(root + file));
+    string result, line;
+    unsigned number = 0;
+    while (std::getline(input, line)) {
+        ++number;
+        auto start = line.find_first_not_of(" \t");
+        if (start == string::npos || line.compare(start, 10, "#include \"") != 0) {
+            if (line != "#pragma once") result += line;
+            result += '\n';
+            continue;
+        }
+        auto end = line.find('"', start + 10);
+        if (end == string::npos) throw Unsupported("invalid local include", root + file);
+        auto include = line.substr(start + 10, end - start - 10);
+        if (include == "../rwkernel_argument.h") include.erase(0, 3);
+        auto path = (std::filesystem::path(file).parent_path() / include).lexically_normal();
+        if (path.is_absolute() || path.string().starts_with("../"))
+            throw Unsupported("include outside source tree", root + file);
+        if (headers.insert(path.string()).second) {
+            result += "#line 1 \"" + root + path.string() + "\"\n";
+            result += sourceTree(library, root, path.string(), headers);
+        }
+        result += "#line " + to_string(number + 1) + " \"" + root + file + "\"\n";
+    }
+    return result;
+}
+
 static Implementation readImplementation(const Library &library, Kernel &kernel, const string &name) {
     requireCompute(library, name);
     string base = "/lib/" + name;
@@ -81,23 +112,17 @@ static Implementation readImplementation(const Library &library, Kernel &kernel,
     auto time = library.ctime(dependency);
     string compiler = library.text(prefix + "/compiler");
     require(compiler == "clang", "cannot fuse C with " + compiler);
-    auto source = library.text(base + ".src");
-    for (string include : {"#include \"rwkernel_argument.h\"", "#include \"../rwkernel_argument.h\""}) {
-        auto position = source.find(include);
-        if (position == string::npos) continue;
-        auto header = library.text(prefix + "/rwkernel_argument.h");
-        if (header.starts_with("#pragma once")) header.erase(0, 12);
-        source.replace(position, include.size(), header);
-        break;
-    }
+    std::set<string> headers;
+    auto root = base + "/.src/c/";
+    auto source = sourceTree(library, root, cSourceKey(name).substr(root.size()), headers);
     auto signature = library.text(base, "def rwkernel");
     require(signature.size() == 5 && signature.substr(2) == string("\1\0\0", 3),
             base + ": expected fixed inputs and one scalar output");
     unsigned count = uint8_t(signature[0]) | (uint8_t(signature[1]) << 8);
-    Implementation entry{name, std::move(source), library.text(base + "/[0,1]", "def langtype"), {}, {}};
+    Implementation entry{name, std::move(source), library.parameter(base + "/.param/[0,1]"), {}, {}};
     argumentMask(entry.result);
     for (unsigned i = 1; i <= count; ++i) {
-        auto type = library.text(base + "/[0,-" + to_string(i) + "]", "def langtype");
+        auto type = library.parameter(base + "/.param/[0,-" + to_string(i) + "]");
         argumentMask(type);
         entry.unions.push_back(type.contains('|'));
         entry.inputs.push_back(std::move(type));
@@ -150,8 +175,8 @@ static void arrayAccess(const Library &library, Kernel &kernel, Instruction &ste
     string element(end + 1);
     require(library.text(base + "/.implementation/c/target") == "slot", "expected array slot kernel");
     auto signature = library.text(base, "def rwkernel");
-    auto input = library.text(base + "/[0,-1]", "def langtype");
-    auto output = library.text(base + "/[0,1]", "def langtype");
+    auto input = library.parameter(base + "/.param/[0,-1]");
+    auto output = library.parameter(base + "/.param/[0,1]");
     if (write) {
         auto &range = kernel.functions.front().range;
         require(array.name == range.array && step.dimensions.size() == 1 && element == "int64",
@@ -164,7 +189,7 @@ static void arrayAccess(const Library &library, Kernel &kernel, Instruction &ste
         typed(step.reads[1], element);
     } else {
         require(signature == string("\2\0\1\0\1", 5) && accepts(input, "[+]" + element) &&
-                    library.text(base + "/[0,-2]", "def langtype") == "int64" && accepts(output, element),
+                    library.parameter(base + "/.param/[0,-2]") == "int64" && accepts(output, element),
                 "invalid array read signature");
         for (size_t index = 1; index < step.reads.size(); ++index) typed(step.reads[index], "int64");
         typed(step.writes.front(), element);
@@ -195,7 +220,7 @@ static void operation(const Library &library, Kernel &kernel, Instruction &step)
                     signature.substr(2) == string("\1\0\0", 3),
                 base + ": expected fixed scalar signature");
         for (size_t i = 0; i < count; ++i) {
-            string declared = library.text(base + "/[0,-" + to_string(i + 1) + "]", "def langtype");
+            string declared = library.parameter(base + "/.param/[0,-" + to_string(i + 1) + "]");
             auto &actual = step.reads[i].type;
             if (!accepts(declared, actual))
                 throw Failure("expected " + declared + ", got " + actual, "type-mismatch", {}, -int(i + 1));
@@ -218,7 +243,7 @@ static void operation(const Library &library, Kernel &kernel, Instruction &step)
         typed(step.reads[i], type, -int(i + 1));
     string output = comparison(name) ? "bool" : type;
     if (registered)
-        require(accepts(library.text(base + "/[0,1]", "def langtype"), output),
+        require(accepts(library.parameter(base + "/.param/[0,1]"), output),
                 base + ": wrong primitive result");
     typed(step.writes[0], output);
 }
@@ -405,7 +430,8 @@ vector<Kernel> compile(const Library &library, const string &path, Diagnostics &
         return result;
     }
     string symbol = name.substr(0, start) + "_" + leaf;
-    require(!primitive(symbol) && !library.find("/lib/" + symbol + ".src"),
+    string owner = "/lib/" + symbol;
+    require(!primitive(symbol) && (!library.find(owner) || library.text(owner, "def rwkernel").substr(5) == name),
             symbol + " already belongs to a rwkernel");
     auto root = library.function(name);
     if (requestedHeader) {

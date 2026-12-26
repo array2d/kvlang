@@ -1,4 +1,4 @@
-// def rwkernel math/_sin(int64|float64 #value) -> (float64 #result)
+// def math/_sin(int64|float64 #value) -> (float64 #result)
 #include "../rwkernel_argument.h"
 #include <math.h>
 

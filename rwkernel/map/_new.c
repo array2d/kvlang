@@ -1,4 +1,4 @@
-// def rwkernel map/_new() -> (*'[int64]'int64|'int64'int64|'[int64]'[]char/utf32 #result)
+// def map/_new() -> (*'[int64]'int64|'int64'int64|'[int64]'[]char/utf32 #result)
 #include "../rwkernel_slot.h"
 
 static int rwkernel_map_new(const RWKernelCall *call) {

@@ -30,7 +30,7 @@ fn diagnostic(src: &str) -> String {
 #[test]
 fn inplace_positive_same_instruction_read_write() {
     let src = "\
-rwfunc add_to(*int64 #n, int64 #d) -> (inplace *int64 #acc) {
+def add_to(*int64 #n, int64 #d) -> (inplace *int64 #acc) {
 \t*acc + d -> *acc
 }
 ";
@@ -44,7 +44,7 @@ rwfunc add_to(*int64 #n, int64 #d) -> (inplace *int64 #acc) {
 #[test]
 fn inplace_negative_never_read() {
     let src = "\
-rwfunc only_write(*int64 #a) -> (inplace *int64 #acc) {
+def only_write(*int64 #a) -> (inplace *int64 #acc) {
 \t5 -> *acc
 }
 ";
@@ -59,7 +59,7 @@ rwfunc only_write(*int64 #a) -> (inplace *int64 #acc) {
 #[test]
 fn inplace_negative_never_write() {
     let src = "\
-rwfunc only_read(*int64 #a) -> (inplace *int64 #acc) {
+def only_read(*int64 #a) -> (inplace *int64 #acc) {
 \t*acc -> x:int64
 \t_print(x)
 }
@@ -75,7 +75,7 @@ rwfunc only_read(*int64 #a) -> (inplace *int64 #acc) {
 #[test]
 fn inplace_negative_read_then_overwrite() {
     let src = "\
-rwfunc read_then_overwrite(*int64 #a) -> (inplace *int64 #acc) {
+def read_then_overwrite(*int64 #a) -> (inplace *int64 #acc) {
 \t*acc -> x:int64
 \t5 -> *acc
 \t_print(x)
@@ -95,7 +95,7 @@ rwfunc read_then_overwrite(*int64 #a) -> (inplace *int64 #acc) {
 #[test]
 fn inplace_rejected_on_read_parameter() {
     let src = "\
-rwfunc bad(inplace *int64 #a) -> (*int64 #acc) {
+def bad(inplace *int64 #a) -> (*int64 #acc) {
 \t*a + 1 -> *acc
 }
 ";
@@ -105,7 +105,7 @@ rwfunc bad(inplace *int64 #a) -> (*int64 #acc) {
 #[test]
 fn inplace_multiple_parameters_each_validated() {
     let src = "\
-rwfunc two(*int64 #d) -> (inplace *int64 #a, inplace *int64 #b) {
+def two(*int64 #d) -> (inplace *int64 #a, inplace *int64 #b) {
 \t*a + d -> *a
 \tb -> x:int64
 \t5 -> *b
@@ -124,16 +124,16 @@ rwfunc two(*int64 #d) -> (inplace *int64 #a, inplace *int64 #b) {
 
 #[test]
 fn plain_write_parameters_cannot_be_read() {
-    vet("rwfunc set() -> (*int64 #acc) {\n5 -> *acc\n}\n").unwrap();
+    vet("def set() -> (*int64 #acc) {\n5 -> *acc\n}\n").unwrap();
     for body in ["*acc -> x:int64", "5 -> *acc\n_print(*acc)", "*acc + 1 -> *acc"] {
-        let source = format!("rwfunc bad() -> (*int64 #acc) {{\n{body}\n}}\n");
+        let source = format!("def bad() -> (*int64 #acc) {{\n{body}\n}}\n");
         assert!(diagnostic(&source).contains("inplace"));
     }
 }
 
 #[test]
 fn rwkernel_decl_supports_inplace_on_write_parameter_and_rejects_on_read() {
-    let valid = "rwkernel _accumulate(*int64 #delta) -> (inplace *int64 #acc)\n";
+    let valid = "def _accumulate(*int64 #delta) -> (inplace *int64 #acc)\n";
     assert!(
         passes(valid),
         "inplace on an rwkernel write param must pass; diag={:?}",
@@ -145,7 +145,7 @@ fn rwkernel_decl_supports_inplace_on_write_parameter_and_rejects_on_read() {
         "format must keep inplace on rwkernel write params, got={formatted:?}"
     );
 
-    let invalid = "rwkernel _bad_op(inplace *int64 #delta) -> (*int64 #acc)\n";
+    let invalid = "def _bad_op(inplace *int64 #delta) -> (*int64 #acc)\n";
     assert!(
         !passes(invalid),
         "inplace on an rwkernel read param must be rejected"
@@ -161,35 +161,23 @@ fn rwkernel_decl_supports_inplace_on_write_parameter_and_rejects_on_read() {
 fn compile_persists_inplace_in_kvspace_and_printlib_reconstructs_it() {
     let (_store, mut kv) = fresh_kv();
     let src = concat!(
-        "rwkernel _native_acc(*int64 #d) -> (inplace *int64 #acc)\n",
-        "rwfunc add_to(*int64 #d) -> (inplace *int64 #acc) {\n",
+        "def _native_acc(*int64 #d) -> (inplace *int64 #acc)\n",
+        "def add_to(*int64 #d) -> (inplace *int64 #acc) {\n",
         "    *acc + *d -> *acc\n",
         "}\n",
     );
     compile(&mut kv, src).unwrap();
 
-    let write_param_wire = kv.get_one("/lib/add_to/.param/[0,1]");
-    assert_eq!(
-        kvkind::def_param_full(&write_param_wire),
-        Some(("int64".to_string(), true))
-    );
-    let read_param_wire = kv.get_one("/lib/add_to/.param/[0,-1]");
-    assert_eq!(
-        kvkind::def_param_full(&read_param_wire),
-        Some(("int64".to_string(), false))
-    );
-
-    let rwkernel_write_wire = kv.get_one("/lib/_native_acc/[0,1]");
-    assert_eq!(
-        kvkind::def_langtype_full(&rwkernel_write_wire),
-        Some(("int64".to_string(), true))
-    );
-    let rwkernel_read_wire = kv.get_one("/lib/_native_acc/[0,-1]");
-    assert_eq!(
-        kvkind::def_langtype_full(&rwkernel_read_wire),
-        Some(("int64".to_string(), false))
-    );
-
+    for base in ["/lib/add_to", "/lib/_native_acc"] {
+        for column in [-1, 1] {
+            let wire = kv.get_one(&format!("{base}/.param/[0,{column}]"));
+            let parameter = kvkind::def_param_full(&wire).unwrap();
+            assert_eq!(parameter.value_type(), "int64");
+            assert_eq!(parameter.inplace, column > 0);
+            assert!(!parameter.optional);
+            assert!(kv.get_one(&format!("{base}/[0,{column}]")).is_empty());
+        }
+    }
     let src_copy = kvkind::value_string(&kv.get_one("/lib/add_to/.src"));
     assert!(
         src_copy.contains("inplace *int64 #acc"),
@@ -197,18 +185,18 @@ fn compile_persists_inplace_in_kvspace_and_printlib_reconstructs_it() {
     );
     let dumped = printlib(&mut kv, "/lib/add_to");
     assert!(
-        dumped.contains("inplace int64)"),
+        dumped.contains("inplace *int64 #acc)"),
         "printlib must restore inplace from .param/[0,1], got={dumped:?}"
     );
-    assert!(dumped.contains(".param/[0,1] def langtype:int64 inplace"), "{dumped}");
+    assert!(dumped.contains(".param/[0,1] def langtype:inplace *int64 #acc"), "{dumped}");
     assert!(dumped.contains(".text/[0,0] rwfunc"), "{dumped}");
     let full_dump = printlib(&mut kv, "/lib");
     assert!(
-        !full_dump.contains("rwfunc native_acc()"),
+        !full_dump.contains("def native_acc()"),
         "printlib(/lib) printed a def rwkernel as an empty rwfunc, got={full_dump:?}"
     );
     assert!(
-        full_dump.contains("/lib/_native_acc/[0,1] def langtype:int64 inplace"),
+        full_dump.contains("/lib/_native_acc/.param/[0,1] def langtype:inplace *int64 #acc"),
         "printlib(/lib) must list the def rwkernel write slot, got={full_dump:?}"
     );
 
@@ -221,7 +209,7 @@ fn inplace_supports_member_writes_and_delegation_and_crash_resume_propagation() 
 struct Counter {
     x:int64=0
 }
-rwfunc bump(*int64 #d) -> (inplace */lib/Counter #p) {
+def bump(*int64 #d) -> (inplace */lib/Counter #p) {
     (*p)/x + *d -> (*p)/x
 }
 ";
@@ -233,11 +221,11 @@ rwfunc bump(*int64 #d) -> (inplace */lib/Counter #p) {
 
     let (_store, mut kv) = fresh_kv();
     let delegate_src = concat!(
-        "rwkernel _native_acc(*int64 #d) -> (inplace *int64 #acc)\n",
-        "rwfunc wrap_acc(*int64 #d) -> (inplace *int64 #acc) {\n",
+        "def _native_acc(*int64 #d) -> (inplace *int64 #acc)\n",
+        "def wrap_acc(*int64 #d) -> (inplace *int64 #acc) {\n",
         "    _native_acc(*d) -> *acc\n",
         "}\n",
-        "rwfunc local_caller() -> () {\n",
+        "def local_caller() -> () {\n",
         "    10 -> v:int64\n",
         "    wrap_acc(5) -> v\n",
         "}\n",
@@ -276,24 +264,24 @@ fn verdicts(src: &str, names: &[&str]) -> Vec<String> {
         .collect()
 }
 
-const NATIVE_ACC: &str = "rwkernel _native_acc(*int64 #d) -> (inplace *int64 #acc)\n";
+const NATIVE_ACC: &str = "def _native_acc(*int64 #d) -> (inplace *int64 #acc)\n";
 
 #[test]
 fn crash_resume_self_increment_anchors_at_initial_write() {
-    let src = "rwfunc inc() -> () {\n\tx:int64 = 1\n\tx = x + 1\n\t_println(x)\n}\n";
+    let src = "def inc() -> () {\n\tx:int64 = 1\n\tx = x + 1\n\t_println(x)\n}\n";
     assert_eq!(verdicts(src, &["inc"]), ["CONDITIONALLY_RESUMABLE:1<-0"]);
 }
 
 #[test]
 fn crash_resume_loop_increment_needs_entry() {
-    let src = "rwfunc lp() -> () {\n\ti:int64 = 0\n\twhile (i < 10) {\n\t\ti = i + 1\n\t}\n}\n";
+    let src = "def lp() -> () {\n\ti:int64 = 0\n\twhile (i < 10) {\n\t\ti = i + 1\n\t}\n}\n";
     assert_eq!(verdicts(src, &["lp"]), ["CONDITIONALLY_RESUMABLE:4<-entry"]);
 }
 
 #[test]
 fn crash_resume_window_tracks_each_inplace_parameter() {
     let src = concat!(
-        "rwfunc window(*int64 #b0) -> (inplace *int64 #c, inplace *int64 #x) {\n",
+        "def window(*int64 #b0) -> (inplace *int64 #c, inplace *int64 #x) {\n",
         "\t*b0 + 0 -> b:int64\n\t*c + 1 -> *c\n\t*x + b -> *x\n}\n",
     );
     assert_eq!(verdicts(src, &["window"]), ["CONDITIONALLY_RESUMABLE:1<-caller,2<-caller"]);
@@ -303,10 +291,10 @@ fn crash_resume_window_tracks_each_inplace_parameter() {
 fn crash_resume_parameter_rmw_defers_to_caller() {
     let src = format!(
         "{NATIVE_ACC}{}{}{}{}",
-        "rwfunc add_to(*int64 #d) -> (inplace *int64 #acc) {\n\t*acc + *d -> *acc\n}\n",
-        "rwfunc set0() -> (inplace *[]int64 #acc) {\n\t(*acc)[0] = 9\n}\n",
-        "rwfunc outer() -> (inplace *[]int64 #x) {\n\tset0() -> *x\n}\n",
-        "rwfunc wrap_acc(*int64 #d) -> (inplace *int64 #acc) {\n\t_native_acc(*d) -> *acc\n}\n",
+        "def add_to(*int64 #d) -> (inplace *int64 #acc) {\n\t*acc + *d -> *acc\n}\n",
+        "def set0() -> (inplace *[]int64 #acc) {\n\t(*acc)[0] = 9\n}\n",
+        "def outer() -> (inplace *[]int64 #x) {\n\tset0() -> *x\n}\n",
+        "def wrap_acc(*int64 #d) -> (inplace *int64 #acc) {\n\t_native_acc(*d) -> *acc\n}\n",
     );
     assert_eq!(
         verdicts(&src, &["add_to", "set0", "outer", "wrap_acc"]),
@@ -322,8 +310,8 @@ fn crash_resume_parameter_rmw_defers_to_caller() {
 #[test]
 fn crash_resume_callers_of_a_reading_callee() {
     let src = concat!(
-        "rwfunc add_to(*int64 #d) -> (inplace *int64 #acc) {\n\t*acc + *d -> *acc\n}\n",
-        "rwfunc local_caller() -> () {\n\t10 -> v:int64\n\tadd_to(5) -> v\n}\n",
+        "def add_to(*int64 #d) -> (inplace *int64 #acc) {\n\t*acc + *d -> *acc\n}\n",
+        "def local_caller() -> () {\n\t10 -> v:int64\n\tadd_to(5) -> v\n}\n",
         "lib global_caller {\n\t10 -> /tmp/g\n\tadd_to(5) -> /tmp/g\n}\n",
     );
     assert_eq!(
@@ -335,10 +323,10 @@ fn crash_resume_callers_of_a_reading_callee() {
 #[test]
 fn crash_resume_plain_unresolved_and_inplace_read() {
     let src = concat!(
-        "rwfunc plain(int64 #a) -> (*int64 #r) {\n\tb:int64 = a + 1\n\tb -> *r\n}\n",
-        "rwfunc unres() -> () {\n\t0 -> v:int64\n\text/f(1) -> v\n}\n",
-        "rwfunc bump() -> (inplace *int64 #acc) {\n\t*acc + 1 -> *acc\n}\n",
-        "rwfunc user() -> () {\n\tv:int64 = 3\n\tbump() -> v\n\t_println(v)\n}\n",
+        "def plain(int64 #a) -> (*int64 #r) {\n\tb:int64 = a + 1\n\tb -> *r\n}\n",
+        "def unres() -> () {\n\t0 -> v:int64\n\text/f(1) -> v\n}\n",
+        "def bump() -> (inplace *int64 #acc) {\n\t*acc + 1 -> *acc\n}\n",
+        "def user() -> () {\n\tv:int64 = 3\n\tbump() -> v\n\t_println(v)\n}\n",
     );
     assert_eq!(
         verdicts(src, &["plain", "unres", "user"]),
@@ -353,9 +341,9 @@ fn crash_resume_plain_unresolved_and_inplace_read() {
 #[test]
 fn crash_resume_read_then_overwrite_and_join() {
     let src = concat!(
-        "rwfunc rto(int64 #c) -> () {\n\ta:int64 = 1\n\tif (c > 0) {\n",
+        "def rto(int64 #c) -> () {\n\ta:int64 = 1\n\tif (c > 0) {\n",
         "\t\ta -> t:int64\n\t\tt + 1 -> a\n\t\ta + t -> a\n\t\t_println(a)\n\t}\n}\n",
-        "rwfunc join(int64 #c) -> () {\n\tx:int64 = 0\n\tif (c > 0) {\n\t\tx = 5\n",
+        "def join(int64 #c) -> () {\n\tx:int64 = 0\n\tif (c > 0) {\n\t\tx = 5\n",
         "\t} else {\n\t\tx = 7\n\t}\n\tx = x + 1\n\t_println(x)\n}\n",
     );
     assert_eq!(
@@ -371,10 +359,10 @@ fn crash_resume_read_then_overwrite_and_join() {
 fn crash_resume_anchor_regressions() {
     let src = format!(
         "{NATIVE_ACC}{}{}{}{}",
-        "rwfunc g1() -> () {\n\t1 -> s:int64\n\ts -> t:int64\n\t100 -> s\n\t_native_acc(t) -> s\n}\n",
+        "def g1() -> () {\n\t1 -> s:int64\n\ts -> t:int64\n\t100 -> s\n\t_native_acc(t) -> s\n}\n",
         "lib g2b {\n\t0 -> s:int64\n\t/tmp/g -> u:int64\n\tu -> v:int64\n\t7 -> /tmp/g\n\t_native_acc(v) -> s\n}\n",
-        "rwfunc g4() -> () {\n\t0 -> i:int64\n\t0 -> s:int64\n\twhile (i < 3) {\n\t\t_native_acc(i) -> s\n\t\ti + 1 -> i\n\t}\n}\n",
-        "rwfunc g5() -> () {\n\t0 -> i:int64\n\ta:[]int64 = [1, 2, 3]\n\twhile (i < 3) {\n\t\ta[0] = a[0] + i\n\t\ti + 1 -> i\n\t}\n}\n",
+        "def g4() -> () {\n\t0 -> i:int64\n\t0 -> s:int64\n\twhile (i < 3) {\n\t\t_native_acc(i) -> s\n\t\ti + 1 -> i\n\t}\n}\n",
+        "def g5() -> () {\n\t0 -> i:int64\n\ta:[]int64 = [1, 2, 3]\n\twhile (i < 3) {\n\t\ta[0] = a[0] + i\n\t\ti + 1 -> i\n\t}\n}\n",
     );
     assert_eq!(
         verdicts(&src, &["g1", "g2b/init", "g4", "g5"]),
@@ -392,24 +380,24 @@ fn store_resident_callees_are_resolved() {
     let (_store, mut kv) = fresh_kv();
     compile(
         &mut kv,
-        "lib mp {\n\trwkernel _native_acc(*int64 #d) -> (inplace *int64 #acc)\n}\n",
+        "lib mp {\n\tdef _native_acc(*int64 #d) -> (inplace *int64 #acc)\n}\n",
     )
     .unwrap();
     compile(
         &mut kv,
-        "lib mp {\n\trwfunc add_to(*int64 #d) -> (inplace *int64 #acc) {\n\t\t*acc + *d -> *acc\n\t}\n}\n",
+        "lib mp {\n\tdef add_to(*int64 #d) -> (inplace *int64 #acc) {\n\t\t*acc + *d -> *acc\n\t}\n}\n",
     )
     .unwrap();
-    let h = "lib other {\n\trwfunc h(*int64 #d) -> (inplace *int64 #acc) {\n\t\tmp/_native_acc(*d) -> *acc\n\t}\n}\n";
+    let h = "lib other {\n\tdef h(*int64 #d) -> (inplace *int64 #acc) {\n\t\tmp/_native_acc(*d) -> *acc\n\t}\n}\n";
     assert!(!passes(h), "without the store the callee mark is unknown");
     vet_with_store(&mut kv, h).unwrap();
     compile(
         &mut kv,
         concat!(
             "lib other {\n",
-            "\trwfunc g() -> () {\n\t\t1 -> v:int64\n\t\tmp/_native_acc(5) -> v\n\t}\n",
-            "\trwfunc h(*int64 #d) -> (inplace *int64 #acc) {\n\t\tmp/_native_acc(*d) -> *acc\n\t}\n",
-            "\trwfunc k(*int64 #d) -> (inplace *int64 #x) {\n\t\tmp/add_to(*d) -> *x\n\t}\n",
+            "\tdef g() -> () {\n\t\t1 -> v:int64\n\t\tmp/_native_acc(5) -> v\n\t}\n",
+            "\tdef h(*int64 #d) -> (inplace *int64 #acc) {\n\t\tmp/_native_acc(*d) -> *acc\n\t}\n",
+            "\tdef k(*int64 #d) -> (inplace *int64 #x) {\n\t\tmp/add_to(*d) -> *x\n\t}\n",
             "}\n",
         ),
     )
@@ -434,20 +422,20 @@ fn inplace_recursion_does_not_justify_itself() {
         "\tif (n > 0) {\n\t\tf(n - 1) -> *acc\n\t} else {\n\t\t5 -> *acc\n\t}\n",
         "\t5 -> *acc\n\tf(0) -> *acc\n",
     ] {
-        let src = format!("rwfunc f(int64 #n) -> (inplace *int64 #acc) {{\n{body}}}\n");
+        let src = format!("def f(int64 #n) -> (inplace *int64 #acc) {{\n{body}}}\n");
         assert!(
             diagnostic(&src).contains("从未被读"),
             "recursion must not credit itself: {src}"
         );
     }
     let mutual = concat!(
-        "rwfunc a(int64 #n) -> (inplace *int64 #acc) {\n\tb(n) -> *acc\n}\n",
-        "rwfunc b(int64 #n) -> (inplace *int64 #acc) {\n\ta(n) -> *acc\n}\n",
+        "def a(int64 #n) -> (inplace *int64 #acc) {\n\tb(n) -> *acc\n}\n",
+        "def b(int64 #n) -> (inplace *int64 #acc) {\n\ta(n) -> *acc\n}\n",
     );
     assert!(!passes(mutual), "mutual recursion must not credit itself");
     let verified = concat!(
-        "rwfunc add_to(*int64 #d) -> (inplace *int64 #acc) {\n\t*acc + *d -> *acc\n}\n",
-        "rwfunc wrap(*int64 #d) -> (inplace *int64 #acc) {\n\tadd_to(*d) -> *acc\n}\n",
+        "def add_to(*int64 #d) -> (inplace *int64 #acc) {\n\t*acc + *d -> *acc\n}\n",
+        "def wrap(*int64 #d) -> (inplace *int64 #acc) {\n\tadd_to(*d) -> *acc\n}\n",
     );
     assert!(
         passes(verified),
@@ -459,33 +447,33 @@ fn inplace_recursion_does_not_justify_itself() {
 #[test]
 fn inplace_reads_ignore_literals_member_keys_and_shadowing() {
     for src in [
-        "rwfunc f() -> (inplace *char/utf8 #acc) {\n\t\"acc\" -> *acc\n}\n",
-        "rwfunc f(int64 #d) -> (inplace *int64 #acc) {\n\t_println(\"acc\") -> *acc\n}\n",
-        "struct S {\n\tacc:int64=0\n}\nrwfunc f(*/lib/S #q) -> (inplace *int64 #acc) {\n\t(*q)/acc -> *acc\n}\n",
+        "def f() -> (inplace *char/utf8 #acc) {\n\t\"acc\" -> *acc\n}\n",
+        "def f(int64 #d) -> (inplace *int64 #acc) {\n\t_println(\"acc\") -> *acc\n}\n",
+        "struct S {\n\tacc:int64=0\n}\ndef f(*/lib/S #q) -> (inplace *int64 #acc) {\n\t(*q)/acc -> *acc\n}\n",
     ] {
         assert!(diagnostic(src).contains("从未被读"), "must be rejected as never read: {src}");
     }
-    let shadow = "rwfunc f(*[]int64 #d) -> (inplace *int64 #acc) {\n\t0 -> *acc\n\tfor (acc in *d) {\n\t\tacc + 1 -> *acc\n\t}\n}\n";
+    let shadow = "def f(*[]int64 #d) -> (inplace *int64 #acc) {\n\t0 -> *acc\n\tfor (acc in *d) {\n\t\tacc + 1 -> *acc\n\t}\n}\n";
     assert!(
         diagnostic(shadow).contains("shadows a parameter"),
         "{}",
         diagnostic(shadow)
     );
     let write_shadow =
-        "rwfunc f(*[]int64 #d) -> (*int64 #r) {\n\tfor (r in *d) {\n\t\t_print(r)\n\t}\n}\n";
+        "def f(*[]int64 #d) -> (*int64 #r) {\n\tfor (r in *d) {\n\t\t_print(r)\n\t}\n}\n";
     assert!(
         diagnostic(write_shadow).contains("shadows a parameter"),
         "{}",
         diagnostic(write_shadow)
     );
     assert!(!passes(
-        "rwfunc f(*[]int64 #d) -> () {\n\tfor (d in *d) {\n\t\t_print(d)\n\t}\n}\n"
+        "def f(*[]int64 #d) -> () {\n\tfor (d in *d) {\n\t\t_print(d)\n\t}\n}\n"
     ));
 }
 
 #[test]
 fn inplace_dynamic_member_write_counts() {
-    let src = "rwfunc put(*int64 #k, *int64 #v) -> (inplace *'[int64]'int64 #m) {\n\t(*m)/{k} + *v -> (*m)/{k}\n}\n";
+    let src = "def put(*int64 #k, *int64 #v) -> (inplace *'[int64]'int64 #m) {\n\t(*m)/{k} + *v -> (*m)/{k}\n}\n";
     assert!(
         passes(src),
         "dynamic member RMW must pass: {}",
@@ -495,7 +483,7 @@ fn inplace_dynamic_member_write_counts() {
 
 #[test]
 fn vet_with_store_sees_same_unit_rwkernel_decls() {
-    let src = "rwkernel _native_acc(*int64 #d) -> (*int64 #acc)\nrwfunc w(*int64 #d) -> (*int64 #acc) {\n\t_native_acc(*d) -> *acc\n}\n";
+    let src = "def _native_acc(*int64 #d) -> (*int64 #acc)\ndef w(*int64 #d) -> (*int64 #acc) {\n\t_native_acc(*d) -> *acc\n}\n";
     let (_store, mut kv) = fresh_kv();
     assert!(
         vet_with_store(&mut kv, src).is_ok(),
@@ -508,7 +496,7 @@ fn vet_with_store_sees_same_unit_rwkernel_decls() {
 
 #[test]
 fn inplace_dynamic_member_write_survives_format() {
-    let src = "rwfunc put(*int64 #k, *int64 #v) -> (inplace *'[int64]'int64 #m) {\n\t(*m)/{k} + *v -> (*m)/{k}\n}\n";
+    let src = "def put(*int64 #k, *int64 #v) -> (inplace *'[int64]'int64 #m) {\n\t(*m)/{k} + *v -> (*m)/{k}\n}\n";
     let formatted = format(src).unwrap();
     assert!(
         passes(&formatted),
@@ -518,24 +506,24 @@ fn inplace_dynamic_member_write_survives_format() {
 }
 
 #[test]
-fn inplace_credit_uses_last_duplicate_definition() {
+fn duplicate_definitions_cannot_replace_inplace_permissions() {
     let rwfunc = concat!(
-        "rwfunc g(*int64 #d) -> (inplace *int64 #acc) {\n\t*acc + *d -> *acc\n}\n",
-        "rwfunc g(*int64 #d) -> (*int64 #acc) {\n\t*d -> *acc\n}\n",
-        "rwfunc f(*int64 #d) -> (inplace *int64 #r) {\n\tg(*d) -> *r\n}\n",
+        "def g(*int64 #d) -> (inplace *int64 #acc) {\n\t*acc + *d -> *acc\n}\n",
+        "def g(*int64 #d) -> (*int64 #acc) {\n\t*d -> *acc\n}\n",
+        "def f(*int64 #d) -> (inplace *int64 #r) {\n\tg(*d) -> *r\n}\n",
     );
     assert!(
-        diagnostic(rwfunc).contains("从未被读"),
+        diagnostic(rwfunc).contains("duplicate definition"),
         "{}",
         diagnostic(rwfunc)
     );
     let rwkernel = concat!(
-        "rwkernel _n(*int64 #d) -> (inplace *int64 #acc)\n",
-        "rwkernel _n(*int64 #d) -> (*int64 #acc)\n",
-        "rwfunc f(*int64 #d) -> (inplace *int64 #r) {\n\t_n(*d) -> *r\n}\n",
+        "def _n(*int64 #d) -> (inplace *int64 #acc)\n",
+        "def _n(*int64 #d) -> (*int64 #acc)\n",
+        "def f(*int64 #d) -> (inplace *int64 #r) {\n\t_n(*d) -> *r\n}\n",
     );
     assert!(
-        diagnostic(rwkernel).contains("从未被读"),
+        diagnostic(rwkernel).contains("duplicate definition"),
         "{}",
         diagnostic(rwkernel)
     );
@@ -543,6 +531,6 @@ fn inplace_credit_uses_last_duplicate_definition() {
 
 #[test]
 fn declared_kernel_inplace_mark_applies_to_add() {
-    let src = "rwkernel _add(*int64 #a, *int64 #b) -> (inplace *int64 #acc)\nrwfunc f(int64 #x) -> (inplace *int64 #r) {\n\t_add(x, 1) -> *r\n}\n";
+    let src = "def _add(*int64 #a, *int64 #b) -> (inplace *int64 #acc)\ndef f(int64 #x) -> (inplace *int64 #r) {\n\t_add(x, 1) -> *r\n}\n";
     assert!(passes(src), "{}", diagnostic(src));
 }

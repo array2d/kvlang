@@ -1,4 +1,4 @@
-// def rwkernel compactarray/_fill([]char/utf32 #shape) -> ([+]int64|[+]float64 #array)
+// def compactarray/_fill([]char/utf32 #shape) -> ([+]int64|[+]float64 #array)
 #include "../rwkernel_slot.h"
 
 static int rwkernel_compactarray_fill(const RWKernelCall *call) {

@@ -46,8 +46,8 @@ fn integer_slot(kv: &mut Kv, key: &str) -> (String, u64) {
     (kv.langtype_of(key), u64::from_le_bytes(raw))
 }
 
-const LAYOUT_SRC: &str = "rwkernel _max(uint64 #left, int64 #right) -> (uint64 #result)\n\
-    rwfunc test() -> () {\n\
+const LAYOUT_SRC: &str = "def _max(uint64 #left, int64 #right) -> (uint64 #result)\n\
+    def test() -> () {\n\
     u:uint64 = 18446744073709551615\n\
     u > 1 -> gt:bool\n\
     _max(u, 1) -> big:uint64\n\

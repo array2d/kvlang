@@ -1,4 +1,4 @@
-// def rwkernel networld/fs/_read([]char/utf32|[]char/utf8 #path, int64 #start, int64 #length) -> ([]uint8 #data)
+// def networld/fs/_read([]char/utf32|[]char/utf8 #path, int64 #start, int64 #length) -> ([]uint8 #data)
 #include "kvlang_runtime.h"
 
 static int rwkernel_networld_fs_read(HostCall *call) {

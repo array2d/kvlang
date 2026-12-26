@@ -1,4 +1,4 @@
-// def rwkernel _add(int64|float64 #left, int64|float64 #right) -> (int64|float64 #result)
+// def _add(int64|float64 #left, int64|float64 #right) -> (int64|float64 #result)
 #include "rwkernel_argument.h"
 
 RWKernelArgument rwkernel_add(RWKernelArgument left, RWKernelArgument right) {

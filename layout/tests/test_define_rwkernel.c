@@ -70,7 +70,7 @@ static uint64_t body_of(const uint8_t *wire, uint64_t total, const uint8_t **bod
     return body_len;
 }
 
-static void expect_slot(void *kv, const char *key, const char *want, int *line) {
+static void expect_slot(void *kv, const char *key, const char *want, uint8_t flags, int *line) {
     uint8_t wire[512];
     uint64_t total = read_wire(kv, key, wire, sizeof wire);
     *line = __LINE__;
@@ -80,7 +80,7 @@ static void expect_slot(void *kv, const char *key, const char *want, int *line) 
     }
     const uint8_t *body = NULL;
     uint64_t body_len = body_of(wire, total, &body);
-    if (body_len != strlen(want) || (body_len && memcmp(body, want, body_len) != 0)) {
+    if (body_len != strlen(want) + 2 || body[0] != flags || memcmp(body + 1, want, strlen(want) + 1)) {
         CHECK(0, "%s: body 应为 \"%s\"，实际 %.*s（%llu 字节）", key, want,
               (int)body_len, body ? (const char *)body : "", (unsigned long long)body_len);
     }
@@ -130,8 +130,8 @@ int main(int argc, char **argv) {
         CHECK(kv != NULL, "connect 失败");
         if (kv) {
             int line = 0;
-            expect_slot(kv, "/lib/t/_f/[0,-1]", "int64", &line);
-            expect_slot(kv, "/lib/t/_f/[0,1]", "int64", &line);
+            expect_slot(kv, "/lib/t/_f/.param/[0,-1]", "int64", 0, &line);
+            expect_slot(kv, "/lib/t/_f/.param/[0,1]", "int64", 0, &line);
             kv_close(kv);
         }
     }
@@ -174,7 +174,7 @@ int main(int argc, char **argv) {
         void *kv = kv_connect(dsn);
         if (kv) {
             int line = 0;
-            expect_slot(kv, "/lib/t/_f/[0,-1]", "[]char/utf8", &line);
+            expect_slot(kv, "/lib/t/_f/.param/[0,-1]", "[]char/utf8", 0, &line);
             kv_close(kv);
         }
     }
@@ -188,7 +188,7 @@ int main(int argc, char **argv) {
         void *kv = kv_connect(dsn);
         if (kv) {
             int line = 0;
-            expect_slot(kv, "/lib/t/_ip/[0,1]", "int64 inplace", &line);
+            expect_slot(kv, "/lib/t/_ip/.param/[0,1]", "int64", 2, &line);
             kv_close(kv);
         }
     }
@@ -201,8 +201,8 @@ int main(int argc, char **argv) {
         void *kv = kv_connect(dsn);
         if (kv) {
             int line = 0;
-            expect_slot(kv, "/lib/t/_va/[0,-1]", "int64", &line);
-            expect_slot(kv, "/lib/t/_va/[0,-2]", "[]char/utf8", &line);
+            expect_slot(kv, "/lib/t/_va/.param/[0,-1]", "int64", 0, &line);
+            expect_slot(kv, "/lib/t/_va/.param/[0,-2]", "[]char/utf8", 16, &line);
             kv_close(kv);
         }
     }

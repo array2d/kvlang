@@ -65,7 +65,6 @@ void Diagnostics::report(string level, const string &code, const string &locatio
         llvm::json::Object item{{"level", level}, {"code", code}, {"location", location}, {"message", message}};
         if (position != sourceLocations.end()) item["source"] = position->second;
         auto owner = location.substr(0, location.find("/."));
-        if (owner.ends_with(".src")) owner.resize(owner.size() - 4);
         if (times.contains(owner)) item["ctime"] = to_string(times.at(owner));
         llvm::errs() << llvm::json::Value(std::move(item)) << "\n";
     } else {
@@ -88,7 +87,6 @@ void Diagnostics::summary() const {
     for (auto &[key, count] : counts) {
         auto &[location, code, message] = key;
         auto owner = location.substr(0, location.find("/."));
-        if (owner.ends_with(".src")) owner.resize(owner.size() - 4);
         auto time = times.contains(owner) ? to_string(times.at(owner)) : "";
         if (json)
             llvm::errs() << llvm::json::Value(llvm::json::Object{
@@ -129,7 +127,7 @@ static void compileTarget(const Library &library, const string &path, const stri
     for (auto &kernel : kernels) {
         results.push_back(generate(kernel, action == "llvm", diagnostics));
         if (diagnostics.passed && kernel.standalone())
-            diagnostics.report("remark", "-Rpass=fusion", path + ".src", "compiled C kernel " + kernel.name);
+            diagnostics.report("remark", "-Rpass=fusion", cSourceKey(kernel.name), "compiled C kernel " + kernel.name);
         if (diagnostics.passed) {
             for (auto &function : kernel.functions)
                 diagnostics.report("remark", "-Rpass=fusion", instructionKey(function.name, function.entry),

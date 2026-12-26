@@ -1,4 +1,4 @@
-// def rwkernel networld/proc/_exec(*'[int64]'[]char/utf32 #arguments, *'[int64]'[]char/utf32 #environment) -> (uint8 #code, []uint8|[]char/utf32 #output, []uint8|[]char/utf32 #error)
+// def networld/proc/_exec(*'[int64]'[]char/utf32 #arguments, *'[int64]'[]char/utf32 #environment) -> (uint8 #code, []uint8|[]char/utf32 #output, []uint8|[]char/utf32 #error)
 #include "kvlang_runtime.h"
 
 #include <poll.h>

@@ -1,4 +1,4 @@
-// def rwkernel string/_len([]char/utf32 #value) -> (int64 #result)
+// def string/_len([]char/utf32 #value) -> (int64 #result)
 #include "../rwkernel_slot.h"
 
 static int rwkernel_string_len(const RWKernelCall *call) {

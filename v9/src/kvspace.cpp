@@ -7,6 +7,7 @@
 namespace v9 {
 static_assert(std::endian::native == std::endian::little);
 
+extern "C" int kvlangLayoutPublishDefinition(LayoutLibrary *, const char *, const char *, const char *, char *, uint32_t);
 extern "C" LayoutLibrary *kvlangLayoutOpenLibrary(const char *, void **);
 
 Library::Library(const string &connection, Diagnostics &output)
@@ -56,14 +57,27 @@ vector<string> Library::targets(const string &path) const {
             string member(names.data() + index);
             index += member.size() + 1;
             if (member == ".src") result.push_back("/lib/" + base.substr(0, base.size() - 1));
-            else if (member.ends_with(".src")) result.push_back("/lib/" + base + member.substr(0, member.size() - 4));
+            else if (member == ".param/" && !base.empty()) {
+                auto key = "/lib/" + base.substr(0, base.size() - 1);
+                if (key[key.rfind('/') + 1] == '_' && find(key) && text(key, "def rwkernel").size() == 5)
+                    result.push_back(key);
+            }
             else if (member.ends_with('/') && !member.starts_with('.'))
                 pending.push_back(base + member);
         }
     }
     std::ranges::sort(result);
-    if (result.empty()) throw Failure("no registered sources", "empty-library", path);
+    if (result.empty()) throw Failure("no registered definitions", "empty-library", path);
     return result;
+}
+
+string Library::parameter(const string &key) const {
+    auto raw = text(key, "def langtype");
+    auto end = raw.find('\0', 1);
+    if (end == string::npos || end < 2) throw Failure("invalid parameter", "layout-mismatch", key);
+    if (raw[0] & 1) throw Unsupported("optional parameter requires a key binding", key);
+    if (raw[0] & 2) throw Unsupported("inplace parameter requires a key binding", key);
+    return raw.substr(1, end - 1);
 }
 
 string Library::implementationTarget(const string &name) const {
@@ -145,8 +159,7 @@ Function Library::function(const string &name) const {
     if (signature[4]) throw Unsupported("variadic rwfunc requires runtime dispatch", key);
     auto verify = [&](const Operand &parameter) {
         auto path = base + "/.param/" + parameter.name.substr(1);
-        auto type = text(path, "def langtype");
-        if (type.ends_with(" inplace")) throw Unsupported("inplace parameter requires a key binding", path);
+        auto type = this->parameter(path);
         if (type != parameter.type) throw Failure("parameter differs from " + key, "layout-mismatch", path);
     };
     for (auto &parameter : result.inputs) verify(parameter);
@@ -299,5 +312,11 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
     auto body = wire + KVSPACE_XVALUE_HEAD_LEN;
     std::memcpy(body, code.bytes.data(), code.bytes.size());
     std::memcpy(body + code.bytes.size(), attributes.data(), attributes.size());
+    if (!kernel.exit) {
+        char error[1024] = {};
+        const char *source = kernel.standalone() ? "" : kernel.functions.front().name.c_str();
+        if (kvlangLayoutPublishDefinition(layout.get(), kernel.name.c_str(), source, code.architecture.c_str(), error, sizeof error))
+            throw runtime_error(error);
+    }
 }
 }

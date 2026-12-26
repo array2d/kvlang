@@ -203,7 +203,7 @@ static llvm::Function *importSource(Module &module, const Implementation &entry,
         }
         arguments += name;
     }
-    string key = "/lib/" + entry.name + ".src";
+    string key = cSourceKey(entry.name);
     string source = "#include <stdint.h>\n#line 1 \"" + key + "\"\n" + entry.source + "\n" + result +
                     " rwkernel" + leaf + "(" + (prototype.empty() ? "void" : prototype) + ");\n";
     string call = "rwkernel" + leaf + "(" + arguments + ")";
@@ -551,7 +551,9 @@ MachineCode generate(const Kernel &kernel, bool emit, Diagnostics &diagnostics) 
         module.print(llvm::outs(), nullptr);
         return {};
     }
-    return {triple.isAArch64() ? "aarch64" : triple.getArchName().str(),
+    if (!triple.isAArch64() && triple.getArch() != llvm::Triple::x86_64)
+        throw Unsupported("unsupported processor " + triple.getArchName().str());
+    return {triple.isAArch64() ? "cpu/arm/aarch64" : "cpu/x86/x86_64",
             machineCode(module, *machine, entry->getName().str()), canFail, math};
 }
 }

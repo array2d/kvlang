@@ -66,7 +66,7 @@ fn op_texts(db: &str) -> Vec<(String, String)> {
 }
 
 const SRC: &str =
-    "rwfunc t() -> (*[]char/utf32 #r) {\n    a:[]char/utf32 = \"hello\"\n    b:[]char/utf32 = a + \"!\"\n    b -> *r\n}\n";
+    "def t() -> (*[]char/utf32 #r) {\n    a:[]char/utf32 = \"hello\"\n    b:[]char/utf32 = a + \"!\"\n    b -> *r\n}\n";
 
 #[test]
 fn string_plus_becomes_concat() {
@@ -86,7 +86,7 @@ fn string_plus_becomes_concat() {
 
 #[test]
 fn mixed_string_and_number_is_layout_error() {
-    let src = "rwfunc t() -> (*[]char/utf32 #r) {\n    a = \"x\"\n    b = a + 1\n    b -> *r\n}\n";
+    let src = "def t() -> (*[]char/utf32 #r) {\n    a = \"x\"\n    b = a + 1\n    b -> *r\n}\n";
     let fx = layout("mix", src, &[]);
     let out = &fx.out;
     assert!(!out.status.success());

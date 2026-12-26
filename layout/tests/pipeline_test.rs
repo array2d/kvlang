@@ -34,8 +34,8 @@ fn fresh_kv() -> (TempStore, Kv) {
 #[test]
 fn source_keeps_exact_function_bytes() {
     let (_store, mut kv) = fresh_kv();
-    let first = "rwfunc  示例() -> () {\r\n\t_println(\"汉字}\")\r\n}";
-    let second = "rwfunc next() -> () { values:[3]int64 = []\n  5 -> values[1]\n}";
+    let first = "def  示例() -> () {\r\n\t_println(\"汉字}\")\r\n}";
+    let second = "def next() -> () { values:[3]int64 = []\n  5 -> values[1]\n}";
     compile(&mut kv, &format!("lib 中文 {{ {first}\n  {second}\n}}\n_println(1)\n")).unwrap();
     assert_eq!(body(&kv.get_one("/lib/中文/示例/.src")), first.as_bytes());
     assert_eq!(body(&kv.get_one("/lib/中文/next/.src")), second.as_bytes());
@@ -52,43 +52,42 @@ fn unknown_declaration_word_cannot_consume_a_call() {
 #[test]
 fn instruction_and_function_names_have_distinct_prefixes() {
     let (_store, mut kv) = fresh_kv();
-    let error = compile(&mut kv, "rwkernel open() -> ()\n").unwrap_err();
-    assert!(error.contains("instruction name must start with _"), "{error}");
-    let error = compile(&mut kv, "rwfunc _open() -> () {\nreturn\n}\n").unwrap_err();
-    assert!(error.contains("function name must not start with _"), "{error}");
+    for invalid in ["rwfunc open() -> () {}", "rwkernel _open() -> ()", "def rwfunc open() -> () {}", "def rwkernel _open() -> ()", "def _() -> () {}", "def _open() -> () { return }"] {
+        assert!(compile(&mut kv, invalid).is_err(), "{invalid}");
+    }
     compile(
         &mut kv,
-        "rwkernel _open() -> ()\nrwfunc open() -> () {\n_open()\n}\n",
+        "def _open() -> ()\ndef open() -> () {\n_open()\n}\n",
     )
     .unwrap();
     assert_eq!(kv.langtype_of("/lib/_open"), "def rwkernel");
     assert_eq!(kv.langtype_of("/lib/open/.text/[0,0]"), "rwfunc");
     assert_eq!(kv.langtype_of("/lib/open/.text/[1,0]"), "rwkernel");
-    compile(&mut kv, "lib storage { rwkernel _read() -> () }\n").unwrap();
+    compile(&mut kv, "lib storage { def _read() -> () }\n").unwrap();
     assert_eq!(kv.langtype_of("/lib/storage/_read"), "def rwkernel");
-    compile(&mut kv, "rwfunc reader() -> () {\nstorage/read()\n}\n").unwrap();
+    compile(&mut kv, "def reader() -> () {\nstorage/read()\n}\n").unwrap();
     assert_eq!(kv.langtype_of("/lib/reader/.text/[1,0]"), "rwfunc");
     assert_eq!(sig(&kv.get_one("/lib/reader/.text/[1,0]")), "storage/read");
     compile(
         &mut kv,
-        "rwfunc new() -> () {\nstorage/_read()\nopen()\n_println(1)\n}\n",
+        "def new() -> () {\nstorage/_read()\nopen()\n_println(1)\n}\n",
     )
     .unwrap();
-    let error = compile(&mut kv, "rwfunc old_output() -> () {\nprintln(1)\n}\n").unwrap_err();
+    let error = compile(&mut kv, "def old_output() -> () {\nprintln(1)\n}\n").unwrap_err();
     assert!(error.contains("未定义函数 println"), "{error}");
 }
 
 #[test]
 fn only_rwfunc_can_have_a_body() {
     for source in [
-        "rwkernel _foo() -> () {}\n",
-        "lib math { rwkernel _foo() -> ()\n{ return } }\n",
+        "def _foo() -> () {}\n",
+        "lib math { def _foo() -> ()\n{ return } }\n",
     ] {
         let error = kvlanglayout::vet(source).unwrap_err();
-        assert!(error.contains("不能有 kvlang 函数体"), "{error}");
+        assert!(error.contains("只允许登记实现"), "{error}");
     }
     let (_store, mut library) = fresh_kv();
-    compile(&mut library, "rwkernel _foo() -> ()\nrwfunc foo() -> () {\n_foo()\n}\n").unwrap();
+    compile(&mut library, "def _foo() -> ()\ndef foo() -> () {\n_foo()\n}\n").unwrap();
     assert_eq!(library.langtype_of("/lib/_foo"), "def rwkernel");
     assert!(library.get_one("/lib/_foo/.text/[0,0]").is_empty());
     assert_eq!(sig(&library.get_one("/lib/foo/.text/[1,0]")), "_foo");
@@ -99,7 +98,7 @@ fn kernel_names_are_independent_of_declarations_and_function_names() {
     let (_store, mut library) = fresh_kv();
     compile(
         &mut library,
-        "rwfunc add() -> () {\nreturn\n}\nrwfunc probe() -> () {\nadd()\n_add(1, 2) -> n:int64\n_foo()\nvendor/_future()\nvendor/_other()\n_println(n)\n_print(n)\n_cerr(n)\n}\n",
+        "def add() -> () {\nreturn\n}\ndef probe() -> () {\nadd()\n_add(1, 2) -> n:int64\n_foo()\nvendor/_future()\nvendor/_other()\n_println(n)\n_print(n)\n_cerr(n)\n}\n",
     ).unwrap();
     for (index, name) in [
         "add", "_add", "_foo", "vendor/_future", "vendor/_other",
@@ -115,7 +114,7 @@ fn kernel_names_are_independent_of_declarations_and_function_names() {
 #[test]
 fn replacing_rwfunc_replaces_both_sections() {
     let (_store, mut library) = fresh_kv();
-    let source = "lib a {\nrwfunc foo(int64 #x) -> (*int64 #result) {\nx + 1 -> *result\n}\n}\n";
+    let source = "lib a {\ndef foo(int64 #x) -> (*int64 #result) {\nx + 1 -> *result\n}\n}\n";
     compile(&mut library, source).unwrap();
     let ctime = |library: &mut Kv| {
         let key = "/lib/a/foo/‥ctime";
@@ -129,7 +128,7 @@ fn replacing_rwfunc_replaces_both_sections() {
     assert_eq!(sig(&library.get_one("/lib/a/foo/.text/[1,0]")), "_add");
     assert_eq!(sig(&library.get_one("/lib/a/foo/.text/[2,0]")), "_return");
 
-    compile(&mut library, "lib a {\nrwfunc foo() -> () {\nreturn\n}\n}\n").unwrap();
+    compile(&mut library, "lib a {\ndef foo() -> () {\nreturn\n}\n}\n").unwrap();
     assert!(ctime(&mut library) > original);
     assert!(library.list("/lib/a/foo/.param/", false, false).is_empty());
     assert_eq!(body(&library.get_one("/lib/a/foo/.text/[0,0]")), &[0; 5]);
@@ -144,7 +143,7 @@ fn replacing_rwfunc_replaces_both_sections() {
 #[test]
 fn compile_simple_func() {
     let (_store, mut kv) = fresh_kv();
-    let src = "rwfunc sum(*int64 #A, *int64 #B) -> (*int64 #C) {\n    *A + *B -> *C\n}\n";
+    let src = "def sum(*int64 #A, *int64 #B) -> (*int64 #C) {\n    *A + *B -> *C\n}\n";
     compile(&mut kv, src).unwrap();
 
     let children = kv.list("/lib/sum/", false, false);
@@ -162,7 +161,7 @@ fn compile_simple_func() {
         .map(|k| {
             kvkind::def_param_full(&kv.get_one(&format!("/lib/sum/.param/{k}")))
                 .unwrap()
-                .0
+                .value_type()
         })
         .collect();
     assert_eq!(types, vec!["int64", "int64", "int64"]);
@@ -188,7 +187,7 @@ fn compile_simple_func() {
 #[test]
 fn compile_string_literal_and_lib() {
     let (_store, mut kv) = fresh_kv();
-    let src = "lib p { rwfunc hi() -> () {\n    \"hello\" -> _\n} }\n";
+    let src = "lib p { def hi() -> () {\n    \"hello\" -> message:[]char/utf32\n} }\n";
     compile(&mut kv, src).unwrap();
 
     let sig_key = "/lib/p/hi/.text/[0,0]";
@@ -209,7 +208,7 @@ fn compile_string_literal_and_lib() {
 #[test]
 fn compile_multiline_string_literal() {
     let (_store, mut kv) = fresh_kv();
-    let src = "lib m { rwfunc ml() -> () {\n    r#\"hello\nworld\"# -> _\n} }\n";
+    let src = "lib m { def ml() -> () {\n    r#\"hello\nworld\"# -> message:[]char/utf32\n} }\n";
     compile(&mut kv, src).unwrap();
 
     let r_key = "/lib/m/ml/.text/[1,-1]";
@@ -226,7 +225,7 @@ fn compile_multiline_string_literal() {
 #[test]
 fn compile_control_flow_is_single_plane() {
     let (_store, mut kv) = fresh_kv();
-    let src = "rwfunc f(*int64 #X) -> (*int64 #Y) {\n    if (*X > 0) {\n        *X -> *Y\n    } else {\n        0 -> *Y\n    }\n}\n";
+    let src = "def f(*int64 #X) -> (*int64 #Y) {\n    if (*X > 0) {\n        *X -> *Y\n    } else {\n        0 -> *Y\n    }\n}\n";
     compile(&mut kv, src).unwrap();
 
     let sig_key = "/lib/f/.text/[0,0]";
@@ -269,7 +268,7 @@ fn compile_control_flow_is_single_plane() {
 #[test]
 fn compile_while_goto_targets_are_int64() {
     let (_store, mut kv) = fresh_kv();
-    let src = "rwfunc sum_to(*int64 #n) -> (inplace *int64 #acc) {\n    0 -> *acc\n    i:int64 = 1\n    while (i <= *n) {\n        *acc + i -> *acc\n        i + 1 -> i\n    }\n}\n";
+    let src = "def sum_to(*int64 #n) -> (inplace *int64 #acc) {\n    0 -> *acc\n    i:int64 = 1\n    while (i <= *n) {\n        *acc + i -> *acc\n        i + 1 -> i\n    }\n}\n";
     compile(&mut kv, src).unwrap();
     let children = kv.list("/lib/sum_to/.text/", false, false);
     assert!(

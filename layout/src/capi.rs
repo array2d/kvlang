@@ -67,6 +67,22 @@ pub extern "C" fn kvlangLayoutCloseLibrary(library: Box<Kv>) {
 }
 
 #[no_mangle]
+pub extern "C" fn kvlangLayoutPublishDefinition(
+    library: &mut Kv,
+    name: *const c_char,
+    source: *const c_char,
+    architecture: *const c_char,
+    error: *mut c_char,
+    capacity: u32,
+) -> i32 {
+    let result = catch_unwind(std::panic::AssertUnwindSafe(|| {
+        crate::code::publish_definition(library, cstr(name), cstr(source), cstr(architecture))?;
+        Ok(String::new())
+    }));
+    finish(result, std::ptr::null_mut(), 0, error, capacity)
+}
+
+#[no_mangle]
 pub extern "C" fn kvlangLayoutVisitSource(
     library: &Kv,
     name: *const c_char,
@@ -419,6 +435,7 @@ fn define_rwkernel_core(
         .map(|(ty, ip)| param(ty, ip))
         .collect();
     let decl = crate::ast::RwkernelDecl {
+        implementation: None,
         comments: Vec::new(),
         sig: crate::ast::FuncSig {
             name: opcode.to_string(),
@@ -441,6 +458,7 @@ fn param(ty: String, inplace: bool) -> crate::ast::Param {
         ty,
         by_ref: String::new(),
         has_ty: true,
+        optional: false,
         inplace,
     }
 }

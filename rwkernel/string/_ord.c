@@ -1,4 +1,4 @@
-// def rwkernel string/_ord(char/utf32 #value) -> (int64 #result)
+// def string/_ord(char/utf32 #value) -> (int64 #result)
 #include "../rwkernel_slot.h"
 
 static int rwkernel_string_ord(const RWKernelCall *call) {

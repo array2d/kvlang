@@ -84,6 +84,7 @@ pub struct Param {
     pub by_ref: String,
     pub has_ty: bool,
     pub inplace: bool,
+    pub optional: bool,
 }
 
 impl Param {
@@ -110,8 +111,11 @@ pub struct FuncSig {
     pub returns: Vec<Param>,
 }
 
-fn param_decl(p: &Param) -> String {
+pub(crate) fn param_decl(p: &Param) -> String {
     let mut sb = String::new();
+    if p.optional {
+        sb.push_str("optional ");
+    }
     if p.inplace {
         sb.push_str("inplace ");
     }
@@ -129,7 +133,7 @@ fn param_decl(p: &Param) -> String {
 }
 
 impl FuncSig {
-    fn sig_string(&self, prefix: &str) -> String {
+    pub fn sig_string(&self, prefix: &str) -> String {
         let mut sb = String::new();
         sb.push_str(prefix);
         sb.push(' ');
@@ -175,7 +179,7 @@ impl FuncSig {
 
 impl fmt::Display for FuncSig {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.sig_string("rwfunc"))
+        write!(f, "{}", self.sig_string("def"))
     }
 }
 
@@ -196,7 +200,7 @@ impl Func {
             sb.push_str(c);
             sb.push('\n');
         }
-        sb.push_str(&self.sig.to_string());
+        sb.push_str(&self.sig.sig_string("def"));
         sb.push_str(" {\n");
         for st in &self.body {
             for c in stmt_comments(st) {
@@ -215,6 +219,7 @@ impl Func {
 
 #[derive(Clone)]
 pub struct RwkernelDecl {
+    pub implementation: Option<String>,
     pub comments: Vec<String>,
     pub sig: FuncSig,
     pub pkg: String,
@@ -222,7 +227,11 @@ pub struct RwkernelDecl {
 
 impl RwkernelDecl {
     pub fn sig_string(&self) -> String {
-        self.sig.sig_string("rwkernel")
+        let mut definition = self.sig.sig_string("def");
+        if let Some(source) = &self.implementation {
+            definition.push_str(&format!(" {{\n    c = {}\n}}", raw_string_lit(source)));
+        }
+        definition
     }
 }
 
