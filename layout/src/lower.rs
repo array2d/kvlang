@@ -2740,10 +2740,7 @@ fn pointer_literal(expression: &Expr, target: &str) -> bool {
         && !target.contains('|')
         && expression.lit == LitKind::LitString
         && expression.val.starts_with('/')
-        && !expression.val.contains('\0')
-        && super::scanner::scan(&expression.val)
-            .first()
-            .is_some_and(|token| token.kind == super::scanner::Kind::Literal && token.value == expression.val)
+        && !expression.val.contains(char::is_whitespace)
 }
 
 fn specialize_inst(
@@ -3441,6 +3438,8 @@ fn check_rhs(target: &str, e: &Expr, rhs: &str, nullable: bool, diags: &mut Vec<
                 if target.starts_with('*') {
                     if !pointer_literal(e, target) {
                         push_write_diag(diags, format!("指针 {target} 的字面量必须是双引号包裹的绝对路径"));
+                    } else if let Err(error) = super::ffi::binary_path(&e.val) {
+                        push_write_diag(diags, format!("指针 {target} 的 KVSpace 路径无效，{error}"));
                     }
                 } else if !is_string_kind(target) {
                     push_write_diag(

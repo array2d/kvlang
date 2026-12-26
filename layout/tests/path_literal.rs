@@ -87,6 +87,37 @@ lib setup {
 }
 
 #[test]
+fn pointer_literals_keep_segment_types() {
+    let (_store, mut kv) = fresh_kv("typed_path");
+    let paths = [
+        "/65",
+        "/@int64:65",
+        "/@uint32:65",
+        "/%40int64:65",
+        "/@bool:true/层/@int16:-65/",
+        "/@float32.e8m23:0x80000000",
+    ];
+    let source: String = paths.iter().enumerate()
+        .map(|(index, path)| format!("p{index}:*int64 = \"{path}\"\n"))
+        .collect();
+    vet(&source).unwrap();
+    compile(&mut kv, &source).unwrap();
+    let mut stored = std::collections::HashSet::new();
+    for (index, path) in paths.iter().enumerate() {
+        let key = format!("/lib/init/.text/[{},-1]", index + 1);
+        let value = kv.get_one(&key);
+        assert_eq!(kv.langtype_of(&key), "*int64");
+        assert_eq!(kvkind::ptr_target(&value).as_deref(), Some(*path));
+        assert!(stored.insert(kvkind::body(&value).to_vec()));
+    }
+    for path in ["/@int64:065", "/@bool:1", "/@uint8:256", "/%2F", "/@unknown:65"] {
+        let source = format!("p:*int64 = \"{path}\"\n");
+        assert!(vet(&source).unwrap_err().contains("KVSpace"), "{path}");
+        assert!(compile(&mut kv, &source).is_err());
+    }
+}
+
+#[test]
 fn root_index_pointer_is_distinct_from_null_and_bare_root() {
     let (_store, mut kv) = fresh_kv("root_pointer");
     let source = r#"
@@ -132,6 +163,7 @@ fn global_data_access_requires_parameters() {
         "for (item in /data/x) { _println(item) }",
         "p:*int64 = &/data/x",
         "p:*int64 = \"/data/x\"",
+        "p:*int64 = \"/@int64:65\"",
         "p:*map = \"/\"",
         "p:*map = /",
         "1 -> /data/x/{key}",
