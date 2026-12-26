@@ -164,7 +164,7 @@ static inline const IndexedMap *indexed_map(KVLangSlice type) {
     return NULL;
 }
 
-static inline int map_directory(KVLangSlice key, const kvspace_anchor_t *anchor,
+static inline int index_path(KVLangSlice key, const kvspace_anchor_t *anchor,
                                 uint8_t *directory, uint64_t capacity, uint64_t *length) {
     if (key.length > capacity) return -ENAMETOOLONG;
     uint64_t count;

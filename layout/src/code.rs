@@ -641,9 +641,13 @@ fn analyze_func(
             for slot in reads.iter().chain(&inst.writes) {
                 let Some((base, member)) = slot.split_once('/') else { continue };
                 if base.is_empty() || base.starts_with('"') || slot_coord.contains_key(slot) { continue; }
-                let Some(kind) = lower::container_key_type(&slot_type(base)) else { continue };
-                let suffix = map_member_path(&kind, member)?;
-                slot_coord.insert(slot.clone(), format!("{}/{suffix}", param_slot(&slot_coord, base)));
+                let parent = param_slot(&slot_coord, base);
+                let suffix = match lower::container_key_type(&slot_type(base)) {
+                    Some(kind) => map_member_path(&kind, member)?,
+                    None if parent != base => member.to_owned(),
+                    None => continue,
+                };
+                slot_coord.insert(slot.clone(), format!("{parent}/{suffix}"));
             }
             slot_types.push(
                 (0..inst.writes.len())

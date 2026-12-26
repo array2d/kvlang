@@ -7,7 +7,7 @@ static int rwkernel_map_new(const RWKernelCall *call) {
         return -EINVAL;
     uint8_t directory[4096];
     uint64_t length;
-    int status = map_directory(call->destination, call->anchor, directory, sizeof directory, &length);
+    int status = index_path(call->destination, call->anchor, directory, sizeof directory, &length);
     if (status) return status;
     status = kvspaceDeleteTree(call->space, directory, length, call->anchor, KVSPACE_KEY_BINARY);
     if (status && status != -ENOENT)

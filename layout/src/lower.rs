@@ -3076,8 +3076,8 @@ pub fn resolve_slot_type(
         return Some(deref_value_type(t).to_string());
     }
     if let Some(rest) = w.strip_prefix('*') {
-        let t = declared.get(rest)?;
-        return Some(deref_value_type(t).to_string());
+        let (base, tail) = rest.split_once('/').unwrap_or((rest, ""));
+        return member_chain_type(deref_value_type(declared.get(base)?), tail, structs);
     }
     if !w.contains('/') {
         if let Some(open) = w.find('[') {

@@ -1087,6 +1087,30 @@ jobs:
           SOURCE
           "$RUNNER_TEMP/launchrwkernel" "$source_store" relay
           bin/kvlanglayout /dev/stdin "$source_store" <<'SOURCE'
+          struct Entry {
+              score:int64=0
+              active:bool=false
+          }
+          def initialize_entry(*int64 #n) -> (*Entry #record) {
+              *n -> (*record)/score
+              true -> (*record)/active
+          }
+          def transfer_entry(*Entry #source) -> (*Entry #target) {
+              (*source)/score -> (*target)/score
+              (*source)/active -> (*target)/active
+          }
+          def increase_entry() -> (inplace *Entry #record) {
+              (*record)/score + 1 -> (*record)/score
+          }
+          def entries() -> () {
+              initialize_entry(891) -> first:Entry
+              transfer_entry(first) -> second:Entry
+              increase_entry() -> second
+              _println(first/score, first/active, second/score, second/active)
+          }
+          SOURCE
+          test "$(bin/kvlang run "$source_store" /lib/entries)" = "891 true 892 true"
+          bin/kvlanglayout /dev/stdin "$source_store" <<'SOURCE'
           def advance_value() -> (inplace *int64 #value) { *value + 1 -> *value }
           def optional_value(optional *int64 #input) -> (optional *int64 #output) {
               isnullptr(output) -> skip:bool

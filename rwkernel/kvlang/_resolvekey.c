@@ -11,7 +11,7 @@ static int rwkernel_kvlang_resolvekey(const RWKernelCall *call) {
         return -EINVAL;
     uint8_t path[4096];
     uint64_t prefix, suffix;
-    int status = map_directory(call->source, NULL, path, sizeof path, &prefix);
+    int status = index_path(call->source, NULL, path, sizeof path, &prefix);
     if (status)
         return status;
     kvspace_segment_t member = {key.body.data, key.body.length, map->segment, 0};
