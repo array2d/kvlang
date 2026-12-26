@@ -6,29 +6,29 @@ rwfunc 使用 `(读参) -> (写参)` 接口，没有返回值。读参在负坐�
 
 ## #nickname 与 #leafname
 
-看名字的**声明位置**，就能知道该去哪里找值。
+看名字的**声明位置**，就能知道如何找到操作数对应的键。
 
-- **#nickname（形参别名）** 形参写作 `T #nickname`。声明中的 `#` 标出别名。调用按读写方向和位置绑定，改别名并同步修改函数体引用不改变参数键。
+- **#nickname（形参别名）** `rwfunc` 形参写作 `*T #nickname`。`*` 表示通过键传址，`#` 标出别名。调用按读写方向和位置绑定，改别名并同步修改函数体引用不改变参数键。
 - **#leafname（键的叶子名）** 表示实际路径的最后一段。普通具名局部变量写作 `leafname:T`，解释执行时通常在当前栈帧下创建同名键。
 
-这里的 `#leafname` 是规范中的术语。声明局部变量时直接写 `next:int64`。若在签名中写 `int64 #leafname`，它仍然声明了一个名叫 `leafname` 的形参别名。
+这里的 `#leafname` 是规范中的术语。声明局部变量时直接写 `next:int64`。若在签名中写 `*int64 #leafname`，它仍然声明了一个名叫 `leafname` 的形参别名。
 
 ```
-rwfunc increment(int64 #value) -> (*int64 #result) {
-    value + 1 -> next:int64
+rwfunc increment(*int64 #value) -> (*int64 #result) {
+    *value + 1 -> next:int64
     next -> *result
 }
 ```
 
-假设调用方写了 `increment(initial) -> final:int64`。在被调函数返回前，令 `frame` 表示它的栈帧根 `/vthread/{vid}/{stackid}`。按程序中的读写顺序查找：
+假设调用方写了 `increment(initial) -> final:int64`。令 `caller` 和 `frame` 分别表示调用方和被调方的栈帧根。按源码中的使用顺序，三个操作数的寻址规则如下。
 
-| 源码引用 | 声明 | 解释执行时的键 |
+| 操作数 | 如何定位 | 实际使用的键 |
 |---|---|---|
-| `value` | 第一个读参 `int64 #value` | `frame/[0,-1]`，绑定调用方的 `initial` |
-| `next` | 局部变量 `next:int64` | `frame/next` |
-| `*result` | 第一个写参 `*int64 #result` | `frame/[0,1]`，返回时交给调用方的 `final` |
+| `*value` | 取读参数位 `frame/[0,-1]` 中的路径 | `caller/initial` |
+| `next` | 在当前帧下按叶子名寻址 | `frame/next` |
+| `*result` | 取写参数位 `frame/[0,1]` 中的路径 | `caller/final` |
 
-函数体里的 `value` 和 `next` 都没有 `#`。layout 按声明解析，只有 `next` 成为同名的栈键。别名保留在 `.src` 原文中，不会创建 `frame/value` 或 `frame/result`。v9 融合后，局部中间值可以留在寄存器中。
+`*value` 指定加法读取哪个键，`*result` 指定复制操作写入哪个键。别名保留在 `.src` 原文中，不会创建 `frame/value` 或 `frame/result`。v9 融合后，局部中间值可以留在寄存器中。
 
 ## 位置绑定
 
@@ -50,7 +50,9 @@ def rwkernel _abs(int64) -> (int64)
 
 ## 传址模型
 
-`#` 标明名字的用途，`*` 表示指针。两者相互独立。对上例，runtimec3 在被调帧的读参槽中绑定调用方的键，写参槽保存计算结果。函数返回时，调用方按写参位置取得结果。参数定义、当前帧的绑定和调用方的实际键是三个不同的位置，见 [[rwfunc布局与def_rwkernel]]。
+`rwfunc` 的函数体在调用前已经布局。同一份指令可以在不同调用中操作不同的键，所以 layout 只能确定参数位置。调用时，runtime 将实际键的路径填入相应的参数位。
+
+`*T #param` 声明一个指针参数位，`T` 描述目标键上的值类型。函数体通过 `*param` 得到真实的键，供后续 `rwfunc` 或 `rwkernel` 调用。即使目标值是标量，转交这个键也必须保留它的路径。见 [[函数调用]]「参数绑定」。
 
 ## 只读与类型
 
