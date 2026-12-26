@@ -248,16 +248,19 @@ pub fn wire_langtype(wire: &[u8]) -> Option<String> {
     kvspace::attribute(wire, 1).map(|data| String::from_utf8_lossy(data).into_owned())
 }
 
-pub fn new_char(kv: &mut Kv, key: &str, kind: &str, s: &str, langtype: &str) -> Result<(), String> {
-    let bytes = s.as_bytes();
-    if kind == "char/utf8" {
-        return new_char_byte(kv, key, bytes, langtype);
-    }
-    let raw: Vec<u8> = if kind == "char/utf32" {
-        s.chars().flat_map(|c| (c as u32).to_le_bytes()).collect()
+pub(crate) fn character_bytes<'a>(kind: &str, text: &'a str) -> std::borrow::Cow<'a, [u8]> {
+    if kind == "char/utf32" {
+        std::borrow::Cow::Owned(text.chars().flat_map(|c| (c as u32).to_le_bytes()).collect())
     } else {
-        bytes.to_vec()
-    };
+        std::borrow::Cow::Borrowed(text.as_bytes())
+    }
+}
+
+pub fn new_char(kv: &mut Kv, key: &str, kind: &str, s: &str, langtype: &str) -> Result<(), String> {
+    let raw = character_bytes(kind, s);
+    if kind == "char/utf8" {
+        return new_char_byte(kv, key, &raw, langtype);
+    }
     let h = kv.handle();
     let ck = CString::new(key).expect("no NUL in key");
     let lt = langtype_cstr(langtype);

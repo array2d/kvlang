@@ -726,7 +726,17 @@ static void lowerFunction(Module &module, const Function &function, bool region,
         }
         if (utf32Access(step.target)) {
             Value *result = arguments[0];
-            if (step.reads.front().type == "[]char/utf32") {
+            if (step.reads.front().name.empty()) {
+                const auto &characters = step.reads.front().characters;
+                size_t length = characters.size() / 4;
+                if (step.target == "string/_len") {
+                    result = builder.getInt64(length);
+                } else {
+                    auto index = step.target == "string/_char" ? step.reads[1].bits : 0;
+                    if (index >= length) failAtRow(builder.getTrue(), builder.getInt32(-ERANGE), row);
+                    else result = builder.getInt64(llvm::support::endian::read32le(characters.data() + 4 * index));
+                }
+            } else if (step.reads.front().type == "[]char/utf32") {
                 auto header = builder.CreateIntToPtr(arguments[0], builder.getPtrTy());
                 auto bytes = builder.CreateAlignedLoad(word, header, llvm::Align(1));
                 result = builder.CreateLShr(bytes, 2);

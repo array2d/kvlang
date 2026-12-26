@@ -26,6 +26,7 @@ struct Operand {
     string name;
     string type;
     uint64_t bits = 0;
+    string characters = {};
     bool operator==(const Operand &) const = default;
 };
 

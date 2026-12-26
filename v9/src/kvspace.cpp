@@ -168,11 +168,12 @@ int64_t Library::ctime(const string &name) const {
     return number<int64_t>(text("/lib/" + name + "/‥ctime", "int64"));
 }
 
-using SourceVisitor = void (*)(void *, uint32_t, int32_t, const char *, size_t, const char *, size_t, uint64_t, int32_t, int32_t);
+using SourceVisitor = void (*)(void *, uint32_t, int32_t, const char *, size_t, const char *, size_t, uint64_t, int32_t, int32_t, const char *, size_t);
 extern "C" int kvlangLayoutVisitSource(LayoutLibrary *, const char *, const char *, size_t, void *, SourceVisitor, char *, uint32_t);
 
 static void collectSource(void *context, uint32_t row, int32_t column, const char *name, size_t length,
-                          const char *kind, size_t size, uint64_t bits, int32_t line, int32_t sourceColumn) {
+                          const char *kind, size_t size, uint64_t bits, int32_t line, int32_t sourceColumn,
+                          const char *characters, size_t bytes) {
     auto &function = *static_cast<Function *>(context);
     if (!row) {
         auto &parameters = column < 0 ? function.inputs : function.outputs;
@@ -189,7 +190,7 @@ static void collectSource(void *context, uint32_t row, int32_t column, const cha
         return;
     }
     auto &operands = column < 0 ? step.reads : step.writes;
-    operands.push_back({string(name, length), string(kind, size), bits});
+    operands.push_back({string(name, length), string(kind, size), bits, string(characters, bytes)});
 }
 
 Function Library::function(const string &name) const {
@@ -282,6 +283,7 @@ void Library::verifyPositions(const Function &function) const {
                 return {"", type, uint8_t(data[0])};
             if ((type == "int64" || type == "float64") && data.size() == 8)
                 return {"", type, number<uint64_t>(data)};
+            if (type.starts_with('[') && type.contains("]char/")) return {"", type, 0, data};
             if (scalar(type)) throw runtime_error(base + "/.text/" + prefix + to_string(column) + "]: malformed scalar");
             return {"", type};
         };

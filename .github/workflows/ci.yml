@@ -2022,12 +2022,25 @@ jobs:
               def relay_text(*[]char/utf32 #s, *int64 #i) -> (*int64 #len, *int64 #first, *int64 #out) {
                   decode(*s,*i) -> *len,*first,*out
               }
+              def fixed_text() -> (*int64 #size, *int64 #first, *int64 #last) {
+                  string/_len("A🍐中") -> *size
+                  string/_ord("A🍐中") -> *first
+                  string/_char("A🍐中",1) -> letter:char/utf32
+                  string/_ord(letter) -> *last
+              }
+              def fixed_sample() -> () {
+                  fixed_text() -> size:int64, first:int64, last:int64
+                  _println(size,first,last)
+              }
               def unicode_text() -> () {
                   relay_text("A🍐中",1) -> size:int64, first:int64, out:int64
                   _println(size,first,out)
               }
               def bad_index() -> () {relay_text("A🍐中",-1) -> size:int64, first:int64, out:int64}
               def empty_text() -> () {relay_text("",0) -> size:int64, first:int64, out:int64}""")
+              assert execute("fixed_sample") == "3 65 127824"
+              assert compile_code("fixed_text") == "/rwkernel/llvm/_fixed_text"
+              assert execute("fixed_sample") == "3 65 127824"
               for target in ["","decode","relay_text"]:
                   if target: assert compile_code(target) == "/rwkernel/llvm/_" + target
                   assert execute("unicode_text") == "3 65 127824"

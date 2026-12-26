@@ -214,8 +214,11 @@ static void stringAccess(const Library &library, Kernel &kernel, Instruction &st
                          std::map<string, string> &types) {
     auto base = "/lib/" + step.target;
     bool character = step.target == "string/_char";
-    require(!step.reads.empty() && types.contains(step.reads.front().name),
-            "string access requires a bound input or a character from string/_char");
+    require(!step.reads.empty(), "missing string operand");
+    const auto &value = step.reads.front();
+    bool literal = value.name.empty() && value.type.starts_with('[') && value.type.ends_with("]char/utf32");
+    require(literal || (!value.name.empty() && types.contains(value.name)),
+            "string access requires a bound input, literal or character from string/_char");
     string input = step.target == "string/_ord" && step.reads.front().type == "char/utf32"
                        ? "char/utf32" : "[]char/utf32";
     string output = character ? "char/utf32" : "int64";
@@ -230,8 +233,11 @@ static void stringAccess(const Library &library, Kernel &kernel, Instruction &st
         require(value.type == type && (value.name.empty() || types.emplace(value.name, type).first->second == type),
                 "expected " + type + " for " + step.target);
     };
-    check(step.reads[0], input);
-    if (character) check(step.reads[1], "int64");
+    if (!literal) check(value, input);
+    if (character) {
+        check(step.reads[1], "int64");
+        require(!literal || step.reads[1].name.empty(), "dynamic index into a literal requires a runtime binding");
+    }
     require(!step.writes.front().name.starts_with("*[0,-"), "cannot write a string result to a read parameter");
     check(step.writes[0], output);
     library.bindBuiltin(kernel, step.target);
