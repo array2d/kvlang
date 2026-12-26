@@ -16,7 +16,7 @@ def test() -> () {
 	p:[]char/utf32 = "/tmp/kvlangfs_demo.txt"
 	noenv:'[int64]'[]char/utf32 = {}
 	w:'[int64]'[]char/utf32 = {"sh", "-c", "printf 'hello kvlang' > /tmp/kvlangfs_demo.txt"}
-	networld/proc/_exec(w, noenv) -> wc:uint8
+	networld/proc/_exec(w, noenv) -> wc:uint8, _, _
 	read_text(p) -> (s:[]char/utf8, n:int64)
 	_println("size=", n)
 	_println("text=", s)

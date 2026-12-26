@@ -3,7 +3,12 @@
 // 依据：runtimec/rwkernel/runtimec_rwkernelcap.kv 的语法说明。
 // 期望输出:
 //   1
-def demo/_echo(*int64 #x) -> (*int64 #r)
+def demo/_echo(int64 #x) -> (int64 #r) {
+    c = r#"
+#include <stdint.h>
+uint64_t rwkernel_echo(uint64_t a) { return a; }
+"#
+}
 
 def test() -> () {
 	_println(1)

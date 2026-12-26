@@ -60,7 +60,8 @@ struct Function {
 };
 
 inline string cSourceKey(const string &name) {
-    return "/lib/" + name + "/.src/c/" + name.substr(name.rfind('/') + 2) + ".c";
+    auto leaf = name.substr(name.rfind('/') + 1);
+    return "/lib/" + name + "/.src/c/" + leaf.substr(1) + ".c";
 }
 
 struct Implementation {

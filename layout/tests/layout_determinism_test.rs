@@ -8,7 +8,7 @@ use support::TempDirectory;
 fn layout_in_process(run: usize) -> BTreeMap<String, Vec<u8>> {
     let directory = TempDirectory::new(&format!("layout_determinism_{run}"));
     let source = directory.join("input.kv");
-    std::fs::write(&source, "def probe(int64 #x) -> (*int64 #y) {\n    x + 1 -> z:int64\n    vendor/_future(z) -> *y\n}\n").unwrap();
+    std::fs::write(&source, "def probe(*int64 #x) -> (*int64 #y) {\n    *x + 1 -> z:int64\n    vendor/_future(z) -> *y\n}\n").unwrap();
     let status = Command::new(env!("CARGO_BIN_EXE_kvlanglayout"))
         .arg(source)
         .arg(directory.dsn())

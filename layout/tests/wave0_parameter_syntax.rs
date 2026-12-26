@@ -92,7 +92,7 @@ fn value_copy_of_container_requires_pointer_form() {
     assert_err(
         "valuecopy-container",
         "def take('int64'int64 #p) -> (int64 #r) {\n\t1 -> r\n}\n",
-        "值复制参数只能是字符串、数值或 bool",
+        "普通函数参数必须写成",
     );
 }
 
@@ -126,7 +126,7 @@ fn untyped_value_copy_parameter_is_rejected() {
 
 #[test]
 fn unnamed_parameters_are_accepted() {
-    assert_ok("unnamed-param", "def _op(*int64) -> (*int64)\n");
+    assert_ok("unnamed-param", "def _op(int64) -> (int64) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_op(uint64_t a) { return a; }\"# }\n");
 }
 
 #[test]
@@ -151,7 +151,7 @@ fn dereferencing_value_copy_parameter_is_rejected() {
     assert_err(
         "deref-value-copy",
         "def f(int64 #a) -> () {\n\t_sub(*a) -> x\n}\n",
-        "值复制参数不可解引用",
+        "普通函数参数必须写成",
     );
 }
 
@@ -185,10 +185,11 @@ fn explicit_deref_write_member_is_allowed() {
 
 
 #[test]
-fn parenthesized_union_pointer_is_allowed() {
-    assert_ok(
+fn kernel_pointer_type_is_rejected() {
+    assert_err(
         "union-paren",
         "def _f(*(int64|float64) #x) -> (*int64 #r)\n",
+        "读写码参数直接声明目标值类型",
     );
 }
 

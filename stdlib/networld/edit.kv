@@ -62,7 +62,7 @@ lib networld/edit {
 		if (wn >= 0) {
 			networld/fs/_rename(tp, *p) -> rc:int64
 			if (rc == 0) {
-				networld/fs/readtext(*p) -> (back:[]char/utf32, _)
+				networld/fs/readtext(*p) -> (back:[]char/utf32, back_size:int64)
 				if (string/_cmp(back, *t) == 0) { *code = 0 } else { *code = 5 }
 			}
 		}
@@ -97,7 +97,7 @@ lib networld/edit {
 				if (*hit > 1) {
 					*code = 2
 				} else {
-					string/replace(t, *old, *new) -> (t2:[]char/utf32, _)
+					string/replace(t, *old, *new) -> (t2:[]char/utf32, replacements:int64)
 					if (*dry == 1) {
 						*done = 1
 						*code = 0
@@ -150,7 +150,7 @@ lib networld/edit {
 						*code = 2
 						break
 					}
-					string/replace(t, o, w) -> (t2:[]char/utf32, _)
+					string/replace(t, o, w) -> (t2:[]char/utf32, replacements:int64)
 					t = t2
 					*done = *done + 1
 					i = i + 1

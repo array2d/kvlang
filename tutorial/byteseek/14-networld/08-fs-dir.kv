@@ -28,7 +28,7 @@ def test() -> () {
 	db:[]char/utf32 = "/tmp/kvlang_fs_dir/b.txt"
 	noenv:'[int64]'[]char/utf32 = {}
 	clean:'[int64]'[]char/utf32 = {"rm", "-rf", "/tmp/kvlang_fs_dir"}
-	networld/proc/_exec(clean, noenv) -> rc:uint8
+	networld/proc/_exec(clean, noenv) -> rc:uint8, _, _
 	networld/fs/_mkdir(d) -> mc:int64
 	networld/fs/_write(da, compactarray/newreinterpret("A", "[]uint8")) -> w1:int64
 	networld/fs/_write(db, compactarray/newreinterpret("B", "[]uint8")) -> w2:int64

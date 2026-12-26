@@ -52,18 +52,18 @@ fn unknown_declaration_word_cannot_consume_a_call() {
 #[test]
 fn instruction_and_function_names_have_distinct_prefixes() {
     let (_store, mut kv) = fresh_kv();
-    for invalid in ["rwfunc open() -> () {}", "rwkernel _open() -> ()", "def rwfunc open() -> () {}", "def rwkernel _open() -> ()", "def _() -> () {}", "def _open() -> () { return }"] {
+    for invalid in ["rwfunc open() -> () {}", "rwkernel _open() -> ()", "def rwfunc open() -> () {}", "def rwkernel _open() -> ()", "def _() -> () {}", "def _open() -> () { return }", "def _open() -> ()"] {
         assert!(compile(&mut kv, invalid).is_err(), "{invalid}");
     }
     compile(
         &mut kv,
-        "def _open() -> ()\ndef open() -> () {\n_open()\n}\n",
+        "def _open() -> () { c = r#\"#include <stdint.h>\nvoid rwkernel_open(void) {  }\"# }\ndef open() -> () {\n_open()\n}\n",
     )
     .unwrap();
     assert_eq!(kv.langtype_of("/lib/_open"), "def rwkernel");
     assert_eq!(kv.langtype_of("/lib/open/.text/[0,0]"), "rwfunc");
     assert_eq!(kv.langtype_of("/lib/open/.text/[1,0]"), "rwkernel");
-    compile(&mut kv, "lib storage { def _read() -> () }\n").unwrap();
+    compile(&mut kv, "lib storage { def _read() -> () { c = r#\"#include <stdint.h>\nvoid rwkernel_read(void) {  }\"# } }\n").unwrap();
     assert_eq!(kv.langtype_of("/lib/storage/_read"), "def rwkernel");
     compile(&mut kv, "def reader() -> () {\nstorage/read()\n}\n").unwrap();
     assert_eq!(kv.langtype_of("/lib/reader/.text/[1,0]"), "rwfunc");
@@ -87,7 +87,7 @@ fn only_rwfunc_can_have_a_body() {
         assert!(error.contains("只允许登记实现"), "{error}");
     }
     let (_store, mut library) = fresh_kv();
-    compile(&mut library, "def _foo() -> ()\ndef foo() -> () {\n_foo()\n}\n").unwrap();
+    compile(&mut library, "def _foo() -> () { c = r#\"#include <stdint.h>\nvoid rwkernel_foo(void) {  }\"# }\ndef foo() -> () {\n_foo()\n}\n").unwrap();
     assert_eq!(library.langtype_of("/lib/_foo"), "def rwkernel");
     assert!(library.get_one("/lib/_foo/.text/[0,0]").is_empty());
     assert_eq!(sig(&library.get_one("/lib/foo/.text/[1,0]")), "_foo");
@@ -114,7 +114,7 @@ fn kernel_names_are_independent_of_declarations_and_function_names() {
 #[test]
 fn replacing_rwfunc_replaces_both_sections() {
     let (_store, mut library) = fresh_kv();
-    let source = "lib a {\ndef foo(int64 #x) -> (*int64 #result) {\nx + 1 -> *result\n}\n}\n";
+    let source = "lib a {\ndef foo(*int64 #x) -> (*int64 #result) {\n*x + 1 -> *result\n}\n}\n";
     compile(&mut library, source).unwrap();
     let ctime = |library: &mut Kv| {
         let key = "/lib/a/foo/‥ctime";
@@ -299,4 +299,48 @@ fn compile_while_goto_targets_are_int64() {
         saw_int_goto = true;
     }
     assert!(saw_int_goto, "no goto found in {children:?}");
+}
+
+#[test]
+fn inline_source_and_parameter_flags_are_independent() {
+    let (_store, mut library) = fresh_kv();
+    let source = r##"def math/_update(optional int64 #delta) -> (optional inplace int64 #total) {
+    c = r#"void rwkernel_update(long delta, long *total) { *total += delta; }"#
+}"##;
+    compile(&mut library, source).unwrap();
+    let entry = "/lib/math/_update/.src/c/update.c";
+    assert_eq!(body(&library.get_one(entry)), b"void rwkernel_update(long delta, long *total) { *total += delta; }");
+    for suffix in [".def", ".isa", ".text/[0,0]", ".src/c/_update.c"] {
+        assert!(library.get_one(&format!("/lib/math/_update/{suffix}")).is_empty());
+    }
+    for (column, name, inplace) in [(-1, "delta", false), (1, "total", true)] {
+        let wire = library.get_one(&format!("/lib/math/_update/.param/[0,{column}]"));
+        let parameter = kvkind::def_param_full(&wire).unwrap();
+        assert_eq!(parameter.name, name);
+        assert_eq!(parameter.inplace, inplace);
+        assert!(parameter.optional);
+    }
+    assert!(compile(&mut library, &source.replace("optional inplace", "inplace")).is_err());
+    library.del(entry).unwrap();
+    let printed = kvlanglayout::printlib(&mut library, "/lib");
+    assert!(printed.contains("def math/_update(optional int64 #delta) -> (optional inplace int64 #total)"), "{printed}");
+}
+
+#[test]
+fn new_layout_revokes_only_its_own_compiled_definition() {
+    let (_store, mut library) = fresh_kv();
+    let source = "def math/increment(*int64 #value) -> (*int64 #result) { *value + 1 -> *result }";
+    compile(&mut library, source).unwrap();
+    kvlanglayout::code::publish_definition(&mut library, "math/_increment", "math/increment", "cpu/arm/aarch64").unwrap();
+    assert_eq!(body(&library.get_one("/lib/math/_increment/.isa")), b"cpu/arm/aarch64");
+    for column in [-1, 1] {
+        let wire = library.get_one(&format!("/lib/math/_increment/.param/[0,{column}]"));
+        let parameter = kvkind::def_param_full(&wire).unwrap();
+        assert!(parameter.by_ref.is_empty());
+        assert_eq!(parameter.ty, "int64");
+    }
+    compile(&mut library, &source.replace("+ 1", "+ 2")).unwrap();
+    assert!(library.get_one("/lib/math/_increment").is_empty());
+    assert!(library.get_one("/lib/math/_increment/.isa").is_empty());
+    assert!(library.get_one("/lib/math/_increment/.param/[0,-1]").is_empty());
 }

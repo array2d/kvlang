@@ -391,6 +391,11 @@ static int write_operand(const Frame *frame, int column, uint8_t actual, uint64_
     return store_scalar(frame, key, actual, value);
 }
 
+static bool unbound_argument(Slot argument) {
+    return slot_is(argument.type, "rwkernel") && argument.body.length >= 6 && argument.body.data[5] == '_' &&
+           (argument.body.length == 6 || !argument.body.data[6]);
+}
+
 static int bind_parameter(const Frame *frame, const Frame *caller, int column) {
     char key[128], source[KEY_CAPACITY], pointer[KEY_CAPACITY + 1];
     char *type = pointer + 1;
@@ -402,8 +407,7 @@ static int bind_parameter(const Frame *frame, const Frame *caller, int column) {
     if (flags & 1) {
         Slot argument;
         REQUIRE_SUCCESS(instruction_slot(caller, caller->position.row, column, &argument));
-        if (slot_is(argument.type, "rwkernel") && argument.body.length >= 6 && argument.body.data[5] == '_' &&
-            (argument.body.length == 6 || !argument.body.data[6])) {
+        if (unbound_argument(argument)) {
             pointer[0] = '*';
             return store(frame->space, key, pointer, NULL, 0);
         }
@@ -993,9 +997,26 @@ int bindhostoperand(KVLangRuntime *runtime, uint64_t identifier, int column, KVL
     REQUIRE_SUCCESS(current_frame(runtime, identifier, "host", &frame));
     if (!column)
         return instruction_slot(&frame, frame.position.row, 0, operand);
+    Slot argument;
+    REQUIRE_SUCCESS(instruction_slot(&frame, frame.position.row, column, &argument));
+    if (unbound_argument(argument)) {
+        Slot operation;
+        REQUIRE_SUCCESS(instruction_slot(&frame, frame.position.row, 0, &operation));
+        int length = snprintf(key, KEY_CAPACITY, "%.*s/.param/[0,%d]", (int)operation.body.length - 5,
+                              operation.body.data + 5, column);
+        if (length >= KEY_CAPACITY)
+            return -ENAMETOOLONG;
+        Slot parameter;
+        REQUIRE_SUCCESS(lookup_at(frame.space, &frame.library, key, &parameter));
+        if (!slot_is(parameter.type, "def langtype") || !parameter.body.length || !(parameter.body.data[0] & 1))
+            return -EINVAL;
+        key[0] = 0;
+        *operand = (Slot){0};
+        return 0;
+    }
     if (column < 0)
         return resolve_operand(&frame, column, operand, key);
-    return destination(&frame, column, key, &operand->type);
+    return operand_key(&frame, column, argument, key, &operand->type, NULL);
 }
 
 int completehostcall(KVLangRuntime *runtime, uint64_t identifier, int status) {

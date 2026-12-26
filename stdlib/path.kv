@@ -81,12 +81,12 @@ lib path {
 
 	def ext(*[]char/utf32 #p) -> (*[]char/utf32 #e) {
 		path/basename(*p) -> b:[]char/utf32
-		path/splitext(b) -> (_, *e)
+		path/splitext(b) -> (stem:[]char/utf32, *e)
 	}
 
 	def stem(*[]char/utf32 #p) -> (*[]char/utf32 #s) {
 		path/basename(*p) -> b:[]char/utf32
-		path/splitext(b) -> (*s, _)
+		path/splitext(b) -> (*s, extension:[]char/utf32)
 	}
 
 	def normpath(*[]char/utf32 #p) -> (*[]char/utf32 #r) {

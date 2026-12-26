@@ -13,7 +13,7 @@ def test() -> () {
 	p:[]char/utf32 = "/tmp/kvlang_fs_exists.txt"
 	noenv:'[int64]'[]char/utf32 = {}
 	rm:'[int64]'[]char/utf32 = {"rm", "-f", "/tmp/kvlang_fs_exists.txt"}
-	networld/proc/_exec(rm, noenv) -> rc:uint8
+	networld/proc/_exec(rm, noenv) -> rc:uint8, _, _
 	file_exists(p) -> b0:bool
 	_println("before=", b0)
 	networld/fs/_write(p, compactarray/newreinterpret("x", "[]uint8")) -> w:int64

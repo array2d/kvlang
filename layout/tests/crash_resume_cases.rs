@@ -34,7 +34,7 @@ fn vthread_ops_are_never_replayed() {
 
 #[test]
 fn volatile_result_blocks_the_range() {
-    let src = "def pick(uint64 #k) -> (*int64 #x, *int64 #y) {\n\tif (k == 0) {\n\t\t1 -> *x\n\t} else {\n\t\t1 -> *y\n\t}\n}\nlib f {\n\ta:int64 = 0\n\tb:int64 = 0\n\ts:int64 = 0\n\tk:uint64 = random/_intn(2)\n\tpick(k) -> a, b\n\ts = s + 1\n\ta -> /tmp/rev_a_a\n\tb -> /tmp/rev_a_b\n}\n";
+    let src = "def pick(*uint64 #k) -> (*int64 #x, *int64 #y) {\n\tif (*k == 0) {\n\t\t1 -> *x\n\t} else {\n\t\t1 -> *y\n\t}\n}\nlib f {\n\ta:int64 = 0\n\tb:int64 = 0\n\ts:int64 = 0\n\tk:uint64 = random/_intn(2)\n\tpick(k) -> a, b\n\ts = s + 1\n\ta -> /tmp/rev_a_a\n\tb -> /tmp/rev_a_b\n}\n";
     assert_eq!(
         verdicts(src, &["f/init"]),
         ["NOT_RESUMABLE:5:volatile:random/intn"]
@@ -82,7 +82,7 @@ fn path_string_base_reaches_absolute_key() {
 
 #[test]
 fn address_of_by_value_param() {
-    let src = "def f(int64 #a) -> () {\n\t&a -> p:*int64\n\tx:int64 = 0\n\ta -> t:int64\n\t5 -> *p\n\tx = x + t\n}\n";
+    let src = "def f(*int64 #a) -> () {\n\t&*a -> p:*int64\n\tx:int64 = 0\n\t*a -> t:int64\n\t5 -> *p\n\tx = x + t\n}\n";
     assert!(kvlanglayout::vet(src).unwrap_err().contains("读参"));
 }
 
@@ -94,7 +94,7 @@ fn escape_through_callee() {
 
 #[test]
 fn by_value_param_aliases_write_param() {
-    let src = "def f(int64 #a) -> (*int64 #r) {\n\ta -> *r\n\tx:int64 = 0\n\ta -> t:int64\n\tt + 1 -> *r\n\tx = x + t\n\t_println(x)\n}\ndef h() -> () {\n\t5 -> v:int64\n\tf(v) -> v\n\t_println(v)\n}\n";
+    let src = "def f(*int64 #a) -> (*int64 #r) {\n\t*a -> *r\n\tx:int64 = 0\n\t*a -> t:int64\n\tt + 1 -> *r\n\tx = x + t\n\t_println(x)\n}\ndef h() -> () {\n\t5 -> v:int64\n\tf(v) -> v\n\t_println(v)\n}\n";
     assert_eq!(
         verdicts(src, &["f", "h"]),
         [
@@ -106,13 +106,13 @@ fn by_value_param_aliases_write_param() {
 
 #[test]
 fn same_unit_caller_binds_param_to_absolute_key() {
-    let src = "def f(int64 #input) -> (*int64 #result) {\n\tinput + 1 -> *result\n}\nlib caller {\n\tf(/tmp/rev_a_g) -> /tmp/rev_a_g\n}\n";
+    let src = "def f(*int64 #input) -> (*int64 #result) {\n\t*input + 1 -> *result\n}\nlib caller {\n\tf(/tmp/rev_a_g) -> /tmp/rev_a_g\n}\n";
     assert_eq!(verdicts(src, &["f", "caller/init"]), ["CONDITIONALLY_RESUMABLE:0<-caller", "NOT_RESUMABLE:0:/tmp/rev_a_g"]);
 }
 
 #[test]
 fn pointer_copy_keeps_kill_of_target() {
-    let src = "def f(int64 #n) -> (*int64 #r) {\n\ts:int64 = 0\n\ti:int64 = 0\n\twhile (i < n) {\n\t\ti = i + 1\n\t\tif (i == 2) {\n\t\t\tcontinue\n\t\t}\n\t\tif (i == 5) {\n\t\t\tbreak\n\t\t}\n\t\ts = s + i\n\t}\n\ts -> *r\n}\ndef g() -> () {\n\tx:int64 = 1\n\t&x -> p:*int64\n\tq:*int64 = p\n\ty:int64 = 0\n\tx -> t:int64\n\t9 -> *q\n\ty = y + t\n\t_println(y)\n}\n";
+    let src = "def f(*int64 #n) -> (*int64 #r) {\n\ts:int64 = 0\n\ti:int64 = 0\n\twhile (i < *n) {\n\t\ti = i + 1\n\t\tif (i == 2) {\n\t\t\tcontinue\n\t\t}\n\t\tif (i == 5) {\n\t\t\tbreak\n\t\t}\n\t\ts = s + i\n\t}\n\ts -> *r\n}\ndef g() -> () {\n\tx:int64 = 1\n\t&x -> p:*int64\n\tq:*int64 = p\n\ty:int64 = 0\n\tx -> t:int64\n\t9 -> *q\n\ty = y + t\n\t_println(y)\n}\n";
     assert_eq!(verdicts(src, &["g"]), ["CONDITIONALLY_RESUMABLE:6<-0"]);
 }
 
@@ -138,7 +138,7 @@ fn utf32_string_set_is_a_partial_write() {
 
 #[test]
 fn listat_absent_entry_is_no_kill() {
-    let src = "def f([]char/utf8 #directory/*) -> (*bool #out) {\n\tname:[]char/utf8 = \"init\"\n\tx:int64 = 0\n\tkvspace/_listat(directory, 99) -> name\n\tu:[]char/utf8 = name\n\tname = \"zzzz\"\n\tx = x + 1\n\tu == \"init\" -> *out\n}\nlib caller {\n\tf(/tmp/rc_dir) -> r:bool\n\tif (r) {\n\t\t_println(\"u is init (correct)\")\n\t} else {\n\t\t_println(\"u is NOT init (wrong)\")\n\t}\n}\n";
+    let src = "def f(*[]char/utf8 #directory/*) -> (*bool #out) {\n\tname:[]char/utf8 = \"init\"\n\tx:int64 = 0\n\tkvspace/_listat(*directory, 99) -> name\n\tu:[]char/utf8 = name\n\tname = \"zzzz\"\n\tx = x + 1\n\tu == \"init\" -> *out\n}\nlib caller {\n\tf(/tmp/rc_dir) -> r:bool\n\tif (r) {\n\t\t_println(\"u is init (correct)\")\n\t} else {\n\t\t_println(\"u is NOT init (wrong)\")\n\t}\n}\n";
     assert_eq!(
         verdicts(src, &["f"]),
         ["CONDITIONALLY_RESUMABLE:2<-0,5<-caller"]
@@ -166,7 +166,7 @@ fn member_write_through_write_param_reads_it() {
 
 #[test]
 fn unverified_rwkernel_touches_storage() {
-    let src = "def _bump() -> ()\ndef _bump2(int64 #n) -> ()\ndef f() -> () {\n\t_bump()\n\t_bump2(5)\n\t_println(5)\n}\n";
+    let src = "def _bump() -> () { c = r#\"#include <stdint.h>\nvoid rwkernel_bump(void) {  }\"# }\ndef _bump2(int64 #n) -> () { c = r#\"void rwkernel_bump2(long n) {}\"# }\ndef f() -> () {\n\t_bump()\n\t_bump2(5)\n\t_println(5)\n}\n";
     assert_eq!(verdicts(src, &["f"]), ["NOT_RESUMABLE:0:unverified:_bump"]);
 }
 

@@ -27,11 +27,8 @@ pub fn compile(kv: &mut Kv, src: &str) -> Result<Vec<String>, String> {
         write_struct_decl(kv, decl)?;
     }
     for decl in &file.rwkernel_decls {
-        if let Some(source) = &decl.implementation {
-            register_implementation(kv, decl, "c", "c", "clang", source, None, false)?;
-        } else {
-            write_rwkernel_decl(kv, decl)?;
-        }
+        let source = decl.implementation.as_deref().unwrap();
+        register_implementation(kv, decl, "c", "c", "clang", source, None, false)?;
     }
     let lines: Vec<usize> = std::iter::once(0).chain(src.match_indices('\n').map(|(index, _)| index + 1)).collect();
     let offset = |position: Pos| lines[position.line as usize - 1] + position.col as usize - 1;
@@ -429,6 +426,9 @@ fn analyze_file(
         if !implementations.insert(name.clone()) {
             return Err(format!("{name}: duplicate definition"));
         }
+    }
+    if let Some(decl) = file.rwkernel_decls.iter().find(|decl| decl.implementation.is_none()) {
+        return Err(format!("{}: missing rwkernel implementation", decl.sig.name));
     }
     let unit = UnitNames::new(&file);
     let mut ext = Externals {
@@ -1241,7 +1241,7 @@ pub(crate) fn visit_source(
     };
     let (package, leaf) = name.rsplit_once('/').unwrap_or(("", name));
     let signature = &function.sig;
-    if signature.name != leaf || !function.pkg.is_empty() || function.declaration.is_none()
+    if (signature.name != leaf && signature.name != name) || !function.pkg.is_empty() || function.declaration.is_none()
         || !file.structs.is_empty() || !file.rwkernel_decls.is_empty()
         || !file.init_body.is_empty() || !file.top_level_calls.is_empty()
     {
@@ -1402,7 +1402,16 @@ fn write_func(
 ) -> Result<(), String> {
     let pkg = a.pkg.as_str();
     let fn_ = &a.func;
-    let func_dir = keytree::lib_func(pkg, &fn_.sig.name);
+    let name = keytree::qualified_name(pkg, &fn_.sig.name);
+    let func_dir = keytree::lib_symbol(&name);
+    let generated = keytree::lib_symbol(&symbol::rwkernel_instruction_prefixed_name(&name));
+    let existing = kv.get_one(&generated);
+    if ffi::wire_langtype(&existing).as_deref() == Some(kvkind::KIND_DEF_RWKERNEL)
+        && kvkind::body(&existing).get(5..) == Some(name.as_bytes())
+    {
+        kv.del_tree(&format!("{generated}/"))?;
+        kv.del(&generated)?;
+    }
     let ctime_key = format!("{func_dir}/‥ctime");
     let ctime = next_ctime(kv, &ctime_key)?;
 
@@ -1565,7 +1574,13 @@ pub fn register_rwkernel(
     let header = source.lines().next().and_then(|line| line.strip_prefix("// "))
         .filter(|line| line.starts_with("def "))
         .ok_or("expected // def on the first line")?;
-    let file = analyze_file(header, Some(kv))?.file;
+    if source.split_once('\n').is_none_or(|(_, body)| body.trim().is_empty()) {
+        return Err("missing rwkernel implementation".into());
+    }
+    let (file, diagnostics) = parser::parse_code(header)?;
+    if parser::has_errors(&diagnostics) {
+        return Err(refuse_with_diagnostics(&diagnostics, "machine declaration"));
+    }
     let [decl] = file.rwkernel_decls.as_slice() else {
         return Err("expected one rwkernel declaration".into());
     };
@@ -1576,6 +1591,7 @@ pub fn register_rwkernel(
         return Err(format!("file name must match {name}"));
     }
     if decl.implementation.is_some() { return Err("unexpected implementation in machine declaration".into()); }
+    check_library_names(Some(kv), [(keytree::lib_symbol(&name), kvkind::KIND_DEF_RWKERNEL)])?;
     let extension = path.extension().unwrap().to_str().unwrap();
     register_implementation(kv, decl, language, extension, compiler, source, Some(path), host)
 }
@@ -1678,7 +1694,7 @@ pub fn publish_definition(kv: &mut Kv, name: &str, source: &str, architecture: &
             return Err(format!("{source}: missing function"));
         };
         for parameter in signature.params.iter_mut().chain(&mut signature.returns) {
-            if !parameter.by_ref.is_empty() { parameter.by_ref.remove(0); }
+            parameter.by_ref.remove(0);
         }
         if !existing.is_empty() { kv.del_tree(&keytree::lib_parameter_dir(&base))?; }
         write_parameters(kv, &base, &signature)?;
@@ -2153,9 +2169,6 @@ fn check_call_arguments(
     if reads.len() < fixed || (!signature.dynamic() && reads.len() != count) {
         return Err(format!("TypeError: {name} expects {fixed} fixed inputs, got {}", reads.len()));
     }
-    if instruction.writes.len() != signature.returns.len() && signature.returns.iter().any(|p| p.optional) {
-        return Err(format!("{name}: expected {} write slots, use _ for unbound optional parameters", signature.returns.len()));
-    }
     for (index, write) in instruction.writes.iter().enumerate() {
         if write == "_" && !signature.returns.get(index).is_some_and(|p| p.optional) {
             return Err(format!("{name}: write {} requires a key, only optional allows _", index + 1));
@@ -2193,6 +2206,9 @@ fn check_call_arguments(
             let label = if parameter.name.is_empty() { (index + 1).to_string() } else { parameter.name.clone() };
             return Err(format!("{name}: TypeError: cannot pass {actual} to {expected} (parameter {label})"));
         }
+    }
+    if instruction.writes.len() != signature.returns.len() {
+        return Err(format!("{name}: expected {} write slots, got {}", signature.returns.len(), instruction.writes.len()));
     }
     if function {
         return Ok(());
@@ -2627,7 +2643,7 @@ mod tests {
 
         compile(
             &mut kv,
-            "lib a {\nlib b {\ndef f() -> (int64 #r) {\n*r = 1\n}\n}\n}\n",
+            "lib a {\nlib b {\ndef f() -> (*int64 #r) {\n*r = 1\n}\n}\n}\n",
         )
         .unwrap();
         let dir = kv.get_one("/lib/a/b/f/");
@@ -2645,7 +2661,7 @@ mod tests {
 
         compile(
             &mut kv,
-            "lib a {\nlib c {\ndef g() -> (int64 #g) {\n*g = 2\n}\n}\n}\n",
+            "lib a {\nlib c {\ndef g() -> (*int64 #g) {\n*g = 2\n}\n}\n}\n",
         )
         .unwrap();
         assert_eq!(
@@ -2676,7 +2692,7 @@ mod tests {
     #[test]
     fn call_slots_use_target_type() {
         let (_store, mut kv) = test_library("call_kind");
-        compile(&mut kv, "def caller() -> () {\ny:int64 = callee(1)\n_println(y)\n}\ndef callee(int64 #x) -> (int64 #r) {\nx -> *r\n}\n").unwrap();
+        compile(&mut kv, "def caller() -> () {\ny:int64 = callee(1)\n_println(y)\n}\ndef callee(*int64 #x) -> (*int64 #r) {\n*x -> *r\n}\n").unwrap();
         assert_eq!(
             kvkind::kind(
                 &kv.get_one("/lib/caller/.text/[1,0]"),

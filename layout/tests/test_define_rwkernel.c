@@ -5,6 +5,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <kvspace/kvspace.h>
+#include "../include/kvlang/layout.h"
 
 static int failures;
 
@@ -22,7 +23,7 @@ typedef int (*define_rwkernel_fn)(const char *dsn, const char *opcode,
                               const char *const *read_langtypes,
                               uint32_t read_count,
                               const char *const *write_langtypes,
-                              uint32_t write_count, const uint8_t *write_inplace,
+                              uint32_t write_count, const uint8_t *read_flags, const uint8_t *write_flags,
                               int variadic, char *err, uint32_t err_cap);
 
 typedef void *(*connect_fn)(const char *dsn);
@@ -122,7 +123,7 @@ int main(int argc, char **argv) {
     const char *reads1[] = {"int64"};
     const char *writes1[] = {"int64"};
     memset(err, 0, sizeof err);
-    CHECK(define_rwkernel(dsn, "t/_f", reads1, 1, writes1, 1, NULL, 0, err, sizeof err) == 0,
+    CHECK(define_rwkernel(dsn, "t/_f", reads1, 1, writes1, 1, NULL, NULL, 0, err, sizeof err) == 0,
           "基本声明应成功: %s", err);
 
     {
@@ -152,23 +153,23 @@ int main(int argc, char **argv) {
     }
 
     memset(err, 0, sizeof err);
-    CHECK(define_rwkernel(dsn, "", reads1, 1, writes1, 1, NULL, 0, err, sizeof err) == -1,
+    CHECK(define_rwkernel(dsn, "", reads1, 1, writes1, 1, NULL, NULL, 0, err, sizeof err) == -1,
           "空 opcode 应返回 -1");
     CHECK(err[0] != '\0', "空 opcode 应写 err");
 
     memset(err, 0, sizeof err);
-    CHECK(define_rwkernel(dsn, "t//_bad", reads1, 1, writes1, 1, NULL, 0, err, sizeof err) == -1,
+    CHECK(define_rwkernel(dsn, "t//_bad", reads1, 1, writes1, 1, NULL, NULL, 0, err, sizeof err) == -1,
           "opcode 含空路径段 应返回 -1（err=%s）", err);
     CHECK(err[0] != '\0', "opcode 含空路径段 应写 err");
 
     memset(err, 0, sizeof err);
-    CHECK(define_rwkernel(dsn, "t/_null", NULL, 2, writes1, 1, NULL, 0, err, sizeof err) == -1,
+    CHECK(define_rwkernel(dsn, "t/_null", NULL, 2, writes1, 1, NULL, NULL, 0, err, sizeof err) == -1,
           "read_count=2 但数组为 NULL 应返回 -1（err=%s）", err);
 
     const char *reads_v2[] = {"[]char/utf8"};
     const char *writes_v2[] = {"int64"};
     memset(err, 0, sizeof err);
-    CHECK(define_rwkernel(dsn, "t/_f", reads_v2, 1, writes_v2, 1, NULL, 0, err, sizeof err) == 0,
+    CHECK(define_rwkernel(dsn, "t/_f", reads_v2, 1, writes_v2, 1, NULL, NULL, 0, err, sizeof err) == 0,
           "重复声明应幂等成功: %s", err);
     {
         void *kv = kv_connect(dsn);
@@ -180,22 +181,26 @@ int main(int argc, char **argv) {
     }
 
     const char *writes3[] = {"int64"};
-    const uint8_t bitmap3[1] = {1};
+    const uint8_t optional[] = {KVLANG_PARAMETER_OPTIONAL};
+    const uint8_t update[] = {KVLANG_PARAMETER_OPTIONAL | KVLANG_PARAMETER_INPLACE};
+    CHECK(define_rwkernel(dsn, "t/_ip", reads1, 1, writes3, 1, update, NULL, 0, err, sizeof err) == -1,
+          "读参不能标记 inplace");
     memset(err, 0, sizeof err);
-    CHECK(define_rwkernel(dsn, "t/_ip", reads1, 1, writes3, 1, bitmap3, 0, err, sizeof err) == 0,
+    CHECK(define_rwkernel(dsn, "t/_ip", reads1, 1, writes3, 1, optional, update, 0, err, sizeof err) == 0,
           "带 inplace 的声明应成功: %s", err);
     {
         void *kv = kv_connect(dsn);
         if (kv) {
             int line = 0;
-            expect_slot(kv, "/lib/t/_ip/.param/[0,1]", "int64", 2, &line);
+            expect_slot(kv, "/lib/t/_ip/.param/[0,-1]", "int64", optional[0], &line);
+            expect_slot(kv, "/lib/t/_ip/.param/[0,1]", "int64", update[0], &line);
             kv_close(kv);
         }
     }
 
     const char *reads_multi[] = {"int64", "[]char/utf8"};
     memset(err, 0, sizeof err);
-    CHECK(define_rwkernel(dsn, "t/_va", reads_multi, 2, writes1, 1, NULL, 1, err, sizeof err) == 0,
+    CHECK(define_rwkernel(dsn, "t/_va", reads_multi, 2, writes1, 1, NULL, NULL, 1, err, sizeof err) == 0,
           "变参声明应成功: %s", err);
     {
         void *kv = kv_connect(dsn);
@@ -208,7 +213,7 @@ int main(int argc, char **argv) {
     }
 
     memset(err, 0, sizeof err);
-    CHECK(define_rwkernel(dsn, "t/_vb", NULL, 0, NULL, 0, NULL, 1, err, sizeof err) == -1,
+    CHECK(define_rwkernel(dsn, "t/_vb", NULL, 0, NULL, 0, NULL, NULL, 1, err, sizeof err) == -1,
           "无读参却声明变参应返回 -1（err=%s）", err);
 
     char path[256];

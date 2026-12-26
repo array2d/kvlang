@@ -332,7 +332,8 @@ pub extern "C" fn kvlangLayoutDefineRwkernel(
     read_count: u32,
     write_langtypes: *const *const c_char,
     write_count: u32,
-    write_inplace: *const u8,
+    read_flags: *const u8,
+    write_flags: *const u8,
     variadic: c_int,
     err_out: *mut c_char,
     err_cap: u32,
@@ -361,15 +362,11 @@ pub extern "C" fn kvlangLayoutDefineRwkernel(
             return -1;
         }
     };
-    let inplace: Vec<bool> = if write_inplace.is_null() {
-        vec![false; write_count as usize]
-    } else {
-        (0..write_count as usize)
-            .map(|i| unsafe { *write_inplace.add(i) } != 0)
-            .collect()
-    };
-
-    let r = catch_unwind(|| define_rwkernel_core(&dsn, &opcode, reads, writes, inplace, variadic != 0));
+    let r = catch_unwind(|| {
+        let reads = parameters(reads, read_flags, crate::kvkind::OPTIONAL)?;
+        let writes = parameters(writes, write_flags, crate::kvkind::OPTIONAL | crate::kvkind::INPLACE)?;
+        define_rwkernel_core(&dsn, &opcode, reads, writes, variadic != 0)
+    });
     match r {
         Ok(Ok(())) => 0,
         Ok(Err(e)) => {
@@ -400,9 +397,8 @@ fn collect_langtypes(ptr: *const *const c_char, count: u32) -> Option<Vec<String
 fn define_rwkernel_core(
     dsn: &str,
     opcode: &str,
-    reads: Vec<String>,
-    writes: Vec<String>,
-    inplace: Vec<bool>,
+    mut params: Vec<crate::ast::Param>,
+    returns: Vec<crate::ast::Param>,
     variadic: bool,
 ) -> Result<(), String> {
     if opcode.is_empty() {
@@ -411,29 +407,10 @@ fn define_rwkernel_core(
     if opcode.split('/').any(|part| matches!(part, "" | "." | "..") || part.contains('\u{b7}')) {
         return Err(format!("define rwkernel {opcode}: expected a relative path"));
     }
-    if inplace.len() != writes.len() {
-        return Err(format!(
-            "define rwkernel {opcode}: internal write_inplace/write_count mismatch \
-             ({} vs {})",
-            inplace.len(),
-            writes.len()
-        ));
-    }
-    if variadic && reads.is_empty() {
-        return Err(format!(
-            "define rwkernel {opcode}: variadic requires at least one read parameter"
-        ));
-    }
-    let mut params: Vec<crate::ast::Param> = reads.into_iter().map(|ty| param(ty, false)).collect();
     if variadic {
-        let last = params.len() - 1;
-        params[last].ty.push_str("...");
+        let last = params.last_mut().ok_or("variadic requires at least one read parameter")?;
+        last.ty.push_str("...");
     }
-    let returns: Vec<crate::ast::Param> = writes
-        .into_iter()
-        .zip(inplace)
-        .map(|(ty, ip)| param(ty, ip))
-        .collect();
     let decl = crate::ast::RwkernelDecl {
         implementation: None,
         comments: Vec::new(),
@@ -451,16 +428,22 @@ fn define_rwkernel_core(
     crate::code::write_rwkernel_decl(&mut kv, &decl)
 }
 
-fn param(ty: String, inplace: bool) -> crate::ast::Param {
-    crate::ast::Param {
-        scope: crate::ast::PathScope::Value,
-        name: String::new(),
-        ty,
-        by_ref: String::new(),
-        has_ty: true,
-        optional: false,
-        inplace,
-    }
+fn parameters(types: Vec<String>, flags: *const u8, allowed: u8) -> Result<Vec<crate::ast::Param>, String> {
+    types.into_iter().enumerate().map(|(index, ty)| {
+        let flags = if flags.is_null() { 0 } else { unsafe { *flags.add(index) } };
+        if flags & !allowed != 0 || !crate::langtype::valid_langtype(&ty) {
+            return Err(format!("invalid parameter {}: {ty}, flags {flags}", index + 1));
+        }
+        Ok(crate::ast::Param {
+            scope: crate::ast::PathScope::Value,
+            name: String::new(),
+            ty,
+            by_ref: String::new(),
+            has_ty: true,
+            optional: flags & crate::kvkind::OPTIONAL != 0,
+            inplace: flags & crate::kvkind::INPLACE != 0,
+        })
+    }).collect()
 }
 
 #[cfg(test)]

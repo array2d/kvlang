@@ -25,7 +25,7 @@ def factorial(*int64 #n) -> (*int64 #r) {
 }
 
 def test() -> () {
-	fib(10) -> (f:int64, _)
+	fib(10) -> (f:int64, next:int64)
 	_println("fib(10) =", f)
 	factorial(10) -> ans:int64
 	_println("fact(10) =", ans)

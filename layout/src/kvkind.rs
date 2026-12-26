@@ -223,8 +223,8 @@ pub fn new_def_rwkernel(kv: &mut ffi::Kv, key: &str, nr: i32, nw: i32, dynamic: 
     ffi::xvalue_to_wire(kv, key, KIND_DEF_RWKERNEL, &header, 1, KIND_DEF_RWKERNEL)
 }
 
-const OPTIONAL: u8 = 1;
-const INPLACE: u8 = 2;
+pub(crate) const OPTIONAL: u8 = 1;
+pub(crate) const INPLACE: u8 = 2;
 const POINTER: u8 = 4;
 const ADDRESS: u8 = 8;
 const VARIADIC: u8 = 16;

@@ -4,7 +4,7 @@
 //   exit= 0
 def run_proc(*'[int64]'[]char/utf32 #args,
 		*'[int64]'[]char/utf32 #envs) -> (*uint8 #code) {
-	networld/proc/_exec(*args, *envs) -> *code
+	networld/proc/_exec(*args, *envs) -> *code, _, _
 }
 
 def test() -> () {

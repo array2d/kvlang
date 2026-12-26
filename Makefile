@@ -32,6 +32,33 @@ all: stale-gate layout runtimec3
 test: all
 	python3 tutorial/test.py --no-build --kvspace=shm:///tmp/kvlang-test.shm
 
+define BENCHMARK_FIXTURES
+import re, shutil
+from pathlib import Path
+def migrate(source):
+    declarations = source.split("rwfunc ")
+    for index in range(1, len(declarations)):
+        signature, body = declarations[index].split("{", 1)
+        for name in re.findall(r"(?<=[( ])int64 #(\w+)", signature):
+            body = re.sub(r"\b" + name + r"\b", "*" + name, body)
+        declarations[index] = re.sub(r"(?<=[( ])int64 #", "*int64 #", signature) + "{" + body
+    return "def ".join(declarations)
+import sys, tempfile
+from benchmark import run
+with tempfile.TemporaryDirectory() as directory:
+    destination = sys.argv.pop(1)
+    run.CASES_DIR = shutil.copytree(run.CASES_DIR, Path(destination or directory) / "cases")
+    for source in run.CASES_DIR.glob("*/*.kv"):
+        source.write_text(migrate(source.read_text()))
+    if not destination:
+        sys.exit(run.main())
+endef
+
+.PHONY: benchmark
+benchmark: export BENCHMARK_FIXTURES := $(BENCHMARK_FIXTURES)
+benchmark:
+	@python3 -B -u -c "$$BENCHMARK_FIXTURES" "$(BENCHMARK_DIRECTORY)" $(BENCHMARK_OPTIONS)
+
 .PHONY: v9
 v9: layout
 	cmake -S v9 -B build/v9 -DCMAKE_BUILD_TYPE=Release \

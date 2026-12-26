@@ -1,4 +1,4 @@
-// def networld/proc/_exec(*'[int64]'[]char/utf32 #arguments, *'[int64]'[]char/utf32 #environment) -> (uint8 #code, []uint8|[]char/utf32 #output, []uint8|[]char/utf32 #error)
+// def networld/proc/_exec('[int64]'[]char/utf32 #arguments, '[int64]'[]char/utf32 #environment) -> (uint8 #code, optional []uint8|[]char/utf32 #output, optional []uint8|[]char/utf32 #error)
 #include "kvlang_runtime.h"
 
 #include <poll.h>
@@ -86,7 +86,7 @@ static int spawn_process(HostCall *call, char **arguments, char **environment) {
     if (status)
         return -status;
     for (int i = 0; !status && i < 2; ++i) {
-        if (call->writes <= (unsigned)i + 1 || !call->outputs[i + 1].key[0])
+        if (!call->outputs[i + 1].key[0])
             continue;
         int *handles = streams[i].handles;
         if (pipe(handles))
@@ -124,7 +124,7 @@ static int spawn_process(HostCall *call, char **arguments, char **environment) {
         status = put_result(call, 0, "uint8", &code, 1);
     for (unsigned i = 0; i < 2; ++i) {
         Capture stream = streams[i];
-        if (!status && i + 1 < call->writes && call->outputs[i + 1].key[0]) {
+        if (!status && call->outputs[i + 1].key[0]) {
             HostOperand *output = &call->outputs[i + 1];
             if (slot_is(output->value.type, "[]char/utf32"))
                 status = store_text(call->space, (HostKey){.root = output->key}, stream.data ? (char *)stream.data : "", stream.size);

@@ -41,7 +41,7 @@ def walk(*[]char/utf32 #path, *[]char/utf32 #indent, *int64 #down) -> () {
 		if (child == "") {
 			// `full` is a runtime string (`full -> v` copies the string, not the target key);
 			// copy the leaf to a fixed scratch key and read it via an unquoted path.
-			kvspace/_del("/tmp/walk_lib_leaf") -> _
+			kvspace/_del("/tmp/walk_lib_leaf") -> removed:bool
 			kvspace/_cp(full, "/tmp/walk_lib_leaf")
 			/tmp/walk_lib_leaf -> v
 			if (v == None) {

@@ -22,93 +22,93 @@ jobs:
           set -euo pipefail
           store="shm://$RUNNER_TEMP/library"
           cat >"$RUNNER_TEMP/score.kv" <<'SOURCE'
-          def add(int64 #left, int64 #right) -> (*int64 #difference) {
-              left - right -> *difference
+          def add(*int64 #left, *int64 #right) -> (*int64 #difference) {
+              *left - *right -> *difference
           }
           lib a {
-              def add(int64 #left, int64 #right) -> (*int64 #difference) {
-                  left - right -> *difference
+              def add(*int64 #left, *int64 #right) -> (*int64 #difference) {
+                  *left - *right -> *difference
               }
-              def probe(int64 #left, int64 #right) -> (*int64 #sum, *int64 #difference) {
-                  _add(left, right) -> *sum
-                  a/_add(left, right) -> *difference
+              def probe(*int64 #left, *int64 #right) -> (*int64 #sum, *int64 #difference) {
+                  _add(*left, *right) -> *sum
+                  a/_add(*left, *right) -> *difference
               }
           }
-          def score(int64 #value) -> (*int64 #result) {
-              value + 1 -> *result
+          def score(*int64 #value) -> (*int64 #result) {
+              *value + 1 -> *result
           }
-          def opposite(int64 #value) -> (*int64 #result) {
-              _neg(value) -> negative:int64
+          def opposite(*int64 #value) -> (*int64 #result) {
+              _neg(*value) -> negative:int64
               negative + 3 -> *result
           }
-          def absolute(int64 #value) -> (*int64 #result) {
-              _abs(value) -> *result
+          def absolute(*int64 #value) -> (*int64 #result) {
+              _abs(*value) -> *result
           }
-          def distance(int64 #x, int64 #y) -> (*int64 #smallest, *int64 #largest) {
-              absolute(x) -> a:int64
-              absolute(y) -> b:int64
+          def distance(*int64 #x, *int64 #y) -> (*int64 #smallest, *int64 #largest) {
+              absolute(*x) -> a:int64
+              absolute(*y) -> b:int64
               _min(a, b) -> *smallest
               _max(a, b) -> *largest
           }
-          def bad_root(int64 #x) -> (*float64 #result) {
-              _sqrt(x) -> *result
+          def bad_root(*int64 #x) -> (*float64 #result) {
+              _sqrt(*x) -> *result
           }
-          def bad_power(float64 #x) -> (*float64 #result) {
-              _pow(x, 2) -> *result
+          def bad_power(*float64 #x) -> (*float64 #result) {
+              _pow(*x, 2) -> *result
           }
-          def compare_tags(int64 #x, bool #y) -> (*bool #same, *bool #different) {
-              _eq(x, y) -> *same
-              _neq(x, y) -> *different
+          def compare_tags(*int64 #x, *bool #y) -> (*bool #same, *bool #different) {
+              _eq(*x, *y) -> *same
+              _neq(*x, *y) -> *different
           }
-          def root(float64 #x) -> (*float64 #result) {
-              _sqrt(x) -> *result
+          def root(*float64 #x) -> (*float64 #result) {
+              _sqrt(*x) -> *result
           }
-          def squared(float64 #x) -> (*float64 #result) {
-              _pow(x, 2.0) -> *result
+          def squared(*float64 #x) -> (*float64 #result) {
+              _pow(*x, 2.0) -> *result
           }
-          def choose(bool #enabled, int64 #number, int64 #divisor) -> (*int64 #result) {
-              if (enabled) {
-                  _div(number, divisor) -> *result
+          def choose(*bool #enabled, *int64 #number, *int64 #divisor) -> (*int64 #result) {
+              if (*enabled) {
+                  _div(*number, *divisor) -> *result
               } else {
-                  number -> *result
+                  *number -> *result
               }
           }
-          def countdown(int64 #remaining, int64 #count) -> (*int64 #answer) {
-              if (remaining == 0) {
-                  count -> *answer
+          def countdown(*int64 #remaining, *int64 #count) -> (*int64 #answer) {
+              if (*remaining == 0) {
+                  *count -> *answer
               } else {
-                  remaining - 1 -> next:int64
-                  count + 1 -> new_count:int64
+                  *remaining - 1 -> next:int64
+                  *count + 1 -> new_count:int64
                   countdown(next, new_count) -> *answer
               }
           }
-          def shifted(int64 #value, int64 #count) -> (*int64 #result) {
-              absolute(value) -> magnitude:int64
+          def shifted(*int64 #value, *int64 #count) -> (*int64 #result) {
+              absolute(*value) -> magnitude:int64
               opposite(magnitude) -> first:int64
-              _shl(first, count) -> second:int64
+              _shl(first, *count) -> second:int64
               _bitxor(first, second) -> *result
           }
-          def quotient(int64 #numerator, int64 #denominator) -> (*int64 #result) {
-              _div(numerator, denominator) -> *result
+          def quotient(*int64 #numerator, *int64 #denominator) -> (*int64 #result) {
+              _div(*numerator, *denominator) -> *result
           }
-          def is_even(int64 #number) -> (*bool #answer) {
-              if (number == 0) {
+          def is_even(*int64 #number) -> (*bool #answer) {
+              if (*number == 0) {
                   true -> *answer
               } else {
-                  is_odd(number - 1) -> *answer
+                  is_odd(*number - 1) -> *answer
               }
           }
-          def is_odd(int64 #number) -> (*bool #answer) {
-              if (number == 0) {
+          def is_odd(*int64 #number) -> (*bool #answer) {
+              if (*number == 0) {
                   false -> *answer
               } else {
-                  is_even(number - 1) -> *answer
+                  is_even(*number - 1) -> *answer
               }
           }
-          def sum_even(int64 #limit) -> (*int64 #sum) {
+          def sum_even(*int64 #limit) -> (*int64 #sum) {
               0 -> index:int64
               0 -> total:int64
-              while (index < limit) {
+              while (index < *limit) {
                   index + 1 -> index
                   if (index > 6) {
                       break
@@ -120,44 +120,44 @@ jobs:
               }
               total -> *sum
           }
-          def forward(int64 #number) -> (*int64 #answer) {
-              if (number == 0) {
-                  _missing(number) -> *answer
+          def forward(*int64 #number) -> (*int64 #answer) {
+              if (*number == 0) {
+                  _missing(*number) -> *answer
               } else {
-                  forward(number - 1) -> *answer
+                  forward(*number - 1) -> *answer
               }
           }
-          def forwarding(int64 #n, int64 #acc) -> (*int64 #answer) {
-              if (n == 0) {
-                  acc -> *answer
+          def forwarding(*int64 #n, *int64 #acc) -> (*int64 #answer) {
+              if (*n == 0) {
+                  *acc -> *answer
               } else {
-                  forwarding(n - 1, acc + 1) -> intermediate:int64
+                  forwarding(*n - 1, *acc + 1) -> intermediate:int64
                   intermediate -> copied:int64
                   copied -> *answer
               }
           }
-          def timed_score(int64 #value) -> (*int64 #result, *int64 #elapsed) {
+          def timed_score(*int64 #value) -> (*int64 #result, *int64 #elapsed) {
               time/_now() -> start:int64
-              score(value) -> *result
+              score(*value) -> *result
               time/_now() -> finish:int64
               finish - start -> *elapsed
           }
-          def full(int64 #value) -> (*int64 #result) {
-              _score(value) -> *result
+          def full(*int64 #value) -> (*int64 #result) {
+              _score(*value) -> *result
           }
-          def pair(int64 #value) -> (*int64 #plus, *int64 #minus) {
-              value - 1 -> *minus
-              score(value) -> *plus
+          def pair(*int64 #value) -> (*int64 #plus, *int64 #minus) {
+              *value - 1 -> *minus
+              score(*value) -> *plus
           }
-          def reverse(int64 #value) -> (*int64 #minus, *int64 #plus) {
-              pair(value) -> (*plus, *minus)
+          def reverse(*int64 #value) -> (*int64 #minus, *int64 #plus) {
+              pair(*value) -> (*plus, *minus)
           }
-          def fused(int64 #value) -> (*int64 #minus, *int64 #plus) {
-              _reverse(value) -> (*minus, *plus)
+          def fused(*int64 #value) -> (*int64 #minus, *int64 #plus) {
+              _reverse(*value) -> (*minus, *plus)
           }
-          def interrupted(int64 #value) -> (*int64 #first, *int64 #second) {
-              value -> *first
-              _missing(value) -> *second
+          def interrupted(*int64 #value) -> (*int64 #first, *int64 #second) {
+              *value -> *first
+              _missing(*value) -> *second
           }
           SOURCE
           bin/kvlanglayout "$RUNNER_TEMP/score.kv" "$store"
@@ -207,21 +207,8 @@ jobs:
           if reason=$(bin/v9 compile "$store" /lib/timed_score 2>&1); then exit 1; fi
           grep -F 'unsupported rwkernel time/_now' <<<"$reason"
           cases="$RUNNER_TEMP/cases"
-          cp -R benchmark/cases "$cases"
-          for source in "$cases"/*/*.kv; do
-            sed 's/rwfunc /def /g' "$source" > "$source.def"
-            mv "$source.def" "$source"
-          done
-          measure() {
-            python3 - "$cases" "$@" <<'PYTHON'
-          import sys
-          from pathlib import Path
-          from benchmark import run
-          run.CASES_DIR = Path(sys.argv.pop(1))
-          sys.exit(run.main())
-          PYTHON
-          }
-          measure --check-fusion
+          make benchmark BENCHMARK_DIRECTORY="$RUNNER_TEMP"
+          make benchmark BENCHMARK_OPTIONS="--check-fusion"
           sed 's/__SCALE__/64/g' "$cases"/quicksort/quicksort.kv | bin/kvlanglayout /dev/stdin "$store"
           bin/v9 compile "$store" /lib/split_partition
           bin/kvlanglayout tutorial/runtimec/06-algo/gcd.kv "$store"
@@ -556,8 +543,8 @@ jobs:
               check_recursion(&runtime, "nq", board, 4, 4);
               assert(loadrwkernel(&runtime, "/rwkernel/llvm/_nq.region.15") == -EEXIST);
               assert(loadrwkernel(&runtime, "/rwkernel/llvm/_nq.region.23") == -EEXIST);
-              const char *helper = "def fibonacci_arguments(int64 #number) -> (*int64 #a, *int64 #b) {\n"
-                                   "number - 1 -> *a\nnumber - 1 -> *b\n}\n";
+              const char *helper = "def fibonacci_arguments(*int64 #number) -> (*int64 #a, *int64 #b) {\n"
+                                   "*number - 1 -> *a\n*number - 1 -> *b\n}\n";
               assert(kvlangLayoutCode(helper, argv[1], NULL, 0, NULL, 0) == 0);
               check_recursion(&runtime, "fib", &limit, 1, 512);
               assert(loadrwkernel(&runtime, "/rwkernel/llvm/_fib.region.6") == -ESTALE);
@@ -684,7 +671,7 @@ jobs:
               assert(kvspaceFree(runtime.kvspace, "/lib/countdown/‥ctime", 23, NULL, KVSPACE_TEXT_LITERAL) == 0);
               assert(interpretrwfunc(&runtime, "countdown", tail, 2, &result, 1) == -EOVERFLOW);
               assert(launchrwkernel(&runtime, "_countdown", tail, 2, &result, 1) == -ESTALE);
-              const char *changed = "def score(int64 #value) -> (*int64 #result) { value + 2 -> *result }\n";
+              const char *changed = "def score(*int64 #value) -> (*int64 #result) { *value + 2 -> *result }\n";
               assert(kvlangLayoutCode(changed, argv[1], NULL, 0, NULL, 0) == 0);
               assert(interpretrwfunc(&runtime, "score", &input, 1, &output, 1) == 0 && output == 2);
               assert(launchrwkernel(&runtime, "_score", &input, 1, &output, 1) == -ESTALE);
@@ -764,17 +751,17 @@ jobs:
                   }
                   _println(total)
               }
-              def conditional(int64 #limit) -> (*int64 #answer) {
+              def conditional(*int64 #limit) -> (*int64 #answer) {
                   0 -> index:int64
-                  while (index < limit) {
+                  while (index < *limit) {
                       index + 1 -> index
                   }
                   if (index > 0) {
                       index -> *answer
                   }
               }
-              def zero(int64 #value) -> (*int64 #answer) {
-                  value ÷ 0 -> *answer
+              def zero(*int64 #value) -> (*int64 #answer) {
+                  *value ÷ 0 -> *answer
               }
               def effect() -> () {
                   0 -> index:int64
@@ -832,8 +819,8 @@ jobs:
           identifier=$("$RUNNER_TEMP/launchrwkernel" "$store")
           "$RUNNER_TEMP/launchrwkernel" "$store" "$identifier"
           bin/kvlanglayout /dev/stdin "$store" <<'SOURCE'
-          def append([]char/utf8 #left, []char/utf8 #right) -> (*[]char/utf8 #out) {
-              string/_concat(left, right) -> *out
+          def append(*[]char/utf8 #left, *[]char/utf8 #right) -> (*[]char/utf8 #out) {
+              string/_concat(*left, *right) -> *out
           }
           def check_strings() -> () {
               "a" -> first:[]char/ascii
@@ -954,7 +941,7 @@ jobs:
               return [json.loads(line) for line in result.stderr.splitlines()]
           assert statistics("/lib/")[-1] == {"level":"summary","compute":48,"slot":11,"host":25}
           layout("""lib analysis {
-           def increment(int64 #x) -> (*int64 #result) { x + 1 -> *result }
+           def increment(*int64 #x) -> (*int64 #result) { *x + 1 -> *result }
            def report() -> () { _println(1) }
            def unknown() -> () { _unregistered(1) }
           }""")
@@ -1004,8 +991,8 @@ jobs:
           assert subprocess.run(["bin/kvlang","run",store,"/lib/test"],capture_output=True).returncode
           command("bin/v9","compile",store,"/lib/_abs")
           assert run().stdout == "107\n"
-          layout("""def bump(int64 #x) -> (*int64 #result) {
-           x + 1 -> *result
+          layout("""def bump(*int64 #x) -> (*int64 #result) {
+           *x + 1 -> *result
           }
           def test() -> () {
            0 -> x:int64
@@ -1023,7 +1010,7 @@ jobs:
           assert hot.stderr.count("/rwkernel/llvm/_test.region.3\n") == 1
           published = observe()
           assert published.stdout == cold.stdout and "backedges=" not in published.stderr
-          layout("def bump(int64 #x) -> (*int64 #result) { x + 7 -> *result }")
+          layout("def bump(*int64 #x) -> (*int64 #result) { *x + 7 -> *result }")
           stale = observe()
           assert stale.stdout == "35\n" and "backedges=5\n" in stale.stderr
           layout("""def test() -> () {
@@ -1046,13 +1033,13 @@ jobs:
           }""")
           assert command("bin/v9","compile",store,"/lib/test").stdout.count("/_test.region.") == 2
           assert run().stdout == "8\n36\n"
-          layout("""def transform(float64 #x) -> (*float64 #result) {
-              math/_cos(x) -> c:float64
+          layout("""def transform(*float64 #x) -> (*float64 #result) {
+              math/_cos(*x) -> c:float64
               _exp(c) -> *result
           }
-          def mixedmath(float64 #x) -> (*float64 #result) {
-              transform(x) -> a:float64
-              math/_sin(x) -> b:float64
+          def mixedmath(*float64 #x) -> (*float64 #result) {
+              transform(*x) -> a:float64
+              math/_sin(*x) -> b:float64
               math/_hypot(a, b) -> *result
           }
           def test() -> () {
@@ -1172,8 +1159,97 @@ jobs:
               assert run().stdout.strip()=='localhello'
           directory.cleanup()
           PY
-          measure --repeat 1 --no-write
-          measure --repeat 1 --no-write --no-publish
+          python3 - <<'PROOF'
+          from pathlib import Path
+          import tempfile, subprocess, os
+          with tempfile.TemporaryDirectory() as directory:
+              store = "shm://" + directory + "/definitions"
+              def command(*args, source=None, success=True):
+                  result = subprocess.run(args, input=source, text=True, capture_output=True, env={**os.environ,"KVSPACE":store}, timeout=15)
+                  assert (result.returncode == 0) == success, (args, result.stdout, result.stderr)
+                  return result.stdout.strip()
+              def layout(source, success=True):
+                  command("bin/kvlanglayout","/dev/stdin",store, source=source, success=success)
+              def compile_code(name,*options, success=True):
+                  return command("bin/v9","compile",store,"/lib/"+name,*options,success=success)
+              def execute(name="test",success=True):
+                  return command("bin/kvlang","run",store,"/lib/"+name,success=success)
+              def tree(name):
+                  return command("bin/kvspace","tree","/lib/"+name+"/")
+              command("bin/kvlanglayout","rwkernel",store,"clang","rwkernel/_println.c")
+              definition = Path("stdlib/kvlang/spec/corespec.md").read_text().split(chr(96)*3+"kv\n")[1].split(chr(96)*3)[0]
+              example = """def test() -> () {
+                  math/positive_part(-3) -> negative:int64
+                  math/positive_part(0) -> zero:int64
+                  math/positive_part(7) -> positive:int64
+                  _println(negative, zero, positive)
+              }"""
+              layout(definition+example)
+              compile_code("_max","--no-publish")
+              assert ".isa" not in tree("_max")
+              compile_code("_max")
+              assert ".isa" in tree("_max")
+              assert execute() == "0 0 7"
+              compile_code("math/positive_part")
+              assert ".isa" in tree("math/_positive_part")
+              assert execute() == "0 0 7"
+              layout(example.replace("positive_part","_positive_part"))
+              assert execute() == "0 0 7"
+              layout("def explicit(*int64 #input) -> (*int64 #output) { math/_positive_part(*input) -> *output }")
+              command("bin/kvlanglayout","rwkernel",store,"clang","rwkernel/_max.c",success=False)
+              layout("""def demo/shift(*int64 #x) -> (*int64 #out) { *x + 1 -> *out }
+              def demo/_shift(int64 #x) -> (int64 #out) {
+                  c = r#"uint64_t rwkernel_shift(uint64_t x) { return x - 1; }"#
+              }
+              def contrast() -> () {
+                  demo/shift(8) -> up:int64
+                  demo/_shift(8) -> down:int64
+                  _println(up, down)
+              }""")
+              compile_code("demo/_shift")
+              compile_code("demo/shift",success=False)
+              layout("def demo/shift(*int64 #x) -> (*int64 #out) { *x + 1 -> *out }")
+              assert execute("contrast") == "9 7"
+              layout("""def probe(optional *int64 #x) -> (*bool #missing) { isnullptr(x) -> *missing }
+              def inspect() -> () {
+                  probe(_) -> absent:bool
+                  probe(0) -> present:bool
+                  _println(absent, present)
+              }""")
+              assert execute("inspect") == "true false"
+              layout("def bad() -> () { probe() -> out:bool }",success=False)
+              layout("def bad() -> () { probe(0) -> _ }",success=False)
+              layout("def unbound(optional *int64 #x) -> (*int64 #result) { *x -> *result }\ndef invalid() -> () { unbound(_) -> out:int64 }")
+              execute("invalid",success=False)
+              def external(amount):
+                  with tempfile.TemporaryDirectory() as folder:
+                      entry=Path(folder)/"change.c"
+                      headers=entry.parent/"helpers"
+                      headers.mkdir()
+                      entry.write_text(Path("rwkernel/_neg.c").read_text().splitlines()[0].replace("_neg(","demo/_change(")+'\n#include "helpers/first.h"\nuint64_t rwkernel_change(uint64_t value) { return value + amount; }\n')
+                      (headers/"first.h").write_text('#include "second.h"\n')
+                      (headers/"second.h").write_text(f'#define amount {amount}\n')
+                      command("bin/kvlanglayout","rwkernel",store,"clang",entry)
+              external(2)
+              layout("""def demo/_change(int64 #value) -> (int64 #result) {
+                  c = r#"uint64_t rwkernel_change(uint64_t x) { return x; }"#
+              }""",success=False)
+              layout("""def change(*int64 #x) -> (*int64 #result) { demo/_change(*x) -> *result }
+              def observe() -> () { change(8) -> result:int64
+                  _println(result)
+              }""")
+              compile_code("demo/_change")
+              compile_code("change")
+              assert execute("observe") == "10"
+              external(3)
+              assert ".isa" not in tree("demo/_change")
+              compile_code("demo/_change")
+              assert execute("observe") == "11"
+              compile_code("change")
+              assert execute("observe") == "11"
+          PROOF
+          make benchmark BENCHMARK_OPTIONS="--repeat 1 --no-write"
+          make benchmark BENCHMARK_OPTIONS="--repeat 1 --no-write --no-publish"
 
   kvlang-components:
     runs-on: ubuntu-latest

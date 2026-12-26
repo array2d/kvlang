@@ -22,7 +22,6 @@ pub fn parse_code(src: &str) -> Result<(ast::File, Vec<Diagnostic>), String> {
         pos: 0,
         errors: lex_errors,
         ptr_params: Vec::new(),
-        value_params: Vec::new(),
         flow: FlowCtx::default(),
     };
     let f = p.parse_file();
@@ -47,7 +46,6 @@ struct Parser {
     pos: usize,
     errors: Vec<Diagnostic>,
     ptr_params: Vec<String>,
-    value_params: Vec<String>,
     flow: FlowCtx,
 }
 
@@ -501,19 +499,7 @@ impl Parser {
             file.rwkernel_decls.push(RwkernelDecl { comments, sig, pkg, implementation });
             return;
         }
-        self.ptr_params = sig
-            .params
-            .iter()
-            .chain(sig.returns.iter())
-            .filter(|p| !p.by_ref.is_empty() || p.ty.starts_with('/') || super::kvkind::is_map_langtype(&p.ty))
-            .map(|p| p.name.clone())
-            .collect();
-        self.value_params = sig
-            .params
-            .iter()
-            .filter(|p| p.by_ref.is_empty())
-            .map(|p| p.name.clone())
-            .collect();
+        self.ptr_params = sig.params.iter().chain(&sig.returns).map(|p| p.name.clone()).collect();
         self.skip_newlines_and_comments();
         self.expect(Kind::LBrace);
         let outer_flow = std::mem::take(&mut self.flow);
@@ -521,7 +507,6 @@ impl Parser {
         let end = self.expect(Kind::RBrace).pos;
         self.finish_flow(outer_flow);
         self.ptr_params.clear();
-        self.value_params.clear();
         file.funcs.push(Func { declaration: Some((start, end)), comments, sig, body, pkg });
     }
 
@@ -911,56 +896,15 @@ impl Parser {
                 });
             }
         }
-        for param in &sig.params {
-            if !is_value_container_ty(&param.ty) || !param.by_ref.is_empty() {
-                continue;
-            }
-            let pointer_form = param
-                .ty
-                .split('|')
-                .map(|a| format!("*{a}"))
-                .collect::<Vec<_>>()
-                .join("|");
-            self.errors.push(Diagnostic {
-                pos: Pos { line: 0, col: 0 },
-                message: format!(
-                    "func {}: param {:?}: 值复制参数只能是字符串、数值或 bool —— 容器请写 `{} #{}`",
-                    sig.name, param.name, pointer_form, param.name
-                ),
-                warn: false,
-                info: false,
-                source: String::new(),
-                src_file: String::new(),
-                src_name: String::new(),
-            });
-        }
-        for ret in &sig.returns {
-            if is_value_container_ty(&ret.ty) && ret.by_ref.is_empty() {
-                self.errors.push(Diagnostic {
-                    pos: Pos { line: 0, col: 0 },
-                    message: format!(
-                        "func {}: return value {:?}: 值容器类型只能按地址传递 —— 写 `{:?}`",
-                        sig.name,
-                        ret.name,
-                        ret.ty
-                            .split('|')
-                            .map(|a| {
-                                if !a.starts_with('*') && (a.starts_with('/') || super::kvkind::is_map_langtype(a)) {
-                                    format!("*{a}")
-                                } else {
-                                    a.to_string()
-                                }
-                            })
-                            .collect::<Vec<_>>()
-                            .join("|")
-                    ),
-                    warn: false,
-                    info: false,
-                    source: String::new(),
-                    src_file: String::new(),
-                    src_name: String::new(),
-                });
-            }
+        for param in sig.params.iter().chain(&sig.returns) {
+            let message = match site {
+                SignatureSite::Rwfunc if !param.by_ref.starts_with('*') || param.name.is_empty() =>
+                    "普通函数参数必须写成 *T #nickname",
+                SignatureSite::RwDeclaration if !param.by_ref.is_empty() =>
+                    "读写码参数直接声明目标值类型 T，不使用指针修饰",
+                _ => continue,
+            };
+            self.error_at(self.peek().pos, format!("{}: {message}", sig.name));
         }
         for param in &sig.params {
             let ty = param.ty.strip_suffix("...").unwrap_or(&param.ty);
@@ -2022,29 +1966,11 @@ impl Parser {
     }
 
     fn check_deref_operand(&mut self, arg: &Expr, pos: Pos) {
-        if !arg.is_leaf() {
-            return;
+        if arg.is_leaf() && arg.quote != 0 {
+            self.error_at(pos, "`*` 解引用要求 Ptr 槽（名字），不能作用于字符串字面量".into());
         }
-        let msg = if arg.quote != 0 {
-            "`*` 解引用要求 Ptr 槽（名字），不能作用于字符串字面量".to_string()
-        } else if self.value_params.contains(&arg.val) {
-            format!(
-                "值复制参数不可解引用：只读，没有可写的目标（`{}` 是值复制形参）",
-                arg.val
-            )
-        } else {
-            return;
-        };
-        self.errors.push(Diagnostic {
-            pos,
-            message: msg,
-            warn: false,
-            info: false,
-            source: String::new(),
-            src_file: String::new(),
-            src_name: String::new(),
-        });
     }
+
 
     fn member_segment(&mut self) -> Option<Expr> {
         if self.eat(Kind::LBrack) {
@@ -2396,10 +2322,6 @@ fn is_fixed_dim_array(t: &str) -> bool {
     }
     dims.split(',')
         .all(|d| !d.trim().is_empty() && d.trim().bytes().all(|c| c.is_ascii_digit()))
-}
-
-fn is_value_container_ty(ty: &str) -> bool {
-    ty.split('|').any(|a| a.starts_with('/') || super::kvkind::is_map_langtype(a))
 }
 
 fn type_error(_kind: &str) -> String {

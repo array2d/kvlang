@@ -14,7 +14,7 @@ def test() -> () {
 	kvlang/_printlib("/lib/pl_probe") -> before:[]char/utf32
 	string/contains(before, "rwfunc add") -> h1:bool
 	_println("before-has-fn=", h1)
-	kvspace/_del("/lib/pl_probe/add/.src") -> _
+	kvspace/_del("/lib/pl_probe/add/.src") -> removed:bool
 	kvlang/_printlib("/lib/pl_probe") -> after:[]char/utf32
 	string/contains(after, "rwfunc add") -> h2:bool
 	_println("after-has-fn=", h2)

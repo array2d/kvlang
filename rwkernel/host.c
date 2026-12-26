@@ -207,12 +207,14 @@ static int dispatch(HostCall *call, KVLangSlice name) {
         int reads = call->reads;
         if (kernel->reads < 0 ? reads < -kernel->reads - 1 : reads != kernel->reads)
             return -EINVAL;
-        if (call->writes > (unsigned)kernel->writes || (kernel->writes && !call->writes))
+        if (call->writes != (unsigned)kernel->writes)
             return -EINVAL;
         unsigned count = abs(kernel->reads);
         for (unsigned index = 0; index < call->reads; ++index) {
             const char *type = kernel->signature[index < count ? index : count - 1];
             HostOperand *input = &call->inputs[index];
+            if (!input->key[0])
+                continue;
             if (!accepts_type(type, input->value.type))
                 return -EINVAL;
             if (*input->value.type.data != '\'' && !slot_is(input->value.type, "map")) {

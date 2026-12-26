@@ -365,13 +365,13 @@ fn truncated_corpus_never_panics() {
 
 #[test]
 fn format_round_trips_member_reads_and_empty_kindexp() {
-    let src = "def f(*int64 #a, *int64 #n, []char/utf8 #base/*) -> (*int64 #r) {\n\tm:'[]char/utf8'int64 = {}\n\tk:[]char/utf32 = \"x\"\n\tm/x = 1\n\tm/x -> v1:int64\n\tm/{k} -> v2:int64\n\tbase/{n} -> v3:int64\n\tbase/0 -> v4:int64\n\tm/\"a b\" -> v5:int64\n\tm/\"if\" -> v6:int64\n\tv1 + m/x -> *r\n}\n";
+    let src = "def f(*int64 #a, *int64 #n, *[]char/utf8 #base/*) -> (*int64 #r) {\n\tm:'[]char/utf8'int64 = {}\n\tk:[]char/utf32 = \"x\"\n\tm/x = 1\n\tm/x -> v1:int64\n\tm/{k} -> v2:int64\n\t(*base)/{n} -> v3:int64\n\t(*base)/0 -> v4:int64\n\tm/\"a b\" -> v5:int64\n\tm/\"if\" -> v6:int64\n\tv1 + m/x -> *r\n}\n";
     let once = kvlanglayout::format(src).unwrap();
     assert!(
         !once.contains("=("),
         "member read rendered as a call:\n{once}"
     );
-    assert!(once.contains("f(*int64 #a, *int64 #n, []char/utf8 #base/*)"), "{once}");
+    assert!(once.contains("f(*int64 #a, *int64 #n, *[]char/utf8 #base/*)"), "{once}");
     assert!(
         errors(&once).is_empty(),
         "formatted output must parse:\n{once}\n{:?}",
@@ -401,7 +401,7 @@ fn dereference_requires_a_proven_target() {
 
 #[test]
 fn rwfunc_signature_rejects_union_but_rwkernel_declaration_keeps_it() {
-    let single = "def f(int64 #a) -> (int64 #r) {\n\t*a -> #r\n}\n";
+    let single = "def f(*int64 #a) -> (*int64 #r) {\n\t*a -> #r\n}\n";
     assert!(
         errors(single)
             .iter()
@@ -410,7 +410,7 @@ fn rwfunc_signature_rejects_union_but_rwkernel_declaration_keeps_it() {
         errors(single)
     );
 
-    let param_union = "def f(int64|float64 #a) -> (int64 #r) {\n\t*a -> #r\n}\n";
+    let param_union = "def f(*int64|float64 #a) -> (*int64 #r) {\n\t*a -> #r\n}\n";
     assert!(
         errors(param_union)
             .iter()
@@ -419,7 +419,7 @@ fn rwfunc_signature_rejects_union_but_rwkernel_declaration_keeps_it() {
         errors(param_union)
     );
 
-    let return_union = "def f(int64 #a) -> (int64|float64 #r) {\n\t*a -> #r\n}\n";
+    let return_union = "def f(*int64 #a) -> (*int64|float64 #r) {\n\t*a -> #r\n}\n";
     assert!(
         errors(return_union)
             .iter()
@@ -428,7 +428,7 @@ fn rwfunc_signature_rejects_union_but_rwkernel_declaration_keeps_it() {
         errors(return_union)
     );
 
-    let rwkernel_union = "def demo/_pick(*int64|float64 #a) -> (*int64|float64 #r)\n";
+    let rwkernel_union = "def demo/_pick(int64|float64 #a) -> (int64|float64 #r) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_pick(uint64_t a) { return a; }\"# }\n";
     assert!(
         errors(rwkernel_union)
             .iter()

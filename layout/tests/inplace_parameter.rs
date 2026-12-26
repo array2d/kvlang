@@ -30,8 +30,8 @@ fn diagnostic(src: &str) -> String {
 #[test]
 fn inplace_positive_same_instruction_read_write() {
     let src = "\
-def add_to(*int64 #n, int64 #d) -> (inplace *int64 #acc) {
-\t*acc + d -> *acc
+def add_to(*int64 #n, *int64 #d) -> (inplace *int64 #acc) {
+\t*acc + *d -> *acc
 }
 ";
     assert!(
@@ -133,7 +133,7 @@ fn plain_write_parameters_cannot_be_read() {
 
 #[test]
 fn rwkernel_decl_supports_inplace_on_write_parameter_and_rejects_on_read() {
-    let valid = "def _accumulate(*int64 #delta) -> (inplace *int64 #acc)\n";
+    let valid = "def _accumulate(int64 #delta) -> (inplace int64 #acc) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_accumulate(uint64_t a) { return a; }\"# }\n";
     assert!(
         passes(valid),
         "inplace on an rwkernel write param must pass; diag={:?}",
@@ -141,11 +141,11 @@ fn rwkernel_decl_supports_inplace_on_write_parameter_and_rejects_on_read() {
     );
     let formatted = format(valid).unwrap();
     assert!(
-        formatted.contains("inplace *int64 #acc"),
+        formatted.contains("inplace int64 #acc"),
         "format must keep inplace on rwkernel write params, got={formatted:?}"
     );
 
-    let invalid = "def _bad_op(inplace *int64 #delta) -> (*int64 #acc)\n";
+    let invalid = "def _bad_op(inplace int64 #delta) -> (int64 #acc)\n";
     assert!(
         !passes(invalid),
         "inplace on an rwkernel read param must be rejected"
@@ -161,7 +161,7 @@ fn rwkernel_decl_supports_inplace_on_write_parameter_and_rejects_on_read() {
 fn compile_persists_inplace_in_kvspace_and_printlib_reconstructs_it() {
     let (_store, mut kv) = fresh_kv();
     let src = concat!(
-        "def _native_acc(*int64 #d) -> (inplace *int64 #acc)\n",
+        "def _native_acc(int64 #d) -> (inplace int64 #acc) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_native_acc(uint64_t a) { return a; }\"# }\n",
         "def add_to(*int64 #d) -> (inplace *int64 #acc) {\n",
         "    *acc + *d -> *acc\n",
         "}\n",
@@ -196,7 +196,7 @@ fn compile_persists_inplace_in_kvspace_and_printlib_reconstructs_it() {
         "printlib(/lib) printed a def rwkernel as an empty rwfunc, got={full_dump:?}"
     );
     assert!(
-        full_dump.contains("/lib/_native_acc/.param/[0,1] def langtype:inplace *int64 #acc"),
+        full_dump.contains("/lib/_native_acc/.param/[0,1] def langtype:inplace int64 #acc"),
         "printlib(/lib) must list the def rwkernel write slot, got={full_dump:?}"
     );
 
@@ -221,7 +221,7 @@ def bump(*int64 #d) -> (inplace */lib/Counter #p) {
 
     let (_store, mut kv) = fresh_kv();
     let delegate_src = concat!(
-        "def _native_acc(*int64 #d) -> (inplace *int64 #acc)\n",
+        "def _native_acc(int64 #d) -> (inplace int64 #acc) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_native_acc(uint64_t a) { return a; }\"# }\n",
         "def wrap_acc(*int64 #d) -> (inplace *int64 #acc) {\n",
         "    _native_acc(*d) -> *acc\n",
         "}\n",
@@ -264,7 +264,7 @@ fn verdicts(src: &str, names: &[&str]) -> Vec<String> {
         .collect()
 }
 
-const NATIVE_ACC: &str = "def _native_acc(*int64 #d) -> (inplace *int64 #acc)\n";
+const NATIVE_ACC: &str = "def _native_acc(int64 #d) -> (inplace int64 #acc) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_native_acc(uint64_t a) { return a; }\"# }\n";
 
 #[test]
 fn crash_resume_self_increment_anchors_at_initial_write() {
@@ -323,7 +323,7 @@ fn crash_resume_callers_of_a_reading_callee() {
 #[test]
 fn crash_resume_plain_unresolved_and_inplace_read() {
     let src = concat!(
-        "def plain(int64 #a) -> (*int64 #r) {\n\tb:int64 = a + 1\n\tb -> *r\n}\n",
+        "def plain(*int64 #a) -> (*int64 #r) {\n\tb:int64 = *a + 1\n\tb -> *r\n}\n",
         "def unres() -> () {\n\t0 -> v:int64\n\text/f(1) -> v\n}\n",
         "def bump() -> (inplace *int64 #acc) {\n\t*acc + 1 -> *acc\n}\n",
         "def user() -> () {\n\tv:int64 = 3\n\tbump() -> v\n\t_println(v)\n}\n",
@@ -341,9 +341,9 @@ fn crash_resume_plain_unresolved_and_inplace_read() {
 #[test]
 fn crash_resume_read_then_overwrite_and_join() {
     let src = concat!(
-        "def rto(int64 #c) -> () {\n\ta:int64 = 1\n\tif (c > 0) {\n",
+        "def rto(*int64 #c) -> () {\n\ta:int64 = 1\n\tif (*c > 0) {\n",
         "\t\ta -> t:int64\n\t\tt + 1 -> a\n\t\ta + t -> a\n\t\t_println(a)\n\t}\n}\n",
-        "def join(int64 #c) -> () {\n\tx:int64 = 0\n\tif (c > 0) {\n\t\tx = 5\n",
+        "def join(*int64 #c) -> () {\n\tx:int64 = 0\n\tif (*c > 0) {\n\t\tx = 5\n",
         "\t} else {\n\t\tx = 7\n\t}\n\tx = x + 1\n\t_println(x)\n}\n",
     );
     assert_eq!(
@@ -380,7 +380,7 @@ fn store_resident_callees_are_resolved() {
     let (_store, mut kv) = fresh_kv();
     compile(
         &mut kv,
-        "lib mp {\n\tdef _native_acc(*int64 #d) -> (inplace *int64 #acc)\n}\n",
+        &format!("lib mp {{\n{NATIVE_ACC}}}\n"),
     )
     .unwrap();
     compile(
@@ -419,18 +419,18 @@ fn store_resident_callees_are_resolved() {
 #[test]
 fn inplace_recursion_does_not_justify_itself() {
     for body in [
-        "\tif (n > 0) {\n\t\tf(n - 1) -> *acc\n\t} else {\n\t\t5 -> *acc\n\t}\n",
+        "\tif (*n > 0) {\n\t\tf(*n - 1) -> *acc\n\t} else {\n\t\t5 -> *acc\n\t}\n",
         "\t5 -> *acc\n\tf(0) -> *acc\n",
     ] {
-        let src = format!("def f(int64 #n) -> (inplace *int64 #acc) {{\n{body}}}\n");
+        let src = format!("def f(*int64 #n) -> (inplace *int64 #acc) {{\n{body}}}\n");
         assert!(
             diagnostic(&src).contains("从未被读"),
             "recursion must not credit itself: {src}"
         );
     }
     let mutual = concat!(
-        "def a(int64 #n) -> (inplace *int64 #acc) {\n\tb(n) -> *acc\n}\n",
-        "def b(int64 #n) -> (inplace *int64 #acc) {\n\ta(n) -> *acc\n}\n",
+        "def a(*int64 #n) -> (inplace *int64 #acc) {\n\tb(*n) -> *acc\n}\n",
+        "def b(*int64 #n) -> (inplace *int64 #acc) {\n\ta(*n) -> *acc\n}\n",
     );
     assert!(!passes(mutual), "mutual recursion must not credit itself");
     let verified = concat!(
@@ -448,7 +448,7 @@ fn inplace_recursion_does_not_justify_itself() {
 fn inplace_reads_ignore_literals_member_keys_and_shadowing() {
     for src in [
         "def f() -> (inplace *char/utf8 #acc) {\n\t\"acc\" -> *acc\n}\n",
-        "def f(int64 #d) -> (inplace *int64 #acc) {\n\t_println(\"acc\") -> *acc\n}\n",
+        "def f(*int64 #d) -> (inplace *int64 #acc) {\n\t_println(\"acc\") -> *acc\n}\n",
         "struct S {\n\tacc:int64=0\n}\ndef f(*/lib/S #q) -> (inplace *int64 #acc) {\n\t(*q)/acc -> *acc\n}\n",
     ] {
         assert!(diagnostic(src).contains("从未被读"), "must be rejected as never read: {src}");
@@ -483,7 +483,7 @@ fn inplace_dynamic_member_write_counts() {
 
 #[test]
 fn vet_with_store_sees_same_unit_rwkernel_decls() {
-    let src = "def _native_acc(*int64 #d) -> (*int64 #acc)\ndef w(*int64 #d) -> (*int64 #acc) {\n\t_native_acc(*d) -> *acc\n}\n";
+    let src = "def _native_acc(int64 #d) -> (int64 #acc) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_native_acc(uint64_t a) { return a; }\"# }\ndef w(*int64 #d) -> (*int64 #acc) {\n\t_native_acc(*d) -> *acc\n}\n";
     let (_store, mut kv) = fresh_kv();
     assert!(
         vet_with_store(&mut kv, src).is_ok(),
@@ -518,8 +518,8 @@ fn duplicate_definitions_cannot_replace_inplace_permissions() {
         diagnostic(rwfunc)
     );
     let rwkernel = concat!(
-        "def _n(*int64 #d) -> (inplace *int64 #acc)\n",
-        "def _n(*int64 #d) -> (*int64 #acc)\n",
+        "def _n(int64 #d) -> (inplace int64 #acc) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_n(uint64_t a) { return a; }\"# }\n",
+        "def _n(int64 #d) -> (int64 #acc) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_n(uint64_t a) { return a; }\"# }\n",
         "def f(*int64 #d) -> (inplace *int64 #r) {\n\t_n(*d) -> *r\n}\n",
     );
     assert!(
@@ -531,6 +531,6 @@ fn duplicate_definitions_cannot_replace_inplace_permissions() {
 
 #[test]
 fn declared_kernel_inplace_mark_applies_to_add() {
-    let src = "def _add(*int64 #a, *int64 #b) -> (inplace *int64 #acc)\ndef f(int64 #x) -> (inplace *int64 #r) {\n\t_add(x, 1) -> *r\n}\n";
+    let src = "def _add(int64 #a, int64 #b) -> (inplace int64 #acc) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_add(uint64_t a, uint64_t b) { return a + b; }\"# }\ndef f(*int64 #x) -> (inplace *int64 #r) {\n\t_add(*x, 1) -> *r\n}\n";
     assert!(passes(src), "{}", diagnostic(src));
 }

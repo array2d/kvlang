@@ -66,13 +66,14 @@ jobs:
           unset DYLD_LIBRARY_PATH LD_LIBRARY_PATH
           run=$(mktemp -d)
           tar -xzf "kvlang-abi-$ABI_VERSION-${{ matrix.target }}.tar.gz" -C "$run" --strip-components=1
+          make benchmark BENCHMARK_DIRECTORY="$RUNNER_TEMP"
           cd "$run"
           store="shm://$run/library"
           KVSPACE="$store" bin/kvspace mkindex /t/
           KVSPACE="$store" bin/kvspace head /t/ | grep -F 'bodylen=0'
           kernels=(rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c)
           bin/kvlanglayout rwkernel "$store" clang "${kernels[@]}"
-          sed 's/rwfunc /def /g;s/__SCALE__/2000/g' "$GITHUB_WORKSPACE/benchmark/cases/iops/iops.kv" | bin/kvlanglayout /dev/stdin "$store"
+          sed 's/__SCALE__/2000/g' "$RUNNER_TEMP/cases/iops/iops.kv" | bin/kvlanglayout /dev/stdin "$store"
           bin/kvlang run "$store" /lib/test | grep -Fx 'iops a = 2000'
           bin/v9 compile "$store" /lib/iops
           bin/kvlang run "$store" /lib/test | grep -Fx 'iops a = 2000'
@@ -125,16 +126,7 @@ jobs:
       - name: Measure all three scales and check the results
         run: |
           set -euo pipefail
-          python3 -u - --backends shm --repeat 3 <<'PYTHON'
-          import shutil, sys, tempfile
-          from pathlib import Path
-          from benchmark import run
-          with tempfile.TemporaryDirectory() as temporary:
-              run.CASES_DIR = shutil.copytree(run.CASES_DIR, Path(temporary) / "cases")
-              for source in run.CASES_DIR.glob("*/*.kv"):
-                  source.write_text(source.read_text().replace("rwfunc ", "def "))
-              sys.exit(run.main())
-          PYTHON
+          make benchmark BENCHMARK_OPTIONS="--backends shm --repeat 3"
           python3 - <<'PY'
           import csv, os, subprocess
           from pathlib import Path
