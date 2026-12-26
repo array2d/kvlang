@@ -397,6 +397,30 @@ static bool unbound_argument(Slot argument) {
            (argument.body.length == 6 || !argument.body.data[6]);
 }
 
+static int write_key(const Frame *frame, int column, char *key) {
+    Slot operand;
+    REQUIRE_SUCCESS(instruction_slot(frame, frame->position.row, column, &operand));
+    if (unbound_argument(operand)) {
+        key[0] = 0;
+        return 0;
+    }
+    Slice declared;
+    return operand_key(frame, column, operand, key, &declared, NULL);
+}
+
+static int distinct_writes(const Frame *frame, int writes) {
+    char first[KEY_CAPACITY], second[KEY_CAPACITY];
+    for (int i = 1; i < writes; ++i) {
+        REQUIRE_SUCCESS(write_key(frame, i, first));
+        if (!*first) continue;
+        for (int j = i + 1; j <= writes; ++j) {
+            REQUIRE_SUCCESS(write_key(frame, j, second));
+            if (!strcmp(first, second)) return -EINVAL;
+        }
+    }
+    return 0;
+}
+
 static int bind_parameter(const Frame *frame, const Frame *caller, int column) {
     char key[128], source[KEY_CAPACITY], pointer[KEY_CAPACITY + 1];
     char *type = pointer + 1;
@@ -841,6 +865,8 @@ static int step(KVLangRuntime *runtime, const Frame *frame, bool compiled, bool 
             return -EBADMSG;
         return jump(frame, condition ? -2 : -3, enter, backedge);
     }
+    if (writes > 1)
+        REQUIRE_SUCCESS(distinct_writes(frame, writes));
     char target[KEY_CAPACITY];
     if (name.length >= sizeof target)
         return -ENAMETOOLONG;

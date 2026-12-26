@@ -2157,6 +2157,11 @@ fn check_call_arguments(
     let function = expression.call_kind == ast::CallKind::Rwfunc;
     let (operation, reads) = instruction.flat();
     let name = instruction_name(expression, &operation);
+    for (index, key) in instruction.writes.iter().enumerate() {
+        if key != "_" && instruction.writes[..index].contains(key) {
+            return Err(format!("{name}: duplicate write key {key} at output {}", index + 1));
+        }
+    }
     let signature = match signatures.get(&name) {
         Some(signature) => signature,
         None => match external.get(&name) {

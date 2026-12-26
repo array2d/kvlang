@@ -336,18 +336,27 @@ jobs:
               assert(launchrwkernelbatch(runtime, "_advance_value", NULL, 0, batch, 1, 3) == 0);
               assert(batch[0] == 7 && batch[1] == 1 && batch[2] == 0);
               uint64_t cases[][4] = {{0, 3, 101, 102}, {1, 0, 101, 12}, {1, 3, 4, 12}};
-              for (unsigned index = 0; index < 3; ++index) {
+              for (unsigned index = 0; index < 4; ++index) {
                   uint64_t identifier;
-                  assert(createvthread(runtime, "observe", cases[index], 2, 0, &identifier) == 0);
-                  assert(runvthread(runtime, identifier) == (index == 2 ? KVLANG_DONE : -EDOM));
+                  assert(createvthread(runtime, "observe", cases[index % 3], 2, 0, &identifier) == 0);
+                  if (index == 3) {
+                      for (int step = 0; step < 3; ++step) assert(stepvthread(runtime, identifier) == 0);
+                      char binding[128], key[128];
+                      snprintf(binding, sizeof binding, "/vthread/@uint64:%llu/@uint32:2/[0,2]", (unsigned long long)identifier);
+                      snprintf(key, sizeof key, "/vthread/@uint64:%llu/@uint32:1/one", (unsigned long long)identifier);
+                      assert(kvlangXvalueNewPtr(runtime->kvspace, binding, (const uint8_t *)key, strlen(key), "int64"));
+                      assert(runvthread(runtime, identifier) == -EINVAL);
+                  } else {
+                      assert(runvthread(runtime, identifier) == (index == 2 ? KVLANG_DONE : -EDOM));
+                  }
                   char path[128];
                   snprintf(path, sizeof path, "/vthread/@uint64:%llu/@uint32:1/", (unsigned long long)identifier);
                   kvspace_anchor_t frame;
                   assert(kvspaceAnchorOf(runtime->kvspace, path, strlen(path), NULL, KVSPACE_TEXT_STRICT, &frame) == 0);
                   RWKernelCall call = {.space = runtime->kvspace, .anchor = &frame, .suffix = "one"};
-                  check_value(&call, "int64", &cases[index][2], 8);
+                  check_value(&call, "int64", &cases[index % 3][2], 8);
                   call.suffix = "two";
-                  check_value(&call, "int64", &cases[index][3], 8);
+                  check_value(&call, "int64", &cases[index % 3][3], 8);
                   assert(destroyvthread(runtime, identifier) == 0);
               }
           }

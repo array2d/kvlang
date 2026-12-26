@@ -171,6 +171,19 @@ fn dynamic_members_permissions_follow_the_root() {
 }
 
 #[test]
+fn write_keys_are_unique_after_forwarding() {
+    let pair = "def pair(*int64 #left, *int64 #right) -> (*int64 #a, *int64 #b) {\n*left -> *a\n*right -> *b\n}\n";
+    let valid = "def caller(*int64 #value) -> (*int64 #x, *int64 #y) {\npair(*value, *value) -> (*x, *y)\n}\n";
+    vet(&format!("{pair}{valid}")).unwrap();
+    let invalid = "def relay(*int64 #value) -> (*int64 #out) {\npair(*value, *value) -> (*out, *out)\n}\n";
+    assert!(vet(&format!("{pair}{invalid}")).unwrap_err().contains("duplicate write key"));
+    let (_store, mut kv) = fresh_kv("unique_writes");
+    compile(&mut kv, pair).unwrap();
+    assert!(vet_with_store(&mut kv, invalid).unwrap_err().contains("duplicate write key"));
+    assert!(vet("def test() -> () {\n_external() -> (x:int64, x)\n}").unwrap_err().contains("duplicate write key"));
+}
+
+#[test]
 fn inplace_is_required_through_calls() {
     let definition = "def increment() -> (inplace *int64 #counter) {\n*counter + 1 -> *counter\n}\n";
     let caller = "def forward() -> (*int64 #counter) {\nincrement() -> *counter\n}\n";
