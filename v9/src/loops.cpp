@@ -17,6 +17,7 @@ class Flow {
     llvm::Module module{"control", context};
     std::map<Block *, uint32_t> numbers;
     std::map<uint32_t, Block *> blocks;
+    const Library &library;
     const Function &function;
     llvm::DominatorTree dominance;
     llvm::PostDominatorTree postDominance;
@@ -24,12 +25,13 @@ class Flow {
 
     const Instruction &instruction(Block *block) const { return function.rows.at(numbers.at(block)); }
 
-    static bool loopInstruction(const Instruction &step) {
-        if (step.function ||
-            (!primitive(step.target) && step.target != "compactarray/_at" &&
-             step.target != "compactarray/_set") ||
-            step.target == "_return")
-            return false;
+    bool loopInstruction(const Instruction &step) const {
+        if (step.target == function.name || step.target == "_return") return false;
+        if (!primitive(step.target) && !step.function && step.target != "compactarray/_at" &&
+            step.target != "compactarray/_set") {
+            auto target = "/lib/" + step.target + "/.implementation/c/target";
+            if (!library.find(target) || library.text(target) != "compute") return false;
+        }
         auto local = [](const Operand &operand) {
             return operand.name != "_" && std::ranges::all_of(operand.name, [](unsigned char c) {
                        return c >= 128 || std::isalnum(c) || c == '_';
@@ -130,7 +132,7 @@ class Flow {
         std::map<string, vector<Block *>> initializers, updates;
         for (auto block : body) {
             auto &step = instruction(block);
-            if (step.target == "_div" || step.target == "_mod")
+            if (step.function || step.target == "_div" || step.target == "_mod")
                 return barrier(block, "can fail after an in-place write");
             if (step.target == "compactarray/_set") {
                 if (!loop.contains(block) || step.writes[0].name != array.name ||
@@ -197,7 +199,7 @@ class Flow {
     }
 
   public:
-    explicit Flow(const Function &source) : function(source) {
+    Flow(const Library &store, const Function &source) : library(store), function(source) {
         auto signature = llvm::FunctionType::get(llvm::Type::getVoidTy(context), false);
         auto graph = llvm::Function::Create(signature, llvm::GlobalValue::InternalLinkage, "flow", module);
         auto start = llvm::BasicBlock::Create(context, "entry", graph);
@@ -267,6 +269,13 @@ class Flow {
             }
             region.rows[kernel.exit].target = "_return";
             kernel.functions.push_back(std::move(region));
+            try {
+                lowerRegion(library, kernel);
+            } catch (const Unsupported &reason) {
+                auto location = reason.location.empty() ? instructionKey(function.name, numbers.at(entry)) : reason.location;
+                missed.push_back({location, kernel.name + ": " + reason.what()});
+                return;
+            }
             kernels.push_back(std::move(kernel));
             covered.insert(body.begin(), body.end());
         };
@@ -300,7 +309,7 @@ class Flow {
                 if (!dominance.dominates(header, block) || !loopInstruction(step)) {
                     reject(block, !dominance.dominates(header, block)
                                       ? "can also be reached outside this loop"
-                                  : step.function ? "is a rwfunc call. Loop extraction cannot inline calls"
+                                  : step.function ? "requires a recursive frame or non-scalar bindings"
                                   : !primitive(step.target) && !step.target.starts_with("compactarray/")
                                       ? "requires runtime dispatch in extracted loops"
                                       : "uses an unsupported operand type or nonlocal slot");
@@ -320,31 +329,35 @@ class Flow {
             }
             appendRegion(entry, exit, body, std::move(range));
         }
-        if (!function.retained.empty()) {
+        if (!function.retained.empty() || !function.loopCandidate) {
+            bool recursive = !function.retained.empty();
             std::set<uint32_t> entries{function.entry};
+            auto boundary = [&](const Instruction &step) {
+                return step.target == "_branch" || step.target == "_goto" || step.target == function.name ||
+                       (!recursive && !loopInstruction(step));
+            };
             for (auto &[row, step] : function.rows)
-                if (step.target == "_branch" || step.target == "_goto" || step.target == function.name)
-                    entries.insert(step.successors.begin(), step.successors.end());
+                if (boundary(step)) entries.insert(step.successors.begin(), step.successors.end());
             for (auto row : entries) {
                 auto entry = blocks.at(row);
                 auto exit = entry;
                 Blocks body;
                 while (!covered.contains(exit)) {
                     auto &step = instruction(exit);
-                    if (step.target == function.name || step.target == "_goto" || step.successors.size() != 1)
+                    if (boundary(step) || step.successors.size() != 1 || step.target == "compactarray/_set")
                         break;
                     body.insert(exit);
                     exit = exit->getSingleSuccessor();
                     if (entries.contains(numbers.at(exit))) break;
                 }
-                if (!body.empty()) appendRegion(entry, exit, body, {});
+                if (body.size() >= (recursive ? 1u : 2u)) appendRegion(entry, exit, body, {});
             }
         }
         return kernels;
     }
 };
 
-vector<Kernel> extractRegions(const Function &function, const string &symbol, vector<Finding> &missed) {
-    return Flow(function).extract(symbol, missed);
+vector<Kernel> extractRegions(const Library &library, const Function &function, const string &symbol, vector<Finding> &missed) {
+    return Flow(library, function).extract(symbol, missed);
 }
 }

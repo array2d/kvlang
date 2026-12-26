@@ -282,13 +282,14 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
     active.insert(function.name);
     kernel.sources.emplace_back(function.name, function.ctime);
     validateFlow(function);
+    bool region = kernel.exit && &function == &kernel.functions.front();
     std::map<string, string> types;
     for (auto &input : function.inputs) {
-        if (!kernel.exit || loopInput(input.type) != RWKERNEL_READ_ARRAY) typed(input, input.type);
+        if (!region || loopInput(input.type) != RWKERNEL_READ_ARRAY) typed(input, input.type);
         types[input.name] = input.type;
     }
     for (auto &output : function.outputs) {
-        if (!kernel.exit && loopInput(output.type) == RWKERNEL_READ_ARRAY)
+        if (!region && loopInput(output.type) == RWKERNEL_READ_ARRAY)
             throw Unsupported("whole-function fusion cannot return " + output.type +
                                   ". Checking loop regions",
                               "/lib/" + function.name + "/.param/" + output.name.substr(1));
@@ -301,14 +302,14 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
         try {
             for (size_t index = 0; index < step.reads.size(); ++index) {
                 auto &input = step.reads[index];
-                if (kernel.exit && step.target == "compactarray/_at" && index == 0) {
+                if (region && step.target == "compactarray/_at" && index == 0) {
                     require(types.contains(input.name) && types.at(input.name) == input.type,
                             "array type mismatch");
                     continue;
                 }
                 if (types.contains(input.name)) typed(input, types.at(input.name), -int(index + 1));
                 else typed(input, input.type, -int(index + 1));
-                require(kernel.exit || !input.name.starts_with("*[0,") || input.name.starts_with("*[0,-"),
+                require(region || !input.name.starts_with("*[0,") || input.name.starts_with("*[0,-"),
                         "cannot read output parameter");
             }
             if (!step.function) {
@@ -364,6 +365,11 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
     active.erase(function.name);
 }
 
+void lowerRegion(const Library &library, Kernel &region) {
+    std::set<string> active;
+    lower(library, region, region.functions.front(), active);
+}
+
 vector<Kernel> compile(const Library &library, const string &path, Diagnostics &diagnostics) {
     require(path.starts_with("/lib/"), "expected /lib/foo");
     string name = path.substr(5);
@@ -404,24 +410,13 @@ vector<Kernel> compile(const Library &library, const string &path, Diagnostics &
         lower(library, kernel, kernel.functions.front(), active);
     } catch (Unsupported &failure) {
         vector<Finding> missed;
-        vector<Kernel> regions;
         auto &checked = kernel.functions.front();
-        if (!root.loopCandidate && checked.retained.empty()) throw;
-        library.verifyPositions(root);
-        for (auto &region : extractRegions(checked.retained.empty() ? root : checked, symbol, missed)) {
-            active.clear();
-            try {
-                lower(library, region, region.functions.front(), active);
-                regions.push_back(std::move(region));
-            } catch (const Unsupported &reason) {
-                missed.push_back(
-                    {reason.location.empty() ? path : reason.location, region.name + ": " + reason.what()});
-            }
-        }
+        auto regions = extractRegions(library, checked.retained.empty() ? root : checked, symbol, missed);
         if (regions.empty()) {
             failure.notes.insert(failure.notes.end(), missed.begin(), missed.end());
             throw;
         }
+        library.verifyPositions(root);
         diagnostics.explain(failure, path, true);
         if (diagnostics.missed)
             for (auto &item : missed)

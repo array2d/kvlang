@@ -768,8 +768,10 @@ static int step(KVLangRuntime *runtime, const Frame *frame, bool compiled, bool 
         snprintf(binding, sizeof binding, "%s/.implementation/c/target", target);
         Slot target_kind;
         int status = lookup_at(frame->space, &frame->library, binding, &target_kind);
-        if (!status && slot_is(target_kind.body, "slot"))
+        if (!status && slot_is(target_kind.body, "slot")) {
+            *enter = true;
             return invoke_slots(frame, target, reads, writes);
+        }
         if (!status && slot_is(target_kind.body, "host"))
             return KVLANG_HOST;
         if (status && status != -ENOENT)

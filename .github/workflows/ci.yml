@@ -807,6 +807,30 @@ jobs:
           assert subprocess.run(["bin/kvlang","run",store,"/lib/test"],capture_output=True).returncode
           command("bin/v9","compile",store,"/lib/_abs")
           assert run().stdout == "107\n"
+          layout("""rwfunc bump(int64 #x) -> (*int64 #result) {
+           x + 1 -> *result
+          }
+          rwfunc test() -> () {
+           0 -> x:int64
+           while (x < 30) {
+            bump(x) -> x
+           }
+           _println(x)
+          }""")
+          assert "/_test.region." in command("bin/v9","compile",store,"/lib/test").stdout
+          assert run().stdout == "30\n"
+          layout("rwfunc bump(int64 #x) -> (*int64 #result) { x + 7 -> *result }")
+          assert run().stdout == "35\n"
+          layout("""rwfunc test() -> () {
+           3 -> x:int64
+           x + 5 -> y:int64
+           _println(y)
+           y + 1 -> z:int64
+           z × 4 -> result:int64
+           _println(result)
+          }""")
+          assert command("bin/v9","compile",store,"/lib/test").stdout.count("/_test.region.") == 2
+          assert run().stdout == "8\n36\n"
           names=['sin','cos','tan','asin','acos','atan','atan2','sinh','cosh','tanh','floor','ceil','round','trunc','log2','log10','hypot','isnan','isinf','isfinite']
           lines = []
           expected = []
