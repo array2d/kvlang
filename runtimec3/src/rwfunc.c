@@ -327,7 +327,7 @@ static int operand_key(const Frame *frame, int column, Slot operand, char *key, 
         Slice path;
         REQUIRE_SUCCESS(pointer_target(pointer, parameter_slot ? *type : (Slice){0}, &path));
         if (!path.length)
-            return -ENOENT;
+            return parameter_slot ? -ENOLINK : -ENOENT;
         if (binary)
             *binary = path;
         else
@@ -342,11 +342,17 @@ static int destination(const Frame *frame, int column, char *key, Slice *type) {
     return operand_key(frame, column, operand, key, type, NULL);
 }
 
+static bool unbound_argument(Slot argument) {
+    return slot_is(argument.type, "rwkernel") && argument.body.length >= 6 && argument.body.data[5] == '_' &&
+           (argument.body.length == 6 || !argument.body.data[6]);
+}
+
 static int resolve_operand(const Frame *frame, int column, Slot *operand, char *key) {
     Slice annotation, binary = {0};
     char local[KEY_CAPACITY];
     char *name = key ? key : local;
     REQUIRE_SUCCESS(instruction_slot(frame, frame->position.row, column, operand));
+    if (unbound_argument(*operand)) return key ? -EINVAL : 0;
     if (!slot_is(operand->type, "rwkernel")) {
         if (!key)
             return 0;
@@ -369,16 +375,41 @@ static int resolve_operand(const Frame *frame, int column, Slot *operand, char *
     return annotation.length && !same_type(annotation, operand->type) ? -EINVAL : 0;
 }
 
-static int read_operand(const void *context, int column, uint8_t *type, uint64_t *value) {
-    const Frame *frame = context;
+static int read_operand(const Frame *frame, int column, uint8_t *type, uint64_t *value) {
     Slot operand;
     REQUIRE_SUCCESS(resolve_operand(frame, column, &operand, NULL));
+    if (unbound_argument(operand)) {
+        *type = RWKERNEL_UNBOUND;
+        *value = 0;
+        return 0;
+    }
     *type = slot_string_encoding(operand);
     if (*type) {
         *value = operand.body.data - kvspaceXvalueInProcessAddress(frame->space) - KVSPACE_XVALUE_HEAD_LEN;
         return 0;
     }
     return scalar(operand, type, value);
+}
+
+static int bind_output(const void *context, int column, uint8_t signature, uint8_t *tag, uint64_t *value) {
+    const Frame *frame = context;
+    if (signature & RWKERNEL_OPTIONAL_SCALAR) {
+        Slot argument;
+        REQUIRE_SUCCESS(instruction_slot(frame, frame->position.row, column, &argument));
+        if (unbound_argument(argument)) {
+            *tag = RWKERNEL_UNBOUND;
+            return 0;
+        }
+    }
+    if (!(signature & RWKERNEL_INPLACE_SCALAR)) return 0;
+    uint8_t type;
+    int status = read_operand(frame, column, &type, value);
+    if (status == -ENOENT) {
+        *tag = RWKERNEL_UNINITIALIZED;
+        return 0;
+    }
+    if (status) return status;
+    return (signature & type) && type != RWKERNEL_UNBOUND ? 0 : -EINVAL;
 }
 
 static int write_operand(const Frame *frame, int column, uint8_t actual, uint64_t value) {
@@ -407,11 +438,6 @@ static int write_operand(const Frame *frame, int column, uint8_t actual, uint64_
                                   (const uint8_t *)&value, actual == RWKERNEL_BOOL ? 1 : 8,
                                   scalar_names[actual]) ? 0 : -ENOMEM;
     return store_scalar(frame, key, actual, value);
-}
-
-static bool unbound_argument(Slot argument) {
-    return slot_is(argument.type, "rwkernel") && argument.body.length >= 6 && argument.body.data[5] == '_' &&
-           (argument.body.length == 6 || !argument.body.data[6]);
 }
 
 static int binding_key(const Frame *frame, int column, char *key) {
@@ -826,9 +852,9 @@ static int execute(KVLangRuntime *runtime, const Frame *frame, const char *targe
             REQUIRE_SUCCESS(read_operand(frame, -i - 1, &types[i], &arguments[i]));
     }
     memset(types + reads, 0, writes);
-    int status = launchrwkernelbound(runtime, target, arguments, reads, results, writes, types, frame, read_operand);
+    int status = launchrwkernelbound(runtime, target, arguments, reads, results, writes, types, frame, bind_output);
     for (int i = 0; i < writes; ++i)
-        if (types[reads + i] && types[reads + i] != RWKERNEL_UNINITIALIZED)
+        if (types[reads + i] && types[reads + i] < RWKERNEL_UNINITIALIZED)
             REQUIRE_SUCCESS(write_operand(frame, i + 1, types[reads + i], results[i]));
     if (status)
         return status;
@@ -1029,12 +1055,15 @@ static int current_frame(KVLangRuntime *runtime, uint64_t identifier, const char
     return open_frame(frame, runtime->kvspace, identifier, position);
 }
 
-int missingvthreadwrite(KVLangRuntime *runtime, uint64_t identifier, char key[4096]) {
+int vthreaderrorlocation(KVLangRuntime *runtime, uint64_t identifier, char key[4096]) {
     Frame frame;
     REQUIRE_SUCCESS(current_frame(runtime, identifier, "error", &frame));
-    int column = missing_write(&frame);
-    if (!column) return -ENOENT;
-    int length = snprintf(key, KEY_CAPACITY, "/lib/%s/.param/[0,%d]", frame.function, column);
+    Slot operation;
+    REQUIRE_SUCCESS(instruction_slot(&frame, frame.position.row, 0, &operation));
+    int column = operation.body.length == 12 && !memcmp(operation.body.data + 5, "_return", 7)
+                     ? missing_write(&frame) : 0;
+    int length = column ? snprintf(key, KEY_CAPACITY, "/lib/%s/.param/[0,%d]", frame.function, column)
+                        : snprintf(key, KEY_CAPACITY, "/lib/%s/.text/[%u,0]", frame.function, frame.position.row);
     return length < KEY_CAPACITY ? 0 : -ENAMETOOLONG;
 }
 

@@ -77,7 +77,7 @@ string Library::parameter(const string &key, const Operand *source) const {
     if (end == string::npos || end < 2) throw Failure("invalid parameter", "layout-mismatch", key);
     if (source && (uint8_t(raw[0]) != source->bits || raw.substr(1, end - 1) != source->type))
         throw Failure("parameter differs from source", "layout-mismatch", key);
-    if (raw[0] & 1) throw Unsupported("optional parameter requires a key binding", key);
+    if (!source && (raw[0] & 1)) throw Unsupported("optional parameter requires a key binding", key);
     if (!source && (raw[0] & 2)) throw Unsupported("inplace parameter requires a key binding", key);
     return raw.substr(1, end - 1);
 }
@@ -122,6 +122,7 @@ static void collectSource(void *context, uint32_t row, int32_t column, const cha
     if (!row) {
         auto &parameters = column < 0 ? function.inputs : function.outputs;
         parameters.push_back({"*[0," + to_string(column) + "]", string(kind, size), bits});
+        if (bits & 1) function.optional.insert(parameters.back().name);
         if (bits & 2) function.inplace.insert(parameters.back().name);
         return;
     }
@@ -265,12 +266,14 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
         append(signature, uint16_t(entry.inputs.size()));
         append(signature, uint16_t(entry.outputs.size()));
         signature.push_back(code.canFail | (kernel.exit ? 0 : RWKERNEL_REPORT_WRITES));
-        for (const auto &input : entry.inputs) signature.push_back(loopInput(input.type));
-        for (const auto &output : entry.outputs) {
-            uint8_t type = output.name == entry.range.array ? RWKERNEL_INPLACE_ARRAY : scalar(output.type);
-            if (entry.inplace.contains(output.name)) type |= RWKERNEL_INPLACE_SCALAR;
+        auto slot = [&](const Operand &operand, uint8_t type) {
+            if (entry.optional.contains(operand.name)) type |= RWKERNEL_OPTIONAL_SCALAR;
+            if (entry.inplace.contains(operand.name)) type |= RWKERNEL_INPLACE_SCALAR;
             signature.push_back(type);
-        }
+        };
+        for (const auto &input : entry.inputs) slot(input, loopInput(input.type));
+        for (const auto &output : entry.outputs)
+            slot(output, output.name == entry.range.array ? RWKERNEL_INPLACE_ARRAY : scalar(output.type));
         for (auto row : entry.tail) append(tail, row);
     }
     attribute(4, signature);

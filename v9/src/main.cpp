@@ -7,7 +7,8 @@
 namespace v9 {
 static vector<string> cudaBody(const Kernel &kernel, const Function &function, const vector<string> &inputs,
                                string &source, unsigned &counter) {
-    if (!function.inplace.empty()) throw Unsupported("CUDA cannot bind inplace outputs");
+    if (!function.inplace.empty() || !function.optional.empty())
+        throw Unsupported("CUDA cannot bind inplace or optional parameters");
     std::map<string, string> slots;
     for (size_t i = 0; i < inputs.size(); ++i) slots[function.inputs[i].name] = inputs[i];
     for (auto &[row, step] : function.rows) {

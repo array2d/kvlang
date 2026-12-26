@@ -55,7 +55,7 @@ struct Function {
     bool loopCandidate = false;
     vector<Operand> inputs, outputs;
     std::map<uint32_t, Instruction> rows;
-    std::set<string> inplace;
+    std::set<string> optional, inplace;
     std::set<uint32_t> tail;
     vector<Finding> retained;
 };

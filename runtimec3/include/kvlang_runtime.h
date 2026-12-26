@@ -16,11 +16,11 @@ typedef struct {
 int loadrwkernel(KVLangRuntime *runtime, const char *artifact);
 int unloadrwkernels(KVLangRuntime *runtime);
 
-typedef int (*KVLangReadOperand)(const void *, int, uint8_t *, uint64_t *);
+typedef int (*KVLangBindOutput)(const void *, int, uint8_t, uint8_t *, uint64_t *);
 int launchrwkernelbound(KVLangRuntime *runtime, const char *name,
                         const uint64_t *reads, uint16_t read_count,
                         uint64_t *writes, uint16_t write_count, uint8_t *types,
-                        const void *frame, KVLangReadOperand read_operand);
+                        const void *frame, KVLangBindOutput bind_output);
 int launchrwkerneltyped(KVLangRuntime *runtime, const char *name,
                         const uint64_t *reads, uint16_t read_count,
                         uint64_t *writes, uint16_t write_count, uint8_t *types);
@@ -55,7 +55,7 @@ int completehostcall(KVLangRuntime *runtime, uint64_t identifier, int status);
 int runvthread(KVLangRuntime *runtime, uint64_t identifier);
 int runvthreaduntilbackedge(KVLangRuntime *runtime, uint64_t identifier, KVLangBackedge *backedge);
 int stepvthread(KVLangRuntime *runtime, uint64_t identifier);
-int missingvthreadwrite(KVLangRuntime *runtime, uint64_t identifier, char key[4096]);
+int vthreaderrorlocation(KVLangRuntime *runtime, uint64_t identifier, char key[4096]);
 int readvthreadresults(KVLangRuntime *runtime, uint64_t identifier, uint64_t *writes, uint16_t write_count);
 int destroyvthread(KVLangRuntime *runtime, uint64_t identifier);
 int interpretrwfunc(KVLangRuntime *runtime, const char *function,

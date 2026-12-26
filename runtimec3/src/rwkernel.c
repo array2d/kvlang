@@ -345,7 +345,7 @@ static bool accepts(uint8_t allowed, uint8_t actual, uint64_t bits) {
 static int launch(KVLangRuntime *runtime, const char *name,
                   const uint64_t *reads, uint16_t read_count,
                   uint64_t *writes, uint16_t write_count, size_t rows, uint8_t *types,
-                  const void *frame, KVLangReadOperand read_operand) {
+                  const void *frame, KVLangBindOutput bind_output) {
     if (!rows || (read_count && !reads) || (write_count && !writes))
         return -EINVAL;
     size_t width = read_count > write_count ? read_count : write_count;
@@ -368,26 +368,30 @@ static int launch(KVLangRuntime *runtime, const char *name,
     if (!types && memchr(kernel->signature, RWKERNEL_READ_ARRAY, read_count))
         return release(runtime, -EINVAL);
     bool report = kernel->flags & RWKERNEL_REPORT_WRITES;
-    if (report && types)
-        memset(types + read_count, 0, write_count);
     for (int index = 0; index < write_count; ++index) {
         uint8_t output = kernel->signature[read_count + index];
         if (output == RWKERNEL_INPLACE_ARRAY &&
             (!types || types[read_count + index] != RWKERNEL_INPLACE_ARRAY || !writes[index]))
             return release(runtime, -EINVAL);
-        if (report && (output & RWKERNEL_INPLACE_SCALAR) && read_operand) {
-            uint8_t type;
-            int initial = read_operand(frame, index + 1, &type, writes + index);
-            if (initial == -ENOENT)
-                types[read_count + index] = RWKERNEL_UNINITIALIZED;
-            else if (initial || type != (output & ~RWKERNEL_INPLACE_SCALAR))
-                return release(runtime, initial ? initial : -EINVAL);
+        if (!report || !types) continue;
+        uint8_t *tag = types + read_count + index;
+        if (!bind_output && (output & RWKERNEL_OPTIONAL_SCALAR) && *tag == RWKERNEL_UNBOUND) continue;
+        *tag = 0;
+        if (bind_output && (output & (RWKERNEL_INPLACE_SCALAR | RWKERNEL_OPTIONAL_SCALAR))) {
+            status = bind_output(frame, index + 1, output, tag, writes + index);
+            if (status) return release(runtime, status);
         }
     }
     if (types) {
-        for (int index = 0; index < read_count; ++index)
-            if (!accepts(kernel->signature[index], types[index], reads[index]))
+        for (int index = 0; index < read_count; ++index) {
+            uint8_t allowed = kernel->signature[index];
+            if (report && (allowed & RWKERNEL_OPTIONAL_SCALAR)) {
+                if (types[index] == RWKERNEL_UNBOUND) continue;
+                allowed &= ~RWKERNEL_OPTIONAL_SCALAR;
+            }
+            if (!accepts(allowed, types[index], reads[index]))
                 return release(runtime, -EINVAL);
+        }
     }
     if (kernel->dispatch) {
         if (!types)
@@ -409,7 +413,7 @@ static int launch(KVLangRuntime *runtime, const char *name,
     uint8_t ignored[!types && report ? (size_t)read_count + write_count : 1];
     uint8_t *tags = !types && report ? ignored : types;
     if (tags == ignored)
-        memset(ignored + read_count, 0, write_count);
+        memset(ignored, 0, sizeof ignored);
     uint64_t *results = rows > 1 && (kernel->flags & RWKERNEL_CAN_FAIL) ? malloc(size) : writes;
     if (!results)
         return release(runtime, -ENOMEM);
@@ -439,10 +443,10 @@ static int launch(KVLangRuntime *runtime, const char *name,
 int launchrwkernelbound(KVLangRuntime *runtime, const char *name,
                         const uint64_t *reads, uint16_t read_count,
                         uint64_t *writes, uint16_t write_count, uint8_t *types,
-                        const void *frame, KVLangReadOperand read_operand) {
+                        const void *frame, KVLangBindOutput bind_output) {
     if (!types)
         return -EINVAL;
-    return launch(runtime, name, reads, read_count, writes, write_count, 1, types, frame, read_operand);
+    return launch(runtime, name, reads, read_count, writes, write_count, 1, types, frame, bind_output);
 }
 
 int launchrwkerneltyped(KVLangRuntime *runtime, const char *name,

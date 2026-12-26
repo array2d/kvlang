@@ -319,15 +319,30 @@ static void lowerFunction(Module &module, const Function &function, bool region)
     auto &context = module.getContext();
     Builder builder(BasicBlock::Create(context, "entry", body));
     auto word = builder.getInt64Ty();
-    std::map<string, Value *> slots, written;
+    std::map<string, Value *> slots, written, unbound, pending;
     auto localWrite = builder.CreateAlloca(builder.getInt8Ty());
     builder.CreateStore(builder.getInt8(0), localWrite);
+    auto omitted = builder.CreateAlloca(builder.getInt8Ty());
+    builder.CreateStore(builder.getInt8(RWKERNEL_UNBOUND), omitted);
     if (!region) {
+        for (size_t i = 0; i < function.inputs.size(); ++i) {
+            const auto &name = function.inputs[i].name;
+            if (function.optional.contains(name))
+                unbound[name] = body->getArg(1 + function.inputs.size() + 2 * function.outputs.size() + i);
+        }
         for (size_t i = 0; i < function.outputs.size(); ++i) {
             auto &output = function.outputs[i];
             auto argument = 1 + function.inputs.size() + i;
             slots[output.name] = body->getArg(argument);
             written[output.name] = body->getArg(argument + function.outputs.size());
+            if (function.optional.contains(output.name)) {
+                auto state = builder.CreateLoad(builder.getInt8Ty(), written.at(output.name));
+                unbound[output.name] = builder.CreateICmpEQ(state, builder.getInt8(RWKERNEL_UNBOUND));
+                if (!function.inplace.contains(output.name)) {
+                    pending[output.name] = builder.CreateAlloca(builder.getInt1Ty());
+                    builder.CreateStore(builder.CreateNot(unbound.at(output.name)), pending.at(output.name));
+                }
+            }
         }
     }
     auto allocate = [&](const Operand &value) {
@@ -359,8 +374,13 @@ static void lowerFunction(Module &module, const Function &function, bool region)
         reject(builder, invalid, builder.getInt32(-ENOEXEC));
     }
     builder.CreateBr(blocks.at(function.entry));
+    auto requireBinding = [&](const string &name) {
+        if (unbound.contains(name)) reject(builder, unbound.at(name), builder.getInt32(-ENOLINK));
+    };
     auto load = [&](const Operand &value) -> Value * {
+        if (value.name == "_") return builder.getInt64(0);
         if (value.name.empty()) return builder.getInt64(value.bits);
+        requireBinding(value.name);
         if (function.inplace.contains(value.name)) {
             auto state = builder.CreateLoad(builder.getInt8Ty(), written.at(value.name));
             reject(builder, builder.CreateICmpEQ(state, builder.getInt8(RWKERNEL_UNINITIALIZED)), builder.getInt32(-ENOENT));
@@ -370,6 +390,8 @@ static void lowerFunction(Module &module, const Function &function, bool region)
     for (auto &[row, step] : function.rows) {
         builder.SetInsertPoint(blocks.at(row));
         if (step.target == "_return") {
+            for (auto &[name, missing] : pending)
+                reject(builder, builder.CreateLoad(builder.getInt1Ty(), missing), builder.getInt32(-ENODATA));
             for (size_t i = 0; region && i < function.outputs.size(); ++i)
                 if (function.outputs[i].name != range.array)
                     builder.CreateStore(load(function.outputs[i]),
@@ -388,7 +410,9 @@ static void lowerFunction(Module &module, const Function &function, bool region)
             continue;
         }
         vector<Value *> arguments;
-        for (auto &value : step.reads) arguments.push_back(load(value));
+        bool checkBinding = step.target == "_isnullptr";
+        if (!checkBinding)
+            for (auto &value : step.reads) arguments.push_back(load(value));
         if (function.tail.contains(row)) {
             for (size_t i = 0; i < arguments.size(); ++i)
                 builder.CreateStore(arguments[i], slots.at(function.inputs[i].name));
@@ -405,18 +429,33 @@ static void lowerFunction(Module &module, const Function &function, bool region)
                                     slots.at(step.writes.front().name));
         } else if (step.function) {
             arguments.insert(arguments.begin(), depth);
-            for (auto &output : step.writes) arguments.push_back(slots.at(output.name));
-            for (auto &output : step.writes)
-                arguments.push_back(written.contains(output.name) ? written.at(output.name) : localWrite);
+            for (auto &output : step.writes) {
+                requireBinding(output.name);
+                arguments.push_back(slots.at(output.name));
+            }
+            for (auto &output : step.writes) {
+                auto marker = output.name == "_" ? omitted : localWrite;
+                arguments.push_back(written.contains(output.name) ? written.at(output.name) : marker);
+            }
+            for (auto &value : step.reads) arguments.push_back(builder.getInt1(value.name == "_"));
             auto status = builder.CreateCall(module.getFunction("body." + step.target), arguments);
             reject(builder, builder.CreateICmpNE(status, builder.getInt32(0)), status);
         } else {
-            auto result = compute(builder, module, step, std::move(arguments));
+            Value *result;
+            if (checkBinding) {
+                auto name = "*" + step.reads.front().name;
+                result = unbound.contains(name) ? builder.CreateZExt(unbound.at(name), word) : builder.getInt64(0);
+            } else {
+                result = compute(builder, module, step, std::move(arguments));
+            }
             auto &output = step.writes.front();
+            requireBinding(output.name);
             builder.CreateStore(result, slots.at(output.name));
             if (written.contains(output.name))
                 builder.CreateStore(builder.getInt8(scalar(output.type)), written.at(output.name));
         }
+        for (auto &output : step.writes)
+            if (pending.contains(output.name)) builder.CreateStore(builder.getFalse(), pending.at(output.name));
         builder.CreateBr(next);
     }
 }
@@ -435,6 +474,7 @@ static llvm::Function *buildModule(Module &module, const Kernel &kernel, Diagnos
         vector<llvm::Type *> types{status};
         types.insert(types.end(), function.inputs.size(), word);
         types.insert(types.end(), 2 * function.outputs.size(), pointer);
+        types.insert(types.end(), function.inputs.size(), builder.getInt1Ty());
         auto signature = llvm::FunctionType::get(status, types, false);
         auto body = llvm::Function::Create(signature, llvm::GlobalValue::InternalLinkage,
                                            "body." + function.name, module);
@@ -446,10 +486,18 @@ static llvm::Function *buildModule(Module &module, const Kernel &kernel, Diagnos
     auto symbol = kernel.name.substr(kernel.name.rfind('/') + 1);
     auto entry = llvm::Function::Create(signature, llvm::GlobalValue::ExternalLinkage, symbol, module);
     builder.SetInsertPoint(BasicBlock::Create(context, "entry", entry));
-    vector<Value *> arguments{builder.getInt32(1)};
+    vector<Value *> arguments{builder.getInt32(1)}, unbound;
     for (size_t i = 0; i < root.inputs.size(); ++i) {
         auto address = builder.CreateConstGEP1_64(word, entry->getArg(0), i);
-        auto input = builder.CreateLoad(word, address);
+        Value *input = builder.CreateLoad(word, address);
+        Value *missing = builder.getFalse();
+        if (root.optional.contains(root.inputs[i].name)) {
+            auto pointer = builder.CreateConstGEP1_64(builder.getInt8Ty(), entry->getArg(2), i);
+            auto tag = builder.CreateLoad(builder.getInt8Ty(), pointer);
+            missing = builder.CreateICmpEQ(tag, builder.getInt8(RWKERNEL_UNBOUND));
+            input = builder.CreateSelect(missing, builder.getInt64(0), input);
+        }
+        unbound.push_back(missing);
         if (root.inputs[i].type == "bool")
             reject(builder, builder.CreateICmpUGT(input, builder.getInt64(1)), builder.getInt32(-EINVAL));
         arguments.push_back(input);
@@ -458,6 +506,7 @@ static llvm::Function *buildModule(Module &module, const Kernel &kernel, Diagnos
         arguments.push_back(builder.CreateConstGEP1_64(word, entry->getArg(1), i));
     for (size_t i = 0; i < root.outputs.size(); ++i)
         arguments.push_back(builder.CreateConstGEP1_64(builder.getInt8Ty(), entry->getArg(2), root.inputs.size() + i));
+    arguments.insert(arguments.end(), unbound.begin(), unbound.end());
     builder.CreateRet(builder.CreateCall(module.getFunction("body." + root.name), arguments));
     if (llvm::verifyModule(module, &llvm::errs())) throw runtime_error("invalid LLVM module");
     return entry;

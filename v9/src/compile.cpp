@@ -25,7 +25,7 @@ static bool comparison(const string &name) {
 bool primitive(const string &name) {
     static const std::set<string> operations{"_copy",   "_neg", "_not", "_add",    "_sub",    "_mul",
                                              "_div",    "_mod", "_and", "_or",     "_bitand", "_bitor",
-                                             "_bitxor", "_shl", "_shr", "_branch", "_goto",   "_return"};
+                                             "_bitxor", "_shl", "_shr", "_branch", "_goto", "_return", "_isnullptr"};
     return operations.contains(name) || comparison(name);
 }
 
@@ -210,6 +210,11 @@ static void operation(const Library &library, Kernel &kernel, Instruction &step)
     }
     require(count && writes == 1,
             "unsupported rwkernel " + name + ". Whole-function fusion requires a scalar result here");
+    if (name == "_isnullptr") {
+        require(count == 1, "isnullptr requires one parameter");
+        typed(step.writes.front(), "bool");
+        return;
+    }
     if (kernel.exit && (name == "compactarray/_at" || name == "compactarray/_set"))
         return arrayAccess(library, kernel, step);
     auto base = "/lib/" + name;
@@ -268,7 +273,8 @@ static void validateFlow(const Kernel &kernel, const Function &function) {
         auto &uses = step.target == "_return" ? function.outputs : step.reads;
         for (size_t index = 0; index < uses.size(); ++index) {
             auto &name = uses[index].name;
-            if (name.empty() || defined.contains(name)) continue;
+            if (name.empty() || defined.contains(name) || name == "_" || step.target == "_isnullptr") continue;
+            if (step.target == "_return" && function.optional.contains(name)) continue;
             if (step.target == "_return" && name.starts_with("*[0,")) {
                 auto origin = "/lib/" + function.name + "/.param/" + name.substr(1);
                 Failure missing("required output is not written on every normal return path", "missing-write", origin);
@@ -284,7 +290,7 @@ static void validateFlow(const Kernel &kernel, const Function &function) {
             auto child = std::ranges::find(kernel.functions, step.target, &Function::name);
             for (size_t i = 0; i < step.writes.size(); ++i) {
                 const string &name = step.writes[i].name;
-                if (!child->inplace.contains(child->outputs[i].name)) continue;
+                if (name == "_" || !child->inplace.contains(child->outputs[i].name)) continue;
                 if (!defined.contains(name) || (name.starts_with("*[0,") && !function.inplace.contains(name)))
                     throw Failure("inplace requires an initialized writable key " + name, "unassigned",
                                   instructionKey(function.name, row, int(i + 1)));
@@ -298,6 +304,7 @@ static void validateFlow(const Kernel &kernel, const Function &function) {
 static void classifyRecursion(Function &function) {
     for (auto &[row, step] : function.rows) {
         if (!step.function || step.target != function.name) continue;
+        if (!function.optional.empty()) throw Unsupported("optional recursion requires a KVSpace frame");
         std::map<string, size_t> origin;
         for (size_t i = 0; i < step.writes.size(); ++i) origin[step.writes[i].name] = i;
         auto next = row + 1;
@@ -359,6 +366,14 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
                 requireCompute(library, step.target);
             for (size_t index = 0; index < step.reads.size(); ++index) {
                 auto &input = step.reads[index];
+                if (step.target == "_isnullptr") {
+                    auto slot = "*" + input.name;
+                    require(std::ranges::find(function.inputs, slot, &Operand::name) != function.inputs.end() ||
+                                std::ranges::find(function.outputs, slot, &Operand::name) != function.outputs.end(),
+                            "isnullptr requires a parameter slot");
+                    continue;
+                }
+                if (input.name == "_" && step.function) continue;
                 if (region && step.target == "compactarray/_at" && index == 0) {
                     require(types.contains(input.name) && types.at(input.name) == input.type,
                             "array type mismatch");
@@ -384,10 +399,15 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
                 require(step.reads.size() == child->inputs.size() &&
                             step.writes.size() == child->outputs.size(),
                         "wrong argument count for " + step.target);
+                auto bind = [&](Operand &argument, const Operand &parameter, int column) {
+                    if (argument.name == "_" && !child->optional.contains(parameter.name))
+                        throw Failure("only optional parameters allow _", "missing-binding", {}, column);
+                    typed(argument, parameter.type, column);
+                };
                 for (size_t i = 0; i < step.reads.size(); ++i)
-                    typed(step.reads[i], child->inputs[i].type, -int(i + 1));
+                    bind(step.reads[i], child->inputs[i], -int(i + 1));
                 for (size_t i = 0; i < step.writes.size(); ++i)
-                    typed(step.writes[i], child->outputs[i].type, int(i + 1));
+                    bind(step.writes[i], child->outputs[i], int(i + 1));
             }
             if (step.target == "compactarray/_set") continue;
             for (auto &write : step.writes) {
@@ -455,6 +475,8 @@ vector<Kernel> compile(const Library &library, const string &path, Diagnostics &
     require(!primitive(symbol) && (!library.find(owner) || library.text(owner, "def rwkernel").substr(5) == name),
             "/lib/" + name + " cannot publish " + owner + ": " + symbol + " already belongs to a rwkernel");
     auto root = library.function(name);
+    if (requestedHeader && !root.optional.empty())
+        throw Unsupported("optional parameters require whole-function compilation");
     if (requestedHeader) {
         vector<Finding> missed;
         auto regions = extractRegions(library, root, symbol, missed, requestedHeader);
@@ -481,6 +503,7 @@ vector<Kernel> compile(const Library &library, const string &path, Diagnostics &
     try {
         lower(library, kernel, kernel.functions.front(), active);
     } catch (Unsupported &failure) {
+        if (!root.optional.empty()) throw;
         vector<Finding> missed;
         auto &checked = kernel.functions.front();
         auto regions = extractRegions(library, checked.retained.empty() ? root : checked, symbol, missed, 0);

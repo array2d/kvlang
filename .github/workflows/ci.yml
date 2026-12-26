@@ -358,6 +358,14 @@ jobs:
               uint64_t value = 6;
               assert(interpretrwfunc(runtime, "advance_value", NULL, 0, &value, 1) == 0 && value == 7);
               assert(launchrwkernel(runtime, "_advance_value", NULL, 0, &value, 1) == 0 && value == 8);
+              uint8_t tags[] = {RWKERNEL_UNBOUND, RWKERNEL_UNBOUND};
+              assert(launchrwkerneltyped(runtime, "_optional_value", &value, 1, &value, 1, tags) == 0 && value == 8);
+              tags[1] = 0;
+              uint64_t input = 0;
+              assert(launchrwkerneltyped(runtime, "_optional_value", &input, 1, &value, 1, tags) == 0);
+              assert(tags[1] == RWKERNEL_INT64 && value == 11);
+              tags[0] = RWKERNEL_INT64;
+              assert(launchrwkerneltyped(runtime, "_optional_value", &input, 1, &value, 1, tags) == 0 && value == 0);
               uint64_t batch[] = {6, 0, UINT64_MAX};
               assert(launchrwkernelbatch(runtime, "_advance_value", NULL, 0, batch, 1, 3) == 0);
               assert(batch[0] == 7 && batch[1] == 1 && batch[2] == 0);
@@ -783,6 +791,12 @@ jobs:
           "$RUNNER_TEMP/launchrwkernel" "$source_store" relay
           bin/kvlanglayout /dev/stdin "$source_store" <<'SOURCE'
           def advance_value() -> (inplace *int64 #value) { *value + 1 -> *value }
+          def optional_value(optional *int64 #input) -> (optional *int64 #output) {
+              isnullptr(output) -> skip:bool
+              if (skip) { return }
+              isnullptr(input) -> absent:bool
+              if (absent) { 11 -> *output } else { *input -> *output }
+          }
           def replay() -> () {
               6 -> one:int64
               advance_value() -> one
@@ -801,6 +815,7 @@ jobs:
           }
           SOURCE
           bin/v9 compile "$source_store" /lib/advance_value
+          bin/v9 compile "$source_store" /lib/optional_value
           "$RUNNER_TEMP/launchrwkernel" "$source_store" partial
           for name in divide_pair reorder; do
             bin/v9 compile "$source_store" "/lib/$name"
@@ -1306,10 +1321,15 @@ jobs:
                   _println(absent, present)
               }""")
               assert execute("inspect") == "true false"
+              compile_code("probe")
+              assert execute("inspect") == "true false"
               layout("def bad() -> () { probe() -> out:bool }",success=False)
               layout("def bad() -> () { probe(0) -> _ }",success=False)
               layout("def unbound(optional *int64 #x) -> (*int64 #result) { *x -> *result }\ndef invalid() -> () { unbound(_) -> out:int64 }")
-              execute("invalid",success=False)
+              for target in ["", "unbound"]:
+                  if target: compile_code(target)
+                  failure = subprocess.run(["bin/kvlang","run",store,"/lib/invalid"], text=True, capture_output=True)
+                  assert failure.returncode and "[unbound-parameter]" in failure.stderr, failure
               def external(amount):
                   with tempfile.TemporaryDirectory() as folder:
                       entry=Path(folder)/"change.c"
@@ -1398,6 +1418,42 @@ jobs:
                   _println(a, c, d, e, f, g, h, i)
               }""")
               assert execute("middle") == "1 3 4 5 6 7 1 9"
+              compile_code("choose")
+              assert execute("middle") == "1 3 4 5 6 7 1 9"
+              layout("""def forward(optional *int64 #input) -> (optional *int64 #out) {
+                  isnullptr(out) -> skip:bool
+                  if (skip) { return }
+                  isnullptr(input) -> absent:bool
+                  if (absent) { choose(0, _, 0) -> (a:int64, *out, b:int64) }
+                  else { choose(0, *input, 0) -> (c:int64, *out, d:int64) }
+              }
+              def update(optional *int64 #amount) -> (optional inplace *int64 #out) {
+                  isnullptr(out) -> skip:bool
+                  if (skip) { return }
+                  isnullptr(amount) -> absent:bool
+                  if (absent) { return }
+                  *amount + *out -> *out
+              }
+              def optional_calls() -> () {
+                  forward(_) -> _
+                  forward(_) -> first:int64
+                  forward(0) -> second:int64
+                  update(_) -> first
+                  update(2) -> _
+                  update(3) -> second
+                  _println(first, second)
+              }""")
+              assert execute("optional_calls") == "1 3"
+              compile_code("forward")
+              compile_code("update")
+              assert execute("optional_calls") == "1 3"
+              layout("""def explicit_optional() -> () {
+                  _forward(_) -> _
+                  _forward(0) -> result:int64
+                  _update(3) -> result
+                  _println(result)
+              }""")
+              assert execute("explicit_optional") == "3"
               layout("def bad() -> () { choose(1, 3) -> (a:int64, _, c:int64) }",success=False)
               layout("def bad() -> () { choose(1, _, 3) -> (a:int64, c:int64) }",success=False)
               layout("def bad() -> () { choose(_, _, 3) -> (a:int64, _, c:int64) }",success=False)
@@ -1427,6 +1483,9 @@ jobs:
                   layout("def miss() -> () { 7 -> previous:int64\n"+target+"(0) -> previous\n}")
                   failed = subprocess.run(["bin/kvlang","run",store,"/lib/miss"], capture_output=True, text=True)
                   assert failed.returncode and f"/lib/{owner}/.param/[0,1]" in failed.stderr and "[missing-write]" in failed.stderr, failed
+              compile_code("maybe")
+              failed = subprocess.run(["bin/kvlang","run",store,"/lib/miss"], capture_output=True, text=True)
+              assert failed.returncode and "/lib/miss/.text/" in failed.stderr and "[missing-write]" in failed.stderr, failed
           PROOF
           make benchmark BENCHMARK_OPTIONS="--repeat 1 --no-write"
           make benchmark BENCHMARK_OPTIONS="--repeat 1 --no-write --no-publish"

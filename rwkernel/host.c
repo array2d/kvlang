@@ -374,10 +374,12 @@ int main(int count, char **arguments) {
         fprintf(stderr, "vid=%" PRIu64 "\n", identifier);
         status = run(&runtime, identifier, arguments, threshold, statistics);
     }
-    char missing[4096];
-    if (status == -ENODATA && !missingvthreadwrite(&runtime, identifier, missing))
-        fprintf(stderr, "%s: error: required output was not written before return [missing-write]\n", missing);
-    else if (status)
+    char location[4096];
+    if ((status == -ENODATA || status == -ENOLINK) && !vthreaderrorlocation(&runtime, identifier, location)) {
+        const char *reason = status == -ENODATA ? "required output was not written before return [missing-write]"
+                                                : "cannot dereference an unbound parameter [unbound-parameter]";
+        fprintf(stderr, "%s: error: %s\n", location, reason);
+    } else if (status)
         fprintf(stderr, "kvlang %s %s: %s\n", arguments[1], entry, strerror(-status));
     unloadrwkernels(&runtime);
     kvspaceClose(runtime.kvspace);
