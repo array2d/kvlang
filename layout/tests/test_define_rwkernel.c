@@ -1,4 +1,5 @@
 #include <dlfcn.h>
+#include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -213,6 +214,24 @@ int main(int argc, char **argv) {
     }
 
     memset(err, 0, sizeof err);
+    CHECK(define_rwkernel(dsn, "t/_va", reads_v2, 1, NULL, 0, NULL, NULL, 0, err, sizeof err) == 0,
+          "缩短声明失败 %s", err);
+    {
+        void *kv = kv_connect(dsn);
+        CHECK(kv, "重新连接失败");
+        if (kv) {
+            int line = 0;
+            expect_slot(kv, "/lib/t/_va/.param/[0,-1]", "[]char/utf8", 0, &line);
+            const char *removed[] = {"/lib/t/_va/.param/[0,-2]", "/lib/t/_va/.param/[0,1]"};
+            for (unsigned index = 0; index < sizeof removed / sizeof *removed; ++index) {
+                uint64_t offset;
+                CHECK(kv_resolve(kv, removed[index], strlen(removed[index]), NULL, KVSPACE_TEXT_STRICT, &offset) == -ENOENT,
+                      "旧参数未清除 %s", removed[index]);
+            }
+            kv_close(kv);
+        }
+    }
+
     CHECK(define_rwkernel(dsn, "t/_vb", NULL, 0, NULL, 0, NULL, NULL, 1, err, sizeof err) == -1,
           "无读参却声明变参应返回 -1（err=%s）", err);
 
