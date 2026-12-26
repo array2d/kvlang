@@ -37,7 +37,11 @@ class Flow {
         };
         for (size_t index = 0; index < step.reads.size(); ++index) {
             const auto &value = step.reads[index];
-            if (index == 0 && utf32Access(step.target)) {
+            if (step.target == "_isnullptr") {
+                if (index || !value.name.starts_with("[0,")) return false;
+            } else if (function.optional.contains(value.name) && !scalar(value.type)) {
+                return false;
+            } else if (index == 0 && utf32Access(step.target)) {
                 if (value.name.empty() || (!local(value) && !value.name.starts_with("*[0,-"))) return false;
             } else if ((step.function || (step.implementation == integerMemberLookup && !index)) &&
                 rwkernel_map_binding(loopInput(value.type))) {
@@ -56,6 +60,7 @@ class Flow {
             if (step.writes.size() != 1 || step.reads.size() < 2) return false;
             const auto &array = step.writes.front();
             return loopInput(array.type) == RWKERNEL_READ_ARRAY && !array.name.empty() &&
+                   !function.optional.contains(array.name) &&
                    (local(array) || std::ranges::any_of(function.outputs, [&](const Operand &parameter) {
                         return array.name == parameter.name && array.type == parameter.type;
                     }));
@@ -89,7 +94,7 @@ class Flow {
     }
 
     bool initialized(Block *entry, const string &name) const {
-        if (name.starts_with("*[0,-") || function.inplace.contains(name)) return true;
+        if (name.starts_with("*[0,-") || name.starts_with("[0,") || function.inplace.contains(name)) return true;
         for (auto &[row, step] : function.rows)
             if (std::ranges::find(step.writes, name, &Operand::name) != step.writes.end() &&
                 dominance.properlyDominates(blocks.at(row), entry))
@@ -154,6 +159,7 @@ class Flow {
             for (auto block : body) region.rows.emplace(numbers.at(block), instruction(block));
             std::map<string, Coordinate> uses, definitions;
             for (auto &[row, step] : region.rows) {
+                if (step.target == "_isnullptr") step.reads.front().type = "bool";
                 if (step.implementation == integerMemberStore || step.target == "compactarray/_set") {
                     const auto &container = step.writes.front();
                     string allocator = step.target == "compactarray/_set" ? "compactarray/_fill" : "map/_new";
@@ -187,7 +193,7 @@ class Flow {
             };
             for (auto &[name, position] : uses) {
                 if (region.inplace.contains(name) || (name.starts_with('*') && definitions.contains(name)) ||
-                    !needed(entry, name)) continue;
+                    (name.starts_with("[0,") && uses.contains("*" + name)) || !needed(entry, name)) continue;
                 if (!initialized(entry, name)) {
                     missed.push_back({instructionKey(function.name, position.first),
                                       "no dominating initialization for " + name});
@@ -195,8 +201,10 @@ class Flow {
                 }
                 if (definitions.contains(name) && (region.writesElements || needed(exit, name)))
                     region.inplace.insert(name);
-                else
+                else {
                     region.inputs.push_back(bind(position));
+                    if (function.optional.contains(name)) region.optional.insert(name);
+                }
             }
             for (auto &[name, position] : definitions) {
                 if (!name.starts_with('*') && !region.inplace.contains(name) && !needed(exit, name)) {

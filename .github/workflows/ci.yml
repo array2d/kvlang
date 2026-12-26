@@ -1737,6 +1737,36 @@ jobs:
               assert execute("inspect") == "true false"
               compile_code("probe")
               assert execute("inspect") == "true false"
+              optional_loop = """def scan(optional *int64 #delta) -> (optional *int64 #answer) {
+                  0 -> i:int64
+                  0 -> total:int64
+                  while (i < 8) {
+                      isnullptr(answer) -> absent:bool
+                      isnullptr(delta) -> skip:bool
+                      if (absent) { total + 5 -> total }
+                      if (skip) { total + 2 -> total } else { total + *delta -> total }
+                      i + 1 -> i
+                  }
+                  _println(total)
+                  isnullptr(answer) -> ignore:bool
+                  if (!ignore) { total -> *answer }
+              }
+              def exercise() -> () {
+                  scan(_) -> _
+                  scan(0) -> a:int64
+                  scan(3) -> b:int64
+                  _println(a,b)
+              }"""
+              for omit in [False, True]:
+                  layout(optional_loop.replace("if (!ignore) { total -> *answer }","") if omit else optional_loop)
+                  for compiled in [False, True]:
+                      if compiled: assert "_scan.region." in compile_code("scan")
+                      result = subprocess.run(["bin/kvlang","run",store,"/lib/exercise","--statistics"], text=True, capture_output=True)
+                      assert ("backedges=" in result.stderr) != compiled, result
+                      if omit:
+                          assert result.returncode and "[missing-write]" in result.stderr and result.stdout == "56\n0\n", result
+                      else:
+                          assert not result.returncode and result.stdout == "56\n0\n24\n0 24\n", result
               layout("def bad() -> () { probe() -> out:bool }",success=False)
               layout("def bad() -> () { probe(0) -> _ }",success=False)
               layout("def unbound(optional *int64 #x) -> (*int64 #result) { *x -> *result }\ndef invalid() -> () { unbound(_) -> out:int64 }")

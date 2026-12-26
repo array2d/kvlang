@@ -477,12 +477,12 @@ static void lowerFunction(Module &module, const Function &function, bool region,
     builder.CreateStore(builder.getInt8(0), localWrite);
     auto omitted = builder.CreateAlloca(builder.getInt8Ty());
     builder.CreateStore(builder.getInt8(RWKERNEL_UNBOUND), omitted);
+    for (size_t i = 0; i < function.inputs.size(); ++i) {
+        const auto &name = function.inputs[i].name;
+        if (function.optional.contains(name))
+            unbound[name] = body->getArg(1 + function.inputs.size() + 2 * function.outputs.size() + i);
+    }
     if (!region && !function.frameWords) {
-        for (size_t i = 0; i < function.inputs.size(); ++i) {
-            const auto &name = function.inputs[i].name;
-            if (function.optional.contains(name))
-                unbound[name] = body->getArg(1 + function.inputs.size() + 2 * function.outputs.size() + i);
-        }
         for (size_t i = 0; i < function.outputs.size(); ++i) {
             auto &output = function.outputs[i];
             auto argument = 1 + function.inputs.size() + i;
@@ -541,7 +541,7 @@ static void lowerFunction(Module &module, const Function &function, bool region,
     }
     builder.CreateBr(blocks.at(function.entry));
     auto requireBinding = [&](const string &name) {
-        if (unbound.contains(name)) reject(builder, unbound.at(name), builder.getInt32(-ENOLINK));
+        if (!region && unbound.contains(name)) reject(builder, unbound.at(name), builder.getInt32(-ENOLINK));
     };
     auto load = [&](const Operand &value) -> Value * {
         if (value.name == "_") return builder.getInt64(0);
@@ -602,7 +602,11 @@ static void lowerFunction(Module &module, const Function &function, bool region,
         vector<Value *> arguments;
         bool checkBinding = step.target == "_isnullptr";
         if (!checkBinding)
-            for (auto &value : step.reads) arguments.push_back(load(value));
+            for (auto &value : step.reads) {
+                if (region && unbound.contains(value.name))
+                    failAtRow(unbound.at(value.name), builder.getInt32(-ENOLINK), row);
+                arguments.push_back(load(value));
+            }
         if (function.continuations.contains(row)) {
             calls.push(row, arguments);
             continue;
@@ -681,7 +685,9 @@ static void lowerFunction(Module &module, const Function &function, bool region,
             reject(builder, builder.CreateICmpNE(status, builder.getInt32(0)), status);
         } else {
             Value *result;
-            if (checkBinding) {
+            if (checkBinding && region && slots.contains(step.reads.front().name)) {
+                result = load(step.reads.front());
+            } else if (checkBinding) {
                 auto name = "*" + step.reads.front().name;
                 result = unbound.contains(name) ? builder.CreateZExt(unbound.at(name), word) : builder.getInt64(0);
             } else {

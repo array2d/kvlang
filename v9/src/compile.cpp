@@ -525,7 +525,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
             for (size_t index = 0; index < step.reads.size(); ++index) {
                 auto &input = step.reads[index];
                 if (step.target == "_isnullptr") {
-                    auto slot = "*" + input.name;
+                    auto slot = region && types.contains(input.name) ? input.name : "*" + input.name;
                     require(std::ranges::find(function.inputs, slot, &Operand::name) != function.inputs.end() ||
                                 std::ranges::find(function.outputs, slot, &Operand::name) != function.outputs.end(),
                             "isnullptr requires a parameter slot");
@@ -623,7 +623,8 @@ void lowerRegion(const Library &library, Kernel &region) {
     lower(library, region, region.functions.front(), active);
     if (!region.functions.front().writesElements) return;
     for (auto &function : region.functions) {
-        require(function.conditionalLocals.empty() && function.optional.empty() && function.tail.empty(),
+        require(function.conditionalLocals.empty() && (function.writesElements || function.optional.empty()) &&
+                    function.tail.empty(),
                 "element update cannot replay a call with conditional bindings or recursion");
         if (function.writesElements) continue;
         for (auto &[row, step] : function.rows) {
@@ -660,8 +661,6 @@ vector<Kernel> compile(const Library &library, const string &path, Diagnostics &
     require(!primitive(symbol) && (!library.find(owner) || library.text(owner, "def rwkernel").substr(5) == name),
             "/lib/" + name + " cannot publish " + owner + ": " + symbol + " already belongs to a rwkernel");
     auto root = library.function(name);
-    if (requestedHeader && !root.optional.empty())
-        throw Unsupported("optional parameters require whole-function compilation");
     if (requestedHeader) {
         vector<Finding> missed;
         auto regions = extractRegions(library, foldMemberReads(root), symbol, missed, requestedHeader);
@@ -688,7 +687,6 @@ vector<Kernel> compile(const Library &library, const string &path, Diagnostics &
     try {
         lower(library, kernel, kernel.functions.front(), active);
     } catch (Unsupported &failure) {
-        if (!root.optional.empty()) throw;
         vector<Finding> missed;
         auto &checked = kernel.functions.front();
         auto regions = extractRegions(library, checked.retained.empty() ? foldMemberReads(root) : checked, symbol, missed, 0);

@@ -899,11 +899,22 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
         }
         Slot operand;
         REQUIRE_SUCCESS(lookup_key(frame->space, &frame->stack, path.data, path.length, KVSPACE_KEY_BINARY, &operand));
+        if (types[i] == RWKERNEL_ISNULLPTR) {
+            if (i >= reads || *operand.type.data != '*' || !slot_is(declared, "bool")) return -EBADMSG;
+            types[i] = RWKERNEL_BOOL;
+            values[i] = !operand.body.length;
+            continue;
+        }
         const kvspace_anchor_t *anchor = &frame->stack;
         if (*operand.type.data == '*') {
             path = operand.body;
             anchor = NULL;
-            if (!path.length) return -ENOENT;
+            if (!path.length) {
+                if (i >= reads || !(types[i] & RWKERNEL_OPTIONAL_SCALAR) || !scalar_type(declared)) return -ENOLINK;
+                types[i] = RWKERNEL_UNBOUND;
+                values[i] = 0;
+                continue;
+            }
             REQUIRE_SUCCESS(lookup_key(frame->space, NULL, path.data, path.length, KVSPACE_KEY_BINARY, &operand));
         }
         if (!same_type(operand.type, declared))

@@ -312,7 +312,11 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
             if (entry.inplace.contains(operand.name)) type |= RWKERNEL_INPLACE_SCALAR;
             signature.push_back(type);
         };
-        for (const auto &input : entry.inputs) slot(input, loopInput(input.type));
+        for (const auto &input : entry.inputs) {
+            auto type = loopInput(input.type);
+            if (input.name.starts_with("[0,")) type = RWKERNEL_ISNULLPTR;
+            slot(input, type);
+        }
         for (size_t index = 0; index < entry.outputCount(); ++index) {
             auto &output = entry.outputs[index];
             auto type = loopInput(output.type);

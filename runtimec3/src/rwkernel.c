@@ -558,6 +558,7 @@ static int launch(KVLangRuntime *runtime, const char *name,
                     return release(runtime, -EINVAL);
                 continue;
             }
+            if (allowed == RWKERNEL_ISNULLPTR) allowed = RWKERNEL_BOOL;
             if (report && (allowed & RWKERNEL_OPTIONAL_SCALAR)) {
                 if (types[index] == RWKERNEL_UNBOUND) continue;
                 allowed &= ~RWKERNEL_OPTIONAL_SCALAR;
