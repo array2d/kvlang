@@ -1477,11 +1477,11 @@ jobs:
               _println(left, right, before, after, message, length)
           }
           def put_member(*int64 #index) -> (*'int64'int64 #table) {
-              25 -> (*table)/{index}
+              25 -> (*table)/{*index}
           }
           def lookup_member(*'int64'int64 #table, *int64 #index) -> (*int64 #static_value, *int64 #dynamic_value) {
               (*table)/65 -> *static_value
-              (*table)/{index} -> *dynamic_value
+              (*table)/{*index} -> *dynamic_value
           }
           def map_keys() -> () {
               numbers:'int64'int64 = {}

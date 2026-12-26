@@ -166,8 +166,8 @@ fn global_data_access_requires_parameters() {
         "p:*int64 = \"/@int64:65\"",
         "p:*map = \"/\"",
         "p:*map = /",
-        "1 -> /data/x/{key}",
-        "\"/data/x\"/{key} -> n:int64",
+        "1 -> /data/x/{*key}",
+        "\"/data/x\"/{*key} -> n:int64",
         "kvspace/_listlen(\"/data/x\") -> n:int64",
         "path:[]char/utf8 = \"/data/x\"\nkvspace/_del(path)",
         "kvspace/_listlen(\"/data/\" + \"x\") -> n:int64",
@@ -187,12 +187,12 @@ fn global_data_access_requires_parameters() {
 
 #[test]
 fn dynamic_members_permissions_follow_the_root() {
-    vet("def put(*int64 #key) -> (*'[int64]'int64 #table) {\n1 -> (*table)/{key}\n}\n").unwrap();
-    vet("def put(*int64 #key) -> (inplace *'[int64]'int64 #table) {\n(*table)/{key} + 1 -> (*table)/{key}\n}\n")
+    vet("def put(*int64 #key) -> (*'[int64]'int64 #table) {\n1 -> (*table)/{*key}\n}\n").unwrap();
+    vet("def put(*int64 #key) -> (inplace *'[int64]'int64 #table) {\n(*table)/{*key} + 1 -> (*table)/{*key}\n}\n")
         .unwrap();
     for source in [
-        "def bad(*int64 #key, *'[int64]'int64 #table) -> () {\n1 -> (*table)/{key}\n}\n",
-        "def bad(*int64 #key) -> (*'[int64]'int64 #table) {\n(*table)/{key} + 1 -> (*table)/{key}\n}\n",
+        "def bad(*int64 #key, *'[int64]'int64 #table) -> () {\n1 -> (*table)/{*key}\n}\n",
+        "def bad(*int64 #key) -> (*'[int64]'int64 #table) {\n(*table)/{*key} + 1 -> (*table)/{*key}\n}\n",
         "def bad(*[]char/utf8 #path) -> () {\nkvspace/_del(*path)\n}\n",
         "def bad(*int64 #value) -> () {\np:*int64 = &*value\nq:*int64 = p\n1 -> *q\n}\n",
     ] {
@@ -430,6 +430,16 @@ fn dynamic_write_forms_share_the_same_key_resolution() {
         .count();
     assert_eq!(calls, 3);
     assert!(vet(&source.replace("m/{k}", "m\u{b7}*k")).is_err());
+}
+
+#[test]
+fn nickname_requires_explicit_access_to_the_bound_key() {
+    for use_site in ["n -> *out", "n + 1 -> *out", "_copy(n) -> *out", "(*map)/{n} -> *out"] {
+        let source = format!("def f(*int64 #n, *'int64'int64 #map) -> (*int64 #out) {{\n{use_site}\n}}\n");
+        let error = vet(&source).unwrap_err();
+        assert!(error.contains("必须写 *n"), "{error}");
+    }
+    vet("def f(optional *int64 #n) -> (*bool #empty) { isnullptr(n) -> *empty }").unwrap();
 }
 
 #[test]

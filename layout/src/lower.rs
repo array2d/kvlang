@@ -4206,7 +4206,7 @@ impl<'a> ParameterPaths<'a> {
 
     fn parent_scope(&self, parent: &str, name: Option<&str>, scope: PathScope) -> Result<PathScope, String> {
         if let Some(name) = name {
-            let coordinate = self.declared.get(name).is_some_and(|kind| builtin::is_int_kind(kind));
+            let coordinate = builtin::is_int_kind(&slot_type(name, &self.declared));
             if !coordinate && !matches!(self.aliases.get(name), Some(Origin::Entry(source)) if source == parent) {
                 return Err(format!("动态路径 {parent} + {name} 的成员必须是整数坐标或由同一目录的 listat 取得"));
             }
@@ -4230,6 +4230,9 @@ impl<'a> ParameterPaths<'a> {
                 return Err(format!("全局路径 {root} 必须由调用者通过参数传入"));
             }
             if let Some(&(permission, index)) = self.parameters.get(root) {
+                if text == root {
+                    return Err(format!("读取形参 {root} 的原键必须写 *{root}"));
+                }
                 match (permission, access) {
                     (Access::Read, Access::Write | Access::Inplace) => {
                         return Err(format!("读参 {root} 不能写入，请声明写参"))

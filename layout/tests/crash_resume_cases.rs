@@ -89,7 +89,7 @@ fn address_of_by_value_param() {
 
 #[test]
 fn escape_through_callee() {
-    let src = "def leak(*int64 #x) -> (**int64 #out) {\n\tx -> *out\n}\ndef f() -> () {\n\tv:int64 = 1\n\tp:*int64 = None\n\tleak(v) -> p\n\ts:int64 = 0\n\tv -> t:int64\n\t5 -> *p\n\ts = s + t\n}\n";
+    let src = "def leak(**int64 #x) -> (**int64 #out) {\n\t*x -> *out\n}\ndef f() -> () {\n\tv:int64 = 1\n\toriginal:*int64 = &v\n\tp:*int64 = None\n\tleak(original) -> p\n\ts:int64 = 0\n\tv -> t:int64\n\t5 -> *p\n\ts = s + t\n}\n";
     assert!(kvlanglayout::vet(src).unwrap_err().contains("动态路径"));
 }
 

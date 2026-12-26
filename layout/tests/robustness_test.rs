@@ -413,7 +413,7 @@ fn truncated_corpus_never_panics() {
 
 #[test]
 fn format_round_trips_member_reads_and_empty_kindexp() {
-    let src = "def f(*int64 #a, *int64 #n, *[]char/utf8 #base/*) -> (*int64 #r) {\n\tm:'[]char/utf8'int64 = {}\n\tk:[]char/utf8 = \"x\"\n\tm/x = 1\n\tm/x -> v1:int64\n\tm/{k} -> v2:int64\n\t(*base)/{n} -> v3:int64\n\t(*base)/0 -> v4:int64\n\tm/\"a b\" -> v5:int64\n\tm/\"if\" -> v6:int64\n\tv1 + m/x -> *r\n}\n";
+    let src = "def f(*int64 #a, *int64 #n, *[]char/utf8 #base/*) -> (*int64 #r) {\n\tm:'[]char/utf8'int64 = {}\n\tk:[]char/utf8 = \"x\"\n\tm/x = 1\n\tm/x -> v1:int64\n\tm/{k} -> v2:int64\n\t(*base)/{*n} -> v3:int64\n\t(*base)/0 -> v4:int64\n\tm/\"a b\" -> v5:int64\n\tm/\"if\" -> v6:int64\n\tv1 + m/x -> *r\n}\n";
     let once = kvlanglayout::format(src).unwrap();
     assert!(
         !once.contains("=("),

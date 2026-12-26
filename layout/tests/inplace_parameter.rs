@@ -465,7 +465,7 @@ fn inplace_reads_ignore_literals_member_keys_and_shadowing() {
 
 #[test]
 fn inplace_dynamic_member_write_counts() {
-    let src = "def put(*int64 #k, *int64 #v) -> (inplace *'[int64]'int64 #m) {\n\t(*m)/{k} + *v -> (*m)/{k}\n}\n";
+    let src = "def put(*int64 #k, *int64 #v) -> (inplace *'[int64]'int64 #m) {\n\t(*m)/{*k} + *v -> (*m)/{*k}\n}\n";
     assert!(
         passes(src),
         "dynamic member RMW must pass: {}",
@@ -488,7 +488,7 @@ fn vet_with_store_sees_same_unit_rwkernel_decls() {
 
 #[test]
 fn inplace_dynamic_member_write_survives_format() {
-    let src = "def put(*int64 #k, *int64 #v) -> (inplace *'[int64]'int64 #m) {\n\t(*m)/{k} + *v -> (*m)/{k}\n}\n";
+    let src = "def put(*int64 #k, *int64 #v) -> (inplace *'[int64]'int64 #m) {\n\t(*m)/{*k} + *v -> (*m)/{*k}\n}\n";
     let formatted = format(src).unwrap();
     assert!(
         passes(&formatted),
