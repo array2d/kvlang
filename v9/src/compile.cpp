@@ -295,6 +295,14 @@ static void operation(const Library &library, Kernel &kernel, Instruction &step)
                 throw Failure("expected " + declared + ", got " + actual, "type-mismatch", {}, -int(i + 1));
         }
     }
+    if (numericConversion(name) && library.implementationTarget(name) == "slot") {
+        require(count == 1 && (step.reads[0].type == "int64" || step.reads[0].type == "float64") &&
+                    library.parameter(base + "/.param/[0,1]") == name.substr(1),
+                "expected an explicit int64 or float64 conversion");
+        library.bindBuiltin(kernel, name);
+        typed(step.writes[0], name.substr(1));
+        return;
+    }
     bool equality = name == "_eq" || name == "_neq";
     if (!primitive(name) || (equality && count == 2 && step.reads[0].type != step.reads[1].type)) {
         typed(step.writes[0], implementation(library, kernel, step));
@@ -515,7 +523,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
                 continue;
             }
             bool member = step.target == "kvlang/_resolvekey";
-            if (!step.function && !member && !primitive(step.target) &&
+            if (!step.function && !member && !primitive(step.target) && !numericConversion(step.target) &&
                 !(region && (step.target == "compactarray/_at" || step.target == "compactarray/_set")))
                 requireCompute(library, step.target);
             for (size_t index = 0; index < step.reads.size(); ++index) {
@@ -630,6 +638,8 @@ void lowerRegion(const Library &library, Kernel &region) {
                     "element update cannot replay a nested character access");
             if ((step.target == "_div" || step.target == "_mod") && step.reads[0].type == "int64")
                 require(step.reads[1].name.empty() && step.reads[1].bits, "nested call requires a nonzero constant divisor");
+            require(step.target != "_int64" || step.reads.front().type == "int64",
+                    "element update cannot replay a nested checked conversion");
             require(step.target != "kvlang/_resolvekey", "element update cannot replay a nested member access");
             require(step.implementation.empty() || step.writes.front().type != "bool",
                     "element update cannot replay a nested C boolean check");

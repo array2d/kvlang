@@ -30,6 +30,10 @@ struct Operand {
     bool operator==(const Operand &) const = default;
 };
 
+inline bool numericConversion(const string &name) {
+    return name == "_int64" || name == "_float64";
+}
+
 inline bool utf32Access(const string &name) {
     return name == "string/_char" || name == "string/_ord" || name == "string/_len";
 }

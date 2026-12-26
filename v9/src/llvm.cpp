@@ -816,6 +816,20 @@ static void lowerFunction(Module &module, const Function &function, bool region,
             Value *result;
             if (checkBinding && region && slots.contains(step.reads.front().name)) {
                 result = load(step.reads.front());
+            } else if (numericConversion(step.target) && step.implementation.empty()) {
+                result = arguments.front();
+                if (step.reads.front().type != step.writes.front().type) {
+                    auto floating = builder.getDoubleTy();
+                    if (step.target == "_float64") {
+                        result = builder.CreateBitCast(builder.CreateSIToFP(result, floating), word);
+                    } else {
+                        auto number = builder.CreateBitCast(result, floating);
+                        auto lower = builder.CreateFCmpOGE(number, llvm::ConstantFP::get(floating, -0x1p63));
+                        auto upper = builder.CreateFCmpOLT(number, llvm::ConstantFP::get(floating, 0x1p63));
+                        failAtRow(builder.CreateNot(builder.CreateAnd(lower, upper)), builder.getInt32(-ERANGE), row);
+                        result = builder.CreateFPToSI(number, word);
+                    }
+                }
             } else if (checkBinding) {
                 auto name = "*" + step.reads.front().name;
                 result = unbound.contains(name) ? builder.CreateZExt(missingBinding(name), word) : builder.getInt64(0);

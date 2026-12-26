@@ -1361,7 +1361,7 @@ jobs:
             sed "s/__SCALE__/$scale/g" "$cases"/matmul/matmul.kv | bin/kvlanglayout /dev/stdin "$loops"
             expected=$(bin/kvlang run "$loops" /lib/test | grep -F 'matmul: check =')
             "$RUNNER_TEMP/launchrwkernel" "$loops" interpreted
-            bin/v9 compile "$loops" /lib/test | grep -E '^/rwkernel/llvm/_test\.region\.[0-9]+$'
+            test "$(bin/v9 compile "$loops" /lib/test | grep -Ec '^/rwkernel/llvm/_test\.region\.[0-9]+$')" = 2
             pending=$("$RUNNER_TEMP/launchrwkernel" "$loops" host)
             bin/kvlang resume "$loops" "$pending" | grep -Fx "$expected"
           done
@@ -2082,6 +2082,15 @@ jobs:
                       *a > *b -> *greater
                       *a >= *b -> *atleast
                   }
+                  def checked_cast(*float64 #number) -> (*float64 #result) {
+                      _int64(*number) -> integer:int64
+                      _float64(integer) -> *result
+                  }
+                  def out_of_range() -> () {checked_cast(1e40) -> result:float64}
+                  def finite() -> () {
+                      checked_cast(-3.9) -> result:float64
+                      _println(result)
+                  }
                   def test() -> () {
                       arithmetic(3.5,2.0) -> a:float64,b:float64,c:float64
                       _println(a,b,c)
@@ -2102,6 +2111,11 @@ jobs:
                       for target in stage:
                           command("bin/v9","compile",numbers,"/lib/"+target)
                       assert command("bin/kvlang","run",numbers,"/lib/test") == expected
+                  for compiled in (False, True):
+                      if compiled: command("bin/v9","compile",numbers,"/lib/checked_cast")
+                      assert float(command("bin/kvlang","run",numbers,"/lib/finite")) == -3
+                      failed = subprocess.run(["bin/kvlang","run",numbers,"/lib/out_of_range"],text=True,capture_output=True)
+                      assert failed.returncode and "/lib/checked_cast/.text/[1,0]" in failed.stderr, failed
               def external(amount):
                   with tempfile.TemporaryDirectory() as folder:
                       entry=Path(folder)/"change.c"

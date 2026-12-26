@@ -25,7 +25,8 @@ class Flow {
 
     bool loopInstruction(const Instruction &step) const {
         if (step.target == function.name || step.target == "_return") return false;
-        if (!primitive(step.target) && !step.function && !utf32Access(step.target) && step.target != "compactarray/_at" &&
+        if (!primitive(step.target) && !step.function && !utf32Access(step.target) && !numericConversion(step.target) &&
+            step.target != "compactarray/_at" &&
             step.target != "compactarray/_set" && step.implementation != integerMemberLookup &&
             step.implementation != integerMemberStore &&
             library.implementationTarget(step.target) != "compute")
