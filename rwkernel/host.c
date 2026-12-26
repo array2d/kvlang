@@ -374,7 +374,10 @@ int main(int count, char **arguments) {
         fprintf(stderr, "vid=%" PRIu64 "\n", identifier);
         status = run(&runtime, identifier, arguments, threshold, statistics);
     }
-    if (status)
+    char missing[4096];
+    if (status == -ENODATA && !missingvthreadwrite(&runtime, identifier, missing))
+        fprintf(stderr, "%s: error: required output was not written before return [missing-write]\n", missing);
+    else if (status)
         fprintf(stderr, "kvlang %s %s: %s\n", arguments[1], entry, strerror(-status));
     unloadrwkernels(&runtime);
     kvspaceClose(runtime.kvspace);

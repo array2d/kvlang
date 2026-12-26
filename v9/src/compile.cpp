@@ -269,8 +269,14 @@ static void validateFlow(const Kernel &kernel, const Function &function) {
         for (size_t index = 0; index < uses.size(); ++index) {
             auto &name = uses[index].name;
             if (name.empty() || defined.contains(name)) continue;
+            if (step.target == "_return" && name.starts_with("*[0,")) {
+                auto origin = "/lib/" + function.name + "/.param/" + name.substr(1);
+                Failure missing("required output is not written on every normal return path", "missing-write", origin);
+                missing.notes.push_back({instructionKey(function.name, row), "return reached without writing " + name});
+                throw missing;
+            }
             auto key = instructionKey(function.name, row, step.target == "_return" ? 0 : -int(index + 1));
-            if (step.target != "_return" && (name.contains('/') || name.starts_with('*')))
+            if (name.contains('/') || name.starts_with('*'))
                 throw Unsupported("path " + name + " needs runtime lookup", key);
             throw Failure("read before assignment " + name + ". Assign it on every path", "unassigned", key);
         }

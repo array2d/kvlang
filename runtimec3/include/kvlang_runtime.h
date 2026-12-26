@@ -55,6 +55,7 @@ int completehostcall(KVLangRuntime *runtime, uint64_t identifier, int status);
 int runvthread(KVLangRuntime *runtime, uint64_t identifier);
 int runvthreaduntilbackedge(KVLangRuntime *runtime, uint64_t identifier, KVLangBackedge *backedge);
 int stepvthread(KVLangRuntime *runtime, uint64_t identifier);
+int missingvthreadwrite(KVLangRuntime *runtime, uint64_t identifier, char key[4096]);
 int readvthreadresults(KVLangRuntime *runtime, uint64_t identifier, uint64_t *writes, uint16_t write_count);
 int destroyvthread(KVLangRuntime *runtime, uint64_t identifier);
 int interpretrwfunc(KVLangRuntime *runtime, const char *function,

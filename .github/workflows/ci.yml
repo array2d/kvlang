@@ -862,7 +862,8 @@ jobs:
           }
           SOURCE
           if reason=$(bin/v9 compile "$loops" /lib/sequence/conditional 2>&1); then exit 1; fi
-          grep -F 'read before assignment' <<< "$reason"
+          grep -F '/lib/sequence/conditional/.param/[0,1]' <<< "$reason"
+          grep -F '[missing-write]' <<< "$reason"
           if reason=$(bin/v9 compile "$loops" /lib/sequence/zero -Werror 2>&1); then exit 1; fi
           grep -F '[-Wdivision-by-zero]' <<< "$reason"
           if reason=$(bin/v9 compile "$loops" /lib/sequence/twice -Werror=partial-fusion 2>&1); then exit 1; fi
@@ -1403,6 +1404,29 @@ jobs:
               layout("def bad() -> () { choose(1, _, 3) -> (a:int64, _, _) }",success=False)
               layout("""def maths/identity(*int64 #x) -> (*int64 #y) { *x -> *y }""")
               compile_code("maths/identity")
+              layout("""def conditional(*int64 #limit) -> (*int64 #output) {
+                  0 -> index:int64
+                  while (index < *limit) {
+                      7 -> *output
+                      index + 1 -> index
+                  }
+              }
+              def delegate(*int64 #limit) -> (*int64 #output) { conditional(*limit) -> *output }
+              def maybe(*int64 #limit) -> (optional *int64 #output) {
+                  if (*limit > 0) { 9 -> *output }
+              }
+              def returned() -> () {
+                  7 -> previous:int64
+                  delegate(1) -> previous
+                  maybe(0) -> _
+                  _println(previous)
+              }
+              """)
+              assert execute("returned") == "7"
+              for target, owner in [("conditional","conditional"), ("delegate","conditional"), ("maybe","maybe")]:
+                  layout("def miss() -> () { 7 -> previous:int64\n"+target+"(0) -> previous\n}")
+                  failed = subprocess.run(["bin/kvlang","run",store,"/lib/miss"], capture_output=True, text=True)
+                  assert failed.returncode and f"/lib/{owner}/.param/[0,1]" in failed.stderr and "[missing-write]" in failed.stderr, failed
           PROOF
           make benchmark BENCHMARK_OPTIONS="--repeat 1 --no-write"
           make benchmark BENCHMARK_OPTIONS="--repeat 1 --no-write --no-publish"
