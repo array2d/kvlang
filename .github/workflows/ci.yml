@@ -391,8 +391,13 @@ jobs:
               assert(strstr(stack, "frame 1 /lib/distance") && strstr(stack, "frame 2 /lib/absolute"));
               assert(strstr(stack, "‥callpc = stackid=1 s0=1") && strstr(stack, "‥returnpc = stackid=1 s0=2"));
               assert(strstr(stack, "[0,-1] = int64:-27") && strstr(stack, "[0,1] = int64:27"));
-              assert(stepvthread(&runtime, identifier) == 0);
               uint64_t offset;
+              kvspace_anchor_t frame;
+              snprintf(path, sizeof path, "/vthread/@uint64:%s/@uint32:2/", argv[2]);
+              assert(kvspaceAnchorOf(runtime.kvspace, path, strlen(path), NULL, KVSPACE_TEXT_STRICT, &frame) == 0);
+              assert(kvspaceResolveOffset(runtime.kvspace, "value", 5, &frame, KVSPACE_TEXT_LITERAL, &offset) == -ENOENT);
+              assert(kvspaceResolveOffset(runtime.kvspace, "result", 6, &frame, KVSPACE_TEXT_LITERAL, &offset) == -ENOENT);
+              assert(stepvthread(&runtime, identifier) == 0);
               snprintf(path, sizeof path, "/vthread/@uint64:%s/@uint32:2/‥lib", argv[2]);
               assert(kvspaceResolveOffset(runtime.kvspace, path, strlen(path), NULL, KVSPACE_TEXT_STRICT, &offset) == -ENOENT);
               snprintf(path, sizeof path, "/vthread/@uint64:%s/@uint32:1/a", argv[2]);

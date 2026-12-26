@@ -17,6 +17,8 @@ rwkernel 与 rwfunc 都可以有 lib（`/lib/<pkg>/<name>`、`/lib/<name>`），
 
 ## rwfunc 布局细节
 
+形参别名与局部键的区别见 [[函数]]「#nickname 与 #leafname」。
+
 以 `lib a` 中的 `rwfunc foo` 为例，函数目录为 `/lib/a/foo/`。
 
 - `.param/[0,-1]` 定义第一个读参，`.param/[0,1]` 定义第一个写参。参数定义的 langtype 为
@@ -60,9 +62,7 @@ lib math {
 }
 ```
 
-任意 kvlang 代码以绝对路径访问 `_print(/lib/math/Pi)`。裸名赋值（`Pi:float64 = 3.14`，首次写槽须带类型，见 [[函数]]「局部变量必须声明类型」）是 `/vthread` 帧局部变
-量、跑完回收，**不**入 `/lib`。so 内核（runtimec2）**不**自举 stdlib；**byteseek 启动时把携带的 stdlib 一并
-layout&run 进 kvspace**，其余宿主也可显式 layout 写入常量。
+全局键由调用方绑定。`rwfunc` 通过声明的参数访问这些数据。普通具名局部变量保存在当前栈帧下，随帧回收。
 
 ## struct 原型
 

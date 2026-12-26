@@ -17,9 +17,9 @@ lib kvlang/spec/类型系统/langtype签名类型表达式 {
 | **def langtype（`def rwkernel` 签名行 `[0,x]` 槽）** | 定义 rwkernel 算子签名处 | 算子**可接受的一类值**：**匹配类型**，多态由此而来 | 完整——并集 `A\|B`、轴量词 `.`/`?`/`*`/`+`、mapexpr；**参数与返回值必须有类型**，空 kindexp 不适用（见 [[文法与合法性]]） |
 | **def langtype（`rwfunc` 参数定义键 `.param/[0,±j]`）** | 定义 `rwfunc` 的参数与返回值处 | 该帧槽**唯一的类型** | **单一类型——串里不得出现 `|`**；轴量词不在此禁令内 |
 
-**一个 def langtype 可匹配多种 langtype**——这正是参数多态的来源：`x:int8|int16|int32|int64` 接受四种整数，
-`a:[.,*]float32` 接受首维任意、秩 ≥1 的 float32 数组，`v:int64|[]char/utf8` 接受整数或字符串。
-**这些写法只属于 `def rwkernel` 的签名行，不适用于 `rwfunc` 的参数定义键**（见下节）。
+**一个 def langtype 可匹配多种 langtype**——这正是参数多态的来源：`int8|int16|int32|int64 #x` 接受四种整数，
+`[.,*]float32 #a` 接受首维任意、秩 ≥1 的 float32 数组，`int64|[]char/utf8 #v` 接受整数或字符串。
+**并集只用于 `def rwkernel` 的签名行，不适用于 `rwfunc` 的参数定义键**（见下节）。
 装载与调用时，把
 **实参值的 langtype** 对参数定义的 **def langtype** 逐值判定：命中即通过，失配报 TypeError（见
 [[匹配语义与变参]]）。`any` **不是**类型名，写 `:any` 报 unknown type。
