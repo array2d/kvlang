@@ -540,7 +540,7 @@ static int launch(KVLangRuntime *runtime, const char *name,
                 return release(runtime, -EINVAL);
             continue;
         }
-        if (!report || !types) continue;
+        if (!report || !types || (bindings && !bindings->bind)) continue;
         uint8_t *tag = types + read_count + index;
         if (!bindings && (output & RWKERNEL_OPTIONAL_SCALAR) && *tag == RWKERNEL_UNBOUND) continue;
         *tag = 0;

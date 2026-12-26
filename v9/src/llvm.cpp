@@ -579,15 +579,25 @@ static void lowerFunction(Module &module, const Function &function, bool region,
     for (size_t i = 0; region && i < function.outputs.size(); ++i) {
         auto &output = function.outputs[i];
         bool array = loopInput(output.type) == RWKERNEL_READ_ARRAY;
+        bool parameter = output.name.starts_with("*[0,");
         if (array || function.inplace.contains(output.name)) {
             auto address = body->getArg(1 + function.inputs.size() + i);
             builder.CreateStore(builder.CreateLoad(word, address), slots.at(output.name));
-        } else if (function.writesElements) {
+        } else if (function.writesElements || parameter) {
             builder.CreateStore(builder.getInt64(0), slots.at(output.name));
         } else continue;
         if ((array && function.inplace.contains(output.name)) || rwkernel_map_binding(loopInput(output.type))) continue;
+        Value *initial = builder.getInt8(0);
+        if (parameter && !array) {
+            auto tag = body->getArg(1 + function.inputs.size() + function.outputs.size() + i);
+            auto state = builder.CreateLoad(builder.getInt8Ty(), tag);
+            if (function.optional.contains(output.name))
+                unbound[output.name] = builder.CreateICmpEQ(state, builder.getInt8(RWKERNEL_UNBOUND));
+            if (function.inplace.contains(output.name))
+                initial = builder.CreateSelect(builder.CreateICmpEQ(state, builder.getInt8(RWKERNEL_UNINITIALIZED)), state, initial);
+        }
         written[output.name] = builder.CreateAlloca(builder.getInt8Ty());
-        builder.CreateStore(builder.getInt8(0), written[output.name]);
+        builder.CreateStore(initial, written[output.name]);
     }
     builder.CreateBr(blocks.at(function.entry));
     auto missingBinding = [&](const string &name) {
@@ -596,20 +606,6 @@ static void lowerFunction(Module &module, const Function &function, bool region,
     };
     uint32_t currentRow = 0;
     auto location = [&](int32_t coordinate) { return uint64_t(sourceIndex) << 32 | uint32_t(coordinate); };
-    auto requireBinding = [&](const string &name) {
-        if (!region && unbound.contains(name)) reject(builder, missingBinding(name), builder.getInt32(-ENOLINK), location(currentRow));
-    };
-    auto load = [&](const Operand &value) -> Value * {
-        if (value.name == "_") return builder.getInt64(0);
-        if (value.name.empty()) return builder.getInt64(value.bits);
-        requireBinding(value.name);
-        if ((!region && function.inplace.contains(value.name)) || function.conditionalLocals.contains(value.name)) {
-            auto state = builder.CreateLoad(builder.getInt8Ty(), written.at(value.name));
-            reject(builder, builder.CreateICmpEQ(state, builder.getInt8(RWKERNEL_UNINITIALIZED)),
-                   builder.getInt32(-ENOENT), location(currentRow));
-        }
-        return builder.CreateLoad(word, slots.at(value.name));
-    };
     auto finish = [&](uint32_t resume) {
         for (size_t i = 0; region && i < function.outputs.size(); ++i) {
             auto &output = function.outputs[i];
@@ -633,6 +629,20 @@ static void lowerFunction(Module &module, const Function &function, bool region,
         builder.SetInsertPoint(resume);
         finish(row);
         builder.SetInsertPoint(success);
+    };
+    auto requireBinding = [&](const string &name) {
+        if (unbound.contains(name)) failAtRow(missingBinding(name), builder.getInt32(-ENOLINK), currentRow);
+    };
+    auto load = [&](const Operand &value) -> Value * {
+        if (value.name == "_") return builder.getInt64(0);
+        if (value.name.empty()) return builder.getInt64(value.bits);
+        requireBinding(value.name);
+        if ((function.inplace.contains(value.name) && scalar(value.type)) || function.conditionalLocals.contains(value.name)) {
+            auto state = builder.CreateLoad(builder.getInt8Ty(), written.at(value.name));
+            failAtRow(builder.CreateICmpEQ(state, builder.getInt8(RWKERNEL_UNINITIALIZED)),
+                      builder.getInt32(-ENOENT), currentRow);
+        }
+        return builder.CreateLoad(word, slots.at(value.name));
     };
     for (auto &[row, step] : function.rows) {
         currentRow = row;
@@ -663,11 +673,7 @@ static void lowerFunction(Module &module, const Function &function, bool region,
         vector<Value *> arguments;
         bool checkBinding = step.target == "_isnullptr";
         if (!checkBinding)
-            for (auto &value : step.reads) {
-                if (region && unbound.contains(value.name))
-                    failAtRow(unbound.at(value.name), builder.getInt32(-ENOLINK), row);
-                arguments.push_back(load(value));
-            }
+            for (auto &value : step.reads) arguments.push_back(load(value));
         if (function.continuations.contains(row)) {
             calls.push(row, arguments);
             continue;

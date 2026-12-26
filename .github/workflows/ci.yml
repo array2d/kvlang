@@ -1888,6 +1888,34 @@ jobs:
                           assert result.returncode and "[missing-write]" in result.stderr and result.stdout == "56\n0\n", result
                       else:
                           assert not result.returncode and result.stdout == "56\n0\n24\n0 24\n", result
+              layout("""def accumulate_slots(*int64 #n) -> (optional inplace *int64 #total, optional *bool #done) {
+                  0 -> i:int64
+                  while (i < *n) {
+                      isnullptr(total) -> skipped:bool
+                      if (!skipped) {
+                          if (i == 0) { 7 -> *total } else { *total + i -> *total }
+                      }
+                      isnullptr(done) -> silent:bool
+                      if (!silent) { i > 2 -> *done }
+                      i + 1 -> i
+                  }
+                  _println(i)
+              }
+              def bound() -> () {
+                  accumulate_slots(4) -> (_, _)
+                  accumulate_slots(5) -> (x:int64, good:bool)
+                  accumulate_slots(0) -> (x, _)
+                  _println(x, good)
+              }
+              def empty_loop() -> () { accumulate_slots(0) -> (_, done:bool) }
+              """)
+              for compiled in [False, True]:
+                  if compiled: assert "_accumulate_slots.region." in compile_code("accumulate_slots")
+                  result = subprocess.run(["bin/kvlang","run",store,"/lib/bound","--statistics"], text=True, capture_output=True)
+                  assert not result.returncode and result.stdout == "4\n5\n0\n17 true\n", result
+                  assert ("backedges=" in result.stderr) != compiled, result
+                  failed = subprocess.run(["bin/kvlang","run",store,"/lib/empty_loop"], text=True, capture_output=True)
+                  assert failed.returncode and "/lib/accumulate_slots/.param/[0,2]" in failed.stderr, failed
               layout("def bad() -> () { probe() -> out:bool }",success=False)
               layout("def bad() -> () { probe(0) -> _ }",success=False)
               layout("def unbound(optional *int64 #x) -> (*int64 #result) { *x -> *result }\ndef invalid() -> () { unbound(_) -> out:int64 }")

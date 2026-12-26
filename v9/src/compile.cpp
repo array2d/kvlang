@@ -338,6 +338,7 @@ static void operation(const Library &library, Kernel &kernel, Instruction &step)
 static void validateFlow(const Kernel &kernel, Function &function) {
     using Names = std::set<string>;
     std::map<uint32_t, Names> incoming;
+    bool region = kernel.exit && &function == &kernel.functions.front();
     Names inputs = function.inplace;
     for (auto &output : function.outputs)
         if (loopInput(output.type) == RWKERNEL_READ_ARRAY) inputs.insert(output.name);
@@ -358,6 +359,7 @@ static void validateFlow(const Kernel &kernel, Function &function) {
             if (name.empty() || defined.contains(name) || name == "_" || step.target == "_isnullptr") continue;
             if (step.target == "_return" && (function.optional.contains(name) || function.recovery.contains(name))) continue;
             if (step.target == "_return" && name.starts_with("*[0,")) {
+                if (region) continue;
                 auto origin = "/lib/" + function.name + "/.param/" + name.substr(1);
                 Failure missing("required output is not written on every normal return path", "missing-write", origin);
                 missing.notes.push_back({instructionKey(function.name, row), "return reached without writing " + name});

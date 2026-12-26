@@ -890,7 +890,8 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
         types[i] = signature.data[5 + i];
         if (i >= reads && types[i] != RWKERNEL_INPLACE_ARRAY && !rwkernel_map_binding(types[i])) {
             bool array = types[i] == RWKERNEL_WRITE_ARRAY;
-            if (!array && (!scalar_type(declared) || scalar_type(declared) != (types[i] & ~RWKERNEL_INPLACE_SCALAR)))
+            uint8_t scalar_kind = scalar_type(declared);
+            if (!array && (!scalar_kind || scalar_kind != (types[i] & ~(RWKERNEL_INPLACE_SCALAR | RWKERNEL_OPTIONAL_SCALAR))))
                 return -EBADMSG;
             const kvspace_anchor_t *anchor = &frame->stack;
             kvspace_segment_t member;
@@ -908,12 +909,22 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
                 anchor = NULL;
             }
             if (array && !parameter) return -EBADMSG;
-            if (array || (types[i] & RWKERNEL_INPLACE_SCALAR)) {
+            if (!path.length) {
+                if (array || !(types[i] & RWKERNEL_OPTIONAL_SCALAR)) return -ENOLINK;
+                types[i] = RWKERNEL_UNBOUND;
+                values[i] = 0;
+            } else if (array || (types[i] & RWKERNEL_INPLACE_SCALAR)) {
                 Slot initial;
-                REQUIRE_SUCCESS(lookup_key(frame->space, anchor, path.data, path.length, KVSPACE_KEY_BINARY, &initial));
-                if (!same_type(initial.type, declared)) return -EINVAL;
-                if (array) REQUIRE_SUCCESS(region_array(initial, &values[i]));
-                else REQUIRE_SUCCESS(scalar(initial, &types[i], &values[i]));
+                int status = lookup_key(frame->space, anchor, path.data, path.length, KVSPACE_KEY_BINARY, &initial);
+                if (status == -ENOENT && parameter && !array) {
+                    types[i] = RWKERNEL_UNINITIALIZED;
+                    values[i] = 0;
+                } else {
+                    if (status) return status;
+                    if (!same_type(initial.type, declared)) return -EINVAL;
+                    if (array) REQUIRE_SUCCESS(region_array(initial, &values[i]));
+                    else REQUIRE_SUCCESS(scalar(initial, &types[i], &values[i]));
+                }
             }
             outputs[i - reads].parameter = parameter;
             outputs[i - reads].path = path;
@@ -981,7 +992,7 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
         if (cursor != end) return -EBADMSG;
     }
     for (size_t i = reads; i < parameters; ++i) {
-        if (!types[i] || types[i] == RWKERNEL_INPLACE_ARRAY || rwkernel_map_binding(types[i]))
+        if (!types[i] || types[i] == RWKERNEL_UNINITIALIZED || types[i] == RWKERNEL_INPLACE_ARRAY || rwkernel_map_binding(types[i]))
             continue;
         Slice path = outputs[i - reads].path;
         if (!path.length)

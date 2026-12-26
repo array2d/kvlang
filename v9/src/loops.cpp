@@ -50,7 +50,8 @@ class Flow {
                 if (loopInput(value.type) != RWKERNEL_READ_ARRAY || value.name.empty() ||
                     (!local(value) && !value.name.starts_with("*[0,-") && !function.inplace.contains(value.name)))
                     return false;
-            } else if (!scalar(value.type) || (!local(value) && !value.name.starts_with("*[0,-"))) {
+            } else if (!scalar(value.type) || (!local(value) && !value.name.starts_with("*[0,-") &&
+                                               !function.inplace.contains(value.name))) {
                 return false;
             }
         }
@@ -65,8 +66,10 @@ class Flow {
                         return array.name == parameter.name && array.type == parameter.type;
                     }));
         }
-        return std::ranges::all_of(step.writes,
-                                   [&](const auto &value) { return scalar(value.type) && local(value); });
+        return std::ranges::all_of(step.writes, [&](const auto &value) {
+            return scalar(value.type) && (local(value) ||
+                   std::ranges::find(function.outputs, value.name, &Operand::name) != function.outputs.end());
+        });
     }
 
     bool needed(Block *start, const string &name) const {
@@ -194,6 +197,11 @@ class Flow {
             for (auto &[name, position] : uses) {
                 if (region.inplace.contains(name) || (name.starts_with('*') && definitions.contains(name)) ||
                     (name.starts_with("[0,") && uses.contains("*" + name)) || !needed(entry, name)) continue;
+                if (function.inplace.contains(name) && scalar(bind(position).type) && !definitions.contains(name)) {
+                    missed.push_back({instructionKey(function.name, position.first),
+                                      "read-only region needs a binding for possibly uninitialized " + name});
+                    return;
+                }
                 if (!initialized(entry, name)) {
                     missed.push_back({instructionKey(function.name, position.first),
                                       "no dominating initialization for " + name});
@@ -212,6 +220,8 @@ class Flow {
                         continue;
                     region.recovery.insert(name);
                 }
+                if (function.inplace.contains(name)) region.inplace.insert(name);
+                if (function.optional.contains(name)) region.optional.insert(name);
                 region.outputs.push_back(bind(position));
             }
             if (!region.recovery.empty())
