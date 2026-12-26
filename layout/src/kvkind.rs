@@ -85,8 +85,9 @@ pub fn body<'a>(data: &'a [u8]) -> &'a [u8] {
     ffi::xh_body_slice(data)
 }
 
-pub fn ptr_target(data: &[u8]) -> String {
-    ffi::pointer_text(body(data))
+pub fn ptr_target(data: &[u8]) -> Option<String> {
+    let path = body(data);
+    (!path.is_empty()).then(|| ffi::pointer_text(path))
 }
 
 pub fn value_string(data: &[u8]) -> String {
@@ -103,7 +104,10 @@ pub fn display(data: &[u8], lt: &str) -> String {
     }
     let b = body(data);
     if ffi::langtype_is_pointer(lt) {
-        return format!("→{}:{}", ptr_target(data), k);
+        return match ptr_target(data) {
+            Some(path) => format!("→{path}:{k}"),
+            None => "None".to_string(),
+        };
     }
     format!("{}:{}", k, plain_value(&k, b))
 }

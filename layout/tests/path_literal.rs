@@ -75,15 +75,48 @@ lib setup {
     compile(&mut kv, source).unwrap();
     for key in ["/lib/init/.text/[1,-1]", "/lib/setup/init/.text/[1,-1]"] {
         assert_eq!(kv.langtype_of(key), "*int64");
-        assert_eq!(kvkind::ptr_target(&kv.get_one(key)), "/data/x");
+        assert_eq!(kvkind::ptr_target(&kv.get_one(key)).as_deref(), Some("/data/x"));
         assert_ne!(kvkind::body(&kv.get_one(key)), b"/data/x");
     }
     assert_eq!(kv.langtype_of("/lib/init/.text/[2,-1]"), "rwkernel");
     assert_eq!(slot_text(&mut kv, "/lib/init/.text/[2,-1]"), "/data/x");
     assert_eq!(kv.langtype_of("/lib/init/.text/[3,-1]"), "[7]char/utf32");
-    for literal in ["\"relative\"", "\"/data name\"", "r\"/data/x\""] {
+    for literal in ["\"\"", "\"relative\"", "\"/data name\"", "\"/a//\"", "r\"/\"", "r\"/data/x\""] {
         assert!(vet(&format!("p:*int64 = {literal}\n")).is_err());
     }
+}
+
+#[test]
+fn root_index_pointer_is_distinct_from_null_and_bare_root() {
+    let (_store, mut kv) = fresh_kv("root_pointer");
+    let source = r#"
+root:*map = "/"
+empty:*map = None
+bare:*map = /
+group:*map = "/a/"
+text:[]char/utf32 = "/"
+lib setup {
+    root:*map = "/"
+}
+"#;
+    compile(&mut kv, source).unwrap();
+    for key in ["/lib/init/.text/[1,-1]", "/lib/setup/init/.text/[1,-1]"] {
+        let pointer = kv.get_one(key);
+        assert_eq!(kv.langtype_of(key), "*map");
+        assert_eq!(kvkind::body(&pointer), &[0x80, 0]);
+        assert_eq!(kvkind::ptr_target(&pointer).as_deref(), Some("/"));
+    }
+    let empty = kv.get_one("/lib/init/.text/[2,-1]");
+    assert_eq!(kv.langtype_of("/lib/init/.text/[2,-1]"), "*map");
+    assert_eq!(kvkind::ptr_target(&empty), None);
+    assert!(kvkind::body(&empty).is_empty());
+    assert_eq!(kvkind::display(&empty, "*map"), "None");
+    assert_eq!(kv.langtype_of("/lib/init/.text/[3,-1]"), "rwkernel");
+    assert_eq!(slot_text(&mut kv, "/lib/init/.text/[3,-1]"), "/");
+    let group = kv.get_one("/lib/init/.text/[4,-1]");
+    assert_eq!(kvkind::ptr_target(&group).as_deref(), Some("/a/"));
+    assert_eq!(kv.langtype_of("/lib/init/.text/[5,-1]"), "[1]char/utf32");
+    assert_eq!(kvkind::body(&kv.get_one("/lib/init/.text/[5,-1]")), &[b'/', 0, 0, 0]);
 }
 
 #[test]
@@ -99,6 +132,8 @@ fn global_data_access_requires_parameters() {
         "for (item in /data/x) { _println(item) }",
         "p:*int64 = &/data/x",
         "p:*int64 = \"/data/x\"",
+        "p:*map = \"/\"",
+        "p:*map = /",
         "1 -> /data/x/{key}",
         "\"/data/x\"/{key} -> n:int64",
         "kvspace/_listlen(\"/data/x\") -> n:int64",

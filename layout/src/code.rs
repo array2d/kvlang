@@ -1069,12 +1069,15 @@ fn read_insts(kv: &mut Kv, dir: &str) -> Vec<RawInst> {
 
 fn operand_from_wire(data: &[u8], lt: &str) -> Operand {
     let k = kvkind::kind(data, lt);
-    if kvkind::body(data).is_empty() && (lt.is_empty() || kvkind::is_ptr(data, lt)) {
+    if kvkind::is_ptr(data, lt) {
+        match kvkind::ptr_target(data) {
+            Some(path) => Operand::Str(path),
+            None => Operand::Lit("None".to_string()),
+        }
+    } else if kvkind::body(data).is_empty() && lt.is_empty() {
         Operand::Lit("None".to_string())
     } else if matches!(k.as_str(), "rwkernel" | "rwfunc" | "def rwkernel") {
         Operand::Ref(kvkind::rwkernel_sig(data))
-    } else if kvkind::is_ptr(data, lt) {
-        Operand::Str(kvkind::ptr_target(data))
     } else if kvkind::is_char_kind(&k) {
         Operand::Str(kvkind::plain(data, lt))
     } else {
@@ -2440,7 +2443,7 @@ fn plain_of(kv: &mut Kv, key: &str) -> String {
     let lt = kv.langtype_of(key);
     let k = kvkind::kind(&d, &lt);
     if kvkind::is_ptr(&d, &lt) {
-        kvkind::ptr_target(&d)
+        kvkind::ptr_target(&d).unwrap_or_default()
     } else if lt.is_empty() || kvkind::is_char_kind(&k) {
         kvkind::value_string(&d)
     } else {
@@ -2516,7 +2519,8 @@ pub fn printstack(kv: &mut Kv, vid: &str) -> String {
                     if !kvkind::is_ptr(&v, &kv.langtype_of(&cur_key)) {
                         break;
                     }
-                    cur_key = kvkind::ptr_target(&v);
+                    let Some(target) = kvkind::ptr_target(&v) else { break };
+                    cur_key = target;
                     v = kv.get_one(&cur_key);
                 }
             }

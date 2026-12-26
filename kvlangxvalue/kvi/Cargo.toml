@@ -8,4 +8,4 @@ name = "kvi"
 path = "src/main.rs"
 
 [dependencies]
-kvspace = { git = "https://github.com/array2d/kvspace.git", tag = "v0.3.40" }
+kvspace = { git = "https://github.com/array2d/kvspace.git", tag = "v0.3.42" }

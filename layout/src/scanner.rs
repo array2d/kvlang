@@ -518,7 +518,7 @@ pub fn scan_with_diags(src: &str) -> (Vec<Token>, Vec<Diagnostic>) {
             i += 1;
             let kind = if suffix {
                 Kind::PathSeparator
-            } else if src.get(i).is_some_and(|&c| is_abs_path_start(c))
+            } else if src.get(i).is_none_or(|&c| is_abs_path_start(c))
                 && (!adjacent || !src[start - 1].is_ascii_digit()) {
                 while i < src.len() && (!is_token_delim_at(src, i)
                     || (src[i] == b'/' && !matches!(src.get(i + 1), Some(b'{' | b'[' | b'/' | b'*')))) {
@@ -669,6 +669,7 @@ mod tests {
         assert_eq!(toks("a/{k}"), vec!["I:a", "D:/", "?:{", "I:k", "?:}"]);
         assert_eq!(toks("a / b"), vec!["I:a", "I:/", "I:b"]);
         assert_eq!(toks("1/2"), vec!["?:1", "I:/", "?:2"]);
+        assert!(scan("/")[0].kind == Kind::Literal);
         assert_eq!(toks("/lib/数学/相加"), vec!["?:/lib/数学/相加"]);
         assert!(!has_token_delim("点°"));
         assert!(has_token_delim("a/b"));
