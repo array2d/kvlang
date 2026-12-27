@@ -63,8 +63,7 @@ static llvm::IntrusiveRefCntPtr<llvm::vfs::FileSystem> compilerHeaders() {
     Dl_info library;
     if (!dladdr(reinterpret_cast<void *>(&clang::getClangFullVersion), &library))
         throw runtime_error("cannot locate libclang-cpp");
-    auto compiler = std::filesystem::canonical(library.dli_fname).parent_path() / "clang" /
-                    to_string(CLANG_VERSION_MAJOR) / "include";
+    auto compiler = (std::filesystem::canonical(library.dli_fname).parent_path() / CLANG_HEADERS_RELATIVE).lexically_normal();
     auto system = systemHeaders();
     for (const auto &directory : {compiler, system})
         if (!std::filesystem::is_regular_file(directory / "stdint.h"))
