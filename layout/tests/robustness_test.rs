@@ -155,8 +155,8 @@ fn vet_rejects_what_compile_rejects() {
     let bad = [
         "def f() -> () {\n\tx:int8 = 300\n}\n",
         "def f(*int64 #a) -> () {\n\tx:int8 = 300\n}\n",
-        "struct P {\n\tx:int8=300\n}\n",
-        "struct P {\n\tx:int64=\"a\"\n}\n",
+        "def P/ {\n\tx:int8=300\n}\n",
+        "def P/ {\n\tx:int64=\"a\"\n}\n",
     ];
     for src in bad {
         assert!(vet(src).is_err(), "vet accepted:\n{src}");
@@ -204,8 +204,8 @@ fn malformed_write_slots_are_errors_not_panics() {
         );
         assert!(vet(src).is_err());
     }
-    let a = "lib example {\n\t/tmp/s:'[int64]'int64 = {}\n\t1 -> \"/tmp/s\"/{0}\n}\n";
-    let b = "lib example {\n\t/tmp/s:'[int64]'int64 = {}\n\t1 -> \"/tmp/s\"/0\n}\n";
+    let a = "lib example {\n\t/tmp/s/:'[int64]'int64 = {}\n\t1 -> \"/tmp/s\"/{0}\n}\n";
+    let b = "lib example {\n\t/tmp/s/:'[int64]'int64 = {}\n\t1 -> \"/tmp/s\"/0\n}\n";
     let (mut sa, mut sb) = (store(), store());
     compile(&mut sa.kv, a).unwrap();
     compile(&mut sb.kv, b).unwrap();
@@ -238,7 +238,7 @@ fn non_expression_in_list_does_not_hang() {
 fn struct_defaults_preserve_typed_paths_and_element_bytes() {
     let mut library = store();
     let kv = &mut library.kv;
-    let source = r#"struct Point {
+    let source = r#"def Point/ {
     pointer:*int64="/data/@int64:65"
     root:*map="/"
     absent:*int64=None
@@ -275,7 +275,7 @@ fn struct_defaults_preserve_typed_paths_and_element_bytes() {
         "[2]bool=[true,2]", "[]char/ascii=\"汉\"", "[2]Point=[1,2]", "float16=0.5",
         "int64=9223372036854775808", "uint64=18446744073709551616",
     ] {
-        let bad = format!("struct Point {{\nfield:{invalid}\n}}\n");
+        let bad = format!("def Point/ {{\nfield:{invalid}\n}}\n");
         assert!(vet(&bad).is_err(), "{invalid}");
         assert!(compile(kv, &bad).is_err(), "{invalid}");
         assert_eq!(kv.get_one("/lib/Point/pair"), before, "{invalid}");
@@ -285,9 +285,9 @@ fn struct_defaults_preserve_typed_paths_and_element_bytes() {
 #[test]
 fn field_defaults_preserve_numeric_categories() {
     let mut s = store();
-    assert!(compile(&mut s.kv, "struct P {\n\tx:int64=3.0\n}\n").is_err());
-    assert!(compile(&mut s.kv, "struct P {\n\tx:float64=3\n}\n").is_err());
-    compile(&mut s.kv, "struct P {\n\tx:int64=3\n\ty:uint8=255\n}\n").unwrap();
+    assert!(compile(&mut s.kv, "def P/ {\n\tx:int64=3.0\n}\n").is_err());
+    assert!(compile(&mut s.kv, "def P/ {\n\tx:float64=3\n}\n").is_err());
+    compile(&mut s.kv, "def P/ {\n\tx:int64=3\n\ty:uint8=255\n}\n").unwrap();
     assert_eq!(
         kvkind::display(&s.kv.get_one("/lib/P/x"), "int64")
             .rsplit(':')
@@ -415,7 +415,7 @@ fn truncated_corpus_never_panics() {
 
 #[test]
 fn format_round_trips_member_reads_and_empty_kindexp() {
-    let src = "def f(*int64 #a, *int64 #n, *[]char/utf8 #base/*) -> (*int64 #r) {\n\tm:'[]char/utf8'int64 = {}\n\tk:[]char/utf8 = \"x\"\n\tm/x = 1\n\tm/x -> v1:int64\n\tm/{k} -> v2:int64\n\t(*base)/{*n} -> v3:int64\n\t(*base)/0 -> v4:int64\n\tm/\"a b\" -> v5:int64\n\tm/\"if\" -> v6:int64\n\tv1 + m/x -> *r\n}\n";
+    let src = "def f(*int64 #a, *int64 #n, *[]char/utf8 #base/*) -> (*int64 #r) {\n\tm/:'[]char/utf8'int64 = {}\n\tk:[]char/utf8 = \"x\"\n\tm/x = 1\n\tm/x -> v1:int64\n\tm/{k} -> v2:int64\n\t(*base)/{*n} -> v3:int64\n\t(*base)/0 -> v4:int64\n\tm/\"a b\" -> v5:int64\n\tm/\"if\" -> v6:int64\n\tv1 + m/x -> *r\n}\n";
     let once = kvlanglayout::format(src).unwrap();
     assert!(
         !once.contains("=("),

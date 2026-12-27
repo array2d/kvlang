@@ -60,6 +60,7 @@ pub enum Kind {
     LBrack,
     RBrack,
     PathSeparator,
+    GroupSuffix,
     Colon,
     Return,
     If,
@@ -87,6 +88,7 @@ impl Kind {
             Kind::LBrack => "LBRACK",
             Kind::RBrack => "RBRACK",
             Kind::PathSeparator => "PATH_SEPARATOR",
+            Kind::GroupSuffix => "GROUP_SUFFIX",
             Kind::Colon => "COLON",
             Kind::Return => "RETURN",
             Kind::If => "IF",
@@ -505,18 +507,21 @@ pub fn scan_with_diags(src: &str) -> (Vec<Token>, Vec<Diagnostic>) {
                 i = next;
                 continue;
             }
-            let adjacent = i > 0 && !src[i - 1].is_ascii_whitespace()
-                && src.get(i + 1).is_some_and(|c| !c.is_ascii_whitespace());
-            let suffix = adjacent && tokens.last().is_some_and(|token| match token.kind {
+            let attached = i > 0 && !src[i - 1].is_ascii_whitespace();
+            let adjacent = attached && src.get(i + 1).is_some_and(|c| !c.is_ascii_whitespace());
+            let suffix = attached && tokens.last().is_some_and(|token| match token.kind {
                 Kind::Ident => !symbol::lookup(&token.value).unary,
                 Kind::Literal => token.quote == b'"' || token.value.starts_with('/')
-                    || tokens.iter().rev().nth(1).is_some_and(|t| t.kind == Kind::PathSeparator),
+                    || matches!(tokens.as_slice(), [.., separator, _] if separator.kind == Kind::PathSeparator)
+                    || matches!(tokens.as_slice(), [.., separator, sign, _] if separator.kind == Kind::PathSeparator && sign.value == "-"),
                 Kind::RParen | Kind::RBrace | Kind::RBrack => true,
                 _ => false,
             });
             let start = i;
             i += 1;
-            let kind = if suffix {
+            let kind = if suffix && (!adjacent || src.get(i) == Some(&b':')) {
+                Kind::GroupSuffix
+            } else if suffix {
                 Kind::PathSeparator
             } else if src.get(i).is_none_or(|&c| is_abs_path_start(c))
                 && (!adjacent || !src[start - 1].is_ascii_digit()) {

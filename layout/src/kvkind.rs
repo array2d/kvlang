@@ -98,6 +98,9 @@ pub fn display(data: &[u8], lt: &str) -> String {
     if data.is_empty() {
         return "None".to_string();
     }
+    if is_map_langtype(lt) {
+        return lt.to_string();
+    }
     let (_, k) = parse_langtype(lt);
     if k.is_empty() {
         return "None".to_string();

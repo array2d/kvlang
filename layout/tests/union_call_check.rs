@@ -88,7 +88,7 @@ fn union_pointer_and_string_members() {
     let (_store, mut kv) = fresh_kv("ptr");
     compile(
         &mut kv,
-        "struct P {\n\tx:int64 = 0\n}\ndef _f(P|int64 #p) -> () { c = r#\"void rwkernel_f(long p) {}\"# }\n",
+        "def P/ {\n\tx:int64 = 0\n}\ndef _f(P|int64 #p) -> () { c = r#\"void rwkernel_f(long p) {}\"# }\n",
     )
     .unwrap();
     compile(&mut kv, "def g() -> () {\n    1\n    _f(1)\n}\n").unwrap();
@@ -152,7 +152,7 @@ fn function_bindings_use_the_same_types_and_locations_across_files() {
         } else {
             (declaration, 9)
         };
-        let caller = |arguments, result| format!("{prefix}def test() -> () {{\nintegers:'int64'int64 = {{}}\nstrings:'[]char/utf8'int64 = {{}}\ntyped/check({arguments}) -> value:{result}\n}}\n");
+        let caller = |arguments, result| format!("{prefix}def test() -> () {{\nintegers/:'int64'int64 = {{}}\nstrings/:'[]char/utf8'int64 = {{}}\ntyped/check({arguments}) -> value:{result}\n}}\n");
         compile(&mut library, &caller("integers, [1,2], 2.0", "int64")).unwrap();
         let saved = library.get_one("/lib/test/.src");
         for (arguments, result, reason) in [

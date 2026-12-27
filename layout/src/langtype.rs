@@ -36,8 +36,9 @@ fn valid_structref(s: &str) -> bool {
         None => return false,
     };
     !rest.is_empty()
+        && !super::symbol::rwkernel_instruction_has_prefix(rest)
         && rest.split('/').all(|seg| {
-            !seg.is_empty()
+            !matches!(seg, "" | "." | "..")
                 && !super::scanner::has_token_delim(seg)
                 && seg.bytes().all(|b| b != b'"' && b != b'\'')
         })
@@ -164,6 +165,10 @@ pub fn is_plain_kind(ty: &str) -> bool {
         })
 }
 
+pub fn is_xvaluegroup(ty: &str) -> bool {
+    matches!(ty, "map" | "struct") || crate::kvkind::is_map_langtype(ty) || ty.starts_with('/')
+}
+
 pub fn expand_struct_refs(s: &str) -> String {
     if let Some(inner) = s.strip_prefix('*').and_then(|r| r.strip_prefix('(')) {
         if let Some(inner) = inner.strip_suffix(')') {
@@ -201,7 +206,7 @@ fn expand_atom(s: &str) -> String {
         return s.to_string();
     }
     if let Some(inner) = s.strip_prefix('(').and_then(|r| r.strip_suffix(')')) {
-        return format!("({})", expand_struct_refs(inner));
+        return expand_struct_refs(inner);
     }
     if s.is_empty() || known_kind(s) {
         return s.to_string();

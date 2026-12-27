@@ -420,7 +420,7 @@ fn mixed_member_access_requires_the_full_path_scope() {
 #[test]
 fn dynamic_write_forms_share_the_same_key_resolution() {
     let (_store, mut kv) = fresh_kv("dynamic_write");
-    let source = "def set() -> () {\nm:'[]char/utf8'int64 = {}\nk:[]char/utf8 = \"a\"\nm/{k} = 4\n5 -> m/{k}\nm/{k} -> v:int64\n}\n";
+    let source = "def set() -> () {\nm/:'[]char/utf8'int64 = {}\nk:[]char/utf8 = \"a\"\nm/{k} = 4\n5 -> m/{k}\nm/{k} -> v:int64\n}\n";
     let rendered = kvlanglayout::format(source).unwrap();
     assert_eq!(rendered.matches("m/{k}").count(), 3, "{rendered}");
     compile(&mut kv, &rendered).unwrap();
@@ -455,7 +455,7 @@ fn typed_member_arguments_preserve_coordinates_and_limits() {
         (*table)/{-9223372036854775808} -> *x
     }
     def test() -> () {
-        data:'int64'int64 = {}
+        data/:'int64'int64 = {}
         15 -> data/{-17}
         22 -> data/{-9223372036854775808}
         read(data,-17) -> a:int64

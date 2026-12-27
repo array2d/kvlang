@@ -224,7 +224,7 @@ fn check_container_inst(s: &Instruction, fn_: &Func, diags: &mut Vec<Diagnostic>
         ann
     };
     let msg = if declared.is_empty() {
-        format!("container literal `{{…}}` on {target:?} needs a map langtype, e.g. `{target}:'[]char/utf8'int64 = {{}}`")
+        format!("container literal `{{…}}` on {target:?} needs a map langtype, e.g. `{}/:'[]char/utf8'int64 = {{}}`", target.trim_end_matches('/'))
     } else if !super::langtype::valid_langtype(declared) {
         format!("invalid langtype {declared:?} on container literal target {target:?}")
     } else if !super::kvkind::is_map_langtype(declared) {
@@ -313,7 +313,7 @@ fn check_map_base(base: &str, defined: &HashSet<String>, pos: Pos, diags: &mut V
         warn: false,
         info: false,
         message: format!(
-            "member write on undefined container {base:?} — declare it first with an explicit type, e.g. `{base}:'[]char/utf8'int64 = {{}}`"
+            "member write on undefined container {base:?} — declare it first with an explicit type, e.g. `{base}/:'[]char/utf8'int64 = {{}}`"
         ),
         source: String::new(),
         src_file: String::new(),
@@ -2734,17 +2734,10 @@ fn numeric_operand_kind<'a>(arguments: &[Expr], kinds: &'a [String]) -> Result<&
     Ok(target)
 }
 
-pub type StructTable = HashMap<String, ast::StructDecl>;
-
-fn struct_lookup<'a>(ty: &str, structs: &'a StructTable) -> Option<&'a ast::StructDecl> {
-    let n = ty.strip_prefix("/lib/").unwrap_or(ty);
-    structs.get(n)
-}
+pub type StructTable = HashMap<String, HashMap<String, String>>;
 
 fn struct_field_type(ty: &str, part: &str, structs: &StructTable) -> Option<String> {
-    let declaration = struct_lookup(ty, structs)?;
-    let field = declaration.fields.iter().find(|f| f.name == part)?;
-    Some(field.ty.clone())
+    structs.get(ty)?.get(part).cloned()
 }
 
 pub(crate) fn slot_is_plain_name(w: &str) -> bool {
@@ -2958,14 +2951,8 @@ pub(crate) fn member_chain_type(start: &str, tail: &str, structs: &StructTable) 
             ty = v;
         } else if ty.starts_with('[') {
             ty = container_elem(&ty)?;
-        } else if let Some(d) = struct_lookup(&ty, structs) {
-            ty = d
-                .fields
-                .iter()
-                .find(|f| f.name == part)
-                .map(|f| f.ty.clone())?;
         } else {
-            return None;
+            ty = struct_field_type(&ty, part, structs)?;
         }
     }
     Some(ty)
@@ -3028,7 +3015,7 @@ pub(crate) fn field_body(ty: &str, default: Option<&Expr>) -> Result<Vec<u8>, St
             _ => Err(invalid()),
         };
     }
-    if ty == "map" || super::kvkind::is_map_langtype(ty) {
+    if super::langtype::is_xvaluegroup(ty) {
         return match default {
             None => Ok(Vec::new()),
             Some(value) if value.op == "map/new" && value.args.is_empty() => Ok(Vec::new()),
@@ -3228,12 +3215,7 @@ fn expr_result_type(
             return String::new();
         }
         let tail: Vec<&str> = e.args.iter().skip(1).map(|a| a.val.as_str()).collect();
-        return member_chain_type(
-            &base,
-            &tail.join("/"),
-            &StructTable::default(),
-        )
-        .unwrap_or_default();
+        return member_chain_type(&base, &tail.join("/"), structs).unwrap_or_default();
     }
     if e.call_kind != ast::CallKind::Syntax {
         return String::new();
@@ -3383,23 +3365,22 @@ fn walk_writes(
 
 pub type SigTable = HashMap<String, ast::FuncSig>;
 
-fn check_struct_literal(e: &Expr, structs: &StructTable, diags: &mut Vec<Diagnostic>) {
-    let Some(ty_arg) = e.args.first() else { return };
-    let ty = ty_arg.val.trim().trim_matches('"');
-    let Some(d) = struct_lookup(ty, structs) else {
-        return;
-    };
-    let mut i = 1;
-    while i + 1 < e.args.len() {
-        let fname = e.args[i].val.trim().trim_matches('"');
-        let val = &e.args[i + 1];
-        if let Some(f) = d.fields.iter().find(|f| f.name == fname) {
-            let ft = f.ty.trim_end_matches("...").trim();
-            if builtin::is_num_kind(ft) {
-                check_element(ft, val, diags);
-            }
+fn check_struct_literal(expression: &Expr, position: Pos, types: &HashMap<String, String>, structs: &StructTable, diags: &mut Vec<Diagnostic>) {
+    let prototype = &expression.args[0].val;
+    let Some(fields) = structs.get(prototype) else { return };
+    for pair in expression.args[1..].chunks_exact(2) {
+        let name = &pair[0].val;
+        let Some(target) = fields.get(name) else {
+            write_diagnostic(diags, position, format!("{prototype}/ 未定义字段 {name}"));
+            continue;
+        };
+        let value = &pair[1];
+        let start = diags.len();
+        check_rhs(target, value, &arg_type(value, types), target.starts_with('*'), diags);
+        for error in &mut diags[start..] {
+            error.pos = position;
+            error.message = format!("{prototype}/{name}: {}", error.message);
         }
-        i += 2;
     }
 }
 
@@ -3499,8 +3480,8 @@ fn walk_inst(
     check_declared_write_slots(s, tm, annotated, diags);
     check_implicit_deref_member(e, tm, declared, diags);
     check_resolve_write_slot(s, e, tm, diags);
-    if e.op == "struct/new" {
-        check_struct_literal(e, structs, diags);
+    if e.call_kind == ast::CallKind::Syntax && e.op == "struct/new" {
+        check_struct_literal(e, s.pos, tm, structs, diags);
     }
     if (e.op == "compactarray/set") && e.args.len() >= 2 {
         if let Some(w) = s.writes.first() {

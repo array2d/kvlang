@@ -252,19 +252,20 @@ pub struct StructDecl {
     pub fields: Vec<Field>,
 }
 
+fn typed_name(name: &str, ty: &str) -> String {
+    let suffix = if super::langtype::is_xvaluegroup(ty) && !name.ends_with('/') { "/" } else { "" };
+    format!("{name}{suffix}:{ty}")
+}
+
 impl StructDecl {
     pub fn sig_string(&self) -> String {
-        let mut sb = format!("struct {} {{", self.name);
+        let mut sb = format!("def {}/ {{", self.name);
         for (i, fld) in self.fields.iter().enumerate() {
             sb.push_str(if i > 0 { "; " } else { " " });
-            sb.push_str(&fld.name);
-            if !fld.ty.is_empty() {
-                sb.push(':');
-                sb.push_str(&fld.ty);
-            }
-            if let Some(d) = &fld.default {
+            sb.push_str(&typed_name(&fld.name, &fld.ty));
+            if let Some(default) = &fld.default {
                 sb.push('=');
-                sb.push_str(&d.to_string());
+                sb.push_str(&default.to_string());
             }
         }
         sb.push_str(" }");
@@ -413,10 +414,12 @@ impl Expr {
     }
 
     pub(crate) fn member_path(&self) -> String {
-        if let [base, member] = self.args.as_slice() {
-            return format!("{base}/{}", member.val);
+        let mut path = self.args[0].to_string();
+        for member in &self.args[1..] {
+            path.push('/');
+            path.push_str(&member.val);
         }
-        self.to_string()
+        path
     }
 
     fn string_prec(&self, outer_prec: i32) -> String {
@@ -446,6 +449,14 @@ impl Expr {
             }
             return s;
         }
+        if self.call_kind == CallKind::Syntax && self.op == "map/new" {
+            return group_literal(&self.args, self.named_members);
+        }
+        if self.call_kind == CallKind::Syntax && self.op == "struct/new" {
+            let prototype = self.args[0].val.trim_start_matches("/lib/");
+            let fields = group_literal(&self.args[1..], true);
+            return if self.named_members { fields } else { format!("{prototype}{fields}") };
+        }
         let p = symbol::lookup(&self.op).precedence;
         if p > 0 && self.args.len() == 2 {
             let left = self.args[0].string_prec(p);
@@ -467,6 +478,18 @@ impl Expr {
         };
         format!("{name}({})", args.join(", "))
     }
+}
+
+fn group_literal(values: &[Expr], named: bool) -> String {
+    if values.is_empty() {
+        return "{}".into();
+    }
+    let items: Vec<_> = if named {
+        values.chunks_exact(2).map(|pair| format!("{}={}", pair[0].val, pair[1])).collect()
+    } else {
+        values.iter().map(ToString::to_string).collect()
+    };
+    format!("{{ {} }}", items.join(", "))
 }
 
 impl fmt::Display for Expr {
@@ -545,10 +568,11 @@ impl Instruction {
             .iter()
             .enumerate()
             .map(|(j, w)| {
+                let name = write_name(w);
                 if j < self.write_types.len() && !self.write_types[j].is_empty() {
-                    format!("{w}:{}", self.write_types[j])
+                    typed_name(&name, &self.write_types[j])
                 } else {
-                    w.clone()
+                    name
                 }
             })
             .collect();
@@ -591,21 +615,6 @@ impl fmt::Display for Instruction {
         if e.op == "compactarray/new" {
             let args: Vec<String> = e.args.iter().map(|a| a.to_string()).collect();
             let s = format!("[{}]", args.join(", "));
-            if !self.writes.is_empty() {
-                if self.arrow_left {
-                    return write!(f, "{writes}{}{s}", self.left_arrow());
-                }
-                return write!(f, "{s}{}{writes}", symbol::ARROW_RIGHT);
-            }
-            return write!(f, "{s}");
-        }
-        if e.op == "map/new" {
-            let items: Vec<String> = e.args.iter().map(ToString::to_string).collect();
-            let s = if items.is_empty() {
-                "{}".to_string()
-            } else {
-                format!("{{ {} }}", items.join(", "))
-            };
             if !self.writes.is_empty() {
                 if self.arrow_left {
                     return write!(f, "{writes}{}{s}", self.left_arrow());
@@ -852,7 +861,7 @@ impl File {
         }
         for f in &self.funcs {
             let n = pkg_node(&mut root, &f.pkg);
-            if f.sig.name == "init" {
+            if f.declaration.is_none() {
                 n.body.extend(f.body.clone());
             } else {
                 n.funcs.push(f.clone());
@@ -986,6 +995,24 @@ fn is_operator_char(c: u8) -> bool {
     symbol::scanner_one_char_ops().contains(&c)
 }
 
+fn write_name(path: &str) -> String {
+    let Some((base, suffix)) = path.split_once('/').filter(|(base, _)| !base.is_empty()) else {
+        return path.to_owned();
+    };
+    let mut name = base.to_owned();
+    for segment in suffix.split('/') {
+        name.push('/');
+        if segment.starts_with('{') || is_bare_member_key(segment) {
+            name.push_str(segment);
+        } else {
+            name.push('"');
+            name.push_str(&escape_string(segment));
+            name.push('"');
+        }
+    }
+    name
+}
+
 fn member_seg_text(seg: &Expr) -> String {
     if !seg.is_leaf() {
         return format!("{{{seg}}}");
@@ -1008,7 +1035,8 @@ fn is_bare_member_key(v: &str) -> bool {
     let Some(&c0) = b.first() else {
         return false;
     };
-    if b.iter().all(u8::is_ascii_digit) {
+    let digits = b.strip_prefix(b"-").unwrap_or(b);
+    if !digits.is_empty() && digits.iter().all(u8::is_ascii_digit) {
         return true;
     }
     if c0 == b'[' {

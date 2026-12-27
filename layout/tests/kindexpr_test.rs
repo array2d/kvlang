@@ -59,11 +59,11 @@ fn accept_known_kinds_on_literal() {
         "\ts:char/utf8 = \"hi\"\n",
         "\tx:[]int64 = [1, 2]\n",
         "\tx:[2]float32 = [1.0, 2.0]\n",
-        "\tp:Point = {x=1}\n",
-        "\tm:'[]char/utf8'int64 = {}\n",
+        "\tp/:Point = {x=1}\n",
+        "\tm/:'[]char/utf8'int64 = {}\n",
     ];
     for body in cases {
-        let src = format!("struct Point {{\n\tx:int64=0\n}}\ndef f() -> () {{\n{body}}}\n");
+        let src = format!("def Point/ {{\n\tx:int64=0\n}}\ndef f() -> () {{\n{body}}}\n");
         assert_eq!(errors(&src), Vec::<String>::new(), "src: {src}");
     }
 }
@@ -85,14 +85,14 @@ fn reject_any_annotation_on_literal() {
 
 #[test]
 fn accept_non_literal_rhs() {
-    let src = "def f() -> () {\n\t7 -> y\n\tx:int = y\n}\n";
+    let src = "def f() -> () {\n\t7 -> y\n\tx/:int = y\n}\n";
     assert_eq!(errors(src), Vec::<String>::new());
 }
 
 #[test]
 fn reject_non_kind_struct_field_default() {
     for ty in ["int", "intg64", "float", "uint"] {
-        let src = format!("struct S {{\n\tf:{ty}=0\n}}\n");
+        let src = format!("def S/ {{\n\tf:{ty}=0\n}}\n");
         let msgs = errors(&src);
         assert!(
             msgs.iter()
@@ -100,13 +100,13 @@ fn reject_non_kind_struct_field_default() {
             "{src} should reject {ty:?}, got {msgs:?}"
         );
     }
-    let ok = "struct S {\n\tf:int64=0\n\tg:float64=0.0\n\th:bool=false\n\tn:[]char/utf32=\"a\"\n}\nstruct N {\n\tv:int64=0\n\tnext:*N=None\n}\n";
+    let ok = "def S/ {\n\tf:int64=0\n\tg:float64=0.0\n\th:bool=false\n\tn:[]char/utf32=\"a\"\n}\ndef N/ {\n\tv:int64=0\n\tnext:*N=None\n}\n";
     assert_eq!(errors(ok), Vec::<String>::new());
 }
 
 #[test]
 fn accept_bare_name_as_struct_on_brace_literal() {
-    let src = "def f() -> () {\n\tx:int = {}\n\ty:intg64 = {a=1}\n\tp:Point = {}\n}\nstruct Point {\n\tx:int64=0\n}\n";
+    let src = "def f() -> () {\n\tx/:int = {}\n\ty/:intg64 = {a=1}\n\tp/:Point = {}\n}\ndef Point/ {\n\tx:int64=0\n}\n";
     assert_eq!(errors(src), Vec::<String>::new());
 }
 
