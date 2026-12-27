@@ -6,7 +6,7 @@ lib kvlang/spec/附录/表达式 {
 expr        = primary { infix_primary }
             | prefix_unary primary
 
-primary     = literal | ident | path
+primary     = literal | ident | group_name | path
             | primary "/" ident                       (* 成员读：静态键 *)
             | primary "/" "{" ident "}"                   (* 成员读：动态键 *)
             | primary "/" "[" expr { "," expr } "]"   (* 坐标访问（map 元素/张量坐标） *)
@@ -37,7 +37,8 @@ literal     = integer | float | string | "None" | "true" | "false"
 array_literal  = "[" [ expr { "," expr } ] "]"
                (* compact 形态：元素连续打包进单个 XValue，head kind=元素类型；须定长同类型 *)
 
-struct_literal = "{" [ ident "=" expr { (stmt_sep) ident "=" expr } ] "}"
+struct_literal = [ structref ] "{" [ field_init { stmt_sep field_init } ] "}"
+field_init     = ( ident | group_name ) "=" expr
                (* {k1=v1; k2=v2}，key 为静态标识符，落 struct *)
 
 map_literal    = "{" [ expr { (stmt_sep | ",") expr } ] "}"

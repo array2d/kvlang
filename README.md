@@ -177,13 +177,13 @@ The first call initializes the local slot `total:int64` to 10. The second update
 ### Ten Rules (read this first)
 
 1. Multiplication is `×`, division is `÷`. `*` is not multiply (it is the pointer / dereference operator). `/` is not divide (it is the path separator and comment marker).
-2. There is no `int` / `float` / `char` shorthand and no `object`. Numbers have explicit widths (`int64`, `float64`, …). Strings use `[]char/<encoding>`. Use `def Name/ { … }` to define a record and `r/:Name = {k=v}` to create one.
+2. There is no `int` / `float` / `char` shorthand and no `object`. Numbers have explicit widths (`int64`, `float64`, …). Strings use `[]char/<encoding>`. Use `def Name/ { … }` to define a record and `r/:Name/ = {k=v}` to create one.
 3. Assignment goes both ways: `expr -> slot` (write slot on the right) and `slot = expr` (write slot on the left). `=` is not an expression — equality is `==`. There is no `<-`.
 4. One instruction per line, clearest; `;` is equivalent to a newline (`a = 1; b = 2` is legal).
 5. Use `//` for line comments and `/* */` for nested block comments. In signatures, `#name` labels a parameter after its type.
 6. Strings are only `"…"` (escaped) or `r"…"` / `r#"…"#` (raw). No `"""` triple quotes, no backticks.
 7. Read parameters are read-only. Ordinary write parameters are write-only. To update an existing value, initialize it at the call site and declare it once on the write side as `inplace *int64 #total`.
-8. Array types carry a `[]` prefix, as in `a:[]int64 = [1, 2, 3]`. Declare an empty map with a trailing `/` on its name and an explicit type, as in `d/:'[]char/utf32'int64 = {}`.
+8. Array types carry a `[]` prefix, as in `a:[]int64 = [1, 2, 3]`. Every group name ends in `/`, including type references and arguments. Give an empty map an explicit type, as in `d/:'[]char/utf32'int64 = {}`.
 9. `+` only joins like with like: char+char concatenates, number+number adds; `"label" + n` is a TypeError. For labeled output use multiple arguments: `println("answer =", n)` (space-separated).
 10. Functions pass results through write parameters. For `rwfunc f(int64 #x) -> (*int64 #result) { x + 1 -> *result }`, the call `f(3) -> y:int64` writes 4 into `y`.
 
@@ -282,17 +282,17 @@ def Point/ {
     x:int64=0
     y:int64=0
 }
-def set_point(*int64 #x, *int64 #y) -> (*Point #point) {
+def set_point(*int64 #x, *int64 #y) -> (*Point/ #point) {
     *x -> (*point)/x
     *y -> (*point)/y
 }
 def test() -> () {
-    set_point(3, 4) -> p/:Point
+    set_point(3, 4) -> p/:Point/
     _println(p/x, p/y)
 }
 ```
 
-This prints `3 4`. The prototype lives at `/lib/Point`. The type name is `Point`. The caller declares `p/:Point`, and the function accesses its field through `(*point)/x`.
+This prints `3 4`. The prototype lives at `/lib/Point/`. Use the full group name `Point/` as the type and `p/` as an argument. The caller declares `p/:Point/`, and the function accesses its field through `(*point)/x`.
 
 ### Pointers
 

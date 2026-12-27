@@ -2,8 +2,8 @@
 lib kvlang/spec/类型系统/struct {
 	r####"# struct
 
-`def Name/` 定义结构体，原型位于 `/lib/<Name>`（空 body 目录节点，实例 langtype 为原型路径如
-`/lib/Point`），字段带类型标注与默认值：
+`def Name/` 定义结构体，原型位于 `/lib/<Name>/`（空 body 目录节点，实例 langtype 为原型路径如
+`/lib/Point/`），字段带类型标注与默认值：
 
 ```kv
 def Point/ {
@@ -12,29 +12,29 @@ def Point/ {
 }
 ```
 
-实例声明 `p/:Point = {x=3.0 y=4.0}` 指定原型和字段初值。layout 按已登记的原型检查字段名称和类型，并生成 `struct/_new`。执行字面量需要相应读写码。
+实例声明 `p/:Point/ = {x=3.0 y=4.0}` 指定原型和字段初值。layout 按已登记的原型检查字段名称和类型，并生成 `struct/_new`。执行字面量需要相应读写码。
 
-也可以通过写参数初始化结构体成员。此例的 `*Pair` 作为目标类型引用，普通函数用 `(*pair)/x` 访问传入键的字段。
+也可以通过写参数初始化结构体成员。此例的 `*Pair/` 作为目标类型引用，普通函数用 `(*pair)/x` 访问传入键的字段。
 
 ```kv
 def Pair/ {
     x:int64=0
     y:int64=0
 }
-def set_pair(*int64 #x, *int64 #y) -> (*Pair #pair) {
+def set_pair(*int64 #x, *int64 #y) -> (*Pair/ #pair) {
     *x -> (*pair)/x
     *y -> (*pair)/y
 }
 def test() -> () {
-    set_pair(3, 4) -> p/:Pair
+    set_pair(3, 4) -> p/:Pair/
     _println(p/x, p/y)
 }
 ```
 
-在签名中，结构类型以原型路径 `/lib/<Name>`（**structref** 类型表达式 atom）标注（见 [[langtype签名类
+在签名中，结构类型以原型路径 `/lib/<Name>/`（**structref** 类型表达式 atom）标注（见 [[langtype签名类
 型表达式]]）。结构值可存进 map（int 键、struct 值）、以 kvlang 指针（绝对路径）连成链表/树/图（见
 `tutorial/runtimec/12-struct/`）。
 
-struct 原型**不是**平行于 kvspace 的类型注册表——它就是 KV 树里的一个 KV 目录节点（`/lib/<Name>`，字段的 langtype 属性保存类型，body 保存默认值），故不与「数据结构全在 KV 树」的原则冲突（见 [[程序即数据结构]]）。
+struct 原型**不是**平行于 kvspace 的类型注册表——它就是 KV 树里的一个 KV 目录节点（`/lib/<Name>/`，字段的 langtype 属性保存类型，body 保存默认值），故不与「数据结构全在 KV 树」的原则冲突（见 [[程序即数据结构]]）。
 "#### -> /lib/kvlang/spec/类型系统/struct
 }

@@ -6,7 +6,7 @@ lib kvlang/spec/类型系统/归属与存储 {
 
 | 登记路径 | 源码定义 | KVSpace 类型 |
 |---|---|---|
-| `/lib/a/Point` | `def Point/` | `def struct` |
+| `/lib/a/Point/` | `def Point/` | `def struct` |
 | `/lib/a/_foo` | `def _foo(…) -> (…)` | `def rwkernel` |
 | `/lib/a/foo/.text/[0,0]` | `def foo(…) -> (…)` | `rwfunc` |
 
@@ -20,7 +20,7 @@ lib kvlang/spec/类型系统/归属与存储 {
 
 普通函数和读写码的参数必须声明类型。普通函数的每位形参只有一种类型。读写码可省略别名，可用 `|` 枚举允许的类型。独立实现文件首行使用 `def _foo(…) -> (…)` 形式的机器声明。
 
-局部变量首次声明必须标注类型。map 和结构体等组名以 `/` 结尾，如 `m/:'int64'int64` 和 `p/:Point`。指针变量仍写作 `next:*Point`。
+组名一律以 `/` 结尾。声明 `p/:Point/`，传参 `f(p/)`，成员 `p/x`。指针自身是普通键，如 `next:*Point/`。
 
 "#### -> /lib/kvlang/spec/类型系统/归属与存储
 }

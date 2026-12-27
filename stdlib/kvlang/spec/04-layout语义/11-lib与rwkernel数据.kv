@@ -14,7 +14,7 @@ lib kvlang/spec/layout语义/lib与rwkernel数据 {
 | **rwfunc** | 用户函数 | 是 | `rwfunc` | `/lib/<pkg>/<name>/` |
 | **def rwkernel 路由头** | 显式声明的 rwkernel 签名 | 否，无 kvlang 实现体 | `def rwkernel` | `/lib/<op>` |
 | **lib 数据** | 常量 | 否，单 XValue | 值类型 | `/lib/<name>` |
-| **struct 原型** | 结构体原型 | 否 | `def struct` | `/lib/<Name>` |
+| **struct 原型** | 结构体原型 | 否 | `def struct` | `/lib/<Name>/` |
 
 函数、库数据、结构体原型和显式 rwkernel 签名都位于 `/lib`。
 签名不含 kvlang 函数体。v9 实验把 CPU 二进制体单独放在 `/rwkernel/<后端>/<名称>`，保留 `/lib` 中的原函数。

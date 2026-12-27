@@ -79,7 +79,7 @@ langtype 以 `@` 开头表示值本体在扩展世界（SHM/GPU/文件），前�
 
 ## 成员枚举
 
-散 key 数组的 base key 是空 body 的 map 头（key 不以 `/` 结尾）；元素落在 `base/[i]` 等物理 key。KVSpace 按此前缀枚举成员，不保存独立索引矩阵。`kvspaceMkindex` 只为目录建位置，**body 与 langtype 归上层**、不带 capacity（见 [[存储层ABI]]）；成员按 `/` 前缀枚举。
+稀疏数组的组键 `base/` 保存 map 头，元素落在 `base/1` 等带类型的成员键上。KVSpace 按此前缀枚举成员，不保存独立索引矩阵。`kvspaceMkindex` 只为目录建位置，**body 与 langtype 归上层**、不带 capacity（见 [[存储层ABI]]）；成员按 `/` 前缀枚举。
 
 "#### -> /lib/kvlang/spec/kvspace模型/数组两种物理形态
 }

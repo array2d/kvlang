@@ -30,7 +30,7 @@ formatter_segment
                                                     键值编码可 utf8/utf32/ascii；格式化点统一转 UTF-8 路径文本 *)
             | "[int64]"
 memitemvalue = type_expr                         (* item 值/body 类型 *)
-structref   = path                               (* struct 原型路径，如 /lib/Point *)
+structref   = [ "/lib/" ] name "/"
 char_enc    = "char/utf8" | "char/utf32" | "char/ascii"
 scalar      = "bool"
             | "int8" | "int16" | "int32" | "int64"

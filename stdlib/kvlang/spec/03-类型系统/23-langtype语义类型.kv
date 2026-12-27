@@ -14,7 +14,7 @@ lib kvlang/spec/类型系统/langtype语义类型 {
 | `[]T`、`[.]T` | 连续元素缓冲 | bufferarray：一维、运行期长度，容量是分配属性 |
 | `rwfunc`、`def rwkernel` | 5 字节计数头 | `.text/[0,0]` 签名锚点、读写码声明 |
 | `rwfunc`、`rwkernel` | 5 字节计数头和目标名 | `.text/[s0,0]` 调用槽，s0 ≥ 1 |
-| `'[]char/utf8'int64`、`/lib/Point` | 空 body | map/struct 容器头，成员为物理 `/` key |
+| `'[]char/utf8'int64`、`/lib/Point/` | 空 body | map/struct 容器头，成员为物理 `/` key |
 | `def struct`、`lib`、`rwfunc` 目录 | 空 body | 目录值，成员为物理 `/` key |
 | `def langtype` | 类型定义文本 | `rwfunc` 的 `.param/` 或读写码声明的参数槽 |
 
