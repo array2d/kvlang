@@ -1983,10 +1983,10 @@ fn slot_static_type(
             return narrow_union(t, lookup_name, stable);
         }
     }
-    if let Some(t) = stable.get(lookup_name).filter(|t| !t.is_empty()) {
-        return t.clone();
-    }
-    lower::type_set_slot_type(type_sets, lookup_name).unwrap_or_default()
+    let inferred = stable.get(lookup_name).filter(|t| !t.is_empty()).cloned()
+        .or_else(|| lower::type_set_slot_type(type_sets, lookup_name))
+        .unwrap_or_default();
+    if is_deref { lower::deref_value_type(&inferred).to_string() } else { inferred }
 }
 
 fn read_slot_type(

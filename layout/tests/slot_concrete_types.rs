@@ -102,6 +102,23 @@ def scale(*float64 #factor) -> (inplace *'int64'float64 #values) {
 }
 
 #[test]
+fn functions_write_the_value_at_a_dynamic_key() {
+    let (_dir, mut kv) = compile("dynamic_target", r#"
+def square(*int64 #number) -> (*int64 #result) {
+    *number × *number -> *result
+}
+def fill(*int64 #number) -> (*'int64'int64 #destination) {
+    i:int64 = 0
+    square(*number) -> (*destination)/{i}
+}
+"#);
+    let pointer = slot_text(&mut kv, "/lib/fill/.text/@[2]int32:2,1");
+    let (name, kind) = pointer.split_once('\0').unwrap();
+    assert_eq!(kind, "*int64");
+    assert_eq!(slot_text(&mut kv, "/lib/fill/.text/@[2]int32:3,1"), format!("*{name}\0int64"));
+}
+
+#[test]
 fn map_parameter_presence_uses_member_pointer_type() {
     let (_directory, mut space) = compile("parameter_presence", r#"
 def probe(*'int64'int64 #members, *int64 #key) -> (*bool #found) {
