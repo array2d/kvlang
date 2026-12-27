@@ -236,10 +236,16 @@ LIBRARIES = {
     "13-stdlib/time": ("time",),
     "13-stdlib/xv": ("xv",),
     "14-networld": ("string", "path", "networld/fs", "networld/edit", "networld/python", "networld/shell"),
+    "15-vthread": ("string", "networld/shell"),
 }
 
 
-def _run_test_file(f: Path, expects: list[str], env: dict) -> tuple[bool, str]:
+def expected_diagnostic(source: Path) -> str:
+    marker = re.search(r"^// 期望错误: (.+)$", source.read_text(encoding="utf-8"), re.MULTILINE)
+    return marker[1].strip() if marker else ""
+
+
+def _run_test_file(f: Path, expects: list[str], env: dict, diagnostic: str = "") -> tuple[bool, str]:
     """Rust layout → kvspace(dsn) → runtime（bin/kvlang，链 C ABI），检查输出。"""
     group = f.parent.relative_to(ROOT / "tutorial").as_posix()
     libraries = [ROOT / "stdlib" / (name + ".kv") for name in LIBRARIES.get(group, ())]
@@ -256,6 +262,10 @@ def _run_test_file(f: Path, expects: list[str], env: dict) -> tuple[bool, str]:
         for source in [*libraries, f]:
             layout = subprocess.run([LAYOUT_BIN, source, address], capture_output=True, text=True,
                                     timeout=60, cwd=ROOT, env=environment)
+            if source == f and diagnostic:
+                if layout.returncode == 0:
+                    return False, f"layout accepted source, expected {diagnostic}"
+                return layout.returncode == 1 and diagnostic in layout.stderr, layout.stderr.strip()[:240]
             if layout.returncode != 0:
                 return False, f"{source.name} layout failed: {layout.stderr.strip()[:140]}"
             entries = layout.stdout.removeprefix("ENTRY=").strip().splitlines()
@@ -348,10 +358,12 @@ def main():
             skipped += 1
             continue
         expects = parse_expects(f)
-        if not expects:
+        diagnostic = "" if expects else expected_diagnostic(f)
+        if not expects and not diagnostic:
+            skipped += 1
             continue
         try:
-            ok, detail = _run_test_file(f, expects, _KV_ENV)
+            ok, detail = _run_test_file(f, expects, _KV_ENV, diagnostic)
             if ok:
                 print(f"{GREEN}✅ {prefix} {rel}{NC}")
                 passed += 1
