@@ -146,6 +146,14 @@ static void arrayAccess(const Library &library, Kernel &kernel, Instruction &ste
     auto input = library.parameter(base, -1);
     auto output = library.parameter(base, 1);
     library.bindBuiltin(kernel, step.target);
+    if (step.target == "compactarray/_shape") {
+        auto &dimensions = step.writes.front();
+        require(step.reads.size() == 1 && signature == string("\1\0\1\0\0", 5) &&
+                    accepts(input, "[+]" + element) && output == "[]int64", "invalid array shape signature");
+        require(!dimensions.name.empty() && !dimensions.name.starts_with('*') && dimensions.type == output,
+                "shape requires a local []int64 result");
+        return;
+    }
     if (step.target == "compactarray/_numel") {
         require(step.reads.size() == 1 && signature == string("\1\0\1\0\0", 5) &&
                     accepts(input, "[+]" + element) && output == "int64", "invalid array count signature");
@@ -834,6 +842,15 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
                         bind(step.writes[i], child->outputs[i], int(i + 1));
                 }
             }
+            if (step.target == "compactarray/_shape") {
+                const auto &source = function.bindingSlot(step.reads.front()).name;
+                require(function.inplace.contains(source) || std::ranges::any_of(function.inputs, [&](const auto &input) {
+                    return input.name == source;
+                }), "shape requires an array bound to the original key");
+                const auto &shape = step.writes.front();
+                require(types.emplace(shape.name, shape.type).first->second == shape.type, "shape type mismatch");
+                continue;
+            }
             if (step.target == "compactarray/_set" || step.memberWrite) continue;
             for (auto &write : step.writes) {
                 require(!write.name.empty() && !write.name.starts_with("*[0,-"),
@@ -862,6 +879,10 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
     validateFlow(kernel, function);
     function.writesAtReturn = writesOnlyAtReturn(kernel, function);
     classifyRecursion(function);
+    if (!function.retained.empty())
+        require(std::ranges::none_of(function.rows, [](const auto &row) {
+            return row.second.target == "compactarray/_shape";
+        }), "a local array shape cannot cross a suspended recursive call");
     bool traceRecursion = !kernel.region() && (!function.tail.empty() || !function.retained.empty()) &&
                           (!kernel.functions.front().inplace.empty() || std::ranges::any_of(kernel.functions, mayFail));
     function.traceTail = !function.tail.empty() && traceRecursion;
@@ -872,7 +893,8 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
                 const auto &name = output.name;
                 if (name == "_" || name.starts_with("*")) continue;
                 if (region && std::ranges::find(function.outputs, name, &Operand::name) != function.outputs.end()) continue;
-                uint8_t kind = step.target == "kvlang/_resolvekey" ? RWKERNEL_INTEGER_MAP : scalar(output.type);
+                uint8_t kind = step.target == "kvlang/_resolvekey" ? RWKERNEL_INTEGER_MAP :
+                               step.target == "compactarray/_shape" ? RWKERNEL_READ_ARRAY : scalar(output.type);
                 function.frameLocals.try_emplace(name, uint64_t(row) << 32 | (column + 1) << 8 | kind);
             }
         }

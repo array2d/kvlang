@@ -1108,7 +1108,7 @@ static int restore_locals(Frame *frame, const SavedFrame *saved) {
         int column = (uint32_t)slot >> 8;
         uint8_t kind = slot;
         uint64_t value = saved->locals[2 * i + 1];
-        if (kind && kind != RWKERNEL_INTEGER_MAP) {
+        if (kind && kind != RWKERNEL_INTEGER_MAP && kind != RWKERNEL_READ_ARRAY) {
             REQUIRE_SUCCESS(write_operand(frame, column, kind, value));
             continue;
         }
@@ -1116,7 +1116,17 @@ static int restore_locals(Frame *frame, const SavedFrame *saved) {
         Slice type;
         Binding binding;
         REQUIRE_SUCCESS(destination(frame, column, key, &type, &binding));
-        if (kind == RWKERNEL_INTEGER_MAP) {
+        if (kind == RWKERNEL_READ_ARRAY) {
+            frame->position.row = value;
+            Slot source;
+            REQUIRE_SUCCESS(resolve_operand(frame, -1, &source, NULL, NULL));
+            int64_t dimensions[KVLANG_XVALUE_COMPACT_MAX_AXES];
+            CompactShape shape;
+            REQUIRE_SUCCESS(compact_inspect(source, dimensions, &shape));
+            char name[sizeof "[4294967295]int64"];
+            snprintf(name, sizeof name, "[%u]int64", shape.rank);
+            REQUIRE_SUCCESS(store(frame->space, key, name, dimensions, shape.rank * sizeof *dimensions));
+        } else if (kind == RWKERNEL_INTEGER_MAP) {
             REQUIRE_SUCCESS(binding_key(frame, -1, &binding));
             kvspace_segment_t member = {&value, sizeof value, KVSPACE_INT64, 0};
             uint8_t path[KEY_CAPACITY];

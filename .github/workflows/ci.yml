@@ -2787,6 +2787,16 @@ jobs:
                       }
                   }
                   def test() -> () { countdown(3) -> answer:int64 }""", ["frames=5","next = int64:2","[0,-1] = int64:0"]),
+                  ("dimension", """def dimension(*[+]int64 #left, *[+]int64 #right) -> (*int64 #result) {
+                      compactarray/_shape(*left) -> dimensions:[]int64
+                      if (dimensions[0] > 1) { compactarray/_shape(*right) -> dimensions }
+                      dimensions[3] -> *result
+                  }
+                  def test() -> () {
+                      a:[2,1]int64 = []
+                      b:[1,3,2]int64 = []
+                      dimension(a,b) -> result:int64
+                  }""", ["dimensions = [3]int64:[1,3,2]", "cur = rwkernel:compactarray/_at"]),
                   ("change_rank", """def change_rank() -> (inplace *[+]float64 #a) {
                       4.5 -> (*a)[0,1]
                       9.5 -> (*a)[1]
@@ -3189,6 +3199,20 @@ jobs:
                   _println(_read_matrix(values,1,1))
               }""")
               assert execute("explicit_matrix") == "15"
+              layout("""def corners(*[+]int64 #matrix) -> (*int64 #total) {
+                  compactarray/_shape(*matrix) -> axes:[]int64
+                  (*matrix)[0,axes[1] - 1] + (*matrix)[axes[0] - 1,0] -> *total
+              }
+              def test() -> () {
+                  data:[+]int64 = [1,2,3,4,8,9]
+                  compactarray/_reshape(2,3) -> data
+                  _println(corners(data))
+                  compactarray/_reshape(3,2) -> data
+                  _println(corners(data))
+              }""")
+              assert execute().splitlines() == ["7","10"]
+              assert compile_code("corners") == "/rwkernel/llvm/_corners"
+              assert execute().splitlines() == ["7","10"]
               stairs = Path("tutorial/08-leetcode/070_climb_stairs.kv").read_text()
               layout(stairs)
               assert execute() == "8"

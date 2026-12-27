@@ -64,7 +64,7 @@ class Flow {
             const auto &group = function.bindingSlot(step.writes.front());
             return local(group) || function.outputGroup(group.name);
         }
-        if (step.target == "string/_char")
+        if (step.target == "string/_char" || step.target == "compactarray/_shape")
             return step.writes.size() == 1 && local(step.writes.front()) && !step.writes.front().name.empty();
         if (step.target == "compactarray/_set") {
             if (step.writes.size() != 1 || step.reads.size() < 2) return false;
@@ -243,6 +243,13 @@ class Flow {
             }
             vector<Operand> recovery;
             for (auto &[name, position] : definitions) {
+                if (region.rows.at(position.first).target == "compactarray/_shape") {
+                    if (region.inplace.contains(name)) {
+                        missed.push_back({instructionKey(function.name, position.first), "shape needs a separate local result"});
+                        return;
+                    }
+                    continue;
+                }
                 if (region.rows.at(position.first).target == "kvlang/_resolvekey") {
                     if (liveAfter(name)) {
                         missed.push_back({instructionKey(function.name, position.first), "member path crosses the region exit"});
