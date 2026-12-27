@@ -9,7 +9,7 @@ def test() -> () {
 	99 -> a[0]
 	77 -> a[2]
 	_println("a =", a[0], a[1], a[2])
-	m:[4]int64 = compactarray/newreshape([1, 2, 3, 4], 2, 2)
+	m:[2,2]int64 = [1, 2, 3, 4]
 	7 -> m[1, 0]
 	_println("m[1,0] =", m[1, 0])
 	_println("m[0,1] =", m[0, 1])

@@ -3,12 +3,12 @@
 // 依据：04-layout语义/03-函数.kv（调用点同变量可同时读写）。
 // 期望输出:
 //   6
-def inc(*int64 #x) -> (*int64 #r) {
-	*x + 1 -> *r
+def inc() -> (inplace *int64 #x) {
+	*x + 1 -> *x
 }
 
 def test() -> () {
 	5 -> v:int64
-	inc(v) -> v
+	inc() -> v
 	_println(v)
 }

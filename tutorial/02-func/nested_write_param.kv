@@ -10,16 +10,16 @@ def inner(*int64 #n) -> (*int64 #a, *int64 #b) {
 	*a = *n
 	*b = 4
 }
-def outer1(*int64 #n) -> (*int64 #a) {
+def outer1(*int64 #n) -> (inplace *int64 #a) {
 	inner(*n) -> (*a, secondary:int64)
 	_println("outer1 a=", *a)
 	x:int64 = *a + 1
 }
-def outer(*int64 #n) -> (*int64 #a, *int64 #b) {
+def outer(*int64 #n) -> (inplace *int64 #a, inplace *int64 #b) {
 	inner(*n) -> (*a, *b)
 	_println("outer a=", *a, " b=", *b)
 }
-def fib(*int64 #n) -> (*int64 #a, *int64 #b) {
+def fib(*int64 #n) -> (inplace *int64 #a, inplace *int64 #b) {
 	if (*n <= 1) {
 		*a = 0
 		1 -> *b

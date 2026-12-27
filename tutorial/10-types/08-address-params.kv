@@ -5,10 +5,10 @@
 def inc(*int64 #x) -> (*int64 #r) {
     *x + 1 -> *r
 }
-def bump() -> (*int64 #p) {
+def bump() -> (inplace *int64 #p) {
     *p + 1 -> *p
 }
-def own() -> (*int64 #t) {
+def own() -> (inplace *int64 #t) {
     *t + 100 -> *t
 }
 def test() -> () {

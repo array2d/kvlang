@@ -11,25 +11,19 @@ def guess_number() -> (*int64 #attempts) {
 	found:int64 = 0
 	while (found == 0) {
 		s:int64 = lo + hi
-		s ÷ 2 -> mid_float:int64
-		s ÷ 2 -> mid_float_m:int64
-		mid:int64 = int64(mid_float)
+		s ÷ 2 -> mid:int64
 		tries = tries + 1
-		_println("guess #", tries, ":", mid)
 		mid == target -> hit:bool
 
 		if (hit) {
 			found = 1
-			_println("  correct!")
 		} else {
 			too_low:bool = mid < target
 
 			if (too_low) {
 				mid + 1 -> lo
-				_println("  too low, range:", lo, "-", hi)
 			} else {
 				hi = mid - 1
-				_println("  too high, range:", lo, "-", hi)
 			}
 		}
 	}
@@ -38,6 +32,5 @@ def guess_number() -> (*int64 #attempts) {
 }
 
 def test() -> () {
-
 	guess_number() -> attempts:int64
 }
