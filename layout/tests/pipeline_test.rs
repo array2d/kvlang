@@ -178,6 +178,35 @@ fn replacing_rwfunc_replaces_both_sections() {
 }
 
 #[test]
+fn repeated_layout_rebuilds_only_incomplete_or_changed_functions() {
+    let (_store, mut library) = fresh_kv();
+    let source = "def read(*int64 #x) -> (*int64 #out) { *x + 1 -> *out }\ndef test() -> () { read(8) -> x:int64 }";
+    compile(&mut library, source).unwrap();
+    let created = |kv: &Kv, name: &str| kv.get_one(&format!("/lib/{name}/‥ctime"));
+    let test = created(&library, "test");
+    let function = created(&library, "read");
+    compile(&mut library, &source.replace("+ 1", "+ 2")).unwrap();
+    assert_eq!(created(&library, "test"), test);
+    assert_ne!(created(&library, "read"), function);
+    for key in [".param/@[2]int32:0,-1", ".text/@[2]int32:1,0", ".src"] {
+        let path = format!("/lib/read/{key}");
+        let original = library.get_one(&path);
+        let previous = created(&library, "read");
+        library.del(&path).unwrap();
+        compile(&mut library, &source.replace("+ 1", "+ 2")).unwrap();
+        assert_eq!(library.get_one(&path), original);
+        assert_ne!(created(&library, "read"), previous);
+        assert_eq!(created(&library, "test"), test);
+    }
+    let previous = created(&library, "read");
+    library.del_tree("/lib/read/.text/").unwrap();
+    compile(&mut library, &source.replace("+ 1", "+ 2")).unwrap();
+    assert_ne!(created(&library, "read"), previous);
+    assert_eq!(sig(&library.get_one("/lib/read/.text/@[2]int32:1,0")), "_add");
+    assert_eq!(created(&library, "test"), test);
+}
+
+#[test]
 fn compile_simple_func() {
     let (_store, mut kv) = fresh_kv();
     let src = "def sum(*int64 #A, *int64 #B) -> (*int64 #C) {\n    *A + *B -> *C\n}\n";
@@ -372,6 +401,9 @@ fn new_layout_revokes_only_its_own_compiled_definition() {
     let source = "def math/increment(*int64 #value) -> (*int64 #result) { *value + 1 -> *result }";
     compile(&mut library, source).unwrap();
     kvlanglayout::code::publish_definition(&mut library, "math/_increment", "math/increment", "cpu/arm/aarch64").unwrap();
+    let creation = library.get_one("/lib/math/increment/‥ctime");
+    compile(&mut library, source).unwrap();
+    assert_eq!(library.get_one("/lib/math/increment/‥ctime"), creation);
     assert_eq!(body(&library.get_one("/lib/math/_increment/.isa")), b"cpu/arm/aarch64");
     for column in [-1, 1] {
         let wire = library.get_one(&format!("/lib/math/_increment/.param/@[2]int32:0,{column}"));

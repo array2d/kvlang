@@ -1059,10 +1059,17 @@ fn write_parameters(kv: &mut Kv, base: &str, signature: &FuncSig) -> Result<(), 
     let directory = keytree::lib_parameter_dir(base);
     kv.mkindex(&directory)?;
     let table = kv.coordinates(&directory)?;
+    visit_parameters(signature, |key, kind, bytes| table.write(key, kind, bytes))
+}
+
+fn visit_parameters(
+    signature: &FuncSig,
+    mut emit: impl FnMut([i32; 2], &str, &[u8]) -> Result<(), String>,
+) -> Result<(), String> {
     for (direction, parameters) in [(-1, &signature.params), (1, &signature.returns)] {
         for (index, parameter) in parameters.iter().enumerate() {
             let column = direction * (index as i32 + 1);
-            table.write([0, column], kvkind::KIND_DEF_LANGTYPE, &kvkind::parameter_body(parameter))?;
+            emit([0, column], kvkind::KIND_DEF_LANGTYPE, &kvkind::parameter_body(parameter))?;
         }
     }
     Ok(())
@@ -1278,19 +1285,22 @@ pub fn check_sub_arity(op: &str, reads: usize, writes: usize) -> Result<(), Stri
     Ok(())
 }
 
-fn next_ctime(kv: &mut Kv, key: &str) -> Result<i64, String> {
-    let previous = kv.get_one(key);
+fn creation_time(kv: &Kv, key: &str) -> Result<Option<i64>, String> {
+    let current = kv.get_one(key);
+    if current.is_empty() { return Ok(None); }
+    if ffi::wire_langtype(&current).as_deref() != Some("int64") {
+        return Err(format!("{key}: invalid ctime"));
+    }
+    let bytes = ffi::xh_body_slice(&current).try_into().map_err(|_| format!("{key}: invalid ctime"))?;
+    Ok(Some(i64::from_le_bytes(bytes)))
+}
+
+fn next_ctime(kv: &Kv, key: &str) -> Result<i64, String> {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|error| error.to_string())?;
     let now = i64::try_from(now.as_nanos()).map_err(|error| error.to_string())?;
-    if previous.is_empty() {
-        return Ok(now);
-    }
-    let bytes = ffi::xh_body_slice(&previous)
-        .try_into()
-        .map_err(|_| format!("{key}: invalid ctime"))?;
-    let next = i64::from_le_bytes(bytes)
+    let next = creation_time(kv, key)?.unwrap_or(0)
         .checked_add(1)
         .ok_or_else(|| format!("{key}: ctime overflow"))?;
     Ok(next.max(now))
@@ -1486,6 +1496,75 @@ fn visit_instructions(
     Ok(())
 }
 
+fn visit_text(
+    function: &AnalyzedFunc,
+    structs: &lower::StructTable,
+    mut emit: impl FnMut([i32; 2], &str, &[u8]) -> Result<(), String>,
+) -> Result<(), String> {
+    emit([0, 0], kvkind::KIND_RWFUNC, &kvkind::signature_body(&function.func)?)?;
+    visit_instructions(function, structs, |row, column, cell| {
+        let key = [i32::try_from(row).map_err(|_| "instruction row exceeds int32")?, column];
+        match cell {
+            Cell::Call(function, name, reads, writes, flags, _) => {
+                let kind = if function { kvkind::KIND_RWFUNC } else { kvkind::KIND_RWKERNEL };
+                emit(key, kind, &kvkind::call_body(reads, writes, flags, name)?)
+            }
+            Cell::Slot(name, kind, _) => emit(key, kvkind::KIND_RWKERNEL, &kvkind::slot_body(name, kind)),
+            Cell::Characters(value, kind, ty) => emit(key, ty, &ffi::character_bytes(kind, value)),
+            Cell::Literal(kind, bytes) => emit(key, kind, bytes),
+        }
+    })
+}
+
+fn matches_cell(wire: &[u8], kind: &str, bytes: &[u8]) -> bool {
+    ffi::wire_langtype(wire).as_deref() == Some(kind) && ffi::xh_body_slice(wire) == bytes
+}
+
+fn unchanged_function(
+    kv: &Kv,
+    base: &str,
+    function: &AnalyzedFunc,
+    structs: &lower::StructTable,
+    source: &str,
+) -> Result<bool, String> {
+    if !matches_cell(&kv.get_one(&keytree::lib_source(base)), "[]char/utf8", source.as_bytes())
+        || !matches_cell(&kv.get_one(&format!("{base}/")), kvkind::KIND_RWFUNC, &[])
+        || creation_time(kv, &format!("{base}/‥ctime"))?.is_none()
+    {
+        return Ok(false);
+    }
+    let signature = &function.func.sig;
+    let keys = kv.list(&format!("{base}/"), false, false);
+    for (directory, params) in [(keytree::lib_parameter_dir(base), true), (keytree::lib_text_dir(base), false)] {
+        if !keys.iter().any(|key| key == &directory[base.len() + 1..]) { return Ok(false); }
+        let table = kv.coordinates(&directory)?;
+        let mut same = true;
+        let mut count = 0;
+        let compare = |[row, column]: [i32; 2], kind: &str, bytes: &[u8]| {
+            count += 1;
+            same &= matches_cell(&table.read(row, column), kind, bytes);
+            Ok(())
+        };
+        if params { visit_parameters(signature, compare)? } else { visit_text(function, structs, compare)? }
+        if !same || count != kv.list(&directory, false, false).len() { return Ok(false); }
+    }
+    let labels = keytree::lib_labels_dir(&function.pkg, &signature.name);
+    if kv.list(&labels, false, false).len() != function.labels.len() { return Ok(false); }
+    for (label, row) in &function.labels {
+        let key = keytree::lib_label(&function.pkg, &signature.name, label);
+        if !matches_cell(&kv.get_one(&key), "int64", &(*row as i64).to_le_bytes()) { return Ok(false); }
+    }
+    let key = format!("{base}/{}{}", keytree::RUNTIME_MEMBER_SEP, keytree::SEG_CRASH_RESUME);
+    let record = kv.get_one(&key);
+    Ok(match &function.crash_resume {
+        Some(value) => {
+            let (text, kind) = crash_resume_record(value);
+            matches_cell(&record, &kind, text.as_bytes())
+        }
+        None => record.is_empty(),
+    })
+}
+
 fn write_func(
     kv: &mut Kv,
     a: &AnalyzedFunc,
@@ -1496,6 +1575,9 @@ fn write_func(
     let fn_ = &a.func;
     let name = keytree::qualified_name(pkg, &fn_.sig.name);
     let func_dir = keytree::lib_symbol(&name);
+    if let Some(source) = source {
+        if unchanged_function(kv, &func_dir, a, structs, source)? { return Ok(()); }
+    }
     let generated = keytree::lib_symbol(&symbol::rwkernel_instruction_prefixed_name(&name));
     let existing = kv.get_one(&generated);
     if ffi::wire_langtype(&existing).as_deref() == Some(kvkind::KIND_DEF_RWKERNEL)
@@ -1520,19 +1602,7 @@ fn write_func(
             .map_err(werr)?;
     }
     let table = kv.coordinates(&text_dir)?;
-    table.write([0, 0], kvkind::KIND_RWFUNC, &kvkind::signature_body(fn_)?)?;
-    visit_instructions(a, structs, |row, column, cell| {
-        let coordinate = [i32::try_from(row).map_err(|_| "instruction row exceeds int32")?, column];
-        match cell {
-            Cell::Call(function, name, reads, writes, flags, _) => {
-                let kind = if function { kvkind::KIND_RWFUNC } else { kvkind::KIND_RWKERNEL };
-                table.write(coordinate, kind, &kvkind::call_body(reads, writes, flags, name)?)
-            }
-            Cell::Slot(name, kind, _) => table.write(coordinate, kvkind::KIND_RWKERNEL, &kvkind::slot_body(name, kind)),
-            Cell::Characters(value, kind, ty) => table.write(coordinate, ty, &ffi::character_bytes(kind, value)),
-            Cell::Literal(kind, bytes) => table.write(coordinate, kind, bytes),
-        }
-    }).map_err(werr)?;
+    visit_text(a, structs, |key, kind, bytes| table.write(key, kind, bytes)).map_err(werr)?;
     let labels = &a.labels;
     if !labels.is_empty() {
         kv.mkindex(&keytree::lib_labels_dir(pkg, &fn_.sig.name))
