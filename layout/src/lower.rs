@@ -156,6 +156,9 @@ fn atom_matches(a: &str, v: &str) -> bool {
     {
         return ar == vr;
     }
+    if ar == "struct" {
+        return super::langtype::valid_structref(vr);
+    }
     if ar.starts_with("/lib/") || vr.starts_with("/lib/") {
         return ar == vr;
     }
@@ -665,7 +668,7 @@ fn annotate_returns_inst(inst: &mut Instruction, sigs: &SigTable) {
         }
         let full = ret.pointer_type();
         let value_type = deref_value_type(&full);
-        if inst.write_types[j].is_empty() && !value_type.is_empty() && !value_type.contains('|') {
+        if inst.write_types[j].is_empty() && !matches!(value_type, "" | "struct") && !value_type.contains('|') {
             inst.write_types[j] = value_type.to_string();
         }
     }
@@ -745,7 +748,7 @@ pub fn lower_func(fn_: &Func, structs: &StructTable) -> Result<Func, String> {
     let mut targets = HashSet::new();
     collect_goto_targets(&fn_.body, &mut targets);
     let mut body = terminate(lower_body(&fn_.body, &mut lg, None, &tm, &targets, true));
-    separate_updates(&mut body, &mut lg);
+    lower_assignments(&mut body, &mut lg, &tm, structs)?;
     if let Some(e) = lg.err {
         return Err(format!("{}: {e}", fn_.sig.name));
     }
@@ -758,10 +761,69 @@ pub fn lower_func(fn_: &Func, structs: &StructTable) -> Result<Func, String> {
     })
 }
 
-fn separate_updates(body: &mut Vec<Stmt>, labels: &mut LabelGen) {
+fn field_initializers(
+    body: &mut Vec<Stmt>,
+    base: &str,
+    kind: &str,
+    literal: Vec<Expr>,
+    structs: &StructTable,
+    position: Pos,
+) -> Result<(), String> {
+    let mut arguments = literal.into_iter();
+    let prototype = arguments.next().unwrap().val;
+    let error = |reason: String| format!("{}:{}: struct/_new: {reason}", position.line, position.col);
+    if !kind.is_empty() && kind != prototype {
+        return Err(error(format!("类型 {prototype} 与写槽 {kind} 不符")));
+    }
+    let fields = structs.get(&prototype);
+    while let Some(name) = arguments.next() {
+        let target = format!("{base}{}", name.val);
+        let field_type = match fields {
+            Some(fields) => fields.get(&name.val).ok_or_else(|| error(format!("{prototype} 未定义字段 {}", name.val)))?.as_str(),
+            None => "",
+        };
+        let value = arguments.next().unwrap();
+        if value.is_struct_literal() {
+            field_initializers(body, &target, field_type, value.args, structs, position)?;
+        } else {
+            body.push(Stmt::Instruction(Instruction {
+                expr: Some(value),
+                writes: vec![target],
+                write_types: vec![field_type.to_owned()],
+                pos: position,
+                ..Instruction::default()
+            }));
+        }
+    }
+    Ok(())
+}
+
+fn lower_assignments(
+    body: &mut Vec<Stmt>,
+    labels: &mut LabelGen,
+    types: &HashMap<String, String>,
+    structs: &StructTable,
+) -> Result<(), String> {
     for mut statement in std::mem::take(body) {
         match &mut statement {
-            Stmt::Scope(block) => separate_updates(&mut block.body, labels),
+            Stmt::Scope(block) => lower_assignments(&mut block.body, labels, types, structs)?,
+            Stmt::Instruction(instruction) if instruction.expr.as_ref().is_some_and(Expr::is_struct_literal) => {
+                let position = instruction.pos;
+                let error = |message: &str| format!("{}:{}: struct/_new: {message}", position.line, position.col);
+                let [base] = instruction.writes.as_slice() else { return Err(error("需要一个结构体写槽")) };
+                let kind = instruction.write_types.first().filter(|ty| !ty.is_empty()).cloned()
+                    .or_else(|| resolve_slot_type(base, types, structs, types))
+                    .or_else(|| types.get(base).cloned())
+                    .filter(|ty| super::langtype::valid_structref(ty))
+                    .ok_or_else(|| error("写槽必须指定具体结构体类型"))?;
+                let expression = instruction.expr.as_mut().unwrap();
+                let literal = std::mem::take(&mut expression.args);
+                expression.call_kind = ast::CallKind::Rwkernel;
+                let base = base.clone();
+                body.push(statement);
+                field_initializers(body, &base, &kind, literal, structs, position)?;
+                continue;
+            }
             Stmt::Instruction(instruction) if instruction.writes.len() == 1
                 && instruction.expr.as_ref().is_some_and(|e| e.call_kind == ast::CallKind::Syntax)
                 && instruction.flat().1.contains(&instruction.writes[0]) => {
@@ -777,6 +839,7 @@ fn separate_updates(body: &mut Vec<Stmt>, labels: &mut LabelGen) {
         }
         body.push(statement);
     }
+    Ok(())
 }
 
 fn return_inst() -> Stmt {
@@ -1244,6 +1307,10 @@ fn flatten_expr_with(e: &Expr, lg: &mut LabelGen, extra: &mut Vec<Stmt>) -> Expr
         }
         if !arg.is_leaf() {
             let flat_expr = flatten_expr_with(arg, lg, extra);
+            if e.is_struct_literal() && flat_expr.is_struct_literal() {
+                new_args.push(flat_expr);
+                continue;
+            }
             if presence {
                 let path = match flat_expr.op.as_str() {
                     ast::DEREF_OP => Some(format!("*{}", flat_expr.args[0].val)),
@@ -1262,7 +1329,7 @@ fn flatten_expr_with(e: &Expr, lg: &mut LabelGen, extra: &mut Vec<Stmt>) -> Expr
                 continue;
             }
             let mut tmp = lg.tmp();
-            let prototype = if flat_expr.op == "struct/new" {
+            let prototype = if flat_expr.is_struct_literal() {
                 tmp.push('/');
                 flat_expr
                     .args
@@ -3349,25 +3416,6 @@ fn walk_writes(
 
 pub type SigTable = HashMap<String, ast::FuncSig>;
 
-fn check_struct_literal(expression: &Expr, position: Pos, types: &HashMap<String, String>, structs: &StructTable, diags: &mut Vec<Diagnostic>) {
-    let prototype = &expression.args[0].val;
-    let Some(fields) = structs.get(prototype) else { return };
-    for pair in expression.args[1..].chunks_exact(2) {
-        let name = &pair[0].val;
-        let Some(target) = fields.get(name) else {
-            write_diagnostic(diags, position, format!("{prototype}/ 未定义字段 {name}"));
-            continue;
-        };
-        let value = &pair[1];
-        let start = diags.len();
-        check_rhs(target, value, &arg_type(value, types), target.starts_with('*'), diags);
-        for error in &mut diags[start..] {
-            error.pos = position;
-            error.message = format!("{prototype}{name}: {}", error.message);
-        }
-    }
-}
-
 fn is_concat_instruction(s: &Instruction, tm: &HashMap<String, String>) -> bool {
     let Some(e) = s.expr.as_ref() else {
         return false;
@@ -3464,9 +3512,6 @@ fn walk_inst(
     check_declared_write_slots(s, tm, annotated, diags);
     check_implicit_deref_member(e, tm, declared, diags);
     check_resolve_write_slot(s, e, tm, diags);
-    if e.call_kind == ast::CallKind::Syntax && e.op == "struct/new" {
-        check_struct_literal(e, s.pos, tm, structs, diags);
-    }
     if (e.op == "compactarray/set") && e.args.len() >= 2 {
         if let Some(w) = s.writes.first() {
             if let Some(cty) = declared.get(w) {

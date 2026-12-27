@@ -18,11 +18,22 @@ typedef struct {
     const char *type;
     const KVLangSlot *inputs;
     unsigned count;
-    const kvspace_anchor_t *anchor;
+    const kvspace_anchor_t *anchor, *library;
 } RWKernelCall;
 
 static inline bool slot_is(KVLangSlice slice, const char *type) {
     return slice.length == strlen(type) && !memcmp(slice.data, type, slice.length);
+}
+
+static inline int slot_struct_prototype(void *space, const kvspace_anchor_t *library, const char *type) {
+    size_t length = strlen(type);
+    if (length < 7 || strncmp(type, "/lib/", 5) || type[length - 1] != '/') return -EINVAL;
+    uint64_t offset;
+    int status = kvspaceResolveOffset(space, type + 5, length - 5, library, KVSPACE_TEXT_STRICT, &offset);
+    if (status) return status;
+    KVLangSlice kind;
+    kind.length = kvlangXvalueAttrLangtype(kvspaceXvalueInProcessAddress(space) + offset, &kind.data);
+    return slot_is(kind, "def struct") ? 0 : -EINVAL;
 }
 
 static inline int match_implementation(const uint8_t *body, const char *expected) {

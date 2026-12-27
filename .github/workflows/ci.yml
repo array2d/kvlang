@@ -1616,7 +1616,26 @@ jobs:
           def statistics(path):
               result = command("bin/v9","check",store,path,"--statistics","-fdiagnostics-format=json")
               return [json.loads(line) for line in result.stderr.splitlines()]
-          assert statistics("/lib/")[-1] == {"level":"summary","compute":48,"slot":11,"host":25}
+          assert statistics("/lib/")[-1] == {"level":"summary","compute":48,"slot":12,"host":25}
+          layout("""def Sample/ { point/:Location/={}; point:int64=58 }
+          def Location/ { x:int64=21; y:int64=72 }
+          def build(*int64 #value) -> (*Sample/ #result) {
+            Sample/ {point/=Location/ {x=*value}} -> *result/
+          }
+          def test() -> () {
+            item:int64=12
+            build(25) -> item/:Sample/
+            _println(item, item/point, item/point/x, item/point/y)
+            struct/_new() -> item/
+            _println(item, item/point, item/point/x, item/point/y)
+          }""")
+          assert run().stdout == "12 58 25 72\n12 58 21 72\n"
+          for invalid in ('struct/_new(1) -> p/:Location/', 'struct/_new() -> p:int64',
+                          'struct/_new() -> p/:struct', 'p/:Location/ = {missing=7}', 'p/:Location/ = {x=false}'):
+              failed = subprocess.run(["bin/kvlanglayout","/dev/stdin",store], text=True, capture_output=True,
+                                      input="def test() -> () { "+invalid+" }")
+              assert failed.returncode and "layout failed" in failed.stderr, (invalid,failed)
+          assert run().stdout == "12 58 25 72\n12 58 21 72\n"
           layout("""lib analysis {
            def increment(*int64 #x) -> (*int64 #result) { *x + 1 -> *result }
            def report() -> () { _println(1) }
@@ -1659,6 +1678,10 @@ jobs:
           command("bin/kvlanglayout","rwkernel",store,"clang",original)
           command("bin/v9","compile",store,"/lib/_add")
           import tutorial.test as tutorial
+          for example in ("00-point", "01-fields", "02-mutate", "08-cjk-struct-name", "09-ptr-param-mutate"):
+              case = Path("tutorial/runtimec/12-struct", example + ".kv")
+              command("bin/kvlanglayout",case,store)
+              assert tutorial._compare_lines(tutorial.parse_expects(case), run().stdout)[0], case
           command("bin/kvlanglayout","stdlib/time/duration.kv",store)
           def check_duration():
               cases = sorted(Path("tutorial/byteseek-stdlib/13-stdlib/duration").glob("*.kv"))

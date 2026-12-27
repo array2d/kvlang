@@ -8,7 +8,7 @@ def Point/ {
 	x:int64=0
 	y:int64=0
 }
-def shift(*int64 #dx) -> (*Point/ #p) {
+def shift(*int64 #dx) -> (inplace *Point/ #p) {
 	(*p)/x + *dx -> (*p)/x
 }
 def test() -> () {

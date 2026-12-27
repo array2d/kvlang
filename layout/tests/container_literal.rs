@@ -105,7 +105,7 @@ fn non_empty_map_literal_is_map_new() {
 }
 
 #[test]
-fn struct_literal_is_struct_new_not_map() {
+fn struct_literal_constructs_then_writes_typed_fields() {
     let (dir, out) = layout(
         "struct",
         "def Point/ {\n\tx:int64=0\n\ty:int64=0\n}\nlib p {\n\tdef f() -> () {\n\t\tq/:Point/ = {x=3 y=4}\n\t}\n}\n",
@@ -113,7 +113,14 @@ fn struct_literal_is_struct_new_not_map() {
     assert!(out.unwrap().status.success());
     let mut kv = connect(&dir);
     assert_eq!(opcode(&mut kv, "/lib/p/f", 1), "struct/_new");
-    assert_eq!(declared(&mut kv, "/lib/p/f", 1), (5, 1));
+    assert_eq!(declared(&mut kv, "/lib/p/f", 1), (0, 1));
+    assert_eq!(write_type(&mut kv, "/lib/p/f", 1), "/lib/Point/");
+    for (row, name) in [(2, "q/x"), (3, "q/y")] {
+        assert_eq!(opcode(&mut kv, "/lib/p/f", row), "_copy");
+        assert_eq!(declared(&mut kv, "/lib/p/f", row), (1, 1));
+        let wire = kv.get_one(&format!("/lib/p/f/.text/[{row},1]"));
+        assert_eq!(&body(&wire)[5..], format!("{name}\0int64").as_bytes());
+    }
 }
 
 #[test]

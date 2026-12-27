@@ -30,7 +30,7 @@ fn known_kind(k: &str) -> bool {
     )
 }
 
-fn valid_structref(s: &str) -> bool {
+pub(crate) fn valid_structref(s: &str) -> bool {
     let Some(rest) = s.strip_prefix("/lib/").and_then(|path| path.strip_suffix('/')) else {
         return false;
     };

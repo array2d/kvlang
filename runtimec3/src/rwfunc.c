@@ -483,9 +483,7 @@ static int prepare_output(const Frame *frame, Slice path, Slice declared, const 
     }
     if (status != -ENOENT) return status;
     if (structure) {
-        Slot prototype;
-        REQUIRE_SUCCESS(lookup_at(frame->space, &frame->library, type + 5, &prototype));
-        if (!slot_is(prototype.type, "def struct")) return -EINVAL;
+        REQUIRE_SUCCESS(slot_struct_prototype(frame->space, &frame->library, type));
         if (!kvlangXvalueNewKey(frame->space, path.data, path.length, NULL, KVSPACE_KEY_BINARY, NULL, 0, type))
             return -ENOMEM;
     } else {
@@ -1191,7 +1189,7 @@ static int invoke_slots(const Frame *frame, const char *target, unsigned reads, 
     const char *suffix = output;
     const kvspace_anchor_t *anchor = result.path.data ? NULL : frame_anchor(frame, &suffix);
     REQUIRE_SUCCESS(encode_key(&result, suffix, anchor));
-    RWKernelCall call = {frame->space, input.path, result.path, type, inputs, reads, anchor};
+    RWKernelCall call = {frame->space, input.path, result.path, type, inputs, reads, anchor, &frame->library};
     for (size_t i = 0; i < sizeof slot_kernels / sizeof slot_kernels[0]; ++i) {
         if (!strcmp(slot_kernels[i].name, target)) {
             REQUIRE_SUCCESS(match_implementation(implementation, slot_kernels[i].digest));

@@ -171,6 +171,10 @@ impl Kv {
         self.space.delete_tree(prefix).map_err(|status| storage_error("delete_tree", prefix, status))
     }
 
+    pub fn copy_tree(&mut self, source: &str, target: &str) -> Result<(), String> {
+        self.space.copy_tree(source, target).map_err(|status| storage_error("copy_tree", target, status))
+    }
+
     pub fn mkindex(&mut self, path: &str) -> Result<(), String> {
         self.space.make_index(path).map_err(|status| storage_error("make_index", path, status))
     }

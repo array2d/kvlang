@@ -446,11 +446,33 @@ pub(crate) fn check_library_names(
     Ok(())
 }
 
+fn order_structures(declarations: &mut [StructDecl], structures: &lower::StructTable) -> Result<(), String> {
+    let mut depth = HashMap::new();
+    while depth.len() < structures.len() {
+        let previous = depth.len();
+        for (name, fields) in structures {
+            if depth.contains_key(name) { continue; }
+            let values = fields.values().filter(|field| structures.contains_key(*field));
+            if values.clone().all(|field| depth.contains_key(field)) {
+                let level = values.map(|field| depth[field] + 1).max().unwrap_or(0);
+                depth.insert(name, level);
+            }
+        }
+        if previous == depth.len() {
+            let mut pending: Vec<_> = structures.keys().filter(|name| !depth.contains_key(*name)).collect();
+            pending.sort();
+            return Err(format!("结构体按值循环包含，无法生成原型 {pending:?}"));
+        }
+    }
+    declarations.sort_by_cached_key(|declaration| depth[&keytree::lib_func(&declaration.pkg, &declaration.name)]);
+    Ok(())
+}
+
 fn analyze_file(
     src: &str,
     store: Option<&Kv>,
 ) -> Result<CheckedFile, String> {
-    let (file, mut diags) = parser::parse_code(src)?;
+    let (mut file, mut diags) = parser::parse_code(src)?;
     if parser::has_errors(&diags) {
         return Err(refuse_with_diagnostics(&diags, "parse"));
     }
@@ -479,6 +501,7 @@ fn analyze_file(
     diags.extend(lower::check_group_names(None, &body, &ext.structures));
     resolve_source_instruction_body(&mut body, &mut 0, &unit, &mut ext)?;
     let structs = std::mem::take(&mut ext.structures);
+    order_structures(&mut file.structs, &structs)?;
     for f in subscript_check_funcs(&file) {
         diags.extend(lower::check_container_subscript(&f, &structs));
         diags.extend(lower::check_container_typed(&f));
@@ -1534,6 +1557,9 @@ pub fn write_struct_decl(kv: &mut Kv, decl: &StructDecl) -> Result<(), String> {
     kvkind::new_struct(kv, &base).map_err(werr)?;
     for field in &decl.fields {
         let key = format!("{base}{}", field.name);
+        if field.ty.starts_with("/lib/") {
+            kv.copy_tree(&field.ty, &key).map_err(werr)?;
+        }
         ffi::xvalue_to_wire(kv, &key, &field.ty, &field.body).map_err(werr)?;
     }
     Ok(())
@@ -1995,7 +2021,7 @@ fn expr_slot_type(
         return lower::call_result_type(&expr.op, &argument_types, &argument_literals);
     };
     let first = sig.returns.first()?;
-    if first.ty.is_empty() || first.ty.contains('|') {
+    if matches!(first.ty.as_str(), "" | "struct") || first.ty.contains('|') {
         return None;
     }
     Some(first.ty.clone())
@@ -3073,6 +3099,53 @@ def lookup(*'int64'Box/ #table) -> (*int64 #result) {
             assert!(compile(&mut library, invalid).is_err());
             assert_eq!(library.get_one("/lib/p/Point/x"), original);
             assert_eq!(kvkind::body(&library.get_one("/lib/f/.src")), source.as_bytes());
+        }
+    }
+
+    #[test]
+    fn structure_prototypes_materialize_nested_defaults_in_dependency_order() {
+        let (_store, mut library) = test_library("nested-prototypes");
+        let source = "def Group/ { entry/:Entry/={}; entry:int64=42 }
+                      def Entry/ { point/:geometry/Point/={} }
+                      def geometry/Point/ { x:int64=13; next:*Group/=None }";
+        compile(&mut library, source).unwrap();
+        assert_eq!(library.langtype_of("/lib/Group/"), kvkind::KIND_DEF_STRUCT);
+        assert_eq!(library.langtype_of("/lib/Group/entry/"), "/lib/Entry/");
+        assert_eq!(library.langtype_of("/lib/Group/entry/point/"), "/lib/geometry/Point/");
+        assert_eq!(library.langtype_of("/lib/Group/entry/point/next"), "*/lib/Group/");
+        assert_eq!(kvkind::body(&library.get_one("/lib/Group/entry")), &42i64.to_le_bytes());
+        let original = library.get_one("/lib/Group/entry/point/x");
+        assert_eq!(kvkind::body(&original), &13i64.to_le_bytes());
+        for invalid in [
+            "def Group/ { item/:Group/={} }",
+            "def Group/ { item/:Entry/={} }\ndef Entry/ { item/:Group/={} }",
+            "def geometry/Point/ { group/:Group/={} }",
+        ] {
+            assert!(compile(&mut library, invalid).unwrap_err().contains("循环包含"));
+            assert_eq!(library.get_one("/lib/Group/entry/point/x"), original);
+            assert_eq!(library.get_one("/lib/geometry/Point/x"), original);
+        }
+    }
+
+    #[test]
+    fn structure_construction_checks_the_concrete_destination_before_publishing() {
+        let (_store, mut library) = test_library("constructor-types");
+        compile(&mut library, "def Point/ { x:int64=3 }\ndef Box/ { point/:Point/={} }").unwrap();
+        let source = "def make(*int64 #x) -> (*Box/ #out) { Box/ {point/=Point/ {x=*x}} -> *out/ }";
+        compile(&mut library, source).unwrap();
+        let original = library.get_one("/lib/make/.text/[2,1]");
+        assert_eq!(&kvkind::body(&original)[5..], b"*[0,1]/point/x\0int64");
+        for invalid in [
+            "Point/ {x=2}",
+            "Box/ {point/=Box/ {}}",
+            "Box/ {point/=Point/ {x=false}}",
+            "Box/ {point/=Point/ {x=2 x=3}}",
+            "Box/ {point/=Point/ {z=2}}",
+        ] {
+            let changed = source.replace("Box/ {point/=Point/ {x=*x}}", invalid);
+            assert!(compile(&mut library, &changed).is_err(), "{changed}");
+            assert_eq!(library.get_one("/lib/make/.text/[2,1]"), original);
+            assert_eq!(kvkind::body(&library.get_one("/lib/make/.src")), source.as_bytes());
         }
     }
 

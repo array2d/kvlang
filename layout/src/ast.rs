@@ -332,6 +332,10 @@ impl Expr {
     pub fn is_leaf(&self) -> bool {
         self.op.is_empty()
     }
+
+    pub fn is_struct_literal(&self) -> bool {
+        self.call_kind == CallKind::Syntax && self.op == "struct/new"
+    }
 }
 
 pub fn leaf(v: &str) -> Expr {
@@ -450,7 +454,7 @@ impl Expr {
         if self.call_kind == CallKind::Syntax && self.op == "map/new" {
             return group_literal(&self.args, self.named_members);
         }
-        if self.call_kind == CallKind::Syntax && self.op == "struct/new" {
+        if self.is_struct_literal() {
             let prototype = self.args[0].val.trim_start_matches("/lib/");
             let fields = group_literal(&self.args[1..], true);
             return if self.named_members { fields } else { format!("{prototype} {fields}") };

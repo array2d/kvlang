@@ -101,25 +101,31 @@ fn assert_counts_match(kv: &mut Kv, dir: &str, tag: &str) {
 }
 
 #[test]
-fn struct_literal_with_two_fields_writes_every_argument_slot() {
+fn nested_struct_override_only_writes_the_given_leaf() {
     let (_dir, mut kv) = compile(
         "struct2",
-        "def Point/ {\n\tx:int64=0\n\ty:int64=0\n}\nlib p {\n\tdef f() -> () {\n\t\tq/:Point/ = {x=3 y=4}\n\t}\n}\n",
+        "def Shape/ { p/:Point/={} }\ndef Point/ { x:int64=0; y:int64=8 }\ndef f() -> () { q/:Shape/ = {p/=Point/ {x=3}} }",
     );
-    assert_counts_match(&mut kv, "/lib/p/f", "two-field struct");
-    assert_eq!(declared_counts(&mut kv, "/lib/p/f", 1), (5, 1));
-    assert_eq!(count_slots(&mut kv, "/lib/p/f", 1), (5, 1));
+    assert_counts_match(&mut kv, "/lib/f", "nested struct");
+    assert_eq!(declared_counts(&mut kv, "/lib/f", 1), (0, 1));
+    assert_eq!(declared_counts(&mut kv, "/lib/f", 2), (1, 1));
+    assert_eq!(slot_text(&mut kv, "/lib/f", 2, 0), "_copy");
+    let write = kv.get_one("/lib/f/.text/[2,1]");
+    assert_eq!(&kvlanglayout::kvkind::body(&write)[5..], b"q/p/x\0int64");
+    assert_eq!(slot_text(&mut kv, "/lib/f", 3, 0), "_return");
 }
 
 #[test]
-fn struct_literal_with_six_fields_writes_every_argument_slot() {
+fn struct_constructor_arity_is_independent_of_field_count() {
     let (_dir, mut kv) = compile(
         "struct6",
         "def Big/ {\n\ta:int64=0\n\tb:int64=0\n\tc:int64=0\n\td:int64=0\n\te:int64=0\n\tf:int64=0\n}\nlib p {\n\tdef g() -> () {\n\t\tq/:Big/ = {a=1 b=2 c=3 d=4 e=5 f=6}\n\t}\n}\n",
     );
     assert_counts_match(&mut kv, "/lib/p/g", "six-field struct");
-    assert_eq!(declared_counts(&mut kv, "/lib/p/g", 1), (13, 1));
-    assert_eq!(count_slots(&mut kv, "/lib/p/g", 1), (13, 1));
+    assert_eq!(declared_counts(&mut kv, "/lib/p/g", 1), (0, 1));
+    for row in 2..=7 {
+        assert_eq!(declared_counts(&mut kv, "/lib/p/g", row), (1, 1));
+    }
 }
 
 #[test]
@@ -139,13 +145,13 @@ fn the_check_detects_a_mismatch_when_one_is_introduced() {
         "detect",
         "def Point/ {\n\tx:int64=0\n\ty:int64=0\n}\nlib p {\n\tdef f() -> () {\n\t\tq/:Point/ = {x=3 y=4}\n\t}\n}\n",
     );
-    assert_eq!(count_slots(&mut kv, "/lib/p/f", 1), (5, 1));
+    assert_eq!(count_slots(&mut kv, "/lib/p/f", 1), (0, 1));
 
     let key = "/lib/p/f/.text/[1,0]";
     kv.patch_body_u16(key, 0, 3).unwrap();
 
     assert_eq!(declared_counts(&mut kv, "/lib/p/f", 1), (3, 1));
-    assert_eq!(count_slots(&mut kv, "/lib/p/f", 1), (5, 1));
+    assert_eq!(count_slots(&mut kv, "/lib/p/f", 1), (0, 1));
 }
 
 #[test]
