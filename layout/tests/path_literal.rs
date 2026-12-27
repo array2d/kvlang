@@ -29,7 +29,7 @@ fn slot_text(kv: &mut Kv, key: &str) -> String {
 fn unquoted_path_write_is_kept() {
     let (_store, mut kv) = fresh_kv("unquoted");
     compile(&mut kv, "42 -> /tmp/pathlit/a\n").unwrap();
-    let text = slot_text(&mut kv, "/lib/init/.text/[1,1]");
+    let text = slot_text(&mut kv, "/lib/init/.text/@[2]int32:1,1");
     assert!(text.starts_with("/tmp/pathlit/a"), "写槽应是路径：{text:?}");
 }
 
@@ -39,14 +39,14 @@ fn only_generated_initializers_bind_absolute_paths() {
     let source = "lib setup { /data/left:int64 = 1 }\n/data/right:int64 = 2\n";
     compile(&mut kv, source).unwrap();
     for name in ["init", "setup/init"] {
-        let header = kv.get_one(&format!("/lib/{name}/.text/[0,0]"));
+        let header = kv.get_one(&format!("/lib/{name}/.text/@[2]int32:0,0"));
         assert_eq!(kvkind::body(&header), &[0, 0, 0, 0, 4]);
         let caller = format!("def caller() -> () {{ {name}() }}");
         assert!(vet(&format!("{source}{caller}")).is_err());
         assert!(compile(&mut kv, &caller).is_err());
     }
     compile(&mut kv, "def init() -> () { local:int64 = 1 }").unwrap();
-    assert_eq!(kvkind::body(&kv.get_one("/lib/init/.text/[0,0]")), &[0; 5]);
+    assert_eq!(kvkind::body(&kv.get_one("/lib/init/.text/@[2]int32:0,0")), &[0; 5]);
     compile(&mut kv, "def caller() -> () { init() }").unwrap();
     assert!(compile(&mut kv, "def init() -> () { /data/right:int64 = 3 }").is_err());
 }
@@ -91,14 +91,14 @@ lib setup {
 }
 "#;
     compile(&mut kv, source).unwrap();
-    for key in ["/lib/init/.text/[1,-1]", "/lib/setup/init/.text/[1,-1]"] {
+    for key in ["/lib/init/.text/@[2]int32:1,-1", "/lib/setup/init/.text/@[2]int32:1,-1"] {
         assert_eq!(kv.langtype_of(key), "*int64");
         assert_eq!(kvkind::ptr_target(&kv.get_one(key)).as_deref(), Some("/data/x"));
         assert_ne!(kvkind::body(&kv.get_one(key)), b"/data/x");
     }
-    assert_eq!(kv.langtype_of("/lib/init/.text/[2,-1]"), "rwkernel");
-    assert_eq!(slot_text(&mut kv, "/lib/init/.text/[2,-1]"), "/data/x");
-    assert_eq!(kv.langtype_of("/lib/init/.text/[3,-1]"), "[7]char/utf32");
+    assert_eq!(kv.langtype_of("/lib/init/.text/@[2]int32:2,-1"), "rwkernel");
+    assert_eq!(slot_text(&mut kv, "/lib/init/.text/@[2]int32:2,-1"), "/data/x");
+    assert_eq!(kv.langtype_of("/lib/init/.text/@[2]int32:3,-1"), "[7]char/utf32");
     for literal in ["\"\"", "\"relative\"", "\"/data name\"", "\"/a//\"", "r\"/\"", "r\"/data/x\""] {
         assert!(vet(&format!("p:*int64 = {literal}\n")).is_err());
     }
@@ -122,7 +122,7 @@ fn pointer_literals_keep_segment_types() {
     compile(&mut kv, &source).unwrap();
     let mut stored = std::collections::HashSet::new();
     for (index, (path, kind)) in paths.iter().enumerate() {
-        let key = format!("/lib/init/.text/[{},-1]", index + 1);
+        let key = format!("/lib/init/.text/@[2]int32:{},-1", index + 1);
         let value = kv.get_one(&key);
         assert_eq!(kv.langtype_of(&key), *kind);
         assert_eq!(kvkind::ptr_target(&value).as_deref(), Some(*path));
@@ -149,26 +149,26 @@ lib setup {
 }
 "#;
     compile(&mut kv, source).unwrap();
-    for key in ["/lib/init/.text/[1,-1]", "/lib/setup/init/.text/[1,-1]"] {
+    for key in ["/lib/init/.text/@[2]int32:1,-1", "/lib/setup/init/.text/@[2]int32:1,-1"] {
         let pointer = kv.get_one(key);
         assert_eq!(kv.langtype_of(key), "*map");
         assert_eq!(kvkind::body(&pointer), &[0x80, 0]);
         assert_eq!(kvkind::ptr_target(&pointer).as_deref(), Some("/"));
     }
-    let empty = kv.get_one("/lib/init/.text/[2,-1]");
-    assert_eq!(kv.langtype_of("/lib/init/.text/[2,-1]"), "*map");
+    let empty = kv.get_one("/lib/init/.text/@[2]int32:2,-1");
+    assert_eq!(kv.langtype_of("/lib/init/.text/@[2]int32:2,-1"), "*map");
     assert_eq!(kvkind::ptr_target(&empty), None);
     assert!(kvkind::body(&empty).is_empty());
     assert_eq!(kvkind::display(&empty, "*map"), "None");
-    assert_eq!(kv.langtype_of("/lib/init/.text/[3,-1]"), "rwkernel");
-    assert_eq!(slot_text(&mut kv, "/lib/init/.text/[3,-1]"), "/");
+    assert_eq!(kv.langtype_of("/lib/init/.text/@[2]int32:3,-1"), "rwkernel");
+    assert_eq!(slot_text(&mut kv, "/lib/init/.text/@[2]int32:3,-1"), "/");
     for invalid in [r#"p:*map = "/a""#, r#"p:*int64 = "/a/""#, r#"p:*int64 = "/""#] {
         assert!(vet(invalid).is_err(), "{invalid}");
     }
-    let group = kv.get_one("/lib/init/.text/[4,-1]");
+    let group = kv.get_one("/lib/init/.text/@[2]int32:4,-1");
     assert_eq!(kvkind::ptr_target(&group).as_deref(), Some("/a/"));
-    assert_eq!(kv.langtype_of("/lib/init/.text/[5,-1]"), "[1]char/utf32");
-    assert_eq!(kvkind::body(&kv.get_one("/lib/init/.text/[5,-1]")), &[b'/', 0, 0, 0]);
+    assert_eq!(kv.langtype_of("/lib/init/.text/@[2]int32:5,-1"), "[1]char/utf32");
+    assert_eq!(kvkind::body(&kv.get_one("/lib/init/.text/@[2]int32:5,-1")), &[b'/', 0, 0, 0]);
 }
 
 #[test]
@@ -198,7 +198,7 @@ fn global_data_access_requires_parameters() {
         assert!(error.contains("rwfunc bad") && error.contains("路径"), "{source}: {error}");
         assert!(vet_with_store(&mut kv, &source).is_err());
         assert!(compile(&mut kv, &source).is_err());
-        assert!(kv.get_one("/lib/bad/.text/[0,0]").is_empty());
+        assert!(kv.get_one("/lib/bad/.text/@[2]int32:0,0").is_empty());
     }
     assert!(vet("def init() -> () {\n 1 -> /data/x\n}\n").is_err());
     assert!(vet("def bad(int64 #/data/x) -> () {}\n").is_err());
@@ -228,10 +228,10 @@ fn expressions_compute_before_assignment_and_calls_cannot_alias() {
     let source = "def bump() -> (inplace *int64 #x) {\n*x + 1 -> *x\n}\n";
     let (_store, mut kv) = fresh_kv("separate_updates");
     compile(&mut kv, source).unwrap();
-    let temporary = slot_text(&mut kv, "/lib/bump/.text/[1,1]");
+    let temporary = slot_text(&mut kv, "/lib/bump/.text/@[2]int32:1,1");
     assert_ne!(temporary.split('\0').next(), Some("*[0,1]"));
-    assert_eq!(temporary, slot_text(&mut kv, "/lib/bump/.text/[2,-1]"));
-    assert_eq!(slot_text(&mut kv, "/lib/bump/.text/[2,1]").split('\0').next(), Some("*[0,1]"));
+    assert_eq!(temporary, slot_text(&mut kv, "/lib/bump/.text/@[2]int32:2,-1"));
+    assert_eq!(slot_text(&mut kv, "/lib/bump/.text/@[2]int32:2,1").split('\0').next(), Some("*[0,1]"));
     let caller = "def invalid() -> () {\n1 -> x:int64\n_add(x, 1) -> x\n}\n";
     assert!(vet(caller).unwrap_err().contains("both input and output"));
 }
@@ -336,7 +336,7 @@ printlib("/lib/")
     let children = recursive.replace("#root/**", "#root/*");
     let direct = children.replace("printlib(child)", "");
     compile(&mut kv, &direct).unwrap();
-    let scope = |kv: &Kv| kvkind::def_param_full(&kv.get_one("/lib/printlib/.param/[0,-1]")).unwrap().scope as u8;
+    let scope = |kv: &Kv| kvkind::def_param_full(&kv.get_one("/lib/printlib/.param/@[2]int32:0,-1")).unwrap().scope as u8;
     assert_eq!(scope(&kv), 2);
     assert!(compile(&mut kv, &children).unwrap_err().contains("#root/**"));
     assert_eq!(scope(&kv), 2);
@@ -447,7 +447,7 @@ fn dynamic_write_forms_share_the_same_key_resolution() {
     compile(&mut kv, &rendered).unwrap();
     let directory = "/lib/set/.text/";
     let calls = kv.list(directory, false, true).into_iter()
-        .filter(|name| name.ends_with(",0]") && slot_text(&mut kv, &format!("{directory}{name}")).starts_with("kvlang/_resolvekey"))
+        .filter(|name| name.ends_with(",0") && slot_text(&mut kv, &format!("{directory}{name}")).starts_with("kvlang/_resolvekey"))
         .count();
     assert_eq!(calls, 3);
     assert!(vet(&source.replace("m/{k}", "m\u{b7}*k")).is_err());
@@ -489,10 +489,10 @@ fn typed_member_arguments_preserve_coordinates_and_limits() {
     assert_eq!(rendered.matches("/{*key}").count(), 2, "{rendered}");
     compile(&mut kv, &rendered).unwrap();
     for (name, index) in [("read", -2), ("assign", -1)] {
-        let key = format!("/lib/{name}/.text/[1,-2]");
+        let key = format!("/lib/{name}/.text/@[2]int32:1,-2");
         assert_eq!(slot_text(&mut kv, &key), format!("*[0,{index}]\0int64"));
     }
-    assert_eq!(slot_text(&mut kv, "/lib/check/.text/[1,-1]"), "*[0,-1]/@int64:-9223372036854775808\0int64");
+    assert_eq!(slot_text(&mut kv, "/lib/check/.text/@[2]int32:1,-1"), "*[0,-1]/@int64:-9223372036854775808\0int64");
     for invalid in ["{*missing}", "{*1}", "{-key}"] {
         assert!(vet(&source.replace("{*key}",invalid)).is_err(), "{invalid}");
     }
@@ -510,6 +510,6 @@ fn definitions_cannot_replace_packages_or_become_packages() {
         compile(&mut kv, first).unwrap();
         assert!(vet_with_store(&mut kv, second).unwrap_err().contains("/lib/a/f"));
         assert!(compile(&mut kv, second).is_err());
-        assert!(!kv.get_one(&format!("/lib/{path}/.text/[0,0]")).is_empty());
+        assert!(!kv.get_one(&format!("/lib/{path}/.text/@[2]int32:0,0")).is_empty());
     }
 }

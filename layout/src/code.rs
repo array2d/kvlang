@@ -953,7 +953,8 @@ fn collect_slots(kv: &mut Kv, root: &str, prefix: &str, out: &mut Vec<String>) {
         let full = format!("{root}{path}");
         let kind = kv.langtype_of(&full);
         if !kind.is_empty() {
-            out.push(format!("{path} {}", sanitize(&kvkind::display(&kv.get_one(&full), &kind))));
+            let name = keytree::display_member(&child);
+            out.push(format!("{prefix}{name} {}", sanitize(&kvkind::display(&kv.get_one(&full), &kind))));
         }
         if child.ends_with('/') {
             collect_slots(kv, root, &path, out);
@@ -1019,11 +1020,10 @@ fn reconstruct(kv: &mut Kv, dir: &str, name: &str) -> String {
 }
 
 fn reconstruct_sig(kv: &Kv, dir: &str, name: &str, nr: i32, nw: i32, dynamic: bool) -> FuncSig {
-    let parameters = keytree::lib_parameter_dir(dir);
+    let parameters = kv.coordinates(&keytree::lib_parameter_dir(dir)).unwrap();
     let read_parameter = |column: i32| {
-        let key = format!("{parameters}[0,{column}]");
-        kvkind::def_param_full(&kv.get_one(&key))
-            .unwrap_or_else(|| panic!("{key}: invalid parameter"))
+        kvkind::def_param_full(&parameters.read(0, column))
+            .unwrap_or_else(|| panic!("{dir}/.param/[0,{column}]: invalid parameter"))
     };
     let signature = FuncSig {
         name: name.to_string(),
@@ -1038,10 +1038,11 @@ fn write_parameters(kv: &mut Kv, base: &str, signature: &FuncSig) -> Result<(), 
     kv.mkindex(&format!("{base}/"))?;
     let directory = keytree::lib_parameter_dir(base);
     kv.mkindex(&directory)?;
+    let table = kv.coordinates(&directory)?;
     for (direction, parameters) in [(-1, &signature.params), (1, &signature.returns)] {
         for (index, parameter) in parameters.iter().enumerate() {
             let column = direction * (index as i32 + 1);
-            kvkind::new_def_param(kv, &format!("{directory}[0,{column}]"), parameter)?;
+            table.write([0, column], kvkind::KIND_DEF_LANGTYPE, &kvkind::parameter_body(parameter))?;
         }
     }
     Ok(())
@@ -1084,12 +1085,12 @@ enum Operand {
     Lit(String),
 }
 
-fn read_insts(kv: &mut Kv, dir: &str) -> Vec<RawInst> {
+fn read_insts(kv: &Kv, dir: &str) -> Vec<RawInst> {
+    let table = kv.coordinates(dir).unwrap();
     let mut out = Vec::new();
     let mut n = 1;
     loop {
-        let instruction_key = format!("{dir}[{n},0]");
-        let op = kv.get_one(&instruction_key);
+        let op = table.read(n, 0);
         if op.is_empty() {
             break;
         }
@@ -1097,19 +1098,18 @@ fn read_insts(kv: &mut Kv, dir: &str) -> Vec<RawInst> {
         let mut reads = Vec::new();
         let mut j = 1;
         loop {
-            let key = format!("{dir}[{n},-{j}]");
-            let d = kv.get_one(&key);
+            let d = table.read(n, -j);
             if d.is_empty() {
                 break;
             }
-            reads.push(operand_from_wire(&d, &kv.langtype_of(&key)));
+            reads.push(operand_from_wire(&d, &ffi::wire_langtype(&d).unwrap()));
             j += 1;
         }
         let mut writes = Vec::new();
         let mut wtypes = Vec::new();
         let mut j = 1;
         loop {
-            let d = kv.get_one(&format!("{dir}[{n},{j}]"));
+            let d = table.read(n, j);
             if d.is_empty() {
                 break;
             }
@@ -1120,7 +1120,7 @@ fn read_insts(kv: &mut Kv, dir: &str) -> Vec<RawInst> {
         }
         out.push(RawInst {
             opcode,
-            instruction: kvkind::kind(&op, &kv.langtype_of(&instruction_key)) == kvkind::KIND_RWKERNEL,
+            instruction: ffi::wire_langtype(&op).as_deref() == Some(kvkind::KIND_RWKERNEL),
             reads,
             writes,
             write_types: wtypes,
@@ -1504,22 +1504,22 @@ fn write_func(
     kvkind::new_rwfunc_dir(kv, &directory).map_err(werr)?;
     let text_dir = keytree::lib_text_dir(&func_dir);
     kv.mkindex(&text_dir).map_err(werr)?;
-    kvkind::new_rwfunc_anchor(kv, &format!("{text_dir}[0,0]"), fn_).map_err(werr)?;
     if let Some(source) = source {
         ffi::new_char_byte(kv, &keytree::lib_source(&func_dir), source.as_bytes(), "[]char/utf8")
             .map_err(werr)?;
     }
+    let table = kv.coordinates(&text_dir)?;
+    table.write([0, 0], kvkind::KIND_RWFUNC, &kvkind::signature_body(fn_)?)?;
     visit_instructions(a, structs, |row, column, cell| {
-        let key = format!("{text_dir}[{row},{column}]");
+        let coordinate = [i32::try_from(row).map_err(|_| "instruction row exceeds int32")?, column];
         match cell {
             Cell::Call(function, name, reads, writes, flags, _) => {
                 let kind = if function { kvkind::KIND_RWFUNC } else { kvkind::KIND_RWKERNEL };
-                kvkind::new_call(kv, &key, kind, (reads, writes), flags, name)
+                table.write(coordinate, kind, &kvkind::call_body(reads, writes, flags, name)?)
             }
-            Cell::Slot(name, "", _) => kvkind::new_call(kv, &key, kvkind::KIND_RWKERNEL, (0, 0), 0, name),
-            Cell::Slot(name, kind, _) => kvkind::new_typed_rwkernel(kv, &key, name, kind),
-            Cell::Characters(value, kind, ty) => ffi::new_char(kv, &key, kind, value, ty),
-            Cell::Literal(kind, bytes) => ffi::xvalue_to_wire(kv, &key, kind, bytes),
+            Cell::Slot(name, kind, _) => table.write(coordinate, kvkind::KIND_RWKERNEL, &kvkind::slot_body(name, kind)),
+            Cell::Characters(value, kind, ty) => table.write(coordinate, ty, &ffi::character_bytes(kind, value)),
+            Cell::Literal(kind, bytes) => table.write(coordinate, kind, bytes),
         }
     }).map_err(werr)?;
     let labels = &a.labels;
@@ -2612,24 +2612,13 @@ pub fn printstack(kv: &mut Kv, vid: &str) -> String {
                 Err(message) => out.push_str(&format!("  {key} = error: {message}\n")),
             }
         }
-        let mut names: Vec<String> = kv
-            .list(&format!("{f}/"), true, true)
-            .into_iter()
-            .map(|n| n.trim_end_matches('/').to_string())
-            .collect();
+        let mut names = kv.list(&format!("{f}/"), true, true);
         names.sort();
         for n in names {
-            if n.starts_with('‥') {
+            if n.starts_with('‥') || n == "@[2]int32:0,0" {
                 continue;
             }
-            if n == "[0,0]" {
-                continue;
-            }
-            let is_arg = n.starts_with("[0,");
-            let is_local = !is_arg && !n.starts_with('[');
-            if !(is_arg || is_local) {
-                continue;
-            }
+            let is_arg = n.starts_with("@[2]int32:0,");
             let mut cur_key = format!("{f}/{n}");
             let mut v = kv.get_one(&cur_key);
             if is_arg {
@@ -2643,12 +2632,11 @@ pub fn printstack(kv: &mut Kv, vid: &str) -> String {
                 }
             }
             let v = kvkind::display(&v, &kv.langtype_of(&cur_key));
-            out.push_str(&format!("  {n} = {}\n", clip(v)));
+            out.push_str(&format!("  {} = {}\n", keytree::display_member(&n), clip(v)));
         }
         if let (true, Ok((_, pc_s0))) = (current.as_ref() == Some(f), &pc) {
-            let pc_key = format!("{}[{pc_s0},0]", keytree::lib_text_dir(&lib));
-            let opcode = kv.get_one(&pc_key);
-            let lt = kv.langtype_of(&pc_key);
+            let opcode = kv.get_one(&format!("{}@[2]int32:{pc_s0},0", keytree::lib_text_dir(&lib)));
+            let lt = ffi::wire_langtype(&opcode).unwrap_or_default();
             let kind = kvkind::kind(&opcode, &lt);
             let v = if kind == "rwkernel" || kind == "rwfunc" {
                 format!("{kind}:{}", kvkind::rwkernel_sig(&opcode))
@@ -2715,12 +2703,12 @@ mod tests {
         assert_eq!(ffi::xh_len(&dir), 0);
         assert_eq!(
             kvkind::kind(
-                &kv.get_one("/lib/a/b/f/.text/[0,0]"),
-                &kv.langtype_of("/lib/a/b/f/.text/[0,0]")
+                &kv.get_one("/lib/a/b/f/.text/@[2]int32:0,0"),
+                &kv.langtype_of("/lib/a/b/f/.text/@[2]int32:0,0")
             ),
             "rwfunc"
         );
-        let anchor = kv.get_one("/lib/a/b/f/.text/[0,0]");
+        let anchor = kv.get_one("/lib/a/b/f/.text/@[2]int32:0,0");
         assert!(!kvkind::body(&anchor).is_empty());
 
         compile(
@@ -2730,16 +2718,16 @@ mod tests {
         .unwrap();
         assert_eq!(
             kvkind::kind(
-                &kv.get_one("/lib/a/b/f/.text/[0,0]"),
-                &kv.langtype_of("/lib/a/b/f/.text/[0,0]")
+                &kv.get_one("/lib/a/b/f/.text/@[2]int32:0,0"),
+                &kv.langtype_of("/lib/a/b/f/.text/@[2]int32:0,0")
             ),
             "rwfunc",
             "b/f 应保留"
         );
         assert_eq!(
             kvkind::kind(
-                &kv.get_one("/lib/a/c/g/.text/[0,0]"),
-                &kv.langtype_of("/lib/a/c/g/.text/[0,0]")
+                &kv.get_one("/lib/a/c/g/.text/@[2]int32:0,0"),
+                &kv.langtype_of("/lib/a/c/g/.text/@[2]int32:0,0")
             ),
             "rwfunc"
         );
@@ -2759,31 +2747,31 @@ mod tests {
         compile(&mut kv, "def caller() -> () {\ny:int64 = callee(1)\n_println(y)\n}\ndef callee(*int64 #x) -> (*int64 #r) {\n*x -> *r\n}\n").unwrap();
         assert_eq!(
             kvkind::kind(
-                &kv.get_one("/lib/caller/.text/[1,0]"),
-                &kv.langtype_of("/lib/caller/.text/[1,0]")
+                &kv.get_one("/lib/caller/.text/@[2]int32:1,0"),
+                &kv.langtype_of("/lib/caller/.text/@[2]int32:1,0")
             ),
             "rwfunc"
         );
         assert_eq!(
-            kvkind::counts(&kv.get_one("/lib/caller/.text/[1,0]")),
+            kvkind::counts(&kv.get_one("/lib/caller/.text/@[2]int32:1,0")),
             (1, 1, false)
         );
         assert_eq!(
             kvkind::kind(
-                &kv.get_one("/lib/caller/.text/[2,0]"),
-                &kv.langtype_of("/lib/caller/.text/[2,0]")
+                &kv.get_one("/lib/caller/.text/@[2]int32:2,0"),
+                &kv.langtype_of("/lib/caller/.text/@[2]int32:2,0")
             ),
             "rwkernel"
         );
         assert_eq!(
-            kvkind::counts(&kv.get_one("/lib/caller/.text/[2,0]")),
+            kvkind::counts(&kv.get_one("/lib/caller/.text/@[2]int32:2,0")),
             (1, 0, false)
         );
         compile(&mut kv, "def later() -> () {\ny:int64 = callee(1)\n}\n").unwrap();
         assert_eq!(
             kvkind::kind(
-                &kv.get_one("/lib/later/.text/[1,0]"),
-                &kv.langtype_of("/lib/later/.text/[1,0]")
+                &kv.get_one("/lib/later/.text/@[2]int32:1,0"),
+                &kv.langtype_of("/lib/later/.text/@[2]int32:1,0")
             ),
             "rwfunc"
         );
@@ -2794,8 +2782,8 @@ mod tests {
         .unwrap();
         assert_eq!(
             kvkind::kind(
-                &kv.get_one("/lib/p/caller/.text/[1,0]"),
-                &kv.langtype_of("/lib/p/caller/.text/[1,0]")
+                &kv.get_one("/lib/p/caller/.text/@[2]int32:1,0"),
+                &kv.langtype_of("/lib/p/caller/.text/@[2]int32:1,0")
             ),
             "rwfunc"
         );
@@ -2933,11 +2921,11 @@ def transfer(*Point/ #p) -> (*Point/ #q) { (*p)/x -> (*q)/x }";
         compile(&mut library, &source).unwrap();
         assert_eq!(kvkind::body(&library.get_one("/lib/relay/.src")), relay.as_bytes());
         for (column, nickname) in [(-1, "p"), (1, "q")] {
-            let parameter = library.get_one(&format!("/lib/relay/.param/[0,{column}]"));
+            let parameter = library.get_one(&format!("/lib/relay/.param/@[2]int32:0,{column}"));
             let parameter = kvkind::def_param_full(&parameter).unwrap();
             assert_eq!(parameter.name, nickname);
             assert_eq!(parameter.pointer_type(), "*/lib/Point/");
-            let operand = library.get_one(&format!("/lib/relay/.text/[1,{column}]"));
+            let operand = library.get_one(&format!("/lib/relay/.text/@[2]int32:1,{column}"));
             assert_eq!(&kvkind::body(&operand)[5..], format!("*[0,{column}]\0/lib/Point/").as_bytes());
         }
         for (valid, invalid) in [
@@ -3027,7 +3015,7 @@ def test() -> () {
         compile(&mut library, "def q/Point() -> () {}").unwrap();
         assert!(compile(&mut library, "def q/Point/ {}").is_err());
         assert!(compile(&mut library, "def q/ {}").is_err());
-        assert!(!library.get_one("/lib/q/Point/.text/[0,0]").is_empty());
+        assert!(!library.get_one("/lib/q/Point/.text/@[2]int32:0,0").is_empty());
     }
 
     #[test]
@@ -3038,7 +3026,7 @@ def lookup(*'int64'Box/ #table) -> (*int64 #result) {
     (*table)/1/counts/2 -> *result
 }";
         compile(&mut library, source).unwrap();
-        let wire = library.get_one("/lib/lookup/.text/[1,-1]");
+        let wire = library.get_one("/lib/lookup/.text/@[2]int32:1,-1");
         assert_eq!(&kvkind::body(&wire)[5..], b"*[0,-1]/@int64:1/counts/@int64:2\0int64");
         for path in ["1/missing/2", "1/counts/other"] {
             assert!(vet(&source.replace("1/counts/2", path)).is_err(), "{path}");
@@ -3076,7 +3064,7 @@ def lookup(*'int64'Box/ #table) -> (*int64 #result) {
         visit_source(&library, "transfer", function, |row, column, cell| {
             if row == 0 { return Ok(()) }
             if let Cell::Slot(name, ty, _) = cell {
-                let wire = library.get_one(&format!("/lib/transfer/.text/[{row},{column}]"));
+                let wire = library.get_one(&format!("/lib/transfer/.text/@[2]int32:{row},{column}"));
                 assert_eq!(&kvkind::body(&wire)[5..], format!("{name}\0{ty}").as_bytes());
                 fields.push((name.to_owned(), ty.to_owned()));
             }
@@ -3141,7 +3129,7 @@ def lookup(*'int64'Box/ #table) -> (*int64 #result) {
             def flag() -> (*bool #result) { true -> *result }").unwrap();
         let source = "def make(*int64 #x) -> (*Box/ #out) { Box/ {point/=Point/ {x=*x}} -> *out/ }";
         compile(&mut library, source).unwrap();
-        let original = library.get_one("/lib/make/.text/[2,1]");
+        let original = library.get_one("/lib/make/.text/@[2]int32:2,1");
         assert_eq!(&kvkind::body(&original)[5..], b"*[0,1]/point/x\0int64");
         for invalid in [
             "Point/ {x=2}",
@@ -3158,7 +3146,7 @@ def lookup(*'int64'Box/ #table) -> (*int64 #result) {
         ] {
             let changed = source.replace("Box/ {point/=Point/ {x=*x}}", invalid);
             assert!(compile(&mut library, &changed).is_err(), "{changed}");
-            assert_eq!(library.get_one("/lib/make/.text/[2,1]"), original);
+            assert_eq!(library.get_one("/lib/make/.text/@[2]int32:2,1"), original);
             assert_eq!(kvkind::body(&library.get_one("/lib/make/.src")), source.as_bytes());
         }
         let conflict = "def make() -> () { p/:Point/={}\nstruct/_new() -> p/:Box/ }";
@@ -3198,25 +3186,25 @@ def lookup(*'int64'Box/ #table) -> (*int64 #result) {
         .unwrap();
         assert_eq!(
             kvkind::kind(
-                &kv.get_one("/lib/t/main/.text/[0,0]"),
-                &kv.langtype_of("/lib/t/main/.text/[0,0]")
+                &kv.get_one("/lib/t/main/.text/@[2]int32:0,0"),
+                &kv.langtype_of("/lib/t/main/.text/@[2]int32:0,0")
             ),
             "rwfunc"
         );
         assert!(
-            kvkind::value_string(&kv.get_one("/lib/t/main/.text/[1,0]")).contains("foo.bar"),
+            kvkind::value_string(&kv.get_one("/lib/t/main/.text/@[2]int32:1,0")).contains("foo.bar"),
             "'.' 应作普通字符保留在 opcode 内（单一 token foo.bar）"
         );
         assert!(
-            !kv.get_one("/lib/t/main/.text/[2,0]").is_empty(),
+            !kv.get_one("/lib/t/main/.text/@[2]int32:2,0").is_empty(),
             "[2,0] 应有指令：坐标不得空缺"
         );
         assert!(
-            kvkind::value_string(&kv.get_one("/lib/t/main/.text/[3,0]")).contains("return"),
+            kvkind::value_string(&kv.get_one("/lib/t/main/.text/@[2]int32:3,0")).contains("return"),
             "[3,0] 应为 terminate 追加的 return（连续无空缺）"
         );
         assert!(
-            kv.get_one("/lib/t/main/.text/[4,0]").is_empty(),
+            kv.get_one("/lib/t/main/.text/@[2]int32:4,0").is_empty(),
             "[4,0] 应为帧末尾（连续无空缺）"
         );
     }
@@ -3260,7 +3248,7 @@ def lookup(*'int64'Box/ #table) -> (*int64 #result) {
         let mut last_opcode = String::new();
         let mut ordinal = 1;
         loop {
-            let key = format!("/lib/t/main/.text/[{ordinal},0]");
+            let key = format!("/lib/t/main/.text/@[2]int32:{ordinal},0");
             let value = kv.get_one(&key);
             if value.is_empty() {
                 break;

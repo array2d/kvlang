@@ -36,10 +36,6 @@ impl TempDirectory {
 
 impl Drop for TempDirectory {
     fn drop(&mut self) {
-        let store = self.0.join("store");
-        for suffix in ["", ".garb", ".gen", ".sbo.data", ".sbo.head"] {
-            let _ = std::fs::remove_file(format!("{}{suffix}", store.display()));
-        }
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }

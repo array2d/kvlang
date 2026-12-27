@@ -64,14 +64,14 @@ fn slot(kv: &mut Kv, key: &str) -> String {
 fn plane(kv: &mut Kv, func: &str) -> BTreeMap<i32, (String, Vec<String>)> {
     let mut out = BTreeMap::new();
     for row in 1.. {
-        let op_key = format!("/lib/{func}/.text/[{row},0]");
+        let op_key = format!("/lib/{func}/.text/@[2]int32:{row},0");
         if kv.get_one(&op_key).is_empty() {
             break;
         }
         let op = slot(kv, &op_key);
         let mut reads = Vec::new();
         for j in 1.. {
-            let k = format!("/lib/{func}/.text/[{row},-{j}]");
+            let k = format!("/lib/{func}/.text/@[2]int32:{row},-{j}");
             if kv.get_one(&k).is_empty() {
                 break;
             }
@@ -100,7 +100,7 @@ fn break_continue_outside_loop_is_positioned_error() {
     let mut s = store();
     assert!(compile(&mut s.kv, src).is_err());
     assert!(
-        s.kv.get_one("/lib/test/.text/[0,0]").is_empty(),
+        s.kv.get_one("/lib/test/.text/@[2]int32:0,0").is_empty(),
         "rejected program must not be written"
     );
     let ok = "def t(*int64 #n) -> () {\n\ti:int64 = 0\n\twhile (i < *n) {\n\t\tif (i == 2) { break }\n\t\ti + 1 -> i\n\t}\n}\n";
@@ -209,7 +209,7 @@ fn malformed_write_slots_are_errors_not_panics() {
     let (mut sa, mut sb) = (store(), store());
     compile(&mut sa.kv, a).unwrap();
     compile(&mut sb.kv, b).unwrap();
-    assert_eq!(slot(&mut sa.kv, "/lib/example/init/.text/[2,1]"), "/tmp/s/0");
+    assert_eq!(slot(&mut sa.kv, "/lib/example/init/.text/@[2]int32:2,1"), "/tmp/s/0");
     assert_eq!(plane(&mut sa.kv, "example/init"), plane(&mut sb.kv, "example/init"));
 }
 
@@ -302,12 +302,12 @@ fn field_defaults_preserve_numeric_categories() {
 fn failed_compile_keeps_previous_function_intact() {
     let mut s = store();
     compile(&mut s.kv, "def g() -> () {\n\t_println(1)\n}\n").unwrap();
-    let before = s.kv.get_one("/lib/g/.text/[1,0]");
+    let before = s.kv.get_one("/lib/g/.text/@[2]int32:1,0");
     assert!(!before.is_empty());
     let err = compile(&mut s.kv, "def g() -> () {\n\tx:int8 = 300\n}\n").unwrap_err();
     assert!(err.contains("refusing to load"), "{err}");
     assert_eq!(
-        s.kv.get_one("/lib/g/.text/[1,0]"),
+        s.kv.get_one("/lib/g/.text/@[2]int32:1,0"),
         before,
         "old body must survive a failed re-layout"
     );
@@ -320,7 +320,7 @@ fn failed_compile_keeps_previous_function_intact() {
     .unwrap_err();
     assert!(err.contains("refusing to load"), "{err}");
     assert!(
-        s.kv.get_one("/lib/h/.text/[0,0]").is_empty(),
+        s.kv.get_one("/lib/h/.text/@[2]int32:0,0").is_empty(),
         "no half-written signature"
     );
     assert!(s.kv.get_one("/lib/h/.src").is_empty());
@@ -331,7 +331,7 @@ fn failed_compile_keeps_previous_function_intact() {
     .unwrap_err();
     assert!(err.contains("refusing to load"), "{err}");
     assert_eq!(
-        s.kv.get_one("/lib/g/.text/[1,0]"),
+        s.kv.get_one("/lib/g/.text/@[2]int32:1,0"),
         before,
         "earlier function must not be written either"
     );

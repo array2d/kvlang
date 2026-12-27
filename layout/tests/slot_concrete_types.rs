@@ -69,8 +69,8 @@ def probe(*'int64'int64 #members, *int64 #key) -> (*bool #found) {
     (*members)/{index} != None -> *found
 }
 "#);
-    assert_eq!(read_slot_type(&mut space, "/lib/probe/.text/[2,1]"), "*int64");
-    assert_eq!(space.langtype_of("/lib/probe/.text/[3,-2]"), "*int64");
+    assert_eq!(read_slot_type(&mut space, "/lib/probe/.text/@[2]int32:2,1"), "*int64");
+    assert_eq!(space.langtype_of("/lib/probe/.text/@[2]int32:3,-2"), "*int64");
 }
 
 #[test]
@@ -80,9 +80,9 @@ fn parameter_slots_remove_one_pointer_layer() {
         "def pass(**int64 #source) -> (**int64 #target) {\n    *source -> *target\n}\n",
     );
     for column in [-1, 1] {
-        let slot = kv.get_one(&format!("/lib/pass/.param/[0,{column}]"));
+        let slot = kv.get_one(&format!("/lib/pass/.param/@[2]int32:0,{column}"));
         assert_eq!(kvkind::def_param_full(&slot).unwrap().value_type(), "*int64");
-        let key = format!("/lib/pass/.text/[1,{column}]");
+        let key = format!("/lib/pass/.text/@[2]int32:1,{column}");
         assert_eq!(slot_text(&mut kv, &key), format!("*[0,{column}]\0*int64"));
     }
 }
@@ -93,8 +93,8 @@ fn mixed_precision_params_keep_their_own_types() {
         "mixed",
         "lib p {\n\tdef f(*int64 #a, *float64 #b) -> (*float64 #r) {\n\t\t_add(*a, *b) -> *r\n\t}\n}\n",
     );
-    assert_eq!(read_slot_type(&mut kv, "/lib/p/f/.text/[1,-1]"), "int64");
-    assert_eq!(read_slot_type(&mut kv, "/lib/p/f/.text/[1,-2]"), "float64");
+    assert_eq!(read_slot_type(&mut kv, "/lib/p/f/.text/@[2]int32:1,-1"), "int64");
+    assert_eq!(read_slot_type(&mut kv, "/lib/p/f/.text/@[2]int32:1,-2"), "float64");
 }
 
 #[test]
@@ -103,12 +103,12 @@ fn union_declaration_with_single_assignment_kind_is_narrowed() {
         "narrow",
         "lib p {\n\tdef h() -> (*int64 #r) {\n\t\ty:int64|float64 = 1\n\t\ty + 1 -> *r\n\t}\n}\n",
     );
-    assert_eq!(read_slot_type(&mut kv, "/lib/p/h/.text/[2,-1]"), "int64");
+    assert_eq!(read_slot_type(&mut kv, "/lib/p/h/.text/@[2]int32:2,-1"), "int64");
     let (_dir2, mut kv2) = compile(
         "loop",
         "lib p {\n\tdef s(*int64 #n) -> () {\n\t\ttotal:int64|float64 = 0\n\t\ti:int64 = 0\n\t\twhile (i < *n) {\n\t\t\ttotal = total + i\n\t\t\ti = i + 1\n\t\t}\n\t}\n}\n",
     );
-    assert_eq!(read_slot_type(&mut kv2, "/lib/p/s/.text/[7,-1]"), "int64");
+    assert_eq!(read_slot_type(&mut kv2, "/lib/p/s/.text/@[2]int32:7,-1"), "int64");
 }
 
 #[test]
@@ -117,7 +117,7 @@ fn unresolvable_union_is_preserved() {
         "branch",
         "lib p {\n\tdef m(*bool #c) -> (*float64 #r) {\n\t\tx:int64|float64 = 1\n\t\tif (*c) {\n\t\t\tx = 2.5\n\t\t}\n\t\tx + 1.0 -> *r\n\t}\n}\n",
     );
-    assert_eq!(read_slot_type(&mut kv2, "/lib/p/m/.text/[8,-1]"), "int64|float64");
+    assert_eq!(read_slot_type(&mut kv2, "/lib/p/m/.text/@[2]int32:8,-1"), "int64|float64");
 }
 
 #[test]
@@ -126,7 +126,7 @@ fn narrowing_never_invents_a_kind_outside_the_union() {
         "outside",
         "lib p {\n\tdef f() -> (*int8 #r) {\n\t\ty:int8|int16 = 1\n\t\ty + int8(1) -> *r\n\t}\n}\n",
     );
-    let ty = read_slot_type(&mut kv, "/lib/p/f/.text/[3,-1]");
+    let ty = read_slot_type(&mut kv, "/lib/p/f/.text/@[2]int32:3,-1");
     assert!(
         ty == "int8|int16" || ty == "int8",
         "只允许并集成员，实际 {ty:?}"
@@ -143,7 +143,7 @@ fn none_preserves_the_pointer_type_of_static_and_dynamic_members() {
     let listing = kvlanglayout::printlib(&mut pointers, "/lib/test");
     assert!(listing.contains("p:*int64 = None"));
     assert!(listing.contains("_neq(p, None)"));
-    for slot in ["[1,-1]", "[2,-2]", "[6,-2]"] {
+    for slot in ["@[2]int32:1,-1", "@[2]int32:2,-2", "@[2]int32:6,-2"] {
         let key = format!("/lib/test/.text/{slot}");
         assert_eq!(pointers.langtype_of(&key), "*int64");
         assert!(kvkind::body(&pointers.get_one(&key)).is_empty());
@@ -153,6 +153,6 @@ fn none_preserves_the_pointer_type_of_static_and_dynamic_members() {
         "dictionary_none",
         include_str!("../../tutorial/runtimec/05-dict/literal.kv"),
     );
-    assert_eq!(slot_text(&mut dictionary, "/lib/test/.text/[9,-1]"), "h/x\0int64");
-    assert_eq!(dictionary.langtype_of("/lib/test/.text/[9,-2]"), "*int64");
+    assert_eq!(slot_text(&mut dictionary, "/lib/test/.text/@[2]int32:9,-1"), "h/x\0int64");
+    assert_eq!(dictionary.langtype_of("/lib/test/.text/@[2]int32:9,-2"), "*int64");
 }

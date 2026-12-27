@@ -203,25 +203,24 @@ fn counts_body(nr: i32, nw: i32, flags: u8) -> Result<Vec<u8>, String> {
 pub(crate) const INDIRECT_BINDINGS: u8 = 2;
 pub(crate) const INITIALIZER: u8 = 4;
 
-pub(crate) fn new_call(
-    kv: &mut ffi::Kv, key: &str, kind: &str, counts: (i32, i32), flags: u8, name: &str,
-) -> Result<(), String> {
-    let mut raw = counts_body(counts.0, counts.1, flags)?;
+pub(crate) fn call_body(nr: i32, nw: i32, flags: u8, name: &str) -> Result<Vec<u8>, String> {
+    let mut raw = counts_body(nr, nw, flags)?;
     raw.extend_from_slice(name.as_bytes());
-    ffi::xvalue_to_wire(kv, key, kind, &raw)
+    Ok(raw)
 }
 
-pub fn new_typed_rwkernel(kv: &mut ffi::Kv, key: &str, name: &str, langtype: &str) -> Result<(), String> {
-    let mut raw = counts_body(0, 0, 0)?;
+pub(crate) fn slot_body(name: &str, langtype: &str) -> Vec<u8> {
+    let mut raw = vec![0; 5];
     raw.extend_from_slice(name.as_bytes());
-    raw.push(0);
-    raw.extend_from_slice(langtype.as_bytes());
-    ffi::xvalue_to_wire(kv, key, KIND_RWKERNEL, &raw)
+    if !langtype.is_empty() {
+        raw.push(0);
+        raw.extend_from_slice(langtype.as_bytes());
+    }
+    raw
 }
 
 pub fn new_def_rwkernel(kv: &mut ffi::Kv, key: &str, nr: i32, nw: i32, dynamic: bool, source: &str) -> Result<(), String> {
-    let mut header = counts_body(nr, nw, dynamic.into())?;
-    header.extend_from_slice(source.as_bytes());
+    let header = call_body(nr, nw, dynamic.into(), source)?;
     ffi::xvalue_to_wire(kv, key, KIND_DEF_RWKERNEL, &header)
 }
 
@@ -245,12 +244,12 @@ pub(crate) fn parameter_flags(parameter: &crate::ast::Param) -> u8 {
         | ((parameter.scope as u8) << SCOPE_SHIFT)
 }
 
-pub fn new_def_param(kv: &mut ffi::Kv, key: &str, parameter: &crate::ast::Param) -> Result<(), String> {
+pub(crate) fn parameter_body(parameter: &crate::ast::Param) -> Vec<u8> {
     let mut raw = vec![parameter_flags(parameter)];
     raw.extend_from_slice(parameter.value_type().as_bytes());
     raw.push(0);
     raw.extend_from_slice(parameter.name.as_bytes());
-    ffi::xvalue_to_wire(kv, key, KIND_DEF_LANGTYPE, &raw)
+    raw
 }
 
 pub fn def_param_full(data: &[u8]) -> Option<crate::ast::Param> {
@@ -284,11 +283,10 @@ pub fn new_rwfunc_dir(kv: &mut ffi::Kv, key: &str) -> Result<(), String> {
     ffi::xvalue_to_wire(kv, key, KIND_RWFUNC, &[])
 }
 
-pub(crate) fn new_rwfunc_anchor(kv: &mut ffi::Kv, key: &str, function: &crate::ast::Func) -> Result<(), String> {
+pub(crate) fn signature_body(function: &crate::ast::Func) -> Result<Vec<u8>, String> {
     let signature = &function.sig;
     let flags = if function.declaration.is_none() { INITIALIZER } else { signature.dynamic().into() };
-    let body = counts_body(signature.num_reads(), signature.num_writes(), flags)?;
-    ffi::xvalue_to_wire(kv, key, KIND_RWFUNC, &body)
+    counts_body(signature.num_reads(), signature.num_writes(), flags)
 }
 
 pub fn rwfunc_num_reads(body: &[u8]) -> i32 {

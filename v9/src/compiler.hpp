@@ -114,7 +114,15 @@ class Library {
     kvspace_anchor_t library;
     using Record = std::pair<string, string>;
     mutable std::map<string, Record> definitions;
-    Record read(const kvspace_anchor_t &directory, const string &suffix) const;
+    struct Parameters {
+        kvspace_anchor_t directory;
+        std::map<int32_t, Record> columns;
+    };
+    mutable std::map<string, Parameters> parameters;
+    kvspace_anchor_t table(const string &path) const;
+    Record read(const kvspace_anchor_t &directory, const void *key, uint64_t length, kvspace_key_format_t format) const;
+    Record coordinate(const kvspace_anchor_t &directory, int32_t row, int32_t column) const;
+    const Record &parameterRecord(const string &base, int32_t column) const;
     const Record &definition(const string &key) const;
     vector<string> members(const string &directory) const;
 
@@ -124,7 +132,8 @@ class Library {
     Library &operator=(const Library &) = delete;
     vector<string> targets(const string &path, bool functionsOnly) const;
     std::map<string, string> sources(const string &name) const;
-    string parameter(const string &key, const Operand *source = nullptr) const;
+    string parameter(const string &base, int32_t column, const Operand *source = nullptr) const;
+    bool inplace(const string &base, int32_t column) const;
     string implementationTarget(const string &name) const;
     void bindBuiltin(Kernel &kernel, const string &name) const;
     bool find(const string &key) const;

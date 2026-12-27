@@ -52,7 +52,7 @@ fn op_texts(db: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for c in kv.list("/lib/t/.text/", false, false) {
         let name = c.trim_end_matches('/').to_string();
-        if !name.starts_with('[') || !name.ends_with(",0]") {
+        if !name.starts_with("@[2]int32:") || !name.ends_with(",0") {
             continue;
         }
         let key = format!("/lib/t/.text/{name}");

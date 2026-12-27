@@ -20,6 +20,11 @@ jobs:
       - name: Compare interpreted and compiled scalar calls
         run: |
           set -euo pipefail
+          make check-kvspace-head KVSPACE_SRC="$RUNNER_TEMP/kvspace"
+          cc -std=c11 -I"$RUNNER_TEMP/kvspace/include" layout/tests/test_define_rwkernel.c -ldl -o "$RUNNER_TEMP/test_define_rwkernel"
+          suffix=so
+          if [ "$(uname -s)" = Darwin ]; then suffix=dylib; fi
+          "$RUNNER_TEMP/test_define_rwkernel" "lib/libkvlanglayout.$suffix" "lib/libkvspace.$suffix"
           store="shm://$RUNNER_TEMP/library"
           cat >"$RUNNER_TEMP/score.kv" <<'SOURCE'
           def add(*int64 #left, *int64 #right) -> (*int64 #difference) {
@@ -390,7 +395,7 @@ jobs:
               assert(destroyvthread(runtime, identifier) == 0);
           }
           static void check_partial_writes(KVLangRuntime *runtime) {
-              const char *calls[] = {"/lib/observe/.text/[1,0]", "/lib/reorder/.text/[1,0]"};
+              const char *calls[] = {"/lib/observe/.text/@[2]int32:1,0", "/lib/reorder/.text/@[2]int32:1,0"};
               for (unsigned index = 0; index < 2; ++index) {
                   uint64_t offset;
                   assert(kvspaceResolveOffset(runtime->kvspace, calls[index], strlen(calls[index]), NULL, KVSPACE_TEXT_STRICT, &offset) == 0);
@@ -441,7 +446,7 @@ jobs:
                   if (item->rebind) {
                       for (int step = 0; step < 3; ++step) assert(stepvthread(runtime, identifier) == 0);
                       char binding[128], key[128];
-                      snprintf(binding, sizeof binding, "/vthread/@uint64:%llu/@uint32:2/[0,%d]",
+                      snprintf(binding, sizeof binding, "/vthread/@uint64:%llu/@uint32:2/@[2]int32:0,%d",
                                (unsigned long long)identifier, item->rebind);
                       snprintf(key, sizeof key, "/vthread/@uint64:%llu/@uint32:1/one", (unsigned long long)identifier);
                       assert(kvlangXvalueNewPtr(runtime->kvspace, binding, (const uint8_t *)key, strlen(key), "int64"));
@@ -512,8 +517,8 @@ jobs:
               snprintf(path, sizeof path, "/vthread/@uint64:%llu/@uint32:2/", (unsigned long long)identifier);
               kvspace_anchor_t frame;
               assert(kvspaceAnchorOf(resumed.kvspace, path, strlen(path), NULL, KVSPACE_TEXT_STRICT, &frame) == 0);
-              const char *targets[] = {"@uint32:2/next‥1", "@uint32:2/sum‥1", "@uint32:2/sum", "[0,-1]", "[0,1]"};
-              const char *columns[] = {"[0,-1]", "[0,-2]", "[0,-3]", "[0,-4]", "[0,1]"};
+              const char *targets[] = {"@uint32:2/next‥1", "@uint32:2/sum‥1", "@uint32:2/sum", "@[2]int32:0,-1", "@[2]int32:0,1"};
+              const char *columns[] = {"@[2]int32:0,-1", "@[2]int32:0,-2", "@[2]int32:0,-3", "@[2]int32:0,-4", "@[2]int32:0,1"};
               for (unsigned index = 0; index < sizeof columns / sizeof *columns; ++index) {
                   uint8_t encoded[160];
                   uint64_t length;
@@ -541,6 +546,8 @@ jobs:
               }
               assert(kvspaceResolveOffset(runtime->kvspace, "_1", 2, &frames[1], KVSPACE_TEXT_LITERAL, &offset) == -ENOENT);
               assert(kvspaceResolveOffset(runtime->kvspace, "final", 5, &frames[0], KVSPACE_TEXT_LITERAL, &offset) == -ENOENT);
+              assert(kvspaceResolveOffset(runtime->kvspace, "[0,-1]", 6, &frames[2], KVSPACE_TEXT_LITERAL, &offset) == -ENOENT);
+              assert(kvlangXvalueNewAt(runtime->kvspace, "[0,-1]", &frames[2], (const uint8_t *)&identifier, 8, "uint64"));
               assert(stepvthread(runtime, identifier) == 0);
               check_value(runtime->kvspace, &frames[0], "initial", "int64", &(int64_t){6}, 8);
               check_value(runtime->kvspace, &frames[0], "final", "int64", &(int64_t){7}, 8);
@@ -551,7 +558,7 @@ jobs:
                   snprintf(path, sizeof path, "/vthread/@uint64:%llu/@uint32:1/%s", (unsigned long long)identifier, leaf);
                   assert(kvspaceKeyEncode(path, strlen(path), NULL, KVSPACE_TEXT_STRICT, encoded, sizeof encoded, &length) == 0);
                   for (unsigned index = 1; index < 3; ++index) {
-                      check_value(runtime->kvspace, &frames[index], column < 0 ? "[0,-1]" : "[0,1]", "*int64", encoded, length);
+                      check_value(runtime->kvspace, &frames[index], column < 0 ? "@[2]int32:0,-1" : "@[2]int32:0,1", "*int64", encoded, length);
                   }
               }
               assert(destroyvthread(runtime, identifier) == 0);
@@ -569,7 +576,7 @@ jobs:
                   uint64_t length;
                   assert(kvspaceKeyEncode(key, 2, NULL, KVSPACE_KEY_SEGMENTS, encoded, sizeof encoded, &length) == 0);
                   assert(kvlangXvalueNewKey(runtime->kvspace, key, 2, NULL, KVSPACE_KEY_SEGMENTS, (uint8_t *)&input, 8, "int64"));
-                  assert(kvlangXvalueNewAt(runtime->kvspace, column < 0 ? "[0,-1]" : "[0,1]", &frames[0], encoded, length, "*int64"));
+                  assert(kvlangXvalueNewAt(runtime->kvspace, column < 0 ? "@[2]int32:0,-1" : "@[2]int32:0,1", &frames[0], encoded, length, "*int64"));
               }
               assert(runvthread(runtime, identifier) == KVLANG_DONE);
               assert(kvspaceResolveOffset(runtime->kvspace, key, 2, NULL, KVSPACE_KEY_SEGMENTS, &offset) == 0);
@@ -581,7 +588,7 @@ jobs:
               uint8_t encoded[1600];
               uint64_t length;
               assert(kvspaceKeyEncode(key, 2, NULL, KVSPACE_KEY_SEGMENTS, encoded, sizeof encoded, &length) == 0);
-              snprintf(path, sizeof path, "/vthread/@uint64:%llu/@uint32:1/[0,1]", (unsigned long long)identifier);
+              snprintf(path, sizeof path, "/vthread/@uint64:%llu/@uint32:1/@[2]int32:0,1", (unsigned long long)identifier);
               assert(kvlangXvalueNewT(runtime->kvspace, path, encoded, length, "*int64"));
               assert(runvthread(runtime, identifier) == KVLANG_HOST);
               complete_clock(runtime, identifier);
@@ -734,12 +741,12 @@ jobs:
                   return 0;
               }
               if (argc == 3 && !strcmp(argv[2], "source")) {
-                  const char *parameter = "/lib/renamed/.param/[0,-1]";
+                  const char *parameter = "/lib/renamed/.param/@[2]int32:0,-1";
                   uint64_t offset;
                   assert(kvspaceResolveOffset(runtime.kvspace, parameter, strlen(parameter), NULL, KVSPACE_TEXT_STRICT, &offset) == 0);
                   uint8_t *wire = kvspaceXvalueInProcessAddress(runtime.kvspace) + offset;
                   wire[KVSPACE_XVALUE_HEAD_LEN + ((kvspaceXvalueHead *)wire)->bodylen - 1] = 'z';
-                  const char *keys[] = {"/lib/increment_counters/.text/[1,0]", "/lib/prime_sieve/.text/[6,0]", "/lib/test/.src"};
+                  const char *keys[] = {"/lib/increment_counters/.text/@[2]int32:1,0", "/lib/prime_sieve/.text/@[2]int32:6,0", "/lib/test/.src"};
                   for (size_t index = 0; index < sizeof keys / sizeof keys[0]; ++index)
                       assert(kvspaceFree(runtime.kvspace, keys[index], strlen(keys[index]), NULL, KVSPACE_TEXT_STRICT) == 0);
                   kvspaceClose(runtime.kvspace);

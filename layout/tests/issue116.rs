@@ -66,18 +66,8 @@ fn is_terminator_op(op: &str) -> bool {
 }
 
 fn parse_coord(name: &str) -> Option<(i32, i32)> {
-    let t = name.trim_end_matches('/');
-    if !t.starts_with('[') || !t.ends_with(']') || !t.contains(',') {
-        return None;
-    }
-    let inner = &t[1..t.len() - 1];
-    let mut it = inner.split(',');
-    let row = it.next()?.parse().ok()?;
-    let col = it.next()?.parse().ok()?;
-    if it.next().is_some() {
-        return None;
-    }
-    Some((row, col))
+    let (row, column) = name.strip_prefix("@[2]int32:")?.split_once(',')?;
+    Some((row.parse().ok()?, column.parse().ok()?))
 }
 
 fn parse_row(name: &str) -> Option<i32> {
@@ -114,7 +104,7 @@ fn plane(kv: &mut Kv, fn_: &str) -> BTreeMap<i32, Inst> {
         });
         if col == 0 {
             if row > 0 {
-                let kind = kv.langtype_of(&format!("{prefix}[{row},0]"));
+                let kind = kv.langtype_of(&format!("{prefix}@[2]int32:{row},0"));
                 let kernel = text.rsplit('/').next().unwrap().starts_with('_');
                 assert_eq!(kind, if kernel { "rwkernel" } else { "rwfunc" });
             }
@@ -207,7 +197,7 @@ fn assert_single_plane(kv: &mut Kv, fn_: &str) {
         "{fn_} extra dirs: {dirs:?} all={children:?}"
     );
     assert!(
-        children.iter().any(|c| c.starts_with('[')),
+        children.iter().any(|c| c.starts_with("@[2]int32:")),
         "{fn_} has no [i,j]: {children:?}"
     );
 }
@@ -223,7 +213,7 @@ fn assert_jumps_are_int64(kv: &mut Kv, fn_: &str, p: &BTreeMap<i32, Inst>) {
         let prefix = format!("/lib/{fn_}/.text/");
         let targets: &[i32] = if inst.op == "_goto" { &[-1] } else { &[-2, -3] };
         for column in targets {
-            let key = format!("{prefix}[{n},{column}]");
+            let key = format!("{prefix}@[2]int32:{n},{column}");
             let value = kv.get_one(&key);
             let kind = kv.langtype_of(&key);
             assert_eq!(kind, "int64", "{key}");
@@ -290,7 +280,7 @@ fn lib_plane_has_no_scope_flat_keys() {
             "{fn_} still has scope flat keys: {bad:?} all={children:?}"
         );
         assert!(
-            children.iter().any(|c| c.starts_with('[')),
+            children.iter().any(|c| c.starts_with("@[2]int32:")),
             "{fn_} has no [i,j]: {children:?}"
         );
         assert!(
@@ -366,15 +356,15 @@ fn br_true_false_are_int64() {
     let mut saw_branch = false;
     for c in &children {
         let Some(row) = parse_row(c) else { continue };
-        if sig(&kv.get_one(&format!("/lib/f/.text/[{row},0]"))) != "_branch" {
+        if sig(&kv.get_one(&format!("/lib/f/.text/@[2]int32:{row},0"))) != "_branch" {
             continue;
         }
-        let ck = format!("/lib/f/.text/[{row},-1]");
+        let ck = format!("/lib/f/.text/@[2]int32:{row},-1");
         let cond = sig(&kv.get_one(&ck));
         let cond_type = cond.rsplit('\0').next().unwrap_or("");
         assert_eq!(cond_type, "bool", "branch condition {cond:?}");
         for col in [-2, -3] {
-            let key = format!("/lib/f/.text/[{row},{col}]");
+            let key = format!("/lib/f/.text/@[2]int32:{row},{col}");
             let kind = kv.langtype_of(&key);
             assert_eq!(kind, "int64");
             let target: i32 = slot_text(&kv.get_one(&key), &kind).parse().unwrap();

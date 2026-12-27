@@ -1,6 +1,8 @@
 #include "compiler.hpp"
 #include <bit>
+#include <charconv>
 #include <chrono>
+#include <kvlangxvalue/key.h>
 #include <cerrno>
 #include <kvlangxvalue/kvlangxvalue.h>
 #include <rwkernel_argument.h>
@@ -18,15 +20,24 @@ Library::Library(const string &connection, Diagnostics &output)
         throw runtime_error("/lib/: KVSpace anchor " + to_string(status));
 }
 
-Library::Record Library::read(const kvspace_anchor_t &directory, const string &suffix) const {
+kvspace_anchor_t Library::table(const string &path) const {
+    if (!path.starts_with("/lib/")) throw runtime_error(path + ": expected /lib/ key");
+    kvspace_anchor_t anchor;
+    if (int status = kvspaceAnchorOf(space, path.data() + 5, path.size() - 5, &library, KVSPACE_TEXT_STRICT, &anchor))
+        throw Failure("KVSpace anchor " + to_string(status), "layout-mismatch", path);
+    return anchor;
+}
+
+Library::Record Library::read(const kvspace_anchor_t &directory, const void *key, uint64_t size,
+                              kvspace_key_format_t format) const {
     uint64_t offset;
-    int status = kvspaceResolveOffset(space, suffix.data(), suffix.size(), &directory, KVSPACE_TEXT_STRICT, &offset);
+    int status = kvspaceResolveOffset(space, key, size, &directory, format, &offset);
     if (status == -ENOENT) return {};
-    if (status) throw runtime_error(suffix + ": KVSpace resolve " + to_string(status));
+    if (status) throw runtime_error("KVSpace resolve " + to_string(status));
     auto wire = kvspaceXvalueInProcessAddress(space) + offset;
     const uint8_t *type;
     auto length = kvlangXvalueAttrLangtype(wire, &type);
-    if (!length) throw runtime_error(suffix + ": missing langtype");
+    if (!length) throw runtime_error("KVSpace value missing langtype");
     auto head = reinterpret_cast<const kvspaceXvalueHead *>(wire);
     return {string(reinterpret_cast<const char *>(type), length),
             string(reinterpret_cast<const char *>(wire + KVSPACE_XVALUE_HEAD_LEN), head->bodylen)};
@@ -36,7 +47,7 @@ const Library::Record &Library::definition(const string &key) const {
     if (!key.starts_with("/lib/")) throw runtime_error(key + ": expected /lib/ key");
     auto found = definitions.find(key);
     if (found != definitions.end()) return found->second;
-    return definitions.emplace(key, read(library, key.substr(5))).first->second;
+    return definitions.emplace(key, read(library, key.data() + 5, key.size() - 5, KVSPACE_TEXT_STRICT)).first->second;
 }
 
 vector<string> Library::members(const string &base) const {
@@ -96,15 +107,39 @@ vector<string> Library::targets(const string &path, bool functionsOnly) const {
     return result;
 }
 
-string Library::parameter(const string &key, const Operand *source) const {
-    auto raw = text(key, "def langtype");
+Library::Record Library::coordinate(const kvspace_anchor_t &directory, int32_t row, int32_t column) const {
+    int32_t values[] = {row, column};
+    auto key = kvlangCoordinate(values);
+    return read(directory, &key, 1, KVSPACE_KEY_SEGMENTS);
+}
+
+const Library::Record &Library::parameterRecord(const string &base, int32_t column) const {
+    auto entry = parameters.find(base);
+    if (entry == parameters.end())
+        entry = parameters.emplace(base, Parameters{table(base + "/.param/"), {}}).first;
+    auto &signature = entry->second;
+    auto found = signature.columns.find(column);
+    if (found != signature.columns.end()) return found->second;
+    return signature.columns.emplace(column, coordinate(signature.directory, 0, column)).first->second;
+}
+
+bool Library::inplace(const string &base, int32_t column) const {
+    if (!find(base + "/.src")) return false;
+    auto &[kind, raw] = parameterRecord(base, column);
+    return kind == "def langtype" && (raw.at(0) & 2);
+}
+
+string Library::parameter(const string &base, int32_t column, const Operand *source) const {
+    auto &[kind, raw] = parameterRecord(base, column);
+    auto key = [&] { return base + "/.param/[0," + to_string(column) + "]"; };
+    if (kind != "def langtype") throw Failure("expected def langtype", "layout-mismatch", key());
     auto end = raw.find('\0', 1);
-    if (end == string::npos || end < 2) throw Failure("invalid parameter", "layout-mismatch", key);
+    if (end == string::npos || end < 2) throw Failure("invalid parameter", "layout-mismatch", key());
     if (source && (uint8_t(raw[0]) != source->bits || raw.substr(1, end - 1) != source->type ||
                    raw.substr(end + 1) != source->name))
-        throw Failure("parameter differs from source", "layout-mismatch", key);
-    if (!source && (raw[0] & 1)) throw Unsupported("optional parameter requires a key binding", key);
-    if (!source && (raw[0] & 2)) throw Unsupported("inplace parameter requires a key binding", key);
+        throw Failure("parameter differs from source", "layout-mismatch", key());
+    if (!source && (raw[0] & 1)) throw Unsupported("optional parameter requires a key binding", key());
+    if (!source && (raw[0] & 2)) throw Unsupported("inplace parameter requires a key binding", key());
     return raw.substr(1, end - 1);
 }
 
@@ -211,8 +246,8 @@ Function Library::function(const string &name) const {
         if (step.line)
             diagnostics.sourceLocations[instructionKey(name, row)] =
                 key + ":" + to_string(step.line) + ":" + to_string(step.column);
-    auto signature = text(base + "/.text/[0,0]", "rwfunc");
-    if (signature.size() != 5 || number<uint16_t>(signature) != result.inputs.size() ||
+    auto [kind, signature] = coordinate(table(base + "/.text/"), 0, 0);
+    if (kind != "rwfunc" || signature.size() != 5 || number<uint16_t>(signature) != result.inputs.size() ||
         number<uint16_t>(signature, 2) != result.outputs.size())
         throw Failure("signature differs from " + key, "layout-mismatch", base + "/.text/[0,0]");
     if (signature[4]) throw Unsupported("variadic rwfunc requires runtime dispatch", key);
@@ -220,9 +255,8 @@ Function Library::function(const string &name) const {
         int column = 0;
         for (auto &parameter : parameters) {
             column += direction;
-            auto coordinate = "[0," + to_string(column) + "]";
-            this->parameter(base + "/.param/" + coordinate, &parameter);
-            parameter.name = "*" + coordinate;
+            this->parameter(base, column, &parameter);
+            parameter.name = "*[0," + to_string(column) + "]";
             if (parameter.bits & 1) result.optional.insert(parameter.name);
             if (parameter.bits & 2) result.inplace.insert(parameter.name);
         }
@@ -257,23 +291,20 @@ Function Library::function(const string &name) const {
 void Library::verifyPositions(const Function &function) const {
     auto &name = function.name;
     string base = "/lib/" + name;
-    kvspace_anchor_t instructions;
-    auto directory = name + "/.text/";
-    if (int status = kvspaceAnchorOf(space, directory.data(), directory.size(), &library, KVSPACE_TEXT_STRICT, &instructions))
-        throw runtime_error(base + "/.text/: KVSpace anchor " + to_string(status));
+    auto instructions = table(base + "/.text/");
     auto mismatch = [&](uint32_t row, int column) {
         return Failure("interpreter binding differs from " + base + "/.src", "layout-mismatch",
                        instructionKey(name, row, column));
     };
     for (auto &[row, step] : function.rows) {
-        string prefix = "[" + to_string(row) + ",";
-        auto [kind, body] = read(instructions, prefix + "0]");
+        if (row > INT32_MAX) throw mismatch(row, 0);
+        auto [kind, body] = coordinate(instructions, row, 0);
         if (kind != (step.function ? "rwfunc" : "rwkernel") || body.size() < 5 || uint8_t(body[4]) != step.bindingFlags ||
             body.substr(5) != step.target || number<uint16_t>(body) != step.reads.size() ||
             number<uint16_t>(body, 2) != step.writes.size())
             throw mismatch(row, 0);
         auto operand = [&](int column) -> Operand {
-            auto [type, data] = read(instructions, prefix + to_string(column) + "]");
+            auto [type, data] = coordinate(instructions, row, column);
             if (type == "rwkernel" && data.starts_with(string(5, 0))) {
                 auto separator = data.find('\0', 5);
                 return {data.substr(5, separator - 5),
@@ -284,7 +315,7 @@ void Library::verifyPositions(const Function &function) const {
             if ((type == "int64" || type == "float64") && data.size() == 8)
                 return {"", type, number<uint64_t>(data)};
             if (type.starts_with('[') && type.contains("]char/")) return {"", type, 0, data};
-            if (scalar(type)) throw runtime_error(base + "/.text/" + prefix + to_string(column) + "]: malformed scalar");
+            if (scalar(type)) throw runtime_error(instructionKey(name, row, column) + ": malformed scalar");
             return {"", type};
         };
         auto check = [&](int side, const vector<Operand> &operands) {
@@ -376,6 +407,14 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
             bool directory = name.ends_with('/');
             if (directory) name.remove_suffix(1);
             kvspace_segment_t member{name.data(), name.size(), KVSPACE_STRING, directory};
+            int32_t values[2] = {};
+            if (name.starts_with("[0,") && name.size() >= 5) {
+                auto end = name.data() + name.size() - 1;
+                auto result = std::from_chars(name.data() + 3, end, values[1]);
+                if (*end != ']' || result.ec != std::errc() || result.ptr != end || !values[1])
+                    throw runtime_error(key + ": invalid parameter " + operand.name);
+                member = kvlangCoordinate(values);
+            }
             uint64_t length;
             if (kvspaceKeyEncode(&member, 1, nullptr, KVSPACE_KEY_SEGMENTS, nullptr, 0, &length) ||
                 length > UINT16_MAX || operand.type.size() > UINT16_MAX)
@@ -394,7 +433,8 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
     }
     attribute(8, code.math);
     for (auto &[source, time] : kernel.sources) {
-        auto [type, bytes] = read(library, time ? source + "/‥ctime" : source);
+        auto path = time ? source + "/‥ctime" : source;
+        auto [type, bytes] = read(library, path.data(), path.size(), KVSPACE_TEXT_STRICT);
         if (!time ? !type.empty() : type != "int64" || bytes.size() != sizeof time || number<int64_t>(bytes) != time)
             throw runtime_error(source + ": changed during compilation");
     }

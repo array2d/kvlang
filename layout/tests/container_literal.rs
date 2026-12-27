@@ -46,15 +46,15 @@ fn body<'a>(wire: &'a [u8]) -> &'a [u8] {
 }
 
 fn opcode(kv: &mut Kv, dir: &str, instruction: usize) -> String {
-    let wire = kv.get_one(&format!("{dir}/.text/[{instruction},0]"));
-    assert!(!wire.is_empty(), "{dir}/.text/[{instruction},0] 不存在");
+    let wire = kv.get_one(&format!("{dir}/.text/@[2]int32:{instruction},0"));
+    assert!(!wire.is_empty(), "{dir}/.text/@[2]int32:{instruction},0 不存在");
     let body = body(&wire);
     String::from_utf8_lossy(&body[5..]).into_owned()
 }
 
 fn write_type(kv: &mut Kv, dir: &str, instruction: usize) -> String {
-    let wire = kv.get_one(&format!("{dir}/.text/[{instruction},1]"));
-    assert!(!wire.is_empty(), "{dir}/.text/[{instruction},1] 不存在");
+    let wire = kv.get_one(&format!("{dir}/.text/@[2]int32:{instruction},1"));
+    assert!(!wire.is_empty(), "{dir}/.text/@[2]int32:{instruction},1 不存在");
     let body = body(&wire);
     let text = String::from_utf8_lossy(&body[5..]).into_owned();
     text.rsplit_once('\0')
@@ -118,7 +118,7 @@ fn struct_literal_constructs_then_writes_typed_fields() {
     for (row, name) in [(2, "q/x"), (3, "q/y")] {
         assert_eq!(opcode(&mut kv, "/lib/p/f", row), "_copy");
         assert_eq!(declared(&mut kv, "/lib/p/f", row), (1, 1));
-        let wire = kv.get_one(&format!("/lib/p/f/.text/[{row},1]"));
+        let wire = kv.get_one(&format!("/lib/p/f/.text/@[2]int32:{row},1"));
         assert_eq!(&body(&wire)[5..], format!("{name}\0int64").as_bytes());
     }
 }
@@ -177,7 +177,7 @@ fn no_literal_form_emits_obj() {
         let mut kv = connect(&dir);
         let mut instruction = 1;
         loop {
-            let wire = kv.get_one(&format!("/lib/p/f/.text/[{instruction},0]"));
+            let wire = kv.get_one(&format!("/lib/p/f/.text/@[2]int32:{instruction},0"));
             if wire.is_empty() {
                 break;
             }
@@ -208,7 +208,7 @@ fn signature_declaration_supplies_the_map_type() {
 }
 
 fn declared(kv: &mut Kv, dir: &str, instruction: usize) -> (usize, usize) {
-    let wire = kv.get_one(&format!("{dir}/.text/[{instruction},0]"));
+    let wire = kv.get_one(&format!("{dir}/.text/@[2]int32:{instruction},0"));
     let body = body(&wire);
     (
         u16::from_le_bytes([body[0], body[1]]) as usize,

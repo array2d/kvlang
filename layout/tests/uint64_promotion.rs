@@ -77,11 +77,11 @@ fn explicit_kernel_keeps_argument_types_independent_of_operator_promotion() {
     let mut write_kinds = Vec::new();
     for c in kv.list(prefix, false, false) {
         let name = c.trim_end_matches('/').to_string();
-        if !name.starts_with('[') {
+        if !name.starts_with("@[2]int32:") {
             continue;
         }
         let key = format!("{prefix}{name}");
-        if name.ends_with(",0]") {
+        if name.ends_with(",0") {
             let text = slot_text(&mut kv, &key);
             if text != "_copy" && !text.is_empty() {
                 opcodes.push(text);

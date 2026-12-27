@@ -197,7 +197,7 @@ fn kernel_nicknames_do_not_change_parameter_keys() {
         "def _sum(int64, int64) -> (int64) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_sum(uint64_t a, uint64_t b) { return a + b; }\"# }",
     ] {
         compile(&mut library, declaration).unwrap();
-        for key in ["[0,-1]", "[0,-2]", "[0,1]"] {
+        for key in ["@[2]int32:0,-1", "@[2]int32:0,-2", "@[2]int32:0,1"] {
             let path = format!("/lib/_sum/.param/{key}");
             assert_eq!(library.langtype_of(&path), "def langtype");
             assert_eq!(kvkind::def_param_full(&library.get_one(&path)).unwrap().value_type(), "int64");
@@ -214,7 +214,7 @@ fn kernel_union_result_uses_the_declared_write_slot() {
     compile(&mut library, "def _add(int64|float64, int64|float64) -> (int64|float64) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_add(uint64_t a, uint64_t b) { return a + b; }\"# }\n").unwrap();
     let source = "def sum(*int64 #a, *int64 #b) -> (*int64 #result) { _add(*a, *b) -> *result }";
     compile(&mut library, source).unwrap();
-    let result = library.get_one("/lib/sum/.text/[1,1]");
+    let result = library.get_one("/lib/sum/.text/@[2]int32:1,1");
     assert_eq!(&kvkind::body(&result)[5..], b"*[0,1]\0int64");
     assert_eq!(kvkind::body(&library.get_one("/lib/sum/.src")), source.as_bytes());
 }

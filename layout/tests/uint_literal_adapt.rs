@@ -30,7 +30,7 @@ fn ops(kv: &mut Kv, func: &str) -> Vec<String> {
     let mut out = Vec::new();
     for c in children {
         let t = c.trim_end_matches('/');
-        if !t.starts_with('[') || !t.ends_with(",0]") {
+        if !t.starts_with("@[2]int32:") || !t.ends_with(",0") {
             continue;
         }
         out.push(slot_text(kv, &format!("{prefix}{c}")));
@@ -43,7 +43,7 @@ fn literal_kinds(kv: &mut Kv, func: &str) -> Vec<String> {
     let mut out = Vec::new();
     for c in kv.list(&prefix, false, false) {
         let t = c.trim_end_matches('/');
-        if !t.starts_with('[') || !t.contains(",-") {
+        if !t.starts_with("@[2]int32:") || !t.contains(",-") {
             continue;
         }
         let key = format!("{prefix}{c}");
@@ -77,10 +77,10 @@ fn assignments_preserve_numeric_types_without_inserted_calls() {
         (1, "int8", vec![128]), (2, "uint8", vec![255]),
         (3, "float32", 1.25f32.to_le_bytes().to_vec()), (4, "uint64", u64::MAX.to_le_bytes().to_vec()),
     ] {
-        let key = format!("/lib/widths/.text/[{row},-1]");
+        let key = format!("/lib/widths/.text/@[2]int32:{row},-1");
         assert_eq!(kv.langtype_of(&key), kind);
         assert_eq!(kvkind::body(&kv.get_one(&key)), bytes);
-        assert_eq!(slot_text(&mut kv, &format!("/lib/widths/.text/[{row},0]")), "_copy");
+        assert_eq!(slot_text(&mut kv, &format!("/lib/widths/.text/@[2]int32:{row},0")), "_copy");
     }
 }
 
@@ -109,7 +109,7 @@ fn cast_plus_literal_adapts_to_unsigned() {
 fn write_slot_kind_matches_specialized_op() {
     let (_store, mut kv) = fresh_kv("kind");
     compile(&mut kv, "def f() -> () {\n    uint64(5) + 1 -> r:uint64\n}\n").unwrap();
-    let k = write_kind(&mut kv, "/lib/f/.text/[2,1]");
+    let k = write_kind(&mut kv, "/lib/f/.text/@[2]int32:2,1");
     assert_eq!(k, "uint64", "写槽 kind 应为 uint64，实际 {k}");
 }
 
@@ -155,6 +155,6 @@ fn operators_encode_literals_at_the_concrete_operand_width() {
     let (_store, mut kv) = fresh_kv("operands");
     compile(&mut kv, "def f() -> () {\nu:uint64 = 5\nu == 1 -> r:bool\nx:float32 = 1.0\n2.0 + x -> y:float32\ni:int8 = 5\ni + 1 -> j:int8\n}").unwrap();
     for (slot, kind) in [("2,-2", "uint64"), ("4,-1", "float32"), ("6,-2", "int8")] {
-        assert_eq!(kv.langtype_of(&format!("/lib/f/.text/[{slot}]")), kind);
+        assert_eq!(kv.langtype_of(&format!("/lib/f/.text/@[2]int32:{slot}")), kind);
     }
 }

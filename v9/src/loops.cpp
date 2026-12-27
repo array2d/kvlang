@@ -88,8 +88,7 @@ class Flow {
             if (output != step.writes.end()) {
                 if (step.function) {
                     auto column = output - step.writes.begin() + 1;
-                    auto key = "/lib/" + step.target + "/.param/[0," + to_string(column) + "]";
-                    if (library.find(key) && (library.text(key, "def langtype").at(0) & 2)) return true;
+                    if (library.inplace("/lib/" + step.target, column)) return true;
                 }
                 continue;
             }

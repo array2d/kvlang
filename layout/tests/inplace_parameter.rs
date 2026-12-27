@@ -162,7 +162,7 @@ fn compile_persists_inplace_in_kvspace_and_printlib_reconstructs_it() {
 
     for base in ["/lib/add_to", "/lib/_native_acc"] {
         for column in [-1, 1] {
-            let wire = kv.get_one(&format!("{base}/.param/[0,{column}]"));
+            let wire = kv.get_one(&format!("{base}/.param/@[2]int32:0,{column}"));
             let parameter = kvkind::def_param_full(&wire).unwrap();
             assert_eq!(parameter.value_type(), "int64");
             assert_eq!(parameter.inplace, column > 0);

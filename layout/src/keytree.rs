@@ -23,7 +23,14 @@ pub fn lib_text_dir(function: &str) -> String {
 }
 
 pub fn lib_rwfunc_anchor(function: &str) -> String {
-    format!("{}[0,0]", lib_text_dir(function))
+    format!("{}@[2]int32:0,0", lib_text_dir(function))
+}
+
+pub(crate) fn display_member(name: &str) -> String {
+    match name.strip_prefix("@[2]int32:") {
+        Some(coordinate) if !coordinate.ends_with('/') => format!("[{coordinate}]"),
+        _ => name.to_owned(),
+    }
 }
 
 pub fn lib_parameter_dir(function: &str) -> String {
