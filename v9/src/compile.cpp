@@ -184,17 +184,43 @@ static void arrayAccess(const Library &library, Kernel &kernel, Instruction &ste
     }
 }
 
+static std::optional<uint64_t> integerIndex(std::string_view group, std::string_view path) {
+    if (!path.starts_with(group)) return {};
+    path.remove_prefix(group.size() - group.ends_with('/'));
+    if (!path.starts_with('/')) return {};
+    uint8_t binary[32];
+    uint64_t length, count;
+    kvspace_segment_t member;
+    if (kvspaceKeyEncode(path.data(), path.size(), nullptr, KVSPACE_TEXT_STRICT, binary, sizeof binary, &length) ||
+        kvspaceKeyDecode(binary, length, nullptr, KVSPACE_KEY_BINARY, &member, 1, &count) ||
+        count != 1 || member.directory || member.type != KVSPACE_INT64) return {};
+    uint64_t key;
+    std::memcpy(&key, member.data, sizeof key);
+    return key;
+}
+
 const Operand &Function::bindingSlot(const Operand &value) const {
     auto separator = value.name.find('/');
-    if (separator == string::npos && value.field.empty()) return value;
+    if (separator == string::npos && !value.isMember()) return value;
+    if (separator != string::npos && !value.name.starts_with('*')) ++separator;
+    if (separator == value.name.size() && !value.isMember()) return value;
     auto name = value.name.substr(0, separator);
     const auto &parameters = inplace.contains(name) ? outputs : inputs;
     auto group = std::ranges::find(parameters, name, &Operand::name);
-    return group != parameters.end() && loopInput(group->type) == RWKERNEL_STRUCTURE_VIEW ? *group : value;
+    if (group != parameters.end() && rwkernel_group_binding(loopInput(group->type))) return *group;
+    auto local = localGroups.find(name);
+    return local != localGroups.end() ? local->second : value;
 }
 
 static void bindField(const Library &library, Operand &input, const Operand &group, int column) {
-    auto path = input.name.substr(group.name.size());
+    if (rwkernel_map_binding(loopInput(group.type))) {
+        input.memberIndex = integerIndex(group.name, input.name);
+        require(input.memberIndex.has_value(), "expected an integer member in " + input.name);
+        typed(input, "int64", column);
+        input.name = group.name;
+        return;
+    }
+    auto path = input.name.substr(group.name.size() - group.name.ends_with('/'));
     auto field = group.type + path.substr(1);
     auto member = field.rfind('/') + 1;
     bool integer = std::string_view(field).substr(member).starts_with("@int64:") &&
@@ -213,42 +239,29 @@ static void bindField(const Library &library, Operand &input, const Operand &gro
     input.name = group.name;
 }
 
-static std::optional<uint64_t> integerIndex(std::string_view group, std::string_view path) {
-    if (!path.starts_with(group)) return {};
-    path.remove_prefix(group.size() - group.ends_with('/'));
-    if (!path.starts_with('/')) return {};
-    uint8_t binary[32];
-    uint64_t length, count;
-    kvspace_segment_t member;
-    if (kvspaceKeyEncode(path.data(), path.size(), nullptr, KVSPACE_TEXT_STRICT, binary, sizeof binary, &length) ||
-        kvspaceKeyDecode(binary, length, nullptr, KVSPACE_KEY_BINARY, &member, 1, &count) ||
-        count != 1 || member.directory || member.type != KVSPACE_INT64) return {};
-    uint64_t key;
-    std::memcpy(&key, member.data, sizeof key);
-    return key;
-}
-
-static void bindConstantMembers(Function &function) {
+static Function foldMemberReads(const Library &library, Function function) {
+    for (auto &[row, step] : function.rows)
+        if ((step.target == "map/_new" || step.target == "struct/_new") && step.writes.size() == 1 &&
+            rwkernel_group_binding(loopInput(step.writes[0].type)))
+            function.localGroups.emplace(step.writes.front().name, step.writes.front());
     for (auto &[row, step] : function.rows) {
-        bool copy = step.target == "_copy" && step.reads.size() == 1;
-        bool presence = (step.target == "_eq" || step.target == "_neq") && step.reads.size() == 2 &&
-                        step.reads[1] == Operand{"", "*int64"};
-        if ((!copy && !presence) || step.writes.size() != 1) continue;
-        auto &path = step.reads.front().name;
-        auto separator = path.find('/');
-        if (separator == string::npos) continue;
-        auto input = std::ranges::find(function.inputs, path.substr(0, separator), &Operand::name);
-        if (input == function.inputs.end() || !rwkernel_map_binding(loopInput(input->type))) continue;
-        auto key = integerIndex(input->name, path);
+        if ((step.target != "_eq" && step.target != "_neq") || step.reads.size() != 2 ||
+            step.reads[1] != Operand{"", "*int64"} || step.writes.size() != 1) continue;
+        const auto &source = step.reads.front();
+        const auto &root = function.bindingSlot(source);
+        if (&root == &source) continue;
+        auto parent = source.name.substr(0, source.name.rfind('/') + 1);
+        auto key = integerIndex(parent, source.name);
         if (!key) continue;
-        step.reads = {{input->name, input->type}, {"", "int64", *key}};
+        Operand group = root;
+        if (loopInput(root.type) == RWKERNEL_STRUCTURE_VIEW) {
+            group.name = parent;
+            group.type = library.fieldType(root.type + parent.substr(root.name.size() + !root.name.ends_with('/')));
+        }
+        if (!rwkernel_map_binding(loopInput(group.type))) continue;
+        step.reads = {group, {"", "int64", *key}};
         step.implementation = integerMemberLookup;
     }
-}
-
-static Function foldMemberReads(Function function) {
-    if (std::ranges::any_of(function.inputs, [](const auto &input) { return rwkernel_map_binding(loopInput(input.type)); }))
-        bindConstantMembers(function);
     if (std::ranges::none_of(function.rows, [](const auto &row) { return row.second.target == "kvlang/_resolvekey"; }))
         return function;
     std::map<string, unsigned> uses;
@@ -308,7 +321,7 @@ static void stringAccess(const Library &library, Kernel &kernel, Instruction &st
                 library.parameter(base, 1) == output,
             "incompatible UTF-32 slot signature for " + step.target);
     auto check = [&](const Operand &value, const string &type) {
-        require(value.type == type && (!value.field.empty() || value.name.empty() || types.emplace(value.name, type).first->second == type),
+        require(value.type == type && (value.isMember() || value.name.empty() || types.emplace(value.name, type).first->second == type),
                 "expected " + type + " for " + step.target);
     };
     for (size_t i = 0; i < count; ++i) {
@@ -484,7 +497,7 @@ static bool writesOnlyAtReturn(const Kernel &kernel, const Function &function) {
             auto &transfer = function.rows.at(next);
             if (!seen.insert(next).second) return false;
             if (transfer.target != "_goto" && (transfer.target != "_copy" ||
-                !transfer.reads.front().field.empty() || function.conditionalLocals.contains(transfer.reads.front().name) ||
+                transfer.reads.front().isMember() || function.conditionalLocals.contains(transfer.reads.front().name) ||
                 function.optional.contains(transfer.reads.front().name) ||
                 function.optional.contains(transfer.writes.front().name))) return false;
             next = transfer.successors.front();
@@ -539,7 +552,7 @@ static void classifyRecursion(Function &function) {
 }
 
 static const char *failureRisk(const Instruction &step) {
-    if (std::ranges::any_of(step.reads, [](const auto &input) { return !input.field.empty(); }))
+    if (std::ranges::any_of(step.reads, [](const auto &input) { return input.isMember(); }))
         return "element update cannot replay a nested structure field read";
     if (step.target == "string/_char" || step.target == "string/_ord" || step.target == "compactarray/_at")
         return "element update cannot replay a nested indexed access";
@@ -580,7 +593,7 @@ static LeafReturn planLeaf(const Function &function, const Diagnostics &diagnost
         std::set<uint32_t> seen;
         while (seen.insert(row).second && path.size() < budget) {
             auto &step = function.rows.at(row);
-            if (std::ranges::any_of(step.reads, [](const auto &input) { return !input.field.empty(); })) break;
+            if (std::ranges::any_of(step.reads, [](const auto &input) { return input.isMember(); })) break;
             if (step.target == "_return" || step.target == "_branch") return row;
             if (!primitive(step.target) || step.target == "_div" || step.target == "_mod" ||
                 step.target == "_isnullptr" || !step.implementation.empty()) break;
@@ -699,7 +712,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
                 if (step.function && (input.name == "_" || utf32Literal(input))) continue;
                 const auto &slot = function.bindingSlot(input);
                 if (&slot != &input) {
-                    if (input.field.empty()) bindField(library, input, slot, -int(index + 1));
+                    if (!input.isMember()) bindField(library, input, slot, -int(index + 1));
                     continue;
                 }
                 if (text) continue;
@@ -736,7 +749,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
                         "mutual recursion through " + step.target);
                 auto child = std::ranges::find(kernel.functions, step.target, &Function::name);
                 if (child == kernel.functions.end()) {
-                    auto &callee = kernel.functions.emplace_back(foldMemberReads(library.function(step.target)));
+                    auto &callee = kernel.functions.emplace_back(foldMemberReads(library, library.function(step.target)));
                     lower(library, kernel, callee, active);
                     child = std::ranges::find(kernel.functions, step.target, &Function::name);
                 }
@@ -745,7 +758,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
                         "wrong argument count for " + step.target);
                 auto bind = [&](Operand &argument, const Operand &parameter, int column) {
                     if (step.target == function.name && column < 0 && readView(parameter.type))
-                        require(argument.name == parameter.name && argument.field.empty(),
+                        require(argument.name == parameter.name && !argument.isMember(),
                                 "recursive calls must preserve the original read-only key in " + parameter.name);
                     if (argument.name == "_" && !child->optional.contains(parameter.name))
                         throw Failure("only optional parameters allow _", "missing-binding", {}, column);
@@ -860,7 +873,7 @@ vector<Kernel> compile(const Library &library, const string &path, Diagnostics &
     auto root = library.function(name);
     if (requestedHeader) {
         vector<Finding> missed;
-        auto regions = extractRegions(library, foldMemberReads(root), symbol, missed, requestedHeader);
+        auto regions = extractRegions(library, foldMemberReads(library, root), symbol, missed, requestedHeader);
         if (regions.empty()) {
             Unsupported failure("no compilable loop at this entry", instructionKey(name, requestedHeader));
             failure.notes = std::move(missed);
@@ -879,14 +892,14 @@ vector<Kernel> compile(const Library &library, const string &path, Diagnostics &
     }
     Kernel kernel;
     kernel.name = symbol;
-    kernel.functions.push_back(foldMemberReads(root));
+    kernel.functions.push_back(foldMemberReads(library, root));
     std::set<string> active;
     try {
         lower(library, kernel, kernel.functions.front(), active);
     } catch (Unsupported &failure) {
         vector<Finding> missed;
         auto &checked = kernel.functions.front();
-        auto regions = extractRegions(library, checked.retained.empty() ? foldMemberReads(root) : checked, symbol, missed, 0);
+        auto regions = extractRegions(library, checked.retained.empty() ? foldMemberReads(library, root) : checked, symbol, missed, 0);
         if (regions.empty()) {
             failure.notes.insert(failure.notes.end(), missed.begin(), missed.end());
             throw;

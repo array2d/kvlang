@@ -28,6 +28,8 @@ struct Operand {
     string type;
     uint64_t bits = 0;
     string characters = {}, field = {};
+    std::optional<uint64_t> memberIndex = {};
+    bool isMember() const { return memberIndex || !field.empty(); }
     bool operator==(const Operand &) const = default;
 };
 
@@ -83,6 +85,7 @@ struct Function {
     uint32_t entry = 1;
     bool loopCandidate = false;
     vector<Operand> inputs, outputs;
+    std::map<string, Operand> localGroups;
     std::map<uint32_t, Instruction> rows;
     std::set<string> optional, inplace, conditionalLocals, recovery;
     std::set<Coordinate> unprovenReads;

@@ -825,7 +825,7 @@ static void lowerFunction(Module &module, const Function &function, bool region,
         if (value.name == "_") return builder.getInt64(0);
         if (value.name.empty()) return builder.getInt64(value.bits);
         requireBinding(value.name);
-        if ((value.field.empty() && function.inplace.contains(value.name) && scalar(value.type)) || function.conditionalLocals.contains(value.name)) {
+        if ((!value.isMember() && function.inplace.contains(value.name) && scalar(value.type)) || function.conditionalLocals.contains(value.name)) {
             auto state = builder.CreateLoad(builder.getInt8Ty(), written.at(value.name));
             auto missing = builder.CreateICmpEQ(state, builder.getInt8(RWKERNEL_UNINITIALIZED));
             Coordinate location{currentRow, column};
@@ -838,8 +838,15 @@ static void lowerFunction(Module &module, const Function &function, bool region,
         if (value.type.starts_with("[]") && loopInput(value.type) == RWKERNEL_READ_ARRAY &&
             (written.contains(value.name) || function.inplace.contains(value.name)))
             failAtRow(builder.CreateIsNull(argument), builder.getInt32(-ENOENT), currentRow);
-        if (value.field.empty()) return argument;
+        if (!value.isMember()) return argument;
         auto pointer = builder.getPtrTy();
+        if (value.memberIndex) {
+            auto read = module.getOrInsertFunction(integerMemberLookup, builder.getInt32Ty(), pointer, word, pointer);
+            auto status = builder.CreateCall(read, {builder.CreateIntToPtr(argument, pointer),
+                                                   builder.getInt64(*value.memberIndex), memberValue});
+            failAtRow(builder.CreateICmpNE(status, builder.getInt32(0)), status, currentRow);
+            return builder.CreateLoad(word, memberValue);
+        }
         auto [path, result] = fields.at(&value);
         auto type = builder.CreateConstGEP1_64(builder.getInt8Ty(), path, value.field.size());
         auto read = module.getOrInsertFunction(structureFieldLookup, builder.getInt32Ty(), pointer, pointer, word, pointer, pointer);

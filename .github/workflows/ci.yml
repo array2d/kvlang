@@ -3080,6 +3080,27 @@ jobs:
               for name in ("update","fill_missing"):
                   assert ".region." in compile_code(name)
               assert execute() == "6 10 11"
+              layout("""def sample(*'int64'int64 #data) -> (*int64 #total) {
+                  if ((*data)/2 == None) { (*data)/0 + (*data)/1 -> *total }
+                  else { (*data)/2 -> *total }
+              }
+              def stationary() -> () {
+                  data/:Collection/ = {values/={4,9}}
+                  lookup/:'int64'int64 = {7,12,55}
+                  position:int64 = 0
+                  total:int64 = 0
+                  while (position < 2) {
+                      if (data/values/0 != None) {
+                          total + data/values/0 + lookup/0 + data/values/{position} -> total
+                      }
+                      position = position + 1
+                  }
+                  _println(total,sample(data/values/),sample(lookup/))
+              }""")
+              assert execute("stationary") == "35 13 55"
+              assert compile_code("sample") == "/rwkernel/llvm/_sample"
+              assert ".region." in compile_code("stationary")
+              assert execute("stationary") == "35 13 55"
               source = """def Inputs/ { values/:'int64'int64 = {} }
               def combine_inputs(*int64 #first, *int64 #second) -> (*int64 #sum) {
                   *first + *second -> *sum

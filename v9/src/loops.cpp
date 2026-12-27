@@ -32,7 +32,7 @@ class Flow {
             return false;
         auto local = [](const Operand &operand) {
             std::string_view name = operand.name;
-            if (rwkernel_map_binding(loopInput(operand.type))) {
+            if (rwkernel_group_binding(loopInput(operand.type))) {
                 if (!name.ends_with('/')) return false;
                 name.remove_suffix(1);
             }
@@ -43,7 +43,7 @@ class Flow {
         for (size_t index = 0; index < step.reads.size(); ++index) {
             const auto &value = step.reads[index];
             const auto &slot = function.bindingSlot(value);
-            bool input = local(value) || std::ranges::find(function.inputs, slot.name, &Operand::name) != function.inputs.end() ||
+            bool input = local(slot) || std::ranges::find(function.inputs, slot.name, &Operand::name) != function.inputs.end() ||
                          (function.inplace.contains(slot.name) && rwkernel_group_binding(loopInput(slot.type)));
             if (step.target == "_isnullptr") {
                 if (index || !value.name.starts_with("[0,")) return false;
@@ -178,7 +178,8 @@ class Flow {
                 }
                 if (step.implementation == integerMemberStore || step.target == "compactarray/_set") {
                     const auto &container = step.writes.front();
-                    string allocator = step.target == "compactarray/_set" ? "compactarray/_fill" : "map/_new";
+                    string allocator = step.target == "compactarray/_set" ? "compactarray/_fill" :
+                                       loopInput(container.type) == RWKERNEL_STRUCTURE_VIEW ? "struct/_new" : "map/_new";
                     bool parameter = container.name.starts_with("*[0,");
                     if (!parameter && !std::ranges::any_of(function.rows, [&](const auto &item) {
                         auto &[initial, allocation] = item;
