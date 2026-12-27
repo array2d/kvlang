@@ -20,7 +20,7 @@ typedef int (*Entry)(const uint64_t *, uint64_t *);
 typedef void (*MathFunction)(void);
 typedef int (*ComputeEntry)(const uint64_t *, uint64_t *, uint8_t *, const MathFunction *, uint64_t *, struct KVLangTrace *, const uint8_t *);
 
-enum { ARCHITECTURE = 3, SIGNATURE = 4, SOURCE_CTIMES = 5, REGION_BINDINGS = 7, MATH_FUNCTIONS = 8, PUBLICATION = 9, FRAME_WORDS = 10 };
+enum { ARCHITECTURE = 3, SIGNATURE = 4, SOURCE_CTIMES = 5, REGION_BINDINGS = 7, MATH_FUNCTIONS = 8, PUBLICATION = 9, FRAME_LAYOUT = 10 };
 
 typedef struct Source {
     struct Source *next;
@@ -38,7 +38,7 @@ typedef struct RWKernel {
     Entry entry;
     ComputeEntry compute;
     const uint8_t *image_end;
-    uint16_t frame_words, recovery;
+    uint16_t frame_words, depth_input, recovery;
     MathFunction *math;
     const uint8_t *signature;
     const char *digest;
@@ -321,14 +321,20 @@ static int prepare_code(KVLangRuntime *runtime, const char *name, bool load, con
         memcpy(&kernel->recovery, region + 4, sizeof kernel->recovery);
     }
     if (kernel->flags & RWKERNEL_RECURSIVE) {
-        const uint8_t *width;
+        const uint8_t *layout;
         uint16_t size;
-        if (kvspaceXvalueGetAttr(wire, total, FRAME_WORDS, &width, &size) || size != sizeof kernel->frame_words ||
-            kernel->write_count != 1 || !(kernel->flags & RWKERNEL_BOUND_FRAME) || !(width[0] | width[1])) {
+        if (kvspaceXvalueGetAttr(wire, total, FRAME_LAYOUT, &layout, &size) || size != 2 * sizeof(uint16_t) ||
+            kernel->write_count != 1 || !(kernel->flags & RWKERNEL_BOUND_FRAME)) {
+            release_kernel(kernel);
+            return -ENOEXEC;
+        }
+        memcpy(&kernel->frame_words, layout, sizeof(uint16_t));
+        memcpy(&kernel->depth_input, layout + sizeof(uint16_t), sizeof(uint16_t));
+        if (!kernel->frame_words || kernel->depth_input > kernel->read_count ||
+            (kernel->depth_input && kernel->signature[kernel->depth_input - 1] != RWKERNEL_INT64)) {
             release_kernel(kernel);
             return -EBADMSG;
         }
-        memcpy(&kernel->frame_words, width, size);
     }
     status = bind_sources(runtime->kvspace, kernel, sources, sources_length);
     if (!status)
@@ -429,30 +435,55 @@ static bool accepts(uint8_t allowed, uint8_t actual, uint64_t bits) {
 }
 
 static int recursion_stack(void *space, const RWKernel *kernel, const kvspace_anchor_t *anchor,
-                           uint32_t limit, uint32_t row, int suspend, uint64_t **stack) {
+                           uint32_t limit, uint32_t row, int suspend, const uint64_t *inputs, uint64_t **stack) {
     if (!limit) return -EOVERFLOW;
-    uint32_t words = RWKERNEL_ARGUMENTS + kernel->read_count + kernel->frame_words * (limit - 1);
+    uint32_t header = RWKERNEL_ARGUMENTS + kernel->read_count;
     for (unsigned index = 0; index < kernel->read_count + kernel->write_count; ++index)
-        words += !!(kernel->signature[index] & RWKERNEL_OPTIONAL);
-    uint32_t length = words * sizeof(uint64_t);
+        header += !!(kernel->signature[index] & RWKERNEL_OPTIONAL);
     uint64_t offset;
     int status = kvspaceResolveOffset(space, "", 0, anchor, KVSPACE_TEXT_LITERAL, &offset);
     if (status) return status;
     uint8_t *wire = kvspaceXvalueInProcessAddress(space) + offset;
-    bool existing = ((kvspaceXvalueHead *)wire)->bodylen == length;
-    if (!existing) {
+    uint32_t previous = ((kvspaceXvalueHead *)wire)->bodylen / sizeof(uint64_t);
+    uint64_t *state = (uint64_t *)(wire + KVSPACE_XVALUE_HEAD_LEN);
+    bool resume = previous >= header && state[RWKERNEL_PUBLICATION] == (uint64_t)kernel->publication &&
+                  state[RWKERNEL_CALL_ROW] == row;
+    uint32_t allocated = previous >= header ? (previous - header) / kernel->frame_words : 0;
+    uint32_t capacity = allocated;
+    if (resume) {
+        if (allocated >= limit || state[RWKERNEL_DEPTH] > allocated ||
+            previous != header + allocated * kernel->frame_words) return -EBADMSG;
+        if (state[RWKERNEL_DEPTH] == allocated) capacity = limit - 1;
+    } else {
+        enum { INITIAL_STACK_BYTES = 4096 };
+        uint64_t estimate = kernel->depth_input ? inputs[kernel->depth_input - 1]
+                                                : INITIAL_STACK_BYTES / (kernel->frame_words * sizeof(uint64_t));
+        if (estimate >= limit) capacity = limit - 1;
+        else if (estimate >= capacity) capacity = estimate + 1;
+        if (capacity < 2) capacity = 2;
+        if (capacity >= limit) capacity = limit - 1;
+    }
+    uint32_t words = header + capacity * kernel->frame_words;
+    if (previous != words) {
+        size_t preserve = resume ? previous * sizeof(uint64_t) : 0;
+        uint64_t *saved = NULL;
+        if (preserve) {
+            saved = malloc(preserve);
+            if (!saved) return -ENOMEM;
+            memcpy(saved, state, preserve);
+        }
         char type[32];
         snprintf(type, sizeof type, "[%u]uint64", words);
-        wire = kvlangXvalueNewAt(space, "", anchor, NULL, length, type);
+        wire = kvlangXvalueNewAt(space, "", anchor, NULL, words * sizeof(uint64_t), type);
+        if (wire && saved) memcpy(wire + KVSPACE_XVALUE_HEAD_LEN, saved, preserve);
+        free(saved);
         if (!wire) return -ENOMEM;
+        state = (uint64_t *)(wire + KVSPACE_XVALUE_HEAD_LEN);
     }
-    uint64_t *state = (uint64_t *)(wire + KVSPACE_XVALUE_HEAD_LEN);
-    bool resume = existing && state[RWKERNEL_PUBLICATION] == (uint64_t)kernel->publication &&
-                  state[RWKERNEL_CALL_ROW] == row;
     if (!resume) state[RWKERNEL_DEPTH] = 0;
     state[RWKERNEL_PUBLICATION] = 0;
     state[RWKERNEL_DEPTH_LIMIT] = limit;
-    state[RWKERNEL_SUSPEND] = suspend;
+    state[RWKERNEL_SUSPEND] = suspend ? 1 : capacity < limit - 1 ? capacity : 0;
     state[RWKERNEL_CALL_ROW] = row;
     *stack = state;
     return 0;
@@ -484,13 +515,18 @@ static int run_recursive(KVLangRuntime *runtime, const RWKernel *kernel, const K
         anchor = &temporary;
     }
     uint64_t *stack;
-    if (!status) status = recursion_stack(runtime->kvspace, kernel, anchor, limit, row, suspend, &stack);
+    if (!status) status = recursion_stack(runtime->kvspace, kernel, anchor, limit, row, suspend, inputs, &stack);
     for (size_t i = 0; i < rows && !status; ++i) {
-        stack[RWKERNEL_FAILURE] = 0;
-        status = kernel->compute(inputs + i * kernel->read_count, outputs + i, tags, kernel->math, stack,
-                                 bindings ? bindings->trace : NULL, kernel->image_end);
-        *failure = stack[RWKERNEL_FAILURE];
-        if (status == RWKERNEL_SUSPENDED) stack[RWKERNEL_PUBLICATION] = kernel->publication;
+        do {
+            stack[RWKERNEL_FAILURE] = 0;
+            status = kernel->compute(inputs + i * kernel->read_count, outputs + i, tags, kernel->math, stack,
+                                     bindings ? bindings->trace : NULL, kernel->image_end);
+            *failure = stack[RWKERNEL_FAILURE];
+            if (status != RWKERNEL_SUSPENDED) break;
+            stack[RWKERNEL_PUBLICATION] = kernel->publication;
+            if (suspend) break;
+            status = recursion_stack(runtime->kvspace, kernel, anchor, limit, row, suspend, inputs, &stack);
+        } while (!status);
     }
     if (!bindings) {
         int cleanup = destroyvthread(runtime, identifier);

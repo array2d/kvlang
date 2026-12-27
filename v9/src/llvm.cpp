@@ -559,7 +559,7 @@ struct Continuations {
         emit(leaf.guard);
         auto test = read(function.rows.at(leaf.branch).reads.front());
         auto direct = builder.CreateICmpEQ(test, builder.getInt64(leaf.first));
-        auto active = builder.CreateICmpEQ(load(field(RWKERNEL_SUSPEND)), builder.getInt64(0));
+        auto active = builder.CreateICmpNE(load(field(RWKERNEL_SUSPEND)), builder.getInt64(1));
         auto terminal = block("leaf");
         auto recurse = block("recurse");
         builder.CreateCondBr(builder.CreateAnd(direct, active), terminal, recurse);
@@ -589,8 +589,9 @@ struct Continuations {
         if (function.optional.contains(output))
             builder.CreateStore(builder.getInt64(step.writes.front().name == "_"), slots.at(output.substr(1)));
         auto pause = block("suspend");
-        builder.CreateCondBr(builder.CreateICmpNE(load(field(RWKERNEL_SUSPEND)), builder.getInt64(0)),
-                             pause, blocks.at(function.entry));
+        auto stop = load(field(RWKERNEL_SUSPEND));
+        auto full = builder.CreateAnd(builder.CreateICmpNE(stop, builder.getInt64(0)), builder.CreateICmpUGE(next, stop));
+        builder.CreateCondBr(full, pause, blocks.at(function.entry));
         builder.SetInsertPoint(pause);
         for (size_t i = 0; i < arguments.size(); ++i)
             builder.CreateStore(readView(function.inputs[i].type) ? builder.getInt64(0) : arguments[i],

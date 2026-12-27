@@ -107,7 +107,7 @@ struct Function {
     std::map<uint32_t, vector<string>> continuations;
     std::map<string, uint64_t> frameLocals;
     uint32_t localWords = 0;
-    uint16_t frameWords = 0;
+    uint16_t frameWords = 0, depthInput = 0;
     LeafReturn leaf;
 };
 

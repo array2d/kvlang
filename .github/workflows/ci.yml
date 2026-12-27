@@ -695,7 +695,8 @@ jobs:
                       assert(inputs[0] == 9 && inputs[1] == 7 && inputs[2] == 8);
                       inputs[2] = 0;
                   } else if (!strcmp(argv[2], "pause_shape")) {
-                      assert(inputs[0] == 0 && inputs[1] == 4);
+                      assert(inputs[0] == 0 && inputs[1] == 0);
+                      assert(((kvspaceXvalueHead *)(kvspaceXvalueInProcessAddress(runtime.kvspace) + offset))->bodylen < 4096);
                       strcat(path, "a");
                       assert(!kvspaceResolveOffset(runtime.kvspace, path, strlen(path), NULL, KVSPACE_TEXT_STRICT, &offset));
                       uint8_t *array = kvspaceXvalueInProcessAddress(runtime.kvspace) + offset;
@@ -1055,7 +1056,7 @@ jobs:
           bin/kvlanglayout /dev/stdin "$tree_store" <<'SOURCE'
           def trace_shapes(*[+]int64 #a,*int64 #n) -> (*int64 #value) {
               compactarray/_shape(*a) -> axes:[]int64
-              if (*n == 0) {
+              if (*n == -4) {
                   axes[0] -> *value
                   return
               }
@@ -1065,11 +1066,12 @@ jobs:
           def pause_shape() -> () {
               a:[+]int64 = [1,2,3,4,5,6]
               compactarray/_reshape(2,3) -> a
-              _println(trace_shapes(a,5))
+              _println(trace_shapes(a,1))
           }
           SOURCE
           test "$(bin/kvlang run "$tree_store" /lib/pause_shape)" = 222222
           bin/v9 compile "$tree_store" /lib/trace_shapes | grep -Fx '/rwkernel/llvm/_trace_shapes'
+          test "$(bin/kvlang run "$tree_store" /lib/pause_shape)" = 222222
           pending=$("$RUNNER_TEMP/launchrwkernel" "$tree_store" pause_shape)
           test "$(bin/kvlang resume "$tree_store" "$pending")" = 333332
           sed 's/def test()/def pause_tree()/' tutorial/08-leetcode/104_max_tree_depth.kv | bin/kvlanglayout /dev/stdin "$tree_store"

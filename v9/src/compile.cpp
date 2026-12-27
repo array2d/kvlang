@@ -675,6 +675,26 @@ static LeafReturn planLeaf(const Function &function, const Diagnostics &diagnost
     return {};
 }
 
+static uint16_t decreasingInput(const Function &function) {
+    std::map<string, const Instruction *> definitions;
+    for (const auto &[row, step] : function.rows)
+        for (const auto &output : step.writes)
+            if (!definitions.emplace(output.name, &step).second) definitions[output.name] = nullptr;
+    for (size_t index = 0; index < function.inputs.size(); ++index) {
+        const auto &input = function.inputs[index];
+        if (input.type != "int64" || function.optional.contains(input.name)) continue;
+        if (std::ranges::all_of(function.continuations, [&](const auto &call) {
+                const auto &argument = function.rows.at(call.first).reads[index];
+                auto definition = definitions.find(argument.name);
+                if (definition == definitions.end() || !definition->second) return false;
+                const auto &step = *definition->second;
+                return step.target == "_sub" && step.reads[0].name == input.name &&
+                       step.reads[1].name.empty() && int64_t(step.reads[1].bits) > 0;
+            })) return index + 1;
+    }
+    return 0;
+}
+
 static void planContinuations(const Kernel &kernel, Function &function) {
     std::map<uint32_t, std::set<string>> live;
     bool changed;
@@ -903,6 +923,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
         function.outputs.size() == 1 && function.tail.empty() && function.conditionalLocals.empty() &&
         function.writesAtReturn) {
         planContinuations(kernel, function);
+        function.depthInput = decreasingInput(function);
     } else if (!function.retained.empty()) {
         Unsupported error("non-tail recursion requires a KVSpace frame for each call", "/lib/" + function.name);
         error.notes = function.retained;

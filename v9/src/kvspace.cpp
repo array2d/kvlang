@@ -469,6 +469,7 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
         if (entry.frameWords) {
             Bytes frame;
             append(frame, entry.frameWords);
+            append(frame, entry.depthInput);
             attribute(10, frame);
         }
         auto slot = [&](const Operand &operand, uint8_t type) {
