@@ -530,39 +530,7 @@ fn analyze_file(
         sigs.entry(qual).or_insert_with(|| d.sig.clone());
     }
     ext.add_signatures(&mut sigs);
-    let facts: Vec<lower::InplaceFacts> = normalized_functions.iter().map(lower::inplace_facts).collect();
-    let mut credit: HashMap<String, lower::InplaceCallee> = HashMap::new();
-    for name in facts.iter().flat_map(|f| f.callees()) {
-        if !credit.contains_key(name) {
-            credit.insert(name.to_string(), inplace_callee(name, &unit, &mut ext));
-        }
-    }
-    let mut checks = lower::check_parameter_unit(
-        &normalized_functions,
-        &facts,
-        &|name, write, index, signatures| {
-            let name = name.strip_prefix("/lib/").unwrap_or(name);
-            let signature = match unit.get(name) {
-                Some(Definition::Rwfunc(target)) => &signatures[*target],
-                _ => match ext.cache.get(name) {
-                    Some(Some(StoreCallee::Rwfunc(signature))) => signature,
-                    _ => return ast::PathScope::Value,
-                },
-            };
-            let side = if write { &signature.returns } else { &signature.params };
-            side.get(index).map_or(ast::PathScope::Value, |parameter| parameter.scope)
-        },
-        &|name| credit.get(name).cloned().unwrap_or(lower::InplaceCallee::Unknown),
-    )
-    .into_iter();
-    let mut funcs: Vec<AnalyzedFunc> = Vec::new();
-    for func in &normalized_functions {
-        let pkg = func.pkg.clone();
-        let (own, signature) = checks.next().unwrap();
-        let mut analyzed = analyze_func(func, pkg, &structs, &sigs, &mut ext, own)?;
-        analyzed.func.sig = signature;
-        funcs.push(analyzed);
-    }
+    let mut funcs = analyze_functions(&normalized_functions, &unit, &structs, &sigs, &mut ext)?;
     let mut top_init = None;
     if !body.is_empty() {
         let init_fn = Func {
@@ -608,6 +576,47 @@ fn analyze_file(
         funcs,
         top_init,
     })
+}
+
+fn analyze_functions(
+    functions: &[Func],
+    unit: &UnitNames,
+    structs: &lower::StructTable,
+    sigs: &lower::SigTable,
+    ext: &mut Externals,
+) -> Result<Vec<AnalyzedFunc>, String> {
+    let facts: Vec<lower::InplaceFacts> = functions.iter().map(lower::inplace_facts).collect();
+    let mut credit: HashMap<String, lower::InplaceCallee> = HashMap::new();
+    for name in facts.iter().flat_map(|f| f.callees()) {
+        if !credit.contains_key(name) {
+            credit.insert(name.to_string(), inplace_callee(name, unit, ext));
+        }
+    }
+    lower::check_parameter_unit(
+        functions,
+        &facts,
+        &|name, write, index, signatures| {
+            let name = name.strip_prefix("/lib/").unwrap_or(name);
+            let signature = match unit.get(name) {
+                Some(Definition::Rwfunc(target)) => &signatures[*target],
+                _ => match ext.cache.get(name) {
+                    Some(Some(StoreCallee::Rwfunc(signature))) => signature,
+                    _ => return ast::PathScope::Value,
+                },
+            };
+            let side = if write { &signature.returns } else { &signature.params };
+            side.get(index).map_or(ast::PathScope::Value, |parameter| parameter.scope)
+        },
+        &|name| credit.get(name).cloned().unwrap_or(lower::InplaceCallee::Unknown),
+    )
+    .into_iter()
+    .zip(functions)
+    .map(|((diagnostics, signature), function)| {
+        let mut analyzed = analyze_func(function, function.pkg.clone(), structs, sigs, ext, diagnostics)?;
+        analyzed.func.sig = signature;
+        Ok(analyzed)
+    })
+    .collect()
 }
 
 fn parameter_coordinates(signature: &FuncSig) -> HashMap<String, String> {
@@ -1318,19 +1327,21 @@ pub(crate) fn visit_source(
     }.ok_or_else(|| format!("expected only rwfunc {name}"))?;
     let unit = UnitNames::from([(name.to_owned(), Definition::Rwfunc(0))]);
     let loop_candidate = may_loop(&function.body);
+    let mut signatures = HashMap::from([(name.to_string(), signature.clone())]);
+    let mut external = Externals { store: Some(library), cache: HashMap::new(), structures: HashMap::new() };
+    external.resolve_function(function, &unit)?;
+    external.add_signatures(&mut signatures);
+    let structures = std::mem::take(&mut external.structures);
+    function.pkg = package.to_string();
+    let analyzed = analyze_functions(&file.funcs, &unit, &structures, &signatures, &mut external)?;
+    let signature = &analyzed[0].func.sig;
     for (side, parameters) in [(-1, &signature.params), (1, &signature.returns)] {
         for (index, parameter) in parameters.iter().enumerate() {
             let column = side * (index as i32 + 1);
             emit(0, column, Cell::Slot(&parameter.name, &parameter.value_type(), kvkind::parameter_flags(parameter)))?;
         }
     }
-    let mut signatures = HashMap::from([(name.to_string(), signature.clone())]);
-    let mut external = Externals { store: Some(library), cache: HashMap::new(), structures: HashMap::new() };
-    external.resolve_function(function, &unit)?;
-    external.add_signatures(&mut signatures);
-    let structures = std::mem::take(&mut external.structures);
-    let analyzed = analyze_func(function, package.to_string(), &structures, &signatures, &mut external, Vec::new())?;
-    visit_instructions(&analyzed, &structures, emit)?;
+    visit_instructions(&analyzed[0], &structures, emit)?;
     Ok(loop_candidate)
 }
 
@@ -3023,6 +3034,29 @@ def lookup(*'int64'Box/ #table) -> (*int64 #result) {
             assert_eq!(source, function);
             visit_source(&library, &path, source, |_, _, _| Ok(())).unwrap();
             assert!(visit_source(&library, &format!("other{name}"), source, |_, _, _| Ok(())).is_err());
+        }
+    }
+
+    #[test]
+    fn source_reuses_inferred_path_scopes() {
+        let (_store, mut library) = test_library("source-path-scope");
+        let count = "def count(*[]char/utf32 #prefix) -> (*int64 #out) { kvspace/_listlen(*prefix) -> *out }";
+        let relay = "def relay(*[]char/utf32 #root) -> (*int64 #out) { count(*root) -> *out }";
+        compile(&mut library, &format!("{count}\n{relay}")).unwrap();
+        for (name, source) in [("count", count), ("relay", relay)] {
+            let bytes = library.get_one(&format!("/lib/{name}/.param/@[2]int32:0,-1"));
+            let parameter = kvkind::def_param_full(&bytes).unwrap();
+            assert!(parameter.scope == ast::PathScope::Key);
+            let mut visited = false;
+            visit_source(&library, name, source, |row, column, cell| {
+                if let (0, -1, Cell::Slot(nickname, _, flags)) = (row, column, cell) {
+                    assert_eq!(nickname, parameter.name);
+                    assert_eq!(flags, kvkind::parameter_flags(&parameter));
+                    visited = true;
+                }
+                Ok(())
+            }).unwrap();
+            assert!(visited);
         }
     }
 
