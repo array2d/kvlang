@@ -6,8 +6,8 @@
 //   4
 def test() -> () {
 	a:[]int64 = [1, 2, 3]
-	b/:'[int64]'int64 = scatterarray/newscatter(a)
-	scatterarray/append(b/, 4) -> b/
-	scatterarray/len(b/) -> n:int64
+	b/:'[int64]'int64 = xv/scatter(a)
+	xv/append(4) -> b/
+	kvspace/_listlen(b/) -> n:int64
 	_println(n)
 }

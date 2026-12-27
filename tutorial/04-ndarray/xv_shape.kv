@@ -6,12 +6,12 @@
 def test() -> () {
 	a:[]int64 = [10, 20, 30, 40]
 	compactarray/_numel(a) -> n:int64
-	compactarray/_dim(a) -> d:int64
+	compactarray/_shape(a) -> s:[]int64
+	compactarray/_numel(s) -> d:int64
 	_println("numel=", n, "dim=", d)
-	compactarray/shape(a) -> s:[]int64
 	_println("shape0=", s[0])
 	compactarray/_at(a, 1) -> e:int64
 	_println("at1=", e)
-	compactarray/_set(a, 1, 99) -> a
+	compactarray/_set(1, 99) -> a
 	_println("set1=", a[1])
 }
