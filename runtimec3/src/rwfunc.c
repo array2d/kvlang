@@ -790,23 +790,9 @@ static int bind_parameter(const Frame *frame, const Frame *caller, int column, c
     return store_argument(frame, &frame->stack, column, pointer, path.data, path.length);
 }
 
-static int push_frame(Frame *frame, const Frame *caller, const char *function, const uint64_t *arguments,
-                      uint16_t read_count, uint16_t write_count) {
-    if (!*function || *function == '/')
-        return -EINVAL;
-    if (frame->position.stack > RWKERNEL_MAXIMUM_DEPTH)
-        return -EOVERFLOW;
-    size_t length = strlen(function);
-    if (length + 5 >= KEY_CAPACITY)
-        return -ENAMETOOLONG;
-    strcpy(frame->function, function);
-    REQUIRE_SUCCESS(bind_function(frame));
-    FunctionSignature declaration;
-    REQUIRE_SUCCESS(signature(frame, &declaration));
-    if (declaration.reads != read_count || declaration.writes != write_count)
-        return -EINVAL;
+static int bind_call(Frame *frame, const Frame *caller, const uint64_t *arguments,
+                     uint16_t read_count, uint16_t write_count) {
     void *space = frame->space;
-    REQUIRE_SUCCESS(bind_stack(frame, true));
     REQUIRE_SUCCESS(store_link(frame, write_count));
     char key[128];
     if (caller) {
@@ -822,6 +808,27 @@ static int push_frame(Frame *frame, const Frame *caller, const char *function, c
     for (int i = 1; i <= write_count; ++i)
         REQUIRE_SUCCESS(bind_parameter(frame, caller, i, arguments));
     return 0;
+}
+
+static int push_frame(Frame *frame, const Frame *caller, const char *function, const uint64_t *arguments,
+                      uint16_t read_count, uint16_t write_count) {
+    if (!*function || *function == '/')
+        return -EINVAL;
+    if (frame->position.stack > RWKERNEL_MAXIMUM_DEPTH)
+        return -EOVERFLOW;
+    size_t length = strlen(function);
+    if (length + 5 >= KEY_CAPACITY)
+        return -ENAMETOOLONG;
+    strcpy(frame->function, function);
+    REQUIRE_SUCCESS(bind_function(frame));
+    FunctionSignature declaration;
+    REQUIRE_SUCCESS(signature(frame, &declaration));
+    if (declaration.reads != read_count || declaration.writes != write_count)
+        return -EINVAL;
+    REQUIRE_SUCCESS(bind_stack(frame, true));
+    int status = bind_call(frame, caller, arguments, read_count, write_count);
+    if (status) REQUIRE_SUCCESS(kvspaceDeleteTree(frame->space, "", 0, &frame->stack, KVSPACE_TEXT_LITERAL));
+    return status;
 }
 
 static int read_results(const Frame *frame, uint64_t *writes, uint16_t count, bool partial) {

@@ -3080,6 +3080,21 @@ jobs:
               for name in ("update","fill_missing"):
                   assert ".region." in compile_code(name)
               assert execute() == "6 10 11"
+              source = """def Inputs/ { values/:'int64'int64 = {} }
+              def combine_inputs(*int64 #first, *int64 #second) -> (*int64 #sum) {
+                  *first + *second -> *sum
+              }
+              def bind_inputs(*Inputs/ #group) -> (*int64 #marker, *int64 #result) {
+                  77 -> *marker
+                  combine_inputs(3, (*group)/values/5) -> *result
+              }
+              def test() -> () {
+                  group/:Inputs/ = {values/={8}}
+                  bind_inputs(group/) -> (marker:int64, out:int64)
+              }"""
+              before = error_stack("bind_inputs",source,False)
+              assert all(text in before[1] for text in ("frames=2","stackid=2","marker = int64:77","cur = rwfunc:combine_inputs"))
+              assert error_stack("bind_inputs",source,True) == before
               source = """def Nested/ { values/:'int64'int64 = {} }
               def repeat_member() -> (inplace *Nested/ #data) {
                   i:int64 = 0
