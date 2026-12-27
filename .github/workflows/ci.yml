@@ -1687,8 +1687,12 @@ jobs:
             _println(values[1],copied[1],part[0],decoded[1],xvalue/_langtype(bytes))
             label:[2]char/utf8 = "é"
             _println(xvalue/_langtype(label),xvalue/_bodylen(label))
+            source:[]char/utf32 = "hello"
+            compactarray/_reinterpret(source) -> raw:[]uint8
+            compactarray/_reinterpret(raw) -> restored:[]char/utf32
+            _println(restored,xvalue/_bodylen(raw))
           }""")
-          expected = "2 3 6 [2,3]int64 48\n42 9 42 3 [16]uint8\n[2]char/utf8 2\n"
+          expected = "2 3 6 [2,3]int64 48\n42 9 42 3 [16]uint8\n[2]char/utf8 2\nhello 20\n"
           assert run().stdout == expected
           command("bin/v9","compile",store,"/lib/","--rwfunc-only")
           assert run().stdout == expected
@@ -1739,7 +1743,8 @@ jobs:
           assert run().stdout == expected
           command("bin/v9","compile",store,"/lib/","--rwfunc-only")
           assert run().stdout == expected
-          for body in ('string/_encode("é") -> bad:[]char/ascii','_println(string/_formatint(1,37))',
+          for body in ('t:[]char/utf8 = "ABC"\ncompactarray/_reinterpret(t) -> bad:[]char/utf32',
+                       'string/_encode("é") -> bad:[]char/ascii','_println(string/_formatint(1,37))',
                        '_println(string/_slice("字符",-1,1))','_println(string/_slice("字符",2,1))',
                        '_println(string/_slice("字符",0,3))',"m/:'int64'int64 = {}\nkvspace/_listat(m/,0) -> k:int64"):
               layout("def outside() -> () {\n" + body + "\n}")
