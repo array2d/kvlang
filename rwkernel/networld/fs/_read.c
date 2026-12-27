@@ -2,6 +2,7 @@
 #include "kvlang_runtime.h"
 
 static int rwkernel_networld_fs_read(HostCall *call) {
+    if (!valid_c_strings(call, 1)) return -EINVAL;
     int64_t start, length;
     if (!slot_integer(call->inputs[1].value, &start) || !slot_integer(call->inputs[2].value, &length))
         return -EINVAL;

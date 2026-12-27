@@ -2,6 +2,7 @@
 #include "kvlang_runtime.h"
 
 static int rwkernel_networld_fs_isutf8(HostCall *call) {
+    if (!valid_c_strings(call, 1)) return -EINVAL;
     FILE *file = fopen(call->inputs[0].text, "rb");
     if (!file)
         return put_boolean(call, false);

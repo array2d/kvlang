@@ -4,6 +4,7 @@
 extern int kvlangLayoutPrintstack(const char *, const char *, char *, uint32_t, char *, uint32_t);
 
 static int rwkernel_kvlang_printstack(HostCall *call) {
+    if (!valid_c_strings(call, 1)) return -EINVAL;
     const char *input = call->inputs[0].text;
     char identifier[32];
     snprintf(identifier, sizeof identifier, "%" PRIu64, call->identifier);

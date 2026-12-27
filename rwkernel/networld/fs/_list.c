@@ -8,6 +8,7 @@ static int visible_name(const struct dirent *entry) {
 }
 
 static int rwkernel_networld_fs_list(HostCall *call) {
+    if (!valid_c_strings(call, 1)) return -EINVAL;
     struct dirent **names = NULL;
     int count = scandir(call->inputs[0].text, &names, visible_name, alphasort);
     if (count < 0)

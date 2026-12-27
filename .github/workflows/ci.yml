@@ -1961,6 +1961,12 @@ jobs:
           folder = work / "test"
           folder.mkdir()
           (folder/"source").write_bytes(b"abcdef")
+          layout(r"""def test() -> () {
+           networld/fs/_rename("DIR/source","DIR/destination\0suffix") -> status:int64
+          }""".replace("DIR",str(folder)))
+          rejected = subprocess.run(["bin/kvlang","run",store,"/lib/test"],text=True,capture_output=True)
+          assert rejected.returncode and "Invalid argument" in rejected.stderr, rejected
+          assert (folder/"source").read_bytes() == b"abcdef" and not (folder/"destination").exists()
           layout("""def test() -> () {
            networld/fs/_mkdir("DIR/a/b") -> mk:int64
            networld/fs/_size("DIR/source") -> size:int64
@@ -2027,7 +2033,7 @@ jobs:
           assert run().stdout=="7 hello problem\n"
           class Echo(http.server.BaseHTTPRequestHandler):
               def do_POST(self):
-                  self.send_response(200)
+                  self.send_response(400 if self.path == "/error" else 200)
                   self.end_headers()
                   self.wfile.write(self.headers["X-Test"].encode()+self.rfile.read(int(self.headers["Content-Length"])))
           with http.server.HTTPServer(('127.0.0.1',0), Echo) as server:
@@ -2037,6 +2043,12 @@ jobs:
               _println(response)
           }""".replace("PORT",str(server.server_port)))
               assert run().stdout.strip()=='localhello'
+              threading.Thread(target=server.handle_request,daemon=True).start()
+              layout(r"""def test() -> () {
+                  http/_call("POST","X-Test: local","http://127.0.0.1:PORT/error","A\0B") -> response:[]char/utf32
+                  _println(response)
+              }""".replace("PORT",str(server.server_port)))
+              assert run().stdout=="(HTTP 400) localA\0B\n"
           directory.cleanup()
           PY
           python3 - <<'PROOF'

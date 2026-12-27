@@ -132,7 +132,16 @@ static int print_values(HostCall *call, FILE *stream, bool line) {
     return (line && fputc('\n', stream) == EOF) || fflush(stream) ? -EIO : 0;
 }
 
+static bool valid_c_strings(const HostCall *call, unsigned count) {
+    for (unsigned i = 0; i < count; ++i) {
+        const HostOperand *input = &call->inputs[i];
+        if (!input->text || memchr(input->text, 0, input->length)) return false;
+    }
+    return true;
+}
+
 static int write_file(HostCall *call, const char *mode) {
+    if (!valid_c_strings(call, 1)) return -EINVAL;
     KVLangSlice data = call->inputs[1].value.body;
     FILE *file = fopen(call->inputs[0].text, mode);
     if (!file)
