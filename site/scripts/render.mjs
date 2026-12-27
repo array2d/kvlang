@@ -88,7 +88,6 @@ function expand(tpl, data) {
   }
 }
 
-/** 每个 semver 的最新 CSV 条目，按版本升序。 */
 function latestCsvEntries(dir) {
   const byVersion = new Map();
   for (const name of readdirSync(dir)) {
@@ -98,7 +97,7 @@ function latestCsvEntries(dir) {
     const cur = byVersion.get(sem);
     if (!cur || name > cur.name) byVersion.set(sem, { name, sem });
   }
-  return [...byVersion.values()].sort((a, b) => compareSem(a.sem, b.sem));
+  return [...byVersion.values()].sort((a, b) => compareSem(b.sem, a.sem));
 }
 
 function compareSem(a, b) {
@@ -139,7 +138,7 @@ function collectVersions(dir, latestName) {
       toolchain: (rows[0] && rows[0].native_opt) || "",
     });
   }
-  return versions.sort((a, b) => compareSem(b.version.replace(/^v/, ""), a.version.replace(/^v/, "")));
+  return versions;
 }
 
 /** 独立 benchmark 页数据：最新版本图/表 + 多版本对比表。 */
