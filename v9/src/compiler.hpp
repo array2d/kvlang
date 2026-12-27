@@ -52,6 +52,7 @@ inline bool utf32Access(const string &name) {
 }
 
 inline constexpr auto structureFieldLookup = "kvspace.structure.field";
+inline constexpr auto integerMemberAddress = "kvspace.integer.address";
 inline constexpr auto integerMemberLookup = "kvspace.integer.member";
 inline constexpr auto integerMemberStore = "kvspace.integer.store";
 
@@ -60,7 +61,7 @@ struct Instruction {
     uint32_t line = 0, column = 0;
     bool function = false;
     uint8_t bindingFlags = 0;
-    string implementation, memberPointer;
+    string implementation;
     vector<uint32_t> dimensions;
     vector<Operand> reads, writes;
     vector<uint32_t> successors;

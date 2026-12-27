@@ -241,26 +241,29 @@ static Function foldMemberReads(Function function) {
         for (auto &value : step.writes) ++uses[value.name];
         for (auto next : step.successors) ++predecessors[next];
     }
-    for (auto &[row, step] : function.rows) {
+    for (auto &[row, step] : std::views::reverse(function.rows)) {
         if (step.target != "kvlang/_resolvekey" || step.reads.size() != 2 || step.writes.size() != 1 ||
             step.successors.size() != 1 || !rwkernel_map_binding(loopInput(step.reads[0].type))) continue;
         auto &pointer = step.writes.front();
         auto next = step.successors.front();
-        auto &consumer = function.rows.at(next);
+        auto &following = function.rows.at(next);
         auto indirect = "*" + pointer.name;
         if (pointer.type != "*int64" || !pointer.name.starts_with('_') || uses[pointer.name] != 1 ||
-            uses[indirect] != 1 || predecessors[next] != 1 || consumer.reads.empty()) continue;
+            uses[indirect] != 1 || predecessors[next] != 1) continue;
+        bool pair = following.target == "kvlang/_resolvekey" && following.implementation == integerMemberLookup;
+        auto &consumer = pair ? function.rows.at(following.successors.front()) : following;
         if (consumer.target == "_copy" && consumer.reads.size() == 1 && consumer.writes.size() == 1 &&
             consumer.writes.front().name == indirect && consumer.successors.size() == 1) {
-            step.implementation = integerMemberStore;
-            step.memberPointer = pointer.name;
-            step.writes = {step.reads[0]};
-            step.reads = {step.reads[1], consumer.reads.front()};
-            step.successors = consumer.successors;
-            function.rows.erase(next);
+            step.implementation = integerMemberAddress;
+            pointer.type = "int64";
+            consumer.implementation = integerMemberStore;
+            consumer.writes = {step.reads.front()};
+            consumer.reads.insert(consumer.reads.begin(), pointer);
+            if (pair && step.reads.front().name == following.reads.front().name)
+                consumer.reads.push_back(following.reads[1]);
             continue;
         }
-        if (consumer.reads[0].name != indirect) continue;
+        if (pair || consumer.reads.empty() || consumer.reads[0].name != indirect) continue;
         bool presence = (consumer.target == "_eq" || consumer.target == "_neq") &&
                         consumer.reads.size() == 2 && consumer.reads[1] == Operand{"", "*int64"};
         if (!presence && (consumer.target != "_copy" || consumer.reads.size() != 1)) continue;
@@ -311,26 +314,24 @@ static void stringAccess(const Library &library, Kernel &kernel, Instruction &st
 }
 
 static void mapMember(const Library &library, Kernel &kernel, Instruction &step) {
+    library.bindBuiltin(kernel, step.target);
+    if (step.implementation == integerMemberStore) {
+        typed(step.reads[1], "int64", -1);
+        return;
+    }
     if (step.target != "kvlang/_resolvekey") {
-        library.bindBuiltin(kernel, step.target);
         typed(step.writes.front(), step.target == "_copy" ? "int64" : "bool");
         return;
     }
-    bool write = step.implementation == integerMemberStore;
-    require(write || step.implementation == integerMemberLookup,
-            "map path escapes an immediate integer read or presence check. Retain the original key binding");
+    require(step.implementation == integerMemberAddress || step.implementation == integerMemberLookup,
+            "map path escapes an immediate integer access. Retain the original key binding");
     string base = "/lib/" + step.target;
     require(library.implementationTarget(step.target) == "slot" &&
                 library.text(base, "def rwkernel") == string("\2\0\1\0\0", 5) &&
-                accepts(library.parameter(base, -1), write ? step.writes[0].type : step.reads[0].type) &&
+                accepts(library.parameter(base, -1), step.reads[0].type) &&
                 accepts(library.parameter(base, -2), "int64") &&
                 accepts(library.parameter(base, 1), "int64"),
             "integer map access does not match registered slot signature");
-    library.bindBuiltin(kernel, step.target);
-    if (write) {
-        library.bindBuiltin(kernel, "_copy");
-        typed(step.reads[0], "int64", -1);
-    }
     typed(step.reads[1], "int64", -2);
 }
 
@@ -661,7 +662,8 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
     for (auto &[row, step] : function.rows) {
         try {
             bool text = utf32Access(step.target);
-            bool member = step.target == "kvlang/_resolvekey" || step.implementation == integerMemberLookup;
+            bool member = step.target == "kvlang/_resolvekey" || step.implementation == integerMemberLookup ||
+                          step.implementation == integerMemberStore;
             if (!step.function && !member && !text && !primitive(step.target) && !numericConversion(step.target) &&
                 !arrayRead(step.target) && step.target != "compactarray/_set")
                 requireCompute(library, step.target);
@@ -779,7 +781,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
         for (const auto &[row, step] : function.rows) {
             for (size_t column = 0; column < step.writes.size(); ++column) {
                 const auto &output = step.writes[column];
-                const auto &name = step.memberPointer.empty() ? output.name : step.memberPointer;
+                const auto &name = output.name;
                 if (name == "_" || name.starts_with("*")) continue;
                 if (region && std::ranges::find(function.outputs, name, &Operand::name) != function.outputs.end()) continue;
                 uint8_t kind = step.target == "kvlang/_resolvekey" ? RWKERNEL_INTEGER_MAP : scalar(output.type);

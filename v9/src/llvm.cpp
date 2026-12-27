@@ -683,7 +683,6 @@ static void lowerFunction(Module &module, const Function &function, bool region,
             fields.emplace(&operand, std::pair{path, result});
         }
         for (auto &output : step.writes) allocate(output.name);
-        if (!step.memberPointer.empty()) allocate(step.memberPointer);
         blocks[row] = BasicBlock::Create(context, "row" + to_string(row), body);
     }
     for (const auto &[name, slot] : slots) {
@@ -911,6 +910,13 @@ static void lowerFunction(Module &module, const Function &function, bool region,
             builder.CreateBr(blocks.at(function.entry));
             continue;
         }
+        if (step.target == "kvlang/_resolvekey") {
+            const auto &name = step.writes.front().name;
+            if (saved.contains(name)) {
+                builder.CreateStore(arguments[1], saved.at(name));
+                builder.CreateStore(builder.getInt8(RWKERNEL_INTEGER_MAP), written.at(name));
+            }
+        }
         if (utf32Access(step.target)) {
             requireBinding(step.writes.front().name);
             auto view = [&](size_t index) -> std::pair<Value *, Value *> {
@@ -944,12 +950,16 @@ static void lowerFunction(Module &module, const Function &function, bool region,
                 }
             }
             builder.CreateStore(result, slots.at(step.writes.front().name));
-        } else if (step.target == "kvlang/_resolvekey" || step.implementation == integerMemberLookup) {
+        } else if (step.implementation == integerMemberAddress) {
+            builder.CreateStore(arguments[1], slots.at(step.writes.front().name));
+        } else if (step.implementation == integerMemberLookup || step.implementation == integerMemberStore) {
             auto pointer = builder.getPtrTy();
             auto &output = step.writes.front();
             bool write = step.implementation == integerMemberStore;
             auto mapping = builder.CreateIntToPtr(write ? load(output) : arguments[0], pointer);
             auto key = arguments[write ? 0 : 1];
+            if (write && arguments.size() == 3)
+                failAtRow(builder.CreateICmpEQ(key, arguments[2]), builder.getInt32(-EINVAL), row);
             auto result = write ? arguments[1] : memberValue;
             auto access = module.getOrInsertFunction(step.implementation, builder.getInt32Ty(), pointer, word, result->getType());
             auto status = builder.CreateCall(access, {mapping, key, result});
@@ -957,11 +967,6 @@ static void lowerFunction(Module &module, const Function &function, bool region,
             Value *failure = builder.CreateNot(present);
             if (output.type == "bool")
                 failure = builder.CreateAnd(failure, builder.CreateICmpNE(status, builder.getInt32(-ENOENT)));
-            const auto &member = write ? step.memberPointer : output.name;
-            if (step.target == "kvlang/_resolvekey" && saved.contains(member)) {
-                builder.CreateStore(key, saved.at(member));
-                builder.CreateStore(builder.getInt8(RWKERNEL_INTEGER_MAP), written.at(member));
-            }
             bool direct = step.target != "kvlang/_resolvekey" || function.writesElements;
             failAtRow(failure, status, direct ? row : step.successors.front());
             if (!write) {

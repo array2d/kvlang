@@ -34,7 +34,7 @@ class Flow {
         if (step.target == function.name || step.target == "_return") return false;
         if (!primitive(step.target) && !step.function && !utf32Access(step.target) && !numericConversion(step.target) &&
             !arrayRead(step.target) && step.target != "compactarray/_set" && step.implementation != integerMemberLookup &&
-            step.implementation != integerMemberStore &&
+            step.implementation != integerMemberStore && step.implementation != integerMemberAddress &&
             library.implementationTarget(step.target) != "compute")
             return false;
         auto local = [](const Operand &operand) {
@@ -54,7 +54,8 @@ class Flow {
                 if (index || !value.name.starts_with("[0,")) return false;
             } else if (utf32Pair(step.target) || (!index && utf32Access(step.target)) ||
                        (step.function && readView(value.type)) ||
-                       (!index && step.implementation == integerMemberLookup && rwkernel_map_binding(loopInput(value.type)))) {
+                       (!index && (step.implementation == integerMemberLookup || step.implementation == integerMemberAddress) &&
+                        rwkernel_map_binding(loopInput(value.type)))) {
                 if (!input || (value.name.empty() && !utf32Literal(value))) return false;
             } else if (!index && arrayRead(step.target)) {
                 if (loopInput(value.type) != RWKERNEL_READ_ARRAY || value.name.empty() ||
@@ -222,8 +223,14 @@ class Flow {
             }
             vector<Operand> recovery;
             for (auto &[name, position] : definitions) {
+                if (region.rows.at(position.first).target == "kvlang/_resolvekey") {
+                    if (needed(exit, name)) {
+                        missed.push_back({instructionKey(function.name, position.first), "member path crosses the region exit"});
+                        return;
+                    }
+                    continue;
+                }
                 if (!name.starts_with('*') && !region.inplace.contains(name) && !needed(exit, name)) {
-                    if (region.rows.at(position.first).target == "kvlang/_resolvekey") continue;
                     region.recovery.insert(name);
                     recovery.push_back(bind(position));
                     continue;

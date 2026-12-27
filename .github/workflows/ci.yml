@@ -1060,6 +1060,11 @@ jobs:
           grep -F '/lib/inorder/.text/[5,0]' <<<"$traversal"
           if grep -F '/lib/inorder/.text/[11,0]' <<<"$traversal"; then exit 1; fi
           test "$(grep -E '^[0-9]+$' <<<"$traversal")" = $'2\n1\n3'
+          bin/kvlanglayout tutorial/08-leetcode/234_palindrome_list.kv "$tree_store"
+          test "$(bin/v9 compile "$tree_store" /lib/is_pal | grep -c '^/rwkernel/llvm/_is_pal\.region\.')" = 2
+          traversal=$(bin/kvlang run "$tree_store" /lib/test --statistics 2>&1)
+          if grep -F 'backedges=' <<<"$traversal"; then exit 1; fi
+          test "$(grep -E '^(true|false)$' <<<"$traversal")" = $'true\nfalse'
           bin/kvlanglayout /dev/stdin "$store" <<'SOURCE'
           def sum_optional(*int64 #n, optional *int64 #delta) -> (*int64 #total) {
               if (*n == 0) {
@@ -3037,6 +3042,22 @@ jobs:
                   }}"""
                   before = error_stack(name,source,False)
                   assert marker in before[1] and before[2] == "19\n", before
+                  assert error_stack(name,source,True,False) == before
+              for name, target, limit in [("same_member","left",1),("missing_member","right",3)]:
+                  source = f"""def {name}() -> () {{
+                      left/:'int64'int64 = {{5,9}}
+                      right/:'int64'int64 = {{}}
+                      i:int64 = 0
+                      while (i < {limit}) {{
+                          j:int64 = i
+                          left/{{i}} -> {target}/{{j}}
+                          i = i + 1
+                      }}
+                      _println(i)
+                  }}
+                  def test() -> () {{ {name}() }}"""
+                  before = error_stack(name,source,False)
+                  assert before[1].count(f"/@int64:{limit-1}:*int64") == 2, before
                   assert error_stack(name,source,True,False) == before
               for name, loop, marker in [
                   ("local_sum", """index + 1 -> next:int64
