@@ -6,6 +6,9 @@
 #include <cerrno>
 #include <kvlangxvalue/kvlangxvalue.h>
 #include <rwkernel_argument.h>
+#include <llvm/Support/HashBuilder.h>
+#include <llvm/Support/SHA256.h>
+#include <llvm/TargetParser/Host.h>
 
 namespace v9 {
 static_assert(std::endian::native == std::endian::little);
@@ -18,6 +21,8 @@ Library::Library(const string &connection, Diagnostics &output)
     if (!layout) throw runtime_error("KVSpace connection failed");
     if (int status = kvspaceAnchorOf(space, "/lib/", 5, NULL, KVSPACE_TEXT_LITERAL, &library))
         throw runtime_error("/lib/: KVSpace anchor " + to_string(status));
+    int status = kvspaceAnchorOf(space, "/rwkernel/llvm/", strlen("/rwkernel/llvm/"), nullptr, KVSPACE_TEXT_LITERAL, &artifacts);
+    if (status && status != -ENOENT) throw runtime_error("/rwkernel/llvm/: KVSpace anchor " + to_string(status));
 }
 
 kvspace_anchor_t Library::table(const string &path) const {
@@ -337,6 +342,85 @@ template <class T> static void append(Bytes &bytes, T value) {
     bytes.insert(bytes.end(), first, first + sizeof value);
 }
 
+static constexpr uint8_t compilationTag = 13;
+static constexpr size_t compilationAttribute = 3 + RWKERNEL_DIGEST_LENGTH;
+
+std::array<uint8_t, 32> Library::compilationDigest(const Kernel &kernel, const uint8_t *wire) const {
+    llvm::HashBuilder<llvm::SHA256, llvm::endianness::little> hash;
+    hash.add(V9_COMPILER_DIGEST, llvm::sys::getDefaultTargetTriple(), kernel.name, kernel.exit);
+    if (!kernel.standalone() && kernel.functions.front().frameWords)
+        hash.add(diagnostics.recursiveBudget.has_value(), diagnostics.recursiveBudget.value_or(0));
+    hash.addRange(kernel.sources);
+    for (auto &function : kernel.functions) {
+        hash.add(function.name, function.entry, definition("/lib/" + function.name + "/.src"));
+        if (kernel.exit && &function == &kernel.functions.front()) {
+            for (auto &operand : function.inputs) hash.add(operand.name, operand.type);
+            for (auto &operand : function.outputs) hash.add(operand.name, operand.type);
+            hash.addRange(function.inplace);
+            hash.addRange(function.recovery);
+            hash.addRange(function.optional);
+            for (auto &[row, step] : function.rows) hash.add(row, step.target, llvm::ArrayRef(step.successors));
+        }
+    }
+    for (auto &entry : kernel.implementations) {
+        hash.add(entry.name, entry.result, entry.unionResult);
+        hash.addRange(entry.inputs);
+        for (int column = -int(entry.inputs.size()); column <= 1; ++column)
+            if (column) hash.add(parameterRecord("/lib/" + entry.name, column));
+        hash.addRange(entry.files);
+    }
+    auto head = reinterpret_cast<const kvspaceXvalueHead *>(wire);
+    auto attributes = kvspaceXvalueHeadAttrsLen(head) - compilationAttribute;
+    hash.add(llvm::ArrayRef(wire + KVSPACE_XVALUE_HEAD_LEN, head->bodylen));
+    hash.add(llvm::ArrayRef(kvspaceXvalueHeadAttrs(wire), attributes));
+    if (!kernel.exit) {
+        auto &name = kernel.name;
+        hash.add(read(library, name.data(), name.size(), KVSPACE_TEXT_STRICT));
+        auto architecture = name + "/.isa";
+        hash.add(read(library, architecture.data(), architecture.size(), KVSPACE_TEXT_STRICT));
+        auto directory = name + "/.param/";
+        kvspace_anchor_t anchor;
+        int status = kvspaceAnchorOf(space, directory.data(), directory.size(), &library, KVSPACE_TEXT_STRICT, &anchor);
+        if (status && status != -ENOENT) throw runtime_error(name + ": invalid parameter directory");
+        hash.add(status);
+        if (!status) {
+            int inputs = kernel.standalone() ? kernel.implementations.front().inputs.size() : kernel.functions.front().inputs.size();
+            int outputs = kernel.standalone() ? 1 : kernel.functions.front().outputCount();
+            for (int column = -inputs; column <= outputs; ++column)
+                if (column) hash.add(coordinate(anchor, 0, column));
+        }
+    }
+    return hash.final();
+}
+
+bool Library::reusable(const Kernel &kernel) const {
+    if (!artifacts.node_offset) return false;
+    uint64_t offset;
+    int status = kvspaceResolveOffset(space, kernel.name.data(), kernel.name.size(), &artifacts, KVSPACE_TEXT_STRICT, &offset);
+    if (status == -ENOENT) return false;
+    if (status) throw runtime_error(kernel.name + ": artifact lookup " + to_string(status));
+    const auto *wire = kvspaceXvalueInProcessAddress(space) + offset;
+    auto head = reinterpret_cast<const kvspaceXvalueHead *>(wire);
+    const uint8_t *digest;
+    uint16_t length;
+    auto total = kvspaceXvalueHeadTotalLen(head);
+    if (kvspaceXvalueGetAttr(wire, total, compilationTag, &digest, &length) ||
+        length != RWKERNEL_DIGEST_LENGTH || digest + length != wire + total) return false;
+    auto expected = compilationDigest(kernel, wire);
+    if (!std::ranges::equal(expected, llvm::ArrayRef(digest, length))) return false;
+    verifyDependencies(kernel);
+    return true;
+}
+
+void Library::verifyDependencies(const Kernel &kernel) const {
+    for (auto &[source, time] : kernel.sources) {
+        auto path = time ? source + "/‥ctime" : source;
+        auto [type, bytes] = read(library, path.data(), path.size(), KVSPACE_TEXT_STRICT);
+        if (!time ? !type.empty() : type != "int64" || bytes.size() != sizeof time || number<int64_t>(bytes) != time)
+            throw runtime_error(source + ": changed during compilation");
+    }
+}
+
 void Library::publish(const Kernel &kernel, const MachineCode &code) const {
     string key = "/rwkernel/llvm/" + kernel.name;
     Bytes attributes;
@@ -436,12 +520,8 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
         attribute(7, bindings);
     }
     attribute(8, code.math);
-    for (auto &[source, time] : kernel.sources) {
-        auto path = time ? source + "/‥ctime" : source;
-        auto [type, bytes] = read(library, path.data(), path.size(), KVSPACE_TEXT_STRICT);
-        if (!time ? !type.empty() : type != "int64" || bytes.size() != sizeof time || number<int64_t>(bytes) != time)
-            throw runtime_error(source + ": changed during compilation");
-    }
+    if (code.cacheable) attribute(compilationTag, std::array<uint8_t, RWKERNEL_DIGEST_LENGTH>{});
+    verifyDependencies(kernel);
     if (int status = kvspaceMakeIndex(space, "/rwkernel/llvm/", strlen("/rwkernel/llvm/"), NULL, KVSPACE_TEXT_LITERAL))
         throw runtime_error("/rwkernel/llvm/: KVSpace index " + to_string(status));
     auto wire = kvlangxvalueNew(space, key.c_str(), code.bytes.size(), attributes.size());
@@ -454,6 +534,10 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
         const char *source = kernel.standalone() ? "" : kernel.functions.front().name.c_str();
         if (kvlangLayoutPublishDefinition(layout.get(), kernel.name.c_str(), source, code.architecture.c_str(), error, sizeof error))
             throw runtime_error(error);
+    }
+    if (code.cacheable) {
+        auto digest = compilationDigest(kernel, wire);
+        std::memcpy(body + code.bytes.size() + attributes.size() - digest.size(), digest.data(), digest.size());
     }
 }
 }

@@ -2838,6 +2838,40 @@ jobs:
                   assert compile_code(name) == "/rwkernel/llvm/_" + name
               missing = subprocess.run(["bin/v9","check",store,"/lib/undeclared"],text=True,capture_output=True)
               assert missing.returncode and "unavailable" in missing.stderr and ".text/[1,-1]" in missing.stderr, missing
+              store = "shm://" + directory + "/incremental"
+              absolute = Path(directory) / "_abs.c"
+              first = Path(directory) / "operation.h"
+              second = Path(directory) / "constant.h"
+              absolute.write_text(Path("rwkernel/_abs.c").read_text().replace("#include <stdint.h>",
+                                  '#include <stdint.h>\n#include "operation.h"').replace("0 - value : value", "0 - value : value + EXTRA"))
+              first.write_text('#include "constant.h"\n')
+              second.write_text("#define EXTRA 4\n")
+              command("bin/kvlanglayout","rwkernel",store,"clang",absolute,"rwkernel/_println.c")
+              chain = """def basic(*int64 #x) -> (*int64 #out) { _abs(*x) -> *out }
+              def forward(*int64 #x) -> (*int64 #out) { basic(*x) -> *out }
+              def unrelated(*int64 #x) -> (*int64 #out) { *x + 3 -> *out }
+              def test() -> () { forward(13) -> value:int64
+                  _println(value) }"""
+              def reused():
+                  result = subprocess.run(["bin/v9","compile",store,"/lib/","--statistics","-fdiagnostics-format=json"],
+                                          capture_output=True,text=True,check=True,timeout=15)
+                  reports = list(map(json.loads,result.stderr.splitlines()))
+                  entries = {item["message"].split("/")[-1] for item in reports
+                             if item["level"] == "remark" and item["message"].startswith("reused ")}
+                  assert reports[-1].get("reused",0) == len(entries)
+                  return entries
+              layout(chain)
+              assert reused() == set() and execute() == "17"
+              layout(chain)
+              assert reused() == {"_abs","_basic","_forward","_unrelated"}
+              layout(chain.replace("+ 3","+ 4"))
+              assert reused() == {"_abs","_basic","_forward"}
+              command("bin/kvspace","del","/lib/_forward/.isa")
+              assert reused() == {"_abs","_basic","_unrelated"}
+              second.write_text("#define EXTRA 39\n")
+              command("bin/kvlanglayout","rwkernel",store,"clang",absolute)
+              execute(success=False)
+              assert reused() == {"_unrelated"} and execute() == "52"
           PROOF
           python3 -B - <<'BENCHMARK'
           import csv, sys, tempfile

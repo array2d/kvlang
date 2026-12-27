@@ -521,6 +521,51 @@ static bool mayFail(const Function &function) {
            std::ranges::any_of(function.rows, [](const auto &row) { return failureRisk(row.second); });
 }
 
+static bool branchesRecursively(const Function &function, uint32_t row) {
+    std::set<uint32_t> visited;
+    unsigned calls = 0;
+    while (visited.insert(row).second) {
+        const auto &step = function.rows.at(row);
+        if (step.function && step.target == function.name && ++calls == 2) return true;
+        if (step.successors.size() != 1) break;
+        row = step.successors.front();
+    }
+    return false;
+}
+
+static LeafReturn planLeaf(const Function &function, const Diagnostics &diagnostics) {
+    if (!function.frameWords || !function.optional.empty() || !function.unprovenWrites.empty()) return {};
+    unsigned budget = diagnostics.recursiveBudget.value_or(8) / function.continuations.size();
+    if (!budget) return {};
+    auto straight = [&](uint32_t row, vector<uint32_t> &path) {
+        std::set<uint32_t> seen;
+        while (seen.insert(row).second && path.size() < budget) {
+            auto &step = function.rows.at(row);
+            if (step.target == "_return" || step.target == "_branch") return row;
+            if (!primitive(step.target) || step.target == "_div" || step.target == "_mod" ||
+                step.target == "_isnullptr" || !step.implementation.empty()) break;
+            if (step.target != "_goto") path.push_back(row);
+            row = step.successors.front();
+        }
+        return 0u;
+    };
+    LeafReturn leaf;
+    leaf.branch = straight(function.entry, leaf.guard);
+    if (!leaf.branch) return {};
+    auto &branch = function.rows.at(leaf.branch);
+    if (branch.target != "_branch") return {};
+    for (size_t side = 0; side < 2; ++side) {
+        leaf.result.clear();
+        auto end = straight(branch.successors[side], leaf.result);
+        if (end && function.rows.at(end).target == "_return" && leaf.guard.size() + leaf.result.size() + 2 <= budget) {
+            if (!diagnostics.recursiveBudget && !branchesRecursively(function, branch.successors[1 - side])) return {};
+            leaf.first = side == 0;
+            return leaf;
+        }
+    }
+    return {};
+}
+
 static void planContinuations(const Kernel &kernel, Function &function) {
     std::map<uint32_t, std::set<string>> live;
     bool changed;
@@ -805,7 +850,15 @@ vector<Kernel> compile(const Library &library, const string &path, Diagnostics &
                 diagnostics.report("remark", "-Rpass-missed=fusion", item.location, item.message);
         return regions;
     }
-    if (!kernel.functions.front().tail.empty() || kernel.functions.front().frameWords) library.verifyPositions(root);
+    auto &function = kernel.functions.front();
+    if (!function.tail.empty() || function.frameWords) library.verifyPositions(root);
+    function.leaf = planLeaf(function, diagnostics);
+    if (function.leaf.branch && diagnostics.passed)
+        diagnostics.report("remark", "-Rpass=fusion", instructionKey(function.name, function.leaf.branch),
+                           "inline terminal branch at " + to_string(function.continuations.size()) + " recursive call sites");
+    if (function.frameWords && !function.leaf.branch && diagnostics.missed)
+        diagnostics.report("remark", "-Rpass-missed=fusion", instructionKey(function.name, function.entry),
+                           "retain recursive calls: no safe terminal branch within the inline budget and branching policy");
     vector<Kernel> result;
     result.push_back(std::move(kernel));
     return result;

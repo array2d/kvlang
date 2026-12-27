@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstdint>
 #include <cstring>
@@ -57,6 +58,12 @@ struct Finding {
     string location, message;
 };
 
+struct LeafReturn {
+    vector<uint32_t> guard, result;
+    uint32_t branch = 0;
+    bool first = true;
+};
+
 struct Function {
     string name;
     int64_t ctime;
@@ -74,6 +81,7 @@ struct Function {
     std::map<uint32_t, vector<string>> continuations;
     std::map<string, uint64_t> failureLocals;
     uint16_t frameWords = 0;
+    LeafReturn leaf;
 };
 
 inline string cSourceKey(const string &name) {
@@ -103,6 +111,7 @@ struct MachineCode {
     Bytes bytes;
     bool canFail;
     string math;
+    bool cacheable = true;
 };
 
 struct Diagnostics;
@@ -114,7 +123,9 @@ class Library {
     Diagnostics &diagnostics;
     void *space = nullptr;
     std::unique_ptr<LayoutLibrary, decltype(&kvlangLayoutCloseLibrary)> layout;
-    kvspace_anchor_t library;
+    kvspace_anchor_t library, artifacts{};
+    std::array<uint8_t, 32> compilationDigest(const Kernel &kernel, const uint8_t *wire) const;
+    void verifyDependencies(const Kernel &kernel) const;
     using Record = std::pair<string, string>;
     mutable std::map<string, Record> definitions;
     struct Parameters {
@@ -145,6 +156,7 @@ class Library {
     int64_t ctime(const string &name) const;
     Function function(const string &name) const;
     void verifyPositions(const Function &function) const;
+    bool reusable(const Kernel &kernel) const;
     void publish(const Kernel &kernel, const MachineCode &code) const;
 };
 
@@ -166,7 +178,7 @@ struct Diagnostics {
     std::set<string> disabled, promoted;
     std::map<string, string> sourceLocations;
     std::map<string, int64_t> times;
-    bool statistics = false;
+    bool statistics = false, warned = false;
     std::optional<unsigned> recursiveBudget;
     std::map<std::tuple<string, string, string>, unsigned> counts;
     std::map<string, unsigned> outcomes;

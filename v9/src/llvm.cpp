@@ -397,64 +397,13 @@ static Value *compute(Builder &builder, Module &module, const Instruction &step,
     return builder.CreateZExt(builder.CreateICmp(predicates.at(name), left, right), builder.getInt64Ty());
 }
 
-struct LeafReturn {
-    vector<uint32_t> guard, result;
-    uint32_t branch = 0;
-    bool first = true;
-};
-
-static bool branchesRecursively(const Function &function, uint32_t row) {
-    std::set<uint32_t> visited;
-    unsigned calls = 0;
-    while (visited.insert(row).second) {
-        const auto &step = function.rows.at(row);
-        if (step.function && step.target == function.name && ++calls == 2) return true;
-        if (step.successors.size() != 1) break;
-        row = step.successors.front();
-    }
-    return false;
-}
-
-static LeafReturn planLeaf(const Function &function, const Diagnostics &diagnostics) {
-    if (!function.frameWords || !function.optional.empty() || !function.unprovenWrites.empty()) return {};
-    unsigned budget = diagnostics.recursiveBudget.value_or(8) / function.continuations.size();
-    if (!budget) return {};
-    auto straight = [&](uint32_t row, vector<uint32_t> &path) {
-        std::set<uint32_t> seen;
-        while (seen.insert(row).second && path.size() < budget) {
-            auto &step = function.rows.at(row);
-            if (step.target == "_return" || step.target == "_branch") return row;
-            if (!primitive(step.target) || step.target == "_div" || step.target == "_mod" ||
-                step.target == "_isnullptr" || !step.implementation.empty()) break;
-            if (step.target != "_goto") path.push_back(row);
-            row = step.successors.front();
-        }
-        return 0u;
-    };
-    LeafReturn leaf;
-    leaf.branch = straight(function.entry, leaf.guard);
-    if (!leaf.branch) return {};
-    auto &branch = function.rows.at(leaf.branch);
-    if (branch.target != "_branch") return {};
-    for (size_t side = 0; side < 2; ++side) {
-        leaf.result.clear();
-        auto end = straight(branch.successors[side], leaf.result);
-        if (end && function.rows.at(end).target == "_return" && leaf.guard.size() + leaf.result.size() + 2 <= budget) {
-            if (!diagnostics.recursiveBudget && !branchesRecursively(function, branch.successors[1 - side])) return {};
-            leaf.first = side == 0;
-            return leaf;
-        }
-    }
-    return {};
-}
-
 struct Continuations {
     Builder &builder;
     llvm::Function *body;
     const Function &function;
     const std::map<string, Value *> &slots, &written, &saved;
     const std::map<uint32_t, BasicBlock *> &blocks;
-    LeafReturn leaf;
+    const LeafReturn &leaf;
 
     BasicBlock *block(const char *name) const { return BasicBlock::Create(builder.getContext(), name, body); }
     Value *address(Value *base, size_t index) const {
@@ -645,7 +594,7 @@ static string writeProof(const Function &function, const string &name) {
 }
 
 static void lowerFunction(Module &module, const Function &function, bool region, bool captureFrames,
-                          uint32_t sourceIndex, Diagnostics &diagnostics) {
+                          uint32_t sourceIndex) {
     auto body = module.getFunction("body." + function.name);
     auto &context = module.getContext();
     Builder builder(BasicBlock::Create(context, "entry", body));
@@ -711,13 +660,7 @@ static void lowerFunction(Module &module, const Function &function, bool region,
     std::map<string, Value *> saved;
     for (const auto &[name, coordinate] : function.failureLocals)
         saved[name] = uint8_t(coordinate) == RWKERNEL_INTEGER_MAP ? builder.CreateAlloca(word) : slots.at(name);
-    Continuations calls{builder, body, function, slots, written, saved, blocks, planLeaf(function, diagnostics)};
-    if (calls.leaf.branch && diagnostics.passed)
-        diagnostics.report("remark", "-Rpass=fusion", instructionKey(function.name, calls.leaf.branch),
-                           "inline terminal branch at " + to_string(function.continuations.size()) + " recursive call sites");
-    if (function.frameWords && !calls.leaf.branch && diagnostics.missed)
-        diagnostics.report("remark", "-Rpass-missed=fusion", instructionKey(function.name, function.entry),
-                           "retain recursive calls: no safe terminal branch within the inline budget and branching policy");
+    Continuations calls{builder, body, function, slots, written, saved, blocks, function.leaf};
     bool recursive = function.frameWords || !function.tail.empty();
     if (recursive) {
         size_t position = RWKERNEL_ARGUMENTS + function.inputs.size();
@@ -1096,7 +1039,7 @@ static llvm::Function *buildModule(Module &module, const Kernel &kernel, Diagnos
     for (auto &function : kernel.functions) {
         auto source = std::ranges::find(kernel.sources, function.name, &std::pair<string, int64_t>::first);
         lowerFunction(module, function, kernel.exit && &function == &root, !kernel.exit,
-                      source - kernel.sources.begin() + 1, diagnostics);
+                      source - kernel.sources.begin() + 1);
     }
     vector<llvm::Type *> parameters(6, pointer);
     auto signature = llvm::FunctionType::get(status, parameters, false);

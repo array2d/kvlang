@@ -40,7 +40,8 @@ static vector<string> cudaBody(const Kernel &kernel, const Function &function, c
 
 string cuda(const Kernel &kernel) {
     auto &root = kernel.functions.front();
-    if (root.inputs.size() != 3 || root.outputs.size() != 1 || kernel.exit)
+    if (root.inputs.size() != 3 || root.outputs.size() != 1 || kernel.exit ||
+        std::ranges::any_of(root.inputs, [](auto &input) { return input.type != "int64"; }))
         throw Unsupported("CUDA requires three integer inputs and one output");
     for (auto &function : kernel.functions)
         for (auto &[row, step] : function.rows)
@@ -58,6 +59,7 @@ string cuda(const Kernel &kernel) {
 
 void Diagnostics::report(string level, const string &code, const string &location, const string &message) {
     if (level == "warning") {
+        warned = true;
         if (disabled.contains(code)) return;
         if (warningsAsErrors || promoted.contains(code)) level = "error";
     }
@@ -128,9 +130,18 @@ static void compileTarget(const Library &library, const string &path, const stri
         std::cout << cuda(kernels.front());
         return;
     }
-    vector<MachineCode> results;
+    vector<std::optional<MachineCode>> results;
     for (auto &kernel : kernels) {
-        results.push_back(generate(kernel, action == "llvm", diagnostics));
+        if (action == "compile" && library.reusable(kernel)) {
+            results.emplace_back();
+            ++diagnostics.outcomes["reused"];
+            if (diagnostics.passed)
+                diagnostics.report("remark", "-Rpass=fusion", path, "reused /rwkernel/llvm/" + kernel.name);
+            continue;
+        }
+        diagnostics.warned = false;
+        auto &result = results.emplace_back(generate(kernel, action == "llvm", diagnostics));
+        result->cacheable = !diagnostics.warned;
         if (diagnostics.passed && kernel.standalone())
             diagnostics.report("remark", "-Rpass=fusion", cSourceKey(kernel.name), "compiled C kernel " + kernel.name);
         if (diagnostics.passed) {
@@ -146,7 +157,7 @@ static void compileTarget(const Library &library, const string &path, const stri
     for (size_t i = 0; i < kernels.size(); ++i) {
         auto &kernel = kernels[i];
         if (action == "compile") {
-            library.publish(kernel, results[i]);
+            if (results[i]) library.publish(kernel, *results[i]);
             std::cout << "/rwkernel/llvm/" << kernel.name << "\n";
             continue;
         }
