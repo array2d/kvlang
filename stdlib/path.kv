@@ -18,7 +18,7 @@ lib path {
 	def trim_slashes(*[]char/utf32 #p) -> (*[]char/utf32 #r) {
 		hi:int64 = string/_len(*p)
 		while (hi > 1) {
-			if (string/_char(*p, hi - 1) != "/") {
+			if (string/_ord(string/_char(*p, hi - 1)) != 47) {
 				break
 			}
 			hi = hi - 1
@@ -46,7 +46,7 @@ lib path {
 			"" -> *b
 		} else {
 			path/trim_slashes(*p) -> t:[]char/utf32
-			if (t == "/") {
+			if (string/_cmp(t, "/") == 0) {
 				"/" -> *b
 			} else {
 				string/rfind(t, "/") -> idx:int64
@@ -99,7 +99,7 @@ lib path {
 			i:int64 = 0
 			while (i < n) {
 				while (i < n) {
-					if (string/_char(*p, i) != "/") {
+					if (string/_ord(string/_char(*p, i)) != 47) {
 						break
 					}
 					i = i + 1
@@ -107,13 +107,13 @@ lib path {
 				if (i < n) {
 					start:int64 = i
 					while (i < n) {
-						if (string/_char(*p, i) == "/") {
+						if (string/_ord(string/_char(*p, i)) == 47) {
 							break
 						}
 						i = i + 1
 					}
 					string/_slice(*p, start, i) -> seg:[]char/utf32
-					if (seg == "..") {
+					if (string/_cmp(seg, "..") == 0) {
 						al:int64 = string/_len(acc)
 						if (al == 0) {
 							if (!is_abs) {
@@ -122,15 +122,16 @@ lib path {
 						} else {
 							string/rfind(acc, "/") -> ls:int64
 							string/_slice(acc, ls + 1, al) -> last_seg:[]char/utf32
-							if (last_seg == "..") {
+							if (string/_cmp(last_seg, "..") == 0) {
 								acc + "/.." -> acc
 							} else if (ls == -1) {
 								"" -> acc
 							} else {
-								string/_slice(acc, 0, ls) -> acc
+								string/_slice(acc, 0, ls) -> parent:[]char/utf32
+								parent -> acc
 							}
 						}
-					} else if (seg != ".") {
+					} else if (string/_cmp(seg, ".") != 0) {
 						if (string/_len(acc) == 0) {
 							seg -> acc
 						} else {
