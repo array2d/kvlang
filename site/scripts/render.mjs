@@ -110,7 +110,7 @@ function compareSem(a, b) {
   return 0;
 }
 
-const OLD_MILESTONES = new Set(["0.2.5", "0.2.9", "0.2.12", "0.2.14", "0.2.16"]);
+const OLD_MILESTONES = new Set(["0.2.5", "0.2.9", "0.2.12", "0.2.14", "0.2.16", "0.3.43"]);
 /** 独台 CPU（Xeon Gold 6418H，跨机不可比）的 v0.2.17 快照排除。 */
 const EXCLUDE_CPU = "Intel(R) Xeon(R) Gold 6418H";
 
@@ -132,7 +132,7 @@ function collectVersions(dir, latestName) {
     const m = /^results-(v\d+\.\d+\.\d+)-(\d{8}T\d{6}Z)\.csv$/.exec(name);
     versions.push({
       name,
-      version: m[1],
+      version: meta.version || m[1],
       groups,
       timestamp: meta.timestamp,
       cpu: meta.cpu,

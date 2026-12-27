@@ -2475,8 +2475,22 @@ jobs:
               failed = subprocess.run(["bin/kvlang","run",store,"/lib/miss"], capture_output=True, text=True)
               assert failed.returncode and "/lib/maybe/.param/[0,1]" in failed.stderr and "[missing-write]" in failed.stderr, failed
           PROOF
-          make benchmark BENCHMARK_OPTIONS="--repeat 1 --no-write"
-          make benchmark BENCHMARK_OPTIONS="--repeat 1 --no-write --no-publish"
+          python3 -B - <<'BENCHMARK'
+          import csv, sys, tempfile
+          from pathlib import Path
+          from benchmark import run
+          with tempfile.TemporaryDirectory() as directory:
+              run.RESULTS_DIR = Path(directory)
+              sys.argv = ["benchmark/run.py", "--repeat", "1"]
+              if run.main(): raise SystemExit(1)
+              snapshot, = run.RESULTS_DIR.glob("results-*.csv")
+              rows = list(csv.DictReader(snapshot.open()))
+              assert len(rows) == len({(row["case"], row["input"]) for row in rows}) == sum(map(len, run.SWEEP.values()))
+              for row in rows:
+                  assert row["valid"] == "True" and int(row["v9_artifacts"]) > 0, row
+                  assert all(int(row[key]) >= 0 for key in (
+                      "kvlang_interpreted_ns", "kvlang_fused_ns", "c_ns", "rust_ns", "python_ns")), row
+          BENCHMARK
 
   kvlang-components:
     runs-on: ubuntu-latest

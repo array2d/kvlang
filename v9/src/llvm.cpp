@@ -3,6 +3,10 @@
 #include <kvspace/kvspace_xvalue.h>
 #include <algorithm>
 #include <cerrno>
+#include <cstdio>
+#include <dlfcn.h>
+#include <filesystem>
+#include <clang/Basic/Version.h>
 #include <clang/CodeGen/CodeGenAction.h>
 #include <clang/Frontend/TextDiagnosticPrinter.h>
 #include <clang/Tooling/Tooling.h>
@@ -16,6 +20,7 @@
 #include <llvm/Object/ELFObjectFile.h>
 #include <llvm/Object/RelocationResolver.h>
 #include <llvm/Passes/PassBuilder.h>
+#include <llvm/Support/JSON.h>
 #include <llvm/Support/VirtualFileSystem.h>
 #include <llvm/Support/TargetSelect.h>
 #include <llvm/Target/TargetMachine.h>
@@ -40,12 +45,37 @@ class GenerateModule final : public clang::EmitLLVMOnlyAction {
         : clang::EmitLLVMOnlyAction(&context), result(output) {}
 };
 
+static std::filesystem::path systemHeaders() {
+#ifdef __APPLE__
+    FILE *command = popen("/usr/bin/xcrun --sdk macosx --show-sdk-path", "r");
+    if (!command) throw runtime_error("cannot start xcrun");
+    char path[PATH_MAX];
+    bool found = fgets(path, sizeof(path), command);
+    if (pclose(command) != 0 || !found || path[0] != '/')
+        throw runtime_error("cannot locate the macOS SDK with xcrun");
+    return std::filesystem::path(llvm::StringRef(path).rtrim().str()) / "usr/include";
+#else
+    return "/usr/include";
+#endif
+}
+
 static llvm::IntrusiveRefCntPtr<llvm::vfs::FileSystem> compilerHeaders() {
+    Dl_info library;
+    if (!dladdr(reinterpret_cast<void *>(&clang::getClangFullVersion), &library))
+        throw runtime_error("cannot locate libclang-cpp");
+    auto compiler = (std::filesystem::canonical(library.dli_fname).parent_path() / CLANG_HEADERS_RELATIVE).lexically_normal();
+    auto system = systemHeaders();
+    for (const auto &directory : {compiler, system})
+        if (!std::filesystem::is_regular_file(directory / "stdint.h"))
+            throw runtime_error("missing C headers in " + directory.string());
+    auto directory = [](const char *name, const std::filesystem::path &path) {
+        return llvm::json::Object{{"type", "directory-remap"}, {"name", name}, {"external-contents", path.string()}};
+    };
+    string mapping;
+    llvm::raw_string_ostream(mapping) << llvm::json::Value(llvm::json::Object{
+        {"version", 0}, {"use-external-names", false}, {"redirecting-with", "redirect-only"},
+        {"roots", llvm::json::Array{directory("/compiler", compiler), directory("/system", system)}}});
     using Redirect = llvm::vfs::RedirectingFileSystem;
-    constexpr auto mapping =
-        "{'version':0,'use-external-names':false,'redirecting-with':'redirect-only','roots':["
-        "{'type':'directory-remap','name':'/compiler','external-contents':'" CLANG_HEADERS "'},"
-        "{'type':'directory-remap','name':'/system','external-contents':'" SYSTEM_HEADERS "'}]}";
     auto files = Redirect::create(llvm::MemoryBuffer::getMemBuffer(mapping), nullptr, "", nullptr,
                                   llvm::vfs::getRealFileSystem());
     if (!files) throw runtime_error("invalid Clang header directories");

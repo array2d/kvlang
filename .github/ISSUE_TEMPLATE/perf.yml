@@ -6,23 +6,23 @@ body:
   - type: markdown
     attributes:
       value: |
-        kvlang 的性能瓶颈是架构本质（PC/帧/局部全落 KV 树、每步一次往返），
-        报数据时请区分「后端原语地板价」与「runtime 自身开销」。
+        请注明处理器、提交、输入规模和基准版本，区分纯解释与 v9 自动融合。
+        用 --check-fusion 列出本次自动发布的读写码。
   - type: textarea
     id: measurement
     attributes:
       label: 测量
       description: 复现命令 + 数据（ns/op 或总耗时），标注后端与规模
       placeholder: |
-        `python3 benchmark/run.py -k iops --backends shm`
-        N=2000: kv-shm 15.996ms / python 91.4µs
+        `python3 benchmark/run.py -k iops --no-write`
+        N=2000  纯解释 …  v9 自动融合 …  C …  Rust …  Python …
     validations:
       required: true
   - type: dropdown
-    id: backend
+    id: execution
     attributes:
-      label: 后端
-      options: [shm, fs, redis, 多个（请说明）]
+      label: 执行方式
+      options: [纯解释, v9 自动融合, 五路对比, 其他（请说明）]
     validations:
       required: true
   - type: textarea
