@@ -12,4 +12,4 @@ dependencies = [
 [[package]]
 name = "kvspace"
 version = "0.1.0"
-source = "git+https://github.com/array2d/kvspace.git?tag=v0.3.43#075a8c2d3c463518603316421932620920342ec9"
+source = "git+https://github.com/array2d/kvspace.git?tag=v0.3.44#075a8c2d3c463518603316421932620920342ec9"
