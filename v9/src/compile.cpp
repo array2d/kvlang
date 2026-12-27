@@ -1,5 +1,6 @@
 #include "compiler.hpp"
 #include <charconv>
+#include <kvlangxvalue/kvlangxvalue.h>
 #include <kvlangxvalue/langtype.h>
 #include <ranges>
 #include <rwkernel_argument.h>
@@ -152,7 +153,8 @@ static void arrayAccess(const Library &library, Kernel &kernel, Instruction &ste
         return;
     }
     auto cursor = type.data() + 1;
-    require(*cursor != '+', "indexed access requires a known array rank");
+    bool variableRank = type.starts_with("[+]");
+    if (variableRank) cursor = end;
     uint64_t bytes = 8;
     while (cursor != end) {
         uint32_t width;
@@ -164,8 +166,8 @@ static void arrayAccess(const Library &library, Kernel &kernel, Instruction &ste
         require(*next == ',' && next + 1 < end, "invalid shape " + type);
         cursor = next + 1;
     }
-    auto rank = step.dimensions.empty() ? 1 : step.dimensions.size();
-    require(rank <= 64 && step.reads.size() == 1 + rank, "wrong array rank");
+    auto rank = variableRank ? step.reads.size() - 1 : step.dimensions.empty() ? 1 : step.dimensions.size();
+    require(rank && rank <= KVLANG_XVALUE_COMPACT_MAX_AXES && step.reads.size() == 1 + rank, "wrong array rank");
     if (write) {
         auto &outputs = kernel.functions.front().outputs;
         auto destination = std::ranges::find(outputs, array.name, &Operand::name);

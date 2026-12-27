@@ -296,7 +296,7 @@ static int prepare_code(KVLangRuntime *runtime, const char *name, bool load, con
     int64_t timestamp;
     status = publication(wire, total, &timestamp);
     if (status) return status;
-    if (counts_length < 5 || (counts[4] & ~(RWKERNEL_CAN_FAIL | RWKERNEL_REPORT_WRITES | RWKERNEL_RECURSIVE)) || !(counts[2] | counts[3]) ||
+    if (counts_length < 5 || (counts[4] & ~(RWKERNEL_CAN_FAIL | RWKERNEL_BOUND_FRAME | RWKERNEL_RECURSIVE)) || !(counts[2] | counts[3]) ||
         counts_length != 5 + (counts[0] | counts[1] << 8) + (counts[2] | counts[3] << 8))
         return -ENOEXEC;
 
@@ -324,7 +324,7 @@ static int prepare_code(KVLangRuntime *runtime, const char *name, bool load, con
         const uint8_t *width;
         uint16_t size;
         if (kvspaceXvalueGetAttr(wire, total, FRAME_WORDS, &width, &size) || size != sizeof kernel->frame_words ||
-            kernel->write_count != 1 || !(kernel->flags & RWKERNEL_REPORT_WRITES) || !(width[0] | width[1])) {
+            kernel->write_count != 1 || !(kernel->flags & RWKERNEL_BOUND_FRAME) || !(width[0] | width[1])) {
             release_kernel(kernel);
             return -EBADMSG;
         }
@@ -529,7 +529,7 @@ static int launch(KVLangRuntime *runtime, const char *name,
     if (kernel->read_count != read_count || kernel->write_count != write_count ||
         (bindings && kernel->recovery != bindings->recovery))
         return release(runtime, -EINVAL);
-    bool report = kernel->flags & RWKERNEL_REPORT_WRITES;
+    bool report = kernel->flags & RWKERNEL_BOUND_FRAME;
     for (int index = 0; index < read_count; ++index) {
         uint8_t allowed = kernel->signature[index];
         if (report && (allowed & RWKERNEL_OPTIONAL)) {

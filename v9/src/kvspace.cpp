@@ -464,7 +464,7 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
         auto &entry = kernel.functions.front();
         append(signature, uint16_t(entry.inputs.size()));
         append(signature, uint16_t(entry.outputCount()));
-        signature.push_back(code.canFail | RWKERNEL_REPORT_WRITES |
+        signature.push_back(code.canFail | RWKERNEL_BOUND_FRAME |
                             (entry.frameWords ? RWKERNEL_RECURSIVE : 0));
         if (entry.frameWords) {
             Bytes frame;

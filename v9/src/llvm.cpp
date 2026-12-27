@@ -2,6 +2,7 @@
 #include <rwkernel_argument.h>
 #include <kvspace/kvspace_xvalue.h>
 #include <kvlangxvalue/key.h>
+#include <kvlangxvalue/kvlangxvalue.h>
 #include <algorithm>
 #include <cerrno>
 #include <cstdio>
@@ -678,8 +679,10 @@ static void lowerFunction(Module &module, const Function &function, uint32_t reg
     auto allocateField = [&](const Operand &operand) {
         if (operand.field.empty()) return;
         auto path = literals.address(builder, imageEnd, operand.field + operand.type + '\0');
-        auto result = rwkernel_group_binding(loopInput(operand.type))
-            ? builder.CreateAlloca(word, builder.getInt64(sizeof(KVLangGroupBinding) / sizeof(uint64_t))) : memberValue;
+        auto binding = loopInput(operand.type);
+        size_t size = rwkernel_group_binding(binding) ? sizeof(KVLangGroupBinding) :
+                      binding == RWKERNEL_READ_ARRAY ? sizeof(KVLangArrayBinding) : 0;
+        auto result = size ? builder.CreateAlloca(word, builder.getInt64(size / sizeof(uint64_t))) : memberValue;
         fields.emplace(&operand, std::pair{path, result});
     };
     for (auto &[row, step] : function.rows) {
@@ -840,7 +843,7 @@ static void lowerFunction(Module &module, const Function &function, uint32_t reg
                 failAtRow(missing, builder.getInt32(-ENOENT), currentRow);
         }
         auto argument = builder.CreateLoad(word, slots.at(value.name));
-        if (value.type.starts_with("[]") && loopInput(value.type) == RWKERNEL_READ_ARRAY &&
+        if (loopInput(value.type) == RWKERNEL_READ_ARRAY &&
             (written.contains(value.name) || function.inplace.contains(value.name)))
             failAtRow(builder.CreateIsNull(argument), builder.getInt32(-ENOENT), currentRow);
         if (!value.isMember()) return argument;
@@ -858,7 +861,8 @@ static void lowerFunction(Module &module, const Function &function, uint32_t reg
         auto status = builder.CreateCall(read, {builder.CreateIntToPtr(argument, pointer), path,
                                                builder.getInt64(value.field.size()), type, result});
         failAtRow(builder.CreateICmpNE(status, builder.getInt32(0)), status, currentRow);
-        if (rwkernel_group_binding(loopInput(value.type))) return builder.CreatePtrToInt(result, word);
+        if (rwkernel_group_binding(loopInput(value.type)) || loopInput(value.type) == RWKERNEL_READ_ARRAY)
+            return builder.CreatePtrToInt(result, word);
         return builder.CreateLoad(word, result);
     };
     std::map<string, Value *> writeGroups;
@@ -992,22 +996,30 @@ static void lowerFunction(Module &module, const Function &function, uint32_t reg
             auto &output = step.writes.front();
             requireBinding(output.name);
             bool write = step.target == "compactarray/_set";
-            auto array = builder.CreateIntToPtr(write ? load(output) : arguments[0], builder.getPtrTy());
-            auto length = [&] {
-                auto header = builder.CreateGEP(builder.getInt8Ty(), array, builder.getInt64(-int64_t(KVSPACE_XVALUE_HEAD_LEN)));
-                return builder.CreateLShr(builder.CreateAlignedLoad(word, header, llvm::Align(1)), 3);
+            auto view = builder.CreateIntToPtr(write ? load(output) : arguments[0], builder.getPtrTy());
+            auto field = [&](size_t offset) -> Value * {
+                return builder.CreateLoad(word, builder.CreateConstGEP1_64(builder.getInt8Ty(), view, offset));
             };
             if (step.target == "compactarray/_numel") {
-                builder.CreateStore(length(), slots.at(output.name));
+                builder.CreateStore(field(offsetof(KVLangArrayBinding, elements)), slots.at(output.name));
             } else {
+                auto array = builder.CreateLoad(builder.getPtrTy(), view);
+                auto rank = step.reads.size() - 1;
+                bool variable = (write ? output : step.reads.front()).type.starts_with("[+]");
+                Value *axes = variable ? field(offsetof(KVLangArrayBinding, rank)) : nullptr;
                 Value *offset = builder.getInt64(0);
-                auto rank = step.dimensions.empty() ? 1 : step.dimensions.size();
                 for (size_t axis = 0; axis < rank; ++axis) {
-                    auto width = step.dimensions.empty() ? length() : builder.getInt64(step.dimensions[axis]);
+                    if (variable)
+                        failAtRow(builder.CreateICmpULE(axes, builder.getInt64(axis)), builder.getInt32(-EINVAL), row);
+                    auto width = step.dimensions.empty()
+                        ? field(offsetof(KVLangArrayBinding, dimensions) + sizeof(int64_t) * axis)
+                        : builder.getInt64(step.dimensions[axis]);
                     auto index = arguments[axis + !write];
                     failAtRow(builder.CreateICmpUGE(index, width), builder.getInt32(-ERANGE), row);
                     offset = builder.CreateAdd(builder.CreateMul(offset, width), index);
                 }
+                if (variable)
+                    failAtRow(builder.CreateICmpNE(axes, builder.getInt64(rank)), builder.getInt32(-EINVAL), row);
                 auto address = builder.CreateGEP(word, array, offset);
                 if (write)
                     builder.CreateAlignedStore(arguments.back(), address, llvm::Align(1));

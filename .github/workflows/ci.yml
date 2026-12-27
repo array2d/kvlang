@@ -2729,9 +2729,9 @@ jobs:
               compile_code("maybe")
               failed = subprocess.run(["bin/kvlang","run",store,"/lib/miss"], capture_output=True, text=True)
               assert failed.returncode and "/lib/maybe/.param/[0,1]" in failed.stderr and "[missing-write]" in failed.stderr, failed
-              def error_stack(name, definition, compiled, whole=True):
+              def error_stack(name, definition, compiled, whole=True, explicit=False):
                   global store
-                  store = "shm://" + directory + "/" + name + str(compiled)
+                  store = "shm://" + directory + "/" + name + str(compiled) + str(explicit)
                   command("bin/kvlanglayout","rwkernel",store,"clang",*Path("rwkernel").rglob("_*.c"))
                   layout(definition+"""
                   def inspect() -> () {
@@ -2742,6 +2742,9 @@ jobs:
                       published = compile_code(name)
                       entry = "/rwkernel/llvm/_" + name
                       assert published == entry if whole else entry + ".region." in published, published
+                      if explicit:
+                          entrypoint = definition[definition.index("def test()"):]
+                          layout(entrypoint.replace(name+"(", "_"+name+"("))
                   failure = subprocess.run(["bin/kvlang","run",store,"/lib/test"], capture_output=True, text=True, timeout=15)
                   assert failure.returncode == 1 and "vid=1" in failure.stderr, failure
                   return failure.stderr, execute("inspect"), failure.stdout
@@ -2784,6 +2787,15 @@ jobs:
                       }
                   }
                   def test() -> () { countdown(3) -> answer:int64 }""", ["frames=5","next = int64:2","[0,-1] = int64:0"]),
+                  ("change_rank", """def change_rank() -> (inplace *[+]float64 #a) {
+                      4.5 -> (*a)[0,1]
+                      9.5 -> (*a)[1]
+                  }
+                  def test() -> () {
+                      data:[+]float64 = [1.5,2.5,3.5,4.5]
+                      compactarray/_reshape(2,2) -> data
+                      change_rank() -> data
+                  }""", ["data = [2,2]float64:[1.5,4.5,3.5,4.5]", "cur = rwkernel:compactarray/_set"]),
                   ("empty_axis", """def empty_axis(*[2,0,3]float64 #array, *int64 #index) -> (*float64 #first, *float64 #last) {
                       3.25 -> *first
                       (*array)[0,*index,0] -> *last
@@ -2809,6 +2821,7 @@ jobs:
                   assert all(marker in expected[1] for marker in markers), expected
                   observed = error_stack(name,definition,True)
                   assert observed == expected, (expected,observed)
+                  assert error_stack(name,definition,True,explicit=True) == expected
               delivery = """def divide(*int64 #d) -> (*int64 #quotient) {
                   15 ÷ *d -> *quotient
               }
@@ -3147,6 +3160,35 @@ jobs:
               assert execute().splitlines() == lines
               assert compile_code("triangle").count(".region.") == 2
               assert execute().splitlines() == lines
+              layout("""def read_matrix(*[+]int64 #data, *int64 #i, *int64 #j) -> (*int64 #out) {
+               compactarray/_at(*data,*i,*j) -> *out
+              }
+              def change_matrix(*int64 #i, *int64 #j) -> (inplace *[+]int64 #data) {
+               compactarray/_at(*data,*i,*j) -> old:int64
+               compactarray/_set(*i,*j,old + 10) -> *data
+              }
+              def test() -> () {
+               values:[+]int64 = [1,2,3,4,5,6]
+               compactarray/_reshape(2,3) -> values
+               _println(read_matrix(values,1,1))
+               change_matrix(1,1) -> values
+               compactarray/_reshape(3,2) -> values
+               _println(read_matrix(values,1,1))
+               change_matrix(1,1) -> values
+               compactarray/_reshape(6) -> values
+               _println(values[3],values[4])
+              }""")
+              for name in ("read_matrix", "change_matrix"):
+                  assert execute().splitlines() == ["5","4","14 15"]
+                  assert compile_code(name) == "/rwkernel/llvm/_" + name
+              assert execute().splitlines() == ["5","4","14 15"]
+              layout("""def explicit_matrix() -> () {
+                  values:[+]int64 = [1,2,3,4,5,6]
+                  compactarray/_reshape(2,3) -> values
+                  _change_matrix(1,1) -> values
+                  _println(_read_matrix(values,1,1))
+              }""")
+              assert execute("explicit_matrix") == "15"
               stairs = Path("tutorial/08-leetcode/070_climb_stairs.kv").read_text()
               layout(stairs)
               assert execute() == "8"

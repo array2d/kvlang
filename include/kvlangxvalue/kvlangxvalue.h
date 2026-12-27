@@ -17,6 +17,12 @@ extern "C" {
 #define KVLANG_XVALUE_ATTR_TAG_SHAPE_RESERVE 12u
 #define KVLANG_XVALUE_COMPACT_MAX_AXES 64u
 
+typedef struct {
+    const uint8_t *data;
+    uint64_t elements, rank;
+    int64_t dimensions[KVLANG_XVALUE_COMPACT_MAX_AXES];
+} KVLangArrayBinding;
+
 static inline uint16_t kvlangXvalueAttrLangtype(const uint8_t *wire,
                                                 const uint8_t **out) {
     if (out)
