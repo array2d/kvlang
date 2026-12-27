@@ -16,7 +16,7 @@ jobs:
           version=$(python3 -c 'import json; print(json.load(open("deps.json"))["kvspace"])')
           git clone --depth 1 --branch "$version" https://github.com/array2d/kvspace.git "$RUNNER_TEMP/kvspace"
           "$RUNNER_TEMP/kvspace/ci/deps.sh"
-          make layout runtimec3 v9 KVSPACE_SRC="$RUNNER_TEMP/kvspace"
+          make layout runtimec3 kvspace-cli v9 KVSPACE_SRC="$RUNNER_TEMP/kvspace"
       - name: Compare interpreted and compiled scalar calls
         run: |
           set -euo pipefail
