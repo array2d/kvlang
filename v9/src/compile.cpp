@@ -488,13 +488,14 @@ static void validateFlow(const Kernel &kernel, Function &function) {
             defined = previous->second;
         }
         auto &step = function.rows.at(row);
+        if (region && step.target == "_return") continue;
         auto &uses = step.target == "_return" ? function.outputs : step.reads;
         for (size_t index = 0; index < uses.size(); ++index) {
             auto &name = uses[index].name;
             if (name.empty() || defined.contains(name) || name == "_" || step.target == "_isnullptr") continue;
             if (step.target == "_return" && (function.optional.contains(name) || function.recovery.contains(name))) continue;
             if (step.target == "_return" && name.starts_with("*[0,")) {
-                if (!region) function.unprovenWrites.try_emplace(name, row);
+                function.unprovenWrites.try_emplace(name, row);
                 continue;
             }
             auto key = instructionKey(function.name, row, step.target == "_return" ? 0 : -int(index + 1));

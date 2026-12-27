@@ -3080,6 +3080,27 @@ jobs:
               for name in ("update","fill_missing"):
                   assert ".region." in compile_code(name)
               assert execute() == "6 10 11"
+              stairs = Path("tutorial/08-leetcode/070_climb_stairs.kv").read_text()
+              layout(stairs)
+              assert execute() == "8"
+              assert ".region." in compile_code("climb")
+              assert execute() == "8"
+              layout("""def keep(*int64 #count) -> () {
+                  previous:int64 = 37
+                  i:int64 = 0
+                  while (i < *count) {
+                      if (i > 1) { i + 5 -> previous }
+                      i = i + 1
+                  }
+                  _println(previous)
+              }
+              def test() -> () { keep(0)
+                  keep(1)
+                  keep(4)
+              }""")
+              assert execute() == "37\n37\n8"
+              assert ".region." in compile_code("keep")
+              assert execute() == "37\n37\n8"
               command("bin/kvlanglayout","tutorial/08-leetcode/219_contains_dup_ii.kv",store)
               assert execute() == "true\nfalse"
               assert ".region." in compile_code("near_dup")
@@ -3152,6 +3173,10 @@ jobs:
               before = error_stack("repeat_member",source,False)
               assert "i = int64:1" in before[1] and "cur = rwkernel:_copy" in before[1]
               assert error_stack("repeat_member",source,True,False) == before
+              empty = stairs.replace("climb(5)", "climb(0)")
+              before = error_stack("climb", empty, False)
+              assert "cur = rwkernel:_println" in before[1] and "  c = " not in before[1], before
+              assert error_stack("climb", empty, True, False) == before
               for name, expression, marker in [
                   ("divide_first", "data/{i} ÷ (i - 2) + data/{k}", "cur = rwkernel:_div"),
                   ("missing_first", "data/{k} + data/{i} ÷ (i - 2)", "cur = rwkernel:_copy"),

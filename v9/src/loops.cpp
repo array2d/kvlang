@@ -79,13 +79,13 @@ class Flow {
         });
     }
 
-    bool needed(Block *start, const string &name) const {
+    bool needed(Block *start, const string &name, Block *stop = nullptr) const {
         vector<Block *> pending{start};
         Blocks visited;
         while (!pending.empty()) {
             auto block = pending.back();
             pending.pop_back();
-            if (!visited.insert(block).second) continue;
+            if (block == stop || !visited.insert(block).second) continue;
             const auto &step = instruction(block);
             if (step.memberWrite) {
                 auto pointer = std::get_if<string>(&step.memberWrite->key);
@@ -216,7 +216,7 @@ class Flow {
             };
             for (auto &[name, position] : uses) {
                 if (region.inplace.contains(name) || (name.starts_with('*') && definitions.contains(name)) ||
-                    (name.starts_with("[0,") && uses.contains("*" + name)) || !needed(entry, name)) continue;
+                    (name.starts_with("[0,") && uses.contains("*" + name)) || !needed(entry, name, exit)) continue;
                 if (function.inplace.contains(name) && scalar(bind(position).type) && !definitions.contains(name)) {
                     missed.push_back({instructionKey(function.name, position.first),
                                       "read-only region needs a binding for possibly uninitialized " + name});

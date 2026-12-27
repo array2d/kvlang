@@ -738,10 +738,9 @@ static void lowerFunction(Module &module, const Function &function, bool region,
         if (array || function.inplace.contains(output.name)) {
             auto address = body->getArg(1 + function.inputs.size() + i);
             builder.CreateStore(builder.CreateLoad(word, address), slots.at(output.name));
-        } else if (function.writesElements || parameter || function.recovery.contains(output.name)) {
-            if (std::ranges::find(function.inputs, output.name, &Operand::name) == function.inputs.end())
-                builder.CreateStore(builder.getInt64(0), slots.at(output.name));
-        } else continue;
+        } else if (std::ranges::find(function.inputs, output.name, &Operand::name) == function.inputs.end()) {
+            builder.CreateStore(builder.getInt64(0), slots.at(output.name));
+        }
         Value *initial = builder.getInt8(0);
         if (parameter) {
             auto tag = body->getArg(1 + function.inputs.size() + function.outputs.size() + i);
