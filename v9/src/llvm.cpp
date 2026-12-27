@@ -322,13 +322,12 @@ static llvm::Function *importSource(Module &module, const Implementation &entry,
     return linked;
 }
 
-static void reject(Builder &builder, Value *condition, Value *status, uint64_t location = 0) {
+static void reject(Builder &builder, Value *condition, Value *status) {
     auto function = builder.GetInsertBlock()->getParent();
     auto failure = BasicBlock::Create(builder.getContext(), "failure", function);
     auto next = BasicBlock::Create(builder.getContext(), "success", function);
     builder.CreateCondBr(condition, failure, next);
     builder.SetInsertPoint(failure);
-    if (location) builder.CreateStore(builder.getInt64(location), function->getArg(function->arg_size() - 1));
     builder.CreateRet(status);
     builder.SetInsertPoint(next);
 }
@@ -438,7 +437,7 @@ struct Continuations {
     Builder &builder;
     llvm::Function *body;
     const Function &function;
-    const std::map<string, Value *> &slots;
+    const std::map<string, Value *> &slots, &written, &saved;
     const std::map<uint32_t, BasicBlock *> &blocks;
     LeafReturn leaf;
 
@@ -452,6 +451,58 @@ struct Continuations {
         auto first = field(RWKERNEL_ARGUMENTS + function.inputs.size() + function.optional.size());
         auto offset = builder.CreateMul(depth, builder.getInt64(function.frameWords));
         return builder.CreateGEP(builder.getInt64Ty(), first, offset);
+    }
+
+    Value *savedLocals(Value *record) const {
+        return address(record, function.frameWords - 2 * function.failureLocals.size());
+    }
+
+    void spill(Value *record, bool reset) const {
+        size_t index = 0;
+        for (auto &[name, coordinate] : function.failureLocals) {
+            auto state = builder.CreateLoad(builder.getInt8Ty(), written.at(name));
+            auto absent = builder.CreateICmpEQ(state, builder.getInt8(RWKERNEL_UNINITIALIZED));
+            auto key = builder.CreateSelect(absent, builder.getInt64(0), builder.getInt64(coordinate));
+            auto value = builder.CreateSelect(absent, builder.getInt64(0), load(saved.at(name)));
+            builder.CreateStore(key, address(record, index++));
+            builder.CreateStore(value, address(record, index++));
+            if (reset) builder.CreateStore(builder.getInt8(RWKERNEL_UNINITIALIZED), written.at(name));
+        }
+    }
+
+    void restore(Value *record) const {
+        size_t index = 0;
+        for (auto &[name, coordinate] : function.failureLocals) {
+            auto absent = builder.CreateICmpEQ(load(address(record, index++)), builder.getInt64(0));
+            auto tag = builder.CreateSelect(absent, builder.getInt8(RWKERNEL_UNINITIALIZED), builder.getInt8(coordinate));
+            builder.CreateStore(tag, written.at(name));
+            builder.CreateStore(load(address(record, index++)), saved.at(name));
+        }
+    }
+
+    void capture(Value *depth, Value *row, bool failed, BasicBlock *next) const {
+        auto trace = body->getArg(body->arg_size() - 2);
+        auto save = block("capture");
+        auto write = block("capture.locals");
+        builder.CreateCondBr(builder.CreateIsNull(trace), next, save);
+        builder.SetInsertPoint(save);
+        auto pointer = builder.getPtrTy();
+        auto index = builder.getInt32Ty();
+        auto callback = body->getParent()->getOrInsertFunction("kvlang.failure.frame", pointer, pointer,
+                                                               index, index, index, index);
+        auto values = builder.CreateCall(callback, {trace, depth, row, builder.getInt32(function.failureLocals.size()),
+                                                   builder.getInt32(failed)});
+        builder.CreateCondBr(builder.CreateIsNull(values), next, write);
+        builder.SetInsertPoint(write);
+        spill(values, false);
+        builder.CreateBr(next);
+    }
+
+    void returnValue(const Operand &output, Value *result) const {
+        if (output.name == "_") return;
+        builder.CreateStore(result, slots.at(output.name));
+        if (written.contains(output.name))
+            builder.CreateStore(builder.getInt8(scalar(output.type)), written.at(output.name));
     }
 
     void enter() const {
@@ -497,7 +548,7 @@ struct Continuations {
         builder.SetInsertPoint(terminal);
         emit(leaf.result);
         auto &step = function.rows.at(row);
-        builder.CreateStore(values.at(function.outputs.front().name), slots.at(step.writes.front().name));
+        returnValue(step.writes.front(), values.at(function.outputs.front().name));
         builder.CreateBr(blocks.at(step.successors.front()));
         builder.SetInsertPoint(recurse);
     }
@@ -512,6 +563,7 @@ struct Continuations {
         size_t index = 1;
         for (auto &name : function.continuations.at(row))
             builder.CreateStore(load(slots.at(name)), address(record, index++));
+        spill(savedLocals(record), true);
         builder.CreateStore(next, field(RWKERNEL_DEPTH));
         auto &step = function.rows.at(row);
         bindInputs(step, arguments);
@@ -550,6 +602,7 @@ struct Continuations {
         auto previous = builder.CreateSub(depth, builder.getInt64(1));
         auto record = frame(previous);
         builder.CreateStore(previous, field(RWKERNEL_DEPTH));
+        restore(savedLocals(record));
         auto invalid = block("invalid.row");
         auto dispatch = builder.CreateSwitch(load(record), invalid, function.continuations.size());
         builder.SetInsertPoint(invalid);
@@ -562,7 +615,7 @@ struct Continuations {
             size_t index = 1;
             for (auto &name : live)
                 builder.CreateStore(load(address(record, index++)), slots.at(name));
-            if (step.writes.front().name != "_") builder.CreateStore(result, slots.at(step.writes.front().name));
+            returnValue(step.writes.front(), result);
             builder.CreateBr(blocks.at(step.successors.front()));
         }
     }
@@ -572,7 +625,8 @@ static string writeProof(const Function &function, const string &name) {
     return "kvlang.unwritten." + function.name + "/" + name;
 }
 
-static void lowerFunction(Module &module, const Function &function, bool region, uint32_t sourceIndex, Diagnostics &diagnostics) {
+static void lowerFunction(Module &module, const Function &function, bool region, bool captureFrames,
+                          uint32_t sourceIndex, Diagnostics &diagnostics) {
     auto body = module.getFunction("body." + function.name);
     auto &context = module.getContext();
     Builder builder(BasicBlock::Create(context, "entry", body));
@@ -620,11 +674,15 @@ static void lowerFunction(Module &module, const Function &function, bool region,
         for (auto &output : step.writes) allocate(output);
         blocks[row] = BasicBlock::Create(context, "row" + to_string(row), body);
     }
-    for (auto &name : function.conditionalLocals) {
+    for (const auto &[name, slot] : slots) {
+        if (!function.conditionalLocals.contains(name) && !function.failureLocals.contains(name)) continue;
         written[name] = builder.CreateAlloca(builder.getInt8Ty());
         builder.CreateStore(builder.getInt8(RWKERNEL_UNINITIALIZED), written[name]);
     }
-    Continuations calls{builder, body, function, slots, blocks, planLeaf(function, diagnostics)};
+    std::map<string, Value *> saved;
+    for (const auto &[name, coordinate] : function.failureLocals)
+        saved[name] = uint8_t(coordinate) == RWKERNEL_INTEGER_MAP ? builder.CreateAlloca(word) : slots.at(name);
+    Continuations calls{builder, body, function, slots, written, saved, blocks, planLeaf(function, diagnostics)};
     if (calls.leaf.branch && diagnostics.passed)
         diagnostics.report("remark", "-Rpass=fusion", instructionKey(function.name, calls.leaf.branch),
                            "inline terminal branch at " + to_string(function.continuations.size()) + " recursive call sites");
@@ -656,6 +714,14 @@ static void lowerFunction(Module &module, const Function &function, bool region,
     reject(builder, builder.CreateICmpUGT(body->getArg(0), builder.getInt32(RWKERNEL_MAXIMUM_DEPTH)),
            builder.getInt32(-EOVERFLOW));
     auto depth = builder.CreateAdd(body->getArg(0), builder.getInt32(1));
+    auto traceDepth = builder.CreateAlloca(builder.getInt32Ty());
+    builder.CreateStore(body->getArg(body->arg_size() - 3), traceDepth);
+    auto logicalDepth = [&]() -> Value * {
+        auto base = builder.CreateLoad(builder.getInt32Ty(), traceDepth);
+        if (!function.frameWords) return base;
+        auto active = calls.load(calls.field(RWKERNEL_DEPTH));
+        return builder.CreateAdd(base, builder.CreateTrunc(active, builder.getInt32Ty()));
+    };
     for (size_t i = 0; region && i < function.outputs.size(); ++i) {
         auto &output = function.outputs[i];
         bool array = loopInput(output.type) == RWKERNEL_READ_ARRAY;
@@ -701,8 +767,23 @@ static void lowerFunction(Module &module, const Function &function, bool region,
         }
         builder.CreateRet(builder.getInt32(resume));
     };
+    auto failure = BasicBlock::Create(context, "failure", body);
+    builder.SetInsertPoint(failure);
+    auto failureStatus = builder.CreatePHI(builder.getInt32Ty(), 1);
+    auto failureRow = builder.CreatePHI(builder.getInt32Ty(), 1);
+    auto propagate = [&](Value *condition, Value *status, uint32_t row, uint64_t origin) {
+        auto failed = BasicBlock::Create(context, "failed", body);
+        auto next = BasicBlock::Create(context, "success", body);
+        builder.CreateCondBr(condition, failed, next);
+        builder.SetInsertPoint(failed);
+        if (origin) builder.CreateStore(builder.getInt64(origin), body->getArg(body->arg_size() - 1));
+        failureStatus->addIncoming(status, failed);
+        failureRow->addIncoming(builder.getInt32(row), failed);
+        builder.CreateBr(failure);
+        builder.SetInsertPoint(next);
+    };
     auto failAtRow = [&](Value *failure, Value *status, uint32_t row) {
-        if (!function.writesElements) return reject(builder, failure, status, location(row));
+        if (!function.writesElements) return propagate(failure, status, row, location(row));
         auto resume = BasicBlock::Create(context, "resume", body);
         auto success = BasicBlock::Create(context, "success", body);
         builder.CreateCondBr(failure, resume, success);
@@ -742,7 +823,7 @@ static void lowerFunction(Module &module, const Function &function, bool region,
                     builder.SetInsertPoint(success);
                 } else {
                     auto required = unbound.contains(name) ? builder.CreateNot(missingBinding(name)) : builder.getTrue();
-                    reject(builder, builder.CreateAnd(missing, required), builder.getInt32(-ENODATA), location(-int32_t(i + 1)));
+                    propagate(builder.CreateAnd(missing, required), builder.getInt32(-ENODATA), row, location(-int32_t(i + 1)));
                 }
                 if (function.frameWords) builder.CreateStore(builder.getTrue(), pending.at(name));
             }
@@ -771,8 +852,16 @@ static void lowerFunction(Module &module, const Function &function, bool region,
         if (function.tail.contains(row)) {
             for (auto &output : step.writes) requireBinding(output.name);
             for (auto &[name, missing] : pending) builder.CreateStore(builder.getTrue(), missing);
-            for (auto &name : function.conditionalLocals)
-                builder.CreateStore(builder.getInt8(RWKERNEL_UNINITIALIZED), written.at(name));
+            if (function.traceTail) {
+                auto tail = calls.block("tail");
+                auto active = logicalDepth();
+                calls.capture(active, builder.getInt32(row), false, tail);
+                builder.SetInsertPoint(tail);
+                builder.CreateStore(builder.CreateAdd(active, builder.getInt32(1)), traceDepth);
+            }
+            for (auto &[name, marker] : written)
+                if (function.conditionalLocals.contains(name) || function.failureLocals.contains(name))
+                    builder.CreateStore(builder.getInt8(RWKERNEL_UNINITIALIZED), marker);
             calls.bindInputs(step, arguments);
             builder.CreateBr(blocks.at(function.entry));
             continue;
@@ -816,6 +905,10 @@ static void lowerFunction(Module &module, const Function &function, bool region,
             Value *failure = builder.CreateNot(present);
             if (output.type == "bool")
                 failure = builder.CreateAnd(failure, builder.CreateICmpNE(status, builder.getInt32(-ENOENT)));
+            if (step.target == "kvlang/_resolvekey" && saved.contains(output.name)) {
+                builder.CreateStore(key, saved.at(output.name));
+                builder.CreateStore(builder.getInt8(RWKERNEL_INTEGER_MAP), written.at(output.name));
+            }
             bool direct = step.target != "kvlang/_resolvekey" || function.writesElements;
             failAtRow(failure, status, direct ? row : step.successors.front());
             if (!write) {
@@ -857,9 +950,11 @@ static void lowerFunction(Module &module, const Function &function, bool region,
                 arguments.push_back(written.contains(output.name) ? written.at(output.name) : marker);
             }
             for (auto &value : step.reads) arguments.push_back(builder.getInt1(value.name == "_"));
+            arguments.push_back(builder.CreateAdd(logicalDepth(), builder.getInt32(1)));
+            arguments.push_back(body->getArg(body->arg_size() - 2));
             arguments.push_back(body->getArg(body->arg_size() - 1));
             auto status = builder.CreateCall(module.getFunction("body." + step.target), arguments);
-            reject(builder, builder.CreateICmpNE(status, builder.getInt32(0)), status);
+            propagate(builder.CreateICmpNE(status, builder.getInt32(0)), status, row, 0);
         } else {
             Value *result;
             if (checkBinding && region && slots.contains(step.reads.front().name)) {
@@ -902,6 +997,30 @@ static void lowerFunction(Module &module, const Function &function, bool region,
         }
         builder.CreateBr(next);
     }
+    builder.SetInsertPoint(failure);
+    if (!captureFrames || !failureRow->getNumIncomingValues()) {
+        builder.CreateRet(failureStatus);
+        return;
+    }
+    auto finishFailure = calls.block("failure.return");
+    auto resume = function.frameWords ? calls.block("failure.caller") : finishFailure;
+    calls.capture(logicalDepth(), failureRow, true, resume);
+    if (function.frameWords) {
+        builder.SetInsertPoint(resume);
+        auto unwind = calls.block("failure.unwind");
+        auto depth = calls.load(calls.field(RWKERNEL_DEPTH));
+        builder.CreateCondBr(builder.CreateICmpEQ(depth, builder.getInt64(0)), finishFailure, unwind);
+        builder.SetInsertPoint(unwind);
+        auto previous = builder.CreateSub(depth, builder.getInt64(1));
+        auto record = calls.frame(previous);
+        builder.CreateStore(previous, calls.field(RWKERNEL_DEPTH));
+        calls.restore(calls.savedLocals(record));
+        failureRow->addIncoming(builder.CreateTrunc(calls.load(record), builder.getInt32Ty()), unwind);
+        failureStatus->addIncoming(failureStatus, unwind);
+        builder.CreateBr(failure);
+    }
+    builder.SetInsertPoint(finishFailure);
+    builder.CreateRet(failureStatus);
 }
 
 static llvm::Function *buildModule(Module &module, const Kernel &kernel, Diagnostics &diagnostics) {
@@ -919,7 +1038,8 @@ static llvm::Function *buildModule(Module &module, const Kernel &kernel, Diagnos
         types.insert(types.end(), function.inputs.size(), word);
         types.insert(types.end(), 2 * function.outputs.size(), pointer);
         types.insert(types.end(), function.inputs.size(), builder.getInt1Ty());
-        types.push_back(pointer);
+        types.push_back(status);
+        types.insert(types.end(), 2, pointer);
         auto signature = llvm::FunctionType::get(status, types, false);
         auto body = llvm::Function::Create(signature, llvm::GlobalValue::InternalLinkage,
                                            "body." + function.name, module);
@@ -928,9 +1048,10 @@ static llvm::Function *buildModule(Module &module, const Kernel &kernel, Diagnos
     auto &root = kernel.functions.front();
     for (auto &function : kernel.functions) {
         auto source = std::ranges::find(kernel.sources, function.name, &std::pair<string, int64_t>::first);
-        lowerFunction(module, function, kernel.exit && &function == &root, source - kernel.sources.begin() + 1, diagnostics);
+        lowerFunction(module, function, kernel.exit && &function == &root, !kernel.exit,
+                      source - kernel.sources.begin() + 1, diagnostics);
     }
-    vector<llvm::Type *> parameters(5, pointer);
+    vector<llvm::Type *> parameters(6, pointer);
     auto signature = llvm::FunctionType::get(status, parameters, false);
     auto symbol = kernel.name.substr(kernel.name.rfind('/') + 1);
     auto entry = llvm::Function::Create(signature, llvm::GlobalValue::ExternalLinkage, symbol, module);
@@ -957,6 +1078,8 @@ static llvm::Function *buildModule(Module &module, const Kernel &kernel, Diagnos
     for (size_t i = 0; i < root.outputs.size(); ++i)
         arguments.push_back(builder.CreateConstGEP1_64(builder.getInt8Ty(), entry->getArg(2), root.inputs.size() + i));
     arguments.insert(arguments.end(), unbound.begin(), unbound.end());
+    arguments.push_back(builder.getInt32(0));
+    arguments.push_back(entry->getArg(5));
     arguments.push_back(entry->getArg(4));
     Value *result = builder.CreateCall(module.getFunction("body." + root.name), arguments);
     if (kernel.exit && !root.writesElements)
@@ -1051,7 +1174,8 @@ static string bindCalls(llvm::Function &entry) {
         auto call = llvm::dyn_cast<llvm::CallInst>(&instruction);
         if (!call) continue;
         if (auto target = call->getCalledFunction(); target &&
-            (target->getName() == integerMemberLookup || target->getName() == integerMemberStore)) {
+            (target->getName() == integerMemberLookup || target->getName() == integerMemberStore ||
+             target->getName() == "kvlang.failure.frame")) {
             Builder builder(call);
             auto address = builder.CreateConstGEP1_64(builder.getPtrTy(), call->getArgOperand(0),
                                                       target->getName() == integerMemberStore);

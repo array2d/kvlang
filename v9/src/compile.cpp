@@ -482,6 +482,26 @@ static void classifyRecursion(Function &function) {
     }
 }
 
+static const char *failureRisk(const Instruction &step) {
+    if (step.target == "string/_char" || step.target == "string/_ord" || step.target == "compactarray/_at")
+        return "element update cannot replay a nested indexed access";
+    if ((step.target == "_div" || step.target == "_mod") && step.reads.front().type == "int64" &&
+        (!step.reads[1].name.empty() || !step.reads[1].bits))
+        return "nested call requires a nonzero constant divisor";
+    if (step.target == "_int64" && step.reads.front().type != "int64")
+        return "element update cannot replay a nested checked conversion";
+    if (step.target == "kvlang/_resolvekey" || step.implementation == integerMemberLookup)
+        return "element update cannot replay a nested member access";
+    if (!step.implementation.empty() && step.writes.front().type == "bool")
+        return "element update cannot replay a nested C boolean check";
+    return nullptr;
+}
+
+static bool mayFail(const Function &function) {
+    return !function.optional.empty() || !function.conditionalLocals.empty() ||
+           std::ranges::any_of(function.rows, [](const auto &row) { return failureRisk(row.second); });
+}
+
 static void planContinuations(const Kernel &kernel, Function &function) {
     std::map<uint32_t, std::set<string>> live;
     bool changed;
@@ -519,8 +539,10 @@ static void planContinuations(const Kernel &kernel, Function &function) {
         auto saved = live.at(step.successors.front());
         saved.erase(step.writes.front().name);
         saved.erase(function.outputs.front().name);
-        if (saved.size() >= UINT16_MAX) throw Unsupported("too many live values at recursive call");
-        function.frameWords = std::max(function.frameWords, uint16_t(1 + saved.size()));
+        std::erase_if(saved, [&](const auto &name) { return function.failureLocals.contains(name); });
+        size_t words = 1 + saved.size() + 2 * function.failureLocals.size();
+        if (words > UINT16_MAX) throw Unsupported("too many live values at recursive call");
+        function.frameWords = std::max(function.frameWords, uint16_t(words));
         function.continuations[row] = {saved.begin(), saved.end()};
     }
 }
@@ -650,6 +672,19 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
     require(!function.outputs.empty(), function.name + " has no output slots for a whole-function kernel");
     validateFlow(kernel, function);
     classifyRecursion(function);
+    bool traceRecursion = !kernel.exit && (!function.tail.empty() || !function.retained.empty()) &&
+                          (!kernel.functions.front().inplace.empty() || std::ranges::any_of(kernel.functions, mayFail));
+    function.traceTail = !function.tail.empty() && traceRecursion;
+    if (!kernel.exit && (function.retained.empty() || traceRecursion)) {
+        for (const auto &[row, step] : function.rows) {
+            for (size_t column = 0; column < step.writes.size(); ++column) {
+                const auto &output = step.writes[column];
+                if (output.name == "_" || output.name.starts_with("*")) continue;
+                uint8_t kind = step.target == "kvlang/_resolvekey" ? RWKERNEL_INTEGER_MAP : scalar(output.type);
+                function.failureLocals.try_emplace(output.name, uint64_t(row) << 32 | (column + 1) << 8 | kind);
+            }
+        }
+    }
     if (!function.retained.empty() && !kernel.exit && &function == &kernel.functions.front() &&
         function.outputs.size() == 1 && function.tail.empty() && function.conditionalLocals.empty() &&
         writesOnlyAtReturn(function)) {
@@ -671,17 +706,8 @@ void lowerRegion(const Library &library, Kernel &region) {
                     function.tail.empty(),
                 "element update cannot replay a call with conditional bindings or recursion");
         if (function.writesElements) continue;
-        for (auto &[row, step] : function.rows) {
-            require(step.target != "string/_char" && step.target != "string/_ord" && step.target != "compactarray/_at",
-                    "element update cannot replay a nested indexed access");
-            if ((step.target == "_div" || step.target == "_mod") && step.reads[0].type == "int64")
-                require(step.reads[1].name.empty() && step.reads[1].bits, "nested call requires a nonzero constant divisor");
-            require(step.target != "_int64" || step.reads.front().type == "int64",
-                    "element update cannot replay a nested checked conversion");
-            require(step.target != "kvlang/_resolvekey", "element update cannot replay a nested member access");
-            require(step.implementation.empty() || step.writes.front().type != "bool",
-                    "element update cannot replay a nested C boolean check");
-        }
+        for (auto &[row, step] : function.rows)
+            if (const auto *reason = failureRisk(step)) throw Unsupported(reason);
     }
 }
 

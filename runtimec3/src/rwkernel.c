@@ -18,7 +18,7 @@ typedef union { uint64_t bits; double number; } Scalar;
 typedef int (*Entry)(const uint64_t *, uint64_t *);
 
 typedef void (*MathFunction)(void);
-typedef int (*ComputeEntry)(const uint64_t *, uint64_t *, uint8_t *, const MathFunction *, uint64_t *);
+typedef int (*ComputeEntry)(const uint64_t *, uint64_t *, uint8_t *, const MathFunction *, uint64_t *, struct KVLangTrace *);
 
 enum { ARCHITECTURE = 3, SIGNATURE = 4, SOURCE_CTIMES = 5, REGION_BINDINGS = 7, MATH_FUNCTIONS = 8, PUBLICATION = 9, FRAME_WORDS = 10 };
 
@@ -485,7 +485,8 @@ static int run_recursive(KVLangRuntime *runtime, const RWKernel *kernel, const K
     if (!status) status = recursion_stack(runtime->kvspace, kernel, anchor, limit, row, suspend, &stack);
     for (size_t i = 0; i < rows && !status; ++i) {
         stack[RWKERNEL_FAILURE] = 0;
-        status = kernel->compute(inputs + i * kernel->read_count, outputs + i, tags, kernel->math, stack);
+        status = kernel->compute(inputs + i * kernel->read_count, outputs + i, tags, kernel->math, stack,
+                                 bindings ? bindings->trace : NULL);
         *failure = stack[RWKERNEL_FAILURE];
         if (status == RWKERNEL_SUSPENDED) stack[RWKERNEL_PUBLICATION] = kernel->publication;
     }
@@ -600,7 +601,8 @@ static int launch(KVLangRuntime *runtime, const char *name,
     for (size_t row = 0; !kernel->frame_words && row < rows && !status; ++row) {
         const uint64_t *arguments = input + row * read_count;
         uint64_t *output = results + row * write_count;
-        status = kernel->compute ? kernel->compute(arguments, output, tags, kernel->math, &failure)
+        status = kernel->compute ? kernel->compute(arguments, output, tags, kernel->math, &failure,
+                                                   bindings ? bindings->trace : NULL)
                                  : entry(arguments, output);
     }
     if (failure && status != -ENOEXEC && bindings && bindings->failure) {

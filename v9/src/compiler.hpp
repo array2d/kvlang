@@ -65,11 +65,12 @@ struct Function {
     std::map<uint32_t, Instruction> rows;
     std::set<string> optional, inplace, conditionalLocals, recovery;
     std::map<string, uint32_t> unprovenWrites;
-    bool writesElements = false;
+    bool writesElements = false, traceTail = false;
     size_t outputCount() const { return outputs.size() - recovery.size(); }
     std::set<uint32_t> tail;
     vector<Finding> retained;
     std::map<uint32_t, vector<string>> continuations;
+    std::map<string, uint64_t> failureLocals;
     uint16_t frameWords = 0;
 };
 

@@ -123,7 +123,9 @@ KVSPACE="$store" bin/kvspace tree /rwkernel/llvm/
 
 首次装载时，runtimec3 核对架构和来源，将机器码放入可执行页。后续调用复用入口，并检查发布身份和依赖有效性。普通调用在入口缺失或失效时解释原定义。显式的读写码调用缺少实现时返回错误。类型、权限和名称冲突不会触发解释重试。
 
-v9 的原生入口接收读槽、写槽、类型标签、数学函数表和执行状态五项。状态可携带递归现场或失败的来源序号和行列位置。C 调用方使用 [kvlang_runtime.h](../../runtimec3/include/kvlang_runtime.h) 提供的接口。
+v9 的整函数入口接收读槽、写槽、类型标签、数学函数表、执行状态和错误栈收集器。执行状态携带递归现场或失败位置。直接调用读写码和局部融合不收集普通函数栈。
+
+编译后的普通函数发生错误时，v9 提供每层的停留行、已写局部键和实际访问的成员索引。runtimec3 按原调用槽重建绑定和 `‥pc`，保留已写出的值，不重放指令。可能失败的递归还需保留出错时可见的局部键。错误栈最多显示剩余物理栈容量内的调用，`‥error` 记录实际失败位置。C 调用方使用 [kvlang_runtime.h](../../runtimec3/include/kvlang_runtime.h) 提供的接口。
 
 - `launchrwkerneltyped` 携带实际类型。联合签名如 `_div` 需要类型标签。无标签的 `launchrwkernel` 和 `launchrwkernelbatch` 只适合无需动态类型信息的固定标量入口。
 - 含视图的入口由运行时经原键绑定，不把裸进程地址当作调用方的 KVSpace 键。机器入口的标志和标签定义在 [rwkernel_argument.h](../../rwkernel/rwkernel_argument.h)。

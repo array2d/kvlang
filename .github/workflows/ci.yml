@@ -2655,6 +2655,66 @@ jobs:
               compile_code("maybe")
               failed = subprocess.run(["bin/kvlang","run",store,"/lib/miss"], capture_output=True, text=True)
               assert failed.returncode and "/lib/maybe/.param/[0,1]" in failed.stderr and "[missing-write]" in failed.stderr, failed
+              def error_stack(name, definition, compiled):
+                  global store
+                  store = "shm://" + directory + "/" + name + str(compiled)
+                  command("bin/kvlanglayout","rwkernel",store,"clang",*Path("rwkernel").rglob("_*.c"))
+                  layout(definition+"""
+                  def inspect() -> () {
+                      kvlang/_printstack("1") -> state:[]char/utf32
+                      _println(state)
+                  }""")
+                  if compiled:
+                      assert compile_code(name) == "/rwkernel/llvm/_" + name
+                  failure = subprocess.run(["bin/kvlang","run",store,"/lib/test"], capture_output=True, text=True, timeout=15)
+                  assert failure.returncode == 1 and "vid=1" in failure.stderr, failure
+                  return failure.stderr, execute("inspect")
+              for name, definition, markers in [
+                  ("advance", """def ratio(*int64 #n, *int64 #d) -> (*int64 #result) {
+                      *n + 100 -> numerator:int64
+                      _div(numerator,*d) -> *result
+                  }
+                  def advance(*int64 #n) -> (inplace *int64 #state) {
+                      *state + 1 -> *state
+                      ratio(*n,1) -> previous:int64
+                      ratio(previous,0) -> *state
+                  }
+                  def test() -> () {
+                      19 -> original:int64
+                      advance(7) -> original
+                  }""", ["frames=3","original = int64:20","numerator = int64:207","cur = rwkernel:_div"]),
+                  ("repeat", """def repeat(*int64 #n) -> (*int64 #result) {
+                      if (*n == 0) { 3 -> *result } else {
+                          *n - 1 -> next:int64
+                          repeat(next) -> previous:int64
+                          *n - 2 -> denominator:int64
+                          _div(previous,denominator) -> *result
+                      }
+                  }
+                  def test() -> () { repeat(5) -> answer:int64 }""", ["frames=5","previous = int64:-3","denominator = int64:0"]),
+                  ("countdown", """def countdown(*int64 #n) -> (*int64 #result) {
+                      if (*n == 0) { _div(4,*n) -> *result } else {
+                          *n - 1 -> next:int64
+                          countdown(next) -> *result
+                      }
+                  }
+                  def test() -> () { countdown(3) -> answer:int64 }""", ["frames=5","next = int64:2","[0,-1] = int64:0"]),
+                  ("lookup", """def lookup(*'int64'int64 #table) -> (*int64 #result) {
+                      5 -> index:int64
+                      (*table)/{index} -> value:int64
+                      888 -> index
+                      (*table)/{index} -> *result
+                  }
+                  def test() -> () {
+                      data/:'int64'int64 = {}
+                      13 -> data/5
+                      lookup(data/) -> answer:int64
+                  }""", ["data/@int64:5:*int64","data/@int64:888:*int64","value = int64:13","cur = rwkernel:_copy"])
+              ]:
+                  expected = error_stack(name,definition,False)
+                  assert all(marker in expected[1] for marker in markers), expected
+                  observed = error_stack(name,definition,True)
+                  assert observed == expected, (expected,observed)
           PROOF
           python3 -B - <<'BENCHMARK'
           import csv, sys, tempfile
