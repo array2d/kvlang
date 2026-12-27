@@ -2655,7 +2655,7 @@ jobs:
               compile_code("maybe")
               failed = subprocess.run(["bin/kvlang","run",store,"/lib/miss"], capture_output=True, text=True)
               assert failed.returncode and "/lib/maybe/.param/[0,1]" in failed.stderr and "[missing-write]" in failed.stderr, failed
-              def error_stack(name, definition, compiled):
+              def error_stack(name, definition, compiled, whole=True):
                   global store
                   store = "shm://" + directory + "/" + name + str(compiled)
                   command("bin/kvlanglayout","rwkernel",store,"clang",*Path("rwkernel").rglob("_*.c"))
@@ -2665,7 +2665,9 @@ jobs:
                       _println(state)
                   }""")
                   if compiled:
-                      assert compile_code(name) == "/rwkernel/llvm/_" + name
+                      published = compile_code(name)
+                      entry = "/rwkernel/llvm/_" + name
+                      assert published == entry if whole else entry + ".region." in published, published
                   failure = subprocess.run(["bin/kvlang","run",store,"/lib/test"], capture_output=True, text=True, timeout=15)
                   assert failure.returncode == 1 and "vid=1" in failure.stderr, failure
                   return failure.stderr, execute("inspect")
@@ -2724,6 +2726,27 @@ jobs:
                   assert all(marker in expected[1] for marker in markers), expected
                   observed = error_stack(name,definition,True)
                   assert observed == expected, (expected,observed)
+              delivery = """def divide(*int64 #d) -> (*int64 #quotient) {
+                  15 ÷ *d -> *quotient
+              }
+              def relay(*int64 #d) -> (*int64 #quotient) { divide(*d) -> *quotient }
+              def descend(*int64 #n, *int64 #d) -> (*int64 #answer) {
+                  if (*n == 0) { relay(*d) -> *answer
+                      return }
+                  descend(*n - 1,*d) -> earlier:int64
+                  earlier + *n -> *answer
+              }
+              def test() -> () { descend(3,0) -> result:int64 }
+              def valid() -> () { descend(3,3) -> result:int64
+                  _println(result) }"""
+              expected = error_stack("descend",delivery,False)
+              assert "frames=7" in expected[1] and "cur = rwkernel:_div" in expected[1], expected
+              assert error_stack("descend",delivery,True) == expected
+              assert execute("valid") == "11"
+              early = delivery.replace("descend","early").replace("15 ÷", "81 -> *quotient\n15 ÷")
+              expected = error_stack("early",early,False)
+              assert "earlier = int64:81" in expected[1], expected
+              assert error_stack("early",early,True,whole=False) == expected
               store = "shm://" + directory + "/assignment"
               command("bin/kvlanglayout","rwkernel",store,"clang",*Path("rwkernel").rglob("_*.c"))
               predicates = {"true":15, "false":0, "*a":12, "*b":10, "!*a":3, "!*b":5,

@@ -421,17 +421,21 @@ static void validateFlow(const Kernel &kernel, Function &function) {
     }
 }
 
-static bool writesOnlyAtReturn(const Function &function) {
+static bool writesOnlyAtReturn(const Kernel &kernel, const Function &function) {
     if (!function.inplace.empty()) return false;
     for (auto &[row, step] : function.rows) {
         if (std::ranges::none_of(step.writes, [](auto &output) { return output.name.starts_with("*[0,"); })) continue;
-        if (step.function) return false;
+        if (step.function) {
+            auto callee = std::ranges::find(kernel.functions, step.target, &Function::name);
+            if (step.writes.size() != 1 || !callee->writesAtReturn) return false;
+        }
         std::set<uint32_t> seen;
         auto next = step.successors.front();
         while (function.rows.at(next).target != "_return") {
             auto &transfer = function.rows.at(next);
             if (!seen.insert(next).second) return false;
             if (transfer.target != "_goto" && (transfer.target != "_copy" ||
+                function.conditionalLocals.contains(transfer.reads.front().name) ||
                 function.optional.contains(transfer.reads.front().name) ||
                 function.optional.contains(transfer.writes.front().name))) return false;
             next = transfer.successors.front();
@@ -466,7 +470,7 @@ static void classifyRecursion(Function &function) {
                 direct &= step.writes[i].name == function.outputs[i].name;
             }
             if (forwarded) {
-                if (direct || (!optionalOutput && writesOnlyAtReturn(function)))
+                if (direct || (!optionalOutput && function.writesAtReturn))
                     function.tail.insert(row);
                 else if (optionalOutput)
                     function.retained.push_back({instructionKey(function.name, row),
@@ -674,6 +678,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
     }
     require(!function.outputs.empty(), function.name + " has no output slots for a whole-function kernel");
     validateFlow(kernel, function);
+    function.writesAtReturn = writesOnlyAtReturn(kernel, function);
     classifyRecursion(function);
     bool traceRecursion = !kernel.exit && (!function.tail.empty() || !function.retained.empty()) &&
                           (!kernel.functions.front().inplace.empty() || std::ranges::any_of(kernel.functions, mayFail));
@@ -690,7 +695,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
     }
     if (!function.retained.empty() && !kernel.exit && &function == &kernel.functions.front() &&
         function.outputs.size() == 1 && function.tail.empty() && function.conditionalLocals.empty() &&
-        writesOnlyAtReturn(function)) {
+        function.writesAtReturn) {
         planContinuations(kernel, function);
     } else if (!function.retained.empty()) {
         Unsupported error("non-tail recursion requires a KVSpace frame for each call", "/lib/" + function.name);

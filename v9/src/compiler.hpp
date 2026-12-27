@@ -66,7 +66,7 @@ struct Function {
     std::set<string> optional, inplace, conditionalLocals, recovery;
     std::set<Coordinate> unprovenReads;
     std::map<string, uint32_t> unprovenWrites;
-    bool writesElements = false, traceTail = false;
+    bool writesElements = false, traceTail = false, writesAtReturn = false;
     size_t outputCount() const { return outputs.size() - recovery.size(); }
     std::set<uint32_t> tail;
     vector<Finding> retained;
