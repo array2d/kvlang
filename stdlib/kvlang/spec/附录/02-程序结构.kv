@@ -11,6 +11,9 @@ lib_path     = ident { "/" ident }
 lib_item     = lib_block | definition | instruction
 
 definition   = "def" name "(" [ reads ] ")" "->" "(" [ writes ] ")" body
+             | "def" name "/" "{" { field } "}"
+group_name   = ident "/"
+field        = ( ident | group_name ) ":" type_expr [ "=" expr ]
 name         = [ lib_path "/" ] ident
 reads        = read { "," read }
 writes       = write { "," write }
@@ -25,7 +28,7 @@ statement   = instruction | if_stmt | while_stmt | for_stmt | block_stmt
             | break_stmt | continue_stmt | return_stmt
               (* 控制流语句仅可出现在 rwfunc 体内；顶层/lib 直属处报错 *)
 ```
-按名称末段选择参数与定义块。普通函数使用 `function_parameter` 和 KVLang 语句块，每位只声明一种目标类型。以 `_` 开头的读写码使用 `kernel_parameter`，可用 `|` 列举目标类型。末段不得仅为 `_`。
+`def Point/` 定义结构体，名称末段不得以 `_` 开头。普通函数使用 `function_parameter` 和 KVLang 语句块，每位只声明一种目标类型。以 `_` 开头的读写码使用 `kernel_parameter`，可用 `|` 列举目标类型。末段不得仅为 `_`。
 
 当前实现支持内联 C。独立实现文件首行的机器声明只写 `def` 签名，文件正文提供实现。只有末位读参可变长。写参同时使用两个修饰符时，二者都写在类型前。调用须保留每个固定参数位，只有 `optional` 位允许传 `_`。
 "## -> /lib/kvlang/spec/附录/程序结构

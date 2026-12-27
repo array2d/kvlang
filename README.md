@@ -177,19 +177,19 @@ The first call initializes the local slot `total:int64` to 10. The second update
 ### Ten Rules (read this first)
 
 1. Multiplication is `×`, division is `÷`. `*` is not multiply (it is the pointer / dereference operator). `/` is not divide (it is the path separator and comment marker).
-2. There is no `int` / `float` / `char` shorthand and no `object`. Numbers are exact-width (`int64`, `float64`, …); a string is `[]char/<encoding>`; heterogeneous records are `{k=v}` literals or `struct`.
+2. There is no `int` / `float` / `char` shorthand and no `object`. Numbers have explicit widths (`int64`, `float64`, …). Strings use `[]char/<encoding>`. Use `def Name/ { … }` to define a record and `r/:Name = {k=v}` to create one.
 3. Assignment goes both ways: `expr -> slot` (write slot on the right) and `slot = expr` (write slot on the left). `=` is not an expression — equality is `==`. There is no `<-`.
 4. One instruction per line, clearest; `;` is equivalent to a newline (`a = 1; b = 2` is legal).
 5. Use `//` for line comments and `/* */` for nested block comments. In signatures, `#name` labels a parameter after its type.
 6. Strings are only `"…"` (escaped) or `r"…"` / `r#"…"#` (raw). No `"""` triple quotes, no backticks.
 7. Read parameters are read-only. Ordinary write parameters are write-only. To update an existing value, initialize it at the call site and declare it once on the write side as `inplace *int64 #total`.
-8. Arrays carry a `[]` prefix: `a:[]int64 = [1, 2, 3]`. Empty containers must be typed: `d:'[]char/utf32'int64 = {}`.
+8. Array types carry a `[]` prefix, as in `a:[]int64 = [1, 2, 3]`. Declare an empty map with a trailing `/` on its name and an explicit type, as in `d/:'[]char/utf32'int64 = {}`.
 9. `+` only joins like with like: char+char concatenates, number+number adds; `"label" + n` is a TypeError. For labeled output use multiple arguments: `println("answer =", n)` (space-separated).
 10. Functions pass results through write parameters. For `rwfunc f(int64 #x) -> (*int64 #result) { x + 1 -> *result }`, the call `f(3) -> y:int64` writes 4 into `y`.
 
 ### Program Structure
 
-A file is a sequence of `lib` blocks, `rwfunc` declarations, and instructions. There is **no `import`** — the `/lib` tree itself is the global namespace, and a cross-lib call is written with the full path or the qualified name `pkg/func`. Every parameter must carry a type annotation.
+A file can contain `lib` blocks, function definitions, record definitions such as `def Name/ { … }`, and instructions. There is **no `import`** — the `/lib` tree itself is the global namespace, and a cross-lib call is written with the full path or the qualified name `pkg/func`. Every parameter must carry a type annotation.
 
 ```kv
 rwfunc test() -> () {
@@ -237,7 +237,7 @@ The ten numeric operators are both constructors and converters. Arithmetic keeps
 
 ### langtype: two forms
 
-A **langtype** is a value's real type: one concrete kind plus determinate `[dims]`, with no unions and no axis quantifiers. A **def langtype** is the matching type at a definition site (a `def rwkernel` signature row, or an `rwfunc` param definition) and may contain unions `A|B`, the axis quantifiers `.` `?` `*` `+`, `any`, and mapexpr — one def langtype can match many langtypes. Both roles share one grammar (the appendix grammar is authoritative), and both are called a **kindexpr** when the emphasis is on "one concrete type-expression string".
+A value has one concrete **langtype**. Each parameter is described by a **def langtype** entry under `.param/`. A function declares one target type per parameter. A read-write kernel can list accepted types with `|` and must handle each of them.
 
 ### Arrays (compact `[…]`)
 
@@ -259,39 +259,40 @@ Traverse a compact array with `while` + `ndarray/numel` + `xv/at`. A string arra
 
 ### Maps, Member Access, and struct
 
-Container members are accessed with `/` (U+002F) — **never** `[]`, which indexes only compact arrays. The access key is, verbatim, the key formatter's output; kvspace and the runtime must not rewrite, normalize, or auto-wrap it. A bare-scalar key and a 1-tuple key are different formatters and never interconvert: `b:'int64'int64 = {}` is reached as `b/200`, not `b/[200]`. An array shape (`[N]T`) may not be a key at all.
+Maps and records are xvaluegroups. End a group definition or declaration with `/`. Access a member with one separator, as in `names/a`. Use `names/{key}` for a dynamic key.
 
 ```kv
-d:'[]char/utf32'int64 = {}     // empty map must be typed
-d/a = 10                      // static member write
-d/a -> x
-k = "a"
-d/{k} -> v                     // dynamic member read: k's value becomes the key
-k = "c"
-30 -> d/{k}                   // dynamic member write
-
-m = map()                     // map constructed empty
-
-r = {name="kv", ver=1}        // struct literal (heterogeneous record; there is no object)
-r/name -> n                   // member read
-5 -> r/ver                    // struct members are writable
-```
-
-A map's declaration form is `memheadname : memitemkey_formatter · memitemvalue = {}` — the key side is a **formatter** (a key lives only in the path system, never in an XValue body), choosing among a bare scalar, a string key `[]char/<encoding>`, or a scalar tuple `[scalar,…]`. The value side recurses, so maps nest.
-
-Named struct (for field defaults or a reusable type):
-
-```kv
-struct Point { x:int64=0 y:int64=0 }
-rwfunc test() -> () {
-    p:Point = {x=3 y=4}
-    println(p/x, p/y)         // 3 4
+def test() -> () {
+    names/:'[]char/utf32'int64 = {}
+    names/a = 10
+    key:[]char/utf32 = "a"
+    names/{key} -> value:int64
+    numbers/:'int64'int64 = {}
+    value -> numbers/200
+    _println(numbers/200)
 }
 ```
 
-`struct Name { field:type=default }` registers a prototype at `/lib/Name`; instantiating `Name{f=v}` clones the prototype, overrides the given fields, and type-checks them. A struct is not a parallel type registry — the prototype is itself KV data.
+This prints `10`. Each path segment has a type. The final segment of `numbers/200` is an integer. The final segment of `names/200` is a string. Tuples and complex objects cannot serve as keys.
 
-Data shared across functions lives at **absolute paths** (frame-locals die when the frame returns): `/n1/val = 1`.
+A record definition starts with `def Point/`. Its final name segment cannot start with `_`. Here a function initializes both fields.
+
+```kv
+def Point/ {
+    x:int64=0
+    y:int64=0
+}
+def set_point(*int64 #x, *int64 #y) -> (*Point #point) {
+    *x -> (*point)/x
+    *y -> (*point)/y
+}
+def test() -> () {
+    set_point(3, 4) -> p/:Point
+    _println(p/x, p/y)
+}
+```
+
+This prints `3 4`. The prototype lives at `/lib/Point`. The type name is `Point`. The caller declares `p/:Point`, and the function accesses its field through `(*point)/x`.
 
 ### Pointers
 
@@ -351,24 +352,24 @@ String↔bytes goes through `xv/reinterpret`. A small kvlang-level stdlib wraps 
 ### Worked Example
 
 ```kv
-rwfunc test() -> () {
-    s = "hello"
-    string/len(s) -> n
+def test() -> () {
+    s:[]char/utf32 = "hello"
+    string/len(s) -> n:int64
     println(n)                  // 5
 
     a:[]int64 = [1,2,3,4]
-    0 -> acc
-    0 -> i
+    0 -> acc:int64
+    0 -> i:int64
     while (i < ndarray/numel(a)) {
-        xv/at(a, i) -> e
+        xv/at(a, i) -> e:int64
         acc + e -> acc
         i + 1 -> i
     }
     println(acc)                // 10
 
-    d:'[]char/utf32'int64 = {}
+    d/:'[]char/utf32'int64 = {}
     d/a = 10
-    d/a -> x
+    d/a -> x:int64
     println(x)                  // 10
 }
 ```
@@ -390,7 +391,7 @@ For an LLM-oriented one-page summary of the language, see [`stdlib/kvlang/kvlang
 | [`07-lib/`](tutorial/runtimec/07-lib/) | lib blocks, nested, cross-lib, anonymous | 13 |
 | [`08-leetcode/`](tutorial/runtimec/08-leetcode/) | LeetCode solutions | 88 |
 | [`09-debugger/`](tutorial/runtimec/09-debugger/) | debugger builtin | 3 |
-| [`10-types/`](tutorial/runtimec/10-types/) | typed maps, nested types, tuple keys | 8 |
+| [`10-types/`](tutorial/runtimec/10-types/) | typed maps, nested types, pointer arguments | 8 |
 | [`11-string/`](tutorial/runtimec/11-string/) | string operations | 9 |
 | [`12-struct/`](tutorial/runtimec/12-struct/) | struct declaration, fields, pointers, lists | 10 |
 | [`13-stdlib/`](tutorial/runtimec/13-stdlib/) | stdlib libs: time, duration, kv, xv, math, string | 15 |

@@ -87,13 +87,13 @@ kvlang 指针的 body 是**目标 key 路径**，但目标本身的形态有两�
 - `p == ""` 是**非法**比较（字符串不是引用），运行期报错。
 
 ```kv
-struct Node {
+def Node/ {
 	val:int64=0
 	next:*Node=None      // 空引用：原型不落该键
 }
-/n1 = Node{val=1}
-/n2 = Node{val=2 next=&/n1}   // next = 指向 /n1 的 kvlang 指针
-/n2 -> p                // p 为 kvlang 指针变量
+/n1/:Node = {val=1}
+/n2/:Node = {val=2 next=&/n1/}   // next = 指向 /n1/ 的 kvlang 指针
+/n2/ -> p                // p 为 kvlang 指针变量
 *p -> q                 // q = 解引用 p = n2 的实例值
 (*p)/val -> v           // 成员访问必须显式解引用：读 /n1/val
 if (p != None) { … }    // 空引用判定

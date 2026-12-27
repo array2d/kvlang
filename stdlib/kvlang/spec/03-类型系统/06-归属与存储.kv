@@ -2,26 +2,15 @@
 lib kvlang/spec/类型系统/归属与存储 {
 	r####"# 归属与存储
 
-| 归属 | 存放位置 | 种类 |
-|------|---------|------|
-| 用户函数签名 | `/lib/<pkg>/<name>` | `rwfunc` |
-| def rwkernel 路由头 | `/lib/<op>` | `def rwkernel` |
-| native/扩展签名 | `/lib/<op>` | `def rwkernel` |
+同一库中，定义按完整路径唯一归属。下表按登记路径升序排列。
 
-**铁律**：`rwfunc` 每个参数落入 kvspace 的 **def langtype**（参数定义键 body 的类型串，即定义处的匹配类
-型）与源码里的类型标注**逐字节相同**（同一文法；变参尾缀 `...` 除外——它是签名层 arity、解析时剥离，见
-[[函数]]）；`def rwkernel` 源码不声明，其参数 def langtype 由 layout 写 native、
-runtime 写扩展，按同一文法写入。签名**不写
-进**计数头节点的 langtype、也不塞进其 body，分两处存：
+| 登记路径 | 源码定义 | KVSpace 类型 |
+|---|---|---|
+| `/lib/a/Point` | `def Point/` | `def struct` |
+| `/lib/a/_foo` | `def _foo(…) -> (…)` | `def rwkernel` |
+| `/lib/a/foo/.text/[0,0]` | `def foo(…) -> (…)` | `rwfunc` |
 
-1. **计数头**：`rwfunc` 落 `/lib/pkg/funca/.text/[0,0]`（langtype `rwfunc`）、`def rwkernel` 落
-   `/lib/<op>` 节点自身（langtype `def rwkernel`），body 只记 `[nr:u16 LE][nw:u16
-   LE][dynamic:u8]`——读参个数 `nr`、写参个数
-   `nw`、是否变参 `dynamic`（末位读参 `...`）；**不含任何参数 langtype 串**。
-2. **参数类型承载**（按符号分两路，见 [[签名行与def族]]）：
-   - `def rwkernel` → **位置化签名行 `[0,x]`**（`x<0` 读参、`x>0` 写参），每槽 `def langtype`，
-     body 记录该参数允许的类型。
-   - `rwfunc` → **参数定义键 `funcDir/.param/[0,±j]`**，每键 `def langtype`，body 为单一类型串，写参可带 ` inplace`。
+结构体字段的类型和默认值保存在原型下的成员键。普通函数和读写码的计数头记录读参个数、写参个数和变参标记。每个形参都由所属定义的 `.param/[0,±i]` 唯一描述，负索引为读，正索引为写。每位保留类型、别名及 `optional`、`inplace` 标记，见 [[rwfunc布局与def_rwkernel]]。
 
 ## 从名字找到键
 
@@ -29,8 +18,9 @@ runtime 写扩展，按同一文法写入。签名**不写
 
 ## 强制类型标注
 
-`rwfunc` 和 `rwkernel` 的读写参数都必须声明类型。layout 解析读写码源码首行的 `def rwkernel` 声明，将签名按位置写入 KVSpace。`rwkernel` 可以省略别名，允许用 `|` 声明多个可接受的类型，见 [[langtype签名类型表达式]]。
+普通函数和读写码的参数必须声明类型。普通函数的每位形参只有一种类型。读写码可省略别名，可用 `|` 枚举允许的类型。独立实现文件首行使用 `def _foo(…) -> (…)` 形式的机器声明。
 
-局部变量的首次写槽同样必须声明类型；缺注解时 layout 拒绝装载（见 [[函数]]「局部变量必须声明类型」）。
+局部变量首次声明必须标注类型。map 和结构体等组名以 `/` 结尾，如 `m/:'int64'int64` 和 `p/:Point`。指针变量仍写作 `next:*Point`。
+
 "#### -> /lib/kvlang/spec/类型系统/归属与存储
 }
