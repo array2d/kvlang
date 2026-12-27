@@ -8,7 +8,7 @@ def count(*'[int64]'[]char/utf32 #a) -> (*int64 #n) {
 	kvspace/_listlen(*a/) -> *n
 }
 def first(*'[int64]'[]char/utf32 #a) -> (*[]char/utf32 #v) {
-	(*a)/{"[0]"} -> *v
+	(*a)/0 -> *v
 }
 def test() -> () {
 	args/:'[int64]'[]char/utf32 = {"a", "b", "c"}

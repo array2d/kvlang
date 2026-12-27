@@ -2,8 +2,8 @@
 //   n= 3
 
 // 列出 prefix 下的子键并计数
-def count_children(*[]char/utf32 #prefix) -> (*int64 #n) {
-	kvspace/_listlen(*prefix) -> *n
+def count_children(*'[]char/utf8'int64 #children) -> (*int64 #n) {
+	kvspace/_listlen(*children/) -> *n
 }
 
 // `kvspace/mkindex` 只有一个读参：capacity 是存储分配属性，不是语言签名的一部分。
@@ -19,11 +19,9 @@ def count_children(*[]char/utf32 #prefix) -> (*int64 #n) {
 // 不带 capacity）、05-runtime语义/05-runtimec内建.kv、
 // runtimec/specification/kvspace-family.md（「多传一个读参 ⇒ prepare_call 的
 // arity 校验直接拒绝，不是静默忽略」）。
-def test() -> () {
-	kvspace/_mkindex("/tmp/kvtc/")
-	1 -> /tmp/kvtc/a
-	2 -> /tmp/kvtc/bb
-	3 -> /tmp/kvtc/ccc
-	count_children("/tmp/kvtc/") -> n:int64
-	_println("n=", n)
-}
+/tmp/kvtc/:'[]char/utf8'int64 = {}
+1 -> /tmp/kvtc/a
+2 -> /tmp/kvtc/bb
+3 -> /tmp/kvtc/ccc
+count_children(/tmp/kvtc/) -> n:int64
+_println("n=", n)

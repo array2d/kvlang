@@ -10,6 +10,6 @@ def test() -> () {
 	_println(a)
 
 	y:[]char/utf32 = "中文"
-	b:char/utf32 = string/_slice(y, 0, 2)
+	b:[]char/utf32 = string/_slice(y, 0, 2)
 	_println(b)
 }
