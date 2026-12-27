@@ -1,8 +1,10 @@
 // 期望输出
 //   true
-def test() -> () {
-	/tmp/kvhas_test/:'[]char/utf8'int64 = {}
-	/tmp/kvhas_test/data = 42
-	/tmp/kvhas_test/{"data"} != None -> ok:bool
-	_println(ok)
+def has_data(*'[]char/utf8'int64 #items) -> (*bool #found) {
+    (*items)/{"data"} != None -> *found
 }
+
+/tmp/kvhas_test/:'[]char/utf8'int64 = {}
+/tmp/kvhas_test/data:int64 = 42
+has_data(/tmp/kvhas_test/) -> exists:bool
+_println(exists)

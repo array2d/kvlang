@@ -11,9 +11,11 @@
 // 干净跑通（不模拟恢复）：
 // 期望输出:
 //   2
-def inplace_resume() -> () {
+def inplace_resume() -> (*int64 #result) {
 	x:int64 = 1
 	x = x + 1
-	x -> /resume/y
+	x -> *result
 	_println(x)
 }
+
+inplace_resume() -> /resume/y:int64

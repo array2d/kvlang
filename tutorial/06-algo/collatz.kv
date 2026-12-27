@@ -2,7 +2,7 @@
 // 算法: while + 条件分支，start=27
 // 期望输出:
 //   steps = 111
-def collatz(*int64 #n) -> (*int64 #steps) {
+def collatz(*int64 #n) -> (inplace *int64 #steps) {
 	*n -> nv:int64
 	0 -> *steps
 	while (nv > 1) {
@@ -22,9 +22,7 @@ def collatz(*int64 #n) -> (*int64 #steps) {
 	}
 }
 
-def test() -> () {
 
-	ans:int64 = collatz(27)
-	_println("steps =", ans)
-	/last_steps = ans
-}
+ans:int64 = collatz(27)
+_println("steps =", ans)
+/last_steps:int64 = ans

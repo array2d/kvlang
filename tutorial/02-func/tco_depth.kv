@@ -2,7 +2,7 @@
 // 期望输出:
 //   sum = 5050
 //   fact = 3628800
-def sum_while(*int64 #N) -> (*int64 #total) {
+def sum_while(*int64 #N) -> (inplace *int64 #total) {
 	*total = 0
 	1 -> i:int64
 	while (i <= *N) {
@@ -22,11 +22,9 @@ def tailrec_fact(*int64 #N, *int64 #acc) -> (*int64 #r) {
 	}
 }
 
-def test() -> () {
-	s:int64 = sum_while(100)
-	_println("sum =", s)
-	f:int64 = tailrec_fact(10, 1)
-	_println("fact =", f)
-	s -> /last_tco_sum
-	/last_tco_fact = f
-}
+s:int64 = sum_while(100)
+_println("sum =", s)
+f:int64 = tailrec_fact(10, 1)
+_println("fact =", f)
+s -> /last_tco_sum:int64
+/last_tco_fact:int64 = f

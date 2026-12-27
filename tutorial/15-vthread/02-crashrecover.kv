@@ -11,11 +11,11 @@
 //   complete final= 5
 // run_steps 跑 limit 个带检查点的步骤：每步先落盘 step 再打印、
 // sleep 出中断窗口，返回完成步数
-def run_steps(*int64 #limit) -> (*int64 #final) {
+def run_steps(*int64 #limit) -> (*int64 #step, *int64 #final) {
 	0 -> i:int64
 	while (i < *limit) {
 		i + 1 -> i
-		i -> /crashtest/step
+		i -> *step
 		_println("step", i)
 		noenv/:'[int64]'[]char/utf32 = {}
 		a/:'[int64]'[]char/utf32 = {"sleep", "0.2"}
@@ -24,8 +24,6 @@ def run_steps(*int64 #limit) -> (*int64 #final) {
 	i -> *final
 }
 
-def test() -> () {
-	run_steps(5) -> i:int64
-	1 -> /crashtest/done
-	_println("complete final=", i)
-}
+run_steps(5) -> (/crashtest/step:int64, i:int64)
+1 -> /crashtest/done:int64
+_println("complete final=", i)

@@ -283,7 +283,6 @@ def _run_test_file(f: Path, expects: list[str], env: dict) -> tuple[bool, str]:
     dsn = _case_dsn()
     if dsn == _C_DSN:
         _flush_backend()  # 只有共享后端（redis 等）才需要显式清空
-    # P1a：layout 前必须由 runtime-c 发布控制 store 的 /‥isa（全 live registry）。
     kernels = sorted((ROOT / "rwkernel").rglob("_*.c"))
     boot = subprocess.run([LAYOUT_BIN, "rwkernel", dsn, "clang", *kernels], capture_output=True,
                           text=True, timeout=60, cwd=str(ROOT),
@@ -294,17 +293,17 @@ def _run_test_file(f: Path, expects: list[str], env: dict) -> tuple[bool, str]:
                             timeout=60, cwd=str(ROOT), env=env)
     if layout.returncode != 0:
         return False, f"layout failed: {layout.stderr.strip()[:100]}"
-    try:
-        crun = subprocess.run([TERM_BIN, "run", dsn, "/lib/test"], capture_output=True, text=True,
-                              timeout=CASE_TIMEOUT, cwd=str(ROOT), env={**env, "KVSPACE": dsn})
-    except subprocess.TimeoutExpired:
-        return False, "timeout"
-    if crun.returncode != 0:
-        return False, f"term exit {crun.returncode}: {crun.stderr.strip()[:100]}"
-    ok, detail = _compare_lines(expects, crun.stdout)
-    if not ok:
-        return False, detail
-    return True, crun.stdout[:200]
+    entries = layout.stdout.removeprefix("ENTRY=").strip().splitlines() or ["test"]
+    output = []
+    for name in entries:
+        execution = subprocess.run([TERM_BIN, "run", dsn, "/lib/" + name], capture_output=True, text=True,
+                                   timeout=CASE_TIMEOUT, cwd=str(ROOT), env={**env, "KVSPACE": dsn})
+        if execution.returncode != 0:
+            return False, f"{name} exit {execution.returncode}: {execution.stderr.strip()[:140]}"
+        output.append(execution.stdout)
+    actual = "".join(output)
+    ok, detail = _compare_lines(expects, actual)
+    return ok, actual[:200] if ok else detail
 
 
 def _normalize_output_lines(text: str) -> list[str]:

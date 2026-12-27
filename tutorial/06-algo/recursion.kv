@@ -1,7 +1,7 @@
 // 期望输出:
 //   fib(10) = 34
 //   fact(10) = 3628800
-def fib(*int64 #n) -> (*int64 #a, *int64 #b) {
+def fib(*int64 #n) -> (inplace *int64 #a, inplace *int64 #b) {
 	if (*n <= 1) {
 		*a = 0
 		1 -> *b
@@ -14,7 +14,7 @@ def fib(*int64 #n) -> (*int64 #a, *int64 #b) {
 	}
 }
 
-def factorial(*int64 #n) -> (*int64 #r) {
+def factorial(*int64 #n) -> (inplace *int64 #r) {
 	*r = 1
 	1 -> i:int64
 	while (i <= *n) {
@@ -24,11 +24,9 @@ def factorial(*int64 #n) -> (*int64 #r) {
 	}
 }
 
-def test() -> () {
-	fib(10) -> (f:int64, next:int64)
-	_println("fib(10) =", f)
-	factorial(10) -> ans:int64
-	_println("fact(10) =", ans)
-	/last_fib = f
-	/last_fact = ans
-}
+fib(10) -> (f:int64, next:int64)
+_println("fib(10) =", f)
+factorial(10) -> ans:int64
+_println("fact(10) =", ans)
+/last_fib:int64 = f
+/last_fact:int64 = ans
