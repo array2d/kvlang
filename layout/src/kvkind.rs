@@ -270,7 +270,6 @@ pub fn def_param_full(data: &[u8]) -> Option<crate::ast::Param> {
         scope: *scope.get((flags >> SCOPE_SHIFT) as usize)?,
         ty: if flags & VARIADIC != 0 { format!("{ty}...") } else { ty.to_owned() },
         by_ref,
-        has_ty: true,
         optional: flags & OPTIONAL != 0,
         inplace: flags & INPLACE != 0,
     })

@@ -436,7 +436,7 @@ fn define_rwkernel_core(
 fn parameters(types: Vec<String>, flags: *const u8, allowed: u8) -> Result<Vec<crate::ast::Param>, String> {
     types.into_iter().enumerate().map(|(index, ty)| {
         let flags = if flags.is_null() { 0 } else { unsafe { *flags.add(index) } };
-        if flags & !allowed != 0 || !crate::langtype::valid_langtype(&ty) {
+        if flags & !allowed != 0 || !crate::langtype::valid_parameter_target(&ty) {
             return Err(format!("invalid parameter {}: {ty}, flags {flags}", index + 1));
         }
         Ok(crate::ast::Param {
@@ -444,7 +444,6 @@ fn parameters(types: Vec<String>, flags: *const u8, allowed: u8) -> Result<Vec<c
             name: String::new(),
             ty,
             by_ref: String::new(),
-            has_ty: true,
             optional: flags & crate::kvkind::OPTIONAL != 0,
             inplace: flags & crate::kvkind::INPLACE != 0,
         })
@@ -471,6 +470,14 @@ mod tests {
     fn kind(k: &kvlangKindexpr) -> &str {
         let n = k.kind.iter().position(|&b| b == 0).unwrap();
         std::str::from_utf8(&k.kind[..n]).unwrap()
+    }
+
+    #[test]
+    fn foreign_signatures_require_typed_targets() {
+        for target in ["", "*int64", "int64|*float64", "()", "int64|"] {
+            assert!(parameters(vec![target.into()], std::ptr::null(), 0).is_err(), "{target}");
+        }
+        assert!(parameters(vec!["int64|float64".into()], std::ptr::null(), 0).is_ok());
     }
 
     #[test]

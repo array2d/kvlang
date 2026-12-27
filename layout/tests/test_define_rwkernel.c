@@ -123,6 +123,11 @@ int main(int argc, char **argv) {
 
     const char *reads1[] = {"int64"};
     const char *writes1[] = {"int64"};
+    const char *pointer[] = {"*int64"};
+    CHECK(define_rwkernel(dsn, "t/_", reads1, 1, writes1, 1, NULL, NULL, 0, err, sizeof err) == -1,
+          "读写码名称末段不能仅为 _");
+    CHECK(define_rwkernel(dsn, "t/_f", pointer, 1, writes1, 1, NULL, NULL, 0, err, sizeof err) == -1,
+          "读写码形参必须声明目标值类型");
     memset(err, 0, sizeof err);
     CHECK(define_rwkernel(dsn, "t/_f", reads1, 1, writes1, 1, NULL, NULL, 0, err, sizeof err) == 0,
           "基本声明应成功: %s", err);

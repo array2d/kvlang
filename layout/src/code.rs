@@ -1695,8 +1695,8 @@ pub fn write_rwkernel_decl(kv: &mut Kv, decl: &RwkernelDecl) -> Result<(), Strin
 
 fn declare_rwkernel(kv: &mut Kv, decl: &RwkernelDecl, registering: bool) -> Result<(), String> {
     let opcode = keytree::qualified_name(&decl.pkg, &decl.sig.name);
-    if !symbol::rwkernel_instruction_has_prefix(&opcode) {
-        return Err(format!("{opcode}: rwkernel instruction name must start with _"));
+    if !symbol::rwkernel_instruction_has_prefix(&opcode) || symbol::rwkernel_instruction_basename(&opcode) == "_" {
+        return Err(format!("{opcode}: 读写码名称末段必须以 _ 开头且不能仅为 _"));
     }
     let base = keytree::lib_symbol(&opcode);
     let nr = decl.sig.num_reads();
@@ -2814,6 +2814,33 @@ mod tests {
     }
 
     #[test]
+    fn missing_positions_do_not_shift_group_bindings() {
+        let point = "def Point/ { x:int64=0 }";
+        for signature in [
+            "(,*Point #a) -> ()", "(*Point #a,,*Point #b) -> ()",
+            "() -> (*Point #a,)", "(optional) -> ()", "() -> (inplace)",
+            "(*() #a) -> ()", "(*... #a) -> ()", "(*Point #a) -> (*Point #a)",
+        ] {
+            assert!(vet(&format!("{point}\ndef f{signature} {{}}")).is_err(), "{signature}");
+        }
+        for instruction in [
+            "assign(,p)", "assign(p,,q)", "assign(p,)", "assign(p q)",
+            "assign() ->", "assign() -> ()", "= assign()", "assign() -> ,p/:Point",
+            "assign() -> (p/:Point,,q/:Point)", "assign() -> p/:Point,",
+        ] {
+            let source = format!("{point}\ndef f() -> () {{ {instruction} }}");
+            assert!(vet(&source).is_err(), "{instruction}");
+            assert!(format(&source).is_err(), "{instruction}");
+        }
+        roundtrip(&format!("{point}\ndef assign(optional *Point #input) -> (optional *Point #output) {{}}\ndef f() -> () {{ assign(_) -> _ }}"));
+        let invalid = "def f(\n    *(Point) #input\n) -> (\n    *int64 #input\n) {}";
+        let (_, diagnostics) = parser::parse_code(invalid).unwrap();
+        assert_eq!(diagnostics.len(), 1);
+        assert_eq!(diagnostics[0].pos.line, 4);
+        assert!(diagnostics[0].message.contains("appears in both"));
+    }
+
+    #[test]
     fn group_declarations_survive_formatting() {
         let source = r#"def geometry/Point/ { x:int64=0 }
 def Record/ { point/:geometry/Point={}; values/:'int64'int64={}; next:*Record=None }
@@ -2940,6 +2967,8 @@ def lookup(*'int64'Box #table) -> (*int64 #result) {
         let definition = "def p/Box/ { score:int64=0; active:bool=false; next:*p/Box=None }";
         let function = "def transfer(*Record #input) -> (*Record #output) { (*input)/box/score -> (*output)/box/score }";
         compile(&mut library, definition).unwrap();
+        let typed = "def f(*(p/Box) #input) -> (*bool #output) { (*input)/score -> *output }";
+        assert!(compile(&mut library, typed).unwrap_err().contains("cannot assign int64 to bool"));
         compile(&mut library, "def Record/ { box/:p/Box={} }").unwrap();
         compile(&mut library, function).unwrap();
         let mut fields = Vec::new();

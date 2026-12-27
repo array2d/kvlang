@@ -82,7 +82,6 @@ pub struct Param {
     pub name: String,
     pub ty: String,
     pub by_ref: String,
-    pub has_ty: bool,
     pub inplace: bool,
     pub optional: bool,
 }

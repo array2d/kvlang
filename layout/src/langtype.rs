@@ -153,6 +153,10 @@ pub fn valid_langtype(expr: &str) -> bool {
     expr.is_empty() || expr.split('|').all(valid_atom)
 }
 
+pub fn valid_parameter_target(target: &str) -> bool {
+    target.split('|').all(|member| !member.starts_with(['*', '@']) && valid_atom(member))
+}
+
 pub fn has_union(expr: &str) -> bool {
     expr.contains('|')
 }
@@ -170,10 +174,8 @@ pub fn is_xvaluegroup(ty: &str) -> bool {
 }
 
 pub fn expand_struct_refs(s: &str) -> String {
-    if let Some(inner) = s.strip_prefix('*').and_then(|r| r.strip_prefix('(')) {
-        if let Some(inner) = inner.strip_suffix(')') {
-            return format!("*({})", expand_struct_refs(inner));
-        }
+    if let Some(inner) = s.strip_prefix("*(").and_then(|rest| rest.strip_suffix(')')) {
+        return format!("*{}", expand_struct_refs(inner));
     }
     s.split('|').map(expand_atom).collect::<Vec<_>>().join("|")
 }

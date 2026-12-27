@@ -35,12 +35,6 @@ pub fn parse_code(src: &str) -> Result<(ast::File, Vec<Diagnostic>), String> {
 }
 
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum SignatureSite {
-    Rwfunc,
-    RwDeclaration,
-}
-
 struct Parser {
     tokens: Vec<Token>,
     pos: usize,
@@ -463,21 +457,16 @@ impl Parser {
             self.parse_struct_fields(&name);
             return;
         }
-        let params = self.parse_param_list_side(true);
+        let mut names = std::collections::HashMap::new();
+        let params = self.parse_parameters(&name, true, &mut names);
         let arrow = self.expect(Kind::Arrow);
         if arrow.value != "->" {
             self.error_at(arrow.pos, "定义的读写形参之间必须写 ->".into());
         }
         self.skip_newlines();
-        let returns = self.parse_param_list_side(false);
+        let returns = self.parse_parameters(&name, false, &mut names);
         let sig = FuncSig { name, params, returns };
-        self.check_param_types(&sig, if is_kernel { SignatureSite::RwDeclaration } else { SignatureSite::Rwfunc });
-        self.check_variadic(&sig);
-        self.check_param_dup(&sig);
         if is_kernel {
-            if sig.params.iter().chain(&sig.returns).any(|p| p.scope != ast::PathScope::Value) {
-                self.error_at(start, "子路径范围只用于 rwfunc 参数".to_string());
-            }
             let implementation = if self.next_statement_token(0).kind == Kind::LBrace {
                 self.skip_newlines_and_comments();
                 self.advance();
@@ -524,7 +513,7 @@ impl Parser {
         }
         let ty = self.parse_type();
         if ty.is_empty() {
-            self.error_at(pos, "empty kindexp is only allowed in signature slots".into());
+            self.error_at(pos, format!("{name} 的声明缺少有效类型"));
         } else if !super::langtype::valid_langtype(&ty) {
             self.error_at(pos, format!("{name} 的类型 {ty} 无效"));
         } else if ty.split('|').any(|part| super::langtype::is_xvaluegroup(part) != super::langtype::is_xvaluegroup(&ty)) {
@@ -601,18 +590,10 @@ impl Parser {
     }
 
     fn parse_type(&mut self) -> String {
+        let position = self.peek().pos;
         let raw = self.parse_type_raw();
         if type_has_any(&raw) {
-            self.errors.push(Diagnostic {
-                pos: Pos { line: 0, col: 0 },
-                message: "unknown type \"any\" — `any` 不再是类型名；不约束请写空 kindexp：                          签名槽 `name:`、Ptr 目标 `*`、mapexpr value `[k]/`"
-                    .to_string(),
-                warn: false,
-                info: false,
-                source: String::new(),
-                src_file: String::new(),
-                src_name: String::new(),
-            });
+            self.error_at(position, "unknown type \"any\"，请声明具体类型".into());
             return String::new();
         }
         super::langtype::expand_struct_refs(&raw)
@@ -690,17 +671,22 @@ impl Parser {
         }
     }
 
-    fn parse_param_list_side(&mut self, is_read_side: bool) -> Vec<Param> {
+    fn parse_parameters(
+        &mut self,
+        function: &str,
+        reading: bool,
+        names: &mut std::collections::HashMap<String, &'static str>,
+    ) -> Vec<Param> {
+        let kernel = symbol::rwkernel_instruction_has_prefix(function);
+        let side = if reading { "read-params" } else { "write-params" };
+        let mut parameters = Vec::new();
         self.expect(Kind::LParen);
-        let mut params = Vec::new();
-        while !matches!(self.peek().kind, Kind::RParen | Kind::EOF) {
+        self.skip_newlines();
+        if self.eat(Kind::RParen) {
+            return parameters;
+        }
+        loop {
             self.skip_newlines();
-            if self.peek().kind == Kind::RParen {
-                break;
-            }
-            if self.eat(Kind::Comma) {
-                continue;
-            }
             let mut inplace = false;
             let mut optional = false;
             while self.peek().kind == Kind::Ident {
@@ -715,369 +701,89 @@ impl Parser {
                     self.error_at(modifier.pos, format!("重复的参数修饰符 {}", modifier.value));
                 }
                 *flag = true;
-                if is_read_side && modifier.value == "inplace" {
+                if reading && modifier.value == "inplace" {
                     self.error_at(modifier.pos, "`inplace` 只能修饰 rwfunc 或 rwkernel 的写参；读参不得标记".to_string());
                 }
             }
-            if self.peek().kind == Kind::Comment {
-                let t = self.peek().clone();
-                let name = self.take_param_name(&t).unwrap_or_default();
-                self.errors.push(Diagnostic {
-                    pos: t.pos,
-                    warn: false,
-                    info: false,
-                    message: format!(
-                        "参数必须声明类型：`{name}` 的类型为空 —— 注释名 `#name` 只是名字，类型要写在前面的类型位置（`*int64 #{name}`）"
-                    ),
-                    source: String::new(),
-                    src_file: String::new(),
-                    src_name: String::new(),
-                });
-                params.push(Param {
-                    scope: ast::PathScope::Value,
-                    name,
-                    ty: String::new(),
-                    by_ref: String::new(),
-                    has_ty: false,
-                    inplace,
-                    optional,
-                });
-                continue;
-            }
             let start = self.peek();
             if !matches!(start.kind, Kind::Ident | Kind::Literal | Kind::LBrack) {
+                self.error_at(start.pos, "参数必须声明类型".into());
                 break;
             }
             if self.peek_at(1).kind == Kind::Colon {
-                self.advance();
-                self.advance();
-                let ty = self.parse_type();
-                self.errors.push(Diagnostic {
-                    pos: start.pos,
-                    warn: false,
-                    info: false,
-                    message: format!(
-                        "参数声明必须是 `*T #name` 或 `T #name`；旧写法 `{}:{}` 不再接受",
-                        start.value, ty
-                    ),
-                    source: String::new(),
-                    src_file: String::new(),
-                    src_name: String::new(),
-                });
-                params.push(Param {
-                    scope: ast::PathScope::Value,
-                    name: start.value,
-                    ty,
-                    by_ref: String::new(),
-                    has_ty: true,
-                    inplace: false,
-                    optional,
-                });
-                continue;
+                self.error_at(start.pos, "参数声明必须是 `*T #name` 或 `T #name`".into());
+                break;
             }
-            let ty = self.parse_type();
-            let t = self.peek().clone();
-            let name = match self.take_param_name(&t) {
-                Some(n) => n,
-                None => self.reject_param_name_junk(&t, &ty),
+            let declared = self.parse_type();
+            let target = declared.trim_start_matches(['*', '@']);
+            let by_ref = &declared[..declared.len() - target.len()];
+            let token = self.peek();
+            let nickname = match token.value.strip_prefix('#') {
+                Some(name) if token.kind == Kind::Comment && !name.is_empty() => {
+                    self.advance();
+                    name
+                }
+                _ => "",
             };
-            let by_ref = ty
-                .chars()
-                .take_while(|c| *c == '*' || *c == '@')
-                .collect::<String>();
-            let ty_value = ty.trim_start_matches(['*', '@']).to_string();
-            if ty_value.is_empty() {
-                self.errors.push(Diagnostic {
-                    pos: t.pos,
-                    warn: false,
-                    info: false,
-                    message: format!("参数必须声明类型：`{name}` 的类型为空"),
-                    source: String::new(),
-                    src_file: String::new(),
-                    src_name: String::new(),
-                });
-            }
+            let (name, scope) = match nickname.split_once('/') {
+                Some((base, "*")) if !base.is_empty() => (base, ast::PathScope::Children),
+                Some((base, "**")) if !base.is_empty() => (base, ast::PathScope::Tree),
+                Some(_) => {
+                    self.error_at(token.pos, format!("参数名 {nickname} 只能以 /* 或 /** 声明子路径"));
+                    break;
+                }
+                None => (nickname, ast::PathScope::Value),
+            };
             let after = self.peek();
             if after.kind == Kind::Ident && matches!(after.value.as_str(), "inplace" | "optional") {
                 self.advance();
-                self.errors.push(Diagnostic {
-                    pos: after.pos,
-                    warn: false,
-                    info: false,
-                    message: format!(
-                        "`{0}` 写在参数类型之前：`{0} {1}`；写在名字之后不再接受",
-                        after.value, ty.trim()
-                    ),
-                    source: String::new(),
-                    src_file: String::new(),
-                    src_name: String::new(),
+                self.error_at(after.pos, format!("`{}` 写在参数类型之前", after.value));
+            }
+            self.skip_newlines();
+            let value_type = target.strip_suffix("...").unwrap_or(target);
+            let message = match (kernel, reading) {
+                _ if value_type.is_empty() => Some("参数必须声明类型"),
+                _ if target.split('|').skip(1).any(|member| member.starts_with('*')) =>
+                    Some("`*` 作用于整个类型表达式，不能逐成员写"),
+                (true, _) if !by_ref.is_empty() => Some("读写码参数直接声明目标值类型 T，不使用指针修饰"),
+                (false, _) if !by_ref.starts_with('*') || name.is_empty() => Some("普通函数参数必须写成 *T #nickname"),
+                _ if !crate::langtype::valid_parameter_target(value_type) => Some("unknown type"),
+                (false, _) if crate::langtype::has_union(value_type) => Some(if reading {
+                    "rwfunc parameter must be a single type"
+                } else {
+                    "rwfunc return type must be a single type"
+                }),
+                (true, _) if scope != ast::PathScope::Value => Some("子路径范围只用于 rwfunc 参数"),
+                _ if scope != ast::PathScope::Value && !super::lower::base_is_path_string(target) =>
+                    Some("子路径参数需要字符路径类型"),
+                (_, false) if target.ends_with("...") => Some("write-param cannot be variadic"),
+                (_, true) if target.ends_with("...") && self.peek().kind != Kind::RParen =>
+                    Some("variadic param must be the last read-param"),
+                _ => None,
+            };
+            if let Some(message) = message {
+                self.error_at(start.pos, format!("{function}: {declared} #{name}: {message}"));
+            } else if let Some(previous) = names.get(name) {
+                let error = if *previous == side {
+                    format!("duplicate param {name:?} in {side}")
+                } else {
+                    format!("param {name:?} appears in both read-params and write-params")
+                };
+                self.error_at(token.pos, format!("{function}: {error}"));
+            } else {
+                if !name.is_empty() {
+                    names.insert(name.to_owned(), side);
+                }
+                parameters.push(Param {
+                    scope, name: name.to_owned(), ty: target.to_owned(), by_ref: by_ref.to_owned(), inplace, optional,
                 });
             }
-            let (name, scope) = match name.split_once('/') {
-                Some((base, "*")) if !base.is_empty() => (base.to_owned(), ast::PathScope::Children),
-                Some((base, "**")) if !base.is_empty() => (base.to_owned(), ast::PathScope::Tree),
-                Some(_) => {
-                    self.error_at(t.pos, format!("参数名 {name} 只能以 /* 或 /** 声明子路径"));
-                    (name, ast::PathScope::Value)
-                }
-                None => (name, ast::PathScope::Value),
-            };
-            if scope != ast::PathScope::Value && !super::lower::base_is_path_string(&ty_value) {
-                self.error_at(t.pos, format!("子路径参数 {name} 需要字符路径类型"));
+            if !self.eat(Kind::Comma) {
+                break;
             }
-            params.push(Param { scope, name, ty: ty_value, by_ref, has_ty: true, inplace, optional });
         }
         self.expect(Kind::RParen);
-        params
-    }
-
-    fn take_param_name(&mut self, t: &Token) -> Option<String> {
-        if t.kind != Kind::Comment {
-            return None;
-        }
-        let name = t.value.strip_prefix('#')?;
-        if name.is_empty() {
-            return None;
-        }
-        self.advance();
-        Some(name.to_string())
-    }
-
-    fn reject_param_name_junk(&mut self, t: &Token, ty: &str) -> String {
-        let boundary = matches!(
-            t.kind,
-            Kind::Comma
-                | Kind::RParen
-                | Kind::Newline
-                | Kind::EOF
-                | Kind::LBrace
-                | Kind::RBrace
-                | Kind::Arrow
-        );
-        if boundary {
-            return String::new();
-        }
-        while !matches!(
-            self.peek().kind,
-            Kind::Comma | Kind::RParen | Kind::Newline | Kind::EOF
-        ) {
-            self.advance();
-        }
-        self.errors.push(Diagnostic {
-            pos: t.pos,
-            warn: false,
-            info: false,
-            message: format!(
-                "参数声明必须是 `{} #name`{}；类型之后多出的 `{}` 不是注释名",
-                ty.trim(),
-                if t.value == "inplace" {
-                    "，且 `inplace` 写在类型之前：`inplace <类型> #name`"
-                } else {
-                    ""
-                },
-                t.value
-            ),
-            source: String::new(),
-            src_file: String::new(),
-            src_name: String::new(),
-        });
-        String::new()
-    }
-
-    fn check_param_types(&mut self, sig: &FuncSig, site: SignatureSite) {
-        for param in sig.params.iter().chain(sig.returns.iter()) {
-            let members: Vec<&str> = param.ty.split('|').collect();
-            if members.len() > 1 && members.iter().skip(1).any(|m| m.trim().starts_with('*')) {
-                self.errors.push(Diagnostic {
-                    pos: Pos { line: 0, col: 0 },
-                    warn: false,
-                    info: false,
-                    message: format!(
-                        "参数 {:?}: `*` 作用于整个类型表达式，不能逐成员写 —— 写 `{}`",
-                        param.name,
-                        {
-                            let stripped: Vec<&str> = members
-                                .iter()
-                                .map(|m| m.trim().trim_start_matches('*'))
-                                .collect();
-                            format!("*{} #{}", stripped.join("|"), param.name)
-                        }
-                    ),
-                    source: String::new(),
-                    src_file: String::new(),
-                    src_name: String::new(),
-                });
-            }
-        }
-        for param in sig.params.iter().chain(&sig.returns) {
-            let message = match site {
-                SignatureSite::Rwfunc if !param.by_ref.starts_with('*') || param.name.is_empty() =>
-                    "普通函数参数必须写成 *T #nickname",
-                SignatureSite::RwDeclaration if !param.by_ref.is_empty() =>
-                    "读写码参数直接声明目标值类型 T，不使用指针修饰",
-                _ => continue,
-            };
-            self.error_at(self.peek().pos, format!("{}: {message}", sig.name));
-        }
-        for param in &sig.params {
-            let ty = param.ty.strip_suffix("...").unwrap_or(&param.ty);
-            if !crate::langtype::valid_langtype(ty) {
-                self.errors.push(Diagnostic {
-                    pos: Pos { line: 0, col: 0 },
-                    message: format!(
-                        "func {}: param {:?}: {} (got {:?})",
-                        sig.name,
-                        param.name,
-                        type_error(&param.ty),
-                        param.ty
-                    ),
-                    warn: false,
-                    info: false,
-                    source: String::new(),
-                    src_file: String::new(),
-                    src_name: String::new(),
-                });
-            } else if site == SignatureSite::Rwfunc && crate::langtype::has_union(ty) {
-                self.errors.push(Diagnostic {
-                    pos: Pos { line: 0, col: 0 },
-                    message: format!(
-                        "func {}: param {:?}: rwfunc parameter must be a single type, \
-                         a union is not allowed (got {:?})",
-                        sig.name, param.name, param.ty
-                    ),
-                    warn: false,
-                    info: false,
-                    source: String::new(),
-                    src_file: String::new(),
-                    src_name: String::new(),
-                });
-            }
-        }
-        for ret in &sig.returns {
-            let ty = ret.ty.strip_suffix("...").unwrap_or(&ret.ty);
-            if !crate::langtype::valid_langtype(ty) {
-                self.errors.push(Diagnostic {
-                    pos: Pos { line: 0, col: 0 },
-                    message: format!(
-                        "func {}: return value {:?}: {} (got {:?})",
-                        sig.name,
-                        ret.name,
-                        type_error(&ret.ty),
-                        ret.ty
-                    ),
-                    warn: false,
-                    info: false,
-                    source: String::new(),
-                    src_file: String::new(),
-                    src_name: String::new(),
-                });
-            } else if site == SignatureSite::Rwfunc && crate::langtype::has_union(ty) {
-                self.errors.push(Diagnostic {
-                    pos: Pos { line: 0, col: 0 },
-                    message: format!(
-                        "func {}: return value {:?}: rwfunc return type must be a single type, \
-                         a union is not allowed (got {:?})",
-                        sig.name, ret.name, ret.ty
-                    ),
-                    warn: false,
-                    info: false,
-                    source: String::new(),
-                    src_file: String::new(),
-                    src_name: String::new(),
-                });
-            }
-        }
-        for param in &sig.params {
-            if !param.has_ty {
-                self.errors.push(Diagnostic {
-                    pos: Pos { line: 0, col: 0 },
-                    message: format!("func {}: param {:?} has no type annotation — every parameter must declare its type (e.g. {}:int64) or explicitly write {}: for unconstrained (empty kindexp)", sig.name, param.name, param.name, param.name),
-                    warn: false,
-                    info: false,
-                    source: String::new(),
-                    src_file: String::new(),
-                    src_name: String::new(),
-                });
-            }
-        }
-        for ret in &sig.returns {
-            if !ret.has_ty {
-                self.errors.push(Diagnostic {
-                    pos: Pos { line: 0, col: 0 },
-                    message: format!("func {}: return value {:?} has no type annotation — every return value must declare its type (e.g. {}:int64) or explicitly write {}: for unconstrained (empty kindexp)", sig.name, ret.name, ret.name, ret.name),
-                    warn: false,
-                    info: false,
-                    source: String::new(),
-                    src_file: String::new(),
-                    src_name: String::new(),
-                });
-            }
-        }
-    }
-
-    fn check_variadic(&mut self, sig: &FuncSig) {
-        let last = sig.params.len().saturating_sub(1);
-        for (i, p) in sig.params.iter().enumerate() {
-            if p.ty.ends_with("...") && i != last {
-                self.errors.push(Diagnostic {
-                    pos: Pos { line: 0, col: 0 },
-                    message: format!(
-                        "func {}: variadic param {:?} must be the last read-param",
-                        sig.name, p.name
-                    ),
-                    warn: false,
-                    info: false,
-                    source: String::new(),
-                    src_file: String::new(),
-                    src_name: String::new(),
-                });
-            }
-        }
-        for r in &sig.returns {
-            if r.ty.ends_with("...") {
-                self.errors.push(Diagnostic {
-                    pos: Pos { line: 0, col: 0 },
-                    message: format!(
-                        "func {}: write-param {:?} cannot be variadic",
-                        sig.name, r.name
-                    ),
-                    warn: false,
-                    info: false,
-                    source: String::new(),
-                    src_file: String::new(),
-                    src_name: String::new(),
-                });
-            }
-        }
-    }
-
-    fn check_param_dup(&mut self, sig: &FuncSig) {
-        let mut reads = std::collections::HashSet::new();
-        let mut writes = std::collections::HashSet::new();
-        let err = |p: &mut Self, msg: String| {
-            p.errors.push(Diagnostic {
-                pos: Pos { line: 0, col: 0 },
-                message: msg,
-                warn: false,
-                info: false,
-                source: String::new(),
-                src_file: String::new(),
-                src_name: String::new(),
-            });
-        };
-        let named = |p: &Param| !p.name.is_empty();
-        for p in sig.params.iter().filter(|p| named(p)) {
-            if !reads.insert(p.name.as_str()) {
-                err(self, format!("func {}: duplicate param {:?} in read-params — read-params, write-params and their union must all be name-unique (a name is an address)", sig.name, p.name));
-            }
-        }
-        for r in sig.returns.iter().filter(|r| named(r)) {
-            if reads.contains(r.name.as_str()) {
-                err(self, format!("func {}: param {:?} appears in both read-params and write-params — a param is either read-only or write-only, pick one", sig.name, r.name));
-            } else if !writes.insert(r.name.as_str()) {
-                err(self, format!("func {}: duplicate param {:?} in write-params — read-params, write-params and their union must all be name-unique (a name is an address)", sig.name, r.name));
-            }
-        }
+        parameters
     }
 
     fn parse_body(&mut self) -> Vec<Stmt> {
@@ -1413,7 +1119,7 @@ impl Parser {
         let mut reads = Vec::new();
         loop {
             let Some(value) = self.parse_pratt(0) else {
-                self.error_at(self.peek().pos, "赋值缺少读表达式".into());
+                self.error_at(self.peek().pos, "缺少读表达式，未绑定的 optional 参数位须写 _".into());
                 break;
             };
             reads.push(value);
@@ -1707,14 +1413,13 @@ impl Parser {
                 });
             }
             self.advance();
-            let mut args = Vec::new();
-            while self.peek().kind != Kind::RParen && self.peek().kind != Kind::EOF {
-                if self.eat(Kind::Comma) {
-                    continue;
-                }
-                self.parse_list_item(&mut args, "argument list");
-            }
-            self.expect(Kind::RParen);
+            let args = if self.eat(Kind::RParen) {
+                Vec::new()
+            } else {
+                let args = self.parse_read_list();
+                self.expect(Kind::RParen);
+                args
+            };
             if symbol::rwkernel_instruction_basename(&name) == "_" {
                 self.error_at(self.peek().pos, "调用名末段不能是 _".into());
             }
@@ -1813,23 +1518,31 @@ impl Parser {
         let mut writes = Vec::new();
         let mut types = Vec::new();
         loop {
+            if grouped {
+                self.skip_newlines_and_comments();
+            }
             let token = self.peek();
             match token.kind {
-                Kind::Comma => { self.advance(); continue; }
-                Kind::Comment | Kind::Newline if grouped => { self.advance(); continue; }
                 Kind::LParen if self.dereferenced_base() => {}
                 Kind::Ident if self.peek_at(1).kind == Kind::LParen => {
                     self.error_at(token.pos, "function call in write slot".to_string());
                     break;
                 }
                 Kind::Ident | Kind::Literal => {}
-                _ => break,
+                _ => {
+                    self.error_at(token.pos, "缺少写参，未绑定的 optional 参数位须写 _".into());
+                    break;
+                }
             }
             let (name, ty) = self.parse_write_slot();
             writes.push(name);
             types.push(ty);
+            if !self.eat(Kind::Comma) {
+                break;
+            }
         }
         if grouped {
+            self.skip_newlines_and_comments();
             self.expect(Kind::RParen);
         }
         (writes, types)
@@ -2142,10 +1855,6 @@ fn is_fixed_dim_array(t: &str) -> bool {
     }
     dims.split(',')
         .all(|d| !d.trim().is_empty() && d.trim().bytes().all(|c| c.is_ascii_digit()))
-}
-
-fn type_error(_kind: &str) -> String {
-    "unknown type — valid: int8/16/32/64, uint8/16/32/64, float32/64, bool, char/utf32, char, any, []T, [2,3]T, [?,N]T, A|B, 'key'value, /lib/Name".to_string()
 }
 
 fn type_has_any(raw: &str) -> bool {

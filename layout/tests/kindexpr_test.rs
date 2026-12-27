@@ -78,7 +78,7 @@ fn reject_any_annotation_on_literal() {
     );
     assert!(
         msgs.iter()
-            .any(|m| m.contains("empty kindexp is only allowed in signature slots")),
+            .any(|m| m.contains("x 的声明缺少有效类型")),
         "x:any 不得按空 kindexp 放行，got {msgs:?}"
     );
 }
