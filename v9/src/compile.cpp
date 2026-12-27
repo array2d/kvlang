@@ -13,6 +13,7 @@ uint8_t scalar(const string &type) {
 
 uint8_t loopInput(const string &type) {
     if (type == "[]char/utf32") return RWKERNEL_UTF32_VIEW;
+    if (type.starts_with("/lib/") && type.ends_with('/')) return RWKERNEL_STRUCTURE_VIEW;
     if (type == "'int64'int64") return RWKERNEL_INTEGER_MAP;
     if (type == "'[int64]'int64") return RWKERNEL_POSITION_MAP;
     if (type.starts_with('[') && (type.ends_with("]int64") || type.ends_with("]float64")))
@@ -173,6 +174,22 @@ static void arrayAccess(const Library &library, Kernel &kernel, Instruction &ste
         typed(step.writes.front(), element);
     }
     library.bindBuiltin(kernel, step.target);
+}
+
+static void bindField(const Library &library, Operand &input, const Operand &group, int column) {
+    auto path = input.name.substr(group.name.size());
+    auto &type = library.fieldType(group.type + path.substr(1));
+    if (loopInput(type) == RWKERNEL_STRUCTURE_VIEW)
+        require(input.type == type, "structure field requires " + type);
+    else typed(input, type, column);
+    uint64_t length;
+    require(!kvspaceKeyEncode(path.data(), path.size(), nullptr, KVSPACE_TEXT_STRICT, nullptr, 0, &length),
+            "invalid field " + input.name);
+    input.field.resize(length);
+    require(!kvspaceKeyEncode(path.data(), path.size(), nullptr, KVSPACE_TEXT_STRICT,
+                              reinterpret_cast<uint8_t *>(input.field.data()), length, &length),
+            "cannot encode field " + input.name);
+    input.name = group.name;
 }
 
 static void bindConstantMembers(Function &function) {
@@ -391,8 +408,6 @@ static void validateFlow(const Kernel &kernel, Function &function) {
                 continue;
             }
             auto key = instructionKey(function.name, row, step.target == "_return" ? 0 : -int(index + 1));
-            if (rwkernel_map_binding(loopInput(uses[index].type)))
-                throw Unsupported("map read may alias an earlier write to a bound output", key);
             if (name.contains('/') || name.starts_with('*'))
                 throw Unsupported("path " + name + " needs runtime lookup", key);
             if (kernel.exit || step.target == "_return" || !scalar(uses[index].type))
@@ -411,12 +426,7 @@ static void validateFlow(const Kernel &kernel, Function &function) {
                 if (!defined.contains(name)) function.conditionalLocals.insert(name);
             }
         }
-        for (auto &write : step.writes) {
-            defined.insert(write.name);
-            if (write.name.starts_with("*[0,"))
-                for (auto &input : function.inputs)
-                    if (rwkernel_map_binding(loopInput(input.type))) defined.erase(input.name);
-        }
+        for (auto &write : step.writes) defined.insert(write.name);
         for (auto next : step.successors) pending.emplace_back(next, defined);
     }
 }
@@ -435,7 +445,7 @@ static bool writesOnlyAtReturn(const Kernel &kernel, const Function &function) {
             auto &transfer = function.rows.at(next);
             if (!seen.insert(next).second) return false;
             if (transfer.target != "_goto" && (transfer.target != "_copy" ||
-                function.conditionalLocals.contains(transfer.reads.front().name) ||
+                !transfer.reads.front().field.empty() || function.conditionalLocals.contains(transfer.reads.front().name) ||
                 function.optional.contains(transfer.reads.front().name) ||
                 function.optional.contains(transfer.writes.front().name))) return false;
             next = transfer.successors.front();
@@ -490,6 +500,8 @@ static void classifyRecursion(Function &function) {
 }
 
 static const char *failureRisk(const Instruction &step) {
+    if (std::ranges::any_of(step.reads, [](const auto &input) { return !input.field.empty(); }))
+        return "element update cannot replay a nested structure field read";
     if (step.target == "string/_char" || step.target == "string/_ord" || step.target == "compactarray/_at")
         return "element update cannot replay a nested indexed access";
     if ((step.target == "_div" || step.target == "_mod") && step.reads.front().type == "int64" &&
@@ -604,6 +616,14 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
                     continue;
                 }
                 if (input.name == "_" && step.function) continue;
+                auto separator = input.name.find('/');
+                if (separator != string::npos) {
+                    auto group = std::ranges::find(function.inputs, input.name.substr(0, separator), &Operand::name);
+                    if (group != function.inputs.end() && loopInput(group->type) == RWKERNEL_STRUCTURE_VIEW) {
+                        bindField(library, input, *group, -int(index + 1));
+                        continue;
+                    }
+                }
                 if ((step.function && readView(input.type)) ||
                     (member && index == 0 && rwkernel_map_binding(loopInput(input.type)))) {
                     require(types.contains(input.name) && types.at(input.name) == input.type,

@@ -1,6 +1,7 @@
 #include "compiler.hpp"
 #include <rwkernel_argument.h>
 #include <kvspace/kvspace_xvalue.h>
+#include <kvlangxvalue/key.h>
 #include <algorithm>
 #include <cerrno>
 #include <cstdio>
@@ -688,7 +689,17 @@ static void lowerFunction(Module &module, const Function &function, bool region,
     };
     for (auto &input : function.inputs) allocate(input);
     std::map<uint32_t, BasicBlock *> blocks;
+    std::map<const Operand *, std::pair<Value *, Value *>> fields;
     for (auto &[row, step] : function.rows) {
+        for (auto &operand : step.reads) {
+            if (operand.field.empty()) continue;
+            auto encoded = llvm::ConstantDataArray::getString(context, operand.field + operand.type);
+            auto path = builder.CreateAlloca(encoded->getType());
+            builder.CreateStore(encoded, path);
+            auto result = loopInput(operand.type) == RWKERNEL_STRUCTURE_VIEW
+                ? builder.CreateAlloca(word, builder.getInt64(sizeof(KVLangGroupBinding) / sizeof(uint64_t))) : memberValue;
+            fields.emplace(&operand, std::pair{path, result});
+        }
         for (auto &output : step.writes) allocate(output);
         blocks[row] = BasicBlock::Create(context, "row" + to_string(row), body);
     }
@@ -834,7 +845,17 @@ static void lowerFunction(Module &module, const Function &function, bool region,
             else
                 failAtRow(missing, builder.getInt32(-ENOENT), currentRow);
         }
-        return builder.CreateLoad(word, slots.at(value.name));
+        auto argument = builder.CreateLoad(word, slots.at(value.name));
+        if (value.field.empty()) return argument;
+        auto pointer = builder.getPtrTy();
+        auto [path, result] = fields.at(&value);
+        auto type = builder.CreateConstGEP1_64(builder.getInt8Ty(), path, value.field.size());
+        auto read = module.getOrInsertFunction(structureFieldLookup, builder.getInt32Ty(), pointer, pointer, word, pointer, pointer);
+        auto status = builder.CreateCall(read, {builder.CreateIntToPtr(argument, pointer), path,
+                                               builder.getInt64(value.field.size()), type, result});
+        failAtRow(builder.CreateICmpNE(status, builder.getInt32(0)), status, currentRow);
+        if (loopInput(value.type) == RWKERNEL_STRUCTURE_VIEW) return builder.CreatePtrToInt(result, word);
+        return builder.CreateLoad(word, result);
     };
     for (auto &[row, step] : function.rows) {
         currentRow = row;
@@ -1203,7 +1224,7 @@ static string bindCalls(llvm::Function &entry) {
         if (!call) continue;
         if (auto target = call->getCalledFunction(); target &&
             (target->getName() == integerMemberLookup || target->getName() == integerMemberStore ||
-             target->getName() == "kvlang.failure.frame")) {
+             target->getName() == structureFieldLookup || target->getName() == "kvlang.failure.frame")) {
             Builder builder(call);
             auto address = builder.CreateConstGEP1_64(builder.getPtrTy(), call->getArgOperand(0),
                                                       target->getName() == integerMemberStore);

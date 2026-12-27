@@ -7,6 +7,16 @@
 
 enum { KVLANG_PARAMETER_REFERENCE = 8 };
 
+typedef struct KVLangGroupBinding {
+    union {
+        int (*read)(const struct KVLangGroupBinding *, int64_t, uint64_t *);
+        int (*field)(const struct KVLangGroupBinding *, const void *, uint64_t, const char *, void *);
+    };
+    int (*write)(const struct KVLangGroupBinding *, int64_t, uint64_t);
+    void *space;
+    kvspace_anchor_t directory;
+} KVLangGroupBinding;
+
 static inline bool kvlangValidParameterColumn(int32_t column) {
     return column && column >= -(int32_t)UINT16_MAX && column <= (int32_t)UINT16_MAX;
 }

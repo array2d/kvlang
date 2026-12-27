@@ -2670,7 +2670,7 @@ jobs:
                       assert published == entry if whole else entry + ".region." in published, published
                   failure = subprocess.run(["bin/kvlang","run",store,"/lib/test"], capture_output=True, text=True, timeout=15)
                   assert failure.returncode == 1 and "vid=1" in failure.stderr, failure
-                  return failure.stderr, execute("inspect")
+                  return failure.stderr, execute("inspect"), failure.stdout
               for name, definition, markers in [
                   ("advance", """def ratio(*int64 #n, *int64 #d) -> (*int64 #result) {
                       *n + 100 -> numerator:int64
@@ -2747,6 +2747,50 @@ jobs:
               expected = error_stack("early",early,False)
               assert "earlier = int64:81" in expected[1], expected
               assert error_stack("early",early,True,whole=False) == expected
+              fields = """def Point/ { x:int64=5
+                  amount:float64=3.5
+                  valid:bool=true }
+              def Box/ { point/:Point/={} }
+              def difference(*Point/ #left, *Point/ #right) -> (*int64 #out) {
+                  (*left)/x - (*right)/x -> *out
+              }
+              def unpack(*Box/ #a, *Box/ #b) -> (*int64 #out, *float64 #price) {
+                  difference((*a)/point/,(*b)/point/) -> *out
+                  if ((*a)/point/valid) { (*b)/point/amount -> *price } else { 0.0 -> *price }
+              }
+              def getx(*Point/ #point) -> (*int64 #out) { (*point)/x -> *out }
+              def test() -> () { p/:Point/ = {}
+                  getx(p/) -> p/x }
+              def normal() -> () {
+                  33 -> a:int64
+                  a/:Box/ = {}
+                  b/:Box/ = {}
+                  25 -> a/point/x
+                  unpack(a/,b/) -> (delta:int64,price:float64)
+                  _println(a,delta,price)
+              }"""
+              expected = error_stack("getx",fields,False)
+              assert "cur = rwkernel:_copy" in expected[1] and "frames=2" in expected[1], expected
+              assert error_stack("getx",fields,True) == expected
+              assert execute("normal") == "33 20 3.5"
+              assert compile_code("unpack") == "/rwkernel/llvm/_unpack"
+              assert execute("normal") == "33 20 3.5"
+              for partial in [False,True]:
+                  source = """def fetch(*'int64'int64 #data) -> (*int64 #out) {
+                      5 -> index:int64
+                      (*data)/{index} -> *out
+                  }
+                  def test() -> () { m/:'int64'int64 = {}
+                      11 -> m/5
+                      fetch(m/) -> m/5
+                  }"""
+                  if partial:
+                      source = source.replace("fetch","part").replace("5 -> index",'_println("region")\n5 -> index')
+                  name = "part" if partial else "fetch"
+                  expected = error_stack(name,source,False)
+                  assert "@int64:5:*int64" in expected[1] and "cur = rwkernel:_copy" in expected[1], expected
+                  assert expected[2] == ("region\n" if partial else "")
+                  assert error_stack(name,source,True,whole=not partial) == expected
               store = "shm://" + directory + "/assignment"
               command("bin/kvlanglayout","rwkernel",store,"clang",*Path("rwkernel").rglob("_*.c"))
               predicates = {"true":15, "false":0, "*a":12, "*b":10, "!*a":3, "!*b":5,

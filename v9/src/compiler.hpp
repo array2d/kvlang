@@ -26,7 +26,7 @@ struct Operand {
     string name;
     string type;
     uint64_t bits = 0;
-    string characters = {};
+    string characters = {}, field = {};
     bool operator==(const Operand &) const = default;
 };
 
@@ -38,6 +38,7 @@ inline bool utf32Access(const string &name) {
     return name == "string/_char" || name == "string/_ord" || name == "string/_len";
 }
 
+inline constexpr auto structureFieldLookup = "kvspace.structure.field";
 inline constexpr auto integerMemberLookup = "kvspace.integer.member";
 inline constexpr auto integerMemberStore = "kvspace.integer.store";
 
@@ -139,6 +140,7 @@ class Library {
     string implementationTarget(const string &name) const;
     void bindBuiltin(Kernel &kernel, const string &name) const;
     bool find(const string &key) const;
+    const string &fieldType(const string &key) const { return definition(key).first; }
     string text(const string &key, const string &expected = "[]char/utf8") const;
     int64_t ctime(const string &name) const;
     Function function(const string &name) const;
