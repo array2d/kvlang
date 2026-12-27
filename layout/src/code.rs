@@ -316,9 +316,6 @@ fn resolve_source_instruction_names(
         return Ok(());
     }
     let name = expression.op.as_str();
-    if name.starts_with('/') && expression.call_kind != ast::CallKind::Syntax {
-        return Err(format!("调用名 {name} 必须写成去掉 /lib/ 前缀的完整路径"));
-    }
     match expression.call_kind {
         ast::CallKind::Syntax if name == "struct/new" => {
             external.resolve_structure(&expression.args[0].val, unit)?;
@@ -1281,18 +1278,22 @@ pub(crate) fn visit_source(
     if let Some(error) = diagnostics.iter().find(|item| !item.info && !item.warn) {
         return Err(error.string());
     }
-    let unit = unit_names(&file)?;
     let [function] = file.funcs.as_mut_slice() else {
         return Err("expected one rwfunc declaration".into());
     };
-    let (package, leaf) = name.rsplit_once('/').unwrap_or(("", name));
     let signature = &function.sig;
-    if (signature.name != leaf && signature.name != name) || !function.pkg.is_empty() || function.declaration.is_none()
+    if !function.pkg.is_empty() || function.declaration.is_none()
         || !file.structs.is_empty() || !file.rwkernel_decls.is_empty()
         || !file.init_body.is_empty() || !file.top_level_calls.is_empty()
     {
-        return Err(format!("expected only rwfunc {leaf}"));
+        return Err(format!("expected only rwfunc {name}"));
     }
+    let package = match name.strip_suffix(&signature.name) {
+        Some("") => Some(""),
+        Some(prefix) => prefix.strip_suffix('/'),
+        None => None,
+    }.ok_or_else(|| format!("expected only rwfunc {name}"))?;
+    let unit = UnitNames::from([(name.to_owned(), Definition::Rwfunc(0))]);
     let loop_candidate = may_loop(&function.body);
     for (side, parameters) in [(-1, &signature.params), (1, &signature.returns)] {
         for (index, parameter) in parameters.iter().enumerate() {
@@ -2776,6 +2777,11 @@ mod tests {
             "lib geometry { struct Point/ {} }",
             "def Point {}",
             "def geometry/../Point/ {}",
+            "lib .. { def Point/ {} }",
+            "lib geometry { lib . { def Point/ {} } }",
+            "def f() -> () { ./point() }",
+            "def f() -> () { 123() }",
+            "def f() -> () { \"Point\"() }",
             "def name() = () {}",
             "def name() -> {}",
             "def name() {}",
@@ -2910,6 +2916,22 @@ def lookup(*'int64'Box #table) -> (*int64 #result) {
             assert!(vet(&source.replace("1/counts/2", path)).is_err(), "{path}");
         }
         assert!(vet("def Box/ { x:int64 }\ndef f() -> () { p/:Box = {}\n 7 -> p/missing }").is_err());
+    }
+
+    #[test]
+    fn source_uses_the_published_function_path() {
+        let (_store, mut library) = test_library("source-function-path");
+        compile(&mut library, "def Point/ { x:int64=0 }").unwrap();
+        for (package, name) in [("geometry", "Point"), ("geometry", "plane/Point")] {
+            let function = format!("def {name}(*Point #input) -> (*int64 #result) {{ (*input)/x -> *result }}");
+            compile(&mut library, &format!("lib {package} {{ {function} }}")).unwrap();
+            let path = format!("{package}/{name}");
+            let stored = library.get_one(&format!("/lib/{path}/.src"));
+            let source = std::str::from_utf8(kvkind::body(&stored)).unwrap();
+            assert_eq!(source, function);
+            visit_source(&library, &path, source, |_, _, _| Ok(())).unwrap();
+            assert!(visit_source(&library, &format!("other{name}"), source, |_, _, _| Ok(())).is_err());
+        }
     }
 
     #[test]

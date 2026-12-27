@@ -352,17 +352,21 @@ impl Parser {
     }
 
     fn qualified_name(&mut self) -> String {
-        let mut name = self.advance().value;
-        while self.peek().kind == Kind::PathSeparator && self.peek_at(1).kind == Kind::Ident {
-            self.advance();
+        let mut name = String::new();
+        loop {
             let segment = self.advance();
-            if !valid_segment(&segment) {
+            if segment.value.starts_with('/') {
+                self.error_at(segment.pos, format!("名称 {} 必须写成去掉 /lib/ 前缀的完整路径", segment.value));
+            } else if segment.kind != Kind::Ident || !valid_segment(&segment) {
                 self.error_at(segment.pos, format!("名称路径段 {:?} 无效", segment.value));
             }
-            name.push('/');
             name.push_str(&segment.value);
+            if self.peek().kind != Kind::PathSeparator || self.peek_at(1).kind != Kind::Ident {
+                return name;
+            }
+            self.advance();
+            name.push('/');
         }
-        name
     }
 
     fn parse_lib_body(&mut self, f: &mut ast::File, prefix: &str) {
@@ -437,11 +441,7 @@ impl Parser {
 
     fn parse_definition(&mut self, file: &mut ast::File, package: &str, comments: Vec<String>) {
         let start = self.advance().pos;
-        let first = self.peek();
-        let position = first.pos;
-        if first.kind != Kind::Ident || !valid_segment(&first) {
-            self.error_at(position, "def 后必须是定义名".into());
-        }
+        let position = self.peek().pos;
         let name = self.qualified_name();
         let leaf = symbol::rwkernel_instruction_basename(&name);
         if leaf == "_" || leaf.is_empty() {
