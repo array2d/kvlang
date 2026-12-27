@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
 import os
 import re
 import shutil
@@ -245,10 +246,13 @@ def expected_diagnostic(source: Path) -> str:
     return marker[1].strip() if marker else ""
 
 
-def _run_test_file(f: Path, expects: list[str], env: dict, diagnostic: str = "") -> tuple[bool, str]:
+def _run_test_file(f: Path, expects: list[str], env: dict, diagnostic: str = "",
+                   compiler: Path | None = None) -> tuple[bool | None, str]:
     """Rust layout → kvspace(dsn) → runtime（bin/kvlang，链 C ABI），检查输出。"""
     group = f.parent.relative_to(ROOT / "tutorial").as_posix()
     libraries = [ROOT / "stdlib" / (name + ".kv") for name in LIBRARIES.get(group, ())]
+    if f.name == "lib_b.kv":
+        libraries.append(f.with_name("lib_a.kv"))
     store = Path(_C_DSN.removeprefix("shm://")).resolve()
     kernels = sorted((ROOT / "rwkernel").rglob("_*.c"))
     output = []
@@ -268,6 +272,16 @@ def _run_test_file(f: Path, expects: list[str], env: dict, diagnostic: str = "")
                 return layout.returncode == 1 and diagnostic in layout.stderr, layout.stderr.strip()[:240]
             if layout.returncode != 0:
                 return False, f"{source.name} layout failed: {layout.stderr.strip()[:140]}"
+            if source == f and compiler:
+                compiled = subprocess.run([compiler, "compile", address, "/lib/", "--rwfunc-only",
+                                           "-fdiagnostics-format=json"], capture_output=True, text=True,
+                                          timeout=CASE_TIMEOUT, cwd=directory, env=environment)
+                if compiled.returncode != 0:
+                    if compiled.returncode == 1 and compiled.stderr.startswith("{"):
+                        problem = json.loads(compiled.stderr.splitlines()[0])
+                        if problem.get("code") == "empty-library":
+                            return None, "initializer only"
+                    return False, f"v9 exit {compiled.returncode}: {compiled.stderr.strip()[-210:]}"
             entries = layout.stdout.removeprefix("ENTRY=").strip().splitlines()
             if source == f and not entries:
                 entries = ["test"]
@@ -323,11 +337,13 @@ def main():
                     help="DSN，必填且只接受 shm://（如 shm:///tmp/kv.shm）；无默认值")
     ap.add_argument("--layout-bin", default=LAYOUT_BIN, help="kvlanglayout 路径")
     ap.add_argument("--term-bin", default=TERM_BIN, help="kvlang 路径")
+    ap.add_argument("--v9-bin", type=Path, help="在另一个独立的 KVSpace 中用 v9 自动融合，核对相同的输出断言")
     ap.add_argument("--case-timeout", type=int, default=CASE_TIMEOUT,
                     help=f"单用例运行超时（秒），默认 {CASE_TIMEOUT}")
     args = ap.parse_args()
     LAYOUT_BIN, TERM_BIN = str(Path(args.layout_bin).resolve()), str(Path(args.term_bin).resolve())
     CASE_TIMEOUT = args.case_timeout
+    compiler = args.v9_bin.resolve() if args.v9_bin else None
     _C_DSN = args.kvspace
     if not _C_DSN:
         ap.error("缺少 --kvspace=：DSN 必填且只接受 shm://，例如 "
@@ -349,7 +365,7 @@ def main():
         print(f"{YELLOW}no .kv files found{NC}")
         sys.exit(0)
 
-    passed = failed = skipped = 0
+    passed = failed = skipped = compared = 0
     failures: list[dict] = []
     for f in files:
         rel = str(f.relative_to(ROOT))
@@ -364,6 +380,15 @@ def main():
             continue
         try:
             ok, detail = _run_test_file(f, expects, _KV_ENV, diagnostic)
+            if ok and compiler and expects:
+                optimized, detail = _run_test_file(f, expects, _KV_ENV, compiler=compiler)
+                if optimized is None:
+                    print(f"{YELLOW}  {rel}: {detail}{NC}")
+                else:
+                    compared += 1
+                    ok = optimized
+                    if not ok:
+                        detail = "v9: " + detail
             if ok:
                 print(f"{GREEN}✅ {prefix} {rel}{NC}")
                 passed += 1
@@ -385,6 +410,8 @@ def main():
                 sys.exit(1)
 
     _write_csv(failures)
+    if compiler:
+        print(f"v9 compare: {compared}")
     print(f"{YELLOW}══ {GREEN}PASS:{passed}{YELLOW}  {RED}FAIL:{failed}{YELLOW}  SKIP:{skipped} ══{NC}")
     print(f"report: {FAIL_CSV}")
     sys.exit(0 if failed == 0 else 1)
