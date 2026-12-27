@@ -272,30 +272,38 @@ static void stringAccess(const Library &library, Kernel &kernel, Instruction &st
                          std::map<string, string> &types) {
     auto base = "/lib/" + step.target;
     bool character = step.target == "string/_char";
-    require(!step.reads.empty(), "missing string operand");
-    const auto &value = step.reads.front();
-    bool literal = value.name.empty() && value.type.starts_with('[') && value.type.ends_with("]char/utf32");
-    require(literal || (!value.name.empty() && types.contains(value.name)),
-            "string access requires a bound input, literal or character from string/_char");
-    string input = step.target == "string/_ord" && step.reads.front().type == "char/utf32"
-                       ? "char/utf32" : "[]char/utf32";
+    bool pair = utf32Pair(step.target);
+    size_t count = character || pair ? 2 : 1;
     string output = character ? "char/utf32" : "int64";
-    require(step.reads.size() == (character ? 2u : 1u) && step.writes.size() == 1 &&
+    require(step.reads.size() == count && step.writes.size() == 1 &&
                 library.implementationTarget(step.target) == "slot" &&
-                library.text(base, "def rwkernel") == string{char(step.reads.size()), 0, 1, 0, 0} &&
-                accepts(library.parameter(base, -1), input) &&
-                (!character || library.parameter(base, -2) == "int64") &&
+                library.text(base, "def rwkernel") == string{char(count), 0, 1, 0, 0} &&
                 library.parameter(base, 1) == output,
             "incompatible UTF-32 slot signature for " + step.target);
     auto check = [&](const Operand &value, const string &type) {
         require(value.type == type && (value.name.empty() || types.emplace(value.name, type).first->second == type),
                 "expected " + type + " for " + step.target);
     };
-    if (!literal) check(value, input);
-    if (character) check(step.reads[1], "int64");
+    for (size_t i = 0; i < count; ++i) {
+        const auto &value = step.reads[i];
+        string input = character && i ? "int64" : "[]char/utf32";
+        if (step.target == "string/_ord" && value.type == "char/utf32") input = value.type;
+        require(accepts(library.parameter(base, -int(i + 1)), input), "incompatible read slot for " + step.target);
+        if (input == "[]char/utf32" && utf32Literal(value)) continue;
+        require(input == "int64" || types.contains(value.name), "string access requires a bound input, literal or character");
+        check(value, input);
+    }
     require(!step.writes.front().name.starts_with("*[0,-"), "cannot write a string result to a read parameter");
     check(step.writes[0], output);
     library.bindBuiltin(kernel, step.target);
+    if (pair) {
+        auto entry = std::ranges::find(kernel.implementations, step.target, &Implementation::name);
+        step.implementation = "implementation" + to_string(entry - kernel.implementations.begin());
+        if (entry == kernel.implementations.end()) {
+            require(library.text(base + "/.implementation/c/compiler") == "clang", "expected clang for " + step.target);
+            kernel.implementations.push_back({step.target, output, library.sources(step.target).files, {}, {}});
+        }
+    }
 }
 
 static void mapMember(const Library &library, Kernel &kernel, Instruction &step) {
@@ -666,7 +674,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
                             "isnullptr requires a parameter slot");
                     continue;
                 }
-                if (input.name == "_" && step.function) continue;
+                if (step.function && (input.name == "_" || utf32Literal(input))) continue;
                 auto separator = input.name.find('/');
                 if (separator != string::npos) {
                     auto group = std::ranges::find(function.inputs, input.name.substr(0, separator), &Operand::name);

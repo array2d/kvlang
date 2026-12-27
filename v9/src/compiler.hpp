@@ -39,8 +39,16 @@ inline bool arrayRead(const string &name) {
     return name == "compactarray/_at" || name == "compactarray/_numel";
 }
 
+inline bool utf32Literal(const Operand &value) {
+    return value.name.empty() && value.type.starts_with('[') && value.type.ends_with("]char/utf32");
+}
+
+inline bool utf32Pair(const string &name) {
+    return name == "string/_cmp" || name == "string/_find";
+}
+
 inline bool utf32Access(const string &name) {
-    return name == "string/_char" || name == "string/_ord" || name == "string/_len";
+    return utf32Pair(name) || name == "string/_char" || name == "string/_ord" || name == "string/_len";
 }
 
 inline constexpr auto structureFieldLookup = "kvspace.structure.field";

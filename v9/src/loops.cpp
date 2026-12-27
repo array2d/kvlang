@@ -45,10 +45,10 @@ class Flow {
             bool input = local(value) || std::ranges::find(function.inputs, value.name, &Operand::name) != function.inputs.end();
             if (step.target == "_isnullptr") {
                 if (index || !value.name.starts_with("[0,")) return false;
-            } else if ((!index && utf32Access(step.target)) ||
+            } else if (utf32Pair(step.target) || (!index && utf32Access(step.target)) ||
                        (step.function && readView(value.type)) ||
                        (!index && step.implementation == integerMemberLookup && rwkernel_map_binding(loopInput(value.type)))) {
-                if (!input || (value.name.empty() && !utf32Access(step.target))) return false;
+                if (!input || (value.name.empty() && !utf32Literal(value))) return false;
             } else if (!index && arrayRead(step.target)) {
                 if (loopInput(value.type) != RWKERNEL_READ_ARRAY || value.name.empty() ||
                     (!input && !function.inplace.contains(value.name))) return false;

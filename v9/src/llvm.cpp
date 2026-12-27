@@ -253,6 +253,12 @@ static llvm::Function *importSource(Module &module, const Implementation &entry,
         }
         arguments += name;
     }
+    bool pair = !standalone && utf32Pair(entry.name);
+    if (pair) {
+        result = "int64_t";
+        parameters = prototype = "const uint8_t *left,uint64_t left_length,const uint8_t *right,uint64_t right_length";
+        arguments = "left,left_length,right,right_length";
+    }
     string key = cSourceKey(entry.name);
     string source = "#include <stdint.h>\n#line 1 \"" + key + "\"\n" + entry.files.at(key) + "\n" + result +
                     " rwkernel" + leaf + "(" + (prototype.empty() ? "void" : prototype) + ");\n";
@@ -313,7 +319,9 @@ static llvm::Function *importSource(Module &module, const Implementation &entry,
                 throw Unsupported("cannot prove result type " + entry.result + " for " + entry.name, key, "unproven-result");
         }
     }
-    if (!standalone) checkFusion(*wrapper, entry.name, key);
+    if (pair) {
+        if (!wrapper->onlyReadsMemory()) throw Unsupported("expected read-only string computation", key);
+    } else if (!standalone) checkFusion(*wrapper, entry.name, key);
     for (auto &function : *input)
         if (&function != wrapper && !function.isDeclaration())
             function.setLinkage(llvm::GlobalValue::InternalLinkage);
@@ -598,15 +606,18 @@ struct LiteralPool {
     size_t length = 0;
 
     Value *address(Builder &builder, Value *end, const string &bytes) {
-        auto [entry, inserted] = distances.try_emplace(bytes, length + bytes.size());
+        auto [entry, inserted] = distances.try_emplace(bytes, length + KVSPACE_XVALUE_HEAD_LEN + bytes.size());
         if (inserted) length = entry->second;
         return builder.CreateConstGEP1_64(builder.getInt8Ty(), end, -entry->second);
     }
 
     void append(Bytes &image) const {
         image.resize(image.size() + length);
-        for (const auto &[bytes, distance] : distances)
-            std::memcpy(image.data() + image.size() - distance, bytes.data(), bytes.size());
+        for (const auto &[bytes, distance] : distances) {
+            auto header = image.data() + image.size() - distance;
+            llvm::support::endian::write64le(header, bytes.size());
+            std::memcpy(header + KVSPACE_XVALUE_HEAD_LEN, bytes.data(), bytes.size());
+        }
     }
 };
 
@@ -867,9 +878,14 @@ static void lowerFunction(Module &module, const Function &function, bool region,
         }
         vector<Value *> arguments;
         bool checkBinding = step.target == "_isnullptr";
-        if (!checkBinding)
-            for (size_t i = 0; i < step.reads.size(); ++i)
-                arguments.push_back(load(step.reads[i], -int(i + 1)));
+        if (!checkBinding) {
+            for (size_t i = 0; i < step.reads.size(); ++i) {
+                const auto &value = step.reads[i];
+                if (step.function && utf32Literal(value))
+                    arguments.push_back(builder.CreatePtrToInt(literals.address(builder, imageEnd, value.characters), word));
+                else arguments.push_back(load(value, -int(i + 1)));
+            }
+        }
         if (function.continuations.contains(row)) {
             calls.push(row, arguments);
             continue;
@@ -893,30 +909,34 @@ static void lowerFunction(Module &module, const Function &function, bool region,
         }
         if (utf32Access(step.target)) {
             requireBinding(step.writes.front().name);
+            auto view = [&](size_t index) -> std::pair<Value *, Value *> {
+                auto &text = step.reads[index];
+                auto header = text.name.empty() ? literals.address(builder, imageEnd, text.characters)
+                                                : builder.CreateIntToPtr(arguments[index], builder.getPtrTy());
+                Value *bytes = text.name.empty() ? static_cast<Value *>(builder.getInt64(text.characters.size()))
+                                                 : builder.CreateAlignedLoad(word, header, llvm::Align(1));
+                return {builder.CreateConstGEP1_64(builder.getInt8Ty(), header, KVSPACE_XVALUE_HEAD_LEN), bytes};
+            };
             const auto &text = step.reads.front();
             Value *result = arguments[0];
-            if (text.type != "char/utf32") {
-                Value *data;
-                if (text.name.empty()) {
-                    result = builder.getInt64(text.characters.size() / 4);
-                    data = nullptr;
-                } else {
-                    auto header = builder.CreateIntToPtr(arguments[0], builder.getPtrTy());
-                    result = builder.CreateLShr(builder.CreateAlignedLoad(word, header, llvm::Align(1)), 2);
-                    data = builder.CreateConstGEP1_64(builder.getInt8Ty(), header, KVSPACE_XVALUE_HEAD_LEN);
-                }
+            if (utf32Pair(step.target)) {
+                auto [left, first] = view(0);
+                auto [right, second] = view(1);
+                result = builder.CreateCall(module.getFunction(step.implementation), {left, first, right, second});
+            } else if (text.name.empty() && (step.target != "string/_char" || step.reads[1].name.empty())) {
+                auto length = text.characters.size() / 4;
+                auto index = step.target == "string/_char" ? step.reads[1].bits : 0;
+                if (step.target == "string/_len") result = builder.getInt64(length);
+                else if (index >= length) failAtRow(builder.getTrue(), builder.getInt32(-ERANGE), row);
+                else result = builder.getInt64(llvm::support::endian::read32le(text.characters.data() + 4 * index));
+            } else if (text.type != "char/utf32") {
+                auto [data, bytes] = view(0);
+                result = builder.CreateLShr(bytes, 2);
                 if (step.target != "string/_len") {
                     auto index = step.target == "string/_char" ? arguments[1] : builder.getInt64(0);
                     failAtRow(builder.CreateICmpUGE(index, result), builder.getInt32(-ERANGE), row);
-                    if (!data && llvm::isa<llvm::ConstantInt>(index)) {
-                        auto offset = llvm::cast<llvm::ConstantInt>(index)->getZExtValue();
-                        if (offset < text.characters.size() / 4)
-                            result = builder.getInt64(llvm::support::endian::read32le(text.characters.data() + 4 * offset));
-                    } else {
-                        if (!data) data = literals.address(builder, imageEnd, text.characters);
-                        auto address = builder.CreateGEP(builder.getInt32Ty(), data, index);
-                        result = builder.CreateZExt(builder.CreateAlignedLoad(builder.getInt32Ty(), address, llvm::Align(1)), word);
-                    }
+                    auto address = builder.CreateGEP(builder.getInt32Ty(), data, index);
+                    result = builder.CreateZExt(builder.CreateAlignedLoad(builder.getInt32Ty(), address, llvm::Align(1)), word);
                 }
             }
             builder.CreateStore(result, slots.at(step.writes.front().name));

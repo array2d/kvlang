@@ -2279,6 +2279,21 @@ jobs:
                   string/_char("A🍐中",1) -> letter:char/utf32
                   string/_ord(letter) -> *last
               }
+              def compare_text(*[]char/utf32 #text, *[]char/utf32 #part) -> (*int64 #order, *int64 #offset) {
+                  string/_cmp(*text,*part) -> *order
+                  string/_find(*text,*part) -> *offset
+              }
+              def search_text(*[]char/utf32 #text) -> (*int64 #order, *int64 #offset, *int64 #empty, *int64 #missing) {
+                  compare_text(*text,"🍐中") -> *order,*offset
+                  string/_find(*text,"") -> *empty
+                  string/_find(*text,"中🍐") -> *missing
+              }
+              def search_sample() -> () {
+                  search_text("A🍐中") -> order:int64, offset:int64, empty:int64, missing:int64
+                  _println(order,offset,empty,missing)
+                  compare_text("Ā","ÿ") -> unicode_order:int64, absent:int64
+                  _println(unicode_order,absent)
+              }
               def alphabet(*int64 #index) -> (*int64 #code) {
                   string/_char("A🍐中",*index) -> letter:char/utf32
                   string/_ord(letter) -> *code
@@ -2307,6 +2322,9 @@ jobs:
               assert execute("fixed_sample") == "3 65 127824"
               assert compile_code("fixed_text") == "/rwkernel/llvm/_fixed_text"
               assert execute("fixed_sample") == "3 65 127824"
+              for target in ["","compare_text","search_text"]:
+                  if target: assert compile_code(target) == "/rwkernel/llvm/_" + target
+                  assert execute("search_sample") == "-1 1 0 -1\n1 -1"
               for target in ["","alphabet_pair"]:
                   if target: assert compile_code(target) == "/rwkernel/llvm/_" + target
                   assert execute("alphabet_sample") == "127824 25991"
