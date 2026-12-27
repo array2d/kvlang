@@ -44,7 +44,8 @@ class Flow {
             const auto &value = step.reads[index];
             const auto &slot = function.bindingSlot(value);
             bool input = local(slot) || std::ranges::find(function.inputs, slot.name, &Operand::name) != function.inputs.end() ||
-                         (function.inplace.contains(slot.name) && rwkernel_group_binding(loopInput(slot.type)));
+                         (function.inplace.contains(slot.name) && rwkernel_group_binding(loopInput(slot.type))) ||
+                         (!index && step.implementation == integerMemberAddress && function.outputGroup(slot.name));
             if (step.target == "_isnullptr") {
                 if (index || !value.name.starts_with("[0,")) return false;
             } else if (utf32Pair(step.target) || (!index && utf32Access(step.target)) ||
@@ -61,7 +62,7 @@ class Flow {
         }
         if (step.memberWrite) {
             const auto &group = function.bindingSlot(step.writes.front());
-            return local(group) || function.inplace.contains(group.name);
+            return local(group) || function.outputGroup(group.name);
         }
         if (step.target == "string/_char")
             return step.writes.size() == 1 && local(step.writes.front()) && !step.writes.front().name.empty();

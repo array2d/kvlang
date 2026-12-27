@@ -1255,9 +1255,12 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
         if (cursor != end) return -EBADMSG;
     }
     for (size_t i = reads; i < parameters; ++i) {
-        if (!types[i] || types[i] == RWKERNEL_UNINITIALIZED ||
-            (signature.data[5 + i] & ~RWKERNEL_OPTIONAL) == RWKERNEL_INPLACE_ARRAY || rwkernel_group_binding(signature.data[5 + i] & ~RWKERNEL_OPTIONAL))
+        uint8_t binding = signature.data[5 + i] & ~RWKERNEL_OPTIONAL;
+        if (!types[i] || types[i] == RWKERNEL_UNINITIALIZED || binding == RWKERNEL_INPLACE_ARRAY) continue;
+        if (rwkernel_group_binding(binding)) {
+            if (originals[i].length) REQUIRE_SUCCESS(satisfy_member(frame, originals[i]));
             continue;
+        }
         Slice path = outputs[i - reads].path;
         if (!path.length)
             return -ENOENT;

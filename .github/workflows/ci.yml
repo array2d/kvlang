@@ -3080,6 +3080,12 @@ jobs:
               for name in ("update","fill_missing"):
                   assert ".region." in compile_code(name)
               assert execute() == "6 10 11"
+              command("bin/kvlanglayout","tutorial/08-leetcode/038_count_and_say.kv",store)
+              sequence = "1\n11\n21\n1211\n111221"
+              assert execute() == sequence
+              assert compile_code("copy_sequence").endswith(".region.3")
+              assert compile_code("next_seq").endswith(".region.4")
+              assert execute() == sequence
               stairs = Path("tutorial/08-leetcode/070_climb_stairs.kv").read_text()
               layout(stairs)
               assert execute() == "8"
@@ -3173,6 +3179,25 @@ jobs:
               before = error_stack("repeat_member",source,False)
               assert "i = int64:1" in before[1] and "cur = rwkernel:_copy" in before[1]
               assert error_stack("repeat_member",source,True,False) == before
+              for iterations, column in [(0, 1), (1, 2)]:
+                  source = """def write_groups(*int64 #count) -> (*'int64'int64 #first, *'int64'int64 #second) {
+                      i:int64 = 0
+                      while (i < *count) {
+                          i -> (*first)/{i}
+                          if (i > 0) { i -> (*second)/0 }
+                          i = i + 1
+                      }
+                  }
+                  def test() -> () {
+                      left/:'int64'int64 = {4}
+                      right/:'int64'int64 = {9}
+                      write_groups(COUNT) -> (left/,right/)
+                  }""".replace("COUNT",str(iterations))
+                  name = f"write_groups_{iterations}"
+                  source = source.replace("write_groups",name)
+                  before = error_stack(name,source,False)
+                  assert f"/.param/[0,{column}]" in before[0] and "[missing-write]" in before[0], before
+                  assert error_stack(name,source,True,False) == before
               empty = stairs.replace("climb(5)", "climb(0)")
               before = error_stack("climb", empty, False)
               assert "cur = rwkernel:_println" in before[1] and "  c = " not in before[1], before

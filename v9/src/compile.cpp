@@ -199,15 +199,20 @@ static std::optional<uint64_t> integerIndex(std::string_view group, std::string_
     return key;
 }
 
+const Operand *Function::outputGroup(const string &name) const {
+    auto group = std::ranges::find(outputs, name, &Operand::name);
+    return group != outputs.end() && rwkernel_group_binding(loopInput(group->type)) ? &*group : nullptr;
+}
+
 const Operand &Function::bindingSlot(const Operand &value) const {
     auto separator = value.name.find('/');
     if (separator == string::npos && !value.isMember()) return value;
     if (separator != string::npos && !value.name.starts_with('*')) ++separator;
     if (separator == value.name.size() && !value.isMember()) return value;
     auto name = value.name.substr(0, separator);
-    const auto &parameters = inplace.contains(name) ? outputs : inputs;
-    auto group = std::ranges::find(parameters, name, &Operand::name);
-    if (group != parameters.end() && rwkernel_group_binding(loopInput(group->type))) return *group;
+    if (auto group = outputGroup(name)) return *group;
+    auto group = std::ranges::find(inputs, name, &Operand::name);
+    if (group != inputs.end() && rwkernel_group_binding(loopInput(group->type))) return *group;
     auto local = localGroups.find(name);
     return local != localGroups.end() ? local->second : value;
 }
@@ -493,6 +498,7 @@ static void validateFlow(const Kernel &kernel, Function &function) {
         for (size_t index = 0; index < uses.size(); ++index) {
             auto &name = uses[index].name;
             if (name.empty() || defined.contains(name) || name == "_" || step.target == "_isnullptr") continue;
+            if (!index && step.implementation == integerMemberAddress && function.outputGroup(name)) continue;
             if (step.target == "_return" && (function.optional.contains(name) || function.recovery.contains(name))) continue;
             if (step.target == "_return" && name.starts_with("*[0,")) {
                 function.unprovenWrites.try_emplace(name, row);
@@ -738,8 +744,8 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
             if (step.memberWrite) {
                 auto &output = step.writes.front();
                 const auto &group = function.bindingSlot(output);
-                require(region && function.inplace.contains(group.name),
-                        "map updates require an inplace group and a recovery point");
+                require(region && function.outputGroup(group.name),
+                        "map updates require a bound output group and a recovery point");
                 if (&group != &output) bindField(library, output, group, 1);
             }
             if (!step.function && !member && !text && !primitive(step.target) && !numericConversion(step.target) &&
