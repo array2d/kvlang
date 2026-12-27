@@ -21,11 +21,7 @@
 def walk(*[]char/utf32 #path, *[]char/utf32 #indent, *int64 #down) -> () {
 	ms/:'[int64]'[]char/utf32 = {}
 	kvspace/members(*path) -> (ms/, n:int64)
-	0 -> i:int64
-	while (i < n) {
-		kvspace/_listat(ms/, i) -> mk:char/utf8
-		ms/{mk} -> nm8:[]char/utf32
-		char/utf32(nm8) -> nm:[]char/utf32
+	for (nm in ms/) {
 		*path + nm -> full:[]char/utf32
 		"" -> child:[]char/utf32
 		string/_find(nm, "/") -> sl:int64
@@ -48,7 +44,7 @@ def walk(*[]char/utf32 #path, *[]char/utf32 #indent, *int64 #down) -> () {
 				_println(*indent, nm)
 			} else {
 				xvaluehead/_getlangtype("/tmp/walk_lib_leaf") -> lt:[]char/utf8
-				char/utf32(lt) -> lts:[]char/utf32
+				string/_encode(lt) -> lts:[]char/utf32
 				_println(*indent, nm, lts)
 			}
 		} else {
@@ -57,7 +53,6 @@ def walk(*[]char/utf32 #path, *[]char/utf32 #indent, *int64 #down) -> () {
 				walk(child, *indent + "  ", *down - 1)
 			}
 		}
-		i + 1 -> i
 	}
 }
 def test() -> () {

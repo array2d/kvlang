@@ -11,7 +11,7 @@ def greet() -> () {
 }
 
 def test() -> () {
-	vthread/_create("greet") -> vid:char/utf8
+	vthread/_create("greet") -> vid:[]char/utf8
 	_println("created")
 	vthread/_run(vid)
 	_println("done")

@@ -13,7 +13,7 @@ def test() -> () {
 	sum:int64 = 0
 	xs:[]int64 = [0, 1, 2]
 	for (i in xs) {
-		vthread/_create("child") -> vid:char/utf8
+		vthread/_create("child") -> vid:[]char/utf8
 		vthread/_run(vid)
 		sum = sum + i + 1
 	}
