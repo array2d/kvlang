@@ -7,13 +7,8 @@ fn read_tutorial(path: &str) -> String {
         .unwrap_or_else(|e| panic!("读不到语料 {path:?}（tutorial 分组可能变了）: {e}"))
 }
 
-fn body(data: &[u8]) -> &[u8] {
-    kvkind::body(data)
-}
-
 fn sig(data: &[u8]) -> String {
-    let b = body(data);
-    String::from_utf8_lossy(&b[5.min(b.len())..]).into_owned()
+    kvkind::slot_text(kvkind::body(data))
 }
 
 fn slot_text(data: &[u8], lt: &str) -> String {

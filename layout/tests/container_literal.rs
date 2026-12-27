@@ -1,4 +1,4 @@
-use kvlanglayout::{init_dirs, Kv};
+use kvlanglayout::{init_dirs, kvkind, Kv};
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -48,18 +48,13 @@ fn body<'a>(wire: &'a [u8]) -> &'a [u8] {
 fn opcode(kv: &mut Kv, dir: &str, instruction: usize) -> String {
     let wire = kv.get_one(&format!("{dir}/.text/@[2]int32:{instruction},0"));
     assert!(!wire.is_empty(), "{dir}/.text/@[2]int32:{instruction},0 不存在");
-    let body = body(&wire);
-    String::from_utf8_lossy(&body[5..]).into_owned()
+    kvkind::rwkernel_sig(&wire)
 }
 
 fn write_type(kv: &mut Kv, dir: &str, instruction: usize) -> String {
     let wire = kv.get_one(&format!("{dir}/.text/@[2]int32:{instruction},1"));
     assert!(!wire.is_empty(), "{dir}/.text/@[2]int32:{instruction},1 不存在");
-    let body = body(&wire);
-    let text = String::from_utf8_lossy(&body[5..]).into_owned();
-    text.rsplit_once('\0')
-        .map(|(_, ty)| ty.to_string())
-        .unwrap_or_default()
+    kvkind::write_slot_name(&wire).1
 }
 
 fn connect(dir: &TempDir) -> Kv {

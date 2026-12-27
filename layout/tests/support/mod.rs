@@ -22,11 +22,7 @@ impl TempDirectory {
     }
 
     pub fn dsn(&self) -> String {
-        format!("shm://{}", self.0.join("store").display())
-    }
-
-    pub fn path(&self) -> &Path {
-        &self.0
+        format!("shm://{}", self.join("store").display())
     }
 
     pub fn join(&self, name: &str) -> PathBuf {

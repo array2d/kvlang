@@ -216,6 +216,9 @@ fn compile_simple_func() {
     assert_eq!(kv.langtype_of(src_key), "[]char/utf8");
     assert!(kv.get_one("/lib/sum.src").is_empty());
     let reconstructed = kvlanglayout::printlib(&mut kv, "/lib/sum");
+    assert!(reconstructed.contains(".text/[1,-1] rwkernel:*[0,-1]:int64"));
+    assert!(!reconstructed.contains('\0'));
+    assert!(!reconstructed.contains("@[2]int32:"));
     assert!(!reconstructed.contains(".src"));
     kv.del(src_key).unwrap();
     assert_eq!(kvlanglayout::printlib(&mut kv, "/lib/sum"), reconstructed);

@@ -261,7 +261,7 @@ fn command_list(store: &Store, arguments: &[String]) -> i32 {
     match store.list(&arguments[0]) {
         Ok(names) => {
             for name in names {
-                println!("{name}");
+                println!("{}", store::display_member(&name));
             }
             EXIT_OK
         }

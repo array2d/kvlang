@@ -166,20 +166,7 @@ fn numeric_op_after_member_read_uses_the_next_row() {
 
 fn slot_text(kv: &mut Kv, dir: &str, instruction: usize, column: i32) -> String {
     let wire = kv.get_one(&format!("{dir}/.text/@[2]int32:{instruction},{column}"));
-    let text: String = wire
-        .iter()
-        .map(|byte| {
-            if byte.is_ascii_graphic() || *byte == b' ' {
-                *byte as char
-            } else {
-                ' '
-            }
-        })
-        .collect();
-    text.split_whitespace()
-        .filter(|piece| *piece != "rwkernel" && *piece != "rwfunc")
-        .collect::<Vec<_>>()
-        .join(" ")
+    kvlanglayout::kvkind::rwkernel_sig(&wire)
 }
 
 #[test]

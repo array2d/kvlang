@@ -56,9 +56,7 @@ fn slot(kv: &mut Kv, key: &str) -> String {
             .unwrap_or("")
             .to_string();
     }
-    let b = body(&v);
-    let raw = String::from_utf8_lossy(&b[5.min(b.len())..]);
-    raw.split('\0').next().unwrap_or("").to_string()
+    kvkind::rwkernel_sig(&v)
 }
 
 fn plane(kv: &mut Kv, func: &str) -> BTreeMap<i32, (String, Vec<String>)> {

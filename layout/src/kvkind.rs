@@ -163,7 +163,6 @@ fn plain_value(k: &str, b: &[u8]) -> String {
             .chunks(4)
             .map(|c| char::from_u32(le_u32(c)).unwrap_or('\u{FFFD}'))
             .collect(),
-        "rwkernel" if b.get(4) == Some(&PARAMETER_REFERENCE) => slot_text(b),
         "rwkernel" | "rwfunc" | "def rwkernel" => {
             let (nr, nw, dynamic) = if b.len() >= 5 {
                 (
@@ -174,10 +173,10 @@ fn plain_value(k: &str, b: &[u8]) -> String {
             } else {
                 (0, 0, false)
             };
-            let sig = String::from_utf8_lossy(&b[5.min(b.len())..]).into_owned();
+            let sig = slot_text(b);
             let var = if dynamic { "..." } else { "" };
-            if nr == 0 && nw == 0 {
-                sig
+            if (nr == 0 && nw == 0) || b.get(4) == Some(&PARAMETER_REFERENCE) {
+                sig.replace('\0', ":")
             } else {
                 format!("(nr={nr},nw={nw}{var}) {sig}")
             }
