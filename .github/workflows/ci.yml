@@ -2699,6 +2699,15 @@ jobs:
                       }
                   }
                   def test() -> () { countdown(3) -> answer:int64 }""", ["frames=5","next = int64:2","[0,-1] = int64:0"]),
+                  ("empty_axis", """def empty_axis(*[2,0,3]float64 #array, *int64 #index) -> (*float64 #first, *float64 #last) {
+                      3.25 -> *first
+                      (*array)[0,*index,0] -> *last
+                  }
+                  def test() -> () {
+                      data:[2,0,3]float64 = []
+                      empty_axis(data,0) -> (before:float64,after:float64)
+                  }""", ["data = [2,0,3]float64:[]","[0,-1] = [2,0,3]float64:[]","before = float64:3.25",
+                         "[0,2] = None","cur = rwkernel:compactarray/_at"]),
                   ("lookup", """def lookup(*'int64'int64 #table) -> (*int64 #result) {
                       5 -> index:int64
                       (*table)/{index} -> value:int64

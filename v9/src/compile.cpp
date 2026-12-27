@@ -138,11 +138,11 @@ static void arrayAccess(const Library &library, Kernel &kernel, Instruction &ste
     require(loopInput(type) == RWKERNEL_READ_ARRAY && !array.name.empty(), "expected fixed array");
     auto cursor = type.data() + 1;
     auto end = type.data() + type.find(']');
-    size_t bytes = 8;
+    uint64_t bytes = 8;
     while (true) {
         uint32_t width;
         auto [next, error] = std::from_chars(cursor, end, width);
-        require(error == std::errc() && width && width <= UINT32_MAX / bytes, "invalid dimension " + type);
+        require(error == std::errc() && bytes * width <= UINT32_MAX, "invalid dimension " + type);
         bytes *= width;
         step.dimensions.push_back(width);
         if (next == end) break;
