@@ -1117,15 +1117,12 @@ static int restore_locals(Frame *frame, const SavedFrame *saved) {
         Binding binding;
         REQUIRE_SUCCESS(destination(frame, column, key, &type, &binding));
         if (kind == RWKERNEL_READ_ARRAY) {
-            frame->position.row = value;
-            Slot source;
-            REQUIRE_SUCCESS(resolve_operand(frame, -1, &source, NULL, NULL));
-            int64_t dimensions[KVLANG_XVALUE_COMPACT_MAX_AXES];
-            CompactShape shape;
-            REQUIRE_SUCCESS(compact_inspect(source, dimensions, &shape));
+            const uint64_t *dimensions = saved->locals + 2 * i + 2;
+            i += KVLANG_XVALUE_COMPACT_MAX_AXES / 2;
+            if (!value) continue;
             char name[sizeof "[4294967295]int64"];
-            snprintf(name, sizeof name, "[%u]int64", shape.rank);
-            REQUIRE_SUCCESS(store(frame->space, key, name, dimensions, shape.rank * sizeof *dimensions));
+            snprintf(name, sizeof name, "[%u]int64", (unsigned)value);
+            REQUIRE_SUCCESS(store(frame->space, key, name, dimensions, value * sizeof *dimensions));
         } else if (kind == RWKERNEL_INTEGER_MAP) {
             REQUIRE_SUCCESS(binding_key(frame, -1, &binding));
             kvspace_segment_t member = {&value, sizeof value, KVSPACE_INT64, 0};

@@ -715,7 +715,7 @@ static void planContinuations(const Kernel &kernel, Function &function) {
         for (const auto &input : function.inputs)
             if (readView(input.type)) saved.erase(input.name);
         std::erase_if(saved, [&](const auto &name) { return function.frameLocals.contains(name); });
-        size_t words = 1 + saved.size() + 2 * function.frameLocals.size();
+        size_t words = 1 + saved.size() + function.localWords;
         if (words > UINT16_MAX) throw Unsupported("too many live values at recursive call");
         function.frameWords = std::max(function.frameWords, uint16_t(words));
         function.continuations[row] = {saved.begin(), saved.end()};
@@ -879,14 +879,13 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
     validateFlow(kernel, function);
     function.writesAtReturn = writesOnlyAtReturn(kernel, function);
     classifyRecursion(function);
-    if (!function.retained.empty())
-        require(std::ranges::none_of(function.rows, [](const auto &row) {
-            return row.second.target == "compactarray/_shape";
-        }), "a local array shape cannot cross a suspended recursive call");
+    bool localShape = std::ranges::any_of(function.rows, [](const auto &row) {
+        return row.second.target == "compactarray/_shape";
+    });
     bool traceRecursion = !kernel.region() && (!function.tail.empty() || !function.retained.empty()) &&
                           (!kernel.functions.front().inplace.empty() || std::ranges::any_of(kernel.functions, mayFail));
     function.traceTail = !function.tail.empty() && traceRecursion;
-    if (region || (!kernel.region() && (function.retained.empty() || traceRecursion))) {
+    if (region || (!kernel.region() && (function.retained.empty() || traceRecursion || localShape))) {
         for (const auto &[row, step] : function.rows) {
             for (size_t column = 0; column < step.writes.size(); ++column) {
                 const auto &output = step.writes[column];
@@ -895,7 +894,8 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
                 if (region && std::ranges::find(function.outputs, name, &Operand::name) != function.outputs.end()) continue;
                 uint8_t kind = step.target == "kvlang/_resolvekey" ? RWKERNEL_INTEGER_MAP :
                                step.target == "compactarray/_shape" ? RWKERNEL_READ_ARRAY : scalar(output.type);
-                function.frameLocals.try_emplace(name, uint64_t(row) << 32 | (column + 1) << 8 | kind);
+                if (function.frameLocals.try_emplace(name, uint64_t(row) << 32 | (column + 1) << 8 | kind).second)
+                    function.localWords += 2 + (kind == RWKERNEL_READ_ARRAY ? KVLANG_XVALUE_COMPACT_MAX_AXES : 0);
             }
         }
     }

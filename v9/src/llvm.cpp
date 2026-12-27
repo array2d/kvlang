@@ -427,7 +427,38 @@ struct Continuations {
     }
 
     Value *savedLocals(Value *record) const {
-        return address(record, function.frameWords - 2 * function.frameLocals.size());
+        return address(record, function.frameWords - function.localWords);
+    }
+
+    void bindShape(const string &name, Value *dimensions, Value *rank) const {
+        auto view = saved.at(name);
+        builder.CreateStore(dimensions, address(view, offsetof(KVLangArrayBinding, data) / sizeof(uint64_t)));
+        builder.CreateStore(rank, address(view, offsetof(KVLangArrayBinding, elements) / sizeof(uint64_t)));
+        builder.CreateStore(builder.getInt64(1), address(view, offsetof(KVLangArrayBinding, rank) / sizeof(uint64_t)));
+        builder.CreateStore(rank, address(view, offsetof(KVLangArrayBinding, dimensions) / sizeof(uint64_t)));
+        builder.CreateStore(builder.CreatePtrToInt(view, builder.getInt64Ty()), slots.at(name));
+    }
+
+    void saveShape(Value *view, Value *record, Value *absent) const {
+        auto present = block("shape.present");
+        auto copy = block("shape.axis");
+        auto done = block("shape.saved");
+        builder.CreateStore(builder.getInt64(0), record);
+        builder.CreateCondBr(absent, done, present);
+        builder.SetInsertPoint(present);
+        auto rank = load(address(view, offsetof(KVLangArrayBinding, elements) / sizeof(uint64_t)));
+        auto source = builder.CreateLoad(builder.getPtrTy(), view);
+        builder.CreateStore(rank, record);
+        builder.CreateBr(copy);
+        builder.SetInsertPoint(copy);
+        auto word = builder.getInt64Ty();
+        auto axis = builder.CreatePHI(word, 2);
+        axis->addIncoming(builder.getInt64(0), present);
+        auto next = builder.CreateAdd(axis, builder.getInt64(1));
+        builder.CreateStore(load(builder.CreateGEP(word, source, axis)), builder.CreateGEP(word, record, next));
+        axis->addIncoming(next, copy);
+        builder.CreateCondBr(builder.CreateICmpULT(next, rank), copy, done);
+        builder.SetInsertPoint(done);
     }
 
     void spill(Value *record, bool reset) const {
@@ -435,10 +466,16 @@ struct Continuations {
         for (auto &[name, coordinate] : function.frameLocals) {
             auto state = builder.CreateLoad(builder.getInt8Ty(), written.at(name));
             auto absent = builder.CreateICmpEQ(state, builder.getInt8(RWKERNEL_UNINITIALIZED));
-            auto key = builder.CreateSelect(absent, builder.getInt64(0), builder.getInt64(coordinate));
-            auto value = builder.CreateSelect(absent, builder.getInt64(0), load(saved.at(name)));
-            builder.CreateStore(key, address(record, index++));
-            builder.CreateStore(value, address(record, index++));
+            if (uint8_t(coordinate) == RWKERNEL_READ_ARRAY) {
+                builder.CreateStore(builder.getInt64(coordinate), address(record, index));
+                saveShape(saved.at(name), address(record, index + 1), absent);
+                index += 2 + KVLANG_XVALUE_COMPACT_MAX_AXES;
+            } else {
+                auto key = builder.CreateSelect(absent, builder.getInt64(0), builder.getInt64(coordinate));
+                auto value = builder.CreateSelect(absent, builder.getInt64(0), load(saved.at(name)));
+                builder.CreateStore(key, address(record, index++));
+                builder.CreateStore(value, address(record, index++));
+            }
             if (reset) builder.CreateStore(builder.getInt8(RWKERNEL_UNINITIALIZED), written.at(name));
         }
     }
@@ -446,10 +483,16 @@ struct Continuations {
     void restore(Value *record) const {
         size_t index = 0;
         for (auto &[name, coordinate] : function.frameLocals) {
-            auto absent = builder.CreateICmpEQ(load(address(record, index++)), builder.getInt64(0));
+            auto key = load(address(record, index++));
+            auto value = load(address(record, index++));
+            bool shape = uint8_t(coordinate) == RWKERNEL_READ_ARRAY;
+            auto absent = builder.CreateICmpEQ(shape ? value : key, builder.getInt64(0));
             auto tag = builder.CreateSelect(absent, builder.getInt8(RWKERNEL_UNINITIALIZED), builder.getInt8(coordinate));
             builder.CreateStore(tag, written.at(name));
-            builder.CreateStore(load(address(record, index++)), saved.at(name));
+            if (shape) {
+                bindShape(name, address(record, index), value);
+                index += KVLANG_XVALUE_COMPACT_MAX_AXES;
+            } else builder.CreateStore(value, saved.at(name));
         }
     }
 
@@ -463,7 +506,7 @@ struct Continuations {
         auto index = builder.getInt32Ty();
         auto callback = body->getParent()->getOrInsertFunction("kvlang.failure.frame", pointer, pointer,
                                                                index, index, index, index);
-        auto values = builder.CreateCall(callback, {trace, depth, row, builder.getInt32(function.frameLocals.size()),
+        auto values = builder.CreateCall(callback, {trace, depth, row, builder.getInt32(function.localWords / 2),
                                                    builder.getInt32(complete)});
         builder.CreateCondBr(builder.CreateIsNull(values), next, write);
         builder.SetInsertPoint(write);
@@ -676,7 +719,7 @@ static void lowerFunction(Module &module, const Function &function, uint32_t reg
     for (auto &input : function.inputs) allocate(input.name);
     std::map<uint32_t, BasicBlock *> blocks;
     std::map<const Operand *, std::pair<Value *, Value *>> fields;
-    std::map<uint32_t, Value *> shapes;
+    std::map<string, Value *> saved;
     auto allocateField = [&](const Operand &operand) {
         if (operand.field.empty()) return;
         auto path = literals.address(builder, imageEnd, operand.field + operand.type + '\0');
@@ -687,8 +730,8 @@ static void lowerFunction(Module &module, const Function &function, uint32_t reg
         fields.emplace(&operand, std::pair{path, result});
     };
     for (auto &[row, step] : function.rows) {
-        if (step.target == "compactarray/_shape")
-            shapes[row] = builder.CreateAlloca(word, builder.getInt64(offsetof(KVLangArrayBinding, dimensions) / sizeof(uint64_t) + 1));
+        if (step.target == "compactarray/_shape" && !saved.contains(step.writes.front().name))
+            saved[step.writes.front().name] = builder.CreateAlloca(word, builder.getInt64(offsetof(KVLangArrayBinding, dimensions) / sizeof(uint64_t) + 1));
         for (auto &input : step.reads) allocateField(input);
         for (auto &output : step.writes) {
             allocate(output.name);
@@ -701,11 +744,9 @@ static void lowerFunction(Module &module, const Function &function, uint32_t reg
         written[name] = builder.CreateAlloca(builder.getInt8Ty());
         builder.CreateStore(builder.getInt8(RWKERNEL_UNINITIALIZED), written[name]);
     }
-    std::map<string, Value *> saved;
-    for (const auto &[name, coordinate] : function.frameLocals) {
-        uint8_t kind = coordinate;
-        saved[name] = kind == RWKERNEL_INTEGER_MAP || kind == RWKERNEL_READ_ARRAY ? builder.CreateAlloca(word) : slots.at(name);
-    }
+    for (const auto &[name, coordinate] : function.frameLocals)
+        if (!saved.contains(name))
+            saved[name] = uint8_t(coordinate) == RWKERNEL_INTEGER_MAP ? builder.CreateAlloca(word) : slots.at(name);
     Continuations calls{builder, body, function, slots, written, saved, blocks, function.leaf};
     bool recursive = function.frameWords || !function.tail.empty();
     if (recursive) {
@@ -1006,18 +1047,8 @@ static void lowerFunction(Module &module, const Function &function, uint32_t reg
                 return builder.CreateLoad(word, builder.CreateConstGEP1_64(builder.getInt8Ty(), view, offset));
             };
             if (step.target == "compactarray/_shape") {
-                auto shape = shapes.at(row);
-                auto rank = field(offsetof(KVLangArrayBinding, rank));
-                auto axis = offsetof(KVLangArrayBinding, dimensions);
-                auto store = [&](size_t offset, Value *value) {
-                    builder.CreateStore(value, builder.CreateConstGEP1_64(builder.getInt8Ty(), shape, offset));
-                };
-                store(offsetof(KVLangArrayBinding, data), builder.CreateConstGEP1_64(builder.getInt8Ty(), view, axis));
-                store(offsetof(KVLangArrayBinding, elements), rank);
-                store(offsetof(KVLangArrayBinding, rank), builder.getInt64(1));
-                store(axis, rank);
-                builder.CreateStore(builder.CreatePtrToInt(shape, word), slots.at(output.name));
-                if (saved.contains(output.name)) builder.CreateStore(builder.getInt64(row), saved.at(output.name));
+                auto axes = builder.CreateConstGEP1_64(builder.getInt8Ty(), view, offsetof(KVLangArrayBinding, dimensions));
+                calls.bindShape(output.name, axes, field(offsetof(KVLangArrayBinding, rank)));
             } else if (step.target == "compactarray/_numel") {
                 builder.CreateStore(field(offsetof(KVLangArrayBinding, elements)), slots.at(output.name));
             } else {
