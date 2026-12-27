@@ -560,7 +560,8 @@ class BenchmarkTest(unittest.TestCase):
             mock.patch.object(MODULE, "run_benchmarks", return_value=0) as bench,
             mock.patch.object(subprocess, "run") as run,
             mock.patch.object(
-                sys, "argv", ["test.py", "--bench", "--no-build", "--filter", "keep"],
+                sys, "argv",
+                ["test.py", "--bench", "--no-build", "--filter", "keep", f"--kvspace=shm://{self.root}/store"],
             ),
             self.assertRaises(SystemExit) as exit_context,
         ):
