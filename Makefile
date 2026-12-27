@@ -32,58 +32,9 @@ all: stale-gate layout runtimec3
 test: all
 	python3 tutorial/test.py --no-build --kvspace=shm:///tmp/kvlang-test.shm
 
-define BENCHMARK_FIXTURES
-import re, shutil, sys, tempfile
-from pathlib import Path
-from benchmark import run
-
-def migrate(source):
-    inplace = {}
-    def bind(match):
-        name, inputs, outputs = match.groups()
-        reads = inputs.split(", ")
-        writes = [slot.split(":")[0] for slot in outputs.split(", ")]
-        pairs = [(i, writes.index(key)) for i,key in enumerate(reads) if key in writes]
-        if not pairs:
-            return match[0]
-        assert inplace.setdefault(name, pairs) == pairs
-        return name + "(" + ", ".join(key for key in reads if key not in writes) + ") -> (" + outputs + ")"
-    source = re.sub(r"(?m)(?<=\t)(\w+)\(([\w, ]+)\) -> \(([\w,: ]+)\)", bind, source)
-    declarations = source.split("rwfunc ")
-    for index in range(1, len(declarations)):
-        signature, body = declarations[index].split("{", 1)
-        for name in re.findall(r"(?<=[( ])int64 #(\w+)", signature):
-            body = re.sub(r"\b" + name + r"\b", "*" + name, body)
-        signature = re.sub(r"(?<=[( ])int64 #", "*int64 #", signature)
-        name, slots = signature.split("(", 1)
-        if name in inplace:
-            inputs, outputs = slots.split(") -> (")
-            reads, writes = inputs.split(", "), outputs.rstrip(") ").split(", ")
-            for read, write in reversed(inplace[name]):
-                old = reads.pop(read).split("#")[1]
-                new = writes[write].split("#")[1]
-                body = re.sub(r"\*" + old + r"\b", "*" + new, body)
-                writes[write] = "inplace " + writes[write]
-            signature = name + "(" + ", ".join(reads) + ") -> (" + ", ".join(writes) + ") "
-        declarations[index] = signature + "{" + body
-    return "def ".join(declarations)
-
-if sys.argv.pop(1) == "benchmark-library":
-    run.FUSION_TARGETS = dict.fromkeys(run.SWEEP, ("",))
-    sys.argv.append("--no-write")
-with tempfile.TemporaryDirectory() as directory:
-    destination = sys.argv.pop(1)
-    run.CASES_DIR = shutil.copytree(run.CASES_DIR, Path(destination or directory) / "cases")
-    for source in run.CASES_DIR.glob("*/*.kv"):
-        source.write_text(migrate(source.read_text()))
-    if not destination:
-        sys.exit(run.main())
-endef
-
-.PHONY: benchmark benchmark-library
-benchmark benchmark-library: export BENCHMARK_FIXTURES := $(BENCHMARK_FIXTURES)
-benchmark benchmark-library:
-	@python3 -B -u -c "$$BENCHMARK_FIXTURES" "$@" "$(BENCHMARK_DIRECTORY)" $(BENCHMARK_OPTIONS)
+.PHONY: benchmark
+benchmark:
+	@python3 -B -u benchmark/run.py $(if $(BENCHMARK_DIRECTORY),--prepare "$(BENCHMARK_DIRECTORY)") $(BENCHMARK_OPTIONS)
 
 .PHONY: v9
 v9: layout

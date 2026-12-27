@@ -14,7 +14,7 @@ body:
       label: 测量
       description: 复现命令 + 数据（ns/op 或总耗时），标注后端与规模
       placeholder: |
-        `python3 benchmark/run.py -k iops --backends shm`
+        `python3 benchmark/run.py -k iops --no-write`
         N=2000: kv-shm 15.996ms / python 91.4µs
     validations:
       required: true

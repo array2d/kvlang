@@ -407,7 +407,7 @@ python3 error_cases/error_test.py --kvspace=shm:///tmp/errors
 
 ## Benchmark
 
-[跨语言基准](benchmark/README.md) 对比 kvlang、Python、Rust 和 C。runtimec3 使用共享内存运行全部十个程序。每个案例测试三档规模，分别验证发布和不发布机器码的结果。融合检查单独编译 14 个指定函数，其中 prime_sieve 只编译内层循环。
+[跨语言基准](benchmark/README.md) 包括十个程序，每个程序运行三档规模。每行对比 KVLang 纯解释、v9 自动融合、C、Rust 和 Python。两组 KVLang 使用独立的 KVSpace，只有自动融合组调用 v9，由它遍历 `/lib/` 选择函数和区域。
 
 十个 case：`binary_search`、`binary_trees`、`fib`、`hash_table`、`iops`、`k_nucleotide`、`matmul`、`nqueens`、`prime_sieve`、`quicksort`。
 

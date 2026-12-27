@@ -1,30 +1,10 @@
 #!/usr/bin/env python3
-"""kvlang 跨语言 / 跨后端性能基准。
-
-同一算法四份逻辑等价实现（cases/<name>/<name>.{kv,py,rs,c}）。
-kvlang 使用 runtimec3 和共享内存 KVSpace。历史快照保留其它后端列。
-python / rust / c 与后端无关，作原生/脚本基线各一列。
-
-设计目标：跨版本长期可比。
-- 例子规模写死在各实现里，勿随版本改动；每份实现打印 `__bench_input: <规模>`
-  （仅 kvlang 那份被采纳，与语言无关），落 csv 的 input 列。
-- 计时约定稳定：每份实现打印一行 `__bench_ns: <整数纳秒>`，功能输出在前。
-- 每次运行落一个独立快照文件 results/results-<tag>-<UTC 时间戳>.csv，
-  文件名带 kvlang 版本与运行时刻；行内另记 python/rust/c 工具链版本。
-
-用法：
-    python3 benchmark/run.py                 # 全部 case，min of 3，写快照
-    python3 benchmark/run.py -k prime_sieve  # 只跑某 case
-    python3 benchmark/run.py --repeat 1      # 快跑（不取 min）
-    python3 benchmark/run.py --no-write      # 只打印不落 csv
-    python3 benchmark/run.py -k iops --no-publish --no-write
-    python3 benchmark/run.py --show          # 汇总 results/ 历史，不跑
-"""
 import argparse
 import csv
 import os
 import platform
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -37,19 +17,13 @@ CASES_DIR = ROOT / "cases"
 RESULTS_DIR = ROOT / "results"
 BENCH_RE = re.compile(r"__bench_ns:\s*(\d+)")
 INPUT_RE = re.compile(r"__bench_input:\s*(.+)")
-KERNELS = KVLANG_ROOT / "rwkernel"
-HOST_SOURCES = (KERNELS / "_println.c", KERNELS / "time/_now.c")
-COMPUTE_SOURCES = sorted(set(KERNELS.rglob("_*.c")).difference(HOST_SOURCES))
+KERNELS = sorted((KVLANG_ROOT / "rwkernel").rglob("_*.c"))
 LAYOUT = KVLANG_ROOT / "bin/kvlanglayout"
 COMPILER = KVLANG_ROOT / "bin/v9"
-NATIVE = ("python", "rust", "c")
-EXT = {"kvlang": ".kv", "python": ".py", "rust": ".rs", "c": ".c"}
+MODES = ("kvlang_interpreted", "kvlang_fused", "c", "rust", "python")
+EXT = {"c": ".c", "rust": ".rs", "python": ".py"}
 
-# 输入规模阶梯：每个 case 在这一串规模上各跑一遍，逐点落一行 csv。
-# 规模点亦属冻结契约——一经确定勿改，跨版本才可按同一规模对比。
-# scale 传入方式：kvlang 走源码 __SCALE__ 占位替换；python/rust/c 走环境变量 BENCH_SCALE。
-# 上限刻意放低，确保三后端全量约 1 小时内跑完（v0.2.5 每操作一次 KV 往返、常数因子仍大，
-# 后续版本会持续优化、逐步逼近 python，这套快照正是用来逐版本追踪那条加速曲线的）。
+
 SWEEP = {
     "iops":          [500, 1000, 2000],
     "prime_sieve":   [50, 75, 100],
@@ -62,33 +36,14 @@ SWEEP = {
     "matmul":        [4, 6, 8],
     "k_nucleotide":  [3, 5, 8],
 }
-FUSION_TARGETS = {
-    "binary_search": ("record_match",),
-    "binary_trees": ("expand_node",),
-    "fib": ("fibonacci_arguments",),
-    "hash_table": ("advance_hash", "record_hit"),
-    "iops": ("increment_counters", "iops"),
-    "k_nucleotide": ("count_nucleotide",),
-    "matmul": ("matrix_offsets",),
-    "nqueens": ("finish_placement",),
-    "prime_sieve": ("advance_candidate", "prime_sieve"),
-    "quicksort": ("partition_bounds", "split_partition"),
-}
-SCALE_ENV = "BENCH_SCALE"   # python/rust/c 从此环境变量读规模
-SCALE_TOKEN = "__SCALE__"   # kvlang 源码里的规模占位符
-# case 结构版本：历史 CSV 一律视为 1（不回填）；改 case 结构或计时代码路径必须 +1，
-# 只改注释/无关字段不升。跨 harness_rev 只能看趋势，不能做精确回归判定。
-HARNESS_REV = 5
+HARNESS_REV = 6
 FIELDS = ["timestamp", "version", "commit", "cpu", "case", "input", "samples",
-          "kvlang_shm_ns", "kvlang_fs_ns", "kvlang_redis_ns",
-          "python_ns", "rust_ns", "c_ns",
-          "python_ver", "rust_ver", "c_ver", "native_opt", "valid",
-          "harness_rev"]
+          *(mode + "_ns" for mode in MODES), "v9_artifacts",
+          "python_ver", "rust_ver", "c_ver", "native_opt", "valid", "harness_rev"]
 
 
-def sh(cmd, timeout=None, env=None):
-    return subprocess.run(cmd, capture_output=True, text=True,
-                          timeout=timeout, env=env)
+def sh(cmd):
+    return subprocess.run(cmd, capture_output=True, text=True, check=True)
 
 
 def git_version():
@@ -115,6 +70,8 @@ def tool_versions():
 
 def cpu_model():
     """CPU 型号——跨机对比的前提。"""
+    if sys.platform == "darwin":
+        return sh(["sysctl", "-n", "machdep.cpu.brand_string"]).stdout.strip()
     try:
         for ln in Path("/proc/cpuinfo").read_text().splitlines():
             if ln.startswith("model name"):
@@ -125,127 +82,111 @@ def cpu_model():
 
 
 def parse(out):
-    """(bench_ns|None, input|None, 功能输出) —— 剥掉两种标记行，其余为功能输出。"""
-    ns, inp, func = None, None, []
-    for ln in out.splitlines():
-        m, mi = BENCH_RE.search(ln), INPUT_RE.search(ln)
-        if m:
-            ns = int(m.group(1))
-        elif mi:
-            inp = mi.group(1).strip()
+    times, inputs, output = [], [], []
+    for line in out.splitlines():
+        if match := BENCH_RE.fullmatch(line):
+            times.append(int(match[1]))
+        elif match := INPUT_RE.fullmatch(line):
+            inputs.append(match[1])
         else:
-            func.append(ln)
-    return ns, inp, "\n".join(func).rstrip()
+            output.append(line)
+    if len(times) != 1 or len(inputs) > 1 or not any(output):
+        raise RuntimeError(f"invalid benchmark output {out!r}")
+    return times[0], inputs[0] if inputs else None, "\n".join(output)
 
 
-# 禁用 -O2/-O3 的过度优化：那些优化会把无外部副作用的循环闭式折叠/消除
-# （iops 的 a+=1 在 gcc -O2 下 2000 次循环塌成常量，88ns 纯失真），
-# -O1 保留真实工作量又不做激进变换。python 解释执行无编译期优化，不涉及。
 NATIVE_OPT = "gcc -O1 / rustc opt-level=1 / cpython"
 
 
-def compile_native(lang, src, workdir):
-    exe = workdir / "bench.out"
-    if lang == "rust":
-        cc = sh(["rustc", "-C", "opt-level=1", "-o", str(exe), str(src)])
-    else:
-        cc = sh(["gcc", "-O1", "-o", str(exe), str(src)])
-    if cc.returncode != 0:
-        raise RuntimeError(f"{lang} 编译失败:\n{cc.stderr}")
-    return [str(exe)]
+def normalize_source(source):
+    inplace = {}
+    def bind(match):
+        name, inputs, outputs = match.groups()
+        reads = inputs.split(", ")
+        writes = [slot.split(":")[0] for slot in outputs.split(", ")]
+        pairs = [(i, writes.index(key)) for i, key in enumerate(reads) if key in writes]
+        if not pairs:
+            return match[0]
+        if inplace.setdefault(name, pairs) != pairs:
+            raise ValueError(f"inconsistent inplace arguments for {name}")
+        return name + "(" + ", ".join(key for key in reads if key not in writes) + ") -> (" + outputs + ")"
+    source = re.sub(r"(?m)(?<=\t)(\w+)\(([\w, ]+)\) -> \(([\w,: ]+)\)", bind, source)
+    declarations = source.split("rwfunc ")
+    for index in range(1, len(declarations)):
+        signature, body = declarations[index].split("{", 1)
+        for name in re.findall(r"(?<=[( ])int64 #(\w+)", signature):
+            body = re.sub(r"\b" + name + r"\b", "*" + name, body)
+        signature = re.sub(r"(?<=[( ])int64 #", "*int64 #", signature)
+        name, slots = signature.split("(", 1)
+        if name in inplace:
+            inputs, outputs = slots.split(") -> (")
+            reads, writes = inputs.split(", "), outputs.rstrip(") ").split(", ")
+            for read, write in reversed(inplace[name]):
+                old = reads.pop(read).split("#")[1]
+                new = writes[write].split("#")[1]
+                body = re.sub(r"\*" + old + r"\b", "*" + new, body)
+                writes[write] = "inplace " + writes[write]
+            signature = name + "(" + ", ".join(reads) + ") -> (" + ", ".join(writes) + ") "
+        declarations[index] = signature + "{" + body
+    return "def ".join(declarations)
 
 
-def benchmark_source(case_dir, scale):
-    text = (case_dir / (case_dir.name + ".kv")).read_text()
-    return text.replace(SCALE_TOKEN, str(scale))
+def execute(*command, timeout, source=None, env=None):
+    result = subprocess.run(command, text=True, input=source, timeout=timeout, env=env, capture_output=True)
+    if result.returncode:
+        raise RuntimeError(f"{Path(command[0]).name} exit {result.returncode}\n{result.stderr.strip()}")
+    return result.stdout
 
 
-def check_fusion(cases, args):
-    for case in cases:
-        for scale in SWEEP[case.name]:
-            with tempfile.TemporaryDirectory() as directory:
-                print(f"{case.name} {scale}", flush=True)
-                prepare_kvlang(case, args, directory, scale)
+def prepare_kvlang(source, directory, mode, args):
+    connection = f"shm://{directory}/{mode}"
+    execute(LAYOUT, "rwkernel", connection, "clang", *KERNELS, timeout=args.timeout)
+    execute(LAYOUT, "/dev/stdin", connection, source=source, timeout=args.timeout)
+    artifacts = []
+    if mode == "kvlang_fused":
+        artifacts = execute(COMPILER, "compile", connection, "/lib/", "--rwfunc-only",
+                            timeout=args.timeout).splitlines()
+        if not artifacts:
+            raise RuntimeError("v9 did not publish any rwfunc or region")
+    return lambda: execute(args.kvlang_bin, "run", connection, "/lib/test", timeout=args.timeout), artifacts
 
 
-def prepare_kvlang(case_dir, args, workdir, scale):
-    connection = f"shm://{workdir}/bench.shm"
-
-    def execute(*command, source=None):
-        result = subprocess.run(command, text=True, input=source, timeout=args.timeout, capture_output=True)
-        if result.returncode:
-            raise RuntimeError(f"{Path(command[0]).name} exit {result.returncode}: {result.stderr.strip().splitlines()[-1] if result.stderr else command[0]}")
-        return result.stdout
-
-    execute(LAYOUT, "rwkernel", connection, "clang", *COMPUTE_SOURCES)
-    execute(LAYOUT, "rwkernel", connection, "clang", "--host", *HOST_SOURCES)
-    execute(LAYOUT, "/dev/stdin", connection, source=benchmark_source(case_dir, scale))
-    options = ["--no-publish"] if args.no_publish else []
-    for function in FUSION_TARGETS[case_dir.name]:
-        result = execute(COMPILER, "compile", connection, "/lib/" + function, *options)
-        if args.check_fusion:
-            print(result.strip())
-    return lambda: execute(args.kvlang_bin, "run", connection, "/lib/test")
-
-
-def run_native(lang, case_dir, workdir, scale):
-    # python/rust/c 源码不含占位符，规模经环境变量 BENCH_SCALE 传入（编译与规模无关，只运行时读取）。
-    src = case_dir / (case_dir.name + EXT[lang])
+def run_native(lang, case_dir, directory, scale, timeout):
+    source = case_dir / (case_dir.name + EXT[lang])
     if lang == "python":
-        cmd = [sys.executable, str(src)]
+        command = [sys.executable, source]
     else:
-        cmd = compile_native(lang, src, workdir)
-    env = {**os.environ, SCALE_ENV: str(scale)}
-
-    def _run():
-        return sh(cmd, timeout=300, env=env).stdout
-    return _run
-
-
-def sample(runner, repeat, func_sink, key):
-    """返回 (min_ns|None, input|None)。"""
-    best, inp = None, None
-    for _ in range(repeat):
-        ns, i, f = parse(runner())
-        func_sink[key] = f
-        if i is not None:
-            inp = i
-        if ns is not None and (best is None or ns < best):
-            best = ns
-    return best, inp
+        compiler = ["rustc", "-C", "opt-level=1"] if lang == "rust" else ["gcc", "-O1"]
+        command = [directory / lang]
+        execute(*compiler, "-o", *command, source, timeout=timeout)
+    env = {**os.environ, "BENCH_SCALE": str(scale)}
+    return lambda: execute(*command, timeout=timeout, env=env)
 
 
 def bench_case(case_dir, args, scale):
-    best, func, case_input = {}, {}, None
-    with tempfile.TemporaryDirectory(prefix="bench-kv-shm-") as directory:
-        try:
-            best["kvlang_shm"], case_input = sample(
-                prepare_kvlang(case_dir, args, directory, scale),
-                args.repeat, func, "kvlang_shm")
-        except (subprocess.TimeoutExpired, RuntimeError) as error:
-            print(f"  ! kvlang/shm 失败: {error}", file=sys.stderr)
-    for lang in NATIVE:
-        if not (case_dir / (case_dir.name + EXT[lang])).exists():
-            best[lang] = None
-            continue
-        with tempfile.TemporaryDirectory(prefix=f"bench-{lang}-") as tmp:
-            try:
-                b, _ = sample(run_native(lang, case_dir, Path(tmp), scale),
-                              args.repeat, func, lang)
-                best[lang] = b
-            except (subprocess.TimeoutExpired, RuntimeError) as e:
-                print(f"  ! {lang} 失败: {str(e).splitlines()[0]}",
-                      file=sys.stderr)
-                best[lang] = None
-    present = [func[k] for k in func if best.get(k) is not None]
-    valid = bool(case_input and best.get("kvlang_shm") and len(present) == 1 + len(NATIVE)
-                 and all(output == present[0] for output in present))
-    return best, valid, case_input
+    source = normalize_source((case_dir / (case_dir.name + ".kv")).read_text()).replace("__SCALE__", str(scale))
+    with tempfile.TemporaryDirectory(prefix="bench-") as directory:
+        fused, artifacts = prepare_kvlang(source, directory, "kvlang_fused", args)
+        if args.check_fusion:
+            print(case_dir.name, scale, *artifacts)
+            return
+        interpreted, _ = prepare_kvlang(source, directory, "kvlang_interpreted", args)
+        runners = {"kvlang_interpreted": interpreted, "kvlang_fused": fused}
+        for lang in EXT:
+            runners[lang] = run_native(lang, case_dir, Path(directory), scale, args.timeout)
+        samples = {mode: [parse(run()) for _ in range(args.repeat)] for mode, run in runners.items()}
+        _, case_input, expected = samples["kvlang_interpreted"][0]
+        if not case_input:
+            raise RuntimeError("missing __bench_input")
+        for mode, results in samples.items():
+            for _, label, output in results:
+                if output != expected or (mode not in EXT and label != case_input):
+                    raise RuntimeError(f"{mode} returned {(label, output)!r}, expected {case_input} {expected!r}")
+        best = {mode: min(row[0] for row in results) for mode, results in samples.items()}
+        return best, case_input, len(artifacts)
 
 
 def fmt_ns(ns):
-    if ns is None:
-        return "-"
     if ns >= 1e9:
         return f"{ns/1e9:.3f}s"
     if ns >= 1e6:
@@ -255,18 +196,16 @@ def fmt_ns(ns):
     return f"{ns}ns"
 
 
-NS_HDR = ("kv-shm", "kv-fs", "kv-redis", "python", "rust", "c")
-COLS = ("kvlang_shm", "kvlang_fs", "kvlang_redis", "python", "rust", "c")
+HEADERS = ("interpreted", "v9-auto", "C", "Rust", "Python")
 
 
 def print_header():
-    print(f"{'case':<14}{'input':<14}" + "".join(f"{h:>11}" for h in NS_HDR)
-          + "  valid")
+    print(f"{'case':<14}{'input':<16}" + "".join(f"{h:>13}" for h in HEADERS) + "  artifacts  valid")
 
 
-def print_row(name, inp, best, valid):
-    cells = "".join(f"{fmt_ns(best.get(c)):>11}" for c in COLS)
-    print(f"{name:<14}{(inp or '-'):<14}{cells}  {valid}")
+def print_row(name, inp, best, artifacts):
+    cells = "".join(f"{fmt_ns(best[mode]):>13}" for mode in MODES)
+    print(f"{name:<14}{inp:<16}{cells}  {artifacts:>9}  True")
 
 
 def show_history():
@@ -277,49 +216,50 @@ def show_history():
     rows = []
     for fp in files:
         with fp.open() as f:
-            # 只认本脚本产出的快照；带 `#` 元数据头的 release CSV 无 version 列，跳过。
             rows.extend(r for r in csv.DictReader(f) if r.get("version"))
     if not rows:
         print("results/ 快照为空")
         return
     w = max(len(r["version"]) for r in rows) + 1
     iw = max([len(r.get("input", "") or "-") for r in rows] + [5]) + 1
-    print(f"{'version':<{w}}{'case':<14}{'input':<{iw}}"
-          + "".join(f"{h:>11}" for h in NS_HDR) + "  valid")
-    for r in rows:
-        def g(c):
-            v = r.get(c + "_ns", "")
-            return fmt_ns(int(v)) if v not in ("", "-") else "-"
-        cells = "".join(f"{g(c):>11}" for c in COLS)
-        print(f"{r['version']:<{w}}{r['case']:<14}"
-              f"{(r.get('input') or '-'):<{iw}}{cells}  {r.get('valid', '-')}")
+    columns = (*MODES, "kvlang_shm", "kvlang_fs", "kvlang_redis")
+    headers = (*HEADERS, "old-shm", "old-fs", "old-redis")
+    print(f"{'version':<{w}}{'case':<14}{'input':<{iw}}" + "".join(f"{h:>13}" for h in headers) + "  valid")
+    for row in sorted(rows, key=lambda row: row["timestamp"], reverse=True):
+        values = [row.get(key + "_ns") for key in columns]
+        cells = "".join(f"{fmt_ns(int(v)) if v and v != '-' else '-':>13}" for v in values)
+        print(f"{row['version']:<{w}}{row['case']:<14}{row.get('input') or '-':<{iw}}{cells}  {row['valid']}")
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("-k", "--filter", default="", help="只跑名字含此串的 case")
     ap.add_argument("--repeat", type=int, default=3, help="每列采样次数，取 min")
-    ap.add_argument("--backends", choices=["shm"], default="shm")
+    ap.add_argument("--prepare", type=Path, help="在指定目录生成当前语法的用例")
     ap.add_argument("--kvlang-bin", default=str(KVLANG_ROOT / "bin" / "kvlang"))
-    ap.add_argument("--no-publish", action="store_true", help="v9 编译验证后不发布机器码，用解释器执行")
     ap.add_argument("--timeout", type=int, default=300)
     ap.add_argument("--no-write", action="store_true", help="不写快照")
     ap.add_argument("--show", action="store_true", help="汇总历史后退出")
-    ap.add_argument("--check-fusion", action="store_true", help="逐个规模布局并编译候选函数，不计时")
+    ap.add_argument("--check-fusion", action="store_true", help="逐个规模列出 v9 自动发布的读写码，不计时")
     args = ap.parse_args()
 
     if args.show:
         show_history()
         return
-
-    cases = sorted(d for d in CASES_DIR.iterdir()
-                   if d.is_dir() and args.filter in d.name)
+    if args.prepare:
+        cases = shutil.copytree(CASES_DIR, args.prepare / "cases")
+        for source in cases.glob("*/*.kv"):
+            source.write_text(normalize_source(source.read_text()))
+        return
+    if args.repeat < 1:
+        ap.error("--repeat must be positive")
+    cases = sorted(d for d in CASES_DIR.iterdir() if d.is_dir() and args.filter in d.name)
     if not cases:
-        print("无匹配 case", file=sys.stderr)
-        sys.exit(1)
-
+        ap.error("无匹配 case")
     if args.check_fusion:
-        check_fusion(cases, args)
+        for case in cases:
+            for scale in SWEEP[case.name]:
+                bench_case(case, args, scale)
         return
 
     version, commit = git_version()
@@ -328,34 +268,31 @@ def main():
     now = datetime.now(timezone.utc)
     ts = now.strftime("%Y-%m-%dT%H:%M:%SZ")
     print(f"version={version} commit={commit} cpu=[{cpu}] "
-          f"harness_rev={HARNESS_REV} publish={not args.no_publish}\n"
+          f"harness_rev={HARNESS_REV}\n"
           f"python={py_ver} rust={rust_ver} gcc={c_ver} opt=[{NATIVE_OPT}] "
-          f"backend={args.backends} repeat={args.repeat}\n")
+          f"repeat={args.repeat}\n")
     print_header()
     rows = []
     for cd in cases:
-        scales = SWEEP.get(cd.name, [1])
-        for scale in scales:
-            best, valid, cinp = bench_case(cd, args, scale)
-            cinp = cinp or str(scale)
-            print_row(cd.name, cinp, best, valid)
+        for scale in SWEEP[cd.name]:
+            try:
+                best, cinp, artifacts = bench_case(cd, args, scale)
+            except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
+                print(f"{cd.name} {scale} failed: {error}", file=sys.stderr)
+                return 1
+            print_row(cd.name, cinp, best, artifacts)
             rows.append({
                 "timestamp": ts, "version": version, "commit": commit,
                 "cpu": cpu, "case": cd.name, "input": cinp,
                 "samples": args.repeat,
-                "kvlang_shm_ns": best.get("kvlang_shm") or "",
-                "kvlang_fs_ns": best.get("kvlang_fs") or "",
-                "kvlang_redis_ns": best.get("kvlang_redis") or "",
-                "python_ns": best.get("python") or "",
-                "rust_ns": best.get("rust") or "",
-                "c_ns": best.get("c") or "",
+                **{mode + "_ns": best[mode] for mode in MODES}, "v9_artifacts": artifacts,
                 "python_ver": py_ver, "rust_ver": rust_ver, "c_ver": c_ver,
-                "native_opt": NATIVE_OPT, "valid": valid,
+                "native_opt": NATIVE_OPT, "valid": True,
                 "harness_rev": HARNESS_REV,
             })
 
     if args.no_write:
-        return 0 if all(row["valid"] for row in rows) else 1
+        return 0
     RESULTS_DIR.mkdir(exist_ok=True)
     fname = f"results-{git_tag()}-{now.strftime('%Y%m%dT%H%M%SZ')}.csv"
     out_path = RESULTS_DIR / fname
@@ -363,7 +300,8 @@ def main():
         wr = csv.DictWriter(f, fieldnames=FIELDS)
         wr.writeheader()
         wr.writerows(rows)
-    print(f"\n→ 写入 {len(rows)} 行到 {out_path.relative_to(KVLANG_ROOT)}")
+    print(f"\n→ 写入 {len(rows)} 行到 {out_path}")
+    return 0
 
 
 if __name__ == "__main__":

@@ -135,11 +135,11 @@ jobs:
       - name: Measure all three scales and check the results
         run: |
           set -euo pipefail
-          make benchmark BENCHMARK_OPTIONS="--backends shm --repeat 3"
+          make benchmark BENCHMARK_OPTIONS="--repeat 3"
           python3 - <<'PY'
           import csv, os, subprocess
           from pathlib import Path
-          from benchmark.run import SWEEP
+          from benchmark.run import HARNESS_REV, SWEEP
           tag = os.environ["RELEASE_TAG"]
           commit = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], text=True).strip()
           snapshot, = Path("benchmark/results").glob(f"results-{tag}-*.csv")
@@ -149,7 +149,9 @@ jobs:
               assert sum(row["case"] == name for row in rows) == len(scales)
           for row in rows:
               assert row["version"] == tag and row["commit"] == commit and row["samples"] == "3", row
-              assert row["valid"] == "True" and all(int(row[key]) > 0 for key in ("kvlang_shm_ns", "python_ns", "rust_ns", "c_ns")), row
+              assert row["harness_rev"] == str(HARNESS_REV) and int(row["v9_artifacts"]) > 0, row
+              assert row["valid"] == "True" and all(int(row[key]) > 0 for key in (
+                  "kvlang_interpreted_ns", "kvlang_fused_ns", "c_ns", "rust_ns", "python_ns")), row
           PY
       - uses: actions/upload-artifact@v4
         with:

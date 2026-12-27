@@ -407,7 +407,7 @@ python3 error_cases/error_test.py --kvspace=shm:///tmp/errors
 
 ## Benchmark
 
-The [benchmark harness](benchmark/README.md) compares kvlang against Python, Rust and C. All ten programs run in shared memory under runtimec3. Each runs at three input sizes with and without published machine code. The separate fusion check compiles 14 selected functions, including the inner loop of prime_sieve.
+The [benchmark harness](benchmark/README.md) runs ten programs at three input sizes each. Every row compares interpreted KVLang, automatic v9 fusion, C, Rust and Python. The two KVLang runs use separate KVSpace instances. Only the fusion run invokes v9, which selects functions and regions across `/lib/`.
 
 Ten cases: `binary_search`, `binary_trees`, `fib`, `hash_table`, `iops`, `k_nucleotide`, `matmul`, `nqueens`, `prime_sieve`, `quicksort`.
 
