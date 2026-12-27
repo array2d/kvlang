@@ -2711,6 +2711,15 @@ jobs:
                   assert failure.returncode == 1 and "vid=1" in failure.stderr, failure
                   return failure.stderr, execute("inspect"), failure.stdout
               for name, definition, markers in [
+                  ("forward_text", r"""def access_text(*[]char/utf32 #text, *int64 #index) -> (*int64 #code) {
+                      string/_char(*text,*index) -> letter:char/utf32
+                      string/_ord(letter) -> *code
+                  }
+                  def forward_text(*int64 #index) -> (*int64 #code) {
+                      access_text("A\0B\nC\tD\\0E",*index) -> *code
+                  }
+                  def test() -> () {forward_text(99) -> code:int64}
+                  """, [r"char/utf32:A\0B\nC\tD\\0E","[0,-2] = int64:99","cur = rwkernel:string/_char"]),
                   ("advance", """def ratio(*int64 #n, *int64 #d) -> (*int64 #result) {
                       *n + 100 -> numerator:int64
                       _div(numerator,*d) -> *result

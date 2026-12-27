@@ -148,7 +148,11 @@ pub fn display(data: &[u8], lt: &str) -> String {
             None => "None".to_string(),
         };
     }
-    format!("{}:{}", k, plain_value(&k, b))
+    let value = plain_value(&k, b);
+    if is_char_kind(&k) {
+        return format!("{k}:{}", crate::ast::escape_string(&value));
+    }
+    format!("{k}:{value}")
 }
 
 fn le_u32(b: &[u8]) -> u32 {

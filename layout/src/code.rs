@@ -2750,6 +2750,14 @@ mod tests {
     }
 
     #[test]
+    fn preserve_escaped_string_values() {
+        let source = r#"def controls() -> () { _println("A\0B\nC\tD\\0E") }"#;
+        let formatted = format(source).unwrap();
+        assert!(formatted.contains(r#""A\0B\nC\tD\\0E""#));
+        assert_eq!(format(&formatted).unwrap(), formatted);
+    }
+
+    #[test]
     fn format_preserves_lib() {
         roundtrip("lib http {\n\tdef get(*[]char/utf32 #url) -> (*[]char/utf32 #resp) {\n\t\thttp/call(\"GET\", \"\", *url, \"\") -> *resp\n\t}\n}\n");
         roundtrip("lib byteseek {\nlib session {\nlib s1 {\ndef main() -> () {\ns:int64 = 3 + 4\n_println(s)\n}\n}\n}\n}\nmain()\n");
