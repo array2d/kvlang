@@ -2261,6 +2261,8 @@ fn check_call_arguments(
             return Err(format!("{name}: write {} requires a key, only optional allows _", index + 1));
         }
     }
+    let presence = expression.call_kind == ast::CallKind::Syntax && matches!(name.as_str(), "_eq" | "_neq")
+        && reads.get(1).is_some_and(|right| right == "None");
     let parameters = signature.params.iter().take(fixed).chain(signature.params[fixed..].iter().cycle());
     for (index, (read, parameter)) in reads.iter().zip(parameters).enumerate() {
         if read == "_" {
@@ -2278,7 +2280,9 @@ fn check_call_arguments(
                 literal = kind.to_owned();
             }
         }
-        let actual = if let Some((kind, _)) = adapted_literal_slot(read, &instruction.operand_kind)? {
+        let actual = if presence {
+            "bool".to_owned()
+        } else if let Some((kind, _)) = adapted_literal_slot(read, &instruction.operand_kind)? {
             kind
         } else if literal.is_empty() {
             slot_type(read)

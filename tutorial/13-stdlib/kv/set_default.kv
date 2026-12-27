@@ -3,15 +3,16 @@
 //   set_default new: first_val
 //   set_default existing: first_val
 
+def set_default(*int64 #key, *[]char/utf32 #value) -> (inplace *'[int64]'[]char/utf32 #values) {
+	if ((*values)/{*key} == None) {
+		*value -> (*values)/{*key}
+	}
+}
+
 def test() -> () {
-	if (/sd_key == None) {
-		"first_val" -> /sd_key
-	}
-	sd1:[]char/utf32 = /sd_key
-	_println("set_default new:", sd1)
-	if (/sd_key == None) {
-		"second_val" -> /sd_key
-	}
-	sd2:[]char/utf32 = /sd_key
-	_println("set_default existing:", sd2)
+	values/:'[int64]'[]char/utf32 = {}
+	set_default(1, "first_val") -> values/
+	_println("set_default new:", values/1)
+	set_default(1, "second_val") -> values/
+	_println("set_default existing:", values/1)
 }

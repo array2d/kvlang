@@ -3,10 +3,13 @@
 //   has missing: false
 //   has existing: true
 
+def has(*'[int64]'[]char/utf32 #values, *int64 #key) -> (*bool #exists) {
+	(*values)/{*key} != None -> *exists
+}
+
 def test() -> () {
-	h1:bool = /missing_key != None
-	_println("has missing:", h1)
-	"hello" -> /exists_key
-	h2:bool = /exists_key != None
-	_println("has existing:", h2)
+	values/:'[int64]'[]char/utf32 = {}
+	_println("has missing:", has(values/, 1))
+	values/1 = "hello"
+	_println("has existing:", has(values/, 1))
 }

@@ -3,16 +3,17 @@
 //   get_or missing: default_val
 //   get_or existing: world
 
+def get_or(*'[int64]'[]char/utf32 #values, *int64 #key, *[]char/utf32 #fallback) -> (*[]char/utf32 #value) {
+	if ((*values)/{*key} == None) {
+		*fallback -> *value
+	} else {
+		(*values)/{*key} -> *value
+	}
+}
+
 def test() -> () {
-	v1:[]char/utf32 = /missing_key
-	if (v1 == None) {
-		"default_val" -> v1
-	}
-	_println("get_or missing:", v1)
-	"world" -> /exists_key
-	v2:[]char/utf32 = /exists_key
-	if (v2 == None) {
-		"default_val" -> v2
-	}
-	_println("get_or existing:", v2)
+	values/:'[int64]'[]char/utf32 = {}
+	_println("get_or missing:", get_or(values/, 1, "default_val"))
+	values/1 = "world"
+	_println("get_or existing:", get_or(values/, 1, "default_val"))
 }
