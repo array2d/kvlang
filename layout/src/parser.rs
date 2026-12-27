@@ -1557,8 +1557,22 @@ impl Parser {
     fn member_segment(&mut self) -> Option<Expr> {
         if self.eat(Kind::LBrack) {
             let mut coordinate = String::from("[");
-            while !matches!(self.peek().kind, Kind::RBrack | Kind::Newline | Kind::EOF) {
-                coordinate.push_str(&self.advance().value);
+            loop {
+                let negative = self.peek().value == "-";
+                if negative {
+                    self.advance();
+                    coordinate.push('-');
+                }
+                let item = self.advance();
+                let number = item.kind == Kind::Literal && item.quote == 0 && item.value.starts_with(|c: char| c.is_ascii_digit());
+                let boolean = !negative && item.kind == Kind::Ident && matches!(item.value.as_str(), "true" | "false");
+                if !number && !boolean {
+                    self.error_at(item.pos, "expected a number or boolean in an array key".to_string());
+                    return None;
+                }
+                coordinate.push_str(&item.value);
+                if !self.eat(Kind::Comma) { break; }
+                coordinate.push(',');
             }
             self.expect(Kind::RBrack);
             coordinate.push(']');

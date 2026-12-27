@@ -1724,8 +1724,18 @@ jobs:
             weights/{weight} = 4
             kvspace/_listat(weights/,0) -> number:float64
             _println(number,weights/{number})
+            grid/:'[2]int32'int64 = {}
+            17 -> grid/[-3,9]
+            kvspace/_listat(grid/,0) -> cell:[2]int32
+            _println(grid/{cell})
+            points/:'[2]float64'int64 = {}
+            19 -> points/[-0.0,1.0]
+            37 -> points/[0.0,1.0]
+            kvspace/_listat(points/,0) -> first:[2]float64
+            kvspace/_listat(points/,1) -> second:[2]float64
+            _println(kvspace/_listlen(points/),points/[-0.0,1.0],points/[0.0,1.0],points/{first} + points/{second})
           }""")
-          expected = "序🚀世界 13\n-9223372036854775808 z\n🚀世 1 -1\n1 0 -1\n0 0\n0\n2 55\n🚀 7\n1.25 4\n"
+          expected = "序🚀世界 13\n-9223372036854775808 z\n🚀世 1 -1\n1 0 -1\n0 0\n0\n2 55\n🚀 7\n1.25 4\n17\n2 19 37 56\n"
           assert run().stdout == expected
           command("bin/v9","compile",store,"/lib/","--rwfunc-only")
           assert run().stdout == expected

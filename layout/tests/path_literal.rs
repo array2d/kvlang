@@ -516,6 +516,33 @@ fn typed_member_arguments_preserve_coordinates_and_limits() {
 }
 
 #[test]
+fn fixed_array_member_is_one_typed_segment() {
+    let (_store, mut kv) = fresh_kv("array_key");
+    for (kind, key, encoded) in [
+        ("[1]bool", "[false]", "@[1]bool:false"),
+        ("[2]int32", "[-3, 9]", "@[2]int32:-3,9"),
+        ("[2]float32", "[1.5,-2.25]", "@[2]float32.e8m23:0x3FC00000,0xC0100000"),
+        ("[2]float64", "[-0.0,1.0]", "@[2]float64.e11m52:0x8000000000000000,0x3FF0000000000000"),
+        ("[12]uint8", "[0,1,2,3,4,5,6,7,8,9,10,255]", "@[12]uint8:0,1,2,3,4,5,6,7,8,9,10,255"),
+    ] {
+        let source = format!("def read(*'{kind}'int64 #table) -> (*int64 #out) {{ (*table)/{key} -> *out }}");
+        let rendered = kvlanglayout::format(&source).unwrap();
+        compile(&mut kv, &rendered).unwrap();
+        let value = slot_text(&mut kv, "/lib/read/.text/@[2]int32:1,-1");
+        assert_eq!(value, format!("*[0,-1]/{encoded}\0int64"));
+    }
+    for key in ["[1]", "[1,2,3]", "[1,]", "[1 2,3]", "[1,\"2\"]", "[1,2.5]", "[1,2147483648]", "1"] {
+        let source = format!("def read(*'[2]int32'int64 #table) -> (*int64 #out) {{ (*table)/{key} -> *out }}");
+        assert!(compile(&mut kv, &source).is_err(), "{key}");
+    }
+    let source = "def read(*'[2]int32'int64 #table, *[2]int32 #key) -> (*int64 #out) { (*table)/{*key} -> *out }";
+    compile(&mut kv, source).unwrap();
+    for wrong in ["[1]int32", "[2]float32", "[2]int64", "int32"] {
+        assert!(compile(&mut kv, &source.replace("*[2]int32", &format!("*{wrong}"))).is_err(), "{wrong}");
+    }
+}
+
+#[test]
 fn definitions_cannot_replace_packages_or_become_packages() {
     let child = "lib a/f {\ndef g() -> () {}\n}\n";
     let parent = "lib a {\ndef f() -> () {}\n}\n";

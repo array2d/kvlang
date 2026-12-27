@@ -722,7 +722,7 @@ fn analyze_func(
                 let mut ty = slot_type(base);
                 for segment in member.split_inclusive('/') {
                     if let Some(kind) = lower::container_key_type(&ty) {
-                        path.push_str(&map_member_path(&kind, segment.trim_end_matches('/'))?);
+                        path.push_str(&map_member_path(&kind, segment.trim_end_matches('/')).map_err(at)?);
                         if segment.ends_with('/') { path.push('/'); }
                         ty = lower::container_value(&ty).unwrap();
                         lower::check_group_name(&path, &ty).map_err(at)?;
@@ -2191,15 +2191,24 @@ fn map_member_path(kind: &str, member: &str) -> Result<String, String> {
             }
             text
         }
-        "float64" => {
-            let value = member.parse::<f64>().map_err(|_| invalid())?;
-            format!("@float64.e11m52:0x{:016x}", value.to_bits())
+        _ => {
+            let (shape, element, values) = match crate::langtype::array_key(kind) {
+                Some(element) => {
+                    let values = member.strip_prefix('[').and_then(|s| s.strip_suffix(']')).ok_or_else(invalid)?;
+                    (&kind[..kind.len() - element.len()], element, values)
+                }
+                None => ("", kind, member),
+            };
+            let encode = |name: &str, bits: fn(&str) -> Result<String, std::num::ParseFloatError>| {
+                let words = values.split(',').map(bits).collect::<Result<Vec<_>, _>>().map_err(|_| invalid())?;
+                Ok::<_, String>(format!("@{shape}{name}:{}", words.join(",")))
+            };
+            match element {
+                "float32" => encode("float32.e8m23", |s| Ok(format!("0x{:08X}", s.parse::<f32>()?.to_bits())))?,
+                "float64" => encode("float64.e11m52", |s| Ok(format!("0x{:016X}", s.parse::<f64>()?.to_bits())))?,
+                _ => format!("@{kind}:{values}"),
+            }
         }
-        "float32" => {
-            let value = member.parse::<f32>().map_err(|_| invalid())?;
-            format!("@float32.e8m23:0x{:08x}", value.to_bits())
-        }
-        _ => format!("@{kind}:{member}"),
     };
     let encoded = ffi::binary_path(&format!("/{suffix}")).map_err(|_| invalid())?;
     Ok(ffi::pointer_text(&encoded)[1..].to_string())

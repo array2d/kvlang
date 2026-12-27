@@ -1,4 +1,4 @@
-// def kvlang/_resolvekey('[int64]'int64|'int64'int64|'[int64]'[]char/utf32|'bool'int64|'float64'int64|'[]char/utf8'int64|'[]char/utf32'int64|'[]char/ascii'int64 #map, int64|bool|float64|[]char/utf8|[]char/utf32|[]char/ascii #key) -> (int64|[]char/utf32 #result)
+// def kvlang/_resolvekey('[int64]'int64|'int64'int64|'[int64]'[]char/utf32|'bool'int64|'float64'int64|'[]char/utf8'int64|'[]char/utf32'int64|'[]char/ascii'int64|'[]char/utf8'[]char/utf32|'[2]int32'int64|'[2]int64'int64|'[2]float32'int64|'[2]float64'int64|'[2]float64'[]char/utf32 #map, int64|bool|float64|[]char/utf8|[]char/utf32|[]char/ascii|[2]int32|[2]int64|[2]float32|[2]float64 #key) -> (int64|[]char/utf32 #result)
 #include "../rwkernel_slot.h"
 #include <kvlangxvalue/char_codec.h>
 
@@ -11,7 +11,7 @@ static int rwkernel_kvlang_resolvekey(const RWKernelCall *call) {
         return -EINVAL;
     uint8_t path[4096];
     uint64_t length;
-    kvspace_segment_t member = {key.body.data, key.body.length, map->segment, 0};
+    kvspace_segment_t member = {key.body.data, key.body.length, indexed_segment(map), 0};
     char text[4096];
     if (slot_string(key)) {
         size_t size;

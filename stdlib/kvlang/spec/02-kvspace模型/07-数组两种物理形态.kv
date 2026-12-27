@@ -16,25 +16,13 @@ lib kvlang/spec/kvspace模型/数组两种物理形态 {
   有效长度与容量分离，字符串就是其实例）。char 族是字符串本身而非定长数组的元素数组；
   含变长字符串字面量的 `[…]` 在 layout 阶段报错。定长数组支持 `arr[i]` 随机访问（下标读经
   `compactarray/at` 在 body 内定位），可零拷贝整块读；bufferarray 的字符串按编码做位置算术。
-- **map**：base key 的 langtype 为 map 类型、body 为空；每个元素是独立子 key，成员名即
-  **memitemkey 值逐字**（逐字铁律见 [[文法与合法性]]）：裸标量键落 `b/200`、标量元组键落
-  `a/[342.124,23.2345]`、字符串键落 `m/a`；由 `scatter` 展开的数组元素落坐标段 `base/[i]`。变长、可
-  增长、允许变长元素——字符串数组、可追加数组走此形态。map **必须** ndim≥1（无维度的键值容器
-  应为 `struct`）。
+- **map** 的每个成员有独立的 key。`b/200` 用整数段，`a/[342.124,23.2345]` 用定长同型数组段，`m/a` 用字符串段。具体类型由 map 声明指定。
 
 ## 坐标段
 
-map 元素的成员名是坐标段，物理 key 形如 `m/[i]`（一维）或 `m/[i,j]`（多维）——`/` 后紧跟方括
-号坐标，**不是** `m/0` 这类裸后缀。坐标段格式为 `[s0,s1,…]`：十进制、逗号分隔、无空格
-（`kvspace-durable/src/coord.rs` 的 `format_coord`）。
+`m/:'[2]int32'int64` 中的 `m/[1,2]` 以一个 `[2]int32` 二进制段寻址。方括号和逗号用于源码和显示。`m/{key}` 的 `key` 必须有相同的元素类型和长度。浮点元素按位判等。
 
-- 结构判定 `is_coord`：`[` 开头、`]` 结尾、内部不含嵌套 `[`/`]`；判定不要求整数（允许含点或字符串坐
-  标）。
-- 排序 `cmp_coord`（row-major）：坐标段恒排在非坐标段之前；两个可按整数解析的坐标段按数值升序，
-  **否则（含仅一侧可解析）按字典序**。坐标判等后用**原始名字（含尾 `/`）**兜底，以区分
-  `[1]` 与 `[1]/`、`[1]` 与 `[01]`；排序只交换偏移，不搬字节。
-- 访问：源码 `m/[i]` 对散 key 元素走普通 key 读（member 名 `[i]`）；compact 的 `arr[i]` 走 `compactarray/at`。二
-  者由括号与形态区分。
+`xv/scatter` 将连续数组拆成位置型 map，`m/0` 的末段为 int64。`arr[0]` 则直接读取连续数组体中的元素。
 
 ## 字面量括号即形态
 
@@ -46,13 +34,7 @@ map 元素的成员名是坐标段，物理 key 形如 `m/[i]`（一维）或 `m
 
 ## 形态转换（显式，无隐式）
 
-| rwkernel | 方向 | 语义 |
-|------|------|------|
-| `scatterarray/newscatter(arr) -> dst` | compact → map | 连续数组拆成 `dst/[0]…dst/[N-1]` 独立 key |
-| `scatterarray/newcompact(arr) -> dst` | map → compact | 读散 key 打包成连续数组；源须是散 key 形态（map 标记），已是 compact 值（数组/字符串）报 TypeError |
-
-**无隐式跨形态**：`scatterscatterarray/append` 只收散列容器，compact 源 TypeError（必须先显式
-`scatterarray/newscatter`）；`scatterarray/slice` 只做散列成员重排，compact 裁剪走 `compactarray/newslice`。
+`xv/scatter(arr) -> dst/` 把 `[]int64` 拆成键从 0 起的 `'[int64]'int64`。`xv/append(value) -> dst/` 在最大整数键之后追加。
 
 ## slice 与带洞数组
 

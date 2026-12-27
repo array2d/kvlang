@@ -4,8 +4,8 @@
 //   en = hello
 //   zh = 你好
 //   missing: true
-def lookup(*'[]char/utf8'[]char/utf32 #dict, *[]char/utf32 #k) -> (*[]char/utf32 #v) {
-	(*dict)/{k} -> *v
+def lookup(*'[]char/utf8'[]char/utf32 #dict, *[]char/utf8 #k) -> (*[]char/utf32 #v) {
+	(*dict)/{*k} -> *v
 }
 def test() -> () {
 	d/:'[]char/utf8'[]char/utf32 = {}

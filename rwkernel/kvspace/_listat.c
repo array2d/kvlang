@@ -1,9 +1,9 @@
-// def kvspace/_listat('[int64]'int64|'int64'int64|'[int64]'[]char/utf32|'bool'int64|'float64'int64|'[]char/utf8'int64|'[]char/utf32'int64|'[]char/ascii'int64 #group, int64 #index) -> (int64|bool|float64|[]char/utf8|[]char/utf32|[]char/ascii #key)
+// def kvspace/_listat('[int64]'int64|'int64'int64|'[int64]'[]char/utf32|'bool'int64|'float64'int64|'[]char/utf8'int64|'[]char/utf32'int64|'[]char/ascii'int64|'[]char/utf8'[]char/utf32|'[2]int32'int64|'[2]int64'int64|'[2]float32'int64|'[2]float64'int64|'[2]float64'[]char/utf32 #group, int64 #index) -> (int64|bool|float64|[]char/utf8|[]char/utf32|[]char/ascii|[2]int32|[2]int64|[2]float32|[2]float64 #key)
 #include "../rwkernel_slot.h"
 #include <kvlangxvalue/char_codec.h>
 
 static int write_member_key(const RWKernelCall *call, const IndexedMap *map, kvspace_segment_t member) {
-    if (member.type != map->segment || member.directory) return -EINVAL;
+    if (member.type != indexed_segment(map) || member.directory) return -EINVAL;
     if (member.type != KVSPACE_STRING || strcmp(map->key, "[]char/utf32"))
         return slot_put(call, map->key, member.data, member.length);
     if (member.length > UINT32_MAX / 4) return -EOVERFLOW;

@@ -115,13 +115,20 @@ fn valid_scalar(s: &str) -> bool {
     )
 }
 
+pub(crate) fn array_key(kind: &str) -> Option<&str> {
+    let (length, element) = kind.strip_prefix('[')?.split_once(']')?;
+    let count = length.parse::<usize>().ok()?;
+    ((1..=12).contains(&count) && !length.starts_with(['+', '0']) && valid_scalar(element))
+        .then_some(element)
+}
+
 fn valid_key(key: &str) -> bool {
     let mut segments = key.split('/');
     while let Some(segment) = segments.next() {
         let valid = match segment {
             "[]char" => matches!(segments.next(), Some("utf8" | "utf32" | "ascii")),
             "[int64]" => true,
-            scalar => valid_scalar(scalar),
+            scalar => valid_scalar(scalar) || array_key(scalar).is_some(),
         };
         if !valid {
             return false;
@@ -330,6 +337,10 @@ mod tests {
             "'[]char/utf32'[]char/utf8",
             "'[]char/utf8''[]char/utf8'int64",
             "'[int64]/[]char/utf8'int64",
+            "'[1]bool'int64",
+            "'[2]int32'int64",
+            "'[2]float64'[]char/utf32",
+            "'[12]uint64'int64",
             "struct",
             "/lib/Point/",
             "/lib/geom/Point/",
@@ -350,6 +361,10 @@ mod tests {
             "'int'int64",
             "'[]char/utf8'nope",
             "'[]int32'int64",
+            "'[0]int64'int64",
+            "'[02]int32'int64",
+            "'[13]float64'int64",
+            "'[2]char/utf8'int64",
             "'[.]'int64",
             "'[int32,int32]'[]char/utf8",
             "'[float32,float32]'[]char/utf8",

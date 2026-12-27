@@ -174,19 +174,30 @@ static inline bool slot_string(KVLangSlot slot) {
 
 typedef struct {
     const char *name, *key, *pointer;
-    kvspace_key_type_t segment;
+    kvspace_key_type_t element;
+    unsigned count;
 } IndexedMap;
+
+static inline kvspace_key_type_t indexed_segment(const IndexedMap *map) {
+    return map->count ? kvspaceArrayType(map->element, map->count) : map->element;
+}
 
 static inline const IndexedMap *indexed_map(KVLangSlice type) {
     static const IndexedMap maps[] = {
-        {"'[int64]'int64", "int64", "*int64", KVSPACE_INT64},
-        {"'int64'int64", "int64", "*int64", KVSPACE_INT64},
-        {"'[int64]'[]char/utf32", "int64", "*[]char/utf32", KVSPACE_INT64},
-        {"'bool'int64", "bool", "*int64", KVSPACE_BOOL},
-        {"'float64'int64", "float64", "*int64", KVSPACE_FLOAT64_E11M52},
-        {"'[]char/utf8'int64", "[]char/utf8", "*int64", KVSPACE_STRING},
-        {"'[]char/utf32'int64", "[]char/utf32", "*int64", KVSPACE_STRING},
-        {"'[]char/ascii'int64", "[]char/ascii", "*int64", KVSPACE_STRING},
+        {"'[int64]'int64", "int64", "*int64", KVSPACE_INT64, 0},
+        {"'int64'int64", "int64", "*int64", KVSPACE_INT64, 0},
+        {"'[int64]'[]char/utf32", "int64", "*[]char/utf32", KVSPACE_INT64, 0},
+        {"'bool'int64", "bool", "*int64", KVSPACE_BOOL, 0},
+        {"'float64'int64", "float64", "*int64", KVSPACE_FLOAT64_E11M52, 0},
+        {"'[]char/utf8'int64", "[]char/utf8", "*int64", KVSPACE_STRING, 0},
+        {"'[]char/utf32'int64", "[]char/utf32", "*int64", KVSPACE_STRING, 0},
+        {"'[]char/ascii'int64", "[]char/ascii", "*int64", KVSPACE_STRING, 0},
+        {"'[]char/utf8'[]char/utf32", "[]char/utf8", "*[]char/utf32", KVSPACE_STRING, 0},
+        {"'[2]int32'int64", "[2]int32", "*int64", KVSPACE_INT32, 2},
+        {"'[2]int64'int64", "[2]int64", "*int64", KVSPACE_INT64, 2},
+        {"'[2]float32'int64", "[2]float32", "*int64", KVSPACE_FLOAT32_E8M23, 2},
+        {"'[2]float64'int64", "[2]float64", "*int64", KVSPACE_FLOAT64_E11M52, 2},
+        {"'[2]float64'[]char/utf32", "[2]float64", "*[]char/utf32", KVSPACE_FLOAT64_E11M52, 2},
     };
     for (size_t i = 0; i < sizeof maps / sizeof maps[0]; ++i)
         if (slot_is(type, maps[i].name))
