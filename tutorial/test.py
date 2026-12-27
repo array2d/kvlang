@@ -277,9 +277,18 @@ def run_benchmarks(files: list[Path], errorexit: bool = False) -> int:
     return invalid
 
 
+LIBRARIES = {
+    "13-stdlib/duration": ("time/duration",),
+    "13-stdlib/math": ("math",),
+    "13-stdlib/time": ("time",),
+    "14-networld": ("networld/python", "networld/shell"),
+}
+
+
 def _run_test_file(f: Path, expects: list[str], env: dict) -> tuple[bool, str]:
     """Rust layout → kvspace(dsn) → runtime（bin/kvlang，链 C ABI），检查输出。"""
-    rel = str(f.relative_to(ROOT))
+    group = f.parent.relative_to(ROOT / "tutorial").as_posix()
+    libraries = [ROOT / "stdlib" / (name + ".kv") for name in LIBRARIES.get(group, ())]
     dsn = _case_dsn()
     if dsn == _C_DSN:
         _flush_backend()  # 只有共享后端（redis 等）才需要显式清空
@@ -289,18 +298,21 @@ def _run_test_file(f: Path, expects: list[str], env: dict) -> tuple[bool, str]:
                           env={**env, "KVSPACE": dsn})
     if boot.returncode != 0:
         return False, f"rwkernel registration failed: {boot.stderr.strip()[:100]}"
-    layout = subprocess.run([LAYOUT_BIN, rel, dsn], capture_output=True, text=True,
-                            timeout=60, cwd=str(ROOT), env=env)
-    if layout.returncode != 0:
-        return False, f"layout failed: {layout.stderr.strip()[:100]}"
-    entries = layout.stdout.removeprefix("ENTRY=").strip().splitlines() or ["test"]
     output = []
-    for name in entries:
-        execution = subprocess.run([TERM_BIN, "run", dsn, "/lib/" + name], capture_output=True, text=True,
-                                   timeout=CASE_TIMEOUT, cwd=str(ROOT), env={**env, "KVSPACE": dsn})
-        if execution.returncode != 0:
-            return False, f"{name} exit {execution.returncode}: {execution.stderr.strip()[:140]}"
-        output.append(execution.stdout)
+    for source in [*libraries, f]:
+        layout = subprocess.run([LAYOUT_BIN, source, dsn], capture_output=True, text=True,
+                                timeout=60, cwd=str(ROOT), env=env)
+        if layout.returncode != 0:
+            return False, f"{source.name} layout failed: {layout.stderr.strip()[:140]}"
+        entries = layout.stdout.removeprefix("ENTRY=").strip().splitlines()
+        if source == f and not entries:
+            entries = ["test"]
+        for name in entries:
+            execution = subprocess.run([TERM_BIN, "run", dsn, "/lib/" + name], capture_output=True, text=True,
+                                       timeout=CASE_TIMEOUT, cwd=str(ROOT), env={**env, "KVSPACE": dsn})
+            if execution.returncode != 0:
+                return False, f"{name} exit {execution.returncode}: {execution.stderr.strip()[:140]}"
+            output.append(execution.stdout)
     actual = "".join(output)
     ok, detail = _compare_lines(expects, actual)
     return ok, actual[:200] if ok else detail

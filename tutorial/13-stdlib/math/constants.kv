@@ -9,11 +9,10 @@
 //   Pi= 3.141592653589793
 //   E= 2.718281828459045
 //   Tau= 6.283185307179586
-def test() -> () {
-	/lib/math/Pi -> pi
-	_println("Pi=", pi)
-	/lib/math/E -> e
-	_println("E=", e)
-	/lib/math/Tau -> tau
-	_println("Tau=", tau)
+def print_constants(*float64 #pi, *float64 #e, *float64 #tau) -> () {
+	_println("Pi=", *pi)
+	_println("E=", *e)
+	_println("Tau=", *tau)
 }
+
+print_constants(/lib/math/Pi, /lib/math/E, /lib/math/Tau)
