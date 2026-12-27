@@ -52,7 +52,7 @@ struct Instruction {
     uint32_t line = 0, column = 0;
     bool function = false;
     uint8_t bindingFlags = 0;
-    string implementation;
+    string implementation, memberPointer;
     vector<uint32_t> dimensions;
     vector<Operand> reads, writes;
     vector<uint32_t> successors;
@@ -83,7 +83,7 @@ struct Function {
     std::set<uint32_t> tail;
     vector<Finding> retained;
     std::map<uint32_t, vector<string>> continuations;
-    std::map<string, uint64_t> failureLocals;
+    std::map<string, uint64_t> frameLocals;
     uint16_t frameWords = 0;
     LeafReturn leaf;
 };

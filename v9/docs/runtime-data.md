@@ -135,5 +135,7 @@ v9 的整函数入口接收读槽、写槽、类型标签、数学函数表、�
 
 - `launchrwkerneltyped` 携带实际类型。联合签名如 `_div` 需要类型标签。无标签的 `launchrwkernel` 和 `launchrwkernelbatch` 只适合无需动态类型信息的固定标量入口。
 - 含视图的入口由运行时经原键绑定，不把裸进程地址当作调用方的 KVSpace 键。机器入口的标志和标签定义在 [rwkernel_argument.h](../../rwkernel/rwkernel_argument.h)。
+- `[3]int64` 可以绑定 `[]int64` 和 `[+]int64`，`[2,3]int64` 只能绑定两者中的 `[+]int64`。运行时核对形状与实际字节数后，机器码直接访问数组值体。`compactarray/_numel` 和一维变长数组的边界取自该值的长度。写参路径已绑定但数组尚未分配时，第一次实际访问才会报错。
+- 融合段退出时写回本次执行过的局部赋值。之后的解释指令若失败，`kvlang/_printstack` 仍能显示此前循环的下标、条件、临时值和整数成员路径。直接通过 C 接口发射时无需提供额外的局部值参数。
 - `interpretrwfunc` 同步解释标量入口，返回前提取已完成的结果后清理线程。若需保留现场，使用 `createvthread`、`stepvthread` 或 `runvthread`，最后调用 `destroyvthread`。
 - `loadrwkernel` 可提前装载。调用 `unloadrwkernels` 释放进程内的机器码页，再关闭 KVSpace 连接。卸载不会删除已发布的程序。

@@ -216,8 +216,7 @@ class Flow {
             vector<Operand> recovery;
             for (auto &[name, position] : definitions) {
                 if (!name.starts_with('*') && !region.inplace.contains(name) && !needed(exit, name)) {
-                    if (!region.writesElements || region.rows.at(position.first).implementation == integerMemberLookup)
-                        continue;
+                    if (region.rows.at(position.first).target == "kvlang/_resolvekey") continue;
                     region.recovery.insert(name);
                     recovery.push_back(bind(position));
                     continue;

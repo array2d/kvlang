@@ -249,6 +249,7 @@ static Function foldMemberReads(Function function) {
         if (consumer.target == "_copy" && consumer.reads.size() == 1 && consumer.writes.size() == 1 &&
             consumer.writes.front().name == indirect && consumer.successors.size() == 1) {
             step.implementation = integerMemberStore;
+            step.memberPointer = pointer.name;
             step.writes = {step.reads[0]};
             step.reads = {step.reads[1], consumer.reads.front()};
             step.successors = consumer.successors;
@@ -611,8 +612,8 @@ static void planContinuations(const Kernel &kernel, Function &function) {
         auto saved = live.at(step.successors.front());
         saved.erase(step.writes.front().name);
         saved.erase(function.outputs.front().name);
-        std::erase_if(saved, [&](const auto &name) { return function.failureLocals.contains(name); });
-        size_t words = 1 + saved.size() + 2 * function.failureLocals.size();
+        std::erase_if(saved, [&](const auto &name) { return function.frameLocals.contains(name); });
+        size_t words = 1 + saved.size() + 2 * function.frameLocals.size();
         if (words > UINT16_MAX) throw Unsupported("too many live values at recursive call");
         function.frameWords = std::max(function.frameWords, uint16_t(words));
         function.continuations[row] = {saved.begin(), saved.end()};
@@ -761,13 +762,15 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
     bool traceRecursion = !kernel.exit && (!function.tail.empty() || !function.retained.empty()) &&
                           (!kernel.functions.front().inplace.empty() || std::ranges::any_of(kernel.functions, mayFail));
     function.traceTail = !function.tail.empty() && traceRecursion;
-    if (!kernel.exit && (function.retained.empty() || traceRecursion)) {
+    if (region || (!kernel.exit && (function.retained.empty() || traceRecursion))) {
         for (const auto &[row, step] : function.rows) {
             for (size_t column = 0; column < step.writes.size(); ++column) {
                 const auto &output = step.writes[column];
-                if (output.name == "_" || output.name.starts_with("*")) continue;
+                const auto &name = step.memberPointer.empty() ? output.name : step.memberPointer;
+                if (name == "_" || name.starts_with("*")) continue;
+                if (region && std::ranges::find(function.outputs, name, &Operand::name) != function.outputs.end()) continue;
                 uint8_t kind = step.target == "kvlang/_resolvekey" ? RWKERNEL_INTEGER_MAP : scalar(output.type);
-                function.failureLocals.try_emplace(output.name, uint64_t(row) << 32 | (column + 1) << 8 | kind);
+                function.frameLocals.try_emplace(name, uint64_t(row) << 32 | (column + 1) << 8 | kind);
             }
         }
     }

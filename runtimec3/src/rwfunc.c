@@ -1037,6 +1037,62 @@ static int region_binding(const uint8_t **cursor, const uint8_t *end, Slice *pat
     return 0;
 }
 
+typedef struct {
+    uint32_t row, count;
+    uint64_t locals[];
+} SavedFrame;
+
+typedef struct KVLangTrace {
+    uint64_t *(*capture)(struct KVLangTrace *, uint32_t, uint32_t, uint32_t, uint32_t);
+    SavedFrame **frames;
+    uint32_t depth, capacity;
+} KVLangTrace;
+
+static uint64_t *capture_frame(KVLangTrace *trace, uint32_t depth, uint32_t row, uint32_t count, uint32_t complete) {
+    if (complete && !trace->depth) trace->depth = depth < trace->capacity ? depth + 1 : trace->capacity;
+    if (depth >= trace->capacity) return NULL;
+    if (!trace->frames) trace->frames = calloc(trace->capacity, sizeof *trace->frames);
+    if (!trace->frames) return NULL;
+    SavedFrame *saved = trace->frames[depth];
+    if (!saved || saved->count != count) {
+        free(saved);
+        saved = trace->frames[depth] = malloc(sizeof *saved + 2 * (size_t)count * sizeof(uint64_t));
+        if (!saved) return NULL;
+    }
+    *saved = (SavedFrame){row, count};
+    return saved->locals;
+}
+
+static int restore_locals(Frame *frame, const SavedFrame *saved) {
+    for (uint32_t i = 0; i < saved->count; ++i) {
+        uint64_t slot = saved->locals[2 * i];
+        if (!slot) continue;
+        frame->position.row = slot >> 32;
+        int column = (uint32_t)slot >> 8;
+        uint8_t kind = slot;
+        uint64_t value = saved->locals[2 * i + 1];
+        if (kind && kind != RWKERNEL_INTEGER_MAP) {
+            REQUIRE_SUCCESS(write_operand(frame, column, kind, value));
+            continue;
+        }
+        char key[KEY_CAPACITY];
+        Slice type;
+        Binding binding;
+        REQUIRE_SUCCESS(destination(frame, column, key, &type, &binding));
+        if (kind == RWKERNEL_INTEGER_MAP) {
+            REQUIRE_SUCCESS(binding_key(frame, -1, &binding));
+            kvspace_segment_t member = {&value, sizeof value, KVSPACE_INT64, 0};
+            uint8_t path[KEY_CAPACITY];
+            uint64_t length;
+            REQUIRE_SUCCESS(append_member(binding.path, &member, 1, KVSPACE_KEY_SEGMENTS, path, sizeof path, &length));
+            REQUIRE_SUCCESS(store(frame->space, key, "*int64", path, length));
+        } else {
+            REQUIRE_SUCCESS(store(frame->space, key, "char/utf32", &value, 4));
+        }
+    }
+    return 0;
+}
+
 static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
                       Slice signature, Slice bindings) {
     if (signature.length < 5 || bindings.length < 6)
@@ -1148,8 +1204,17 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
             REQUIRE_SUCCESS(scalar(operand, &types[i], &values[i]));
     }
     if (!recovery && cursor != end) return -EBADMSG;
-    KVLangBindings invocation = {frame, NULL, &frame->stack, frame->position.stack, frame->position.row, false, NULL, recovery, &frame->failure, NULL};
+    SavedFrame *locals = NULL;
+    KVLangTrace trace = {.capture = capture_frame, .frames = &locals, .capacity = 1};
+    KVLangBindings invocation = {frame, NULL, &frame->stack, frame->position.stack, frame->position.row, false, NULL, recovery, &frame->failure, &trace};
     int status = launchrwkernelbound(runtime, name, values, reads, values + reads, writes, types, &invocation);
+    if (trace.depth) {
+        uint32_t row = frame->position.row;
+        int restored = locals ? restore_locals(frame, locals) : -ENOMEM;
+        frame->position.row = row;
+        free(locals);
+        if (restored) return restored;
+    }
     if (status == -ESTALE || status == -ENOEXEC) {
         frame->rejected_entry = frame->position.row;
         return 0;
@@ -1212,32 +1277,6 @@ static int jump(const Frame *frame, int column, bool *enter, KVLangBackedge *bac
     return KVLANG_BACKEDGE;
 }
 
-typedef struct {
-    uint32_t row, count;
-    uint64_t locals[];
-} SavedFrame;
-
-typedef struct KVLangTrace {
-    uint64_t *(*capture)(struct KVLangTrace *, uint32_t, uint32_t, uint32_t, uint32_t);
-    SavedFrame **frames;
-    uint32_t depth, capacity;
-} KVLangTrace;
-
-static uint64_t *capture_frame(KVLangTrace *trace, uint32_t depth, uint32_t row, uint32_t count, uint32_t failed) {
-    if (failed && !trace->depth) trace->depth = depth < trace->capacity ? depth + 1 : trace->capacity;
-    if (depth >= trace->capacity) return NULL;
-    if (!trace->frames) trace->frames = calloc(trace->capacity, sizeof *trace->frames);
-    if (!trace->frames) return NULL;
-    SavedFrame *saved = trace->frames[depth];
-    if (!saved || saved->count != count) {
-        free(saved);
-        saved = trace->frames[depth] = malloc(sizeof *saved + 2 * (size_t)count * sizeof(uint64_t));
-        if (!saved) return NULL;
-    }
-    *saved = (SavedFrame){row, count};
-    return saved->locals;
-}
-
 static int restore_stack(const Frame *caller, const KVLangTrace *trace) {
     if (!trace->frames) return -ENOMEM;
     Frame frames[2] = {0};
@@ -1255,32 +1294,7 @@ static int restore_stack(const Frame *caller, const KVLangTrace *trace) {
         frame->library = caller->library;
         locate(frame, caller->space, caller->identifier, (Position){.stack = caller->position.stack + 1, .row = 1});
         REQUIRE_SUCCESS(push_frame(frame, caller, name, NULL, count(header), count(header + 2)));
-        for (uint32_t i = 0; i < saved->count; ++i) {
-            uint64_t slot = saved->locals[2 * i];
-            if (!slot) continue;
-            frame->position.row = slot >> 32;
-            int column = (uint32_t)slot >> 8;
-            uint8_t kind = slot;
-            uint64_t value = saved->locals[2 * i + 1];
-            if (kind && kind != RWKERNEL_INTEGER_MAP) {
-                REQUIRE_SUCCESS(write_operand(frame, column, kind, value));
-                continue;
-            }
-            char key[KEY_CAPACITY];
-            Slice type;
-            Binding binding;
-            REQUIRE_SUCCESS(destination(frame, column, key, &type, &binding));
-            if (kind == RWKERNEL_INTEGER_MAP) {
-                REQUIRE_SUCCESS(binding_key(frame, -1, &binding));
-                kvspace_segment_t member = {&value, sizeof value, KVSPACE_INT64, 0};
-                uint8_t path[KEY_CAPACITY];
-                uint64_t length;
-                REQUIRE_SUCCESS(append_member(binding.path, &member, 1, KVSPACE_KEY_SEGMENTS, path, sizeof path, &length));
-                REQUIRE_SUCCESS(store(frame->space, key, "*int64", path, length));
-            } else {
-                REQUIRE_SUCCESS(store(frame->space, key, "char/utf32", &value, 4));
-            }
-        }
+        REQUIRE_SUCCESS(restore_locals(frame, saved));
         frame->position.row = saved->row;
         caller = frame;
     }

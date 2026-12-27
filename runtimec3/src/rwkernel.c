@@ -525,7 +525,7 @@ static int launch(KVLangRuntime *runtime, const char *name,
         if (status) return release(runtime, status);
     }
     if (kernel->read_count != read_count || kernel->write_count != write_count ||
-        kernel->recovery != (bindings ? bindings->recovery : 0))
+        (bindings && kernel->recovery != bindings->recovery))
         return release(runtime, -EINVAL);
     bool report = kernel->flags & RWKERNEL_REPORT_WRITES;
     for (int index = 0; index < read_count; ++index) {

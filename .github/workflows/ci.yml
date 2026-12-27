@@ -2937,6 +2937,28 @@ jobs:
                   before = error_stack(name,source,False)
                   assert marker in before[1] and before[2] == "19\n", before
                   assert error_stack(name,source,True,False) == before
+              for name, loop, marker in [
+                  ("local_sum", """index + 1 -> next:int64
+                          next × next -> square:int64
+                          sum + square -> sum""","square = int64:16"),
+                  ("local_map", """index × 3 -> current:int64
+                          current -> m/{index}
+                          current + sum -> sum""","m/@int64:3:*int64")]:
+                  source = f"""def {name}(*int64 #n) -> (*int64 #out) {{
+                      m/:'int64'int64 = {{}}
+                      0 -> index:int64
+                      0 -> sum:int64
+                      while (index < *n) {{
+                          {loop}
+                          index + 1 -> index
+                      }}
+                      _println(sum)
+                      _div(1,0) -> *out
+                  }}
+                  def test() -> () {{ {name}(4) -> answer:int64 }}"""
+                  before = error_stack(name,source,False)
+                  assert marker in before[1] and "index = int64:4" in before[1], before
+                  assert error_stack(name,source,True,False) == before
           PROOF
           python3 -B - <<'BENCHMARK'
           import csv, sys, tempfile
