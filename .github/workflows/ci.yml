@@ -2279,6 +2279,21 @@ jobs:
                   string/_char("A🍐中",1) -> letter:char/utf32
                   string/_ord(letter) -> *last
               }
+              def alphabet(*int64 #index) -> (*int64 #code) {
+                  string/_char("A🍐中",*index) -> letter:char/utf32
+                  string/_ord(letter) -> *code
+              }
+              def alphabet_pair(*int64 #index) -> (*int64 #code, *int64 #second) {
+                  alphabet(*index) -> *code
+                  string/_char("中文",*index) -> letter:char/utf32
+                  string/_ord(letter) -> *second
+              }
+              def alphabet_sample() -> () {
+                  alphabet_pair(1) -> fruit:int64, letter:int64
+                  _println(fruit, letter)
+              }
+              def alphabet_end() -> () {alphabet_pair(2) -> fruit:int64, letter:int64}
+              def alphabet_negative() -> () {alphabet_pair(-1) -> fruit:int64, letter:int64}
               def fixed_sample() -> () {
                   fixed_text() -> size:int64, first:int64, last:int64
                   _println(size,first,last)
@@ -2292,6 +2307,12 @@ jobs:
               assert execute("fixed_sample") == "3 65 127824"
               assert compile_code("fixed_text") == "/rwkernel/llvm/_fixed_text"
               assert execute("fixed_sample") == "3 65 127824"
+              for target in ["","alphabet_pair"]:
+                  if target: assert compile_code(target) == "/rwkernel/llvm/_" + target
+                  assert execute("alphabet_sample") == "127824 25991"
+                  for case, location in [("alphabet_end","alphabet_pair/.text/[2,0]"),("alphabet_negative","alphabet/.text/[1,0]")]:
+                      failed = subprocess.run(["bin/kvlang","run",store,"/lib/"+case],text=True,capture_output=True)
+                      assert failed.returncode and "/lib/"+location in failed.stderr, failed
               for target in ["","decode","relay_text"]:
                   if target: assert compile_code(target) == "/rwkernel/llvm/_" + target
                   assert execute("unicode_text") == "3 65 127824"

@@ -593,9 +593,27 @@ static string writeProof(const Function &function, const string &name) {
     return "kvlang.unwritten." + function.name + "/" + name;
 }
 
+struct LiteralPool {
+    std::map<string, size_t> distances;
+    size_t length = 0;
+
+    Value *address(Builder &builder, Value *end, const string &bytes) {
+        auto [entry, inserted] = distances.try_emplace(bytes, length + bytes.size());
+        if (inserted) length = entry->second;
+        return builder.CreateConstGEP1_64(builder.getInt8Ty(), end, -entry->second);
+    }
+
+    void append(Bytes &image) const {
+        image.resize(image.size() + length);
+        for (const auto &[bytes, distance] : distances)
+            std::memcpy(image.data() + image.size() - distance, bytes.data(), bytes.size());
+    }
+};
+
 static void lowerFunction(Module &module, const Function &function, bool region, bool captureFrames,
-                          uint32_t sourceIndex) {
+                          uint32_t sourceIndex, LiteralPool &literals) {
     auto body = module.getFunction("body." + function.name);
+    auto imageEnd = body->getArg(body->arg_size() - 4);
     auto &context = module.getContext();
     Builder builder(BasicBlock::Create(context, "entry", body));
     auto word = builder.getInt64Ty();
@@ -875,27 +893,30 @@ static void lowerFunction(Module &module, const Function &function, bool region,
         }
         if (utf32Access(step.target)) {
             requireBinding(step.writes.front().name);
+            const auto &text = step.reads.front();
             Value *result = arguments[0];
-            if (step.reads.front().name.empty()) {
-                const auto &characters = step.reads.front().characters;
-                size_t length = characters.size() / 4;
-                if (step.target == "string/_len") {
-                    result = builder.getInt64(length);
+            if (text.type != "char/utf32") {
+                Value *data;
+                if (text.name.empty()) {
+                    result = builder.getInt64(text.characters.size() / 4);
+                    data = nullptr;
                 } else {
-                    auto index = step.target == "string/_char" ? step.reads[1].bits : 0;
-                    if (index >= length) failAtRow(builder.getTrue(), builder.getInt32(-ERANGE), row);
-                    else result = builder.getInt64(llvm::support::endian::read32le(characters.data() + 4 * index));
+                    auto header = builder.CreateIntToPtr(arguments[0], builder.getPtrTy());
+                    result = builder.CreateLShr(builder.CreateAlignedLoad(word, header, llvm::Align(1)), 2);
+                    data = builder.CreateConstGEP1_64(builder.getInt8Ty(), header, KVSPACE_XVALUE_HEAD_LEN);
                 }
-            } else if (step.reads.front().type == "[]char/utf32") {
-                auto header = builder.CreateIntToPtr(arguments[0], builder.getPtrTy());
-                auto bytes = builder.CreateAlignedLoad(word, header, llvm::Align(1));
-                result = builder.CreateLShr(bytes, 2);
                 if (step.target != "string/_len") {
                     auto index = step.target == "string/_char" ? arguments[1] : builder.getInt64(0);
                     failAtRow(builder.CreateICmpUGE(index, result), builder.getInt32(-ERANGE), row);
-                    auto data = builder.CreateConstGEP1_64(builder.getInt8Ty(), header, KVSPACE_XVALUE_HEAD_LEN);
-                    auto address = builder.CreateGEP(builder.getInt32Ty(), data, index);
-                    result = builder.CreateZExt(builder.CreateAlignedLoad(builder.getInt32Ty(), address, llvm::Align(1)), word);
+                    if (!data && llvm::isa<llvm::ConstantInt>(index)) {
+                        auto offset = llvm::cast<llvm::ConstantInt>(index)->getZExtValue();
+                        if (offset < text.characters.size() / 4)
+                            result = builder.getInt64(llvm::support::endian::read32le(text.characters.data() + 4 * offset));
+                    } else {
+                        if (!data) data = literals.address(builder, imageEnd, text.characters);
+                        auto address = builder.CreateGEP(builder.getInt32Ty(), data, index);
+                        result = builder.CreateZExt(builder.CreateAlignedLoad(builder.getInt32Ty(), address, llvm::Align(1)), word);
+                    }
                 }
             }
             builder.CreateStore(result, slots.at(step.writes.front().name));
@@ -967,6 +988,7 @@ static void lowerFunction(Module &module, const Function &function, bool region,
                 arguments.push_back(written.contains(output.name) ? written.at(output.name) : marker);
             }
             for (auto &value : step.reads) arguments.push_back(builder.getInt1(value.name == "_"));
+            arguments.push_back(imageEnd);
             arguments.push_back(builder.CreateAdd(logicalDepth(), builder.getInt32(1)));
             arguments.push_back(body->getArg(body->arg_size() - 2));
             arguments.push_back(body->getArg(body->arg_size() - 1));
@@ -1040,7 +1062,7 @@ static void lowerFunction(Module &module, const Function &function, bool region,
     builder.CreateRet(failureStatus);
 }
 
-static llvm::Function *buildModule(Module &module, const Kernel &kernel, Diagnostics &diagnostics) {
+static llvm::Function *buildModule(Module &module, const Kernel &kernel, Diagnostics &diagnostics, LiteralPool &literals) {
     auto &context = module.getContext();
     Builder builder(context);
     auto word = builder.getInt64Ty();
@@ -1055,6 +1077,7 @@ static llvm::Function *buildModule(Module &module, const Kernel &kernel, Diagnos
         types.insert(types.end(), function.inputs.size(), word);
         types.insert(types.end(), 2 * function.outputs.size(), pointer);
         types.insert(types.end(), function.inputs.size(), builder.getInt1Ty());
+        types.push_back(pointer);
         types.push_back(status);
         types.insert(types.end(), 2, pointer);
         auto signature = llvm::FunctionType::get(status, types, false);
@@ -1066,9 +1089,9 @@ static llvm::Function *buildModule(Module &module, const Kernel &kernel, Diagnos
     for (auto &function : kernel.functions) {
         auto source = std::ranges::find(kernel.sources, function.name, &std::pair<string, int64_t>::first);
         lowerFunction(module, function, kernel.exit && &function == &root, !kernel.exit,
-                      source - kernel.sources.begin() + 1);
+                      source - kernel.sources.begin() + 1, literals);
     }
-    vector<llvm::Type *> parameters(6, pointer);
+    vector<llvm::Type *> parameters(7, pointer);
     auto signature = llvm::FunctionType::get(status, parameters, false);
     auto symbol = kernel.name.substr(kernel.name.rfind('/') + 1);
     auto entry = llvm::Function::Create(signature, llvm::GlobalValue::ExternalLinkage, symbol, module);
@@ -1097,6 +1120,7 @@ static llvm::Function *buildModule(Module &module, const Kernel &kernel, Diagnos
     for (size_t i = 0; i < root.outputs.size(); ++i)
         arguments.push_back(builder.CreateConstGEP1_64(builder.getInt8Ty(), entry->getArg(2), root.inputs.size() + i));
     arguments.insert(arguments.end(), unbound.begin(), unbound.end());
+    arguments.push_back(entry->getArg(6));
     arguments.push_back(builder.getInt32(0));
     arguments.push_back(entry->getArg(5));
     arguments.push_back(entry->getArg(4));
@@ -1289,7 +1313,8 @@ MachineCode generate(const Kernel &kernel, bool emit, Diagnostics &diagnostics) 
     Module module(kernel.name, context);
     module.setTargetTriple(triple);
     module.setDataLayout(machine->createDataLayout());
-    auto entry = buildModule(module, kernel, diagnostics);
+    LiteralPool literals;
+    auto entry = buildModule(module, kernel, diagnostics, literals);
     optimize(module, *machine);
     std::optional<AssignmentProof> proof;
     vector<llvm::CallInst *> dead;
@@ -1342,7 +1367,8 @@ MachineCode generate(const Kernel &kernel, bool emit, Diagnostics &diagnostics) 
     }
     if (!triple.isAArch64() && triple.getArch() != llvm::Triple::x86_64)
         throw Unsupported("unsupported processor " + triple.getArchName().str());
-    return {triple.isAArch64() ? "cpu/arm/aarch64" : "cpu/x86/x86_64",
-            machineCode(module, *machine, entry->getName().str()), canFail, math};
+    auto image = machineCode(module, *machine, entry->getName().str());
+    literals.append(image);
+    return {triple.isAArch64() ? "cpu/arm/aarch64" : "cpu/x86/x86_64", std::move(image), canFail, math};
 }
 }

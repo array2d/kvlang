@@ -292,10 +292,7 @@ static void stringAccess(const Library &library, Kernel &kernel, Instruction &st
                 "expected " + type + " for " + step.target);
     };
     if (!literal) check(value, input);
-    if (character) {
-        check(step.reads[1], "int64");
-        require(!literal || step.reads[1].name.empty(), "dynamic index into a literal requires a runtime binding");
-    }
+    if (character) check(step.reads[1], "int64");
     require(!step.writes.front().name.starts_with("*[0,-"), "cannot write a string result to a read parameter");
     check(step.writes[0], output);
     library.bindBuiltin(kernel, step.target);

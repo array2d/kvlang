@@ -18,7 +18,7 @@ typedef union { uint64_t bits; double number; } Scalar;
 typedef int (*Entry)(const uint64_t *, uint64_t *);
 
 typedef void (*MathFunction)(void);
-typedef int (*ComputeEntry)(const uint64_t *, uint64_t *, uint8_t *, const MathFunction *, uint64_t *, struct KVLangTrace *);
+typedef int (*ComputeEntry)(const uint64_t *, uint64_t *, uint8_t *, const MathFunction *, uint64_t *, struct KVLangTrace *, const uint8_t *);
 
 enum { ARCHITECTURE = 3, SIGNATURE = 4, SOURCE_CTIMES = 5, REGION_BINDINGS = 7, MATH_FUNCTIONS = 8, PUBLICATION = 9, FRAME_WORDS = 10 };
 
@@ -37,6 +37,7 @@ typedef struct RWKernel {
     uint8_t flags;
     Entry entry;
     ComputeEntry compute;
+    const uint8_t *image_end;
     uint16_t frame_words, recovery;
     MathFunction *math;
     const uint8_t *signature;
@@ -229,6 +230,7 @@ static int place_code(KVLangRuntime *runtime, RWKernel *kernel, const uint8_t *c
     }
     page->used += (length + 15) & ~(size_t)15;
     kernel->compute = (ComputeEntry)entry;
+    kernel->image_end = entry + length;
     kernel->next = page->kernels;
     page->kernels = kernel;
     return 0;
@@ -486,7 +488,7 @@ static int run_recursive(KVLangRuntime *runtime, const RWKernel *kernel, const K
     for (size_t i = 0; i < rows && !status; ++i) {
         stack[RWKERNEL_FAILURE] = 0;
         status = kernel->compute(inputs + i * kernel->read_count, outputs + i, tags, kernel->math, stack,
-                                 bindings ? bindings->trace : NULL);
+                                 bindings ? bindings->trace : NULL, kernel->image_end);
         *failure = stack[RWKERNEL_FAILURE];
         if (status == RWKERNEL_SUSPENDED) stack[RWKERNEL_PUBLICATION] = kernel->publication;
     }
@@ -605,7 +607,7 @@ static int launch(KVLangRuntime *runtime, const char *name,
         const uint64_t *arguments = input + row * read_count;
         uint64_t *output = results + row * write_count;
         status = kernel->compute ? kernel->compute(arguments, output, tags, kernel->math, &failure,
-                                                   bindings ? bindings->trace : NULL)
+                                                   bindings ? bindings->trace : NULL, kernel->image_end)
                                  : entry(arguments, output);
     }
     if (failure && status != -ENOEXEC && bindings && bindings->failure) {
