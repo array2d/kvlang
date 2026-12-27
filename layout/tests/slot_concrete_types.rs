@@ -83,6 +83,25 @@ fn numeric_arrays_show_shape_and_values() {
 }
 
 #[test]
+fn member_arithmetic_keeps_temporary_types() {
+    let (_dir, mut kv) = compile("member_arithmetic", r#"
+def Box/ { counts/:'int64'int64={} }
+def increase(*int64 #delta) -> (inplace *Box/ #box) {
+    (*box)/counts/0 + *delta -> (*box)/counts/0
+}
+def scale(*float64 #factor) -> (inplace *'int64'float64 #values) {
+    *factor × (*values)/1 -> (*values)/1
+}
+"#);
+    for (name, kind) in [("increase", "int64"), ("scale", "float64")] {
+        let key = format!("/lib/{name}/.text/@[2]int32:");
+        let output = slot_text(&mut kv, &format!("{key}1,1"));
+        assert_eq!(output, slot_text(&mut kv, &format!("{key}2,-1")));
+        assert_eq!(output.split_once('\0').map(|(_, ty)| ty), Some(kind));
+    }
+}
+
+#[test]
 fn map_parameter_presence_uses_member_pointer_type() {
     let (_directory, mut space) = compile("parameter_presence", r#"
 def probe(*'int64'int64 #members, *int64 #key) -> (*bool #found) {

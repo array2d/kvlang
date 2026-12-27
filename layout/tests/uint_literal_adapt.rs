@@ -149,6 +149,23 @@ fn operators_reject_implicit_numeric_conversions() {
 }
 
 #[test]
+fn member_operands_use_the_declared_value_kind() {
+    let (_store, mut kv) = fresh_kv("member_kind");
+    for (expression, reason) in [
+        ("(*data)/counts/0 + *x", "expected int64, got float64"),
+        ("(*data)/counts/{i} + *x", "expected int64, got float64"),
+        ("*x < (*data)/counts/0", "expected float64, got int64"),
+        ("(*data)/counts/0 + 2.5", "cannot assign float64 to int64"),
+        ("(*data)/value + 256", "out of range for uint8"),
+    ] {
+        let source = format!("def Data/ {{ counts/:'int64'int64={{}}, value:uint8=1 }}\ndef f(*Data/ #data, *float64 #x) -> () {{\n    i:int64 = 0\n    {expression} -> r:{}\n}}",
+            if expression.contains('<') { "bool" } else { "int64" });
+        let error = compile(&mut kv, &source).unwrap_err();
+        assert!(error.contains("4:") && error.contains(reason), "{expression}: {error}");
+    }
+}
+
+#[test]
 fn operators_encode_literals_at_the_concrete_operand_width() {
     let (_store, mut kv) = fresh_kv("operands");
     compile(&mut kv, "def f() -> () {\nu:uint64 = 5\nu == 1 -> r:bool\nx:float32 = 1.0\n2.0 + x -> y:float32\ni:int8 = 5\ni + 1 -> j:int8\n}").unwrap();
