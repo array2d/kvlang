@@ -113,6 +113,8 @@ jobs:
         with:
           ref: refs/tags/${{ inputs.benchmark_tag }}
           fetch-depth: 0
+      - name: Install LLVM for the published v9 compiler
+        run: bash ci/deps.sh --llvm
       - name: Install the published Linux binaries
         env:
           GH_TOKEN: ${{ github.token }}
