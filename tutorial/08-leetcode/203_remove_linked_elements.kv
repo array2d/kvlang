@@ -6,34 +6,41 @@
 //   3
 //   4
 //   5
-def Node/ {
-	val:int64=0
-	next:*Node/=None
+
+def List/ {
+	values/:'int64'int64 = {}
+	next/:'int64'int64 = {}
 }
 
-def remove(*Node/ #head, *int64 #val) -> () {
-	head -> p:*/lib/Node/
-	while (p != None) {
-		v:int64 = (*p)/val
-		v == *val -> skip:bool
-
-		if (skip) {
+def remove(*int64 #value) -> (inplace *List/ #list, inplace *int64 #head) {
+	previous:int64 = 0
+	current:int64 = *head
+	while (current != 0) {
+		following:int64 = (*list)/next/{current}
+		if ((*list)/values/{current} == *value) {
+			if (previous == 0) {
+				following -> *head
+			} else {
+				following -> (*list)/next/{previous}
+			}
 		} else {
-			_println(v)
+			previous = current
 		}
+		current = following
+	}
+}
 
-		p = (*p)/next
+def show(*List/ #list, *int64 #head) -> () {
+	current:int64 = *head
+	while (current != 0) {
+		_println((*list)/values/{current})
+		current = (*list)/next/{current}
 	}
 }
 
 def test() -> () {
-	n7/:Node/ = {val=6}
-	n6/:Node/ = {val=5 next=&n7/}
-	n5/:Node/ = {val=4 next=&n6/}
-	n4/:Node/ = {val=3 next=&n5/}
-	n3/:Node/ = {val=6 next=&n4/}
-	n2/:Node/ = {val=2 next=&n3/}
-	n1/:Node/ = {val=1 next=&n2/}
-	&n1/ -> h:*/lib/Node/
-	remove(h, 6)
+	list/:List/ = {values/={0,1,2,6,3,4,5,6}, next/={0,2,3,4,5,6,7,0}}
+	head:int64 = 1
+	remove(6) -> (list/, head)
+	show(list/, head)
 }

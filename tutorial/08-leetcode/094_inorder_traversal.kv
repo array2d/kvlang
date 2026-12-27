@@ -4,35 +4,32 @@
 //   2
 //   1
 //   3
-def TNode/ {
-	val:int64=0
-	left:*TNode/=None
-	right:*TNode/=None
+
+def Tree/ {
+	values/:'int64'int64 = {}
+	left/:'int64'int64 = {}
+	right/:'int64'int64 = {}
 }
 
-def inorder(**TNode/ #root) -> () {
+def inorder(*Tree/ #tree, *int64 #root) -> () {
 	// iterative stack simulation
-	si = 0
-	stack/:'[int64]'*TNode/ = {}
-	cur = *root
-	while (cur != None || si > 0) {
-		while (cur != None) {
-			cur -> stack/{si}
-			si + 1 -> si
-			(*cur)/left -> cur
+	stack/:'int64'int64 = {}
+	size:int64 = 0
+	current:int64 = *root
+	while (current != 0 || size != 0) {
+		while (current != 0) {
+			current -> stack/{size}
+			size = size + 1
+			current = (*tree)/left/{current}
 		}
-		si - 1 -> si
-		stack/{si} -> node
-		(*node)/val -> v
-		_println(v)
-		(*node)/right -> cur
+		size = size - 1
+		current = stack/{size}
+		_println((*tree)/values/{current})
+		current = (*tree)/right/{current}
 	}
 }
 
 def test() -> () {
-	n2/:TNode/ = {val=2}
-	n3/:TNode/ = {val=3}
-	n1/:TNode/ = {val=1 left=&n2/ right=&n3/}
-	&n1/ -> root
-	inorder(root)
+	tree/:Tree/ = {values/={0,1,2,3}, left/={0,2,0,0}, right/={0,3,0,0}}
+	inorder(tree/, 1)
 }

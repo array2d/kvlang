@@ -3,52 +3,37 @@
 // 期望输出:
 //   true
 //   false
-def Node/ {
-	val:int64=0
-	next:*Node/=None
+
+def List/ {
+	values/:'int64'int64 = {}
+	next/:'int64'int64 = {}
 }
 
-def is_pal(*Node/ #head) -> () {
-	arr/:'[int64]'int64 = {}
-	0 -> n:int64
-	head -> p:*/lib/Node/
-	while (p != None) {
-		(*p)/val -> v:int64
-		v -> arr/{n}
-		n = n + 1
-		(*p)/next -> p
+def is_pal(*List/ #list, *int64 #head) -> (*bool #result) {
+	values/:'int64'int64 = {}
+	size:int64 = 0
+	current:int64 = *head
+	while (current != 0) {
+		(*list)/values/{current} -> values/{size}
+		size = size + 1
+		current = (*list)/next/{current}
 	}
-	ok:bool = true
-	0 -> l:int64
-	r:int64 = n - 1
-	while (l < r) {
-		arr/{l} -> x:int64
-		arr/{r} -> y:int64
-
-		if (x != y) {
-			false -> ok
-			r -> l
+	left:int64 = 0
+	right:int64 = size - 1
+	true -> *result
+	while (left < right) {
+		if (values/{left} != values/{right}) {
+			false -> *result
+			break
 		}
-		l = l + 1
-		r = r - 1
-	}
-	if (ok) {
-		_println("true")
-	} else {
-		_println("false")
+		left = left + 1
+		right = right - 1
 	}
 }
 
 def test() -> () {
-	p4/:Node/ = {val=1}
-	p3/:Node/ = {val=2 next=&p4/}
-	p2/:Node/ = {val=2 next=&p3/}
-	p1/:Node/ = {val=1 next=&p2/}
-	&p1/ -> hp:*/lib/Node/
-	is_pal(hp)
-
-	q2/:Node/ = {val=2}
-	q1/:Node/ = {val=1 next=&q2/}
-	&q1/ -> hq:*/lib/Node/
-	is_pal(hq)
+	palindrome/:List/ = {values/={0,1,2,2,1}, next/={0,2,3,4,0}}
+	pair/:List/ = {values/={0,1,2}, next/={0,2,0}}
+	_println(is_pal(palindrome/, 1))
+	_println(is_pal(pair/, 1))
 }

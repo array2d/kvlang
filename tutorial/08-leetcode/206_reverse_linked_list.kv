@@ -6,34 +6,35 @@
 //   3
 //   2
 //   1
-def Node/ {
-	val:int64=0
-	next:*Node/=None
+
+def List/ {
+	values/:'int64'int64 = {}
+	next/:'int64'int64 = {}
 }
 
-def reverse() -> (**Node/ #head) {
-	prev:*/lib/Node/ = None
-	cur:*/lib/Node/ = *head
-	while (cur != None) {
-		nxt:*/lib/Node/ = (*cur)/next
-		(*cur)/next = prev
-		prev = cur
-		cur = nxt
+def reverse() -> (inplace *List/ #list, inplace *int64 #head) {
+	previous:int64 = 0
+	current:int64 = *head
+	while (current != 0) {
+		following:int64 = (*list)/next/{current}
+		previous -> (*list)/next/{current}
+		previous = current
+		current = following
 	}
-	p:*/lib/Node/ = prev
-	while (p != None) {
-		(*p)/val -> v:int64
-		_println(v)
-		p = (*p)/next
+	previous -> *head
+}
+
+def show(*List/ #list, *int64 #head) -> () {
+	current:int64 = *head
+	while (current != 0) {
+		_println((*list)/values/{current})
+		current = (*list)/next/{current}
 	}
 }
 
 def test() -> () {
-	n5/:Node/ = {val=5}
-	n4/:Node/ = {val=4 next=&n5/}
-	n3/:Node/ = {val=3 next=&n4/}
-	n2/:Node/ = {val=2 next=&n3/}
-	n1/:Node/ = {val=1 next=&n2/}
-	&n1/ -> h:*/lib/Node/
-	reverse() -> h
+	list/:List/ = {values/={0,1,2,3,4,5}, next/={0,2,3,4,5,0}}
+	head:int64 = 1
+	reverse() -> (list/, head)
+	show(list/, head)
 }

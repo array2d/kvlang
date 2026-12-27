@@ -3,44 +3,31 @@
 // 期望输出:
 //   1
 //   0
-def Node/ {
-	val:int64=0
-	next:*Node/=None
+
+def List/ {
+	values/:'int64'int64 = {}
+	next/:'int64'int64 = {}
 }
 
-def has_cycle(*Node/ #head) -> (*int64 #result) {
+def has_cycle(*List/ #list, *int64 #head) -> (*int64 #result) {
+	slow:int64 = *head
+	fast:int64 = *head
 	0 -> *result
-	slow:*/lib/Node/ = head
-	fast:*/lib/Node/ = head
-	while (fast != None) {
-		(*fast)/next -> n1:*/lib/Node/
-		if (n1 == None) {
-			fast = None
-		} else {
-			(*n1)/next -> fast
-			(*slow)/next -> slow
-			if (slow == fast) {
-				1 -> *result
-				fast = None
-			}
+	while (fast != 0) {
+		fast = (*list)/next/{fast}
+		if (fast == 0) { break }
+		fast = (*list)/next/{fast}
+		slow = (*list)/next/{slow}
+		if (fast == slow) {
+			1 -> *result
+			break
 		}
 	}
 }
 
 def test() -> () {
-	c1/:Node/ = {val=3}
-	c2/:Node/ = {val=2}
-	c3/:Node/ = {val=0}
-	c1/next = &c2/
-	c2/next = &c3/
-	c3/next = &c1/
-	&c1/ -> h1:*/lib/Node/
-	has_cycle(h1) -> r1:int64
-	_println(r1)
-
-	d2/:Node/ = {val=2}
-	d1/:Node/ = {val=1 next=&d2/}
-	&d1/ -> h2:*/lib/Node/
-	has_cycle(h2) -> r2:int64
-	_println(r2)
+	cyclic/:List/ = {values/={0,3,2,0}, next/={0,2,3,1}}
+	linear/:List/ = {values/={0,1,2}, next/={0,2,0}}
+	_println(has_cycle(cyclic/, 1))
+	_println(has_cycle(linear/, 1))
 }

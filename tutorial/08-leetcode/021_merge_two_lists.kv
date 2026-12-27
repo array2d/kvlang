@@ -7,52 +7,36 @@
 //   3
 //   4
 //   4
-def Node/ {
-	val:int64=0
-	next:*Node/=None
+
+def List/ {
+	values/:'int64'int64 = {}
+	next/:'int64'int64 = {}
 }
 
-def merge(*Node/ #a, *Node/ #b) -> () {
-	pa/:/lib/Node/ = *a/
-	pb/:/lib/Node/ = *b/
-	while (pa/ != None) {
-		pa/val -> av:int64
-		pick_a:bool = pb/ == None
-
-		if (pick_a) {
-			_println(av)
-			pa/ = pa/next
+def merge(*List/ #first, *List/ #second, *int64 #firstHead, *int64 #secondHead) -> () {
+	left:int64 = *firstHead
+	right:int64 = *secondHead
+	while (left != 0 && right != 0) {
+		if ((*first)/values/{left} <= (*second)/values/{right}) {
+			_println((*first)/values/{left})
+			left = (*first)/next/{left}
 		} else {
-			pb/val -> bv:int64
-			take:bool = av <= bv
-			take_m:bool = av ≤ bv
-
-			if (take) {
-				_println(av)
-				pa/ = pa/next
-			} else {
-				_println(bv)
-				pb/next -> pb/
-			}
+			_println((*second)/values/{right})
+			right = (*second)/next/{right}
 		}
 	}
-	while (pb/ != None) {
-		bv = pb/val
-		_println(bv)
-		pb/ = pb/next
+	while (left != 0) {
+		_println((*first)/values/{left})
+		left = (*first)/next/{left}
+	}
+	while (right != 0) {
+		_println((*second)/values/{right})
+		right = (*second)/next/{right}
 	}
 }
 
 def test() -> () {
-	a3/:Node/ = {val=4}
-	a2/:Node/ = {val=2 next=&a3/}
-	a1/:Node/ = {val=1 next=&a2/}
-	&a1/ -> ha:*/lib/Node/
-
-	b3/:Node/ = {val=4}
-	b2/:Node/ = {val=3 next=&b3/}
-	b1/:Node/ = {val=1 next=&b2/}
-	&b1/ -> hb:*/lib/Node/
-
-	merge(ha, hb)
+	first/:List/ = {values/={0,1,2,4}, next/={0,2,3,0}}
+	second/:List/ = {values/={0,1,3,4}, next/={0,2,3,0}}
+	merge(first/, second/, 1, 1)
 }
