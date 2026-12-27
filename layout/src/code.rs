@@ -1465,10 +1465,11 @@ fn write_func(
     let nr = fn_.sig.num_reads();
     let nw = fn_.sig.num_writes();
     let werr = |e: String| format!("kvspace write {func_dir}: {e}");
-    kv.del_tree(&func_dir).map_err(werr)?;
+    let directory = format!("{func_dir}/");
+    kv.del_tree(&directory).map_err(werr)?;
     write_parameters(kv, &func_dir, &fn_.sig)?;
 
-    kvkind::new_rwfunc_dir(kv, &format!("{func_dir}/")).map_err(werr)?;
+    kvkind::new_rwfunc_dir(kv, &directory).map_err(werr)?;
     let text_dir = keytree::lib_text_dir(&func_dir);
     kv.mkindex(&text_dir).map_err(werr)?;
     kvkind::new_rwfunc_anchor(kv, &format!("{text_dir}[0,0]"), nr, nw, fn_.sig.dynamic())
@@ -1524,7 +1525,7 @@ fn crash_resume_record(resumability: &crash_resume::Resumability) -> (String, St
 pub fn write_struct_decl(kv: &mut Kv, decl: &StructDecl) -> Result<(), String> {
     let base = keytree::lib_func(&decl.pkg, &decl.name);
     let werr = |e: String| format!("kvspace write {base}: {e}");
-    kv.del_tree(&base).map_err(werr)?;
+    kv.del_tree(&format!("{base}/")).map_err(werr)?;
     kvkind::new_struct(kv, &base).map_err(werr)?;
     for field in &decl.fields {
         let key = keytree::member(&base, &field.name);

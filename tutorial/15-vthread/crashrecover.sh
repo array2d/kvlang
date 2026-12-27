@@ -23,7 +23,7 @@ fail() { echo "FAIL: $*"; exit 1; }
 
 echo "== 清空 kvspace + /crashtest =="
 "$KV" clear >/dev/null 2>&1
-"$KV" deltree /crashtest >/dev/null 2>&1
+"$KV" deltree /crashtest/ >/dev/null 2>&1
 
 echo "== Phase1：启动 worker，跑到 step3 时外部 SIGKILL =="
 ERR=$(mktemp); OUT1=$(mktemp)

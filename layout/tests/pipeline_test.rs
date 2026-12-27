@@ -117,6 +117,7 @@ fn kernel_names_are_independent_of_declarations_and_function_names() {
 #[test]
 fn replacing_rwfunc_replaces_both_sections() {
     let (_store, mut library) = fresh_kv();
+    kvlanglayout::ffi::new_int64(&mut library, "/lib/a/foo", 42, "int64").unwrap();
     let source = "lib a {\ndef foo(*int64 #x) -> (*int64 #result) {\n*x + 1 -> *result\n}\n}\n";
     compile(&mut library, source).unwrap();
     let ctime = |library: &mut Kv| {
@@ -139,8 +140,12 @@ fn replacing_rwfunc_replaces_both_sections() {
     assert!(library.get_one("/lib/a/foo/.text/[2,0]").is_empty());
     let source = kvkind::value_string(&library.get_one("/lib/a/foo/.src"));
     assert!(source.contains("foo()") && !source.contains("result"), "{source}");
-    library.del_tree("/lib/a/foo").unwrap();
+    assert_eq!(body(&library.get_one("/lib/a/foo")), 42i64.to_le_bytes());
+    assert!(library.del_tree("/lib/a/foo").is_err());
+    assert!(ctime(&mut library) > original);
+    library.del_tree("/lib/a/foo/").unwrap();
     assert!(library.get_one("/lib/a/foo/.src").is_empty());
+    assert_eq!(body(&library.get_one("/lib/a/foo")), 42i64.to_le_bytes());
 }
 
 #[test]
