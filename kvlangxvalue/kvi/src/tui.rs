@@ -240,7 +240,7 @@ fn collect(
         } else {
             rows.push(Row {
                 key,
-                name: child,
+                name: crate::store::display_member(&child),
                 depth: depth + 1,
                 is_directory: false,
             });

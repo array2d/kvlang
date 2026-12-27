@@ -192,69 +192,38 @@ fn failure_text(failure: c_int) -> String {
     unsafe { CStr::from_ptr(text) }.to_string_lossy().into_owned()
 }
 
-fn is_coordinate(name: &str) -> bool {
-    let bytes = name.as_bytes();
-    if bytes.len() < 3 || bytes[0] != b'[' || bytes[bytes.len() - 1] != b']' {
-        return false;
-    }
-    !bytes[1..bytes.len() - 1]
-        .iter()
-        .any(|byte| *byte == b'[' || *byte == b']')
+fn coordinate(name: &str) -> Option<(i32, i32)> {
+    let (row, column) = name.strip_prefix("@[2]int32:")?.split_once(',')?;
+    Some((row.parse().ok()?, column.parse().ok()?))
 }
 
-fn parse_coordinate(name: &str) -> Option<Vec<i64>> {
-    let bytes = name.as_bytes();
-    if bytes.first() != Some(&b'[') {
-        return None;
+pub fn display_member(name: &str) -> String {
+    match coordinate(name) {
+        Some((row, column)) => format!("[{row},{column}]"),
+        None => name.to_owned(),
     }
-    let mut coordinates = Vec::new();
-    let mut current: i64 = 0;
-    let mut has_digits = false;
-    for &byte in &bytes[1..] {
-        if byte.is_ascii_digit() {
-            current = current * 10 + (byte - b'0') as i64;
-            has_digits = true;
-        } else if byte == b',' {
-            if !has_digits {
-                return None;
-            }
-            coordinates.push(current);
-            current = 0;
-            has_digits = false;
-        } else if byte == b']' {
-            if !has_digits {
-                return None;
-            }
-            coordinates.push(current);
-            return Some(coordinates);
-        } else {
-            return None;
-        }
-    }
-    None
 }
 
-pub fn key_order(left: &str, right: &str) -> Ordering {
-    let left_is_coordinate = is_coordinate(left);
-    let right_is_coordinate = is_coordinate(right);
-    match (left_is_coordinate, right_is_coordinate) {
-        (false, false) => left.cmp(right),
-        (false, true) => Ordering::Greater,
-        (true, false) => Ordering::Less,
-        (true, true) => {
-            let left_coordinates = parse_coordinate(left);
-            let right_coordinates = parse_coordinate(right);
-            match (left_coordinates, right_coordinates) {
-                (Some(left_values), Some(right_values)) => {
-                    for (left_value, right_value) in left_values.iter().zip(right_values.iter()) {
-                        if left_value != right_value {
-                            return left_value.cmp(right_value);
-                        }
-                    }
-                    left_values.len().cmp(&right_values.len())
-                }
-                _ => left.cmp(right),
-            }
-        }
+fn key_order(left: &str, right: &str) -> Ordering {
+    match (coordinate(left), coordinate(right)) {
+        (Some(first), Some(second)) => first.cmp(&second),
+        (Some(_), None) => Ordering::Less,
+        (None, Some(_)) => Ordering::Greater,
+        (None, None) => left.cmp(right),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn coordinates_use_signed_row_and_column_order() {
+        let mut names = ["[0,1]", "@[2]int32:10,0", "@[2]int32:1,1", "@[2]int32:1,-10", "@[2]int32:1,-2"];
+        names.sort_by(|left, right| key_order(left, right));
+        assert_eq!(names.map(display_member), ["[1,-10]", "[1,-2]", "[1,1]", "[10,0]", "[0,1]"]);
+        assert_eq!(coordinate("[0,1]"), None);
+        assert_eq!(coordinate("@[2]uint32:0,1"), None);
+        assert_eq!(coordinate("@[2]int32:0,1/"), None);
     }
 }
