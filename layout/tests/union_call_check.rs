@@ -88,7 +88,7 @@ fn union_pointer_and_string_members() {
     let (_store, mut kv) = fresh_kv("ptr");
     compile(
         &mut kv,
-        "struct P {\n\tx:int64 = 0\n}\ndef _f(P|int64 #p) -> () { c = r#\"void rwkernel_f(long p) {}\"# }\n",
+        "def P/ {\n\tx:int64 = 0\n}\ndef _f(P/|int64 #p) -> () { c = r#\"void rwkernel_f(long p) {}\"# }\n",
     )
     .unwrap();
     compile(&mut kv, "def g() -> () {\n    1\n    _f(1)\n}\n").unwrap();
@@ -152,15 +152,15 @@ fn function_bindings_use_the_same_types_and_locations_across_files() {
         } else {
             (declaration, 9)
         };
-        let caller = |arguments, result| format!("{prefix}def test() -> () {{\nintegers:'int64'int64 = {{}}\nstrings:'[]char/utf8'int64 = {{}}\ntyped/check({arguments}) -> value:{result}\n}}\n");
-        compile(&mut library, &caller("integers, [1,2], 2.0", "int64")).unwrap();
+        let caller = |arguments, result| format!("{prefix}def test() -> () {{\nintegers/:'int64'int64 = {{}}\nstrings/:'[]char/utf8'int64 = {{}}\ntyped/check({arguments}) -> value:{result}\n}}\n");
+        compile(&mut library, &caller("integers/, [1,2], 2.0", "int64")).unwrap();
         let saved = library.get_one("/lib/test/.src");
         for (arguments, result, reason) in [
-            ("strings, [1,2], 2.0", "int64", "cannot pass '[]char/utf8'int64 to 'int64'int64"),
-            ("integers, [1,2,3], 2.0", "int64", "cannot pass [3]int64 to [2]int64"),
-            ("integers, [1,2], 2", "int64", "cannot pass int64 to float64"),
-            ("integers, [1,2], 1+2", "int64", "cannot pass int64 to float64"),
-            ("integers, [1,2], 2.0", "float64", "cannot write int64 to float64"),
+            ("strings/, [1,2], 2.0", "int64", "cannot pass '[]char/utf8'int64 to 'int64'int64"),
+            ("integers/, [1,2,3], 2.0", "int64", "cannot pass [3]int64 to [2]int64"),
+            ("integers/, [1,2], 2", "int64", "cannot pass int64 to float64"),
+            ("integers/, [1,2], 1+2", "int64", "cannot pass int64 to float64"),
+            ("integers/, [1,2], 2.0", "float64", "cannot write int64 to float64"),
         ] {
             let error = compile(&mut library, &caller(arguments, result)).unwrap_err();
             assert!(error.contains(&format!("{line}:1: test: typed/check: TypeError: {reason}")), "{error}");
@@ -197,7 +197,7 @@ fn kernel_nicknames_do_not_change_parameter_keys() {
         "def _sum(int64, int64) -> (int64) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_sum(uint64_t a, uint64_t b) { return a + b; }\"# }",
     ] {
         compile(&mut library, declaration).unwrap();
-        for key in ["[0,-1]", "[0,-2]", "[0,1]"] {
+        for key in ["@[2]int32:0,-1", "@[2]int32:0,-2", "@[2]int32:0,1"] {
             let path = format!("/lib/_sum/.param/{key}");
             assert_eq!(library.langtype_of(&path), "def langtype");
             assert_eq!(kvkind::def_param_full(&library.get_one(&path)).unwrap().value_type(), "int64");
@@ -214,8 +214,8 @@ fn kernel_union_result_uses_the_declared_write_slot() {
     compile(&mut library, "def _add(int64|float64, int64|float64) -> (int64|float64) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_add(uint64_t a, uint64_t b) { return a + b; }\"# }\n").unwrap();
     let source = "def sum(*int64 #a, *int64 #b) -> (*int64 #result) { _add(*a, *b) -> *result }";
     compile(&mut library, source).unwrap();
-    let result = library.get_one("/lib/sum/.text/[1,1]");
-    assert_eq!(&kvkind::body(&result)[5..], b"*[0,1]\0int64");
+    let result = library.get_one("/lib/sum/.text/@[2]int32:1,1");
+    assert_eq!(kvkind::write_slot_name(&result), ("*[0,1]".into(), "int64".into()));
     assert_eq!(kvkind::body(&library.get_one("/lib/sum/.src")), source.as_bytes());
 }
 

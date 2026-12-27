@@ -1,0 +1,33 @@
+// 141: Linked List Cycle — 快慢指针
+// 来源: LeetCode #141
+// 期望输出:
+//   1
+//   0
+
+def List/ {
+	values/:'int64'int64 = {}
+	next/:'int64'int64 = {}
+}
+
+def has_cycle(*List/ #list, *int64 #head) -> (*int64 #result) {
+	slow:int64 = *head
+	fast:int64 = *head
+	0 -> *result
+	while (fast != 0) {
+		fast = (*list)/next/{fast}
+		if (fast == 0) { break }
+		fast = (*list)/next/{fast}
+		slow = (*list)/next/{slow}
+		if (fast == slow) {
+			1 -> *result
+			break
+		}
+	}
+}
+
+def test() -> () {
+	cyclic/:List/ = {values/={0,3,2,0}, next/={0,2,3,1}}
+	linear/:List/ = {values/={0,1,2}, next/={0,2,0}}
+	_println(has_cycle(cyclic/, 1))
+	_println(has_cycle(linear/, 1))
+}

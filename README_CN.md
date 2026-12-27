@@ -7,7 +7,7 @@
 **在 KVSpace 中解释执行，在目标处理器上原生执行**<br>
 `rwfunc` → `rwkernel` → 指令集架构（ISA）
 
-[![CI](https://github.com/array2d/kvlang/actions/workflows/ci.yml/badge.svg)](https://github.com/array2d/kvlang/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Tutorial Examples](https://img.shields.io/badge/tutorials-236%20examples-4c1)](tutorial/) [![Spec](https://img.shields.io/badge/spec-84%20chapters-blueviolet)](stdlib/kvlang/spec/)
+[![CI](https://github.com/array2d/kvlang/actions/workflows/ci.yml/badge.svg)](https://github.com/array2d/kvlang/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Tutorial Examples](https://img.shields.io/badge/tutorials-296%20files-4c1)](tutorial/) [![Spec](https://img.shields.io/badge/spec-84%20chapters-blueviolet)](stdlib/kvlang/spec/)
 
 [English](README.md) · **简体中文**
 
@@ -85,7 +85,6 @@ kvlang/
 ├── rwkernel/             C 读写码源码与宿主入口
 ├── stdlib/               标准库；stdlib/kvlang/spec/ 即规范
 ├── tutorial/             示例，同时是一致性测试套件
-├── error_cases/          期望诊断用例
 ├── benchmark/            跨语言、跨后端性能基准
 ├── extruntime_tutorial/  扩展 runtime 示例：json（Go）、numpy（Python）
 ├── extensions/kvlang/    .kv 的 VS Code 语言支持
@@ -125,7 +124,7 @@ make layout runtimec3 v9 KVSPACE_SRC="$KVSPACE_SRC"
 ```bash
 store="shm://$(mktemp -d)/library"
 bin/kvlanglayout rwkernel "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
-bin/kvlanglayout tutorial/runtimec/01-basics/hello.kv "$store"
+bin/kvlanglayout tutorial/01-basics/hello.kv "$store"
 bin/kvlang run "$store" /lib/test
 ```
 
@@ -177,19 +176,19 @@ rwfunc test() -> () {
 ### 十条铁律（先读这条）
 
 1. 乘用 `×`、除用 `÷`。`*` 不是乘（是指针/解引用运算符）。`/` 不是除（是路径分隔符与注释标记）。
-2. 没有 `int` / `float` / `char` 简写，也没有 `object`。数值写定宽（`int64`、`float64` 等）；字符串是 `[]char/<编码>`；异构记录用 `{k=v}` 字面量或 `struct`。
+2. 没有 `int` / `float` / `char` 简写，也没有 `object`。数值写定宽（`int64`、`float64` 等），字符串写作 `[]char/<编码>`。用 `def Name/ { … }` 定义结构体，用 `r/:Name/ = {k=v}` 创建实例。
 3. 赋值两个方向：`表达式 -> 槽`（写槽在右）、`槽 = 表达式`（写槽在左）。`=` 不是表达式——判断相等用 `==`。没有 `<-`。
 4. 每条指令一行最清晰；`;` 与换行等价（`a = 1; b = 2` 合法）。
 5. 行注释用 `//`，可嵌套的块注释用 `/* */`。签名中的 `#参数名` 写在类型之后。
 6. 字符串只有 `"…"`（转义）和 `r"…"` / `r#"…"#`（原始）。没有 `"""` 三引号、没有反引号。
 7. 读参只读，普通写参只写。原地更新时，调用方先初始化该值，函数只在写参侧声明一次，例如 `inplace *int64 #total`。
-8. 数组要带 `[]` 前缀：`a:[]int64 = [1, 2, 3]`。空容器必须标类型：`d:'[]char/utf32'int64 = {}`。
+8. 数组类型带 `[]` 前缀，如 `a:[]int64 = [1, 2, 3]`。组名一律以 `/` 结尾，类型引用和实参也一样。空映射必须标明类型，如 `d/:'[]char/utf32'int64 = {}`。
 9. `+` 只允许同类：字符+字符=拼接，数值+数值=相加；`"标签" + 数字` 会 TypeError。带标签打印用多参数：`println("answer =", n)`（自动空格）。
 10. 函数通过写参传出结果。`rwfunc f(int64 #x) -> (*int64 #result) { x + 1 -> *result }` 的调用 `f(3) -> y:int64` 将 4 写入 `y`。
 
 ### 程序结构
 
-一个文件由 `lib` 块、`rwfunc` 声明与指令构成。**没有 `import`**——`/lib` 树本身就是全局命名空间，跨库调用写全路径或限定名 `pkg/func`。每个参数都必须带类型标注。
+一个文件可以包含 `lib` 块、函数定义、结构体定义和指令。结构体定义写作 `def Name/ { … }`。**没有 `import`**——`/lib` 树本身就是全局命名空间，跨库调用写全路径或限定名 `pkg/func`。每个参数都必须带类型标注。
 
 ```kv
 rwfunc test() -> () {
@@ -237,7 +236,7 @@ char/utf32(x) -> s       // 字符串编码转换（如 char/utf8 → char/utf32
 
 ### langtype：两型
 
-**langtype** 是一个值的真实类型：单一具体 kind 加确定的 `[dims]`，不含并集与轴量词。**def langtype** 是定义处的匹配类型（`def rwkernel` 签名行、或 `rwfunc` 参数定义），可含并集 `A|B`、轴量词 `.` `?` `*` `+`、`any` 与 mapexpr——一条 def langtype 可匹配许多 langtype。两型共用同一套文法（附录文法为唯一权威）；强调"一条具体类型表达式串"时统称 **kindexpr**。
+每个值都有唯一的 **langtype**。每个形参在 `.param/` 下有一个类型为 **def langtype** 的定义键。普通函数每个参数只声明一种目标类型。读写码可以用 `|` 列举允许的类型，由实现分别处理。
 
 ### 数组（compact `[…]`）
 
@@ -259,39 +258,40 @@ xv/bodylen(a) -> bl       // 32（body 字节数）
 
 ### map、成员访问与 struct
 
-容器成员一律用 `/`（U+002F）访问，**绝不用 `[]`**——`[]` 只索引 compact 数组。访问键**逐字即键侧 formatter 的输出**；kvspace 与 runtime 均不得改写、归一化或自动加壳。裸标量键与 1 元元组键是不同 formatter，永不互转：`b:'int64'int64 = {}` 的访问键是 `b/200`，不是 `b/[200]`。数组形状（`[N]T`）根本不能作键。
+map 和结构体都属于 xvaluegroup。定义名和声明名以 `/` 结尾。后续访问只写一个分隔符，如 `names/a`。动态成员写作 `names/{key}`。
 
 ```kv
-d:'[]char/utf32'int64 = {}     // 空 map 必须标类型
-d/a = 10                      // 静态成员写
-d/a -> x
-k = "a"
-d/{k} -> v                     // 动态成员读：k 的值作键
-k = "c"
-30 -> d/{k}                   // 动态成员写
-
-m = map()                     // 构造空 map
-
-r = {name="kv", ver=1}        // struct 字面量（异构记录；没有 object）
-r/name -> n                   // 成员读
-5 -> r/ver                    // struct 成员可写
-```
-
-map 的声明形式是 `memheadname : memitemkey_formatter · memitemvalue = {}`——键侧是**格式器**（key 只活在路径系统里、从不进入 XValue body），三选一：裸标量、字符串键 `[]char/<编码>`、标量元组 `[scalar,…]`。值侧递归，故 map 可嵌套。
-
-具名 struct（需字段默认值或复用类型时）：
-
-```kv
-struct Point { x:int64=0 y:int64=0 }
-rwfunc test() -> () {
-    p:Point = {x=3 y=4}
-    println(p/x, p/y)         // 3 4
+def test() -> () {
+    names/:'[]char/utf32'int64 = {}
+    names/a = 10
+    key:[]char/utf32 = "a"
+    names/{key} -> value:int64
+    numbers/:'int64'int64 = {}
+    value -> numbers/200
+    _println(numbers/200)
 }
 ```
 
-`struct Name { field:type=default }` 在 `/lib/Name` 注册一个原型；实例化 `Name{f=v}` 克隆原型、覆盖给定字段并做类型校验。struct 不是平行的类型注册表——原型本身就是 KV 数据。
+运行结果是 `10`。每个路径段有自己的类型。`numbers/200` 的末段是整数，`names/200` 的末段是字符串。元组和复杂对象不能作键。
 
-跨函数共享的数据放**绝对路径**（帧内变量随帧返回销毁）：`/n1/val = 1`。
+结构体定义写作 `def Point/`，名称末段不能以 `_` 开头。这里用普通函数初始化两个字段。
+
+```kv
+def Point/ {
+    x:int64=0
+    y:int64=0
+}
+def set_point(*int64 #x, *int64 #y) -> (*Point/ #point) {
+    *x -> (*point)/x
+    *y -> (*point)/y
+}
+def test() -> () {
+    set_point(3, 4) -> p/:Point/
+    _println(p/x, p/y)
+}
+```
+
+运行结果是 `3 4`。原型位于 `/lib/Point/`，类型引用写作 `Point/`，传递整组写作 `p/`。调用方声明 `p/:Point/`，函数通过 `(*point)/x` 访问原键的成员。
 
 ### 指针
 
@@ -351,24 +351,24 @@ input(prompt) -> line   // 读一行 stdin
 ### 完整示例
 
 ```kv
-rwfunc test() -> () {
-    s = "hello"
-    string/len(s) -> n
+def test() -> () {
+    s:[]char/utf32 = "hello"
+    string/len(s) -> n:int64
     println(n)                  // 5
 
     a:[]int64 = [1,2,3,4]
-    0 -> acc
-    0 -> i
+    0 -> acc:int64
+    0 -> i:int64
     while (i < ndarray/numel(a)) {
-        xv/at(a, i) -> e
+        xv/at(a, i) -> e:int64
         acc + e -> acc
         i + 1 -> i
     }
     println(acc)                // 10
 
-    d:'[]char/utf32'int64 = {}
+    d/:'[]char/utf32'int64 = {}
     d/a = 10
-    d/a -> x
+    d/a -> x:int64
     println(x)                  // 10
 }
 ```
@@ -377,33 +377,13 @@ rwfunc test() -> () {
 
 ## Tutorial
 
-236 个自包含示例（其中 228 个用 `// 期望输出` 头给出期望输出），按主题组织：
+[教程索引](tutorial/README.md) 按主题整理了 296 份 KVLang 文件，列出各组的依赖。可以先看[循环](tutorial/03-control/while.kv)、[原键就地更新](tutorial/12-struct/09-ptr-param-mutate.kv)和[快乐数](tutorial/08-leetcode/202_happy_number.kv)。[LeetCode](tutorial/08-leetcode/) 的 88 份题解单独成组。
 
-| 目录 | 主题 | 示例数 |
-|---|---|--:|
-| [`01-basics/`](tutorial/runtimec/01-basics/) | hello, arith, precision, numtypes, strings, … | 18 |
-| [`02-func/`](tutorial/runtimec/02-func/) | rwfunc, call, accumulator | 4 |
-| [`03-control/`](tutorial/runtimec/03-control/) | if, while, for, guess | 5 |
-| [`04-ndarray/`](tutorial/runtimec/04-ndarray/) | compact 数组、下标、多维 | 12 |
-| [`05-dict/`](tutorial/runtimec/05-dict/) | map、动态键、缺失键 → None | 3 |
-| [`06-algo/`](tutorial/runtimec/06-algo/) | gcd, collatz, power, factorial, … | 8 |
-| [`07-lib/`](tutorial/runtimec/07-lib/) | lib 块、嵌套、跨库、匿名 | 13 |
-| [`08-leetcode/`](tutorial/runtimec/08-leetcode/) | LeetCode 题解 | 88 |
-| [`09-debugger/`](tutorial/runtimec/09-debugger/) | debugger 内建 | 3 |
-| [`10-types/`](tutorial/runtimec/10-types/) | 带类型 map、嵌套类型、元组键 | 8 |
-| [`11-string/`](tutorial/runtimec/11-string/) | 字符串操作 | 9 |
-| [`12-struct/`](tutorial/runtimec/12-struct/) | struct 声明、字段、指针、链表 | 10 |
-| [`13-stdlib/`](tutorial/runtimec/13-stdlib/) | stdlib：time、duration、kv、xv、math、string | 15 |
-| [`14-networld/`](tutorial/byteseek/14-networld/) | 进程 exec、文件系统、http | 10 |
-| [`15-vthread/`](tutorial/runtimec/15-vthread/) | vthread create/call/run | 4 |
-
+构建 KVLang 后可单独验证一道题。
 
 ```bash
-python3 tutorial/test.py --no-build --kvspace=shm:///tmp/tutorial --filter=11-string/09-printf
-python3 error_cases/error_test.py --kvspace=shm:///tmp/errors
+python3 tutorial/test.py --kvspace=shm:///tmp/tutorial --filter=08-leetcode/202_happy_number.kv
 ```
-
-`tutorial/test.py` 发现 `tutorial/` 下所有 `.kv`，提取 `// 期望输出` 期望，用 `bin/kvlanglayout` layout 后运行，再比对 stdout。tutorial 套件**就是**一致性测试：每条锚定示例的输出在所有后端逐字节一致，即为符合。`error_cases/` 有 37 个用例、覆盖 10 个诊断类别。
 
 ## Benchmark
 

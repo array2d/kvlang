@@ -1,0 +1,46 @@
+// 203: Remove Linked List Elements
+// 来源: LeetCode #203
+// 期望输出:
+//   1
+//   2
+//   3
+//   4
+//   5
+
+def List/ {
+	values/:'int64'int64 = {}
+	next/:'int64'int64 = {}
+}
+
+def remove(*int64 #value) -> (inplace *List/ #list, inplace *int64 #head) {
+	previous:int64 = 0
+	current:int64 = *head
+	while (current != 0) {
+		following:int64 = (*list)/next/{current}
+		if ((*list)/values/{current} == *value) {
+			if (previous == 0) {
+				following -> *head
+			} else {
+				following -> (*list)/next/{previous}
+			}
+		} else {
+			previous = current
+		}
+		current = following
+	}
+}
+
+def show(*List/ #list, *int64 #head) -> () {
+	current:int64 = *head
+	while (current != 0) {
+		_println((*list)/values/{current})
+		current = (*list)/next/{current}
+	}
+}
+
+def test() -> () {
+	list/:List/ = {values/={0,1,2,6,3,4,5,6}, next/={0,2,3,4,5,6,7,0}}
+	head:int64 = 1
+	remove(6) -> (list/, head)
+	show(list/, head)
+}

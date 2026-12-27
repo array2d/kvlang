@@ -1,0 +1,8 @@
+// 期望输出:
+//   7
+// crash_resume: `a[0] = 7` reads and writes `a`; it anchors at `a = [1, 2, 3]`
+// (CONDITIONALLY_RESUMABLE:2<-0). The absolute-key write is not read, so it does not block.
+a:[]int64 = [1, 2, 3]
+9 -> /tmp/cr_global:int64
+a[0] = 7
+_println(a[0])

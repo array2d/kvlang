@@ -1,0 +1,42 @@
+// 021: Merge Two Sorted Lists
+// 来源: LeetCode #21
+// 期望输出:
+//   1
+//   1
+//   2
+//   3
+//   4
+//   4
+
+def List/ {
+	values/:'int64'int64 = {}
+	next/:'int64'int64 = {}
+}
+
+def merge(*List/ #first, *List/ #second, *int64 #firstHead, *int64 #secondHead) -> () {
+	left:int64 = *firstHead
+	right:int64 = *secondHead
+	while (left != 0 && right != 0) {
+		if ((*first)/values/{left} <= (*second)/values/{right}) {
+			_println((*first)/values/{left})
+			left = (*first)/next/{left}
+		} else {
+			_println((*second)/values/{right})
+			right = (*second)/next/{right}
+		}
+	}
+	while (left != 0) {
+		_println((*first)/values/{left})
+		left = (*first)/next/{left}
+	}
+	while (right != 0) {
+		_println((*second)/values/{right})
+		right = (*second)/next/{right}
+	}
+}
+
+def test() -> () {
+	first/:List/ = {values/={0,1,2,4}, next/={0,2,3,0}}
+	second/:List/ = {values/={0,1,3,4}, next/={0,2,3,0}}
+	merge(first/, second/, 1, 1)
+}

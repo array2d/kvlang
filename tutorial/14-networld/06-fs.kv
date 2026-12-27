@@ -1,0 +1,22 @@
+// networld/fs/_size + networld/fs/_read + compactarray/_reinterpret：文件 → 字符串
+//   fs/_size(p) -> n           取字节大小
+//   fs/_read(p, start, off) -> raw   从 start 起读 off 字节，返回 []uint8
+//   compactarray/_reinterpret(raw) -> s:[]char/utf8   保留原始字节，由写槽指定类型
+// 期望输出:
+//   size= 12
+//   text= hello kvlang
+// read_text 读取整个文件的字节并整体重解释为 utf8 字符串，同时带回字节大小
+def read_text(*[]char/utf32 #p) -> (*[]char/utf8 #s, *int64 #n) {
+	networld/fs/_size(*p) -> size:int64
+	size -> *n
+	networld/fs/_read(*p, 0, size) -> raw:[]uint8
+	compactarray/_reinterpret(raw) -> *s
+}
+
+def test() -> () {
+	p:[]char/utf32 = "kvlangfs_demo.txt"
+	networld/fs/writetext(p, "hello kvlang") -> written:int64
+	read_text(p) -> (s:[]char/utf8, n:int64)
+	_println("size=", n)
+	_println("text=", s)
+}

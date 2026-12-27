@@ -12,6 +12,9 @@ pub fn deref_value_type(pointer_type: &str) -> &str {
 pub fn normalize_slot_name(text: &str) -> (String, bool) {
     let original = text;
     let mut current = text.trim();
+    if current.starts_with(['*', '(']) {
+        current = current.trim_end_matches('/');
+    }
     loop {
         if current.len() < 2 || !current.starts_with('(') || !current.ends_with(')') {
             break;
@@ -153,6 +156,9 @@ fn atom_matches(a: &str, v: &str) -> bool {
     {
         return ar == vr;
     }
+    if ar == "struct" {
+        return super::langtype::valid_structref(vr);
+    }
     if ar.starts_with("/lib/") || vr.starts_with("/lib/") {
         return ar == vr;
     }
@@ -169,163 +175,80 @@ fn is_container_ty(ty: &str) -> bool {
     super::kvkind::is_map_langtype(t) || t.starts_with('/')
 }
 
-pub fn check_container_typed(fn_: &Func) -> Vec<Diagnostic> {
-    let mut diags = Vec::new();
-    check_container_body(&fn_.body, fn_, &mut diags);
-    diags
-}
-
-fn check_container_body(body: &[Stmt], fn_: &Func, diags: &mut Vec<Diagnostic>) {
-    for st in body {
-        match st {
-            Stmt::Instruction(s) => check_container_inst(s, fn_, diags),
-            Stmt::Scope(s) => check_container_body(&s.body, fn_, diags),
-            Stmt::If(s) => {
-                if let Some(c) = &s.cond {
-                    check_container_inst(c, fn_, diags);
-                }
-                check_container_body(&s.then_, fn_, diags);
-                check_container_body(&s.else_, fn_, diags);
-            }
-            Stmt::While(s) => {
-                if let Some(c) = &s.cond {
-                    check_container_inst(c, fn_, diags);
-                }
-                check_container_body(&s.body, fn_, diags);
-            }
-            Stmt::For(s) => check_container_body(&s.body, fn_, diags),
-            _ => {}
-        }
+pub fn check_group_name(name: &str, kind: &str) -> Result<(), String> {
+    let group = name.ends_with('/');
+    if kind.is_empty() || kind.split('|').any(|item| super::langtype::is_xvaluegroup(item) == group) {
+        return Ok(());
     }
-}
-
-fn check_container_inst(s: &Instruction, fn_: &Func, diags: &mut Vec<Diagnostic>) {
-    let Some(e) = &s.expr else { return };
-    if e.op != "map/new" {
-        return;
-    }
-    let Some(target) = s.writes.first() else {
-        return;
-    };
-    let ann = s.write_types.first().map(String::as_str).unwrap_or("");
-    if ann.starts_with('/') {
-        return;
-    }
-    let target_name = target.strip_prefix('*').unwrap_or(target);
-    let declared = if ann.is_empty() {
-        fn_.sig
-            .params
-            .iter()
-            .chain(fn_.sig.returns.iter())
-            .find(|p| &p.name == target_name)
-            .map(|p| p.ty.as_str())
-            .unwrap_or("")
+    if group {
+        Err(format!("{name} 的类型 {kind} 不是组，名称不能以 / 结尾"))
     } else {
-        ann
-    };
-    let msg = if declared.is_empty() {
-        format!("container literal `{{…}}` on {target:?} needs a map langtype, e.g. `{target}:'[]char/utf8'int64 = {{}}`")
-    } else if !super::langtype::valid_langtype(declared) {
-        format!("invalid langtype {declared:?} on container literal target {target:?}")
-    } else if !super::kvkind::is_map_langtype(declared) {
-        format!("container type {declared:?} is not a map langtype; expect `'{{memitemkeylangtype}}'{{memitemvaluelangtype}}`")
-    } else {
-        return;
-    };
-    diags.push(Diagnostic {
-        pos: Pos { line: 0, col: 0 },
-        warn: false,
-        info: false,
-        message: msg,
-        source: String::new(),
-        src_file: String::new(),
-        src_name: String::new(),
+        Err(format!("组名必须以 / 结尾，请写 {name}/"))
+    }
+}
+
+pub fn check_group_names(signature: Option<&ast::FuncSig>, body: &[Stmt], structures: &StructTable) -> Vec<Diagnostic> {
+    let mut declared = signature.map(|signature| SourceLangtypes::new(signature).entries).unwrap_or_default();
+    collect_declared(body, &mut declared);
+    let mut diagnostics = Vec::new();
+    visit_instructions(body, &mut |instruction| {
+        let initializer = instruction.expr.as_ref().is_some_and(Expr::is_group_literal);
+        let mut check = |name: &str, declaration: Option<&str>| {
+            if name.is_empty() || name.starts_with('/') || name == "_" {
+                return;
+            }
+            let mut error = |message| write_diagnostic(&mut diagnostics, instruction.pos, message);
+            if let Some((base, _)) = super::keytree::split_member(name) {
+                let root = normalize_slot_name(base).0;
+                if !declared.contains_key(&root) && (initializer || declaration.is_some() || declared.contains_key(root.trim_end_matches('/'))) {
+                    return error(format!("undefined container {base}，请先声明组 {base}"));
+                }
+            } else if slot_is_plain_name(name) && !declared.contains_key(name) {
+                if name.ends_with('/') {
+                    return error(format!("未声明组 {name}"));
+                }
+                if declared.contains_key(&format!("{name}/")) {
+                    return error(format!("未声明 {name}，引用组请写 {name}/"));
+                }
+                if initializer && declaration.is_none() {
+                    return error(format!("组初值引用了未声明的键 {name}"));
+                }
+            }
+            if let Some(kind) = resolve_slot_type(name, &declared, structures, &declared) {
+                if let Err(message) = check_group_name(name, &kind) {
+                    return error(message);
+                }
+                if let Some(other) = declaration.filter(|ty| !ty.is_empty() && name.ends_with('/') && *ty != kind) {
+                    error(format!("{name} 已声明为 {kind}，不能改为 {other}"));
+                }
+            }
+        };
+        for (index, target) in instruction.writes.iter().enumerate() {
+            check(target, Some(instruction.write_types.get(index).map_or("", String::as_str)));
+        }
+        if let Some(expression) = &instruction.expr {
+            visit_source_keys(expression, &mut |name| check(name, None));
+        }
     });
+    diagnostics
 }
 
-pub fn check_map_defined(fn_: &Func) -> Vec<Diagnostic> {
-    let mut defined: HashSet<String> = HashSet::new();
-    for p in fn_.sig.params.iter().chain(fn_.sig.returns.iter()) {
-        if is_container_ty(&p.ty) {
-            defined.insert(p.name.clone());
-        }
-    }
-    collect_container_decls(&fn_.body, &mut defined);
-    let mut diags = Vec::new();
-    check_map_body(&fn_.body, &defined, &mut diags);
-    diags
-}
-
-fn collect_container_decls(body: &[Stmt], out: &mut HashSet<String>) {
-    for st in body {
-        match st {
-            Stmt::Instruction(s) => {
-                for w in &s.writes {
-                    out.insert(w.clone());
+fn visit_source_keys(expression: &Expr, visit: &mut impl FnMut(&str)) {
+    match expression.op.as_str() {
+        "" if expression.quote == 0 && expression.lit == LitKind::LitNone
+            && !is_none_lit(expression) && literal_text_kind(&expression.val).is_none() => visit(&expression.val),
+        ast::DEREF_OP if expression.args[0].is_leaf() => visit(&format!("*{}", expression.args[0].val)),
+        MEMBER_READ_OP | "key/abs" if expression.args.len() > 1 => {
+            visit(&expression.member_path());
+            for key in &expression.args[1..] {
+                if key.quote == 0 && key.lit == LitKind::LitNone {
+                    visit(key.val.trim_end_matches('/'));
                 }
             }
-            Stmt::Scope(s) => collect_container_decls(&s.body, out),
-            Stmt::If(s) => {
-                collect_container_decls(&s.then_, out);
-                collect_container_decls(&s.else_, out);
-            }
-            Stmt::While(s) => collect_container_decls(&s.body, out),
-            Stmt::For(s) => collect_container_decls(&s.body, out),
-            _ => {}
         }
-    }
-}
-
-fn check_map_body(body: &[Stmt], defined: &HashSet<String>, diags: &mut Vec<Diagnostic>) {
-    for st in body {
-        match st {
-            Stmt::Instruction(s) => check_map_inst(s, defined, diags),
-            Stmt::Scope(s) => check_map_body(&s.body, defined, diags),
-            Stmt::If(s) => {
-                if let Some(c) = &s.cond {
-                    check_map_inst(c, defined, diags);
-                }
-                check_map_body(&s.then_, defined, diags);
-                check_map_body(&s.else_, defined, diags);
-            }
-            Stmt::While(s) => {
-                if let Some(c) = &s.cond {
-                    check_map_inst(c, defined, diags);
-                }
-                check_map_body(&s.body, defined, diags);
-            }
-            Stmt::For(s) => check_map_body(&s.body, defined, diags),
-            _ => {}
-        }
-    }
-}
-
-fn check_map_base(base: &str, defined: &HashSet<String>, pos: Pos, diags: &mut Vec<Diagnostic>) {
-    let base_name = base
-        .strip_prefix("(*")
-        .and_then(|r| r.strip_suffix(')'))
-        .unwrap_or(base);
-    if base_name.is_empty() || base_name.starts_with('/') || defined.contains(base_name) {
-        return;
-    }
-    diags.push(Diagnostic {
-        pos,
-        warn: false,
-        info: false,
-        message: format!(
-            "member write on undefined container {base:?} — declare it first with an explicit type, e.g. `{base}:'[]char/utf8'int64 = {{}}`"
-        ),
-        source: String::new(),
-        src_file: String::new(),
-        src_name: String::new(),
-    });
-}
-
-fn check_map_inst(s: &Instruction, defined: &HashSet<String>, diags: &mut Vec<Diagnostic>) {
-    for w in &s.writes {
-        if let Some(i) = w.find('/') {
-            if i > 0 {
-                check_map_base(&w[..i], defined, Pos { line: 0, col: 0 }, diags);
+        _ => {
+            for argument in &expression.args {
+                visit_source_keys(argument, visit);
             }
         }
     }
@@ -627,34 +550,6 @@ fn collect_annotated(body: &[Stmt], names: &mut std::collections::HashSet<String
     }
 }
 
-pub fn annotate_call_returns(fn_: &mut Func, sigs: &SigTable) {
-    annotate_returns_body(&mut fn_.body, sigs);
-}
-
-fn annotate_returns_body(body: &mut [Stmt], sigs: &SigTable) {
-    for st in body {
-        match st {
-            Stmt::Instruction(s) => annotate_returns_inst(s, sigs),
-            Stmt::Scope(s) => annotate_returns_body(&mut s.body, sigs),
-            Stmt::If(s) => {
-                if let Some(c) = &mut s.cond {
-                    annotate_returns_inst(c, sigs);
-                }
-                annotate_returns_body(&mut s.then_, sigs);
-                annotate_returns_body(&mut s.else_, sigs);
-            }
-            Stmt::While(s) => {
-                if let Some(c) = &mut s.cond {
-                    annotate_returns_inst(c, sigs);
-                }
-                annotate_returns_body(&mut s.body, sigs);
-            }
-            Stmt::For(s) => annotate_returns_body(&mut s.body, sigs),
-            _ => {}
-        }
-    }
-}
-
 fn annotate_returns_inst(inst: &mut Instruction, sigs: &SigTable) {
     let e = match &inst.expr {
         Some(e) if !e.is_leaf() => e,
@@ -679,7 +574,7 @@ fn annotate_returns_inst(inst: &mut Instruction, sigs: &SigTable) {
         }
         let full = ret.pointer_type();
         let value_type = deref_value_type(&full);
-        if inst.write_types[j].is_empty() && !value_type.is_empty() && !value_type.contains('|') {
+        if inst.write_types[j].is_empty() && !matches!(value_type, "" | "struct") && !value_type.contains('|') {
             inst.write_types[j] = value_type.to_string();
         }
     }
@@ -750,7 +645,7 @@ fn desugar_string_subscript_expr(e: &mut Expr, tm: &HashMap<String, String>) {
     e.op = "string/char".to_string();
 }
 
-pub fn lower_func(fn_: &Func, structs: &StructTable) -> Result<Func, String> {
+pub fn lower_func(fn_: &Func, structs: &StructTable, signatures: &SigTable) -> Result<Func, String> {
     let tm = infer_types(fn_, structs);
     let mut fn_ = fn_.clone();
     desugar_string_subscript(&mut fn_.body, &tm);
@@ -759,7 +654,7 @@ pub fn lower_func(fn_: &Func, structs: &StructTable) -> Result<Func, String> {
     let mut targets = HashSet::new();
     collect_goto_targets(&fn_.body, &mut targets);
     let mut body = terminate(lower_body(&fn_.body, &mut lg, None, &tm, &targets, true));
-    separate_updates(&mut body, &mut lg);
+    lower_assignments(&mut body, &mut lg, &tm, structs, signatures)?;
     if let Some(e) = lg.err {
         return Err(format!("{}: {e}", fn_.sig.name));
     }
@@ -772,10 +667,93 @@ pub fn lower_func(fn_: &Func, structs: &StructTable) -> Result<Func, String> {
     })
 }
 
-fn separate_updates(body: &mut Vec<Stmt>, labels: &mut LabelGen) {
+fn initialize_members(
+    body: &mut Vec<Stmt>,
+    base: &str,
+    kind: &str,
+    literal: Expr,
+    structs: &StructTable,
+    position: Pos,
+) -> Result<(), String> {
+    let error = |reason: String| format!("{}:{}: {base} {reason}", position.line, position.col);
+    let explicit = literal.is_struct_literal();
+    let named = explicit || literal.named_members;
+    let mut arguments = literal.args.into_iter();
+    if explicit {
+        let prototype = arguments.next().unwrap().val;
+        if !kind.is_empty() && kind != prototype {
+            return Err(error(format!("类型 {prototype} 与写槽 {kind} 不符")));
+        }
+    }
+    let fields = structs.get(kind);
+    let element = container_value(kind);
+    if !named && !arguments.as_slice().is_empty() && element.is_none() {
+        return Err(error(format!("{kind} 必须按字段名初始化")));
+    }
+    for index in 0.. {
+        let Some(first) = arguments.next() else { break };
+        let (name, value) = if named {
+            (first.val, arguments.next().unwrap())
+        } else {
+            (index.to_string(), first)
+        };
+        let target = format!("{base}{name}");
+        let field_type = match fields {
+            Some(fields) => fields.get(&name)
+                .ok_or_else(|| error(format!("{kind} 未定义字段 {name}")))?.as_str(),
+            None => element.as_deref().unwrap_or(""),
+        };
+        if value.is_group_literal() {
+            if !field_type.is_empty() && !super::langtype::is_xvaluegroup(field_type) {
+                return Err(error(format!("{target} 的类型 {field_type} 不是组")));
+            }
+            initialize_members(body, &target, field_type, value, structs, position)?;
+        } else {
+            body.push(Stmt::Instruction(Instruction {
+                expr: Some(value),
+                writes: vec![target],
+                write_types: vec![field_type.to_owned()],
+                pos: position,
+                ..Instruction::default()
+            }));
+        }
+    }
+    Ok(())
+}
+
+fn lower_assignments(
+    body: &mut Vec<Stmt>,
+    labels: &mut LabelGen,
+    types: &HashMap<String, String>,
+    structs: &StructTable,
+    signatures: &SigTable,
+) -> Result<(), String> {
     for mut statement in std::mem::take(body) {
         match &mut statement {
-            Stmt::Scope(block) => separate_updates(&mut block.body, labels),
+            Stmt::Scope(block) => lower_assignments(&mut block.body, labels, types, structs, signatures)?,
+            Stmt::Instruction(instruction) if instruction.expr.as_ref().is_some_and(Expr::is_group_literal) => {
+                let position = instruction.pos;
+                let error = |reason: &str| format!("{}:{}: {reason}", position.line, position.col);
+                let [base] = instruction.writes.as_slice() else { return Err(error("组字面量需要一个写槽")) };
+                let kind = instruction.write_types.first().filter(|ty| !ty.is_empty()).cloned()
+                    .or_else(|| resolve_slot_type(base, types, structs, types))
+                    .or_else(|| types.get(base).cloned())
+                    .unwrap_or_default();
+                let literal = instruction.expr.take().unwrap();
+                let operation = if super::kvkind::is_map_langtype(&kind) {
+                    "map/new"
+                } else if super::langtype::valid_structref(&kind) {
+                    "struct/new"
+                } else {
+                    return Err(error(&format!("{base} needs a map langtype or a concrete structure type, got {kind:?}")));
+                };
+                let base = base.clone();
+                instruction.expr = Some(Expr { call_kind: ast::CallKind::Rwkernel, ..ast::call(operation, Vec::new()) });
+                instruction.write_types = vec![kind.clone()];
+                body.push(statement);
+                initialize_members(body, &base, &kind, literal, structs, position)?;
+                continue;
+            }
             Stmt::Instruction(instruction) if instruction.writes.len() == 1
                 && instruction.expr.as_ref().is_some_and(|e| e.call_kind == ast::CallKind::Syntax)
                 && instruction.flat().1.contains(&instruction.writes[0]) => {
@@ -787,10 +765,12 @@ fn separate_updates(body: &mut Vec<Stmt>, labels: &mut LabelGen) {
                 instruction.expr = Some(ast::leaf(&temporary));
                 instruction.operand_kind.clear();
             }
+            Stmt::Instruction(instruction) => annotate_returns_inst(instruction, signatures),
             _ => {}
         }
         body.push(statement);
     }
+    Ok(())
 }
 
 fn return_inst() -> Stmt {
@@ -872,14 +852,6 @@ fn lower_body(
     for (i, st) in stmts.iter().enumerate() {
         match st {
             Stmt::Instruction(s) => {
-                if s.writes.len() == 1 {
-                    if let Some(e) = &s.expr {
-                        if e.op == "map/new" {
-                            preamble.extend(expand_sparse(&s.writes[0], e, &s.write_types, lg));
-                            continue;
-                        }
-                    }
-                }
                 let need_flatten = match &s.expr {
                     Some(e) => !e.is_leaf() && !all_args_leaf(e),
                     None => false,
@@ -1073,30 +1045,30 @@ fn lower_for_with_cont(
     let cond_slot = lg.tmp();
     let len_slot = lg.tmp();
     let key_slot = lg.tmp();
+    let direct = match s.iter.op.as_str() {
+        "" => Some(s.iter.val.clone()),
+        ast::DEREF_OP if s.iter.args[0].is_leaf() => Some(format!("*{}", s.iter.args[0].val)),
+        _ => None,
+    };
     let is_container = s.iter.op == "map/new"
-        || (s.iter.is_leaf()
-            && tm
-                .get(&s.iter.val)
-                .is_some_and(|t| super::kvkind::is_map_langtype(t)));
+        || direct.as_ref().is_some_and(|slot| super::kvkind::is_map_langtype(&slot_type(slot, tm)));
 
     let mut init_body = Vec::new();
-    let iter_slot = if s.iter.is_leaf() {
-        s.iter.val.clone()
-    } else if s.iter.op == "map/new" {
-        let slot = lg.tmp();
-        let wty = infer_sparse_type(&s.iter, tm);
-        init_body.extend(expand_sparse(&slot, &s.iter, &wty, lg));
+    let iter_slot = if let Some(slot) = direct {
         slot
     } else {
-        let slot = lg.tmp();
+        let mut slot = lg.tmp();
+        let mut write_types = Vec::new();
+        if is_container {
+            slot.push('/');
+            write_types = infer_sparse_type(&s.iter, tm);
+        }
         init_body.push(Stmt::Instruction(Instruction {
-            comments: Vec::new(),
             expr: Some(s.iter.clone()),
             writes: vec![slot.clone()],
-            write_types: Vec::new(),
-            arrow_left: true,
-            operand_kind: String::new(),
-            pos: Pos::default(),
+            write_types,
+            pos: s.pos,
+            ..Instruction::default()
         }));
         slot
     };
@@ -1258,6 +1230,10 @@ fn flatten_expr_with(e: &Expr, lg: &mut LabelGen, extra: &mut Vec<Stmt>) -> Expr
         }
         if !arg.is_leaf() {
             let flat_expr = flatten_expr_with(arg, lg, extra);
+            if e.is_group_literal() && flat_expr.is_group_literal() {
+                new_args.push(flat_expr);
+                continue;
+            }
             if presence {
                 let path = match flat_expr.op.as_str() {
                     ast::DEREF_OP => Some(format!("*{}", flat_expr.args[0].val)),
@@ -1269,8 +1245,15 @@ fn flatten_expr_with(e: &Expr, lg: &mut LabelGen, extra: &mut Vec<Stmt>) -> Expr
                     continue;
                 }
             }
-            let tmp = lg.tmp();
-            let prototype = if flat_expr.op == "struct/new" {
+            if flat_expr.op == MEMBER_READ_OP && (e.call_kind == ast::CallKind::Rwfunc
+                || flat_expr.args.last().is_some_and(|segment| segment.val.ends_with('/')))
+            {
+                new_args.push(ast::leaf(&flat_expr.member_path()));
+                continue;
+            }
+            let mut tmp = lg.tmp();
+            let prototype = if flat_expr.is_struct_literal() {
+                tmp.push('/');
                 flat_expr
                     .args
                     .first()
@@ -1341,10 +1324,10 @@ fn goto_label(label: &str) -> Stmt {
 }
 
 fn infer_sparse_type(e: &Expr, tm: &HashMap<String, String>) -> Vec<String> {
-    let (keylt, val) = if e.op == "map/new" {
-        ("[int64]", e.args.first())
-    } else {
+    let (keylt, val) = if e.named_members {
         ("[]char/utf8", e.args.get(1))
+    } else {
+        ("[int64]", e.args.first())
     };
     let vt = match val.map(|a| slot_type(&a.val, tm)).unwrap_or_default() {
         t if t.starts_with("char/") => format!("[]{t}"),
@@ -1355,48 +1338,6 @@ fn infer_sparse_type(e: &Expr, tm: &HashMap<String, String>) -> Vec<String> {
     } else {
         vec![format!("'{keylt}'{vt}")]
     }
-}
-
-fn expand_sparse(base: &str, e: &Expr, wtypes: &[String], _lg: &mut LabelGen) -> Vec<Stmt> {
-    let root = Instruction {
-        comments: Vec::new(),
-        expr: Some(ast::call("map/new", Vec::new())),
-        writes: vec![base.to_string()],
-        write_types: wtypes.to_vec(),
-        arrow_left: true,
-        operand_kind: String::new(),
-        pos: Pos::default(),
-    };
-    let mut out = vec![Stmt::Instruction(root)];
-    let named = e.named_members;
-    let mut i = 0usize;
-    while i < e.args.len() {
-        let (key, elem) = if named {
-            let Some(v) = e.args.get(i + 1) else {
-                break;
-            };
-            (
-                format!("{base}/{}", e.args[i].val),
-                v.clone(),
-            )
-        } else {
-            (
-                format!("{base}/{i}"),
-                e.args[i].clone(),
-            )
-        };
-        out.push(Stmt::Instruction(Instruction {
-            comments: Vec::new(),
-            expr: Some(ast::call("=", vec![elem])),
-            writes: vec![key],
-            write_types: Vec::new(),
-            arrow_left: false,
-            operand_kind: String::new(),
-            pos: Pos::default(),
-        }));
-        i += if named { 2 } else { 1 };
-    }
-    out
 }
 
 fn make_copy_inst(val: &str, dest: &str) -> Stmt {
@@ -1782,7 +1723,7 @@ fn record_inst_sets(
 ) {
     let (op, reads) = s.flat();
     for r in &reads {
-        let base = r.split('/').next().unwrap_or(r);
+        let base = super::keytree::split_member(r).map_or(r.as_str(), |(base, _)| base);
         if !base.is_empty()
             && !base.starts_with('*')
             && literal_slot_type(base).is_empty()
@@ -1897,7 +1838,7 @@ fn infer_op_type(
     }
     if symbol::lookup(opcode).word == "assign" {
         if let Some(first) = reads.first() {
-            if let Some((base, tail)) = first.split_once('/') {
+            if let Some((base, tail)) = super::keytree::split_member(first) {
                 let base_type = slot_type(base, tm);
                 return match member_chain_type(&base_type, tail, structs) {
                     Some(t) => t,
@@ -2009,7 +1950,9 @@ fn infer_op_type(
         "compactarray/langtype" => return "[]char/utf8".to_string(),
         "compactarray/shape" => return "[]int64".to_string(),
         "kvlang/resolvekey" => {
-            let base = reads.first().map(|r| slot_type(r, tm)).unwrap_or_default();
+            let base = reads.first().map(|parent| {
+                resolve_slot_type(parent, tm, structs, tm).unwrap_or_else(|| slot_type(parent, tm))
+            }).unwrap_or_default();
             let container = deref_value_type(&base);
             if base_is_path_string(container) {
                 return String::new();
@@ -2023,7 +1966,7 @@ fn infer_op_type(
             return format!("*{member}");
         }
         "string/set" => return String::new(),
-        "string/formatint" | "string/formatuint" => return "char/utf32".to_string(),
+        "string/formatint" => return "[]char/utf32".to_string(),
         "random.int63" => return "int64".to_string(),
         "random/intn" | "random.uint64" | "string/parseuint" => return "uint64".to_string(),
         "pow" | "sqrt" | "exp" | "log" | "string/parsefloat" | "math/sin" | "math/cos"
@@ -2054,7 +1997,7 @@ fn infer_op_type(
             }
             return kind;
         }
-        "compactarray/new" => {
+        "[]" => {
             let mut kind = String::new();
             for r in reads {
                 let t = slot_type(r, tm);
@@ -2292,16 +2235,15 @@ fn exact_kind(
                 if let Some(t) = literal_text_kind(&e.val) {
                     return Some(t.to_string());
                 }
-                let name = &e.val;
-                if name.is_empty() {
-                    None
+                let (name, dereferenced) = normalize_slot_name(&e.val);
+                let kind = declared.get(&name)
+                    .filter(|kind| !kind.is_empty() && !kind.contains('|'))
+                    .or_else(|| stable.get(&name))
+                    .filter(|kind| !kind.is_empty() && !kind.contains('|'))?;
+                if dereferenced {
+                    Some(deref_value_type(kind).to_owned())
                 } else {
-                    declared
-                        .get(name)
-                        .filter(|t| !t.is_empty() && !t.contains('|'))
-                        .or_else(|| stable.get(name))
-                        .filter(|t| !t.is_empty() && !t.contains('|'))
-                        .cloned()
+                    Some(kind.clone())
                 }
             }
         };
@@ -2392,7 +2334,7 @@ fn exact_kind(
             return concat_result_encoding(&operand_types);
         }
         "string/set" => return None,
-        "string/formatint" | "string/formatuint" => return Some("char/utf32".to_string()),
+        "string/formatint" => return Some("[]char/utf32".to_string()),
         _ => {}
     }
     let arith = entry.arith;
@@ -2596,6 +2538,7 @@ fn pointer_literal(expression: &Expr, target: &str) -> bool {
         && !target.contains('|')
         && expression.lit == LitKind::LitString
         && expression.val.starts_with('/')
+        && expression.val.ends_with('/') == super::langtype::is_xvaluegroup(&target[1..])
         && !expression.val.contains(char::is_whitespace)
 }
 
@@ -2734,17 +2677,10 @@ fn numeric_operand_kind<'a>(arguments: &[Expr], kinds: &'a [String]) -> Result<&
     Ok(target)
 }
 
-pub type StructTable = HashMap<String, ast::StructDecl>;
-
-fn struct_lookup<'a>(ty: &str, structs: &'a StructTable) -> Option<&'a ast::StructDecl> {
-    let n = ty.strip_prefix("/lib/").unwrap_or(ty);
-    structs.get(n)
-}
+pub type StructTable = HashMap<String, HashMap<String, String>>;
 
 fn struct_field_type(ty: &str, part: &str, structs: &StructTable) -> Option<String> {
-    let declaration = struct_lookup(ty, structs)?;
-    let field = declaration.fields.iter().find(|f| f.name == part)?;
-    Some(field.ty.clone())
+    structs.get(ty)?.get(part).cloned()
 }
 
 pub(crate) fn slot_is_plain_name(w: &str) -> bool {
@@ -2752,7 +2688,7 @@ pub(crate) fn slot_is_plain_name(w: &str) -> bool {
         && !w.starts_with('/')
         && !w.starts_with('*')
         && !w.starts_with("(*")
-        && !w.contains('/')
+        && !w.trim_end_matches('/').contains('/')
         && !w.contains('[')
         && !w.contains(']')
 }
@@ -2920,18 +2856,8 @@ pub fn resolve_slot_type(
             return container_elem(t);
         }
     }
-    let mut it = w.split('/');
-    let base = it.next()?;
-    let ty = declared.get(base)?.clone();
-    let tail: Vec<&str> = it.collect();
-    if !tail.is_empty()
-        && tail
-            .iter()
-            .all(|segment| segment.starts_with('[') && segment.ends_with(']'))
-    {
-        return container_value(&ty);
-    }
-    member_chain_type(&ty, &tail.join("/"), structs)
+    let (base, tail) = super::keytree::split_member(w)?;
+    member_chain_type(declared.get(base)?, tail, structs)
 }
 
 pub(crate) fn base_is_path_string(base: &str) -> bool {
@@ -2945,7 +2871,7 @@ pub(crate) fn member_chain_type(start: &str, tail: &str, structs: &StructTable) 
     if tail.is_empty() {
         return Some(ty);
     }
-    for (index, part) in tail.split('/').enumerate() {
+    for (index, part) in tail.split_inclusive('/').enumerate() {
         if index > 0 {
             if let Some(inner) = ty.strip_prefix('*') {
                 ty = inner.to_string();
@@ -2958,14 +2884,8 @@ pub(crate) fn member_chain_type(start: &str, tail: &str, structs: &StructTable) 
             ty = v;
         } else if ty.starts_with('[') {
             ty = container_elem(&ty)?;
-        } else if let Some(d) = struct_lookup(&ty, structs) {
-            ty = d
-                .fields
-                .iter()
-                .find(|f| f.name == part)
-                .map(|f| f.ty.clone())?;
         } else {
-            return None;
+            ty = struct_field_type(&ty, part, structs)?;
         }
     }
     Some(ty)
@@ -3028,7 +2948,7 @@ pub(crate) fn field_body(ty: &str, default: Option<&Expr>) -> Result<Vec<u8>, St
             _ => Err(invalid()),
         };
     }
-    if ty == "map" || super::kvkind::is_map_langtype(ty) {
+    if super::langtype::is_xvaluegroup(ty) {
         return match default {
             None => Ok(Vec::new()),
             Some(value) if value.op == "map/new" && value.args.is_empty() => Ok(Vec::new()),
@@ -3056,11 +2976,11 @@ pub(crate) fn field_body(ty: &str, default: Option<&Expr>) -> Result<Vec<u8>, St
     if count > u32::MAX as usize / zero.len() { return Err(invalid()); }
     match default {
         None => Ok(zero.repeat(count)),
-        Some(value) if value.op == "compactarray/new" && value.args.is_empty() => Ok(zero.repeat(count)),
-        Some(value) if value.op == "compactarray/fill" && value.args.len() == 1 => {
+        Some(value) if value.op == "[]" && value.args.is_empty() => Ok(zero.repeat(count)),
+        Some(value) if value.op == "[...]" && value.args.len() == 1 => {
             Ok(field_scalar(&kind, value.args.first())?.repeat(count))
         }
-        Some(value) if value.op == "compactarray/new" && value.args.len() == count => {
+        Some(value) if value.op == "[]" && value.args.len() == count => {
             let mut bytes = Vec::with_capacity(count * zero.len());
             for element in &value.args {
                 bytes.extend(field_scalar(&kind, Some(element))?);
@@ -3071,7 +2991,7 @@ pub(crate) fn field_body(ty: &str, default: Option<&Expr>) -> Result<Vec<u8>, St
     }
 }
 
-fn check_element(kind: &str, e: &Expr, diags: &mut Vec<Diagnostic>) {
+fn check_element(kind: &str, e: &Expr, tm: &HashMap<String, String>, diags: &mut Vec<Diagnostic>) {
     if !e.is_leaf() {
         return;
     }
@@ -3093,6 +3013,8 @@ fn check_element(kind: &str, e: &Expr, diags: &mut Vec<Diagnostic>) {
                     diags,
                     format!("TypeError: None cannot be assigned to {kind}"),
                 );
+            } else {
+                check_assignable(kind, &slot_type(&e.val, tm), diags);
             }
         }
     }
@@ -3151,9 +3073,14 @@ fn check_rhs(target: &str, e: &Expr, rhs: &str, nullable: bool, diags: &mut Vec<
             LitKind::LitString | LitKind::LitRawString => {
                 if target.starts_with('*') {
                     if !pointer_literal(e, target) {
-                        push_write_diag(diags, format!("指针 {target} 的字面量必须是双引号包裹的绝对路径"));
+                        push_write_diag(diags, format!("指针 {target} 的字面量必须是双引号包裹的绝对路径，只有组路径以 / 结尾"));
                     } else if let Err(error) = super::ffi::binary_path(&e.val) {
                         push_write_diag(diags, format!("指针 {target} 的 KVSpace 路径无效，{error}"));
+                    }
+                } else if let Some(encoding) = char_encoding_of(target).filter(|_| is_fixed_width_array(target)) {
+                    let length = if encoding == "utf32" { e.val.chars().count() } else { e.val.len() };
+                    if !crate::langtype::match_langtype(target, &format!("char/{encoding}"), 1, &[length as i32]) {
+                        push_write_diag(diags, format!("TypeError: {length} elements do not fit {target}"));
                     }
                 } else if !is_string_kind(target) {
                     push_write_diag(
@@ -3179,35 +3106,6 @@ fn check_rhs(target: &str, e: &Expr, rhs: &str, nullable: bool, diags: &mut Vec<
     check_assignable(target, rhs, diags);
 }
 
-fn check_container_literal(target: &str, e: &Expr, diags: &mut Vec<Diagnostic>) {
-    match e.op.as_str() {
-        "compactarray/new" => {
-            if let Some(elem) = container_elem(target) {
-                if builtin::is_num_kind(&elem) {
-                    for a in &e.args {
-                        check_element(&elem, a, diags);
-                    }
-                }
-            }
-        }
-        "map/new" => {
-            let Some(v) = container_value(target) else {
-                return;
-            };
-            if !builtin::is_num_kind(&v) {
-                return;
-            }
-            let named = e.named_members;
-            let step = if named { 2 } else { 1 };
-            let offset = usize::from(named);
-            for a in e.args.iter().skip(offset).step_by(step) {
-                check_element(&v, a, diags);
-            }
-        }
-        _ => {}
-    }
-}
-
 fn expr_result_type(
     e: &Expr,
     tm: &HashMap<String, String>,
@@ -3228,17 +3126,12 @@ fn expr_result_type(
             return String::new();
         }
         let tail: Vec<&str> = e.args.iter().skip(1).map(|a| a.val.as_str()).collect();
-        return member_chain_type(
-            &base,
-            &tail.join("/"),
-            &StructTable::default(),
-        )
-        .unwrap_or_default();
+        return member_chain_type(&base, &tail.join("/"), structs).unwrap_or_default();
     }
     if e.call_kind != ast::CallKind::Syntax {
         return String::new();
     }
-    if matches!(e.op.as_str(), "compactarray/new" | "map/new") {
+    if e.is_array_literal() || e.op == "map/new" {
         return annotated.to_string();
     }
     let sym = symbol::lookup(&e.op);
@@ -3337,7 +3230,10 @@ fn collect_declared(body: &[Stmt], declared: &mut HashMap<String, String>) {
                 collect_declared(&s.else_, declared);
             }
             Stmt::While(s) => collect_declared(&s.body, declared),
-            Stmt::For(s) => collect_declared(&s.body, declared),
+            Stmt::For(s) => {
+                declared.entry(s.var.clone()).or_default();
+                collect_declared(&s.body, declared);
+            }
             _ => {}
         }
     }
@@ -3356,6 +3252,11 @@ fn walk_writes(
         walk_inst(statement, tm, structs, declared, annotated, diagnostics);
         for diagnostic in &mut diagnostics[start..] {
             diagnostic.pos = statement.pos;
+            if let [target] = statement.writes.as_slice() {
+                if super::keytree::split_member(target).is_some() {
+                    diagnostic.message = format!("{target}: {}", diagnostic.message);
+                }
+            }
         }
     };
     for st in body {
@@ -3382,26 +3283,6 @@ fn walk_writes(
 }
 
 pub type SigTable = HashMap<String, ast::FuncSig>;
-
-fn check_struct_literal(e: &Expr, structs: &StructTable, diags: &mut Vec<Diagnostic>) {
-    let Some(ty_arg) = e.args.first() else { return };
-    let ty = ty_arg.val.trim().trim_matches('"');
-    let Some(d) = struct_lookup(ty, structs) else {
-        return;
-    };
-    let mut i = 1;
-    while i + 1 < e.args.len() {
-        let fname = e.args[i].val.trim().trim_matches('"');
-        let val = &e.args[i + 1];
-        if let Some(f) = d.fields.iter().find(|f| f.name == fname) {
-            let ft = f.ty.trim_end_matches("...").trim();
-            if builtin::is_num_kind(ft) {
-                check_element(ft, val, diags);
-            }
-        }
-        i += 2;
-    }
-}
 
 fn is_concat_instruction(s: &Instruction, tm: &HashMap<String, String>) -> bool {
     let Some(e) = s.expr.as_ref() else {
@@ -3441,7 +3322,7 @@ fn concat_conflict_message(e: &Expr, tm: &HashMap<String, String>) -> String {
 }
 
 fn is_layout_temporary_slot(name: &str) -> bool {
-    let Some(rest) = name.strip_prefix('_') else {
+    let Some(rest) = name.trim_end_matches('/').strip_prefix('_') else {
         return false;
     };
     !rest.is_empty()
@@ -3499,9 +3380,6 @@ fn walk_inst(
     check_declared_write_slots(s, tm, annotated, diags);
     check_implicit_deref_member(e, tm, declared, diags);
     check_resolve_write_slot(s, e, tm, diags);
-    if e.op == "struct/new" {
-        check_struct_literal(e, structs, diags);
-    }
     if (e.op == "compactarray/set") && e.args.len() >= 2 {
         if let Some(w) = s.writes.first() {
             if let Some(cty) = declared.get(w) {
@@ -3509,7 +3387,7 @@ fn walk_inst(
                 if let Some(kind) = elem {
                     if builtin::is_num_kind(&kind) {
                         if let Some(v) = e.args.last() {
-                            check_element(&kind, v, diags);
+                            check_element(&kind, v, tm, diags);
                         }
                     }
                 }
@@ -3563,10 +3441,22 @@ fn walk_inst(
         if ty.is_empty() || ty.contains('|') || ty.starts_with('@') {
             return;
         }
-        if matches!(e.op.as_str(), "compactarray/new" | "map/new")
-            && (ty.starts_with('[') || super::kvkind::is_map_langtype(&ty) || ty.starts_with('/'))
-        {
-            check_container_literal(&ty, e, diags);
+        if (e.is_array_literal() || e.op == "compactarray/fill") && ty.starts_with('[') {
+            let packed = e.op == "[]" && !e.args.is_empty() || e.args.len() > 1;
+            if packed && is_fixed_width_array(&ty) {
+                let dimensions = &ty[1..ty.find(']').unwrap()];
+                let count = dimensions.split(',').try_fold(1usize, |count, width| {
+                    count.checked_mul(width.parse().ok()?)
+                });
+                if count != Some(e.args.len()) {
+                    push_write_diag(diags, format!("TypeError: {ty} cannot hold {} elements", e.args.len()));
+                }
+            }
+            if let Some(element) = container_elem(&ty).filter(|kind| builtin::is_num_kind(kind)) {
+                for value in &e.args {
+                    check_element(&element, value, tm, diags);
+                }
+            }
         } else {
             let nullable = declared
                 .get(w.as_str())
@@ -3724,11 +3614,7 @@ fn inplace_slot_base(text: &str) -> String {
     if text.starts_with('/') {
         return text.to_string();
     }
-    let base = text
-        .split('/')
-        .next()
-        .unwrap_or(text)
-        .trim();
+    let base = super::keytree::split_member(text).map_or(text, |(base, _)| base).trim();
     let trimmed_star = base.trim_start_matches('*').trim();
     let base = if !trimmed_star.starts_with('[') {
         base.split('[').next().unwrap_or(base).trim()
@@ -3904,7 +3790,7 @@ impl<'a> ParameterPaths<'a> {
                 return;
             }
             for destination in &instruction.writes {
-                if paths.parameters.contains_key(destination) || destination.contains(['*', '/', '[']) {
+                if paths.parameters.contains_key(destination) || !slot_is_plain_name(destination) {
                     continue;
                 }
                 let kind = paths.declared.get(destination).map(String::as_str).unwrap_or("");
@@ -3970,13 +3856,13 @@ impl<'a> ParameterPaths<'a> {
     fn check(&mut self, text: &str, access: Access, mut scope: PathScope) -> Result<(), String> {
         let base = inplace_slot_base(text);
         let mut root = base.trim_start_matches('*');
-        scope = match text.matches('/').count() {
+        scope = match text.trim_end_matches('/').matches('/').count() {
             0 => scope,
             1 if scope <= PathScope::Key => PathScope::Children,
             _ => PathScope::Tree,
         };
         let indirect = scope != PathScope::Value
-            || text.contains(['*', '/'])
+            || text.contains('*')
             || (text.contains('[') && !text.starts_with('['));
         for _ in 0..=self.aliases.len() {
             if root.starts_with('/') {
@@ -4058,7 +3944,7 @@ impl<'a> ParameterPaths<'a> {
             }
         }
         if operation == MEMBER_READ_OP
-            && expression.args.iter().skip(1).any(|part| part.val.contains('/') || part.val == "..")
+            && expression.args.iter().skip(1).any(|part| part.val.trim_end_matches('/').contains('/') || part.val == "..")
         {
             return Err(format!("成员路径 {expression} 不能跨目录"));
         }
@@ -4210,25 +4096,17 @@ fn check_resolve_write_slot(
     if e.op != "kvlang/resolvekey" || s.writes.len() != 1 {
         return;
     }
-    let write_name = s.writes.first().cloned().unwrap_or_default();
-    let is_internal_position_slot =
-        write_name.starts_with("_p") && write_name[2..].chars().all(|c| c.is_ascii_digit());
-    if !is_internal_position_slot {
+    let write_name = &s.writes[0];
+    if !write_name.strip_prefix("_p").is_some_and(|index| index.bytes().all(|c| c.is_ascii_digit()))
+        || s.write_types.first().is_some_and(|t| !t.is_empty())
+        || tm.get(write_name).is_some_and(|kind| kind.starts_with('*'))
+    {
         return;
     }
-    if s.write_types.first().is_some_and(|t| !t.is_empty()) {
-        return;
-    }
-    let write_name = s.writes.first().cloned().unwrap_or_default();
-    let display = if write_name.starts_with('_') {
-        let base_text = e.args.first().map(|a| a.val.as_str()).unwrap_or("");
-        let key_text = e.args.get(1).map(|a| a.val.as_str()).unwrap_or("");
-        format!("{base_text}/{{{key_text}}}")
-    } else {
-        write_name.clone()
-    };
     let base_argument = e.args.first();
     let base = base_argument.map(|a| a.val.as_str()).unwrap_or("");
+    let key = e.args.get(1).map(|a| a.val.as_str()).unwrap_or("");
+    let display = format!("{}/{{{key}}}", base.trim_end_matches('/'));
     let base_type = match base_argument {
         Some(a) if a.lit != LitKind::LitNone => lit_to_type(a.lit).to_string(),
         _ => slot_type(base, tm),
@@ -4311,7 +4189,7 @@ mod union_match_tests {
     fn value_form_is_what_assignment_checks_need() {
         assert!(!value_matches("*int64", "int64"));
         assert!(value_matches("int64", "int64"));
-        assert!(value_matches("*TNode", "*TNode"));
+        assert!(value_matches("*/lib/TNode/", "*/lib/TNode/"));
     }
 
     #[test]
@@ -4328,7 +4206,7 @@ mod union_match_tests {
         assert!(value_matches("[2]int64|[3]float64", "[2]int64"));
         assert!(!value_matches("[2]int64", "[3]int64"));
         assert!(value_matches("map|int64", "map"));
-        assert!(value_matches("/lib/P|int64", "/lib/P"));
+        assert!(value_matches("/lib/P/|int64", "/lib/P/"));
     }
 }
 
@@ -4414,7 +4292,7 @@ mod call_result_type_tests {
     #[test]
     fn listat_fails_closed_on_shapes_it_cannot_prove() {
         assert_eq!(
-            call_result_type("kvspace/listat", &types(&["/lib/Point"]), &no_literals()),
+            call_result_type("kvspace/listat", &types(&["/lib/Point/"]), &no_literals()),
             None
         );
         assert_eq!(

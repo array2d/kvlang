@@ -1,0 +1,43 @@
+// 083: Remove Duplicates from Sorted List — 链表去重（局部 map 建表 + next 改写）
+// 来源: LeetCode #83
+// 期望输出:
+//   1
+//   2
+//   1
+//   2
+//   3
+
+def List/ {
+	values/:'int64'int64 = {}
+	next/:'int64'int64 = {}
+}
+
+def dedup(*int64 #head) -> (inplace *List/ #list) {
+	current:int64 = *head
+	while (current != 0) {
+		following:int64 = (*list)/next/{current}
+		if (following == 0) { break }
+		if ((*list)/values/{current} == (*list)/values/{following}) {
+			(*list)/next/{following} -> (*list)/next/{current}
+		} else {
+			current = following
+		}
+	}
+}
+
+def show(*List/ #list, *int64 #head) -> () {
+	current:int64 = *head
+	while (current != 0) {
+		_println((*list)/values/{current})
+		current = (*list)/next/{current}
+	}
+}
+
+def test() -> () {
+	first/:List/ = {values/={0,1,1,2}, next/={0,2,3,0}}
+	second/:List/ = {values/={0,1,1,2,3,3}, next/={0,2,3,4,5,0}}
+	dedup(1) -> first/
+	show(first/, 1)
+	dedup(1) -> second/
+	show(second/, 1)
+}

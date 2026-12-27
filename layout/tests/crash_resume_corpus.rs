@@ -2,14 +2,6 @@ use kvlanglayout::{compile, init_dirs, kvkind, Kv};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-const STORE_FILES: &[&str] = &[
-    "store.shm",
-    "store.shm.garb",
-    "store.shm.gen",
-    "store.shm.sbo.data",
-    "store.shm.sbo.head",
-];
-
 fn kv_files(root: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(root) else {
         return;
@@ -103,9 +95,7 @@ fn crash_resume_corpus_tally() {
                 }
             }
         }
-        for name in STORE_FILES {
-            let _ = std::fs::remove_file(dir.join(name));
-        }
+        kvlanglayout::ffi::remove_test_store(&format!("shm://{}/store.shm", dir.display()));
         let _ = std::fs::remove_dir(&dir);
     }
     println!(

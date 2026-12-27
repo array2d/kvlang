@@ -22,11 +22,7 @@ impl TempDirectory {
     }
 
     pub fn dsn(&self) -> String {
-        format!("shm://{}", self.0.join("store").display())
-    }
-
-    pub fn path(&self) -> &Path {
-        &self.0
+        format!("shm://{}", self.join("store").display())
     }
 
     pub fn join(&self, name: &str) -> PathBuf {
@@ -36,10 +32,6 @@ impl TempDirectory {
 
 impl Drop for TempDirectory {
     fn drop(&mut self) {
-        let store = self.0.join("store");
-        for suffix in ["", ".garb", ".gen", ".sbo.data", ".sbo.head"] {
-            let _ = std::fs::remove_file(format!("{}{suffix}", store.display()));
-        }
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }

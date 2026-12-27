@@ -18,12 +18,12 @@ fn layout_in_process(run: usize) -> BTreeMap<String, Vec<u8>> {
     let library = Kv::conn(&directory.dsn());
     let prefix = "/lib/probe/.text/";
     let slots: BTreeMap<_, _> = library.list(prefix, false, false).into_iter()
-        .filter(|name| name.starts_with('['))
+        .filter(|name| name.starts_with("@[2]int32:"))
         .map(|name| {
             let value = library.get_one(&format!("{prefix}{name}"));
             (name, value)
         }).collect();
-    assert!(slots.contains_key("[2,0]"));
+    assert!(slots.contains_key("@[2]int32:2,0"));
     slots
 }
 

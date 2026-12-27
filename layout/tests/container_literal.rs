@@ -1,4 +1,4 @@
-use kvlanglayout::{init_dirs, Kv};
+use kvlanglayout::{init_dirs, kvkind, Kv};
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -46,20 +46,15 @@ fn body<'a>(wire: &'a [u8]) -> &'a [u8] {
 }
 
 fn opcode(kv: &mut Kv, dir: &str, instruction: usize) -> String {
-    let wire = kv.get_one(&format!("{dir}/.text/[{instruction},0]"));
-    assert!(!wire.is_empty(), "{dir}/.text/[{instruction},0] 不存在");
-    let body = body(&wire);
-    String::from_utf8_lossy(&body[5..]).into_owned()
+    let wire = kv.get_one(&format!("{dir}/.text/@[2]int32:{instruction},0"));
+    assert!(!wire.is_empty(), "{dir}/.text/@[2]int32:{instruction},0 不存在");
+    kvkind::rwkernel_sig(&wire)
 }
 
 fn write_type(kv: &mut Kv, dir: &str, instruction: usize) -> String {
-    let wire = kv.get_one(&format!("{dir}/.text/[{instruction},1]"));
-    assert!(!wire.is_empty(), "{dir}/.text/[{instruction},1] 不存在");
-    let body = body(&wire);
-    let text = String::from_utf8_lossy(&body[5..]).into_owned();
-    text.rsplit_once('\0')
-        .map(|(_, ty)| ty.to_string())
-        .unwrap_or_default()
+    let wire = kv.get_one(&format!("{dir}/.text/@[2]int32:{instruction},1"));
+    assert!(!wire.is_empty(), "{dir}/.text/@[2]int32:{instruction},1 不存在");
+    kvkind::write_slot_name(&wire).1
 }
 
 fn connect(dir: &TempDir) -> Kv {
@@ -72,7 +67,7 @@ fn connect(dir: &TempDir) -> Kv {
 fn empty_map_literal_is_map_new_with_annotated_type() {
     let (dir, out) = layout(
         "empty",
-        "lib p {\n\tdef f() -> () {\n\t\tm:'[int64]'[]char/utf8 = {}\n\t}\n}\n",
+        "lib p {\n\tdef f() -> () {\n\t\tm/:'[int64]'[]char/utf8 = {}\n\t}\n}\n",
     );
     let out = out.unwrap();
     assert!(
@@ -96,7 +91,7 @@ fn empty_map_literal_is_map_new_with_annotated_type() {
 fn non_empty_map_literal_is_map_new() {
     let (dir, out) = layout(
         "nonempty",
-        "lib p {\n\tdef f() -> () {\n\t\tm:'int64'int64 = {1 2 3}\n\t}\n}\n",
+        "lib p {\n\tdef f() -> () {\n\t\tm/:'int64'int64 = {1 2 3}\n\t}\n}\n",
     );
     assert!(out.unwrap().status.success());
     let mut kv = connect(&dir);
@@ -105,15 +100,44 @@ fn non_empty_map_literal_is_map_new() {
 }
 
 #[test]
-fn struct_literal_is_struct_new_not_map() {
+fn struct_literal_constructs_then_writes_typed_fields() {
     let (dir, out) = layout(
         "struct",
-        "struct Point {\n\tx:int64=0\n\ty:int64=0\n}\nlib p {\n\tdef f() -> () {\n\t\tq:Point = {x=3 y=4}\n\t}\n}\n",
+        "def Point/ {\n\tx:int64=0\n\ty:int64=0\n}\nlib p {\n\tdef f() -> () {\n\t\tq/:Point/ = {x=3 y=4}\n\t}\n}\n",
     );
     assert!(out.unwrap().status.success());
     let mut kv = connect(&dir);
     assert_eq!(opcode(&mut kv, "/lib/p/f", 1), "struct/_new");
-    assert_eq!(declared(&mut kv, "/lib/p/f", 1), (5, 1));
+    assert_eq!(declared(&mut kv, "/lib/p/f", 1), (0, 1));
+    assert_eq!(write_type(&mut kv, "/lib/p/f", 1), "/lib/Point/");
+    for (row, name) in [(2, "q/x"), (3, "q/y")] {
+        assert_eq!(opcode(&mut kv, "/lib/p/f", row), "_copy");
+        assert_eq!(declared(&mut kv, "/lib/p/f", row), (1, 1));
+        let wire = kv.get_one(&format!("/lib/p/f/.text/@[2]int32:{row},1"));
+        assert_eq!(&body(&wire)[5..], format!("{name}\0int64").as_bytes());
+    }
+}
+
+#[test]
+fn declared_structure_out_parameter_supplies_nested_field_types() {
+    let (directory, result) = layout(
+        "structure-parameter",
+        "def Point/ { x:int64=0; y:int64=2 }
+         def Box/ { point/:Point/={}; count/:'int64'int64={} }
+         def fill(*int64 #x) -> (*Box/ #result) {
+             {point/={x=*x} count/={17 19}} -> *result/
+         }",
+    );
+    let result = result.unwrap();
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    let mut library = connect(&directory);
+    assert_eq!(opcode(&mut library, "/lib/fill", 1), "struct/_new");
+    assert_eq!(write_type(&mut library, "/lib/fill", 1), "/lib/Box/");
+    for row in 2..=4 {
+        assert_eq!(opcode(&mut library, "/lib/fill", row), "_copy");
+        assert_eq!(write_type(&mut library, "/lib/fill", row), "int64");
+    }
+    assert_eq!(opcode(&mut library, "/lib/fill", 5), "_return");
 }
 
 #[test]
@@ -134,8 +158,8 @@ fn unannotated_container_literal_is_rejected() {
 #[test]
 fn no_literal_form_emits_obj() {
     for (tag, body) in [
-        ("obj-empty", "m:'[int64]'int64 = {}\n\t"),
-        ("obj-nonempty", "m:'int64'int64 = {1 2}\n\t"),
+        ("obj-empty", "m/:'[int64]'int64 = {}\n\t"),
+        ("obj-nonempty", "m/:'int64'int64 = {1 2}\n\t"),
     ] {
         let src = format!("lib p {{\n\tdef f() -> () {{\n\t\t{body}}}\n}}\n");
         let (dir, out) = layout(tag, &src);
@@ -148,7 +172,7 @@ fn no_literal_form_emits_obj() {
         let mut kv = connect(&dir);
         let mut instruction = 1;
         loop {
-            let wire = kv.get_one(&format!("/lib/p/f/.text/[{instruction},0]"));
+            let wire = kv.get_one(&format!("/lib/p/f/.text/@[2]int32:{instruction},0"));
             if wire.is_empty() {
                 break;
             }
@@ -166,7 +190,7 @@ fn no_literal_form_emits_obj() {
 fn signature_declaration_supplies_the_map_type() {
     let (dir, out) = layout(
         "sig",
-        "def build() -> (*'[]char/utf8'int64 #m) {\n\t{n=42; x=7} -> *m\n}\n",
+        "def build() -> (*'[]char/utf8'int64 #m) {\n\t{n=42; x=7} -> *m/\n}\n",
     );
     let out = out.unwrap();
     assert!(
@@ -179,7 +203,7 @@ fn signature_declaration_supplies_the_map_type() {
 }
 
 fn declared(kv: &mut Kv, dir: &str, instruction: usize) -> (usize, usize) {
-    let wire = kv.get_one(&format!("{dir}/.text/[{instruction},0]"));
+    let wire = kv.get_one(&format!("{dir}/.text/@[2]int32:{instruction},0"));
     let body = body(&wire);
     (
         u16::from_le_bytes([body[0], body[1]]) as usize,

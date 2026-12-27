@@ -43,7 +43,7 @@ static inproc_fn kv_inproc;
 
 static uint64_t read_wire(void *h, const char *key, uint8_t *out, uint64_t cap) {
     uint64_t off = 0;
-    if (kv_resolve(h, key, strlen(key), NULL, KVSPACE_TEXT_LITERAL, &off) != KVSPACE_OK)
+    if (kv_resolve(h, key, strlen(key), NULL, KVSPACE_TEXT_STRICT, &off) != KVSPACE_OK)
         return 0;
     uint8_t *base = kv_inproc(h);
     if (!base)
@@ -123,6 +123,11 @@ int main(int argc, char **argv) {
 
     const char *reads1[] = {"int64"};
     const char *writes1[] = {"int64"};
+    const char *pointer[] = {"*int64"};
+    CHECK(define_rwkernel(dsn, "t/_", reads1, 1, writes1, 1, NULL, NULL, 0, err, sizeof err) == -1,
+          "读写码名称末段不能仅为 _");
+    CHECK(define_rwkernel(dsn, "t/_f", pointer, 1, writes1, 1, NULL, NULL, 0, err, sizeof err) == -1,
+          "读写码形参必须声明目标值类型");
     memset(err, 0, sizeof err);
     CHECK(define_rwkernel(dsn, "t/_f", reads1, 1, writes1, 1, NULL, NULL, 0, err, sizeof err) == 0,
           "基本声明应成功: %s", err);
@@ -132,8 +137,8 @@ int main(int argc, char **argv) {
         CHECK(kv != NULL, "connect 失败");
         if (kv) {
             int line = 0;
-            expect_slot(kv, "/lib/t/_f/.param/[0,-1]", "int64", 0, &line);
-            expect_slot(kv, "/lib/t/_f/.param/[0,1]", "int64", 0, &line);
+            expect_slot(kv, "/lib/t/_f/.param/@[2]int32:0,-1", "int64", 0, &line);
+            expect_slot(kv, "/lib/t/_f/.param/@[2]int32:0,1", "int64", 0, &line);
             kv_close(kv);
         }
     }
@@ -176,7 +181,7 @@ int main(int argc, char **argv) {
         void *kv = kv_connect(dsn);
         if (kv) {
             int line = 0;
-            expect_slot(kv, "/lib/t/_f/.param/[0,-1]", "[]char/utf8", 0, &line);
+            expect_slot(kv, "/lib/t/_f/.param/@[2]int32:0,-1", "[]char/utf8", 0, &line);
             kv_close(kv);
         }
     }
@@ -193,8 +198,8 @@ int main(int argc, char **argv) {
         void *kv = kv_connect(dsn);
         if (kv) {
             int line = 0;
-            expect_slot(kv, "/lib/t/_ip/.param/[0,-1]", "int64", optional[0], &line);
-            expect_slot(kv, "/lib/t/_ip/.param/[0,1]", "int64", update[0], &line);
+            expect_slot(kv, "/lib/t/_ip/.param/@[2]int32:0,-1", "int64", optional[0], &line);
+            expect_slot(kv, "/lib/t/_ip/.param/@[2]int32:0,1", "int64", update[0], &line);
             kv_close(kv);
         }
     }
@@ -207,8 +212,8 @@ int main(int argc, char **argv) {
         void *kv = kv_connect(dsn);
         if (kv) {
             int line = 0;
-            expect_slot(kv, "/lib/t/_va/.param/[0,-1]", "int64", 0, &line);
-            expect_slot(kv, "/lib/t/_va/.param/[0,-2]", "[]char/utf8", 16, &line);
+            expect_slot(kv, "/lib/t/_va/.param/@[2]int32:0,-1", "int64", 0, &line);
+            expect_slot(kv, "/lib/t/_va/.param/@[2]int32:0,-2", "[]char/utf8", 16, &line);
             kv_close(kv);
         }
     }
@@ -221,8 +226,8 @@ int main(int argc, char **argv) {
         CHECK(kv, "重新连接失败");
         if (kv) {
             int line = 0;
-            expect_slot(kv, "/lib/t/_va/.param/[0,-1]", "[]char/utf8", 0, &line);
-            const char *removed[] = {"/lib/t/_va/.param/[0,-2]", "/lib/t/_va/.param/[0,1]"};
+            expect_slot(kv, "/lib/t/_va/.param/@[2]int32:0,-1", "[]char/utf8", 0, &line);
+            const char *removed[] = {"/lib/t/_va/.param/@[2]int32:0,-2", "/lib/t/_va/.param/@[2]int32:0,1"};
             for (unsigned index = 0; index < sizeof removed / sizeof *removed; ++index) {
                 uint64_t offset;
                 CHECK(kv_resolve(kv, removed[index], strlen(removed[index]), NULL, KVSPACE_TEXT_STRICT, &offset) == -ENOENT,
@@ -235,9 +240,12 @@ int main(int argc, char **argv) {
     CHECK(define_rwkernel(dsn, "t/_vb", NULL, 0, NULL, 0, NULL, NULL, 1, err, sizeof err) == -1,
           "无读参却声明变参应返回 -1（err=%s）", err);
 
-    char path[256];
-    snprintf(path, sizeof path, "/tmp/kvlang_layout_defrwkernel_%ld.shm", (long)getpid());
-    unlink(path);
+    const char *suffixes[] = {"", ".values.head", ".values.body"};
+    for (size_t index = 0; index < sizeof suffixes / sizeof *suffixes; ++index) {
+        char path[272];
+        snprintf(path, sizeof path, "%s%s", dsn + strlen("shm://"), suffixes[index]);
+        unlink(path);
+    }
 
     if (failures) {
         fprintf(stderr, "%d failure(s)\n", failures);

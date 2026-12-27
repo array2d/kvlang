@@ -3,7 +3,7 @@ lib kvlang/spec/类型系统/ptr {
 	r####"# ptr（引用）
 
 **ptr** 不是独立种类，**指针性与扩展性都是类型的一部分**：一个值的 langtype 写 `*T`（指针）或
-`@T`（扩展定位），body 分别是目标 key 路径 / 定位串。源码写 `*T`，例如 `*int64`、`*Node`。
+`@T`（扩展定位），body 分别是目标 key 路径 / 定位串。源码写 `*T`，例如 `*int64`、`*Node/`。
 
 - **`*` 与 `@` 都在 langtype 里**（wire langtype 保留前缀，任何一层都不剥）；
 - **head 没有 `ptr` 字节**（已删除）：head 只描述字节布局，不承载类型事实；
@@ -38,13 +38,13 @@ kvlang 指针的 body 是**目标 key 路径**，但目标本身的形态有两�
 | 目标 | 形态 | 例 |
 |---|---|---|
 | 标量 / 字符串变量 | 单 key 的 XValue | `&n`（`n:int64`） |
-| struct / map 等多 key 容器 | **kvspace index 型 XValue**（目录） | `&node`（`node:Node`） |
+| struct / map 等多 key 容器 | **kvspace index 型 XValue**（目录） | `&node/`（`node/:Node/`） |
 
 **struct 不是单 key 的值，而是多 key 的容器**：它的每个字段是 `node/field` 一个独立 key。
 所以指向 struct 的 Ptr，其目标是**一个 index**，不是某个字段、也不是一条标量值。
 
 由此：
-- `*p`（`p:*Node`）解引用得到的是**该 index**；字段访问必须继续写 `(*p)/field`；
+- `p:*Node/` 中的 `p` 保存组路径。用 `*p/` 转交整组，用 `(*p)/field` 访问字段。
 - Ptr 本身**不区分**目标形态——判断由使用点做：对 index 做成员访问合法、做标量读非法（类型不符）；
 - index 的「存在」由目录本身决定；指向不存在目录的 Ptr，解引用按缺失处理（`None`）。
 
@@ -53,7 +53,7 @@ kvlang 指针的 body 是**目标 key 路径**，但目标本身的形态有两�
 
 `*p` 沿指针中保存的路径定位目标键。对 `rwfunc` 的 `*T #param`，layout 将 `*param` 编为 `*[0,±i]`。运行时从当前帧的参数位取得实参键的路径，后续调用使用这个键。见 [[函数调用]]「参数绑定」。
 
-`[]` 与 `/` 都**不**对 kvlang 指针隐式解引用：`p[i]`（`p:*[]T`）、`p/x`（`p:*Point`）、
+`[]` 与 `/` 都**不**对 kvlang 指针隐式解引用：`p[i]`（`p:*[]T`）、`p/x`（`p:*Point/`）、
 `p/[i]`（`p:*map`）一律报 TypeError，必须先写 `*p` 再访问——`(*p)[i]`、`(*p)/x`、
 `(*p)/[i]`（见 [[成员访问]]、[[函数调用]]「禁止隐式解引用」）。
 
@@ -87,13 +87,13 @@ kvlang 指针的 body 是**目标 key 路径**，但目标本身的形态有两�
 - `p == ""` 是**非法**比较（字符串不是引用），运行期报错。
 
 ```kv
-struct Node {
+def Node/ {
 	val:int64=0
-	next:*Node=None      // 空引用：原型不落该键
+	next:*Node/=None      // 空引用：原型不落该键
 }
-/n1 = Node{val=1}
-/n2 = Node{val=2 next=&/n1}   // next = 指向 /n1 的 kvlang 指针
-/n2 -> p                // p 为 kvlang 指针变量
+/n1/:Node/ = {val=1}
+/n2/:Node/ = {val=2 next=&/n1/}   // next = 指向 /n1/ 的 kvlang 指针
+/n2/ -> p                // p 为 kvlang 指针变量
 *p -> q                 // q = 解引用 p = n2 的实例值
 (*p)/val -> v           // 成员访问必须显式解引用：读 /n1/val
 if (p != None) { … }    // 空引用判定

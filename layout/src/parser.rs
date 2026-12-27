@@ -35,12 +35,6 @@ pub fn parse_code(src: &str) -> Result<(ast::File, Vec<Diagnostic>), String> {
 }
 
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum SignatureSite {
-    Rwfunc,
-    RwDeclaration,
-}
-
 struct Parser {
     tokens: Vec<Token>,
     pos: usize,
@@ -54,6 +48,13 @@ struct FlowCtx {
     loop_depth: u32,
     labels: Vec<(String, Pos)>,
     jumps: Vec<(Expr, Pos)>,
+}
+
+fn valid_segment(segment: &Token) -> bool {
+    matches!(segment.kind, Kind::Ident | Kind::Literal)
+        && !matches!(segment.value.as_str(), "" | "." | "..")
+        && !segment.value.contains(['/', '{', '}'])
+        && (segment.kind != Kind::Ident || symbol::lookup(&segment.value).word.is_empty())
 }
 
 fn canonical_write_slot_text(text: &str) -> String {
@@ -293,17 +294,6 @@ impl Parser {
                 continue;
             }
 
-            let is_struct = self.peek().kind == Kind::Ident
-                && self.peek().value == "struct"
-                && self.peek_at(1).kind == Kind::Ident
-                && self.peek_at(2).kind == Kind::LBrace;
-            if is_struct {
-                let mut decl = self.parse_struct_decl();
-                decl.comments = comments;
-                f.structs.push(decl);
-                continue;
-            }
-
             if self.peek().kind == Kind::Ident && self.peek().value == "def" {
                 self.parse_definition(&mut f, "", comments);
             } else if matches!(self.peek().kind, Kind::If | Kind::While | Kind::For) {
@@ -356,12 +346,21 @@ impl Parser {
     }
 
     fn qualified_name(&mut self) -> String {
-        let mut name = self.advance().value;
-        while self.eat(Kind::PathSeparator) {
+        let mut name = String::new();
+        loop {
+            let segment = self.advance();
+            if segment.value.starts_with('/') {
+                self.error_at(segment.pos, format!("名称 {} 必须写成去掉 /lib/ 前缀的完整路径", segment.value));
+            } else if segment.kind != Kind::Ident || !valid_segment(&segment) {
+                self.error_at(segment.pos, format!("名称路径段 {:?} 无效", segment.value));
+            }
+            name.push_str(&segment.value);
+            if self.peek().kind != Kind::PathSeparator || self.peek_at(1).kind != Kind::Ident {
+                return name;
+            }
+            self.advance();
             name.push('/');
-            name.push_str(&self.expect(Kind::Ident).value);
         }
-        name
     }
 
     fn parse_lib_body(&mut self, f: &mut ast::File, prefix: &str) {
@@ -403,17 +402,6 @@ impl Parser {
                 self.parse_lib_body(f, &pkg);
                 continue;
             }
-            let is_struct = self.peek().kind == Kind::Ident
-                && self.peek().value == "struct"
-                && self.peek_at(1).kind == Kind::Ident
-                && self.peek_at(2).kind == Kind::LBrace;
-            if is_struct {
-                let mut decl = self.parse_struct_decl();
-                decl.pkg = pkg.clone();
-                decl.comments = comments;
-                f.structs.push(decl);
-                continue;
-            }
             if self.peek().kind == Kind::Ident && self.peek().value == "def" {
                 self.parse_definition(f, &pkg, comments);
                 continue;
@@ -447,39 +435,44 @@ impl Parser {
 
     fn parse_definition(&mut self, file: &mut ast::File, package: &str, comments: Vec<String>) {
         let start = self.advance().pos;
+        let position = self.peek().pos;
         let name = self.qualified_name();
         let leaf = symbol::rwkernel_instruction_basename(&name);
         if leaf == "_" || leaf.is_empty() {
-            self.error_at(start, "定义名末段不能是 _".into());
+            self.error_at(position, "定义名末段不能是 _".into());
         }
-        let is_kernel = symbol::rwkernel_instruction_has_prefix(&name);
-        let mut sig = FuncSig { name, params: Vec::new(), returns: Vec::new() };
-        self.expect(Kind::LParen);
-        sig.params = self.parse_param_list_side(Kind::RParen, true);
-        self.expect(Kind::RParen);
-        if self.eat(Kind::Arrow) {
-            self.skip_newlines();
-            if self.eat(Kind::LParen) {
-                sig.returns = self.parse_param_list_side(Kind::RParen, false);
-                self.expect(Kind::RParen);
-            } else {
-                sig.returns = self.parse_param_list_side(Kind::LBrace, false);
-            }
-        }
-        self.check_param_types(&sig, if is_kernel { SignatureSite::RwDeclaration } else { SignatureSite::Rwfunc });
-        self.check_variadic(&sig);
-        self.check_param_dup(&sig);
         let pkg = package.to_owned();
-        if is_kernel {
-            if sig.params.iter().chain(&sig.returns).any(|p| p.scope != ast::PathScope::Value) {
-                self.error_at(start, "子路径范围只用于 rwfunc 参数".to_string());
+        let is_kernel = leaf.starts_with('_');
+        if self.eat(Kind::GroupSuffix) || self.eat(Kind::PathSeparator) {
+            if is_kernel {
+                self.error_at(position, format!("def {name}/ 同时使用 _ 前缀和 / 后缀，结构体名称末段不能以 _ 开头"));
             }
+            self.skip_newlines_and_comments();
+            let fields = self.parse_struct_fields(&name);
+            file.structs.push(StructDecl { comments, name: format!("{name}/"), pkg, fields });
+            return;
+        }
+        if self.peek().kind == Kind::LBrace {
+            self.error_at(position, format!("结构体定义必须以 / 结尾，请写 def {name}/"));
+            self.parse_struct_fields(&name);
+            return;
+        }
+        let mut names = std::collections::HashMap::new();
+        let params = self.parse_parameters(&name, true, &mut names);
+        let arrow = self.expect(Kind::Arrow);
+        if arrow.value != "->" {
+            self.error_at(arrow.pos, "定义的读写形参之间必须写 ->".into());
+        }
+        self.skip_newlines();
+        let returns = self.parse_parameters(&name, false, &mut names);
+        let sig = FuncSig { name, params, returns };
+        if is_kernel {
             let implementation = if self.next_statement_token(0).kind == Kind::LBrace {
                 self.skip_newlines_and_comments();
                 self.advance();
                 self.skip_newlines_and_comments();
                 let language = self.peek();
-                if language.value != "c" || self.peek_at(1).value != "=" {
+                if language.kind != Kind::Ident || language.value != "c" || self.peek_at(1).kind != Kind::Arrow || self.peek_at(1).value != "=" {
                     self.error_at(language.pos, format!("{}: 读写码只允许登记实现，期待 c = 原始字符串", sig.name));
                     while !matches!(self.peek().kind, Kind::EOF | Kind::RBrace) { self.advance(); }
                     self.expect(Kind::RBrace);
@@ -510,11 +503,42 @@ impl Parser {
         file.funcs.push(Func { declaration: Some((start, end)), comments, sig, body, pkg });
     }
 
-    fn parse_struct_decl(&mut self) -> StructDecl {
-        self.advance();
-        let name = self.advance().value;
+    fn declaration_type(&mut self, pos: Pos, name: &str) -> String {
+        if !self.eat(Kind::Colon) {
+            return String::new();
+        }
+        let ty = self.parse_type();
+        if ty.is_empty() {
+            self.error_at(pos, format!("{name} 的声明缺少有效类型"));
+        } else if !super::langtype::valid_langtype(&ty) {
+            self.error_at(pos, format!("{name} 的类型 {ty} 无效"));
+        } else if ty.split('|').any(|part| super::langtype::is_xvaluegroup(part) != super::langtype::is_xvaluegroup(&ty)) {
+            self.error_at(pos, format!("{name} 的声明不能混用普通值和 xvaluegroup"));
+        } else {
+            match (super::langtype::is_xvaluegroup(&ty), name.ends_with('/')) {
+                (true, false) => self.error_at(pos, format!("xvaluegroup 定义或声明的名称必须以 / 结尾，请写 {name}/")),
+                (false, true) => self.error_at(pos, format!("{name} 的类型 {ty} 不是 xvaluegroup，名称不能以 / 结尾")),
+                _ => {}
+            }
+        }
+        ty
+    }
+
+    fn field_name(&mut self) -> Token {
+        let mut field = self.expect(Kind::Ident);
+        if !valid_segment(&field) {
+            self.error_at(field.pos, format!("字段名 {:?} 无效", field.value));
+        }
+        if self.eat(Kind::GroupSuffix) {
+            field.value.push('/');
+        }
+        field
+    }
+
+    fn parse_struct_fields(&mut self, name: &str) -> Vec<Field> {
         self.expect(Kind::LBrace);
         let mut fields = Vec::new();
+        let mut names = std::collections::HashSet::new();
         loop {
             while matches!(
                 self.peek().kind,
@@ -525,44 +549,21 @@ impl Parser {
             if self.peek().kind == Kind::RBrace || self.peek().kind == Kind::EOF {
                 break;
             }
-            if self.peek().kind != Kind::Ident {
-                let t = self.peek();
-                self.errors.push(Diagnostic {
-                    pos: t.pos,
-                    message: format!("struct {name:?}: expected field name, got {:?}", t.value),
-                    warn: false,
-                    info: false,
-                    source: String::new(),
-                    src_file: String::new(),
-                    src_name: String::new(),
-                });
-                break;
+            let field = self.field_name();
+            let position = field.pos;
+            let fname = field.value;
+            if !names.insert(fname.clone()) {
+                self.error_at(position, format!("def {name}/ 重复定义字段 {fname}"));
             }
-            let position = self.peek().pos;
-            let fname = self.advance().value;
-            let mut ty = String::new();
-            if self.peek().kind == Kind::Colon {
-                self.advance();
-                ty = self.parse_type();
-                if ty.is_empty() {
-                    self.errors.push(Diagnostic {
-                        pos: Pos { line: 0, col: 0 },
-                        message: format!(
-                            "struct field {fname:?}: empty kindexp is only allowed in                              signature slots (`name:`)"
-                        ),
-                        warn: false,
-                        info: false,
-                        source: String::new(),
-                        src_file: String::new(),
-                        src_name: String::new(),
-                    });
-                }
-            }
+            let ty = self.declaration_type(position, &fname);
             let mut default = None;
             if self.peek().kind == Kind::Arrow && self.peek().value == "=" {
                 self.advance();
                 let pos = self.peek().pos;
                 default = self.parse_pratt(0);
+                if default.is_none() {
+                    self.error_at(pos, format!("字段 {fname} 缺少默认值"));
+                }
                 if default.as_ref().is_some_and(expr_is_scalar_lit)
                     && !super::langtype::is_plain_kind(&ty)
                 {
@@ -584,27 +585,14 @@ impl Parser {
             });
         }
         self.expect(Kind::RBrace);
-        StructDecl {
-            comments: Vec::new(),
-            name,
-            pkg: String::new(),
-            fields,
-        }
+        fields
     }
 
     fn parse_type(&mut self) -> String {
+        let position = self.peek().pos;
         let raw = self.parse_type_raw();
         if type_has_any(&raw) {
-            self.errors.push(Diagnostic {
-                pos: Pos { line: 0, col: 0 },
-                message: "unknown type \"any\" — `any` 不再是类型名；不约束请写空 kindexp：                          签名槽 `name:`、Ptr 目标 `*`、mapexpr value `[k]/`"
-                    .to_string(),
-                warn: false,
-                info: false,
-                source: String::new(),
-                src_file: String::new(),
-                src_name: String::new(),
-            });
+            self.error_at(position, "unknown type \"any\"，请声明具体类型".into());
             return String::new();
         }
         super::langtype::expand_struct_refs(&raw)
@@ -673,7 +661,7 @@ impl Parser {
                         return sb;
                     }
                 }
-                Kind::PathSeparator => {
+                Kind::PathSeparator | Kind::GroupSuffix => {
                     sb.push('/');
                     self.advance();
                 }
@@ -682,16 +670,22 @@ impl Parser {
         }
     }
 
-    fn parse_param_list_side(&mut self, stop: Kind, is_read_side: bool) -> Vec<Param> {
-        let mut params = Vec::new();
-        while self.peek().kind != stop && self.peek().kind != Kind::EOF {
+    fn parse_parameters(
+        &mut self,
+        function: &str,
+        reading: bool,
+        names: &mut std::collections::HashMap<String, &'static str>,
+    ) -> Vec<Param> {
+        let kernel = symbol::rwkernel_instruction_has_prefix(function);
+        let side = if reading { "read-params" } else { "write-params" };
+        let mut parameters = Vec::new();
+        self.expect(Kind::LParen);
+        self.skip_newlines();
+        if self.eat(Kind::RParen) {
+            return parameters;
+        }
+        loop {
             self.skip_newlines();
-            if self.peek().kind == stop {
-                break;
-            }
-            if self.eat(Kind::Comma) {
-                continue;
-            }
             let mut inplace = false;
             let mut optional = false;
             while self.peek().kind == Kind::Ident {
@@ -706,368 +700,89 @@ impl Parser {
                     self.error_at(modifier.pos, format!("重复的参数修饰符 {}", modifier.value));
                 }
                 *flag = true;
-                if is_read_side && modifier.value == "inplace" {
+                if reading && modifier.value == "inplace" {
                     self.error_at(modifier.pos, "`inplace` 只能修饰 rwfunc 或 rwkernel 的写参；读参不得标记".to_string());
                 }
             }
-            if self.peek().kind == Kind::Comment {
-                let t = self.peek().clone();
-                let name = self.take_param_name(&t).unwrap_or_default();
-                self.errors.push(Diagnostic {
-                    pos: t.pos,
-                    warn: false,
-                    info: false,
-                    message: format!(
-                        "参数必须声明类型：`{name}` 的类型为空 —— 注释名 `#name` 只是名字，类型要写在前面的类型位置（`*int64 #{name}`）"
-                    ),
-                    source: String::new(),
-                    src_file: String::new(),
-                    src_name: String::new(),
-                });
-                params.push(Param {
-                    scope: ast::PathScope::Value,
-                    name,
-                    ty: String::new(),
-                    by_ref: String::new(),
-                    has_ty: false,
-                    inplace,
-                    optional,
-                });
-                continue;
-            }
             let start = self.peek();
             if !matches!(start.kind, Kind::Ident | Kind::Literal | Kind::LBrack) {
+                self.error_at(start.pos, "参数必须声明类型".into());
                 break;
             }
             if self.peek_at(1).kind == Kind::Colon {
-                self.advance();
-                self.advance();
-                let ty = self.parse_type();
-                self.errors.push(Diagnostic {
-                    pos: start.pos,
-                    warn: false,
-                    info: false,
-                    message: format!(
-                        "参数声明必须是 `*T #name` 或 `T #name`；旧写法 `{}:{}` 不再接受",
-                        start.value, ty
-                    ),
-                    source: String::new(),
-                    src_file: String::new(),
-                    src_name: String::new(),
-                });
-                params.push(Param {
-                    scope: ast::PathScope::Value,
-                    name: start.value,
-                    ty,
-                    by_ref: String::new(),
-                    has_ty: true,
-                    inplace: false,
-                    optional,
-                });
-                continue;
+                self.error_at(start.pos, "参数声明必须是 `*T #name` 或 `T #name`".into());
+                break;
             }
-            let ty = self.parse_type();
-            let t = self.peek().clone();
-            let name = match self.take_param_name(&t) {
-                Some(n) => n,
-                None => self.reject_param_name_junk(&t, &ty),
+            let declared = self.parse_type();
+            let target = declared.trim_start_matches(['*', '@']);
+            let by_ref = &declared[..declared.len() - target.len()];
+            let token = self.peek();
+            let nickname = match token.value.strip_prefix('#') {
+                Some(name) if token.kind == Kind::Comment && !name.is_empty() => {
+                    self.advance();
+                    name
+                }
+                _ => "",
             };
-            let by_ref = ty
-                .chars()
-                .take_while(|c| *c == '*' || *c == '@')
-                .collect::<String>();
-            let ty_value = ty.trim_start_matches(['*', '@']).to_string();
-            if ty_value.is_empty() {
-                self.errors.push(Diagnostic {
-                    pos: t.pos,
-                    warn: false,
-                    info: false,
-                    message: format!("参数必须声明类型：`{name}` 的类型为空"),
-                    source: String::new(),
-                    src_file: String::new(),
-                    src_name: String::new(),
-                });
-            }
+            let (name, scope) = match nickname.split_once('/') {
+                Some((base, "*")) if !base.is_empty() => (base, ast::PathScope::Children),
+                Some((base, "**")) if !base.is_empty() => (base, ast::PathScope::Tree),
+                Some(_) => {
+                    self.error_at(token.pos, format!("参数名 {nickname} 只能以 /* 或 /** 声明子路径"));
+                    break;
+                }
+                None => (nickname, ast::PathScope::Value),
+            };
             let after = self.peek();
             if after.kind == Kind::Ident && matches!(after.value.as_str(), "inplace" | "optional") {
                 self.advance();
-                self.errors.push(Diagnostic {
-                    pos: after.pos,
-                    warn: false,
-                    info: false,
-                    message: format!(
-                        "`{0}` 写在参数类型之前：`{0} {1}`；写在名字之后不再接受",
-                        after.value, ty.trim()
-                    ),
-                    source: String::new(),
-                    src_file: String::new(),
-                    src_name: String::new(),
-                });
+                self.error_at(after.pos, format!("`{}` 写在参数类型之前", after.value));
             }
-            let (name, scope) = match name.split_once('/') {
-                Some((base, "*")) if !base.is_empty() => (base.to_owned(), ast::PathScope::Children),
-                Some((base, "**")) if !base.is_empty() => (base.to_owned(), ast::PathScope::Tree),
-                Some(_) => {
-                    self.error_at(t.pos, format!("参数名 {name} 只能以 /* 或 /** 声明子路径"));
-                    (name, ast::PathScope::Value)
-                }
-                None => (name, ast::PathScope::Value),
-            };
-            if scope != ast::PathScope::Value && !super::lower::base_is_path_string(&ty_value) {
-                self.error_at(t.pos, format!("子路径参数 {name} 需要字符路径类型"));
-            }
-            params.push(Param { scope, name, ty: ty_value, by_ref, has_ty: true, inplace, optional });
-        }
-        params
-    }
-
-    fn take_param_name(&mut self, t: &Token) -> Option<String> {
-        if t.kind != Kind::Comment {
-            return None;
-        }
-        let name = t.value.strip_prefix('#')?;
-        if name.is_empty() {
-            return None;
-        }
-        self.advance();
-        Some(name.to_string())
-    }
-
-    fn reject_param_name_junk(&mut self, t: &Token, ty: &str) -> String {
-        let boundary = matches!(
-            t.kind,
-            Kind::Comma
-                | Kind::RParen
-                | Kind::Newline
-                | Kind::EOF
-                | Kind::LBrace
-                | Kind::RBrace
-                | Kind::Arrow
-        );
-        if boundary {
-            return String::new();
-        }
-        while !matches!(
-            self.peek().kind,
-            Kind::Comma | Kind::RParen | Kind::Newline | Kind::EOF
-        ) {
-            self.advance();
-        }
-        self.errors.push(Diagnostic {
-            pos: t.pos,
-            warn: false,
-            info: false,
-            message: format!(
-                "参数声明必须是 `{} #name`{}；类型之后多出的 `{}` 不是注释名",
-                ty.trim(),
-                if t.value == "inplace" {
-                    "，且 `inplace` 写在类型之前：`inplace <类型> #name`"
+            self.skip_newlines();
+            let value_type = target.strip_suffix("...").unwrap_or(target);
+            let message = match (kernel, reading) {
+                _ if value_type.is_empty() => Some("参数必须声明类型"),
+                _ if target.split('|').skip(1).any(|member| member.starts_with('*')) =>
+                    Some("`*` 作用于整个类型表达式，不能逐成员写"),
+                (true, _) if !by_ref.is_empty() => Some("读写码参数直接声明目标值类型 T，不使用指针修饰"),
+                (false, _) if !by_ref.starts_with('*') || name.is_empty() => Some("普通函数参数必须写成 *T #nickname"),
+                _ if !crate::langtype::valid_parameter_target(value_type) => Some("unknown type"),
+                (false, _) if crate::langtype::has_union(value_type) => Some(if reading {
+                    "rwfunc parameter must be a single type"
                 } else {
-                    ""
-                },
-                t.value
-            ),
-            source: String::new(),
-            src_file: String::new(),
-            src_name: String::new(),
-        });
-        String::new()
-    }
-
-    fn check_param_types(&mut self, sig: &FuncSig, site: SignatureSite) {
-        for param in sig.params.iter().chain(sig.returns.iter()) {
-            let members: Vec<&str> = param.ty.split('|').collect();
-            if members.len() > 1 && members.iter().skip(1).any(|m| m.trim().starts_with('*')) {
-                self.errors.push(Diagnostic {
-                    pos: Pos { line: 0, col: 0 },
-                    warn: false,
-                    info: false,
-                    message: format!(
-                        "参数 {:?}: `*` 作用于整个类型表达式，不能逐成员写 —— 写 `{}`",
-                        param.name,
-                        {
-                            let stripped: Vec<&str> = members
-                                .iter()
-                                .map(|m| m.trim().trim_start_matches('*'))
-                                .collect();
-                            format!("*{} #{}", stripped.join("|"), param.name)
-                        }
-                    ),
-                    source: String::new(),
-                    src_file: String::new(),
-                    src_name: String::new(),
-                });
-            }
-        }
-        for param in sig.params.iter().chain(&sig.returns) {
-            let message = match site {
-                SignatureSite::Rwfunc if !param.by_ref.starts_with('*') || param.name.is_empty() =>
-                    "普通函数参数必须写成 *T #nickname",
-                SignatureSite::RwDeclaration if !param.by_ref.is_empty() =>
-                    "读写码参数直接声明目标值类型 T，不使用指针修饰",
-                _ => continue,
+                    "rwfunc return type must be a single type"
+                }),
+                (true, _) if scope != ast::PathScope::Value => Some("子路径范围只用于 rwfunc 参数"),
+                _ if scope != ast::PathScope::Value && !super::lower::base_is_path_string(target) =>
+                    Some("子路径参数需要字符路径类型"),
+                (_, false) if target.ends_with("...") => Some("write-param cannot be variadic"),
+                (_, true) if target.ends_with("...") && self.peek().kind != Kind::RParen =>
+                    Some("variadic param must be the last read-param"),
+                _ => None,
             };
-            self.error_at(self.peek().pos, format!("{}: {message}", sig.name));
-        }
-        for param in &sig.params {
-            let ty = param.ty.strip_suffix("...").unwrap_or(&param.ty);
-            if !crate::langtype::valid_langtype(ty) {
-                self.errors.push(Diagnostic {
-                    pos: Pos { line: 0, col: 0 },
-                    message: format!(
-                        "func {}: param {:?}: {} (got {:?})",
-                        sig.name,
-                        param.name,
-                        type_error(&param.ty),
-                        param.ty
-                    ),
-                    warn: false,
-                    info: false,
-                    source: String::new(),
-                    src_file: String::new(),
-                    src_name: String::new(),
-                });
-            } else if site == SignatureSite::Rwfunc && crate::langtype::has_union(ty) {
-                self.errors.push(Diagnostic {
-                    pos: Pos { line: 0, col: 0 },
-                    message: format!(
-                        "func {}: param {:?}: rwfunc parameter must be a single type, \
-                         a union is not allowed (got {:?})",
-                        sig.name, param.name, param.ty
-                    ),
-                    warn: false,
-                    info: false,
-                    source: String::new(),
-                    src_file: String::new(),
-                    src_name: String::new(),
+            if let Some(message) = message {
+                self.error_at(start.pos, format!("{function}: {declared} #{name}: {message}"));
+            } else if let Some(previous) = names.get(name) {
+                let error = if *previous == side {
+                    format!("duplicate param {name:?} in {side}")
+                } else {
+                    format!("param {name:?} appears in both read-params and write-params")
+                };
+                self.error_at(token.pos, format!("{function}: {error}"));
+            } else {
+                if !name.is_empty() {
+                    names.insert(name.to_owned(), side);
+                }
+                parameters.push(Param {
+                    scope, name: name.to_owned(), ty: target.to_owned(), by_ref: by_ref.to_owned(), inplace, optional,
                 });
             }
-        }
-        for ret in &sig.returns {
-            let ty = ret.ty.strip_suffix("...").unwrap_or(&ret.ty);
-            if !crate::langtype::valid_langtype(ty) {
-                self.errors.push(Diagnostic {
-                    pos: Pos { line: 0, col: 0 },
-                    message: format!(
-                        "func {}: return value {:?}: {} (got {:?})",
-                        sig.name,
-                        ret.name,
-                        type_error(&ret.ty),
-                        ret.ty
-                    ),
-                    warn: false,
-                    info: false,
-                    source: String::new(),
-                    src_file: String::new(),
-                    src_name: String::new(),
-                });
-            } else if site == SignatureSite::Rwfunc && crate::langtype::has_union(ty) {
-                self.errors.push(Diagnostic {
-                    pos: Pos { line: 0, col: 0 },
-                    message: format!(
-                        "func {}: return value {:?}: rwfunc return type must be a single type, \
-                         a union is not allowed (got {:?})",
-                        sig.name, ret.name, ret.ty
-                    ),
-                    warn: false,
-                    info: false,
-                    source: String::new(),
-                    src_file: String::new(),
-                    src_name: String::new(),
-                });
+            if !self.eat(Kind::Comma) {
+                break;
             }
         }
-        for param in &sig.params {
-            if !param.has_ty {
-                self.errors.push(Diagnostic {
-                    pos: Pos { line: 0, col: 0 },
-                    message: format!("func {}: param {:?} has no type annotation — every parameter must declare its type (e.g. {}:int64) or explicitly write {}: for unconstrained (empty kindexp)", sig.name, param.name, param.name, param.name),
-                    warn: false,
-                    info: false,
-                    source: String::new(),
-                    src_file: String::new(),
-                    src_name: String::new(),
-                });
-            }
-        }
-        for ret in &sig.returns {
-            if !ret.has_ty {
-                self.errors.push(Diagnostic {
-                    pos: Pos { line: 0, col: 0 },
-                    message: format!("func {}: return value {:?} has no type annotation — every return value must declare its type (e.g. {}:int64) or explicitly write {}: for unconstrained (empty kindexp)", sig.name, ret.name, ret.name, ret.name),
-                    warn: false,
-                    info: false,
-                    source: String::new(),
-                    src_file: String::new(),
-                    src_name: String::new(),
-                });
-            }
-        }
-    }
-
-    fn check_variadic(&mut self, sig: &FuncSig) {
-        let last = sig.params.len().saturating_sub(1);
-        for (i, p) in sig.params.iter().enumerate() {
-            if p.ty.ends_with("...") && i != last {
-                self.errors.push(Diagnostic {
-                    pos: Pos { line: 0, col: 0 },
-                    message: format!(
-                        "func {}: variadic param {:?} must be the last read-param",
-                        sig.name, p.name
-                    ),
-                    warn: false,
-                    info: false,
-                    source: String::new(),
-                    src_file: String::new(),
-                    src_name: String::new(),
-                });
-            }
-        }
-        for r in &sig.returns {
-            if r.ty.ends_with("...") {
-                self.errors.push(Diagnostic {
-                    pos: Pos { line: 0, col: 0 },
-                    message: format!(
-                        "func {}: write-param {:?} cannot be variadic",
-                        sig.name, r.name
-                    ),
-                    warn: false,
-                    info: false,
-                    source: String::new(),
-                    src_file: String::new(),
-                    src_name: String::new(),
-                });
-            }
-        }
-    }
-
-    fn check_param_dup(&mut self, sig: &FuncSig) {
-        let mut reads = std::collections::HashSet::new();
-        let mut writes = std::collections::HashSet::new();
-        let err = |p: &mut Self, msg: String| {
-            p.errors.push(Diagnostic {
-                pos: Pos { line: 0, col: 0 },
-                message: msg,
-                warn: false,
-                info: false,
-                source: String::new(),
-                src_file: String::new(),
-                src_name: String::new(),
-            });
-        };
-        let named = |p: &Param| !p.name.is_empty();
-        for p in sig.params.iter().filter(|p| named(p)) {
-            if !reads.insert(p.name.as_str()) {
-                err(self, format!("func {}: duplicate param {:?} in read-params — read-params, write-params and their union must all be name-unique (a name is an address)", sig.name, p.name));
-            }
-        }
-        for r in sig.returns.iter().filter(|r| named(r)) {
-            if reads.contains(r.name.as_str()) {
-                err(self, format!("func {}: param {:?} appears in both read-params and write-params — a param is either read-only or write-only, pick one", sig.name, r.name));
-            } else if !writes.insert(r.name.as_str()) {
-                err(self, format!("func {}: duplicate param {:?} in write-params — read-params, write-params and their union must all be name-unique (a name is an address)", sig.name, r.name));
-            }
-        }
+        self.expect(Kind::RParen);
+        parameters
     }
 
     fn parse_body(&mut self) -> Vec<Stmt> {
@@ -1100,27 +815,8 @@ impl Parser {
     }
 
     fn parse_stmt(&mut self) -> Vec<Stmt> {
-        if self.peek_at(1).kind == Kind::Colon {
-            if self.next_statement_token(2).kind == Kind::LBrace {
-                return vec![self.parse_block_label()];
-            }
-            if self.peek_at(2).kind == Kind::Arrow && self.peek_at(2).value == "=" {
-                self.errors.push(Diagnostic {
-                    pos: self.peek().pos,
-                    message: "empty kindexp is only allowed in signature slots (`name:`); \
-                              变量标注必须写具体类型"
-                        .to_string(),
-                    warn: false,
-                    info: false,
-                    source: String::new(),
-                    src_file: String::new(),
-                    src_name: String::new(),
-                });
-                while self.peek().kind != Kind::Newline && self.peek().kind != Kind::EOF {
-                    self.advance();
-                }
-                return Vec::new();
-            }
+        if self.peek_at(1).kind == Kind::Colon && self.next_statement_token(2).kind == Kind::LBrace {
+            return vec![self.parse_block_label()];
         }
         match self.peek().kind {
             Kind::If => vec![self.parse_if()],
@@ -1240,19 +936,10 @@ impl Parser {
     fn parse_for(&mut self) -> Stmt {
         let pos = self.advance().pos;
         self.expect(Kind::LParen);
-        let mut var = String::new();
-        let t = self.peek();
-        if t.kind == Kind::Ident || t.kind == Kind::Literal {
-            var = self.advance().value;
-            if self.peek().kind == Kind::Colon {
-                self.advance();
-                if self.peek().kind == Kind::Ident {
-                    self.advance();
-                }
-            }
-        }
-        if self.peek().kind == Kind::Ident && self.peek().value == "in" {
-            self.advance();
+        let var = self.expect(Kind::Ident).value;
+        let separator = self.expect(Kind::Ident);
+        if separator.value != "in" {
+            self.error_at(separator.pos, "for 变量后必须是 in".into());
         }
         let mut iter = ast::leaf("");
         if self.peek().kind != Kind::RParen && self.peek().kind != Kind::EOF {
@@ -1275,39 +962,8 @@ impl Parser {
         })
     }
 
-    fn dispatch_struct_literal(&mut self, inst: &mut Instruction) {
-        let is_named_map = inst
-            .expr
-            .as_ref()
-            .is_some_and(|e| e.op == "map/new" && e.named_members);
-        let is_empty_map = inst
-            .expr
-            .as_ref()
-            .is_some_and(|e| e.op == "map/new" && e.args.is_empty());
-        if !is_named_map && !is_empty_map {
-            return;
-        }
-        let ty = inst.write_types.first().map(String::as_str).unwrap_or("");
-        if !ty.starts_with('/') {
-            return;
-        }
-        let e = inst.expr.take().unwrap();
-        let mut args = vec![ast::str_lit(ty)];
-        args.extend(e.args);
-        inst.expr = Some(ast::call(
-            "struct/new",
-            args,
-        ));
-    }
-
     fn check_sparse_usage(&mut self, e: &Expr, top_legal: bool) {
-        let top_is_sparse = e.op == "map/new";
-        let bad = if top_is_sparse && top_legal {
-            e.args.iter().any(expr_contains_sparse)
-        } else {
-            expr_contains_sparse(e)
-        };
-        if bad {
+        if misplaced_group_literal(e, top_legal) {
             let t = self.peek();
             self.errors.push(Diagnostic {
                 pos: t.pos,
@@ -1364,171 +1020,103 @@ impl Parser {
 
 
     fn parse_inst(&mut self) -> Vec<Instruction> {
-        let start_pos = self.peek().pos;
-        let mut inst = Instruction::default();
-        let mut multi: Vec<Instruction> = Vec::new();
-
-        match self.find_top_level_arrow() {
-            Some(v) if v == "=" => {
-                inst.arrow_left = true;
-                let (writes, wtypes) = self.collect_write_list();
-                self.expect(Kind::Arrow);
-                let reads = self.parse_read_list();
-                if reads.len() > 1 {
-                    multi = self.expand_multi(reads, &writes, &wtypes, true);
+        let pos = self.peek().pos;
+        let mut instructions = match self.instruction_form() {
+            Some(":") => {
+                let (name, ty) = self.parse_write_slot();
+                let operation = if super::langtype::is_xvaluegroup(&ty) { "map/new" } else { "[]" };
+                vec![Instruction {
+                    writes: vec![name],
+                    write_types: vec![ty],
+                    expr: Some(ast::call(operation, Vec::new())),
+                    ..Instruction::default()
+                }]
+            }
+            Some(arrow) => {
+                let arrow_left = arrow == "=";
+                let ((writes, write_types), mut reads) = if arrow_left {
+                    let slots = self.collect_write_list();
+                    self.expect(Kind::Arrow);
+                    (slots, self.parse_read_list())
                 } else {
-                    inst.writes = writes;
-                    inst.write_types = wtypes;
-                    inst.expr = reads.into_iter().next().flatten();
-                    self.dispatch_struct_literal(&mut inst);
-                    self.lower_array_fill(&mut inst);
-                    self.desugar_subscript_write(&mut inst);
-                    self.desugar_member_write(&mut inst);
+                    let reads = self.parse_read_list();
+                    self.expect(Kind::Arrow);
+                    (self.collect_write_list(), reads)
+                };
+                if reads.len() == 1 {
+                    vec![Instruction {
+                        expr: reads.pop(),
+                        writes,
+                        write_types,
+                        arrow_left,
+                        ..Instruction::default()
+                    }]
+                } else {
+                    if reads.len() != writes.len() {
+                        self.error_at(pos, format!("multi-assignment arity mismatch: {} reads vs {} writes", reads.len(), writes.len()));
+                    }
+                    reads.into_iter().zip(writes.into_iter().zip(write_types))
+                        .map(|(value, (name, ty))| Instruction {
+                            expr: Some(value),
+                            writes: vec![name],
+                            write_types: vec![ty],
+                            arrow_left,
+                            ..Instruction::default()
+                        }).collect()
                 }
             }
-            Some(_) => {
-                let reads = self.parse_read_list();
-                self.expect(Kind::Arrow);
-                let (writes, wtypes) = self.collect_write_list();
-                if reads.len() > 1 {
-                    multi = self.expand_multi(reads, &writes, &wtypes, false);
-                } else {
-                    inst.expr = reads.into_iter().next().flatten();
-                    inst.writes = writes;
-                    inst.write_types = wtypes;
-                    self.dispatch_struct_literal(&mut inst);
-                    self.desugar_subscript_write(&mut inst);
-                    self.desugar_member_write(&mut inst);
-                }
-            }
-            None => {
-                if self.peek().kind == Kind::Ident && self.peek_at(1).kind == Kind::Colon {
-                    let (name, typ) = self.parse_write_slot();
-                    inst.writes = vec![name];
-                    inst.write_types = vec![typ];
-                    inst.expr = Some(ast::call("compactarray/new", Vec::new()));
-                } else {
-                    inst.expr = self.parse_pratt(0);
-                }
-            }
-        }
-
-        if self.peek().kind == Kind::Comment {
-            self.advance();
-        }
+            None => self.parse_pratt(0).map(|value| Instruction {
+                expr: Some(value),
+                ..Instruction::default()
+            }).into_iter().collect(),
+        };
+        self.eat(Kind::Comment);
         if !matches!(self.peek().kind, Kind::RBrace | Kind::EOF) {
             self.expect(Kind::Newline);
         }
-
-        let mut out = if multi.is_empty() { vec![inst] } else { multi };
-        for k in 0..out.len() {
-            let i = std::mem::take(&mut out[k]);
-            self.check_write_type_match(&i);
-            let top_legal = i.writes.len() == 1;
-            if let Some(e) = &i.expr {
-                self.check_sparse_usage(e, top_legal);
-                if matches!(e.op.trim_start_matches("/lib/"), "_goto" | "_branch") {
-                    self.flow.jumps.push((e.clone(), start_pos));
-                }
-            }
-            out[k] = i;
-        }
-        for inst in &mut out {
-            if inst.pos.line == 0 {
-                inst.pos = start_pos;
+        for instruction in &mut instructions {
+            instruction.pos = pos;
+            self.desugar_subscript_write(instruction);
+            self.check_write_type_match(instruction);
+            let expression = instruction.expr.as_ref().unwrap();
+            self.check_sparse_usage(expression, instruction.writes.len() == 1);
+            if matches!(expression.op.trim_start_matches("/lib/"), "_goto" | "_branch") {
+                self.flow.jumps.push((expression.clone(), pos));
             }
         }
-        out.retain(|i| i.expr.is_some() || !i.writes.is_empty());
-        out
+        instructions
     }
 
-    fn parse_read_list(&mut self) -> Vec<Option<Expr>> {
+    fn parse_read_list(&mut self) -> Vec<Expr> {
         let mut reads = Vec::new();
         loop {
-            reads.push(self.parse_pratt(0));
-            if self.peek().kind == Kind::Comma {
-                self.advance();
-            } else {
+            let Some(value) = self.parse_pratt(0) else {
+                self.error_at(self.peek().pos, "缺少读表达式，未绑定的 optional 参数位须写 _".into());
+                break;
+            };
+            reads.push(value);
+            if !self.eat(Kind::Comma) {
                 break;
             }
         }
         reads
     }
 
-    fn expand_multi(
-        &mut self,
-        reads: Vec<Option<Expr>>,
-        writes: &[String],
-        wtypes: &[String],
-        arrow_left: bool,
-    ) -> Vec<Instruction> {
-        if reads.len() != writes.len() {
-            let pos = self.peek().pos;
-            self.errors.push(Diagnostic {
-                pos,
-                warn: false,
-                info: false,
-                message: format!(
-                    "multi-assignment arity mismatch: {} reads vs {} writes",
-                    reads.len(),
-                    writes.len()
-                ),
-                source: String::new(),
-                src_file: String::new(),
-                src_name: String::new(),
-            });
-            return Vec::new();
-        }
-        let mut out = Vec::with_capacity(reads.len());
-        for (r, (w, wt)) in reads
-            .into_iter()
-            .zip(writes.iter().cloned().zip(wtypes.iter().cloned()))
-        {
-            let mut i = Instruction {
-                comments: Vec::new(),
-                expr: r,
-                writes: vec![w],
-                write_types: vec![wt],
-                arrow_left,
-                operand_kind: String::new(),
-                pos: Pos::default(),
-            };
-            self.dispatch_struct_literal(&mut i);
-            self.lower_array_fill(&mut i);
-            self.desugar_subscript_write(&mut i);
-            self.desugar_member_write(&mut i);
-            out.push(i);
-        }
-        out
-    }
-
-    fn find_top_level_arrow(&self) -> Option<String> {
-        let mut depth = 0i32;
-        for tok in &self.tokens[self.pos..] {
-            match tok.kind {
-                Kind::LParen | Kind::LBrace => depth += 1,
-                Kind::RParen => depth -= 1,
-                Kind::RBrace => {
-                    if depth == 0 {
-                        return None;
-                    }
-                    depth -= 1;
-                }
-                Kind::Arrow => {
-                    if depth == 0 {
-                        return Some(tok.value.clone());
-                    }
-                }
-                Kind::Newline | Kind::Comment => {
-                    if depth == 0 {
-                        return None;
-                    }
-                }
-                Kind::EOF => return None,
+    fn instruction_form(&self) -> Option<&str> {
+        let mut depth = 0;
+        let mut declaration = None;
+        for token in &self.tokens[self.pos..] {
+            match token.kind {
+                Kind::LParen | Kind::LBrace | Kind::LBrack => depth += 1,
+                Kind::RBrace | Kind::Newline | Kind::Comment if depth == 0 => break,
+                Kind::RParen | Kind::RBrace | Kind::RBrack => depth -= 1,
+                Kind::Colon if depth == 0 => declaration = Some(":"),
+                Kind::Arrow if depth == 0 => return Some(&token.value),
+                Kind::EOF => break,
                 _ => {}
             }
         }
-        None
+        declaration
     }
 
     fn parse_pratt(&mut self, min_prec: i32) -> Option<Expr> {
@@ -1539,9 +1127,19 @@ impl Parser {
                     let part = if self.peek_at(1).kind == Kind::LBrack { "坐标" } else { "成员" };
                     self.error_at(self.peek().pos, format!("对指针类型的{part}访问必须显式解引用：写 (*{name})/…"));
                 }
+                if left.op == ast::DEREF_OP && left.args[0].val.ends_with('/') {
+                    self.error_at(self.peek().pos, "组成员通过 (*p)/name 访问".into());
+                }
+                if left.is_leaf() && left.quote == 0 && !left.val.ends_with('/') {
+                    left.val.push('/');
+                }
                 let mut args = vec![left];
                 while self.eat(Kind::PathSeparator) {
-                    args.push(self.member_segment()?);
+                    let mut segment = self.member_segment()?;
+                    if self.eat(Kind::GroupSuffix) {
+                        segment.val.push('/');
+                    }
+                    args.push(segment);
                 }
                 left = ast::call(MEMBER_READ_OP, args);
                 continue;
@@ -1615,6 +1213,52 @@ impl Parser {
             left = ast::call(&op, vec![left, right]);
         }
         Some(left)
+    }
+
+    fn named_initializer_at(&self, index: isize) -> bool {
+        let suffix = self.peek_at(index + 1).kind == Kind::GroupSuffix;
+        let assignment = self.peek_at(index + 1 + suffix as isize);
+        self.peek_at(index).kind == Kind::Ident && assignment.kind == Kind::Arrow && assignment.value == "="
+    }
+
+    fn parse_group_literal(&mut self, prototype: Option<String>) -> Expr {
+        self.expect(Kind::LBrace);
+        self.skip_newlines_and_comments();
+        let named = prototype.is_some() || self.named_initializer_at(0);
+        let mut values = Vec::new();
+        let mut names = std::collections::HashSet::new();
+        loop {
+            while matches!(self.peek().kind, Kind::Newline | Kind::Comma | Kind::Comment) {
+                self.advance();
+            }
+            if matches!(self.peek().kind, Kind::RBrace | Kind::EOF) {
+                break;
+            }
+            if named {
+                let field = self.field_name();
+                if !names.insert(field.value.clone()) {
+                    self.error_at(field.pos, format!("重复初始化字段 {}", field.value));
+                }
+                if self.peek().kind != Kind::Arrow || self.peek().value != "=" {
+                    self.error_at(self.peek().pos, format!("字段 {} 后必须写 =", field.value));
+                    break;
+                }
+                self.advance();
+                values.push(ast::str_lit(&field.value));
+            }
+            let Some(value) = self.parse_pratt(0) else {
+                self.error_at(self.peek().pos, "缺少成员值".into());
+                break;
+            };
+            values.push(value);
+        }
+        self.expect(Kind::RBrace);
+        if let Some(name) = prototype {
+            values.insert(0, ast::str_lit(&name));
+            ast::call("struct/new", values)
+        } else {
+            Expr { named_members: named, ..ast::call("map/new", values) }
+        }
     }
 
     fn parse_primary_expr(&mut self) -> Option<Expr> {
@@ -1695,7 +1339,7 @@ impl Parser {
                         src_name: String::new(),
                     });
                 }
-                return Some(ast::call("compactarray/fill", elems));
+                return Some(ast::call("[...]", elems));
             }
             if let Some(bad) = elems.iter().find(|e| e.is_leaf() && e.quote != 0) {
                 self.errors.push(Diagnostic {
@@ -1711,7 +1355,7 @@ impl Parser {
                     src_name: String::new(),
                 });
             }
-            return Some(ast::call("compactarray/new", elems));
+            return Some(ast::call("[]", elems));
         }
 
         let mut end = 1;
@@ -1719,98 +1363,22 @@ impl Parser {
             end += 2;
         }
         if t.kind == Kind::Ident && self.peek_at(end).kind == Kind::LBrace {
-            let path = keytree::lib_symbol(&self.qualified_name());
-            let mut args = vec![ast::str_lit(&path)];
-            self.advance();
-            loop {
-                while matches!(
-                    self.peek().kind,
-                    Kind::Newline | Kind::Comma | Kind::Comment
-                ) {
-                    self.advance();
-                }
-                if self.peek().kind == Kind::RBrace || self.peek().kind == Kind::EOF {
-                    break;
-                }
-                if self.peek().kind != Kind::Ident {
-                    let bt = self.peek();
-                    self.errors.push(Diagnostic {
-                        pos: bt.pos,
-                        warn: false,
-                        info: false,
-                        message: format!("struct literal: expected field name, got {:?}", bt.value),
-                        source: String::new(),
-                        src_file: String::new(),
-                        src_name: String::new(),
-                    });
-                    break;
-                }
-                let key = self.advance().value;
-                if !(self.peek().kind == Kind::Arrow && self.peek().value == "=") {
-                    let bt = self.peek();
-                    self.errors.push(Diagnostic {
-                        pos: bt.pos,
-                        warn: false,
-                        info: false,
-                        message: format!("struct literal: expected '=' after {key:?}"),
-                        source: String::new(),
-                        src_file: String::new(),
-                        src_name: String::new(),
-                    });
-                    break;
-                }
-                self.advance();
-                let val = match self.parse_pratt(0) {
-                    Some(v) => v,
-                    None => break,
-                };
-                args.push(ast::str_lit(&key));
-                args.push(val);
-            }
-            self.expect(Kind::RBrace);
-            return Some(ast::call(
-                "struct/new",
-                args,
-            ));
+            self.error_at(t.pos, "结构体原型名必须以 / 结尾".into());
         }
-
-        if t.kind == Kind::LBrace {
-            let mut j = 1isize;
-            while self.peek_at(j).kind == Kind::Newline || self.peek_at(j).kind == Kind::Comment {
-                j += 1;
-            }
-            let named = self.peek_at(j).kind == Kind::Ident
-                && self.peek_at(j + 1).kind == Kind::Arrow
-                && self.peek_at(j + 1).value == "=";
+        if t.kind == Kind::Ident && self.peek_at(end + 1).kind == Kind::LBrace
+            && (self.peek_at(end).kind == Kind::GroupSuffix
+                || (self.peek_at(end).kind == Kind::PathSeparator
+                    && (self.peek_at(end + 2).kind == Kind::RBrace || self.named_initializer_at(end + 2))))
+        {
+            let name = self.qualified_name();
             self.advance();
-            let mut elems = Vec::new();
-            loop {
-                while matches!(
-                    self.peek().kind,
-                    Kind::Newline | Kind::Comma | Kind::Comment
-                ) {
-                    self.advance();
-                }
-                if self.peek().kind == Kind::RBrace || self.peek().kind == Kind::EOF {
-                    break;
-                }
-                if named {
-                    let key = self.advance().value;
-                    self.advance();
-                    let Some(val) = self.parse_pratt(0) else {
-                        break;
-                    };
-                    elems.push(ast::str_lit(&key));
-                    elems.push(val);
-                } else {
-                    match self.parse_pratt(0) {
-                        Some(e) => elems.push(e),
-                        None => break,
-                    }
-                }
+            if symbol::rwkernel_instruction_has_prefix(&name) {
+                self.error_at(t.pos, format!("{name} 是读写码名称，不能作为结构体原型"));
             }
-            self.expect(Kind::RBrace);
-            return Some(Expr { named_members: named, ..ast::call("map/new", elems) });
+            return Some(self.parse_group_literal(Some(format!("{}/", keytree::lib_symbol(&name)))));
+        }
+        if t.kind == Kind::LBrace {
+            return Some(self.parse_group_literal(None));
         }
 
         if t.kind == Kind::LParen {
@@ -1840,14 +1408,13 @@ impl Parser {
                 });
             }
             self.advance();
-            let mut args = Vec::new();
-            while self.peek().kind != Kind::RParen && self.peek().kind != Kind::EOF {
-                if self.eat(Kind::Comma) {
-                    continue;
-                }
-                self.parse_list_item(&mut args, "argument list");
-            }
-            self.expect(Kind::RParen);
+            let args = if self.eat(Kind::RParen) {
+                Vec::new()
+            } else {
+                let args = self.parse_read_list();
+                self.expect(Kind::RParen);
+                args
+            };
             if symbol::rwkernel_instruction_basename(&name) == "_" {
                 self.error_at(self.peek().pos, "调用名末段不能是 _".into());
             }
@@ -1929,7 +1496,11 @@ impl Parser {
                 src_name: String::new(),
             });
         }
-        Some(ast::leaf(&t.value))
+        let mut name = t.value;
+        if self.eat(Kind::GroupSuffix) {
+            name.push('/');
+        }
+        Some(ast::leaf(&name))
     }
 
 
@@ -1946,23 +1517,31 @@ impl Parser {
         let mut writes = Vec::new();
         let mut types = Vec::new();
         loop {
+            if grouped {
+                self.skip_newlines_and_comments();
+            }
             let token = self.peek();
             match token.kind {
-                Kind::Comma => { self.advance(); continue; }
-                Kind::Comment | Kind::Newline if grouped => { self.advance(); continue; }
                 Kind::LParen if self.dereferenced_base() => {}
                 Kind::Ident if self.peek_at(1).kind == Kind::LParen => {
                     self.error_at(token.pos, "function call in write slot".to_string());
                     break;
                 }
                 Kind::Ident | Kind::Literal => {}
-                _ => break,
+                _ => {
+                    self.error_at(token.pos, "缺少写参，未绑定的 optional 参数位须写 _".into());
+                    break;
+                }
             }
             let (name, ty) = self.parse_write_slot();
             writes.push(name);
             types.push(ty);
+            if !self.eat(Kind::Comma) {
+                break;
+            }
         }
         if grouped {
+            self.skip_newlines_and_comments();
             self.expect(Kind::RParen);
         }
         (writes, types)
@@ -1978,8 +1557,22 @@ impl Parser {
     fn member_segment(&mut self) -> Option<Expr> {
         if self.eat(Kind::LBrack) {
             let mut coordinate = String::from("[");
-            while !matches!(self.peek().kind, Kind::RBrack | Kind::Newline | Kind::EOF) {
-                coordinate.push_str(&self.advance().value);
+            loop {
+                let negative = self.peek().value == "-";
+                if negative {
+                    self.advance();
+                    coordinate.push('-');
+                }
+                let item = self.advance();
+                let number = item.kind == Kind::Literal && item.quote == 0 && item.value.starts_with(|c: char| c.is_ascii_digit());
+                let boolean = !negative && item.kind == Kind::Ident && matches!(item.value.as_str(), "true" | "false");
+                if !number && !boolean {
+                    self.error_at(item.pos, "expected a number or boolean in an array key".to_string());
+                    return None;
+                }
+                coordinate.push_str(&item.value);
+                if !self.eat(Kind::Comma) { break; }
+                coordinate.push(',');
             }
             self.expect(Kind::RBrack);
             coordinate.push(']');
@@ -2005,11 +1598,7 @@ impl Parser {
         if dynamic {
             self.expect(Kind::RBrace);
         }
-        if !matches!(segment.kind, Kind::Ident | Kind::Literal)
-            || matches!(segment.value.as_str(), "" | "." | "..")
-            || segment.value.contains(['/', '{', '}'])
-            || (segment.kind == Kind::Ident && !symbol::lookup(&segment.value).word.is_empty())
-        {
+        if !valid_segment(&segment) {
             self.error_at(segment.pos, "expected a single path segment or {key}".to_string());
             return None;
         }
@@ -2079,37 +1668,10 @@ impl Parser {
                 name.push_str(&self.advance().value);
             }
         }
-        let mut typ = String::new();
-        if self.peek().kind == Kind::Colon {
-            self.advance();
-            typ = self.parse_type();
-            if typ.is_empty() {
-                self.errors.push(Diagnostic {
-                    pos: self.peek().pos,
-                    message: "empty kindexp is only allowed in signature slots (`name:`);                               变量/字面量标注必须写具体类型"
-                        .to_string(),
-                    warn: false,
-                    info: false,
-                    source: String::new(),
-                    src_file: String::new(),
-                    src_name: String::new(),
-                });
-            }
-            if typ == "int" || typ == "float" {
-                let pos = self.peek().pos;
-                self.errors.push(Diagnostic {
-                    pos,
-                    message: format!(
-                        "ambiguous type {typ:?} in write slot — use int64 or float64 instead"
-                    ),
-                    warn: false,
-                    info: false,
-                    source: String::new(),
-                    src_file: String::new(),
-                    src_name: String::new(),
-                });
-            }
+        if self.eat(Kind::GroupSuffix) {
+            name.push('/');
         }
+        let typ = self.declaration_type(token.pos, &name);
         (name, typ)
     }
 
@@ -2138,76 +1700,19 @@ impl Parser {
         inst.write_types = Vec::new();
     }
 
-    fn desugar_member_write(&mut self, inst: &mut Instruction) {
-        if inst.writes.len() != 1 || !inst.writes[0].contains('/') {
-            return;
-        }
-        let s = inst.writes[0].clone();
-        if s.starts_with('/') {
-            return;
-        }
-        let is_struct_new = inst
-            .expr
-            .as_ref()
-            .map(|e| e.op == "struct/new")
-            .unwrap_or(false);
-        if is_struct_new && !s.contains('*') && !s.contains("/{") {
-            let e = inst.expr.take().unwrap();
-            let prototype = e
-                .args
-                .first()
-                .filter(|a| a.quote != 0)
-                .map(|a| a.val.clone())
-                .unwrap_or_default();
-            inst.expr = Some(ast::call("kvspace/cplist", vec![e]));
-            inst.writes = vec![s.clone()];
-            inst.write_types = if prototype.is_empty() {
-                Vec::new()
-            } else {
-                vec![prototype]
-            };
-        }
-    }
-
-    fn lower_array_fill(&mut self, inst: &mut Instruction) {
-        if inst.writes.len() != 1 {
-            return;
-        }
-        let wt = inst.write_types.first().cloned().unwrap_or_default();
-        let fixed = is_fixed_dim_array(&wt);
-        let e = match &inst.expr {
-            Some(e) => e,
-            None => return,
-        };
-        if e.op == "compactarray/fill" {
-            if !fixed {
-                self.errors.push(Diagnostic {
-                    pos: Pos { line: 0, col: 0 },
-                    warn: false,
-                    info: false,
-                    message: format!(
-                        "fill array [v...] needs a fixed-length array type, got {wt:?}"
-                    ),
-                    source: String::new(),
-                    src_file: String::new(),
-                    src_name: String::new(),
-                });
-                return;
-            }
-            let mut args = vec![ast::str_lit(&wt)];
-            args.extend(e.args.iter().cloned());
-            inst.expr = Some(ast::call("compactarray/fill", args));
-        } else if e.op == "compactarray/new" && e.args.is_empty() && fixed {
-            inst.expr = Some(ast::call("compactarray/fill", vec![ast::str_lit(&wt)]));
-        }
-    }
-
     fn check_write_type_match(&mut self, inst: &Instruction) {
         let e = match &inst.expr {
             Some(e) => e,
             None => return,
         };
-        let expr_is_array = e.op == "compactarray/new";
+        let expr_is_array = e.is_array_literal();
+        if e.op == "[...]" {
+            let target = inst.write_types.first().map(String::as_str).unwrap_or_default();
+            if !is_fixed_dim_array(target) {
+                self.error_at(inst.pos, format!("fill array [v...] needs a fixed-length array type, got {target:?}"));
+                return;
+            }
+        }
         let scalar_lit = expr_is_scalar_lit(e);
 
         for (j, wt) in inst.write_types.iter().enumerate() {
@@ -2282,8 +1787,12 @@ fn is_float_literal(v: &str) -> bool {
     v.contains('.') || v.contains('e') || v.contains('E')
 }
 
-fn expr_contains_sparse(e: &Expr) -> bool {
-    e.op == "map/new" || e.args.iter().any(expr_contains_sparse)
+fn misplaced_group_literal(expression: &Expr, has_destination: bool) -> bool {
+    if expression.op == "map/new" && !has_destination {
+        return true;
+    }
+    let named_fields = expression.named_members || expression.is_struct_literal();
+    expression.args.iter().any(|value| misplaced_group_literal(value, named_fields))
 }
 
 fn attach_comments(st: Stmt, comments: Vec<String>) -> Stmt {
@@ -2340,10 +1849,6 @@ fn is_fixed_dim_array(t: &str) -> bool {
     }
     dims.split(',')
         .all(|d| !d.trim().is_empty() && d.trim().bytes().all(|c| c.is_ascii_digit()))
-}
-
-fn type_error(_kind: &str) -> String {
-    "unknown type — valid: int8/16/32/64, uint8/16/32/64, float32/64, bool, char/utf32, char, any, []T, [2,3]T, [?,N]T, A|B, 'key'value, /lib/Name".to_string()
 }
 
 fn type_has_any(raw: &str) -> bool {

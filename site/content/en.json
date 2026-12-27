@@ -165,9 +165,9 @@
         },
         {
           "title": "2 · Run",
-          "code": "store=\"shm://$(mktemp -d)/library\"\nbin/kvlanglayout rwkernel \"$store\" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c\nbin/kvlanglayout tutorial/runtimec/01-basics/hello.kv \"$store\"\nbin/kvlang run \"$store\" /lib/test",
+          "code": "store=\"shm://$(mktemp -d)/library\"\nbin/kvlanglayout rwkernel \"$store\" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c\nbin/kvlanglayout tutorial/01-basics/hello.kv \"$store\"\nbin/kvlang run \"$store\" /lib/test",
           "source": "README.md",
-          "codeHtml": "<pre class=\"code\"><code>store=\"shm://$(mktemp -d)/library\"\nbin/kvlanglayout rwkernel \"$store\" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c\nbin/kvlanglayout tutorial/runtimec/01-basics/hello.kv \"$store\"\nbin/kvlang run \"$store\" /lib/test</code></pre>",
+          "codeHtml": "<pre class=\"code\"><code>store=\"shm://$(mktemp -d)/library\"\nbin/kvlanglayout rwkernel \"$store\" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c\nbin/kvlanglayout tutorial/01-basics/hello.kv \"$store\"\nbin/kvlang run \"$store\" /lib/test</code></pre>",
           "bodyHtml": ""
         },
         {

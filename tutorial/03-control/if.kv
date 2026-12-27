@@ -1,0 +1,20 @@
+// 期望输出:
+//   abs(-5) = 5
+//   false
+lib my {
+    def abs(*int64 #x) -> (*int64 #r) {
+        if (*x < 0) {
+            _neg(*x) -> *r
+        } else {
+            *r = *x
+        }
+    }
+}
+
+def test() -> () {
+    my/abs(-5) -> result:int64
+    _println("abs(-5) =", result)
+    positive:int64 = my/abs(3)
+    magnitude:int64 = my/abs(-10)
+    _println(positive ≥ magnitude)
+}

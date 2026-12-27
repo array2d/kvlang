@@ -7,7 +7,7 @@
 **Interpreted in KVSpace and compiled for native execution**<br>
 `rwfunc` → `rwkernel` → instruction set architecture (ISA)
 
-[![CI](https://github.com/array2d/kvlang/actions/workflows/ci.yml/badge.svg)](https://github.com/array2d/kvlang/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Tutorial Examples](https://img.shields.io/badge/tutorials-236%20examples-4c1)](tutorial/) [![Spec](https://img.shields.io/badge/spec-84%20chapters-blueviolet)](stdlib/kvlang/spec/)
+[![CI](https://github.com/array2d/kvlang/actions/workflows/ci.yml/badge.svg)](https://github.com/array2d/kvlang/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Tutorial Examples](https://img.shields.io/badge/tutorials-296%20files-4c1)](tutorial/) [![Spec](https://img.shields.io/badge/spec-84%20chapters-blueviolet)](stdlib/kvlang/spec/)
 
 **English** · [简体中文](README_CN.md)
 
@@ -85,7 +85,6 @@ kvlang/
 ├── rwkernel/             C kernel sources and host entry point
 ├── stdlib/               standard library; stdlib/kvlang/spec/ is the specification
 ├── tutorial/             examples, which double as the conformance suite
-├── error_cases/          expected-diagnostic cases
 ├── benchmark/            cross-language, cross-backend benchmarks
 ├── extruntime_tutorial/  example extension runtimes: json (Go), numpy (Python)
 ├── extensions/kvlang/    VS Code language support for .kv files
@@ -125,7 +124,7 @@ Register the C kernels and function definitions in one KVSpace, then run the ent
 ```bash
 store="shm://$(mktemp -d)/library"
 bin/kvlanglayout rwkernel "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
-bin/kvlanglayout tutorial/runtimec/01-basics/hello.kv "$store"
+bin/kvlanglayout tutorial/01-basics/hello.kv "$store"
 bin/kvlang run "$store" /lib/test
 ```
 
@@ -177,19 +176,19 @@ The first call initializes the local slot `total:int64` to 10. The second update
 ### Ten Rules (read this first)
 
 1. Multiplication is `×`, division is `÷`. `*` is not multiply (it is the pointer / dereference operator). `/` is not divide (it is the path separator and comment marker).
-2. There is no `int` / `float` / `char` shorthand and no `object`. Numbers are exact-width (`int64`, `float64`, …); a string is `[]char/<encoding>`; heterogeneous records are `{k=v}` literals or `struct`.
+2. There is no `int` / `float` / `char` shorthand and no `object`. Numbers have explicit widths (`int64`, `float64`, …). Strings use `[]char/<encoding>`. Use `def Name/ { … }` to define a record and `r/:Name/ = {k=v}` to create one.
 3. Assignment goes both ways: `expr -> slot` (write slot on the right) and `slot = expr` (write slot on the left). `=` is not an expression — equality is `==`. There is no `<-`.
 4. One instruction per line, clearest; `;` is equivalent to a newline (`a = 1; b = 2` is legal).
 5. Use `//` for line comments and `/* */` for nested block comments. In signatures, `#name` labels a parameter after its type.
 6. Strings are only `"…"` (escaped) or `r"…"` / `r#"…"#` (raw). No `"""` triple quotes, no backticks.
 7. Read parameters are read-only. Ordinary write parameters are write-only. To update an existing value, initialize it at the call site and declare it once on the write side as `inplace *int64 #total`.
-8. Arrays carry a `[]` prefix: `a:[]int64 = [1, 2, 3]`. Empty containers must be typed: `d:'[]char/utf32'int64 = {}`.
+8. Array types carry a `[]` prefix, as in `a:[]int64 = [1, 2, 3]`. Every group name ends in `/`, including type references and arguments. Give an empty map an explicit type, as in `d/:'[]char/utf32'int64 = {}`.
 9. `+` only joins like with like: char+char concatenates, number+number adds; `"label" + n` is a TypeError. For labeled output use multiple arguments: `println("answer =", n)` (space-separated).
 10. Functions pass results through write parameters. For `rwfunc f(int64 #x) -> (*int64 #result) { x + 1 -> *result }`, the call `f(3) -> y:int64` writes 4 into `y`.
 
 ### Program Structure
 
-A file is a sequence of `lib` blocks, `rwfunc` declarations, and instructions. There is **no `import`** — the `/lib` tree itself is the global namespace, and a cross-lib call is written with the full path or the qualified name `pkg/func`. Every parameter must carry a type annotation.
+A file can contain `lib` blocks, function definitions, record definitions such as `def Name/ { … }`, and instructions. There is **no `import`** — the `/lib` tree itself is the global namespace, and a cross-lib call is written with the full path or the qualified name `pkg/func`. Every parameter must carry a type annotation.
 
 ```kv
 rwfunc test() -> () {
@@ -237,7 +236,7 @@ The ten numeric operators are both constructors and converters. Arithmetic keeps
 
 ### langtype: two forms
 
-A **langtype** is a value's real type: one concrete kind plus determinate `[dims]`, with no unions and no axis quantifiers. A **def langtype** is the matching type at a definition site (a `def rwkernel` signature row, or an `rwfunc` param definition) and may contain unions `A|B`, the axis quantifiers `.` `?` `*` `+`, `any`, and mapexpr — one def langtype can match many langtypes. Both roles share one grammar (the appendix grammar is authoritative), and both are called a **kindexpr** when the emphasis is on "one concrete type-expression string".
+A value has one concrete **langtype**. Each parameter is described by a **def langtype** entry under `.param/`. A function declares one target type per parameter. A read-write kernel can list accepted types with `|` and must handle each of them.
 
 ### Arrays (compact `[…]`)
 
@@ -259,39 +258,40 @@ Traverse a compact array with `while` + `ndarray/numel` + `xv/at`. A string arra
 
 ### Maps, Member Access, and struct
 
-Container members are accessed with `/` (U+002F) — **never** `[]`, which indexes only compact arrays. The access key is, verbatim, the key formatter's output; kvspace and the runtime must not rewrite, normalize, or auto-wrap it. A bare-scalar key and a 1-tuple key are different formatters and never interconvert: `b:'int64'int64 = {}` is reached as `b/200`, not `b/[200]`. An array shape (`[N]T`) may not be a key at all.
+Maps and records are xvaluegroups. End a group definition or declaration with `/`. Access a member with one separator, as in `names/a`. Use `names/{key}` for a dynamic key.
 
 ```kv
-d:'[]char/utf32'int64 = {}     // empty map must be typed
-d/a = 10                      // static member write
-d/a -> x
-k = "a"
-d/{k} -> v                     // dynamic member read: k's value becomes the key
-k = "c"
-30 -> d/{k}                   // dynamic member write
-
-m = map()                     // map constructed empty
-
-r = {name="kv", ver=1}        // struct literal (heterogeneous record; there is no object)
-r/name -> n                   // member read
-5 -> r/ver                    // struct members are writable
-```
-
-A map's declaration form is `memheadname : memitemkey_formatter · memitemvalue = {}` — the key side is a **formatter** (a key lives only in the path system, never in an XValue body), choosing among a bare scalar, a string key `[]char/<encoding>`, or a scalar tuple `[scalar,…]`. The value side recurses, so maps nest.
-
-Named struct (for field defaults or a reusable type):
-
-```kv
-struct Point { x:int64=0 y:int64=0 }
-rwfunc test() -> () {
-    p:Point = {x=3 y=4}
-    println(p/x, p/y)         // 3 4
+def test() -> () {
+    names/:'[]char/utf32'int64 = {}
+    names/a = 10
+    key:[]char/utf32 = "a"
+    names/{key} -> value:int64
+    numbers/:'int64'int64 = {}
+    value -> numbers/200
+    _println(numbers/200)
 }
 ```
 
-`struct Name { field:type=default }` registers a prototype at `/lib/Name`; instantiating `Name{f=v}` clones the prototype, overrides the given fields, and type-checks them. A struct is not a parallel type registry — the prototype is itself KV data.
+This prints `10`. Each path segment has a type. The final segment of `numbers/200` is an integer. The final segment of `names/200` is a string. Tuples and complex objects cannot serve as keys.
 
-Data shared across functions lives at **absolute paths** (frame-locals die when the frame returns): `/n1/val = 1`.
+A record definition starts with `def Point/`. Its final name segment cannot start with `_`. Here a function initializes both fields.
+
+```kv
+def Point/ {
+    x:int64=0
+    y:int64=0
+}
+def set_point(*int64 #x, *int64 #y) -> (*Point/ #point) {
+    *x -> (*point)/x
+    *y -> (*point)/y
+}
+def test() -> () {
+    set_point(3, 4) -> p/:Point/
+    _println(p/x, p/y)
+}
+```
+
+This prints `3 4`. The prototype lives at `/lib/Point/`. Use the full group name `Point/` as the type and `p/` as an argument. The caller declares `p/:Point/`, and the function accesses its field through `(*point)/x`.
 
 ### Pointers
 
@@ -351,24 +351,24 @@ String↔bytes goes through `xv/reinterpret`. A small kvlang-level stdlib wraps 
 ### Worked Example
 
 ```kv
-rwfunc test() -> () {
-    s = "hello"
-    string/len(s) -> n
+def test() -> () {
+    s:[]char/utf32 = "hello"
+    string/len(s) -> n:int64
     println(n)                  // 5
 
     a:[]int64 = [1,2,3,4]
-    0 -> acc
-    0 -> i
+    0 -> acc:int64
+    0 -> i:int64
     while (i < ndarray/numel(a)) {
-        xv/at(a, i) -> e
+        xv/at(a, i) -> e:int64
         acc + e -> acc
         i + 1 -> i
     }
     println(acc)                // 10
 
-    d:'[]char/utf32'int64 = {}
+    d/:'[]char/utf32'int64 = {}
     d/a = 10
-    d/a -> x
+    d/a -> x:int64
     println(x)                  // 10
 }
 ```
@@ -377,33 +377,13 @@ For an LLM-oriented one-page summary of the language, see [`stdlib/kvlang/kvlang
 
 ## Tutorial
 
-236 self-contained examples (`// 期望输出` headers give expected output for 228 of them), organized by topic:
+The [tutorial guide](tutorial/README.md) groups 296 KVLang files by topic and lists their dependencies. Start with [a loop](tutorial/03-control/while.kv), [an in-place update](tutorial/12-struct/09-ptr-param-mutate.kv) or [LeetCode 202](tutorial/08-leetcode/202_happy_number.kv). The [LeetCode collection](tutorial/08-leetcode/) keeps all 88 files together.
 
-| Directory | Topics | Examples |
-|---|---|--:|
-| [`01-basics/`](tutorial/runtimec/01-basics/) | hello, arith, precision, numtypes, strings, … | 18 |
-| [`02-func/`](tutorial/runtimec/02-func/) | rwfunc, call, accumulator | 4 |
-| [`03-control/`](tutorial/runtimec/03-control/) | if, while, for, guess | 5 |
-| [`04-ndarray/`](tutorial/runtimec/04-ndarray/) | compact arrays, subscript, multi-dim | 12 |
-| [`05-dict/`](tutorial/runtimec/05-dict/) | maps, dynamic keys, missing-key → None | 3 |
-| [`06-algo/`](tutorial/runtimec/06-algo/) | gcd, collatz, power, factorial, … | 8 |
-| [`07-lib/`](tutorial/runtimec/07-lib/) | lib blocks, nested, cross-lib, anonymous | 13 |
-| [`08-leetcode/`](tutorial/runtimec/08-leetcode/) | LeetCode solutions | 88 |
-| [`09-debugger/`](tutorial/runtimec/09-debugger/) | debugger builtin | 3 |
-| [`10-types/`](tutorial/runtimec/10-types/) | typed maps, nested types, tuple keys | 8 |
-| [`11-string/`](tutorial/runtimec/11-string/) | string operations | 9 |
-| [`12-struct/`](tutorial/runtimec/12-struct/) | struct declaration, fields, pointers, lists | 10 |
-| [`13-stdlib/`](tutorial/runtimec/13-stdlib/) | stdlib libs: time, duration, kv, xv, math, string | 15 |
-| [`14-networld/`](tutorial/byteseek/14-networld/) | process exec, filesystem, http | 10 |
-| [`15-vthread/`](tutorial/runtimec/15-vthread/) | vthread create/call/run | 4 |
-
+Run one example after building KVLang.
 
 ```bash
-python3 tutorial/test.py --no-build --kvspace=shm:///tmp/tutorial --filter=11-string/09-printf
-python3 error_cases/error_test.py --kvspace=shm:///tmp/errors
+python3 tutorial/test.py --kvspace=shm:///tmp/tutorial --filter=08-leetcode/202_happy_number.kv
 ```
-
-`tutorial/test.py` discovers every `.kv` under `tutorial/`, extracts the `// 期望输出` expectations, lays the file out with `bin/kvlanglayout` and runs it, then matches stdout. The tutorial suite **is** the conformance test: an implementation conforms when, for each anchored example, the output is byte-identical on every backend. `error_cases/` holds 37 cases across 10 diagnostic categories.
 
 ## Benchmark
 

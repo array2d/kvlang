@@ -32,7 +32,12 @@ class Flow {
             library.implementationTarget(step.target) != "compute")
             return false;
         auto local = [](const Operand &operand) {
-            return operand.name != "_" && std::ranges::all_of(operand.name, [](unsigned char c) {
+            std::string_view name = operand.name;
+            if (rwkernel_map_binding(loopInput(operand.type))) {
+                if (!name.ends_with('/')) return false;
+                name.remove_suffix(1);
+            }
+            return name != "_" && std::ranges::all_of(name, [](unsigned char c) {
                        return c >= 128 || std::isalnum(c) || c == '_';
                    });
         };
@@ -83,8 +88,7 @@ class Flow {
             if (output != step.writes.end()) {
                 if (step.function) {
                     auto column = output - step.writes.begin() + 1;
-                    auto key = "/lib/" + step.target + "/.param/[0," + to_string(column) + "]";
-                    if (library.find(key) && (library.text(key, "def langtype").at(0) & 2)) return true;
+                    if (library.inplace("/lib/" + step.target, column)) return true;
                 }
                 continue;
             }

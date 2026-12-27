@@ -222,7 +222,7 @@ fn collect(
 ) {
     rows.push(Row {
         key: directory.to_string(),
-        name: name.to_string(),
+        name: crate::store::display_member(name),
         depth,
         is_directory: true,
     });
@@ -240,7 +240,7 @@ fn collect(
         } else {
             rows.push(Row {
                 key,
-                name: child,
+                name: crate::store::display_member(&child),
                 depth: depth + 1,
                 is_directory: false,
             });

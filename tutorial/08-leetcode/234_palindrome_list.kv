@@ -1,0 +1,39 @@
+// 234: Palindrome Linked List — 链表复制到键族数组 + 双指针
+// 来源: LeetCode #234
+// 期望输出:
+//   true
+//   false
+
+def List/ {
+	values/:'int64'int64 = {}
+	next/:'int64'int64 = {}
+}
+
+def is_pal(*List/ #list, *int64 #head) -> (*bool #result) {
+	values/:'int64'int64 = {}
+	size:int64 = 0
+	current:int64 = *head
+	while (current != 0) {
+		(*list)/values/{current} -> values/{size}
+		size = size + 1
+		current = (*list)/next/{current}
+	}
+	left:int64 = 0
+	right:int64 = size - 1
+	true -> *result
+	while (left < right) {
+		if (values/{left} != values/{right}) {
+			false -> *result
+			break
+		}
+		left = left + 1
+		right = right - 1
+	}
+}
+
+def test() -> () {
+	palindrome/:List/ = {values/={0,1,2,2,1}, next/={0,2,3,4,0}}
+	pair/:List/ = {values/={0,1,2}, next/={0,2,0}}
+	_println(is_pal(palindrome/, 1))
+	_println(is_pal(pair/, 1))
+}

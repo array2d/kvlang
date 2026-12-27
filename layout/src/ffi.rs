@@ -106,12 +106,38 @@ pub fn test_dsn(tag: &str) -> String {
 
 pub fn remove_test_store(dsn: &str) {
     let path = dsn.trim_start_matches("shm://");
-    for suffix in ["", ".garb", ".gen", ".sbo.data", ".sbo.head"] {
+    for suffix in ["", ".values.body", ".values.head"] {
         let _ = std::fs::remove_file(format!("{path}{suffix}"));
     }
 }
 
 pub const SOURCE_DIGEST: u8 = 11;
+
+pub(crate) struct CoordinateTable<'a> {
+    space: &'a kvspace::KVSpace,
+    anchor: kvspace::Anchor,
+}
+
+impl CoordinateTable<'_> {
+    pub fn read(&self, row: i32, column: i32) -> Vec<u8> {
+        self.space.get_array(&self.anchor, kvspace::Array::Int32(&[row, column]))
+            .unwrap_or_else(|status| panic!("{}", storage_error("get", &format!("[{row},{column}]"), status)))
+            .unwrap_or_default()
+    }
+
+    pub fn write(&self, coordinate: [i32; 2], kind: &str, body: &[u8]) -> Result<(), String> {
+        self.space.set_array(&self.anchor, kvspace::Array::Int32(&coordinate), body, &langtype_attributes(kind), 0)
+            .map_err(|status| storage_error("set", &format!("{coordinate:?}"), status))
+    }
+}
+
+fn langtype_attributes(kind: &str) -> Vec<u8> {
+    let mut attributes = Vec::with_capacity(3 + kind.len());
+    attributes.push(1);
+    attributes.extend_from_slice(&(kind.len() as u16).to_le_bytes());
+    attributes.extend_from_slice(kind.as_bytes());
+    attributes
+}
 
 pub struct Kv {
     space: kvspace::KVSpace,
@@ -130,6 +156,11 @@ impl Kv {
         kvspace::KVSpace::connect(address).map(|space| Self { space })
     }
 
+    pub(crate) fn coordinates(&self, directory: &str) -> Result<CoordinateTable<'_>, String> {
+        let anchor = self.space.anchor_of(directory).map_err(|status| storage_error("anchor", directory, status))?;
+        Ok(CoordinateTable { space: &self.space, anchor })
+    }
+
     pub fn del(&mut self, key: &str) -> Result<(), String> {
         match self.space.delete(key) {
             Ok(()) | Err(kvspace::KVSPACE_MISSING) => Ok(()),
@@ -143,12 +174,10 @@ impl Kv {
     }
 
     pub fn set_implementation_target(&self, key: &str, target: &str, digest: &[u8; 32]) -> Result<(), String> {
-        let mut attributes = Vec::new();
-        for (tag, bytes) in [(1, b"[]char/utf8".as_slice()), (SOURCE_DIGEST, digest)] {
-            attributes.push(tag);
-            attributes.extend_from_slice(&(bytes.len() as u16).to_le_bytes());
-            attributes.extend_from_slice(bytes);
-        }
+        let mut attributes = langtype_attributes("[]char/utf8");
+        attributes.push(SOURCE_DIGEST);
+        attributes.extend_from_slice(&(digest.len() as u16).to_le_bytes());
+        attributes.extend_from_slice(digest);
         self.space.set(key, target.as_bytes(), &attributes, 0)
             .map_err(|status| storage_error("set", key, status))
     }
@@ -169,6 +198,10 @@ impl Kv {
 
     pub fn del_tree(&mut self, prefix: &str) -> Result<(), String> {
         self.space.delete_tree(prefix).map_err(|status| storage_error("delete_tree", prefix, status))
+    }
+
+    pub fn copy_tree(&mut self, source: &str, target: &str) -> Result<(), String> {
+        self.space.copy_tree(source, target).map_err(|status| storage_error("copy_tree", target, status))
     }
 
     pub fn mkindex(&mut self, path: &str) -> Result<(), String> {
@@ -202,10 +235,7 @@ pub fn with_langtype(wire: &[u8], langtype: &str) -> Vec<u8> {
     if l > usize::from(u16::MAX) - 3 {
         return wire.to_vec();
     }
-    let mut attr = Vec::with_capacity(3 + l);
-    attr.push(1u8);
-    attr.extend_from_slice(&(l as u16).to_le_bytes());
-    attr.extend_from_slice(langtype.as_bytes());
+    let attr = langtype_attributes(langtype);
     let alen = u16::try_from(attr.len()).expect("attr region fits u16");
     out[8..10].copy_from_slice(&alen.to_le_bytes());
     out.extend_from_slice(&attr);
@@ -254,19 +284,6 @@ pub(crate) fn character_bytes<'a>(kind: &str, text: &'a str) -> std::borrow::Cow
     } else {
         std::borrow::Cow::Borrowed(text.as_bytes())
     }
-}
-
-pub fn new_char(kv: &mut Kv, key: &str, kind: &str, s: &str, langtype: &str) -> Result<(), String> {
-    let raw = character_bytes(kind, s);
-    if kind == "char/utf8" {
-        return new_char_byte(kv, key, &raw, langtype);
-    }
-    let h = kv.handle();
-    let ck = CString::new(key).expect("no NUL in key");
-    let lt = langtype_cstr(langtype);
-    call_ctor("NewBufferArray", key, |_, _| unsafe {
-        kvlangXvalueNewBufferArray(h, ck.as_ptr(), raw.as_ptr(), raw.len() as u64, lt.as_ptr())
-    })
 }
 
 pub fn new_char_byte(kv: &mut Kv, key: &str, bytes: &[u8], langtype: &str) -> Result<(), String> {

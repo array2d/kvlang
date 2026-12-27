@@ -1,0 +1,18 @@
+// 语义: '[2]int32'int64 表示用两个 int32 组成的定长数组作键。
+//       坐标是 KVSpace 的一个二进制路径段，元素类型与长度都参与寻址。
+//       表内所有键的类型相同，浮点数组键保留各元素的位模式。
+//       遍历得到的键可以直接用来查找同一个成员。
+// 期望输出:
+//   17 23
+def test() -> () {
+	grid/:'[2]int32'int64 = {}
+	17 -> grid/[-3,9]
+	kvspace/_listat(grid/, 0) -> cell:[2]int32
+	grid/{cell} -> first:int64
+
+	points/:'[2]float32'int64 = {}
+	23 -> points/[1.5,-2.25]
+	kvspace/_listat(points/, 0) -> point:[2]float32
+	points/{point} -> second:int64
+	_println(first, second)
+}

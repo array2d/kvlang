@@ -2,6 +2,7 @@
 #include <kvspace/kvspace_xvalue.h>
 #include <kvlangxvalue/kvlangxvalue.h>
 
+#include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -66,6 +67,7 @@ static void test_scalar(void) {
     CHECK(wire != NULL, "i64 new");
     if (wire) {
         CHECK(wire_total(wire) == 32, "i64 len");
+        CHECK(kvlangXvalueReshapeCompactArray(wire, (uint64_t[]){1}, 1), "reject scalar reshape");
         CHECK(memcmp(wire + KVSPACE_XVALUE_HEAD_LEN, raw, 8) == 0, "i64 body@16");
         CHECK(value_ok(wire, wire_total(wire), 8, "int64"), "i64 langtype attr");
     }
@@ -129,15 +131,50 @@ static void test_slack(void) {
 static void test_tensor(void) {
     uint64_t dims[2] = {2, 3};
     uint8_t raw[24];
-    memset(raw, 0xab, sizeof raw);
-    uint8_t *wire = kvlangXvalueNewCompactArray(store, next_key(), dims, 2, raw,
+    for (unsigned index = 0; index < sizeof raw; ++index) raw[index] = (uint8_t)index;
+    const char *key = "/test/matrix";
+    uint8_t *wire = kvlangXvalueNewCompactArray(store, key, dims, 2, raw,
                                                 sizeof raw, "[2,3]float32");
     CHECK(wire != NULL, "compact array new");
     if (wire) {
-        CHECK(wire_total(wire) == 55, "compact len");
-        CHECK(value_ok(wire, wire_total(wire), sizeof raw, "[2,3]float32"),
-              "compact attr");
+        uint64_t total = wire_total(wire);
+        CHECK(value_ok(wire, total, sizeof raw, "[2,3]float32"), "compact attr");
+        uint64_t axes[KVLANG_XVALUE_COMPACT_MAX_AXES] = {6};
+        for (unsigned axis = 1; axis < KVLANG_XVALUE_COMPACT_MAX_AXES; ++axis)
+            axes[axis] = 1;
+        CHECK(!kvlangXvalueReshapeCompactArray(wire, axes, 1), "flatten in place");
+        CHECK(value_ok(wire, total, sizeof raw, "[6]float32"), "flattened type");
+        CHECK(!kvlangXvalueReshapeCompactArray(wire, axes, KVLANG_XVALUE_COMPACT_MAX_AXES), "expand to maximum rank");
+        CHECK(!kvlangXvalueReshapeCompactArray(wire, dims, 2), "restore in place");
+        CHECK(value_ok(wire, total, sizeof raw, "[2,3]float32"), "restored type");
+        CHECK(kvlangXvalueReshapeCompactArray(wire, (uint64_t[]){2,4}, 2), "reshape rejects a different count");
+        CHECK(kvlangXvalueReshapeCompactArray(wire, (uint64_t[]){UINT32_MAX, 2}, 2), "reshape rejects overflow");
+        CHECK(kvlangXvalueReshapeCompactArray(wire, axes, KVLANG_XVALUE_COMPACT_MAX_AXES + 1), "reshape rejects excess axes");
+        CHECK(value_ok(wire, total, sizeof raw, "[2,3]float32"), "failed reshape leaves type unchanged");
+        uint64_t offset;
+        CHECK(!kvspaceResolveOffset(store, key, strlen(key), NULL, KVSPACE_TEXT_STRICT, &offset) &&
+              kvspaceXvalueInProcessAddress(store) + offset == wire, "reshape keeps allocation");
+        CHECK(!memcmp(wire + KVSPACE_XVALUE_HEAD_LEN, raw, sizeof raw), "reshape keeps data");
+        const char *copy = "/test/copy";
+        CHECK(!kvspaceCopy(store, key, strlen(key), NULL, KVSPACE_TEXT_STRICT,
+                           copy, strlen(copy), NULL, KVSPACE_TEXT_STRICT), "copy tensor");
+        CHECK(!kvspaceResolveOffset(store, copy, strlen(copy), NULL, KVSPACE_TEXT_STRICT, &offset), "find copy");
+        uint8_t *duplicate = kvspaceXvalueInProcessAddress(store) + offset;
+        CHECK(!kvlangXvalueReshapeCompactArray(duplicate, (uint64_t[]){1,2,3}, 3), "reshape after copy");
+        CHECK(value_ok(duplicate, total, sizeof raw, "[1,2,3]float32"), "copy retains capacity");
+        CHECK(!memcmp(duplicate + KVSPACE_XVALUE_HEAD_LEN, raw, sizeof raw), "copy keeps element order");
+        CHECK(value_ok(wire, total, sizeof raw, "[2,3]float32"), "original stays independent");
     }
+    uint8_t *empty = kvlangXvalueNewT(store, next_key(), NULL, 0, "[0]int64");
+    CHECK(!kvlangXvalueReshapeCompactArray(empty, (uint64_t[]){0,3}, 2), "reshape empty array");
+    uint64_t empty_bytes = wire_total(empty);
+    CHECK(value_ok(empty, empty_bytes, 0, "[0,3]int64"), "empty shape");
+    uint64_t oversized[KVLANG_XVALUE_COMPACT_MAX_AXES] = {0};
+    for (unsigned axis = 1; axis < KVLANG_XVALUE_COMPACT_MAX_AXES; ++axis)
+        oversized[axis] = UINT32_MAX;
+    CHECK(kvlangXvalueReshapeCompactArray(empty, oversized, KVLANG_XVALUE_COMPACT_MAX_AXES) == -ENOSPC,
+          "reject shape beyond reserve");
+    CHECK(value_ok(empty, empty_bytes, 0, "[0,3]int64"), "oversized shape leaves the array unchanged");
     CHECK(kvlangXvalueNewCompactArray(store, next_key(), NULL, 2, raw,
                                       sizeof raw, "") == NULL,
           "compact NULL dims rejected");

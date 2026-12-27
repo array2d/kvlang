@@ -3,16 +3,25 @@
 //   /lib/math/Pi -> p    (unquoted; `"/lib/math/Pi" -> p` copies the string literal)
 
 lib math {
-	/lib/math/Pi = 3.141592653589793
-	/lib/math/E = 2.718281828459045
-	/lib/math/Tau = 6.283185307179586
+	def pi_value() -> (*float64 #value) {
+		3.141592653589793 -> *value
+	}
+
+	math/pi_value() -> /lib/math/Pi:float64
+	/lib/math/E:float64 = 2.718281828459045
+	/lib/math/Tau:float64 = 2.0 × /lib/math/Pi
 
 	def clamp(*int64 #x, *int64 #lo, *int64 #hi) -> (*int64 #r) {
 		*r = _max(*lo, _min(*x, *hi))
 	}
 
 	def fclamp(*float64 #x, *float64 #lo, *float64 #hi) -> (*float64 #r) {
-		*r = _max(*lo, _min(*x, *hi))
+		if (*x < *lo) {
+			*lo -> *r
+		} else {
+			if (*x > *hi) { *hi -> *r }
+			else { *x -> *r }
+		}
 	}
 
 	def gcd(*int64 #a, *int64 #b) -> (*int64 #r) {
@@ -36,25 +45,27 @@ lib math {
 	}
 
 	def factorial(*int64 #n) -> (*int64 #r) {
-		*r = 1
+		product:int64 = 1
 		i:int64 = 2
 		while (i <= *n) {
-			*r = *r × i
+			product = product × i
 			i = i + 1
 		}
+		product -> *r
 	}
 
 	def isqrt(*int64 #n) -> (*int64 #r) {
 		if (*n <= 0) {
 			*r = 0
 		} else {
-			*r = int64(_sqrt(float64(*n)))
-			while ((*r + 1) × (*r + 1) <= *n) {
-				*r = *r + 1
+			root:int64 = _int64(_sqrt(_float64(*n)))
+			while (root + 1 <= *n ÷ (root + 1)) {
+				root = root + 1
 			}
-			while (*r × *r > *n) {
-				*r = *r - 1
+			while (root > *n ÷ root) {
+				root = root - 1
 			}
+			root -> *r
 		}
 	}
 
@@ -63,12 +74,12 @@ lib math {
 	}
 
 	def deg2rad(*float64 #deg) -> (*float64 #rad) {
-		/lib/math/Pi -> pi:float64
+		math/pi_value() -> pi:float64
 		*rad = *deg × pi ÷ 180.0
 	}
 
 	def rad2deg(*float64 #rad) -> (*float64 #deg) {
-		/lib/math/Pi -> pi:float64
+		math/pi_value() -> pi:float64
 		*deg = *rad × 180.0 ÷ pi
 	}
 }

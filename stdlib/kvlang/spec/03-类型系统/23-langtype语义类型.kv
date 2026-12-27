@@ -14,18 +14,14 @@ lib kvlang/spec/类型系统/langtype语义类型 {
 | `[]T`、`[.]T` | 连续元素缓冲 | bufferarray：一维、运行期长度，容量是分配属性 |
 | `rwfunc`、`def rwkernel` | 5 字节计数头 | `.text/[0,0]` 签名锚点、读写码声明 |
 | `rwfunc`、`rwkernel` | 5 字节计数头和目标名 | `.text/[s0,0]` 调用槽，s0 ≥ 1 |
-| `'[]char/utf8'int64`、`/lib/Point` | 空 body | map/struct 容器头，成员为物理 `/` key |
+| `'[]char/utf8'int64`、`/lib/Point/` | 空 body | map/struct 容器头，成员为物理 `/` key |
 | `def struct`、`lib`、`rwfunc` 目录 | 空 body | 目录值，成员为物理 `/` key |
 | `def langtype` | 类型定义文本 | `rwfunc` 的 `.param/` 或读写码声明的参数槽 |
 
 **指针与扩展是 langtype 前缀**：`*T` 是指针（body 为目标 key 路径），`@T` 是扩展定位；
 前缀原样保留在 langtype 串里，任何一层都不剥。
 
-**def 族的来源**（`def` 不是 kvlang 关键字、不在 kv 源码书写）：`def struct`（源码 `struct Name{}`，
-layout 落原型定义节点）、`def langtype`（源码参数标注 `x:int64`，layout 铺签名行时逐参生成）由
-**layout** 产生；`def rwkernel`（`/lib/<op>` 路由头）由 layout
-按 native 作者清单写入、runtime 为扩展注册；kv 源码不声明 rwkernel
-（见 [[rwfunc布局与def_rwkernel]]）。
+源码用 `def` 统一定义。layout 为 `def Name/ { … }` 登记 `def struct` 原型，为 `def _name(…)` 登记 `def rwkernel`，参数位的类型标记为 `def langtype`。
 
 `scope` **彻底不存在**——无此种类名、无此关键字；异构命名容器一律是 `struct`（见
 [[struct]]）。容器**语义类型**只剩 `map`、`struct`（口语称「map」指的即 map，

@@ -25,13 +25,9 @@ kvlang 只有 **7 个词法关键字**，它们在词法阶段即被识别，不
 return  if  else  for  while  break  continue
 ```
 
-其余在语言中具有特殊含义的词（`lib`、`rwkernel`、`rwfunc`、`in`、`None`、`true`、`false`、种类名
-如 `int64`/`float32`/`struct` 等）**不是**词法关键字：它们一律词法化为 `Ident`，其含义由 layout 阶段
-依上下文赋予。这类词称为**上下文词**。
+词法器将 `def`、`lib`、`in`、`None`、`true`、`false` 和类型名识别为 `Ident`，解析时按上下文解释。
 
-`def` **不是** kvlang 关键字，kv 源码中永不出现：`def rwkernel`/`def struct`/`def langtype` 是 head 的
-langtype 元层「定义节点」标记，只在 layout 之后（`def struct`、`def langtype`）或 runtime 注册时
-（`def rwkernel`）产生，与源码词法无关（见 [[langtype语义类型]]）。
+`def Point/` 定义结构体，`def foo()` 定义普通函数，`def _foo()` 定义读写码。三类互斥。`struct`、`rwfunc`、`rwkernel` 仅表示语义类别。
 
 ## 最长匹配
 

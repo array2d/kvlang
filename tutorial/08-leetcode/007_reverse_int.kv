@@ -1,0 +1,37 @@
+// 007: Reverse Integer
+// 来源: LeetCode #7
+// 期望输出:
+//   321
+//   -321
+def reverse(*int64 #x) -> (*int64 #result) {
+	neg:bool = *x < 0
+	*x -> n:int64
+
+	if (neg) {
+		n = _neg(*x)
+	}
+
+	rev:int64 = 0
+	while (n > 0) {
+		rev × 10 -> r:int64
+		rev × 10 -> r_m:int64
+		d:int64 = n % 10
+		rev = r + d
+		n ÷ 10 -> n
+		n ÷ 10 -> n_m:int64
+	}
+
+	if (neg) {
+		*result = _neg(rev)
+	} else {
+		*result = rev
+	}
+}
+
+def test() -> () {
+
+	reverse(123) -> r1:int64
+	_println(r1)
+	r2:int64 = reverse(-123)
+	_println(r2)
+}

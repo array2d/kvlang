@@ -1,0 +1,29 @@
+// 104: Maximum Depth of Binary Tree — 二叉树最大深度
+// 来源: LeetCode #104
+// 期望输出:
+//   3
+
+def Tree/ {
+	values/:'int64'int64 = {}
+	left/:'int64'int64 = {}
+	right/:'int64'int64 = {}
+}
+
+def max_depth(*Tree/ #tree, *int64 #root) -> (*int64 #depth) {
+	if (*root == 0) {
+		0 -> *depth
+	} else {
+		max_depth(*tree/, (*tree)/left/{*root}) -> left:int64
+		max_depth(*tree/, (*tree)/right/{*root}) -> right:int64
+		if (left > right) {
+			left + 1 -> *depth
+		} else {
+			right + 1 -> *depth
+		}
+	}
+}
+
+def test() -> () {
+	tree/:Tree/ = {values/={0,3,9,20,15,7}, left/={0,2,0,4,0,0}, right/={0,3,0,5,0,0}}
+	_println(max_depth(tree/, 1))
+}

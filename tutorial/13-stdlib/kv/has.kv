@@ -1,0 +1,15 @@
+// has：检测 KV 路径是否存在（`= /path != None`）
+// 期望输出:
+//   has missing: false
+//   has existing: true
+
+def has(*'[int64]'[]char/utf32 #values, *int64 #key) -> (*bool #exists) {
+	(*values)/{*key} != None -> *exists
+}
+
+def test() -> () {
+	values/:'[int64]'[]char/utf32 = {}
+	_println("has missing:", has(values/, 1))
+	values/1 = "hello"
+	_println("has existing:", has(values/, 1))
+}

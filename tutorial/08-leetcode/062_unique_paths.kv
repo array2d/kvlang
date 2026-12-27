@@ -1,0 +1,34 @@
+// 062: Unique Paths — DP 机器人路径数
+// 来源: LeetCode #62
+// 期望输出:
+//   28
+//   3
+def dp(*int64 #m, *int64 #n) -> (*int64 #result) {
+	paths/:'[int64]'int64 = {}
+	i:int64 = 0
+	while (i < *n) {
+		1 -> paths/{i}
+		i + 1 -> i
+	}
+	j:int64 = 1
+	while (j < *m) {
+		k:int64 = 1
+		while (k < *n) {
+			paths/{k} -> v:int64
+			k - 1 -> km1:int64
+			paths/{km1} -> prev:int64
+			prev + v -> paths/{k}
+			k + 1 -> k
+		}
+		j + 1 -> j
+	}
+	*n - 1 -> last:int64
+	paths/{last} -> *result
+}
+
+def test() -> () {
+	r1:int64 = dp(3, 7)
+	_println(r1)
+	r2:int64 = dp(3, 2)
+	_println(r2)
+}

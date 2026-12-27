@@ -1,0 +1,38 @@
+// 002: Add Two Numbers — 链表大数相加
+// 来源: LeetCode #2
+// 期望输出:
+//   7
+//   0
+//   8
+
+def List/ {
+	values/:'int64'int64 = {}
+	next/:'int64'int64 = {}
+}
+
+lib lc {
+	def add(*List/ #first, *List/ #second, *int64 #firstHead, *int64 #secondHead) -> () {
+		left:int64 = *firstHead
+		right:int64 = *secondHead
+		carry:int64 = 0
+		while (left != 0 || right != 0 || carry != 0) {
+			sum:int64 = carry
+			if (left != 0) {
+				sum = sum + (*first)/values/{left}
+				left = (*first)/next/{left}
+			}
+			if (right != 0) {
+				sum = sum + (*second)/values/{right}
+				right = (*second)/next/{right}
+			}
+			_println(sum % 10)
+			carry = sum ÷ 10
+		}
+	}
+}
+
+def test() -> () {
+	first/:List/ = {values/={0,2,4,3}, next/={0,2,3,0}}
+	second/:List/ = {values/={0,5,6,4}, next/={0,2,3,0}}
+	lc/add(first/, second/, 1, 1)
+}

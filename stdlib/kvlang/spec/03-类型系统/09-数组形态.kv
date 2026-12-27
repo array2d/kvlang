@@ -52,15 +52,14 @@ bufferarray 是一维运行期长度缓冲，`char` 族字符串就是 bufferarr
 
 ## 锚例
 
-- compact 建/读/写/求和：`tutorial/runtimec/04-ndarray/continuous.kv`。
-- 定长初始化（`[]` 全零、`[v...]` 填充）：`tutorial/runtimec/04-ndarray/fill_init.kv`。
-- head 种类与 langtype、reinterpret：`tutorial/runtimec/04-ndarray/xv_meta.kv`、`xv_reinterpret.kv`。
-- numel/dim/shape、compactarray/at/set：`tutorial/runtimec/04-ndarray/xv_shape.kv`。
-- 多维下标写、reshape：`tutorial/runtimec/04-ndarray/subscript_write.kv`。
-- map 字面量与遍历：`tutorial/runtimec/04-ndarray/sparse_literal.kv`、`string_array.kv`。
-- 两形态互转：`tutorial/runtimec/04-ndarray/separated.kv`。
-- 多值坐标段：`tutorial/runtimec/04-ndarray/geo_coord.kv`。
-- 括号规约错误（compact 容变长串）：`error_cases/type_error/compact_string_array.kv`。
+- compact 建/读/写/求和：`tutorial/04-ndarray/continuous.kv`。
+- 定长初始化（`[]` 全零、`[v...]` 填充）：`tutorial/04-ndarray/fill_init.kv`。
+- head 种类与 langtype、reinterpret：`tutorial/04-ndarray/xv_meta.kv`、`xv_reinterpret.kv`。
+- numel/dim/shape、compactarray/at/set：`tutorial/04-ndarray/xv_shape.kv`。
+- 多维下标写、reshape：`tutorial/04-ndarray/subscript_write.kv`。
+- map 字面量与遍历：`tutorial/04-ndarray/sparse_literal.kv`、`string_array.kv`。
+- 两形态互转：`tutorial/04-ndarray/separated.kv`。
+- 多值坐标段：`tutorial/04-ndarray/geo_coord.kv`。
 
 ## 括号规约
 
@@ -92,12 +91,9 @@ bufferarray 是一维运行期长度缓冲，`char` 族字符串就是 bufferarr
   错）。（此处 `[v...]` 是**值字面量**的填充展开，与类型表达式无关。）
 - 动态一维 `a:[]int32 = []` 仍是**空数组**（0 长度），不触发填充。
 
-## 初始化职责边界（`T/new` 与特殊初始化拆分）
+## 初始化职责边界
 
-**创建**与**特殊初始化**是两层，命名风格统一为 `T/new` 与 `T/<init>`：
-
-- **`T/new`（创建）**：只创建类型骨架，不负责数据初值。`map/new`、`compactarray/new`、
-  `scatterarray/new`、`struct/new`。所有 xvalue 类型的创建 rwkernel 一律 `T/new` 命名（`T` = 类型名）。
+- **创建** `map/_new()` 创建空组，`struct/_new()` 从原型取得包含默认值的实例。显式成员初值由后续指令写入。
 - **`T/fill`（全量填充，核心 runtime 唯一初始化模式）**：`compactarray/fill(langtype[, v])`——
   按定长维度一次成型 + 统一填充值（缺省全零）。这是 **runtimec2 核心就地支持**
   的唯一初始化模式，`[]`/`[v...]` 字面量降级于此。

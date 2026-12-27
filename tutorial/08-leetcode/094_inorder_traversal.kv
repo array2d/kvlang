@@ -1,0 +1,35 @@
+// 094: Binary Tree Inorder Traversal — 二叉树中序遍历 (迭代栈)
+// 来源: LeetCode #94
+// 期望输出:
+//   2
+//   1
+//   3
+
+def Tree/ {
+	values/:'int64'int64 = {}
+	left/:'int64'int64 = {}
+	right/:'int64'int64 = {}
+}
+
+def inorder(*Tree/ #tree, *int64 #root) -> () {
+	// iterative stack simulation
+	stack/:'int64'int64 = {}
+	size:int64 = 0
+	current:int64 = *root
+	while (current != 0 || size != 0) {
+		while (current != 0) {
+			current -> stack/{size}
+			size = size + 1
+			current = (*tree)/left/{current}
+		}
+		size = size - 1
+		current = stack/{size}
+		_println((*tree)/values/{current})
+		current = (*tree)/right/{current}
+	}
+}
+
+def test() -> () {
+	tree/:Tree/ = {values/={0,1,2,3}, left/={0,2,0,0}, right/={0,3,0,0}}
+	inorder(tree/, 1)
+}

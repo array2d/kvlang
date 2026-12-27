@@ -7,13 +7,8 @@ fn read_tutorial(path: &str) -> String {
         .unwrap_or_else(|e| panic!("读不到语料 {path:?}（tutorial 分组可能变了）: {e}"))
 }
 
-fn body(data: &[u8]) -> &[u8] {
-    kvkind::body(data)
-}
-
 fn sig(data: &[u8]) -> String {
-    let b = body(data);
-    String::from_utf8_lossy(&b[5.min(b.len())..]).into_owned()
+    kvkind::slot_text(kvkind::body(data))
 }
 
 fn slot_text(data: &[u8], lt: &str) -> String {
@@ -66,18 +61,8 @@ fn is_terminator_op(op: &str) -> bool {
 }
 
 fn parse_coord(name: &str) -> Option<(i32, i32)> {
-    let t = name.trim_end_matches('/');
-    if !t.starts_with('[') || !t.ends_with(']') || !t.contains(',') {
-        return None;
-    }
-    let inner = &t[1..t.len() - 1];
-    let mut it = inner.split(',');
-    let row = it.next()?.parse().ok()?;
-    let col = it.next()?.parse().ok()?;
-    if it.next().is_some() {
-        return None;
-    }
-    Some((row, col))
+    let (row, column) = name.strip_prefix("@[2]int32:")?.split_once(',')?;
+    Some((row.parse().ok()?, column.parse().ok()?))
 }
 
 fn parse_row(name: &str) -> Option<i32> {
@@ -114,7 +99,7 @@ fn plane(kv: &mut Kv, fn_: &str) -> BTreeMap<i32, Inst> {
         });
         if col == 0 {
             if row > 0 {
-                let kind = kv.langtype_of(&format!("{prefix}[{row},0]"));
+                let kind = kv.langtype_of(&format!("{prefix}@[2]int32:{row},0"));
                 let kernel = text.rsplit('/').next().unwrap().starts_with('_');
                 assert_eq!(kind, if kernel { "rwkernel" } else { "rwfunc" });
             }
@@ -207,7 +192,7 @@ fn assert_single_plane(kv: &mut Kv, fn_: &str) {
         "{fn_} extra dirs: {dirs:?} all={children:?}"
     );
     assert!(
-        children.iter().any(|c| c.starts_with('[')),
+        children.iter().any(|c| c.starts_with("@[2]int32:")),
         "{fn_} has no [i,j]: {children:?}"
     );
 }
@@ -223,7 +208,7 @@ fn assert_jumps_are_int64(kv: &mut Kv, fn_: &str, p: &BTreeMap<i32, Inst>) {
         let prefix = format!("/lib/{fn_}/.text/");
         let targets: &[i32] = if inst.op == "_goto" { &[-1] } else { &[-2, -3] };
         for column in targets {
-            let key = format!("{prefix}[{n},{column}]");
+            let key = format!("{prefix}@[2]int32:{n},{column}");
             let value = kv.get_one(&key);
             let kind = kv.langtype_of(&key);
             assert_eq!(kind, "int64", "{key}");
@@ -271,7 +256,7 @@ fn compile_fn(src: &str) -> (TempStore, Kv) {
 #[test]
 fn lib_plane_has_no_scope_flat_keys() {
     let (_store, mut kv) = fresh_kv();
-    let src = read_tutorial("../tutorial/runtimec/03-control/while.kv");
+    let src = read_tutorial("../tutorial/03-control/while.kv");
     compile(&mut kv, &src).unwrap();
     for fn_ in ["sum_to", "first_div7", "sum_odds"] {
         let prefix = format!("/lib/{fn_}/.text/");
@@ -290,7 +275,7 @@ fn lib_plane_has_no_scope_flat_keys() {
             "{fn_} still has scope flat keys: {bad:?} all={children:?}"
         );
         assert!(
-            children.iter().any(|c| c.starts_with('[')),
+            children.iter().any(|c| c.starts_with("@[2]int32:")),
             "{fn_} has no [i,j]: {children:?}"
         );
         assert!(
@@ -303,7 +288,7 @@ fn lib_plane_has_no_scope_flat_keys() {
 #[test]
 fn labeled_irseq_is_not_fallen_into() {
     let (_store, mut kv) = fresh_kv();
-    let src = read_tutorial("../tutorial/runtimec/03-control/guess.kv");
+    let src = read_tutorial("../tutorial/03-control/guess.kv");
     compile(&mut kv, &src).unwrap();
     let fn_ = "guess_number";
     let prefix = format!("/lib/{fn_}/");
@@ -366,15 +351,15 @@ fn br_true_false_are_int64() {
     let mut saw_branch = false;
     for c in &children {
         let Some(row) = parse_row(c) else { continue };
-        if sig(&kv.get_one(&format!("/lib/f/.text/[{row},0]"))) != "_branch" {
+        if sig(&kv.get_one(&format!("/lib/f/.text/@[2]int32:{row},0"))) != "_branch" {
             continue;
         }
-        let ck = format!("/lib/f/.text/[{row},-1]");
+        let ck = format!("/lib/f/.text/@[2]int32:{row},-1");
         let cond = sig(&kv.get_one(&ck));
         let cond_type = cond.rsplit('\0').next().unwrap_or("");
         assert_eq!(cond_type, "bool", "branch condition {cond:?}");
         for col in [-2, -3] {
-            let key = format!("/lib/f/.text/[{row},{col}]");
+            let key = format!("/lib/f/.text/@[2]int32:{row},{col}");
             let kind = kv.langtype_of(&key);
             assert_eq!(kind, "int64");
             let target: i32 = slot_text(&kv.get_one(&key), &kind).parse().unwrap();
@@ -534,7 +519,7 @@ fn continue_is_goto_cond() {
 #[test]
 fn for_is_br_goto_single_plane() {
     let (_store, mut kv) = compile_fn(
-        "def f() -> () {\n    data:'[int64]'int64 = {}\n    data/0 = 0\n    data/1 = 1\n    for (x in data) {\n        x -> observed:int64\n    }\n}\n",
+        "def f() -> () {\n    data/:'[int64]'int64 = {}\n    data/0 = 0\n    data/1 = 1\n    for (x in data/) {\n        x -> observed:int64\n    }\n}\n",
     );
     assert_single_plane(&mut kv, "f");
     let p = plane(&mut kv, "f");
@@ -578,20 +563,20 @@ fn nested_if_while_single_plane() {
 #[test]
 fn tutorial_control_files_single_plane() {
     for (file, fns) in [
-        ("../tutorial/runtimec/03-control/if.kv", &["my/abs"][..]),
+        ("../tutorial/03-control/if.kv", &["my/abs"][..]),
         (
-            "../tutorial/runtimec/03-control/while.kv",
+            "../tutorial/03-control/while.kv",
             &["sum_to", "first_div7", "sum_odds"][..],
         ),
         (
-            "../tutorial/runtimec/03-control/guess.kv",
+            "../tutorial/03-control/guess.kv",
             &["guess_number"][..],
         ),
         (
-            "../tutorial/runtimec/03-control/classify.kv",
+            "../tutorial/03-control/classify.kv",
             &["classify"][..],
         ),
-        ("../tutorial/runtimec/03-control/for.kv", &["test"][..]),
+        ("../tutorial/03-control/for.kv", &["test"][..]),
     ] {
         let (_store, mut kv) = fresh_kv();
         let src = std::fs::read_to_string(file)

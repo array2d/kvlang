@@ -32,9 +32,7 @@ fn temp_dir(tag: &str) -> TempDir {
 }
 
 fn slot_text(kv: &mut Kv, key: &str) -> String {
-    let v = kv.get_one(key);
-    let b = kvkind::body(&v);
-    String::from_utf8_lossy(&b[5.min(b.len())..]).into_owned()
+    kvkind::slot_text(kvkind::body(&kv.get_one(key)))
 }
 
 fn integer_slot(kv: &mut Kv, key: &str) -> (String, u64) {
@@ -77,11 +75,11 @@ fn explicit_kernel_keeps_argument_types_independent_of_operator_promotion() {
     let mut write_kinds = Vec::new();
     for c in kv.list(prefix, false, false) {
         let name = c.trim_end_matches('/').to_string();
-        if !name.starts_with('[') {
+        if !name.starts_with("@[2]int32:") {
             continue;
         }
         let key = format!("{prefix}{name}");
-        if name.ends_with(",0]") {
+        if name.ends_with(",0") {
             let text = slot_text(&mut kv, &key);
             if text != "_copy" && !text.is_empty() {
                 opcodes.push(text);

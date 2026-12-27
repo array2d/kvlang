@@ -65,7 +65,15 @@ check_exit "未知命令" 2 $?
 "$CLI" newT /list/a int8 1 >/dev/null
 "$CLI" newT /list/'[10]' int8 1 >/dev/null
 "$CLI" newT /list/'[2]' int8 1 >/dev/null
-check_output "list 排序" "$(printf '[2]\n[10]\na\nb')" "$("$CLI" list /list/)"
+check_output "字符串键按名称排序" "$(printf '[10]\n[2]\na\nb')" "$("$CLI" list /list/)"
+"$CLI" newT '/slots/@[2]int32:10,0' int8 10 >/dev/null
+"$CLI" newT '/slots/@[2]int32:2,0' int8 2 >/dev/null
+"$CLI" newT '/slots/@[2]int32:2,-1' int8 3 >/dev/null
+"$CLI" newT '/slots/@[2]int32:2,-10' int8 4 >/dev/null
+check_output "指令槽按有符号行列排序" "$(printf '[2,-10]\n[2,-1]\n[2,0]\n[10,0]')" "$("$CLI" list /slots/)"
+"$CLI" newT '/slots/[2,-1]' int8 9 >/dev/null
+check_output "数组坐标" "int8	3" "$("$CLI" readT '/slots/@[2]int32:2,-1')"
+check_output "同名字符串" "int8	9" "$("$CLI" readT '/slots/[2,-1]')"
 
 "$CLI" newT /lib/demo/f '[]char/utf8' hello >/dev/null
 check_output "print 文本 body" \

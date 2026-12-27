@@ -1,85 +1,38 @@
-
 #ifndef KVLANG_XVALUE_KEY_H
 #define KVLANG_XVALUE_KEY_H
 
+#include <kvspace/kvspace.h>
 #include <stdbool.h>
-#include <stddef.h>
-#include <stdint.h>
-#include <stdlib.h>
 #include <string.h>
 
-static inline int kvlangCoordIsCoord(const char *name) {
-    if (!name || name[0] != '[')
-        return 0;
-    size_t n = strlen(name);
-    if (n < 3 || name[n - 1] != ']')
-        return 0;
-    for (size_t i = 1; i + 1 < n; i++)
-        if (name[i] == '[' || name[i] == ']')
-            return 0;
-    return 1;
+enum { KVLANG_PARAMETER_REFERENCE = 8 };
+
+static inline bool kvlangValidParameterColumn(int32_t column) {
+    return column && column >= -(int32_t)UINT16_MAX && column <= (int32_t)UINT16_MAX;
 }
 
-static inline int kvlangParseCoord(const char *name, int64_t *coords, int maxn) {
-    if (!name || name[0] != '[')
-        return -1;
-    int n = 0;
-    int64_t cur = 0;
-    bool has = false;
-    for (const char *p = name + 1; *p; p++) {
-        if (*p >= '0' && *p <= '9') {
-            cur = cur * 10 + (*p - '0');
-            has = true;
-        } else if (*p == ',') {
-            if (!has || n >= maxn)
-                return -1;
-            coords[n++] = cur;
-            cur = 0;
-            has = false;
-        } else if (*p == ']') {
-            if (!has || n >= maxn)
-                return -1;
-            coords[n++] = cur;
-            return (p[1] == '\0') ? n : -1;
-        } else {
-            return -1;
-        }
-    }
-    return -1;
+static inline bool kvlangSlotColumn(const uint8_t *body, uint64_t length, int32_t *column) {
+    if (length < 5) return false;
+    memcpy(column, body, sizeof *column);
+    if (!*column) return !body[4] && length > 5;
+    if (body[4] != KVLANG_PARAMETER_REFERENCE || !kvlangValidParameterColumn(*column)) return false;
+    return length == 5 || (body[5] == '*' && (length == 6 || !body[6] || body[6] == '/'));
 }
 
-static inline int kvlangCoordCmp(const char *a, const char *b) {
-    int ia = kvlangCoordIsCoord(a), ib = kvlangCoordIsCoord(b);
-    if (!ia && !ib)
-        return strcmp(a, b);
-    if (!ia)
-        return 1;
-    if (!ib)
-        return -1;
-    int64_t ca[8], cb[8];
-    int na = kvlangParseCoord(a, ca, 8);
-    int nb = kvlangParseCoord(b, cb, 8);
-    if (na < 0 || nb < 0)
-        return strcmp(a, b);
-    for (int i = 0; i < na && i < nb; i++) {
-        if (ca[i] != cb[i])
-            return ca[i] < cb[i] ? -1 : 1;
-    }
-    if (na != nb)
-        return na < nb ? -1 : 1;
-    return 0;
+static inline kvspace_segment_t kvlangCoordinate(const int32_t values[2]) {
+    kvspace_segment_t segment = {values, 2 * sizeof(int32_t), kvspaceArrayType(KVSPACE_INT32, 2), 0};
+    return segment;
 }
 
-static inline int kvlangKeyOrder(const void *left, const void *right) {
-    const char *left_name = *(const char *const *)left;
-    const char *right_name = *(const char *const *)right;
-    return kvlangCoordCmp(left_name, right_name);
-}
-
-static inline void kvlangKeySort(char **names, size_t count) {
-    if (names != NULL && count > 1) {
-        qsort(names, count, sizeof *names, kvlangKeyOrder);
-    }
+static inline bool kvlangParameterColumn(kvspace_segment_t segment, int32_t *column) {
+    int32_t values[2];
+    if (segment.type != kvspaceArrayType(KVSPACE_INT32, 2) || segment.directory || segment.length != sizeof values)
+        return false;
+    memcpy(values, segment.data, sizeof values);
+    if (values[0] || !kvlangValidParameterColumn(values[1]))
+        return false;
+    *column = values[1];
+    return true;
 }
 
 #endif

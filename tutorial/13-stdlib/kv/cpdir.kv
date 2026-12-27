@@ -1,0 +1,24 @@
+// kvspace/cpdir：拷贝 key 子树，改 src 子节点不影响 dst
+// 期望输出:
+//   child: 1
+//   after: 1
+
+def copy_children(*'[]char/utf32'int64 #source) -> (*'[]char/utf32'int64 #result) {
+	{} -> *result/
+	count:int64 = kvspace/_listlen(*source/)
+	index:int64 = 0
+	while (index < count) {
+		kvspace/_listat(*source/, index) -> name:[]char/utf32
+		(*source)/{name} -> (*result)/{name}
+		index = index + 1
+	}
+}
+
+/cptree/:'[]char/utf32'int64 = {}
+1 -> /cptree/a
+copy_children(/cptree/) -> /cptree2/:'[]char/utf32'int64
+v:int64 = /cptree2/a      // 类型依据：同文件第 7 行字面量 1 写入 /cptree/a
+_println("child:", v)
+9 -> /cptree/a
+v2:int64 = /cptree2/a     // 类型依据：同文件第 7 行字面量 1 写入 /cptree/a
+_println("after:", v2)

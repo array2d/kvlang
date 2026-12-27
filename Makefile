@@ -188,12 +188,6 @@ kvspace-frontend: stale-gate
 	# 产物（Linux 的 `.so` / `.so.1` / `.so.1.0.0`，macOS 的 `.dylib`）。
 	cp -P build/kvspace/libkvspace.* $(LIB)/
 
-# 语言层静态库（kvlangXvalueHeadNew* / kvlangXvalueNew* / kvlangCoordCmp /
-# kvlangConstLanguage）：TASK-082 从 kvspace 搬来，layout / runtimec 都链它。
-#
-# **依赖 kvspace-frontend**：这个 .a 链 libkvspace（字节层的 `GetAttr` / `EffectiveLen`
-# 在那边），所以 libkvspace 必须先存在。从干净树跑时这条依赖缺了就会死在
-# 「找不到 libkvspace」——那是构建顺序问题，不是配置错。
 kvlang-xvalue: kvspace-frontend
 	@$(call kvspace_require,KVSPACE_SRC,kvlang-xvalue,kvspace)
 	cmake -S kvlangxvalue -B build/kvlang-xvalue -DCMAKE_BUILD_TYPE=Release \
@@ -225,7 +219,10 @@ check-kvspace-head:
 	cc -std=c11 tests/test_xvalue.c -o "$$temporary/test_xvalue" \
 	  -I"$(KVSPACE_INCLUDE_DIRECTORY)" -I"$(CURDIR)/include" \
 	  -L"$(LIB)" -lkvlang_xvalue -lkvspace -Wl,-rpath,"$(CURDIR)/$(LIB)" && \
-	"$$temporary/test_xvalue"
+	"$$temporary/test_xvalue" && \
+	cc -std=c11 tests/test_coord.c -o "$$temporary/test_coord" \
+	  -I"$(KVSPACE_INCLUDE_DIRECTORY)" -I"$(CURDIR)/include" && \
+	"$$temporary/test_coord"
 
 # 依赖 kvlang-xvalue：layout 的 build.rs 动态链接 libkvlang_xvalue.so。
 layout: stale-gate kvlang-xvalue

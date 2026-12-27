@@ -5,12 +5,11 @@ static int rwkernel_compactarray_at(const RWKernelCall *call) {
     if (call->count < 2)
         return -EINVAL;
     KVLangSlot array = call->inputs[0];
-    size_t size, offset;
-    const char *element;
-    int status = compact_shape(array.type, call->inputs + 1, call->count - 1, &size, &offset, &element);
+    CompactShape shape;
+    int status = compact_shape(array.type, call->inputs + 1, call->count - 1, NULL, &shape);
     if (status)
         return status;
-    if (size != array.body.length)
+    if (shape.bytes != array.body.length)
         return -EBADMSG;
-    return slot_put(call, element, array.body.data + 8 * offset, 8);
+    return slot_put(call, shape.element, array.body.data + 8 * shape.offset, 8);
 }

@@ -1,0 +1,38 @@
+// abs_dynamic_key: dynamic member writes on absolute paths (`/tmp/m/{k} = v` and `v -> "/tmp/m"/{k}`)
+// evaluate `k` at runtime instead of writing the literal key `/tmp/m/{k}`.
+// Expected output:
+//   a0= 0 a1= 10 a2= 20
+//   b1= 101 b2= 102
+//   s= 5
+def populate() -> (inplace *'int64'int64 #first, inplace *'int64'int64 #second, inplace *'[]char/utf32'int64 #strings) {
+	i:int64 = 0
+	while (i < 3) {
+		v:int64 = i × 10
+		(*first)/{i} = v
+		i = i + 1
+	}
+	j:int64 = 0
+	(*first)/{j} -> a0:int64
+	j = 1
+	(*first)/{j} -> a1:int64
+	j = 2
+	(*first)/{j} -> a2:int64
+	_println("a0=", a0, "a1=", a1, "a2=", a2)
+	k:int64 = 1
+	while (k < 3) {
+		k + 100 -> (*second)/{k}
+		k = k + 1
+	}
+	(*second)/1 -> b1:int64
+	(*second)/2 -> b2:int64
+	_println("b1=", b1, "b2=", b2)
+	name:[]char/utf32 = "x"
+	5 -> (*strings)/{name}
+	(*strings)/x -> s:int64
+	_println("s=", s)
+}
+
+/tmp/adk/:'int64'int64 = {}
+/tmp/adb/:'int64'int64 = {}
+/tmp/ads/:'[]char/utf32'int64 = {}
+populate() -> (/tmp/adk/, /tmp/adb/, /tmp/ads/)

@@ -9,7 +9,7 @@ extern char **environ;
 
 static int read_arguments(HostCall *call, int column, char ***values) {
     kvspace_anchor_t anchor;
-    int status = group_anchor(call->space, (HostKey){.root = call->inputs[column].binding.path}, &anchor, false);
+    int status = group_anchor(call->space, (HostKey){.root = call->inputs[column].binding.path}, &anchor);
     if (status)
         return status;
     for (int64_t i = 0; ; ++i) {

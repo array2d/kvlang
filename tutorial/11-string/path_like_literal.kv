@@ -1,0 +1,29 @@
+// path_like_literal: quoted strings starting with `/` are string literals, not kvspace reads
+// (unquoted `/tmp/...` reads kvspace); path strings also work consistently as member bases.
+// Expected output:
+//   p= /tmp/plk.txt
+//   sep= /
+//   v= 42
+//   s= /tmp/plk/data
+//   via-base= 7
+//   via-abs= 7
+def update(*[]char/utf32 #name) -> (inplace *'[]char/utf32'int64 #items) {
+    7 -> (*items)/{*name}
+    (*items)/{*name} -> result:int64
+    _println("via-base=", result)
+}
+
+path:[]char/utf32 = "/tmp/plk.txt"
+_println("p=", path)
+"/" -> separator:[]char/utf32
+_println("sep=", separator)
+/tmp/plk/:'[]char/utf32'int64 = {}
+42 -> /tmp/plk/data:int64
+/tmp/plk/data -> value:int64
+_println("v=", value)
+"/tmp/plk/data" -> text:[]char/utf32
+_println("s=", text)
+/tmp/plm/:'[]char/utf32'int64 = {}
+update("a") -> /tmp/plm/
+/tmp/plm/a -> result:int64
+_println("via-abs=", result)

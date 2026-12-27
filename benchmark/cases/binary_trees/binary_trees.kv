@@ -13,10 +13,10 @@ rwfunc expand_node(int64 #last_node, int64 #depth, int64 #top) -> (*int64 #left,
 
 rwfunc test() -> () {
 	__SCALE__ -> depth:int64
-	L:'[int64]'int64 = {}
-	R:'[int64]'int64 = {}
-	bid:'[int64]'int64 = {}
-	bdep:'[int64]'int64 = {}
+	L/:'[int64]'int64 = {}
+	R/:'[int64]'int64 = {}
+	bid/:'[int64]'int64 = {}
+	bdep/:'[int64]'int64 = {}
 	0 -> nid:int64
 	t0:int64 = time/_now()
 	nid + 1 -> nid:int64
@@ -48,7 +48,7 @@ rwfunc test() -> () {
 		}
 	}
 	0 -> count:int64
-	tid:'[int64]'int64 = {}
+	tid/:'[int64]'int64 = {}
 	0 -> tp:int64
 	root -> tid/{tp}
 	tp + 1 -> tp:int64

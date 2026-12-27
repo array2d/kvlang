@@ -18,7 +18,7 @@ kvlang 的主张是：**程序 = 数据结构 + 函数 + 数据**，且数据结
 
 kvlang 的存储层（kvspace）是自描述的：每个 XValue 携带 langtype，路径携带层次语义（`/`、`/`、坐标）。
 在这个基础上，键族（`base/field`、`base/[i]`）已足以表达异构命名成员，故 kvlang **不做** class/继承/
-typedef 这层类型系统，只保留 `struct` **原型**——原型本身也是 KV 树里的数据（`/lib/<Name>` 索引节点，
+typedef 这层类型系统，只保留 `struct` **原型**——原型本身也是 KV 树里的数据（`/lib/<Name>/` 索引节点，
 字段类型与默认值都是 KV 数据），不引入平行于 kvspace 的注册表（见 [[struct]]）。
 
 强行引入平行类型注册表会带来两个问题：

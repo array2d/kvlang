@@ -1,17 +1,10 @@
 #!/usr/bin/env python3
-"""kvlang tutorial test — 从 .kv 文件 # 期望输出 头注释自动生成测试。
-
-运行依赖（macOS）：
-  - `kvspace` CLI 必须在 PATH：共享后端每用例前由它清空；
-  - DYLD_LIBRARY_PATH 需含 kvspace 前缀的 lib 与 lib/kvspace，以及本仓 bin/。
-缺任何一项都会以明确错误中止，而不是在未清理的后端上继续跑。
-"""
 
 from __future__ import annotations
 
 import argparse
 import csv
-import itertools
+import json
 import os
 import re
 import shutil
@@ -43,52 +36,6 @@ MODULE = sys.modules[__name__]
 # DSN 由 argv 的 `--kvspace=` 决定（见 _C_DSN），这里**不读环境变量**。
 _KV_ENV = {**os.environ}
 
-# shm/fs 后端每用例一个独立文件，见 _case_dsn。
-_BACKEND_TMP = None
-_CASE_SEQ = itertools.count()
-_LAST_BACKEND = None
-
-
-def _drop_backend(dsn: str) -> None:
-    """删掉某个后端 DSN 对应的私有文件（只用于本进程自己造的那些）。
-
-    P1a 控制面独立 store：shm/fs 的控制 store 是 `<dsn>.isa`，一并清理。"""
-    path = dsn.split("://", 1)[1]
-    if dsn.startswith("shm://"):
-        for base in (path, path + ".isa"):
-            for suf in ("", ".sbo.data", ".sbo.head"):
-                try:
-                    os.unlink(base + suf)
-                except OSError:
-                    pass
-    else:
-        shutil.rmtree(path, ignore_errors=True)
-        shutil.rmtree(path + ".isa", ignore_errors=True)
-
-
-def _case_dsn() -> str:
-    """每个用例一个独立的后端文件。
-
-    原实现是在共享路径上 unlink/rmtree 清空。若此时仍有残留进程 mmap 着该文件
-    （上一用例的 kvlanglayout 未完全退出、或并发的另一轮测试），内核要等映射
-    撤销、映射持有者又在等锁，进程会卡在不可中断等待（ps 的 U 态），kill -9
-    无效、只能重启。
-
-    改为各用例写自己的文件：进入新用例时清掉**上一个用例的**（它的进程此时
-    已退出，删它安全），既不碰别人的文件，磁盘也只驻留一份。
-    """
-    global _LAST_BACKEND
-    if _BACKEND_TMP is None:
-        return _C_DSN
-    if _LAST_BACKEND:
-        _drop_backend(_LAST_BACKEND)
-        _LAST_BACKEND = None
-    n = next(_CASE_SEQ)
-    # 只有 shm（G17：durable 的 fs/redis/s3 不在测试面出现，也不留分支）。
-    dsn = f"shm://{_BACKEND_TMP.name}/{n}.shm"
-    _LAST_BACKEND = dsn
-    return dsn
-
 
 def discover(root: Path) -> list[Path]:
     return sorted(root.rglob("*.kv"))
@@ -101,9 +48,7 @@ def parse_expects(f: Path) -> list[str]:
     块：   // 期望输出:
            //   a
            //   b
-    行尾的「（说明）」只在其前面还有内容时才剥离，避免把 `(())` 这类输出本身删掉。
     """
-    tail_note = re.compile(r"(?<=\S)\s+\([^()]*\)\s*$")
     pats = []
     in_block = False
     with open(f) as fh:
@@ -116,7 +61,7 @@ def parse_expects(f: Path) -> list[str]:
                     inline = inline[1:].strip()
                 if inline:
                     for part in inline.split(","):
-                        p = tail_note.sub("", part.strip()).strip()
+                        p = part.strip()
                         if p:
                             pats.append(p)
                     continue
@@ -124,7 +69,7 @@ def parse_expects(f: Path) -> list[str]:
                 continue
             if in_block:
                 if line.startswith("//   ") or line.startswith("// \t"):
-                    p = tail_note.sub("", line[3:].strip()).strip()
+                    p = line[3:].strip()
                     if p:
                         pats.append(p)
                 elif not line.startswith("//"):
@@ -167,10 +112,9 @@ def _extract_bench_us(stdout: str) -> tuple[str, float]:
     lines = stdout.split("\n")
     clean = []
     for line in lines:
-        if line.startswith("__bench_ns:"):
-            bench_us = float(line.split(":")[1].strip()) / 1000.0
-        elif line.startswith("__bench_us:"):
-            bench_us = float(line.split(":")[1].strip())
+        timing = re.fullmatch(r"__bench_(ns|us):\s*(\d+(?:\.\d+)?)", line)
+        if timing:
+            bench_us = float(timing[2]) / (1000 if timing[1] == "ns" else 1)
         else:
             clean.append(line)
     return "\n".join(clean), bench_us
@@ -277,34 +221,73 @@ def run_benchmarks(files: list[Path], errorexit: bool = False) -> int:
     return invalid
 
 
-def _run_test_file(f: Path, expects: list[str], env: dict) -> tuple[bool, str]:
+LIBRARIES = {
+    "04-ndarray": ("xv",),
+    "13-stdlib/duration": ("time/duration",),
+    "13-stdlib/kvlang": ("math", "string"),
+    "13-stdlib/math": ("math",),
+    "13-stdlib/path": ("string", "path"),
+    "13-stdlib/string": ("string",),
+    "13-stdlib/time": ("time",),
+    "13-stdlib/xv": ("xv",),
+    "14-networld": ("string", "path", "networld/fs", "networld/edit", "networld/python", "networld/shell"),
+    "15-vthread": ("string", "networld/shell"),
+}
+
+
+def expected_diagnostic(source: Path) -> str:
+    marker = re.search(r"^// 期望错误: (.+)$", source.read_text(encoding="utf-8"), re.MULTILINE)
+    return marker[1].strip() if marker else ""
+
+
+def _run_test_file(f: Path, expects: list[str], env: dict, diagnostic: str = "",
+                   compiler: Path | None = None) -> tuple[bool | None, str]:
     """Rust layout → kvspace(dsn) → runtime（bin/kvlang，链 C ABI），检查输出。"""
-    rel = str(f.relative_to(ROOT))
-    dsn = _case_dsn()
-    if dsn == _C_DSN:
-        _flush_backend()  # 只有共享后端（redis 等）才需要显式清空
-    # P1a：layout 前必须由 runtime-c 发布控制 store 的 /‥isa（全 live registry）。
+    group = f.parent.relative_to(ROOT / "tutorial").as_posix()
+    libraries = [ROOT / "stdlib" / (name + ".kv") for name in LIBRARIES.get(group, ())]
+    if f.name == "lib_b.kv":
+        libraries.append(f.with_name("lib_a.kv"))
+    store = Path(_C_DSN.removeprefix("shm://")).resolve()
     kernels = sorted((ROOT / "rwkernel").rglob("_*.c"))
-    boot = subprocess.run([LAYOUT_BIN, "rwkernel", dsn, "clang", *kernels], capture_output=True,
-                          text=True, timeout=60, cwd=str(ROOT),
-                          env={**env, "KVSPACE": dsn})
-    if boot.returncode != 0:
-        return False, f"rwkernel registration failed: {boot.stderr.strip()[:100]}"
-    layout = subprocess.run([LAYOUT_BIN, rel, dsn], capture_output=True, text=True,
-                            timeout=60, cwd=str(ROOT), env=env)
-    if layout.returncode != 0:
-        return False, f"layout failed: {layout.stderr.strip()[:100]}"
-    try:
-        crun = subprocess.run([TERM_BIN, "run", dsn, "/lib/test"], capture_output=True, text=True,
-                              timeout=CASE_TIMEOUT, cwd=str(ROOT), env={**env, "KVSPACE": dsn})
-    except subprocess.TimeoutExpired:
-        return False, "timeout"
-    if crun.returncode != 0:
-        return False, f"term exit {crun.returncode}: {crun.stderr.strip()[:100]}"
-    ok, detail = _compare_lines(expects, crun.stdout)
-    if not ok:
-        return False, detail
-    return True, crun.stdout[:200]
+    output = []
+    with tempfile.TemporaryDirectory(dir=store.parent, prefix=store.name + ".") as directory:
+        address = f"shm://{directory}/library"
+        environment = {**env, "KVSPACE": address, "PATH": str(Path(TERM_BIN).parent) + os.pathsep + env["PATH"]}
+        boot = subprocess.run([LAYOUT_BIN, "rwkernel", address, "clang", *kernels], capture_output=True,
+                              text=True, timeout=60, cwd=ROOT, env=environment)
+        if boot.returncode != 0:
+            return False, f"rwkernel registration failed: {boot.stderr.strip()[:100]}"
+        for source in [*libraries, f]:
+            layout = subprocess.run([LAYOUT_BIN, source, address], capture_output=True, text=True,
+                                    timeout=60, cwd=ROOT, env=environment)
+            if source == f and diagnostic:
+                if layout.returncode == 0:
+                    return False, f"layout accepted source, expected {diagnostic}"
+                return layout.returncode == 1 and diagnostic in layout.stderr, layout.stderr.strip()[:240]
+            if layout.returncode != 0:
+                return False, f"{source.name} layout failed: {layout.stderr.strip()[:140]}"
+            if source == f and compiler:
+                compiled = subprocess.run([compiler, "compile", address, "/lib/", "--rwfunc-only",
+                                           "-fdiagnostics-format=json"], capture_output=True, text=True,
+                                          timeout=CASE_TIMEOUT, cwd=directory, env=environment)
+                if compiled.returncode != 0:
+                    if compiled.returncode == 1 and compiled.stderr.startswith("{"):
+                        problem = json.loads(compiled.stderr.splitlines()[0])
+                        if problem.get("code") == "empty-library":
+                            return None, "initializer only"
+                    return False, f"v9 exit {compiled.returncode}: {compiled.stderr.strip()[-210:]}"
+            entries = layout.stdout.removeprefix("ENTRY=").strip().splitlines()
+            if source == f and not entries:
+                entries = ["test"]
+            for name in entries:
+                execution = subprocess.run([TERM_BIN, "run", address, "/lib/" + name], capture_output=True, text=True,
+                                           timeout=CASE_TIMEOUT, cwd=directory, env=environment)
+                if execution.returncode != 0:
+                    return False, f"{name} exit {execution.returncode}: {execution.stderr.strip()[:140]}"
+                output.append(execution.stdout)
+    actual, _ = _extract_bench_us("".join(output))
+    ok, detail = _compare_lines(expects, actual)
+    return ok, actual[:200] if ok else detail
 
 
 def _normalize_output_lines(text: str) -> list[str]:
@@ -338,7 +321,7 @@ def _compare_lines(expects: list[str], actual_stdout: str) -> tuple[bool, str]:
 
 def main():
     # 三个名字用于 argv 的 default=，所以 global 必须在**任何使用之前**声明。
-    global _C_DSN, _BACKEND_TMP, LAYOUT_BIN, TERM_BIN, CASE_TIMEOUT
+    global _C_DSN, LAYOUT_BIN, TERM_BIN, CASE_TIMEOUT
     ap = argparse.ArgumentParser(description="tutorial test")
     ap.add_argument("--filter", default="", help="按路径子串过滤（如 11-string/01 / 08-leetcode/01）")
     ap.add_argument("--no-build", action="store_true", help="skip make build")
@@ -348,23 +331,24 @@ def main():
                     help="DSN，必填且只接受 shm://（如 shm:///tmp/kv.shm）；无默认值")
     ap.add_argument("--layout-bin", default=LAYOUT_BIN, help="kvlanglayout 路径")
     ap.add_argument("--term-bin", default=TERM_BIN, help="kvlang 路径")
+    ap.add_argument("--v9-bin", type=Path, help="在另一个独立的 KVSpace 中用 v9 自动融合，核对相同的输出断言")
     ap.add_argument("--case-timeout", type=int, default=CASE_TIMEOUT,
                     help=f"单用例运行超时（秒），默认 {CASE_TIMEOUT}")
     args = ap.parse_args()
-    LAYOUT_BIN, TERM_BIN = args.layout_bin, args.term_bin
+    LAYOUT_BIN, TERM_BIN = str(Path(args.layout_bin).resolve()), str(Path(args.term_bin).resolve())
     CASE_TIMEOUT = args.case_timeout
+    compiler = args.v9_bin.resolve() if args.v9_bin else None
     _C_DSN = args.kvspace
     if not _C_DSN:
         ap.error("缺少 --kvspace=：DSN 必填且只接受 shm://，例如 "
                  "--kvspace=shm:///tmp/kv.shm（无默认值）")
     if not _C_DSN.startswith("shm://"):
         ap.error(f"--kvspace 只接受 shm://，收到 {_C_DSN!r}")
-    _BACKEND_TMP = tempfile.TemporaryDirectory(prefix="kvlang-tut-")
 
     files = [f for f in discover(ROOT / "tutorial")
              if args.filter in str(f)]
 
-    print(f"kvlang: {os.path.abspath(KV)}")
+    print(f"kvlang: {TERM_BIN}")
     print(f"KVSPACE: {_C_DSN}")
     prefix = "kvlang"
 
@@ -375,7 +359,7 @@ def main():
         print(f"{YELLOW}no .kv files found{NC}")
         sys.exit(0)
 
-    passed = failed = skipped = 0
+    passed = failed = skipped = compared = 0
     failures: list[dict] = []
     for f in files:
         rel = str(f.relative_to(ROOT))
@@ -384,10 +368,21 @@ def main():
             skipped += 1
             continue
         expects = parse_expects(f)
-        if not expects:
+        diagnostic = "" if expects else expected_diagnostic(f)
+        if not expects and not diagnostic:
+            skipped += 1
             continue
         try:
-            ok, detail = _run_test_file(f, expects, _KV_ENV)
+            ok, detail = _run_test_file(f, expects, _KV_ENV, diagnostic)
+            if ok and compiler and expects:
+                optimized, detail = _run_test_file(f, expects, _KV_ENV, compiler=compiler)
+                if optimized is None:
+                    print(f"{YELLOW}  {rel}: {detail}{NC}")
+                else:
+                    compared += 1
+                    ok = optimized
+                    if not ok:
+                        detail = "v9: " + detail
             if ok:
                 print(f"{GREEN}✅ {prefix} {rel}{NC}")
                 passed += 1
@@ -409,6 +404,8 @@ def main():
                 sys.exit(1)
 
     _write_csv(failures)
+    if compiler:
+        print(f"v9 compare: {compared}")
     print(f"{YELLOW}══ {GREEN}PASS:{passed}{YELLOW}  {RED}FAIL:{failed}{YELLOW}  SKIP:{skipped} ══{NC}")
     print(f"report: {FAIL_CSV}")
     sys.exit(0 if failed == 0 else 1)
@@ -434,6 +431,18 @@ def _write_benchmark_csv(rows: list[dict[str, str]]) -> None:
         )
         w.writeheader()
         w.writerows(rows)
+
+
+class TutorialOutputTest(unittest.TestCase):
+    def test_timing_is_separate_from_program_output(self):
+        self.assertEqual(_extract_bench_us("hello\n__bench_ns: 1005\n"), ("hello\n", 1.005))
+        self.assertEqual(_extract_bench_us("__bench_us: 3.5\n"), ("", 3.5))
+        self.assertEqual(_extract_bench_us("__bench_ns: 1:2\n"), ("__bench_ns: 1:2\n", 0.0))
+
+    def test_edit_checks_each_line_and_status(self):
+        expected = parse_expects(ROOT / "tutorial/14-networld/12-edit.kv")
+        start = expected.index("rolled= ( 1 , 1 , 2 )")
+        self.assertEqual(expected[start + 1:start + 5], ["keep= alpha", "B", "alpha", "G"])
 
 
 class BenchmarkTest(unittest.TestCase):
@@ -560,7 +569,8 @@ class BenchmarkTest(unittest.TestCase):
             mock.patch.object(MODULE, "run_benchmarks", return_value=0) as bench,
             mock.patch.object(subprocess, "run") as run,
             mock.patch.object(
-                sys, "argv", ["test.py", "--bench", "--no-build", "--filter", "keep"],
+                sys, "argv",
+                ["test.py", "--bench", "--no-build", "--filter", "keep", f"--kvspace=shm://{self.root}/store"],
             ),
             self.assertRaises(SystemExit) as exit_context,
         ):

@@ -1,0 +1,36 @@
+// guess_number: 二分查找猜数字（Python Tutorial §4.4）
+// 算法: while 循环 + 二分查找，在 [1,100] 中找 target=73
+// 来源: Python Tutorial §4.4
+// 期望输出:
+//   found 73 in 6 guesses
+def guess_number() -> (*int64 #attempts) {
+	73 -> target:int64
+	lo:int64 = 1
+	hi:int64 = 100
+	0 -> tries:int64
+	found:int64 = 0
+	while (found == 0) {
+		s:int64 = lo + hi
+		s ÷ 2 -> mid:int64
+		tries = tries + 1
+		mid == target -> hit:bool
+
+		if (hit) {
+			found = 1
+		} else {
+			too_low:bool = mid < target
+
+			if (too_low) {
+				mid + 1 -> lo
+			} else {
+				hi = mid - 1
+			}
+		}
+	}
+	_println("found", target, "in", tries, "guesses")
+	*attempts = tries
+}
+
+def test() -> () {
+	guess_number() -> attempts:int64
+}

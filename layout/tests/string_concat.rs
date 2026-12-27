@@ -52,7 +52,7 @@ fn op_texts(db: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for c in kv.list("/lib/t/.text/", false, false) {
         let name = c.trim_end_matches('/').to_string();
-        if !name.starts_with('[') || !name.ends_with(",0]") {
+        if !name.starts_with("@[2]int32:") || !name.ends_with(",0") {
             continue;
         }
         let key = format!("/lib/t/.text/{name}");
@@ -82,6 +82,14 @@ fn string_plus_becomes_concat() {
         ops.iter().any(|(k, t)| k == "rwkernel" && t == "string/_concat"),
         "expected string/concat rwkernel, got {ops:?}"
     );
+}
+
+#[test]
+fn dereferenced_parameters_use_string_addition() {
+    let source = "def t(*[]char/utf32 #left, *[]char/utf32 #right) -> (*[]char/utf32 #result) {\n*left + *right -> *result\n}\n";
+    let fixture = layout("parameters", source, &[]);
+    assert!(fixture.out.status.success(), "{}", String::from_utf8_lossy(&fixture.out.stderr));
+    assert!(op_texts(&fixture.db).iter().any(|(_, name)| name == "string/_concat"));
 }
 
 #[test]

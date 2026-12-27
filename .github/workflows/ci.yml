@@ -20,6 +20,11 @@ jobs:
       - name: Compare interpreted and compiled scalar calls
         run: |
           set -euo pipefail
+          make check-kvspace-head KVSPACE_SRC="$RUNNER_TEMP/kvspace"
+          cc -std=c11 -I"$RUNNER_TEMP/kvspace/include" layout/tests/test_define_rwkernel.c -ldl -o "$RUNNER_TEMP/test_define_rwkernel"
+          suffix=so
+          if [ "$(uname -s)" = Darwin ]; then suffix=dylib; fi
+          "$RUNNER_TEMP/test_define_rwkernel" "lib/libkvlanglayout.$suffix" "lib/libkvspace.$suffix"
           store="shm://$RUNNER_TEMP/library"
           cat >"$RUNNER_TEMP/score.kv" <<'SOURCE'
           def add(*int64 #left, *int64 #right) -> (*int64 #difference) {
@@ -173,7 +178,7 @@ jobs:
           }
           SOURCE
           bin/kvlanglayout "$RUNNER_TEMP/score.kv" "$store"
-          bin/kvlanglayout tutorial/runtimec/01-basics/chinese_ident.kv "$store"
+          bin/kvlanglayout tutorial/01-basics/chinese_ident.kv "$store"
           bin/v9 check "$store" /lib/opposite
           if bin/v9 check "$store" /lib/absolute; then exit 1; fi
           bin/kvlanglayout rwkernel "$store" gcc rwkernel/_abs.c
@@ -223,7 +228,7 @@ jobs:
           make benchmark BENCHMARK_OPTIONS="--check-fusion"
           sed 's/__SCALE__/64/g' "$cases"/quicksort/quicksort.kv | bin/kvlanglayout /dev/stdin "$store"
           bin/v9 compile "$store" /lib/split_partition
-          bin/kvlanglayout tutorial/runtimec/06-algo/gcd.kv "$store"
+          bin/kvlanglayout tutorial/06-algo/gcd.kv "$store"
           sed 's/__SCALE__/10/g' "$cases"/fib/fib.kv | bin/kvlanglayout /dev/stdin "$store"
           sed 's/__SCALE__/6/g' "$cases"/nqueens/nqueens.kv | bin/kvlanglayout /dev/stdin "$store"
           sed 's/__SCALE__/2000/g' "$cases"/iops/iops.kv | bin/kvlanglayout /dev/stdin "$store"
@@ -295,11 +300,12 @@ jobs:
           #include "_int64.c"
           #include "_float64.c"
           #include "string/_concat.c"
+          #include "compactarray/_reshape.c"
           #include <math.h>
           static KVLangSlot test_input(const char *type, const void *body, size_t length) {
               return (KVLangSlot){{(const uint8_t *)type, strlen(type)}, {body, length}};
           }
-          static void check_value(void *space, const kvspace_anchor_t *anchor, const char *key, const char *type, const void *body, size_t length) {
+          static const uint8_t *check_value(void *space, const kvspace_anchor_t *anchor, const char *key, const char *type, const void *body, size_t length) {
               uint64_t offset;
               assert(kvspaceResolveOffset(space, key, strlen(key), anchor, KVSPACE_TEXT_STRICT, &offset) == 0);
               const uint8_t *wire = kvspaceXvalueInProcessAddress(space) + offset;
@@ -307,6 +313,7 @@ jobs:
               assert(kvlangXvalueAttrLangtype(wire, &actual) == strlen(type) && !memcmp(type, actual, strlen(type)));
               assert(((const kvspaceXvalueHead *)wire)->bodylen == length);
               assert(!memcmp(wire + KVSPACE_XVALUE_HEAD_LEN, body, length));
+              return wire;
           }
           static void check_slot_types(void *space, const kvspace_anchor_t *frame) {
               KVLangSlot inputs[2];
@@ -356,6 +363,19 @@ jobs:
               call.type = "[]char/ascii";
               assert(rwkernel_string_concat(&call) == 0);
               check_value(space, frame, "converted", "[]char/ascii", "ab", 2);
+
+              const int64_t data[] = {1, 2, 3, 4, 5, 6};
+              const uint8_t *wire = kvlangXvalueNewKey(space, encoded, length, frame, KVSPACE_KEY_BINARY,
+                                                      (const uint8_t *)data, sizeof data, "[6]int64");
+              assert(wire);
+              call.type = "[+]int64";
+              inputs[0] = test_input("int64", &(int64_t){2}, 8);
+              inputs[1] = test_input("int64", &(int64_t){3}, 8);
+              assert(rwkernel_compactarray_reshape(&call) == 0);
+              assert(check_value(space, frame, "converted", "[2,3]int64", data, sizeof data) == wire);
+              inputs[1] = test_input("int64", &(int64_t){4}, 8);
+              assert(rwkernel_compactarray_reshape(&call) == -EINVAL);
+              assert(check_value(space, frame, "converted", "[2,3]int64", data, sizeof data) == wire);
           }
           static void complete_clock(KVLangRuntime *runtime, uint64_t identifier) {
               KVLangSlot output;
@@ -390,7 +410,7 @@ jobs:
               assert(destroyvthread(runtime, identifier) == 0);
           }
           static void check_partial_writes(KVLangRuntime *runtime) {
-              const char *calls[] = {"/lib/observe/.text/[1,0]", "/lib/reorder/.text/[1,0]"};
+              const char *calls[] = {"/lib/observe/.text/@[2]int32:1,0", "/lib/reorder/.text/@[2]int32:1,0"};
               for (unsigned index = 0; index < 2; ++index) {
                   uint64_t offset;
                   assert(kvspaceResolveOffset(runtime->kvspace, calls[index], strlen(calls[index]), NULL, KVSPACE_TEXT_STRICT, &offset) == 0);
@@ -441,7 +461,7 @@ jobs:
                   if (item->rebind) {
                       for (int step = 0; step < 3; ++step) assert(stepvthread(runtime, identifier) == 0);
                       char binding[128], key[128];
-                      snprintf(binding, sizeof binding, "/vthread/@uint64:%llu/@uint32:2/[0,%d]",
+                      snprintf(binding, sizeof binding, "/vthread/@uint64:%llu/@uint32:2/@[2]int32:0,%d",
                                (unsigned long long)identifier, item->rebind);
                       snprintf(key, sizeof key, "/vthread/@uint64:%llu/@uint32:1/one", (unsigned long long)identifier);
                       assert(kvlangXvalueNewPtr(runtime->kvspace, binding, (const uint8_t *)key, strlen(key), "int64"));
@@ -512,8 +532,8 @@ jobs:
               snprintf(path, sizeof path, "/vthread/@uint64:%llu/@uint32:2/", (unsigned long long)identifier);
               kvspace_anchor_t frame;
               assert(kvspaceAnchorOf(resumed.kvspace, path, strlen(path), NULL, KVSPACE_TEXT_STRICT, &frame) == 0);
-              const char *targets[] = {"@uint32:2/next‥1", "@uint32:2/sum‥1", "@uint32:2/sum", "[0,-1]", "[0,1]"};
-              const char *columns[] = {"[0,-1]", "[0,-2]", "[0,-3]", "[0,-4]", "[0,1]"};
+              const char *targets[] = {"@uint32:2/next‥1", "@uint32:2/sum‥1", "@uint32:2/sum", "@[2]int32:0,-1", "@[2]int32:0,1"};
+              const char *columns[] = {"@[2]int32:0,-1", "@[2]int32:0,-2", "@[2]int32:0,-3", "@[2]int32:0,-4", "@[2]int32:0,1"};
               for (unsigned index = 0; index < sizeof columns / sizeof *columns; ++index) {
                   uint8_t encoded[160];
                   uint64_t length;
@@ -541,6 +561,8 @@ jobs:
               }
               assert(kvspaceResolveOffset(runtime->kvspace, "_1", 2, &frames[1], KVSPACE_TEXT_LITERAL, &offset) == -ENOENT);
               assert(kvspaceResolveOffset(runtime->kvspace, "final", 5, &frames[0], KVSPACE_TEXT_LITERAL, &offset) == -ENOENT);
+              assert(kvspaceResolveOffset(runtime->kvspace, "[0,-1]", 6, &frames[2], KVSPACE_TEXT_LITERAL, &offset) == -ENOENT);
+              assert(kvlangXvalueNewAt(runtime->kvspace, "[0,-1]", &frames[2], (const uint8_t *)&identifier, 8, "uint64"));
               assert(stepvthread(runtime, identifier) == 0);
               check_value(runtime->kvspace, &frames[0], "initial", "int64", &(int64_t){6}, 8);
               check_value(runtime->kvspace, &frames[0], "final", "int64", &(int64_t){7}, 8);
@@ -551,7 +573,7 @@ jobs:
                   snprintf(path, sizeof path, "/vthread/@uint64:%llu/@uint32:1/%s", (unsigned long long)identifier, leaf);
                   assert(kvspaceKeyEncode(path, strlen(path), NULL, KVSPACE_TEXT_STRICT, encoded, sizeof encoded, &length) == 0);
                   for (unsigned index = 1; index < 3; ++index) {
-                      check_value(runtime->kvspace, &frames[index], column < 0 ? "[0,-1]" : "[0,1]", "*int64", encoded, length);
+                      check_value(runtime->kvspace, &frames[index], column < 0 ? "@[2]int32:0,-1" : "@[2]int32:0,1", "*int64", encoded, length);
                   }
               }
               assert(destroyvthread(runtime, identifier) == 0);
@@ -569,7 +591,7 @@ jobs:
                   uint64_t length;
                   assert(kvspaceKeyEncode(key, 2, NULL, KVSPACE_KEY_SEGMENTS, encoded, sizeof encoded, &length) == 0);
                   assert(kvlangXvalueNewKey(runtime->kvspace, key, 2, NULL, KVSPACE_KEY_SEGMENTS, (uint8_t *)&input, 8, "int64"));
-                  assert(kvlangXvalueNewAt(runtime->kvspace, column < 0 ? "[0,-1]" : "[0,1]", &frames[0], encoded, length, "*int64"));
+                  assert(kvlangXvalueNewAt(runtime->kvspace, column < 0 ? "@[2]int32:0,-1" : "@[2]int32:0,1", &frames[0], encoded, length, "*int64"));
               }
               assert(runvthread(runtime, identifier) == KVLANG_DONE);
               assert(kvspaceResolveOffset(runtime->kvspace, key, 2, NULL, KVSPACE_KEY_SEGMENTS, &offset) == 0);
@@ -581,7 +603,7 @@ jobs:
               uint8_t encoded[1600];
               uint64_t length;
               assert(kvspaceKeyEncode(key, 2, NULL, KVSPACE_KEY_SEGMENTS, encoded, sizeof encoded, &length) == 0);
-              snprintf(path, sizeof path, "/vthread/@uint64:%llu/@uint32:1/[0,1]", (unsigned long long)identifier);
+              snprintf(path, sizeof path, "/vthread/@uint64:%llu/@uint32:1/@[2]int32:0,1", (unsigned long long)identifier);
               assert(kvlangXvalueNewT(runtime->kvspace, path, encoded, length, "*int64"));
               assert(runvthread(runtime, identifier) == KVLANG_HOST);
               complete_clock(runtime, identifier);
@@ -734,12 +756,12 @@ jobs:
                   return 0;
               }
               if (argc == 3 && !strcmp(argv[2], "source")) {
-                  const char *parameter = "/lib/renamed/.param/[0,-1]";
+                  const char *parameter = "/lib/renamed/.param/@[2]int32:0,-1";
                   uint64_t offset;
                   assert(kvspaceResolveOffset(runtime.kvspace, parameter, strlen(parameter), NULL, KVSPACE_TEXT_STRICT, &offset) == 0);
                   uint8_t *wire = kvspaceXvalueInProcessAddress(runtime.kvspace) + offset;
                   wire[KVSPACE_XVALUE_HEAD_LEN + ((kvspaceXvalueHead *)wire)->bodylen - 1] = 'z';
-                  const char *keys[] = {"/lib/increment_counters/.text/[1,0]", "/lib/prime_sieve/.text/[6,0]", "/lib/test/.src"};
+                  const char *keys[] = {"/lib/increment_counters/.text/@[2]int32:1,0", "/lib/prime_sieve/.text/@[2]int32:6,0", "/lib/test/.src"};
                   for (size_t index = 0; index < sizeof keys / sizeof keys[0]; ++index)
                       assert(kvspaceFree(runtime.kvspace, keys[index], strlen(keys[index]), NULL, KVSPACE_TEXT_STRICT) == 0);
                   kvspaceClose(runtime.kvspace);
@@ -1118,29 +1140,33 @@ jobs:
           SOURCE
           "$RUNNER_TEMP/launchrwkernel" "$source_store" relay
           bin/kvlanglayout /dev/stdin "$source_store" <<'SOURCE'
-          struct Entry {
+          def Entry/ {
               score:int64=0
               active:bool=false
           }
-          def initialize_entry(*int64 #n) -> (*Entry #record) {
+          def initialize_entry(*int64 #n) -> (*Entry/ #record) {
               *n -> (*record)/score
               true -> (*record)/active
           }
-          def transfer_entry(*Entry #source) -> (*Entry #target) {
+          def transfer_entry(*Entry/ #source) -> (*Entry/ #target) {
               (*source)/score -> (*target)/score
               (*source)/active -> (*target)/active
           }
-          def increase_entry() -> (inplace *Entry #record) {
+          def relay_entry(*Entry/ #source) -> (*Entry/ #target) {
+              transfer_entry(*source/) -> *target/
+          }
+          def increase_entry() -> (inplace *Entry/ #record) {
               (*record)/score + 1 -> (*record)/score
           }
           def entries() -> () {
-              initialize_entry(891) -> first:Entry
-              transfer_entry(first) -> second:Entry
-              increase_entry() -> second
-              _println(first/score, first/active, second/score, second/active)
+              initialize_entry(891) -> first/:Entry/
+              relay_entry(first/) -> second/:Entry/
+              31 -> first:int64
+              increase_entry() -> second/
+              _println(first/score, first/active, second/score, second/active, first)
           }
           SOURCE
-          test "$(bin/kvlang run "$source_store" /lib/entries)" = "891 true 892 true"
+          test "$(bin/kvlang run "$source_store" /lib/entries)" = "891 true 892 true 31"
           bin/kvlanglayout /dev/stdin "$source_store" <<'SOURCE'
           def advance_value() -> (inplace *int64 #value) { *value + 1 -> *value }
           def optional_value(optional *int64 #input) -> (optional *int64 #output) {
@@ -1226,7 +1252,7 @@ jobs:
           }
           def late_character() -> () {
               "A中🌱" -> text:[]char/utf32
-              table:'int64'int64 = {}
+              table/:'int64'int64 = {}
               0 -> one:int64
               0 -> two:int64
               while (two < 4) {
@@ -1239,7 +1265,7 @@ jobs:
               _println(one)
           }
           def late_member() -> () {
-              table:'int64'int64 = {}
+              table/:'int64'int64 = {}
               0 -> zero:int64
               0 -> table/{zero}
               0 -> one:int64
@@ -1466,7 +1492,7 @@ jobs:
               22 -> values[1,0]
               values[0,2] -> left:int64
               values[1,0] -> right:int64
-              counters:'int64'int64 = {}
+              counters/:'int64'int64 = {}
               1 -> key:int64
               counters/{key} != None -> before:bool
               0 -> counters/{key}
@@ -1484,15 +1510,15 @@ jobs:
               (*table)/{*index} -> *dynamic_value
           }
           def map_keys() -> () {
-              numbers:'int64'int64 = {}
-              text:'[]char/utf8'int64 = {}
-              wide:'[]char/utf32'int64 = {}
-              ascii:'[]char/ascii'int64 = {}
-              flags:'bool'int64 = {}
-              prices:'float64'int64 = {}
+              numbers/:'int64'int64 = {}
+              text/:'[]char/utf8'int64 = {}
+              wide/:'[]char/utf32'int64 = {}
+              ascii/:'[]char/ascii'int64 = {}
+              flags/:'bool'int64 = {}
+              prices/:'float64'int64 = {}
               65 -> integer:int64
-              put_member(integer) -> numbers
-              lookup_member(numbers, integer) -> (first:int64, second:int64)
+              put_member(integer) -> numbers/
+              lookup_member(numbers/, integer) -> (first:int64, second:int64)
               "65" -> digits:[]char/utf8
               "@int64:65" -> name:[]char/utf8
               "字🌱" -> sprout:[]char/utf32
@@ -1514,16 +1540,16 @@ jobs:
               _println(first, second, third, fourth, fifth, sixth, seventh, eighth)
           }
           def wrong_group() -> (*'int64'int64 #table) {
-              local:'int64'int64 = {}
+              local/:'int64'int64 = {}
               0 -> i:int64
               1 -> local/{i}
           }
           def pending_member() -> () {
-              table:'int64'int64 = {}
-              wrong_group() -> table
+              table/:'int64'int64 = {}
+              wrong_group() -> table/
           }
           def invalid_segment() -> () {
-              table:'[]char/utf8'int64 = {}
+              table/:'[]char/utf8'int64 = {}
               "sub/key" -> key:[]char/utf8
               1 -> table/{key}
           }
@@ -1601,7 +1627,7 @@ jobs:
           store='shm://'+str(work/'space')
           def command(*args,source=None):
               result = subprocess.run(args, input=source, text=True, capture_output=True, timeout=20)
-              assert result.returncode == 0, (args, result.stderr)
+              assert result.returncode == 0, (args, result.stdout, result.stderr)
               return result
           def layout(source):
               command("bin/kvlanglayout","/dev/stdin",store,source=source)
@@ -1612,7 +1638,148 @@ jobs:
           def statistics(path):
               result = command("bin/v9","check",store,path,"--statistics","-fdiagnostics-format=json")
               return [json.loads(line) for line in result.stderr.splitlines()]
-          assert statistics("/lib/")[-1] == {"level":"summary","compute":48,"slot":11,"host":25}
+          assert statistics("/lib/")[-1] == {"level":"summary","compute":48,"slot":27,"host":25}
+          layout("""def total(*[]int64 #data) -> (*int64 #result) {
+            sum:int64 = 0
+            for (element in *data) { sum + element -> sum }
+            sum -> *result
+          }
+          def change() -> (inplace *[]int64 #data) { compactarray/_set(2,42) -> *data }
+          def test() -> () {
+            empty:[]int64 = []
+            vector:[]int64 = [1,2,3]
+            matrix:[2,3]float64 = [1.5...]
+            zero:[4]int64 = []
+            large:[]int64 = [ELEMENTS]
+            change() -> vector
+            _println(compactarray/_numel(empty),total(vector),zero[3])
+            _println(compactarray/_numel(matrix),matrix[1,2])
+            _println(compactarray/_numel(large),large[1024])
+          }""".replace("ELEMENTS",",".join(map(str,range(1025)))))
+          expected = "0 45 0\n6 1.5\n1025 1024\n"
+          assert run().stdout == expected
+          command("bin/v9","compile",store,"/lib/","--rwfunc-only")
+          assert run().stdout == expected
+          for invalid in ("a:[3]int64 = [1]", "a:[]int64 = [1,2.5]", "a:[]int64 = [1...]",
+                          "a:[2,3]int64 = [1,2,3]", "a:[]float64 = [1]"):
+              failed = subprocess.run(["bin/kvlanglayout","/dev/stdin",store], text=True, capture_output=True,
+                                      input="def bad() -> () { "+invalid+" }")
+              assert failed.returncode and "layout failed" in failed.stderr, (invalid,failed)
+          for index in (-1,3):
+              layout("def outside() -> () {\n a:[]int64 = [1,2,3]\n _println(a["+str(index)+"])\n}")
+              failed = subprocess.run(["bin/kvlang","run",store,"/lib/outside"], text=True, capture_output=True)
+              assert failed.returncode and not failed.stdout and "/lib/outside/.text/[2,0]" in failed.stderr, failed
+          layout("""def reshape(*int64 #rows) -> (inplace *[+]int64 #data) {
+            compactarray/_reshape(*rows,3) -> *data
+          }
+          def test() -> () {
+            values:[+]int64 = [1,2,3,4,5,6]
+            reshape(2) -> values
+            compactarray/_shape(values) -> axes:[]int64
+            _println(axes[0], axes[1], values[1,2], xvalue/_langtype(values), xvalue/_bodylen(values))
+            compactarray/_set(0,1,42) -> values
+            compactarray/_reshape(6) -> values
+            compactarray/_copy(values) -> copied:[]int64
+            compactarray/_set(1,9) -> copied
+            compactarray/_slice(values,1,3) -> part:[]int64
+            compactarray/_reinterpret(part) -> bytes:[]uint8
+            compactarray/_reinterpret(bytes) -> decoded:[]int64
+            _println(values[1],copied[1],part[0],decoded[1],xvalue/_langtype(bytes))
+            label:[2]char/utf8 = "é"
+            _println(xvalue/_langtype(label),xvalue/_bodylen(label))
+            source:[]char/utf32 = "hello"
+            compactarray/_reinterpret(source) -> raw:[]uint8
+            compactarray/_reinterpret(raw) -> restored:[]char/utf32
+            _println(restored,xvalue/_bodylen(raw))
+          }""")
+          expected = "2 3 6 [2,3]int64 48\n42 9 42 3 [16]uint8\n[2]char/utf8 2\nhello 20\n"
+          assert run().stdout == expected
+          command("bin/v9","compile",store,"/lib/","--rwfunc-only")
+          assert run().stdout == expected
+          for invalid in ('data:[]int64 = [1,2,3]\nreshape(1) -> data',
+                          'data:[3]int64 = [1,2,3]\ncompactarray/_reshape(1,3) -> data',
+                          'label:[1]char/utf8 = "é"'):
+              failed = subprocess.run(["bin/kvlanglayout","/dev/stdin",store], text=True, capture_output=True,
+                                      input="def bad() -> () {\n"+invalid+"\n}")
+              assert failed.returncode and "TypeError" in failed.stderr, (invalid,failed)
+          layout("""def test() -> () {
+            text:[]char/utf32 = "序🚀世界"
+            string/_encode(text) -> encoded:[]char/utf8
+            string/_encode(encoded) -> decoded:[]char/utf32
+            _println(decoded, xvalue/_bodylen(encoded))
+            _println(string/_formatint(-9223372036854775808,10),string/_formatint(35,36))
+            _println(string/_slice(text,1,3),string/_find(text,"🚀世"),string/_find(text,"天"))
+            _println(string/_cmp("Ā","ÿ"),string/_cmp("中文","中文"),string/_cmp("a","aa"))
+            _println(string/_find(text,""),string/_len(string/_slice(text,4,4)))
+            values/:'int64'int64 = {}
+            _println(kvspace/_listlen(values/))
+            values/1 = 33
+            values/515 = 22
+            sum:int64 = 0
+            for (value in values/) { sum + value -> sum }
+            _println(kvspace/_listlen(values/), sum)
+            labels/:'[]char/utf32'int64 = {}
+            label:[]char/utf32 = "🚀"
+            labels/{label} = 7
+            kvspace/_listat(labels/,0) -> key:[]char/utf32
+            _println(key,labels/{key})
+            weights/:'float64'int64 = {}
+            weight:float64 = 1.25
+            weights/{weight} = 4
+            kvspace/_listat(weights/,0) -> number:float64
+            _println(number,weights/{number})
+            grid/:'[2]int32'int64 = {}
+            17 -> grid/[-3,9]
+            kvspace/_listat(grid/,0) -> cell:[2]int32
+            _println(grid/{cell})
+            points/:'[2]float64'int64 = {}
+            19 -> points/[-0.0,1.0]
+            37 -> points/[0.0,1.0]
+            kvspace/_listat(points/,0) -> first:[2]float64
+            kvspace/_listat(points/,1) -> second:[2]float64
+            _println(kvspace/_listlen(points/),points/[-0.0,1.0],points/[0.0,1.0],points/{first} + points/{second})
+          }""")
+          expected = "序🚀世界 13\n-9223372036854775808 z\n🚀世 1 -1\n1 0 -1\n0 0\n0\n2 55\n🚀 7\n1.25 4\n17\n2 19 37 56\n"
+          assert run().stdout == expected
+          command("bin/v9","compile",store,"/lib/","--rwfunc-only")
+          assert run().stdout == expected
+          for body in ('t:[]char/utf8 = "ABC"\ncompactarray/_reinterpret(t) -> bad:[]char/utf32',
+                       'string/_encode("é") -> bad:[]char/ascii','_println(string/_formatint(1,37))',
+                       '_println(string/_slice("字符",-1,1))','_println(string/_slice("字符",2,1))',
+                       '_println(string/_slice("字符",0,3))',"m/:'int64'int64 = {}\nkvspace/_listat(m/,0) -> k:int64"):
+              layout("def outside() -> () {\n" + body + "\n}")
+              failed = subprocess.run(["bin/kvlang","run",store,"/lib/outside"], text=True, capture_output=True)
+              assert failed.returncode and not failed.stdout and "/lib/outside/.text/" in failed.stderr, failed
+          layout("""def Sample/ { point/:Location/={}; point:int64=58 }
+          def Location/ { x:int64=21; y:int64=72 }
+          def build(*int64 #value) -> (*Sample/ #result) {
+            {point/={x=*value}} -> *result/
+          }
+          def test() -> () {
+            item:int64=12
+            build(25) -> item/:Sample/
+            _println(item, item/point, item/point/x, item/point/y)
+            struct/_new() -> item/
+            _println(item, item/point, item/point/x, item/point/y)
+          }""")
+          assert run().stdout == "12 58 25 72\n12 58 21 72\n"
+          for invalid in ('struct/_new(1) -> p/:Location/', 'struct/_new() -> p:int64',
+                          'struct/_new() -> p/:struct', 'p/:Location/ = {missing=7}', 'p/:Location/ = {x=false}'):
+              failed = subprocess.run(["bin/kvlanglayout","/dev/stdin",store], text=True, capture_output=True,
+                                      input="def test() -> () { "+invalid+" }")
+              assert failed.returncode and "layout failed" in failed.stderr, (invalid,failed)
+          assert run().stdout == "12 58 25 72\n12 58 21 72\n"
+          layout("def storage/init() -> () {}\ndef previous() -> () { storage/init() }")
+          layout("""lib storage {
+            /work/point:int64 = 83
+            /work/point/:Location/ = {x=33}
+            _println(/work/point, /work/point/x, /work/point/y)
+            struct/_new() -> /work/point/
+            _println(/work/point, /work/point/x, /work/point/y)
+          }""")
+          previous = subprocess.run(["bin/kvlang","run",store,"/lib/previous"], capture_output=True)
+          assert previous.returncode and not previous.stdout, previous
+          assert command("bin/kvlang","run",store,"/lib/storage/init").stdout == "83 33 72\n83 21 72\n"
           layout("""lib analysis {
            def increment(*int64 #x) -> (*int64 #result) { *x + 1 -> *result }
            def report() -> () { _println(1) }
@@ -1655,9 +1822,19 @@ jobs:
           command("bin/kvlanglayout","rwkernel",store,"clang",original)
           command("bin/v9","compile",store,"/lib/_add")
           import tutorial.test as tutorial
+          for entry in ("single/lib.kv", "cross/lib_b.kv", "multi/lib_b.kv"):
+              case = Path("tutorial/07-lib", entry)
+              assert tutorial.parse_expects(case) == ["7"], case
+              report = command("python3", "-B", "tutorial/test.py", "--kvspace=" + store,
+                               "--filter=" + str(case), "--v9-bin=bin/v9").stdout
+              assert "v9 compare: 1" in report.splitlines(), report
+          for example in ("00-point", "01-fields", "02-mutate", "08-cjk-struct-name", "09-ptr-param-mutate"):
+              case = Path("tutorial/12-struct", example + ".kv")
+              command("bin/kvlanglayout",case,store)
+              assert tutorial._compare_lines(tutorial.parse_expects(case), run().stdout)[0], case
           command("bin/kvlanglayout","stdlib/time/duration.kv",store)
           def check_duration():
-              cases = sorted(Path("tutorial/byteseek-stdlib/13-stdlib/duration").glob("*.kv"))
+              cases = sorted(Path("tutorial/13-stdlib/duration").glob("*.kv"))
               assert cases
               for case in cases:
                   command("bin/kvlanglayout",case,store)
@@ -1666,7 +1843,7 @@ jobs:
           compiled = command("bin/v9","compile",store,"/lib/time/duration/","--statistics","-fdiagnostics-format=json")
           assert json.loads(compiled.stderr.splitlines()[-1]) == {"level":"summary","whole":24}
           check_duration()
-          clock = Path("tutorial/byteseek-stdlib/13-stdlib/time/until_max_min.kv")
+          clock = Path("tutorial/13-stdlib/time/until_max_min.kv")
           command("bin/kvlanglayout",clock,store)
           reference = run().stdout
           assert tutorial._compare_lines(tutorial.parse_expects(clock), reference)[0]
@@ -1793,10 +1970,10 @@ jobs:
            networld/fs/_rename("DIR/a/b/out","DIR/done") -> moved:int64
            networld/fs/_isutf8("DIR/done") -> valid:bool
            networld/fs/_exists("DIR/done") -> exists:bool
-           networld/fs/_list("DIR") -> names:'[int64]'[]char/utf32
+           networld/fs/_list("DIR") -> names/:'[int64]'[]char/utf32
            position:int64 = 1
            names/{position} -> selected:[]char/utf32
-           json/_to(names) -> listing:[]char/utf32
+           json/_to(names/) -> listing:[]char/utf32
            networld/fs/_del("DIR/source") -> removed:int64
            _println(mk,size,raw,first,second,moved,valid,exists,selected,listing,removed)
           }""".replace('DIR',str(folder)))
@@ -1818,17 +1995,17 @@ jobs:
           result=command('bin/kvlang','run',store,'/lib/test',source='好\n')
           assert result.stdout.startswith("enter:好! 009\nok def greeting") and result.stdout.count("def greeting")>=2
           assert "status=host" in result.stdout and "oops" in result.stderr
-          layout(Path("tutorial/byteseek/14-networld/01-exec.kv").read_text())
+          layout(Path("tutorial/14-networld/01-exec.kv").read_text())
           assert run().stdout=="hello from child\nok= 0\nseven= 7\nmissing= 127\nFOO=bar123\nwithenv= 0\n"
           layout(r"""def test() -> () {
-           json/_from("{\"@int64:65\":[1,2],\"65\":3,\"a%b\":4}") -> root:map
-           json/_to(root) -> result:[]char/utf32
+           json/_from("{\"@int64:65\":[1,2],\"65\":3,\"a%b\":4}") -> root/:map
+           json/_to(root/) -> result:[]char/utf32
            _println(result)
           }""")
           import json
           assert json.loads(run().stdout)=={"@int64:65":[1,2],"65":3,"a%b":4}
           layout("""def test() -> () {
-           table:'int64'int64 = {}
+           table/:'int64'int64 = {}
            65 -> index:int64
            17 -> table/{index}
            table/65 -> value:int64
@@ -1836,15 +2013,15 @@ jobs:
           }""")
           assert run().stdout.strip()=="17"
           layout(r"""def test() -> () {
-           json/_from("{\"hello\":[1,2.5,true,\"汉字\",null,{},[]]}") -> root:map
-           json/_to(root) -> result:[]char/utf32
+           json/_from("{\"hello\":[1,2.5,true,\"汉字\",null,{},[]]}") -> root/:map
+           json/_to(root/) -> result:[]char/utf32
            _println(result)
           }""")
           assert run().stdout.strip()=='{"hello":[1,2.5,true,"汉字",null,{},[]]}'
           layout("""def test() -> () {
-           args:'[int64]'[]char/utf32 = {"sh","-c","printf hello; printf problem >&2; exit 7"}
-           environment:'[int64]'[]char/utf32 = {}
-           networld/proc/_exec(args,environment) -> code:uint8,output:[]uint8,errors:[]uint8
+           args/:'[int64]'[]char/utf32 = {"sh","-c","printf hello; printf problem >&2; exit 7"}
+           environment/:'[int64]'[]char/utf32 = {}
+           networld/proc/_exec(args/,environment/) -> code:uint8,output:[]uint8,errors:[]uint8
            _println(code,output,errors)
           }""")
           assert run().stdout=="7 hello problem\n"
@@ -2024,15 +2201,15 @@ jobs:
               with tempfile.TemporaryDirectory() as folder:
                   members = "shm://"+folder+"/members"
                   command("bin/kvlanglayout","rwkernel",members,"clang",*sorted(Path("rwkernel").rglob("_*.c")))
-                  command("bin/kvlanglayout","tutorial/runtimec/10-types/01-typed-map.kv",members)
+                  command("bin/kvlanglayout","tutorial/10-types/01-typed-map.kv",members)
                   command("bin/v9","compile",members,"/lib/")
                   assert command("bin/kvlang","run",members,"/lib/test") == "total = 30\nmax = 20"
                   for case, expected in [("05-dict/literal", "h/x = 1\nh/z = 42\nhas x: true"),
                                          ("10-types/03-map-return", "n = 42\nx = 7\nmiss = true"),
                                          ("11-string/02-char-ord", "é\n233")]:
-                      command("bin/kvlanglayout", "tutorial/runtimec/"+case+".kv",members)
+                      command("bin/kvlanglayout", "tutorial/"+case+".kv",members)
                       assert command("bin/kvlang","run",members,"/lib/test") == expected
-                  command("bin/kvlanglayout","tutorial/runtimec/08-leetcode/202_happy_number.kv",members)
+                  command("bin/kvlanglayout","tutorial/08-leetcode/202_happy_number.kv",members)
                   assert command("bin/kvlang","run",members,"/lib/test") == "1"
                   assert command("bin/v9","compile",members,"/lib/is_happy") == "/rwkernel/llvm/_is_happy"
                   assert command("bin/kvlang","run",members,"/lib/test") == "1"
@@ -2146,8 +2323,8 @@ jobs:
                   def constant_member(*'int64'int64 #table) -> (*int64 #result) { (*table)/{9007199254740997} -> *result }
                   def constant_missing(*'int64'int64 #table) -> (*bool #result) { (*table)/{9007199254740997} == None -> *result }
                   def missing_member() -> () {
-                      table:'int64'int64 = {}
-                      constant_member(table) -> absent:int64
+                      table/:'int64'int64 = {}
+                      constant_member(table/) -> absent:int64
                   }
                   def read_missing(optional *[3]int64 #array) -> (*int64 #result) { (*array)[0] -> *result }
                   def write_optional(*int64 #n) -> (optional *[3]int64 #array) {
@@ -2168,20 +2345,24 @@ jobs:
                       _println(pair[1])
                       a:[3]int64 = []
                       20 -> a[2]
-                      t:'int64'int64 = {}
+                      12 -> t:int64
+                      t/:'int64'int64 = {}
                       1 -> t/{0}
                       2 -> t/{1}
                       4 -> t/{2}
-                      accumulate_views(a,"好🌏",t) -> s:int64
-                      accumulate_views(_,"",t) -> v:int64
+                      accumulate_views(a,"好🌏",t/) -> s:int64
+                      accumulate_views(_,"",t/) -> v:int64
                       accumulate_views(_,_,_) -> w:int64
                       accumulate_views(a,_,_) -> z:int64
                       _println(s,v,w,z)
-                      constant_missing(t) -> missing:bool
+                      constant_missing(t/) -> missing:bool
                       71 -> t/{9007199254740997}
-                      constant_member(t) -> member:int64
-                      constant_missing(t) -> found:bool
+                      constant_member(t/) -> member:int64
+                      constant_missing(t/) -> found:bool
                       _println(missing,member,found)
+                      t/:'int64'int64 = {}
+                      constant_missing(t/) -> removed:bool
+                      _println(t,removed)
                   }""")
               for mode in ["interpret","region","whole"]:
                   if mode == "region":
@@ -2189,7 +2370,7 @@ jobs:
                   if mode == "whole":
                       for name in ["accumulate_views","read_missing","write_optional","add_optional","constant_member","constant_missing"]:
                           assert compile_code(name) == "/rwkernel/llvm/_" + name
-                  assert execute("view_test") == "28\n33 7 0 20\ntrue 71 false"
+                  assert execute("view_test") == "28\n33 7 0 20\ntrue 71 false\n12 true"
                   failed = subprocess.run(["bin/kvlang","run",store,"/lib/missing_member"],text=True,capture_output=True)
                   assert failed.returncode and "/lib/constant_member/.text/[1,0]" in failed.stderr, failed
                   failed = subprocess.run(["bin/kvlang","run",store,"/lib/fail_missing"],text=True,capture_output=True)

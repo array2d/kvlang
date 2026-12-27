@@ -1,0 +1,60 @@
+// 020: Valid Parentheses — 栈匹配括号
+// 来源: LeetCode #20
+// 期望输出:
+//   true
+//   true
+//   false
+def is_valid(*[]char/utf32 #s) -> (*bool #ok) {
+	*ok = true
+	stack/:'[int64]'int64 = {}
+	si:int64 = -1
+	n:int64 = string/_len(*s)
+	i:int64 = 0
+	while (i < n) {
+		c:int64 = string/_ord(string/_char(*s, i))
+		if (c == string/_ord("(")) {
+			si + 1 -> si
+			1 -> stack/{si}
+		}
+		if (c == string/_ord("[")) {
+			si = si + 1
+			2 -> stack/{si}
+		}
+		if (c == string/_ord("{")) {
+			si + 1 -> si
+			3 -> stack/{si}
+		}
+		if (c == string/_ord(")")) {
+			if (si < 0) { false -> *ok ; n -> i }
+			else {
+				stack/{si} -> top:int64
+				si - 1 -> si
+				if (top != 1) { *ok = false ; n -> i }
+			}
+		}
+		if (c == string/_ord("]")) {
+			if (si < 0) { *ok = false ; i = n }
+			else {
+				stack/{si} -> top
+				si - 1 -> si
+				if (top != 2) { false -> *ok ; n -> i }
+			}
+		}
+		if (c == string/_ord("}")) {
+			if (si < 0) { false -> *ok ; i = n }
+			else {
+				stack/{si} -> top
+				si = si - 1
+				if (top != 3) { *ok = false ; i = n }
+			}
+		}
+		i = i + 1
+	}
+	if (si >= 0) { false -> *ok }
+}
+
+def test() -> () {
+	_println(is_valid("()"))
+	_println(is_valid("()[]{}"))
+	_println(is_valid("(]"))
+}

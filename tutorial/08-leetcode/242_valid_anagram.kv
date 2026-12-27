@@ -1,0 +1,62 @@
+// 242: Valid Anagram — dict 字符计数（动态键读写 h/{c}，用 has 检存在）
+// 来源: LeetCode #242
+// 期望输出:
+//   true
+//   false
+def is_anagram(*[]char/utf32 #s, *[]char/utf32 #t) -> () {
+	ns:int64 = string/_len(*s)
+	nt:int64 = string/_len(*t)
+	ok:bool = true
+
+	if (ns != nt) {
+		false -> ok
+	} else {
+		h/:'int64'int64 = {}
+		0 -> i:int64
+		while (i < ns) {
+			string/_ord(string/_char(*s, i)) -> c:int64
+			h/{c} != None -> exists:bool
+			if (exists) {
+				h/{c} + 1 -> h/{c}
+			} else {
+				1 -> h/{c}
+			}
+			i = i + 1
+		}
+		0 -> i
+		while (i < nt) {
+			string/_ord(string/_char(*t, i)) -> c
+			h/{c} != None -> exists
+			if (exists) {
+				h/{c} -> v:int64
+				v - 1 -> h/{c}
+			} else {
+				false -> ok
+				nt -> i
+			}
+			i + 1 -> i
+		}
+		0 -> i
+		while (i < ns) {
+			string/_ord(string/_char(*s, i)) -> c
+			h/{c} -> v
+
+			if (v != 0) {
+				false -> ok
+				ns -> i
+			}
+			i = i + 1
+		}
+	}
+	if (ok) {
+		_println("true")
+	} else {
+		_println("false")
+	}
+}
+
+def test() -> () {
+
+	is_anagram("anagram", "nagaram")
+	is_anagram("rat", "car")
+}

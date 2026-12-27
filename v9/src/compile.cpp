@@ -93,11 +93,11 @@ static Implementation readImplementation(const Library &library, Kernel &kernel,
     require(signature.size() == 5 && signature.substr(2) == string("\1\0\0", 3),
             base + ": expected fixed inputs and one scalar output");
     unsigned count = uint8_t(signature[0]) | (uint8_t(signature[1]) << 8);
-    Implementation entry{name, library.parameter(base + "/.param/[0,1]"), library.sources(name), {}, {}};
+    Implementation entry{name, library.parameter(base, 1), library.sources(name), {}, {}};
     argumentMask(entry.result);
     entry.unionResult = entry.result.contains('|');
     for (unsigned i = 1; i <= count; ++i) {
-        auto type = library.parameter(base + "/.param/[0,-" + to_string(i) + "]");
+        auto type = library.parameter(base, -int(i));
         argumentMask(type);
         entry.unions.push_back(type.contains('|'));
         entry.inputs.push_back(std::move(type));
@@ -154,8 +154,8 @@ static void arrayAccess(const Library &library, Kernel &kernel, Instruction &ste
     string element(end + 1);
     require(library.text(base + "/.implementation/c/target") == "slot", "expected array slot kernel");
     auto signature = library.text(base, "def rwkernel");
-    auto input = library.parameter(base + "/.param/[0,-1]");
-    auto output = library.parameter(base + "/.param/[0,1]");
+    auto input = library.parameter(base, -1);
+    auto output = library.parameter(base, 1);
     if (write) {
         auto &outputs = kernel.functions.front().outputs;
         auto destination = std::ranges::find(outputs, array.name, &Operand::name);
@@ -167,7 +167,7 @@ static void arrayAccess(const Library &library, Kernel &kernel, Instruction &ste
         typed(step.reads.back(), element);
     } else {
         require(signature == string("\2\0\1\0\1", 5) && accepts(input, "[+]" + element) &&
-                    library.parameter(base + "/.param/[0,-2]") == "int64" && accepts(output, element),
+                    library.parameter(base, -2) == "int64" && accepts(output, element),
                 "invalid array read signature");
         for (size_t index = 1; index < step.reads.size(); ++index) typed(step.reads[index], "int64");
         typed(step.writes.front(), element);
@@ -257,9 +257,9 @@ static void stringAccess(const Library &library, Kernel &kernel, Instruction &st
     require(step.reads.size() == (character ? 2u : 1u) && step.writes.size() == 1 &&
                 library.implementationTarget(step.target) == "slot" &&
                 library.text(base, "def rwkernel") == string{char(step.reads.size()), 0, 1, 0, 0} &&
-                accepts(library.parameter(base + "/.param/[0,-1]"), input) &&
-                (!character || library.parameter(base + "/.param/[0,-2]") == "int64") &&
-                library.parameter(base + "/.param/[0,1]") == output,
+                accepts(library.parameter(base, -1), input) &&
+                (!character || library.parameter(base, -2) == "int64") &&
+                library.parameter(base, 1) == output,
             "incompatible UTF-32 slot signature for " + step.target);
     auto check = [&](const Operand &value, const string &type) {
         require(value.type == type && (value.name.empty() || types.emplace(value.name, type).first->second == type),
@@ -287,9 +287,9 @@ static void mapMember(const Library &library, Kernel &kernel, Instruction &step)
     string base = "/lib/" + step.target;
     require(library.implementationTarget(step.target) == "slot" &&
                 library.text(base, "def rwkernel") == string("\2\0\1\0\0", 5) &&
-                accepts(library.parameter(base + "/.param/[0,-1]"), write ? step.writes[0].type : step.reads[0].type) &&
-                accepts(library.parameter(base + "/.param/[0,-2]"), "int64") &&
-                accepts(library.parameter(base + "/.param/[0,1]"), "int64"),
+                accepts(library.parameter(base, -1), write ? step.writes[0].type : step.reads[0].type) &&
+                accepts(library.parameter(base, -2), "int64") &&
+                accepts(library.parameter(base, 1), "int64"),
             "integer map access does not match registered slot signature");
     library.bindBuiltin(kernel, step.target);
     if (write) {
@@ -326,7 +326,7 @@ static void operation(const Library &library, Kernel &kernel, Instruction &step)
                     signature.substr(2) == string("\1\0\0", 3),
                 base + ": expected fixed scalar signature");
         for (size_t i = 0; i < count; ++i) {
-            string declared = library.parameter(base + "/.param/[0,-" + to_string(i + 1) + "]");
+            string declared = library.parameter(base, -int(i + 1));
             auto &actual = step.reads[i].type;
             if (!accepts(declared, actual))
                 throw Failure("expected " + declared + ", got " + actual, "type-mismatch", {}, -int(i + 1));
@@ -334,7 +334,7 @@ static void operation(const Library &library, Kernel &kernel, Instruction &step)
     }
     if (numericConversion(name) && library.implementationTarget(name) == "slot") {
         require(count == 1 && (step.reads[0].type == "int64" || step.reads[0].type == "float64") &&
-                    library.parameter(base + "/.param/[0,1]") == name.substr(1),
+                    library.parameter(base, 1) == name.substr(1),
                 "expected an explicit int64 or float64 conversion");
         library.bindBuiltin(kernel, name);
         typed(step.writes[0], name.substr(1));
@@ -358,7 +358,7 @@ static void operation(const Library &library, Kernel &kernel, Instruction &step)
         typed(step.reads[i], type, -int(i + 1));
     string output = comparison(name) ? "bool" : type;
     if (registered)
-        require(accepts(library.parameter(base + "/.param/[0,1]"), output),
+        require(accepts(library.parameter(base, 1), output),
                 base + ": wrong primitive result");
     typed(step.writes[0], output);
 }

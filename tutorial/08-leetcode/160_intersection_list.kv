@@ -1,0 +1,37 @@
+// 160: Intersection of Two Linked Lists — 找两个链表的交点
+// 来源: LeetCode #160
+// 双指针法: pa 走完走 B, pb 走完走 A, 相遇即交点
+// 期望输出:
+//   8
+
+def List/ {
+	values/:'int64'int64 = {}
+	next/:'int64'int64 = {}
+}
+
+def get_intersection(*List/ #nodes, *int64 #first, *int64 #second) -> (*int64 #shared) {
+	left:int64 = *first
+	right:int64 = *second
+	while (left != right) {
+		if (left == 0) {
+			left = *second
+		} else {
+			left = (*nodes)/next/{left}
+		}
+		if (right == 0) {
+			right = *first
+		} else {
+			right = (*nodes)/next/{right}
+		}
+	}
+	left -> *shared
+}
+
+def test() -> () {
+	// common tail: 8→4→5
+	// list A: 4→1→t8
+	// list B: 5→6→1→t8
+	nodes/:List/ = {values/={0,8,4,5,4,1,5,6,1}, next/={0,2,3,0,5,1,7,8,1}}
+	get_intersection(nodes/, 4, 6) -> shared:int64
+	if (shared != 0) { _println(nodes/values/{shared}) }
+}

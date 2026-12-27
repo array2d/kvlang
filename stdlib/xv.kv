@@ -11,13 +11,12 @@
 // 值语义铁律：compactarray/set 仅同槽 patch；异槽变换必须先 compactarray/copy。
 
 lib xv {
-	def swap(*[]int64 #arr, *int64 #i, *int64 #j) -> (*[]int64 #result) {
-		vi:int64 = compactarray/_at(*arr, *i)
-		vj:int64 = compactarray/_at(*arr, *j)
-		tmp:[]int64 = compactarray/_copy(*arr)
-		compactarray/_set(tmp, *i, vj) -> tmp
-		compactarray/_set(tmp, *j, vi) -> tmp
-		*result = tmp
+	def swap(*[]int64 #arr, *int64 #i, *int64 #j) -> (inplace *[]int64 #result) {
+		first:int64 = compactarray/_at(*arr, *i)
+		second:int64 = compactarray/_at(*arr, *j)
+		compactarray/_copy(*arr) -> *result
+		compactarray/_set(*i, second) -> *result
+		compactarray/_set(*j, first) -> *result
 	}
 
 	def first(*[]int64 #arr) -> (*int64 #result) {
@@ -27,15 +26,15 @@ lib xv {
 		n:int64 = compactarray/_numel(*arr)
 		*result = compactarray/_at(*arr, n - 1)
 	}
-	def reverse(*[]int64 #arr) -> (*[]int64 #result) {
-		*result = *arr
-		n:int64 = compactarray/_numel(*arr)
-		i:int64 = 0
-		j:int64 = n - 1
-		while (i < j) {
-			xv/swap(*result, i, j) -> *result
-			i = i + 1
-			j = j - 1
+	def reverse(*[]int64 #arr) -> (inplace *[]int64 #result) {
+		compactarray/_copy(*arr) -> *result
+		left:int64 = 0
+		right:int64 = compactarray/_numel(*arr) - 1
+		while (left < right) {
+			compactarray/_set(left, compactarray/_at(*arr, right)) -> *result
+			compactarray/_set(right, compactarray/_at(*arr, left)) -> *result
+			left = left + 1
+			right = right - 1
 		}
 	}
 	def find(*[]int64 #arr, *int64 #val) -> (*int64 #idx) {
@@ -56,54 +55,28 @@ lib xv {
 		idx != -1 -> *ok
 	}
 	def count(*[]int64 #arr, *int64 #val) -> (*int64 #cnt) {
-		*cnt = 0
-		n:int64 = compactarray/_numel(*arr)
-		i:int64 = 0
-		while (i < n) {
-			compactarray/_at(*arr, i) -> v:int64
-			if (v == *val) {
-				*cnt = *cnt + 1
-			}
-			i = i + 1
+		matches:int64 = 0
+		for (value in *arr) {
+			if (value == *val) { matches = matches + 1 }
 		}
+		matches -> *cnt
 	}
 	def sum(*[]int64 #arr) -> (*int64 #total) {
-		*total = 0
-		n:int64 = compactarray/_numel(*arr)
-		i:int64 = 0
-		while (i < n) {
-			compactarray/_at(*arr, i) -> v:int64
-			*total = *total + v
-			i = i + 1
-		}
+		sum:int64 = 0
+		for (value in *arr) { sum = sum + value }
+		sum -> *total
 	}
 	def min(*[]int64 #arr) -> (*int64 #m) {
-		compactarray/_at(*arr, 0) -> *m
-		n:int64 = compactarray/_numel(*arr)
-		i:int64 = 1
-		while (i < n) {
-			compactarray/_at(*arr, i) -> v:int64
-			if (v < *m) {
-				*m = v
-			}
-			i = i + 1
-		}
+		xv/argmin(*arr) -> index:int64
+		compactarray/_at(*arr, index) -> *m
 	}
 	def max(*[]int64 #arr) -> (*int64 #m) {
-		compactarray/_at(*arr, 0) -> *m
-		n:int64 = compactarray/_numel(*arr)
-		i:int64 = 1
-		while (i < n) {
-			compactarray/_at(*arr, i) -> v:int64
-			if (v > *m) {
-				*m = v
-			}
-			i = i + 1
-		}
+		xv/argmax(*arr) -> index:int64
+		compactarray/_at(*arr, index) -> *m
 	}
-	def flatten(*[]int64 #arr) -> (*[]int64 #result) {
-		n:int64 = compactarray/_numel(*arr)
-		compactarray/newreshape(*arr, n) -> *result
+	def flatten() -> (inplace *[+]int64 #arr) {
+		count:int64 = compactarray/_numel(*arr)
+		compactarray/_reshape(count) -> *arr
 	}
 	// ── 以下为 #514 增补吸收（原 xv/at/set、ndarray/numel 改写为
 	//    compactarray 系；mutating 函数先 compactarray/copy 再 set）──
@@ -182,22 +155,22 @@ lib xv {
 			i = i + 1
 		}
 	}
-	def sort(*[]int64 #arr) -> (*[]int64 #result) {
-		*result = compactarray/_copy(*arr)
-		n:int64 = compactarray/_numel(*result)
+	def sort(*[]int64 #arr) -> (inplace *[]int64 #result) {
+		compactarray/_copy(*arr) -> *result
+		n:int64 = compactarray/_numel(*arr)
 		i:int64 = 1
 		while (i < n) {
 			key:int64 = compactarray/_at(*result, i)
 			j:int64 = i - 1
 			while (j >= 0) {
-				vj:int64 = compactarray/_at(*result, j)
-				if (vj <= key) {
+				previous:int64 = compactarray/_at(*result, j)
+				if (previous <= key) {
 					break
 				}
-				compactarray/_set(*result, j + 1, vj) -> *result
+				compactarray/_set(j + 1, previous) -> *result
 				j = j - 1
 			}
-			compactarray/_set(*result, j + 1, key) -> *result
+			compactarray/_set(j + 1, key) -> *result
 			i = i + 1
 		}
 	}
@@ -218,13 +191,34 @@ lib xv {
 			}
 		}
 	}
-	def fill(*[]int64 #arr, *int64 #val) -> (*[]int64 #result) {
-		*result = compactarray/_copy(*arr)
-		n:int64 = compactarray/_numel(*result)
+	def fill(*[]int64 #arr, *int64 #val) -> (inplace *[]int64 #result) {
+		compactarray/_copy(*arr) -> *result
+		n:int64 = compactarray/_numel(*arr)
 		i:int64 = 0
 		while (i < n) {
-			compactarray/_set(*result, i, *val) -> *result
+			compactarray/_set(i, *val) -> *result
 			i = i + 1
 		}
+	}
+
+	def scatter(*[]int64 #array) -> (*'[int64]'int64 #members) {
+		{} -> *members/
+		index:int64 = 0
+		for (value in *array) {
+			value -> (*members)/{index}
+			index = index + 1
+		}
+	}
+
+	def append(*int64 #value) -> (inplace *'[int64]'int64 #members) {
+		count:int64 = kvspace/_listlen(*members/)
+		position:int64 = 0
+		next:int64 = 0
+		while (position < count) {
+			kvspace/_listat(*members/, position) -> key:int64
+			if (key >= next) { next = key + 1 }
+			position = position + 1
+		}
+		*value -> (*members)/{next}
 	}
 }

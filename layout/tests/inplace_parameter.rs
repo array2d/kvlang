@@ -162,7 +162,7 @@ fn compile_persists_inplace_in_kvspace_and_printlib_reconstructs_it() {
 
     for base in ["/lib/add_to", "/lib/_native_acc"] {
         for column in [-1, 1] {
-            let wire = kv.get_one(&format!("{base}/.param/[0,{column}]"));
+            let wire = kv.get_one(&format!("{base}/.param/@[2]int32:0,{column}"));
             let parameter = kvkind::def_param_full(&wire).unwrap();
             assert_eq!(parameter.value_type(), "int64");
             assert_eq!(parameter.inplace, column > 0);
@@ -198,10 +198,10 @@ fn compile_persists_inplace_in_kvspace_and_printlib_reconstructs_it() {
 #[test]
 fn inplace_supports_member_writes_and_delegation_and_crash_resume_propagation() {
     let member_src = "\
-struct Counter {
+def Counter/ {
     x:int64=0
 }
-def bump(*int64 #d) -> (inplace */lib/Counter #p) {
+def bump(*int64 #d) -> (inplace */lib/Counter/ #p) {
     (*p)/x + *d -> (*p)/x
 }
 ";
@@ -441,7 +441,7 @@ fn inplace_reads_ignore_literals_member_keys_and_shadowing() {
     for src in [
         "def f() -> (inplace *char/utf8 #acc) {\n\t\"acc\" -> *acc\n}\n",
         "def f(*int64 #d) -> (inplace *int64 #acc) {\n\t_println(\"acc\") -> *acc\n}\n",
-        "struct S {\n\tacc:int64=0\n}\ndef f(*/lib/S #q) -> (inplace *int64 #acc) {\n\t(*q)/acc -> *acc\n}\n",
+        "def S/ {\n\tacc:int64=0\n}\ndef f(*/lib/S/ #q) -> (inplace *int64 #acc) {\n\t(*q)/acc -> *acc\n}\n",
     ] {
         assert!(diagnostic(src).contains("从未被读"), "must be rejected as never read: {src}");
     }

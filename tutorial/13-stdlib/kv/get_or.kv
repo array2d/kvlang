@@ -1,0 +1,19 @@
+// get_or：读取 KV 值，不存在时返回默认值（`= /path` 解引用读，if 条件回退）
+// 期望输出:
+//   get_or missing: default_val
+//   get_or existing: world
+
+def get_or(*'[int64]'[]char/utf32 #values, *int64 #key, *[]char/utf32 #fallback) -> (*[]char/utf32 #value) {
+	if ((*values)/{*key} == None) {
+		*fallback -> *value
+	} else {
+		(*values)/{*key} -> *value
+	}
+}
+
+def test() -> () {
+	values/:'[int64]'[]char/utf32 = {}
+	_println("get_or missing:", get_or(values/, 1, "default_val"))
+	values/1 = "world"
+	_println("get_or existing:", get_or(values/, 1, "default_val"))
+}
