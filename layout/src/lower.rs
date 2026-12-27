@@ -3077,6 +3077,11 @@ fn check_rhs(target: &str, e: &Expr, rhs: &str, nullable: bool, diags: &mut Vec<
                     } else if let Err(error) = super::ffi::binary_path(&e.val) {
                         push_write_diag(diags, format!("指针 {target} 的 KVSpace 路径无效，{error}"));
                     }
+                } else if let Some(encoding) = char_encoding_of(target).filter(|_| is_fixed_width_array(target)) {
+                    let length = if encoding == "utf32" { e.val.chars().count() } else { e.val.len() };
+                    if !crate::langtype::match_langtype(target, &format!("char/{encoding}"), 1, &[length as i32]) {
+                        push_write_diag(diags, format!("TypeError: {length} elements do not fit {target}"));
+                    }
                 } else if !is_string_kind(target) {
                     push_write_diag(
                         diags,

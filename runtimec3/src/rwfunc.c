@@ -484,7 +484,7 @@ static int bind_integer_map(void *space, const kvspace_anchor_t *anchor, Slice p
 
 static int prepare_output(const Frame *frame, Slice path, Slice declared, const char *type, Slot *output) {
     bool structure = !strncmp(type, "/lib/", 5);
-    if (!structure && (type[0] != '[' || type[1] == ']')) return output ? -EINVAL : 0;
+    if (!structure && (type[0] != '[' || type[1] == ']' || type[1] == '+')) return output ? -EINVAL : 0;
     Slot target;
     int status = lookup_key(frame->space, NULL, path.data, path.length, KVSPACE_KEY_BINARY, &target);
     if (!status) {
@@ -614,14 +614,19 @@ static int write_operand(const Frame *frame, int column, uint8_t actual, uint64_
     Slice binary = binding.path;
     const char *string_type = string_langtype(actual);
     if (string_type) {
-        if (expected.length && !slot_is(expected, string_type))
-            return -EINVAL;
         const uint8_t *wire = kvspaceXvalueInProcessAddress(frame->space) + value;
+        uint32_t bytes = ((const kvspaceXvalueHead *)wire)->bodylen;
+        char concrete[sizeof "[4294967295]char/utf32"];
+        if (expected.length && !slot_is(expected, string_type)) {
+            uint32_t length = actual == RWKERNEL_UTF32 ? bytes / 4 : bytes;
+            snprintf(concrete, sizeof concrete, "[%u]%s", length, string_type + 2);
+            if (!slot_is(expected, concrete)) return -EINVAL;
+            string_type = concrete;
+        }
         return kvlangXvalueNewKey(frame->space, binary.data ? (const void *)binary.data : key,
                                   binary.data ? binary.length : strlen(key), NULL,
                                   binary.data ? KVSPACE_KEY_BINARY : KVSPACE_TEXT_STRICT,
-                                  wire + KVSPACE_XVALUE_HEAD_LEN, ((const kvspaceXvalueHead *)wire)->bodylen,
-                                  string_type) ? 0 : -ENOMEM;
+                                  wire + KVSPACE_XVALUE_HEAD_LEN, bytes, string_type) ? 0 : -ENOMEM;
     }
     if (expected.length && scalar_type(expected) != actual)
         return -EINVAL;

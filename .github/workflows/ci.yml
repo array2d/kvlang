@@ -300,11 +300,12 @@ jobs:
           #include "_int64.c"
           #include "_float64.c"
           #include "string/_concat.c"
+          #include "compactarray/_reshape.c"
           #include <math.h>
           static KVLangSlot test_input(const char *type, const void *body, size_t length) {
               return (KVLangSlot){{(const uint8_t *)type, strlen(type)}, {body, length}};
           }
-          static void check_value(void *space, const kvspace_anchor_t *anchor, const char *key, const char *type, const void *body, size_t length) {
+          static const uint8_t *check_value(void *space, const kvspace_anchor_t *anchor, const char *key, const char *type, const void *body, size_t length) {
               uint64_t offset;
               assert(kvspaceResolveOffset(space, key, strlen(key), anchor, KVSPACE_TEXT_STRICT, &offset) == 0);
               const uint8_t *wire = kvspaceXvalueInProcessAddress(space) + offset;
@@ -312,6 +313,7 @@ jobs:
               assert(kvlangXvalueAttrLangtype(wire, &actual) == strlen(type) && !memcmp(type, actual, strlen(type)));
               assert(((const kvspaceXvalueHead *)wire)->bodylen == length);
               assert(!memcmp(wire + KVSPACE_XVALUE_HEAD_LEN, body, length));
+              return wire;
           }
           static void check_slot_types(void *space, const kvspace_anchor_t *frame) {
               KVLangSlot inputs[2];
@@ -361,6 +363,19 @@ jobs:
               call.type = "[]char/ascii";
               assert(rwkernel_string_concat(&call) == 0);
               check_value(space, frame, "converted", "[]char/ascii", "ab", 2);
+
+              const int64_t data[] = {1, 2, 3, 4, 5, 6};
+              const uint8_t *wire = kvlangXvalueNewKey(space, encoded, length, frame, KVSPACE_KEY_BINARY,
+                                                      (const uint8_t *)data, sizeof data, "[6]int64");
+              assert(wire);
+              call.type = "[+]int64";
+              inputs[0] = test_input("int64", &(int64_t){2}, 8);
+              inputs[1] = test_input("int64", &(int64_t){3}, 8);
+              assert(rwkernel_compactarray_reshape(&call) == 0);
+              assert(check_value(space, frame, "converted", "[2,3]int64", data, sizeof data) == wire);
+              inputs[1] = test_input("int64", &(int64_t){4}, 8);
+              assert(rwkernel_compactarray_reshape(&call) == -EINVAL);
+              assert(check_value(space, frame, "converted", "[2,3]int64", data, sizeof data) == wire);
           }
           static void complete_clock(KVLangRuntime *runtime, uint64_t identifier) {
               KVLangSlot output;
@@ -1623,7 +1638,7 @@ jobs:
           def statistics(path):
               result = command("bin/v9","check",store,path,"--statistics","-fdiagnostics-format=json")
               return [json.loads(line) for line in result.stderr.splitlines()]
-          assert statistics("/lib/")[-1] == {"level":"summary","compute":48,"slot":18,"host":25}
+          assert statistics("/lib/")[-1] == {"level":"summary","compute":48,"slot":25,"host":25}
           layout("""def total(*[]int64 #data) -> (*int64 #result) {
             sum:int64 = 0
             for (element in *data) { sum + element -> sum }
@@ -1654,6 +1669,35 @@ jobs:
               layout("def outside() -> () {\n a:[]int64 = [1,2,3]\n _println(a["+str(index)+"])\n}")
               failed = subprocess.run(["bin/kvlang","run",store,"/lib/outside"], text=True, capture_output=True)
               assert failed.returncode and not failed.stdout and "/lib/outside/.text/[2,0]" in failed.stderr, failed
+          layout("""def reshape(*int64 #rows) -> (inplace *[+]int64 #data) {
+            compactarray/_reshape(*rows,3) -> *data
+          }
+          def test() -> () {
+            values:[+]int64 = [1,2,3,4,5,6]
+            reshape(2) -> values
+            compactarray/_shape(values) -> axes:[]int64
+            _println(axes[0], axes[1], values[1,2], xvalue/_langtype(values), xvalue/_bodylen(values))
+            compactarray/_set(0,1,42) -> values
+            compactarray/_reshape(6) -> values
+            compactarray/_copy(values) -> copied:[]int64
+            compactarray/_set(1,9) -> copied
+            compactarray/_slice(values,1,3) -> part:[]int64
+            compactarray/_reinterpret(part) -> bytes:[]uint8
+            compactarray/_reinterpret(bytes) -> decoded:[]int64
+            _println(values[1],copied[1],part[0],decoded[1],xvalue/_langtype(bytes))
+            label:[2]char/utf8 = "é"
+            _println(xvalue/_langtype(label),xvalue/_bodylen(label))
+          }""")
+          expected = "2 3 6 [2,3]int64 48\n42 9 42 3 [16]uint8\n[2]char/utf8 2\n"
+          assert run().stdout == expected
+          command("bin/v9","compile",store,"/lib/","--rwfunc-only")
+          assert run().stdout == expected
+          for invalid in ('data:[]int64 = [1,2,3]\nreshape(1) -> data',
+                          'data:[3]int64 = [1,2,3]\ncompactarray/_reshape(1,3) -> data',
+                          'label:[1]char/utf8 = "é"'):
+              failed = subprocess.run(["bin/kvlanglayout","/dev/stdin",store], text=True, capture_output=True,
+                                      input="def bad() -> () {\n"+invalid+"\n}")
+              assert failed.returncode and "TypeError" in failed.stderr, (invalid,failed)
           layout("""def test() -> () {
             text:[]char/utf32 = "序🚀世界"
             _println(string/_slice(text,1,3),string/_find(text,"🚀世"),string/_find(text,"天"))

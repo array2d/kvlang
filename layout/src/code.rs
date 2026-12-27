@@ -2306,6 +2306,11 @@ fn check_call_arguments(
         if destination.is_empty() {
             lower::check_group_name(write, result)?;
         }
+        if parameter.inplace && result.split('|').any(|kind| kind.starts_with("[+]"))
+            && !lower::deref_value_type(destination).starts_with("[+]")
+        {
+            return Err(format!("{name}: TypeError: inplace {write} requires a variable-rank array [+]"));
+        }
         if result == "struct" {
             if !super::langtype::valid_structref(destination) {
                 return Err(format!("{name}: 写槽 {write} 必须声明具体结构体类型，例如 p/:Point/"));
@@ -2477,7 +2482,7 @@ fn visit_slot(
         return emit(Cell::Slot(value, ty, 0));
     }
     if let Some(text) = value.strip_prefix('"') {
-        let element = target_char.strip_prefix("[]").unwrap_or(target_char);
+        let element = target_char.split_once(']').map_or(target_char, |(_, base)| base);
         let kind = if kvkind::is_char_kind(element) { element } else { kvkind::KIND_CHAR };
         if kind == "char/ascii" && !text.is_ascii() {
             return Err("ASCII 字符串字面量只能包含 ASCII 字符".to_string());
