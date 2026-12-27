@@ -51,7 +51,8 @@ inline bool utf32Pair(const string &name) {
 }
 
 inline bool utf32Access(const string &name) {
-    return utf32Pair(name) || name == "string/_char" || name == "string/_ord" || name == "string/_len";
+    return utf32Pair(name) || name == "string/_char" || name == "string/_ord" || name == "string/_len" ||
+           name == "string/_slice";
 }
 
 inline constexpr auto structureFieldLookup = "kvspace.structure.field";

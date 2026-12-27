@@ -64,7 +64,7 @@ class Flow {
             const auto &group = function.bindingSlot(step.writes.front());
             return local(group) || function.outputGroup(group.name);
         }
-        if (step.target == "string/_char" || step.target == "compactarray/_shape")
+        if (step.target == "string/_char" || step.target == "string/_slice" || step.target == "compactarray/_shape")
             return step.writes.size() == 1 && local(step.writes.front()) && !step.writes.front().name.empty();
         if (step.target == "compactarray/_set") {
             if (step.writes.size() != 1 || step.reads.size() < 2) return false;
@@ -243,14 +243,15 @@ class Flow {
             }
             vector<Operand> recovery;
             for (auto &[name, position] : definitions) {
-                if (region.rows.at(position.first).target == "compactarray/_shape") {
+                const auto &operation = region.rows.at(position.first).target;
+                if (operation == "compactarray/_shape" || operation == "string/_slice") {
                     if (region.inplace.contains(name)) {
-                        missed.push_back({instructionKey(function.name, position.first), "shape needs a separate local result"});
+                        missed.push_back({instructionKey(function.name, position.first), operation + " needs a separate local result"});
                         return;
                     }
                     continue;
                 }
-                if (region.rows.at(position.first).target == "kvlang/_resolvekey") {
+                if (operation == "kvlang/_resolvekey") {
                     if (liveAfter(name)) {
                         missed.push_back({instructionKey(function.name, position.first), "member path crosses the region exit"});
                         return;

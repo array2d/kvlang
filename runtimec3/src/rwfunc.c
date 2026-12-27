@@ -1108,7 +1108,7 @@ static int restore_locals(Frame *frame, const SavedFrame *saved) {
         int column = (uint32_t)slot >> 8;
         uint8_t kind = slot;
         uint64_t value = saved->locals[2 * i + 1];
-        if (kind && kind != RWKERNEL_INTEGER_MAP && kind != RWKERNEL_READ_ARRAY) {
+        if (kind && kind != RWKERNEL_INTEGER_MAP && kind != RWKERNEL_READ_ARRAY && kind != RWKERNEL_UTF32_VIEW) {
             REQUIRE_SUCCESS(write_operand(frame, column, kind, value));
             continue;
         }
@@ -1116,7 +1116,11 @@ static int restore_locals(Frame *frame, const SavedFrame *saved) {
         Slice type;
         Binding binding;
         REQUIRE_SUCCESS(destination(frame, column, key, &type, &binding));
-        if (kind == RWKERNEL_READ_ARRAY) {
+        if (kind == RWKERNEL_UTF32_VIEW) {
+            ++i;
+            uint64_t length = saved->locals[2 * i];
+            if (value) REQUIRE_SUCCESS(store(frame->space, key, "[]char/utf32", (const void *)(uintptr_t)value, length));
+        } else if (kind == RWKERNEL_READ_ARRAY) {
             const uint64_t *dimensions = saved->locals + 2 * i + 2;
             i += KVLANG_XVALUE_COMPACT_MAX_AXES / 2;
             if (!value) continue;

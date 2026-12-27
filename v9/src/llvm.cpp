@@ -470,6 +470,13 @@ struct Continuations {
                 builder.CreateStore(builder.getInt64(coordinate), address(record, index));
                 saveShape(saved.at(name), address(record, index + 1), absent);
                 index += 2 + KVLANG_XVALUE_COMPACT_MAX_AXES;
+            } else if (uint8_t(coordinate) == RWKERNEL_UTF32_VIEW) {
+                auto view = saved.at(name);
+                auto data = builder.CreateSelect(absent, builder.getInt64(0), load(view));
+                builder.CreateStore(builder.getInt64(coordinate), address(record, index));
+                builder.CreateStore(data, address(record, index + 1));
+                builder.CreateStore(builder.CreateSelect(absent, builder.getInt64(0), load(address(view, 1))), address(record, index + 2));
+                index += 4;
             } else {
                 auto key = builder.CreateSelect(absent, builder.getInt64(0), builder.getInt64(coordinate));
                 auto value = builder.CreateSelect(absent, builder.getInt64(0), load(saved.at(name)));
@@ -659,18 +666,26 @@ struct LiteralPool {
         return builder.CreateConstGEP1_64(builder.getInt8Ty(), end, -entry->second);
     }
 
-    Value *text(Builder &builder, Value *end, const string &characters) {
-        string header(KVSPACE_XVALUE_HEAD_LEN, '\0');
-        llvm::support::endian::write64le(header.data(), characters.size());
-        return address(builder, end, header + characters);
-    }
-
     void append(Bytes &image) const {
         image.resize(image.size() + length);
         for (const auto &[bytes, distance] : distances)
             std::memcpy(image.data() + image.size() - distance, bytes.data(), bytes.size());
     }
 };
+
+static Value *bindText(Builder &builder, Value *view, Value *data, Value *bytes) {
+    auto word = builder.getInt64Ty();
+    builder.CreateStore(data, view);
+    builder.CreateStore(bytes, builder.CreateConstGEP1_64(word, view, 1));
+    return builder.CreatePtrToInt(view, word);
+}
+
+static Value *bindTextValue(Builder &builder, Value *view, Value *value) {
+    auto header = builder.CreateIntToPtr(value, builder.getPtrTy());
+    auto data = builder.CreateConstGEP1_64(builder.getInt8Ty(), header, KVSPACE_XVALUE_HEAD_LEN);
+    auto bytes = builder.CreateAlignedLoad(builder.getInt64Ty(), header, llvm::Align(1));
+    return bindText(builder, view, data, bytes);
+}
 
 static void lowerFunction(Module &module, const Function &function, uint32_t regionExit, bool captureFrames,
                           uint32_t sourceIndex, LiteralPool &literals) {
@@ -721,6 +736,8 @@ static void lowerFunction(Module &module, const Function &function, uint32_t reg
     std::map<uint32_t, BasicBlock *> blocks;
     std::map<const Operand *, std::pair<Value *, Value *>> fields;
     std::map<string, Value *> saved;
+    std::map<const Operand *, Value *> textViews;
+    auto allocateText = [&] { return builder.CreateAlloca(word, builder.getInt64(2)); };
     auto allocateField = [&](const Operand &operand) {
         if (operand.field.empty()) return;
         auto path = literals.address(builder, imageEnd, operand.field + operand.type + '\0');
@@ -733,7 +750,13 @@ static void lowerFunction(Module &module, const Function &function, uint32_t reg
     for (auto &[row, step] : function.rows) {
         if (step.target == "compactarray/_shape" && !saved.contains(step.writes.front().name))
             saved[step.writes.front().name] = builder.CreateAlloca(word, builder.getInt64(offsetof(KVLangArrayBinding, dimensions) / sizeof(uint64_t) + 1));
-        for (auto &input : step.reads) allocateField(input);
+        if (step.target == "string/_slice" && !saved.contains(step.writes.front().name))
+            saved[step.writes.front().name] = allocateText();
+        for (auto &input : step.reads) {
+            allocateField(input);
+            if ((step.function && utf32Literal(input)) || (input.isMember() && input.type == "[]char/utf32"))
+                textViews[&input] = allocateText();
+        }
         for (auto &output : step.writes) {
             allocate(output.name);
             allocateField(output);
@@ -910,7 +933,10 @@ static void lowerFunction(Module &module, const Function &function, uint32_t reg
         failAtRow(builder.CreateICmpNE(status, builder.getInt32(0)), status, currentRow);
         if (rwkernel_group_binding(loopInput(value.type)) || loopInput(value.type) == RWKERNEL_READ_ARRAY)
             return builder.CreatePtrToInt(result, word);
-        return builder.CreateLoad(word, result);
+        auto fieldValue = builder.CreateLoad(word, result);
+        if (value.type == "[]char/utf32")
+            return bindTextValue(builder, textViews.at(&value), fieldValue);
+        return fieldValue;
     };
     std::map<string, Value *> writeGroups;
     auto memberIndex = [&](const MemberIndex &key) -> Value * {
@@ -953,7 +979,9 @@ static void lowerFunction(Module &module, const Function &function, uint32_t reg
             for (size_t i = 0; i < step.reads.size(); ++i) {
                 const auto &value = step.reads[i];
                 if (step.function && utf32Literal(value))
-                    arguments.push_back(builder.CreatePtrToInt(literals.text(builder, imageEnd, value.characters), word));
+                    arguments.push_back(bindText(builder, textViews.at(&value),
+                                                 literals.address(builder, imageEnd, value.characters),
+                                                 builder.getInt64(value.characters.size())));
                 else arguments.push_back(load(value, -int(i + 1)));
             }
         }
@@ -990,15 +1018,23 @@ static void lowerFunction(Module &module, const Function &function, uint32_t reg
             requireBinding(step.writes.front().name);
             auto view = [&](size_t index) -> std::pair<Value *, Value *> {
                 auto &text = step.reads[index];
-                auto header = text.name.empty() ? literals.text(builder, imageEnd, text.characters)
-                                                : builder.CreateIntToPtr(arguments[index], builder.getPtrTy());
-                Value *bytes = text.name.empty() ? static_cast<Value *>(builder.getInt64(text.characters.size()))
-                                                 : builder.CreateAlignedLoad(word, header, llvm::Align(1));
-                return {builder.CreateConstGEP1_64(builder.getInt8Ty(), header, KVSPACE_XVALUE_HEAD_LEN), bytes};
+                if (text.name.empty())
+                    return {literals.address(builder, imageEnd, text.characters), builder.getInt64(text.characters.size())};
+                auto slice = builder.CreateIntToPtr(arguments[index], builder.getPtrTy());
+                return {builder.CreateLoad(builder.getPtrTy(), slice), calls.load(calls.address(slice, 1))};
             };
             const auto &text = step.reads.front();
             Value *result = arguments[0];
-            if (utf32Pair(step.target)) {
+            if (step.target == "string/_slice") {
+                auto [data, bytes] = view(0);
+                auto start = arguments[1], end = arguments[2];
+                auto invalid = builder.CreateOr(builder.CreateICmpUGT(start, end),
+                                                builder.CreateICmpUGT(end, builder.CreateLShr(bytes, 2)));
+                failAtRow(invalid, builder.getInt32(-ERANGE), row);
+                auto begin = builder.CreateGEP(builder.getInt32Ty(), data, start);
+                auto length = builder.CreateShl(builder.CreateSub(end, start), 2);
+                result = bindText(builder, saved.at(step.writes.front().name), begin, length);
+            } else if (utf32Pair(step.target)) {
                 auto [left, first] = view(0);
                 auto [right, second] = view(1);
                 result = builder.CreateCall(module.getFunction(step.implementation), {left, first, right, second});
@@ -1215,7 +1251,6 @@ static llvm::Function *buildModule(Module &module, const Kernel &kernel, Diagnos
     auto signature = llvm::FunctionType::get(status, parameters, false);
     auto symbol = kernel.name.substr(kernel.name.rfind('/') + 1);
     auto entry = llvm::Function::Create(signature, llvm::GlobalValue::ExternalLinkage, symbol, module);
-    if (root.frameWords) entry->addFnAttr("no-jump-tables", "true");
     builder.SetInsertPoint(BasicBlock::Create(context, "entry", entry));
     vector<Value *> arguments{builder.getInt32(1)}, unbound;
     for (size_t i = 0; i < root.inputs.size(); ++i) {
@@ -1229,6 +1264,17 @@ static llvm::Function *buildModule(Module &module, const Kernel &kernel, Diagnos
             input = builder.CreateSelect(missing, builder.getInt64(0), input);
         }
         unbound.push_back(missing);
+        if (root.inputs[i].type == "[]char/utf32") {
+            auto view = builder.CreateAlloca(word, builder.getInt64(2));
+            auto present = BasicBlock::Create(context, "text.bound", entry);
+            auto next = BasicBlock::Create(context, "text.ready", entry);
+            builder.CreateCondBr(missing, next, present);
+            builder.SetInsertPoint(present);
+            bindTextValue(builder, view, input);
+            builder.CreateBr(next);
+            builder.SetInsertPoint(next);
+            input = builder.CreatePtrToInt(view, word);
+        }
         if (root.inputs[i].type == "bool") {
             input = builder.CreateFreeze(input);
             reject(builder, builder.CreateICmpUGT(input, builder.getInt64(1)), builder.getInt32(-EINVAL));
@@ -1435,6 +1481,7 @@ MachineCode generate(const Kernel &kernel, bool emit, Diagnostics &diagnostics) 
     module.setDataLayout(machine->createDataLayout());
     LiteralPool literals;
     auto entry = buildModule(module, kernel, diagnostics, literals);
+    entry->addFnAttr("no-jump-tables", "true");
     optimize(module, *machine);
     std::optional<AssignmentProof> proof;
     vector<llvm::CallInst *> dead;

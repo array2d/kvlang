@@ -370,8 +370,9 @@ static void stringAccess(const Library &library, Kernel &kernel, Instruction &st
     auto base = "/lib/" + step.target;
     bool character = step.target == "string/_char";
     bool pair = utf32Pair(step.target);
-    size_t count = character || pair ? 2 : 1;
-    string output = character ? "char/utf32" : "int64";
+    bool slice = step.target == "string/_slice";
+    size_t count = slice ? 3 : character || pair ? 2 : 1;
+    string output = slice ? "[]char/utf32" : character ? "char/utf32" : "int64";
     require(step.reads.size() == count && step.writes.size() == 1 &&
                 library.implementationTarget(step.target) == "slot" &&
                 library.text(base, "def rwkernel") == string{char(count), 0, 1, 0, 0} &&
@@ -383,7 +384,7 @@ static void stringAccess(const Library &library, Kernel &kernel, Instruction &st
     };
     for (size_t i = 0; i < count; ++i) {
         const auto &value = step.reads[i];
-        string input = character && i ? "int64" : "[]char/utf32";
+        string input = (character || slice) && i ? "int64" : "[]char/utf32";
         if (step.target == "string/_ord" && value.type == "char/utf32") input = value.type;
         require(accepts(library.parameter(base, -int(i + 1)), input), "incompatible read slot for " + step.target);
         if (input == "[]char/utf32" && utf32Literal(value)) continue;
@@ -391,6 +392,7 @@ static void stringAccess(const Library &library, Kernel &kernel, Instruction &st
         check(value, input);
     }
     require(!step.writes.front().name.starts_with("*[0,-"), "cannot write a string result to a read parameter");
+    if (slice) require(!step.writes.front().name.starts_with('*'), "a string slice needs a local result");
     check(step.writes[0], output);
     library.bindBuiltin(kernel, step.target);
     if (pair) {
@@ -610,7 +612,8 @@ static void classifyRecursion(Function &function) {
 static const char *failureRisk(const Instruction &step) {
     if (std::ranges::any_of(step.reads, [](const auto &input) { return input.isMember(); }))
         return "element update cannot replay a nested structure field read";
-    if (step.target == "string/_char" || step.target == "string/_ord" || step.target == "compactarray/_at")
+    if (step.target == "string/_char" || step.target == "string/_ord" || step.target == "string/_slice" ||
+        step.target == "compactarray/_at")
         return "element update cannot replay a nested indexed access";
     if ((step.target == "_div" || step.target == "_mod") && step.reads.front().type == "int64" &&
         (!step.reads[1].name.empty() || !step.reads[1].bits))
@@ -899,6 +902,10 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
     validateFlow(kernel, function);
     function.writesAtReturn = writesOnlyAtReturn(kernel, function);
     classifyRecursion(function);
+    if (!function.retained.empty())
+        require(std::ranges::none_of(function.rows, [](const auto &row) {
+            return row.second.target == "string/_slice";
+        }), "a borrowed string slice cannot cross a suspended recursive call");
     bool localShape = std::ranges::any_of(function.rows, [](const auto &row) {
         return row.second.target == "compactarray/_shape";
     });
@@ -913,9 +920,11 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
                 if (name == "_" || name.starts_with("*")) continue;
                 if (region && std::ranges::find(function.outputs, name, &Operand::name) != function.outputs.end()) continue;
                 uint8_t kind = step.target == "kvlang/_resolvekey" ? RWKERNEL_INTEGER_MAP :
-                               step.target == "compactarray/_shape" ? RWKERNEL_READ_ARRAY : scalar(output.type);
+                               step.target == "compactarray/_shape" ? RWKERNEL_READ_ARRAY :
+                               step.target == "string/_slice" ? RWKERNEL_UTF32_VIEW : scalar(output.type);
                 if (function.frameLocals.try_emplace(name, uint64_t(row) << 32 | (column + 1) << 8 | kind).second)
-                    function.localWords += 2 + (kind == RWKERNEL_READ_ARRAY ? KVLANG_XVALUE_COMPACT_MAX_AXES : 0);
+                    function.localWords += kind == RWKERNEL_READ_ARRAY ? 2 + KVLANG_XVALUE_COMPACT_MAX_AXES :
+                                           kind == RWKERNEL_UTF32_VIEW ? 4 : 2;
             }
         }
     }
