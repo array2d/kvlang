@@ -125,7 +125,7 @@ make layout runtimec3 v9 KVSPACE_SRC="$KVSPACE_SRC"
 ```bash
 store="shm://$(mktemp -d)/library"
 bin/kvlanglayout rwkernel "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
-bin/kvlanglayout tutorial/runtimec/01-basics/hello.kv "$store"
+bin/kvlanglayout tutorial/01-basics/hello.kv "$store"
 bin/kvlang run "$store" /lib/test
 ```
 
@@ -378,7 +378,7 @@ def test() -> () {
 
 ## Tutorial
 
-[教程索引](tutorial/README.md) 按主题整理了 298 份 KVLang 文件，列出各组的依赖。可以先看[循环](tutorial/runtimec/03-control/while.kv)、[原键就地更新](tutorial/runtimec/12-struct/09-ptr-param-mutate.kv)和[快乐数](tutorial/runtimec/08-leetcode/202_happy_number.kv)。[LeetCode](tutorial/runtimec/08-leetcode/) 的 88 份题解单独成组。
+[教程索引](tutorial/README.md) 按主题整理了 298 份 KVLang 文件，列出各组的依赖。可以先看[循环](tutorial/03-control/while.kv)、[原键就地更新](tutorial/12-struct/09-ptr-param-mutate.kv)和[快乐数](tutorial/08-leetcode/202_happy_number.kv)。[LeetCode](tutorial/08-leetcode/) 的 88 份题解单独成组。
 
 构建 KVLang 后可单独验证一道题。
 

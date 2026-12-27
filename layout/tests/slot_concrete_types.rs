@@ -136,7 +136,7 @@ fn narrowing_never_invents_a_kind_outside_the_union() {
 fn none_preserves_the_pointer_type_of_static_and_dynamic_members() {
     let (_pointer_directory, mut pointers) = compile(
         "pointer_none",
-        include_str!("../../tutorial/runtimec/16-runtimec-corpus/pointer/pointer_none.kv"),
+        include_str!("../../tutorial/16-runtimec-corpus/pointer/pointer_none.kv"),
     );
     let listing = kvlanglayout::printlib(&mut pointers, "/lib/test");
     assert!(listing.contains("p:*int64 = None"));
@@ -149,7 +149,7 @@ fn none_preserves_the_pointer_type_of_static_and_dynamic_members() {
 
     let (_dictionary_directory, mut dictionary) = compile(
         "dictionary_none",
-        include_str!("../../tutorial/runtimec/05-dict/literal.kv"),
+        include_str!("../../tutorial/05-dict/literal.kv"),
     );
     assert_eq!(slot_text(&mut dictionary, "/lib/test/.text/@[2]int32:9,-1"), "h/x\0int64");
     assert_eq!(dictionary.langtype_of("/lib/test/.text/@[2]int32:9,-2"), "*int64");

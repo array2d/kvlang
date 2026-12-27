@@ -125,7 +125,7 @@ Register the C kernels and function definitions in one KVSpace, then run the ent
 ```bash
 store="shm://$(mktemp -d)/library"
 bin/kvlanglayout rwkernel "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
-bin/kvlanglayout tutorial/runtimec/01-basics/hello.kv "$store"
+bin/kvlanglayout tutorial/01-basics/hello.kv "$store"
 bin/kvlang run "$store" /lib/test
 ```
 
@@ -378,7 +378,7 @@ For an LLM-oriented one-page summary of the language, see [`stdlib/kvlang/kvlang
 
 ## Tutorial
 
-The [tutorial guide](tutorial/README.md) groups 298 KVLang files by topic and lists their dependencies. Start with [a loop](tutorial/runtimec/03-control/while.kv), [an in-place update](tutorial/runtimec/12-struct/09-ptr-param-mutate.kv) or [LeetCode 202](tutorial/runtimec/08-leetcode/202_happy_number.kv). The [LeetCode collection](tutorial/runtimec/08-leetcode/) keeps all 88 files together.
+The [tutorial guide](tutorial/README.md) groups 298 KVLang files by topic and lists their dependencies. Start with [a loop](tutorial/03-control/while.kv), [an in-place update](tutorial/12-struct/09-ptr-param-mutate.kv) or [LeetCode 202](tutorial/08-leetcode/202_happy_number.kv). The [LeetCode collection](tutorial/08-leetcode/) keeps all 88 files together.
 
 Run one example after building KVLang.
 
