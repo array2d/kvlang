@@ -89,6 +89,7 @@ struct Function {
     std::map<string, uint32_t> unprovenWrites;
     bool writesElements = false, traceTail = false, writesAtReturn = false;
     size_t outputCount() const { return outputs.size() - recovery.size(); }
+    const Operand &bindingSlot(const Operand &value) const;
     std::set<uint32_t> tail;
     vector<Finding> retained;
     std::map<uint32_t, vector<string>> continuations;

@@ -548,17 +548,20 @@ static int launch(KVLangRuntime *runtime, const char *name,
     for (int index = 0; index < write_count; ++index) {
         uint8_t output = kernel->signature[read_count + index];
         uint8_t binding = output & ~RWKERNEL_OPTIONAL;
-        if (binding == RWKERNEL_INPLACE_ARRAY || binding == RWKERNEL_WRITE_ARRAY || rwkernel_map_binding(binding)) {
+        if (binding == RWKERNEL_INPLACE_ARRAY || binding == RWKERNEL_WRITE_ARRAY || rwkernel_group_binding(binding)) {
             if (!types || !bindings || !bindings->frame) return release(runtime, -EINVAL);
             uint8_t *tag = types + read_count + index;
-            if (bindings->bind) {
-                if (rwkernel_map_binding(binding)) return release(runtime, -EINVAL);
+            if (rwkernel_group_binding(binding)) {
+                if (bindings->bind) return release(runtime, -EINVAL);
+                if ((output & RWKERNEL_OPTIONAL) && *tag == RWKERNEL_UNBOUND) continue;
+                if (*tag != binding || !writes[index]) return release(runtime, -EINVAL);
+            } else if (bindings->bind) {
                 status = bindings->bind(bindings->frame, index + 1, output, tag, writes + index);
                 if (status) return release(runtime, status);
-            } else if (!writes[index] && !rwkernel_map_binding(binding)) {
+            } else if (!writes[index]) {
                 if (*tag != RWKERNEL_UNINITIALIZED && !(*tag == RWKERNEL_UNBOUND && (output & RWKERNEL_OPTIONAL)))
                     return release(runtime, -EINVAL);
-            } else if (*tag != output || !writes[index]) {
+            } else if (*tag != output) {
                 return release(runtime, -EINVAL);
             }
             continue;

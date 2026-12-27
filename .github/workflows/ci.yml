@@ -3043,6 +3043,58 @@ jobs:
                   before = error_stack(name,source,False)
                   assert marker in before[1] and before[2] == "19\n", before
                   assert error_stack(name,source,True,False) == before
+              for file,name,expected in [
+                  ("083_remove_dup_list","dedup","1 2 1 2 3"),
+                  ("203_remove_linked_elements","remove","1 2 3 4 5"),
+                  ("206_reverse_linked_list","reverse","5 4 3 2 1")]:
+                  command("bin/kvlanglayout",f"tutorial/08-leetcode/{file}.kv",store)
+                  assert execute().split() == expected.split()
+                  assert compile_code(name).startswith(f"/rwkernel/llvm/_{name}.region.")
+                  result = subprocess.run(["bin/kvlang","run",store,"/lib/test","--statistics"],capture_output=True,text=True,check=True)
+                  assert result.stdout.split() == expected.split() and f"/lib/{name}/" not in result.stderr
+              layout("""def Collection/ { values/:'int64'int64 = {} }
+              def update(*int64 #delta) -> (optional inplace *Collection/ #data) {
+                  i:int64 = 0
+                  while (i < 3) {
+                      if (isnullptr(data)) { break }
+                      (*data)/values/{i} + *delta -> next:int64
+                      next -> (*data)/values/{i}
+                      i = i + 1
+                  }
+              }
+              def fill_missing(*int64 #count) -> (inplace *'int64'int64 #data) {
+                  i:int64 = 0
+                  while (i < *count) {
+                      i -> (*data)/{i}
+                      i = i + 1
+                  }
+              }
+              def test() -> () {
+                  values/:Collection/ = {values/={3,4,5}}
+                  update(1) -> _
+                  update(values/values/0) -> values/
+                  fill_missing(0) -> unwritten/:'int64'int64
+                  _println(values/values/0,values/values/1,values/values/2)
+              }""")
+              assert execute() == "6 10 11"
+              for name in ("update","fill_missing"):
+                  assert ".region." in compile_code(name)
+              assert execute() == "6 10 11"
+              source = """def Nested/ { values/:'int64'int64 = {} }
+              def repeat_member() -> (inplace *Nested/ #data) {
+                  i:int64 = 0
+                  while (i < 3) {
+                      (*data)/values/1 -> (*data)/values/{i}
+                      i = i + 1
+                  }
+              }
+              def test() -> () {
+                  group/:Nested/ = {values/={3,4,5}}
+                  repeat_member() -> group/
+              }"""
+              before = error_stack("repeat_member",source,False)
+              assert "i = int64:1" in before[1] and "cur = rwkernel:_copy" in before[1]
+              assert error_stack("repeat_member",source,True,False) == before
               for name, target, limit in [("same_member","left",1),("missing_member","right",3)]:
                   source = f"""def {name}() -> () {{
                       left/:'int64'int64 = {{5,9}}

@@ -184,6 +184,15 @@ static void arrayAccess(const Library &library, Kernel &kernel, Instruction &ste
     }
 }
 
+const Operand &Function::bindingSlot(const Operand &value) const {
+    auto separator = value.name.find('/');
+    if (separator == string::npos && value.field.empty()) return value;
+    auto name = value.name.substr(0, separator);
+    const auto &parameters = inplace.contains(name) ? outputs : inputs;
+    auto group = std::ranges::find(parameters, name, &Operand::name);
+    return group != parameters.end() && loopInput(group->type) == RWKERNEL_STRUCTURE_VIEW ? *group : value;
+}
+
 static void bindField(const Library &library, Operand &input, const Operand &group, int column) {
     auto path = input.name.substr(group.name.size());
     auto field = group.type + path.substr(1);
@@ -204,6 +213,21 @@ static void bindField(const Library &library, Operand &input, const Operand &gro
     input.name = group.name;
 }
 
+static std::optional<uint64_t> integerIndex(std::string_view group, std::string_view path) {
+    if (!path.starts_with(group)) return {};
+    path.remove_prefix(group.size() - group.ends_with('/'));
+    if (!path.starts_with('/')) return {};
+    uint8_t binary[32];
+    uint64_t length, count;
+    kvspace_segment_t member;
+    if (kvspaceKeyEncode(path.data(), path.size(), nullptr, KVSPACE_TEXT_STRICT, binary, sizeof binary, &length) ||
+        kvspaceKeyDecode(binary, length, nullptr, KVSPACE_KEY_BINARY, &member, 1, &count) ||
+        count != 1 || member.directory || member.type != KVSPACE_INT64) return {};
+    uint64_t key;
+    std::memcpy(&key, member.data, sizeof key);
+    return key;
+}
+
 static void bindConstantMembers(Function &function) {
     for (auto &[row, step] : function.rows) {
         bool copy = step.target == "_copy" && step.reads.size() == 1;
@@ -215,16 +239,9 @@ static void bindConstantMembers(Function &function) {
         if (separator == string::npos) continue;
         auto input = std::ranges::find(function.inputs, path.substr(0, separator), &Operand::name);
         if (input == function.inputs.end() || !rwkernel_map_binding(loopInput(input->type))) continue;
-        uint8_t binary[32];
-        uint64_t length, count;
-        kvspace_segment_t member;
-        if (kvspaceKeyEncode(path.data() + separator, path.size() - separator, nullptr, KVSPACE_TEXT_STRICT,
-                             binary, sizeof binary, &length) ||
-            kvspaceKeyDecode(binary, length, nullptr, KVSPACE_KEY_BINARY, &member, 1, &count) ||
-            count != 1 || member.directory || member.type != KVSPACE_INT64) continue;
-        uint64_t key;
-        std::memcpy(&key, member.data, sizeof key);
-        step.reads = {{input->name, input->type}, {"", "int64", key}};
+        auto key = integerIndex(input->name, path);
+        if (!key) continue;
+        step.reads = {{input->name, input->type}, {"", "int64", *key}};
         step.implementation = integerMemberLookup;
     }
 }
@@ -259,8 +276,11 @@ static Function foldMemberReads(Function function) {
             consumer.implementation = integerMemberStore;
             consumer.writes = {step.reads.front()};
             consumer.reads.insert(consumer.reads.begin(), pointer);
-            if (pair && step.reads.front().name == following.reads.front().name)
+            const auto &destination = step.reads.front().name;
+            if (pair && destination == following.reads.front().name)
                 consumer.reads.push_back(following.reads[1]);
+            else if (auto index = integerIndex(destination, consumer.reads[1].name))
+                consumer.reads.push_back({"", "int64", *index});
             continue;
         }
         if (pair || consumer.reads.empty() || consumer.reads[0].name != indirect) continue;
@@ -651,7 +671,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
             if (region || function.inplace.contains(output.name)) types[output.name] = output.type;
             continue;
         }
-        if ((region && rwkernel_map_binding(loopInput(output.type))) ||
+        if ((region && rwkernel_group_binding(loopInput(output.type))) ||
             (function.recovery.contains(output.name) && output.type == "char/utf32"))
             types[output.name] = output.type;
         else {
@@ -677,13 +697,10 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
                     continue;
                 }
                 if (step.function && (input.name == "_" || utf32Literal(input))) continue;
-                auto separator = input.name.find('/');
-                if (separator != string::npos) {
-                    auto group = std::ranges::find(function.inputs, input.name.substr(0, separator), &Operand::name);
-                    if (group != function.inputs.end() && loopInput(group->type) == RWKERNEL_STRUCTURE_VIEW) {
-                        bindField(library, input, *group, -int(index + 1));
-                        continue;
-                    }
+                const auto &slot = function.bindingSlot(input);
+                if (&slot != &input) {
+                    if (input.field.empty()) bindField(library, input, slot, -int(index + 1));
+                    continue;
                 }
                 if (text) continue;
                 if ((step.function && readView(input.type)) ||
@@ -710,7 +727,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
             if (member) {
                 if (step.implementation == integerMemberStore)
                     require(region && function.inplace.contains(step.writes.front().name),
-                            "map updates require a local writable binding and a recovery point");
+                            "map updates require an inplace group and a recovery point");
                 mapMember(library, kernel, step);
             } else if (!step.function) {
                 operation(library, kernel, step);

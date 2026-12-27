@@ -747,7 +747,7 @@ static void lowerFunction(Module &module, const Function &function, bool region,
             if (function.inplace.contains(output.name))
                 initial = builder.CreateSelect(builder.CreateICmpEQ(state, builder.getInt8(RWKERNEL_UNINITIALIZED)), state, initial);
         }
-        if ((array && function.inplace.contains(output.name)) || rwkernel_map_binding(loopInput(output.type))) continue;
+        if ((array && function.inplace.contains(output.name)) || rwkernel_group_binding(loopInput(output.type))) continue;
         written[output.name] = builder.CreateAlloca(builder.getInt8Ty());
         builder.CreateStore(initial, written[output.name]);
     }
@@ -770,7 +770,7 @@ static void lowerFunction(Module &module, const Function &function, bool region,
             }
             auto &output = function.outputs[i];
             bool array = loopInput(output.type) == RWKERNEL_READ_ARRAY;
-            if ((array && function.inplace.contains(output.name)) || rwkernel_map_binding(loopInput(output.type))) continue;
+            if ((array && function.inplace.contains(output.name)) || rwkernel_group_binding(loopInput(output.type))) continue;
             auto index = 1 + function.inputs.size() + i;
             if (!array) builder.CreateStore(builder.CreateLoad(word, slots.at(output.name)), body->getArg(index));
             Value *tag = builder.getInt8(scalar(output.type));
@@ -825,7 +825,7 @@ static void lowerFunction(Module &module, const Function &function, bool region,
         if (value.name == "_") return builder.getInt64(0);
         if (value.name.empty()) return builder.getInt64(value.bits);
         requireBinding(value.name);
-        if ((function.inplace.contains(value.name) && scalar(value.type)) || function.conditionalLocals.contains(value.name)) {
+        if ((value.field.empty() && function.inplace.contains(value.name) && scalar(value.type)) || function.conditionalLocals.contains(value.name)) {
             auto state = builder.CreateLoad(builder.getInt8Ty(), written.at(value.name));
             auto missing = builder.CreateICmpEQ(state, builder.getInt8(RWKERNEL_UNINITIALIZED));
             Coordinate location{currentRow, column};
@@ -849,6 +849,7 @@ static void lowerFunction(Module &module, const Function &function, bool region,
         if (rwkernel_group_binding(loopInput(value.type))) return builder.CreatePtrToInt(result, word);
         return builder.CreateLoad(word, result);
     };
+    std::map<string, Value *> writeGroups;
     for (auto &[row, step] : function.rows) {
         currentRow = row;
         builder.SetInsertPoint(blocks.at(row));
@@ -951,12 +952,14 @@ static void lowerFunction(Module &module, const Function &function, bool region,
             }
             builder.CreateStore(result, slots.at(step.writes.front().name));
         } else if (step.implementation == integerMemberAddress) {
-            builder.CreateStore(arguments[1], slots.at(step.writes.front().name));
+            const auto &name = step.writes.front().name;
+            writeGroups[name] = arguments[0];
+            builder.CreateStore(arguments[1], slots.at(name));
         } else if (step.implementation == integerMemberLookup || step.implementation == integerMemberStore) {
             auto pointer = builder.getPtrTy();
             auto &output = step.writes.front();
             bool write = step.implementation == integerMemberStore;
-            auto mapping = builder.CreateIntToPtr(write ? load(output) : arguments[0], pointer);
+            auto mapping = builder.CreateIntToPtr(write ? writeGroups.at(step.reads.front().name) : arguments[0], pointer);
             auto key = arguments[write ? 0 : 1];
             if (write && arguments.size() == 3)
                 failAtRow(builder.CreateICmpEQ(key, arguments[2]), builder.getInt32(-EINVAL), row);

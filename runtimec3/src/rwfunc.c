@@ -531,7 +531,7 @@ static int read_field(const KVLangGroupBinding *group, const void *path, uint64_
     Slice declared = {(const uint8_t *)type, strlen(type)};
     if (!slot_type_matches(declared, field.type)) return -EINVAL;
     uint8_t kind = group_type(declared);
-    if (kind) return bind_group(group->space, &group->directory, (Slice){path, length}, kind, false, value);
+    if (kind) return bind_group(group->space, &group->directory, (Slice){path, length}, kind, group->write != NULL, value);
     if (slot_string(field)) {
         *(uint64_t *)value = (uintptr_t)(field.body.data - KVSPACE_XVALUE_HEAD_LEN);
         return 0;
@@ -1096,6 +1096,11 @@ static int restore_locals(Frame *frame, const SavedFrame *saved) {
     return 0;
 }
 
+static int reject_region(Frame *frame) {
+    frame->rejected_entry = frame->position.row;
+    return 0;
+}
+
 static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
                       Slice signature, Slice bindings) {
     if (signature.length < 5 || bindings.length < 6)
@@ -1111,18 +1116,18 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
         return -EBADMSG;
     uint64_t values[slots];
     uint8_t types[slots];
-    unsigned groups = 0;
+    unsigned groups = 0, group_index = 0;
     for (size_t i = 0; i < parameters; ++i) groups += rwkernel_group_binding(signature.data[5 + i] & ~RWKERNEL_OPTIONAL);
     KVLangGroupBinding mappings[groups ? groups : 1];
-    Slice group_inputs[groups ? groups : 1];
-    unsigned group_count = 0;
+    Slice originals[groups ? parameters : 1];
+    if (groups) memset(originals, 0, sizeof originals);
     struct { Slice path; const kvspace_anchor_t *anchor; int parameter; } outputs[writes];
     const uint8_t *cursor = bindings.data + 6, *end = bindings.data + bindings.length;
     for (size_t i = 0; i < parameters; ++i) {
         Slice path, declared;
         REQUIRE_SUCCESS(region_binding(&cursor, end, &path, &declared));
         types[i] = signature.data[5 + i];
-        if (i >= reads && !rwkernel_map_binding(types[i])) {
+        if (i >= reads && !rwkernel_group_binding(types[i] & ~RWKERNEL_OPTIONAL)) {
             uint8_t binding = types[i] & ~RWKERNEL_OPTIONAL;
             bool array = binding == RWKERNEL_WRITE_ARRAY || binding == RWKERNEL_INPLACE_ARRAY;
             uint8_t scalar_kind = scalar_type(declared);
@@ -1160,12 +1165,7 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
                     else REQUIRE_SUCCESS(scalar(initial, &types[i], &values[i]));
                 }
             }
-            for (unsigned group = 0; parameter && group < group_count; ++group) {
-                if (group_contains(group_inputs[group], path)) {
-                    frame->rejected_entry = frame->position.row;
-                    return 0;
-                }
-            }
+            if (groups && parameter) originals[i] = path;
             outputs[i - reads].parameter = parameter;
             outputs[i - reads].path = path;
             outputs[i - reads].anchor = anchor;
@@ -1184,20 +1184,22 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
             path = operand.body;
             anchor = NULL;
             if (!path.length) {
-                if (i >= reads || !(types[i] & RWKERNEL_OPTIONAL)) return -ENOLINK;
+                if (!(types[i] & RWKERNEL_OPTIONAL)) return -ENOLINK;
                 types[i] = RWKERNEL_UNBOUND;
                 values[i] = 0;
                 continue;
             }
-            REQUIRE_SUCCESS(lookup_key(frame->space, NULL, path.data, path.length, KVSPACE_KEY_BINARY, &operand));
+            if (groups) originals[i] = path;
+            int status = lookup_key(frame->space, NULL, path.data, path.length, KVSPACE_KEY_BINARY, &operand);
+            if (status == -ENOENT) return reject_region(frame);
+            if (status) return status;
         }
         if (!slot_type_matches(declared, operand.type))
             return -EINVAL;
         types[i] &= ~RWKERNEL_OPTIONAL;
         if (rwkernel_group_binding(types[i])) {
             if (group_type(declared) != types[i]) return -EINVAL;
-            if (i < reads && !anchor) group_inputs[group_count++] = path;
-            KVLangGroupBinding *mapping = &mappings[--groups];
+            KVLangGroupBinding *mapping = &mappings[group_index++];
             REQUIRE_SUCCESS(bind_group(frame->space, anchor, path, types[i], i >= reads, mapping));
             values[i] = (uintptr_t)mapping;
         } else if (types[i] == RWKERNEL_UTF32_VIEW) {
@@ -1207,6 +1209,11 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
             REQUIRE_SUCCESS(bind_array(operand, &values[i]));
         else
             REQUIRE_SUCCESS(scalar(operand, &types[i], &values[i]));
+    }
+    for (size_t i = 0; groups && i < parameters; ++i) {
+        if (!originals[i].length || !rwkernel_group_binding(types[i])) continue;
+        for (size_t j = i < reads ? reads : 0; j < parameters; ++j)
+            if (group_contains(originals[i], originals[j])) return reject_region(frame);
     }
     if (!recovery && cursor != end) return -EBADMSG;
     SavedFrame *locals = NULL;
@@ -1220,10 +1227,7 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
         free(locals);
         if (restored) return restored;
     }
-    if (status == -ESTALE || status == -ENOEXEC) {
-        frame->rejected_entry = frame->position.row;
-        return 0;
-    }
+    if (status == -ESTALE || status == -ENOEXEC) return reject_region(frame);
     if (status < 0) return status;
     if (status > 0) {
         frame->rejected_entry = frame->position.row;
@@ -1245,7 +1249,7 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
     }
     for (size_t i = reads; i < parameters; ++i) {
         if (!types[i] || types[i] == RWKERNEL_UNINITIALIZED ||
-            (signature.data[5 + i] & ~RWKERNEL_OPTIONAL) == RWKERNEL_INPLACE_ARRAY || rwkernel_map_binding(types[i]))
+            (signature.data[5 + i] & ~RWKERNEL_OPTIONAL) == RWKERNEL_INPLACE_ARRAY || rwkernel_group_binding(signature.data[5 + i] & ~RWKERNEL_OPTIONAL))
             continue;
         Slice path = outputs[i - reads].path;
         if (!path.length)
