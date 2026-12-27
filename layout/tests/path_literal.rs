@@ -34,6 +34,24 @@ fn unquoted_path_write_is_kept() {
 }
 
 #[test]
+fn only_generated_initializers_bind_absolute_paths() {
+    let (_store, mut kv) = fresh_kv("initializer");
+    let source = "lib setup { /data/left:int64 = 1 }\n/data/right:int64 = 2\n";
+    compile(&mut kv, source).unwrap();
+    for name in ["init", "setup/init"] {
+        let header = kv.get_one(&format!("/lib/{name}/.text/[0,0]"));
+        assert_eq!(kvkind::body(&header), &[0, 0, 0, 0, 4]);
+        let caller = format!("def caller() -> () {{ {name}() }}");
+        assert!(vet(&format!("{source}{caller}")).is_err());
+        assert!(compile(&mut kv, &caller).is_err());
+    }
+    compile(&mut kv, "def init() -> () { local:int64 = 1 }").unwrap();
+    assert_eq!(kvkind::body(&kv.get_one("/lib/init/.text/[0,0]")), &[0; 5]);
+    compile(&mut kv, "def caller() -> () { init() }").unwrap();
+    assert!(compile(&mut kv, "def init() -> () { /data/right:int64 = 3 }").is_err());
+}
+
+#[test]
 fn quoted_path_in_write_slot_is_rejected() {
     let bin = env!("CARGO_BIN_EXE_kvlanglayout");
     let file = std::env::temp_dir().join(format!(

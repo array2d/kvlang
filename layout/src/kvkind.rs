@@ -201,6 +201,7 @@ fn counts_body(nr: i32, nw: i32, flags: u8) -> Result<Vec<u8>, String> {
 }
 
 pub(crate) const INDIRECT_BINDINGS: u8 = 2;
+pub(crate) const INITIALIZER: u8 = 4;
 
 pub(crate) fn new_call(
     kv: &mut ffi::Kv, key: &str, kind: &str, counts: (i32, i32), flags: u8, name: &str,
@@ -283,8 +284,11 @@ pub fn new_rwfunc_dir(kv: &mut ffi::Kv, key: &str) -> Result<(), String> {
     ffi::xvalue_to_wire(kv, key, KIND_RWFUNC, &[])
 }
 
-pub fn new_rwfunc_anchor(kv: &mut ffi::Kv, key: &str, nr: i32, nw: i32, dynamic: bool) -> Result<(), String> {
-    ffi::xvalue_to_wire(kv, key, KIND_RWFUNC, &counts_body(nr, nw, dynamic.into())?)
+pub(crate) fn new_rwfunc_anchor(kv: &mut ffi::Kv, key: &str, function: &crate::ast::Func) -> Result<(), String> {
+    let signature = &function.sig;
+    let flags = if function.declaration.is_none() { INITIALIZER } else { signature.dynamic().into() };
+    let body = counts_body(signature.num_reads(), signature.num_writes(), flags)?;
+    ffi::xvalue_to_wire(kv, key, KIND_RWFUNC, &body)
 }
 
 pub fn rwfunc_num_reads(body: &[u8]) -> i32 {

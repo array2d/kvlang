@@ -97,6 +97,9 @@ fn store_callee(kv: &Kv, op: &str) -> Option<StoreCallee> {
     let dir = format!("/lib/{name}/");
     let anchor = kv.get_one(&keytree::lib_rwfunc_anchor(&dir));
     if !anchor.is_empty() {
+        if kvkind::body(&anchor).get(4) == Some(&kvkind::INITIALIZER) {
+            return None;
+        }
         let (nr, nw, dynamic) = kvkind::counts(&anchor);
         let sig = reconstruct_sig(kv, &dir, name, nr, nw, dynamic);
         return Some(StoreCallee::Rwfunc(sig));
@@ -114,6 +117,7 @@ fn store_callee(kv: &Kv, op: &str) -> Option<StoreCallee> {
 enum Definition {
     Rwfunc(usize),
     Rwkernel(Vec<bool>),
+    Initializer,
     Structure,
 }
 
@@ -129,8 +133,12 @@ fn unit_names(file: &ast::File) -> Result<UnitNames, String> {
         };
         Ok(())
     };
+    if !file.init_body.is_empty() || !file.top_level_calls.is_empty() {
+        define("", "init", Definition::Initializer)?;
+    }
     for (index, function) in file.funcs.iter().enumerate() {
-        define(&function.pkg, &function.sig.name, Definition::Rwfunc(index))?;
+        let role = if function.declaration.is_none() { Definition::Initializer } else { Definition::Rwfunc(index) };
+        define(&function.pkg, &function.sig.name, role)?;
     }
     for kernel in &file.rwkernel_decls {
         let marks = kernel.sig.returns.iter().map(|parameter| parameter.inplace).collect();
@@ -209,7 +217,7 @@ fn inplace_callee(name: &str, unit: &UnitNames, ext: &mut Externals) -> lower::I
     match unit.get(name) {
         Some(Definition::Rwfunc(index)) => return lower::InplaceCallee::Unit(*index),
         Some(Definition::Rwkernel(marks)) => return lower::InplaceCallee::Marks(marks.clone()),
-        Some(Definition::Structure) => unreachable!(),
+        Some(Definition::Initializer | Definition::Structure) => unreachable!(),
         None => {}
     }
     match ext.get(name) {
@@ -333,6 +341,7 @@ fn resolve_source_instruction_names(
         }
         ast::CallKind::Rwfunc => {
             match unit.get(name) {
+                Some(Definition::Initializer) => return Err(format!("{name} 是初始化入口，不能作为普通函数调用")),
                 Some(Definition::Structure) => return Err(format!("{name}/ 是结构体，不能作为普通函数调用")),
                 None if external.store.is_some() && !matches!(external.get(name), Some(StoreCallee::Rwfunc(_))) =>
                     return Err(undefined_call(name)),
@@ -1487,8 +1496,6 @@ fn write_func(
     let ctime_key = format!("{func_dir}/‥ctime");
     let ctime = next_ctime(kv, &ctime_key)?;
 
-    let nr = fn_.sig.num_reads();
-    let nw = fn_.sig.num_writes();
     let werr = |e: String| format!("kvspace write {func_dir}: {e}");
     let directory = format!("{func_dir}/");
     kv.del_tree(&directory).map_err(werr)?;
@@ -1497,8 +1504,7 @@ fn write_func(
     kvkind::new_rwfunc_dir(kv, &directory).map_err(werr)?;
     let text_dir = keytree::lib_text_dir(&func_dir);
     kv.mkindex(&text_dir).map_err(werr)?;
-    kvkind::new_rwfunc_anchor(kv, &format!("{text_dir}[0,0]"), nr, nw, fn_.sig.dynamic())
-        .map_err(werr)?;
+    kvkind::new_rwfunc_anchor(kv, &format!("{text_dir}[0,0]"), fn_).map_err(werr)?;
     if let Some(source) = source {
         ffi::new_char_byte(kv, &keytree::lib_source(&func_dir), source.as_bytes(), "[]char/utf8")
             .map_err(werr)?;

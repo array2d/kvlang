@@ -12,7 +12,7 @@
 
 #define REQUIRE_SUCCESS(expression) do { int error = (expression); if (error) return error; } while (0)
 
-enum { KEY_CAPACITY = 4096, FRAME_STATE = 3, ERROR_LOCATION = 3, INDIRECT_BINDINGS = 2 };
+enum { KEY_CAPACITY = 4096, FRAME_STATE = 3, ERROR_LOCATION = 3, INDIRECT_BINDINGS = 2, INITIALIZER = 4 };
 
 typedef KVLangSlice Slice;
 typedef KVLangSlot Slot;
@@ -244,16 +244,21 @@ static int parameter_type(const Frame *frame, int column, Slice *type, uint8_t *
     return parameter_declaration(declaration, type, flags);
 }
 
-static int signature(const Frame *frame, uint16_t *reads, uint16_t *writes) {
+typedef struct {
+    uint16_t reads, writes;
+    bool initializer;
+} FunctionSignature;
+
+static int signature(const Frame *frame, FunctionSignature *result) {
     Slot anchor;
     REQUIRE_SUCCESS(instruction_slot(frame, 0, 0, &anchor));
     if (!slot_is(anchor.type, "rwfunc") || anchor.body.length != 5)
         return -EBADMSG;
-    if (anchor.body.data[4])
-        return -ENOTSUP;
-    *reads = count(anchor.body.data);
-    *writes = count(anchor.body.data + 2);
-    return 0;
+    const uint8_t *data = anchor.body.data;
+    *result = (FunctionSignature){count(data), count(data + 2), data[4] == INITIALIZER};
+    if (result->initializer)
+        return frame->position.stack == 1 && !result->reads && !result->writes ? 0 : -EACCES;
+    return data[4] ? -ENOTSUP : 0;
 }
 
 static int pointer_target(Slot pointer, Slice declared, Slice *path) {
@@ -326,6 +331,15 @@ static int operand_key(const Frame *frame, int column, Slot operand, char *key, 
     *type = separator ? (Slice){separator + 1, end - separator - 1} : (Slice){0};
     if (slot_is(name, "_"))
         return -EINVAL;
+    if (*start == '/') {
+        FunctionSignature declaration;
+        REQUIRE_SUCCESS(signature(frame, &declaration));
+        if (!declaration.initializer) return -EACCES;
+        if (name.length >= KEY_CAPACITY) return -ENAMETOOLONG;
+        memcpy(key, name.data, name.length);
+        key[name.length] = 0;
+        return 0;
+    }
     bool indirect = *start == '*';
     bool parameter_slot = indirect && name.length > 1 && start[1] == '[';
     const uint8_t *member = indirect ? memchr(name.data, '/', name.length) : NULL;
@@ -731,13 +745,13 @@ static int push_frame(Frame *frame, const Frame *caller, const char *function, c
         return -ENAMETOOLONG;
     strcpy(frame->function, function);
     REQUIRE_SUCCESS(bind_function(frame));
-    uint16_t reads, writes;
-    REQUIRE_SUCCESS(signature(frame, &reads, &writes));
-    if (reads != read_count || writes != write_count)
+    FunctionSignature declaration;
+    REQUIRE_SUCCESS(signature(frame, &declaration));
+    if (declaration.reads != read_count || declaration.writes != write_count)
         return -EINVAL;
     void *space = frame->space;
     REQUIRE_SUCCESS(bind_stack(frame, true));
-    REQUIRE_SUCCESS(store_link(frame, writes));
+    REQUIRE_SUCCESS(store_link(frame, write_count));
     char key[128];
     if (caller) {
         Position position = caller->position;
@@ -747,9 +761,9 @@ static int push_frame(Frame *frame, const Frame *caller, const char *function, c
         snprintf(key, sizeof key, "%s‥returnpc", frame->directory);
         REQUIRE_SUCCESS(store(space, key, "[2]int32", &position, sizeof position));
     }
-    for (int i = 1; i <= reads; ++i)
+    for (int i = 1; i <= read_count; ++i)
         REQUIRE_SUCCESS(bind_parameter(frame, caller, -i, arguments));
-    for (int i = 1; i <= writes; ++i)
+    for (int i = 1; i <= write_count; ++i)
         REQUIRE_SUCCESS(bind_parameter(frame, caller, i, arguments));
     return 0;
 }
@@ -1497,11 +1511,11 @@ int readvthreadresults(KVLangRuntime *runtime, uint64_t identifier, uint64_t *wr
         return -EINVAL;
     Frame root;
     REQUIRE_SUCCESS(current_frame(runtime, identifier, "done", &root));
-    uint16_t inputs, outputs;
-    REQUIRE_SUCCESS(signature(&root, &inputs, &outputs));
-    if (outputs != write_count)
+    FunctionSignature declaration;
+    REQUIRE_SUCCESS(signature(&root, &declaration));
+    if (declaration.writes != write_count)
         return -EINVAL;
-    return read_results(&root, writes, outputs, false);
+    return read_results(&root, writes, write_count, false);
 }
 
 static int interpret(KVLangRuntime *runtime, uint64_t identifier, uint64_t *writes, uint16_t count) {

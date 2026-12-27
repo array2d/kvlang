@@ -1636,6 +1636,17 @@ jobs:
                                       input="def test() -> () { "+invalid+" }")
               assert failed.returncode and "layout failed" in failed.stderr, (invalid,failed)
           assert run().stdout == "12 58 25 72\n12 58 21 72\n"
+          layout("def storage/init() -> () {}\ndef previous() -> () { storage/init() }")
+          layout("""lib storage {
+            /work/point:int64 = 83
+            /work/point/:Location/ = {x=33}
+            _println(/work/point, /work/point/x, /work/point/y)
+            struct/_new() -> /work/point/
+            _println(/work/point, /work/point/x, /work/point/y)
+          }""")
+          previous = subprocess.run(["bin/kvlang","run",store,"/lib/previous"], capture_output=True)
+          assert previous.returncode and not previous.stdout, previous
+          assert command("bin/kvlang","run",store,"/lib/storage/init").stdout == "83 33 72\n83 21 72\n"
           layout("""lib analysis {
            def increment(*int64 #x) -> (*int64 #result) { *x + 1 -> *result }
            def report() -> () { _println(1) }
