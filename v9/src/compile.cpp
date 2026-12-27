@@ -153,7 +153,6 @@ static void arrayAccess(const Library &library, Kernel &kernel, Instruction &ste
     }
     auto cursor = type.data() + 1;
     require(*cursor != '+', "indexed access requires a known array rank");
-    require(!write || cursor != end, "array write needs a fixed shape");
     uint64_t bytes = 8;
     while (cursor != end) {
         uint32_t width;
@@ -174,7 +173,7 @@ static void arrayAccess(const Library &library, Kernel &kernel, Instruction &ste
         require(signature == string("\1\0\1\0\1", 5) && accepts(input, element) &&
                     accepts(output, "[+]" + element),
                 "invalid array write signature");
-        for (size_t axis = 0; axis < step.dimensions.size(); ++axis) typed(step.reads[axis], "int64");
+        for (size_t axis = 0; axis < rank; ++axis) typed(step.reads[axis], "int64");
         typed(step.reads.back(), element);
     } else {
         require(signature == string("\2\0\1\0\1", 5) && accepts(input, "[+]" + element) &&

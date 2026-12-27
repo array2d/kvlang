@@ -2906,6 +2906,37 @@ jobs:
               assert compile_code("total") == "/rwkernel/llvm/_total"
               assert compile_code("count") == "/rwkernel/llvm/_count"
               assert execute() == expected
+              assert all(any(name.startswith("/rwkernel/llvm/xv/_" + method) for name in compiled)
+                         for method in ("fill","reverse","sort","swap"))
+              layout("""def vectors() -> () {
+                  original:[]int64 = [4,9,1,5]
+                  xv/reverse(original) -> reversed:[]int64
+                  xv/sort(original) -> ordered:[]int64
+                  xv/fill(original,8) -> filled:[]int64
+                  _println(reversed[0], ordered[1], filled[2], original[2])
+              }""")
+              assert execute("vectors") == "5 4 8 1"
+              for name, length, declaration, marker in [
+                  ("vector_missing",0,"a:[]int64","_1 = bool:false"),
+                  ("vector_fresh",1,"a:[]int64","cur = rwkernel:compactarray/_set"),
+                  ("vector_excess",3,"a","a = [2]int64:[7,8]")]:
+                  initial = "a:[]int64 = [1,2]" if declaration == "a" else ""
+                  source = f"""def {name}(*int64 #limit) -> (optional *[]int64 #data, *int64 #done) {{
+                      _println(19)
+                      0 -> i:int64
+                      while (i < *limit) {{
+                          compactarray/_set(i,i + 7) -> *data
+                          i + 1 -> i
+                      }}
+                      i -> *done
+                  }}
+                  def test() -> () {{
+                      {initial}
+                      {name}({length}) -> {declaration},total:int64
+                  }}"""
+                  before = error_stack(name,source,False)
+                  assert marker in before[1] and before[2] == "19\n", before
+                  assert error_stack(name,source,True,False) == before
           PROOF
           python3 -B - <<'BENCHMARK'
           import csv, sys, tempfile

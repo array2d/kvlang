@@ -553,6 +553,9 @@ static int launch(KVLangRuntime *runtime, const char *name,
                 if (rwkernel_map_binding(binding)) return release(runtime, -EINVAL);
                 status = bindings->bind(bindings->frame, index + 1, output, tag, writes + index);
                 if (status) return release(runtime, status);
+            } else if (!writes[index] && !rwkernel_map_binding(binding)) {
+                if (*tag != RWKERNEL_UNINITIALIZED && !(*tag == RWKERNEL_UNBOUND && (output & RWKERNEL_OPTIONAL)))
+                    return release(runtime, -EINVAL);
             } else if (*tag != output || !writes[index]) {
                 return release(runtime, -EINVAL);
             }

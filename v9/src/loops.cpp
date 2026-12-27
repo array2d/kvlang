@@ -62,7 +62,6 @@ class Flow {
             if (step.writes.size() != 1 || step.reads.size() < 2) return false;
             const auto &array = step.writes.front();
             return loopInput(array.type) == RWKERNEL_READ_ARRAY && !array.name.empty() &&
-                   !function.optional.contains(array.name) &&
                    (local(array) || std::ranges::any_of(function.outputs, [&](const Operand &parameter) {
                         return array.name == parameter.name && array.type == parameter.type;
                     }));

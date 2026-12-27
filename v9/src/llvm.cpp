@@ -704,9 +704,8 @@ static void lowerFunction(Module &module, const Function &function, bool region,
         } else if (function.writesElements || parameter) {
             builder.CreateStore(builder.getInt64(0), slots.at(output.name));
         } else continue;
-        if ((array && function.inplace.contains(output.name)) || rwkernel_map_binding(loopInput(output.type))) continue;
         Value *initial = builder.getInt8(0);
-        if (parameter && !array) {
+        if (parameter) {
             auto tag = body->getArg(1 + function.inputs.size() + function.outputs.size() + i);
             auto state = builder.CreateLoad(builder.getInt8Ty(), tag);
             if (function.optional.contains(output.name))
@@ -714,6 +713,7 @@ static void lowerFunction(Module &module, const Function &function, bool region,
             if (function.inplace.contains(output.name))
                 initial = builder.CreateSelect(builder.CreateICmpEQ(state, builder.getInt8(RWKERNEL_UNINITIALIZED)), state, initial);
         }
+        if ((array && function.inplace.contains(output.name)) || rwkernel_map_binding(loopInput(output.type))) continue;
         written[output.name] = builder.CreateAlloca(builder.getInt8Ty());
         builder.CreateStore(initial, written[output.name]);
     }
@@ -728,8 +728,7 @@ static void lowerFunction(Module &module, const Function &function, bool region,
         for (size_t i = 0; region && i < function.outputs.size(); ++i) {
             auto &output = function.outputs[i];
             bool array = loopInput(output.type) == RWKERNEL_READ_ARRAY;
-            if ((array && function.inplace.contains(output.name)) || rwkernel_map_binding(loopInput(output.type)) ||
-                (!resume && function.recovery.contains(output.name))) continue;
+            if ((array && function.inplace.contains(output.name)) || rwkernel_map_binding(loopInput(output.type))) continue;
             auto index = 1 + function.inputs.size() + i;
             if (!array) builder.CreateStore(builder.CreateLoad(word, slots.at(output.name)), body->getArg(index));
             Value *tag = builder.getInt8(scalar(output.type));
@@ -789,6 +788,9 @@ static void lowerFunction(Module &module, const Function &function, bool region,
                 failAtRow(missing, builder.getInt32(-ENOENT), currentRow);
         }
         auto argument = builder.CreateLoad(word, slots.at(value.name));
+        if (value.type.starts_with("[]") && loopInput(value.type) == RWKERNEL_READ_ARRAY &&
+            (written.contains(value.name) || function.inplace.contains(value.name)))
+            failAtRow(builder.CreateIsNull(argument), builder.getInt32(-ENOENT), currentRow);
         if (value.field.empty()) return argument;
         auto pointer = builder.getPtrTy();
         auto [path, result] = fields.at(&value);
