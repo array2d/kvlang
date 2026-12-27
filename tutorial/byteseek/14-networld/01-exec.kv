@@ -11,12 +11,12 @@
 //   missing= 127
 //   FOO=bar123
 // run_proc 封装一次命令执行：输入 args/envs，输出退出码
-rwfunc run_proc(*'[int64]'[]char/utf32 #args,
+def run_proc(*'[int64]'[]char/utf32 #args,
 		*'[int64]'[]char/utf32 #envs) -> (*uint8 #code) {
-	networld/proc/_exec(*args, *envs) -> *code
+	networld/proc/_exec(*args, *envs) -> *code, _, _
 }
 
-rwfunc test() -> () {
+def test() -> () {
 	noenv:'[int64]'[]char/utf32 = {}
 	echoargs:'[int64]'[]char/utf32 = {"sh", "-c", "echo hello from child"}
 	run_proc(echoargs, noenv) -> ok:uint8

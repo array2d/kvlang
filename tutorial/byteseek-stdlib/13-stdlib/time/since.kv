@@ -2,12 +2,12 @@
 // 期望输出:
 //   since >= 0: true
 // 自 t0 至今经过的纳秒数非负
-rwfunc since_nonneg(*int64 #t0) -> (*bool #ok) {
+def since_nonneg(*int64 #t0) -> (*bool #ok) {
 	time/_now() - *t0 -> ns:int64
 	ns >= 0 -> *ok
 }
 
-rwfunc test() -> () {
+def test() -> () {
 	time/_now() -> t0:int64
 	since_nonneg(t0) -> ok:bool
 	_print("since >= 0: ")

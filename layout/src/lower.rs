@@ -54,7 +54,7 @@ pub fn normalize_slot_name(text: &str) -> (String, bool) {
     (name.to_string(), dereferenced)
 }
 
-fn char_encoding_of(langtype: &str) -> Option<String> {
+fn char_encoding_of(langtype: &str) -> Option<&str> {
     let mut text = langtype.trim();
     while let Some(rest) = text.strip_prefix('*') {
         text = rest;
@@ -63,7 +63,13 @@ fn char_encoding_of(langtype: &str) -> Option<String> {
         let end = rest.find(']')?;
         text = &rest[end + 1..];
     }
-    text.strip_prefix("char/").map(str::to_string)
+    text.strip_prefix("char/").filter(|encoding| matches!(*encoding, "utf8" | "utf32" | "ascii"))
+}
+
+pub fn string_literal_type(expected: &str) -> Option<&str> {
+    let mut strings = expected.split('|').filter(|member| member.starts_with("[]char/"));
+    let first = strings.next()?;
+    if strings.next().is_none() { Some(first) } else { Some("[]char/utf32") }
 }
 
 fn concat_operand_type(langtype: &str) -> Option<String> {
@@ -76,22 +82,9 @@ fn concat_operand_type(langtype: &str) -> Option<String> {
 }
 
 fn concat_result_encoding(operand_types: &[String]) -> Option<String> {
-    let mut encoding: Option<String> = None;
-    for langtype in operand_types {
-        let this = char_encoding_of(langtype)?;
-        if this == "ascii" {
-            continue;
-        }
-        match &encoding {
-            None => encoding = Some(this),
-            Some(known) if *known == this => {}
-            Some(_) => return None,
-        }
-    }
-    Some(match encoding {
-        None => format!("[]{}", super::kvkind::KIND_CHAR),
-        Some(known) => format!("[]char/{known}"),
-    })
+    let encoding = char_encoding_of(operand_types.first()?)?;
+    operand_types.iter().all(|operand| char_encoding_of(operand) == Some(encoding))
+        .then(|| format!("[]char/{encoding}"))
 }
 
 fn is_string_kind(t: &str) -> bool {
@@ -151,14 +144,11 @@ fn atom_matches(a: &str, v: &str) -> bool {
     if ap != vp {
         return false;
     }
-    if ar.contains("char") || vr.contains("char") {
-        return ar.contains("char") && vr.contains("char");
-    }
     if ar == "bool" || vr == "bool" {
         return ar == vr;
     }
     if super::kvkind::is_map_langtype(&ar)
-        || ar == "stringkeymap"
+        || ar == "map"
         || super::kvkind::is_map_langtype(&vr)
     {
         return ar == vr;
@@ -171,7 +161,7 @@ fn atom_matches(a: &str, v: &str) -> bool {
 }
 
 fn is_container_type(t: &str) -> bool {
-    t == "stringkeymap" || super::kvkind::is_map_langtype(t)
+    t == "map" || super::kvkind::is_map_langtype(t)
 }
 
 fn is_container_ty(ty: &str) -> bool {
@@ -689,7 +679,7 @@ fn annotate_returns_inst(inst: &mut Instruction, sigs: &SigTable) {
         }
         let full = ret.pointer_type();
         let value_type = deref_value_type(&full);
-        if inst.write_types[j].is_empty() && !value_type.is_empty() {
+        if inst.write_types[j].is_empty() && !value_type.is_empty() && !value_type.contains('|') {
             inst.write_types[j] = value_type.to_string();
         }
     }
@@ -768,7 +758,8 @@ pub fn lower_func(fn_: &Func, structs: &StructTable) -> Result<Func, String> {
     let mut lg = LabelGen { n: 0, err: None };
     let mut targets = HashSet::new();
     collect_goto_targets(&fn_.body, &mut targets);
-    let body = terminate(lower_body(&fn_.body, &mut lg, None, &tm, &targets, true));
+    let mut body = terminate(lower_body(&fn_.body, &mut lg, None, &tm, &targets, true));
+    separate_updates(&mut body, &mut lg);
     if let Some(e) = lg.err {
         return Err(format!("{}: {e}", fn_.sig.name));
     }
@@ -779,6 +770,27 @@ pub fn lower_func(fn_: &Func, structs: &StructTable) -> Result<Func, String> {
         body,
         pkg: String::new(),
     })
+}
+
+fn separate_updates(body: &mut Vec<Stmt>, labels: &mut LabelGen) {
+    for mut statement in std::mem::take(body) {
+        match &mut statement {
+            Stmt::Scope(block) => separate_updates(&mut block.body, labels),
+            Stmt::Instruction(instruction) if instruction.writes.len() == 1
+                && instruction.expr.as_ref().is_some_and(|e| e.call_kind == ast::CallKind::Syntax)
+                && instruction.flat().1.contains(&instruction.writes[0]) => {
+                let temporary = labels.tmp();
+                let mut computation = instruction.clone();
+                computation.writes[0] = temporary.clone();
+                computation.comments.clear();
+                body.push(Stmt::Instruction(computation));
+                instruction.expr = Some(ast::leaf(&temporary));
+                instruction.operand_kind.clear();
+            }
+            _ => {}
+        }
+        body.push(statement);
+    }
 }
 
 fn return_inst() -> Stmt {
@@ -940,9 +952,6 @@ fn lower_if_with_cont(
     let else_label = lg.next("else");
     let merge_label = lg.next("merge");
 
-    let mut cond_body = cond_eval;
-    cond_body.push(br_inst(&cond_slot, &then_label, &else_label));
-
     let then_ = inject_goto(
         lower_body(&s.then_, lg, lc, tm, targets, false),
         &merge_label,
@@ -953,6 +962,8 @@ fn lower_if_with_cont(
     );
     let (then_insts, mut then_blocks) = split_insts_and_blocks(then_);
     let (else_insts, mut else_blocks) = split_insts_and_blocks(else_);
+    let mut cond_body = cond_eval;
+    cond_body.push(br_inst(&cond_slot, &then_label, &else_label));
     let (cont_insts, cont_blocks) = split_insts_and_blocks(cont);
 
     inject_goto_blocks(&mut then_blocks, &merge_label);
@@ -1159,18 +1170,13 @@ fn lower_for_with_cont(
             operand_kind: String::new(),
             pos: Pos::default(),
         }));
+        let position = lg.tmp();
         body_insts.push(Stmt::Instruction(Instruction {
-            comments: Vec::new(),
-            expr: Some(ast::call(
-                MEMBER_READ_OP,
-                vec![ast::leaf(&iter_slot), ast::leaf(&key_slot)],
-            )),
-            writes: vec![s.var.clone()],
-            write_types: Vec::new(),
-            arrow_left: false,
-            operand_kind: String::new(),
-            pos: Pos::default(),
+            expr: Some(ast::call("kvlang/resolvekey", vec![ast::leaf(&iter_slot), ast::leaf(&key_slot)])),
+            writes: vec![position.clone()],
+            ..Instruction::default()
         }));
+        body_insts.push(make_copy_inst(&format!("*{position}"), &s.var));
     } else {
         body_insts.push(Stmt::Instruction(Instruction {
             comments: Vec::new(),
@@ -1224,59 +1230,44 @@ fn lower_for_with_cont(
 }
 
 
-fn is_none_comparison(inst: &Instruction) -> bool {
-    let Some(e) = inst.expr.as_ref() else {
-        return false;
-    };
-    if e.op != "==" && e.op != "!=" {
-        return false;
-    }
-    e.args.iter().any(|a| a.is_leaf() && a.val == "None")
-}
-
 fn flatten_nested_calls(inst: &Instruction, lg: &mut LabelGen) -> (Instruction, Vec<Stmt>) {
     let mut extra = Vec::new();
     let mut flat = inst.clone();
-    let none_test = is_none_comparison(inst);
     flat.expr = inst
         .expr
         .as_ref()
-        .map(|e| flatten_expr_with(e, lg, &mut extra, none_test));
+        .map(|e| flatten_expr_with(e, lg, &mut extra));
+    for statement in &mut extra {
+        if let Stmt::Instruction(nested) = statement {
+            nested.pos = inst.pos;
+        }
+    }
     (flat, extra)
 }
 
-fn flatten_expr_with(e: &Expr, lg: &mut LabelGen, extra: &mut Vec<Stmt>, none_test: bool) -> Expr {
+fn flatten_expr_with(e: &Expr, lg: &mut LabelGen, extra: &mut Vec<Stmt>) -> Expr {
     if e.is_leaf() {
         return e.clone();
     }
-    if none_test && e.op == ast::DEREF_OP {
-        if let Some(inner) = e.args.first() {
-            if inner.op == "kvlang/resolvekey" {
-                let position_slot = lg.tmp();
-                extra.push(Stmt::Instruction(Instruction {
-                    comments: Vec::new(),
-                    expr: Some(inner.clone()),
-                    writes: vec![position_slot.clone()],
-                    write_types: Vec::new(),
-                    arrow_left: false,
-                    operand_kind: String::new(),
-                    pos: Pos::default(),
-                }));
-                return ast::leaf(&format!("*{position_slot}"));
-            }
-        }
-    }
+    let presence = matches!(e.op.as_str(), "==" | "!=") && e.args.iter().any(is_none_lit);
     let mut new_args = Vec::with_capacity(e.args.len());
     for arg in &e.args {
-        if e.op == "kvlang/resolvekey" && arg.op == ast::DEREF_OP && arg.args[0].is_leaf() {
+        if arg.op == ast::DEREF_OP && arg.args[0].is_leaf() {
             new_args.push(ast::leaf(&format!("*{}", arg.args[0].val)));
             continue;
         }
         if !arg.is_leaf() {
-            let flat_expr = flatten_expr_with(arg, lg, extra, none_test);
-            if none_test && flat_expr.is_leaf() && flat_expr.val.starts_with(ast::DEREF_OP) {
-                new_args.push(flat_expr);
-                continue;
+            let flat_expr = flatten_expr_with(arg, lg, extra);
+            if presence {
+                let path = match flat_expr.op.as_str() {
+                    ast::DEREF_OP => Some(format!("*{}", flat_expr.args[0].val)),
+                    MEMBER_READ_OP => Some(flat_expr.member_path()),
+                    _ => None,
+                };
+                if let Some(path) = path {
+                    new_args.push(ast::leaf(&path));
+                    continue;
+                }
             }
             let tmp = lg.tmp();
             let prototype = if flat_expr.op == "struct/new" {
@@ -1307,7 +1298,11 @@ fn flatten_expr_with(e: &Expr, lg: &mut LabelGen, extra: &mut Vec<Stmt>, none_te
             new_args.push(arg.clone());
         }
     }
+    if presence && is_none_lit(&new_args[0]) {
+        new_args.swap(0, 1);
+    }
     Expr {
+        named_members: e.named_members,
         call_kind: e.call_kind,
         op: e.op.clone(),
         args: new_args,
@@ -1373,7 +1368,7 @@ fn expand_sparse(base: &str, e: &Expr, wtypes: &[String], _lg: &mut LabelGen) ->
         pos: Pos::default(),
     };
     let mut out = vec![Stmt::Instruction(root)];
-    let named = e.args.first().is_some_and(|a| a.quote != 0);
+    let named = e.named_members;
     let mut i = 0usize;
     while i < e.args.len() {
         let (key, elem) = if named {
@@ -1886,22 +1881,6 @@ pub fn is_cast_op(op: &str) -> bool {
 }
 
 
-pub fn exact_numeric_kind(
-    e: &Expr,
-    declared: &HashMap<String, String>,
-    stable: &HashMap<String, String>,
-) -> Option<String> {
-    let kind = exact_kind(e, declared, stable)?;
-    builtin::is_num_kind(&kind).then_some(kind)
-}
-
-pub fn wrap_cast(expr: &Expr, kind: &str) -> Expr {
-    if !expr.is_leaf() && expr.op == kind {
-        return expr.clone();
-    }
-    ast::call(kind, vec![expr.clone()])
-}
-
 fn infer_op_type(
     opcode: &str,
     reads: &[String],
@@ -1984,62 +1963,14 @@ fn infer_op_type(
             }
         }
         let word = symbol::lookup(opcode).word.to_string();
-        if word == "sub" && reads.len() == 1 {
-            return "int64".to_string();
-        }
-        {
-            let mut ak: Vec<String> = Vec::new();
-            let mut al: Vec<Option<&str>> = Vec::new();
-            for r in reads {
-                let t = slot_type(r, tm);
-                let members = type_members(&t);
-                if members.is_empty() {
-                    return String::new();
-                }
-                if matches!(literal_text_kind(r), Some("int64")) {
-                    ak.push("int64".to_string());
-                    al.push(Some(r.as_str()));
-                } else {
-                    for m in &members {
-                        if !builtin::is_num_kind(m) {
-                            return String::new();
-                        }
-                        ak.push(m.to_string());
-                        al.push(None);
-                    }
-                }
-            }
-            if let Some(target) = adapt_int_uint(&ak, &al) {
-                let rk = builtin::op_kind(&word, &target);
-                return if rk.is_empty() { target } else { rk };
-            }
-        }
-        let mut combos: BTreeSet<String> = BTreeSet::new();
-        for r in reads {
-            let t = slot_type(r, tm);
-            let members = type_members(&t);
-            if members.is_empty() {
-                return String::new();
-            }
-            for m in &members {
-                if !builtin::is_num_kind(m) {
-                    return String::new();
-                }
-            }
-            if combos.is_empty() {
-                combos = members.into_iter().map(str::to_string).collect();
-            } else {
-                let mut next = BTreeSet::new();
-                for a in &combos {
-                    for b in &members {
-                        next.insert(builtin::wider_num_kind(a, b));
-                    }
-                }
-                combos = next;
-            }
-        }
-        if combos.is_empty() {
-            return String::new();
+        let mut operands = reads.iter().filter(|read| literal_text_kind(read).is_none());
+        let Some(first) = operands.next().or_else(|| reads.first()) else { return String::new() };
+        let mut combos: BTreeSet<String> = type_members(&slot_type(first, tm)).into_iter()
+            .filter(|kind| builtin::is_num_kind(kind)).map(str::to_owned).collect();
+        for read in operands {
+            let kind = slot_type(read, tm);
+            let members = type_members(&kind);
+            combos.retain(|candidate| members.contains(&candidate.as_str()));
         }
         let mut out = BTreeSet::new();
         for kind in &combos {
@@ -2092,15 +2023,14 @@ fn infer_op_type(
             return format!("*{member}");
         }
         "string/set" => return String::new(),
-        "string/char" | "string/slice" | "string/formatint"
-        | "string/formatuint" => return "char/utf32".to_string(),
+        "string/formatint" | "string/formatuint" => return "char/utf32".to_string(),
         "random.int63" => return "int64".to_string(),
         "random/intn" | "random.uint64" | "string/parseuint" => return "uint64".to_string(),
         "pow" | "sqrt" | "exp" | "log" | "string/parsefloat" | "math/sin" | "math/cos"
         | "math/tan" | "math/asin" | "math/acos" | "math/atan" | "math/atan2" | "math/sinh"
         | "math/cosh" | "math/tanh" | "math/floor" | "math/ceil" | "math/round" | "math/trunc"
         | "math/log2" | "math/log10" | "math/hypot" => return "float64".to_string(),
-        "math/isnan" | "math/isinf" | "math/isfinite" => return "bool".to_string(),
+        "isnullptr" | "math/isnan" | "math/isinf" | "math/isfinite" => return "bool".to_string(),
         "sign" => return "int64".to_string(),
         "abs" | "neg" => {
             return if !reads.is_empty() {
@@ -2432,7 +2362,7 @@ fn exact_kind(
         | "math/acos" | "math/atan" | "math/atan2" | "math/sinh" | "math/cosh" | "math/tanh"
         | "math/floor" | "math/ceil" | "math/round" | "math/trunc" | "math/log2" | "math/log10"
         | "math/hypot" => return Some("float64".to_string()),
-        "math/isnan" | "math/isinf" | "math/isfinite" => return Some("bool".to_string()),
+        "isnullptr" | "math/isnan" | "math/isinf" | "math/isfinite" => return Some("bool".to_string()),
         "sign" => return Some("int64".to_string()),
         "kvlen"
         | "compactarray/numel"
@@ -2462,8 +2392,7 @@ fn exact_kind(
             return concat_result_encoding(&operand_types);
         }
         "string/set" => return None,
-        "string/char" | "string/slice" | "string/formatint"
-        | "string/formatuint" => return Some("char/utf32".to_string()),
+        "string/formatint" | "string/formatuint" => return Some("char/utf32".to_string()),
         _ => {}
     }
     let arith = entry.arith;
@@ -2494,129 +2423,43 @@ fn exact_kind(
 }
 
 pub fn stable_kinds(
-    fn_: &Func,
-    tm: &HashMap<String, String>,
+    function: &Func,
+    inferred: &HashMap<String, String>,
     declared: &HashMap<String, String>,
 ) -> HashMap<String, String> {
-    let mut sources: HashMap<String, Vec<Expr>> = HashMap::new();
-    let mut disq: HashSet<String> = HashSet::new();
-    collect_stability(&fn_.body, &mut sources, &mut disq);
-    let mut cands: HashMap<String, String> = HashMap::new();
-    for (v, es) in &sources {
-        if disq.contains(v) || es.is_empty() {
-            continue;
-        }
-        if let Some(t) = tm.get(v) {
-            if !t.is_empty() && !t.contains('|') && builtin::is_num_kind(t) {
-                cands.insert(v.clone(), t.clone());
-            }
+    let mut sources = HashMap::new();
+    let mut addressed = HashSet::new();
+    collect_stability(&function.body, &mut sources, &mut addressed);
+    sources.retain(|name, _| !addressed.contains(name));
+    let mut stable = HashMap::new();
+    let numeric = |kind: &String| !kind.contains('|') && builtin::is_num_kind(kind);
+    for name in sources.keys() {
+        if let Some(kind) = inferred.get(name).filter(|kind| numeric(kind)) {
+            stable.insert(name.clone(), kind.clone());
         }
     }
-    let mut stable: HashMap<String, String> = HashMap::new();
-    let mut dead: HashSet<String> = HashSet::new();
-    let mut order: Vec<&String> = cands.keys().collect();
-    order.sort_unstable();
     loop {
-        let mut changed = false;
-        for v in &order {
-            let k = &cands[*v];
-            if stable.contains_key(*v) || dead.contains(*v) {
-                continue;
-            }
-            let boot = sources
-                .get(*v)
-                .map(|es| {
-                    es.iter()
-                        .any(|e| exact_kind(e, declared, &cands).as_deref() == Some(k.as_str()))
-                })
-                .unwrap_or(false);
-            if boot {
-                stable.insert((*v).clone(), k.clone());
-                changed = true;
-            }
-        }
-        let mut bad: Vec<String> = stable
-            .iter()
-            .filter(|(v, k)| {
-                !sources
-                    .get(*v)
-                    .map(|es| {
-                        es.iter().all(|e| {
-                            exact_kind(e, declared, &stable).as_deref() == Some(k.as_str())
-                        })
-                    })
-                    .unwrap_or(false)
+        let candidates: Vec<_> = sources.iter()
+            .filter(|(name, _)| !stable.contains_key(*name))
+            .filter_map(|(name, expressions)| {
+                expressions.iter().filter_map(|e| exact_kind(e, declared, &stable))
+                    .find(numeric).map(|kind| (name.clone(), kind))
             })
-            .map(|(v, _)| v.clone())
             .collect();
-        bad.sort_unstable();
-        for v in bad {
-            stable.remove(&v);
-            dead.insert(v);
-            changed = true;
-        }
-        if !changed {
-            break;
-        }
+        if candidates.is_empty() { break; }
+        stable.extend(candidates);
     }
-    stable
-}
-
-pub fn assigned_concrete_kinds(
-    fn_: &Func,
-    declared: &HashMap<String, String>,
-) -> HashMap<String, String> {
-    let mut sources: HashMap<String, Vec<Expr>> = HashMap::new();
-    let mut disq: HashSet<String> = HashSet::new();
-    collect_stability(&fn_.body, &mut sources, &mut disq);
-    let mut order: Vec<String> = sources
-        .iter()
-        .filter(|(v, es)| !disq.contains(*v) && !es.is_empty())
-        .map(|(v, _)| v.clone())
-        .collect();
-    order.sort_unstable();
-    let mut found: HashMap<String, String> = HashMap::new();
-    let mut dead: HashSet<String> = HashSet::new();
-    for _ in 0..4 {
-        let mut changed = false;
-        for v in &order {
-            if found.contains_key(v) || dead.contains(v) {
-                continue;
-            }
-            let Some(es) = sources.get(v) else { continue };
-            let boot = es
-                .iter()
-                .filter_map(|e| exact_kind(e, declared, &found))
-                .find(|k| builtin::is_num_kind(k) && !k.contains('|'));
-            if let Some(k) = boot {
-                found.insert(v.clone(), k);
-                changed = true;
-            }
-        }
-        let mut bad: Vec<String> = found
-            .iter()
-            .filter(|(v, k)| {
-                !sources
-                    .get(*v)
-                    .map(|es| {
-                        es.iter()
-                            .all(|e| exact_kind(e, declared, &found).as_deref() == Some(k.as_str()))
-                    })
-                    .unwrap_or(false)
+    loop {
+        let conflicts: Vec<_> = stable.iter()
+            .filter(|(name, kind)| {
+                declared.get(*name).is_some_and(|types| !type_members(types).contains(&kind.as_str()))
+                    || sources[*name].iter().any(|e| exact_kind(e, declared, &stable).as_ref() != Some(kind))
             })
-            .map(|(v, _)| v.clone())
+            .map(|(name, _)| name.clone())
             .collect();
-        bad.sort_unstable();
-        for v in bad {
-            found.remove(&v);
-            dead.insert(v);
-            changed = true;
-        }
-        if !changed {
-            break;
-        }
+        if conflicts.is_empty() { return stable; }
+        for name in conflicts { stable.remove(&name); }
     }
-    found
 }
 
 fn collect_inst_stability(
@@ -2753,10 +2596,7 @@ fn pointer_literal(expression: &Expr, target: &str) -> bool {
         && !target.contains('|')
         && expression.lit == LitKind::LitString
         && expression.val.starts_with('/')
-        && !expression.val.contains('\0')
-        && super::scanner::scan(&expression.val)
-            .first()
-            .is_some_and(|token| token.kind == super::scanner::Kind::Literal && token.value == expression.val)
+        && !expression.val.contains(char::is_whitespace)
 }
 
 fn specialize_inst(
@@ -2771,16 +2611,17 @@ fn specialize_inst(
         Some(e) => e,
         None => return,
     };
-    if e.lit == LitKind::LitString {
+    if e.is_leaf() {
         if let [destination] = inst.writes.as_slice() {
-            let target = inst.write_types.first().filter(|t| !t.is_empty()).or_else(|| declared.get(destination));
-            if let Some(kind) = target.filter(|kind| pointer_literal(e, kind)) {
-                inst.operand_kind = kind.clone();
+            let kind = inst.write_types.first().filter(|kind| !kind.is_empty()).cloned()
+                .unwrap_or_else(|| slot_type(destination, declared));
+            if pointer_literal(e, &kind) || (builtin::is_num_kind(&kind) && matches!(e.lit, LitKind::LitInt | LitKind::LitFloat)) {
+                inst.operand_kind = kind;
             }
         }
         return;
     }
-    if e.is_leaf() || e.call_kind != ast::CallKind::Syntax {
+    if e.call_kind != ast::CallKind::Syntax {
         return;
     }
     let opcode = e.op.clone();
@@ -2794,7 +2635,6 @@ fn specialize_inst(
     let diags_before = diags.len();
     validate_num_op(&word, &e.args, tm, diags);
     let mut kinds: Vec<String> = Vec::new();
-    let mut literals: Vec<Option<&str>> = Vec::new();
     let mut string_operands = 0usize;
     for arg in &e.args {
         let t = match exact_operand_kind(arg, declared, stable) {
@@ -2803,7 +2643,6 @@ fn specialize_inst(
                 if arg.is_leaf() && sets_all_string(type_sets, &arg.val) {
                     string_operands += 1;
                     kinds.push("char/utf32".to_string());
-                    literals.push(None);
                     continue;
                 }
                 return;
@@ -2814,7 +2653,6 @@ fn specialize_inst(
         } else if !builtin::is_num_kind(&t) {
             return;
         }
-        literals.push(untyped_int_literal(arg));
         kinds.push(t);
     }
     if kinds.is_empty() {
@@ -2837,9 +2675,12 @@ fn specialize_inst(
         return;
     }
     let is_cmp = matches!(word.as_str(), "eq" | "neq" | "lt" | "le" | "gt" | "ge");
-    let mut k = match promoted_numeric_kind(&kinds, !is_cmp, &literals) {
-        Some(k) => k,
-        None => return,
+    let mut k = match numeric_operand_kind(&e.args, &kinds) {
+        Ok(kind) => kind.to_owned(),
+        Err(reason) => {
+            write_diagnostic(diags, inst.pos, format!("TypeError: {word} {reason}"));
+            return;
+        }
     };
     if word == "sub" && e.args.len() == 1 {
         if builtin::is_unsigned_kind(&k) {
@@ -2880,127 +2721,18 @@ fn specialize_inst(
     inst.operand_kind = k;
 }
 
-fn untyped_int_literal(e: &Expr) -> Option<&str> {
-    if !e.is_leaf() || e.quote != 0 {
-        return None;
-    }
-    match e.lit {
-        LitKind::LitInt => Some(e.val.as_str()),
-        LitKind::LitNone if matches!(literal_text_kind(&e.val), Some("int64")) => {
-            Some(e.val.as_str())
+fn numeric_operand_kind<'a>(arguments: &[Expr], kinds: &'a [String]) -> Result<&'a str, String> {
+    let literal = |argument: &Expr| matches!(argument.lit, LitKind::LitInt | LitKind::LitFloat);
+    let target = &kinds[arguments.iter().position(|argument| !literal(argument)).unwrap_or(0)];
+    for (argument, kind) in arguments.iter().zip(kinds) {
+        if literal(argument) {
+            builtin::number_body(&argument.val, target)?;
+        } else if kind != target {
+            return Err(format!("expected {target}, got {kind}"));
         }
-        _ => None,
     }
+    Ok(target)
 }
-
-fn literal_fits(text: &str, kind: &str) -> bool {
-    let Ok(v) = text.parse::<i128>() else {
-        return false;
-    };
-    let (signed, width) = match kind {
-        "int8" => (true, 8),
-        "int16" => (true, 16),
-        "int32" => (true, 32),
-        "int64" => (true, 64),
-        "uint8" => (false, 8),
-        "uint16" => (false, 16),
-        "uint32" => (false, 32),
-        "uint64" => (false, 64),
-        _ => return false,
-    };
-    if signed {
-        let max = (1i128 << (width - 1)) - 1;
-        v >= -max - 1 && v <= max
-    } else {
-        v >= 0 && (v as u128) <= (1u128 << width) - 1
-    }
-}
-
-fn adapt_int_uint(kinds: &[String], literals: &[Option<&str>]) -> Option<String> {
-    let (mut det_int, mut det_uint) = (None::<String>, None::<String>);
-    let mut has_lit = false;
-    for (i, k) in kinds.iter().enumerate() {
-        if literals.get(i).is_some_and(|l| l.is_some()) {
-            has_lit = true;
-            continue;
-        }
-        if builtin::is_unsigned_kind(k) {
-            det_uint = Some(match det_uint {
-                Some(t) => builtin::wider_int_kind(&t, k),
-                None => k.clone(),
-            });
-        } else if builtin::is_int_kind(k) {
-            det_int = Some(match det_int {
-                Some(t) => builtin::wider_int_kind(&t, k),
-                None => k.clone(),
-            });
-        } else {
-            return None;
-        }
-    }
-    if !has_lit {
-        return None;
-    }
-    let target = match (det_int, det_uint) {
-        (Some(_), Some(_)) => return None,
-        (Some(t), None) | (None, Some(t)) => t,
-        (None, None) => return None,
-    };
-    for (i, lit) in literals.iter().enumerate() {
-        if let Some(text) = lit {
-            if !literal_fits(text, &target) {
-                return None;
-            }
-        }
-        if kinds.get(i).is_some_and(|k| builtin::is_float_kind(k)) {
-            return None;
-        }
-    }
-    Some(target)
-}
-
-fn promoted_numeric_kind(
-    kinds: &[String],
-    allow_mixed_classes: bool,
-    literals: &[Option<&str>],
-) -> Option<String> {
-    let (mut has_int, mut has_uint, mut has_float) = (false, false, false);
-    let mut has_float64 = false;
-    for k in kinds {
-        match k.as_str() {
-            "int8" | "int16" | "int32" | "int64" => has_int = true,
-            "uint8" | "uint16" | "uint32" | "uint64" => has_uint = true,
-            "float32" => has_float = true,
-            "float64" => {
-                has_float = true;
-                has_float64 = true;
-            }
-            _ => return None,
-        }
-    }
-    if has_int && has_uint {
-        if has_float {
-            return None;
-        }
-        return adapt_int_uint(kinds, literals);
-    }
-    let mixed_class = has_float && (has_int || has_uint);
-    if mixed_class {
-        if !allow_mixed_classes {
-            return None;
-        }
-        return Some(if has_float64 { "float64" } else { "float32" }.to_string());
-    }
-    if has_float {
-        return Some(if has_float64 { "float64" } else { "float32" }.to_string());
-    }
-    let mut k = kinds[0].clone();
-    for t in &kinds[1..] {
-        k = builtin::wider_num_kind(&k, t);
-    }
-    Some(k)
-}
-
 
 pub type StructTable = HashMap<String, ast::StructDecl>;
 
@@ -3026,7 +2758,7 @@ pub(crate) fn slot_is_plain_name(w: &str) -> bool {
 }
 
 fn is_none_lit(e: &Expr) -> bool {
-    e.is_leaf() && e.val == "None"
+    e.is_leaf() && e.quote == 0 && e.val == "None"
 }
 
 pub(crate) fn container_elem(ty: &str) -> Option<String> {
@@ -3178,8 +2910,8 @@ pub fn resolve_slot_type(
         return Some(deref_value_type(t).to_string());
     }
     if let Some(rest) = w.strip_prefix('*') {
-        let t = declared.get(rest)?;
-        return Some(deref_value_type(t).to_string());
+        let (base, tail) = rest.split_once('/').unwrap_or((rest, ""));
+        return member_chain_type(deref_value_type(declared.get(base)?), tail, structs);
     }
     if !w.contains('/') {
         if let Some(open) = w.find('[') {
@@ -3255,122 +2987,88 @@ fn write_diagnostic(diags: &mut Vec<Diagnostic>, pos: Pos, message: String) {
     });
 }
 
-fn int_bounds(kind: &str) -> Option<(i128, i128)> {
-    Some(match kind {
-        "int8" => (-128, 127),
-        "int16" => (-32768, 32767),
-        "int32" => (i32::MIN as i128, i32::MAX as i128),
-        "int64" => (i64::MIN as i128, i64::MAX as i128),
-        "uint8" => (0, 255),
-        "uint16" => (0, 65535),
-        "uint32" => (0, u32::MAX as i128),
-        "uint64" => (0, u64::MAX as i128),
-        _ => return None,
-    })
-}
-
-fn check_literal(target: &str, e: &Expr, diags: &mut Vec<Diagnostic>) -> bool {
-    let is_int = builtin::is_int_kind(target);
-    let is_float = builtin::is_float_kind(target);
-    if !is_int && !is_float {
+fn check_literal(target: &str, expression: &Expr, diagnostics: &mut Vec<Diagnostic>) -> bool {
+    if !builtin::is_num_kind(target) || !matches!(expression.lit, LitKind::LitInt | LitKind::LitFloat) {
         return false;
     }
-    match e.lit {
-        LitKind::LitInt => {
-            let Ok(v) = e.val.trim().parse::<i128>() else {
-                return true;
-            };
-            if is_int {
-                if let Some((lo, hi)) = int_bounds(target) {
-                    if v < lo || v > hi {
-                        push_write_diag(
-                            diags,
-                            format!(
-                                "TypeError: literal {} is not representable as {target} \
-                                 (range {lo}..={hi})",
-                                e.val
-                            ),
-                        );
-                    }
-                }
-            }
-            true
-        }
-        LitKind::LitFloat => {
-            let Ok(v) = e.val.trim().parse::<f64>() else {
-                return true;
-            };
-            if is_int {
-                if !v.is_finite() || v.fract() != 0.0 {
-                    push_write_diag(
-                        diags,
-                        format!(
-                            "TypeError: literal {} is not an integer; cannot assign to {target}",
-                            e.val
-                        ),
-                    );
-                    return true;
-                }
-                if let Some((lo, hi)) = int_bounds(target) {
-                    if v < lo as f64 || v > hi as f64 {
-                        push_write_diag(
-                            diags,
-                            format!("TypeError: literal {} is out of range for {target}", e.val),
-                        );
-                    }
-                }
-            } else if target == "float32" {
-                if !v.is_finite() || v.abs() > f32::MAX as f64 {
-                    push_write_diag(
-                        diags,
-                        format!("TypeError: literal {} is out of float32 range", e.val),
-                    );
-                }
-            } else if !v.is_finite() {
-                push_write_diag(diags, format!("TypeError: literal {} is not finite", e.val));
-            }
-            true
-        }
-        _ => false,
+    if let Err(error) = builtin::number_body(&expression.val, target) {
+        push_write_diag(diagnostics, format!("TypeError: {error}"));
     }
+    true
 }
 
-pub fn check_field_default(name: &str, ty: &str, e: &Expr) -> Vec<Diagnostic> {
-    let mut diags = Vec::new();
-    if ty.starts_with('*') || ty.starts_with('@') {
-        return diags;
+fn field_scalar(kind: &str, value: Option<&Expr>) -> Result<Vec<u8>, String> {
+    let invalid = || format!("invalid default for {kind}");
+    let text = value.map_or("0", |expression| expression.val.as_str());
+    if kind == "bool" {
+        return match value {
+            None => Ok(vec![0]),
+            Some(expression) if expression.is_leaf() && expression.quote == 0 => {
+                text.parse::<bool>().map(|flag| vec![u8::from(flag)]).map_err(|_| invalid())
+            }
+            _ => Err(invalid()),
+        };
     }
-    let (dims, base) = super::kvkind::parse_langtype(ty);
-    let scalar = dims.is_empty()
-        && (builtin::is_int_kind(&base) || builtin::is_float_kind(&base) || base == "bool");
-    if !scalar {
-        return diags;
+    if value.is_some_and(|expression| !matches!(expression.lit, LitKind::LitInt | LitKind::LitFloat)) {
+        return Err(invalid());
     }
-    if !e.is_leaf() {
-        push_write_diag(
-            &mut diags,
-            format!("struct field {name:?}: default for {ty} must be a literal, got `{e}`"),
-        );
-    } else if base == "bool" {
-        if e.quote != 0 || (e.val != "true" && e.val != "false") {
-            push_write_diag(
-                &mut diags,
-                format!(
-                    "struct field {name:?}: bool default must be true/false, got {:?}",
-                    e.val
-                ),
-            );
+    if value.is_none() && builtin::is_float_kind(kind) {
+        return builtin::number_body("0.0", kind);
+    }
+    builtin::number_body(text, kind)
+}
+
+pub(crate) fn field_body(ty: &str, default: Option<&Expr>) -> Result<Vec<u8>, String> {
+    let invalid = || format!("invalid default for {ty}");
+    if ty.starts_with('*') {
+        return match default {
+            None => Ok(Vec::new()),
+            Some(value) if value.quote == 0 && is_none_lit(value) => Ok(Vec::new()),
+            Some(value) if pointer_literal(value, ty) => super::ffi::binary_path(&value.val),
+            _ => Err(invalid()),
+        };
+    }
+    if ty == "map" || super::kvkind::is_map_langtype(ty) {
+        return match default {
+            None => Ok(Vec::new()),
+            Some(value) if value.op == "map/new" && value.args.is_empty() => Ok(Vec::new()),
+            _ => Err(invalid()),
+        };
+    }
+    if matches!(ty, "[]char/utf8" | "[]char/ascii" | "[]char/utf32") {
+        let Some(value) = default else { return Ok(Vec::new()) };
+        if value.quote == 0 || (ty == "[]char/ascii" && !value.val.is_ascii()) {
+            return Err(invalid());
         }
-    } else if !check_literal(&base, e, &mut diags) {
-        push_write_diag(
-            &mut diags,
-            format!(
-                "struct field {name:?}: default for {ty} must be a numeric literal, got {:?}",
-                e.val
-            ),
-        );
+        return Ok(if ty == "[]char/utf32" {
+            value.val.chars().flat_map(|character| (character as u32).to_le_bytes()).collect()
+        } else {
+            value.val.as_bytes().to_vec()
+        });
     }
-    diags
+    if !ty.starts_with('[') { return field_scalar(ty, default); }
+    let (dimensions, kind) = super::kvkind::parse_langtype(ty);
+    if dimensions.is_empty() || dimensions.len() > 64 || dimensions.iter().any(|size| *size <= 0) {
+        return Err(invalid());
+    }
+    let count = dimensions.iter().try_fold(1usize, |count, size| count.checked_mul(*size as usize)).ok_or_else(invalid)?;
+    let zero = field_scalar(&kind, None)?;
+    if count > u32::MAX as usize / zero.len() { return Err(invalid()); }
+    match default {
+        None => Ok(zero.repeat(count)),
+        Some(value) if value.op == "compactarray/new" && value.args.is_empty() => Ok(zero.repeat(count)),
+        Some(value) if value.op == "compactarray/fill" && value.args.len() == 1 => {
+            Ok(field_scalar(&kind, value.args.first())?.repeat(count))
+        }
+        Some(value) if value.op == "compactarray/new" && value.args.len() == count => {
+            let mut bytes = Vec::with_capacity(count * zero.len());
+            for element in &value.args {
+                bytes.extend(field_scalar(&kind, Some(element))?);
+            }
+            Ok(bytes)
+        }
+        _ => Err(invalid()),
+    }
 }
 
 fn check_element(kind: &str, e: &Expr, diags: &mut Vec<Diagnostic>) {
@@ -3405,13 +3103,13 @@ fn check_assignable(target: &str, rhs: &str, diags: &mut Vec<Diagnostic>) {
         return;
     }
     if builtin::is_num_kind(target) {
-        if !builtin::is_num_kind(rhs) {
+        if target != rhs {
             push_write_diag(diags, format!("TypeError: cannot assign {rhs} to {target}"));
         }
         return;
     }
-    if is_string_kind(target) {
-        if !is_string_kind(rhs) {
+    if let Some(encoding) = char_encoding_of(target) {
+        if char_encoding_of(rhs) != Some(encoding) {
             push_write_diag(diags, format!("TypeError: cannot assign {rhs} to {target}"));
         }
         return;
@@ -3454,6 +3152,8 @@ fn check_rhs(target: &str, e: &Expr, rhs: &str, nullable: bool, diags: &mut Vec<
                 if target.starts_with('*') {
                     if !pointer_literal(e, target) {
                         push_write_diag(diags, format!("指针 {target} 的字面量必须是双引号包裹的绝对路径"));
+                    } else if let Err(error) = super::ffi::binary_path(&e.val) {
+                        push_write_diag(diags, format!("指针 {target} 的 KVSpace 路径无效，{error}"));
                     }
                 } else if !is_string_kind(target) {
                     push_write_diag(
@@ -3497,7 +3197,7 @@ fn check_container_literal(target: &str, e: &Expr, diags: &mut Vec<Diagnostic>) 
             if !builtin::is_num_kind(&v) {
                 return;
             }
-            let named = e.args.first().is_some_and(|a| a.quote != 0);
+            let named = e.named_members;
             let step = if named { 2 } else { 1 };
             let offset = usize::from(named);
             for a in e.args.iter().skip(offset).step_by(step) {
@@ -3535,11 +3235,14 @@ fn expr_result_type(
         )
         .unwrap_or_default();
     }
+    if e.call_kind != ast::CallKind::Syntax {
+        return String::new();
+    }
     if matches!(e.op.as_str(), "compactarray/new" | "map/new") {
         return annotated.to_string();
     }
     let sym = symbol::lookup(&e.op);
-    if sym.arith {
+    if sym.arith || e.op == "string/concat" {
         let known: Vec<String> = e
             .args
             .iter()
@@ -3570,12 +3273,12 @@ fn expr_result_type(
                 }
             };
         }
-        for a in &e.args {
-            if arg_type(a, tm) == "float64" {
-                return "float64".to_string();
-            }
+        let kinds: Vec<_> = e.args.iter().map(|argument| arg_type(argument, tm)).collect();
+        if kinds.is_empty() || !kinds.iter().all(|kind| builtin::is_num_kind(kind)) {
+            return String::new();
         }
-        return "int64".to_string();
+        return numeric_operand_kind(&e.args, &kinds)
+            .map(|kind| builtin::op_kind(sym.word, kind)).unwrap_or_default();
     }
     if sym.cmp {
         return "bool".to_string();
@@ -3642,31 +3345,37 @@ fn collect_declared(body: &[Stmt], declared: &mut HashMap<String, String>) {
 
 fn walk_writes(
     body: &[Stmt],
-    sigs: &SigTable,
     tm: &HashMap<String, String>,
     structs: &StructTable,
     declared: &HashMap<String, String>,
     annotated: &std::collections::HashSet<String>,
     diags: &mut Vec<Diagnostic>,
 ) {
+    let check = |statement: &Instruction, diagnostics: &mut Vec<Diagnostic>| {
+        let start = diagnostics.len();
+        walk_inst(statement, tm, structs, declared, annotated, diagnostics);
+        for diagnostic in &mut diagnostics[start..] {
+            diagnostic.pos = statement.pos;
+        }
+    };
     for st in body {
         match st {
-            Stmt::Instruction(s) => walk_inst(s, sigs, tm, structs, declared, annotated, diags),
-            Stmt::Scope(s) => walk_writes(&s.body, sigs, tm, structs, declared, annotated, diags),
+            Stmt::Instruction(s) => check(s, diags),
+            Stmt::Scope(s) => walk_writes(&s.body, tm, structs, declared, annotated, diags),
             Stmt::If(s) => {
                 if let Some(c) = &s.cond {
-                    walk_inst(c, sigs, tm, structs, declared, annotated, diags);
+                    check(c, diags);
                 }
-                walk_writes(&s.then_, sigs, tm, structs, declared, annotated, diags);
-                walk_writes(&s.else_, sigs, tm, structs, declared, annotated, diags);
+                walk_writes(&s.then_, tm, structs, declared, annotated, diags);
+                walk_writes(&s.else_, tm, structs, declared, annotated, diags);
             }
             Stmt::While(s) => {
                 if let Some(c) = &s.cond {
-                    walk_inst(c, sigs, tm, structs, declared, annotated, diags);
+                    check(c, diags);
                 }
-                walk_writes(&s.body, sigs, tm, structs, declared, annotated, diags);
+                walk_writes(&s.body, tm, structs, declared, annotated, diags);
             }
-            Stmt::For(s) => walk_writes(&s.body, sigs, tm, structs, declared, annotated, diags),
+            Stmt::For(s) => walk_writes(&s.body, tm, structs, declared, annotated, diags),
             _ => {}
         }
     }
@@ -3691,150 +3400,6 @@ fn check_struct_literal(e: &Expr, structs: &StructTable, diags: &mut Vec<Diagnos
             }
         }
         i += 2;
-    }
-}
-
-fn check_call_args(
-    e: &Expr,
-    sigs: &SigTable,
-    tm: &HashMap<String, String>,
-    declared: &HashMap<String, String>,
-    diags: &mut Vec<Diagnostic>,
-) {
-    if e.call_kind != ast::CallKind::Rwfunc {
-        return;
-    }
-    let Some(sig) = sig_lookup(sigs, e) else {
-        return;
-    };
-    let np = sig.params.len();
-    for (i, arg) in e.args.iter().enumerate() {
-        let param = if i < np {
-            &sig.params[i]
-        } else if np > 0 && sig.params[np - 1].ty.ends_with("...") {
-            &sig.params[np - 1]
-        } else {
-            break;
-        };
-        let raw = param
-            .pointer_type()
-            .trim_end_matches("...")
-            .trim()
-            .to_string();
-        if raw.is_empty() || raw.starts_with('@') {
-            continue;
-        }
-        let declared_value_type = deref_value_type(&raw).to_string();
-        if is_matchable_kindexpr(&declared_value_type) {
-            if let Some(vt) = provable_arg_type(arg, declared, tm) {
-                if is_variable_arg(arg) && !value_matches(&declared_value_type, &vt) {
-                    push_write_diag(
-                        diags,
-                        format!(
-                            "TypeError: cannot pass {vt} to {declared_value_type} (parameter {})",
-                            param.name
-                        ),
-                    );
-                }
-                continue;
-            }
-        }
-        if !arg.is_leaf() {
-            continue;
-        }
-        let is_ptr = raw.starts_with('*');
-        let vt = deref_value_type(&raw).to_string();
-        if is_none_lit(arg) {
-            continue;
-        }
-        if check_literal(&vt, arg, diags) {
-            continue;
-        }
-        match arg.lit {
-            LitKind::LitBool => {
-                if vt != "bool" {
-                    push_write_diag(diags, format!("TypeError: cannot pass bool to {}", raw));
-                }
-                continue;
-            }
-            LitKind::LitString | LitKind::LitRawString => {
-                if !is_string_kind(&vt) {
-                    push_write_diag(diags, format!("TypeError: cannot pass string to {}", raw));
-                }
-                continue;
-            }
-            _ => {}
-        }
-        if let Some(at) = declared.get(&arg.val) {
-            if is_ptr && (at == &raw || at == &format!("*{vt}")) {
-                continue;
-            }
-            check_assignable(&vt, at, diags);
-        }
-    }
-}
-
-fn is_variable_arg(e: &Expr) -> bool {
-    e.is_leaf() && e.quote == 0 && !e.val.is_empty() && literal_slot_type(&e.val).is_empty()
-}
-
-fn is_matchable_kindexpr(ty: &str) -> bool {
-    !ty.is_empty()
-        && !ty.starts_with("/lib/")
-        && !super::kvkind::is_map_langtype(&ty)
-        && ty != "stringkeymap"
-}
-
-fn container_literal_type(e: &Expr, tm: &HashMap<String, String>) -> Option<String> {
-    if e.op != "compactarray/new" || e.args.is_empty() {
-        return None;
-    }
-    let mut kind = String::new();
-    for element in &e.args {
-        let t = provable_arg_type(element, &HashMap::new(), tm)?;
-        let t = t.trim().to_string();
-        if !builtin::is_num_kind(&t) && t != "bool" {
-            return None;
-        }
-        if kind.is_empty() {
-            kind = t;
-        } else if kind != t {
-            return None;
-        }
-    }
-    Some(format!("[{}]{}", e.args.len(), kind))
-}
-
-fn provable_arg_type(
-    e: &Expr,
-    declared: &HashMap<String, String>,
-    tm: &HashMap<String, String>,
-) -> Option<String> {
-    if let Some(t) = container_literal_type(e, tm) {
-        return Some(t);
-    }
-    if !e.is_leaf() {
-        return None;
-    }
-    if e.quote != 0 || matches!(e.lit, LitKind::LitString | LitKind::LitRawString) {
-        return Some("char/utf32".to_string());
-    }
-    match e.lit {
-        LitKind::LitBool => return Some("bool".to_string()),
-        LitKind::LitInt => return Some("int64".to_string()),
-        LitKind::LitFloat => return Some("float64".to_string()),
-        _ => {}
-    }
-    if let Some(t) = declared.get(&e.val) {
-        if !t.is_empty() {
-            return Some(t.clone());
-        }
-    }
-    let t = literal_slot_type(&e.val);
-    if t.is_empty() {
-        None
-    } else {
-        Some(t)
     }
 }
 
@@ -3924,7 +3489,6 @@ fn check_declared_write_slots(
 
 fn walk_inst(
     s: &Instruction,
-    sigs: &SigTable,
     tm: &HashMap<String, String>,
     structs: &StructTable,
     declared: &HashMap<String, String>,
@@ -3933,7 +3497,6 @@ fn walk_inst(
 ) {
     let Some(e) = &s.expr else { return };
     check_declared_write_slots(s, tm, annotated, diags);
-    check_call_args(e, sigs, tm, declared, diags);
     check_implicit_deref_member(e, tm, declared, diags);
     check_resolve_write_slot(s, e, tm, diags);
     if e.op == "struct/new" {
@@ -4014,101 +3577,6 @@ fn walk_inst(
     }
 }
 
-pub fn check_call_shapes(fn_: &Func, sigs: &SigTable) -> Vec<Diagnostic> {
-    let mut diags = Vec::new();
-    let empty = HashMap::new();
-    walk_call_shapes(&fn_.body, sigs, &empty, &mut diags);
-    diags
-}
-
-fn walk_call_shapes(
-    body: &[Stmt],
-    sigs: &SigTable,
-    tm: &HashMap<String, String>,
-    diags: &mut Vec<Diagnostic>,
-) {
-    for st in body {
-        match st {
-            Stmt::Instruction(s) => {
-                if let Some(e) = &s.expr {
-                    check_one_call_shape(e, sigs, tm, diags);
-                }
-            }
-            Stmt::Scope(s) => walk_call_shapes(&s.body, sigs, tm, diags),
-            Stmt::If(s) => {
-                if let Some(c) = &s.cond {
-                    if let Some(e) = &c.expr {
-                        check_one_call_shape(e, sigs, tm, diags);
-                    }
-                }
-                walk_call_shapes(&s.then_, sigs, tm, diags);
-                walk_call_shapes(&s.else_, sigs, tm, diags);
-            }
-            Stmt::While(s) => {
-                if let Some(c) = &s.cond {
-                    if let Some(e) = &c.expr {
-                        check_one_call_shape(e, sigs, tm, diags);
-                    }
-                }
-                walk_call_shapes(&s.body, sigs, tm, diags);
-            }
-            Stmt::For(s) => walk_call_shapes(&s.body, sigs, tm, diags),
-            _ => {}
-        }
-    }
-}
-
-fn check_one_call_shape(
-    e: &Expr,
-    sigs: &SigTable,
-    tm: &HashMap<String, String>,
-    diags: &mut Vec<Diagnostic>,
-) {
-    for arg in &e.args {
-        check_one_call_shape(arg, sigs, tm, diags);
-    }
-    if e.call_kind != ast::CallKind::Rwfunc {
-        return;
-    }
-    let Some(sig) = sig_lookup(sigs, e) else {
-        return;
-    };
-    let np = sig.params.len();
-    for (i, arg) in e.args.iter().enumerate() {
-        let param = if i < np {
-            &sig.params[i]
-        } else if np > 0 && sig.params[np - 1].ty.ends_with("...") {
-            &sig.params[np - 1]
-        } else {
-            break;
-        };
-        let raw = param
-            .pointer_type()
-            .trim_end_matches("...")
-            .trim()
-            .to_string();
-        if raw.is_empty() || raw.starts_with('@') {
-            continue;
-        }
-        let declared_value_type = deref_value_type(&raw).to_string();
-        if !is_matchable_kindexpr(&declared_value_type) {
-            continue;
-        }
-        let Some(vt) = provable_arg_type(arg, &HashMap::new(), tm) else {
-            continue;
-        };
-        if !value_matches(&declared_value_type, &vt) {
-            push_write_diag(
-                diags,
-                format!(
-                    "TypeError: cannot pass {vt} to {declared_value_type} (parameter {})",
-                    param.name
-                ),
-            );
-        }
-    }
-}
-
 pub fn check_parameter_unit(
     functions: &[Func],
     facts: &[InplaceFacts],
@@ -4117,7 +3585,7 @@ pub fn check_parameter_unit(
 ) -> Vec<(Vec<Diagnostic>, ast::FuncSig)> {
     let resolved: Vec<Vec<InplaceCallee>> =
         facts.iter().map(|f| f.calls.iter().map(|(callee, _)| resolve(callee)).collect()).collect();
-    let judge = |fi: usize, name: &str, credited: &[Vec<bool>]| -> (bool, bool, bool) {
+    let judge = |fi: usize, name: &str, credited: &[Vec<bool>]| {
         let f = &facts[fi];
         let delegated = f.calls.iter().zip(&resolved[fi]).any(|((_, slots), callee)| {
             slots.iter().enumerate().any(|(j, slot)| {
@@ -4129,14 +3597,14 @@ pub fn check_parameter_unit(
                     }
             })
         });
-        (f.reads.contains(name) || delegated, f.writes.contains(name), f.same.contains(name) || delegated)
+        (f.reads.contains(name) || delegated, f.writes.contains(name))
     };
     let mut credited: Vec<Vec<bool>> = facts.iter().map(|f| vec![false; f.nwrites]).collect();
     loop {
         let mut changed = false;
         for (fi, f) in facts.iter().enumerate() {
             for (name, k) in &f.marks {
-                if !credited[fi][*k] && judge(fi, name, &credited) == (true, true, true) {
+                if !credited[fi][*k] && judge(fi, name, &credited) == (true, true) {
                     credited[fi][*k] = true;
                     changed = true;
                 }
@@ -4177,16 +3645,8 @@ pub fn check_parameter_unit(
                 if credited[fi][*k] {
                     continue;
                 }
-                let (read, written, _) = judge(fi, name, &credited);
-                let message = if !read {
-                    format!("inplace 写参 `{name}` 在函数体内从未被读；`inplace` 要求「同一指令内既读又写」")
-                } else if !written {
-                    format!("inplace 写参 `{name}` 在函数体内从未被写；`inplace` 要求「同一指令内既读又写」")
-                } else {
-                    format!(
-                        "inplace 写参 `{name}` 只是「先读后写」或「先写后读」，没有**同一条指令**同时读写它——那不是 inplace，请去掉修饰符"
-                    )
-                };
+                let action = if judge(fi, name, &credited).0 { "写" } else { "读" };
+                let message = format!("inplace 写参 `{name}` 在函数体内从未被{action}");
                 push_write_diag(&mut diags, message);
             }
             (diags, signature)
@@ -4206,7 +3666,6 @@ pub struct InplaceFacts {
     nwrites: usize,
     reads: HashSet<String>,
     writes: HashSet<String>,
-    same: HashSet<String>,
     calls: Vec<(String, Vec<String>)>,
 }
 
@@ -4236,7 +3695,6 @@ pub fn inplace_facts(fn_: &Func) -> InplaceFacts {
         nwrites: fn_.sig.returns.len(),
         reads: HashSet::new(),
         writes: HashSet::new(),
-        same: HashSet::new(),
         calls: Vec::new(),
     };
     let mut positions: HashMap<String, String> = HashMap::new();
@@ -4281,6 +3739,9 @@ fn inplace_slot_base(text: &str) -> String {
 }
 
 fn collect_operand_names(e: &Expr, out: &mut Vec<String>) {
+    if e.op == "isnullptr" {
+        return;
+    }
     if e.is_leaf() {
         if e.quote == 0 && !e.val.is_empty() {
             out.push(e.val.clone());
@@ -4329,7 +3790,6 @@ fn record_inst_inplace_usage(
         }
         if matches!(e.op.as_str(), "compactarray/set" | "string/set") {
             facts.reads.extend(writes.iter().cloned());
-            facts.same.extend(writes.iter().cloned());
         }
         if !e.is_leaf() {
             facts.calls.push((e.call_name(), writes.clone()));
@@ -4337,9 +3797,6 @@ fn record_inst_inplace_usage(
     }
     for r in reads.iter().filter(|r| !r.is_empty()) {
         facts.reads.insert(r.clone());
-        if writes.contains(r) {
-            facts.same.insert(r.clone());
-        }
     }
     for w in writes.iter().filter(|w| !w.is_empty()) {
         facts.writes.insert(w.clone());
@@ -4502,7 +3959,7 @@ impl<'a> ParameterPaths<'a> {
 
     fn parent_scope(&self, parent: &str, name: Option<&str>, scope: PathScope) -> Result<PathScope, String> {
         if let Some(name) = name {
-            let coordinate = self.declared.get(name).is_some_and(|kind| builtin::is_int_kind(kind));
+            let coordinate = builtin::is_int_kind(&slot_type(name, &self.declared));
             if !coordinate && !matches!(self.aliases.get(name), Some(Origin::Entry(source)) if source == parent) {
                 return Err(format!("动态路径 {parent} + {name} 的成员必须是整数坐标或由同一目录的 listat 取得"));
             }
@@ -4526,6 +3983,9 @@ impl<'a> ParameterPaths<'a> {
                 return Err(format!("全局路径 {root} 必须由调用者通过参数传入"));
             }
             if let Some(&(permission, index)) = self.parameters.get(root) {
+                if text == root {
+                    return Err(format!("读取形参 {root} 的原键必须写 *{root}"));
+                }
                 match (permission, access) {
                     (Access::Read, Access::Write | Access::Inplace) => {
                         return Err(format!("读参 {root} 不能写入，请声明写参"))
@@ -4575,6 +4035,9 @@ impl<'a> ParameterPaths<'a> {
     fn read(&mut self, expression: &Expr, scope: PathScope, access: Access) -> Result<(), String> {
         use PathScope::*;
         let operation = expression.op.as_str();
+        if operation == "isnullptr" {
+            return Ok(());
+        }
         if expression.is_leaf() {
             if expression.quote != 0 {
                 return if scope != Value {
@@ -4728,13 +4191,12 @@ pub fn validate_writes(
     fn_: &Func,
     tm: &HashMap<String, String>,
     structs: &StructTable,
-    sigs: &SigTable,
     annotated: &std::collections::HashSet<String>,
 ) -> Vec<Diagnostic> {
     let mut diags = Vec::new();
     let declared = declared_langtypes_by_origin(fn_);
     walk_writes(
-        &fn_.body, sigs, tm, structs, &declared, annotated, &mut diags,
+        &fn_.body, tm, structs, &declared, annotated, &mut diags,
     );
     diags
 }
@@ -4857,10 +4319,15 @@ mod union_match_tests {
         assert!(value_matches("*int64|*float64", "*int64"));
         assert!(value_matches("*int64|int64", "*int64"));
         assert!(!value_matches("*int64", "int64"));
-        assert!(value_matches("[]char/utf8|int64", "char/utf32"));
+        assert!(!value_matches("[]char/utf8|int64", "char/utf32"));
+        assert!(!value_matches("[]char/utf32", "char/utf32"));
+        assert!(!value_matches("char/utf32", "[]char/utf32"));
+        assert!(!value_matches("[2]char/utf32", "[3]char/utf32"));
+        assert!(value_matches("char/utf32|[]char/utf32", "char/utf32"));
+        assert!(value_matches("[]char/utf8|int64", "[3]char/utf8"));
         assert!(value_matches("[2]int64|[3]float64", "[2]int64"));
         assert!(!value_matches("[2]int64", "[3]int64"));
-        assert!(value_matches("stringkeymap|int64", "stringkeymap"));
+        assert!(value_matches("map|int64", "map"));
         assert!(value_matches("/lib/P|int64", "/lib/P"));
     }
 }

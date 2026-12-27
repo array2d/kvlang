@@ -4,7 +4,7 @@
 //   src after: 20
 //   dst after: 10
 
-rwfunc test() -> () {
+def test() -> () {
 	10 -> /cp_src
 	kvspace/_cp("/cp_src") -> /cp_dst:int64
 	d1:int64 = /cp_dst      // 类型依据：同文件第 8 行字面量 10 写入 /cp_src

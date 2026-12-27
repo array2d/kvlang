@@ -18,7 +18,7 @@
 //   .text/[0,0] rwfunc
 //   ‥labels/
 //   _do_9
-rwfunc walk(*[]char/utf32 #path, *[]char/utf32 #indent, *int64 #down) -> () {
+def walk(*[]char/utf32 #path, *[]char/utf32 #indent, *int64 #down) -> () {
 	ms:'[int64]'[]char/utf32 = {}
 	kvspace/members(*path) -> (ms, n:int64)
 	0 -> i:int64
@@ -41,7 +41,7 @@ rwfunc walk(*[]char/utf32 #path, *[]char/utf32 #indent, *int64 #down) -> () {
 		if (child == "") {
 			// `full` is a runtime string (`full -> v` copies the string, not the target key);
 			// copy the leaf to a fixed scratch key and read it via an unquoted path.
-			kvspace/_del("/tmp/walk_lib_leaf") -> _
+			kvspace/_del("/tmp/walk_lib_leaf") -> removed:bool
 			kvspace/_cp(full, "/tmp/walk_lib_leaf")
 			/tmp/walk_lib_leaf -> v
 			if (v == None) {
@@ -60,7 +60,7 @@ rwfunc walk(*[]char/utf32 #path, *[]char/utf32 #indent, *int64 #down) -> () {
 		i + 1 -> i
 	}
 }
-rwfunc test() -> () {
+def test() -> () {
 	_println("/lib/string/")
 	walk("/lib/string/", "  ", 0)
 	_println("/lib/string/count/")

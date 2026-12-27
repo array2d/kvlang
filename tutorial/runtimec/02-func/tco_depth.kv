@@ -2,7 +2,7 @@
 // 期望输出:
 //   sum = 5050
 //   fact = 3628800
-rwfunc sum_while(*int64 #N) -> (*int64 #total) {
+def sum_while(*int64 #N) -> (*int64 #total) {
 	*total = 0
 	1 -> i:int64
 	while (i <= *N) {
@@ -11,7 +11,7 @@ rwfunc sum_while(*int64 #N) -> (*int64 #total) {
 	}
 }
 
-rwfunc tailrec_fact(*int64 #N, *int64 #acc) -> (*int64 #r) {
+def tailrec_fact(*int64 #N, *int64 #acc) -> (*int64 #r) {
 	if (*N <= 1) {
 		*acc + 0 -> *r
 	} else {
@@ -22,7 +22,7 @@ rwfunc tailrec_fact(*int64 #N, *int64 #acc) -> (*int64 #r) {
 	}
 }
 
-rwfunc test() -> () {
+def test() -> () {
 	s:int64 = sum_while(100)
 	_println("sum =", s)
 	f:int64 = tailrec_fact(10, 1)

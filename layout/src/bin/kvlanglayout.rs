@@ -42,6 +42,15 @@ fn layout_or_die(src: &str, dsn: &str) -> (Kv, Vec<String>) {
 fn main() {
     let args: Vec<String> = env::args().collect();
     if args.get(1).is_some_and(|action| action == "rwkernel") {
+        if args.get(2).is_some_and(|action| action == "--digest") {
+            for path in &args[3..] {
+                let (_, digest) = kvlanglayout::code::implementation_sources(Some(path.as_ref()), &read_src(path))
+                    .unwrap_or_else(|error| die(&format!("{path}: {error}")));
+                for byte in digest { print!("{byte:02x}"); }
+                println!();
+            }
+            return;
+        }
         let host = args.get(4).is_some_and(|value| value == "--host");
         let first = 4 + usize::from(host);
         if args.len() <= first {
@@ -51,11 +60,7 @@ fn main() {
         for path in &args[first..] {
             let source = read_src(path);
             let path = std::path::Path::new(path);
-            let header = kvlanglayout::code::rwkernel_header(&source).map(|include| {
-                fs::read_to_string(path.with_file_name(include))
-                    .unwrap_or_else(|error| die(&format!("{include}: {error}")))
-            });
-            kvlanglayout::code::register_rwkernel(&mut kv, path, &args[3], &source, header.as_deref(), host)
+            kvlanglayout::code::register_rwkernel(&mut kv, path, &args[3], &source, host)
                 .unwrap_or_else(|error| die(&format!("{}: {error}", path.display())));
         }
         return;

@@ -5,11 +5,11 @@
 //   before call
 //   hello from dynamic call
 //   after call
-rwfunc greet() -> () {
+def greet() -> () {
 	_println("hello from dynamic call")
 }
 
-rwfunc test() -> () {
+def test() -> () {
 	_println("before call")
 	name:[]char/utf32 = "greet"
 	vthread/_call(name)

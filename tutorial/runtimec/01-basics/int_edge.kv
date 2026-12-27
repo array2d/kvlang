@@ -27,7 +27,7 @@
 //   u64 big<3 = false
 //   u8 200+100 = 44
 //   u8 200/3 = 66
-rwfunc divmod_loop(*int64 #n) -> (*int64 #q) {
+def divmod_loop(*int64 #n) -> (*int64 #q) {
 	// Exercise int64 div/mod inside a loop (fast kernel hot path).
 	*q = 0
 	m:int64 = -9223372036854775807 - 1
@@ -37,7 +37,7 @@ rwfunc divmod_loop(*int64 #n) -> (*int64 #q) {
 		i:int64 = i + 1
 	}
 }
-rwfunc mod_loop(*int64 #n) -> (*int64 #r) {
+def mod_loop(*int64 #n) -> (*int64 #r) {
 	*r = 7
 	m:int64 = -9223372036854775807 - 1
 	i:int64 = 0
@@ -46,7 +46,7 @@ rwfunc mod_loop(*int64 #n) -> (*int64 #r) {
 		i = i + 1
 	}
 }
-rwfunc test() -> () {
+def test() -> () {
 	a:int64 = -9223372036854775807 - 1
 	b:int64 = -1
 	a ÷ b -> c:int64

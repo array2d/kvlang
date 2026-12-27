@@ -6,6 +6,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <kvspace/kvspace.h>
 #include <kvspace/kvspace_xvalue.h>
 
 #ifdef __cplusplus
@@ -55,6 +56,12 @@ int kvlangxvalueWriteBody(uint8_t *wire, const uint8_t *body,
 
 int kvlangxvalueWriteLangtype(uint8_t *wire, uint64_t body_len, char prefix,
                               const char *langtype);
+
+uint8_t *kvlangXvalueNewKey(void *handle, const void *key, uint64_t length, const kvspace_anchor_t *anchor,
+                            kvspace_key_format_t format, const uint8_t *raw, uint32_t raw_len, const char *langtype);
+
+uint8_t *kvlangXvalueNewAt(void *handle, const char *key, const kvspace_anchor_t *anchor,
+                           const uint8_t *raw, uint32_t raw_len, const char *langtype);
 
 uint8_t *kvlangXvalueNewT(void *handle, const char *key,
                                const uint8_t *raw, uint32_t raw_len,
@@ -129,7 +136,7 @@ const char *kvlangXvalueTextFailureText(kvlangXvalueTextFailure failure);
 #define KVLANG_KIND_CHAR       "char/utf32"
 #define KVLANG_KIND_CHAR_UTF8  "char/utf8"
 #define KVLANG_KIND_CHAR_ASCII "char/ascii"
-#define KVLANG_KIND_MAP        "stringkeymap"
+#define KVLANG_KIND_MAP        "map"
 #define KVLANG_KIND_RWKERNEL   "rwkernel"
 #define KVLANG_KIND_RWFUNC     "rwfunc"
 #define KVLANG_KIND_DEF_RWKERNEL "def rwkernel"
@@ -981,8 +988,6 @@ static bool float_shortest(double value, kvlangXvalueFloatDomain domain,
 }
 
 
-#include <kvspace/kvspace.h>
-
 #include <limits.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -1000,23 +1005,27 @@ static uint64_t langtype_attr_len(const char *langtype, char prefix) {
     return payload ? 3 + payload : 0;
 }
 
-uint8_t *kvlangxvalueNew(void *handle, const char *key, uint64_t body_len,
-                         uint16_t attr_len) {
+static uint8_t *allocate_at(void *handle, const void *key, uint64_t length, const kvspace_anchor_t *anchor, kvspace_key_format_t format,
+                            uint64_t body_len, uint16_t attr_len) {
     if (!handle || !key)
         return NULL;
     uint64_t offset = 0;
-    const int status = kvspaceRealloc(handle, key, NULL, body_len, attr_len, &offset);
+    const int status = kvspaceRealloc(handle, key, length, anchor, format, body_len, attr_len, &offset);
     if (status != KVSPACE_OK)
         return NULL;
     uint8_t *base = kvspaceXvalueInProcessAddress(handle);
     if (!base)
         return NULL;
     uint8_t *wire = base + offset;
-    kvspaceXvalueHead head = {.padding = {0u, 0u, 0u, 0u, 0u, 0u}};
+    kvspaceXvalueHead head = {0};
     kvspaceXvalueHeadSetLen(&head, body_len);
     kvspaceXvalueHeadSetAttrsLen(&head, attr_len);
     memcpy(wire, &head, sizeof head);
     return wire;
+}
+
+uint8_t *kvlangxvalueNew(void *handle, const char *key, uint64_t body_len, uint16_t attr_len) {
+    return allocate_at(handle, key, strlen(key), NULL, KVSPACE_TEXT_STRICT, body_len, attr_len);
 }
 
 int kvlangxvalueWriteBody(uint8_t *wire, const uint8_t *body,
@@ -1060,10 +1069,20 @@ int kvlangxvalueWriteLangtype(uint8_t *wire, uint64_t body_len, char prefix,
 uint8_t *kvlangXvalueNewT(void *handle, const char *key,
                           const uint8_t *raw, uint32_t raw_len,
                           const char *langtype) {
+    return kvlangXvalueNewAt(handle, key, NULL, raw, raw_len, langtype);
+}
+
+uint8_t *kvlangXvalueNewAt(void *handle, const char *key, const kvspace_anchor_t *anchor,
+                           const uint8_t *raw, uint32_t raw_len, const char *langtype) {
+    return kvlangXvalueNewKey(handle, key, strlen(key), anchor, KVSPACE_TEXT_STRICT, raw, raw_len, langtype);
+}
+
+uint8_t *kvlangXvalueNewKey(void *handle, const void *key, uint64_t length, const kvspace_anchor_t *anchor,
+                            kvspace_key_format_t format, const uint8_t *raw, uint32_t raw_len, const char *langtype) {
     const uint64_t attr_len = langtype_attr_len(langtype, 0);
     if (attr_len > UINT16_MAX)
         return NULL;
-    uint8_t *wire = kvlangxvalueNew(handle, key, raw_len, (uint16_t)attr_len);
+    uint8_t *wire = allocate_at(handle, key, length, anchor, format, raw_len, (uint16_t)attr_len);
     if (!wire)
         return NULL;
     if (kvlangxvalueWriteBody(wire, raw, raw_len) != 0 ||
@@ -1175,7 +1194,14 @@ uint8_t *kvlangXvalueNewPtr(void *handle, const char *key,
     if (text)
         memcpy(want + 1, langtype, text);
     want[text + 1] = '\0';
-    uint8_t *wire = kvlangXvalueNewT(handle, key, path, path_len, want);
+    uint64_t length = 0;
+    uint8_t *wire = NULL;
+    if (!kvspaceKeyEncode(path, path_len, NULL, KVSPACE_TEXT_STRICT, NULL, 0, &length) && length) {
+        wire = kvlangXvalueHeadReserve(handle, key, length, want);
+        if (wire && kvspaceKeyEncode(path, path_len, NULL, KVSPACE_TEXT_STRICT,
+                                     wire + KVSPACE_XVALUE_HEAD_LEN, length, &length))
+            wire = NULL;
+    }
     free(want);
     return wire;
 }

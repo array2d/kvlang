@@ -462,17 +462,19 @@ fn build_panes(store: &Store, row: &Row) -> Panes {
         }
     };
     let (body_length, attribute_length) = Store::head_fields(&wire);
-    let padding_is_zero = wire[10..16].iter().all(|byte| *byte == 0);
+    let padding_is_zero = wire[11..16].iter().all(|byte| *byte == 0);
     head.push(format!("bodylen {body_length}"));
     head.push(format!("attrslen {attribute_length}"));
     head.push(format!("total {}", wire.len()));
+    head.push(format!("storage {}", wire[10]));
     head.push(format!(
         "padding {}",
         if padding_is_zero { "zero" } else { "NONZERO" }
     ));
     summary.push(format!(
-        "bodylen={body_length} attrslen={attribute_length} total={} padding={}",
+        "bodylen={body_length} attrslen={attribute_length} total={} storage={} padding={}",
         wire.len(),
+        wire[10],
         if padding_is_zero { "zero" } else { "NONZERO" }
     ));
     let language_type = store

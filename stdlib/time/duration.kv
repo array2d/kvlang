@@ -5,88 +5,88 @@
 // minutes=60000000000、hours=3600000000000、days=24×hours；as_* 是反向整除。
 
 lib time/duration {
-	rwfunc nanos(*int64 #n) -> (*int64 #dur) {
+	def nanos(*int64 #n) -> (*int64 #dur) {
 		*n -> *dur
 	}
-	rwfunc millis(*int64 #n) -> (*int64 #dur) {
+	def millis(*int64 #n) -> (*int64 #dur) {
 		*n × 1000000 -> *dur
 	}
-	rwfunc seconds(*int64 #n) -> (*int64 #dur) {
+	def seconds(*int64 #n) -> (*int64 #dur) {
 		*n × 1000000000 -> *dur
 	}
-	rwfunc minutes(*int64 #n) -> (*int64 #dur) {
+	def minutes(*int64 #n) -> (*int64 #dur) {
 		*n × 60000000000 -> *dur
 	}
-	rwfunc hours(*int64 #n) -> (*int64 #dur) {
+	def hours(*int64 #n) -> (*int64 #dur) {
 		*n × 3600000000000 -> *dur
 	}
-	rwfunc days(*int64 #n) -> (*int64 #dur) {
+	def days(*int64 #n) -> (*int64 #dur) {
 		*n × 86400000000000 -> *dur
 	}
-	rwfunc as_nanos(*int64 #d) -> (*int64 #n) {
+	def as_nanos(*int64 #d) -> (*int64 #n) {
 		*d -> *n
 	}
-	rwfunc as_millis(*int64 #d) -> (*int64 #n) {
+	def as_millis(*int64 #d) -> (*int64 #n) {
 		*d ÷ 1000000 -> *n
 	}
-	rwfunc as_seconds(*int64 #d) -> (*int64 #n) {
+	def as_seconds(*int64 #d) -> (*int64 #n) {
 		*d ÷ 1000000000 -> *n
 	}
-	rwfunc as_minutes(*int64 #d) -> (*int64 #n) {
+	def as_minutes(*int64 #d) -> (*int64 #n) {
 		*d ÷ 60000000000 -> *n
 	}
-	rwfunc as_hours(*int64 #d) -> (*int64 #n) {
+	def as_hours(*int64 #d) -> (*int64 #n) {
 		*d ÷ 3600000000000 -> *n
 	}
-	rwfunc as_days(*int64 #d) -> (*int64 #n) {
+	def as_days(*int64 #d) -> (*int64 #n) {
 		*d ÷ 86400000000000 -> *n
 	}
-	rwfunc add(*int64 #d1, *int64 #d2) -> (*int64 #r) {
+	def add(*int64 #d1, *int64 #d2) -> (*int64 #r) {
 		*d1 + *d2 -> *r
 	}
-	rwfunc sub(*int64 #d1, *int64 #d2) -> (*int64 #r) {
+	def sub(*int64 #d1, *int64 #d2) -> (*int64 #r) {
 		*d1 - *d2 -> *r
 	}
-	rwfunc before(*int64 #d1, *int64 #d2) -> (*bool #r) {
+	def before(*int64 #d1, *int64 #d2) -> (*bool #r) {
 		*d1 < *d2 -> *r
 	}
-	rwfunc after(*int64 #d1, *int64 #d2) -> (*bool #r) {
+	def after(*int64 #d1, *int64 #d2) -> (*bool #r) {
 		*d1 > *d2 -> *r
 	}
-	rwfunc equal(*int64 #d1, *int64 #d2) -> (*bool #r) {
+	def equal(*int64 #d1, *int64 #d2) -> (*bool #r) {
 		*d1 == *d2 -> *r
 	}
-	rwfunc is_zero(*int64 #d) -> (*bool #r) {
+	def is_zero(*int64 #d) -> (*bool #r) {
 		*d == 0 -> *r
 	}
-	rwfunc is_neg(*int64 #d) -> (*bool #r) {
+	def is_neg(*int64 #d) -> (*bool #r) {
 		*d < 0 -> *r
 	}
-	rwfunc is_pos(*int64 #d) -> (*bool #r) {
+	def is_pos(*int64 #d) -> (*bool #r) {
 		*d > 0 -> *r
 	}
-	rwfunc abs(*int64 #d) -> (*int64 #r) {
+	def abs(*int64 #d) -> (*int64 #r) {
 		if (*d < 0) {
 			0 - *d -> *r
 		} else {
 			*d -> *r
 		}
 	}
-	rwfunc max(*int64 #d1, *int64 #d2) -> (*int64 #r) {
+	def max(*int64 #d1, *int64 #d2) -> (*int64 #r) {
 		if (*d1 > *d2) {
 			*d1 -> *r
 		} else {
 			*d2 -> *r
 		}
 	}
-	rwfunc min(*int64 #d1, *int64 #d2) -> (*int64 #r) {
+	def min(*int64 #d1, *int64 #d2) -> (*int64 #r) {
 		if (*d1 < *d2) {
 			*d1 -> *r
 		} else {
 			*d2 -> *r
 		}
 	}
-	rwfunc clamp(*int64 #d, *int64 #lo, *int64 #hi) -> (*int64 #r) {
+	def clamp(*int64 #d, *int64 #lo, *int64 #hi) -> (*int64 #r) {
 		if (*d < *lo) {
 			*lo -> *r
 		} else if (*d > *hi) {

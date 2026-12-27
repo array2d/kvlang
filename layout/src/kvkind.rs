@@ -85,8 +85,9 @@ pub fn body<'a>(data: &'a [u8]) -> &'a [u8] {
     ffi::xh_body_slice(data)
 }
 
-pub fn ptr_target(data: &[u8]) -> String {
-    String::from_utf8_lossy(body(data)).into_owned()
+pub fn ptr_target(data: &[u8]) -> Option<String> {
+    let path = body(data);
+    (!path.is_empty()).then(|| ffi::pointer_text(path))
 }
 
 pub fn value_string(data: &[u8]) -> String {
@@ -101,9 +102,15 @@ pub fn display(data: &[u8], lt: &str) -> String {
     if k.is_empty() {
         return "None".to_string();
     }
+    if k == KIND_DEF_LANGTYPE {
+        return format!("{k}:{}", crate::ast::param_decl(&def_param_full(data).expect("invalid parameter")));
+    }
     let b = body(data);
     if ffi::langtype_is_pointer(lt) {
-        return format!("→{}:{}", String::from_utf8_lossy(b), k);
+        return match ptr_target(data) {
+            Some(path) => format!("→{path}:{k}"),
+            None => "None".to_string(),
+        };
     }
     format!("{}:{}", k, plain_value(&k, b))
 }
@@ -158,7 +165,7 @@ fn plain_value(k: &str, b: &[u8]) -> String {
                 (
                     u16::from_le_bytes([b[0], b[1]]),
                     u16::from_le_bytes([b[2], b[3]]),
-                    b[4] != 0,
+                    b[4] & 1 != 0,
                 )
             } else {
                 (0, 0, false)
@@ -180,95 +187,102 @@ pub fn is_char_kind(k: &str) -> bool {
 }
 
 
-fn counts_body(nr: i32, nw: i32, dynamic: bool) -> Result<Vec<u8>, String> {
+fn counts_body(nr: i32, nw: i32, flags: u8) -> Result<Vec<u8>, String> {
     let mut raw = Vec::with_capacity(5);
     let nr = u16::try_from(nr).map_err(|_| format!("read count {nr} exceeds 65535"))?;
     let nw = u16::try_from(nw).map_err(|_| format!("write count {nw} exceeds 65535"))?;
     raw.extend_from_slice(&nr.to_le_bytes());
     raw.extend_from_slice(&nw.to_le_bytes());
-    raw.push(dynamic as u8);
+    raw.push(flags);
     Ok(raw)
 }
 
-pub fn new_rwkernel(kv: &mut ffi::Kv, key: &str, nr: i32, nw: i32, sig: &str) -> Result<(), String> {
-    let mut raw = counts_body(nr, nw, false)?;
-    raw.extend_from_slice(sig.as_bytes());
-    ffi::xvalue_to_wire(kv, key, KIND_RWKERNEL, &raw, 1, KIND_RWKERNEL)
-}
+pub(crate) const INDIRECT_BINDINGS: u8 = 2;
 
-pub fn new_rwfunc_call(kv: &mut ffi::Kv, key: &str, nr: i32, nw: i32, sig: &str) -> Result<(), String> {
-    let mut raw = counts_body(nr, nw, false)?;
-    raw.extend_from_slice(sig.as_bytes());
-    ffi::xvalue_to_wire(kv, key, KIND_RWFUNC, &raw, 1, KIND_RWFUNC)
+pub(crate) fn new_call(
+    kv: &mut ffi::Kv, key: &str, kind: &str, counts: (i32, i32), flags: u8, name: &str,
+) -> Result<(), String> {
+    let mut raw = counts_body(counts.0, counts.1, flags)?;
+    raw.extend_from_slice(name.as_bytes());
+    ffi::xvalue_to_wire(kv, key, kind, &raw)
 }
 
 pub fn new_typed_rwkernel(kv: &mut ffi::Kv, key: &str, name: &str, langtype: &str) -> Result<(), String> {
-    let mut raw = counts_body(0, 0, false)?;
+    let mut raw = counts_body(0, 0, 0)?;
     raw.extend_from_slice(name.as_bytes());
     raw.push(0);
     raw.extend_from_slice(langtype.as_bytes());
-    ffi::xvalue_to_wire(kv, key, KIND_RWKERNEL, &raw, 1, KIND_RWKERNEL)
+    ffi::xvalue_to_wire(kv, key, KIND_RWKERNEL, &raw)
 }
 
-pub fn new_def_rwkernel(kv: &mut ffi::Kv, key: &str, nr: i32, nw: i32, dynamic: bool) -> Result<(), String> {
-    ffi::xvalue_to_wire(kv, key, KIND_DEF_RWKERNEL, &counts_body(nr, nw, dynamic)?, 1, KIND_DEF_RWKERNEL)
+pub fn new_def_rwkernel(kv: &mut ffi::Kv, key: &str, nr: i32, nw: i32, dynamic: bool, source: &str) -> Result<(), String> {
+    let mut header = counts_body(nr, nw, dynamic.into())?;
+    header.extend_from_slice(source.as_bytes());
+    ffi::xvalue_to_wire(kv, key, KIND_DEF_RWKERNEL, &header)
 }
 
-pub const INPLACE_SUFFIX: &str = " inplace";
+pub(crate) const OPTIONAL: u8 = 1;
+pub(crate) const INPLACE: u8 = 2;
+const POINTER: u8 = 4;
+const ADDRESS: u8 = 8;
+const VARIADIC: u8 = 16;
+const SCOPE_SHIFT: u8 = 5;
 
-pub fn new_def_langtype(kv: &mut ffi::Kv, key: &str, langtype: &str) -> Result<(), String> {
-    ffi::xvalue_to_wire(kv, key, KIND_DEF_LANGTYPE, langtype.as_bytes(), 1, KIND_DEF_LANGTYPE)
+pub(crate) fn parameter_flags(parameter: &crate::ast::Param) -> u8 {
+    let reference = match parameter.by_ref.as_bytes().first() {
+        Some(b'*') => POINTER,
+        Some(b'@') => ADDRESS,
+        _ => 0,
+    };
+    reference
+        | u8::from(parameter.optional) * OPTIONAL
+        | u8::from(parameter.inplace) * INPLACE
+        | u8::from(parameter.ty.ends_with("...")) * VARIADIC
+        | ((parameter.scope as u8) << SCOPE_SHIFT)
 }
 
-pub fn new_def_langtype_with_inplace(kv: &mut ffi::Kv, key: &str, langtype: &str, inplace: bool) -> Result<(), String> {
-    let clean = langtype.strip_suffix(INPLACE_SUFFIX).unwrap_or(langtype);
-    if inplace {
-        let mut raw = String::with_capacity(clean.len() + INPLACE_SUFFIX.len());
-        raw.push_str(clean);
-        raw.push_str(INPLACE_SUFFIX);
-        ffi::xvalue_to_wire(kv, key, KIND_DEF_LANGTYPE, raw.as_bytes(), 1, KIND_DEF_LANGTYPE)
-    } else {
-        new_def_langtype(kv, key, clean)
-    }
+pub fn new_def_param(kv: &mut ffi::Kv, key: &str, parameter: &crate::ast::Param) -> Result<(), String> {
+    let mut raw = vec![parameter_flags(parameter)];
+    raw.extend_from_slice(parameter.value_type().as_bytes());
+    raw.push(0);
+    raw.extend_from_slice(parameter.name.as_bytes());
+    ffi::xvalue_to_wire(kv, key, KIND_DEF_LANGTYPE, &raw)
 }
 
-pub fn def_langtype_full(data: &[u8]) -> Option<(String, bool)> {
-    if data.is_empty() || ffi::xh_is_none(data) {
-        return None;
-    }
-    let b = body(data);
-    if b.is_empty() {
-        return None;
-    }
-    let raw = String::from_utf8_lossy(b);
-    match raw.strip_suffix(INPLACE_SUFFIX) {
-        Some(ty) => Some((ty.to_string(), true)),
-        None => Some((raw.into_owned(), false)),
-    }
-}
-
-pub fn new_def_param(kv: &mut ffi::Kv, key: &str, langtype: &str) -> Result<(), String> {
-    new_def_param_with_inplace(kv, key, langtype, false)
-}
-
-pub fn new_def_param_with_inplace(kv: &mut ffi::Kv, key: &str, langtype: &str, inplace: bool) -> Result<(), String> {
-    new_def_langtype_with_inplace(kv, key, langtype, inplace)
-}
-
-pub fn def_param_full(data: &[u8]) -> Option<(String, bool)> {
-    def_langtype_full(data)
+pub fn def_param_full(data: &[u8]) -> Option<crate::ast::Param> {
+    use crate::ast::{Param, PathScope};
+    let (&flags, payload) = body(data).split_first()?;
+    let (value, name) = std::str::from_utf8(payload).ok()?.split_once('\0')?;
+    let reference = match flags & (POINTER | ADDRESS) {
+        0 => "",
+        POINTER => "*",
+        ADDRESS => "@",
+        _ => return None,
+    };
+    let ty = value.trim_start_matches(['*', '@']);
+    let by_ref = format!("{reference}{}", &value[..value.len() - ty.len()]);
+    let scope = [PathScope::Value, PathScope::Key, PathScope::Children, PathScope::Tree];
+    Some(Param {
+        name: name.to_owned(),
+        scope: *scope.get((flags >> SCOPE_SHIFT) as usize)?,
+        ty: if flags & VARIADIC != 0 { format!("{ty}...") } else { ty.to_owned() },
+        by_ref,
+        has_ty: true,
+        optional: flags & OPTIONAL != 0,
+        inplace: flags & INPLACE != 0,
+    })
 }
 
 pub fn new_struct(kv: &mut ffi::Kv, key: &str) -> Result<(), String> {
-    ffi::xvalue_to_wire(kv, key, KIND_DEF_STRUCT, &[], 1, KIND_DEF_STRUCT)
+    ffi::xvalue_to_wire(kv, key, KIND_DEF_STRUCT, &[])
 }
 
 pub fn new_rwfunc_dir(kv: &mut ffi::Kv, key: &str) -> Result<(), String> {
-    ffi::xvalue_to_wire(kv, key, KIND_RWFUNC, &[], 1, KIND_RWFUNC)
+    ffi::xvalue_to_wire(kv, key, KIND_RWFUNC, &[])
 }
 
 pub fn new_rwfunc_anchor(kv: &mut ffi::Kv, key: &str, nr: i32, nw: i32, dynamic: bool) -> Result<(), String> {
-    ffi::xvalue_to_wire(kv, key, KIND_RWFUNC, &counts_body(nr, nw, dynamic)?, 1, KIND_RWFUNC)
+    ffi::xvalue_to_wire(kv, key, KIND_RWFUNC, &counts_body(nr, nw, dynamic.into())?)
 }
 
 pub fn rwfunc_num_reads(body: &[u8]) -> i32 {
@@ -294,7 +308,7 @@ pub fn counts(data: &[u8]) -> (i32, i32, bool) {
         (
             u16::from_le_bytes([b[0], b[1]]) as i32,
             u16::from_le_bytes([b[2], b[3]]) as i32,
-            b[4] != 0,
+            b[4] & 1 != 0,
         )
     } else {
         (0, 0, false)
@@ -346,8 +360,6 @@ mod map_langtype_tests {
             "'[]char/utf8'int64",
             "'[]char/utf32'int64",
             "'[int64]'int64",
-            "'[float64,float64]'[]char/utf32",
-            "'[int32,int32]'int64",
             "'[int64]/[]char/utf8'int64",
             "'bool'int64",
         ] {

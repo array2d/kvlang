@@ -1,11 +1,12 @@
-// def rwkernel compactarray/_set(int64|float64... #operands) -> ([+]int64|[+]float64 #array)
+// def compactarray/_set(int64|float64... #operands) -> ([+]int64|[+]float64 #array)
 #include "../rwkernel_slot.h"
 
 static int rwkernel_compactarray_set(const RWKernelCall *call) {
     if (call->count < 2)
         return -EINVAL;
     uint64_t address;
-    int status = kvspaceResolveOffset(call->space, call->destination, NULL, &address);
+    int status = kvspaceResolveOffset(call->space, call->destination.data, call->destination.length,
+                                      call->anchor, KVSPACE_KEY_BINARY, &address);
     if (status)
         return status;
     uint8_t *wire = kvspaceXvalueInProcessAddress(call->space) + address;

@@ -1,10 +1,10 @@
 // expected:
 //   func f: read param "A" cannot be used as write slot
-rwfunc f(*int64 #A) -> () {
+def f(*int64 #A) -> () {
     *A = 5
 }
 
-rwfunc test() -> () {
+def test() -> () {
 
 	f(1)
 }

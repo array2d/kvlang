@@ -41,7 +41,7 @@ KERNELS = KVLANG_ROOT / "rwkernel"
 HOST_SOURCES = (KERNELS / "_println.c", KERNELS / "time/_now.c")
 COMPUTE_SOURCES = sorted(set(KERNELS.rglob("_*.c")).difference(HOST_SOURCES))
 LAYOUT = KVLANG_ROOT / "bin/kvlanglayout"
-COMPILER = KVLANG_ROOT / "v9/target/debug/v9"
+COMPILER = KVLANG_ROOT / "bin/v9"
 NATIVE = ("python", "rust", "c")
 EXT = {"kvlang": ".kv", "python": ".py", "rust": ".rs", "c": ".c"}
 
@@ -71,7 +71,7 @@ FUSION_TARGETS = {
     "k_nucleotide": ("count_nucleotide",),
     "matmul": ("matrix_offsets",),
     "nqueens": ("finish_placement",),
-    "prime_sieve": ("advance_candidate",),
+    "prime_sieve": ("advance_candidate", "prime_sieve"),
     "quicksort": ("partition_bounds", "split_partition"),
 }
 SCALE_ENV = "BENCH_SCALE"   # python/rust/c 从此环境变量读规模

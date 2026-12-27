@@ -2,7 +2,7 @@
 // 来源: LeetCode #278
 // 期望输出:
 //   4
-rwfunc first_bad(*int64 #n) -> () {
+def first_bad(*int64 #n) -> () {
 	// isBadVersion(i) = i >= 4
 	1 -> lo:int64
 	hi:int64 = *n
@@ -22,7 +22,7 @@ rwfunc first_bad(*int64 #n) -> () {
 	_println(lo)
 }
 
-rwfunc test() -> () {
+def test() -> () {
 
 	first_bad(5)
 }

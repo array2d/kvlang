@@ -154,20 +154,20 @@
     },
     "start": {
       "title": "Get started",
-      "lead": "The release examples use byteseek. For runtimec3 and v9, see the source build below.",
+      "lead": "Set KVSPACE_SRC to the KVSpace source directory, then run from the kvlang repository root.",
       "steps": [
         {
-          "title": "1 · Install",
-          "code": "curl -fsSL https://raw.githubusercontent.com/array2d/kvlang/master/install.sh | sh",
+          "title": "1 · Build",
+          "code": "make layout runtimec3 v9 KVSPACE_SRC=\"$KVSPACE_SRC\"",
           "source": "README.md",
-          "codeHtml": "<pre class=\"code\"><code><!-- source: README.md -->\ncurl -fsSL https://raw.githubusercontent.com/array2d/kvlang/master/install.sh | sh</code></pre>",
+          "codeHtml": "<pre class=\"code\"><code><!-- source: README.md -->\nmake layout runtimec3 v9 KVSPACE_SRC=\"$KVSPACE_SRC\"</code></pre>",
           "bodyHtml": ""
         },
         {
           "title": "2 · Run",
-          "code": "./bin/byteseek -c 'println(\"hello, world\")'  # inline mode (entry init)",
+          "code": "store=\"shm://$(mktemp -d)/library\"\nbin/kvlanglayout rwkernel \"$store\" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c\nbin/kvlanglayout tutorial/runtimec/01-basics/hello.kv \"$store\"\nbin/kvlang run \"$store\" /lib/test",
           "source": "README.md",
-          "codeHtml": "<pre class=\"code\"><code><!-- source: README.md -->\n./bin/byteseek -c 'println(\"hello, world\")'  # inline mode (entry init)</code></pre>",
+          "codeHtml": "<pre class=\"code\"><code>store=\"shm://$(mktemp -d)/library\"\nbin/kvlanglayout rwkernel \"$store\" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c\nbin/kvlanglayout tutorial/runtimec/01-basics/hello.kv \"$store\"\nbin/kvlang run \"$store\" /lib/test</code></pre>",
           "bodyHtml": ""
         },
         {
@@ -180,10 +180,10 @@
       ],
       "sourceBuild": {
         "summary": "Build from source",
-        "code": "make layout runtimec3 KVSPACE_SRC=\"$KVSPACE_SRC\"\ncargo build --manifest-path v9/Cargo.toml",
+        "code": "make layout runtimec3 v9 KVSPACE_SRC=\"$KVSPACE_SRC\"",
         "source": "README.md",
-        "codeHtml": "<pre class=\"code\"><code>make layout runtimec3 KVSPACE_SRC=\"$KVSPACE_SRC\"\ncargo build --manifest-path v9/Cargo.toml</code></pre>",
-        "bodyHtml": "<p>On the #676 branch, set KVSPACE_SRC to your KVSpace source directory. Build with CMake, Rust and Clang.</p>"
+        "codeHtml": "<pre class=\"code\"><code>make layout runtimec3 v9 KVSPACE_SRC=\"$KVSPACE_SRC\"</code></pre>",
+        "bodyHtml": "<p>On the #676 branch, set KVSPACE_SRC to your KVSpace source directory. Build with CMake, Rust, a C++23 compiler, Clang and LLVM 23 or newer with development headers.</p>"
       }
     },
     "learn": {

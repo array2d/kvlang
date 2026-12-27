@@ -3,7 +3,7 @@
 // 期望输出:
 //   k = 5
 //   k = 5
-rwfunc remove_dupes() -> (*int64 #k) {
+def remove_dupes() -> (*int64 #k) {
     a:[]int64 = [0, 0, 1, 1, 1, 2, 2, 3, 3, 4]
     compactarray/_numel(a) -> n:int64
     *k = 1
@@ -24,7 +24,7 @@ rwfunc remove_dupes() -> (*int64 #k) {
     }
 }
 
-rwfunc test() -> () {
+def test() -> () {
 
 	remove_dupes() -> k:int64
 	_println("k =", k)

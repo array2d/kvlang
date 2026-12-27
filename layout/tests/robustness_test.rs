@@ -84,7 +84,7 @@ fn plane(kv: &mut Kv, func: &str) -> BTreeMap<i32, (String, Vec<String>)> {
 
 #[test]
 fn break_continue_outside_loop_is_positioned_error() {
-    let src = "rwfunc test() -> () {\n\t_println(\"before\")\n\tbreak\n}\n";
+    let src = "def test() -> () {\n\t_println(\"before\")\n\tbreak\n}\n";
     assert!(
         has_error_at(src, 3, 2, "break outside loop"),
         "{:?}",
@@ -103,14 +103,14 @@ fn break_continue_outside_loop_is_positioned_error() {
         s.kv.get_one("/lib/test/.text/[0,0]").is_empty(),
         "rejected program must not be written"
     );
-    let ok = "rwfunc t(*int64 #n) -> () {\n\ti:int64 = 0\n\twhile (i < *n) {\n\t\tif (i == 2) { break }\n\t\ti + 1 -> i\n\t}\n}\n";
+    let ok = "def t(*int64 #n) -> () {\n\ti:int64 = 0\n\twhile (i < *n) {\n\t\tif (i == 2) { break }\n\t\ti + 1 -> i\n\t}\n}\n";
     assert!(errors(ok).is_empty(), "{:?}", errors(ok));
     assert!(vet(ok).is_ok());
 }
 
 #[test]
 fn user_label_errors_are_positioned() {
-    let src = "rwfunc f() -> () {\n\tL: {\n\t\treturn\n\t}\n\tL: {\n\t\treturn\n\t}\n\t_goto(M)\n\t_branch(1, L)\n}\n";
+    let src = "def f() -> () {\n\tL: {\n\t\treturn\n\t}\n\tL: {\n\t\treturn\n\t}\n\t_goto(M)\n\t_branch(1, L)\n}\n";
     assert!(
         has_error_at(src, 5, 2, "duplicate block label \"L\""),
         "{:?}",
@@ -124,7 +124,7 @@ fn user_label_errors_are_positioned() {
     assert!(has_error_at(src, 9, 2, "_branch expects 3"), "{:?}", errors(src));
     assert!(vet(src).is_err());
     let other =
-        "rwfunc a() -> () {\n\tL: {\n\t\treturn\n\t}\n}\nrwfunc b() -> () {\n\t_goto(L)\n}\n";
+        "def a() -> () {\n\tL: {\n\t\treturn\n\t}\n}\ndef b() -> () {\n\t_goto(L)\n}\n";
     assert!(
         has_error_at(other, 7, 2, "unknown label \"L\""),
         "{:?}",
@@ -134,7 +134,7 @@ fn user_label_errors_are_positioned() {
 
 #[test]
 fn targeted_label_is_entered_by_fallthrough() {
-    let top = "rwfunc f(*int64 #c) -> (inplace *int64 #r) {\n\tif (*c == 1) {\n\t\t_goto(L)\n\t}\n\t1 -> *r\n\tL: {\n\t\t*r + 10 -> *r\n\t\treturn\n\t}\n}\n";
+    let top = "def f(*int64 #c) -> (inplace *int64 #r) {\n\tif (*c == 1) {\n\t\t_goto(L)\n\t}\n\t1 -> *r\n\tL: {\n\t\t*r + 10 -> *r\n\t\treturn\n\t}\n}\n";
     assert!(vet(top).is_ok());
     let mut s = store();
     compile(&mut s.kv, top).unwrap();
@@ -153,8 +153,8 @@ fn targeted_label_is_entered_by_fallthrough() {
 #[test]
 fn vet_rejects_what_compile_rejects() {
     let bad = [
-        "rwfunc f() -> () {\n\tx:int8 = 300\n}\n",
-        "rwfunc f(*int64 #a) -> () {\n\tx:int8 = 300\n}\n",
+        "def f() -> () {\n\tx:int8 = 300\n}\n",
+        "def f(*int64 #a) -> () {\n\tx:int8 = 300\n}\n",
         "struct P {\n\tx:int8=300\n}\n",
         "struct P {\n\tx:int64=\"a\"\n}\n",
     ];
@@ -163,7 +163,7 @@ fn vet_rejects_what_compile_rejects() {
         let mut s = store();
         assert!(compile(&mut s.kv, src).is_err(), "compile accepted:\n{src}");
     }
-    let good = "rwfunc f(*int64 #a) -> (*int64 #r) {\n\t_add(*a, 1) -> *r\n}\n";
+    let good = "def f(*int64 #a) -> (*int64 #r) {\n\t_add(*a, 1) -> *r\n}\n";
     assert!(vet(good).is_ok());
     let mut s = store();
     compile(&mut s.kv, good).unwrap();
@@ -173,25 +173,25 @@ fn vet_rejects_what_compile_rejects() {
 fn malformed_write_slots_are_errors_not_panics() {
     for (src, line, col, needle) in [
         (
-            "rwfunc f() -> () {\n\t4 -> a[\n}\n",
+            "def f() -> () {\n\t4 -> a[\n}\n",
             2,
             9,
             "unterminated `[`",
         ),
         (
-            "rwfunc f() -> () {\n\ti = 1\n\t2 -> \"/tmp/s\"/{i+1}\n}\n",
+            "def f() -> () {\n\ti = 1\n\t2 -> \"/tmp/s\"/{i+1}\n}\n",
             3,
             18,
             "expected RBRACE",
         ),
         (
-            "rwfunc f() -> () {\n\t3 -> m/{}\n}\n",
+            "def f() -> () {\n\t3 -> m/{}\n}\n",
             2,
             10,
             "expected a single path segment",
         ),
         (
-            "rwfunc f() -> () {\n\tk = 1\n\tm/{(k)} -> z\n}\n",
+            "def f() -> () {\n\tk = 1\n\tm/{(k)} -> z\n}\n",
             3,
             5,
             "expected a single path segment",
@@ -216,11 +216,11 @@ fn malformed_write_slots_are_errors_not_panics() {
 #[test]
 fn non_expression_in_list_does_not_hang() {
     for src in [
-        "rwfunc t() -> () {\n\t_println(q=1)\n}\n",
-        "rwfunc t() -> () {\n\tx = f(a = 1)\n}\n",
-        "rwfunc t() -> () {\n\tx = json/to(a = 1)\n}\n",
-        "rwfunc t() -> () {\n\tx = [1, =]\n}\n",
-        "rwfunc t() -> () {\n\tx = a[=]\n}\n",
+        "def t() -> () {\n\t_println(q=1)\n}\n",
+        "def t() -> () {\n\tx = f(a = 1)\n}\n",
+        "def t() -> () {\n\tx = json/to(a = 1)\n}\n",
+        "def t() -> () {\n\tx = [1, =]\n}\n",
+        "def t() -> () {\n\tx = a[=]\n}\n",
     ] {
         let (tx, rx) = std::sync::mpsc::channel();
         let owned = src.to_string();
@@ -235,9 +235,59 @@ fn non_expression_in_list_does_not_hang() {
 }
 
 #[test]
-fn integral_float_default_for_int_field_is_kept() {
+fn struct_defaults_preserve_typed_paths_and_element_bytes() {
+    let mut library = store();
+    let kv = &mut library.kv;
+    let source = r#"struct Point {
+    pointer:*int64="/data/@int64:65"
+    root:*map="/"
+    absent:*int64=None
+    pair:[2]int64=[4,5]
+    narrow:[2,2]int16=[1,-2,3,-4]
+    ones:[3]uint8=[1 ...]
+    cleared:[1]uint32=[]
+    flags:[2]bool=[true,false]
+    chinese:[]char/utf32="汉"
+    scalar:int64=7
+}"#;
+    compile(kv, source).unwrap();
+    for (field, expected) in [
+        ("pointer", kvlanglayout::ffi::binary_path("/data/@int64:65").unwrap()),
+        ("root", kvlanglayout::ffi::binary_path("/").unwrap()),
+        ("absent", vec![]),
+        ("pair", [4i64, 5].into_iter().flat_map(i64::to_le_bytes).collect()),
+        ("narrow", [1i16, -2, 3, -4].into_iter().flat_map(i16::to_le_bytes).collect()),
+        ("ones", vec![1; 3]),
+        ("cleared", vec![0; 4]),
+        ("flags", vec![1, 0]),
+        ("chinese", ('汉' as u32).to_le_bytes().to_vec()),
+        ("scalar", 7i64.to_le_bytes().to_vec()),
+    ] {
+        let value = kv.get_one(&format!("/lib/Point/{field}"));
+        assert!(!value.is_empty(), "{field}");
+        assert_eq!(body(&value), expected, "{field}");
+    }
+    assert_eq!(kv.langtype_of("/lib/Point/narrow"), "[2,2]int16");
+    let before = kv.get_one("/lib/Point/pair");
+    for invalid in [
+        "*int64=/data/x", "*int64=\"relative\"", "*int64=\"/@int64:bad\"", "*int64=\"None\"",
+        "[2]int64=[1]", "[2]uint8=[0,256]", "[2]int64=[4,other]", "[2]int64=[4,1.5]",
+        "[2]bool=[true,2]", "[]char/ascii=\"汉\"", "[2]Point=[1,2]", "float16=0.5",
+        "int64=9223372036854775808", "uint64=18446744073709551616",
+    ] {
+        let bad = format!("struct Point {{\nfield:{invalid}\n}}\n");
+        assert!(vet(&bad).is_err(), "{invalid}");
+        assert!(compile(kv, &bad).is_err(), "{invalid}");
+        assert_eq!(kv.get_one("/lib/Point/pair"), before, "{invalid}");
+    }
+}
+
+#[test]
+fn field_defaults_preserve_numeric_categories() {
     let mut s = store();
-    compile(&mut s.kv, "struct P {\n\tx:int64=3.0\n\ty:uint8=255\n}\n").unwrap();
+    assert!(compile(&mut s.kv, "struct P {\n\tx:int64=3.0\n}\n").is_err());
+    assert!(compile(&mut s.kv, "struct P {\n\tx:float64=3\n}\n").is_err());
+    compile(&mut s.kv, "struct P {\n\tx:int64=3\n\ty:uint8=255\n}\n").unwrap();
     assert_eq!(
         kvkind::display(&s.kv.get_one("/lib/P/x"), "int64")
             .rsplit(':')
@@ -251,10 +301,10 @@ fn integral_float_default_for_int_field_is_kept() {
 #[test]
 fn failed_compile_keeps_previous_function_intact() {
     let mut s = store();
-    compile(&mut s.kv, "rwfunc g() -> () {\n\t_println(1)\n}\n").unwrap();
+    compile(&mut s.kv, "def g() -> () {\n\t_println(1)\n}\n").unwrap();
     let before = s.kv.get_one("/lib/g/.text/[1,0]");
     assert!(!before.is_empty());
-    let err = compile(&mut s.kv, "rwfunc g() -> () {\n\tx:int8 = 300\n}\n").unwrap_err();
+    let err = compile(&mut s.kv, "def g() -> () {\n\tx:int8 = 300\n}\n").unwrap_err();
     assert!(err.contains("refusing to load"), "{err}");
     assert_eq!(
         s.kv.get_one("/lib/g/.text/[1,0]"),
@@ -265,7 +315,7 @@ fn failed_compile_keeps_previous_function_intact() {
     assert!(src.contains("println"), "old .src must survive: {src:?}");
     let err = compile(
         &mut s.kv,
-        "rwfunc h(*int64 #a) -> () {\n\tx:int8 = 300\n}\n",
+        "def h(*int64 #a) -> () {\n\tx:int8 = 300\n}\n",
     )
     .unwrap_err();
     assert!(err.contains("refusing to load"), "{err}");
@@ -276,7 +326,7 @@ fn failed_compile_keeps_previous_function_intact() {
     assert!(s.kv.get_one("/lib/h/.src").is_empty());
     let err = compile(
         &mut s.kv,
-        "rwfunc g() -> () {\n\t_println(2)\n}\nrwfunc h() -> () {\n\tx:int8 = 300\n}\n",
+        "def g() -> () {\n\t_println(2)\n}\ndef h() -> () {\n\tx:int8 = 300\n}\n",
     )
     .unwrap_err();
     assert!(err.contains("refusing to load"), "{err}");
@@ -295,7 +345,7 @@ fn cli_reports_errors_without_panicking() {
     let f = dir.join("brk.kv");
     std::fs::write(
         &f,
-        "rwfunc test() -> () {\n\t_println(\"before\")\n\tbreak\n}\n",
+        "def test() -> () {\n\t_println(\"before\")\n\tbreak\n}\n",
     )
     .unwrap();
     let bin = env!("CARGO_BIN_EXE_kvlanglayout");
@@ -365,13 +415,13 @@ fn truncated_corpus_never_panics() {
 
 #[test]
 fn format_round_trips_member_reads_and_empty_kindexp() {
-    let src = "rwfunc f(*int64 #a, *int64 #n, []char/utf8 #base/*) -> (*int64 #r) {\n\tm:'[]char/utf8'int64 = {}\n\tk:[]char/utf32 = \"x\"\n\tm/x = 1\n\tm/x -> v1:int64\n\tm/{k} -> v2:int64\n\tbase/{n} -> v3:int64\n\tbase/0 -> v4:int64\n\tm/\"a b\" -> v5:int64\n\tm/\"if\" -> v6:int64\n\tv1 + m/x -> *r\n}\n";
+    let src = "def f(*int64 #a, *int64 #n, *[]char/utf8 #base/*) -> (*int64 #r) {\n\tm:'[]char/utf8'int64 = {}\n\tk:[]char/utf8 = \"x\"\n\tm/x = 1\n\tm/x -> v1:int64\n\tm/{k} -> v2:int64\n\t(*base)/{*n} -> v3:int64\n\t(*base)/0 -> v4:int64\n\tm/\"a b\" -> v5:int64\n\tm/\"if\" -> v6:int64\n\tv1 + m/x -> *r\n}\n";
     let once = kvlanglayout::format(src).unwrap();
     assert!(
         !once.contains("=("),
         "member read rendered as a call:\n{once}"
     );
-    assert!(once.contains("f(*int64 #a, *int64 #n, []char/utf8 #base/*)"), "{once}");
+    assert!(once.contains("f(*int64 #a, *int64 #n, *[]char/utf8 #base/*)"), "{once}");
     assert!(
         errors(&once).is_empty(),
         "formatted output must parse:\n{once}\n{:?}",
@@ -391,8 +441,8 @@ fn format_round_trips_member_reads_and_empty_kindexp() {
 #[test]
 fn dereference_requires_a_proven_target() {
     for source in [
-        "rwfunc t(*int64 #a) -> () {\n\t*(*a + 1) -> x:int64\n}\n",
-        "rwfunc f(*int64 #a) -> (*int64 #r) { *a -> *r }\nrwfunc t(*int64 #a) -> () {\n\tx:int64 = *f(*a)\n}\n",
+        "def t(*int64 #a) -> () {\n\t*(*a + 1) -> x:int64\n}\n",
+        "def f(*int64 #a) -> (*int64 #r) { *a -> *r }\ndef t(*int64 #a) -> () {\n\tx:int64 = *f(*a)\n}\n",
     ] {
         assert!(vet(source).unwrap_err().contains("动态路径"));
         assert!(compile(&mut store().kv, source).is_err());
@@ -401,7 +451,7 @@ fn dereference_requires_a_proven_target() {
 
 #[test]
 fn rwfunc_signature_rejects_union_but_rwkernel_declaration_keeps_it() {
-    let single = "rwfunc f(int64 #a) -> (int64 #r) {\n\t*a -> #r\n}\n";
+    let single = "def f(*int64 #a) -> (*int64 #r) {\n\t*a -> #r\n}\n";
     assert!(
         errors(single)
             .iter()
@@ -410,7 +460,7 @@ fn rwfunc_signature_rejects_union_but_rwkernel_declaration_keeps_it() {
         errors(single)
     );
 
-    let param_union = "rwfunc f(int64|float64 #a) -> (int64 #r) {\n\t*a -> #r\n}\n";
+    let param_union = "def f(*int64|float64 #a) -> (*int64 #r) {\n\t*a -> #r\n}\n";
     assert!(
         errors(param_union)
             .iter()
@@ -419,7 +469,7 @@ fn rwfunc_signature_rejects_union_but_rwkernel_declaration_keeps_it() {
         errors(param_union)
     );
 
-    let return_union = "rwfunc f(int64 #a) -> (int64|float64 #r) {\n\t*a -> #r\n}\n";
+    let return_union = "def f(*int64 #a) -> (*int64|float64 #r) {\n\t*a -> #r\n}\n";
     assert!(
         errors(return_union)
             .iter()
@@ -428,7 +478,7 @@ fn rwfunc_signature_rejects_union_but_rwkernel_declaration_keeps_it() {
         errors(return_union)
     );
 
-    let rwkernel_union = "rwkernel demo/_pick(*int64|float64 #a) -> (*int64|float64 #r)\n";
+    let rwkernel_union = "def demo/_pick(int64|float64 #a) -> (int64|float64 #r) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_pick(uint64_t a) { return a; }\"# }\n";
     assert!(
         errors(rwkernel_union)
             .iter()
@@ -443,24 +493,24 @@ fn variadic_parameter_accepts_any_arity() {
     for arity in [0usize, 1, 4] {
         let args = vec!["1"; arity].join(", ");
         let src =
-            format!("rwfunc f(*int64... #x) -> () {{\n}}\nrwfunc g() -> () {{\n\tf({args})\n}}\n");
+            format!("def f(*int64... #x) -> () {{\n}}\ndef g() -> () {{\n\tf({args})\n}}\n");
         assert!(vet(&src).is_ok(), "arity {arity}: {:?}", errors(&src));
     }
 }
 
 #[test]
 fn variadic_parameter_still_checks_type() {
-    let bad = "rwfunc f(*[]char/utf32 #s...) -> () {\n}\nrwfunc g() -> () {\n\tf(1, 2)\n}\n";
+    let bad = "def f(*[]char/utf32... #s) -> () {\n}\ndef g() -> () {\n\tf(1, 2)\n}\n";
     assert!(vet(bad).is_err(), "变参位把 int64 当字符串收了");
 
     let ok =
-        "rwfunc f(*[]char/utf32 #s...) -> () {\n}\nrwfunc g() -> () {\n\tf(\"a\", \"b\", \"c\")\n}\n";
+        "def f(*[]char/utf32... #s) -> () {\n}\ndef g() -> () {\n\tf(\"a\", \"b\", \"c\")\n}\n";
     assert!(vet(ok).is_ok(), "{:?}", errors(ok));
 }
 
 #[test]
 fn variadic_marker_must_be_last() {
-    let src = "rwfunc f(*int64... #a, *int64 #b) -> () {\n}\n";
+    let src = "def f(*int64... #a, *int64 #b) -> () {\n}\n";
     assert!(
         !errors(src).is_empty(),
         "非末位的 `...` 应被拒绝，实际无诊断"

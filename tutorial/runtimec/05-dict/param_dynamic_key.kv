@@ -9,21 +9,21 @@ struct Box {
 	a:int64=0
 	b:int64=0
 }
-rwfunc put_i(*int64 #k, *int64 #v) -> (*'int64'int64 #m) {
+def put_i(*int64 #k, *int64 #v) -> (*'int64'int64 #m) {
 	*v -> (*m)/{k}
 }
-rwfunc put_s(*[]char/utf8 #k, *int64 #v) -> (*'[]char/utf8'int64 #m) {
+def put_s(*[]char/utf8 #k, *int64 #v) -> (*'[]char/utf8'int64 #m) {
 	(*m)/{k} = *v
 }
-rwfunc set_field(*[]char/utf8 #k, *int64 #v) -> (*Box #p) {
+def set_field(*[]char/utf8 #k, *int64 #v) -> (*Box #p) {
 	*v -> (*p)/{k}
 }
-rwfunc local_map(*int64 #k) -> (*int64 #r) {
+def local_map(*int64 #k) -> (*int64 #r) {
 	lm:'int64'int64 = {}
 	3 -> lm/{k}
 	lm/{k} -> *r
 }
-rwfunc test() -> () {
+def test() -> () {
 	mi:'int64'int64 = {}
 	put_i(1, 10) -> mi
 	put_i(2, 20) -> mi

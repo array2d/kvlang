@@ -8,7 +8,7 @@
 //   3
 //   5
 //   6
-rwfunc merge() -> () {
+def merge() -> () {
 	[1, 2, 3, 0, 0, 0] -> a:[]int64
 	m:int64 = 3
 	b:[]int64 = [2, 5, 6]
@@ -49,7 +49,7 @@ rwfunc merge() -> () {
 	}
 }
 
-rwfunc test() -> () {
+def test() -> () {
 
 	merge()
 }

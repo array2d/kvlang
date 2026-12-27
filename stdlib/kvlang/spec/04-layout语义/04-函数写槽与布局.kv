@@ -14,7 +14,7 @@ lib kvlang/spec/layout语义/函数写槽与布局 {
 - 写槽后紧跟 `(`（同行函数调用）→ `function call … on same line as write slot`（`warn`）。
 
 合法写槽：裸名、`*name`（写参解引用）、`/abs`、`base/名`、`base/{key}`、`"/a"/{k}`、`arr[idx]`。裸名的首次写槽须带
-`name:T`（见 [[函数]]「局部变量必须声明类型」）。`_` 是**显式丢弃记号**：出现在写槽位置但不承载值，不要求声明。
+`name:T`（见 [[函数]]「局部变量必须声明类型」）。只有 `optional` 参数位允许写 `_`，表示未绑定。
 
 ## rwfunc 布局
 
@@ -23,82 +23,29 @@ layout 在 `/lib/<pkg>/<name>/` 下写入两张表。
 1. `.text/[0,0]` 的 langtype 为 `rwfunc`，body 为 `[nr:u16 LE][nw:u16 LE][dynamic:u8]`。
    指令从 `.text/[1,0]` 起，负列为读槽，正列为写槽。
 2. `.param/[0,-j]` 和 `.param/[0,j]` 依次定义第 j 个读参和写参。每个定义的 langtype 为
-   `def langtype`，body 存类型串，写参可带 ` inplace`。
+   `def langtype`，body 依次存修饰标记、目标类型、零字节和形参别名。
 
 源码副本保存在 `/lib/<pkg>/<name>/.src`。函数体中的参数引用使用 `*[0,±j]`，
-由调用帧绑定实参。`def rwkernel` 的参数定义仍位于 `/lib/<op>/[0,±j]`。
-
-写参不需要值的调用以 `_` 接收：`_` 是显式丢弃记号，不承载值、不要求声明，也不作为普通局部变量参与寻址。
+由调用帧绑定实参。读写码的参数定义同样位于 `/lib/<op>/.param/[0,±j]`。
 
 ## 写参修饰符 `inplace`
 
-`inplace` 写在**写参**的类型**之前**：
+一个参数键可能被读取且可能被写入时，只在写侧声明一次 `inplace`。控制流可以决定是否写入。
 
 ```kv
-rwfunc add_to(*int64 #n, int64 #d) -> (inplace *int64 #acc) {
-    *acc + d -> *acc          // 同一条指令里既读 *acc 又写 *acc
+def adjust() -> (inplace *int64 #acc) {
+    if (*acc > 0) {
+        0 -> *acc
+    }
 }
-
-rwkernel _accumulate(int64 #delta) -> (inplace int64 #acc)
 ```
 
-写在名字之后（`*int64 #acc inplace`）是语法错误；读参带 `inplace` 也是错误。
+调用 `adjust() -> value` 时，正值变为零，其他值保持不变。普通写参只写，正常返回前须写入所有已绑定的普通写参。
 
-语义：该参数在**同一条指令内既被读又被写**。调用方看到的仍是普通传址参数，不需要额外语法。
+layout 检查函数体中对参数键的读取、写入和向子调用的转交。对同一单元的递归调用，读写权限需有函数体中的实际访问作为依据。检查 `isnullptr(acc)` 不计为读取目标键。
 
-- Allowed on write params of `rwfunc` and `rwkernel` only; a read param marked `inplace` is an error.
-- 一个函数可以有多个 `inplace` 写参，逐个校验，不限数量。
-- `rwfunc` 写参 `.param/[0,k]` 和 `def rwkernel` 写参 `/lib/<op>/[0,k]` 的 body 均为
-  `<langtype> inplace`。未标记的参数只存类型串。`printlib` 从写参定义恢复 `inplace`。
+## 定义位置
 
-### 三条深度校验（缺一即报错，具名指出缺哪条）
-
-对每个 `inplace` 写参 `P`：
-
-| # | 判据 | 不满足时的诊断 |
-|---|---|---|
-| 1 | 函数体内**读到**过 `P` | `inplace 写参 'P' 在函数体内从未被读` |
-| 2 | 函数体内**写过** `P` | `inplace 写参 'P' 在函数体内从未被写` |
-| 3 | **存在同一条指令**，`P` 同时出现在该指令的 reads 与 writes | `…只是「先读后写」或「先写后读」，没有**同一条指令**同时读写它` |
-
-**第 3 条才是「深度」，不能省**：
-
-```kv
-*r -> x:int64      // 先读
-5 -> *r            // 后写
-```
-
-满足 1、2，但这是「先读后覆盖」，**不是** inplace —— 必须拒绝，让作者去掉修饰符。
-
-### 判据的落点（实现注记）
-
-校验必须在 **lowering 之前**、在源级 AST 上做：lowering 会把
-`*acc + d -> *acc` 拆成 `_1 = *[0,1]; *[0,1] = add(_1, d)`——读与写落在**两条**指令上，
-第 3 条判据就永远不成立。源级 AST 上 `*(acc)` 与 `*acc` 是同一条语句里的两个操作数。
-
-比较名字时**先归一再看**（`normalize_slot_name`）：读参在表达式树里是 `acc`，
-写槽在 writes 里是 `*acc` / `*[0,+k]`——字符串不等但指的是同一个形参。判据是「同一个名字」，
-不是「同一串字符」。
-
-- Coordinates `*[0,±k]` count for their parameter; `(*m)/{k}` (desugared to a `kvlang/_resolvekey`
-  position slot `_pN` and a write to `*_pN`) counts as a write of `m`. Quoted literals and
-  static member keys (`(*q)/acc`) are not reads.
-- A call `g(...) -> (..., *P, ...)` reads and writes `P` when `g` marks that write position
-  `inplace`. rwkernel declarations (this unit, the store, native) and rwfuncs already in the store
-  count as declared; a same-unit rwfunc counts only once its own mark verifies (least fixpoint
-  over the unit), so recursion never justifies a mark.
-- A `for` variable must not reuse a parameter name (it would be emitted as that parameter's slot).
-
-## rwfunc 声明位置
-
-rwfunc 应包裹在 `lib pkg { }` 内。裸顶层 rwfunc **可**声明，但产生提示（`info`）并登记到
-`/lib/<name>`（无 pkg）：
-
-```
-info: rwfunc outside lib block — registering under /lib/<name>; consider wrapping in 'lib pkgname { }'
-```
-
-裸顶层 rwfunc 名与 native builtin 同名是错误（`function "…" shadows builtin`）——须包裹进 lib 或改
-名。
+定义可直接写在顶层或 `lib` 作用域中。调用名取定义在 `/lib/` 下的完整相对路径，按末段的 `_` 前缀区分读写码与普通函数。
 	"#### -> /lib/kvlang/spec/layout语义/函数写槽与布局
 }

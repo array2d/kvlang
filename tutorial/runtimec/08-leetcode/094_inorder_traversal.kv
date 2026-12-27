@@ -10,7 +10,7 @@ struct TNode {
 	right:*TNode=None
 }
 
-rwfunc inorder(**TNode #root) -> () {
+def inorder(**TNode #root) -> () {
 	// iterative stack simulation
 	si = 0
 	stack:'[int64]'*TNode = {}
@@ -29,7 +29,7 @@ rwfunc inorder(**TNode #root) -> () {
 	}
 }
 
-rwfunc test() -> () {
+def test() -> () {
 	n2:TNode = {val=2}
 	n3:TNode = {val=3}
 	n1:TNode = {val=1 left=&n2 right=&n3}

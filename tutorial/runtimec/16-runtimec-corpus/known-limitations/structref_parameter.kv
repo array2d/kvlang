@@ -19,11 +19,11 @@ struct Point {
 	y:int64=0
 }
 
-rwfunc xcoord(**/lib/Point #p) -> (*int64 #r) {
+def xcoord(**/lib/Point #p) -> (*int64 #r) {
 	(*p)/x -> *r
 }
 
-rwfunc test() -> () {
+def test() -> () {
 	p:Point = {x=3 y=4}
 	_println(xcoord(&p))
 }

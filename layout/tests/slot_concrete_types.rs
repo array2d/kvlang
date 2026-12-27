@@ -62,25 +62,51 @@ fn compile(tag: &str, src: &str) -> (TempDir, Kv) {
 }
 
 #[test]
+fn map_parameter_presence_uses_member_pointer_type() {
+    let (_directory, mut space) = compile("parameter_presence", r#"
+def probe(*'int64'int64 #members, *int64 #key) -> (*bool #found) {
+    *key -> index:int64
+    (*members)/{index} != None -> *found
+}
+"#);
+    assert_eq!(read_slot_type(&mut space, "/lib/probe/.text/[2,1]"), "*int64");
+    assert_eq!(space.langtype_of("/lib/probe/.text/[3,-2]"), "*int64");
+}
+
+#[test]
+fn parameter_slots_remove_one_pointer_layer() {
+    let (_dir, mut kv) = compile(
+        "pointer_depth",
+        "def pass(**int64 #source) -> (**int64 #target) {\n    *source -> *target\n}\n",
+    );
+    for column in [-1, 1] {
+        let slot = kv.get_one(&format!("/lib/pass/.param/[0,{column}]"));
+        assert_eq!(kvkind::def_param_full(&slot).unwrap().value_type(), "*int64");
+        let key = format!("/lib/pass/.text/[1,{column}]");
+        assert_eq!(slot_text(&mut kv, &key), format!("*[0,{column}]\0*int64"));
+    }
+}
+
+#[test]
 fn mixed_precision_params_keep_their_own_types() {
     let (_dir, mut kv) = compile(
         "mixed",
-        "lib p {\n\trwfunc f(*int64 #a, *float64 #b) -> (*float64 #r) {\n\t\t*a + *b -> *r\n\t}\n}\n",
+        "lib p {\n\tdef f(*int64 #a, *float64 #b) -> (*float64 #r) {\n\t\t_add(*a, *b) -> *r\n\t}\n}\n",
     );
     assert_eq!(read_slot_type(&mut kv, "/lib/p/f/.text/[1,-1]"), "int64");
-    assert_eq!(read_slot_type(&mut kv, "/lib/p/f/.text/[2,-1]"), "float64");
+    assert_eq!(read_slot_type(&mut kv, "/lib/p/f/.text/[1,-2]"), "float64");
 }
 
 #[test]
 fn union_declaration_with_single_assignment_kind_is_narrowed() {
     let (_dir, mut kv) = compile(
         "narrow",
-        "lib p {\n\trwfunc h() -> (*int64 #r) {\n\t\ty:int64|float64 = 1\n\t\ty + 1 -> *r\n\t}\n}\n",
+        "lib p {\n\tdef h() -> (*int64 #r) {\n\t\ty:int64|float64 = 1\n\t\ty + 1 -> *r\n\t}\n}\n",
     );
     assert_eq!(read_slot_type(&mut kv, "/lib/p/h/.text/[2,-1]"), "int64");
     let (_dir2, mut kv2) = compile(
         "loop",
-        "lib p {\n\trwfunc s(*int64 #n) -> () {\n\t\ttotal:int64|float64 = 0\n\t\ti:int64 = 0\n\t\twhile (i < *n) {\n\t\t\ttotal = total + i\n\t\t\ti = i + 1\n\t\t}\n\t}\n}\n",
+        "lib p {\n\tdef s(*int64 #n) -> () {\n\t\ttotal:int64|float64 = 0\n\t\ti:int64 = 0\n\t\twhile (i < *n) {\n\t\t\ttotal = total + i\n\t\t\ti = i + 1\n\t\t}\n\t}\n}\n",
     );
     assert_eq!(read_slot_type(&mut kv2, "/lib/p/s/.text/[7,-1]"), "int64");
 }
@@ -89,7 +115,7 @@ fn union_declaration_with_single_assignment_kind_is_narrowed() {
 fn unresolvable_union_is_preserved() {
     let (_dir2, mut kv2) = compile(
         "branch",
-        "lib p {\n\trwfunc m(*bool #c) -> (*float64 #r) {\n\t\tx:int64|float64 = 1\n\t\tif (*c) {\n\t\t\tx = 2.5\n\t\t}\n\t\tx + 1.0 -> *r\n\t}\n}\n",
+        "lib p {\n\tdef m(*bool #c) -> (*float64 #r) {\n\t\tx:int64|float64 = 1\n\t\tif (*c) {\n\t\t\tx = 2.5\n\t\t}\n\t\tx + 1.0 -> *r\n\t}\n}\n",
     );
     assert_eq!(read_slot_type(&mut kv2, "/lib/p/m/.text/[8,-1]"), "int64|float64");
 }
@@ -98,7 +124,7 @@ fn unresolvable_union_is_preserved() {
 fn narrowing_never_invents_a_kind_outside_the_union() {
     let (_dir, mut kv) = compile(
         "outside",
-        "lib p {\n\trwfunc f() -> (*int8 #r) {\n\t\ty:int8|int16 = 1\n\t\ty + int8(1) -> *r\n\t}\n}\n",
+        "lib p {\n\tdef f() -> (*int8 #r) {\n\t\ty:int8|int16 = 1\n\t\ty + int8(1) -> *r\n\t}\n}\n",
     );
     let ty = read_slot_type(&mut kv, "/lib/p/f/.text/[3,-1]");
     assert!(
@@ -109,7 +135,7 @@ fn narrowing_never_invents_a_kind_outside_the_union() {
 }
 
 #[test]
-fn none_preserves_the_pointer_type_and_leaves_missing_values_untyped() {
+fn none_preserves_the_pointer_type_of_static_and_dynamic_members() {
     let (_pointer_directory, mut pointers) = compile(
         "pointer_none",
         include_str!("../../tutorial/runtimec/16-runtimec-corpus/pointer/pointer_none.kv"),
@@ -127,5 +153,6 @@ fn none_preserves_the_pointer_type_and_leaves_missing_values_untyped() {
         "dictionary_none",
         include_str!("../../tutorial/runtimec/05-dict/literal.kv"),
     );
-    assert_eq!(dictionary.get_one("/lib/test/.text/[10,-2]"), [0; 16]);
+    assert_eq!(slot_text(&mut dictionary, "/lib/test/.text/[9,-1]"), "h/x\0int64");
+    assert_eq!(dictionary.langtype_of("/lib/test/.text/[9,-2]"), "*int64");
 }

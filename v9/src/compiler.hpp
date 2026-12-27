@@ -1,0 +1,178 @@
+#pragma once
+
+#include <algorithm>
+#include <cctype>
+#include <cstdint>
+#include <cstring>
+#include <deque>
+#include <map>
+#include <memory>
+#include <optional>
+#include <kvspace/kvspace.h>
+#include <set>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace v9 {
+using std::runtime_error;
+using std::string;
+using std::to_string;
+using std::vector;
+using Bytes = vector<uint8_t>;
+using Coordinate = std::pair<uint32_t, int32_t>;
+
+struct Operand {
+    string name;
+    string type;
+    uint64_t bits = 0;
+    string characters = {};
+    bool operator==(const Operand &) const = default;
+};
+
+inline bool numericConversion(const string &name) {
+    return name == "_int64" || name == "_float64";
+}
+
+inline bool utf32Access(const string &name) {
+    return name == "string/_char" || name == "string/_ord" || name == "string/_len";
+}
+
+inline constexpr auto integerMemberLookup = "kvspace.integer.member";
+inline constexpr auto integerMemberStore = "kvspace.integer.store";
+
+struct Instruction {
+    string target;
+    uint32_t line = 0, column = 0;
+    bool function = false;
+    uint8_t bindingFlags = 0;
+    string implementation;
+    vector<uint32_t> dimensions;
+    vector<Operand> reads, writes;
+    vector<uint32_t> successors;
+};
+
+struct Finding {
+    string location, message;
+};
+
+struct Function {
+    string name;
+    int64_t ctime;
+    uint32_t entry = 1;
+    bool loopCandidate = false;
+    vector<Operand> inputs, outputs;
+    std::map<uint32_t, Instruction> rows;
+    std::set<string> optional, inplace, conditionalLocals, recovery;
+    std::map<string, uint32_t> unprovenWrites;
+    bool writesElements = false;
+    size_t outputCount() const { return outputs.size() - recovery.size(); }
+    std::set<uint32_t> tail;
+    vector<Finding> retained;
+    std::map<uint32_t, vector<string>> continuations;
+    uint16_t frameWords = 0;
+};
+
+inline string cSourceKey(const string &name) {
+    auto leaf = name.substr(name.rfind('/') + 1);
+    return "/lib/" + name + "/.src/c/" + leaf.substr(1) + ".c";
+}
+
+struct Implementation {
+    string name, result;
+    std::map<string, string> files;
+    vector<string> inputs;
+    vector<bool> unions;
+    bool unionResult = false;
+};
+
+struct Kernel {
+    string name;
+    std::deque<Function> functions;
+    vector<Implementation> implementations;
+    vector<std::pair<string, int64_t>> sources;
+    uint32_t exit = 0;
+    bool standalone() const { return functions.empty(); }
+};
+
+struct MachineCode {
+    string architecture;
+    Bytes bytes;
+    bool canFail;
+    string math;
+};
+
+struct Diagnostics;
+
+struct LayoutLibrary;
+extern "C" void kvlangLayoutCloseLibrary(LayoutLibrary *);
+
+class Library {
+    Diagnostics &diagnostics;
+    void *space = nullptr;
+    std::unique_ptr<LayoutLibrary, decltype(&kvlangLayoutCloseLibrary)> layout;
+    kvspace_anchor_t library;
+    using Record = std::pair<string, string>;
+    mutable std::map<string, Record> definitions;
+    Record read(const kvspace_anchor_t &directory, const string &suffix) const;
+    const Record &definition(const string &key) const;
+    vector<string> members(const string &directory) const;
+
+  public:
+    Library(const string &connection, Diagnostics &diagnostics);
+    Library(const Library &) = delete;
+    Library &operator=(const Library &) = delete;
+    vector<string> targets(const string &path, bool functionsOnly) const;
+    std::map<string, string> sources(const string &name) const;
+    string parameter(const string &key, const Operand *source = nullptr) const;
+    string implementationTarget(const string &name) const;
+    void bindBuiltin(Kernel &kernel, const string &name) const;
+    bool find(const string &key) const;
+    string text(const string &key, const string &expected = "[]char/utf8") const;
+    int64_t ctime(const string &name) const;
+    Function function(const string &name) const;
+    void verifyPositions(const Function &function) const;
+    void publish(const Kernel &kernel, const MachineCode &code) const;
+};
+
+struct Failure : runtime_error {
+    string code, location;
+    int column;
+    vector<Finding> notes;
+    Failure(string message, string code = "invalid-program", string location = {}, int column = 0)
+        : runtime_error(message), code(code), location(location), column(column) {}
+};
+
+struct Unsupported : Failure {
+    explicit Unsupported(string message, string location = {}, string code = "fusion-blocked")
+        : Failure(message, code, location) {}
+};
+
+struct Diagnostics {
+    bool json = false, passed = false, missed = false, warningsAsErrors = false, failed = false;
+    std::set<string> disabled, promoted;
+    std::map<string, string> sourceLocations;
+    std::map<string, int64_t> times;
+    bool statistics = false;
+    std::optional<unsigned> recursiveBudget;
+    std::map<std::tuple<string, string, string>, unsigned> counts;
+    std::map<string, unsigned> outcomes;
+    void summary() const;
+    void report(string level, const string &code, const string &location, const string &message);
+    void explain(const Failure &error, const string &fallback, bool partial = false);
+};
+
+inline string instructionKey(const string &name, uint32_t row, int column = 0) {
+    return "/lib/" + name + "/.text/[" + to_string(row) + "," + to_string(column) + "]";
+}
+uint8_t scalar(const string &type);
+uint8_t argumentMask(const string &type);
+uint8_t loopInput(const string &type);
+bool readView(const string &type);
+bool primitive(const string &name);
+void lowerRegion(const Library &library, Kernel &region);
+vector<Kernel> extractRegions(const Library &library, const Function &function, const string &symbol, vector<Finding> &missed, uint32_t requestedHeader);
+vector<Kernel> compile(const Library &library, const string &path, Diagnostics &diagnostics, uint32_t requestedHeader);
+MachineCode generate(const Kernel &kernel, bool emit, Diagnostics &diagnostics);
+string cuda(const Kernel &kernel);
+}

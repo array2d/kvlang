@@ -30,7 +30,7 @@ struct KV {
         const uint16_t lt_len = (langtype && langtype[0]) ? (uint16_t)strlen(langtype) : 0;
         const uint64_t attr_len = lt_len ? 3ull + lt_len : 0ull;
         uint64_t offset = 0;
-        if (kvspaceRealloc(kv, key, nullptr, len, attr_len, &offset) != KVSPACE_OK)
+        if (kvspaceRealloc(kv, key, strlen(key), nullptr, KVSPACE_TEXT_LITERAL, len, attr_len, &offset) != KVSPACE_OK)
             throw std::runtime_error(std::string("set ") + key);
         uint8_t *base = kvspaceXvalueInProcessAddress(kv);
         if (!base) throw std::runtime_error("no in-process address space");
@@ -47,7 +47,7 @@ struct KV {
 
     bool get(const char *key, std::string &kind, std::string &raw) {
         uint64_t offset = 0;
-        if (kvspaceResolveOffset(kv, key, nullptr, &offset) != KVSPACE_OK)
+        if (kvspaceResolveOffset(kv, key, strlen(key), nullptr, KVSPACE_TEXT_LITERAL, &offset) != KVSPACE_OK)
             return false;
         const uint8_t *base = kvspaceXvalueInProcessAddress(kv);
         if (!base) return false;
@@ -78,26 +78,26 @@ struct KV {
                    static_cast<size_t>(kvspaceXvalueHeadLen(h)));
         return true;
     }
-    void del(const char *key) { kvspaceFree(kv, key, nullptr); }
-    void deltree(const char *p) { kvspaceDeltree(kv, p); }
-    void mkindex(const char *p) { kvspaceMkindex(kv, p); }
+    void del(const char *key) { kvspaceFree(kv, key, strlen(key), nullptr, KVSPACE_TEXT_LITERAL); }
+    void deltree(const char *p) { kvspaceDeleteTree(kv, p, strlen(p), NULL, KVSPACE_TEXT_LITERAL); }
+    void mkindex(const char *p) { kvspaceMakeIndex(kv, p, strlen(p), NULL, KVSPACE_TEXT_LITERAL); }
 
     std::vector<std::string> list(const char *prefix) {
         std::vector<std::string> r;
-        int64_t count = 0; uint32_t max_name = 0;
-        if (kvspaceListlen(kv, prefix, &count, &max_name) != KVSPACE_OK ||
+        int64_t count = 0; uint64_t max_name = 0;
+        if (kvspaceListLength(kv, prefix, strlen(prefix), NULL, KVSPACE_TEXT_LITERAL, &count, &max_name) != KVSPACE_OK ||
             count <= 0)
             return r;
         std::vector<char> names(static_cast<size_t>(count) * (max_name + 1));
-        uint32_t length = 0, listed = 0; uint64_t generation = 0;
-        if (kvspaceList(kv, prefix, names.data(), static_cast<uint32_t>(names.size()),
+        uint64_t length = 0, listed = 0; uint64_t generation = 0;
+        if (kvspaceList(kv, prefix, strlen(prefix), NULL, KVSPACE_TEXT_LITERAL, names.data(), names.size(),
                         &length, &listed, &generation) != KVSPACE_OK)
             return r;
-        for (uint32_t i = 0; i < length;) {
+        for (uint64_t i = 0; i < length;) {
             const char *name = names.data() + i;
             const size_t n = strlen(name);
             if (n) r.emplace_back(name, n);
-            i += static_cast<uint32_t>(n) + 1;
+            i += n + 1;
         }
         return r;
     }

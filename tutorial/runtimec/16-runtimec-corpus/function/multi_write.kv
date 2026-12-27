@@ -3,12 +3,12 @@
 // 依据：04-layout语义/01-指令架构.kv（多赋值）、03-函数.kv。
 // 期望输出:
 //   3 2
-rwfunc divmod(*int64 #n, *int64 #d) -> (*int64 #q, *int64 #r) {
+def divmod(*int64 #n, *int64 #d) -> (*int64 #q, *int64 #r) {
 	*n ÷ *d -> *q
 	*n % *d -> *r
 }
 
-rwfunc test() -> () {
+def test() -> () {
 	divmod(17, 5) -> q:int64, r:int64
 	_println(q, r)
 }

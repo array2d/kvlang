@@ -208,10 +208,11 @@ fn command_head(store: &Store, arguments: &[String]) -> i32 {
         }
     };
     let (body_length, attribute_length) = Store::head_fields(&wire);
-    let padding_is_zero = wire[10..16].iter().all(|byte| *byte == 0);
+    let padding_is_zero = wire[11..16].iter().all(|byte| *byte == 0);
     println!(
-        "bodylen={body_length}\tattrslen={attribute_length}\ttotal={}\tpadding={}",
+        "bodylen={body_length}\tattrslen={attribute_length}\ttotal={}\tstorage={}\tpadding={}",
         wire.len(),
+        wire[10],
         if padding_is_zero { "zero" } else { "NONZERO" }
     );
     EXIT_OK

@@ -3,7 +3,7 @@
 // 期望输出:
 //   1
 //   0
-rwfunc is_square(*int64 #n) -> () {
+def is_square(*int64 #n) -> () {
 	small:bool = *n < 2
 
 	if (small) {
@@ -38,7 +38,7 @@ rwfunc is_square(*int64 #n) -> () {
 	}
 }
 
-rwfunc test() -> () {
+def test() -> () {
 
 	is_square(16)
 	is_square(14)

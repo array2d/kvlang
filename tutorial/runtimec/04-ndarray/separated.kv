@@ -7,7 +7,7 @@
 //   b[2] = 30
 //   compactarray/numel(c) = 3
 //   c[0] = 10
-rwfunc test() -> () {
+def test() -> () {
 	a:[]int64 = [10, 20, 30]       // 字面量初始化 → compact
 	b:'[int64]'int64 = scatterarray/newscatter(a)          // 显式 scatter：compact a → 散 key b（b/[0]..b/[2]）
 	kvspace/_listlen(b) -> n1:int64

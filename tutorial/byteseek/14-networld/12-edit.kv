@@ -22,12 +22,12 @@
 //   tmpleft= 0
 //   bin-total= -2
 //   bin-code= 7
-rwfunc test() -> () {
+def test() -> () {
 	d:[]char/utf32 = "/tmp/kvlang_edit"
 	p:[]char/utf32 = "/tmp/kvlang_edit/t.txt"
 	noenv:'[int64]'[]char/utf32 = {}
 	clean:'[int64]'[]char/utf32 = {"rm", "-rf", "/tmp/kvlang_edit"}
-	networld/proc/_exec(clean, noenv) -> rc:uint8
+	networld/proc/_exec(clean, noenv) -> rc:uint8, _, _
 	networld/fs/_mkdir(d) -> mc:int64
 	networld/fs/writetext(p, "alpha\nbeta\nalpha\ngamma\n") -> w0:int64
 	networld/edit/read(p, 2, 2) -> (v1:[]char/utf32, t1:int64, s1:int64)
@@ -35,7 +35,7 @@ rwfunc test() -> () {
 	_println("(total,sz)=(", t1, ",", s1, ")")
 	networld/edit/replace(p, "beta", "BETA", 1) -> (d1:int64, h1:int64, c1:int64)
 	_println("dry= (", d1, ",", h1, ",", c1, ")")
-	networld/fs/readtext(p) -> (unchanged:[]char/utf32, _)
+	networld/fs/readtext(p) -> (unchanged:[]char/utf32, unchanged_size:int64)
 	_println("unchanged=", unchanged)
 	networld/edit/replace(p, "alpha", "A", 0) -> (d2:int64, h2:int64, c2:int64)
 	_println("ambiguous= (", d2, ",", h2, ",", c2, ")")
@@ -43,7 +43,7 @@ rwfunc test() -> () {
 	_println("missing= (", d3, ",", h3, ",", c3, ")")
 	networld/edit/replace(p, "beta", "BETA", 0) -> (d4:int64, h4:int64, c4:int64)
 	_println("ok= (", d4, ",", h4, ",", c4, ")")
-	networld/fs/readtext(p) -> (after:[]char/utf32, _)
+	networld/fs/readtext(p) -> (after:[]char/utf32, after_size:int64)
 	_println("after=", after)
 	olds:'[int64]'[]char/utf32 = {"BETA", "gamma"}
 	news:'[int64]'[]char/utf32 = {"B", "G"}
@@ -53,14 +53,14 @@ rwfunc test() -> () {
 	news2:'[int64]'[]char/utf32 = {"C", "D"}
 	networld/edit/multi(p, olds2, news2, 0) -> (rd:int64, rb:int64, rc2:int64)
 	_println("rolled= (", rd, ",", rb, ",", rc2, ")")
-	networld/fs/readtext(p) -> (keep:[]char/utf32, _)
+	networld/fs/readtext(p) -> (keep:[]char/utf32, keep_size:int64)
 	_println("keep=", keep)
 	olds3:'[int64]'[]char/utf32 = {"B"}
 	news3:'[int64]'[]char/utf32 = {"C", "D"}
 	networld/edit/multi(p, olds3, news3, 0) -> (ld:int64, lb:int64, lc:int64)
 	_println("lenbad= (", ld, ",", lb, ",", lc, ")")
 	networld/edit/write(p, "x\n") -> (wn:int64, wc:int64)
-	networld/fs/readtext(p) -> (final:[]char/utf32, _)
+	networld/fs/readtext(p) -> (final:[]char/utf32, final_size:int64)
 	_println("final=", final)
 	networld/fs/glob("/tmp/kvlang_edit/*.tmp") -> left:[]char/utf32
 	_println("tmpleft=", string/_len(left))

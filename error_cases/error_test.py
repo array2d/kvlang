@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 # 被测二进制路径走 argv（`--layout-bin=` / `--term-bin=`），不走环境变量（G12）。
 LAYOUT_BIN = str(ROOT / "bin" / "kvlanglayout")
-TERM_BIN = str(ROOT / "bin" / "byteseek")
+TERM_BIN = str(ROOT / "bin" / "kvlang")
 _C_DSN = os.environ.get("KVSPACE", "shm://")
 ERROR_CASES = Path(__file__).resolve().parent
 RED, GREEN, NC = "\033[0;31m", "\033[0;32m", "\033[0m"
@@ -81,14 +81,15 @@ def collect_errors(rel: str) -> str:
     """layout（编译期诊断）+ run（运行时诊断），收集 stderr 合并。"""
     dsn = _case_dsn()
     env = {**os.environ, "KVSPACE": dsn}
-    boot = subprocess.run([TERM_BIN, "-c", 'print("boot")'], capture_output=True,
+    kernels = sorted((ROOT / "rwkernel").rglob("_*.c"))
+    boot = subprocess.run([LAYOUT_BIN, "rwkernel", dsn, "clang", *kernels], capture_output=True,
                           text=True, timeout=60, cwd=str(ROOT), env=env)
     stderr = _unescape_logx(boot.stderr)
     layout = subprocess.run([LAYOUT_BIN, rel, dsn], capture_output=True,
                             text=True, timeout=60, cwd=str(ROOT), env=env)
     stderr += ("\n" if stderr else "") + _unescape_logx(layout.stderr)
     if layout.returncode == 0:
-        crun = subprocess.run([TERM_BIN, "test"], capture_output=True,
+        crun = subprocess.run([TERM_BIN, "run", dsn, "/lib/test"], capture_output=True,
                               text=True, timeout=120, cwd=str(ROOT), env=env)
         stderr += "\n" + _unescape_logx(crun.stderr)
     return stderr
@@ -108,7 +109,7 @@ def main() -> int:
     ap.add_argument("--kvspace", default=None,
                     help="Backend DSN prefix (e.g. shm:// or fs://)")
     ap.add_argument("--layout-bin", default=LAYOUT_BIN, help="kvlanglayout 路径")
-    ap.add_argument("--term-bin", default=TERM_BIN, help="byteseek 路径")
+    ap.add_argument("--term-bin", default=TERM_BIN, help="kvlang 路径")
     args = ap.parse_args()
     LAYOUT_BIN, TERM_BIN = args.layout_bin, args.term_bin
     if args.kvspace:

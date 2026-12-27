@@ -1,0 +1,413 @@
+#include "compiler.hpp"
+#include <bit>
+#include <chrono>
+#include <cerrno>
+#include <kvlangxvalue/kvlangxvalue.h>
+#include <rwkernel_argument.h>
+
+namespace v9 {
+static_assert(std::endian::native == std::endian::little);
+
+extern "C" int kvlangLayoutPublishDefinition(LayoutLibrary *, const char *, const char *, const char *, char *, uint32_t);
+extern "C" LayoutLibrary *kvlangLayoutOpenLibrary(const char *, void **);
+
+Library::Library(const string &connection, Diagnostics &output)
+    : diagnostics(output), layout(kvlangLayoutOpenLibrary(connection.c_str(), &space), kvlangLayoutCloseLibrary) {
+    if (!layout) throw runtime_error("KVSpace connection failed");
+    if (int status = kvspaceAnchorOf(space, "/lib/", 5, NULL, KVSPACE_TEXT_LITERAL, &library))
+        throw runtime_error("/lib/: KVSpace anchor " + to_string(status));
+}
+
+Library::Record Library::read(const kvspace_anchor_t &directory, const string &suffix) const {
+    uint64_t offset;
+    int status = kvspaceResolveOffset(space, suffix.data(), suffix.size(), &directory, KVSPACE_TEXT_STRICT, &offset);
+    if (status == -ENOENT) return {};
+    if (status) throw runtime_error(suffix + ": KVSpace resolve " + to_string(status));
+    auto wire = kvspaceXvalueInProcessAddress(space) + offset;
+    const uint8_t *type;
+    auto length = kvlangXvalueAttrLangtype(wire, &type);
+    if (!length) throw runtime_error(suffix + ": missing langtype");
+    auto head = reinterpret_cast<const kvspaceXvalueHead *>(wire);
+    return {string(reinterpret_cast<const char *>(type), length),
+            string(reinterpret_cast<const char *>(wire + KVSPACE_XVALUE_HEAD_LEN), head->bodylen)};
+}
+
+const Library::Record &Library::definition(const string &key) const {
+    if (!key.starts_with("/lib/")) throw runtime_error(key + ": expected /lib/ key");
+    auto found = definitions.find(key);
+    if (found != definitions.end()) return found->second;
+    return definitions.emplace(key, read(library, key.substr(5))).first->second;
+}
+
+vector<string> Library::members(const string &base) const {
+    vector<string> result;
+    uint64_t bytes;
+    auto list = [&](char *names, uint64_t size) {
+        if (kvspaceList(space, base.data(), base.size(), &library, KVSPACE_TEXT_STRICT, names, size, &bytes, nullptr, nullptr))
+            throw Failure("cannot list definitions", "invalid-path", "/lib/" + base);
+    };
+    list(nullptr, 0);
+    vector<char> names(bytes);
+    list(names.data(), names.size());
+    for (size_t index = 0; index < bytes;) {
+        string member(names.data() + index);
+        index += member.size() + 1;
+        result.push_back(std::move(member));
+    }
+    return result;
+}
+
+std::map<string, string> Library::sources(const string &name) const {
+    std::map<string, string> files;
+    vector<string> pending{name + "/.src/c/"};
+    while (!pending.empty()) {
+        auto base = std::move(pending.back());
+        pending.pop_back();
+        for (auto &member : members(base)) {
+            auto key = base + member;
+            if (member.ends_with('/')) pending.push_back(std::move(key));
+            else files.emplace("/lib/" + key, text("/lib/" + key));
+        }
+    }
+    if (!files.contains(cSourceKey(name))) throw Failure("missing main C source", "invalid-source", cSourceKey(name));
+    return files;
+}
+
+vector<string> Library::targets(const string &path, bool functionsOnly) const {
+    if (!path.starts_with("/lib/") || path.contains("//") || path.contains('.'))
+        throw Failure("expected a library directory", "invalid-path", path);
+    vector<string> result, pending{path.substr(5)};
+    while (!pending.empty()) {
+        auto base = std::move(pending.back());
+        pending.pop_back();
+        for (auto &member : members(base)) {
+            if (member == ".src") result.push_back("/lib/" + base.substr(0, base.size() - 1));
+            else if (!functionsOnly && member == ".param/" && !base.empty()) {
+                auto key = "/lib/" + base.substr(0, base.size() - 1);
+                if (key[key.rfind('/') + 1] == '_' && find(key) && text(key, "def rwkernel").size() == 5)
+                    result.push_back(key);
+            }
+            else if (member.ends_with('/') && !member.starts_with('.'))
+                pending.push_back(base + member);
+        }
+    }
+    std::ranges::sort(result);
+    if (result.empty()) throw Failure(functionsOnly ? "no rwfunc sources" : "no registered definitions", "empty-library", path);
+    return result;
+}
+
+string Library::parameter(const string &key, const Operand *source) const {
+    auto raw = text(key, "def langtype");
+    auto end = raw.find('\0', 1);
+    if (end == string::npos || end < 2) throw Failure("invalid parameter", "layout-mismatch", key);
+    if (source && (uint8_t(raw[0]) != source->bits || raw.substr(1, end - 1) != source->type ||
+                   raw.substr(end + 1) != source->name))
+        throw Failure("parameter differs from source", "layout-mismatch", key);
+    if (!source && (raw[0] & 1)) throw Unsupported("optional parameter requires a key binding", key);
+    if (!source && (raw[0] & 2)) throw Unsupported("inplace parameter requires a key binding", key);
+    return raw.substr(1, end - 1);
+}
+
+string Library::implementationTarget(const string &name) const {
+    string path = "/lib/" + name + "/.implementation/c/target";
+    if (!find(path)) return {};
+    auto target = text(path);
+    if (target != "compute" && target != "slot" && target != "host")
+        throw Failure("unknown execution target " + target, "invalid-target", path);
+    return target;
+}
+
+void Library::bindBuiltin(Kernel &kernel, const string &name) const {
+    auto dependency = name + "/.implementation/c";
+    bool registered = find("/lib/" + name);
+    if (!registered) dependency = name;
+    if (std::ranges::find(kernel.sources, dependency, &std::pair<string, int64_t>::first) != kernel.sources.end()) return;
+    if (!registered) {
+        kernel.sources.emplace_back(name, 0);
+        return;
+    }
+    static const std::map<string, const char *> sources{
+#include "rwkernel_entries.h"
+    };
+    auto path = dependency + "/target";
+    if (!find("/lib/" + path)) throw Unsupported("missing C implementation for " + name, "/lib/" + path);
+    int64_t timestamp = ctime(dependency);
+    uint64_t offset;
+    if (kvspaceResolveOffset(space, path.data(), path.size(), &library, KVSPACE_TEXT_STRICT, &offset))
+        throw Failure("implementation changed during analysis", "stale-entry", "/lib/" + path);
+    const auto *wire = kvspaceXvalueInProcessAddress(space) + offset;
+    auto total = kvspaceXvalueHeadTotalLen(reinterpret_cast<const kvspaceXvalueHead *>(wire));
+    const uint8_t *digest;
+    uint16_t length;
+    if (!sources.contains(name) || kvspaceXvalueGetAttr(wire, total, RWKERNEL_SOURCE_DIGEST, &digest, &length) ||
+        length != RWKERNEL_DIGEST_LENGTH || std::memcmp(sources.at(name), digest, length))
+        throw Unsupported("registered source differs from built-in semantics for " + name,
+                          "/lib/" + name + "/.src/c/", "source-mismatch");
+    kernel.sources.emplace_back(dependency, timestamp);
+}
+
+bool Library::find(const string &key) const {
+    return !definition(key).first.empty();
+}
+
+string Library::text(const string &key, const string &expected) const {
+    auto &[type, bytes] = definition(key);
+    if (type.empty()) throw runtime_error(key + ": absent from KVSpace");
+    if (type != expected) throw runtime_error(key + ": expected " + expected);
+    return bytes;
+}
+
+template <class T> static T number(const string &bytes, size_t start = 0) {
+    T value;
+    if (start + sizeof value > bytes.size()) throw runtime_error("short KVSpace value");
+    std::memcpy(&value, bytes.data() + start, sizeof value);
+    return value;
+}
+
+int64_t Library::ctime(const string &name) const {
+    return number<int64_t>(text("/lib/" + name + "/‥ctime", "int64"));
+}
+
+using SourceVisitor = void (*)(void *, uint32_t, int32_t, const char *, size_t, const char *, size_t, uint64_t, int32_t, int32_t, const char *, size_t);
+extern "C" int kvlangLayoutVisitSource(LayoutLibrary *, const char *, const char *, size_t, void *, SourceVisitor, char *, uint32_t);
+
+static void collectSource(void *context, uint32_t row, int32_t column, const char *name, size_t length,
+                          const char *kind, size_t size, uint64_t bits, int32_t line, int32_t sourceColumn,
+                          const char *characters, size_t bytes) {
+    auto &function = *static_cast<Function *>(context);
+    if (!row) {
+        auto &parameters = column < 0 ? function.inputs : function.outputs;
+        parameters.push_back({string(name, length), string(kind, size), bits});
+        return;
+    }
+    auto &step = function.rows[row];
+    if (!column) {
+        step.line = line;
+        step.column = sourceColumn;
+        step.function = bits & 1;
+        step.bindingFlags = bits & ~1u;
+        step.target.assign(name, length);
+        return;
+    }
+    auto &operands = column < 0 ? step.reads : step.writes;
+    operands.push_back({string(name, length), string(kind, size), bits, string(characters, bytes)});
+}
+
+Function Library::function(const string &name) const {
+    Function result;
+    result.name = name;
+    string base = "/lib/" + name;
+    string key = base + "/.src";
+    if (!find(key)) throw Unsupported("no rwfunc source declaration", key, "missing-rwfunc");
+    result.ctime = diagnostics.times[base] = ctime(name);
+    const auto &source = definition(key);
+    if (source.first != "[]char/utf8") throw Failure("expected []char/utf8", "invalid-source", key);
+    char error[1024] = {};
+    int candidate = kvlangLayoutVisitSource(layout.get(), name.c_str(), source.second.data(), source.second.size(),
+                                             &result, collectSource, error, sizeof error);
+    if (candidate < 0) throw Failure(error, "invalid-source", key);
+    result.loopCandidate = candidate;
+    for (auto &[row, step] : result.rows)
+        if (step.line)
+            diagnostics.sourceLocations[instructionKey(name, row)] =
+                key + ":" + to_string(step.line) + ":" + to_string(step.column);
+    auto signature = text(base + "/.text/[0,0]", "rwfunc");
+    if (signature.size() != 5 || number<uint16_t>(signature) != result.inputs.size() ||
+        number<uint16_t>(signature, 2) != result.outputs.size())
+        throw Failure("signature differs from " + key, "layout-mismatch", base + "/.text/[0,0]");
+    if (signature[4]) throw Unsupported("variadic rwfunc requires runtime dispatch", key);
+    auto bind = [&](vector<Operand> &parameters, int direction) {
+        int column = 0;
+        for (auto &parameter : parameters) {
+            column += direction;
+            auto coordinate = "[0," + to_string(column) + "]";
+            this->parameter(base + "/.param/" + coordinate, &parameter);
+            parameter.name = "*" + coordinate;
+            if (parameter.bits & 1) result.optional.insert(parameter.name);
+            if (parameter.bits & 2) result.inplace.insert(parameter.name);
+        }
+    };
+    bind(result.inputs, -1);
+    bind(result.outputs, 1);
+    std::set<uint32_t> reachable;
+    vector<uint32_t> pending{1};
+    while (!pending.empty()) {
+        uint32_t row = pending.back();
+        pending.pop_back();
+        if (!reachable.insert(row).second) continue;
+        auto &step = result.rows.at(row);
+        auto jump = [&](size_t index) {
+            auto &target = step.reads.at(index);
+            if (!target.name.empty() || target.type != "int64" || !target.bits || target.bits > INT32_MAX)
+                throw runtime_error(base + ": invalid branch target");
+            return uint32_t(target.bits);
+        };
+        if (!step.function && step.target == "_goto")
+            step.successors = {jump(0)};
+        else if (!step.function && step.target == "_branch")
+            step.successors = {jump(1), jump(2)};
+        else if (step.function || step.target != "_return")
+            step.successors = {row + 1};
+        pending.insert(pending.end(), step.successors.begin(), step.successors.end());
+    }
+    std::erase_if(result.rows, [&](const auto &item) { return !reachable.contains(item.first); });
+    return result;
+}
+
+void Library::verifyPositions(const Function &function) const {
+    auto &name = function.name;
+    string base = "/lib/" + name;
+    kvspace_anchor_t instructions;
+    auto directory = name + "/.text/";
+    if (int status = kvspaceAnchorOf(space, directory.data(), directory.size(), &library, KVSPACE_TEXT_STRICT, &instructions))
+        throw runtime_error(base + "/.text/: KVSpace anchor " + to_string(status));
+    auto mismatch = [&](uint32_t row, int column) {
+        return Failure("interpreter binding differs from " + base + "/.src", "layout-mismatch",
+                       instructionKey(name, row, column));
+    };
+    for (auto &[row, step] : function.rows) {
+        string prefix = "[" + to_string(row) + ",";
+        auto [kind, body] = read(instructions, prefix + "0]");
+        if (kind != (step.function ? "rwfunc" : "rwkernel") || body.size() < 5 || uint8_t(body[4]) != step.bindingFlags ||
+            body.substr(5) != step.target || number<uint16_t>(body) != step.reads.size() ||
+            number<uint16_t>(body, 2) != step.writes.size())
+            throw mismatch(row, 0);
+        auto operand = [&](int column) -> Operand {
+            auto [type, data] = read(instructions, prefix + to_string(column) + "]");
+            if (type == "rwkernel" && data.starts_with(string(5, 0))) {
+                auto separator = data.find('\0', 5);
+                return {data.substr(5, separator - 5),
+                        separator == string::npos ? "" : data.substr(separator + 1)};
+            }
+            if (type == "bool" && data.size() == 1 && uint8_t(data[0]) <= 1)
+                return {"", type, uint8_t(data[0])};
+            if ((type == "int64" || type == "float64") && data.size() == 8)
+                return {"", type, number<uint64_t>(data)};
+            if (type.starts_with('[') && type.contains("]char/")) return {"", type, 0, data};
+            if (scalar(type)) throw runtime_error(base + "/.text/" + prefix + to_string(column) + "]: malformed scalar");
+            return {"", type};
+        };
+        auto check = [&](int side, const vector<Operand> &operands) {
+            for (int index = 0; index < int(operands.size()); ++index) {
+                int column = side * (index + 1);
+                if (operand(column) != operands[index]) throw mismatch(row, column);
+            }
+        };
+        check(-1, step.reads);
+        check(1, step.writes);
+    }
+}
+
+template <class T> static void append(Bytes &bytes, T value) {
+    auto first = reinterpret_cast<const uint8_t *>(&value);
+    bytes.insert(bytes.end(), first, first + sizeof value);
+}
+
+void Library::publish(const Kernel &kernel, const MachineCode &code) const {
+    string key = "/rwkernel/llvm/" + kernel.name;
+    Bytes attributes;
+    auto attribute = [&](uint8_t tag, const auto &bytes) {
+        if (bytes.empty()) return;
+        if (attributes.size() + 3 + bytes.size() > UINT16_MAX)
+            throw runtime_error(key + ": attributes too long");
+        attributes.push_back(tag);
+        append(attributes, uint16_t(bytes.size()));
+        attributes.insert(attributes.end(), bytes.begin(), bytes.end());
+    };
+    attribute(1, "[" + to_string(code.bytes.size()) + "]uint8");
+    attribute(3, code.architecture);
+    auto now = std::chrono::system_clock::now().time_since_epoch();
+    Bytes publication;
+    append(publication, int64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(now).count()));
+    attribute(9, publication);
+    Bytes signature, sources, tail, bindings;
+    if (kernel.standalone()) {
+        auto &entry = kernel.implementations.front();
+        append(signature, uint16_t(entry.inputs.size()));
+        append(signature, uint16_t(1));
+        signature.push_back(code.canFail);
+        for (auto &input : entry.inputs) signature.push_back(argumentMask(input));
+        signature.push_back(argumentMask(entry.result));
+    } else {
+        auto &entry = kernel.functions.front();
+        append(signature, uint16_t(entry.inputs.size()));
+        append(signature, uint16_t(entry.outputCount()));
+        signature.push_back(code.canFail | RWKERNEL_REPORT_WRITES |
+                            (entry.frameWords ? RWKERNEL_RECURSIVE : 0));
+        if (entry.frameWords) {
+            Bytes frame;
+            append(frame, entry.frameWords);
+            attribute(10, frame);
+        }
+        auto slot = [&](const Operand &operand, uint8_t type) {
+            if (entry.optional.contains(operand.name)) type |= RWKERNEL_OPTIONAL;
+            if (entry.inplace.contains(operand.name)) type |= RWKERNEL_INPLACE_SCALAR;
+            signature.push_back(type);
+        };
+        for (const auto &input : entry.inputs) {
+            auto type = loopInput(input.type);
+            if (input.name.starts_with("[0,")) type = RWKERNEL_ISNULLPTR;
+            slot(input, type);
+        }
+        for (size_t index = 0; index < entry.outputCount(); ++index) {
+            auto &output = entry.outputs[index];
+            auto type = loopInput(output.type);
+            if (type == RWKERNEL_READ_ARRAY)
+                type = entry.inplace.contains(output.name) ? RWKERNEL_INPLACE_ARRAY : RWKERNEL_WRITE_ARRAY;
+            slot(output, type);
+        }
+        for (auto row : entry.tail) append(tail, row);
+    }
+    attribute(4, signature);
+    for (auto &[source, time] : kernel.sources) {
+        append(sources, time);
+        sources.insert(sources.end(), source.begin(), source.end());
+        sources.push_back(0);
+    }
+    attribute(5, sources);
+    attribute(6, tail);
+    if (kernel.exit) {
+        auto &entry = kernel.functions.front();
+        append(bindings, kernel.exit);
+        append(bindings, uint16_t(entry.recovery.size()));
+        auto bind = [&](const Operand &operand) {
+            std::string_view name = operand.name;
+            if (name.starts_with("*[0,")) name.remove_prefix(1);
+            kvspace_segment_t member{name.data(), name.size(), KVSPACE_STRING, 0};
+            uint64_t length;
+            if (kvspaceKeyEncode(&member, 1, nullptr, KVSPACE_KEY_SEGMENTS, nullptr, 0, &length) ||
+                length > UINT16_MAX || operand.type.size() > UINT16_MAX)
+                throw runtime_error(key + ": invalid region slot " + operand.name);
+            append(bindings, uint16_t(length));
+            append(bindings, uint16_t(operand.type.size()));
+            auto start = bindings.size();
+            bindings.resize(start + length);
+            if (kvspaceKeyEncode(&member, 1, nullptr, KVSPACE_KEY_SEGMENTS, bindings.data() + start, length, &length))
+                throw runtime_error(key + ": cannot encode " + operand.name);
+            bindings.insert(bindings.end(), operand.type.begin(), operand.type.end());
+        };
+        for (auto &input : entry.inputs) bind(input);
+        for (auto &output : entry.outputs) bind(output);
+        attribute(7, bindings);
+    }
+    attribute(8, code.math);
+    for (auto &[source, time] : kernel.sources) {
+        auto [type, bytes] = read(library, time ? source + "/‥ctime" : source);
+        if (!time ? !type.empty() : type != "int64" || bytes.size() != sizeof time || number<int64_t>(bytes) != time)
+            throw runtime_error(source + ": changed during compilation");
+    }
+    if (int status = kvspaceMakeIndex(space, "/rwkernel/llvm/", strlen("/rwkernel/llvm/"), NULL, KVSPACE_TEXT_LITERAL))
+        throw runtime_error("/rwkernel/llvm/: KVSpace index " + to_string(status));
+    auto wire = kvlangxvalueNew(space, key.c_str(), code.bytes.size(), attributes.size());
+    if (!wire) throw runtime_error(key + ": KVSpace allocation failed");
+    auto body = wire + KVSPACE_XVALUE_HEAD_LEN;
+    std::memcpy(body, code.bytes.data(), code.bytes.size());
+    std::memcpy(body + code.bytes.size(), attributes.data(), attributes.size());
+    if (!kernel.exit) {
+        char error[1024] = {};
+        const char *source = kernel.standalone() ? "" : kernel.functions.front().name.c_str();
+        if (kvlangLayoutPublishDefinition(layout.get(), kernel.name.c_str(), source, code.architecture.c_str(), error, sizeof error))
+            throw runtime_error(error);
+    }
+}
+}

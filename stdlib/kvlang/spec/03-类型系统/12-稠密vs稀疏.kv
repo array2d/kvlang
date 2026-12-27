@@ -1,10 +1,10 @@
 // 欢迎加入kvspace世界
 lib kvlang/spec/类型系统/稠密vs稀疏 {
-	r####"# 稠密 compact vs 稀疏 stringkeymap：同一逻辑形状的两种落库
+	r####"# 稠密 compact vs 稀疏 map：同一逻辑形状的两种落库
 
 同一个逻辑上的 `[1024,1024]int32` 二维数组，可按稀疏度选两种截然不同的物理存储：
 
-| 维度 | compact（稠密） | stringkeymap（稀疏） |
+| 维度 | compact（稠密） | map（稀疏） |
 |------|----------------|---------------------|
 | langtype | `[1024,1024]int32` | 坐标元组键 map，如 `'[int32,int32]'int32` |
 | 存储形态 | 单个 XValue，langtype 带形状段 | 空 body 的容器头 + 物理成员 key |

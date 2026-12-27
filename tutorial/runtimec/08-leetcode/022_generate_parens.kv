@@ -3,7 +3,7 @@
 // 期望输出:
 //   (())
 //   ()()
-rwfunc generate() -> () {
+def generate() -> () {
 	total:int64 = 16
 	idx:int64 = 0
 	while (idx < total) {
@@ -30,6 +30,6 @@ rwfunc generate() -> () {
 	}
 }
 
-rwfunc test() -> () {
+def test() -> () {
 	generate()
 }

@@ -16,7 +16,7 @@ pub mod scanner;
 pub mod symbol;
 
 pub use code::{
-    compile, format, init_dirs, printlib, printstack, vet, vet_with_store, write_func,
+    compile, format, init_dirs, printlib, printstack, vet, vet_with_store,
     write_rwkernel_decl,
 };
 pub use ffi::Kv;

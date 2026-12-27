@@ -3,7 +3,7 @@
 //   get_or missing: default_val
 //   get_or existing: world
 
-rwfunc test() -> () {
+def test() -> () {
 	v1:[]char/utf32 = /missing_key
 	if (v1 == None) {
 		"default_val" -> v1

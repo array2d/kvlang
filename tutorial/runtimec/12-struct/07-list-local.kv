@@ -9,7 +9,7 @@ struct Node {
 	next:*Node=None
 }
 
-rwfunc sum_list(*Node #head) -> (*int64 #sum) {
+def sum_list(*Node #head) -> (*int64 #sum) {
 	head -> cur:*/lib/Node
 	0 -> *sum
 	while (cur != None) {
@@ -19,7 +19,7 @@ rwfunc sum_list(*Node #head) -> (*int64 #sum) {
 	}
 }
 
-rwfunc test() -> () {
+def test() -> () {
 	n3:Node = {val=30}
 	n2:Node = {val=20 next=&n3}
 	n1:Node = {val=10 next=&n2}

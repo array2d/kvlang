@@ -13,9 +13,31 @@ typedef struct {
     uint32_t active;
 } KVLangRuntime;
 
+int checkrwkernel(KVLangRuntime *runtime, const char *name);
 int loadrwkernel(KVLangRuntime *runtime, const char *artifact);
 int unloadrwkernels(KVLangRuntime *runtime);
 
+typedef struct {
+    const char *function;
+    int32_t coordinate;
+} KVLangFailure;
+
+typedef int (*KVLangBindOutput)(const void *, int, uint8_t, uint8_t *, uint64_t *);
+typedef struct {
+    const void *frame;
+    KVLangBindOutput bind;
+    const void *stack;
+    uint32_t depth, row;
+    int suspend;
+    const uint8_t *implementation;
+    uint16_t recovery;
+    KVLangFailure *failure;
+} KVLangBindings;
+
+int launchrwkernelbound(KVLangRuntime *runtime, const char *name,
+                        const uint64_t *reads, uint16_t read_count,
+                        uint64_t *writes, uint16_t write_count, uint8_t *types,
+                        const KVLangBindings *bindings);
 int launchrwkerneltyped(KVLangRuntime *runtime, const char *name,
                         const uint64_t *reads, uint16_t read_count,
                         uint64_t *writes, uint16_t write_count, uint8_t *types);
@@ -27,7 +49,13 @@ int launchrwkernel(KVLangRuntime *runtime, const char *name,
                    uint64_t *writes, uint16_t write_count);
 int createvthread(KVLangRuntime *runtime, const char *function, const uint64_t *reads,
                   uint16_t read_count, uint16_t write_count, uint64_t *identifier);
-enum { KVLANG_DONE = 1, KVLANG_HOST = 2 };
+enum { KVLANG_DONE = 1, KVLANG_HOST = 2, KVLANG_BACKEDGE = 3, KVLANG_SUSPENDED = 4 };
+
+typedef struct {
+    char function[4096];
+    int64_t ctime;
+    uint32_t row;
+} KVLangBackedge;
 
 typedef struct {
     const uint8_t *data;
@@ -39,10 +67,18 @@ typedef struct {
     KVLangSlice body;
 } KVLangSlot;
 
-int readhostoperand(KVLangRuntime *runtime, uint64_t identifier, int column, KVLangSlot *operand);
-int completehostcall(KVLangRuntime *runtime, uint64_t identifier, int status, const int64_t *result);
+typedef struct {
+    KVLangSlice path;
+    uint8_t encoded[4096];
+} KVLangBinding;
+
+int bindhostoperand(KVLangRuntime *runtime, uint64_t identifier, int column, KVLangSlot *operand, KVLangBinding *binding);
+int completehostcall(KVLangRuntime *runtime, uint64_t identifier, int status);
 int runvthread(KVLangRuntime *runtime, uint64_t identifier);
+int runvthreaduntilcall(KVLangRuntime *runtime, uint64_t identifier);
+int runvthreaduntilbackedge(KVLangRuntime *runtime, uint64_t identifier, KVLangBackedge *backedge);
 int stepvthread(KVLangRuntime *runtime, uint64_t identifier);
+int vthreaderrorlocation(KVLangRuntime *runtime, uint64_t identifier, char key[4096]);
 int readvthreadresults(KVLangRuntime *runtime, uint64_t identifier, uint64_t *writes, uint16_t write_count);
 int destroyvthread(KVLangRuntime *runtime, uint64_t identifier);
 int interpretrwfunc(KVLangRuntime *runtime, const char *function,

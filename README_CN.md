@@ -13,7 +13,7 @@
 
 </div>
 
-kvlang 用一棵 KVSpace 树统一寻址代码和数据。`runtimec3` 逐条解释 `rwfunc`，遇到内核调用时通过 `launchrwkernel` 发射 `rwkernel`。每份编译产物都有目标架构 `arch`，决定哪种处理器能执行其中的机器指令。
+kvlang 用一棵 KVSpace 树统一寻址代码和数据。`runtimec3` 逐条解释 `rwfunc`，遇到读写码调用时通过 `launchrwkernel` 发射 `rwkernel`。每份编译产物都有目标架构 `arch`，决定哪种处理器能执行其中的机器指令。
 
 > [!IMPORTANT]
 > **规范是唯一事实源。** 语言事实在 [`stdlib/kvlang/spec/`](stdlib/kvlang/spec/)——84 章规范性条文加唯一权威文法，以 kvlang 自身书写、layout 落进 `/lib/kvlang/spec/…`。语言行为的任何改动一律规范驱动：先改规范条款及其锚定示例，再改实现，直至锚定 tutorial 在所有后端通过。规范与实现不符时以规范为准，实现视为缺陷。本 README 为教学衍生。
@@ -25,7 +25,7 @@ kvlang 用一棵 KVSpace 树统一寻址代码和数据。`runtimec3` 逐条解�
 - [应用场景](#应用场景)
 
 - [目录结构](#目录结构)
-- [开始使用](#开始使用) — [安装](#安装) · [Quick Start](#quick-start从源码) · [单文件二进制](#单文件二进制linux)
+- [开始使用](#开始使用) — [安装](#安装) · [Quick Start](#quick-start从源码)
 - [Language Guide](#language-guide) — [十条铁律](#十条铁律先读这条) · [程序结构](#程序结构) · [写入两形态](#写入两形态-与--) · [类型](#类型) · [langtype](#langtype两型) · [数组](#数组compact-) · [map 与 struct](#map成员访问与-struct) · [指针](#指针) · [控制流](#控制流仅限-rwfunc-体内) · [操作符](#操作符) · [内建函数](#内建函数) · [完整示例](#完整示例)
 - [Tutorial](#tutorial)
 - [Benchmark](#benchmark)
@@ -34,13 +34,13 @@ kvlang 用一棵 KVSpace 树统一寻址代码和数据。`runtimec3` 逐条解�
 
 ## 执行架构
 
-[提案 #676](https://github.com/array2d/kvlang/issues/676) 把函数的读写语义、一次内核调用的执行范围和目标处理器的机器指令分开。多个函数可以融合成一个内核，一个函数也可以拆成多个内核。调用方只需知道读写接口。
+[提案 #676](https://github.com/array2d/kvlang/issues/676) 把函数的读写语义、一次读写码调用的执行范围和目标处理器的机器指令分开。多个函数可以融合成一个读写码，一个函数也可以拆成多个读写码。调用方只需知道读写接口。
 
 ![rwfunc 在 KVSpace 中由 runtimec3 解释。v9 融合生成带 arch 的 rwkernel，runtimec3 通过 launchrwkernel 向匹配的 CPU 或 GPU 发射。GPU 发射为设计目标。](docs/kvlang-architecture.zh.png)
 
-1. **rwfunc · KVSpace 统一寻址**　[`layout`](layout/) 在 O0 级别把源码写入 `/lib`，保留参数类型、指令和调用关系。[`runtimec3`](runtimec3/src/rwfunc.c) 的 `interpretrwfunc` 从 KVSpace 读取定义，逐条解释。遇到普通函数调用时创建调用帧，遇到内核调用时交给 `launchrwkernel`。
-2. **rwkernel · 操作系统进程内存**　[`v9`](v9/) 从同一份定义中展开可融合的计算，生成内核。KVSpace 保存编译产物，`body` 只含机器码，属性记录 `arch`、读写参数数量和来源时间戳。[`runtimec3`](runtimec3/src/rwkernel.c) 校验本机产物后，将机器码复制到进程私有页，切换为只读可执行。入口地址只在当前进程中有效。
-3. **ISA · 机器指令**　同一逻辑内核可针对不同 CPU 或 GPU 架构分别编译。按设计，`runtimec3` 通过 `launchrwkernel` 将调用发射到与产物 `arch` 匹配的目标。CPU 执行进程中的原生入口，GPU 由宿主通过设备接口发射，在设备上执行相应指令。
+1. **rwfunc · KVSpace 统一寻址**　[`layout`](layout/) 在 O0 级别把源码写入 `/lib`，保留参数类型、指令和调用关系。[`runtimec3`](runtimec3/src/rwfunc.c) 的 `interpretrwfunc` 从 KVSpace 读取定义，逐条解释。遇到普通函数调用时创建调用帧，遇到读写码调用时交给 `launchrwkernel`。
+2. **rwkernel · 操作系统进程内存**　[`v9`](v9/) 从同一份定义中展开可融合的计算，生成读写码。KVSpace 保存编译产物，`body` 只含机器码，属性记录 `arch`、读写参数数量和来源时间戳。[`runtimec3`](runtimec3/src/rwkernel.c) 校验本机产物后，将机器码复制到进程私有页，切换为只读可执行。入口地址只在当前进程中有效。
+3. **ISA · 机器指令**　同一逻辑读写码可针对不同 CPU 或 GPU 架构分别编译。按设计，`runtimec3` 通过 `launchrwkernel` 将调用发射到与产物 `arch` 匹配的目标。CPU 执行进程中的原生入口，GPU 由宿主通过设备接口发射，在设备上执行相应指令。
 
 **当前进度**　每个产物键保存一份本机机器码。装载器支持 `aarch64`、`x86_64`，拒绝与本机架构不符的产物。`v9 emit "$store" /lib/score cuda` 可为受支持的函数生成 CUDA 源码。多架构产物并存、自动选取和 GPU 发射仍在设计中。图中的 `sm_80` 和 `sm_90` 是目标示例。
 
@@ -59,7 +59,7 @@ rwfunc score(int64 #value, int64 #scale, int64 #bias) -> (*int64 #result) {
 }
 ```
 
-解释执行时，`score` 依次调用 `_mul → _add → _mul`。编译时，`v9` 展开 `affine`，通过 LLVM 和 Clang 生成 `_score`。调用 `_score` 只需一次内核发射。在本机 AArch64 示例中，乘加与平方分别对应 `madd` 和 `mul`。
+解释执行时，`score` 依次调用 `_mul → _add → _mul`。编译时，`v9` 展开 `affine`，通过 LLVM C++ 接口直接生成 `_score`。调用 `_score` 只需一次读写码发射。在本机 AArch64 示例中，乘加与平方分别对应 `madd` 和 `mul`。
 
 ```text
 /lib/score/.param/[0,-1]    int64
@@ -82,7 +82,7 @@ kvlang/
 ├── runtimec3/            #676 C11 解释器与 rwkernel 装载
 ├── v9/                   rwfunc 融合及 LLVM 代码生成
 ├── layout/               layout，O0 编译器（Rust）
-├── byteseek/             byteseek，参考宿主与 CLI（Rust）
+├── rwkernel/             C 读写码源码与宿主入口
 ├── stdlib/               标准库；stdlib/kvlang/spec/ 即规范
 ├── tutorial/             示例，同时是一致性测试套件
 ├── error_cases/          期望诊断用例
@@ -93,7 +93,7 @@ kvlang/
 ├── oldhero/              归档的 oldgo/、runtime/、runtimec/（#639）和 runtimec2/
 ├── docs/                 logo 与架构图
 ├── article/              设计随笔
-└── ci/  tools/           依赖拉取与单文件二进制打包脚本
+└── ci/                   构建依赖
 ```
 
 ## 开始使用
@@ -110,29 +110,26 @@ curl -fsSL https://raw.githubusercontent.com/array2d/kvlang/master/install.sh | 
 PREFIX=/opt/kvlang VERSION=v0.2.18 sh install.sh   # 覆盖前缀 / 指定版本
 ```
 
-安装内容：`byteseek`（runtime CLI）、`kvlanglayout`（layout CLI）、`kvspace`（后端 CLI）→ `<prefix>/bin`；库 → `<prefix>/lib` + `<prefix>/lib/kvspace`；头 → `<prefix>/include/{kvlang,kvspace,…}`。
+当前构建提供 `kvlang`, `kvlanglayout`, `kvspace`, `v9`。
 
 ### Quick Start（从源码）
 
-在 #676 分支的仓库根目录执行。将 `KVSPACE_SRC` 设为本地 KVSpace 源码目录，安装 C 工具链、CMake、Rust 和 Clang。
+在 #676 分支的仓库根目录执行。将 `KVSPACE_SRC` 设为本地 KVSpace 源码目录，安装 C 工具链、CMake、Rust、C++23 编译器、Clang 和 LLVM 23 或更新版本的开发包。宿主读写码还需要 pkg-config、json-c 0.19 或更新版本的静态库、libcurl 和 readline 开发文件。
 
 ```bash
-make layout runtimec3 KVSPACE_SRC="$KVSPACE_SRC"
-cargo build --manifest-path v9/Cargo.toml
+make layout runtimec3 v9 KVSPACE_SRC="$KVSPACE_SRC"
 ```
 
-以下命令适用于附带 `byteseek` 的发行版。当前分支的默认构建只包含 `layout` 和 `runtimec3`。
+先将 C 读写码和函数定义写入同一个 KVSpace，再由 runtimec3 执行。
 
 ```bash
-./bin/byteseek tutorial/runtimec/01-basics/hello.kv   # 运行文件（入口 rwfunc test）
-./bin/byteseek -c 'println("hello, world")'  # inline 模式（入口 init）
-./bin/byteseek vet my.kv                     # 只 parse + lower
-./bin/byteseek format my.kv                  # 格式化到 stdout
-./bin/byteseek layout my.kv                  # 打印入口点
-./bin/byteseek printlib my.kv                # 把 /lib 重建为可运行 kvlang（看 layout 结果，不读 .src）
+store="shm://$(mktemp -d)/library"
+bin/kvlanglayout rwkernel "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
+bin/kvlanglayout tutorial/runtimec/01-basics/hello.kv "$store"
+bin/kvlang run "$store" /lib/test
 ```
 
-`make` 目标：`all` · `runtimec3` · `layout` · `byteseek` · `json` · `oldhero` · `test` · `install` · `clean`。`make install` 把库装到 `/usr/lib`、CLI（`byteseek`、`kvlanglayout`）装到 `/usr/bin`、头文件装到 `/usr/include/kvlang`。
+暂停后用 `bin/kvlang resume "$store" <vid>`。
 
 **兄弟仓库不是默认值。** 碰 kvspace 源仓的目标（`kvspace-libs`、`kvspace-frontend`、`kvspace-cli`、`kvspace-durable-lib`、`kvlang-xvalue`、`runtimec3`、`check-kvspace-head`）**必须显式传路径**，不传直接 `$(error)` 停下并给出可照抄的命令：
 
@@ -146,50 +143,6 @@ cmake -S xvalue -B build/kvlang-xvalue \
 理由：兄弟布局是开发者本地的偶然状态、不是契约；它已经制造过三类事故——构建系统静默命中兄弟仓里非 pin 的版本、CI 为了迁就默认值把仓库克隆到固定相邻目录后再也不敢动、pod 重建后路径全失效而报错不指向真因。**默认值一旦存在，正确路径就变成「没被默认值遮住的那条」，而没有人会去验它。**
 
 **后端**由链接期选择，不是由 DSN 选择。`KVSPACE` 给的是存储地址；`libkvspace` 只接受 `shm://`，其它 scheme 一律返回 NULL（没有运行期 dispatch，也没有 `dlopen`）。
-
-```bash
-KVSPACE=shm:///tmp/kvlang.shm ./bin/byteseek tutorial/runtimec/01-basics/hello.kv   # libkvspace
-# fs:// 与 redis:// 需要改为链接 kvspace-durable，而不是换 DSN。
-```
-
-另有两种模式：`byteseek create <func>` 打印 vthread `vid`，`byteseek run <vid>` 从持久化的 PC 继续（崩溃恢复）。用 `--lib p1:p2:…`（代替入口名）时，byteseek 会 layout 这些路径下的所有 `.kv` 并运行各 lib 的 `init`；没有对应环境变量。
-
-### 单文件二进制（Linux）
-
-`make single` 产出 `bin/kvlang-single`：一个可执行文件，把项目自有的全部 `.so`
-以字节嵌入。启动时写入匿名 `memfd_create` 对象并 `dlopen("/proc/self/fd/N")`
-从内存加载——**不落盘**，运行期不需要 `LD_LIBRARY_PATH`、rpath，也不需要系统里
-安装 kvspace/kvlang 库（`ldd` 只剩 libc/libm/libgcc）。
-
-```bash
-./ci/deps.sh          # 或把 KVSPACE_DEPS_DIR 指向已有的依赖前缀
-make single           # → bin/kvlang-single
-ldd bin/kvlang-single # 只系统库
-KVSPACE=shm:///tmp/s.db bin/kvlang-single -c 'print("ok")'
-```
-
-自包含 tarball 仍是正式发布物；单文件是 Linux 的**新增**产物（macOS 为后续项）。
-
-<details>
-<summary>加载器如何工作，以及用单文件跑 tutorial</summary>
-
-`KVSPACE`（DSN）选择后端；**加载器本身不设置任何环境变量**。它把后端从内存映射进来，
-dispatch 前端再用 `dlopen(name, RTLD_NOW | RTLD_NOLOAD)` 按 SONAME 复用，不需要
-后端目录、rpath 或 `LD_LIBRARY_PATH`。payload 里的前端必须是**支持 NOLOAD 复用**的
-kvspace 构建（v0.3.18 发布版没有）：用当前 kvspace 源码构建并
-`FRONTEND_SO=<路径> make single`；缺能力标记时构建**直接失败**，不会静默回退。
-
-要用单文件跑 tutorial：layout 步骤改调它自己的 `layout` 子命令，并在 `PATH` 上放一个
-指向单文件的 `kvlang` 符号链接（networld 嵌套 exec 用例需要）：
-
-```bash
-printf '#!/bin/sh\nexec env KVSPACE="$2" "$PWD/bin/kvlang-single" layout "$1"\n' > /tmp/kl.sh
-chmod +x /tmp/kl.sh && ln -sf "$PWD/bin/kvlang-single" /tmp/kvlang
-PATH=/tmp:$PATH KVLANG_TERM_BIN="$PWD/bin/kvlang-single" KVLANG_LAYOUT_BIN=/tmp/kl.sh \
-  KVSPACE=shm:///tmp/tut python3 tutorial/test.py --no-build
-```
-
-</details>
 
 ## Language Guide
 
@@ -268,7 +221,7 @@ f(a, b) -> r                // 函数写参映射；多写参 -> x, y；丢弃�
 
 ### 类型
 
-定宽数值：`int8 int16 int32 int64 uint8 uint16 uint32 uint64 float32 float64`。用于 tensor 标注的低精度种类（runtime 只搬字节，不对其做算术）：`float16` `bfloat16` `float8/e4m3` `float8/e5m2`。其它：`bool`、`char/utf8` `char/utf32` `char/ascii`、`stringkeymap`、`index`、`struct`、`time`、`duration`、`any`。
+定宽数值：`int8 int16 int32 int64 uint8 uint16 uint32 uint64 float32 float64`。用于 tensor 标注的低精度种类（runtime 只搬字节，不对其做算术）：`float16` `bfloat16` `float8/e4m3` `float8/e5m2`。其它：`bool`、`char/utf8` `char/utf32` `char/ascii`、`map`、`index`、`struct`、`time`、`duration`、`any`。
 
 ```kv
 float64(3) -> f          // 3.0
@@ -300,7 +253,7 @@ xv/langtype(a) -> lt      // "[4]int64"
 xv/bodylen(a) -> bl       // 32（body 字节数）
 ```
 
-数组有两种物理形态，**由字面量括号决定**：`[1,2,3]` 是 **compact**（定长同型元素连续打包进单个 XValue；`[N]T` / `[d0,d1]T`），`{v0,v1,…}` 是 **stringkeymap** 形态（每元素独立子 key、可增长；变长字符串落这里，不落 `[…]`）。多维 `[2,3]int64` 也是 compact ndarray。定长初始化写 `a:[1024]int32 = []`（全零）。互转是 `array/scatter`（compact → stringkeymap）与 `array/compact`（反向）。
+数组有两种物理形态，**由字面量括号决定**：`[1,2,3]` 是 **compact**（定长同型元素连续打包进单个 XValue；`[N]T` / `[d0,d1]T`），`{v0,v1,…}` 是 **map** 形态（每元素独立子 key、可增长；变长字符串落这里，不落 `[…]`）。多维 `[2,3]int64` 也是 compact ndarray。定长初始化写 `a:[1024]int32 = []`（全零）。互转是 `array/scatter`（compact → map）与 `array/compact`（反向）。
 
 遍历 compact 数组用 `while` + `ndarray/numel` + `xv/at`。字符串数组或变长集合用 `{}` 形态。
 
@@ -309,7 +262,7 @@ xv/bodylen(a) -> bl       // 32（body 字节数）
 容器成员一律用 `/`（U+002F）访问，**绝不用 `[]`**——`[]` 只索引 compact 数组。访问键**逐字即键侧 formatter 的输出**；kvspace 与 runtime 均不得改写、归一化或自动加壳。裸标量键与 1 元元组键是不同 formatter，永不互转：`b:'int64'int64 = {}` 的访问键是 `b/200`，不是 `b/[200]`。数组形状（`[N]T`）根本不能作键。
 
 ```kv
-d:'[]char/utf32'int64 = {}     // 空 stringkeymap 必须标类型
+d:'[]char/utf32'int64 = {}     // 空 map 必须标类型
 d/a = 10                      // 静态成员写
 d/a -> x
 k = "a"
@@ -317,7 +270,7 @@ d/{k} -> v                     // 动态成员读：k 的值作键
 k = "c"
 30 -> d/{k}                   // 动态成员写
 
-m = map()                     // 构造空 stringkeymap
+m = map()                     // 构造空 map
 
 r = {name="kv", ver=1}        // struct 字面量（异构记录；没有 object）
 r/name -> n                   // 成员读
@@ -446,18 +399,15 @@ rwfunc test() -> () {
 
 
 ```bash
-./bin/byteseek tutorial/runtimec/01-basics/hello.kv        # 运行一个示例
-./bin/byteseek tutorial/runtimec/06-algo/gcd.kv            # gcd = 6
-
-python3 tutorial/test.py                          # 全套 — 即一致性测试
-python3 error_cases/error_test.py                 # 期望诊断用例
+python3 tutorial/test.py --no-build --kvspace=shm:///tmp/tutorial --filter=11-string/09-printf
+python3 error_cases/error_test.py --kvspace=shm:///tmp/errors
 ```
 
 `tutorial/test.py` 发现 `tutorial/` 下所有 `.kv`，提取 `// 期望输出` 期望，用 `bin/kvlanglayout` layout 后运行，再比对 stdout。tutorial 套件**就是**一致性测试：每条锚定示例的输出在所有后端逐字节一致，即为符合。`error_cases/` 有 37 个用例、覆盖 10 个诊断类别。
 
 ## Benchmark
 
-[跨语言基准](benchmark/README.md) 对比 kvlang、Python、Rust 和 C。runtimec3 使用共享内存运行全部十个程序。每个案例测试三档规模，分别验证发布和不发布机器码的结果。融合检查单独编译 13 个指定函数。
+[跨语言基准](benchmark/README.md) 对比 kvlang、Python、Rust 和 C。runtimec3 使用共享内存运行全部十个程序。每个案例测试三档规模，分别验证发布和不发布机器码的结果。融合检查单独编译 14 个指定函数，其中 prime_sieve 只编译内层循环。
 
 十个 case：`binary_search`、`binary_trees`、`fib`、`hash_table`、`iops`、`k_nucleotide`、`matmul`、`nqueens`、`prime_sieve`、`quicksort`。
 

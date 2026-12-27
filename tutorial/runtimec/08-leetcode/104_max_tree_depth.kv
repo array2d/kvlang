@@ -8,7 +8,7 @@ struct TNode {
 	right:*TNode=None
 }
 
-rwfunc max_depth(*TNode #root) -> (*int64 #depth) {
+def max_depth(*TNode #root) -> (*int64 #depth) {
 	if (root == None) { 0 -> *depth }
 	else {
 		ld:int64 = max_depth((*root)/left)
@@ -18,7 +18,7 @@ rwfunc max_depth(*TNode #root) -> (*int64 #depth) {
 	}
 }
 
-rwfunc test() -> () {
+def test() -> () {
 	t:'[int64]'TNode = {}
 	t/2:TNode = {val=9}
 	t/4:TNode = {val=15}

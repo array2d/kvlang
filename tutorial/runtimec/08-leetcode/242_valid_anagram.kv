@@ -3,7 +3,7 @@
 // 期望输出:
 //   true
 //   false
-rwfunc is_anagram(*[]char/utf32 #s, *[]char/utf32 #t) -> () {
+def is_anagram(*[]char/utf32 #s, *[]char/utf32 #t) -> () {
 	ns:int64 = string/_len(*s)
 	nt:int64 = string/_len(*t)
 	ok:bool = true
@@ -55,7 +55,7 @@ rwfunc is_anagram(*[]char/utf32 #s, *[]char/utf32 #t) -> () {
 	}
 }
 
-rwfunc test() -> () {
+def test() -> () {
 
 	is_anagram("anagram", "nagaram")
 	is_anagram("rat", "car")

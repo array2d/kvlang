@@ -3,7 +3,7 @@
 // 期望输出:
 //   321
 //   -321
-rwfunc reverse(*int64 #x) -> (*int64 #result) {
+def reverse(*int64 #x) -> (*int64 #result) {
 	neg:bool = *x < 0
 	*x -> n:int64
 
@@ -28,7 +28,7 @@ rwfunc reverse(*int64 #x) -> (*int64 #result) {
 	}
 }
 
-rwfunc test() -> () {
+def test() -> () {
 
 	reverse(123) -> r1:int64
 	_println(r1)

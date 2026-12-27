@@ -104,7 +104,7 @@ fn assert_counts_match(kv: &mut Kv, dir: &str, tag: &str) {
 fn struct_literal_with_two_fields_writes_every_argument_slot() {
     let (_dir, mut kv) = compile(
         "struct2",
-        "struct Point {\n\tx:int64=0\n\ty:int64=0\n}\nlib p {\n\trwfunc f() -> () {\n\t\tq:Point = {x=3 y=4}\n\t}\n}\n",
+        "struct Point {\n\tx:int64=0\n\ty:int64=0\n}\nlib p {\n\tdef f() -> () {\n\t\tq:Point = {x=3 y=4}\n\t}\n}\n",
     );
     assert_counts_match(&mut kv, "/lib/p/f", "two-field struct");
     assert_eq!(declared_counts(&mut kv, "/lib/p/f", 1), (5, 1));
@@ -115,7 +115,7 @@ fn struct_literal_with_two_fields_writes_every_argument_slot() {
 fn struct_literal_with_six_fields_writes_every_argument_slot() {
     let (_dir, mut kv) = compile(
         "struct6",
-        "struct Big {\n\ta:int64=0\n\tb:int64=0\n\tc:int64=0\n\td:int64=0\n\te:int64=0\n\tf:int64=0\n}\nlib p {\n\trwfunc g() -> () {\n\t\tq:Big = {a=1 b=2 c=3 d=4 e=5 f=6}\n\t}\n}\n",
+        "struct Big {\n\ta:int64=0\n\tb:int64=0\n\tc:int64=0\n\td:int64=0\n\te:int64=0\n\tf:int64=0\n}\nlib p {\n\tdef g() -> () {\n\t\tq:Big = {a=1 b=2 c=3 d=4 e=5 f=6}\n\t}\n}\n",
     );
     assert_counts_match(&mut kv, "/lib/p/g", "six-field struct");
     assert_eq!(declared_counts(&mut kv, "/lib/p/g", 1), (13, 1));
@@ -126,7 +126,7 @@ fn struct_literal_with_six_fields_writes_every_argument_slot() {
 fn map_new_stays_two_reads_two_slots() {
     let (_dir, mut kv) = compile(
         "map2",
-        "lib p {\n\trwfunc m() -> () {\n\t\ta:'int64'int64 = {1 2}\n\t}\n}\n",
+        "lib p {\n\tdef m() -> () {\n\t\ta:'int64'int64 = {1 2}\n\t}\n}\n",
     );
     assert_counts_match(&mut kv, "/lib/p/m", "map/new");
     assert_eq!(declared_counts(&mut kv, "/lib/p/m", 1), (0, 1));
@@ -137,7 +137,7 @@ fn map_new_stays_two_reads_two_slots() {
 fn the_check_detects_a_mismatch_when_one_is_introduced() {
     let (_dir, mut kv) = compile(
         "detect",
-        "struct Point {\n\tx:int64=0\n\ty:int64=0\n}\nlib p {\n\trwfunc f() -> () {\n\t\tq:Point = {x=3 y=4}\n\t}\n}\n",
+        "struct Point {\n\tx:int64=0\n\ty:int64=0\n}\nlib p {\n\tdef f() -> () {\n\t\tq:Point = {x=3 y=4}\n\t}\n}\n",
     );
     assert_eq!(count_slots(&mut kv, "/lib/p/f", 1), (5, 1));
 
@@ -149,10 +149,10 @@ fn the_check_detects_a_mismatch_when_one_is_introduced() {
 }
 
 #[test]
-fn numeric_op_after_member_read_is_a_known_gap() {
+fn numeric_op_after_member_read_uses_the_next_row() {
     let (_dir_a, mut kv_a) = compile(
         "numop-a",
-        "rwfunc f() -> () {\n\toperand:int64 = 5\n\tq:int64 = operand % 2\n}\n",
+        "def f() -> () {\n\toperand:int64 = 5\n\tq:int64 = operand % 2\n}\n",
     );
     let op_a = slot_text(&mut kv_a, "/lib/f", 2, 0);
     assert_eq!(op_a, "_mod", "A 形态：算子应已归一成 mod（实测 {op_a:?}）");
@@ -160,9 +160,9 @@ fn numeric_op_after_member_read_is_a_known_gap() {
     let (_dir_b, mut kv_b) = compile(
         "numop-b",
         "struct P {\n\tx:int64=0\n}\n\
-         rwfunc f(*P #p) -> () {\n\tnv:int64 = (*p)/x\n\tq:int64 = nv % 2\n}\n",
+         def f(*P #p) -> () {\n\tnv:int64 = (*p)/x\n\tq:int64 = nv % 2\n}\n",
     );
-    let op_b = slot_text(&mut kv_b, "/lib/f", 3, 0);
+    let op_b = slot_text(&mut kv_b, "/lib/f", 2, 0);
     assert_eq!(op_b, "_mod", "B 形态：算子已归一成 mod（实测 {op_b:?}）");
 }
 
@@ -182,4 +182,36 @@ fn slot_text(kv: &mut Kv, dir: &str, instruction: usize, column: i32) -> String 
         .filter(|piece| *piece != "rwkernel" && *piece != "rwfunc")
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+#[test]
+fn structure_fields_use_parameter_coordinates_on_both_sides() {
+    let source = "struct Entry { score:int64=0 }
+        def transfer(*Entry #source) -> (*Entry #target) {
+            (*source)/score -> (*target)/score
+        }";
+    let (_directory, library) = compile("structure_fields", source);
+    for (column, path) in [(-1, "*[0,-1]/score"), (1, "*[0,1]/score")] {
+        let wire = library.get_one(&format!("/lib/transfer/.text/[1,{column}]"));
+        let body = u64::from_le_bytes(wire[..8].try_into().unwrap()) as usize;
+        assert_eq!(&wire[21..16 + body], format!("{path}\0int64").as_bytes());
+    }
+}
+
+#[test]
+fn layout_keeps_each_map_resolution_in_source_order() {
+    let source = "def lookup() -> () {
+        h:'int64'int64 = {}
+        1 -> key:int64
+        if (h/{key} != None) {
+            h/{key} -> value:int64
+        }
+    }";
+    let (_directory, mut library) = compile("map_paths", source);
+    let operations: Vec<_> = (1..)
+        .map(|row| slot_text(&mut library, "/lib/lookup", row, 0))
+        .take_while(|operation| !operation.is_empty())
+        .filter(|operation| matches!(operation.as_str(), "kvlang/_resolvekey" | "_branch"))
+        .collect();
+    assert_eq!(operations, ["kvlang/_resolvekey", "_branch", "kvlang/_resolvekey"]);
 }

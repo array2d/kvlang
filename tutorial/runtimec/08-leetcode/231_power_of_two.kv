@@ -3,7 +3,7 @@
 // 期望输出:
 //   1
 //   0
-rwfunc is_power(*int64 #n) -> (*int64 #r) {
+def is_power(*int64 #n) -> (*int64 #r) {
 	result:int64 = 0
 	*n > 0 -> pos:bool
 
@@ -23,7 +23,7 @@ rwfunc is_power(*int64 #n) -> (*int64 #r) {
 	*r = result
 }
 
-rwfunc test() -> () {
+def test() -> () {
 
 	is_power(16) -> r1:int64
 	_println(r1)

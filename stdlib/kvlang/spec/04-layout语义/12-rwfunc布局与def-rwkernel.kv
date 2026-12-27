@@ -17,23 +17,25 @@ rwkernel 与 rwfunc 都可以有 lib（`/lib/<pkg>/<name>`、`/lib/<name>`），
 
 ## rwfunc 布局细节
 
-以 `lib a` 中的 `rwfunc foo` 为例，函数目录为 `/lib/a/foo/`。
+形参别名与局部键的区别见 [[函数]]「#nickname 与 #leafname」。
+
+以 `lib a` 中的 `def foo` 为例，函数目录为 `/lib/a/foo/`。
 
 - `.param/[0,-1]` 定义第一个读参，`.param/[0,1]` 定义第一个写参。参数定义的 langtype 为
-  `def langtype`，body 存类型串，写参可带 ` inplace`。函数指令使用 `*[0,±j]` 引用帧内实参。
+  `def langtype`，body 存标记、目标类型、零字节和形参别名。函数指令使用 `*[0,±j]` 引用帧内实参。
 - `.text/[0,0]` 存 `rwfunc` 的读参数量、写参数量和变参标记。
 - `.text/[i,j]` 在 i ≥ 1 时存放第 i 条指令的槽。第 0 列存操作码，负列为读槽，正列为写槽。
 - `‥labels/<label>` 将标签映射到指令行号。
 
 源码副本在 `/lib/a/foo/.src`。调用名为 `a/foo`，编译后的入口名为 `a/_foo`。
 
-## rwkernel 只有声明和调用
+## 读写码的定义与发布
 
-`rwkernel _foo` 的签名落在 `/lib/_foo`，类型为 `def rwkernel`，内容为读参数量、写参数量和变参标志。
-各参数类型落在 `[0,x]` 签名槽。声明中不能写 kvlang 函数体。
+`/lib/a/_foo` 的类型为 `def rwkernel`，记录读写参数数量和变参标志。各参数以 `/lib/a/_foo/.param/[0,±i]` 为准。按需合成签名，省去独立的 `.def`。
 
-layout 从名称末段的 `_` 判断调用类别。声明可提供参数约束。调用无需事先注册，也不会触发运行时能力查询。
-`foo()` 仍调用 rwfunc。v9 生成的 `_foo` 是单独的二进制入口。
+- 内联 C 与独立 C 的主文件都写入 `/lib/a/_foo/.src/c/foo.c`，头文件保留相对路径。同一语言只能选择一种来源。
+- 读写码没有 KVLang 指令表。机器码发布后才写入 `/lib/a/_foo/.isa`，如 `cpu/arm/aarch64`。
+- v9 整函数编译时把 `*T` 映射为 `T`，保留参数坐标、别名、修饰和原键绑定。自动选择编译入口前还须核对来源。手写的 `a/_foo` 可以与 `a/foo` 独立存在，禁止编译产物覆盖手写定义。
 
 ## 编译产物的有效期
 
@@ -60,9 +62,7 @@ lib math {
 }
 ```
 
-任意 kvlang 代码以绝对路径访问 `_print(/lib/math/Pi)`。裸名赋值（`Pi:float64 = 3.14`，首次写槽须带类型，见 [[函数]]「局部变量必须声明类型」）是 `/vthread` 帧局部变
-量、跑完回收，**不**入 `/lib`。so 内核（runtimec2）**不**自举 stdlib；**byteseek 启动时把携带的 stdlib 一并
-layout&run 进 kvspace**，其余宿主也可显式 layout 写入常量。
+全局键由调用方绑定。`rwfunc` 通过声明的参数访问这些数据。普通具名局部变量保存在当前栈帧下，随帧回收。
 
 ## struct 原型
 

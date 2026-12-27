@@ -8,7 +8,7 @@ struct Node {
 	next:*Node=None
 }
 
-rwfunc has_cycle(*Node #head) -> (*int64 #result) {
+def has_cycle(*Node #head) -> (*int64 #result) {
 	0 -> *result
 	slow:*/lib/Node = head
 	fast:*/lib/Node = head
@@ -27,7 +27,7 @@ rwfunc has_cycle(*Node #head) -> (*int64 #result) {
 	}
 }
 
-rwfunc test() -> () {
+def test() -> () {
 	c1:Node = {val=3}
 	c2:Node = {val=2}
 	c3:Node = {val=0}

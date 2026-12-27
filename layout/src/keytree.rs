@@ -1,6 +1,5 @@
 pub const RUNTIME_MEMBER_SEP: &str = "\u{2025}";
 pub const SEG_LABELS: &str = "labels";
-pub const SEG_PATH_SCOPES: &str = "path_scopes";
 pub const SEG_INFERRED: &str = "inferred";
 pub const SEG_CRASH_RESUME: &str = "crash_resume";
 pub const FUNCTION_SOURCE: &str = ".src";
@@ -33,10 +32,6 @@ pub fn lib_parameter_dir(function: &str) -> String {
 
 pub fn lib_source(function: &str) -> String {
     format!("{}/{FUNCTION_SOURCE}", function.trim_end_matches('/'))
-}
-
-pub fn lib_path_scopes(base: &str) -> String {
-    format!("{base}/{RUNTIME_MEMBER_SEP}{SEG_PATH_SCOPES}")
 }
 
 pub fn lib_labels_dir(pkg: &str, name: &str) -> String {

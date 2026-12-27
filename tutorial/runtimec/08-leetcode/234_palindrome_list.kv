@@ -8,7 +8,7 @@ struct Node {
 	next:*Node=None
 }
 
-rwfunc is_pal(*Node #head) -> () {
+def is_pal(*Node #head) -> () {
 	arr:'[int64]'int64 = {}
 	0 -> n:int64
 	head -> p:*/lib/Node
@@ -39,7 +39,7 @@ rwfunc is_pal(*Node #head) -> () {
 	}
 }
 
-rwfunc test() -> () {
+def test() -> () {
 	p4:Node = {val=1}
 	p3:Node = {val=2 next=&p4}
 	p2:Node = {val=2 next=&p3}

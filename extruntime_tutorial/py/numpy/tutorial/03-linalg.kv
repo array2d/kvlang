@@ -8,7 +8,7 @@
 //   matmul: [[10, 13], [28, 40]]
 //   dot: 32.0
 lib demo {
-	rwfunc main() -> () {
+	def main() -> () {
 		numpy.arange(6) -> r
 		numpy.reshape(r, [2, 3]) -> a
 		numpy._print("a:", a)

@@ -1,10 +1,12 @@
 #include <dlfcn.h>
+#include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 #include <kvspace/kvspace.h>
+#include "../include/kvlang/layout.h"
 
 static int failures;
 
@@ -22,12 +24,12 @@ typedef int (*define_rwkernel_fn)(const char *dsn, const char *opcode,
                               const char *const *read_langtypes,
                               uint32_t read_count,
                               const char *const *write_langtypes,
-                              uint32_t write_count, const uint8_t *write_inplace,
+                              uint32_t write_count, const uint8_t *read_flags, const uint8_t *write_flags,
                               int variadic, char *err, uint32_t err_cap);
 
 typedef void *(*connect_fn)(const char *dsn);
 typedef void (*close_fn)(void *h);
-typedef int (*resolve_fn)(void *h, const char *key, const kvspace_anchor_t *anchor,
+typedef int (*resolve_fn)(void *h, const void *key, uint64_t length, const kvspace_anchor_t *anchor, kvspace_key_format_t format,
                           uint64_t *out_offset);
 typedef uint8_t *(*inproc_fn)(void *h);
 
@@ -41,7 +43,7 @@ static inproc_fn kv_inproc;
 
 static uint64_t read_wire(void *h, const char *key, uint8_t *out, uint64_t cap) {
     uint64_t off = 0;
-    if (kv_resolve(h, key, NULL, &off) != KVSPACE_OK)
+    if (kv_resolve(h, key, strlen(key), NULL, KVSPACE_TEXT_LITERAL, &off) != KVSPACE_OK)
         return 0;
     uint8_t *base = kv_inproc(h);
     if (!base)
@@ -70,7 +72,7 @@ static uint64_t body_of(const uint8_t *wire, uint64_t total, const uint8_t **bod
     return body_len;
 }
 
-static void expect_slot(void *kv, const char *key, const char *want, int *line) {
+static void expect_slot(void *kv, const char *key, const char *want, uint8_t flags, int *line) {
     uint8_t wire[512];
     uint64_t total = read_wire(kv, key, wire, sizeof wire);
     *line = __LINE__;
@@ -80,7 +82,7 @@ static void expect_slot(void *kv, const char *key, const char *want, int *line) 
     }
     const uint8_t *body = NULL;
     uint64_t body_len = body_of(wire, total, &body);
-    if (body_len != strlen(want) || (body_len && memcmp(body, want, body_len) != 0)) {
+    if (body_len != strlen(want) + 2 || body[0] != flags || memcmp(body + 1, want, strlen(want) + 1)) {
         CHECK(0, "%s: body 应为 \"%s\"，实际 %.*s（%llu 字节）", key, want,
               (int)body_len, body ? (const char *)body : "", (unsigned long long)body_len);
     }
@@ -122,7 +124,7 @@ int main(int argc, char **argv) {
     const char *reads1[] = {"int64"};
     const char *writes1[] = {"int64"};
     memset(err, 0, sizeof err);
-    CHECK(define_rwkernel(dsn, "t/_f", reads1, 1, writes1, 1, NULL, 0, err, sizeof err) == 0,
+    CHECK(define_rwkernel(dsn, "t/_f", reads1, 1, writes1, 1, NULL, NULL, 0, err, sizeof err) == 0,
           "基本声明应成功: %s", err);
 
     {
@@ -130,8 +132,8 @@ int main(int argc, char **argv) {
         CHECK(kv != NULL, "connect 失败");
         if (kv) {
             int line = 0;
-            expect_slot(kv, "/lib/t/_f/[0,-1]", "int64", &line);
-            expect_slot(kv, "/lib/t/_f/[0,1]", "int64", &line);
+            expect_slot(kv, "/lib/t/_f/.param/[0,-1]", "int64", 0, &line);
+            expect_slot(kv, "/lib/t/_f/.param/[0,1]", "int64", 0, &line);
             kv_close(kv);
         }
     }
@@ -152,63 +154,85 @@ int main(int argc, char **argv) {
     }
 
     memset(err, 0, sizeof err);
-    CHECK(define_rwkernel(dsn, "", reads1, 1, writes1, 1, NULL, 0, err, sizeof err) == -1,
+    CHECK(define_rwkernel(dsn, "", reads1, 1, writes1, 1, NULL, NULL, 0, err, sizeof err) == -1,
           "空 opcode 应返回 -1");
     CHECK(err[0] != '\0', "空 opcode 应写 err");
 
     memset(err, 0, sizeof err);
-    CHECK(define_rwkernel(dsn, "t//_bad", reads1, 1, writes1, 1, NULL, 0, err, sizeof err) == -1,
+    CHECK(define_rwkernel(dsn, "t//_bad", reads1, 1, writes1, 1, NULL, NULL, 0, err, sizeof err) == -1,
           "opcode 含空路径段 应返回 -1（err=%s）", err);
     CHECK(err[0] != '\0', "opcode 含空路径段 应写 err");
 
     memset(err, 0, sizeof err);
-    CHECK(define_rwkernel(dsn, "t/_null", NULL, 2, writes1, 1, NULL, 0, err, sizeof err) == -1,
+    CHECK(define_rwkernel(dsn, "t/_null", NULL, 2, writes1, 1, NULL, NULL, 0, err, sizeof err) == -1,
           "read_count=2 但数组为 NULL 应返回 -1（err=%s）", err);
 
     const char *reads_v2[] = {"[]char/utf8"};
     const char *writes_v2[] = {"int64"};
     memset(err, 0, sizeof err);
-    CHECK(define_rwkernel(dsn, "t/_f", reads_v2, 1, writes_v2, 1, NULL, 0, err, sizeof err) == 0,
+    CHECK(define_rwkernel(dsn, "t/_f", reads_v2, 1, writes_v2, 1, NULL, NULL, 0, err, sizeof err) == 0,
           "重复声明应幂等成功: %s", err);
     {
         void *kv = kv_connect(dsn);
         if (kv) {
             int line = 0;
-            expect_slot(kv, "/lib/t/_f/[0,-1]", "[]char/utf8", &line);
+            expect_slot(kv, "/lib/t/_f/.param/[0,-1]", "[]char/utf8", 0, &line);
             kv_close(kv);
         }
     }
 
     const char *writes3[] = {"int64"};
-    const uint8_t bitmap3[1] = {1};
+    const uint8_t optional[] = {KVLANG_PARAMETER_OPTIONAL};
+    const uint8_t update[] = {KVLANG_PARAMETER_OPTIONAL | KVLANG_PARAMETER_INPLACE};
+    CHECK(define_rwkernel(dsn, "t/_ip", reads1, 1, writes3, 1, update, NULL, 0, err, sizeof err) == -1,
+          "读参不能标记 inplace");
     memset(err, 0, sizeof err);
-    CHECK(define_rwkernel(dsn, "t/_ip", reads1, 1, writes3, 1, bitmap3, 0, err, sizeof err) == 0,
+    CHECK(define_rwkernel(dsn, "t/_ip", reads1, 1, writes3, 1, optional, update, 0, err, sizeof err) == 0,
           "带 inplace 的声明应成功: %s", err);
     {
         void *kv = kv_connect(dsn);
         if (kv) {
             int line = 0;
-            expect_slot(kv, "/lib/t/_ip/[0,1]", "int64 inplace", &line);
+            expect_slot(kv, "/lib/t/_ip/.param/[0,-1]", "int64", optional[0], &line);
+            expect_slot(kv, "/lib/t/_ip/.param/[0,1]", "int64", update[0], &line);
             kv_close(kv);
         }
     }
 
     const char *reads_multi[] = {"int64", "[]char/utf8"};
     memset(err, 0, sizeof err);
-    CHECK(define_rwkernel(dsn, "t/_va", reads_multi, 2, writes1, 1, NULL, 1, err, sizeof err) == 0,
+    CHECK(define_rwkernel(dsn, "t/_va", reads_multi, 2, writes1, 1, NULL, NULL, 1, err, sizeof err) == 0,
           "变参声明应成功: %s", err);
     {
         void *kv = kv_connect(dsn);
         if (kv) {
             int line = 0;
-            expect_slot(kv, "/lib/t/_va/[0,-1]", "int64", &line);
-            expect_slot(kv, "/lib/t/_va/[0,-2]", "[]char/utf8", &line);
+            expect_slot(kv, "/lib/t/_va/.param/[0,-1]", "int64", 0, &line);
+            expect_slot(kv, "/lib/t/_va/.param/[0,-2]", "[]char/utf8", 16, &line);
             kv_close(kv);
         }
     }
 
     memset(err, 0, sizeof err);
-    CHECK(define_rwkernel(dsn, "t/_vb", NULL, 0, NULL, 0, NULL, 1, err, sizeof err) == -1,
+    CHECK(define_rwkernel(dsn, "t/_va", reads_v2, 1, NULL, 0, NULL, NULL, 0, err, sizeof err) == 0,
+          "缩短声明失败 %s", err);
+    {
+        void *kv = kv_connect(dsn);
+        CHECK(kv, "重新连接失败");
+        if (kv) {
+            int line = 0;
+            expect_slot(kv, "/lib/t/_va/.param/[0,-1]", "[]char/utf8", 0, &line);
+            const char *removed[] = {"/lib/t/_va/.param/[0,-2]", "/lib/t/_va/.param/[0,1]"};
+            for (unsigned index = 0; index < sizeof removed / sizeof *removed; ++index) {
+                uint64_t offset;
+                CHECK(kv_resolve(kv, removed[index], strlen(removed[index]), NULL, KVSPACE_TEXT_STRICT, &offset) == -ENOENT,
+                      "旧参数未清除 %s", removed[index]);
+            }
+            kv_close(kv);
+        }
+    }
+
+    CHECK(define_rwkernel(dsn, "t/_vb", NULL, 0, NULL, 0, NULL, NULL, 1, err, sizeof err) == -1,
           "无读参却声明变参应返回 -1（err=%s）", err);
 
     char path[256];

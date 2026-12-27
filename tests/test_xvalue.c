@@ -222,7 +222,15 @@ static void test_padding_rejected(void) {
     const uint8_t *lt = (const uint8_t *)"sentinel";
     CHECK(kvlangXvalueAttrLangtypeBounded(wire, n, &lt) == 5 && lt != NULL,
           "padding zero accepted");
-    for (int at = 10; at <= 15; at++) {
+    for (unsigned storage = KVSPACE_STORAGE_INLINE; storage <= KVSPACE_STORAGE_NETWORK; ++storage) {
+        wire[10] = storage;
+        CHECK(kvlangXvalueAttrLangtypeBounded(wire, n, &lt) == 5 && !memcmp(lt, "int64", 5),
+              "storage %u preserves langtype", storage);
+    }
+    wire[10] = KVSPACE_STORAGE_NETWORK + 1;
+    CHECK(kvlangXvalueAttrLangtypeBounded(wire, n, &lt) == 0 && lt == NULL, "invalid storage rejected");
+    wire[10] = KVSPACE_STORAGE_INLINE;
+    for (int at = 11; at <= 15; at++) {
         wire[at] = 1;
         kvspaceXvalueHead h;
         memcpy(&h, wire, sizeof h);

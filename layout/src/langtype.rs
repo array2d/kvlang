@@ -19,7 +19,7 @@ fn known_kind(k: &str) -> bool {
             | "char/utf32"
             | "char/utf8"
             | "char/ascii"
-            | "stringkeymap"
+            | "map"
             | "ptr"
             | "rwkernel"
             | "rwfunc"
@@ -120,9 +120,7 @@ fn valid_key(key: &str) -> bool {
     while let Some(segment) = segments.next() {
         let valid = match segment {
             "[]char" => matches!(segments.next(), Some("utf8" | "utf32" | "ascii")),
-            tuple if tuple.starts_with('[') && tuple.ends_with(']') => {
-                tuple[1..tuple.len() - 1].split(',').all(valid_scalar)
-            }
+            "[int64]" => true,
             scalar => valid_scalar(scalar),
         };
         if !valid {
@@ -265,7 +263,7 @@ fn match_shape(s: &str, ndim: i32, dims: &[i32]) -> bool {
 
 fn match_atom(s: &str, kind: &str, ndim: i32, dims: &[i32]) -> bool {
     if crate::kvkind::is_map_langtype(s) {
-        return kind == "stringkeymap";
+        return kind == "map";
     }
     if let Some(rest) = s.strip_prefix('[') {
         let end = match rest.find(']') {
@@ -304,7 +302,7 @@ mod tests {
             "char/utf8",
             "char/utf32",
             "char/ascii",
-            "stringkeymap",
+            "map",
             "[]float32",
             "[2]float32",
             "[2,3]float32",
@@ -321,14 +319,11 @@ mod tests {
             "[2,3]float32|float32",
             "[]float32|[]float64",
             "bool|char/utf8",
-            "int64|stringkeymap",
+            "int64|map",
             "'[]char/utf8'int64",
             "'[]char/utf32'[]char/utf8",
             "'[]char/utf8''[]char/utf8'int64",
             "'[int64]/[]char/utf8'int64",
-            "'[int32,int32]'[]char/utf8",
-            "'[float32,float32]'[]char/utf8",
-            "'[float32,int8,uint32]'int64",
             "struct",
             "/lib/Point",
             "/lib/geom/Point",
@@ -337,7 +332,6 @@ mod tests {
             "*int64",
             "@int64",
             "@[256,256]uint8",
-            "*'[int32,int32]'[]char/utf8",
             "",
             "'[int64]'*/lib/Node",
             "*",
@@ -351,6 +345,10 @@ mod tests {
             "'[]char/utf8'nope",
             "'[]int32'int64",
             "'[.]'int64",
+            "'[int32,int32]'[]char/utf8",
+            "'[float32,float32]'[]char/utf8",
+            "'[float32,int8,uint32]'int64",
+            "*'[int32,int32]'[]char/utf8",
             "'[int32,]'int64",
             "'[foo,int32]'int64",
             "any...",
@@ -368,7 +366,7 @@ mod tests {
         }
         assert!(match_langtype("/lib/Point", "/lib/Point", 0, &[]));
         assert!(!match_langtype("/lib/Point", "/lib/Node", 0, &[]));
-        assert!(match_langtype("'[]char/utf8'int64", "stringkeymap", 1, &[3]));
+        assert!(match_langtype("'[]char/utf8'int64", "map", 1, &[3]));
     }
 
     #[test]
@@ -430,7 +428,7 @@ mod tests {
         let cases = [
             ("int64", "int64", 0, &[][..], true),
             ("int64", "float64", 0, &[], false),
-            ("", "stringkeymap", 0, &[], true),
+            ("", "map", 0, &[], true),
             ("", "int4", 0, &[], true),
             ("", "int64", 0, &[], true),
             ("char/utf8", "char/utf8", 0, &[], true),
@@ -448,7 +446,7 @@ mod tests {
             ("[2,3]float32|float32", "float64", 0, &[], false),
             ("[]float32|[]float64", "float64", 1, &[10], true),
             ("bool|char/utf8", "char/utf8", 0, &[], true),
-            ("int64|stringkeymap", "int64", 0, &[], true),
+            ("int64|map", "int64", 0, &[], true),
         ];
         for (expr, kind, ndim, dims, want) in cases {
             let got = match_langtype(expr, kind, ndim, dims);

@@ -3,10 +3,10 @@
 // 依据：04-layout语义/03-函数.kv、07-lib/inline_lib.kv 的嵌套调用。
 // 期望输出:
 //   42
-rwfunc add1(*int64 #x) -> (*int64 #r) {
+def add1(*int64 #x) -> (*int64 #r) {
 	*x + 1 -> *r
 }
 
-rwfunc test() -> () {
+def test() -> () {
 	_println(add1(add1(40)))
 }

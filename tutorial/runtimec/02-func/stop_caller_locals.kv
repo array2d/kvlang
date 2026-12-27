@@ -6,23 +6,23 @@
 //   x= 5  y= 7  z= 8
 //   leaf n= 6
 //   x= 5  w= 16
-rwfunc f(*int64 #n) -> (*int64 #r) {
+def f(*int64 #n) -> (*int64 #r) {
 	*r = *n + 1
 	_println("in f r=", *r)
 }
-rwfunc g(*int64 #n) -> (*int64 #r) {
+def g(*int64 #n) -> (*int64 #r) {
 	f(*n) -> *r
 	_println("in g r=", *r)
 }
-rwfunc leaf(*int64 #n) -> () {
+def leaf(*int64 #n) -> () {
 	_println("leaf n=", *n)
 }
-rwfunc mid(*int64 #n) -> (*int64 #r) {
+def mid(*int64 #n) -> (*int64 #r) {
 	*r = *n + 1
 	leaf(*r)
 	*r = *r + 10
 }
-rwfunc test() -> () {
+def test() -> () {
 	x:int64 = 5
 	y:int64 = x + 2
 	g(y) -> z:int64

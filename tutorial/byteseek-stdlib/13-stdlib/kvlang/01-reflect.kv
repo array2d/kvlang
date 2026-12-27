@@ -10,7 +10,7 @@
 //   has-param= false
 //   string-nonempty= true
 //   missing-len= 0
-rwfunc test() -> () {
+def test() -> () {
 	kvlang/reflect/fnlist("math") -> m:[]char/utf32
 	_println("math=", m)
 	kvlang/reflect/fnlist("kvlang") -> k:[]char/utf32

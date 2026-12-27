@@ -5,7 +5,6 @@ fn main() {
     let backend = format!("{lib}/kvspace");
 
     println!("cargo:rustc-link-search=native={lib}");
-    println!("cargo:rustc-link-lib=dylib=kvspace");
     println!("cargo:rustc-link-lib=dylib=kvlang_xvalue");
 
     let origin = if cfg!(target_os = "macos") {

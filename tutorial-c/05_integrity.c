@@ -43,7 +43,7 @@ int main(void) {
 
     void *kv = kv_open_shm(path);
     if (!kv) { printf("FAIL: open\n"); return 1; }
-    kvspaceMkindex(kv, "/it/");
+    kvspaceMakeIndex(kv, "/it/", strlen("/it/"), NULL, KVSPACE_TEXT_LITERAL);
 
     srand((unsigned)time(NULL));
     char keys[N_KEYS][64];

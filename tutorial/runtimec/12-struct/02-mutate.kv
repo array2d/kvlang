@@ -8,7 +8,7 @@ struct P {
 	y:int64=0
 }
 
-rwfunc test() -> () {
+def test() -> () {
 	p:P = {x=1 y=2}
 	p/x, p/y -> a:int64, b:int64
 	_println("before x=", a, " y=", b)

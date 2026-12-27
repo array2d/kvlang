@@ -2,7 +2,7 @@
 // 来源: LeetCode #374
 // 期望输出:
 //   6
-rwfunc guess_number(*int64 #n) -> () {
+def guess_number(*int64 #n) -> () {
 	1 -> lo:int64
 	hi:int64 = *n
 	while (lo <= hi) {
@@ -26,7 +26,7 @@ rwfunc guess_number(*int64 #n) -> () {
 	}
 }
 
-rwfunc test() -> () {
+def test() -> () {
 
 	guess_number(10)
 }

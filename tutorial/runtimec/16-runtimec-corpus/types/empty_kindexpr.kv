@@ -14,11 +14,11 @@
 // 依据：03-类型系统/07-文法与合法性.kv（空 kindexp 段）、
 // 05-langtype签名类型表达式.kv（参数与返回值必须有类型）。
 // 期望错误: 参数必须声明类型
-rwfunc echo(* #x) -> (* #r) {
+def echo(* #x) -> (* #r) {
 	*x -> *r
 }
 
-rwfunc test() -> () {
+def test() -> () {
 	_println(echo(5))
 	_println(echo("hi"))
 }

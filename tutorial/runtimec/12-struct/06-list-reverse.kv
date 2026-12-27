@@ -12,7 +12,7 @@ struct Node {
 	next:*Node=None
 }
 
-rwfunc reverse_list() -> (**Node #head, **Node #new_head) {
+def reverse_list() -> (**Node #head, **Node #new_head) {
 	prev:*/lib/Node = None
 	cur:*/lib/Node = *head
 	while (cur != None) {
@@ -24,7 +24,7 @@ rwfunc reverse_list() -> (**Node #head, **Node #new_head) {
 	prev -> *new_head
 }
 
-rwfunc test() -> () {
+def test() -> () {
 	n3:Node = {val=30}
 	n2:Node = {val=20 next=&n3}
 	n1:Node = {val=10 next=&n2}

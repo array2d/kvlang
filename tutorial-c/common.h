@@ -29,7 +29,7 @@ static inline uint8_t *kv_base(void *h) { return kvspaceXvalueInProcessAddress(h
 
 static inline int kv_read(void *h, const char *key, kv_value *out) {
     uint64_t offset = 0;
-    if (kvspaceResolveOffset(h, key, NULL, &offset) != KVSPACE_OK)
+    if (kvspaceResolveOffset(h, key, strlen(key), NULL, KVSPACE_TEXT_LITERAL, &offset) != KVSPACE_OK)
         return -1;
     uint8_t *base = kv_base(h);
     if (!base)
@@ -73,7 +73,7 @@ static inline int kv_write(void *h, const char *key, const uint8_t *body,
     const uint16_t lt_len = langtype && langtype[0] ? (uint16_t)strlen(langtype) : 0;
     const uint64_t attr_len = lt_len ? 3u + lt_len : 0u;
     uint64_t offset = 0;
-    if (kvspaceRealloc(h, key, NULL, body_len, attr_len, &offset) != KVSPACE_OK)
+    if (kvspaceRealloc(h, key, strlen(key), NULL, KVSPACE_TEXT_LITERAL, body_len, attr_len, &offset) != KVSPACE_OK)
         return -1;
     uint8_t *base = kv_base(h);
     if (!base)
@@ -108,26 +108,26 @@ static inline int kv_set_raw(void *h, const char *key, const uint8_t *raw,
 }
 
 static inline void kv_del(void *h, const char *key) {
-    (void)kvspaceFree(h, key, NULL);
+    (void)kvspaceFree(h, key, strlen(key), NULL, KVSPACE_TEXT_LITERAL);
 }
 
 static inline void kv_mkindex(void *h, const char *prefix) {
-    (void)kvspaceMkindex(h, prefix);
+    (void)kvspaceMakeIndex(h, prefix, strlen(prefix), NULL, KVSPACE_TEXT_LITERAL);
 }
 
 static inline int kv_list(void *h, const char *prefix, uint8_t **out, uint32_t *out_len) {
     *out = NULL;
     *out_len = 0;
     int64_t count = 0;
-    uint32_t max_name = 0;
-    if (kvspaceListlen(h, prefix, &count, &max_name) != KVSPACE_OK)
+    uint64_t max_name = 0;
+    if (kvspaceListLength(h, prefix, strlen(prefix), NULL, KVSPACE_TEXT_LITERAL, &count, &max_name) != KVSPACE_OK)
         return -1;
     if (count <= 0)
         return 0;
     char *names = malloc((size_t)count * (max_name + 1));
-    uint32_t length = 0, listed = 0;
+    uint64_t length = 0, listed = 0;
     uint64_t generation = 0;
-    if (kvspaceList(h, prefix, names, (uint32_t)((size_t)count * (max_name + 1)),
+    if (kvspaceList(h, prefix, strlen(prefix), NULL, KVSPACE_TEXT_LITERAL, names, (size_t)count * (max_name + 1),
                     &length, &listed, &generation) != KVSPACE_OK) {
         free(names);
         return -1;
@@ -135,7 +135,7 @@ static inline int kv_list(void *h, const char *prefix, uint8_t **out, uint32_t *
 
     uint8_t *buf = malloc(length);
     uint32_t used = 0;
-    for (uint32_t i = 0; i < length; i++) {
+    for (uint64_t i = 0; i < length; i++) {
         if (names[i] == '\0') {
             if (used > 0)
                 buf[used++] = '\n';

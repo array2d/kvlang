@@ -4,13 +4,13 @@
 // 期望输出:
 //   3
 //   hi
-rwfunc count(*'[int64]'[]char/utf32 #a) -> (*int64 #n) {
+def count(*'[int64]'[]char/utf32 #a) -> (*int64 #n) {
 	kvspace/_listlen(*a) -> *n
 }
-rwfunc first(*'[int64]'[]char/utf32 #a) -> (*[]char/utf32 #v) {
+def first(*'[int64]'[]char/utf32 #a) -> (*[]char/utf32 #v) {
 	(*a)/{"[0]"} -> *v
 }
-rwfunc test() -> () {
+def test() -> () {
 	args:'[int64]'[]char/utf32 = {"a", "b", "c"}
 	count(args) -> n:int64
 	_println(n)

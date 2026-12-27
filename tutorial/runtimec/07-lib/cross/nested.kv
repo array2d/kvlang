@@ -4,13 +4,13 @@
 //   42
 lib a {
     lib b {
-        rwfunc greet() -> () { _println("nested") }
+        def greet() -> () { _println("nested") }
     }
 }
 lib x/y {
-    rwfunc answer() -> () { _println(42) }
+    def answer() -> () { _println(42) }
 }
-rwfunc test() -> () {
+def test() -> () {
     a/b/greet()
     x/y/answer()
 }

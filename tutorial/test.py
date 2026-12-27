@@ -30,7 +30,7 @@ KV = str(ROOT / "kvlang")
 # 环境变量是隐式输入，不进命令行也不进日志（G12）。这里的默认值是本仓产物路径，
 # 不是外部配置。
 LAYOUT_BIN = str(ROOT / "bin" / "kvlanglayout")
-TERM_BIN = str(ROOT / "bin" / "byteseek")
+TERM_BIN = str(ROOT / "bin" / "kvlang")
 # 单用例运行超时（秒）。走 argv 的 `--case-timeout=`，不走环境变量（G12）。
 CASE_TIMEOUT = 120
 # DSN 无默认值：没给 `--kvspace=` 就报错退出。曾经这里缺省 redis，单库化后
@@ -284,18 +284,18 @@ def _run_test_file(f: Path, expects: list[str], env: dict) -> tuple[bool, str]:
     if dsn == _C_DSN:
         _flush_backend()  # 只有共享后端（redis 等）才需要显式清空
     # P1a：layout 前必须由 runtime-c 发布控制 store 的 /‥isa（全 live registry）。
-    boot = subprocess.run([TERM_BIN, "-c", 'print("boot")'], capture_output=True,
+    kernels = sorted((ROOT / "rwkernel").rglob("_*.c"))
+    boot = subprocess.run([LAYOUT_BIN, "rwkernel", dsn, "clang", *kernels], capture_output=True,
                           text=True, timeout=60, cwd=str(ROOT),
                           env={**env, "KVSPACE": dsn})
     if boot.returncode != 0:
-        return False, f"isa boot failed: {boot.stderr.strip()[:100]}"
+        return False, f"rwkernel registration failed: {boot.stderr.strip()[:100]}"
     layout = subprocess.run([LAYOUT_BIN, rel, dsn], capture_output=True, text=True,
                             timeout=60, cwd=str(ROOT), env=env)
     if layout.returncode != 0:
         return False, f"layout failed: {layout.stderr.strip()[:100]}"
-    entry = "test"  # 约定入口：每个 tutorial 顶层 rwfunc test()（pkg 空、裸名）
     try:
-        crun = subprocess.run([TERM_BIN, entry], capture_output=True, text=True,
+        crun = subprocess.run([TERM_BIN, "run", dsn, "/lib/test"], capture_output=True, text=True,
                               timeout=CASE_TIMEOUT, cwd=str(ROOT), env={**env, "KVSPACE": dsn})
     except subprocess.TimeoutExpired:
         return False, "timeout"
@@ -347,7 +347,7 @@ def main():
     ap.add_argument("--kvspace", default="",
                     help="DSN，必填且只接受 shm://（如 shm:///tmp/kv.shm）；无默认值")
     ap.add_argument("--layout-bin", default=LAYOUT_BIN, help="kvlanglayout 路径")
-    ap.add_argument("--term-bin", default=TERM_BIN, help="byteseek 路径")
+    ap.add_argument("--term-bin", default=TERM_BIN, help="kvlang 路径")
     ap.add_argument("--case-timeout", type=int, default=CASE_TIMEOUT,
                     help=f"单用例运行超时（秒），默认 {CASE_TIMEOUT}")
     args = ap.parse_args()

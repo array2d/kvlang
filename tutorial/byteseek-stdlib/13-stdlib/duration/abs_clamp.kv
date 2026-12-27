@@ -6,7 +6,7 @@
 //   clamp lo: 2
 //   clamp mid: 4
 //   clamp hi: 6
-rwfunc test() -> () {
+def test() -> () {
 	time/duration/hours(2) -> h2:int64
 	time/duration/hours(7) -> h7:int64
 	time/duration/sub(h2, h7) -> neg5:int64

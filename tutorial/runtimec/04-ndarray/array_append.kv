@@ -4,7 +4,7 @@
 // 语义: compact [1,2,3] 显式转散列后追加 4，元素数用 scatterarray/len 读
 // 期望输出:
 //   4
-rwfunc test() -> () {
+def test() -> () {
 	a:[]int64 = [1, 2, 3]
 	b:'[int64]'int64 = scatterarray/newscatter(a)
 	scatterarray/append(b, 4) -> b

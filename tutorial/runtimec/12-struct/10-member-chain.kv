@@ -14,29 +14,29 @@ struct P {
 	x:int64=0
 	y:int64=0
 }
-rwfunc isnone(*N #root) -> (*int64 #r) {
+def isnone(*N #root) -> (*int64 #r) {
 	if (root == None) { 1 -> *r } else { 0 -> *r }
 }
-rwfunc rootval(*N #root) -> (*int64 #r) {
+def rootval(*N #root) -> (*int64 #r) {
 	*r = (*root)/val
 }
-rwfunc depth(*N #root) -> (*int64 #d) {
+def depth(*N #root) -> (*int64 #d) {
 	if (root == None) { 0 -> *d }
 	else {
 		l = depth((*root)/left)
 		*d = l + 1
 	}
 }
-rwfunc mk(*int64 #a, *int64 #b) -> (*P #r) {
+def mk(*int64 #a, *int64 #b) -> (*P #r) {
 	*a + 1 -> (*r)/x
 	*b -> (*r)/y
 }
-rwfunc mk2(*int64 #a) -> (*P #s, *P #t) {
+def mk2(*int64 #a) -> (*P #s, *P #t) {
 	_println("mk2 runs")
 	*a -> (*s)/x
 	*a + 10 -> (*t)/x
 }
-rwfunc test() -> () {
+def test() -> () {
 	t:'[int64]'N = {}
 	t/2:N = {val=9}
 	t/1:N = {val=7 left=&t/2}

@@ -5,7 +5,7 @@
 //   min=t0: true
 //   elapsed_ms >= 0: true
 //   elapsed_s >= 0: true
-rwfunc test() -> () {
+def test() -> () {
 	time/_now() -> t0:int64
 	3600000000000 -> h1:int64
 	t0 + h1 -> t1:int64

@@ -121,7 +121,7 @@ int main(void) {
                   (const kvspaceXvalueHead *)(const void *)value) == 16,
           "char empty len");
 
-    value = kvlangXvalueNewPtrFromKindexpr(store, next_key(), "int64", "/x");
+    value = kvlangXvalueNewPtrFromKindexpr(store, next_key(), "int64", "/x/@int64:65");
     CHECK(value != NULL, "ptr new");
     if (value) {
         const uint64_t len = kvspaceXvalueHeadTotalLen(
@@ -129,10 +129,15 @@ int main(void) {
         kvspaceXvalueHead h;
         memcpy(&h, value, sizeof h);
 
-        CHECK(len == KVSPACE_XVALUE_HEAD_LEN + 2 + 3 + 6, "ptr len");
-        CHECK(kvspaceXvalueHeadLen(&h) == 2, "ptr bodylen");
-        CHECK(memcmp(value + KVSPACE_XVALUE_HEAD_LEN, "/x", 2) == 0, "ptr body");
-        CHECK(attr_ok(value, len, 2, "*int64"), "ptr attr");
+        kvspace_segment_t path[2];
+        uint64_t count;
+        int64_t index = 65;
+        CHECK(kvspaceKeyDecode(value + KVSPACE_XVALUE_HEAD_LEN, h.bodylen, NULL, KVSPACE_KEY_BINARY,
+                               path, 2, &count) == 0 && count == 2 &&
+              path[0].type == KVSPACE_STRING && path[0].directory && path[0].length == 1 &&
+              !memcmp(path[0].data, "x", 1) && path[1].type == KVSPACE_INT64 && !path[1].directory &&
+              path[1].length == sizeof index && !memcmp(path[1].data, &index, sizeof index), "ptr body");
+        CHECK(attr_ok(value, len, h.bodylen, "*int64"), "ptr attr");
     }
 
     value = kvlangXvalueNewPtrFromKindexpr(store, next_key(), "", "/x");

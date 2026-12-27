@@ -9,7 +9,7 @@
 //   2
 //   3
 //   4
-rwfunc rotate() -> () {
+def rotate() -> () {
 	a:[]int64 = [1, 2, 3, 4, 5, 6, 7]
 	n:int64 = compactarray/_numel(a)
 	3 -> k:int64
@@ -55,7 +55,7 @@ rwfunc rotate() -> () {
 	}
 }
 
-rwfunc test() -> () {
+def test() -> () {
 
 	rotate()
 }

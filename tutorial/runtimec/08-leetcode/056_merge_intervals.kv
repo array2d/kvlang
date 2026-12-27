@@ -5,7 +5,7 @@
 //   [1,6]
 //   [8,10]
 //   [15,18]
-rwfunc bubble_sort(*int64 #n) -> () {
+def bubble_sort(*int64 #n) -> () {
 	i:int64 = 0
 	while (i < *n - 1) {
 		j:int64 = 0
@@ -28,7 +28,7 @@ rwfunc bubble_sort(*int64 #n) -> () {
 	}
 }
 
-rwfunc merge(*int64 #n) -> (*int64 #m) {
+def merge(*int64 #n) -> (*int64 #m) {
 	bubble_sort(*n)
 	ki = 0
 	/tmp/mi/{0} -> cur
@@ -55,7 +55,7 @@ rwfunc merge(*int64 #n) -> (*int64 #m) {
 	ki + 1 -> *m
 }
 
-rwfunc test() -> () {
+def test() -> () {
 	// init intervals in tmp storage
 	/tmp/mi:'[int64]'[2]int64 = {}
 	0 -> i0

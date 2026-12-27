@@ -2,12 +2,12 @@
 // 期望输出:
 //   python 1024
 //   exit= 0
-rwfunc run_proc(*'[int64]'[]char/utf32 #args,
+def run_proc(*'[int64]'[]char/utf32 #args,
 		*'[int64]'[]char/utf32 #envs) -> (*uint8 #code) {
-	networld/proc/_exec(*args, *envs) -> *code
+	networld/proc/_exec(*args, *envs) -> *code, _, _
 }
 
-rwfunc test() -> () {
+def test() -> () {
 	noenv:'[int64]'[]char/utf32 = {}
 	args:'[int64]'[]char/utf32 = {"python3", "-c", "print('python', 2**10)"}
 	run_proc(args, noenv) -> code:uint8

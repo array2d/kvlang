@@ -84,6 +84,7 @@ pub struct Param {
     pub by_ref: String,
     pub has_ty: bool,
     pub inplace: bool,
+    pub optional: bool,
 }
 
 impl Param {
@@ -98,11 +99,8 @@ impl Param {
 
     pub fn value_type(&self) -> String {
         let ty = self.ty.strip_suffix("...").unwrap_or(&self.ty);
-        if ty.starts_with('/') || ty.starts_with('*') {
-            format!("{}{ty}", self.by_ref)
-        } else {
-            ty.to_string()
-        }
+        let prefix = self.by_ref.strip_prefix(['*', '@']).unwrap_or(&self.by_ref);
+        format!("{prefix}{ty}")
     }
 }
 
@@ -113,8 +111,11 @@ pub struct FuncSig {
     pub returns: Vec<Param>,
 }
 
-fn param_decl(p: &Param) -> String {
+pub(crate) fn param_decl(p: &Param) -> String {
     let mut sb = String::new();
+    if p.optional {
+        sb.push_str("optional ");
+    }
     if p.inplace {
         sb.push_str("inplace ");
     }
@@ -132,7 +133,7 @@ fn param_decl(p: &Param) -> String {
 }
 
 impl FuncSig {
-    fn sig_string(&self, prefix: &str) -> String {
+    pub fn sig_string(&self, prefix: &str) -> String {
         let mut sb = String::new();
         sb.push_str(prefix);
         sb.push(' ');
@@ -159,10 +160,7 @@ impl FuncSig {
         self.params
             .iter()
             .chain(self.returns.iter())
-            .map(|p| {
-                let ty = p.ty.strip_suffix("...").unwrap_or(&p.ty);
-                ty.trim_start_matches(['*', '@']).to_string()
-            })
+            .map(Param::value_type)
             .collect()
     }
 
@@ -181,14 +179,14 @@ impl FuncSig {
 
 impl fmt::Display for FuncSig {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}", self.sig_string("rwfunc"))
+        write!(f, "{}", self.sig_string("def"))
     }
 }
 
 
 #[derive(Clone)]
 pub struct Func {
-    pub declaration: Option<Pos>,
+    pub declaration: Option<(Pos, Pos)>,
     pub comments: Vec<String>,
     pub sig: FuncSig,
     pub body: Vec<Stmt>,
@@ -202,7 +200,7 @@ impl Func {
             sb.push_str(c);
             sb.push('\n');
         }
-        sb.push_str(&self.sig.to_string());
+        sb.push_str(&self.sig.sig_string("def"));
         sb.push_str(" {\n");
         for st in &self.body {
             for c in stmt_comments(st) {
@@ -221,6 +219,7 @@ impl Func {
 
 #[derive(Clone)]
 pub struct RwkernelDecl {
+    pub implementation: Option<String>,
     pub comments: Vec<String>,
     pub sig: FuncSig,
     pub pkg: String,
@@ -228,7 +227,11 @@ pub struct RwkernelDecl {
 
 impl RwkernelDecl {
     pub fn sig_string(&self) -> String {
-        self.sig.sig_string("rwkernel")
+        let mut definition = self.sig.sig_string("def");
+        if let Some(source) = &self.implementation {
+            definition.push_str(&format!(" {{\n    c = {}\n}}", raw_string_lit(source)));
+        }
+        definition
     }
 }
 
@@ -238,6 +241,7 @@ pub struct Field {
     pub name: String,
     pub ty: String,
     pub default: Option<Expr>,
+    pub body: std::sync::Arc<[u8]>,
 }
 
 #[derive(Clone)]
@@ -304,6 +308,7 @@ pub enum CallKind {
 
 #[derive(Clone)]
 pub struct Expr {
+    pub named_members: bool,
     pub call_kind: CallKind,
     pub op: String,
     pub args: Vec<Expr>,
@@ -332,6 +337,7 @@ impl Expr {
 
 pub fn leaf(v: &str) -> Expr {
     Expr {
+        named_members: false,
         call_kind: CallKind::Syntax,
         op: String::new(),
         args: Vec::new(),
@@ -343,6 +349,7 @@ pub fn leaf(v: &str) -> Expr {
 
 pub fn str_lit(v: &str) -> Expr {
     Expr {
+        named_members: false,
         call_kind: CallKind::Syntax,
         op: String::new(),
         args: Vec::new(),
@@ -354,6 +361,7 @@ pub fn str_lit(v: &str) -> Expr {
 
 pub fn raw_str(v: &str) -> Expr {
     Expr {
+        named_members: false,
         call_kind: CallKind::Syntax,
         op: String::new(),
         args: Vec::new(),
@@ -365,6 +373,7 @@ pub fn raw_str(v: &str) -> Expr {
 
 pub fn int_lit(v: &str) -> Expr {
     Expr {
+        named_members: false,
         call_kind: CallKind::Syntax,
         op: String::new(),
         args: Vec::new(),
@@ -376,6 +385,7 @@ pub fn int_lit(v: &str) -> Expr {
 
 pub fn float_lit(v: &str) -> Expr {
     Expr {
+        named_members: false,
         call_kind: CallKind::Syntax,
         op: String::new(),
         args: Vec::new(),
@@ -387,6 +397,7 @@ pub fn float_lit(v: &str) -> Expr {
 
 pub fn call(op: &str, args: Vec<Expr>) -> Expr {
     Expr {
+        named_members: false,
         call_kind: CallKind::Syntax,
         op: op.to_string(),
         args,
@@ -399,6 +410,13 @@ pub fn call(op: &str, args: Vec<Expr>) -> Expr {
 impl Expr {
     pub fn infix_prec(op: &str) -> i32 {
         symbol::lookup(op).precedence
+    }
+
+    pub(crate) fn member_path(&self) -> String {
+        if let [base, member] = self.args.as_slice() {
+            return format!("{base}/{}", member.val);
+        }
+        self.to_string()
     }
 
     fn string_prec(&self, outer_prec: i32) -> String {
@@ -501,7 +519,7 @@ impl Instruction {
             }
         }
         if e.op == MEMBER_READ_OP && e.args.len() >= 2 {
-            return ("=".to_string(), vec![e.to_string()]);
+            return ("=".to_string(), vec![e.member_path()]);
         }
         let opcode = e.op.clone();
         let reads: Vec<String> = e

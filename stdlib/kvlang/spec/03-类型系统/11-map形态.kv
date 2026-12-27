@@ -1,0 +1,23 @@
+// 欢迎加入kvspace世界
+lib kvlang/spec/类型系统/map形态 {
+	r####"# map 形态
+
+map 数组的容器值是空 body 的 XValue（容器头）（langtype 为完整 map 类型，如 `'[int64]'int64`），各元素使用独立的 int64 路径段，成员由父目录列举。
+
+```kv
+nums:'[int64]'int64 = {10, 20, 30, 40}
+for (x in nums) { … }                    // 遍历位置型 map 的序号从 0 开始。表达式 nums/{i} 使用 i 的 int64 载荷，nums/2 按声明解析成相同类型的键。
+严格文本写作 nums/@int64:2。字符串成员 2 与这个整数成员独立。目录列举保留成员类型，排序由调用方完成。
+每个路径段只含一个字符串或一个标量。形如 [3,-1] 的指令坐标是普通字符串。
+
+## 两形态互转（显式，无隐式）
+
+| 算子 | 语义 |
+|------|------|
+| `scatterarray/newscatter(a)` | compact → map（散 key） |
+| `scatterarray/newcompact(b)` | map → compact |
+
+字面量初始化默认按括号定形态；`scatter`/`compact` 显式转换（见
+`tutorial/runtimec/04-ndarray/separated.kv`）。
+"#### -> /lib/kvlang/spec/类型系统/map形态
+}
