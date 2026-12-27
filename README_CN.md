@@ -7,7 +7,7 @@
 **在 KVSpace 中解释执行，在目标处理器上原生执行**<br>
 `rwfunc` → `rwkernel` → 指令集架构（ISA）
 
-[![CI](https://github.com/array2d/kvlang/actions/workflows/ci.yml/badge.svg)](https://github.com/array2d/kvlang/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Tutorial Examples](https://img.shields.io/badge/tutorials-236%20examples-4c1)](tutorial/) [![Spec](https://img.shields.io/badge/spec-84%20chapters-blueviolet)](stdlib/kvlang/spec/)
+[![CI](https://github.com/array2d/kvlang/actions/workflows/ci.yml/badge.svg)](https://github.com/array2d/kvlang/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Tutorial Examples](https://img.shields.io/badge/tutorials-298%20files-4c1)](tutorial/) [![Spec](https://img.shields.io/badge/spec-84%20chapters-blueviolet)](stdlib/kvlang/spec/)
 
 [English](README.md) · **简体中文**
 
@@ -378,33 +378,15 @@ def test() -> () {
 
 ## Tutorial
 
-236 个自包含示例（其中 228 个用 `// 期望输出` 头给出期望输出），按主题组织：
+[教程索引](tutorial/README.md) 按主题整理了 298 份 KVLang 文件，列出各组的依赖。可以先看[循环](tutorial/runtimec/03-control/while.kv)、[原键就地更新](tutorial/runtimec/12-struct/09-ptr-param-mutate.kv)和[快乐数](tutorial/runtimec/08-leetcode/202_happy_number.kv)。[LeetCode](tutorial/runtimec/08-leetcode/) 的 88 份题解单独成组。
 
-| 目录 | 主题 | 示例数 |
-|---|---|--:|
-| [`01-basics/`](tutorial/runtimec/01-basics/) | hello, arith, precision, numtypes, strings, … | 18 |
-| [`02-func/`](tutorial/runtimec/02-func/) | rwfunc, call, accumulator | 4 |
-| [`03-control/`](tutorial/runtimec/03-control/) | if, while, for, guess | 5 |
-| [`04-ndarray/`](tutorial/runtimec/04-ndarray/) | compact 数组、下标、多维 | 12 |
-| [`05-dict/`](tutorial/runtimec/05-dict/) | map、动态键、缺失键 → None | 3 |
-| [`06-algo/`](tutorial/runtimec/06-algo/) | gcd, collatz, power, factorial, … | 8 |
-| [`07-lib/`](tutorial/runtimec/07-lib/) | lib 块、嵌套、跨库、匿名 | 13 |
-| [`08-leetcode/`](tutorial/runtimec/08-leetcode/) | LeetCode 题解 | 88 |
-| [`09-debugger/`](tutorial/runtimec/09-debugger/) | debugger 内建 | 3 |
-| [`10-types/`](tutorial/runtimec/10-types/) | 带类型 map、嵌套类型、指针参数 | 8 |
-| [`11-string/`](tutorial/runtimec/11-string/) | 字符串操作 | 9 |
-| [`12-struct/`](tutorial/runtimec/12-struct/) | struct 声明、字段、指针、链表 | 10 |
-| [`13-stdlib/`](tutorial/runtimec/13-stdlib/) | stdlib：time、duration、kv、xv、math、string | 15 |
-| [`14-networld/`](tutorial/byteseek/14-networld/) | 进程 exec、文件系统、http | 10 |
-| [`15-vthread/`](tutorial/runtimec/15-vthread/) | vthread create/call/run | 4 |
-
+构建 KVLang 后可单独验证一道题。
 
 ```bash
-python3 tutorial/test.py --no-build --kvspace=shm:///tmp/tutorial --filter=11-string/09-printf
-python3 error_cases/error_test.py --kvspace=shm:///tmp/errors
+python3 tutorial/test.py --kvspace=shm:///tmp/tutorial --filter=08-leetcode/202_happy_number.kv
 ```
 
-`tutorial/test.py` 发现 `tutorial/` 下所有 `.kv`，提取 `// 期望输出` 期望，用 `bin/kvlanglayout` layout 后运行，再比对 stdout。tutorial 套件**就是**一致性测试：每条锚定示例的输出在所有后端逐字节一致，即为符合。`error_cases/` 有 37 个用例、覆盖 10 个诊断类别。
+需要验证错误诊断时，参见[反例集](error_cases/)。
 
 ## Benchmark
 

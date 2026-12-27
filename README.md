@@ -7,7 +7,7 @@
 **Interpreted in KVSpace and compiled for native execution**<br>
 `rwfunc` → `rwkernel` → instruction set architecture (ISA)
 
-[![CI](https://github.com/array2d/kvlang/actions/workflows/ci.yml/badge.svg)](https://github.com/array2d/kvlang/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Tutorial Examples](https://img.shields.io/badge/tutorials-236%20examples-4c1)](tutorial/) [![Spec](https://img.shields.io/badge/spec-84%20chapters-blueviolet)](stdlib/kvlang/spec/)
+[![CI](https://github.com/array2d/kvlang/actions/workflows/ci.yml/badge.svg)](https://github.com/array2d/kvlang/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Tutorial Examples](https://img.shields.io/badge/tutorials-298%20files-4c1)](tutorial/) [![Spec](https://img.shields.io/badge/spec-84%20chapters-blueviolet)](stdlib/kvlang/spec/)
 
 **English** · [简体中文](README_CN.md)
 
@@ -378,33 +378,15 @@ For an LLM-oriented one-page summary of the language, see [`stdlib/kvlang/kvlang
 
 ## Tutorial
 
-236 self-contained examples (`// 期望输出` headers give expected output for 228 of them), organized by topic:
+The [tutorial guide](tutorial/README.md) groups 298 KVLang files by topic and lists their dependencies. Start with [a loop](tutorial/runtimec/03-control/while.kv), [an in-place update](tutorial/runtimec/12-struct/09-ptr-param-mutate.kv) or [LeetCode 202](tutorial/runtimec/08-leetcode/202_happy_number.kv). The [LeetCode collection](tutorial/runtimec/08-leetcode/) keeps all 88 files together.
 
-| Directory | Topics | Examples |
-|---|---|--:|
-| [`01-basics/`](tutorial/runtimec/01-basics/) | hello, arith, precision, numtypes, strings, … | 18 |
-| [`02-func/`](tutorial/runtimec/02-func/) | rwfunc, call, accumulator | 4 |
-| [`03-control/`](tutorial/runtimec/03-control/) | if, while, for, guess | 5 |
-| [`04-ndarray/`](tutorial/runtimec/04-ndarray/) | compact arrays, subscript, multi-dim | 12 |
-| [`05-dict/`](tutorial/runtimec/05-dict/) | maps, dynamic keys, missing-key → None | 3 |
-| [`06-algo/`](tutorial/runtimec/06-algo/) | gcd, collatz, power, factorial, … | 8 |
-| [`07-lib/`](tutorial/runtimec/07-lib/) | lib blocks, nested, cross-lib, anonymous | 13 |
-| [`08-leetcode/`](tutorial/runtimec/08-leetcode/) | LeetCode solutions | 88 |
-| [`09-debugger/`](tutorial/runtimec/09-debugger/) | debugger builtin | 3 |
-| [`10-types/`](tutorial/runtimec/10-types/) | typed maps, nested types, pointer arguments | 8 |
-| [`11-string/`](tutorial/runtimec/11-string/) | string operations | 9 |
-| [`12-struct/`](tutorial/runtimec/12-struct/) | struct declaration, fields, pointers, lists | 10 |
-| [`13-stdlib/`](tutorial/runtimec/13-stdlib/) | stdlib libs: time, duration, kv, xv, math, string | 15 |
-| [`14-networld/`](tutorial/byteseek/14-networld/) | process exec, filesystem, http | 10 |
-| [`15-vthread/`](tutorial/runtimec/15-vthread/) | vthread create/call/run | 4 |
-
+Run one example after building KVLang.
 
 ```bash
-python3 tutorial/test.py --no-build --kvspace=shm:///tmp/tutorial --filter=11-string/09-printf
-python3 error_cases/error_test.py --kvspace=shm:///tmp/errors
+python3 tutorial/test.py --kvspace=shm:///tmp/tutorial --filter=08-leetcode/202_happy_number.kv
 ```
 
-`tutorial/test.py` discovers every `.kv` under `tutorial/`, extracts the `// 期望输出` expectations, lays the file out with `bin/kvlanglayout` and runs it, then matches stdout. The tutorial suite **is** the conformance test: an implementation conforms when, for each anchored example, the output is byte-identical on every backend. `error_cases/` holds 37 cases across 10 diagnostic categories.
+See the [diagnostic cases](error_cases/) for programs that are expected to fail.
 
 ## Benchmark
 
