@@ -907,23 +907,32 @@ static void lowerFunction(Module &module, const Function &function, bool region,
                 Value *value = output.type == "bool" ? builder.CreateZExt(present, word) : builder.CreateLoad(word, memberValue);
                 builder.CreateStore(value, slots.at(output.name));
             }
-        } else if (!step.dimensions.empty()) {
-            requireBinding(step.writes.front().name);
+        } else if (arrayRead(step.target) || step.target == "compactarray/_set") {
+            auto &output = step.writes.front();
+            requireBinding(output.name);
             bool write = step.target == "compactarray/_set";
-            Value *offset = builder.getInt64(0);
-            for (size_t axis = 0; axis < step.dimensions.size(); ++axis) {
-                auto width = builder.getInt64(step.dimensions[axis]);
-                auto index = arguments[axis + !write];
-                failAtRow(builder.CreateICmpUGE(index, width), builder.getInt32(-ERANGE), row);
-                offset = builder.CreateAdd(builder.CreateMul(offset, width), index);
+            auto array = builder.CreateIntToPtr(write ? load(output) : arguments[0], builder.getPtrTy());
+            auto length = [&] {
+                auto header = builder.CreateGEP(builder.getInt8Ty(), array, builder.getInt64(-int64_t(KVSPACE_XVALUE_HEAD_LEN)));
+                return builder.CreateLShr(builder.CreateAlignedLoad(word, header, llvm::Align(1)), 3);
+            };
+            if (step.target == "compactarray/_numel") {
+                builder.CreateStore(length(), slots.at(output.name));
+            } else {
+                Value *offset = builder.getInt64(0);
+                auto rank = step.dimensions.empty() ? 1 : step.dimensions.size();
+                for (size_t axis = 0; axis < rank; ++axis) {
+                    auto width = step.dimensions.empty() ? length() : builder.getInt64(step.dimensions[axis]);
+                    auto index = arguments[axis + !write];
+                    failAtRow(builder.CreateICmpUGE(index, width), builder.getInt32(-ERANGE), row);
+                    offset = builder.CreateAdd(builder.CreateMul(offset, width), index);
+                }
+                auto address = builder.CreateGEP(word, array, offset);
+                if (write)
+                    builder.CreateAlignedStore(arguments.back(), address, llvm::Align(1));
+                else
+                    builder.CreateStore(builder.CreateAlignedLoad(word, address, llvm::Align(1)), slots.at(output.name));
             }
-            auto array = builder.CreateIntToPtr(write ? load(step.writes.front()) : arguments[0], builder.getPtrTy());
-            auto address = builder.CreateGEP(word, array, offset);
-            if (write)
-                builder.CreateAlignedStore(arguments.back(), address, llvm::Align(1));
-            else
-                builder.CreateStore(builder.CreateAlignedLoad(word, address, llvm::Align(1)),
-                                    slots.at(step.writes.front().name));
         } else if (step.function) {
             Value *calleeDepth = depth;
             if (function.frameWords) {

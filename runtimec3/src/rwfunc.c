@@ -571,7 +571,7 @@ static int read_operand(const Frame *frame, int column, uint8_t *type, uint64_t 
     if (compiled && !*type && *operand.type.data == '[') {
         Slice declared;
         REQUIRE_SUCCESS(target_parameter(frame, compiled, strlen(compiled), column, &declared, NULL));
-        if (!same_bytes(declared, operand.type)) return -EINVAL;
+        if (!slot_type_matches(declared, operand.type)) return -EINVAL;
         *type = RWKERNEL_READ_ARRAY;
         return bind_array(operand, value);
     }
@@ -1124,7 +1124,7 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
             }
             REQUIRE_SUCCESS(lookup_key(frame->space, NULL, path.data, path.length, KVSPACE_KEY_BINARY, &operand));
         }
-        if (!same_bytes(operand.type, declared))
+        if (!slot_type_matches(declared, operand.type))
             return -EINVAL;
         types[i] &= ~RWKERNEL_OPTIONAL;
         if (rwkernel_group_binding(types[i])) {

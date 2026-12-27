@@ -62,6 +62,7 @@ typedef struct kvlangXvalueLangtype {
 
 void kvlangXvalueLangtypeParse(kvlangXvalueStringView text,
                              kvlangXvalueLangtype *output);
+bool kvlangXvalueLangtypeMatches(kvlangXvalueStringView declared, kvlangXvalueStringView actual);
 
 #ifdef __cplusplus
 }
@@ -74,6 +75,24 @@ void kvlangXvalueLangtypeParse(kvlangXvalueStringView text,
 
 
 #include <string.h>
+
+bool kvlangXvalueLangtypeMatches(kvlangXvalueStringView declared, kvlangXvalueStringView actual) {
+    if (declared.size == actual.size && !memcmp(declared.data, actual.data, declared.size))
+        return true;
+    if (declared.size < 3 || actual.size < 3 || declared.data[0] != '[' || actual.data[0] != '[')
+        return false;
+    bool ranked = declared.data[1] == '+' && declared.data[2] == ']';
+    if (!ranked && declared.data[1] != ']') return false;
+    size_t suffix = ranked ? 3 : 2;
+    size_t index = 1;
+    while (index < actual.size && actual.data[index] != ']') {
+        char character = actual.data[index++];
+        if (ranked && character == ',') continue;
+        if (character < '0' || character > '9') return false;
+    }
+    return index < actual.size && declared.size - suffix == actual.size - index - 1 &&
+        !memcmp(declared.data + suffix, actual.data + index + 1, declared.size - suffix);
+}
 
 typedef struct kvlangxvalue_langtype_scalar_entry {
     const char *text;

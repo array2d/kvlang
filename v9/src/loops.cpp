@@ -26,8 +26,7 @@ class Flow {
     bool loopInstruction(const Instruction &step) const {
         if (step.target == function.name || step.target == "_return") return false;
         if (!primitive(step.target) && !step.function && !utf32Access(step.target) && !numericConversion(step.target) &&
-            step.target != "compactarray/_at" &&
-            step.target != "compactarray/_set" && step.implementation != integerMemberLookup &&
+            !arrayRead(step.target) && step.target != "compactarray/_set" && step.implementation != integerMemberLookup &&
             step.implementation != integerMemberStore &&
             library.implementationTarget(step.target) != "compute")
             return false;
@@ -50,7 +49,7 @@ class Flow {
                        (step.function && readView(value.type)) ||
                        (!index && step.implementation == integerMemberLookup && rwkernel_map_binding(loopInput(value.type)))) {
                 if (!input || (value.name.empty() && !utf32Access(step.target))) return false;
-            } else if (!index && step.target == "compactarray/_at") {
+            } else if (!index && arrayRead(step.target)) {
                 if (loopInput(value.type) != RWKERNEL_READ_ARRAY || value.name.empty() ||
                     (!input && !function.inplace.contains(value.name))) return false;
             } else if (!scalar(value.type) || (!input && !function.inplace.contains(value.name))) {

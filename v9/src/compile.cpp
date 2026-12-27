@@ -1,5 +1,6 @@
 #include "compiler.hpp"
 #include <charconv>
+#include <kvlangxvalue/langtype.h>
 #include <ranges>
 #include <rwkernel_argument.h>
 
@@ -136,27 +137,36 @@ static void arrayAccess(const Library &library, Kernel &kernel, Instruction &ste
     bool write = step.target == "compactarray/_set";
     auto &array = write ? step.writes.front() : step.reads.front();
     const auto &type = array.type;
-    require(loopInput(type) == RWKERNEL_READ_ARRAY && !array.name.empty(), "expected fixed array");
-    auto cursor = type.data() + 1;
+    require(loopInput(type) == RWKERNEL_READ_ARRAY && !array.name.empty(), "expected a compact array");
     auto end = type.data() + type.find(']');
+    string element(end + 1);
+    require(library.text(base + "/.implementation/c/target") == "slot", "expected array slot kernel");
+    auto signature = library.text(base, "def rwkernel");
+    auto input = library.parameter(base, -1);
+    auto output = library.parameter(base, 1);
+    library.bindBuiltin(kernel, step.target);
+    if (step.target == "compactarray/_numel") {
+        require(step.reads.size() == 1 && signature == string("\1\0\1\0\0", 5) &&
+                    accepts(input, "[+]" + element) && output == "int64", "invalid array count signature");
+        typed(step.writes.front(), output);
+        return;
+    }
+    auto cursor = type.data() + 1;
+    require(*cursor != '+', "indexed access requires a known array rank");
+    require(!write || cursor != end, "array write needs a fixed shape");
     uint64_t bytes = 8;
-    while (true) {
+    while (cursor != end) {
         uint32_t width;
         auto [next, error] = std::from_chars(cursor, end, width);
         require(error == std::errc() && bytes * width <= UINT32_MAX, "invalid dimension " + type);
         bytes *= width;
         step.dimensions.push_back(width);
         if (next == end) break;
-        require(*next == ',', "invalid shape " + type);
+        require(*next == ',' && next + 1 < end, "invalid shape " + type);
         cursor = next + 1;
     }
-    require(step.dimensions.size() <= 64 && step.reads.size() == 1 + step.dimensions.size(),
-            "wrong array rank");
-    string element(end + 1);
-    require(library.text(base + "/.implementation/c/target") == "slot", "expected array slot kernel");
-    auto signature = library.text(base, "def rwkernel");
-    auto input = library.parameter(base, -1);
-    auto output = library.parameter(base, 1);
+    auto rank = step.dimensions.empty() ? 1 : step.dimensions.size();
+    require(rank <= 64 && step.reads.size() == 1 + rank, "wrong array rank");
     if (write) {
         auto &outputs = kernel.functions.front().outputs;
         auto destination = std::ranges::find(outputs, array.name, &Operand::name);
@@ -173,7 +183,6 @@ static void arrayAccess(const Library &library, Kernel &kernel, Instruction &ste
         for (size_t index = 1; index < step.reads.size(); ++index) typed(step.reads[index], "int64");
         typed(step.writes.front(), element);
     }
-    library.bindBuiltin(kernel, step.target);
 }
 
 static void bindField(const Library &library, Operand &input, const Operand &group, int column) {
@@ -333,7 +342,7 @@ static void operation(const Library &library, Kernel &kernel, Instruction &step)
         typed(step.writes.front(), "bool");
         return;
     }
-    if (name == "compactarray/_at" || name == "compactarray/_set")
+    if (arrayRead(name) || name == "compactarray/_set")
         return arrayAccess(library, kernel, step);
     auto base = "/lib/" + name;
     bool registered = library.find(base);
@@ -649,7 +658,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
             }
             bool member = step.target == "kvlang/_resolvekey" || step.implementation == integerMemberLookup;
             if (!step.function && !member && !primitive(step.target) && !numericConversion(step.target) &&
-                step.target != "compactarray/_at" && step.target != "compactarray/_set")
+                !arrayRead(step.target) && step.target != "compactarray/_set")
                 requireCompute(library, step.target);
             for (size_t index = 0; index < step.reads.size(); ++index) {
                 auto &input = step.reads[index];
@@ -675,7 +684,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
                             "view needs a matching bound input");
                     continue;
                 }
-                if (step.target == "compactarray/_at" && index == 0) {
+                if (arrayRead(step.target) && index == 0) {
                     require(types.contains(input.name) && types.at(input.name) == input.type,
                             "array type mismatch");
                     continue;
@@ -708,8 +717,13 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
                 auto bind = [&](Operand &argument, const Operand &parameter, int column) {
                     if (argument.name == "_" && !child->optional.contains(parameter.name))
                         throw Failure("only optional parameters allow _", "missing-binding", {}, column);
-                    if (column < 0 && readView(parameter.type) && (argument.name == "_" || argument.type == parameter.type))
-                        return;
+                    if (column < 0 && readView(parameter.type)) {
+                        if (argument.name == "_" || kvlangXvalueLangtypeMatches(
+                                {parameter.type.data(), parameter.type.size()}, {argument.type.data(), argument.type.size()}))
+                            return;
+                        if (argument.type.starts_with("[+]") && parameter.type.starts_with("[]"))
+                            throw Unsupported("cannot establish a single array axis for " + step.target);
+                    }
                     typed(argument, parameter.type, column);
                 };
                 for (size_t i = 0; i < step.reads.size(); ++i)
