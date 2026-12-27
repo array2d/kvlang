@@ -482,7 +482,9 @@ struct Continuations {
         reject(builder, builder.CreateICmpUGE(depth, load(field(RWKERNEL_DEPTH_LIMIT))), builder.getInt32(-EOVERFLOW));
         auto fresh = builder.CreateICmpEQ(depth, builder.getInt64(0));
         for (size_t i = 0; i < function.inputs.size(); ++i) {
-            auto value = builder.CreateSelect(fresh, body->getArg(1 + i), load(field(RWKERNEL_ARGUMENTS + i)));
+            Value *value = body->getArg(1 + i);
+            if (!readView(function.inputs[i].type))
+                value = builder.CreateSelect(fresh, value, load(field(RWKERNEL_ARGUMENTS + i)));
             builder.CreateStore(value, slots.at(function.inputs[i].name));
         }
     }
@@ -547,7 +549,8 @@ struct Continuations {
                              pause, blocks.at(function.entry));
         builder.SetInsertPoint(pause);
         for (size_t i = 0; i < arguments.size(); ++i)
-            builder.CreateStore(arguments[i], field(RWKERNEL_ARGUMENTS + i));
+            builder.CreateStore(readView(function.inputs[i].type) ? builder.getInt64(0) : arguments[i],
+                                field(RWKERNEL_ARGUMENTS + i));
         builder.CreateRet(builder.getInt32(RWKERNEL_SUSPENDED));
     }
 

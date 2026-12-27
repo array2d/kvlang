@@ -559,6 +559,7 @@ static LeafReturn planLeaf(const Function &function, const Diagnostics &diagnost
         std::set<uint32_t> seen;
         while (seen.insert(row).second && path.size() < budget) {
             auto &step = function.rows.at(row);
+            if (std::ranges::any_of(step.reads, [](const auto &input) { return !input.field.empty(); })) break;
             if (step.target == "_return" || step.target == "_branch") return row;
             if (!primitive(step.target) || step.target == "_div" || step.target == "_mod" ||
                 step.target == "_isnullptr" || !step.implementation.empty()) break;
@@ -621,6 +622,8 @@ static void planContinuations(const Kernel &kernel, Function &function) {
         auto saved = live.at(step.successors.front());
         saved.erase(step.writes.front().name);
         saved.erase(function.outputs.front().name);
+        for (const auto &input : function.inputs)
+            if (readView(input.type)) saved.erase(input.name);
         std::erase_if(saved, [&](const auto &name) { return function.frameLocals.contains(name); });
         size_t words = 1 + saved.size() + 2 * function.frameLocals.size();
         if (words > UINT16_MAX) throw Unsupported("too many live values at recursive call");
@@ -634,20 +637,16 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
     kernel.sources.emplace_back(function.name, function.ctime);
     bool region = kernel.exit && &function == &kernel.functions.front();
     std::map<string, string> types;
-    auto requireView = [&] {
-        require(std::ranges::none_of(function.rows, [&](const auto &row) {
-            return row.second.function && row.second.target == function.name;
-        }), "cannot suspend a transient view across recursive calls");
-    };
     for (auto &input : function.inputs) {
-        if (readView(input.type)) requireView();
-        else typed(input, input.type);
+        if (!readView(input.type)) typed(input, input.type);
         types[input.name] = input.type;
     }
     for (auto &output : function.outputs) {
         if (loopInput(output.type) == RWKERNEL_READ_ARRAY) {
             require(&function == &kernel.functions.front(), "nested array output requires a separate call");
-            requireView();
+            require(std::ranges::none_of(function.rows, [&](const auto &row) {
+                return row.second.function && row.second.target == function.name;
+            }), "cannot suspend a writable array across recursive calls");
             if (region || function.inplace.contains(output.name)) types[output.name] = output.type;
             continue;
         }
@@ -726,6 +725,9 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
                             step.writes.size() == child->outputs.size(),
                         "wrong argument count for " + step.target);
                 auto bind = [&](Operand &argument, const Operand &parameter, int column) {
+                    if (step.target == function.name && column < 0 && readView(parameter.type))
+                        require(argument.name == parameter.name && argument.field.empty(),
+                                "recursive calls must preserve the original read-only key in " + parameter.name);
                     if (argument.name == "_" && !child->optional.contains(parameter.name))
                         throw Failure("only optional parameters allow _", "missing-binding", {}, column);
                     if (column < 0 && readView(parameter.type)) {

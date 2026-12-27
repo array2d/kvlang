@@ -694,6 +694,8 @@ jobs:
                   if (!strcmp(argv[2], "pause_fib")) {
                       assert(inputs[0] == 9 && inputs[1] == 7 && inputs[2] == 8);
                       inputs[2] = 0;
+                  } else if (!strcmp(argv[2], "pause_tree")) {
+                      assert(inputs[0] == 0 && inputs[1] == 2);
                   } else if (!strcmp(argv[2], "pause_write")) {
                       assert(inputs[0] == 7 && inputs[1] == 1 && inputs[3] == 8 && inputs[4] == 0);
                   } else if (!strcmp(argv[2], "pause_optional")) {
@@ -1042,6 +1044,16 @@ jobs:
           test "$(bin/kvlang resume "$store" "$pending")" = 34
           pending=$("$RUNNER_TEMP/launchrwkernel" "$store" pause_nq)
           test "$(bin/kvlang resume "$store" "$pending")" = 44
+          tree_store="shm://$RUNNER_TEMP/tree"
+          bin/kvlanglayout rwkernel "$tree_store" clang "${kernels[@]}"
+          sed 's/def test()/def pause_tree()/' tutorial/08-leetcode/104_max_tree_depth.kv | bin/kvlanglayout /dev/stdin "$tree_store"
+          test "$(bin/kvlang run "$tree_store" /lib/pause_tree)" = 3
+          bin/v9 compile "$tree_store" /lib/max_depth | grep -Fx '/rwkernel/llvm/_max_depth'
+          pending=$("$RUNNER_TEMP/launchrwkernel" "$tree_store" pause_tree)
+          test "$(bin/kvlang resume "$tree_store" "$pending")" = 3
+          bin/kvlanglayout tutorial/08-leetcode/100_same_tree.kv "$tree_store"
+          bin/v9 compile "$tree_store" /lib/same | grep -Fx '/rwkernel/llvm/_same'
+          test "$(bin/kvlang run "$tree_store" /lib/test)" = $'true\nfalse'
           bin/kvlanglayout /dev/stdin "$store" <<'SOURCE'
           def sum_optional(*int64 #n, optional *int64 #delta) -> (*int64 #total) {
               if (*n == 0) {
