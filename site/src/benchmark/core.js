@@ -108,7 +108,9 @@ function inputNum(input) {
 
 /** 过滤有效行，按 case 分组并按规模点数值排序。 */
 export function normalizeRows(rows) {
-  const ok = rows.filter((r) => r.valid === "True" && r.kvlang_shm_ns !== "");
+  const ok = rows.filter((r) => r.valid === "True" && (
+    paired(r) ? [...FUSION, ...BASELINES].every(({ key }) => measured(r[key])) : measured(r.kvlang_shm_ns)
+  ));
   const grouped = new Map();
   for (const r of ok) {
     if (!grouped.has(r.case)) grouped.set(r.case, []);
@@ -130,7 +132,8 @@ export function rowCount(groups) {
 export function formatNs(ns) {
   if (ns === "" || ns == null) return "—";
   const n = Number(ns);
-  if (!Number.isFinite(n) || n <= 0) return "—";
+  if (!Number.isFinite(n) || n < 0) return "—";
+  if (n === 0) return "0 ns";
   if (n < 1e3) return `${n.toPrecision(3)} ns`;
   if (n < 1e6) return `${(n / 1e3).toPrecision(3)} µs`;
   if (n < 1e9) return `${(n / 1e6).toPrecision(3)} ms`;
@@ -159,14 +162,35 @@ export function buildMetaHtml(meta, labels, csvHref) {
   return parts.join(" · ");
 }
 
-const SERIES = [
-  { key: "kvlang_shm_ns", cls: "s1", shape: 0 },
-  { key: "kvlang_fs_ns", cls: "s2", shape: 1 },
-  { key: "kvlang_redis_ns", cls: "s3", shape: 2 },
-  { key: "python_ns", cls: "s4", shape: 3 },
-  { key: "rust_ns", cls: "s5", shape: 0 },
-  { key: "c_ns", cls: "s6", shape: 1 },
+const FUSION = [
+  { key: "kvlang_interpreted_ns", cls: "s2", shape: 1 },
+  { key: "kvlang_fused_ns", cls: "s1", shape: 0 },
 ];
+const HISTORICAL = [
+  { key: "kvlang_shm_ns", cls: "s1", shape: 0, label: "KVLang shm" },
+  { key: "kvlang_fs_ns", cls: "s2", shape: 1, label: "KVLang fs" },
+  { key: "kvlang_redis_ns", cls: "s3", shape: 2, label: "KVLang redis" },
+];
+const BASELINES = [
+  { key: "c_ns", cls: "s6", shape: 1, label: "C" },
+  { key: "rust_ns", cls: "s5", shape: 0, label: "Rust" },
+  { key: "python_ns", cls: "s4", shape: 3, label: "Python" },
+];
+
+function measured(value) {
+  return /^\d+$/.test(value);
+}
+
+function paired(row) {
+  return Number(row?.harness_rev) >= 6;
+}
+
+function seriesFor(groups, labels) {
+  const modes = paired(groups[0]?.points[0])
+    ? FUSION.map((item, index) => ({ ...item, label: labels.series[index] }))
+    : HISTORICAL.filter(({ key }) => groups.some((g) => g.points.some((p) => measured(p[key]))));
+  return [...modes, ...BASELINES];
+}
 
 const Y_MIN = 1e2;
 const Y_MAX = 1e9;
@@ -223,12 +247,11 @@ export function buildChartSvg(groups, labels) {
     `<g class="bench-legend">`,
   );
 
-  // 图例：6 项，颜色 + 点形与图中一致
-  const itemW = width / 6;
-  SERIES.forEach((s, i) => {
+  const series = seriesFor(groups, labels);
+  const itemW = width / series.length;
+  series.forEach(({ shape, cls, label }, i) => {
     const x = i * itemW + 10;
-    const label = (labels.series || [])[i] || s.key;
-    parts.push(legendItem(s.shape, s.cls, x, 10));
+    parts.push(legendItem(shape, cls, x, 10));
     parts.push(
       `<text class="bench-legend-label" x="${(x + 7).toFixed(1)}" y="13">${escapeXml(label)}</text>`,
     );
@@ -263,7 +286,7 @@ export function buildChartSvg(groups, labels) {
         );
       }
     }
-    for (const s of SERIES) {
+    for (const s of series) {
       let d = "";
       let pen = false;
       const marks = [];
@@ -299,7 +322,8 @@ export function buildChartSvg(groups, labels) {
 
 /** 全部有效行的表格；单位自适应。 */
 export function buildTableHtml(groups, labels) {
-  const head = labels.tableHeaders
+  const series = seriesFor(groups, labels);
+  const head = [...labels.tableHeaders, ...series.map((item) => item.label)]
     .map((h) => `<th scope="col">${escapeXml(h)}</th>`)
     .join("");
   const body = groups
@@ -308,12 +332,7 @@ export function buildTableHtml(groups, labels) {
       const cells = [
         escapeXml(p.case || ""),
         escapeXml(p.input || ""),
-        formatNs(p.kvlang_shm_ns),
-        formatNs(p.kvlang_fs_ns),
-        formatNs(p.kvlang_redis_ns),
-        formatNs(p.python_ns),
-        formatNs(p.rust_ns),
-        formatNs(p.c_ns),
+        ...series.map(({ key }) => formatNs(p[key])),
       ];
       return `<tr>${cells.map((c) => `<td>${c}</td>`).join("")}</tr>`;
     })
@@ -358,12 +377,8 @@ function cellRatios(points, numKey, denKey) {
     .join("<br>");
 }
 
-/**
- * 多版本对比表：列为 10 个 case，每个版本 3 行（耗时 / vs Python / vs C）。
- * 每格竖排该 case 的三个输入点；vs C 行是主口径（C=1），加强调色。
- */
 export function buildVersionsTableHtml(versions, labels) {
-  const [timeLabel, pyLabel, cLabel] = labels.versionRowLabels || ["time", "vs Python", "vs C"];
+  const [timeLabel, speedupLabel, cLabel, rustLabel, pythonLabel] = labels.versionRowLabels;
   const cases = versions[0].groups.map((g) => g.case);
   const head = ["<th scope=\"col\">Version</th>"]
     .concat(cases.map((c) => `<th scope="col">${escapeXml(c)}</th>`))
@@ -374,12 +389,18 @@ export function buildVersionsTableHtml(versions, labels) {
         `<tr class="${cls}"><th scope="row">${escapeXml(label)}</th>${v.groups
           .map((g) => (g.points.length ? `<td>${cell(g.points)}</td>` : "<td>—</td>"))
           .join("")}</tr>`;
-      const cols = (points) => cellLines(points, "kvlang_shm_ns");
+      const automatic = paired(v.groups[0].points[0]);
+      const key = automatic ? "kvlang_fused_ns" : "kvlang_shm_ns";
       return [
         `<tr class="bench-ver"><th colspan="${cases.length + 1}">${escapeXml(v.version)}</th></tr>`,
-        row("", timeLabel, cols),
-        row("bench-py", pyLabel, (points) => cellRatios(points, "kvlang_shm_ns", "python_ns")),
-        row("bench-c", cLabel, (points) => cellRatios(points, "kvlang_shm_ns", "c_ns")),
+        ...(automatic ? [
+          row("", labels.series[0], (points) => cellLines(points, "kvlang_interpreted_ns")),
+          row("", labels.series[1], (points) => cellLines(points, key)),
+          row("", speedupLabel, (points) => cellRatios(points, "kvlang_interpreted_ns", key)),
+        ] : [row("", timeLabel, (points) => cellLines(points, key))]),
+        row("bench-c", cLabel, (points) => cellRatios(points, key, "c_ns")),
+        row("", rustLabel, (points) => cellRatios(points, key, "rust_ns")),
+        row("bench-py", pythonLabel, (points) => cellRatios(points, key, "python_ns")),
       ];
     })
     .join("");

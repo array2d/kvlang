@@ -421,43 +421,35 @@
   },
   "benchmarks": {
     "title": "基准测试",
-    "lead": "每个 case 有四份逻辑等价的实现。kvlang <strong>目前仍比</strong> Python、Rust、C 慢；这些图表用于追踪它收敛的速度。",
+    "lead": "十个程序各跑三档输入。第 6 版基准在独立的 KVSpace 中分别测量纯解释和 v9 自动融合，并与 C、Rust、Python 核对结果。",
     "chartTitle": "最新结果",
     "versionsTitle": "版本对比",
-    "versionsLead": "每个版本每 case 三行：耗时、相对 Python 的比值、以及主口径——相对 C 的比值（C=1）。每格竖排该 case 的三个输入点。",
-    "versionsNote": "所有运行在同一 CPU 型号上（另有注明除外）；换过 CPU 的 v0.2.17 快照已排除。比值 = kvlang / 基线，越小越快；C 为参考基线（相对 C = 1 是主口径）。",
+    "versionsLead": "每格按输入规模从小到大排列。第 6 版分别列出两种 KVLang 耗时和融合加速比。早期版本保留原有共享内存耗时。",
+    "versionsNote": "加速比等于纯解释耗时除以自动融合耗时，越大越好。与其他语言的比值用自动融合耗时或该版本原有耗时除以对应基线，越小越好。请在相同处理器和测量口径下对比。",
     "versionRowLabels": [
-      "耗时",
-      "vs Python",
-      "vs C"
+      "KVLang shm",
+      "融合加速比",
+      "相对 C",
+      "相对 Rust",
+      "相对 Python"
     ],
-    "note": "ns/µs/ms 自动选择单位；缺值显示为 —。",
+    "note": "表中 0 ns 表示计时器没有测到时间差。对数图只显示正数，缺失的比值显示为 —。",
     "versionLabel": "数据来自",
     "fullResults": "完整结果（{n} 行）",
     "series": [
-      "kvlang shm",
-      "kvlang fs",
-      "kvlang redis",
-      "Python",
-      "Rust",
-      "C"
+      "KVLang 纯解释",
+      "v9 自动融合"
     ],
     "tableHeaders": [
       "Case",
-      "Input",
-      "shm",
-      "fs",
-      "redis",
-      "Python",
-      "Rust",
-      "C"
+      "Input"
     ],
     "sourceLabel": "benchmark/README.md",
     "sourceHref": "https://github.com/array2d/kvlang/blob/master/benchmark/README.md",
     "dateLabel": "测量于",
     "rawCsvLabel": "原始 CSV",
     "axisTitle": "耗时（ns，对数刻度）",
-    "desc": "十个基准用例的纳秒级耗时（对数刻度），对比 kvlang（shm、fs、redis）与 Python、Rust、C。",
+    "desc": "十个程序在三档输入下的运行耗时，纵轴为对数刻度。",
     "meta": {
       "title": "基准测试 — kvlang",
       "description": "kvlang 的跨语言基准套件：十个冻结 case 在固定规模阶梯上的耗时，以及相对 Python 与 C（C=1）的比值，逐版本对比。",
