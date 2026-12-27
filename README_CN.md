@@ -85,7 +85,6 @@ kvlang/
 ├── rwkernel/             C 读写码源码与宿主入口
 ├── stdlib/               标准库；stdlib/kvlang/spec/ 即规范
 ├── tutorial/             示例，同时是一致性测试套件
-├── error_cases/          期望诊断用例
 ├── benchmark/            跨语言、跨后端性能基准
 ├── extruntime_tutorial/  扩展 runtime 示例：json（Go）、numpy（Python）
 ├── extensions/kvlang/    .kv 的 VS Code 语言支持
@@ -385,8 +384,6 @@ def test() -> () {
 ```bash
 python3 tutorial/test.py --kvspace=shm:///tmp/tutorial --filter=08-leetcode/202_happy_number.kv
 ```
-
-需要验证错误诊断时，参见[反例集](error_cases/)。
 
 ## Benchmark
 

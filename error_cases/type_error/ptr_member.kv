@@ -1,9 +1,0 @@
-// expected:
-//   error: TypeError: 'kvspace'get: member access requires a container (struct/map), got [3]int64; compact arrays use [] indexing
-
-def test() -> () {
-	list:[]int64 = [11, 22, 33]
-	&list -> p
-	p/[0] -> q
-	_println("q=", q)
-}

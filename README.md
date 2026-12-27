@@ -85,7 +85,6 @@ kvlang/
 ├── rwkernel/             C kernel sources and host entry point
 ├── stdlib/               standard library; stdlib/kvlang/spec/ is the specification
 ├── tutorial/             examples, which double as the conformance suite
-├── error_cases/          expected-diagnostic cases
 ├── benchmark/            cross-language, cross-backend benchmarks
 ├── extruntime_tutorial/  example extension runtimes: json (Go), numpy (Python)
 ├── extensions/kvlang/    VS Code language support for .kv files
@@ -385,8 +384,6 @@ Run one example after building KVLang.
 ```bash
 python3 tutorial/test.py --kvspace=shm:///tmp/tutorial --filter=08-leetcode/202_happy_number.kv
 ```
-
-See the [diagnostic cases](error_cases/) for programs that are expected to fail.
 
 ## Benchmark
 

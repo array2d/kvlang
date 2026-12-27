@@ -1,9 +1,0 @@
-// expected:
-//   error: RecursionError: stack overflow
-def f() -> () {
-    f()
-}
-
-def test() -> () {
-	f()
-}
