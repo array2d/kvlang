@@ -68,7 +68,7 @@ lib math {
 
 `def Point/ { x:int64=0 }` 将 `def struct` 原型登记在 `/lib/Point/`。成员 `/lib/Point/x` 的类型为 `int64`，值为默认值 0。
 
-`p/:Point/ = {x=3}` 生成 `struct/_new`。第一个读槽指定原型，随后每对读槽依次给出字段名和初值，写槽指定目标键。layout 按原型检查字段和类型，保留原函数源码。读写码的实现须另行登记。
+`def struct/_new() -> (struct #result)` 只有一个写槽，必须绑定具体结构体类型。`p/:Point/ = {x=3}` 先生成 `struct/_new() -> p/:Point/`，再生成 `3 -> p/x`。原型路径 `/lib/Point/` 存在写槽的类型中。嵌套初值按字段路径展开。layout 在写入前检查所有字段，`.src` 保留原文。
 
 	"#### -> /lib/kvlang/spec/layout语义/rwfunc布局与def_rwkernel
 }
