@@ -13,11 +13,11 @@ def add_binary(*[]char/utf32 #a, *[]char/utf32 #b) -> () {
 	while (i >= 0 || j >= 0 || carry > 0) {
 		sum:int64 = carry
 		if (i >= 0) {
-			if ((*a)[i] == "1") { sum + 1 -> sum }
+			if (string/_ord(string/_char(*a, i)) == string/_ord("1")) { sum + 1 -> sum }
 			i = i - 1
 		}
 		if (j >= 0) {
-			if ((*b)[j] == "1") { 1 + sum -> sum }
+			if (string/_ord(string/_char(*b, j)) == string/_ord("1")) { 1 + sum -> sum }
 			j - 1 -> j
 		}
 		if (sum % 2 == 1) {

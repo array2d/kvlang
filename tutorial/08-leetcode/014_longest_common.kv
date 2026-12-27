@@ -21,8 +21,8 @@ def lcp() -> () {
 			string/_char(a, i) -> va:char/utf32
 			vb:char/utf32 = string/_char(b, i)
 			vc:char/utf32 = string/_char(c, i)
-			va == vb -> ab:bool
-			bc:bool = vb == vc
+			string/_ord(va) == string/_ord(vb) -> ab:bool
+			bc:bool = string/_ord(vb) == string/_ord(vc)
 			match:bool = ab && bc
 
 			if (match) {
@@ -34,8 +34,12 @@ def lcp() -> () {
 			ok = false
 		}
 	}
-	string/_slice(a, 0, i) -> ans:char/utf32
-	_println(ans)
+	position:int64 = 0
+	while (position < i) {
+		_print(string/_char(a, position))
+		position + 1 -> position
+	}
+	_println()
 }
 
 def test() -> () {

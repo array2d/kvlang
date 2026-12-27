@@ -15,7 +15,7 @@ def str_str(*[]char/utf32 #hay, *[]char/utf32 #needle) -> () {
 		while (j < nn) {
 			hc:char/utf32 = string/_char(*hay, i + j)
 			nc:char/utf32 = string/_char(*needle, j)
-			hc == nc -> eq:bool
+			string/_ord(hc) == string/_ord(nc) -> eq:bool
 
 			if (eq) {
 				j = j + 1
@@ -38,4 +38,5 @@ def str_str(*[]char/utf32 #hay, *[]char/utf32 #needle) -> () {
 def test() -> () {
 
 	str_str("hello", "ll")
+	str_str("数组索引", "索引")
 }

@@ -4,60 +4,57 @@
 //   true
 //   true
 //   false
-def is_valid(*[]char/utf32 #s) -> (*int64 #ok) {
-	*ok = 1
+def is_valid(*[]char/utf32 #s) -> (*bool #ok) {
+	*ok = true
+	stack/:'[int64]'int64 = {}
 	si:int64 = -1
 	n:int64 = string/_len(*s)
 	i:int64 = 0
 	while (i < n) {
-		c:char/utf32 = (*s)[i]
-		if (c == "(") {
+		c:int64 = string/_ord(string/_char(*s, i))
+		if (c == string/_ord("(")) {
 			si + 1 -> si
-			/tmp/vp/:'[int64]'int64 = {}
-			1 -> "/tmp/vp"/{si}
+			1 -> stack/{si}
 		}
-		if (c == "[") {
+		if (c == string/_ord("[")) {
 			si = si + 1
-			2 -> "/tmp/vp"/{si}
+			2 -> stack/{si}
 		}
-		if (c == "{") {
+		if (c == string/_ord("{")) {
 			si + 1 -> si
-			3 -> "/tmp/vp"/{si}
+			3 -> stack/{si}
 		}
-		if (c == ")") {
-			if (si < 0) { 0 -> *ok ; n -> i }
+		if (c == string/_ord(")")) {
+			if (si < 0) { false -> *ok ; n -> i }
 			else {
-				/tmp/vp/[si] -> top:int64
+				stack/{si} -> top:int64
 				si - 1 -> si
-				if (top != 1) { *ok = 0 ; n -> i }
+				if (top != 1) { *ok = false ; n -> i }
 			}
 		}
-		if (c == "]") {
-			if (si < 0) { *ok = 0 ; i = n }
+		if (c == string/_ord("]")) {
+			if (si < 0) { *ok = false ; i = n }
 			else {
-				/tmp/vp/[si] -> top
+				stack/{si} -> top
 				si - 1 -> si
-				if (top != 2) { 0 -> *ok ; n -> i }
+				if (top != 2) { false -> *ok ; n -> i }
 			}
 		}
-		if (c == "}") {
-			if (si < 0) { 0 -> *ok ; i = n }
+		if (c == string/_ord("}")) {
+			if (si < 0) { false -> *ok ; i = n }
 			else {
-				/tmp/vp/[si] -> top
+				stack/{si} -> top
 				si = si - 1
-				if (top != 3) { *ok = 0 ; i = n }
+				if (top != 3) { *ok = false ; i = n }
 			}
 		}
 		i = i + 1
 	}
-	if (si >= 0) { 0 -> *ok }
+	if (si >= 0) { false -> *ok }
 }
 
 def test() -> () {
-	r1:int64 = is_valid("()")
-	if (r1 == 1) { _println("true") } else { _println("false") }
-	r2:int64 = is_valid("()[]{}")
-	if (r2 == 1) { _println("true") } else { _println("false") }
-	r3:int64 = is_valid("(]")
-	if (r3 == 1) { _println("true") } else { _println("false") }
+	_println(is_valid("()"))
+	_println(is_valid("()[]{}"))
+	_println(is_valid("(]"))
 }

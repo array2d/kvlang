@@ -4,31 +4,31 @@
 //   28
 //   3
 def dp(*int64 #m, *int64 #n) -> (*int64 #result) {
-	/tmp/up/:'[int64]'int64 = {}
+	paths/:'[int64]'int64 = {}
 	i:int64 = 0
 	while (i < *n) {
-		1 -> "/tmp/up"/{i}
+		1 -> paths/{i}
 		i + 1 -> i
 	}
 	j:int64 = 1
 	while (j < *m) {
 		k:int64 = 1
 		while (k < *n) {
-			"/tmp/up"/{k} -> v:char/utf32
+			paths/{k} -> v:int64
 			k - 1 -> km1:int64
-			"/tmp/up"/{km1} -> prev:char/utf32
-			prev + v -> "/tmp/up"/{k}
+			paths/{km1} -> prev:int64
+			prev + v -> paths/{k}
 			k + 1 -> k
 		}
 		j + 1 -> j
 	}
 	*n - 1 -> last:int64
-	"/tmp/up"/{last} -> *result
+	paths/{last} -> *result
 }
 
 def test() -> () {
-	r1 = dp(3, 7)
+	r1:int64 = dp(3, 7)
 	_println(r1)
-	r2 = dp(3, 2)
+	r2:int64 = dp(3, 2)
 	_println(r2)
 }

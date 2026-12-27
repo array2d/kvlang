@@ -8,7 +8,7 @@ def last_word_len(*[]char/utf32 #s) -> () {
 	count:int64 = 0
 	while (i >= 0) {
 		c:char/utf32 = string/_char(*s, i)
-		c == " " -> sp:bool
+		string/_ord(c) == string/_ord(" ") -> sp:bool
 
 		if (sp) {
 			i = -1

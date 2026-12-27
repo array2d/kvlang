@@ -11,7 +11,7 @@ def is_pal(*[]char/utf32 #s) -> () {
 	while (l < r) {
 		string/_char(*s, l) -> lc:char/utf32
 		rc:char/utf32 = string/_char(*s, r)
-		match:bool = lc == rc
+		match:bool = string/_ord(lc) == string/_ord(rc)
 
 		if (match) {
 			l + 1 -> l

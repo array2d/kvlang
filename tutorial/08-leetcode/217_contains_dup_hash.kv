@@ -5,7 +5,7 @@
 //   false
 def has_dup(*[]int64 #a) -> () {
 	compactarray/_numel(*a) -> n:int64
-	seen/:'[]char/utf8'int64 = {}
+	seen/:'int64'int64 = {}
 	found:bool = false
 	i:int64 = 0
 	while (i < n) {
@@ -31,7 +31,7 @@ def has_dup(*[]int64 #a) -> () {
 
 def no_dup() -> () {
 	a:[]int64 = [1, 2, 3, 4]
-	seen/:'[]char/utf8'int64 = {}
+	seen/:'int64'int64 = {}
 	compactarray/_numel(a) -> n:int64
 	found:bool = false
 	i:int64 = 0

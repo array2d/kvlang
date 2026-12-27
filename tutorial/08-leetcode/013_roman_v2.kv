@@ -7,23 +7,23 @@ def roman_to_int(*[]char/utf32 #s) -> () {
 	result:int64 = 0
 	i:int64 = 0
 	while (i < n) {
-		string/_char(*s, i) -> c:char/utf32
-		is_I:bool = c == "I"
-		is_V:bool = c == "V"
-		c == "X" -> is_X:bool
-		is_L:bool = c == "L"
-		is_C:bool = c == "C"
-		c == "D" -> is_D:bool
-		is_M:bool = c == "M"
+		string/_ord(string/_char(*s, i)) -> c:int64
+		is_I:bool = c == string/_ord("I")
+		is_V:bool = c == string/_ord("V")
+		c == string/_ord("X") -> is_X:bool
+		is_L:bool = c == string/_ord("L")
+		is_C:bool = c == string/_ord("C")
+		c == string/_ord("D") -> is_D:bool
+		is_M:bool = c == string/_ord("M")
 
 		if (is_I) {
 			ni:int64 = i + 1
 			ni < n -> has_next:bool
 
 			if (has_next) {
-				nc:char/utf32 = string/_char(*s, ni)
-				iv:bool = nc == "V"
-				nc == "X" -> ix:bool
+				nc:int64 = string/_ord(string/_char(*s, ni))
+				iv:bool = nc == string/_ord("V")
+				nc == string/_ord("X") -> ix:bool
 
 				if (iv) {
 					val:int64 = 4

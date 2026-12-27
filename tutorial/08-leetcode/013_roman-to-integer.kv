@@ -1,22 +1,22 @@
 // 013 Roman to Integer
 // 期望输出: 58, 1994
-def romanToInt(*[]char/utf32 #s) -> (*int64 #val) {
+def romanToInt(*[]char/utf32 #s) -> (inplace *int64 #val) {
 	0 -> *val
 	i:int64 = 0
 	n:int64 = string/_len(*s)
-	"" -> prev:[]char/utf32
+	0 -> prev:int64
 	while (i < n) {
-		c:char/utf32 = (*s)[i]
-		isI:bool = c == "I"
-		c == "V" -> isV:bool
-		isX:bool = c == "X"
-		isL:bool = c == "L"
-		c == "C" -> isC:bool
-		isD:bool = c == "D"
-		isM:bool = c == "M"
-		pI:bool = prev == "I"
-		prev == "X" -> pX:bool
-		pC:bool = prev == "C"
+		c:int64 = string/_ord(string/_char(*s, i))
+		isI:bool = c == string/_ord("I")
+		c == string/_ord("V") -> isV:bool
+		isX:bool = c == string/_ord("X")
+		isL:bool = c == string/_ord("L")
+		c == string/_ord("C") -> isC:bool
+		isD:bool = c == string/_ord("D")
+		isM:bool = c == string/_ord("M")
+		pI:bool = prev == string/_ord("I")
+		prev == string/_ord("X") -> pX:bool
+		pC:bool = prev == string/_ord("C")
 
 		if (isI) {
 			*val = *val + 1
@@ -94,8 +94,7 @@ def romanToInt(*[]char/utf32 #s) -> (*int64 #val) {
 def test() -> () {
 
 	romanToInt("LVIII") -> a:int64
-	_println("LVIII =", a)
+	_println(a)
 	b:int64 = romanToInt("MCMXCIV")
-	_println("MCMXCIV =", b)
-	/roman_lviii = a
+	_println(b)
 }

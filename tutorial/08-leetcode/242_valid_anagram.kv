@@ -11,10 +11,10 @@ def is_anagram(*[]char/utf32 #s, *[]char/utf32 #t) -> () {
 	if (ns != nt) {
 		false -> ok
 	} else {
-		h/:'[]char/utf8'int64 = {}
+		h/:'int64'int64 = {}
 		0 -> i:int64
 		while (i < ns) {
-			string/_char(*s, i) -> c:char/utf32
+			string/_ord(string/_char(*s, i)) -> c:int64
 			h/{c} != None -> exists:bool
 			if (exists) {
 				h/{c} + 1 -> h/{c}
@@ -25,7 +25,7 @@ def is_anagram(*[]char/utf32 #s, *[]char/utf32 #t) -> () {
 		}
 		0 -> i
 		while (i < nt) {
-			string/_char(*t, i) -> c
+			string/_ord(string/_char(*t, i)) -> c
 			h/{c} != None -> exists
 			if (exists) {
 				h/{c} -> v:int64
@@ -38,7 +38,7 @@ def is_anagram(*[]char/utf32 #s, *[]char/utf32 #t) -> () {
 		}
 		0 -> i
 		while (i < ns) {
-			string/_char(*s, i) -> c
+			string/_ord(string/_char(*s, i)) -> c
 			h/{c} -> v
 
 			if (v != 0) {

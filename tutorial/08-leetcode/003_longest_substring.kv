@@ -4,14 +4,14 @@
 //   3
 //   1
 //   5
-def length_of_longest(*[]char/utf32 #s) -> (*int64 #max_len) {
+def length_of_longest(*[]char/utf32 #s) -> (inplace *int64 #max_len) {
 	n:int64 = string/_len(*s)
-	last/:'[]char/utf8'int64 = {}
+	last/:'int64'int64 = {}
 	*max_len = 0
 	left:int64 = 0
 	right:int64 = 0
 	while (right < n) {
-		(*s)[right] -> c:char/utf32
+		string/_ord(string/_char(*s, right)) -> c:int64
 		exists:bool = last/{c} != None
 		if (exists) {
 			prev:int64 = last/{c}

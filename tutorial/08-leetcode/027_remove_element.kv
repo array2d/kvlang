@@ -6,34 +6,31 @@
 //   k = 2
 //   2
 //   2
-def remove_element() -> () {
-	a:[]int64 = [3, 2, 2, 3]
-	3 -> val:int64
-	n:int64 = compactarray/_numel(a)
-	k:int64 = 0
-	0 -> i:int64
-	while (i < n) {
-		cur:int64 = a[i]
-		skip:bool = cur == val
-
-		if (skip) {
-			i + 1 -> i
-		} else {
-			a[k] = cur
-			k = k + 1
-			i = i + 1
+def remove_element(*int64 #value) -> (inplace *[]int64 #numbers, *int64 #length) {
+	count:int64 = compactarray/_numel(*numbers)
+	read:int64 = 0
+	write:int64 = 0
+	while (read < count) {
+		current:int64 = (*numbers)[read]
+		if (current != *value) {
+			compactarray/_set(write, current) -> *numbers
+			write + 1 -> write
 		}
+		read + 1 -> read
 	}
-	_println("k =", k)
-	0 -> j:int64
-	while (j < k) {
-		v:int64 = a[j]
-		_println(v)
-		j = j + 1
-	}
+	write -> *length
 }
 
 def test() -> () {
-
-	remove_element()
+	first:[]int64 = [3, 2, 2, 3]
+	remove_element(3) -> (first, length:int64)
+	_println("k =", length)
+	second:[]int64 = [2, 3, 2]
+	remove_element(3) -> (second, length)
+	_println("k =", length)
+	index:int64 = 0
+	while (index < length) {
+		_println(second[index])
+		index + 1 -> index
+	}
 }
