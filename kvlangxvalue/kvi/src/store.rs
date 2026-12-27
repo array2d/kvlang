@@ -198,9 +198,12 @@ fn coordinate(name: &str) -> Option<(i32, i32)> {
 }
 
 pub fn display_member(name: &str) -> String {
-    match coordinate(name) {
-        Some((row, column)) => format!("[{row},{column}]"),
-        None => name.to_owned(),
+    let Some((_, values)) = name.strip_prefix("@[").and_then(|array| array.split_once(':')) else {
+        return name.to_owned();
+    };
+    match values.strip_suffix('/') {
+        Some(elements) => format!("[{elements}]/"),
+        None => format!("[{values}]"),
     }
 }
 
@@ -225,5 +228,9 @@ mod tests {
         assert_eq!(coordinate("[0,1]"), None);
         assert_eq!(coordinate("@[2]uint32:0,1"), None);
         assert_eq!(coordinate("@[2]int32:0,1/"), None);
+        assert_eq!(display_member("@[2]int32:0,1/"), "[0,1]/");
+        assert_eq!(display_member("@[1]bool:true"), "[true]");
+        assert_eq!(display_member("@[3]uint8:1,2,3"), "[1,2,3]");
+        assert_eq!(display_member("@uint64:4"), "@uint64:4");
     }
 }
