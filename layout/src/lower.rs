@@ -2235,16 +2235,15 @@ fn exact_kind(
                 if let Some(t) = literal_text_kind(&e.val) {
                     return Some(t.to_string());
                 }
-                let name = &e.val;
-                if name.is_empty() {
-                    None
+                let (name, dereferenced) = normalize_slot_name(&e.val);
+                let kind = declared.get(&name)
+                    .filter(|kind| !kind.is_empty() && !kind.contains('|'))
+                    .or_else(|| stable.get(&name))
+                    .filter(|kind| !kind.is_empty() && !kind.contains('|'))?;
+                if dereferenced {
+                    Some(deref_value_type(kind).to_owned())
                 } else {
-                    declared
-                        .get(name)
-                        .filter(|t| !t.is_empty() && !t.contains('|'))
-                        .or_else(|| stable.get(name))
-                        .filter(|t| !t.is_empty() && !t.contains('|'))
-                        .cloned()
+                    Some(kind.clone())
                 }
             }
         };

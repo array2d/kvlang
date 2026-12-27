@@ -85,6 +85,14 @@ fn string_plus_becomes_concat() {
 }
 
 #[test]
+fn dereferenced_parameters_use_string_addition() {
+    let source = "def t(*[]char/utf32 #left, *[]char/utf32 #right) -> (*[]char/utf32 #result) {\n*left + *right -> *result\n}\n";
+    let fixture = layout("parameters", source, &[]);
+    assert!(fixture.out.status.success(), "{}", String::from_utf8_lossy(&fixture.out.stderr));
+    assert!(op_texts(&fixture.db).iter().any(|(_, name)| name == "string/_concat"));
+}
+
+#[test]
 fn mixed_string_and_number_is_layout_error() {
     let src = "def t() -> (*[]char/utf32 #r) {\n    a = \"x\"\n    b = a + 1\n    b -> *r\n}\n";
     let fx = layout("mix", src, &[]);

@@ -953,6 +953,8 @@ fn escape_string(s: &str) -> String {
             '\n' => b.push_str("\\n"),
             '\t' => b.push_str("\\t"),
             '\r' => b.push_str("\\r"),
+            '\x0b' => b.push_str("\\v"),
+            '\x0c' => b.push_str("\\f"),
             c => b.push(c),
         }
     }

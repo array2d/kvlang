@@ -161,6 +161,8 @@ fn escaped_byte(c: u8) -> u8 {
         b'n' => b'\n',
         b't' => b'\t',
         b'r' => b'\r',
+        b'v' => 0x0b,
+        b'f' => 0x0c,
         b'0' => 0,
         other => other,
     }
@@ -645,6 +647,11 @@ pub fn scan_with_diags(src: &str) -> (Vec<Token>, Vec<Diagnostic>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn whitespace_escapes_are_control_characters() {
+        assert_eq!(scan(r#""\t\n\v\f\r""#)[0].value.as_bytes(), &[9, 10, 11, 12, 13]);
+    }
 
     fn toks(src: &str) -> Vec<String> {
         scan(src)
