@@ -108,7 +108,6 @@ pub const OP_TABLE: &[(&str, OpSpec)] = &[
     ("cast", WHOLE),
     ("bool/eq", WHOLE),
     ("bool/neq", WHOLE),
-    ("compactarray/new", CREATE),
     ("compactarray/fill", CREATE),
     ("compactarray/newreshape", CREATE),
     ("compactarray/copy", WHOLE),
@@ -1896,7 +1895,7 @@ mod tests {
             vec![],
             vec![],
             vec![
-                s("compactarray/new", &["1", "2"], &["a"]),
+                s("compactarray/fill", &["1", "2"], &["a"]),
                 s("compactarray/shape", &["a"], &["d"]),
                 s("return", &[], &[]),
             ],
@@ -1940,8 +1939,8 @@ mod tests {
             vec![],
             vec![],
             vec![
-                s("compactarray/new", &["1", "2", "3"], &["a"]),
-                s("compactarray/new", &["0", "0", "0"], &["b"]),
+                s("compactarray/fill", &["1", "2", "3"], &["a"]),
+                s("compactarray/fill", &["0", "0", "0"], &["b"]),
                 s("=", &["0"], &["x"]),
                 s("compactarray/at", &["a", "0"], &["t"]),
                 s("compactarray/set", &["a", "0", "9"], &["b"]),
@@ -1976,8 +1975,8 @@ mod tests {
             vec![],
             vec![],
             vec![
-                s("compactarray/new", &["1", "2", "3"], &["a"]),
-                s("compactarray/new", &["0", "0", "0"], &["b"]),
+                s("compactarray/fill", &["1", "2", "3"], &["a"]),
+                s("compactarray/fill", &["0", "0", "0"], &["b"]),
                 s("=", &["0"], &["x"]),
                 s("compactarray/at", &["a", "0"], &["t"]),
                 call("poke", &["a"], &["b"], Callee::Unit(0)),

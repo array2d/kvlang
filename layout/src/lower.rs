@@ -1045,15 +1045,17 @@ fn lower_for_with_cont(
     let cond_slot = lg.tmp();
     let len_slot = lg.tmp();
     let key_slot = lg.tmp();
+    let direct = match s.iter.op.as_str() {
+        "" => Some(s.iter.val.clone()),
+        ast::DEREF_OP if s.iter.args[0].is_leaf() => Some(format!("*{}", s.iter.args[0].val)),
+        _ => None,
+    };
     let is_container = s.iter.op == "map/new"
-        || (s.iter.is_leaf()
-            && tm
-                .get(&s.iter.val)
-                .is_some_and(|t| super::kvkind::is_map_langtype(t)));
+        || direct.as_ref().is_some_and(|slot| super::kvkind::is_map_langtype(&slot_type(slot, tm)));
 
     let mut init_body = Vec::new();
-    let iter_slot = if s.iter.is_leaf() {
-        s.iter.val.clone()
+    let iter_slot = if let Some(slot) = direct {
+        slot
     } else {
         let mut slot = lg.tmp();
         let mut write_types = Vec::new();
@@ -1993,7 +1995,7 @@ fn infer_op_type(
             }
             return kind;
         }
-        "compactarray/new" => {
+        "[]" => {
             let mut kind = String::new();
             for r in reads {
                 let t = slot_type(r, tm);
@@ -2973,11 +2975,11 @@ pub(crate) fn field_body(ty: &str, default: Option<&Expr>) -> Result<Vec<u8>, St
     if count > u32::MAX as usize / zero.len() { return Err(invalid()); }
     match default {
         None => Ok(zero.repeat(count)),
-        Some(value) if value.op == "compactarray/new" && value.args.is_empty() => Ok(zero.repeat(count)),
-        Some(value) if value.op == "compactarray/fill" && value.args.len() == 1 => {
+        Some(value) if value.op == "[]" && value.args.is_empty() => Ok(zero.repeat(count)),
+        Some(value) if value.op == "[...]" && value.args.len() == 1 => {
             Ok(field_scalar(&kind, value.args.first())?.repeat(count))
         }
-        Some(value) if value.op == "compactarray/new" && value.args.len() == count => {
+        Some(value) if value.op == "[]" && value.args.len() == count => {
             let mut bytes = Vec::with_capacity(count * zero.len());
             for element in &value.args {
                 bytes.extend(field_scalar(&kind, Some(element))?);
@@ -2988,7 +2990,7 @@ pub(crate) fn field_body(ty: &str, default: Option<&Expr>) -> Result<Vec<u8>, St
     }
 }
 
-fn check_element(kind: &str, e: &Expr, diags: &mut Vec<Diagnostic>) {
+fn check_element(kind: &str, e: &Expr, tm: &HashMap<String, String>, diags: &mut Vec<Diagnostic>) {
     if !e.is_leaf() {
         return;
     }
@@ -3010,6 +3012,8 @@ fn check_element(kind: &str, e: &Expr, diags: &mut Vec<Diagnostic>) {
                     diags,
                     format!("TypeError: None cannot be assigned to {kind}"),
                 );
+            } else {
+                check_assignable(kind, &slot_type(&e.val, tm), diags);
             }
         }
     }
@@ -3121,7 +3125,7 @@ fn expr_result_type(
     if e.call_kind != ast::CallKind::Syntax {
         return String::new();
     }
-    if matches!(e.op.as_str(), "compactarray/new" | "map/new") {
+    if e.is_array_literal() || e.op == "map/new" {
         return annotated.to_string();
     }
     let sym = symbol::lookup(&e.op);
@@ -3377,7 +3381,7 @@ fn walk_inst(
                 if let Some(kind) = elem {
                     if builtin::is_num_kind(&kind) {
                         if let Some(v) = e.args.last() {
-                            check_element(&kind, v, diags);
+                            check_element(&kind, v, tm, diags);
                         }
                     }
                 }
@@ -3431,10 +3435,20 @@ fn walk_inst(
         if ty.is_empty() || ty.contains('|') || ty.starts_with('@') {
             return;
         }
-        if e.op == "compactarray/new" && ty.starts_with('[') {
+        if (e.is_array_literal() || e.op == "compactarray/fill") && ty.starts_with('[') {
+            let packed = e.op == "[]" && !e.args.is_empty() || e.args.len() > 1;
+            if packed && is_fixed_width_array(&ty) {
+                let dimensions = &ty[1..ty.find(']').unwrap()];
+                let count = dimensions.split(',').try_fold(1usize, |count, width| {
+                    count.checked_mul(width.parse().ok()?)
+                });
+                if count != Some(e.args.len()) {
+                    push_write_diag(diags, format!("TypeError: {ty} cannot hold {} elements", e.args.len()));
+                }
+            }
             if let Some(element) = container_elem(&ty).filter(|kind| builtin::is_num_kind(kind)) {
                 for value in &e.args {
-                    check_element(&element, value, diags);
+                    check_element(&element, value, tm, diags);
                 }
             }
         } else {

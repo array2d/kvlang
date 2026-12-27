@@ -12,7 +12,7 @@ static int rwkernel_compactarray_set(const RWKernelCall *call) {
     uint8_t *wire = kvspaceXvalueInProcessAddress(call->space) + address;
     KVLangSlice type;
     type.length = kvlangXvalueAttrLangtype(wire, &type.data);
-    if (!slot_is(type, call->type))
+    if (!slot_type_matches((KVLangSlice){(const uint8_t *)call->type, strlen(call->type)}, type))
         return -EINVAL;
     size_t size, offset;
     const char *element;

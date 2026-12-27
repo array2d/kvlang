@@ -1233,28 +1233,17 @@ fn build_inst(inst: &RawInst, by_irseq: &HashMap<i32, String>) -> Instruction {
             op => Some(expression(op)),
         }
     };
-    let is_fill = inst.opcode == "compactarray/_fill" && !inst.writes.is_empty();
-    let write_types = if is_fill {
-        let ty = match inst.reads.first() {
-            Some(Operand::Str(s)) | Some(Operand::Ref(s)) | Some(Operand::Lit(s)) => s.clone(),
-            None => String::new(),
-        };
-        let mut v = vec![String::new(); inst.writes.len()];
-        v[0] = ty;
-        v
+    let write_types = if inst.write_types.iter().all(String::is_empty) {
+        Vec::new()
     } else {
-        let mut v = inst.write_types.clone();
-        if v.iter().all(String::is_empty) {
-            v = Vec::new();
-        }
-        v
+        inst.write_types.clone()
     };
     Instruction {
         comments: Vec::new(),
         expr,
         writes: inst.writes.clone(),
         write_types,
-        arrow_left: is_fill || inst.write_types.iter().any(|t| !t.is_empty()),
+        arrow_left: inst.write_types.iter().any(|t| !t.is_empty()),
         operand_kind: String::new(),
         pos: Pos::default(),
     }
@@ -1990,19 +1979,6 @@ fn expr_slot_type(
 ) -> Option<String> {
     if expr.op == ast::DEREF_OP || expr.op == ast::MEMBER_READ_OP {
         return value_type_of(expr, declared, derived, structs, coord);
-    }
-    if expr.op == "compactarray/fill" {
-        if let Some(signature) = lower::sig_lookup(sigs, expr) {
-            if let Some(first) = signature.params.first() {
-                if !first.ty.is_empty() && !first.ty.contains('|') {
-                    return Some(first.ty.clone());
-                }
-            }
-        }
-        return expr.args.first().and_then(|argument| {
-            let text = argument.val.trim();
-            (!text.is_empty()).then(|| text.to_string())
-        });
     }
     if lower::is_cast_op(&expr.op) || expr.op.starts_with("char/") {
         return Some(expr.op.clone());

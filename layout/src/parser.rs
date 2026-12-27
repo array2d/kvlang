@@ -1024,7 +1024,7 @@ impl Parser {
         let mut instructions = match self.instruction_form() {
             Some(":") => {
                 let (name, ty) = self.parse_write_slot();
-                let operation = if super::langtype::is_xvaluegroup(&ty) { "map/new" } else { "compactarray/new" };
+                let operation = if super::langtype::is_xvaluegroup(&ty) { "map/new" } else { "[]" };
                 vec![Instruction {
                     writes: vec![name],
                     write_types: vec![ty],
@@ -1076,7 +1076,6 @@ impl Parser {
         }
         for instruction in &mut instructions {
             instruction.pos = pos;
-            self.lower_array_fill(instruction);
             self.desugar_subscript_write(instruction);
             self.check_write_type_match(instruction);
             let expression = instruction.expr.as_ref().unwrap();
@@ -1340,7 +1339,7 @@ impl Parser {
                         src_name: String::new(),
                     });
                 }
-                return Some(ast::call("compactarray/fill", elems));
+                return Some(ast::call("[...]", elems));
             }
             if let Some(bad) = elems.iter().find(|e| e.is_leaf() && e.quote != 0) {
                 self.errors.push(Diagnostic {
@@ -1356,7 +1355,7 @@ impl Parser {
                     src_name: String::new(),
                 });
             }
-            return Some(ast::call("compactarray/new", elems));
+            return Some(ast::call("[]", elems));
         }
 
         let mut end = 1;
@@ -1687,45 +1686,19 @@ impl Parser {
         inst.write_types = Vec::new();
     }
 
-    fn lower_array_fill(&mut self, inst: &mut Instruction) {
-        if inst.writes.len() != 1 {
-            return;
-        }
-        let wt = inst.write_types.first().cloned().unwrap_or_default();
-        let fixed = is_fixed_dim_array(&wt);
-        let e = match &inst.expr {
-            Some(e) => e,
-            None => return,
-        };
-        if e.op == "compactarray/fill" {
-            if !fixed {
-                self.errors.push(Diagnostic {
-                    pos: Pos { line: 0, col: 0 },
-                    warn: false,
-                    info: false,
-                    message: format!(
-                        "fill array [v...] needs a fixed-length array type, got {wt:?}"
-                    ),
-                    source: String::new(),
-                    src_file: String::new(),
-                    src_name: String::new(),
-                });
-                return;
-            }
-            let mut args = vec![ast::str_lit(&wt)];
-            args.extend(e.args.iter().cloned());
-            inst.expr = Some(ast::call("compactarray/fill", args));
-        } else if e.op == "compactarray/new" && e.args.is_empty() && fixed {
-            inst.expr = Some(ast::call("compactarray/fill", vec![ast::str_lit(&wt)]));
-        }
-    }
-
     fn check_write_type_match(&mut self, inst: &Instruction) {
         let e = match &inst.expr {
             Some(e) => e,
             None => return,
         };
-        let expr_is_array = e.op == "compactarray/new";
+        let expr_is_array = e.is_array_literal();
+        if e.op == "[...]" {
+            let target = inst.write_types.first().map(String::as_str).unwrap_or_default();
+            if !is_fixed_dim_array(target) {
+                self.error_at(inst.pos, format!("fill array [v...] needs a fixed-length array type, got {target:?}"));
+                return;
+            }
+        }
         let scalar_lit = expr_is_scalar_lit(e);
 
         for (j, wt) in inst.write_types.iter().enumerate() {

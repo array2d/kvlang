@@ -1623,7 +1623,37 @@ jobs:
           def statistics(path):
               result = command("bin/v9","check",store,path,"--statistics","-fdiagnostics-format=json")
               return [json.loads(line) for line in result.stderr.splitlines()]
-          assert statistics("/lib/")[-1] == {"level":"summary","compute":48,"slot":12,"host":25}
+          assert statistics("/lib/")[-1] == {"level":"summary","compute":48,"slot":13,"host":25}
+          layout("""def total(*[]int64 #data) -> (*int64 #result) {
+            sum:int64 = 0
+            for (element in *data) { sum + element -> sum }
+            sum -> *result
+          }
+          def change() -> (inplace *[]int64 #data) { compactarray/_set(2,42) -> *data }
+          def test() -> () {
+            empty:[]int64 = []
+            vector:[]int64 = [1,2,3]
+            matrix:[2,3]float64 = [1.5...]
+            zero:[4]int64 = []
+            large:[]int64 = [ELEMENTS]
+            change() -> vector
+            _println(compactarray/_numel(empty),total(vector),zero[3])
+            _println(compactarray/_numel(matrix),matrix[1,2])
+            _println(compactarray/_numel(large),large[1024])
+          }""".replace("ELEMENTS",",".join(map(str,range(1025)))))
+          expected = "0 45 0\n6 1.5\n1025 1024\n"
+          assert run().stdout == expected
+          command("bin/v9","compile",store,"/lib/","--rwfunc-only")
+          assert run().stdout == expected
+          for invalid in ("a:[3]int64 = [1]", "a:[]int64 = [1,2.5]", "a:[]int64 = [1...]",
+                          "a:[2,3]int64 = [1,2,3]", "a:[]float64 = [1]"):
+              failed = subprocess.run(["bin/kvlanglayout","/dev/stdin",store], text=True, capture_output=True,
+                                      input="def bad() -> () { "+invalid+" }")
+              assert failed.returncode and "layout failed" in failed.stderr, (invalid,failed)
+          for index in (-1,3):
+              layout("def outside() -> () {\n a:[]int64 = [1,2,3]\n _println(a["+str(index)+"])\n}")
+              failed = subprocess.run(["bin/kvlang","run",store,"/lib/outside"], text=True, capture_output=True)
+              assert failed.returncode and not failed.stdout and "/lib/outside/.text/[2,0]" in failed.stderr, failed
           layout("""def Sample/ { point/:Location/={}; point:int64=58 }
           def Location/ { x:int64=21; y:int64=72 }
           def build(*int64 #value) -> (*Sample/ #result) {

@@ -333,6 +333,10 @@ impl Expr {
         self.op.is_empty()
     }
 
+    pub fn is_array_literal(&self) -> bool {
+        matches!(self.op.as_str(), "[]" | "[...]")
+    }
+
     pub fn is_group_literal(&self) -> bool {
         self.call_kind == CallKind::Syntax && matches!(self.op.as_str(), "map/new" | "struct/new")
     }
@@ -477,6 +481,10 @@ impl Expr {
             return format!("{}{}", self.op, self.args[0].string_prec(200));
         }
         let args: Vec<String> = self.args.iter().map(|a| a.to_string()).collect();
+        if self.is_array_literal() {
+            let suffix = if self.op == "[...]" { "..." } else { "" };
+            return format!("[{}{suffix}]", args.join(", "));
+        }
         let name = if self.call_kind == CallKind::Syntax && self.op.contains('/') && !self.op.starts_with("char/") {
             self.call_name()
         } else {
@@ -605,30 +613,6 @@ impl fmt::Display for Instruction {
             None => return write!(f, ""),
         };
         let writes = self.join_typed_writes();
-        if e.op == "compactarray/fill" {
-            let s = match e.args.get(1) {
-                Some(v) => format!("[{}...]", v),
-                None => "[]".to_string(),
-            };
-            if !self.writes.is_empty() {
-                if self.arrow_left {
-                    return write!(f, "{writes}{}{s}", self.left_arrow());
-                }
-                return write!(f, "{s}{}{writes}", symbol::ARROW_RIGHT);
-            }
-            return write!(f, "{s}");
-        }
-        if e.op == "compactarray/new" {
-            let args: Vec<String> = e.args.iter().map(|a| a.to_string()).collect();
-            let s = format!("[{}]", args.join(", "));
-            if !self.writes.is_empty() {
-                if self.arrow_left {
-                    return write!(f, "{writes}{}{s}", self.left_arrow());
-                }
-                return write!(f, "{s}{}{writes}", symbol::ARROW_RIGHT);
-            }
-            return write!(f, "{s}");
-        }
         if e.op == "set" && e.args.len() >= 3 && self.arrow_left {
             let base = e.args[0].to_string();
             let idx = idx_string(&e.args[1]);

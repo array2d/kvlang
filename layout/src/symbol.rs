@@ -332,6 +332,7 @@ pub fn unicode_ops() -> &'static [String] {
 pub fn semantic_rwkernel_name(op: &str) -> String {
     match op {
         "=" => "copy".to_string(),
+        "[]" | "[...]" => "compactarray/fill".to_string(),
         glyph => {
             let word = lookup(glyph).word;
             if word.is_empty() {

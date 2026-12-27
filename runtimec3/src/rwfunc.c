@@ -419,7 +419,7 @@ static int resolve_reference(const Frame *frame, Slot *operand, char *name, Bind
         if (!path.length) return -ENOENT;
         REQUIRE_SUCCESS(lookup_key(frame->space, NULL, path.data, path.length, KVSPACE_KEY_BINARY, operand));
     }
-    return annotation.length && !same_bytes(annotation, operand->type) ? -EINVAL : 0;
+    return annotation.length && !slot_type_matches(annotation, operand->type) ? -EINVAL : 0;
 }
 
 static int resolve_operand(const Frame *frame, int column, Slot *operand, char *key, Binding *binding) {
@@ -498,7 +498,7 @@ static int prepare_output(const Frame *frame, Slice path, Slice declared, const 
         if (!kvlangXvalueNewKey(frame->space, path.data, path.length, NULL, KVSPACE_KEY_BINARY, NULL, 0, type))
             return -ENOMEM;
     } else {
-        REQUIRE_SUCCESS(compact_create(frame->space, path, NULL, type));
+        REQUIRE_SUCCESS(compact_create(frame->space, path, NULL, type, NULL, 0));
     }
     return output ? lookup_key(frame->space, NULL, path.data, path.length, KVSPACE_KEY_BINARY, output) : 0;
 }
@@ -518,11 +518,8 @@ static int target_parameter(const Frame *frame, const void *name, size_t length,
 }
 
 static int bind_array(Slot operand, uint64_t *value) {
-    size_t bytes, offset;
-    const char *element;
-    REQUIRE_SUCCESS(compact_shape(operand.type, NULL, 0, &bytes, &offset, &element));
-    if (bytes != operand.body.length)
-        return -EBADMSG;
+    size_t bytes;
+    REQUIRE_SUCCESS(compact_bytes(operand, &bytes));
     *value = (uintptr_t)operand.body.data;
     return 0;
 }
@@ -742,7 +739,7 @@ static int bind_parameter(const Frame *frame, const Frame *caller, int column, c
         REQUIRE_SUCCESS(destination(caller, column, source, &actual, &binding));
     }
     if (column > 0) require_write(frame, column, flags);
-    if (actual.length && !same_bytes(declared, actual))
+    if (actual.length && !slot_type_matches(declared, actual))
         return -EINVAL;
     REQUIRE_SUCCESS(encode_key(&binding, source, NULL));
     Slice path = binding.path;
@@ -1215,11 +1212,8 @@ static int invoke(KVLangRuntime *runtime, Frame *frame, const char *target,
     return status;
 }
 
-static int invoke_slots(const Frame *frame, const char *target, unsigned reads, unsigned writes, const uint8_t *implementation) {
-    if (writes != 1 || reads > 65)
-        return -EINVAL;
+static int execute_slots(const Frame *frame, const char *target, Slot *inputs, unsigned reads, const uint8_t *implementation) {
     char source[KEY_CAPACITY], output[KEY_CAPACITY], type[KEY_CAPACITY];
-    Slot inputs[65];
     Binding input = {0}, result = {0};
     for (unsigned index = 0; index < reads; ++index)
         REQUIRE_SUCCESS(resolve_operand(frame, -(int)index - 1, &inputs[index], index ? NULL : source, index ? NULL : &input));
@@ -1241,6 +1235,18 @@ static int invoke_slots(const Frame *frame, const char *target, unsigned reads, 
         }
     }
     return -ENOENT;
+}
+
+static int invoke_slots(const Frame *frame, const char *target, unsigned reads, unsigned writes, const uint8_t *implementation) {
+    if (writes != 1) return -EINVAL;
+    Slot local[4];
+    if (reads <= sizeof local / sizeof *local)
+        return execute_slots(frame, target, local, reads, implementation);
+    Slot *inputs = malloc(reads * sizeof *inputs);
+    if (!inputs) return -ENOMEM;
+    int status = execute_slots(frame, target, inputs, reads, implementation);
+    free(inputs);
+    return status;
 }
 
 static int step(KVLangRuntime *runtime, Frame *frame, bool compiled, bool *enter, KVLangBackedge *backedge) {
