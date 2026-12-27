@@ -14,7 +14,7 @@ def test() -> () {
 	_println("x=", x)
 	list:[]int64 = [11, 22, 33]
 	&list -> lp:*[]int64
-	*lp -> lv:[]int64
+	compactarray/_copy(*lp) -> lv:[]int64
 	lv[0] -> e:int64
 	_println("e=", e)
 }

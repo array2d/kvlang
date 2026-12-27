@@ -1,11 +1,4 @@
 #!/usr/bin/env python3
-"""kvlang tutorial test — 从 .kv 文件 # 期望输出 头注释自动生成测试。
-
-运行依赖（macOS）：
-  - `kvspace` CLI 必须在 PATH：共享后端每用例前由它清空；
-  - DYLD_LIBRARY_PATH 需含 kvspace 前缀的 lib 与 lib/kvspace，以及本仓 bin/。
-缺任何一项都会以明确错误中止，而不是在未清理的后端上继续跑。
-"""
 
 from __future__ import annotations
 
@@ -231,6 +224,7 @@ def run_benchmarks(files: list[Path], errorexit: bool = False) -> int:
 LIBRARIES = {
     "04-ndarray": ("xv",),
     "13-stdlib/duration": ("time/duration",),
+    "13-stdlib/kvlang": ("math", "string"),
     "13-stdlib/math": ("math",),
     "13-stdlib/path": ("string", "path"),
     "13-stdlib/string": ("string",),
