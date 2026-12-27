@@ -674,15 +674,19 @@ static void lowerFunction(Module &module, const Function &function, bool region,
     for (auto &input : function.inputs) allocate(input.name);
     std::map<uint32_t, BasicBlock *> blocks;
     std::map<const Operand *, std::pair<Value *, Value *>> fields;
+    auto allocateField = [&](const Operand &operand) {
+        if (operand.field.empty()) return;
+        auto path = literals.address(builder, imageEnd, operand.field + operand.type + '\0');
+        auto result = rwkernel_group_binding(loopInput(operand.type))
+            ? builder.CreateAlloca(word, builder.getInt64(sizeof(KVLangGroupBinding) / sizeof(uint64_t))) : memberValue;
+        fields.emplace(&operand, std::pair{path, result});
+    };
     for (auto &[row, step] : function.rows) {
-        for (auto &operand : step.reads) {
-            if (operand.field.empty()) continue;
-            auto path = literals.address(builder, imageEnd, operand.field + operand.type + '\0');
-            auto result = rwkernel_group_binding(loopInput(operand.type))
-                ? builder.CreateAlloca(word, builder.getInt64(sizeof(KVLangGroupBinding) / sizeof(uint64_t))) : memberValue;
-            fields.emplace(&operand, std::pair{path, result});
+        for (auto &input : step.reads) allocateField(input);
+        for (auto &output : step.writes) {
+            allocate(output.name);
+            allocateField(output);
         }
-        for (auto &output : step.writes) allocate(output.name);
         blocks[row] = BasicBlock::Create(context, "row" + to_string(row), body);
     }
     for (const auto &[name, slot] : slots) {
@@ -857,6 +861,10 @@ static void lowerFunction(Module &module, const Function &function, bool region,
         return builder.CreateLoad(word, result);
     };
     std::map<string, Value *> writeGroups;
+    auto memberIndex = [&](const MemberIndex &key) -> Value * {
+        if (auto constant = std::get_if<uint64_t>(&key)) return builder.getInt64(*constant);
+        return calls.load(saved.at(std::get<string>(key)));
+    };
     for (auto &[row, step] : function.rows) {
         currentRow = row;
         builder.SetInsertPoint(blocks.at(row));
@@ -962,29 +970,22 @@ static void lowerFunction(Module &module, const Function &function, bool region,
             const auto &name = step.writes.front().name;
             writeGroups[name] = arguments[0];
             builder.CreateStore(arguments[1], slots.at(name));
-        } else if (step.implementation == integerMemberLookup || step.implementation == integerMemberStore) {
+        } else if (step.implementation == integerMemberLookup) {
             auto pointer = builder.getPtrTy();
             auto &output = step.writes.front();
-            bool write = step.implementation == integerMemberStore;
-            auto mapping = builder.CreateIntToPtr(write ? writeGroups.at(step.reads.front().name) : arguments[0], pointer);
-            auto key = arguments[write ? 0 : 1];
-            if (write && arguments.size() == 3)
-                failAtRow(builder.CreateICmpEQ(key, arguments[2]), builder.getInt32(-EINVAL), row);
-            auto result = write ? arguments[1] : memberValue;
-            auto access = module.getOrInsertFunction(step.implementation, builder.getInt32Ty(), pointer, word, result->getType());
-            auto status = builder.CreateCall(access, {mapping, key, result});
+            auto mapping = builder.CreateIntToPtr(arguments[0], pointer);
+            auto access = module.getOrInsertFunction(integerMemberLookup, builder.getInt32Ty(), pointer, word, pointer);
+            auto status = builder.CreateCall(access, {mapping, arguments[1], memberValue});
             auto present = builder.CreateICmpEQ(status, builder.getInt32(0));
             Value *failure = builder.CreateNot(present);
             if (output.type == "bool")
                 failure = builder.CreateAnd(failure, builder.CreateICmpNE(status, builder.getInt32(-ENOENT)));
             bool direct = step.target != "kvlang/_resolvekey" || function.writesElements;
             failAtRow(failure, status, direct ? row : step.successors.front());
-            if (!write) {
-                requireBinding(output.name);
-                if (step.target == "_eq") present = builder.CreateNot(present);
-                Value *value = output.type == "bool" ? builder.CreateZExt(present, word) : builder.CreateLoad(word, memberValue);
-                builder.CreateStore(value, slots.at(output.name));
-            }
+            requireBinding(output.name);
+            if (step.target == "_eq") present = builder.CreateNot(present);
+            Value *value = output.type == "bool" ? builder.CreateZExt(present, word) : builder.CreateLoad(word, memberValue);
+            builder.CreateStore(value, slots.at(output.name));
         } else if (arrayRead(step.target) || step.target == "compactarray/_set") {
             auto &output = step.writes.front();
             requireBinding(output.name);
@@ -1063,7 +1064,18 @@ static void lowerFunction(Module &module, const Function &function, bool region,
             if (!step.implementation.empty() && output.type == "bool")
                 failAtRow(builder.CreateICmpUGT(result, builder.getInt64(1)), builder.getInt32(-EINVAL), row);
             requireBinding(output.name);
-            builder.CreateStore(result, slots.at(output.name));
+            if (step.memberWrite) {
+                const auto &write = *step.memberWrite;
+                auto key = memberIndex(write.key);
+                for (const auto &source : write.sources)
+                    failAtRow(builder.CreateICmpEQ(key, memberIndex(source)), builder.getInt32(-EINVAL), row);
+                auto pointer = builder.getPtrTy();
+                auto target = std::get_if<string>(&write.key);
+                auto mapping = builder.CreateIntToPtr(target ? writeGroups.at(*target) : load(output), pointer);
+                auto store = module.getOrInsertFunction(integerMemberStore, builder.getInt32Ty(), pointer, word, word);
+                auto status = builder.CreateCall(store, {mapping, key, result});
+                failAtRow(builder.CreateICmpNE(status, builder.getInt32(0)), status, row);
+            } else builder.CreateStore(result, slots.at(output.name));
         }
         for (auto &output : step.writes) {
             if (!step.function && written.contains(output.name)) {

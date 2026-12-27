@@ -3080,6 +3080,27 @@ jobs:
               for name in ("update","fill_missing"):
                   assert ".region." in compile_code(name)
               assert execute() == "6 10 11"
+              command("bin/kvlanglayout","tutorial/08-leetcode/219_contains_dup_ii.kv",store)
+              assert execute() == "true\nfalse"
+              assert ".region." in compile_code("near_dup")
+              assert execute() == "true\nfalse"
+              layout("""def add_members() -> (inplace *Collection/ #data) {
+                  i:int64 = 0
+                  while (i < 4) {
+                      j:int64 = 3 - i
+                      (*data)/values/{i} + (*data)/values/{j} -> (*data)/values/{i}
+                      i = i + 1
+                      if (i == 4) { (*data)/values/0 + 1 -> (*data)/values/1 }
+                  }
+              }
+              def test() -> () {
+                  data/:Collection/ = {values/={7,9,8,6}}
+                  add_members() -> data/
+                  _println(data/values/0,data/values/1,data/values/2,data/values/3)
+              }""")
+              assert execute() == "13 14 25 19"
+              assert ".region." in compile_code("add_members")
+              assert execute() == "13 14 25 19"
               layout("""def sample(*'int64'int64 #data) -> (*int64 #total) {
                   if ((*data)/2 == None) { (*data)/0 + (*data)/1 -> *total }
                   else { (*data)/2 -> *total }
@@ -3131,6 +3152,23 @@ jobs:
               before = error_stack("repeat_member",source,False)
               assert "i = int64:1" in before[1] and "cur = rwkernel:_copy" in before[1]
               assert error_stack("repeat_member",source,True,False) == before
+              for name, expression, marker in [
+                  ("divide_first", "data/{i} ÷ (i - 2) + data/{k}", "cur = rwkernel:_div"),
+                  ("missing_first", "data/{k} + data/{i} ÷ (i - 2)", "cur = rwkernel:_copy"),
+              ]:
+                  source = f"""def {name}() -> () {{
+                      data/:'int64'int64 = {{7,9,8,6}}
+                      i:int64 = 0
+                      while (i < 4) {{
+                          k:int64 = 2 + i
+                          {expression} -> data/{{i}}
+                          i = i + 1
+                      }}
+                  }}
+                  def test() -> () {{ {name}() }}"""
+                  before = error_stack(name,source,False)
+                  assert "i = int64:2" in before[1] and marker in before[1], before
+                  assert error_stack(name,source,True,False) == before
               for name, target, limit in [("same_member","left",1),("missing_member","right",3)]:
                   source = f"""def {name}() -> () {{
                       left/:'int64'int64 = {{5,9}}

@@ -13,6 +13,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <variant>
 #include <vector>
 
 namespace v9 {
@@ -58,12 +59,19 @@ inline constexpr auto integerMemberAddress = "kvspace.integer.address";
 inline constexpr auto integerMemberLookup = "kvspace.integer.member";
 inline constexpr auto integerMemberStore = "kvspace.integer.store";
 
+using MemberIndex = std::variant<uint64_t, string>;
+struct MemberWrite {
+    MemberIndex key;
+    vector<MemberIndex> sources;
+};
+
 struct Instruction {
     string target;
     uint32_t line = 0, column = 0;
     bool function = false;
     uint8_t bindingFlags = 0;
     string implementation;
+    std::optional<MemberWrite> memberWrite;
     vector<uint32_t> dimensions;
     vector<Operand> reads, writes;
     vector<uint32_t> successors;

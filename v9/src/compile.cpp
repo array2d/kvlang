@@ -239,36 +239,42 @@ static void bindField(const Library &library, Operand &input, const Operand &gro
     input.name = group.name;
 }
 
-static Function foldMemberReads(const Library &library, Function function) {
-    for (auto &[row, step] : function.rows)
-        if ((step.target == "map/_new" || step.target == "struct/_new") && step.writes.size() == 1 &&
-            rwkernel_group_binding(loopInput(step.writes[0].type)))
-            function.localGroups.emplace(step.writes.front().name, step.writes.front());
-    for (auto &[row, step] : function.rows) {
-        if ((step.target != "_eq" && step.target != "_neq") || step.reads.size() != 2 ||
-            step.reads[1] != Operand{"", "*int64"} || step.writes.size() != 1) continue;
-        const auto &source = step.reads.front();
-        const auto &root = function.bindingSlot(source);
-        if (&root == &source) continue;
-        auto parent = source.name.substr(0, source.name.rfind('/') + 1);
-        auto key = integerIndex(parent, source.name);
-        if (!key) continue;
-        Operand group = root;
-        if (loopInput(root.type) == RWKERNEL_STRUCTURE_VIEW) {
-            group.name = parent;
-            group.type = library.fieldType(root.type + parent.substr(root.name.size() + !root.name.ends_with('/')));
-        }
-        if (!rwkernel_map_binding(loopInput(group.type))) continue;
-        step.reads = {group, {"", "int64", *key}};
-        step.implementation = integerMemberLookup;
+static bool integerResult(const Instruction &step) {
+    return !step.function && primitive(step.target) && !step.reads.empty() && step.writes.size() == 1 &&
+           step.reads.front().type == "int64" && !comparison(step.target);
+}
+
+static std::optional<std::pair<Operand, uint64_t>> constantMember(
+    const Library &library, const Function &function, const Operand &value) {
+    const auto &root = function.bindingSlot(value);
+    if (&root == &value) return {};
+    auto parent = value.name.substr(0, value.name.rfind('/') + 1);
+    auto key = integerIndex(parent, value.name);
+    if (!key) return {};
+    Operand group = root;
+    if (loopInput(root.type) == RWKERNEL_STRUCTURE_VIEW) {
+        group.name = parent;
+        group.type = library.fieldType(root.type + parent.substr(root.name.size() + !root.name.ends_with('/')));
     }
-    if (std::ranges::none_of(function.rows, [](const auto &row) { return row.second.target == "kvlang/_resolvekey"; }))
-        return function;
-    std::map<string, unsigned> uses;
+    if (!rwkernel_map_binding(loopInput(group.type))) return {};
+    return std::pair{group, *key};
+}
+
+static std::map<string, string> foldResolvedMembers(Function &function) {
+    std::map<string, string> lookups;
+    if (std::ranges::none_of(function.rows, [](const auto &entry) {
+        return entry.second.target == "kvlang/_resolvekey";
+    })) return lookups;
+    std::map<string, uint32_t> singleUse;
     std::map<uint32_t, unsigned> predecessors;
     for (auto &[row, step] : function.rows) {
-        for (auto &value : step.reads) ++uses[value.name];
-        for (auto &value : step.writes) ++uses[value.name];
+        auto count = [&](const Operand &value) {
+            if (!value.name.starts_with('_') && !value.name.starts_with("*_")) return;
+            auto [found, inserted] = singleUse.emplace(value.name, row);
+            if (!inserted) found->second = 0;
+        };
+        for (auto &value : step.reads) count(value);
+        for (auto &value : step.writes) count(value);
         for (auto next : step.successors) ++predecessors[next];
     }
     for (auto &[row, step] : std::views::reverse(function.rows)) {
@@ -276,27 +282,27 @@ static Function foldMemberReads(const Library &library, Function function) {
             step.successors.size() != 1 || !rwkernel_map_binding(loopInput(step.reads[0].type))) continue;
         auto &pointer = step.writes.front();
         auto next = step.successors.front();
-        auto &following = function.rows.at(next);
         auto indirect = "*" + pointer.name;
-        if (pointer.type != "*int64" || !pointer.name.starts_with('_') || uses[pointer.name] != 1 ||
-            uses[indirect] != 1 || predecessors[next] != 1) continue;
-        bool pair = following.target == "kvlang/_resolvekey" && following.implementation == integerMemberLookup;
-        auto &consumer = pair ? function.rows.at(following.successors.front()) : following;
-        if (consumer.target == "_copy" && consumer.reads.size() == 1 && consumer.writes.size() == 1 &&
-            consumer.writes.front().name == indirect && consumer.successors.size() == 1) {
+        if (pointer.type != "*int64" || !pointer.name.starts_with('_') || singleUse[pointer.name] != row ||
+            !singleUse[indirect] || predecessors[next] != 1) continue;
+        auto destination = singleUse.at(indirect);
+        auto &consumer = function.rows.at(destination);
+        if (integerResult(consumer) && consumer.writes.front().name == indirect && consumer.successors.size() == 1) {
+            while (next < destination) {
+                const auto &operation = function.rows.at(next);
+                if (operation.function || operation.successors.size() != 1 || operation.successors.front() != next + 1 ||
+                    predecessors[next + 1] != 1 || operation.writes.size() != 1 || !operation.writes.front().name.starts_with('_') ||
+                    (!primitive(operation.target) && operation.implementation != integerMemberLookup)) break;
+                ++next;
+            }
+            if (next != destination) continue;
             step.implementation = integerMemberAddress;
             pointer.type = "int64";
-            consumer.implementation = integerMemberStore;
+            consumer.memberWrite = MemberWrite{pointer.name, {}};
             consumer.writes = {step.reads.front()};
-            consumer.reads.insert(consumer.reads.begin(), pointer);
-            const auto &destination = step.reads.front().name;
-            if (pair && destination == following.reads.front().name)
-                consumer.reads.push_back(following.reads[1]);
-            else if (auto index = integerIndex(destination, consumer.reads[1].name))
-                consumer.reads.push_back({"", "int64", *index});
             continue;
         }
-        if (pair || consumer.reads.empty() || consumer.reads[0].name != indirect) continue;
+        if (destination != next || consumer.reads.empty() || consumer.reads[0].name != indirect) continue;
         bool presence = (consumer.target == "_eq" || consumer.target == "_neq") &&
                         consumer.reads.size() == 2 && consumer.reads[1] == Operand{"", "*int64"};
         if (!presence && (consumer.target != "_copy" || consumer.reads.size() != 1)) continue;
@@ -304,6 +310,41 @@ static Function foldMemberReads(const Library &library, Function function) {
         pointer.type = presence ? "bool" : "int64";
         consumer.reads[0] = pointer;
         if (presence) consumer.reads[1] = {"", "bool"};
+        else lookups.emplace(pointer.name, step.reads.front().name);
+    }
+    return lookups;
+}
+
+static Function foldMembers(const Library &library, Function function) {
+    for (auto &[row, step] : function.rows)
+        if ((step.target == "map/_new" || step.target == "struct/_new") && step.writes.size() == 1 &&
+            rwkernel_group_binding(loopInput(step.writes[0].type)))
+            function.localGroups.emplace(step.writes.front().name, step.writes.front());
+    for (auto &[row, step] : function.rows) {
+        if ((step.target != "_eq" && step.target != "_neq") || step.reads.size() != 2 ||
+            step.reads[1] != Operand{"", "*int64"} || step.writes.size() != 1) continue;
+        if (auto member = constantMember(library, function, step.reads.front())) {
+            step.reads = {member->first, {"", "int64", member->second}};
+            step.implementation = integerMemberLookup;
+        }
+    }
+    auto lookups = foldResolvedMembers(function);
+    for (auto &[row, step] : function.rows) {
+        if (!integerResult(step)) continue;
+        if (!step.memberWrite) {
+            auto member = constantMember(library, function, step.writes.front());
+            if (!member) continue;
+            step.memberWrite = MemberWrite{member->second, {}};
+            step.writes.front() = member->first;
+        }
+        const auto &destination = step.writes.front().name;
+        for (const auto &source : step.reads) {
+            auto lookup = lookups.find(source.name);
+            if (lookup != lookups.end() && lookup->second == destination)
+                step.memberWrite->sources.emplace_back(source.name);
+            else if (auto key = integerIndex(destination, source.name))
+                step.memberWrite->sources.emplace_back(*key);
+        }
     }
     return function;
 }
@@ -348,10 +389,6 @@ static void stringAccess(const Library &library, Kernel &kernel, Instruction &st
 
 static void mapMember(const Library &library, Kernel &kernel, Instruction &step) {
     library.bindBuiltin(kernel, step.target);
-    if (step.implementation == integerMemberStore) {
-        typed(step.reads[1], "int64", -1);
-        return;
-    }
     if (step.target != "kvlang/_resolvekey") {
         typed(step.writes.front(), step.target == "_copy" ? "int64" : "bool");
         return;
@@ -429,7 +466,8 @@ static void operation(const Library &library, Kernel &kernel, Instruction &step)
     if (registered)
         require(accepts(library.parameter(base, 1), output),
                 base + ": wrong primitive result");
-    typed(step.writes[0], output);
+    if (step.memberWrite) require(output == "int64", "integer map updates require an int64 result");
+    else typed(step.writes[0], output);
 }
 
 static void validateFlow(const Kernel &kernel, Function &function) {
@@ -695,8 +733,14 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
     for (auto &[row, step] : function.rows) {
         try {
             bool text = utf32Access(step.target);
-            bool member = step.target == "kvlang/_resolvekey" || step.implementation == integerMemberLookup ||
-                          step.implementation == integerMemberStore;
+            bool member = step.target == "kvlang/_resolvekey" || step.implementation == integerMemberLookup;
+            if (step.memberWrite) {
+                auto &output = step.writes.front();
+                const auto &group = function.bindingSlot(output);
+                require(region && function.inplace.contains(group.name),
+                        "map updates require an inplace group and a recovery point");
+                if (&group != &output) bindField(library, output, group, 1);
+            }
             if (!step.function && !member && !text && !primitive(step.target) && !numericConversion(step.target) &&
                 !arrayRead(step.target) && step.target != "compactarray/_set")
                 requireCompute(library, step.target);
@@ -738,9 +782,6 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
                 continue;
             }
             if (member) {
-                if (step.implementation == integerMemberStore)
-                    require(region && function.inplace.contains(step.writes.front().name),
-                            "map updates require an inplace group and a recovery point");
                 mapMember(library, kernel, step);
             } else if (!step.function) {
                 operation(library, kernel, step);
@@ -749,7 +790,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
                         "mutual recursion through " + step.target);
                 auto child = std::ranges::find(kernel.functions, step.target, &Function::name);
                 if (child == kernel.functions.end()) {
-                    auto &callee = kernel.functions.emplace_back(foldMemberReads(library, library.function(step.target)));
+                    auto &callee = kernel.functions.emplace_back(foldMembers(library, library.function(step.target)));
                     lower(library, kernel, callee, active);
                     child = std::ranges::find(kernel.functions, step.target, &Function::name);
                 }
@@ -776,7 +817,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
                 for (size_t i = 0; i < step.writes.size(); ++i)
                     bind(step.writes[i], child->outputs[i], int(i + 1));
             }
-            if (step.target == "compactarray/_set" || step.implementation == integerMemberStore) continue;
+            if (step.target == "compactarray/_set" || step.memberWrite) continue;
             for (auto &write : step.writes) {
                 require(!write.name.empty() && !write.name.starts_with("*[0,-"),
                         "invalid write " + write.name);
@@ -873,7 +914,7 @@ vector<Kernel> compile(const Library &library, const string &path, Diagnostics &
     auto root = library.function(name);
     if (requestedHeader) {
         vector<Finding> missed;
-        auto regions = extractRegions(library, foldMemberReads(library, root), symbol, missed, requestedHeader);
+        auto regions = extractRegions(library, foldMembers(library, root), symbol, missed, requestedHeader);
         if (regions.empty()) {
             Unsupported failure("no compilable loop at this entry", instructionKey(name, requestedHeader));
             failure.notes = std::move(missed);
@@ -892,14 +933,14 @@ vector<Kernel> compile(const Library &library, const string &path, Diagnostics &
     }
     Kernel kernel;
     kernel.name = symbol;
-    kernel.functions.push_back(foldMemberReads(library, root));
+    kernel.functions.push_back(foldMembers(library, root));
     std::set<string> active;
     try {
         lower(library, kernel, kernel.functions.front(), active);
     } catch (Unsupported &failure) {
         vector<Finding> missed;
         auto &checked = kernel.functions.front();
-        auto regions = extractRegions(library, checked.retained.empty() ? foldMemberReads(library, root) : checked, symbol, missed, 0);
+        auto regions = extractRegions(library, checked.retained.empty() ? foldMembers(library, root) : checked, symbol, missed, 0);
         if (regions.empty()) {
             failure.notes.insert(failure.notes.end(), missed.begin(), missed.end());
             throw;

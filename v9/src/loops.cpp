@@ -27,7 +27,7 @@ class Flow {
         if (step.target == function.name || step.target == "_return") return false;
         if (!primitive(step.target) && !step.function && !utf32Access(step.target) && !numericConversion(step.target) &&
             !arrayRead(step.target) && step.target != "compactarray/_set" && step.implementation != integerMemberLookup &&
-            step.implementation != integerMemberStore && step.implementation != integerMemberAddress &&
+            step.implementation != integerMemberAddress &&
             library.implementationTarget(step.target) != "compute")
             return false;
         auto local = [](const Operand &operand) {
@@ -59,7 +59,7 @@ class Flow {
                 return false;
             }
         }
-        if (step.implementation == integerMemberStore) {
+        if (step.memberWrite) {
             const auto &group = function.bindingSlot(step.writes.front());
             return local(group) || function.inplace.contains(group.name);
         }
@@ -87,6 +87,10 @@ class Flow {
             pending.pop_back();
             if (!visited.insert(block).second) continue;
             const auto &step = instruction(block);
+            if (step.memberWrite) {
+                auto pointer = std::get_if<string>(&step.memberWrite->key);
+                if (pointer && *pointer == name) return true;
+            }
             const auto &reads = step.target == "_return" ? function.outputs : step.reads;
             if (std::ranges::any_of(reads, [&](const Operand &value) { return function.bindingSlot(value).name == name; })) return true;
             auto output = std::ranges::find(step.writes, name, &Operand::name);
@@ -118,7 +122,7 @@ class Flow {
             auto previous = block->getSinglePredecessor();
             if (!previous || previous->isEntryBlock() || !block->getSingleSuccessor() ||
                 instruction(block).target == "compactarray/_set" ||
-                instruction(block).implementation == integerMemberStore || !loopInstruction(instruction(block)))
+                instruction(block).memberWrite || !loopInstruction(instruction(block)))
                 break;
             prefix.insert(block);
             auto &transfer = instruction(previous).target;
@@ -169,15 +173,16 @@ class Flow {
             std::map<string, Coordinate> uses, definitions;
             for (auto &[row, step] : region.rows) {
                 if (step.target == "_isnullptr") step.reads.front().type = "bool";
-                if (step.implementation == integerMemberStore) {
-                    if (!definitions.contains(step.reads.front().name)) {
+                if (step.memberWrite) {
+                    auto pointer = std::get_if<string>(&step.memberWrite->key);
+                    if (pointer && !definitions.contains(*pointer)) {
                         missed.push_back({instructionKey(function.name, row), "member path crosses the region entry"});
                         return;
                     }
-                    step.writes.front() = function.bindingSlot(step.writes.front());
+                    if (pointer) step.writes.front() = function.bindingSlot(step.writes.front());
                 }
-                if (step.implementation == integerMemberStore || step.target == "compactarray/_set") {
-                    const auto &container = step.writes.front();
+                if (step.memberWrite || step.target == "compactarray/_set") {
+                    const auto &container = function.bindingSlot(step.writes.front());
                     string allocator = step.target == "compactarray/_set" ? "compactarray/_fill" :
                                        loopInput(container.type) == RWKERNEL_STRUCTURE_VIEW ? "struct/_new" : "map/_new";
                     bool parameter = container.name.starts_with("*[0,");
@@ -196,8 +201,9 @@ class Flow {
                 for (size_t i = 0; i < step.reads.size(); ++i)
                     if (!step.reads[i].name.empty()) uses.try_emplace(function.bindingSlot(step.reads[i]).name, row, -int(i + 1));
                 for (size_t i = 0; i < step.writes.size(); ++i) {
-                    definitions.try_emplace(step.writes[i].name, row, int(i + 1));
-                    uses.try_emplace(step.writes[i].name, row, int(i + 1));
+                    const auto &name = function.bindingSlot(step.writes[i]).name;
+                    definitions.try_emplace(name, row, int(i + 1));
+                    uses.try_emplace(name, row, int(i + 1));
                 }
             }
             Kernel kernel;
@@ -206,7 +212,7 @@ class Flow {
             auto bind = [&](const Coordinate &position) {
                 auto [row, column] = position;
                 auto &step = region.rows.at(row);
-                return column < 0 ? function.bindingSlot(step.reads.at(-column - 1)) : step.writes.at(column - 1);
+                return function.bindingSlot(column < 0 ? step.reads.at(-column - 1) : step.writes.at(column - 1));
             };
             for (auto &[name, position] : uses) {
                 if (region.inplace.contains(name) || (name.starts_with('*') && definitions.contains(name)) ||
