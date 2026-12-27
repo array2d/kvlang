@@ -1234,20 +1234,11 @@ fn flatten_expr_with(e: &Expr, lg: &mut LabelGen, extra: &mut Vec<Stmt>) -> Expr
                 new_args.push(flat_expr);
                 continue;
             }
-            if presence {
-                let path = match flat_expr.op.as_str() {
-                    ast::DEREF_OP => Some(format!("*{}", flat_expr.args[0].val)),
-                    MEMBER_READ_OP => Some(flat_expr.member_path()),
-                    _ => None,
-                };
-                if let Some(path) = path {
-                    new_args.push(ast::leaf(&path));
-                    continue;
-                }
+            if presence && flat_expr.op == ast::DEREF_OP {
+                new_args.push(ast::leaf(&format!("*{}", flat_expr.args[0].val)));
+                continue;
             }
-            if flat_expr.op == MEMBER_READ_OP && (e.call_kind == ast::CallKind::Rwfunc
-                || flat_expr.args.last().is_some_and(|segment| segment.val.ends_with('/')))
-            {
+            if flat_expr.op == MEMBER_READ_OP {
                 new_args.push(ast::leaf(&flat_expr.member_path()));
                 continue;
             }

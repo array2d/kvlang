@@ -606,18 +606,21 @@ struct LiteralPool {
     size_t length = 0;
 
     Value *address(Builder &builder, Value *end, const string &bytes) {
-        auto [entry, inserted] = distances.try_emplace(bytes, length + KVSPACE_XVALUE_HEAD_LEN + bytes.size());
+        auto [entry, inserted] = distances.try_emplace(bytes, length + bytes.size());
         if (inserted) length = entry->second;
         return builder.CreateConstGEP1_64(builder.getInt8Ty(), end, -entry->second);
     }
 
+    Value *text(Builder &builder, Value *end, const string &characters) {
+        string header(KVSPACE_XVALUE_HEAD_LEN, '\0');
+        llvm::support::endian::write64le(header.data(), characters.size());
+        return address(builder, end, header + characters);
+    }
+
     void append(Bytes &image) const {
         image.resize(image.size() + length);
-        for (const auto &[bytes, distance] : distances) {
-            auto header = image.data() + image.size() - distance;
-            llvm::support::endian::write64le(header, bytes.size());
-            std::memcpy(header + KVSPACE_XVALUE_HEAD_LEN, bytes.data(), bytes.size());
-        }
+        for (const auto &[bytes, distance] : distances)
+            std::memcpy(image.data() + image.size() - distance, bytes.data(), bytes.size());
     }
 };
 
@@ -671,10 +674,8 @@ static void lowerFunction(Module &module, const Function &function, bool region,
     for (auto &[row, step] : function.rows) {
         for (auto &operand : step.reads) {
             if (operand.field.empty()) continue;
-            auto encoded = llvm::ConstantDataArray::getString(context, operand.field + operand.type);
-            auto path = builder.CreateAlloca(encoded->getType());
-            builder.CreateStore(encoded, path);
-            auto result = loopInput(operand.type) == RWKERNEL_STRUCTURE_VIEW
+            auto path = literals.address(builder, imageEnd, operand.field + operand.type + '\0');
+            auto result = rwkernel_group_binding(loopInput(operand.type))
                 ? builder.CreateAlloca(word, builder.getInt64(sizeof(KVLangGroupBinding) / sizeof(uint64_t))) : memberValue;
             fields.emplace(&operand, std::pair{path, result});
         }
@@ -843,7 +844,7 @@ static void lowerFunction(Module &module, const Function &function, bool region,
         auto status = builder.CreateCall(read, {builder.CreateIntToPtr(argument, pointer), path,
                                                builder.getInt64(value.field.size()), type, result});
         failAtRow(builder.CreateICmpNE(status, builder.getInt32(0)), status, currentRow);
-        if (loopInput(value.type) == RWKERNEL_STRUCTURE_VIEW) return builder.CreatePtrToInt(result, word);
+        if (rwkernel_group_binding(loopInput(value.type))) return builder.CreatePtrToInt(result, word);
         return builder.CreateLoad(word, result);
     };
     for (auto &[row, step] : function.rows) {
@@ -882,7 +883,7 @@ static void lowerFunction(Module &module, const Function &function, bool region,
             for (size_t i = 0; i < step.reads.size(); ++i) {
                 const auto &value = step.reads[i];
                 if (step.function && utf32Literal(value))
-                    arguments.push_back(builder.CreatePtrToInt(literals.address(builder, imageEnd, value.characters), word));
+                    arguments.push_back(builder.CreatePtrToInt(literals.text(builder, imageEnd, value.characters), word));
                 else arguments.push_back(load(value, -int(i + 1)));
             }
         }
@@ -911,7 +912,7 @@ static void lowerFunction(Module &module, const Function &function, bool region,
             requireBinding(step.writes.front().name);
             auto view = [&](size_t index) -> std::pair<Value *, Value *> {
                 auto &text = step.reads[index];
-                auto header = text.name.empty() ? literals.address(builder, imageEnd, text.characters)
+                auto header = text.name.empty() ? literals.text(builder, imageEnd, text.characters)
                                                 : builder.CreateIntToPtr(arguments[index], builder.getPtrTy());
                 Value *bytes = text.name.empty() ? static_cast<Value *>(builder.getInt64(text.characters.size()))
                                                  : builder.CreateAlignedLoad(word, header, llvm::Align(1));

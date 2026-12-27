@@ -3219,6 +3219,20 @@ def lookup(*'int64'Box/ #table) -> (*int64 #result) {
     }
 
     #[test]
+    fn member_arguments_bind_the_field_without_a_copy() {
+        let (_store, mut library) = test_library("field-bindings");
+        compile(&mut library, r#"def Record/ { samples:[3]int64=[3,7,8]; name:[]char/utf32="杭州" }
+            def inspect(*Record/ #data) -> (*int64 #item, *int64 #length) {
+                compactarray/_at((*data)/samples, 1) -> *item
+                string/_len((*data)/name) -> *length
+            }"#).unwrap();
+        for (row, field) in [(1, "samples\0[3]int64"), (2, "name\0[]char/utf32")] {
+            let wire = library.get_one(&format!("/lib/inspect/.text/@[2]int32:{row},-1"));
+            assert_eq!(kvkind::slot_text(kvkind::body(&wire)), format!("*[0,-1]/{field}"));
+        }
+    }
+
+    #[test]
     fn structure_prototypes_materialize_nested_defaults_in_dependency_order() {
         let (_store, mut library) = test_library("nested-prototypes");
         let source = "def Group/ { entry/:Entry/={}; entry:int64=42 }

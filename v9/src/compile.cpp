@@ -186,8 +186,12 @@ static void arrayAccess(const Library &library, Kernel &kernel, Instruction &ste
 
 static void bindField(const Library &library, Operand &input, const Operand &group, int column) {
     auto path = input.name.substr(group.name.size());
-    auto &type = library.fieldType(group.type + path.substr(1));
-    if (loopInput(type) == RWKERNEL_STRUCTURE_VIEW)
+    auto field = group.type + path.substr(1);
+    auto member = field.rfind('/') + 1;
+    bool integer = std::string_view(field).substr(member).starts_with("@int64:") &&
+                   rwkernel_map_binding(loopInput(library.fieldType(field.substr(0, member))));
+    auto type = integer ? "int64" : library.fieldType(field);
+    if (readView(type))
         require(input.type == type, "structure field requires " + type);
     else typed(input, type, column);
     uint64_t length;
@@ -281,7 +285,7 @@ static void stringAccess(const Library &library, Kernel &kernel, Instruction &st
                 library.parameter(base, 1) == output,
             "incompatible UTF-32 slot signature for " + step.target);
     auto check = [&](const Operand &value, const string &type) {
-        require(value.type == type && (value.name.empty() || types.emplace(value.name, type).first->second == type),
+        require(value.type == type && (!value.field.empty() || value.name.empty() || types.emplace(value.name, type).first->second == type),
                 "expected " + type + " for " + step.target);
     };
     for (size_t i = 0; i < count; ++i) {
@@ -657,12 +661,9 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
     }
     for (auto &[row, step] : function.rows) {
         try {
-            if (utf32Access(step.target)) {
-                stringAccess(library, kernel, step, types);
-                continue;
-            }
+            bool text = utf32Access(step.target);
             bool member = step.target == "kvlang/_resolvekey" || step.implementation == integerMemberLookup;
-            if (!step.function && !member && !primitive(step.target) && !numericConversion(step.target) &&
+            if (!step.function && !member && !text && !primitive(step.target) && !numericConversion(step.target) &&
                 !arrayRead(step.target) && step.target != "compactarray/_set")
                 requireCompute(library, step.target);
             for (size_t index = 0; index < step.reads.size(); ++index) {
@@ -683,6 +684,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
                         continue;
                     }
                 }
+                if (text) continue;
                 if ((step.function && readView(input.type)) ||
                     (member && index == 0 && rwkernel_map_binding(loopInput(input.type)))) {
                     require(types.contains(input.name) && types.at(input.name) == input.type,
@@ -699,6 +701,10 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
                 require(region || !input.name.starts_with("*[0,") || input.name.starts_with("*[0,-") ||
                             function.inplace.contains(input.name),
                         "cannot read output parameter");
+            }
+            if (text) {
+                stringAccess(library, kernel, step, types);
+                continue;
             }
             if (member) {
                 if (step.implementation == integerMemberStore)

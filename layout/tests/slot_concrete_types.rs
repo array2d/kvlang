@@ -174,6 +174,7 @@ fn none_preserves_the_pointer_type_of_static_and_dynamic_members() {
         "dictionary_none",
         include_str!("../../tutorial/05-dict/literal.kv"),
     );
-    assert_eq!(slot_text(&mut dictionary, "/lib/test/.text/@[2]int32:9,-1"), "h/x\0int64");
-    assert_eq!(dictionary.langtype_of("/lib/test/.text/@[2]int32:9,-2"), "*int64");
+    assert_eq!(slot_text(&mut dictionary, "/lib/test/.text/@[2]int32:7,-2"), "h/z\0int64");
+    assert_eq!(slot_text(&mut dictionary, "/lib/test/.text/@[2]int32:8,-1"), "h/x\0int64");
+    assert_eq!(dictionary.langtype_of("/lib/test/.text/@[2]int32:8,-2"), "*int64");
 }

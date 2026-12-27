@@ -425,6 +425,9 @@ impl Expr {
 
     pub(crate) fn member_path(&self) -> String {
         let mut path = self.args[0].to_string().trim_end_matches('/').to_owned();
+        if path.starts_with('*') {
+            path = format!("({path})");
+        }
         for member in &self.args[1..] {
             path.push('/');
             path.push_str(&member.val);

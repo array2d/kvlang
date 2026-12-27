@@ -453,20 +453,7 @@ static uint8_t group_type(Slice type) {
     return 0;
 }
 
-static int read_field(const KVLangGroupBinding *group, const void *path, uint64_t length, const char *type, void *value) {
-    Slot field;
-    REQUIRE_SUCCESS(lookup_key(group->space, &group->directory, path, length, KVSPACE_KEY_BINARY, &field));
-    if (!slot_is(field.type, type)) return -EINVAL;
-    if (*type == '/') {
-        KVLangGroupBinding *child = value;
-        child->space = group->space;
-        child->field = read_field;
-        child->write = NULL;
-        return kvspaceAnchorOf(group->space, path, length, &group->directory, KVSPACE_KEY_BINARY, &child->directory);
-    }
-    uint8_t actual;
-    return scalar(field, &actual, value);
-}
+static int read_field(const KVLangGroupBinding *group, const void *path, uint64_t length, const char *type, void *value);
 
 static int read_integer_member(const KVLangGroupBinding *mapping, int64_t key, uint64_t *result) {
     kvspace_segment_t member = {&key, sizeof key, KVSPACE_INT64, 0};
@@ -485,13 +472,12 @@ static int write_integer_member(const KVLangGroupBinding *mapping, int64_t key, 
 }
 
 static int bind_group(void *space, const kvspace_anchor_t *anchor, Slice path, uint8_t type,
-                      bool writable, KVLangGroupBinding *mapping, uint64_t *value) {
+                      bool writable, KVLangGroupBinding *mapping) {
     REQUIRE_SUCCESS(kvspaceAnchorOf(space, path.data, path.length, anchor, KVSPACE_KEY_BINARY, &mapping->directory));
     mapping->space = space;
     if (type == RWKERNEL_STRUCTURE_VIEW) mapping->field = read_field;
     else mapping->read = read_integer_member;
     mapping->write = writable ? write_integer_member : NULL;
-    *value = (uintptr_t)mapping;
     return 0;
 }
 
@@ -539,6 +525,21 @@ static int bind_array(Slot operand, uint64_t *value) {
     return 0;
 }
 
+static int read_field(const KVLangGroupBinding *group, const void *path, uint64_t length, const char *type, void *value) {
+    Slot field;
+    REQUIRE_SUCCESS(lookup_key(group->space, &group->directory, path, length, KVSPACE_KEY_BINARY, &field));
+    Slice declared = {(const uint8_t *)type, strlen(type)};
+    if (!slot_type_matches(declared, field.type)) return -EINVAL;
+    uint8_t kind = group_type(declared);
+    if (kind) return bind_group(group->space, &group->directory, (Slice){path, length}, kind, false, value);
+    if (slot_string(field)) {
+        *(uint64_t *)value = (uintptr_t)(field.body.data - KVSPACE_XVALUE_HEAD_LEN);
+        return 0;
+    }
+    if (*type == '[') return bind_array(field, value);
+    return scalar(field, &kind, value);
+}
+
 static int read_operand(const Frame *frame, int column, uint8_t *type, uint64_t *value,
                         KVLangGroupBinding *mapping, const char *compiled) {
     Slot operand;
@@ -561,7 +562,9 @@ static int read_operand(const Frame *frame, int column, uint8_t *type, uint64_t 
             const char *key = source;
             const kvspace_anchor_t *anchor = binding.path.data ? NULL : frame_anchor(frame, &key);
             REQUIRE_SUCCESS(encode_key(&binding, key, anchor));
-            return bind_group(frame->space, anchor, binding.path, *type, false, mapping, value);
+            REQUIRE_SUCCESS(bind_group(frame->space, anchor, binding.path, *type, false, mapping));
+            *value = (uintptr_t)mapping;
+            return 0;
         }
     }
     *type = slot_string_encoding(operand);
@@ -1194,7 +1197,9 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
         if (rwkernel_group_binding(types[i])) {
             if (group_type(declared) != types[i]) return -EINVAL;
             if (i < reads && !anchor) group_inputs[group_count++] = path;
-            REQUIRE_SUCCESS(bind_group(frame->space, anchor, path, types[i], i >= reads, &mappings[--groups], &values[i]));
+            KVLangGroupBinding *mapping = &mappings[--groups];
+            REQUIRE_SUCCESS(bind_group(frame->space, anchor, path, types[i], i >= reads, mapping));
+            values[i] = (uintptr_t)mapping;
         } else if (types[i] == RWKERNEL_UTF32_VIEW) {
             if (i >= reads || !slot_string(operand)) return -EINVAL;
             values[i] = (uintptr_t)(operand.body.data - KVSPACE_XVALUE_HEAD_LEN);
