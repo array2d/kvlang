@@ -47,16 +47,11 @@ def sh(cmd):
 
 
 def git_version():
-    v = sh(["git", "-C", str(KVLANG_ROOT), "describe", "--tags", "--always",
+    v = sh(["git", "-C", str(KVLANG_ROOT), "describe", "--tags", "--match", "v[0-9]*", "--always",
             "--dirty"]).stdout.strip() or "unknown"
     c = sh(["git", "-C", str(KVLANG_ROOT), "rev-parse", "--short",
             "HEAD"]).stdout.strip() or "unknown"
     return v, c
-
-
-def git_tag():
-    return sh(["git", "-C", str(KVLANG_ROOT), "describe", "--tags",
-               "--abbrev=0"]).stdout.strip() or "v0"
 
 
 def tool_versions():
@@ -294,7 +289,7 @@ def main():
     if args.no_write:
         return 0
     RESULTS_DIR.mkdir(exist_ok=True)
-    fname = f"results-{git_tag()}-{now.strftime('%Y%m%dT%H%M%SZ')}.csv"
+    fname = f"results-{version}-{now.strftime('%Y%m%dT%H%M%SZ')}.csv"
     out_path = RESULTS_DIR / fname
     with out_path.open("w", newline="") as f:
         wr = csv.DictWriter(f, fieldnames=FIELDS)

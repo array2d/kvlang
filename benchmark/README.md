@@ -45,7 +45,7 @@ python3 benchmark/run.py --show
 
 ## 快照
 
-完整运行生成 `results/results-<tag>-<UTC 时间戳>.csv`。每个用例按规模升序排列。按同一处理器、用例、规模和 `harness_rev` 比较性能，结合 `version`、`commit` 和工具链版本识别运行环境。
+完整运行生成 `results/results-<version>-<UTC 时间戳>.csv`。文件名与行内版本一致，正式发布使用标签，未发布构建带提交标识。每个用例按规模升序排列。按同一处理器、用例、规模和 `harness_rev` 比较性能，结合 `version`、`commit` 和工具链版本识别运行环境。
 
 | 字段 | 含义 |
 | --- | --- |
