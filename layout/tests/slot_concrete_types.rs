@@ -60,6 +60,29 @@ fn compile(tag: &str, src: &str) -> (TempDir, Kv) {
 }
 
 #[test]
+fn numeric_arrays_show_shape_and_values() {
+    fn display(kind: &str, bytes: &[u8]) -> String {
+        let mut wire = vec![0; kvlanglayout::ffi::PREFIX];
+        wire[..8].copy_from_slice(&(bytes.len() as u64).to_le_bytes());
+        wire.extend_from_slice(bytes);
+        kvkind::display(&wire, kind)
+    }
+
+    let values = [5i64, -6, 7].map(i64::to_le_bytes).concat();
+    assert_eq!(display("[3]int64", &values), "[3]int64:[5,-6,7]");
+    assert_eq!(display("int64", &values[..8]), "int64:5");
+    let numbers = [1.5f64, -0.0, f64::INFINITY, f64::NAN].map(f64::to_le_bytes).concat();
+    assert_eq!(display("[2,2]float64", &numbers), "[2,2]float64:[1.5,-0.0,inf,NaN]");
+    assert_eq!(display("[0]int64", &[]), "[0]int64:[]");
+    assert_eq!(display("[]uint8", &[0, 255]), "[]uint8:[0,255]");
+    assert_eq!(display("[3]bool", &[1, 0, 1]), "[3]bool:[true,false,true]");
+    assert_eq!(display("[]char/utf8", b"abc"), "char/utf8:abc");
+    assert!(display("[4]int64", &values).starts_with("error:"));
+    let large = display("[4096]uint8", &[9; 4096]);
+    assert!(large.ends_with("…]") && large.len() < 220);
+}
+
+#[test]
 fn map_parameter_presence_uses_member_pointer_type() {
     let (_directory, mut space) = compile("parameter_presence", r#"
 def probe(*'int64'int64 #members, *int64 #key) -> (*bool #found) {

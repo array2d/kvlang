@@ -2544,10 +2544,10 @@ fn frame_dirs(kv: &mut Kv, root: &str) -> Vec<String> {
 
 fn clip(s: String) -> String {
     let n = s.chars().count();
-    if n <= 200 {
+    if n <= kvkind::DISPLAY_LIMIT {
         return s;
     }
-    let mut out: String = s.chars().take(200).collect();
+    let mut out: String = s.chars().take(kvkind::DISPLAY_LIMIT).collect();
     out.push('…');
     out
 }
