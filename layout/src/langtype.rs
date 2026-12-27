@@ -31,9 +31,8 @@ fn known_kind(k: &str) -> bool {
 }
 
 fn valid_structref(s: &str) -> bool {
-    let rest = match s.strip_prefix('/') {
-        Some(r) => r,
-        None => return false,
+    let Some(rest) = s.strip_prefix("/lib/").and_then(|path| path.strip_suffix('/')) else {
+        return false;
     };
     !rest.is_empty()
         && !super::symbol::rwkernel_instruction_has_prefix(rest)
@@ -332,15 +331,15 @@ mod tests {
             "'[]char/utf8''[]char/utf8'int64",
             "'[int64]/[]char/utf8'int64",
             "struct",
-            "/lib/Point",
-            "/lib/geom/Point",
-            "/lib/Node",
-            "/lib/Point|/lib/Node",
+            "/lib/Point/",
+            "/lib/geom/Point/",
+            "/lib/Node/",
+            "/lib/Point/|/lib/Node/",
             "*int64",
             "@int64",
             "@[256,256]uint8",
             "",
-            "'[int64]'*/lib/Node",
+            "'[int64]'*/lib/Node/",
             "*",
         ] {
             assert!(valid_langtype(e), "{e} should be valid");
@@ -365,14 +364,15 @@ mod tests {
             "[?,*]int64",
             "/",
             "/lib/",
-            "/lib//Point",
+            "/lib/Point",
+            "/lib//Point/",
             "lib/Point",
             "/lib/Po int",
         ] {
             assert!(!valid_langtype(e), "{e} should be invalid");
         }
-        assert!(match_langtype("/lib/Point", "/lib/Point", 0, &[]));
-        assert!(!match_langtype("/lib/Point", "/lib/Node", 0, &[]));
+        assert!(match_langtype("/lib/Point/", "/lib/Point/", 0, &[]));
+        assert!(!match_langtype("/lib/Point/", "/lib/Node/", 0, &[]));
         assert!(match_langtype("'[]char/utf8'int64", "map", 1, &[3]));
     }
 

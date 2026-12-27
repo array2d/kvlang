@@ -1,6 +1,6 @@
 // point: struct 声明 + 实例化 + 成员访问
 // 语义: def Name/ { field:kindexpr=default } 注册 /lib/Name 原型；
-//       p/:Name = {f=v} 克隆原型子树、覆盖字段并做类型校验；p/f 成员访问。
+//       p/:Name/ = {f=v} 克隆原型子树、覆盖字段并做类型校验；p/f 成员访问。
 // 期望输出:
 //   x= 3.0  y= 4.0
 //   default x= 0.0  y= 0.0
@@ -10,10 +10,10 @@ def Point/ {
 }
 
 def test() -> () {
-	p/:Point = {x=3.0 y=4.0}
+	p/:Point/ = {x=3.0 y=4.0}
 	p/x, p/y -> a:float64, b:float64
 	_println("x=", a, " y=", b)
-	q/:Point = {}
+	q/:Point/ = {}
 	q/x, q/y -> c:float64, d:float64
 	_println("default x=", c, " y=", d)
 }

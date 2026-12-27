@@ -5,7 +5,7 @@
 //   x = 7
 //   miss = true
 def build() -> (*'[]char/utf8'int64 #m) {
-	{n=42; x=7} -> *m
+	{n=42; x=7} -> *m/
 }
 def test() -> () {
 	build() -> r/:'[]char/utf8'int64

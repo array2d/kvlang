@@ -21,7 +21,7 @@ def test() -> () {
 	cp:[]char/utf32 = "/tmp/kvlang_fs_text/copy.md"
 	noenv/:'[int64]'[]char/utf32 = {}
 	clean/:'[int64]'[]char/utf32 = {"rm", "-rf", "/tmp/kvlang_fs_text"}
-	networld/proc/_exec(clean, noenv) -> rc:uint8, _, _
+	networld/proc/_exec(clean/, noenv/) -> rc:uint8, _, _
 	networld/fs/_mkdir(d) -> mc:int64
 	networld/fs/writetext(a, "hello world\n") -> w1:int64
 	networld/fs/writetext(b, "bye\n") -> w2:int64

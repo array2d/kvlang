@@ -11,10 +11,10 @@
 // 函数内改用 kvspace/listlen/kvspace/listat/kvspace/get 显式遍历。
 def print_sum(*'[int64]'int64 #nums) -> (*int64 #total) {
 	*total = 0
-	kvspace/_listlen(*nums) -> n:int64
+	kvspace/_listlen(*nums/) -> n:int64
 	0 -> i:int64
 	while (i < n) {
-		kvspace/_listat(*nums, i) -> k:int64
+		kvspace/_listat(*nums/, i) -> k:int64
 		(*nums)/{k} -> x:int64
 		_println(x)
 		*total = *total + x
@@ -24,6 +24,6 @@ def print_sum(*'[int64]'int64 #nums) -> (*int64 #total) {
 
 def test() -> () {
 	nums/:'[int64]'int64 = {10, 20, 30, 40}
-	print_sum(nums) -> total:int64
+	print_sum(nums/) -> total:int64
 	_println("sum =", total)
 }

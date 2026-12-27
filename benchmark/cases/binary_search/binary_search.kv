@@ -40,7 +40,7 @@ rwfunc test() -> () {
 	0 -> found:int64
 	0 -> q:int64
 	while (q < n) {
-		bsearch(arr, n, q) -> idx:int64
+		bsearch(arr/, n, q) -> idx:int64
 		if (idx != -1) {
 			record_match(found, sum, idx) -> (found, sum)
 		}

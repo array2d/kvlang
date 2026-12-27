@@ -32,7 +32,7 @@ static int load_json(void *space, HostKey key, KVLangSlot value, struct json_obj
     bool array = slot_is(value.type, "map") ? slot_is(value.body, "[") :
                  value.type.length >= 9 && !memcmp(value.type.data, "'[int64]'", 9);
     kvspace_anchor_t anchor;
-    int status = group_anchor(space, key, &anchor, false);
+    int status = group_anchor(space, key, &anchor);
     if (status)
         return status;
     kvspace_listing_t listing = {0};
@@ -52,8 +52,6 @@ static int load_json(void *space, HostKey key, KVLangSlot value, struct json_obj
         status = kvspaceListMembers(space, NULL, 0, &anchor, KVSPACE_KEY_SEGMENTS, &listing);
     for (uint64_t i = 0; !status && i < listing.count; ++i) {
         kvspace_segment_t name = listing.members[i];
-        if (name.directory)
-            continue;
         HostKey member = {.parent = &anchor, .member = name};
         KVLangSlot item;
         status = read_group_member(space, member, &item);

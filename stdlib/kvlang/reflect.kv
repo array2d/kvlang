@@ -21,10 +21,10 @@ lib kvlang/reflect {
 		"/lib/" + *name -> base:[]char/utf32
 		base + "/" -> mdir:[]char/utf32
 		ms/:'[int64]'[]char/utf32 = {}
-		kvspace/members(mdir) -> (ms, n:int64)
+		kvspace/members(mdir) -> (ms/, n:int64)
 		i:int64 = 0
 		while (i < n) {
-			kvspace/listat(ms, i) -> mk:char/utf8
+			kvspace/listat(ms/, i) -> mk:char/utf8
 			ms/{mk} -> k8:[]char/utf32
 			char/utf32(k8) -> key:[]char/utf32
 			// Path-string member base: `base/{key}` reads `/lib/<name>/<key>` (`=` only copies strings).

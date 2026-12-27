@@ -141,32 +141,19 @@ static int write_file(HostCall *call, const char *mode) {
     return put_integer(call, fclose(file) || written != data.length ? -1 : (int64_t)written);
 }
 
-static int group_anchor(void *space, HostKey key, kvspace_anchor_t *anchor, bool create) {
-    uint8_t directory[4096];
-    key.member.directory = 1;
-    const void *path = &key.member;
-    uint64_t length = 1;
-    kvspace_key_format_t format = KVSPACE_KEY_SEGMENTS;
-    if (key.root.data) {
-        int status = index_path(key.root, NULL, directory, sizeof directory, &length);
-        if (status) return status;
-        path = directory;
-        format = KVSPACE_KEY_BINARY;
-    }
-    if (create) {
-        int status = kvspaceDeleteTree(space, path, length, key.parent, format);
-        if (status && status != -ENOENT)
-            return status;
-        status = kvspaceMakeIndex(space, path, length, key.parent, format);
-        if (status)
-            return status;
-    }
-    return kvspaceAnchorOf(space, path, length, key.parent, format, anchor);
+static int group_anchor(void *space, HostKey key, kvspace_anchor_t *anchor) {
+    return kvspaceAnchorOf(space, key.root.data ? (const void *)key.root.data : &key.member,
+                           key.root.data ? key.root.length : 1, key.parent,
+                           key.root.data ? KVSPACE_KEY_BINARY : KVSPACE_KEY_SEGMENTS, anchor);
 }
 
 static int start_group(void *space, HostKey key, const char *type, bool array, kvspace_anchor_t *anchor) {
-    int status = group_anchor(space, key, anchor, true);
-    return status ? status : store_member(space, key, "[", array, type);
+    key.member.directory = 1;
+    int status = kvspaceDeleteTree(space, key.root.data ? (const void *)key.root.data : &key.member,
+                                   key.root.data ? key.root.length : 1, key.parent,
+                                   key.root.data ? KVSPACE_KEY_BINARY : KVSPACE_KEY_SEGMENTS);
+    if (!status) status = store_member(space, key, "[", array, type);
+    return status ? status : group_anchor(space, key, anchor);
 }
 
 static int read_group_member(void *space, HostKey key, KVLangSlot *slot) {

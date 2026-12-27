@@ -8,10 +8,10 @@
 def map_reduce(*'[int64]'int64 #nums) -> (*int64 #count, *int64 #total) {
 	0 -> *count
 	*total = 0
-	kvspace/_listlen(*nums) -> n:int64
+	kvspace/_listlen(*nums/) -> n:int64
 	0 -> i:int64
 	while (i < n) {
-		kvspace/_listat(*nums, i) -> k:int64
+		kvspace/_listat(*nums/, i) -> k:int64
 		(*nums)/{k} -> nv:int64
 		rem:int64 = nv % 2
 		rem == 1 -> is_odd:bool
@@ -41,7 +41,7 @@ def test() -> () {
 	6 -> nums/7
 	nums/8 = 8
 	nums/9 = 10
-	map_reduce(nums) -> (count:int64, total:int64)
+	map_reduce(nums/) -> (count:int64, total:int64)
 	_println("odd squares count:", count)
 	_println("sum of squares:", total)
 	/last_sum = total

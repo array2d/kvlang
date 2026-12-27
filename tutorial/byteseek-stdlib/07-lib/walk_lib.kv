@@ -20,10 +20,10 @@
 //   _do_9
 def walk(*[]char/utf32 #path, *[]char/utf32 #indent, *int64 #down) -> () {
 	ms/:'[int64]'[]char/utf32 = {}
-	kvspace/members(*path) -> (ms, n:int64)
+	kvspace/members(*path) -> (ms/, n:int64)
 	0 -> i:int64
 	while (i < n) {
-		kvspace/_listat(ms, i) -> mk:char/utf8
+		kvspace/_listat(ms/, i) -> mk:char/utf8
 		ms/{mk} -> nm8:[]char/utf32
 		char/utf32(nm8) -> nm:[]char/utf32
 		*path + nm -> full:[]char/utf32

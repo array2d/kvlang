@@ -137,7 +137,7 @@ fn unit_names(file: &ast::File) -> Result<UnitNames, String> {
         define(&kernel.pkg, &kernel.sig.name, Definition::Rwkernel(marks))?;
     }
     for structure in &file.structs {
-        define(&structure.pkg, &structure.name, Definition::Structure)?;
+        define(&structure.pkg, structure.name.trim_end_matches('/'), Definition::Structure)?;
     }
     Ok(names)
 }
@@ -157,16 +157,15 @@ impl Externals<'_> {
         if !path.starts_with('/') || self.structures.contains_key(path) {
             return Ok(());
         }
-        if path.strip_prefix("/lib/").is_some_and(|name| unit.contains_key(name)) {
+        if path.strip_prefix("/lib/").is_some_and(|name| unit.contains_key(name.trim_end_matches('/'))) {
             return Err(format!("{path} 不是结构体原型"));
         }
         let Some(store) = self.store else { return Ok(()) };
         if store.langtype_of(path) != kvkind::KIND_DEF_STRUCT {
             return Err(format!("{path} 不是结构体原型"));
         }
-        let directory = format!("{path}/");
-        let fields = store.list(&directory, false, true).into_iter().map(|name| {
-            let ty = store.langtype_of(&format!("{directory}{name}"));
+        let fields = store.list(path, false, true).into_iter().map(|name| {
+            let ty = store.langtype_of(&format!("{path}{name}"));
             (name, ty)
         }).collect::<HashMap<_, _>>();
         let children: Vec<_> = fields.values().filter(|ty| ty.contains("/lib/")).cloned().collect();
@@ -180,6 +179,10 @@ impl Externals<'_> {
     fn resolve_function(&mut self, function: &mut Func, unit: &UnitNames) -> Result<(), String> {
         for parameter in function.sig.params.iter().chain(&function.sig.returns) {
             self.resolve_structure(&parameter.ty, unit)?;
+        }
+        let diagnostics = lower::check_group_names(Some(&function.sig), &function.body, &self.structures);
+        if !diagnostics.is_empty() {
+            return Err(refuse_with_diagnostics(&diagnostics, "type"));
         }
         resolve_source_instruction_body(&mut function.body, &mut 0, unit, self)
     }
@@ -294,7 +297,10 @@ fn crash_resume_input(
 }
 
 fn resolve_position(base: Expr, segments: impl IntoIterator<Item = Expr>) -> Expr {
-    segments.into_iter().fold(base, |parent, key| {
+    segments.into_iter().fold(base, |parent, mut key| {
+        if key.val.ends_with('/') {
+            key.val.pop();
+        }
         ast::call("kvlang/resolvekey", vec![parent, key])
     })
 }
@@ -359,8 +365,8 @@ fn resolve_source_instruction_body(
                 for target in &mut instruction.writes {
                     let Some(index) = target.find("/{") else { continue };
                     let start = if target.starts_with('/') { index } else { target.find('/').unwrap() };
-                    let base = ast::leaf(&target[..start]);
-                    let segments = target[start + 1..].split('/').map(|field| {
+                    let base = ast::leaf(&target[..=start]);
+                    let segments = target[start + 1..].trim_end_matches('/').split('/').map(|field| {
                         match field.strip_prefix('{').and_then(|key| key.strip_suffix('}')) {
                             Some(key) => ast::leaf(key),
                             None => ast::str_lit(field),
@@ -422,10 +428,10 @@ pub(crate) fn check_library_names(
             }
             if let Some(kv) = store {
                 let directory = format!("{path}/");
-                let existing = match kv.langtype_of(path).as_str() {
+                let existing = match kv.langtype_of(&directory).as_str() {
                     kvkind::KIND_DEF_STRUCT => kvkind::KIND_DEF_STRUCT,
-                    kvkind::KIND_DEF_RWKERNEL => kvkind::KIND_DEF_RWKERNEL,
-                    _ if kv.langtype_of(&directory) == kvkind::KIND_RWFUNC => kvkind::KIND_RWFUNC,
+                    kvkind::KIND_RWFUNC => kvkind::KIND_RWFUNC,
+                    _ if kv.langtype_of(path) == kvkind::KIND_DEF_RWKERNEL => kvkind::KIND_DEF_RWKERNEL,
                     _ if role != "lib" && !kv.list(&directory, false, true).is_empty() => "lib",
                     _ => role,
                 };
@@ -470,11 +476,11 @@ fn analyze_file(
     }
     let mut body = file.init_body.clone();
     body.extend(file.top_level_calls.iter().cloned().map(Stmt::Instruction));
+    diags.extend(lower::check_group_names(None, &body, &ext.structures));
     resolve_source_instruction_body(&mut body, &mut 0, &unit, &mut ext)?;
     let structs = std::mem::take(&mut ext.structures);
     for f in subscript_check_funcs(&file) {
         diags.extend(lower::check_container_subscript(&f, &structs));
-        diags.extend(lower::check_map_defined(&f));
         diags.extend(lower::check_container_typed(&f));
     }
     if parser::has_errors(&diags) {
@@ -561,7 +567,7 @@ fn analyze_file(
     let functions = funcs.iter().chain(&top_init)
         .map(|a| (keytree::lib_func(&a.pkg, &a.func.sig.name), kvkind::KIND_RWFUNC));
     let structures = file.structs.iter()
-        .map(|d| (keytree::lib_func(&d.pkg, &d.name), kvkind::KIND_DEF_STRUCT));
+        .map(|d| (keytree::lib_func(&d.pkg, d.name.trim_end_matches('/')), kvkind::KIND_DEF_STRUCT));
     let kernels = file.rwkernel_decls.iter()
         .map(|d| (keytree::lib_func(&d.pkg, &d.sig.name), kvkind::KIND_DEF_RWKERNEL));
     check_library_names(ext.store, functions.chain(structures).chain(kernels))?;
@@ -657,26 +663,27 @@ fn analyze_func(
             let slot_type = |slot: &str| read_slot_type(
                 slot, &param_langtype, &source_langtypes, &declared, &declared_source, &type_sets, structs, &stable,
             );
-            check_call_arguments(inst, sigs, external, &mut bind_string, slot_type)
-                .map_err(|error| format!("{}:{}: {}: {error}", inst.pos.line, inst.pos.col, fn_.sig.name))?;
+            let at = |error: String| format!("{}:{}: {}: {error}", inst.pos.line, inst.pos.col, fn_.sig.name);
+            check_call_arguments(inst, sigs, external, &mut bind_string, slot_type).map_err(at)?;
             let (_, reads) = inst.flat();
             for slot in reads.iter().chain(&inst.writes) {
-                let Some((base, member)) = slot.split_once('/') else { continue };
-                if base.is_empty() || base.starts_with('"') || slot_coord.contains_key(slot) { continue; }
-                let mut path = param_slot(&slot_coord, base).to_owned();
+                if slot_coord.contains_key(slot) || slot.starts_with('"') || slot == "_" { continue; }
+                let Some((base, member)) = keytree::split_member(slot) else { continue };
+                let mut path = format!("{}/", param_slot(&slot_coord, base).trim_end_matches('/'));
                 let mut ty = slot_type(base);
-                for segment in member.split('/') {
-                    path.push('/');
+                for segment in member.split_inclusive('/') {
                     if let Some(kind) = lower::container_key_type(&ty) {
-                        path.push_str(&map_member_path(&kind, segment)?);
+                        path.push_str(&map_member_path(&kind, segment.trim_end_matches('/'))?);
+                        if segment.ends_with('/') { path.push('/'); }
                         ty = lower::container_value(&ty).unwrap();
-                    } else if let Some(fields) = structs.get(ty.trim_start_matches('*')) {
-                        path.push_str(segment);
-                        ty = fields.get(segment).ok_or_else(|| {
-                            format!("{}:{}: {}: {ty}/ 未定义字段 {segment}", inst.pos.line, inst.pos.col, fn_.sig.name)
-                        })?.clone();
+                        lower::check_group_name(&path, &ty).map_err(at)?;
                     } else {
                         path.push_str(segment);
+                        if let Some(fields) = structs.get(ty.trim_start_matches('*')) {
+                            ty = fields.get(segment).ok_or_else(|| {
+                                format!("{}:{}: {}: {ty} 未定义字段 {segment}", inst.pos.line, inst.pos.col, fn_.sig.name)
+                            })?.clone();
+                        }
                     }
                 }
                 slot_coord.insert(slot.clone(), path);
@@ -868,8 +875,8 @@ fn collect_funcs(
         let key = format!("{prefix}{base}");
         let v = kv.get_one(&key);
         let kind = ffi::wire_langtype(&v);
-        if kind.as_deref() == Some(kvkind::KIND_DEF_STRUCT) {
-            decls.push(format!("{key} def {sub_pkg}/"));
+        if kv.langtype_of(&dir_sub) == kvkind::KIND_DEF_STRUCT {
+            decls.push(format!("{dir_sub} def {sub_pkg}/"));
             let mut fields = Vec::new();
             collect_slots(kv, &dir_sub, "", &mut fields);
             decls.extend(fields.into_iter().map(|field| format!("{dir_sub}{field}")));
@@ -914,15 +921,13 @@ fn collect_slots(kv: &mut Kv, root: &str, prefix: &str, out: &mut Vec<String>) {
         if path == keytree::FUNCTION_SOURCE {
             continue;
         }
+        let full = format!("{root}{path}");
+        let kind = kv.langtype_of(&full);
+        if !kind.is_empty() {
+            out.push(format!("{path} {}", sanitize(&kvkind::display(&kv.get_one(&full), &kind))));
+        }
         if child.ends_with('/') {
             collect_slots(kv, root, &path, out);
-        } else {
-            let full = format!("{root}{path}");
-            let v = kv.get_one(&full);
-            out.push(format!(
-                "{path} {}",
-                sanitize(&kvkind::display(&v, &kv.langtype_of(&full)))
-            ));
         }
     }
 }
@@ -1525,10 +1530,10 @@ fn crash_resume_record(resumability: &crash_resume::Resumability) -> (String, St
 pub fn write_struct_decl(kv: &mut Kv, decl: &StructDecl) -> Result<(), String> {
     let base = keytree::lib_func(&decl.pkg, &decl.name);
     let werr = |e: String| format!("kvspace write {base}: {e}");
-    kv.del_tree(&format!("{base}/")).map_err(werr)?;
+    kv.del_tree(&base).map_err(werr)?;
     kvkind::new_struct(kv, &base).map_err(werr)?;
     for field in &decl.fields {
-        let key = keytree::member(&base, &field.name);
+        let key = format!("{base}{}", field.name);
         ffi::xvalue_to_wire(kv, &key, &field.ty, &field.body).map_err(werr)?;
     }
     Ok(())
@@ -2254,6 +2259,9 @@ fn check_call_arguments(
             literal
         };
         let actual = if !function && read.starts_with('*') { lower::deref_value_type(&actual) } else { &actual };
+        if actual.is_empty() {
+            lower::check_group_name(read, expected)?;
+        }
         if !lower::value_matches(expected, actual) {
             let label = if parameter.name.is_empty() { (index + 1).to_string() } else { parameter.name.clone() };
             return Err(format!("{name}: TypeError: cannot pass {actual} to {expected} (parameter {label})"));
@@ -2268,6 +2276,9 @@ fn check_call_arguments(
         let result = lower::deref_value_type(&raw);
         let destination = slot_type(write);
         let destination = if function { &destination } else { lower::deref_value_type(&destination) };
+        if destination.is_empty() {
+            lower::check_group_name(write, result)?;
+        }
         if !lower::value_matches(result, destination) {
             return Err(format!("{name}: TypeError: cannot write {result} to {destination} (result {})", index + 1));
         }
@@ -2761,12 +2772,12 @@ mod tests {
     fn definition_kind_uses_the_last_name_segment() {
         let source = r##"lib _geometry {
     def Point/ { x:int64=0 }
-    def read(*Point #p) -> (*int64 #result) { (*p)/x -> *result }
+    def read(*Point/ #p) -> (*int64 #result) { (*p)/x -> *result }
     def _zero() -> (int64 #result) { c = r#"long rwkernel_zero(void) { return 0; }"# }
 }"##;
         let (file, errors) = parser::parse_code(source).unwrap();
         assert!(!parser::has_errors(&errors));
-        assert_eq!(file.structs[0].name, "Point");
+        assert_eq!(file.structs[0].name, "Point/");
         assert_eq!(file.funcs[0].sig.name, "read");
         assert_eq!(file.rwkernel_decls[0].sig.name, "_zero");
         roundtrip(source);
@@ -2797,18 +2808,18 @@ mod tests {
             "def Point/ {}\ndef Point() -> () {}",
             "def Point/ {}\ndef f() -> () { Point() }",
             "def init() -> () {}\n_println(1)",
-            "def shape/Point() -> () {}\ndef f() -> () { p/:shape/Point = {} }",
+            "def shape/Point() -> () {}\ndef f() -> () { p/:shape/Point/ = {} }",
             "def Box/ { point/:create={} }\ndef create() -> () {}",
             "def Point/ { +:int64 }",
             "def Point/ { x:int64= }",
             "def Point/ { m/:'bad'int64 }",
-            "def Point/ { p/:/lib/P/ }",
-            "def f() -> () { p/:Point = }",
-            "def f() -> () { p/:Point = Other{x=2} }",
-            "def f() -> () { p/:Point = {x=} }",
-            "def f() -> () { p/:Point = {x=1 x=2} }",
-            "def f() -> () { p/:Point = {x=1 y 2} }",
-            "def f() -> () { for (p:Point in {1 2}) {} }",
+            "def Point/ { p/:/lib/P }",
+            "def f() -> () { p/:Point/ = }",
+            "def f() -> () { p/:Point/ = Other{x=2} }",
+            "def f() -> () { p/:Point/ = {x=} }",
+            "def f() -> () { p/:Point/ = {x=1 x=2} }",
+            "def f() -> () { p/:Point/ = {x=1 y 2} }",
+            "def f() -> () { for (p:Point/ in {1 2}) {} }",
         ] {
             assert!(vet(source).is_err(), "{source}");
         }
@@ -2818,23 +2829,23 @@ mod tests {
     fn missing_positions_do_not_shift_group_bindings() {
         let point = "def Point/ { x:int64=0 }";
         for signature in [
-            "(,*Point #a) -> ()", "(*Point #a,,*Point #b) -> ()",
-            "() -> (*Point #a,)", "(optional) -> ()", "() -> (inplace)",
-            "(*() #a) -> ()", "(*... #a) -> ()", "(*Point #a) -> (*Point #a)",
+            "(,*Point/ #a) -> ()", "(*Point/ #a,,*Point/ #b) -> ()",
+            "() -> (*Point/ #a,)", "(optional) -> ()", "() -> (inplace)",
+            "(*() #a) -> ()", "(*... #a) -> ()", "(*Point/ #a) -> (*Point/ #a)",
         ] {
             assert!(vet(&format!("{point}\ndef f{signature} {{}}")).is_err(), "{signature}");
         }
         for instruction in [
             "assign(,p)", "assign(p,,q)", "assign(p,)", "assign(p q)",
-            "assign() ->", "assign() -> ()", "= assign()", "assign() -> ,p/:Point",
-            "assign() -> (p/:Point,,q/:Point)", "assign() -> p/:Point,",
+            "assign() ->", "assign() -> ()", "= assign()", "assign() -> ,p/:Point/",
+            "assign() -> (p/:Point/,,q/:Point/)", "assign() -> p/:Point/,",
         ] {
             let source = format!("{point}\ndef f() -> () {{ {instruction} }}");
             assert!(vet(&source).is_err(), "{instruction}");
             assert!(format(&source).is_err(), "{instruction}");
         }
-        roundtrip(&format!("{point}\ndef assign(optional *Point #input) -> (optional *Point #output) {{}}\ndef f() -> () {{ assign(_) -> _ }}"));
-        let invalid = "def f(\n    *(Point) #input\n) -> (\n    *int64 #input\n) {}";
+        roundtrip(&format!("{point}\ndef assign(optional *Point/ #input) -> (optional *Point/ #output) {{}}\ndef f() -> () {{ assign(_) -> _ }}"));
+        let invalid = "def f(\n    *(Point/) #input\n) -> (\n    *int64 #input\n) {}";
         let (_, diagnostics) = parser::parse_code(invalid).unwrap();
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].pos.line, 4);
@@ -2844,52 +2855,108 @@ mod tests {
     #[test]
     fn group_declarations_survive_formatting() {
         let source = r#"def geometry/Point/ { x:int64=0 }
-def Record/ { point/:geometry/Point={}; values/:'int64'int64={}; next:*Record=None }
-def consume(*geometry/Point #point) -> () {}
+def Record/ { point/:geometry/Point/={}; values/:'int64'int64={}; next:*Record/=None }
+def consume(*geometry/Point/ #point) -> () {}
 def f() -> () {
-    point/:(geometry/Point) = {x=4}
-    point = geometry/Point{x=5}
-    consume(geometry/Point{x=6})
+    point/:(geometry/Point/) = {x=4}
+    point/ = geometry/Point/ {x=5}
+    consume(geometry/Point/ {x=6})
     point/x -> value:int64
     {} -> counts/:('int64'int64)
     value -> counts/{value}
     counts/4 -> result:int64
-    table/:'int64'geometry/Point = {}
-    table/1/:geometry/Point = {x=7}
-    table/{value}/:geometry/Point = {x=8}
-    table/{-1}/:geometry/Point = geometry/Point{x=9}
+    table/:'int64'geometry/Point/ = {}
+    table/1/:geometry/Point/ = {x=7}
+    table/{value}/:geometry/Point/ = {x=8}
+    table/{-1}/:geometry/Point/ = geometry/Point/ {x=9}
     table/-1/x -> previous:int64
-    named/:'[]char/utf8'geometry/Point = {}
-    named/"a-b"/:geometry/Point = {}
+    named/:'[]char/utf8'geometry/Point/ = {}
+    named/"a-b"/:geometry/Point/ = {}
     named/"a-b"/x -> coordinate:int64
-    named/"x y"/:geometry/Point = {}
+    named/"x y"/:geometry/Point/ = {}
 }"#;
         roundtrip(source);
         let formatted = format(source).unwrap();
         for expected in ["def geometry/Point/", "def Record/", "point/:", "values/:", "next:*", "counts/:", "point/x",
-            "consume(geometry/Point{", "table/1/:", "table/{value}/:"] {
+            "consume(geometry/Point/ {", "table/1/:", "table/{value}/:"] {
             assert!(formatted.contains(expected), "{formatted}");
         }
     }
 
     #[test]
-    fn group_suffix_is_required_only_on_group_declarations() {
+    fn group_arguments_keep_the_callers_keys() {
+        let (_store, mut library) = test_library("group-arguments");
+        let definitions = "def Point/ { x:int64=0 }
+def transfer(*Point/ #p) -> (*Point/ #q) { (*p)/x -> (*q)/x }";
+        let relay = "def relay(*Point/ #p) -> (*Point/ #q) { transfer(*p/) -> *q/ }";
+        let caller = "def use_groups() -> () {
+    3 -> data:int64
+    data/:Point/ = {x=4}
+    relay(data/) -> target/:Point/
+    data -> target:int64
+}";
+        let source = format!("{definitions}\n{relay}\n{caller}");
+        roundtrip(&source);
+        compile(&mut library, &source).unwrap();
+        assert_eq!(kvkind::body(&library.get_one("/lib/relay/.src")), relay.as_bytes());
+        for (column, nickname) in [(-1, "p"), (1, "q")] {
+            let parameter = library.get_one(&format!("/lib/relay/.param/[0,{column}]"));
+            let parameter = kvkind::def_param_full(&parameter).unwrap();
+            assert_eq!(parameter.name, nickname);
+            assert_eq!(parameter.pointer_type(), "*/lib/Point/");
+            let operand = library.get_one(&format!("/lib/relay/.text/[1,{column}]"));
+            assert_eq!(&kvkind::body(&operand)[5..], format!("*[0,{column}]\0/lib/Point/").as_bytes());
+        }
+        for (valid, invalid) in [
+            ("*Point/ #p", "*Point #p"), ("data/:Point/", "data/:Point"),
+            ("relay(data/)", "relay(data)"), ("target/:Point/", "target:Point/"),
+            ("*p/)", "*p)"), ("*p/)", "p/)"), ("-> *q/", "-> *q"),
+            ("(*p)/x", "(*p)/x/"), ("(*p)/x", "(*p/)/x"),
+        ] {
+            let changed = source.replace(valid, invalid);
+            assert!(compile(&mut library, &changed).is_err(), "{changed}");
+            assert_eq!(kvkind::body(&library.get_one("/lib/relay/.src")), relay.as_bytes());
+        }
+    }
+
+    #[test]
+    fn map_member_names_follow_the_value_type() {
+        let source = "def read(*'int64'int64 #m) -> (*int64 #x) { (*m)/1 -> *x }
+def test() -> () {
+    data/:'int64'int64 = {}
+    1 -> key:int64
+    8 -> data/{key}
+    read(data/) -> result:int64
+    _println(result,data/1,data/{key})
+}";
+        roundtrip(source);
+        for (valid, invalid) in [
+            ("read(data/)", "read(data)"), ("read(data/)", "unknown(data)"),
+            ("data/1", "data/1/"), ("data/{key}", "data/{key}/"),
+            ("(*m)/1", "(*m)/1/"), ("_println(result,", "_println(result/,"),
+        ] {
+            assert!(vet(&source.replace(valid, invalid)).is_err(), "{invalid}");
+        }
+    }
+
+    #[test]
+    fn group_and_scalar_names_are_distinct() {
         for (source, expected) in [
             ("def f() -> () { m:'int64'int64 = {} }", "m/"),
             ("lib a { {} -> names:'[]char/utf8'int64 }", "names/"),
             ("lib a { /data:'[int64]'int64 = {} }", "/data/"),
             ("def f() -> () { read() -> obj:map }", "obj/"),
-            ("def f() -> () { point:Point = {} }", "point/"),
-            ("def f() -> () { read() -> point:(pkg/Point) }", "point/"),
+            ("def f() -> () { point:Point/ = {} }", "point/"),
+            ("def f() -> () { read() -> point:(pkg/Point/) }", "point/"),
             ("def f() -> () { read() -> m:('int64'int64) }", "m/"),
             ("def f() -> () { read() -> m/:'bad'int64 }", "无效"),
             ("def f() -> () { read() -> p/:/ }", "无效"),
-            ("def f() -> () { read() -> p:int64|Point }", "不能混用"),
-            ("def f() -> () { read() -> p/:Point|int64 }", "不能混用"),
-            ("def f() -> () { point:/lib/shape/Point }", "point/"),
-            ("def A/ { point:Point }", "point/"),
+            ("def f() -> () { read() -> p:int64|Point/ }", "不能混用"),
+            ("def f() -> () { read() -> p/:Point/|int64 }", "不能混用"),
+            ("def f() -> () { point:/lib/shape/Point/ }", "point/"),
+            ("def A/ { point:Point/ }", "point/"),
             ("def A/ { entries:'int64'int64={} }", "entries/"),
-            ("def A/ { next/:*A=None }", "不能以 / 结尾"),
+            ("def A/ { next/:*A/=None }", "不能以 / 结尾"),
             ("def f() -> () { value/:int64 = 1 }", "不能以 / 结尾"),
             ("def f() -> () { array/:[2]int64 = [1,2] }", "不能以 / 结尾"),
         ] {
@@ -2904,17 +2971,17 @@ def f() -> () {
         let local = "def Point/ { x:int64=0 }";
         let nested = "lib p { def Point/ { x:int8=0 } }";
         for definitions in [format!("{local}\n{nested}"), format!("{nested}\n{local}")] {
-            let source = format!("{definitions}\ndef f() -> () {{ point/:Point = {{x=500}} }}");
+            let source = format!("{definitions}\ndef f() -> () {{ point/:Point/ = {{x=500}} }}");
             vet(&source).unwrap();
-            assert!(vet(&source.replace("point/:Point", "point/:p/Point")).is_err());
+            assert!(vet(&source.replace("point/:Point/", "point/:p/Point/")).is_err());
         }
         let (_store, mut library) = test_library("definition-collisions");
         compile(&mut library, "def p/Point/ { data/:'int64'int64={} }").unwrap();
-        let original = library.get_one("/lib/p/Point/data");
+        let original = library.get_one("/lib/p/Point/data/");
         assert!(!original.is_empty());
         let listing = printlib(&mut library, "/lib/p/Point");
         assert!(listing.contains("def p/Point/"), "{listing}");
-        assert!(listing.contains("/lib/p/Point/data 'int64'int64"), "{listing}");
+        assert!(listing.contains("/lib/p/Point/data/ 'int64'int64"), "{listing}");
         for conflict in [
             "def p/Point() -> () {}",
             "def p/Point/child() -> () {}",
@@ -2922,7 +2989,7 @@ def f() -> () {
             "def f() -> () { p/Point() }",
         ] {
             assert!(compile(&mut library, conflict).is_err(), "{conflict}");
-            assert_eq!(library.get_one("/lib/p/Point/data"), original);
+            assert_eq!(library.get_one("/lib/p/Point/data/"), original);
         }
         compile(&mut library, "def q/Point() -> () {}").unwrap();
         assert!(compile(&mut library, "def q/Point/ {}").is_err());
@@ -2934,7 +3001,7 @@ def f() -> () {
     fn nested_groups_encode_each_map_key_by_its_own_type() {
         let (_store, mut library) = test_library("nested-group-path");
         let source = "def Box/ { counts/:'int64'int64={} }
-def lookup(*'int64'Box #table) -> (*int64 #result) {
+def lookup(*'int64'Box/ #table) -> (*int64 #result) {
     (*table)/1/counts/2 -> *result
 }";
         compile(&mut library, source).unwrap();
@@ -2943,7 +3010,7 @@ def lookup(*'int64'Box #table) -> (*int64 #result) {
         for path in ["1/missing/2", "1/counts/other"] {
             assert!(vet(&source.replace("1/counts/2", path)).is_err(), "{path}");
         }
-        assert!(vet("def Box/ { x:int64 }\ndef f() -> () { p/:Box = {}\n 7 -> p/missing }").is_err());
+        assert!(vet("def Box/ { x:int64 }\ndef f() -> () { p/:Box/ = {}\n 7 -> p/missing }").is_err());
     }
 
     #[test]
@@ -2951,7 +3018,7 @@ def lookup(*'int64'Box #table) -> (*int64 #result) {
         let (_store, mut library) = test_library("source-function-path");
         compile(&mut library, "def Point/ { x:int64=0 }").unwrap();
         for (package, name) in [("geometry", "Point"), ("geometry", "plane/Point")] {
-            let function = format!("def {name}(*Point #input) -> (*int64 #result) {{ (*input)/x -> *result }}");
+            let function = format!("def {name}(*Point/ #input) -> (*int64 #result) {{ (*input)/x -> *result }}");
             compile(&mut library, &format!("lib {package} {{ {function} }}")).unwrap();
             let path = format!("{package}/{name}");
             let stored = library.get_one(&format!("/lib/{path}/.src"));
@@ -2965,12 +3032,12 @@ def lookup(*'int64'Box #table) -> (*int64 #result) {
     #[test]
     fn structure_fields_match_across_source_files() {
         let (_store, mut library) = test_library("structure-fields");
-        let definition = "def p/Box/ { score:int64=0; active:bool=false; next:*p/Box=None }";
-        let function = "def transfer(*Record #input) -> (*Record #output) { (*input)/box/score -> (*output)/box/score }";
+        let definition = "def p/Box/ { score:int64=0; active:bool=false; next:*p/Box/=None }";
+        let function = "def transfer(*Record/ #input) -> (*Record/ #output) { (*input)/box/score -> (*output)/box/score }";
         compile(&mut library, definition).unwrap();
-        let typed = "def f(*(p/Box) #input) -> (*bool #output) { (*input)/score -> *output }";
+        let typed = "def f(*(p/Box/) #input) -> (*bool #output) { (*input)/score -> *output }";
         assert!(compile(&mut library, typed).unwrap_err().contains("cannot assign int64 to bool"));
-        compile(&mut library, "def Record/ { box/:p/Box={} }").unwrap();
+        compile(&mut library, "def Record/ { box/:p/Box/={} }").unwrap();
         compile(&mut library, function).unwrap();
         let mut fields = Vec::new();
         visit_source(&library, "transfer", function, |row, column, cell| {
@@ -2983,9 +3050,9 @@ def lookup(*'int64'Box #table) -> (*int64 #result) {
             Ok(())
         }).unwrap();
         assert_eq!(fields, [("*[0,-1]/box/score".into(), "int64".into()), ("*[0,1]/box/score".into(), "int64".into())]);
-        let invalid = "def read(*'int64'p/Box #input) -> (*bool #result) { (*input)/1/score -> *result }";
+        let invalid = "def read(*'int64'p/Box/ #input) -> (*bool #result) { (*input)/1/score -> *result }";
         assert!(vet_with_store(&mut library, invalid).unwrap_err().contains("cannot assign int64 to bool"));
-        let original = "def make() -> () { box/:p/Box = {score=4 active=true} }";
+        let original = "def make() -> () { box/:p/Box/ = {score=4 active=true} }";
         compile(&mut library, original).unwrap();
         for invalid in ["unknown=5", "score=2.5", "active=1"] {
             let source = original.replace("score=4 active=true", invalid);
@@ -3014,18 +3081,18 @@ def lookup(*'int64'Box #table) -> (*int64 #result) {
         let (_store, mut kv) = test_library("struct");
         compile(
             &mut kv,
-            "def Point/ {\n\tx:int64=3\n\tnext:*Point=None\n}\n",
+            "def Point/ {\n\tx:int64=3\n\tnext:*Point/=None\n}\n",
         )
         .unwrap();
-        let proto = kv.get_one("/lib/Point");
+        let proto = kv.get_one("/lib/Point/");
         assert_eq!(
-            kvkind::kind(&proto, &kv.langtype_of("/lib/Point")),
+            kvkind::kind(&proto, &kv.langtype_of("/lib/Point/")),
             "def struct"
         );
         assert!(kvkind::body(&proto).is_empty());
         assert_eq!(kv.langtype_of("/lib/Point/x"), "int64");
         assert_eq!(kvkind::body(&kv.get_one("/lib/Point/x")), &3i64.to_le_bytes());
-        assert_eq!(kv.langtype_of("/lib/Point/next"), "*/lib/Point");
+        assert_eq!(kv.langtype_of("/lib/Point/next"), "*/lib/Point/");
         assert!(kvkind::body(&kv.get_one("/lib/Point/next")).is_empty());
     }
 

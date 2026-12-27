@@ -449,7 +449,7 @@ impl Parser {
             }
             self.skip_newlines_and_comments();
             let fields = self.parse_struct_fields(&name);
-            file.structs.push(StructDecl { comments, name, pkg, fields });
+            file.structs.push(StructDecl { comments, name: format!("{name}/"), pkg, fields });
             return;
         }
         if self.peek().kind == Kind::LBrace {
@@ -504,11 +504,7 @@ impl Parser {
     }
 
     fn declaration_type(&mut self, pos: Pos, name: &str) -> String {
-        let suffix = self.eat(Kind::GroupSuffix);
         if !self.eat(Kind::Colon) {
-            if suffix {
-                self.error_at(pos, format!("{name}/ 声明缺少类型"));
-            }
             return String::new();
         }
         let ty = self.parse_type();
@@ -519,7 +515,7 @@ impl Parser {
         } else if ty.split('|').any(|part| super::langtype::is_xvaluegroup(part) != super::langtype::is_xvaluegroup(&ty)) {
             self.error_at(pos, format!("{name} 的声明不能混用普通值和 xvaluegroup"));
         } else {
-            match (super::langtype::is_xvaluegroup(&ty), suffix || name.ends_with('/')) {
+            match (super::langtype::is_xvaluegroup(&ty), name.ends_with('/')) {
                 (true, false) => self.error_at(pos, format!("xvaluegroup 定义或声明的名称必须以 / 结尾，请写 {name}/")),
                 (false, true) => self.error_at(pos, format!("{name} 的类型 {ty} 不是 xvaluegroup，名称不能以 / 结尾")),
                 _ => {}
@@ -529,9 +525,12 @@ impl Parser {
     }
 
     fn field_name(&mut self) -> Token {
-        let field = self.expect(Kind::Ident);
+        let mut field = self.expect(Kind::Ident);
         if !valid_segment(&field) {
             self.error_at(field.pos, format!("字段名 {:?} 无效", field.value));
+        }
+        if self.eat(Kind::GroupSuffix) {
+            field.value.push('/');
         }
         field
     }
@@ -662,7 +661,7 @@ impl Parser {
                         return sb;
                     }
                 }
-                Kind::PathSeparator => {
+                Kind::PathSeparator | Kind::GroupSuffix => {
                     sb.push('/');
                     self.advance();
                 }
@@ -1155,9 +1154,19 @@ impl Parser {
                     let part = if self.peek_at(1).kind == Kind::LBrack { "坐标" } else { "成员" };
                     self.error_at(self.peek().pos, format!("对指针类型的{part}访问必须显式解引用：写 (*{name})/…"));
                 }
+                if left.op == ast::DEREF_OP && left.args[0].val.ends_with('/') {
+                    self.error_at(self.peek().pos, "组成员通过 (*p)/name 访问".into());
+                }
+                if left.is_leaf() && left.quote == 0 && !left.val.ends_with('/') {
+                    left.val.push('/');
+                }
                 let mut args = vec![left];
                 while self.eat(Kind::PathSeparator) {
-                    args.push(self.member_segment()?);
+                    let mut segment = self.member_segment()?;
+                    if self.eat(Kind::GroupSuffix) {
+                        segment.val.push('/');
+                    }
+                    args.push(segment);
                 }
                 left = ast::call(MEMBER_READ_OP, args);
                 continue;
@@ -1233,11 +1242,16 @@ impl Parser {
         Some(left)
     }
 
+    fn named_initializer_at(&self, index: isize) -> bool {
+        let suffix = self.peek_at(index + 1).kind == Kind::GroupSuffix;
+        let assignment = self.peek_at(index + 1 + suffix as isize);
+        self.peek_at(index).kind == Kind::Ident && assignment.kind == Kind::Arrow && assignment.value == "="
+    }
+
     fn parse_group_literal(&mut self, prototype: Option<String>) -> Expr {
         self.expect(Kind::LBrace);
         self.skip_newlines_and_comments();
-        let named = prototype.is_some() || (self.peek().kind == Kind::Ident
-            && self.peek_at(1).kind == Kind::Arrow && self.peek_at(1).value == "=");
+        let named = prototype.is_some() || self.named_initializer_at(0);
         let mut values = Vec::new();
         let mut names = std::collections::HashSet::new();
         loop {
@@ -1376,11 +1390,19 @@ impl Parser {
             end += 2;
         }
         if t.kind == Kind::Ident && self.peek_at(end).kind == Kind::LBrace {
+            self.error_at(t.pos, "结构体原型名必须以 / 结尾".into());
+        }
+        if t.kind == Kind::Ident && self.peek_at(end + 1).kind == Kind::LBrace
+            && (self.peek_at(end).kind == Kind::GroupSuffix
+                || (self.peek_at(end).kind == Kind::PathSeparator
+                    && (self.peek_at(end + 2).kind == Kind::RBrace || self.named_initializer_at(end + 2))))
+        {
             let name = self.qualified_name();
+            self.advance();
             if symbol::rwkernel_instruction_has_prefix(&name) {
                 self.error_at(t.pos, format!("{name} 是读写码名称，不能作为结构体原型"));
             }
-            return Some(self.parse_group_literal(Some(keytree::lib_symbol(&name))));
+            return Some(self.parse_group_literal(Some(format!("{}/", keytree::lib_symbol(&name)))));
         }
         if t.kind == Kind::LBrace {
             return Some(self.parse_group_literal(None));
@@ -1501,7 +1523,11 @@ impl Parser {
                 src_name: String::new(),
             });
         }
-        Some(ast::leaf(&t.value))
+        let mut name = t.value;
+        if self.eat(Kind::GroupSuffix) {
+            name.push('/');
+        }
+        Some(ast::leaf(&name))
     }
 
 
@@ -1654,6 +1680,9 @@ impl Parser {
                 }
                 name.push_str(&self.advance().value);
             }
+        }
+        if self.eat(Kind::GroupSuffix) {
+            name.push('/');
         }
         let typ = self.declaration_type(token.pos, &name);
         (name, typ)

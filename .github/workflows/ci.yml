@@ -1122,25 +1122,29 @@ jobs:
               score:int64=0
               active:bool=false
           }
-          def initialize_entry(*int64 #n) -> (*Entry #record) {
+          def initialize_entry(*int64 #n) -> (*Entry/ #record) {
               *n -> (*record)/score
               true -> (*record)/active
           }
-          def transfer_entry(*Entry #source) -> (*Entry #target) {
+          def transfer_entry(*Entry/ #source) -> (*Entry/ #target) {
               (*source)/score -> (*target)/score
               (*source)/active -> (*target)/active
           }
-          def increase_entry() -> (inplace *Entry #record) {
+          def relay_entry(*Entry/ #source) -> (*Entry/ #target) {
+              transfer_entry(*source/) -> *target/
+          }
+          def increase_entry() -> (inplace *Entry/ #record) {
               (*record)/score + 1 -> (*record)/score
           }
           def entries() -> () {
-              initialize_entry(891) -> first/:Entry
-              transfer_entry(first) -> second/:Entry
-              increase_entry() -> second
-              _println(first/score, first/active, second/score, second/active)
+              initialize_entry(891) -> first/:Entry/
+              relay_entry(first/) -> second/:Entry/
+              31 -> first:int64
+              increase_entry() -> second/
+              _println(first/score, first/active, second/score, second/active, first)
           }
           SOURCE
-          test "$(bin/kvlang run "$source_store" /lib/entries)" = "891 true 892 true"
+          test "$(bin/kvlang run "$source_store" /lib/entries)" = "891 true 892 true 31"
           bin/kvlanglayout /dev/stdin "$source_store" <<'SOURCE'
           def advance_value() -> (inplace *int64 #value) { *value + 1 -> *value }
           def optional_value(optional *int64 #input) -> (optional *int64 #output) {
@@ -1491,8 +1495,8 @@ jobs:
               flags/:'bool'int64 = {}
               prices/:'float64'int64 = {}
               65 -> integer:int64
-              put_member(integer) -> numbers
-              lookup_member(numbers, integer) -> (first:int64, second:int64)
+              put_member(integer) -> numbers/
+              lookup_member(numbers/, integer) -> (first:int64, second:int64)
               "65" -> digits:[]char/utf8
               "@int64:65" -> name:[]char/utf8
               "字🌱" -> sprout:[]char/utf32
@@ -1520,7 +1524,7 @@ jobs:
           }
           def pending_member() -> () {
               table/:'int64'int64 = {}
-              wrong_group() -> table
+              wrong_group() -> table/
           }
           def invalid_segment() -> () {
               table/:'[]char/utf8'int64 = {}
@@ -1796,7 +1800,7 @@ jobs:
            networld/fs/_list("DIR") -> names/:'[int64]'[]char/utf32
            position:int64 = 1
            names/{position} -> selected:[]char/utf32
-           json/_to(names) -> listing:[]char/utf32
+           json/_to(names/) -> listing:[]char/utf32
            networld/fs/_del("DIR/source") -> removed:int64
            _println(mk,size,raw,first,second,moved,valid,exists,selected,listing,removed)
           }""".replace('DIR',str(folder)))
@@ -1822,7 +1826,7 @@ jobs:
           assert run().stdout=="hello from child\nok= 0\nseven= 7\nmissing= 127\nFOO=bar123\nwithenv= 0\n"
           layout(r"""def test() -> () {
            json/_from("{\"@int64:65\":[1,2],\"65\":3,\"a%b\":4}") -> root/:map
-           json/_to(root) -> result:[]char/utf32
+           json/_to(root/) -> result:[]char/utf32
            _println(result)
           }""")
           import json
@@ -1837,14 +1841,14 @@ jobs:
           assert run().stdout.strip()=="17"
           layout(r"""def test() -> () {
            json/_from("{\"hello\":[1,2.5,true,\"汉字\",null,{},[]]}") -> root/:map
-           json/_to(root) -> result:[]char/utf32
+           json/_to(root/) -> result:[]char/utf32
            _println(result)
           }""")
           assert run().stdout.strip()=='{"hello":[1,2.5,true,"汉字",null,{},[]]}'
           layout("""def test() -> () {
            args/:'[int64]'[]char/utf32 = {"sh","-c","printf hello; printf problem >&2; exit 7"}
            environment/:'[int64]'[]char/utf32 = {}
-           networld/proc/_exec(args,environment) -> code:uint8,output:[]uint8,errors:[]uint8
+           networld/proc/_exec(args/,environment/) -> code:uint8,output:[]uint8,errors:[]uint8
            _println(code,output,errors)
           }""")
           assert run().stdout=="7 hello problem\n"
@@ -2147,7 +2151,7 @@ jobs:
                   def constant_missing(*'int64'int64 #table) -> (*bool #result) { (*table)/{9007199254740997} == None -> *result }
                   def missing_member() -> () {
                       table/:'int64'int64 = {}
-                      constant_member(table) -> absent:int64
+                      constant_member(table/) -> absent:int64
                   }
                   def read_missing(optional *[3]int64 #array) -> (*int64 #result) { (*array)[0] -> *result }
                   def write_optional(*int64 #n) -> (optional *[3]int64 #array) {
@@ -2168,20 +2172,24 @@ jobs:
                       _println(pair[1])
                       a:[3]int64 = []
                       20 -> a[2]
+                      12 -> t:int64
                       t/:'int64'int64 = {}
                       1 -> t/{0}
                       2 -> t/{1}
                       4 -> t/{2}
-                      accumulate_views(a,"好🌏",t) -> s:int64
-                      accumulate_views(_,"",t) -> v:int64
+                      accumulate_views(a,"好🌏",t/) -> s:int64
+                      accumulate_views(_,"",t/) -> v:int64
                       accumulate_views(_,_,_) -> w:int64
                       accumulate_views(a,_,_) -> z:int64
                       _println(s,v,w,z)
-                      constant_missing(t) -> missing:bool
+                      constant_missing(t/) -> missing:bool
                       71 -> t/{9007199254740997}
-                      constant_member(t) -> member:int64
-                      constant_missing(t) -> found:bool
+                      constant_member(t/) -> member:int64
+                      constant_missing(t/) -> found:bool
                       _println(missing,member,found)
+                      t/:'int64'int64 = {}
+                      constant_missing(t/) -> removed:bool
+                      _println(t,removed)
                   }""")
               for mode in ["interpret","region","whole"]:
                   if mode == "region":
@@ -2189,7 +2197,7 @@ jobs:
                   if mode == "whole":
                       for name in ["accumulate_views","read_missing","write_optional","add_optional","constant_member","constant_missing"]:
                           assert compile_code(name) == "/rwkernel/llvm/_" + name
-                  assert execute("view_test") == "28\n33 7 0 20\ntrue 71 false"
+                  assert execute("view_test") == "28\n33 7 0 20\ntrue 71 false\n12 true"
                   failed = subprocess.run(["bin/kvlang","run",store,"/lib/missing_member"],text=True,capture_output=True)
                   assert failed.returncode and "/lib/constant_member/.text/[1,0]" in failed.stderr, failed
                   failed = subprocess.run(["bin/kvlang","run",store,"/lib/fail_missing"],text=True,capture_output=True)

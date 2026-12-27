@@ -373,7 +373,9 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
         auto bind = [&](const Operand &operand) {
             std::string_view name = operand.name;
             if (name.starts_with("*[0,")) name.remove_prefix(1);
-            kvspace_segment_t member{name.data(), name.size(), KVSPACE_STRING, 0};
+            bool directory = name.ends_with('/');
+            if (directory) name.remove_suffix(1);
+            kvspace_segment_t member{name.data(), name.size(), KVSPACE_STRING, directory};
             uint64_t length;
             if (kvspaceKeyEncode(&member, 1, nullptr, KVSPACE_KEY_SEGMENTS, nullptr, 0, &length) ||
                 length > UINT16_MAX || operand.type.size() > UINT16_MAX)

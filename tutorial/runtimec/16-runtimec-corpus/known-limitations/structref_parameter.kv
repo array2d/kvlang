@@ -1,6 +1,6 @@
 // 判据：structref 用原型路径 /lib/Point 标注；容器只能按地址传，写 `**`。
 // 若把 /lib/Point 当普通种类名，签名匹配会失败。
-// 迁自旧形态 `p:*/lib/Point`：值类型 `*/lib/Point` 再叠传递方式 `*` → `**/lib/Point`。
+// 迁自旧形态 `p:*/lib/Point/`：值类型 `*/lib/Point/` 再叠传递方式 `*` → `**/lib/Point/`。
 // 依据：03-类型系统/17-struct.kv、07-文法与合法性.kv、05-runtime语义/04-函数调用.kv。
 //
 // ── 已知限制（本文件不在语料扫描路径内）──────────────────────────
@@ -19,11 +19,11 @@ def Point/ {
 	y:int64=0
 }
 
-def xcoord(**/lib/Point #p) -> (*int64 #r) {
+def xcoord(**/lib/Point/ #p) -> (*int64 #r) {
 	(*p)/x -> *r
 }
 
 def test() -> () {
-	p/:Point = {x=3 y=4}
-	_println(xcoord(&p))
+	p/:Point/ = {x=3 y=4}
+	_println(xcoord(&p/))
 }

@@ -10,12 +10,12 @@
 //   y
 def test() -> () {
 	names/:'[int64]'[]char/utf32 = {"apple", "banana", "cherry"}
-	for (s in names) {
+	for (s in names/) {
 		_println(s)
 	}
 	_println("-- inline --")
 	inline_names/:'[int64]'[]char/utf32 = {"x", "y"}
-	for (s in inline_names) {
+	for (s in inline_names/) {
 		_println(s)
 	}
 }

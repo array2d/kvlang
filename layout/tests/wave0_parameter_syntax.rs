@@ -64,7 +64,7 @@ fn implicit_deref_on_member_access_is_rejected() {
     assert_err(
         "implicit-member",
         "def Point/ {\n\tx:int64=0\n\ty:int64=0\n}\n\
-         def read(*Point #p) -> (int64 #r) {\n\tp/x -> r\n}\n",
+         def read(*Point/ #p) -> (int64 #r) {\n\tp/x -> r\n}\n",
         "对指针类型的成员访问必须显式解引用",
     );
 }
@@ -169,7 +169,7 @@ fn unconstrained_pointer_parameter_is_rejected() {
 fn implicit_deref_on_write_param_member_is_rejected() {
     assert_err(
         "implicit-write-member",
-        "def N/ {\n\tval:int64=0\n}\ndef f() -> (*N #r) {\n\tr/val = 5\n}\n",
+        "def N/ {\n\tval:int64=0\n}\ndef f() -> (*N/ #r) {\n\tr/val = 5\n}\n",
         "对指针类型的成员访问必须显式解引用",
     );
 }
@@ -178,7 +178,7 @@ fn implicit_deref_on_write_param_member_is_rejected() {
 fn explicit_deref_write_member_is_allowed() {
     assert_ok(
         "deref-write-member",
-        "def N/ {\n\tval:int64=0\n}\ndef f() -> (*N #r) {\n\t(*r)/val = 5\n}\n",
+        "def N/ {\n\tval:int64=0\n}\ndef f() -> (*N/ #r) {\n\t(*r)/val = 5\n}\n",
     );
 }
 
@@ -233,7 +233,7 @@ fn implicit_deref_subscript_write_is_rejected() {
 fn double_pointer_write_param_accepts_address() {
     assert_ok(
         "dbl-ptr-write",
-        "def N/ {\n\tv:int64=0\n}\ndef c() -> (**N #h) {\n\tg/:N = {v=2}\n\t&g -> *h\n}\n",
+        "def N/ {\n\tv:int64=0\n}\ndef c() -> (**N/ #h) {\n\tg/:N/ = {v=2}\n\t&g/ -> *h\n}\n",
     );
 }
 
@@ -241,7 +241,7 @@ fn double_pointer_write_param_accepts_address() {
 fn single_pointer_write_param_rejects_address() {
     assert_err(
         "single-ptr-write",
-        "def N/ {\n\tv:int64=0\n}\ndef c() -> (*N #h) {\n\tg/:N = {v=2}\n\t&g -> *h\n}\n",
+        "def N/ {\n\tv:int64=0\n}\ndef c() -> (*N/ #h) {\n\tg/:N/ = {v=2}\n\t&g/ -> *h/\n}\n",
         "cannot assign",
     );
 }

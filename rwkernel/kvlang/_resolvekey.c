@@ -10,10 +10,7 @@ static int rwkernel_kvlang_resolvekey(const RWKernelCall *call) {
     if (!map || !slot_is(key.type, map->key))
         return -EINVAL;
     uint8_t path[4096];
-    uint64_t prefix, suffix;
-    int status = index_path(call->source, NULL, path, sizeof path, &prefix);
-    if (status)
-        return status;
+    uint64_t length;
     kvspace_segment_t member = {key.body.data, key.body.length, map->segment, 0};
     char text[4096];
     if (slot_string(key)) {
@@ -23,6 +20,6 @@ static int rwkernel_kvlang_resolvekey(const RWKernelCall *call) {
         member.data = text;
         member.length = size;
     }
-    status = kvspaceKeyEncode(&member, 1, NULL, KVSPACE_KEY_SEGMENTS, path + prefix, sizeof path - prefix, &suffix);
-    return status ? status : slot_put(call, map->pointer, path, prefix + suffix);
+    int status = append_member(call->source, &member, 1, KVSPACE_KEY_SEGMENTS, path, sizeof path, &length);
+    return status ? status : slot_put(call, map->pointer, path, length);
 }

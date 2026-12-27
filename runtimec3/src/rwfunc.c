@@ -297,11 +297,8 @@ static int satisfy_member(const Frame *frame, Slice path) {
             Slot parameter;
             REQUIRE_SUCCESS(lookup_at(frame->space, &frame->stack, coordinate, &parameter));
             if (same_bytes(path, parameter.body)) return satisfy_write(frame, column);
-            if (parameter.type.length < 2 || parameter.type.data[1] != '\'') continue;
-            uint8_t parent[KEY_CAPACITY];
-            uint64_t length;
-            REQUIRE_SUCCESS(index_path(parameter.body, NULL, parent, sizeof parent, &length));
-            if (path.length > length && !memcmp(parent, path.data, length))
+            if (parameter.body.length && path.length > parameter.body.length &&
+                !memcmp(parameter.body.data, path.data, parameter.body.length))
                 return satisfy_write(frame, column);
         }
     }
@@ -331,7 +328,7 @@ static int operand_key(const Frame *frame, int column, Slot operand, char *key, 
         return -EINVAL;
     bool indirect = *start == '*';
     bool parameter_slot = indirect && name.length > 1 && start[1] == '[';
-    const uint8_t *member = parameter_slot ? memchr(name.data, '/', name.length) : NULL;
+    const uint8_t *member = indirect ? memchr(name.data, '/', name.length) : NULL;
     Slice parent = {0};
     if (parameter_slot) {
         ++name.data;
@@ -352,6 +349,7 @@ static int operand_key(const Frame *frame, int column, Slot operand, char *key, 
         if (indirect) {
             ++name.data;
             --name.length;
+            if (member) name.length = member - name.data;
             if (type->length && *type->data == '*') {
                 ++type->data;
                 --type->length;
@@ -368,8 +366,14 @@ static int operand_key(const Frame *frame, int column, Slot operand, char *key, 
     memcpy(key + frame->directory_length, name.data, name.length);
     key[length] = 0;
     uint16_t scope = count(frame->state->scope);
-    if (!parameter_slot && scope && snprintf(key + length, KEY_CAPACITY - length, "‥%u", scope) >= (int)(KEY_CAPACITY - length))
-        return -ENAMETOOLONG;
+    if (!parameter_slot && scope) {
+        char suffix[10];
+        size_t bytes = snprintf(suffix, sizeof suffix, "‥%u", scope);
+        if (length + bytes >= KEY_CAPACITY) return -ENAMETOOLONG;
+        char *boundary = key + frame->directory_length + strcspn(key + frame->directory_length, "/");
+        memmove(boundary + bytes, boundary, key + length + 1 - boundary);
+        memcpy(boundary, suffix, bytes);
+    }
     if (indirect) {
         Slot pointer;
         REQUIRE_SUCCESS(lookup_at(frame->space, &frame->stack, key + frame->directory_length, &pointer));
@@ -378,12 +382,11 @@ static int operand_key(const Frame *frame, int column, Slot operand, char *key, 
         if (!path.length)
             return parameter_slot ? -ENOLINK : -ENOENT;
         if (!parameter_slot && column > 0) REQUIRE_SUCCESS(satisfy_member(frame, path));
-        if (member) {
-            uint64_t prefix, suffix;
-            REQUIRE_SUCCESS(index_path(path, NULL, binding->encoded, sizeof binding->encoded, &prefix));
-            REQUIRE_SUCCESS(kvspaceKeyEncode(member, (separator ? separator : end) - member, NULL, KVSPACE_TEXT_STRICT,
-                                             binding->encoded + prefix, sizeof binding->encoded - prefix, &suffix));
-            path = (Slice){binding->encoded, prefix + suffix};
+        if (member && member + 1 < (separator ? separator : end)) {
+            uint64_t length;
+            REQUIRE_SUCCESS(append_member(path, member, (separator ? separator : end) - member, KVSPACE_TEXT_STRICT,
+                                          binding->encoded, sizeof binding->encoded, &length));
+            path = (Slice){binding->encoded, length};
         }
         binding->path = path;
     }
@@ -460,10 +463,7 @@ static int write_integer_member(const IntegerMapBinding *mapping, int64_t key, u
 
 static int bind_integer_map(void *space, const kvspace_anchor_t *anchor, Slice path,
                             bool writable, IntegerMapBinding *mapping, uint64_t *value) {
-    uint8_t directory[KEY_CAPACITY];
-    uint64_t length;
-    REQUIRE_SUCCESS(index_path(path, anchor, directory, sizeof directory, &length));
-    REQUIRE_SUCCESS(kvspaceAnchorOf(space, directory, length, anchor, KVSPACE_KEY_BINARY, &mapping->directory));
+    REQUIRE_SUCCESS(kvspaceAnchorOf(space, path.data, path.length, anchor, KVSPACE_KEY_BINARY, &mapping->directory));
     mapping->space = space;
     mapping->read = read_integer_member;
     mapping->write = writable ? write_integer_member : NULL;

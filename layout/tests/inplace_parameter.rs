@@ -201,7 +201,7 @@ fn inplace_supports_member_writes_and_delegation_and_crash_resume_propagation() 
 def Counter/ {
     x:int64=0
 }
-def bump(*int64 #d) -> (inplace */lib/Counter #p) {
+def bump(*int64 #d) -> (inplace */lib/Counter/ #p) {
     (*p)/x + *d -> (*p)/x
 }
 ";
@@ -441,7 +441,7 @@ fn inplace_reads_ignore_literals_member_keys_and_shadowing() {
     for src in [
         "def f() -> (inplace *char/utf8 #acc) {\n\t\"acc\" -> *acc\n}\n",
         "def f(*int64 #d) -> (inplace *int64 #acc) {\n\t_println(\"acc\") -> *acc\n}\n",
-        "def S/ {\n\tacc:int64=0\n}\ndef f(*/lib/S #q) -> (inplace *int64 #acc) {\n\t(*q)/acc -> *acc\n}\n",
+        "def S/ {\n\tacc:int64=0\n}\ndef f(*/lib/S/ #q) -> (inplace *int64 #acc) {\n\t(*q)/acc -> *acc\n}\n",
     ] {
         assert!(diagnostic(src).contains("从未被读"), "must be rejected as never read: {src}");
     }

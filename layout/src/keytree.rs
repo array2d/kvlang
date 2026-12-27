@@ -42,6 +42,7 @@ pub fn lib_label(pkg: &str, name: &str, label: &str) -> String {
     format!("{}{label}", lib_labels_dir(pkg, name))
 }
 
-pub fn member(base: &str, name: &str) -> String {
-    format!("{base}/{name}")
+pub fn split_member(path: &str) -> Option<(&str, &str)> {
+    let boundary = path.find('/')? + 1;
+    (boundary > 1 && boundary < path.len() && !path.starts_with('"')).then(|| path.split_at(boundary))
 }

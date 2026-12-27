@@ -28,7 +28,7 @@ def test() -> () {
 	data/13 = 260
 	280 -> data/14
 	data/15 = 300
-	for (fahr in data) {
+	for (fahr in data/) {
 		cels:float64 = fahr_to_cels(fahr)
 		_println(fahr, "F =", cels, "C")
 	}

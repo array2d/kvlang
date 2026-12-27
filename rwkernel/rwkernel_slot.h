@@ -164,17 +164,13 @@ static inline const IndexedMap *indexed_map(KVLangSlice type) {
     return NULL;
 }
 
-static inline int index_path(KVLangSlice key, const kvspace_anchor_t *anchor,
-                                uint8_t *directory, uint64_t capacity, uint64_t *length) {
-    if (key.length > capacity) return -ENAMETOOLONG;
-    uint64_t count;
-    int status = kvspaceKeyDecode(key.data, key.length, anchor, KVSPACE_KEY_BINARY, NULL, 0, &count);
-    if (status || !count) return status ? status : -EINVAL;
-    kvspace_segment_t segments[count];
-    status = kvspaceKeyDecode(key.data, key.length, anchor, KVSPACE_KEY_BINARY, segments, count, &count);
-    if (status) return status;
-    segments[count - 1].directory = 1;
-    return kvspaceKeyEncode(segments, count, anchor, KVSPACE_KEY_SEGMENTS, directory, capacity, length);
+static inline int append_member(KVLangSlice parent, const void *member, uint64_t count, kvspace_key_format_t format,
+                                uint8_t *path, uint64_t capacity, uint64_t *length) {
+    if (parent.length > capacity) return -ENAMETOOLONG;
+    memcpy(path, parent.data, parent.length);
+    int status = kvspaceKeyEncode(member, count, NULL, format, path + parent.length, capacity - parent.length, length);
+    if (!status) *length += parent.length;
+    return status;
 }
 
 static inline int compact_shape(KVLangSlice type, const KVLangSlot *indices, unsigned count,

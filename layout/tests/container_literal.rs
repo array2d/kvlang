@@ -108,7 +108,7 @@ fn non_empty_map_literal_is_map_new() {
 fn struct_literal_is_struct_new_not_map() {
     let (dir, out) = layout(
         "struct",
-        "def Point/ {\n\tx:int64=0\n\ty:int64=0\n}\nlib p {\n\tdef f() -> () {\n\t\tq/:Point = {x=3 y=4}\n\t}\n}\n",
+        "def Point/ {\n\tx:int64=0\n\ty:int64=0\n}\nlib p {\n\tdef f() -> () {\n\t\tq/:Point/ = {x=3 y=4}\n\t}\n}\n",
     );
     assert!(out.unwrap().status.success());
     let mut kv = connect(&dir);
@@ -166,7 +166,7 @@ fn no_literal_form_emits_obj() {
 fn signature_declaration_supplies_the_map_type() {
     let (dir, out) = layout(
         "sig",
-        "def build() -> (*'[]char/utf8'int64 #m) {\n\t{n=42; x=7} -> *m\n}\n",
+        "def build() -> (*'[]char/utf8'int64 #m) {\n\t{n=42; x=7} -> *m/\n}\n",
     );
     let out = out.unwrap();
     assert!(

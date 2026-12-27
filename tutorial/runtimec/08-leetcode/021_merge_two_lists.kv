@@ -9,19 +9,19 @@
 //   4
 def Node/ {
 	val:int64=0
-	next:*Node=None
+	next:*Node/=None
 }
 
-def merge(*Node #a, *Node #b) -> () {
-	pa/:/lib/Node = *a
-	pb/:/lib/Node = *b
-	while (pa != None) {
+def merge(*Node/ #a, *Node/ #b) -> () {
+	pa/:/lib/Node/ = *a/
+	pb/:/lib/Node/ = *b/
+	while (pa/ != None) {
 		pa/val -> av:int64
-		pick_a:bool = pb == None
+		pick_a:bool = pb/ == None
 
 		if (pick_a) {
 			_println(av)
-			pa = pa/next
+			pa/ = pa/next
 		} else {
 			pb/val -> bv:int64
 			take:bool = av <= bv
@@ -29,30 +29,30 @@ def merge(*Node #a, *Node #b) -> () {
 
 			if (take) {
 				_println(av)
-				pa = pa/next
+				pa/ = pa/next
 			} else {
 				_println(bv)
-				pb/next -> pb
+				pb/next -> pb/
 			}
 		}
 	}
-	while (pb != None) {
+	while (pb/ != None) {
 		bv = pb/val
 		_println(bv)
-		pb = pb/next
+		pb/ = pb/next
 	}
 }
 
 def test() -> () {
-	a3/:Node = {val=4}
-	a2/:Node = {val=2 next=&a3}
-	a1/:Node = {val=1 next=&a2}
-	&a1 -> ha:*/lib/Node
+	a3/:Node/ = {val=4}
+	a2/:Node/ = {val=2 next=&a3/}
+	a1/:Node/ = {val=1 next=&a2/}
+	&a1/ -> ha:*/lib/Node/
 
-	b3/:Node = {val=4}
-	b2/:Node = {val=3 next=&b3}
-	b1/:Node = {val=1 next=&b2}
-	&b1 -> hb:*/lib/Node
+	b3/:Node/ = {val=4}
+	b2/:Node/ = {val=3 next=&b3/}
+	b1/:Node/ = {val=1 next=&b2/}
+	&b1/ -> hb:*/lib/Node/
 
 	merge(ha, hb)
 }

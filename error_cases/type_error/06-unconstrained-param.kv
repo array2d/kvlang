@@ -11,7 +11,7 @@ def print_any(* #a) -> () {
 }
 def test() -> () {
 	m/:'[int64]'[]char/utf32 = {"a", "b", "c"}
-	size_of(m) -> n
+	size_of(m/) -> n
 	_println(n)
 	print_any(42)
 }

@@ -534,7 +534,7 @@ fn continue_is_goto_cond() {
 #[test]
 fn for_is_br_goto_single_plane() {
     let (_store, mut kv) = compile_fn(
-        "def f() -> () {\n    data/:'[int64]'int64 = {}\n    data/0 = 0\n    data/1 = 1\n    for (x in data) {\n        x -> observed:int64\n    }\n}\n",
+        "def f() -> () {\n    data/:'[int64]'int64 = {}\n    data/0 = 0\n    data/1 = 1\n    for (x in data/) {\n        x -> observed:int64\n    }\n}\n",
     );
     assert_single_plane(&mut kv, "f");
     let p = plane(&mut kv, "f");

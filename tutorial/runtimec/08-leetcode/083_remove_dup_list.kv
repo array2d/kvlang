@@ -8,13 +8,13 @@
 //   3
 def Node/ {
 	val:int64=0
-	next:*Node=None
+	next:*Node/=None
 }
 
-def dedup() -> (**Node #head) {
-	cur:*/lib/Node = *head
+def dedup() -> (**Node/ #head) {
+	cur:*/lib/Node/ = *head
 	while (cur != None) {
-		(*cur)/next -> nxt:*/lib/Node
+		(*cur)/next -> nxt:*/lib/Node/
 		advance:bool = true
 
 		if (nxt != None) {
@@ -22,7 +22,7 @@ def dedup() -> (**Node #head) {
 			(*nxt)/val -> nv:int64
 
 			if (nv == v) {
-				(*nxt)/next -> nn:*/lib/Node
+				(*nxt)/next -> nn:*/lib/Node/
 				nn -> (*cur)/next
 				false -> advance
 			}
@@ -33,8 +33,8 @@ def dedup() -> (**Node #head) {
 	}
 }
 
-def show(**Node #head) -> () {
-	p:*/lib/Node = *head
+def show(**Node/ #head) -> () {
+	p:*/lib/Node/ = *head
 	while (p != None) {
 		(*p)/val -> v:int64
 		_println(v)
@@ -43,19 +43,19 @@ def show(**Node #head) -> () {
 }
 
 def test() -> () {
-	e3/:Node = {val=2}
-	e2/:Node = {val=1 next=&e3}
-	e1/:Node = {val=1 next=&e2}
-	&e1 -> eh:*/lib/Node
+	e3/:Node/ = {val=2}
+	e2/:Node/ = {val=1 next=&e3/}
+	e1/:Node/ = {val=1 next=&e2/}
+	&e1/ -> eh:*/lib/Node/
 	dedup() -> eh
 	show(eh)
 
-	f5/:Node = {val=3}
-	f4/:Node = {val=3 next=&f5}
-	f3/:Node = {val=2 next=&f4}
-	f2/:Node = {val=1 next=&f3}
-	f1/:Node = {val=1 next=&f2}
-	&f1 -> fh:*/lib/Node
+	f5/:Node/ = {val=3}
+	f4/:Node/ = {val=3 next=&f5/}
+	f3/:Node/ = {val=2 next=&f4/}
+	f2/:Node/ = {val=1 next=&f3/}
+	f1/:Node/ = {val=1 next=&f2/}
+	&f1/ -> fh:*/lib/Node/
 	dedup() -> fh
 	show(fh)
 }

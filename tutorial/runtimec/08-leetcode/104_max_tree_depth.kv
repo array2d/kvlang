@@ -4,11 +4,11 @@
 //   3
 def TNode/ {
 	val:int64=0
-	left:*TNode=None
-	right:*TNode=None
+	left:*TNode/=None
+	right:*TNode/=None
 }
 
-def max_depth(*TNode #root) -> (*int64 #depth) {
+def max_depth(*TNode/ #root) -> (*int64 #depth) {
 	if (root == None) { 0 -> *depth }
 	else {
 		ld:int64 = max_depth((*root)/left)
@@ -19,13 +19,13 @@ def max_depth(*TNode #root) -> (*int64 #depth) {
 }
 
 def test() -> () {
-	t/:'[int64]'TNode = {}
-	t/2/:TNode = {val=9}
-	t/4/:TNode = {val=15}
-	t/5/:TNode = {val=7}
-	t/3/:TNode = {val=20 left=&t/4 right=&t/5}
-	t/1/:TNode = {val=3 left=&t/2 right=&t/3}
-	&t/1 -> root:*'[int64]'/lib/TNode
+	t/:'[int64]'TNode/ = {}
+	t/2/:TNode/ = {val=9}
+	t/4/:TNode/ = {val=15}
+	t/5/:TNode/ = {val=7}
+	t/3/:TNode/ = {val=20 left=&t/4/ right=&t/5/}
+	t/1/:TNode/ = {val=3 left=&t/2/ right=&t/3/}
+	&t/1/ -> root:*'[int64]'/lib/TNode/
 	d:int64 = max_depth(root)
 	_println(d)
 }

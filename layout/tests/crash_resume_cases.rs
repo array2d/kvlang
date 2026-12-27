@@ -44,7 +44,7 @@ fn volatile_result_blocks_the_range() {
 
 #[test]
 fn volatile_key_blocks_the_range() {
-    let src = "lib f {\n\tx:int64 = 0\n\tm/:'uint64'int64 = {}\n\tk:uint64 = random/_intn(100)\n\t1 -> m/{k}\n\taccumulate(1) -> x\n\tx -> /tmp/rev_a_x\n\tm -> /tmp/rev_a_m\n}\n";
+    let src = "lib f {\n\tx:int64 = 0\n\tm/:'uint64'int64 = {}\n\tk:uint64 = random/_intn(100)\n\t1 -> m/{k}\n\taccumulate(1) -> x\n\tx -> /tmp/rev_a_x\n\tm/ -> /tmp/rev_a_m/\n}\n";
     assert_eq!(
         verdicts(src, &["f/init"]),
         ["NOT_RESUMABLE:5:volatile:random/intn"]
@@ -59,26 +59,26 @@ fn map_new_keeps_old_members() {
 
 #[test]
 fn member_of_lowering_temp_is_heap() {
-    let src = "def Node/ {\n\tv:int64=0\n}\ndef g() -> (*/lib/Node #n) {\n\t(*n)/v -> t:int64\n\tt + 1 -> (*n)/v\n\tt = t + 1\n}\n";
+    let src = "def Node/ {\n\tv:int64=0\n}\ndef g() -> (*/lib/Node/ #n) {\n\t(*n)/v -> t:int64\n\tt + 1 -> (*n)/v\n\tt = t + 1\n}\n";
     assert!(kvlanglayout::vet(src).unwrap_err().contains("inplace"));
 }
 
 #[test]
 fn container_copy_binds_an_alias() {
-    let src = "lib f {\n\tm1/:'[]char/utf8'int64 = {}\n\t5 -> m1/b\n\tm2/:'[]char/utf8'int64 = {}\n\tm2 = m1\n\tx:int64 = 0\n\tm1/b -> t:int64\n\tt + 1 -> m2/b\n\taccumulate(t) -> x\n\tx -> /tmp/rev_a_x\n}\n";
+    let src = "lib f {\n\tm1/:'[]char/utf8'int64 = {}\n\t5 -> m1/b\n\tm2/:'[]char/utf8'int64 = {}\n\tm2/ = m1/\n\tx:int64 = 0\n\tm1/b -> t:int64\n\tt + 1 -> m2/b\n\taccumulate(t) -> x\n\tx -> /tmp/rev_a_x\n}\n";
     assert_eq!(verdicts(src, &["f/init"]), ["NOT_RESUMABLE:7:/tmp/rev_a_x"]);
 }
 
 #[test]
 fn map_copy_binds_an_alias() {
-    let src = "def P/ {\n\tv:int64=0\n\tw:int64=0\n}\nlib f {\n\tm1/:'[]char/utf8'int64 = {}\n\tm2/:'[]char/utf8'int64 = {}\n\t5 -> m2/b\n\tx:int64 = 0\n\tm2 = m1\n\tm2/b -> t:int64\n\tt + 1 -> m2/b\n\taccumulate(t) -> x\n\tp/:P = {}\n\tq/:P = {v=1}\n\tp = q\n\tx -> /tmp/rev_a_x\n}\n";
+    let src = "def P/ {\n\tv:int64=0\n\tw:int64=0\n}\nlib f {\n\tm1/:'[]char/utf8'int64 = {}\n\tm2/:'[]char/utf8'int64 = {}\n\t5 -> m2/b\n\tx:int64 = 0\n\tm2/ = m1/\n\tm2/b -> t:int64\n\tt + 1 -> m2/b\n\taccumulate(t) -> x\n\tp/:P/ = {}\n\tq/:P/ = {v=1}\n\tp/ = q/\n\tx -> /tmp/rev_a_x\n}\n";
     assert_eq!(verdicts(src, &["f/init"]), ["NOT_RESUMABLE:7:/tmp/rev_a_x"]);
 }
 
 #[test]
-fn path_string_base_reaches_absolute_key() {
+fn string_key_does_not_declare_a_group() {
     let src = "lib f {\n\tp:[]char/utf8 = \"/tmp/rev_a_x\"\n\tx:int64 = 0\n\t/tmp/rev_a_x/k -> t:int64\n\tt + 1 -> p/k\n\taccumulate(t) -> x\n\tx -> /tmp/rev_a_out\n}\n";
-    assert_eq!(verdicts(src, &["f/init"]), ["NOT_RESUMABLE:4:/tmp/rev_a_x/k"]);
+    assert!(kvlanglayout::vet(src).unwrap_err().contains("undefined container"));
 }
 
 #[test]
@@ -152,7 +152,7 @@ fn element_load_into_utf8_char_is_partial() {
 
 #[test]
 fn member_write_through_write_param_reads_it() {
-    let src = "def g() -> (*'[]char/utf8'int64 #r) {\n\t5 -> (*r)/k\n}\ndef f() -> () {\n\tm1/:'[]char/utf8'int64 = {}\n\tv/:'[]char/utf8'int64 = {}\n\tv = m1\n\tx:int64 = 1\n\tg() -> v\n\tv/:'[]char/utf8'int64 = {}\n\taccumulate(1) -> x\n\t_println(x)\n}\n";
+    let src = "def g() -> (*'[]char/utf8'int64 #r) {\n\t5 -> (*r)/k\n}\ndef f() -> () {\n\tm1/:'[]char/utf8'int64 = {}\n\tv/:'[]char/utf8'int64 = {}\n\tv/ = m1/\n\tx:int64 = 1\n\tg() -> v/\n\tv/:'[]char/utf8'int64 = {}\n\taccumulate(1) -> x\n\t_println(x)\n}\n";
     assert_eq!(
         verdicts(src, &["g", "f"]),
         ["CONDITIONALLY_RESUMABLE:0<-caller", "NOT_RESUMABLE:4:heap"]

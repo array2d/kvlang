@@ -195,12 +195,12 @@ lib string {
 				while (pos < ln) {
 					if (*n > 0 && *k == *n - 1) {
 						string/_slice(*s, pos, ln) -> seg:char/utf32
-						scatterarray/append(*parts, seg) -> *parts
+						scatterarray/append(*parts/, seg) -> *parts/
 						*k = *k + 1
 						pos = ln
 					} else {
 						string/_char(*s, pos) -> c:char/utf32
-						scatterarray/append(*parts, c) -> *parts
+						scatterarray/append(*parts/, c) -> *parts/
 						*k = *k + 1
 						pos = pos + 1
 					}
@@ -209,7 +209,7 @@ lib string {
 				while (pos <= ln) {
 					if (*n > 0 && *k == *n - 1) {
 						string/_slice(*s, pos, ln) -> seg
-						scatterarray/append(*parts, seg) -> *parts
+						scatterarray/append(*parts/, seg) -> *parts/
 						*k = *k + 1
 						pos = ln + 1
 					} else {
@@ -217,12 +217,12 @@ lib string {
 						string/_find(rest, *sep) -> j:int64
 						if (j == -1) {
 							rest -> seg
-							scatterarray/append(*parts, seg) -> *parts
+							scatterarray/append(*parts/, seg) -> *parts/
 							*k = *k + 1
 							pos = ln + 1
 						} else {
 							string/_slice(*s, pos, pos + j) -> seg
-							scatterarray/append(*parts, seg) -> *parts
+							scatterarray/append(*parts/, seg) -> *parts/
 							*k = *k + 1
 							pos = pos + j + m
 						}
@@ -235,7 +235,7 @@ lib string {
 	// Rust split）
 	def split(*[]char/utf32 #s, *[]char/utf32 #sep) -> (
 	             *'[int64]'[]char/utf32 #parts, *int64 #k) {
-		string/splitn(*s, *sep, -1) -> (*parts, *k)
+		string/splitn(*s, *sep, -1) -> (*parts/, *k)
 	}
 	// lines(s) -> (parts, k) ：按 \n 切行，行尾 \r 剥除，末尾空行丢弃（Go Lines
 	// / Rust lines）
@@ -263,7 +263,7 @@ lib string {
 					line3 -> line
 				}
 			}
-			scatterarray/append(*parts, line) -> *parts
+			scatterarray/append(*parts/, line) -> *parts/
 			*k = *k + 1
 		}
 	}
@@ -294,7 +294,7 @@ lib string {
 					i = i + 1
 				}
 				string/_slice(*s, start, i) -> word:char/utf32
-				scatterarray/append(*parts, word) -> *parts
+				scatterarray/append(*parts/, word) -> *parts/
 				*k = *k + 1
 			}
 		}
@@ -303,13 +303,13 @@ lib string {
 	def join(*'[int64]'[]char/utf32 #parts,
 	            *[]char/utf32 #sep) -> (*[]char/utf32 #r) {
 		"" -> *r
-		kvspace/_listlen(*parts) -> c:int64
+		kvspace/_listlen(*parts/) -> c:int64
 		i:int64 = 0
 		while (i < c) {
 			if (i > 0) {
 				string/_concat(*r, *sep) -> *r
 			}
-			kvspace/_listat(*parts, i) -> key:char/utf8
+			kvspace/_listat(*parts/, i) -> key:char/utf8
 			(*parts)/{key} -> v:[]char/utf32
 			string/_concat(*r, v) -> *r
 			i = i + 1

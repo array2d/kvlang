@@ -12,6 +12,9 @@ pub fn deref_value_type(pointer_type: &str) -> &str {
 pub fn normalize_slot_name(text: &str) -> (String, bool) {
     let original = text;
     let mut current = text.trim();
+    if current.starts_with(['*', '(']) {
+        current = current.trim_end_matches('/');
+    }
     loop {
         if current.len() < 2 || !current.starts_with('(') || !current.ends_with(')') {
             break;
@@ -211,7 +214,7 @@ fn check_container_inst(s: &Instruction, fn_: &Func, diags: &mut Vec<Diagnostic>
     if ann.starts_with('/') {
         return;
     }
-    let target_name = target.strip_prefix('*').unwrap_or(target);
+    let target_name = target.strip_prefix('*').unwrap_or(target).trim_end_matches('/');
     let declared = if ann.is_empty() {
         fn_.sig
             .params
@@ -243,89 +246,72 @@ fn check_container_inst(s: &Instruction, fn_: &Func, diags: &mut Vec<Diagnostic>
     });
 }
 
-pub fn check_map_defined(fn_: &Func) -> Vec<Diagnostic> {
-    let mut defined: HashSet<String> = HashSet::new();
-    for p in fn_.sig.params.iter().chain(fn_.sig.returns.iter()) {
-        if is_container_ty(&p.ty) {
-            defined.insert(p.name.clone());
-        }
+pub fn check_group_name(name: &str, kind: &str) -> Result<(), String> {
+    let group = name.ends_with('/');
+    if kind.is_empty() || kind.split('|').any(|item| super::langtype::is_xvaluegroup(item) == group) {
+        return Ok(());
     }
-    collect_container_decls(&fn_.body, &mut defined);
-    let mut diags = Vec::new();
-    check_map_body(&fn_.body, &defined, &mut diags);
-    diags
-}
-
-fn collect_container_decls(body: &[Stmt], out: &mut HashSet<String>) {
-    for st in body {
-        match st {
-            Stmt::Instruction(s) => {
-                for w in &s.writes {
-                    out.insert(w.clone());
-                }
-            }
-            Stmt::Scope(s) => collect_container_decls(&s.body, out),
-            Stmt::If(s) => {
-                collect_container_decls(&s.then_, out);
-                collect_container_decls(&s.else_, out);
-            }
-            Stmt::While(s) => collect_container_decls(&s.body, out),
-            Stmt::For(s) => collect_container_decls(&s.body, out),
-            _ => {}
-        }
+    if group {
+        Err(format!("{name} 的类型 {kind} 不是组，名称不能以 / 结尾"))
+    } else {
+        Err(format!("组名必须以 / 结尾，请写 {name}/"))
     }
 }
 
-fn check_map_body(body: &[Stmt], defined: &HashSet<String>, diags: &mut Vec<Diagnostic>) {
-    for st in body {
-        match st {
-            Stmt::Instruction(s) => check_map_inst(s, defined, diags),
-            Stmt::Scope(s) => check_map_body(&s.body, defined, diags),
-            Stmt::If(s) => {
-                if let Some(c) = &s.cond {
-                    check_map_inst(c, defined, diags);
-                }
-                check_map_body(&s.then_, defined, diags);
-                check_map_body(&s.else_, defined, diags);
+pub fn check_group_names(signature: Option<&ast::FuncSig>, body: &[Stmt], structures: &StructTable) -> Vec<Diagnostic> {
+    let mut declared = signature.map(|signature| SourceLangtypes::new(signature).entries).unwrap_or_default();
+    collect_declared(body, &mut declared);
+    let mut diagnostics = Vec::new();
+    visit_instructions(body, &mut |instruction| {
+        let mut check = |name: &str, write: bool| {
+            if name.is_empty() || name.starts_with('/') || name == "_" {
+                return;
             }
-            Stmt::While(s) => {
-                if let Some(c) = &s.cond {
-                    check_map_inst(c, defined, diags);
+            let mut error = |message| write_diagnostic(&mut diagnostics, instruction.pos, message);
+            if let Some((base, _)) = super::keytree::split_member(name) {
+                let root = normalize_slot_name(base).0;
+                if !declared.contains_key(&root) && (write || declared.contains_key(root.trim_end_matches('/'))) {
+                    return error(format!("undefined container {base}，请先声明组 {base}"));
                 }
-                check_map_body(&s.body, defined, diags);
+            } else if slot_is_plain_name(name) && !declared.contains_key(name) {
+                if name.ends_with('/') {
+                    return error(format!("未声明组 {name}"));
+                }
+                if declared.contains_key(&format!("{name}/")) {
+                    return error(format!("未声明 {name}，引用组请写 {name}/"));
+                }
             }
-            Stmt::For(s) => check_map_body(&s.body, defined, diags),
-            _ => {}
+            if let Some(kind) = resolve_slot_type(name, &declared, structures, &declared) {
+                if let Err(message) = check_group_name(name, &kind) {
+                    error(message);
+                }
+            }
+        };
+        for target in &instruction.writes {
+            check(target, true);
         }
-    }
-}
-
-fn check_map_base(base: &str, defined: &HashSet<String>, pos: Pos, diags: &mut Vec<Diagnostic>) {
-    let base_name = base
-        .strip_prefix("(*")
-        .and_then(|r| r.strip_suffix(')'))
-        .unwrap_or(base);
-    if base_name.is_empty() || base_name.starts_with('/') || defined.contains(base_name) {
-        return;
-    }
-    diags.push(Diagnostic {
-        pos,
-        warn: false,
-        info: false,
-        message: format!(
-            "member write on undefined container {base:?} — declare it first with an explicit type, e.g. `{base}/:'[]char/utf8'int64 = {{}}`"
-        ),
-        source: String::new(),
-        src_file: String::new(),
-        src_name: String::new(),
+        if let Some(expression) = &instruction.expr {
+            visit_source_keys(expression, &mut |name| check(name, false));
+        }
     });
+    diagnostics
 }
 
-fn check_map_inst(s: &Instruction, defined: &HashSet<String>, diags: &mut Vec<Diagnostic>) {
-    for w in &s.writes {
-        if let Some(i) = w.find('/') {
-            if i > 0 {
-                check_map_base(&w[..i], defined, Pos { line: 0, col: 0 }, diags);
+fn visit_source_keys(expression: &Expr, visit: &mut impl FnMut(&str)) {
+    match expression.op.as_str() {
+        "" if expression.quote == 0 && expression.lit == LitKind::LitNone => visit(&expression.val),
+        ast::DEREF_OP if expression.args[0].is_leaf() => visit(&format!("*{}", expression.args[0].val)),
+        MEMBER_READ_OP | "key/abs" if expression.args.len() > 1 => {
+            visit(&expression.member_path());
+            for key in &expression.args[1..] {
+                if key.quote == 0 && key.lit == LitKind::LitNone {
+                    visit(key.val.trim_end_matches('/'));
+                }
+            }
+        }
+        _ => {
+            for argument in &expression.args {
+                visit_source_keys(argument, visit);
             }
         }
     }
@@ -1083,7 +1069,7 @@ fn lower_for_with_cont(
     let iter_slot = if s.iter.is_leaf() {
         s.iter.val.clone()
     } else if s.iter.op == "map/new" {
-        let slot = lg.tmp();
+        let slot = format!("{}/", lg.tmp());
         let wty = infer_sparse_type(&s.iter, tm);
         init_body.extend(expand_sparse(&slot, &s.iter, &wty, lg));
         slot
@@ -1269,8 +1255,15 @@ fn flatten_expr_with(e: &Expr, lg: &mut LabelGen, extra: &mut Vec<Stmt>) -> Expr
                     continue;
                 }
             }
-            let tmp = lg.tmp();
+            if flat_expr.op == MEMBER_READ_OP && (e.call_kind == ast::CallKind::Rwfunc
+                || flat_expr.args.last().is_some_and(|segment| segment.val.ends_with('/')))
+            {
+                new_args.push(ast::leaf(&flat_expr.member_path()));
+                continue;
+            }
+            let mut tmp = lg.tmp();
             let prototype = if flat_expr.op == "struct/new" {
+                tmp.push('/');
                 flat_expr
                     .args
                     .first()
@@ -1376,12 +1369,12 @@ fn expand_sparse(base: &str, e: &Expr, wtypes: &[String], _lg: &mut LabelGen) ->
                 break;
             };
             (
-                format!("{base}/{}", e.args[i].val),
+                format!("{base}{}", e.args[i].val),
                 v.clone(),
             )
         } else {
             (
-                format!("{base}/{i}"),
+                format!("{base}{i}"),
                 e.args[i].clone(),
             )
         };
@@ -1782,7 +1775,7 @@ fn record_inst_sets(
 ) {
     let (op, reads) = s.flat();
     for r in &reads {
-        let base = r.split('/').next().unwrap_or(r);
+        let base = super::keytree::split_member(r).map_or(r.as_str(), |(base, _)| base);
         if !base.is_empty()
             && !base.starts_with('*')
             && literal_slot_type(base).is_empty()
@@ -1897,7 +1890,7 @@ fn infer_op_type(
     }
     if symbol::lookup(opcode).word == "assign" {
         if let Some(first) = reads.first() {
-            if let Some((base, tail)) = first.split_once('/') {
+            if let Some((base, tail)) = super::keytree::split_member(first) {
                 let base_type = slot_type(base, tm);
                 return match member_chain_type(&base_type, tail, structs) {
                     Some(t) => t,
@@ -2596,6 +2589,7 @@ fn pointer_literal(expression: &Expr, target: &str) -> bool {
         && !target.contains('|')
         && expression.lit == LitKind::LitString
         && expression.val.starts_with('/')
+        && expression.val.ends_with('/') == super::langtype::is_xvaluegroup(&target[1..])
         && !expression.val.contains(char::is_whitespace)
 }
 
@@ -2745,7 +2739,7 @@ pub(crate) fn slot_is_plain_name(w: &str) -> bool {
         && !w.starts_with('/')
         && !w.starts_with('*')
         && !w.starts_with("(*")
-        && !w.contains('/')
+        && !w.trim_end_matches('/').contains('/')
         && !w.contains('[')
         && !w.contains(']')
 }
@@ -2913,18 +2907,8 @@ pub fn resolve_slot_type(
             return container_elem(t);
         }
     }
-    let mut it = w.split('/');
-    let base = it.next()?;
-    let ty = declared.get(base)?.clone();
-    let tail: Vec<&str> = it.collect();
-    if !tail.is_empty()
-        && tail
-            .iter()
-            .all(|segment| segment.starts_with('[') && segment.ends_with(']'))
-    {
-        return container_value(&ty);
-    }
-    member_chain_type(&ty, &tail.join("/"), structs)
+    let (base, tail) = super::keytree::split_member(w)?;
+    member_chain_type(declared.get(base)?, tail, structs)
 }
 
 pub(crate) fn base_is_path_string(base: &str) -> bool {
@@ -2938,7 +2922,7 @@ pub(crate) fn member_chain_type(start: &str, tail: &str, structs: &StructTable) 
     if tail.is_empty() {
         return Some(ty);
     }
-    for (index, part) in tail.split('/').enumerate() {
+    for (index, part) in tail.split_inclusive('/').enumerate() {
         if index > 0 {
             if let Some(inner) = ty.strip_prefix('*') {
                 ty = inner.to_string();
@@ -3138,7 +3122,7 @@ fn check_rhs(target: &str, e: &Expr, rhs: &str, nullable: bool, diags: &mut Vec<
             LitKind::LitString | LitKind::LitRawString => {
                 if target.starts_with('*') {
                     if !pointer_literal(e, target) {
-                        push_write_diag(diags, format!("指针 {target} 的字面量必须是双引号包裹的绝对路径"));
+                        push_write_diag(diags, format!("指针 {target} 的字面量必须是双引号包裹的绝对路径，只有组路径以 / 结尾"));
                     } else if let Err(error) = super::ffi::binary_path(&e.val) {
                         push_write_diag(diags, format!("指针 {target} 的 KVSpace 路径无效，{error}"));
                     }
@@ -3379,7 +3363,7 @@ fn check_struct_literal(expression: &Expr, position: Pos, types: &HashMap<String
         check_rhs(target, value, &arg_type(value, types), target.starts_with('*'), diags);
         for error in &mut diags[start..] {
             error.pos = position;
-            error.message = format!("{prototype}/{name}: {}", error.message);
+            error.message = format!("{prototype}{name}: {}", error.message);
         }
     }
 }
@@ -3422,7 +3406,7 @@ fn concat_conflict_message(e: &Expr, tm: &HashMap<String, String>) -> String {
 }
 
 fn is_layout_temporary_slot(name: &str) -> bool {
-    let Some(rest) = name.strip_prefix('_') else {
+    let Some(rest) = name.trim_end_matches('/').strip_prefix('_') else {
         return false;
     };
     !rest.is_empty()
@@ -3705,11 +3689,7 @@ fn inplace_slot_base(text: &str) -> String {
     if text.starts_with('/') {
         return text.to_string();
     }
-    let base = text
-        .split('/')
-        .next()
-        .unwrap_or(text)
-        .trim();
+    let base = super::keytree::split_member(text).map_or(text, |(base, _)| base).trim();
     let trimmed_star = base.trim_start_matches('*').trim();
     let base = if !trimmed_star.starts_with('[') {
         base.split('[').next().unwrap_or(base).trim()
@@ -3885,7 +3865,7 @@ impl<'a> ParameterPaths<'a> {
                 return;
             }
             for destination in &instruction.writes {
-                if paths.parameters.contains_key(destination) || destination.contains(['*', '/', '[']) {
+                if paths.parameters.contains_key(destination) || !slot_is_plain_name(destination) {
                     continue;
                 }
                 let kind = paths.declared.get(destination).map(String::as_str).unwrap_or("");
@@ -3951,13 +3931,13 @@ impl<'a> ParameterPaths<'a> {
     fn check(&mut self, text: &str, access: Access, mut scope: PathScope) -> Result<(), String> {
         let base = inplace_slot_base(text);
         let mut root = base.trim_start_matches('*');
-        scope = match text.matches('/').count() {
+        scope = match text.trim_end_matches('/').matches('/').count() {
             0 => scope,
             1 if scope <= PathScope::Key => PathScope::Children,
             _ => PathScope::Tree,
         };
         let indirect = scope != PathScope::Value
-            || text.contains(['*', '/'])
+            || text.contains('*')
             || (text.contains('[') && !text.starts_with('['));
         for _ in 0..=self.aliases.len() {
             if root.starts_with('/') {
@@ -4039,7 +4019,7 @@ impl<'a> ParameterPaths<'a> {
             }
         }
         if operation == MEMBER_READ_OP
-            && expression.args.iter().skip(1).any(|part| part.val.contains('/') || part.val == "..")
+            && expression.args.iter().skip(1).any(|part| part.val.trim_end_matches('/').contains('/') || part.val == "..")
         {
             return Err(format!("成员路径 {expression} 不能跨目录"));
         }
@@ -4292,7 +4272,7 @@ mod union_match_tests {
     fn value_form_is_what_assignment_checks_need() {
         assert!(!value_matches("*int64", "int64"));
         assert!(value_matches("int64", "int64"));
-        assert!(value_matches("*TNode", "*TNode"));
+        assert!(value_matches("*/lib/TNode/", "*/lib/TNode/"));
     }
 
     #[test]
@@ -4309,7 +4289,7 @@ mod union_match_tests {
         assert!(value_matches("[2]int64|[3]float64", "[2]int64"));
         assert!(!value_matches("[2]int64", "[3]int64"));
         assert!(value_matches("map|int64", "map"));
-        assert!(value_matches("/lib/P|int64", "/lib/P"));
+        assert!(value_matches("/lib/P/|int64", "/lib/P/"));
     }
 }
 
@@ -4395,7 +4375,7 @@ mod call_result_type_tests {
     #[test]
     fn listat_fails_closed_on_shapes_it_cannot_prove() {
         assert_eq!(
-            call_result_type("kvspace/listat", &types(&["/lib/Point"]), &no_literals()),
+            call_result_type("kvspace/listat", &types(&["/lib/Point/"]), &no_literals()),
             None
         );
         assert_eq!(

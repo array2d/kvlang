@@ -519,7 +519,7 @@ pub fn scan_with_diags(src: &str) -> (Vec<Token>, Vec<Diagnostic>) {
             });
             let start = i;
             i += 1;
-            let kind = if suffix && (!adjacent || src.get(i) == Some(&b':')) {
+            let kind = if suffix && (!adjacent || matches!(src.get(i), Some(b':' | b',' | b')' | b']' | b'}' | b';' | b'=' | b'|')) || src[i..].starts_with(b"->")) {
                 Kind::GroupSuffix
             } else if suffix {
                 Kind::PathSeparator

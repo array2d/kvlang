@@ -11,11 +11,11 @@
 // print_dir 列目录成员（map 两步遍历）并打印成员数与逐个名字
 def print_dir(*[]char/utf32 #d) -> () {
 	networld/fs/_list(*d) -> names/:'[int64]'[]char/utf32
-	kvspace/_listlen(names) -> nc:int64
+	kvspace/_listlen(names/) -> nc:int64
 	_println("count=", nc)
 	i:int64 = 0
 	while (i < nc) {
-		kvspace/_listat(names, i) -> key:[int64]
+		kvspace/_listat(names/, i) -> key:[int64]
 		names/{key} -> nm:[]char/utf32
 		_println("name=", nm)
 		i = i + 1
@@ -28,7 +28,7 @@ def test() -> () {
 	db:[]char/utf32 = "/tmp/kvlang_fs_dir/b.txt"
 	noenv/:'[int64]'[]char/utf32 = {}
 	clean/:'[int64]'[]char/utf32 = {"rm", "-rf", "/tmp/kvlang_fs_dir"}
-	networld/proc/_exec(clean, noenv) -> rc:uint8, _, _
+	networld/proc/_exec(clean/, noenv/) -> rc:uint8, _, _
 	networld/fs/_mkdir(d) -> mc:int64
 	networld/fs/_write(da, compactarray/newreinterpret("A", "[]uint8")) -> w1:int64
 	networld/fs/_write(db, compactarray/newreinterpret("B", "[]uint8")) -> w2:int64

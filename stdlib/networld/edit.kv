@@ -32,14 +32,14 @@ lib networld/edit {
 				*total = -1
 			} else {
 				parts/:'[int64]'[]char/utf32 = {}
-				string/lines(t) -> (parts, *total)
+				string/lines(t) -> (parts/, *total)
 				lo:int64 = *from
 				if (lo < 1) { lo = 1 }
 				hi:int64 = *total
 				if (*lines > 0 && lo + *lines - 1 < *total) { hi = lo + *lines - 1 }
 				i:int64 = lo
 				while (i <= hi) {
-					kvspace/_listat(parts, i - 1) -> kk:char/utf8
+					kvspace/_listat(parts/, i - 1) -> kk:char/utf8
 					parts/{kk} -> ln:[]char/utf32
 					string/_formatint(i, 10) -> no:char/utf32
 					string/_concat(*view, no) -> *view
@@ -117,8 +117,8 @@ lib networld/edit {
 	def multi(*[]char/utf32 #p, *'[int64]'[]char/utf32 #olds,
 	             *'[int64]'[]char/utf32 #news, *int64 #dry) -> (
 	             *int64 #done, *int64 #bad, *int64 #code) {
-		kvspace/_listlen(*olds) -> cnt:int64
-		kvspace/_listlen(*news) -> m:int64
+		kvspace/_listlen(*olds/) -> cnt:int64
+		kvspace/_listlen(*news/) -> m:int64
 		*done = 0
 		*bad = -1
 		networld/fs/_isutf8(*p) -> u8ok:bool
@@ -135,8 +135,8 @@ lib networld/edit {
 				*code = 0
 				i:int64 = 0
 				while (i < cnt) {
-					kvspace/_listat(*olds, i) -> ko:char/utf8
-					kvspace/_listat(*news, i) -> kn:char/utf8
+					kvspace/_listat(*olds/, i) -> ko:char/utf8
+					kvspace/_listat(*news/, i) -> kn:char/utf8
 					(*olds)/{ko} -> o:[]char/utf32
 					(*news)/{kn} -> w:[]char/utf32
 					string/count(t, o) -> c:int64

@@ -252,13 +252,12 @@ pub struct StructDecl {
 }
 
 fn typed_name(name: &str, ty: &str) -> String {
-    let suffix = if super::langtype::is_xvaluegroup(ty) && !name.ends_with('/') { "/" } else { "" };
-    format!("{name}{suffix}:{ty}")
+    format!("{name}:{ty}")
 }
 
 impl StructDecl {
     pub fn sig_string(&self) -> String {
-        let mut sb = format!("def {}/ {{", self.name);
+        let mut sb = format!("def {} {{", self.name);
         for (i, fld) in self.fields.iter().enumerate() {
             sb.push_str(if i > 0 { "; " } else { " " });
             sb.push_str(&typed_name(&fld.name, &fld.ty));
@@ -413,7 +412,7 @@ impl Expr {
     }
 
     pub(crate) fn member_path(&self) -> String {
-        let mut path = self.args[0].to_string();
+        let mut path = self.args[0].to_string().trim_end_matches('/').to_owned();
         for member in &self.args[1..] {
             path.push('/');
             path.push_str(&member.val);
@@ -438,7 +437,7 @@ impl Expr {
                 || (symbol::lookup(&base.op).precedence == 0
                     && !is_operator_char(base.op.as_bytes()[0]));
             let mut s = if bare_base {
-                base.string_prec(200)
+                base.string_prec(200).trim_end_matches('/').to_string()
             } else {
                 format!("({})", base.string_prec(0))
             };
@@ -454,7 +453,7 @@ impl Expr {
         if self.call_kind == CallKind::Syntax && self.op == "struct/new" {
             let prototype = self.args[0].val.trim_start_matches("/lib/");
             let fields = group_literal(&self.args[1..], true);
-            return if self.named_members { fields } else { format!("{prototype}{fields}") };
+            return if self.named_members { fields } else { format!("{prototype} {fields}") };
         }
         let p = symbol::lookup(&self.op).precedence;
         if p > 0 && self.args.len() == 2 {
@@ -1001,7 +1000,7 @@ fn write_name(path: &str) -> String {
     let mut name = base.to_owned();
     for segment in suffix.split('/') {
         name.push('/');
-        if segment.starts_with('{') || is_bare_member_key(segment) {
+        if segment.is_empty() || segment.starts_with('{') || is_bare_member_key(segment) {
             name.push_str(segment);
         } else {
             name.push('"');
@@ -1015,6 +1014,9 @@ fn write_name(path: &str) -> String {
 fn member_seg_text(seg: &Expr) -> String {
     if !seg.is_leaf() {
         return format!("{{{seg}}}");
+    }
+    if let Some(name) = seg.val.strip_suffix('/') {
+        return format!("{}/", member_seg_text(&Expr { val: name.to_owned(), ..seg.clone() }));
     }
     if seg.quote == 0 {
         if matches!(seg.lit, LitKind::LitInt | LitKind::LitFloat) {

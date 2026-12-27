@@ -90,23 +90,23 @@ lib setup {
 fn pointer_literals_keep_segment_types() {
     let (_store, mut kv) = fresh_kv("typed_path");
     let paths = [
-        "/65",
-        "/@int64:65",
-        "/@uint32:65",
-        "/%40int64:65",
-        "/@bool:true/层/@int16:-65/",
-        "/@float32.e8m23:0x80000000",
+        ("/65", "*int64"),
+        ("/@int64:65", "*int64"),
+        ("/@uint32:65", "*int64"),
+        ("/%40int64:65", "*int64"),
+        ("/@bool:true/层/@int16:-65/", "*map"),
+        ("/@float32.e8m23:0x80000000", "*int64"),
     ];
     let source: String = paths.iter().enumerate()
-        .map(|(index, path)| format!("p{index}:*int64 = \"{path}\"\n"))
+        .map(|(index, (path, kind))| format!("p{index}:{kind} = \"{path}\"\n"))
         .collect();
     vet(&source).unwrap();
     compile(&mut kv, &source).unwrap();
     let mut stored = std::collections::HashSet::new();
-    for (index, path) in paths.iter().enumerate() {
+    for (index, (path, kind)) in paths.iter().enumerate() {
         let key = format!("/lib/init/.text/[{},-1]", index + 1);
         let value = kv.get_one(&key);
-        assert_eq!(kv.langtype_of(&key), "*int64");
+        assert_eq!(kv.langtype_of(&key), *kind);
         assert_eq!(kvkind::ptr_target(&value).as_deref(), Some(*path));
         assert!(stored.insert(kvkind::body(&value).to_vec()));
     }
@@ -144,6 +144,9 @@ lib setup {
     assert_eq!(kvkind::display(&empty, "*map"), "None");
     assert_eq!(kv.langtype_of("/lib/init/.text/[3,-1]"), "rwkernel");
     assert_eq!(slot_text(&mut kv, "/lib/init/.text/[3,-1]"), "/");
+    for invalid in [r#"p:*map = "/a""#, r#"p:*int64 = "/a/""#, r#"p:*int64 = "/""#] {
+        assert!(vet(invalid).is_err(), "{invalid}");
+    }
     let group = kv.get_one("/lib/init/.text/[4,-1]");
     assert_eq!(kvkind::ptr_target(&group).as_deref(), Some("/a/"));
     assert_eq!(kv.langtype_of("/lib/init/.text/[5,-1]"), "[1]char/utf32");
@@ -458,10 +461,10 @@ fn typed_member_arguments_preserve_coordinates_and_limits() {
         data/:'int64'int64 = {}
         15 -> data/{-17}
         22 -> data/{-9223372036854775808}
-        read(data,-17) -> a:int64
-        assign(-17,55) -> data
-        read(data,-17) -> b:int64
-        check(data) -> c:int64
+        read(data/,-17) -> a:int64
+        assign(-17,55) -> data/
+        read(data/,-17) -> b:int64
+        check(data/) -> c:int64
         _println(a,b,c)
     }"#;
     let rendered = kvlanglayout::format(source).unwrap();

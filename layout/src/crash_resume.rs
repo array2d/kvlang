@@ -448,7 +448,10 @@ fn split_base(text: &str) -> Option<(usize, &str, &str)> {
         return Some((depth, &s[..end], &s[end..]));
     }
     let end = s.find([MEMBER, '[']).unwrap_or(s.len());
-    Some((depth, &s[..end], &s[end..]))
+    let group = depth == 0 && s[end..].starts_with(MEMBER);
+    let base = &s[..end + usize::from(group)];
+    let tail = s[end..].strip_suffix(MEMBER).unwrap_or(&s[end..]);
+    Some((depth, base, tail))
 }
 
 fn parse_tail(tail: &str, ctx: &Ctx, locate: &mut Vec<Class>) -> Option<()> {
@@ -566,7 +569,7 @@ fn parse_operand(text: &str, ctx: &Ctx) -> Option<Operand> {
         Some(ParamRef::Read(i)) => (Class::Params, ctx.reads[i].value, (None, Some(i)), None),
         Some(ParamRef::Write(k)) => (Class::Params, ctx.writes[k].value, (Some(k), None), None),
         None if base.starts_with('/') => (Class::Abs(base.to_string()), true, (None, None), None),
-        None if is_ident(base) => {
+        None if is_ident(base.trim_end_matches(MEMBER)) => {
             let value = ctx.local_types.get(base).is_some_and(|t| value_type(t));
             let local = Some(base.to_string());
             (Class::Local(base.to_string()), value, (None, None), local)
@@ -2249,11 +2252,11 @@ mod tests {
             "[]int64",
             "[3,2]float64",
             "*int64",
-            "*/lib/Node",
+            "*/lib/Node/",
         ] {
             assert!(!killable_type(t) && value_type(t), "{t}");
         }
-        for t in ["'[]char/utf8'int64", "/lib/Node", "Node", "", "int64|bool"] {
+        for t in ["'[]char/utf8'int64", "/lib/Node/", "Node/", "", "int64|bool"] {
             assert!(!killable_type(t) && !value_type(t), "{t}");
         }
     }
@@ -2267,7 +2270,8 @@ mod tests {
             ("k", "int64"),
             ("i", "int64"),
             ("a", "[]int64"),
-            ("m", "'[]char/utf8'int64"),
+            ("m", "int64"),
+            ("m/", "'[]char/utf8'int64"),
         ]
         .iter()
         .map(|(k, v)| (k.to_string(), v.to_string()))
@@ -2289,10 +2293,11 @@ mod tests {
         assert_eq!(class("*[0,-2]"), Some((vec![Params], vec![], false)));
         assert_eq!(class("(*acc)/x"), Some((vec![Heap], vec![Params], false)));
         assert_eq!(class("x"), Some((vec![local("x")], vec![], true)));
-        assert_eq!(class("m"), Some((vec![local("m"), Heap], vec![], true)));
+        assert_eq!(class("m"), Some((vec![local("m")], vec![], true)));
+        assert_eq!(class("m/"), Some((vec![local("m/"), Heap], vec![], true)));
         assert_eq!(
             class("m/{k}"),
-            Some((vec![Heap], vec![local("k"), local("m")], false))
+            Some((vec![Heap], vec![local("k"), local("m/")], false))
         );
         assert_eq!(
             class("a[i, 0]"),
