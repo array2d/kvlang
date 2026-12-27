@@ -8,8 +8,8 @@ def run_proc(*'[int64]'[]char/utf32 #args,
 }
 
 def test() -> () {
-	noenv:'[int64]'[]char/utf32 = {}
-	args:'[int64]'[]char/utf32 = {"bash", "-c", "echo bash $((6*7))"}
+	noenv/:'[int64]'[]char/utf32 = {}
+	args/:'[int64]'[]char/utf32 = {"bash", "-c", "echo bash $((6*7))"}
 	run_proc(args, noenv) -> code:uint8
 	_println("exit=", code)
 }

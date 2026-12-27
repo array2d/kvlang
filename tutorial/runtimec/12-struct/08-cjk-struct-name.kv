@@ -5,7 +5,7 @@
 // 期望输出:
 //   7
 //   3
-struct 点 {
+def 点/ {
 	x:int64=0
 	y:int64=0
 }
@@ -17,10 +17,10 @@ def 造点(*int64 #a, *int64 #b) -> (*点 #r) {
 	*b -> (*r)/y
 }
 def test() -> () {
-	a:点 = {x=3 y=4}
+	a/:点 = {x=3 y=4}
 	求和(a) -> s:int64
 	_println(s)
-	r0:点 = {}
+	r0/:点 = {}
 	造点(1, 2) -> r0
 	求和(r0) -> s2:int64
 	_println(s2)

@@ -12,13 +12,13 @@ def test() -> () {
 	_println("p=", p)
 	"/" -> sep:[]char/utf32
 	_println("sep=", sep)
-	/tmp/plk:'int64'int64 = {}
+	/tmp/plk/:'int64'int64 = {}
 	42 -> /tmp/plk/data
 	/tmp/plk/data -> v:int64
 	_println("v=", v)
 	"/tmp/plk/data" -> s:[]char/utf32
 	_println("s=", s)
-	/tmp/plm:'[]char/utf32'int64 = {}
+	/tmp/plm/:'[]char/utf32'int64 = {}
 	"/tmp/plm" -> h:[]char/utf32
 	k:[]char/utf32 = "a"
 	7 -> h/{k}

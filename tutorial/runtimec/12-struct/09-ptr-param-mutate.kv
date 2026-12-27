@@ -4,7 +4,7 @@
 // 期望输出:
 //   11
 //   2
-struct Point {
+def Point/ {
 	x:int64=0
 	y:int64=0
 }
@@ -12,7 +12,7 @@ def shift(*int64 #dx) -> (*Point #p) {
 	(*p)/x + *dx -> (*p)/x
 }
 def test() -> () {
-	a:Point = {x=1 y=2}
+	a/:Point = {x=1 y=2}
 	shift(10) -> a
 	_println(a/x)
 	_println(a/y)

@@ -3,7 +3,7 @@
 // 期望输出:
 //   true
 //   false
-struct TNode {
+def TNode/ {
 	val:int64=0
 	left:*TNode=None
 	right:*TNode=None
@@ -23,16 +23,16 @@ def same(*TNode #a, *TNode #b) -> (*int64 #ok) {
 }
 
 def test() -> () {
-	t:'[int64]'TNode = {}
-	t/2:TNode = {val=2}
-	t/3:TNode = {val=3}
-	t/1:TNode = {val=1 left=&t/2 right=&t/3}
+	t/:'[int64]'TNode = {}
+	t/2/:TNode = {val=2}
+	t/3/:TNode = {val=3}
+	t/1/:TNode = {val=1 left=&t/2 right=&t/3}
 	&t/1 -> rt:*'[int64]'/lib/TNode
 
-	v:'[int64]'TNode = {}
-	v/2:TNode = {val=2}
-	v/3:TNode = {val=4}
-	v/1:TNode = {val=1 left=&v/2 right=&v/3}
+	v/:'[int64]'TNode = {}
+	v/2/:TNode = {val=2}
+	v/3/:TNode = {val=4}
+	v/1/:TNode = {val=1 left=&v/2 right=&v/3}
 	&v/1 -> rv:*'[int64]'/lib/TNode
 
 	same(rt, rt) -> r1:int64

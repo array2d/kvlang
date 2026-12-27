@@ -4,17 +4,17 @@
 // 期望输出:
 //   alice 30 true
 //   anon 0 false
-struct User {
+def User/ {
 	name:[]char/utf32="anon"
 	age:int64=0
 	active:bool=false
 }
 
 def test() -> () {
-	u:User = {name="alice" age=30 active=true}
+	u/:User = {name="alice" age=30 active=true}
 	u/name, u/age, u/active -> n:[]char/utf32, a:int64, ac:bool
 	_println(n, a, ac)
-	d:User = {}
+	d/:User = {}
 	d/name, d/age, d/active -> dn:[]char/utf32, da:int64, dac:bool
 	_println(dn, da, dac)
 }

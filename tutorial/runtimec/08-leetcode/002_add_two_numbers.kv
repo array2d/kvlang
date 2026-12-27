@@ -4,7 +4,7 @@
 //   7
 //   0
 //   8
-struct Node {
+def Node/ {
 	val:int64=0
 	next:*Node=None
 }
@@ -12,10 +12,10 @@ struct Node {
 lib lc {
 def add(*Node #a, *Node #b) -> () {
 	carry:int64 = 0
-	result:'[int64]'int64 = {  }
+	result/:'[int64]'int64 = {  }
 	0 -> ri:int64
-	pa:/lib/Node = *a
-	pb:/lib/Node = *b
+	pa/:/lib/Node = *a
+	pb/:/lib/Node = *b
 	while (pa != None || pb != None || carry != 0) {
 		sum:int64 = carry
 
@@ -47,14 +47,14 @@ def add(*Node #a, *Node #b) -> () {
 }
 
 def test() -> () {
-	a3:Node = {val=3}
-	a2:Node = {val=4 next=&a3}
-	a1:Node = {val=2 next=&a2}
+	a3/:Node = {val=3}
+	a2/:Node = {val=4 next=&a3}
+	a1/:Node = {val=2 next=&a2}
 	&a1 -> h1:*/lib/Node
 
-	b3:Node = {val=4}
-	b2:Node = {val=6 next=&b3}
-	b1:Node = {val=5 next=&b2}
+	b3/:Node = {val=4}
+	b2/:Node = {val=6 next=&b3}
+	b1/:Node = {val=5 next=&b2}
 	&b1 -> h2:*/lib/Node
 
 	lc/add(h1, h2)

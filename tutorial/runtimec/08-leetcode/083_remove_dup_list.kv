@@ -6,7 +6,7 @@
 //   1
 //   2
 //   3
-struct Node {
+def Node/ {
 	val:int64=0
 	next:*Node=None
 }
@@ -43,18 +43,18 @@ def show(**Node #head) -> () {
 }
 
 def test() -> () {
-	e3:Node = {val=2}
-	e2:Node = {val=1 next=&e3}
-	e1:Node = {val=1 next=&e2}
+	e3/:Node = {val=2}
+	e2/:Node = {val=1 next=&e3}
+	e1/:Node = {val=1 next=&e2}
 	&e1 -> eh:*/lib/Node
 	dedup() -> eh
 	show(eh)
 
-	f5:Node = {val=3}
-	f4:Node = {val=3 next=&f5}
-	f3:Node = {val=2 next=&f4}
-	f2:Node = {val=1 next=&f3}
-	f1:Node = {val=1 next=&f2}
+	f5/:Node = {val=3}
+	f4/:Node = {val=3 next=&f5}
+	f3/:Node = {val=2 next=&f4}
+	f2/:Node = {val=1 next=&f3}
+	f1/:Node = {val=1 next=&f2}
 	&f1 -> fh:*/lib/Node
 	dedup() -> fh
 	show(fh)

@@ -13,7 +13,7 @@ def is_valid(*[]char/utf32 #s) -> (*int64 #ok) {
 		c:char/utf32 = (*s)[i]
 		if (c == "(") {
 			si + 1 -> si
-			/tmp/vp:'[int64]'int64 = {}
+			/tmp/vp/:'[int64]'int64 = {}
 			1 -> "/tmp/vp"/{si}
 		}
 		if (c == "[") {

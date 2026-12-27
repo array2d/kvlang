@@ -6,7 +6,7 @@
 //   10
 //   20
 //   30
-struct Node {
+def Node/ {
 	val:int64=0
 	next:*Node=None
 }
@@ -21,8 +21,8 @@ def show_list(*Node #head) -> () {
 }
 
 def test() -> () {
-	n3:Node = {val=30}
-	n2:Node = {val=20 next=&n3}
-	n1:Node = {val=10 next=&n2}
+	n3/:Node = {val=30}
+	n2/:Node = {val=20 next=&n3}
+	n1/:Node = {val=10 next=&n2}
 	show_list(&n1)
 }

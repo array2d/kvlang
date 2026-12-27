@@ -187,7 +187,7 @@ lib networld/fs {
 		if (string/_len(dir) == 0) {
 			"/" -> scan
 		}
-		networld/fs/_list(scan) -> ns:'[int64]'[]char/utf32
+		networld/fs/_list(scan) -> ns/:'[int64]'[]char/utf32
 		kvspace/_listlen(ns) -> nc:int64
 		i = 0
 		while (i < nc) {
@@ -238,7 +238,7 @@ lib networld/fs {
 	def grep(*[]char/utf32 #pat, *[]char/utf32 #path,
 	            *[]char/utf32 #glob) -> (*[]char/utf32 #hits) {
 		"" -> *hits
-		networld/fs/_list(*path) -> ns:'[int64]'[]char/utf32
+		networld/fs/_list(*path) -> ns/:'[int64]'[]char/utf32
 		kvspace/_listlen(ns) -> nc:int64
 		if (nc == 0) {
 			networld/fs/readtext(*path) -> (t:[]char/utf32, sz:int64)

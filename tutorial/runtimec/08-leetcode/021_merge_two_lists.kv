@@ -7,14 +7,14 @@
 //   3
 //   4
 //   4
-struct Node {
+def Node/ {
 	val:int64=0
 	next:*Node=None
 }
 
 def merge(*Node #a, *Node #b) -> () {
-	pa:/lib/Node = *a
-	pb:/lib/Node = *b
+	pa/:/lib/Node = *a
+	pb/:/lib/Node = *b
 	while (pa != None) {
 		pa/val -> av:int64
 		pick_a:bool = pb == None
@@ -44,14 +44,14 @@ def merge(*Node #a, *Node #b) -> () {
 }
 
 def test() -> () {
-	a3:Node = {val=4}
-	a2:Node = {val=2 next=&a3}
-	a1:Node = {val=1 next=&a2}
+	a3/:Node = {val=4}
+	a2/:Node = {val=2 next=&a3}
+	a1/:Node = {val=1 next=&a2}
 	&a1 -> ha:*/lib/Node
 
-	b3:Node = {val=4}
-	b2:Node = {val=3 next=&b3}
-	b1:Node = {val=1 next=&b2}
+	b3/:Node = {val=4}
+	b2/:Node = {val=3 next=&b3}
+	b1/:Node = {val=1 next=&b2}
 	&b1 -> hb:*/lib/Node
 
 	merge(ha, hb)

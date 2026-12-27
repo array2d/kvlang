@@ -3,13 +3,13 @@
 // 期望输出:
 //   true
 //   false
-struct Node {
+def Node/ {
 	val:int64=0
 	next:*Node=None
 }
 
 def is_pal(*Node #head) -> () {
-	arr:'[int64]'int64 = {}
+	arr/:'[int64]'int64 = {}
 	0 -> n:int64
 	head -> p:*/lib/Node
 	while (p != None) {
@@ -40,15 +40,15 @@ def is_pal(*Node #head) -> () {
 }
 
 def test() -> () {
-	p4:Node = {val=1}
-	p3:Node = {val=2 next=&p4}
-	p2:Node = {val=2 next=&p3}
-	p1:Node = {val=1 next=&p2}
+	p4/:Node = {val=1}
+	p3/:Node = {val=2 next=&p4}
+	p2/:Node = {val=2 next=&p3}
+	p1/:Node = {val=1 next=&p2}
 	&p1 -> hp:*/lib/Node
 	is_pal(hp)
 
-	q2:Node = {val=2}
-	q1:Node = {val=1 next=&q2}
+	q2/:Node = {val=2}
+	q1/:Node = {val=1 next=&q2}
 	&q1 -> hq:*/lib/Node
 	is_pal(hq)
 }

@@ -5,13 +5,13 @@
 //   3
 //   4
 //   5
-struct Point {
+def Point/ {
 	x:int64=0
 	y:int64=0
 }
 
 def test() -> () {
-	p:Point = {x=3 y=4}
+	p/:Point = {x=3 y=4}
 	_println(p/x)
 	_println(p/y)
 	5 -> p/x

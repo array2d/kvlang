@@ -6,11 +6,11 @@
 //   depth= 2
 //   mk= 2 2
 //   mk2= 5 15
-struct N {
+def N/ {
 	val:int64=0
 	left:*N=None
 }
-struct P {
+def P/ {
 	x:int64=0
 	y:int64=0
 }
@@ -37,9 +37,9 @@ def mk2(*int64 #a) -> (*P #s, *P #t) {
 	*a + 10 -> (*t)/x
 }
 def test() -> () {
-	t:'[int64]'N = {}
-	t/2:N = {val=9}
-	t/1:N = {val=7 left=&t/2}
+	t/:'[int64]'N = {}
+	t/2/:N = {val=9}
+	t/1/:N = {val=7 left=&t/2}
 	k = 1
 	t/1/val -> a
 	t/{k}/val -> b
@@ -52,11 +52,11 @@ def test() -> () {
 	_println("isnone=", i1, v1, i2)
 	dd = depth(root)
 	_println("depth=", dd)
-	r0:P = {}
+	r0/:P = {}
 	mk(1, 2) -> r0
 	_println("mk=", r0/x, r0/y)
-	s0:P = {}
-	t0:P = {}
+	s0/:P = {}
+	t0/:P = {}
 	mk2(5) -> (s0, t0)
 	_println("mk2=", s0/x, t0/x)
 }

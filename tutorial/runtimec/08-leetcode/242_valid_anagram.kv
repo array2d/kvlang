@@ -11,7 +11,7 @@ def is_anagram(*[]char/utf32 #s, *[]char/utf32 #t) -> () {
 	if (ns != nt) {
 		false -> ok
 	} else {
-		h:'[]char/utf8'int64 = {}
+		h/:'[]char/utf8'int64 = {}
 		0 -> i:int64
 		while (i < ns) {
 			string/_char(*s, i) -> c:char/utf32

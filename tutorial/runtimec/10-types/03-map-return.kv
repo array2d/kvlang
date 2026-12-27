@@ -8,7 +8,7 @@ def build() -> (*'[]char/utf8'int64 #m) {
 	{n=42; x=7} -> *m
 }
 def test() -> () {
-	build() -> r:'[]char/utf8'int64
+	build() -> r/:'[]char/utf8'int64
 	r/{"n"} -> n:int64
 	_println("n =", n)
 	r/{"x"} -> x:int64

@@ -18,9 +18,9 @@
 //   4
 //   1
 def generate(*int64 #num_rows) -> () {
-	/tmp/cur:'[int64]'int64 = {}
+	/tmp/cur/:'[int64]'int64 = {}
 	// store prev row in dict
-	/tmp/pt:'[int64]'int64 = {}
+	/tmp/pt/:'[int64]'int64 = {}
 	1 -> "/tmp/pt"/{0}
 	_println(1)
 	if (*num_rows == 1) { }

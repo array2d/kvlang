@@ -8,7 +8,7 @@
 //   1211
 //   111221
 def next_seq(*int64 #src_len) -> (*int64 #dst_len) {
-	/tmp/s2:'[int64]'int64 = {}
+	/tmp/s2/:'[int64]'int64 = {}
 	i:int64 = 0
 	di:int64 = 0
 	while (i < *src_len) {
@@ -55,7 +55,7 @@ def copy_from_s2_to_s(*int64 #s2_len) -> () {
 }
 
 def count_and_say(*int64 #N) -> () {
-	/tmp/s:'[int64]'int64 = {}
+	/tmp/s/:'[int64]'int64 = {}
 	1 -> "/tmp/s"/{0}
 	1 -> "/tmp/s"/{1}
 	cur_len = 2

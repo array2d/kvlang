@@ -20,7 +20,7 @@ lib kvlang/reflect {
 		"" -> *listing
 		"/lib/" + *name -> base:[]char/utf32
 		base + "/" -> mdir:[]char/utf32
-		ms:'[int64]'[]char/utf32 = {}
+		ms/:'[int64]'[]char/utf32 = {}
 		kvspace/members(mdir) -> (ms, n:int64)
 		i:int64 = 0
 		while (i < n) {

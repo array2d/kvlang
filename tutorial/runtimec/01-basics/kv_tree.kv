@@ -17,7 +17,7 @@ def count_children(*[]char/utf32 #prefix) -> (*int64 #n) {
 }
 
 def test() -> () {
-	/tmp/kvt:'int64'int64 = {}
+	/tmp/kvt/:'int64'int64 = {}
 	42 -> /tmp/kvt/data
 	/tmp/kvt/data -> v:int64
 	_println("v=", v)

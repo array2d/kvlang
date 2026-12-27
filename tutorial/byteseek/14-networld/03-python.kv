@@ -8,8 +8,8 @@ def run_proc(*'[int64]'[]char/utf32 #args,
 }
 
 def test() -> () {
-	noenv:'[int64]'[]char/utf32 = {}
-	args:'[int64]'[]char/utf32 = {"python3", "-c", "print('python', 2**10)"}
+	noenv/:'[int64]'[]char/utf32 = {}
+	args/:'[int64]'[]char/utf32 = {"python3", "-c", "print('python', 2**10)"}
 	run_proc(args, noenv) -> code:uint8
 	_println("exit=", code)
 }

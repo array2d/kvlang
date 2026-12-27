@@ -7,7 +7,7 @@
 //   30
 //   20
 //   10
-struct Node {
+def Node/ {
 	val:int64=0
 	next:*Node=None
 }
@@ -25,9 +25,9 @@ def reverse_list() -> (**Node #head, **Node #new_head) {
 }
 
 def test() -> () {
-	n3:Node = {val=30}
-	n2:Node = {val=20 next=&n3}
-	n1:Node = {val=10 next=&n2}
+	n3/:Node = {val=30}
+	n2/:Node = {val=20 next=&n3}
+	n1/:Node = {val=10 next=&n2}
 	&n1 -> h:*/lib/Node
 	reverse_list() -> h:*/lib/Node, head:*/lib/Node
 	head -> cur:*/lib/Node

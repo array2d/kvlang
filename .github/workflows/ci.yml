@@ -1118,7 +1118,7 @@ jobs:
           SOURCE
           "$RUNNER_TEMP/launchrwkernel" "$source_store" relay
           bin/kvlanglayout /dev/stdin "$source_store" <<'SOURCE'
-          struct Entry {
+          def Entry/ {
               score:int64=0
               active:bool=false
           }
@@ -1134,8 +1134,8 @@ jobs:
               (*record)/score + 1 -> (*record)/score
           }
           def entries() -> () {
-              initialize_entry(891) -> first:Entry
-              transfer_entry(first) -> second:Entry
+              initialize_entry(891) -> first/:Entry
+              transfer_entry(first) -> second/:Entry
               increase_entry() -> second
               _println(first/score, first/active, second/score, second/active)
           }
@@ -1226,7 +1226,7 @@ jobs:
           }
           def late_character() -> () {
               "A中🌱" -> text:[]char/utf32
-              table:'int64'int64 = {}
+              table/:'int64'int64 = {}
               0 -> one:int64
               0 -> two:int64
               while (two < 4) {
@@ -1239,7 +1239,7 @@ jobs:
               _println(one)
           }
           def late_member() -> () {
-              table:'int64'int64 = {}
+              table/:'int64'int64 = {}
               0 -> zero:int64
               0 -> table/{zero}
               0 -> one:int64
@@ -1466,7 +1466,7 @@ jobs:
               22 -> values[1,0]
               values[0,2] -> left:int64
               values[1,0] -> right:int64
-              counters:'int64'int64 = {}
+              counters/:'int64'int64 = {}
               1 -> key:int64
               counters/{key} != None -> before:bool
               0 -> counters/{key}
@@ -1484,12 +1484,12 @@ jobs:
               (*table)/{*index} -> *dynamic_value
           }
           def map_keys() -> () {
-              numbers:'int64'int64 = {}
-              text:'[]char/utf8'int64 = {}
-              wide:'[]char/utf32'int64 = {}
-              ascii:'[]char/ascii'int64 = {}
-              flags:'bool'int64 = {}
-              prices:'float64'int64 = {}
+              numbers/:'int64'int64 = {}
+              text/:'[]char/utf8'int64 = {}
+              wide/:'[]char/utf32'int64 = {}
+              ascii/:'[]char/ascii'int64 = {}
+              flags/:'bool'int64 = {}
+              prices/:'float64'int64 = {}
               65 -> integer:int64
               put_member(integer) -> numbers
               lookup_member(numbers, integer) -> (first:int64, second:int64)
@@ -1514,16 +1514,16 @@ jobs:
               _println(first, second, third, fourth, fifth, sixth, seventh, eighth)
           }
           def wrong_group() -> (*'int64'int64 #table) {
-              local:'int64'int64 = {}
+              local/:'int64'int64 = {}
               0 -> i:int64
               1 -> local/{i}
           }
           def pending_member() -> () {
-              table:'int64'int64 = {}
+              table/:'int64'int64 = {}
               wrong_group() -> table
           }
           def invalid_segment() -> () {
-              table:'[]char/utf8'int64 = {}
+              table/:'[]char/utf8'int64 = {}
               "sub/key" -> key:[]char/utf8
               1 -> table/{key}
           }
@@ -1793,7 +1793,7 @@ jobs:
            networld/fs/_rename("DIR/a/b/out","DIR/done") -> moved:int64
            networld/fs/_isutf8("DIR/done") -> valid:bool
            networld/fs/_exists("DIR/done") -> exists:bool
-           networld/fs/_list("DIR") -> names:'[int64]'[]char/utf32
+           networld/fs/_list("DIR") -> names/:'[int64]'[]char/utf32
            position:int64 = 1
            names/{position} -> selected:[]char/utf32
            json/_to(names) -> listing:[]char/utf32
@@ -1821,14 +1821,14 @@ jobs:
           layout(Path("tutorial/byteseek/14-networld/01-exec.kv").read_text())
           assert run().stdout=="hello from child\nok= 0\nseven= 7\nmissing= 127\nFOO=bar123\nwithenv= 0\n"
           layout(r"""def test() -> () {
-           json/_from("{\"@int64:65\":[1,2],\"65\":3,\"a%b\":4}") -> root:map
+           json/_from("{\"@int64:65\":[1,2],\"65\":3,\"a%b\":4}") -> root/:map
            json/_to(root) -> result:[]char/utf32
            _println(result)
           }""")
           import json
           assert json.loads(run().stdout)=={"@int64:65":[1,2],"65":3,"a%b":4}
           layout("""def test() -> () {
-           table:'int64'int64 = {}
+           table/:'int64'int64 = {}
            65 -> index:int64
            17 -> table/{index}
            table/65 -> value:int64
@@ -1836,14 +1836,14 @@ jobs:
           }""")
           assert run().stdout.strip()=="17"
           layout(r"""def test() -> () {
-           json/_from("{\"hello\":[1,2.5,true,\"汉字\",null,{},[]]}") -> root:map
+           json/_from("{\"hello\":[1,2.5,true,\"汉字\",null,{},[]]}") -> root/:map
            json/_to(root) -> result:[]char/utf32
            _println(result)
           }""")
           assert run().stdout.strip()=='{"hello":[1,2.5,true,"汉字",null,{},[]]}'
           layout("""def test() -> () {
-           args:'[int64]'[]char/utf32 = {"sh","-c","printf hello; printf problem >&2; exit 7"}
-           environment:'[int64]'[]char/utf32 = {}
+           args/:'[int64]'[]char/utf32 = {"sh","-c","printf hello; printf problem >&2; exit 7"}
+           environment/:'[int64]'[]char/utf32 = {}
            networld/proc/_exec(args,environment) -> code:uint8,output:[]uint8,errors:[]uint8
            _println(code,output,errors)
           }""")
@@ -2146,7 +2146,7 @@ jobs:
                   def constant_member(*'int64'int64 #table) -> (*int64 #result) { (*table)/{9007199254740997} -> *result }
                   def constant_missing(*'int64'int64 #table) -> (*bool #result) { (*table)/{9007199254740997} == None -> *result }
                   def missing_member() -> () {
-                      table:'int64'int64 = {}
+                      table/:'int64'int64 = {}
                       constant_member(table) -> absent:int64
                   }
                   def read_missing(optional *[3]int64 #array) -> (*int64 #result) { (*array)[0] -> *result }
@@ -2168,7 +2168,7 @@ jobs:
                       _println(pair[1])
                       a:[3]int64 = []
                       20 -> a[2]
-                      t:'int64'int64 = {}
+                      t/:'int64'int64 = {}
                       1 -> t/{0}
                       2 -> t/{1}
                       4 -> t/{2}

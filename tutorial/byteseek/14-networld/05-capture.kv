@@ -17,8 +17,8 @@ def run_capture(*'[int64]'[]char/utf32 #args,
 }
 
 def test() -> () {
-	noenv:'[int64]'[]char/utf32 = {}
-	a:'[int64]'[]char/utf32 = {"sh", "-c", "echo hi; echo oops 1>&2"}
+	noenv/:'[int64]'[]char/utf32 = {}
+	a/:'[int64]'[]char/utf32 = {"sh", "-c", "echo hi; echo oops 1>&2"}
 	run_capture(a, noenv) -> (code:uint8, out:@[]uint8, err:@[]uint8)
 	_println("code=", code)
 	_println("out=", out)

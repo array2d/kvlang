@@ -5,7 +5,7 @@
 //   3
 //   5
 //   8
-struct TNode {
+def TNode/ {
 	val:int64=0
 	left:*TNode=None
 	right:*TNode=None
@@ -23,10 +23,10 @@ def inorder(*TNode #node) -> () {
 }
 
 def test() -> () {
-	/tree:'[int64]'TNode = {}
-	/tree/1:TNode = {val=5}
-	/tree/2:TNode = {val=3}
-	/tree/3:TNode = {val=8}
+	/tree/:'[int64]'TNode = {}
+	/tree/1/:TNode = {val=5}
+	/tree/2/:TNode = {val=3}
+	/tree/3/:TNode = {val=8}
 	&/tree/2 -> /tree/1/left
 	&/tree/3 -> /tree/1/right
 	inorder(&/tree/1)

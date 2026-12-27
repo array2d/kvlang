@@ -6,7 +6,7 @@
 //   1
 //   2
 //   3
-struct GNode {
+def GNode/ {
 	val:int64=0
 	e0:*GNode=None
 	e1:*GNode=None
@@ -30,10 +30,10 @@ def dfs() -> (**GNode #node) {
 }
 
 def test() -> () {
-	/graph:'[int64]'GNode = {}
-	/graph/1:GNode = {val=1}
-	/graph/2:GNode = {val=2}
-	/graph/3:GNode = {val=3}
+	/graph/:'[int64]'GNode = {}
+	/graph/1/:GNode = {val=1}
+	/graph/2/:GNode = {val=2}
+	/graph/3/:GNode = {val=3}
 	&/graph/2 -> /graph/1/e0
 	&/graph/3 -> /graph/1/e1
 	&/graph/3 -> /graph/2/e0

@@ -14,7 +14,7 @@
 //
 // 期望输出:
 //   3
-struct Point {
+def Point/ {
 	x:int64=0
 	y:int64=0
 }
@@ -24,6 +24,6 @@ def xcoord(**/lib/Point #p) -> (*int64 #r) {
 }
 
 def test() -> () {
-	p:Point = {x=3 y=4}
+	p/:Point = {x=3 y=4}
 	_println(xcoord(&p))
 }

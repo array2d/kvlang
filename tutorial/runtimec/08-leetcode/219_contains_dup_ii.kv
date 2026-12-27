@@ -5,7 +5,7 @@
 //   false
 def near_dup(*[]int64 #nums, *int64 #k) -> () {
 	n:int64 = compactarray/_numel(*nums)
-	h:'[]char/utf8'int64 = {}
+	h/:'[]char/utf8'int64 = {}
 	found:bool = false
 	0 -> i:int64
 	while (i < n) {

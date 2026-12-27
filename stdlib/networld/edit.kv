@@ -31,7 +31,7 @@ lib networld/edit {
 			if (*sz > 8388608) {
 				*total = -1
 			} else {
-				parts:'[int64]'[]char/utf32 = {}
+				parts/:'[int64]'[]char/utf32 = {}
 				string/lines(t) -> (parts, *total)
 				lo:int64 = *from
 				if (lo < 1) { lo = 1 }

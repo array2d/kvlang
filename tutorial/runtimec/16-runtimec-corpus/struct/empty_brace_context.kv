@@ -4,15 +4,15 @@
 // 期望输出:
 //   7
 //   9
-struct Point {
+def Point/ {
 	x:int64=0
 	y:int64=0
 }
 
 def test() -> () {
-	p:Point = {}
+	p/:Point = {}
 	p/x = 7
-	m:'[]char/utf8'int64 = {}
+	m/:'[]char/utf8'int64 = {}
 	m/k = 9
 	_println(p/x)
 	_println(m/k)
