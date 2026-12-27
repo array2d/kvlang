@@ -1620,7 +1620,7 @@ jobs:
           layout("""def Sample/ { point/:Location/={}; point:int64=58 }
           def Location/ { x:int64=21; y:int64=72 }
           def build(*int64 #value) -> (*Sample/ #result) {
-            Sample/ {point/=Location/ {x=*value}} -> *result/
+            {point/={x=*value}} -> *result/
           }
           def test() -> () {
             item:int64=12

@@ -124,6 +124,28 @@ fn struct_literal_constructs_then_writes_typed_fields() {
 }
 
 #[test]
+fn declared_structure_out_parameter_supplies_nested_field_types() {
+    let (directory, result) = layout(
+        "structure-parameter",
+        "def Point/ { x:int64=0; y:int64=2 }
+         def Box/ { point/:Point/={}; count/:'int64'int64={} }
+         def fill(*int64 #x) -> (*Box/ #result) {
+             {point/={x=*x} count/={17 19}} -> *result/
+         }",
+    );
+    let result = result.unwrap();
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    let mut library = connect(&directory);
+    assert_eq!(opcode(&mut library, "/lib/fill", 1), "struct/_new");
+    assert_eq!(write_type(&mut library, "/lib/fill", 1), "/lib/Box/");
+    for row in 2..=4 {
+        assert_eq!(opcode(&mut library, "/lib/fill", row), "_copy");
+        assert_eq!(write_type(&mut library, "/lib/fill", row), "int64");
+    }
+    assert_eq!(opcode(&mut library, "/lib/fill", 5), "_return");
+}
+
+#[test]
 fn unannotated_container_literal_is_rejected() {
     let (_dir, out) = layout(
         "noannot",

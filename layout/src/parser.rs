@@ -962,33 +962,8 @@ impl Parser {
         })
     }
 
-    fn dispatch_struct_literal(&mut self, inst: &mut Instruction) {
-        let Some(ty) = inst.write_types.first().filter(|ty| ty.starts_with('/')) else { return };
-        let Some(value) = &mut inst.expr else { return };
-        if value.call_kind != ast::CallKind::Syntax {
-            return;
-        }
-        match value.op.as_str() {
-            "map/new" if value.named_members || value.args.is_empty() => {
-                value.op = "struct/new".into();
-                value.args.insert(0, ast::str_lit(ty));
-                value.named_members = true;
-            }
-            "struct/new" if value.args[0].val != *ty => {
-                self.error_at(inst.pos, format!("结构体类型 {} 与声明的 {ty} 不符", value.args[0].val));
-            }
-            _ => {}
-        }
-    }
-
     fn check_sparse_usage(&mut self, e: &Expr, top_legal: bool) {
-        let top_is_sparse = e.op == "map/new";
-        let bad = if top_is_sparse && top_legal {
-            e.args.iter().any(expr_contains_sparse)
-        } else {
-            expr_contains_sparse(e)
-        };
-        if bad {
+        if misplaced_group_literal(e, top_legal) {
             let t = self.peek();
             self.errors.push(Diagnostic {
                 pos: t.pos,
@@ -1101,7 +1076,6 @@ impl Parser {
         }
         for instruction in &mut instructions {
             instruction.pos = pos;
-            self.dispatch_struct_literal(instruction);
             self.lower_array_fill(instruction);
             self.desugar_subscript_write(instruction);
             self.check_write_type_match(instruction);
@@ -1826,8 +1800,12 @@ fn is_float_literal(v: &str) -> bool {
     v.contains('.') || v.contains('e') || v.contains('E')
 }
 
-fn expr_contains_sparse(e: &Expr) -> bool {
-    e.op == "map/new" || e.args.iter().any(expr_contains_sparse)
+fn misplaced_group_literal(expression: &Expr, has_destination: bool) -> bool {
+    if expression.op == "map/new" && !has_destination {
+        return true;
+    }
+    let named_fields = expression.named_members || expression.is_struct_literal();
+    expression.args.iter().any(|value| misplaced_group_literal(value, named_fields))
 }
 
 fn attach_comments(st: Stmt, comments: Vec<String>) -> Stmt {

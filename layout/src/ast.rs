@@ -333,6 +333,10 @@ impl Expr {
         self.op.is_empty()
     }
 
+    pub fn is_group_literal(&self) -> bool {
+        self.call_kind == CallKind::Syntax && matches!(self.op.as_str(), "map/new" | "struct/new")
+    }
+
     pub fn is_struct_literal(&self) -> bool {
         self.call_kind == CallKind::Syntax && self.op == "struct/new"
     }
@@ -457,7 +461,7 @@ impl Expr {
         if self.is_struct_literal() {
             let prototype = self.args[0].val.trim_start_matches("/lib/");
             let fields = group_literal(&self.args[1..], true);
-            return if self.named_members { fields } else { format!("{prototype} {fields}") };
+            return format!("{prototype} {fields}");
         }
         let p = symbol::lookup(&self.op).precedence;
         if p > 0 && self.args.len() == 2 {

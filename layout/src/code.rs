@@ -504,7 +504,6 @@ fn analyze_file(
     order_structures(&mut file.structs, &structs)?;
     for f in subscript_check_funcs(&file) {
         diags.extend(lower::check_container_subscript(&f, &structs));
-        diags.extend(lower::check_container_typed(&f));
     }
     if parser::has_errors(&diags) {
         return Err(refuse_with_diagnostics(&diags, "parse"));
@@ -621,13 +620,11 @@ fn analyze_func(
     external: &mut Externals,
     inplace_diags: Vec<crate::scanner::Diagnostic>,
 ) -> Result<AnalyzedFunc, String> {
-    let mut src = func.clone();
-    let annotated = lower::declared_annotated_names(&src);
-    lower::annotate_call_returns(&mut src, sigs);
+    let annotated = lower::declared_annotated_names(func);
     let mut diags = Vec::new();
-    lower::check_for_shadowing(&src, &mut diags);
+    lower::check_for_shadowing(func, &mut diags);
     diags.extend(inplace_diags);
-    let mut fn_ = lower::lower_func(&src, structs)?;
+    let mut fn_ = lower::lower_func(func, structs, sigs)?;
     let type_map = lower::infer_types(&fn_, structs);
     let declared = lower::declared_langtypes_by_origin(&fn_);
     let type_sets = lower::infer_type_sets(&fn_, structs);
@@ -2305,7 +2302,11 @@ fn check_call_arguments(
         if destination.is_empty() {
             lower::check_group_name(write, result)?;
         }
-        if !lower::value_matches(result, destination) {
+        if result == "struct" {
+            if !super::langtype::valid_structref(destination) {
+                return Err(format!("{name}: 写槽 {write} 必须声明具体结构体类型，例如 p/:Point/"));
+            }
+        } else if !lower::value_matches(result, destination) {
             return Err(format!("{name}: TypeError: cannot write {result} to {destination} (result {})", index + 1));
         }
     }
@@ -3130,7 +3131,8 @@ def lookup(*'int64'Box/ #table) -> (*int64 #result) {
     #[test]
     fn structure_construction_checks_the_concrete_destination_before_publishing() {
         let (_store, mut library) = test_library("constructor-types");
-        compile(&mut library, "def Point/ { x:int64=3 }\ndef Box/ { point/:Point/={} }").unwrap();
+        compile(&mut library, "def Point/ { x:int64=3 }\ndef Box/ { point/:Point/={} }
+            def flag() -> (*bool #result) { true -> *result }").unwrap();
         let source = "def make(*int64 #x) -> (*Box/ #out) { Box/ {point/=Point/ {x=*x}} -> *out/ }";
         compile(&mut library, source).unwrap();
         let original = library.get_one("/lib/make/.text/[2,1]");
@@ -3141,12 +3143,23 @@ def lookup(*'int64'Box/ #table) -> (*int64 #result) {
             "Box/ {point/=Point/ {x=false}}",
             "Box/ {point/=Point/ {x=2 x=3}}",
             "Box/ {point/=Point/ {z=2}}",
+            "{point/={x=flag()}}",
+            "{point/={x=unknown}}",
+            "{point/={x=unknown + 2}}",
+            "{point/={x={}}}",
+            "{point/={2 3}}",
+            "{point={x=2}}",
         ] {
             let changed = source.replace("Box/ {point/=Point/ {x=*x}}", invalid);
             assert!(compile(&mut library, &changed).is_err(), "{changed}");
             assert_eq!(library.get_one("/lib/make/.text/[2,1]"), original);
             assert_eq!(kvkind::body(&library.get_one("/lib/make/.src")), source.as_bytes());
         }
+        let conflict = "def make() -> () { p/:Point/={}\nstruct/_new() -> p/:Box/ }";
+        assert!(compile(&mut library, conflict).unwrap_err().contains("不能改为"));
+        let mismatch = source.replace("x=*x", "x=flag()");
+        assert!(compile(&mut library, &mismatch).unwrap_err().contains("*out/point/x: TypeError"));
+        assert_eq!(kvkind::body(&library.get_one("/lib/make/.src")), source.as_bytes());
     }
 
     #[test]
