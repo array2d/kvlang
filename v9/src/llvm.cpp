@@ -627,8 +627,9 @@ struct LiteralPool {
     }
 };
 
-static void lowerFunction(Module &module, const Function &function, bool region, bool captureFrames,
+static void lowerFunction(Module &module, const Function &function, uint32_t regionExit, bool captureFrames,
                           uint32_t sourceIndex, LiteralPool &literals) {
+    bool region = regionExit != 0;
     auto body = module.getFunction("body." + function.name);
     auto imageEnd = body->getArg(body->arg_size() - 4);
     auto &context = module.getContext();
@@ -882,7 +883,7 @@ static void lowerFunction(Module &module, const Function &function, bool region,
                 if (function.frameWords) builder.CreateStore(builder.getTrue(), pending.at(name));
             }
             if (function.frameWords) calls.pop();
-            else finish(0);
+            else finish(region && row != regionExit ? row : 0);
             continue;
         }
         auto next = blocks.at(step.successors.at(0));
@@ -1145,7 +1146,7 @@ static llvm::Function *buildModule(Module &module, const Kernel &kernel, Diagnos
     auto &root = kernel.functions.front();
     for (auto &function : kernel.functions) {
         auto source = std::ranges::find(kernel.sources, function.name, &std::pair<string, int64_t>::first);
-        lowerFunction(module, function, kernel.exit && &function == &root, !kernel.exit,
+        lowerFunction(module, function, kernel.region() && &function == &root ? *kernel.exits.begin() : 0, !kernel.region(),
                       source - kernel.sources.begin() + 1, literals);
     }
     vector<llvm::Type *> parameters(7, pointer);
@@ -1182,8 +1183,8 @@ static llvm::Function *buildModule(Module &module, const Kernel &kernel, Diagnos
     arguments.push_back(entry->getArg(5));
     arguments.push_back(entry->getArg(4));
     Value *result = builder.CreateCall(module.getFunction("body." + root.name), arguments);
-    if (kernel.exit && !root.writesElements)
-        result = builder.CreateSelect(builder.CreateICmpEQ(result, builder.getInt32(0)), result, builder.getInt32(-ENOEXEC));
+    if (kernel.region() && !root.writesElements)
+        result = builder.CreateSelect(builder.CreateICmpSGE(result, builder.getInt32(0)), result, builder.getInt32(-ENOEXEC));
     builder.CreateRet(result);
     if (llvm::verifyModule(module, &llvm::errs())) throw runtime_error("invalid LLVM module");
     return entry;

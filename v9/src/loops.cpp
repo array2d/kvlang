@@ -80,13 +80,13 @@ class Flow {
         });
     }
 
-    bool needed(Block *start, const string &name, Block *stop = nullptr) const {
+    bool needed(Block *start, const string &name, const Blocks *body = nullptr) const {
         vector<Block *> pending{start};
         Blocks visited;
         while (!pending.empty()) {
             auto block = pending.back();
             pending.pop_back();
-            if (block == stop || !visited.insert(block).second) continue;
+            if ((body && !body->contains(block)) || !visited.insert(block).second) continue;
             const auto &step = instruction(block);
             if (step.memberWrite) {
                 auto pointer = std::get_if<string>(&step.memberWrite->key);
@@ -165,12 +165,20 @@ class Flow {
     vector<Kernel> extract(const string &symbol, vector<Finding> &missed, uint32_t requestedHeader) {
         vector<Kernel> kernels;
         Blocks covered;
-        auto appendRegion = [&](Block *entry, Block *exit, const Blocks &body) {
+        auto appendRegion = [&](Block *entry, const Blocks &body) {
             Function region;
             region.name = function.name;
             region.ctime = function.ctime;
             region.entry = numbers.at(entry);
-            for (auto block : body) region.rows.emplace(numbers.at(block), instruction(block));
+            Kernel kernel;
+            for (auto block : body) {
+                region.rows.emplace(numbers.at(block), instruction(block));
+                for (auto next : llvm::successors(block))
+                    if (!body.contains(next)) kernel.exits.insert(numbers.at(next));
+            }
+            auto liveAfter = [&](const string &name) {
+                return std::ranges::any_of(kernel.exits, [&](auto row) { return needed(blocks.at(row), name); });
+            };
             std::map<string, Coordinate> uses, definitions;
             for (auto &[row, step] : region.rows) {
                 if (step.target == "_isnullptr") step.reads.front().type = "bool";
@@ -207,9 +215,7 @@ class Flow {
                     uses.try_emplace(name, row, int(i + 1));
                 }
             }
-            Kernel kernel;
             kernel.name = symbol + ".region." + to_string(region.entry);
-            kernel.exit = numbers.at(exit);
             auto bind = [&](const Coordinate &position) {
                 auto [row, column] = position;
                 auto &step = region.rows.at(row);
@@ -217,7 +223,7 @@ class Flow {
             };
             for (auto &[name, position] : uses) {
                 if (region.inplace.contains(name) || (name.starts_with('*') && definitions.contains(name)) ||
-                    (name.starts_with("[0,") && uses.contains("*" + name)) || !needed(entry, name, exit)) continue;
+                    (name.starts_with("[0,") && uses.contains("*" + name)) || !needed(entry, name, &body)) continue;
                 if (function.inplace.contains(name) && scalar(bind(position).type) && !definitions.contains(name)) {
                     missed.push_back({instructionKey(function.name, position.first),
                                       "read-only region needs a binding for possibly uninitialized " + name});
@@ -228,7 +234,7 @@ class Flow {
                                       "no dominating initialization for " + name});
                     return;
                 }
-                if (definitions.contains(name) && (region.writesElements || needed(exit, name)))
+                if (definitions.contains(name) && (region.writesElements || liveAfter(name)))
                     region.inplace.insert(name);
                 else {
                     region.inputs.push_back(bind(position));
@@ -238,13 +244,13 @@ class Flow {
             vector<Operand> recovery;
             for (auto &[name, position] : definitions) {
                 if (region.rows.at(position.first).target == "kvlang/_resolvekey") {
-                    if (needed(exit, name)) {
+                    if (liveAfter(name)) {
                         missed.push_back({instructionKey(function.name, position.first), "member path crosses the region exit"});
                         return;
                     }
                     continue;
                 }
-                if (!name.starts_with('*') && !region.inplace.contains(name) && !needed(exit, name)) {
+                if (!name.starts_with('*') && !region.inplace.contains(name) && !liveAfter(name)) {
                     region.recovery.insert(name);
                     recovery.push_back(bind(position));
                     continue;
@@ -258,7 +264,7 @@ class Flow {
                 missed.push_back({instructionKey(function.name, region.entry), "no output used after region"});
                 return;
             }
-            region.rows[kernel.exit].target = "_return";
+            for (auto row : kernel.exits) region.rows[row].target = "_return";
             kernel.functions.push_back(std::move(region));
             try {
                 lowerRegion(library, kernel);
@@ -285,33 +291,37 @@ class Flow {
                 exit = exit ? postDominance.findNearestCommonDominator(exit, block) : block;
                 if (!exit) break;
             }
-            if (!exit || loop->contains(exit)) {
-                reject(header, "has no common exit outside the loop");
-                continue;
-            }
             Blocks body;
             vector<Block *> pending{header};
-            bool pure = true;
+            Block *boundary = nullptr;
             while (!pending.empty()) {
                 Block *block = pending.back();
                 pending.pop_back();
-                if (block == exit || !body.insert(block).second) continue;
-                auto &step = instruction(block);
-                if (!dominance.dominates(header, block) || !loopInstruction(step)) {
-                    reject(block, !dominance.dominates(header, block)
-                                      ? "can also be reached outside this loop"
-                                  : step.function ? "requires a recursive frame or non-scalar bindings"
-                                  : !primitive(step.target) && !step.target.starts_with("compactarray/")
-                                      ? "requires runtime dispatch in extracted loops"
-                                      : "uses an unsupported operand type or nonlocal slot");
-                    pure = false;
-                    break;
+                if (block == exit || (!exit && !loop->contains(block)) || body.contains(block)) continue;
+                if (!dominance.dominates(header, block) || !loopInstruction(instruction(block))) {
+                    boundary = block;
+                    continue;
                 }
+                body.insert(block);
                 for (auto next : llvm::successors(block)) pending.push_back(next);
             }
-            if (!pure) continue;
-            auto entry = requestedHeader ? header : includeInitializers(*loop, body);
-            appendRegion(entry, exit, body);
+            if (std::ranges::none_of(llvm::predecessors(header), [&](Block *block) { return body.contains(block); })) {
+                auto blocked = boundary ? boundary : header;
+                const auto &step = instruction(blocked);
+                reject(blocked, !dominance.dominates(header, blocked)
+                                  ? "can also be reached outside this loop"
+                              : step.function ? "requires a recursive frame or non-scalar bindings"
+                              : !primitive(step.target) && !step.target.starts_with("compactarray/")
+                                  ? "requires runtime dispatch in extracted loops"
+                                  : "uses an unsupported operand type or nonlocal slot");
+                continue;
+            }
+            if (exits.empty() && !boundary) {
+                reject(header, "has no exit outside the loop");
+                continue;
+            }
+            auto entry = requestedHeader || boundary ? header : includeInitializers(*loop, body);
+            appendRegion(entry, body);
         }
         if (requestedHeader) return kernels;
         if (!function.retained.empty() || !function.loopCandidate) {
@@ -335,7 +345,7 @@ class Flow {
                     exit = exit->getSingleSuccessor();
                     if (entries.contains(numbers.at(exit))) break;
                 }
-                if (body.size() >= (recursive ? 1u : 2u)) appendRegion(entry, exit, body);
+                if (body.size() >= (recursive ? 1u : 2u)) appendRegion(entry, body);
             }
         }
         return kernels;

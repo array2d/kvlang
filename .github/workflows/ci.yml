@@ -3107,6 +3107,29 @@ jobs:
               assert compile_code("copy_sequence").endswith(".region.3")
               assert compile_code("next_seq").endswith(".region.4")
               assert execute() == sequence
+              layout("""def progress(*int64 #limit, *int64 #period) -> () {
+                  i:int64 = 0
+                  total:int64 = 0
+                  while (i < *limit) {
+                      total + i -> total
+                      if (i % *period == 1) { _println(i,total) }
+                      else { if (i % 3 == 1) { _println(total,i) } }
+                      i = i + 1
+                  }
+                  _println(i,total)
+              }
+              def test() -> () { progress(14,4) }""")
+              expected_lines = "1 1\n10 4\n5 15\n28 7\n9 45\n55 10\n13 91\n14 91"
+              assert execute() == expected_lines
+              report = command("bin/v9","check",store,"/lib/progress")
+              assert re.search(r"region entry=\d+ exit=\d+,\d+,\d+\n", report), report
+              assert ".region." in compile_code("progress")
+              assert execute() == expected_lines
+              for path, name in [("001_two_sum","two_sum"), ("167_two_sum_ii","two_sum_ii"), ("374_guess_number","guess_number")]:
+                  command("bin/kvlanglayout",f"tutorial/08-leetcode/{path}.kv",store)
+                  original = execute()
+                  assert ".region." in compile_code(name)
+                  assert original and execute() == original
               stairs = Path("tutorial/08-leetcode/070_climb_stairs.kv").read_text()
               layout(stairs)
               assert execute() == "8"
@@ -3232,6 +3255,20 @@ jobs:
               before = error_stack("member_conflict",conflict,False)
               assert "cur = rwfunc:square_value" in before[1] and "i = int64:1" in before[1], before
               assert error_stack("member_conflict",conflict,True,False) == before
+              interrupted = """def emit_until_failure() -> () {
+                  data/:'int64'int64 = {}
+                  i:int64 = 0
+                  while (i < 7) {
+                      i + 1 -> data/{i}
+                      if (i % 2 == 1) { _println(i) }
+                      12 ÷ (4 - i) -> value:int64
+                      i = i + 1
+                  }
+              }
+              def test() -> () { emit_until_failure() }"""
+              before = error_stack("emit_until_failure",interrupted,False)
+              assert before[2] == "1\n3\n" and "cur = rwkernel:_div" in before[1], before
+              assert error_stack("emit_until_failure",interrupted,True,False) == before
               empty = stairs.replace("climb(5)", "climb(0)")
               before = error_stack("climb", empty, False)
               assert "cur = rwkernel:_println" in before[1] and "  c = " not in before[1], before

@@ -360,13 +360,14 @@ static constexpr size_t compilationAttribute = 3 + RWKERNEL_DIGEST_LENGTH;
 
 std::array<uint8_t, 32> Library::compilationDigest(const Kernel &kernel, const uint8_t *wire) const {
     llvm::HashBuilder<llvm::SHA256, llvm::endianness::little> hash;
-    hash.add(V9_COMPILER_DIGEST, llvm::sys::getDefaultTargetTriple(), kernel.name, kernel.exit);
+    hash.add(V9_COMPILER_DIGEST, llvm::sys::getDefaultTargetTriple(), kernel.name);
+    hash.addRange(kernel.exits);
     if (!kernel.standalone() && kernel.functions.front().frameWords)
         hash.add(diagnostics.recursiveBudget.has_value(), diagnostics.recursiveBudget.value_or(0));
     hash.addRange(kernel.sources);
     for (auto &function : kernel.functions) {
         hash.add(function.name, function.entry, definition("/lib/" + function.name + "/.src"));
-        if (kernel.exit && &function == &kernel.functions.front()) {
+        if (kernel.region() && &function == &kernel.functions.front()) {
             for (auto &operand : function.inputs) hash.add(operand.name, operand.type);
             for (auto &operand : function.outputs) hash.add(operand.name, operand.type);
             hash.addRange(function.inplace);
@@ -386,7 +387,7 @@ std::array<uint8_t, 32> Library::compilationDigest(const Kernel &kernel, const u
     auto attributes = kvspaceXvalueHeadAttrsLen(head) - compilationAttribute;
     hash.add(llvm::ArrayRef(wire + KVSPACE_XVALUE_HEAD_LEN, head->bodylen));
     hash.add(llvm::ArrayRef(kvspaceXvalueHeadAttrs(wire), attributes));
-    if (!kernel.exit) {
+    if (!kernel.region()) {
         auto &name = kernel.name;
         hash.add(read(library, name.data(), name.size(), KVSPACE_TEXT_STRICT));
         auto architecture = name + "/.isa";
@@ -497,9 +498,9 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
     }
     attribute(5, sources);
     attribute(6, tail);
-    if (kernel.exit) {
+    if (kernel.region()) {
         auto &entry = kernel.functions.front();
-        append(bindings, kernel.exit);
+        append(bindings, *kernel.exits.begin());
         append(bindings, uint16_t(entry.recovery.size()));
         auto bind = [&](const Operand &operand) {
             std::string_view name = operand.name;
@@ -542,7 +543,7 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
     auto body = wire + KVSPACE_XVALUE_HEAD_LEN;
     std::memcpy(body, code.bytes.data(), code.bytes.size());
     std::memcpy(body + code.bytes.size(), attributes.data(), attributes.size());
-    if (!kernel.exit) {
+    if (!kernel.region()) {
         char error[1024] = {};
         const char *source = kernel.standalone() ? "" : kernel.functions.front().name.c_str();
         if (kvlangLayoutPublishDefinition(layout.get(), kernel.name.c_str(), source, code.architecture.c_str(), error, sizeof error))

@@ -40,7 +40,7 @@ static vector<string> cudaBody(const Kernel &kernel, const Function &function, c
 
 string cuda(const Kernel &kernel) {
     auto &root = kernel.functions.front();
-    if (root.inputs.size() != 3 || root.outputs.size() != 1 || kernel.exit ||
+    if (root.inputs.size() != 3 || root.outputs.size() != 1 || kernel.region() ||
         std::ranges::any_of(root.inputs, [](auto &input) { return input.type != "int64"; }))
         throw Unsupported("CUDA requires three integer inputs and one output");
     for (auto &function : kernel.functions)
@@ -119,7 +119,7 @@ static void compileTarget(const Library &library, const string &path, const stri
     if (arguments.size() == 5) {
         auto row = arguments[4].substr(9);
         std::erase_if(kernels, [&](const Kernel &kernel) {
-            return !kernel.exit || to_string(kernel.functions.front().entry) != row;
+            return !kernel.region() || to_string(kernel.functions.front().entry) != row;
         });
         if (kernels.empty()) throw Failure("no region at row " + row, "invalid-region", path);
     }
@@ -148,7 +148,7 @@ static void compileTarget(const Library &library, const string &path, const stri
             for (auto &function : kernel.functions)
                 diagnostics.report("remark", "-Rpass=fusion", instructionKey(function.name, function.entry),
                                    "fused into " + kernel.name + " (" +
-                                       to_string(function.rows.size() - (kernel.exit && &function == &kernel.functions.front())) +
+                                       to_string(kernel.originalRows(function)) +
                                        " original rows)");
         }
     }
@@ -168,16 +168,19 @@ static void compileTarget(const Library &library, const string &path, const stri
             continue;
         }
         auto &entry = kernel.functions.front();
-        if (kernel.exit)
-            std::cout << path << ": region entry=" << entry.entry << " exit=" << kernel.exit << "\n";
-        if (kernel.exit)
+        if (kernel.region()) {
+            std::cout << path << ": region entry=" << entry.entry << " exit=";
+            for (auto row : kernel.exits)
+                std::cout << (row == *kernel.exits.begin() ? "" : ",") << row;
+            std::cout << "\n";
             for (auto &name : entry.inplace)
                 std::cout << "inplace " << name << "\n";
+        }
         if (!entry.recovery.empty())
             std::cout << "recovery locals=" << entry.recovery.size() << "\n";
         size_t operations = 0;
         for (auto &function : kernel.functions) {
-            operations += function.rows.size() - (kernel.exit && &function == &kernel.functions.front());
+            operations += kernel.originalRows(function);
             for (auto &[row, live] : function.continuations) {
                 std::cout << instructionKey(function.name, row) << ": retain frame in KVSpace, resume row "
                           << function.rows.at(row).successors.front() << ", live";
@@ -191,7 +194,7 @@ static void compileTarget(const Library &library, const string &path, const stri
         std::cout << path << " -> " << kernel.name << " (reads=" << entry.inputs.size()
                   << ", writes=" << entry.outputCount() << ", operations=" << operations << ")\n";
     }
-    ++diagnostics.outcomes[kernels.front().standalone() ? "compute" : kernels.front().exit ? "partial" : "whole"];
+    ++diagnostics.outcomes[kernels.front().standalone() ? "compute" : kernels.front().region() ? "partial" : "whole"];
 }
 
 static void run(vector<string> arguments, Diagnostics &diagnostics) {

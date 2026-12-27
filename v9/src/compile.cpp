@@ -479,7 +479,7 @@ static void operation(const Library &library, Kernel &kernel, Instruction &step)
 static void validateFlow(const Kernel &kernel, Function &function) {
     using Names = std::set<string>;
     std::map<uint32_t, Names> incoming;
-    bool region = kernel.exit && &function == &kernel.functions.front();
+    bool region = kernel.region() && &function == &kernel.functions.front();
     Names inputs = function.inplace;
     for (auto &output : function.outputs)
         if (loopInput(output.type) == RWKERNEL_READ_ARRAY) inputs.insert(output.name);
@@ -508,7 +508,7 @@ static void validateFlow(const Kernel &kernel, Function &function) {
             auto key = instructionKey(function.name, row, step.target == "_return" ? 0 : -int(index + 1));
             if (name.contains('/') || name.starts_with('*'))
                 throw Unsupported("path " + name + " needs runtime lookup", key);
-            if (kernel.exit || step.target == "_return" || !scalar(uses[index].type))
+            if (kernel.region() || step.target == "_return" || !scalar(uses[index].type))
                 throw Failure("read before assignment " + name + ". Assign it on every path", "unassigned", key);
             function.unprovenReads.emplace(row, -int(index + 1));
             function.conditionalLocals.insert(name);
@@ -715,7 +715,7 @@ static void planContinuations(const Kernel &kernel, Function &function) {
 static void lower(const Library &library, Kernel &kernel, Function &function, std::set<string> &active) {
     active.insert(function.name);
     kernel.sources.emplace_back(function.name, function.ctime);
-    bool region = kernel.exit && &function == &kernel.functions.front();
+    bool region = kernel.region() && &function == &kernel.functions.front();
     std::map<string, string> types;
     for (auto &input : function.inputs) {
         if (!readView(input.type)) typed(input, input.type);
@@ -860,10 +860,10 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
     validateFlow(kernel, function);
     function.writesAtReturn = writesOnlyAtReturn(kernel, function);
     classifyRecursion(function);
-    bool traceRecursion = !kernel.exit && (!function.tail.empty() || !function.retained.empty()) &&
+    bool traceRecursion = !kernel.region() && (!function.tail.empty() || !function.retained.empty()) &&
                           (!kernel.functions.front().inplace.empty() || std::ranges::any_of(kernel.functions, mayFail));
     function.traceTail = !function.tail.empty() && traceRecursion;
-    if (region || (!kernel.exit && (function.retained.empty() || traceRecursion))) {
+    if (region || (!kernel.region() && (function.retained.empty() || traceRecursion))) {
         for (const auto &[row, step] : function.rows) {
             for (size_t column = 0; column < step.writes.size(); ++column) {
                 const auto &output = step.writes[column];
@@ -875,7 +875,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
             }
         }
     }
-    if (!function.retained.empty() && !kernel.exit && &function == &kernel.functions.front() &&
+    if (!function.retained.empty() && !kernel.region() && &function == &kernel.functions.front() &&
         function.outputs.size() == 1 && function.tail.empty() && function.conditionalLocals.empty() &&
         function.writesAtReturn) {
         planContinuations(kernel, function);

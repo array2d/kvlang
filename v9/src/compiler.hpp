@@ -133,7 +133,11 @@ struct Kernel {
     std::deque<Function> functions;
     vector<Implementation> implementations;
     vector<std::pair<string, int64_t>> sources;
-    uint32_t exit = 0;
+    std::set<uint32_t> exits;
+    bool region() const { return !exits.empty(); }
+    size_t originalRows(const Function &function) const {
+        return function.rows.size() - (&function == &functions.front() ? exits.size() : 0);
+    }
     bool standalone() const { return functions.empty(); }
 };
 

@@ -1237,8 +1237,8 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
     if (status == -ESTALE || status == -ENOEXEC) return reject_region(frame);
     if (status < 0) return status;
     if (status > 0) {
-        frame->rejected_entry = frame->position.row;
         exit_row = status;
+        if (exit_row == frame->position.row) frame->rejected_entry = exit_row;
     }
     if (recovery) {
         for (size_t i = parameters; i < slots; ++i) {
