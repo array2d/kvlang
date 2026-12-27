@@ -933,6 +933,7 @@ static void lowerFunction(Module &module, const Function &function, bool region,
                 builder.CreateStore(builder.getInt8(RWKERNEL_INTEGER_MAP), written.at(name));
             }
         }
+        Value *memberResult = nullptr;
         if (utf32Access(step.target)) {
             requireBinding(step.writes.front().name);
             auto view = [&](size_t index) -> std::pair<Value *, Value *> {
@@ -1021,11 +1022,11 @@ static void lowerFunction(Module &module, const Function &function, bool region,
             arguments.insert(arguments.begin(), calleeDepth);
             for (auto &output : step.writes) {
                 requireBinding(output.name);
-                arguments.push_back(slots.at(output.name));
+                arguments.push_back(step.memberWrite ? memberValue : slots.at(output.name));
             }
             for (auto &output : step.writes) {
                 auto marker = output.name == "_" ? omitted : localWrite;
-                arguments.push_back(written.contains(output.name) ? written.at(output.name) : marker);
+                arguments.push_back(!step.memberWrite && written.contains(output.name) ? written.at(output.name) : marker);
             }
             for (auto &value : step.reads) arguments.push_back(builder.getInt1(value.name == "_"));
             arguments.push_back(imageEnd);
@@ -1034,6 +1035,7 @@ static void lowerFunction(Module &module, const Function &function, bool region,
             arguments.push_back(body->getArg(body->arg_size() - 1));
             auto status = builder.CreateCall(module.getFunction("body." + step.target), arguments);
             propagate(builder.CreateICmpNE(status, builder.getInt32(0)), status, row, 0);
+            if (step.memberWrite) memberResult = builder.CreateLoad(word, memberValue);
         } else {
             Value *result;
             if (checkBinding && region && slots.contains(step.reads.front().name)) {
@@ -1064,21 +1066,24 @@ static void lowerFunction(Module &module, const Function &function, bool region,
             if (!step.implementation.empty() && output.type == "bool")
                 failAtRow(builder.CreateICmpUGT(result, builder.getInt64(1)), builder.getInt32(-EINVAL), row);
             requireBinding(output.name);
-            if (step.memberWrite) {
-                const auto &write = *step.memberWrite;
-                auto key = memberIndex(write.key);
-                for (const auto &source : write.sources)
-                    failAtRow(builder.CreateICmpEQ(key, memberIndex(source)), builder.getInt32(-EINVAL), row);
-                auto pointer = builder.getPtrTy();
-                auto target = std::get_if<string>(&write.key);
-                auto mapping = builder.CreateIntToPtr(target ? writeGroups.at(*target) : load(output), pointer);
-                auto store = module.getOrInsertFunction(integerMemberStore, builder.getInt32Ty(), pointer, word, word);
-                auto status = builder.CreateCall(store, {mapping, key, result});
-                failAtRow(builder.CreateICmpNE(status, builder.getInt32(0)), status, row);
-            } else builder.CreateStore(result, slots.at(output.name));
+            if (step.memberWrite) memberResult = result;
+            else builder.CreateStore(result, slots.at(output.name));
+        }
+        if (step.memberWrite) {
+            const auto &write = *step.memberWrite;
+            const auto &output = step.writes.front();
+            auto key = memberIndex(write.key);
+            for (const auto &source : write.sources)
+                failAtRow(builder.CreateICmpEQ(key, memberIndex(source)), builder.getInt32(-EINVAL), row);
+            auto pointer = builder.getPtrTy();
+            auto target = std::get_if<string>(&write.key);
+            auto mapping = builder.CreateIntToPtr(target ? writeGroups.at(*target) : load(output), pointer);
+            auto store = module.getOrInsertFunction(integerMemberStore, builder.getInt32Ty(), pointer, word, word);
+            auto status = builder.CreateCall(store, {mapping, key, memberResult});
+            failAtRow(builder.CreateICmpNE(status, builder.getInt32(0)), status, row);
         }
         for (auto &output : step.writes) {
-            if (!step.function && written.contains(output.name)) {
+            if ((!step.function || step.memberWrite) && written.contains(output.name)) {
                 uint8_t marker = step.target == "compactarray/_set" ? RWKERNEL_WRITE_ARRAY :
                                  step.memberWrite ? loopInput(output.type) :
                                  function.recovery.contains(output.name) ? 1 : scalar(output.type);

@@ -3080,6 +3080,27 @@ jobs:
               for name in ("update","fill_missing"):
                   assert ".region." in compile_code(name)
               assert execute() == "6 10 11"
+              layout("""def square_value(*int64 #x) -> (*int64 #y) { *x × *x -> *y }
+              def squares(*int64 #count) -> (*'int64'int64 #data) {
+                  i:int64 = 0
+                  while (i < *count) {
+                      square_value(i) -> (*data)/{i}
+                      i = i + 1
+                  }
+              }
+              def test() -> () {
+                  data/:'int64'int64 = {}
+                  squares(3) -> data/
+                  _println(data/0,data/1,data/2)
+              }""")
+              assert execute() == "0 1 4"
+              assert ".region." in compile_code("squares")
+              assert execute() == "0 1 4"
+              layout("""def wrong_member() -> () {
+                  data/:'int64'int64 = {}
+                  i:int64 = 1
+                  square_value(1.5) -> data/{i}
+              }""",success=False)
               command("bin/kvlanglayout","tutorial/08-leetcode/038_count_and_say.kv",store)
               sequence = "1\n11\n21\n1211\n111221"
               assert execute() == sequence
@@ -3198,6 +3219,19 @@ jobs:
                   before = error_stack(name,source,False)
                   assert f"/.param/[0,{column}]" in before[0] and "[missing-write]" in before[0], before
                   assert error_stack(name,source,True,False) == before
+              conflict = """def square_value(*int64 #x) -> (*int64 #y) { *x × *x -> *y }
+              def member_conflict() -> () {
+                  values/:'int64'int64 = {3,4,5}
+                  i:int64 = 0
+                  while (i < 3) {
+                      square_value(values/1) -> values/{i}
+                      i = i + 1
+                  }
+              }
+              def test() -> () { member_conflict() }"""
+              before = error_stack("member_conflict",conflict,False)
+              assert "cur = rwfunc:square_value" in before[1] and "i = int64:1" in before[1], before
+              assert error_stack("member_conflict",conflict,True,False) == before
               empty = stairs.replace("climb(5)", "climb(0)")
               before = error_stack("climb", empty, False)
               assert "cur = rwkernel:_println" in before[1] and "  c = " not in before[1], before

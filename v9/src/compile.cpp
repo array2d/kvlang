@@ -245,8 +245,9 @@ static void bindField(const Library &library, Operand &input, const Operand &gro
 }
 
 static bool integerResult(const Instruction &step) {
-    return !step.function && primitive(step.target) && !step.reads.empty() && step.writes.size() == 1 &&
-           step.reads.front().type == "int64" && !comparison(step.target);
+    if (step.writes.size() != 1) return false;
+    if (step.function) return step.writes.front().type == "int64";
+    return primitive(step.target) && !step.reads.empty() && step.reads.front().type == "int64" && !comparison(step.target);
 }
 
 static std::optional<std::pair<Operand, uint64_t>> constantMember(
@@ -335,8 +336,8 @@ static Function foldMembers(const Library &library, Function function) {
     }
     auto lookups = foldResolvedMembers(function);
     for (auto &[row, step] : function.rows) {
-        if (!integerResult(step)) continue;
         if (!step.memberWrite) {
+            if (!integerResult(step)) continue;
             auto member = constantMember(library, function, step.writes.front());
             if (!member) continue;
             step.memberWrite = MemberWrite{member->second, {}};
@@ -821,8 +822,15 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
                 };
                 for (size_t i = 0; i < step.reads.size(); ++i)
                     bind(step.reads[i], child->inputs[i], -int(i + 1));
-                for (size_t i = 0; i < step.writes.size(); ++i)
-                    bind(step.writes[i], child->outputs[i], int(i + 1));
+                if (step.memberWrite) {
+                    require(child->outputs.front().type == "int64" && child->writesAtReturn &&
+                                child->unprovenWrites.empty() && child->optional.empty() && !child->frameWords &&
+                                std::ranges::all_of(child->inputs, [](const Operand &input) { return scalar(input.type); }),
+                            "member destination requires a single scalar result written at return");
+                } else {
+                    for (size_t i = 0; i < step.writes.size(); ++i)
+                        bind(step.writes[i], child->outputs[i], int(i + 1));
+                }
             }
             if (step.target == "compactarray/_set" || step.memberWrite) continue;
             for (auto &write : step.writes) {
