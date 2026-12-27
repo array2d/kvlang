@@ -795,10 +795,15 @@ static int return_frame(Frame *frame) {
 
 enum { ARTIFACT_CAPACITY = KEY_CAPACITY + 1 };
 
-static void artifact_name(char *key, const char *name) {
+static size_t artifact_name(char *key, const char *name) {
     const char *leaf = strrchr(name, '/');
     leaf = leaf ? leaf + 1 : name;
-    snprintf(key, ARTIFACT_CAPACITY, "%.*s_%s", (int)(leaf - name), name, leaf);
+    size_t prefix = leaf - name;
+    size_t length = strlen(leaf);
+    memcpy(key, name, prefix);
+    key[prefix] = '_';
+    memcpy(key + prefix + 1, leaf, length + 1);
+    return prefix + 1 + length;
 }
 
 static Slice artifact_attribute(const Frame *frame, const char *artifact, uint8_t tag, Slice *signature) {
@@ -1203,8 +1208,7 @@ static int step(KVLangRuntime *runtime, Frame *frame, bool compiled, bool *enter
     if (compiled && *enter && frame->position.row != frame->rejected_entry) {
         *enter = false;
         char key[ARTIFACT_CAPACITY + 20];
-        artifact_name(key, frame->function);
-        size_t length = strlen(key);
+        size_t length = artifact_name(key, frame->function);
         snprintf(key + length, sizeof key - length, ".region.%u", frame->position.row);
         Slice signature;
         Slice bindings = artifact_attribute(frame, key, 7, &signature);
@@ -1275,9 +1279,9 @@ static int step(KVLangRuntime *runtime, Frame *frame, bool compiled, bool *enter
     }
     if (compiled) {
         char key[ARTIFACT_CAPACITY];
-        artifact_name(key, target);
+        size_t key_length = artifact_name(key, target);
         uint64_t offset;
-        int status = kvspaceResolveOffset(frame->space, key, strlen(key), &frame->artifacts, KVSPACE_TEXT_STRICT, &offset);
+        int status = kvspaceResolveOffset(frame->space, key, key_length, &frame->artifacts, KVSPACE_TEXT_STRICT, &offset);
         if (!status) {
             const uint8_t *wire = kvspaceXvalueInProcessAddress(frame->space) + offset;
             uint64_t total = kvspaceXvalueHeadTotalLen((const kvspaceXvalueHead *)wire);
