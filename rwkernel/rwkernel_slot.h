@@ -214,7 +214,7 @@ static inline int compact_shape(KVLangSlice type, const KVLangSlot *indices, uns
             if (width > UINT32_MAX)
                 return -EOVERFLOW;
         }
-        if (cursor == end || axis == 64)
+        if (cursor == end || axis == KVLANG_XVALUE_COMPACT_MAX_AXES)
             return -EINVAL;
         uint64_t bytes = width * *size;
         if (bytes > UINT32_MAX)

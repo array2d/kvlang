@@ -14,6 +14,8 @@ extern "C" {
 #endif
 
 #define KVLANG_XVALUE_ATTR_TAG_LANGTYPE 1u
+#define KVLANG_XVALUE_ATTR_TAG_SHAPE_RESERVE 12u
+#define KVLANG_XVALUE_COMPACT_MAX_AXES 64u
 
 static inline uint16_t kvlangXvalueAttrLangtype(const uint8_t *wire,
                                                 const uint8_t **out) {
@@ -75,6 +77,8 @@ uint8_t *kvlangXvalueNewCompactArray(void *handle, const char *key,
                                      const uint64_t *dims, uint32_t ndim,
                                      const uint8_t *raw, uint64_t raw_len,
                                      const char *langtype);
+int kvlangXvalueReshapeCompactArray(uint8_t *wire, const uint64_t *dimensions, uint32_t rank);
+
 uint8_t *kvlangXvalueNewPtr(void *handle, const char *key,
                             const uint8_t *path, uint32_t path_len,
                             const char *langtype);
@@ -1000,11 +1004,6 @@ static uint64_t langtype_payload_len(const char *langtype, char prefix) {
     return text + (prefix ? 1u : 0u);
 }
 
-static uint64_t langtype_attr_len(const char *langtype, char prefix) {
-    const uint64_t payload = langtype_payload_len(langtype, prefix);
-    return payload ? 3 + payload : 0;
-}
-
 static uint8_t *allocate_at(void *handle, const void *key, uint64_t length, const kvspace_anchor_t *anchor, kvspace_key_format_t format,
                             uint64_t body_len, uint16_t attr_len) {
     if (!handle || !key)
@@ -1077,20 +1076,6 @@ uint8_t *kvlangXvalueNewAt(void *handle, const char *key, const kvspace_anchor_t
     return kvlangXvalueNewKey(handle, key, strlen(key), anchor, KVSPACE_TEXT_STRICT, raw, raw_len, langtype);
 }
 
-uint8_t *kvlangXvalueNewKey(void *handle, const void *key, uint64_t length, const kvspace_anchor_t *anchor,
-                            kvspace_key_format_t format, const uint8_t *raw, uint32_t raw_len, const char *langtype) {
-    const uint64_t attr_len = langtype_attr_len(langtype, 0);
-    if (attr_len > UINT16_MAX)
-        return NULL;
-    uint8_t *wire = allocate_at(handle, key, length, anchor, format, raw_len, (uint16_t)attr_len);
-    if (!wire)
-        return NULL;
-    if (kvlangxvalueWriteBody(wire, raw, raw_len) != 0 ||
-        kvlangxvalueWriteLangtype(wire, raw_len, 0, langtype) != 0)
-        return NULL;
-    return wire;
-}
-
 static int is_base_langtype(const char *langtype) {
     static const char *const base[] = {
         "bool",   "int8",      "int16",     "int32",     "int64",
@@ -1127,32 +1112,96 @@ static int is_buffer_array_langtype(const char *langtype) {
     return is_base_langtype(p + 1);
 }
 
-static int is_compact_array_element_langtype(const char *langtype) {
-    return is_base_langtype(langtype) && strcmp(langtype, "char/utf8") != 0;
+static const char *compact_array_element(const char *type) {
+    if (!type || type[0] != '[') return NULL;
+    const char *cursor = type + 1;
+    for (unsigned axis = 0; axis < KVLANG_XVALUE_COMPACT_MAX_AXES; ++axis) {
+        if (*cursor < '0' || *cursor > '9') return NULL;
+        uint64_t width = 0;
+        do {
+            width = width * 10 + (*cursor++ - '0');
+            if (width > UINT32_MAX) return NULL;
+        } while (*cursor >= '0' && *cursor <= '9');
+        if (*cursor == ']') {
+            const char *base = cursor + 1;
+            if (!axis && !strncmp(base, "char/", 5)) return NULL;
+            return is_base_langtype(base) && strcmp(base, "char/utf8") ? base : NULL;
+        }
+        if (*cursor++ != ',') return NULL;
+    }
+    return NULL;
 }
 
-static int is_compact_array_langtype(const char *langtype) {
-    if (!langtype || langtype[0] != '[')
-        return 0;
-    const char *p = langtype + 1;
-    int dimension_count = 0;
-    int digits = 0;
-    for (; *p && *p != ']'; p++) {
-        if (*p >= '0' && *p <= '9') {
-            digits = 1;
-        } else if (*p == ',' && digits) {
-            dimension_count++;
-            digits = 0;
-        } else {
-            return 0;
-        }
+static void write_compact_type(uint8_t *record, uint16_t capacity, const char *type, uint16_t length) {
+    record[0] = KVLANG_XVALUE_ATTR_TAG_LANGTYPE;
+    record[1] = (uint8_t)length;
+    record[2] = (uint8_t)(length >> 8);
+    memcpy(record + 3, type, length);
+    uint8_t *reserve = record + 3 + length;
+    uint16_t unused = capacity - length;
+    reserve[0] = KVLANG_XVALUE_ATTR_TAG_SHAPE_RESERVE;
+    reserve[1] = (uint8_t)unused;
+    reserve[2] = (uint8_t)(unused >> 8);
+    memset(reserve + 3, 0, unused);
+}
+
+enum {
+    compact_decimal_digits = sizeof "4294967295" - 1,
+    compact_shape_capacity = 2 * KVLANG_XVALUE_COMPACT_MAX_AXES + compact_decimal_digits,
+    compact_shape_maximum = 1 + KVLANG_XVALUE_COMPACT_MAX_AXES * (compact_decimal_digits + 1)
+};
+
+uint8_t *kvlangXvalueNewKey(void *handle, const void *key, uint64_t length, const kvspace_anchor_t *anchor,
+                            kvspace_key_format_t format, const uint8_t *raw, uint32_t raw_len, const char *langtype) {
+    const size_t text = langtype ? strlen(langtype) : 0;
+    const char *element = compact_array_element(langtype);
+    size_t attributes = text ? 3 + text : 0;
+    if (element) {
+        size_t shape = element - langtype;
+        if (shape < compact_shape_capacity) shape = compact_shape_capacity;
+        attributes = 6 + shape + strlen(element);
     }
-    if (*p != ']' || !digits)
-        return 0;
-    dimension_count++;
-    if (dimension_count > 64)
-        return 0;
-    return is_compact_array_element_langtype(p + 1);
+    if (attributes > UINT16_MAX) return NULL;
+    uint8_t *wire = allocate_at(handle, key, length, anchor, format, raw_len, (uint16_t)attributes);
+    if (!wire || kvlangxvalueWriteBody(wire, raw, raw_len)) return NULL;
+    if (element)
+        write_compact_type(wire + KVSPACE_XVALUE_HEAD_LEN + raw_len, attributes - 6, langtype, text);
+    else if (kvlangxvalueWriteLangtype(wire, raw_len, 0, langtype))
+        return NULL;
+    return wire;
+}
+
+int kvlangXvalueReshapeCompactArray(uint8_t *wire, const uint64_t *dimensions, uint32_t rank) {
+    if (!wire || !dimensions || !rank || rank > KVLANG_XVALUE_COMPACT_MAX_AXES) return -EINVAL;
+    const kvspaceXvalueHead *head = (const kvspaceXvalueHead *)wire;
+    const uint8_t *type, *reserve;
+    uint16_t length = kvlangXvalueAttrLangtype(wire, &type), unused;
+    if (!length || kvspaceXvalueGetAttr(wire, kvspaceXvalueHeadTotalLen(head),
+            KVLANG_XVALUE_ATTR_TAG_SHAPE_RESERVE, &reserve, &unused) || reserve != type + length + 3)
+        return -EINVAL;
+    const uint8_t *closing = memchr(type, ']', length);
+    if (!closing || closing + 1 == type + length || type[0] != '[') return -EINVAL;
+    const char *base = (const char *)(closing + 1);
+    size_t base_length = type + length - closing - 1;
+    kvlangXvalueLangtype element;
+    kvlangXvalueLangtypeParse(kvlangXvalueStringViewMake(base, base_length), &element);
+    uint64_t bytes = element.scalar_width;
+    if (element.form == KVLANG_XVALUE_FORM_CHARACTER)
+        bytes = element.char_encoding == KVLANG_XVALUE_CHAR_ENCODING_UTF32 ? 4 : 1;
+    if (!bytes) return -EINVAL;
+    char shape[compact_shape_maximum + sizeof "char/utf32"];
+    size_t used = 0;
+    for (unsigned axis = 0; axis < rank; ++axis) {
+        if (dimensions[axis] > UINT32_MAX || bytes * dimensions[axis] > UINT32_MAX) return -EOVERFLOW;
+        bytes *= dimensions[axis];
+        used += snprintf(shape + used, sizeof shape - used, "%c%u", axis ? ',' : '[', (unsigned)dimensions[axis]);
+    }
+    if (bytes != head->bodylen) return -EINVAL;
+    shape[used++] = ']';
+    if (used + base_length > length + unused || used + base_length > sizeof shape) return -ENOSPC;
+    memcpy(shape + used, base, base_length);
+    write_compact_type((uint8_t *)type - 3, length + unused, shape, used + base_length);
+    return 0;
 }
 
 uint8_t *kvlangXvalueNewBufferArray(void *handle, const char *key,
@@ -1170,9 +1219,9 @@ uint8_t *kvlangXvalueNewCompactArray(void *handle, const char *key,
                                      const uint8_t *raw, uint64_t raw_len,
                                      const char *langtype) {
 
-    if (!dims || ndim == 0 || ndim > 64)
+    if (!dims || ndim == 0 || ndim > KVLANG_XVALUE_COMPACT_MAX_AXES)
         return NULL;
-    if (!is_compact_array_langtype(langtype))
+    if (!compact_array_element(langtype))
         return NULL;
     if (raw_len > UINT32_MAX || (raw_len && !raw))
         return NULL;
