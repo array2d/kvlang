@@ -7,7 +7,7 @@
 **Interpreted in KVSpace and compiled for native execution**<br>
 `rwfunc` → `rwkernel` → instruction set architecture (ISA)
 
-[![CI](https://github.com/array2d/kvlang/actions/workflows/ci.yml/badge.svg)](https://github.com/array2d/kvlang/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Tutorial Examples](https://img.shields.io/badge/tutorials-298%20files-4c1)](tutorial/) [![Spec](https://img.shields.io/badge/spec-84%20chapters-blueviolet)](stdlib/kvlang/spec/)
+[![CI](https://github.com/array2d/kvlang/actions/workflows/ci.yml/badge.svg)](https://github.com/array2d/kvlang/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Tutorial Examples](https://img.shields.io/badge/tutorials-296%20files-4c1)](tutorial/) [![Spec](https://img.shields.io/badge/spec-84%20chapters-blueviolet)](stdlib/kvlang/spec/)
 
 **English** · [简体中文](README_CN.md)
 
@@ -377,7 +377,7 @@ For an LLM-oriented one-page summary of the language, see [`stdlib/kvlang/kvlang
 
 ## Tutorial
 
-The [tutorial guide](tutorial/README.md) groups 298 KVLang files by topic and lists their dependencies. Start with [a loop](tutorial/03-control/while.kv), [an in-place update](tutorial/12-struct/09-ptr-param-mutate.kv) or [LeetCode 202](tutorial/08-leetcode/202_happy_number.kv). The [LeetCode collection](tutorial/08-leetcode/) keeps all 88 files together.
+The [tutorial guide](tutorial/README.md) groups 296 KVLang files by topic and lists their dependencies. Start with [a loop](tutorial/03-control/while.kv), [an in-place update](tutorial/12-struct/09-ptr-param-mutate.kv) or [LeetCode 202](tutorial/08-leetcode/202_happy_number.kv). The [LeetCode collection](tutorial/08-leetcode/) keeps all 88 files together.
 
 Run one example after building KVLang.
 

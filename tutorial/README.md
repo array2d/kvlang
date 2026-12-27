@@ -38,46 +38,75 @@
 | 算法 | [06 经典算法](06-algo/) | 8 | 最大公约数、递归、统计 |
 | LeetCode | [08 题解](08-leetcode/) | 88 | 84 个题号，含 4 道题的第二种解法 |
 | 标准库与宿主 | [13 标准库](13-stdlib/) | 33 | 需要先登记对应的库 |
-| 标准库与宿主 | [14 外部交互](14-networld/) | 14 | 进程、文件与目录 |
+| 标准库与宿主 | [14 外部交互](14-networld/) | 12 | 进程、文件与目录 |
 | 调试与执行 | [09 调试](09-debugger/) | 4 | 暂停、调用栈 |
 | 调试与执行 | [15 虚拟线程](15-vthread/) | 6 | 创建、执行与恢复 |
 | 回归验证 | [16 历史语料](16-runtimec-corpus/) | 48 | 语义边界、预期错误和已知限制 |
 
-## 如何判断布局失败
+## 连续数组与键
 
-每个文件使用独立的 KVSpace。先单独布局，再登记读写码检查真实签名，最后按依赖顺序登记库。布局成功只说明通过本次静态检查。调用一个未登记的读写码时，仍可能在执行阶段报错。
+| 表达式 | 存储与寻址 | 例子 |
+|---|---|---|
+| `a[i]` | 在同一 xvalue 的连续数据区内索引元素 | [初始化](04-ndarray/fill_init.kv) |
+| `m/0` | 位置型 map 的整数键，末段类型为 int64 | [位置索引](04-ndarray/map_coord.kv) |
+| `m/[1,2]` | 一个定长同型数组段，长度、元素类型和各元素的位模式共同决定键的身份 | [数组键](10-types/05-array-key.kv) |
+| `m/{key}` | 从变量取得一个类型与 map 声明匹配的路径段 | [取回坐标](16-runtimec-corpus/member/coordinate_key.kv) |
 
-以 [86002b4b](https://github.com/array2d/kvlang/commit/86002b4bb0c9240dc2f0468f97890238766db479) 和 KVSpace v0.3.46 为基线，按登记顺序比较 298 份文件。
+连续数组直接在目标键上分配 xvalue，`compactarray/_fill` 写入元素。`[+]int64` 允许维数变化。[原地变形示例](13-stdlib/xv/ops.kv) 将 4 个元素变成 2 × 2，再展平。变形只改属性区中的形状，元素总数、数据和键都保持不变。
 
-| 输入环境 | 布局通过 | 布局拒绝 | 相对上一行的变化 |
-|---|---:|---:|---|
-| 单文件，空库 | 162 | 136 | 初始统计 |
-| 登记 85 个 C 读写码 | 149 | 149 | 4 份补齐签名后通过，另有 17 份暴露类型或参数数量不符 |
-| 再登记 6 个可用标准库文件 | 156 | 142 | 5 份时长、2 份进程封装示例通过 |
+## 运行回归
 
-这 6 份标准库文件依次为 [http](../stdlib/http.kv)、[kvlangbrief](../stdlib/kvlang/kvlangbrief.kv)、[python](../stdlib/networld/python.kv)、[shell](../stdlib/networld/shell.kv)、[duration](../stdlib/time/duration.kv)、[time](../stdlib/time.kv)。使用哪个库，就在布局示例前登记它及其依赖。运行涉及进程和文件操作的示例前，请先看清要执行的命令及目标路径。
+先按[构建说明](../README_CN.md)准备 KVSpace v0.3.46、layout、runtimec3 和 v9。在仓库根目录执行以下命令。省略 `--v9-bin` 只跑解释执行。加上该参数后，对通过输出检查的程序另外建立独立的 KVSpace，运行 v9 后逐行核对相同的期望输出。v9 可以保留部分解释执行。
 
-### 136 份空库失败的原因
+```bash
+python3 -B tutorial/test.py --kvspace=shm:///tmp/kvlang-tutorial --filter=08-leetcode/ --v9-bin=bin/v9
+python3 -B tutorial/test.py --kvspace=shm:///tmp/kvlang-tutorial --filter=14-networld/ --v9-bin=bin/v9
+```
 
-每份文件按首要原因只计一次，按文件数降序排列。点击原因可查看对应样例。LeetCode 组的 26 份分别涉及链表和树的指针（11）、读写约束（6）、全局路径（6）和 map 键类型（3）。
+去掉 `--filter` 即可运行完整套件。测试器将传入地址用作临时目录前缀。程序在各自的目录中运行，完成后清理。文件和进程例子会执行本机命令。计时行 `__bench_ns:` 与 `__bench_us:` 单独解析，普通输出按行比较，类型反例须命中指定的错误。
 
-| 首要原因 | 文件数 | 处理方法 |
+[单文件](07-lib/single/lib.kv)、[跨库调用](07-lib/cross/lib_b.kv)和[同库多文件程序](07-lib/multi/lib_b.kv)都只输出一行 `7`。后两个例子先加载各自的 `lib_a.kv`。持续集成逐个执行这三个入口，并检查各自的输出断言和 v9 核对次数。
+
+标准库依赖见[测试器](test.py)的 `LIBRARIES`。例如 `networld/edit` 依次依赖 `string`、`path` 和 `networld/fs`。运行 [crashrecover.sh](15-vthread/crashrecover.sh) 可单独验证中断和恢复。它只终止自身启动的测试进程，检查第 3 步后的栈，并核对恢复时只输出第 4、5 步和完成行。
+
+## 迁移结果
+
+在 [86002b4b](https://github.com/array2d/kvlang/commit/86002b4bb0c9240dc2f0468f97890238766db479) 中，298 份教程有 136 份不能在空库布局。复测版本为 `869ba4ad`。这 136 份中，79 份现在能在空库布局，5 份要先登记读写码，33 份还需要标准库，17 份仍不能单独布局。另 2 份依赖已移除的外部句柄，已删除。
+
+下表对比两版共有的 296 份文件，逐文件新建独立的 KVSpace。各版按表中顺序加载本版提供的读写码和标准库。
+
+| 布局输入 | 基线通过 | 复测通过 | 新增通过 | 回退 |
+|---|---:|---:|---:|---:|
+| 空库 | 162 | 241 | 79 | 0 |
+| 登记读写码，85 个增至 100 个 | 149 | 241 | 92 | 0 |
+| 再加载标准库，6 份增至 12 份 | 156 | 274 | 118 | 0 |
+
+前两行通过数相同，文件不同。真实签名使 5 份进程调用可以布局，也暴露了 5 份数值类型错误。加载标准库后仍有 22 份不能单独布局，其中 16 份有待解决的问题，3 份是预期拒绝的反例，2 份需要同目录的依赖，1 份只有说明。
+
+## 执行结果
+
+按实际依赖运行，先核对解释执行，再用 v9 核对同一份断言。
+
+| 检查范围 | 通过 | 失败 | 未单独执行 |
+|---|---:|---:|---:|
+| 解释执行和预期诊断 | 260 | 30 | 6 |
+| 增加 v9 核对 | 259 | 31 | 6 |
+
+259 项通过中，253 项通过两路输出核对，3 项只有初始化器，3 项验证预期诊断。未单独执行的有 2 份库依赖、3 份手动调试程序和 1 份说明。LeetCode 88 份、数组 18 份和文件及进程交互 12 份均通过两路核对。
+
+31 项失败中，16 项在布局时被拒绝，14 项在解释执行时失败，1 项在自动融合后出现可见栈差异。保留原断言，运行全套时会返回非零状态。下表按失败项数降序排列。
+
+| 待解决的问题 | 项数 | 代表例子 |
 |---|---:|---|
-| [普通写参回读或同一键同时传入读写两侧](02-func/accumulator.kv) | 26 | 读写原键时，只在定义的写侧声明一次 `inplace` |
-| [函数体写死全局数据路径](05-dict/abs_dynamic_key.kv) | 23 | 顶层初始化代码绑定外部键，函数通过参数访问。临时数据使用局部键 |
-| [依赖的标准库自身不能完成布局](13-stdlib/math/functions.kv) | 21 | 检查被调函数及签名，例如 `math/fclamp` 的浮点实参 |
-| [链表、树和图中的指针来源](12-struct/03-linked-list.kv) | 17 | 区分组、指向组的值和形参绑定，验证逐层操作的原键 |
-| [旧数组接口](04-ndarray/array_slice.kv) | 15 | 先核对切片、形状、重解释和稀疏数组的语义 |
-| [map 键类型、下标或解引用](04-ndarray/map_coord.kv) | 9 | 区分连续数组的 `a[i]`、整数键 `m/0` 和动态键 `m/{i}` |
-| [只缺已有标准库](13-stdlib/duration/abs_clamp.kv) | 7 | 先登记时长、Shell 或 Python 封装 |
-| [旧扩展存储、声明或隐式类型转换](01-basics/type_narrowing.kv) | 5 | 单独保留待实现的引用形式，检查值的确切类型 |
-| [只缺读写码签名](14-networld/01-exec.kv) | 4 | 先登记 `networld/proc/_exec`，再校验可选参数的 `_` |
-| [故意触发类型诊断](16-runtimec-corpus/types/empty_kindexpr.kv) | 3 | 核对文件头指定的诊断，保留拒绝行为 |
-| [多维坐标的旧类型表达式](04-ndarray/geo_coord.kv) | 3 | KVSpace 能编码同类型坐标，KVLang 的 map 键类型仍有独立约束 |
-| [跨文件依赖和重复定义](07-lib/multi/lib_b.kv) | 2 | [cross](07-lib/cross/) 和 [multi](07-lib/multi/) 分别先加载同目录的 `lib_a.kv`，再检查 `lib_b.kv` |
-| [只有说明](16-runtimec-corpus/known-limitations/body_capacity_over_limit.kv) | 1 | 等待运行时错误断言，不计为可执行正例 |
+| 指针来源、复制、取址、空指针及链表和树的可变指针 | 12 | [链表](12-struct/03-linked-list.kv)、[取址](16-runtimec-corpus/known-limitations/address_and_deref.kv) |
+| 数值位宽、转换、随机数与浮点输出 | 6 | [窄类型](01-basics/type_narrowing.kv)、[单精度输出](16-runtimec-corpus/operators/float32_print.kv) |
+| 动态调用、创建虚拟线程、休眠和调试暂停 | 5 | [动态调用](15-vthread/01-call.kv)、[暂停](09-debugger/pauses.kv) |
+| 路径枚举、反射与删除源码的调用 | 4 | [遍历库](07-lib/walk_lib.kv)、[重建定义](13-stdlib/kvlang/02-printlib.kv) |
+| 数字解析、无符号格式化和字符串原位写入 | 2 | [数字转换](11-string/08-strconv.kv)、[修改字符](16-runtimec-corpus/string/char_utf32_set.kv) |
+| 未初始化局部键的读取规则 | 1 | [先读后写](01-basics/none.kv) |
+| 自动融合后失败现场缺少内层栈帧 | 1 | [除零后的栈](15-vthread/05-printstack.kv) |
 
-复现空库统计时，以下命令的 `layout_failed` 是拒绝的文件数，包含预期报错。
+复现空库统计时，`layout_failed` 包含预期拒绝。
 
 ```bash
 cargo test --locked --manifest-path layout/Cargo.toml --test crash_resume_corpus -- --ignored --nocapture crash_resume_corpus verbose
