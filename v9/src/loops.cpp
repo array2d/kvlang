@@ -278,7 +278,8 @@ class Flow {
         };
         for (auto loop : loops.getLoopsInPreorder()) {
             auto header = loop->getHeader();
-            if (covered.contains(header) || (requestedHeader && requestedHeader != numbers.at(header))) continue;
+            if (requestedHeader && requestedHeader != numbers.at(header)) continue;
+            if (std::ranges::all_of(loop->blocks(), [&](Block *block) { return covered.contains(block); })) continue;
             auto reject = [&](Block *block, const string &reason) {
                 missed.push_back({instructionKey(function.name, numbers.at(block)),
                                   "loop at row " + to_string(numbers.at(header)) +
@@ -320,7 +321,7 @@ class Flow {
                 reject(header, "has no exit outside the loop");
                 continue;
             }
-            auto entry = requestedHeader || boundary ? header : includeInitializers(*loop, body);
+            auto entry = requestedHeader || boundary || covered.contains(header) ? header : includeInitializers(*loop, body);
             appendRegion(entry, body);
         }
         if (requestedHeader) return kernels;

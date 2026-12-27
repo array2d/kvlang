@@ -3122,7 +3122,8 @@ jobs:
               expected_lines = "1 1\n10 4\n5 15\n28 7\n9 45\n55 10\n13 91\n14 91"
               assert execute() == expected_lines
               report = command("bin/v9","check",store,"/lib/progress")
-              assert re.search(r"region entry=\d+ exit=\d+,\d+,\d+\n", report), report
+              exits = [int(row) for row in report.splitlines()[0].split(" exit=")[1].split(",")]
+              assert len(exits) == 3 and exits == sorted(set(exits)), report
               assert ".region." in compile_code("progress")
               assert execute() == expected_lines
               for path, name in [("001_two_sum","two_sum"), ("167_two_sum_ii","two_sum_ii"), ("374_guess_number","guess_number")]:
@@ -3130,6 +3131,22 @@ jobs:
                   original = execute()
                   assert ".region." in compile_code(name)
                   assert original and execute() == original
+              layout("""def triangle(*int64 #limit) -> () {
+                  i:int64 = 0
+                  while (i < *limit) {
+                      j:int64 = 0
+                      while (j < i) {
+                          if (j % 4 == 0) { _println(i,j) }
+                          j = j + 1
+                      }
+                      i = i + 1
+                  }
+              }
+              def test() -> () { triangle(14) }""")
+              lines = [f"{i} {j}" for i in range(14) for j in range(0, i, 4)]
+              assert execute().splitlines() == lines
+              assert compile_code("triangle").count(".region.") == 2
+              assert execute().splitlines() == lines
               stairs = Path("tutorial/08-leetcode/070_climb_stairs.kv").read_text()
               layout(stairs)
               assert execute() == "8"
