@@ -1,4 +1,4 @@
-// networld/proc/exec 启动 byteseek 自身：子进程继承 KVSPACE，与父共享同一 redis
+// networld/proc/_exec 启动 kvlang 子进程，继承 KVSPACE 并运行 /lib/child
 //   父作为子的父进程，同步等待并取回退出码
 // 期望输出:
 //   kvlang in kvlang
@@ -8,9 +8,13 @@ def run_proc(*'[int64]'[]char/utf32 #args,
 	networld/proc/_exec(*args/, *envs/) -> *code, _, _
 }
 
+def child() -> () {
+	_println("kvlang in kvlang")
+}
+
 def test() -> () {
 	noenv/:'[int64]'[]char/utf32 = {}
-	args/:'[int64]'[]char/utf32 = {"./bin/byteseek", "-c", "print(\"kvlang in kvlang\")"}
+	args/:'[int64]'[]char/utf32 = {"sh", "-c", "exec kvlang run \"$KVSPACE\" /lib/child"}
 	run_proc(args/, noenv/) -> code:uint8
 	_println("exit=", code)
 }

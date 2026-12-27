@@ -5,9 +5,9 @@
 //   exec= 3 ok warn
 def test() -> () {
 	networld/shell/run("echo hello shell") -> o:[]char/utf32
-	_println("out=", o)
+	_print("out= ", o)
 	networld/shell/run("x=42; echo $x") -> v:[]char/utf32
-	_println("vars=", v)
+	_print("vars= ", v)
 	networld/shell/exec("printf ok; printf warn >&2; exit 3") -> (c:uint8, eo:[]char/utf32, ee:[]char/utf32)
 	_println("exec=", c, eo, ee)
 }

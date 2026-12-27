@@ -10,6 +10,7 @@
 //   seven= 7
 //   missing= 127
 //   FOO=bar123
+//   withenv= 0
 // run_proc 封装一次命令执行：输入 args/envs，输出退出码
 def run_proc(*'[int64]'[]char/utf32 #args,
 		*'[int64]'[]char/utf32 #envs) -> (*uint8 #code) {
