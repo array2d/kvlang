@@ -1748,6 +1748,12 @@ pub fn register_rwkernel(
     register_implementation(kv, decl, language, extension, compiler, source, Some(path), host)
 }
 
+fn source_file_count(kv: &Kv, directory: &str) -> usize {
+    kv.list(directory, false, false).into_iter().map(|child| {
+        if child.ends_with('/') { source_file_count(kv, &format!("{directory}{child}")) } else { 1 }
+    }).sum()
+}
+
 fn register_implementation(
     kv: &mut Kv,
     decl: &RwkernelDecl,
@@ -1784,11 +1790,9 @@ fn register_implementation(
     let previous = kv.get_one(&target_key);
     let published = !kv.get_one(&key).is_empty();
     if published && kvspace::attribute(&previous, ffi::SOURCE_DIGEST) == Some(&digest)
-        && ffi::xh_body_slice(&previous) == target.as_bytes()
-        && fields.iter().all(|(path, text)| {
-            let wire = kv.get_one(path);
-            !wire.is_empty() && ffi::xh_body_slice(&wire) == text.as_bytes()
-        })
+        && matches_cell(&previous, "[]char/utf8", target.as_bytes())
+        && fields.iter().all(|(path, text)| matches_cell(&kv.get_one(path), "[]char/utf8", text.as_bytes()))
+        && source_file_count(kv, &sources) == files.len()
     {
         return Ok(());
     }

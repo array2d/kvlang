@@ -94,7 +94,7 @@ static Implementation readImplementation(const Library &library, Kernel &kernel,
     require(signature.size() == 5 && signature.substr(2) == string("\1\0\0", 3),
             base + ": expected fixed inputs and one scalar output");
     unsigned count = uint8_t(signature[0]) | (uint8_t(signature[1]) << 8);
-    Implementation entry{name, library.parameter(base, 1), library.sources(name), {}, {}};
+    Implementation entry{name, library.parameter(base, 1), library.sources(name).files, {}, {}};
     argumentMask(entry.result);
     entry.unionResult = entry.result.contains('|');
     for (unsigned i = 1; i <= count; ++i) {

@@ -2872,6 +2872,15 @@ jobs:
               command("bin/kvlanglayout","rwkernel",store,"clang",absolute)
               execute(success=False)
               assert reused() == {"_unrelated"} and execute() == "52"
+              command("bin/kvspace","del","/lib/_abs/.src/c/constant.h")
+              compile_code("forward",success=False)
+              compile_code("_abs",success=False)
+              command("bin/kvlanglayout","rwkernel",store,"clang",absolute,"rwkernel/_add.c")
+              assert reused() == set() and execute() == "52"
+              command("bin/kvspace","del","/lib/_add/.src/c/add.c")
+              compile_code("unrelated",success=False)
+              command("bin/kvlanglayout","rwkernel",store,"clang","rwkernel/_add.c")
+              assert reused() == {"_abs","_basic","_forward"}
           PROOF
           python3 -B - <<'BENCHMARK'
           import csv, sys, tempfile

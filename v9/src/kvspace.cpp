@@ -73,8 +73,12 @@ vector<string> Library::members(const string &base) const {
     return result;
 }
 
-std::map<string, string> Library::sources(const string &name) const {
-    std::map<string, string> files;
+const ImplementationSources &Library::sources(const string &name) const {
+    auto found = sourceTrees.find(name);
+    if (found != sourceTrees.end()) return found->second;
+    auto main = cSourceKey(name);
+    if (!find(main)) throw Failure("missing main C source", "invalid-source", main);
+    ImplementationSources sources;
     vector<string> pending{name + "/.src/c/"};
     while (!pending.empty()) {
         auto base = std::move(pending.back());
@@ -82,11 +86,27 @@ std::map<string, string> Library::sources(const string &name) const {
         for (auto &member : members(base)) {
             auto key = base + member;
             if (member.ends_with('/')) pending.push_back(std::move(key));
-            else files.emplace("/lib/" + key, text("/lib/" + key));
+            else sources.files.emplace("/lib/" + key, text("/lib/" + key));
         }
     }
-    if (!files.contains(cSourceKey(name))) throw Failure("missing main C source", "invalid-source", cSourceKey(name));
-    return files;
+    llvm::HashBuilder<llvm::SHA256, llvm::endianness::little> hash;
+    hash.add(sources.files.at(main));
+    size_t prefix = main.rfind('/') + 1;
+    for (auto &[file, bytes] : sources.files)
+        if (file != main) hash.add(llvm::StringRef(file).drop_front(prefix), bytes);
+    sources.digest = hash.final();
+    auto path = name + "/.implementation/c/target";
+    uint64_t offset;
+    if (kvspaceResolveOffset(space, path.data(), path.size(), &library, KVSPACE_TEXT_STRICT, &offset))
+        throw Failure("implementation changed during analysis", "stale-entry", "/lib/" + path);
+    auto wire = kvspaceXvalueInProcessAddress(space) + offset;
+    auto total = kvspaceXvalueHeadTotalLen(reinterpret_cast<const kvspaceXvalueHead *>(wire));
+    const uint8_t *digest;
+    uint16_t length;
+    if (kvspaceXvalueGetAttr(wire, total, RWKERNEL_SOURCE_DIGEST, &digest, &length) ||
+        !std::ranges::equal(sources.digest, llvm::ArrayRef(digest, length)))
+        throw Failure("C source tree differs from its registration", "source-mismatch", main.substr(0, prefix));
+    return sourceTrees.emplace(name, std::move(sources)).first->second;
 }
 
 vector<string> Library::targets(const string &path, bool functionsOnly) const {
@@ -165,21 +185,14 @@ void Library::bindBuiltin(Kernel &kernel, const string &name) const {
         kernel.sources.emplace_back(name, 0);
         return;
     }
-    static const std::map<string, const char *> sources{
+    static const std::map<string, const char *> builtins{
 #include "rwkernel_entries.h"
     };
     auto path = dependency + "/target";
     if (!find("/lib/" + path)) throw Unsupported("missing C implementation for " + name, "/lib/" + path);
     int64_t timestamp = ctime(dependency);
-    uint64_t offset;
-    if (kvspaceResolveOffset(space, path.data(), path.size(), &library, KVSPACE_TEXT_STRICT, &offset))
-        throw Failure("implementation changed during analysis", "stale-entry", "/lib/" + path);
-    const auto *wire = kvspaceXvalueInProcessAddress(space) + offset;
-    auto total = kvspaceXvalueHeadTotalLen(reinterpret_cast<const kvspaceXvalueHead *>(wire));
-    const uint8_t *digest;
-    uint16_t length;
-    if (!sources.contains(name) || kvspaceXvalueGetAttr(wire, total, RWKERNEL_SOURCE_DIGEST, &digest, &length) ||
-        length != RWKERNEL_DIGEST_LENGTH || std::memcmp(sources.at(name), digest, length))
+    auto &digest = sources(name).digest;
+    if (!builtins.contains(name) || std::memcmp(builtins.at(name), digest.data(), digest.size()))
         throw Unsupported("registered source differs from built-in semantics for " + name,
                           "/lib/" + name + "/.src/c/", "source-mismatch");
     kernel.sources.emplace_back(dependency, timestamp);

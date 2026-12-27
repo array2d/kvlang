@@ -89,6 +89,11 @@ inline string cSourceKey(const string &name) {
     return "/lib/" + name + "/.src/c/" + leaf.substr(1) + ".c";
 }
 
+struct ImplementationSources {
+    std::map<string, string> files;
+    std::array<uint8_t, 32> digest;
+};
+
 struct Implementation {
     string name, result;
     std::map<string, string> files;
@@ -128,6 +133,7 @@ class Library {
     void verifyDependencies(const Kernel &kernel) const;
     using Record = std::pair<string, string>;
     mutable std::map<string, Record> definitions;
+    mutable std::map<string, ImplementationSources> sourceTrees;
     struct Parameters {
         kvspace_anchor_t directory;
         std::map<int32_t, Record> columns;
@@ -145,7 +151,7 @@ class Library {
     Library(const Library &) = delete;
     Library &operator=(const Library &) = delete;
     vector<string> targets(const string &path, bool functionsOnly) const;
-    std::map<string, string> sources(const string &name) const;
+    const ImplementationSources &sources(const string &name) const;
     string parameter(const string &base, int32_t column, const Operand *source = nullptr) const;
     bool inplace(const string &base, int32_t column) const;
     string implementationTarget(const string &name) const;
