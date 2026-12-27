@@ -28,7 +28,15 @@ if [[ "${1:-}" == --llvm ]]; then
     curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | sudo gpg --dearmor -o /usr/share/keyrings/llvm.gpg
     echo "deb [signed-by=/usr/share/keyrings/llvm.gpg] https://apt.llvm.org/$VERSION_CODENAME/ llvm-toolchain-$VERSION_CODENAME-23 main" | sudo tee /etc/apt/sources.list.d/llvm.list
     sudo apt-get update
-    sudo apt-get install -y llvm-23-dev clang-23 libclang-23-dev libclang-cpp23-dev zlib1g-dev libjson-c-dev libcurl4-openssl-dev libreadline-dev pkg-config
+    sudo apt-get install -y llvm-23-dev clang-23 libclang-23-dev libclang-cpp23-dev zlib1g-dev libcurl4-openssl-dev libreadline-dev pkg-config
+    json_source="$RUNNER_TEMP/json-c"
+    git clone --quiet --depth 1 --branch json-c-0.19-20260627 https://github.com/json-c/json-c.git "$json_source"
+    test "$(git -C "$json_source" rev-parse HEAD)" = aa716cd8d663c976b99b0f30f102ee1d8ef63146
+    cmake -S "$json_source" -B "$json_source/build" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF \
+      -DCMAKE_INSTALL_PREFIX="$json_source/install" -DCMAKE_INSTALL_LIBDIR=lib
+    cmake --build "$json_source/build" --parallel
+    cmake --install "$json_source/build"
+    echo "PKG_CONFIG_PATH=$json_source/install/lib/pkgconfig" >> "$GITHUB_ENV"
     echo /usr/lib/llvm-23/bin >> "$GITHUB_PATH"
     echo "CXX=clang++" >> "$GITHUB_ENV"
   fi

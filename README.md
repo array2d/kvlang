@@ -114,7 +114,7 @@ The current build provides `kvlang`, `kvlanglayout`, `kvspace`, `v9`.
 
 ### Quick Start (from source)
 
-From the #676 checkout, set `KVSPACE_SRC` to the local KVSpace source directory. Install a C toolchain, CMake, Rust, a C++23 compiler, Clang and LLVM 23 or newer with development headers. Host kernels also require pkg-config, the json-c static library, libcurl and readline development files.
+From the #676 checkout, set `KVSPACE_SRC` to the local KVSpace source directory. Install a C toolchain, CMake, Rust, a C++23 compiler, Clang and LLVM 23 or newer with development headers. Host kernels also require pkg-config, the static library for json-c 0.19 or newer, libcurl and readline development files.
 
 ```bash
 make layout runtimec3 v9 KVSPACE_SRC="$KVSPACE_SRC"
