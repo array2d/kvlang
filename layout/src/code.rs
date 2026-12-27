@@ -305,7 +305,18 @@ fn crash_resume_input(
 }
 
 fn resolve_position(base: Expr, segments: impl IntoIterator<Item = Expr>) -> Expr {
-    segments.into_iter().fold(base, |parent, mut key| {
+    let mut keys = segments.into_iter().peekable();
+    let mut prefix = vec![base];
+    while let Some(field) = keys.next_if(|key| key.quote != 0) {
+        prefix.push(field);
+    }
+    let group = if prefix.len() == 1 {
+        prefix.pop().unwrap()
+    } else {
+        prefix.last_mut().unwrap().val.push('/');
+        ast::call(ast::MEMBER_READ_OP, prefix)
+    };
+    keys.fold(group, |parent, mut key| {
         if key.val.ends_with('/') {
             key.val.pop();
         }

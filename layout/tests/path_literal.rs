@@ -452,6 +452,24 @@ fn dynamic_write_forms_share_the_same_key_resolution() {
 }
 
 #[test]
+fn dynamic_key_uses_the_map_inside_the_structure() {
+    let (_store, mut space) = fresh_kv("nested_dynamic_key");
+    let source = r#"def Nodes/ { values/:'int64'int64 = {} }
+    def change(*int64 #key) -> (inplace *Nodes/ #nodes) {
+        (*nodes)/values/{*key} -> old:int64
+        old + 1 -> (*nodes)/values/{*key}
+    }"#;
+    compile(&mut space, source).unwrap();
+    let directory = "/lib/change/.text/";
+    let count = space.list(directory, false, true).into_iter()
+        .filter(|name| name.ends_with(",0") && slot_text(&mut space, &format!("{directory}{name}")).starts_with("kvlang/_resolvekey"))
+        .count();
+    assert_eq!(count, 2);
+    let read_only = source.replace("#key) -> (inplace *Nodes/ #nodes)", "#key, *Nodes/ #nodes) -> ()");
+    assert!(vet(&read_only).unwrap_err().contains("读参 nodes 不能写入"));
+}
+
+#[test]
 fn nickname_requires_explicit_access_to_the_bound_key() {
     for use_site in ["n -> *out", "n + 1 -> *out", "_copy(n) -> *out", "(*map)/{n} -> *out"] {
         let source = format!("def f(*int64 #n, *'int64'int64 #map) -> (*int64 #out) {{\n{use_site}\n}}\n");

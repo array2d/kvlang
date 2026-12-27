@@ -1950,7 +1950,9 @@ fn infer_op_type(
         "compactarray/langtype" => return "[]char/utf8".to_string(),
         "compactarray/shape" => return "[]int64".to_string(),
         "kvlang/resolvekey" => {
-            let base = reads.first().map(|r| slot_type(r, tm)).unwrap_or_default();
+            let base = reads.first().map(|parent| {
+                resolve_slot_type(parent, tm, structs, tm).unwrap_or_else(|| slot_type(parent, tm))
+            }).unwrap_or_default();
             let container = deref_value_type(&base);
             if base_is_path_string(container) {
                 return String::new();
@@ -4090,25 +4092,17 @@ fn check_resolve_write_slot(
     if e.op != "kvlang/resolvekey" || s.writes.len() != 1 {
         return;
     }
-    let write_name = s.writes.first().cloned().unwrap_or_default();
-    let is_internal_position_slot =
-        write_name.starts_with("_p") && write_name[2..].chars().all(|c| c.is_ascii_digit());
-    if !is_internal_position_slot {
+    let write_name = &s.writes[0];
+    if !write_name.strip_prefix("_p").is_some_and(|index| index.bytes().all(|c| c.is_ascii_digit()))
+        || s.write_types.first().is_some_and(|t| !t.is_empty())
+        || tm.get(write_name).is_some_and(|kind| kind.starts_with('*'))
+    {
         return;
     }
-    if s.write_types.first().is_some_and(|t| !t.is_empty()) {
-        return;
-    }
-    let write_name = s.writes.first().cloned().unwrap_or_default();
-    let display = if write_name.starts_with('_') {
-        let base_text = e.args.first().map(|a| a.val.as_str()).unwrap_or("");
-        let key_text = e.args.get(1).map(|a| a.val.as_str()).unwrap_or("");
-        format!("{base_text}/{{{key_text}}}")
-    } else {
-        write_name.clone()
-    };
     let base_argument = e.args.first();
     let base = base_argument.map(|a| a.val.as_str()).unwrap_or("");
+    let key = e.args.get(1).map(|a| a.val.as_str()).unwrap_or("");
+    let display = format!("{}/{{{key}}}", base.trim_end_matches('/'));
     let base_type = match base_argument {
         Some(a) if a.lit != LitKind::LitNone => lit_to_type(a.lit).to_string(),
         _ => slot_type(base, tm),
