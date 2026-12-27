@@ -1054,6 +1054,12 @@ jobs:
           bin/kvlanglayout tutorial/08-leetcode/100_same_tree.kv "$tree_store"
           bin/v9 compile "$tree_store" /lib/same | grep -Fx '/rwkernel/llvm/_same'
           test "$(bin/kvlang run "$tree_store" /lib/test)" = $'true\nfalse'
+          bin/kvlanglayout tutorial/08-leetcode/094_inorder_traversal.kv "$tree_store"
+          bin/v9 compile "$tree_store" /lib/inorder | grep -F '/rwkernel/llvm/_inorder.region.'
+          traversal=$(bin/kvlang run "$tree_store" /lib/test --statistics 2>&1)
+          grep -F '/lib/inorder/.text/[5,0]' <<<"$traversal"
+          if grep -F '/lib/inorder/.text/[11,0]' <<<"$traversal"; then exit 1; fi
+          test "$(grep -E '^[0-9]+$' <<<"$traversal")" = $'2\n1\n3'
           bin/kvlanglayout /dev/stdin "$store" <<'SOURCE'
           def sum_optional(*int64 #n, optional *int64 #delta) -> (*int64 #total) {
               if (*n == 0) {

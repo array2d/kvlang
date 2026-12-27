@@ -23,6 +23,13 @@ class Flow {
 
     const Instruction &instruction(Block *block) const { return function.rows.at(numbers.at(block)); }
 
+    const Operand &readSlot(const Operand &value) const {
+        auto separator = value.name.find('/');
+        if (separator == string::npos && value.field.empty()) return value;
+        auto input = std::ranges::find(function.inputs, value.name.substr(0, separator), &Operand::name);
+        return input != function.inputs.end() && loopInput(input->type) == RWKERNEL_STRUCTURE_VIEW ? *input : value;
+    }
+
     bool loopInstruction(const Instruction &step) const {
         if (step.target == function.name || step.target == "_return") return false;
         if (!primitive(step.target) && !step.function && !utf32Access(step.target) && !numericConversion(step.target) &&
@@ -42,7 +49,7 @@ class Flow {
         };
         for (size_t index = 0; index < step.reads.size(); ++index) {
             const auto &value = step.reads[index];
-            bool input = local(value) || std::ranges::find(function.inputs, value.name, &Operand::name) != function.inputs.end();
+            bool input = local(value) || std::ranges::find(function.inputs, readSlot(value).name, &Operand::name) != function.inputs.end();
             if (step.target == "_isnullptr") {
                 if (index || !value.name.starts_with("[0,")) return false;
             } else if (utf32Pair(step.target) || (!index && utf32Access(step.target)) ||
@@ -81,7 +88,7 @@ class Flow {
             if (!visited.insert(block).second) continue;
             const auto &step = instruction(block);
             const auto &reads = step.target == "_return" ? function.outputs : step.reads;
-            if (std::ranges::find(reads, name, &Operand::name) != reads.end()) return true;
+            if (std::ranges::any_of(reads, [&](const Operand &value) { return readSlot(value).name == name; })) return true;
             auto output = std::ranges::find(step.writes, name, &Operand::name);
             if (output != step.writes.end()) {
                 if (step.function) {
@@ -179,7 +186,7 @@ class Flow {
                     if (!parameter || function.inplace.contains(container.name)) region.inplace.insert(container.name);
                 }
                 for (size_t i = 0; i < step.reads.size(); ++i)
-                    if (!step.reads[i].name.empty()) uses.try_emplace(step.reads[i].name, row, -int(i + 1));
+                    if (!step.reads[i].name.empty()) uses.try_emplace(readSlot(step.reads[i]).name, row, -int(i + 1));
                 for (size_t i = 0; i < step.writes.size(); ++i) {
                     definitions.try_emplace(step.writes[i].name, row, int(i + 1));
                     uses.try_emplace(step.writes[i].name, row, int(i + 1));
@@ -191,7 +198,7 @@ class Flow {
             auto bind = [&](const Coordinate &position) {
                 auto [row, column] = position;
                 auto &step = region.rows.at(row);
-                return column < 0 ? step.reads.at(-column - 1) : step.writes.at(column - 1);
+                return column < 0 ? readSlot(step.reads.at(-column - 1)) : step.writes.at(column - 1);
             };
             for (auto &[name, position] : uses) {
                 if (region.inplace.contains(name) || (name.starts_with('*') && definitions.contains(name)) ||
