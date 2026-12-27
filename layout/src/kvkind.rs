@@ -163,6 +163,7 @@ fn plain_value(k: &str, b: &[u8]) -> String {
             .chunks(4)
             .map(|c| char::from_u32(le_u32(c)).unwrap_or('\u{FFFD}'))
             .collect(),
+        "rwkernel" if b.get(4) == Some(&PARAMETER_REFERENCE) => slot_text(b),
         "rwkernel" | "rwfunc" | "def rwkernel" => {
             let (nr, nw, dynamic) = if b.len() >= 5 {
                 (
@@ -202,6 +203,7 @@ fn counts_body(nr: i32, nw: i32, flags: u8) -> Result<Vec<u8>, String> {
 
 pub(crate) const INDIRECT_BINDINGS: u8 = 2;
 pub(crate) const INITIALIZER: u8 = 4;
+const PARAMETER_REFERENCE: u8 = 8;
 
 pub(crate) fn call_body(nr: i32, nw: i32, flags: u8, name: &str) -> Result<Vec<u8>, String> {
     let mut raw = counts_body(nr, nw, flags)?;
@@ -210,8 +212,22 @@ pub(crate) fn call_body(nr: i32, nw: i32, flags: u8, name: &str) -> Result<Vec<u
 }
 
 pub(crate) fn slot_body(name: &str, langtype: &str) -> Vec<u8> {
-    let mut raw = vec![0; 5];
-    raw.extend_from_slice(name.as_bytes());
+    let mut raw = Vec::with_capacity(6 + name.len() + langtype.len());
+    let target = name.strip_prefix('*').unwrap_or(name);
+    if let Some(reference) = target.strip_prefix("[0,") {
+        let (index, member) = reference.split_once(']').expect("parameter coordinate");
+        let column: i32 = index.parse().expect("parameter column");
+        assert!(column != 0 && column.unsigned_abs() <= u16::MAX.into());
+        raw.extend_from_slice(&column.to_le_bytes());
+        raw.push(PARAMETER_REFERENCE);
+        if name.starts_with('*') {
+            raw.push(b'*');
+        }
+        raw.extend_from_slice(member.as_bytes());
+    } else {
+        raw.extend_from_slice(&[0; 5]);
+        raw.extend_from_slice(name.as_bytes());
+    }
     if !langtype.is_empty() {
         raw.push(0);
         raw.extend_from_slice(langtype.as_bytes());
@@ -327,29 +343,32 @@ pub fn plain(data: &[u8], lt: &str) -> String {
     plain_value(&k, body(data))
 }
 
+pub fn slot_text(bytes: &[u8]) -> String {
+    let text = String::from_utf8_lossy(&bytes[5.min(bytes.len())..]);
+    if bytes.get(4) != Some(&PARAMETER_REFERENCE) {
+        return text.into_owned();
+    }
+    let column = i32::from_le_bytes(bytes[..4].try_into().unwrap());
+    match text.strip_prefix('*') {
+        Some(suffix) => format!("*[0,{column}]{suffix}"),
+        None => format!("[0,{column}]"),
+    }
+}
+
 pub fn write_slot_name(data: &[u8]) -> (String, String) {
-    if data.is_empty() {
-        return (String::new(), String::new());
-    }
-    let b = body(data);
-    if b.len() > 5 {
-        if let Some(split) = b[5..].iter().position(|&x| x == 0) {
-            let name = String::from_utf8_lossy(&b[5..5 + split]).into_owned();
-            let ty = String::from_utf8_lossy(&b[6 + split..]).into_owned();
-            return (name, ty);
-        }
-    }
-    (rwkernel_sig(data), String::new())
+    let mut name = slot_text(body(data));
+    let Some(end) = name.find('\0') else { return (name, String::new()) };
+    let kind = name.split_off(end + 1);
+    name.truncate(end);
+    (name, kind)
 }
 
 pub fn rwkernel_sig(data: &[u8]) -> String {
-    if data.is_empty() {
-        return String::new();
+    let mut name = slot_text(body(data));
+    if let Some(end) = name.find('\0') {
+        name.truncate(end);
     }
-    let b = body(data);
-    let text = &b[5.min(b.len())..];
-    let end = text.iter().position(|&x| x == 0).unwrap_or(text.len());
-    String::from_utf8_lossy(&text[..end]).into_owned()
+    name
 }
 
 #[cfg(test)]

@@ -124,7 +124,6 @@ const Library::Record &Library::parameterRecord(const string &base, int32_t colu
 }
 
 bool Library::inplace(const string &base, int32_t column) const {
-    if (!find(base + "/.src")) return false;
     auto &[kind, raw] = parameterRecord(base, column);
     return kind == "def langtype" && (raw.at(0) & 2);
 }
@@ -305,7 +304,11 @@ void Library::verifyPositions(const Function &function) const {
             throw mismatch(row, 0);
         auto operand = [&](int column) -> Operand {
             auto [type, data] = coordinate(instructions, row, column);
-            if (type == "rwkernel" && data.starts_with(string(5, 0))) {
+            if (type == "rwkernel") {
+                int32_t parameter;
+                if (!kvlangSlotColumn(reinterpret_cast<const uint8_t *>(data.data()), data.size(), &parameter))
+                    throw mismatch(row, column);
+                if (parameter) data.insert(data.size() == 5 ? 5 : 6, "[0," + to_string(parameter) + "]");
                 auto separator = data.find('\0', 5);
                 return {data.substr(5, separator - 5),
                         separator == string::npos ? "" : data.substr(separator + 1)};
@@ -408,10 +411,11 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
             if (directory) name.remove_suffix(1);
             kvspace_segment_t member{name.data(), name.size(), KVSPACE_STRING, directory};
             int32_t values[2] = {};
-            if (name.starts_with("[0,") && name.size() >= 5) {
+            if (name.starts_with("[0,")) {
+                if (name.size() < 5) throw runtime_error(key + ": invalid parameter " + operand.name);
                 auto end = name.data() + name.size() - 1;
                 auto result = std::from_chars(name.data() + 3, end, values[1]);
-                if (*end != ']' || result.ec != std::errc() || result.ptr != end || !values[1])
+                if (*end != ']' || result.ec != std::errc() || result.ptr != end || !kvlangValidParameterColumn(values[1]))
                     throw runtime_error(key + ": invalid parameter " + operand.name);
                 member = kvlangCoordinate(values);
             }

@@ -2926,7 +2926,7 @@ def transfer(*Point/ #p) -> (*Point/ #q) { (*p)/x -> (*q)/x }";
             assert_eq!(parameter.name, nickname);
             assert_eq!(parameter.pointer_type(), "*/lib/Point/");
             let operand = library.get_one(&format!("/lib/relay/.text/@[2]int32:1,{column}"));
-            assert_eq!(&kvkind::body(&operand)[5..], format!("*[0,{column}]\0/lib/Point/").as_bytes());
+            assert_eq!(kvkind::slot_text(kvkind::body(&operand)), format!("*[0,{column}]\0/lib/Point/"));
         }
         for (valid, invalid) in [
             ("*Point/ #p", "*Point #p"), ("data/:Point/", "data/:Point"),
@@ -3027,7 +3027,7 @@ def lookup(*'int64'Box/ #table) -> (*int64 #result) {
 }";
         compile(&mut library, source).unwrap();
         let wire = library.get_one("/lib/lookup/.text/@[2]int32:1,-1");
-        assert_eq!(&kvkind::body(&wire)[5..], b"*[0,-1]/@int64:1/counts/@int64:2\0int64");
+        assert_eq!(kvkind::slot_text(kvkind::body(&wire)), "*[0,-1]/@int64:1/counts/@int64:2\0int64");
         for path in ["1/missing/2", "1/counts/other"] {
             assert!(vet(&source.replace("1/counts/2", path)).is_err(), "{path}");
         }
@@ -3065,7 +3065,7 @@ def lookup(*'int64'Box/ #table) -> (*int64 #result) {
             if row == 0 { return Ok(()) }
             if let Cell::Slot(name, ty, _) = cell {
                 let wire = library.get_one(&format!("/lib/transfer/.text/@[2]int32:{row},{column}"));
-                assert_eq!(&kvkind::body(&wire)[5..], format!("{name}\0{ty}").as_bytes());
+                assert_eq!(kvkind::write_slot_name(&wire), (name.to_owned(), ty.to_owned()));
                 fields.push((name.to_owned(), ty.to_owned()));
             }
             Ok(())
@@ -3130,7 +3130,7 @@ def lookup(*'int64'Box/ #table) -> (*int64 #result) {
         let source = "def make(*int64 #x) -> (*Box/ #out) { Box/ {point/=Point/ {x=*x}} -> *out/ }";
         compile(&mut library, source).unwrap();
         let original = library.get_one("/lib/make/.text/@[2]int32:2,1");
-        assert_eq!(&kvkind::body(&original)[5..], b"*[0,1]/point/x\0int64");
+        assert_eq!(kvkind::slot_text(kvkind::body(&original)), "*[0,1]/point/x\0int64");
         for invalid in [
             "Point/ {x=2}",
             "Box/ {point/=Box/ {}}",

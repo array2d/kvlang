@@ -281,22 +281,6 @@ static int pointer_target(Slot pointer, Slice declared, Slice *path) {
     return 0;
 }
 
-static int parameter_column(Slice name, int *column) {
-    if (name.length < 5 || memcmp(name.data, "[0,", 3) || name.data[name.length - 1] != ']')
-        return -EBADMSG;
-    bool input = name.data[3] == '-';
-    unsigned index = 0;
-    for (size_t i = input ? 4 : 3; i < name.length - 1; ++i) {
-        unsigned digit = name.data[i] - '0';
-        if (digit > 9 || index * 10 + digit > UINT16_MAX)
-            return -EBADMSG;
-        index = index * 10 + digit;
-    }
-    if (!index) return -EBADMSG;
-    *column = input ? -(int)index : (int)index;
-    return 0;
-}
-
 static int satisfy_write(const Frame *frame, int column) {
     if (column < 1 || (column - 1) / 8 >= frame->pending_bytes) return -EBADMSG;
     frame->state->pending[(column - 1) / 8] &= ~(1u << ((column - 1) % 8));
@@ -329,8 +313,9 @@ static int encode_key(Binding *binding, const char *key, const kvspace_anchor_t 
 
 static int operand_key(const Frame *frame, int column, Slot operand, char *key, Slice *type, Binding *binding) {
     binding->path = (Slice){0};
+    int32_t parameter;
     if (!slot_is(operand.type, "rwkernel") || operand.body.length <= 5 ||
-        memcmp(operand.body.data, (uint8_t[5]){0}, 5))
+        !kvlangSlotColumn(operand.body.data, operand.body.length, &parameter))
         return -EBADMSG;
     const uint8_t *start = operand.body.data + 5;
     const uint8_t *end = operand.body.data + operand.body.length;
@@ -349,16 +334,10 @@ static int operand_key(const Frame *frame, int column, Slot operand, char *key, 
         return 0;
     }
     bool indirect = *start == '*';
-    bool parameter_slot = indirect && name.length > 1 && start[1] == '[';
     const uint8_t *member = indirect ? memchr(name.data, '/', name.length) : NULL;
     Slice parent = {0};
     Slot pointer;
-    if (parameter_slot) {
-        ++name.data;
-        --name.length;
-        if (member) name.length = member - name.data;
-        int parameter;
-        REQUIRE_SUCCESS(parameter_column(name, &parameter));
+    if (parameter) {
         REQUIRE_SUCCESS(read_coordinate(frame, &frame->stack, 0, parameter, &pointer));
         if (column > 0) REQUIRE_SUCCESS(satisfy_write(frame, parameter));
         Slice declared;
@@ -404,8 +383,8 @@ static int operand_key(const Frame *frame, int column, Slot operand, char *key, 
         Slice path;
         REQUIRE_SUCCESS(pointer_target(pointer, parent, &path));
         if (!path.length)
-            return parameter_slot ? -ENOLINK : -ENOENT;
-        if (!parameter_slot && column > 0) REQUIRE_SUCCESS(satisfy_member(frame, path));
+            return parameter ? -ENOLINK : -ENOENT;
+        if (!parameter && column > 0) REQUIRE_SUCCESS(satisfy_member(frame, path));
         if (member && member + 1 < (separator ? separator : end)) {
             uint64_t length;
             REQUIRE_SUCCESS(append_member(path, member, (separator ? separator : end) - member, KVSPACE_TEXT_STRICT,
@@ -1294,10 +1273,10 @@ static int step(KVLangRuntime *runtime, Frame *frame, bool compiled, bool *enter
         if (reads != 1 || writes != 1) return -EBADMSG;
         Slot operand, binding;
         REQUIRE_SUCCESS(instruction_slot(frame, frame->position.row, -1, &operand));
-        if (!slot_is(operand.type, "rwkernel") || operand.body.length < 10 || operand.body.data[5] != '[')
+        int32_t parameter;
+        if (!slot_is(operand.type, "rwkernel") || operand.body.length != 5 ||
+            !kvlangSlotColumn(operand.body.data, operand.body.length, &parameter))
             return -EBADMSG;
-        int parameter;
-        REQUIRE_SUCCESS(parameter_column((Slice){operand.body.data + 5, operand.body.length - 5}, &parameter));
         REQUIRE_SUCCESS(read_coordinate(frame, &frame->stack, 0, parameter, &binding));
         REQUIRE_SUCCESS(write_operand(frame, 1, RWKERNEL_BOOL, !binding.body.length));
         return publish(frame, (Position){.stack = frame->position.stack, .row = frame->position.row + 1});

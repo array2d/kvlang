@@ -3,6 +3,17 @@
 
 int main(void) {
     int32_t column;
+    assert(kvlangValidParameterColumn(-65535) && kvlangValidParameterColumn(65535));
+    assert(!kvlangValidParameterColumn(-65536) && !kvlangValidParameterColumn(65536));
+    uint8_t slot[] = {255, 255, 255, 255, KVLANG_PARAMETER_REFERENCE, '*', '/', 'x'};
+    assert(kvlangSlotColumn(slot, sizeof slot, &column) && column == -1);
+    assert(kvlangSlotColumn(slot, 5, &column) && column == -1);
+    assert(!kvlangSlotColumn(slot, 4, &column));
+    slot[5] = 'x';
+    assert(!kvlangSlotColumn(slot, sizeof slot, &column));
+    memset(slot, 0, 5);
+    assert(kvlangSlotColumn(slot, sizeof slot, &column) && !column);
+    assert(!kvlangSlotColumn(slot, 5, &column));
     int32_t values[2] = {0, -1};
     kvspace_segment_t coordinate = kvlangCoordinate(values);
     assert(coordinate.type == kvspaceArrayType(KVSPACE_INT32, 2));

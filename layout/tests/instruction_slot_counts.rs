@@ -183,16 +183,30 @@ fn slot_text(kv: &mut Kv, dir: &str, instruction: usize, column: i32) -> String 
 }
 
 #[test]
+fn optional_parameter_uses_its_numeric_column_without_dereferencing() {
+    let source = "def bound(optional *int64 #value) -> (*bool #missing) { isnullptr(value) -> *missing }";
+    let (_directory, library) = compile("optional_binding", source);
+    let read = library.get_one("/lib/bound/.text/@[2]int32:1,-1");
+    let write = library.get_one("/lib/bound/.text/@[2]int32:1,1");
+    assert_eq!(kvlanglayout::kvkind::body(&read), &[255, 255, 255, 255, 8]);
+    assert_eq!(kvlanglayout::kvkind::body(&write), b"\x01\0\0\0\x08*\0bool");
+    assert_eq!(kvlanglayout::kvkind::rwkernel_sig(&read), "[0,-1]");
+    assert_eq!(kvlanglayout::kvkind::rwkernel_sig(&write), "*[0,1]");
+}
+
+#[test]
 fn structure_fields_use_parameter_coordinates_on_both_sides() {
     let source = "def Entry/ { score:int64=0 }
         def transfer(*Entry/ #source) -> (*Entry/ #target) {
             (*source)/score -> (*target)/score
         }";
     let (_directory, library) = compile("structure_fields", source);
-    for (column, path) in [(-1, "*[0,-1]/score"), (1, "*[0,1]/score")] {
+    for column in [-1i32, 1] {
         let wire = library.get_one(&format!("/lib/transfer/.text/@[2]int32:1,{column}"));
-        let body = u64::from_le_bytes(wire[..8].try_into().unwrap()) as usize;
-        assert_eq!(&wire[21..16 + body], format!("{path}\0int64").as_bytes());
+        let body = kvlanglayout::kvkind::body(&wire);
+        assert_eq!(&body[..4], &column.to_le_bytes());
+        assert_eq!(&body[4..], b"\x08*/score\0int64");
+        assert_eq!(kvlanglayout::kvkind::slot_text(body), format!("*[0,{column}]/score\0int64"));
     }
 }
 

@@ -215,7 +215,7 @@ fn kernel_union_result_uses_the_declared_write_slot() {
     let source = "def sum(*int64 #a, *int64 #b) -> (*int64 #result) { _add(*a, *b) -> *result }";
     compile(&mut library, source).unwrap();
     let result = library.get_one("/lib/sum/.text/@[2]int32:1,1");
-    assert_eq!(&kvkind::body(&result)[5..], b"*[0,1]\0int64");
+    assert_eq!(kvkind::write_slot_name(&result), ("*[0,1]".into(), "int64".into()));
     assert_eq!(kvkind::body(&library.get_one("/lib/sum/.src")), source.as_bytes());
 }
 

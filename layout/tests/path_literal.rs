@@ -20,9 +20,7 @@ fn fresh_kv(tag: &str) -> (TempStore, Kv) {
 }
 
 fn slot_text(kv: &mut Kv, key: &str) -> String {
-    let v = kv.get_one(key);
-    let b = kvkind::body(&v);
-    String::from_utf8_lossy(&b[5.min(b.len())..]).into_owned()
+    kvkind::slot_text(kvkind::body(&kv.get_one(key)))
 }
 
 #[test]
