@@ -72,7 +72,7 @@ dependencies = [
 [[package]]
 name = "kvspace"
 version = "0.1.0"
-source = "git+https://github.com/array2d/kvspace.git?tag=v0.3.45#e90593a6c72bc078eec96d5b7744fb0f141025ed"
+source = "git+https://github.com/array2d/kvspace.git?tag=v0.3.46#33a8f0ce24db5d3392735a7efebf1b938b3b4fec"
 
 [[package]]
 name = "libc"
