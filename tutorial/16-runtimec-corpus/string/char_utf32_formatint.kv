@@ -7,8 +7,8 @@
 //   -42
 //   ff
 def test() -> () {
-	a:char/utf32 = string/_formatint(-42)
+	a:[]char/utf32 = string/_formatint(-42, 10)
 	_println(a)
-	b:char/utf32 = string/_formatuint(255, 16)
+	b:[]char/utf32 = string/_formatint(255, 16)
 	_println(b)
 }

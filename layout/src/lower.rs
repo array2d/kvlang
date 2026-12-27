@@ -1966,7 +1966,7 @@ fn infer_op_type(
             return format!("*{member}");
         }
         "string/set" => return String::new(),
-        "string/formatint" | "string/formatuint" => return "char/utf32".to_string(),
+        "string/formatint" => return "[]char/utf32".to_string(),
         "random.int63" => return "int64".to_string(),
         "random/intn" | "random.uint64" | "string/parseuint" => return "uint64".to_string(),
         "pow" | "sqrt" | "exp" | "log" | "string/parsefloat" | "math/sin" | "math/cos"
@@ -2334,7 +2334,7 @@ fn exact_kind(
             return concat_result_encoding(&operand_types);
         }
         "string/set" => return None,
-        "string/formatint" | "string/formatuint" => return Some("char/utf32".to_string()),
+        "string/formatint" => return Some("[]char/utf32".to_string()),
         _ => {}
     }
     let arith = entry.arith;
