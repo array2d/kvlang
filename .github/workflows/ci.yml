@@ -1627,7 +1627,7 @@ jobs:
           store='shm://'+str(work/'space')
           def command(*args,source=None):
               result = subprocess.run(args, input=source, text=True, capture_output=True, timeout=20)
-              assert result.returncode == 0, (args, result.stderr)
+              assert result.returncode == 0, (args, result.stdout, result.stderr)
               return result
           def layout(source):
               command("bin/kvlanglayout","/dev/stdin",store,source=source)
@@ -1822,6 +1822,12 @@ jobs:
           command("bin/kvlanglayout","rwkernel",store,"clang",original)
           command("bin/v9","compile",store,"/lib/_add")
           import tutorial.test as tutorial
+          for entry in ("single/lib.kv", "cross/lib_b.kv", "multi/lib_b.kv"):
+              case = Path("tutorial/07-lib", entry)
+              assert tutorial.parse_expects(case) == ["7"], case
+              report = command("python3", "-B", "tutorial/test.py", "--kvspace=" + store,
+                               "--filter=" + str(case), "--v9-bin=bin/v9").stdout
+              assert "v9 compare: 1" in report.splitlines(), report
           for example in ("00-point", "01-fields", "02-mutate", "08-cjk-struct-name", "09-ptr-param-mutate"):
               case = Path("tutorial/12-struct", example + ".kv")
               command("bin/kvlanglayout",case,store)
