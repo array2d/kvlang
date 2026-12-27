@@ -64,6 +64,7 @@ struct Function {
     vector<Operand> inputs, outputs;
     std::map<uint32_t, Instruction> rows;
     std::set<string> optional, inplace, conditionalLocals, recovery;
+    std::set<Coordinate> unprovenReads;
     std::map<string, uint32_t> unprovenWrites;
     bool writesElements = false, traceTail = false;
     size_t outputCount() const { return outputs.size() - recovery.size(); }

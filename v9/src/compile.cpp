@@ -48,7 +48,7 @@ static void typed(Operand &operand, const string &expected, int column = 0) {
         throw Failure("expected " + expected + ", got " + operand.type, "type-mismatch", {}, column);
     operand.type = expected;
     if (!scalar(expected)) {
-        Unsupported failure("unsupported scalar " + expected);
+        Unsupported failure(expected.empty() ? "cannot resolve type of " + operand.name : "unsupported scalar " + expected);
         failure.column = column;
         throw failure;
     }
@@ -395,7 +395,10 @@ static void validateFlow(const Kernel &kernel, Function &function) {
                 throw Unsupported("map read may alias an earlier write to a bound output", key);
             if (name.contains('/') || name.starts_with('*'))
                 throw Unsupported("path " + name + " needs runtime lookup", key);
-            throw Failure("read before assignment " + name + ". Assign it on every path", "unassigned", key);
+            if (kernel.exit || step.target == "_return" || !scalar(uses[index].type))
+                throw Failure("read before assignment " + name + ". Assign it on every path", "unassigned", key);
+            function.unprovenReads.emplace(row, -int(index + 1));
+            function.conditionalLocals.insert(name);
         }
         if (step.function) {
             auto child = std::ranges::find(kernel.functions, step.target, &Function::name);

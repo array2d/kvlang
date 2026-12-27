@@ -2724,6 +2724,53 @@ jobs:
                   assert all(marker in expected[1] for marker in markers), expected
                   observed = error_stack(name,definition,True)
                   assert observed == expected, (expected,observed)
+              store = "shm://" + directory + "/assignment"
+              command("bin/kvlanglayout","rwkernel",store,"clang",*Path("rwkernel").rglob("_*.c"))
+              predicates = {"true":15, "false":0, "*a":12, "*b":10, "!*a":3, "!*b":5,
+                            "*a == *b":9, "*a != *b":6, "*a && *b":8, "*a || *b":14,
+                            "!(*a || *b)":1, "!*a && *b":2, "*a && !*b":4, "!(*a && *b)":7}
+              definitions, expected, rejected = [], set(), set()
+              for guard, writes in predicates.items():
+                  for condition, reads in predicates.items():
+                      name = f"choose_{writes}_{reads}"
+                      definitions.append(f"""def {name}(*bool #a,*bool #b) -> (*int64 #answer) {{
+                          if ({guard}) {{ 71 -> value:int64 }}
+                          if ({condition}) {{ value -> *answer }} else {{ 23 -> *answer }}
+                      }}""")
+                      if reads & ~writes:
+                          rejected.add("/lib/"+name)
+                      else:
+                          expected.add("/rwkernel/llvm/_"+name)
+              layout("\n".join(definitions))
+              result = subprocess.run(["bin/v9","compile",store,"/lib/","--rwfunc-only","-fdiagnostics-format=json"],
+                                      text=True,capture_output=True,timeout=30)
+              errors = [json.loads(line) for line in result.stderr.splitlines()]
+              assert result.returncode == 1 and set(result.stdout.splitlines()) == expected, result
+              assert {item["location"].split("/.text/")[0] for item in errors} == rejected
+              assert all(item["code"] == "unassigned" and "/.src:3:" in item["source"] for item in errors), errors
+              layout("""def test() -> () {
+                  choose_12_8(true,true) -> yes:int64
+                  choose_12_8(true,false) -> no:int64
+                  _println(yes,no)
+              }""")
+              assert execute() == "71 23"
+              layout("""def guarded(*bool #flag) -> (*int64 #answer) {
+                  if (*flag) { choose_12_15(*flag,false) -> *answer } else { 27 -> *answer }
+              }
+              def loop_guard(*bool #a, *bool #b) -> (*int64 #answer) {
+                  0 -> counter:int64
+                  while (counter < 2) {
+                      if (!*b || *a) { 71 -> local:int64 }
+                      if (*a && *b) { local -> *answer } else { 23 -> *answer }
+                      counter + 1 -> counter
+                  }
+              }
+              def undeclared() -> (*int64 #answer) { unavailable -> *answer }
+              """)
+              for name in ("guarded","loop_guard"):
+                  assert compile_code(name) == "/rwkernel/llvm/_" + name
+              missing = subprocess.run(["bin/v9","check",store,"/lib/undeclared"],text=True,capture_output=True)
+              assert missing.returncode and "unavailable" in missing.stderr and ".text/[1,-1]" in missing.stderr, missing
           PROOF
           python3 -B - <<'BENCHMARK'
           import csv, sys, tempfile

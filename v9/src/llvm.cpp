@@ -6,11 +6,14 @@
 #include <cstdio>
 #include <dlfcn.h>
 #include <filesystem>
+#include <clang/Analysis/FlowSensitive/Arena.h>
+#include <clang/Analysis/FlowSensitive/WatchedLiteralsSolver.h>
 #include <clang/Basic/Version.h>
 #include <clang/CodeGen/CodeGenAction.h>
 #include <clang/Frontend/TextDiagnosticPrinter.h>
 #include <clang/Tooling/Tooling.h>
 #include <llvm/IR/DebugInfo.h>
+#include <llvm/IR/Dominators.h>
 #include <llvm/IR/IRBuilder.h>
 #include <llvm/IR/InstIterator.h>
 #include <llvm/IR/LegacyPassManager.h>
@@ -25,6 +28,7 @@
 #include <llvm/Support/TargetSelect.h>
 #include <llvm/Target/TargetMachine.h>
 #include <llvm/TargetParser/Host.h>
+#include <llvm/Transforms/Utils/Local.h>
 
 namespace v9 {
 using llvm::BasicBlock;
@@ -359,7 +363,17 @@ static Value *compute(Builder &builder, Module &module, const Instruction &step,
         return builder.CreateZExt(builder.CreateFCmp(predicates.at(name), first, second), builder.getInt64Ty());
     }
     if (name == "_neg") return builder.CreateNeg(left);
-    if (name == "_not") return builder.CreateXor(left, 1);
+    if (step.reads.front().type == "bool") {
+        auto first = builder.CreateIsNotNull(left);
+        auto bits = [&](Value *result) { return builder.CreateZExt(result, builder.getInt64Ty()); };
+        if (name == "_not") return bits(builder.CreateNot(first));
+        auto second = builder.CreateIsNotNull(values.at(1));
+        if (name == "_and") return bits(builder.CreateAnd(first, second));
+        if (name == "_or") return bits(builder.CreateOr(first, second));
+        if (name == "_eq") return bits(builder.CreateICmpEQ(first, second));
+        if (name == "_neq") return bits(builder.CreateICmpNE(first, second));
+        throw Unsupported("unsupported boolean operation " + name);
+    }
     auto right = values.at(1);
     if (name == "_div" || name == "_mod") {
         auto negative = builder.CreateICmpEQ(right, builder.getInt64(-1));
@@ -372,8 +386,8 @@ static Value *compute(Builder &builder, Module &module, const Instruction &step,
     if (name == "_add") return builder.CreateAdd(left, right);
     if (name == "_sub") return builder.CreateSub(left, right);
     if (name == "_mul") return builder.CreateMul(left, right);
-    if (name == "_bitand" || name == "_and") return builder.CreateAnd(left, right);
-    if (name == "_bitor" || name == "_or") return builder.CreateOr(left, right);
+    if (name == "_bitand") return builder.CreateAnd(left, right);
+    if (name == "_bitor") return builder.CreateOr(left, right);
     if (name == "_bitxor") return builder.CreateXor(left, right);
     using Predicate = llvm::CmpInst;
     static const std::map<string, Predicate::Predicate> predicates{
@@ -621,6 +635,10 @@ struct Continuations {
     }
 };
 
+static string readProof(const Function &function, Coordinate location) {
+    return "kvlang.unassigned." + instructionKey(function.name, location.first, location.second);
+}
+
 static string writeProof(const Function &function, const string &name) {
     return "kvlang.unwritten." + function.name + "/" + name;
 }
@@ -794,14 +812,27 @@ static void lowerFunction(Module &module, const Function &function, bool region,
     auto requireBinding = [&](const string &name) {
         if (unbound.contains(name)) failAtRow(missingBinding(name), builder.getInt32(-ENOLINK), currentRow);
     };
-    auto load = [&](const Operand &value) -> Value * {
+    auto proveAssigned = [&](Value *missing, const string &symbol) {
+        auto failure = calls.block("unassigned");
+        auto success = calls.block("assigned");
+        builder.CreateCondBr(missing, failure, success);
+        builder.SetInsertPoint(failure);
+        auto check = module.getOrInsertFunction(symbol, builder.getInt32Ty());
+        builder.CreateRet(builder.CreateCall(check));
+        builder.SetInsertPoint(success);
+    };
+    auto load = [&](const Operand &value, int column = 0) -> Value * {
         if (value.name == "_") return builder.getInt64(0);
         if (value.name.empty()) return builder.getInt64(value.bits);
         requireBinding(value.name);
         if ((function.inplace.contains(value.name) && scalar(value.type)) || function.conditionalLocals.contains(value.name)) {
             auto state = builder.CreateLoad(builder.getInt8Ty(), written.at(value.name));
-            failAtRow(builder.CreateICmpEQ(state, builder.getInt8(RWKERNEL_UNINITIALIZED)),
-                      builder.getInt32(-ENOENT), currentRow);
+            auto missing = builder.CreateICmpEQ(state, builder.getInt8(RWKERNEL_UNINITIALIZED));
+            Coordinate location{currentRow, column};
+            if (function.unprovenReads.contains(location))
+                proveAssigned(missing, readProof(function, location));
+            else
+                failAtRow(missing, builder.getInt32(-ENOENT), currentRow);
         }
         return builder.CreateLoad(word, slots.at(value.name));
     };
@@ -814,13 +845,7 @@ static void lowerFunction(Module &module, const Function &function, bool region,
                 if (!pending.contains(name)) continue;
                 auto missing = builder.CreateLoad(builder.getInt1Ty(), pending.at(name));
                 if (function.unprovenWrites.contains(name)) {
-                    auto failure = BasicBlock::Create(context, "unwritten", body);
-                    auto success = BasicBlock::Create(context, "written", body);
-                    builder.CreateCondBr(missing, failure, success);
-                    builder.SetInsertPoint(failure);
-                    auto check = module.getOrInsertFunction(writeProof(function, name), builder.getInt32Ty());
-                    builder.CreateRet(builder.CreateCall(check));
-                    builder.SetInsertPoint(success);
+                    proveAssigned(missing, writeProof(function, name));
                 } else {
                     auto required = unbound.contains(name) ? builder.CreateNot(missingBinding(name)) : builder.getTrue();
                     propagate(builder.CreateAnd(missing, required), builder.getInt32(-ENODATA), row, location(-int32_t(i + 1)));
@@ -837,14 +862,15 @@ static void lowerFunction(Module &module, const Function &function, bool region,
             continue;
         }
         if (step.target == "_branch") {
-            builder.CreateCondBr(builder.CreateICmpNE(load(step.reads[0]), builder.getInt64(0)), next,
+            builder.CreateCondBr(builder.CreateICmpNE(load(step.reads[0], -1), builder.getInt64(0)), next,
                                  blocks.at(step.successors[1]));
             continue;
         }
         vector<Value *> arguments;
         bool checkBinding = step.target == "_isnullptr";
         if (!checkBinding)
-            for (auto &value : step.reads) arguments.push_back(load(value));
+            for (size_t i = 0; i < step.reads.size(); ++i)
+                arguments.push_back(load(step.reads[i], -int(i + 1)));
         if (function.continuations.contains(row)) {
             calls.push(row, arguments);
             continue;
@@ -1069,8 +1095,10 @@ static llvm::Function *buildModule(Module &module, const Kernel &kernel, Diagnos
             input = builder.CreateSelect(missing, builder.getInt64(0), input);
         }
         unbound.push_back(missing);
-        if (root.inputs[i].type == "bool")
+        if (root.inputs[i].type == "bool") {
+            input = builder.CreateFreeze(input);
             reject(builder, builder.CreateICmpUGT(input, builder.getInt64(1)), builder.getInt32(-EINVAL));
+        }
         arguments.push_back(input);
     }
     for (size_t i = 0; i < root.outputs.size(); ++i)
@@ -1198,6 +1226,64 @@ static string bindCalls(llvm::Function &entry) {
     return names;
 }
 
+class AssignmentProof {
+    using Formula = clang::dataflow::Formula;
+    llvm::DominatorTree dominance;
+    clang::dataflow::Arena arena;
+    clang::dataflow::WatchedLiteralsSolver solver{100'000};
+    llvm::DenseMap<Value *, const Formula *> predicates;
+
+    const Formula &nonzero(Value *value) {
+        if (auto number = llvm::dyn_cast<llvm::ConstantInt>(value)) return arena.makeLiteral(!number->isZero());
+        if (llvm::isa<llvm::UndefValue>(value)) return arena.makeAtomRef(arena.makeAtom());
+        if (auto known = predicates.lookup(value)) return *known;
+        auto &result = expression(value);
+        predicates[value] = &result;
+        return result;
+    }
+
+    const Formula &expression(Value *value) {
+        if (auto test = llvm::dyn_cast<llvm::ICmpInst>(value); test && test->isEquality()) {
+            auto left = test->getOperand(0), right = test->getOperand(1);
+            auto constant = llvm::dyn_cast<llvm::ConstantInt>(right);
+            if (left->getType()->isIntegerTy(1) || (constant && constant->isZero())) {
+                auto &same = arena.makeEquals(nonzero(left), nonzero(right));
+                return test->getPredicate() == llvm::CmpInst::ICMP_EQ ? same : arena.makeNot(same);
+            }
+        }
+        if (auto operation = llvm::dyn_cast<llvm::BinaryOperator>(value)) {
+            auto left = operation->getOperand(0), right = operation->getOperand(1);
+            if (operation->getOpcode() == llvm::Instruction::Or)
+                return arena.makeOr(nonzero(left), nonzero(right));
+            if (value->getType()->isIntegerTy(1)) {
+                if (operation->getOpcode() == llvm::Instruction::And)
+                    return arena.makeAnd(nonzero(left), nonzero(right));
+                if (operation->getOpcode() == llvm::Instruction::Xor)
+                    return arena.makeNot(arena.makeEquals(nonzero(left), nonzero(right)));
+            }
+        }
+        return arena.makeAtomRef(arena.makeAtom());
+    }
+
+  public:
+    explicit AssignmentProof(llvm::Function &entry) : dominance(entry) {}
+
+    bool impossible(BasicBlock *block) {
+        vector<const Formula *> conditions;
+        for (auto node = dominance.getNode(block); node; node = node->getIDom()) {
+            auto parent = node->getBlock();
+            auto branch = llvm::dyn_cast<llvm::CondBrInst>(parent->getTerminator());
+            if (!branch || branch->getSuccessor(0) == branch->getSuccessor(1)) continue;
+            for (unsigned side = 0; side < 2; ++side) {
+                if (!dominance.dominates(llvm::BasicBlockEdge(parent, branch->getSuccessor(side)), block)) continue;
+                auto &test = nonzero(branch->getCondition());
+                conditions.push_back(side ? &arena.makeNot(test) : &test);
+            }
+        }
+        return solver.solve(conditions).getStatus() == clang::dataflow::Solver::Result::Status::Unsatisfiable;
+    }
+};
+
 MachineCode generate(const Kernel &kernel, bool emit, Diagnostics &diagnostics) {
     llvm::InitializeNativeTarget();
     llvm::InitializeNativeTargetAsmPrinter();
@@ -1214,16 +1300,37 @@ MachineCode generate(const Kernel &kernel, bool emit, Diagnostics &diagnostics) 
     module.setDataLayout(machine->createDataLayout());
     auto entry = buildModule(module, kernel, diagnostics);
     optimize(module, *machine);
+    std::optional<AssignmentProof> proof;
+    vector<llvm::CallInst *> dead;
+    auto proven = [&](const string &symbol) {
+        auto check = module.getFunction(symbol);
+        if (!check || check->use_empty()) return true;
+        if (!proof) proof.emplace(*entry);
+        for (auto use : check->users()) {
+            auto call = llvm::dyn_cast<llvm::CallInst>(use);
+            if (!call || call->getFunction() != entry || !proof->impossible(call->getParent())) return false;
+            dead.push_back(call);
+        }
+        return true;
+    };
     for (auto &function : kernel.functions) {
+        for (auto location : function.unprovenReads) {
+            if (proven(readProof(function, location))) continue;
+            auto [row, column] = location;
+            const string &name = function.rows.at(row).reads.at(-column - 1).name;
+            throw Failure("cannot prove assignment to " + name + " before this read", "unassigned",
+                          instructionKey(function.name, row, column));
+        }
         for (auto &[name, row] : function.unprovenWrites) {
-            auto check = module.getFunction(writeProof(function, name));
-            if (!check || check->use_empty()) continue;
+            if (proven(writeProof(function, name))) continue;
             auto origin = "/lib/" + function.name + "/.param/" + name.substr(1);
             Failure missing("cannot prove a required output is written on every normal return path", "missing-write", origin);
             missing.notes.push_back({instructionKey(function.name, row), "return may be reached without writing " + name});
             throw missing;
         }
     }
+    for (auto call : dead) llvm::changeToUnreachable(call);
+    if (!dead.empty()) optimize(module, *machine);
     auto math = bindCalls(*entry);
     for (auto &function : llvm::make_early_inc_range(module))
         if (function.isDeclaration() && function.use_empty()) function.eraseFromParent();
