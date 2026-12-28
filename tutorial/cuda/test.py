@@ -333,7 +333,7 @@ def verify_resume(store, handle, example, inputs, output, expected, printed):
     print(f"PASS {example} vid={identifier} across four processes")
 
 
-def verify_launch_geometry(store, handle, target, temporary):
+def publish_pair_sums(store, handle, target, temporary, shape):
     source = '''def cuda/_pairs([4]float64 #values) -> ([2]float64 #sums) {
         cuda = r#"extern "C" __global__ void _pairs(const double *values, double *sums) {
     extern __shared__ double pair[];
@@ -350,12 +350,12 @@ def verify_launch_geometry(store, handle, target, temporary):
         _println(result[0], result[1])
     }'''
     subprocess.run([layout, "/dev/stdin", store], input=source, text=True, check=True)
-    definition = Definition(handle, "cuda/_pairs")
-    shape = (1, 2, 1, 1, 2, 1, 16)
-    definition.publish(target, temporary, shape)
+    Definition(handle, "cuda/_pairs").publish(target, temporary, shape)
+
+
+def verify_launch_geometry(store, handle, target, shape):
     assert execute(store, "/lib/pairs") == ["3.0 8.0"]
-    image = target.path
-    address = address_of(*definition.path(image))
+    address = address_of(*Definition(handle, "cuda/_pairs").path(target.path))
     size, attributes = struct.unpack("<QH", ctypes.string_at(address, 10))
     record = address + header_size + size + attributes - 28
     assert ctypes.string_at(record, 28) == struct.pack("<7I", *shape)
@@ -365,6 +365,50 @@ def verify_launch_geometry(store, handle, target, temporary):
     ctypes.memmove(record, struct.pack("<7I", *shape), 28)
     assert execute(store, "/lib/pairs") == ["3.0 8.0"]
     print("PASS inline CUDA source, two-dimensional launch, shared memory and invalid dimensions")
+
+
+def publish_features(store, handle, target, temporary, counts):
+    source = '''def cuda/_scale(float64 #factor) -> (inplace []float64 #values) {
+        cuda = r#"extern "C" __global__ void _scale(double factor, double *values, unsigned long long count) {
+    unsigned index = blockIdx.x * blockDim.x + threadIdx.x;
+    if (index < count) values[index] *= factor;
+}"#
+    }
+    def Features/ {
+        values:[]float64
+    }
+    def upload_features(*[]float64 #input) -> (*Features/ #state) {
+        cuda/_h2d(*input) -> (*state)/values
+    }
+    def activate_features(*[]float64 #input) -> (*[]float64 #output) {
+        upload_features(*input) -> state/:Features/
+        cuda/_scale(2.0) -> state/values
+        cuda/_d2h(state/values) -> *output
+    }'''
+    for count in counts:
+        values = ", ".join(str(float(index - 1)) for index in range(count))
+        source += f'\ndef values{count}() -> (*[]float64 #out) {{ compactarray/_fill({values}) -> *out }}'
+    subprocess.run([layout, "/dev/stdin", store], input=source, text=True, check=True)
+    Definition(handle, "cuda/_scale").publish(target, temporary)
+
+
+def verify_feature_lengths(store, handle, counts):
+    for count in counts:
+        execute(store, f"/lib/values{count}", bindings=[f"--write=/data{count}"])
+        bindings = [f"--read=/data{count}", f"--write=/output{count}"]
+        identifier = execute(store, "/lib/activate_features", 3, bindings=bindings)
+        key = f"/vthread/@uint64:{identifier}/@uint32:1/state/values".encode()
+        datatype = f"[{count}]float64".encode()
+        tensor = device_resource(handle, key, None, datatype)
+        execute(store, identifier, 1)
+        assert device_resource(handle, key, None, datatype) == tensor
+        assert execute(store, identifier) == []
+        verify_released(handle, tensor[0])
+        destination = f"/output{count}".encode()
+        address = address_of(handle, destination, len(destination), None, text_strict)
+        result = struct.unpack(f"<{count}d", ctypes.string_at(address + header_size, count * 8))
+        assert result == tuple(2 * (index - 1) for index in range(count))
+    print("PASS runtime array lengths in CUDA structure fields across upload, resume and release")
 
 
 def verify_shared_tensor(store, handle):
@@ -470,6 +514,8 @@ def verify_lifetime(store):
 
 def run(options, temporary):
     target = None if options.layout_only else cuda_target()
+    launch = (1, 2, 1, 1, 2, 1, 16)
+    counts = (4, 131)
     destination = temporary
     if options.publish:
         destination = options.publish.resolve()
@@ -498,6 +544,9 @@ def run(options, temporary):
                 raise ValueError(f"/lib/{name} must take no arguments and return no values")
         for kernel in kernels:
             Definition(handle, f"cuda/{kernel.stem}").publish(target, temporary)
+        if not options.publish:
+            publish_pair_sums(store, handle, target, temporary, launch)
+            publish_features(store, handle, target, temporary, counts)
     finally:
         space.kvspaceClose(handle)
     if options.layout_only:
@@ -523,7 +572,8 @@ def run(options, temporary):
             print("PASS deferred starts and repeated CUDA execution in one process")
             handle = space.kvspaceConnect(store.encode())
             try:
-                verify_launch_geometry(store, handle, target, temporary)
+                verify_launch_geometry(store, handle, target, launch)
+                verify_feature_lengths(store, handle, counts)
                 verify_shared_tensor(store, handle)
                 verify_external_release(store, handle)
                 verify_resume(store, handle, "dot_product", {"left": b"[4]float64", "right": b"[4]float64"},
