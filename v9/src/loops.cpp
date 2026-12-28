@@ -224,11 +224,6 @@ class Flow {
             for (auto &[name, position] : uses) {
                 if (region.inplace.contains(name) || (name.starts_with('*') && definitions.contains(name)) ||
                     (name.starts_with("[0,") && uses.contains("*" + name)) || !needed(entry, name, &body)) continue;
-                if (function.inplace.contains(name) && scalar(bind(position).type) && !definitions.contains(name)) {
-                    missed.push_back({instructionKey(function.name, position.first),
-                                      "read-only region needs a binding for possibly uninitialized " + name});
-                    return;
-                }
                 if (!initialized(entry, name)) {
                     missed.push_back({instructionKey(function.name, position.first),
                                       "no dominating initialization for " + name});

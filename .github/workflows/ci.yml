@@ -2695,6 +2695,33 @@ jobs:
               for name in ["adjust", "relay_adjust"]:
                   compile_code(name)
                   assert execute("test_adjust") == "-2 0 7"
+              layout("""def sum_state(*int64 #count) -> (optional inplace *int64 #state) {
+                  total:int64 = 0
+                  index:int64 = 0
+                  while (index < *count) {
+                      total = total + *state
+                      index = index + 1
+                  }
+                  _println(total)
+                  if (!isnullptr(state)) { total -> *state }
+              }
+              def exercise_state() -> () {
+                  current:int64 = 3
+                  sum_state(5) -> current
+                  sum_state(0) -> empty:int64
+                  sum_state(0) -> _
+                  _println(current, empty)
+              }
+              def uninitialized_read() -> () { sum_state(1) -> empty:int64 }
+              def unbound_read() -> () { sum_state(1) -> _ }""")
+              for compiled in (False, True):
+                  if compiled:
+                      assert compile_code("sum_state") == f"/lib/sum_state/.region/4/{processor}"
+                  result = subprocess.run(["bin/kvlang","run",store,"/lib/exercise_state","--statistics"],check=True,text=True,capture_output=True)
+                  assert result.stdout == "15\n0\n0\n15 0\n" and ("backedges=5" in result.stderr) != compiled, result
+                  for name, reason in (("uninitialized_read","No such file"),("unbound_read","[unbound-parameter]")):
+                      failed = subprocess.run(["bin/kvlang","run",store,"/lib/"+name],text=True,capture_output=True)
+                      assert failed.returncode and "/lib/sum_state/.text/[6,0]" in failed.stderr and reason in failed.stderr, failed
               layout("""def fill(*int64 #amount) -> (inplace *int64 #out) {
                   if (*amount > 0) { 11 -> *out } else { *out + 1 -> *out }
               }
