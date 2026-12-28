@@ -2974,7 +2974,7 @@ pub(crate) fn field_body(ty: &str, default: Option<&Expr>) -> Result<Vec<u8>, St
     let zero = field_scalar(&kind, None)?;
     if count > u32::MAX as usize / zero.len() { return Err(invalid()); }
     match default {
-        None => Ok(zero.repeat(count)),
+        None => Ok(Vec::new()),
         Some(value) if value.op == "[]" && value.args.is_empty() => Ok(zero.repeat(count)),
         Some(value) if value.op == "[...]" && value.args.len() == 1 => {
             Ok(field_scalar(&kind, value.args.first())?.repeat(count))

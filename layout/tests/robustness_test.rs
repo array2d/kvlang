@@ -243,6 +243,7 @@ fn struct_defaults_preserve_typed_paths_and_element_bytes() {
     pair:[2]int64=[4,5]
     narrow:[2,2]int16=[1,-2,3,-4]
     ones:[3]uint8=[1 ...]
+    projection:[28,4096,32,34]uint8
     cleared:[1]uint32=[]
     flags:[2]bool=[true,false]
     chinese:[]char/utf32="汉"
@@ -256,6 +257,7 @@ fn struct_defaults_preserve_typed_paths_and_element_bytes() {
         ("pair", [4i64, 5].into_iter().flat_map(i64::to_le_bytes).collect()),
         ("narrow", [1i16, -2, 3, -4].into_iter().flat_map(i16::to_le_bytes).collect()),
         ("ones", vec![1; 3]),
+        ("projection", vec![]),
         ("cleared", vec![0; 4]),
         ("flags", vec![1, 0]),
         ("chinese", ('汉' as u32).to_le_bytes().to_vec()),
@@ -265,6 +267,7 @@ fn struct_defaults_preserve_typed_paths_and_element_bytes() {
         assert!(!value.is_empty(), "{field}");
         assert_eq!(body(&value), expected, "{field}");
     }
+    assert_eq!(kv.langtype_of("/lib/Point/projection"), "[28,4096,32,34]uint8");
     assert_eq!(kv.langtype_of("/lib/Point/narrow"), "[2,2]int16");
     let before = kv.get_one("/lib/Point/pair");
     for invalid in [

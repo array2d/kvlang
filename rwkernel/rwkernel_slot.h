@@ -67,6 +67,36 @@ static inline bool slot_is(KVLangSlice slice, const char *type) {
     return slice.length == strlen(type) && !memcmp(slice.data, type, slice.length);
 }
 
+static inline int slot_list_members(void *space, const kvspace_anchor_t *anchor, kvspace_listing_t *listing) {
+    int status = kvspaceListMembers(space, NULL, 0, anchor, KVSPACE_KEY_SEGMENTS, listing);
+    if (status || !listing->count) return status;
+    if (listing->count > (SIZE_MAX - listing->bytes) / sizeof *listing->members) return -EOVERFLOW;
+    listing->member_capacity = listing->count;
+    listing->data_capacity = listing->bytes;
+    listing->members = malloc(listing->count * sizeof *listing->members + listing->bytes);
+    if (!listing->members) return -ENOMEM;
+    listing->data = (void *)(listing->members + listing->count);
+    return kvspaceListMembers(space, NULL, 0, anchor, KVSPACE_KEY_SEGMENTS, listing);
+}
+
+static inline int slot_visit_leaves(void *space, const kvspace_anchor_t *directory,
+                                    int (*visit)(void *, const kvspace_anchor_t *, const kvspace_segment_t *)) {
+    kvspace_listing_t listing = {0};
+    int status = slot_list_members(space, directory, &listing);
+    for (uint64_t index = 0; !status && index < listing.count; ++index) {
+        const kvspace_segment_t *name = &listing.members[index];
+        if (name->directory) {
+            kvspace_anchor_t child;
+            status = kvspaceAnchorOf(space, name, 1, directory, KVSPACE_KEY_SEGMENTS, &child);
+            if (!status) status = slot_visit_leaves(space, &child, visit);
+        } else {
+            status = visit(space, directory, name);
+        }
+    }
+    free(listing.members);
+    return status;
+}
+
 static inline int slot_struct_prototype(void *space, const kvspace_anchor_t *library, const char *type) {
     size_t length = strlen(type);
     if (length < 7 || strncmp(type, "/lib/", 5) || type[length - 1] != '/') return -EINVAL;
@@ -328,8 +358,8 @@ static inline int compact_vector(const RWKernelCall *call, const uint8_t *data, 
     return slot_put(call, type, data, count * width);
 }
 
-static inline int compact_create(void *space, KVLangSlice destination, const kvspace_anchor_t *anchor,
-                                 const char *type, const KVLangSlot *values, unsigned count) {
+static inline int compact_initialize(void *space, const void *key, uint64_t length, const kvspace_anchor_t *anchor,
+                                     kvspace_key_format_t format, const char *type, const KVLangSlot *values, unsigned count) {
     CompactShape shape;
     int status = compact_shape((KVLangSlice){(const uint8_t *)type, strlen(type)}, NULL, 0, NULL, &shape);
     if (status) return status;
@@ -337,8 +367,7 @@ static inline int compact_create(void *space, KVLangSlice destination, const kvs
     if (count > 1 && count != shape.elements) return -EINVAL;
     for (unsigned index = 0; index < count; ++index)
         if (values[index].body.length != shape.width || !slot_is(values[index].type, shape.element)) return -EINVAL;
-    uint8_t *wire = kvlangXvalueNewKey(space, destination.data, destination.length, anchor,
-                                       KVSPACE_KEY_BINARY, NULL, size, type);
+    uint8_t *wire = kvlangXvalueNewKey(space, key, length, anchor, format, NULL, size, type);
     if (!wire)
         return -ENOMEM;
     uint8_t *body = wire + KVSPACE_XVALUE_HEAD_LEN;
@@ -349,4 +378,9 @@ static inline int compact_create(void *space, KVLangSlice destination, const kvs
             memcpy(body + index * shape.width, values[count == 1 ? 0 : index].body.data, shape.width);
     }
     return 0;
+}
+
+static inline int compact_create(void *space, KVLangSlice destination, const kvspace_anchor_t *anchor,
+                                 const char *type, const KVLangSlot *values, unsigned count) {
+    return compact_initialize(space, destination.data, destination.length, anchor, KVSPACE_KEY_BINARY, type, values, count);
 }

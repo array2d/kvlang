@@ -1110,48 +1110,24 @@ static int rebind_inputs(const Frame *frame, TailInput *inputs, uint16_t reads) 
     return 0;
 }
 
-static int list_members(void *space, const kvspace_anchor_t *anchor, kvspace_listing_t *listing) {
-    REQUIRE_SUCCESS(kvspaceListMembers(space, NULL, 0, anchor, KVSPACE_KEY_SEGMENTS, listing));
-    if (!listing->count) return 0;
-    listing->member_capacity = listing->count;
-    listing->data_capacity = listing->bytes;
-    listing->members = malloc(listing->count * sizeof *listing->members + listing->bytes);
-    if (!listing->members) return -ENOMEM;
-    listing->data = (void *)(listing->members + listing->count);
-    return kvspaceListMembers(space, NULL, 0, anchor, KVSPACE_KEY_SEGMENTS, listing);
-}
-
-static int release_devices(void *space, const kvspace_anchor_t *directory) {
-    kvspace_listing_t listing = {0};
-    int status = list_members(space, directory, &listing);
-    for (uint64_t index = 0; !status && index < listing.count; ++index) {
-        kvspace_segment_t *name = &listing.members[index];
-        if (name->directory) {
-            kvspace_anchor_t child;
-            status = kvspaceAnchorOf(space, name, 1, directory, KVSPACE_KEY_SEGMENTS, &child);
-            if (!status) status = release_devices(space, &child);
-        } else {
-            kvspace_resource_t resource;
-            uint64_t length;
-            status = kvspaceReadResource(space, name, 1, directory, KVSPACE_KEY_SEGMENTS, &resource, NULL, 0, &length);
-            if (status == KVSPACE_MISSING) status = 0;
-            else if (!status && resource.storage == KVSPACE_STORAGE_DEVICE_MEMORY)
-                status = kvspaceFree(space, name, 1, directory, KVSPACE_KEY_SEGMENTS);
-        }
-    }
-    free(listing.members);
-    return status;
+static int release_device(void *space, const kvspace_anchor_t *directory, const kvspace_segment_t *name) {
+    kvspace_resource_t resource;
+    uint64_t length;
+    int status = kvspaceReadResource(space, name, 1, directory, KVSPACE_KEY_SEGMENTS, &resource, NULL, 0, &length);
+    if (status == KVSPACE_MISSING) return 0;
+    if (status || resource.storage != KVSPACE_STORAGE_DEVICE_MEMORY) return status;
+    return kvspaceFree(space, name, 1, directory, KVSPACE_KEY_SEGMENTS);
 }
 
 int releasevthreaddevices(KVLangRuntime *runtime, uint64_t identifier) {
     kvspace_anchor_t thread;
     REQUIRE_SUCCESS(thread_anchor(runtime->kvspace, identifier, &thread));
-    return release_devices(runtime->kvspace, &thread);
+    return slot_visit_leaves(runtime->kvspace, &thread, release_device);
 }
 
 static int release_locals(const Frame *frame, const TailInput *inputs, uint16_t reads) {
     kvspace_listing_t listing = {0};
-    int status = list_members(frame->space, &frame->stack, &listing);
+    int status = slot_list_members(frame->space, &frame->stack, &listing);
     for (uint64_t index = 0; !status && index < listing.count; ++index) {
         kvspace_segment_t name = listing.members[index];
         int32_t column;

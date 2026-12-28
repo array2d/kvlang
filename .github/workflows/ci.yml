@@ -1837,6 +1837,19 @@ jobs:
                                       input="def test() -> () { "+invalid+" }")
               assert failed.returncode and "layout failed" in failed.stderr, (invalid,failed)
           assert run().stdout == "12 58 25 72\n12 58 21 72\n"
+          layout("""def TensorGroup/ { vacant:[2,3]int64; preset:[2]int64=[3,7]; cleared:[1]int64=[]; text:[]char/utf32 }
+          def TensorHolder/ { tensors/:TensorGroup/={}; result:[2]float64 }
+          def test() -> () {
+            {} -> sample/:TensorHolder/
+            _println(sample/tensors/vacant[0,0],sample/tensors/vacant[1,2],sample/tensors/preset[1],sample/tensors/cleared[0],sample/result[1])
+            5 -> sample/tensors/vacant[1,2]
+            9 -> sample/tensors/preset[1]
+            0.25 -> sample/result[1]
+            _println(sample/tensors/vacant[1,2],sample/tensors/preset[1],sample/result[1])
+            struct/_new() -> sample/
+            _println(sample/tensors/vacant[1,2],sample/tensors/preset[1],sample/result[1])
+          }""")
+          assert run().stdout == "0 0 7 0 0.0\n5 9 0.25\n0 7 0.0\n"
           layout("def storage/init() -> () {}\ndef previous() -> () { storage/init() }")
           layout("""lib storage {
             /work/point:int64 = 83
