@@ -169,7 +169,7 @@ def empty() -> () {
             int result = single ? stepvthread(&runtime, identifier) : runvthread(&runtime, identifier);
             if (result != KVLANG_DEVICE) return result;
             result = kvlang_cuda_service(&runtime, store);
-            if (result) return failvthread(&runtime, identifier, result);
+            if (result) return interruptvthread(&runtime, identifier, result);
         }
     };
     auto destroy = [&](uint64_t identifier) {
@@ -180,6 +180,12 @@ def empty() -> () {
     };
     uint64_t thread;
     assert(!createvthread(&runtime, "transform", nullptr, 0, 0, &thread));
+    int claim = kvlang_cuda_claim(store, thread);
+    assert(claim >= 0 && kvlang_cuda_claim(store, thread) == -EBUSY);
+    close(claim);
+    claim = kvlang_cuda_claim(store, thread);
+    assert(claim >= 0);
+    close(claim);
     assert(!advance(thread, true));
     std::string path = "/vthread/@uint64:" + std::to_string(thread) + "/@uint32:1/";
     kvspace_anchor_t stack;

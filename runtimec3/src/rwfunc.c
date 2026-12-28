@@ -1720,10 +1720,12 @@ static int current_frame(KVLangRuntime *runtime, uint64_t identifier, const char
     Slot status;
     REQUIRE_SUCCESS(thread_anchor(runtime->kvspace, identifier, &frame->thread));
     REQUIRE_SUCCESS(lookup_at(runtime->kvspace, &frame->thread, "‥status", &status));
-    if (slot_is(status.body, "host") && !strcmp(state, "running"))
-        return KVLANG_HOST;
-    if (!slot_is(status.body, state))
-        return -EINVAL;
+    if (!slot_is(status.body, state)) {
+        if (strcmp(state, "running")) return -EINVAL;
+        if (slot_is(status.body, "host")) return KVLANG_HOST;
+        if (!slot_is(status.body, "paused")) return -EINVAL;
+        REQUIRE_SUCCESS(thread_status(runtime->kvspace, identifier, "running"));
+    }
     Position position;
     REQUIRE_SUCCESS(position_at(runtime->kvspace, &frame->thread, "‥pc", &position));
     REQUIRE_SUCCESS(kvspaceAnchorOf(runtime->kvspace, "/lib/", 5, NULL, KVSPACE_TEXT_STRICT, &frame->library));
@@ -1768,12 +1770,14 @@ static int record_step(const Frame *frame, int status) {
         REQUIRE_SUCCESS(thread_status(frame->space, frame->identifier, "done"));
     } else if (status == KVLANG_HOST) {
         REQUIRE_SUCCESS(thread_status(frame->space, frame->identifier, "host"));
+    } else if (status == KVLANG_SUSPENDED) {
+        REQUIRE_SUCCESS(thread_status(frame->space, frame->identifier, "paused"));
     }
     return status;
 }
 
-int failvthread(KVLangRuntime *runtime, uint64_t identifier, int status) {
-    if (status >= 0) return -EINVAL;
+int interruptvthread(KVLangRuntime *runtime, uint64_t identifier, int status) {
+    if (status >= 0 && status != KVLANG_SUSPENDED) return -EINVAL;
     Frame frame = {0};
     REQUIRE_SUCCESS(current_frame(runtime, identifier, "running", &frame));
     return record_step(&frame, status);
@@ -1882,7 +1886,7 @@ static int interpret(KVLangRuntime *runtime, uint64_t identifier, uint64_t *writ
     }
     int status = advance(runtime, identifier, false, false, NULL);
     if (count) REQUIRE_SUCCESS(read_results(&frame, writes, count, status != KVLANG_DONE));
-    if (status == KVLANG_HOST) return -ENOTSUP;
+    if (status == KVLANG_HOST || status == KVLANG_DEVICE) return -ENOTSUP;
     return status == KVLANG_DONE ? 0 : status;
 }
 

@@ -100,7 +100,7 @@ int kvlang_cuda_service(KVLangRuntime *runtime, const char *connection);
 int kvlang_cuda_detach(KVLangRuntime *runtime, const char *connection, uint64_t completed);
 #endif
 
-int failvthread(KVLangRuntime *runtime, uint64_t identifier, int status);
+int interruptvthread(KVLangRuntime *runtime, uint64_t identifier, int status);
 int bindhostoperand(KVLangRuntime *runtime, uint64_t identifier, int column, KVLangSlot *operand, KVLangBinding *binding);
 int completehostcall(KVLangRuntime *runtime, uint64_t identifier, int status);
 int runvthread(KVLangRuntime *runtime, uint64_t identifier);

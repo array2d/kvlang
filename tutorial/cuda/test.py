@@ -2,6 +2,7 @@ import argparse
 import ctypes
 from contextlib import contextmanager
 import itertools
+import math
 import os
 from pathlib import Path
 import re
@@ -37,6 +38,7 @@ space.kvspaceRealloc.argtypes = (*path_arguments, length, length, ctypes.POINTER
 
 text_strict = 4
 header_size = 16
+inline, device_memory = 0, 3
 language_type, architecture, signature, dependencies, publication = 1, 3, 4, 5, 9
 scalar_types = {b"int64": 1, b"bool": 2, b"float64": 4}
 read_array, write_array, inplace_array = 229, 227, 32
@@ -54,6 +56,12 @@ class Target(ctypes.Structure):
 def check(status, key):
     if status:
         raise OSError(-status, os.strerror(-status), key)
+
+
+def address_of(handle, key, size, anchor, encoding):
+    offset = length()
+    check(space.kvspaceResolveOffset(handle, key, size, anchor, encoding, ctypes.byref(offset)), key)
+    return space.kvspaceXvalueInProcessAddress(handle) + offset.value
 
 
 def cuda_target():
@@ -79,9 +87,7 @@ class Definition:
         return self.handle, key, len(key), self.anchor, text_strict
 
     def read(self, key):
-        offset = length()
-        check(space.kvspaceResolveOffset(*self.path(key), ctypes.byref(offset)), key)
-        address = space.kvspaceXvalueInProcessAddress(self.handle) + offset.value
+        address = address_of(*self.path(key))
         return ctypes.string_at(address + header_size, length.from_address(address).value)
 
     def write(self, key, body, datatype, metadata=()):
@@ -146,6 +152,96 @@ def holder(store):
         process.stdout.close()
 
 
+def execute(store, entry, steps=0, error=None):
+    start = entry.startswith("/")
+    command = [runner, "run" if start else "resume", store, entry]
+    if steps:
+        command.append(f"--steps={steps}")
+    result = subprocess.run(command, capture_output=True, text=True, timeout=30)
+    if error:
+        assert result.returncode == 1 and error in result.stderr and not result.stdout, result
+        return result.stderr
+    result.check_returncode()
+    identifier = re.search(r"^vid=(\d+)$", result.stderr, re.MULTILINE)[1]
+    assert start or identifier == entry, result
+    if steps:
+        assert f"paused vid={identifier}" in result.stderr and not result.stdout, result
+        return identifier
+    return result.stdout.splitlines()
+
+
+def verify_resume(store, handle, example, inputs, output, expected, printed):
+    identifier = execute(store, f"/lib/tutorial/{example}", 2)
+    root = f"/vthread/@uint64:{identifier}/".encode()
+    thread = ctypes.pointer(Anchor())
+    check(space.kvspaceAnchorOf(handle, root, len(root), None, text_strict, thread), root)
+
+    def address_of_slot(name):
+        key = (name if name.startswith("‥") else "@uint32:1/" + name).encode()
+        return address_of(handle, key, len(key), thread, text_strict)
+
+    def value(name, storage, datatype):
+        address = address_of_slot(name)
+        size, attributes, kind = struct.unpack("<QHB", ctypes.string_at(address, 11))
+        body = address + header_size
+        metadata = ctypes.string_at(body + size, attributes)
+        assert kind == storage and metadata.startswith(struct.pack("<BH", language_type, len(datatype)) + datatype), name
+        data = ctypes.string_at(body, size)
+        if storage == device_memory:
+            dimensions = datatype[1:datatype.index(b"]")].split(b",")
+            assert size == 96 and struct.unpack_from("<Q", data, 88)[0] == math.prod(map(int, dimensions)) * 8
+        return address, data
+
+    def absent(name):
+        try:
+            address_of_slot(name)
+        except FileNotFoundError:
+            return
+        raise AssertionError(f"{name} was not released")
+
+    def position(row):
+        assert value("‥pc", inline, b"[2]int32")[1] == struct.pack("<II", 1, row)
+        assert value("‥status", inline, b"[]char/utf8")[1] == b"paused"
+
+    position(3)
+    tensors = {name: value(name, device_memory, datatype) for name, datatype in inputs.items()}
+    assert len(set(data for _, data in tensors.values())) == len(inputs)
+    absent("result")
+    execute(store, identifier, 1)
+    position(4)
+    for name, datatype in inputs.items():
+        assert value(name, device_memory, datatype) == tensors[name]
+    name, datatype = output
+    product = value(name, device_memory, datatype)
+    if name not in inputs:
+        assert product[1] not in [data for _, data in tensors.values()]
+    absent("result")
+    execute(store, identifier, 1)
+    position(5)
+    assert value(name, device_memory, datatype) == product
+    assert value("result", inline, datatype)[1] == struct.pack(f"<{len(expected)}d", *expected)
+    assert execute(store, identifier) == printed
+    assert value("‥status", inline, b"[]char/utf8")[1] == b"done"
+    for key in set(inputs) | {name}:
+        absent(key)
+    execute(store, identifier, error=f"kvlang resume {identifier}:")
+    print(f"PASS {example} vid={identifier} across four processes")
+
+
+def verify_lifetime(store):
+    identifier = execute(store, "/lib/tutorial/mixed", 1)
+    assert execute(store, identifier) == ["40"]
+    execute(store, "/lib/tutorial/activation", error="[device-holder]")
+    with holder(store):
+        duplicate = subprocess.run([runner, "holder", store], capture_output=True, timeout=10)
+        assert duplicate.returncode == 1 and b"kvlang holder:" in duplicate.stderr
+        identifier = execute(store, "/lib/tutorial/activation", 2)
+    with holder(store):
+        error = execute(store, identifier, error="[stale-device-memory]")
+        assert "/lib/tutorial/activation/.text/[3,0]" in error
+    print("PASS scalar resume, missing holder, duplicate holder and expired allocation")
+
+
 def run(options, temporary):
     target = None if options.layout_only else cuda_target()
     destination = temporary
@@ -189,8 +285,19 @@ def run(options, temporary):
             if not matches:
                 raise AssertionError(f"{example.name} {reason}")
             print(f"PASS {example.name}  {output.splitlines()}")
+        if not options.publish:
+            handle = space.kvspaceConnect(store.encode())
+            try:
+                verify_resume(store, handle, "dot_product", {"left": b"[4]float64", "right": b"[4]float64"},
+                              ("product", b"[1]float64"), [5.5], ["5.5"])
+                verify_resume(store, handle, "activation", {"values": b"[2,2]float64"},
+                              ("values", b"[2,2]float64"), [0.0, 0.0, 0.0, 2.5], ["0.0", "2.5"])
+            finally:
+                space.kvspaceClose(handle)
     if options.publish:
         print(store)
+    else:
+        verify_lifetime(store)
 
 
 if __name__ == "__main__":

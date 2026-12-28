@@ -323,7 +323,7 @@ static int run(KVLangRuntime *runtime, uint64_t identifier, char **arguments, ui
 #ifdef KVLANG_CUDA_HOST
         if (status == KVLANG_DEVICE) {
             status = kvlang_cuda_service(runtime, arguments[2]);
-            if (status) status = failvthread(runtime, identifier, status);
+            if (status) status = interruptvthread(runtime, identifier, status);
             continue;
         }
 #endif
@@ -413,8 +413,12 @@ int main(int count, char **arguments) {
         bool finished = status != KVLANG_SUSPENDED && (memory.mappings || memory.key.path.length ||
                                                        !strcmp(arguments[1], "resume"));
         int released = kvlang_cuda_detach(&runtime, arguments[2], finished ? identifier : 0);
-        close(claim);
         if (status >= 0 && released) status = released;
+#endif
+        if (status == KVLANG_SUSPENDED)
+            status = interruptvthread(&runtime, identifier, KVLANG_SUSPENDED);
+#ifdef KVLANG_CUDA_HOST
+        close(claim);
 #endif
         if (status == KVLANG_SUSPENDED) {
             fprintf(stderr, "paused vid=%" PRIu64 "\n", identifier);
