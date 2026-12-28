@@ -37,6 +37,7 @@ typedef struct RWKernel {
     struct RWKernel *next;
     Source *sources;
     kvspace_anchor_t definition;
+    kvspace_anchor_t parameters;
     RWKernelPage *page;
     int64_t publication;
 } RWKernel;
@@ -67,12 +68,23 @@ typedef struct {
     bool variable_length;
 } RWKernelParameter;
 
+typedef struct {
+    const char *name;
+    const char *owner;
+    const char *path;
+    const kvspace_anchor_t *library;
+} RWKernelRequest;
+
 extern const RWKernelTarget rwkernel_native;
 const RWKernelTarget *rwkernel_cuda_target(void);
 #ifdef KVLANG_CUDA
 int rwkernel_cuda_allocate(KVLangRuntime *runtime, KVLangSlice path, const char *type, size_t bytes);
 #endif
 const RWKernel *rwkernel_builtin(const char *name);
+int rwkernel_acquire(KVLangRuntime *runtime, RWKernelRequest request, const RWKernel **result);
+int rwkernel_release(KVLangRuntime *runtime, int status);
+int rwkernel_dispatch(KVLangRuntime *runtime, const RWKernel *kernel, const uint64_t *reads,
+                      uint64_t *writes, size_t rows, uint8_t *types, const KVLangBindings *bindings);
 int rwkernel_release_page(RWKernelPage **link);
 int rwkernel_check_parameters(void *space, const RWKernel *kernel, RWKernelParameter *parameters);
 int rwkernel_image(void *space, const kvspace_anchor_t *library, const char *name, RWKernelImage *image);

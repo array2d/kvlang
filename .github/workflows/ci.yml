@@ -2149,6 +2149,15 @@ jobs:
                   _println(response)
               }""".replace("PORT",str(server.server_port)))
               assert run().stdout=="(HTTP 400) localA\0B\n"
+          for name in ("add","branch","goto"):
+              layout("""def NAME(*int64 #value) -> (*int64 #out) { *value + 1 -> *out }
+              def test() -> () {
+                  NAME(5) -> answer:int64
+                  _println(answer)
+              }""".replace("NAME", name))
+              blocked = subprocess.run(["bin/v9","compile",store,"/lib/"+name],capture_output=True,text=True)
+              assert blocked.returncode and f"_{name} already belongs to a rwkernel" in blocked.stderr, blocked
+              assert run().stdout == "6\n"
           directory.cleanup()
           PY
           python3 - <<'PROOF'
