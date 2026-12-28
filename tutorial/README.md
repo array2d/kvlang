@@ -137,7 +137,7 @@ bin/kvlang resume "$store" "$vid"
 
 ## CPU 回归
 
-先按[构建说明](../README_CN.md)准备 KVSpace v0.3.46、layout、runtimec3 和 v9。在仓库根目录执行以下命令。省略 `--v9-bin` 只跑解释执行。加上该参数后，对通过输出检查的程序另外建立独立的 KVSpace，运行 v9 后逐行核对相同的期望输出。v9 可以保留部分解释执行。
+先按[构建说明](../README_CN.md)准备 KVSpace v0.3.47、layout、runtimec3 和 v9。在仓库根目录执行以下命令。省略 `--v9-bin` 只跑解释执行。加上该参数后，对通过输出检查的程序另外建立独立的 KVSpace，运行 v9 后逐行核对相同的期望输出。v9 可以保留部分解释执行。
 
 ```bash
 python3 -B tutorial/test.py --kvspace=shm:///tmp/kvlang-tutorial --filter=08-leetcode/ --v9-bin=bin/v9
