@@ -2966,6 +2966,9 @@ pub(crate) fn field_body(ty: &str, default: Option<&Expr>) -> Result<Vec<u8>, St
         });
     }
     if !ty.starts_with('[') { return field_scalar(ty, default); }
+    if default.is_none() && ty.strip_prefix("[]").is_some_and(super::langtype::valid_scalar) {
+        return Ok(Vec::new());
+    }
     let (dimensions, kind) = super::kvkind::parse_langtype(ty);
     if dimensions.is_empty() || dimensions.len() > 64 || dimensions.iter().any(|size| *size <= 0) {
         return Err(invalid());

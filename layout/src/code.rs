@@ -3239,6 +3239,20 @@ def lookup(*'int64'Box/ #table) -> (*int64 #result) {
     }
 
     #[test]
+    fn structure_array_fields_can_bind_a_runtime_length() {
+        let (_store, mut library) = test_library("array-field-length");
+        compile(&mut library, "def Request/ { draws:[]float64; flags:[]bool }").unwrap();
+        for (field, kind) in [("draws", "[]float64"), ("flags", "[]bool")] {
+            let key = format!("/lib/Request/{field}");
+            assert_eq!(library.langtype_of(&key), kind);
+            assert!(kvkind::body(&library.get_one(&key)).is_empty());
+        }
+        for kind in ["[]int128", "[]map", "[][]float64", "[0]float64"] {
+            assert!(compile(&mut library, &format!("def Invalid/ {{ value:{kind} }}")).is_err(), "{kind}");
+        }
+    }
+
+    #[test]
     fn structure_prototypes_materialize_nested_defaults_in_dependency_order() {
         let (_store, mut library) = test_library("nested-prototypes");
         let source = "def Group/ { entry/:Entry/={}; entry:int64=42 }

@@ -3000,6 +3000,24 @@ jobs:
               assert execute("sample_fields") == "2 7 15"
               assert compile_code("sample_record") == f"/lib/_sample_record/{processor}"
               assert execute("sample_fields") == "2 7 15"
+              layout("""def Request/ { draws:[]float64 }
+              def last_draw(*Request/ #request) -> (*float64 #result) {
+                  compactarray/_numel((*request)/draws) -> size:int64
+                  compactarray/_at((*request)/draws, size - 1) -> *result
+              }
+              def sample_draws() -> () {
+                  request/:Request/ = {}
+                  a:[]float64 = [0.1,0.25]
+                  b:[]float64 = [0.5,0.75,0.875]
+                  compactarray/_copy(a) -> request/draws
+                  last_draw(request/) -> first:float64
+                  compactarray/_copy(b) -> request/draws
+                  last_draw(request/) -> second:float64
+                  _println(first,second)
+              }""")
+              assert execute("sample_draws") == "0.25 0.875"
+              assert compile_code("last_draw") == f"/lib/_last_draw/{processor}"
+              assert execute("sample_draws") == "0.25 0.875"
               for partial in [False,True]:
                   source = """def fetch(*'int64'int64 #data) -> (*int64 #out) {
                       5 -> index:int64
