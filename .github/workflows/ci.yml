@@ -3025,6 +3025,22 @@ jobs:
                   assert compile_code(name) == f"/lib/_{name}/{processor}"
               missing = subprocess.run(["bin/v9","check",store,"/lib/undeclared"],text=True,capture_output=True)
               assert missing.returncode and "unavailable" in missing.stderr and ".text/[1,-1]" in missing.stderr, missing
+              store = "shm://" + directory + "/targets"
+              device = Path(directory) / "_abs.cu"
+              device.write_bytes(Path("rwkernel/_abs.c").read_bytes())
+              command("bin/kvlanglayout","rwkernel",store,"nvcc",device)
+              layout("def identity(*int64 #x) -> (*int64 #y) { *x -> *y }")
+              scan = subprocess.run(["bin/v9","compile",store,"/lib/","--statistics"],capture_output=True,text=True,check=True)
+              assert scan.stdout.strip() == f"/lib/_identity/{processor}" and "_abs" not in scan.stderr, scan
+              assert ".isa" not in tree("_abs")
+              compile_code("_abs",success=False)
+              command("bin/kvlanglayout","rwkernel",store,"clang","rwkernel/_abs.c")
+              assert set(compile_code("").splitlines()) == {f"/lib/_identity/{processor}",f"/lib/_abs/{processor}"}
+              artifact = f"/lib/_identity/{processor}"
+              command("bin/kvspace","cp","/lib/_identity/.isa",artifact)
+              original = command("bin/kvspace","attr",artifact)
+              compile_code("identity",success=False)
+              assert command("bin/kvspace","attr",artifact) == original
               store = "shm://" + directory + "/incremental"
               absolute = Path(directory) / "_abs.c"
               first = Path(directory) / "operation.h"

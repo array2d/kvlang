@@ -115,18 +115,15 @@ vector<string> Library::targets(const string &path, bool functionsOnly) const {
         auto base = std::move(pending.back());
         pending.pop_back();
         for (auto &member : members(base)) {
-            if (member == ".src") result.push_back("/lib/" + base.substr(0, base.size() - 1));
-            else if (!functionsOnly && member == ".param/" && !base.empty()) {
-                auto key = "/lib/" + base.substr(0, base.size() - 1);
-                if (key[key.rfind('/') + 1] == '_' && find(key) && text(key, "def rwkernel").size() == 5)
-                    result.push_back(key);
-            }
+            if (member == ".src" ||
+                (!functionsOnly && member == ".implementation/" && find("/lib/" + base + ".implementation/c/target")))
+                result.push_back("/lib/" + base.substr(0, base.size() - 1));
             else if (member.ends_with('/') && !member.starts_with('.'))
                 pending.push_back(base + member);
         }
     }
     std::ranges::sort(result);
-    if (result.empty()) throw Failure(functionsOnly ? "no rwfunc sources" : "no registered definitions", "empty-library", path);
+    if (result.empty()) throw Failure(functionsOnly ? "no rwfunc sources" : "no rwfunc sources or C implementations", "empty-library", path);
     return result;
 }
 
