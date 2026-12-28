@@ -32,6 +32,7 @@ typedef struct {
     const uint8_t *implementation;
     uint16_t recovery;
     KVLangFailure *failure;
+    struct KVLangTrace *trace;
 } KVLangBindings;
 
 int launchrwkernelbound(KVLangRuntime *runtime, const char *name,

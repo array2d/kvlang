@@ -2,6 +2,7 @@
 #include "kvlang_runtime.h"
 
 static int rwkernel_networld_fs_mkdir(HostCall *call) {
+    if (!valid_c_strings(call, 1)) return -EINVAL;
     char *path = call->inputs[0].text;
     for (char *end = path; ; ++end) {
         if (*end && *end != '/')

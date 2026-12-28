@@ -1,5 +1,6 @@
 {
   "kvspace": "v0.3.46",
+  "kvlangxvalue": "5e8c3425c8c11f0cbb29b38ea28a05532b1828aa",
   "blockmalloc": "v0.2.1",
   "nestedslotboxmalloc": "v0.2.1"
 }

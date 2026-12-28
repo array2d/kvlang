@@ -9,19 +9,19 @@
 - blockmalloc — https://github.com/array2d/blockmalloc
 - slotsboxmalloc — https://github.com/array2d/slotsboxmalloc
 
-## 2. kvlang/kvlangxvalue 依赖
+## 2. kvlangxvalue 依赖
 
 - kvspace — https://github.com/array2d/kvspace
 
 ## 3. kvlang/layout 依赖
 
 - kvspace — https://github.com/array2d/kvspace
-- kvlangxvalue — https://github.com/array2d/kvlang（`kvlang/kvlangxvalue/`）
+- kvlangxvalue — https://github.com/array2d/kvlangxvalue
 
 ## 4. kvlang/runtimec3 依赖
 
 - kvspace — https://github.com/array2d/kvspace
-- kvlangxvalue — https://github.com/array2d/kvlang（`kvlang/kvlangxvalue/`）
+- kvlangxvalue — https://github.com/array2d/kvlangxvalue
 runtimec3 统一向目标架构发射所有 rwkernel。执行状态保存在 KVSpace 中。
 
 ## 5. kvlang/rwkernel 宿主依赖
@@ -37,4 +37,4 @@ runtimec3 统一向目标架构发射所有 rwkernel。执行状态保存在 KVS
 ## 6. v9 依赖
 
 - kvspace — https://github.com/array2d/kvspace
-- kvlangxvalue — https://github.com/array2d/kvlang（`kvlang/kvlangxvalue/`）
+- kvlangxvalue — https://github.com/array2d/kvlangxvalue

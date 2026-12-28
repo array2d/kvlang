@@ -425,6 +425,9 @@ impl Expr {
 
     pub(crate) fn member_path(&self) -> String {
         let mut path = self.args[0].to_string().trim_end_matches('/').to_owned();
+        if path.starts_with('*') {
+            path = format!("({path})");
+        }
         for member in &self.args[1..] {
             path.push('/');
             path.push_str(&member.val);
@@ -944,12 +947,13 @@ fn format_body(sb: &mut String, stmts: &[Stmt], indent: &str) {
 }
 
 
-fn escape_string(s: &str) -> String {
+pub(crate) fn escape_string(s: &str) -> String {
     let mut b = String::new();
     for c in s.chars() {
         match c {
             '\\' => b.push_str("\\\\"),
             '"' => b.push_str("\\\""),
+            '\0' => b.push_str("\\0"),
             '\n' => b.push_str("\\n"),
             '\t' => b.push_str("\\t"),
             '\r' => b.push_str("\\r"),

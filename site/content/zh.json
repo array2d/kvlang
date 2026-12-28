@@ -3,7 +3,7 @@
   "meta": {
     "lang": "zh-CN",
     "title": "kvlang — 从 rwfunc 到原生机器指令",
-    "description": "runtimec3 在 KVSpace 中解释 rwfunc。v9 将可融合的计算编译为带 arch 的 rwkernel，由 runtimec3 通过 launchrwkernel 向匹配的架构发射。",
+    "description": "runtimec3 在 KVSpace 中解释普通函数，并按 .isa 发射读写码。v9 融合 CPU 代码，nvcc 独立编译手写 CUDA 代码。",
     "canonical": "https://kvlang.com/zh/",
     "hreflangEn": "https://kvlang.com/",
     "hreflangZh": "https://kvlang.com/zh/",
@@ -11,15 +11,15 @@
     "alternateTitle": "README_CN",
     "alternateHref": "https://raw.githubusercontent.com/array2d/kvlang/master/README_CN.md",
     "ogTitle": "kvlang — 从 rwfunc 到原生机器指令",
-    "ogDescription": "runtimec3 在 KVSpace 中解释 rwfunc。v9 将可融合的计算编译为带 arch 的 rwkernel，由 runtimec3 通过 launchrwkernel 向匹配的架构发射。",
+    "ogDescription": "runtimec3 在 KVSpace 中解释普通函数，并按 .isa 发射读写码。v9 融合 CPU 代码，nvcc 独立编译手写 CUDA 代码。",
     "ogUrl": "https://kvlang.com/zh/",
     "ogImage": "https://kvlang.com/img/kvlang-architecture.zh.png",
     "ogImageWidth": "2480",
     "ogImageHeight": "1264",
     "twitterTitle": "kvlang — 从 rwfunc 到原生机器指令",
-    "twitterDescription": "runtimec3 在 KVSpace 中解释 rwfunc。v9 将可融合的计算编译为带 arch 的 rwkernel，由 runtimec3 通过 launchrwkernel 向匹配的架构发射。",
+    "twitterDescription": "runtimec3 在 KVSpace 中解释普通函数，并按 .isa 发射读写码。v9 融合 CPU 代码，nvcc 独立编译手写 CUDA 代码。",
     "twitterImage": "https://kvlang.com/img/kvlang-architecture.zh.png",
-    "jsonLdDescription": "runtimec3 在 KVSpace 中解释 rwfunc。v9 将可融合的计算编译为带 arch 的 rwkernel，由 runtimec3 通过 launchrwkernel 向匹配的架构发射。"
+    "jsonLdDescription": "runtimec3 在 KVSpace 中解释普通函数，并按 .isa 发射读写码。v9 融合 CPU 代码，nvcc 独立编译手写 CUDA 代码。"
   },
   "nav": {
     "home": "/zh/",
@@ -79,17 +79,17 @@
         "featureClass": "feature",
         "title": "函数定义",
         "body": "affine 把 3 乘以 4 再加 5。score 对中间值 17 求平方。",
-        "code": "rwfunc score(int64 #value, int64 #scale, int64 #bias) -> (*int64 #result) {\n    affine(value, scale, bias) -> shifted:int64\n    _mul(shifted, shifted) -> *result\n}",
+        "code": "def score(*int64 #value, *int64 #scale, *int64 #bias) -> (*int64 #result) {\n    affine(*value, *scale, *bias) -> shifted:int64\n    _mul(shifted, shifted) -> *result\n}",
         "source": "README.md",
-        "codeHtml": "<pre class=\"code\"><code>rwfunc score(int64 #value, int64 #scale, int64 #bias) -> (*int64 #result) {\n    affine(value, scale, bias) -> shifted:int64\n    _mul(shifted, shifted) -> *result\n}</code></pre>"
+        "codeHtml": "<pre class=\"code\"><code>def score(*int64 #value, *int64 #scale, *int64 #bias) -> (*int64 #result) {\n    affine(*value, *scale, *bias) -> shifted:int64\n    _mul(shifted, shifted) -> *result\n}</code></pre>"
       },
       {
         "featureClass": "feature",
         "title": "定义与产物共存于 KVSpace",
-        "body": "解释器读取 .param 和 .text。编译器保留原函数，把 N 字节机器码写入 /rwkernel。",
-        "code": "/lib/score/.param/[0,-1]    int64\n/lib/score/.text/[1,0]      rwfunc    affine\n/lib/score/.text/[2,0]      rwkernel  _mul\n/rwkernel/llvm/_score       [N]uint8",
+        "body": "解释器读取 /lib/score/ 下的参数和指令。v9 将 N 字节的机器码写到 /lib/_score/ 下，原函数仍可解释执行。",
+        "code": "/lib/score/.param/[0,-1]    *int64 #value\n/lib/score/.text/[1,0]      rwfunc    affine\n/lib/score/.text/[2,0]      rwkernel  _mul\n/lib/_score/.isa            cpu/arm/aarch64\n/lib/_score/cpu/aarch64     [N]uint8",
         "source": "README.md",
-        "codeHtml": "<pre class=\"code\"><code>/lib/score/.param/[0,-1]    int64\n/lib/score/.text/[1,0]      rwfunc    affine\n/lib/score/.text/[2,0]      rwkernel  _mul\n/rwkernel/llvm/_score       [N]uint8</code></pre>"
+        "codeHtml": "<pre class=\"code\"><code>/lib/score/.param/[0,-1]    *int64 #value\n/lib/score/.text/[1,0]      rwfunc    affine\n/lib/score/.text/[2,0]      rwkernel  _mul\n/lib/_score/.isa            cpu/arm/aarch64\n/lib/_score/cpu/aarch64     [N]uint8</code></pre>"
       },
       {
         "featureClass": "feature single",
@@ -111,9 +111,9 @@
         "featureClass": "feature signature",
         "title": "写出结果与原地更新",
         "body": "参数写作 <code>类型 #参数名</code>。add 写出新结果，add_to 读取并更新原值。原地读写的参数只在写参侧声明一次，类型前加 <code>inplace</code>。",
-        "code": "lib main {\n    rwfunc add(int64 #a, int64 #b) -> (*int64 #c) {\n        a + b -> *c\n    }\n\n    rwfunc add_to(int64 #delta) -> (inplace *int64 #total) {\n        *total + delta -> *total\n    }\n}",
+        "code": "lib main {\n    def add(*int64 #a, *int64 #b) -> (*int64 #c) {\n        *a + *b -> *c\n    }\n\n    def add_to(*int64 #delta) -> (inplace *int64 #total) {\n        *total + *delta -> *total\n    }\n}",
         "source": "README.md",
-        "codeHtml": "<pre class=\"code\"><code>lib main {\n    rwfunc add(int64 #a, int64 #b) -> (*int64 #c) {\n        a + b -> *c\n    }\n\n    rwfunc add_to(int64 #delta) -> (inplace *int64 #total) {\n        *total + delta -> *total\n    }\n}</code></pre>"
+        "codeHtml": "<pre class=\"code\"><code>lib main {\n    def add(*int64 #a, *int64 #b) -> (*int64 #c) {\n        *a + *b -> *c\n    }\n\n    def add_to(*int64 #delta) -> (inplace *int64 #total) {\n        *total + *delta -> *total\n    }\n}</code></pre>"
       },
       {
         "featureClass": "feature single",
@@ -126,7 +126,7 @@
       {
         "featureClass": "feature single",
         "title": "架构设计与实现进展",
-        "body": "提案 #676 定义了融合边界和多架构执行方向。v9 已能为受支持的函数生成 CUDA 源码，GPU 发射仍在规划中。 <a class=\"fact\" href=\"https://github.com/array2d/kvlang/issues/676\">阅读提案 #676 →</a>",
+        "body": "v9 只融合 CPU 代码。nvcc 编译手写 CUDA 代码。两份产物共享调用名，runtimec3 按 .isa 发射。 <a class=\"fact\" href=\"https://github.com/array2d/kvlang/issues/676\">阅读提案 #676 →</a>",
         "code": "",
         "source": "",
         "codeHtml": ""
@@ -135,19 +135,19 @@
     "ecosystem": {
       "title": "rwfunc → rwkernel → ISA",
       "lead": "rwfunc 描述计算，rwkernel 确定一次发射执行哪些计算，目标指令集架构（ISA）决定处理器执行哪些机器指令。",
-      "alt": "runtimec3 在 KVSpace 中解释 rwfunc，通过 launchrwkernel 向匹配 arch 的处理器发射读写码。图中 GPU 发射为规划路径。",
+      "alt": "runtimec3 在 KVSpace 中解释普通函数，并按 .isa 发射读写码。v9 融合 CPU 代码，nvcc 独立编译手写 CUDA 代码。",
       "layers": [
         {
           "title": "rwfunc · 统一寻址",
           "body": "layout 在 O0 级别将带类型的定义写入 /lib。runtimec3 通过 interpretrwfunc 逐条解释指令，调用另一个函数时建立新帧。"
         },
         {
-          "title": "rwkernel · 进程内存",
-          "body": "v9 把机器码与目标架构 arch 存入 KVSpace。runtimec3 校验本机产物，将机器码装入操作系统进程的私有可执行页。"
+          "title": "rwkernel · 编译产物",
+          "body": "v9 为 CPU 融合普通函数与 C 实现。nvcc 独立编译 CUDA 实现。同一读写码下可同时保存 cpu/x86_64 和 gpu/sm_75。"
         },
         {
           "title": "ISA · 机器指令",
-          "body": "runtimec3 通过 launchrwkernel 向匹配 arch 的处理器发射调用。当前支持 aarch64 和 x86_64 本机执行，GPU 发射规划覆盖 sm_80、sm_90 等目标。"
+          "body": "runtimec3 核对 .isa、产物和设备的架构。CPU 复用进程内的可执行页，CUDA 通过 cudaLaunchKernel 发射独立读写码。"
         }
       ],
       "image": "/img/kvlang-architecture.zh.png"
@@ -216,9 +216,9 @@
   "runtimes": {
     "heroTitle": "runtimec3 如何发射读写码",
     "heroLeads": [
-      "解释器从 KVSpace 读取函数定义。遇到读写码调用时，将读写码名、读参和写参交给 <strong>launchrwkernel</strong>。读写码的 <strong>arch</strong> 指定目标处理器架构。",
+      "解释器从 KVSpace 读取函数定义，将读写码名和读写槽交给 <strong>launchrwkernel</strong>。<strong>.isa</strong> 选择完整目标架构。",
       "对于编译生成的 CPU 读写码，runtimec3 校验架构、签名和来源时间戳，将可信机器码装入进程私有的可执行页。来源未变时复用入口。",
-      "目前每个产物键只保存一份本机机器码。多种架构产物的自动选择和 GPU 设备发射仍在规划中。"
+      "同一读写码下可同时存放 CPU 和 GPU 产物。启用 CUDA 后，runtimec3 从 KVSpace 装载 nvcc 编译的设备二进制，通过 cudaLaunchKernel 发射定长标量读写码。"
     ],
     "tableHeaders": [
       "运行时",
@@ -356,7 +356,7 @@
     "footnote": "此表保留早期组件的接入方式。当前执行模型见提案 #676。",
     "meta": {
       "title": "runtimec3 如何发射读写码 — kvlang",
-      "description": "runtimec3 在 KVSpace 中解释 rwfunc。v9 将可融合的计算编译为带 arch 的 rwkernel，由 runtimec3 通过 launchrwkernel 向匹配的架构发射。",
+      "description": "runtimec3 在 KVSpace 中解释普通函数，并按 .isa 发射读写码。v9 融合 CPU 代码，nvcc 独立编译手写 CUDA 代码。",
       "canonical": "https://kvlang.com/zh/runtimes/",
       "ogUrl": "https://kvlang.com/zh/runtimes/",
       "alternateTitle": "README_CN",

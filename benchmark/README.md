@@ -18,7 +18,7 @@ python3 benchmark/run.py --show
 
 ## 第 6 版的执行规则
 
-运行器将冻结用例中的旧声明和参数绑定转换成当前语法，替换 `__SCALE__` 后把同一份源码交给 layout 两次。两组都在全新的共享内存 KVSpace 中登记同一批 C 读写码，随后从 `/lib/test` 运行。
+用例直接使用 `def` 和 `inplace`。运行器只替换 `__SCALE__`，再把同一份源码交给 layout 两次。两组都在全新的共享内存 KVSpace 中登记同一批 C 读写码，随后从 `/lib/test` 运行。
 
 - **纯解释**直接调用 `kvlang run`。普通函数由 runtimec3 解释，基础读写码照常执行。
 - **自动融合**运行一次 `v9 compile "$store" /lib/ --rwfunc-only`。v9 自行选择整函数和可融合区域，调用所需的 C 实现仍来自 KVSpace。其余部分由 runtimec3 解释。没有发布任何产物时检查失败。

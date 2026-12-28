@@ -25,7 +25,7 @@ endif
 
 .PHONY: all runtimec3 runtimec2 layout json oldhero test clean \
         status clear clear-headers clear-all \
-        kvspace-libs check-kvspace-head stale-gate
+        kvspace-libs kvlang-xvalue check-kvspace-head stale-gate
 
 all: stale-gate layout runtimec3
 
@@ -43,8 +43,9 @@ v9: layout
 	cmake --build build/v9 --target v9 -j
 	cmake --install build/v9 --prefix "$(CURDIR)"
 
+KVLANG_CUDA ?= OFF
 runtimec3: layout
-	cmake -S runtimec3 -B build/runtimec3 -DCMAKE_BUILD_TYPE=Release \
+	cmake -S runtimec3 -B build/runtimec3 -DCMAKE_BUILD_TYPE=Release -DKVLANG_CUDA=$(KVLANG_CUDA) \
 	  -DKVSPACE_INCLUDE_DIRECTORY="$(KVSPACE_INCLUDE_DIRECTORY)"
 	cmake --build build/runtimec3 --target kvlangrun -j
 	cmake --install build/runtimec3 --prefix "$(CURDIR)" --component Runtime
@@ -53,27 +54,8 @@ runtimec2:
 	cmake -S oldhero/runtimec2 -B build/runtimec2 -DCMAKE_BUILD_TYPE=Release
 	cmake --build build/runtimec2 --target kvlang_runtimec2 binircompiler -j
 
-# ── kvspace 三库 + 使用它们的三个可执行 ────────────────────────────────────
-# 为什么要有这个目标：head 是跨进程 ABI，四个部件（前端 / shm 后端 / durable 后端 /
-# 使用它们的可执行）必须**按同一份布局**构建。只重建其中一个，就会出现「能跑、读
-# 到错值」或「invalid XValue」——症状指向错的地方，排查一次要半小时。
-# 所以这里一次做完：构建三库 → 装到 lib/ 与 lib/kvspace/ → 用探针验证 16 字节 head。
-#
-#   make check-kvspace-head   只跑探针（不改任何文件）
-#
-# 两个源仓库**必填，没有默认值**：兄弟目录布局是开发者本地的偶然状态，不是契约。
-# 它已经制造过三类事故——CMake 静默命中兄弟仓里非 pin 的版本、CI 把仓库 clone 到
-# 相邻目录之后就再也不敢动目录结构、pod 重建后路径全失效而报错不指向真因。
-# 默认值一旦存在，正确路径就变成「没被默认值遮住的那条」，而没有人会去验它。
-#
-#   make kvspace-libs KVSPACE_SRC=/path/to/kvspace KVSPACE_DUR_SRC=/path/to/kvspace-durable
-#
-# KVSPACE_INCLUDE_DIRECTORY 派生于**显式传入的** KVSPACE_SRC（同一个仓，不是猜的
-# 兄弟路径）；想指向别处的头（比如已安装的 /usr/include）就显式覆盖它。
 KVSPACE_INCLUDE_DIRECTORY ?= $(if $(strip $(KVSPACE_SRC)),$(KVSPACE_SRC)/include,)
 
-# 变量在**引用时**检查：只用 kvlang-xvalue / check-kvspace-head 这类
-# 不碰兄弟仓的目标时不必提供。
 kvspace_require = $(if $(strip $($(1))),,$(error 缺少 $(1)：兄弟仓库不是默认值，请显式传入。例：make $(2) $(1)=/path/to/$(3)))
 
 # ── 陈旧 .so 闸 ──────────────────────────────────────────────────────
@@ -181,25 +163,32 @@ kvspace-libs: kvspace-frontend kvlang-xvalue kvspace-durable-lib
 kvspace-frontend: stale-gate
 	@$(call kvspace_require,KVSPACE_SRC,kvspace-frontend,kvspace)
 	cmake -S "$(KVSPACE_SRC)" -B build/kvspace -DCMAKE_BUILD_TYPE=Release
-	cmake --build build/kvspace -j
+	cmake --build build/kvspace --target kvspace -j
 	mkdir -p $(LIB)
 	# 通配而不是 `.so*`：macOS 的产物是 `libkvspace.dylib`，写死 `.so` 在 darwin 上
 	# 必然 `No such file or directory`。`libkvspace.*` 两平台各自只匹配该库自己的
 	# 产物（Linux 的 `.so` / `.so.1` / `.so.1.0.0`，macOS 的 `.dylib`）。
 	cp -P build/kvspace/libkvspace.* $(LIB)/
 
-kvlang-xvalue: kvspace-frontend
-	@$(call kvspace_require,KVSPACE_SRC,kvlang-xvalue,kvspace)
-	cmake -S kvlangxvalue -B build/kvlang-xvalue -DCMAKE_BUILD_TYPE=Release \
-	  -DBUILD_TESTING=OFF \
+KVLANG_XVALUE_COMMIT := $(shell python3 -c 'import json; print(json.load(open("deps.json"))["kvlangxvalue"])')
+KVLANG_XVALUE_SOURCE := build/dependencies/kvlangxvalue/$(KVLANG_XVALUE_COMMIT)
+KVLANG_XVALUE_BUILD := build/kvlangxvalue/$(KVLANG_XVALUE_COMMIT)
+
+$(KVLANG_XVALUE_SOURCE)/CMakeLists.txt:
+	git init -q "$(KVLANG_XVALUE_SOURCE)"
+	git -C "$(KVLANG_XVALUE_SOURCE)" fetch --depth=1 --no-tags https://github.com/array2d/kvlangxvalue.git "$(KVLANG_XVALUE_COMMIT)"
+	git -C "$(KVLANG_XVALUE_SOURCE)" checkout --quiet --detach "$(KVLANG_XVALUE_COMMIT)"
+
+kvlang-xvalue: kvspace-frontend $(KVLANG_XVALUE_SOURCE)/CMakeLists.txt
+	test "$$(git -C "$(KVLANG_XVALUE_SOURCE)" rev-parse HEAD)" = "$(KVLANG_XVALUE_COMMIT)"
+	git -C "$(KVLANG_XVALUE_SOURCE)" diff --exit-code HEAD
+	cmake -S "$(KVLANG_XVALUE_SOURCE)" -B "$(KVLANG_XVALUE_BUILD)" -DCMAKE_BUILD_TYPE=Release \
+	  -DKVLANG_XVALUE_BUILD_KVI=OFF -DBUILD_TESTING=ON -DCMAKE_BUILD_RPATH="$(CURDIR)/$(LIB)" \
 	  -DKVLANG_KVSPACE_INCLUDE_DIRECTORY="$(KVSPACE_INCLUDE_DIRECTORY)" \
 	  -DKVLANG_KVSPACE_LIB_DIRECTORY="$(CURDIR)/$(LIB)"
-	cmake --build build/kvlang-xvalue -j
-	mkdir -p $(LIB)
-	cp build/kvlang-xvalue/libkvlang_xvalue.$(SHARED_LIBRARY_SUFFIX) $(LIB)/
-
-# kvspace-c 已冻结：shm 引擎并入 kvspace 仓，随 kvspace-frontend 一起产出 libkvspace。
-# 该仓现在只有一条 FATAL_ERROR 桩，保留 target 等于留一条必断的依赖边。
+	cmake --build "$(KVLANG_XVALUE_BUILD)" --target kvlang_xvalue -j
+	cmake --install "$(KVLANG_XVALUE_BUILD)" --prefix "$(CURDIR)/build/dependencies"
+	cp -p build/dependencies/lib/libkvlang_xvalue.$(SHARED_LIBRARY_SUFFIX) $(LIB)/
 
 kvspace-durable-lib: stale-gate
 	@$(call kvspace_require,KVSPACE_DUR_SRC,kvspace-durable-lib,kvspace-durable)
@@ -211,20 +200,13 @@ kvspace-durable-lib: stale-gate
 kvspace-cli: kvspace-frontend
 	@$(call kvspace_require,KVSPACE_SRC,kvspace-cli,kvspace)
 	mkdir -p $(BIN)
+	cmake --build build/kvspace --target kvspace-cli
 	cp "$(KVSPACE_SRC)/cli/target/release/kvspace" $(BIN)/kvspace
 
-check-kvspace-head:
-	@$(call kvspace_require,KVSPACE_SRC,check-kvspace-head,kvspace)
-	@temporary=$$(mktemp -d); trap 'rm -rf "$$temporary"' EXIT; \
-	cc -std=c11 tests/test_xvalue.c -o "$$temporary/test_xvalue" \
-	  -I"$(KVSPACE_INCLUDE_DIRECTORY)" -I"$(CURDIR)/include" \
-	  -L"$(LIB)" -lkvlang_xvalue -lkvspace -Wl,-rpath,"$(CURDIR)/$(LIB)" && \
-	"$$temporary/test_xvalue" && \
-	cc -std=c11 tests/test_coord.c -o "$$temporary/test_coord" \
-	  -I"$(KVSPACE_INCLUDE_DIRECTORY)" -I"$(CURDIR)/include" && \
-	"$$temporary/test_coord"
+check-kvspace-head: kvlang-xvalue
+	cmake --build "$(KVLANG_XVALUE_BUILD)" -j
+	ctest --test-dir "$(KVLANG_XVALUE_BUILD)" --output-on-failure --no-tests=error
 
-# 依赖 kvlang-xvalue：layout 的 build.rs 动态链接 libkvlang_xvalue.so。
 layout: stale-gate kvlang-xvalue
 	cargo build --release --manifest-path layout/Cargo.toml
 	mkdir -p $(BIN) $(LIB)

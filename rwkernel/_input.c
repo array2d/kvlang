@@ -5,6 +5,7 @@
 #include <readline/history.h>
 
 static int rwkernel_input(HostCall *call) {
+    if (!valid_c_strings(call, 1)) return -EINVAL;
     char *line = NULL;
     size_t size = 0;
     if (isatty(STDIN_FILENO)) {

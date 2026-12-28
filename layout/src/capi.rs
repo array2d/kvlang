@@ -71,12 +71,11 @@ pub extern "C" fn kvlangLayoutPublishDefinition(
     library: &mut Kv,
     name: *const c_char,
     source: *const c_char,
-    architecture: *const c_char,
     error: *mut c_char,
     capacity: u32,
 ) -> i32 {
     let result = catch_unwind(std::panic::AssertUnwindSafe(|| {
-        crate::code::publish_definition(library, cstr(name), cstr(source), cstr(architecture))?;
+        crate::code::publish_definition(library, cstr(name), cstr(source))?;
         Ok(String::new())
     }));
     finish(result, std::ptr::null_mut(), 0, error, capacity)

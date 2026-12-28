@@ -1234,20 +1234,11 @@ fn flatten_expr_with(e: &Expr, lg: &mut LabelGen, extra: &mut Vec<Stmt>) -> Expr
                 new_args.push(flat_expr);
                 continue;
             }
-            if presence {
-                let path = match flat_expr.op.as_str() {
-                    ast::DEREF_OP => Some(format!("*{}", flat_expr.args[0].val)),
-                    MEMBER_READ_OP => Some(flat_expr.member_path()),
-                    _ => None,
-                };
-                if let Some(path) = path {
-                    new_args.push(ast::leaf(&path));
-                    continue;
-                }
+            if presence && flat_expr.op == ast::DEREF_OP {
+                new_args.push(ast::leaf(&format!("*{}", flat_expr.args[0].val)));
+                continue;
             }
-            if flat_expr.op == MEMBER_READ_OP && (e.call_kind == ast::CallKind::Rwfunc
-                || flat_expr.args.last().is_some_and(|segment| segment.val.ends_with('/')))
-            {
+            if flat_expr.op == MEMBER_READ_OP {
                 new_args.push(ast::leaf(&flat_expr.member_path()));
                 continue;
             }
@@ -1876,7 +1867,16 @@ fn infer_op_type(
             String::new()
         };
     }
-    if symbol::lookup(opcode).arith || matches!(opcode, "max" | "min" | "abs" | "neg") {
+    let operation = symbol::lookup(opcode);
+    let arithmetic = operation.arith || matches!(opcode, "max" | "min" | "abs" | "neg");
+    if arithmetic || operation.cmp {
+        for read in reads.iter().filter(|name| super::keytree::split_member(name).is_some()) {
+            if let Some(kind) = resolve_slot_type(read, tm, structs, tm) {
+                tm.insert(read.clone(), kind);
+            }
+        }
+    }
+    if arithmetic {
         for r in reads {
             let t = slot_type(r, tm);
             let members = type_members(&t);
@@ -1920,7 +1920,7 @@ fn infer_op_type(
         }
         return join_type_members(out);
     }
-    if symbol::lookup(opcode).cmp {
+    if operation.cmp {
         return "bool".to_string();
     }
     if opcode == "key/abs" {
@@ -2455,14 +2455,6 @@ fn collect_stability(
     }
 }
 
-pub fn exact_operand_kind(
-    e: &Expr,
-    declared: &HashMap<String, String>,
-    stable: &HashMap<String, String>,
-) -> Option<String> {
-    exact_kind(e, declared, stable)
-}
-
 pub fn exact_name_kind(
     name: &str,
     declared: &HashMap<String, String>,
@@ -2580,7 +2572,14 @@ fn specialize_inst(
     let mut kinds: Vec<String> = Vec::new();
     let mut string_operands = 0usize;
     for arg in &e.args {
-        let t = match exact_operand_kind(arg, declared, stable) {
+        let kind = if arg.is_leaf() && arg.quote == 0 && super::keytree::split_member(&arg.val).is_some() {
+            tm.get(&arg.val).filter(|t| !t.is_empty() && !t.contains('|')).cloned()
+        } else if arg.is_leaf() && arg.quote == 0 && is_layout_temporary_slot(&arg.val) {
+            type_set_slot_type(type_sets, &arg.val).filter(|kind| !kind.contains('|'))
+        } else {
+            exact_kind(arg, declared, stable)
+        };
+        let t = match kind {
             Some(t) => t,
             None => {
                 if arg.is_leaf() && sets_all_string(type_sets, &arg.val) {

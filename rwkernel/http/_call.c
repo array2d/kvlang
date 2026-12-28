@@ -24,6 +24,7 @@ static size_t receive_body(char *bytes, size_t size, size_t count, void *context
 }
 
 static int rwkernel_http_call(HostCall *call) {
+    if (!valid_c_strings(call, 3)) return -EINVAL;
     CURL *request = curl_easy_init();
     if (!request)
         return -ENOMEM;
@@ -59,18 +60,24 @@ static int rwkernel_http_call(HostCall *call) {
     curl_easy_getinfo(request, CURLINFO_RESPONSE_CODE, &code);
     curl_slist_free_all(headers);
     curl_easy_cleanup(request);
-    char *text = response.data;
-    bool empty = !text || strspn(text, " \r\n\t") == response.size;
+    bool empty = !response.size || strspn(response.data, " \r\n\t") == response.size;
+    Response message = {0};
     int length = 0;
     if (result)
-        length = asprintf(&text, "http 失败: %s", curl_easy_strerror(result));
+        length = asprintf(&message.data, "http 失败: %s", curl_easy_strerror(result));
     else if (code >= 400)
-        length = asprintf(&text, "(HTTP %ld)%s%s", code, empty ? "" : " ", empty ? "" : response.data);
+        length = asprintf(&message.data, "(HTTP %ld)%s", code, empty ? "" : " ");
     else if (empty)
-        length = asprintf(&text, "(空响应, status=%ld)", code);
-    int status = length < 0 ? -ENOMEM : put_text(call, text, length ? (size_t)length : response.size);
-    if (length > 0)
-        free(text);
+        length = asprintf(&message.data, "(空响应, status=%ld)", code);
+    int status = -ENOMEM;
+    if (!length)
+        status = put_text(call, response.data, response.size);
+    if (length > 0) {
+        message.size = length;
+        if (result || empty || receive_body(response.data, 1, response.size, &message))
+            status = put_text(call, message.data, message.size);
+        free(message.data);
+    }
     free(response.data);
     return status;
 }

@@ -58,7 +58,7 @@ mkdir -p "$PREFIX/include" "$PREFIX/lib" "$PREFIX/bin"
 # 什么都没装，报成功。所以每一次取值都 `|| { ...; exit 1; }`。
 repos=$(python3 - "$ROOT/deps.json" <<'PY'
 import json, sys
-print("\n".join(json.load(open(sys.argv[1])).keys()))
+print("\n".join(name for name, revision in json.load(open(sys.argv[1])).items() if revision.startswith("v")))
 PY
 ) || { echo "读取 deps.json 失败：$ROOT/deps.json" >&2; exit 1; }
 

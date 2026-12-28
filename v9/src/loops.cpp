@@ -25,15 +25,14 @@ class Flow {
 
     bool loopInstruction(const Instruction &step) const {
         if (step.target == function.name || step.target == "_return") return false;
-        if (!primitive(step.target) && !step.function && !utf32Access(step.target) && !numericConversion(step.target) &&
-            step.target != "compactarray/_at" &&
-            step.target != "compactarray/_set" && step.implementation != integerMemberLookup &&
-            step.implementation != integerMemberStore &&
+        if (!primitive(step.target) && !step.function && !step.utf32Access() && !numericConversion(step.target) &&
+            !arrayRead(step.target) && step.target != "compactarray/_set" && step.implementation != integerMemberLookup &&
+            step.implementation != integerMemberAddress &&
             library.implementationTarget(step.target) != "compute")
             return false;
         auto local = [](const Operand &operand) {
             std::string_view name = operand.name;
-            if (rwkernel_map_binding(loopInput(operand.type))) {
+            if (rwkernel_group_binding(loopInput(operand.type))) {
                 if (!name.ends_with('/')) return false;
                 name.remove_suffix(1);
             }
@@ -43,27 +42,34 @@ class Flow {
         };
         for (size_t index = 0; index < step.reads.size(); ++index) {
             const auto &value = step.reads[index];
-            bool input = local(value) || std::ranges::find(function.inputs, value.name, &Operand::name) != function.inputs.end();
+            const auto &slot = function.bindingSlot(value);
+            bool input = local(slot) || std::ranges::find(function.inputs, slot.name, &Operand::name) != function.inputs.end() ||
+                         (function.inplace.contains(slot.name) && rwkernel_group_binding(loopInput(slot.type))) ||
+                         (!index && step.implementation == integerMemberAddress && function.outputGroup(slot.name));
             if (step.target == "_isnullptr") {
                 if (index || !value.name.starts_with("[0,")) return false;
-            } else if ((!index && utf32Access(step.target)) ||
+            } else if (utf32Pair(step.target) || (!index && step.utf32Access()) ||
                        (step.function && readView(value.type)) ||
-                       (!index && step.implementation == integerMemberLookup && rwkernel_map_binding(loopInput(value.type)))) {
-                if (!input || (value.name.empty() && !utf32Access(step.target))) return false;
-            } else if (!index && step.target == "compactarray/_at") {
+                       (!index && (step.implementation == integerMemberLookup || step.implementation == integerMemberAddress) &&
+                        rwkernel_map_binding(loopInput(value.type)))) {
+                if (!input || (value.name.empty() && !utf32Literal(value))) return false;
+            } else if (!index && arrayRead(step.target)) {
                 if (loopInput(value.type) != RWKERNEL_READ_ARRAY || value.name.empty() ||
                     (!input && !function.inplace.contains(value.name))) return false;
             } else if (!scalar(value.type) || (!input && !function.inplace.contains(value.name))) {
                 return false;
             }
         }
-        if (step.implementation == integerMemberStore || step.target == "string/_char")
+        if (step.memberWrite) {
+            const auto &group = function.bindingSlot(step.writes.front());
+            return local(group) || function.outputGroup(group.name);
+        }
+        if (step.target == "string/_char" || step.target == "string/_slice" || step.target == "compactarray/_shape")
             return step.writes.size() == 1 && local(step.writes.front()) && !step.writes.front().name.empty();
         if (step.target == "compactarray/_set") {
             if (step.writes.size() != 1 || step.reads.size() < 2) return false;
             const auto &array = step.writes.front();
             return loopInput(array.type) == RWKERNEL_READ_ARRAY && !array.name.empty() &&
-                   !function.optional.contains(array.name) &&
                    (local(array) || std::ranges::any_of(function.outputs, [&](const Operand &parameter) {
                         return array.name == parameter.name && array.type == parameter.type;
                     }));
@@ -74,16 +80,20 @@ class Flow {
         });
     }
 
-    bool needed(Block *start, const string &name) const {
+    bool needed(Block *start, const string &name, const Blocks *body = nullptr) const {
         vector<Block *> pending{start};
         Blocks visited;
         while (!pending.empty()) {
             auto block = pending.back();
             pending.pop_back();
-            if (!visited.insert(block).second) continue;
+            if ((body && !body->contains(block)) || !visited.insert(block).second) continue;
             const auto &step = instruction(block);
+            if (step.memberWrite) {
+                auto pointer = std::get_if<string>(&step.memberWrite->key);
+                if (pointer && *pointer == name) return true;
+            }
             const auto &reads = step.target == "_return" ? function.outputs : step.reads;
-            if (std::ranges::find(reads, name, &Operand::name) != reads.end()) return true;
+            if (std::ranges::any_of(reads, [&](const Operand &value) { return function.bindingSlot(value).name == name; })) return true;
             auto output = std::ranges::find(step.writes, name, &Operand::name);
             if (output != step.writes.end()) {
                 if (step.function) {
@@ -113,7 +123,7 @@ class Flow {
             auto previous = block->getSinglePredecessor();
             if (!previous || previous->isEntryBlock() || !block->getSingleSuccessor() ||
                 instruction(block).target == "compactarray/_set" ||
-                instruction(block).implementation == integerMemberStore || !loopInstruction(instruction(block)))
+                instruction(block).memberWrite || !loopInstruction(instruction(block)))
                 break;
             prefix.insert(block);
             auto &transfer = instruction(previous).target;
@@ -152,21 +162,38 @@ class Flow {
         loops.analyze(dominance);
     }
 
-    vector<Kernel> extract(const string &symbol, vector<Finding> &missed, uint32_t requestedHeader) {
+    vector<Kernel> extract(vector<Finding> &missed, uint32_t requestedHeader) {
         vector<Kernel> kernels;
         Blocks covered;
-        auto appendRegion = [&](Block *entry, Block *exit, const Blocks &body) {
+        auto appendRegion = [&](Block *entry, const Blocks &body) {
             Function region;
             region.name = function.name;
             region.ctime = function.ctime;
             region.entry = numbers.at(entry);
-            for (auto block : body) region.rows.emplace(numbers.at(block), instruction(block));
+            Kernel kernel;
+            for (auto block : body) {
+                region.rows.emplace(numbers.at(block), instruction(block));
+                for (auto next : llvm::successors(block))
+                    if (!body.contains(next)) kernel.exits.insert(numbers.at(next));
+            }
+            auto liveAfter = [&](const string &name) {
+                return std::ranges::any_of(kernel.exits, [&](auto row) { return needed(blocks.at(row), name); });
+            };
             std::map<string, Coordinate> uses, definitions;
             for (auto &[row, step] : region.rows) {
                 if (step.target == "_isnullptr") step.reads.front().type = "bool";
-                if (step.implementation == integerMemberStore || step.target == "compactarray/_set") {
-                    const auto &container = step.writes.front();
-                    string allocator = step.target == "compactarray/_set" ? "compactarray/_fill" : "map/_new";
+                if (step.memberWrite) {
+                    auto pointer = std::get_if<string>(&step.memberWrite->key);
+                    if (pointer && !definitions.contains(*pointer)) {
+                        missed.push_back({instructionKey(function.name, row), "member path crosses the region entry"});
+                        return;
+                    }
+                    if (pointer) step.writes.front() = function.bindingSlot(step.writes.front());
+                }
+                if (step.memberWrite || step.target == "compactarray/_set") {
+                    const auto &container = function.bindingSlot(step.writes.front());
+                    string allocator = step.target == "compactarray/_set" ? "compactarray/_fill" :
+                                       loopInput(container.type) == RWKERNEL_STRUCTURE_VIEW ? "struct/_new" : "map/_new";
                     bool parameter = container.name.starts_with("*[0,");
                     if (!parameter && !std::ranges::any_of(function.rows, [&](const auto &item) {
                         auto &[initial, allocation] = item;
@@ -181,23 +208,22 @@ class Flow {
                     if (!parameter || function.inplace.contains(container.name)) region.inplace.insert(container.name);
                 }
                 for (size_t i = 0; i < step.reads.size(); ++i)
-                    if (!step.reads[i].name.empty()) uses.try_emplace(step.reads[i].name, row, -int(i + 1));
+                    if (!step.reads[i].name.empty()) uses.try_emplace(function.bindingSlot(step.reads[i]).name, row, -int(i + 1));
                 for (size_t i = 0; i < step.writes.size(); ++i) {
-                    definitions.try_emplace(step.writes[i].name, row, int(i + 1));
-                    uses.try_emplace(step.writes[i].name, row, int(i + 1));
+                    const auto &name = function.bindingSlot(step.writes[i]).name;
+                    definitions.try_emplace(name, row, int(i + 1));
+                    uses.try_emplace(name, row, int(i + 1));
                 }
             }
-            Kernel kernel;
-            kernel.name = symbol + ".region." + to_string(region.entry);
-            kernel.exit = numbers.at(exit);
+            kernel.name = function.name + "/.region/" + to_string(region.entry);
             auto bind = [&](const Coordinate &position) {
                 auto [row, column] = position;
                 auto &step = region.rows.at(row);
-                return column < 0 ? step.reads.at(-column - 1) : step.writes.at(column - 1);
+                return function.bindingSlot(column < 0 ? step.reads.at(-column - 1) : step.writes.at(column - 1));
             };
             for (auto &[name, position] : uses) {
                 if (region.inplace.contains(name) || (name.starts_with('*') && definitions.contains(name)) ||
-                    (name.starts_with("[0,") && uses.contains("*" + name)) || !needed(entry, name)) continue;
+                    (name.starts_with("[0,") && uses.contains("*" + name)) || !needed(entry, name, &body)) continue;
                 if (function.inplace.contains(name) && scalar(bind(position).type) && !definitions.contains(name)) {
                     missed.push_back({instructionKey(function.name, position.first),
                                       "read-only region needs a binding for possibly uninitialized " + name});
@@ -208,7 +234,7 @@ class Flow {
                                       "no dominating initialization for " + name});
                     return;
                 }
-                if (definitions.contains(name) && (region.writesElements || needed(exit, name)))
+                if (definitions.contains(name) && (region.writesElements || liveAfter(name)))
                     region.inplace.insert(name);
                 else {
                     region.inputs.push_back(bind(position));
@@ -217,9 +243,22 @@ class Flow {
             }
             vector<Operand> recovery;
             for (auto &[name, position] : definitions) {
-                if (!name.starts_with('*') && !region.inplace.contains(name) && !needed(exit, name)) {
-                    if (!region.writesElements || region.rows.at(position.first).implementation == integerMemberLookup)
-                        continue;
+                const auto &operation = region.rows.at(position.first).target;
+                if (operation == "compactarray/_shape" || operation == "string/_slice") {
+                    if (region.inplace.contains(name)) {
+                        missed.push_back({instructionKey(function.name, position.first), operation + " needs a separate local result"});
+                        return;
+                    }
+                    continue;
+                }
+                if (operation == "kvlang/_resolvekey") {
+                    if (liveAfter(name)) {
+                        missed.push_back({instructionKey(function.name, position.first), "member path crosses the region exit"});
+                        return;
+                    }
+                    continue;
+                }
+                if (!name.starts_with('*') && !region.inplace.contains(name) && !liveAfter(name)) {
                     region.recovery.insert(name);
                     recovery.push_back(bind(position));
                     continue;
@@ -233,7 +272,7 @@ class Flow {
                 missed.push_back({instructionKey(function.name, region.entry), "no output used after region"});
                 return;
             }
-            region.rows[kernel.exit].target = "_return";
+            for (auto row : kernel.exits) region.rows[row].target = "_return";
             kernel.functions.push_back(std::move(region));
             try {
                 lowerRegion(library, kernel);
@@ -247,7 +286,8 @@ class Flow {
         };
         for (auto loop : loops.getLoopsInPreorder()) {
             auto header = loop->getHeader();
-            if (covered.contains(header) || (requestedHeader && requestedHeader != numbers.at(header))) continue;
+            if (requestedHeader && requestedHeader != numbers.at(header)) continue;
+            if (std::ranges::all_of(loop->blocks(), [&](Block *block) { return covered.contains(block); })) continue;
             auto reject = [&](Block *block, const string &reason) {
                 missed.push_back({instructionKey(function.name, numbers.at(block)),
                                   "loop at row " + to_string(numbers.at(header)) +
@@ -260,33 +300,37 @@ class Flow {
                 exit = exit ? postDominance.findNearestCommonDominator(exit, block) : block;
                 if (!exit) break;
             }
-            if (!exit || loop->contains(exit)) {
-                reject(header, "has no common exit outside the loop");
-                continue;
-            }
             Blocks body;
             vector<Block *> pending{header};
-            bool pure = true;
+            Block *boundary = nullptr;
             while (!pending.empty()) {
                 Block *block = pending.back();
                 pending.pop_back();
-                if (block == exit || !body.insert(block).second) continue;
-                auto &step = instruction(block);
-                if (!dominance.dominates(header, block) || !loopInstruction(step)) {
-                    reject(block, !dominance.dominates(header, block)
-                                      ? "can also be reached outside this loop"
-                                  : step.function ? "requires a recursive frame or non-scalar bindings"
-                                  : !primitive(step.target) && !step.target.starts_with("compactarray/")
-                                      ? "requires runtime dispatch in extracted loops"
-                                      : "uses an unsupported operand type or nonlocal slot");
-                    pure = false;
-                    break;
+                if (block == exit || (!exit && !loop->contains(block)) || body.contains(block)) continue;
+                if (!dominance.dominates(header, block) || !loopInstruction(instruction(block))) {
+                    boundary = block;
+                    continue;
                 }
+                body.insert(block);
                 for (auto next : llvm::successors(block)) pending.push_back(next);
             }
-            if (!pure) continue;
-            auto entry = requestedHeader ? header : includeInitializers(*loop, body);
-            appendRegion(entry, exit, body);
+            if (std::ranges::none_of(llvm::predecessors(header), [&](Block *block) { return body.contains(block); })) {
+                auto blocked = boundary ? boundary : header;
+                const auto &step = instruction(blocked);
+                reject(blocked, !dominance.dominates(header, blocked)
+                                  ? "can also be reached outside this loop"
+                              : step.function ? "requires a recursive frame or non-scalar bindings"
+                              : !primitive(step.target) && !step.target.starts_with("compactarray/")
+                                  ? "requires runtime dispatch in extracted loops"
+                                  : "uses an unsupported operand type or nonlocal slot");
+                continue;
+            }
+            if (exits.empty() && !boundary) {
+                reject(header, "has no exit outside the loop");
+                continue;
+            }
+            auto entry = requestedHeader || boundary || covered.contains(header) ? header : includeInitializers(*loop, body);
+            appendRegion(entry, body);
         }
         if (requestedHeader) return kernels;
         if (!function.retained.empty() || !function.loopCandidate) {
@@ -310,14 +354,14 @@ class Flow {
                     exit = exit->getSingleSuccessor();
                     if (entries.contains(numbers.at(exit))) break;
                 }
-                if (body.size() >= (recursive ? 1u : 2u)) appendRegion(entry, exit, body);
+                if (body.size() >= (recursive ? 1u : 2u)) appendRegion(entry, body);
             }
         }
         return kernels;
     }
 };
 
-vector<Kernel> extractRegions(const Library &library, const Function &function, const string &symbol, vector<Finding> &missed, uint32_t requestedHeader) {
-    return Flow(library, function).extract(symbol, missed, requestedHeader);
+vector<Kernel> extractRegions(const Library &library, const Function &function, vector<Finding> &missed, uint32_t requestedHeader) {
+    return Flow(library, function).extract(missed, requestedHeader);
 }
 }

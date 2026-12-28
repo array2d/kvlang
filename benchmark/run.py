@@ -93,39 +93,6 @@ def parse(out):
 NATIVE_OPT = "gcc -O1 / rustc opt-level=1 / cpython"
 
 
-def normalize_source(source):
-    inplace = {}
-    def bind(match):
-        name, inputs, outputs = match.groups()
-        reads = inputs.split(", ")
-        writes = [slot.split(":")[0] for slot in outputs.split(", ")]
-        pairs = [(i, writes.index(key)) for i, key in enumerate(reads) if key in writes]
-        if not pairs:
-            return match[0]
-        if inplace.setdefault(name, pairs) != pairs:
-            raise ValueError(f"inconsistent inplace arguments for {name}")
-        return name + "(" + ", ".join(key for key in reads if key not in writes) + ") -> (" + outputs + ")"
-    source = re.sub(r"(?m)(?<=\t)(\w+)\(([\w, ]+)\) -> \(([\w,: ]+)\)", bind, source)
-    declarations = source.split("rwfunc ")
-    for index in range(1, len(declarations)):
-        signature, body = declarations[index].split("{", 1)
-        for name in re.findall(r"(?<=[( ])int64 #(\w+)", signature):
-            body = re.sub(r"\b" + name + r"\b", "*" + name, body)
-        signature = re.sub(r"(?<=[( ])int64 #", "*int64 #", signature)
-        name, slots = signature.split("(", 1)
-        if name in inplace:
-            inputs, outputs = slots.split(") -> (")
-            reads, writes = inputs.split(", "), outputs.rstrip(") ").split(", ")
-            for read, write in reversed(inplace[name]):
-                old = reads.pop(read).split("#")[1]
-                new = writes[write].split("#")[1]
-                body = re.sub(r"\*" + old + r"\b", "*" + new, body)
-                writes[write] = "inplace " + writes[write]
-            signature = name + "(" + ", ".join(reads) + ") -> (" + ", ".join(writes) + ") "
-        declarations[index] = signature + "{" + body
-    return "def ".join(declarations)
-
-
 def execute(*command, timeout, source=None, env=None):
     result = subprocess.run(command, text=True, input=source, timeout=timeout, env=env, capture_output=True)
     if result.returncode:
@@ -159,7 +126,7 @@ def run_native(lang, case_dir, directory, scale, timeout):
 
 
 def bench_case(case_dir, args, scale):
-    source = normalize_source((case_dir / (case_dir.name + ".kv")).read_text()).replace("__SCALE__", str(scale))
+    source = (case_dir / (case_dir.name + ".kv")).read_text().replace("__SCALE__", str(scale))
     with tempfile.TemporaryDirectory(prefix="bench-") as directory:
         fused, artifacts = prepare_kvlang(source, directory, "kvlang_fused", args)
         if args.check_fusion:
@@ -230,7 +197,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("-k", "--filter", default="", help="只跑名字含此串的 case")
     ap.add_argument("--repeat", type=int, default=3, help="每列采样次数，取 min")
-    ap.add_argument("--prepare", type=Path, help="在指定目录生成当前语法的用例")
+    ap.add_argument("--prepare", type=Path, help="将用例复制到指定目录")
     ap.add_argument("--kvlang-bin", default=str(KVLANG_ROOT / "bin" / "kvlang"))
     ap.add_argument("--timeout", type=int, default=300)
     ap.add_argument("--no-write", action="store_true", help="不写快照")
@@ -242,9 +209,7 @@ def main():
         show_history()
         return
     if args.prepare:
-        cases = shutil.copytree(CASES_DIR, args.prepare / "cases")
-        for source in cases.glob("*/*.kv"):
-            source.write_text(normalize_source(source.read_text()))
+        shutil.copytree(CASES_DIR, args.prepare / "cases")
         return
     if args.repeat < 1:
         ap.error("--repeat must be positive")

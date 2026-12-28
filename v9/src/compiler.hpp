@@ -1,6 +1,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstdint>
 #include <cstring>
@@ -12,6 +13,7 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <variant>
 #include <vector>
 
 namespace v9 {
@@ -26,7 +28,9 @@ struct Operand {
     string name;
     string type;
     uint64_t bits = 0;
-    string characters = {};
+    string characters = {}, field = {};
+    std::optional<uint64_t> memberIndex = {};
+    bool isMember() const { return memberIndex || !field.empty(); }
     bool operator==(const Operand &) const = default;
 };
 
@@ -34,12 +38,28 @@ inline bool numericConversion(const string &name) {
     return name == "_int64" || name == "_float64";
 }
 
-inline bool utf32Access(const string &name) {
-    return name == "string/_char" || name == "string/_ord" || name == "string/_len";
+inline bool arrayRead(const string &name) {
+    return name == "compactarray/_at" || name == "compactarray/_numel" || name == "compactarray/_shape";
 }
 
+inline bool utf32Literal(const Operand &value) {
+    return value.name.empty() && value.type.starts_with('[') && value.type.ends_with("]char/utf32");
+}
+
+inline bool utf32Pair(const string &name) {
+    return name == "string/_cmp" || name == "string/_find";
+}
+
+inline constexpr auto structureFieldLookup = "kvspace.structure.field";
+inline constexpr auto integerMemberAddress = "kvspace.integer.address";
 inline constexpr auto integerMemberLookup = "kvspace.integer.member";
 inline constexpr auto integerMemberStore = "kvspace.integer.store";
+
+using MemberIndex = std::variant<uint64_t, string>;
+struct MemberWrite {
+    MemberIndex key;
+    vector<MemberIndex> sources;
+};
 
 struct Instruction {
     string target;
@@ -47,13 +67,26 @@ struct Instruction {
     bool function = false;
     uint8_t bindingFlags = 0;
     string implementation;
+    std::optional<MemberWrite> memberWrite;
     vector<uint32_t> dimensions;
     vector<Operand> reads, writes;
     vector<uint32_t> successors;
+
+    bool utf32Access() const {
+        return utf32Pair(target) || target == "string/_char" || target == "string/_ord" || target == "string/_len" ||
+               target == "string/_slice" || (target == "_copy" && reads.size() == 1 &&
+               (reads.front().type == "[]char/utf32" || utf32Literal(reads.front())));
+    }
 };
 
 struct Finding {
     string location, message;
+};
+
+struct LeafReturn {
+    vector<uint32_t> guard, result;
+    uint32_t branch = 0;
+    bool first = true;
 };
 
 struct Function {
@@ -62,21 +95,33 @@ struct Function {
     uint32_t entry = 1;
     bool loopCandidate = false;
     vector<Operand> inputs, outputs;
+    std::map<string, Operand> localGroups;
     std::map<uint32_t, Instruction> rows;
     std::set<string> optional, inplace, conditionalLocals, recovery;
+    std::set<Coordinate> unprovenReads;
     std::map<string, uint32_t> unprovenWrites;
-    bool writesElements = false;
+    bool writesElements = false, traceTail = false, writesAtReturn = false;
     size_t outputCount() const { return outputs.size() - recovery.size(); }
+    const Operand *outputGroup(const string &name) const;
+    const Operand &bindingSlot(const Operand &value) const;
     std::set<uint32_t> tail;
     vector<Finding> retained;
     std::map<uint32_t, vector<string>> continuations;
-    uint16_t frameWords = 0;
+    std::map<string, uint64_t> frameLocals;
+    uint32_t localWords = 0;
+    uint16_t frameWords = 0, depthInput = 0;
+    LeafReturn leaf;
 };
 
 inline string cSourceKey(const string &name) {
     auto leaf = name.substr(name.rfind('/') + 1);
     return "/lib/" + name + "/.src/c/" + leaf.substr(1) + ".c";
 }
+
+struct ImplementationSources {
+    std::map<string, string> files;
+    std::array<uint8_t, 32> digest;
+};
 
 struct Implementation {
     string name, result;
@@ -88,10 +133,15 @@ struct Implementation {
 
 struct Kernel {
     string name;
+    string artifact() const;
     std::deque<Function> functions;
     vector<Implementation> implementations;
     vector<std::pair<string, int64_t>> sources;
-    uint32_t exit = 0;
+    std::set<uint32_t> exits;
+    bool region() const { return !exits.empty(); }
+    size_t originalRows(const Function &function) const {
+        return function.rows.size() - (&function == &functions.front() ? exits.size() : 0);
+    }
     bool standalone() const { return functions.empty(); }
 };
 
@@ -100,6 +150,7 @@ struct MachineCode {
     Bytes bytes;
     bool canFail;
     string math;
+    bool cacheable = true;
 };
 
 struct Diagnostics;
@@ -112,8 +163,11 @@ class Library {
     void *space = nullptr;
     std::unique_ptr<LayoutLibrary, decltype(&kvlangLayoutCloseLibrary)> layout;
     kvspace_anchor_t library;
+    std::array<uint8_t, 32> compilationDigest(const Kernel &kernel, const uint8_t *wire) const;
+    void verifyDependencies(const Kernel &kernel) const;
     using Record = std::pair<string, string>;
     mutable std::map<string, Record> definitions;
+    mutable std::map<string, ImplementationSources> sourceTrees;
     struct Parameters {
         kvspace_anchor_t directory;
         std::map<int32_t, Record> columns;
@@ -131,16 +185,18 @@ class Library {
     Library(const Library &) = delete;
     Library &operator=(const Library &) = delete;
     vector<string> targets(const string &path, bool functionsOnly) const;
-    std::map<string, string> sources(const string &name) const;
+    const ImplementationSources &sources(const string &name) const;
     string parameter(const string &base, int32_t column, const Operand *source = nullptr) const;
     bool inplace(const string &base, int32_t column) const;
     string implementationTarget(const string &name) const;
     void bindBuiltin(Kernel &kernel, const string &name) const;
     bool find(const string &key) const;
+    const string &fieldType(const string &key) const { return definition(key).first; }
     string text(const string &key, const string &expected = "[]char/utf8") const;
     int64_t ctime(const string &name) const;
     Function function(const string &name) const;
     void verifyPositions(const Function &function) const;
+    bool reusable(const Kernel &kernel) const;
     void publish(const Kernel &kernel, const MachineCode &code) const;
 };
 
@@ -162,7 +218,7 @@ struct Diagnostics {
     std::set<string> disabled, promoted;
     std::map<string, string> sourceLocations;
     std::map<string, int64_t> times;
-    bool statistics = false;
+    bool statistics = false, warned = false;
     std::optional<unsigned> recursiveBudget;
     std::map<std::tuple<string, string, string>, unsigned> counts;
     std::map<string, unsigned> outcomes;
@@ -180,8 +236,7 @@ uint8_t loopInput(const string &type);
 bool readView(const string &type);
 bool primitive(const string &name);
 void lowerRegion(const Library &library, Kernel &region);
-vector<Kernel> extractRegions(const Library &library, const Function &function, const string &symbol, vector<Finding> &missed, uint32_t requestedHeader);
+vector<Kernel> extractRegions(const Library &library, const Function &function, vector<Finding> &missed, uint32_t requestedHeader);
 vector<Kernel> compile(const Library &library, const string &path, Diagnostics &diagnostics, uint32_t requestedHeader);
 MachineCode generate(const Kernel &kernel, bool emit, Diagnostics &diagnostics);
-string cuda(const Kernel &kernel);
 }

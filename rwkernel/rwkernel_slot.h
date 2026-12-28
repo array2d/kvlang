@@ -62,21 +62,8 @@ static inline int check_implementation(void *space, const char *name, const char
 }
 
 static inline bool slot_type_matches(KVLangSlice declared, KVLangSlice actual) {
-    if (declared.length == actual.length && !memcmp(declared.data, actual.data, declared.length))
-        return true;
-    if (declared.length < 3 || actual.length < 3 || declared.data[0] != '[' || actual.data[0] != '[')
-        return false;
-    bool ranked = declared.data[1] == '+' && declared.data[2] == ']';
-    if (!ranked && declared.data[1] != ']') return false;
-    size_t suffix = ranked ? 3 : 2;
-    size_t index = 1;
-    while (index < actual.length && actual.data[index] != ']') {
-        uint8_t character = actual.data[index++];
-        if (ranked && character == ',') continue;
-        if (character < '0' || character > '9') return false;
-    }
-    return index < actual.length && declared.length - suffix == actual.length - index - 1 &&
-        !memcmp(declared.data + suffix, actual.data + index + 1, declared.length - suffix);
+    return kvlangXvalueLangtypeMatches(kvlangXvalueStringViewMake((const char *)declared.data, declared.length),
+                                      kvlangXvalueStringViewMake((const char *)actual.data, actual.length));
 }
 
 static inline int slot_put(const RWKernelCall *call, const char *type, const void *data, uint32_t length) {

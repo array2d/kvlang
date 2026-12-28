@@ -2,12 +2,12 @@
 // 建 arr[i]=i，对 0..N-1 逐个二分，累加命中下标；N 由 __SCALE__ 占位（勿改逻辑）
 // 期望输出（N=32 时）:
 //   bsearch: found = 32 sum = 496
-rwfunc record_match(int64 #found, int64 #sum, int64 #index) -> (*int64 #next_found, *int64 #next_sum) {
-	found + 1 -> *next_found
-	sum + index -> *next_sum
+def record_match(*int64 #index) -> (inplace *int64 #next_found, inplace *int64 #next_sum) {
+	*next_found + 1 -> *next_found
+	*next_sum + *index -> *next_sum
 }
 
-rwfunc bsearch(*'[int64]'int64 #arr, *int64 #n, *int64 #target) -> (*int64 #idx) {
+def bsearch(*'[int64]'int64 #arr, *int64 #n, *int64 #target) -> (*int64 #idx) {
 	0 -> lo:int64
 	*n - 1 -> hi:int64
 	-1 -> result:int64
@@ -27,7 +27,7 @@ rwfunc bsearch(*'[int64]'int64 #arr, *int64 #n, *int64 #target) -> (*int64 #idx)
 	result -> *idx
 }
 
-rwfunc test() -> () {
+def test() -> () {
 	__SCALE__ -> n:int64
 	arr/:'[int64]'int64 = {}
 	0 -> i:int64
@@ -42,7 +42,7 @@ rwfunc test() -> () {
 	while (q < n) {
 		bsearch(arr/, n, q) -> idx:int64
 		if (idx != -1) {
-			record_match(found, sum, idx) -> (found, sum)
+			record_match(idx) -> (found, sum)
 		}
 		q + 1 -> q
 	}

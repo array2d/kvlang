@@ -96,6 +96,12 @@ fn implementations_share_a_qualified_declaration_but_change_independently() {
     register(&mut library, "_neg.c", "clang", &c).unwrap();
     assert_eq!(xh_body_slice(&library.get_one("/lib/math/_neg/.src/c/neg.c")), c.as_bytes());
     assert!(library.get_one("/lib/math/_neg/.implementation/c/source").is_empty());
+    let extra = "/lib/math/_neg/.src/c/old/extra.h";
+    kvlanglayout::ffi::new_char_byte(&mut library, extra, b"old", "[]char/utf8").unwrap();
+    let before = library.get_one(&format!("{base}/c/‥ctime"));
+    register(&mut library, "_neg.c", "clang", &c).unwrap();
+    assert!(library.get_one(extra).is_empty());
+    assert_ne!(library.get_one(&format!("{base}/c/‥ctime")), before);
     register(&mut library, "_neg.rs", "rustc", &rust).unwrap();
     let original = library.get_one(&time);
     register(&mut library, "_neg.cu", "nvcc", &cuda).unwrap();
@@ -115,4 +121,21 @@ fn implementations_share_a_qualified_declaration_but_change_independently() {
     assert_eq!(library.get_one(&time), original);
     register(&mut library, "_neg.rs", "rustc", &format!("{rust}\n")).unwrap();
     assert_ne!(library.get_one(&time), original);
+
+    let selector = "/lib/math/_neg/.isa";
+    for (architecture, inactive, active, ending) in [
+        ("gpu/nvidia/turing/sm_75", ("_neg.c", "clang", &c), ("_neg.cu", "nvcc", &cuda), "\n"),
+        ("cpu/x86/x86_64", ("_neg.cu", "nvcc", &cuda), ("_neg.c", "clang", &c), "\n\n"),
+    ] {
+        kvlanglayout::ffi::new_char_byte(&mut library, selector, architecture.as_bytes(), "[]char/utf8").unwrap();
+        for (path, compiler, source) in [inactive, active] {
+            let updated = format!("{source}{ending}");
+            register_rwkernel(&mut library, path.as_ref(), compiler, &updated, false).unwrap();
+            if path == inactive.0 {
+                assert_eq!(xh_body_slice(&library.get_one(selector)), architecture.as_bytes());
+            } else {
+                assert!(library.get_one(selector).is_empty());
+            }
+        }
+    }
 }

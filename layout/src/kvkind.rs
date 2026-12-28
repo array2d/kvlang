@@ -94,6 +94,36 @@ pub fn value_string(data: &[u8]) -> String {
     String::from_utf8_lossy(body(data)).into_owned()
 }
 
+pub(crate) const DISPLAY_LIMIT: usize = 200;
+
+fn display_numeric_array(langtype: &str, dimensions: &[i32], element: &str, bytes: &[u8]) -> String {
+    let width = match element {
+        "bool" => 1,
+        "float32" => 4,
+        "float64" => 8,
+        _ => crate::builtin::int_kind_width(element) as usize / 8,
+    };
+    let size = dimensions.iter().try_fold(width, |size, &axis| {
+        size.checked_mul(usize::try_from(axis).ok()?)
+    });
+    if bytes.len() % width != 0 || (!dimensions.is_empty() && size != Some(bytes.len())) {
+        return format!("error: {langtype} has {} bytes", bytes.len());
+    }
+    let mut result = format!("{langtype}:[");
+    for (index, value) in bytes.chunks_exact(width).enumerate() {
+        if index > 0 {
+            result.push(',');
+        }
+        if result.len() >= DISPLAY_LIMIT {
+            result.push('…');
+            break;
+        }
+        result.push_str(&plain_value(element, value));
+    }
+    result.push(']');
+    result
+}
+
 pub fn display(data: &[u8], lt: &str) -> String {
     if data.is_empty() {
         return "None".to_string();
@@ -101,7 +131,10 @@ pub fn display(data: &[u8], lt: &str) -> String {
     if is_map_langtype(lt) {
         return lt.to_string();
     }
-    let (_, k) = parse_langtype(lt);
+    let (dimensions, k) = parse_langtype(lt);
+    if lt.starts_with('[') && (k == "bool" || crate::builtin::is_num_kind(&k)) {
+        return display_numeric_array(lt, &dimensions, &k, body(data));
+    }
     if k.is_empty() {
         return "None".to_string();
     }
@@ -115,7 +148,11 @@ pub fn display(data: &[u8], lt: &str) -> String {
             None => "None".to_string(),
         };
     }
-    format!("{}:{}", k, plain_value(&k, b))
+    let value = plain_value(&k, b);
+    if is_char_kind(&k) {
+        return format!("{k}:{}", crate::ast::escape_string(&value));
+    }
+    format!("{k}:{value}")
 }
 
 fn le_u32(b: &[u8]) -> u32 {
@@ -132,7 +169,7 @@ fn le_u64(b: &[u8]) -> u64 {
 }
 fn fmt_float(v: f64) -> String {
     let s = format!("{v}");
-    if s.contains('.') {
+    if !v.is_finite() || s.contains('.') {
         s
     } else {
         format!("{s}.0")

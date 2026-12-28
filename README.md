@@ -13,7 +13,7 @@
 
 </div>
 
-kvlang addresses code and data in one KVSpace tree. `runtimec3` interprets each `rwfunc` and calls `launchrwkernel` when it reaches a kernel call. Each compiled `rwkernel` carries an `arch` attribute identifying the processor architecture that can execute its machine code.
+kvlang addresses code and data in one KVSpace tree. `runtimec3` can interpret a `rwfunc` or launch a published `rwkernel`. A kernel can have several builds. Its `.isa` key selects the target architecture.
 
 > [!IMPORTANT]
 > **The specification is the single source of truth.** Language facts live in [`stdlib/kvlang/spec/`](stdlib/kvlang/spec/) — 84 chapters of normative text plus the authoritative grammar, written in kvlang itself and laid out into `/lib/kvlang/spec/…`. Any change to language behavior is spec-driven: edit the spec clause and its anchored example first, then the implementation, until the anchored tutorials pass on every backend. When spec and implementation disagree, the spec wins and the implementation is the defect. This README is a teaching derivative.
@@ -36,25 +36,25 @@ kvlang addresses code and data in one KVSpace tree. `runtimec3` interprets each 
 
 [Proposal #676](https://github.com/array2d/kvlang/issues/676) separates what a function reads and writes, how much work a kernel performs in one call, and which instructions the processor executes. Several functions can fuse into one kernel, or one function can split into several kernels, while the caller keeps the same read/write interface.
 
-![runtimec3 interprets rwfunc in KVSpace. v9 produces an architecture-specific rwkernel. runtimec3 dispatches it through launchrwkernel to a matching CPU or, as planned, GPU.](docs/kvlang-architecture.en.png)
+![runtimec3 interprets a function in KVSpace. v9 compiles CPU code. runtimec3 dispatches CPU and independently compiled CUDA kernels through launchrwkernel.](docs/kvlang-architecture.en.png)
 
-1. **rwfunc · KVSpace addressing** [`layout`](layout/) places source definitions in `/lib` at O0, preserving parameter types, instructions and calls. In [`runtimec3`](runtimec3/src/rwfunc.c), `interpretrwfunc` reads the definition from KVSpace one instruction at a time. A function call creates a frame. A kernel call goes to `launchrwkernel`.
-2. **rwkernel · OS process memory** [`v9`](v9/) reads the same definitions and fuses eligible operations. KVSpace stores the resulting machine code in the artifact body, with `arch`, argument counts and source timestamps in its attributes. [`runtimec3`](runtimec3/src/rwkernel.c) validates the native artifact, copies its code into private process memory and marks the pages read-only and executable. The entry address belongs to that process alone.
-3. **ISA · Machine instructions** The same logical kernel can have separate builds for different CPU and GPU architectures. In the proposed design, `runtimec3` uses `launchrwkernel` to dispatch a call to a target matching the artifact’s `arch`. A CPU runs a native entry in the process. A GPU executes device instructions after the host launches the kernel through the device interface.
+1. **rwfunc · Definitions** [`layout`](layout/) writes source, parameters and instructions to `/lib/`. The [interpreter](runtimec3/src/rwfunc.c) reads the instruction table and binds arguments to the caller’s keys.
+2. **rwkernel · Compilation** [`v9`](v9/) fuses eligible KVLang functions and C operations for the CPU. NVIDIA’s `nvcc` compiles handwritten CUDA implementations separately. Both artifacts can live under one name, for example `/lib/math/_sum/cpu/x86_64` and `/lib/math/_sum/gpu/sm_75`.
+3. **ISA · Dispatch** [`launchrwkernel`](runtimec3/rwkernellaunch/launch.c) checks the full architecture in `.isa` against the artifact and the active device. The [CPU launcher](runtimec3/rwkernellaunch/cpu/native.c) reuses executable pages on AArch64 and x86-64. The optional [CUDA launcher](runtimec3/rwkernellaunch/gpu/cuda.c) loads a device binary from KVSpace and calls `cudaLaunchKernel`.
 
-**Current support.** Each artifact key holds one native build. The loader supports `aarch64` and `x86_64` and rejects a mismatched host architecture. `v9 emit "$store" /lib/score cuda` emits CUDA source for supported functions. Storing multiple builds per kernel, selecting a target automatically and launching on a GPU are planned. The diagram shows `sm_80` and `sm_90` as example targets.
+The [GPU test](runtimec3/rwkernellaunch/tests/cuda.cu) switches the same `math/_sum` call between CPU and GPU. CUDA currently supports standalone kernels with fixed scalar parameters. The default build needs no CUDA toolkit.
 
 ## From score to _score
 
 `score(3, 4, 5)` calls `affine` to get 17, then squares it to produce **289**.
 
 ```kv
-rwfunc affine(int64 #value, int64 #scale, int64 #bias) -> (*int64 #result) {
-    _add(_mul(value, scale), bias) -> *result
+def affine(*int64 #value, *int64 #scale, *int64 #bias) -> (*int64 #result) {
+    _add(_mul(*value, *scale), *bias) -> *result
 }
 
-rwfunc score(int64 #value, int64 #scale, int64 #bias) -> (*int64 #result) {
-    affine(value, scale, bias) -> shifted:int64
+def score(*int64 #value, *int64 #scale, *int64 #bias) -> (*int64 #result) {
+    affine(*value, *scale, *bias) -> shifted:int64
     _mul(shifted, shifted) -> *result
 }
 ```
@@ -62,10 +62,11 @@ rwfunc score(int64 #value, int64 #scale, int64 #bias) -> (*int64 #result) {
 Interpreting `score` calls `_mul → _add → _mul`. During compilation, `v9` inlines `affine` and uses the LLVM C++ API to generate `_score`. Calling `_score` takes one kernel launch. In the AArch64 example, `madd` computes the multiply-add and `mul` squares the result.
 
 ```text
-/lib/score/.param/[0,-1]    int64
+/lib/score/.param/[0,-1]    *int64 #value
 /lib/score/.text/[1,0]      rwfunc    affine
 /lib/score/.text/[2,0]      rwkernel  _mul
-/rwkernel/llvm/_score       [N]uint8
+/lib/_score/.isa            cpu/arm/aarch64
+/lib/_score/cpu/aarch64     [N]uint8
 ```
 
 The last row holds N bytes of machine code. The original function remains at `/lib/score`. The loader and dispatcher check source timestamps for both `score` and `affine` to prevent stale code from running. See [compilation, loading and batched calls](v9/docs/runtime-data.md).
@@ -130,16 +131,12 @@ bin/kvlang run "$store" /lib/test
 
 Resume a suspended virtual thread with `bin/kvlang resume "$store" <vid>`.
 
-**Sibling repositories are not defaults.** Targets that touch the kvspace source repo (`kvspace-libs`, `kvspace-frontend`, `kvspace-cli`, `kvspace-durable-lib`, `kvlang-xvalue`, `runtimec3`, `check-kvspace-head`) **require explicit paths** and stop with `$(error)` plus a copy-pasteable command when one is missing:
+Pass the KVSpace source directory explicitly. The build fetches the [kvlangxvalue](https://github.com/array2d/kvlangxvalue) commit pinned in [deps.json](deps.json). It supplies the xvalue library and headers for layout, runtimec3 and v9. Its repository also contains [kvi](https://github.com/array2d/kvlangxvalue/tree/main/kvi) and the [C, C++, Python and Rust tutorials](https://github.com/array2d/kvlangxvalue/tree/main/tutorial).
 
 ```bash
-make kvspace-libs KVSPACE_SRC=/path/to/kvspace KVSPACE_DUR_SRC=/path/to/kvspace-durable
-cmake -S xvalue -B build/kvlang-xvalue \
-  -DKVLANG_KVSPACE_INCLUDE_DIRECTORY=/path/to/kvspace/include \
-  -DKVLANG_KVSPACE_LIB_DIRECTORY=/path/to/kvspace/build
+make check-kvspace-head KVSPACE_SRC=/path/to/kvspace
+make layout runtimec3 v9 KVSPACE_SRC=/path/to/kvspace
 ```
-
-Rationale: a sibling layout is a local accident, not a contract. It has already caused three classes of incident — the build silently picking up a non-pinned version from the sibling checkout, CI cloning repos into a fixed adjacent directory it then dare not restructure, and pod rebuilds invalidating every path while the error points at the wrong cause. **Once a default exists, the correct path becomes "the one not shadowed by the default", and nobody ever verifies it.**
 
 **Backend** is chosen at link time, not by DSN. The `KVSPACE` DSN names a store; `libkvspace` accepts only `shm://` and returns NULL for any other scheme (no runtime dispatch, no `dlopen`).
 
@@ -147,25 +144,25 @@ Rationale: a sibling layout is a local accident, not a contract. It has already 
 
 ### Function signatures and in-place updates
 
-A named parameter starts with its type, followed by `#name`. The body uses the name without `#`. Each key appears on only one side of the signature. Read parameters go on the left of `->`. Outputs and in-place updates go on the right.
+A named parameter starts with its type, followed by `#name`. For a parameter declared as `*int64 #a`, the function accesses the caller’s key through `*a`. Each key appears on only one side of the signature. Read parameters go on the left of `->`. Outputs and in-place updates go on the right.
 
 ```kv
 lib main {
-    rwfunc add(int64 #a, int64 #b) -> (*int64 #c) {
-        a + b -> *c
+    def add(*int64 #a, *int64 #b) -> (*int64 #c) {
+        *a + *b -> *c
     }
 
-    rwfunc add_to(int64 #delta) -> (inplace *int64 #total) {
-        *total + delta -> *total
+    def add_to(*int64 #delta) -> (inplace *int64 #total) {
+        *total + *delta -> *total
     }
 }
 ```
 
-- **Write only.** `add` reads `a` and `b` and writes the sum through `*c`. The caller can supply a fresh output slot.
-- **Read and update.** `add_to` declares `total` once, as `inplace *int64 #total`. The keyword goes before the type. The instruction `*total + delta -> *total` reads the old value and writes back the new one.
+- **Write only.** `add` reads `*a` and `*b` and writes the sum through `*c`. The caller can supply a fresh output slot.
+- **Read and update.** `add_to` declares `total` once, as `inplace *int64 #total`. The keyword goes before the type. The instruction `*total + *delta -> *total` reads the old value and writes back the new one.
 
 ```kv
-rwfunc test() -> () {
+def test() -> () {
     main/add(7, 3) -> total:int64
     main/add_to(5) -> total
 }
@@ -184,27 +181,25 @@ The first call initializes the local slot `total:int64` to 10. The second update
 7. Read parameters are read-only. Ordinary write parameters are write-only. To update an existing value, initialize it at the call site and declare it once on the write side as `inplace *int64 #total`.
 8. Array types carry a `[]` prefix, as in `a:[]int64 = [1, 2, 3]`. Every group name ends in `/`, including type references and arguments. Give an empty map an explicit type, as in `d/:'[]char/utf32'int64 = {}`.
 9. `+` only joins like with like: char+char concatenates, number+number adds; `"label" + n` is a TypeError. For labeled output use multiple arguments: `println("answer =", n)` (space-separated).
-10. Functions pass results through write parameters. For `rwfunc f(int64 #x) -> (*int64 #result) { x + 1 -> *result }`, the call `f(3) -> y:int64` writes 4 into `y`.
+10. Functions pass results through write parameters. For `def f(*int64 #x) -> (*int64 #result) { *x + 1 -> *result }`, the call `f(3) -> y:int64` writes 4 into `y`.
 
 ### Program Structure
 
 A file can contain `lib` blocks, function definitions, record definitions such as `def Name/ { … }`, and instructions. There is **no `import`** — the `/lib` tree itself is the global namespace, and a cross-lib call is written with the full path or the qualified name `pkg/func`. Every parameter must carry a type annotation.
 
 ```kv
-rwfunc test() -> () {
-    total = 0
-    1 -> i
+def test() -> () {
+    total:int64 = 0
+    i:int64 = 1
     while (i <= 5) {
         total + i -> total
         i + 1 -> i
     }
-    println(total)          // 15
+    _println(total)
 }
-
-test()
 ```
 
-The entry point is conventionally `rwfunc test()` for a file and `init` for inline source; bare instructions at lib level are combined into the implicit `init`. `if` / `while` / `for` may appear only inside an `rwfunc` body.
+Run `bin/kvlang run "$store" /lib/test` to call `def test()` and print `15`. Use `if`, `while` and `for` inside ordinary function bodies.
 
 ### Write Forms (`=` and `->`)
 

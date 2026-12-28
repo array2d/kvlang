@@ -3,15 +3,15 @@
 // 再用遍历栈跟随指针逐结点计数。深度 depth 由 __SCALE__ 占位（勿改逻辑）
 // 期望输出（depth=6 时）:
 //   bintree: nodes = 127
-rwfunc expand_node(int64 #last_node, int64 #depth, int64 #top) -> (*int64 #left, *int64 #right, *int64 #child_depth, *int64 #right_slot, *int64 #next_top) {
-	last_node + 1 -> *left
-	last_node + 2 -> *right
-	depth - 1 -> *child_depth
-	top + 1 -> *right_slot
-	top + 2 -> *next_top
+def expand_node(*int64 #last_node, *int64 #depth, *int64 #top) -> (*int64 #left, *int64 #right, *int64 #child_depth, *int64 #right_slot, *int64 #next_top) {
+	*last_node + 1 -> *left
+	*last_node + 2 -> *right
+	*depth - 1 -> *child_depth
+	*top + 1 -> *right_slot
+	*top + 2 -> *next_top
 }
 
-rwfunc test() -> () {
+def test() -> () {
 	__SCALE__ -> depth:int64
 	L/:'[int64]'int64 = {}
 	R/:'[int64]'int64 = {}

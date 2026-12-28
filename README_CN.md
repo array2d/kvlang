@@ -13,7 +13,7 @@
 
 </div>
 
-kvlang 用一棵 KVSpace 树统一寻址代码和数据。`runtimec3` 逐条解释 `rwfunc`，遇到读写码调用时通过 `launchrwkernel` 发射 `rwkernel`。每份编译产物都有目标架构 `arch`，决定哪种处理器能执行其中的机器指令。
+kvlang 用一棵 KVSpace 树统一寻址代码和数据。`runtimec3` 可以解释 `rwfunc`，也可以通过 `launchrwkernel` 发射已发布的 `rwkernel`。同一个读写码可以有多份产物，`.isa` 指定本次使用的目标架构。
 
 > [!IMPORTANT]
 > **规范是唯一事实源。** 语言事实在 [`stdlib/kvlang/spec/`](stdlib/kvlang/spec/)——84 章规范性条文加唯一权威文法，以 kvlang 自身书写、layout 落进 `/lib/kvlang/spec/…`。语言行为的任何改动一律规范驱动：先改规范条款及其锚定示例，再改实现，直至锚定 tutorial 在所有后端通过。规范与实现不符时以规范为准，实现视为缺陷。本 README 为教学衍生。
@@ -36,25 +36,25 @@ kvlang 用一棵 KVSpace 树统一寻址代码和数据。`runtimec3` 逐条解�
 
 [提案 #676](https://github.com/array2d/kvlang/issues/676) 把函数的读写语义、一次读写码调用的执行范围和目标处理器的机器指令分开。多个函数可以融合成一个读写码，一个函数也可以拆成多个读写码。调用方只需知道读写接口。
 
-![rwfunc 在 KVSpace 中由 runtimec3 解释。v9 融合生成带 arch 的 rwkernel，runtimec3 通过 launchrwkernel 向匹配的 CPU 或 GPU 发射。GPU 发射为设计目标。](docs/kvlang-architecture.zh.png)
+![runtimec3 在 KVSpace 中解释普通函数。v9 融合 CPU 代码，nvcc 单独编译 CUDA 代码，runtimec3 按架构发射读写码。](docs/kvlang-architecture.zh.png)
 
-1. **rwfunc · KVSpace 统一寻址**　[`layout`](layout/) 在 O0 级别把源码写入 `/lib`，保留参数类型、指令和调用关系。[`runtimec3`](runtimec3/src/rwfunc.c) 的 `interpretrwfunc` 从 KVSpace 读取定义，逐条解释。遇到普通函数调用时创建调用帧，遇到读写码调用时交给 `launchrwkernel`。
-2. **rwkernel · 操作系统进程内存**　[`v9`](v9/) 从同一份定义中展开可融合的计算，生成读写码。KVSpace 保存编译产物，`body` 只含机器码，属性记录 `arch`、读写参数数量和来源时间戳。[`runtimec3`](runtimec3/src/rwkernel.c) 校验本机产物后，将机器码复制到进程私有页，切换为只读可执行。入口地址只在当前进程中有效。
-3. **ISA · 机器指令**　同一逻辑读写码可针对不同 CPU 或 GPU 架构分别编译。按设计，`runtimec3` 通过 `launchrwkernel` 将调用发射到与产物 `arch` 匹配的目标。CPU 执行进程中的原生入口，GPU 由宿主通过设备接口发射，在设备上执行相应指令。
+1. **rwfunc · 定义**　[`layout`](layout/) 把源码、参数和指令放入 `/lib/`。[解释器](runtimec3/src/rwfunc.c) 逐条读取指令，将实参绑定到调用方的原键。
+2. **rwkernel · 编译**　[`v9`](v9/) 为 CPU 融合符合条件的 KVLang 函数和 C 实现。手写 CUDA 代码单独交给 `nvcc`。同一个调用名下可以同时保存 `/lib/math/_sum/cpu/x86_64` 和 `/lib/math/_sum/gpu/sm_75`。
+3. **ISA · 发射**　[`launchrwkernel`](runtimec3/rwkernellaunch/launch.c) 核对 `.isa` 选择的完整架构、产物属性和实际设备。[CPU 发射器](runtimec3/rwkernellaunch/cpu/native.c) 在 AArch64 和 x86-64 上复用可执行页。可选的 [CUDA 发射器](runtimec3/rwkernellaunch/gpu/cuda.c) 从 KVSpace 装载设备二进制，通过 `cudaLaunchKernel` 执行。
 
-**当前进度**　每个产物键保存一份本机机器码。装载器支持 `aarch64`、`x86_64`，拒绝与本机架构不符的产物。`v9 emit "$store" /lib/score cuda` 可为受支持的函数生成 CUDA 源码。多架构产物并存、自动选取和 GPU 发射仍在设计中。图中的 `sm_80` 和 `sm_90` 是目标示例。
+[GPU 测试](runtimec3/rwkernellaunch/tests/cuda.cu) 让同一个 `math/_sum` 调用在 CPU 和 GPU 之间切换。CUDA 目前支持定长标量参数的独立读写码。默认构建无需安装 CUDA。
 
 ## 从 score 到 _score
 
 `score(3, 4, 5)` 先调用 `affine` 得到 17，再计算平方得到 **289**。
 
 ```kv
-rwfunc affine(int64 #value, int64 #scale, int64 #bias) -> (*int64 #result) {
-    _add(_mul(value, scale), bias) -> *result
+def affine(*int64 #value, *int64 #scale, *int64 #bias) -> (*int64 #result) {
+    _add(_mul(*value, *scale), *bias) -> *result
 }
 
-rwfunc score(int64 #value, int64 #scale, int64 #bias) -> (*int64 #result) {
-    affine(value, scale, bias) -> shifted:int64
+def score(*int64 #value, *int64 #scale, *int64 #bias) -> (*int64 #result) {
+    affine(*value, *scale, *bias) -> shifted:int64
     _mul(shifted, shifted) -> *result
 }
 ```
@@ -62,10 +62,11 @@ rwfunc score(int64 #value, int64 #scale, int64 #bias) -> (*int64 #result) {
 解释执行时，`score` 依次调用 `_mul → _add → _mul`。编译时，`v9` 展开 `affine`，通过 LLVM C++ 接口直接生成 `_score`。调用 `_score` 只需一次读写码发射。在本机 AArch64 示例中，乘加与平方分别对应 `madd` 和 `mul`。
 
 ```text
-/lib/score/.param/[0,-1]    int64
+/lib/score/.param/[0,-1]    *int64 #value
 /lib/score/.text/[1,0]      rwfunc    affine
 /lib/score/.text/[2,0]      rwkernel  _mul
-/rwkernel/llvm/_score       [N]uint8
+/lib/_score/.isa            cpu/arm/aarch64
+/lib/_score/cpu/aarch64     [N]uint8
 ```
 
 最后一行是编译产物，N 为机器码字节数。原函数仍在 `/lib/score`。装载和调用时会检查 `score` 与 `affine` 的来源时间戳，避免执行过期代码。详见[编译、装载与批量调用](v9/docs/runtime-data.md)。
@@ -130,16 +131,12 @@ bin/kvlang run "$store" /lib/test
 
 暂停后用 `bin/kvlang resume "$store" <vid>`。
 
-**兄弟仓库不是默认值。** 碰 kvspace 源仓的目标（`kvspace-libs`、`kvspace-frontend`、`kvspace-cli`、`kvspace-durable-lib`、`kvlang-xvalue`、`runtimec3`、`check-kvspace-head`）**必须显式传路径**，不传直接 `$(error)` 停下并给出可照抄的命令：
+构建时显式传入 KVSpace 源码目录。构建会按 [deps.json](deps.json) 锁定的提交获取 [kvlangxvalue](https://github.com/array2d/kvlangxvalue)，供 layout、runtimec3 和 v9 使用同一份 xvalue 库和头文件。[kvi](https://github.com/array2d/kvlangxvalue/tree/main/kvi) 与 [C、C++、Python 和 Rust 教程](https://github.com/array2d/kvlangxvalue/tree/main/tutorial) 也由该仓库维护。
 
 ```bash
-make kvspace-libs KVSPACE_SRC=/path/to/kvspace KVSPACE_DUR_SRC=/path/to/kvspace-durable
-cmake -S xvalue -B build/kvlang-xvalue \
-  -DKVLANG_KVSPACE_INCLUDE_DIRECTORY=/path/to/kvspace/include \
-  -DKVLANG_KVSPACE_LIB_DIRECTORY=/path/to/kvspace/build
+make check-kvspace-head KVSPACE_SRC=/path/to/kvspace
+make layout runtimec3 v9 KVSPACE_SRC=/path/to/kvspace
 ```
-
-理由：兄弟布局是开发者本地的偶然状态、不是契约；它已经制造过三类事故——构建系统静默命中兄弟仓里非 pin 的版本、CI 为了迁就默认值把仓库克隆到固定相邻目录后再也不敢动、pod 重建后路径全失效而报错不指向真因。**默认值一旦存在，正确路径就变成「没被默认值遮住的那条」，而没有人会去验它。**
 
 **后端**由链接期选择，不是由 DSN 选择。`KVSPACE` 给的是存储地址；`libkvspace` 只接受 `shm://`，其它 scheme 一律返回 NULL（没有运行期 dispatch，也没有 `dlopen`）。
 
@@ -147,25 +144,25 @@ cmake -S xvalue -B build/kvlang-xvalue \
 
 ### 函数签名与原地更新
 
-函数签名中，类型在前，参数名用 `#` 标记，写作 `类型 #参数名`。函数体引用参数时去掉 `#`。同一个键只在签名的一侧出现一次。读参在 `->` 左侧，写参在右侧。
+函数签名中，类型在前，参数名用 `#` 标记，写作 `类型 #参数名`。普通函数中，`*int64 #a` 通过 `*a` 访问调用方的键。同一个键只在签名的一侧出现一次。读参在 `->` 左侧，写参在右侧。
 
 ```kv
 lib main {
-    rwfunc add(int64 #a, int64 #b) -> (*int64 #c) {
-        a + b -> *c
+    def add(*int64 #a, *int64 #b) -> (*int64 #c) {
+        *a + *b -> *c
     }
 
-    rwfunc add_to(int64 #delta) -> (inplace *int64 #total) {
-        *total + delta -> *total
+    def add_to(*int64 #delta) -> (inplace *int64 #total) {
+        *total + *delta -> *total
     }
 }
 ```
 
-- **普通写参只写。** `add` 读取 `a` 和 `b`，通过 `*c` 写出和。调用方可以提供一个尚未赋值的输出槽。
-- **原地读写用 `inplace`。** `add_to` 只在写参侧声明一次 `inplace *int64 #total`，关键字放在类型前。`*total + delta -> *total` 在同一条指令中读取旧值并写回新值。
+- **普通写参只写。** `add` 读取 `*a` 和 `*b`，通过 `*c` 写出和。调用方可以提供一个尚未赋值的输出槽。
+- **原地读写用 `inplace`。** `add_to` 只在写参侧声明一次 `inplace *int64 #total`，关键字放在类型前。`*total + *delta -> *total` 在同一条指令中读取旧值并写回新值。
 
 ```kv
-rwfunc test() -> () {
+def test() -> () {
     main/add(7, 3) -> total:int64
     main/add_to(5) -> total
 }
@@ -184,27 +181,25 @@ rwfunc test() -> () {
 7. 读参只读，普通写参只写。原地更新时，调用方先初始化该值，函数只在写参侧声明一次，例如 `inplace *int64 #total`。
 8. 数组类型带 `[]` 前缀，如 `a:[]int64 = [1, 2, 3]`。组名一律以 `/` 结尾，类型引用和实参也一样。空映射必须标明类型，如 `d/:'[]char/utf32'int64 = {}`。
 9. `+` 只允许同类：字符+字符=拼接，数值+数值=相加；`"标签" + 数字` 会 TypeError。带标签打印用多参数：`println("answer =", n)`（自动空格）。
-10. 函数通过写参传出结果。`rwfunc f(int64 #x) -> (*int64 #result) { x + 1 -> *result }` 的调用 `f(3) -> y:int64` 将 4 写入 `y`。
+10. 函数通过写参传出结果。`def f(*int64 #x) -> (*int64 #result) { *x + 1 -> *result }` 的调用 `f(3) -> y:int64` 将 4 写入 `y`。
 
 ### 程序结构
 
 一个文件可以包含 `lib` 块、函数定义、结构体定义和指令。结构体定义写作 `def Name/ { … }`。**没有 `import`**——`/lib` 树本身就是全局命名空间，跨库调用写全路径或限定名 `pkg/func`。每个参数都必须带类型标注。
 
 ```kv
-rwfunc test() -> () {
-    total = 0
-    1 -> i
+def test() -> () {
+    total:int64 = 0
+    i:int64 = 1
     while (i <= 5) {
         total + i -> total
         i + 1 -> i
     }
-    println(total)          // 15
+    _println(total)
 }
-
-test()
 ```
 
-入口约定：文件为 `rwfunc test()`，inline 源码为 `init`；lib 层的裸指令会被合并进隐式的 `init`。`if` / `while` / `for` 只能出现在 `rwfunc` 体内。
+用 `bin/kvlang run "$store" /lib/test` 调用 `def test()`，输出为 `15`。`if`、`while` 和 `for` 只能写在普通函数体内。
 
 ### 写入两形态（`=` 与 `->`）
 

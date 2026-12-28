@@ -5,58 +5,9 @@
 #include <llvm/Support/raw_ostream.h>
 
 namespace v9 {
-static vector<string> cudaBody(const Kernel &kernel, const Function &function, const vector<string> &inputs,
-                               string &source, unsigned &counter) {
-    if (!function.unprovenWrites.empty()) throw Unsupported("CUDA requires proven writes on all return paths");
-    if (function.frameWords) throw Unsupported("CUDA cannot resume recursive calls");
-    if (!function.inplace.empty() || !function.optional.empty())
-        throw Unsupported("CUDA cannot bind inplace or optional parameters");
-    std::map<string, string> slots;
-    for (size_t i = 0; i < inputs.size(); ++i) slots[function.inputs[i].name] = inputs[i];
-    for (auto &[row, step] : function.rows) {
-        vector<string> values;
-        for (auto &operand : step.reads)
-            values.push_back(operand.name.empty() ? to_string(operand.bits) + "ULL" : slots.at(operand.name));
-        if (step.target == "_return") {
-            for (auto &output : function.outputs) values.push_back(slots.at(output.name));
-            return values;
-        }
-        if (step.function && !function.tail.contains(row)) {
-            auto callee = std::ranges::find(kernel.functions, step.target, &Function::name);
-            values = cudaBody(kernel, *callee, values, source, counter);
-        } else if (step.target != "_copy") {
-            static const std::map<string, string> tokens{{"_add", "+"}, {"_sub", "-"}, {"_mul", "*"}};
-            if (!tokens.contains(step.target)) throw Unsupported("CUDA cannot lower " + step.target);
-            string name = "value" + to_string(counter++);
-            source += "    const Word " + name + " = " + values[0] + " " + tokens.at(step.target) + " " +
-                      values[1] + ";\n";
-            values = {name};
-        }
-        for (size_t i = 0; i < step.writes.size(); ++i) slots[step.writes[i].name] = values.at(i);
-    }
-    throw Unsupported("CUDA requires a return");
-}
-
-string cuda(const Kernel &kernel) {
-    auto &root = kernel.functions.front();
-    if (root.inputs.size() != 3 || root.outputs.size() != 1 || kernel.exit)
-        throw Unsupported("CUDA requires three integer inputs and one output");
-    for (auto &function : kernel.functions)
-        for (auto &[row, step] : function.rows)
-            for (auto &value : step.reads)
-                if (value.type != "int64") throw Unsupported("CUDA requires integer operands");
-    string symbol = kernel.name.substr(kernel.name.rfind('/') + 1);
-    string source = "typedef unsigned long long Word;\nextern \"C\" __global__ void " + symbol +
-                    "(const Word *values, Word input1, Word input2, Word *output, Word count) {\n"
-                    "    const Word index = (Word)blockIdx.x * blockDim.x + threadIdx.x;\n"
-                    "    if (index >= count) return;\n    const Word input0 = values[index];\n";
-    unsigned counter = 0;
-    auto results = cudaBody(kernel, root, {"input0", "input1", "input2"}, source, counter);
-    return source + "    output[index] = " + results.at(0) + ";\n}\n";
-}
-
 void Diagnostics::report(string level, const string &code, const string &location, const string &message) {
     if (level == "warning") {
+        warned = true;
         if (disabled.contains(code)) return;
         if (warningsAsErrors || promoted.contains(code)) level = "error";
     }
@@ -116,27 +67,31 @@ static void compileTarget(const Library &library, const string &path, const stri
     if (arguments.size() == 5) {
         auto row = arguments[4].substr(9);
         std::erase_if(kernels, [&](const Kernel &kernel) {
-            return !kernel.exit || to_string(kernel.functions.front().entry) != row;
+            return !kernel.region() || to_string(kernel.functions.front().entry) != row;
         });
         if (kernels.empty()) throw Failure("no region at row " + row, "invalid-region", path);
     }
     if (kernels.size() != 1 && action == "llvm")
         throw Unsupported("multiple regions. Select one with --region=<entry-row>");
-    if (action == "cuda") {
-        if (kernels.front().standalone()) throw Unsupported("C kernels require the CPU backend");
-        std::cout << cuda(kernels.front());
-        return;
-    }
-    vector<MachineCode> results;
+    vector<std::optional<MachineCode>> results;
     for (auto &kernel : kernels) {
-        results.push_back(generate(kernel, action == "llvm", diagnostics));
+        if (action == "compile" && library.reusable(kernel)) {
+            results.emplace_back();
+            ++diagnostics.outcomes["reused"];
+            if (diagnostics.passed)
+                diagnostics.report("remark", "-Rpass=fusion", path, "reused " + kernel.artifact());
+            continue;
+        }
+        diagnostics.warned = false;
+        auto &result = results.emplace_back(generate(kernel, action == "llvm", diagnostics));
+        result->cacheable = !diagnostics.warned;
         if (diagnostics.passed && kernel.standalone())
             diagnostics.report("remark", "-Rpass=fusion", cSourceKey(kernel.name), "compiled C kernel " + kernel.name);
         if (diagnostics.passed) {
             for (auto &function : kernel.functions)
                 diagnostics.report("remark", "-Rpass=fusion", instructionKey(function.name, function.entry),
                                    "fused into " + kernel.name + " (" +
-                                       to_string(function.rows.size() - (kernel.exit && &function == &kernel.functions.front())) +
+                                       to_string(kernel.originalRows(function)) +
                                        " original rows)");
         }
     }
@@ -145,8 +100,8 @@ static void compileTarget(const Library &library, const string &path, const stri
     for (size_t i = 0; i < kernels.size(); ++i) {
         auto &kernel = kernels[i];
         if (action == "compile") {
-            library.publish(kernel, results[i]);
-            std::cout << "/rwkernel/llvm/" << kernel.name << "\n";
+            if (results[i]) library.publish(kernel, *results[i]);
+            std::cout << kernel.artifact() << "\n";
             continue;
         }
         if (kernel.standalone()) {
@@ -156,16 +111,19 @@ static void compileTarget(const Library &library, const string &path, const stri
             continue;
         }
         auto &entry = kernel.functions.front();
-        if (kernel.exit)
-            std::cout << path << ": region entry=" << entry.entry << " exit=" << kernel.exit << "\n";
-        if (kernel.exit)
+        if (kernel.region()) {
+            std::cout << path << ": region entry=" << entry.entry << " exit=";
+            for (auto row : kernel.exits)
+                std::cout << (row == *kernel.exits.begin() ? "" : ",") << row;
+            std::cout << "\n";
             for (auto &name : entry.inplace)
                 std::cout << "inplace " << name << "\n";
+        }
         if (!entry.recovery.empty())
             std::cout << "recovery locals=" << entry.recovery.size() << "\n";
         size_t operations = 0;
         for (auto &function : kernel.functions) {
-            operations += function.rows.size() - (kernel.exit && &function == &kernel.functions.front());
+            operations += kernel.originalRows(function);
             for (auto &[row, live] : function.continuations) {
                 std::cout << instructionKey(function.name, row) << ": retain frame in KVSpace, resume row "
                           << function.rows.at(row).successors.front() << ", live";
@@ -179,7 +137,7 @@ static void compileTarget(const Library &library, const string &path, const stri
         std::cout << path << " -> " << kernel.name << " (reads=" << entry.inputs.size()
                   << ", writes=" << entry.outputCount() << ", operations=" << operations << ")\n";
     }
-    ++diagnostics.outcomes[kernels.front().standalone() ? "compute" : kernels.front().exit ? "partial" : "whole"];
+    ++diagnostics.outcomes[kernels.front().standalone() ? "compute" : kernels.front().region() ? "partial" : "whole"];
 }
 
 static void run(vector<string> arguments, Diagnostics &diagnostics) {
@@ -230,15 +188,12 @@ static void run(vector<string> arguments, Diagnostics &diagnostics) {
         action = arguments[0];
     else if (arguments.size() == 4 && arguments[0] == "compile" && arguments[3] == "--no-publish")
         action = "check";
-    else if (arguments.size() == 5 && arguments[0] == "emit" && arguments[3] == "llvm" &&
-             arguments[4].starts_with("--region="))
+    else if ((arguments.size() == 4 || (arguments.size() == 5 && arguments[4].starts_with("--region="))) &&
+             arguments[0] == "emit" && arguments[3] == "llvm")
         action = "llvm";
-    else if (arguments.size() == 4 && arguments[0] == "emit" &&
-             (arguments[3] == "llvm" || arguments[3] == "cuda"))
-        action = arguments[3];
     else
         throw runtime_error("usage: v9 check <connection> /lib/foo | v9 compile <connection> /lib/foo "
-                            "[--loop=<row> | --rwfunc-only] [--recursive-inline-budget=<operations>] [--no-publish] [--statistics] | v9 emit <connection> /lib/foo llvm [--region=<entry-row>]|cuda");
+                            "[--loop=<row> | --rwfunc-only] [--recursive-inline-budget=<operations>] [--no-publish] [--statistics] | v9 emit <connection> /lib/foo llvm [--region=<entry-row>]");
     Library library(arguments[1], diagnostics);
     diagnostics.missed |= action == "check";
     diagnostics.passed |= diagnostics.json && action == "check";
@@ -246,7 +201,7 @@ static void run(vector<string> arguments, Diagnostics &diagnostics) {
     bool directory = arguments[2].ends_with('/');
     if (requestedHeader && (directory || (action != "compile" && action != "check")))
         throw Failure("--loop requires check or compile of one rwfunc", "invalid-option", arguments[2]);
-    if (directory && (action == "llvm" || action == "cuda"))
+    if (directory && action == "llvm")
         throw Failure("emit requires a single function", "invalid-option", arguments[2]);
     if (functionsOnly && !directory)
         throw Failure("--rwfunc-only requires a library directory", "invalid-option", arguments[2]);
