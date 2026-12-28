@@ -2116,7 +2116,7 @@ jobs:
           PY
           python3 - <<'PROOF'
           from pathlib import Path
-          import tempfile, subprocess, os
+          import os, re, subprocess, tempfile, textwrap
           with tempfile.TemporaryDirectory() as directory:
               processor = os.environ["processor"]
               store = "shm://" + directory + "/definitions"
@@ -2133,7 +2133,8 @@ jobs:
               def tree(name):
                   return command("bin/kvspace","tree","/lib/"+name+"/")
               command("bin/kvlanglayout","rwkernel",store,"clang","rwkernel/_println.c")
-              definition = Path("stdlib/kvlang/spec/corespec.md").read_text().split(chr(96)*3+"kv\n")[1].split(chr(96)*3)[0]
+              spec = Path("stdlib/kvlang/spec/corespec.txt").read_text()
+              definition = textwrap.dedent(re.search(r"(?m)^    def .*\n(?:    .*\n|\n)*", spec)[0])
               example = """def test() -> () {
                   math/positive_part(-3) -> negative:int64
                   math/positive_part(0) -> zero:int64

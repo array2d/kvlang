@@ -1,6 +1,6 @@
 # 从普通函数到 CPU 读写码
 
-[核心律法](../../stdlib/kvlang/spec/corespec.md) 定义语言语义。本文记录当前 layout、v9 和 runtimec3 如何通过同一个 KVSpace 交换程序、编译产物和执行状态。
+[核心律法](../../stdlib/kvlang/spec/corespec.txt) 定义语言语义。本文记录当前 layout、v9 和 runtimec3 如何通过同一个 KVSpace 交换程序、编译产物和执行状态。
 
 ## 先跑一次完整调用
 
