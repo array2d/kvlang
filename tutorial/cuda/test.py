@@ -213,11 +213,11 @@ def holder(store):
 
 
 @contextmanager
-def execution_channel(store):
+def execution_channel(store, diagnostics=None):
     client, child = socket.socketpair()
     with child:
         process = subprocess.Popen([runner, "resume", store, f"--channel={child.fileno()}"],
-                                   stdout=subprocess.PIPE, pass_fds=(child.fileno(),))
+                                   stdout=subprocess.PIPE, stderr=diagnostics, pass_fds=(child.fileno(),))
     client.settimeout(240)
 
     def submit(identifier):

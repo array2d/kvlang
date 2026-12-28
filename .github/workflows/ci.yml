@@ -1856,15 +1856,17 @@ jobs:
           }""")
           assert run().stdout == "0 0 7 0 0.0\n5 9 0.25\n0 7 0.0\n"
           from tutorial.cuda.test import execute, execution_channel
-          with execution_channel(store) as submit:
+          with tempfile.TemporaryFile() as diagnostics, execution_channel(store, diagnostics) as submit:
               deferred = execute(store, "/lib/test", 0)
               assert "".join(submit(deferred)) == run().stdout
+              assert diagnostics.tell() == 0
               command("bin/kvlang","discard",store,deferred)
               try:
                   list(submit(deferred))
                   raise AssertionError("discarded thread accepted")
               except FileNotFoundError:
-                  pass
+                  diagnostics.seek(0)
+                  assert b"kvlang resume" in diagnostics.read()
               layout("def test() -> () { _println(23) }")
               assert list(submit(execute(store, "/lib/test", 0))) == ["23\n"]
           layout("def storage/init() -> () {}\ndef previous() -> () { storage/init() }")

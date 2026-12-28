@@ -386,7 +386,7 @@ typedef struct {
     const char **keys;
     uint16_t reads, writes;
     uint64_t threshold, steps;
-    bool start, discard, statistics, limited;
+    bool start, discard, statistics, limited, channel;
 } Invocation;
 
 static int execute(KVLangRuntime *runtime, const Invocation *invocation, const char *entry) {
@@ -406,7 +406,7 @@ static int execute(KVLangRuntime *runtime, const Invocation *invocation, const c
     if (owned && invocation->discard) {
         status = destroyvthread(runtime, identifier);
     } else if (owned) {
-        fprintf(stderr, "vid=%" PRIu64 "\n", identifier);
+        if (!invocation->channel) fprintf(stderr, "vid=%" PRIu64 "\n", identifier);
         status = invocation->limited && !invocation->steps ? KVLANG_SUSPENDED :
                  run(runtime, identifier, invocation->arguments, invocation->threshold, invocation->statistics, invocation->steps);
     }
@@ -533,7 +533,8 @@ int main(int count, char **arguments) {
     if (!runtime.kvspace)
         return 1;
     int status;
-    if (!strcmp(arguments[1], "resume") && !strncmp(arguments[3], "--channel=", 10)) {
+    invocation.channel = !strcmp(arguments[1], "resume") && !strncmp(arguments[3], "--channel=", 10);
+    if (invocation.channel) {
         status = count == 4 ? resume_channel(&runtime, &invocation, positive_integer(arguments[3] + 10)) : -EINVAL;
         if (status) fprintf(stderr, "kvlang channel: %s\n", strerror(-status));
     } else {
