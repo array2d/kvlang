@@ -750,8 +750,6 @@ static void lowerFunction(Module &module, const Function &function, uint32_t reg
     for (auto &[row, step] : function.rows) {
         if (step.target == "compactarray/_shape" && !saved.contains(step.writes.front().name))
             saved[step.writes.front().name] = builder.CreateAlloca(word, builder.getInt64(offsetof(KVLangArrayBinding, dimensions) / sizeof(uint64_t) + 1));
-        if (step.target == "string/_slice" && !saved.contains(step.writes.front().name))
-            saved[step.writes.front().name] = allocateText();
         for (auto &input : step.reads) {
             allocateField(input);
             if ((step.function && utf32Literal(input)) || (input.isMember() && input.type == "[]char/utf32"))
@@ -760,6 +758,14 @@ static void lowerFunction(Module &module, const Function &function, uint32_t reg
         for (auto &output : step.writes) {
             allocate(output.name);
             allocateField(output);
+            if (output.type == "[]char/utf32" && output.name != "_" && !saved.contains(output.name)) {
+                auto slot = slots.at(output.name);
+                if (output.name.starts_with('*')) saved[output.name] = builder.CreateLoad(builder.getPtrTy(), slot);
+                else {
+                    saved[output.name] = allocateText();
+                    builder.CreateStore(saved.at(output.name), slot);
+                }
+            }
         }
         blocks[row] = BasicBlock::Create(context, "row" + to_string(row), body);
     }
@@ -1014,7 +1020,7 @@ static void lowerFunction(Module &module, const Function &function, uint32_t reg
             }
         }
         Value *memberResult = nullptr;
-        if (utf32Access(step.target)) {
+        if (step.utf32Access()) {
             requireBinding(step.writes.front().name);
             auto view = [&](size_t index) -> std::pair<Value *, Value *> {
                 auto &text = step.reads[index];
@@ -1025,7 +1031,10 @@ static void lowerFunction(Module &module, const Function &function, uint32_t reg
             };
             const auto &text = step.reads.front();
             Value *result = arguments[0];
-            if (step.target == "string/_slice") {
+            if (step.target == "_copy") {
+                auto [data, bytes] = view(0);
+                result = bindText(builder, saved.at(step.writes.front().name), data, bytes);
+            } else if (step.target == "string/_slice") {
                 auto [data, bytes] = view(0);
                 auto start = arguments[1], end = arguments[2];
                 auto invalid = builder.CreateOr(builder.CreateICmpUGT(start, end),
@@ -1184,6 +1193,7 @@ static void lowerFunction(Module &module, const Function &function, uint32_t reg
         for (auto &output : step.writes) {
             if ((!step.function || step.memberWrite) && written.contains(output.name)) {
                 uint8_t marker = step.target == "compactarray/_set" ? RWKERNEL_WRITE_ARRAY :
+                                 output.type == "[]char/utf32" ? RWKERNEL_WRITE_TEXT :
                                  step.memberWrite ? loopInput(output.type) :
                                  function.recovery.contains(output.name) ? 1 : scalar(output.type);
                 builder.CreateStore(builder.getInt8(marker), written.at(output.name));

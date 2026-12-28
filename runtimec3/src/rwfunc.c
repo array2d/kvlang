@@ -521,11 +521,12 @@ static int target_parameter(const Frame *frame, const void *name, size_t length,
 typedef union {
     KVLangGroupBinding group;
     KVLangArrayBinding array;
+    Slice text;
 } ArgumentView;
 
 static bool needs_view(uint8_t type) {
     type &= ~RWKERNEL_OPTIONAL;
-    return rwkernel_group_binding(type) || type == RWKERNEL_READ_ARRAY ||
+    return rwkernel_group_binding(type) || type == RWKERNEL_READ_ARRAY || type == RWKERNEL_WRITE_TEXT ||
            type == RWKERNEL_WRITE_ARRAY || type == RWKERNEL_INPLACE_ARRAY;
 }
 
@@ -629,6 +630,10 @@ static int bind_output(const void *context, int column, uint8_t signature, uint8
             return 0;
         }
     }
+    if (signature == RWKERNEL_WRITE_TEXT) {
+        *value = (uintptr_t)&(*call->next_view)++->text;
+        return 0;
+    }
     if (signature == RWKERNEL_WRITE_ARRAY || signature == RWKERNEL_INPLACE_ARRAY) {
         char key[KEY_CAPACITY], type[KEY_CAPACITY];
         Binding binding;
@@ -667,21 +672,28 @@ static int write_operand(const Frame *frame, int column, uint8_t actual, uint64_
     Binding binding;
     REQUIRE_SUCCESS(destination(frame, column, key, &expected, &binding));
     Slice binary = binding.path;
-    const char *string_type = string_langtype(actual);
+    const char *string_type = actual == RWKERNEL_WRITE_TEXT ? "[]char/utf32" : string_langtype(actual);
     if (string_type) {
-        const uint8_t *wire = kvspaceXvalueInProcessAddress(frame->space) + value;
-        uint32_t bytes = ((const kvspaceXvalueHead *)wire)->bodylen;
+        Slice text;
         char concrete[sizeof "[4294967295]char/utf32"];
-        if (expected.length && !slot_is(expected, string_type)) {
-            uint32_t length = actual == RWKERNEL_UTF32 ? bytes / 4 : bytes;
-            snprintf(concrete, sizeof concrete, "[%u]%s", length, string_type + 2);
-            if (!slot_is(expected, concrete)) return -EINVAL;
-            string_type = concrete;
+        if (actual == RWKERNEL_WRITE_TEXT) {
+            Slice declared = {(const uint8_t *)string_type, strlen(string_type)};
+            if (expected.length && !slot_type_matches(declared, expected)) return -EINVAL;
+            text = *(const Slice *)(uintptr_t)value;
+        } else {
+            const uint8_t *wire = kvspaceXvalueInProcessAddress(frame->space) + value;
+            text = (Slice){wire + KVSPACE_XVALUE_HEAD_LEN, ((const kvspaceXvalueHead *)wire)->bodylen};
+            if (expected.length && !slot_is(expected, string_type)) {
+                uint32_t length = actual == RWKERNEL_UTF32 ? text.length / 4 : text.length;
+                snprintf(concrete, sizeof concrete, "[%u]%s", length, string_type + 2);
+                if (!slot_is(expected, concrete)) return -EINVAL;
+                string_type = concrete;
+            }
         }
         return kvlangXvalueNewKey(frame->space, binary.data ? (const void *)binary.data : key,
                                   binary.data ? binary.length : strlen(key), NULL,
                                   binary.data ? KVSPACE_KEY_BINARY : KVSPACE_TEXT_STRICT,
-                                  wire + KVSPACE_XVALUE_HEAD_LEN, bytes, string_type) ? 0 : -ENOMEM;
+                                  text.data, text.length, string_type) ? 0 : -ENOMEM;
     }
     if (expected.length && scalar_type(expected) != actual)
         return -EINVAL;

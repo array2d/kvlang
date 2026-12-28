@@ -371,12 +371,13 @@ static void stringAccess(const Library &library, Kernel &kernel, Instruction &st
     bool character = step.target == "string/_char";
     bool pair = utf32Pair(step.target);
     bool slice = step.target == "string/_slice";
+    bool copy = step.target == "_copy";
     size_t count = slice ? 3 : character || pair ? 2 : 1;
-    string output = slice ? "[]char/utf32" : character ? "char/utf32" : "int64";
+    string output = slice || copy ? "[]char/utf32" : character ? "char/utf32" : "int64";
     require(step.reads.size() == count && step.writes.size() == 1 &&
-                library.implementationTarget(step.target) == "slot" &&
+                library.implementationTarget(step.target) == (copy ? "compute" : "slot") &&
                 library.text(base, "def rwkernel") == string{char(count), 0, 1, 0, 0} &&
-                library.parameter(base, 1) == output,
+                accepts(library.parameter(base, 1), output),
             "incompatible UTF-32 slot signature for " + step.target);
     auto check = [&](const Operand &value, const string &type) {
         require(value.type == type && (value.isMember() || value.name.empty() || types.emplace(value.name, type).first->second == type),
@@ -392,7 +393,6 @@ static void stringAccess(const Library &library, Kernel &kernel, Instruction &st
         check(value, input);
     }
     require(!step.writes.front().name.starts_with("*[0,-"), "cannot write a string result to a read parameter");
-    if (slice) require(!step.writes.front().name.starts_with('*'), "a string slice needs a local result");
     check(step.writes[0], output);
     library.bindBuiltin(kernel, step.target);
     if (pair) {
@@ -755,6 +755,10 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
         types[input.name] = input.type;
     }
     for (auto &output : function.outputs) {
+        if (output.type == "[]char/utf32") {
+            require(!region && !function.inplace.contains(output.name), "text results require a separate output key");
+            continue;
+        }
         if (loopInput(output.type) == RWKERNEL_READ_ARRAY) {
             require(&function == &kernel.functions.front(), "nested array output requires a separate call");
             require(std::ranges::none_of(function.rows, [&](const auto &row) {
@@ -773,7 +777,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
     }
     for (auto &[row, step] : function.rows) {
         try {
-            bool text = utf32Access(step.target);
+            bool text = step.utf32Access();
             bool member = step.target == "kvlang/_resolvekey" || step.implementation == integerMemberLookup;
             if (step.memberWrite) {
                 auto &output = step.writes.front();
@@ -844,6 +848,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
                                 "recursive calls must preserve the original read-only key in " + parameter.name);
                     if (argument.name == "_" && !child->optional.contains(parameter.name))
                         throw Failure("only optional parameters allow _", "missing-binding", {}, column);
+                    if (column > 0 && parameter.type == "[]char/utf32" && (argument.name == "_" || argument.type == parameter.type)) return;
                     if (column < 0 && readView(parameter.type)) {
                         if (argument.name == "_" || kvlangXvalueLangtypeMatches(
                                 {parameter.type.data(), parameter.type.size()}, {argument.type.data(), argument.type.size()}))
@@ -878,6 +883,10 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
             for (auto &write : step.writes) {
                 require(!write.name.empty() && !write.name.starts_with("*[0,-"),
                         "invalid write " + write.name);
+                if (step.function && write.type == "[]char/utf32") {
+                    require(types.emplace(write.name, write.type).first->second == write.type, "text result type mismatch");
+                    continue;
+                }
                 if (write.name.starts_with("*")) {
                     auto output = std::ranges::find(function.outputs, write.name, &Operand::name);
                     require(output != function.outputs.end(), "nonlocal write " + write.name);
@@ -904,7 +913,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
     classifyRecursion(function);
     if (!function.retained.empty())
         require(std::ranges::none_of(function.rows, [](const auto &row) {
-            return row.second.target == "string/_slice";
+            return std::ranges::any_of(row.second.writes, [](const auto &write) { return write.type == "[]char/utf32"; });
         }), "a borrowed string slice cannot cross a suspended recursive call");
     bool localShape = std::ranges::any_of(function.rows, [](const auto &row) {
         return row.second.target == "compactarray/_shape";
@@ -921,7 +930,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
                 if (region && std::ranges::find(function.outputs, name, &Operand::name) != function.outputs.end()) continue;
                 uint8_t kind = step.target == "kvlang/_resolvekey" ? RWKERNEL_INTEGER_MAP :
                                step.target == "compactarray/_shape" ? RWKERNEL_READ_ARRAY :
-                               step.target == "string/_slice" ? RWKERNEL_UTF32_VIEW : scalar(output.type);
+                               output.type == "[]char/utf32" ? RWKERNEL_UTF32_VIEW : scalar(output.type);
                 if (function.frameLocals.try_emplace(name, uint64_t(row) << 32 | (column + 1) << 8 | kind).second)
                     function.localWords += kind == RWKERNEL_READ_ARRAY ? 2 + KVLANG_XVALUE_COMPACT_MAX_AXES :
                                            kind == RWKERNEL_UTF32_VIEW ? 4 : 2;

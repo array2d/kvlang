@@ -50,11 +50,6 @@ inline bool utf32Pair(const string &name) {
     return name == "string/_cmp" || name == "string/_find";
 }
 
-inline bool utf32Access(const string &name) {
-    return utf32Pair(name) || name == "string/_char" || name == "string/_ord" || name == "string/_len" ||
-           name == "string/_slice";
-}
-
 inline constexpr auto structureFieldLookup = "kvspace.structure.field";
 inline constexpr auto integerMemberAddress = "kvspace.integer.address";
 inline constexpr auto integerMemberLookup = "kvspace.integer.member";
@@ -76,6 +71,12 @@ struct Instruction {
     vector<uint32_t> dimensions;
     vector<Operand> reads, writes;
     vector<uint32_t> successors;
+
+    bool utf32Access() const {
+        return utf32Pair(target) || target == "string/_char" || target == "string/_ord" || target == "string/_len" ||
+               target == "string/_slice" || (target == "_copy" && reads.size() == 1 &&
+               (reads.front().type == "[]char/utf32" || utf32Literal(reads.front())));
+    }
 };
 
 struct Finding {

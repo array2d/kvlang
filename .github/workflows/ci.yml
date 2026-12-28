@@ -2780,6 +2780,13 @@ jobs:
                   assert failure.returncode == 1 and "vid=1" in failure.stderr, failure
                   return failure.stderr, execute("inspect"), failure.stdout
               for name, definition, markers in [
+                  ("deliver_text", """def deliver_text(*[]char/utf32 #text) -> (*[]char/utf32 #result, *int64 #size) {
+                      string/_slice(*text,1,3) -> part:[]char/utf32
+                      part -> *result
+                      _div(1,0) -> *size
+                  }
+                  def test() -> () { deliver_text("甲🙂中") -> answer:[]char/utf32, size:int64 }
+                  """, ["answer = char/utf32:🙂中","part = char/utf32:🙂中","cur = rwkernel:_div"]),
                   ("window", """def window(*[]char/utf32 #text, *int64 #end) -> (*int64 #code) {
                       string/_slice(*text,1,*end) -> saved:[]char/utf32
                       string/_char(saved,3) -> letter:char/utf32
@@ -3452,6 +3459,21 @@ jobs:
                   before = error_stack(name,source,False)
                   assert marker in before[1] and "index = int64:4" in before[1], before
                   assert error_stack(name,source,True,False) == before
+              store = "shm://" + directory + "/text_results"
+              command("bin/kvlanglayout","rwkernel",store,"clang",*Path("rwkernel").rglob("_*.c"))
+              command("bin/kvlanglayout","stdlib/string.kv",store)
+              layout("""def split_label(*[]char/utf32 #text) -> (*[]char/utf32 #first, *[]char/utf32 #last, *bool #found) {
+                  string/trim(*text) -> label:[]char/utf32
+                  string/cut(label,"/") -> *first,*last,*found
+              }
+              def test() -> () {
+                  split_label(" 甲/🍐 ") -> first:[]char/utf32,last:[]char/utf32,found:bool
+                  split_label(" 乙 ") -> plain:[]char/utf32,empty:[]char/utf32,absent:bool
+                  _println(first,last,found,plain,string/_len(empty),absent)
+              }""")
+              assert execute() == "甲 🍐 true 乙 0 false"
+              assert compile_code("split_label") == "/rwkernel/llvm/_split_label"
+              assert execute() == "甲 🍐 true 乙 0 false"
           PROOF
           python3 -B - <<'BENCHMARK'
           import csv, sys, tempfile
