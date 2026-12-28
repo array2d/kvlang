@@ -280,7 +280,7 @@ run_tutorial_suite() {
 		has_expects "$f" || continue
 		TOTAL=$((TOTAL + 1))
 		check_case "$rel" tutorial "$rel" ""
-	done < <(find ./tutorial -type f -name '*.kv' | sort)
+	done < <(find ./tutorial/cpu -type f -name '*.kv' | sort)
 }
 
 run_bench_suite() {

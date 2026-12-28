@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd "$(dirname "$0")/../.."
+cd "$(dirname "$0")/../../.."
 export DYLD_LIBRARY_PATH="$PWD/lib${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
 export LD_LIBRARY_PATH="$PWD/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 directory=$(mktemp -d)
 trap 'rm -rf "$directory"' EXIT
 export KVSPACE="shm://$directory/library"
 bin/kvlanglayout rwkernel "$KVSPACE" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
-bin/kvlanglayout tutorial/15-vthread/02-crashrecover.kv "$KVSPACE"
+bin/kvlanglayout tutorial/cpu/15-vthread/02-crashrecover.kv "$KVSPACE"
 bin/kvlang run "$KVSPACE" /lib/init >"$directory/before" 2>"$directory/diagnostic" &
 worker=$!
 for ((attempt=0; attempt<200; attempt++)); do

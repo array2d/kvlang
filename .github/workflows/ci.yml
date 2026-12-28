@@ -184,7 +184,7 @@ jobs:
           }
           SOURCE
           bin/kvlanglayout "$RUNNER_TEMP/score.kv" "$store"
-          bin/kvlanglayout tutorial/01-basics/chinese_ident.kv "$store"
+          bin/kvlanglayout tutorial/cpu/01-basics/chinese_ident.kv "$store"
           bin/v9 check "$store" /lib/opposite
           if bin/v9 check "$store" /lib/absolute; then exit 1; fi
           bin/kvlanglayout rwkernel "$store" gcc rwkernel/_abs.c
@@ -234,7 +234,7 @@ jobs:
           make benchmark BENCHMARK_OPTIONS="--check-fusion"
           sed 's/__SCALE__/64/g' "$cases"/quicksort/quicksort.kv | bin/kvlanglayout /dev/stdin "$store"
           bin/v9 compile "$store" /lib/split_partition
-          bin/kvlanglayout tutorial/06-algo/gcd.kv "$store"
+          bin/kvlanglayout tutorial/cpu/06-algo/gcd.kv "$store"
           sed 's/__SCALE__/10/g' "$cases"/fib/fib.kv | bin/kvlanglayout /dev/stdin "$store"
           sed 's/__SCALE__/6/g' "$cases"/nqueens/nqueens.kv | bin/kvlanglayout /dev/stdin "$store"
           sed 's/__SCALE__/2000/g' "$cases"/iops/iops.kv | bin/kvlanglayout /dev/stdin "$store"
@@ -1081,21 +1081,21 @@ jobs:
           test "$(bin/kvlang run "$tree_store" /lib/pause_shape)" = 222222
           pending=$("$RUNNER_TEMP/launchrwkernel" "$tree_store" pause_shape)
           test "$(bin/kvlang resume "$tree_store" "$pending")" = 333332
-          sed 's/def test()/def pause_tree()/' tutorial/08-leetcode/104_max_tree_depth.kv | bin/kvlanglayout /dev/stdin "$tree_store"
+          sed 's/def test()/def pause_tree()/' tutorial/cpu/08-leetcode/104_max_tree_depth.kv | bin/kvlanglayout /dev/stdin "$tree_store"
           test "$(bin/kvlang run "$tree_store" /lib/pause_tree)" = 3
           bin/v9 compile "$tree_store" /lib/max_depth | grep -Fx "/lib/_max_depth/$processor"
           pending=$("$RUNNER_TEMP/launchrwkernel" "$tree_store" pause_tree)
           test "$(bin/kvlang resume "$tree_store" "$pending")" = 3
-          bin/kvlanglayout tutorial/08-leetcode/100_same_tree.kv "$tree_store"
+          bin/kvlanglayout tutorial/cpu/08-leetcode/100_same_tree.kv "$tree_store"
           bin/v9 compile "$tree_store" /lib/same | grep -Fx "/lib/_same/$processor"
           test "$(bin/kvlang run "$tree_store" /lib/test)" = $'true\nfalse'
-          bin/kvlanglayout tutorial/08-leetcode/094_inorder_traversal.kv "$tree_store"
+          bin/kvlanglayout tutorial/cpu/08-leetcode/094_inorder_traversal.kv "$tree_store"
           bin/v9 compile "$tree_store" /lib/inorder | grep -F '/lib/inorder/.region/'
           traversal=$(bin/kvlang run "$tree_store" /lib/test --statistics 2>&1)
           grep -F '/lib/inorder/.text/[5,0]' <<<"$traversal"
           if grep -F '/lib/inorder/.text/[11,0]' <<<"$traversal"; then exit 1; fi
           test "$(grep -E '^[0-9]+$' <<<"$traversal")" = $'2\n1\n3'
-          bin/kvlanglayout tutorial/08-leetcode/234_palindrome_list.kv "$tree_store"
+          bin/kvlanglayout tutorial/cpu/08-leetcode/234_palindrome_list.kv "$tree_store"
           test "$(bin/v9 compile "$tree_store" /lib/is_pal | grep -Ec "^/lib/is_pal/[.]region/[0-9]+/$processor$")" = 2
           traversal=$(bin/kvlang run "$tree_store" /lib/test --statistics 2>&1)
           if grep -F 'backedges=' <<<"$traversal"; then exit 1; fi
@@ -1886,18 +1886,18 @@ jobs:
           command("bin/v9","compile",store,"/lib/_add")
           import tutorial.test as tutorial
           for entry in ("single/lib.kv", "cross/lib_b.kv", "multi/lib_b.kv"):
-              case = Path("tutorial/07-lib", entry)
+              case = Path("tutorial/cpu/07-lib", entry)
               assert tutorial.parse_expects(case) == ["7"], case
               report = command("python3", "-B", "tutorial/test.py", "--kvspace=" + store,
                                "--filter=" + str(case), "--v9-bin=bin/v9").stdout
               assert "v9 compare: 1" in report.splitlines(), report
           for example in ("00-point", "01-fields", "02-mutate", "08-cjk-struct-name", "09-ptr-param-mutate"):
-              case = Path("tutorial/12-struct", example + ".kv")
+              case = Path("tutorial/cpu/12-struct", example + ".kv")
               command("bin/kvlanglayout",case,store)
               assert tutorial._compare_lines(tutorial.parse_expects(case), run().stdout)[0], case
           command("bin/kvlanglayout","stdlib/time/duration.kv",store)
           def check_duration():
-              cases = sorted(Path("tutorial/13-stdlib/duration").glob("*.kv"))
+              cases = sorted(Path("tutorial/cpu/13-stdlib/duration").glob("*.kv"))
               assert cases
               for case in cases:
                   command("bin/kvlanglayout",case,store)
@@ -1906,7 +1906,7 @@ jobs:
           compiled = command("bin/v9","compile",store,"/lib/time/duration/","--statistics","-fdiagnostics-format=json")
           assert json.loads(compiled.stderr.splitlines()[-1]) == {"level":"summary","whole":24}
           check_duration()
-          clock = Path("tutorial/13-stdlib/time/until_max_min.kv")
+          clock = Path("tutorial/cpu/13-stdlib/time/until_max_min.kv")
           command("bin/kvlanglayout",clock,store)
           reference = run().stdout
           assert tutorial._compare_lines(tutorial.parse_expects(clock), reference)[0]
@@ -2064,7 +2064,7 @@ jobs:
           result=command('bin/kvlang','run',store,'/lib/test',source='好\n')
           assert result.stdout.startswith("enter:好! 009\nok def greeting") and result.stdout.count("def greeting")>=2
           assert "status=host" in result.stdout and "oops" in result.stderr
-          layout(Path("tutorial/14-networld/01-exec.kv").read_text())
+          layout(Path("tutorial/cpu/14-networld/01-exec.kv").read_text())
           assert run().stdout=="hello from child\nok= 0\nseven= 7\nmissing= 127\nFOO=bar123\nwithenv= 0\n"
           layout(r"""def test() -> () {
            json/_from("{\"@int64:65\":[1,2],\"65\":3,\"a%b\":4}") -> root/:map
@@ -2278,15 +2278,15 @@ jobs:
               with tempfile.TemporaryDirectory() as folder:
                   members = "shm://"+folder+"/members"
                   command("bin/kvlanglayout","rwkernel",members,"clang",*sorted(Path("rwkernel").rglob("_*.c")))
-                  command("bin/kvlanglayout","tutorial/10-types/01-typed-map.kv",members)
+                  command("bin/kvlanglayout","tutorial/cpu/10-types/01-typed-map.kv",members)
                   command("bin/v9","compile",members,"/lib/")
                   assert command("bin/kvlang","run",members,"/lib/test") == "total = 30\nmax = 20"
                   for case, expected in [("05-dict/literal", "h/x = 1\nh/z = 42\nhas x: true"),
                                          ("10-types/03-map-return", "n = 42\nx = 7\nmiss = true"),
                                          ("11-string/02-char-ord", "é\n233")]:
-                      command("bin/kvlanglayout", "tutorial/"+case+".kv",members)
+                      command("bin/kvlanglayout", "tutorial/cpu/"+case+".kv",members)
                       assert command("bin/kvlang","run",members,"/lib/test") == expected
-                  command("bin/kvlanglayout","tutorial/08-leetcode/202_happy_number.kv",members)
+                  command("bin/kvlanglayout","tutorial/cpu/08-leetcode/202_happy_number.kv",members)
                   assert command("bin/kvlang","run",members,"/lib/test") == "1"
                   assert command("bin/v9","compile",members,"/lib/is_happy") == f"/lib/_is_happy/{processor}"
                   assert command("bin/kvlang","run",members,"/lib/test") == "1"
@@ -3141,14 +3141,14 @@ jobs:
                   before = error_stack(name,source,False)
                   assert marker in before[1] and before[2] == "19\n", before
                   assert error_stack(name,source,True,False) == before
-              command("bin/kvlanglayout","tutorial/08-leetcode/013_roman-to-integer.kv",store)
+              command("bin/kvlanglayout","tutorial/cpu/08-leetcode/013_roman-to-integer.kv",store)
               assert compile_code("romanToInt") == f"/lib/_romanToInt/{processor}"
               assert execute().split() == ["58","1994"]
               for file,name,expected in [
                   ("083_remove_dup_list","dedup","1 2 1 2 3"),
                   ("203_remove_linked_elements","remove","1 2 3 4 5"),
                   ("206_reverse_linked_list","reverse","5 4 3 2 1")]:
-                  command("bin/kvlanglayout",f"tutorial/08-leetcode/{file}.kv",store)
+                  command("bin/kvlanglayout",f"tutorial/cpu/08-leetcode/{file}.kv",store)
                   assert execute().split() == expected.split()
                   assert compile_code(name).startswith(f"/lib/{name}/.region/")
                   result = subprocess.run(["bin/kvlang","run",store,"/lib/test","--statistics"],capture_output=True,text=True,check=True)
@@ -3202,7 +3202,7 @@ jobs:
                   i:int64 = 1
                   square_value(1.5) -> data/{i}
               }""",success=False)
-              command("bin/kvlanglayout","tutorial/08-leetcode/038_count_and_say.kv",store)
+              command("bin/kvlanglayout","tutorial/cpu/08-leetcode/038_count_and_say.kv",store)
               sequence = "1\n11\n21\n1211\n111221"
               assert execute() == sequence
               assert compile_code("copy_sequence").endswith(f"/.region/3/{processor}")
@@ -3228,7 +3228,7 @@ jobs:
               assert "/.region/" in compile_code("progress")
               assert execute() == expected_lines
               for path, name in [("001_two_sum","two_sum"), ("167_two_sum_ii","two_sum_ii"), ("374_guess_number","guess_number")]:
-                  command("bin/kvlanglayout",f"tutorial/08-leetcode/{path}.kv",store)
+                  command("bin/kvlanglayout",f"tutorial/cpu/08-leetcode/{path}.kv",store)
                   original = execute()
                   assert "/.region/" in compile_code(name)
                   assert original and execute() == original
@@ -3291,7 +3291,7 @@ jobs:
               assert execute().splitlines() == ["7","10"]
               assert compile_code("corners") == f"/lib/_corners/{processor}"
               assert execute().splitlines() == ["7","10"]
-              stairs = Path("tutorial/08-leetcode/070_climb_stairs.kv").read_text()
+              stairs = Path("tutorial/cpu/08-leetcode/070_climb_stairs.kv").read_text()
               layout(stairs)
               assert execute() == "8"
               assert "/.region/" in compile_code("climb")
@@ -3312,7 +3312,7 @@ jobs:
               assert execute() == "37\n37\n8"
               assert "/.region/" in compile_code("keep")
               assert execute() == "37\n37\n8"
-              command("bin/kvlanglayout","tutorial/08-leetcode/219_contains_dup_ii.kv",store)
+              command("bin/kvlanglayout","tutorial/cpu/08-leetcode/219_contains_dup_ii.kv",store)
               assert execute() == "true\nfalse"
               assert "/.region/" in compile_code("near_dup")
               assert execute() == "true\nfalse"

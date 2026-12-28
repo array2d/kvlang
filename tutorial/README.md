@@ -1,6 +1,6 @@
 # KVLang 教程
 
-从[循环求和](03-control/while.kv)看读参和写参，再看[就地修改调用者的坐标](12-struct/09-ptr-param-mutate.kv)。想直接做题，可从 [LeetCode 202 快乐数](08-leetcode/202_happy_number.kv) 开始。
+从[循环求和](cpu/03-control/while.kv)看读参和写参，再看[就地修改调用者的坐标](cpu/12-struct/09-ptr-param-mutate.kv)。想直接做题，可从 [LeetCode 202 快乐数](cpu/08-leetcode/202_happy_number.kv) 开始。
 
 ## 跑通一个例子
 
@@ -13,7 +13,7 @@
   trap 'rm -rf "$directory"' EXIT
   store="shm://$directory/library"
   bin/kvlanglayout rwkernel "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
-  bin/kvlanglayout tutorial/08-leetcode/202_happy_number.kv "$store"
+  bin/kvlanglayout tutorial/cpu/08-leetcode/202_happy_number.kv "$store"
   bin/kvlang run "$store" /lib/test
   bin/v9 compile "$store" /lib/ --rwfunc-only
   bin/kvlang run "$store" /lib/test
@@ -26,33 +26,33 @@
 
 | 学习主题 | 目录 | 文件数 | 重点 |
 |---|---|---:|---|
-| 程序基础 | [01 基础](01-basics/) | 19 | 变量、数值、布尔值与输出 |
-| 程序基础 | [02 函数](02-func/) | 7 | 读写参、嵌套调用、递归 |
-| 程序基础 | [03 控制流](03-control/) | 6 | 分支、循环和退出条件 |
-| 程序基础 | [07 库](07-lib/) | 13 | 命名空间、跨文件调用 |
-| 数据与寻址 | [04 数组](04-ndarray/) | 18 | 连续数组、稀疏键与坐标 |
-| 数据与寻址 | [05 字典](05-dict/) | 5 | 静态成员和动态键 |
-| 数据与寻址 | [10 类型](10-types/) | 8 | 类型约束、指针、参数绑定 |
-| 数据与寻址 | [11 字符串](11-string/) | 10 | 编码、字符、拼接和格式化 |
-| 数据与寻址 | [12 结构体](12-struct/) | 11 | 组、字段、链表与树 |
-| 算法 | [06 经典算法](06-algo/) | 8 | 最大公约数、递归、统计 |
-| LeetCode | [08 题解](08-leetcode/) | 88 | 84 个题号，含 4 道题的第二种解法 |
-| 标准库与宿主 | [13 标准库](13-stdlib/) | 33 | 需要先登记对应的库 |
-| 标准库与宿主 | [14 外部交互](14-networld/) | 12 | 进程、文件与目录 |
-| 调试与执行 | [09 调试](09-debugger/) | 4 | 暂停、调用栈 |
-| 调试与执行 | [15 虚拟线程](15-vthread/) | 6 | 创建、执行与恢复 |
-| 回归验证 | [16 历史语料](16-runtimec-corpus/) | 48 | 语义边界、预期错误和已知限制 |
+| 程序基础 | [01 基础](cpu/01-basics/) | 19 | 变量、数值、布尔值与输出 |
+| 程序基础 | [02 函数](cpu/02-func/) | 7 | 读写参、嵌套调用、递归 |
+| 程序基础 | [03 控制流](cpu/03-control/) | 6 | 分支、循环和退出条件 |
+| 程序基础 | [07 库](cpu/07-lib/) | 13 | 命名空间、跨文件调用 |
+| 数据与寻址 | [04 数组](cpu/04-ndarray/) | 18 | 连续数组、稀疏键与坐标 |
+| 数据与寻址 | [05 字典](cpu/05-dict/) | 5 | 静态成员和动态键 |
+| 数据与寻址 | [10 类型](cpu/10-types/) | 8 | 类型约束、指针、参数绑定 |
+| 数据与寻址 | [11 字符串](cpu/11-string/) | 10 | 编码、字符、拼接和格式化 |
+| 数据与寻址 | [12 结构体](cpu/12-struct/) | 11 | 组、字段、链表与树 |
+| 算法 | [06 经典算法](cpu/06-algo/) | 8 | 最大公约数、递归、统计 |
+| LeetCode | [08 题解](cpu/08-leetcode/) | 88 | 84 个题号，含 4 道题的第二种解法 |
+| 标准库与宿主 | [13 标准库](cpu/13-stdlib/) | 33 | 需要先登记对应的库 |
+| 标准库与宿主 | [14 外部交互](cpu/14-networld/) | 12 | 进程、文件与目录 |
+| 调试与执行 | [09 调试](cpu/09-debugger/) | 4 | 暂停、调用栈 |
+| 调试与执行 | [15 虚拟线程](cpu/15-vthread/) | 6 | 创建、执行与恢复 |
+| 回归验证 | [16 历史语料](cpu/16-runtimec-corpus/) | 48 | 语义边界、预期错误和已知限制 |
 
 ## 连续数组与键
 
 | 表达式 | 存储与寻址 | 例子 |
 |---|---|---|
-| `a[i]` | 在同一 xvalue 的连续数据区内索引元素 | [初始化](04-ndarray/fill_init.kv) |
-| `m/0` | 位置型 map 的整数键，末段类型为 int64 | [位置索引](04-ndarray/map_coord.kv) |
-| `m/[1,2]` | 一个定长同型数组段，长度、元素类型和各元素的位模式共同决定键的身份 | [数组键](10-types/05-array-key.kv) |
-| `m/{key}` | 从变量取得一个类型与 map 声明匹配的路径段 | [取回坐标](16-runtimec-corpus/member/coordinate_key.kv) |
+| `a[i]` | 在同一 xvalue 的连续数据区内索引元素 | [初始化](cpu/04-ndarray/fill_init.kv) |
+| `m/0` | 位置型 map 的整数键，末段类型为 int64 | [位置索引](cpu/04-ndarray/map_coord.kv) |
+| `m/[1,2]` | 一个定长同型数组段，长度、元素类型和各元素的位模式共同决定键的身份 | [数组键](cpu/10-types/05-array-key.kv) |
+| `m/{key}` | 从变量取得一个类型与 map 声明匹配的路径段 | [取回坐标](cpu/16-runtimec-corpus/member/coordinate_key.kv) |
 
-连续数组直接在目标键上分配 xvalue，`compactarray/_fill` 写入元素。`[+]int64` 允许维数变化。[原地变形示例](13-stdlib/xv/ops.kv) 将 4 个元素变成 2 × 2，再展平。变形只改属性区中的形状，元素总数、数据和键都保持不变。
+连续数组直接在目标键上分配 xvalue，`compactarray/_fill` 写入元素。`[+]int64` 允许维数变化。[原地变形示例](cpu/13-stdlib/xv/ops.kv) 将 4 个元素变成 2 × 2，再展平。变形只改属性区中的形状，元素总数、数据和键都保持不变。
 
 ## 运行回归
 
@@ -65,9 +65,9 @@ python3 -B tutorial/test.py --kvspace=shm:///tmp/kvlang-tutorial --filter=14-net
 
 去掉 `--filter` 即可运行完整套件。测试器将传入地址用作临时目录前缀。程序在各自的目录中运行，完成后清理。文件和进程例子会执行本机命令。计时行 `__bench_ns:` 与 `__bench_us:` 单独解析，普通输出按行比较，类型反例须命中指定的错误。
 
-[单文件](07-lib/single/lib.kv)、[跨库调用](07-lib/cross/lib_b.kv)和[同库多文件程序](07-lib/multi/lib_b.kv)都只输出一行 `7`。后两个例子先加载各自的 `lib_a.kv`。持续集成逐个执行这三个入口，并检查各自的输出断言和 v9 核对次数。
+[单文件](cpu/07-lib/single/lib.kv)、[跨库调用](cpu/07-lib/cross/lib_b.kv)和[同库多文件程序](cpu/07-lib/multi/lib_b.kv)都只输出一行 `7`。后两个例子先加载各自的 `lib_a.kv`。持续集成逐个执行这三个入口，并检查各自的输出断言和 v9 核对次数。
 
-标准库依赖见[测试器](test.py)的 `LIBRARIES`。例如 `networld/edit` 依次依赖 `string`、`path` 和 `networld/fs`。运行 [crashrecover.sh](15-vthread/crashrecover.sh) 可单独验证中断和恢复。它只终止自身启动的测试进程，检查第 3 步后的栈，并核对恢复时只输出第 4、5 步和完成行。
+标准库依赖见[测试器](test.py)的 `LIBRARIES`。例如 `networld/edit` 依次依赖 `string`、`path` 和 `networld/fs`。运行 [crashrecover.sh](cpu/15-vthread/crashrecover.sh) 可单独验证中断和恢复。它只终止自身启动的测试进程，检查第 3 步后的栈，并核对恢复时只输出第 4、5 步和完成行。
 
 ## 迁移结果
 
@@ -94,16 +94,16 @@ python3 -B tutorial/test.py --kvspace=shm:///tmp/kvlang-tutorial --filter=14-net
 
 260 项通过中，254 项通过两路输出核对，3 项只有初始化器，3 项验证预期诊断。未单独执行的有 2 份库依赖、3 份手动调试程序和 1 份说明。LeetCode 88 份、数组 18 份和文件及进程交互 12 份均通过两路核对。
 
-[除零后的栈](15-vthread/05-printstack.kv) 在两路中均保留两帧、原参数和当前指令。余下 30 项失败中，16 项在布局时被拒绝，14 项在解释执行时失败。保留原断言，运行全套时会返回非零状态。下表按失败项数降序排列。
+[除零后的栈](cpu/15-vthread/05-printstack.kv) 在两路中均保留两帧、原参数和当前指令。余下 30 项失败中，16 项在布局时被拒绝，14 项在解释执行时失败。保留原断言，运行全套时会返回非零状态。下表按失败项数降序排列。
 
 | 待解决的问题 | 项数 | 代表例子 |
 |---|---:|---|
-| 指针来源、复制、取址、空指针及链表和树的可变指针 | 12 | [链表](12-struct/03-linked-list.kv)、[取址](16-runtimec-corpus/known-limitations/address_and_deref.kv) |
-| 数值位宽、转换、随机数与浮点输出 | 6 | [窄类型](01-basics/type_narrowing.kv)、[单精度输出](16-runtimec-corpus/operators/float32_print.kv) |
-| 动态调用、创建虚拟线程、休眠和调试暂停 | 5 | [动态调用](15-vthread/01-call.kv)、[暂停](09-debugger/pauses.kv) |
-| 路径枚举、反射与删除源码的调用 | 4 | [遍历库](07-lib/walk_lib.kv)、[重建定义](13-stdlib/kvlang/02-printlib.kv) |
-| 数字解析、无符号格式化和字符串原位写入 | 2 | [数字转换](11-string/08-strconv.kv)、[修改字符](16-runtimec-corpus/string/char_utf32_set.kv) |
-| 未初始化局部键的读取规则 | 1 | [先读后写](01-basics/none.kv) |
+| 指针来源、复制、取址、空指针及链表和树的可变指针 | 12 | [链表](cpu/12-struct/03-linked-list.kv)、[取址](cpu/16-runtimec-corpus/known-limitations/address_and_deref.kv) |
+| 数值位宽、转换、随机数与浮点输出 | 6 | [窄类型](cpu/01-basics/type_narrowing.kv)、[单精度输出](cpu/16-runtimec-corpus/operators/float32_print.kv) |
+| 动态调用、创建虚拟线程、休眠和调试暂停 | 5 | [动态调用](cpu/15-vthread/01-call.kv)、[暂停](cpu/09-debugger/pauses.kv) |
+| 路径枚举、反射与删除源码的调用 | 4 | [遍历库](cpu/07-lib/walk_lib.kv)、[重建定义](cpu/13-stdlib/kvlang/02-printlib.kv) |
+| 数字解析、无符号格式化和字符串原位写入 | 2 | [数字转换](cpu/11-string/08-strconv.kv)、[修改字符](cpu/16-runtimec-corpus/string/char_utf32_set.kv) |
+| 未初始化局部键的读取规则 | 1 | [先读后写](cpu/01-basics/none.kv) |
 
 复现空库统计时，`layout_failed` 包含预期拒绝。
 

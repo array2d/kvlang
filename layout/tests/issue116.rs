@@ -256,7 +256,7 @@ fn compile_fn(src: &str) -> (TempStore, Kv) {
 #[test]
 fn lib_plane_has_no_scope_flat_keys() {
     let (_store, mut kv) = fresh_kv();
-    let src = read_tutorial("../tutorial/03-control/while.kv");
+    let src = read_tutorial("../tutorial/cpu/03-control/while.kv");
     compile(&mut kv, &src).unwrap();
     for fn_ in ["sum_to", "first_div7", "sum_odds"] {
         let prefix = format!("/lib/{fn_}/.text/");
@@ -288,7 +288,7 @@ fn lib_plane_has_no_scope_flat_keys() {
 #[test]
 fn labeled_irseq_is_not_fallen_into() {
     let (_store, mut kv) = fresh_kv();
-    let src = read_tutorial("../tutorial/03-control/guess.kv");
+    let src = read_tutorial("../tutorial/cpu/03-control/guess.kv");
     compile(&mut kv, &src).unwrap();
     let fn_ = "guess_number";
     let prefix = format!("/lib/{fn_}/");
@@ -563,20 +563,20 @@ fn nested_if_while_single_plane() {
 #[test]
 fn tutorial_control_files_single_plane() {
     for (file, fns) in [
-        ("../tutorial/03-control/if.kv", &["my/abs"][..]),
+        ("../tutorial/cpu/03-control/if.kv", &["my/abs"][..]),
         (
-            "../tutorial/03-control/while.kv",
+            "../tutorial/cpu/03-control/while.kv",
             &["sum_to", "first_div7", "sum_odds"][..],
         ),
         (
-            "../tutorial/03-control/guess.kv",
+            "../tutorial/cpu/03-control/guess.kv",
             &["guess_number"][..],
         ),
         (
-            "../tutorial/03-control/classify.kv",
+            "../tutorial/cpu/03-control/classify.kv",
             &["classify"][..],
         ),
-        ("../tutorial/03-control/for.kv", &["test"][..]),
+        ("../tutorial/cpu/03-control/for.kv", &["test"][..]),
     ] {
         let (_store, mut kv) = fresh_kv();
         let src = std::fs::read_to_string(file)

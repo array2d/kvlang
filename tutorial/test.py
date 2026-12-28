@@ -243,7 +243,7 @@ def expected_diagnostic(source: Path) -> str:
 def _run_test_file(f: Path, expects: list[str], env: dict, diagnostic: str = "",
                    compiler: Path | None = None) -> tuple[bool | None, str]:
     """Rust layout → kvspace(dsn) → runtime（bin/kvlang，链 C ABI），检查输出。"""
-    group = f.parent.relative_to(ROOT / "tutorial").as_posix()
+    group = f.parent.relative_to(ROOT / "tutorial/cpu").as_posix()
     libraries = [ROOT / "stdlib" / (name + ".kv") for name in LIBRARIES.get(group, ())]
     if f.name == "lib_b.kv":
         libraries.append(f.with_name("lib_a.kv"))
@@ -322,7 +322,7 @@ def _compare_lines(expects: list[str], actual_stdout: str) -> tuple[bool, str]:
 def main():
     # 三个名字用于 argv 的 default=，所以 global 必须在**任何使用之前**声明。
     global _C_DSN, LAYOUT_BIN, TERM_BIN, CASE_TIMEOUT
-    ap = argparse.ArgumentParser(description="tutorial test")
+    ap = argparse.ArgumentParser(description="KVLang CPU tutorials")
     ap.add_argument("--filter", default="", help="按路径子串过滤（如 11-string/01 / 08-leetcode/01）")
     ap.add_argument("--no-build", action="store_true", help="skip make build")
     ap.add_argument("--errorexit", action="store_true", help="exit on first error")
@@ -345,8 +345,9 @@ def main():
     if not _C_DSN.startswith("shm://"):
         ap.error(f"--kvspace 只接受 shm://，收到 {_C_DSN!r}")
 
-    files = [f for f in discover(ROOT / "tutorial")
-             if args.filter in str(f)]
+    files = [f for f in discover(ROOT / "tutorial/cpu") if args.filter in str(f.relative_to(ROOT))]
+    if not files:
+        ap.error(f"no matching CPU tutorial in tutorial/cpu/ for {args.filter!r}")
 
     print(f"kvlang: {TERM_BIN}")
     print(f"KVSPACE: {_C_DSN}")
@@ -354,10 +355,6 @@ def main():
 
     if args.bench:
         sys.exit(1 if run_benchmarks(files, args.errorexit) else 0)
-
-    if not files:
-        print(f"{YELLOW}no .kv files found{NC}")
-        sys.exit(0)
 
     passed = failed = skipped = compared = 0
     failures: list[dict] = []
@@ -440,7 +437,7 @@ class TutorialOutputTest(unittest.TestCase):
         self.assertEqual(_extract_bench_us("__bench_ns: 1:2\n"), ("__bench_ns: 1:2\n", 0.0))
 
     def test_edit_checks_each_line_and_status(self):
-        expected = parse_expects(ROOT / "tutorial/14-networld/12-edit.kv")
+        expected = parse_expects(ROOT / "tutorial/cpu/14-networld/12-edit.kv")
         start = expected.index("rolled= ( 1 , 1 , 2 )")
         self.assertEqual(expected[start + 1:start + 5], ["keep= alpha", "B", "alpha", "G"])
 
@@ -449,8 +446,8 @@ class BenchmarkTest(unittest.TestCase):
     def setUp(self):
         self.tempdir = tempfile.TemporaryDirectory()
         self.root = Path(self.tempdir.name)
-        self.tutorial = self.root / "tutorial"
-        self.tutorial.mkdir()
+        self.tutorial = self.root / "tutorial/cpu"
+        self.tutorial.mkdir(parents=True)
         self.kvlang = self.root / "kvlang"
         self.kvlang.write_text("#!/bin/sh\nprintf 'answer 42\\n'\n", encoding="utf-8")
         self.kvlang.chmod(0o755)
@@ -498,7 +495,7 @@ class BenchmarkTest(unittest.TestCase):
         self.assertEqual(
             list(rows[0]), ["file", "kvlang_ms", "python_ms", "c_ms"],
         )
-        self.assertEqual(rows[0]["file"], "tutorial/case.kv")
+        self.assertEqual(rows[0]["file"], "tutorial/cpu/case.kv")
         self.assertNotIn(b"\r\n", BENCH_CSV.read_bytes())
         for field in ("kvlang_ms", "python_ms", "c_ms"):
             self.assertGreaterEqual(float(rows[0][field]), 0)
