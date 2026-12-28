@@ -3588,6 +3588,31 @@ jobs:
               compile_code("increment")
               bound("relay_entry", "--read=" + destination, "--write=" + source)
               assert bound("view_entry", "--read=" + source) == "78"
+              layout("""def Parameter/ {
+                  amount:int64
+                  unused:int64 = 97
+              }
+              def Block/ { parameter/:Parameter/ }
+              def Model/ { block/:Block/ }
+              def write_model() -> (*Model/ #model) {
+                  42 -> (*model)/block/parameter/amount
+              }
+              def read_parameter(*Parameter/ #parameter) -> (*int64 #amount) {
+                  (*parameter)/amount -> *amount
+              }
+              def read_model(*Model/ #model) -> (*int64 #amount) {
+                  read_parameter((*model)/block/parameter/) -> *amount
+              }""")
+              bound("write_model", "--write=/model/")
+              bound("view_entry", "--read=/model/block/parameter/unused", success=False)
+              bound("read_parameter", "--read=/model/block/parameter/", "--write=/amount")
+              assert bound("view_entry", "--read=/amount") == "42"
+              bound("read_model", "--read=/model/", "--write=/interpreted")
+              assert bound("view_entry", "--read=/interpreted") == "42"
+              assert compile_code("read_model") == f"/lib/_read_model/{processor}"
+              bound("adjust_entry", "--write=/model/block/parameter/amount")
+              bound("read_model", "--read=/model/", "--write=/compiled")
+              assert bound("view_entry", "--read=/compiled") == "52"
           PROOF
           python3 -B - <<'BENCHMARK'
           import csv, sys, tempfile

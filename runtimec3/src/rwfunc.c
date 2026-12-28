@@ -540,6 +540,23 @@ static int bind_group(void *space, const kvspace_anchor_t *anchor, Slice path, u
     return 0;
 }
 
+static int copy_group_headers(void *space, const kvspace_anchor_t *prototype, const kvspace_anchor_t *destination) {
+    kvspace_listing_t fields = {0};
+    int status = slot_list_members(space, prototype, &fields);
+    for (uint64_t index = 0; !status && index < fields.count; ++index) {
+        const kvspace_segment_t *field = &fields.members[index];
+        if (!field->directory) continue;
+        kvspace_anchor_t source, target;
+        status = kvspaceCopy(space, field, 1, prototype, KVSPACE_KEY_SEGMENTS,
+                            field, 1, destination, KVSPACE_KEY_SEGMENTS);
+        if (!status) status = kvspaceAnchorOf(space, field, 1, prototype, KVSPACE_KEY_SEGMENTS, &source);
+        if (!status) status = kvspaceAnchorOf(space, field, 1, destination, KVSPACE_KEY_SEGMENTS, &target);
+        if (!status) status = copy_group_headers(space, &source, &target);
+    }
+    free(fields.members);
+    return status;
+}
+
 static int prepare_output(const Frame *frame, Slice path, Slice declared, const char *type, Slot *output,
                           KVLangRuntime *device) {
     bool structure = !strncmp(type, "/lib/", 5);
@@ -556,8 +573,13 @@ static int prepare_output(const Frame *frame, Slice path, Slice declared, const 
     if (status != -ENOENT || dynamic) return status;
     if (structure) {
         REQUIRE_SUCCESS(slot_struct_prototype(frame->space, &frame->library, type));
+        kvspace_anchor_t prototype, destination;
+        REQUIRE_SUCCESS(kvspaceAnchorOf(frame->space, type + 5, declared.length - 5, &frame->library,
+                                         KVSPACE_TEXT_STRICT, &prototype));
         if (!kvlangXvalueNewKey(frame->space, path.data, path.length, NULL, KVSPACE_KEY_BINARY, NULL, 0, type))
             return -ENOMEM;
+        REQUIRE_SUCCESS(kvspaceAnchorOf(frame->space, path.data, path.length, NULL, KVSPACE_KEY_BINARY, &destination));
+        REQUIRE_SUCCESS(copy_group_headers(frame->space, &prototype, &destination));
     } else if (device) {
 #ifdef KVLANG_CUDA
         CompactShape shape;
