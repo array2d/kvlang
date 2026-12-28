@@ -472,8 +472,8 @@ impl Parser {
                 self.advance();
                 self.skip_newlines_and_comments();
                 let language = self.peek();
-                if language.kind != Kind::Ident || language.value != "c" || self.peek_at(1).kind != Kind::Arrow || self.peek_at(1).value != "=" {
-                    self.error_at(language.pos, format!("{}: 读写码只允许登记实现，期待 c = 原始字符串", sig.name));
+                if language.kind != Kind::Ident || self.peek_at(1).kind != Kind::Arrow || self.peek_at(1).value != "=" {
+                    self.error_at(language.pos, format!("{}: 读写码只允许登记实现，期待 c 或 cuda = 原始字符串", sig.name));
                     while !matches!(self.peek().kind, Kind::EOF | Kind::RBrace) { self.advance(); }
                     self.expect(Kind::RBrace);
                     None
@@ -482,11 +482,18 @@ impl Parser {
                     self.advance();
                     let literal = self.expect(Kind::Literal);
                     if literal.quote != b'r' || literal.value.trim().is_empty() {
-                        self.error_at(literal.pos, "c 实现必须是非空原始字符串".into());
+                        self.error_at(literal.pos, format!("{} 实现必须是非空原始字符串", language.value));
                     }
                     self.skip_newlines_and_comments();
                     self.expect(Kind::RBrace);
-                    Some(literal.value)
+                    match language.value.as_str() {
+                        "c" => Some(ast::RwkernelSource::C(literal.value)),
+                        "cuda" => Some(ast::RwkernelSource::Cuda(literal.value)),
+                        _ => {
+                            self.error_at(language.pos, format!("{}: 不支持的内联实现语言 {}", sig.name, language.value));
+                            None
+                        }
+                    }
                 }
             } else { None };
             file.rwkernel_decls.push(RwkernelDecl { comments, sig, pkg, implementation });

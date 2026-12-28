@@ -217,8 +217,14 @@ impl Func {
 }
 
 #[derive(Clone)]
+pub enum RwkernelSource {
+    C(String),
+    Cuda(String),
+}
+
+#[derive(Clone)]
 pub struct RwkernelDecl {
-    pub implementation: Option<String>,
+    pub implementation: Option<RwkernelSource>,
     pub comments: Vec<String>,
     pub sig: FuncSig,
     pub pkg: String,
@@ -227,8 +233,12 @@ pub struct RwkernelDecl {
 impl RwkernelDecl {
     pub fn sig_string(&self) -> String {
         let mut definition = self.sig.sig_string("def");
-        if let Some(source) = &self.implementation {
-            definition.push_str(&format!(" {{\n    c = {}\n}}", raw_string_lit(source)));
+        if let Some(implementation) = &self.implementation {
+            let (language, source) = match implementation {
+                RwkernelSource::C(source) => ("c", source),
+                RwkernelSource::Cuda(source) => ("cuda", source),
+            };
+            definition.push_str(&format!(" {{\n    {language} = {}\n}}", raw_string_lit(source)));
         }
         definition
     }

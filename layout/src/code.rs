@@ -27,8 +27,11 @@ pub fn compile(kv: &mut Kv, src: &str) -> Result<Vec<String>, String> {
         write_struct_decl(kv, decl)?;
     }
     for decl in &file.rwkernel_decls {
-        let source = decl.implementation.as_deref().unwrap();
-        register_implementation(kv, decl, "c", "c", "clang", source, None, false)?;
+        let (compiler, source) = match decl.implementation.as_ref().unwrap() {
+            ast::RwkernelSource::C(source) => ("clang", source),
+            ast::RwkernelSource::Cuda(source) => ("nvcc", source),
+        };
+        register_implementation(kv, decl, compiler, source, None, false)?;
     }
     let lines: Vec<usize> = std::iter::once(0).chain(src.match_indices('\n').map(|(index, _)| index + 1)).collect();
     let offset = |position: Pos| lines[position.line as usize - 1] + position.col as usize - 1;
@@ -1717,12 +1720,6 @@ pub fn register_rwkernel(
     source: &str,
     host: bool,
 ) -> Result<(), String> {
-    let language = match (path.extension().and_then(|value| value.to_str()), compiler) {
-        (Some("c"), "clang" | "gcc") => "c",
-        (Some("rs"), "rustc") => "rust",
-        (Some("cu"), "nvcc") => "cuda",
-        _ => return Err(format!("invalid source language for compiler {compiler}")),
-    };
     let header = source.lines().next().and_then(|line| line.strip_prefix("// "))
         .filter(|line| line.starts_with("def "))
         .ok_or("expected // def on the first line")?;
@@ -1744,8 +1741,7 @@ pub fn register_rwkernel(
     }
     if decl.implementation.is_some() { return Err("unexpected implementation in machine declaration".into()); }
     check_library_names(Some(kv), [(keytree::lib_symbol(&name), kvkind::KIND_DEF_RWKERNEL)])?;
-    let extension = path.extension().unwrap().to_str().unwrap();
-    register_implementation(kv, decl, language, extension, compiler, source, Some(path), host)
+    register_implementation(kv, decl, compiler, source, Some(path), host)
 }
 
 fn source_file_count(kv: &Kv, directory: &str) -> usize {
@@ -1757,13 +1753,20 @@ fn source_file_count(kv: &Kv, directory: &str) -> usize {
 fn register_implementation(
     kv: &mut Kv,
     decl: &RwkernelDecl,
-    language: &str,
-    extension: &str,
     compiler: &str,
     source: &str,
     path: Option<&std::path::Path>,
     host: bool,
 ) -> Result<(), String> {
+    let (language, extension) = match compiler {
+        "clang" | "gcc" => ("c", "c"),
+        "rustc" => ("rust", "rs"),
+        "nvcc" => ("cuda", "cu"),
+        _ => return Err(format!("unknown rwkernel compiler {compiler}")),
+    };
+    if path.is_some_and(|file| file.extension().and_then(|value| value.to_str()) != Some(extension)) {
+        return Err(format!("invalid source language for compiler {compiler}"));
+    }
     let name = keytree::qualified_name(&decl.pkg, &decl.sig.name);
     let filename = &name.rsplit('/').next().unwrap()[1..];
     let (mut files, digest) = implementation_sources(path.filter(|_| language == "c"), source)?;
