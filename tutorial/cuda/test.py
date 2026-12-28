@@ -14,6 +14,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+from threading import Event
 import time
 
 directory = Path(__file__).resolve().parent
@@ -220,11 +221,17 @@ def execution_channel(store, diagnostics=None):
                                    stdout=subprocess.PIPE, stderr=diagnostics, pass_fds=(child.fileno(),))
     client.settimeout(240)
 
-    def submit(identifier):
-        client.sendall(f"{identifier}\n".encode())
+    def submit(identifier, cancelled=None):
+        request = f"{identifier}\n".encode()
         pending = bytearray()
         reply = None
         while reply is None or select.select([process.stdout], [], [], 0)[0]:
+            if reply is None and cancelled is not None and cancelled.is_set():
+                request += f"-{identifier}\n".encode()
+                cancelled = None
+            if request:
+                client.sendall(request)
+                request = b""
             ready, _, _ = select.select([process.stdout, client], [], [], 240)
             if not ready:
                 raise TimeoutError(identifier)
@@ -268,6 +275,19 @@ def execute(store, entry, steps=None, error=None, bindings=()):
         assert f"paused vid={identifier}" in result.stderr and not result.stdout, result
         return identifier
     return result.stdout.splitlines()
+
+
+def verify_cancellation(store, submit, entry):
+    cancelled = Event()
+    cancelled.set()
+    identifier = execute(store, entry, 0)
+    try:
+        list(submit(identifier, cancelled))
+        raise AssertionError("cancelled thread completed")
+    except OSError as error:
+        if error.errno != errno.ECANCELED:
+            raise
+    subprocess.run([runner, "discard", store, identifier], check=True)
 
 
 def verify_resume(store, handle, example, inputs, output, expected, printed):
@@ -561,7 +581,8 @@ def run(options, temporary):
                 raise AssertionError(f"{example.name} {reason}")
             print(f"PASS {example.name}  {output.splitlines()}")
         if not options.publish:
-            with execution_channel(store) as submit:
+            with tempfile.TemporaryFile() as diagnostics, execution_channel(store, diagnostics) as submit:
+                verify_cancellation(store, submit, "/lib/tutorial/dot_product")
                 for example, name, expected in examples:
                     identifier = execute(store, f"/lib/{name}", 0)
                     output = "".join(submit(identifier))
@@ -569,7 +590,7 @@ def run(options, temporary):
                     if not matches:
                         raise AssertionError(f"{example.name} {reason}")
                     subprocess.run([runner, "discard", store, identifier], check=True)
-            print("PASS deferred starts and repeated CUDA execution in one process")
+            print("PASS cancellation, deferred starts and repeated CUDA execution in one process")
             handle = space.kvspaceConnect(store.encode())
             try:
                 verify_launch_geometry(store, handle, target, launch)

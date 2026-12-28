@@ -4,6 +4,7 @@
 #include <fcntl.h>
 #include <limits.h>
 #include <spawn.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -310,15 +311,36 @@ static int observe(LoopCount **head, char **arguments, uint64_t threshold, const
     return ++loop->count == threshold ? compile_loop(arguments, backedge) : 0;
 }
 
-static int run(KVLangRuntime *runtime, uint64_t identifier, char **arguments, uint64_t threshold,
-               bool statistics, uint64_t steps) {
+typedef struct {
+    char **arguments;
+    const char **keys;
+    uint16_t reads, writes;
+    uint64_t threshold, steps;
+    int channel;
+    bool start, discard, statistics, limited;
+} Invocation;
+
+enum { CHANNEL_LINE = sizeof "-18446744073709551615\n" };
+
+static bool cancelled(int channel, uint64_t identifier) {
+    char message[CHANNEL_LINE];
+    ssize_t length = recv(channel, message, sizeof message, MSG_PEEK | MSG_DONTWAIT);
+    if (length < 3 || message[0] != '-') return false;
+    char expected[CHANNEL_LINE];
+    int size = snprintf(expected, sizeof expected, "-%" PRIu64 "\n", identifier);
+    return length >= size && !memcmp(message, expected, size);
+}
+
+static int run(KVLangRuntime *runtime, uint64_t identifier, const Invocation *invocation) {
+    char **arguments = invocation->arguments;
+    uint64_t steps = invocation->steps;
     int status = 0;
     LoopCount *head = NULL;
     KVLangBackedge backedge;
     while (!status) {
         if (steps)
             status = stepvthread(runtime, identifier);
-        else if (threshold || statistics)
+        else if (invocation->threshold || invocation->statistics)
             status = runvthreaduntilbackedge(runtime, identifier, &backedge);
         else
             status = runvthread(runtime, identifier);
@@ -329,16 +351,17 @@ static int run(KVLangRuntime *runtime, uint64_t identifier, char **arguments, ui
             continue;
         }
 #endif
-        if (status == KVLANG_HOST)
-            status = service(runtime, identifier, arguments[2]);
-        else if (status == KVLANG_BACKEDGE)
-            status = observe(&head, arguments, threshold, &backedge);
+        if (status == KVLANG_HOST) {
+            status = invocation->channel && cancelled(invocation->channel, identifier) ?
+                     completehostcall(runtime, identifier, -ECANCELED) : service(runtime, identifier, arguments[2]);
+        } else if (status == KVLANG_BACKEDGE)
+            status = observe(&head, arguments, invocation->threshold, &backedge);
         if (!status && steps && !--steps) status = KVLANG_SUSPENDED;
     }
     while (head) {
         LoopCount *loop = head;
         head = loop->next;
-        if (statistics)
+        if (invocation->statistics)
             fprintf(stderr, "/lib/%s/.text/[%u,0] ctime=%" PRId64 " backedges=%" PRIu64 "\n",
                     loop->function, loop->row, loop->ctime, loop->count);
         free(loop);
@@ -381,14 +404,6 @@ static int start_thread(KVLangRuntime *runtime, const char *entry, const char **
     return status;
 }
 
-typedef struct {
-    char **arguments;
-    const char **keys;
-    uint16_t reads, writes;
-    uint64_t threshold, steps;
-    bool start, discard, statistics, limited, channel;
-} Invocation;
-
 static int execute(KVLangRuntime *runtime, const Invocation *invocation, const char *entry) {
     uint64_t identifier = 0;
     int status;
@@ -407,8 +422,7 @@ static int execute(KVLangRuntime *runtime, const Invocation *invocation, const c
         status = destroyvthread(runtime, identifier);
     } else if (owned) {
         if (!invocation->channel) fprintf(stderr, "vid=%" PRIu64 "\n", identifier);
-        status = invocation->limited && !invocation->steps ? KVLANG_SUSPENDED :
-                 run(runtime, identifier, invocation->arguments, invocation->threshold, invocation->statistics, invocation->steps);
+        status = invocation->limited && !invocation->steps ? KVLANG_SUSPENDED : run(runtime, identifier, invocation);
     }
 #ifdef KVLANG_CUDA_HOST
     bool finished = owned && !invocation->discard && status != KVLANG_SUSPENDED &&
@@ -451,12 +465,15 @@ static int execute(KVLangRuntime *runtime, const Invocation *invocation, const c
     return status;
 }
 
-static int resume_channel(KVLangRuntime *runtime, const Invocation *invocation, uint64_t descriptor) {
+static int resume_channel(KVLangRuntime *runtime, Invocation *invocation, uint64_t descriptor) {
     if (descriptor < 3 || descriptor > INT_MAX) return -EINVAL;
     if (fcntl((int)descriptor, F_SETFD, FD_CLOEXEC) < 0) return -errno;
     FILE *requests = fdopen((int)descriptor, "r");
     if (!requests) return -errno;
-    char entry[sizeof "18446744073709551615\n"];
+    invocation->channel = (int)descriptor;
+    setvbuf(requests, NULL, _IONBF, 0);
+    char entry[CHANNEL_LINE];
+    uint64_t previous = 0;
     int status = 0;
     while (fgets(entry, sizeof entry, requests)) {
         size_t length = strcspn(entry, "\n");
@@ -465,7 +482,12 @@ static int resume_channel(KVLangRuntime *runtime, const Invocation *invocation, 
             break;
         }
         entry[length] = 0;
-        if (!positive_integer(entry)) {
+        if (entry[0] == '-' && previous && positive_integer(entry + 1) == previous) {
+            previous = 0;
+            continue;
+        }
+        previous = positive_integer(entry);
+        if (!previous) {
             status = -EINVAL;
             break;
         }
@@ -533,8 +555,7 @@ int main(int count, char **arguments) {
     if (!runtime.kvspace)
         return 1;
     int status;
-    invocation.channel = !strcmp(arguments[1], "resume") && !strncmp(arguments[3], "--channel=", 10);
-    if (invocation.channel) {
+    if (!strcmp(arguments[1], "resume") && !strncmp(arguments[3], "--channel=", 10)) {
         status = count == 4 ? resume_channel(&runtime, &invocation, positive_integer(arguments[3] + 10)) : -EINVAL;
         if (status) fprintf(stderr, "kvlang channel: %s\n", strerror(-status));
     } else {

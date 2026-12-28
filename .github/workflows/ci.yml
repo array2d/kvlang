@@ -1855,7 +1855,7 @@ jobs:
             _println(sample/tensors/vacant[1,2],sample/tensors/preset[1],sample/result[1])
           }""")
           assert run().stdout == "0 0 7 0 0.0\n5 9 0.25\n0 7 0.0\n"
-          from tutorial.cuda.test import execute, execution_channel
+          from tutorial.cuda.test import execute, execution_channel, verify_cancellation
           with tempfile.TemporaryFile() as diagnostics, execution_channel(store, diagnostics) as submit:
               deferred = execute(store, "/lib/test", 0)
               assert "".join(submit(deferred)) == run().stdout
@@ -1868,6 +1868,13 @@ jobs:
                   diagnostics.seek(0)
                   assert b"kvlang resume" in diagnostics.read()
               layout("def test() -> () { _println(23) }")
+              verify_cancellation(store, submit, "/lib/test")
+              layout("def silent() -> () {}")
+              silent = execute(store, "/lib/silent", 0)
+              late = threading.Event()
+              late.set()
+              assert not list(submit(silent, late))
+              command("bin/kvlang","discard",store,silent)
               assert list(submit(execute(store, "/lib/test", 0))) == ["23\n"]
           layout("def storage/init() -> () {}\ndef previous() -> () { storage/init() }")
           layout("""lib storage {
