@@ -4,12 +4,12 @@
 // 方阵阶 N 由 __SCALE__ 占位（O(N^3)，勿改逻辑）
 // 期望输出（N=6 时）:
 //   matmul: check = 82750000
-rwfunc matrix_offsets(int64 #row, int64 #column) -> (*int64 #left, *int64 #right) {
-	row + column -> *left
-	row × 2 + column -> *right
+def matrix_offsets(*int64 #row, *int64 #column) -> (*int64 #left, *int64 #right) {
+	*row + *column -> *left
+	*row × 2 + *column -> *right
 }
 
-rwfunc test() -> () {
+def test() -> () {
 	__SCALE__ -> n:int64
 	A:[__SCALE__,__SCALE__]float64 = []
 	B:[__SCALE__,__SCALE__]float64 = []

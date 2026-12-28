@@ -4,15 +4,15 @@
 //   primes up to 100
 //   ...
 //   total primes up to 100 = 25
-rwfunc advance_candidate(int64 #candidate, int64 #total, int64 #accepted) -> (*int64 #next_candidate, *int64 #next_total) {
-	candidate + 1 -> *next_candidate
-	total + accepted -> *next_total
+def advance_candidate(*int64 #accepted) -> (inplace *int64 #next_candidate, inplace *int64 #next_total) {
+	*next_candidate + 1 -> *next_candidate
+	*next_total + *accepted -> *next_total
 }
 
-rwfunc prime_sieve(int64 #limit) -> (*[__SCALE__]int64 #primes, *int64 #total) {
+def prime_sieve(*int64 #limit) -> (*[__SCALE__]int64 #primes, *int64 #total) {
 	0 -> count:int64
 	2 -> candidate:int64
-	while (candidate <= limit) {
+	while (candidate <= *limit) {
 		1 -> accepted:int64
 		2 -> divisor:int64
 		while (divisor < candidate) {
@@ -26,12 +26,12 @@ rwfunc prime_sieve(int64 #limit) -> (*[__SCALE__]int64 #primes, *int64 #total) {
 		if (accepted == 1) {
 			candidate -> (*primes)[count]
 		}
-		advance_candidate(candidate, count, accepted) -> (candidate, count)
+		advance_candidate(accepted) -> (candidate, count)
 	}
 	count -> *total
 }
 
-rwfunc test() -> () {
+def test() -> () {
 	primes:[__SCALE__]int64 = []
 	t0:int64 = time/_now()
 	prime_sieve(__SCALE__) -> (primes, count:int64)
