@@ -326,34 +326,41 @@ def verify_launch_geometry(store, handle, target, temporary):
 
 
 def verify_shared_tensor(store, handle):
-    program = """def parameters() -> (*[4]float64 #weights) {
-        cuda/_fill4(1.0, -2.0, 3.0, -4.0) -> *weights
-    }
-    def predict(*[4]float64 #weights) -> (*[1]float64 #out) {
-        cuda/_fill4(1.0, 1.0, 1.0, 1.0) -> input:[4]float64
-        cuda/_dot4(input, *weights) -> score:[1]float64
-        cuda/_d2h(score) -> *out
-    }
-    def activate() -> (inplace *[+]float64 #weights) { cuda/_relu() -> *weights }
-    """
-    subprocess.run([layout, "/dev/stdin", store], input=program, text=True, check=True)
     key = b"/weights"
     destination = b"/output"
-    execute(store, "/lib/parameters", bindings=["--write=/weights"])
+    execute(store, "/lib/tutorial/initialize_weights", bindings=["--write=/weights"])
     original = device_resource(handle, key, None, b"[4]float64")
     options = ["--read=/weights", "--write=/output"]
-    identifier = execute(store, "/lib/predict", 1, bindings=options)
+    identifier = execute(store, "/lib/tutorial/predict", 3, bindings=options)
+    state = f"/vthread/@uint64:{identifier}/@uint32:1/state/".encode()
+    anchor = ctypes.pointer(Anchor())
+    check(space.kvspaceAnchorOf(handle, state, len(state), None, text_strict, anchor), state)
+
+    def activations():
+        return (device_resource(handle, b"input", anchor, b"[4]float64"),
+                device_resource(handle, b"score", anchor, b"[1]float64"))
+
+    intermediate = activations()
+    execute(store, identifier, 5)
+    assert activations() == intermediate
     assert execute(store, identifier) == []
-    address = address_of(handle, destination, len(destination), None, text_strict)
-    assert ctypes.c_double.from_address(address + header_size).value == -2.0
-    execute(store, "/lib/activate", bindings=["--write=/weights"])
-    execute(store, "/lib/predict", bindings=options)
-    address = address_of(handle, destination, len(destination), None, text_strict)
-    assert ctypes.c_double.from_address(address + header_size).value == 4.0
+    for allocation, _ in intermediate:
+        verify_released(handle, allocation)
+
+    def predictions():
+        address = address_of(handle, destination, len(destination), None, text_strict)
+        return struct.unpack("<dd", ctypes.string_at(address + header_size, 16))
+
+    assert predictions() == (-3.0, -2.0)
+    assert execute(store, "/lib/tutorial/print_predictions", bindings=["--read=/output"]) == ["-3.0 -2.0"]
+    execute(store, "/lib/tutorial/activate_weights", bindings=["--write=/weights"])
+    execute(store, "/lib/tutorial/predict", bindings=options)
+    assert predictions() == (3.0, 4.0)
+    assert execute(store, "/lib/tutorial/print_predictions", bindings=["--read=/output"]) == ["3.0 4.0"]
     assert device_resource(handle, key, None, b"[4]float64") == original
     check(space.kvspaceFree(handle, key, len(key), None, text_strict), key)
     verify_released(handle, original[0])
-    print("PASS caller-owned CUDA tensor across run, resume and inplace update")
+    print("PASS caller-owned CUDA weights and activation reuse across nested calls, resume and inplace update")
 
 
 def verify_external_release(store, handle):

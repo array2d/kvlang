@@ -7,4 +7,33 @@ lib tutorial {
         cuda/_d2h(product) -> result:[1]float64
         _println(result[0])
     }
+
+    def Activations/ {
+        input:[4]float64
+        score:[1]float64
+    }
+
+    def initialize_weights() -> (*[4]float64 #weights) {
+        cuda/_fill4(1.0, -2.0, 3.0, -4.0) -> *weights
+    }
+
+    def project(*[4]float64 #weights, *float64 #first) -> (inplace *tutorial/Activations/ #state, *[1]float64 #out) {
+        cuda/_fill4(*first, 1.0, 1.0, 1.0) -> (*state)/input
+        cuda/_dot4((*state)/input, *weights) -> (*state)/score
+        cuda/_d2h((*state)/score) -> *out
+    }
+
+    def predict(*[4]float64 #weights) -> (*[2]float64 #out) {
+        tutorial/project(*weights, 0.0) -> state/:tutorial/Activations/, first:[1]float64
+        tutorial/project(*weights, 1.0) -> state/, second:[1]float64
+        compactarray/_fill(first[0], second[0]) -> *out
+    }
+
+    def print_predictions(*[2]float64 #out) -> () {
+        _println((*out)[0], (*out)[1])
+    }
+
+    def activate_weights() -> (inplace *[+]float64 #weights) {
+        cuda/_relu() -> *weights
+    }
 }
