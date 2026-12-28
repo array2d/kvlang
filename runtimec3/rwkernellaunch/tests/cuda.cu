@@ -112,6 +112,9 @@ static void test_arrays(const char *store, KVLangRuntime &runtime, const RWKerne
     cuda/_h2d(scaled) -> uploaded:[2,129]float32
     cuda/_d2h(uploaded) -> downloaded:[2,129]float32
 }
+def receive(*[2,129]float32 #source) -> (*[2,129]float32 #output) {
+    cuda/_d2h(*source) -> *output
+}
 def invalid_input() -> () {
     math/_prepare() -> source:[2,129]float32, mask:[2,129]uint8
     cuda/_d2h(source) -> host:[2,129]float32
@@ -211,6 +214,26 @@ def empty() -> () {
     };
     auto original = device("source", "[2,129]float32");
     auto mask = device("mask", "[2,129]uint8");
+    KVLangRuntime scheduler = {};
+    scheduler.kvspace = space;
+    auto bind = [&](const char *name, KVLangBinding &binding) {
+        std::string text = path + name;
+        uint64_t length;
+        assert(!kvspaceKeyEncode(text.data(), text.size(), nullptr, KVSPACE_TEXT_STRICT,
+                                 binding.encoded, sizeof binding.encoded, &length));
+        binding.path = {binding.encoded, length};
+    };
+    KVLangBinding read, write;
+    uint64_t request;
+    bind("received", write);
+    bind("mask", read);
+    assert(createvthreadbound(&scheduler, "receive", &read.path, 1, &write.path, 1, &request) == -EINVAL);
+    bind("source", read);
+    assert(!createvthreadbound(&scheduler, "receive", &read.path, 1, &write.path, 1, &request));
+    assert(!scheduler.device_memory && !yieldvthread(&scheduler, request));
+    assert(!claimvthread(&runtime, request));
+    assert(advance(request, false) == KVLANG_DONE);
+    assert(!destroyvthread(&runtime, request));
     assert(!advance(thread, true));
     assert(device("mask", "[2,129]uint8") == mask);
     assert(device("source", "[2,129]float32") == original);
@@ -218,6 +241,7 @@ def empty() -> () {
     assert(*reinterpret_cast<const uint64_t *>(body("length", "int64", sizeof(uint64_t))) == elements);
     assert(advance(thread, false) == KVLANG_DONE);
     auto input = reinterpret_cast<const float *>(body("original", "[2,129]float32", elements * sizeof(float)));
+    assert(!memcmp(input, body("received", "[2,129]float32", elements * sizeof(float)), elements * sizeof(float)));
     auto result = reinterpret_cast<const float *>(body("scaled", "[2,129]float32", elements * sizeof(float)));
     auto flags_host = body("flags", "[2,129]uint8", elements);
     assert(!memcmp(result, body("downloaded", "[2,129]float32", elements * sizeof(float)), elements * sizeof(float)));

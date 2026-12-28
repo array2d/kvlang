@@ -22,6 +22,20 @@ typedef struct {
     KVLangRuntime *runtime;
 } RWKernelCall;
 
+static inline int slot_read_resource(void *space, const kvspace_anchor_t *anchor, const void *key, size_t length,
+                                     kvspace_key_format_t format, KVLangDeviceSnapshot *snapshot,
+                                     kvspace_resource_t *resource, KVLangSlice *type) {
+    uint64_t size;
+    int status = kvspaceReadResource(space, key, length, anchor, format, resource,
+                                     snapshot->data, sizeof snapshot->data, &size);
+    if (status) return status;
+    const uint8_t *record = resource->attributes.data;
+    if (resource->attributes.length < 4 || record[0] != KVLANG_XVALUE_ATTR_TAG_LANGTYPE ||
+        resource->attributes.length != 3u + record[1] + ((unsigned)record[2] << 8)) return -EBADMSG;
+    *type = (KVLangSlice){record + 3, resource->attributes.length - 3};
+    return 0;
+}
+
 static inline int device_snapshot(KVLangDeviceMemory *memory, void *space, const kvspace_anchor_t *anchor,
                                   const void *key, size_t length, kvspace_key_format_t format, KVLangSlot *slot) {
     if (!memory) return -EXDEV;
@@ -32,9 +46,7 @@ static inline int device_snapshot(KVLangDeviceMemory *memory, void *space, const
     }
     KVLangDeviceSnapshot *snapshot = *memory->cursor;
     kvspace_resource_t resource;
-    uint64_t size;
-    int status = kvspaceReadResource(space, key, length, anchor, format, &resource,
-                                     snapshot->data, sizeof snapshot->data, &size);
+    int status = slot_read_resource(space, anchor, key, length, format, snapshot, &resource, &slot->type);
     if (status) return status;
     kvspace_resource_identity_t identity = resource.identity;
     if (resource.storage != KVSPACE_STORAGE_DEVICE_MEMORY ||
@@ -43,11 +55,7 @@ static inline int device_snapshot(KVLangDeviceMemory *memory, void *space, const
     if (resource.descriptor.length != memory->descriptor_size ||
         identity.allocation.length != memory->allocation_size ||
         memcmp(identity.allocation.data, resource.descriptor.data, memory->allocation_size)) return -EBADMSG;
-    const uint8_t *record = (const uint8_t *)resource.attributes.data;
-    if (resource.attributes.length < 4 || record[0] != KVLANG_XVALUE_ATTR_TAG_LANGTYPE ||
-        resource.attributes.length != 3u + record[1] + ((unsigned)record[2] << 8)) return -EBADMSG;
     slot->storage = resource.storage;
-    slot->type = (KVLangSlice){record + 3, resource.attributes.length - 3};
     slot->body = (KVLangSlice){(const uint8_t *)resource.descriptor.data, resource.descriptor.length};
     memory->cursor = &snapshot->next;
     return 0;

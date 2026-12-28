@@ -879,8 +879,14 @@ static int check_entry_key(const Frame *frame, Slice path, Slice declared, bool 
     bool group = declared.data[0] == '\'' || slot_is(declared, "map") || declared.data[declared.length - 1] == '/';
     if (directory != group) return -EINVAL;
     Slot existing;
-    int status = operand_slot(frame, NULL, path.data, path.length, KVSPACE_KEY_BINARY, &existing);
+    int status = lookup_key(frame->space, NULL, path.data, path.length, KVSPACE_KEY_BINARY, &existing);
     if (status == -ENOENT && !required) return 0;
+    KVLangDeviceSnapshot snapshot;
+    if (status == KVSPACE_MANAGED) {
+        kvspace_resource_t resource;
+        status = slot_read_resource(frame->space, NULL, path.data, path.length, KVSPACE_KEY_BINARY,
+                                    &snapshot, &resource, &existing.type);
+    }
     if (status) return status;
     return slot_type_matches(declared, existing.type) ? 0 : -EINVAL;
 }
