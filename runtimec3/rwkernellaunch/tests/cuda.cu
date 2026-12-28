@@ -129,8 +129,20 @@ def missing_download() -> () {
 def invalid_shape() -> () {
     math/_prepare() -> source:[2,129]float32, mask:[2,129]uint8
     cuda/_d2h(source) -> invalid:[258]float32
+}
+def initialize() -> (*[2,129]float32 #target) {
+    math/_prepare() -> *target, mask:[2,129]uint8
+}
+def empty() -> () {
+    compactarray/_fill() -> source:[0]float64
+    cuda/_h2d(source) -> device:[0]float64
+    cuda/_d2h(device) -> host:[0]float64
 })";
     assert(!kvlangLayoutCode(source, store, nullptr, 0, error, sizeof error));
+    std::string calls = "def repeat() -> () {\n    initialize() -> kept:[2,129]float32\n";
+    for (int iteration = 0; iteration < 32; ++iteration) calls += "    transform()\n";
+    calls += "    cuda/_d2h(kept) -> result:[2,129]float32\n}";
+    assert(!kvlangLayoutCode(calls.c_str(), store, nullptr, 0, error, sizeof error));
     void *space = runtime.kvspace;
     auto install = [&](const char *operation, std::initializer_list<uint8_t> signature) {
         kvspace_anchor_t definition;
@@ -214,6 +226,23 @@ def invalid_shape() -> () {
     reject("invalid_transfer", -EXDEV);
     reject("missing_download", -EXDEV);
     reject("invalid_shape", -EINVAL);
+    assert(!createvthread(&runtime, "empty", nullptr, 0, 0, &thread));
+    assert(advance(thread, false) == KVLANG_DONE && !memory.mappings);
+    destroy(thread);
+    assert(!createvthread(&runtime, "repeat", nullptr, 0, 0, &thread));
+    int status;
+    do {
+        status = advance(thread, true);
+        unsigned live = 0;
+        for (auto mapping = memory.mappings; mapping; mapping = mapping->next) ++live;
+        assert(live <= 5);
+    } while (!status);
+    assert(status == KVLANG_DONE);
+    path = "/vthread/@uint64:" + std::to_string(thread) + "/@uint32:1/";
+    assert(!kvspaceAnchorOf(space, path.data(), path.size(), nullptr, KVSPACE_TEXT_STRICT, &stack));
+    result = reinterpret_cast<const float *>(body("result", "[2,129]float32", elements * sizeof(float)));
+    for (size_t index = 0; index < elements; ++index) assert(result[index] == index + 0.5f);
+    destroy(thread);
     uint64_t threads[10];
     for (auto &identifier : threads) {
         assert(!createvthread(&runtime, "transform", nullptr, 0, 0, &identifier));

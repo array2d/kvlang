@@ -87,7 +87,7 @@ typedef struct KVLangDeviceMemory {
     size_t descriptor_size;
     const uint8_t *descriptor;
     size_t bytes;
-    int device, writable;
+    int device, writable, retired;
     KVLangBinding key;
     char type[4096];
 } KVLangDeviceMemory;

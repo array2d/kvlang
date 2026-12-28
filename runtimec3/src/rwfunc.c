@@ -1594,8 +1594,10 @@ static int step(KVLangRuntime *runtime, Frame *frame, bool compiled, bool *enter
         REQUIRE_SUCCESS(write_operand(frame, 1, RWKERNEL_BOOL, !binding.body.length));
         return publish(frame, (Position){.stack = frame->position.stack, .row = frame->position.row + 1});
     }
-    if (!function && slot_is(name, "_return"))
+    if (!function && slot_is(name, "_return")) {
+        if (runtime->device_memory && frame->position.stack > 1) runtime->device_memory->retired = 1;
         return reads || writes ? -EBADMSG : return_frame(frame);
+    }
     if (!function && slot_is(name, "_goto"))
         return reads != 1 || writes ? -EBADMSG : jump(frame, -1, enter, backedge);
     if (!function && slot_is(name, "_branch")) {
@@ -1666,7 +1668,10 @@ static int step(KVLangRuntime *runtime, Frame *frame, bool compiled, bool *enter
             return status;
         }
     }
-    if (!compiled && self_tail(runtime, frame, name)) return reuse_frame(frame, reads, writes);
+    if (!compiled && self_tail(runtime, frame, name)) {
+        if (runtime->device_memory) runtime->device_memory->retired = 1;
+        return reuse_frame(frame, reads, writes);
+    }
     Frame child = {.thread = frame->thread, .library = frame->library};
     locate(&child, frame->space, frame->identifier, (Position){.stack = frame->position.stack + 1, .row = 1});
     REQUIRE_SUCCESS(push_frame(&child, frame, target, NULL, reads, writes));
@@ -1674,6 +1679,7 @@ static int step(KVLangRuntime *runtime, Frame *frame, bool compiled, bool *enter
 }
 
 int destroyvthread(KVLangRuntime *runtime, uint64_t identifier) {
+    if (runtime->device_memory) runtime->device_memory->retired = 1;
     kvspace_segment_t path[] = {{"vthread", 7, KVSPACE_STRING, 1}, {&identifier, sizeof identifier, KVSPACE_UINT64, 1}};
     return kvspaceDeleteTree(runtime->kvspace, path, 2, NULL, KVSPACE_KEY_SEGMENTS);
 }

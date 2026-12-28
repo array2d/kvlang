@@ -28,6 +28,7 @@ typedef struct {
     uint64_t bytes;
     uint64_t completed;
     uint16_t key_length;
+    uint8_t retired;
     uint8_t data[8192];
 } Request;
 
@@ -35,6 +36,8 @@ typedef struct {
     KVLangDeviceMapping binding;
     deepx_cuda_handle handle;
     deepx_cuda_mapping *mapping;
+    size_t length;
+    uint8_t key[];
 } LocalMapping;
 
 static int endpoint(const char *connection, bool owner, uint64_t identifier) {
@@ -75,6 +78,7 @@ static int request(const char *connection, const KVLangDeviceMemory *memory, uin
     size_t length = offsetof(Request, data);
     if (memory) {
         message.bytes = memory->bytes;
+        message.retired = memory->retired;
         message.key_length = memory->key.path.length;
         memcpy(message.data, memory->key.encoded, message.key_length);
         size_t size = strlen(memory->type) + 1;
@@ -82,7 +86,7 @@ static int request(const char *connection, const KVLangDeviceMemory *memory, uin
         length += message.key_length + size;
     }
     int descriptor = endpoint(connection, false, 0);
-    if (descriptor == -ENOTCONN && completed) return 0;
+    if (descriptor == -ENOTCONN && !memory) return 0;
     if (descriptor < 0) return descriptor;
     int status = peer(descriptor);
     if (!status && send(descriptor, &message, length, MSG_NOSIGNAL) != (ssize_t)length) status = -EIO;
@@ -91,30 +95,43 @@ static int request(const char *connection, const KVLangDeviceMemory *memory, uin
     return status;
 }
 
+static int lookup(void *space, const uint8_t *key, size_t length, const uint8_t **descriptor) {
+    uint64_t offset;
+    int status = kvspaceResolveOffset(space, key, length, NULL, KVSPACE_KEY_BINARY, &offset);
+    if (status) return status;
+    const uint8_t *wire = kvspaceXvalueInProcessAddress(space) + offset;
+    const kvspaceXvalueHead *head = (const kvspaceXvalueHead *)wire;
+    if (kvspaceXvalueHeadStorage(head) != KVSPACE_STORAGE_DEVICE_MEMORY ||
+        head->bodylen != sizeof(deepx_cuda_handle)) return -ENOENT;
+    *descriptor = wire + KVSPACE_XVALUE_HEAD_LEN;
+    return 0;
+}
+
+static int bound(void *space, const uint8_t *key, size_t length, const deepx_cuda_handle *handle) {
+    const uint8_t *descriptor;
+    int status = lookup(space, key, length, &descriptor);
+    if (status) return status == -ENOENT ? 0 : status;
+    return !memcmp(descriptor, handle, sizeof *handle);
+}
+
 static int collect(Holder *holder, uint64_t completed, bool shutdown) {
     Publication **link = &holder->publications;
     while (*link) {
         Publication *item = *link;
-        uint64_t offset;
-        int status = kvspaceResolveOffset(holder->space, item->key, item->length, NULL, KVSPACE_KEY_BINARY, &offset);
-        if (status && status != -ENOENT) return status;
-        if (!status) {
-            uint8_t *wire = kvspaceXvalueInProcessAddress(holder->space) + offset;
-            const kvspaceXvalueHead *head = (const kvspaceXvalueHead *)wire;
-            bool bound = kvspaceXvalueHeadStorage(head) == KVSPACE_STORAGE_DEVICE_MEMORY &&
-                         head->bodylen == sizeof item->handle &&
-                         !memcmp(wire + KVSPACE_XVALUE_HEAD_LEN, &item->handle, sizeof item->handle);
-            if (bound && !shutdown) {
-                if (!completed || item->thread != completed) {
-                    link = &item->next;
-                    continue;
-                }
-                status = kvspaceFree(holder->space, item->key, item->length, NULL, KVSPACE_KEY_BINARY);
-                if (status) return status;
+        int status = shutdown ? 0 : bound(holder->space, item->key, item->length, &item->handle);
+        if (status < 0) return status;
+        if (status) {
+            if (!completed || item->thread != completed) {
+                link = &item->next;
+                continue;
             }
+            status = kvspaceFree(holder->space, item->key, item->length, NULL, KVSPACE_KEY_BINARY);
+            if (status) return status;
         }
-        status = deepxCudaRevoke(item->handle.endpoint, item->handle.allocation);
-        if (status) return status;
+        if (item->handle.length) {
+            status = deepxCudaRevoke(item->handle.endpoint, item->handle.allocation);
+            if (status) return status;
+        }
         *link = item->next;
         free(item);
     }
@@ -123,7 +140,7 @@ static int collect(Holder *holder, uint64_t completed, bool shutdown) {
 
 static int publish(Holder *holder, const Request *message, size_t length) {
     size_t size = message->key_length;
-    if (!size) return length || !message->completed ? -EINVAL : collect(holder, message->completed, false);
+    if (!size) return length ? -EINVAL : collect(holder, message->completed, false);
     if (size >= length || message->data[length - 1] || message->completed) return -EBADMSG;
     const char *type = (const char *)message->data + size;
     CompactShape shape;
@@ -138,7 +155,7 @@ static int publish(Holder *holder, const Request *message, size_t length) {
     uint64_t offset;
     status = kvspaceResolveOffset(holder->space, message->data, size, NULL, KVSPACE_KEY_BINARY, &offset);
     if (status != -ENOENT) return status ? status : -EEXIST;
-    status = collect(holder, 0, false);
+    status = message->retired ? collect(holder, 0, false) : 0;
     if (status) return status;
     Publication *item = calloc(1, sizeof *item + size);
     if (!item) return -ENOMEM;
@@ -147,12 +164,14 @@ static int publish(Holder *holder, const Request *message, size_t length) {
         memcpy(&item->thread, segments[1].data, sizeof item->thread);
     item->length = size;
     memcpy(item->key, message->data, size);
-    deepx_cuda_mapping *mapping;
-    status = deepxCudaAllocate(shape.bytes, &mapping);
-    if (!status) {
-        status = deepxCudaExport(&holder->exchange, mapping, &item->handle);
-        int closed = deepxCudaClose(mapping);
-        if (!status) status = closed;
+    if (shape.bytes) {
+        deepx_cuda_mapping *mapping;
+        status = deepxCudaAllocate(shape.bytes, &mapping);
+        if (!status) {
+            status = deepxCudaExport(&holder->exchange, mapping, &item->handle);
+            int closed = deepxCudaClose(mapping);
+            if (!status) status = closed;
+        }
     }
     if (!status) {
         uint8_t *wire = kvlangXvalueNewKey(holder->space, item->key, size, NULL, KVSPACE_KEY_BINARY,
@@ -216,16 +235,50 @@ int kvlang_cuda_holder(const char *connection) {
 }
 
 void kvlang_cuda_attach(KVLangRuntime *runtime, KVLangDeviceMemory *memory) {
-    *memory = (KVLangDeviceMemory){.descriptor_size = sizeof(deepx_cuda_handle)};
+    *memory = (KVLangDeviceMemory){.descriptor_size = sizeof(deepx_cuda_handle), .retired = 1};
     runtime->device_memory = memory;
+}
+
+static int unmap(KVLangRuntime *runtime, bool all) {
+    KVLangDeviceMapping **link = &runtime->device_memory->mappings;
+    int status = 0;
+    while (*link) {
+        LocalMapping *entry = (LocalMapping *)*link;
+        if (!all) {
+            int live = entry->length ? bound(runtime->kvspace, entry->key, entry->length, &entry->handle) : 1;
+            if (live < 0) return live;
+            if (live) {
+                link = &entry->binding.next;
+                continue;
+            }
+        }
+        *link = entry->binding.next;
+        int closed = deepxCudaClose(entry->mapping);
+        if (!status) status = closed;
+        free(entry);
+    }
+    return status;
 }
 
 int kvlang_cuda_service(KVLangRuntime *runtime, const char *connection) {
     KVLangDeviceMemory *memory = runtime->device_memory;
-    if (!memory->descriptor) return request(connection, memory, 0);
+    size_t length = memory->descriptor ? 0 : memory->key.path.length;
+    if (length) {
+        int status = memory->retired ? unmap(runtime, false) : 0;
+        if (!status) status = request(connection, memory, 0);
+        if (status) return status;
+        memory->retired = 0;
+        if (!memory->bytes) return 0;
+        status = lookup(runtime->kvspace, memory->key.encoded, length, &memory->descriptor);
+        if (status) return status;
+        memory->writable = 1;
+        if (cudaGetDevice(&memory->device) != cudaSuccess) return -ENODEV;
+    }
     if (cudaSetDevice(memory->device) != cudaSuccess) return -ENODEV;
-    LocalMapping *entry = calloc(1, sizeof *entry);
+    LocalMapping *entry = calloc(1, sizeof *entry + length);
     if (!entry) return -ENOMEM;
+    entry->length = length;
+    memcpy(entry->key, memory->key.encoded, length);
     memcpy(&entry->handle, memory->descriptor, sizeof entry->handle);
     int status = -EBADMSG;
     if (entry->handle.length == memory->bytes)
@@ -243,17 +296,10 @@ int kvlang_cuda_service(KVLangRuntime *runtime, const char *connection) {
 }
 
 int kvlang_cuda_detach(KVLangRuntime *runtime, const char *connection, uint64_t completed) {
-    KVLangDeviceMemory *memory = runtime->device_memory;
-    int status = 0;
-    while (memory->mappings) {
-        LocalMapping *entry = (LocalMapping *)memory->mappings;
-        memory->mappings = entry->binding.next;
-        int closed = deepxCudaClose(entry->mapping);
-        if (!status) status = closed;
-        free(entry);
-    }
+    bool retired = runtime->device_memory->retired && runtime->device_memory->mappings;
+    int status = unmap(runtime, true);
     runtime->device_memory = NULL;
-    if (completed) {
+    if (completed || retired) {
         int released = request(connection, NULL, completed);
         if (!status) status = released;
     }

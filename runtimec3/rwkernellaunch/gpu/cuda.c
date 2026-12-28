@@ -75,6 +75,10 @@ static int device_address(KVLangRuntime *runtime, const uint8_t *descriptor, siz
     if (!memory) return -ENOTCONN;
     const kvspaceXvalueHead *head = (const kvspaceXvalueHead *)(descriptor - KVSPACE_XVALUE_HEAD_LEN);
     if (head->bodylen != memory->descriptor_size) return -EBADMSG;
+    if (!bytes) {
+        *address = NULL;
+        return 0;
+    }
     for (KVLangDeviceMapping *entry = memory->mappings; entry; entry = entry->next) {
         if (memcmp(entry->descriptor, descriptor, memory->descriptor_size)) continue;
         if (entry->device != device) return -EXDEV;
