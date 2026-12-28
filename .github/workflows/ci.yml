@@ -1855,6 +1855,18 @@ jobs:
             _println(sample/tensors/vacant[1,2],sample/tensors/preset[1],sample/result[1])
           }""")
           assert run().stdout == "0 0 7 0 0.0\n5 9 0.25\n0 7 0.0\n"
+          from tutorial.cuda.test import execute, execution_channel
+          with execution_channel(store) as submit:
+              deferred = execute(store, "/lib/test", 0)
+              assert "".join(submit(deferred)) == run().stdout
+              command("bin/kvlang","discard",store,deferred)
+              try:
+                  list(submit(deferred))
+                  raise AssertionError("discarded thread accepted")
+              except FileNotFoundError:
+                  pass
+              layout("def test() -> () { _println(23) }")
+              assert list(submit(execute(store, "/lib/test", 0))) == ["23\n"]
           layout("def storage/init() -> () {}\ndef previous() -> () { storage/init() }")
           layout("""lib storage {
             /work/point:int64 = 83

@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import select
+import socket
 import struct
 import subprocess
 import sys
@@ -211,10 +212,50 @@ def holder(store):
         process.stdout.close()
 
 
-def execute(store, entry, steps=0, error=None, bindings=()):
+@contextmanager
+def execution_channel(store):
+    client, child = socket.socketpair()
+    with child:
+        process = subprocess.Popen([runner, "resume", store, f"--channel={child.fileno()}"],
+                                   stdout=subprocess.PIPE, pass_fds=(child.fileno(),))
+    client.settimeout(240)
+
+    def submit(identifier):
+        client.sendall(f"{identifier}\n".encode())
+        pending = bytearray()
+        reply = None
+        while reply is None or select.select([process.stdout], [], [], 0)[0]:
+            ready, _, _ = select.select([process.stdout, client], [], [], 240)
+            if not ready:
+                raise TimeoutError(identifier)
+            if process.stdout in ready:
+                data = os.read(process.stdout.fileno(), 65536)
+                if not data:
+                    raise RuntimeError("execution process stopped")
+                pending.extend(data)
+                while b"\n" in pending:
+                    line, _, pending = pending.partition(b"\n")
+                    yield line.decode() + "\n"
+            if client in ready:
+                reply = responses.readline().split()
+        if pending:
+            yield pending.decode()
+        if len(reply) != 2 or int(reply[0]) != int(identifier):
+            raise RuntimeError(f"unexpected response {reply}")
+        status = int(reply[1])
+        if status:
+            raise OSError(-status, os.strerror(-status), str(identifier))
+
+    with process, client, client.makefile("rb") as responses:
+        yield submit
+    if process.returncode:
+        raise RuntimeError(f"execution process exited with {process.returncode}")
+
+
+def execute(store, entry, steps=None, error=None, bindings=()):
     start = entry.startswith("/")
     command = [runner, "run" if start else "resume", store, entry, *bindings]
-    if steps:
+    if steps is not None:
         command.append(f"--steps={steps}")
     result = subprocess.run(command, capture_output=True, text=True, timeout=30)
     if error:
@@ -223,7 +264,7 @@ def execute(store, entry, steps=0, error=None, bindings=()):
     result.check_returncode()
     identifier = re.search(r"^vid=(\d+)$", result.stderr, re.MULTILINE)[1]
     assert start or identifier == entry, result
-    if steps:
+    if steps is not None:
         assert f"paused vid={identifier}" in result.stderr and not result.stdout, result
         return identifier
     return result.stdout.splitlines()
@@ -471,6 +512,15 @@ def run(options, temporary):
                 raise AssertionError(f"{example.name} {reason}")
             print(f"PASS {example.name}  {output.splitlines()}")
         if not options.publish:
+            with execution_channel(store) as submit:
+                for example, name, expected in examples:
+                    identifier = execute(store, f"/lib/{name}", 0)
+                    output = "".join(submit(identifier))
+                    matches, reason = _compare_lines(expected, output)
+                    if not matches:
+                        raise AssertionError(f"{example.name} {reason}")
+                    subprocess.run([runner, "discard", store, identifier], check=True)
+            print("PASS deferred starts and repeated CUDA execution in one process")
             handle = space.kvspaceConnect(store.encode())
             try:
                 verify_launch_geometry(store, handle, target, temporary)

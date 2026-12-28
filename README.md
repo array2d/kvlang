@@ -135,6 +135,8 @@ Use `bin/kvlang discard "$store" "$vid"` to remove a paused, completed or failed
 
 A C caller hands a thread to another process with `yieldvthread(&runtime, vid)`. The next owner calls `claimvthread(&runtime, vid)` once before continuing. The command line handles both operations automatically.
 
+Use `run --steps=0` to bind the entry and pause before its first instruction. A scheduler can pass the resulting identifiers to one `bin/kvlang resume "$store" --channel=FD` process over an inherited bidirectional descriptor. Send one decimal identifier followed by a newline. The reply is `identifier status` followed by a newline, with zero for success and a negative error number for failure. Standard input and output belong to the program. Closing the channel ends the process. The [CUDA tutorial](tutorial/cuda/test.py) uses a socket pair to submit requests.
+
 Pass the KVSpace source directory explicitly. The build fetches the [kvlangxvalue](https://github.com/array2d/kvlangxvalue) commit pinned in [deps.json](deps.json). It supplies the xvalue library and headers for layout, runtimec3 and v9. Its repository also contains [kvi](https://github.com/array2d/kvlangxvalue/tree/main/kvi) and the [C, C++, Python and Rust tutorials](https://github.com/array2d/kvlangxvalue/tree/main/tutorial).
 
 ```bash

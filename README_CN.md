@@ -135,6 +135,8 @@ bin/kvlang run "$store" /lib/test
 
 C 调用方用 `yieldvthread(&runtime, vid)` 交出线程。接手方先调用一次 `claimvthread(&runtime, vid)`，成功后再继续执行。命令行自动完成这两步。
 
+用 `run --steps=0` 绑定实参并在第一条指令前暂停。调度器可经继承的双向文件描述符把多个 vid 顺序交给同一个 `bin/kvlang resume "$store" --channel=FD` 进程。每次发送一行十进制 vid，收到一行 `vid 状态码`。成功为 0，失败为负的错误号。标准输入输出仍归程序使用，关闭通道后进程退出。[CUDA 教程](tutorial/cuda/test.py) 提供了用套接字对提交请求的例子。
+
 构建时显式传入 KVSpace 源码目录。构建会按 [deps.json](deps.json) 锁定的提交获取 [kvlangxvalue](https://github.com/array2d/kvlangxvalue)，供 layout、runtimec3 和 v9 使用同一份 xvalue 库和头文件。[kvi](https://github.com/array2d/kvlangxvalue/tree/main/kvi) 与 [C、C++、Python 和 Rust 教程](https://github.com/array2d/kvlangxvalue/tree/main/tutorial) 也由该仓库维护。
 
 ```bash

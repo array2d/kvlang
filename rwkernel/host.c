@@ -1,6 +1,8 @@
 #define _GNU_SOURCE
 #include "rwkernel_slot.h"
 #include <kvlangxvalue/char_codec.h>
+#include <fcntl.h>
+#include <limits.h>
 #include <spawn.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -379,89 +381,47 @@ static int start_thread(KVLangRuntime *runtime, const char *entry, const char **
     return status;
 }
 
-int main(int count, char **arguments) {
-#ifdef KVLANG_CUDA_HOST
-    if (count == 3 && !strcmp(arguments[1], "holder")) {
-        int status = kvlang_cuda_holder(arguments[2]);
-        if (status) fprintf(stderr, "kvlang holder: %s\n", strerror(-status));
-        return status ? 1 : 0;
-    }
-#endif
-    uint64_t threshold = 0, steps = 0;
-    bool statistics = false;
-    bool start = count >= 4 && !strcmp(arguments[1], "run");
-    bool discard = count == 4 && !strcmp(arguments[1], "discard");
-    const char *keys[count];
-    uint16_t reads = 0, writes = 0;
-    for (int i = 4; i < count; ++i) {
-        if (start && !strncmp(arguments[i], "--read=", 7) && !writes && reads < UINT16_MAX) {
-            keys[reads++] = arguments[i] + 7;
-            continue;
-        }
-        if (start && !strncmp(arguments[i], "--write=", 8) && writes < UINT16_MAX) {
-            keys[reads + writes++] = arguments[i] + 8;
-            continue;
-        }
-        if (!strncmp(arguments[i], "--steps=", 8) && !steps && !threshold && !statistics) {
-            steps = positive_integer(arguments[i] + 8);
-            if (steps) continue;
-        }
-        if (!strcmp(arguments[i], "--statistics") && !statistics && !steps) {
-            statistics = true;
-            continue;
-        }
-        if (!strncmp(arguments[i], "--hot=", 6) && !threshold && !steps) {
-            threshold = positive_integer(arguments[i] + 6);
-            if (threshold)
-                continue;
-        }
-        fprintf(stderr, "invalid option: %s\n", arguments[i]);
-        return 2;
-    }
-    if (count < 4 || (!start && !discard && strcmp(arguments[1], "resume"))) {
-        fprintf(stderr, "usage: kvlang run <connection> /lib/function [--read=<key> ...] [--write=<key> ...] | kvlang resume <connection> <vid> "
-                        "[--steps=<count> | --hot=<count> --statistics]\n"
-                        "       kvlang discard <connection> <vid>\n");
-#ifdef KVLANG_CUDA_HOST
-        fprintf(stderr, "       kvlang holder <connection>\n");
-#endif
-        return 2;
-    }
-    KVLangRuntime runtime = {.kvspace = kvspaceConnect(arguments[2])};
-    if (!runtime.kvspace)
-        return 1;
-    const char *entry = arguments[3];
+typedef struct {
+    char **arguments;
+    const char **keys;
+    uint16_t reads, writes;
+    uint64_t threshold, steps;
+    bool start, discard, statistics, limited;
+} Invocation;
+
+static int execute(KVLangRuntime *runtime, const Invocation *invocation, const char *entry) {
     uint64_t identifier = 0;
     int status;
 #ifdef KVLANG_CUDA_HOST
     KVLangDeviceMemory memory;
-    kvlang_cuda_attach(&runtime, &memory);
+    kvlang_cuda_attach(runtime, &memory);
 #endif
-    if (start) {
-        status = start_thread(&runtime, entry, keys, reads, writes, &identifier);
+    if (invocation->start) {
+        status = start_thread(runtime, entry, invocation->keys, invocation->reads, invocation->writes, &identifier);
     } else {
         identifier = positive_integer(entry);
-        status = identifier ? claimvthread(&runtime, identifier) : -EINVAL;
+        status = identifier ? claimvthread(runtime, identifier) : -EINVAL;
     }
     bool owned = !status;
-    if (owned && discard) {
-        status = destroyvthread(&runtime, identifier);
+    if (owned && invocation->discard) {
+        status = destroyvthread(runtime, identifier);
     } else if (owned) {
         fprintf(stderr, "vid=%" PRIu64 "\n", identifier);
-        status = run(&runtime, identifier, arguments, threshold, statistics, steps);
+        status = invocation->limited && !invocation->steps ? KVLANG_SUSPENDED :
+                 run(runtime, identifier, invocation->arguments, invocation->threshold, invocation->statistics, invocation->steps);
     }
 #ifdef KVLANG_CUDA_HOST
-    bool finished = owned && !discard && status != KVLANG_SUSPENDED &&
-                    (memory.mappings || memory.key.path.length || !start);
-    int released = kvlang_cuda_detach(&runtime);
+    bool finished = owned && !invocation->discard && status != KVLANG_SUSPENDED &&
+                    (memory.mappings || memory.key.path.length || !invocation->start);
+    int released = kvlang_cuda_detach(runtime);
     if (finished) {
-        int retired = releasevthreaddevices(&runtime, identifier);
+        int retired = releasevthreaddevices(runtime, identifier);
         if (!released) released = retired;
     }
     if (status >= 0 && released) status = released;
 #endif
     if (status == KVLANG_SUSPENDED)
-        status = interruptvthread(&runtime, identifier, KVLANG_SUSPENDED);
+        status = interruptvthread(runtime, identifier, KVLANG_SUSPENDED);
     char location[4096];
     if (status < 0) {
         const char *reason = strerror(-status);
@@ -475,23 +435,111 @@ int main(int count, char **arguments) {
             case -ESTALE: reason = "KVSpace binding or compiled dependency has changed [stale-entry]"; break;
             case -ENOEXEC: reason = "incompatible rwkernel entry or target architecture [invalid-entry]"; break;
         }
-        if (owned && !vthreaderrorlocation(&runtime, identifier, location))
+        if (owned && !vthreaderrorlocation(runtime, identifier, location))
             fprintf(stderr, "%s: error: %s\n", location, reason);
         else
-            fprintf(stderr, "kvlang %s %s: %s\n", arguments[1], entry, reason);
+            fprintf(stderr, "kvlang %s %s: %s\n", invocation->arguments[1], entry, reason);
     }
-    unloadrwkernels(&runtime);
-    if (owned && (!discard || status)) {
-        int handoff = yieldvthread(&runtime, identifier);
+    if (owned && (!invocation->discard || status)) {
+        int handoff = yieldvthread(runtime, identifier);
         if (handoff) {
             fprintf(stderr, "kvlang handoff: %s\n", strerror(-handoff));
             status = handoff;
         }
     }
-    kvspaceClose(runtime.kvspace);
-    if (status == KVLANG_SUSPENDED) {
-        fprintf(stderr, "paused vid=%" PRIu64 "\n", identifier);
-        return 0;
+    if (status == KVLANG_SUSPENDED) fprintf(stderr, "paused vid=%" PRIu64 "\n", identifier);
+    return status;
+}
+
+static int resume_channel(KVLangRuntime *runtime, const Invocation *invocation, uint64_t descriptor) {
+    if (descriptor < 3 || descriptor > INT_MAX) return -EINVAL;
+    if (fcntl((int)descriptor, F_SETFD, FD_CLOEXEC) < 0) return -errno;
+    FILE *requests = fdopen((int)descriptor, "r");
+    if (!requests) return -errno;
+    char entry[sizeof "18446744073709551615\n"];
+    int status = 0;
+    while (fgets(entry, sizeof entry, requests)) {
+        size_t length = strcspn(entry, "\n");
+        if (entry[length] != '\n') {
+            status = -EINVAL;
+            break;
+        }
+        entry[length] = 0;
+        if (!positive_integer(entry)) {
+            status = -EINVAL;
+            break;
+        }
+        int result = execute(runtime, invocation, entry);
+        if (dprintf((int)descriptor, "%s %d\n", entry, result) < 0) {
+            status = -errno;
+            break;
+        }
     }
-    return status ? 1 : 0;
+    if (ferror(requests)) status = -EIO;
+    fclose(requests);
+    return status;
+}
+
+int main(int count, char **arguments) {
+#ifdef KVLANG_CUDA_HOST
+    if (count == 3 && !strcmp(arguments[1], "holder")) {
+        int status = kvlang_cuda_holder(arguments[2]);
+        if (status) fprintf(stderr, "kvlang holder: %s\n", strerror(-status));
+        return status ? 1 : 0;
+    }
+#endif
+    const char *keys[count];
+    Invocation invocation = {.arguments = arguments, .keys = keys,
+                             .start = count >= 4 && !strcmp(arguments[1], "run"),
+                             .discard = count == 4 && !strcmp(arguments[1], "discard")};
+    for (int i = 4; i < count; ++i) {
+        if (invocation.start && !strncmp(arguments[i], "--read=", 7) && !invocation.writes && invocation.reads < UINT16_MAX) {
+            keys[invocation.reads++] = arguments[i] + 7;
+            continue;
+        }
+        if (invocation.start && !strncmp(arguments[i], "--write=", 8) && invocation.writes < UINT16_MAX) {
+            keys[invocation.reads + invocation.writes++] = arguments[i] + 8;
+            continue;
+        }
+        if (!strncmp(arguments[i], "--steps=", 8) && !invocation.limited &&
+            !invocation.threshold && !invocation.statistics) {
+            invocation.steps = positive_integer(arguments[i] + 8);
+            invocation.limited = invocation.steps || (invocation.start && !strcmp(arguments[i] + 8, "0"));
+            if (invocation.limited) continue;
+        }
+        if (!strcmp(arguments[i], "--statistics") && !invocation.statistics && !invocation.limited) {
+            invocation.statistics = true;
+            continue;
+        }
+        if (!strncmp(arguments[i], "--hot=", 6) && !invocation.threshold && !invocation.limited) {
+            invocation.threshold = positive_integer(arguments[i] + 6);
+            if (invocation.threshold)
+                continue;
+        }
+        fprintf(stderr, "invalid option: %s\n", arguments[i]);
+        return 2;
+    }
+    if (count < 4 || (!invocation.start && !invocation.discard && strcmp(arguments[1], "resume"))) {
+        fprintf(stderr, "usage: kvlang run <connection> /lib/function [--read=<key> ...] [--write=<key> ...] | kvlang resume <connection> <vid> "
+                        "[--steps=<count> | --hot=<count> --statistics]\n"
+                        "       kvlang resume <connection> --channel=<descriptor>\n"
+                        "       kvlang discard <connection> <vid>\n");
+#ifdef KVLANG_CUDA_HOST
+        fprintf(stderr, "       kvlang holder <connection>\n");
+#endif
+        return 2;
+    }
+    KVLangRuntime runtime = {.kvspace = kvspaceConnect(arguments[2])};
+    if (!runtime.kvspace)
+        return 1;
+    int status;
+    if (!strcmp(arguments[1], "resume") && !strncmp(arguments[3], "--channel=", 10)) {
+        status = count == 4 ? resume_channel(&runtime, &invocation, positive_integer(arguments[3] + 10)) : -EINVAL;
+        if (status) fprintf(stderr, "kvlang channel: %s\n", strerror(-status));
+    } else {
+        status = execute(&runtime, &invocation, arguments[3]);
+    }
+    int released = unloadrwkernels(&runtime);
+    kvspaceClose(runtime.kvspace);
+    return status < 0 || released ? 1 : 0;
 }
