@@ -11,7 +11,15 @@
 #include <string.h>
 
 typedef struct {
+    dim3 grid, block;
+    uint32_t shared_bytes;
+} CudaLaunch;
+
+_Static_assert(sizeof(CudaLaunch) == 7 * sizeof(uint32_t), "CUDA launch layout");
+
+typedef struct {
     RWKernelPage page;
+    CudaLaunch launch;
     cudaLibrary_t library;
     cudaKernel_t function;
     uint64_t *buffer;
@@ -138,9 +146,13 @@ int rwkernel_cuda_transfer(const RWKernelCall *call, int source_storage) {
 enum { THREADS_PER_BLOCK = 128 };
 
 static int launch_cuda(CudaProgram *program, size_t elements, void **arguments) {
-    dim3 grid = {(unsigned)((elements + THREADS_PER_BLOCK - 1) / THREADS_PER_BLOCK), 1, 1};
-    dim3 block = {THREADS_PER_BLOCK, 1, 1};
-    return cuda_status(cudaLaunchKernel((const void *)program->function, grid, block, arguments, 0, NULL));
+    CudaLaunch launch = program->launch;
+    if (!launch.grid.x) {
+        launch.grid = (dim3){(unsigned)((elements + THREADS_PER_BLOCK - 1) / THREADS_PER_BLOCK), 1, 1};
+        launch.block = (dim3){THREADS_PER_BLOCK, 1, 1};
+    }
+    return cuda_status(cudaLaunchKernel((const void *)program->function, launch.grid, launch.block,
+                                        arguments, launch.shared_bytes, NULL));
 }
 
 static int execute_arrays(KVLangRuntime *runtime, CudaProgram *program, const RWKernel *kernel,
@@ -215,10 +227,19 @@ static int execute_cuda(KVLangRuntime *runtime, const RWKernel *kernel, const ui
     return status;
 }
 
-static int verify_parameters(cudaKernel_t function, unsigned architecture, unsigned expected) {
+static int verify_parameters(CudaProgram *program, unsigned architecture, unsigned expected) {
+    cudaKernel_t function = program->function;
     struct cudaFuncAttributes attributes;
     if (cudaFuncGetAttributes(&attributes, (const void *)function) != cudaSuccess ||
         (unsigned)attributes.binaryVersion != architecture) return -ENOEXEC;
+    const CudaLaunch *launch = &program->launch;
+    if (launch->grid.x) {
+        uint64_t threads = (uint64_t)launch->block.x * launch->block.y * launch->block.z;
+        if (threads > (unsigned)attributes.maxThreadsPerBlock) return -ENOEXEC;
+        if (launch->shared_bytes > (unsigned)attributes.maxDynamicSharedSizeBytes &&
+            cudaKernelSetAttributeForDevice(function, cudaFuncAttributeMaxDynamicSharedMemorySize,
+                                            launch->shared_bytes, program->device) != cudaSuccess) return -ENOEXEC;
+    }
     typedef CUresult (CUDAAPI *ParameterCount)(CUkernel, size_t *);
     void *query;
     if (cudaGetDriverEntryPointByVersion("cuKernelGetParamCount", &query, 13020, cudaEnableDefault, NULL) != cudaSuccess ||
@@ -260,15 +281,33 @@ static int prepare_cuda(KVLangRuntime *runtime, RWKernel *kernel, const RWKernel
         size - header.e_shoff < (uint64_t)header.e_shnum * header.e_shentsize) return -ENOEXEC;
     unsigned architecture = header.e_flags & 255;
     if (architecture != ((const CudaTarget *)target)->architecture) return -ENOEXEC;
-    if (!load) return 0;
-    CudaProgram *program = calloc(1, sizeof *program + sizeof layout);
-    if (!program) return -ENOMEM;
     unsigned parameters = slots;
     bool arrays = false;
     for (unsigned index = 0; index < slots; ++index) {
         arrays |= rwkernel_array_parameter(kernel->signature[index]);
         parameters += layout[index].variable_length;
     }
+    CudaLaunch launch = {0};
+    if (!kvspaceXvalueGetAttr(wire, total, CUDA_LAUNCH, &metadata, &length)) {
+        if (!arrays || length != sizeof launch) return -ENOEXEC;
+        memcpy(&launch, metadata, sizeof launch);
+        struct cudaDeviceProp properties;
+        int device;
+        if (cudaGetDevice(&device) != cudaSuccess || cudaGetDeviceProperties(&properties, device) != cudaSuccess)
+            return -ENODEV;
+        unsigned grid[] = {launch.grid.x, launch.grid.y, launch.grid.z};
+        unsigned block[] = {launch.block.x, launch.block.y, launch.block.z};
+        for (unsigned axis = 0; axis < 3; ++axis) {
+            if (!grid[axis] || grid[axis] > (unsigned)properties.maxGridSize[axis] ||
+                !block[axis] || block[axis] > (unsigned)properties.maxThreadsDim[axis]) return -ENOEXEC;
+        }
+        if ((uint64_t)block[0] * block[1] * block[2] > (unsigned)properties.maxThreadsPerBlock ||
+            launch.shared_bytes > properties.sharedMemPerBlockOptin) return -ENOEXEC;
+    }
+    if (!load) return 0;
+    CudaProgram *program = calloc(1, sizeof *program + sizeof layout);
+    if (!program) return -ENOMEM;
+    program->launch = launch;
     if (arrays) {
         program->array_arguments = parameters;
         memcpy(program->parameters, layout, sizeof layout);
@@ -278,7 +317,7 @@ static int prepare_cuda(KVLangRuntime *runtime, RWKernel *kernel, const RWKernel
     const char *symbol = strrchr(kernel->name, '/');
     if (!status && cudaLibraryGetKernel(&program->function, program->library,
                                         symbol ? symbol + 1 : kernel->name) != cudaSuccess) status = -ENOEXEC;
-    if (!status) status = verify_parameters(program->function, architecture, arrays ? parameters : 3);
+    if (!status) status = verify_parameters(program, architecture, arrays ? parameters : 3);
     if (status) {
         if (program->library) cudaLibraryUnload(program->library);
         free(program);

@@ -42,7 +42,7 @@ space.kvspaceRealloc.argtypes = (*path_arguments, length, length, ctypes.POINTER
 text_strict = 4
 header_size = 16
 inline, device_memory = 0, 3
-language_type, architecture, signature, dependencies, publication = 1, 3, 4, 5, 9
+language_type, architecture, signature, dependencies, publication, cuda_launch = 1, 3, 4, 5, 9, 13
 scalar_types = {b"int64": 1, b"bool": 2, b"float64": 4}
 read_array, write_array, inplace_array = 229, 227, 32
 array_parameters = {(-1, 0): read_array, (1, 0): write_array, (1, 2): inplace_array}
@@ -170,7 +170,7 @@ class Definition:
             else:
                 raise ValueError(f"{self.name} parameter {column}: {datatype!r} flags={flags}")
 
-    def publish(self, target, temporary):
+    def publish(self, target, temporary, launch=None):
         reads, writes = self.parameters(-1), self.parameters(1)
         slots = struct.pack("<HHB", len(reads), len(writes), 0) + reads + writes
         filename = self.name.split("/_")[1] + ".cu"
@@ -188,6 +188,8 @@ class Definition:
         owner = created + self.name.encode() + target.implementation + b"\0"
         metadata = [(architecture, target.architecture), (signature, slots), (dependencies, owner),
                     (publication, struct.pack("<q", time.time_ns()))]
+        if launch is not None:
+            metadata.append((cuda_launch, struct.pack("<7I", *launch)))
         check(space.kvspaceMakeIndex(*self.path(b"gpu/")), "gpu/")
         self.write(target.path, binary, f"[{len(binary)}]uint8".encode(), metadata)
         self.write(b".isa", target.architecture, b"[]char/utf8")
@@ -287,6 +289,40 @@ def verify_resume(store, handle, example, inputs, output, expected, printed):
         verify_released(handle, allocation)
     execute(store, identifier, error=f"kvlang resume {identifier}:")
     print(f"PASS {example} vid={identifier} across four processes")
+
+
+def verify_launch_geometry(store, handle, target, temporary):
+    source = '''def cuda/_pairs([4]float64 #values) -> ([2]float64 #sums) {
+        cuda = r#"extern "C" __global__ void _pairs(const double *values, double *sums) {
+    extern __shared__ double pair[];
+    unsigned member = threadIdx.y;
+    pair[member] = values[2 * blockIdx.y + member];
+    __syncthreads();
+    if (!member) sums[blockIdx.y] = pair[0] + pair[1];
+}"#
+    }
+    def pairs() -> () {
+        cuda/_fill4(1.0, 2.0, 3.0, 5.0) -> input:[4]float64
+        cuda/_pairs(input) -> sums:[2]float64
+        cuda/_d2h(sums) -> result:[2]float64
+        _println(result[0], result[1])
+    }'''
+    subprocess.run([layout, "/dev/stdin", store], input=source, text=True, check=True)
+    definition = Definition(handle, "cuda/_pairs")
+    shape = (1, 2, 1, 1, 2, 1, 16)
+    definition.publish(target, temporary, shape)
+    assert execute(store, "/lib/pairs") == ["3.0 8.0"]
+    image = target.path
+    address = address_of(*definition.path(image))
+    size, attributes = struct.unpack("<QH", ctypes.string_at(address, 10))
+    record = address + header_size + size + attributes - 28
+    assert ctypes.string_at(record, 28) == struct.pack("<7I", *shape)
+    for invalid in [(1, 0, 1, 1, 2, 1, 16), (1, 2, 1, 1024, 2, 1, 16), (1, 2, 1, 1, 2, 1, 1 << 30)]:
+        ctypes.memmove(record, struct.pack("<7I", *invalid), 28)
+        execute(store, "/lib/pairs", error="[invalid-entry]")
+    ctypes.memmove(record, struct.pack("<7I", *shape), 28)
+    assert execute(store, "/lib/pairs") == ["3.0 8.0"]
+    print("PASS inline CUDA source, two-dimensional launch, shared memory and invalid dimensions")
 
 
 def verify_shared_tensor(store, handle):
@@ -413,6 +449,7 @@ def run(options, temporary):
         if not options.publish:
             handle = space.kvspaceConnect(store.encode())
             try:
+                verify_launch_geometry(store, handle, target, temporary)
                 verify_shared_tensor(store, handle)
                 verify_external_release(store, handle)
                 verify_resume(store, handle, "dot_product", {"left": b"[4]float64", "right": b"[4]float64"},

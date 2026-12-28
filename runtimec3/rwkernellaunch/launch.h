@@ -13,7 +13,7 @@ typedef int (*Entry)(const uint64_t *, uint64_t *);
 typedef void (*MathFunction)(void);
 typedef int (*ComputeEntry)(const uint64_t *, uint64_t *, uint8_t *, const MathFunction *, uint64_t *, struct KVLangTrace *, const uint8_t *);
 
-enum { ARCHITECTURE = 3, SIGNATURE = 4, SOURCE_CTIMES = 5, REGION_BINDINGS = 7, MATH_FUNCTIONS = 8, PUBLICATION = 9, FRAME_LAYOUT = 10 };
+enum { ARCHITECTURE = 3, SIGNATURE = 4, SOURCE_CTIMES = 5, REGION_BINDINGS = 7, MATH_FUNCTIONS = 8, PUBLICATION = 9, FRAME_LAYOUT = 10, CUDA_LAUNCH = 13 };
 
 typedef struct Source {
     struct Source *next;

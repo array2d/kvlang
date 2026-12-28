@@ -103,6 +103,7 @@ static int prepare_native(KVLangRuntime *runtime, RWKernel *kernel, const RWKern
     (void)target;
     const uint8_t *region;
     uint16_t region_length;
+    if (!kvspaceXvalueGetAttr(wire, total, CUDA_LAUNCH, &region, &region_length)) return -ENOEXEC;
     if (!kvspaceXvalueGetAttr(wire, total, REGION_BINDINGS, &region, &region_length)) {
         if (region_length < 6) {
             return -EBADMSG;
