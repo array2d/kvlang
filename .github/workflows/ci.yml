@@ -726,6 +726,7 @@ jobs:
                   }
                   for (int i = 0; i < 2; ++i) assert(runvthreaduntilcall(&runtime, identifier) == KVLANG_SUSPENDED);
                   assert(unloadrwkernels(&runtime) == 0);
+                  assert(yieldvthread(&runtime, identifier) == 0);
                   kvspaceClose(runtime.kvspace);
                   printf("%llu\n", (unsigned long long)identifier);
                   return 0;
@@ -818,6 +819,7 @@ jobs:
                       assert((runtime.pages != NULL) == !strcmp(argv[2], "host"));
                   }
                   assert(unloadrwkernels(&runtime) == 0);
+                  assert(yieldvthread(&runtime, identifier) == 0);
                   kvspaceClose(runtime.kvspace);
                   printf("%llu\n", (unsigned long long)identifier);
                   return 0;
@@ -830,11 +832,14 @@ jobs:
                   assert(identifier == first);
                   assert(stepvthread(&runtime, identifier) == 0);
                   assert(stepvthread(&runtime, identifier) == 0);
+                  assert(yieldvthread(&runtime, identifier) == 0);
                   kvspaceClose(runtime.kvspace);
                   printf("%llu\n", (unsigned long long)identifier);
                   return 0;
               }
               identifier = strtoull(argv[2], NULL, 10);
+              assert(claimvthread(&runtime, identifier) == 0);
+              assert(claimvthread(&runtime, identifier) == -EBUSY);
               char stack[4096], error[256], path[128];
               assert(kvlangLayoutPrintstack(argv[2], argv[1], stack, sizeof stack, error, sizeof error) == 0);
               assert(strstr(stack, "status=running frames=2") && strstr(stack, "pc: stackid=2 s0=2"));

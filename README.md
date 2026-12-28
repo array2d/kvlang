@@ -133,6 +133,8 @@ Add `--steps=N` to `run` or `resume` to interpret up to N instructions. When exe
 
 Use `bin/kvlang discard "$store" "$vid"` to remove a paused, completed or failed thread and release its local tensors. Caller keys retain their current contents. Only one process may take over a thread. Wait for the pause or process exit before reusing its identifier.
 
+A C caller hands a thread to another process with `yieldvthread(&runtime, vid)`. The next owner calls `claimvthread(&runtime, vid)` once before continuing. The command line handles both operations automatically.
+
 Pass the KVSpace source directory explicitly. The build fetches the [kvlangxvalue](https://github.com/array2d/kvlangxvalue) commit pinned in [deps.json](deps.json). It supplies the xvalue library and headers for layout, runtimec3 and v9. Its repository also contains [kvi](https://github.com/array2d/kvlangxvalue/tree/main/kvi) and the [C, C++, Python and Rust tutorials](https://github.com/array2d/kvlangxvalue/tree/main/tutorial).
 
 ```bash

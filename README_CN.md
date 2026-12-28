@@ -133,6 +133,8 @@ bin/kvlang run "$store" /lib/test
 
 用 `bin/kvlang discard "$store" "$vid"` 删除已暂停、完成或报错的线程，释放局部张量。调用方原键保留当前内容。每个线程同时只允许一个进程接手，收到暂停提示或原进程正常退出后再操作。
 
+C 调用方用 `yieldvthread(&runtime, vid)` 交出线程。接手方先调用一次 `claimvthread(&runtime, vid)`，成功后再继续执行。命令行自动完成这两步。
+
 构建时显式传入 KVSpace 源码目录。构建会按 [deps.json](deps.json) 锁定的提交获取 [kvlangxvalue](https://github.com/array2d/kvlangxvalue)，供 layout、runtimec3 和 v9 使用同一份 xvalue 库和头文件。[kvi](https://github.com/array2d/kvlangxvalue/tree/main/kvi) 与 [C、C++、Python 和 Rust 教程](https://github.com/array2d/kvlangxvalue/tree/main/tutorial) 也由该仓库维护。
 
 ```bash

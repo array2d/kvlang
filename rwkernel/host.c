@@ -379,20 +379,6 @@ static int start_thread(KVLangRuntime *runtime, const char *entry, const char **
     return status;
 }
 
-static int thread_handoff(void *space, uint64_t identifier, bool publish) {
-    kvspace_segment_t path[] = {{"vthread", 7, KVSPACE_STRING, 1}, {&identifier, sizeof identifier, KVSPACE_UINT64, 1}};
-    kvspace_anchor_t thread;
-    int status = kvspaceAnchorOf(space, path, 2, NULL, KVSPACE_KEY_SEGMENTS, &thread);
-    if (status) return status;
-    const char key[] = "‥ready";
-    if (publish) {
-        uint64_t offset;
-        return kvspaceRealloc(space, key, sizeof key - 1, &thread, KVSPACE_TEXT_LITERAL, 0, 0, &offset);
-    }
-    status = kvspaceFree(space, key, sizeof key - 1, &thread, KVSPACE_TEXT_LITERAL);
-    return status == -ENOENT ? -EBUSY : status;
-}
-
 int main(int count, char **arguments) {
 #ifdef KVLANG_CUDA_HOST
     if (count == 3 && !strcmp(arguments[1], "holder")) {
@@ -455,7 +441,7 @@ int main(int count, char **arguments) {
         status = start_thread(&runtime, entry, keys, reads, writes, &identifier);
     } else {
         identifier = positive_integer(entry);
-        status = identifier ? thread_handoff(runtime.kvspace, identifier, false) : -EINVAL;
+        status = identifier ? claimvthread(&runtime, identifier) : -EINVAL;
     }
     bool owned = !status;
     if (owned && discard) {
@@ -496,7 +482,7 @@ int main(int count, char **arguments) {
     }
     unloadrwkernels(&runtime);
     if (owned && (!discard || status)) {
-        int handoff = thread_handoff(runtime.kvspace, identifier, true);
+        int handoff = yieldvthread(&runtime, identifier);
         if (handoff) {
             fprintf(stderr, "kvlang handoff: %s\n", strerror(-handoff));
             status = handoff;

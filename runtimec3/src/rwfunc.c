@@ -103,6 +103,22 @@ static int thread_anchor(void *space, uint64_t identifier, kvspace_anchor_t *thr
     return kvspaceAnchorOf(space, path, 2, NULL, KVSPACE_KEY_SEGMENTS, thread);
 }
 
+static const char ready_key[] = "‥ready";
+
+int yieldvthread(KVLangRuntime *runtime, uint64_t identifier) {
+    kvspace_anchor_t thread;
+    REQUIRE_SUCCESS(thread_anchor(runtime->kvspace, identifier, &thread));
+    uint64_t offset;
+    return kvspaceRealloc(runtime->kvspace, ready_key, sizeof ready_key - 1, &thread, KVSPACE_TEXT_LITERAL, 0, 0, &offset);
+}
+
+int claimvthread(KVLangRuntime *runtime, uint64_t identifier) {
+    kvspace_anchor_t thread;
+    REQUIRE_SUCCESS(thread_anchor(runtime->kvspace, identifier, &thread));
+    int status = kvspaceFree(runtime->kvspace, ready_key, sizeof ready_key - 1, &thread, KVSPACE_TEXT_LITERAL);
+    return status == KVSPACE_MISSING ? -EBUSY : status;
+}
+
 static int thread_status(void *space, uint64_t identifier, const char *value) {
     kvspace_anchor_t thread;
     REQUIRE_SUCCESS(thread_anchor(space, identifier, &thread));
