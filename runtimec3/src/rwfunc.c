@@ -39,6 +39,13 @@ typedef struct {
 } FrameState;
 
 typedef struct {
+    int32_t column;
+    Slice path, declared;
+} BoundParameter;
+
+enum { PARAMETER_CACHE_SIZE = 16 };
+
+typedef struct {
     void *space;
     KVLangDeviceMemory *memory;
     uint64_t identifier;
@@ -47,6 +54,7 @@ typedef struct {
     uint32_t rejected_entry;
     bool suspend, interpret_remaining;
     kvspace_anchor_t thread, stack, text, parameters, definition, library;
+    BoundParameter bound_parameters[PARAMETER_CACHE_SIZE];
     FrameState *state;
     KVLangFailure failure;
     uint16_t pending_bytes;
@@ -140,6 +148,7 @@ static Position read_position(const uint64_t *address) {
 }
 
 static void locate(Frame *frame, void *space, uint64_t identifier, Position position) {
+    memset(frame->bound_parameters, 0, sizeof frame->bound_parameters);
     frame->space = space;
     frame->identifier = identifier;
     frame->position = position;
@@ -373,7 +382,7 @@ static int encode_key(Binding *binding, const char *key, const kvspace_anchor_t 
     return 0;
 }
 
-static int operand_key(const Frame *frame, int column, Slot operand, char *key, Slice *type, Binding *binding) {
+static int operand_key(Frame *frame, int column, Slot operand, char *key, Slice *type, Binding *binding) {
     binding->path = (Slice){0};
     int32_t parameter;
     if (!slot_is(operand.type, "rwkernel") || operand.body.length <= 5 ||
@@ -384,6 +393,7 @@ static int operand_key(const Frame *frame, int column, Slot operand, char *key, 
     const uint8_t *separator = memchr(start, 0, end - start);
     Slice name = {start, (separator ? separator : end) - start};
     *type = separator ? (Slice){separator + 1, end - separator - 1} : (Slice){0};
+    if (parameter && *start != '*') return -EBADMSG;
     if (slot_is(name, "_"))
         return -EINVAL;
     if (*start == '/') {
@@ -397,18 +407,22 @@ static int operand_key(const Frame *frame, int column, Slot operand, char *key, 
     }
     bool indirect = *start == '*';
     const uint8_t *member = indirect ? memchr(name.data, '/', name.length) : NULL;
-    Slice parent = {0};
-    Slot pointer;
+    Slice path = {0};
     if (parameter) {
-        REQUIRE_SUCCESS(read_coordinate(frame, &frame->stack, 0, parameter, &pointer));
+        BoundParameter *bound = &frame->bound_parameters[(uint32_t)parameter % PARAMETER_CACHE_SIZE];
+        if (bound->column != parameter) {
+            Slot pointer;
+            REQUIRE_SUCCESS(read_coordinate(frame, &frame->stack, 0, parameter, &pointer));
+            REQUIRE_SUCCESS(parameter_at(frame, &frame->parameters, parameter, &bound->declared, NULL));
+            REQUIRE_SUCCESS(pointer_target(pointer, bound->declared, &bound->path));
+            bound->column = parameter;
+        }
         if (column > 0) REQUIRE_SUCCESS(satisfy_write(frame, parameter));
-        Slice declared;
-        REQUIRE_SUCCESS(parameter_at(frame, &frame->parameters, parameter, &declared, NULL));
-        parent = declared;
+        path = bound->path;
         if (!member) {
-            if (type->length && !same_bytes(*type, declared))
+            if (type->length && !same_bytes(*type, bound->declared))
                 return -EINVAL;
-            *type = declared;
+            *type = bound->declared;
         }
     } else {
         if (indirect) {
@@ -438,12 +452,13 @@ static int operand_key(const Frame *frame, int column, Slot operand, char *key, 
             memmove(boundary + bytes, boundary, key + length + 1 - boundary);
             memcpy(boundary, suffix, bytes);
         }
-        if (indirect)
+        if (indirect) {
+            Slot pointer;
             REQUIRE_SUCCESS(lookup_at(frame->space, &frame->stack, key + frame->directory_length, &pointer));
+            REQUIRE_SUCCESS(pointer_target(pointer, (Slice){0}, &path));
+        }
     }
     if (indirect) {
-        Slice path;
-        REQUIRE_SUCCESS(pointer_target(pointer, parent, &path));
         if (!path.length)
             return parameter ? -ENOLINK : -ENOENT;
         if (!parameter && column > 0) REQUIRE_SUCCESS(satisfy_member(frame, path));
@@ -458,7 +473,7 @@ static int operand_key(const Frame *frame, int column, Slot operand, char *key, 
     return 0;
 }
 
-static int destination(const Frame *frame, int column, char *key, Slice *type, Binding *binding) {
+static int destination(Frame *frame, int column, char *key, Slice *type, Binding *binding) {
     Slot operand;
     REQUIRE_SUCCESS(instruction_slot(frame, frame->position.row, column, &operand));
     return operand_key(frame, column, operand, key, type, binding);
@@ -469,7 +484,7 @@ static bool unbound_argument(Slot argument) {
            (argument.body.length == 6 || !argument.body.data[6]);
 }
 
-static int resolve_reference(const Frame *frame, Slot *operand, char *name, Binding *binding) {
+static int resolve_reference(Frame *frame, Slot *operand, char *name, Binding *binding) {
     Slice annotation;
     REQUIRE_SUCCESS(operand_key(frame, 0, *operand, name, &annotation, binding));
     if (!binding->path.data) {
@@ -484,7 +499,7 @@ static int resolve_reference(const Frame *frame, Slot *operand, char *name, Bind
     return annotation.length && !slot_type_matches(annotation, operand->type) ? -EINVAL : 0;
 }
 
-static int resolve_operand(const Frame *frame, int column, Slot *operand, char *key, Binding *binding) {
+static int resolve_operand(Frame *frame, int column, Slot *operand, char *key, Binding *binding) {
     REQUIRE_SUCCESS(instruction_slot(frame, frame->position.row, column, operand));
     if (unbound_argument(*operand)) return key ? -EINVAL : 0;
     if (!slot_is(operand->type, "rwkernel")) {
@@ -653,7 +668,7 @@ static int read_field(const KVLangGroupBinding *group, const void *path, uint64_
     return scalar(field, &kind, value);
 }
 
-static int read_operand(const Frame *frame, int column, uint8_t *type, uint64_t *value,
+static int read_operand(Frame *frame, int column, uint8_t *type, uint64_t *value,
                         ArgumentView *view, const kvspace_anchor_t *parameters, bool device) {
     Slot operand;
     REQUIRE_SUCCESS(instruction_slot(frame, frame->position.row, column, &operand));
@@ -702,7 +717,7 @@ static int read_operand(const Frame *frame, int column, uint8_t *type, uint64_t 
 }
 
 typedef struct {
-    const Frame *frame;
+    Frame *frame;
     const kvspace_anchor_t *parameters;
     ArgumentView **next_view;
     KVLangRuntime *device;
@@ -710,7 +725,7 @@ typedef struct {
 
 static int bind_output(const void *context, int column, uint8_t signature, uint8_t *tag, uint64_t *value) {
     const Invocation *call = context;
-    const Frame *frame = call->frame;
+    Frame *frame = call->frame;
     if (signature & RWKERNEL_OPTIONAL) {
         signature &= ~RWKERNEL_OPTIONAL;
         Slot argument;
@@ -761,7 +776,7 @@ static int bind_output(const void *context, int column, uint8_t signature, uint8
     return (signature & type) && type != RWKERNEL_UNBOUND ? 0 : -EINVAL;
 }
 
-static int write_operand(const Frame *frame, int column, uint8_t actual, uint64_t value) {
+static int write_operand(Frame *frame, int column, uint8_t actual, uint64_t value) {
     char key[KEY_CAPACITY];
     Slice expected;
     Binding binding;
@@ -799,7 +814,7 @@ static int write_operand(const Frame *frame, int column, uint8_t actual, uint64_
     return store_scalar(frame, key, actual, value);
 }
 
-static int binding_key(const Frame *frame, int column, Binding *binding) {
+static int binding_key(Frame *frame, int column, Binding *binding) {
     Slot operand;
     REQUIRE_SUCCESS(instruction_slot(frame, frame->position.row, column, &operand));
     binding->path = (Slice){0};
@@ -810,7 +825,7 @@ static int binding_key(const Frame *frame, int column, Binding *binding) {
     return encode_key(binding, key, NULL);
 }
 
-static int distinct_bindings(const Frame *frame, int reads, int writes) {
+static int distinct_bindings(Frame *frame, int reads, int writes) {
     Binding first, second;
     for (int i = 1; i <= writes; ++i) {
         REQUIRE_SUCCESS(binding_key(frame, i, &first));
@@ -824,7 +839,7 @@ static int distinct_bindings(const Frame *frame, int reads, int writes) {
     return 0;
 }
 
-static int check_group_outputs(const Frame *frame, int column, int writes) {
+static int check_group_outputs(Frame *frame, int column, int writes) {
     Binding group, output;
     REQUIRE_SUCCESS(binding_key(frame, column, &group));
     for (int i = 1; i <= writes; ++i) {
@@ -912,7 +927,7 @@ static int check_entry_key(const Frame *frame, Slice path, Slice declared, bool 
     return slot_type_matches(declared, existing.type) ? 0 : -EINVAL;
 }
 
-static int bind_parameter(const Frame *frame, const Frame *caller, int column, const EntryArguments *arguments) {
+static int bind_parameter(const Frame *frame, Frame *caller, int column, const EntryArguments *arguments) {
     char source[KEY_CAPACITY], pointer[KEY_CAPACITY + 1];
     char *type = pointer + 1;
     Slice declared, actual;
@@ -958,7 +973,7 @@ static int bind_parameter(const Frame *frame, const Frame *caller, int column, c
     return store_argument(frame, &frame->stack, column, pointer, path.data, path.length);
 }
 
-static int bind_call(Frame *frame, const Frame *caller, const EntryArguments *arguments,
+static int bind_call(Frame *frame, Frame *caller, const EntryArguments *arguments,
                      uint16_t read_count, uint16_t write_count) {
     void *space = frame->space;
     REQUIRE_SUCCESS(store_link(frame, write_count));
@@ -978,7 +993,7 @@ static int bind_call(Frame *frame, const Frame *caller, const EntryArguments *ar
     return 0;
 }
 
-static int push_frame(Frame *frame, const Frame *caller, const char *function, const EntryArguments *arguments,
+static int push_frame(Frame *frame, Frame *caller, const char *function, const EntryArguments *arguments,
                       uint16_t read_count, uint16_t write_count) {
     if (!*function || *function == '/')
         return -EINVAL;
@@ -1065,7 +1080,7 @@ typedef struct {
     uint8_t type;
 } TailInput;
 
-static int rebind_inputs(const Frame *frame, TailInput *inputs, uint16_t reads) {
+static int rebind_inputs(Frame *frame, TailInput *inputs, uint16_t reads) {
     char key[KEY_CAPACITY];
     uint8_t prefix[sizeof frame->directory];
     uint64_t length;
@@ -1161,7 +1176,7 @@ static int release_locals(const Frame *frame, const TailInput *inputs, uint16_t 
     return status;
 }
 
-static int reuse_frame(const Frame *frame, uint16_t reads, uint16_t writes) {
+static int reuse_frame(Frame *frame, uint16_t reads, uint16_t writes) {
     for (int i = 1; i <= writes; ++i) {
         Slice type;
         uint8_t flags;
@@ -1175,6 +1190,7 @@ static int reuse_frame(const Frame *frame, uint16_t reads, uint16_t writes) {
     TailInput *inputs = calloc(reads, sizeof *inputs);
     if (reads && !inputs) return -ENOMEM;
     int status = rebind_inputs(frame, inputs, reads);
+    memset(frame->bound_parameters, 0, sizeof frame->bound_parameters);
     if (!status) status = release_locals(frame, inputs, reads);
     for (int i = 0; i < reads; ++i) free(inputs[i].path);
     free(inputs);
@@ -1461,7 +1477,7 @@ static int jump(const Frame *frame, int column, bool *enter, KVLangBackedge *bac
     return KVLANG_BACKEDGE;
 }
 
-static int restore_stack(const Frame *caller, const KVLangTrace *trace, const char *source, uint16_t reads, uint16_t writes) {
+static int restore_stack(Frame *caller, const KVLangTrace *trace, const char *source, uint16_t reads, uint16_t writes) {
     if (!trace->frames) return -ENOMEM;
     Frame frames[2] = {0};
     for (uint32_t depth = 0; depth < trace->depth; ++depth) {
@@ -1566,7 +1582,7 @@ static int host_destination(void *space, const kvspace_anchor_t *anchor, Slice p
     return existing.storage == KVSPACE_STORAGE_INLINE ? 0 : -EXDEV;
 }
 
-static int execute_slots(KVLangRuntime *runtime, const Frame *frame, const SlotKernel *kernel, Slot *inputs, unsigned reads) {
+static int execute_slots(KVLangRuntime *runtime, Frame *frame, const SlotKernel *kernel, Slot *inputs, unsigned reads) {
     char source[KEY_CAPACITY], output[KEY_CAPACITY], type[KEY_CAPACITY];
     Binding input = {0}, result = {0};
     for (unsigned index = 0; index < reads; ++index) {
@@ -1590,7 +1606,7 @@ static int execute_slots(KVLangRuntime *runtime, const Frame *frame, const SlotK
     return publish(frame, next);
 }
 
-static int invoke_slots(KVLangRuntime *runtime, const Frame *frame, const char *target,
+static int invoke_slots(KVLangRuntime *runtime, Frame *frame, const char *target,
                         unsigned reads, unsigned writes, const uint8_t *implementation) {
     if (writes != 1) return -EINVAL;
     Slot local[4];
