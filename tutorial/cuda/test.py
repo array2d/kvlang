@@ -1,5 +1,6 @@
 import argparse
 import ctypes
+import errno
 from contextlib import contextmanager
 import itertools
 import math
@@ -33,6 +34,8 @@ space.kvspaceXvalueInProcessAddress.argtypes = [pointer]
 space.kvspaceXvalueInProcessAddress.restype = pointer
 space.kvspaceAnchorOf.argtypes = (*path_arguments, pointer)
 space.kvspaceMakeIndex.argtypes = path_arguments
+space.kvspaceFree.argtypes = path_arguments
+space.kvspaceDeleteTree.argtypes = path_arguments
 space.kvspaceResolveOffset.argtypes = (*path_arguments, ctypes.POINTER(length))
 space.kvspaceRealloc.argtypes = (*path_arguments, length, length, ctypes.POINTER(length))
 
@@ -62,6 +65,59 @@ def address_of(handle, key, size, anchor, encoding):
     offset = length()
     check(space.kvspaceResolveOffset(handle, key, size, anchor, encoding, ctypes.byref(offset)), key)
     return space.kvspaceXvalueInProcessAddress(handle) + offset.value
+
+
+class ByteSlice(ctypes.Structure):
+    _fields_ = [("data", pointer), ("size", length)]
+
+    def read(self):
+        return ctypes.string_at(self.data, self.size)
+
+
+class ResourceIdentity(ctypes.Structure):
+    _fields_ = [("reclaimer", ByteSlice), ("allocation", ByteSlice)]
+
+
+class Resource(ctypes.Structure):
+    _fields_ = [("identity", ResourceIdentity), ("descriptor", ByteSlice),
+                ("attributes", ByteSlice), ("storage", ctypes.c_uint8)]
+
+
+space.kvspaceReadResource.argtypes = (*path_arguments, ctypes.POINTER(Resource), pointer, length, ctypes.POINTER(length))
+space.kvspaceResourceState.argtypes = (pointer, ctypes.POINTER(ResourceIdentity), ctypes.POINTER(ctypes.c_int))
+
+
+def device_resource(handle, key, anchor, datatype):
+    size = length()
+    assert space.kvspaceResolveOffset(handle, key, len(key), anchor, text_strict, ctypes.byref(size)) == -errno.EPERM
+    resource = Resource()
+    snapshot = ctypes.create_string_buffer(4352)
+    check(space.kvspaceReadResource(handle, key, len(key), anchor, text_strict, ctypes.byref(resource),
+                                    snapshot, len(snapshot), ctypes.byref(size)), key)
+    assert resource.storage == device_memory and resource.identity.reclaimer.read() == b"deepx-heap-cuda"
+    assert resource.attributes.read() == struct.pack("<BH", language_type, len(datatype)) + datatype
+    data = resource.descriptor.read()
+    allocation = resource.identity.allocation.read()
+    assert len(data) == 96 and allocation == data[:56]
+    return allocation, data
+
+
+def resource_state(handle, allocation):
+    owner = ctypes.create_string_buffer(b"deepx-heap-cuda")
+    token = ctypes.create_string_buffer(allocation)
+    identity = ResourceIdentity(ByteSlice(ctypes.addressof(owner), len(owner) - 1),
+                                ByteSlice(ctypes.addressof(token), len(allocation)))
+    result = ctypes.c_int()
+    check(space.kvspaceResourceState(handle, ctypes.byref(identity), ctypes.byref(result)), allocation)
+    return result.value
+
+
+def verify_released(handle, allocation):
+    deadline = time.monotonic() + 5
+    while resource_state(handle, allocation):
+        if time.monotonic() >= deadline:
+            raise AssertionError("CUDA allocation was not released")
+        time.sleep(0.01)
 
 
 def cuda_target():
@@ -181,15 +237,18 @@ def verify_resume(store, handle, example, inputs, output, expected, printed):
         return address_of(handle, key, len(key), thread, text_strict)
 
     def value(name, storage, datatype):
+        if storage == device_memory:
+            allocation, data = device_resource(handle, f"@uint32:1/{name}".encode(), thread, datatype)
+            dimensions = datatype[1:datatype.index(b"]")].split(b",")
+            assert struct.unpack_from("<Q", data, 88)[0] == math.prod(map(int, dimensions)) * 8
+            assert resource_state(handle, allocation) == 1
+            return allocation, data
         address = address_of_slot(name)
         size, attributes, kind = struct.unpack("<QHB", ctypes.string_at(address, 11))
         body = address + header_size
         metadata = ctypes.string_at(body + size, attributes)
         assert kind == storage and metadata.startswith(struct.pack("<BH", language_type, len(datatype)) + datatype), name
         data = ctypes.string_at(body, size)
-        if storage == device_memory:
-            dimensions = datatype[1:datatype.index(b"]")].split(b",")
-            assert size == 96 and struct.unpack_from("<Q", data, 88)[0] == math.prod(map(int, dimensions)) * 8
         return address, data
 
     def absent(name):
@@ -224,8 +283,25 @@ def verify_resume(store, handle, example, inputs, output, expected, printed):
     assert value("‥status", inline, b"[]char/utf8")[1] == b"done"
     for key in set(inputs) | {name}:
         absent(key)
+    for allocation, _ in [*tensors.values(), product]:
+        verify_released(handle, allocation)
     execute(store, identifier, error=f"kvlang resume {identifier}:")
     print(f"PASS {example} vid={identifier} across four processes")
+
+
+def verify_external_release(store, handle):
+    identifier = execute(store, "/lib/tutorial/dot_product", 2)
+    thread = f"/vthread/@uint64:{identifier}/".encode()
+    left = thread + b"@uint32:1/left"
+    right = thread + b"@uint32:1/right"
+    first, _ = device_resource(handle, left, None, b"[4]float64")
+    second, _ = device_resource(handle, right, None, b"[4]float64")
+    check(space.kvspaceFree(handle, left, len(left), None, text_strict), left)
+    verify_released(handle, first)
+    assert resource_state(handle, second) == 1
+    check(space.kvspaceDeleteTree(handle, thread, len(thread), None, text_strict), thread)
+    verify_released(handle, second)
+    print("PASS external key and tree removal without a runtime process")
 
 
 def verify_lifetime(store):
@@ -236,10 +312,28 @@ def verify_lifetime(store):
         duplicate = subprocess.run([runner, "holder", store], capture_output=True, timeout=10)
         assert duplicate.returncode == 1 and b"kvlang holder:" in duplicate.stderr
         identifier = execute(store, "/lib/tutorial/activation", 2)
-    with holder(store):
-        error = execute(store, identifier, error="[stale-device-memory]")
-        assert "/lib/tutorial/activation/.text/[3,0]" in error
-    print("PASS scalar resume, missing holder, duplicate holder and expired allocation")
+        abandoned = execute(store, "/lib/tutorial/activation", 2)
+    handle = space.kvspaceConnect(store.encode())
+    try:
+        root = f"/vthread/@uint64:{abandoned}/".encode()
+        key = root + b"@uint32:1/values"
+        allocation, _ = device_resource(handle, key, None, b"[2,2]float64")
+        check(space.kvspaceFree(handle, key, len(key), None, text_strict), key)
+        assert resource_state(handle, allocation) == 2
+        replacement = b"new value"
+        offset = length()
+        check(space.kvspaceRealloc(handle, key, len(key), None, text_strict, len(replacement), 0, ctypes.byref(offset)), key)
+        ctypes.memmove(space.kvspaceXvalueInProcessAddress(handle) + offset.value + header_size, replacement, len(replacement))
+        with holder(store):
+            verify_released(handle, allocation)
+            address = address_of(handle, key, len(key), None, text_strict)
+            assert ctypes.string_at(address + header_size, len(replacement)) == replacement
+            check(space.kvspaceDeleteTree(handle, root, len(root), None, text_strict), root)
+            error = execute(store, identifier, error="[stale-device-memory]")
+    finally:
+        space.kvspaceClose(handle)
+    assert "/lib/tutorial/activation/.text/[3,0]" in error
+    print("PASS scalar resume, missing holder, duplicate holder, same-key replacement, pending release and expired allocation")
 
 
 def run(options, temporary):
@@ -288,6 +382,7 @@ def run(options, temporary):
         if not options.publish:
             handle = space.kvspaceConnect(store.encode())
             try:
+                verify_external_release(store, handle)
                 verify_resume(store, handle, "dot_product", {"left": b"[4]float64", "right": b"[4]float64"},
                               ("product", b"[1]float64"), [5.5], ["5.5"])
                 verify_resume(store, handle, "activation", {"values": b"[2,2]float64"},

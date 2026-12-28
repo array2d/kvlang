@@ -73,8 +73,6 @@ static int device_address(KVLangRuntime *runtime, const uint8_t *descriptor, siz
                           int device, bool writable, void **address) {
     KVLangDeviceMemory *memory = runtime->device_memory;
     if (!memory) return -ENOTCONN;
-    const kvspaceXvalueHead *head = (const kvspaceXvalueHead *)(descriptor - KVSPACE_XVALUE_HEAD_LEN);
-    if (head->bodylen != memory->descriptor_size) return -EBADMSG;
     if (!bytes) {
         *address = NULL;
         return 0;
@@ -97,7 +95,7 @@ static int device_address(KVLangRuntime *runtime, const uint8_t *descriptor, siz
 int rwkernel_cuda_transfer(const RWKernelCall *call, int source_storage) {
     if (call->count != 1) return -EINVAL;
     KVLangSlot source = call->inputs[0];
-    if (slot_storage(source) != source_storage) return -EXDEV;
+    if (source.storage != source_storage) return -EXDEV;
     if (!slot_type_matches((KVLangSlice){(const uint8_t *)call->type, strlen(call->type)}, source.type))
         return -EINVAL;
     CompactShape shape;
@@ -113,15 +111,18 @@ int rwkernel_cuda_transfer(const RWKernelCall *call, int source_storage) {
     if (status) return status;
     const uint8_t *descriptor = source.body.data;
     if (upload) {
-        uint8_t *wire;
-        KVLangSlice existing;
-        status = compact_destination(call, &wire, &existing);
+        uint64_t offset;
+        status = kvspaceResolveOffset(call->space, call->destination.data, call->destination.length,
+                                      call->anchor, KVSPACE_KEY_BINARY, &offset);
         if (status == -ENOENT)
             return rwkernel_cuda_allocate(call->runtime, call->destination, type, shape.bytes);
+        if (status != KVSPACE_MANAGED) return status ? status : -EXDEV;
+        KVLangSlot target;
+        status = device_snapshot(call->runtime->device_memory, call->space, call->anchor,
+                                 call->destination.data, call->destination.length, KVSPACE_KEY_BINARY, &target);
         if (status) return status;
-        if (kvspaceXvalueHeadStorage((const kvspaceXvalueHead *)wire) != KVSPACE_STORAGE_DEVICE_MEMORY) return -EXDEV;
-        if (!slot_is(existing, type)) return -EINVAL;
-        descriptor = wire + KVSPACE_XVALUE_HEAD_LEN;
+        if (!slot_is(target.type, type)) return -EINVAL;
+        descriptor = target.body.data;
     }
     void *address;
     status = device_address(call->runtime, descriptor, shape.bytes, device, upload, &address);

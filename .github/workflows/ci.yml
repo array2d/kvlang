@@ -313,7 +313,7 @@ jobs:
           #include "compactarray/_reshape.c"
           #include <math.h>
           static KVLangSlot test_input(const char *type, const void *body, size_t length) {
-              return (KVLangSlot){{(const uint8_t *)type, strlen(type)}, {body, length}};
+              return (KVLangSlot){{(const uint8_t *)type, strlen(type)}, {body, length}, KVSPACE_STORAGE_INLINE};
           }
           static const uint8_t *check_value(void *space, const kvspace_anchor_t *anchor, const char *key, const char *type, const void *body, size_t length) {
               uint64_t offset;

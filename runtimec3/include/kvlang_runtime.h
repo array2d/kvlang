@@ -67,6 +67,7 @@ typedef struct {
 typedef struct {
     KVLangSlice type;
     KVLangSlice body;
+    uint8_t storage;
 } KVLangSlot;
 
 typedef struct {
@@ -82,9 +83,16 @@ typedef struct KVLangDeviceMapping {
     int device, writable;
 } KVLangDeviceMapping;
 
+typedef struct KVLangDeviceSnapshot {
+    struct KVLangDeviceSnapshot *next;
+    uint8_t data[4096 + 256];
+} KVLangDeviceSnapshot;
+
 typedef struct KVLangDeviceMemory {
     KVLangDeviceMapping *mappings;
-    size_t descriptor_size;
+    KVLangDeviceSnapshot *snapshots, **cursor;
+    KVLangSlice reclaimer;
+    size_t allocation_size, descriptor_size;
     const uint8_t *descriptor;
     size_t bytes;
     int device, writable, retired;
@@ -97,7 +105,7 @@ int kvlang_cuda_holder(const char *connection);
 int kvlang_cuda_claim(const char *connection, uint64_t identifier);
 void kvlang_cuda_attach(KVLangRuntime *runtime, KVLangDeviceMemory *memory);
 int kvlang_cuda_service(KVLangRuntime *runtime, const char *connection);
-int kvlang_cuda_detach(KVLangRuntime *runtime, const char *connection, uint64_t completed);
+int kvlang_cuda_detach(KVLangRuntime *runtime);
 #endif
 
 int interruptvthread(KVLangRuntime *runtime, uint64_t identifier, int status);
@@ -109,6 +117,7 @@ int runvthreaduntilbackedge(KVLangRuntime *runtime, uint64_t identifier, KVLangB
 int stepvthread(KVLangRuntime *runtime, uint64_t identifier);
 int vthreaderrorlocation(KVLangRuntime *runtime, uint64_t identifier, char key[4096]);
 int readvthreadresults(KVLangRuntime *runtime, uint64_t identifier, uint64_t *writes, uint16_t write_count);
+int releasevthreaddevices(KVLangRuntime *runtime, uint64_t identifier);
 int destroyvthread(KVLangRuntime *runtime, uint64_t identifier);
 int interpretrwfunc(KVLangRuntime *runtime, const char *function,
                     const uint64_t *reads, uint16_t read_count,

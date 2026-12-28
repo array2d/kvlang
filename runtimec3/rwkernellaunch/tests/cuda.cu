@@ -174,7 +174,7 @@ def empty() -> () {
     };
     auto destroy = [&](uint64_t identifier) {
         assert(!destroyvthread(&runtime, identifier));
-        assert(!kvlang_cuda_detach(&runtime, store, identifier));
+        assert(!kvlang_cuda_detach(&runtime));
         assert(!memory.mappings && !runtime.device_memory);
         kvlang_cuda_attach(&runtime, &memory);
     };
@@ -190,26 +190,35 @@ def empty() -> () {
     std::string path = "/vthread/@uint64:" + std::to_string(thread) + "/@uint32:1/";
     kvspace_anchor_t stack;
     assert(!kvspaceAnchorOf(space, path.data(), path.size(), nullptr, KVSPACE_TEXT_STRICT, &stack));
-    auto body = [&](const char *key, const char *type, size_t size, int storage = KVSPACE_STORAGE_INLINE) {
+    auto body = [&](const char *key, const char *type, size_t size) {
         uint64_t offset;
         assert(!kvspaceResolveOffset(space, key, strlen(key), &stack, KVSPACE_TEXT_STRICT, &offset));
         auto wire = kvspaceXvalueInProcessAddress(space) + offset;
         auto head = reinterpret_cast<const kvspaceXvalueHead *>(wire);
-        assert(head->bodylen == size && kvspaceXvalueHeadStorage(head) == storage);
+        assert(head->bodylen == size && kvspaceXvalueHeadStorage(head) == KVSPACE_STORAGE_INLINE);
         const uint8_t *actual;
         assert(kvlangXvalueAttrLangtype(wire, &actual) == strlen(type) && !memcmp(actual, type, strlen(type)));
         return wire + KVSPACE_XVALUE_HEAD_LEN;
     };
     constexpr size_t elements = 2 * 129;
     auto device = [&](const char *name, const char *type) {
-        return body(name, type, 96, KVSPACE_STORAGE_DEVICE_MEMORY);
+        uint64_t size;
+        assert(kvspaceResolveOffset(space, name, strlen(name), &stack, KVSPACE_TEXT_STRICT, &size) == KVSPACE_MANAGED);
+        uint8_t snapshot[256];
+        kvspace_resource_t resource;
+        assert(!kvspaceReadResource(space, name, strlen(name), &stack, KVSPACE_TEXT_STRICT,
+                                    &resource, snapshot, sizeof snapshot, &size));
+        assert(resource.storage == KVSPACE_STORAGE_DEVICE_MEMORY && resource.descriptor.length == 96);
+        auto attributes = static_cast<const uint8_t *>(resource.attributes.data);
+        assert(resource.attributes.length == 3 + strlen(type) && attributes[0] == KVLANG_XVALUE_ATTR_TAG_LANGTYPE);
+        assert(!memcmp(attributes + 3, type, strlen(type)));
+        auto descriptor = static_cast<const uint8_t *>(resource.descriptor.data);
+        return std::vector<uint8_t>(descriptor, descriptor + resource.descriptor.length);
     };
     auto original = device("source", "[2,129]float32");
     auto mask = device("mask", "[2,129]uint8");
-    uint8_t handle[96];
-    memcpy(handle, mask, sizeof handle);
     assert(!advance(thread, true));
-    assert(device("mask", "[2,129]uint8") == mask && !memcmp(mask, handle, sizeof handle));
+    assert(device("mask", "[2,129]uint8") == mask);
     assert(device("source", "[2,129]float32") == original);
     assert(device("result", "[2,129]float32") != original);
     assert(*reinterpret_cast<const uint64_t *>(body("length", "int64", sizeof(uint64_t))) == elements);
@@ -263,12 +272,12 @@ def empty() -> () {
     assert(!advance(thread, true));
     auto mappings = memory.mappings;
     assert(mappings && !unloadrwkernels(&runtime) && memory.mappings == mappings);
-    assert(!kvlang_cuda_detach(&runtime, store, 0));
+    assert(!kvlang_cuda_detach(&runtime));
     kvlang_cuda_attach(&runtime, &memory);
     assert(!advance(thread, true));
     assert(advance(thread, false) == KVLANG_DONE);
     destroy(thread);
-    assert(!kvlang_cuda_detach(&runtime, store, 0));
+    assert(!kvlang_cuda_detach(&runtime));
     puts("device float32 read/write, uint8 inplace, scalar arguments and explicit tensor transfers passed");
 }
 

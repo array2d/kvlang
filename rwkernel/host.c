@@ -412,7 +412,11 @@ int main(int count, char **arguments) {
 #ifdef KVLANG_CUDA_HOST
         bool finished = status != KVLANG_SUSPENDED && (memory.mappings || memory.key.path.length ||
                                                        !strcmp(arguments[1], "resume"));
-        int released = kvlang_cuda_detach(&runtime, arguments[2], finished ? identifier : 0);
+        int released = kvlang_cuda_detach(&runtime);
+        if (finished) {
+            int retired = releasevthreaddevices(&runtime, identifier);
+            if (!released) released = retired;
+        }
         if (status >= 0 && released) status = released;
 #endif
         if (status == KVLANG_SUSPENDED)

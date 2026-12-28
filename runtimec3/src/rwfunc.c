@@ -40,6 +40,7 @@ typedef struct {
 
 typedef struct {
     void *space;
+    KVLangDeviceMemory *memory;
     uint64_t identifier;
     Position position;
     uint32_t rejected_entry;
@@ -60,7 +61,8 @@ static int lookup_key(void *space, const kvspace_anchor_t *anchor, const void *k
     const kvspaceXvalueHead *head = (const kvspaceXvalueHead *)wire;
     out->type.length = kvlangXvalueAttrLangtype(wire, &out->type.data);
     out->body = (Slice){wire + KVSPACE_XVALUE_HEAD_LEN, head->bodylen};
-    return out->type.length ? 0 : -EBADMSG;
+    out->storage = kvspaceXvalueHeadStorage(head);
+    return out->type.length && out->storage != KVSPACE_STORAGE_DEVICE_MEMORY ? 0 : -EBADMSG;
 }
 
 static int lookup_at(void *space, const kvspace_anchor_t *anchor, const char *key, Slot *out) {
@@ -208,13 +210,20 @@ static const kvspace_anchor_t *frame_anchor(const Frame *frame, const char **key
     return &frame->stack;
 }
 
+static int operand_slot(const Frame *frame, const kvspace_anchor_t *anchor, const void *key, size_t length,
+                        kvspace_key_format_t format, Slot *value) {
+    int status = lookup_key(frame->space, anchor, key, length, format, value);
+    if (status != KVSPACE_MANAGED) return status;
+    return device_snapshot(frame->memory, frame->space, anchor, key, length, format, value);
+}
+
 static int frame_lookup(const Frame *frame, const char *key, Slot *value) {
     const kvspace_anchor_t *anchor = frame_anchor(frame, &key);
-    if (anchor)
-        return lookup_at(frame->space, anchor, key, value);
-    if (!strncmp(key, "/lib/", 5))
-        return lookup_at(frame->space, &frame->library, key + 5, value);
-    return lookup(frame->space, key, value);
+    if (!anchor && !strncmp(key, "/lib/", 5)) {
+        anchor = &frame->library;
+        key += 5;
+    }
+    return operand_slot(frame, anchor, key, strlen(key), KVSPACE_TEXT_STRICT, value);
 }
 
 static int store_scalar(const Frame *frame, const char *key, uint8_t type, uint64_t value) {
@@ -453,7 +462,7 @@ static int resolve_reference(const Frame *frame, Slot *operand, char *name, Bind
     Slice path = binding->path;
     if (path.data) {
         if (!path.length) return -ENOENT;
-        REQUIRE_SUCCESS(lookup_key(frame->space, NULL, path.data, path.length, KVSPACE_KEY_BINARY, operand));
+        REQUIRE_SUCCESS(operand_slot(frame, NULL, path.data, path.length, KVSPACE_KEY_BINARY, operand));
     }
     return annotation.length && !slot_type_matches(annotation, operand->type) ? -EINVAL : 0;
 }
@@ -522,7 +531,7 @@ static int prepare_output(const Frame *frame, Slice path, Slice declared, const 
     bool dynamic = type[1] == ']' || type[1] == '+';
     if (!structure && !output) return 0;
     Slot target;
-    int status = lookup_key(frame->space, NULL, path.data, path.length, KVSPACE_KEY_BINARY, &target);
+    int status = operand_slot(frame, NULL, path.data, path.length, KVSPACE_KEY_BINARY, &target);
     if (!status) {
         if (!slot_type_matches(declared, target.type)) return -EINVAL;
         if (output) *output = target;
@@ -582,7 +591,7 @@ static size_t count_views(const uint8_t *types, size_t slots, bool *groups) {
 }
 
 static int bind_array(Slot operand, KVLangArrayBinding *array, bool device) {
-    if (slot_storage(operand) != (device ? KVSPACE_STORAGE_DEVICE_MEMORY : KVSPACE_STORAGE_INLINE)) return -EXDEV;
+    if (operand.storage != (device ? KVSPACE_STORAGE_DEVICE_MEMORY : KVSPACE_STORAGE_INLINE)) return -EXDEV;
     CompactShape shape;
     REQUIRE_SUCCESS(compact_shape(operand.type, NULL, 0, array->dimensions, &shape));
     if (!device && operand.body.length != shape.bytes) return -EBADMSG;
@@ -691,7 +700,7 @@ static int bind_output(const void *context, int column, uint8_t signature, uint8
         REQUIRE_SUCCESS(encode_key(&binding, key, NULL));
         Slot array;
         int status = call->device && signature == RWKERNEL_INPLACE_ARRAY
-            ? lookup_key(frame->space, NULL, binding.path.data, binding.path.length, KVSPACE_KEY_BINARY, &array)
+            ? operand_slot(frame, NULL, binding.path.data, binding.path.length, KVSPACE_KEY_BINARY, &array)
             : prepare_output(frame, binding.path, declared, type, &array, call->device);
         if (status == -ENOENT) {
             *value = 0;
@@ -1070,15 +1079,48 @@ static int rebind_inputs(const Frame *frame, TailInput *inputs, uint16_t reads) 
     return 0;
 }
 
+static int list_members(void *space, const kvspace_anchor_t *anchor, kvspace_listing_t *listing) {
+    REQUIRE_SUCCESS(kvspaceListMembers(space, NULL, 0, anchor, KVSPACE_KEY_SEGMENTS, listing));
+    if (!listing->count) return 0;
+    listing->member_capacity = listing->count;
+    listing->data_capacity = listing->bytes;
+    listing->members = malloc(listing->count * sizeof *listing->members + listing->bytes);
+    if (!listing->members) return -ENOMEM;
+    listing->data = (void *)(listing->members + listing->count);
+    return kvspaceListMembers(space, NULL, 0, anchor, KVSPACE_KEY_SEGMENTS, listing);
+}
+
+static int release_devices(void *space, const kvspace_anchor_t *directory) {
+    kvspace_listing_t listing = {0};
+    int status = list_members(space, directory, &listing);
+    for (uint64_t index = 0; !status && index < listing.count; ++index) {
+        kvspace_segment_t *name = &listing.members[index];
+        if (name->directory) {
+            kvspace_anchor_t child;
+            status = kvspaceAnchorOf(space, name, 1, directory, KVSPACE_KEY_SEGMENTS, &child);
+            if (!status) status = release_devices(space, &child);
+        } else {
+            kvspace_resource_t resource;
+            uint64_t length;
+            status = kvspaceReadResource(space, name, 1, directory, KVSPACE_KEY_SEGMENTS, &resource, NULL, 0, &length);
+            if (status == KVSPACE_MISSING) status = 0;
+            else if (!status && resource.storage == KVSPACE_STORAGE_DEVICE_MEMORY)
+                status = kvspaceFree(space, name, 1, directory, KVSPACE_KEY_SEGMENTS);
+        }
+    }
+    free(listing.members);
+    return status;
+}
+
+int releasevthreaddevices(KVLangRuntime *runtime, uint64_t identifier) {
+    kvspace_anchor_t thread;
+    REQUIRE_SUCCESS(thread_anchor(runtime->kvspace, identifier, &thread));
+    return release_devices(runtime->kvspace, &thread);
+}
+
 static int release_locals(const Frame *frame, const TailInput *inputs, uint16_t reads) {
     kvspace_listing_t listing = {0};
-    REQUIRE_SUCCESS(kvspaceListMembers(frame->space, NULL, 0, &frame->stack, KVSPACE_KEY_SEGMENTS, &listing));
-    listing.member_capacity = listing.count;
-    listing.data_capacity = listing.bytes;
-    listing.members = malloc(listing.count * sizeof *listing.members + listing.bytes);
-    if (!listing.members) return -ENOMEM;
-    listing.data = (void *)(listing.members + listing.count);
-    int status = kvspaceListMembers(frame->space, NULL, 0, &frame->stack, KVSPACE_KEY_SEGMENTS, &listing);
+    int status = list_members(frame->space, &frame->stack, &listing);
     for (uint64_t index = 0; !status && index < listing.count; ++index) {
         kvspace_segment_t name = listing.members[index];
         int32_t column;
@@ -1512,8 +1554,9 @@ static int host_destination(void *space, const kvspace_anchor_t *anchor, Slice p
     if (type.length < 2 || type.data[0] != '[') return 0;
     Slot existing;
     int status = lookup_key(space, anchor, path.data, path.length, KVSPACE_KEY_BINARY, &existing);
+    if (status == KVSPACE_MANAGED) return -EXDEV;
     if (status) return status == -ENOENT ? 0 : status;
-    return slot_storage(existing) == KVSPACE_STORAGE_INLINE ? 0 : -EXDEV;
+    return existing.storage == KVSPACE_STORAGE_INLINE ? 0 : -EXDEV;
 }
 
 static int execute_slots(KVLangRuntime *runtime, const Frame *frame, const SlotKernel *kernel, Slot *inputs, unsigned reads) {
@@ -1521,7 +1564,7 @@ static int execute_slots(KVLangRuntime *runtime, const Frame *frame, const SlotK
     Binding input = {0}, result = {0};
     for (unsigned index = 0; index < reads; ++index) {
         REQUIRE_SUCCESS(resolve_operand(frame, -(int)index - 1, &inputs[index], index ? NULL : source, index ? NULL : &input));
-        if (kernel->execute != rwkernel_cuda_d2h && slot_storage(inputs[index]) != KVSPACE_STORAGE_INLINE)
+        if (kernel->execute != rwkernel_cuda_d2h && inputs[index].storage != KVSPACE_STORAGE_INLINE)
             return -EXDEV;
     }
     if (reads && indexed_map(inputs[0].type)) REQUIRE_SUCCESS(encode_key(&input, source, NULL));
@@ -1558,6 +1601,7 @@ static int invoke_slots(KVLangRuntime *runtime, const Frame *frame, const char *
 }
 
 static int step(KVLangRuntime *runtime, Frame *frame, bool compiled, bool *enter, KVLangBackedge *backedge) {
+    if (frame->memory) frame->memory->cursor = &frame->memory->snapshots;
     if (compiled && *enter && frame->position.row != frame->rejected_entry) {
         *enter = false;
         char key[ARTIFACT_CAPACITY + 20];
@@ -1672,7 +1716,7 @@ static int step(KVLangRuntime *runtime, Frame *frame, bool compiled, bool *enter
         if (runtime->device_memory) runtime->device_memory->retired = 1;
         return reuse_frame(frame, reads, writes);
     }
-    Frame child = {.thread = frame->thread, .library = frame->library};
+    Frame child = {.thread = frame->thread, .library = frame->library, .memory = frame->memory};
     locate(&child, frame->space, frame->identifier, (Position){.stack = frame->position.stack + 1, .row = 1});
     REQUIRE_SUCCESS(push_frame(&child, frame, target, NULL, reads, writes));
     return publish(frame, child.position);
@@ -1689,7 +1733,7 @@ static int initialize(KVLangRuntime *runtime, uint64_t identifier, const char *f
     void *space = runtime->kvspace;
     kvspace_segment_t path[] = {{"vthread", 7, KVSPACE_STRING, 1}, {&identifier, sizeof identifier, KVSPACE_UINT64, 1}};
     REQUIRE_SUCCESS(kvspaceMakeIndex(space, path, 2, NULL, KVSPACE_KEY_SEGMENTS));
-    Frame root;
+    Frame root = {.memory = runtime->device_memory};
     REQUIRE_SUCCESS(thread_anchor(space, identifier, &root.thread));
     REQUIRE_SUCCESS(kvspaceAnchorOf(space, "/lib/", 5, NULL, KVSPACE_TEXT_STRICT, &root.library));
     locate(&root, space, identifier, (Position){.stack = 1, .row = 1});
@@ -1718,6 +1762,7 @@ int createvthread(KVLangRuntime *runtime, const char *function, const uint64_t *
 
 static int current_frame(KVLangRuntime *runtime, uint64_t identifier, const char *state, Frame *frame) {
     Slot status;
+    frame->memory = runtime->device_memory;
     REQUIRE_SUCCESS(thread_anchor(runtime->kvspace, identifier, &frame->thread));
     REQUIRE_SUCCESS(lookup_at(runtime->kvspace, &frame->thread, "‥status", &status));
     if (!slot_is(status.body, state)) {
@@ -1842,7 +1887,7 @@ int bindhostoperand(KVLangRuntime *runtime, uint64_t identifier, int column, KVL
     }
     if (column < 0) {
         REQUIRE_SUCCESS(resolve_operand(&frame, column, operand, key, binding));
-        if (slot_storage(*operand) != KVSPACE_STORAGE_INLINE) return -EXDEV;
+        if (operand->storage != KVSPACE_STORAGE_INLINE) return -EXDEV;
     } else {
         REQUIRE_SUCCESS(operand_key(&frame, column, argument, key, &operand->type, binding));
     }
