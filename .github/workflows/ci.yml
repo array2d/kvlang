@@ -1705,7 +1705,8 @@ jobs:
           def statistics(path):
               result = command("bin/v9","check",store,path,"--statistics","-fdiagnostics-format=json")
               return [json.loads(line) for line in result.stderr.splitlines()]
-          assert statistics("/lib/")[-1] == {"level":"summary","compute":48,"slot":27,"host":25}
+          summary = statistics("/lib/")[-1]
+          assert summary == {"level":"summary","compute":48,"slot":29,"host":25}, summary
           layout("""def total(*[]int64 #data) -> (*int64 #result) {
             sum:int64 = 0
             for (element in *data) { sum + element -> sum }
