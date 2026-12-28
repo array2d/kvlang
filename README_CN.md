@@ -129,7 +129,7 @@ bin/kvlanglayout tutorial/cpu/01-basics/hello.kv "$store"
 bin/kvlang run "$store" /lib/test
 ```
 
-暂停后用 `bin/kvlang resume "$store" <vid>`。
+给 `run` 或 `resume` 加 `--steps=N` 可逐条解释最多 N 条指令。暂停时从标准错误读取 `paused vid=N`，再用 `bin/kvlang resume "$store" "$vid"` 继续。
 
 构建时显式传入 KVSpace 源码目录。构建会按 [deps.json](deps.json) 锁定的提交获取 [kvlangxvalue](https://github.com/array2d/kvlangxvalue)，供 layout、runtimec3 和 v9 使用同一份 xvalue 库和头文件。[kvi](https://github.com/array2d/kvlangxvalue/tree/main/kvi) 与 [C、C++、Python 和 Rust 教程](https://github.com/array2d/kvlangxvalue/tree/main/tutorial) 也由该仓库维护。
 
@@ -381,6 +381,8 @@ python3 tutorial/test.py --kvspace=shm:///tmp/tutorial --filter=08-leetcode/202_
 ```
 
 [混合执行](tutorial/cuda/02-mixed.kv) 用 CPU 做乘法和减法，调用 CUDA 做加法。没有 GPU 时可用 `python3 -B tutorial/cuda/test.py --layout-only` 检查四份示例的布局。在支持的 NVIDIA 机器上运行 `make test-cuda KVSPACE_SRC="$KVSPACE_SRC"`，即可构建 CUDA 发射器并执行四例。
+
+跨进程共享显存时，在独立终端运行 `bin/kvlang holder "$store"`。执行进程可用 `--steps=N` 暂停，再用 `bin/kvlang resume "$store" "$vid"` 继续。[CUDA 教程](tutorial/README.md#跨进程恢复显存张量)演示如何让三个进程接力完成点积。最后一次回传前须保持 holder 运行。
 
 ## Benchmark
 

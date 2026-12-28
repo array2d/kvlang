@@ -58,7 +58,7 @@ bin/kvlang run "shm://$directory/cuda/library" /lib/tutorial/mixed
 
 ### CUDA 怎样读写张量
 
-一个张量绑定一个键，`langtype` 保存形状和元素类型。CPU 数组的 xvalue body 连续存放元素。显存数组使用 `KVSPACE_STORAGE_DEVICE_MEMORY`，body 存放当前 runtimec3 实例的分配句柄。元素全部留在显存。
+一个张量绑定一个键，`langtype` 保存形状和元素类型。CPU 数组的 xvalue body 连续存放元素。显存数组使用 `KVSPACE_STORAGE_DEVICE_MEMORY`，body 保存 [deepx-heap-cuda](https://github.com/array2d/deepx-heap-cuda) 的 96 字节分配描述符。每个执行进程独立映射这块显存，键中没有进程指针。
 
 ```kv
 def cuda/_fill4(float64 #first, float64 #second, float64 #third, float64 #fourth) -> ([4]float64 #values)
@@ -77,7 +77,27 @@ def cuda/_relu() -> (inplace [+]float64 #values)
 - 标量读参按 64 位槽值传入，标量写参传设备指针。纯标量读写码使用 `(reads, writes, rows)` 批量接口。
 - 每个线程块有 128 个线程，以最长写参的元素数确定线程块数。标量写参计一个元素，所有输出均为空时无需发射。CUDA 代码应检查线程索引。
 
-显存归原键所在的栈帧管理。子函数向调用方的键写入时，退出子函数后结果仍然有效。销毁虚拟线程或卸载运行时会释放对应显存。其他进程不能直接复用该句柄。
+### 跨进程恢复显存张量
+
+同一台 Linux 机器、同一用户和同一块 GPU 上，一个 KVSpace 由一个显式启动的 [holder](../rwkernel/cuda/device_memory.c) 持有显存分配。只有标量的例子可独立运行。测试程序为测试启动临时 holder，退出时关闭。手动执行时，先按上面的 `--publish` 示例生成 KVSpace，再在终端一运行以下命令。
+
+```bash
+store="shm://$directory/cuda/library"
+bin/kvlang holder "$store"
+```
+
+终端二将 `store` 设为终端一打印的 `holder ready` 后面的地址。第一条命令在两次显存初始化后退出。从标准错误的 `paused vid=N` 取出数字，后续两次调用沿用这个编号。
+
+```bash
+bin/kvlang run "$store" /lib/tutorial/dot_product --steps=2
+read -r vid
+bin/kvlang resume "$store" "$vid" --steps=1
+bin/kvlang resume "$store" "$vid"
+```
+
+第二个进程在原显存上计算点积。第三个进程执行显式 `cuda/_d2h`，打印 `5.5`。`--steps=N` 逐条解释 N 条指令，分配和映射请求不计步。同一 `vid` 同时只允许一个执行进程。暂停时进程关闭本地映射，KVSpace 的虚拟线程保留栈，`‥pc` 指向下一条指令，`‥status` 变为 `paused`。
+
+子函数返回时，写到调用方原键的张量继续有效。虚拟线程执行完毕后释放它的栈上显存。所有需要恢复的任务完成后，在终端一按 Ctrl+C 结束 holder。提前退出会撤销尚存的分配，重启 holder 无法恢复旧数据。
 
 新增示例时，测试程序会把文件名去掉编号，并把连字符换成下划线。例如 `03-dot-product.kv` 对应 `lib tutorial` 中的 `def dot_product() -> ()`。文件头的 `// 期望输出` 按逗号分隔各行。读写码的文件名、声明末段和 CUDA 导出符号要一致，例如 `_dot4.cu`、`cuda/_dot4` 和 `_dot4`。
 
