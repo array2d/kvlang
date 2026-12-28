@@ -64,15 +64,21 @@ typedef struct {
     size_t length;
 } KVLangSlice;
 
+int createvthreadbound(KVLangRuntime *runtime, const char *function,
+                       const KVLangSlice *reads, uint16_t read_count,
+                       const KVLangSlice *writes, uint16_t write_count, uint64_t *identifier);
+
 typedef struct {
     KVLangSlice type;
     KVLangSlice body;
     uint8_t storage;
 } KVLangSlot;
 
+enum { KVLANG_PATH_CAPACITY = 4096 };
+
 typedef struct {
     KVLangSlice path;
-    uint8_t encoded[4096];
+    uint8_t encoded[KVLANG_PATH_CAPACITY];
 } KVLangBinding;
 
 typedef struct KVLangDeviceMapping {
@@ -85,7 +91,7 @@ typedef struct KVLangDeviceMapping {
 
 typedef struct KVLangDeviceSnapshot {
     struct KVLangDeviceSnapshot *next;
-    uint8_t data[4096 + 256];
+    uint8_t data[KVLANG_PATH_CAPACITY + 256];
 } KVLangDeviceSnapshot;
 
 typedef struct KVLangDeviceMemory {

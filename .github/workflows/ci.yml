@@ -3509,6 +3509,53 @@ jobs:
               assert execute() == "甲 🍐 true 乙 0 false"
               assert compile_code("split_label") == f"/lib/_split_label/{processor}"
               assert execute() == "甲 🍐 true 乙 0 false"
+              layout("""def make_value() -> (*int64 #out) { 41 -> *out }
+              def increment(*int64 #source) -> (*int64 #out) {
+                  *source + 1 -> *out
+              }
+              def relay_entry(*int64 #source) -> (*int64 #out) {
+                  increment(*source) -> *out
+              }
+              def optional_entry(optional *int64 #source) -> (optional *int64 #out) {
+                  if (!isnullptr(out)) {
+                      if (isnullptr(source)) { 77 -> *out } else { *source -> *out }
+                  }
+              }
+              def wrong_entry(*float64 #number) -> () { _println(*number) }
+              def view_entry(*int64 #number) -> () { _println(*number) }
+              def adjust_entry() -> (inplace *int64 #amount) { *amount + 10 -> *amount }
+              def duplicate_entry(*int64 #one, *int64 #two) -> (*int64 #first, *int64 #second) {
+                  *one + *two -> *first
+                  *one - *two -> *second
+              }""")
+              def bound(name, *options, success=True):
+                  return command("bin/kvlang","run",store,"/lib/" + name,*options,success=success)
+              source = "/case/@int32:1"
+              destination = "/case/@int64:1"
+              bound("make_value", "--write=" + source)
+              bound("relay_entry", "--read=" + source, "--write=" + destination)
+              assert bound("view_entry", "--read=" + destination) == "42"
+              assert bound("view_entry", "--read=" + source) == "41"
+              bound("adjust_entry", "--write=" + destination)
+              assert bound("view_entry", "--read=" + destination) == "52"
+              bound("optional_entry", "--read=_", "--write=_")
+              bound("optional_entry", "--read=_", "--write=" + destination)
+              assert bound("view_entry", "--read=" + destination) == "77"
+              bound("duplicate_entry", "--read=" + source, "--read=" + source, "--write=/sum", "--write=/difference")
+              assert bound("view_entry", "--read=/sum") == "82"
+              bound("duplicate_entry", "--read=" + source, "--read=" + source, "--write=/sum", "--write=/sum", success=False)
+              bound("relay_entry", "--read=" + source, "--write=" + source, success=False)
+              bound("relay_entry", "--read=" + source, "--write=_", success=False)
+              bound("wrong_entry", "--read=" + source, success=False)
+              bound("view_entry", "--read=/missing", success=False)
+              bound("view_entry", "--read=_", success=False)
+              bound("make_value", "--write=/group/", success=False)
+              bound("adjust_entry", "--write=/missing", success=False)
+              bound("make_value", "--write=local", success=False)
+              assert bound("view_entry", "--read=" + source) == "41"
+              compile_code("increment")
+              bound("relay_entry", "--read=" + destination, "--write=" + source)
+              assert bound("view_entry", "--read=" + source) == "78"
           PROOF
           python3 -B - <<'BENCHMARK'
           import csv, sys, tempfile

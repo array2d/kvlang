@@ -201,6 +201,8 @@ def test() -> () {
 
 Run `bin/kvlang run "$store" /lib/test` to call `def test()` and print `15`. Use `if`, `while` and `for` inside ordinary function bodies.
 
+For an entry with parameters, pass one `--read=/path` per read slot, then one `--write=/path` per write slot. Use `_` for an unbound optional slot. The entry binds the caller's original typed paths. An `inplace` key appears once on the write side. For example, `bin/kvlang run "$store" /lib/predict --read=/weights --write=/output` keeps both keys outside the thread stack. A paused thread retains these bindings, so `resume` only needs its identifier.
+
 ### Write Forms (`=` and `->`)
 
 ```kv
