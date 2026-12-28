@@ -42,6 +42,7 @@ typedef struct {
     void *space;
     KVLangDeviceMemory *memory;
     uint64_t identifier;
+    uint64_t *program_counter;
     Position position;
     uint32_t rejected_entry;
     bool suspend, interpret_remaining;
@@ -125,13 +126,17 @@ static int thread_status(void *space, uint64_t identifier, const char *value) {
     return kvlangXvalueNewAt(space, "‥status", &thread, (const uint8_t *)value, strlen(value), "[]char/utf8") ? 0 : -ENOMEM;
 }
 
-static int position_at(void *space, const kvspace_anchor_t *anchor, const char *key, Position *position) {
+static int bind_position(void *space, const kvspace_anchor_t *anchor, const char *key, uint64_t **address) {
     Slot slot;
     REQUIRE_SUCCESS(lookup_at(space, anchor, key, &slot));
-    if (!slot_is(slot.type, "[2]int32") || slot.body.length != sizeof *position)
+    if (!slot_is(slot.type, "[2]int32") || slot.body.length != sizeof(Position))
         return -EBADMSG;
-    position->word = __atomic_load_n((const uint64_t *)slot.body.data, __ATOMIC_ACQUIRE);
+    *address = (uint64_t *)slot.body.data;
     return 0;
+}
+
+static Position read_position(const uint64_t *address) {
+    return (Position){.word = __atomic_load_n(address, __ATOMIC_ACQUIRE)};
 }
 
 static void locate(Frame *frame, void *space, uint64_t identifier, Position position) {
@@ -182,9 +187,7 @@ static int open_frame(Frame *frame, void *space, uint64_t identifier, Position p
 }
 
 static int publish(const Frame *frame, Position position) {
-    Slot counter;
-    REQUIRE_SUCCESS(lookup_at(frame->space, &frame->thread, "‥pc", &counter));
-    __atomic_store_n((uint64_t *)counter.body.data, position.word, __ATOMIC_RELEASE);
+    __atomic_store_n(frame->program_counter, position.word, __ATOMIC_RELEASE);
     return 0;
 }
 
@@ -1025,12 +1028,13 @@ static int return_frame(Frame *frame) {
     }
     if (frame->position.stack == 1)
         return KVLANG_DONE;
-    Position call, resume;
-    REQUIRE_SUCCESS(position_at(frame->space, &frame->stack, "‥callpc", &call));
-    REQUIRE_SUCCESS(position_at(frame->space, &frame->stack, "‥returnpc", &resume));
+    uint64_t *origin, *continuation;
+    REQUIRE_SUCCESS(bind_position(frame->space, &frame->stack, "‥callpc", &origin));
+    REQUIRE_SUCCESS(bind_position(frame->space, &frame->stack, "‥returnpc", &continuation));
+    Position call = read_position(origin), resume = read_position(continuation);
     if (call.stack + 1 != frame->position.stack || resume.stack != call.stack || resume.row != call.row + 1)
         return -EBADMSG;
-    REQUIRE_SUCCESS(publish(frame, resume));
+    publish(frame, resume);
     return kvspaceDeleteTree(frame->space, "", 0, &frame->stack, KVSPACE_TEXT_LITERAL);
 }
 
@@ -1445,7 +1449,7 @@ static int jump(const Frame *frame, int column, bool *enter, KVLangBackedge *bac
     memcpy(&row, target.body.data, sizeof row);
     if (row < 1 || row > INT32_MAX)
         return -EBADMSG;
-    REQUIRE_SUCCESS(publish(frame, (Position){.stack = frame->position.stack, .row = row}));
+    publish(frame, (Position){.stack = frame->position.stack, .row = row});
     if (!backedge || row > frame->position.row)
         return 0;
     Slot timestamp;
@@ -1476,6 +1480,7 @@ static int restore_stack(const Frame *caller, const KVLangTrace *trace, const ch
         }
         Frame *frame = &frames[caller->position.stack % 2];
         frame->thread = caller->thread;
+        frame->program_counter = caller->program_counter;
         frame->library = caller->library;
         locate(frame, caller->space, caller->identifier, (Position){.stack = caller->position.stack + 1, .row = 1});
         REQUIRE_SUCCESS(push_frame(frame, caller, source, NULL, reads, writes));
@@ -1786,10 +1791,9 @@ static int current_frame(KVLangRuntime *runtime, uint64_t identifier, const char
         if (!slot_is(status.body, "paused")) return -EINVAL;
         REQUIRE_SUCCESS(thread_status(runtime->kvspace, identifier, "running"));
     }
-    Position position;
-    REQUIRE_SUCCESS(position_at(runtime->kvspace, &frame->thread, "‥pc", &position));
+    REQUIRE_SUCCESS(bind_position(runtime->kvspace, &frame->thread, "‥pc", &frame->program_counter));
     REQUIRE_SUCCESS(kvspaceAnchorOf(runtime->kvspace, "/lib/", 5, NULL, KVSPACE_TEXT_STRICT, &frame->library));
-    return open_frame(frame, runtime->kvspace, identifier, position);
+    return open_frame(frame, runtime->kvspace, identifier, read_position(frame->program_counter));
 }
 
 static int format_location(char *key, const char *function, int32_t coordinate) {
@@ -1852,8 +1856,7 @@ static int advance(KVLangRuntime *runtime, uint64_t identifier, bool compiled, b
         int status = step(runtime, &frame, compiled && !frame.interpret_remaining, &enter, backedge);
         if (status)
             return record_step(&frame, status);
-        Position next;
-        REQUIRE_SUCCESS(position_at(frame.space, &frame.thread, "‥pc", &next));
+        Position next = read_position(frame.program_counter);
         if (next.stack != frame.position.stack) {
             enter = true;
             REQUIRE_SUCCESS(open_frame(&frame, frame.space, identifier, next));
@@ -1916,7 +1919,7 @@ int completehostcall(KVLangRuntime *runtime, uint64_t identifier, int status) {
     if (status)
         return record_step(&frame, status);
     ++frame.position.row;
-    REQUIRE_SUCCESS(publish(&frame, frame.position));
+    publish(&frame, frame.position);
     return thread_status(runtime->kvspace, identifier, "running");
 }
 
