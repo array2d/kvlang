@@ -308,17 +308,30 @@ static int observe(LoopCount **head, char **arguments, uint64_t threshold, const
     return ++loop->count == threshold ? compile_loop(arguments, backedge) : 0;
 }
 
-static int run(KVLangRuntime *runtime, uint64_t identifier, char **arguments, uint64_t threshold, bool statistics) {
+static int run(KVLangRuntime *runtime, uint64_t identifier, char **arguments, uint64_t threshold,
+               bool statistics, uint64_t steps) {
     int status = 0;
     LoopCount *head = NULL;
     KVLangBackedge backedge;
     while (!status) {
-        status = threshold || statistics ? runvthreaduntilbackedge(runtime, identifier, &backedge)
-                                         : runvthread(runtime, identifier);
+        if (steps)
+            status = stepvthread(runtime, identifier);
+        else if (threshold || statistics)
+            status = runvthreaduntilbackedge(runtime, identifier, &backedge);
+        else
+            status = runvthread(runtime, identifier);
+#ifdef KVLANG_CUDA_HOST
+        if (status == KVLANG_DEVICE) {
+            status = kvlang_cuda_service(runtime, arguments[2]);
+            if (status) status = failvthread(runtime, identifier, status);
+            continue;
+        }
+#endif
         if (status == KVLANG_HOST)
             status = service(runtime, identifier, arguments[2]);
         else if (status == KVLANG_BACKEDGE)
             status = observe(&head, arguments, threshold, &backedge);
+        if (!status && steps && !--steps) status = KVLANG_SUSPENDED;
     }
     while (head) {
         LoopCount *loop = head;
@@ -339,14 +352,25 @@ static uint64_t positive_integer(const char *value) {
 }
 
 int main(int count, char **arguments) {
-    uint64_t threshold = 0;
+#ifdef KVLANG_CUDA_HOST
+    if (count == 3 && !strcmp(arguments[1], "holder")) {
+        int status = kvlang_cuda_holder(arguments[2]);
+        if (status) fprintf(stderr, "kvlang holder: %s\n", strerror(-status));
+        return status ? 1 : 0;
+    }
+#endif
+    uint64_t threshold = 0, steps = 0;
     bool statistics = false;
     for (int i = 4; i < count; ++i) {
-        if (!strcmp(arguments[i], "--statistics") && !statistics) {
+        if (!strncmp(arguments[i], "--steps=", 8) && !steps && !threshold && !statistics) {
+            steps = positive_integer(arguments[i] + 8);
+            if (steps) continue;
+        }
+        if (!strcmp(arguments[i], "--statistics") && !statistics && !steps) {
             statistics = true;
             continue;
         }
-        if (!strncmp(arguments[i], "--hot=", 6) && !threshold) {
+        if (!strncmp(arguments[i], "--hot=", 6) && !threshold && !steps) {
             threshold = positive_integer(arguments[i] + 6);
             if (threshold)
                 continue;
@@ -355,7 +379,11 @@ int main(int count, char **arguments) {
         return 2;
     }
     if (count < 4 || (strcmp(arguments[1], "run") && strcmp(arguments[1], "resume"))) {
-        fprintf(stderr, "usage: kvlang run <connection> /lib/function | kvlang resume <connection> <vid> [--hot=<count>] [--statistics]\n");
+        fprintf(stderr, "usage: kvlang run <connection> /lib/function | kvlang resume <connection> <vid> "
+                        "[--steps=<count> | --hot=<count> --statistics]\n");
+#ifdef KVLANG_CUDA_HOST
+        fprintf(stderr, "       kvlang holder <connection>\n");
+#endif
         return 2;
     }
     KVLangRuntime runtime = {.kvspace = kvspaceConnect(arguments[2])};
@@ -370,14 +398,36 @@ int main(int count, char **arguments) {
         identifier = positive_integer(entry);
         status = identifier ? 0 : -EINVAL;
     }
+#ifdef KVLANG_CUDA_HOST
+    int claim = status ? status : kvlang_cuda_claim(arguments[2], identifier);
+    if (claim < 0) status = claim;
+#endif
     if (!status) {
         fprintf(stderr, "vid=%" PRIu64 "\n", identifier);
-        status = run(&runtime, identifier, arguments, threshold, statistics);
+#ifdef KVLANG_CUDA_HOST
+        KVLangDeviceMemory memory;
+        kvlang_cuda_attach(&runtime, &memory);
+#endif
+        status = run(&runtime, identifier, arguments, threshold, statistics, steps);
+#ifdef KVLANG_CUDA_HOST
+        bool finished = status != KVLANG_SUSPENDED && (memory.mappings || memory.key.path.length ||
+                                                       !strcmp(arguments[1], "resume"));
+        int released = kvlang_cuda_detach(&runtime, arguments[2], finished ? identifier : 0);
+        close(claim);
+        if (status >= 0 && released) status = released;
+#endif
+        if (status == KVLANG_SUSPENDED) {
+            fprintf(stderr, "paused vid=%" PRIu64 "\n", identifier);
+            status = 0;
+        }
     }
     char location[4096];
     if (status) {
         const char *reason = strerror(-status);
         switch (status) {
+            case -ENOTCONN: reason = "start kvlang holder for this KVSpace [device-holder]"; break;
+            case -EIDRM: reason = "the CUDA allocation is no longer held [stale-device-memory]"; break;
+            case -EBUSY: reason = "another process owns this virtual thread [vthread-busy]"; break;
             case -EXDEV: reason = "tensor storage mismatch, use cuda/_h2d for CUDA or cuda/_d2h for CPU [tensor-storage]"; break;
             case -ENODATA: reason = "required output was not written before return [missing-write]"; break;
             case -ENOLINK: reason = "cannot dereference an unbound parameter [unbound-parameter]"; break;

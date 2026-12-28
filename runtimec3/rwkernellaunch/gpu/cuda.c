@@ -56,99 +56,38 @@ static int reserve_buffer(CudaProgram *program, size_t bytes) {
     return 0;
 }
 
-typedef struct {
-    const uint8_t *handle;
-    void *address;
-    size_t bytes;
-    uint64_t thread;
-    uint32_t stack;
-    int device;
-} CudaTensor;
-
-struct CudaTensors {
-    size_t count, capacity;
-    CudaTensor entries[];
-};
-
-static int tensor_owner(KVLangSlice path, CudaTensor *tensor) {
-    uint64_t count;
-    int status = kvspaceKeyDecode(path.data, path.length, NULL, KVSPACE_KEY_BINARY, NULL, 0, &count);
-    if (status) return status;
-    kvspace_segment_t segments[count];
-    status = kvspaceKeyDecode(path.data, path.length, NULL, KVSPACE_KEY_BINARY, segments, count, &count);
-    if (status) return status;
-    if (count >= 3 && segments[0].type == KVSPACE_STRING && segments[0].length == 7 &&
-        !memcmp(segments[0].data, "vthread", 7) && segments[1].type == KVSPACE_UINT64) {
-        memcpy(&tensor->thread, segments[1].data, sizeof tensor->thread);
-        if (segments[2].type == KVSPACE_UINT32)
-            memcpy(&tensor->stack, segments[2].data, sizeof tensor->stack);
-    }
-    return 0;
-}
-
 int rwkernel_cuda_allocate(KVLangRuntime *runtime, KVLangSlice path, const char *type, size_t bytes) {
-    CudaTensor tensor = {.bytes = bytes};
-    int status = tensor_owner(path, &tensor);
-    if (status) return status;
-    struct CudaTensors *table = runtime->cuda_tensors;
-    if (!table || table->count == table->capacity) {
-        size_t count = table ? table->count : 0;
-        size_t capacity = count ? count * 2 : 16;
-        table = realloc(table, sizeof *table + capacity * sizeof tensor);
-        if (!table) return -ENOMEM;
-        table->count = count;
-        memset(table->entries + table->count, 0, (capacity - table->count) * sizeof tensor);
-        table->capacity = capacity;
-        runtime->cuda_tensors = table;
-    }
-    uint64_t index = 0;
-    while (table->entries[index].handle) ++index;
-    status = cuda_status(cudaGetDevice(&tensor.device));
-    if (!status && bytes) status = cuda_status(cudaMalloc(&tensor.address, bytes));
-    if (status) return status;
-    uint8_t *wire = kvlangXvalueNewKey(runtime->kvspace, path.data, path.length, NULL, KVSPACE_KEY_BINARY,
-                                       (const uint8_t *)&index, sizeof index, type);
-    if (!wire) {
-        cudaFree(tensor.address);
-        return -ENOMEM;
-    }
-    kvspaceXvalueHeadSetStorage((kvspaceXvalueHead *)wire, KVSPACE_STORAGE_DEVICE_MEMORY);
-    tensor.handle = wire + KVSPACE_XVALUE_HEAD_LEN;
-    table->entries[index] = tensor;
-    ++table->count;
-    return 0;
+    KVLangDeviceMemory *memory = runtime->device_memory;
+    if (!memory) return -ENOTCONN;
+    size_t length = strlen(type);
+    if (path.length > sizeof memory->key.encoded || length >= sizeof memory->type) return -ENAMETOOLONG;
+    memcpy(memory->key.encoded, path.data, path.length);
+    memory->key.path = (KVLangSlice){memory->key.encoded, path.length};
+    memcpy(memory->type, type, length + 1);
+    memory->bytes = bytes;
+    memory->descriptor = NULL;
+    return KVLANG_DEVICE;
 }
 
-int rwkernel_cuda_release(KVLangRuntime *runtime, uint64_t identifier, uint32_t stack) {
-    struct CudaTensors *table = runtime->cuda_tensors;
-    if (!table) return 0;
-    int status = 0;
-    for (size_t index = 0; index < table->capacity; ++index) {
-        CudaTensor *tensor = &table->entries[index];
-        if (!tensor->handle || (identifier && identifier != tensor->thread) || (stack && stack != tensor->stack))
-            continue;
-        int result = cuda_status(cudaFree(tensor->address));
-        if (!status) status = result;
-        tensor->handle = NULL;
-        --table->count;
+static int device_address(KVLangRuntime *runtime, const uint8_t *descriptor, size_t bytes,
+                          int device, bool writable, void **address) {
+    KVLangDeviceMemory *memory = runtime->device_memory;
+    if (!memory) return -ENOTCONN;
+    const kvspaceXvalueHead *head = (const kvspaceXvalueHead *)(descriptor - KVSPACE_XVALUE_HEAD_LEN);
+    if (head->bodylen != memory->descriptor_size) return -EBADMSG;
+    for (KVLangDeviceMapping *entry = memory->mappings; entry; entry = entry->next) {
+        if (memcmp(entry->descriptor, descriptor, memory->descriptor_size)) continue;
+        if (entry->device != device) return -EXDEV;
+        if (entry->bytes != bytes) return -EBADMSG;
+        if (writable && !entry->writable) continue;
+        *address = entry->address;
+        return 0;
     }
-    if (!table->count) {
-        free(table);
-        runtime->cuda_tensors = NULL;
-    }
-    return status;
-}
-
-static int device_address(KVLangRuntime *runtime, const uint8_t *handle, size_t bytes, int device, void **address) {
-    struct CudaTensors *table = runtime->cuda_tensors;
-    uint64_t index;
-    memcpy(&index, handle, sizeof index);
-    if (!table || index >= table->capacity || table->entries[index].handle != handle) return -ESTALE;
-    const CudaTensor *tensor = &table->entries[index];
-    if (tensor->device != device) return -EXDEV;
-    if (tensor->bytes != bytes) return -EBADMSG;
-    *address = tensor->address;
-    return 0;
+    memory->descriptor = descriptor;
+    memory->bytes = bytes;
+    memory->device = device;
+    memory->writable = writable;
+    return KVLANG_DEVICE;
 }
 
 int rwkernel_cuda_transfer(const RWKernelCall *call, int source_storage) {
@@ -161,30 +100,27 @@ int rwkernel_cuda_transfer(const RWKernelCall *call, int source_storage) {
     int status = compact_shape(source.type, NULL, 0, NULL, &shape);
     if (status) return status;
     bool upload = source_storage == KVSPACE_STORAGE_INLINE;
-    if (source.body.length != (upload ? shape.bytes : sizeof(uint64_t))) return -EBADMSG;
+    if (upload && source.body.length != shape.bytes) return -EBADMSG;
     char type[source.type.length + 1];
     memcpy(type, source.type.data, source.type.length);
     type[source.type.length] = 0;
     int device;
     status = cuda_status(cudaGetDevice(&device));
     if (status) return status;
-    const uint8_t *handle = source.body.data;
+    const uint8_t *descriptor = source.body.data;
     if (upload) {
         uint8_t *wire;
         KVLangSlice existing;
         status = compact_destination(call, &wire, &existing);
-        if (status == -ENOENT) {
-            status = rwkernel_cuda_allocate(call->runtime, call->destination, type, shape.bytes);
-            if (!status) status = compact_destination(call, &wire, &existing);
-        }
+        if (status == -ENOENT)
+            return rwkernel_cuda_allocate(call->runtime, call->destination, type, shape.bytes);
         if (status) return status;
-        const kvspaceXvalueHead *head = (const kvspaceXvalueHead *)wire;
-        if (kvspaceXvalueHeadStorage(head) != KVSPACE_STORAGE_DEVICE_MEMORY) return -EXDEV;
-        if (head->bodylen != sizeof(uint64_t) || !slot_is(existing, type)) return -EINVAL;
-        handle = wire + KVSPACE_XVALUE_HEAD_LEN;
+        if (kvspaceXvalueHeadStorage((const kvspaceXvalueHead *)wire) != KVSPACE_STORAGE_DEVICE_MEMORY) return -EXDEV;
+        if (!slot_is(existing, type)) return -EINVAL;
+        descriptor = wire + KVSPACE_XVALUE_HEAD_LEN;
     }
     void *address;
-    status = device_address(call->runtime, handle, shape.bytes, device, &address);
+    status = device_address(call->runtime, descriptor, shape.bytes, device, upload, &address);
     if (status) return status;
     if (upload)
         return shape.bytes ? cuda_status(cudaMemcpy(address, source.body.data, shape.bytes, cudaMemcpyHostToDevice)) : 0;
@@ -228,7 +164,7 @@ static int execute_arrays(KVLangRuntime *runtime, CudaProgram *program, const RW
         RWKernelParameter parameter = program->parameters[index];
         if (array->elements > UINT32_MAX / parameter.element_width) return -EOVERFLOW;
         status = device_address(runtime, array->data, array->elements * parameter.element_width,
-                                program->device, &addresses[index]);
+                                program->device, index >= inputs, &addresses[index]);
         if (status) return status;
         arguments[next++] = &addresses[index];
         if (parameter.variable_length) arguments[next++] = (void *)&array->elements;

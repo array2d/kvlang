@@ -585,7 +585,7 @@ static int bind_array(Slot operand, KVLangArrayBinding *array, bool device) {
     if (slot_storage(operand) != (device ? KVSPACE_STORAGE_DEVICE_MEMORY : KVSPACE_STORAGE_INLINE)) return -EXDEV;
     CompactShape shape;
     REQUIRE_SUCCESS(compact_shape(operand.type, NULL, 0, array->dimensions, &shape));
-    if (operand.body.length != (device ? sizeof(uint64_t) : shape.bytes)) return -EBADMSG;
+    if (!device && operand.body.length != shape.bytes) return -EBADMSG;
     array->data = operand.body.data;
     array->elements = shape.elements;
     array->rank = shape.rank;
@@ -937,7 +937,7 @@ static int missing_write(const Frame *frame) {
     return 0;
 }
 
-static int return_frame(KVLangRuntime *runtime, Frame *frame) {
+static int return_frame(Frame *frame) {
     int missing = missing_write(frame);
     if (missing) {
         frame->failure = (KVLangFailure){frame->function, -missing};
@@ -950,11 +950,6 @@ static int return_frame(KVLangRuntime *runtime, Frame *frame) {
     REQUIRE_SUCCESS(position_at(frame->space, &frame->stack, "‥returnpc", &resume));
     if (call.stack + 1 != frame->position.stack || resume.stack != call.stack || resume.row != call.row + 1)
         return -EBADMSG;
-#ifdef KVLANG_CUDA
-    REQUIRE_SUCCESS(rwkernel_cuda_release(runtime, frame->identifier, frame->position.stack));
-#else
-    (void)runtime;
-#endif
     REQUIRE_SUCCESS(publish(frame, resume));
     return kvspaceDeleteTree(frame->space, "", 0, &frame->stack, KVSPACE_TEXT_LITERAL);
 }
@@ -1600,7 +1595,7 @@ static int step(KVLangRuntime *runtime, Frame *frame, bool compiled, bool *enter
         return publish(frame, (Position){.stack = frame->position.stack, .row = frame->position.row + 1});
     }
     if (!function && slot_is(name, "_return"))
-        return reads || writes ? -EBADMSG : return_frame(runtime, frame);
+        return reads || writes ? -EBADMSG : return_frame(frame);
     if (!function && slot_is(name, "_goto"))
         return reads != 1 || writes ? -EBADMSG : jump(frame, -1, enter, backedge);
     if (!function && slot_is(name, "_branch")) {
@@ -1671,12 +1666,7 @@ static int step(KVLangRuntime *runtime, Frame *frame, bool compiled, bool *enter
             return status;
         }
     }
-    if (!compiled && self_tail(runtime, frame, name)) {
-#ifdef KVLANG_CUDA
-        REQUIRE_SUCCESS(rwkernel_cuda_release(runtime, frame->identifier, frame->position.stack));
-#endif
-        return reuse_frame(frame, reads, writes);
-    }
+    if (!compiled && self_tail(runtime, frame, name)) return reuse_frame(frame, reads, writes);
     Frame child = {.thread = frame->thread, .library = frame->library};
     locate(&child, frame->space, frame->identifier, (Position){.stack = frame->position.stack + 1, .row = 1});
     REQUIRE_SUCCESS(push_frame(&child, frame, target, NULL, reads, writes));
@@ -1684,9 +1674,6 @@ static int step(KVLangRuntime *runtime, Frame *frame, bool compiled, bool *enter
 }
 
 int destroyvthread(KVLangRuntime *runtime, uint64_t identifier) {
-#ifdef KVLANG_CUDA
-    if (identifier) REQUIRE_SUCCESS(rwkernel_cuda_release(runtime, identifier, 0));
-#endif
     kvspace_segment_t path[] = {{"vthread", 7, KVSPACE_STRING, 1}, {&identifier, sizeof identifier, KVSPACE_UINT64, 1}};
     return kvspaceDeleteTree(runtime->kvspace, path, 2, NULL, KVSPACE_KEY_SEGMENTS);
 }
@@ -1777,6 +1764,13 @@ static int record_step(const Frame *frame, int status) {
         REQUIRE_SUCCESS(thread_status(frame->space, frame->identifier, "host"));
     }
     return status;
+}
+
+int failvthread(KVLangRuntime *runtime, uint64_t identifier, int status) {
+    if (status >= 0) return -EINVAL;
+    Frame frame = {0};
+    REQUIRE_SUCCESS(current_frame(runtime, identifier, "running", &frame));
+    return record_step(&frame, status);
 }
 
 static int advance(KVLangRuntime *runtime, uint64_t identifier, bool compiled, bool suspend, KVLangBackedge *backedge) {

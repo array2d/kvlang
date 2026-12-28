@@ -11,7 +11,7 @@ typedef struct {
     void *kvspace;
     struct RWKernelPage *pages;
     uint32_t active;
-    struct CudaTensors *cuda_tensors;
+    struct KVLangDeviceMemory *device_memory;
 } KVLangRuntime;
 
 int checkrwkernel(KVLangRuntime *runtime, const char *name);
@@ -51,7 +51,7 @@ int launchrwkernel(KVLangRuntime *runtime, const char *name,
                    uint64_t *writes, uint16_t write_count);
 int createvthread(KVLangRuntime *runtime, const char *function, const uint64_t *reads,
                   uint16_t read_count, uint16_t write_count, uint64_t *identifier);
-enum { KVLANG_DONE = 1, KVLANG_HOST = 2, KVLANG_BACKEDGE = 3, KVLANG_SUSPENDED = 4 };
+enum { KVLANG_DONE = 1, KVLANG_HOST = 2, KVLANG_BACKEDGE = 3, KVLANG_SUSPENDED = 4, KVLANG_DEVICE = 5 };
 
 typedef struct {
     char function[4096];
@@ -74,6 +74,33 @@ typedef struct {
     uint8_t encoded[4096];
 } KVLangBinding;
 
+typedef struct KVLangDeviceMapping {
+    struct KVLangDeviceMapping *next;
+    const uint8_t *descriptor;
+    void *address;
+    size_t bytes;
+    int device, writable;
+} KVLangDeviceMapping;
+
+typedef struct KVLangDeviceMemory {
+    KVLangDeviceMapping *mappings;
+    size_t descriptor_size;
+    const uint8_t *descriptor;
+    size_t bytes;
+    int device, writable;
+    KVLangBinding key;
+    char type[4096];
+} KVLangDeviceMemory;
+
+#ifdef KVLANG_CUDA_HOST
+int kvlang_cuda_holder(const char *connection);
+int kvlang_cuda_claim(const char *connection, uint64_t identifier);
+void kvlang_cuda_attach(KVLangRuntime *runtime, KVLangDeviceMemory *memory);
+int kvlang_cuda_service(KVLangRuntime *runtime, const char *connection);
+int kvlang_cuda_detach(KVLangRuntime *runtime, const char *connection, uint64_t completed);
+#endif
+
+int failvthread(KVLangRuntime *runtime, uint64_t identifier, int status);
 int bindhostoperand(KVLangRuntime *runtime, uint64_t identifier, int column, KVLangSlot *operand, KVLangBinding *binding);
 int completehostcall(KVLangRuntime *runtime, uint64_t identifier, int status);
 int runvthread(KVLangRuntime *runtime, uint64_t identifier);

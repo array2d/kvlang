@@ -1,9 +1,11 @@
 import argparse
 import ctypes
+from contextlib import contextmanager
 import itertools
 import os
 from pathlib import Path
 import re
+import select
 import struct
 import subprocess
 import sys
@@ -130,6 +132,20 @@ class Definition:
         print(f"/lib/{self.name}/{target.path.decode()}  {len(binary)} bytes")
 
 
+@contextmanager
+def holder(store):
+    process = subprocess.Popen([runner, "holder", store], stdout=subprocess.PIPE, text=True)
+    try:
+        if not select.select([process.stdout], [], [], 20)[0] or process.stdout.readline().strip() != f"holder ready {store}":
+            raise RuntimeError("CUDA holder did not start")
+        yield process
+    finally:
+        process.terminate()
+        if process.wait(timeout=15):
+            raise RuntimeError("CUDA holder did not exit cleanly")
+        process.stdout.close()
+
+
 def run(options, temporary):
     target = None if options.layout_only else cuda_target()
     destination = temporary
@@ -165,13 +181,14 @@ def run(options, temporary):
     if options.layout_only:
         print(f"{len(examples)} CUDA tutorials laid out, no GPU execution")
         return
-    for example, name, expected in examples:
-        command = [runner, "run", store, f"/lib/{name}"]
-        output = subprocess.check_output(command, text=True)
-        matches, reason = _compare_lines(expected, output)
-        if not matches:
-            raise AssertionError(f"{example.name} {reason}")
-        print(f"PASS {example.name}  {output.splitlines()}")
+    with holder(store):
+        for example, name, expected in examples:
+            command = [runner, "run", store, f"/lib/{name}"]
+            output = subprocess.check_output(command, text=True, timeout=30)
+            matches, reason = _compare_lines(expected, output)
+            if not matches:
+                raise AssertionError(f"{example.name} {reason}")
+            print(f"PASS {example.name}  {output.splitlines()}")
     if options.publish:
         print(store)
 

@@ -1,6 +1,7 @@
 {
   "kvspace": "v0.3.46",
   "kvlangxvalue": "5e8c3425c8c11f0cbb29b38ea28a05532b1828aa",
+  "deepx-heap-cuda": "5e50bfb39038f79c76993be9fd1d129467499bfb",
   "blockmalloc": "v0.2.1",
   "nestedslotboxmalloc": "v0.2.1"
 }

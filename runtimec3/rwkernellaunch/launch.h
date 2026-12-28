@@ -73,7 +73,6 @@ extern const RWKernelTarget rwkernel_native;
 const RWKernelTarget *rwkernel_cuda_target(void);
 #ifdef KVLANG_CUDA
 int rwkernel_cuda_allocate(KVLangRuntime *runtime, KVLangSlice path, const char *type, size_t bytes);
-int rwkernel_cuda_release(KVLangRuntime *runtime, uint64_t identifier, uint32_t stack);
 #endif
 const RWKernel *rwkernel_builtin(const char *name);
 int rwkernel_release_page(RWKernelPage **link);

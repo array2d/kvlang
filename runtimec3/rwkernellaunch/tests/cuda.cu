@@ -32,6 +32,9 @@ extern "C" __global__ void _scale(const float *source, Word elements, Word facto
 #include <initializer_list>
 #include <filesystem>
 #include <fstream>
+#include <sys/prctl.h>
+#include <sys/wait.h>
+#include <unistd.h>
 #include <vector>
 
 extern "C" {
@@ -147,9 +150,25 @@ def invalid_shape() -> () {
                             RWKERNEL_WRITE_ARRAY, RWKERNEL_INPLACE_ARRAY, RWKERNEL_INT64});
     uint64_t unbound[2] = {};
     assert(launchrwkernel(&runtime, "math/_prepare", nullptr, 0, unbound, 2) == -EINVAL);
+    KVLangDeviceMemory memory;
+    kvlang_cuda_attach(&runtime, &memory);
+    auto advance = [&](uint64_t identifier, bool single) {
+        for (;;) {
+            int result = single ? stepvthread(&runtime, identifier) : runvthread(&runtime, identifier);
+            if (result != KVLANG_DEVICE) return result;
+            result = kvlang_cuda_service(&runtime, store);
+            if (result) return failvthread(&runtime, identifier, result);
+        }
+    };
+    auto destroy = [&](uint64_t identifier) {
+        assert(!destroyvthread(&runtime, identifier));
+        assert(!kvlang_cuda_detach(&runtime, store, identifier));
+        assert(!memory.mappings && !runtime.device_memory);
+        kvlang_cuda_attach(&runtime, &memory);
+    };
     uint64_t thread;
     assert(!createvthread(&runtime, "transform", nullptr, 0, 0, &thread));
-    assert(!stepvthread(&runtime, thread));
+    assert(!advance(thread, true));
     std::string path = "/vthread/@uint64:" + std::to_string(thread) + "/@uint32:1/";
     kvspace_anchor_t stack;
     assert(!kvspaceAnchorOf(space, path.data(), path.size(), nullptr, KVSPACE_TEXT_STRICT, &stack));
@@ -165,18 +184,18 @@ def invalid_shape() -> () {
     };
     constexpr size_t elements = 2 * 129;
     auto device = [&](const char *name, const char *type) {
-        return body(name, type, sizeof(uint64_t), KVSPACE_STORAGE_DEVICE_MEMORY);
+        return body(name, type, 96, KVSPACE_STORAGE_DEVICE_MEMORY);
     };
     auto original = device("source", "[2,129]float32");
     auto mask = device("mask", "[2,129]uint8");
-    uint64_t handle;
-    memcpy(&handle, mask, sizeof handle);
-    assert(!stepvthread(&runtime, thread));
-    assert(device("mask", "[2,129]uint8") == mask && !memcmp(mask, &handle, sizeof handle));
+    uint8_t handle[96];
+    memcpy(handle, mask, sizeof handle);
+    assert(!advance(thread, true));
+    assert(device("mask", "[2,129]uint8") == mask && !memcmp(mask, handle, sizeof handle));
     assert(device("source", "[2,129]float32") == original);
     assert(device("result", "[2,129]float32") != original);
     assert(*reinterpret_cast<const uint64_t *>(body("length", "int64", sizeof(uint64_t))) == elements);
-    assert(runvthread(&runtime, thread) == KVLANG_DONE);
+    assert(advance(thread, false) == KVLANG_DONE);
     auto input = reinterpret_cast<const float *>(body("original", "[2,129]float32", elements * sizeof(float)));
     auto result = reinterpret_cast<const float *>(body("scaled", "[2,129]float32", elements * sizeof(float)));
     auto flags_host = body("flags", "[2,129]uint8", elements);
@@ -185,11 +204,11 @@ def invalid_shape() -> () {
         assert(input[index] == index + 0.5f && result[index] == input[index] * 3);
         assert(flags_host[index] == 1 - index % 2);
     }
-    assert(!destroyvthread(&runtime, thread) && !runtime.cuda_tensors);
+    destroy(thread);
     auto reject = [&](const char *name, int status) {
         assert(!createvthread(&runtime, name, nullptr, 0, 0, &thread));
-        assert(runvthread(&runtime, thread) == status);
-        assert(!destroyvthread(&runtime, thread) && !runtime.cuda_tensors);
+        assert(advance(thread, false) == status);
+        destroy(thread);
     };
     reject("invalid_input", -EXDEV);
     reject("invalid_transfer", -EXDEV);
@@ -198,31 +217,52 @@ def invalid_shape() -> () {
     uint64_t threads[10];
     for (auto &identifier : threads) {
         assert(!createvthread(&runtime, "transform", nullptr, 0, 0, &identifier));
-        assert(!stepvthread(&runtime, identifier));
+        assert(!advance(identifier, true));
     }
     for (auto identifier : threads) {
-        assert(runvthread(&runtime, identifier) == KVLANG_DONE);
-        assert(!destroyvthread(&runtime, identifier));
+        assert(advance(identifier, false) == KVLANG_DONE);
+        destroy(identifier);
     }
-    assert(!runtime.cuda_tensors);
+    assert(!memory.mappings);
     assert(!createvthread(&runtime, "transform", nullptr, 0, 0, &thread));
-    assert(!stepvthread(&runtime, thread));
-    assert(!unloadrwkernels(&runtime) && !runtime.cuda_tensors);
-    assert(stepvthread(&runtime, thread) == -ESTALE);
-    assert(!destroyvthread(&runtime, thread));
+    assert(!advance(thread, true));
+    auto mappings = memory.mappings;
+    assert(mappings && !unloadrwkernels(&runtime) && memory.mappings == mappings);
+    assert(!kvlang_cuda_detach(&runtime, store, 0));
+    kvlang_cuda_attach(&runtime, &memory);
+    assert(!advance(thread, true));
+    assert(advance(thread, false) == KVLANG_DONE);
+    destroy(thread);
+    assert(!kvlang_cuda_detach(&runtime, store, 0));
     puts("device float32 read/write, uint8 inplace, scalar arguments and explicit tensor transfers passed");
 }
 
 int main(int count, char **arguments) {
     assert(count == 2);
+    char directory[] = "/tmp/kvlang-cuda-XXXXXX";
+    assert(mkdtemp(directory));
+    auto store = "shm://" + std::string(directory) + "/space";
+    int ready[2];
+    assert(!pipe(ready));
+    pid_t holder = fork();
+    assert(holder >= 0);
+    if (!holder) {
+        assert(!prctl(PR_SET_PDEATHSIG, SIGTERM));
+        close(ready[0]);
+        assert(dup2(ready[1], STDOUT_FILENO) == STDOUT_FILENO);
+        close(ready[1]);
+        _exit(kvlang_cuda_holder(store.c_str()) ? 1 : 0);
+    }
+    close(ready[1]);
+    char message[128];
+    ssize_t length = read(ready[0], message, sizeof message);
+    assert(length > 0 && std::string(message, length) == "holder ready " + store + "\n");
+    close(ready[0]);
     const RWKernelTarget *gpu = rwkernel_cuda_target();
     assert(gpu);
     std::ifstream image(arguments[1], std::ios::binary);
     std::vector<uint8_t> bytes(std::istreambuf_iterator<char>{image}, {});
     assert(!bytes.empty());
-    char directory[] = "/tmp/kvlang-cuda-XXXXXX";
-    assert(mkdtemp(directory));
-    auto store = "shm://" + std::string(directory) + "/space";
     char error[1024] = {};
     static constexpr char name[] = "math/_sum";
     const char *types[] = {"int64", "int64"};
@@ -292,6 +332,9 @@ int main(int count, char **arguments) {
     test_arrays(store.c_str(), runtime, *gpu, bytes);
     assert(!unloadrwkernels(&runtime) && !runtime.pages);
     kvlangLayoutCloseLibrary(library);
+    assert(!kill(holder, SIGTERM));
+    int result_status;
+    assert(waitpid(holder, &result_status, 0) == holder && !result_status);
     std::filesystem::remove_all(directory);
     puts("type, architecture, freshness and unload checks passed");
 }
