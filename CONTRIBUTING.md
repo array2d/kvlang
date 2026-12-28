@@ -38,6 +38,7 @@ internal/
     dispatch/       opcode → executor routing
   device/           I/O device drivers (terminal, websocket)
 tutorial/cpu/       KVLang programs for the interpreter and v9
+tutorial/cuda/      KVLang programs calling CUDA kernels through runtimec3
 run.py              integration test suite (~50 tests)
 doc/                design documents, specs, drafts
 ```

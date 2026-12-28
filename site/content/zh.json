@@ -175,7 +175,7 @@
           "code": "",
           "source": "",
           "codeHtml": "",
-          "bodyHtml": "<p><a href=\"https://github.com/array2d/kvlang/tree/master/tutorial/\">tutorial/</a> 按运行时组织示例。</p>"
+          "bodyHtml": "<p><a href=\"https://github.com/array2d/kvlang/tree/master/tutorial/\">tutorial/</a> 按 CPU 和 CUDA 分组。CUDA 示例也可以调用 CPU 读写码。</p>"
         }
       ],
       "sourceBuild": {

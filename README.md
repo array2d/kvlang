@@ -372,13 +372,15 @@ For an LLM-oriented one-page summary of the language, see [`stdlib/kvlang/kvlang
 
 ## Tutorial
 
-The [tutorial guide](tutorial/README.md) groups 296 KVLang files by topic and lists their dependencies. Start with [a loop](tutorial/cpu/03-control/while.kv), [an in-place update](tutorial/cpu/12-struct/09-ptr-param-mutate.kv) or [LeetCode 202](tutorial/cpu/08-leetcode/202_happy_number.kv). The [LeetCode collection](tutorial/cpu/08-leetcode/) keeps all 88 files together.
+The [tutorial guide](tutorial/README.md) covers 296 [CPU examples](tutorial/cpu/) and four [CUDA examples](tutorial/cuda/). Start with [a loop](tutorial/cpu/03-control/while.kv), [an in-place update](tutorial/cpu/12-struct/09-ptr-param-mutate.kv) or [LeetCode 202](tutorial/cpu/08-leetcode/202_happy_number.kv). The [LeetCode collection](tutorial/cpu/08-leetcode/) keeps all 88 files together.
 
-Run one example after building KVLang.
+Run one CPU example after building KVLang.
 
 ```bash
 python3 tutorial/test.py --kvspace=shm:///tmp/tutorial --filter=08-leetcode/202_happy_number.kv
 ```
+
+[Mixed execution](tutorial/cuda/02-mixed.kv) multiplies and subtracts on the CPU and sends the addition to CUDA. Run `python3 -B tutorial/cuda/test.py --layout-only` to check all four programs without a GPU. On a supported NVIDIA host, `make test-cuda KVSPACE_SRC="$KVSPACE_SRC"` builds the CUDA launcher and runs the examples.
 
 ## Benchmark
 

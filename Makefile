@@ -32,6 +32,11 @@ all: stale-gate layout runtimec3
 test: all
 	python3 tutorial/test.py --no-build --kvspace=shm:///tmp/kvlang-test.shm
 
+.PHONY: test-cuda
+test-cuda: KVLANG_CUDA = ON
+test-cuda: runtimec3
+	python3 -B tutorial/cuda/test.py
+
 .PHONY: benchmark
 benchmark:
 	@python3 -B -u benchmark/run.py $(if $(BENCHMARK_DIRECTORY),--prepare "$(BENCHMARK_DIRECTORY)") $(BENCHMARK_OPTIONS)

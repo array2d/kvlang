@@ -17,6 +17,10 @@ jobs:
           git clone --depth 1 --branch "$version" https://github.com/array2d/kvspace.git "$RUNNER_TEMP/kvspace"
           "$RUNNER_TEMP/kvspace/ci/deps.sh"
           make layout runtimec3 kvspace-cli v9 KVSPACE_SRC="$RUNNER_TEMP/kvspace"
+      - name: Check the tutorial runner and CUDA layout without a GPU
+        run: |
+          python3 -B -m unittest tutorial.test
+          python3 -B tutorial/cuda/test.py --layout-only
       - name: Compare interpreted and compiled scalar calls
         run: |
           set -euo pipefail

@@ -372,13 +372,15 @@ def test() -> () {
 
 ## Tutorial
 
-[教程索引](tutorial/README.md) 按主题整理了 296 份 KVLang 文件，列出各组的依赖。可以先看[循环](tutorial/cpu/03-control/while.kv)、[原键就地更新](tutorial/cpu/12-struct/09-ptr-param-mutate.kv)和[快乐数](tutorial/cpu/08-leetcode/202_happy_number.kv)。[LeetCode](tutorial/cpu/08-leetcode/) 的 88 份题解单独成组。
+[教程索引](tutorial/README.md) 包括 296 份 [CPU 示例](tutorial/cpu/)和 4 份 [CUDA 示例](tutorial/cuda/)。可以先看[循环](tutorial/cpu/03-control/while.kv)、[原键就地更新](tutorial/cpu/12-struct/09-ptr-param-mutate.kv)和[快乐数](tutorial/cpu/08-leetcode/202_happy_number.kv)。[LeetCode](tutorial/cpu/08-leetcode/) 的 88 份题解单独成组。
 
 构建 KVLang 后可单独验证一道题。
 
 ```bash
 python3 tutorial/test.py --kvspace=shm:///tmp/tutorial --filter=08-leetcode/202_happy_number.kv
 ```
+
+[混合执行](tutorial/cuda/02-mixed.kv) 用 CPU 做乘法和减法，调用 CUDA 做加法。没有 GPU 时可用 `python3 -B tutorial/cuda/test.py --layout-only` 检查四份示例的布局。在支持的 NVIDIA 机器上运行 `make test-cuda KVSPACE_SRC="$KVSPACE_SRC"`，即可构建 CUDA 发射器并执行四例。
 
 ## Benchmark
 

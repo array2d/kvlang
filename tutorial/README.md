@@ -1,8 +1,10 @@
 # KVLang 教程
 
+[cpu/](cpu/) 保留原有 16 组共 296 份程序，支持解释执行和 v9 对照。[cuda/](cuda/) 有四个示例，展示 CPU 与 NVIDIA GPU 怎样协同执行。
+
 从[循环求和](cpu/03-control/while.kv)看读参和写参，再看[就地修改调用者的坐标](cpu/12-struct/09-ptr-param-mutate.kv)。想直接做题，可从 [LeetCode 202 快乐数](cpu/08-leetcode/202_happy_number.kv) 开始。
 
-## 跑通一个例子
+## CPU 入门
 
 在已构建的仓库根目录运行。前一次调用解释执行，后一次调用会使用 v9 能发布的编译产物。两次都应输出 `1`。
 
@@ -20,7 +22,45 @@
 )
 ```
 
-## 按主题找例子
+## CUDA
+
+这组按程序是否发射 CUDA 读写码划分。一个程序里可以同时出现 CPU 运算和 CUDA 调用。以 [02 混合执行](cuda/02-mixed.kv) 为例，CPU 先算 `4 × 9`，`cuda/_add` 在 GPU 上加 6，CPU 再减 2 并打印 `40`。
+
+| 示例（按编号升序） | KVSpace 入口 | GPU 发射顺序 | 预期输出 |
+|---|---|---|---|
+| [01 加法](cuda/01-add.kv) | `/lib/tutorial/add` | [`cuda/_add`](cuda/_add.cu) | `42` |
+| [02 混合执行](cuda/02-mixed.kv) | `/lib/tutorial/mixed` | [`cuda/_add`](cuda/_add.cu) | `40` |
+| [03 四维点积](cuda/03-dot-product.kv) | `/lib/tutorial/dot_product` | [`cuda/_dot4`](cuda/_dot4.cu) | `5.5` |
+| [04 激活函数](cuda/04-activation.kv) | `/lib/tutorial/activation` | [`cuda/_dot4`](cuda/_dot4.cu) → [`cuda/_relu`](cuda/_relu.cu) 两次 | 依次打印 `0.0` 和 `2.5` |
+
+没有 GPU 时，先按[构建说明](../README_CN.md)准备 KVSpace 及其依赖，构建 layout。下面的检查会读取三个读写码的源码、时间和参数，核对四个程序的入口和输出断言是否存在，不会编译或执行 CUDA。
+
+```bash
+make layout KVSPACE_SRC="$KVSPACE_SRC"
+python3 -B tutorial/cuda/test.py --layout-only
+```
+
+实际执行需要 Linux、支持目标 GPU 的 CUDA Toolkit 12.8 或更新版本、可用的 `nvcc`，以及支持 `cuKernelGetParamCount` 的 NVIDIA 驱动。RTX 2060 可使用 CUDA 12.8。用以下命令构建并逐行核对四例的输出。
+
+```bash
+make test-cuda KVSPACE_SRC="$KVSPACE_SRC"
+```
+
+[测试程序](cuda/test.py) 让 layout 登记 `.kv` 和 `.cu`。它从 KVSpace 的 `.param/` 读取读写参数，从 `.src/cuda/` 取回源码，调用 `nvcc --cubin`。以 RTX 2060 为例，二进制存入 `/lib/cuda/_add/gpu/sm_75`，最后将 `gpu/nvidia/turing/sm_75` 写入 `/lib/cuda/_add/.isa`。独立的 `kvlang run` 进程校验架构、签名和源码时间，再通过 [runtimec3](../runtimec3/rwkernellaunch/gpu/cuda.c) 调用 `cudaLaunchKernel`。v9 只负责 CPU 融合。
+
+默认在临时 KVSpace 中测试。要单独重复调用，先用 `--publish` 指定一个尚不存在的目录。下例运行完四例后，再单独运行混合执行例。
+
+```bash
+directory=$(mktemp -d)
+python3 -B tutorial/cuda/test.py --publish "$directory/cuda"
+bin/kvlang run "shm://$directory/cuda/library" /lib/tutorial/mixed
+```
+
+当前 GPU 发射器接受定长标量槽位。点积例先从两个紧凑数组取出 8 个 `float64` 值，单次调用传一行。每次发射都会在主机与设备之间复制读写槽位。这四例用于观察调用过程，不用于比较 CPU 与 GPU 性能。
+
+新增示例时，测试程序会把文件名去掉编号，并把连字符换成下划线。例如 `03-dot-product.kv` 对应 `lib tutorial` 中的 `def dot_product() -> ()`。文件头的 `// 期望输出` 按逗号分隔各行。读写码的文件名、声明末段和 CUDA 导出符号要一致，例如 `_dot4.cu`、`cuda/_dot4` 和 `_dot4`。
+
+## CPU 示例索引
 
 按主题查找示例，统一用 `bin/kvlang run` 执行。表中按学习顺序分组，组内按原编号升序排列。文件数包含反例和多文件程序的各个部分。
 
@@ -54,7 +94,7 @@
 
 连续数组直接在目标键上分配 xvalue，`compactarray/_fill` 写入元素。`[+]int64` 允许维数变化。[原地变形示例](cpu/13-stdlib/xv/ops.kv) 将 4 个元素变成 2 × 2，再展平。变形只改属性区中的形状，元素总数、数据和键都保持不变。
 
-## 运行回归
+## CPU 回归
 
 先按[构建说明](../README_CN.md)准备 KVSpace v0.3.46、layout、runtimec3 和 v9。在仓库根目录执行以下命令。省略 `--v9-bin` 只跑解释执行。加上该参数后，对通过输出检查的程序另外建立独立的 KVSpace，运行 v9 后逐行核对相同的期望输出。v9 可以保留部分解释执行。
 
@@ -69,7 +109,7 @@ python3 -B tutorial/test.py --kvspace=shm:///tmp/kvlang-tutorial --filter=14-net
 
 标准库依赖见[测试器](test.py)的 `LIBRARIES`。例如 `networld/edit` 依次依赖 `string`、`path` 和 `networld/fs`。运行 [crashrecover.sh](cpu/15-vthread/crashrecover.sh) 可单独验证中断和恢复。它只终止自身启动的测试进程，检查第 3 步后的栈，并核对恢复时只输出第 4、5 步和完成行。
 
-## 迁移结果
+## CPU 迁移结果
 
 在 [86002b4b](https://github.com/array2d/kvlang/commit/86002b4bb0c9240dc2f0468f97890238766db479) 中，298 份教程有 136 份不能在空库布局。复测版本为 `869ba4ad`。这 136 份中，79 份现在能在空库布局，5 份要先登记读写码，33 份还需要标准库，17 份仍不能单独布局。另 2 份依赖已移除的外部句柄，已删除。
 
@@ -83,7 +123,7 @@ python3 -B tutorial/test.py --kvspace=shm:///tmp/kvlang-tutorial --filter=14-net
 
 前两行通过数相同，文件不同。真实签名使 5 份进程调用可以布局，也暴露了 5 份数值类型错误。加载标准库后仍有 22 份不能单独布局，其中 16 份有待解决的问题，3 份是预期拒绝的反例，2 份需要同目录的依赖，1 份只有说明。
 
-## 执行结果
+## CPU 执行结果
 
 按实际依赖运行，先核对解释执行，再用 v9 核对同一份断言。
 
@@ -108,5 +148,6 @@ python3 -B tutorial/test.py --kvspace=shm:///tmp/kvlang-tutorial --filter=14-net
 复现空库统计时，`layout_failed` 包含预期拒绝。
 
 ```bash
-cargo test --locked --manifest-path layout/Cargo.toml --test crash_resume_corpus -- --ignored --nocapture crash_resume_corpus verbose
+DYLD_LIBRARY_PATH="$PWD/lib" LD_LIBRARY_PATH="$PWD/lib" \
+  cargo test --locked --manifest-path layout/Cargo.toml --test crash_resume_corpus -- --ignored --nocapture crash_resume_corpus verbose
 ```

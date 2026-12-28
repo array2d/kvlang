@@ -1,0 +1,9 @@
+// 期望输出: 5.5
+lib tutorial {
+    def dot_product() -> () {
+        left:[4]float64 = [-1.0, 1.5, 2.0, -0.25]
+        right:[4]float64 = [2.0, 4.0, 1.0, 2.0]
+        cuda/_dot4(left[0], left[1], left[2], left[3], right[0], right[1], right[2], right[3]) -> product:float64
+        _println(product)
+    }
+}

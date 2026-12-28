@@ -1,0 +1,11 @@
+// 期望输出: 40
+lib tutorial {
+    def mixed() -> () {
+        quantity:int64 = 4
+        price:int64 = 9
+        quantity × price -> subtotal:int64
+        cuda/_add(subtotal, 6) -> delivered:int64
+        delivered - 2 -> total:int64
+        _println(total)
+    }
+}

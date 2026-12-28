@@ -1,0 +1,10 @@
+// 期望输出: 0.0, 2.5
+lib tutorial {
+    def activation() -> () {
+        cuda/_dot4(1.0, 2.0, 3.0, 4.0, -1.0, -1.0, 1.0, 0.5) -> score:float64
+        cuda/_relu(score - 3.0) -> lower:float64
+        cuda/_relu(score + 0.5) -> upper:float64
+        _println(lower)
+        _println(upper)
+    }
+}

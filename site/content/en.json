@@ -175,7 +175,7 @@
           "code": "",
           "source": "",
           "codeHtml": "",
-          "bodyHtml": "<p><a href=\"https://github.com/array2d/kvlang/tree/master/tutorial/\">tutorial/</a> contains the examples grouped by runtime.</p>"
+          "bodyHtml": "<p><a href=\"https://github.com/array2d/kvlang/tree/master/tutorial/\">tutorial/</a> groups the examples by execution target. The CUDA examples also call CPU operations.</p>"
         }
       ],
       "sourceBuild": {
