@@ -3,6 +3,7 @@ import ctypes
 import errno
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from functools import partial
 import itertools
 import math
 import os
@@ -277,27 +278,28 @@ def execute(store, entry, steps=None, error=None, bindings=()):
     return result.stdout.splitlines()
 
 
-def verify_channel(store, handle, examples, target, temporary, shape):
-    def invoke(entry, cancelled=None):
-        identifier = execute(store, entry, 0)
-        try:
-            return "".join(submit(identifier, cancelled))
-        finally:
-            subprocess.run([runner, "discard", store, identifier], check=True)
-
-    def reject(entry, reason, cancelled=None):
-        try:
-            invoke(entry, cancelled)
-        except OSError as error:
-            if error.errno != reason:
-                raise
-            return
-        raise AssertionError(f"{entry} completed despite {os.strerror(reason)}")
-
-    with tempfile.TemporaryFile() as diagnostics, execution_channel(store, diagnostics) as submit:
-        cancelled = Event()
+def invoke_channel(store, submit, entry, expected_error=None):
+    cancelled = Event()
+    if expected_error == errno.ECANCELED:
         cancelled.set()
-        reject("/lib/tutorial/dot_product", errno.ECANCELED, cancelled)
+    identifier = execute(store, entry, 0)
+    try:
+        output = "".join(submit(identifier, cancelled))
+    except OSError as error:
+        if error.errno != expected_error:
+            raise
+        return
+    finally:
+        subprocess.run([runner, "discard", store, identifier], check=True)
+    if expected_error:
+        raise AssertionError(f"{entry} completed despite {os.strerror(expected_error)}")
+    return output
+
+
+def verify_channel(store, handle, examples, target, temporary, shape):
+    with tempfile.TemporaryFile() as diagnostics, execution_channel(store, diagnostics) as submit:
+        invoke = partial(invoke_channel, store, submit)
+        invoke("/lib/tutorial/dot_product", errno.ECANCELED)
         for example, name, expected in examples:
             matches, reason = _compare_lines(expected, invoke(f"/lib/{name}"))
             if not matches:
@@ -306,7 +308,7 @@ def verify_channel(store, handle, examples, target, temporary, shape):
         layout_pairs(store, "+")
         assert invoke("/lib/pairs").splitlines() == ["3.0 8.0"]
         layout_pairs(store, "-")
-        reject("/lib/pairs", errno.ESTALE)
+        invoke("/lib/pairs", errno.ESTALE)
         definition = Definition(handle, "cuda/_pairs")
         definition.publish(target, temporary, shape)
         assert invoke("/lib/pairs").splitlines() == ["-1.0 -2.0"]
