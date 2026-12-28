@@ -46,7 +46,7 @@ jobs:
           package="kvlang-abi-$ABI_VERSION-${{ matrix.target }}"
           mkdir -p "$package"/{bin,lib,include}
           cp bin/{kvlang,kvlanglayout,kvspace,v9} "$package/bin/"
-          cp -R include/kvlangxvalue "$KVSPACE_SRC/include/kvspace" "$package/include/"
+          cp -R build/dependencies/include/kvlangxvalue "$KVSPACE_SRC/include/kvspace" "$package/include/"
           cp runtimec3/include/kvlang_runtime.h rwkernel/*.h "$package/include/"
           cp -R rwkernel "$package/"
           cp -P build/kvspace/libkvspace.* "$package/lib/"

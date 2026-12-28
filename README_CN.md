@@ -130,16 +130,12 @@ bin/kvlang run "$store" /lib/test
 
 暂停后用 `bin/kvlang resume "$store" <vid>`。
 
-**兄弟仓库不是默认值。** 碰 kvspace 源仓的目标（`kvspace-libs`、`kvspace-frontend`、`kvspace-cli`、`kvspace-durable-lib`、`kvlang-xvalue`、`runtimec3`、`check-kvspace-head`）**必须显式传路径**，不传直接 `$(error)` 停下并给出可照抄的命令：
+构建时显式传入 KVSpace 源码目录。构建会按 [deps.json](deps.json) 锁定的提交获取 [kvlangxvalue](https://github.com/array2d/kvlangxvalue)，供 layout、runtimec3 和 v9 使用同一份 xvalue 库和头文件。[kvi](https://github.com/array2d/kvlangxvalue/tree/main/kvi) 与 [C、C++、Python 和 Rust 教程](https://github.com/array2d/kvlangxvalue/tree/main/tutorial) 也由该仓库维护。
 
 ```bash
-make kvspace-libs KVSPACE_SRC=/path/to/kvspace KVSPACE_DUR_SRC=/path/to/kvspace-durable
-cmake -S xvalue -B build/kvlang-xvalue \
-  -DKVLANG_KVSPACE_INCLUDE_DIRECTORY=/path/to/kvspace/include \
-  -DKVLANG_KVSPACE_LIB_DIRECTORY=/path/to/kvspace/build
+make check-kvspace-head KVSPACE_SRC=/path/to/kvspace
+make layout runtimec3 v9 KVSPACE_SRC=/path/to/kvspace
 ```
-
-理由：兄弟布局是开发者本地的偶然状态、不是契约；它已经制造过三类事故——构建系统静默命中兄弟仓里非 pin 的版本、CI 为了迁就默认值把仓库克隆到固定相邻目录后再也不敢动、pod 重建后路径全失效而报错不指向真因。**默认值一旦存在，正确路径就变成「没被默认值遮住的那条」，而没有人会去验它。**
 
 **后端**由链接期选择，不是由 DSN 选择。`KVSPACE` 给的是存储地址；`libkvspace` 只接受 `shm://`，其它 scheme 一律返回 NULL（没有运行期 dispatch，也没有 `dlopen`）。
 

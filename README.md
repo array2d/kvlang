@@ -130,16 +130,12 @@ bin/kvlang run "$store" /lib/test
 
 Resume a suspended virtual thread with `bin/kvlang resume "$store" <vid>`.
 
-**Sibling repositories are not defaults.** Targets that touch the kvspace source repo (`kvspace-libs`, `kvspace-frontend`, `kvspace-cli`, `kvspace-durable-lib`, `kvlang-xvalue`, `runtimec3`, `check-kvspace-head`) **require explicit paths** and stop with `$(error)` plus a copy-pasteable command when one is missing:
+Pass the KVSpace source directory explicitly. The build fetches the [kvlangxvalue](https://github.com/array2d/kvlangxvalue) commit pinned in [deps.json](deps.json). It supplies the xvalue library and headers for layout, runtimec3 and v9. Its repository also contains [kvi](https://github.com/array2d/kvlangxvalue/tree/main/kvi) and the [C, C++, Python and Rust tutorials](https://github.com/array2d/kvlangxvalue/tree/main/tutorial).
 
 ```bash
-make kvspace-libs KVSPACE_SRC=/path/to/kvspace KVSPACE_DUR_SRC=/path/to/kvspace-durable
-cmake -S xvalue -B build/kvlang-xvalue \
-  -DKVLANG_KVSPACE_INCLUDE_DIRECTORY=/path/to/kvspace/include \
-  -DKVLANG_KVSPACE_LIB_DIRECTORY=/path/to/kvspace/build
+make check-kvspace-head KVSPACE_SRC=/path/to/kvspace
+make layout runtimec3 v9 KVSPACE_SRC=/path/to/kvspace
 ```
-
-Rationale: a sibling layout is a local accident, not a contract. It has already caused three classes of incident — the build silently picking up a non-pinned version from the sibling checkout, CI cloning repos into a fixed adjacent directory it then dare not restructure, and pod rebuilds invalidating every path while the error points at the wrong cause. **Once a default exists, the correct path becomes "the one not shadowed by the default", and nobody ever verifies it.**
 
 **Backend** is chosen at link time, not by DSN. The `KVSPACE` DSN names a store; `libkvspace` accepts only `shm://` and returns NULL for any other scheme (no runtime dispatch, no `dlopen`).
 

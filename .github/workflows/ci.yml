@@ -278,7 +278,7 @@ jobs:
           bin/v9 compile "$store" /lib/score
           bin/v9 compile "$store" /lib/reverse
           if bin/v9 compile "$store" /lib/interrupted; then exit 1; fi
-          cc -std=c11 -Iinclude -Iruntimec3/include -Irwkernel -I"$RUNNER_TEMP/kvspace/include" -x c - \
+          cc -std=c11 -Ibuild/dependencies/include -Iruntimec3/include -Irwkernel -I"$RUNNER_TEMP/kvspace/include" -x c - \
             -o "$RUNNER_TEMP/launchrwkernel" -Llib -Wl,-rpath,"$PWD/lib" -lruntimec3 -lkvlanglayout -lkvlang_xvalue -lkvspace <<'SOURCE'
           #include <assert.h>
           #include <errno.h>
@@ -3491,86 +3491,3 @@ jobs:
                   assert all(int(row[key]) >= 0 for key in (
                       "kvlang_interpreted_ns", "kvlang_fused_ns", "c_ns", "rust_ns", "python_ns")), row
           BENCHMARK
-
-  kvlang-components:
-    runs-on: ubuntu-latest
-    name: kvlang-components
-    steps:
-      - uses: actions/checkout@v4
-
-      # kvspace 克隆到显式目录，**不用 `../kvspace` 这种兄弟约定**。
-      #
-      # G11：构建配置的默认值必须假定「本地兄弟仓不存在」。兄弟布局是开发者机器的
-      # 偶然状态，不是契约；默认值一旦存在，正确路径就变成「没被默认值遮住的那条」，
-      # 而没人会去验它——本轮已因此出过事故（默认命中兄弟仓，构建用的其实不是 pin
-      # 的版本）。所以这里把路径全部显式化，下面每一步都传完整路径，不依赖 cwd 关系。
-      #
-      # 版本读 deps.json，不硬编码——TASK-088 改完 pin 这里自然跟着走。
-      - name: 克隆 kvspace（显式目录 $RUNNER_TEMP，按 deps.json 的 pin）
-        run: |
-          set -euo pipefail
-          ver=$(python3 -c "import json;print(json.load(open('deps.json'))['kvspace'])")
-          echo "kvspace pin: $ver"
-          kvroot="$RUNNER_TEMP/kvspace"
-          rm -rf "$kvroot"
-          git clone --depth 1 --branch "$ver" \
-            https://github.com/array2d/kvspace.git "$kvroot"
-          # **不把路径写进 GITHUB_ENV**：除 `KVSPACE` 外不新增环境变量（G12）。
-          # 后续 step 直接用 `$RUNNER_TEMP/kvspace/...` 字面路径，或在自己的
-          # `run:` 块里赋 shell 变量——后者不跨进程，不算环境变量。
-
-      # 单库后 kvspace 自己就是标准实现，构建一次即有 libkvspace.so；
-      # shm 引擎要的两个 header-only 依赖由它自己的 ci/deps.sh 装。
-      - name: 构建 kvspace
-        run: |
-          set -euo pipefail
-          # 不用相对路径：`./ci/deps.sh` 依赖 cwd 恰好在 kvspace 根，那又是一处
-          # 「靠布局猜」。显式拼完整路径。
-          kvroot="$RUNNER_TEMP/kvspace"
-          "$kvroot/ci/deps.sh"
-          cmake -S "$kvroot" -B "$kvroot/build" \
-                -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
-          cmake --build "$kvroot/build" -j"$(nproc)"
-          test -f "$kvroot/build/libkvspace.so"
-          test -f "$kvroot/include/kvspace/kvspace.h"
-          mkdir -p lib
-          cp -P "$kvroot/build/libkvspace.so"* lib/
-
-      - name: 构建 kvlangxvalue
-        run: |
-          set -euo pipefail
-          cmake -S kvlangxvalue -B build/kvlangxvalue -DCMAKE_BUILD_TYPE=Release \
-                -DBUILD_TESTING=ON \
-                -DKVLANG_KVSPACE_INCLUDE_DIRECTORY="$RUNNER_TEMP/kvspace/include" \
-                -DKVLANG_KVSPACE_LIB_DIRECTORY="$PWD/lib"
-          cmake --build build/kvlangxvalue -j"$(nproc)"
-
-      - name: kvlangxvalue 单元测试
-        run: |
-          set -euo pipefail
-          ctest --test-dir build/kvlangxvalue --output-on-failure
-          # ctest 找不到测试时退出码为 0，与「全过」不可区分。
-          n=$(ctest --test-dir build/kvlangxvalue -N | grep -cE "^ *Test +#")
-          echo "ctest 发现 $n 个测试"
-          test "$n" -gt 0
-
-      - name: 安装 libkvlang_xvalue.so
-        run: |
-          set -euo pipefail
-          cmake --install build/kvlangxvalue --prefix "$RUNNER_TEMP/kvlangxvalue-install"
-          mkdir -p lib
-          cp -P "$RUNNER_TEMP/kvlangxvalue-install/lib/libkvlang_xvalue.so"* lib/
-          ls -l lib/libkvlang_xvalue.so*
-
-      - name: tutorial-c（C/C++/Python/Rust 直调，11 条）
-        run: |
-          set -euo pipefail
-          # 路径走命令行参数（G12：不新增环境变量）。参数缺失时脚本自己报错退出。
-          out=$(python3 tutorial-c/test.py \
-                  --kvspace-include "$RUNNER_TEMP/kvspace/include" \
-                  --kvspace-lib "$PWD/lib" 2>&1) || { echo "$out"; exit 1; }
-          echo "$out" | tail -3
-          # 十一项逐条 PASS 才算过：脚本自身返回 0 也可能一条都没跑。
-          n=$(echo "$out" | grep -c "^PASS ")
-          echo "tutorial-c PASS 行数: $n"
-          test "$n" -ge 11
