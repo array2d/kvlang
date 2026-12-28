@@ -262,9 +262,9 @@ static int prepare_cuda(KVLangRuntime *runtime, RWKernel *kernel, const RWKernel
     const uint8_t *metadata;
     uint16_t length;
     if (kernel->flags ||
-        !kvspaceXvalueGetAttr(wire, total, REGION_BINDINGS, &metadata, &length) ||
-        !kvspaceXvalueGetAttr(wire, total, MATH_FUNCTIONS, &metadata, &length) ||
-        !kvspaceXvalueGetAttr(wire, total, FRAME_LAYOUT, &metadata, &length)) return -ENOEXEC;
+        !kvspaceXvalueGetAttr(wire, total, RWKERNEL_ATTRIBUTE_REGION_BINDINGS, &metadata, &length) ||
+        !kvspaceXvalueGetAttr(wire, total, RWKERNEL_ATTRIBUTE_MATH_FUNCTIONS, &metadata, &length) ||
+        !kvspaceXvalueGetAttr(wire, total, RWKERNEL_ATTRIBUTE_FRAME_LAYOUT, &metadata, &length)) return -ENOEXEC;
     const unsigned slots = kernel->read_count + kernel->write_count;
     RWKernelParameter layout[slots];
     int status = rwkernel_check_parameters(runtime->kvspace, kernel, layout);
@@ -288,7 +288,7 @@ static int prepare_cuda(KVLangRuntime *runtime, RWKernel *kernel, const RWKernel
         parameters += layout[index].variable_length;
     }
     CudaLaunch launch = {0};
-    if (!kvspaceXvalueGetAttr(wire, total, CUDA_LAUNCH, &metadata, &length)) {
+    if (!kvspaceXvalueGetAttr(wire, total, RWKERNEL_ATTRIBUTE_CUDA_LAUNCH, &metadata, &length)) {
         if (!arrays || length != sizeof launch) return -ENOEXEC;
         memcpy(&launch, metadata, sizeof launch);
         struct cudaDeviceProp properties;

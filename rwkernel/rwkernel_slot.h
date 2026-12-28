@@ -83,7 +83,7 @@ static inline int match_implementation(const uint8_t *body, const char *expected
     uint64_t total = kvspaceXvalueHeadTotalLen((const kvspaceXvalueHead *)wire);
     const uint8_t *digest;
     uint16_t length;
-    if (kvspaceXvalueGetAttr(wire, total, RWKERNEL_SOURCE_DIGEST, &digest, &length) ||
+    if (kvspaceXvalueGetAttr(wire, total, RWKERNEL_ATTRIBUTE_SOURCE_DIGEST, &digest, &length) ||
         length != RWKERNEL_DIGEST_LENGTH) return -EBADMSG;
     return memcmp(digest, expected, length) ? -ESTALE : 0;
 }

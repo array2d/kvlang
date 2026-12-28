@@ -1017,13 +1017,13 @@ static Slice artifact_attribute(const Frame *frame, const char *artifact, uint8_
     const uint8_t *rows, *sources;
     uint16_t length, source_length;
     if (kvspaceXvalueGetAttr(wire, size, tag, &rows, &length) || (tag == 6 && length % sizeof(uint32_t)) ||
-        kvspaceXvalueGetAttr(wire, size, 5, &sources, &source_length) ||
+        kvspaceXvalueGetAttr(wire, size, RWKERNEL_ATTRIBUTE_SOURCE_CTIMES, &sources, &source_length) ||
         source_length < sizeof(int64_t) + strlen(name) + 1 ||
         memcmp(sources + sizeof(int64_t), name, strlen(name) + 1))
         return (Slice){0};
     if (signature) {
         uint16_t bytes;
-        if (kvspaceXvalueGetAttr(wire, size, 4, &signature->data, &bytes))
+        if (kvspaceXvalueGetAttr(wire, size, RWKERNEL_ATTRIBUTE_SIGNATURE, &signature->data, &bytes))
             return (Slice){0};
         signature->length = bytes;
     }
@@ -1038,7 +1038,7 @@ static bool self_tail(KVLangRuntime *runtime, const Frame *frame, Slice name) {
         return false;
     char key[ARTIFACT_CAPACITY];
     artifact_name(key, frame->function);
-    Slice rows = artifact_attribute(frame, key, 6, NULL);
+    Slice rows = artifact_attribute(frame, key, RWKERNEL_ATTRIBUTE_TAIL_CALLS, NULL);
     for (size_t i = 0; i < rows.length; i += sizeof(uint32_t)) {
         uint32_t row;
         memcpy(&row, rows.data + i, sizeof row);
@@ -1638,7 +1638,7 @@ static int step(KVLangRuntime *runtime, Frame *frame, bool compiled, bool *enter
         char key[ARTIFACT_CAPACITY + 20];
         snprintf(key, sizeof key, "%s/.region/%u", frame->function, frame->position.row);
         Slice signature;
-        Slice bindings = artifact_attribute(frame, key, 7, &signature);
+        Slice bindings = artifact_attribute(frame, key, RWKERNEL_ATTRIBUTE_REGION_BINDINGS, &signature);
         if (bindings.length) {
             int status = run_region(runtime, frame, key, signature, bindings);
             *enter = frame->rejected_entry != frame->position.row;
@@ -1719,12 +1719,12 @@ static int step(KVLangRuntime *runtime, Frame *frame, bool compiled, bool *enter
             uint64_t total = kvspaceXvalueHeadTotalLen((const kvspaceXvalueHead *)wire);
             const uint8_t *sources;
             uint16_t length;
-            if (kvspaceXvalueGetAttr(wire, total, 5, &sources, &length) || length <= sizeof(int64_t))
+            if (kvspaceXvalueGetAttr(wire, total, RWKERNEL_ATTRIBUTE_SOURCE_CTIMES, &sources, &length) || length <= sizeof(int64_t))
                 return -EBADMSG;
             if (!function || (length >= sizeof(int64_t) + name.length + 1 &&
                 !memcmp(sources + sizeof(int64_t), target, name.length + 1))) {
                 const uint8_t *signature;
-                if (kvspaceXvalueGetAttr(wire, total, 4, &signature, &length) || length < 5)
+                if (kvspaceXvalueGetAttr(wire, total, RWKERNEL_ATTRIBUTE_SIGNATURE, &signature, &length) || length < 5)
                     return -EBADMSG;
                 CompiledCall call = {(const char *)sources + sizeof(int64_t), signature + 5, image.target != &rwkernel_native};
                 status = length == 5 + reads + writes && (!function || (signature[4] & RWKERNEL_BOUND_FRAME))

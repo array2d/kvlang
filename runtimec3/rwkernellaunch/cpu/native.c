@@ -77,7 +77,7 @@ static int bind_math(RWKernel *kernel, const uint8_t *wire, uint64_t total) {
 #undef MATH_BINDING
     const uint8_t *names;
     uint16_t length;
-    if (kvspaceXvalueGetAttr(wire, total, MATH_FUNCTIONS, &names, &length))
+    if (kvspaceXvalueGetAttr(wire, total, RWKERNEL_ATTRIBUTE_MATH_FUNCTIONS, &names, &length))
         return 0;
     const size_t count = sizeof bindings / sizeof bindings[0];
     kernel->math = calloc(count, sizeof *kernel->math);
@@ -103,8 +103,8 @@ static int prepare_native(KVLangRuntime *runtime, RWKernel *kernel, const RWKern
     (void)target;
     const uint8_t *region;
     uint16_t region_length;
-    if (!kvspaceXvalueGetAttr(wire, total, CUDA_LAUNCH, &region, &region_length)) return -ENOEXEC;
-    if (!kvspaceXvalueGetAttr(wire, total, REGION_BINDINGS, &region, &region_length)) {
+    if (!kvspaceXvalueGetAttr(wire, total, RWKERNEL_ATTRIBUTE_CUDA_LAUNCH, &region, &region_length)) return -ENOEXEC;
+    if (!kvspaceXvalueGetAttr(wire, total, RWKERNEL_ATTRIBUTE_REGION_BINDINGS, &region, &region_length)) {
         if (region_length < 6) {
             return -EBADMSG;
         }
@@ -113,7 +113,7 @@ static int prepare_native(KVLangRuntime *runtime, RWKernel *kernel, const RWKern
     if (kernel->flags & RWKERNEL_RECURSIVE) {
         const uint8_t *layout;
         uint16_t size;
-        if (kvspaceXvalueGetAttr(wire, total, FRAME_LAYOUT, &layout, &size) || size != 2 * sizeof(uint16_t) ||
+        if (kvspaceXvalueGetAttr(wire, total, RWKERNEL_ATTRIBUTE_FRAME_LAYOUT, &layout, &size) || size != 2 * sizeof(uint16_t) ||
             kernel->write_count != 1 || !(kernel->flags & RWKERNEL_BOUND_FRAME)) {
             return -ENOEXEC;
         }

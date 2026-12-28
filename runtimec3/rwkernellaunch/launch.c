@@ -60,8 +60,8 @@ static int publication(const RWKernelImage *image, uint64_t total, int64_t *time
     const char *target = image->target->architecture;
     const uint8_t *wire = image->wire, *architecture, *published;
     uint16_t architecture_length, length;
-    if (kvspaceXvalueGetAttr(wire, total, ARCHITECTURE, &architecture, &architecture_length) ||
-        kvspaceXvalueGetAttr(wire, total, PUBLICATION, &published, &length) || length != sizeof *timestamp)
+    if (kvspaceXvalueGetAttr(wire, total, RWKERNEL_ATTRIBUTE_ARCHITECTURE, &architecture, &architecture_length) ||
+        kvspaceXvalueGetAttr(wire, total, RWKERNEL_ATTRIBUTE_PUBLICATION, &published, &length) || length != sizeof *timestamp)
         return -EBADMSG;
     if (architecture_length != strlen(target) || memcmp(architecture, target, architecture_length))
         return -ENOEXEC;
@@ -175,8 +175,8 @@ static int prepare_code(KVLangRuntime *runtime, const char *name, const char *re
     char expected[32];
     int length = snprintf(expected, sizeof expected, "[%zu]uint8", code_length);
     if (!code_length || type_length != length || memcmp(type, expected, type_length) ||
-        kvspaceXvalueGetAttr(wire, total, SIGNATURE, &counts, &counts_length) ||
-        kvspaceXvalueGetAttr(wire, total, SOURCE_CTIMES, &sources, &sources_length))
+        kvspaceXvalueGetAttr(wire, total, RWKERNEL_ATTRIBUTE_SIGNATURE, &counts, &counts_length) ||
+        kvspaceXvalueGetAttr(wire, total, RWKERNEL_ATTRIBUTE_SOURCE_CTIMES, &sources, &sources_length))
         return -EBADMSG;
 
     int64_t timestamp;

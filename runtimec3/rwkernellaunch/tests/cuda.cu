@@ -77,10 +77,10 @@ static void publish(void *space, const kvspace_anchor_t &definition, const RWKer
     };
     auto type = "[" + std::to_string(length) + "]uint8";
     append(1, type.data(), type.size());
-    append(ARCHITECTURE, target.architecture, strlen(target.architecture));
-    append(SIGNATURE, signature.begin(), signature.size());
-    append(SOURCE_CTIMES, sources.data(), sources.size());
-    append(PUBLICATION, time, sizeof publication);
+    append(RWKERNEL_ATTRIBUTE_ARCHITECTURE, target.architecture, strlen(target.architecture));
+    append(RWKERNEL_ATTRIBUTE_SIGNATURE, signature.begin(), signature.size());
+    append(RWKERNEL_ATTRIBUTE_SOURCE_CTIMES, sources.data(), sources.size());
+    append(RWKERNEL_ATTRIBUTE_PUBLICATION, time, sizeof publication);
     uint64_t offset;
     assert(!kvspaceRealloc(space, target.path, strlen(target.path), &definition, KVSPACE_TEXT_STRICT,
                            length, attributes.size(), &offset));

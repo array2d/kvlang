@@ -101,7 +101,7 @@ const ImplementationSources &Library::sources(const string &name) const {
     auto total = kvspaceXvalueHeadTotalLen(reinterpret_cast<const kvspaceXvalueHead *>(wire));
     const uint8_t *digest;
     uint16_t length;
-    if (kvspaceXvalueGetAttr(wire, total, RWKERNEL_SOURCE_DIGEST, &digest, &length) ||
+    if (kvspaceXvalueGetAttr(wire, total, RWKERNEL_ATTRIBUTE_SOURCE_DIGEST, &digest, &length) ||
         !std::ranges::equal(sources.digest, llvm::ArrayRef(digest, length)))
         throw Failure("C source tree differs from its registration", "source-mismatch", main.substr(0, prefix));
     return sourceTrees.emplace(name, std::move(sources)).first->second;
@@ -350,7 +350,6 @@ template <class T> static void append(Bytes &bytes, T value) {
     bytes.insert(bytes.end(), first, first + sizeof value);
 }
 
-static constexpr uint8_t compilationTag = 13;
 static constexpr size_t compilationAttribute = 3 + RWKERNEL_DIGEST_LENGTH;
 
 std::array<uint8_t, 32> Library::compilationDigest(const Kernel &kernel, const uint8_t *wire) const {
@@ -418,7 +417,7 @@ bool Library::reusable(const Kernel &kernel) const {
     const uint8_t *digest;
     uint16_t length;
     auto total = kvspaceXvalueHeadTotalLen(head);
-    if (kvspaceXvalueGetAttr(wire, total, compilationTag, &digest, &length) ||
+    if (kvspaceXvalueGetAttr(wire, total, RWKERNEL_ATTRIBUTE_COMPILATION_DIGEST, &digest, &length) ||
         length != RWKERNEL_DIGEST_LENGTH || digest + length != wire + total) return false;
     auto expected = compilationDigest(kernel, wire);
     if (!std::ranges::equal(expected, llvm::ArrayRef(digest, length))) return false;
@@ -446,12 +445,12 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
         append(attributes, uint16_t(bytes.size()));
         attributes.insert(attributes.end(), bytes.begin(), bytes.end());
     };
-    attribute(1, "[" + to_string(code.bytes.size()) + "]uint8");
-    attribute(3, code.architecture);
+    attribute(KVLANG_XVALUE_ATTR_TAG_LANGTYPE, "[" + to_string(code.bytes.size()) + "]uint8");
+    attribute(RWKERNEL_ATTRIBUTE_ARCHITECTURE, code.architecture);
     auto now = std::chrono::system_clock::now().time_since_epoch();
     Bytes publication;
     append(publication, int64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(now).count()));
-    attribute(9, publication);
+    attribute(RWKERNEL_ATTRIBUTE_PUBLICATION, publication);
     Bytes signature, sources, tail, bindings;
     if (kernel.standalone()) {
         auto &entry = kernel.implementations.front();
@@ -470,7 +469,7 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
             Bytes frame;
             append(frame, entry.frameWords);
             append(frame, entry.depthInput);
-            attribute(10, frame);
+            attribute(RWKERNEL_ATTRIBUTE_FRAME_LAYOUT, frame);
         }
         auto slot = [&](const Operand &operand, uint8_t type) {
             if (entry.optional.contains(operand.name)) type |= RWKERNEL_OPTIONAL;
@@ -492,14 +491,14 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
         }
         for (auto row : entry.tail) append(tail, row);
     }
-    attribute(4, signature);
+    attribute(RWKERNEL_ATTRIBUTE_SIGNATURE, signature);
     for (auto &[source, time] : kernel.sources) {
         append(sources, time);
         sources.insert(sources.end(), source.begin(), source.end());
         sources.push_back(0);
     }
-    attribute(5, sources);
-    attribute(6, tail);
+    attribute(RWKERNEL_ATTRIBUTE_SOURCE_CTIMES, sources);
+    attribute(RWKERNEL_ATTRIBUTE_TAIL_CALLS, tail);
     if (kernel.region()) {
         auto &entry = kernel.functions.front();
         append(bindings, *kernel.exits.begin());
@@ -533,10 +532,10 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
         };
         for (auto &input : entry.inputs) bind(input);
         for (auto &output : entry.outputs) bind(output);
-        attribute(7, bindings);
+        attribute(RWKERNEL_ATTRIBUTE_REGION_BINDINGS, bindings);
     }
-    attribute(8, code.math);
-    if (code.cacheable) attribute(compilationTag, std::array<uint8_t, RWKERNEL_DIGEST_LENGTH>{});
+    attribute(RWKERNEL_ATTRIBUTE_MATH_FUNCTIONS, code.math);
+    if (code.cacheable) attribute(RWKERNEL_ATTRIBUTE_COMPILATION_DIGEST, std::array<uint8_t, RWKERNEL_DIGEST_LENGTH>{});
     verifyDependencies(kernel);
     auto relative = key.substr(5);
     uint64_t offset;
@@ -546,7 +545,7 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
         auto total = kvspaceXvalueHeadTotalLen(reinterpret_cast<const kvspaceXvalueHead *>(existing));
         const uint8_t *target;
         uint16_t length;
-        if (kvspaceXvalueGetAttr(existing, total, 3, &target, &length) ||
+        if (kvspaceXvalueGetAttr(existing, total, RWKERNEL_ATTRIBUTE_ARCHITECTURE, &target, &length) ||
             std::string_view(reinterpret_cast<const char *>(target), length) != code.architecture)
             throw runtime_error(key + ": architecture collision");
     } else if (status != -ENOENT) throw runtime_error(key + ": artifact lookup " + to_string(status));
