@@ -104,12 +104,6 @@ static int prepare_native(KVLangRuntime *runtime, RWKernel *kernel, const RWKern
     const uint8_t *region;
     uint16_t region_length;
     if (!kvspaceXvalueGetAttr(wire, total, RWKERNEL_ATTRIBUTE_CUDA_LAUNCH, &region, &region_length)) return -ENOEXEC;
-    if (!kvspaceXvalueGetAttr(wire, total, RWKERNEL_ATTRIBUTE_REGION_BINDINGS, &region, &region_length)) {
-        if (region_length < 6) {
-            return -EBADMSG;
-        }
-        memcpy(&kernel->recovery, region + 4, sizeof kernel->recovery);
-    }
     if (kernel->flags & RWKERNEL_RECURSIVE) {
         const uint8_t *layout;
         uint16_t size;

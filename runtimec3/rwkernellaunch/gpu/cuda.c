@@ -262,7 +262,6 @@ static int prepare_cuda(KVLangRuntime *runtime, RWKernel *kernel, const RWKernel
     const uint8_t *metadata;
     uint16_t length;
     if (kernel->flags ||
-        !kvspaceXvalueGetAttr(wire, total, RWKERNEL_ATTRIBUTE_REGION_BINDINGS, &metadata, &length) ||
         !kvspaceXvalueGetAttr(wire, total, RWKERNEL_ATTRIBUTE_MATH_FUNCTIONS, &metadata, &length) ||
         !kvspaceXvalueGetAttr(wire, total, RWKERNEL_ATTRIBUTE_FRAME_LAYOUT, &metadata, &length)) return -ENOEXEC;
     const unsigned slots = kernel->read_count + kernel->write_count;

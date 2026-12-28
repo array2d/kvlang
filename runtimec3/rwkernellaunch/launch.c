@@ -24,6 +24,12 @@ int rwkernel_release_page(RWKernelPage **link) {
     return status;
 }
 
+typedef struct {
+    kvspace_anchor_t definition;
+    const RWKernelTarget *target;
+    const uint8_t *wire;
+} RWKernelImage;
+
 static int select_image(void *space, RWKernelImage *image) {
     uint64_t offset;
     int status = kvspaceResolveOffset(space, ".isa", 4, &image->definition, KVSPACE_TEXT_LITERAL, &offset);
@@ -46,7 +52,7 @@ static int select_image(void *space, RWKernelImage *image) {
     return 0;
 }
 
-int rwkernel_image(void *space, const kvspace_anchor_t *library, const char *name, RWKernelImage *image) {
+static int rwkernel_image(void *space, const kvspace_anchor_t *library, const char *name, RWKernelImage *image) {
     size_t length = strlen(name);
     char directory[length + 1];
     memcpy(directory, name, length);
@@ -153,7 +159,16 @@ static bool matches_owner(const RWKernel *kernel, const char *owner) {
     return !owner || ((kernel->flags & RWKERNEL_BOUND_FRAME) && !strcmp(kernel->sources->name, owner));
 }
 
-static int prepare_code(KVLangRuntime *runtime, RWKernelRequest request, bool load, const RWKernel **result) {
+static bool tail_row(const uint8_t *wire, uint64_t total, uint32_t row) {
+    const uint8_t *rows;
+    uint16_t length;
+    if (kvspaceXvalueGetAttr(wire, total, RWKERNEL_ATTRIBUTE_TAIL_CALLS, &rows, &length) || length % sizeof row) return false;
+    for (size_t offset = 0; offset < length; offset += sizeof row)
+        if (!memcmp(rows + offset, &row, sizeof row)) return true;
+    return false;
+}
+
+static int prepare_code(KVLangRuntime *runtime, RWKernelRequest request, bool load, uint32_t tail, const RWKernel **result) {
     const char *name = request.name;
     const char *symbol = strrchr(name, '/');
     symbol = symbol ? symbol + 1 : name;
@@ -179,6 +194,7 @@ static int prepare_code(KVLangRuntime *runtime, RWKernelRequest request, bool lo
     const uint8_t *wire = image.wire;
     const kvspaceXvalueHead *head = (const kvspaceXvalueHead *)wire;
     const uint64_t total = kvspaceXvalueHeadTotalLen(head);
+    if (tail && !tail_row(wire, total, tail)) return -ENOEXEC;
     const size_t code_length = head->bodylen;
     const uint8_t *type, *counts, *sources;
     uint16_t counts_length, sources_length;
@@ -197,8 +213,13 @@ static int prepare_code(KVLangRuntime *runtime, RWKernelRequest request, bool lo
         counts_length != 5 + (counts[0] | counts[1] << 8) + (counts[2] | counts[3] << 8))
         return -ENOEXEC;
 
+    const uint8_t *bindings;
+    uint16_t binding_length = 0;
+    bool has_bindings = !kvspaceXvalueGetAttr(wire, total, RWKERNEL_ATTRIBUTE_REGION_BINDINGS, &bindings, &binding_length);
+    if (has_bindings != (region != NULL)) return -ENOEXEC;
+    if (region && (!(counts[4] & RWKERNEL_BOUND_FRAME) || binding_length < 6)) return -EBADMSG;
     size_t name_size = strlen(name) + 1;
-    RWKernel *kernel = calloc(1, sizeof *kernel + name_size + counts_length - 5);
+    RWKernel *kernel = calloc(1, sizeof *kernel + name_size + counts_length - 5 + binding_length);
     if (!kernel)
         return -ENOMEM;
     kernel->name = strcpy((char *)(kernel + 1), name);
@@ -207,7 +228,13 @@ static int prepare_code(KVLangRuntime *runtime, RWKernelRequest request, bool lo
     kernel->read_count = counts[0] | (counts[1] << 8);
     kernel->write_count = counts[2] | (counts[3] << 8);
     kernel->flags = counts[4];
-    kernel->signature = memcpy((char *)(kernel + 1) + name_size, counts + 5, counts_length - 5);
+    uint8_t *signature = (uint8_t *)(kernel + 1) + name_size;
+    kernel->signature = memcpy(signature, counts + 5, counts_length - 5);
+    if (region) {
+        kernel->region_bindings.data = memcpy(signature + counts_length - 5, bindings, binding_length);
+        kernel->region_bindings.length = binding_length;
+        memcpy(&kernel->recovery, bindings + 4, sizeof kernel->recovery);
+    }
     status = bind_sources(runtime->kvspace, library, kernel, image.target, sources, sources_length);
     if (!status && !matches_owner(kernel, request.owner)) status = -ENOEXEC;
     if (!status) status = check_sources(runtime->kvspace, kernel);
@@ -260,7 +287,7 @@ static int bind_kernel(KVLangRuntime *runtime, RWKernelRequest request, const RW
             return status;
         break;
     }
-    return prepare_code(runtime, request, true, result);
+    return prepare_code(runtime, request, true, 0, result);
 }
 
 static int acquire(KVLangRuntime *runtime) {
@@ -279,7 +306,11 @@ int rwkernel_release(KVLangRuntime *runtime, int status) {
 }
 
 int checkrwkernel(KVLangRuntime *runtime, const char *name) {
-    return prepare_code(runtime, (RWKernelRequest){.name = name}, false, NULL);
+    return prepare_code(runtime, (RWKernelRequest){.name = name}, false, 0, NULL);
+}
+
+bool rwkernel_tail_call(KVLangRuntime *runtime, RWKernelRequest request, uint32_t row) {
+    return !prepare_code(runtime, request, false, row, NULL);
 }
 
 int loadrwkernel(KVLangRuntime *runtime, const char *artifact) {

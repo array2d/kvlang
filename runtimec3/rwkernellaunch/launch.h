@@ -32,6 +32,7 @@ typedef struct RWKernel {
     uint16_t frame_words, depth_input, recovery;
     MathFunction *math;
     const uint8_t *signature;
+    KVLangSlice region_bindings;
     const char *digest;
     RWKernelArgument (*dispatch)(const uint64_t *, const uint8_t *);
     struct RWKernel *next;
@@ -58,12 +59,6 @@ struct RWKernelTarget {
 };
 
 typedef struct {
-    kvspace_anchor_t definition;
-    const RWKernelTarget *target;
-    const uint8_t *wire;
-} RWKernelImage;
-
-typedef struct {
     uint8_t element_width;
     bool variable_length;
 } RWKernelParameter;
@@ -87,7 +82,7 @@ int rwkernel_dispatch(KVLangRuntime *runtime, const RWKernel *kernel, const uint
                       uint64_t *writes, size_t rows, uint8_t *types, const KVLangBindings *bindings);
 int rwkernel_release_page(RWKernelPage **link);
 int rwkernel_check_parameters(void *space, const RWKernel *kernel, RWKernelParameter *parameters);
-int rwkernel_image(void *space, const kvspace_anchor_t *library, const char *name, RWKernelImage *image);
+bool rwkernel_tail_call(KVLangRuntime *runtime, RWKernelRequest request, uint32_t row);
 
 static inline bool rwkernel_accepts(uint8_t allowed, uint8_t actual, uint64_t bits) {
     return (allowed & actual) && (actual == RWKERNEL_INT64 || actual == RWKERNEL_FLOAT64 || actual == RWKERNEL_UTF32 ||

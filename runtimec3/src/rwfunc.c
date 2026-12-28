@@ -1046,46 +1046,12 @@ static void artifact_name(char *key, const char *name) {
     memcpy(key + prefix + 1, leaf, length + 1);
 }
 
-static Slice artifact_attribute(const Frame *frame, const char *artifact, uint8_t tag, Slice *signature) {
-    void *space = frame->space;
-    const char *name = frame->function;
-    uint64_t offset;
-    RWKernelImage image;
-    if (rwkernel_image(space, &frame->library, artifact, &image)) return (Slice){0};
-    const uint8_t *wire = image.wire;
-    uint64_t size = kvspaceXvalueHeadTotalLen((const kvspaceXvalueHead *)wire);
-    const uint8_t *rows, *sources;
-    uint16_t length, source_length;
-    if (kvspaceXvalueGetAttr(wire, size, tag, &rows, &length) || (tag == 6 && length % sizeof(uint32_t)) ||
-        kvspaceXvalueGetAttr(wire, size, RWKERNEL_ATTRIBUTE_SOURCE_CTIMES, &sources, &source_length) ||
-        source_length < sizeof(int64_t) + strlen(name) + 1 ||
-        memcmp(sources + sizeof(int64_t), name, strlen(name) + 1))
-        return (Slice){0};
-    if (signature) {
-        uint16_t bytes;
-        if (kvspaceXvalueGetAttr(wire, size, RWKERNEL_ATTRIBUTE_SIGNATURE, &signature->data, &bytes))
-            return (Slice){0};
-        signature->length = bytes;
-    }
-    if (kvspaceResolveOffset(space, "‥ctime", 8, &frame->definition, KVSPACE_TEXT_STRICT, &offset))
-        return (Slice){0};
-    const uint8_t *ctime = kvspaceXvalueInProcessAddress(space) + offset + KVSPACE_XVALUE_HEAD_LEN;
-    return memcmp(ctime, sources, sizeof(int64_t)) ? (Slice){0} : (Slice){rows, length};
-}
-
 static bool self_tail(KVLangRuntime *runtime, const Frame *frame, Slice name) {
-    if (!slot_is(name, frame->function))
-        return false;
+    if (!slot_is(name, frame->function)) return false;
     char key[ARTIFACT_CAPACITY];
     artifact_name(key, frame->function);
-    Slice rows = artifact_attribute(frame, key, RWKERNEL_ATTRIBUTE_TAIL_CALLS, NULL);
-    for (size_t i = 0; i < rows.length; i += sizeof(uint32_t)) {
-        uint32_t row;
-        memcpy(&row, rows.data + i, sizeof row);
-        if (row == frame->position.row)
-            return checkrwkernel(runtime, key) == 0;
-    }
-    return false;
+    RWKernelRequest request = {.name = key, .owner = frame->function, .library = &frame->library};
+    return rwkernel_tail_call(runtime, request, frame->position.row);
 }
 
 typedef struct {
@@ -1295,16 +1261,11 @@ static int reject_region(Frame *frame) {
     return 0;
 }
 
-static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
-                      Slice signature, Slice bindings) {
-    if (signature.length < 5 || bindings.length < 6)
-        return -EBADMSG;
-    if (!(signature.data[4] & RWKERNEL_BOUND_FRAME)) return reject_region(frame);
-    uint16_t reads = count(signature.data), writes = count(signature.data + 2);
-    uint16_t recovery = count(bindings.data + 4);
+static int run_region(KVLangRuntime *runtime, Frame *frame, const RWKernel *kernel) {
+    Slice bindings = kernel->region_bindings;
+    uint16_t reads = kernel->read_count, writes = kernel->write_count, recovery = kernel->recovery;
     size_t parameters = reads + writes, slots = parameters + recovery;
-    if (!writes || signature.length != 5 + parameters || slots > (bindings.length - 6) / 6)
-        return -EBADMSG;
+    if (slots > (bindings.length - 6) / 6) return -EBADMSG;
     uint32_t exit_row;
     memcpy(&exit_row, bindings.data, 4);
     if (!exit_row)
@@ -1312,7 +1273,7 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
     uint64_t values[slots];
     uint8_t types[slots];
     bool groups = false;
-    size_t next_view = 0, views = count_views(signature.data + 5, parameters, &groups);
+    size_t next_view = 0, views = count_views(kernel->signature, parameters, &groups);
     ArgumentView arguments[views ? views : 1];
     Slice originals[groups ? parameters : 1];
     if (groups) memset(originals, 0, sizeof originals);
@@ -1321,7 +1282,7 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
     for (size_t i = 0; i < parameters; ++i) {
         Slice path, declared;
         REQUIRE_SUCCESS(region_binding(&cursor, end, &path, &declared));
-        types[i] = signature.data[5 + i];
+        types[i] = kernel->signature[i];
         if (i >= reads && !rwkernel_group_binding(types[i] & ~RWKERNEL_OPTIONAL)) {
             uint8_t binding = types[i] & ~RWKERNEL_OPTIONAL;
             bool array = binding == RWKERNEL_WRITE_ARRAY || binding == RWKERNEL_INPLACE_ARRAY;
@@ -1426,7 +1387,7 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
     SavedFrame *locals = NULL;
     KVLangTrace trace = {.capture = capture_frame, .frames = &locals, .capacity = 1};
     KVLangBindings invocation = {frame, NULL, &frame->stack, frame->position.stack, frame->position.row, false, NULL, recovery, &frame->failure, &trace};
-    int status = launchrwkernelbound(runtime, name, values, reads, values + reads, writes, types, &invocation);
+    int status = rwkernel_dispatch(runtime, kernel, values, values + reads, 1, types, &invocation);
     if (trace.depth) {
         uint32_t row = frame->position.row;
         int restored = locals ? restore_locals(frame, locals) : -ENOMEM;
@@ -1455,7 +1416,7 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
         if (cursor != end) return -EBADMSG;
     }
     for (size_t i = reads; i < parameters; ++i) {
-        uint8_t binding = signature.data[5 + i] & ~RWKERNEL_OPTIONAL;
+        uint8_t binding = kernel->signature[i] & ~RWKERNEL_OPTIONAL;
         if (!types[i] || types[i] == RWKERNEL_UNINITIALIZED || binding == RWKERNEL_INPLACE_ARRAY) continue;
         if (rwkernel_group_binding(binding)) {
             if (originals[i].length) REQUIRE_SUCCESS(satisfy_member(frame, originals[i]));
@@ -1647,13 +1608,15 @@ static int step(KVLangRuntime *runtime, Frame *frame, bool compiled, bool *enter
         *enter = false;
         char key[ARTIFACT_CAPACITY + 20];
         snprintf(key, sizeof key, "%s/.region/%u", frame->function, frame->position.row);
-        Slice signature;
-        Slice bindings = artifact_attribute(frame, key, RWKERNEL_ATTRIBUTE_REGION_BINDINGS, &signature);
-        if (bindings.length) {
-            int status = run_region(runtime, frame, key, signature, bindings);
+        RWKernelRequest request = {.name = key, .owner = frame->function, .library = &frame->library};
+        const RWKernel *kernel;
+        int status = rwkernel_acquire(runtime, request, &kernel);
+        if (!status) {
+            status = run_region(runtime, frame, kernel);
             *enter = frame->rejected_entry != frame->position.row;
-            return status;
+            return rwkernel_release(runtime, status);
         }
+        if (status != -ENOENT && status != -ESTALE && status != -ENOEXEC) return status;
     }
     Slot operation;
     REQUIRE_SUCCESS(instruction_slot(frame, frame->position.row, 0, &operation));
