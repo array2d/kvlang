@@ -35,6 +35,8 @@ test: all
 .PHONY: test-cuda
 test-cuda: KVLANG_CUDA = ON
 test-cuda: runtimec3
+	cmake --build build/runtimec3 --target test_cuda -j
+	ctest --test-dir build/runtimec3 --output-on-failure -R '^cuda$$'
 	python3 -B tutorial/cuda/test.py
 
 .PHONY: benchmark

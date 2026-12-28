@@ -3,6 +3,7 @@ import ctypes
 import itertools
 import os
 from pathlib import Path
+import re
 import struct
 import subprocess
 import sys
@@ -35,7 +36,9 @@ space.kvspaceRealloc.argtypes = (*path_arguments, length, length, ctypes.POINTER
 text_strict = 4
 header_size = 16
 language_type, architecture, signature, dependencies, publication = 1, 3, 4, 5, 9
-scalar_types = {b"\0int64": 1, b"\0float64": 4}
+scalar_types = {b"int64": 1, b"bool": 2, b"float64": 4}
+read_array, write_array, inplace_array = 229, 227, 32
+array_parameters = {(-1, 0): read_array, (1, 0): write_array, (1, 2): inplace_array}
 
 
 class Anchor(ctypes.Structure):
@@ -94,7 +97,14 @@ class Definition:
                 declaration = self.read(f".param/@[2]int32:0,{column}".encode())
             except FileNotFoundError:
                 return bytes(types)
-            types.append(scalar_types[declaration[:declaration.index(0, 1)]])
+            flags = declaration[0]
+            datatype = declaration[1:declaration.index(0, 1)]
+            if re.fullmatch(rb"\[(?:\+|\d+(?:,\d+)*)?\](?:bool|u?int(?:8|16|32|64)|float(?:32|64))", datatype):
+                types.append(array_parameters[direction, flags])
+            elif not flags and datatype in scalar_types:
+                types.append(scalar_types[datatype])
+            else:
+                raise ValueError(f"{self.name} parameter {column}: {datatype!r} flags={flags}")
 
     def publish(self, target, temporary):
         reads, writes = self.parameters(-1), self.parameters(1)

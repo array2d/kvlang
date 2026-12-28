@@ -42,7 +42,7 @@ kvlang 用一棵 KVSpace 树统一寻址代码和数据。`runtimec3` 可以解�
 2. **rwkernel · 编译**　[`v9`](v9/) 为 CPU 融合符合条件的 KVLang 函数和 C 实现。手写 CUDA 代码单独交给 `nvcc`。同一个调用名下可以同时保存 `/lib/math/_sum/cpu/x86_64` 和 `/lib/math/_sum/gpu/sm_75`。
 3. **ISA · 发射**　[`launchrwkernel`](runtimec3/rwkernellaunch/launch.c) 核对 `.isa` 选择的完整架构、产物属性和实际设备。[CPU 发射器](runtimec3/rwkernellaunch/cpu/native.c) 在 AArch64 和 x86-64 上复用可执行页。可选的 [CUDA 发射器](runtimec3/rwkernellaunch/gpu/cuda.c) 从 KVSpace 装载设备二进制，通过 `cudaLaunchKernel` 执行。
 
-[GPU 测试](runtimec3/rwkernellaunch/tests/cuda.cu) 让同一个 `math/_sum` 调用在 CPU 和 GPU 之间切换。CUDA 目前支持定长标量参数的独立读写码。默认构建无需安装 CUDA。
+CUDA 读写码支持标量和 `compactarray` 键。张量形状保存在 `langtype` 中，跨设备复制由 KVLang 显式调用。[点积](tutorial/cuda/03-dot-product.kv)在显存初始化两个向量，最后用 `cuda/_d2h` 回传结果。[激活](tutorial/cuda/04-activation.kv)用 `cuda/_h2d` 上传 CPU 矩阵，在显存原位更新，再回传到独立的 CPU 键。[GPU 测试](runtimec3/rwkernellaunch/tests/cuda.cu)覆盖两种传输方向和原位写入。默认构建无需安装 CUDA。
 
 ## 从 score 到 _score
 

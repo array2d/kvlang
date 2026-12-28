@@ -26,27 +26,27 @@
 
 这组按程序是否发射 CUDA 读写码划分。一个程序里可以同时出现 CPU 运算和 CUDA 调用。以 [02 混合执行](cuda/02-mixed.kv) 为例，CPU 先算 `4 × 9`，`cuda/_add` 在 GPU 上加 6，CPU 再减 2 并打印 `40`。
 
-| 示例（按编号升序） | KVSpace 入口 | GPU 发射顺序 | 预期输出 |
+| 示例（按编号升序） | KVSpace 入口 | 张量传输与计算顺序 | 预期输出 |
 |---|---|---|---|
 | [01 加法](cuda/01-add.kv) | `/lib/tutorial/add` | [`cuda/_add`](cuda/_add.cu) | `42` |
 | [02 混合执行](cuda/02-mixed.kv) | `/lib/tutorial/mixed` | [`cuda/_add`](cuda/_add.cu) | `40` |
-| [03 四维点积](cuda/03-dot-product.kv) | `/lib/tutorial/dot_product` | [`cuda/_dot4`](cuda/_dot4.cu) | `5.5` |
-| [04 激活函数](cuda/04-activation.kv) | `/lib/tutorial/activation` | [`cuda/_dot4`](cuda/_dot4.cu) → [`cuda/_relu`](cuda/_relu.cu) 两次 | 依次打印 `0.0` 和 `2.5` |
+| [03 四维点积](cuda/03-dot-product.kv) | `/lib/tutorial/dot_product` | 两次 [`cuda/_fill4`](cuda/_fill4.cu) → [`cuda/_dot4`](cuda/_dot4.cu) → [`cuda/_d2h`](../rwkernel/cuda/_d2h.c) | `5.5` |
+| [04 二维原位激活](cuda/04-activation.kv) | `/lib/tutorial/activation` | [`cuda/_h2d`](../rwkernel/cuda/_h2d.c) → [`cuda/_relu`](cuda/_relu.cu) → [`cuda/_d2h`](../rwkernel/cuda/_d2h.c) | 依次打印 `0.0` 和 `2.5` |
 
-没有 GPU 时，先按[构建说明](../README_CN.md)准备 KVSpace 及其依赖，构建 layout。下面的检查会读取三个读写码的源码、时间和参数，核对四个程序的入口和输出断言是否存在，不会编译或执行 CUDA。
+没有 GPU 时，先按[构建说明](../README_CN.md)准备 KVSpace 及其依赖，构建 layout。下面的检查会读取四个 CUDA 读写码的源码、时间和参数，核对四个程序的入口和输出断言是否存在，不会编译或执行 CUDA。
 
 ```bash
 make layout KVSPACE_SRC="$KVSPACE_SRC"
 python3 -B tutorial/cuda/test.py --layout-only
 ```
 
-实际执行需要 Linux、支持目标 GPU 的 CUDA Toolkit 12.8 或更新版本、可用的 `nvcc`，以及支持 `cuKernelGetParamCount` 的 NVIDIA 驱动。RTX 2060 可使用 CUDA 12.8。用以下命令构建并逐行核对四例的输出。
+实际执行需要 Linux、支持目标 GPU 的 CUDA Toolkit 12.8 或更新版本、可用的 `nvcc`，以及支持 `cuKernelGetParamCount` 的 NVIDIA 驱动。RTX 2060 可使用 CUDA 12.8。以下命令先运行[发射器测试](../runtimec3/rwkernellaunch/tests/cuda.cu)，再逐行核对四例的输出。
 
 ```bash
 make test-cuda KVSPACE_SRC="$KVSPACE_SRC"
 ```
 
-[测试程序](cuda/test.py) 让 layout 登记 `.kv` 和 `.cu`。它从 KVSpace 的 `.param/` 读取读写参数，从 `.src/cuda/` 取回源码，调用 `nvcc --cubin`。以 RTX 2060 为例，二进制存入 `/lib/cuda/_add/gpu/sm_75`，最后将 `gpu/nvidia/turing/sm_75` 写入 `/lib/cuda/_add/.isa`。独立的 `kvlang run` 进程校验架构、签名和源码时间，再通过 [runtimec3](../runtimec3/rwkernellaunch/gpu/cuda.c) 调用 `cudaLaunchKernel`。v9 只负责 CPU 融合。
+[测试程序](cuda/test.py) 让 layout 登记 `.kv`、`.c` 和 `.cu`。它从 KVSpace 的 `.param/` 读取读写参数，从 `.src/cuda/` 取回源码，调用 `nvcc --cubin`。以 RTX 2060 为例，二进制存入 `/lib/cuda/_add/gpu/sm_75`，最后将 `gpu/nvidia/turing/sm_75` 写入 `/lib/cuda/_add/.isa`。独立的 `kvlang run` 进程校验架构、签名和源码时间，再通过 [runtimec3](../runtimec3/rwkernellaunch/gpu/cuda.c) 调用 `cudaLaunchKernel`。v9 只负责 CPU 融合。
 
 默认在临时 KVSpace 中测试。要单独重复调用，先用 `--publish` 指定一个尚不存在的目录。下例运行完四例后，再单独运行混合执行例。
 
@@ -56,7 +56,28 @@ python3 -B tutorial/cuda/test.py --publish "$directory/cuda"
 bin/kvlang run "shm://$directory/cuda/library" /lib/tutorial/mixed
 ```
 
-当前 GPU 发射器接受定长标量槽位。点积例先从两个紧凑数组取出 8 个 `float64` 值，单次调用传一行。每次发射都会在主机与设备之间复制读写槽位。这四例用于观察调用过程，不用于比较 CPU 与 GPU 性能。
+### CUDA 怎样读写张量
+
+一个张量绑定一个键，`langtype` 保存形状和元素类型。CPU 数组的 xvalue body 连续存放元素。显存数组使用 `KVSPACE_STORAGE_DEVICE_MEMORY`，body 存放当前 runtimec3 实例的分配句柄。元素全部留在显存。
+
+```kv
+def cuda/_fill4(float64 #first, float64 #second, float64 #third, float64 #fourth) -> ([4]float64 #values)
+def cuda/_dot4([4]float64 #left, [4]float64 #right) -> ([1]float64 #product)
+def cuda/_relu() -> (inplace [+]float64 #values)
+```
+
+[点积](cuda/03-dot-product.kv)将四个标量作为启动参数传给 `cuda/_fill4`，由 GPU 在显存中初始化向量。点积直接使用这两个显存键。直到 `cuda/_d2h(product) -> result:[1]float64` 才把 8 字节结果复制到 CPU。CPU 可以读取 `result[0]`，直接读取 `product[0]` 会报错。
+
+[激活](cuda/04-activation.kv)从已有 CPU 矩阵出发。`cuda/_h2d(input) -> values:[+]float64` 将矩阵复制到独立的显存键，具体形状沿用 `[2,2]float64`。`cuda/_relu() -> values` 原位更新显存，`input` 保持原值。`cuda/_d2h(values) -> result:[2,2]float64` 复制回新的 CPU 键。两次复制各 32 字节。两个方向都要求类型和形状匹配。
+
+手写 CUDA 实现时，按 `.param/` 先读后写排列形参，两侧都从离零最近的参数位开始。含数组的调用遵循以下规则。
+
+- 每个数组占一个设备指针。定形数组的尺寸已在声明中给出。`[]T` 和 `[+]T` 的指针后另传一个 `uint64_t` 元素总数。设备端按连续元素访问，完整形状仍保存在 KVSpace。
+- 读参和 `inplace` 写参必须已在显存。新写参直接在显存分配，具体形状由声明或调用者的写槽给出。`inplace` 只在定义中出现，复用原键和设备地址。
+- 标量读参按 64 位槽值传入，标量写参传设备指针。纯标量读写码使用 `(reads, writes, rows)` 批量接口。
+- 每个线程块有 128 个线程，以最长写参的元素数确定线程块数。标量写参计一个元素，所有输出均为空时无需发射。CUDA 代码应检查线程索引。
+
+显存归原键所在的栈帧管理。子函数向调用方的键写入时，退出子函数后结果仍然有效。销毁虚拟线程或卸载运行时会释放对应显存。其他进程不能直接复用该句柄。
 
 新增示例时，测试程序会把文件名去掉编号，并把连字符换成下划线。例如 `03-dot-product.kv` 对应 `lib tutorial` 中的 `def dot_product() -> ()`。文件头的 `// 期望输出` 按逗号分隔各行。读写码的文件名、声明末段和 CUDA 导出符号要一致，例如 `_dot4.cu`、`cuda/_dot4` 和 `_dot4`。
 

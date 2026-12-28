@@ -218,7 +218,7 @@
     "heroLeads": [
       "The interpreter reads definitions from KVSpace. It passes a kernel name and its input and output slots to <strong>launchrwkernel</strong>. The <strong>.isa</strong> key selects the full target architecture.",
       "For a compiled CPU kernel, runtimec3 checks the architecture, signature and source timestamps. It loads trusted code into private executable pages and reuses the entry while the sources remain unchanged.",
-      "CPU and GPU binaries can coexist under the same kernel name. With CUDA enabled, runtimec3 loads device code built by nvcc from KVSpace and uses cudaLaunchKernel for standalone kernels with fixed scalar parameters."
+      "CPU and GPU binaries can coexist under the same kernel name. With CUDA enabled, runtimec3 loads device code from KVSpace and calls cudaLaunchKernel. A GPU tensor keeps its shape in langtype. In-place writes reuse its key. Only explicit cuda/_h2d and cuda/_d2h calls copy tensors between the CPU and GPU."
     ],
     "tableHeaders": [
       "Runtime",
