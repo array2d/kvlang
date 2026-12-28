@@ -277,17 +277,45 @@ def execute(store, entry, steps=None, error=None, bindings=()):
     return result.stdout.splitlines()
 
 
-def verify_cancellation(store, submit, entry):
-    cancelled = Event()
-    cancelled.set()
-    identifier = execute(store, entry, 0)
-    try:
-        list(submit(identifier, cancelled))
-        raise AssertionError("cancelled thread completed")
-    except OSError as error:
-        if error.errno != errno.ECANCELED:
-            raise
-    subprocess.run([runner, "discard", store, identifier], check=True)
+def verify_channel(store, handle, examples, target, temporary, shape):
+    def invoke(entry, cancelled=None):
+        identifier = execute(store, entry, 0)
+        try:
+            return "".join(submit(identifier, cancelled))
+        finally:
+            subprocess.run([runner, "discard", store, identifier], check=True)
+
+    def reject(entry, reason, cancelled=None):
+        try:
+            invoke(entry, cancelled)
+        except OSError as error:
+            if error.errno != reason:
+                raise
+            return
+        raise AssertionError(f"{entry} completed despite {os.strerror(reason)}")
+
+    with tempfile.TemporaryFile() as diagnostics, execution_channel(store, diagnostics) as submit:
+        cancelled = Event()
+        cancelled.set()
+        reject("/lib/tutorial/dot_product", errno.ECANCELED, cancelled)
+        for example, name, expected in examples:
+            matches, reason = _compare_lines(expected, invoke(f"/lib/{name}"))
+            if not matches:
+                raise AssertionError(f"{example.name} {reason}")
+        assert invoke("/lib/pairs").splitlines() == ["3.0 8.0"]
+        layout_pairs(store, "+")
+        assert invoke("/lib/pairs").splitlines() == ["3.0 8.0"]
+        layout_pairs(store, "-")
+        reject("/lib/pairs", errno.ESTALE)
+        definition = Definition(handle, "cuda/_pairs")
+        definition.publish(target, temporary, shape)
+        assert invoke("/lib/pairs").splitlines() == ["-1.0 -2.0"]
+        layout_pairs(store, "+")
+        definition.publish(target, temporary, shape)
+        assert invoke("/lib/pairs").splitlines() == ["3.0 8.0"]
+        diagnostics.seek(0)
+        assert diagnostics.read().count(b"[stale-entry]") == 1
+    print("PASS cancellation, deferred starts, unchanged and replaced CUDA programs in one process")
 
 
 def verify_resume(store, handle, example, inputs, output, expected, printed):
@@ -353,14 +381,14 @@ def verify_resume(store, handle, example, inputs, output, expected, printed):
     print(f"PASS {example} vid={identifier} across four processes")
 
 
-def publish_pair_sums(store, handle, target, temporary, shape):
+def layout_pairs(store, operation):
     source = '''def cuda/_pairs([4]float64 #values) -> ([2]float64 #sums) {
         cuda = r#"extern "C" __global__ void _pairs(const double *values, double *sums) {
     extern __shared__ double pair[];
     unsigned member = threadIdx.y;
     pair[member] = values[2 * blockIdx.y + member];
     __syncthreads();
-    if (!member) sums[blockIdx.y] = pair[0] + pair[1];
+    if (!member) sums[blockIdx.y] = pair[0] %s pair[1];
 }"#
     }
     def pairs() -> () {
@@ -368,9 +396,8 @@ def publish_pair_sums(store, handle, target, temporary, shape):
         cuda/_pairs(input) -> sums:[2]float64
         cuda/_d2h(sums) -> result:[2]float64
         _println(result[0], result[1])
-    }'''
+    }''' % operation
     subprocess.run([layout, "/dev/stdin", store], input=source, text=True, check=True)
-    Definition(handle, "cuda/_pairs").publish(target, temporary, shape)
 
 
 def verify_launch_geometry(store, handle, target, shape):
@@ -565,7 +592,8 @@ def run(options, temporary):
         for kernel in kernels:
             Definition(handle, f"cuda/{kernel.stem}").publish(target, temporary)
         if not options.publish:
-            publish_pair_sums(store, handle, target, temporary, launch)
+            layout_pairs(store, "+")
+            Definition(handle, "cuda/_pairs").publish(target, temporary, launch)
             publish_features(store, handle, target, temporary, counts)
     finally:
         space.kvspaceClose(handle)
@@ -581,19 +609,10 @@ def run(options, temporary):
                 raise AssertionError(f"{example.name} {reason}")
             print(f"PASS {example.name}  {output.splitlines()}")
         if not options.publish:
-            with tempfile.TemporaryFile() as diagnostics, execution_channel(store, diagnostics) as submit:
-                verify_cancellation(store, submit, "/lib/tutorial/dot_product")
-                for example, name, expected in examples:
-                    identifier = execute(store, f"/lib/{name}", 0)
-                    output = "".join(submit(identifier))
-                    matches, reason = _compare_lines(expected, output)
-                    if not matches:
-                        raise AssertionError(f"{example.name} {reason}")
-                    subprocess.run([runner, "discard", store, identifier], check=True)
-            print("PASS cancellation, deferred starts and repeated CUDA execution in one process")
             handle = space.kvspaceConnect(store.encode())
             try:
                 verify_launch_geometry(store, handle, target, launch)
+                verify_channel(store, handle, examples, target, temporary, launch)
                 verify_feature_lengths(store, handle, counts)
                 verify_shared_tensor(store, handle)
                 verify_external_release(store, handle)
