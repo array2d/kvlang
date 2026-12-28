@@ -54,15 +54,15 @@ def architecture(language):
     box(40, 72, 1160, 1.5, LINE, radius=0)
     for x, title, subtitle, color in (
         (40, "rwfunc", label("KVSpace address space", "KVSpace 统一寻址"), TEAL),
-        (446, "rwkernel", label("OS process memory", "操作系统进程内存"), CLAY),
+        (446, "rwkernel", label("Compiled code", "编译产物"), CLAY),
         (866, "ISA", label("Target machine instructions", "目标架构的机器指令"), BLUE),
     ):
         text(x, 142, title, 48, color, True, True)
         text(x, 181, subtitle, 24, INK, True)
     arrow(246, 126, 413, TEAL)
-    text(311, 112, "v9", 20, TEAL, True, True)
+    text(275, 112, "v9 · CPU", 20, TEAL, True, True)
     arrow(705, 126, 832, CLAY)
-    text(744, 112, "arch", 20, CLAY, True, True)
+    text(744, 112, ".isa", 20, CLAY, True, True)
     box(40, 207, 338, 300, "#edf7f4", "#b2d8d0", 18)
     text(62, 251, "/lib/score", 24, TEAL, True, True)
     for y, key, meaning in ((298, ".param", label("types", "参数类型")), (338, ".text", label("instructions", "指令槽"))):
@@ -75,11 +75,11 @@ def architecture(language):
     text(80, 440, "interpretrwfunc", 23, "#ffffff", True, True)
     text(80, 470, label("Interpret each instruction", "逐条解释执行"), 19, "#e0f7ef")
     box(446, 207, 337, 300, "#fff2ea", "#eac1ae", 18)
-    text(468, 251, "_score", 24, CLAY, True, True)
-    text(468, 298, "arch", 21, CLAY, True, True)
-    text(550, 298, label("target architecture", "目标架构"), 20)
-    text(468, 338, "body", 21, CLAY, True, True)
-    text(550, 338, label("machine code", "机器码"), 20)
+    text(468, 251, "/lib/_score", 24, CLAY, True, True)
+    text(468, 298, ".isa", 20, CLAY, True, True)
+    text(550, 298, "cpu/arm/aarch64", 19, mono=True)
+    text(468, 338, "cpu/aarch64", 19, CLAY, True, True)
+    text(611, 338, label("machine code", "机器码"), 19)
     box(466, 371, 297, 115, CLAY)
     arrow(358, 428, 460, TEAL)
     text(486, 407, "runtimec3", 20, "#ffffff", True, True)
@@ -89,7 +89,7 @@ def architecture(language):
     box(819, 277, 3, 161, CLAY, radius=0)
     for y, device, targets, note in (
         (207, "CPU", "aarch64   x86_64", label("Host executable pages", "本机进程可执行页")),
-        (366, "GPU", "sm_80     sm_90", label("GPU launch · planned", "GPU 发射 · 规划中")),
+        (366, "GPU", "sm_75  ·  _sum", "nvcc → cudaLaunchKernel"),
     ):
         arrow(820, y + 71, 854, CLAY)
         box(866, y, 334, 141, "#f0f4fc", "#c1d0e9", 18)

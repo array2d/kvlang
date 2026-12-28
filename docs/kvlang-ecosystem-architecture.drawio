@@ -29,8 +29,8 @@
         <mxCell id="9" parent="1" vertex="1" style="text;align=left;spacing=0;fontFamily=Menlo;fontSize=48;fontColor=#a14023;fontStyle=1;" value="rwkernel">
           <mxGeometry as="geometry" x="446" y="94" width="242" height="62.400000000000006" />
         </mxCell>
-        <mxCell id="10" parent="1" vertex="1" style="text;align=left;spacing=0;fontFamily=Arial;fontSize=24;fontColor=#211f20;fontStyle=1;" value="OS process memory">
-          <mxGeometry as="geometry" x="446" y="157" width="257" height="31.200000000000003" />
+        <mxCell id="10" parent="1" vertex="1" style="text;align=left;spacing=0;fontFamily=Arial;fontSize=24;fontColor=#211f20;fontStyle=1;" value="Compiled code">
+          <mxGeometry as="geometry" x="446" y="157" width="197" height="31.200000000000003" />
         </mxCell>
         <mxCell id="11" parent="1" vertex="1" style="text;align=left;spacing=0;fontFamily=Menlo;fontSize=48;fontColor=#345392;fontStyle=1;" value="ISA">
           <mxGeometry as="geometry" x="866" y="94" width="91" height="62.400000000000006" />
@@ -44,8 +44,8 @@
             <mxPoint as="targetPoint" x="413" y="126" />
           </mxGeometry>
         </mxCell>
-        <mxCell id="14" parent="1" vertex="1" style="text;align=left;spacing=0;fontFamily=Menlo;fontSize=20;fontColor=#096d65;fontStyle=1;" value="v9">
-          <mxGeometry as="geometry" x="311" y="92" width="25" height="26.0" />
+        <mxCell id="14" parent="1" vertex="1" style="text;align=left;spacing=0;fontFamily=Menlo;fontSize=20;fontColor=#096d65;fontStyle=1;" value="v9 · CPU">
+          <mxGeometry as="geometry" x="275" y="92" width="101" height="26.0" />
         </mxCell>
         <mxCell id="15" parent="1" edge="1" style="strokeColor=#a14023;strokeWidth=3;endArrow=open;">
           <mxGeometry as="geometry" relative="1">
@@ -53,7 +53,7 @@
             <mxPoint as="targetPoint" x="832" y="126" />
           </mxGeometry>
         </mxCell>
-        <mxCell id="16" parent="1" vertex="1" style="text;align=left;spacing=0;fontFamily=Menlo;fontSize=20;fontColor=#a14023;fontStyle=1;" value="arch">
+        <mxCell id="16" parent="1" vertex="1" style="text;align=left;spacing=0;fontFamily=Menlo;fontSize=20;fontColor=#a14023;fontStyle=1;" value=".isa">
           <mxGeometry as="geometry" x="744" y="92" width="50" height="26.0" />
         </mxCell>
         <mxCell id="17" parent="1" vertex="1" style="rounded=1;absoluteArcSize=1;arcSize=36;fillColor=#edf7f4;strokeColor=#b2d8d0;" value="">
@@ -101,20 +101,20 @@
         <mxCell id="31" parent="1" vertex="1" style="rounded=1;absoluteArcSize=1;arcSize=36;fillColor=#fff2ea;strokeColor=#eac1ae;" value="">
           <mxGeometry as="geometry" x="446" y="207" width="337" height="300" />
         </mxCell>
-        <mxCell id="32" parent="1" vertex="1" style="text;align=left;spacing=0;fontFamily=Menlo;fontSize=24;fontColor=#a14023;fontStyle=1;" value="_score">
-          <mxGeometry as="geometry" x="468" y="227" width="91" height="31.200000000000003" />
+        <mxCell id="32" parent="1" vertex="1" style="text;align=left;spacing=0;fontFamily=Menlo;fontSize=24;fontColor=#a14023;fontStyle=1;" value="/lib/_score">
+          <mxGeometry as="geometry" x="468" y="227" width="166" height="31.200000000000003" />
         </mxCell>
-        <mxCell id="33" parent="1" vertex="1" style="text;align=left;spacing=0;fontFamily=Menlo;fontSize=21;fontColor=#a14023;fontStyle=1;" value="arch">
-          <mxGeometry as="geometry" x="468" y="277" width="53" height="27.3" />
+        <mxCell id="33" parent="1" vertex="1" style="text;align=left;spacing=0;fontFamily=Menlo;fontSize=20;fontColor=#a14023;fontStyle=1;" value=".isa">
+          <mxGeometry as="geometry" x="468" y="278" width="50" height="26.0" />
         </mxCell>
-        <mxCell id="34" parent="1" vertex="1" style="text;align=left;spacing=0;fontFamily=Arial;fontSize=20;fontColor=#211f20;fontStyle=0;" value="target architecture">
-          <mxGeometry as="geometry" x="550" y="278" width="239" height="26.0" />
+        <mxCell id="34" parent="1" vertex="1" style="text;align=left;spacing=0;fontFamily=Menlo;fontSize=19;fontColor=#211f20;fontStyle=0;" value="cpu/arm/aarch64">
+          <mxGeometry as="geometry" x="550" y="279" width="180" height="24.7" />
         </mxCell>
-        <mxCell id="35" parent="1" vertex="1" style="text;align=left;spacing=0;fontFamily=Menlo;fontSize=21;fontColor=#a14023;fontStyle=1;" value="body">
-          <mxGeometry as="geometry" x="468" y="317" width="53" height="27.3" />
+        <mxCell id="35" parent="1" vertex="1" style="text;align=left;spacing=0;fontFamily=Menlo;fontSize=19;fontColor=#a14023;fontStyle=1;" value="cpu/aarch64">
+          <mxGeometry as="geometry" x="468" y="319" width="132" height="24.7" />
         </mxCell>
-        <mxCell id="36" parent="1" vertex="1" style="text;align=left;spacing=0;fontFamily=Arial;fontSize=20;fontColor=#211f20;fontStyle=0;" value="machine code">
-          <mxGeometry as="geometry" x="550" y="318" width="151" height="26.0" />
+        <mxCell id="36" parent="1" vertex="1" style="text;align=left;spacing=0;fontFamily=Arial;fontSize=19;fontColor=#211f20;fontStyle=0;" value="machine code">
+          <mxGeometry as="geometry" x="611" y="319" width="144" height="24.7" />
         </mxCell>
         <mxCell id="37" parent="1" vertex="1" style="rounded=1;absoluteArcSize=1;arcSize=24;fillColor=#a14023;strokeColor=none;" value="">
           <mxGeometry as="geometry" x="466" y="371" width="297" height="115" />
@@ -170,11 +170,11 @@
         <mxCell id="51" parent="1" vertex="1" style="text;align=left;spacing=0;fontFamily=Menlo;fontSize=24;fontColor=#345392;fontStyle=1;" value="GPU">
           <mxGeometry as="geometry" x="889" y="381" width="45" height="31.200000000000003" />
         </mxCell>
-        <mxCell id="52" parent="1" vertex="1" style="text;align=left;spacing=0;fontFamily=Menlo;fontSize=24;fontColor=#211f20;fontStyle=1;" value="sm_80     sm_90">
-          <mxGeometry as="geometry" x="889" y="422" width="227" height="31.200000000000003" />
+        <mxCell id="52" parent="1" vertex="1" style="text;align=left;spacing=0;fontFamily=Menlo;fontSize=24;fontColor=#211f20;fontStyle=1;" value="sm_75  ·  _sum">
+          <mxGeometry as="geometry" x="889" y="422" width="212" height="31.200000000000003" />
         </mxCell>
-        <mxCell id="53" parent="1" vertex="1" style="text;align=left;spacing=0;fontFamily=Arial;fontSize=20;fontColor=#595653;fontStyle=0;" value="GPU launch · planned">
-          <mxGeometry as="geometry" x="889" y="462" width="252" height="26.0" />
+        <mxCell id="53" parent="1" vertex="1" style="text;align=left;spacing=0;fontFamily=Arial;fontSize=20;fontColor=#595653;fontStyle=0;" value="nvcc → cudaLaunchKernel">
+          <mxGeometry as="geometry" x="889" y="462" width="297" height="26.0" />
         </mxCell>
         <mxCell id="54" parent="1" vertex="1" style="rounded=1;absoluteArcSize=1;arcSize=26;fillColor=#252828;strokeColor=none;" value="">
           <mxGeometry as="geometry" x="40" y="539" width="1160" height="66" />
@@ -244,8 +244,8 @@
         <mxCell id="9" parent="1" vertex="1" style="text;align=left;spacing=0;fontFamily=Menlo;fontSize=48;fontColor=#a14023;fontStyle=1;" value="rwkernel">
           <mxGeometry as="geometry" x="446" y="94" width="242" height="62.400000000000006" />
         </mxCell>
-        <mxCell id="10" parent="1" vertex="1" style="text;align=left;spacing=0;fontFamily=Arial;fontSize=24;fontColor=#211f20;fontStyle=1;" value="操作系统进程内存">
-          <mxGeometry as="geometry" x="446" y="157" width="192" height="31.200000000000003" />
+        <mxCell id="10" parent="1" vertex="1" style="text;align=left;spacing=0;fontFamily=Arial;fontSize=24;fontColor=#211f20;fontStyle=1;" value="编译产物">
+          <mxGeometry as="geometry" x="446" y="157" width="96" height="31.200000000000003" />
         </mxCell>
         <mxCell id="11" parent="1" vertex="1" style="text;align=left;spacing=0;fontFamily=Menlo;fontSize=48;fontColor=#345392;fontStyle=1;" value="ISA">
           <mxGeometry as="geometry" x="866" y="94" width="91" height="62.400000000000006" />
@@ -259,8 +259,8 @@
             <mxPoint as="targetPoint" x="413" y="126" />
           </mxGeometry>
         </mxCell>
-        <mxCell id="14" parent="1" vertex="1" style="text;align=left;spacing=0;fontFamily=Menlo;fontSize=20;fontColor=#096d65;fontStyle=1;" value="v9">
-          <mxGeometry as="geometry" x="311" y="92" width="25" height="26.0" />
+        <mxCell id="14" parent="1" vertex="1" style="text;align=left;spacing=0;fontFamily=Menlo;fontSize=20;fontColor=#096d65;fontStyle=1;" value="v9 · CPU">
+          <mxGeometry as="geometry" x="275" y="92" width="101" height="26.0" />
         </mxCell>
         <mxCell id="15" parent="1" edge="1" style="strokeColor=#a14023;strokeWidth=3;endArrow=open;">
           <mxGeometry as="geometry" relative="1">
@@ -268,7 +268,7 @@
             <mxPoint as="targetPoint" x="832" y="126" />
           </mxGeometry>
         </mxCell>
-        <mxCell id="16" parent="1" vertex="1" style="text;align=left;spacing=0;fontFamily=Menlo;fontSize=20;fontColor=#a14023;fontStyle=1;" value="arch">
+        <mxCell id="16" parent="1" vertex="1" style="text;align=left;spacing=0;fontFamily=Menlo;fontSize=20;fontColor=#a14023;fontStyle=1;" value=".isa">
           <mxGeometry as="geometry" x="744" y="92" width="50" height="26.0" />
         </mxCell>
         <mxCell id="17" parent="1" vertex="1" style="rounded=1;absoluteArcSize=1;arcSize=36;fillColor=#edf7f4;strokeColor=#b2d8d0;" value="">
@@ -316,20 +316,20 @@
         <mxCell id="31" parent="1" vertex="1" style="rounded=1;absoluteArcSize=1;arcSize=36;fillColor=#fff2ea;strokeColor=#eac1ae;" value="">
           <mxGeometry as="geometry" x="446" y="207" width="337" height="300" />
         </mxCell>
-        <mxCell id="32" parent="1" vertex="1" style="text;align=left;spacing=0;fontFamily=Menlo;fontSize=24;fontColor=#a14023;fontStyle=1;" value="_score">
-          <mxGeometry as="geometry" x="468" y="227" width="91" height="31.200000000000003" />
+        <mxCell id="32" parent="1" vertex="1" style="text;align=left;spacing=0;fontFamily=Menlo;fontSize=24;fontColor=#a14023;fontStyle=1;" value="/lib/_score">
+          <mxGeometry as="geometry" x="468" y="227" width="166" height="31.200000000000003" />
         </mxCell>
-        <mxCell id="33" parent="1" vertex="1" style="text;align=left;spacing=0;fontFamily=Menlo;fontSize=21;fontColor=#a14023;fontStyle=1;" value="arch">
-          <mxGeometry as="geometry" x="468" y="277" width="53" height="27.3" />
+        <mxCell id="33" parent="1" vertex="1" style="text;align=left;spacing=0;fontFamily=Menlo;fontSize=20;fontColor=#a14023;fontStyle=1;" value=".isa">
+          <mxGeometry as="geometry" x="468" y="278" width="50" height="26.0" />
         </mxCell>
-        <mxCell id="34" parent="1" vertex="1" style="text;align=left;spacing=0;fontFamily=Arial;fontSize=20;fontColor=#211f20;fontStyle=0;" value="目标架构">
-          <mxGeometry as="geometry" x="550" y="278" width="80" height="26.0" />
+        <mxCell id="34" parent="1" vertex="1" style="text;align=left;spacing=0;fontFamily=Menlo;fontSize=19;fontColor=#211f20;fontStyle=0;" value="cpu/arm/aarch64">
+          <mxGeometry as="geometry" x="550" y="279" width="180" height="24.7" />
         </mxCell>
-        <mxCell id="35" parent="1" vertex="1" style="text;align=left;spacing=0;fontFamily=Menlo;fontSize=21;fontColor=#a14023;fontStyle=1;" value="body">
-          <mxGeometry as="geometry" x="468" y="317" width="53" height="27.3" />
+        <mxCell id="35" parent="1" vertex="1" style="text;align=left;spacing=0;fontFamily=Menlo;fontSize=19;fontColor=#a14023;fontStyle=1;" value="cpu/aarch64">
+          <mxGeometry as="geometry" x="468" y="319" width="132" height="24.7" />
         </mxCell>
-        <mxCell id="36" parent="1" vertex="1" style="text;align=left;spacing=0;fontFamily=Arial;fontSize=20;fontColor=#211f20;fontStyle=0;" value="机器码">
-          <mxGeometry as="geometry" x="550" y="318" width="60" height="26.0" />
+        <mxCell id="36" parent="1" vertex="1" style="text;align=left;spacing=0;fontFamily=Arial;fontSize=19;fontColor=#211f20;fontStyle=0;" value="机器码">
+          <mxGeometry as="geometry" x="611" y="319" width="57" height="24.7" />
         </mxCell>
         <mxCell id="37" parent="1" vertex="1" style="rounded=1;absoluteArcSize=1;arcSize=24;fillColor=#a14023;strokeColor=none;" value="">
           <mxGeometry as="geometry" x="466" y="371" width="297" height="115" />
@@ -385,11 +385,11 @@
         <mxCell id="51" parent="1" vertex="1" style="text;align=left;spacing=0;fontFamily=Menlo;fontSize=24;fontColor=#345392;fontStyle=1;" value="GPU">
           <mxGeometry as="geometry" x="889" y="381" width="45" height="31.200000000000003" />
         </mxCell>
-        <mxCell id="52" parent="1" vertex="1" style="text;align=left;spacing=0;fontFamily=Menlo;fontSize=24;fontColor=#211f20;fontStyle=1;" value="sm_80     sm_90">
-          <mxGeometry as="geometry" x="889" y="422" width="227" height="31.200000000000003" />
+        <mxCell id="52" parent="1" vertex="1" style="text;align=left;spacing=0;fontFamily=Menlo;fontSize=24;fontColor=#211f20;fontStyle=1;" value="sm_75  ·  _sum">
+          <mxGeometry as="geometry" x="889" y="422" width="212" height="31.200000000000003" />
         </mxCell>
-        <mxCell id="53" parent="1" vertex="1" style="text;align=left;spacing=0;fontFamily=Arial;fontSize=20;fontColor=#595653;fontStyle=0;" value="GPU 发射 · 规划中">
-          <mxGeometry as="geometry" x="889" y="462" width="188" height="26.0" />
+        <mxCell id="53" parent="1" vertex="1" style="text;align=left;spacing=0;fontFamily=Arial;fontSize=20;fontColor=#595653;fontStyle=0;" value="nvcc → cudaLaunchKernel">
+          <mxGeometry as="geometry" x="889" y="462" width="297" height="26.0" />
         </mxCell>
         <mxCell id="54" parent="1" vertex="1" style="rounded=1;absoluteArcSize=1;arcSize=26;fillColor=#252828;strokeColor=none;" value="">
           <mxGeometry as="geometry" x="40" y="539" width="1160" height="66" />

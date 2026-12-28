@@ -3,7 +3,7 @@
   "meta": {
     "lang": "en",
     "title": "kvlang — from rwfunc to native machine code",
-    "description": "runtimec3 interprets rwfunc in KVSpace. v9 fuses operations into an architecture-specific rwkernel that runtimec3 calls through launchrwkernel.",
+    "description": "runtimec3 interprets functions in KVSpace and dispatches kernels by .isa. v9 fuses CPU code. nvcc compiles handwritten CUDA kernels separately.",
     "canonical": "https://kvlang.com/",
     "hreflangEn": "https://kvlang.com/",
     "hreflangZh": "https://kvlang.com/zh/",
@@ -11,15 +11,15 @@
     "alternateTitle": "README",
     "alternateHref": "https://raw.githubusercontent.com/array2d/kvlang/master/README.md",
     "ogTitle": "kvlang — from rwfunc to native machine code",
-    "ogDescription": "runtimec3 interprets rwfunc in KVSpace. v9 fuses operations into an architecture-specific rwkernel that runtimec3 calls through launchrwkernel.",
+    "ogDescription": "runtimec3 interprets functions in KVSpace and dispatches kernels by .isa. v9 fuses CPU code. nvcc compiles handwritten CUDA kernels separately.",
     "ogUrl": "https://kvlang.com/",
     "ogImage": "https://kvlang.com/img/kvlang-architecture.en.png",
     "ogImageWidth": "2480",
     "ogImageHeight": "1264",
     "twitterTitle": "kvlang — from rwfunc to native machine code",
-    "twitterDescription": "runtimec3 interprets rwfunc in KVSpace. v9 fuses operations into an architecture-specific rwkernel that runtimec3 calls through launchrwkernel.",
+    "twitterDescription": "runtimec3 interprets functions in KVSpace and dispatches kernels by .isa. v9 fuses CPU code. nvcc compiles handwritten CUDA kernels separately.",
     "twitterImage": "https://kvlang.com/img/kvlang-architecture.en.png",
-    "jsonLdDescription": "runtimec3 interprets rwfunc in KVSpace. v9 fuses operations into an architecture-specific rwkernel that runtimec3 calls through launchrwkernel."
+    "jsonLdDescription": "runtimec3 interprets functions in KVSpace and dispatches kernels by .isa. v9 fuses CPU code. nvcc compiles handwritten CUDA kernels separately."
   },
   "nav": {
     "home": "/",
@@ -79,17 +79,17 @@
         "featureClass": "feature",
         "title": "The computation",
         "body": "affine multiplies 3 by 4 and adds 5. score squares the intermediate value, 17.",
-        "code": "rwfunc score(int64 #value, int64 #scale, int64 #bias) -> (*int64 #result) {\n    affine(value, scale, bias) -> shifted:int64\n    _mul(shifted, shifted) -> *result\n}",
+        "code": "def score(*int64 #value, *int64 #scale, *int64 #bias) -> (*int64 #result) {\n    affine(*value, *scale, *bias) -> shifted:int64\n    _mul(shifted, shifted) -> *result\n}",
         "source": "README.md",
-        "codeHtml": "<pre class=\"code\"><code>rwfunc score(int64 #value, int64 #scale, int64 #bias) -> (*int64 #result) {\n    affine(value, scale, bias) -> shifted:int64\n    _mul(shifted, shifted) -> *result\n}</code></pre>"
+        "codeHtml": "<pre class=\"code\"><code>def score(*int64 #value, *int64 #scale, *int64 #bias) -> (*int64 #result) {\n    affine(*value, *scale, *bias) -> shifted:int64\n    _mul(shifted, shifted) -> *result\n}</code></pre>"
       },
       {
         "featureClass": "feature",
         "title": "Definitions and code in KVSpace",
-        "body": "The interpreter reads .param and .text. The compiler publishes N bytes of machine code under /rwkernel and keeps the original definition.",
-        "code": "/lib/score/.param/[0,-1]    int64\n/lib/score/.text/[1,0]      rwfunc    affine\n/lib/score/.text/[2,0]      rwkernel  _mul\n/rwkernel/llvm/_score       [N]uint8",
+        "body": "The interpreter reads parameters and instructions under /lib/score/. v9 publishes N bytes of machine code under /lib/_score/. The original function remains available.",
+        "code": "/lib/score/.param/[0,-1]    *int64 #value\n/lib/score/.text/[1,0]      rwfunc    affine\n/lib/score/.text/[2,0]      rwkernel  _mul\n/lib/_score/.isa            cpu/arm/aarch64\n/lib/_score/cpu/aarch64     [N]uint8",
         "source": "README.md",
-        "codeHtml": "<pre class=\"code\"><code>/lib/score/.param/[0,-1]    int64\n/lib/score/.text/[1,0]      rwfunc    affine\n/lib/score/.text/[2,0]      rwkernel  _mul\n/rwkernel/llvm/_score       [N]uint8</code></pre>"
+        "codeHtml": "<pre class=\"code\"><code>/lib/score/.param/[0,-1]    *int64 #value\n/lib/score/.text/[1,0]      rwfunc    affine\n/lib/score/.text/[2,0]      rwkernel  _mul\n/lib/_score/.isa            cpu/arm/aarch64\n/lib/_score/cpu/aarch64     [N]uint8</code></pre>"
       },
       {
         "featureClass": "feature single",
@@ -111,9 +111,9 @@
         "featureClass": "feature signature",
         "title": "Write a result or update it in place",
         "body": "A parameter is written as <code>type #name</code>. The first function writes a new result. The second reads and updates the same slot, declared once on the write side with <code>inplace</code>.",
-        "code": "lib main {\n    rwfunc add(int64 #a, int64 #b) -> (*int64 #c) {\n        a + b -> *c\n    }\n\n    rwfunc add_to(int64 #delta) -> (inplace *int64 #total) {\n        *total + delta -> *total\n    }\n}",
+        "code": "lib main {\n    def add(*int64 #a, *int64 #b) -> (*int64 #c) {\n        *a + *b -> *c\n    }\n\n    def add_to(*int64 #delta) -> (inplace *int64 #total) {\n        *total + *delta -> *total\n    }\n}",
         "source": "README.md",
-        "codeHtml": "<pre class=\"code\"><code>lib main {\n    rwfunc add(int64 #a, int64 #b) -> (*int64 #c) {\n        a + b -> *c\n    }\n\n    rwfunc add_to(int64 #delta) -> (inplace *int64 #total) {\n        *total + delta -> *total\n    }\n}</code></pre>"
+        "codeHtml": "<pre class=\"code\"><code>lib main {\n    def add(*int64 #a, *int64 #b) -> (*int64 #c) {\n        *a + *b -> *c\n    }\n\n    def add_to(*int64 #delta) -> (inplace *int64 #total) {\n        *total + *delta -> *total\n    }\n}</code></pre>"
       },
       {
         "featureClass": "feature single",
@@ -126,7 +126,7 @@
       {
         "featureClass": "feature single",
         "title": "Architecture and implementation",
-        "body": "Proposal #676 describes fusion and dispatch across architectures. v9 can emit CUDA source for supported functions. GPU launch is still planned. <a class=\"fact\" href=\"https://github.com/array2d/kvlang/issues/676\">Read proposal #676 →</a>",
+        "body": "v9 fuses CPU code. nvcc compiles handwritten CUDA kernels. Both builds can share a name. runtimec3 dispatches the build selected by .isa. <a class=\"fact\" href=\"https://github.com/array2d/kvlang/issues/676\">Read proposal #676 →</a>",
         "code": "",
         "source": "",
         "codeHtml": ""
@@ -135,19 +135,19 @@
     "ecosystem": {
       "title": "rwfunc → rwkernel → ISA",
       "lead": "An rwfunc defines the computation. An rwkernel sets the boundary of one launch. The target instruction set architecture (ISA) determines the machine instructions.",
-      "alt": "runtimec3 interprets rwfunc in KVSpace and uses launchrwkernel to dispatch native kernels by arch. The GPU path is planned.",
+      "alt": "runtimec3 interprets functions in KVSpace and dispatches kernels by .isa. v9 fuses CPU code. nvcc compiles handwritten CUDA kernels separately.",
       "layers": [
         {
           "title": "rwfunc · KVSpace",
           "body": "layout places typed definitions in /lib at O0. runtimec3 reads each instruction through interpretrwfunc. A nested function call creates a new frame."
         },
         {
-          "title": "rwkernel · Process memory",
-          "body": "v9 stores machine code and its target arch in KVSpace. runtimec3 validates the native artifact and copies its code into private executable pages in the OS process."
+          "title": "rwkernel · Compiled code",
+          "body": "v9 fuses KVLang functions and C code for the CPU. nvcc builds CUDA kernels separately. The same name can hold cpu/x86_64 and gpu/sm_75 builds."
         },
         {
           "title": "ISA · Machine instructions",
-          "body": "runtimec3 calls launchrwkernel to dispatch by arch. Native execution supports aarch64 and x86_64. GPU targets such as sm_80 and sm_90 are planned."
+          "body": "runtimec3 matches .isa to the binary and the device. The CPU reuses executable pages. The optional CUDA launcher calls cudaLaunchKernel."
         }
       ],
       "image": "/img/kvlang-architecture.en.png"
@@ -216,9 +216,9 @@
   "runtimes": {
     "heroTitle": "How runtimec3 launches a kernel",
     "heroLeads": [
-      "The interpreter reads a function from KVSpace. At a kernel call it passes the name, input and output slots to <strong>launchrwkernel</strong>. The kernel’s <strong>arch</strong> describes its target processor.",
+      "The interpreter reads definitions from KVSpace. It passes a kernel name and its input and output slots to <strong>launchrwkernel</strong>. The <strong>.isa</strong> key selects the full target architecture.",
       "For a compiled CPU kernel, runtimec3 checks the architecture, signature and source timestamps. It loads trusted code into private executable pages and reuses the entry while the sources remain unchanged.",
-      "Each artifact key currently holds a single native build. Selecting among builds for different architectures and launching a GPU kernel on the device are planned."
+      "CPU and GPU binaries can coexist under the same kernel name. With CUDA enabled, runtimec3 loads device code built by nvcc from KVSpace and uses cudaLaunchKernel for standalone kernels with fixed scalar parameters."
     ],
     "tableHeaders": [
       "Runtime",
@@ -356,7 +356,7 @@
     "footnote": "This historical catalog describes earlier integrations. See proposal #676 for the current execution model.",
     "meta": {
       "title": "How runtimec3 launches a kernel — kvlang",
-      "description": "runtimec3 interprets rwfunc in KVSpace. v9 fuses operations into an architecture-specific rwkernel that runtimec3 calls through launchrwkernel.",
+      "description": "runtimec3 interprets functions in KVSpace and dispatches kernels by .isa. v9 fuses CPU code. nvcc compiles handwritten CUDA kernels separately.",
       "canonical": "https://kvlang.com/runtimes/",
       "ogUrl": "https://kvlang.com/runtimes/",
       "alternateTitle": "README",

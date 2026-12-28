@@ -39,7 +39,7 @@ KVSPACE="$store" bin/kvspace tree /lib/math/
 bin/v9 emit "$store" /lib/math/positive_part llvm
 bin/v9 check "$store" /lib/ --statistics -fdiagnostics-format=json
 KVSPACE="$store" bin/kvspace tree /lib/_max/
-KVSPACE="$store" bin/kvspace tree /rwkernel/llvm/
+KVSPACE="$store" bin/kvspace tree /lib/math/_positive_part/
 ```
 
 `bin/v9 compile "$store" /lib/` 默认同时编译普通函数和可独立发布的 C 读写码。只需加速普通函数时，执行 `bin/v9 compile "$store" /lib/ --rwfunc-only`。目录级 `check` 也接受这个选项。v9 仍从 KVSpace 读取调用链上的 C 源码参与融合。上例可以生成 `math/_positive_part`，同时保留 `_max` 的源码，跳过它的独立发布。仍需单独调用的外语读写码要有可用的宿主实现或另外发布的产物。
@@ -57,12 +57,12 @@ KVSPACE="$store" bin/kvspace tree /rwkernel/llvm/
 | `/lib/math/_positive_part` | 编译入口的参数数量及来源 `math/positive_part` |
 | `/lib/math/_positive_part/.isa` | 发布时写入的执行架构，如 `cpu/arm/aarch64` 或 `cpu/x86/x86_64` |
 | `/lib/math/_positive_part/.param/[0,1]` | 编译后第一个写参 `int64 #result` |
+| `/lib/math/_positive_part/cpu/aarch64` | AArch64 机器码及装载属性 |
 | `/lib/math/positive_part/.param/[0,1]` | 原普通函数的第一个写参 `*int64 #result` |
 | `/lib/math/positive_part/.src` | 从 `def` 到配对右花括号的原始 UTF-8 字节 |
 | `/lib/math/positive_part/.text/[0,0]` | 读写数量和变长标志 |
 | `/lib/math/positive_part/.text/[1,0]` | 指令头和完整调用名 `_max` |
 | `/lib/math/positive_part/‥ctime` | 普通函数的定义时间 |
-| `/rwkernel/llvm/math/_positive_part` | 当前处理器可执行的机器码及装载属性 |
 
 `.param/`、`.text/`、线程实参和栈帧参数的坐标都用一个 `[2]int32` 路径段，按行、列排列。表中 `[0,-1]` 是显示形式，严格文本写作 `@[2]int32:0,-1`。直接把 `[0,-1]` 传给 KVSpace 会访问同名字符串键。
 
@@ -76,7 +76,7 @@ KVSPACE="$store" bin/kvspace tree /rwkernel/llvm/
 
 1. v9 读取普通函数及每个被展开函数的 `.src`，通过 `kvlangLayoutVisitSource` 复用解析和类型检查。核对 `.param` 的类型、别名和标志，以及 `.text/[0,0]` 的数量。需要从解释行切入或恢复的位置还要核对解释指令和操作数。
 2. 控制流和基础运算有直接的编译语义。v9 核对登记的实现身份。手写 C 由 Clang 的 C++ 接口从虚拟文件系统读取源文件、头文件和编译器提供的头文件。普通函数的程序输入、C 实现来源和编译产物都经过 KVSpace。
-3. 整函数可编译时，调用名末段加一个 `_`。独立手写的同名读写码与编译产物冲突时拒绝登记。局部融合使用独立的 `.region.<入口行>` 产物，保留解释入口。
+3. 整函数可编译时，调用名末段加一个 `_`。独立手写的同名读写码与编译产物冲突时拒绝登记。局部融合在原函数下按 `.region/<入口行>/cpu/<架构末段>` 发布，保留解释入口。
 4. 局部标量的读取与普通写参的写入先按控制流检查。遇到分支合流，v9 让 LLVM 消去不可达的未赋值路径，再用 Clang 的布尔求解器检查剩余路径的支配条件。仍不能证明时，读取诊断定位到具体读槽，缺少写入的诊断定位到写参定义。
 5. LLVM 的支配树、后支配树和循环分析用于确定区域边界。优化采用 O3 流程，当前关闭循环向量化和相邻标量向量化。无法证明别名、读写、错误位置或外部交互等价的部分保留解释或原调度。
 
@@ -110,7 +110,27 @@ KVSPACE="$store" bin/kvspace tree /rwkernel/llvm/
 - 可复用的直接尾调用保留当前帧。非尾递归只在能保存延续位置和活跃值时编译。原版双递归 `fib` 需要保留未完成的调用。可暂停的编译入口把恢复状态放回 KVSpace。递归读取字符串、数组、map 和结构体时，每次自调用须在原参数位传递原键。暂停帧只保存标量、绑定状态和成员索引，恢复时按原键重新绑定，进程地址不写入帧。
 - `bin/kvlang run "$store" /lib/test` 创建虚拟线程。运行中或等待宿主时可以用 `bin/kvlang resume "$store" "$vid"` 接续。失败位置由 `‥error` 和 `vthreaderrorlocation` 提供。宿主负责处理外部请求。
 
-## 二进制体与装载
+## 同一调用名的多个架构
+
+`/lib/math/_sum/cpu/x86_64` 和 `/lib/math/_sum/gpu/sm_75` 可以同时存在。短路径只保留设备类别和架构末段。发布者先写入产物，再用 `/lib/math/_sum/.isa` 选定完整架构。runtimec3 核对该值、产物的属性 3 和实际设备，三者一致才发射。切换目标或重新发布后，下一次调用重新装载。v9 拒绝覆盖短路径相同、完整架构不同的产物。
+
+局部融合以普通函数和入口行定位。例如 `/lib/math/foo/.region/3/cpu/aarch64` 的选择键是 `/lib/math/foo/.region/3/.isa`。同一命名规则可表达 `/lib/math/foo/.region/3/gpu/sm_75`。目前 v9 只编译 CPU 代码，CUDA 发射仅支持独立读写码。
+
+### 在 NVIDIA GPU 上验证
+
+在装有 NVIDIA GPU 的 Linux 主机上，准备 CUDA Toolkit 12.8 或更高版本。驱动须提供 CUDA 13.2 的 `cuKernelGetParamCount`，以便装载时核对设备入口的参数个数。默认构建只启用 CPU。
+
+```sh
+make runtimec3 KVLANG_CUDA=ON
+cmake --build build/runtimec3 --target test_cuda
+ctest --test-dir build/runtimec3 -R '^cuda$' --output-on-failure
+```
+
+[测试](../../runtimec3/rwkernellaunch/tests/cuda.cu) 用 `nvcc --cubin` 编译手写的 `_sum`。测试宿主把设备二进制、签名和来源时间写入 KVSpace，再将 `.isa` 设为设备的完整架构。RTX 2060 对应 `gpu/nvidia/turing/sm_75`。同一段 KVLang 代码调用 `math/_sum`，切换选择键即可验证两种实现。
+
+[CUDA 发射器](../../runtimec3/rwkernellaunch/gpu/cuda.c) 直接从 KVSpace 取出设备二进制，用 `cudaLibraryLoadData` 装载，按调用名末段查找符号。它核对 `.param/` 和属性 4 的定长标量签名。设备入口的三个参数依次是读区地址、写区地址和 64 位行数。每行按参数顺序连续存放，每槽 64 位。发射器复用已装载的程序和设备缓冲区，每次发射仍需传入读区并取回写区。可选参数、原地写入和调用帧绑定均未开放。
+
+## CPU 二进制体与装载
 
 发布值的 16 字节头属于 KVSpace。值体从机器指令入口开始，必要时附带已解析的只读常量。x86-64 支持解析已识别的本地常量池引用。无法解析的重定位禁止发布。机器码的元信息保存在值属性中。
 
