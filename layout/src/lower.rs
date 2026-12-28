@@ -3379,17 +3379,16 @@ fn walk_inst(
     check_declared_write_slots(s, tm, annotated, diags);
     check_implicit_deref_member(e, tm, declared, diags);
     check_resolve_write_slot(s, e, tm, diags);
-    if (e.op == "compactarray/set") && e.args.len() >= 2 {
-        if let Some(w) = s.writes.first() {
-            if let Some(cty) = declared.get(w) {
-                let elem = container_elem(cty);
-                if let Some(kind) = elem {
-                    if builtin::is_num_kind(&kind) {
-                        if let Some(v) = e.args.last() {
-                            check_element(&kind, v, tm, diags);
-                        }
-                    }
-                }
+    if e.op == "compactarray/set" {
+        if let Some((value, coordinates)) = e.args.split_last() {
+            for coordinate in coordinates {
+                check_assignable("int64", &arg_type(coordinate, tm), diags);
+            }
+            let element = s.writes.first()
+                .and_then(|name| resolve_slot_type(name, tm, structs, declared))
+                .and_then(|array| container_elem(&array));
+            if let Some(kind) = element.filter(|kind| builtin::is_num_kind(kind)) {
+                check_element(&kind, value, tm, diags);
             }
         }
     }

@@ -472,6 +472,9 @@ impl Expr {
             }
             return s;
         }
+        if self.call_kind == CallKind::Syntax && self.op == "compactarray/at" {
+            return subscript(&self.args[0].string_prec(200), &self.args[1..]);
+        }
         if self.call_kind == CallKind::Syntax && self.op == "map/new" {
             return group_literal(&self.args, self.named_members);
         }
@@ -611,12 +614,9 @@ impl Instruction {
     }
 }
 
-fn idx_string(e: &Expr) -> String {
-    if e.quote == b'"' {
-        format!("\"{}\"", e.val)
-    } else {
-        e.to_string()
-    }
+fn subscript(base: &str, indices: &[Expr]) -> String {
+    let coordinates = indices.iter().map(Expr::to_string).collect::<Vec<_>>().join(", ");
+    if base.starts_with('*') { format!("({base})[{coordinates}]") } else { format!("{base}[{coordinates}]") }
 }
 
 impl fmt::Display for Instruction {
@@ -625,21 +625,14 @@ impl fmt::Display for Instruction {
             Some(e) => e,
             None => return write!(f, ""),
         };
-        let writes = self.join_typed_writes();
-        if e.op == "set" && e.args.len() >= 3 && self.arrow_left {
-            let base = e.args[0].to_string();
-            let idx = idx_string(&e.args[1]);
-            let val = e.args[2].to_string();
-            return write!(f, "{base}[{idx}]{}{val}", self.left_arrow());
-        }
-        let mut s = e.to_string();
-        if e.op == "at" && e.args.len() >= 2 {
-            if e.args[1].quote == b'"' {
-                s = format!("{}.{}", e.args[0], e.args[1].val);
-            } else {
-                s = format!("{}[{}]", e.args[0], e.args[1]);
-            }
-        }
+        let mut writes = self.join_typed_writes();
+        let mut s = if e.call_kind == CallKind::Syntax && e.op == "compactarray/set" {
+            let (value, indices) = e.args.split_last().unwrap();
+            writes = subscript(&writes, indices);
+            value.to_string()
+        } else {
+            e.to_string()
+        };
         if !self.writes.is_empty() {
             if self.arrow_left {
                 s = format!("{writes}{}{s}", self.left_arrow());

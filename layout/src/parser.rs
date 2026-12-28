@@ -57,46 +57,27 @@ fn valid_segment(segment: &Token) -> bool {
         && (segment.kind != Kind::Ident || symbol::lookup(&segment.value).word.is_empty())
 }
 
-fn canonical_write_slot_text(text: &str) -> String {
-    let mut current = text.trim();
-    loop {
-        if current.len() < 2 || !current.starts_with('(') || !current.ends_with(')') {
-            break;
+struct WriteSlot {
+    name: String,
+    datatype: String,
+    indices: Vec<Expr>,
+}
+
+impl WriteSlot {
+    fn assign(mut self, value: Expr, arrow_left: bool) -> Instruction {
+        let (expression, write_types) = if self.indices.is_empty() {
+            (value, vec![self.datatype])
+        } else {
+            self.indices.push(value);
+            (ast::call("compactarray/set", self.indices), Vec::new())
+        };
+        Instruction {
+            writes: vec![self.name],
+            write_types,
+            expr: Some(expression),
+            arrow_left,
+            ..Instruction::default()
         }
-        let inner = current[1..current.len() - 1].trim();
-        let mut depth = 0i32;
-        let mut paired = true;
-        for byte in inner.bytes() {
-            match byte {
-                b'(' => depth += 1,
-                b')' => {
-                    depth -= 1;
-                    if depth < 0 {
-                        paired = false;
-                        break;
-                    }
-                }
-                _ => {}
-            }
-        }
-        if !paired || depth != 0 || inner.is_empty() {
-            break;
-        }
-        current = inner;
-    }
-    let Some(name) = current.strip_prefix('*') else {
-        return text.to_string();
-    };
-    let mut characters = name.chars();
-    let Some(first) = characters.next() else {
-        return text.to_string();
-    };
-    let identifier_start = first == '_' || first.is_alphabetic();
-    let identifier_rest = characters.all(|c| c == '_' || c.is_alphanumeric());
-    if identifier_start && identifier_rest {
-        current.to_string()
-    } else {
-        text.to_string()
     }
 }
 
@@ -1030,18 +1011,13 @@ impl Parser {
         let pos = self.peek().pos;
         let mut instructions = match self.instruction_form() {
             Some(":") => {
-                let (name, ty) = self.parse_write_slot();
-                let operation = if super::langtype::is_xvaluegroup(&ty) { "map/new" } else { "[]" };
-                vec![Instruction {
-                    writes: vec![name],
-                    write_types: vec![ty],
-                    expr: Some(ast::call(operation, Vec::new())),
-                    ..Instruction::default()
-                }]
+                let slot = self.parse_write_slot();
+                let operation = if super::langtype::is_xvaluegroup(&slot.datatype) { "map/new" } else { "[]" };
+                vec![slot.assign(ast::call(operation, Vec::new()), false)]
             }
             Some(arrow) => {
                 let arrow_left = arrow == "=";
-                let ((writes, write_types), mut reads) = if arrow_left {
+                let (slots, mut reads) = if arrow_left {
                     let slots = self.collect_write_list();
                     self.expect(Kind::Arrow);
                     (slots, self.parse_read_list())
@@ -1050,26 +1026,17 @@ impl Parser {
                     self.expect(Kind::Arrow);
                     (self.collect_write_list(), reads)
                 };
-                if reads.len() == 1 {
-                    vec![Instruction {
-                        expr: reads.pop(),
-                        writes,
-                        write_types,
-                        arrow_left,
-                        ..Instruction::default()
-                    }]
-                } else {
-                    if reads.len() != writes.len() {
-                        self.error_at(pos, format!("multi-assignment arity mismatch: {} reads vs {} writes", reads.len(), writes.len()));
+                if reads.len() == 1 && slots.len() > 1 {
+                    if slots.iter().any(|slot| !slot.indices.is_empty()) {
+                        self.error_at(pos, "多写参调用需要直接绑定键，数组下标请单独赋值".into());
                     }
-                    reads.into_iter().zip(writes.into_iter().zip(write_types))
-                        .map(|(value, (name, ty))| Instruction {
-                            expr: Some(value),
-                            writes: vec![name],
-                            write_types: vec![ty],
-                            arrow_left,
-                            ..Instruction::default()
-                        }).collect()
+                    let (writes, write_types) = slots.into_iter().map(|slot| (slot.name, slot.datatype)).unzip();
+                    vec![Instruction { expr: reads.pop(), writes, write_types, arrow_left, ..Instruction::default() }]
+                } else {
+                    if reads.len() != slots.len() {
+                        self.error_at(pos, format!("multi-assignment arity mismatch: {} reads vs {} writes", reads.len(), slots.len()));
+                    }
+                    slots.into_iter().zip(reads).map(|(slot, value)| slot.assign(value, arrow_left)).collect()
                 }
             }
             None => self.parse_pratt(0).map(|value| Instruction {
@@ -1083,7 +1050,6 @@ impl Parser {
         }
         for instruction in &mut instructions {
             instruction.pos = pos;
-            self.desugar_subscript_write(instruction);
             self.check_write_type_match(instruction);
             let expression = instruction.expr.as_ref().unwrap();
             self.check_sparse_usage(expression, instruction.writes.len() == 1);
@@ -1095,10 +1061,14 @@ impl Parser {
     }
 
     fn parse_read_list(&mut self) -> Vec<Expr> {
+        self.parse_expressions("缺少读表达式，未绑定的 optional 参数位须写 _")
+    }
+
+    fn parse_expressions(&mut self, missing: &str) -> Vec<Expr> {
         let mut reads = Vec::new();
         loop {
             let Some(value) = self.parse_pratt(0) else {
-                self.error_at(self.peek().pos, "缺少读表达式，未绑定的 optional 参数位须写 _".into());
+                self.error_at(self.peek().pos, missing.into());
                 break;
             };
             reads.push(value);
@@ -1164,15 +1134,7 @@ impl Parser {
                         src_name: String::new(),
                     });
                 }
-                self.advance();
-                let mut indices = Vec::new();
-                while self.peek().kind != Kind::RBrack && self.peek().kind != Kind::EOF {
-                    if self.eat(Kind::Comma) {
-                        continue;
-                    }
-                    self.parse_list_item(&mut indices, "subscript");
-                }
-                self.expect(Kind::RBrack);
+                let indices = self.parse_subscript();
                 let is_path = left.is_leaf() && left.val.starts_with('/');
                 let mut args = vec![left];
                 args.extend(indices);
@@ -1519,10 +1481,18 @@ impl Parser {
             && matches!(self.peek_at(4).kind, Kind::PathSeparator | Kind::LBrack)
     }
 
-    fn collect_write_list(&mut self) -> (Vec<String>, Vec<String>) {
+    fn parse_subscript(&mut self) -> Vec<Expr> {
+        self.expect(Kind::LBrack);
+        let indices = self.parse_expressions("下标需要整数表达式");
+        if !self.eat(Kind::RBrack) {
+            self.error_at(self.peek().pos, "unterminated `[` in subscript".into());
+        }
+        indices
+    }
+
+    fn collect_write_list(&mut self) -> Vec<WriteSlot> {
         let grouped = !self.dereferenced_base() && self.eat(Kind::LParen);
         let mut writes = Vec::new();
-        let mut types = Vec::new();
         loop {
             if grouped {
                 self.skip_newlines_and_comments();
@@ -1540,9 +1510,7 @@ impl Parser {
                     break;
                 }
             }
-            let (name, ty) = self.parse_write_slot();
-            writes.push(name);
-            types.push(ty);
+            writes.push(self.parse_write_slot());
             if !self.eat(Kind::Comma) {
                 break;
             }
@@ -1551,7 +1519,7 @@ impl Parser {
             self.skip_newlines_and_comments();
             self.expect(Kind::RParen);
         }
-        (writes, types)
+        writes
     }
 
     fn check_deref_operand(&mut self, arg: &Expr, pos: Pos) {
@@ -1616,14 +1584,14 @@ impl Parser {
         })
     }
 
-    fn parse_write_slot(&mut self) -> (String, String) {
+    fn parse_write_slot(&mut self) -> WriteSlot {
         let token = self.advance();
         let mut name = match token.kind {
             Kind::LParen => {
                 self.advance();
                 let pointer = self.advance().value;
                 self.expect(Kind::RParen);
-                format!("(*{pointer})")
+                if self.peek().kind == Kind::LBrack { format!("*{pointer}") } else { format!("(*{pointer})") }
             }
             Kind::Ident if token.value == ast::DEREF_OP => {
                 let pointer = self.expect(Kind::Ident).value;
@@ -1659,52 +1627,15 @@ impl Parser {
                 name.push_str(&segment.val);
             }
         }
-        if self.eat(Kind::LBrack) {
-            name.push('[');
-            let mut depth = 1;
-            while depth > 0 {
-                match self.peek().kind {
-                    Kind::RBrack => depth -= 1,
-                    Kind::LBrack => depth += 1,
-                    Kind::Newline | Kind::EOF | Kind::Arrow | Kind::RBrace => {
-                        self.error_at(self.peek().pos, format!("unterminated `[` in write slot {name:?}"));
-                        break;
-                    }
-                    _ => {}
-                }
-                name.push_str(&self.advance().value);
-            }
-        }
+        let indices = if self.peek().kind == Kind::LBrack { self.parse_subscript() } else { Vec::new() };
         if self.eat(Kind::GroupSuffix) {
             name.push('/');
         }
-        let typ = self.declaration_type(token.pos, &name);
-        (name, typ)
-    }
-
-    fn desugar_subscript_write(&mut self, inst: &mut Instruction) {
-        if inst.writes.len() != 1 || !inst.writes[0].contains('[') {
-            return;
+        let datatype = self.declaration_type(token.pos, &name);
+        if !indices.is_empty() && (!datatype.is_empty() || name.ends_with('/')) {
+            self.error_at(token.pos, "数组下标用于写入已有元素，不能声明新键".into());
         }
-        let s = inst.writes[0].clone();
-        let br = s.find('[').unwrap_or(s.len());
-        let arr = &s[..br];
-        if arr.ends_with('/') {
-            return;
-        }
-        let idxs = s[br + 1..].strip_suffix(']').unwrap_or("");
-        let arr_canonical = canonical_write_slot_text(arr);
-        let e = inst.expr.take();
-        let mut args = Vec::new();
-        for idx in idxs.split(',').map(|x| x.trim()) {
-            if !idx.is_empty() {
-                args.push(ast::leaf(idx));
-            }
-        }
-        args.push(e.unwrap_or(ast::leaf("")));
-        inst.expr = Some(ast::call("compactarray/set", args));
-        inst.writes = vec![arr_canonical];
-        inst.write_types = Vec::new();
+        WriteSlot { name, datatype, indices }
     }
 
     fn check_write_type_match(&mut self, inst: &Instruction) {

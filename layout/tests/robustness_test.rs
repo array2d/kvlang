@@ -168,6 +168,45 @@ fn vet_rejects_what_compile_rejects() {
 }
 
 #[test]
+fn array_coordinates_use_expressions_on_both_sides() {
+    let source = "def fill(*int64 #width) -> (inplace *[8]int64 #output) {
+        offsets:[2]int64 = [1, 2]
+        row:int64 = 1
+        41 -> (*output)[row × *width + 2]
+        (*output)[row × *width + offsets[0]] = (*output)[row × *width + 2] + 1
+    }
+    def scatter(*int64 #row, *int64 #column) -> (inplace *[2,4]int64 #matrix) {
+        55 -> (*matrix)[*row - 1, *column + 1]
+    }";
+    let formatted = kvlanglayout::format(source).unwrap();
+    assert!(formatted.contains("41 -> (*output)[row × *width + 2]"), "{formatted}");
+    assert!(formatted.contains("(*output)[row × *width + offsets[0]] = (*output)[row × *width + 2] + 1"));
+    assert_eq!(kvlanglayout::format(&formatted).unwrap(), formatted);
+    let mut library = store();
+    compile(&mut library.kv, source).unwrap();
+    let fill = plane(&mut library.kv, "fill");
+    let scatter = plane(&mut library.kv, "scatter");
+    let operations = fill.values().map(|(name, _)| name.as_str()).collect::<Vec<_>>();
+    assert_eq!(operations.iter().filter(|&&op| op == "compactarray/_set").count(), 2);
+    assert_eq!(operations.iter().filter(|&&op| op == "compactarray/_at").count(), 2);
+    assert_eq!(scatter[&1].0, "_sub");
+    assert_eq!(scatter[&2].0, "_add");
+    assert_eq!(scatter[&3].0, "compactarray/_set");
+    for row in 1..=2 {
+        let result = slot(&mut library.kv, &format!("/lib/scatter/.text/@[2]int32:{row},1"));
+        assert_eq!(scatter[&3].1[row - 1], result);
+    }
+    compile(&mut library.kv, &formatted).unwrap();
+    assert_eq!(plane(&mut library.kv, "fill"), fill);
+    assert_eq!(plane(&mut library.kv, "scatter"), scatter);
+    for invalid in ["1.5", "true", "row,", "row 1", "", "row +"] {
+        let source = source.replacen("row × *width + 2", invalid, 1);
+        assert!(compile(&mut library.kv, &source).is_err(), "{source}");
+        assert_eq!(plane(&mut library.kv, "fill"), fill);
+    }
+}
+
+#[test]
 fn malformed_write_slots_are_errors_not_panics() {
     for (src, line, col, needle) in [
         (
