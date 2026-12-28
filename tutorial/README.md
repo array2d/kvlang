@@ -118,6 +118,29 @@ bin/kvlang run "$store" /lib/tutorial/print_predictions --read=/output
 
 决定放弃已暂停的计算时，运行 `bin/kvlang discard "$store" "$vid"`。该操作会删除线程栈，释放栈上的显存张量。调用方传入的原键保留，已发生的写入不会回滚。暂停提示只在交出执行权后输出。进程异常中断不会自动生成可恢复的暂停点。
 
+### 同一进程连续接管请求
+
+在终端二执行下面的例子。每次用 `--steps=0` 建立独立的虚拟线程，交给同一个常驻进程计算。两次都应输出 `5.5`。
+
+```bash
+python3 -B - "$store" <<'PY'
+import subprocess
+import sys
+from tutorial.cuda.test import execute, execution_channel, runner
+
+store = sys.argv[1]
+with execution_channel(store) as submit:
+    for _ in range(2):
+        identifier = execute(store, "/lib/tutorial/dot_product", 0)
+        try:
+            print("".join(submit(identifier)), end="")
+        finally:
+            subprocess.run([runner, "discard", store, identifier], check=True)
+PY
+```
+
+宿主用一对本地套接字连接 `bin/kvlang resume "$store" --channel=<描述符>`。一次提交一个十进制线程号和换行，收到 `线程号 状态码` 后再提交下一次。程序输出单独走标准输出。流式生成时，宿主可发送 `-线程号` 和换行请求取消。执行进程在下一次宿主调用前停止并返回 `-ECANCELED`。已结束的线程保留原结果，迟到的取消不影响下一次请求。
+
 所有需要恢复的任务完成后，在终端一按 Ctrl+C 结束 holder。提前退出会撤销尚存的分配，重启后可以处理积压的回收通知，已失效的显存数据无法恢复。
 
 新增示例时，测试程序会把文件名去掉编号，并把连字符换成下划线。例如 `03-dot-product.kv` 对应 `lib tutorial` 中的 `def dot_product() -> ()`。文件头的 `// 期望输出` 按逗号分隔各行。读写码的文件名、声明末段和 CUDA 导出符号要一致，例如 `_dot4.cu`、`cuda/_dot4` 和 `_dot4`。
