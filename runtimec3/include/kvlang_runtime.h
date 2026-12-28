@@ -11,6 +11,7 @@ typedef struct {
     void *kvspace;
     struct RWKernelPage *pages;
     uint32_t active;
+    struct CudaTensors *cuda_tensors;
 } KVLangRuntime;
 
 int checkrwkernel(KVLangRuntime *runtime, const char *name);

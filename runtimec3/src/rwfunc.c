@@ -248,7 +248,7 @@ static int parameter_declaration(Slot declaration, Slice *type, uint8_t *flags) 
     return 0;
 }
 
-int rwkernel_check_scalar_parameters(void *space, const RWKernel *kernel) {
+int rwkernel_check_parameters(void *space, const RWKernel *kernel, RWKernelParameter *layout) {
     kvspace_anchor_t parameters;
     REQUIRE_SUCCESS(kvspaceAnchorOf(space, ".param/", 7, &kernel->definition, KVSPACE_TEXT_LITERAL, &parameters));
     int slots = kernel->read_count + kernel->write_count;
@@ -263,7 +263,21 @@ int rwkernel_check_scalar_parameters(void *space, const RWKernel *kernel) {
         Slice type;
         uint8_t flags;
         REQUIRE_SUCCESS(parameter_declaration(declaration, &type, &flags));
-        if (flags || !kernel->signature[index] || scalar_type(type) != kernel->signature[index]) return -ENOEXEC;
+        uint8_t binding = kernel->signature[index];
+        if (!rwkernel_array_parameter(binding)) {
+            if (flags || !binding || scalar_type(type) != binding) return -ENOEXEC;
+            layout[index] = (RWKernelParameter){sizeof(uint64_t), false};
+            continue;
+        }
+        if ((column < 0) != (binding == RWKERNEL_READ_ARRAY) ||
+            flags != (binding == RWKERNEL_INPLACE_ARRAY ? 2 : 0)) return -ENOEXEC;
+        size_t prefix = type.length >= 3 && !memcmp(type.data, "[+]", 3) ? 3 :
+                        type.length >= 2 && !memcmp(type.data, "[]", 2) ? 2 : 0;
+        CompactShape shape;
+        int status = prefix ? compact_element((Slice){type.data + prefix, type.length - prefix}, &shape)
+                            : compact_shape(type, NULL, 0, NULL, &shape);
+        if (status) return -ENOEXEC;
+        layout[index] = (RWKernelParameter){shape.width, prefix != 0};
     }
     return 0;
 }
@@ -501,11 +515,12 @@ static int bind_group(void *space, const kvspace_anchor_t *anchor, Slice path, u
     return 0;
 }
 
-static int prepare_output(const Frame *frame, Slice path, Slice declared, const char *type, Slot *output) {
+static int prepare_output(const Frame *frame, Slice path, Slice declared, const char *type, Slot *output,
+                          KVLangRuntime *device) {
     bool structure = !strncmp(type, "/lib/", 5);
     if (!structure && type[0] != '[') return output ? -EINVAL : 0;
     bool dynamic = type[1] == ']' || type[1] == '+';
-    if (dynamic && !output) return 0;
+    if (!structure && !output) return 0;
     Slot target;
     int status = lookup_key(frame->space, NULL, path.data, path.length, KVSPACE_KEY_BINARY, &target);
     if (!status) {
@@ -518,6 +533,14 @@ static int prepare_output(const Frame *frame, Slice path, Slice declared, const 
         REQUIRE_SUCCESS(slot_struct_prototype(frame->space, &frame->library, type));
         if (!kvlangXvalueNewKey(frame->space, path.data, path.length, NULL, KVSPACE_KEY_BINARY, NULL, 0, type))
             return -ENOMEM;
+    } else if (device) {
+#ifdef KVLANG_CUDA
+        CompactShape shape;
+        REQUIRE_SUCCESS(compact_shape(declared, NULL, 0, NULL, &shape));
+        REQUIRE_SUCCESS(rwkernel_cuda_allocate(device, path, type, shape.bytes));
+#else
+        return -ENOTSUP;
+#endif
     } else {
         REQUIRE_SUCCESS(compact_create(frame->space, path, NULL, type, NULL, 0));
     }
@@ -546,8 +569,7 @@ typedef union {
 
 static bool needs_view(uint8_t type) {
     type &= ~RWKERNEL_OPTIONAL;
-    return rwkernel_group_binding(type) || type == RWKERNEL_READ_ARRAY || type == RWKERNEL_WRITE_TEXT ||
-           type == RWKERNEL_WRITE_ARRAY || type == RWKERNEL_INPLACE_ARRAY;
+    return rwkernel_group_binding(type) || rwkernel_array_parameter(type) || type == RWKERNEL_WRITE_TEXT;
 }
 
 static size_t count_views(const uint8_t *types, size_t slots, bool *groups) {
@@ -559,11 +581,13 @@ static size_t count_views(const uint8_t *types, size_t slots, bool *groups) {
     return views;
 }
 
-static int bind_array(Slot operand, KVLangArrayBinding *array) {
+static int bind_array(Slot operand, KVLangArrayBinding *array, bool device) {
+    if (slot_storage(operand) != (device ? KVSPACE_STORAGE_DEVICE_MEMORY : KVSPACE_STORAGE_INLINE)) return -EXDEV;
     CompactShape shape;
-    REQUIRE_SUCCESS(compact_inspect(operand, array->dimensions, &shape));
+    REQUIRE_SUCCESS(compact_shape(operand.type, NULL, 0, array->dimensions, &shape));
+    if (operand.body.length != (device ? sizeof(uint64_t) : shape.bytes)) return -EBADMSG;
     array->data = operand.body.data;
-    array->elements = shape.bytes / sizeof(int64_t);
+    array->elements = shape.elements;
     array->rank = shape.rank;
     return 0;
 }
@@ -579,12 +603,12 @@ static int read_field(const KVLangGroupBinding *group, const void *path, uint64_
         *(uint64_t *)value = (uintptr_t)(field.body.data - KVSPACE_XVALUE_HEAD_LEN);
         return 0;
     }
-    if (*type == '[') return bind_array(field, value);
+    if (*type == '[') return bind_array(field, value, false);
     return scalar(field, &kind, value);
 }
 
 static int read_operand(const Frame *frame, int column, uint8_t *type, uint64_t *value,
-                        ArgumentView *view, const char *compiled) {
+                        ArgumentView *view, const char *compiled, bool device) {
     Slot operand;
     REQUIRE_SUCCESS(instruction_slot(frame, frame->position.row, column, &operand));
     if (unbound_argument(operand)) {
@@ -622,7 +646,7 @@ static int read_operand(const Frame *frame, int column, uint8_t *type, uint64_t 
         if (!slot_type_matches(declared, operand.type)) return -EINVAL;
         *type = RWKERNEL_READ_ARRAY;
         *value = (uintptr_t)&view->array;
-        return bind_array(operand, &view->array);
+        return bind_array(operand, &view->array, device);
     }
     if (*type) {
         *value = operand.body.data - kvspaceXvalueInProcessAddress(frame->space) - KVSPACE_XVALUE_HEAD_LEN;
@@ -635,6 +659,7 @@ typedef struct {
     const Frame *frame;
     const char *target;
     ArgumentView **next_view;
+    KVLangRuntime *device;
 } Invocation;
 
 static int bind_output(const void *context, int column, uint8_t signature, uint8_t *tag, uint64_t *value) {
@@ -661,23 +686,27 @@ static int bind_output(const void *context, int column, uint8_t signature, uint8
         REQUIRE_SUCCESS(target_parameter(frame, call->target, strlen(call->target), column, &declared, NULL));
         REQUIRE_SUCCESS(destination(frame, column, key, &actual, &binding));
         if (actual.length && !slot_type_matches(declared, actual)) return -EINVAL;
+        if (actual.length) declared = actual;
         REQUIRE_SUCCESS(type_text(declared, type));
         REQUIRE_SUCCESS(encode_key(&binding, key, NULL));
         Slot array;
-        int status = prepare_output(frame, binding.path, declared, type, &array);
+        int status = call->device && signature == RWKERNEL_INPLACE_ARRAY
+            ? lookup_key(frame->space, NULL, binding.path.data, binding.path.length, KVSPACE_KEY_BINARY, &array)
+            : prepare_output(frame, binding.path, declared, type, &array, call->device);
         if (status == -ENOENT) {
             *value = 0;
             *tag = RWKERNEL_UNINITIALIZED;
             return 0;
         }
         if (status) return status;
+        if (!slot_type_matches(declared, array.type)) return -EINVAL;
         ArgumentView *view = (*call->next_view)++;
         *value = (uintptr_t)&view->array;
-        return bind_array(array, &view->array);
+        return bind_array(array, &view->array, call->device != NULL);
     }
     if (!(signature & RWKERNEL_INPLACE_SCALAR)) return 0;
     uint8_t type;
-    int status = read_operand(frame, column, &type, value, NULL, NULL);
+    int status = read_operand(frame, column, &type, value, NULL, NULL, false);
     if (status == -ENOENT) {
         *tag = RWKERNEL_UNINITIALIZED;
         return 0;
@@ -845,7 +874,7 @@ static int bind_parameter(const Frame *frame, const Frame *caller, int column, c
         return -EINVAL;
     REQUIRE_SUCCESS(encode_key(&binding, source, NULL));
     Slice path = binding.path;
-    if (column > 0) REQUIRE_SUCCESS(prepare_output(frame, path, declared, type, NULL));
+    if (column > 0) REQUIRE_SUCCESS(prepare_output(frame, path, declared, type, NULL, NULL));
     return store_argument(frame, &frame->stack, column, pointer, path.data, path.length);
 }
 
@@ -908,7 +937,7 @@ static int missing_write(const Frame *frame) {
     return 0;
 }
 
-static int return_frame(Frame *frame) {
+static int return_frame(KVLangRuntime *runtime, Frame *frame) {
     int missing = missing_write(frame);
     if (missing) {
         frame->failure = (KVLangFailure){frame->function, -missing};
@@ -921,6 +950,11 @@ static int return_frame(Frame *frame) {
     REQUIRE_SUCCESS(position_at(frame->space, &frame->stack, "‥returnpc", &resume));
     if (call.stack + 1 != frame->position.stack || resume.stack != call.stack || resume.row != call.row + 1)
         return -EBADMSG;
+#ifdef KVLANG_CUDA
+    REQUIRE_SUCCESS(rwkernel_cuda_release(runtime, frame->identifier, frame->position.stack));
+#else
+    (void)runtime;
+#endif
     REQUIRE_SUCCESS(publish(frame, resume));
     return kvspaceDeleteTree(frame->space, "", 0, &frame->stack, KVSPACE_TEXT_LITERAL);
 }
@@ -1231,8 +1265,15 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
                 values[i] = 0;
             } else if (array || (types[i] & RWKERNEL_INPLACE_SCALAR)) {
                 Slot initial;
-                int status = lookup_key(frame->space, anchor, path.data, path.length, KVSPACE_KEY_BINARY, &initial);
-                if (status == -ENOENT && parameter && (!array || (declared.length > 1 && (declared.data[1] == ']' || declared.data[1] == '+')))) {
+                int status;
+                if (array && parameter) {
+                    char type[KEY_CAPACITY];
+                    REQUIRE_SUCCESS(type_text(declared, type));
+                    status = prepare_output(frame, path, declared, type, &initial, NULL);
+                } else {
+                    status = lookup_key(frame->space, anchor, path.data, path.length, KVSPACE_KEY_BINARY, &initial);
+                }
+                if (status == -ENOENT && parameter) {
                     types[i] = RWKERNEL_UNINITIALIZED;
                     values[i] = 0;
                 } else {
@@ -1240,7 +1281,7 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
                     if (!slot_type_matches(declared, initial.type)) return -EINVAL;
                     if (array) {
                         KVLangArrayBinding *view = &arguments[next_view++].array;
-                        REQUIRE_SUCCESS(bind_array(initial, view));
+                        REQUIRE_SUCCESS(bind_array(initial, view, false));
                         values[i] = (uintptr_t)view;
                     } else REQUIRE_SUCCESS(scalar(initial, &types[i], &values[i]));
                 }
@@ -1287,7 +1328,7 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const char *name,
             values[i] = (uintptr_t)(operand.body.data - KVSPACE_XVALUE_HEAD_LEN);
         } else if (types[i] == RWKERNEL_READ_ARRAY) {
             KVLangArrayBinding *view = &arguments[next_view++].array;
-            REQUIRE_SUCCESS(bind_array(operand, view));
+            REQUIRE_SUCCESS(bind_array(operand, view, false));
             values[i] = (uintptr_t)view;
         } else
             REQUIRE_SUCCESS(scalar(operand, &types[i], &values[i]));
@@ -1402,7 +1443,7 @@ static int restore_stack(const Frame *caller, const KVLangTrace *trace, const ch
 
 static int execute(KVLangRuntime *runtime, Frame *frame, const char *target,
                    uint16_t reads, uint16_t writes, uint64_t *arguments, ArgumentView *views,
-                   const uint8_t *signature, const Slot *implementation, KVLangTrace *trace) {
+                   const uint8_t *signature, const Slot *implementation, KVLangTrace *trace, bool device) {
     uint64_t *results = arguments + reads;
     uint8_t *types = (uint8_t *)(results + writes);
     bool presence = false;
@@ -1423,12 +1464,12 @@ static int execute(KVLangRuntime *runtime, Frame *frame, const char *target,
         const char *compiled = implementation && implementation->body.data ? NULL : target;
         for (int i = 0; i < reads; ++i) {
             ArgumentView *view = signature && needs_view(signature[i]) ? views++ : NULL;
-            REQUIRE_SUCCESS(read_operand(frame, -i - 1, &types[i], &arguments[i], view, compiled));
+            REQUIRE_SUCCESS(read_operand(frame, -i - 1, &types[i], &arguments[i], view, compiled, device));
             if (rwkernel_group_binding(types[i])) REQUIRE_SUCCESS(check_group_outputs(frame, -i - 1, writes));
         }
     }
     memset(types + reads, 0, writes);
-    Invocation call = {frame, target, &views};
+    Invocation call = {frame, target, &views, device ? runtime : NULL};
     KVLangBindings bindings = {&call, bind_output, &frame->stack, frame->position.stack, frame->position.row, frame->suspend,
                                implementation ? implementation->body.data : NULL, 0, &frame->failure, trace};
     int status = launchrwkernelbound(runtime, target, arguments, reads, results, writes, types, &bindings);
@@ -1446,6 +1487,7 @@ static int execute(KVLangRuntime *runtime, Frame *frame, const char *target,
 typedef struct {
     const char *source;
     const uint8_t *types;
+    bool device;
 } CompiledCall;
 
 static int invoke(KVLangRuntime *runtime, Frame *frame, const char *target,
@@ -1460,7 +1502,8 @@ static int invoke(KVLangRuntime *runtime, Frame *frame, const char *target,
     if (!views) return -ENOMEM;
     uint64_t *arguments = views == local_views ? local_arguments : (uint64_t *)(views + count);
     KVLangTrace trace = {.capture = capture_frame, .capacity = RWKERNEL_MAXIMUM_DEPTH - frame->position.stack};
-    int status = execute(runtime, frame, target, reads, writes, arguments, views, signature, implementation, implementation ? NULL : &trace);
+    int status = execute(runtime, frame, target, reads, writes, arguments, views, signature, implementation,
+                         implementation ? NULL : &trace, compiled && compiled->device);
     if (views != local_views) free(views);
     int restored = trace.depth ? restore_stack(frame, &trace, compiled->source, reads, writes) : 0;
     if (trace.frames) {
@@ -1470,41 +1513,53 @@ static int invoke(KVLangRuntime *runtime, Frame *frame, const char *target,
     return restored ? restored : status;
 }
 
-static int execute_slots(const Frame *frame, const char *target, Slot *inputs, unsigned reads, const uint8_t *implementation) {
+static int host_destination(void *space, const kvspace_anchor_t *anchor, Slice path, Slice type) {
+    if (type.length < 2 || type.data[0] != '[') return 0;
+    Slot existing;
+    int status = lookup_key(space, anchor, path.data, path.length, KVSPACE_KEY_BINARY, &existing);
+    if (status) return status == -ENOENT ? 0 : status;
+    return slot_storage(existing) == KVSPACE_STORAGE_INLINE ? 0 : -EXDEV;
+}
+
+static int execute_slots(KVLangRuntime *runtime, const Frame *frame, const SlotKernel *kernel, Slot *inputs, unsigned reads) {
     char source[KEY_CAPACITY], output[KEY_CAPACITY], type[KEY_CAPACITY];
     Binding input = {0}, result = {0};
-    for (unsigned index = 0; index < reads; ++index)
+    for (unsigned index = 0; index < reads; ++index) {
         REQUIRE_SUCCESS(resolve_operand(frame, -(int)index - 1, &inputs[index], index ? NULL : source, index ? NULL : &input));
+        if (kernel->execute != rwkernel_cuda_d2h && slot_storage(inputs[index]) != KVSPACE_STORAGE_INLINE)
+            return -EXDEV;
+    }
     if (reads && indexed_map(inputs[0].type)) REQUIRE_SUCCESS(encode_key(&input, source, NULL));
     Slice declared;
     REQUIRE_SUCCESS(destination(frame, 1, output, &declared, &result));
     REQUIRE_SUCCESS(type_text(declared, type));
     const char *suffix = output;
-    const kvspace_anchor_t *anchor = result.path.data ? NULL : frame_anchor(frame, &suffix);
+    bool device = kernel->execute == rwkernel_cuda_h2d;
+    const kvspace_anchor_t *anchor = result.path.data || device ? NULL : frame_anchor(frame, &suffix);
     REQUIRE_SUCCESS(encode_key(&result, suffix, anchor));
-    RWKernelCall call = {frame->space, input.path, result.path, type, inputs, reads, anchor, &frame->library};
-    for (size_t i = 0; i < sizeof slot_kernels / sizeof slot_kernels[0]; ++i) {
-        if (!strcmp(slot_kernels[i].name, target)) {
-            REQUIRE_SUCCESS(match_implementation(implementation, slot_kernels[i].digest));
-            REQUIRE_SUCCESS(slot_kernels[i].execute(&call));
-            Position next = frame->position;
-            ++next.row;
-            return publish(frame, next);
-        }
-    }
-    return -ENOENT;
+    if (!device) REQUIRE_SUCCESS(host_destination(frame->space, anchor, result.path, declared));
+    RWKernelCall call = {frame->space, input.path, result.path, type, inputs, reads, anchor, &frame->library, runtime};
+    REQUIRE_SUCCESS(kernel->execute(&call));
+    Position next = frame->position;
+    ++next.row;
+    return publish(frame, next);
 }
 
-static int invoke_slots(const Frame *frame, const char *target, unsigned reads, unsigned writes, const uint8_t *implementation) {
+static int invoke_slots(KVLangRuntime *runtime, const Frame *frame, const char *target,
+                        unsigned reads, unsigned writes, const uint8_t *implementation) {
     if (writes != 1) return -EINVAL;
     Slot local[4];
-    if (reads <= sizeof local / sizeof *local)
-        return execute_slots(frame, target, local, reads, implementation);
-    Slot *inputs = malloc(reads * sizeof *inputs);
-    if (!inputs) return -ENOMEM;
-    int status = execute_slots(frame, target, inputs, reads, implementation);
-    free(inputs);
-    return status;
+    for (size_t i = 0; i < sizeof slot_kernels / sizeof *slot_kernels; ++i) {
+        const SlotKernel *kernel = &slot_kernels[i];
+        if (strcmp(kernel->name, target)) continue;
+        REQUIRE_SUCCESS(match_implementation(implementation, kernel->digest));
+        Slot *inputs = reads <= sizeof local / sizeof *local ? local : malloc(reads * sizeof *inputs);
+        if (!inputs) return -ENOMEM;
+        int status = execute_slots(runtime, frame, kernel, inputs, reads);
+        if (inputs != local) free(inputs);
+        return status;
+    }
+    return -ENOENT;
 }
 
 static int step(KVLangRuntime *runtime, Frame *frame, bool compiled, bool *enter, KVLangBackedge *backedge) {
@@ -1545,7 +1600,7 @@ static int step(KVLangRuntime *runtime, Frame *frame, bool compiled, bool *enter
         return publish(frame, (Position){.stack = frame->position.stack, .row = frame->position.row + 1});
     }
     if (!function && slot_is(name, "_return"))
-        return reads || writes ? -EBADMSG : return_frame(frame);
+        return reads || writes ? -EBADMSG : return_frame(runtime, frame);
     if (!function && slot_is(name, "_goto"))
         return reads != 1 || writes ? -EBADMSG : jump(frame, -1, enter, backedge);
     if (!function && slot_is(name, "_branch")) {
@@ -1553,7 +1608,7 @@ static int step(KVLangRuntime *runtime, Frame *frame, bool compiled, bool *enter
             return -EBADMSG;
         uint64_t condition;
         uint8_t type;
-        REQUIRE_SUCCESS(read_operand(frame, -1, &type, &condition, NULL, NULL));
+        REQUIRE_SUCCESS(read_operand(frame, -1, &type, &condition, NULL, NULL, false));
         if (type != RWKERNEL_BOOL)
             return -EBADMSG;
         return jump(frame, condition ? -2 : -3, enter, backedge);
@@ -1572,7 +1627,7 @@ static int step(KVLangRuntime *runtime, Frame *frame, bool compiled, bool *enter
         int status = lookup_at(frame->space, &frame->library, binding, &target_kind);
         if (!status && slot_is(target_kind.body, "slot")) {
             *enter = true;
-            return invoke_slots(frame, target, reads, writes, target_kind.body.data);
+            return invoke_slots(runtime, frame, target, reads, writes, target_kind.body.data);
         }
         if (!status && slot_is(target_kind.body, "host"))
             return KVLANG_HOST;
@@ -1599,7 +1654,7 @@ static int step(KVLangRuntime *runtime, Frame *frame, bool compiled, bool *enter
                 const uint8_t *signature;
                 if (kvspaceXvalueGetAttr(wire, total, 4, &signature, &length) || length < 5)
                     return -EBADMSG;
-                CompiledCall call = {(const char *)sources + sizeof(int64_t), signature + 5};
+                CompiledCall call = {(const char *)sources + sizeof(int64_t), signature + 5, image.target != &rwkernel_native};
                 status = length == 5 + reads + writes && (!function || (signature[4] & RWKERNEL_BOUND_FRAME))
                     ? invoke(runtime, frame, key, reads, writes, NULL, &call) : -ENOEXEC;
                 if (!function) return status;
@@ -1616,8 +1671,12 @@ static int step(KVLangRuntime *runtime, Frame *frame, bool compiled, bool *enter
             return status;
         }
     }
-    if (!compiled && self_tail(runtime, frame, name))
+    if (!compiled && self_tail(runtime, frame, name)) {
+#ifdef KVLANG_CUDA
+        REQUIRE_SUCCESS(rwkernel_cuda_release(runtime, frame->identifier, frame->position.stack));
+#endif
         return reuse_frame(frame, reads, writes);
+    }
     Frame child = {.thread = frame->thread, .library = frame->library};
     locate(&child, frame->space, frame->identifier, (Position){.stack = frame->position.stack + 1, .row = 1});
     REQUIRE_SUCCESS(push_frame(&child, frame, target, NULL, reads, writes));
@@ -1625,6 +1684,9 @@ static int step(KVLangRuntime *runtime, Frame *frame, bool compiled, bool *enter
 }
 
 int destroyvthread(KVLangRuntime *runtime, uint64_t identifier) {
+#ifdef KVLANG_CUDA
+    if (identifier) REQUIRE_SUCCESS(rwkernel_cuda_release(runtime, identifier, 0));
+#endif
     kvspace_segment_t path[] = {{"vthread", 7, KVSPACE_STRING, 1}, {&identifier, sizeof identifier, KVSPACE_UINT64, 1}};
     return kvspaceDeleteTree(runtime->kvspace, path, 2, NULL, KVSPACE_KEY_SEGMENTS);
 }
@@ -1774,11 +1836,14 @@ int bindhostoperand(KVLangRuntime *runtime, uint64_t identifier, int column, KVL
         *operand = (Slot){0};
         return 0;
     }
-    if (column < 0)
+    if (column < 0) {
         REQUIRE_SUCCESS(resolve_operand(&frame, column, operand, key, binding));
-    else
+        if (slot_storage(*operand) != KVSPACE_STORAGE_INLINE) return -EXDEV;
+    } else {
         REQUIRE_SUCCESS(operand_key(&frame, column, argument, key, &operand->type, binding));
-    return encode_key(binding, key, NULL);
+    }
+    REQUIRE_SUCCESS(encode_key(binding, key, NULL));
+    return column > 0 ? host_destination(frame.space, NULL, binding->path, operand->type) : 0;
 }
 
 int completehostcall(KVLangRuntime *runtime, uint64_t identifier, int status) {

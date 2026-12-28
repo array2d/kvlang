@@ -64,15 +64,28 @@ typedef struct {
     const uint8_t *wire;
 } RWKernelImage;
 
+typedef struct {
+    uint8_t element_width;
+    bool variable_length;
+} RWKernelParameter;
+
 extern const RWKernelTarget rwkernel_native;
 const RWKernelTarget *rwkernel_cuda_target(void);
+#ifdef KVLANG_CUDA
+int rwkernel_cuda_allocate(KVLangRuntime *runtime, KVLangSlice path, const char *type, size_t bytes);
+int rwkernel_cuda_release(KVLangRuntime *runtime, uint64_t identifier, uint32_t stack);
+#endif
 const RWKernel *rwkernel_builtin(const char *name);
 int rwkernel_release_page(RWKernelPage **link);
-int rwkernel_check_scalar_parameters(void *space, const RWKernel *kernel);
+int rwkernel_check_parameters(void *space, const RWKernel *kernel, RWKernelParameter *parameters);
 int rwkernel_image(void *space, const kvspace_anchor_t *library, const char *name, RWKernelImage *image);
 
 static inline bool rwkernel_accepts(uint8_t allowed, uint8_t actual, uint64_t bits) {
     return (allowed & actual) && (actual == RWKERNEL_INT64 || actual == RWKERNEL_FLOAT64 || actual == RWKERNEL_UTF32 ||
                                   actual == RWKERNEL_UTF8 || actual == RWKERNEL_ASCII ||
                                   (actual == RWKERNEL_BOOL && bits <= 1));
+}
+
+static inline bool rwkernel_array_parameter(uint8_t type) {
+    return type == RWKERNEL_READ_ARRAY || type == RWKERNEL_WRITE_ARRAY || type == RWKERNEL_INPLACE_ARRAY;
 }

@@ -278,6 +278,9 @@ int loadrwkernel(KVLangRuntime *runtime, const char *artifact) {
 int unloadrwkernels(KVLangRuntime *runtime) {
     if (acquire(runtime)) return -EBUSY;
     int status = 0;
+#ifdef KVLANG_CUDA
+    status = rwkernel_cuda_release(runtime, 0, 0);
+#endif
     while (runtime->pages) {
         int result = rwkernel_release_page(&runtime->pages);
         if (!status) status = result;
@@ -367,7 +370,7 @@ static int launch(KVLangRuntime *runtime, const char *name,
     if (types && !status && !report) {
         for (size_t i = read_count; i < (size_t)read_count + write_count; ++i) {
             uint8_t type = kernel->signature[i];
-            if (!(type & (type - 1)))
+            if (!rwkernel_array_parameter(type) && !(type & (type - 1)))
                 types[i] = type;
         }
     }

@@ -141,7 +141,7 @@ if(KVLANG_CUDA)
         target_include_directories(test_cuda PRIVATE "../rwkernel" rwkernellaunch "../build/dependencies/include" "${KVSPACE_HEADERS}")
         target_link_directories(test_cuda PRIVATE "${PROJECT_SOURCE_DIR}/../lib")
         target_link_libraries(test_cuda PRIVATE runtimec3 kvlanglayout "${KVSPACE_LIBRARY}" "${KVLANG_XVALUE_LIBRARY}")
-        add_test(NAME cuda COMMAND test_cuda "${test_binary}")
+        add_test(NAME cuda COMMAND test_cuda "${test_binary}" WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}/..")
     endif()
 endif()
 

@@ -19,7 +19,22 @@ typedef struct {
     const KVLangSlot *inputs;
     unsigned count;
     const kvspace_anchor_t *anchor, *library;
+    KVLangRuntime *runtime;
 } RWKernelCall;
+
+static inline int slot_storage(KVLangSlot slot) {
+    return kvspaceXvalueHeadStorage((const kvspaceXvalueHead *)(slot.body.data - KVSPACE_XVALUE_HEAD_LEN));
+}
+
+#ifdef KVLANG_CUDA
+int rwkernel_cuda_transfer(const RWKernelCall *call, int source_storage);
+#else
+static inline int rwkernel_cuda_transfer(const RWKernelCall *call, int source_storage) {
+    (void)call;
+    (void)source_storage;
+    return -ENOTSUP;
+}
+#endif
 
 static inline bool slot_is(KVLangSlice slice, const char *type) {
     return slice.length == strlen(type) && !memcmp(slice.data, type, slice.length);
@@ -213,17 +228,29 @@ static inline int compact_destination(const RWKernelCall *call, uint8_t **wire, 
 }
 
 typedef struct {
-    size_t bytes, offset;
-    const char *element;
-    unsigned rank;
+    size_t elements, bytes, offset;
+    unsigned rank, width;
+    char element[sizeof "float64"];
 } CompactShape;
+
+static inline int compact_element(KVLangSlice base, CompactShape *shape) {
+    if (!base.length || base.length >= sizeof shape->element) return -ENOTSUP;
+    memcpy(shape->element, base.data, base.length);
+    shape->element[base.length] = 0;
+    if (strspn(shape->element, "abcdefghijklmnopqrstuvwxyz0123456789") != base.length) return -EINVAL;
+    kvlangXvalueLangtype element;
+    kvlangXvalueLangtypeParse(kvlangXvalueStringViewMake(shape->element, base.length), &element);
+    if (element.form != KVLANG_XVALUE_FORM_SCALAR) return -ENOTSUP;
+    shape->width = element.scalar_width;
+    return 0;
+}
 
 static inline int compact_shape(KVLangSlice type, const KVLangSlot *indices, unsigned count,
                                 int64_t *dimensions, CompactShape *shape) {
     const uint8_t *cursor = type.data, *end = cursor + type.length;
     if (cursor == end || *cursor++ != '[')
         return -EINVAL;
-    *shape = (CompactShape){.bytes = 8};
+    *shape = (CompactShape){.elements = 1};
     for (;;) {
         if (cursor == end || *cursor < '0' || *cursor > '9')
             return -EINVAL;
@@ -235,10 +262,8 @@ static inline int compact_shape(KVLangSlice type, const KVLangSlot *indices, uns
         }
         if (cursor == end || shape->rank == KVLANG_XVALUE_COMPACT_MAX_AXES)
             return -EINVAL;
-        uint64_t bytes = width * shape->bytes;
-        if (bytes > UINT32_MAX)
-            return -EOVERFLOW;
-        shape->bytes = bytes;
+        shape->elements *= width;
+        if (shape->elements > UINT32_MAX) return -EOVERFLOW;
         if (dimensions) dimensions[shape->rank] = width;
         if (indices) {
             int64_t index;
@@ -257,22 +282,16 @@ static inline int compact_shape(KVLangSlice type, const KVLangSlot *indices, uns
     if (indices && shape->rank != count)
         return -EINVAL;
     ++cursor;
-    KVLangSlice base = {cursor, end - cursor};
-    shape->element = slot_is(base, "int64") ? "int64" : slot_is(base, "float64") ? "float64" : NULL;
-    return shape->element ? 0 : -ENOTSUP;
+    int status = compact_element((KVLangSlice){cursor, end - cursor}, shape);
+    if (status) return status;
+    shape->bytes = shape->elements * shape->width;
+    return shape->bytes > UINT32_MAX ? -EOVERFLOW : 0;
 }
 
 static inline int compact_inspect(KVLangSlot array, int64_t *dimensions, CompactShape *shape) {
     int status = compact_shape(array.type, NULL, 0, dimensions, shape);
     if (status) return status;
     return shape->bytes == array.body.length ? 0 : -EBADMSG;
-}
-
-static inline int compact_bytes(KVLangSlot array, size_t *bytes) {
-    CompactShape shape;
-    int status = compact_inspect(array, NULL, &shape);
-    if (!status) *bytes = shape.bytes;
-    return status;
 }
 
 static inline int compact_vector(const RWKernelCall *call, const uint8_t *data, uint32_t count,
@@ -288,9 +307,9 @@ static inline int compact_create(void *space, KVLangSlice destination, const kvs
     int status = compact_shape((KVLangSlice){(const uint8_t *)type, strlen(type)}, NULL, 0, NULL, &shape);
     if (status) return status;
     size_t size = shape.bytes;
-    if (count > 1 && count != size / 8) return -EINVAL;
+    if (count > 1 && count != shape.elements) return -EINVAL;
     for (unsigned index = 0; index < count; ++index)
-        if (values[index].body.length != 8 || !slot_is(values[index].type, shape.element)) return -EINVAL;
+        if (values[index].body.length != shape.width || !slot_is(values[index].type, shape.element)) return -EINVAL;
     uint8_t *wire = kvlangXvalueNewKey(space, destination.data, destination.length, anchor,
                                        KVSPACE_KEY_BINARY, NULL, size, type);
     if (!wire)
@@ -299,8 +318,8 @@ static inline int compact_create(void *space, KVLangSlice destination, const kvs
     if (!count) {
         memset(body, 0, size);
     } else {
-        for (size_t index = 0; index < size / 8; ++index)
-            memcpy(body + index * 8, values[count == 1 ? 0 : index].body.data, 8);
+        for (size_t index = 0; index < shape.elements; ++index)
+            memcpy(body + index * shape.width, values[count == 1 ? 0 : index].body.data, shape.width);
     }
     return 0;
 }

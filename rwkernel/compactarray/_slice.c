@@ -9,6 +9,6 @@ static int rwkernel_compactarray_slice(const RWKernelCall *call) {
     CompactShape shape;
     int status = compact_inspect(source, NULL, &shape);
     if (status) return status;
-    if (shape.rank != 1 || start < 0 || end < start || (uint64_t)end > shape.bytes / 8) return -ERANGE;
-    return compact_vector(call, source.body.data + start * 8, end - start, shape.element, 8);
+    if (shape.rank != 1 || start < 0 || end < start || (uint64_t)end > shape.elements) return -ERANGE;
+    return compact_vector(call, source.body.data + start * shape.width, end - start, shape.element, shape.width);
 }

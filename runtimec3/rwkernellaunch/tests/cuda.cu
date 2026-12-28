@@ -5,11 +5,31 @@ extern "C" __global__ void _sum(const Word *reads, Word *writes, Word rows) {
     const Word row = (Word)blockIdx.x * blockDim.x + threadIdx.x;
     if (row < rows) writes[row] = reads[2 * row] + reads[2 * row + 1];
 }
+
+extern "C" __global__ void _prepare(float *source, Word elements, unsigned char *mask) {
+    const Word index = (Word)blockIdx.x * blockDim.x + threadIdx.x;
+    if (index < elements) {
+        source[index] = (float)index + 0.5f;
+        mask[index] = index % 2;
+    }
+}
+
+extern "C" __global__ void _scale(const float *source, Word elements, Word factor, float *result,
+                                  Word capacity, unsigned char *mask, Word *length) {
+    const Word index = (Word)blockIdx.x * blockDim.x + threadIdx.x;
+    if (!index) *length = elements;
+    if (index < elements && index < capacity) {
+        result[index] = source[index] * factor;
+        mask[index] ^= 1;
+    }
+}
 #else
 #include <cassert>
 #include <cerrno>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <initializer_list>
 #include <filesystem>
 #include <fstream>
 #include <vector>
@@ -32,10 +52,9 @@ int native_sum(const uint64_t *reads, uint64_t *writes, uint8_t *, const MathFun
 }
 }
 
-static constexpr char name[] = "math/_sum";
-
 static void publish(void *space, const kvspace_anchor_t &definition, const RWKernelTarget &target,
-                    const uint8_t *code, size_t length, int64_t publication, uint8_t input = RWKERNEL_INT64) {
+                    const uint8_t *code, size_t length, int64_t publication, const char *name,
+                    std::initializer_list<uint8_t> signature) {
     std::string owner = name + std::string(target.implementation);
     auto directory = std::string(target.implementation + 1) + "/";
     assert(!kvspaceMakeIndex(space, directory.data(), directory.size(), &definition, KVSPACE_TEXT_STRICT));
@@ -54,10 +73,9 @@ static void publish(void *space, const kvspace_anchor_t &definition, const RWKer
         attributes.insert(attributes.end(), bytes, bytes + size);
     };
     auto type = "[" + std::to_string(length) + "]uint8";
-    uint8_t signature[] = {2, 0, 1, 0, 0, input, RWKERNEL_INT64, RWKERNEL_INT64};
     append(1, type.data(), type.size());
     append(ARCHITECTURE, target.architecture, strlen(target.architecture));
-    append(SIGNATURE, signature, sizeof signature);
+    append(SIGNATURE, signature.begin(), signature.size());
     append(SOURCE_CTIMES, sources.data(), sources.size());
     append(PUBLICATION, time, sizeof publication);
     uint64_t offset;
@@ -66,6 +84,133 @@ static void publish(void *space, const kvspace_anchor_t &definition, const RWKer
     auto body = kvspaceXvalueInProcessAddress(space) + offset + KVSPACE_XVALUE_HEAD_LEN;
     memcpy(body, code, length);
     memcpy(body + length, attributes.data(), attributes.size());
+}
+
+static void test_arrays(const char *store, KVLangRuntime &runtime, const RWKernelTarget &gpu,
+                        const std::vector<uint8_t> &bytes) {
+    char error[1024] = {};
+    std::string layout = "bin/kvlanglayout rwkernel " + std::string(store) +
+                         " clang rwkernel/cuda/_h2d.c rwkernel/cuda/_d2h.c"
+                         " rwkernel/compactarray/_fill.c rwkernel/compactarray/_at.c";
+    assert(!std::system(layout.c_str()));
+    const char *inputs[] = {"[+]float32", "int64"};
+    const char *outputs[] = {"[+]float32", "[2,129]uint8", "int64"};
+    const uint8_t flags[] = {0, 2, 0};
+    assert(!kvlangLayoutDefineRwkernel(store, "math/_prepare", nullptr, 0, outputs, 2,
+                                       nullptr, nullptr, 0, error, sizeof error));
+    assert(!kvlangLayoutDefineRwkernel(store, "math/_scale", inputs, 2, outputs, 3,
+                                       nullptr, flags, 0, error, sizeof error));
+    const char *source = R"(def transform() -> () {
+    math/_prepare() -> source:[2,129]float32, mask:[2,129]uint8
+    math/_scale(source, 3) -> result:[2,129]float32, mask, length:int64
+    cuda/_d2h(source) -> original:[2,129]float32
+    cuda/_d2h(result) -> scaled:[2,129]float32
+    cuda/_d2h(mask) -> flags:[2,129]uint8
+    cuda/_h2d(scaled) -> uploaded:[2,129]float32
+    cuda/_d2h(uploaded) -> downloaded:[2,129]float32
+}
+def invalid_input() -> () {
+    math/_prepare() -> source:[2,129]float32, mask:[2,129]uint8
+    cuda/_d2h(source) -> host:[2,129]float32
+    math/_scale(host, 3) -> result:[2,129]float32, mask, length:int64
+}
+def invalid_transfer() -> () {
+    math/_prepare() -> source:[2,129]float32, mask:[2,129]uint8
+    cuda/_h2d(source) -> invalid:[2,129]float32
+}
+def missing_download() -> () {
+    host:[1]float64 = [2.5]
+    cuda/_h2d(host) -> device:[1]float64
+    device[0] -> value:float64
+}
+def invalid_shape() -> () {
+    math/_prepare() -> source:[2,129]float32, mask:[2,129]uint8
+    cuda/_d2h(source) -> invalid:[258]float32
+})";
+    assert(!kvlangLayoutCode(source, store, nullptr, 0, error, sizeof error));
+    void *space = runtime.kvspace;
+    auto install = [&](const char *operation, std::initializer_list<uint8_t> signature) {
+        kvspace_anchor_t definition;
+        std::string path = std::string("/lib/") + operation + "/";
+        assert(!kvspaceAnchorOf(space, path.data(), path.size(), nullptr, KVSPACE_TEXT_STRICT, &definition));
+        publish(space, definition, gpu, bytes.data(), bytes.size(), 1, operation, signature);
+        assert(kvlangXvalueNewAt(space, ".isa", &definition, reinterpret_cast<const uint8_t *>(gpu.architecture),
+                                strlen(gpu.architecture), "[]char/utf8"));
+    };
+    install("math/_prepare", {0, 0, 2, 0, 0, RWKERNEL_READ_ARRAY, RWKERNEL_WRITE_ARRAY});
+    assert(checkrwkernel(&runtime, "math/_prepare") == -ENOEXEC);
+    install("math/_scale", {2, 0, 3, 0, 0, RWKERNEL_READ_ARRAY, RWKERNEL_INT64,
+                            RWKERNEL_WRITE_ARRAY, RWKERNEL_WRITE_ARRAY, RWKERNEL_INT64});
+    assert(checkrwkernel(&runtime, "math/_scale") == -ENOEXEC);
+    install("math/_prepare", {0, 0, 2, 0, 0, RWKERNEL_WRITE_ARRAY, RWKERNEL_WRITE_ARRAY});
+    install("math/_scale", {2, 0, 3, 0, 0, RWKERNEL_READ_ARRAY, RWKERNEL_INT64,
+                            RWKERNEL_WRITE_ARRAY, RWKERNEL_INPLACE_ARRAY, RWKERNEL_INT64});
+    uint64_t unbound[2] = {};
+    assert(launchrwkernel(&runtime, "math/_prepare", nullptr, 0, unbound, 2) == -EINVAL);
+    uint64_t thread;
+    assert(!createvthread(&runtime, "transform", nullptr, 0, 0, &thread));
+    assert(!stepvthread(&runtime, thread));
+    std::string path = "/vthread/@uint64:" + std::to_string(thread) + "/@uint32:1/";
+    kvspace_anchor_t stack;
+    assert(!kvspaceAnchorOf(space, path.data(), path.size(), nullptr, KVSPACE_TEXT_STRICT, &stack));
+    auto body = [&](const char *key, const char *type, size_t size, int storage = KVSPACE_STORAGE_INLINE) {
+        uint64_t offset;
+        assert(!kvspaceResolveOffset(space, key, strlen(key), &stack, KVSPACE_TEXT_STRICT, &offset));
+        auto wire = kvspaceXvalueInProcessAddress(space) + offset;
+        auto head = reinterpret_cast<const kvspaceXvalueHead *>(wire);
+        assert(head->bodylen == size && kvspaceXvalueHeadStorage(head) == storage);
+        const uint8_t *actual;
+        assert(kvlangXvalueAttrLangtype(wire, &actual) == strlen(type) && !memcmp(actual, type, strlen(type)));
+        return wire + KVSPACE_XVALUE_HEAD_LEN;
+    };
+    constexpr size_t elements = 2 * 129;
+    auto device = [&](const char *name, const char *type) {
+        return body(name, type, sizeof(uint64_t), KVSPACE_STORAGE_DEVICE_MEMORY);
+    };
+    auto original = device("source", "[2,129]float32");
+    auto mask = device("mask", "[2,129]uint8");
+    uint64_t handle;
+    memcpy(&handle, mask, sizeof handle);
+    assert(!stepvthread(&runtime, thread));
+    assert(device("mask", "[2,129]uint8") == mask && !memcmp(mask, &handle, sizeof handle));
+    assert(device("source", "[2,129]float32") == original);
+    assert(device("result", "[2,129]float32") != original);
+    assert(*reinterpret_cast<const uint64_t *>(body("length", "int64", sizeof(uint64_t))) == elements);
+    assert(runvthread(&runtime, thread) == KVLANG_DONE);
+    auto input = reinterpret_cast<const float *>(body("original", "[2,129]float32", elements * sizeof(float)));
+    auto result = reinterpret_cast<const float *>(body("scaled", "[2,129]float32", elements * sizeof(float)));
+    auto flags_host = body("flags", "[2,129]uint8", elements);
+    assert(!memcmp(result, body("downloaded", "[2,129]float32", elements * sizeof(float)), elements * sizeof(float)));
+    for (size_t index = 0; index < elements; ++index) {
+        assert(input[index] == index + 0.5f && result[index] == input[index] * 3);
+        assert(flags_host[index] == 1 - index % 2);
+    }
+    assert(!destroyvthread(&runtime, thread) && !runtime.cuda_tensors);
+    auto reject = [&](const char *name, int status) {
+        assert(!createvthread(&runtime, name, nullptr, 0, 0, &thread));
+        assert(runvthread(&runtime, thread) == status);
+        assert(!destroyvthread(&runtime, thread) && !runtime.cuda_tensors);
+    };
+    reject("invalid_input", -EXDEV);
+    reject("invalid_transfer", -EXDEV);
+    reject("missing_download", -EXDEV);
+    reject("invalid_shape", -EINVAL);
+    uint64_t threads[10];
+    for (auto &identifier : threads) {
+        assert(!createvthread(&runtime, "transform", nullptr, 0, 0, &identifier));
+        assert(!stepvthread(&runtime, identifier));
+    }
+    for (auto identifier : threads) {
+        assert(runvthread(&runtime, identifier) == KVLANG_DONE);
+        assert(!destroyvthread(&runtime, identifier));
+    }
+    assert(!runtime.cuda_tensors);
+    assert(!createvthread(&runtime, "transform", nullptr, 0, 0, &thread));
+    assert(!stepvthread(&runtime, thread));
+    assert(!unloadrwkernels(&runtime) && !runtime.cuda_tensors);
+    assert(stepvthread(&runtime, thread) == -ESTALE);
+    assert(!destroyvthread(&runtime, thread));
+    puts("device float32 read/write, uint8 inplace, scalar arguments and explicit tensor transfers passed");
 }
 
 int main(int count, char **arguments) {
@@ -79,6 +224,7 @@ int main(int count, char **arguments) {
     assert(mkdtemp(directory));
     auto store = "shm://" + std::string(directory) + "/space";
     char error[1024] = {};
+    static constexpr char name[] = "math/_sum";
     const char *types[] = {"int64", "int64"};
     assert(!kvlangLayoutDefineRwkernel(store.c_str(), name, types, 2, types, 1, nullptr, nullptr, 0, error, sizeof error));
     const char *source = "def caller(*int64 #a, *int64 #b) -> (*int64 #result) {\n    math/_sum(*a, *b) -> *result\n}\n";
@@ -94,13 +240,15 @@ int main(int count, char **arguments) {
         assert(kvlangXvalueNewAt(space, ".isa", &definition, reinterpret_cast<const uint8_t *>(architecture),
                                 strlen(architecture), "[]char/utf8"));
     };
-    publish(space, definition, rwkernel_native, __start_sum, __stop_sum - __start_sum, 1);
-    publish(space, definition, *gpu, bytes.data(), bytes.size(), 1, RWKERNEL_FLOAT64);
+    std::initializer_list<uint8_t> signature = {2, 0, 1, 0, 0, RWKERNEL_INT64, RWKERNEL_INT64, RWKERNEL_INT64};
+    publish(space, definition, rwkernel_native, __start_sum, __stop_sum - __start_sum, 1, name, signature);
+    publish(space, definition, *gpu, bytes.data(), bytes.size(), 1, name,
+            {2, 0, 1, 0, 0, RWKERNEL_FLOAT64, RWKERNEL_INT64, RWKERNEL_INT64});
     select(gpu->architecture);
     int rejected = checkrwkernel(&runtime, name);
     if (rejected != -ENOEXEC) fprintf(stderr, "invalid signature: %d\n", rejected);
     assert(rejected == -ENOEXEC);
-    publish(space, definition, *gpu, bytes.data(), bytes.size(), 2);
+    publish(space, definition, *gpu, bytes.data(), bytes.size(), 2, name, signature);
     auto artifact = std::string(path) + gpu->path;
     int status = checkrwkernel(&runtime, name);
     if (status) fprintf(stderr, "%s: %s (%d)\n", artifact.c_str(), strerror(-status), status);
@@ -139,8 +287,9 @@ int main(int count, char **arguments) {
     assert(kvlangXvalueNewAt(space, ".implementation/cuda/‥ctime", &definition,
                             reinterpret_cast<const uint8_t *>(&newer), sizeof newer, "int64"));
     assert(launchrwkernel(&runtime, name, inputs, 2, &result, 1) == -ESTALE);
-    publish(space, definition, *gpu, bytes.data(), bytes.size(), newer);
+    publish(space, definition, *gpu, bytes.data(), bytes.size(), newer, name, signature);
     assert(!launchrwkernel(&runtime, name, inputs, 2, &result, 1) && result == 42);
+    test_arrays(store.c_str(), runtime, *gpu, bytes);
     assert(!unloadrwkernels(&runtime) && !runtime.pages);
     kvlangLayoutCloseLibrary(library);
     std::filesystem::remove_all(directory);

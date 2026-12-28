@@ -11,5 +11,5 @@ static int rwkernel_compactarray_at(const RWKernelCall *call) {
         return status;
     if (shape.bytes != array.body.length)
         return -EBADMSG;
-    return slot_put(call, shape.element, array.body.data + 8 * shape.offset, 8);
+    return slot_put(call, shape.element, array.body.data + shape.width * shape.offset, shape.width);
 }

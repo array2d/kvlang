@@ -378,6 +378,7 @@ int main(int count, char **arguments) {
     if (status) {
         const char *reason = strerror(-status);
         switch (status) {
+            case -EXDEV: reason = "tensor storage mismatch, use cuda/_h2d for CUDA or cuda/_d2h for CPU [tensor-storage]"; break;
             case -ENODATA: reason = "required output was not written before return [missing-write]"; break;
             case -ENOLINK: reason = "cannot dereference an unbound parameter [unbound-parameter]"; break;
             case -ESTALE: reason = "KVSpace binding or compiled dependency has changed [stale-entry]"; break;
