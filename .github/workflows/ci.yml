@@ -23,6 +23,12 @@ jobs:
           make check-kvspace-head KVSPACE_SRC="$RUNNER_TEMP/kvspace"
           cc -std=c11 -I"$RUNNER_TEMP/kvspace/include" layout/tests/test_define_rwkernel.c -ldl -o "$RUNNER_TEMP/test_define_rwkernel"
           suffix=so
+          case "$(uname -m)" in
+            aarch64|arm64) processor=cpu/aarch64 ;;
+            x86_64) processor=cpu/x86_64 ;;
+            *) exit 1 ;;
+          esac
+          export processor
           if [ "$(uname -s)" = Darwin ]; then suffix=dylib; fi
           "$RUNNER_TEMP/test_define_rwkernel" "lib/libkvlanglayout.$suffix" "lib/libkvspace.$suffix"
           store="shm://$RUNNER_TEMP/library"
@@ -241,8 +247,8 @@ jobs:
           bin/v9 check "$store" /lib/nq 2>&1 | grep -F 'retain recursive calls'
           bin/v9 check "$store" /lib/nq --recursive-inline-budget=4 -Rpass=fusion 2>&1 | grep -F 'inline terminal branch'
           if bin/v9 check "$store" /lib/fib --recursive-inline-budget=-1; then exit 1; fi
-          bin/v9 compile "$store" /lib/fib -Werror=partial-fusion | grep -Fx '/rwkernel/llvm/_fib'
-          bin/v9 compile "$store" /lib/nq -Werror=partial-fusion | grep -Fx '/rwkernel/llvm/_nq'
+          bin/v9 compile "$store" /lib/fib -Werror=partial-fusion | grep -Fx "/lib/_fib/$processor"
+          bin/v9 compile "$store" /lib/nq -Werror=partial-fusion | grep -Fx "/lib/_nq/$processor"
           bin/kvlanglayout /dev/stdin "$store" <<'SOURCE'
           def permute(*int64 #n, *int64 #x, *int64 #y, *int64 #z) -> (*int64 #result) {
               if (*n == 0) {
@@ -499,7 +505,7 @@ jobs:
           static void check_publication(KVLangRuntime *runtime) {
               uint64_t input[] = {4, 1, 2, 5}, output, offset;
               const char *architecture = "/lib/_rotate/.isa";
-              const char *artifact = "/rwkernel/llvm/_rotate";
+              const char *artifact = "/lib/_rotate/" RWKERNEL_CPU_PATH;
               assert(checkrwkernel(runtime, "_rotate") == 0);
               assert(launchrwkernel(runtime, "_rotate", input, 4, &output, 1) == 0 && output == 1112);
               assert(kvspaceResolveOffset(runtime->kvspace, architecture, strlen(architecture), NULL, KVSPACE_TEXT_STRICT, &offset) == 0);
@@ -517,7 +523,7 @@ jobs:
               uint64_t deep[] = {301, 1, 2, 5};
               assert(interpretrwfunc(runtime, "rotate", deep, 4, &output, 1) == -EOVERFLOW);
               assert(launchrwkernel(runtime, "_forwarding", input, 2, &output, 1) == 0 && output == 5);
-              const char *forwarding = "/rwkernel/llvm/_forwarding";
+              const char *forwarding = "/lib/_forwarding/" RWKERNEL_CPU_PATH;
               assert(kvspaceFree(runtime->kvspace, forwarding, strlen(forwarding), NULL, KVSPACE_TEXT_STRICT) == 0);
               assert(launchrwkernel(runtime, "_forwarding", input, 2, &output, 1) == -ENOENT);
           }
@@ -627,8 +633,10 @@ jobs:
               snprintf(path, sizeof path, "/vthread/@uint64:%llu/@uint32:1/arr", (unsigned long long)identifier);
               uint64_t artifact;
               kvspace_anchor_t kernels;
-              assert(kvspaceAnchorOf(runtime->kvspace, "/rwkernel/llvm/", 15, NULL, KVSPACE_TEXT_LITERAL, &kernels) == 0);
-              assert(kvspaceResolveOffset(runtime->kvspace, name, strlen(name), &kernels, KVSPACE_TEXT_LITERAL, &artifact) == 0);
+              assert(kvspaceAnchorOf(runtime->kvspace, "/lib/", 5, NULL, KVSPACE_TEXT_LITERAL, &kernels) == 0);
+              char binary[128];
+              snprintf(binary, sizeof binary, "%s/" RWKERNEL_CPU_PATH, name);
+              assert(kvspaceResolveOffset(runtime->kvspace, binary, strlen(binary), &kernels, KVSPACE_TEXT_LITERAL, &artifact) == 0);
               const uint8_t *code = kvspaceXvalueInProcessAddress(runtime->kvspace) + artifact;
               const uint8_t *bindings;
               uint16_t length;
@@ -718,7 +726,7 @@ jobs:
                   printf("%llu\n", (unsigned long long)identifier);
                   return 0;
               }
-              if (argc == 3 && !strncmp(argv[2], "_accumulate.region.", 19)) {
+              if (argc == 3 && !strncmp(argv[2], "accumulate/.region/", 19)) {
                   for (uint64_t index = 0; index <= 11; ++index) {
                       uint64_t value = 7;
                       uint8_t tags[] = {RWKERNEL_INT64, RWKERNEL_INT64};
@@ -779,22 +787,21 @@ jobs:
               if (argc == 3 && !strcmp(argv[2], "source-result")) {
                   uint64_t input = 100, output;
                   assert(launchrwkernel(&runtime, "_iops", &input, 1, &output, 1) == 0 && output == 100);
-                  assert(loadrwkernel(&runtime, "/rwkernel/llvm/_prime_sieve.region.4") == -ENOENT);
+                  assert(loadrwkernel(&runtime, "/lib/prime_sieve/.region/4/" RWKERNEL_CPU_PATH) == -ENOENT);
                   assert(unloadrwkernels(&runtime) == 0);
                   kvspaceClose(runtime.kvspace);
                   return 0;
               }
               int unpublished = argc == 3 && !strcmp(argv[2], "unpublished");
               if (unpublished)
-                  assert(kvspaceAnchorOf(runtime.kvspace, "/rwkernel/llvm/", 15, NULL, KVSPACE_TEXT_LITERAL, &directory) == -ENOENT);
+                  assert(kvspaceAnchorOf(runtime.kvspace, "/lib/prime_sieve/.region/4/", sizeof "/lib/prime_sieve/.region/4/" - 1, NULL, KVSPACE_TEXT_LITERAL, &directory) == -ENOENT);
               if (argc == 3 && !strcmp(argv[2], "host")) {
                   uint64_t target;
                   assert(kvspaceAnchorOf(runtime.kvspace, "/lib/time/_now/.implementation/c/", 33, NULL, KVSPACE_TEXT_LITERAL, &directory) == 0);
                   assert(kvspaceResolveOffset(runtime.kvspace, "target", 6, &directory, KVSPACE_TEXT_LITERAL, &target) == 0);
-                  assert(kvspaceAnchorOf(runtime.kvspace, "/rwkernel/llvm/", 15, NULL, KVSPACE_TEXT_LITERAL, &directory) == 0);
               }
               uint64_t identifier;
-              int partition_loop = argc == 3 && !strncmp(argv[2], "_test.region.", 13);
+              int partition_loop = argc == 3 && !strncmp(argv[2], "test/.region/", 13);
               if (argc == 3 && (partition_loop || unpublished || !strcmp(argv[2], "host") || !strcmp(argv[2], "interpreted"))) {
                   assert(createvthread(&runtime, "test", NULL, 0, 0, &identifier) == 0);
                   assert(runvthread(&runtime, identifier) == KVLANG_HOST);
@@ -878,7 +885,7 @@ jobs:
               assert(interpretrwfunc(&runtime, "nq", board, 4, &result, 1) == 0 && result == 4);
               assert(!runtime.pages);
               check_recursion(&runtime, "fib", &limit, 1, 55);
-              assert(loadrwkernel(&runtime, "/rwkernel/llvm/_fib") == -EEXIST);
+              assert(loadrwkernel(&runtime, "/lib/_fib/" RWKERNEL_CPU_PATH) == -EEXIST);
               assert(launchrwkernel(&runtime, "_fib", &limit, 1, &result, 1) == 0 && result == 55);
               uint64_t permutation[] = {255, 1, 2, 3};
               assert(launchrwkernel(&runtime, "_permute", permutation, 4, &result, 1) == 0 && result == 548);
@@ -888,7 +895,7 @@ jobs:
               assert(launchrwkernelbatch(&runtime, "_fib", depths, 1, protected_outputs, 1, 2) == -EOVERFLOW);
               assert(protected_outputs[0] == 11 && protected_outputs[1] == 22);
               check_recursion(&runtime, "nq", board, 4, 4);
-              assert(loadrwkernel(&runtime, "/rwkernel/llvm/_nq") == -EEXIST);
+              assert(loadrwkernel(&runtime, "/lib/_nq/" RWKERNEL_CPU_PATH) == -EEXIST);
               assert(launchrwkernel(&runtime, "_nq", board, 4, &result, 1) == 0 && result == 4);
               uint64_t suspended;
               assert(createvthread(&runtime, "fib", &limit, 1, 1, &suspended) == 0);
@@ -897,7 +904,7 @@ jobs:
                                    "*number - 1 -> *a\n*number - 1 -> *b\n}\n";
               assert(kvlangLayoutCode(helper, argv[1], NULL, 0, NULL, 0) == 0);
               check_recursion(&runtime, "fib", &limit, 1, 512);
-              assert(loadrwkernel(&runtime, "/rwkernel/llvm/_fib") == -ESTALE);
+              assert(loadrwkernel(&runtime, "/lib/_fib/" RWKERNEL_CPU_PATH) == -ESTALE);
               assert(runvthread(&runtime, suspended) == KVLANG_DONE);
               assert(readvthreadresults(&runtime, suspended, &result, 1) == 0 && result == 384);
               assert(destroyvthread(&runtime, suspended) == 0);
@@ -976,7 +983,7 @@ jobs:
               output = 0;
               assert(interpretrwfunc(&runtime, "full", &input, 1, &output, 1) == 0);
               assert(output == input + 1 && runtime.pages);
-              assert(loadrwkernel(&runtime, "/rwkernel/llvm/_score") == -EEXIST);
+              assert(loadrwkernel(&runtime, "/lib/_score/" RWKERNEL_CPU_PATH) == -EEXIST);
               uint64_t shift[] = {9, 65}, interpreted, compiled;
               assert(interpretrwfunc(&runtime, "shifted", shift, 2, &interpreted, 1) == 0);
               assert(launchrwkernel(&runtime, "_shifted", shift, 2, &compiled, 1) == 0);
@@ -997,7 +1004,7 @@ jobs:
               assert(results[0] == input && results[1] == 22);
               assert(interpretrwfunc(&runtime, "reverse", &input, 1, results, 2) == 0);
               assert(results[0] == input - 1 && results[1] == input + 1);
-              assert(loadrwkernel(&runtime, "/rwkernel/llvm/_reverse") == 0);
+              assert(loadrwkernel(&runtime, "/lib/_reverse/" RWKERNEL_CPU_PATH) == 0);
               assert(launchrwkernel(&runtime, "_reverse", &input, 1, results, 1) == -EINVAL);
               input = 0;
               assert(interpretrwfunc(&runtime, "fused", &input, 1, results, 2) == 0);
@@ -1011,7 +1018,7 @@ jobs:
               arguments[1] = 4;
               assert(interpretrwfunc(&runtime, "数学/几何/相加", arguments, 2, &output, 1) == 0);
               assert(output == 7);
-              assert(loadrwkernel(&runtime, "/rwkernel/llvm/数学/几何/_相加") == 0);
+              assert(loadrwkernel(&runtime, "/lib/数学/几何/_相加/" RWKERNEL_CPU_PATH) == 0);
               arguments[0] = 26;
               assert(launchrwkernel(&runtime, "数学/几何/_相加", arguments, 2, &output, 1) == 0);
               assert(output == 30);
@@ -1031,7 +1038,7 @@ jobs:
               const char *changed = "def score(*int64 #value) -> (*int64 #result) { *value + 2 -> *result }\n";
               assert(kvlangLayoutCode(changed, argv[1], NULL, 0, NULL, 0) == 0);
               assert(interpretrwfunc(&runtime, "score", &input, 1, &output, 1) == 0 && output == 2);
-              assert(launchrwkernel(&runtime, "_score", &input, 1, &output, 1) == -ESTALE);
+              assert(launchrwkernel(&runtime, "_score", &input, 1, &output, 1) == -ENOENT);
               assert(output == 2);
               assert(interpretrwfunc(&runtime, "fused", &input, 1, results, 2) == -ESTALE);
               assert(results[0] == 12 && results[1] == 6);
@@ -1039,9 +1046,9 @@ jobs:
               assert(launchrwkernelbatch(&runtime, "_reverse", inputs, 1, outputs, 2, 3) == -ESTALE);
               assert(outputs[0] == UINT64_MAX && outputs[5] == 0);
               assert(unloadrwkernels(&runtime) == 0 && !runtime.pages);
-              assert(loadrwkernel(&runtime, "/rwkernel/llvm/_shifted") == -ESTALE);
-              assert(loadrwkernel(&runtime, "/rwkernel/llvm/_score") == -ESTALE);
-              assert(loadrwkernel(&runtime, "/rwkernel/llvm/_reverse") == -ESTALE);
+              assert(loadrwkernel(&runtime, "/lib/_shifted/" RWKERNEL_CPU_PATH) == -ESTALE);
+              assert(loadrwkernel(&runtime, "/lib/_score/" RWKERNEL_CPU_PATH) == -ENOENT);
+              assert(loadrwkernel(&runtime, "/lib/_reverse/" RWKERNEL_CPU_PATH) == -ESTALE);
               assert(launchrwkernel(&runtime, "数学/几何/_相加", arguments, 2, &output, 1) == 0);
               assert(output == 30 && unloadrwkernels(&runtime) == 0);
               kvspaceClose(runtime.kvspace);
@@ -1070,26 +1077,26 @@ jobs:
           }
           SOURCE
           test "$(bin/kvlang run "$tree_store" /lib/pause_shape)" = 222222
-          bin/v9 compile "$tree_store" /lib/trace_shapes | grep -Fx '/rwkernel/llvm/_trace_shapes'
+          bin/v9 compile "$tree_store" /lib/trace_shapes | grep -Fx "/lib/_trace_shapes/$processor"
           test "$(bin/kvlang run "$tree_store" /lib/pause_shape)" = 222222
           pending=$("$RUNNER_TEMP/launchrwkernel" "$tree_store" pause_shape)
           test "$(bin/kvlang resume "$tree_store" "$pending")" = 333332
           sed 's/def test()/def pause_tree()/' tutorial/08-leetcode/104_max_tree_depth.kv | bin/kvlanglayout /dev/stdin "$tree_store"
           test "$(bin/kvlang run "$tree_store" /lib/pause_tree)" = 3
-          bin/v9 compile "$tree_store" /lib/max_depth | grep -Fx '/rwkernel/llvm/_max_depth'
+          bin/v9 compile "$tree_store" /lib/max_depth | grep -Fx "/lib/_max_depth/$processor"
           pending=$("$RUNNER_TEMP/launchrwkernel" "$tree_store" pause_tree)
           test "$(bin/kvlang resume "$tree_store" "$pending")" = 3
           bin/kvlanglayout tutorial/08-leetcode/100_same_tree.kv "$tree_store"
-          bin/v9 compile "$tree_store" /lib/same | grep -Fx '/rwkernel/llvm/_same'
+          bin/v9 compile "$tree_store" /lib/same | grep -Fx "/lib/_same/$processor"
           test "$(bin/kvlang run "$tree_store" /lib/test)" = $'true\nfalse'
           bin/kvlanglayout tutorial/08-leetcode/094_inorder_traversal.kv "$tree_store"
-          bin/v9 compile "$tree_store" /lib/inorder | grep -F '/rwkernel/llvm/_inorder.region.'
+          bin/v9 compile "$tree_store" /lib/inorder | grep -F '/lib/inorder/.region/'
           traversal=$(bin/kvlang run "$tree_store" /lib/test --statistics 2>&1)
           grep -F '/lib/inorder/.text/[5,0]' <<<"$traversal"
           if grep -F '/lib/inorder/.text/[11,0]' <<<"$traversal"; then exit 1; fi
           test "$(grep -E '^[0-9]+$' <<<"$traversal")" = $'2\n1\n3'
           bin/kvlanglayout tutorial/08-leetcode/234_palindrome_list.kv "$tree_store"
-          test "$(bin/v9 compile "$tree_store" /lib/is_pal | grep -c '^/rwkernel/llvm/_is_pal\.region\.')" = 2
+          test "$(bin/v9 compile "$tree_store" /lib/is_pal | grep -Ec "^/lib/is_pal/[.]region/[0-9]+/$processor$")" = 2
           traversal=$(bin/kvlang run "$tree_store" /lib/test --statistics 2>&1)
           if grep -F 'backedges=' <<<"$traversal"; then exit 1; fi
           test "$(grep -E '^(true|false)$' <<<"$traversal")" = $'true\nfalse'
@@ -1146,11 +1153,11 @@ jobs:
           def alternate() -> (*int64 #result) { tail_optional(400,_) -> *result }
           SOURCE
           test "$(bin/kvlang run "$store" /lib/pause_optional)" = 31
-          bin/v9 compile "$store" /lib/sum_optional | grep -Fx '/rwkernel/llvm/_sum_optional'
-          bin/v9 compile "$store" /lib/tail_optional | grep -Fx '/rwkernel/llvm/_tail_optional'
+          bin/v9 compile "$store" /lib/sum_optional | grep -Fx "/lib/_sum_optional/$processor"
+          bin/v9 compile "$store" /lib/tail_optional | grep -Fx "/lib/_tail_optional/$processor"
           test "$(bin/kvlang run "$store" /lib/pause_write)" = 8
-          bin/v9 compile "$store" /lib/skip_write | grep -Fx '/rwkernel/llvm/_skip_write'
-          bin/v9 compile "$store" /lib/repeat_write | grep -Fx '/rwkernel/llvm/_repeat_write'
+          bin/v9 compile "$store" /lib/skip_write | grep -Fx "/lib/_skip_write/$processor"
+          bin/v9 compile "$store" /lib/repeat_write | grep -Fx "/lib/_repeat_write/$processor"
           pending=$("$RUNNER_TEMP/launchrwkernel" "$store" pause_write)
           test "$(bin/kvlang resume "$store" "$pending")" = 8
           "$RUNNER_TEMP/launchrwkernel" "$store" optional
@@ -1369,16 +1376,17 @@ jobs:
           grep -F 'reads=1, writes=3' <<<"$plan"
           bin/v9 emit "$loops" /lib/prime_sieve llvm | grep -F 'ret i32 '
           "$RUNNER_TEMP/launchrwkernel" "$loops" unpublished
-          bin/v9 compile "$loops" /lib/prime_sieve --loop=4 | grep -Fx '/rwkernel/llvm/_prime_sieve.region.4'
-          partial=$(bin/kvlang run "$loops" /lib/test | grep -v '__bench_')
-          bin/v9 compile "$loops" /lib/prime_sieve | grep -Fx '/rwkernel/llvm/_prime_sieve'
+          bin/v9 compile "$loops" /lib/prime_sieve --loop=4 | grep -Fx "/lib/prime_sieve/.region/4/$processor"
+          partial=$(bin/kvlang run "$loops" /lib/test --statistics 2>"$RUNNER_TEMP/prime.statistics" | grep -v '__bench_')
+          if grep -F "/lib/prime_sieve/.text/" "$RUNNER_TEMP/prime.statistics"; then exit 1; fi
+          bin/v9 compile "$loops" /lib/prime_sieve | grep -Fx "/lib/_prime_sieve/$processor"
           pending=$("$RUNNER_TEMP/launchrwkernel" "$loops" host)
           output=$(bin/kvlang resume "$loops" "$pending")
           test "$(grep -v '__bench_' <<<"$output")" = "$partial"
           grep -Fx 'total primes up to 100 = 25' <<<"$output"
           test "$(awk '/^  prime:/ {print $2}' <<<"$output" | paste -sd ' ' -)" = '2 3 5 7 11 13 17 19 23 29 31 37 41 43 47 53 59 61 67 71 73 79 83 89 97'
           sed 's/__SCALE__/1/g' "$cases"/prime_sieve/prime_sieve.kv | bin/kvlanglayout /dev/stdin "$loops"
-          bin/v9 compile "$loops" /lib/prime_sieve | grep -Fx '/rwkernel/llvm/_prime_sieve'
+          bin/v9 compile "$loops" /lib/prime_sieve | grep -Fx "/lib/_prime_sieve/$processor"
           if empty=$(bin/kvlang run "$loops" /lib/test 2>&1); then exit 1; fi
           grep -F '/lib/prime_sieve/.param/[0,1]' <<<"$empty"
           grep -F '[missing-write]' <<<"$empty"
@@ -1441,7 +1449,7 @@ jobs:
           assert [item["code"] for item in items].count("-Rpass=fusion") == 2
           assert any(item["code"] == "-Wpartial-fusion" and "_println" in item["message"] for item in items)
           ' <<< "$report"
-          test "$(bin/v9 compile "$loops" /lib/sequence/twice | grep -c '^/rwkernel/llvm/sequence/_twice\.region\.')" = 2
+          test "$(bin/v9 compile "$loops" /lib/sequence/twice | grep -Ec "^/lib/sequence/twice/[.]region/[0-9]+/$processor$")" = 2
           test "$(bin/kvlang run "$loops" /lib/sequence/twice)" = $'5 10\n7'
           if reason=$(bin/v9 compile "$loops" /lib/sequence/effect 2>&1); then exit 1; fi
           grep -E 'loop at row .* not fused: _println' <<< "$reason"
@@ -1460,21 +1468,22 @@ jobs:
           grep -Fx 'inplace value' <<<"$plan"
           grep -F 'reads=1, writes=1' <<<"$plan"
           artifact=$(bin/v9 compile "$loops" /lib/accumulate)
-          "$RUNNER_TEMP/launchrwkernel" "$loops" "${artifact##*/}"
+          entry="${artifact#/lib/}"
+          "$RUNNER_TEMP/launchrwkernel" "$loops" "${entry%/"$processor"}"
           test "$(bin/kvlang run "$loops" /lib/accumulate)" = 12
           for scale in 4 6 8; do
             sed "s/__SCALE__/$scale/g" "$cases"/matmul/matmul.kv | bin/kvlanglayout /dev/stdin "$loops"
             expected=$(bin/kvlang run "$loops" /lib/test | grep -F 'matmul: check =')
             "$RUNNER_TEMP/launchrwkernel" "$loops" interpreted
-            test "$(bin/v9 compile "$loops" /lib/test | grep -Ec '^/rwkernel/llvm/_test\.region\.[0-9]+$')" = 2
+            test "$(bin/v9 compile "$loops" /lib/test | grep -Ec "^/lib/test/[.]region/[0-9]+/$processor$")" = 2
             pending=$("$RUNNER_TEMP/launchrwkernel" "$loops" host)
             bin/kvlang resume "$loops" "$pending" | grep -Fx "$expected"
           done
           sed 's/__SCALE__/64/g' "$cases"/binary_search/binary_search.kv | bin/kvlanglayout /dev/stdin "$loops"
-          bin/v9 compile "$loops" /lib/bsearch | grep -Fx '/rwkernel/llvm/_bsearch'
+          bin/v9 compile "$loops" /lib/bsearch | grep -Fx "/lib/_bsearch/$processor"
           bin/kvlang run "$loops" /lib/test | grep -Fx 'bsearch: found = 64 sum = 2016'
           check_map_loops() {
-            test "$(bin/v9 compile "$loops" /lib/test | grep -c '^/rwkernel/llvm/_test\.region\.')" = 2
+            test "$(bin/v9 compile "$loops" /lib/test | grep -Ec "^/lib/test/[.]region/[0-9]+/$processor$")" = 2
             output=$(bin/kvlang run "$loops" /lib/test --statistics 2>&1)
             grep -Fx "$1" <<<"$output"
             if grep -F 'backedges=' <<<"$output"; then exit 1; fi
@@ -1491,7 +1500,7 @@ jobs:
           sed 's/__SCALE__/6/g' "$cases"/binary_trees/binary_trees.kv | bin/kvlanglayout /dev/stdin "$loops"
           check_map_loops 'bintree: nodes = 127'
           sed 's/__SCALE__/5/g' "$cases"/k_nucleotide/k_nucleotide.kv | bin/kvlanglayout /dev/stdin "$loops"
-          bin/v9 compile "$loops" /lib/test | grep -Fx '/rwkernel/llvm/_test.region.17'
+          bin/v9 compile "$loops" /lib/test | grep -Fx "/lib/test/.region/17/$processor"
           output=$(bin/kvlang run "$loops" /lib/test --statistics 2>&1)
           grep -Fx 'knuc: A = 80 C = 70 G = 90 T = 85' <<<"$output"
           test "$(grep -c 'backedges=' <<<"$output")" = 1
@@ -1501,11 +1510,12 @@ jobs:
             expected=$(bin/kvlang run "$loops" /lib/test | grep -F 'qsort:')
             bin/v9 check "$loops" /lib/test | grep -Fx 'inplace arr'
             artifact=$(bin/v9 compile "$loops" /lib/test)
-            grep -Fx '/rwkernel/llvm/_test.region.6' <<<"$artifact"
-            grep -Fx '/rwkernel/llvm/_test.region.26' <<<"$artifact"
+            grep -Fx "/lib/test/.region/6/$processor" <<<"$artifact"
+            grep -Fx "/lib/test/.region/26/$processor" <<<"$artifact"
             statistics=$(bin/kvlang run "$loops" /lib/test --statistics 2>&1)
             if grep -F 'backedges=' <<<"$statistics"; then exit 1; fi
-            pending=$("$RUNNER_TEMP/launchrwkernel" "$loops" "${artifact##*/}")
+            entry="${artifact##*/lib/}"
+            pending=$("$RUNNER_TEMP/launchrwkernel" "$loops" "${entry%/"$processor"}")
             bin/kvlang resume "$loops" "$pending" | grep -Fx "$expected"
           done
           pending=$("$RUNNER_TEMP/launchrwkernel" "$store" host)
@@ -1658,8 +1668,8 @@ jobs:
           if bin/kvlang run "$store" /lib/pending_member; then exit 1; fi
           if bin/kvlang run "$store" /lib/invalid_segment; then exit 1; fi
           if bin/kvlang run "$store" /lib/invalid_write; then exit 1; fi
-          bin/v9 compile "$store" /lib/invalid_write | grep -F '_invalid_write.region.'
-          bin/v9 compile "$store" /lib/unbounded_index | grep -F '_unbounded_index.region.'
+          bin/v9 compile "$store" /lib/invalid_write | grep -F '/lib/invalid_write/.region/'
+          bin/v9 compile "$store" /lib/unbounded_index | grep -F '/lib/unbounded_index/.region/'
           if bin/kvlang run "$store" /lib/invalid_read; then exit 1; fi
           bin/v9 compile "$store" /lib/invalid_read
           for invalid in invalid_index invalid_read invalid_write unbounded_index mixed_numbers; do
@@ -1673,6 +1683,8 @@ jobs:
           import tempfile
           import threading
           from pathlib import Path
+          import os
+          processor = os.environ["processor"]
           directory=tempfile.TemporaryDirectory()
           work=Path(directory.name)
           store='shm://'+str(work/'space')
@@ -1898,7 +1910,7 @@ jobs:
           command("bin/kvlanglayout",clock,store)
           reference = run().stdout
           assert tutorial._compare_lines(tutorial.parse_expects(clock), reference)[0]
-          assert "/_test.region." in command("bin/v9","compile",store,"/lib/test").stdout
+          assert "/lib/test/.region/" in command("bin/v9","compile",store,"/lib/test").stdout
           assert run().stdout == reference
           for path in sources:
               name = str(path.relative_to("rwkernel").with_suffix(""))
@@ -1906,7 +1918,7 @@ jobs:
               target = "host" if "kvlang_runtime.h" in source else "slot" if "rwkernel_slot.h" in source else "compute"
               result = subprocess.run(["bin/v9","compile",store,"/lib/"+name],capture_output=True,text=True,timeout=20)
               if target == "compute":
-                  assert result.returncode == 0 and result.stdout.strip() == "/rwkernel/llvm/"+name, (name,result.stderr)
+                  assert result.returncode == 0 and result.stdout.strip() == f"/lib/{name}/{processor}", (name,result.stderr)
               else:
                   assert result.returncode and target+" execution requires the runtime" in result.stderr, (name,result.stderr)
           layout("""def test() -> () {
@@ -1938,7 +1950,7 @@ jobs:
           assert cold.stdout == "30\n" and "backedges=30\n" in cold.stderr
           hot = observe("--hot=3")
           assert hot.stdout == cold.stdout and "backedges=3\n" in hot.stderr
-          assert hot.stderr.count("/rwkernel/llvm/_test.region.3\n") == 1
+          assert hot.stderr.count(f"/lib/test/.region/3/{processor}\n") == 1
           published = observe()
           assert published.stdout == cold.stdout and "backedges=" not in published.stderr
           layout("def bump() -> (inplace *int64 #x) { *x + 7 -> *x }")
@@ -1953,7 +1965,7 @@ jobs:
           }""")
           blocked = observe("--hot=2")
           assert blocked.stdout == "0\n1\n2\n3\n" and "backedges=4\n" in blocked.stderr
-          assert blocked.stderr.count("no compilable loop") == 1 and "/rwkernel/llvm/" not in blocked.stderr
+          assert blocked.stderr.count("no compilable loop") == 1 and f"/{processor}" not in blocked.stderr
           layout("""def test() -> () {
            3 -> x:int64
            x + 5 -> y:int64
@@ -1962,7 +1974,7 @@ jobs:
            z × 4 -> result:int64
            _println(result)
           }""")
-          assert command("bin/v9","compile",store,"/lib/test").stdout.count("/_test.region.") == 2
+          assert command("bin/v9","compile",store,"/lib/test").stdout.count("/lib/test/.region/") == 2
           assert run().stdout == "8\n36\n"
           layout("""def transform(*float64 #x) -> (*float64 #result) {
               math/_cos(*x) -> c:float64
@@ -2003,7 +2015,7 @@ jobs:
            math/_floor(*x) -> *y
           }""")
           result=command('bin/v9','compile',store,'/lib/rounding')
-          assert '/rwkernel/llvm/_rounding' in result.stdout
+          assert f"/lib/_rounding/{processor}" in result.stdout
           layout("""def test() -> () {
            rounding(3.5) -> value:float64
            _println(value)
@@ -2106,6 +2118,7 @@ jobs:
           from pathlib import Path
           import tempfile, subprocess, os
           with tempfile.TemporaryDirectory() as directory:
+              processor = os.environ["processor"]
               store = "shm://" + directory + "/definitions"
               def command(*args, source=None, success=True):
                   result = subprocess.run(args, input=source, text=True, capture_output=True, env={**os.environ,"KVSPACE":store}, timeout=15)
@@ -2131,8 +2144,8 @@ jobs:
               layout(definition+example)
               compile_code("math/positive_part","--rwfunc-only",success=False)
               publications = compile_code("","--rwfunc-only").splitlines()
-              assert "/rwkernel/llvm/math/_positive_part" in publications
-              assert "/rwkernel/llvm/_max" not in publications and ".isa" not in tree("_max")
+              assert f"/lib/math/_positive_part/{processor}" in publications
+              assert f"/lib/_max/{processor}" not in publications and ".isa" not in tree("_max")
               assert execute() == "0 0 7"
               compile_code("_max","--no-publish")
               assert ".isa" not in tree("_max")
@@ -2219,7 +2232,7 @@ jobs:
               for omit in [False, True]:
                   layout(optional_loop.replace("if (!ignore) { total -> *answer }","") if omit else optional_loop)
                   for compiled in [False, True]:
-                      if compiled: assert "_scan.region." in compile_code("scan")
+                      if compiled: assert "/lib/scan/.region/" in compile_code("scan")
                       result = subprocess.run(["bin/kvlang","run",store,"/lib/exercise","--statistics"], text=True, capture_output=True)
                       assert ("backedges=" in result.stderr) != compiled, result
                       if omit:
@@ -2248,7 +2261,7 @@ jobs:
               def empty_loop() -> () { accumulate_slots(0) -> (_, done:bool) }
               """)
               for compiled in [False, True]:
-                  if compiled: assert "_accumulate_slots.region." in compile_code("accumulate_slots")
+                  if compiled: assert "/lib/accumulate_slots/.region/" in compile_code("accumulate_slots")
                   result = subprocess.run(["bin/kvlang","run",store,"/lib/bound","--statistics"], text=True, capture_output=True)
                   assert not result.returncode and result.stdout == "4\n5\n0\n17 true\n", result
                   assert ("backedges=" in result.stderr) != compiled, result
@@ -2274,7 +2287,7 @@ jobs:
                       assert command("bin/kvlang","run",members,"/lib/test") == expected
                   command("bin/kvlanglayout","tutorial/08-leetcode/202_happy_number.kv",members)
                   assert command("bin/kvlang","run",members,"/lib/test") == "1"
-                  assert command("bin/v9","compile",members,"/lib/is_happy") == "/rwkernel/llvm/_is_happy"
+                  assert command("bin/v9","compile",members,"/lib/is_happy") == f"/lib/_is_happy/{processor}"
                   assert command("bin/kvlang","run",members,"/lib/test") == "1"
               with tempfile.TemporaryDirectory() as folder:
                   entry = Path(folder)/"add.c"
@@ -2386,19 +2399,19 @@ jobs:
               def bad_index() -> () {relay_text("A🍐中",-1) -> size:int64, first:int64, out:int64}
               def empty_text() -> () {relay_text("",0) -> size:int64, first:int64, out:int64}""")
               assert execute("fixed_sample") == "3 65 127824"
-              assert compile_code("fixed_text") == "/rwkernel/llvm/_fixed_text"
+              assert compile_code("fixed_text") == f"/lib/_fixed_text/{processor}"
               assert execute("fixed_sample") == "3 65 127824"
               for target in ["","compare_text","search_text"]:
-                  if target: assert compile_code(target) == "/rwkernel/llvm/_" + target
+                  if target: assert compile_code(target) == f"/lib/_{target}/{processor}"
                   assert execute("search_sample") == "-1 1 0 -1\n1 -1"
               for target in ["","alphabet_pair"]:
-                  if target: assert compile_code(target) == "/rwkernel/llvm/_" + target
+                  if target: assert compile_code(target) == f"/lib/_{target}/{processor}"
                   assert execute("alphabet_sample") == "127824 25991"
                   for case, location in [("alphabet_end","alphabet_pair/.text/[2,0]"),("alphabet_negative","alphabet/.text/[1,0]")]:
                       failed = subprocess.run(["bin/kvlang","run",store,"/lib/"+case],text=True,capture_output=True)
                       assert failed.returncode and "/lib/"+location in failed.stderr, failed
               for target in ["","decode","relay_text"]:
-                  if target: assert compile_code(target) == "/rwkernel/llvm/_" + target
+                  if target: assert compile_code(target) == f"/lib/_{target}/{processor}"
                   assert execute("unicode_text") == "3 65 127824"
                   for case, row in [("empty_text",2), ("bad_index",3)]:
                       failed = subprocess.run(["bin/kvlang","run",store,"/lib/"+case],text=True,capture_output=True)
@@ -2471,10 +2484,10 @@ jobs:
                   }""")
               for mode in ["interpret","region","whole"]:
                   if mode == "region":
-                      assert compile_code("accumulate_views","--loop=4") == "/rwkernel/llvm/_accumulate_views.region.4"
+                      assert compile_code("accumulate_views","--loop=4") == f"/lib/accumulate_views/.region/4/{processor}"
                   if mode == "whole":
                       for name in ["accumulate_views","read_missing","write_optional","add_optional","constant_member","constant_missing"]:
-                          assert compile_code(name) == "/rwkernel/llvm/_" + name
+                          assert compile_code(name) == f"/lib/_{name}/{processor}"
                   assert execute("view_test") == "28\n33 7 0 20\ntrue 71 false\n12 true"
                   failed = subprocess.run(["bin/kvlang","run",store,"/lib/missing_member"],text=True,capture_output=True)
                   assert failed.returncode and "/lib/constant_member/.text/[1,0]" in failed.stderr, failed
@@ -2554,7 +2567,7 @@ jobs:
                   }""")
                   for target in ["","pick","row"]:
                       if target:
-                          assert command("bin/v9","compile",matrix,"/lib/"+target) == "/rwkernel/llvm/_" + target
+                          assert command("bin/v9","compile",matrix,"/lib/"+target) == f"/lib/_{target}/{processor}"
                       assert command("bin/kvlang","run",matrix,"/lib/test") == "91 74"
                       failed = subprocess.run(["bin/kvlang","run",matrix,"/lib/fail"],text=True,capture_output=True)
                       assert failed.returncode and "/lib/pick/.text/[2,0]" in failed.stderr, failed
@@ -2771,8 +2784,8 @@ jobs:
                   }""")
                   if compiled:
                       published = compile_code(name)
-                      entry = "/rwkernel/llvm/_" + name
-                      assert published == entry if whole else entry + ".region." in published, published
+                      entry = f"/lib/_{name}/{processor}"
+                      assert published == entry if whole else f"/lib/{name}/.region/" in published, published
                       if explicit:
                           entrypoint = definition[definition.index("def test()"):]
                           layout(entrypoint.replace(name+"(", "_"+name+"("))
@@ -2924,7 +2937,7 @@ jobs:
               assert "cur = rwkernel:_copy" in expected[1] and "frames=2" in expected[1], expected
               assert error_stack("getx",fields,True) == expected
               assert execute("normal") == "33 20 3.5"
-              assert compile_code("unpack") == "/rwkernel/llvm/_unpack"
+              assert compile_code("unpack") == f"/lib/_unpack/{processor}"
               assert execute("normal") == "33 20 3.5"
               layout("""def Record/ {
                   name:[]char/utf32="杭州🍐"
@@ -2947,7 +2960,7 @@ jobs:
                   _println(location,value,score)
               }""")
               assert execute("sample_fields") == "2 7 15"
-              assert compile_code("sample_record") == "/rwkernel/llvm/_sample_record"
+              assert compile_code("sample_record") == f"/lib/_sample_record/{processor}"
               assert execute("sample_fields") == "2 7 15"
               for partial in [False,True]:
                   source = """def fetch(*'int64'int64 #data) -> (*int64 #out) {
@@ -2981,7 +2994,7 @@ jobs:
                       if reads & ~writes:
                           rejected.add("/lib/"+name)
                       else:
-                          expected.add("/rwkernel/llvm/_"+name)
+                          expected.add(f"/lib/_{name}/{processor}")
               layout("\n".join(definitions))
               result = subprocess.run(["bin/v9","compile",store,"/lib/","--rwfunc-only","-fdiagnostics-format=json"],
                                       text=True,capture_output=True,timeout=30)
@@ -3009,7 +3022,7 @@ jobs:
               def undeclared() -> (*int64 #answer) { unavailable -> *answer }
               """)
               for name in ("guarded","loop_guard"):
-                  assert compile_code(name) == "/rwkernel/llvm/_" + name
+                  assert compile_code(name) == f"/lib/_{name}/{processor}"
               missing = subprocess.run(["bin/v9","check",store,"/lib/undeclared"],text=True,capture_output=True)
               assert missing.returncode and "unavailable" in missing.stderr and ".text/[1,-1]" in missing.stderr, missing
               store = "shm://" + directory + "/incremental"
@@ -3030,7 +3043,7 @@ jobs:
                   result = subprocess.run(["bin/v9","compile",store,"/lib/","--statistics","-fdiagnostics-format=json"],
                                           capture_output=True,text=True,check=True,timeout=15)
                   reports = list(map(json.loads,result.stderr.splitlines()))
-                  entries = {item["message"].split("/")[-1] for item in reports
+                  entries = {item["message"].split("/")[-3] for item in reports
                              if item["level"] == "remark" and item["message"].startswith("reused ")}
                   assert reports[-1].get("reused",0) == len(entries)
                   return entries
@@ -3075,12 +3088,12 @@ jobs:
               expected = "16 0 2 2 2\n6 0 -1"
               assert execute() == expected
               compiled = set(compile_code("xv/").splitlines())
-              assert all("/rwkernel/llvm/xv/_" + name in compiled for name in
+              assert all(f"/lib/xv/_{name}/{processor}" in compiled for name in
                          "argmax argmin binary_search contains count eq find first is_sorted last max min rfind sum".split())
-              assert compile_code("total") == "/rwkernel/llvm/_total"
-              assert compile_code("count") == "/rwkernel/llvm/_count"
+              assert compile_code("total") == f"/lib/_total/{processor}"
+              assert compile_code("count") == f"/lib/_count/{processor}"
               assert execute() == expected
-              assert all(any(name.startswith("/rwkernel/llvm/xv/_" + method) for name in compiled)
+              assert all(any(name == f"/lib/xv/_{method}/{processor}" or name.startswith(f"/lib/xv/{method}/.region/") for name in compiled)
                          for method in ("fill","reverse","sort","swap"))
               layout("""def vectors() -> () {
                   original:[]int64 = [4,9,1,5]
@@ -3112,7 +3125,7 @@ jobs:
                   assert marker in before[1] and before[2] == "19\n", before
                   assert error_stack(name,source,True,False) == before
               command("bin/kvlanglayout","tutorial/08-leetcode/013_roman-to-integer.kv",store)
-              assert compile_code("romanToInt") == "/rwkernel/llvm/_romanToInt"
+              assert compile_code("romanToInt") == f"/lib/_romanToInt/{processor}"
               assert execute().split() == ["58","1994"]
               for file,name,expected in [
                   ("083_remove_dup_list","dedup","1 2 1 2 3"),
@@ -3120,7 +3133,7 @@ jobs:
                   ("206_reverse_linked_list","reverse","5 4 3 2 1")]:
                   command("bin/kvlanglayout",f"tutorial/08-leetcode/{file}.kv",store)
                   assert execute().split() == expected.split()
-                  assert compile_code(name).startswith(f"/rwkernel/llvm/_{name}.region.")
+                  assert compile_code(name).startswith(f"/lib/{name}/.region/")
                   result = subprocess.run(["bin/kvlang","run",store,"/lib/test","--statistics"],capture_output=True,text=True,check=True)
                   assert result.stdout.split() == expected.split() and f"/lib/{name}/" not in result.stderr
               layout("""def Collection/ { values/:'int64'int64 = {} }
@@ -3149,7 +3162,7 @@ jobs:
               }""")
               assert execute() == "6 10 11"
               for name in ("update","fill_missing"):
-                  assert ".region." in compile_code(name)
+                  assert "/.region/" in compile_code(name)
               assert execute() == "6 10 11"
               layout("""def square_value(*int64 #x) -> (*int64 #y) { *x × *x -> *y }
               def squares(*int64 #count) -> (*'int64'int64 #data) {
@@ -3165,7 +3178,7 @@ jobs:
                   _println(data/0,data/1,data/2)
               }""")
               assert execute() == "0 1 4"
-              assert ".region." in compile_code("squares")
+              assert "/.region/" in compile_code("squares")
               assert execute() == "0 1 4"
               layout("""def wrong_member() -> () {
                   data/:'int64'int64 = {}
@@ -3175,8 +3188,8 @@ jobs:
               command("bin/kvlanglayout","tutorial/08-leetcode/038_count_and_say.kv",store)
               sequence = "1\n11\n21\n1211\n111221"
               assert execute() == sequence
-              assert compile_code("copy_sequence").endswith(".region.3")
-              assert compile_code("next_seq").endswith(".region.4")
+              assert compile_code("copy_sequence").endswith(f"/.region/3/{processor}")
+              assert compile_code("next_seq").endswith(f"/.region/4/{processor}")
               assert execute() == sequence
               layout("""def progress(*int64 #limit, *int64 #period) -> () {
                   i:int64 = 0
@@ -3195,12 +3208,12 @@ jobs:
               report = command("bin/v9","check",store,"/lib/progress")
               exits = [int(row) for row in report.splitlines()[0].split(" exit=")[1].split(",")]
               assert len(exits) == 3 and exits == sorted(set(exits)), report
-              assert ".region." in compile_code("progress")
+              assert "/.region/" in compile_code("progress")
               assert execute() == expected_lines
               for path, name in [("001_two_sum","two_sum"), ("167_two_sum_ii","two_sum_ii"), ("374_guess_number","guess_number")]:
                   command("bin/kvlanglayout",f"tutorial/08-leetcode/{path}.kv",store)
                   original = execute()
-                  assert ".region." in compile_code(name)
+                  assert "/.region/" in compile_code(name)
                   assert original and execute() == original
               layout("""def triangle(*int64 #limit) -> () {
                   i:int64 = 0
@@ -3216,7 +3229,7 @@ jobs:
               def test() -> () { triangle(14) }""")
               lines = [f"{i} {j}" for i in range(14) for j in range(0, i, 4)]
               assert execute().splitlines() == lines
-              assert compile_code("triangle").count(".region.") == 2
+              assert compile_code("triangle").count("/.region/") == 2
               assert execute().splitlines() == lines
               layout("""def read_matrix(*[+]int64 #data, *int64 #i, *int64 #j) -> (*int64 #out) {
                compactarray/_at(*data,*i,*j) -> *out
@@ -3238,7 +3251,7 @@ jobs:
               }""")
               for name in ("read_matrix", "change_matrix"):
                   assert execute().splitlines() == ["5","4","14 15"]
-                  assert compile_code(name) == "/rwkernel/llvm/_" + name
+                  assert compile_code(name) == f"/lib/_{name}/{processor}"
               assert execute().splitlines() == ["5","4","14 15"]
               layout("""def explicit_matrix() -> () {
                   values:[+]int64 = [1,2,3,4,5,6]
@@ -3259,12 +3272,12 @@ jobs:
                   _println(corners(data))
               }""")
               assert execute().splitlines() == ["7","10"]
-              assert compile_code("corners") == "/rwkernel/llvm/_corners"
+              assert compile_code("corners") == f"/lib/_corners/{processor}"
               assert execute().splitlines() == ["7","10"]
               stairs = Path("tutorial/08-leetcode/070_climb_stairs.kv").read_text()
               layout(stairs)
               assert execute() == "8"
-              assert ".region." in compile_code("climb")
+              assert "/.region/" in compile_code("climb")
               assert execute() == "8"
               layout("""def keep(*int64 #count) -> () {
                   previous:int64 = 37
@@ -3280,11 +3293,11 @@ jobs:
                   keep(4)
               }""")
               assert execute() == "37\n37\n8"
-              assert ".region." in compile_code("keep")
+              assert "/.region/" in compile_code("keep")
               assert execute() == "37\n37\n8"
               command("bin/kvlanglayout","tutorial/08-leetcode/219_contains_dup_ii.kv",store)
               assert execute() == "true\nfalse"
-              assert ".region." in compile_code("near_dup")
+              assert "/.region/" in compile_code("near_dup")
               assert execute() == "true\nfalse"
               layout("""def add_members() -> (inplace *Collection/ #data) {
                   i:int64 = 0
@@ -3301,7 +3314,7 @@ jobs:
                   _println(data/values/0,data/values/1,data/values/2,data/values/3)
               }""")
               assert execute() == "13 14 25 19"
-              assert ".region." in compile_code("add_members")
+              assert "/.region/" in compile_code("add_members")
               assert execute() == "13 14 25 19"
               layout("""def sample(*'int64'int64 #data) -> (*int64 #total) {
                   if ((*data)/2 == None) { (*data)/0 + (*data)/1 -> *total }
@@ -3321,8 +3334,8 @@ jobs:
                   _println(total,sample(data/values/),sample(lookup/))
               }""")
               assert execute("stationary") == "35 13 55"
-              assert compile_code("sample") == "/rwkernel/llvm/_sample"
-              assert ".region." in compile_code("stationary")
+              assert compile_code("sample") == f"/lib/_sample/{processor}"
+              assert "/.region/" in compile_code("stationary")
               assert execute("stationary") == "35 13 55"
               source = """def Inputs/ { values/:'int64'int64 = {} }
               def combine_inputs(*int64 #first, *int64 #second) -> (*int64 #sum) {
@@ -3472,7 +3485,7 @@ jobs:
                   _println(first,last,found,plain,string/_len(empty),absent)
               }""")
               assert execute() == "甲 🍐 true 乙 0 false"
-              assert compile_code("split_label") == "/rwkernel/llvm/_split_label"
+              assert compile_code("split_label") == f"/lib/_split_label/{processor}"
               assert execute() == "甲 🍐 true 乙 0 false"
           PROOF
           python3 -B - <<'BENCHMARK'

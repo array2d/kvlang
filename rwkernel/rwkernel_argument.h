@@ -2,6 +2,14 @@
 
 #include <stdint.h>
 
+#if defined(__aarch64__)
+#define RWKERNEL_CPU_ARCHITECTURE "cpu/arm/aarch64"
+#define RWKERNEL_CPU_PATH "cpu/aarch64"
+#elif defined(__x86_64__)
+#define RWKERNEL_CPU_ARCHITECTURE "cpu/x86/x86_64"
+#define RWKERNEL_CPU_PATH "cpu/x86_64"
+#endif
+
 #define RWKERNEL_MATH_FUNCTIONS(apply) \
     apply(acos, 1) apply(asin, 1) apply(atan, 1) apply(atan2, 2) apply(ceil, 1) \
     apply(cos, 1) apply(cosh, 1) apply(exp, 1) apply(floor, 1) apply(hypot, 2) \

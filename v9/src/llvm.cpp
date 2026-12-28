@@ -1546,6 +1546,6 @@ MachineCode generate(const Kernel &kernel, bool emit, Diagnostics &diagnostics) 
         throw Unsupported("unsupported processor " + triple.getArchName().str());
     auto image = machineCode(module, *machine, entry->getName().str());
     literals.append(image);
-    return {triple.isAArch64() ? "cpu/arm/aarch64" : "cpu/x86/x86_64", std::move(image), canFail, math};
+    return {RWKERNEL_CPU_ARCHITECTURE, std::move(image), canFail, math};
 }
 }

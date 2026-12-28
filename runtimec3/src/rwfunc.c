@@ -1,5 +1,5 @@
 #include "kvlang_runtime.h"
-#include "rwkernel_argument.h"
+#include "launch.h"
 #include "rwkernel_slot.h"
 
 #include <errno.h>
@@ -43,8 +43,8 @@ typedef struct {
     uint64_t identifier;
     Position position;
     uint32_t rejected_entry;
-    bool suspend;
-    kvspace_anchor_t thread, stack, text, parameters, definition, library, artifacts;
+    bool suspend, interpret_remaining;
+    kvspace_anchor_t thread, stack, text, parameters, definition, library;
     FrameState *state;
     KVLangFailure failure;
     uint16_t pending_bytes;
@@ -245,6 +245,26 @@ static int parameter_declaration(Slot declaration, Slice *type, uint8_t *flags) 
         return -EBADMSG;
     if (flags) *flags = declaration.body.data[0];
     *type = (Slice){start, (size_t)(end - start)};
+    return 0;
+}
+
+int rwkernel_check_scalar_parameters(void *space, const RWKernel *kernel) {
+    kvspace_anchor_t parameters;
+    REQUIRE_SUCCESS(kvspaceAnchorOf(space, ".param/", 7, &kernel->definition, KVSPACE_TEXT_LITERAL, &parameters));
+    int slots = kernel->read_count + kernel->write_count;
+    kvspace_listing_t listing = {0};
+    REQUIRE_SUCCESS(kvspaceListMembers(space, "", 0, &parameters, KVSPACE_TEXT_LITERAL, &listing));
+    if (listing.count != (uint64_t)slots) return -ENOEXEC;
+    for (int index = 0; index < slots; ++index) {
+        int column = index < kernel->read_count ? -index - 1 : index - kernel->read_count + 1;
+        kvspace_segment_t key = kvlangCoordinate((int32_t[]){0, column});
+        Slot declaration;
+        REQUIRE_SUCCESS(lookup_key(space, &parameters, &key, 1, KVSPACE_KEY_SEGMENTS, &declaration));
+        Slice type;
+        uint8_t flags;
+        REQUIRE_SUCCESS(parameter_declaration(declaration, &type, &flags));
+        if (flags || !kernel->signature[index] || scalar_type(type) != kernel->signature[index]) return -ENOEXEC;
+    }
     return 0;
 }
 
@@ -907,7 +927,7 @@ static int return_frame(Frame *frame) {
 
 enum { ARTIFACT_CAPACITY = KEY_CAPACITY + 1 };
 
-static size_t artifact_name(char *key, const char *name) {
+static void artifact_name(char *key, const char *name) {
     const char *leaf = strrchr(name, '/');
     leaf = leaf ? leaf + 1 : name;
     size_t prefix = leaf - name;
@@ -915,16 +935,15 @@ static size_t artifact_name(char *key, const char *name) {
     memcpy(key, name, prefix);
     key[prefix] = '_';
     memcpy(key + prefix + 1, leaf, length + 1);
-    return prefix + 1 + length;
 }
 
 static Slice artifact_attribute(const Frame *frame, const char *artifact, uint8_t tag, Slice *signature) {
     void *space = frame->space;
     const char *name = frame->function;
     uint64_t offset;
-    if (kvspaceResolveOffset(space, artifact, strlen(artifact), &frame->artifacts, KVSPACE_TEXT_STRICT, &offset))
-        return (Slice){0};
-    const uint8_t *wire = kvspaceXvalueInProcessAddress(space) + offset;
+    RWKernelImage image;
+    if (rwkernel_image(space, &frame->library, artifact, &image)) return (Slice){0};
+    const uint8_t *wire = image.wire;
     uint64_t size = kvspaceXvalueHeadTotalLen((const kvspaceXvalueHead *)wire);
     const uint8_t *rows, *sources;
     uint16_t length, source_length;
@@ -946,7 +965,7 @@ static Slice artifact_attribute(const Frame *frame, const char *artifact, uint8_
 }
 
 static bool self_tail(KVLangRuntime *runtime, const Frame *frame, Slice name) {
-    if (!frame->artifacts.node_offset || !slot_is(name, frame->function))
+    if (!slot_is(name, frame->function))
         return false;
     char key[ARTIFACT_CAPACITY];
     artifact_name(key, frame->function);
@@ -1492,8 +1511,7 @@ static int step(KVLangRuntime *runtime, Frame *frame, bool compiled, bool *enter
     if (compiled && *enter && frame->position.row != frame->rejected_entry) {
         *enter = false;
         char key[ARTIFACT_CAPACITY + 20];
-        size_t length = artifact_name(key, frame->function);
-        snprintf(key + length, sizeof key - length, ".region.%u", frame->position.row);
+        snprintf(key, sizeof key, "%s/.region/%u", frame->function, frame->position.row);
         Slice signature;
         Slice bindings = artifact_attribute(frame, key, 7, &signature);
         if (bindings.length) {
@@ -1560,17 +1578,17 @@ static int step(KVLangRuntime *runtime, Frame *frame, bool compiled, bool *enter
             return KVLANG_HOST;
         if (status && status != -ENOENT)
             return status;
-        if (!status || !frame->artifacts.node_offset)
+        if (!status)
             return invoke(runtime, frame, target, reads, writes, &target_kind, NULL);
     }
     if (compiled || !function) {
         char artifact[ARTIFACT_CAPACITY];
-        size_t key_length = function ? artifact_name(artifact, target) : name.length;
+        if (function) artifact_name(artifact, target);
         const char *key = function ? artifact : target;
-        uint64_t offset;
-        int status = kvspaceResolveOffset(frame->space, key, key_length, &frame->artifacts, KVSPACE_TEXT_STRICT, &offset);
+        RWKernelImage image;
+        int status = rwkernel_image(frame->space, &frame->library, key, &image);
         if (!status) {
-            const uint8_t *wire = kvspaceXvalueInProcessAddress(frame->space) + offset;
+            const uint8_t *wire = image.wire;
             uint64_t total = kvspaceXvalueHeadTotalLen((const kvspaceXvalueHead *)wire);
             const uint8_t *sources;
             uint16_t length;
@@ -1582,19 +1600,20 @@ static int step(KVLangRuntime *runtime, Frame *frame, bool compiled, bool *enter
                 if (kvspaceXvalueGetAttr(wire, total, 4, &signature, &length) || length < 5)
                     return -EBADMSG;
                 CompiledCall call = {(const char *)sources + sizeof(int64_t), signature + 5};
-                status = length == 5 + reads + writes && (signature[4] & RWKERNEL_BOUND_FRAME)
+                status = length == 5 + reads + writes && (!function || (signature[4] & RWKERNEL_BOUND_FRAME))
                     ? invoke(runtime, frame, key, reads, writes, NULL, &call) : -ENOEXEC;
                 if (!function) return status;
                 if (status == -EOVERFLOW) {
                     if (!(signature[4] & RWKERNEL_RECURSIVE)) return status;
-                    frame->artifacts = (kvspace_anchor_t){0};
+                    frame->interpret_remaining = true;
                 } else if (status != -ESTALE && status != -ENOEXEC)
                     return status;
             }
-        } else if (status != -ENOENT) {
-            return status;
         } else if (!function) {
+            if (status != -ENOENT) return status;
             return invoke(runtime, frame, target, reads, writes, &(Slot){0}, NULL);
+        } else if (status != -ENOENT && status != -ENOEXEC && status != -ESTALE) {
+            return status;
         }
     }
     if (!compiled && self_tail(runtime, frame, name))
@@ -1674,16 +1693,6 @@ int vthreaderrorlocation(KVLangRuntime *runtime, uint64_t identifier, char key[4
     return type_text((Slice){location, length}, key);
 }
 
-static int execution_frame(KVLangRuntime *runtime, uint64_t identifier, Frame *frame) {
-    REQUIRE_SUCCESS(current_frame(runtime, identifier, "running", frame));
-    int status = kvspaceAnchorOf(frame->space, "/rwkernel/llvm/", 15, NULL, KVSPACE_TEXT_STRICT, &frame->artifacts);
-    if (status == -ENOENT) {
-        frame->artifacts = (kvspace_anchor_t){0};
-        return 0;
-    }
-    return status;
-}
-
 static int record_step(const Frame *frame, int status) {
     if (status < 0) {
         char key[96], location[KEY_CAPACITY];
@@ -1709,12 +1718,12 @@ static int record_step(const Frame *frame, int status) {
 }
 
 static int advance(KVLangRuntime *runtime, uint64_t identifier, bool compiled, bool suspend, KVLangBackedge *backedge) {
-    Frame frame;
-    REQUIRE_SUCCESS(execution_frame(runtime, identifier, &frame));
+    Frame frame = {0};
+    REQUIRE_SUCCESS(current_frame(runtime, identifier, "running", &frame));
     bool enter = true;
     for (;;) {
         frame.suspend = suspend;
-        int status = step(runtime, &frame, compiled && frame.artifacts.node_offset, &enter, backedge);
+        int status = step(runtime, &frame, compiled && !frame.interpret_remaining, &enter, backedge);
         if (status)
             return record_step(&frame, status);
         Position next;
@@ -1729,7 +1738,7 @@ static int advance(KVLangRuntime *runtime, uint64_t identifier, bool compiled, b
 
 int stepvthread(KVLangRuntime *runtime, uint64_t identifier) {
     Frame frame;
-    REQUIRE_SUCCESS(execution_frame(runtime, identifier, &frame));
+    REQUIRE_SUCCESS(current_frame(runtime, identifier, "running", &frame));
     return record_step(&frame, step(runtime, &frame, false, &(bool){false}, NULL));
 }
 

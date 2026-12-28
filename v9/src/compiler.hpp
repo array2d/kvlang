@@ -133,6 +133,7 @@ struct Implementation {
 
 struct Kernel {
     string name;
+    string artifact() const;
     std::deque<Function> functions;
     vector<Implementation> implementations;
     vector<std::pair<string, int64_t>> sources;
@@ -161,7 +162,7 @@ class Library {
     Diagnostics &diagnostics;
     void *space = nullptr;
     std::unique_ptr<LayoutLibrary, decltype(&kvlangLayoutCloseLibrary)> layout;
-    kvspace_anchor_t library, artifacts{};
+    kvspace_anchor_t library;
     std::array<uint8_t, 32> compilationDigest(const Kernel &kernel, const uint8_t *wire) const;
     void verifyDependencies(const Kernel &kernel) const;
     using Record = std::pair<string, string>;
@@ -235,8 +236,7 @@ uint8_t loopInput(const string &type);
 bool readView(const string &type);
 bool primitive(const string &name);
 void lowerRegion(const Library &library, Kernel &region);
-vector<Kernel> extractRegions(const Library &library, const Function &function, const string &symbol, vector<Finding> &missed, uint32_t requestedHeader);
+vector<Kernel> extractRegions(const Library &library, const Function &function, vector<Finding> &missed, uint32_t requestedHeader);
 vector<Kernel> compile(const Library &library, const string &path, Diagnostics &diagnostics, uint32_t requestedHeader);
 MachineCode generate(const Kernel &kernel, bool emit, Diagnostics &diagnostics);
-string cuda(const Kernel &kernel);
 }

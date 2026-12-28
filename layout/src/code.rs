@@ -1800,8 +1800,13 @@ fn register_implementation(
     if published {
         kv.del(&key)?;
         kv.del_tree(&sources)?;
+        let selector = format!("/lib/{name}/.isa");
+        let selected = kv.get_one(&selector);
+        let architecture = kvkind::body(&selected);
+        if (language == "c" && architecture.starts_with(b"cpu/")) || (language == "cuda" && architecture.starts_with(b"gpu/")) {
+            kv.del(&selector)?;
+        }
     }
-    if language == "c" { kv.del(&format!("/lib/{name}/.isa"))?; }
     kv.set_implementation_target(&target_key, target, &digest)?;
     for (path, text) in fields {
         ffi::new_char_byte(kv, &path, text.as_bytes(), "[]char/utf8")?;
@@ -1846,25 +1851,23 @@ fn declare_rwkernel(kv: &mut Kv, decl: &RwkernelDecl, registering: bool) -> Resu
     kvkind::new_def_rwkernel(kv, &base, nr, nw, decl.sig.dynamic(), "")
 }
 
-pub fn publish_definition(kv: &mut Kv, name: &str, source: &str, architecture: &str) -> Result<(), String> {
+pub fn publish_definition(kv: &mut Kv, name: &str, source: &str) -> Result<(), String> {
     let base = keytree::lib_symbol(name);
-    if !source.is_empty() {
-        check_library_names(Some(kv), [(base.clone(), kvkind::KIND_DEF_RWKERNEL)])?;
-        let existing = kv.get_one(&base);
-        if !existing.is_empty() && kvkind::body(&existing).get(5..) != Some(source.as_bytes()) {
-            return Err(format!("{base}: cannot publish {source} over an independent definition"));
-        }
-        let Some(StoreCallee::Rwfunc(mut signature)) = store_callee(kv, source) else {
-            return Err(format!("{source}: missing function"));
-        };
-        for parameter in signature.params.iter_mut().chain(&mut signature.returns) {
-            parameter.by_ref.remove(0);
-        }
-        if !existing.is_empty() { kv.del_tree(&keytree::lib_parameter_dir(&base))?; }
-        write_parameters(kv, &base, &signature)?;
-        kvkind::new_def_rwkernel(kv, &base, signature.num_reads(), signature.num_writes(), signature.dynamic(), source)?;
+    check_library_names(Some(kv), [(base.clone(), kvkind::KIND_DEF_RWKERNEL)])?;
+    let existing = kv.get_one(&base);
+    if !existing.is_empty() && kvkind::body(&existing).get(5..) != Some(source.as_bytes()) {
+        return Err(format!("{base}: cannot publish {source} over an independent definition"));
     }
-    ffi::new_char_byte(kv, &format!("{base}/.isa"), architecture.as_bytes(), "[]char/utf8")
+    let Some(StoreCallee::Rwfunc(mut signature)) = store_callee(kv, source) else {
+        return Err(format!("{source}: missing function"));
+    };
+    for parameter in signature.params.iter_mut().chain(&mut signature.returns) {
+        parameter.by_ref.remove(0);
+    }
+    if !existing.is_empty() { kv.del_tree(&keytree::lib_parameter_dir(&base))?; }
+    write_parameters(kv, &base, &signature)?;
+    kvkind::new_def_rwkernel(kv, &base, signature.num_reads(), signature.num_writes(), signature.dynamic(), source)?;
+    Ok(())
 }
 
 fn collect_insts(

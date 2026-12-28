@@ -162,7 +162,7 @@ class Flow {
         loops.analyze(dominance);
     }
 
-    vector<Kernel> extract(const string &symbol, vector<Finding> &missed, uint32_t requestedHeader) {
+    vector<Kernel> extract(vector<Finding> &missed, uint32_t requestedHeader) {
         vector<Kernel> kernels;
         Blocks covered;
         auto appendRegion = [&](Block *entry, const Blocks &body) {
@@ -215,7 +215,7 @@ class Flow {
                     uses.try_emplace(name, row, int(i + 1));
                 }
             }
-            kernel.name = symbol + ".region." + to_string(region.entry);
+            kernel.name = function.name + "/.region/" + to_string(region.entry);
             auto bind = [&](const Coordinate &position) {
                 auto [row, column] = position;
                 auto &step = region.rows.at(row);
@@ -361,7 +361,7 @@ class Flow {
     }
 };
 
-vector<Kernel> extractRegions(const Library &library, const Function &function, const string &symbol, vector<Finding> &missed, uint32_t requestedHeader) {
-    return Flow(library, function).extract(symbol, missed, requestedHeader);
+vector<Kernel> extractRegions(const Library &library, const Function &function, vector<Finding> &missed, uint32_t requestedHeader) {
+    return Flow(library, function).extract(missed, requestedHeader);
 }
 }

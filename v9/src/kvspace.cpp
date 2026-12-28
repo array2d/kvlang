@@ -13,7 +13,7 @@
 namespace v9 {
 static_assert(std::endian::native == std::endian::little);
 
-extern "C" int kvlangLayoutPublishDefinition(LayoutLibrary *, const char *, const char *, const char *, char *, uint32_t);
+extern "C" int kvlangLayoutPublishDefinition(LayoutLibrary *, const char *, const char *, char *, uint32_t);
 extern "C" LayoutLibrary *kvlangLayoutOpenLibrary(const char *, void **);
 
 Library::Library(const string &connection, Diagnostics &output)
@@ -21,8 +21,6 @@ Library::Library(const string &connection, Diagnostics &output)
     if (!layout) throw runtime_error("KVSpace connection failed");
     if (int status = kvspaceAnchorOf(space, "/lib/", 5, NULL, KVSPACE_TEXT_LITERAL, &library))
         throw runtime_error("/lib/: KVSpace anchor " + to_string(status));
-    int status = kvspaceAnchorOf(space, "/rwkernel/llvm/", strlen("/rwkernel/llvm/"), nullptr, KVSPACE_TEXT_LITERAL, &artifacts);
-    if (status && status != -ENOENT) throw runtime_error("/rwkernel/llvm/: KVSpace anchor " + to_string(status));
 }
 
 kvspace_anchor_t Library::table(const string &path) const {
@@ -387,11 +385,12 @@ std::array<uint8_t, 32> Library::compilationDigest(const Kernel &kernel, const u
     auto attributes = kvspaceXvalueHeadAttrsLen(head) - compilationAttribute;
     hash.add(llvm::ArrayRef(wire + KVSPACE_XVALUE_HEAD_LEN, head->bodylen));
     hash.add(llvm::ArrayRef(kvspaceXvalueHeadAttrs(wire), attributes));
+    auto architecture = kernel.name + "/.isa";
+    hash.add(read(library, architecture.data(), architecture.size(), KVSPACE_TEXT_STRICT));
     if (!kernel.region()) {
         auto &name = kernel.name;
         hash.add(read(library, name.data(), name.size(), KVSPACE_TEXT_STRICT));
-        auto architecture = name + "/.isa";
-        hash.add(read(library, architecture.data(), architecture.size(), KVSPACE_TEXT_STRICT));
+
         auto directory = name + "/.param/";
         kvspace_anchor_t anchor;
         int status = kvspaceAnchorOf(space, directory.data(), directory.size(), &library, KVSPACE_TEXT_STRICT, &anchor);
@@ -407,10 +406,14 @@ std::array<uint8_t, 32> Library::compilationDigest(const Kernel &kernel, const u
     return hash.final();
 }
 
+string Kernel::artifact() const {
+    return "/lib/" + name + "/" RWKERNEL_CPU_PATH;
+}
+
 bool Library::reusable(const Kernel &kernel) const {
-    if (!artifacts.node_offset) return false;
+    auto key = kernel.artifact().substr(5);
     uint64_t offset;
-    int status = kvspaceResolveOffset(space, kernel.name.data(), kernel.name.size(), &artifacts, KVSPACE_TEXT_STRICT, &offset);
+    int status = kvspaceResolveOffset(space, key.data(), key.size(), &library, KVSPACE_TEXT_STRICT, &offset);
     if (status == -ENOENT) return false;
     if (status) throw runtime_error(kernel.name + ": artifact lookup " + to_string(status));
     const auto *wire = kvspaceXvalueInProcessAddress(space) + offset;
@@ -436,7 +439,7 @@ void Library::verifyDependencies(const Kernel &kernel) const {
 }
 
 void Library::publish(const Kernel &kernel, const MachineCode &code) const {
-    string key = "/rwkernel/llvm/" + kernel.name;
+    string key = kernel.artifact();
     Bytes attributes;
     auto attribute = [&](uint8_t tag, const auto &bytes) {
         if (bytes.empty()) return;
@@ -538,19 +541,39 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
     attribute(8, code.math);
     if (code.cacheable) attribute(compilationTag, std::array<uint8_t, RWKERNEL_DIGEST_LENGTH>{});
     verifyDependencies(kernel);
-    if (int status = kvspaceMakeIndex(space, "/rwkernel/llvm/", strlen("/rwkernel/llvm/"), NULL, KVSPACE_TEXT_LITERAL))
-        throw runtime_error("/rwkernel/llvm/: KVSpace index " + to_string(status));
-    auto wire = kvlangxvalueNew(space, key.c_str(), code.bytes.size(), attributes.size());
-    if (!wire) throw runtime_error(key + ": KVSpace allocation failed");
+    auto relative = key.substr(5);
+    uint64_t offset;
+    int status = kvspaceResolveOffset(space, relative.data(), relative.size(), &library, KVSPACE_TEXT_STRICT, &offset);
+    if (!status) {
+        const auto *existing = kvspaceXvalueInProcessAddress(space) + offset;
+        auto total = kvspaceXvalueHeadTotalLen(reinterpret_cast<const kvspaceXvalueHead *>(existing));
+        const uint8_t *target;
+        uint16_t length;
+        if (kvspaceXvalueGetAttr(existing, total, 3, &target, &length) ||
+            std::string_view(reinterpret_cast<const char *>(target), length) != code.architecture)
+            throw runtime_error(key + ": architecture collision");
+    } else if (status != -ENOENT) throw runtime_error(key + ": artifact lookup " + to_string(status));
+    if (kernel.region()) {
+        auto directory = kernel.name + "/";
+        status = kvspaceMakeIndex(space, directory.data(), directory.size(), &library, KVSPACE_TEXT_STRICT);
+        if (status) throw runtime_error(key + ": region directory " + to_string(status));
+    } else if (!kernel.standalone()) {
+        char error[1024] = {};
+        if (kvlangLayoutPublishDefinition(layout.get(), kernel.name.c_str(), kernel.functions.front().name.c_str(),
+                                          error, sizeof error))
+            throw runtime_error(error);
+    }
+    status = kvspaceRealloc(space, relative.data(), relative.size(), &library, KVSPACE_TEXT_STRICT,
+                            code.bytes.size(), attributes.size(), &offset);
+    if (status) throw runtime_error(key + ": KVSpace allocation " + to_string(status));
+    auto wire = kvspaceXvalueInProcessAddress(space) + offset;
     auto body = wire + KVSPACE_XVALUE_HEAD_LEN;
     std::memcpy(body, code.bytes.data(), code.bytes.size());
     std::memcpy(body + code.bytes.size(), attributes.data(), attributes.size());
-    if (!kernel.region()) {
-        char error[1024] = {};
-        const char *source = kernel.standalone() ? "" : kernel.functions.front().name.c_str();
-        if (kvlangLayoutPublishDefinition(layout.get(), kernel.name.c_str(), source, code.architecture.c_str(), error, sizeof error))
-            throw runtime_error(error);
-    }
+    auto selector = kernel.name + "/.isa";
+    if (!kvlangXvalueNewAt(space, selector.c_str(), &library, reinterpret_cast<const uint8_t *>(code.architecture.data()),
+                            code.architecture.size(), "[]char/utf8"))
+        throw runtime_error(key + ": cannot select target architecture");
     if (code.cacheable) {
         auto digest = compilationDigest(kernel, wire);
         std::memcpy(body + code.bytes.size() + attributes.size() - digest.size(), digest.data(), digest.size());

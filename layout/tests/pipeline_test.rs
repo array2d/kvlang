@@ -400,7 +400,9 @@ fn new_layout_revokes_only_its_own_compiled_definition() {
     let (_store, mut library) = fresh_kv();
     let source = "def math/increment(*int64 #value) -> (*int64 #result) { *value + 1 -> *result }";
     compile(&mut library, source).unwrap();
-    kvlanglayout::code::publish_definition(&mut library, "math/_increment", "math/increment", "cpu/arm/aarch64").unwrap();
+    kvlanglayout::code::publish_definition(&mut library, "math/_increment", "math/increment").unwrap();
+    assert!(library.get_one("/lib/math/_increment/.isa").is_empty());
+    kvlanglayout::ffi::new_char_byte(&mut library, "/lib/math/_increment/.isa", b"cpu/arm/aarch64", "[]char/utf8").unwrap();
     let creation = library.get_one("/lib/math/increment/‥ctime");
     compile(&mut library, source).unwrap();
     assert_eq!(library.get_one("/lib/math/increment/‥ctime"), creation);

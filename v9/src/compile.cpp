@@ -992,7 +992,7 @@ vector<Kernel> compile(const Library &library, const string &path, Diagnostics &
     auto root = library.function(name);
     if (requestedHeader) {
         vector<Finding> missed;
-        auto regions = extractRegions(library, foldMembers(library, root), symbol, missed, requestedHeader);
+        auto regions = extractRegions(library, foldMembers(library, root), missed, requestedHeader);
         if (regions.empty()) {
             Unsupported failure("no compilable loop at this entry", instructionKey(name, requestedHeader));
             failure.notes = std::move(missed);
@@ -1018,7 +1018,7 @@ vector<Kernel> compile(const Library &library, const string &path, Diagnostics &
     } catch (Unsupported &failure) {
         vector<Finding> missed;
         auto &checked = kernel.functions.front();
-        auto regions = extractRegions(library, checked.retained.empty() ? foldMembers(library, root) : checked, symbol, missed, 0);
+        auto regions = extractRegions(library, checked.retained.empty() ? foldMembers(library, root) : checked, missed, 0);
         if (regions.empty()) {
             failure.notes.insert(failure.notes.end(), missed.begin(), missed.end());
             throw;
