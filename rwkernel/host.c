@@ -379,6 +379,20 @@ static int start_thread(KVLangRuntime *runtime, const char *entry, const char **
     return status;
 }
 
+static int thread_handoff(void *space, uint64_t identifier, bool publish) {
+    kvspace_segment_t path[] = {{"vthread", 7, KVSPACE_STRING, 1}, {&identifier, sizeof identifier, KVSPACE_UINT64, 1}};
+    kvspace_anchor_t thread;
+    int status = kvspaceAnchorOf(space, path, 2, NULL, KVSPACE_KEY_SEGMENTS, &thread);
+    if (status) return status;
+    const char key[] = "‥ready";
+    if (publish) {
+        uint64_t offset;
+        return kvspaceRealloc(space, key, sizeof key - 1, &thread, KVSPACE_TEXT_LITERAL, 0, 0, &offset);
+    }
+    status = kvspaceFree(space, key, sizeof key - 1, &thread, KVSPACE_TEXT_LITERAL);
+    return status == -ENOENT ? -EBUSY : status;
+}
+
 int main(int count, char **arguments) {
 #ifdef KVLANG_CUDA_HOST
     if (count == 3 && !strcmp(arguments[1], "holder")) {
@@ -390,6 +404,7 @@ int main(int count, char **arguments) {
     uint64_t threshold = 0, steps = 0;
     bool statistics = false;
     bool start = count >= 4 && !strcmp(arguments[1], "run");
+    bool discard = count == 4 && !strcmp(arguments[1], "discard");
     const char *keys[count];
     uint16_t reads = 0, writes = 0;
     for (int i = 4; i < count; ++i) {
@@ -417,9 +432,10 @@ int main(int count, char **arguments) {
         fprintf(stderr, "invalid option: %s\n", arguments[i]);
         return 2;
     }
-    if (count < 4 || (strcmp(arguments[1], "run") && strcmp(arguments[1], "resume"))) {
+    if (count < 4 || (!start && !discard && strcmp(arguments[1], "resume"))) {
         fprintf(stderr, "usage: kvlang run <connection> /lib/function [--read=<key> ...] [--write=<key> ...] | kvlang resume <connection> <vid> "
-                        "[--steps=<count> | --hot=<count> --statistics]\n");
+                        "[--steps=<count> | --hot=<count> --statistics]\n"
+                        "       kvlang discard <connection> <vid>\n");
 #ifdef KVLANG_CUDA_HOST
         fprintf(stderr, "       kvlang holder <connection>\n");
 #endif
@@ -439,56 +455,57 @@ int main(int count, char **arguments) {
         status = start_thread(&runtime, entry, keys, reads, writes, &identifier);
     } else {
         identifier = positive_integer(entry);
-        status = identifier ? 0 : -EINVAL;
+        status = identifier ? thread_handoff(runtime.kvspace, identifier, false) : -EINVAL;
     }
-#ifdef KVLANG_CUDA_HOST
-    int claim = status ? status : kvlang_cuda_claim(arguments[2], identifier);
-    if (claim < 0) {
-        kvlang_cuda_detach(&runtime);
-        status = claim;
-    }
-#endif
-    if (!status) {
+    bool owned = !status;
+    if (owned && discard) {
+        status = destroyvthread(&runtime, identifier);
+    } else if (owned) {
         fprintf(stderr, "vid=%" PRIu64 "\n", identifier);
         status = run(&runtime, identifier, arguments, threshold, statistics, steps);
-#ifdef KVLANG_CUDA_HOST
-        bool finished = status != KVLANG_SUSPENDED && (memory.mappings || memory.key.path.length || !start);
-        int released = kvlang_cuda_detach(&runtime);
-        if (finished) {
-            int retired = releasevthreaddevices(&runtime, identifier);
-            if (!released) released = retired;
-        }
-        if (status >= 0 && released) status = released;
-#endif
-        if (status == KVLANG_SUSPENDED)
-            status = interruptvthread(&runtime, identifier, KVLANG_SUSPENDED);
-#ifdef KVLANG_CUDA_HOST
-        close(claim);
-#endif
-        if (status == KVLANG_SUSPENDED) {
-            fprintf(stderr, "paused vid=%" PRIu64 "\n", identifier);
-            status = 0;
-        }
     }
+#ifdef KVLANG_CUDA_HOST
+    bool finished = owned && !discard && status != KVLANG_SUSPENDED &&
+                    (memory.mappings || memory.key.path.length || !start);
+    int released = kvlang_cuda_detach(&runtime);
+    if (finished) {
+        int retired = releasevthreaddevices(&runtime, identifier);
+        if (!released) released = retired;
+    }
+    if (status >= 0 && released) status = released;
+#endif
+    if (status == KVLANG_SUSPENDED)
+        status = interruptvthread(&runtime, identifier, KVLANG_SUSPENDED);
     char location[4096];
-    if (status) {
+    if (status < 0) {
         const char *reason = strerror(-status);
         switch (status) {
             case -ENOTCONN: reason = "start kvlang holder for this KVSpace [device-holder]"; break;
             case -EIDRM: reason = "the CUDA allocation is no longer held [stale-device-memory]"; break;
-            case -EBUSY: reason = "another process owns this virtual thread [vthread-busy]"; break;
+            case -EBUSY: reason = "virtual thread is in use [vthread-busy]"; break;
             case -EXDEV: reason = "tensor storage mismatch, use cuda/_h2d for CUDA or cuda/_d2h for CPU [tensor-storage]"; break;
             case -ENODATA: reason = "required output was not written before return [missing-write]"; break;
             case -ENOLINK: reason = "cannot dereference an unbound parameter [unbound-parameter]"; break;
             case -ESTALE: reason = "KVSpace binding or compiled dependency has changed [stale-entry]"; break;
             case -ENOEXEC: reason = "incompatible rwkernel entry or target architecture [invalid-entry]"; break;
         }
-        if (identifier && !vthreaderrorlocation(&runtime, identifier, location))
+        if (owned && !vthreaderrorlocation(&runtime, identifier, location))
             fprintf(stderr, "%s: error: %s\n", location, reason);
         else
             fprintf(stderr, "kvlang %s %s: %s\n", arguments[1], entry, reason);
     }
     unloadrwkernels(&runtime);
+    if (owned && (!discard || status)) {
+        int handoff = thread_handoff(runtime.kvspace, identifier, true);
+        if (handoff) {
+            fprintf(stderr, "kvlang handoff: %s\n", strerror(-handoff));
+            status = handoff;
+        }
+    }
     kvspaceClose(runtime.kvspace);
+    if (status == KVLANG_SUSPENDED) {
+        fprintf(stderr, "paused vid=%" PRIu64 "\n", identifier);
+        return 0;
+    }
     return status ? 1 : 0;
 }

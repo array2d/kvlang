@@ -116,6 +116,8 @@ bin/kvlang run "$store" /lib/tutorial/print_predictions --read=/output
 
 第一次输出 `-3.0 -2.0`。原地激活权重后输出 `3.0 4.0`。权重由调用方持有，跨进程复用。`predict` 在自己的栈上声明 `state/`，两次调用 `project` 都向其中的 `input`、`score` 原键写入。两次返回只复制各自的 8 字节点积结果到 CPU。`predict` 结束时释放这组中间张量，保留外部的 `/weights` 与 `/output`。
 
+决定放弃已暂停的计算时，运行 `bin/kvlang discard "$store" "$vid"`。该操作会删除线程栈，释放栈上的显存张量。调用方传入的原键保留，已发生的写入不会回滚。暂停提示只在交出执行权后输出。进程异常中断不会自动生成可恢复的暂停点。
+
 所有需要恢复的任务完成后，在终端一按 Ctrl+C 结束 holder。提前退出会撤销尚存的分配，重启后可以处理积压的回收通知，已失效的显存数据无法恢复。
 
 新增示例时，测试程序会把文件名去掉编号，并把连字符换成下划线。例如 `03-dot-product.kv` 对应 `lib tutorial` 中的 `def dot_product() -> ()`。文件头的 `// 期望输出` 按逗号分隔各行。读写码的文件名、声明末段和 CUDA 导出符号要一致，例如 `_dot4.cu`、`cuda/_dot4` 和 `_dot4`。

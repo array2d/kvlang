@@ -39,28 +39,23 @@ typedef struct {
     deepx_cuda_mapping *mapping;
 } LocalMapping;
 
-static int endpoint(const char *connection, bool owner, uint64_t identifier) {
+static int endpoint(const char *connection, bool owner) {
     if (strncmp(connection, "shm://", 6)) return -EINVAL;
     struct stat identity;
     if (stat(connection + 6, &identity)) return -errno;
     struct sockaddr_un address = {.sun_family = AF_UNIX};
-    int size = snprintf(address.sun_path + 1, sizeof address.sun_path - 1, "kvlang.cuda.%u.%ju.%ju.%ju",
-                        geteuid(), (uintmax_t)identity.st_dev, (uintmax_t)identity.st_ino, (uintmax_t)identifier);
+    int size = snprintf(address.sun_path + 1, sizeof address.sun_path - 1, "kvlang.cuda.%u.%ju.%ju",
+                        geteuid(), (uintmax_t)identity.st_dev, (uintmax_t)identity.st_ino);
     socklen_t length = offsetof(struct sockaddr_un, sun_path) + 1 + size;
     int descriptor = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
     if (descriptor < 0) return -errno;
     const struct sockaddr *name = (const struct sockaddr *)&address;
     int result = owner ? bind(descriptor, name, length) : connect(descriptor, name, length);
-    if (!result && owner && !identifier) result = listen(descriptor, 64);
+    if (!result && owner) result = listen(descriptor, 64);
     if (!result) return descriptor;
     int status = -errno;
     close(descriptor);
     return status == -ECONNREFUSED ? -ENOTCONN : status;
-}
-
-int kvlang_cuda_claim(const char *connection, uint64_t identifier) {
-    int descriptor = endpoint(connection, true, identifier);
-    return descriptor == -EADDRINUSE ? -EBUSY : descriptor;
 }
 
 static int peer(int descriptor) {
@@ -78,7 +73,7 @@ static int request(const char *connection, const KVLangDeviceMemory *memory) {
     size_t length = offsetof(Request, data) + message.key_length + size;
     memcpy(message.data, memory->key.encoded, message.key_length);
     memcpy(message.data + message.key_length, memory->type, size);
-    int descriptor = endpoint(connection, false, 0);
+    int descriptor = endpoint(connection, false);
     if (descriptor < 0) return descriptor;
     int status = peer(descriptor);
     if (!status && send(descriptor, &message, length, MSG_NOSIGNAL) != (ssize_t)length) status = -EIO;
@@ -192,7 +187,7 @@ int kvlang_cuda_holder(const char *connection) {
     signal(SIGHUP, SIG_IGN);
     Holder holder = {.space = kvspaceConnect(connection), .lock = PTHREAD_MUTEX_INITIALIZER};
     if (!holder.space) return -errno;
-    int listener = endpoint(connection, true, 0);
+    int listener = endpoint(connection, true);
     int signals = signalfd(-1, &shutdown, SFD_CLOEXEC);
     int status = listener < 0 ? listener : signals < 0 ? -errno : 0;
     if (!status && cudaFree(NULL) != cudaSuccess) status = -ENODEV;

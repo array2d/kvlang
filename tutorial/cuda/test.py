@@ -1,6 +1,7 @@
 import argparse
 import ctypes
 import errno
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import itertools
 import math
@@ -357,10 +358,26 @@ def verify_shared_tensor(store, handle):
     execute(store, "/lib/tutorial/predict", bindings=options)
     assert predictions() == (3.0, 4.0)
     assert execute(store, "/lib/tutorial/print_predictions", bindings=["--read=/output"]) == ["3.0 4.0"]
+    identifier = execute(store, "/lib/tutorial/predict", 3, bindings=options)
+    state = f"/vthread/@uint64:{identifier}/@uint32:1/state/".encode()
+    check(space.kvspaceAnchorOf(handle, state, len(state), None, text_strict, anchor), state)
+    abandoned = activations()
+
+    def discard():
+        return subprocess.run([runner, "discard", store, identifier], capture_output=True, timeout=10).returncode
+
+    with ThreadPoolExecutor(4) as workers:
+        results = [workers.submit(discard) for _ in range(4)]
+        assert sorted(result.result() for result in results) == [0, 1, 1, 1]
+    for allocation, _ in abandoned:
+        verify_released(handle, allocation)
+    assert space.kvspaceAnchorOf(handle, state, len(state), None, text_strict, anchor) == -errno.ENOENT
+    assert subprocess.run([runner, "resume", store, identifier], capture_output=True, timeout=10).returncode == 1
+    assert predictions() == (3.0, 4.0)
     assert device_resource(handle, key, None, b"[4]float64") == original
     check(space.kvspaceFree(handle, key, len(key), None, text_strict), key)
     verify_released(handle, original[0])
-    print("PASS caller-owned CUDA weights and activation reuse across nested calls, resume and inplace update")
+    print("PASS caller-owned CUDA weights, nested activation reuse, exclusive resume and discard")
 
 
 def verify_external_release(store, handle):
