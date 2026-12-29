@@ -89,12 +89,15 @@ static Bytes machineCode(Module &module, llvm::TargetMachine &machine, const str
 }
 
 MachineCode generate(const Kernel &kernel, bool emit, Diagnostics &diagnostics) {
-    llvm::InitializeNativeTarget();
-    llvm::InitializeNativeTargetAsmPrinter();
-    llvm::Triple triple(llvm::sys::getDefaultTargetTriple());
-    string error;
-    auto target = llvm::TargetRegistry::lookupTarget(triple, error);
-    if (!target) throw runtime_error(error);
+    static const llvm::Triple triple(llvm::sys::getDefaultTargetTriple());
+    static const auto *target = [] {
+        llvm::InitializeNativeTarget();
+        llvm::InitializeNativeTargetAsmPrinter();
+        string error;
+        auto native = llvm::TargetRegistry::lookupTarget(triple, error);
+        if (!native) throw runtime_error(error);
+        return native;
+    }();
     std::unique_ptr<llvm::TargetMachine> machine(target->createTargetMachine(
         triple, "generic", "", llvm::TargetOptions(), llvm::Reloc::PIC_, std::nullopt, llvm::CodeGenOptLevel::Aggressive));
     llvm::LLVMContext context;
