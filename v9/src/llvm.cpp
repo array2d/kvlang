@@ -1192,7 +1192,7 @@ static void lowerFunction(Module &module, const Function &function, uint32_t reg
         }
         for (auto &output : step.writes) {
             if ((!step.function || step.memberWrite) && written.contains(output.name)) {
-                uint8_t marker = step.target == "compactarray/_set" ? RWKERNEL_WRITE_ARRAY :
+                uint8_t marker = step.target == "compactarray/_set" ? (output.isMember() ? RWKERNEL_STRUCTURE_VIEW : RWKERNEL_WRITE_ARRAY) :
                                  output.type == "[]char/utf32" ? RWKERNEL_WRITE_TEXT :
                                  step.memberWrite ? loopInput(output.type) :
                                  function.recovery.contains(output.name) ? 1 : scalar(output.type);

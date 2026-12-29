@@ -179,7 +179,8 @@ static void arrayAccess(const Library &library, Kernel &kernel, Instruction &ste
     if (write) {
         auto &outputs = kernel.functions.front().outputs;
         auto destination = std::ranges::find(outputs, array.name, &Operand::name);
-        require(destination != outputs.end() && destination->type == array.type, "unbound array destination");
+        require(destination != outputs.end() && (array.isMember() || destination->type == array.type),
+                "unbound array destination");
         require(signature == string("\1\0\1\0\1", 5) && accepts(input, element) &&
                     accepts(output, "[+]" + element),
                 "invalid array write signature");
@@ -829,6 +830,11 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
             if (member) {
                 mapMember(library, kernel, step);
             } else if (!step.function) {
+                if (region && step.target == "compactarray/_set" && step.writes.size() == 1) {
+                    auto &array = step.writes.front();
+                    const auto &root = function.bindingSlot(array);
+                    if (&root != &array) bindField(library, array, root, 1);
+                }
                 operation(library, kernel, step);
             } else {
                 require(step.target == function.name || !active.contains(step.target),

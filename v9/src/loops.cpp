@@ -69,8 +69,10 @@ class Flow {
         if (step.target == "compactarray/_set") {
             if (step.writes.size() != 1 || step.reads.size() < 2) return false;
             const auto &array = step.writes.front();
+            const auto &root = function.bindingSlot(array);
             return loopInput(array.type) == RWKERNEL_READ_ARRAY && !array.name.empty() &&
-                   (local(array) || std::ranges::any_of(function.outputs, [&](const Operand &parameter) {
+                   (local(array) || (loopInput(root.type) == RWKERNEL_STRUCTURE_VIEW && function.inplace.contains(root.name)) ||
+                    std::ranges::any_of(function.outputs, [&](const Operand &parameter) {
                         return array.name == parameter.name && array.type == parameter.type;
                     }));
         }
