@@ -716,7 +716,11 @@ fn analyze_func(
                 slot, &param_langtype, &source_langtypes, &declared, &declared_source, &type_sets, structs, &stable,
             );
             let at = |error: String| format!("{}:{}: {}: {error}", inst.pos.line, inst.pos.col, fn_.sig.name);
-            check_call_arguments(inst, sigs, external, &mut bind_string, slot_type).map_err(at)?;
+            let mut outputs: Vec<String> = inst.writes.iter().enumerate().map(|(index, write)| {
+                write_slot_type(inst, index, write, &param_langtype, &source_langtypes, &declared,
+                                &declared_source, &type_sets, structs, &stable)
+            }).collect();
+            check_call_arguments(inst, sigs, external, &mut bind_string, slot_type, &mut outputs).map_err(at)?;
             let (_, reads) = inst.flat();
             for slot in reads.iter().chain(&inst.writes) {
                 if slot_coord.contains_key(slot) || slot.starts_with('"') || slot == "_" { continue; }
@@ -740,24 +744,7 @@ fn analyze_func(
                 }
                 slot_coord.insert(slot.clone(), path);
             }
-            slot_types.push(
-                (0..inst.writes.len())
-                    .map(|j| {
-                        write_slot_type(
-                            inst,
-                            j,
-                            &inst.writes[j],
-                            &param_langtype,
-                            &source_langtypes,
-                            &declared,
-                            &declared_source,
-                            &type_sets,
-                            structs,
-                            &stable,
-                        )
-                    })
-                    .collect(),
-            );
+            slot_types.push(outputs);
         }
     }
     for inst in &seq {
@@ -1328,6 +1315,33 @@ pub(crate) fn visit_source(
     library: &Kv,
     name: &str,
     source: &str,
+    emit: impl FnMut(u32, i32, Cell) -> Result<(), String>,
+) -> Result<bool, String> {
+    visit_source_contents(library, name, source, None, emit)
+}
+
+pub(crate) fn visit_function(
+    library: &Kv,
+    name: &str,
+    emit: impl FnMut(u32, i32, Cell) -> Result<(), String>,
+) -> Result<bool, String> {
+    let base = keytree::lib_symbol(name);
+    let wire = library.get_one(&keytree::lib_source(&base));
+    if ffi::wire_langtype(&wire).as_deref() != Some("[]char/utf8")
+        || !matches_cell(&library.get_one(&format!("{base}/")), kvkind::KIND_RWFUNC, &[])
+    {
+        return Err(format!("{name}: missing rwfunc source"));
+    }
+    let source = std::str::from_utf8(ffi::xh_body_slice(&wire))
+        .map_err(|_| format!("{name}: invalid UTF-8 source"))?;
+    visit_source_contents(library, name, source, Some(&base), emit)
+}
+
+fn visit_source_contents(
+    library: &Kv,
+    name: &str,
+    source: &str,
+    expected: Option<&str>,
     mut emit: impl FnMut(u32, i32, Cell) -> Result<(), String>,
 ) -> Result<bool, String> {
     let (mut file, diagnostics) = parser::parse_code(source)?;
@@ -1358,6 +1372,11 @@ pub(crate) fn visit_source(
     let structures = std::mem::take(&mut external.structures);
     function.pkg = package.to_string();
     let analyzed = analyze_functions(&file.funcs, &unit, &structures, &signatures, &mut external)?;
+    if let Some(base) = expected {
+        if !matching_tables(library, base, &analyzed[0], &structures)? {
+            return Err(format!("{name}: .src does not match .param or .text"));
+        }
+    }
     let signature = &analyzed[0].func.sig;
     for (side, parameters) in [(-1, &signature.params), (1, &signature.returns)] {
         for (index, parameter) in parameters.iter().enumerate() {
@@ -1404,6 +1423,7 @@ fn visit_instructions(
             |column, cell| emit(i as u32 + 1, column, cell),
             |column| a.string_literals.get(&(i, column)).map(String::as_str),
             inst,
+            &a.slot_types[i],
             labels,
             declared,
             &declared_source,
@@ -1441,7 +1461,7 @@ fn visit_instructions(
             let set = if write { &mut slot.1 } else { &mut slot.0 };
             set.insert(ty);
         };
-        for inst in seq {
+        for (inst, outputs) in seq.iter().zip(&a.slot_types) {
             let (op, reads) = inst.flat();
             if op.is_empty() {
                 continue;
@@ -1462,23 +1482,8 @@ fn visit_instructions(
                 }
                 record(&op, ty, false);
             }
-            for (j, w) in inst.writes.iter().enumerate() {
-                record(
-                    &op,
-                    write_slot_type(
-                        inst,
-                        j,
-                        w,
-                        &param_langtype,
-                        &source_langtypes,
-                        declared,
-                        &declared_source,
-                        type_sets,
-                        structs,
-                        stable,
-                    ),
-                    true,
-                );
+            for kind in outputs {
+                record(&op, kind.clone(), true);
             }
         }
         eprintln!(
@@ -1533,24 +1538,11 @@ fn unchanged_function(
     if !matches_cell(&kv.get_one(&keytree::lib_source(base)), "[]char/utf8", source.as_bytes())
         || !matches_cell(&kv.get_one(&format!("{base}/")), kvkind::KIND_RWFUNC, &[])
         || creation_time(kv, &format!("{base}/‥ctime"))?.is_none()
+        || !matching_tables(kv, base, function, structs)?
     {
         return Ok(false);
     }
     let signature = &function.func.sig;
-    let keys = kv.list(&format!("{base}/"), false, false);
-    for (directory, params) in [(keytree::lib_parameter_dir(base), true), (keytree::lib_text_dir(base), false)] {
-        if !keys.iter().any(|key| key == &directory[base.len() + 1..]) { return Ok(false); }
-        let table = kv.coordinates(&directory)?;
-        let mut same = true;
-        let mut count = 0;
-        let compare = |[row, column]: [i32; 2], kind: &str, bytes: &[u8]| {
-            count += 1;
-            same &= matches_cell(&table.read(row, column), kind, bytes);
-            Ok(())
-        };
-        if params { visit_parameters(signature, compare)? } else { visit_text(function, structs, compare)? }
-        if !same || count != kv.list(&directory, false, false).len() { return Ok(false); }
-    }
     let labels = keytree::lib_labels_dir(&function.pkg, &signature.name);
     if kv.list(&labels, false, false).len() != function.labels.len() { return Ok(false); }
     for (label, row) in &function.labels {
@@ -1566,6 +1558,25 @@ fn unchanged_function(
         }
         None => record.is_empty(),
     })
+}
+
+fn matching_tables(kv: &Kv, base: &str, function: &AnalyzedFunc, structs: &lower::StructTable) -> Result<bool, String> {
+    let signature = &function.func.sig;
+    let keys = kv.list(&format!("{base}/"), false, false);
+    for (directory, params) in [(keytree::lib_parameter_dir(base), true), (keytree::lib_text_dir(base), false)] {
+        if !keys.iter().any(|key| key == &directory[base.len() + 1..]) { return Ok(false); }
+        let table = kv.coordinates(&directory)?;
+        let mut same = true;
+        let mut count = 0;
+        let compare = |[row, column]: [i32; 2], kind: &str, bytes: &[u8]| {
+            count += 1;
+            same &= matches_cell(&table.read(row, column), kind, bytes);
+            Ok(())
+        };
+        if params { visit_parameters(signature, compare)? } else { visit_text(function, structs, compare)? }
+        if !same || count != kv.list(&directory, false, false).len() { return Ok(false); }
+    }
+    Ok(true)
 }
 
 fn write_func(
@@ -2301,6 +2312,7 @@ fn check_call_arguments(
     external: &mut Externals,
     mut bind_string: impl FnMut(usize, &str),
     slot_type: impl Fn(&str) -> String,
+    outputs: &mut [String],
 ) -> Result<(), String> {
     let Some(expression) = instruction.expr.as_ref() else { return Ok(()) };
     let function = expression.call_kind == ast::CallKind::Rwfunc;
@@ -2409,9 +2421,18 @@ fn check_call_arguments(
             if !super::langtype::valid_structref(destination) {
                 return Err(format!("{name}: 写槽 {write} 必须声明具体结构体类型，例如 p/:Point/"));
             }
-        } else if !lower::value_matches(result, destination) {
+            continue;
+        }
+        let array = outputs[index].starts_with('[') && destination.starts_with('[') && !destination.contains('|');
+        let (constraint, binding) = if array && !result.contains('|') && lower::is_fixed_width_array(result) {
+            (destination, result)
+        } else {
+            (result, destination)
+        };
+        if !lower::value_matches(constraint, binding) {
             return Err(format!("{name}: TypeError: cannot write {result} to {destination} (result {})", index + 1));
         }
+        if array { outputs[index] = binding.to_owned(); }
     }
     Ok(())
 }
@@ -2429,6 +2450,7 @@ fn visit_instruction<'a>(
     mut emit: impl FnMut(i32, Cell) -> Result<(), String>,
     string_literal: impl Fn(usize) -> Option<&'a str>,
     s: &Instruction,
+    outputs: &[String],
     labels: &HashMap<String, i32>,
     declared: &HashMap<String, String>,
     declared_source: &HashMap<String, String>,
@@ -2460,17 +2482,10 @@ fn visit_instruction<'a>(
             name, param_langtype, source_langtypes, declared, declared_source, type_sets, structs, stable,
         )
     };
-    let output_type = |index: usize| {
-        write_slot_type(
-            s, index, &s.writes[index], param_langtype, source_langtypes, declared, declared_source,
-            type_sets, structs, stable,
-        )
-    };
-
     let target_type = if opcode == "_copy" && s.writes.len() == 1 {
-        output_type(0)
+        outputs[0].as_str()
     } else {
-        String::new()
+        ""
     };
 
     let indirect = reads.iter().chain(&s.writes).any(|key| {
@@ -2494,7 +2509,7 @@ fn visit_instruction<'a>(
         }
         if r == "None" {
             let ty = match opcode.as_str() {
-                "_copy" if s.writes.len() == 1 => output_type(0),
+                "_copy" if s.writes.len() == 1 => outputs[0].clone(),
                 "_eq" | "_neq" => {
                     let other = reads
                         .get(if j == 0 { 1 } else { 0 })
@@ -2516,7 +2531,7 @@ fn visit_instruction<'a>(
         }
         let ty = input_type(r);
         let literal_type = if opcode == "_copy" {
-            target_type.strip_prefix("[]").unwrap_or(&target_type)
+            target_type.strip_prefix("[]").unwrap_or(target_type)
         } else {
             string_literal(j).unwrap_or("")
         };
@@ -2525,8 +2540,7 @@ fn visit_instruction<'a>(
     for (j, w) in s.writes.iter().enumerate() {
         let orig = w.as_str();
         let wv = param_slot(params, orig);
-        let ty = output_type(j);
-        visit_slot(wv, &ty, "", |cell| emit(j as i32 + 1, cell))?;
+        visit_slot(wv, &outputs[j], "", |cell| emit(j as i32 + 1, cell))?;
     }
     Ok(())
 }
@@ -3140,6 +3154,55 @@ def lookup(*'int64'Box/ #table) -> (*int64 #result) {
     }
 
     #[test]
+    fn array_writes_keep_the_shape_of_the_destination() {
+        let (_store, mut library) = test_library("destination-array-shapes");
+        compile(&mut library, r#"
+def copy(*[+]float64 #source) -> (*[+]float64 #array) { compactarray/_copy(*source) -> *array }
+def vector(*[]float64 #source) -> (*[]float64 #array) { compactarray/_copy(*source) -> *array }
+def fixed(*[4]float64 #source) -> (*[4]float64 #array) { compactarray/_copy(*source) -> *array }
+def matrix(*[2,4]float64 #source) -> (*[2,4]float64 #array) { compactarray/_copy(*source) -> *array }
+def Weights/ { hidden_weight:[4,2]float64; bias:[4]float64 }
+def Layer/ { weights/:Weights/={} }
+"#).unwrap();
+        for (name, source, row, expected) in [
+            ("load", "def load(*[+]float64 #source) -> (*Weights/ #weights) { copy(*source) -> (*weights)/hidden_weight }", 1, "[4,2]float64"),
+            ("nested", "def nested(*[+]float64 #source) -> (*Layer/ #layer) { copy(*source) -> (*layer)/weights/hidden_weight }", 1, "[4,2]float64"),
+            ("member", "def member(*[+]float64 #source) -> (*'int64'[4,2]float64 #arrays) { copy(*source) -> (*arrays)/1 }", 1, "[4,2]float64"),
+            ("dynamic", "def dynamic(*[+]float64 #source) -> (*'int64'[4,2]float64 #arrays) { index:int64 = 1\n copy(*source) -> (*arrays)/{index} }", 3, "[4,2]float64"),
+            ("bias", "def bias(*[]float64 #source) -> (*Weights/ #weights) { vector(*source) -> (*weights)/bias }", 1, "[4]float64"),
+            ("parameter", "def parameter(*[+]float64 #source) -> (*[4,2]float64 #array) { copy(*source) -> *array }", 1, "[4,2]float64"),
+            ("local", "def local(*[+]float64 #source) -> () { array:[4,2]float64 = []\n copy(*source) -> array }", 2, "[4,2]float64"),
+            ("reverse", "def reverse(*[4]float64 #source) -> (*[]float64 #target) { fixed(*source) -> *target }", 1, "[4]float64"),
+            ("declared", "def declared(*[4]float64 #source) -> () { fixed(*source) -> output:[]float64 }", 1, "[4]float64"),
+        ] {
+            compile(&mut library, source).unwrap();
+            let path = format!("/lib/{name}/.text/@[2]int32:{row},1");
+            let slot = kvkind::slot_text(kvkind::body(&library.get_one(&path)));
+            assert_eq!(slot.split_once('\0').unwrap().1, expected, "{path}");
+            let mut visits = 0;
+            let mut check = |line, column, cell: Cell<'_>| {
+                if line == row && column == 1 {
+                    let Cell::Slot(key, kind, _) = cell else { panic!("expected a write slot") };
+                    assert_eq!(format!("{key}\0{kind}"), slot);
+                    visits += 1;
+                }
+                Ok(())
+            };
+            visit_source(&library, name, source, &mut check).unwrap();
+            visit_function(&library, name, &mut check).unwrap();
+            assert_eq!(visits, 2);
+        }
+        for source in [
+            "def mismatch(*[2,4]float64 #source) -> (*Weights/ #weights) { matrix(*source) -> (*weights)/hidden_weight }",
+            "def mismatch(*[]float64 #source) -> (*Weights/ #weights) { vector(*source) -> (*weights)/hidden_weight }",
+            "def mismatch(*[4]float64 #source) -> (*[]int64 #target) { fixed(*source) -> *target }",
+        ] {
+            let error = compile(&mut library, source).unwrap_err();
+            assert!(error.contains("cannot write"), "{error}");
+        }
+    }
+
+    #[test]
     fn source_uses_the_published_function_path() {
         let (_store, mut library) = test_library("source-function-path");
         compile(&mut library, "def Point/ { x:int64=0 }").unwrap();
@@ -3151,7 +3214,24 @@ def lookup(*'int64'Box/ #table) -> (*int64 #result) {
             let source = std::str::from_utf8(kvkind::body(&stored)).unwrap();
             assert_eq!(source, function);
             visit_source(&library, &path, source, |_, _, _| Ok(())).unwrap();
+            visit_function(&library, &path, |_, _, _| Ok(())).unwrap();
             assert!(visit_source(&library, &format!("other{name}"), source, |_, _, _| Ok(())).is_err());
+        }
+    }
+
+    #[test]
+    fn visit_function_checks_both_tables_before_emitting() {
+        let (_store, mut library) = test_library("source-function-tables");
+        let source = "def scale(*int64 #value) -> (*int64 #out) { *value × 2 -> *out }";
+        let name = "model/scale";
+        let program = format!("lib model {{ {source} }}");
+        for path in [".param/@[2]int32:0,1", ".text/@[2]int32:1,-1"] {
+            compile(&mut library, &program).unwrap();
+            visit_function(&library, name, |_, _, _| Ok(())).unwrap();
+            library.del(&format!("/lib/{name}/{path}")).unwrap();
+            let error = visit_function(&library, name, |_, _, _| panic!("emitted inconsistent function")).unwrap_err();
+            assert!(error.contains(".src does not match"), "{error}");
+            visit_source(&library, name, source, |_, _, _| Ok(())).unwrap();
         }
     }
 

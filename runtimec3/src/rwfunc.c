@@ -341,12 +341,14 @@ static int signature(const Frame *frame, FunctionSignature *result) {
     return data[4] ? -ENOTSUP : 0;
 }
 
-static int pointer_target(Slot pointer, Slice declared, Slice *path) {
+static int pointer_target(Slot pointer, Slice *declared, Slice *path) {
     if (*pointer.type.data != '*')
         return -EINVAL;
     Slice target = {pointer.type.data + 1, pointer.type.length - 1};
-    if (declared.length && !same_bytes(target, declared))
-        return -EINVAL;
+    if (declared) {
+        if (!slot_type_matches(*declared, target)) return -EINVAL;
+        *declared = target;
+    }
     *path = pointer.body;
     return 0;
 }
@@ -415,15 +417,16 @@ static int operand_key(Frame *frame, int column, Slot operand, char *key, Slice 
             Slot pointer;
             REQUIRE_SUCCESS(read_coordinate(frame, &frame->stack, 0, parameter, &pointer));
             REQUIRE_SUCCESS(parameter_at(frame, &frame->parameters, parameter, &bound->declared, NULL));
-            REQUIRE_SUCCESS(pointer_target(pointer, bound->declared, &bound->path));
+            REQUIRE_SUCCESS(pointer_target(pointer, &bound->declared, &bound->path));
             bound->column = parameter;
         }
         if (column > 0) REQUIRE_SUCCESS(satisfy_write(frame, parameter));
         path = bound->path;
         if (!member) {
-            if (type->length && !same_bytes(*type, bound->declared))
+            if (!type->length || slot_type_matches(*type, bound->declared))
+                *type = bound->declared;
+            else if (!slot_type_matches(bound->declared, *type))
                 return -EINVAL;
-            *type = bound->declared;
         }
     } else {
         if (indirect) {
@@ -456,7 +459,7 @@ static int operand_key(Frame *frame, int column, Slot operand, char *key, Slice 
         if (indirect) {
             Slot pointer;
             REQUIRE_SUCCESS(lookup_at(frame->space, &frame->stack, key + frame->directory_length, &pointer));
-            REQUIRE_SUCCESS(pointer_target(pointer, (Slice){0}, &path));
+            REQUIRE_SUCCESS(pointer_target(pointer, NULL, &path));
         }
     }
     if (indirect) {
@@ -970,7 +973,13 @@ static int bind_parameter(const Frame *frame, Frame *caller, int column, const E
         return -EINVAL;
     REQUIRE_SUCCESS(encode_key(&binding, source, NULL));
     Slice path = binding.path;
-    if (column > 0) REQUIRE_SUCCESS(prepare_output(frame, path, declared, type, NULL, NULL));
+    if (column > 0) {
+        if (actual.length && !same_bytes(actual, declared)) {
+            declared = actual;
+            REQUIRE_SUCCESS(type_text(declared, type));
+        }
+        REQUIRE_SUCCESS(prepare_output(frame, path, declared, type, NULL, NULL));
+    }
     return store_argument(frame, &frame->stack, column, pointer, path.data, path.length);
 }
 
@@ -1321,7 +1330,7 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const RWKernel *kern
                 if (parameter <= 0) return -EINVAL;
                 Slot pointer;
                 REQUIRE_SUCCESS(lookup_key(frame->space, anchor, path.data, path.length, KVSPACE_KEY_BINARY, &pointer));
-                REQUIRE_SUCCESS(pointer_target(pointer, declared, &path));
+                REQUIRE_SUCCESS(pointer_target(pointer, &declared, &path));
                 anchor = NULL;
             }
             if (binding == RWKERNEL_WRITE_ARRAY && !parameter) return -EBADMSG;

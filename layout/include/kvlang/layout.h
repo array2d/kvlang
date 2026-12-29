@@ -1,6 +1,7 @@
 #ifndef KVLANG_LAYOUT_H
 #define KVLANG_LAYOUT_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -8,6 +9,25 @@ extern "C" {
 #endif
 
 enum { KVLANG_PARAMETER_OPTIONAL = 1, KVLANG_PARAMETER_INPLACE = 2 };
+
+typedef struct LayoutLibrary LayoutLibrary;
+typedef void (*KVLangSourceVisitor)(void *context, uint32_t row, int32_t column,
+                                   const char *name, size_t name_length,
+                                   const char *langtype, size_t langtype_length,
+                                   uint64_t bits, int32_t line, int32_t offset,
+                                   const char *characters, size_t character_bytes);
+
+LayoutLibrary *kvlangLayoutOpenLibrary(const char *connection, void **space);
+void kvlangLayoutCloseLibrary(LayoutLibrary *library);
+int kvlangLayoutPublishDefinition(LayoutLibrary *library, const char *name, const char *source,
+                                  char *error, uint32_t capacity);
+int kvlangLayoutVisitFunction(LayoutLibrary *library, const char *name, void *context,
+                              KVLangSourceVisitor emit, char *error, uint32_t capacity);
+int kvlangLayoutVisitSource(LayoutLibrary *library, const char *name, const char *source,
+                            size_t length, void *context, KVLangSourceVisitor emit,
+                            char *error, uint32_t capacity);
+int kvlangLayoutCode(const char *source, const char *connection, char *entry,
+                     uint32_t entry_capacity, char *error, uint32_t capacity);
 
 int kvlangLayoutDefineRwkernel(const char *dsn, const char *opcode,
                            const char *const *read_langtypes, uint32_t read_count,

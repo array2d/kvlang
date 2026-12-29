@@ -584,7 +584,7 @@ pub fn sig_lookup<'a>(signatures: &'a SigTable, expression: &Expr) -> Option<&'a
     signatures.get(&expression.call_name())
 }
 
-fn is_fixed_width_array(ty: &str) -> bool {
+pub(crate) fn is_fixed_width_array(ty: &str) -> bool {
     let t = ty.trim_start_matches('*');
     let Some(rest) = t.strip_prefix('[') else {
         return false;
