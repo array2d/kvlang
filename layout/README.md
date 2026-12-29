@@ -44,10 +44,44 @@ layout 按名称末段区分调用类别，无需运行时清单。普通函数�
 普通函数的 `.src` 保留定义对应的原始源码字节。v9 从 KVSpace 读取源码和签名，判定 CPU 融合范围。
 普通函数保留解释路径，编译产物由发布方写入对应读写码的架构目录。
 
+## 在 KVLang 中调用 layout
+
+登记 [`kvlang/_layout`](../rwkernel/kvlang/_layout.c) 后，普通函数可以把一个源码键交给同一个 layout。
+
+```kv
+def install(*[]char/utf32 #source) -> (*[]char/utf32 #result) {
+    kvlang/_layout(*source) -> *result
+}
+```
+
+宿主把定义写入调用者所在的 KVSpace。只有定义时结果为空字符串。有顶层语句时结果按行列出初始化函数名，由调用者另行启动。失败时结果以 `error: ` 开头。新函数登记后再布局引用它的调用者。
+
+在仓库根目录运行下面的例子。第一次执行登记 `square`，第二次执行使用新函数，输出 `9.0`。
+
+```bash
+store="shm://$(mktemp -d)/library"
+bin/kvlanglayout rwkernel "$store" clang rwkernel/kvlang/_layout.c rwkernel/string/_len.c rwkernel/_println.c rwkernel/_copy.c
+bin/kvlanglayout /dev/stdin "$store" <<'KV'
+def prepare() -> () {
+    kvlang/_layout("def square(*float64 #x) -> (*float64 #result) { *x × *x -> *result }") -> status:[]char/utf32
+    if (string/_len(status) > 0) { _println(status) }
+}
+KV
+bin/kvlang run "$store" /lib/prepare
+bin/kvlanglayout /dev/stdin "$store" <<'KV'
+def calculate() -> () {
+    square(3.0) -> value:float64
+    _println(value)
+}
+KV
+bin/kvlang run "$store" /lib/calculate
+```
+
 ## 读写码的架构范围
 
-每份手写实现必须在写参列表后标注 `on`，例如 `def math/_neg(int64 #value) -> (int64 #result) on cpu`。
-独立源码将声明写在首行，内联实现将代码块放在 `on` 路径之后。C 和 Rust 可登记在 `cpu` 及其子路径下，
+读写码默认使用 `cpu`，例如 `def math/_neg(int64 #value) -> (int64 #result)`。
+其他架构在写参后指定，例如 `on cpu/arm/aarch64` 或 `on gpu/nvidia`。独立源码首行和内联实现共用这条规则。
+C 和 Rust 可登记在 `cpu` 及其子路径下，
 CUDA 可登记在 `gpu`、`gpu/nvidia` 及后者的子路径下。Rust 当前只支持登记独立文件。
 架构路径的每段以小写英文字母开头，后续可用小写英文字母、数字和下划线，保留 `c`、`cuda`、`rust` 作为语言目录名。
 

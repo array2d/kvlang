@@ -182,7 +182,7 @@ extern "C" __global__ void _sum(const uint64_t *reads, uint64_t *writes, uint64_
         return subprocess.run([publisher, "check", store, "--arch=" + architecture, name],
                               text=True, capture_output=True)
 
-    register(signature + " on cpu " + host, signature + " on " + hopper + " " + device, caller)
+    register(signature + " " + host, signature + " on " + hopper + " " + device, caller)
     entry = Definition(handle, "arithmetic/_sum")
     assert space.kvspaceResolveOffset(*entry.path(b".isa"), ctypes.byref(length())) == -errno.ENOENT
     for other in (turing, hopper + "0"):
@@ -234,7 +234,7 @@ extern "C" __global__ void _sum(const uint64_t *reads, uint64_t *writes, uint64_
         assert invalidated.returncode and not invalidated.stdout, invalidated
         compiled = subprocess.run([compiler, "compile", store, name, "-Rpass=fusion"], capture_output=True, check=True)
         assert b".src/" + native + b"/c/sum.c" in compiled.stderr
-        register(signature + " on cpu " + host.replace("left + right", "left + (right)"))
+        register(signature + " " + host.replace("left + right", "left + (right)"))
         assert entry.read(b".isa") == native
         subprocess.run([compiler, "compile", store, "/lib/total"], check=True)
         assert execute(store, "/lib/calculate") == ["42"]

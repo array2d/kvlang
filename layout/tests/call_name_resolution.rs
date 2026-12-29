@@ -81,6 +81,12 @@ fn unknown_bare_call_is_rejected() {
 
 #[test]
 fn architecture_only_applies_to_implementations() {
+    let generic = r##"def _fill() -> () { c = r#"void fill() {}"# }"##;
+    let explicit = generic.replace("() { c", "() on cpu { c");
+    let formatted = kvlanglayout::format(generic).unwrap();
+    assert_eq!(kvlanglayout::format(&explicit).unwrap(), formatted);
+    assert!(!formatted.contains(" on "), "{formatted}");
+    assert!(kvlanglayout::vet(&format!("{generic}\n{explicit}")).unwrap_err().contains("duplicate"));
     let implementation = r##"def _fill() -> () on gpu/nvidia/hopper { cuda = r#"void fill() {}"# }"##;
     let formatted = kvlanglayout::format(implementation).unwrap();
     assert!(formatted.contains("on gpu/nvidia/hopper {"), "{formatted}");
@@ -107,7 +113,7 @@ fn architecture_only_applies_to_implementations() {
 
 #[test]
 fn specializations_share_one_signature_and_call_name() {
-    let first = r##"def math/_fill(int64 #value) -> (inplace int64 #output) on cpu { c = r#"void fill() {}"# }"##;
+    let first = r##"def math/_fill(int64 #value) -> (inplace int64 #output) { c = r#"void fill() {}"# }"##;
     let second = r##"def math/_fill(int64) -> (inplace int64) on gpu/nvidia { cuda = r#"void fill_device() {}"# }"##;
     let specialized = second.replace("gpu/nvidia", "gpu/nvidia/hopper/sm_90");
     let caller = "def fill(*int64 #value) -> (inplace *int64 #out) { math/_fill(*value) -> *out }";
@@ -119,9 +125,8 @@ fn specializations_share_one_signature_and_call_name() {
     compile(&mut library, &formatted).unwrap();
     let root = "/lib/math/_fill";
     let listing = kvlanglayout::printlib(&mut library, root);
-    for path in ["cpu/c", "gpu/nvidia/cuda", "gpu/nvidia/hopper/sm_90/cuda"] {
-        let scope = path.rsplit_once('/').unwrap().0;
-        let signature = format!("def math/_fill(int64 #value) -> (inplace int64 #output) on {scope}");
+    for (path, suffix) in [("cpu/c", ""), ("gpu/nvidia/cuda", " on gpu/nvidia"), ("gpu/nvidia/hopper/sm_90/cuda", " on gpu/nvidia/hopper/sm_90")] {
+        let signature = format!("def math/_fill(int64 #value) -> (inplace int64 #output){suffix}");
         assert!(listing.lines().any(|line| line.ends_with(&signature)), "{listing}");
         assert!(!library.get_one(&format!("{root}/.implementation/{path}/‥ctime")).is_empty());
     }
@@ -236,10 +241,10 @@ fn machine_declarations_are_checked_before_writing_the_batch() {
 
     let (_store, mut library) = fresh_kv("machine-batch");
     let file = Path::new("one/_fill.c");
-    let original = "// def _fill(int64 #value) -> () on cpu\nvoid fill(long value) {}";
+    let original = "// def _fill(int64 #value) -> ()\nvoid fill(long value) {}";
     for (second, expected) in [
         (original, "duplicate definition"),
-        ("// def _fill() -> ()\nvoid fill() {}", "on cpu"),
+        ("// def _fill(int64 #value) -> () on cpu\nvoid fill(long value) {}", "duplicate definition"),
         ("// def _fill() -> () on cpu//arm\nvoid fill() {}", "架构路径"),
         ("// def _fill() -> () on cpu/x86\nvoid fill() {}", "conflicting rwkernel declaration"),
         ("// def _fill(int64 #value) -> () on gpu\nvoid fill(long value) {}", "unsupported c"),

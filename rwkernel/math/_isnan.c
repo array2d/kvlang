@@ -1,4 +1,4 @@
-// def math/_isnan(int64|float64 #value) -> (bool #result) on cpu
+// def math/_isnan(int64|float64 #value) -> (bool #result)
 #include "../rwkernel_argument.h"
 #include <math.h>
 

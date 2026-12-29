@@ -1,4 +1,4 @@
-// def _printf([]char/utf32|[]char/utf8 #format, []char/utf32|[]char/utf8|char/utf32|char/utf8|char/ascii|[]uint8|uint8|int64|bool|float64... #values) -> () on cpu
+// def _printf([]char/utf32|[]char/utf8 #format, []char/utf32|[]char/utf8|char/utf32|char/utf8|char/ascii|[]uint8|uint8|int64|bool|float64... #values) -> ()
 #include "kvlang_runtime.h"
 
 static int rwkernel_printf(HostCall *call) {

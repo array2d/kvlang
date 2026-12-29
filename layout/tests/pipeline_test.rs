@@ -81,18 +81,18 @@ fn unknown_declaration_word_cannot_consume_a_call() {
 #[test]
 fn instruction_and_function_names_have_distinct_prefixes() {
     let (_store, mut kv) = fresh_kv();
-    for invalid in ["rwfunc open() -> () {}", "rwkernel _open() -> ()", "def rwfunc open() -> () {}", "def rwkernel _open() -> ()", "def _() -> () {}", "def _open() -> () on cpu { return }", "def _open() -> () on cpu"] {
+    for invalid in ["rwfunc open() -> () {}", "rwkernel _open() -> ()", "def rwfunc open() -> () {}", "def rwkernel _open() -> ()", "def _() -> () {}", "def _open() -> () { return }", "def _open() -> ()"] {
         assert!(compile(&mut kv, invalid).is_err(), "{invalid}");
     }
     compile(
         &mut kv,
-        "def _open() -> () on cpu { c = r#\"#include <stdint.h>\nvoid rwkernel_open(void) {  }\"# }\ndef open() -> () {\n_open()\n}\n",
+        "def _open() -> () { c = r#\"#include <stdint.h>\nvoid rwkernel_open(void) {  }\"# }\ndef open() -> () {\n_open()\n}\n",
     )
     .unwrap();
     assert_eq!(kv.langtype_of("/lib/_open"), "def rwkernel");
     assert_eq!(kv.langtype_of("/lib/open/.text/@[2]int32:0,0"), "rwfunc");
     assert_eq!(kv.langtype_of("/lib/open/.text/@[2]int32:1,0"), "rwkernel");
-    compile(&mut kv, "lib storage { def _read() -> () on cpu { c = r#\"#include <stdint.h>\nvoid rwkernel_read(void) {  }\"# } }\n").unwrap();
+    compile(&mut kv, "lib storage { def _read() -> () { c = r#\"#include <stdint.h>\nvoid rwkernel_read(void) {  }\"# } }\n").unwrap();
     assert_eq!(kv.langtype_of("/lib/storage/_read"), "def rwkernel");
     let reader = "def reader() -> () {\nstorage/read()\n}\n";
     assert!(compile(&mut kv, reader).unwrap_err().contains("未定义函数 storage/read"));
@@ -112,14 +112,14 @@ fn instruction_and_function_names_have_distinct_prefixes() {
 #[test]
 fn only_rwfunc_can_have_a_body() {
     for source in [
-        "def _foo() -> () on cpu {}\n",
-        "lib math { def _foo() -> () on cpu\n{ return } }\n",
+        "def _foo() -> () {}\n",
+        "lib math { def _foo() -> ()\n{ return } }\n",
     ] {
         let error = kvlanglayout::vet(source).unwrap_err();
         assert!(error.contains("只允许登记实现"), "{error}");
     }
     let (_store, mut library) = fresh_kv();
-    compile(&mut library, "def _foo() -> () on cpu { c = r#\"#include <stdint.h>\nvoid rwkernel_foo(void) {  }\"# }\ndef foo() -> () {\n_foo()\n}\n").unwrap();
+    compile(&mut library, "def _foo() -> () { c = r#\"#include <stdint.h>\nvoid rwkernel_foo(void) {  }\"# }\ndef foo() -> () {\n_foo()\n}\n").unwrap();
     assert_eq!(library.langtype_of("/lib/_foo"), "def rwkernel");
     assert!(library.get_one("/lib/_foo/.text/@[2]int32:0,0").is_empty());
     assert_eq!(sig(&library.get_one("/lib/foo/.text/@[2]int32:1,0")), "_foo");
@@ -405,7 +405,7 @@ fn inline_cuda_uses_the_declared_language_and_retires_its_binary() {
 #[test]
 fn inline_source_and_parameter_flags_are_independent() {
     let (_store, mut library) = fresh_kv();
-    let source = r##"def math/_update(optional int64 #delta) -> (optional inplace int64 #total) on cpu {
+    let source = r##"def math/_update(optional int64 #delta) -> (optional inplace int64 #total) {
     c = r#"void rwkernel_update(long delta, long *total) { *total += delta; }"#
 }"##;
     compile(&mut library, source).unwrap();
@@ -424,7 +424,7 @@ fn inline_source_and_parameter_flags_are_independent() {
     assert!(compile(&mut library, &source.replace("optional inplace", "inplace")).is_err());
     library.del(entry).unwrap();
     let printed = kvlanglayout::printlib(&mut library, "/lib");
-    assert!(printed.contains("def math/_update(optional int64 #delta) -> (optional inplace int64 #total) on cpu"), "{printed}");
+    assert!(printed.contains("def math/_update(optional int64 #delta) -> (optional inplace int64 #total)"), "{printed}");
 }
 
 #[test]

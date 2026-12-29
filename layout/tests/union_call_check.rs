@@ -42,7 +42,7 @@ fn fresh_kv(tag: &str) -> (TempStore, Kv) {
 #[test]
 fn union_members_accepted() {
     let (_store, mut kv) = fresh_kv("ok");
-    let decl = "def _f(int64|float64 #x) -> (int64 #r) on cpu { c = r#\"#include <stdint.h>\nuint64_t rwkernel_f(uint64_t a) { return a; }\"# }\n";
+    let decl = "def _f(int64|float64 #x) -> (int64 #r) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_f(uint64_t a) { return a; }\"# }\n";
     compile(&mut kv, decl).unwrap();
     compile(
         &mut kv,
@@ -64,7 +64,7 @@ fn union_members_accepted() {
 #[test]
 fn union_non_members_rejected() {
     let (_store, mut kv) = fresh_kv("bad");
-    let decl = "def _f(int64|float64 #x) -> (int64 #r) on cpu { c = r#\"#include <stdint.h>\nuint64_t rwkernel_f(uint64_t a) { return a; }\"# }\n";
+    let decl = "def _f(int64|float64 #x) -> (int64 #r) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_f(uint64_t a) { return a; }\"# }\n";
     compile(&mut kv, decl).unwrap();
     assert!(compile(
         &mut kv,
@@ -88,11 +88,11 @@ fn union_pointer_and_string_members() {
     let (_store, mut kv) = fresh_kv("ptr");
     compile(
         &mut kv,
-        "def P/ {\n\tx:int64 = 0\n}\ndef _f(P/|int64 #p) -> () on cpu { c = r#\"void rwkernel_f(long p) {}\"# }\n",
+        "def P/ {\n\tx:int64 = 0\n}\ndef _f(P/|int64 #p) -> () { c = r#\"void rwkernel_f(long p) {}\"# }\n",
     )
     .unwrap();
     compile(&mut kv, "def g() -> () {\n    1\n    _f(1)\n}\n").unwrap();
-    compile(&mut kv, "def _f2([]char/utf8|int64 #s) -> () on cpu { c = r#\"#include <stdint.h>\nvoid rwkernel_f2(uint64_t a) {  }\"# }\n").unwrap();
+    compile(&mut kv, "def _f2([]char/utf8|int64 #s) -> () { c = r#\"#include <stdint.h>\nvoid rwkernel_f2(uint64_t a) {  }\"# }\n").unwrap();
     compile(&mut kv, "def h() -> () {\n    _f2(\"x\")\n}\n").unwrap();
 }
 
@@ -100,7 +100,7 @@ fn union_pointer_and_string_members() {
 fn union_mismatch_reports_both_sides() {
     let file = temp_file(
         "bad",
-        "def _f(int64|float64 #x) -> (int64 #r) on cpu { c = r#\"#include <stdint.h>\nuint64_t rwkernel_f(uint64_t a) { return a; }\"# }\ndef g() -> () {\n    _f(true)\n}\n",
+        "def _f(int64|float64 #x) -> (int64 #r) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_f(uint64_t a) { return a; }\"# }\ndef g() -> () {\n    _f(true)\n}\n",
     );
     let db = dsn("bad");
     let out = Command::new(bin()).arg(&file).arg(&db).output().unwrap();
@@ -116,7 +116,7 @@ fn union_mismatch_reports_both_sides() {
 
 #[test]
 fn kernel_parameters_match_each_position_from_source_or_library() {
-    let declaration = "def math/_choose(int64|float64 #x, float64 #y) -> (int64 #result) on cpu { c = r#\"#include <stdint.h>\nuint64_t rwkernel_choose(uint64_t a, uint64_t b) { return a; }\"# }\n";
+    let declaration = "def math/_choose(int64|float64 #x, float64 #y) -> (int64 #result) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_choose(uint64_t a, uint64_t b) { return a; }\"# }\n";
     for origin in ["source", "library"] {
         let (_store, mut library) = fresh_kv(origin);
         let prefix = if origin == "library" {
@@ -172,7 +172,7 @@ fn function_bindings_use_the_same_types_and_locations_across_files() {
 #[test]
 fn validate_the_resolved_kernel_and_its_destination() {
     let (_store, mut library) = fresh_kv("resolved");
-    compile(&mut library, "def _add(int64 #a, int64 #b) -> (int64 #r) on cpu { c = r#\"#include <stdint.h>\nuint64_t rwkernel_add(uint64_t a, uint64_t b) { return a + b; }\"# }\ndef _sqrt(float64 #x) -> (float64 #r) on cpu { c = r#\"double rwkernel_sqrt(double x) { return __builtin_sqrt(x); }\"# }\n").unwrap();
+    compile(&mut library, "def _add(int64 #a, int64 #b) -> (int64 #r) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_add(uint64_t a, uint64_t b) { return a + b; }\"# }\ndef _sqrt(float64 #x) -> (float64 #r) { c = r#\"double rwkernel_sqrt(double x) { return __builtin_sqrt(x); }\"# }\n").unwrap();
     compile(&mut library, "def join() -> () { \"a\" + \"b\" -> text:[]char/utf32 }\n").unwrap();
     for call in ["√(144)", "_sqrt(144)", "_sqrt(1 + 2)"] {
         let source = format!("def wrong() -> () {{ {call} -> value:float64 }}\n");
@@ -192,9 +192,9 @@ fn validate_the_resolved_kernel_and_its_destination() {
 fn kernel_nicknames_do_not_change_parameter_keys() {
     let (_store, mut library) = fresh_kv("names");
     for declaration in [
-        "def _sum(int64 #left, int64 #right) -> (int64 #total) on cpu { c = r#\"#include <stdint.h>\nuint64_t rwkernel_sum(uint64_t a, uint64_t b) { return a + b; }\"# }",
-        "def _sum(int64, int64 #right) -> (int64) on cpu { c = r#\"#include <stdint.h>\nuint64_t rwkernel_sum(uint64_t a, uint64_t b) { return a + b; }\"# }",
-        "def _sum(int64, int64) -> (int64) on cpu { c = r#\"#include <stdint.h>\nuint64_t rwkernel_sum(uint64_t a, uint64_t b) { return a + b; }\"# }",
+        "def _sum(int64 #left, int64 #right) -> (int64 #total) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_sum(uint64_t a, uint64_t b) { return a + b; }\"# }",
+        "def _sum(int64, int64 #right) -> (int64) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_sum(uint64_t a, uint64_t b) { return a + b; }\"# }",
+        "def _sum(int64, int64) -> (int64) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_sum(uint64_t a, uint64_t b) { return a + b; }\"# }",
     ] {
         compile(&mut library, declaration).unwrap();
         for key in ["@[2]int32:0,-1", "@[2]int32:0,-2", "@[2]int32:0,1"] {
@@ -211,7 +211,7 @@ fn kernel_nicknames_do_not_change_parameter_keys() {
 #[test]
 fn kernel_union_result_uses_the_declared_write_slot() {
     let (_store, mut library) = fresh_kv("result");
-    compile(&mut library, "def _add(int64|float64, int64|float64) -> (int64|float64) on cpu { c = r#\"#include <stdint.h>\nuint64_t rwkernel_add(uint64_t a, uint64_t b) { return a + b; }\"# }\n").unwrap();
+    compile(&mut library, "def _add(int64|float64, int64|float64) -> (int64|float64) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_add(uint64_t a, uint64_t b) { return a + b; }\"# }\n").unwrap();
     let source = "def sum(*int64 #a, *int64 #b) -> (*int64 #result) { _add(*a, *b) -> *result }";
     compile(&mut library, source).unwrap();
     let result = library.get_one("/lib/sum/.text/@[2]int32:1,1");

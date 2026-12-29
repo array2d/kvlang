@@ -217,6 +217,14 @@ impl Func {
 }
 
 pub(crate) const RWKERNEL_LANGUAGES: [&str; 3] = ["c", "cuda", "rust"];
+pub(crate) const DEFAULT_ARCHITECTURE: &str = "cpu";
+
+pub(crate) fn architecture_suffix(architecture: &str) -> String {
+    match architecture {
+        DEFAULT_ARCHITECTURE => String::new(),
+        _ => format!(" on {architecture}"),
+    }
+}
 
 #[derive(Clone)]
 pub enum RwkernelSource {
@@ -249,8 +257,7 @@ impl RwkernelDecl {
 
     pub fn sig_string(&self) -> String {
         let mut definition = self.sig.sig_string("def");
-        definition.push_str(" on ");
-        definition.push_str(&self.architecture);
+        definition.push_str(&architecture_suffix(&self.architecture));
         if let Some(implementation) = &self.implementation {
             let (language, source) = implementation.content();
             definition.push_str(&format!(" {{\n    {language} = {}\n}}", raw_string_lit(source)));

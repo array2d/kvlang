@@ -37,7 +37,7 @@ rwkernel 不再分 Core/Ext class：native 与扩展都以
 **类型构造兼转换**（裸名）：`bool`、`int8`、`int16`、`int32`、`int64`、`uint8`、`uint16`、`uint32`、
 `uint64`、`float32`、`float64`、`char/utf32`、`char/utf8`、`char/ascii`。
 
-**结构体构造** `def struct/_new() -> (struct #result) on cpu` 从写槽类型取得原型，在 KVSpace 中复制整棵原型树，目标组根的类型设为原型路径。再次构造会清除旧成员，保留同名普通键。
+**结构体构造** `def struct/_new() -> (struct #result)` 从写槽类型取得原型，在 KVSpace 中复制整棵原型树，目标组根的类型设为原型路径。再次构造会清除旧成员，保留同名普通键。
 
 **其他容器构造** 包括 `map/_new()` 和 `compactarray/_fill`。
 

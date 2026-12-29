@@ -1,4 +1,4 @@
-// def _log(float64 #value) -> (float64 #result) on cpu
+// def _log(float64 #value) -> (float64 #result)
 #include <math.h>
 
 double rwkernel_log(double value) {

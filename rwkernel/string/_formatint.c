@@ -1,4 +1,4 @@
-// def string/_formatint(int64 #value, int64 #base) -> ([]char/utf32 #result) on cpu
+// def string/_formatint(int64 #value, int64 #base) -> ([]char/utf32 #result)
 #include "../rwkernel_slot.h"
 
 static int rwkernel_string_formatint(const RWKernelCall *call) {

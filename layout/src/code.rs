@@ -986,7 +986,7 @@ fn collect_rwkernel_declarations(kv: &Kv, key: &str, signature: &str, declaratio
         declarations.push(format!("{key} {signature}"));
     }
     scopes.sort();
-    declarations.extend(scopes.iter().map(|scope| format!("{key} {signature} on {scope}")));
+    declarations.extend(scopes.iter().map(|scope| format!("{key} {signature}{}", ast::architecture_suffix(scope))));
 }
 
 fn collect_funcs(
@@ -3097,7 +3097,7 @@ mod tests {
         let source = r##"lib _geometry {
     def Point/ { x:int64=0 }
     def read(*Point/ #p) -> (*int64 #result) { (*p)/x -> *result }
-    def _zero() -> (int64 #result) on cpu { c = r#"long rwkernel_zero(void) { return 0; }"# }
+    def _zero() -> (int64 #result) { c = r#"long rwkernel_zero(void) { return 0; }"# }
 }"##;
         let (file, errors) = parser::parse_code(source).unwrap();
         assert!(!parser::has_errors(&errors));

@@ -1,4 +1,4 @@
-// def time/_now() -> (int64 #nanoseconds) on cpu
+// def time/_now() -> (int64 #nanoseconds)
 #include "kvlang_runtime.h"
 
 #include <time.h>

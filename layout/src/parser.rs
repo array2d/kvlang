@@ -428,12 +428,11 @@ impl Parser {
     }
 
     fn parse_architecture(&mut self, name: &str) -> String {
-        self.skip_newlines_and_comments();
-        let marker = self.peek();
+        let marker = self.next_statement_token(0);
         if marker.kind != Kind::Ident || marker.value != "on" {
-            self.error_at(marker.pos, format!("{name}: 读写码必须在写参后声明目标架构，例如 on cpu 或 on gpu/nvidia"));
-            return String::new();
+            return ast::DEFAULT_ARCHITECTURE.to_owned();
         }
+        self.skip_newlines_and_comments();
         self.advance();
         let start = self.peek();
         if start.kind != Kind::Ident {

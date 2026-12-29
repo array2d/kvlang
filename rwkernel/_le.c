@@ -1,4 +1,4 @@
-// def _le(int64|float64 #left, int64|float64 #right) -> (bool #result) on cpu
+// def _le(int64|float64 #left, int64|float64 #right) -> (bool #result)
 #include "rwkernel_argument.h"
 
 uint64_t rwkernel_le(RWKernelArgument left, RWKernelArgument right) {

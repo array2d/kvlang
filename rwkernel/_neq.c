@@ -1,4 +1,4 @@
-// def _neq(int64|bool|float64 #left, int64|bool|float64 #right) -> (bool #result) on cpu
+// def _neq(int64|bool|float64 #left, int64|bool|float64 #right) -> (bool #result)
 #include "rwkernel_argument.h"
 
 uint64_t rwkernel_neq(RWKernelArgument left, RWKernelArgument right) {

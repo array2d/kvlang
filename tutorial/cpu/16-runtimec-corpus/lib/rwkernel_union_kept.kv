@@ -11,7 +11,7 @@
 //       05-runtime语义/11-指令派发与特化.kv。
 // 期望输出:
 //   0
-def demo/_pick(int64|float64 #x) -> (int64 #r) on cpu {
+def demo/_pick(int64|float64 #x) -> (int64 #r) {
     c = r#"
 #include <stdint.h>
 typedef struct { uint64_t bits; uint8_t type; } RWKernelArgument;

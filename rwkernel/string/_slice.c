@@ -1,4 +1,4 @@
-// def string/_slice([]char/utf32 #text, int64 #start, int64 #end) -> ([]char/utf32 #result) on cpu
+// def string/_slice([]char/utf32 #text, int64 #start, int64 #end) -> ([]char/utf32 #result)
 #include "../rwkernel_slot.h"
 
 static int rwkernel_string_slice(const RWKernelCall *call) {

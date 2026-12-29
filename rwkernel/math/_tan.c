@@ -1,4 +1,4 @@
-// def math/_tan(int64|float64 #value) -> (float64 #result) on cpu
+// def math/_tan(int64|float64 #value) -> (float64 #result)
 #include "../rwkernel_argument.h"
 #include <math.h>
 

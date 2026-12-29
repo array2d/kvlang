@@ -33,7 +33,7 @@ rwkernel 与 rwfunc 都可以有 lib（`/lib/<pkg>/<name>`、`/lib/<name>`），
 
 `/lib/a/_foo` 的类型为 `def rwkernel`，记录读写参数数量和变参标志。各参数以 `/lib/a/_foo/.param/[0,±i]` 为准。按需合成签名，省去独立的 `.def`。
 
-- 声明 `on cpu` 时，内联 C 或独立 C 的主文件写入 `/lib/a/_foo/.src/cpu/c/foo.c`，头文件保留相对路径。`.implementation/cpu/c/` 记录来源、编译器、调度类别和实现时间。
+- 省略 `on` 时目标为 `cpu`，内联 C 或独立 C 的主文件写入 `/lib/a/_foo/.src/cpu/c/foo.c`，头文件保留相对路径。`.implementation/cpu/c/` 记录来源、编译器、调度类别和实现时间。
 - 同一签名可有多种架构实现。按完整路径段匹配，`on gpu/nvidia/hopper/sm_90` 优先于 `on gpu/nvidia`，且不能匹配 `sm_900`。同一架构范围只能有一个实现。
 - 读写码没有 KVLang 指令表。机器码发布后才写入 `/lib/a/_foo/.isa`，如 `cpu/arm/aarch64`。
 - v9 整函数编译时把 `*T` 映射为 `T`，保留参数坐标、别名、修饰和原键绑定。自动选择编译入口前还须核对来源。手写的 `a/_foo` 可以与 `a/foo` 独立存在，禁止编译产物覆盖手写定义。
@@ -73,7 +73,7 @@ lib math {
 
 `def Point/ { x:int64=0 }` 将 `def struct` 原型登记在 `/lib/Point/`。成员 `/lib/Point/x` 的类型为 `int64`，值为默认值 0。
 
-`def struct/_new() -> (struct #result) on cpu` 只有一个写槽，必须绑定具体结构体类型。`p/:Point/ = {x=3}` 先生成 `struct/_new() -> p/:Point/`，再生成 `3 -> p/x`。原型路径 `/lib/Point/` 存在写槽的类型中。嵌套初值按字段路径展开。layout 在写入前检查所有字段，`.src` 保留原文。
+`def struct/_new() -> (struct #result)` 只有一个写槽，必须绑定具体结构体类型。`p/:Point/ = {x=3}` 先生成 `struct/_new() -> p/:Point/`，再生成 `3 -> p/x`。原型路径 `/lib/Point/` 存在写槽的类型中。嵌套初值按字段路径展开。layout 在写入前检查所有字段，`.src` 保留原文。
 
 	"#### -> /lib/kvlang/spec/layout语义/rwfunc布局与def_rwkernel
 }

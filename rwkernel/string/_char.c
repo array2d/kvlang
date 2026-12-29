@@ -1,4 +1,4 @@
-// def string/_char([]char/utf32 #value, int64 #index) -> (char/utf32 #result) on cpu
+// def string/_char([]char/utf32 #value, int64 #index) -> (char/utf32 #result)
 #include "../rwkernel_slot.h"
 
 static int rwkernel_string_char(const RWKernelCall *call) {

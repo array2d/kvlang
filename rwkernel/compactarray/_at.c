@@ -1,4 +1,4 @@
-// def compactarray/_at([+]int64|[+]float64 #array, int64... #indices) -> (int64|float64 #value) on cpu
+// def compactarray/_at([+]int64|[+]float64 #array, int64... #indices) -> (int64|float64 #value)
 #include "../rwkernel_slot.h"
 
 static int rwkernel_compactarray_at(const RWKernelCall *call) {

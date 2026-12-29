@@ -1,4 +1,4 @@
-// def _exp(float64 #value) -> (float64 #result) on cpu
+// def _exp(float64 #value) -> (float64 #result)
 #include <math.h>
 
 double rwkernel_exp(double value) {

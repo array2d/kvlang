@@ -88,7 +88,7 @@ KVSPACE="$store" bin/kvspace tree /lib/math/_positive_part/
 
 ## C 实现和签名
 
-独立 C 文件首行写 `def` 签名和目标架构。源文件 `rwkernel/_max.c` 声明 `def _max(int64 #left, int64 #right) -> (int64 #result) on cpu`，实现符号为 `rwkernel_max`。使用内联形式时，在定义块内写 `c = r#"…"#`。同一调用名先按目标架构的完整路径段取最长匹配，再检查实现语言与调度类别。若读写码已绑定其他设备，v9 保留调用边界。当前编译链覆盖 C 源码，尚未把任意共享库或静态库的函数路径当作可调用入口。
+独立 C 文件首行写 `def` 签名，默认架构为 `cpu`。源文件 `rwkernel/_max.c` 声明 `def _max(int64 #left, int64 #right) -> (int64 #result)`，实现符号为 `rwkernel_max`。使用内联形式时，在定义块内写 `c = r#"…"#`。同一调用名先按目标架构的完整路径段取最长匹配，再检查实现语言与调度类别。若读写码已绑定其他设备，v9 保留调用边界。当前编译链覆盖 C 源码，尚未把任意共享库或静态库的函数路径当作可调用入口。
 
 | 调度类别，按名称升序 | 处理方式 |
 | --- | --- |

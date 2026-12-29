@@ -1,4 +1,4 @@
-// def _abs(int64) -> (int64) on cpu
+// def _abs(int64) -> (int64)
 #include <stdint.h>
 
 uint64_t rwkernel_abs(uint64_t value) {

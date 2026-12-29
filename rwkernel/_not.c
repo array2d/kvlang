@@ -1,4 +1,4 @@
-// def _not(bool #value) -> (bool #result) on cpu
+// def _not(bool #value) -> (bool #result)
 #include <stdint.h>
 
 uint64_t rwkernel_not(uint64_t value) {

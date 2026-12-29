@@ -1,4 +1,4 @@
-// def kvlang/_vet([]char/utf32 #source) -> ([]char/utf32 #result) on cpu
+// def kvlang/_vet([]char/utf32 #source) -> ([]char/utf32 #result)
 #include "kvlang_runtime.h"
 
 extern int kvlangLayoutVet(const char *, char *, uint32_t);

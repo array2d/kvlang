@@ -1,4 +1,4 @@
-// def compactarray/_shape([+]int64|[+]float64 #array) -> ([]int64 #dimensions) on cpu
+// def compactarray/_shape([+]int64|[+]float64 #array) -> ([]int64 #dimensions)
 #include "../rwkernel_slot.h"
 
 static int rwkernel_compactarray_shape(const RWKernelCall *call) {

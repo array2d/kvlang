@@ -1,4 +1,4 @@
-// def compactarray/_reinterpret([+]int64|[+]float64|[]uint8|[]char/utf8|[]char/utf32 #source) -> ([]int64|[]float64|[]uint8|[]char/utf8|[]char/utf32 #result) on cpu
+// def compactarray/_reinterpret([+]int64|[+]float64|[]uint8|[]char/utf8|[]char/utf32 #source) -> ([]int64|[]float64|[]uint8|[]char/utf8|[]char/utf32 #result)
 #include "../rwkernel_slot.h"
 
 static int rwkernel_compactarray_reinterpret(const RWKernelCall *call) {
