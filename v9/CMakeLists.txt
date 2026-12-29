@@ -18,7 +18,17 @@ find_library(KVSPACE_LIBRARY kvspace PATHS "${CMAKE_CURRENT_SOURCE_DIR}/../lib" 
 find_library(LAYOUT_LIBRARY kvlanglayout PATHS "${CMAKE_CURRENT_SOURCE_DIR}/../lib" NO_DEFAULT_PATH REQUIRED)
 find_library(XVALUE_LIBRARY kvlang_xvalue PATHS "${CMAKE_CURRENT_SOURCE_DIR}/../lib" NO_DEFAULT_PATH REQUIRED)
 
-add_executable(v9 src/main.cpp src/kvspace.cpp src/compile.cpp src/loops.cpp src/llvm.cpp)
+add_executable(v9
+    src/main.cpp
+    src/kvspace.cpp
+    src/publish.cpp
+    src/compile.cpp
+    src/fusion/operations.cpp
+    src/fusion/members.cpp
+    src/fusion/control_flow.cpp
+    src/fusion/loops.cpp
+    src/llvm.cpp
+)
 target_compile_features(v9 PRIVATE cxx_std_23)
 target_include_directories(v9 SYSTEM PRIVATE ${LLVM_INCLUDE_DIRS} ${CLANG_INCLUDE_DIRS})
 target_compile_definitions(v9 PRIVATE CLANG_HEADERS_RELATIVE="${CLANG_HEADERS_RELATIVE}"
@@ -34,7 +44,7 @@ foreach(source IN LISTS compiler_inputs)
     string(APPEND compiler_identity "${digest}")
 endforeach()
 string(SHA256 compiler_digest "${compiler_identity}")
-set_source_files_properties(src/kvspace.cpp PROPERTIES COMPILE_DEFINITIONS "V9_COMPILER_DIGEST=\"${compiler_digest}\"")
+set_source_files_properties(src/publish.cpp PROPERTIES COMPILE_DEFINITIONS "V9_COMPILER_DIGEST=\"${compiler_digest}\"")
 file(GLOB_RECURSE implementations CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../rwkernel/_*.c")
 file(GLOB_RECURSE dependencies CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../rwkernel/*.h")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${implementations} ${dependencies} "${CMAKE_CURRENT_SOURCE_DIR}/../bin/kvlanglayout")
@@ -49,7 +59,7 @@ foreach(source IN LISTS implementations)
     string(APPEND entries "    {\"${qualified}\", \"${digest}\"},\n")
 endforeach()
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/rwkernel_entries.h" CONTENT "${entries}")
-target_include_directories(v9 PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" ../build/dependencies/include ../layout/include ../rwkernel ../runtimec3/rwkernellaunch "${KVSPACE_INCLUDE_DIRECTORY}")
+target_include_directories(v9 PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}" ../build/dependencies/include ../layout/include ../rwkernel ../runtimec3/rwkernellaunch "${KVSPACE_INCLUDE_DIRECTORY}")
 target_compile_options(v9 PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(v9 PRIVATE clang-cpp LLVM ${CMAKE_DL_LIBS} "${KVSPACE_LIBRARY}" "${XVALUE_LIBRARY}" "${LAYOUT_LIBRARY}")
 if(APPLE)
