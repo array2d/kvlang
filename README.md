@@ -392,6 +392,8 @@ python3 tutorial/test.py --kvspace=shm:///tmp/tutorial --filter=08-leetcode/202_
 
 To keep GPU tensors alive across processes, start `bin/kvlang holder "$store"` in a separate terminal. Pause with `--steps=N` and resume with `bin/kvlang resume "$store" "$vid"`. The [CUDA tutorial](tutorial/README.md#跨进程恢复显存张量) shows how to run the dot product across three processes. The holder must stay alive until the final readback.
 
+Before reusing a tensor, run `bin/kvlang holder "$store" --check /weights` with its KVSpace key. The command succeeds only while the current holder owns the recorded allocation. Restarting the holder requires uploading the weights again.
+
 ## Benchmark
 
 The [benchmark harness](benchmark/README.md) runs ten programs at three input sizes each. Every row compares interpreted KVLang, automatic v9 fusion, C, Rust and Python. The two KVLang runs use separate KVSpace instances. Only the fusion run invokes v9, which selects functions and regions across `/lib/`.

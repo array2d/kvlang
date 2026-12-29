@@ -390,6 +390,8 @@ python3 tutorial/test.py --kvspace=shm:///tmp/tutorial --filter=08-leetcode/202_
 
 跨进程共享显存时，在独立终端运行 `bin/kvlang holder "$store"`。执行进程可用 `--steps=N` 暂停，再用 `bin/kvlang resume "$store" "$vid"` 继续。[CUDA 教程](tutorial/README.md#跨进程恢复显存张量)演示如何让三个进程接力完成点积。最后一次回传前须保持 holder 运行。
 
+复用显存张量前，可用 `bin/kvlang holder "$store" --check /weights` 检查原键。只有当前 holder 仍持有该键记录的分配时，检查才通过。重启 holder 后需要重新上传权重。
+
 ## Benchmark
 
 [跨语言基准](benchmark/README.md) 包括十个程序，每个程序运行三档规模。每行对比 KVLang 纯解释、v9 自动融合、C、Rust 和 Python。两组 KVLang 使用独立的 KVSpace，只有自动融合组调用 v9，由它遍历 `/lib/` 选择函数和区域。
