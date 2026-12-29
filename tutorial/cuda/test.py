@@ -4,7 +4,6 @@ import errno
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from functools import partial
-import itertools
 import math
 import os
 from pathlib import Path
@@ -25,6 +24,7 @@ from tutorial.test import _compare_lines, parse_expects
 
 extension = "dylib" if sys.platform == "darwin" else "so"
 layout = project / "bin/kvlanglayout"
+publisher = project / "bin/rwkernelcuda"
 runner = project / "bin/kvlang"
 space = ctypes.CDLL(str(project / f"lib/libkvspace.{extension}"))
 pointer = ctypes.c_void_p
@@ -46,10 +46,7 @@ space.kvspaceRealloc.argtypes = (*path_arguments, length, length, ctypes.POINTER
 text_strict = 4
 header_size = 16
 inline, device_memory = 0, 3
-language_type, architecture, signature, dependencies, publication, cuda_launch = 1, 3, 4, 5, 9, 14
-scalar_types = {b"int64": 1, b"bool": 2, b"float64": 4}
-read_array, write_array, inplace_array = 229, 227, 32
-array_parameters = {(-1, 0): read_array, (1, 0): write_array, (1, 2): inplace_array}
+language_type = 1
 
 
 class Anchor(ctypes.Structure):
@@ -139,7 +136,6 @@ class Definition:
     def __init__(self, handle, name):
         self.handle = handle
         self.anchor = ctypes.pointer(Anchor())
-        self.name = name
         key = f"/lib/{name}/".encode()
         check(space.kvspaceAnchorOf(handle, key, len(key), None, text_strict, self.anchor), key)
 
@@ -150,54 +146,36 @@ class Definition:
         address = address_of(*self.path(key))
         return ctypes.string_at(address + header_size, length.from_address(address).value)
 
-    def write(self, key, body, datatype, metadata=()):
-        attributes = [(language_type, datatype), *metadata]
-        encoded = b"".join(struct.pack("<BH", tag, len(value)) + value for tag, value in attributes)
-        offset = length()
-        check(space.kvspaceRealloc(*self.path(key), len(body), len(encoded), ctypes.byref(offset)), key)
-        address = space.kvspaceXvalueInProcessAddress(self.handle) + offset.value + header_size
-        ctypes.memmove(address, body + encoded, len(body) + len(encoded))
 
-    def parameters(self, direction):
-        types = bytearray()
-        for column in itertools.count(direction, direction):
-            try:
-                declaration = self.read(f".param/@[2]int32:0,{column}".encode())
-            except FileNotFoundError:
-                return bytes(types)
-            flags = declaration[0]
-            datatype = declaration[1:declaration.index(0, 1)]
-            if re.fullmatch(rb"\[(?:\+|\d+(?:,\d+)*)?\](?:bool|u?int(?:8|16|32|64)|float(?:32|64))", datatype):
-                types.append(array_parameters[direction, flags])
-            elif not flags and datatype in scalar_types:
-                types.append(scalar_types[datatype])
-            else:
-                raise ValueError(f"{self.name} parameter {column}: {datatype!r} flags={flags}")
+def publish(store, name, launch=None, *, check_only=False):
+    command = [publisher, "check" if check_only else "publish", store, f"/lib/{name}"]
+    if launch:
+        command.append("--launch=" + ",".join(map(str, launch)))
+    subprocess.run(command, check=True)
 
-    def publish(self, target, temporary, launch=None):
-        reads, writes = self.parameters(-1), self.parameters(1)
-        slots = struct.pack("<HHB", len(reads), len(writes), 0) + reads + writes
-        filename = self.name.split("/_")[1] + ".cu"
-        source = self.read(f".src/cuda/{filename}".encode())
-        created = self.read(".implementation/cuda/‥ctime".encode())
-        if target is None:
-            print(f"layout {self.name} ({len(reads)} -> {len(writes)})")
-            return
-        source_path = temporary / filename
-        source_path.write_bytes(source)
-        output = source_path.with_suffix(".cubin")
-        device = target.path.decode().split("/")[-1]
-        subprocess.run(["nvcc", "--cubin", f"-arch={device}", "-O3", source_path, "-o", output], check=True)
-        binary = output.read_bytes()
-        owner = created + self.name.encode() + target.implementation + b"\0"
-        metadata = [(architecture, target.architecture), (signature, slots), (dependencies, owner),
-                    (publication, struct.pack("<q", time.time_ns()))]
-        if launch is not None:
-            metadata.append((cuda_launch, struct.pack("<7I", *launch)))
-        check(space.kvspaceMakeIndex(*self.path(b"gpu/")), "gpu/")
-        self.write(target.path, binary, f"[{len(binary)}]uint8".encode(), metadata)
-        self.write(b".isa", target.architecture, b"[]char/utf8")
-        print(f"/lib/{self.name}/{target.path.decode()}  {len(binary)} bytes")
+
+def verify_publisher(store, handle, target):
+    definition = Definition(handle, "cuda/_dot4")
+    for name, settings in [
+        ("tutorial/dot_product", []),
+        ("cuda/_add", ["--launch=1,1,1,128,1,1,0"]),
+        ("cuda/_dot4", ["--launch=1,1,0,128,1,1,0"]),
+        ("cuda/_dot4", ["--launch=1,1,1,128,1,1,4294967296"]),
+    ]:
+        result = subprocess.run([publisher, "check", store, "/lib/" + name, *settings], capture_output=True)
+        assert result.returncode == 1 and result.stderr, name
+    if target is None:
+        assert space.kvspaceResolveOffset(*definition.path(b".isa"), ctypes.byref(length())) == -errno.ENOENT
+        return
+    address = address_of(*definition.path(target.path))
+    size, attributes = struct.unpack("<QH", ctypes.string_at(address, 10))
+    original = ctypes.string_at(address, header_size + size + attributes)
+    result = subprocess.run([publisher, "publish", store, "/lib/cuda/_dot4", "--launch=1,1,1,1024,2,1,0"],
+                            capture_output=True)
+    assert result.returncode == 1 and result.stderr
+    assert definition.read(b".isa") == target.architecture
+    assert ctypes.string_at(address_of(*definition.path(target.path)), len(original)) == original
+    print("PASS failed publication preserves the previous CUDA program")
 
 
 @contextmanager
@@ -296,7 +274,7 @@ def invoke_channel(store, submit, entry, expected_error=None):
     return output
 
 
-def verify_channel(store, handle, examples, target, temporary, shape):
+def verify_channel(store, examples, shape):
     with tempfile.TemporaryFile() as diagnostics, execution_channel(store, diagnostics) as submit:
         invoke = partial(invoke_channel, store, submit)
         invoke("/lib/tutorial/dot_product", errno.ECANCELED)
@@ -309,11 +287,10 @@ def verify_channel(store, handle, examples, target, temporary, shape):
         assert invoke("/lib/pairs").splitlines() == ["3.0 8.0"]
         layout_pairs(store, "-")
         invoke("/lib/pairs", errno.ESTALE)
-        definition = Definition(handle, "cuda/_pairs")
-        definition.publish(target, temporary, shape)
+        publish(store, "cuda/_pairs", shape)
         assert invoke("/lib/pairs").splitlines() == ["-1.0 -2.0"]
         layout_pairs(store, "+")
-        definition.publish(target, temporary, shape)
+        publish(store, "cuda/_pairs", shape)
         assert invoke("/lib/pairs").splitlines() == ["3.0 8.0"]
         diagnostics.seek(0)
         assert diagnostics.read().count(b"[stale-entry]") == 1
@@ -416,7 +393,7 @@ def verify_launch_geometry(store, handle, target, shape):
     print("PASS inline CUDA source, two-dimensional launch, shared memory and invalid dimensions")
 
 
-def publish_features(store, handle, target, temporary, counts):
+def publish_features(store, counts, check_only):
     source = '''def cuda/_scale(float64 #factor) -> (inplace []float64 #values) {
         cuda = r#"extern "C" __global__ void _scale(double factor, double *values, unsigned long long count) {
     unsigned index = blockIdx.x * blockDim.x + threadIdx.x;
@@ -438,7 +415,7 @@ def publish_features(store, handle, target, temporary, counts):
         values = ", ".join(str(float(index - 1)) for index in range(count))
         source += f'\ndef values{count}() -> (*[]float64 #out) {{ compactarray/_fill({values}) -> *out }}'
     subprocess.run([layout, "/dev/stdin", store], input=source, text=True, check=True)
-    Definition(handle, "cuda/_scale").publish(target, temporary)
+    publish(store, "cuda/_scale", check_only=check_only)
 
 
 def verify_feature_lengths(store, handle, counts):
@@ -607,12 +584,13 @@ def run(options, temporary):
             entry = Definition(handle, name).read(b".text/@[2]int32:0,0")
             if struct.unpack_from("<HH", entry) != (0, 0):
                 raise ValueError(f"/lib/{name} must take no arguments and return no values")
-        for kernel in kernels:
-            Definition(handle, f"cuda/{kernel.stem}").publish(target, temporary)
+        subprocess.run([publisher, "check" if options.layout_only else "publish", store,
+                        *(f"/lib/cuda/{kernel.stem}" for kernel in kernels)], check=True)
         if not options.publish:
+            verify_publisher(store, handle, target)
             layout_pairs(store, "+")
-            Definition(handle, "cuda/_pairs").publish(target, temporary, launch)
-            publish_features(store, handle, target, temporary, counts)
+            publish(store, "cuda/_pairs", launch, check_only=options.layout_only)
+            publish_features(store, counts, options.layout_only)
     finally:
         space.kvspaceClose(handle)
     if options.layout_only:
@@ -630,7 +608,7 @@ def run(options, temporary):
             handle = space.kvspaceConnect(store.encode())
             try:
                 verify_launch_geometry(store, handle, target, launch)
-                verify_channel(store, handle, examples, target, temporary, launch)
+                verify_channel(store, examples, launch)
                 verify_feature_lengths(store, handle, counts)
                 verify_shared_tensor(store, handle)
                 verify_external_release(store, handle)

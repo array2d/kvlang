@@ -59,6 +59,7 @@ struct RWKernelTarget {
 };
 
 typedef struct {
+    uint8_t binding;
     uint8_t element_width;
     bool variable_length;
 } RWKernelParameter;
@@ -81,7 +82,7 @@ int rwkernel_release(KVLangRuntime *runtime, int status);
 int rwkernel_dispatch(KVLangRuntime *runtime, const RWKernel *kernel, const uint64_t *reads,
                       uint64_t *writes, size_t rows, uint8_t *types, const KVLangBindings *bindings);
 int rwkernel_release_page(RWKernelPage **link);
-int rwkernel_check_parameters(void *space, const RWKernel *kernel, RWKernelParameter *parameters);
+int rwkernel_parameters(void *space, const RWKernel *kernel, RWKernelParameter *parameters);
 bool rwkernel_tail_call(KVLangRuntime *runtime, RWKernelRequest request, uint32_t row);
 
 static inline bool rwkernel_accepts(uint8_t allowed, uint8_t actual, uint64_t bits) {

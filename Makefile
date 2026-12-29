@@ -27,14 +27,14 @@ endif
         status clear clear-headers clear-all \
         kvspace-libs kvlang-xvalue check-kvspace-head stale-gate
 
-all: stale-gate layout runtimec3
+all: stale-gate layout runtimec3 rwkernelcuda
 
 test: all
 	python3 tutorial/test.py --no-build --kvspace=shm:///tmp/kvlang-test.shm
 
 .PHONY: test-cuda
 test-cuda: KVLANG_CUDA = ON
-test-cuda: runtimec3
+test-cuda: rwkernelcuda
 	cmake --build build/runtimec3 --target test_cuda -j
 	ctest --test-dir build/runtimec3 --output-on-failure -R '^cuda$$'
 	python3 -B tutorial/cuda/test.py
@@ -51,6 +51,11 @@ v9: layout
 	cmake --install build/v9 --prefix "$(CURDIR)"
 
 KVLANG_CUDA ?= OFF
+.PHONY: rwkernelcuda
+rwkernelcuda: runtimec3
+	cmake --build build/runtimec3 --target rwkernelcuda -j
+	cmake --install build/runtimec3 --prefix "$(CURDIR)" --component Tools
+
 runtimec3: layout
 	cmake -S runtimec3 -B build/runtimec3 -DCMAKE_BUILD_TYPE=Release -DKVLANG_CUDA=$(KVLANG_CUDA) \
 	  -DKVLANG_RWKERNEL_DIRECTORIES="$(KVLANG_RWKERNEL_DIRECTORIES)" \
@@ -118,6 +123,7 @@ endef
 BIN_OWNERS := \
 	kvspace=kvspace-cli \
 	kvlang=runtimec3 \
+	rwkernelcuda=rwkernelcuda \
 	v9=v9 \
 	kvlanglayout=layout
 
@@ -252,7 +258,7 @@ clean:
 SUDO    ?= sudo
 LIBDIRS := /usr/lib/kvspace /usr/lib/x86_64-linux-gnu /usr/lib /lib/x86_64-linux-gnu /lib /usr/local/lib
 BINDIRS := /usr/bin /bin /usr/local/bin
-BINS    := kvlang kvlanglayout kvspace
+BINS    := kvlang kvlanglayout kvspace rwkernelcuda
 HDRDIRS := /usr/include/kvspace /usr/include/kvlang /usr/local/include/kvspace /usr/local/include/kvlang
 PCDIRS  := /usr/lib/x86_64-linux-gnu/pkgconfig /usr/lib/pkgconfig /usr/local/lib/pkgconfig
 

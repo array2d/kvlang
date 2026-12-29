@@ -33,10 +33,10 @@
 | [03 四维点积](cuda/03-dot-product.kv) | `/lib/tutorial/dot_product` | 两次 [`cuda/_fill4`](cuda/_fill4.cu) → [`cuda/_dot4`](cuda/_dot4.cu) → [`cuda/_d2h`](../rwkernel/cuda/_d2h.c) | `5.5` |
 | [04 二维原位激活](cuda/04-activation.kv) | `/lib/tutorial/activation` | [`cuda/_h2d`](../rwkernel/cuda/_h2d.c) → [`cuda/_relu`](cuda/_relu.cu) → [`cuda/_d2h`](../rwkernel/cuda/_d2h.c) | 依次打印 `0.0` 和 `2.5` |
 
-没有 GPU 时，先按[构建说明](../README_CN.md)准备 KVSpace 及其依赖，构建 layout。下面的检查会读取四个 CUDA 读写码的源码、时间和参数，核对四个程序的入口和输出断言是否存在，不会编译或执行 CUDA。
+没有 GPU 时，先按[构建说明](../README_CN.md)准备 KVSpace 及其依赖，构建布局器、执行器和 [`rwkernelcuda`](../tool/publish.c)。下面的检查会读取四个 CUDA 读写码的源码、时间和参数，核对四个程序的入口和输出断言是否存在，不会编译或执行 CUDA。
 
 ```bash
-make layout KVSPACE_SRC="$KVSPACE_SRC"
+make rwkernelcuda KVSPACE_SRC="$KVSPACE_SRC"
 python3 -B tutorial/cuda/test.py --layout-only
 ```
 
@@ -46,15 +46,30 @@ python3 -B tutorial/cuda/test.py --layout-only
 make test-cuda KVSPACE_SRC="$KVSPACE_SRC"
 ```
 
-[测试程序](cuda/test.py) 让 layout 登记 `.kv`、`.c` 和 `.cu`。它从 KVSpace 的 `.param/` 读取读写参数，从 `.src/cuda/` 取回源码，调用 `nvcc --cubin`。以 RTX 2060 为例，二进制存入 `/lib/cuda/_add/gpu/sm_75`，最后将 `gpu/nvidia/turing/sm_75` 写入 `/lib/cuda/_add/.isa`。独立的 `kvlang run` 进程校验架构、签名和源码时间，再通过 [runtimec3](../runtimec3/rwkernellaunch/gpu/cuda.c) 调用 `cudaLaunchKernel`。v9 只负责 CPU 融合。
+### 直接发布 CUDA 读写码
 
-默认在临时 KVSpace 中测试。要单独重复调用，先用 `--publish` 指定一个尚不存在的目录。下例运行完四例后，再单独运行混合执行例。
+在仓库根目录运行以下命令。layout 登记源文件。[`rwkernelcuda`](../tool/publish.c) 从 KVSpace 的 `.src/cuda/` 读取 CUDA 源码，按 `.param/` 的参数顺序整理签名，委托 `nvcc --cubin` 编译。一次发布可指定多个读写码，按给出的顺序逐项验证和写入。示例最后一行应输出 `40`。
 
 ```bash
+make rwkernelcuda KVLANG_CUDA=ON KVSPACE_SRC="$KVSPACE_SRC"
 directory=$(mktemp -d)
-python3 -B tutorial/cuda/test.py --publish "$directory/cuda"
-bin/kvlang run "shm://$directory/cuda/library" /lib/tutorial/mixed
+store="shm://$directory/library"
+bin/kvlanglayout rwkernel "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
+bin/kvlanglayout rwkernel "$store" nvcc tutorial/cuda/_*.cu
+for source in tutorial/cuda/*.kv
+do
+  bin/kvlanglayout "$source" "$store"
+done
+bin/rwkernelcuda publish "$store" /lib/cuda/_add /lib/cuda/_fill4 /lib/cuda/_dot4 /lib/cuda/_relu
+bin/kvlang run "$store" /lib/tutorial/mixed
 ```
+
+在 RTX 2060 上，发布工具核对设备入口、参数布局和发射尺寸，确认源码时间仍有效，将二进制存入 `/lib/cuda/_add/gpu/sm_75`，最后把 `gpu/nvidia/turing/sm_75` 写入 `/lib/cuda/_add/.isa`。执行时 [runtimec3](../runtimec3/rwkernellaunch/gpu/cuda.c) 从 KVSpace 装载并调用 `cudaLaunchKernel`。v9 只负责 CPU 融合。
+
+- `bin/rwkernelcuda check "$store" /lib/cuda/_dot4` 只检查登记的声明、实现类型和源码是否齐全。无需 GPU 或 `nvcc`。
+- 编译需要外部头文件时，在第一条路径前加 `-I/绝对目录`，可重复指定。
+- 对含数组的读写码，可在对应路径后加 `--launch=1,2,1,1,2,1,16`。七个数依次为网格三维、线程块三维和每块共享内存字节数。省略时由执行器按输出元素数计算。
+- [测试程序](cuda/test.py) 使用同一发布工具，额外验证发布失败、旧产物失效、显存释放和跨进程恢复。
 
 ### CUDA 怎样读写张量
 
@@ -81,10 +96,9 @@ def cuda/_relu() -> (inplace [+]float64 #values)
 
 ### 跨进程恢复显存张量
 
-同一台 Linux 机器、同一用户和同一块 GPU 上，一个 KVSpace 由一个显式启动的 [holder](../rwkernel/cuda/device_memory.c) 持有显存分配。只有标量的例子可独立运行。测试程序为测试启动临时 holder，退出时关闭。手动执行时，先按上面的 `--publish` 示例生成 KVSpace，再在终端一运行以下命令。
+同一台 Linux 机器、同一用户和同一块 GPU 上，一个 KVSpace 由一个显式启动的 [holder](../rwkernel/cuda/device_memory.c) 持有显存分配。只有标量的例子可独立运行。测试程序为测试启动临时 holder，退出时关闭。手动执行时，先按上面的发布示例生成 KVSpace，再在终端一运行以下命令。
 
 ```bash
-store="shm://$directory/cuda/library"
 bin/kvlang holder "$store"
 ```
 

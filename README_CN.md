@@ -39,7 +39,7 @@ kvlang 用一棵 KVSpace 树统一寻址代码和数据。`runtimec3` 可以解�
 ![runtimec3 在 KVSpace 中解释普通函数。v9 融合 CPU 代码，nvcc 单独编译 CUDA 代码，runtimec3 按架构发射读写码。](docs/kvlang-architecture.zh.png)
 
 1. **rwfunc · 定义**　[`layout`](layout/) 把源码、参数和指令放入 `/lib/`。[解释器](runtimec3/src/rwfunc.c) 逐条读取指令，将实参绑定到调用方的原键。
-2. **rwkernel · 编译**　[`v9`](v9/) 为 CPU 融合符合条件的 KVLang 函数和 C 实现。手写 CUDA 代码单独交给 `nvcc`。同一个调用名下可以同时保存 `/lib/math/_sum/cpu/x86_64` 和 `/lib/math/_sum/gpu/sm_75`。
+2. **rwkernel · 编译**　[`v9`](v9/) 为 CPU 融合符合条件的 KVLang 函数和 C 实现。[`rwkernelcuda`](tool/publish.c) 从 KVSpace 读取 CUDA 实现和参数，交给 `nvcc` 编译，在目标 GPU 验证后发布。同一个调用名下可以同时保存 `/lib/math/_sum/cpu/x86_64` 和 `/lib/math/_sum/gpu/sm_75`。
 3. **ISA · 发射**　[`launchrwkernel`](runtimec3/rwkernellaunch/launch.c) 核对 `.isa` 选择的完整架构、产物属性和实际设备。[CPU 发射器](runtimec3/rwkernellaunch/cpu/native.c) 在 AArch64 和 x86-64 上复用可执行页。可选的 [CUDA 发射器](runtimec3/rwkernellaunch/gpu/cuda.c) 从 KVSpace 装载设备二进制，通过 `cudaLaunchKernel` 执行。
 
 CUDA 读写码支持标量和 `compactarray` 键。张量形状保存在 `langtype` 中，跨设备复制由 KVLang 显式调用。[点积](tutorial/cuda/03-dot-product.kv)在显存初始化两个向量，最后用 `cuda/_d2h` 回传结果。[激活](tutorial/cuda/04-activation.kv)用 `cuda/_h2d` 上传 CPU 矩阵，在显存原位更新，再回传到独立的 CPU 键。[GPU 测试](runtimec3/rwkernellaunch/tests/cuda.cu)覆盖两种传输方向和原位写入。默认构建无需安装 CUDA。
@@ -386,7 +386,7 @@ def test() -> () {
 python3 tutorial/test.py --kvspace=shm:///tmp/tutorial --filter=08-leetcode/202_happy_number.kv
 ```
 
-[混合执行](tutorial/cuda/02-mixed.kv) 用 CPU 做乘法和减法，调用 CUDA 做加法。没有 GPU 时可用 `python3 -B tutorial/cuda/test.py --layout-only` 检查四份示例的布局。在支持的 NVIDIA 机器上运行 `make test-cuda KVSPACE_SRC="$KVSPACE_SRC"`，即可构建 CUDA 发射器并执行四例。
+[混合执行](tutorial/cuda/02-mixed.kv) 用 CPU 做乘法和减法，调用 CUDA 做加法。没有 GPU 时，先用 `make rwkernelcuda KVSPACE_SRC="$KVSPACE_SRC"` 构建[发布工具](tutorial/README.md#直接发布-cuda-读写码)，再用 `python3 -B tutorial/cuda/test.py --layout-only` 检查四份示例的布局。在支持的 NVIDIA 机器上运行 `make test-cuda KVSPACE_SRC="$KVSPACE_SRC"`，即可构建 CUDA 发射器并执行四例。
 
 跨进程共享显存时，在独立终端运行 `bin/kvlang holder "$store"`。执行进程可用 `--steps=N` 暂停，再用 `bin/kvlang resume "$store" "$vid"` 继续。[CUDA 教程](tutorial/README.md#跨进程恢复显存张量)演示如何让三个进程接力完成点积。最后一次回传前须保持 holder 运行。
 

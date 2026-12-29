@@ -266,7 +266,7 @@ static int prepare_cuda(KVLangRuntime *runtime, RWKernel *kernel, const RWKernel
         !kvspaceXvalueGetAttr(wire, total, RWKERNEL_ATTRIBUTE_FRAME_LAYOUT, &metadata, &length)) return -ENOEXEC;
     const unsigned slots = kernel->read_count + kernel->write_count;
     RWKernelParameter layout[slots];
-    int status = rwkernel_check_parameters(runtime->kvspace, kernel, layout);
+    int status = rwkernel_parameters(runtime->kvspace, kernel, layout);
     if (status) return status;
     const uint8_t *bytes = wire + KVSPACE_XVALUE_HEAD_LEN;
     uint64_t size = ((const kvspaceXvalueHead *)wire)->bodylen;
@@ -283,7 +283,8 @@ static int prepare_cuda(KVLangRuntime *runtime, RWKernel *kernel, const RWKernel
     unsigned parameters = slots;
     bool arrays = false;
     for (unsigned index = 0; index < slots; ++index) {
-        arrays |= rwkernel_array_parameter(kernel->signature[index]);
+        if (kernel->signature[index] != layout[index].binding) return -ENOEXEC;
+        arrays |= rwkernel_array_parameter(layout[index].binding);
         parameters += layout[index].variable_length;
     }
     CudaLaunch launch = {0};

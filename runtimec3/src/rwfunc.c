@@ -285,7 +285,7 @@ static int parameter_declaration(Slot declaration, Slice *type, uint8_t *flags) 
     return 0;
 }
 
-int rwkernel_check_parameters(void *space, const RWKernel *kernel, RWKernelParameter *layout) {
+int rwkernel_parameters(void *space, const RWKernel *kernel, RWKernelParameter *layout) {
     int slots = kernel->read_count + kernel->write_count;
     kvspace_listing_t listing = {0};
     REQUIRE_SUCCESS(kvspaceListMembers(space, "", 0, &kernel->parameters, KVSPACE_TEXT_LITERAL, &listing));
@@ -298,21 +298,22 @@ int rwkernel_check_parameters(void *space, const RWKernel *kernel, RWKernelParam
         Slice type;
         uint8_t flags;
         REQUIRE_SUCCESS(parameter_declaration(declaration, &type, &flags));
-        uint8_t binding = kernel->signature[index];
-        if (!rwkernel_array_parameter(binding)) {
-            if (flags || !binding || scalar_type(type) != binding) return -ENOEXEC;
-            layout[index] = (RWKernelParameter){sizeof(uint64_t), false};
+        uint8_t scalar = scalar_type(type);
+        if (scalar) {
+            if (flags) return -ENOEXEC;
+            layout[index] = (RWKernelParameter){scalar, sizeof(uint64_t), false};
             continue;
         }
-        if ((column < 0) != (binding == RWKERNEL_READ_ARRAY) ||
-            flags != (binding == RWKERNEL_INPLACE_ARRAY ? 2 : 0)) return -ENOEXEC;
+        if (flags && (column < 0 || flags != 2)) return -ENOEXEC;
+        uint8_t binding = column < 0 ? RWKERNEL_READ_ARRAY :
+                          flags ? RWKERNEL_INPLACE_ARRAY : RWKERNEL_WRITE_ARRAY;
         size_t prefix = type.length >= 3 && !memcmp(type.data, "[+]", 3) ? 3 :
                         type.length >= 2 && !memcmp(type.data, "[]", 2) ? 2 : 0;
         CompactShape shape;
         int status = prefix ? compact_element((Slice){type.data + prefix, type.length - prefix}, &shape)
                             : compact_shape(type, NULL, 0, NULL, &shape);
         if (status) return -ENOEXEC;
-        layout[index] = (RWKernelParameter){shape.width, prefix != 0};
+        layout[index] = (RWKernelParameter){binding, shape.width, prefix != 0};
     }
     return 0;
 }

@@ -39,7 +39,7 @@ kvlang addresses code and data in one KVSpace tree. `runtimec3` can interpret a 
 ![runtimec3 interprets a function in KVSpace. v9 compiles CPU code. runtimec3 dispatches CPU and independently compiled CUDA kernels through launchrwkernel.](docs/kvlang-architecture.en.png)
 
 1. **rwfunc · Definitions** [`layout`](layout/) writes source, parameters and instructions to `/lib/`. The [interpreter](runtimec3/src/rwfunc.c) reads the instruction table and binds arguments to the caller’s keys.
-2. **rwkernel · Compilation** [`v9`](v9/) fuses eligible KVLang functions and C operations for the CPU. NVIDIA’s `nvcc` compiles handwritten CUDA implementations separately. Both artifacts can live under one name, for example `/lib/math/_sum/cpu/x86_64` and `/lib/math/_sum/gpu/sm_75`.
+2. **rwkernel · Compilation** [`v9`](v9/) fuses eligible KVLang functions and C operations for the CPU. [`rwkernelcuda`](tool/publish.c) reads CUDA source and parameter slots from KVSpace, invokes NVIDIA’s `nvcc`, validates the result on the target GPU and publishes it to KVSpace. Both artifacts can live under one name, for example `/lib/math/_sum/cpu/x86_64` and `/lib/math/_sum/gpu/sm_75`.
 3. **ISA · Dispatch** [`launchrwkernel`](runtimec3/rwkernellaunch/launch.c) checks the full architecture in `.isa` against the artifact and the active device. The [CPU launcher](runtimec3/rwkernellaunch/cpu/native.c) reuses executable pages on AArch64 and x86-64. The optional [CUDA launcher](runtimec3/rwkernellaunch/gpu/cuda.c) loads a device binary from KVSpace and calls `cudaLaunchKernel`.
 
 CUDA kernels accept scalars and `compactarray` keys. The shape stays in `langtype`. The [dot product](tutorial/cuda/03-dot-product.kv) initializes two vectors on the GPU and copies only the result back with `cuda/_d2h`. The [activation](tutorial/cuda/04-activation.kv) uses `cuda/_h2d` to upload an existing CPU matrix, updates it in place on the GPU and downloads a separate CPU copy. The [GPU test](runtimec3/rwkernellaunch/tests/cuda.cu) checks storage, types and both transfer directions. The default build needs no CUDA toolkit.
@@ -388,7 +388,7 @@ Run one CPU example after building KVLang.
 python3 tutorial/test.py --kvspace=shm:///tmp/tutorial --filter=08-leetcode/202_happy_number.kv
 ```
 
-[Mixed execution](tutorial/cuda/02-mixed.kv) multiplies and subtracts on the CPU and sends the addition to CUDA. Run `python3 -B tutorial/cuda/test.py --layout-only` to check all four programs without a GPU. On a supported NVIDIA host, `make test-cuda KVSPACE_SRC="$KVSPACE_SRC"` builds the CUDA launcher and runs the examples.
+[Mixed execution](tutorial/cuda/02-mixed.kv) multiplies and subtracts on the CPU and sends the addition to CUDA. Use `make rwkernelcuda KVSPACE_SRC="$KVSPACE_SRC"` and `python3 -B tutorial/cuda/test.py --layout-only` to check all four programs without a GPU. On a supported NVIDIA host, `make test-cuda KVSPACE_SRC="$KVSPACE_SRC"` builds the CUDA launcher and runs the examples.
 
 To keep GPU tensors alive across processes, start `bin/kvlang holder "$store"` in a separate terminal. Pause with `--steps=N` and resume with `bin/kvlang resume "$store" "$vid"`. The [CUDA tutorial](tutorial/README.md#跨进程恢复显存张量) shows how to run the dot product across three processes. The holder must stay alive until the final readback.
 
