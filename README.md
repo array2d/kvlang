@@ -7,7 +7,7 @@
 **Interpreted in KVSpace and compiled for native execution**<br>
 `rwfunc` → `rwkernel` → instruction set architecture (ISA)
 
-[![CI](https://github.com/array2d/kvlang/actions/workflows/ci.yml/badge.svg)](https://github.com/array2d/kvlang/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Tutorial Examples](https://img.shields.io/badge/tutorials-292%20CPU%20files-4c1)](tutorial/) [![Spec](https://img.shields.io/badge/spec-88%20chapters-blueviolet)](stdlib/kvlang/spec/)
+[![CI](https://github.com/array2d/kvlang/actions/workflows/ci.yml/badge.svg)](https://github.com/array2d/kvlang/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Tutorial Examples](https://img.shields.io/badge/tutorials-271%20CPU%20files-4c1)](tutorial/) [![Spec](https://img.shields.io/badge/spec-88%20chapters-blueviolet)](stdlib/kvlang/spec/)
 
 **English** · [简体中文](README_CN.md)
 
@@ -384,7 +384,7 @@ For an LLM-oriented one-page summary of the language, see [`stdlib/kvlang/kvlang
 
 ## Tutorial
 
-The [tutorial guide](tutorial/README.md) covers 292 [CPU examples](tutorial/cpu/) and four [CUDA examples](tutorial/cuda/). Start with [a loop](tutorial/cpu/03-control/while.kv), [an in-place update](tutorial/cpu/12-struct/09-ptr-param-mutate.kv) or [LeetCode 202](tutorial/cpu/08-leetcode/202_happy_number.kv). The [LeetCode collection](tutorial/cpu/08-leetcode/) keeps all 88 files together.
+The [tutorial guide](tutorial/README.md) covers 271 [CPU examples](tutorial/cpu/) and four [CUDA examples](tutorial/cuda/). Run the 21 [pending cases](tutorial/pending/) separately with `tutorial/test.py --pending --kvspace=shm:///tmp/tutorial`. Start with [a loop](tutorial/cpu/03-control/while.kv), [an in-place update](tutorial/cpu/12-struct/09-ptr-param-mutate.kv) or [LeetCode 202](tutorial/cpu/08-leetcode/202_happy_number.kv). The [LeetCode collection](tutorial/cpu/08-leetcode/) keeps all 88 files together.
 
 Run one CPU example after building KVLang.
 

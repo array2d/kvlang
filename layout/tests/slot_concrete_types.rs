@@ -195,7 +195,7 @@ fn narrowing_never_invents_a_kind_outside_the_union() {
 fn none_preserves_the_pointer_type_of_static_and_dynamic_members() {
     let (_pointer_directory, mut pointers) = compile(
         "pointer_none",
-        include_str!("../../tutorial/cpu/16-runtimec-corpus/pointer/pointer_none.kv"),
+        include_str!("../../tutorial/pending/16-runtimec-corpus/pointer/pointer_none.kv"),
     );
     let listing = kvlanglayout::printlib(&mut pointers, "/lib/test");
     assert!(listing.contains("p:*int64 = None"));

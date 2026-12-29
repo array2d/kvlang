@@ -1,6 +1,6 @@
 # KVLang 教程
 
-[cpu/](cpu/) 有 16 组共 292 份程序，支持解释执行和 v9 对照。[cuda/](cuda/) 有四个示例，展示 CPU 与 NVIDIA GPU 怎样协同执行。
+[cpu/](cpu/) 有 16 组共 271 份程序，支持解释执行和 v9 对照。[cuda/](cuda/) 有四个示例，展示 CPU 与 NVIDIA GPU 怎样协同执行。[pending/](pending/) 保留 21 份[待修复用例](#待修复用例)，按原分组单独复测。
 
 从[循环求和](cpu/03-control/while.kv)看读参和写参，再看[就地修改调用者的坐标](cpu/12-struct/09-ptr-param-mutate.kv)。想直接做题，可从 [LeetCode 202 快乐数](cpu/08-leetcode/202_happy_number.kv) 开始。
 
@@ -171,22 +171,22 @@ PY
 
 | 学习主题 | 目录 | 文件数 | 重点 |
 |---|---|---:|---|
-| 程序基础 | [01 基础](cpu/01-basics/) | 19 | 变量、数值、布尔值与输出 |
+| 程序基础 | [01 基础](cpu/01-basics/) | 13 | 变量、数值、布尔值与输出 |
 | 程序基础 | [02 函数](cpu/02-func/) | 7 | 读写参、嵌套调用、递归 |
 | 程序基础 | [03 控制流](cpu/03-control/) | 6 | 分支、循环和退出条件 |
 | 程序基础 | [07 库](cpu/07-lib/) | 12 | 命名空间、跨文件调用 |
 | 数据与寻址 | [04 数组](cpu/04-ndarray/) | 18 | 连续数组、稀疏键与坐标 |
 | 数据与寻址 | [05 字典](cpu/05-dict/) | 5 | 静态成员和动态键 |
 | 数据与寻址 | [10 类型](cpu/10-types/) | 8 | 类型约束、指针、参数绑定 |
-| 数据与寻址 | [11 字符串](cpu/11-string/) | 10 | 编码、字符、拼接和格式化 |
-| 数据与寻址 | [12 结构体](cpu/12-struct/) | 11 | 组、字段、链表与树 |
+| 数据与寻址 | [11 字符串](cpu/11-string/) | 9 | 编码、字符、拼接和格式化 |
+| 数据与寻址 | [12 结构体](cpu/12-struct/) | 5 | 组、字段和原键写入 |
 | 算法 | [06 经典算法](cpu/06-algo/) | 8 | 最大公约数、递归、统计 |
 | LeetCode | [08 题解](cpu/08-leetcode/) | 88 | 84 个题号，含 4 道题的第二种解法 |
 | 标准库与宿主 | [13 标准库](cpu/13-stdlib/) | 31 | 需要先登记对应的库 |
 | 标准库与宿主 | [14 外部交互](cpu/14-networld/) | 12 | 进程、文件与目录 |
-| 调试与执行 | [09 调试](cpu/09-debugger/) | 4 | 暂停、调用栈 |
-| 调试与执行 | [15 虚拟线程](cpu/15-vthread/) | 6 | 创建、执行与恢复 |
-| 回归验证 | [16 历史语料](cpu/16-runtimec-corpus/) | 47 | 语义边界、预期错误和已知限制 |
+| 调试与执行 | [09 调试](cpu/09-debugger/) | 3 | 断点、调用栈 |
+| 调试与执行 | [15 虚拟线程](cpu/15-vthread/) | 5 | 创建、执行与恢复 |
+| 回归验证 | [16 历史语料](cpu/16-runtimec-corpus/) | 41 | 语义边界、预期错误和已知限制 |
 
 ## ndarray 与 map
 
@@ -210,7 +210,7 @@ python3 -B tutorial/test.py --kvspace=shm:///tmp/kvlang-tutorial --filter=08-lee
 python3 -B tutorial/test.py --kvspace=shm:///tmp/kvlang-tutorial --filter=14-networld/ --v9-bin=bin/v9
 ```
 
-去掉 `--filter` 即可运行完整套件。测试器将传入地址用作临时目录前缀。程序在各自的目录中运行，完成后清理。文件和进程例子会执行本机命令。计时行 `__bench_ns:` 与 `__bench_us:` 单独解析，普通输出按行比较，类型反例须命中指定的错误。
+去掉 `--filter` 即可运行 `cpu/` 下的全部正式用例。测试器将传入地址用作临时目录前缀。程序在各自的目录中运行，完成后清理。文件和进程例子会执行本机命令。计时行 `__bench_ns:` 与 `__bench_us:` 单独解析，普通输出按行比较，类型反例须命中指定的错误。
 
 [单文件](cpu/07-lib/single/lib.kv)、[跨库调用](cpu/07-lib/cross/lib_b.kv)和[同库多文件程序](cpu/07-lib/multi/lib_b.kv)都只输出一行 `7`。后两个例子先加载各自的 `lib_a.kv`。持续集成逐个执行这三个入口，并检查各自的输出断言和 v9 核对次数。
 
@@ -220,7 +220,7 @@ python3 -B tutorial/test.py --kvspace=shm:///tmp/kvlang-tutorial --filter=14-net
 
 [重建函数](cpu/13-stdlib/kvlang/02-printlib.kv) 需要通过测试器运行。测试器用 `KVLANG_TUTORIAL_KVSPACE` 指定本例的临时库。示例检查 `/lib/pl_probe/add/.src` 从存在到删除的变化，再对比两次 `kvlang/_printlib` 的结果。
 
-## CPU 迁移结果
+## CPU 迁移历史
 
 在 [86002b4b](https://github.com/array2d/kvlang/commit/86002b4bb0c9240dc2f0468f97890238766db479) 中，298 份教程有 136 份不能在空库布局。复测版本为 `869ba4ad`。这 136 份中，79 份现在能在空库布局，5 份要先登记读写码，33 份还需要标准库，17 份仍不能单独布局。另 2 份依赖已移除的外部句柄，已删除。
 
@@ -234,33 +234,44 @@ python3 -B tutorial/test.py --kvspace=shm:///tmp/kvlang-tutorial --filter=14-net
 
 前两行通过数相同，文件不同。真实签名使 5 份进程调用可以布局，也暴露了 5 份数值类型错误。加载标准库后仍有 22 份不能单独布局，其中 16 份有待解决的问题，3 份是预期拒绝的反例，2 份需要同目录的依赖，1 份只有说明。
 
-## CPU 执行结果
-
-[解引用](cpu/10-types/09-deref.kv) 用 `vthread/_abskey(x)` 取得栈上原键的指针。`_println(vthread/_vid(), vthread/_stackid(), vthread/_stackkey())` 可直接打印线程号、帧号和当前帧的目录。当前线程的栈可用 `kvlang/_printstack(vthread/_vid())` 读取。
-
-本次复测覆盖 292 份 CPU 程序。按实际依赖运行，先核对解释执行，再用 v9 核对同一份断言。
-
-| 检查范围 | 通过 | 失败 | 未单独执行 |
-|---|---:|---:|---:|
-| 解释执行和预期诊断 | 266 | 21 | 5 |
-| 增加 v9 核对 | 266 | 21 | 5 |
-
-266 项通过中，260 项通过两路输出核对，3 项只有初始化器，3 项验证预期诊断。未单独执行的有 2 份库依赖和 3 份手动调试程序。LeetCode 88 份、数组 18 份和文件及进程交互 12 份均通过两路核对。
-
-[除零后的栈](cpu/15-vthread/05-printstack.kv) 在两路中均保留两帧、原参数和当前指令。余下 21 项失败中，13 项在布局时被拒绝，8 项在解释执行时失败。保留原断言，运行全套时会返回非零状态。下表按失败项数降序排列。
-
-| 待解决的问题 | 项数 | 代表例子 |
-|---|---:|---|
-| 指针复制、判空及结构体中的可变指针 | 10 | [链表](cpu/12-struct/03-linked-list.kv)、[空指针](cpu/16-runtimec-corpus/pointer/pointer_none.kv) |
-| 定宽数值转换、运算与浮点输出 | 5 | [窄类型](cpu/01-basics/type_narrowing.kv)、[单精度输出](cpu/16-runtimec-corpus/operators/float32_print.kv) |
-| 同线程动态调用与程序内断点 | 2 | [动态调用](cpu/15-vthread/01-call.kv)、[暂停](cpu/09-debugger/pauses.kv) |
-| 无符号格式化、数字解析和按码点替换字符 | 2 | [数字转换](cpu/11-string/08-strconv.kv)、[替换字符](cpu/16-runtimec-corpus/string/char_utf32_set.kv) |
-| 未初始化局部键的读取规则 | 1 | [先读后写](cpu/01-basics/none.kv) |
-| 随机数生成与无符号范围检查 | 1 | [随机数](cpu/01-basics/random.kv) |
-
-复现空库统计时，`layout_failed` 包含预期拒绝。
+以下命令统计当前 `cpu/` 目录的空库布局结果。`layout_failed` 包含预期拒绝。
 
 ```bash
 DYLD_LIBRARY_PATH="$PWD/lib" LD_LIBRARY_PATH="$PWD/lib" \
   cargo test --locked --manifest-path layout/Cargo.toml --test crash_resume_corpus -- --ignored --nocapture crash_resume_corpus verbose
 ```
+
+## CPU 执行结果
+
+[解引用](cpu/10-types/09-deref.kv) 用 `vthread/_abskey(x)` 取得栈上原键的指针。`_println(vthread/_vid(), vthread/_stackid(), vthread/_stackkey())` 可直接打印线程号、帧号和当前帧的目录。当前线程的栈可用 `kvlang/_printstack(vthread/_vid())` 读取。
+
+默认测试覆盖 `cpu/` 下的 271 份程序。按实际依赖运行，先核对解释执行，再用 v9 核对同一份断言。
+
+| 检查范围 | 通过 | 失败 | 未单独执行 |
+|---|---:|---:|---:|
+| 解释执行和预期诊断 | 266 | 0 | 5 |
+| 增加 v9 核对 | 266 | 0 | 5 |
+
+266 项通过中，260 项通过两路输出核对，3 项只有初始化器，3 项验证预期诊断。未单独执行的有 2 份库依赖和 3 份手动调试程序。LeetCode 88 份、数组 18 份和文件及进程交互 12 份均通过两路核对。
+
+[除零后的栈](cpu/15-vthread/05-printstack.kv) 在两路中均保留两帧、原参数和当前指令。
+
+## 待修复用例
+
+[pending/](pending/) 沿用原分组、文件名、依赖和输出断言。加 `--pending` 只运行这个目录，仍可用 `--filter` 选择单个分组或文件。测试失败时返回非零状态。每次运行的失败清单写入 `tutorial/test_failures.csv`。
+
+```bash
+python3 -B tutorial/test.py --pending --kvspace=shm:///tmp/kvlang-tutorial --v9-bin=bin/v9
+python3 -B tutorial/test.py --pending --kvspace=shm:///tmp/kvlang-tutorial --filter=12-struct/
+```
+
+迁入时的 21 份用例中，13 份在布局时被拒绝，8 份在解释执行时失败。下表按失败项数降序排列。
+
+| 待解决的问题 | 项数 | 代表例子 |
+|---|---:|---|
+| 指针复制、判空及结构体中的可变指针 | 10 | [链表](pending/12-struct/03-linked-list.kv)、[空指针](pending/16-runtimec-corpus/pointer/pointer_none.kv) |
+| 定宽数值转换、运算与浮点输出 | 5 | [窄类型](pending/01-basics/type_narrowing.kv)、[单精度输出](pending/16-runtimec-corpus/operators/float32_print.kv) |
+| 同线程动态调用与程序内断点 | 2 | [动态调用](pending/15-vthread/01-call.kv)、[暂停](pending/09-debugger/pauses.kv) |
+| 无符号格式化、数字解析和按码点替换字符 | 2 | [数字转换](pending/11-string/08-strconv.kv)、[替换字符](pending/16-runtimec-corpus/string/char_utf32_set.kv) |
+| 未初始化局部键的读取规则 | 1 | [先读后写](pending/01-basics/none.kv) |
+| 随机数生成与无符号范围检查 | 1 | [随机数](pending/01-basics/random.kv) |

@@ -243,7 +243,7 @@ def expected_diagnostic(source: Path) -> str:
 def _run_test_file(f: Path, expects: list[str], env: dict, diagnostic: str = "",
                    compiler: Path | None = None) -> tuple[bool | None, str]:
     """Rust layout → kvspace(dsn) → runtime（bin/kvlang，链 C ABI），检查输出。"""
-    group = f.parent.relative_to(ROOT / "tutorial/cpu").as_posix()
+    group = "/".join(f.parent.relative_to(ROOT / "tutorial").parts[1:])
     libraries = [ROOT / "stdlib" / (name + ".kv") for name in LIBRARIES.get(group, ())]
     if f.name == "lib_b.kv":
         libraries.append(f.with_name("lib_a.kv"))
@@ -324,6 +324,8 @@ def main():
     # 三个名字用于 argv 的 default=，所以 global 必须在**任何使用之前**声明。
     global _C_DSN, LAYOUT_BIN, TERM_BIN, CASE_TIMEOUT
     ap = argparse.ArgumentParser(description="KVLang CPU tutorials")
+    ap.add_argument("--pending", dest="suite", action="store_const", const="pending", default="cpu",
+                    help="只运行 tutorial/pending/ 下的待修复用例")
     ap.add_argument("--filter", default="", help="按路径子串过滤（如 11-string/01 / 08-leetcode/01）")
     ap.add_argument("--no-build", action="store_true", help="skip make build")
     ap.add_argument("--errorexit", action="store_true", help="exit on first error")
@@ -346,9 +348,10 @@ def main():
     if not _C_DSN.startswith("shm://"):
         ap.error(f"--kvspace 只接受 shm://，收到 {_C_DSN!r}")
 
-    files = [f for f in discover(ROOT / "tutorial/cpu") if args.filter in str(f.relative_to(ROOT))]
+    suite = ROOT / "tutorial" / args.suite
+    files = [f for f in discover(suite) if args.filter in str(f.relative_to(ROOT))]
     if not files:
-        ap.error(f"no matching CPU tutorial in tutorial/cpu/ for {args.filter!r}")
+        ap.error(f"no matching tutorial in tutorial/{args.suite}/ for {args.filter!r}")
 
     print(f"kvlang: {TERM_BIN}")
     print(f"KVSPACE: {_C_DSN}")
