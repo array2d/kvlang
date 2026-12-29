@@ -1,0 +1,20 @@
+// 期望输出:
+//   10
+//   20
+//   30
+//   40
+//   sum = 100
+def print_sum(*'[int64]'int64 #nums) -> (*int64 #total) {
+	sum:int64 = 0
+	for (x in *nums/) {
+		_println(x)
+		sum = sum + x
+	}
+	sum -> *total
+}
+
+def test() -> () {
+	nums/:'[int64]'int64 = {10, 20, 30, 40}
+	print_sum(nums/) -> total:int64
+	_println("sum =", total)
+}

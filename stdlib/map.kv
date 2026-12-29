@@ -1,0 +1,22 @@
+lib map {
+	def from_ndarray(*[]int64 #array) -> (*'[int64]'int64 #members) {
+		{} -> *members/
+		index:int64 = 0
+		for (value in *array) {
+			value -> (*members)/{index}
+			index = index + 1
+		}
+	}
+
+	def append(*int64 #value) -> (inplace *'[int64]'int64 #members) {
+		count:int64 = kvspace/_listlen(*members/)
+		position:int64 = 0
+		next:int64 = 0
+		while (position < count) {
+			kvspace/_listat(*members/, position) -> key:int64
+			if (key >= next) { next = key + 1 }
+			position = position + 1
+		}
+		*value -> (*members)/{next}
+	}
+}

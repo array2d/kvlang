@@ -1,4 +1,4 @@
-// def kvspace/_listat('[int64]'int64|'int64'int64|'[int64]'[]char/utf32|'bool'int64|'float64'int64|'[]char/utf8'int64|'[]char/utf32'int64|'[]char/ascii'int64|'[]char/utf8'[]char/utf32|'[2]int32'int64|'[2]int64'int64|'[2]float32'int64|'[2]float64'int64|'[2]float64'[]char/utf32 #group, int64 #index) -> (int64|bool|float64|[]char/utf8|[]char/utf32|[]char/ascii|[2]int32|[2]int64|[2]float32|[2]float64 #key)
+// def kvspace/_listat('[int64]'int64|'int64'int64|'[int64]'[]char/utf32|'bool'int64|'float64'int64|'[]char/utf8'int64|'[]char/utf32'int64|'[]char/ascii'int64|'[]char/utf8'[]char/utf32|'[2]int32'int64|'[2]int64'int64|'[2]int64'[]char/utf32|'[2]float32'int64|'[2]float64'int64|'[2]float64'[]char/utf32 #group, int64 #index) -> (int64|bool|float64|[]char/utf8|[]char/utf32|[]char/ascii|[2]int32|[2]int64|[2]float32|[2]float64 #key)
 #include "../rwkernel_slot.h"
 #include <kvlangxvalue/char_codec.h>
 
@@ -25,16 +25,8 @@ static int rwkernel_kvspace_listat(const RWKernelCall *call) {
     int status = kvspaceAnchorOf(call->space, call->source.data, call->source.length, NULL, KVSPACE_KEY_BINARY, &group);
     if (status) return status;
     kvspace_listing_t listing = {0};
-    status = kvspaceListMembers(call->space, NULL, 0, &group, KVSPACE_KEY_SEGMENTS, &listing);
-    if (status) return status;
-    if (index < 0 || (uint64_t)index >= listing.count) return -ERANGE;
-    if (listing.count > (SIZE_MAX - listing.bytes) / sizeof *listing.members) return -EOVERFLOW;
-    listing.member_capacity = listing.count;
-    listing.data_capacity = listing.bytes;
-    listing.members = malloc(listing.count * sizeof *listing.members + listing.bytes);
-    if (!listing.members) return -ENOMEM;
-    listing.data = listing.members + listing.count;
-    status = kvspaceListMembers(call->space, NULL, 0, &group, KVSPACE_KEY_SEGMENTS, &listing);
+    if (index < 0) return -ERANGE;
+    status = slot_list_members(call->space, &group, &listing);
     if (!status)
         status = (uint64_t)index < listing.count ? write_member_key(call, map, listing.members[index]) : -ERANGE;
     free(listing.members);

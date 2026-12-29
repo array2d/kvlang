@@ -86,7 +86,7 @@ static void compileTarget(const Library &library, const string &path, const stri
         auto &result = results.emplace_back(generate(kernel, action == "llvm", diagnostics));
         result->cacheable = !diagnostics.warned;
         if (diagnostics.passed && kernel.standalone())
-            diagnostics.report("remark", "-Rpass=fusion", cSourceKey(kernel.name), "compiled C kernel " + kernel.name);
+            diagnostics.report("remark", "-Rpass=fusion", kernel.implementations.front().source.main, "compiled C kernel " + kernel.name);
         if (diagnostics.passed) {
             for (auto &function : kernel.functions)
                 diagnostics.report("remark", "-Rpass=fusion", instructionKey(function.name, function.entry),
@@ -214,7 +214,7 @@ static void run(vector<string> arguments, Diagnostics &diagnostics) {
             if (leaf.starts_with('_')) {
                 auto target = library.implementationTarget(path.substr(5));
                 if (!target.empty()) {
-                    diagnostics.times[path] = library.ctime(path.substr(5) + "/.implementation/c");
+                    diagnostics.times[path] = library.ctime(library.implementation(path.substr(5)));
                     if (directory && target != "compute") {
                         ++diagnostics.outcomes[target];
                         if (diagnostics.missed)

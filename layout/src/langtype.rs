@@ -98,7 +98,7 @@ fn valid_shape(s: &str) -> bool {
     valid_base(s)
 }
 
-fn valid_scalar(s: &str) -> bool {
+pub(crate) fn valid_scalar(s: &str) -> bool {
     matches!(
         s,
         "bool"

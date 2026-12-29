@@ -1,0 +1,30 @@
+// 期望输出:
+//   3
+//   5
+//   8
+def TNode/ {
+	val:int64=0
+	left:*TNode/=None
+	right:*TNode/=None
+}
+
+def inorder(*TNode/ #node) -> () {
+	if (node != None) {
+		(*node)/left -> l:*/lib/TNode/
+		inorder(l)
+		(*node)/val -> v:int64
+		_println(v)
+		(*node)/right -> r:*/lib/TNode/
+		inorder(r)
+	}
+}
+
+def test() -> () {
+	tree/:'[int64]'TNode/ = {}
+	tree/1/:TNode/ = {val=5}
+	tree/2/:TNode/ = {val=3}
+	tree/3/:TNode/ = {val=8}
+	vthread/_abskey(tree/2/) -> tree/1/left
+	vthread/_abskey(tree/3/) -> tree/1/right
+	inorder(tree/1/)
+}

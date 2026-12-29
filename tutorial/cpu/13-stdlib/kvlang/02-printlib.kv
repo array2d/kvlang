@@ -1,0 +1,22 @@
+// 期望输出:
+//   before-has-fn= true
+//   after-has-fn= true
+//   stable= 0
+lib pl_probe {
+	def add(*int64 #a, *int64 #b) -> (*int64 #c) {
+		*a + *b -> *c
+	}
+}
+
+kvlang/_printlib("/lib/pl_probe/") -> before:[]char/utf32
+string/contains(before, "def add") -> h1:bool
+_println("before-has-fn=", h1)
+arguments/:'[int64]'[]char/utf32 = {"sh", "-ec", "export KVSPACE=\"${KVLANG_TUTORIAL_KVSPACE:?}\"\nkvspace head \"$1\"\nkvspace del \"$1\"\nkvspace head \"$1\"", "kvspace", "/lib/pl_probe/add/.src"}
+environment/:'[int64]'[]char/utf32 = {}
+networld/proc/_exec(arguments/, environment/) -> status:uint8, change:[]char/utf32, _
+_int64(status) == 0 && string/contains(change, "bodylen=") && string/endswith(change, "\t(nil)\n") -> removed:bool
+kvlang/_printlib("/lib/pl_probe/") -> after:[]char/utf32
+string/contains(after, "def add") -> h2:bool
+_println("after-has-fn=", removed && h2)
+string/_cmp(before, after) -> same:int64
+_println("stable=", same)

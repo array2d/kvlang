@@ -50,7 +50,7 @@ fn crash_resume_corpus_tally() {
         .unwrap_or_else(|| repo.join("workspace/tmp/crash-resume-corpus"));
     let verbose = std::env::args().any(|a| a == "verbose");
     let mut files = Vec::new();
-    kv_files(&repo.join("tutorial"), &mut files);
+    kv_files(&repo.join("tutorial/cpu"), &mut files);
     files.sort();
     let mut states: BTreeMap<String, usize> = BTreeMap::new();
     let mut reasons: BTreeMap<String, usize> = BTreeMap::new();

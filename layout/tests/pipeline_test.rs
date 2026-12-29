@@ -371,15 +371,47 @@ fn compile_while_goto_targets_are_int64() {
 }
 
 #[test]
+fn inline_cuda_uses_the_declared_language_and_retires_its_binary() {
+    let (_store, mut library) = fresh_kv();
+    let source = r##"def tensor/_fill(float64 #value) -> ([4]float64 #output) on gpu/nvidia {
+        cuda = r#"extern "C" __global__ void _fill(double value, double *output) {
+    if (threadIdx.x < 4) output[threadIdx.x] = value;
+}
+"#
+    }"##;
+    compile(&mut library, source).unwrap();
+    let root = "/lib/tensor/_fill";
+    let entry = format!("{root}/.src/gpu/nvidia/cuda/fill.cu");
+    let timestamp = format!("{root}/.implementation/gpu/nvidia/cuda/‥ctime");
+    let selector = format!("{root}/.isa");
+    assert_eq!(body(&library.get_one(&entry)), source.split("r#\"").nth(1).unwrap().split("\"#").next().unwrap().as_bytes());
+    assert_eq!(body(&library.get_one(&format!("{root}/.implementation/gpu/nvidia/cuda/compiler"))), b"nvcc");
+    assert_eq!(body(&library.get_one(&format!("{root}/.implementation/gpu/nvidia/cuda/origin"))), b"inline");
+    assert!(library.get_one(&selector).is_empty());
+    assert!(library.get_one(&format!("{root}/.src/cpu/c/fill.c")).is_empty());
+    let first = library.get_one(&timestamp);
+    kvlanglayout::ffi::new_char_byte(&mut library, &selector, b"gpu/nvidia/turing/sm_75", "[]char/utf8").unwrap();
+    compile(&mut library, source).unwrap();
+    assert_eq!(library.get_one(&timestamp), first);
+    assert!(!library.get_one(&selector).is_empty());
+    compile(&mut library, &source.replace("= value;", "= value * 2;")).unwrap();
+    assert_ne!(library.get_one(&timestamp), first);
+    assert!(library.get_one(&selector).is_empty());
+    for invalid in ["metal = r#\"code\"#", "cuda = \"code\"", "cuda = r#\"\"#"] {
+        assert!(kvlanglayout::vet(&format!("def _invalid() -> () on gpu/nvidia {{ {invalid} }}")).is_err());
+    }
+}
+
+#[test]
 fn inline_source_and_parameter_flags_are_independent() {
     let (_store, mut library) = fresh_kv();
     let source = r##"def math/_update(optional int64 #delta) -> (optional inplace int64 #total) {
     c = r#"void rwkernel_update(long delta, long *total) { *total += delta; }"#
 }"##;
     compile(&mut library, source).unwrap();
-    let entry = "/lib/math/_update/.src/c/update.c";
+    let entry = "/lib/math/_update/.src/cpu/c/update.c";
     assert_eq!(body(&library.get_one(entry)), b"void rwkernel_update(long delta, long *total) { *total += delta; }");
-    for suffix in [".def", ".isa", ".text/@[2]int32:0,0", ".src/c/_update.c"] {
+    for suffix in [".def", ".isa", ".text/@[2]int32:0,0", ".src/cpu/c/_update.c"] {
         assert!(library.get_one(&format!("/lib/math/_update/{suffix}")).is_empty());
     }
     for (column, name, inplace) in [(-1, "delta", false), (1, "total", true)] {

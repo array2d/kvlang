@@ -37,7 +37,8 @@ internal/
     builtin/        native operators (arith, compare, logic, cast, call, io)
     dispatch/       opcode → executor routing
   device/           I/O device drivers (terminal, websocket)
-tutorial/           step-by-step .kv programs (01-hello … 08-algo)
+tutorial/cpu/       KVLang programs for the interpreter and v9
+tutorial/cuda/      KVLang programs calling CUDA kernels through runtimec3
 run.py              integration test suite (~50 tests)
 doc/                design documents, specs, drafts
 ```

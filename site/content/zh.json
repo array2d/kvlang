@@ -165,9 +165,9 @@
         },
         {
           "title": "2 · 运行",
-          "code": "store=\"shm://$(mktemp -d)/library\"\nbin/kvlanglayout rwkernel \"$store\" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c\nbin/kvlanglayout tutorial/01-basics/hello.kv \"$store\"\nbin/kvlang run \"$store\" /lib/test",
+          "code": "store=\"shm://$(mktemp -d)/library\"\nbin/kvlanglayout rwkernel \"$store\" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c\nbin/kvlanglayout tutorial/cpu/01-basics/hello.kv \"$store\"\nbin/kvlang run \"$store\" /lib/test",
           "source": "README.md",
-          "codeHtml": "<pre class=\"code\"><code>store=\"shm://$(mktemp -d)/library\"\nbin/kvlanglayout rwkernel \"$store\" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c\nbin/kvlanglayout tutorial/01-basics/hello.kv \"$store\"\nbin/kvlang run \"$store\" /lib/test</code></pre>",
+          "codeHtml": "<pre class=\"code\"><code>store=\"shm://$(mktemp -d)/library\"\nbin/kvlanglayout rwkernel \"$store\" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c\nbin/kvlanglayout tutorial/cpu/01-basics/hello.kv \"$store\"\nbin/kvlang run \"$store\" /lib/test</code></pre>",
           "bodyHtml": ""
         },
         {
@@ -175,7 +175,7 @@
           "code": "",
           "source": "",
           "codeHtml": "",
-          "bodyHtml": "<p><a href=\"https://github.com/array2d/kvlang/tree/master/tutorial/\">tutorial/</a> 按运行时组织示例。</p>"
+          "bodyHtml": "<p><a href=\"https://github.com/array2d/kvlang/tree/master/tutorial/\">tutorial/</a> 按 CPU 和 CUDA 分组。CUDA 示例也可以调用 CPU 读写码。</p>"
         }
       ],
       "sourceBuild": {
@@ -218,7 +218,7 @@
     "heroLeads": [
       "解释器从 KVSpace 读取函数定义，将读写码名和读写槽交给 <strong>launchrwkernel</strong>。<strong>.isa</strong> 选择完整目标架构。",
       "对于编译生成的 CPU 读写码，runtimec3 校验架构、签名和来源时间戳，将可信机器码装入进程私有的可执行页。来源未变时复用入口。",
-      "同一读写码下可同时存放 CPU 和 GPU 产物。启用 CUDA 后，runtimec3 从 KVSpace 装载 nvcc 编译的设备二进制，通过 cudaLaunchKernel 发射定长标量读写码。"
+      "同一读写码下可同时存放 CPU 和 GPU 产物。启用 CUDA 后，runtimec3 从 KVSpace 装载设备二进制，通过 cudaLaunchKernel 发射。显存张量的形状保存在 langtype 中，inplace 复用原键。张量只通过 cuda/_h2d 和 cuda/_d2h 在 CPU 与 GPU 之间复制。"
     ],
     "tableHeaders": [
       "运行时",

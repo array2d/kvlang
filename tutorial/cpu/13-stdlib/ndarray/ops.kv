@@ -1,0 +1,32 @@
+// 期望输出:
+//   last: 40
+//   rev: 40 30 20 10
+//   find 30: 2
+//   find 99: -1
+//   contains: true false
+//   count 20: 3
+//   sum: 100
+//   min: 10
+//   max: 40
+//   flat len: 4
+//   flat[3]: 4
+
+def test() -> () {
+	a:[]int64 = [10, 20, 30, 40]
+	_println("last:", ndarray/last(a))
+	r:[]int64 = ndarray/reverse(a)
+	_println("rev:", r[0], r[1], r[2], r[3])
+	_println("find 30:", ndarray/find(a, 30))
+	_println("find 99:", ndarray/find(a, 99))
+	_println("contains:", ndarray/contains(a, 20), ndarray/contains(a, 99))
+	b:[]int64 = [10, 20, 20, 30, 20]
+	_println("count 20:", ndarray/count(b, 20))
+	_println("sum:", ndarray/sum(a))
+	_println("min:", ndarray/min(a))
+	_println("max:", ndarray/max(a))
+	matrix:[+]int64 = [1, 2, 3, 4]
+	ndarray/_reshape(2, 2) -> matrix
+	ndarray/flatten() -> matrix
+	_println("flat len:", ndarray/_numel(matrix))
+	_println("flat[3]:", matrix[3])
+}

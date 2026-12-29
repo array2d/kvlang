@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
 
@@ -11,6 +12,7 @@ typedef struct {
     void *kvspace;
     struct RWKernelPage *pages;
     uint32_t active;
+    struct KVLangDeviceMemory *device_memory;
 } KVLangRuntime;
 
 int checkrwkernel(KVLangRuntime *runtime, const char *name);
@@ -50,7 +52,7 @@ int launchrwkernel(KVLangRuntime *runtime, const char *name,
                    uint64_t *writes, uint16_t write_count);
 int createvthread(KVLangRuntime *runtime, const char *function, const uint64_t *reads,
                   uint16_t read_count, uint16_t write_count, uint64_t *identifier);
-enum { KVLANG_DONE = 1, KVLANG_HOST = 2, KVLANG_BACKEDGE = 3, KVLANG_SUSPENDED = 4 };
+enum { KVLANG_DONE = 1, KVLANG_HOST = 2, KVLANG_BACKEDGE = 3, KVLANG_SUSPENDED = 4, KVLANG_DEVICE = 5 };
 
 typedef struct {
     char function[4096];
@@ -63,16 +65,59 @@ typedef struct {
     size_t length;
 } KVLangSlice;
 
+int createvthreadbound(KVLangRuntime *runtime, const char *function,
+                       const KVLangSlice *reads, uint16_t read_count,
+                       const KVLangSlice *writes, uint16_t write_count, uint64_t *identifier);
+
 typedef struct {
     KVLangSlice type;
     KVLangSlice body;
+    uint8_t storage;
 } KVLangSlot;
+
+enum { KVLANG_PATH_CAPACITY = 4096 };
 
 typedef struct {
     KVLangSlice path;
-    uint8_t encoded[4096];
+    uint8_t encoded[KVLANG_PATH_CAPACITY];
 } KVLangBinding;
 
+typedef struct KVLangDeviceMapping {
+    struct KVLangDeviceMapping *next;
+    const uint8_t *descriptor;
+    void *address;
+    size_t bytes;
+    int device, writable;
+} KVLangDeviceMapping;
+
+typedef struct KVLangDeviceSnapshot {
+    struct KVLangDeviceSnapshot *next;
+    uint8_t data[KVLANG_PATH_CAPACITY + 256];
+} KVLangDeviceSnapshot;
+
+typedef struct KVLangDeviceMemory {
+    KVLangDeviceMapping *mappings;
+    KVLangDeviceSnapshot *snapshots, **cursor;
+    KVLangSlice reclaimer;
+    size_t allocation_size, descriptor_size;
+    const uint8_t *descriptor;
+    size_t bytes;
+    int device, writable, retired;
+    KVLangBinding key;
+    char type[4096];
+} KVLangDeviceMemory;
+
+#ifdef KVLANG_CUDA_HOST
+int kvlang_cuda_holder(const char *connection, bool statistics);
+int kvlang_cuda_check(const char *connection, const char *key);
+void kvlang_cuda_attach(KVLangRuntime *runtime, KVLangDeviceMemory *memory);
+int kvlang_cuda_service(KVLangRuntime *runtime, const char *connection);
+int kvlang_cuda_detach(KVLangRuntime *runtime);
+#endif
+
+int yieldvthread(KVLangRuntime *runtime, uint64_t identifier);
+int claimvthread(KVLangRuntime *runtime, uint64_t identifier);
+int interruptvthread(KVLangRuntime *runtime, uint64_t identifier, int status);
 int bindhostoperand(KVLangRuntime *runtime, uint64_t identifier, int column, KVLangSlot *operand, KVLangBinding *binding);
 int completehostcall(KVLangRuntime *runtime, uint64_t identifier, int status);
 int runvthread(KVLangRuntime *runtime, uint64_t identifier);
@@ -81,6 +126,7 @@ int runvthreaduntilbackedge(KVLangRuntime *runtime, uint64_t identifier, KVLangB
 int stepvthread(KVLangRuntime *runtime, uint64_t identifier);
 int vthreaderrorlocation(KVLangRuntime *runtime, uint64_t identifier, char key[4096]);
 int readvthreadresults(KVLangRuntime *runtime, uint64_t identifier, uint64_t *writes, uint16_t write_count);
+int releasevthreaddevices(KVLangRuntime *runtime, uint64_t identifier);
 int destroyvthread(KVLangRuntime *runtime, uint64_t identifier);
 int interpretrwfunc(KVLangRuntime *runtime, const char *function,
                     const uint64_t *reads, uint16_t read_count,

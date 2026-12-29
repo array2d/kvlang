@@ -1,8 +1,10 @@
 # KVLang 教程
 
-从[循环求和](03-control/while.kv)看读参和写参，再看[就地修改调用者的坐标](12-struct/09-ptr-param-mutate.kv)。想直接做题，可从 [LeetCode 202 快乐数](08-leetcode/202_happy_number.kv) 开始。
+[cpu/](cpu/) 有 16 组共 271 份程序，支持解释执行和 v9 对照。[cuda/](cuda/) 有四个示例，展示 CPU 与 NVIDIA GPU 怎样协同执行。[pending/](pending/) 保留 21 份[待修复用例](#待修复用例)，按原分组单独复测。
 
-## 跑通一个例子
+从[循环求和](cpu/03-control/while.kv)看读参和写参，再看[就地修改调用者的坐标](cpu/12-struct/09-ptr-param-mutate.kv)。想直接做题，可从 [LeetCode 202 快乐数](cpu/08-leetcode/202_happy_number.kv) 开始。
+
+## CPU 入门
 
 在已构建的仓库根目录运行。前一次调用解释执行，后一次调用会使用 v9 能发布的编译产物。两次都应输出 `1`。
 
@@ -13,63 +15,212 @@
   trap 'rm -rf "$directory"' EXIT
   store="shm://$directory/library"
   bin/kvlanglayout rwkernel "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
-  bin/kvlanglayout tutorial/08-leetcode/202_happy_number.kv "$store"
+  bin/kvlanglayout tutorial/cpu/08-leetcode/202_happy_number.kv "$store"
   bin/kvlang run "$store" /lib/test
   bin/v9 compile "$store" /lib/ --rwfunc-only
   bin/kvlang run "$store" /lib/test
 )
 ```
 
-## 按主题找例子
+## CUDA
+
+这组按程序是否发射 CUDA 读写码划分。一个程序里可以同时出现 CPU 运算和 CUDA 调用。以 [02 混合执行](cuda/02-mixed.kv) 为例，CPU 先算 `4 × 9`，`cuda/_add` 在 GPU 上加 6，CPU 再减 2 并打印 `40`。
+
+| 示例（按编号升序） | KVSpace 入口 | 张量传输与计算顺序 | 预期输出 |
+|---|---|---|---|
+| [01 加法](cuda/01-add.kv) | `/lib/tutorial/add` | [`cuda/_add`](cuda/_add.cu) | `42` |
+| [02 混合执行](cuda/02-mixed.kv) | `/lib/tutorial/mixed` | [`cuda/_add`](cuda/_add.cu) | `40` |
+| [03 四维点积](cuda/03-dot-product.kv) | `/lib/tutorial/dot_product` | 两次 [`cuda/_fill4`](cuda/_fill4.cu) → [`cuda/_dot4`](cuda/_dot4.cu) → [`cuda/_d2h`](../rwkernel/cuda/_d2h.c) | `5.5` |
+| [04 二维原位激活](cuda/04-activation.kv) | `/lib/tutorial/activation` | [`cuda/_h2d`](../rwkernel/cuda/_h2d.c) → [`cuda/_relu`](cuda/_relu.cu) → [`cuda/_d2h`](../rwkernel/cuda/_d2h.c) | 依次打印 `0.0` 和 `2.5` |
+
+没有 GPU 时，先按[构建说明](../README_CN.md)准备 KVSpace 及其依赖，构建布局器、执行器和 [`rwkernelcuda`](../tool/publish.c)。下面的检查会读取四个 CUDA 读写码的源码、时间和参数，核对四个程序的入口和输出断言是否存在，不会编译或执行 CUDA。
+
+```bash
+make rwkernelcuda KVSPACE_SRC="$KVSPACE_SRC"
+python3 -B tutorial/cuda/test.py --layout-only
+```
+
+实际执行需要 Linux、支持目标 GPU 的 CUDA Toolkit 12.8 或更新版本、可用的 `nvcc`，以及支持 `cuKernelGetParamCount` 的 NVIDIA 驱动。RTX 2060 可使用 CUDA 12.8。以下命令先运行[发射器测试](../runtimec3/rwkernellaunch/tests/cuda.cu)，再逐行核对四例的输出。
+
+```bash
+make test-cuda KVSPACE_SRC="$KVSPACE_SRC"
+```
+
+### 直接发布 CUDA 读写码
+
+在仓库根目录运行以下命令。layout 登记源文件。[`rwkernelcuda`](../tool/publish.c) 从 KVSpace 的 `.src/gpu/nvidia/cuda/` 读取 CUDA 源码，按 `.param/` 的参数顺序整理签名，委托 `nvcc --cubin` 编译。一次发布可指定多个读写码，按给出的顺序逐项验证和写入。示例最后一行应输出 `40`。
+
+```bash
+make rwkernelcuda KVLANG_CUDA=ON KVSPACE_SRC="$KVSPACE_SRC"
+directory=$(mktemp -d)
+store="shm://$directory/library"
+bin/kvlanglayout rwkernel "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
+bin/kvlanglayout rwkernel "$store" nvcc tutorial/cuda/_*.cu
+for source in tutorial/cuda/*.kv
+do
+  bin/kvlanglayout "$source" "$store"
+done
+bin/rwkernelcuda publish "$store" /lib/cuda/_add /lib/cuda/_fill4 /lib/cuda/_dot4 /lib/cuda/_relu
+bin/kvlang run "$store" /lib/tutorial/mixed
+```
+
+在 RTX 2060 上，发布工具核对设备入口、参数布局和发射尺寸，确认源码时间仍有效，将二进制存入 `/lib/cuda/_add/gpu/sm_75`，最后把 `gpu/nvidia/turing/sm_75` 写入 `/lib/cuda/_add/.isa`。执行时 [runtimec3](../runtimec3/rwkernellaunch/gpu/cuda.c) 从 KVSpace 装载并调用 `cudaLaunchKernel`。v9 只负责 CPU 融合。
+
+- `bin/rwkernelcuda check "$store" /lib/cuda/_dot4` 只检查登记的声明、实现类型和源码是否齐全。无需 GPU 或 `nvcc`。
+- 编译需要外部头文件时，在第一条路径前加 `-I/绝对目录`，可重复指定。
+- 从普通函数生成 CUDA 源码时，生成器应在读取每个函数时记下 `‥ctime`。在头文件选项之后、第一条读写码路径之前，为每个依赖传入 `--depends=/lib/函数名@时间值`。同批产物共用这份依赖清单。`check` 验证依赖，`publish` 在编译前后核对并写入产物。已装载的入口在调用时也会验证这些时间。
+- 对含数组的读写码，可在对应路径后加 `--launch=1,2,1,1,2,1,16`。七个数依次为网格三维、线程块三维和每块共享内存字节数。省略时由执行器按输出元素数计算。
+- [测试程序](cuda/test.py) 使用同一发布工具，额外验证发布失败、旧产物失效、显存释放和跨进程恢复。
+
+### CUDA 怎样读写张量
+
+一个张量绑定一个键，`langtype` 保存形状和元素类型。CPU 数组的 xvalue body 连续存放元素。显存数组使用 `KVSPACE_STORAGE_DEVICE_MEMORY`，body 保存 [deepx-heap-cuda](https://github.com/array2d/deepx-heap-cuda) 的 96 字节分配描述符。每个执行进程独立映射这块显存，键中没有进程指针。
+
+```kv
+def cuda/_fill4(float64 #first, float64 #second, float64 #third, float64 #fourth) -> ([4]float64 #values) on gpu/nvidia
+def cuda/_dot4([4]float64 #left, [4]float64 #right) -> ([1]float64 #product) on gpu/nvidia
+def cuda/_relu() -> (inplace [+]float64 #values) on gpu/nvidia
+```
+
+[点积](cuda/03-dot-product.kv)将四个标量作为启动参数传给 `cuda/_fill4`，由 GPU 在显存中初始化向量。点积直接使用这两个显存键。直到 `cuda/_d2h(product) -> result:[1]float64` 才把 8 字节结果复制到 CPU。CPU 可以读取 `result[0]`，直接读取 `product[0]` 会报错。
+
+[激活](cuda/04-activation.kv)从已有 CPU 矩阵出发。`cuda/_h2d(input) -> values:[+]float64` 将矩阵复制到独立的显存键，具体形状沿用 `[2,2]float64`。`cuda/_relu() -> values` 原位更新显存，`input` 保持原值。`cuda/_d2h(values) -> result:[2,2]float64` 复制回新的 CPU 键。两次复制各 32 字节。两个方向都要求类型和形状匹配。
+
+手写 CUDA 实现时，按 `.param/` 先读后写排列形参，两侧都从离零最近的参数位开始。含数组的调用遵循以下规则。
+
+- 每个数组占一个设备指针。定形数组的尺寸已在声明中给出。`[]T` 和 `[+]T` 的指针后另传一个 `uint64_t` 元素总数。设备端按连续元素访问，完整形状仍保存在 KVSpace。
+- 读参和 `inplace` 写参必须已在显存。新写参直接在显存分配，具体形状由声明或调用者的写槽给出。`inplace` 只在定义中出现，复用原键和设备地址。
+- 标量读参按 64 位槽值传入，标量写参传设备指针。纯标量读写码使用 `(reads, writes, rows)` 批量接口。
+- 默认每个线程块有 128 个线程，以最长写参的元素数确定线程块数。标量写参计一个元素，所有输出均为空时无需发射。CUDA 代码应检查线程索引。
+- 处理数组的读写码也可以由编译器明确指定发射参数。二进制 xvalue 的属性 14 依次保存网格的 x、y、z，线程块的 x、y、z，以及每块动态共享内存字节数，共 7 个小端 `uint32`。维度必须大于零，超出设备上限会拒绝装载。
+- 手写读写码在写参列表后声明 `on gpu/nvidia`，实现块中可写 `cuda = r#"…"#`。layout 将原文存到 `.src/gpu/nvidia/cuda/`，编译工具从 KVSpace 读取源码并调用 NVCC。[验收程序](cuda/test.py)中的 `verify_launch_geometry` 用两个线程块归约四个元素。
+
+### 跨进程恢复显存张量
+
+同一台 Linux 机器、同一用户和同一块 GPU 上，一个 KVSpace 由一个显式启动的 [holder](../rwkernel/cuda/device_memory.c) 持有显存分配。只有标量的例子可独立运行。测试程序为测试启动临时 holder，退出时关闭。手动执行时，先按上面的发布示例生成 KVSpace，再在终端一运行以下命令。
+
+```bash
+bin/kvlang holder "$store"
+```
+
+终端二将 `store` 设为终端一打印的 `holder ready` 后面的地址。第一条命令在两次显存初始化后退出。从标准错误的 `paused vid=N` 取出数字，后续两次调用沿用这个编号。
+
+```bash
+bin/kvlang run "$store" /lib/tutorial/dot_product --steps=2
+read -r vid
+bin/kvlang holder "$store" --check "/vthread/@uint64:$vid/@uint32:1/left" "/vthread/@uint64:$vid/@uint32:1/right"
+bin/kvlang resume "$store" "$vid" --steps=1
+bin/kvlang resume "$store" "$vid"
+```
+
+`holder --check` 让正在运行的 holder 逐个核对原键的分配标识与描述符。全部仍由它持有时返回 0，遇到第一个失效的键就报告路径并返回 1。查询不映射显存，也不复制张量。重启 holder 后，旧分配的描述符即使还在 KVSpace 里也无法通过检查。
+
+第一次 `resume` 在原显存上计算点积。第二次 `resume` 执行显式 `cuda/_d2h`，打印 `5.5`。`--steps=N` 逐条解释 N 条指令，分配和映射请求不计步。同一 `vid` 同时只允许一个执行进程。暂停时进程关闭本地映射，KVSpace 的虚拟线程保留栈，`‥pc` 指向下一条指令，`‥status` 变为 `paused`。
+
+KVSpace v0.3.47 用受管键保存显存描述符，形状仍在 `langtype`。检查受管键用 `kvspaceReadResource` 读取快照。子函数返回时，写到调用方原键的张量继续有效。命令执行完毕后释放虚拟线程栈上的显存，保留普通键。其它进程直接删键、删树也会触发回收。holder 按分配标识撤销导出，同名新键不受影响。
+
+使用 `bin/kvlang holder "$store" --statistics` 可在退出时查看分配次数、收到回收通知后释放的次数，以及同时发布的张量有效字节与分配容量各自的峰值。容量按显卡的分配粒度向上取整，不含驱动上下文和其他进程的开销。统计只写到终端。
+
+### 让多次预测共用权重和中间张量
+
+保持终端一的 holder 运行。在终端二用同一个 `store` 执行 [03-dot-product.kv](cuda/03-dot-product.kv) 中的函数。
+
+```bash
+bin/kvlang run "$store" /lib/tutorial/initialize_weights --write=/weights
+bin/kvlang run "$store" /lib/tutorial/predict --read=/weights --write=/output
+bin/kvlang run "$store" /lib/tutorial/print_predictions --read=/output
+bin/kvlang run "$store" /lib/tutorial/activate_weights --write=/weights
+bin/kvlang run "$store" /lib/tutorial/predict --read=/weights --write=/output
+bin/kvlang run "$store" /lib/tutorial/print_predictions --read=/output
+```
+
+第一次输出 `-3.0 -2.0`。原地激活权重后输出 `3.0 4.0`。权重由调用方持有，跨进程复用。`predict` 在自己的栈上声明 `state/`，两次调用 `project` 都向其中的 `input`、`score` 原键写入。两次返回只复制各自的 8 字节点积结果到 CPU。`predict` 结束时释放这组中间张量，保留外部的 `/weights` 与 `/output`。
+
+决定放弃已暂停的计算时，运行 `bin/kvlang discard "$store" "$vid"`。该操作会删除线程栈，释放栈上的显存张量。调用方传入的原键保留，已发生的写入不会回滚。暂停提示只在交出执行权后输出。进程异常中断不会自动生成可恢复的暂停点。
+
+### 同一进程连续接管请求
+
+在终端二执行下面的例子。每次用 `--steps=0` 建立独立的虚拟线程，交给同一个常驻进程计算。两次都应输出 `5.5`。
+
+```bash
+python3 -B - "$store" <<'PY'
+import subprocess
+import sys
+from tutorial.cuda.test import execute, execution_channel, runner
+
+store = sys.argv[1]
+with execution_channel(store) as submit:
+    for _ in range(2):
+        identifier = execute(store, "/lib/tutorial/dot_product", 0)
+        try:
+            print("".join(submit(identifier)), end="")
+        finally:
+            subprocess.run([runner, "discard", store, identifier], check=True)
+PY
+```
+
+宿主用一对本地套接字连接 `bin/kvlang resume "$store" --channel=<描述符>`。一次提交一个十进制线程号和换行，收到 `线程号 状态码` 后再提交下一次。程序输出单独走标准输出。流式生成时，宿主可发送 `-线程号` 和换行请求取消。执行进程在下一次宿主调用前停止并返回 `-ECANCELED`。已结束的线程保留原结果，迟到的取消不影响下一次请求。
+
+所有需要恢复的任务完成后，在终端一按 Ctrl+C 结束 holder。提前退出会撤销尚存的分配，重启后可以处理积压的回收通知，已失效的显存数据无法恢复。
+
+新增示例时，测试程序会把文件名去掉编号，并把连字符换成下划线。例如 `03-dot-product.kv` 对应 `lib tutorial` 中的 `def dot_product() -> ()`。文件头的 `// 期望输出` 按逗号分隔各行。读写码的文件名、声明末段和 CUDA 导出符号要一致，例如 `_dot4.cu`、`cuda/_dot4` 和 `_dot4`。
+
+## CPU 示例索引
 
 按主题查找示例，统一用 `bin/kvlang run` 执行。表中按学习顺序分组，组内按原编号升序排列。文件数包含反例和多文件程序的各个部分。
 
 | 学习主题 | 目录 | 文件数 | 重点 |
 |---|---|---:|---|
-| 程序基础 | [01 基础](01-basics/) | 19 | 变量、数值、布尔值与输出 |
-| 程序基础 | [02 函数](02-func/) | 7 | 读写参、嵌套调用、递归 |
-| 程序基础 | [03 控制流](03-control/) | 6 | 分支、循环和退出条件 |
-| 程序基础 | [07 库](07-lib/) | 13 | 命名空间、跨文件调用 |
-| 数据与寻址 | [04 数组](04-ndarray/) | 18 | 连续数组、稀疏键与坐标 |
-| 数据与寻址 | [05 字典](05-dict/) | 5 | 静态成员和动态键 |
-| 数据与寻址 | [10 类型](10-types/) | 8 | 类型约束、指针、参数绑定 |
-| 数据与寻址 | [11 字符串](11-string/) | 10 | 编码、字符、拼接和格式化 |
-| 数据与寻址 | [12 结构体](12-struct/) | 11 | 组、字段、链表与树 |
-| 算法 | [06 经典算法](06-algo/) | 8 | 最大公约数、递归、统计 |
-| LeetCode | [08 题解](08-leetcode/) | 88 | 84 个题号，含 4 道题的第二种解法 |
-| 标准库与宿主 | [13 标准库](13-stdlib/) | 33 | 需要先登记对应的库 |
-| 标准库与宿主 | [14 外部交互](14-networld/) | 12 | 进程、文件与目录 |
-| 调试与执行 | [09 调试](09-debugger/) | 4 | 暂停、调用栈 |
-| 调试与执行 | [15 虚拟线程](15-vthread/) | 6 | 创建、执行与恢复 |
-| 回归验证 | [16 历史语料](16-runtimec-corpus/) | 48 | 语义边界、预期错误和已知限制 |
+| 程序基础 | [01 基础](cpu/01-basics/) | 13 | 变量、数值、布尔值与输出 |
+| 程序基础 | [02 函数](cpu/02-func/) | 7 | 读写参、嵌套调用、递归 |
+| 程序基础 | [03 控制流](cpu/03-control/) | 6 | 分支、循环和退出条件 |
+| 程序基础 | [07 库](cpu/07-lib/) | 12 | 命名空间、跨文件调用 |
+| 数据与寻址 | [04 数组](cpu/04-ndarray/) | 18 | 连续数组、稀疏键与坐标 |
+| 数据与寻址 | [05 字典](cpu/05-dict/) | 5 | 静态成员和动态键 |
+| 数据与寻址 | [10 类型](cpu/10-types/) | 8 | 类型约束、指针、参数绑定 |
+| 数据与寻址 | [11 字符串](cpu/11-string/) | 9 | 编码、字符、拼接和格式化 |
+| 数据与寻址 | [12 结构体](cpu/12-struct/) | 5 | 组、字段和原键写入 |
+| 算法 | [06 经典算法](cpu/06-algo/) | 8 | 最大公约数、递归、统计 |
+| LeetCode | [08 题解](cpu/08-leetcode/) | 88 | 84 个题号，含 4 道题的第二种解法 |
+| 标准库与宿主 | [13 标准库](cpu/13-stdlib/) | 31 | 需要先登记对应的库 |
+| 标准库与宿主 | [14 外部交互](cpu/14-networld/) | 12 | 进程、文件与目录 |
+| 调试与执行 | [09 调试](cpu/09-debugger/) | 3 | 断点、调用栈 |
+| 调试与执行 | [15 虚拟线程](cpu/15-vthread/) | 5 | 创建、执行与恢复 |
+| 回归验证 | [16 历史语料](cpu/16-runtimec-corpus/) | 41 | 语义边界、预期错误和已知限制 |
 
-## 连续数组与键
+## ndarray 与 map
 
 | 表达式 | 存储与寻址 | 例子 |
 |---|---|---|
-| `a[i]` | 在同一 xvalue 的连续数据区内索引元素 | [初始化](04-ndarray/fill_init.kv) |
-| `m/0` | 位置型 map 的整数键，末段类型为 int64 | [位置索引](04-ndarray/map_coord.kv) |
-| `m/[1,2]` | 一个定长同型数组段，长度、元素类型和各元素的位模式共同决定键的身份 | [数组键](10-types/05-array-key.kv) |
-| `m/{key}` | 从变量取得一个类型与 map 声明匹配的路径段 | [取回坐标](16-runtimec-corpus/member/coordinate_key.kv) |
+| `a[i]` | 在同一 xvalue 的连续数据区内索引元素 | [初始化](cpu/04-ndarray/fill_init.kv) |
+| `m/0` | 位置型 map 的整数键，末段类型为 int64 | [位置索引](cpu/04-ndarray/map_coord.kv) |
+| `m/[1,2]` | 一个定长同型数组段，长度、元素类型和各元素的位模式共同决定键的身份 | [数组键](cpu/10-types/05-array-key.kv) |
+| `m/{key}` | 从变量取得一个类型与 map 声明匹配的路径段 | [取回坐标](cpu/16-runtimec-corpus/member/coordinate_key.kv) |
 
-连续数组直接在目标键上分配 xvalue，`compactarray/_fill` 写入元素。`[+]int64` 允许维数变化。[原地变形示例](13-stdlib/xv/ops.kv) 将 4 个元素变成 2 × 2，再展平。变形只改属性区中的形状，元素总数、数据和键都保持不变。
+ndarray 直接在目标键上分配一个 xvalue，`ndarray/_fill` 写入元素。`[+]int64` 允许维数变化。[原地变形示例](cpu/13-stdlib/ndarray/ops.kv) 将 4 个元素变成 2 × 2，再展平。变形只改属性区中的形状，元素总数、数据和键都保持不变。
 
-## 运行回归
+[同名键示例](cpu/16-runtimec-corpus/array/ndarray_vs_map.kv) 同时使用 `data[1]` 和 `data/1`。加载 [map 标准库](../stdlib/map.kv) 后，`map/from_ndarray` 可以按下标建立独立成员。[稀疏追加](cpu/04-ndarray/array_append_sparse.kv) 演示 `map/append` 怎样在最大键之后写入。
 
-先按[构建说明](../README_CN.md)准备 KVSpace v0.3.46、layout、runtimec3 和 v9。在仓库根目录执行以下命令。省略 `--v9-bin` 只跑解释执行。加上该参数后，对通过输出检查的程序另外建立独立的 KVSpace，运行 v9 后逐行核对相同的期望输出。v9 可以保留部分解释执行。
+## CPU 回归
+
+先按[构建说明](../README_CN.md)准备 KVSpace v0.3.47、layout、runtimec3 和 v9。在仓库根目录执行以下命令。省略 `--v9-bin` 只跑解释执行。加上该参数后，对通过输出检查的程序另外建立独立的 KVSpace，运行 v9 后逐行核对相同的期望输出。v9 可以保留部分解释执行。
 
 ```bash
 python3 -B tutorial/test.py --kvspace=shm:///tmp/kvlang-tutorial --filter=08-leetcode/ --v9-bin=bin/v9
 python3 -B tutorial/test.py --kvspace=shm:///tmp/kvlang-tutorial --filter=14-networld/ --v9-bin=bin/v9
 ```
 
-去掉 `--filter` 即可运行完整套件。测试器将传入地址用作临时目录前缀。程序在各自的目录中运行，完成后清理。文件和进程例子会执行本机命令。计时行 `__bench_ns:` 与 `__bench_us:` 单独解析，普通输出按行比较，类型反例须命中指定的错误。
+去掉 `--filter` 即可运行 `cpu/` 下的全部正式用例。测试器将传入地址用作临时目录前缀。程序在各自的目录中运行，完成后清理。文件和进程例子会执行本机命令。计时行 `__bench_ns:` 与 `__bench_us:` 单独解析，普通输出按行比较，类型反例须命中指定的错误。
 
-[单文件](07-lib/single/lib.kv)、[跨库调用](07-lib/cross/lib_b.kv)和[同库多文件程序](07-lib/multi/lib_b.kv)都只输出一行 `7`。后两个例子先加载各自的 `lib_a.kv`。持续集成逐个执行这三个入口，并检查各自的输出断言和 v9 核对次数。
+[单文件](cpu/07-lib/single/lib.kv)、[跨库调用](cpu/07-lib/cross/lib_b.kv)和[同库多文件程序](cpu/07-lib/multi/lib_b.kv)都只输出一行 `7`。后两个例子先加载各自的 `lib_a.kv`。持续集成逐个执行这三个入口，并检查各自的输出断言和 v9 核对次数。
 
-标准库依赖见[测试器](test.py)的 `LIBRARIES`。例如 `networld/edit` 依次依赖 `string`、`path` 和 `networld/fs`。运行 [crashrecover.sh](15-vthread/crashrecover.sh) 可单独验证中断和恢复。它只终止自身启动的测试进程，检查第 3 步后的栈，并核对恢复时只输出第 4、5 步和完成行。
+标准库依赖见[测试器](test.py)的 `LIBRARIES`。例如 `networld/edit` 依次依赖 `string`、`path` 和 `networld/fs`。[crashrecover.sh](cpu/15-vthread/crashrecover.sh) 用 `SIGKILL` 终止自己启动的进程。第 3 步后的两帧仍可读取。执行器未交还执行权，当前 `resume` 会返回 `vthread-busy`。
 
-## 迁移结果
+[创建虚拟线程](cpu/15-vthread/03-create-run.kv) 和 [嵌套运行](cpu/15-vthread/06-nested-run.kv) 用 `kvlang run --steps=0` 在第一条指令前暂停，按返回的线程号调用 `kvlang resume`。[休眠](cpu/15-vthread/04-sleep.kv) 通过宿主执行 `sleep`，同时检查退出码与实际经过的时间。
+
+[重建函数](cpu/13-stdlib/kvlang/02-printlib.kv) 需要通过测试器运行。测试器用 `KVLANG_TUTORIAL_KVSPACE` 指定本例的临时库。示例检查 `/lib/pl_probe/add/.src` 从存在到删除的变化，再对比两次 `kvlang/_printlib` 的结果。
+
+## CPU 迁移历史
 
 在 [86002b4b](https://github.com/array2d/kvlang/commit/86002b4bb0c9240dc2f0468f97890238766db479) 中，298 份教程有 136 份不能在空库布局。复测版本为 `869ba4ad`。这 136 份中，79 份现在能在空库布局，5 份要先登记读写码，33 份还需要标准库，17 份仍不能单独布局。另 2 份依赖已移除的外部句柄，已删除。
 
@@ -83,30 +234,44 @@ python3 -B tutorial/test.py --kvspace=shm:///tmp/kvlang-tutorial --filter=14-net
 
 前两行通过数相同，文件不同。真实签名使 5 份进程调用可以布局，也暴露了 5 份数值类型错误。加载标准库后仍有 22 份不能单独布局，其中 16 份有待解决的问题，3 份是预期拒绝的反例，2 份需要同目录的依赖，1 份只有说明。
 
-## 执行结果
+以下命令统计当前 `cpu/` 目录的空库布局结果。`layout_failed` 包含预期拒绝。
 
-按实际依赖运行，先核对解释执行，再用 v9 核对同一份断言。
+```bash
+DYLD_LIBRARY_PATH="$PWD/lib" LD_LIBRARY_PATH="$PWD/lib" \
+  cargo test --locked --manifest-path layout/Cargo.toml --test crash_resume_corpus -- --ignored --nocapture crash_resume_corpus verbose
+```
+
+## CPU 执行结果
+
+[解引用](cpu/10-types/09-deref.kv) 用 `vthread/_abskey(x)` 取得栈上原键的指针。`_println(vthread/_vid(), vthread/_stackid(), vthread/_stackkey())` 可直接打印线程号、帧号和当前帧的目录。当前线程的栈可用 `kvlang/_printstack(vthread/_vid())` 读取。
+
+默认测试覆盖 `cpu/` 下的 271 份程序。按实际依赖运行，先核对解释执行，再用 v9 核对同一份断言。
 
 | 检查范围 | 通过 | 失败 | 未单独执行 |
 |---|---:|---:|---:|
-| 解释执行和预期诊断 | 260 | 30 | 6 |
-| 增加 v9 核对 | 260 | 30 | 6 |
+| 解释执行和预期诊断 | 266 | 0 | 5 |
+| 增加 v9 核对 | 266 | 0 | 5 |
 
-260 项通过中，254 项通过两路输出核对，3 项只有初始化器，3 项验证预期诊断。未单独执行的有 2 份库依赖、3 份手动调试程序和 1 份说明。LeetCode 88 份、数组 18 份和文件及进程交互 12 份均通过两路核对。
+266 项通过中，260 项通过两路输出核对，3 项只有初始化器，3 项验证预期诊断。未单独执行的有 2 份库依赖和 3 份手动调试程序。LeetCode 88 份、数组 18 份和文件及进程交互 12 份均通过两路核对。
 
-[除零后的栈](15-vthread/05-printstack.kv) 在两路中均保留两帧、原参数和当前指令。余下 30 项失败中，16 项在布局时被拒绝，14 项在解释执行时失败。保留原断言，运行全套时会返回非零状态。下表按失败项数降序排列。
+[除零后的栈](cpu/15-vthread/05-printstack.kv) 在两路中均保留两帧、原参数和当前指令。
+
+## 待修复用例
+
+[pending/](pending/) 沿用原分组、文件名、依赖和输出断言。加 `--pending` 只运行这个目录，仍可用 `--filter` 选择单个分组或文件。测试失败时返回非零状态。每次运行的失败清单写入 `tutorial/test_failures.csv`。
+
+```bash
+python3 -B tutorial/test.py --pending --kvspace=shm:///tmp/kvlang-tutorial --v9-bin=bin/v9
+python3 -B tutorial/test.py --pending --kvspace=shm:///tmp/kvlang-tutorial --filter=12-struct/
+```
+
+迁入时的 21 份用例中，13 份在布局时被拒绝，8 份在解释执行时失败。下表按失败项数降序排列。
 
 | 待解决的问题 | 项数 | 代表例子 |
 |---|---:|---|
-| 指针来源、复制、取址、空指针及链表和树的可变指针 | 12 | [链表](12-struct/03-linked-list.kv)、[取址](16-runtimec-corpus/known-limitations/address_and_deref.kv) |
-| 数值位宽、转换、随机数与浮点输出 | 6 | [窄类型](01-basics/type_narrowing.kv)、[单精度输出](16-runtimec-corpus/operators/float32_print.kv) |
-| 动态调用、创建虚拟线程、休眠和调试暂停 | 5 | [动态调用](15-vthread/01-call.kv)、[暂停](09-debugger/pauses.kv) |
-| 路径枚举、反射与删除源码的调用 | 4 | [遍历库](07-lib/walk_lib.kv)、[重建定义](13-stdlib/kvlang/02-printlib.kv) |
-| 数字解析、无符号格式化和字符串原位写入 | 2 | [数字转换](11-string/08-strconv.kv)、[修改字符](16-runtimec-corpus/string/char_utf32_set.kv) |
-| 未初始化局部键的读取规则 | 1 | [先读后写](01-basics/none.kv) |
-
-复现空库统计时，`layout_failed` 包含预期拒绝。
-
-```bash
-cargo test --locked --manifest-path layout/Cargo.toml --test crash_resume_corpus -- --ignored --nocapture crash_resume_corpus verbose
-```
+| 指针复制、判空及结构体中的可变指针 | 10 | [链表](pending/12-struct/03-linked-list.kv)、[空指针](pending/16-runtimec-corpus/pointer/pointer_none.kv) |
+| 定宽数值转换、运算与浮点输出 | 5 | [窄类型](pending/01-basics/type_narrowing.kv)、[单精度输出](pending/16-runtimec-corpus/operators/float32_print.kv) |
+| 同线程动态调用与程序内断点 | 2 | [动态调用](pending/15-vthread/01-call.kv)、[暂停](pending/09-debugger/pauses.kv) |
+| 无符号格式化、数字解析和按码点替换字符 | 2 | [数字转换](pending/11-string/08-strconv.kv)、[替换字符](pending/16-runtimec-corpus/string/char_utf32_set.kv) |
+| 未初始化局部键的读取规则 | 1 | [先读后写](pending/01-basics/none.kv) |
+| 随机数生成与无符号范围检查 | 1 | [随机数](pending/01-basics/random.kv) |

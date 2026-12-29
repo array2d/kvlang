@@ -31,7 +31,6 @@ pub enum Store {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OpSpec {
-    pub patches: u32,
     pub write: WriteMode,
     pub store: Store,
     pub heap_read: bool,
@@ -42,7 +41,6 @@ pub struct OpSpec {
 
 const fn spec(write: WriteMode, store: Store) -> OpSpec {
     OpSpec {
-        patches: 0,
         write,
         store,
         heap_read: false,
@@ -54,6 +52,7 @@ const fn spec(write: WriteMode, store: Store) -> OpSpec {
 
 const WHOLE: OpSpec = spec(WriteMode::Whole, Store::InPlace);
 const CREATE: OpSpec = spec(WriteMode::Whole, Store::Create);
+const CREATE_GROUP: OpSpec = OpSpec { heap_write: true, ..CREATE };
 const NO_WRITE: OpSpec = spec(WriteMode::Partial, Store::Untouched);
 const HEAP_READ: OpSpec = OpSpec {
     heap_read: true,
@@ -108,53 +107,14 @@ pub const OP_TABLE: &[(&str, OpSpec)] = &[
     ("cast", WHOLE),
     ("bool/eq", WHOLE),
     ("bool/neq", WHOLE),
-    ("compactarray/fill", CREATE),
-    ("compactarray/newreshape", CREATE),
-    ("compactarray/copy", WHOLE),
-    ("compactarray/numel", WHOLE),
-    ("compactarray/dim", WHOLE),
-    ("compactarray/bodylen", WHOLE),
-    ("compactarray/at", spec(WriteMode::Element, Store::InPlace)),
-    (
-        "compactarray/set",
-        OpSpec {
-            patches: 1,
-            write: WriteMode::Partial,
-            ..NO_WRITE
-        },
-    ),
-    ("map/new", CREATE),
-    (
-        "struct/new",
-        OpSpec {
-            heap_write: true,
-            ..CREATE
-        },
-    ),
-    ("compactarray/parselangtype", WHOLE),
-    (
-        "scatterarray/at",
-        OpSpec {
-            heap_read: true,
-            write: WriteMode::Partial,
-            ..WHOLE
-        },
-    ),
-    (
-        "scatterarray/set",
-        OpSpec {
-            write: WriteMode::Partial,
-            ..HEAP_WRITE
-        },
-    ),
-    (
-        "scatterarray/append",
-        OpSpec {
-            heap_read: true,
-            write: WriteMode::Partial,
-            ..HEAP_WRITE
-        },
-    ),
+    ("ndarray/at", spec(WriteMode::Element, Store::InPlace)),
+    ("ndarray/copy", CREATE),
+    ("ndarray/fill", CREATE),
+    ("ndarray/numel", WHOLE),
+    ("ndarray/set", spec(WriteMode::Partial, Store::Both)),
+    ("map/new", CREATE_GROUP),
+    ("struct/new", CREATE_GROUP),
+    ("xvalue/bodylen", WHOLE),
     ("string/set", spec(WriteMode::Partial, Store::Both)),
     ("string/char", CREATE),
     ("string/ord", WHOLE),
@@ -209,7 +169,7 @@ pub const OP_TABLE: &[(&str, OpSpec)] = &[
         },
     ),
     ("kvspace/watch", OPAQUE),
-    ("key/abs", CREATE),
+    (crate::ast::ABSOLUTE_STACK_KEY_OP, CREATE),
     ("key/tostr", CREATE),
     (
         "kvlang/resolvekey",
@@ -221,7 +181,9 @@ pub const OP_TABLE: &[(&str, OpSpec)] = &[
     ("random/uint64", VOLATILE),
     ("random/int63", VOLATILE),
     ("random/intn", VOLATILE),
-    ("vthread/pc", VOLATILE),
+    ("vthread/vid", WHOLE),
+    ("vthread/stackid", WHOLE),
+    ("vthread/stackkey", CREATE),
     ("vthread/create", OPAQUE),
     ("vthread/run", OPAQUE),
     ("vthread/call", OPAQUE),
@@ -231,7 +193,6 @@ pub const OP_TABLE: &[(&str, OpSpec)] = &[
 
 pub const fn unverified() -> OpSpec {
     OpSpec {
-        patches: u32::MAX,
         volatile: true,
         heap_read: true,
         heap_write: true,
@@ -642,10 +603,10 @@ fn element_matches(input: &StepInput, ctx: &Ctx) -> bool {
 }
 
 fn parse_step(input: &StepInput, ctx: &Ctx, addr_taken: &mut BTreeSet<String>) -> Step {
-    let spec = match &input.callee {
-        Callee::Op(s) => Some(*s),
-        Callee::Unverified(_) | Callee::Store(_) | Callee::Unknown(_) => Some(unverified()),
-        Callee::None | Callee::Unit(_) => None,
+    let (spec, unknown_effects) = match &input.callee {
+        Callee::Op(s) => (Some(*s), false),
+        Callee::Unverified(_) | Callee::Store(_) | Callee::Unknown(_) => (Some(unverified()), true),
+        Callee::None | Callee::Unit(_) => (None, false),
     };
     let write_mode = match spec.map(|s| s.write) {
         Some(WriteMode::Element) if element_matches(input, ctx) => WriteMode::Whole,
@@ -679,13 +640,9 @@ fn parse_step(input: &StepInput, ctx: &Ctx, addr_taken: &mut BTreeSet<String>) -
         }
         _ => &input.reads,
     };
-    let escapes = matches!(
-        input.callee,
-        Callee::Unit(_) | Callee::Store(_) | Callee::Unverified(_) | Callee::Unknown(_)
-    );
+    let escapes = unknown_effects || matches!(input.callee, Callee::Unit(_));
     let copy = matches!(input.op.as_str(), "=" | "copy");
-    let address_of = matches!(input.op.as_str(), "key/abs" | "kvlang/resolvekey");
-    let patches = spec.map_or(0, |s| s.patches);
+    let address_of = matches!(input.op.as_str(), crate::ast::ABSOLUTE_STACK_KEY_OP | "kvlang/resolvekey");
     for (i, read) in reads.iter().enumerate() {
         match parse_operand(read, ctx) {
             None => {
@@ -700,7 +657,7 @@ fn parse_step(input: &StepInput, ctx: &Ctx, addr_taken: &mut BTreeSet<String>) -
                         addr_taken.insert(name.clone());
                     }
                 }
-                if patches == u32::MAX || (i < 32 && (patches >> i) & 1 == 1) {
+                if unknown_effects {
                     let fixed = slot.local.as_ref().and_then(|n| ctx.local_types.get(n));
                     if !fixed.is_some_and(|t| fixed_width_type(t)) {
                         step.reads.extend(sized(&slot.classes));
@@ -1499,7 +1456,7 @@ mod tests {
             ];
             if extra_heap {
                 steps.push(s("=", &["\"q"], &["t"]));
-                steps.push(s("key/abs", &["t"], &["_p"]));
+                steps.push(s(crate::ast::ABSOLUTE_STACK_KEY_OP, &["t"], &["_p"]));
                 steps.push(s("=", &["\"r"], &["*_p"]));
             }
             steps.push(s("return", &[], &[]));
@@ -1619,7 +1576,7 @@ mod tests {
             vec![],
             vec![p("acc", false)],
             vec![
-                s("compactarray/set", &["*acc", "0", "9"], &["*acc"]),
+                s("ndarray/set", &["0", "9"], &["*acc"]),
                 s("return", &[], &[]),
             ],
             &[],
@@ -1822,16 +1779,16 @@ mod tests {
             vec![],
             vec![],
             vec![
-                s("map/new", &[], &["m"]),
+                s("struct/new", &[], &["m"]),
                 s("goto", &["L"], &[]),
-                s("=", &["1"], &["m/f"]),
-                s("=", &["m/g"], &["y"]),
-                s("compactarray/set", &["m", "0", "y"], &["m"]),
+                s("=", &["1"], &["m/column"]),
+                s("=", &["m/column"], &["index"]),
+                s("ndarray/set", &["index", "9"], &["m/values"]),
                 s("return", &[], &[]),
             ],
             &[2],
         );
-        let f = typed(f, &[("m", "'[]char/utf8'int64")]);
+        let f = typed(f, &[("m", "/lib/Record/")]);
         assert_eq!(analyze(f).to_string(), "NOT_RESUMABLE:4:heap");
     }
 
@@ -1888,15 +1845,14 @@ mod tests {
 
     #[test]
     fn unlisted_op_is_worst_case() {
-        assert!(op_spec("compactarray/shape").is_none());
-        assert!(op_spec("xv/set").is_none());
+        assert!(op_spec("ndarray/shape").is_none());
         let f = func(
             "f",
             vec![],
             vec![],
             vec![
-                s("compactarray/fill", &["1", "2"], &["a"]),
-                s("compactarray/shape", &["a"], &["d"]),
+                s("ndarray/fill", &["1", "2"], &["a"]),
+                s("ndarray/shape", &["a"], &["d"]),
                 s("return", &[], &[]),
             ],
             &[],
@@ -1904,7 +1860,7 @@ mod tests {
         let f = typed(f, &[("a", "[]int64"), ("d", "[1]int64")]);
         assert_eq!(
             analyze(f).to_string(),
-            "NOT_RESUMABLE:1:unverified:compactarray/shape"
+            "NOT_RESUMABLE:1:unverified:ndarray/shape"
         );
     }
 
@@ -1933,39 +1889,30 @@ mod tests {
     }
 
     #[test]
-    fn array_set_patches_its_read_operand() {
-        let f = func(
-            "f",
-            vec![],
-            vec![],
-            vec![
-                s("compactarray/fill", &["1", "2", "3"], &["a"]),
-                s("compactarray/fill", &["0", "0", "0"], &["b"]),
-                s("=", &["0"], &["x"]),
-                s("compactarray/at", &["a", "0"], &["t"]),
-                s("compactarray/set", &["a", "0", "9"], &["b"]),
-                s("add", &["x", "t"], &["x"]),
-                s("return", &[], &[]),
-            ],
-            &[],
-        );
-        let f = typed(f, &[("a", "[]int64"), ("b", "[]int64")]);
-        let mut f = f;
-        f.steps[3].write_types = vec!["int64".into()];
-        assert_eq!(
-            points(&analyze(f)),
-            vec![(4, Replay::Entry), (5, Replay::Entry)]
-        );
+    fn ndarray_set_writes_only_the_destination() {
+        let types = HashMap::from([
+            ("index".to_string(), "int64".to_string()),
+            ("value".to_string(), "int64".to_string()),
+            ("data".to_string(), "[3]int64".to_string()),
+        ]);
+        let context = Ctx { reads: &[], writes: &[], local_types: &types };
+        let input = s("ndarray/set", &["index", "value"], &["data"]);
+        let step = parse_step(&input, &context, &mut BTreeSet::new());
+        assert!(step.partial);
+        assert_eq!(step.writes, [(Class::Local("data".to_string()), false)]);
+        for name in ["index", "value"] {
+            assert!(step.reads.contains(&Class::Local(name.to_string())));
+        }
     }
 
     #[test]
-    fn callee_patch_of_read_param_reaches_the_caller() {
+    fn ndarray_write_parameter_reaches_the_caller() {
         let poke = func(
             "poke",
-            vec![p("a", false)],
-            vec![p("r", false)],
+            vec![p("index", false)],
+            vec![p("data", true)],
             vec![
-                s("compactarray/set", &["*[0,-1]", "0", "9"], &["*[0,1]"]),
+                s("ndarray/set", &["*[0,-1]", "9"], &["*[0,1]"]),
                 s("return", &[], &[]),
             ],
             &[],
@@ -1975,11 +1922,11 @@ mod tests {
             vec![],
             vec![],
             vec![
-                s("compactarray/fill", &["1", "2", "3"], &["a"]),
-                s("compactarray/fill", &["0", "0", "0"], &["b"]),
+                s("ndarray/fill", &["1", "2", "3"], &["a"]),
+                s("ndarray/fill", &["0", "0", "0"], &["b"]),
                 s("=", &["0"], &["x"]),
-                s("compactarray/at", &["a", "0"], &["t"]),
-                call("poke", &["a"], &["b"], Callee::Unit(0)),
+                s("ndarray/at", &["a", "0"], &["t"]),
+                call("poke", &["x"], &["a"], Callee::Unit(0)),
                 s("add", &["x", "t"], &["x"]),
                 s("return", &[], &[]),
             ],
@@ -2029,7 +1976,7 @@ mod tests {
             vec![],
             vec![],
             vec![
-                s("key/abs", &["x"], &["p"]),
+                s(crate::ast::ABSOLUTE_STACK_KEY_OP, &["x"], &["p"]),
                 s("goto", &["L"], &[]),
                 s("=", &["0"], &["z"]),
                 s("=", &["x"], &["t"]),
@@ -2172,7 +2119,7 @@ mod tests {
         assert_eq!(names.len(), OP_TABLE.len());
         assert!(op_spec("vendor/future").is_none());
         assert_eq!(op_spec("+").map(|s| s.write), Some(WriteMode::Whole));
-        assert_eq!(op_spec("compactarray/set").map(|s| s.patches), Some(1));
+        assert_eq!(op_spec("ndarray/set"), Some(spec(WriteMode::Partial, Store::Both)));
     }
 
     #[test]

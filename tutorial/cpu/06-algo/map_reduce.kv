@@ -1,0 +1,23 @@
+// map_reduce: filter + map + reduce（MDN JS Array）
+// 算法: 遍历筛选奇数 + 累加平方
+// 期望输出:
+//   odd squares count: 5
+//   sum of squares: 165
+def map_reduce(*'[int64]'int64 #nums) -> (*int64 #count, *int64 #total) {
+	kept:int64 = 0
+	sum:int64 = 0
+	for (value in *nums/) {
+		if (value % 2 != 0) {
+			sum = sum + value × value
+			kept = kept + 1
+		}
+	}
+	kept -> *count
+	sum -> *total
+}
+
+nums/:'[int64]'int64 = {1,3,5,7,9,2,4,6,8,10}
+map_reduce(nums/) -> (count:int64, total:int64)
+_println("odd squares count:", count)
+_println("sum of squares:", total)
+/last_sum = total

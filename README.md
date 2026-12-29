@@ -7,7 +7,7 @@
 **Interpreted in KVSpace and compiled for native execution**<br>
 `rwfunc` → `rwkernel` → instruction set architecture (ISA)
 
-[![CI](https://github.com/array2d/kvlang/actions/workflows/ci.yml/badge.svg)](https://github.com/array2d/kvlang/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Tutorial Examples](https://img.shields.io/badge/tutorials-296%20files-4c1)](tutorial/) [![Spec](https://img.shields.io/badge/spec-84%20chapters-blueviolet)](stdlib/kvlang/spec/)
+[![CI](https://github.com/array2d/kvlang/actions/workflows/ci.yml/badge.svg)](https://github.com/array2d/kvlang/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Tutorial Examples](https://img.shields.io/badge/tutorials-271%20CPU%20files-4c1)](tutorial/) [![Spec](https://img.shields.io/badge/spec-88%20chapters-blueviolet)](stdlib/kvlang/spec/)
 
 **English** · [简体中文](README_CN.md)
 
@@ -26,7 +26,7 @@ kvlang addresses code and data in one KVSpace tree. `runtimec3` can interpret a 
 
 - [Repository Layout](#repository-layout)
 - [Getting Started](#getting-started) — [Install](#install) · [Quick Start](#quick-start-from-source)
-- [Language Guide](#language-guide) — [Ten Rules](#ten-rules-read-this-first) · [Program Structure](#program-structure) · [Write Forms](#write-forms--and--) · [Types](#types) · [langtype](#langtype-two-forms) · [Arrays](#arrays-compact-) · [Maps and struct](#maps-member-access-and-struct) · [Pointers](#pointers) · [Control Flow](#control-flow-inside-rwfunc-bodies-only) · [Operators](#operators) · [Builtins](#builtins) · [Worked Example](#worked-example)
+- [Language Guide](#language-guide) — [Ten Rules](#ten-rules-read-this-first) · [Program Structure](#program-structure) · [Write Forms](#write-forms--and--) · [Types](#types) · [langtype](#langtype-two-forms) · [Arrays](#ndarray) · [Maps and struct](#maps-member-access-and-struct) · [Pointers](#pointers) · [Control Flow](#control-flow-inside-rwfunc-bodies-only) · [Operators](#operators) · [Builtins](#builtins) · [Worked Example](#worked-example)
 - [Tutorial](#tutorial)
 - [Benchmark](#benchmark)
 - [Specification](#specification)
@@ -39,10 +39,12 @@ kvlang addresses code and data in one KVSpace tree. `runtimec3` can interpret a 
 ![runtimec3 interprets a function in KVSpace. v9 compiles CPU code. runtimec3 dispatches CPU and independently compiled CUDA kernels through launchrwkernel.](docs/kvlang-architecture.en.png)
 
 1. **rwfunc · Definitions** [`layout`](layout/) writes source, parameters and instructions to `/lib/`. The [interpreter](runtimec3/src/rwfunc.c) reads the instruction table and binds arguments to the caller’s keys.
-2. **rwkernel · Compilation** [`v9`](v9/) fuses eligible KVLang functions and C operations for the CPU. NVIDIA’s `nvcc` compiles handwritten CUDA implementations separately. Both artifacts can live under one name, for example `/lib/math/_sum/cpu/x86_64` and `/lib/math/_sum/gpu/sm_75`.
+2. **rwkernel · Compilation** [`v9`](v9/) fuses eligible KVLang functions and C operations for the CPU. [`rwkernelcuda`](tool/publish.c) reads CUDA source and parameter slots from KVSpace, invokes NVIDIA’s `nvcc`, validates the result on the target GPU and publishes it to KVSpace. Both artifacts can live under one name, for example `/lib/math/_sum/cpu/x86_64` and `/lib/math/_sum/gpu/sm_75`.
 3. **ISA · Dispatch** [`launchrwkernel`](runtimec3/rwkernellaunch/launch.c) checks the full architecture in `.isa` against the artifact and the active device. The [CPU launcher](runtimec3/rwkernellaunch/cpu/native.c) reuses executable pages on AArch64 and x86-64. The optional [CUDA launcher](runtimec3/rwkernellaunch/gpu/cuda.c) loads a device binary from KVSpace and calls `cudaLaunchKernel`.
 
-The [GPU test](runtimec3/rwkernellaunch/tests/cuda.cu) switches the same `math/_sum` call between CPU and GPU. CUDA currently supports standalone kernels with fixed scalar parameters. The default build needs no CUDA toolkit.
+A handwritten implementation targets `cpu` by default. The [multi-target example](tutorial/cuda/test.py) defines `def arithmetic/_sum(int64 #left, int64 #right) -> (int64 #result)` and a second implementation with the same signature ending in `on gpu/nvidia`. The call stays `arithmetic/_sum(left, right) -> result`. The compiler selects the longest matching prefix of complete [architecture path segments](layout/README.md).
+
+CUDA kernels accept scalars and `ndarray` keys. The shape stays in `langtype`. The [dot product](tutorial/cuda/03-dot-product.kv) initializes two vectors on the GPU and copies only the result back with `cuda/_d2h`. The [activation](tutorial/cuda/04-activation.kv) uses `cuda/_h2d` to upload an existing CPU matrix, updates it in place on the GPU and downloads a separate CPU copy. The [GPU test](runtimec3/rwkernellaunch/tests/cuda.cu) checks storage, types and both transfer directions. The default build needs no CUDA toolkit.
 
 ## From score to _score
 
@@ -125,11 +127,17 @@ Register the C kernels and function definitions in one KVSpace, then run the ent
 ```bash
 store="shm://$(mktemp -d)/library"
 bin/kvlanglayout rwkernel "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
-bin/kvlanglayout tutorial/01-basics/hello.kv "$store"
+bin/kvlanglayout tutorial/cpu/01-basics/hello.kv "$store"
 bin/kvlang run "$store" /lib/test
 ```
 
-Resume a suspended virtual thread with `bin/kvlang resume "$store" <vid>`.
+Add `--steps=N` to `run` or `resume` to interpret up to N instructions. When execution pauses, use the identifier printed as `paused vid=N` on standard error to continue with `bin/kvlang resume "$store" "$vid"`.
+
+Use `bin/kvlang discard "$store" "$vid"` to remove a paused, completed or failed thread and release its local tensors. Caller keys retain their current contents. Only one process may take over a thread. Wait for the pause or process exit before reusing its identifier.
+
+A C caller hands a thread to another process with `yieldvthread(&runtime, vid)`. The next owner calls `claimvthread(&runtime, vid)` once before continuing. The command line handles both operations automatically.
+
+Use `run --steps=0` to bind the entry and pause before its first instruction. A scheduler can pass the resulting identifiers to one `bin/kvlang resume "$store" --channel=FD` process over an inherited bidirectional descriptor. Send one decimal identifier followed by a newline. The reply is `identifier status` followed by a newline, with zero for success and a negative error number for failure. Standard input and output belong to the program. Closing the channel ends the process. The [CUDA tutorial](tutorial/cuda/test.py) uses a socket pair to submit requests.
 
 Pass the KVSpace source directory explicitly. The build fetches the [kvlangxvalue](https://github.com/array2d/kvlangxvalue) commit pinned in [deps.json](deps.json). It supplies the xvalue library and headers for layout, runtimec3 and v9. Its repository also contains [kvi](https://github.com/array2d/kvlangxvalue/tree/main/kvi) and the [C, C++, Python and Rust tutorials](https://github.com/array2d/kvlangxvalue/tree/main/tutorial).
 
@@ -201,6 +209,8 @@ def test() -> () {
 
 Run `bin/kvlang run "$store" /lib/test` to call `def test()` and print `15`. Use `if`, `while` and `for` inside ordinary function bodies.
 
+For an entry with parameters, pass one `--read=/path` per read slot, then one `--write=/path` per write slot. Use `_` for an unbound optional slot. The entry binds the caller's original typed paths. An `inplace` key appears once on the write side. For example, `bin/kvlang run "$store" /lib/tutorial/predict --read=/weights --write=/output` keeps both keys outside the thread stack. A paused thread retains these bindings, so `resume` only needs its identifier.
+
 ### Write Forms (`=` and `->`)
 
 ```kv
@@ -233,23 +243,21 @@ The ten numeric operators are both constructors and converters. Arithmetic keeps
 
 A value has one concrete **langtype**. Each parameter is described by a **def langtype** entry under `.param/`. A function declares one target type per parameter. A read-write kernel can list accepted types with `|` and must handle each of them.
 
-### Arrays (compact `[…]`)
+### ndarray
+
+An `ndarray` holds contiguous elements of one type in a single xvalue. Its `langtype` carries the shape and element type. A `map` is a group of independently addressed keys. The same scope can hold both `data` and `data/`. Use `data[1]` for an array offset and `data/1` for an integer key.
 
 ```kv
-a:[]int64 = [7, 2, 9, 4]
-ndarray/numel(a) -> n     // 4 (element count)
-ndarray/dim(a) -> d       // 1 (rank)
-ndarray/shape(a) -> sh    // per-axis lengths
-xv/at(a, 2) -> e          // 9 (out of range errors)
-xv/set(a, 1, 99) -> b     // new array [7, 99, 9, 4]
-a[0] -> head              // 7
-xv/langtype(a) -> lt      // "[4]int64"
-xv/bodylen(a) -> bl       // 32 (body bytes)
+def test() -> () {
+    values:[]int64 = [7, 2, 9, 4]
+    ndarray/_copy(values) -> other:[]int64
+    ndarray/_set(1, 99) -> other
+    ndarray/_shape(other) -> axes:[]int64
+    _println(values[1], other[1], ndarray/_numel(other), axes[0])
+}
 ```
 
-An array has two physical forms, and **the literal brackets determine which**: `[1,2,3]` is **compact** (fixed-length, same-type elements packed contiguously in one XValue; `[N]T` / `[d0,d1]T`), while `{v0,v1,…}` is **map** form (each element an independent child key, growable; variable-length strings live here, not in `[…]`). Multi-dimensional `[2,3]int64` is a compact ndarray. Fixed-length initialization is written `a:[1024]int32 = []` (all zero). Conversions are `array/scatter` (compact → map) and `array/compact` (reverse).
-
-Traverse a compact array with `while` + `ndarray/numel` + `xv/at`. A string array or a variable-length collection uses the `{}` form.
+This prints `2 99 4 4`. Use `ndarray/_fill(7) -> a:[5]int64` to initialize five elements and `[+]int64` for an array that can change shape in place. See the [array functions](stdlib/ndarray.kv) and the [map functions](stdlib/map.kv). The latter provide `map/from_ndarray` and `map/append` for integer keys and values.
 
 ### Maps, Member Access, and struct
 
@@ -290,7 +298,9 @@ This prints `3 4`. The prototype lives at `/lib/Point/`. Use the full group name
 
 ### Pointers
 
-`&x` is the **absolute-address** operator (`&x ≡ kvlang/abs(x)`): it yields a pointer, a `ref=1` value whose head storetype/langtype describe the target's full form and whose body is the target key path. `*p` dereferences; `(*p)/field` accesses a member of the target. Assignment checks the pointer's declared target langtype against the pointed-to key's actual langtype for **one hop only**. Value containers (a map langtype or a struct prototype path) have no body to copy and must be passed as `*T`. **An empty pointer is `None`** — there is no `""` sentinel, and `p == ""` is illegal; test `p != None`. A plain string variable is not a pointer.
+For a local `x:T`, `vthread/_abskey(x)` returns a `*T` containing the absolute binary path to the original key. Read or write it through `*p`. For a group, `vthread/_abskey(point/)` preserves the trailing slash. Use `(*p)/x` to reach a member. The infix operator `&` computes bitwise AND.
+
+The thread number from `vthread/_vid()` is a `uint64`. The frame number from `vthread/_stackid()` is a `uint32`. `vthread/_stackkey()` returns the current frame path as UTF-32 text, such as `/vthread/@uint64:42/@uint32:2/`. Use `kvlang/_printstack(vthread/_vid())` to inspect the current thread.
 
 `base/k` selects the literal key `k`. `base/{k}` uses the value of `k`. Dereference a pointer before selecting a member, as in `(*p)/{k}`.
 
@@ -299,7 +309,7 @@ This prints `3 4`. The prototype lives at `/lib/Point/`. Use the full group name
 ```kv
 if (c) { … } else if (c2) { … } else { … }
 while (c) { … }
-for (e in arr) { … }        // iterates a compact array
+for (e in arr) { … }        // iterates an ndarray
 break / continue
 return                      // no return value
 ```
@@ -323,15 +333,17 @@ Map traversal uses `while` + `kvspace/listlen` + `kvspace/listat` (`for`-`in` is
 `runtimec3` provides integer arithmetic, comparison, logical, bitwise and copy kernels. The interpreter handles `_goto`, `_branch` and `_return` for conditionals, `while` loops and recursive calls. The list below covers the wider language and extension interfaces. Availability varies by release.
 
 **Math / compare / logic / bit:** `add`(`+`) `sub`(`-`) `mul`(`×`) `div`(`÷`) `mod`(`%`) `pow` `sqrt`(`√`) `exp` `log` `neg` `abs` `sign` `min` `max`; `eq` `neq` `lt` `gt` `le` `ge` `and` `or` `not` `bitand` `bitor` `bitxor` `shl` `shr`
-**Type constructors:** `bool` `int8` … `int64` `uint8` … `uint64` `float32` `float64` `char/utf32` `char/utf8` `char/ascii`; container constructors `map` `array` `struct/new`
-**`array/`:** `scatter` `compact` `append` `slice` `fill`  ·  **`ndarray/`:** `numel` `dim` `shape`
-**`xv/`:** `at` `set` `reshape` `reinterpret` `langtype` `bodylen`
-**`string/`:** `len` `char` `ord` `cmp` `find` `slice` `concat` `set` `formatint` `formatuint` `parseint` `parseuint`
-**`kvspace/`:** `get` `set` `del` `deltree` `cp` `cpdir` `cplist` `list` `listlen` `listn` `mkindex` `extindex` `rmindexext` `watch`
-**`time/` / `time/duration/` / `random/`:** `now` `sub` `add` `before` `after`; `nanos` `millis` `seconds` `minutes` `hours` and the `as_*` forms; `uint64` `int63` `intn`
-**`vthread/` / debug:** `create` `run` `call` `sleep` `setstatus`; `debugger` (≡ `vthread/setstatus("paused")`)
+**Type constructors:** `bool` `int8` … `int64` `uint8` … `uint64` `float32` `float64` `char/utf32` `char/utf8` `char/ascii`; container constructors `map/_new` `ndarray/_fill` `struct/_new`
+**`ndarray/`**  `_at` `_copy` `_fill` `_numel` `_reinterpret` `_reshape` `_set` `_shape` `_slice`
 
-`runtimec3` accesses only KVSpace. A host or extension supplies terminal operations.
+**`xvalue/`**  `_bodylen` `_langtype`
+
+**`string/`:** `len` `char` `ord` `cmp` `find` `slice` `concat` `set` `formatint` `formatuint` `parseint` `parseuint`
+**`kvspace/`**  `_listat` `_listlen`
+**`time/` / `time/duration/` / `random/`:** `now` `sub` `add` `before` `after`; `nanos` `millis` `seconds` `minutes` `hours` and the `as_*` forms; `uint64` `int63` `intn`
+**`vthread/`**  `_abskey` `_stackid` `_stackkey` `_vid`
+
+`runtimec3` accesses only KVSpace. The host runs terminal operations on the CPU.
 
 ```kv
 print(x,…)              // no spaces, no newline
@@ -341,30 +353,30 @@ printf(fmt,…)           // C-style: %d %i %u %o %x %X %f %e %g %c %s %%; no ne
 input(prompt) -> line   // read one line of stdin
 ```
 
-String↔bytes goes through `xv/reinterpret`. A small kvlang-level stdlib wraps common patterns as rwfuncs: the [`stdlib/`](stdlib/) libs `kvspace` (`has`, `get_or`, `set_default`), `string`, `math`, `time`, `time/duration`, `xv`, `http`.
+Use `ndarray/_reinterpret` to read the same bytes with a different element type. Use `string/_encode` to convert text between encodings. The [standard library](stdlib/) composes these operations in KVLang.
 
 ### Worked Example
 
 ```kv
 def test() -> () {
     s:[]char/utf32 = "hello"
-    string/len(s) -> n:int64
-    println(n)                  // 5
+    string/_len(s) -> n:int64
+    _println(n)                  // 5
 
     a:[]int64 = [1,2,3,4]
     0 -> acc:int64
     0 -> i:int64
-    while (i < ndarray/numel(a)) {
-        xv/at(a, i) -> e:int64
+    while (i < ndarray/_numel(a)) {
+        ndarray/_at(a, i) -> e:int64
         acc + e -> acc
         i + 1 -> i
     }
-    println(acc)                // 10
+    _println(acc)                // 10
 
     d/:'[]char/utf32'int64 = {}
     d/a = 10
     d/a -> x:int64
-    println(x)                  // 10
+    _println(x)                  // 10
 }
 ```
 
@@ -372,13 +384,19 @@ For an LLM-oriented one-page summary of the language, see [`stdlib/kvlang/kvlang
 
 ## Tutorial
 
-The [tutorial guide](tutorial/README.md) groups 296 KVLang files by topic and lists their dependencies. Start with [a loop](tutorial/03-control/while.kv), [an in-place update](tutorial/12-struct/09-ptr-param-mutate.kv) or [LeetCode 202](tutorial/08-leetcode/202_happy_number.kv). The [LeetCode collection](tutorial/08-leetcode/) keeps all 88 files together.
+The [tutorial guide](tutorial/README.md) covers 271 [CPU examples](tutorial/cpu/) and four [CUDA examples](tutorial/cuda/). Run the 21 [pending cases](tutorial/pending/) separately with `tutorial/test.py --pending --kvspace=shm:///tmp/tutorial`. Start with [a loop](tutorial/cpu/03-control/while.kv), [an in-place update](tutorial/cpu/12-struct/09-ptr-param-mutate.kv) or [LeetCode 202](tutorial/cpu/08-leetcode/202_happy_number.kv). The [LeetCode collection](tutorial/cpu/08-leetcode/) keeps all 88 files together.
 
-Run one example after building KVLang.
+Run one CPU example after building KVLang.
 
 ```bash
 python3 tutorial/test.py --kvspace=shm:///tmp/tutorial --filter=08-leetcode/202_happy_number.kv
 ```
+
+[Mixed execution](tutorial/cuda/02-mixed.kv) multiplies and subtracts on the CPU and sends the addition to CUDA. Use `make rwkernelcuda KVSPACE_SRC="$KVSPACE_SRC"` and `python3 -B tutorial/cuda/test.py --layout-only` to check all four programs without a GPU. On a supported NVIDIA host, `make test-cuda KVSPACE_SRC="$KVSPACE_SRC"` builds the CUDA launcher and runs the examples.
+
+To keep GPU tensors alive across processes, start `bin/kvlang holder "$store"` in a separate terminal. Pause with `--steps=N` and resume with `bin/kvlang resume "$store" "$vid"`. The [CUDA tutorial](tutorial/README.md#跨进程恢复显存张量) shows how to run the dot product across three processes. The holder must stay alive until the final readback.
+
+Before reusing a tensor, run `bin/kvlang holder "$store" --check /weights` with its KVSpace key. The command succeeds only while the current holder owns the recorded allocation. Restarting the holder requires uploading the weights again.
 
 ## Benchmark
 

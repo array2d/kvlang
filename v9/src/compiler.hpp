@@ -9,6 +9,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <kvlang/layout.h>
 #include <kvspace/kvspace.h>
 #include <set>
 #include <stdexcept>
@@ -39,7 +40,7 @@ inline bool numericConversion(const string &name) {
 }
 
 inline bool arrayRead(const string &name) {
-    return name == "compactarray/_at" || name == "compactarray/_numel" || name == "compactarray/_shape";
+    return name == "ndarray/_at" || name == "ndarray/_numel" || name == "ndarray/_shape";
 }
 
 inline bool utf32Literal(const Operand &value) {
@@ -113,19 +114,15 @@ struct Function {
     LeafReturn leaf;
 };
 
-inline string cSourceKey(const string &name) {
-    auto leaf = name.substr(name.rfind('/') + 1);
-    return "/lib/" + name + "/.src/c/" + leaf.substr(1) + ".c";
-}
-
 struct ImplementationSources {
+    string main;
     std::map<string, string> files;
     std::array<uint8_t, 32> digest;
 };
 
 struct Implementation {
     string name, result;
-    std::map<string, string> files;
+    const ImplementationSources &source;
     vector<string> inputs;
     vector<bool> unions;
     bool unionResult = false;
@@ -155,9 +152,6 @@ struct MachineCode {
 
 struct Diagnostics;
 
-struct LayoutLibrary;
-extern "C" void kvlangLayoutCloseLibrary(LayoutLibrary *);
-
 class Library {
     Diagnostics &diagnostics;
     void *space = nullptr;
@@ -185,6 +179,8 @@ class Library {
     Library(const Library &) = delete;
     Library &operator=(const Library &) = delete;
     vector<string> targets(const string &path, bool functionsOnly) const;
+    string implementation(const string &name) const;
+    void requireNative(const string &name) const;
     const ImplementationSources &sources(const string &name) const;
     string parameter(const string &base, int32_t column, const Operand *source = nullptr) const;
     bool inplace(const string &base, int32_t column) const;

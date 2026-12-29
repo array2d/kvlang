@@ -13,8 +13,6 @@ typedef int (*Entry)(const uint64_t *, uint64_t *);
 typedef void (*MathFunction)(void);
 typedef int (*ComputeEntry)(const uint64_t *, uint64_t *, uint8_t *, const MathFunction *, uint64_t *, struct KVLangTrace *, const uint8_t *);
 
-enum { ARCHITECTURE = 3, SIGNATURE = 4, SOURCE_CTIMES = 5, REGION_BINDINGS = 7, MATH_FUNCTIONS = 8, PUBLICATION = 9, FRAME_LAYOUT = 10 };
-
 typedef struct Source {
     struct Source *next;
     int64_t ctime;
@@ -34,11 +32,14 @@ typedef struct RWKernel {
     uint16_t frame_words, depth_input, recovery;
     MathFunction *math;
     const uint8_t *signature;
+    KVLangSlice region_bindings;
     const char *digest;
     RWKernelArgument (*dispatch)(const uint64_t *, const uint8_t *);
     struct RWKernel *next;
     Source *sources;
+    kvspace_anchor_t library;
     kvspace_anchor_t definition;
+    kvspace_anchor_t parameters;
     RWKernelPage *page;
     int64_t publication;
 } RWKernel;
@@ -52,27 +53,45 @@ struct RWKernelPage {
 struct RWKernelTarget {
     const char *architecture;
     const char *path;
-    const char *implementation;
+    const char *language;
     int (*prepare)(KVLangRuntime *, RWKernel *, const RWKernelTarget *, const uint8_t *, uint64_t, bool);
     int (*execute)(KVLangRuntime *, const RWKernel *, const uint64_t *, uint64_t *, size_t, uint8_t *, const KVLangBindings *);
     int (*unload)(RWKernelPage *);
 };
 
 typedef struct {
-    kvspace_anchor_t definition;
-    const RWKernelTarget *target;
-    const uint8_t *wire;
-} RWKernelImage;
+    uint8_t binding;
+    uint8_t element_width;
+    bool variable_length;
+} RWKernelParameter;
+
+typedef struct {
+    const char *name;
+    const char *owner;
+    const char *path;
+    const kvspace_anchor_t *library;
+} RWKernelRequest;
 
 extern const RWKernelTarget rwkernel_native;
 const RWKernelTarget *rwkernel_cuda_target(void);
+#ifdef KVLANG_CUDA
+int rwkernel_cuda_allocate(KVLangRuntime *runtime, KVLangSlice path, const char *type, size_t bytes);
+#endif
 const RWKernel *rwkernel_builtin(const char *name);
+int rwkernel_acquire(KVLangRuntime *runtime, RWKernelRequest request, const RWKernel **result);
+int rwkernel_release(KVLangRuntime *runtime, int status);
+int rwkernel_dispatch(KVLangRuntime *runtime, const RWKernel *kernel, const uint64_t *reads,
+                      uint64_t *writes, size_t rows, uint8_t *types, const KVLangBindings *bindings);
 int rwkernel_release_page(RWKernelPage **link);
-int rwkernel_check_scalar_parameters(void *space, const RWKernel *kernel);
-int rwkernel_image(void *space, const kvspace_anchor_t *library, const char *name, RWKernelImage *image);
+int rwkernel_parameters(void *space, const RWKernel *kernel, RWKernelParameter *parameters);
+bool rwkernel_tail_call(KVLangRuntime *runtime, RWKernelRequest request, uint32_t row);
 
 static inline bool rwkernel_accepts(uint8_t allowed, uint8_t actual, uint64_t bits) {
     return (allowed & actual) && (actual == RWKERNEL_INT64 || actual == RWKERNEL_FLOAT64 || actual == RWKERNEL_UTF32 ||
                                   actual == RWKERNEL_UTF8 || actual == RWKERNEL_ASCII ||
                                   (actual == RWKERNEL_BOOL && bits <= 1));
+}
+
+static inline bool rwkernel_array_parameter(uint8_t type) {
+    return type == RWKERNEL_READ_ARRAY || type == RWKERNEL_WRITE_ARRAY || type == RWKERNEL_INPLACE_ARRAY;
 }

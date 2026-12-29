@@ -93,10 +93,10 @@ static std::unique_ptr<Module> clangSource(llvm::LLVMContext &context, const Imp
     static auto headers = compilerHeaders();
     auto files = llvm::makeIntrusiveRefCnt<llvm::vfs::OverlayFileSystem>(headers);
     auto tree = llvm::makeIntrusiveRefCnt<llvm::vfs::InMemoryFileSystem>();
-    for (auto &[path, bytes] : entry.files)
+    for (auto &[path, bytes] : entry.source.files)
         tree->addFile(path, 0, llvm::MemoryBuffer::getMemBuffer(path == key ? source : bytes));
     auto root = key.substr(0, key.rfind('/') + 1);
-    if (entry.files.contains(root + "rwkernel_argument.h"))
+    if (entry.source.files.contains(root + "rwkernel_argument.h"))
         tree->addHardLink(root + "../rwkernel_argument.h", root + "rwkernel_argument.h");
     files->pushOverlay(tree);
     clang::FileSystemOptions locations;
@@ -260,8 +260,8 @@ static llvm::Function *importSource(Module &module, const Implementation &entry,
         parameters = prototype = "const uint8_t *left,uint64_t left_length,const uint8_t *right,uint64_t right_length";
         arguments = "left,left_length,right,right_length";
     }
-    string key = cSourceKey(entry.name);
-    string source = "#include <stdint.h>\n#line 1 \"" + key + "\"\n" + entry.files.at(key) + "\n" + result +
+    const auto &key = entry.source.main;
+    string source = "#include <stdint.h>\n#line 1 \"" + key + "\"\n" + entry.source.files.at(key) + "\n" + result +
                     " rwkernel" + leaf + "(" + (prototype.empty() ? "void" : prototype) + ");\n";
     string call = "rwkernel" + leaf + "(" + arguments + ")";
     if (!standalone) {
@@ -748,7 +748,7 @@ static void lowerFunction(Module &module, const Function &function, uint32_t reg
         fields.emplace(&operand, std::pair{path, result});
     };
     for (auto &[row, step] : function.rows) {
-        if (step.target == "compactarray/_shape" && !saved.contains(step.writes.front().name))
+        if (step.target == "ndarray/_shape" && !saved.contains(step.writes.front().name))
             saved[step.writes.front().name] = builder.CreateAlloca(word, builder.getInt64(offsetof(KVLangArrayBinding, dimensions) / sizeof(uint64_t) + 1));
         for (auto &input : step.reads) {
             allocateField(input);
@@ -1084,18 +1084,18 @@ static void lowerFunction(Module &module, const Function &function, uint32_t reg
             if (step.target == "_eq") present = builder.CreateNot(present);
             Value *value = output.type == "bool" ? builder.CreateZExt(present, word) : builder.CreateLoad(word, memberValue);
             builder.CreateStore(value, slots.at(output.name));
-        } else if (arrayRead(step.target) || step.target == "compactarray/_set") {
+        } else if (arrayRead(step.target) || step.target == "ndarray/_set") {
             auto &output = step.writes.front();
             requireBinding(output.name);
-            bool write = step.target == "compactarray/_set";
+            bool write = step.target == "ndarray/_set";
             auto view = builder.CreateIntToPtr(write ? load(output) : arguments[0], builder.getPtrTy());
             auto field = [&](size_t offset) -> Value * {
                 return builder.CreateLoad(word, builder.CreateConstGEP1_64(builder.getInt8Ty(), view, offset));
             };
-            if (step.target == "compactarray/_shape") {
+            if (step.target == "ndarray/_shape") {
                 auto axes = builder.CreateConstGEP1_64(builder.getInt8Ty(), view, offsetof(KVLangArrayBinding, dimensions));
                 calls.bindShape(output.name, axes, field(offsetof(KVLangArrayBinding, rank)));
-            } else if (step.target == "compactarray/_numel") {
+            } else if (step.target == "ndarray/_numel") {
                 builder.CreateStore(field(offsetof(KVLangArrayBinding, elements)), slots.at(output.name));
             } else {
                 auto array = builder.CreateLoad(builder.getPtrTy(), view);
@@ -1192,7 +1192,7 @@ static void lowerFunction(Module &module, const Function &function, uint32_t reg
         }
         for (auto &output : step.writes) {
             if ((!step.function || step.memberWrite) && written.contains(output.name)) {
-                uint8_t marker = step.target == "compactarray/_set" ? RWKERNEL_WRITE_ARRAY :
+                uint8_t marker = step.target == "ndarray/_set" ? (output.isMember() ? RWKERNEL_STRUCTURE_VIEW : RWKERNEL_WRITE_ARRAY) :
                                  output.type == "[]char/utf32" ? RWKERNEL_WRITE_TEXT :
                                  step.memberWrite ? loopInput(output.type) :
                                  function.recovery.contains(output.name) ? 1 : scalar(output.type);

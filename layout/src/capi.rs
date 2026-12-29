@@ -81,22 +81,20 @@ pub extern "C" fn kvlangLayoutPublishDefinition(
     finish(result, std::ptr::null_mut(), 0, error, capacity)
 }
 
-#[no_mangle]
-pub extern "C" fn kvlangLayoutVisitSource(
+type SourceVisitor = extern "C" fn(*mut std::ffi::c_void, u32, i32, *const u8, usize, *const u8, usize, u64, i32, i32, *const u8, usize);
+
+fn visit_definition(
     library: &Kv,
     name: *const c_char,
-    source: *const u8,
-    length: usize,
+    source: Option<(*const u8, usize)>,
     context: *mut std::ffi::c_void,
-    emit: extern "C" fn(*mut std::ffi::c_void, u32, i32, *const u8, usize, *const u8, usize, u64, i32, i32, *const u8, usize),
+    emit: SourceVisitor,
     error: *mut c_char,
     capacity: u32,
 ) -> i32 {
     use crate::code::Cell;
     let result = catch_unwind(|| {
-        let bytes = unsafe { std::slice::from_raw_parts(source, length) };
-        let text = std::str::from_utf8(bytes).map_err(|message| message.to_string())?;
-        crate::code::visit_source(library, cstr(name), text, |row, column, cell| {
+        let collect = |row, column, cell: Cell<'_>| {
             let mut position = crate::scanner::Pos::default();
             let mut characters = std::borrow::Cow::Borrowed(&[][..]);
             let (name, kind, bits) = match cell {
@@ -121,13 +119,47 @@ pub extern "C" fn kvlangLayoutVisitSource(
             emit(context, row, column, name.as_ptr(), name.len(), kind.as_ptr(), kind.len(), bits,
                  position.line, position.col, characters.as_ptr(), characters.len());
             Ok(())
-        })
+        };
+        match source {
+            Some((address, length)) => {
+                let bytes = unsafe { std::slice::from_raw_parts(address, length) };
+                let text = std::str::from_utf8(bytes).map_err(|message| message.to_string())?;
+                crate::code::visit_source(library, cstr(name), text, collect)
+            }
+            None => crate::code::visit_function(library, cstr(name), collect),
+        }
     });
     match result {
         Ok(Ok(loop_candidate)) => i32::from(loop_candidate),
         Ok(Err(message)) => finish(Ok(Err(message)), std::ptr::null_mut(), 0, error, capacity),
         Err(panic) => finish(Err(panic), std::ptr::null_mut(), 0, error, capacity),
     }
+}
+
+#[no_mangle]
+pub extern "C" fn kvlangLayoutVisitSource(
+    library: &Kv,
+    name: *const c_char,
+    source: *const u8,
+    length: usize,
+    context: *mut std::ffi::c_void,
+    emit: SourceVisitor,
+    error: *mut c_char,
+    capacity: u32,
+) -> i32 {
+    visit_definition(library, name, Some((source, length)), context, emit, error, capacity)
+}
+
+#[no_mangle]
+pub extern "C" fn kvlangLayoutVisitFunction(
+    library: &Kv,
+    name: *const c_char,
+    context: *mut std::ffi::c_void,
+    emit: SourceVisitor,
+    error: *mut c_char,
+    capacity: u32,
+) -> i32 {
+    visit_definition(library, name, None, context, emit, error, capacity)
 }
 
 #[no_mangle]
@@ -235,18 +267,17 @@ pub extern "C" fn kvlangLayoutPrintlib(
 
 #[no_mangle]
 pub extern "C" fn kvlangLayoutPrintstack(
-    vid: *const c_char,
+    vid: u64,
     dsn: *const c_char,
     out: *mut c_char,
     out_cap: u32,
     err_out: *mut c_char,
     err_cap: u32,
 ) -> i32 {
-    let vid = cstr(vid).to_string();
     let dsn = cstr(dsn).to_string();
     let r = catch_unwind(|| -> Result<String, String> {
         let mut kv = Kv::conn(&dsn);
-        Ok(printstack(&mut kv, &vid))
+        Ok(printstack(&mut kv, vid))
     });
     match r {
         Ok(Ok(s)) => {
@@ -416,6 +447,7 @@ fn define_rwkernel_core(
         last.ty.push_str("...");
     }
     let decl = crate::ast::RwkernelDecl {
+        architecture: String::new(),
         implementation: None,
         comments: Vec::new(),
         sig: crate::ast::FuncSig {

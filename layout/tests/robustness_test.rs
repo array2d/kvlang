@@ -131,6 +131,39 @@ fn user_label_errors_are_positioned() {
 }
 
 #[test]
+fn named_blocks_inherit_the_function_exit_only_at_the_end() {
+    let mut library = store();
+    let source = "
+        def tail() -> () { last: { value:int64 = 1 } }
+        def nested() -> () { outer: { inner: {} } }
+        def explicit() -> () { last: { return } }
+        def repeat() -> () { _goto(again)\n again: { _goto(again) } }
+        def middle() -> () { first: { value:int64 = 1 }\n value = 2 }
+        def conditional(*int64 #input) -> (*int64 #output) {
+            value:int64 = 0
+            first: { if (*input > 0) { value = 1 } }
+            value + 2 -> *output
+        }
+    ";
+    compile(&mut library.kv, source).unwrap();
+    for (name, expected) in [
+        ("tail", &["_goto", "_copy", "_return"][..]),
+        ("nested", &["_goto", "_goto", "_return"]),
+        ("explicit", &["_goto", "_return"]),
+        ("repeat", &["_goto", "_goto"]),
+        ("middle", &["_goto", "_copy", "_copy", "_return"]),
+    ] {
+        let instructions = plane(&mut library.kv, name);
+        let operations: Vec<_> = instructions.values().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(operations, expected, "{name}");
+    }
+    let conditional = plane(&mut library.kv, "conditional");
+    let mut tail = conditional.values().rev().map(|(operation, _)| operation.as_str());
+    assert_eq!(tail.next(), Some("_return"));
+    assert_eq!(tail.next(), Some("_add"));
+}
+
+#[test]
 fn targeted_label_is_entered_by_fallthrough() {
     let top = "def f(*int64 #c) -> (inplace *int64 #r) {\n\tif (*c == 1) {\n\t\t_goto(L)\n\t}\n\t1 -> *r\n\tL: {\n\t\t*r + 10 -> *r\n\t\treturn\n\t}\n}\n";
     assert!(vet(top).is_ok());
@@ -165,6 +198,64 @@ fn vet_rejects_what_compile_rejects() {
     assert!(vet(good).is_ok());
     let mut s = store();
     compile(&mut s.kv, good).unwrap();
+}
+
+#[test]
+fn ndarray_and_map_use_independent_keys_and_iteration() {
+    let source = "def total() -> (*int64 #result) {
+        data:[3]int64 = [10, 20, 30]
+        data/:'[int64]'int64 = {}
+        99 -> data/5
+        sum:int64 = 0
+        for (number in data) { sum = sum + number }
+        for (member in data/) { sum = sum + member }
+        sum -> *result
+    }";
+    let mut library = store();
+    compile(&mut library.kv, source).unwrap();
+    let steps = plane(&mut library.kv, "total");
+    for operation in ["ndarray/_fill", "ndarray/_numel", "ndarray/_at", "map/_new", "kvspace/_listlen", "kvspace/_listat"] {
+        assert_eq!(steps.values().filter(|(name, _)| name == operation).count(), 1, "{operation}: {steps:?}");
+    }
+}
+
+#[test]
+fn array_coordinates_use_expressions_on_both_sides() {
+    let source = "def fill(*int64 #width) -> (inplace *[8]int64 #output) {
+        offsets:[2]int64 = [1, 2]
+        row:int64 = 1
+        41 -> (*output)[row × *width + 2]
+        (*output)[row × *width + offsets[0]] = (*output)[row × *width + 2] + 1
+    }
+    def scatter(*int64 #row, *int64 #column) -> (inplace *[2,4]int64 #matrix) {
+        55 -> (*matrix)[*row - 1, *column + 1]
+    }";
+    let formatted = kvlanglayout::format(source).unwrap();
+    assert!(formatted.contains("41 -> (*output)[row × *width + 2]"), "{formatted}");
+    assert!(formatted.contains("(*output)[row × *width + offsets[0]] = (*output)[row × *width + 2] + 1"));
+    assert_eq!(kvlanglayout::format(&formatted).unwrap(), formatted);
+    let mut library = store();
+    compile(&mut library.kv, source).unwrap();
+    let fill = plane(&mut library.kv, "fill");
+    let scatter = plane(&mut library.kv, "scatter");
+    let operations = fill.values().map(|(name, _)| name.as_str()).collect::<Vec<_>>();
+    assert_eq!(operations.iter().filter(|&&op| op == "ndarray/_set").count(), 2);
+    assert_eq!(operations.iter().filter(|&&op| op == "ndarray/_at").count(), 2);
+    assert_eq!(scatter[&1].0, "_sub");
+    assert_eq!(scatter[&2].0, "_add");
+    assert_eq!(scatter[&3].0, "ndarray/_set");
+    for row in 1..=2 {
+        let result = slot(&mut library.kv, &format!("/lib/scatter/.text/@[2]int32:{row},1"));
+        assert_eq!(scatter[&3].1[row - 1], result);
+    }
+    compile(&mut library.kv, &formatted).unwrap();
+    assert_eq!(plane(&mut library.kv, "fill"), fill);
+    assert_eq!(plane(&mut library.kv, "scatter"), scatter);
+    for invalid in ["1.5", "true", "row,", "row 1", "", "row +"] {
+        let source = source.replacen("row × *width + 2", invalid, 1);
+        assert!(compile(&mut library.kv, &source).is_err(), "{source}");
+        assert_eq!(plane(&mut library.kv, "fill"), fill);
+    }
 }
 
 #[test]
@@ -243,6 +334,7 @@ fn struct_defaults_preserve_typed_paths_and_element_bytes() {
     pair:[2]int64=[4,5]
     narrow:[2,2]int16=[1,-2,3,-4]
     ones:[3]uint8=[1 ...]
+    projection:[28,4096,32,34]uint8
     cleared:[1]uint32=[]
     flags:[2]bool=[true,false]
     chinese:[]char/utf32="汉"
@@ -256,6 +348,7 @@ fn struct_defaults_preserve_typed_paths_and_element_bytes() {
         ("pair", [4i64, 5].into_iter().flat_map(i64::to_le_bytes).collect()),
         ("narrow", [1i16, -2, 3, -4].into_iter().flat_map(i16::to_le_bytes).collect()),
         ("ones", vec![1; 3]),
+        ("projection", vec![]),
         ("cleared", vec![0; 4]),
         ("flags", vec![1, 0]),
         ("chinese", ('汉' as u32).to_le_bytes().to_vec()),
@@ -265,6 +358,7 @@ fn struct_defaults_preserve_typed_paths_and_element_bytes() {
         assert!(!value.is_empty(), "{field}");
         assert_eq!(body(&value), expected, "{field}");
     }
+    assert_eq!(kv.langtype_of("/lib/Point/projection"), "[28,4096,32,34]uint8");
     assert_eq!(kv.langtype_of("/lib/Point/narrow"), "[2,2]int16");
     let before = kv.get_one("/lib/Point/pair");
     for invalid in [

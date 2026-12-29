@@ -26,7 +26,7 @@ class Flow {
     bool loopInstruction(const Instruction &step) const {
         if (step.target == function.name || step.target == "_return") return false;
         if (!primitive(step.target) && !step.function && !step.utf32Access() && !numericConversion(step.target) &&
-            !arrayRead(step.target) && step.target != "compactarray/_set" && step.implementation != integerMemberLookup &&
+            !arrayRead(step.target) && step.target != "ndarray/_set" && step.implementation != integerMemberLookup &&
             step.implementation != integerMemberAddress &&
             library.implementationTarget(step.target) != "compute")
             return false;
@@ -64,13 +64,15 @@ class Flow {
             const auto &group = function.bindingSlot(step.writes.front());
             return local(group) || function.outputGroup(group.name);
         }
-        if (step.target == "string/_char" || step.target == "string/_slice" || step.target == "compactarray/_shape")
+        if (step.target == "string/_char" || step.target == "string/_slice" || step.target == "ndarray/_shape")
             return step.writes.size() == 1 && local(step.writes.front()) && !step.writes.front().name.empty();
-        if (step.target == "compactarray/_set") {
+        if (step.target == "ndarray/_set") {
             if (step.writes.size() != 1 || step.reads.size() < 2) return false;
             const auto &array = step.writes.front();
+            const auto &root = function.bindingSlot(array);
             return loopInput(array.type) == RWKERNEL_READ_ARRAY && !array.name.empty() &&
-                   (local(array) || std::ranges::any_of(function.outputs, [&](const Operand &parameter) {
+                   (local(array) || (loopInput(root.type) == RWKERNEL_STRUCTURE_VIEW && function.inplace.contains(root.name)) ||
+                    std::ranges::any_of(function.outputs, [&](const Operand &parameter) {
                         return array.name == parameter.name && array.type == parameter.type;
                     }));
         }
@@ -122,7 +124,7 @@ class Flow {
         for (auto block = loop.getLoopPreheader(); block; block = block->getSinglePredecessor()) {
             auto previous = block->getSinglePredecessor();
             if (!previous || previous->isEntryBlock() || !block->getSingleSuccessor() ||
-                instruction(block).target == "compactarray/_set" ||
+                instruction(block).target == "ndarray/_set" ||
                 instruction(block).memberWrite || !loopInstruction(instruction(block)))
                 break;
             prefix.insert(block);
@@ -190,9 +192,9 @@ class Flow {
                     }
                     if (pointer) step.writes.front() = function.bindingSlot(step.writes.front());
                 }
-                if (step.memberWrite || step.target == "compactarray/_set") {
+                if (step.memberWrite || step.target == "ndarray/_set") {
                     const auto &container = function.bindingSlot(step.writes.front());
-                    string allocator = step.target == "compactarray/_set" ? "compactarray/_fill" :
+                    string allocator = step.target == "ndarray/_set" ? "ndarray/_fill" :
                                        loopInput(container.type) == RWKERNEL_STRUCTURE_VIEW ? "struct/_new" : "map/_new";
                     bool parameter = container.name.starts_with("*[0,");
                     if (!parameter && !std::ranges::any_of(function.rows, [&](const auto &item) {
@@ -224,11 +226,6 @@ class Flow {
             for (auto &[name, position] : uses) {
                 if (region.inplace.contains(name) || (name.starts_with('*') && definitions.contains(name)) ||
                     (name.starts_with("[0,") && uses.contains("*" + name)) || !needed(entry, name, &body)) continue;
-                if (function.inplace.contains(name) && scalar(bind(position).type) && !definitions.contains(name)) {
-                    missed.push_back({instructionKey(function.name, position.first),
-                                      "read-only region needs a binding for possibly uninitialized " + name});
-                    return;
-                }
                 if (!initialized(entry, name)) {
                     missed.push_back({instructionKey(function.name, position.first),
                                       "no dominating initialization for " + name});
@@ -244,7 +241,7 @@ class Flow {
             vector<Operand> recovery;
             for (auto &[name, position] : definitions) {
                 const auto &operation = region.rows.at(position.first).target;
-                if (operation == "compactarray/_shape" || operation == "string/_slice") {
+                if (operation == "ndarray/_shape" || operation == "string/_slice") {
                     if (region.inplace.contains(name)) {
                         missed.push_back({instructionKey(function.name, position.first), operation + " needs a separate local result"});
                         return;
@@ -320,7 +317,7 @@ class Flow {
                 reject(blocked, !dominance.dominates(header, blocked)
                                   ? "can also be reached outside this loop"
                               : step.function ? "requires a recursive frame or non-scalar bindings"
-                              : !primitive(step.target) && !step.target.starts_with("compactarray/")
+                              : !primitive(step.target) && !step.target.starts_with("ndarray/")
                                   ? "requires runtime dispatch in extracted loops"
                                   : "uses an unsupported operand type or nonlocal slot");
                 continue;
@@ -348,7 +345,7 @@ class Flow {
                 Blocks body;
                 while (!covered.contains(exit)) {
                     auto &step = instruction(exit);
-                    if (boundary(step) || step.successors.size() != 1 || step.target == "compactarray/_set")
+                    if (boundary(step) || step.successors.size() != 1 || step.target == "ndarray/_set")
                         break;
                     body.insert(exit);
                     exit = exit->getSingleSuccessor();

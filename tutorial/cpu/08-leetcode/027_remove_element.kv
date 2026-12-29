@@ -1,0 +1,36 @@
+// 027: Remove Element — 原地移除指定值
+// 算法: 读写指针，跳过等于 val 的元素
+// 来源: LeetCode #27
+// 期望输出:
+//   k = 2
+//   k = 2
+//   2
+//   2
+def remove_element(*int64 #value) -> (inplace *[]int64 #numbers, *int64 #length) {
+	count:int64 = ndarray/_numel(*numbers)
+	read:int64 = 0
+	write:int64 = 0
+	while (read < count) {
+		current:int64 = (*numbers)[read]
+		if (current != *value) {
+			ndarray/_set(write, current) -> *numbers
+			write + 1 -> write
+		}
+		read + 1 -> read
+	}
+	write -> *length
+}
+
+def test() -> () {
+	first:[]int64 = [3, 2, 2, 3]
+	remove_element(3) -> (first, length:int64)
+	_println("k =", length)
+	second:[]int64 = [2, 3, 2]
+	remove_element(3) -> (second, length)
+	_println("k =", length)
+	index:int64 = 0
+	while (index < length) {
+		_println(second[index])
+		index + 1 -> index
+	}
+}

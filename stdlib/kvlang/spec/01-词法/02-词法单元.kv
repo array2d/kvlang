@@ -27,7 +27,7 @@ return  if  else  for  while  break  continue
 
 词法器将 `def`、`lib`、`in`、`None`、`true`、`false` 和类型名识别为 `Ident`，解析时按上下文解释。
 
-`def Point/` 定义结构体，`def foo()` 定义普通函数，`def _foo()` 定义读写码。三类互斥。`struct`、`rwfunc`、`rwkernel` 仅表示语义类别。
+`def Point/` 定义结构体，`def foo()` 定义普通函数，`def _foo() -> ()` 定义读写码。三类互斥。`struct`、`rwfunc`、`rwkernel` 仅表示语义类别。
 
 ## 最长匹配
 

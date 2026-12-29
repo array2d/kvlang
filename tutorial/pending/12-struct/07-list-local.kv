@@ -1,0 +1,24 @@
+// 期望输出:
+//   60
+def Node/ {
+	val:int64=0
+	next:*Node/=None
+}
+
+def sum_list(*Node/ #head) -> (*int64 #sum) {
+	head -> cur:*/lib/Node/
+	0 -> *sum
+	while (cur != None) {
+		(*cur)/val -> v:int64
+		*sum + v -> *sum
+		(*cur)/next -> cur
+	}
+}
+
+def test() -> () {
+	n3/:Node/ = {val=30}
+	n2/:Node/ = {val=20 next=vthread/_abskey(n3/)}
+	n1/:Node/ = {val=10 next=vthread/_abskey(n2/)}
+	sum_list(n1/) -> s:int64
+	_println(s)
+}

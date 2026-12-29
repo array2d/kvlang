@@ -216,19 +216,51 @@ impl Func {
     }
 }
 
+pub(crate) const RWKERNEL_LANGUAGES: [&str; 3] = ["c", "cuda", "rust"];
+pub(crate) const DEFAULT_ARCHITECTURE: &str = "cpu";
+
+pub(crate) fn architecture_suffix(architecture: &str) -> String {
+    match architecture {
+        DEFAULT_ARCHITECTURE => String::new(),
+        _ => format!(" on {architecture}"),
+    }
+}
+
+#[derive(Clone)]
+pub enum RwkernelSource {
+    C(String),
+    Cuda(String),
+}
+
+impl RwkernelSource {
+    pub fn content(&self) -> (&'static str, &str) {
+        match self {
+            Self::C(source) => ("c", source),
+            Self::Cuda(source) => ("cuda", source),
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct RwkernelDecl {
-    pub implementation: Option<String>,
+    pub architecture: String,
+    pub implementation: Option<RwkernelSource>,
     pub comments: Vec<String>,
     pub sig: FuncSig,
     pub pkg: String,
 }
 
 impl RwkernelDecl {
+    pub fn origin(&self) -> &'static str {
+        if self.implementation.is_some() { "inline" } else { "file" }
+    }
+
     pub fn sig_string(&self) -> String {
         let mut definition = self.sig.sig_string("def");
-        if let Some(source) = &self.implementation {
-            definition.push_str(&format!(" {{\n    c = {}\n}}", raw_string_lit(source)));
+        definition.push_str(&architecture_suffix(&self.architecture));
+        if let Some(implementation) = &self.implementation {
+            let (language, source) = implementation.content();
+            definition.push_str(&format!(" {{\n    {language} = {}\n}}", raw_string_lit(source)));
         }
         definition
     }
@@ -319,6 +351,7 @@ pub struct Expr {
 pub const DEREF_OP: &str = "*";
 
 pub const MEMBER_READ_OP: &str = "=";
+pub const ABSOLUTE_STACK_KEY_OP: &str = "vthread/abskey";
 
 impl Expr {
     pub fn call_name(&self) -> String {
@@ -331,6 +364,14 @@ impl Expr {
 
     pub fn is_leaf(&self) -> bool {
         self.op.is_empty()
+    }
+
+    pub fn integer_constant(&self) -> Option<&str> {
+        match self.args.as_slice() {
+            [number] if number.lit == LitKind::LitInt && self.call_kind == CallKind::Syntax
+                && super::builtin::is_int_kind(&self.op) => Some(&number.val),
+            _ => None,
+        }
     }
 
     pub fn is_array_literal(&self) -> bool {
@@ -462,6 +503,9 @@ impl Expr {
             }
             return s;
         }
+        if self.call_kind == CallKind::Syntax && self.op == "ndarray/at" {
+            return subscript(&self.args[0].string_prec(200), &self.args[1..]);
+        }
         if self.call_kind == CallKind::Syntax && self.op == "map/new" {
             return group_literal(&self.args, self.named_members);
         }
@@ -569,7 +613,7 @@ impl Instruction {
                 if a.quote != 0 {
                     format!("\"{}", a.val)
                 } else {
-                    a.val.clone()
+                    a.integer_constant().unwrap_or(&a.val).to_owned()
                 }
             })
             .collect();
@@ -601,12 +645,9 @@ impl Instruction {
     }
 }
 
-fn idx_string(e: &Expr) -> String {
-    if e.quote == b'"' {
-        format!("\"{}\"", e.val)
-    } else {
-        e.to_string()
-    }
+fn subscript(base: &str, indices: &[Expr]) -> String {
+    let coordinates = indices.iter().map(Expr::to_string).collect::<Vec<_>>().join(", ");
+    if base.starts_with('*') { format!("({base})[{coordinates}]") } else { format!("{base}[{coordinates}]") }
 }
 
 impl fmt::Display for Instruction {
@@ -615,21 +656,14 @@ impl fmt::Display for Instruction {
             Some(e) => e,
             None => return write!(f, ""),
         };
-        let writes = self.join_typed_writes();
-        if e.op == "set" && e.args.len() >= 3 && self.arrow_left {
-            let base = e.args[0].to_string();
-            let idx = idx_string(&e.args[1]);
-            let val = e.args[2].to_string();
-            return write!(f, "{base}[{idx}]{}{val}", self.left_arrow());
-        }
-        let mut s = e.to_string();
-        if e.op == "at" && e.args.len() >= 2 {
-            if e.args[1].quote == b'"' {
-                s = format!("{}.{}", e.args[0], e.args[1].val);
-            } else {
-                s = format!("{}[{}]", e.args[0], e.args[1]);
-            }
-        }
+        let mut writes = self.join_typed_writes();
+        let mut s = if e.call_kind == CallKind::Syntax && e.op == "ndarray/set" {
+            let (value, indices) = e.args.split_last().unwrap();
+            writes = subscript(&writes, indices);
+            value.to_string()
+        } else {
+            e.to_string()
+        };
         if !self.writes.is_empty() {
             if self.arrow_left {
                 s = format!("{writes}{}{s}", self.left_arrow());

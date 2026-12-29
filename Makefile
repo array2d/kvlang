@@ -27,10 +27,17 @@ endif
         status clear clear-headers clear-all \
         kvspace-libs kvlang-xvalue check-kvspace-head stale-gate
 
-all: stale-gate layout runtimec3
+all: stale-gate layout runtimec3 rwkernelcuda
 
 test: all
 	python3 tutorial/test.py --no-build --kvspace=shm:///tmp/kvlang-test.shm
+
+.PHONY: test-cuda
+test-cuda: KVLANG_CUDA = ON
+test-cuda: rwkernelcuda
+	cmake --build build/runtimec3 --target test_cuda -j
+	ctest --test-dir build/runtimec3 --output-on-failure -R '^cuda$$'
+	python3 -B tutorial/cuda/test.py
 
 .PHONY: benchmark
 benchmark:
@@ -44,8 +51,14 @@ v9: layout
 	cmake --install build/v9 --prefix "$(CURDIR)"
 
 KVLANG_CUDA ?= OFF
+.PHONY: rwkernelcuda
+rwkernelcuda: runtimec3
+	cmake --build build/runtimec3 --target rwkernelcuda -j
+	cmake --install build/runtimec3 --prefix "$(CURDIR)" --component Tools
+
 runtimec3: layout
 	cmake -S runtimec3 -B build/runtimec3 -DCMAKE_BUILD_TYPE=Release -DKVLANG_CUDA=$(KVLANG_CUDA) \
+	  -DKVLANG_RWKERNEL_DIRECTORIES="$(KVLANG_RWKERNEL_DIRECTORIES)" \
 	  -DKVSPACE_INCLUDE_DIRECTORY="$(KVSPACE_INCLUDE_DIRECTORY)"
 	cmake --build build/runtimec3 --target kvlangrun -j
 	cmake --install build/runtimec3 --prefix "$(CURDIR)" --component Runtime
@@ -110,6 +123,7 @@ endef
 BIN_OWNERS := \
 	kvspace=kvspace-cli \
 	kvlang=runtimec3 \
+	rwkernelcuda=rwkernelcuda \
 	v9=v9 \
 	kvlanglayout=layout
 
@@ -164,10 +178,10 @@ kvspace-frontend: stale-gate
 	@$(call kvspace_require,KVSPACE_SRC,kvspace-frontend,kvspace)
 	cmake -S "$(KVSPACE_SRC)" -B build/kvspace -DCMAKE_BUILD_TYPE=Release
 	cmake --build build/kvspace --target kvspace -j
+	find -L build/kvspace -maxdepth 1 \( -name 'libkvspace.*.dylib' -o -name 'libkvspace.so.*' \) \
+	  ! -samefile build/kvspace/libkvspace.$(SHARED_LIBRARY_SUFFIX) -exec rm -f {} +
 	mkdir -p $(LIB)
-	# 通配而不是 `.so*`：macOS 的产物是 `libkvspace.dylib`，写死 `.so` 在 darwin 上
-	# 必然 `No such file or directory`。`libkvspace.*` 两平台各自只匹配该库自己的
-	# 产物（Linux 的 `.so` / `.so.1` / `.so.1.0.0`，macOS 的 `.dylib`）。
+	rm -f $(LIB)/libkvspace.*.dylib $(LIB)/libkvspace.so.*
 	cp -P build/kvspace/libkvspace.* $(LIB)/
 
 KVLANG_XVALUE_COMMIT := $(shell python3 -c 'import json; print(json.load(open("deps.json"))["kvlangxvalue"])')
@@ -244,7 +258,7 @@ clean:
 SUDO    ?= sudo
 LIBDIRS := /usr/lib/kvspace /usr/lib/x86_64-linux-gnu /usr/lib /lib/x86_64-linux-gnu /lib /usr/local/lib
 BINDIRS := /usr/bin /bin /usr/local/bin
-BINS    := kvlang kvlanglayout kvspace
+BINS    := kvlang kvlanglayout kvspace rwkernelcuda
 HDRDIRS := /usr/include/kvspace /usr/include/kvlang /usr/local/include/kvspace /usr/local/include/kvlang
 PCDIRS  := /usr/lib/x86_64-linux-gnu/pkgconfig /usr/lib/pkgconfig /usr/local/lib/pkgconfig
 

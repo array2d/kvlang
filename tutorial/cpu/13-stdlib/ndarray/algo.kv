@@ -1,0 +1,38 @@
+// 期望输出:
+//   last= 20
+//   sum= 90
+//   min_max= 5 40
+//   argmin_max= 2 1
+//   find= 1 4 -1
+//   contains= true false
+//   count= 2 0
+//   eq= true false
+//   sorted_before= false
+//   sorted_after= true
+//   sorted_elems= 5 10 15 20 20 40
+//   bsearch= 3 -1
+//   rev_ends= 40 5
+//   filled= 7 7
+def test() -> () {
+	a:[]int64 = [10, 40, 5, 15, 20]
+	_println("last=", ndarray/last(a))
+	_println("sum=", ndarray/sum(a))
+	_println("min_max=", ndarray/min(a), ndarray/max(a))
+	_println("argmin_max=", ndarray/argmin(a), ndarray/argmax(a))
+	b:[]int64 = [10, 20, 5, 15, 20, 40]
+	_println("find=", ndarray/find(b, 20), ndarray/rfind(b, 20), ndarray/find(b, 99))
+	_println("contains=", ndarray/contains(b, 15), ndarray/contains(b, 99))
+	_println("count=", ndarray/count(b, 20), ndarray/count(b, 99))
+	c:[]int64 = [10, 40, 5, 15, 20]
+	_println("eq=", ndarray/eq(a, c), ndarray/eq(a, b))
+	_println("sorted_before=", ndarray/is_sorted(b))
+	s:[]int64 = ndarray/sort(b)
+	_println("sorted_after=", ndarray/is_sorted(s))
+	_println("sorted_elems=", s[0], s[1], s[2], s[3], s[4], s[5])
+	u:[]int64 = ndarray/sort(a)
+	_println("bsearch=", ndarray/binary_search(u, 20), ndarray/binary_search(u, 99))
+	rev:[]int64 = ndarray/reverse(u)
+	_println("rev_ends=", ndarray/first(rev), ndarray/last(rev))
+	ndarray/_fill(7) -> f:[5]int64
+	_println("filled=", ndarray/first(f), ndarray/last(f))
+}

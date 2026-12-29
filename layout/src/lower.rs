@@ -170,11 +170,6 @@ fn is_container_type(t: &str) -> bool {
     t == "map" || super::kvkind::is_map_langtype(t)
 }
 
-fn is_container_ty(ty: &str) -> bool {
-    let t = ty.trim_start_matches(['*', '@']);
-    super::kvkind::is_map_langtype(t) || t.starts_with('/')
-}
-
 pub fn check_group_name(name: &str, kind: &str) -> Result<(), String> {
     let group = name.ends_with('/');
     if kind.is_empty() || kind.split('|').any(|item| super::langtype::is_xvaluegroup(item) == group) {
@@ -238,7 +233,7 @@ fn visit_source_keys(expression: &Expr, visit: &mut impl FnMut(&str)) {
         "" if expression.quote == 0 && expression.lit == LitKind::LitNone
             && !is_none_lit(expression) && literal_text_kind(&expression.val).is_none() => visit(&expression.val),
         ast::DEREF_OP if expression.args[0].is_leaf() => visit(&format!("*{}", expression.args[0].val)),
-        MEMBER_READ_OP | "key/abs" if expression.args.len() > 1 => {
+        MEMBER_READ_OP if expression.args.len() > 1 => {
             visit(&expression.member_path());
             for key in &expression.args[1..] {
                 if key.quote == 0 && key.lit == LitKind::LitNone {
@@ -314,13 +309,13 @@ fn check_subscript_expr(
     addr: &[&str],
     diags: &mut Vec<Diagnostic>,
 ) {
-    if e.op == "compactarray/at" && !e.args.is_empty() {
+    if e.op == "ndarray/at" && !e.args.is_empty() {
         let base = &e.args[0];
         if base.is_leaf() && !addr.contains(&base.val.as_str()) {
             if let Some(t) = tm.get(&base.val) {
                 let msg = if is_container_type(t) {
                     Some(format!(
-                        "`[]` 下标不能用于容器 `{}`（类型 {}）；容器成员访问用 `{}/key`，`[]` 仅限 compact array",
+                        "`[]` 下标不能用于容器 `{}`（类型 {}）；容器成员访问用 `{}/key`，`[]` 仅限 ndarray",
                         base.val, t, base.val
                     ))
                 } else if t.starts_with('*') {
@@ -555,7 +550,7 @@ fn annotate_returns_inst(inst: &mut Instruction, sigs: &SigTable) {
         Some(e) if !e.is_leaf() => e,
         _ => return,
     };
-    if matches!(e.op.as_str(), "compactarray/set" | "string/set" | "key/abs") {
+    if matches!(e.op.as_str(), "ndarray/set" | "string/set" | ast::ABSOLUTE_STACK_KEY_OP) {
         return;
     }
     let sym = symbol::lookup(&e.op);
@@ -584,7 +579,7 @@ pub fn sig_lookup<'a>(signatures: &'a SigTable, expression: &Expr) -> Option<&'a
     signatures.get(&expression.call_name())
 }
 
-fn is_fixed_width_array(ty: &str) -> bool {
+pub(crate) fn is_fixed_width_array(ty: &str) -> bool {
     let t = ty.trim_start_matches('*');
     let Some(rest) = t.strip_prefix('[') else {
         return false;
@@ -629,7 +624,7 @@ fn desugar_string_subscript_expr(e: &mut Expr, tm: &HashMap<String, String>) {
     for argument in e.args.iter_mut() {
         desugar_string_subscript_expr(argument, tm);
     }
-    if e.op != "compactarray/at" || e.args.len() != 2 {
+    if e.op != "ndarray/at" || e.args.len() != 2 {
         return;
     }
     let Some(base) = e.args.first() else { return };
@@ -653,7 +648,8 @@ pub fn lower_func(fn_: &Func, structs: &StructTable, signatures: &SigTable) -> R
     let mut lg = LabelGen { n: 0, err: None };
     let mut targets = HashSet::new();
     collect_goto_targets(&fn_.body, &mut targets);
-    let mut body = terminate(lower_body(&fn_.body, &mut lg, None, &tm, &targets, true));
+    let mut body = lower_body(pending_statements(&fn_.body), &mut lg, None, &tm, &targets, true);
+    terminate(&mut body);
     lower_assignments(&mut body, &mut lg, &tm, structs, signatures)?;
     if let Some(e) = lg.err {
         return Err(format!("{}: {e}", fn_.sig.name));
@@ -785,22 +781,16 @@ fn return_inst() -> Stmt {
     })
 }
 
-fn terminate(mut body: Vec<Stmt>) -> Vec<Stmt> {
-    for st in &mut body {
-        if let Stmt::Scope(s) = st {
-            if s.synthetic {
-                s.body = terminate(std::mem::take(&mut s.body));
-            }
+fn terminate(body: &mut Vec<Stmt>) {
+    let length = body.len();
+    for (index, statement) in body.iter_mut().enumerate() {
+        let Stmt::Scope(block) = statement else { continue };
+        if block.synthetic || index + 1 == length {
+            terminate(&mut block.body);
         }
     }
-    match body.last() {
-        None => vec![return_inst()],
-        Some(Stmt::Instruction(s)) if is_terminator(s) => body,
-        Some(Stmt::Scope(_)) => body,
-        _ => {
-            body.push(return_inst());
-            body
-        }
+    if !matches!(body.last(), Some(Stmt::Scope(_))) && !preamble_ends_with_terminator(body) {
+        body.push(return_inst());
     }
 }
 
@@ -837,19 +827,20 @@ fn collect_goto_targets(stmts: &[Stmt], targets: &mut HashSet<String>) {
     }
 }
 
+fn pending_statements(body: &[Stmt]) -> Vec<&Stmt> {
+    body.iter().rev().collect()
+}
+
 fn lower_body(
-    stmts: &[Stmt],
+    mut pending: Vec<&Stmt>,
     lg: &mut LabelGen,
     lc: Option<&LoopCtx>,
     tm: &HashMap<String, String>,
     targets: &HashSet<String>,
     adjacent: bool,
 ) -> Vec<Stmt> {
-    if stmts.is_empty() {
-        return Vec::new();
-    }
     let mut preamble: Vec<Stmt> = Vec::new();
-    for (i, st) in stmts.iter().enumerate() {
+    while let Some(st) = pending.pop() {
         match st {
             Stmt::Instruction(s) => {
                 let need_flatten = match &s.expr {
@@ -865,24 +856,28 @@ fn lower_body(
                 preamble.push(st.clone());
             }
             Stmt::If(s) => {
-                let cont = lower_body(&stmts[i + 1..], lg, lc, tm, targets, false);
+                let cont = lower_body(pending, lg, lc, tm, targets, false);
                 return lower_if_with_cont(&preamble, s, cont, lg, lc, tm, targets);
             }
             Stmt::While(s) => {
-                let cont = lower_body(&stmts[i + 1..], lg, lc, tm, targets, false);
+                let cont = lower_body(pending, lg, lc, tm, targets, false);
                 return lower_while_with_cont(&preamble, s, cont, lg, lc, tm, targets);
             }
             Stmt::Scope(s) => {
-                let mut s = s.clone();
-                s.body = lower_body(&s.body, lg, lc, tm, targets, true);
                 let enters_directly = preamble.is_empty() && adjacent && targets.contains(&s.label);
                 if !preamble_ends_with_terminator(&preamble) && !enters_directly {
                     preamble.push(goto_label(&s.label));
                 }
-                let mut out = preamble;
-                out.push(Stmt::Scope(s));
-                out.extend(lower_body(&stmts[i + 1..], lg, lc, tm, targets, true));
-                return out;
+                pending.extend(s.body.iter().rev());
+                let (body, blocks) = split_insts_and_blocks(lower_body(pending, lg, lc, tm, targets, true));
+                preamble.push(Stmt::Scope(ast::ScopeStmt {
+                    comments: s.comments.clone(),
+                    synthetic: s.synthetic,
+                    label: s.label.clone(),
+                    body,
+                }));
+                preamble.extend(blocks);
+                return preamble;
             }
             Stmt::Break(_) | Stmt::Continue(_) => {
                 let is_break = matches!(st, Stmt::Break(_));
@@ -901,7 +896,7 @@ fn lower_body(
                 return preamble;
             }
             Stmt::For(s) => {
-                let cont = lower_body(&stmts[i + 1..], lg, lc, tm, targets, false);
+                let cont = lower_body(pending, lg, lc, tm, targets, false);
                 return lower_for_with_cont(&preamble, s, cont, lg, lc, tm, targets);
             }
         }
@@ -925,11 +920,11 @@ fn lower_if_with_cont(
     let merge_label = lg.next("merge");
 
     let then_ = inject_goto(
-        lower_body(&s.then_, lg, lc, tm, targets, false),
+        lower_body(pending_statements(&s.then_), lg, lc, tm, targets, false),
         &merge_label,
     );
     let else_ = inject_goto(
-        lower_body(&s.else_, lg, lc, tm, targets, false),
+        lower_body(pending_statements(&s.else_), lg, lc, tm, targets, false),
         &merge_label,
     );
     let (then_insts, mut then_blocks) = split_insts_and_blocks(then_);
@@ -995,7 +990,7 @@ fn lower_while_with_cont(
         continue_label: cond_label.clone(),
     };
     let body_ = inject_goto(
-        lower_body(&s.body, lg, Some(&body_lc), tm, targets, false),
+        lower_body(pending_statements(&s.body), lg, Some(&body_lc), tm, targets, false),
         &cond_label,
     );
     let (body_insts, mut body_blocks) = split_insts_and_blocks(body_);
@@ -1086,7 +1081,7 @@ fn lower_for_with_cont(
     } else {
         init_body.push(Stmt::Instruction(Instruction {
             comments: Vec::new(),
-            expr: Some(ast::call("compactarray/numel", vec![ast::leaf(&iter_slot)])),
+            expr: Some(ast::call("ndarray/numel", vec![ast::leaf(&iter_slot)])),
             writes: vec![len_slot.clone()],
             write_types: Vec::new(),
             arrow_left: false,
@@ -1127,7 +1122,7 @@ fn lower_for_with_cont(
         break_label: exit_label.clone(),
         continue_label: cond_label.clone(),
     };
-    let body_inner = lower_body(&s.body, lg, Some(&body_lc), tm, targets, false);
+    let body_inner = lower_body(pending_statements(&s.body), lg, Some(&body_lc), tm, targets, false);
     let mut body_insts = Vec::new();
     if is_container {
         body_insts.push(Stmt::Instruction(Instruction {
@@ -1153,7 +1148,7 @@ fn lower_for_with_cont(
         body_insts.push(Stmt::Instruction(Instruction {
             comments: Vec::new(),
             expr: Some(ast::call(
-                "compactarray/at",
+                "ndarray/at",
                 vec![ast::leaf(&iter_slot), ast::leaf(&idx_slot)],
             )),
             writes: vec![s.var.clone()],
@@ -1224,6 +1219,10 @@ fn flatten_expr_with(e: &Expr, lg: &mut LabelGen, extra: &mut Vec<Stmt>) -> Expr
     let presence = matches!(e.op.as_str(), "==" | "!=") && e.args.iter().any(is_none_lit);
     let mut new_args = Vec::with_capacity(e.args.len());
     for arg in &e.args {
+        if e.call_kind != ast::CallKind::Syntax && arg.integer_constant().is_some() {
+            new_args.push(arg.clone());
+            continue;
+        }
         if arg.op == ast::DEREF_OP && arg.args[0].is_leaf() {
             new_args.push(ast::leaf(&format!("*{}", arg.args[0].val)));
             continue;
@@ -1725,7 +1724,7 @@ fn record_inst_sets(
         }
     }
     let nullable_lookup = (symbol::lookup(&op).word == "assign" && reads.len() > 1)
-        || matches!(op.as_str(), "scatterarray/at" | "kvspace/get");
+        || op == "kvspace/get";
     let mut concat_conflict = None;
     let types = per_write_types(s, tm, structs, &mut concat_conflict);
     for (j, w) in s.writes.iter().enumerate() {
@@ -1812,6 +1811,12 @@ pub fn is_cast_op(op: &str) -> bool {
     )
 }
 
+fn stack_pointer_type(name: &str, types: &HashMap<String, String>, structures: &StructTable) -> String {
+    resolve_slot_type(name, types, structures, types)
+        .filter(|kind| !kind.is_empty())
+        .map(|kind| format!("*{kind}"))
+        .unwrap_or_default()
+}
 
 fn infer_op_type(
     opcode: &str,
@@ -1923,9 +1928,8 @@ fn infer_op_type(
     if operation.cmp {
         return "bool".to_string();
     }
-    if opcode == "key/abs" {
-        let t = reads.first().map(|r| slot_type(r, tm)).unwrap_or_default();
-        return format!("*{t}");
+    if opcode == ast::ABSOLUTE_STACK_KEY_OP {
+        return stack_pointer_type(&reads[0], tm, structs);
     }
     if is_cast_op(opcode) {
         return opcode.to_string();
@@ -1935,20 +1939,18 @@ fn infer_op_type(
     }
     match opcode {
         "kvlen"
-        | "compactarray/numel"
-        | "compactarray/dim"
+        | "ndarray/numel"
         | "kvspace/listlen"
         | "string/len"
         | "string/ord"
         | "string/cmp"
         | "string/find"
         | "string/parseint"
-        | "compactarray/bodylen"
-        | "scatterarray/len" => {
+        | "xvalue/bodylen" => {
             return "int64".to_string();
         }
-        "compactarray/langtype" => return "[]char/utf8".to_string(),
-        "compactarray/shape" => return "[]int64".to_string(),
+        "xvalue/langtype" => return "[]char/utf8".to_string(),
+        "ndarray/shape" => return "[]int64".to_string(),
         "kvlang/resolvekey" => {
             let base = reads.first().map(|parent| {
                 resolve_slot_type(parent, tm, structs, tm).unwrap_or_else(|| slot_type(parent, tm))
@@ -2015,38 +2017,11 @@ fn infer_op_type(
             }
             return format!("[{}]{}", reads.len(), kind);
         }
-        "compactarray/at" | "scatterarray/at" => {
-            if !reads.is_empty() {
-                if let Some(t) = tm.get(&format!("{}.0", reads[0])) {
-                    return t.clone();
-                }
-                if let Some(t) = tm.get(&reads[0]) {
-                    if opcode == "scatterarray/at" {
-                        if let Some(v) = container_value(t) {
-                            return v;
-                        }
-                    } else if let Some(e) = container_elem(t) {
-                        return e;
-                    }
-                }
-            }
-            return String::new();
-        }
-        "compactarray/set" => {
-            if let Some(last) = reads.last() {
-                let t = slot_type(last, tm);
-                if !t.is_empty() {
-                    tm.entry(format!("{}.0", last)).or_insert(t);
-                }
-            }
-            return String::new();
-        }
-        "compactarray/newreshape" => {
-            return if !reads.is_empty() {
-                slot_type(&reads[0], tm)
-            } else {
-                String::new()
-            };
+        "ndarray/at" => {
+            return reads.first()
+                .and_then(|slot| resolve_slot_type(slot, tm, structs, tm))
+                .and_then(|kind| container_elem(&kind))
+                .unwrap_or_default();
         }
         _ => {}
     }
@@ -2262,7 +2237,7 @@ fn exact_kind(
             .and_then(|a| exact_kind(a, declared, stable))?;
         return Some(deref_value_type(&inner).to_string());
     }
-    if op == "key/abs" {
+    if op == ast::ABSOLUTE_STACK_KEY_OP {
         let inner = e
             .args
             .first()
@@ -2287,10 +2262,7 @@ fn exact_kind(
         return Some(ty);
     }
     match word.as_str() {
-        "compactarray/at"
-        | "scatterarray/at"
-        | "scatterarray/newcompact"
-        | "compactarray/newreshape" => {
+        "ndarray/at" => {
             let base = e.args.first()?;
             let t = exact_kind(base, declared, stable)?;
             return container_elem(&t);
@@ -2307,16 +2279,14 @@ fn exact_kind(
         "isnullptr" | "math/isnan" | "math/isinf" | "math/isfinite" => return Some("bool".to_string()),
         "sign" => return Some("int64".to_string()),
         "kvlen"
-        | "compactarray/numel"
-        | "compactarray/dim"
+        | "ndarray/numel"
         | "kvspace/listlen"
         | "string/len"
         | "string/ord"
         | "string/cmp"
         | "string/find"
         | "string/parseint"
-        | "compactarray/bodylen"
-        | "scatterarray/len"
+        | "xvalue/bodylen"
         | "random.int63" => return Some("int64".to_string()),
         "random/intn" | "random.uint64" | "string/parseuint" => {
             return Some("uint64".to_string())
@@ -2418,7 +2388,7 @@ fn collect_inst_stability(
             sources.entry(w.clone()).or_default().push(e.clone());
         }
     }
-    if e.op == "key/abs" {
+    if e.op == ast::ABSOLUTE_STACK_KEY_OP {
         if let Some(a) = e.args.first() {
             if a.is_leaf() {
                 disq.insert(a.val.clone());
@@ -2745,55 +2715,9 @@ pub fn call_result_type(
             concat_result_encoding(&types)
         }
         "kvspace/listat" => container_key_type(argument_types.first()?.as_deref()?),
-        "scatterarray/newscatter" => compact_to_scatter(argument_types.first()?.as_deref()?),
-        "scatterarray/newcompact" => scatter_to_compact(argument_types.first()?.as_deref()?),
-        "compactarray/newslice" => compact_argument_type(argument_types.first()?.as_deref()?),
-        "compactarray/at" => container_elem(argument_types.first()?.as_deref()?),
-        "compactarray/newreinterpret" => reinterpret_target_type(
-            argument_literals
-                .get(1)
-                .and_then(|literal| literal.as_deref()),
-        ),
+        "ndarray/at" => container_elem(argument_types.first()?.as_deref()?),
         _ => None,
     }
-}
-
-fn compact_to_scatter(ty: &str) -> Option<String> {
-    let t = ty.trim_start_matches('*');
-    if super::kvkind::is_map_langtype(t) || !t.starts_with('[') {
-        return None;
-    }
-    let element = container_elem(t)?;
-    Some(format!("'[int64]'{element}"))
-}
-
-fn scatter_to_compact(ty: &str) -> Option<String> {
-    let t = ty.trim_start_matches('*');
-    if !super::kvkind::is_map_langtype(t) {
-        return None;
-    }
-    let value = container_value(t)?;
-    if value.is_empty() {
-        return None;
-    }
-    Some(format!("[]{value}"))
-}
-
-fn compact_argument_type(ty: &str) -> Option<String> {
-    let t = ty.trim_start_matches('*');
-    if super::kvkind::is_map_langtype(t) || !t.starts_with('[') {
-        return None;
-    }
-    Some(t.to_string())
-}
-
-fn reinterpret_target_type(literal: Option<&str>) -> Option<String> {
-    let text = literal?.trim();
-    if text.is_empty() || crate::langtype::has_union(text) || !crate::langtype::valid_langtype(text)
-    {
-        return None;
-    }
-    Some(text.to_string())
 }
 
 pub fn container_key_type(ty: &str) -> Option<String> {
@@ -2966,6 +2890,9 @@ pub(crate) fn field_body(ty: &str, default: Option<&Expr>) -> Result<Vec<u8>, St
         });
     }
     if !ty.starts_with('[') { return field_scalar(ty, default); }
+    if default.is_none() && ty.strip_prefix("[]").is_some_and(super::langtype::valid_scalar) {
+        return Ok(Vec::new());
+    }
     let (dimensions, kind) = super::kvkind::parse_langtype(ty);
     if dimensions.is_empty() || dimensions.len() > 64 || dimensions.iter().any(|size| *size <= 0) {
         return Err(invalid());
@@ -2974,7 +2901,7 @@ pub(crate) fn field_body(ty: &str, default: Option<&Expr>) -> Result<Vec<u8>, St
     let zero = field_scalar(&kind, None)?;
     if count > u32::MAX as usize / zero.len() { return Err(invalid()); }
     match default {
-        None => Ok(zero.repeat(count)),
+        None => Ok(Vec::new()),
         Some(value) if value.op == "[]" && value.args.is_empty() => Ok(zero.repeat(count)),
         Some(value) if value.op == "[...]" && value.args.len() == 1 => {
             Ok(field_scalar(&kind, value.args.first())?.repeat(count))
@@ -3175,9 +3102,10 @@ fn expr_result_type(
     if sym.cmp {
         return "bool".to_string();
     }
-    if e.op == "key/abs" {
-        let t = e.args.first().map(|a| arg_type(a, tm)).unwrap_or_default();
-        return format!("*{t}");
+    if e.op == ast::ABSOLUTE_STACK_KEY_OP {
+        let argument = &e.args[0];
+        let name = if argument.op == MEMBER_READ_OP { argument.member_path() } else { argument.val.clone() };
+        return stack_pointer_type(&name, tm, structs);
     }
     if e.op == "kvlang/resolvekey" {
         let base = e.args.first().map(|a| arg_type(a, tm)).unwrap_or_default();
@@ -3379,17 +3307,16 @@ fn walk_inst(
     check_declared_write_slots(s, tm, annotated, diags);
     check_implicit_deref_member(e, tm, declared, diags);
     check_resolve_write_slot(s, e, tm, diags);
-    if (e.op == "compactarray/set") && e.args.len() >= 2 {
-        if let Some(w) = s.writes.first() {
-            if let Some(cty) = declared.get(w) {
-                let elem = container_elem(cty);
-                if let Some(kind) = elem {
-                    if builtin::is_num_kind(&kind) {
-                        if let Some(v) = e.args.last() {
-                            check_element(&kind, v, tm, diags);
-                        }
-                    }
-                }
+    if e.op == "ndarray/set" {
+        if let Some((value, coordinates)) = e.args.split_last() {
+            for coordinate in coordinates {
+                check_assignable("int64", &arg_type(coordinate, tm), diags);
+            }
+            let element = s.writes.first()
+                .and_then(|name| resolve_slot_type(name, tm, structs, declared))
+                .and_then(|array| container_elem(&array));
+            if let Some(kind) = element.filter(|kind| builtin::is_num_kind(kind)) {
+                check_element(&kind, value, tm, diags);
             }
         }
     }
@@ -3440,7 +3367,7 @@ fn walk_inst(
         if ty.is_empty() || ty.contains('|') || ty.starts_with('@') {
             return;
         }
-        if (e.is_array_literal() || e.op == "compactarray/fill") && ty.starts_with('[') {
+        if (e.is_array_literal() || e.op == "ndarray/fill") && ty.starts_with('[') {
             let packed = e.op == "[]" && !e.args.is_empty() || e.args.len() > 1;
             if packed && is_fixed_width_array(&ty) {
                 let dimensions = &ty[1..ty.find(']').unwrap()];
@@ -3673,7 +3600,7 @@ fn record_inst_inplace_usage(
                 positions.insert(inst.writes[0].clone(), base);
             }
         }
-        if matches!(e.op.as_str(), "compactarray/set" | "string/set") {
+        if matches!(e.op.as_str(), "ndarray/set" | "string/set") {
             facts.reads.extend(writes.iter().cloned());
         }
         if !e.is_leaf() {
@@ -3740,7 +3667,7 @@ enum Origin {
 fn location_base(expression: &Expr) -> Option<&str> {
     match expression.op.as_str() {
         "" if expression.quote == 0 && expression.lit == LitKind::LitNone => Some(&expression.val),
-        ast::DEREF_OP | "kvlang/resolvekey" | "key/abs" | MEMBER_READ_OP => {
+        ast::DEREF_OP | "kvlang/resolvekey" | ast::ABSOLUTE_STACK_KEY_OP | MEMBER_READ_OP => {
             expression.args.first().and_then(location_base)
         }
         _ => None,
@@ -3794,7 +3721,7 @@ impl<'a> ParameterPaths<'a> {
                 }
                 let kind = paths.declared.get(destination).map(String::as_str).unwrap_or("");
                 let origin = match location_base(expression).map(inplace_slot_base) {
-                    Some(name) if expression.op == "key/abs" && expression.args[0].is_leaf() => {
+                    Some(name) if expression.op == ast::ABSOLUTE_STACK_KEY_OP => {
                         Origin::Address(name)
                     }
                     Some(name) if expression.op == "kvlang/resolvekey" && paths.string_base(&name) => {
@@ -3816,7 +3743,7 @@ impl<'a> ParameterPaths<'a> {
                         .map(|name| Origin::Entry(name.to_owned()))
                         .unwrap_or(Origin::Unknown),
                     None if matches!(expression.op.as_str(), "map/new" | "struct/new")
-                        || (!kind.starts_with('*') && is_container_ty(kind)) =>
+                        || super::langtype::is_xvaluegroup(kind) =>
                     {
                         Origin::Local
                     }
@@ -3938,7 +3865,7 @@ impl<'a> ParameterPaths<'a> {
                 self.check(&name, Access::Read, Value)?;
                 return self.check(&parent, access, self.parent_scope(&parent, Some(&name), scope)?);
             }
-            if !matches!(operation, "kvlang/resolvekey" | ast::DEREF_OP | MEMBER_READ_OP | "key/abs") {
+            if !matches!(operation, "kvlang/resolvekey" | ast::DEREF_OP | MEMBER_READ_OP | ast::ABSOLUTE_STACK_KEY_OP) {
                 return Err(format!("动态路径 {expression} 无法追溯到参数"));
             }
         }
@@ -3977,7 +3904,6 @@ impl<'a> ParameterPaths<'a> {
                     | "kvspace/watch",
                     0,
                 ) => (Key, Access::Read),
-                ("key/abs", 0) if argument.quote != 0 => (Key, Access::Read),
                 _ if expression.call_kind == ast::CallKind::Rwfunc => ((self.scope)(operation, false, index), Access::Read),
                 _ => (Value, Access::Read),
             };
@@ -4250,7 +4176,7 @@ fn check_implicit_deref_member(
 
 #[cfg(test)]
 mod call_result_type_tests {
-    use super::{call_result_type, container_key_type};
+    use super::{call_result_type, container_key_type, container_value};
 
     fn types(items: &[&str]) -> Vec<Option<String>> {
         items.iter().map(|item| Some((*item).to_string())).collect()
@@ -4313,104 +4239,15 @@ mod call_result_type_tests {
     }
 
     #[test]
-    fn form_transforms_are_symmetric_and_fail_closed() {
+    fn ndarray_index_and_map_member_have_distinct_types() {
+        let map = "'[int64]'float64";
         assert_eq!(
-            call_result_type(
-                "scatterarray/newscatter",
-                &types(&["[]int64"]),
-                &no_literals()
-            ),
-            Some("\'[int64]\'int64".to_string())
-        );
-        assert_eq!(
-            call_result_type(
-                "scatterarray/newcompact",
-                &types(&["\'[int64]\'int64"]),
-                &no_literals()
-            ),
-            Some("[]int64".to_string())
-        );
-        assert_eq!(
-            call_result_type(
-                "scatterarray/newscatter",
-                &types(&["\'[int64]\'int64"]),
-                &no_literals()
-            ),
-            None
-        );
-        assert_eq!(
-            call_result_type(
-                "scatterarray/newcompact",
-                &types(&["[]int64"]),
-                &no_literals()
-            ),
-            None
-        );
-        assert_eq!(
-            call_result_type(
-                "compactarray/newslice",
-                &types(&["[]int64"]),
-                &no_literals()
-            ),
-            Some("[]int64".to_string())
-        );
-        assert_eq!(
-            call_result_type(
-                "compactarray/newslice",
-                &types(&["\'[int64]\'int64"]),
-                &no_literals()
-            ),
-            None
-        );
-        assert_eq!(
-            call_result_type("compactarray/at", &types(&["[]int64"]), &no_literals()),
+            call_result_type("ndarray/at", &types(&["*[2,3]int64"]), &no_literals()),
             Some("int64".to_string())
         );
-    }
-
-    #[test]
-    fn reinterpret_reads_the_literal_but_still_validates_it() {
-        let with = |text: &str| vec![None, Some(text.to_string())];
-        assert_eq!(
-            call_result_type(
-                "compactarray/newreinterpret",
-                &types(&["[]int64"]),
-                &with("[]uint8")
-            ),
-            Some("[]uint8".to_string())
-        );
-        assert_eq!(
-            call_result_type(
-                "compactarray/newreinterpret",
-                &types(&["[]int64"]),
-                &with("int64|float64")
-            ),
-            None
-        );
-        assert_eq!(
-            call_result_type(
-                "compactarray/newreinterpret",
-                &types(&["[]int64"]),
-                &with("garbage")
-            ),
-            None
-        );
-        assert_eq!(
-            call_result_type(
-                "compactarray/newreinterpret",
-                &types(&["[]int64"]),
-                &with("")
-            ),
-            None
-        );
-        assert_eq!(
-            call_result_type(
-                "compactarray/newreinterpret",
-                &types(&["[]int64"]),
-                &no_literals()
-            ),
-            None
-        );
+        assert_eq!(call_result_type("ndarray/at", &types(&[map]), &no_literals()), None);
+        assert_eq!(container_value(map), Some("float64".to_string()));
+        assert_eq!(container_value("[2,3]int64"), None);
     }
 
     #[test]
@@ -4420,7 +4257,7 @@ mod call_result_type_tests {
             Some("[]char/utf32".to_string())
         );
         assert_eq!(
-            call_result_type("compactarray/fill", &types(&["[]int64"]), &no_literals()),
+            call_result_type("ndarray/fill", &types(&["[]int64"]), &no_literals()),
             None
         );
         assert_eq!(container_key_type("int64"), None);

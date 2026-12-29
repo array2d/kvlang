@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// TestNativeDataTo：json/to 对 kvlang 原生数据（/ 目录树 + compact ndarray + 散 key 数组）序列化。
+// TestNativeDataTo：json/to 对 kvlang 原生数据（/ 目录树 + ndarray + 整数键 map）序列化。
 func TestNativeDataTo(t *testing.T) {
 	c := rtConn(t)
 	defer disconnect(c)
@@ -23,14 +23,14 @@ func TestNativeDataTo(t *testing.T) {
 		t.Errorf("dir got %s", got)
 	}
 	if got, _ := json.Marshal(build(c, "/b")); string(got) != `[1,2,3]` {
-		t.Errorf("compact got %s", got)
+		t.Errorf("ndarray got %s", got)
 	}
 
 	if err := write(c, "/d/scat", []interface{}{json.Number("10"), json.Number("20"), json.Number("30")}); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := json.Marshal(build(c, "/d")); string(got) != `{"p":1,"q":2,"scat":[10,20,30]}` {
-		t.Errorf("dir with scatter got %s", got)
+		t.Errorf("dir with map got %s", got)
 	}
 }
 
@@ -39,7 +39,7 @@ func TestLocalContainer(t *testing.T) {
 	c := rtConn(t)
 	defer disconnect(c)
 
-	// object 局部变量：混合类型 + compact 数组成员
+	// object 局部变量：混合类型 + ndarray成员
 	if err := write(c, "/rt/profile", map[string]any{
 		"name": "alice", "age": json.Number("42"),
 		"active": true, "score": json.Number("3.14"),
@@ -51,7 +51,7 @@ func TestLocalContainer(t *testing.T) {
 		t.Errorf("obj got %s", got)
 	}
 
-	// map 局部变量：整型散 key 数组
+	// map 局部变量：整型整数键 map
 	if err := write(c, "/rt/map", []interface{}{json.Number("10"), json.Number("20"), json.Number("30")}); err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestLocalContainer(t *testing.T) {
 		t.Errorf("map got %s", got)
 	}
 
-	// map 局部变量：字符串散 key 数组
+	// map 局部变量：字符串整数键 map
 	if err := write(c, "/rt/tags", []interface{}{"a", "b", "c"}); err != nil {
 		t.Fatal(err)
 	}

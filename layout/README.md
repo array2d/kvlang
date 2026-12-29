@@ -30,8 +30,8 @@
 
 ## layout 与 v9 的边界
 
-`rwfunc foo` 在 kvlang 层有函数体。`rwkernel _foo` 只能声明签名，调用点可以直接写 `_foo(...)`。
-layout 按名称末段的前缀判断调用类别，无需运行时清单。显式声明可以提供类型和 `inplace` 约束。
+`def foo() -> () { … }` 定义有 KVLang 函数体的普通函数。末段以 `_` 开头的名称专属读写码。
+layout 按名称末段区分调用类别，无需运行时清单。普通函数定义和调用处均不能指定 `on`。
 
 - `foo()` 写入 `rwfunc` 槽，目标为 `/lib/foo`。
 - `math/_foo()` 写入 `rwkernel` 槽，目标为 `math/_foo`。是否有实现由执行方判定。
@@ -39,13 +39,109 @@ layout 按名称末段的前缀判断调用类别，无需运行时清单。显�
 
 `rwfunc` 的函数目录以 `/lib/a/foo/` 为例。`.text/[0,0]` 存读参数量、写参数量和变参标记。
 从 `.text/[1,0]` 起，每行的第 0 列存指令，负列存读槽，正列存写槽。
-`.param/[0,-1]` 和 `.param/[0,1]` 分别定义首个读参和写参的类型，写参可带 `inplace`。
-`.src` 保存源码副本。删除函数子树会同时清除这三部分。
-运行时帧中的 `[0,±i]` 仍绑定本次调用的实参。`rwkernel` 声明的参数仍在 `/lib/a/_foo/[0,±i]`。
+普通函数和读写码都用 `.param/[0,-1]` 与 `.param/[0,1]` 定义首个读参与写参。
+两侧都可带 `optional`，写参还可带 `inplace`。调用时栈帧中的 `[0,±i]` 绑定调用方原键。
+普通函数的 `.src` 保留定义对应的原始源码字节。v9 从 KVSpace 读取源码和签名，判定 CPU 融合范围。
+普通函数保留解释路径，编译产物由发布方写入对应读写码的架构目录。
 
-v9 从 `.text/`、`.param/` 和被调用函数判断能否融合。成功时把 CPU 动态库字节写入
-`/rwkernel/<后端>/_foo`，原函数仍可解释执行。拒绝时报告阻断融合的槽位。
-编译器不读取源文件或 `.src`，layout 也不加载编译器和运行时。
+## 在 KVLang 中调用 layout
+
+登记 [`kvlang/_layout`](../rwkernel/kvlang/_layout.c) 后，普通函数可以把一个源码键交给同一个 layout。
+
+```kv
+def install(*[]char/utf32 #source) -> (*[]char/utf32 #result) {
+    kvlang/_layout(*source) -> *result
+}
+```
+
+宿主把定义写入调用者所在的 KVSpace。只有定义时结果为空字符串。有顶层语句时结果按行列出初始化函数名，由调用者另行启动。失败时结果以 `error: ` 开头。新函数登记后再布局引用它的调用者。
+
+在仓库根目录运行下面的例子。第一次执行登记 `square`，第二次执行使用新函数，输出 `9.0`。
+
+```bash
+store="shm://$(mktemp -d)/library"
+bin/kvlanglayout rwkernel "$store" clang rwkernel/kvlang/_layout.c rwkernel/string/_len.c rwkernel/_println.c rwkernel/_copy.c
+bin/kvlanglayout /dev/stdin "$store" <<'KV'
+def prepare() -> () {
+    kvlang/_layout("def square(*float64 #x) -> (*float64 #result) { *x × *x -> *result }") -> status:[]char/utf32
+    if (string/_len(status) > 0) { _println(status) }
+}
+KV
+bin/kvlang run "$store" /lib/prepare
+bin/kvlanglayout /dev/stdin "$store" <<'KV'
+def calculate() -> () {
+    square(3.0) -> value:float64
+    _println(value)
+}
+KV
+bin/kvlang run "$store" /lib/calculate
+```
+
+## 在 KVLang 中读取函数
+
+[`kvlang/_function`](../rwkernel/kvlang/_function.c) 接收完整调用名。它通过 `kvlangLayoutVisitFunction` 检查原始 `.src`、签名和指令表是否一致。检查成功后，写参得到一份可独立读取的 `map`。读取过程不运行目标函数。
+
+接着上例运行下面的代码。输出 `_mul` 和 `float64`，分别来自第一行指令和第一个读形参。
+
+```bash
+bin/kvlanglayout rwkernel "$store" clang rwkernel/kvlang/{_function,_resolvekey}.c rwkernel/ndarray/_fill.c
+bin/kvlanglayout /dev/stdin "$store" <<'KV'
+def inspect() -> () {
+    kvlang/_function("square") -> function/:map
+    function/error -> error:[]char/utf32
+    if (string/_len(error) > 0) {
+        _println(error)
+        return
+    }
+    ndarray/_fill(1,0) -> instruction:[2]int64
+    ndarray/_fill(0,-1) -> parameter:[2]int64
+    function/names/{instruction} -> operation:[]char/utf32
+    function/types/{parameter} -> element:[]char/utf32
+    _println(operation,element)
+}
+KV
+bin/kvlang run "$store" /lib/inspect
+```
+
+先读 `error`，空串表示成功。按坐标读取各字段时，第 0 行是签名，第 1 行起是指令，负列读、正列写，第 0 列是调用。返回表用 `[2]int64` 作为坐标键，便于用 `ndarray/_fill` 构造。原始指令表的键仍是 `[2]int32`。
+
+| 字段（按名称升序） | 键 | 内容 |
+| --- | --- | --- |
+| `columns/`、`lines/` | 行号 | 在函数源码中的列号、行号，从 1 开始 |
+| `flags/` | 坐标 | 形参标记或指令标记。形参的低四位依次为 optional、inplace、指针、地址 |
+| `integers/` | 坐标 | 可直接用于索引和跳转的 int64 常量 |
+| `literals/` | 坐标 | 除 int64 外可直接写回源码的标量常量文本 |
+| `names/` | 坐标 | 形参别名、调用名或操作数名。常量的名称为空 |
+| `reads/`、`writes/` | 行号 | 读、写槽数量，含第 0 行 |
+| `rows` | 单键 | 指令行数 |
+| `types/` | 坐标 | 目标类型，指令第 0 列为 `rwfunc` 或 `rwkernel` |
+| `values/` | 坐标 | 常量的原始类型和二进制值 |
+
+每次读取都会替换整个结果组，失败时先看 `error`。在 KVLang 中可以通过 `integers/{position}` 读取整数，通过 `literals/{position}` 读取其他标量的源码写法。`values/` 保留异构常量，当前可由 KVSpace 接口读取。KVLang 的动态下标只支持值类型已确定的 map。
+
+## 读写码的架构范围
+
+读写码默认使用 `cpu`，例如 `def math/_neg(int64 #value) -> (int64 #result)`。
+其他架构在写参后指定，例如 `on cpu/arm/aarch64` 或 `on gpu/nvidia`。独立源码首行和内联实现共用这条规则。
+C 和 Rust 可登记在 `cpu` 及其子路径下，
+CUDA 可登记在 `gpu`、`gpu/nvidia` 及后者的子路径下。Rust 当前只支持登记独立文件。
+架构路径的每段以小写英文字母开头，后续可用小写英文字母、数字和下划线，保留 `c`、`cuda`、`rust` 作为语言目录名。
+
+同一调用名共用一份 `.param/`。各实现的方向、位置、类型、变参和权限必须一致，形参别名可省略。
+一次布局中，每个架构范围只允许一份实现。同一范围不能混用不同语言，也不能在独立文件与内联来源间覆盖。
+以 `/lib/math/_neg/` 下的 C 实现为例。
+
+- `.src/cpu/c/neg.c` 保存主文件。引用的本地头文件按相对路径存入同一源码目录。
+- `.implementation/` 和架构路径的每一级都是 KVSpace 索引，执行器沿锚点逐段查找。
+- `.implementation/cpu/c/` 下的 `origin` 为 `file` 或 `inline`，`compiler` 标明编译器，`target` 标明 `host`、`slot` 或 `compute` 调度类别。
+- `‥ctime` 在实现登记完成时写入。同一来源原样重放保持时间不变，更新只影响对应的实现目录。
+
+具体目标按完整路径段从长到短选择唯一实现，再检查编译器能否处理其语言。
+例如 `gpu/nvidia/hopper/sm_90` 优先匹配 `gpu/nvidia/hopper`，其次是 `gpu/nvidia` 和 `gpu`。
+仅登记源码不写 `.isa`。发布方用它记录已选的具体架构。更新已选实现或新增匹配度更高的实现会清除该选择。
+
+runtimec3 构建时通过 `kvlanglayout rwkernel --select-c` 一次检查内置目录和 `KVLANG_RWKERNEL_DIRECTORIES` 下的声明。
+每个目录中的相对路径必须与调用名一致，如 `math/_neg.c`。构建只编入目标 CPU 匹配最具体的实现，缺少匹配或同级重名时终止。
 
 ## 为什么读的人不看 Rust 也不影响正确性
 
@@ -64,19 +160,16 @@ store="shm://$(mktemp -d)/library"
 
 | 文件 | 职责 |
 |---|---|
-| `src/scanner.rs` | 词法：源码 → Token 流（手写字符级扫描，非正则/DFA 生成器） |
-| `src/parser.rs` | 语法：Token → AST（手写递归下降 + Pratt 表达式解析） |
-| `src/ast.rs` | AST 定义与 `flat()`（指令 → 操作码 + 读参） |
-| `src/symbol.rs` | 算子表：字形 → 语义名、优先级、是否比较/算术 |
-| `src/lower.rs` | 语义分析与降级：类型推导、特化判定、指令展开 |
-| `src/langtype.rs` / `src/kvkind.rs` | langtype 文法与 wire 形态 |
-| `src/code.rs` | 落盘：把布局结果写进 kvspace |
-| `src/capi.rs` / `src/ffi.rs` | 对 kvspace-durable 的 C ABI |
+| `src/ast.rs` | 抽象语法树及指令的操作码和读参 |
+| `src/capi.rs` / `src/ffi.rs` | 对外 C 接口及 KVSpace 访问 |
+| `src/code.rs` | 检查调用和写槽，向 KVSpace 写入布局结果 |
+| `src/kvkind.rs` / `src/langtype.rs` | 类型的存储形式与文法 |
+| `src/lower.rs` | 类型推导、特化判定和指令展开 |
+| `src/parser.rs` | 递归下降语法分析和 Pratt 表达式解析 |
+| `src/scanner.rs` | 逐字符扫描源码并生成词法单元 |
+| `src/symbol.rs` | 算子名称、语义和优先级 |
 
 ## 改这个目录时
 
-- 改之前先看 `src/*.rs` 顶部的大段注释——那里记着「为什么是这样而不是那样」，
-  包括踩过的坑与当时的实测数据；
-- 改完必须跑 `tutorial/` 回归（那是主要验收手段），而不是只看 `cargo test`；
-- **`bin/` 是 WIP 产物，不能当基准**：测量前先确认 `bin/kvlanglayout` 与
-  `layout/target/release/kvlanglayout` 同代（可执行与 `.so` 是两个产物，各自可能落后）。
+- 运行 `cargo test` 和 `tutorial/` 回归，核对 KVSpace 中的声明、源码和指令表。
+- 测量前确认 `bin/kvlanglayout` 和布局动态库来自同一次构建。

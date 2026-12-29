@@ -1,0 +1,11 @@
+// 期望输出: 0.0, 2.5
+lib tutorial {
+    def activation() -> () {
+        input:[2,2]float64 = [-1.0, -0.5, 0.0, 2.5]
+        cuda/_h2d(input) -> values:[+]float64
+        cuda/_relu() -> values
+        cuda/_d2h(values) -> result:[2,2]float64
+        _println(result[0, 0])
+        _println(result[1, 1])
+    }
+}

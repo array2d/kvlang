@@ -36,20 +36,8 @@ static int load_json(void *space, HostKey key, KVLangSlot value, struct json_obj
     if (status)
         return status;
     kvspace_listing_t listing = {0};
-    status = kvspaceListMembers(space, NULL, 0, &anchor, KVSPACE_KEY_SEGMENTS, &listing);
-    if (status)
-        return status;
-    *out = array ? json_object_new_array() : json_object_new_object();
-    if (!listing.count)
-        return 0;
-    listing.member_capacity = listing.count;
-    listing.data_capacity = listing.bytes;
-    listing.members = calloc(listing.count, sizeof *listing.members);
-    listing.data = malloc(listing.bytes);
-    if (!listing.data || !listing.members)
-        status = -ENOMEM;
-    else
-        status = kvspaceListMembers(space, NULL, 0, &anchor, KVSPACE_KEY_SEGMENTS, &listing);
+    status = slot_list_members(space, &anchor, &listing);
+    if (!status) *out = array ? json_object_new_array() : json_object_new_object();
     for (uint64_t i = 0; !status && i < listing.count; ++i) {
         kvspace_segment_t name = listing.members[i];
         HostKey member = {.parent = &anchor, .member = name};
@@ -79,7 +67,6 @@ static int load_json(void *space, HostKey key, KVLangSlot value, struct json_obj
         if (status)
             json_object_put(child);
     }
-    free(listing.data);
     free(listing.members);
     return status;
 }

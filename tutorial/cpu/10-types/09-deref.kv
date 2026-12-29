@@ -1,0 +1,17 @@
+// 期望输出:
+//   q= 42
+//   x= 100
+//   e= 11
+def test() -> () {
+	42 -> x:int64
+	vthread/_abskey(x) -> p:*int64
+	*p -> q:int64
+	_println("q=", q)
+	100 -> *p
+	_println("x=", x)
+	list:[]int64 = [11, 22, 33]
+	vthread/_abskey(list) -> lp:*[]int64
+	ndarray/_copy(*lp) -> lv:[]int64
+	lv[0] -> e:int64
+	_println("e=", e)
+}

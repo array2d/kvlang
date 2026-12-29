@@ -42,7 +42,7 @@ KVSPACE="$store" bin/kvspace tree /lib/_max/
 KVSPACE="$store" bin/kvspace tree /lib/math/_positive_part/
 ```
 
-`bin/v9 compile "$store" /lib/` 扫描普通函数的 `.src` 和读写码的 `.implementation/c/target`。只登记其他语言的读写码不计入 CPU 编译统计。显式指定这类读写码时，v9 报告缺少 C 实现。只需加速普通函数时，执行 `bin/v9 compile "$store" /lib/ --rwfunc-only`。目录级 `check` 也接受这个选项。v9 仍从 KVSpace 读取调用链上的 C 源码参与融合。上例可以生成 `math/_positive_part`，同时保留 `_max` 的源码，跳过它的独立发布。仍需单独调用的外语读写码要有可用的宿主实现或另外发布的产物。
+`bin/v9 compile "$store" /lib/` 扫描普通函数的 `.src` 和读写码中匹配本机架构的 `.implementation/<架构>/c/target`。只登记其他语言的读写码不计入 CPU 编译统计。显式指定这类读写码时，v9 报告缺少 C 实现。只需加速普通函数时，执行 `bin/v9 compile "$store" /lib/ --rwfunc-only`。目录级 `check` 也接受这个选项。v9 仍从 KVSpace 读取调用链上的 C 源码参与融合。上例可以生成 `math/_positive_part`，同时保留 `_max` 的源码，跳过它的独立发布。仍需单独调用的外语读写码要有可用的宿主实现或另外发布的产物。
 
 ## 定义与实现
 
@@ -51,9 +51,9 @@ KVSPACE="$store" bin/kvspace tree /lib/math/_positive_part/
 | KVSpace 键或目录 | 作用 |
 | --- | --- |
 | `/lib/_max` | 手写读写码的参数数量与定义身份 |
-| `/lib/_max/.implementation/c/` | 编译器、来源、调度类别、实现时间。目标键的属性记录源码摘要 |
+| `/lib/_max/.implementation/cpu/c/` | 编译器、来源、调度类别、实现时间。目标键的属性记录源码摘要 |
 | `/lib/_max/.param/[0,-1]` | 第一个读参的类型、别名和权限 |
-| `/lib/_max/.src/c/max.c` | 主文件的原始 C 源码，同语言的头文件按相对路径保存 |
+| `/lib/_max/.src/cpu/c/max.c` | 主文件的原始 C 源码，同语言的头文件按相对路径保存 |
 | `/lib/math/_positive_part` | 编译入口的参数数量及来源 `math/positive_part` |
 | `/lib/math/_positive_part/.isa` | 发布时写入的执行架构，如 `cpu/arm/aarch64` 或 `cpu/x86/x86_64` |
 | `/lib/math/_positive_part/.param/[0,1]` | 编译后第一个写参 `int64 #result` |
@@ -88,7 +88,7 @@ KVSPACE="$store" bin/kvspace tree /lib/math/_positive_part/
 
 ## C 实现和签名
 
-独立 C 文件的首行机器声明只写 `def` 签名。源文件 `rwkernel/_max.c` 声明 `def _max(int64 #left, int64 #right) -> (int64 #result)`，实现符号为 `rwkernel_max`。使用内联形式时，在定义块内写 `c = r#"…"#`。同一调用名的同语言实现只能有一个来源。当前编译链覆盖 C 源码，尚未把任意共享库或静态库的函数路径当作可调用入口。
+独立 C 文件首行写 `def` 签名，默认架构为 `cpu`。源文件 `rwkernel/_max.c` 声明 `def _max(int64 #left, int64 #right) -> (int64 #result)`，实现符号为 `rwkernel_max`。使用内联形式时，在定义块内写 `c = r#"…"#`。同一调用名先按目标架构的完整路径段取最长匹配，再检查实现语言与调度类别。若读写码已绑定其他设备，v9 保留调用边界。当前编译链覆盖 C 源码，尚未把任意共享库或静态库的函数路径当作可调用入口。
 
 | 调度类别，按名称升序 | 处理方式 |
 | --- | --- |
@@ -102,7 +102,7 @@ KVSPACE="$store" bin/kvspace tree /lib/math/_positive_part/
 
 ## 发射、写入和恢复
 
-解释器按 `.text/` 执行。虚拟线程 42 的第二帧位于 `/vthread/@uint64:42/@uint32:2/`。帧内 `‥lib` 指向原定义，`‥callpc` 和 `‥returnpc` 记录调用与返回位置。线程级 `‥pc` 保存当前栈号和行号，`‥status` 保存运行状态。局部变量名形成叶子键，形参别名只指称参数位。
+解释器按 `.text/` 执行。虚拟线程 42 的第二帧位于 `/vthread/@uint64:42/@uint32:2/`。线程的 `‥pc`、帧内的 `‥callpc` 和 `‥returnpc` 分别记录当前、调用与返回位置，类型均为 `[2]uint32`，依次存放帧号和行号。帧内的 `‥lib` 指向原定义，线程的 `‥status` 保存运行状态。局部变量名形成叶子键，形参别名只指称参数位。
 
 - 子帧 `[0,-1]` 和 `[0,1]` 保存调用者原键的二进制路径。逐层转交保留路径。读写码由运行时绑定目标键，无需解引用 KVLang 指针。原生入口中的标量、引用或临时视图仅在本次发射中有效。
 - 未绑定的 `optional` 位编码长度为零。`isnullptr(p)` 检查参数位本身。空串、零值与根路径 `/` 都可以是已绑定状态。解引用未绑定参数产生 `unbound-parameter`。
@@ -160,7 +160,8 @@ v9 的整函数入口接收读槽、写槽、类型标签、数学函数表、�
 - `launchrwkerneltyped` 携带实际类型。联合签名如 `_div` 需要类型标签。无标签的 `launchrwkernel` 和 `launchrwkernelbatch` 只适合无需动态类型信息的固定标量入口。
 - 含视图的入口由运行时经原键绑定，不把裸进程地址当作调用方的 KVSpace 键。机器入口的标志和标签定义在 [rwkernel_argument.h](../../rwkernel/rwkernel_argument.h)。
 - 结构体字段直接绑定原键。标量、UTF-32 字符串、数值数组、整数键整数值 map 和嵌套结构体按原组锚点读取。形如 `(*p)/x + *dx -> (*p)/x` 的表达式先写临时结果，再更新原字段。
-- `[3]int64` 可以绑定 `[]int64` 和 `[+]int64`，`[2,3]int64` 只能绑定两者中的 `[+]int64`。runtimec3 每次发射前核对形状与字节数，绑定原值体地址、元素个数、维数和各轴长度。机器码按行优先顺序寻址，`[+]` 每次按当前形状检查下标。原地变形后复用同一入口。`compactarray/_shape` 生成的只读局部向量可直接引用原数组的轴长度。在递归挂起、融合段退出或发生错误时，保存已经读取的维数和各轴长度。恢复后局部形状保留读取时的值，再次读取原键则使用当前形状。写参路径已绑定但数组尚未分配时，第一次实际访问才会报错。
+- 融合循环可原地更新 `inplace` 结构体写参中的数值数组，例如 `(*weights)/hidden_weight[row,column]`。按字段类型逐维检查下标，出错时保留已完成的更新并报告失败指令。
+- `[3]int64` 可以绑定 `[]int64` 和 `[+]int64`，`[2,3]int64` 只能绑定两者中的 `[+]int64`。runtimec3 每次发射前核对形状与字节数，绑定原值体地址、元素个数、维数和各轴长度。机器码按行优先顺序寻址，`[+]` 每次按当前形状检查下标。原地变形后复用同一入口。`ndarray/_shape` 生成的只读局部向量可直接引用原数组的轴长度。在递归挂起、融合段退出或发生错误时，保存已经读取的维数和各轴长度。恢复后局部形状保留读取时的值，再次读取原键则使用当前形状。写参路径已绑定但数组尚未分配时，第一次实际访问才会报错。
 - 循环中存在可连续执行并回到循环头的路径时，v9 可在宿主调用前结束融合段。`v9 check` 按行号升序列出出口。机器入口返回 0 时使用默认出口，正数指定恢复解释的行号。runtimec3 在该行执行宿主调用，再次到达循环头时可重新进入融合段。
 - 融合段退出时写回本次执行过的局部赋值。之后的解释指令若失败，`kvlang/_printstack` 仍能显示此前循环的下标、条件、临时值和整数成员路径。直接通过 C 接口发射时无需提供额外的局部值参数。
 - `interpretrwfunc` 同步解释标量入口，返回前提取已完成的结果后清理线程。若需保留现场，使用 `createvthread`、`stepvthread` 或 `runvthread`，最后调用 `destroyvthread`。

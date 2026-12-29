@@ -1,0 +1,8 @@
+// 期望输出:
+//   3
+def test() -> () {
+	a:[]int64 = [1, 2, 3]
+	b/:'[int64]'int64 = map/from_ndarray(a)
+	kvspace/_listlen(b/) -> n:int64
+	_println(n)
+}

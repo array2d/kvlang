@@ -180,7 +180,6 @@ fn global_data_access_requires_parameters() {
         "if (/data/x > 0) { _println(1) }",
         "while (/data/x > 0) { break }",
         "for (item in /data/x) { _println(item) }",
-        "p:*int64 = &/data/x",
         "p:*int64 = \"/data/x\"",
         "p:*int64 = \"/@int64:65\"",
         "p:*map = \"/\"",
@@ -205,6 +204,56 @@ fn global_data_access_requires_parameters() {
 }
 
 #[test]
+fn stack_addresses_require_local_keys() {
+    let (_store, mut kv) = fresh_kv("stack_keys");
+    for argument in ["", "_", "x,x", "other", "1", "\"x\"", "true", "None", "/data/x",
+                     "param", "*param", "(*param)/x", "x + 1", "vthread/_vid()"] {
+        let source = format!("def bad(*int64 #param) -> () {{\n1 -> x:int64\nvthread/_abskey({argument}) -> p:*int64\n}}\n");
+        let error = compile(&mut kv, &source).expect_err(argument);
+        assert!(error.contains("vthread/_abskey"), "{argument}: {error}");
+    }
+    for statement in ["&x -> p:*int64", "p:*int64 = &x", "vthread/_abskey(x) -> p:*float64",
+                      "vthread/_abskey(x) -> _", "vthread/_abskey(x) -> a:*int64,b:*int64"] {
+        let source = format!("def bad() -> () {{\n1 -> x:int64\n{statement}\n}}\n");
+        assert!(compile(&mut kv, &source).is_err(), "{statement}");
+    }
+    assert!(kv.get_one("/lib/bad/.text/@[2]int32:0,0").is_empty());
+    assert!(compile(&mut kv, "def vthread/abskey() -> () {}\n").is_err());
+    let source = "def bitwise() -> () {\n6 & 3 -> n:int64\nvthread/_abskey(n) -> p:*int64\n}\n";
+    let formatted = kvlanglayout::format(source).unwrap();
+    assert!(formatted.contains("vthread/_abskey(n)"));
+    compile(&mut kv, &formatted).unwrap();
+    assert!(slot_text(&mut kv, "/lib/bitwise/.text/@[2]int32:1,0").starts_with("_bitand"));
+    assert!(slot_text(&mut kv, "/lib/bitwise/.text/@[2]int32:2,0").starts_with("vthread/_abskey"));
+    assert_eq!(slot_text(&mut kv, "/lib/bitwise/.text/@[2]int32:2,1"), "p\0*int64");
+}
+
+#[test]
+fn thread_and_stack_numbers_keep_unsigned_types() {
+    let (_store, mut kv) = fresh_kv("unsigned_thread");
+    for name in ["vthread/_vid.c", "vthread/_stackid.c", "kvlang/_printstack.c"] {
+        let path = std::path::Path::new("../rwkernel").join(name);
+        let source = std::fs::read_to_string(&path).unwrap();
+        kvlanglayout::code::register_rwkernel(&mut kv, &path, "clang", &source, false).unwrap();
+    }
+    for statement in [
+        "vthread/_vid() -> id:int64", "vthread/_stackid() -> id:uint64",
+        "kvlang/_printstack(\"\") -> text:[]char/utf32",
+        "kvlang/_printstack(1) -> text:[]char/utf32",
+        "kvlang/_printstack(uint32(1)) -> text:[]char/utf32",
+        "kvlang/_printstack(uint64(18446744073709551616)) -> text:[]char/utf32",
+    ] {
+        let source = format!("def bad() -> () {{\n{statement}\n}}\n");
+        assert!(compile(&mut kv, &source).is_err(), "{statement}");
+    }
+    let source = "def inspect() -> () {\nkvlang/_printstack(uint64(18446744073709551615)) -> text:[]char/utf32\n}\n";
+    compile(&mut kv, source).unwrap();
+    let key = "/lib/inspect/.text/@[2]int32:1,-1";
+    assert_eq!(kv.langtype_of(key), "uint64");
+    assert_eq!(kvkind::body(&kv.get_one(key)), &u64::MAX.to_le_bytes());
+}
+
+#[test]
 fn dynamic_members_permissions_follow_the_root() {
     vet("def put(*int64 #key) -> (*'[int64]'int64 #table) {\n1 -> (*table)/{*key}\n}\n").unwrap();
     vet("def put(*int64 #key) -> (inplace *'[int64]'int64 #table) {\n(*table)/{*key} + 1 -> (*table)/{*key}\n}\n")
@@ -213,12 +262,11 @@ fn dynamic_members_permissions_follow_the_root() {
         "def bad(*int64 #key, *'[int64]'int64 #table) -> () {\n1 -> (*table)/{*key}\n}\n",
         "def bad(*int64 #key) -> (*'[int64]'int64 #table) {\n(*table)/{*key} + 1 -> (*table)/{*key}\n}\n",
         "def bad(*[]char/utf8 #path) -> () {\nkvspace/_del(*path)\n}\n",
-        "def bad(*int64 #value) -> () {\np:*int64 = &*value\nq:*int64 = p\n1 -> *q\n}\n",
     ] {
         let error = vet(source).unwrap_err();
         assert!(error.contains("读参") || error.contains("inplace"), "{source}: {error}");
     }
-    vet("def local() -> () {\nv:int64 = 2\np:*int64 = &v\nq:*int64 = p\n1 -> *q\n}\n").unwrap();
+    vet("def local() -> () {\nv:int64 = 2\np:*int64 = vthread/_abskey(v)\nq:*int64 = p\n1 -> *q\n}\n").unwrap();
 }
 
 #[test]
@@ -382,8 +430,8 @@ fn string_paths_do_not_gain_access_through_addresses_or_members() {
     vet(body).unwrap();
     assert!(vet(&body.replace("(*root)/{name}", "root/{root}")).is_err());
     assert!(vet(&body.replace("(*root)/{name}", "root/\"../private\"")).is_err());
-    assert!(vet("def bad() -> () {\ntext:[]char/utf8 = \"/data/\"\np:*[]char/utf8 = &text\nkvspace/_listlen(*p) -> count:int64\n}\n").is_err());
-    vet("def local() -> () {\np:*int64 = None\nx:int64 = 7\n&x -> p\n_println(*p)\n}\n").unwrap();
+    assert!(vet("def bad() -> () {\ntext:[]char/utf8 = \"/data/\"\np:*[]char/utf8 = vthread/_abskey(text)\nkvspace/_listlen(*p) -> count:int64\n}\n").is_err());
+    vet("def local() -> () {\np:*int64 = None\nx:int64 = 7\nvthread/_abskey(x) -> p\n_println(*p)\n}\n").unwrap();
 }
 
 #[test]
@@ -449,6 +497,16 @@ fn dynamic_write_forms_share_the_same_key_resolution() {
         .count();
     assert_eq!(calls, 3);
     assert!(vet(&source.replace("m/{k}", "m\u{b7}*k")).is_err());
+}
+
+#[test]
+fn a_returned_map_is_a_local_group() {
+    let source = r#"def inspect(*[]char/utf32 #name) -> (*int64 #rows) {
+        kvlang/_function(*name) -> definition/:map
+        definition/rows -> *rows
+    }"#;
+    vet(source).unwrap();
+    assert!(vet(&source.replace("definition/rows", "/lib/rows")).is_err());
 }
 
 #[test]

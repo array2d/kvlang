@@ -27,8 +27,12 @@ pub fn compile(kv: &mut Kv, src: &str) -> Result<Vec<String>, String> {
         write_struct_decl(kv, decl)?;
     }
     for decl in &file.rwkernel_decls {
-        let source = decl.implementation.as_deref().unwrap();
-        register_implementation(kv, decl, "c", "c", "clang", source, None, false)?;
+        let (compiler, source) = match decl.implementation.as_ref().unwrap() {
+            ast::RwkernelSource::C(source) => ("clang", source),
+            ast::RwkernelSource::Cuda(source) => ("nvcc", source),
+        };
+        let implementation = prepare_implementation(decl, compiler, source, None, false)?;
+        register_implementation(kv, decl, implementation)?;
     }
     let lines: Vec<usize> = std::iter::once(0).chain(src.match_indices('\n').map(|(index, _)| index + 1)).collect();
     let offset = |position: Pos| lines[position.line as usize - 1] + position.col as usize - 1;
@@ -123,7 +127,75 @@ enum Definition {
 
 type UnitNames = HashMap<String, Definition>;
 
-fn unit_names(file: &ast::File) -> Result<UnitNames, String> {
+fn same_parameters(left: &FuncSig, right: &FuncSig) -> bool {
+    fn binding(parameter: &Param) -> (&str, &str, ast::PathScope, bool, bool) {
+        (&parameter.by_ref, &parameter.ty, parameter.scope, parameter.optional, parameter.inplace)
+    }
+    left.params.iter().map(binding).eq(right.params.iter().map(binding))
+        && left.returns.iter().map(binding).eq(right.returns.iter().map(binding))
+}
+
+#[derive(Default)]
+struct Implementations<'a> {
+    signatures: HashMap<String, &'a FuncSig>,
+    sources: HashMap<(String, &'a str), &'static str>,
+}
+
+fn architecture_scopes(target: &str) -> impl Iterator<Item = &str> {
+    std::iter::successors(Some(target), |path| path.rsplit_once('/').map(|(scope, _)| scope))
+}
+
+fn implementation_languages<'a>(kv: &'a Kv, name: &str, architecture: &str) -> impl Iterator<Item = &'static str> + 'a {
+    let scope = format!("/lib/{name}/.implementation/{architecture}");
+    ast::RWKERNEL_LANGUAGES.into_iter()
+        .filter(move |language| !kv.get_one(&format!("{scope}/{language}/target")).is_empty())
+}
+
+impl<'a> Implementations<'a> {
+    fn add(&mut self, declaration: &'a RwkernelDecl, language: &'static str, store: Option<&Kv>) -> Result<bool, String> {
+        let name = keytree::qualified_name(&declaration.pkg, &declaration.sig.name);
+        let architecture = declaration.architecture.as_str();
+        let compatible = match language {
+            "c" | "rust" => architecture_scopes(architecture).any(|scope| scope == "cpu"),
+            "cuda" => architecture == "gpu" || architecture_scopes(architecture).any(|scope| scope == "gpu/nvidia"),
+            _ => false,
+        };
+        if !compatible {
+            return Err(format!("{name}: unsupported {language} implementation on {architecture}"));
+        }
+        let conflict = |other| format!("{name}: ambiguous implementations on {architecture}: {other} and {language}");
+        if let Some(other) = self.sources.insert((name.clone(), architecture), language) {
+            return Err(if other == language {
+                format!("{name}: duplicate definition of {language} implementation on {architecture}")
+            } else {
+                conflict(other)
+            });
+        }
+        if let Some(kv) = store {
+            if let Some(other) = implementation_languages(kv, &name, architecture).find(|other| *other != language) {
+                return Err(conflict(other));
+            }
+            let key = format!("/lib/{name}/.implementation/{architecture}/{language}/origin");
+            let registered = kv.get_one(&key);
+            if !registered.is_empty() && kvkind::body(&registered) != declaration.origin().as_bytes() {
+                return Err(format!("{name}: conflicting {language} implementations on {architecture} (inline and file)"));
+            }
+        }
+        if let Some(first) = self.signatures.get(&name) {
+            if !same_parameters(first, &declaration.sig) {
+                return Err(format!("{name}: conflicting rwkernel declaration on {architecture}"));
+            }
+            return Ok(false);
+        }
+        if let Some(kv) = store {
+            unchanged_declaration(kv, declaration, true)?;
+        }
+        self.signatures.insert(name, &declaration.sig);
+        Ok(true)
+    }
+}
+
+fn unit_names(file: &ast::File, store: Option<&Kv>) -> Result<UnitNames, String> {
     let mut names = UnitNames::new();
     let mut define = |package: &str, name: &str, definition| -> Result<(), String> {
         use std::collections::hash_map::Entry;
@@ -140,9 +212,13 @@ fn unit_names(file: &ast::File) -> Result<UnitNames, String> {
         let role = if function.declaration.is_none() { Definition::Initializer } else { Definition::Rwfunc(index) };
         define(&function.pkg, &function.sig.name, role)?;
     }
+    let mut implementations = Implementations::default();
     for kernel in &file.rwkernel_decls {
-        let marks = kernel.sig.returns.iter().map(|parameter| parameter.inplace).collect();
-        define(&kernel.pkg, &kernel.sig.name, Definition::Rwkernel(marks))?;
+        let source = kernel.implementation.as_ref().ok_or_else(|| format!("{}: missing rwkernel implementation", kernel.sig.name))?;
+        if implementations.add(kernel, source.content().0, store)? {
+            let marks = kernel.sig.returns.iter().map(|parameter| parameter.inplace).collect();
+            define(&kernel.pkg, &kernel.sig.name, Definition::Rwkernel(marks))?;
+        }
     }
     for structure in &file.structs {
         define(&structure.pkg, structure.name.trim_end_matches('/'), Definition::Structure)?;
@@ -283,7 +359,10 @@ fn crash_resume_input(
             .iter()
             .zip(&a.slot_types)
             .map(|(inst, slot_types)| {
-                let (op, reads) = inst.flat();
+                let (op, mut reads) = inst.flat();
+                if inst.operand_kind.starts_with('*') {
+                    reads[0] = inst.expr.as_ref().unwrap().val.clone();
+                }
                 let sem = symbol::semantic_rwkernel_name(&op);
                 let callee = step_callee(&sem, unit);
                 crash_resume::StepInput {
@@ -338,6 +417,10 @@ fn resolve_source_instruction_names(
         let mut parts = std::mem::take(&mut expression.args).into_iter();
         let position = resolve_position(parts.next().unwrap(), parts);
         *expression = ast::call(ast::DEREF_OP, vec![position]);
+        return Ok(());
+    }
+    if expression.op == ast::ABSOLUTE_STACK_KEY_OP && expression.args[0].op == ast::DEREF_OP {
+        *expression = expression.args[0].args.remove(0);
         return Ok(());
     }
     let name = expression.op.as_str();
@@ -434,6 +517,9 @@ pub(crate) fn check_library_names(
 ) -> Result<(), String> {
     let mut names = HashMap::new();
     for (key, kind) in definitions {
+        if key == "/lib/vthread/_abskey" || key == "/lib/vthread/abskey" {
+            return Err(format!("{key} 是栈取址指令的保留名称"));
+        }
         let mut path = key.as_str();
         let mut role = kind;
         while path != keytree::LIB_ROOT {
@@ -496,14 +582,11 @@ fn analyze_file(
     if parser::has_errors(&diags) {
         return Err(refuse_with_diagnostics(&diags, "parse"));
     }
-    let unit = unit_names(&file)?;
+    let unit = unit_names(&file, store)?;
     let structures = file.structs.iter().map(|declaration| {
         let fields = declaration.fields.iter().map(|field| (field.name.clone(), field.ty.clone())).collect();
         (keytree::lib_func(&declaration.pkg, &declaration.name), fields)
     }).collect();
-    if let Some(decl) = file.rwkernel_decls.iter().find(|decl| decl.implementation.is_none()) {
-        return Err(format!("{}: missing rwkernel implementation", decl.sig.name));
-    }
     let mut ext = Externals {
         store,
         cache: HashMap::new(),
@@ -578,8 +661,8 @@ fn analyze_file(
         .map(|a| (keytree::lib_func(&a.pkg, &a.func.sig.name), kvkind::KIND_RWFUNC));
     let structures = file.structs.iter()
         .map(|d| (keytree::lib_func(&d.pkg, d.name.trim_end_matches('/')), kvkind::KIND_DEF_STRUCT));
-    let kernels = file.rwkernel_decls.iter()
-        .map(|d| (keytree::lib_func(&d.pkg, &d.sig.name), kvkind::KIND_DEF_RWKERNEL));
+    let kernels = unit.iter().filter(|(_, role)| matches!(role, Definition::Rwkernel(_)))
+        .map(|(name, _)| (keytree::lib_symbol(name), kvkind::KIND_DEF_RWKERNEL));
     check_library_names(ext.store, functions.chain(structures).chain(kernels))?;
     Ok(CheckedFile {
         file,
@@ -713,12 +796,20 @@ fn analyze_func(
                 slot, &param_langtype, &source_langtypes, &declared, &declared_source, &type_sets, structs, &stable,
             );
             let at = |error: String| format!("{}:{}: {}: {error}", inst.pos.line, inst.pos.col, fn_.sig.name);
-            check_call_arguments(inst, sigs, external, &mut bind_string, slot_type).map_err(at)?;
+            let mut outputs: Vec<String> = inst.writes.iter().enumerate().map(|(index, write)| {
+                write_slot_type(inst, index, write, &param_langtype, &source_langtypes, &declared,
+                                &declared_source, &type_sets, structs, &stable)
+            }).collect();
+            check_call_arguments(inst, sigs, external, &mut bind_string, slot_type, &mut outputs).map_err(at)?;
             let (_, reads) = inst.flat();
             for slot in reads.iter().chain(&inst.writes) {
                 if slot_coord.contains_key(slot) || slot.starts_with('"') || slot == "_" { continue; }
                 let Some((base, member)) = keytree::split_member(slot) else { continue };
-                let mut path = format!("{}/", param_slot(&slot_coord, base).trim_end_matches('/'));
+                let address = param_slot(&slot_coord, base).trim_end_matches('/');
+                let mut path = match address.strip_prefix("(*").and_then(|name| name.strip_suffix(')')) {
+                    Some(name) => format!("*{name}/"),
+                    None => format!("{address}/"),
+                };
                 let mut ty = slot_type(base);
                 for segment in member.split_inclusive('/') {
                     if let Some(kind) = lower::container_key_type(&ty) {
@@ -737,24 +828,7 @@ fn analyze_func(
                 }
                 slot_coord.insert(slot.clone(), path);
             }
-            slot_types.push(
-                (0..inst.writes.len())
-                    .map(|j| {
-                        write_slot_type(
-                            inst,
-                            j,
-                            &inst.writes[j],
-                            &param_langtype,
-                            &source_langtypes,
-                            &declared,
-                            &declared_source,
-                            &type_sets,
-                            structs,
-                            &stable,
-                        )
-                    })
-                    .collect(),
-            );
+            slot_types.push(outputs);
         }
     }
     for inst in &seq {
@@ -908,6 +982,27 @@ fn pkg_node<'a>(root: &'a mut DumpNode, pkg: &str) -> &'a mut DumpNode {
     cur
 }
 
+fn collect_rwkernel_declarations(kv: &Kv, key: &str, signature: &str, declarations: &mut Vec<String>) {
+    let root = format!("{key}/.implementation/");
+    let mut scopes = Vec::new();
+    let mut pending = vec![String::new()];
+    while let Some(prefix) = pending.pop() {
+        for child in kv.list(&format!("{root}{prefix}"), false, false) {
+            let Some(segment) = child.strip_suffix('/') else { continue };
+            if ast::RWKERNEL_LANGUAGES.contains(&segment) {
+                scopes.push(prefix.trim_end_matches('/').to_owned());
+            } else {
+                pending.push(format!("{prefix}{child}"));
+            }
+        }
+    }
+    if scopes.is_empty() {
+        declarations.push(format!("{key} {signature}"));
+    }
+    scopes.sort();
+    declarations.extend(scopes.iter().map(|scope| format!("{key} {signature}{}", ast::architecture_suffix(scope))));
+}
+
 fn collect_funcs(
     kv: &mut Kv,
     prefix: &str,
@@ -944,7 +1039,7 @@ fn collect_funcs(
         } else if kind.as_deref() == Some(kvkind::KIND_DEF_RWKERNEL) {
             let (nr, nw, dynamic) = kvkind::counts(&v);
             let signature = reconstruct_sig(kv, &key, &sub_pkg, nr, nw, dynamic);
-            decls.push(format!("{key} {}", signature.sig_string("def")));
+            collect_rwkernel_declarations(kv, &key, &signature.sig_string("def"), decls);
             let parameters = keytree::lib_parameter_dir(&key);
             let mut slots = Vec::new();
             collect_slots(kv, &parameters, "", &mut slots);
@@ -1325,6 +1420,33 @@ pub(crate) fn visit_source(
     library: &Kv,
     name: &str,
     source: &str,
+    emit: impl FnMut(u32, i32, Cell) -> Result<(), String>,
+) -> Result<bool, String> {
+    visit_source_contents(library, name, source, None, emit)
+}
+
+pub(crate) fn visit_function(
+    library: &Kv,
+    name: &str,
+    emit: impl FnMut(u32, i32, Cell) -> Result<(), String>,
+) -> Result<bool, String> {
+    let base = keytree::lib_symbol(name);
+    let wire = library.get_one(&keytree::lib_source(&base));
+    if ffi::wire_langtype(&wire).as_deref() != Some("[]char/utf8")
+        || !matches_cell(&library.get_one(&format!("{base}/")), kvkind::KIND_RWFUNC, &[])
+    {
+        return Err(format!("{name}: missing rwfunc source"));
+    }
+    let source = std::str::from_utf8(ffi::xh_body_slice(&wire))
+        .map_err(|_| format!("{name}: invalid UTF-8 source"))?;
+    visit_source_contents(library, name, source, Some(&base), emit)
+}
+
+fn visit_source_contents(
+    library: &Kv,
+    name: &str,
+    source: &str,
+    expected: Option<&str>,
     mut emit: impl FnMut(u32, i32, Cell) -> Result<(), String>,
 ) -> Result<bool, String> {
     let (mut file, diagnostics) = parser::parse_code(source)?;
@@ -1355,6 +1477,11 @@ pub(crate) fn visit_source(
     let structures = std::mem::take(&mut external.structures);
     function.pkg = package.to_string();
     let analyzed = analyze_functions(&file.funcs, &unit, &structures, &signatures, &mut external)?;
+    if let Some(base) = expected {
+        if !matching_tables(library, base, &analyzed[0], &structures)? {
+            return Err(format!("{name}: .src does not match .param or .text"));
+        }
+    }
     let signature = &analyzed[0].func.sig;
     for (side, parameters) in [(-1, &signature.params), (1, &signature.returns)] {
         for (index, parameter) in parameters.iter().enumerate() {
@@ -1401,6 +1528,7 @@ fn visit_instructions(
             |column, cell| emit(i as u32 + 1, column, cell),
             |column| a.string_literals.get(&(i, column)).map(String::as_str),
             inst,
+            &a.slot_types[i],
             labels,
             declared,
             &declared_source,
@@ -1438,7 +1566,7 @@ fn visit_instructions(
             let set = if write { &mut slot.1 } else { &mut slot.0 };
             set.insert(ty);
         };
-        for inst in seq {
+        for (inst, outputs) in seq.iter().zip(&a.slot_types) {
             let (op, reads) = inst.flat();
             if op.is_empty() {
                 continue;
@@ -1459,23 +1587,8 @@ fn visit_instructions(
                 }
                 record(&op, ty, false);
             }
-            for (j, w) in inst.writes.iter().enumerate() {
-                record(
-                    &op,
-                    write_slot_type(
-                        inst,
-                        j,
-                        w,
-                        &param_langtype,
-                        &source_langtypes,
-                        declared,
-                        &declared_source,
-                        type_sets,
-                        structs,
-                        stable,
-                    ),
-                    true,
-                );
+            for kind in outputs {
+                record(&op, kind.clone(), true);
             }
         }
         eprintln!(
@@ -1530,24 +1643,11 @@ fn unchanged_function(
     if !matches_cell(&kv.get_one(&keytree::lib_source(base)), "[]char/utf8", source.as_bytes())
         || !matches_cell(&kv.get_one(&format!("{base}/")), kvkind::KIND_RWFUNC, &[])
         || creation_time(kv, &format!("{base}/‥ctime"))?.is_none()
+        || !matching_tables(kv, base, function, structs)?
     {
         return Ok(false);
     }
     let signature = &function.func.sig;
-    let keys = kv.list(&format!("{base}/"), false, false);
-    for (directory, params) in [(keytree::lib_parameter_dir(base), true), (keytree::lib_text_dir(base), false)] {
-        if !keys.iter().any(|key| key == &directory[base.len() + 1..]) { return Ok(false); }
-        let table = kv.coordinates(&directory)?;
-        let mut same = true;
-        let mut count = 0;
-        let compare = |[row, column]: [i32; 2], kind: &str, bytes: &[u8]| {
-            count += 1;
-            same &= matches_cell(&table.read(row, column), kind, bytes);
-            Ok(())
-        };
-        if params { visit_parameters(signature, compare)? } else { visit_text(function, structs, compare)? }
-        if !same || count != kv.list(&directory, false, false).len() { return Ok(false); }
-    }
     let labels = keytree::lib_labels_dir(&function.pkg, &signature.name);
     if kv.list(&labels, false, false).len() != function.labels.len() { return Ok(false); }
     for (label, row) in &function.labels {
@@ -1563,6 +1663,25 @@ fn unchanged_function(
         }
         None => record.is_empty(),
     })
+}
+
+fn matching_tables(kv: &Kv, base: &str, function: &AnalyzedFunc, structs: &lower::StructTable) -> Result<bool, String> {
+    let signature = &function.func.sig;
+    let keys = kv.list(&format!("{base}/"), false, false);
+    for (directory, params) in [(keytree::lib_parameter_dir(base), true), (keytree::lib_text_dir(base), false)] {
+        if !keys.iter().any(|key| key == &directory[base.len() + 1..]) { return Ok(false); }
+        let table = kv.coordinates(&directory)?;
+        let mut same = true;
+        let mut count = 0;
+        let compare = |[row, column]: [i32; 2], kind: &str, bytes: &[u8]| {
+            count += 1;
+            same &= matches_cell(&table.read(row, column), kind, bytes);
+            Ok(())
+        };
+        if params { visit_parameters(signature, compare)? } else { visit_text(function, structs, compare)? }
+        if !same || count != kv.list(&directory, false, false).len() { return Ok(false); }
+    }
+    Ok(true)
 }
 
 fn write_func(
@@ -1717,35 +1836,101 @@ pub fn register_rwkernel(
     source: &str,
     host: bool,
 ) -> Result<(), String> {
-    let language = match (path.extension().and_then(|value| value.to_str()), compiler) {
-        (Some("c"), "clang" | "gcc") => "c",
-        (Some("rs"), "rustc") => "rust",
-        (Some("cu"), "nvcc") => "cuda",
-        _ => return Err(format!("invalid source language for compiler {compiler}")),
-    };
+    register_rwkernels(kv, [(path, compiler, source, host)])
+}
+
+pub fn register_rwkernels<'a>(
+    kv: &mut Kv,
+    sources: impl IntoIterator<Item = (&'a std::path::Path, &'a str, &'a str, bool)>,
+) -> Result<(), String> {
+    for (_, declaration, implementation) in checked_implementations(Some(kv), sources)? {
+        register_implementation(kv, &declaration, implementation)?;
+    }
+    Ok(())
+}
+
+fn checked_implementations<'a>(
+    store: Option<&Kv>,
+    sources: impl IntoIterator<Item = (&'a std::path::Path, &'a str, &'a str, bool)>,
+) -> Result<Vec<(&'a std::path::Path, RwkernelDecl, Implementation<'a>)>, String> {
+    let mut batch = Vec::new();
+    for (path, compiler, source, host) in sources {
+        let declaration = machine_declaration(path, source)
+            .map_err(|error| format!("{}:{error}", path.display()))?;
+        let implementation = prepare_implementation(&declaration, compiler, source, Some(path), host)
+            .map_err(|error| format!("{}: {error}", path.display()))?;
+        batch.push((path, declaration, implementation));
+    }
+    let mut implementations = Implementations::default();
+    for (path, declaration, implementation) in &batch {
+        implementations.add(declaration, implementation.language, store)
+            .map_err(|error| format!("{}:1:4: {error}", path.display()))?;
+    }
+    let names = implementations.signatures.keys()
+        .map(|name| (keytree::lib_symbol(name), kvkind::KIND_DEF_RWKERNEL));
+    check_library_names(store, names)?;
+    Ok(batch)
+}
+
+pub struct CpuBinding<'a> {
+    pub path: &'a std::path::Path,
+    pub signature: FuncSig,
+    pub target: &'static str,
+    pub digest: [u8; 32],
+}
+
+pub fn cpu_bindings<'a>(
+    architecture: &str,
+    sources: &[(&str, &'a std::path::Path, String)],
+) -> Result<Vec<CpuBinding<'a>>, String> {
+    parser::check_architecture(architecture).map_err(|error| format!("{architecture}: {error}"))?;
+    let batch = checked_implementations(None, sources.iter().map(|(_, path, source)| {
+        (*path, "clang", source.as_str(), false)
+    }))?;
+    let mut candidates = std::collections::BTreeMap::new();
+    for ((relative, path, _), (_, declaration, implementation)) in sources.iter().zip(batch) {
+        let name = keytree::qualified_name(&declaration.pkg, &declaration.sig.name);
+        if relative.strip_suffix(".c") != Some(name.as_str()) {
+            return Err(format!("{}:1:4: expected {name}.c, got {relative}", path.display()));
+        }
+        candidates.entry(name).or_insert_with(HashMap::new).insert(declaration.architecture, CpuBinding {
+            path,
+            signature: declaration.sig,
+            target: implementation.target,
+            digest: implementation.digest,
+        });
+    }
+    candidates.into_iter().map(|(name, mut alternatives)| {
+        architecture_scopes(architecture).find_map(|scope| alternatives.remove(scope))
+            .ok_or_else(|| format!("{name}: no C implementation for {architecture}"))
+    }).collect()
+}
+
+fn machine_declaration(path: &std::path::Path, source: &str) -> Result<RwkernelDecl, String> {
     let header = source.lines().next().and_then(|line| line.strip_prefix("// "))
         .filter(|line| line.starts_with("def "))
-        .ok_or("expected // def on the first line")?;
+        .ok_or("1:1: expected // def on the first line")?;
     if source.split_once('\n').is_none_or(|(_, body)| body.trim().is_empty()) {
-        return Err("missing rwkernel implementation".into());
+        return Err("2:1: missing rwkernel implementation".into());
     }
-    let (file, diagnostics) = parser::parse_code(header)?;
-    if parser::has_errors(&diagnostics) {
-        return Err(refuse_with_diagnostics(&diagnostics, "machine declaration"));
+    let (mut file, diagnostics) = parser::parse_code(header)?;
+    if let Some(error) = diagnostics.iter().find(|item| !item.warn && !item.info) {
+        return Err(format!("1:{}: {}", error.pos.col + 3, error.message));
     }
-    let [decl] = file.rwkernel_decls.as_slice() else {
-        return Err("expected one rwkernel declaration".into());
-    };
+    if file.rwkernel_decls.len() != 1 || !file.funcs.is_empty() || !file.structs.is_empty()
+        || !file.init_body.is_empty() || !file.top_level_calls.is_empty()
+    {
+        return Err("1:4: expected one rwkernel declaration".into());
+    }
+    let decl = file.rwkernel_decls.pop().unwrap();
     let name = keytree::qualified_name(&decl.pkg, &decl.sig.name);
     let leaf = name.rsplit('/').next().unwrap();
     let filename = &leaf[1..];
     if filename.is_empty() || !matches!(path.file_stem().and_then(|v| v.to_str()), Some(stem) if stem == leaf || stem == filename) {
-        return Err(format!("file name must match {name}"));
+        return Err(format!("1:4: file name must match {name}"));
     }
-    if decl.implementation.is_some() { return Err("unexpected implementation in machine declaration".into()); }
-    check_library_names(Some(kv), [(keytree::lib_symbol(&name), kvkind::KIND_DEF_RWKERNEL)])?;
-    let extension = path.extension().unwrap().to_str().unwrap();
-    register_implementation(kv, decl, language, extension, compiler, source, Some(path), host)
+    if decl.implementation.is_some() { return Err("1:4: unexpected implementation in machine declaration".into()); }
+    Ok(decl)
 }
 
 fn source_file_count(kv: &Kv, directory: &str) -> usize {
@@ -1754,37 +1939,57 @@ fn source_file_count(kv: &Kv, directory: &str) -> usize {
     }).sum()
 }
 
-fn register_implementation(
-    kv: &mut Kv,
-    decl: &RwkernelDecl,
-    language: &str,
-    extension: &str,
-    compiler: &str,
+struct Implementation<'a> {
+    language: &'static str,
+    compiler: &'a str,
+    target: &'static str,
+    files: std::collections::BTreeMap<String, String>,
+    digest: [u8; 32],
+}
+
+fn prepare_implementation<'a>(
+    declaration: &RwkernelDecl,
+    compiler: &'a str,
     source: &str,
     path: Option<&std::path::Path>,
     host: bool,
-) -> Result<(), String> {
-    let name = keytree::qualified_name(&decl.pkg, &decl.sig.name);
-    let filename = &name.rsplit('/').next().unwrap()[1..];
+) -> Result<Implementation<'a>, String> {
+    let (language, extension) = match compiler {
+        "clang" | "gcc" => ("c", "c"),
+        "rustc" => ("rust", "rs"),
+        "nvcc" => ("cuda", "cu"),
+        _ => return Err(format!("unknown rwkernel compiler {compiler}")),
+    };
+    if path.is_some_and(|file| file.extension().and_then(|value| value.to_str()) != Some(extension)) {
+        return Err(format!("invalid source language for compiler {compiler}"));
+    }
     let (mut files, digest) = implementation_sources(path.filter(|_| language == "c"), source)?;
     let host = host || source.lines().filter_map(local_header).any(|name| name == "kvlang_runtime.h");
-    let target = if host { "host" } else if files.contains_key("rwkernel_slot.h") { "slot" } else { "compute" };
+    let slot = files.contains_key("rwkernel_slot.h") || source.lines().any(|line| line.trim() == "#include <rwkernel_slot.h>");
+    let target = if host { "host" } else if slot { "slot" } else { "compute" };
+    let filename = &declaration.sig.name.rsplit('/').next().unwrap()[1..];
     let main = format!("{filename}.{extension}");
     if files.insert(main.clone(), source.to_owned()).is_some() {
         return Err(format!("header conflicts with main source: {main}"));
     }
+    Ok(Implementation { language, compiler, target, files, digest })
+}
+
+fn register_implementation(kv: &mut Kv, decl: &RwkernelDecl, implementation: Implementation) -> Result<(), String> {
+    let Implementation { language, compiler, target, files, digest } = implementation;
+    let name = keytree::qualified_name(&decl.pkg, &decl.sig.name);
+    let architecture = decl.architecture.as_str();
     declare_rwkernel(kv, decl, true)?;
-    let base = format!("/lib/{name}/.implementation/{language}");
-    let sources = format!("/lib/{name}/.src/{language}/");
-    kv.mkindex(&format!("{base}/"))?;
-    let origin = if path.is_some() { "file" } else { "inline" };
-    let origin_key = format!("{base}/origin");
-    let registered = kv.get_one(&origin_key);
-    if !registered.is_empty() && kvkind::body(&registered) != origin.as_bytes() {
-        return Err(format!("{name}: conflicting {language} implementations (inline and file)"));
+    let implementations = format!("/lib/{name}/.implementation");
+    kv.mkindex(&format!("{implementations}/"))?;
+    for scope in architecture_scopes(architecture) {
+        kv.mkindex(&format!("{implementations}/{scope}/"))?;
     }
+    let base = format!("{implementations}/{architecture}/{language}");
+    let sources = format!("/lib/{name}/.src/{architecture}/{language}/");
+    kv.mkindex(&format!("{base}/"))?;
     let target_key = format!("{base}/target");
-    let mut fields = vec![(origin_key, origin), (format!("{base}/compiler"), compiler)];
+    let mut fields = vec![(format!("{base}/origin"), decl.origin()), (format!("{base}/compiler"), compiler)];
     fields.extend(files.iter().map(|(path, text)| (format!("{sources}{path}"), text.as_str())));
     let key = format!("{base}/‥ctime");
     let previous = kv.get_one(&target_key);
@@ -1797,16 +2002,18 @@ fn register_implementation(
         return Ok(());
     }
     let ctime = next_ctime(kv, &key)?;
-    if published {
-        kv.del(&key)?;
-        kv.del_tree(&sources)?;
-        let selector = format!("/lib/{name}/.isa");
-        let selected = kv.get_one(&selector);
-        let architecture = kvkind::body(&selected);
-        if (language == "c" && architecture.starts_with(b"cpu/")) || (language == "cuda" && architecture.starts_with(b"gpu/")) {
+    let selector = format!("/lib/{name}/.isa");
+    let selected = kv.get_one(&selector);
+    if !selected.is_empty() {
+        let target = std::str::from_utf8(kvkind::body(&selected)).map_err(|_| format!("{selector}: invalid architecture"))?;
+        let owner = architecture_scopes(target)
+            .find(|scope| *scope == architecture || implementation_languages(kv, &name, scope).next().is_some());
+        if owner == Some(architecture) {
             kv.del(&selector)?;
         }
     }
+    if published { kv.del(&key)?; }
+    kv.del_tree(&sources)?;
     kv.set_implementation_target(&target_key, target, &digest)?;
     for (path, text) in fields {
         ffi::new_char_byte(kv, &path, text.as_bytes(), "[]char/utf8")?;
@@ -1819,6 +2026,16 @@ pub fn write_rwkernel_decl(kv: &mut Kv, decl: &RwkernelDecl) -> Result<(), Strin
 }
 
 fn declare_rwkernel(kv: &mut Kv, decl: &RwkernelDecl, registering: bool) -> Result<(), String> {
+    if unchanged_declaration(kv, decl, registering)? { return Ok(()); }
+    let base = keytree::lib_func(&decl.pkg, &decl.sig.name);
+    if !kv.get_one(&base).is_empty() {
+        kv.del_tree(&keytree::lib_parameter_dir(&base))?;
+    }
+    write_parameters(kv, &base, &decl.sig)?;
+    kvkind::new_def_rwkernel(kv, &base, decl.sig.num_reads(), decl.sig.num_writes(), decl.sig.dynamic(), "")
+}
+
+fn unchanged_declaration(kv: &Kv, decl: &RwkernelDecl, registering: bool) -> Result<bool, String> {
     let opcode = keytree::qualified_name(&decl.pkg, &decl.sig.name);
     if !symbol::rwkernel_instruction_has_prefix(&opcode) || symbol::rwkernel_instruction_basename(&opcode) == "_" {
         return Err(format!("{opcode}: 读写码名称末段必须以 _ 开头且不能仅为 _"));
@@ -1838,17 +2055,13 @@ fn declare_rwkernel(kv: &mut Kv, decl: &RwkernelDecl, registering: bool) -> Resu
                 return Err(format!("{base}: conflicting rwkernel declaration"));
             }
             let current = reconstruct_sig(kv, &base, &opcode, nr, nw, decl.sig.dynamic());
-            let types = |sig: &FuncSig| sig.params.iter().chain(&sig.returns)
-                .map(|p| (p.pointer_type(), p.optional, p.inplace)).collect::<Vec<_>>();
-            if types(&current) != types(&decl.sig) {
+            if !same_parameters(&current, &decl.sig) {
                 return Err(format!("{base}: conflicting rwkernel declaration"));
             }
-            return Ok(());
+            return Ok(true);
         }
-        kv.del_tree(&keytree::lib_parameter_dir(&base))?;
     }
-    write_parameters(kv, &base, &decl.sig)?;
-    kvkind::new_def_rwkernel(kv, &base, nr, nw, decl.sig.dynamic(), "")
+    Ok(false)
 }
 
 pub fn publish_definition(kv: &mut Kv, name: &str, source: &str) -> Result<(), String> {
@@ -2037,7 +2250,7 @@ fn annotate_slot_types(
         } else {
             expr_slot_type(expr, declared, sigs, stable, structs, coord).unwrap_or_default()
         };
-        if !inst.expr.as_ref().is_some_and(|e| e.op == "compactarray/set") {
+        if !inst.expr.as_ref().is_some_and(|e| e.op == "ndarray/set") {
             let ty = (!ty.is_empty()).then_some(ty);
             if let Some(ty) = ty.filter(|value| !value.is_empty()) {
                 if inst.write_types.len() < inst.writes.len() {
@@ -2200,7 +2413,7 @@ fn write_slot_type(
         return t.clone();
     }
 
-    if s.expr.as_ref().is_some_and(|e| e.op == "compactarray/set") {
+    if s.expr.as_ref().is_some_and(|e| e.op == "ndarray/set") {
         if let Some(t) = lower::resolve_slot_type(orig, declared_source, structs, declared_source)
             .or_else(|| lower::resolve_slot_type(orig, declared, structs, declared))
         {
@@ -2297,6 +2510,7 @@ fn check_call_arguments(
     external: &mut Externals,
     mut bind_string: impl FnMut(usize, &str),
     slot_type: impl Fn(&str) -> String,
+    outputs: &mut [String],
 ) -> Result<(), String> {
     let Some(expression) = instruction.expr.as_ref() else { return Ok(()) };
     let function = expression.call_kind == ast::CallKind::Rwfunc;
@@ -2310,6 +2524,20 @@ fn check_call_arguments(
         if instruction.writes[..index].contains(key) {
             return Err(format!("{name}: duplicate write key {key} at output {}", index + 1));
         }
+    }
+    if expression.op == ast::ABSOLUTE_STACK_KEY_OP {
+        let [output] = outputs else { return Err(format!("{name} 需要一个指针写参")) };
+        let kind = slot_type(&reads[0]);
+        if kind.is_empty() || instruction.writes[0] == "_" {
+            return Err(format!("{name} 需要有确定类型的栈变量和一个指针写参"));
+        }
+        let pointer = format!("*{kind}");
+        let target = output.as_str();
+        if !target.is_empty() && target != pointer {
+            return Err(format!("{name}: cannot assign {pointer} to {target}"));
+        }
+        *output = pointer;
+        return Ok(());
     }
     if expression.op == "kvlang/resolvekey" && reads.len() == 2 {
         if let Some(expected) = lower::container_key_type(&slot_type(&reads[0])) {
@@ -2368,7 +2596,7 @@ fn check_call_arguments(
         }
         let actual = if presence {
             "bool".to_owned()
-        } else if let Some((kind, _)) = adapted_literal_slot(read, &instruction.operand_kind)? {
+        } else if let Some((kind, _)) = adapted_literal_slot(instruction, index, read)? {
             kind
         } else if literal.is_empty() {
             slot_type(read)
@@ -2405,9 +2633,18 @@ fn check_call_arguments(
             if !super::langtype::valid_structref(destination) {
                 return Err(format!("{name}: 写槽 {write} 必须声明具体结构体类型，例如 p/:Point/"));
             }
-        } else if !lower::value_matches(result, destination) {
+            continue;
+        }
+        let array = outputs[index].starts_with('[') && destination.starts_with('[') && !destination.contains('|');
+        let (constraint, binding) = if array && !result.contains('|') && lower::is_fixed_width_array(result) {
+            (destination, result)
+        } else {
+            (result, destination)
+        };
+        if !lower::value_matches(constraint, binding) {
             return Err(format!("{name}: TypeError: cannot write {result} to {destination} (result {})", index + 1));
         }
+        if array { outputs[index] = binding.to_owned(); }
     }
     Ok(())
 }
@@ -2425,6 +2662,7 @@ fn visit_instruction<'a>(
     mut emit: impl FnMut(i32, Cell) -> Result<(), String>,
     string_literal: impl Fn(usize) -> Option<&'a str>,
     s: &Instruction,
+    outputs: &[String],
     labels: &HashMap<String, i32>,
     declared: &HashMap<String, String>,
     declared_source: &HashMap<String, String>,
@@ -2456,17 +2694,10 @@ fn visit_instruction<'a>(
             name, param_langtype, source_langtypes, declared, declared_source, type_sets, structs, stable,
         )
     };
-    let output_type = |index: usize| {
-        write_slot_type(
-            s, index, &s.writes[index], param_langtype, source_langtypes, declared, declared_source,
-            type_sets, structs, stable,
-        )
-    };
-
     let target_type = if opcode == "_copy" && s.writes.len() == 1 {
-        output_type(0)
+        outputs[0].as_str()
     } else {
-        String::new()
+        ""
     };
 
     let indirect = reads.iter().chain(&s.writes).any(|key| {
@@ -2484,13 +2715,13 @@ fn visit_instruction<'a>(
             emit(column, Cell::Slot(&coordinate[1..], "", 0))?;
             continue;
         }
-        if let Some((kind, raw)) = adapted_literal_slot(rv, &s.operand_kind)? {
+        if let Some((kind, raw)) = adapted_literal_slot(s, j, rv)? {
             emit(column, Cell::Literal(&kind, &raw))?;
             continue;
         }
         if r == "None" {
             let ty = match opcode.as_str() {
-                "_copy" if s.writes.len() == 1 => output_type(0),
+                "_copy" if s.writes.len() == 1 => outputs[0].clone(),
                 "_eq" | "_neq" => {
                     let other = reads
                         .get(if j == 0 { 1 } else { 0 })
@@ -2512,7 +2743,7 @@ fn visit_instruction<'a>(
         }
         let ty = input_type(r);
         let literal_type = if opcode == "_copy" {
-            target_type.strip_prefix("[]").unwrap_or(&target_type)
+            target_type.strip_prefix("[]").unwrap_or(target_type)
         } else {
             string_literal(j).unwrap_or("")
         };
@@ -2521,8 +2752,7 @@ fn visit_instruction<'a>(
     for (j, w) in s.writes.iter().enumerate() {
         let orig = w.as_str();
         let wv = param_slot(params, orig);
-        let ty = output_type(j);
-        visit_slot(wv, &ty, "", |cell| emit(j as i32 + 1, cell))?;
+        visit_slot(wv, &outputs[j], "", |cell| emit(j as i32 + 1, cell))?;
     }
     Ok(())
 }
@@ -2549,7 +2779,10 @@ fn undefined_call(op: &str) -> String {
     format!("未定义函数 {op}：未给出被调函数的完整路径（写 `包名/函数名`）")
 }
 
-fn adapted_literal_slot(text: &str, kind: &str) -> Result<Option<(String, Vec<u8>)>, String> {
+fn adapted_literal_slot(instruction: &Instruction, index: usize, text: &str) -> Result<Option<(String, Vec<u8>)>, String> {
+    let kind = instruction.expr.as_ref().and_then(|expression| expression.args.get(index))
+        .filter(|argument| argument.integer_constant().is_some())
+        .map_or(instruction.operand_kind.as_str(), |argument| argument.op.as_str());
     if kind.starts_with('*') {
         let path = text.strip_prefix('"').ok_or_else(|| format!("指针值需要双引号: {text}"))?;
         return Ok(Some((kind.to_owned(), ffi::binary_path(path)?)));
@@ -2629,20 +2862,17 @@ fn clip(s: String) -> String {
     out
 }
 
-fn pc_of(kv: &mut Kv, key: &str) -> Result<(i32, i32), String> {
+fn pc_of(kv: &mut Kv, key: &str) -> Result<(u32, u32), String> {
     let d = kv.get_one(key);
     if d.is_empty() {
         return Err(format!("{key}: pc 缺失"));
     }
     let body = crate::ffi::xh_body_slice(&d);
-    if body.len() != 8 {
-        return Err(format!(
-            "{key}: pc body 应为 8 字节（[2]int32），实际 {}",
-            body.len()
-        ));
+    if ffi::wire_langtype(&d).as_deref() != Some("[2]uint32") || body.len() != 8 {
+        return Err(format!("{key}: 需要 [2]uint32 执行位置"));
     }
-    let stackid = i32::from_le_bytes([body[0], body[1], body[2], body[3]]);
-    let s0 = i32::from_le_bytes([body[4], body[5], body[6], body[7]]);
+    let stackid = u32::from_le_bytes([body[0], body[1], body[2], body[3]]);
+    let s0 = u32::from_le_bytes([body[4], body[5], body[6], body[7]]);
     Ok((stackid, s0))
 }
 
@@ -2667,8 +2897,8 @@ fn plain_of(kv: &mut Kv, key: &str) -> String {
     }
 }
 
-pub fn printstack(kv: &mut Kv, vid: &str) -> String {
-    if vid.is_empty() {
+pub fn printstack(kv: &mut Kv, vid: u64) -> String {
+    if vid == 0 {
         return "error: printstack requires vid".to_string();
     }
     let root = format!("/vthread/@uint64:{vid}");
@@ -3136,6 +3366,55 @@ def lookup(*'int64'Box/ #table) -> (*int64 #result) {
     }
 
     #[test]
+    fn array_writes_keep_the_shape_of_the_destination() {
+        let (_store, mut library) = test_library("destination-array-shapes");
+        compile(&mut library, r#"
+def copy(*[+]float64 #source) -> (*[+]float64 #array) { ndarray/_copy(*source) -> *array }
+def vector(*[]float64 #source) -> (*[]float64 #array) { ndarray/_copy(*source) -> *array }
+def fixed(*[4]float64 #source) -> (*[4]float64 #array) { ndarray/_copy(*source) -> *array }
+def matrix(*[2,4]float64 #source) -> (*[2,4]float64 #array) { ndarray/_copy(*source) -> *array }
+def Weights/ { hidden_weight:[4,2]float64; bias:[4]float64 }
+def Layer/ { weights/:Weights/={} }
+"#).unwrap();
+        for (name, source, row, expected) in [
+            ("load", "def load(*[+]float64 #source) -> (*Weights/ #weights) { copy(*source) -> (*weights)/hidden_weight }", 1, "[4,2]float64"),
+            ("nested", "def nested(*[+]float64 #source) -> (*Layer/ #layer) { copy(*source) -> (*layer)/weights/hidden_weight }", 1, "[4,2]float64"),
+            ("member", "def member(*[+]float64 #source) -> (*'int64'[4,2]float64 #arrays) { copy(*source) -> (*arrays)/1 }", 1, "[4,2]float64"),
+            ("dynamic", "def dynamic(*[+]float64 #source) -> (*'int64'[4,2]float64 #arrays) { index:int64 = 1\n copy(*source) -> (*arrays)/{index} }", 3, "[4,2]float64"),
+            ("bias", "def bias(*[]float64 #source) -> (*Weights/ #weights) { vector(*source) -> (*weights)/bias }", 1, "[4]float64"),
+            ("parameter", "def parameter(*[+]float64 #source) -> (*[4,2]float64 #array) { copy(*source) -> *array }", 1, "[4,2]float64"),
+            ("local", "def local(*[+]float64 #source) -> () { array:[4,2]float64 = []\n copy(*source) -> array }", 2, "[4,2]float64"),
+            ("reverse", "def reverse(*[4]float64 #source) -> (*[]float64 #target) { fixed(*source) -> *target }", 1, "[4]float64"),
+            ("declared", "def declared(*[4]float64 #source) -> () { fixed(*source) -> output:[]float64 }", 1, "[4]float64"),
+        ] {
+            compile(&mut library, source).unwrap();
+            let path = format!("/lib/{name}/.text/@[2]int32:{row},1");
+            let slot = kvkind::slot_text(kvkind::body(&library.get_one(&path)));
+            assert_eq!(slot.split_once('\0').unwrap().1, expected, "{path}");
+            let mut visits = 0;
+            let mut check = |line, column, cell: Cell<'_>| {
+                if line == row && column == 1 {
+                    let Cell::Slot(key, kind, _) = cell else { panic!("expected a write slot") };
+                    assert_eq!(format!("{key}\0{kind}"), slot);
+                    visits += 1;
+                }
+                Ok(())
+            };
+            visit_source(&library, name, source, &mut check).unwrap();
+            visit_function(&library, name, &mut check).unwrap();
+            assert_eq!(visits, 2);
+        }
+        for source in [
+            "def mismatch(*[2,4]float64 #source) -> (*Weights/ #weights) { matrix(*source) -> (*weights)/hidden_weight }",
+            "def mismatch(*[]float64 #source) -> (*Weights/ #weights) { vector(*source) -> (*weights)/hidden_weight }",
+            "def mismatch(*[4]float64 #source) -> (*[]int64 #target) { fixed(*source) -> *target }",
+        ] {
+            let error = compile(&mut library, source).unwrap_err();
+            assert!(error.contains("cannot write"), "{error}");
+        }
+    }
+
+    #[test]
     fn source_uses_the_published_function_path() {
         let (_store, mut library) = test_library("source-function-path");
         compile(&mut library, "def Point/ { x:int64=0 }").unwrap();
@@ -3147,7 +3426,24 @@ def lookup(*'int64'Box/ #table) -> (*int64 #result) {
             let source = std::str::from_utf8(kvkind::body(&stored)).unwrap();
             assert_eq!(source, function);
             visit_source(&library, &path, source, |_, _, _| Ok(())).unwrap();
+            visit_function(&library, &path, |_, _, _| Ok(())).unwrap();
             assert!(visit_source(&library, &format!("other{name}"), source, |_, _, _| Ok(())).is_err());
+        }
+    }
+
+    #[test]
+    fn visit_function_checks_both_tables_before_emitting() {
+        let (_store, mut library) = test_library("source-function-tables");
+        let source = "def scale(*int64 #value) -> (*int64 #out) { *value × 2 -> *out }";
+        let name = "model/scale";
+        let program = format!("lib model {{ {source} }}");
+        for path in [".param/@[2]int32:0,1", ".text/@[2]int32:1,-1"] {
+            compile(&mut library, &program).unwrap();
+            visit_function(&library, name, |_, _, _| Ok(())).unwrap();
+            library.del(&format!("/lib/{name}/{path}")).unwrap();
+            let error = visit_function(&library, name, |_, _, _| panic!("emitted inconsistent function")).unwrap_err();
+            assert!(error.contains(".src does not match"), "{error}");
+            visit_source(&library, name, source, |_, _, _| Ok(())).unwrap();
         }
     }
 
@@ -3222,16 +3518,69 @@ def lookup(*'int64'Box/ #table) -> (*int64 #result) {
     }
 
     #[test]
+    fn member_subscript_preserves_the_element_across_instructions() {
+        let (_store, mut library) = test_library("member-subscript-types");
+        compile(&mut library, "def Weights/ { output_weight:[1,4]float64; counts:[]int64 }\ndef Layer/ { weights/:Weights/={} }").unwrap();
+        for (name, group, member, kind) in [
+            ("scale", "Weights", "output_weight[0,column]", "float64"),
+            ("nested", "Layer", "weights/output_weight[0,column]", "float64"),
+            ("count", "Weights", "counts[column]", "int64"),
+        ] {
+            let source = format!("def {name}(*{group}/ #weights, *{kind} #factor) -> (*{kind} #out) {{\n column:int64 = 2\n *factor × (*weights)/{member} -> *out\n}}");
+            compile(&mut library, &source).unwrap();
+            let text = |row, column| {
+                let path = format!("/lib/{name}/.text/@[2]int32:{row},{column}");
+                kvkind::slot_text(kvkind::body(&library.get_one(&path)))
+            };
+            let temporary = text(2, 1);
+            assert_eq!(temporary.split_once('\0').map(|(_, ty)| ty), Some(kind), "{source}: {temporary:?}");
+            assert_eq!(text(3, -2), temporary);
+            let mut visits = 0;
+            let mut check = |row, column, cell: Cell<'_>| {
+                if matches!((row, column), (2, 1) | (3, -2)) {
+                    let Cell::Slot(key, ty, _) = cell else { panic!("expected an array element") };
+                    assert_eq!(format!("{key}\0{ty}"), temporary);
+                    visits += 1;
+                }
+                Ok(())
+            };
+            visit_source(&library, name, &source, &mut check).unwrap();
+            visit_function(&library, name, &mut check).unwrap();
+            assert_eq!(visits, 4);
+        }
+        for invalid in [
+            "def bad(*Weights/ #weights) -> (*int64 #out) { (*weights)/output_weight[0,1] -> *out }",
+            "def bad(*Weights/ #weights, *int64 #factor) -> (*int64 #out) { *factor × (*weights)/output_weight[0,1] -> *out }",
+        ] {
+            assert!(compile(&mut library, invalid).is_err(), "{invalid}");
+        }
+    }
+
+    #[test]
     fn member_arguments_bind_the_field_without_a_copy() {
         let (_store, mut library) = test_library("field-bindings");
         compile(&mut library, r#"def Record/ { samples:[3]int64=[3,7,8]; name:[]char/utf32="杭州" }
             def inspect(*Record/ #data) -> (*int64 #item, *int64 #length) {
-                compactarray/_at((*data)/samples, 1) -> *item
+                ndarray/_at((*data)/samples, 1) -> *item
                 string/_len((*data)/name) -> *length
             }"#).unwrap();
         for (row, field) in [(1, "samples\0[3]int64"), (2, "name\0[]char/utf32")] {
             let wire = library.get_one(&format!("/lib/inspect/.text/@[2]int32:{row},-1"));
             assert_eq!(kvkind::slot_text(kvkind::body(&wire)), format!("*[0,-1]/{field}"));
+        }
+    }
+
+    #[test]
+    fn structure_array_fields_can_bind_a_runtime_length() {
+        let (_store, mut library) = test_library("array-field-length");
+        compile(&mut library, "def Request/ { draws:[]float64; flags:[]bool }").unwrap();
+        for (field, kind) in [("draws", "[]float64"), ("flags", "[]bool")] {
+            let key = format!("/lib/Request/{field}");
+            assert_eq!(library.langtype_of(&key), kind);
+            assert!(kvkind::body(&library.get_one(&key)).is_empty());
+        }
+        for kind in ["[]int128", "[]map", "[][]float64", "[0]float64"] {
+            assert!(compile(&mut library, &format!("def Invalid/ {{ value:{kind} }}")).is_err(), "{kind}");
         }
     }
 

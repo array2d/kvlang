@@ -1,0 +1,754 @@
+import argparse
+import ctypes
+import errno
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from functools import partial
+import math
+import os
+from pathlib import Path
+import re
+import select
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+from threading import Event
+import time
+
+directory = Path(__file__).resolve().parent
+project = directory.parents[1]
+sys.path.insert(0, str(project))
+from tutorial.test import _compare_lines, parse_expects
+
+extension = "dylib" if sys.platform == "darwin" else "so"
+layout = project / "bin/kvlanglayout"
+publisher = project / "bin/rwkernelcuda"
+runner = project / "bin/kvlang"
+space = ctypes.CDLL(str(project / f"lib/libkvspace.{extension}"))
+pointer = ctypes.c_void_p
+length = ctypes.c_uint64
+path_arguments = (pointer, ctypes.c_char_p, length, pointer, ctypes.c_int)
+space.kvspaceConnect.argtypes = [ctypes.c_char_p]
+space.kvspaceConnect.restype = pointer
+space.kvspaceClose.argtypes = [pointer]
+space.kvspaceClose.restype = None
+space.kvspaceXvalueInProcessAddress.argtypes = [pointer]
+space.kvspaceXvalueInProcessAddress.restype = pointer
+space.kvspaceAnchorOf.argtypes = (*path_arguments, pointer)
+space.kvspaceMakeIndex.argtypes = path_arguments
+space.kvspaceFree.argtypes = path_arguments
+space.kvspaceDeleteTree.argtypes = path_arguments
+space.kvspaceResolveOffset.argtypes = (*path_arguments, ctypes.POINTER(length))
+space.kvspaceRealloc.argtypes = (*path_arguments, length, length, ctypes.POINTER(length))
+
+text_strict = 4
+header_size = 16
+inline, device_memory = 0, 3
+language_type = 1
+
+
+class Anchor(ctypes.Structure):
+    _fields_ = [("node_offset", length), ("epoch", length), ("depth", length), ("flags", ctypes.c_uint32)]
+
+
+class Target(ctypes.Structure):
+    _fields_ = [("architecture", ctypes.c_char_p), ("path", ctypes.c_char_p), ("language", ctypes.c_char_p)]
+
+
+def check(status, key):
+    if status:
+        raise OSError(-status, os.strerror(-status), key)
+
+
+def address_of(handle, key, size, anchor, encoding):
+    offset = length()
+    check(space.kvspaceResolveOffset(handle, key, size, anchor, encoding, ctypes.byref(offset)), key)
+    return space.kvspaceXvalueInProcessAddress(handle) + offset.value
+
+
+class ByteSlice(ctypes.Structure):
+    _fields_ = [("data", pointer), ("size", length)]
+
+    def read(self):
+        return ctypes.string_at(self.data, self.size)
+
+
+class ResourceIdentity(ctypes.Structure):
+    _fields_ = [("reclaimer", ByteSlice), ("allocation", ByteSlice)]
+
+
+class Resource(ctypes.Structure):
+    _fields_ = [("identity", ResourceIdentity), ("descriptor", ByteSlice),
+                ("attributes", ByteSlice), ("storage", ctypes.c_uint8)]
+
+
+space.kvspaceReadResource.argtypes = (*path_arguments, ctypes.POINTER(Resource), pointer, length, ctypes.POINTER(length))
+space.kvspaceResourceState.argtypes = (pointer, ctypes.POINTER(ResourceIdentity), ctypes.POINTER(ctypes.c_int))
+
+
+def device_resource(handle, key, anchor, datatype):
+    size = length()
+    assert space.kvspaceResolveOffset(handle, key, len(key), anchor, text_strict, ctypes.byref(size)) == -errno.EPERM
+    resource = Resource()
+    snapshot = ctypes.create_string_buffer(4352)
+    check(space.kvspaceReadResource(handle, key, len(key), anchor, text_strict, ctypes.byref(resource),
+                                    snapshot, len(snapshot), ctypes.byref(size)), key)
+    assert resource.storage == device_memory and resource.identity.reclaimer.read() == b"deepx-heap-cuda"
+    assert resource.attributes.read() == struct.pack("<BH", language_type, len(datatype)) + datatype
+    data = resource.descriptor.read()
+    allocation = resource.identity.allocation.read()
+    assert len(data) == 96 and allocation == data[:56]
+    return allocation, data
+
+
+def resource_state(handle, allocation):
+    owner = ctypes.create_string_buffer(b"deepx-heap-cuda")
+    token = ctypes.create_string_buffer(allocation)
+    identity = ResourceIdentity(ByteSlice(ctypes.addressof(owner), len(owner) - 1),
+                                ByteSlice(ctypes.addressof(token), len(allocation)))
+    result = ctypes.c_int()
+    check(space.kvspaceResourceState(handle, ctypes.byref(identity), ctypes.byref(result)), allocation)
+    return result.value
+
+
+def verify_released(handle, allocation):
+    deadline = time.monotonic() + 5
+    while resource_state(handle, allocation):
+        if time.monotonic() >= deadline:
+            raise AssertionError("CUDA allocation was not released")
+        time.sleep(0.01)
+
+
+def cuda_target():
+    runtime = ctypes.CDLL(str(project / f"lib/libruntimec3.{extension}"))
+    if not hasattr(runtime, "rwkernel_cuda_target"):
+        raise SystemExit("Build runtimec3 with KVLANG_CUDA=ON")
+    runtime.rwkernel_cuda_target.restype = ctypes.POINTER(Target)
+    target = runtime.rwkernel_cuda_target()
+    if not target:
+        raise SystemExit("runtimec3 found no supported CUDA device")
+    return target.contents
+
+
+class Definition:
+    def __init__(self, handle, name):
+        self.handle = handle
+        self.anchor = ctypes.pointer(Anchor())
+        key = f"/lib/{name}/".encode()
+        check(space.kvspaceAnchorOf(handle, key, len(key), None, text_strict, self.anchor), key)
+
+    def path(self, key):
+        return self.handle, key, len(key), self.anchor, text_strict
+
+    def read(self, key):
+        address = address_of(*self.path(key))
+        return ctypes.string_at(address + header_size, length.from_address(address).value)
+
+
+def publish(store, name, launch=None, *, check_only=False):
+    command = [publisher, "check" if check_only else "publish", store, f"/lib/{name}"]
+    if launch:
+        command.append("--launch=" + ",".join(map(str, launch)))
+    subprocess.run(command, check=True)
+
+
+def verify_architectures(store, handle, target, compile_cpu):
+    signature = 'def arithmetic/_sum(int64 #left, int64 #right) -> (int64 #result)'
+    host = '''{ c = r#"#include <stdint.h>
+static uint64_t rwkernel_sum(uint64_t left, uint64_t right) { return left + right; }"# }'''
+    device = '''{ cuda = r#"#include <stdint.h>
+extern "C" __global__ void _sum(const uint64_t *reads, uint64_t *writes, uint64_t rows) {
+    uint64_t index = blockIdx.x * blockDim.x + threadIdx.x;
+    if (index < rows) writes[index] = reads[2 * index] + reads[2 * index + 1];
+}"# }'''
+    nvidia = "gpu/nvidia"
+    hopper = nvidia + "/hopper/sm_90"
+    turing = nvidia + "/turing/sm_75"
+    name = "/lib/arithmetic/_sum"
+    caller = '''def total(*int64 #left, *int64 #right) -> (*int64 #result) {
+        arithmetic/_sum(*left, *right) -> *result
+    }
+    def calculate() -> () {
+        total(17, 25) -> answer:int64
+        _println(answer)
+    }'''
+
+    def register(*parts):
+        subprocess.run([layout, "/dev/stdin", store], input="\n".join(parts), text=True, check=True)
+
+    def select(architecture):
+        return subprocess.run([publisher, "check", store, "--arch=" + architecture, name],
+                              text=True, capture_output=True)
+
+    register(signature + " " + host, signature + " on " + hopper + " " + device, caller)
+    entry = Definition(handle, "arithmetic/_sum")
+    assert space.kvspaceResolveOffset(*entry.path(b".isa"), ctypes.byref(length())) == -errno.ENOENT
+    for other in (turing, hopper + "0"):
+        result = select(other)
+        assert result.returncode and other in result.stderr, result
+    if target and target.architecture.decode() != hopper:
+        rejected = subprocess.run([publisher, "publish", store, name], capture_output=True)
+        assert rejected.returncode and target.architecture in rejected.stderr, rejected
+    register(signature + " on " + nvidia + " " + device)
+    source = "def sum_source(*int64 #left, *int64 #right) -> (*int64 #result) { *left + *right -> *result }"
+    register(source)
+    created, = struct.unpack("<q", Definition(handle, "sum_source").read("‥ctime".encode()))
+    dependency = f"--depends=/lib/sum_source@{created}"
+    total, = struct.unpack("<q", Definition(handle, "total").read("‥ctime".encode()))
+    subprocess.run([publisher, "check", store, dependency, f"--depends=/lib/total@{total}", name], check=True)
+
+    def reject(arguments, reason):
+        result = subprocess.run([publisher, "check", store, *arguments], capture_output=True)
+        assert result.returncode and not result.stdout and reason in result.stderr, result
+
+    for wrong in ("", "0", "-1", "1.0", str(created + 1), str(1 << 64)):
+        reject([f"--depends=/lib/sum_source@{wrong}", name], b"sum_source")
+    reject([f"--depends=/lib/missing@{created}", name], b"missing")
+    for timestamp in (created, created + 1):
+        reject([dependency, f"--depends=/lib/sum_source@{timestamp}", name], b"duplicate rwfunc dependency")
+    reject([name, dependency], b"--depends")
+    reject([name, "/lib/missing/_sum"], b"missing")
+    reject([f"--depends=/lib/{'a' * 4096}@{created}", name], b"dependency path too long")
+    oversized = [f"--depends=/lib/f{index:03}{'a' * 1011}@{created}" for index in range(65)]
+    reject([*oversized, name], b"too many source dependencies")
+    for suffix in ("2", "/", "/turing//sm_75", "/_sm", "/9", "/cuda", "/../cpu"):
+        invalid = select(nvidia + suffix)
+        assert invalid.returncode and "invalid NVIDIA architecture" in invalid.stderr, invalid
+    for architecture, selected in ((turing, nvidia), (hopper, hopper), (hopper + "0", nvidia)):
+        result = select(architecture)
+        assert not result.returncode and result.stdout.rstrip().endswith(f".src/{selected}/cuda/sum.cu"), result
+    if compile_cpu:
+        compiler = project / "bin/v9"
+        subprocess.run([compiler, "compile", store, name], check=True)
+        native = entry.read(b".isa")
+        assert native.startswith(b"cpu/")
+        subprocess.run([compiler, "compile", store, "/lib/total"], check=True)
+        assert Definition(handle, "_total").read(b".isa") == native
+        assert execute(store, "/lib/calculate") == ["42"]
+        specific = host.replace("left + right", "right + left")
+        register(signature + " on " + native.decode() + " " + specific)
+        assert space.kvspaceResolveOffset(*entry.path(b".isa"), ctypes.byref(length())) == -errno.ENOENT
+        invalidated = subprocess.run([runner, "run", store, "/lib/calculate"], capture_output=True)
+        assert invalidated.returncode and not invalidated.stdout, invalidated
+        compiled = subprocess.run([compiler, "compile", store, name, "-Rpass=fusion"], capture_output=True, check=True)
+        assert b".src/" + native + b"/c/sum.c" in compiled.stderr
+        register(signature + " " + host.replace("left + right", "left + (right)"))
+        assert entry.read(b".isa") == native
+        subprocess.run([compiler, "compile", store, "/lib/total"], check=True)
+        assert execute(store, "/lib/calculate") == ["42"]
+    if target:
+        subprocess.run([publisher, "publish", store, dependency, name], check=True)
+        assert entry.read(b".isa") == target.architecture
+        assert execute(store, "/lib/calculate") == ["42"]
+        other = turing if target.architecture.decode() == hopper else hopper
+        rejected = subprocess.run([publisher, "publish", store, "--arch=" + other, name], capture_output=True)
+        assert rejected.returncode and target.architecture in rejected.stderr, rejected
+        assert entry.read(b".isa") == target.architecture
+        register(source.replace("+", "-"))
+        invalidated = subprocess.run([runner, "run", store, "/lib/calculate"], capture_output=True)
+        assert invalidated.returncode and not invalidated.stdout, invalidated
+        rejected = subprocess.run([publisher, "publish", store, dependency, name], capture_output=True)
+        assert rejected.returncode and b"stale rwfunc dependency" in rejected.stderr, rejected
+        if compile_cpu:
+            rejected = subprocess.run([compiler, "check", store, "/lib/total"], capture_output=True)
+            assert rejected.returncode and target.architecture in rejected.stderr, rejected
+            subprocess.run([compiler, "compile", store, name, "--no-publish"], check=True)
+            assert entry.read(b".isa") == target.architecture
+            subprocess.run([compiler, "compile", store, name], check=True)
+            assert entry.read(b".isa") == native
+            assert execute(store, "/lib/calculate") == ["42"]
+    print("PASS shared signature, architecture selection and rejection outside the declared scope")
+
+
+def verify_publisher(store, handle, target):
+    definition = Definition(handle, "cuda/_dot4")
+    for name, settings in [
+        ("tutorial/dot_product", []),
+        ("cuda/_add", ["--launch=1,1,1,128,1,1,0"]),
+        ("cuda/_dot4", ["--launch=1,1,0,128,1,1,0"]),
+        ("cuda/_dot4", ["--launch=1,1,1,128,1,1,4294967296"]),
+    ]:
+        result = subprocess.run([publisher, "check", store, "/lib/cuda/_fill4", "/lib/" + name, *settings], capture_output=True)
+        assert result.returncode == 1 and result.stderr and not result.stdout, name
+    if target is None:
+        assert space.kvspaceResolveOffset(*definition.path(b".isa"), ctypes.byref(length())) == -errno.ENOENT
+        return
+    address = address_of(*definition.path(target.path))
+    size, attributes = struct.unpack("<QH", ctypes.string_at(address, 10))
+    original = ctypes.string_at(address, header_size + size + attributes)
+    for tail in (["--depends=/lib/sum_source@1"], ["/lib/cuda/_fill4", "--launch=1,1,1,1024,2,1,0"]):
+        result = subprocess.run([publisher, "publish", store, "/lib/cuda/_dot4", *tail], capture_output=True)
+        assert result.returncode and result.stderr and not result.stdout, result
+        assert definition.read(b".isa") == target.architecture
+        assert ctypes.string_at(address_of(*definition.path(target.path)), len(original)) == original
+    print("PASS failed batch publication preserves the previous CUDA program")
+
+
+@contextmanager
+def holder(store, statistics=None):
+    command = [runner, "holder", store]
+    if statistics is not None:
+        command.append("--statistics")
+    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=statistics, text=True)
+    try:
+        if not select.select([process.stdout], [], [], 20)[0] or process.stdout.readline().strip() != f"holder ready {store}":
+            raise RuntimeError("CUDA holder did not start")
+        yield process
+    finally:
+        process.terminate()
+        if process.wait(timeout=15):
+            raise RuntimeError("CUDA holder did not exit cleanly")
+        process.stdout.close()
+
+
+@contextmanager
+def execution_channel(store, diagnostics=None):
+    client, child = socket.socketpair()
+    with child:
+        process = subprocess.Popen([runner, "resume", store, f"--channel={child.fileno()}"],
+                                   stdout=subprocess.PIPE, stderr=diagnostics, pass_fds=(child.fileno(),))
+    client.settimeout(240)
+
+    def submit(identifier, cancelled=None):
+        request = f"{identifier}\n".encode()
+        pending = bytearray()
+        reply = None
+        while reply is None or select.select([process.stdout], [], [], 0)[0]:
+            if reply is None and cancelled is not None and cancelled.is_set():
+                request += f"-{identifier}\n".encode()
+                cancelled = None
+            if request:
+                client.sendall(request)
+                request = b""
+            ready, _, _ = select.select([process.stdout, client], [], [], 240)
+            if not ready:
+                raise TimeoutError(identifier)
+            if process.stdout in ready:
+                data = os.read(process.stdout.fileno(), 65536)
+                if not data:
+                    raise RuntimeError("execution process stopped")
+                pending.extend(data)
+                while b"\n" in pending:
+                    line, _, pending = pending.partition(b"\n")
+                    yield line.decode() + "\n"
+            if client in ready:
+                reply = responses.readline().split()
+        if pending:
+            yield pending.decode()
+        if len(reply) != 2 or int(reply[0]) != int(identifier):
+            raise RuntimeError(f"unexpected response {reply}")
+        status = int(reply[1])
+        if status:
+            raise OSError(-status, os.strerror(-status), str(identifier))
+
+    with process, client, client.makefile("rb") as responses:
+        yield submit
+    if process.returncode:
+        raise RuntimeError(f"execution process exited with {process.returncode}")
+
+
+def execute(store, entry, steps=None, error=None, bindings=()):
+    start = entry.startswith("/")
+    command = [runner, "run" if start else "resume", store, entry, *bindings]
+    if steps is not None:
+        command.append(f"--steps={steps}")
+    result = subprocess.run(command, capture_output=True, text=True, timeout=30)
+    if error:
+        assert result.returncode == 1 and error in result.stderr and not result.stdout, result
+        return result.stderr
+    result.check_returncode()
+    identifier = re.search(r"^vid=(\d+)$", result.stderr, re.MULTILINE)[1]
+    assert start or identifier == entry, result
+    if steps is not None:
+        assert f"paused vid={identifier}" in result.stderr and not result.stdout, result
+        return identifier
+    return result.stdout.splitlines()
+
+
+def invoke_channel(store, submit, entry, expected_error=None):
+    cancelled = Event()
+    if expected_error == errno.ECANCELED:
+        cancelled.set()
+    identifier = execute(store, entry, 0)
+    try:
+        output = "".join(submit(identifier, cancelled))
+    except OSError as error:
+        if error.errno != expected_error:
+            raise
+        return
+    finally:
+        subprocess.run([runner, "discard", store, identifier], check=True)
+    if expected_error:
+        raise AssertionError(f"{entry} completed despite {os.strerror(expected_error)}")
+    return output
+
+
+def verify_channel(store, examples, shape):
+    with tempfile.TemporaryFile() as diagnostics, execution_channel(store, diagnostics) as submit:
+        invoke = partial(invoke_channel, store, submit)
+        invoke("/lib/tutorial/dot_product", errno.ECANCELED)
+        for example, name, expected in examples:
+            matches, reason = _compare_lines(expected, invoke(f"/lib/{name}"))
+            if not matches:
+                raise AssertionError(f"{example.name} {reason}")
+        assert invoke("/lib/pairs").splitlines() == ["3.0 8.0"]
+        layout_pairs(store, "+")
+        assert invoke("/lib/pairs").splitlines() == ["3.0 8.0"]
+        layout_pairs(store, "-")
+        invoke("/lib/pairs", errno.ESTALE)
+        publish(store, "cuda/_pairs", shape)
+        assert invoke("/lib/pairs").splitlines() == ["-1.0 -2.0"]
+        layout_pairs(store, "+")
+        publish(store, "cuda/_pairs", shape)
+        assert invoke("/lib/pairs").splitlines() == ["3.0 8.0"]
+        diagnostics.seek(0)
+        assert diagnostics.read().count(b"[stale-entry]") == 1
+    print("PASS cancellation, deferred starts, unchanged and replaced CUDA programs in one process")
+
+
+def verify_resume(store, handle, example, inputs, output, expected, printed):
+    identifier = execute(store, f"/lib/tutorial/{example}", 2)
+    root = f"/vthread/@uint64:{identifier}/".encode()
+    thread = ctypes.pointer(Anchor())
+    check(space.kvspaceAnchorOf(handle, root, len(root), None, text_strict, thread), root)
+
+    def address_of_slot(name):
+        key = (name if name.startswith("‥") else "@uint32:1/" + name).encode()
+        return address_of(handle, key, len(key), thread, text_strict)
+
+    def value(name, storage, datatype):
+        if storage == device_memory:
+            allocation, data = device_resource(handle, f"@uint32:1/{name}".encode(), thread, datatype)
+            dimensions = datatype[1:datatype.index(b"]")].split(b",")
+            assert struct.unpack_from("<Q", data, 88)[0] == math.prod(map(int, dimensions)) * 8
+            assert resource_state(handle, allocation) == 1
+            return allocation, data
+        address = address_of_slot(name)
+        size, attributes, kind = struct.unpack("<QHB", ctypes.string_at(address, 11))
+        body = address + header_size
+        metadata = ctypes.string_at(body + size, attributes)
+        assert kind == storage and metadata.startswith(struct.pack("<BH", language_type, len(datatype)) + datatype), name
+        data = ctypes.string_at(body, size)
+        return address, data
+
+    def absent(name):
+        try:
+            address_of_slot(name)
+        except FileNotFoundError:
+            return
+        raise AssertionError(f"{name} was not released")
+
+    def position(row):
+        assert value("‥pc", inline, b"[2]uint32")[1] == struct.pack("<II", 1, row)
+        assert value("‥status", inline, b"[]char/utf8")[1] == b"paused"
+
+    position(3)
+    tensors = {name: value(name, device_memory, datatype) for name, datatype in inputs.items()}
+    assert len(set(data for _, data in tensors.values())) == len(inputs)
+    absent("result")
+    execute(store, identifier, 1)
+    position(4)
+    for name, datatype in inputs.items():
+        assert value(name, device_memory, datatype) == tensors[name]
+    name, datatype = output
+    product = value(name, device_memory, datatype)
+    if name not in inputs:
+        assert product[1] not in [data for _, data in tensors.values()]
+    absent("result")
+    execute(store, identifier, 1)
+    position(5)
+    assert value(name, device_memory, datatype) == product
+    assert value("result", inline, datatype)[1] == struct.pack(f"<{len(expected)}d", *expected)
+    assert execute(store, identifier) == printed
+    assert value("‥status", inline, b"[]char/utf8")[1] == b"done"
+    for key in set(inputs) | {name}:
+        absent(key)
+    for allocation, _ in [*tensors.values(), product]:
+        verify_released(handle, allocation)
+    execute(store, identifier, error=f"kvlang resume {identifier}:")
+    print(f"PASS {example} vid={identifier} across four processes")
+
+
+def layout_pairs(store, operation):
+    source = '''def cuda/_pairs([4]float64 #values) -> ([2]float64 #sums) on gpu/nvidia {
+        cuda = r#"extern "C" __global__ void _pairs(const double *values, double *sums) {
+    extern __shared__ double pair[];
+    unsigned member = threadIdx.y;
+    pair[member] = values[2 * blockIdx.y + member];
+    __syncthreads();
+    if (!member) sums[blockIdx.y] = pair[0] %s pair[1];
+}"#
+    }
+    def pairs() -> () {
+        cuda/_fill4(1.0, 2.0, 3.0, 5.0) -> input:[4]float64
+        cuda/_pairs(input) -> sums:[2]float64
+        cuda/_d2h(sums) -> result:[2]float64
+        _println(result[0], result[1])
+    }''' % operation
+    subprocess.run([layout, "/dev/stdin", store], input=source, text=True, check=True)
+
+
+def verify_launch_geometry(store, handle, target, shape):
+    assert execute(store, "/lib/pairs") == ["3.0 8.0"]
+    address = address_of(*Definition(handle, "cuda/_pairs").path(target.path))
+    size, attributes = struct.unpack("<QH", ctypes.string_at(address, 10))
+    record = address + header_size + size + attributes - 28
+    assert ctypes.string_at(record, 28) == struct.pack("<7I", *shape)
+    for invalid in [(1, 0, 1, 1, 2, 1, 16), (1, 2, 1, 1024, 2, 1, 16), (1, 2, 1, 1, 2, 1, 1 << 30)]:
+        ctypes.memmove(record, struct.pack("<7I", *invalid), 28)
+        execute(store, "/lib/pairs", error="[invalid-entry]")
+    ctypes.memmove(record, struct.pack("<7I", *shape), 28)
+    assert execute(store, "/lib/pairs") == ["3.0 8.0"]
+    print("PASS inline CUDA source, two-dimensional launch, shared memory and invalid dimensions")
+
+
+def publish_features(store, counts, check_only):
+    source = '''def cuda/_scale(float64 #factor) -> (inplace []float64 #values) on gpu/nvidia {
+        cuda = r#"extern "C" __global__ void _scale(double factor, double *values, unsigned long long count) {
+    unsigned index = blockIdx.x * blockDim.x + threadIdx.x;
+    if (index < count) values[index] *= factor;
+}"#
+    }
+    def Features/ {
+        values:[]float64
+    }
+    def upload_features(*[]float64 #input) -> (*Features/ #state) {
+        cuda/_h2d(*input) -> (*state)/values
+    }
+    def activate_features(*[]float64 #input) -> (*[]float64 #output) {
+        upload_features(*input) -> state/:Features/
+        cuda/_scale(2.0) -> state/values
+        cuda/_d2h(state/values) -> *output
+    }'''
+    for count in counts:
+        values = ", ".join(str(float(index - 1)) for index in range(count))
+        source += f'\ndef values{count}() -> (*[]float64 #out) {{ ndarray/_fill({values}) -> *out }}'
+    subprocess.run([layout, "/dev/stdin", store], input=source, text=True, check=True)
+    publish(store, "cuda/_scale", check_only=check_only)
+
+
+def verify_feature_lengths(store, handle, counts):
+    for count in counts:
+        execute(store, f"/lib/values{count}", bindings=[f"--write=/data{count}"])
+        bindings = [f"--read=/data{count}", f"--write=/output{count}"]
+        identifier = execute(store, "/lib/activate_features", 3, bindings=bindings)
+        key = f"/vthread/@uint64:{identifier}/@uint32:1/state/values".encode()
+        datatype = f"[{count}]float64".encode()
+        tensor = device_resource(handle, key, None, datatype)
+        execute(store, identifier, 1)
+        assert device_resource(handle, key, None, datatype) == tensor
+        assert execute(store, identifier) == []
+        verify_released(handle, tensor[0])
+        destination = f"/output{count}".encode()
+        address = address_of(handle, destination, len(destination), None, text_strict)
+        result = struct.unpack(f"<{count}d", ctypes.string_at(address + header_size, count * 8))
+        assert result == tuple(2 * (index - 1) for index in range(count))
+    print("PASS runtime array lengths in CUDA structure fields across upload, resume and release")
+
+
+def verify_shared_tensor(store, handle):
+    key = b"/weights"
+    destination = b"/output"
+    execute(store, "/lib/tutorial/initialize_weights", bindings=["--write=/weights"])
+    original = device_resource(handle, key, None, b"[4]float64")
+    options = ["--read=/weights", "--write=/output"]
+    identifier = execute(store, "/lib/tutorial/predict", 3, bindings=options)
+    state = f"/vthread/@uint64:{identifier}/@uint32:1/state/".encode()
+    anchor = ctypes.pointer(Anchor())
+    check(space.kvspaceAnchorOf(handle, state, len(state), None, text_strict, anchor), state)
+
+    def activations():
+        return (device_resource(handle, b"input", anchor, b"[4]float64"),
+                device_resource(handle, b"score", anchor, b"[1]float64"))
+
+    intermediate = activations()
+    execute(store, identifier, 5)
+    assert activations() == intermediate
+    assert execute(store, identifier) == []
+    for allocation, _ in intermediate:
+        verify_released(handle, allocation)
+
+    def predictions():
+        address = address_of(handle, destination, len(destination), None, text_strict)
+        return struct.unpack("<dd", ctypes.string_at(address + header_size, 16))
+
+    assert predictions() == (-3.0, -2.0)
+    assert execute(store, "/lib/tutorial/print_predictions", bindings=["--read=/output"]) == ["-3.0 -2.0"]
+    execute(store, "/lib/tutorial/activate_weights", bindings=["--write=/weights"])
+    execute(store, "/lib/tutorial/predict", bindings=options)
+    assert predictions() == (3.0, 4.0)
+    assert execute(store, "/lib/tutorial/print_predictions", bindings=["--read=/output"]) == ["3.0 4.0"]
+    identifier = execute(store, "/lib/tutorial/predict", 3, bindings=options)
+    state = f"/vthread/@uint64:{identifier}/@uint32:1/state/".encode()
+    check(space.kvspaceAnchorOf(handle, state, len(state), None, text_strict, anchor), state)
+    abandoned = activations()
+
+    def discard():
+        return subprocess.run([runner, "discard", store, identifier], capture_output=True, timeout=10).returncode
+
+    with ThreadPoolExecutor(4) as workers:
+        results = [workers.submit(discard) for _ in range(4)]
+        assert sorted(result.result() for result in results) == [0, 1, 1, 1]
+    for allocation, _ in abandoned:
+        verify_released(handle, allocation)
+    assert space.kvspaceAnchorOf(handle, state, len(state), None, text_strict, anchor) == -errno.ENOENT
+    assert subprocess.run([runner, "resume", store, identifier], capture_output=True, timeout=10).returncode == 1
+    assert predictions() == (3.0, 4.0)
+    assert device_resource(handle, key, None, b"[4]float64") == original
+    check(space.kvspaceFree(handle, key, len(key), None, text_strict), key)
+    verify_released(handle, original[0])
+    print("PASS caller-owned CUDA weights, nested activation reuse, exclusive resume and discard")
+
+
+def check_holder(store, *keys, held=True):
+    result = subprocess.run([runner, "holder", store, "--check", *keys], capture_output=True, timeout=10)
+    assert result.returncode == (0 if held else 1), result.stderr
+    if not held:
+        assert keys[-1] in result.stderr
+
+
+def verify_external_release(store, handle):
+    identifier = execute(store, "/lib/tutorial/dot_product", 2)
+    thread = f"/vthread/@uint64:{identifier}/".encode()
+    left = thread + b"@uint32:1/left"
+    right = thread + b"@uint32:1/right"
+    first, _ = device_resource(handle, left, None, b"[4]float64")
+    second, _ = device_resource(handle, right, None, b"[4]float64")
+    check_holder(store, left, right)
+    assert device_resource(handle, left, None, b"[4]float64")[0] == first
+    check(space.kvspaceFree(handle, left, len(left), None, text_strict), left)
+    check_holder(store, right, left, held=False)
+    verify_released(handle, first)
+    assert resource_state(handle, second) == 1
+    check(space.kvspaceDeleteTree(handle, thread, len(thread), None, text_strict), thread)
+    check_holder(store, right, held=False)
+    verify_released(handle, second)
+    print("PASS external key and tree removal without a runtime process")
+
+
+def verify_lifetime(store):
+    identifier = execute(store, "/lib/tutorial/mixed", 1)
+    assert execute(store, identifier) == ["40"]
+    execute(store, "/lib/tutorial/activation", error="[device-holder]")
+    with holder(store):
+        duplicate = subprocess.run([runner, "holder", store], capture_output=True, timeout=10)
+        assert duplicate.returncode == 1 and b"kvlang holder:" in duplicate.stderr
+        identifier = execute(store, "/lib/tutorial/activation", 2)
+        abandoned = execute(store, "/lib/tutorial/activation", 2)
+        values = f"/vthread/@uint64:{identifier}/@uint32:1/values".encode()
+        check_holder(store, values)
+    check_holder(store, values, held=False)
+    handle = space.kvspaceConnect(store.encode())
+    try:
+        root = f"/vthread/@uint64:{abandoned}/".encode()
+        key = root + b"@uint32:1/values"
+        allocation, _ = device_resource(handle, key, None, b"[2,2]float64")
+        check(space.kvspaceFree(handle, key, len(key), None, text_strict), key)
+        assert resource_state(handle, allocation) == 2
+        replacement = b"new value"
+        offset = length()
+        check(space.kvspaceRealloc(handle, key, len(key), None, text_strict, len(replacement), 0, ctypes.byref(offset)), key)
+        ctypes.memmove(space.kvspaceXvalueInProcessAddress(handle) + offset.value + header_size, replacement, len(replacement))
+        with holder(store):
+            verify_released(handle, allocation)
+            check_holder(store, values, held=False)
+            check_holder(store, key, held=False)
+            address = address_of(handle, key, len(key), None, text_strict)
+            assert ctypes.string_at(address + header_size, len(replacement)) == replacement
+            check(space.kvspaceDeleteTree(handle, root, len(root), None, text_strict), root)
+            error = execute(store, identifier, error="[stale-device-memory]")
+    finally:
+        space.kvspaceClose(handle)
+    assert "/lib/tutorial/activation/.text/[3,0]" in error
+    print("PASS scalar resume, missing holder, duplicate holder, same-key replacement, pending release and expired allocation")
+
+
+def run(options, temporary):
+    target = None if options.layout_only else cuda_target()
+    launch = (1, 2, 1, 1, 2, 1, 16)
+    counts = (4, 131)
+    destination = temporary
+    if options.publish:
+        destination = options.publish.resolve()
+        destination.mkdir()
+    store = f"shm://{destination}/library"
+    kernels = sorted(directory.glob("_*.cu"))
+    examples = []
+    subprocess.run([layout, "rwkernel", store, "clang", *sorted((project / "rwkernel").rglob("_*.c"))], check=True)
+    subprocess.run([layout, "rwkernel", store, "nvcc", *kernels], check=True)
+    for example in sorted(directory.glob("*.kv")):
+        name = example.stem.split("-", 1)[1].replace("-", "_")
+        expected = parse_expects(example)
+        if not expected:
+            raise ValueError(f"{example.name} needs an expected output")
+        examples.append((example, f"tutorial/{name}", expected))
+        subprocess.run([layout, example, store], check=True, stdout=subprocess.DEVNULL)
+    if not examples:
+        raise ValueError(f"No CUDA tutorials in {directory}")
+    handle = space.kvspaceConnect(store.encode())
+    if not handle:
+        raise RuntimeError(store)
+    try:
+        for _, name, _ in examples:
+            entry = Definition(handle, name).read(b".text/@[2]int32:0,0")
+            if struct.unpack_from("<HH", entry) != (0, 0):
+                raise ValueError(f"/lib/{name} must take no arguments and return no values")
+        subprocess.run([publisher, "check" if options.layout_only else "publish", store,
+                        *(f"/lib/cuda/{kernel.stem}" for kernel in kernels)], check=True)
+        if not options.publish:
+            verify_architectures(store, handle, target, options.v9)
+            verify_publisher(store, handle, target)
+            layout_pairs(store, "+")
+            publish(store, "cuda/_pairs", launch, check_only=options.layout_only)
+            publish_features(store, counts, options.layout_only)
+    finally:
+        space.kvspaceClose(handle)
+    if options.layout_only:
+        print(f"{len(examples)} CUDA tutorials laid out, no GPU execution")
+        return
+    with holder(store):
+        for example, name, expected in examples:
+            command = [runner, "run", store, f"/lib/{name}"]
+            output = subprocess.check_output(command, text=True, timeout=30)
+            matches, reason = _compare_lines(expected, output)
+            if not matches:
+                raise AssertionError(f"{example.name} {reason}")
+            print(f"PASS {example.name}  {output.splitlines()}")
+        if not options.publish:
+            handle = space.kvspaceConnect(store.encode())
+            try:
+                verify_launch_geometry(store, handle, target, launch)
+                verify_channel(store, examples, launch)
+                verify_feature_lengths(store, handle, counts)
+                verify_shared_tensor(store, handle)
+                verify_external_release(store, handle)
+                verify_resume(store, handle, "dot_product", {"left": b"[4]float64", "right": b"[4]float64"},
+                              ("product", b"[1]float64"), [5.5], ["5.5"])
+                verify_resume(store, handle, "activation", {"values": b"[2,2]float64"},
+                              ("values", b"[2,2]float64"), [0.0, 0.0, 0.0, 2.5], ["0.0", "2.5"])
+            finally:
+                space.kvspaceClose(handle)
+    if options.publish:
+        print(store)
+    else:
+        with tempfile.TemporaryFile(mode="w+") as report:
+            with holder(store, report):
+                assert execute(store, "/lib/tutorial/activation") == ["0.0", "2.5"]
+            report.seek(0)
+            summary = report.read().strip()
+            statistics = re.fullmatch(r"cuda holder allocations=1 released=1 peak_tensor_bytes=32 peak_capacity_bytes=(\d+)", summary)
+            assert statistics and int(statistics[1]) >= 32, summary
+            print(f"PASS {summary}")
+        verify_lifetime(store)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--v9", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--layout-only", action="store_true")
+    mode.add_argument("--publish", type=Path, metavar="NEW_DIRECTORY")
+    with tempfile.TemporaryDirectory() as temporary_directory:
+        run(parser.parse_args(), Path(temporary_directory))

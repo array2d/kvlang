@@ -137,15 +137,15 @@ fn rwkernel_decl_supports_inplace_on_write_parameter_and_rejects_on_read() {
         "format must keep inplace on rwkernel write params, got={formatted:?}"
     );
 
-    let invalid = "def _bad_op(inplace int64 #delta) -> (int64 #acc)\n";
+    let invalid = valid.replace("int64 #delta", "inplace int64 #delta");
     assert!(
-        !passes(invalid),
+        !passes(&invalid),
         "inplace on an rwkernel read param must be rejected"
     );
     assert!(
-        diagnostic(invalid).contains("rwfunc 或 rwkernel 的写参"),
+        diagnostic(&invalid).contains("rwfunc 或 rwkernel 的写参"),
         "diagnostic must name rwfunc or rwkernel write params, got={:?}",
-        diagnostic(invalid)
+        diagnostic(&invalid)
     );
 }
 

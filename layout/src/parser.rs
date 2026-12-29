@@ -11,6 +11,19 @@ pub fn has_errors(diags: &[Diagnostic]) -> bool {
     diags.iter().any(|d| !d.warn && !d.info)
 }
 
+pub(crate) fn check_architecture(architecture: &str) -> Result<(), String> {
+    if !matches!(architecture.split('/').next(), Some("cpu" | "gpu"))
+        || !architecture.split('/').all(|part| part.starts_with(|c: char| c.is_ascii_lowercase())
+            && part.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_'))
+    {
+        return Err("必须是以 cpu 或 gpu 开始的架构路径".into());
+    }
+    if let Some(language) = architecture.split('/').find(|part| ast::RWKERNEL_LANGUAGES.contains(part)) {
+        return Err(format!("实现语言 {language} 不能作为架构路径段"));
+    }
+    Ok(())
+}
+
 pub fn parse_code(src: &str) -> Result<(ast::File, Vec<Diagnostic>), String> {
     if src.trim().is_empty() {
         return Err("empty input".to_string());
@@ -57,46 +70,27 @@ fn valid_segment(segment: &Token) -> bool {
         && (segment.kind != Kind::Ident || symbol::lookup(&segment.value).word.is_empty())
 }
 
-fn canonical_write_slot_text(text: &str) -> String {
-    let mut current = text.trim();
-    loop {
-        if current.len() < 2 || !current.starts_with('(') || !current.ends_with(')') {
-            break;
+struct WriteSlot {
+    name: String,
+    datatype: String,
+    indices: Vec<Expr>,
+}
+
+impl WriteSlot {
+    fn assign(mut self, value: Expr, arrow_left: bool) -> Instruction {
+        let (expression, write_types) = if self.indices.is_empty() {
+            (value, vec![self.datatype])
+        } else {
+            self.indices.push(value);
+            (ast::call("ndarray/set", self.indices), Vec::new())
+        };
+        Instruction {
+            writes: vec![self.name],
+            write_types,
+            expr: Some(expression),
+            arrow_left,
+            ..Instruction::default()
         }
-        let inner = current[1..current.len() - 1].trim();
-        let mut depth = 0i32;
-        let mut paired = true;
-        for byte in inner.bytes() {
-            match byte {
-                b'(' => depth += 1,
-                b')' => {
-                    depth -= 1;
-                    if depth < 0 {
-                        paired = false;
-                        break;
-                    }
-                }
-                _ => {}
-            }
-        }
-        if !paired || depth != 0 || inner.is_empty() {
-            break;
-        }
-        current = inner;
-    }
-    let Some(name) = current.strip_prefix('*') else {
-        return text.to_string();
-    };
-    let mut characters = name.chars();
-    let Some(first) = characters.next() else {
-        return text.to_string();
-    };
-    let identifier_start = first == '_' || first.is_alphabetic();
-    let identifier_rest = characters.all(|c| c == '_' || c.is_alphanumeric());
-    if identifier_start && identifier_rest {
-        current.to_string()
-    } else {
-        text.to_string()
     }
 }
 
@@ -433,6 +427,29 @@ impl Parser {
         f.package = prev_pkg;
     }
 
+    fn parse_architecture(&mut self, name: &str) -> String {
+        let marker = self.next_statement_token(0);
+        if marker.kind != Kind::Ident || marker.value != "on" {
+            return ast::DEFAULT_ARCHITECTURE.to_owned();
+        }
+        self.skip_newlines_and_comments();
+        self.advance();
+        let start = self.peek();
+        if start.kind != Kind::Ident {
+            self.error_at(start.pos, format!("{name}: on 后需要完整的架构路径"));
+            return String::new();
+        }
+        let architecture = self.qualified_name();
+        let next = self.peek();
+        let attached = next.kind == Kind::Comment && next.pos.col == start.pos.col + architecture.len() as i32;
+        if attached || !matches!(next.kind, Kind::LBrace | Kind::Comment | Kind::Newline | Kind::EOF | Kind::RBrace) {
+            self.error_at(start.pos, format!("{name}: on 后需要完整的架构路径"));
+        } else if let Err(error) = check_architecture(&architecture) {
+            self.error_at(start.pos, format!("{name}: on 后{error}"));
+        }
+        architecture
+    }
+
     fn parse_definition(&mut self, file: &mut ast::File, package: &str, comments: Vec<String>) {
         let start = self.advance().pos;
         let position = self.peek().pos;
@@ -467,13 +484,14 @@ impl Parser {
         let returns = self.parse_parameters(&name, false, &mut names);
         let sig = FuncSig { name, params, returns };
         if is_kernel {
+            let architecture = self.parse_architecture(&sig.name);
             let implementation = if self.next_statement_token(0).kind == Kind::LBrace {
                 self.skip_newlines_and_comments();
                 self.advance();
                 self.skip_newlines_and_comments();
                 let language = self.peek();
-                if language.kind != Kind::Ident || language.value != "c" || self.peek_at(1).kind != Kind::Arrow || self.peek_at(1).value != "=" {
-                    self.error_at(language.pos, format!("{}: 读写码只允许登记实现，期待 c = 原始字符串", sig.name));
+                if language.kind != Kind::Ident || self.peek_at(1).kind != Kind::Arrow || self.peek_at(1).value != "=" {
+                    self.error_at(language.pos, format!("{}: 读写码只允许登记实现，期待 c 或 cuda = 原始字符串", sig.name));
                     while !matches!(self.peek().kind, Kind::EOF | Kind::RBrace) { self.advance(); }
                     self.expect(Kind::RBrace);
                     None
@@ -482,18 +500,30 @@ impl Parser {
                     self.advance();
                     let literal = self.expect(Kind::Literal);
                     if literal.quote != b'r' || literal.value.trim().is_empty() {
-                        self.error_at(literal.pos, "c 实现必须是非空原始字符串".into());
+                        self.error_at(literal.pos, format!("{} 实现必须是非空原始字符串", language.value));
                     }
                     self.skip_newlines_and_comments();
                     self.expect(Kind::RBrace);
-                    Some(literal.value)
+                    match language.value.as_str() {
+                        "c" => Some(ast::RwkernelSource::C(literal.value)),
+                        "cuda" => Some(ast::RwkernelSource::Cuda(literal.value)),
+                        _ => {
+                            self.error_at(language.pos, format!("{}: 不支持的内联实现语言 {}", sig.name, language.value));
+                            None
+                        }
+                    }
                 }
             } else { None };
-            file.rwkernel_decls.push(RwkernelDecl { comments, sig, pkg, implementation });
+            file.rwkernel_decls.push(RwkernelDecl { comments, sig, pkg, architecture, implementation });
             return;
         }
         self.ptr_params = sig.params.iter().chain(&sig.returns).map(|p| p.name.clone()).collect();
         self.skip_newlines_and_comments();
+        if self.peek().value == "on" {
+            self.error_at(self.peek().pos, format!("{}: 普通函数不能声明 on 架构", sig.name));
+            self.parse_architecture(&sig.name);
+            self.skip_newlines_and_comments();
+        }
         self.expect(Kind::LBrace);
         let outer_flow = std::mem::take(&mut self.flow);
         let body = self.parse_body();
@@ -969,7 +999,7 @@ impl Parser {
                 pos: t.pos,
                 warn: false,
                 info: false,
-                message: "scattered-key array literal {...} is only allowed as an assignment right-hand side (x = {...}) or a for-in source".to_string(),
+                message: "map literal {...} is only allowed as an assignment right-hand side (x = {...}) or a for-in source".to_string(),
                 source: String::new(),
                 src_file: String::new(),
                 src_name: String::new(),
@@ -1023,18 +1053,13 @@ impl Parser {
         let pos = self.peek().pos;
         let mut instructions = match self.instruction_form() {
             Some(":") => {
-                let (name, ty) = self.parse_write_slot();
-                let operation = if super::langtype::is_xvaluegroup(&ty) { "map/new" } else { "[]" };
-                vec![Instruction {
-                    writes: vec![name],
-                    write_types: vec![ty],
-                    expr: Some(ast::call(operation, Vec::new())),
-                    ..Instruction::default()
-                }]
+                let slot = self.parse_write_slot();
+                let operation = if super::langtype::is_xvaluegroup(&slot.datatype) { "map/new" } else { "[]" };
+                vec![slot.assign(ast::call(operation, Vec::new()), false)]
             }
             Some(arrow) => {
                 let arrow_left = arrow == "=";
-                let ((writes, write_types), mut reads) = if arrow_left {
+                let (slots, mut reads) = if arrow_left {
                     let slots = self.collect_write_list();
                     self.expect(Kind::Arrow);
                     (slots, self.parse_read_list())
@@ -1043,26 +1068,17 @@ impl Parser {
                     self.expect(Kind::Arrow);
                     (self.collect_write_list(), reads)
                 };
-                if reads.len() == 1 {
-                    vec![Instruction {
-                        expr: reads.pop(),
-                        writes,
-                        write_types,
-                        arrow_left,
-                        ..Instruction::default()
-                    }]
-                } else {
-                    if reads.len() != writes.len() {
-                        self.error_at(pos, format!("multi-assignment arity mismatch: {} reads vs {} writes", reads.len(), writes.len()));
+                if reads.len() == 1 && slots.len() > 1 {
+                    if slots.iter().any(|slot| !slot.indices.is_empty()) {
+                        self.error_at(pos, "多写参调用需要直接绑定键，数组下标请单独赋值".into());
                     }
-                    reads.into_iter().zip(writes.into_iter().zip(write_types))
-                        .map(|(value, (name, ty))| Instruction {
-                            expr: Some(value),
-                            writes: vec![name],
-                            write_types: vec![ty],
-                            arrow_left,
-                            ..Instruction::default()
-                        }).collect()
+                    let (writes, write_types) = slots.into_iter().map(|slot| (slot.name, slot.datatype)).unzip();
+                    vec![Instruction { expr: reads.pop(), writes, write_types, arrow_left, ..Instruction::default() }]
+                } else {
+                    if reads.len() != slots.len() {
+                        self.error_at(pos, format!("multi-assignment arity mismatch: {} reads vs {} writes", reads.len(), slots.len()));
+                    }
+                    slots.into_iter().zip(reads).map(|(slot, value)| slot.assign(value, arrow_left)).collect()
                 }
             }
             None => self.parse_pratt(0).map(|value| Instruction {
@@ -1076,7 +1092,6 @@ impl Parser {
         }
         for instruction in &mut instructions {
             instruction.pos = pos;
-            self.desugar_subscript_write(instruction);
             self.check_write_type_match(instruction);
             let expression = instruction.expr.as_ref().unwrap();
             self.check_sparse_usage(expression, instruction.writes.len() == 1);
@@ -1088,10 +1103,14 @@ impl Parser {
     }
 
     fn parse_read_list(&mut self) -> Vec<Expr> {
+        self.parse_expressions("缺少读表达式，未绑定的 optional 参数位须写 _")
+    }
+
+    fn parse_expressions(&mut self, missing: &str) -> Vec<Expr> {
         let mut reads = Vec::new();
         loop {
             let Some(value) = self.parse_pratt(0) else {
-                self.error_at(self.peek().pos, "缺少读表达式，未绑定的 optional 参数位须写 _".into());
+                self.error_at(self.peek().pos, missing.into());
                 break;
             };
             reads.push(value);
@@ -1157,15 +1176,7 @@ impl Parser {
                         src_name: String::new(),
                     });
                 }
-                self.advance();
-                let mut indices = Vec::new();
-                while self.peek().kind != Kind::RBrack && self.peek().kind != Kind::EOF {
-                    if self.eat(Kind::Comma) {
-                        continue;
-                    }
-                    self.parse_list_item(&mut indices, "subscript");
-                }
-                self.expect(Kind::RBrack);
+                let indices = self.parse_subscript();
                 let is_path = left.is_leaf() && left.val.starts_with('/');
                 let mut args = vec![left];
                 args.extend(indices);
@@ -1173,7 +1184,7 @@ impl Parser {
                     if is_path {
                         MEMBER_READ_OP
                     } else {
-                        "compactarray/at"
+                        "ndarray/at"
                     },
                     args,
                 );
@@ -1299,16 +1310,14 @@ impl Parser {
                 self.check_deref_operand(&arg, t.pos);
                 return Some(ast::call(ast::DEREF_OP, vec![arg]));
             }
-            if symbol::lookup(&t.value).word == "bitand" {
-                let arg = self.parse_pratt(UNARY_PREC)?;
-                let op = "key/abs";
-                if arg.op == ast::MEMBER_READ_OP && arg.args.len() >= 2 {
-                    return Some(ast::call(op, arg.args));
-                }
-                return Some(ast::call(op, vec![arg]));
-            }
             let arg = self.parse_pratt(UNARY_PREC)?;
             return Some(ast::call(&t.value, vec![arg]));
+        }
+
+        if t.value == "&" && t.kind == Kind::Ident {
+            self.error_at(t.pos, "取栈变量的绝对路径请用 vthread/_abskey(stackvar)，& 仅用于按位与".into());
+            self.advance();
+            return None;
         }
 
         if t.kind == Kind::LBrack {
@@ -1347,7 +1356,7 @@ impl Parser {
                     warn: false,
                     info: false,
                     message: format!(
-                        "compact array [...] cannot hold variable-length string element {:?}; use a scattered-key array {{...}} for string arrays",
+                        "ndarray [...] cannot hold variable-length string element {:?}; use a map {{...}} for string values",
                         bad.val
                     ),
                     source: String::new(),
@@ -1417,6 +1426,17 @@ impl Parser {
             };
             if symbol::rwkernel_instruction_basename(&name) == "_" {
                 self.error_at(self.peek().pos, "调用名末段不能是 _".into());
+            }
+            if self.peek().value == "on" {
+                self.error_at(self.peek().pos, format!("{name}: 调用处不能声明 on 架构"));
+                self.parse_architecture(&name);
+            }
+            if name == "vthread/_abskey" {
+                let valid = matches!(args.as_slice(), [variable] if self.is_stack_variable(variable));
+                if !valid {
+                    self.error_at(t.pos, "vthread/_abskey 只接受一个当前栈帧的局部变量或其成员".into());
+                }
+                return Some(ast::call(ast::ABSOLUTE_STACK_KEY_OP, args));
             }
             if name == "isnullptr" {
                 let valid = matches!(args.as_slice(), [parameter] if bare_ptr_param(self, parameter).is_some());
@@ -1512,10 +1532,18 @@ impl Parser {
             && matches!(self.peek_at(4).kind, Kind::PathSeparator | Kind::LBrack)
     }
 
-    fn collect_write_list(&mut self) -> (Vec<String>, Vec<String>) {
+    fn parse_subscript(&mut self) -> Vec<Expr> {
+        self.expect(Kind::LBrack);
+        let indices = self.parse_expressions("下标需要整数表达式");
+        if !self.eat(Kind::RBrack) {
+            self.error_at(self.peek().pos, "unterminated `[` in subscript".into());
+        }
+        indices
+    }
+
+    fn collect_write_list(&mut self) -> Vec<WriteSlot> {
         let grouped = !self.dereferenced_base() && self.eat(Kind::LParen);
         let mut writes = Vec::new();
-        let mut types = Vec::new();
         loop {
             if grouped {
                 self.skip_newlines_and_comments();
@@ -1533,9 +1561,7 @@ impl Parser {
                     break;
                 }
             }
-            let (name, ty) = self.parse_write_slot();
-            writes.push(name);
-            types.push(ty);
+            writes.push(self.parse_write_slot());
             if !self.eat(Kind::Comma) {
                 break;
             }
@@ -1544,7 +1570,19 @@ impl Parser {
             self.skip_newlines_and_comments();
             self.expect(Kind::RParen);
         }
-        (writes, types)
+        writes
+    }
+
+    fn is_stack_variable(&self, expression: &Expr) -> bool {
+        let root = match expression.op.as_str() {
+            MEMBER_READ_OP => &expression.args[0],
+            "" => expression,
+            _ => return false,
+        };
+        root.is_leaf() && root.quote == 0 && root.lit == ast::LitKind::LitNone
+            && !root.val.starts_with('/')
+            && !matches!(root.val.as_str(), "_" | "None" | "true" | "false")
+            && !self.ptr_params.iter().any(|name| name == root.val.trim_end_matches('/'))
     }
 
     fn check_deref_operand(&mut self, arg: &Expr, pos: Pos) {
@@ -1609,14 +1647,14 @@ impl Parser {
         })
     }
 
-    fn parse_write_slot(&mut self) -> (String, String) {
+    fn parse_write_slot(&mut self) -> WriteSlot {
         let token = self.advance();
         let mut name = match token.kind {
             Kind::LParen => {
                 self.advance();
                 let pointer = self.advance().value;
                 self.expect(Kind::RParen);
-                format!("(*{pointer})")
+                if self.peek().kind == Kind::LBrack { format!("*{pointer}") } else { format!("(*{pointer})") }
             }
             Kind::Ident if token.value == ast::DEREF_OP => {
                 let pointer = self.expect(Kind::Ident).value;
@@ -1652,52 +1690,15 @@ impl Parser {
                 name.push_str(&segment.val);
             }
         }
-        if self.eat(Kind::LBrack) {
-            name.push('[');
-            let mut depth = 1;
-            while depth > 0 {
-                match self.peek().kind {
-                    Kind::RBrack => depth -= 1,
-                    Kind::LBrack => depth += 1,
-                    Kind::Newline | Kind::EOF | Kind::Arrow | Kind::RBrace => {
-                        self.error_at(self.peek().pos, format!("unterminated `[` in write slot {name:?}"));
-                        break;
-                    }
-                    _ => {}
-                }
-                name.push_str(&self.advance().value);
-            }
-        }
+        let indices = if self.peek().kind == Kind::LBrack { self.parse_subscript() } else { Vec::new() };
         if self.eat(Kind::GroupSuffix) {
             name.push('/');
         }
-        let typ = self.declaration_type(token.pos, &name);
-        (name, typ)
-    }
-
-    fn desugar_subscript_write(&mut self, inst: &mut Instruction) {
-        if inst.writes.len() != 1 || !inst.writes[0].contains('[') {
-            return;
+        let datatype = self.declaration_type(token.pos, &name);
+        if !indices.is_empty() && (!datatype.is_empty() || name.ends_with('/')) {
+            self.error_at(token.pos, "数组下标用于写入已有元素，不能声明新键".into());
         }
-        let s = inst.writes[0].clone();
-        let br = s.find('[').unwrap_or(s.len());
-        let arr = &s[..br];
-        if arr.ends_with('/') {
-            return;
-        }
-        let idxs = s[br + 1..].strip_suffix(']').unwrap_or("");
-        let arr_canonical = canonical_write_slot_text(arr);
-        let e = inst.expr.take();
-        let mut args = Vec::new();
-        for idx in idxs.split(',').map(|x| x.trim()) {
-            if !idx.is_empty() {
-                args.push(ast::leaf(idx));
-            }
-        }
-        args.push(e.unwrap_or(ast::leaf("")));
-        inst.expr = Some(ast::call("compactarray/set", args));
-        inst.writes = vec![arr_canonical];
-        inst.write_types = Vec::new();
+        WriteSlot { name, datatype, indices }
     }
 
     fn check_write_type_match(&mut self, inst: &Instruction) {

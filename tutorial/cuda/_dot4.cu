@@ -1,0 +1,9 @@
+// def cuda/_dot4([4]float64 #left, [4]float64 #right) -> ([1]float64 #product) on gpu/nvidia
+
+extern "C" __global__ void _dot4(const double *left, const double *right, double *result) {
+    if (threadIdx.x || blockIdx.x) return;
+    double product = 0.0;
+    for (int index = 0; index < 4; ++index)
+        product += left[index] * right[index];
+    result[0] = product;
+}

@@ -1,23 +1,23 @@
-// 欢迎加入kvspace世界
 lib kvlang/spec/类型系统/map形态 {
 	r####"# map 形态
 
-map 数组的容器值是空 body 的 XValue（容器头）（langtype 为完整 map 类型，如 `'[int64]'int64`），各元素使用独立的 int64 路径段，成员由父目录列举。
+map 是 xvaluegroup。组名以 `/` 结尾，每个成员有独立的类型化路径段。声明 `members/:'[int64]'int64` 以整数作位置键，允许键之间有空缺。`members/5` 访问整数键 5，`members/{index}` 使用变量的值作为键。
 
 ```kv
-nums/:'[int64]'int64 = {10, 20, 30, 40}
-for (x in nums) { … }                    // 遍历位置型 map 的序号从 0 开始。表达式 nums/{i} 使用 i 的 int64 载荷，nums/2 按声明解析成相同类型的键。
-严格文本写作 nums/@int64:2。字符串成员 2 与这个整数成员独立。目录列举保留成员类型，排序由调用方完成。
-键类型见 [[文法与合法性]]。位置索引 `3` 使用 int64 段，指令坐标 `[3,-1]` 使用 `[2]int32` 段。
+def test() -> () {
+    values:[]int64 = [10, 20]
+    map/from_ndarray(values) -> members/:'[int64]'int64
+    50 -> members/5
+    map/append(60) -> members/
+    _println(kvspace/_listlen(members/), members/6)
+}
+```
 
-## 两形态互转（显式，无隐式）
+先加载 `stdlib/map.kv`，输出为 `4 60`。这两个 rwfunc 处理值为 `int64` 的位置型 map。
 
-| 算子 | 语义 |
-|------|------|
-| `scatterarray/newscatter(a)` | compact → map（散 key） |
-| `scatterarray/newcompact(b)` | map → compact |
+- `map/from_ndarray` 清空目标组，按一维数组下标写入独立成员。
+- `map/append` 在现有非负整数键的最大值之后写入。没有非负整数键时从 0 开始。
 
-字面量初始化默认按括号定形态；`scatter`/`compact` 显式转换（见
-`tutorial/04-ndarray/separated.kv`）。
+`kvspace/_listlen(members/)` 返回实际成员数。`kvspace/_listat(members/,position)` 返回对应成员的键。遍历时用这个键读取成员，不能将枚举位置当作键。要把稀疏成员组成 ndarray，调用者须决定成员顺序及空缺处理方式。
 "#### -> /lib/kvlang/spec/类型系统/map形态
 }
