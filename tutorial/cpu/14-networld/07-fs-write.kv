@@ -1,4 +1,4 @@
-// networld/fs/_write + append：字节写入/追加，配 compactarray/_reinterpret 做字符串往返
+// networld/fs/_write + append：字节写入/追加，配 ndarray/_reinterpret 做字符串往返
 //   fs/_write(p, bytes) -> n    覆盖写（创建/截断），返回写入字节数
 //   fs/_append(p, bytes) -> n   追加到末尾，返回追加字节数
 //   字符串是 char/utf32（每字符 4 字节）：reinterpret 成 []uint8 落盘，回读再 reinterpret 回 []char/utf32
@@ -9,12 +9,12 @@
 //   text= hello world
 // write_text/append_text 把字符串整体重解释为 []uint8 后写入磁盘，返回字节数
 def write_text(*[]char/utf32 #p, *[]char/utf32 #s) -> (*int64 #n) {
-	compactarray/_reinterpret(*s) -> bytes:[]uint8
+	ndarray/_reinterpret(*s) -> bytes:[]uint8
 	networld/fs/_write(*p, bytes) -> *n
 }
 
 def append_text(*[]char/utf32 #p, *[]char/utf32 #s) -> (*int64 #n) {
-	compactarray/_reinterpret(*s) -> bytes:[]uint8
+	ndarray/_reinterpret(*s) -> bytes:[]uint8
 	networld/fs/_append(*p, bytes) -> *n
 }
 
@@ -23,7 +23,7 @@ def read_text(*[]char/utf32 #p) -> (*[]char/utf32 #s, *int64 #n) {
 	networld/fs/_size(*p) -> size:int64
 	size -> *n
 	networld/fs/_read(*p, 0, size) -> raw:[]uint8
-	compactarray/_reinterpret(raw) -> *s
+	ndarray/_reinterpret(raw) -> *s
 }
 
 def test() -> () {

@@ -84,7 +84,7 @@ bin/kvlang run "$store" /lib/calculate
 接着上例运行下面的代码。输出 `_mul` 和 `float64`，分别来自第一行指令和第一个读形参。
 
 ```bash
-bin/kvlanglayout rwkernel "$store" clang rwkernel/kvlang/{_function,_resolvekey}.c rwkernel/compactarray/_fill.c
+bin/kvlanglayout rwkernel "$store" clang rwkernel/kvlang/{_function,_resolvekey}.c rwkernel/ndarray/_fill.c
 bin/kvlanglayout /dev/stdin "$store" <<'KV'
 def inspect() -> () {
     kvlang/_function("square") -> function/:map
@@ -93,8 +93,8 @@ def inspect() -> () {
         _println(error)
         return
     }
-    compactarray/_fill(1,0) -> instruction:[2]int64
-    compactarray/_fill(0,-1) -> parameter:[2]int64
+    ndarray/_fill(1,0) -> instruction:[2]int64
+    ndarray/_fill(0,-1) -> parameter:[2]int64
     function/names/{instruction} -> operation:[]char/utf32
     function/types/{parameter} -> element:[]char/utf32
     _println(operation,element)
@@ -103,7 +103,7 @@ KV
 bin/kvlang run "$store" /lib/inspect
 ```
 
-先读 `error`，空串表示成功。按坐标读取各字段时，第 0 行是签名，第 1 行起是指令，负列读、正列写，第 0 列是调用。返回表用 `[2]int64` 作为坐标键，便于用 `compactarray/_fill` 构造。原始指令表的键仍是 `[2]int32`。
+先读 `error`，空串表示成功。按坐标读取各字段时，第 0 行是签名，第 1 行起是指令，负列读、正列写，第 0 列是调用。返回表用 `[2]int64` 作为坐标键，便于用 `ndarray/_fill` 构造。原始指令表的键仍是 `[2]int32`。
 
 | 字段（按名称升序） | 键 | 内容 |
 | --- | --- | --- |

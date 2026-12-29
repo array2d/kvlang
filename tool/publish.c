@@ -107,7 +107,7 @@ static RWKernel *signature(void *space, const kvspace_anchor_t *library, const c
         bytes[index + 5] = layout[index].binding;
         arrays |= rwkernel_array_parameter(layout[index].binding);
     }
-    if (explicit_launch && !arrays) errx(1, "%s: --launch requires a compactarray parameter", name);
+    if (explicit_launch && !arrays) errx(1, "%s: --launch requires an ndarray parameter", name);
     kernel->signature = bytes + 5;
     return kernel;
 }

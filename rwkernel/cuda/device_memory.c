@@ -171,8 +171,8 @@ static int process_request(Holder *holder, const Request *message, size_t length
     if (size == length) return check_allocation(holder, message);
     if (message->data[length - 1]) return -EBADMSG;
     KVLangSlice type = {message->data + size, length - size - 1};
-    CompactShape shape;
-    int status = compact_shape(type, NULL, 0, NULL, &shape);
+    NdarrayShape shape;
+    int status = ndarray_shape(type, NULL, 0, NULL, &shape);
     if (status || shape.bytes != message->bytes) return -EINVAL;
     Publication *item = calloc(1, sizeof *item);
     if (!item) return -ENOMEM;

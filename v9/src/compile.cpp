@@ -139,10 +139,10 @@ static string implementation(const Library &library, Kernel &kernel, Instruction
 
 static void arrayAccess(const Library &library, Kernel &kernel, Instruction &step) {
     string base = "/lib/" + step.target;
-    bool write = step.target == "compactarray/_set";
+    bool write = step.target == "ndarray/_set";
     auto &array = write ? step.writes.front() : step.reads.front();
     const auto &type = array.type;
-    require(loopInput(type) == RWKERNEL_READ_ARRAY && !array.name.empty(), "expected a compact array");
+    require(loopInput(type) == RWKERNEL_READ_ARRAY && !array.name.empty(), "expected an ndarray");
     auto end = type.data() + type.find(']');
     string element(end + 1);
     require(library.implementationTarget(step.target) == "slot", "expected array slot kernel");
@@ -150,7 +150,7 @@ static void arrayAccess(const Library &library, Kernel &kernel, Instruction &ste
     auto input = library.parameter(base, -1);
     auto output = library.parameter(base, 1);
     library.bindBuiltin(kernel, step.target);
-    if (step.target == "compactarray/_shape") {
+    if (step.target == "ndarray/_shape") {
         auto &dimensions = step.writes.front();
         require(step.reads.size() == 1 && signature == string("\1\0\1\0\0", 5) &&
                     accepts(input, "[+]" + element) && output == "[]int64", "invalid array shape signature");
@@ -158,7 +158,7 @@ static void arrayAccess(const Library &library, Kernel &kernel, Instruction &ste
                 "shape requires a local []int64 result");
         return;
     }
-    if (step.target == "compactarray/_numel") {
+    if (step.target == "ndarray/_numel") {
         require(step.reads.size() == 1 && signature == string("\1\0\1\0\0", 5) &&
                     accepts(input, "[+]" + element) && output == "int64", "invalid array count signature");
         typed(step.writes.front(), output);
@@ -445,7 +445,7 @@ static void operation(const Library &library, Kernel &kernel, Instruction &step)
         typed(step.writes.front(), "bool");
         return;
     }
-    if (arrayRead(name) || name == "compactarray/_set")
+    if (arrayRead(name) || name == "ndarray/_set")
         return arrayAccess(library, kernel, step);
     auto base = "/lib/" + name;
     bool registered = library.find(base);
@@ -618,7 +618,7 @@ static const char *failureRisk(const Instruction &step) {
     if (std::ranges::any_of(step.reads, [](const auto &input) { return input.isMember(); }))
         return "element update cannot replay a nested structure field read";
     if (step.target == "string/_char" || step.target == "string/_ord" || step.target == "string/_slice" ||
-        step.target == "compactarray/_at")
+        step.target == "ndarray/_at")
         return "element update cannot replay a nested indexed access";
     if ((step.target == "_div" || step.target == "_mod") && step.reads.front().type == "int64" &&
         (!step.reads[1].name.empty() || !step.reads[1].bits))
@@ -792,7 +792,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
                 if (&group != &output) bindField(library, output, group, 1);
             }
             if (!step.function && !member && !text && !primitive(step.target) && !numericConversion(step.target) &&
-                !arrayRead(step.target) && step.target != "compactarray/_set")
+                !arrayRead(step.target) && step.target != "ndarray/_set")
                 requireCompute(library, step.target);
             for (size_t index = 0; index < step.reads.size(); ++index) {
                 auto &input = step.reads[index];
@@ -834,7 +834,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
             if (member) {
                 mapMember(library, kernel, step);
             } else if (!step.function) {
-                if (region && step.target == "compactarray/_set" && step.writes.size() == 1) {
+                if (region && step.target == "ndarray/_set" && step.writes.size() == 1) {
                     auto &array = step.writes.front();
                     const auto &root = function.bindingSlot(array);
                     if (&root != &array) bindField(library, array, root, 1);
@@ -880,7 +880,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
                         bind(step.writes[i], child->outputs[i], int(i + 1));
                 }
             }
-            if (step.target == "compactarray/_shape") {
+            if (step.target == "ndarray/_shape") {
                 const auto &source = function.bindingSlot(step.reads.front()).name;
                 require(function.inplace.contains(source) || std::ranges::any_of(function.inputs, [&](const auto &input) {
                     return input.name == source;
@@ -889,7 +889,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
                 require(types.emplace(shape.name, shape.type).first->second == shape.type, "shape type mismatch");
                 continue;
             }
-            if (step.target == "compactarray/_set" || step.memberWrite) continue;
+            if (step.target == "ndarray/_set" || step.memberWrite) continue;
             for (auto &write : step.writes) {
                 require(!write.name.empty() && !write.name.starts_with("*[0,-"),
                         "invalid write " + write.name);
@@ -926,7 +926,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
             return std::ranges::any_of(row.second.writes, [](const auto &write) { return write.type == "[]char/utf32"; });
         }), "a borrowed string slice cannot cross a suspended recursive call");
     bool localShape = std::ranges::any_of(function.rows, [](const auto &row) {
-        return row.second.target == "compactarray/_shape";
+        return row.second.target == "ndarray/_shape";
     });
     bool traceRecursion = !kernel.region() && (!function.tail.empty() || !function.retained.empty()) &&
                           (!kernel.functions.front().inplace.empty() || std::ranges::any_of(kernel.functions, mayFail));
@@ -939,7 +939,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
                 if (name == "_" || name.starts_with("*")) continue;
                 if (region && std::ranges::find(function.outputs, name, &Operand::name) != function.outputs.end()) continue;
                 uint8_t kind = step.target == "kvlang/_resolvekey" ? RWKERNEL_INTEGER_MAP :
-                               step.target == "compactarray/_shape" ? RWKERNEL_READ_ARRAY :
+                               step.target == "ndarray/_shape" ? RWKERNEL_READ_ARRAY :
                                output.type == "[]char/utf32" ? RWKERNEL_UTF32_VIEW : scalar(output.type);
                 if (function.frameLocals.try_emplace(name, uint64_t(row) << 32 | (column + 1) << 8 | kind).second)
                     function.localWords += kind == RWKERNEL_READ_ARRAY ? 2 + KVLANG_XVALUE_COMPACT_MAX_AXES :

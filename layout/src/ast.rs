@@ -494,7 +494,7 @@ impl Expr {
             }
             return s;
         }
-        if self.call_kind == CallKind::Syntax && self.op == "compactarray/at" {
+        if self.call_kind == CallKind::Syntax && self.op == "ndarray/at" {
             return subscript(&self.args[0].string_prec(200), &self.args[1..]);
         }
         if self.call_kind == CallKind::Syntax && self.op == "map/new" {
@@ -648,7 +648,7 @@ impl fmt::Display for Instruction {
             None => return write!(f, ""),
         };
         let mut writes = self.join_typed_writes();
-        let mut s = if e.call_kind == CallKind::Syntax && e.op == "compactarray/set" {
+        let mut s = if e.call_kind == CallKind::Syntax && e.op == "ndarray/set" {
             let (value, indices) = e.args.split_last().unwrap();
             writes = subscript(&writes, indices);
             value.to_string()

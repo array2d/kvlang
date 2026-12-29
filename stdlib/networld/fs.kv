@@ -18,7 +18,7 @@ lib networld/fs {
 		size -> *sz
 		if (size > 0 && networld/fs/_isutf8(*p)) {
 			networld/fs/_read(*p, 0, size) -> raw:[]uint8
-			compactarray/_reinterpret(raw) -> bytes:[]char/utf8
+			ndarray/_reinterpret(raw) -> bytes:[]char/utf8
 			string/_encode(bytes) -> *t
 		} else {
 			"" -> *t
@@ -27,13 +27,13 @@ lib networld/fs {
 	// writetext(p, t) -> n：文本按 UTF-8 覆盖写盘，返回字节数（失败 -1）
 	def writetext(*[]char/utf32 #p, *[]char/utf32 #t) -> (*int64 #n) {
 		string/_encode(*t) -> text:[]char/utf8
-		compactarray/_reinterpret(text) -> bytes:[]uint8
+		ndarray/_reinterpret(text) -> bytes:[]uint8
 		networld/fs/_write(*p, bytes) -> *n
 	}
 	// appendtext(p, t) -> n：文本按 UTF-8 追加到文件末尾，返回追加字节数（失败 -1）
 	def appendtext(*[]char/utf32 #p, *[]char/utf32 #t) -> (*int64 #n) {
 		string/_encode(*t) -> text:[]char/utf8
-		compactarray/_reinterpret(text) -> bytes:[]uint8
+		ndarray/_reinterpret(text) -> bytes:[]uint8
 		networld/fs/_append(*p, bytes) -> *n
 	}
 	// copyfile(src, dst) -> n：字节级整文件拷贝，返回写入字节数（源不存在/失败 -1）

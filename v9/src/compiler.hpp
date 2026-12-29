@@ -40,7 +40,7 @@ inline bool numericConversion(const string &name) {
 }
 
 inline bool arrayRead(const string &name) {
-    return name == "compactarray/_at" || name == "compactarray/_numel" || name == "compactarray/_shape";
+    return name == "ndarray/_at" || name == "ndarray/_numel" || name == "ndarray/_shape";
 }
 
 inline bool utf32Literal(const Operand &value) {

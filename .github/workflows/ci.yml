@@ -310,7 +310,7 @@ jobs:
           #include "_int64.c"
           #include "_float64.c"
           #include "string/_concat.c"
-          #include "compactarray/_reshape.c"
+          #include "ndarray/_reshape.c"
           #include <math.h>
           static KVLangSlot test_input(const char *type, const void *body, size_t length) {
               return (KVLangSlot){{(const uint8_t *)type, strlen(type)}, {body, length}, KVSPACE_STORAGE_INLINE};
@@ -381,10 +381,10 @@ jobs:
               call.type = "[+]int64";
               inputs[0] = test_input("int64", &(int64_t){2}, 8);
               inputs[1] = test_input("int64", &(int64_t){3}, 8);
-              assert(rwkernel_compactarray_reshape(&call) == 0);
+              assert(rwkernel_ndarray_reshape(&call) == 0);
               assert(check_value(space, frame, "converted", "[2,3]int64", data, sizeof data) == wire);
               inputs[1] = test_input("int64", &(int64_t){4}, 8);
-              assert(rwkernel_compactarray_reshape(&call) == -EINVAL);
+              assert(rwkernel_ndarray_reshape(&call) == -EINVAL);
               assert(check_value(space, frame, "converted", "[2,3]int64", data, sizeof data) == wire);
           }
           static void complete_clock(KVLangRuntime *runtime, uint64_t identifier) {
@@ -1071,7 +1071,7 @@ jobs:
           bin/kvlanglayout rwkernel "$tree_store" clang "${kernels[@]}"
           bin/kvlanglayout /dev/stdin "$tree_store" <<'SOURCE'
           def trace_shapes(*[+]int64 #a,*int64 #n) -> (*int64 #value) {
-              compactarray/_shape(*a) -> axes:[]int64
+              ndarray/_shape(*a) -> axes:[]int64
               if (*n == -4) {
                   axes[0] -> *value
                   return
@@ -1081,7 +1081,7 @@ jobs:
           }
           def pause_shape() -> () {
               a:[+]int64 = [1,2,3,4,5,6]
-              compactarray/_reshape(2,3) -> a
+              ndarray/_reshape(2,3) -> a
               _println(trace_shapes(a,1))
           }
           SOURCE
@@ -1717,7 +1717,7 @@ jobs:
             for (element in *data) { sum + element -> sum }
             sum -> *result
           }
-          def change() -> (inplace *[]int64 #data) { compactarray/_set(2,42) -> *data }
+          def change() -> (inplace *[]int64 #data) { ndarray/_set(2,42) -> *data }
           def test() -> () {
             empty:[]int64 = []
             vector:[]int64 = [1,2,3]
@@ -1725,9 +1725,9 @@ jobs:
             zero:[4]int64 = []
             large:[]int64 = [ELEMENTS]
             change() -> vector
-            _println(compactarray/_numel(empty),total(vector),zero[3])
-            _println(compactarray/_numel(matrix),matrix[1,2])
-            _println(compactarray/_numel(large),large[1024])
+            _println(ndarray/_numel(empty),total(vector),zero[3])
+            _println(ndarray/_numel(matrix),matrix[1,2])
+            _println(ndarray/_numel(large),large[1024])
           }""".replace("ELEMENTS",",".join(map(str,range(1025)))))
           expected = "0 45 0\n6 1.5\n1025 1024\n"
           assert run().stdout == expected
@@ -1743,26 +1743,26 @@ jobs:
               failed = subprocess.run(["bin/kvlang","run",store,"/lib/outside"], text=True, capture_output=True)
               assert failed.returncode and not failed.stdout and "/lib/outside/.text/[2,0]" in failed.stderr, failed
           layout("""def reshape(*int64 #rows) -> (inplace *[+]int64 #data) {
-            compactarray/_reshape(*rows,3) -> *data
+            ndarray/_reshape(*rows,3) -> *data
           }
           def test() -> () {
             values:[+]int64 = [1,2,3,4,5,6]
             reshape(2) -> values
-            compactarray/_shape(values) -> axes:[]int64
+            ndarray/_shape(values) -> axes:[]int64
             _println(axes[0], axes[1], values[1,2], xvalue/_langtype(values), xvalue/_bodylen(values))
-            compactarray/_set(0,1,42) -> values
-            compactarray/_reshape(6) -> values
-            compactarray/_copy(values) -> copied:[]int64
-            compactarray/_set(1,9) -> copied
-            compactarray/_slice(values,1,3) -> part:[]int64
-            compactarray/_reinterpret(part) -> bytes:[]uint8
-            compactarray/_reinterpret(bytes) -> decoded:[]int64
+            ndarray/_set(0,1,42) -> values
+            ndarray/_reshape(6) -> values
+            ndarray/_copy(values) -> copied:[]int64
+            ndarray/_set(1,9) -> copied
+            ndarray/_slice(values,1,3) -> part:[]int64
+            ndarray/_reinterpret(part) -> bytes:[]uint8
+            ndarray/_reinterpret(bytes) -> decoded:[]int64
             _println(values[1],copied[1],part[0],decoded[1],xvalue/_langtype(bytes))
             label:[2]char/utf8 = "é"
             _println(xvalue/_langtype(label),xvalue/_bodylen(label))
             source:[]char/utf32 = "hello"
-            compactarray/_reinterpret(source) -> raw:[]uint8
-            compactarray/_reinterpret(raw) -> restored:[]char/utf32
+            ndarray/_reinterpret(source) -> raw:[]uint8
+            ndarray/_reinterpret(raw) -> restored:[]char/utf32
             _println(restored,xvalue/_bodylen(raw))
           }""")
           expected = "2 3 6 [2,3]int64 48\n42 9 42 3 [16]uint8\n[2]char/utf8 2\nhello 20\n"
@@ -1770,7 +1770,7 @@ jobs:
           command("bin/v9","compile",store,"/lib/","--rwfunc-only")
           assert run().stdout == expected
           for invalid in ('data:[]int64 = [1,2,3]\nreshape(1) -> data',
-                          'data:[3]int64 = [1,2,3]\ncompactarray/_reshape(1,3) -> data',
+                          'data:[3]int64 = [1,2,3]\nndarray/_reshape(1,3) -> data',
                           'label:[1]char/utf8 = "é"'):
               failed = subprocess.run(["bin/kvlanglayout","/dev/stdin",store], text=True, capture_output=True,
                                       input="def bad() -> () {\n"+invalid+"\n}")
@@ -1816,7 +1816,7 @@ jobs:
           assert run().stdout == expected
           command("bin/v9","compile",store,"/lib/","--rwfunc-only")
           assert run().stdout == expected
-          for body in ('t:[]char/utf8 = "ABC"\ncompactarray/_reinterpret(t) -> bad:[]char/utf32',
+          for body in ('t:[]char/utf8 = "ABC"\nndarray/_reinterpret(t) -> bad:[]char/utf32',
                        'string/_encode("é") -> bad:[]char/ascii','_println(string/_formatint(1,37))',
                        '_println(string/_slice("字符",-1,1))','_println(string/_slice("字符",2,1))',
                        '_println(string/_slice("字符",0,3))',"m/:'int64'int64 = {}\nkvspace/_listat(m/,0) -> k:int64"):
@@ -2471,7 +2471,7 @@ jobs:
                   for case, row in [("empty_text",2), ("bad_index",3)]:
                       failed = subprocess.run(["bin/kvlang","run",store,"/lib/"+case],text=True,capture_output=True)
                       assert failed.returncode and f"/lib/decode/.text/[{row},0]" in failed.stderr, failed
-              command("bin/kvlanglayout","rwkernel",store,"clang",*sorted(Path("rwkernel/compactarray").glob("_*.c")),
+              command("bin/kvlanglayout","rwkernel",store,"clang",*sorted(Path("rwkernel/ndarray").glob("_*.c")),
                       "rwkernel/map/_new.c", "rwkernel/kvlang/_resolvekey.c")
               layout("""def accumulate_views(optional *[3]int64 #data, optional *[]char/utf32 #text, optional *'int64'int64 #table) -> (*int64 #result) {
                       0 -> i:int64
@@ -2928,24 +2928,24 @@ jobs:
                   }
                   def test() -> () { countdown(3) -> answer:int64 }""", ["frames=5","next = int64:2","[0,-1] = int64:0"]),
                   ("dimension", """def dimension(*[+]int64 #left, *[+]int64 #right) -> (*int64 #result) {
-                      compactarray/_shape(*left) -> dimensions:[]int64
-                      if (dimensions[0] > 1) { compactarray/_shape(*right) -> dimensions }
+                      ndarray/_shape(*left) -> dimensions:[]int64
+                      if (dimensions[0] > 1) { ndarray/_shape(*right) -> dimensions }
                       dimensions[3] -> *result
                   }
                   def test() -> () {
                       a:[2,1]int64 = []
                       b:[1,3,2]int64 = []
                       dimension(a,b) -> result:int64
-                  }""", ["dimensions = [3]int64:[1,3,2]", "cur = rwkernel:compactarray/_at"]),
+                  }""", ["dimensions = [3]int64:[1,3,2]", "cur = rwkernel:ndarray/_at"]),
                   ("change_rank", """def change_rank() -> (inplace *[+]float64 #a) {
                       4.5 -> (*a)[0,1]
                       9.5 -> (*a)[1]
                   }
                   def test() -> () {
                       data:[+]float64 = [1.5,2.5,3.5,4.5]
-                      compactarray/_reshape(2,2) -> data
+                      ndarray/_reshape(2,2) -> data
                       change_rank() -> data
-                  }""", ["data = [2,2]float64:[1.5,4.5,3.5,4.5]", "cur = rwkernel:compactarray/_set"]),
+                  }""", ["data = [2,2]float64:[1.5,4.5,3.5,4.5]", "cur = rwkernel:ndarray/_set"]),
                   ("empty_axis", """def empty_axis(*[2,0,3]float64 #array, *int64 #index) -> (*float64 #first, *float64 #last) {
                       3.25 -> *first
                       (*array)[0,*index,0] -> *last
@@ -2954,7 +2954,7 @@ jobs:
                       data:[2,0,3]float64 = []
                       empty_axis(data,0) -> (before:float64,after:float64)
                   }""", ["data = [2,0,3]float64:[]","[0,-1] = [2,0,3]float64:[]","before = float64:3.25",
-                         "[0,2] = None","cur = rwkernel:compactarray/_at"]),
+                         "[0,2] = None","cur = rwkernel:ndarray/_at"]),
                   ("lookup", """def lookup(*'int64'int64 #table) -> (*int64 #result) {
                       5 -> index:int64
                       (*table)/{index} -> value:int64
@@ -3032,7 +3032,7 @@ jobs:
               }
               def sample_record(*Sample/ #data, *int64 #i) -> (*int64 #location, *int64 #value, *int64 #score) {
                   string/_find((*data)/record/name,"🍐") -> *location
-                  compactarray/_at((*data)/record/samples,*i) -> *value
+                  ndarray/_at((*data)/record/samples,*i) -> *value
                   sample_entry((*data)/record/scores/,*i) -> *score
               }
               def sample_fields() -> () {
@@ -3046,16 +3046,16 @@ jobs:
               assert execute("sample_fields") == "2 7 15"
               layout("""def Request/ { draws:[]float64 }
               def last_draw(*Request/ #request) -> (*float64 #result) {
-                  compactarray/_numel((*request)/draws) -> size:int64
-                  compactarray/_at((*request)/draws, size - 1) -> *result
+                  ndarray/_numel((*request)/draws) -> size:int64
+                  ndarray/_at((*request)/draws, size - 1) -> *result
               }
               def sample_draws() -> () {
                   request/:Request/ = {}
                   a:[]float64 = [0.1,0.25]
                   b:[]float64 = [0.5,0.75,0.875]
-                  compactarray/_copy(a) -> request/draws
+                  ndarray/_copy(a) -> request/draws
                   last_draw(request/) -> first:float64
-                  compactarray/_copy(b) -> request/draws
+                  ndarray/_copy(b) -> request/draws
                   last_draw(request/) -> second:float64
                   _println(first,second)
               }""")
@@ -3186,49 +3186,49 @@ jobs:
               assert reused() == {"_abs","_basic","_forward"}
               store = "shm://" + directory + "/vectors"
               command("bin/kvlanglayout","rwkernel",store,"clang",*sorted(Path("rwkernel").rglob("_*.c")))
-              command("bin/kvlanglayout","stdlib/xv.kv",store)
-              layout("""def total(*[4]int64 #values) -> (*int64 #out) { xv/sum(*values) -> *out }
+              command("bin/kvlanglayout","stdlib/ndarray.kv",store)
+              layout("""def total(*[4]int64 #values) -> (*int64 #out) { ndarray/sum(*values) -> *out }
               def count(optional *[+]float64 #values) -> (*int64 #out) {
                   if (isnullptr(values)) { -1 -> *out
                       return }
-                  compactarray/_numel(*values) -> *out
+                  ndarray/_numel(*values) -> *out
               }
               def test() -> () {
                   a:[4]int64 = [1,-3,9,9]
                   b:[]int64 = []
                   matrix:[2,3]float64 = [1.0,2.0,3.0,4.0,5.0,6.0]
                   empty:[2,0,3]float64 = []
-                  _println(total(a), xv/sum(b), xv/count(a,9), xv/find(a,9), xv/argmax(a))
+                  _println(total(a), ndarray/sum(b), ndarray/count(a,9), ndarray/find(a,9), ndarray/argmax(a))
                   _println(count(matrix), count(empty), count(_))
               }""")
               expected = "16 0 2 2 2\n6 0 -1"
               assert execute() == expected
-              compiled = set(compile_code("xv/").splitlines())
-              assert all(f"/lib/xv/_{name}/{processor}" in compiled for name in
+              compiled = set(compile_code("ndarray/").splitlines())
+              assert all(f"/lib/ndarray/_{name}/{processor}" in compiled for name in
                          "argmax argmin binary_search contains count eq find first is_sorted last max min rfind sum".split())
               assert compile_code("total") == f"/lib/_total/{processor}"
               assert compile_code("count") == f"/lib/_count/{processor}"
               assert execute() == expected
-              assert all(any(name == f"/lib/xv/_{method}/{processor}" or name.startswith(f"/lib/xv/{method}/.region/") for name in compiled)
-                         for method in ("fill","reverse","sort","swap"))
+              assert all(any(name == f"/lib/ndarray/_{method}/{processor}" or name.startswith(f"/lib/ndarray/{method}/.region/") for name in compiled)
+                         for method in ("reverse","sort","swap"))
               layout("""def vectors() -> () {
                   original:[]int64 = [4,9,1,5]
-                  xv/reverse(original) -> reversed:[]int64
-                  xv/sort(original) -> ordered:[]int64
-                  xv/fill(original,8) -> filled:[]int64
+                  ndarray/reverse(original) -> reversed:[]int64
+                  ndarray/sort(original) -> ordered:[]int64
+                  ndarray/_fill(8) -> filled:[4]int64
                   _println(reversed[0], ordered[1], filled[2], original[2])
               }""")
               assert execute("vectors") == "5 4 8 1"
               for name, length, declaration, marker in [
                   ("vector_missing",0,"a:[]int64","_1 = bool:false"),
-                  ("vector_fresh",1,"a:[]int64","cur = rwkernel:compactarray/_set"),
+                  ("vector_fresh",1,"a:[]int64","cur = rwkernel:ndarray/_set"),
                   ("vector_excess",3,"a","a = [2]int64:[7,8]")]:
                   initial = "a:[]int64 = [1,2]" if declaration == "a" else ""
                   source = f"""def {name}(*int64 #limit) -> (optional *[]int64 #data, *int64 #done) {{
                       _println(19)
                       0 -> i:int64
                       while (i < *limit) {{
-                          compactarray/_set(i,i + 7) -> *data
+                          ndarray/_set(i,i + 7) -> *data
                           i + 1 -> i
                       }}
                       i -> *done
@@ -3348,21 +3348,21 @@ jobs:
               assert compile_code("triangle").count("/.region/") == 2
               assert execute().splitlines() == lines
               layout("""def read_matrix(*[+]int64 #data, *int64 #i, *int64 #j) -> (*int64 #out) {
-               compactarray/_at(*data,*i,*j) -> *out
+               ndarray/_at(*data,*i,*j) -> *out
               }
               def change_matrix(*int64 #i, *int64 #j) -> (inplace *[+]int64 #data) {
-               compactarray/_at(*data,*i,*j) -> old:int64
-               compactarray/_set(*i,*j,old + 10) -> *data
+               ndarray/_at(*data,*i,*j) -> old:int64
+               ndarray/_set(*i,*j,old + 10) -> *data
               }
               def test() -> () {
                values:[+]int64 = [1,2,3,4,5,6]
-               compactarray/_reshape(2,3) -> values
+               ndarray/_reshape(2,3) -> values
                _println(read_matrix(values,1,1))
                change_matrix(1,1) -> values
-               compactarray/_reshape(3,2) -> values
+               ndarray/_reshape(3,2) -> values
                _println(read_matrix(values,1,1))
                change_matrix(1,1) -> values
-               compactarray/_reshape(6) -> values
+               ndarray/_reshape(6) -> values
                _println(values[3],values[4])
               }""")
               for name in ("read_matrix", "change_matrix"):
@@ -3371,20 +3371,20 @@ jobs:
               assert execute().splitlines() == ["5","4","14 15"]
               layout("""def explicit_matrix() -> () {
                   values:[+]int64 = [1,2,3,4,5,6]
-                  compactarray/_reshape(2,3) -> values
+                  ndarray/_reshape(2,3) -> values
                   _change_matrix(1,1) -> values
                   _println(_read_matrix(values,1,1))
               }""")
               assert execute("explicit_matrix") == "15"
               layout("""def corners(*[+]int64 #matrix) -> (*int64 #total) {
-                  compactarray/_shape(*matrix) -> axes:[]int64
+                  ndarray/_shape(*matrix) -> axes:[]int64
                   (*matrix)[0,axes[1] - 1] + (*matrix)[axes[0] - 1,0] -> *total
               }
               def test() -> () {
                   data:[+]int64 = [1,2,3,4,8,9]
-                  compactarray/_reshape(2,3) -> data
+                  ndarray/_reshape(2,3) -> data
                   _println(corners(data))
-                  compactarray/_reshape(3,2) -> data
+                  ndarray/_reshape(3,2) -> data
                   _println(corners(data))
               }""")
               assert execute().splitlines() == ["7","10"]

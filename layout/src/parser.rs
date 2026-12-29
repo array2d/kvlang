@@ -82,7 +82,7 @@ impl WriteSlot {
             (value, vec![self.datatype])
         } else {
             self.indices.push(value);
-            (ast::call("compactarray/set", self.indices), Vec::new())
+            (ast::call("ndarray/set", self.indices), Vec::new())
         };
         Instruction {
             writes: vec![self.name],
@@ -999,7 +999,7 @@ impl Parser {
                 pos: t.pos,
                 warn: false,
                 info: false,
-                message: "scattered-key array literal {...} is only allowed as an assignment right-hand side (x = {...}) or a for-in source".to_string(),
+                message: "map literal {...} is only allowed as an assignment right-hand side (x = {...}) or a for-in source".to_string(),
                 source: String::new(),
                 src_file: String::new(),
                 src_name: String::new(),
@@ -1184,7 +1184,7 @@ impl Parser {
                     if is_path {
                         MEMBER_READ_OP
                     } else {
-                        "compactarray/at"
+                        "ndarray/at"
                     },
                     args,
                 );
@@ -1358,7 +1358,7 @@ impl Parser {
                     warn: false,
                     info: false,
                     message: format!(
-                        "compact array [...] cannot hold variable-length string element {:?}; use a scattered-key array {{...}} for string arrays",
+                        "ndarray [...] cannot hold variable-length string element {:?}; use a map {{...}} for string values",
                         bad.val
                     ),
                     source: String::new(),

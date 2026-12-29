@@ -281,7 +281,7 @@ static inline int append_member(KVLangSlice parent, const void *member, uint64_t
     return status;
 }
 
-static inline int compact_destination(const RWKernelCall *call, uint8_t **wire, KVLangSlice *type) {
+static inline int ndarray_destination(const RWKernelCall *call, uint8_t **wire, KVLangSlice *type) {
     uint64_t offset;
     int status = kvspaceResolveOffset(call->space, call->destination.data, call->destination.length,
                                       call->anchor, KVSPACE_KEY_BINARY, &offset);
@@ -296,9 +296,9 @@ typedef struct {
     size_t elements, bytes, offset;
     unsigned rank, width;
     char element[sizeof "float64"];
-} CompactShape;
+} NdarrayShape;
 
-static inline int compact_element(KVLangSlice base, CompactShape *shape) {
+static inline int ndarray_element(KVLangSlice base, NdarrayShape *shape) {
     if (!base.length || base.length >= sizeof shape->element) return -ENOTSUP;
     memcpy(shape->element, base.data, base.length);
     shape->element[base.length] = 0;
@@ -310,12 +310,12 @@ static inline int compact_element(KVLangSlice base, CompactShape *shape) {
     return 0;
 }
 
-static inline int compact_shape(KVLangSlice type, const KVLangSlot *indices, unsigned count,
-                                int64_t *dimensions, CompactShape *shape) {
+static inline int ndarray_shape(KVLangSlice type, const KVLangSlot *indices, unsigned count,
+                                int64_t *dimensions, NdarrayShape *shape) {
     const uint8_t *cursor = type.data, *end = cursor + type.length;
     if (cursor == end || *cursor++ != '[')
         return -EINVAL;
-    *shape = (CompactShape){.elements = 1};
+    *shape = (NdarrayShape){.elements = 1};
     for (;;) {
         if (cursor == end || *cursor < '0' || *cursor > '9')
             return -EINVAL;
@@ -347,29 +347,29 @@ static inline int compact_shape(KVLangSlice type, const KVLangSlot *indices, uns
     if (indices && shape->rank != count)
         return -EINVAL;
     ++cursor;
-    int status = compact_element((KVLangSlice){cursor, end - cursor}, shape);
+    int status = ndarray_element((KVLangSlice){cursor, end - cursor}, shape);
     if (status) return status;
     shape->bytes = shape->elements * shape->width;
     return shape->bytes > UINT32_MAX ? -EOVERFLOW : 0;
 }
 
-static inline int compact_inspect(KVLangSlot array, int64_t *dimensions, CompactShape *shape) {
-    int status = compact_shape(array.type, NULL, 0, dimensions, shape);
+static inline int ndarray_inspect(KVLangSlot array, int64_t *dimensions, NdarrayShape *shape) {
+    int status = ndarray_shape(array.type, NULL, 0, dimensions, shape);
     if (status) return status;
     return shape->bytes == array.body.length ? 0 : -EBADMSG;
 }
 
-static inline int compact_vector(const RWKernelCall *call, const uint8_t *data, uint32_t count,
+static inline int ndarray_vector(const RWKernelCall *call, const uint8_t *data, uint32_t count,
                                  const char *element, uint32_t width) {
     char type[sizeof "[4294967295]char/utf32"];
     snprintf(type, sizeof type, "[%u]%s", count, element);
     return slot_put(call, type, data, count * width);
 }
 
-static inline int compact_initialize(void *space, const void *key, uint64_t length, const kvspace_anchor_t *anchor,
+static inline int ndarray_initialize(void *space, const void *key, uint64_t length, const kvspace_anchor_t *anchor,
                                      kvspace_key_format_t format, const char *type, const KVLangSlot *values, unsigned count) {
-    CompactShape shape;
-    int status = compact_shape((KVLangSlice){(const uint8_t *)type, strlen(type)}, NULL, 0, NULL, &shape);
+    NdarrayShape shape;
+    int status = ndarray_shape((KVLangSlice){(const uint8_t *)type, strlen(type)}, NULL, 0, NULL, &shape);
     if (status) return status;
     size_t size = shape.bytes;
     if (count > 1 && count != shape.elements) return -EINVAL;
@@ -388,7 +388,7 @@ static inline int compact_initialize(void *space, const void *key, uint64_t leng
     return 0;
 }
 
-static inline int compact_create(void *space, KVLangSlice destination, const kvspace_anchor_t *anchor,
+static inline int ndarray_create(void *space, KVLangSlice destination, const kvspace_anchor_t *anchor,
                                  const char *type, const KVLangSlot *values, unsigned count) {
-    return compact_initialize(space, destination.data, destination.length, anchor, KVSPACE_KEY_BINARY, type, values, count);
+    return ndarray_initialize(space, destination.data, destination.length, anchor, KVSPACE_KEY_BINARY, type, values, count);
 }

@@ -31,8 +31,8 @@ _println("x=", x)
 count_children(/tmp/kvt/) -> n:int64
 _println("n=", n)
 values:[]int64 = [10,20,30]
-compactarray/_numel(values) -> m:int64
-compactarray/_shape(values) -> shape:[]int64
-compactarray/_numel(shape) -> dimensions:int64
+ndarray/_numel(values) -> m:int64
+ndarray/_shape(values) -> shape:[]int64
+ndarray/_numel(shape) -> dimensions:int64
 _println("numel=", m, "dim=", dimensions)
 _println("shape0=", shape[0])

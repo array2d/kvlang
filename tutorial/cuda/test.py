@@ -524,7 +524,7 @@ def publish_features(store, counts, check_only):
     }'''
     for count in counts:
         values = ", ".join(str(float(index - 1)) for index in range(count))
-        source += f'\ndef values{count}() -> (*[]float64 #out) {{ compactarray/_fill({values}) -> *out }}'
+        source += f'\ndef values{count}() -> (*[]float64 #out) {{ ndarray/_fill({values}) -> *out }}'
     subprocess.run([layout, "/dev/stdin", store], input=source, text=True, check=True)
     publish(store, "cuda/_scale", check_only=check_only)
 

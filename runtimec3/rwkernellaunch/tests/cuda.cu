@@ -94,7 +94,7 @@ static void test_arrays(const char *store, KVLangRuntime &runtime, const RWKerne
     char error[1024] = {};
     std::string layout = "bin/kvlanglayout rwkernel " + std::string(store) +
                          " clang rwkernel/cuda/_h2d.c rwkernel/cuda/_d2h.c"
-                         " rwkernel/compactarray/_fill.c rwkernel/compactarray/_at.c";
+                         " rwkernel/ndarray/_fill.c rwkernel/ndarray/_at.c";
     assert(!std::system(layout.c_str()));
     const char *inputs[] = {"[+]float32", "int64"};
     const char *outputs[] = {"[+]float32", "[2,129]uint8", "int64"};
@@ -137,7 +137,7 @@ def initialize() -> (*[2,129]float32 #target) {
     math/_prepare() -> *target, mask:[2,129]uint8
 }
 def empty() -> () {
-    compactarray/_fill() -> source:[0]float64
+    ndarray/_fill() -> source:[0]float64
     cuda/_h2d(source) -> device:[0]float64
     cuda/_d2h(device) -> host:[0]float64
 })";

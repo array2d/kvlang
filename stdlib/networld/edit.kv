@@ -29,7 +29,7 @@ lib networld/edit {
 		} else if (size > 0) {
 			if (networld/fs/_isutf8(*p)) {
 				networld/fs/_read(*p, 0, size) -> bytes:[]uint8
-				compactarray/_reinterpret(bytes) -> encoded:[]char/utf8
+				ndarray/_reinterpret(bytes) -> encoded:[]char/utf8
 				string/_encode(encoded) -> text:[]char/utf32
 				string/lines(text) -> (parts/:'[int64]'[]char/utf32, count)
 				start:int64 = _max(1, *from) - 1

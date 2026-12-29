@@ -255,7 +255,7 @@ pub fn xvalue_to_wire(kv: &mut Kv, key: &str, kind: &str, raw: &[u8]) -> Result<
     }
     if kind.starts_with('[') {
         let dimensions: Vec<u64> = super::kvkind::parse_langtype(kind).0.into_iter().map(|size| size as u64).collect();
-        return call_ctor("NewCompactArray", key, |_, _| unsafe {
+        return call_ctor("ndarray", key, |_, _| unsafe {
             kvlangXvalueNewCompactArray(
                 h, ck.as_ptr(), dimensions.as_ptr(), dimensions.len() as u32,
                 raw.as_ptr(), raw.len() as u64, lt.as_ptr(),

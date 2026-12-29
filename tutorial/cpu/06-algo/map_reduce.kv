@@ -3,8 +3,6 @@
 // 期望输出:
 //   odd squares count: 5
 //   sum of squares: 165
-// 散 key 数组作实参时 for-in 在 layout 脱糖成 compact 取值（compactarray/at），
-// 函数内改用 kvspace/listlen/kvspace/listat/kvspace/get 显式遍历。
 def map_reduce(*'[int64]'int64 #nums) -> (*int64 #count, *int64 #total) {
 	kept:int64 = 0
 	sum:int64 = 0

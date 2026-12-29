@@ -1,5 +1,3 @@
-// continuous: 连续数组 []int64（一个 XValue，元素连续打包）
-// 语义: [] = 同构定长连续数组；at/set/len 整存整取，元素在内存内下标访问
 // 期望输出:
 //   len = 4
 //   [0] = 10
@@ -14,7 +12,7 @@ def sum(*[]int64 #a) -> (inplace *int64 #total) {
 
 def test() -> () {
 	a:[]int64 = [10, 20, 30, 40]
-	compactarray/_numel(a) -> n:int64
+	ndarray/_numel(a) -> n:int64
 	_println("len =", n)
 	v0:int64 = a[0]
 	_println("[0] =", v0)

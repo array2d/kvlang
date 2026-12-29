@@ -7,9 +7,8 @@ lib kvlang/spec/layout语义/控制流脱糖 {
 `for (x in iter)` 由 lower 脱糖为索引循环：初始化临时索引与长度槽，条件块自增并比较，体首取元素绑定
 迭代变量：
 
-- 容器源（struct / map）——长度用 `kvspace/listlen`，取元素用 `kvspace/listat` + 普通 key 读
-  （`listat` 的有序秩由语言层按 `cmp_coord` 排序得到，见 [[存储层ABI]]）。
-- compact 数组源——长度用 `compactarray/numel`，取元素用 `compactarray/at`。
+- map 源以 `kvspace/_listlen` 取成员数，以 `kvspace/_listat` 取成员键，再按键访问成员值。
+- 一维 ndarray 源以 `ndarray/_numel` 取元素数，以 `ndarray/_at` 按下标读取元素。
 
 迭代源为裸标识符时原地遍历；为表达式（如数组字面量）时先物化到临时槽。迭代变量由 `for` 语句绑定，
 不是用户写的局部写槽；不适用 [[函数]]「局部变量必须声明类型」的要求。`x` 命中读参名则拒绝
@@ -22,7 +21,7 @@ lower 阶段还执行若干降级——这些是 o0 编译器的降级（lowerin
 
 - **嵌套调用扁平化**：`f(g(x))` 展开为临时槽序列。
 - **复合条件求值**：`if`/`while` 条件非单槽时先求值到临时槽。
-- **散 key 字面量展开**：`base:T = {v0, v1, …}` 降为 `map/new(...)`（写槽承载 T）。
+- **map 字面量展开**，`base/:T = {v0, v1, …}` 由 `map/_new` 创建目标组，成员按声明类型写入。
 - **语义算子归一**：源码符号（`+`、`-`…）解析为语义名（`add`、`sub`…）；算子
   名字不带类型，类型标注落槽。
 

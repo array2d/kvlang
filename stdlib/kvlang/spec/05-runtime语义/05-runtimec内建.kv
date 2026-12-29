@@ -8,7 +8,7 @@ lib kvlang/spec/runtime语义/runtimec内建 {
 ## native builtin 判定
 
 查表函数 `kvlangBuiltinCapIndex(opcode)`（`runtime/src/rwkernel_func.c`）按完整 opcode 查表
-（如 `add`、`compactarray/at`、`time/add` 等），按操作数实际 kind 归约。命中返回索引
+（如 `add`、`ndarray/_at`、`time/add` 等），按操作数实际 kind 归约。命中返回索引
 即在 myrwkernelcaps 内；否则 `notinmycaps`。layout 只发语义算子名（见
 [[指令派发与特化]]），不存在数值算子的精度前缀形态，实施时不得按前缀剥离回退。
 `bfloat16`、`float8/e4m3`、`float8/e5m2` 等低精度浮点（日后纳入的 `int4` 同理，见
@@ -39,7 +39,7 @@ rwkernel 不再分 Core/Ext class：native 与扩展都以
 
 **结构体构造** `def struct/_new() -> (struct #result)` 从写槽类型取得原型，在 KVSpace 中复制整棵原型树，目标组根的类型设为原型路径。再次构造会清除旧成员，保留同名普通键。
 
-**其他容器构造** 包括 `map/_new()` 和 `compactarray/_fill`。
+**其他容器构造** 包括 `map/_new()` 和 `ndarray/_fill`。
 
 **调试**：`debugger`（等价 `vthread/setstatus("paused")`）。
 
@@ -47,9 +47,8 @@ rwkernel 不再分 Core/Ext class：native 与扩展都以
 
 带 `/` 的 native 内建按族注册；各族的完整方法集如下：
 
-- `compactarray/`：`new`、`fill`、`copy`、`at`、`set`、`numel`、`dim`、`shape`、`slice`、
-  `reshape`、`reinterpret`、`langtype`、`bodylen`、`parselangtype`。
-- `scatterarray/`：`new`、`scatter`、`compact`、`len`、`at`、`set`、`append`、`slice`。
+- `ndarray/` 中的读写码包括 `_at`、`_copy`、`_fill`、`_numel`、`_reinterpret`、`_reshape`、`_set`、`_shape`、`_slice`，签名见 [[ndarray元数据算子]]。
+- `map/_new` 按写槽类型创建组。`kvspace/_listlen` 和 `kvspace/_listat` 负责成员枚举。`map/from_ndarray` 和 `map/append` 来自标准库。
 - 原生算术/比较的 **layout 静态检查**（normative）：layout 只发语义算子名，并校验
   操作数类型与 arity——字符串与数值混用、除字符串拼接外的非数值操作数、一元/二元
   arity 不符均在 layout 阶段报错（字符串拼接由 layout 脱糖为 `string/concat`，见
@@ -57,32 +56,18 @@ rwkernel 不再分 Core/Ext class：native 与扩展都以
   比较 rwkernel_runtimecimpl 按槽上的 kind 标注与实际操作数归约；动态槽（空 kindexp）、
   def rwkernel 与用户扩展保留动态校验。值相关检查（除零、None 比较、越界）语义不变。
 
-**形态边界**：`compactarray/*` 只收 compact 数组（含字符串 char 序列），`scatterarray/*` 只收
-map 散列容器；跨形态 TypeError。`compactarray/set` 仅同槽 patch；`scatterarray/append`
-对 compact 源 TypeError（须先显式 `scatterarray/newscatter`）。
 - `string/`：`set`、`char`、`ord`、`cmp`、`find`、`len`、`slice`、`concat`、`formatint`、
   `formatuint`、`parseint`、`parseuint`、`parsefloat`。
 - `time/`：`now`、`sub`、`add`、`before`、`after`。
 - `time/duration/`：`nanos`、`millis`、`seconds`、`minutes`、`hours`、`as_nanos`、`as_millis`、
   `as_seconds`、`as_minutes`、`as_hours`、`add`、`sub`、`before`、`after`。
 - `random/`：`uint64`、`int63`、`intn`。
-- `kvspace/`：`del`、`deltree`、`cp`、`cpdir`、`cplist`、`listlen`、`listat`、`mkindex`、
-  `watch`（9 个。`get`/`set` 已按「读 key 只读、写 key 只写」删除——写目标只能以写参出现；
-  `extindex`/`delextindex` 随存储层 ABI 收敛删除，见 [[存储层ABI]]）。完整 rwkernel 定义
-  （读参、写参、结果类型、失败封闭）见
-  `runtimec/specification/kvspace-family.md`，以那份表为准。
-
-  **`kvspace/mkindex` 只有一个读参 `(key)`，没有 capacity。** capacity 是存储分配属性，
-  不是语言签名的一部分（见 [[存储层ABI]]）。多传一个实参属于 arity 不符，由 arity 校验拒绝，
-  不是「可选参数被忽略」。
-- `kvspace/key/`：`tostr`（值 → 成员键文本）、`kvlang/_resolvekey`（base + 键值 → 位置 Ptr）、
-  `abs`（取址；`&x ≡ kvspace/key/abs(x)`）。本族负责**计算 key**：三者都只算位置、不读写值，
-  读写由显式 `*` 完成。动态键的两步展开见 [[动态键]]。
+- 位置型 map 按实际键访问。组枚举保留成员键类型，详见 [[map形态]]。
 - `vthread/`：`create`、`run`、`call`、`sleep`、`setstatus`、`pc`（语义见 [[执行模型]] §七与
   `‥pc` 小节）。
 
-锚例：`tutorial/cpu/13-stdlib/`（`kv`、`string`、`xv`、`math`、`time`、`duration` 六族）、
-`tutorial/cpu/04-ndarray/`（`xv_meta.kv`、`xv_reinterpret.kv`、`xv_shape.kv`）。
+锚例：`tutorial/cpu/13-stdlib/`（`ndarray`、`math`、`string` 等）、
+`tutorial/cpu/04-ndarray/`（`xvalue_meta.kv`、`ndarray_reinterpret.kv`、`ndarray_shape.kv`）。
 
 ## `print` / `println` / `cerr` / `printf` / `input` 不是 native
 

@@ -7,7 +7,7 @@
 **在 KVSpace 中解释执行，在目标处理器上原生执行**<br>
 `rwfunc` → `rwkernel` → 指令集架构（ISA）
 
-[![CI](https://github.com/array2d/kvlang/actions/workflows/ci.yml/badge.svg)](https://github.com/array2d/kvlang/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Tutorial Examples](https://img.shields.io/badge/tutorials-296%20files-4c1)](tutorial/) [![Spec](https://img.shields.io/badge/spec-84%20chapters-blueviolet)](stdlib/kvlang/spec/)
+[![CI](https://github.com/array2d/kvlang/actions/workflows/ci.yml/badge.svg)](https://github.com/array2d/kvlang/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Tutorial Examples](https://img.shields.io/badge/tutorials-294%20CPU%20files-4c1)](tutorial/) [![Spec](https://img.shields.io/badge/spec-88%20chapters-blueviolet)](stdlib/kvlang/spec/)
 
 [English](README.md) · **简体中文**
 
@@ -26,7 +26,7 @@ kvlang 用一棵 KVSpace 树统一寻址代码和数据。`runtimec3` 可以解�
 
 - [目录结构](#目录结构)
 - [开始使用](#开始使用) — [安装](#安装) · [Quick Start](#quick-start从源码)
-- [Language Guide](#language-guide) — [十条铁律](#十条铁律先读这条) · [程序结构](#程序结构) · [写入两形态](#写入两形态-与--) · [类型](#类型) · [langtype](#langtype两型) · [数组](#数组compact-) · [map 与 struct](#map成员访问与-struct) · [指针](#指针) · [控制流](#控制流仅限-rwfunc-体内) · [操作符](#操作符) · [内建函数](#内建函数) · [完整示例](#完整示例)
+- [Language Guide](#language-guide) — [十条铁律](#十条铁律先读这条) · [程序结构](#程序结构) · [写入两形态](#写入两形态-与--) · [类型](#类型) · [langtype](#langtype两型) · [数组](#ndarray) · [map 与 struct](#map成员访问与-struct) · [指针](#指针) · [控制流](#控制流仅限-rwfunc-体内) · [操作符](#操作符) · [内建函数](#内建函数) · [完整示例](#完整示例)
 - [Tutorial](#tutorial)
 - [Benchmark](#benchmark)
 - [规范](#规范)
@@ -44,7 +44,7 @@ kvlang 用一棵 KVSpace 树统一寻址代码和数据。`runtimec3` 可以解�
 
 手写读写码默认在 `cpu` 执行，其他架构用 `on` 指定。[同名实现示例](tutorial/cuda/test.py)使用 `def arithmetic/_sum(int64 #left, int64 #right) -> (int64 #result)`，另一份实现在末尾加上 `on gpu/nvidia`。两者共用签名，调用处只写 `arithmetic/_sum(left, right) -> result`。编译时按完整路径段选取最长匹配，详见[登记与选择规则](layout/README.md)。
 
-CUDA 读写码支持标量和 `compactarray` 键。张量形状保存在 `langtype` 中，跨设备复制由 KVLang 显式调用。[点积](tutorial/cuda/03-dot-product.kv)在显存初始化两个向量，最后用 `cuda/_d2h` 回传结果。[激活](tutorial/cuda/04-activation.kv)用 `cuda/_h2d` 上传 CPU 矩阵，在显存原位更新，再回传到独立的 CPU 键。[GPU 测试](runtimec3/rwkernellaunch/tests/cuda.cu)覆盖两种传输方向和原位写入。默认构建无需安装 CUDA。
+CUDA 读写码支持标量和 `ndarray` 键。张量形状保存在 `langtype` 中，跨设备复制由 KVLang 显式调用。[点积](tutorial/cuda/03-dot-product.kv)在显存初始化两个向量，最后用 `cuda/_d2h` 回传结果。[激活](tutorial/cuda/04-activation.kv)用 `cuda/_h2d` 上传 CPU 矩阵，在显存原位更新，再回传到独立的 CPU 键。[GPU 测试](runtimec3/rwkernellaunch/tests/cuda.cu)覆盖两种传输方向和原位写入。默认构建无需安装 CUDA。
 
 ## 从 score 到 _score
 
@@ -241,23 +241,21 @@ char/utf32(x) -> s       // 字符串编码转换（如 char/utf8 → char/utf32
 
 每个值都有唯一的 **langtype**。每个形参在 `.param/` 下有一个类型为 **def langtype** 的定义键。普通函数每个参数只声明一种目标类型。读写码可以用 `|` 列举允许的类型，由实现分别处理。
 
-### 数组（compact `[…]`）
+### ndarray
+
+一个 `ndarray` 的同型元素连续存放在一个 xvalue 中，`langtype` 记录形状与元素类型。一个 `map` 是一组可独立寻址的键。`data` 和 `data/` 可以同名共存，`data[1]` 按数组下标取值，`data/1` 按整数键取值。
 
 ```kv
-a:[]int64 = [7, 2, 9, 4]
-ndarray/numel(a) -> n     // 4（元素数）
-ndarray/dim(a) -> d       // 1（维数）
-ndarray/shape(a) -> sh    // 各轴长度
-xv/at(a, 2) -> e          // 9（越界报错）
-xv/set(a, 1, 99) -> b     // 新数组 [7, 99, 9, 4]
-a[0] -> head              // 7
-xv/langtype(a) -> lt      // "[4]int64"
-xv/bodylen(a) -> bl       // 32（body 字节数）
+def test() -> () {
+    values:[]int64 = [7, 2, 9, 4]
+    ndarray/_copy(values) -> other:[]int64
+    ndarray/_set(1, 99) -> other
+    ndarray/_shape(other) -> axes:[]int64
+    _println(values[1], other[1], ndarray/_numel(other), axes[0])
+}
 ```
 
-数组有两种物理形态，**由字面量括号决定**：`[1,2,3]` 是 **compact**（定长同型元素连续打包进单个 XValue；`[N]T` / `[d0,d1]T`），`{v0,v1,…}` 是 **map** 形态（每元素独立子 key、可增长；变长字符串落这里，不落 `[…]`）。多维 `[2,3]int64` 也是 compact ndarray。定长初始化写 `a:[1024]int32 = []`（全零）。互转是 `array/scatter`（compact → map）与 `array/compact`（反向）。
-
-遍历 compact 数组用 `while` + `ndarray/numel` + `xv/at`。字符串数组或变长集合用 `{}` 形态。
+输出为 `2 99 4 4`。`ndarray/_fill(7) -> a:[5]int64` 初始化 5 个元素，`[+]int64` 允许原地变形。常用算法见 [ndarray 标准库](stdlib/ndarray.kv)。[map 标准库](stdlib/map.kv) 提供 `map/from_ndarray` 和 `map/append`，用于整数键和整数值。
 
 ### map、成员访问与 struct
 
@@ -307,7 +305,7 @@ def test() -> () {
 ```kv
 if (c) { … } else if (c2) { … } else { … }
 while (c) { … }
-for (e in arr) { … }        // 遍历 compact 数组
+for (e in arr) { … }        // 遍历 ndarray
 break / continue
 return                      // 无返回值
 ```
@@ -331,11 +329,13 @@ map 遍历用 `while` + `kvspace/listlen` + `kvspace/listat`（`for`-`in` 对 ma
 `runtimec3` 内建整数算术、比较、逻辑、位运算和复制。解释器处理 `_goto`、`_branch` 和 `_return`，支持条件分支、`while` 循环和递归。以下是语言与扩展接口的分类，各发行版的支持范围不同。
 
 **算术 / 比较 / 逻辑 / 位：** `add`(`+`) `sub`(`-`) `mul`(`×`) `div`(`÷`) `mod`(`%`) `pow` `sqrt`(`√`) `exp` `log` `neg` `abs` `sign` `min` `max`；`eq` `neq` `lt` `gt` `le` `ge` `and` `or` `not` `bitand` `bitor` `bitxor` `shl` `shr`
-**类型构造：** `bool` `int8` … `int64` `uint8` … `uint64` `float32` `float64` `char/utf32` `char/utf8` `char/ascii`；容器构造 `map` `array` `struct/new`
-**`array/`：** `scatter` `compact` `append` `slice` `fill`  ·  **`ndarray/`：** `numel` `dim` `shape`
-**`xv/`：** `at` `set` `reshape` `reinterpret` `langtype` `bodylen`
+**类型构造：** `bool` `int8` … `int64` `uint8` … `uint64` `float32` `float64` `char/utf32` `char/utf8` `char/ascii`；容器构造 `map/_new` `ndarray/_fill` `struct/_new`
+**`ndarray/`**  `_at` `_copy` `_fill` `_numel` `_reinterpret` `_reshape` `_set` `_shape` `_slice`
+
+**`xvalue/`**  `_bodylen` `_langtype`
+
 **`string/`：** `len` `char` `ord` `cmp` `find` `slice` `concat` `set` `formatint` `formatuint` `parseint` `parseuint`
-**`kvspace/`：** `get` `set` `del` `deltree` `cp` `cpdir` `cplist` `list` `listlen` `listn` `mkindex` `extindex` `rmindexext` `watch`
+**`kvspace/`**  `_listat` `_listlen`
 **`time/` / `time/duration/` / `random/`：** `now` `sub` `add` `before` `after`；`nanos` `millis` `seconds` `minutes` `hours` 及各 `as_*` 形式；`uint64` `int63` `intn`
 **`vthread/` / 调试：** `create` `run` `call` `sleep` `setstatus`；`debugger`（≡ `vthread/setstatus("paused")`）
 
@@ -349,30 +349,30 @@ printf(fmt,…)           // C 风格：%d %i %u %o %x %X %f %e %g %c %s %%；�
 input(prompt) -> line   // 读一行 stdin
 ```
 
-字符串↔字节走 `xv/reinterpret`。一小层 kvlang 级 stdlib 把常见模式包成 rwfunc：[`stdlib/`](stdlib/) 下的 `kvspace`（`has`、`get_or`、`set_default`）、`string`、`math`、`time`、`time/duration`、`xv`、`http`。
+按不同元素类型解释相同字节使用 `ndarray/_reinterpret`，字符串转码使用 `string/_encode`。[标准库](stdlib/) 用 KVLang 组合这些操作。
 
 ### 完整示例
 
 ```kv
 def test() -> () {
     s:[]char/utf32 = "hello"
-    string/len(s) -> n:int64
-    println(n)                  // 5
+    string/_len(s) -> n:int64
+    _println(n)                  // 5
 
     a:[]int64 = [1,2,3,4]
     0 -> acc:int64
     0 -> i:int64
-    while (i < ndarray/numel(a)) {
-        xv/at(a, i) -> e:int64
+    while (i < ndarray/_numel(a)) {
+        ndarray/_at(a, i) -> e:int64
         acc + e -> acc
         i + 1 -> i
     }
-    println(acc)                // 10
+    _println(acc)                // 10
 
     d/:'[]char/utf32'int64 = {}
     d/a = 10
     d/a -> x:int64
-    println(x)                  // 10
+    _println(x)                  // 10
 }
 ```
 
@@ -380,7 +380,7 @@ def test() -> () {
 
 ## Tutorial
 
-[教程索引](tutorial/README.md) 包括 296 份 [CPU 示例](tutorial/cpu/)和 4 份 [CUDA 示例](tutorial/cuda/)。可以先看[循环](tutorial/cpu/03-control/while.kv)、[原键就地更新](tutorial/cpu/12-struct/09-ptr-param-mutate.kv)和[快乐数](tutorial/cpu/08-leetcode/202_happy_number.kv)。[LeetCode](tutorial/cpu/08-leetcode/) 的 88 份题解单独成组。
+[教程索引](tutorial/README.md) 包括 294 份 [CPU 示例](tutorial/cpu/)和 4 份 [CUDA 示例](tutorial/cuda/)。可以先看[循环](tutorial/cpu/03-control/while.kv)、[原键就地更新](tutorial/cpu/12-struct/09-ptr-param-mutate.kv)和[快乐数](tutorial/cpu/08-leetcode/202_happy_number.kv)。[LeetCode](tutorial/cpu/08-leetcode/) 的 88 份题解单独成组。
 
 构建 KVLang 后可单独验证一道题。
 

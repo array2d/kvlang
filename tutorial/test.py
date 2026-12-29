@@ -222,14 +222,14 @@ def run_benchmarks(files: list[Path], errorexit: bool = False) -> int:
 
 
 LIBRARIES = {
-    "04-ndarray": ("xv",),
+    "04-ndarray": ("map",),
     "13-stdlib/duration": ("time/duration",),
     "13-stdlib/kvlang": ("math", "string"),
     "13-stdlib/math": ("math",),
     "13-stdlib/path": ("string", "path"),
     "13-stdlib/string": ("string",),
     "13-stdlib/time": ("time",),
-    "13-stdlib/xv": ("xv",),
+    "13-stdlib/ndarray": ("ndarray",),
     "14-networld": ("string", "path", "networld/fs", "networld/edit", "networld/python", "networld/shell"),
     "15-vthread": ("string", "networld/shell"),
 }

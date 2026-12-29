@@ -1,0 +1,29 @@
+lib kvlang/spec/类型系统/ndarray形态 {
+	r####"# ndarray 形态
+
+一个 ndarray 的 `langtype` 属性记录实际形状和元素类型，如 `[2,3]int64`。元素按行主序连续排列，元素总数等于各轴长度的乘积。主存数据区的字节数等于元素总数乘以元素宽度。
+
+## 读写
+
+`a[i,j]` 降为 `ndarray/_at(a,i,j)`。`v -> a[i,j]` 降为 `ndarray/_set(i,j,v) -> a`。下标从零开始，个数须等于维数，每个下标须小于对应轴长。
+
+`ndarray/_fill(7) -> a:[5]int64` 在目标键上初始化 5 个元素。修改独立副本先调用 `ndarray/_copy`。一维切片 `ndarray/_slice(a,start,end)` 取左闭右开区间，写入新键。
+
+## 原地改变形状
+
+```kv
+def test() -> () {
+    values:[+]float64 = [1.0,2.0,3.0,4.0]
+    ndarray/_reshape(2,2) -> values
+    ndarray/_shape(values) -> sizes:[]int64
+    _println(ndarray/_numel(values), ndarray/_numel(sizes), sizes[0], sizes[1], values[1,0])
+}
+```
+
+输出为 `4 2 2 2 3.0`。`ndarray/_reshape` 的写参为 `inplace`，要求声明允许改变形状且元素总数守恒。更新 `langtype` 时保持原键、元素次序和数据不变。
+
+## 设备
+
+在显存上初始化的张量仍使用同一套形状约定。显存和主存之间的数据传输由调用者显式调用 `cuda/_h2d` 或 `cuda/_d2h`。训练、推理和求导由使用数组的库定义。
+"#### -> /lib/kvlang/spec/类型系统/ndarray形态
+}

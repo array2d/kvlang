@@ -2236,7 +2236,7 @@ fn annotate_slot_types(
         } else {
             expr_slot_type(expr, declared, sigs, stable, structs, coord).unwrap_or_default()
         };
-        if !inst.expr.as_ref().is_some_and(|e| e.op == "compactarray/set") {
+        if !inst.expr.as_ref().is_some_and(|e| e.op == "ndarray/set") {
             let ty = (!ty.is_empty()).then_some(ty);
             if let Some(ty) = ty.filter(|value| !value.is_empty()) {
                 if inst.write_types.len() < inst.writes.len() {
@@ -2399,7 +2399,7 @@ fn write_slot_type(
         return t.clone();
     }
 
-    if s.expr.as_ref().is_some_and(|e| e.op == "compactarray/set") {
+    if s.expr.as_ref().is_some_and(|e| e.op == "ndarray/set") {
         if let Some(t) = lower::resolve_slot_type(orig, declared_source, structs, declared_source)
             .or_else(|| lower::resolve_slot_type(orig, declared, structs, declared))
         {
@@ -3341,10 +3341,10 @@ def lookup(*'int64'Box/ #table) -> (*int64 #result) {
     fn array_writes_keep_the_shape_of_the_destination() {
         let (_store, mut library) = test_library("destination-array-shapes");
         compile(&mut library, r#"
-def copy(*[+]float64 #source) -> (*[+]float64 #array) { compactarray/_copy(*source) -> *array }
-def vector(*[]float64 #source) -> (*[]float64 #array) { compactarray/_copy(*source) -> *array }
-def fixed(*[4]float64 #source) -> (*[4]float64 #array) { compactarray/_copy(*source) -> *array }
-def matrix(*[2,4]float64 #source) -> (*[2,4]float64 #array) { compactarray/_copy(*source) -> *array }
+def copy(*[+]float64 #source) -> (*[+]float64 #array) { ndarray/_copy(*source) -> *array }
+def vector(*[]float64 #source) -> (*[]float64 #array) { ndarray/_copy(*source) -> *array }
+def fixed(*[4]float64 #source) -> (*[4]float64 #array) { ndarray/_copy(*source) -> *array }
+def matrix(*[2,4]float64 #source) -> (*[2,4]float64 #array) { ndarray/_copy(*source) -> *array }
 def Weights/ { hidden_weight:[4,2]float64; bias:[4]float64 }
 def Layer/ { weights/:Weights/={} }
 "#).unwrap();
@@ -3533,7 +3533,7 @@ def Layer/ { weights/:Weights/={} }
         let (_store, mut library) = test_library("field-bindings");
         compile(&mut library, r#"def Record/ { samples:[3]int64=[3,7,8]; name:[]char/utf32="杭州" }
             def inspect(*Record/ #data) -> (*int64 #item, *int64 #length) {
-                compactarray/_at((*data)/samples, 1) -> *item
+                ndarray/_at((*data)/samples, 1) -> *item
                 string/_len((*data)/name) -> *length
             }"#).unwrap();
         for (row, field) in [(1, "samples\0[3]int64"), (2, "name\0[]char/utf32")] {

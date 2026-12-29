@@ -1,36 +1,24 @@
-// 欢迎加入kvspace世界
 lib kvlang/spec/类型系统/ndarray元数据算子 {
-	r####"# 数组形状观测算子
+	r####"# ndarray 元数据算子
 
-形状观测按形态分离：`compactarray/*` 只观测 compact，`scatterarray/len` 只观测散列容器。
-**任何算子不得跨形态**（compact 用 `scatterarray/len` 或散列用 `compactarray/numel` 均报 TypeError）。
+`ndarray/_shape(a)` 返回各轴长度组成的一维数组。`ndarray/_numel(a)` 返回元素总数，`ndarray/_numel(ndarray/_shape(a))` 返回维数。形状为 `[2,0,3]` 的数组有三维、零个元素。
 
-**compactarray（compact 形态）**：
+`xvalue/_langtype(a)` 读取完整类型，`xvalue/_bodylen(a)` 读取 xvalue 数据区的字节数。`ndarray/_reinterpret(a) -> raw:[]uint8` 按写槽类型解释相同的字节序列，保留源键。字符串转码用 `string/_encode`。
 
-| 算子 | 语义 |
-|------|------|
-| `compactarray/numel(a)` | 元素总数（读 head array_len = ∏dims） |
-| `compactarray/dim(a)` | 维数（head ndim） |
-| `compactarray/shape(a)` | 各维长度，返回一维 `int64` compact 数组 |
+## 读写码声明
 
 ```kv
-a:[]int64 = [10, 20, 30, 40]
-compactarray/numel(a) -> n   // 4
-compactarray/dim(a)   -> d   // 1
-compactarray/shape(a) -> s   // [4]；s[0] = 4
+def ndarray/_at([+]int64|[+]float64 #array, int64... #indices) -> (int64|float64 #value)
+def ndarray/_copy([+]int64|[+]float64 #source) -> ([+]int64|[+]float64 #result)
+def ndarray/_fill(int64|float64... #values) -> ([+]int64|[+]float64 #array)
+def ndarray/_numel([+]int64|[+]float64 #array) -> (int64 #count)
+def ndarray/_reinterpret([+]int64|[+]float64|[]uint8|[]char/utf8|[]char/utf32 #source) -> ([]int64|[]float64|[]uint8|[]char/utf8|[]char/utf32 #result)
+def ndarray/_reshape(int64... #dimensions) -> (inplace [+]int64|[+]float64 #array)
+def ndarray/_set(int64|float64... #operands) -> ([+]int64|[+]float64 #array)
+def ndarray/_shape([+]int64|[+]float64 #array) -> ([]int64 #dimensions)
+def ndarray/_slice([]int64|[]float64 #array, int64 #start, int64 #end) -> ([]int64|[]float64 #result)
 ```
 
-**scatterarray（散列形态）**：
-
-| 算子 | 语义 |
-|------|------|
-| `scatterarray/len(a)` | 实存成员数（memindex 权威，非坐标空间容量） |
-| `scatterarray/at(a, i)` | 坐标段 `[i]` 成员读 |
-
-```kv
-b = scatterarray/newscatter(a)
-scatterarray/len(b) -> n     // 实存成员数
-scatterarray/at(b, 2) -> e   // b/[2]
-```
+数组的形状与 map 成员数分别由数组元数据和组索引决定。组的操作见 [[map形态]]。
 "#### -> /lib/kvlang/spec/类型系统/ndarray元数据算子
 }

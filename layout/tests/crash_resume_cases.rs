@@ -52,9 +52,9 @@ fn volatile_key_blocks_the_range() {
 }
 
 #[test]
-fn map_new_keeps_old_members() {
-    let src = "lib f {\n\tm/:'[]char/utf8'int64 = {}\n\t5 -> m/b\n\tx:int64 = 0\n\tm/:'[]char/utf8'int64 = {}\n\tm/b -> t:int64\n\tt + 1 -> m/b\n\taccumulate(t) -> x\n\tx -> /tmp/rev_a_x\n}\n";
-    assert_eq!(verdicts(src, &["f/init"]), ["NOT_RESUMABLE:6:/tmp/rev_a_x"]);
+fn map_replacement_preserves_external_write_barriers() {
+    let src = "lib f {\n\tm/:'[]char/utf8'int64 = {}\n\t5 -> m/b\n\tx:int64 = 0\n\tm/:'[]char/utf8'int64 = {}\n\t8 -> m/b\n\tm/b -> t:int64\n\tt + 1 -> m/b\n\taccumulate(t) -> x\n\tx -> /tmp/rev_a_x\n}\n";
+    assert_eq!(verdicts(src, &["f/init"]), ["NOT_RESUMABLE:7:/tmp/rev_a_x"]);
 }
 
 #[test]
@@ -113,8 +113,8 @@ fn pointer_copy_keeps_kill_of_target() {
 
 
 #[test]
-fn array_set_patches_source_not_target() {
-    let src = "def test() -> () {\n\ta:[]int64 = [1, 2, 3]\n\tb:[]int64 = [0, 0, 0]\n\tx:int64 = 0\n\tt:int64 = a[0]\n\tcompactarray/_set(0, 9) -> a\n\taccumulate(t) -> x\n\t_println(x)\n\t_println(a)\n\t_println(b)\n}\n";
+fn ndarray_set_changes_the_bound_write_key() {
+    let src = "def test() -> () {\n\ta:[]int64 = [1, 2, 3]\n\tb:[]int64 = [0, 0, 0]\n\tx:int64 = 0\n\tt:int64 = a[0]\n\tndarray/_set(0, 9) -> a\n\taccumulate(t) -> x\n\t_println(x)\n\t_println(a)\n\t_println(b)\n}\n";
     assert_eq!(
         verdicts(src, &["test"]),
         ["CONDITIONALLY_RESUMABLE:4<-entry,5<-entry"]
@@ -202,7 +202,7 @@ fn callee_store_into_write_param_needs_its_size() {
 
 #[test]
 fn inplace_store_into_absolute_key_may_rebind() {
-    let h3 = "lib test {\n\tb:[]int64 = [7, 8]\n\tc:[]int64 = [4, 5, 6]\n\t/tmp/a:[]int64 = [1, 2, 3]\n\t&/tmp/a -> p:*[]int64\n\tx:int64 = 0\n\tc -> *p\n\tcompactarray/_copy(b) -> /tmp/a\n\taccumulate(1) -> x\n\tx -> /tmp/x\n}\n";
+    let h3 = "lib test {\n\tb:[]int64 = [7, 8]\n\tc:[]int64 = [4, 5, 6]\n\t/tmp/a:[]int64 = [1, 2, 3]\n\t&/tmp/a -> p:*[]int64\n\tx:int64 = 0\n\tc -> *p\n\tndarray/_copy(b) -> /tmp/a\n\taccumulate(1) -> x\n\tx -> /tmp/x\n}\n";
     assert_eq!(verdicts(h3, &["test/init"]), ["NOT_RESUMABLE:7:/tmp/a"]);
 }
 

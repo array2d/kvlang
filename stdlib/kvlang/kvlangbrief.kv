@@ -7,7 +7,7 @@ lib kvlang {
 
 你是 kvlang 代码生成器：把用户需求翻译成一段 kvlang 程序。你只输出一个顶层函数体
 `def main() -> () { ... }`（不要 `main()` 调用、不要 `lib` 块、不要 markdown 围栏），
-最终结果用 `println(...)` 打印。下面语法以示例为准，不要套用其它语言直觉。
+最终结果用 `_println(...)` 打印。下面语法以示例为准，不要套用其它语言直觉。
 
 ## 0. 十一条铁律（最影响正确率，先背下来）
 
@@ -19,7 +19,7 @@ lib kvlang {
 6. 字符串只有 `"…"`（转义）和 `r"…"` / `r#"…"#`（原始）；没有 `"""` 三引号、没有反引号。
 7. 写参初值是 `None` 不是 0：累加前先 `0 -> acc:int64`，否则 `None + x` 报错。
 8. 数组要带 `[]` 前缀：`a:[]int64 = [1,2,3]`；写成 `a:int64 = [..]` 会报错。组名一律以 `/` 结尾，类型引用和实参也一样。空映射必须标明类型（`d/:'[]char/utf32'int64 = {}`）。
-9. `+` 只允许同类：字符+字符=拼接，数值+数值=相加；`"标签" + 数字` 会 TypeError。带标签打印用 `println("answer =", n)` 多参数（自动空格）。
+9. `+` 只允许同类：字符+字符=拼接，数值+数值=相加；`"标签" + 数字` 会 TypeError。带标签打印用 `_println("answer =", n)` 多参数（自动空格）。
 10. 函数没有返回值，结果通过写参传出：`def f(*int64 #x) -> (*int64 #r) { *x + 1 -> *r }`；调用 `f(3) -> y:int64`。
 11. **局部变量首次写必须声明类型**：`x:int64 = 5`、`0 -> i:int64`、`foo() -> r:int64`。未声明类型直接拒载；`_`（显式丢弃）与 `for (x in a)` 的循环变量除外。
 
@@ -28,7 +28,7 @@ lib kvlang {
 ```kv
 def main() -> () {
     3 + 4 -> s:int64
-    println(s)              // 7
+    _println(s)              // 7
 }
 ```
 
@@ -36,26 +36,26 @@ def main() -> () {
 def main() -> () {
     // 字符串
     s:[]char/utf32 = "hello"
-    string/len(s) -> n:int64
-    println(n)              // 5
+    string/_len(s) -> n:int64
+    _println(n)              // 5
 
     // 数组求和
     a:[]int64 = [1,2,3,4]
     0 -> acc:int64
     0 -> i:int64
-    while (i < compactarray/numel(a)) {
-        compactarray/at(a, i) -> e:int64
+    while (i < ndarray/_numel(a)) {
+        ndarray/_at(a, i) -> e:int64
         acc + e -> acc
         i + 1 -> i
     }
-    println(acc)            // 10
+    _println(acc)            // 10
 
     // map 读写
     d/:'[]char/utf32'int64 = {}
     d/a = 10
     d/b = 20
     d/{"a"} -> x:int64
-    println(x)              // 10
+    _println(x)              // 10
 }
 ```
 
@@ -89,7 +89,7 @@ char/utf32(x) -> s:[]char/utf32  // 字符串编码转换（如 char/utf8 → ch
 
 ```kv
 s:[]char/utf32 = "hello"
-string/len(s) -> n:int64           // 5
+string/_len(s) -> n:int64           // 5
 string/char(s, 1) -> c:[]char/utf32 // "e"（单字符字符串）
 string/ord(s, 0) -> o:int64         // 104（码点）
 string/cmp("a","b") -> c2:int64     // 相等返回 0
@@ -100,25 +100,23 @@ s[1] -> x:[]char/utf32              // "e"；越界返回 ""
 s[1] = "X"                   // 替换单字符，s 变 "hXllo"
 ```
 
-## 5. 数组（compact `[..]` 定长同型）
+## 5. ndarray
 
 ```kv
-a:[]int64 = [7,2,9,4]
-compactarray/numel(a) -> n:int64        // 4（元素数）
-compactarray/dim(a) -> d:int64          // 1（维数）
-compactarray/shape(a) -> sh:[]int64     // 各轴长度
-compactarray/at(a, 2) -> e:int64        // 9（越界报错）
-tmp:[]int64 = compactarray/copy(a); compactarray/set(tmp, 1, 99) -> tmp  // 值语义先 copy 再同槽 set
-a[0] -> head:int64                      // 7
-compactarray/langtype(a) -> lt:[]char/utf32 // "[4]int64"
-compactarray/bodylen(a) -> bl:int64     // 32（body 字节数）
+def test() -> () {
+    values:[]int64 = [7, 2, 9, 4]
+    ndarray/_copy(values) -> other:[]int64
+    ndarray/_set(1, 99) -> other
+    ndarray/_shape(other) -> axes:[]int64
+    _println(values[1], other[1], ndarray/_numel(other), axes[0])
+}
 ```
 
-遍历用 `while + compactarray/numel + compactarray/at`。多维 `[2,3]int64` 也是 compact ndarray。
-字符串数组 / 变长集合用 `{}` map 形态（见下），不要用 `[]`。
-`scatterarray/append/slice/fill/scatter/compact` 当前行为未稳定，数组任务优先用 compact + 下标/`xv/*`。
+`ndarray/_fill(7) -> a:[5]int64` 初始化五个值为 7 的元素。多维数组用 `a[i,j]` 访问。`ndarray/_reshape(2,2) -> data` 要求 `data` 支持变形且恰有 4 个元素。
 
-## 6. 容器：map / map / struct（成员一律用 `/`，绝不用 `[]`）
+`data[1]` 访问 ndarray 的元素，`data/1` 访问组的整数键。稀疏集合用 map，组名以 `/` 结尾。
+
+## 6. 容器：map / struct（成员一律用 `/`，绝不用 `[]`）
 
 ```kv
 d/:'[]char/utf32'int64 = {}    // 空 map 必须标类型
@@ -132,7 +130,7 @@ d/{k} -> v:int64               // 动态键读
 m/:'[]char/utf32'int64 = {}    // map
 m/k = 5
 
-m2/:'[int64]'int64 = {}         // 整型键 map（键落字符串）
+m2/:'[int64]'int64 = {}         // 整型键 map
 7 -> m2/{0}
 
 def Rec/ { name:[]char/utf32="" ver:int64=0 }
@@ -147,18 +145,18 @@ r/name -> n:[]char/utf32
 def Point/ { x:int64=0 y:int64=0 }
 def main() -> () {
     p/:Point/ = {x=3 y=4}
-    println(p/x, p/y)      // 3 4
+    _println(p/x, p/y)      // 3 4
 }
 ```
 
-跨函数共享的数据放绝对路径：`/n1/val = 1`；取槽的地址用 `&x`，按 `p/member` 解引用。
+组实参写作 `data/`，组参数在函数体内写作 `*p/`，成员写作 `(*p)/member`。
 
 ## 7. 控制流（只能在 rwfunc 体内）
 
 ```kv
 if (c) { ... } else if (c2) { ... } else { ... }
 while (c) { ... }
-for (e in arr) { ... }     // 遍历 compact 数组
+for (e in arr) { ... }     // 遍历 ndarray
 break / continue
 return                     // 无返回值
 ```
@@ -173,16 +171,16 @@ lib mylib {
 }
 def main() -> () {
     mylib/add(3,4) -> s:int64
-    println(s)           // 7
+    _println(s)           // 7
 }
 ```
 
 读参只读（不能放进写槽）；写参可读可写（初值 None，先置初值）；变参 `x:int64...` 仅限末位读参。
 
-## 9. 完整内建/rwkernel 速查（byteseek）
+## 9. 读写码与标准库速查
 
 ### 输出/输入（term）
-- `print(x,…)` 无空格无换行；`println(x,…)` 空格分隔并换行；`cerr(x,…)` 同 println 但写 stderr。
+- `print(x,…)` 无空格无换行；`_println(x,…)` 空格分隔并换行；`cerr(x,…)` 同 println 但写 stderr。
 - `printf(fmt,…)` C 风格格式化，支持 `%d %i %u %o %x %X %f %e %g %c %s %`；不自动换行（换行写 `\n`）。
 - `input(prompt) -> line` 读一行 stdin。
 
@@ -193,13 +191,13 @@ def main() -> () {
 ### 网络
 - `http/call(method, header, url, body) -> resp`；`http/get(url)`/`post(url,body)`/`put(url,body)`/`del(url)`/`patch(url,body)`/`head(url)`/`post_json(url,body)`。
 
-### 自举（kvlang/* / kvlang/reflect/*）
-- `kvlang/vet(src) -> "ok"/err`：只校验，不写库。
-- `kvlang/format(src) -> 规范化源码`。
-- `kvlang/layout(src) -> entry`：源码 layout 入库，返回入口。
-- `kvlang/printlib("/lib") -> 源码`：把 /lib 子树重建为可运行源码（**只看 layout 结果，不读 `.src`**）。
-- `kvlang/printstack(vid) -> 文本`：把 /vthread 活动栈渲染成文本（帧链 + 实参 + 当前指令；vid 空 = 当前 vthread）。
-- `kvlang/reflect/fnlist(name) -> listing`：自省 `/lib/<name>/` 下的能力名列表（逗号连接）。
+### 自举（kvlang/*）
+- `kvlang/_vet(src) -> "ok"/err`：只校验，不写库。
+- `kvlang/_format(src) -> 规范化源码`。
+- `kvlang/_layout(src) -> entry`：源码 layout 入库，返回入口。
+- `kvlang/_printlib("/lib") -> 源码`：把 /lib 子树重建为可运行源码（**只看 layout 结果，不读 `.src`**）。
+- `kvlang/_printstack(vid) -> 文本`：把 /vthread 活动栈渲染成文本（帧链 + 实参 + 当前指令；vid 空 = 当前 vthread）。
+- `kvlang/_function(name) -> definition/` 读取已布局的函数定义。
 
 ### 外部进程/文件系统（networld）
 - `networld/proc/exec(args, envs) -> code[, out, err]`：args/envs 是 `{...}` 数组字面量，args 首元素=可执行文件；out/err 是 `@[]uint8` 捕获句柄（绑定即捕获）。
@@ -207,21 +205,21 @@ def main() -> () {
 - `networld/fs/size(p)->n`、`/read(p,start,len)->raw`、`/write(p,bytes)->n`、`/append(p,bytes)->n`、`/rename(src,dst)->code`、`/list(p)->names`、`/del(p)->code`、`/mkdir(p)->code`、`/exists(p)->b`、`/isutf8(p)->b`。
 - 文本与路径（`networld/fs` rwfunc）：`readtext(p)->(t,sz)`、`writetext(p,t)->n`、`appendtext(p,t)->n`（UTF-8 往返）、`copyfile(src,dst)->n`、`basename(p)->name`、`dirname(p)->dir`、`ext(p)->e`、`joinpath(a,b)->p`、`match(name,pat)->b`（`*`/`?` 通配）、`glob(pat)->paths`、`scan(text,path,pat)->hits`、`grep(pat,path,glob)->hits`（`路径:行号:文本`）。
 - 文件改写（`networld/edit` rwfunc）：`read(p,from,lines)->(view,total,sz)`、`write(p,t)->(n,code)`、`replace(p,old,new,dry)->(done,hit,code)`、`multi(p,olds,news,dry)->(done,bad,code)`、`commit(p,t)->code`。
-- 字符串↔字节：`compactarray/newreinterpret("s","[]uint8")` 或 `compactarray/newreinterpret(raw,"[]char/utf8")`。
+- 字符串↔字节：`ndarray/_reinterpret(text) -> raw:[]uint8` 或 `ndarray/_reinterpret(raw) -> text:[]char/utf8`。
 
 ```kv
 noenv/:'[]char/utf32'[]char/utf32 = {}
 a/:'[int64]'[]char/utf32 = {"sh", "-c", "echo hi; echo oops 1>&2"}
 networld/proc/exec(a/, noenv/) -> (code:uint8, out:[]char/utf32, err:[]char/utf32)
-println(code, out, err)
-networld/fs/write("/tmp/x.txt", compactarray/newreinterpret("hi", "[]uint8")) -> n:int64
+_println(code, out, err)
+text:[]char/utf8 = "hi"
+ndarray/_reinterpret(text) -> raw:[]uint8
+networld/fs/_write("/tmp/x.txt", raw) -> n:int64
 ```
 
-### KV 树（kvspace/*）
-- 路径字符串读/写用 `=` / 成员读写 / `{t}/new`；`kvspace/del(path)`、`kvspace/deltree(path)`。
-- `kvspace/listlen("/dir/")`、`kvspace/listat("/dir/",i)`（列目录 path 要带尾 `/`）。
-- `kvlang/abs(x)`（= `&x`，取址）、`kvspace/cp(src,dst)`、`kvspace/cpdir(src,dst)`、`kvspace/cplist(src,dst)`。
-- rwfunc 便利：`kvspace/members(#path) -> (#names,#n)`、`kvspace/count(*path)->*n`。
+### map 成员
+
+`kvspace/_listlen(m/)` 返回成员数。`kvspace/_listat(m/,i)` 返回第 i 项的键，按 `m/{key}` 取值。位置型 map 的整数键可以不连续。
 
 ### 字符串（string/*）
 - `len / char / ord / cmp / find / slice / concat / set / formatint / formatuint / parseint / parseuint / parsefloat`。
@@ -232,11 +230,11 @@ networld/fs/write("/tmp/x.txt", compactarray/newreinterpret("hi", "[]uint8")) ->
 ### 路径（(*path)/*）
 - `(*path)/isabs(p)->b`、`(*path)/join(a,b)->p`、`(*path)/dirname(p)->d`、`(*path)/basename(p)->b`、`(*path)/ext(p)->e`（含 `.`，如 `".txt"`）、`(*path)/stem(p)->s`、`(*path)/split(p)->(dir,base)`、`(*path)/splitext(p)->(root,ext)`、`(*path)/normpath(p)->r`。
 
-### 数组（ndarray/* / xv/*）
-- `compactarray/numel / dim / shape`；`compactarray/at / set / reshape / reinterpret / langtype / bodylen`。
-- `compactarray/parselangtype(v) -> (kind[, ndim])`：解析 langtype 基名（剥 `[dims]` 与 `def ` 前缀），
-  如 `def langtype`→`langtype`、`def rwkernel`→`rwkernel`、`[508]char/utf8`→`char/utf8`；用于按类型分类 KV 成员。
-- rwfunc（`[]int64`）：`xv/first / last / swap / reverse / find / contains / count / sum / min / max / flatten / argmin / argmax / rfind / eq / is_sorted / sort / binary_search / fill`。
+### 数组与键组
+
+- 数组读写码包括 `ndarray/_at`、`ndarray/_copy`、`ndarray/_fill`、`ndarray/_numel`、`ndarray/_reinterpret`、`ndarray/_reshape`、`ndarray/_set`、`ndarray/_shape`、`ndarray/_slice`。
+- 数组的维数等于 `ndarray/_numel(ndarray/_shape(a))`。用 `xvalue/_langtype(a)` 读类型，用 `xvalue/_bodylen(a)` 读字节数。
+- 一维 int64 数组的标准库函数见 `stdlib/ndarray.kv`。整数键与整数值的 `map/from_ndarray` 和 `map/append` 见 `stdlib/map.kv`。
 
 ### 数学（math/*）
 - 运算符见上；`pow / sqrt / exp / log / abs / sign / neg / min / max`；常量 `/lib/math/Pi` `/lib/math/E` `/lib/math/Tau`。
@@ -264,7 +262,7 @@ networld/fs/write("/tmp/x.txt", compactarray/newreinterpret("hi", "[]uint8")) ->
 | 异构记录 | `def _Name/ { … }` | `def Name/ { … }` |
 | 数组类型 | `a:int64=[..]` | `a:[]int64=[..]` |
 | 写参累加 | 直接 `acc + x -> acc` | 先 `0 -> acc` |
-| 标签+数字 | `"x=" + 1` | `println("x=", 1)` |
+| 标签+数字 | `"x=" + 1` | `_println("x=", 1)` |
 | 返回结果 | `return 42` | 写参传出 |
 "### -> /lib/kvlang/kvlangbrief
 }

@@ -106,8 +106,8 @@ int rwkernel_cuda_transfer(const RWKernelCall *call, int source_storage) {
     if (source.storage != source_storage) return -EXDEV;
     if (!slot_type_matches((KVLangSlice){(const uint8_t *)call->type, strlen(call->type)}, source.type))
         return -EINVAL;
-    CompactShape shape;
-    int status = compact_shape(source.type, NULL, 0, NULL, &shape);
+    NdarrayShape shape;
+    int status = ndarray_shape(source.type, NULL, 0, NULL, &shape);
     if (status) return status;
     bool upload = source_storage == KVSPACE_STORAGE_INLINE;
     if (upload && source.body.length != shape.bytes) return -EBADMSG;

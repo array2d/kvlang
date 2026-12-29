@@ -26,7 +26,7 @@ lib tutorial {
     def predict(*[4]float64 #weights) -> (*[2]float64 #out) {
         tutorial/project(*weights, 0.0) -> state/:tutorial/Activations/, first:[1]float64
         tutorial/project(*weights, 1.0) -> state/, second:[1]float64
-        compactarray/_fill(first[0], second[0]) -> *out
+        ndarray/_fill(first[0], second[0]) -> *out
     }
 
     def print_predictions(*[2]float64 #out) -> () {

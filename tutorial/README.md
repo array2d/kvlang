@@ -1,6 +1,6 @@
 # KVLang 教程
 
-[cpu/](cpu/) 保留原有 16 组共 296 份程序，支持解释执行和 v9 对照。[cuda/](cuda/) 有四个示例，展示 CPU 与 NVIDIA GPU 怎样协同执行。
+[cpu/](cpu/) 有 16 组共 294 份程序，支持解释执行和 v9 对照。[cuda/](cuda/) 有四个示例，展示 CPU 与 NVIDIA GPU 怎样协同执行。
 
 从[循环求和](cpu/03-control/while.kv)看读参和写参，再看[就地修改调用者的坐标](cpu/12-struct/09-ptr-param-mutate.kv)。想直接做题，可从 [LeetCode 202 快乐数](cpu/08-leetcode/202_happy_number.kv) 开始。
 
@@ -182,13 +182,13 @@ PY
 | 数据与寻址 | [12 结构体](cpu/12-struct/) | 11 | 组、字段、链表与树 |
 | 算法 | [06 经典算法](cpu/06-algo/) | 8 | 最大公约数、递归、统计 |
 | LeetCode | [08 题解](cpu/08-leetcode/) | 88 | 84 个题号，含 4 道题的第二种解法 |
-| 标准库与宿主 | [13 标准库](cpu/13-stdlib/) | 33 | 需要先登记对应的库 |
+| 标准库与宿主 | [13 标准库](cpu/13-stdlib/) | 31 | 需要先登记对应的库 |
 | 标准库与宿主 | [14 外部交互](cpu/14-networld/) | 12 | 进程、文件与目录 |
 | 调试与执行 | [09 调试](cpu/09-debugger/) | 4 | 暂停、调用栈 |
 | 调试与执行 | [15 虚拟线程](cpu/15-vthread/) | 6 | 创建、执行与恢复 |
 | 回归验证 | [16 历史语料](cpu/16-runtimec-corpus/) | 48 | 语义边界、预期错误和已知限制 |
 
-## 连续数组与键
+## ndarray 与 map
 
 | 表达式 | 存储与寻址 | 例子 |
 |---|---|---|
@@ -197,7 +197,9 @@ PY
 | `m/[1,2]` | 一个定长同型数组段，长度、元素类型和各元素的位模式共同决定键的身份 | [数组键](cpu/10-types/05-array-key.kv) |
 | `m/{key}` | 从变量取得一个类型与 map 声明匹配的路径段 | [取回坐标](cpu/16-runtimec-corpus/member/coordinate_key.kv) |
 
-连续数组直接在目标键上分配 xvalue，`compactarray/_fill` 写入元素。`[+]int64` 允许维数变化。[原地变形示例](cpu/13-stdlib/xv/ops.kv) 将 4 个元素变成 2 × 2，再展平。变形只改属性区中的形状，元素总数、数据和键都保持不变。
+ndarray 直接在目标键上分配一个 xvalue，`ndarray/_fill` 写入元素。`[+]int64` 允许维数变化。[原地变形示例](cpu/13-stdlib/ndarray/ops.kv) 将 4 个元素变成 2 × 2，再展平。变形只改属性区中的形状，元素总数、数据和键都保持不变。
+
+[同名键示例](cpu/16-runtimec-corpus/array/ndarray_vs_map.kv) 同时使用 `data[1]` 和 `data/1`。加载 [map 标准库](../stdlib/map.kv) 后，`map/from_ndarray` 可以按下标建立独立成员。[稀疏追加](cpu/04-ndarray/array_append_sparse.kv) 演示 `map/append` 怎样在最大键之后写入。
 
 ## CPU 回归
 
@@ -230,23 +232,23 @@ python3 -B tutorial/test.py --kvspace=shm:///tmp/kvlang-tutorial --filter=14-net
 
 ## CPU 执行结果
 
-按实际依赖运行，先核对解释执行，再用 v9 核对同一份断言。
+本次复测覆盖 ndarray 更名后的 294 份程序。按实际依赖运行，先核对解释执行，再用 v9 核对同一份断言。
 
 | 检查范围 | 通过 | 失败 | 未单独执行 |
 |---|---:|---:|---:|
-| 解释执行和预期诊断 | 260 | 30 | 6 |
-| 增加 v9 核对 | 260 | 30 | 6 |
+| 解释执行和预期诊断 | 261 | 28 | 5 |
+| 增加 v9 核对 | 261 | 28 | 5 |
 
-260 项通过中，254 项通过两路输出核对，3 项只有初始化器，3 项验证预期诊断。未单独执行的有 2 份库依赖、3 份手动调试程序和 1 份说明。LeetCode 88 份、数组 18 份和文件及进程交互 12 份均通过两路核对。
+261 项通过中，255 项通过两路输出核对，3 项只有初始化器，3 项验证预期诊断。未单独执行的有 2 份库依赖和 3 份手动调试程序。LeetCode 88 份、数组 18 份和文件及进程交互 12 份均通过两路核对。
 
-[除零后的栈](cpu/15-vthread/05-printstack.kv) 在两路中均保留两帧、原参数和当前指令。余下 30 项失败中，16 项在布局时被拒绝，14 项在解释执行时失败。保留原断言，运行全套时会返回非零状态。下表按失败项数降序排列。
+[除零后的栈](cpu/15-vthread/05-printstack.kv) 在两路中均保留两帧、原参数和当前指令。余下 28 项失败中，14 项在布局时被拒绝，14 项在解释执行时失败。保留原断言，运行全套时会返回非零状态。下表按失败项数降序排列。
 
 | 待解决的问题 | 项数 | 代表例子 |
 |---|---:|---|
 | 指针来源、复制、取址、空指针及链表和树的可变指针 | 12 | [链表](cpu/12-struct/03-linked-list.kv)、[取址](cpu/16-runtimec-corpus/known-limitations/address_and_deref.kv) |
 | 数值位宽、转换、随机数与浮点输出 | 6 | [窄类型](cpu/01-basics/type_narrowing.kv)、[单精度输出](cpu/16-runtimec-corpus/operators/float32_print.kv) |
 | 动态调用、创建虚拟线程、休眠和调试暂停 | 5 | [动态调用](cpu/15-vthread/01-call.kv)、[暂停](cpu/09-debugger/pauses.kv) |
-| 路径枚举、反射与删除源码的调用 | 4 | [遍历库](cpu/07-lib/walk_lib.kv)、[重建定义](cpu/13-stdlib/kvlang/02-printlib.kv) |
+| 路径枚举与删除源码的调用 | 2 | [遍历库](cpu/07-lib/walk_lib.kv)、[重建定义](cpu/13-stdlib/kvlang/02-printlib.kv) |
 | 数字解析、无符号格式化和字符串原位写入 | 2 | [数字转换](cpu/11-string/08-strconv.kv)、[修改字符](cpu/16-runtimec-corpus/string/char_utf32_set.kv) |
 | 未初始化局部键的读取规则 | 1 | [先读后写](cpu/01-basics/none.kv) |
 

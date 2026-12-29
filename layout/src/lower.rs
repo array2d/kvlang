@@ -309,13 +309,13 @@ fn check_subscript_expr(
     addr: &[&str],
     diags: &mut Vec<Diagnostic>,
 ) {
-    if e.op == "compactarray/at" && !e.args.is_empty() {
+    if e.op == "ndarray/at" && !e.args.is_empty() {
         let base = &e.args[0];
         if base.is_leaf() && !addr.contains(&base.val.as_str()) {
             if let Some(t) = tm.get(&base.val) {
                 let msg = if is_container_type(t) {
                     Some(format!(
-                        "`[]` 下标不能用于容器 `{}`（类型 {}）；容器成员访问用 `{}/key`，`[]` 仅限 compact array",
+                        "`[]` 下标不能用于容器 `{}`（类型 {}）；容器成员访问用 `{}/key`，`[]` 仅限 ndarray",
                         base.val, t, base.val
                     ))
                 } else if t.starts_with('*') {
@@ -550,7 +550,7 @@ fn annotate_returns_inst(inst: &mut Instruction, sigs: &SigTable) {
         Some(e) if !e.is_leaf() => e,
         _ => return,
     };
-    if matches!(e.op.as_str(), "compactarray/set" | "string/set" | "key/abs") {
+    if matches!(e.op.as_str(), "ndarray/set" | "string/set" | "key/abs") {
         return;
     }
     let sym = symbol::lookup(&e.op);
@@ -624,7 +624,7 @@ fn desugar_string_subscript_expr(e: &mut Expr, tm: &HashMap<String, String>) {
     for argument in e.args.iter_mut() {
         desugar_string_subscript_expr(argument, tm);
     }
-    if e.op != "compactarray/at" || e.args.len() != 2 {
+    if e.op != "ndarray/at" || e.args.len() != 2 {
         return;
     }
     let Some(base) = e.args.first() else { return };
@@ -1081,7 +1081,7 @@ fn lower_for_with_cont(
     } else {
         init_body.push(Stmt::Instruction(Instruction {
             comments: Vec::new(),
-            expr: Some(ast::call("compactarray/numel", vec![ast::leaf(&iter_slot)])),
+            expr: Some(ast::call("ndarray/numel", vec![ast::leaf(&iter_slot)])),
             writes: vec![len_slot.clone()],
             write_types: Vec::new(),
             arrow_left: false,
@@ -1148,7 +1148,7 @@ fn lower_for_with_cont(
         body_insts.push(Stmt::Instruction(Instruction {
             comments: Vec::new(),
             expr: Some(ast::call(
-                "compactarray/at",
+                "ndarray/at",
                 vec![ast::leaf(&iter_slot), ast::leaf(&idx_slot)],
             )),
             writes: vec![s.var.clone()],
@@ -1720,7 +1720,7 @@ fn record_inst_sets(
         }
     }
     let nullable_lookup = (symbol::lookup(&op).word == "assign" && reads.len() > 1)
-        || matches!(op.as_str(), "scatterarray/at" | "kvspace/get");
+        || op == "kvspace/get";
     let mut concat_conflict = None;
     let types = per_write_types(s, tm, structs, &mut concat_conflict);
     for (j, w) in s.writes.iter().enumerate() {
@@ -1930,20 +1930,18 @@ fn infer_op_type(
     }
     match opcode {
         "kvlen"
-        | "compactarray/numel"
-        | "compactarray/dim"
+        | "ndarray/numel"
         | "kvspace/listlen"
         | "string/len"
         | "string/ord"
         | "string/cmp"
         | "string/find"
         | "string/parseint"
-        | "compactarray/bodylen"
-        | "scatterarray/len" => {
+        | "xvalue/bodylen" => {
             return "int64".to_string();
         }
-        "compactarray/langtype" => return "[]char/utf8".to_string(),
-        "compactarray/shape" => return "[]int64".to_string(),
+        "xvalue/langtype" => return "[]char/utf8".to_string(),
+        "ndarray/shape" => return "[]int64".to_string(),
         "kvlang/resolvekey" => {
             let base = reads.first().map(|parent| {
                 resolve_slot_type(parent, tm, structs, tm).unwrap_or_else(|| slot_type(parent, tm))
@@ -2010,19 +2008,11 @@ fn infer_op_type(
             }
             return format!("[{}]{}", reads.len(), kind);
         }
-        "compactarray/at" | "scatterarray/at" => {
-            let element = if opcode == "compactarray/at" { container_elem } else { container_value };
+        "ndarray/at" => {
             return reads.first()
                 .and_then(|slot| resolve_slot_type(slot, tm, structs, tm))
-                .and_then(|kind| element(&kind))
+                .and_then(|kind| container_elem(&kind))
                 .unwrap_or_default();
-        }
-        "compactarray/newreshape" => {
-            return if !reads.is_empty() {
-                slot_type(&reads[0], tm)
-            } else {
-                String::new()
-            };
         }
         _ => {}
     }
@@ -2263,10 +2253,7 @@ fn exact_kind(
         return Some(ty);
     }
     match word.as_str() {
-        "compactarray/at"
-        | "scatterarray/at"
-        | "scatterarray/newcompact"
-        | "compactarray/newreshape" => {
+        "ndarray/at" => {
             let base = e.args.first()?;
             let t = exact_kind(base, declared, stable)?;
             return container_elem(&t);
@@ -2283,16 +2270,14 @@ fn exact_kind(
         "isnullptr" | "math/isnan" | "math/isinf" | "math/isfinite" => return Some("bool".to_string()),
         "sign" => return Some("int64".to_string()),
         "kvlen"
-        | "compactarray/numel"
-        | "compactarray/dim"
+        | "ndarray/numel"
         | "kvspace/listlen"
         | "string/len"
         | "string/ord"
         | "string/cmp"
         | "string/find"
         | "string/parseint"
-        | "compactarray/bodylen"
-        | "scatterarray/len"
+        | "xvalue/bodylen"
         | "random.int63" => return Some("int64".to_string()),
         "random/intn" | "random.uint64" | "string/parseuint" => {
             return Some("uint64".to_string())
@@ -2721,55 +2706,9 @@ pub fn call_result_type(
             concat_result_encoding(&types)
         }
         "kvspace/listat" => container_key_type(argument_types.first()?.as_deref()?),
-        "scatterarray/newscatter" => compact_to_scatter(argument_types.first()?.as_deref()?),
-        "scatterarray/newcompact" => scatter_to_compact(argument_types.first()?.as_deref()?),
-        "compactarray/newslice" => compact_argument_type(argument_types.first()?.as_deref()?),
-        "compactarray/at" => container_elem(argument_types.first()?.as_deref()?),
-        "compactarray/newreinterpret" => reinterpret_target_type(
-            argument_literals
-                .get(1)
-                .and_then(|literal| literal.as_deref()),
-        ),
+        "ndarray/at" => container_elem(argument_types.first()?.as_deref()?),
         _ => None,
     }
-}
-
-fn compact_to_scatter(ty: &str) -> Option<String> {
-    let t = ty.trim_start_matches('*');
-    if super::kvkind::is_map_langtype(t) || !t.starts_with('[') {
-        return None;
-    }
-    let element = container_elem(t)?;
-    Some(format!("'[int64]'{element}"))
-}
-
-fn scatter_to_compact(ty: &str) -> Option<String> {
-    let t = ty.trim_start_matches('*');
-    if !super::kvkind::is_map_langtype(t) {
-        return None;
-    }
-    let value = container_value(t)?;
-    if value.is_empty() {
-        return None;
-    }
-    Some(format!("[]{value}"))
-}
-
-fn compact_argument_type(ty: &str) -> Option<String> {
-    let t = ty.trim_start_matches('*');
-    if super::kvkind::is_map_langtype(t) || !t.starts_with('[') {
-        return None;
-    }
-    Some(t.to_string())
-}
-
-fn reinterpret_target_type(literal: Option<&str>) -> Option<String> {
-    let text = literal?.trim();
-    if text.is_empty() || crate::langtype::has_union(text) || !crate::langtype::valid_langtype(text)
-    {
-        return None;
-    }
-    Some(text.to_string())
 }
 
 pub fn container_key_type(ty: &str) -> Option<String> {
@@ -3358,7 +3297,7 @@ fn walk_inst(
     check_declared_write_slots(s, tm, annotated, diags);
     check_implicit_deref_member(e, tm, declared, diags);
     check_resolve_write_slot(s, e, tm, diags);
-    if e.op == "compactarray/set" {
+    if e.op == "ndarray/set" {
         if let Some((value, coordinates)) = e.args.split_last() {
             for coordinate in coordinates {
                 check_assignable("int64", &arg_type(coordinate, tm), diags);
@@ -3418,7 +3357,7 @@ fn walk_inst(
         if ty.is_empty() || ty.contains('|') || ty.starts_with('@') {
             return;
         }
-        if (e.is_array_literal() || e.op == "compactarray/fill") && ty.starts_with('[') {
+        if (e.is_array_literal() || e.op == "ndarray/fill") && ty.starts_with('[') {
             let packed = e.op == "[]" && !e.args.is_empty() || e.args.len() > 1;
             if packed && is_fixed_width_array(&ty) {
                 let dimensions = &ty[1..ty.find(']').unwrap()];
@@ -3651,7 +3590,7 @@ fn record_inst_inplace_usage(
                 positions.insert(inst.writes[0].clone(), base);
             }
         }
-        if matches!(e.op.as_str(), "compactarray/set" | "string/set") {
+        if matches!(e.op.as_str(), "ndarray/set" | "string/set") {
             facts.reads.extend(writes.iter().cloned());
         }
         if !e.is_leaf() {
@@ -4228,7 +4167,7 @@ fn check_implicit_deref_member(
 
 #[cfg(test)]
 mod call_result_type_tests {
-    use super::{call_result_type, container_key_type};
+    use super::{call_result_type, container_key_type, container_value};
 
     fn types(items: &[&str]) -> Vec<Option<String>> {
         items.iter().map(|item| Some((*item).to_string())).collect()
@@ -4291,104 +4230,15 @@ mod call_result_type_tests {
     }
 
     #[test]
-    fn form_transforms_are_symmetric_and_fail_closed() {
+    fn ndarray_index_and_map_member_have_distinct_types() {
+        let map = "'[int64]'float64";
         assert_eq!(
-            call_result_type(
-                "scatterarray/newscatter",
-                &types(&["[]int64"]),
-                &no_literals()
-            ),
-            Some("\'[int64]\'int64".to_string())
-        );
-        assert_eq!(
-            call_result_type(
-                "scatterarray/newcompact",
-                &types(&["\'[int64]\'int64"]),
-                &no_literals()
-            ),
-            Some("[]int64".to_string())
-        );
-        assert_eq!(
-            call_result_type(
-                "scatterarray/newscatter",
-                &types(&["\'[int64]\'int64"]),
-                &no_literals()
-            ),
-            None
-        );
-        assert_eq!(
-            call_result_type(
-                "scatterarray/newcompact",
-                &types(&["[]int64"]),
-                &no_literals()
-            ),
-            None
-        );
-        assert_eq!(
-            call_result_type(
-                "compactarray/newslice",
-                &types(&["[]int64"]),
-                &no_literals()
-            ),
-            Some("[]int64".to_string())
-        );
-        assert_eq!(
-            call_result_type(
-                "compactarray/newslice",
-                &types(&["\'[int64]\'int64"]),
-                &no_literals()
-            ),
-            None
-        );
-        assert_eq!(
-            call_result_type("compactarray/at", &types(&["[]int64"]), &no_literals()),
+            call_result_type("ndarray/at", &types(&["*[2,3]int64"]), &no_literals()),
             Some("int64".to_string())
         );
-    }
-
-    #[test]
-    fn reinterpret_reads_the_literal_but_still_validates_it() {
-        let with = |text: &str| vec![None, Some(text.to_string())];
-        assert_eq!(
-            call_result_type(
-                "compactarray/newreinterpret",
-                &types(&["[]int64"]),
-                &with("[]uint8")
-            ),
-            Some("[]uint8".to_string())
-        );
-        assert_eq!(
-            call_result_type(
-                "compactarray/newreinterpret",
-                &types(&["[]int64"]),
-                &with("int64|float64")
-            ),
-            None
-        );
-        assert_eq!(
-            call_result_type(
-                "compactarray/newreinterpret",
-                &types(&["[]int64"]),
-                &with("garbage")
-            ),
-            None
-        );
-        assert_eq!(
-            call_result_type(
-                "compactarray/newreinterpret",
-                &types(&["[]int64"]),
-                &with("")
-            ),
-            None
-        );
-        assert_eq!(
-            call_result_type(
-                "compactarray/newreinterpret",
-                &types(&["[]int64"]),
-                &no_literals()
-            ),
-            None
-        );
+        assert_eq!(call_result_type("ndarray/at", &types(&[map]), &no_literals()), None);
+        assert_eq!(container_value(map), Some("float64".to_string()));
+        assert_eq!(container_value("[2,3]int64"), None);
     }
 
     #[test]
@@ -4398,7 +4248,7 @@ mod call_result_type_tests {
             Some("[]char/utf32".to_string())
         );
         assert_eq!(
-            call_result_type("compactarray/fill", &types(&["[]int64"]), &no_literals()),
+            call_result_type("ndarray/fill", &types(&["[]int64"]), &no_literals()),
             None
         );
         assert_eq!(container_key_type("int64"), None);

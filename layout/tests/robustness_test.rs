@@ -201,6 +201,25 @@ fn vet_rejects_what_compile_rejects() {
 }
 
 #[test]
+fn ndarray_and_map_use_independent_keys_and_iteration() {
+    let source = "def total() -> (*int64 #result) {
+        data:[3]int64 = [10, 20, 30]
+        data/:'[int64]'int64 = {}
+        99 -> data/5
+        sum:int64 = 0
+        for (number in data) { sum = sum + number }
+        for (member in data/) { sum = sum + member }
+        sum -> *result
+    }";
+    let mut library = store();
+    compile(&mut library.kv, source).unwrap();
+    let steps = plane(&mut library.kv, "total");
+    for operation in ["ndarray/_fill", "ndarray/_numel", "ndarray/_at", "map/_new", "kvspace/_listlen", "kvspace/_listat"] {
+        assert_eq!(steps.values().filter(|(name, _)| name == operation).count(), 1, "{operation}: {steps:?}");
+    }
+}
+
+#[test]
 fn array_coordinates_use_expressions_on_both_sides() {
     let source = "def fill(*int64 #width) -> (inplace *[8]int64 #output) {
         offsets:[2]int64 = [1, 2]
@@ -220,11 +239,11 @@ fn array_coordinates_use_expressions_on_both_sides() {
     let fill = plane(&mut library.kv, "fill");
     let scatter = plane(&mut library.kv, "scatter");
     let operations = fill.values().map(|(name, _)| name.as_str()).collect::<Vec<_>>();
-    assert_eq!(operations.iter().filter(|&&op| op == "compactarray/_set").count(), 2);
-    assert_eq!(operations.iter().filter(|&&op| op == "compactarray/_at").count(), 2);
+    assert_eq!(operations.iter().filter(|&&op| op == "ndarray/_set").count(), 2);
+    assert_eq!(operations.iter().filter(|&&op| op == "ndarray/_at").count(), 2);
     assert_eq!(scatter[&1].0, "_sub");
     assert_eq!(scatter[&2].0, "_add");
-    assert_eq!(scatter[&3].0, "compactarray/_set");
+    assert_eq!(scatter[&3].0, "ndarray/_set");
     for row in 1..=2 {
         let result = slot(&mut library.kv, &format!("/lib/scatter/.text/@[2]int32:{row},1"));
         assert_eq!(scatter[&3].1[row - 1], result);

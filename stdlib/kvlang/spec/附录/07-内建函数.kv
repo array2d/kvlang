@@ -19,15 +19,12 @@ myrwkernelcaps（rwkernel 能力
 集）兑现（见 runtime 语义卷）。
 
 `/` 限定内建族（`base/method(...)`，非裸名终结符）：
-`string/*`、`compactarray/*`（new/fill/copy/newslice/newreshape/newreinterpret/at/set/numel/dim/shape/
-langtype/bodylen/parselangtype）、`scatterarray/*`（new/newscatter/newcompact/len/at/set/append/slice）、
-`kvspace/*`（get/set/del…）、
-`kvspace/key/*`（abs 取址）、`struct/_new`、`vthread/*`
+`string/*`、`ndarray/*`（签名见 [[ndarray元数据算子]]）、`map/_new`、
+`kvspace/_listlen`、`kvspace/_listat`、`struct/_new`、`vthread/*`
 （create/run/call/sleep/setstatus）、`time/*`、`time/duration/*`（包分隔用 `/` 分段、`/` 接方法）、
 `random/*`（uint64/int63/intn）。
 
-**创建铁律**：创建新 key/XValue 的 rwkernel 必须带 `new`/`fill`/`copy`；`compactarray/*` 只操作 compact
-形态，`scatterarray/*` 只操作散列容器形态，无隐式跨形态转换。
+`ndarray/_fill` 初始化单个数组键，`map/_new` 初始化带类型的组。显式转换由 `stdlib/map.kv` 的 `map/from_ndarray` 定义。
 
 ```
 (* 类型构造器兼转换：int8(x)/float32(x)/char/utf8(x)/bool(x) …；窄化按补码回绕，float→int 向零截断 *)

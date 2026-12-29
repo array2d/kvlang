@@ -309,9 +309,9 @@ int rwkernel_parameters(void *space, const RWKernel *kernel, RWKernelParameter *
                           flags ? RWKERNEL_INPLACE_ARRAY : RWKERNEL_WRITE_ARRAY;
         size_t prefix = type.length >= 3 && !memcmp(type.data, "[+]", 3) ? 3 :
                         type.length >= 2 && !memcmp(type.data, "[]", 2) ? 2 : 0;
-        CompactShape shape;
-        int status = prefix ? compact_element((Slice){type.data + prefix, type.length - prefix}, &shape)
-                            : compact_shape(type, NULL, 0, NULL, &shape);
+        NdarrayShape shape;
+        int status = prefix ? ndarray_element((Slice){type.data + prefix, type.length - prefix}, &shape)
+                            : ndarray_shape(type, NULL, 0, NULL, &shape);
         if (status) return -ENOEXEC;
         layout[index] = (RWKernelParameter){binding, shape.width, prefix != 0};
     }
@@ -602,14 +602,14 @@ static int prepare_output(const Frame *frame, Slice path, Slice declared, const 
         REQUIRE_SUCCESS(copy_group_headers(frame->space, &prototype, &destination));
     } else if (device) {
 #ifdef KVLANG_CUDA
-        CompactShape shape;
-        REQUIRE_SUCCESS(compact_shape(declared, NULL, 0, NULL, &shape));
+        NdarrayShape shape;
+        REQUIRE_SUCCESS(ndarray_shape(declared, NULL, 0, NULL, &shape));
         REQUIRE_SUCCESS(rwkernel_cuda_allocate(device, path, type, shape.bytes));
 #else
         return -ENOTSUP;
 #endif
     } else {
-        REQUIRE_SUCCESS(compact_create(frame->space, path, NULL, type, NULL, 0));
+        REQUIRE_SUCCESS(ndarray_create(frame->space, path, NULL, type, NULL, 0));
     }
     return output ? lookup_key(frame->space, NULL, path.data, path.length, KVSPACE_KEY_BINARY, output) : 0;
 }
@@ -648,8 +648,8 @@ static size_t count_views(const uint8_t *types, size_t slots, bool *groups) {
 
 static int bind_array(Slot operand, KVLangArrayBinding *array, bool device) {
     if (operand.storage != (device ? KVSPACE_STORAGE_DEVICE_MEMORY : KVSPACE_STORAGE_INLINE)) return -EXDEV;
-    CompactShape shape;
-    REQUIRE_SUCCESS(compact_shape(operand.type, NULL, 0, array->dimensions, &shape));
+    NdarrayShape shape;
+    REQUIRE_SUCCESS(ndarray_shape(operand.type, NULL, 0, array->dimensions, &shape));
     if (!device && operand.body.length != shape.bytes) return -EBADMSG;
     array->data = operand.body.data;
     array->elements = shape.elements;

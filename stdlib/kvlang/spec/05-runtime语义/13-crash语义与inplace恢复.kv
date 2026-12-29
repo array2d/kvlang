@@ -42,16 +42,10 @@ absolute key. An operand that cannot be parsed makes the step `unknown`.
 
 ## Op table
 
-`OP_TABLE` in `crash_resume.rs` records, per catalog row, what its runtimec handler does:
-which read operand it writes in place, whether its write slots are replaced whole or only
-patched or conditionally written, and its Heap / volatile / opaque effects. A surface name
-reaches its rows through `rwkernel_alias_table.def` (specializations included). Examples:
+The operation table in `crash_resume.rs` describes writes to bound output keys and effects on shared storage. Layout resolves the operation name before looking up those effects.
 
-- `compactarray/set(a, i, v) -> b` patches `a` and never writes `b`;
-- `string/set` on utf32 patches 4 bytes of its write slot; `kvspace/listat` leaves the slot alone
-  when the entry is absent; `compactarray/at` writes one element (whole only when the slot has
-  the element type and that type is fixed width, so no `char/*`: layout lets a text result
-  into a char slot);
+- `ndarray/_set(i, v) -> a` patches one element of the bound write key `a`.
+- `ndarray/_at(a, i) -> value` reads one element and writes a scalar.
 - `random/*`, `time/now`, `vthread/pc` are volatile (replayed only as the crashed step itself);
   `vthread/create/run/call/setstatus`, `kvspace/watch`, `debugger` are opaque (never replayed);
 - `println`, `print`, `cerr` read their operands and write stdout only; replay repeats them.
@@ -68,20 +62,20 @@ through its own calls) writes the matching argument of the call step; a store or
 callee may write every argument. Calls to same-unit rwfuncs also carry the callee's
 absolute-key and Heap reads/writes. A kill is a whole write by a verified op to a bare local or
 absolute key whose slot type is a fixed-width scalar (not `char/utf8`) or a string; container
-writes (`map/new` keeps old members, a container `=` binds a path), member writes, partial
+writes (`map/_new` clears the destination group), member writes, partial
 writes and call writes are not.
 
 ## Slot size
 
 `write_body` stores in place and fails unless the value has the bound slot's size;
 `write_new_value` rebinds the slot at the value's size. The table records which one each op
-uses (copy, string/set: either; text results, compactarray creates, map/_new, struct/_new,
+uses (copy, string/set: either; text results, ndarray creates, map/_new, struct/_new,
 `kvspace/key/abs`/`kvspace/key/tostr`/`kvlang/_resolvekey`, time/now: rebind; everything else: in place). An in-place op that
 writes an absolute key or a member counts as either, since `write_body` creates a key unresolved
 at encode time and every member. Every slot whose type is not fixed width (strings, `char/*`,
 pointers, arrays, containers, unknown) also has a size class `Size(slot)`:
 
-- an in-place store reads `Size(slot)` (so does an in-place patch of a read operand);
+- an in-place store reads `Size(slot)`;
 - a rebinding store writes it, and kills it for a bare local or absolute key;
 - unverified, store and unresolved callees do both on every write slot;
 - a unit callee does both on the write params it stores in place (`sizes_wparam`, transitive),
@@ -127,8 +121,8 @@ Record: `ALWAYS_RESUMABLE` (every step case 1 with a == c),
 - `while (i < 10) { i = i + 1 }` => the increment is `<-entry` (the loop body is its own block).
 - `*acc + *d -> *acc` => `ALWAYS_RESUMABLE`: lowering loads `*acc` into a temp first.
 - `native_acc(*d) -> *acc` with a user `rwkernel native_acc` => `NOT_RESUMABLE:1:unverified:native_acc`;
-  `(*acc)[0] = 9` (verified `compactarray/set` on a write param) => `0<-caller`.
-- `t = a[0]; compactarray/set(a, 0, 9) -> b; x = x + t` => no range across the set (it writes `a`).
+  `(*acc)[0] = 9` (verified `ndarray/_set` on a write param) => `0<-caller`.
+- `t = a[0]; ndarray/_set(0, 9) -> a; x = x + t` => no range across the set (it writes `a`).
 - `10 -> /tmp/g; add_to(5) -> /tmp/g` => `NOT_RESUMABLE:1:/tmp/g`.
 - `def f(int64 #a) -> (*int64 #r)` reading `a` after writing `*r` => `caller`: `f(v) -> v`
   binds both to `v`.

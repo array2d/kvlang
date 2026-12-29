@@ -14,7 +14,7 @@ static int initialize_array(void *space, const kvspace_anchor_t *directory, cons
     if (length >= sizeof concrete) return -ENAMETOOLONG;
     memcpy(concrete, type, length);
     concrete[length] = 0;
-    return compact_initialize(space, name, 1, directory, KVSPACE_KEY_SEGMENTS, concrete, NULL, 0);
+    return ndarray_initialize(space, name, 1, directory, KVSPACE_KEY_SEGMENTS, concrete, NULL, 0);
 }
 
 static int rwkernel_struct_new(const RWKernelCall *call) {

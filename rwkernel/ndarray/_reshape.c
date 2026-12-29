@@ -1,7 +1,7 @@
-// def compactarray/_reshape(int64... #dimensions) -> (inplace [+]int64|[+]float64 #array)
+// def ndarray/_reshape(int64... #dimensions) -> (inplace [+]int64|[+]float64 #array)
 #include "../rwkernel_slot.h"
 
-static int rwkernel_compactarray_reshape(const RWKernelCall *call) {
+static int rwkernel_ndarray_reshape(const RWKernelCall *call) {
     if (strncmp(call->type, "[+]", 3) || !call->count || call->count > KVLANG_XVALUE_COMPACT_MAX_AXES)
         return -EINVAL;
     uint64_t dimensions[KVLANG_XVALUE_COMPACT_MAX_AXES];
@@ -12,7 +12,7 @@ static int rwkernel_compactarray_reshape(const RWKernelCall *call) {
     }
     uint8_t *wire;
     KVLangSlice type;
-    int status = compact_destination(call, &wire, &type);
+    int status = ndarray_destination(call, &wire, &type);
     if (status) return status;
     return kvlangXvalueReshapeCompactArray(wire, dimensions, call->count);
 }
