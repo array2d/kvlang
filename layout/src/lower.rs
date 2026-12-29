@@ -2016,30 +2016,11 @@ fn infer_op_type(
             return format!("[{}]{}", reads.len(), kind);
         }
         "compactarray/at" | "scatterarray/at" => {
-            if !reads.is_empty() {
-                if let Some(t) = tm.get(&format!("{}.0", reads[0])) {
-                    return t.clone();
-                }
-                if let Some(t) = tm.get(&reads[0]) {
-                    if opcode == "scatterarray/at" {
-                        if let Some(v) = container_value(t) {
-                            return v;
-                        }
-                    } else if let Some(e) = container_elem(t) {
-                        return e;
-                    }
-                }
-            }
-            return String::new();
-        }
-        "compactarray/set" => {
-            if let Some(last) = reads.last() {
-                let t = slot_type(last, tm);
-                if !t.is_empty() {
-                    tm.entry(format!("{}.0", last)).or_insert(t);
-                }
-            }
-            return String::new();
+            let element = if opcode == "compactarray/at" { container_elem } else { container_value };
+            return reads.first()
+                .and_then(|slot| resolve_slot_type(slot, tm, structs, tm))
+                .and_then(|kind| element(&kind))
+                .unwrap_or_default();
         }
         "compactarray/newreshape" => {
             return if !reads.is_empty() {

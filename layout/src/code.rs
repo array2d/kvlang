@@ -3306,6 +3306,45 @@ def Layer/ { weights/:Weights/={} }
     }
 
     #[test]
+    fn member_subscript_preserves_the_element_across_instructions() {
+        let (_store, mut library) = test_library("member-subscript-types");
+        compile(&mut library, "def Weights/ { output_weight:[1,4]float64; counts:[]int64 }\ndef Layer/ { weights/:Weights/={} }").unwrap();
+        for (name, group, member, kind) in [
+            ("scale", "Weights", "output_weight[0,column]", "float64"),
+            ("nested", "Layer", "weights/output_weight[0,column]", "float64"),
+            ("count", "Weights", "counts[column]", "int64"),
+        ] {
+            let source = format!("def {name}(*{group}/ #weights, *{kind} #factor) -> (*{kind} #out) {{\n column:int64 = 2\n *factor × (*weights)/{member} -> *out\n}}");
+            compile(&mut library, &source).unwrap();
+            let text = |row, column| {
+                let path = format!("/lib/{name}/.text/@[2]int32:{row},{column}");
+                kvkind::slot_text(kvkind::body(&library.get_one(&path)))
+            };
+            let temporary = text(2, 1);
+            assert_eq!(temporary.split_once('\0').map(|(_, ty)| ty), Some(kind), "{source}: {temporary:?}");
+            assert_eq!(text(3, -2), temporary);
+            let mut visits = 0;
+            let mut check = |row, column, cell: Cell<'_>| {
+                if matches!((row, column), (2, 1) | (3, -2)) {
+                    let Cell::Slot(key, ty, _) = cell else { panic!("expected an array element") };
+                    assert_eq!(format!("{key}\0{ty}"), temporary);
+                    visits += 1;
+                }
+                Ok(())
+            };
+            visit_source(&library, name, &source, &mut check).unwrap();
+            visit_function(&library, name, &mut check).unwrap();
+            assert_eq!(visits, 4);
+        }
+        for invalid in [
+            "def bad(*Weights/ #weights) -> (*int64 #out) { (*weights)/output_weight[0,1] -> *out }",
+            "def bad(*Weights/ #weights, *int64 #factor) -> (*int64 #out) { *factor × (*weights)/output_weight[0,1] -> *out }",
+        ] {
+            assert!(compile(&mut library, invalid).is_err(), "{invalid}");
+        }
+    }
+
+    #[test]
     fn member_arguments_bind_the_field_without_a_copy() {
         let (_store, mut library) = test_library("field-bindings");
         compile(&mut library, r#"def Record/ { samples:[3]int64=[3,7,8]; name:[]char/utf32="杭州" }
