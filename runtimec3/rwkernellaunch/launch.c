@@ -148,7 +148,7 @@ static int bind_sources(void *space, kvspace_anchor_t library, RWKernel *kernel,
                 if (owner_length != size || memcmp(function, name, size)) return -ENOEXEC;
             } else if (size > owner_length && !memcmp(function, name, owner_length) &&
                        !strncmp((const char *)function + owner_length, "/.implementation/", sizeof "/.implementation/" - 1)) {
-                if (terminator + 1 != end || (target == &rwkernel_native && kernel->write_count != 1))
+                if (target == &rwkernel_native && (terminator + 1 != end || kernel->write_count != 1))
                     return -ENOEXEC;
             } else if (target != &rwkernel_native || size + 1 != owner_length || memcmp(function, name, package_length) ||
                        memcmp(function + package_length, symbol + 1, size - package_length)) {

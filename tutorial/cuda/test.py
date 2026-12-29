@@ -192,6 +192,27 @@ extern "C" __global__ void _sum(const uint64_t *reads, uint64_t *writes, uint64_
         rejected = subprocess.run([publisher, "publish", store, name], capture_output=True)
         assert rejected.returncode and target.architecture in rejected.stderr, rejected
     register(signature + " on " + nvidia + " " + device)
+    source = "def sum_source(*int64 #left, *int64 #right) -> (*int64 #result) { *left + *right -> *result }"
+    register(source)
+    created, = struct.unpack("<q", Definition(handle, "sum_source").read("‥ctime".encode()))
+    dependency = f"--depends=/lib/sum_source@{created}"
+    total, = struct.unpack("<q", Definition(handle, "total").read("‥ctime".encode()))
+    subprocess.run([publisher, "check", store, dependency, f"--depends=/lib/total@{total}", name], check=True)
+
+    def reject(arguments, reason):
+        result = subprocess.run([publisher, "check", store, *arguments], capture_output=True)
+        assert result.returncode and not result.stdout and reason in result.stderr, result
+
+    for wrong in ("", "0", "-1", "1.0", str(created + 1), str(1 << 64)):
+        reject([f"--depends=/lib/sum_source@{wrong}", name], b"sum_source")
+    reject([f"--depends=/lib/missing@{created}", name], b"missing")
+    for timestamp in (created, created + 1):
+        reject([dependency, f"--depends=/lib/sum_source@{timestamp}", name], b"duplicate rwfunc dependency")
+    reject([name, dependency], b"--depends")
+    reject([name, "/lib/missing/_sum"], b"missing")
+    reject([f"--depends=/lib/{'a' * 4096}@{created}", name], b"dependency path too long")
+    oversized = [f"--depends=/lib/f{index:03}{'a' * 1011}@{created}" for index in range(65)]
+    reject([*oversized, name], b"too many source dependencies")
     for suffix in ("2", "/", "/turing//sm_75", "/_sm", "/9", "/cuda", "/../cpu"):
         invalid = select(nvidia + suffix)
         assert invalid.returncode and "invalid NVIDIA architecture" in invalid.stderr, invalid
@@ -218,13 +239,18 @@ extern "C" __global__ void _sum(const uint64_t *reads, uint64_t *writes, uint64_
         subprocess.run([compiler, "compile", store, "/lib/total"], check=True)
         assert execute(store, "/lib/calculate") == ["42"]
     if target:
-        publish(store, "arithmetic/_sum")
+        subprocess.run([publisher, "publish", store, dependency, name], check=True)
         assert entry.read(b".isa") == target.architecture
         assert execute(store, "/lib/calculate") == ["42"]
         other = turing if target.architecture.decode() == hopper else hopper
         rejected = subprocess.run([publisher, "publish", store, "--arch=" + other, name], capture_output=True)
         assert rejected.returncode and target.architecture in rejected.stderr, rejected
         assert entry.read(b".isa") == target.architecture
+        register(source.replace("+", "-"))
+        invalidated = subprocess.run([runner, "run", store, "/lib/calculate"], capture_output=True)
+        assert invalidated.returncode and not invalidated.stdout, invalidated
+        rejected = subprocess.run([publisher, "publish", store, dependency, name], capture_output=True)
+        assert rejected.returncode and b"stale rwfunc dependency" in rejected.stderr, rejected
         if compile_cpu:
             rejected = subprocess.run([compiler, "check", store, "/lib/total"], capture_output=True)
             assert rejected.returncode and target.architecture in rejected.stderr, rejected
@@ -244,20 +270,20 @@ def verify_publisher(store, handle, target):
         ("cuda/_dot4", ["--launch=1,1,0,128,1,1,0"]),
         ("cuda/_dot4", ["--launch=1,1,1,128,1,1,4294967296"]),
     ]:
-        result = subprocess.run([publisher, "check", store, "/lib/" + name, *settings], capture_output=True)
-        assert result.returncode == 1 and result.stderr, name
+        result = subprocess.run([publisher, "check", store, "/lib/cuda/_fill4", "/lib/" + name, *settings], capture_output=True)
+        assert result.returncode == 1 and result.stderr and not result.stdout, name
     if target is None:
         assert space.kvspaceResolveOffset(*definition.path(b".isa"), ctypes.byref(length())) == -errno.ENOENT
         return
     address = address_of(*definition.path(target.path))
     size, attributes = struct.unpack("<QH", ctypes.string_at(address, 10))
     original = ctypes.string_at(address, header_size + size + attributes)
-    result = subprocess.run([publisher, "publish", store, "/lib/cuda/_dot4", "--launch=1,1,1,1024,2,1,0"],
-                            capture_output=True)
-    assert result.returncode == 1 and result.stderr
-    assert definition.read(b".isa") == target.architecture
-    assert ctypes.string_at(address_of(*definition.path(target.path)), len(original)) == original
-    print("PASS failed publication preserves the previous CUDA program")
+    for tail in (["--depends=/lib/sum_source@1"], ["/lib/cuda/_fill4", "--launch=1,1,1,1024,2,1,0"]):
+        result = subprocess.run([publisher, "publish", store, "/lib/cuda/_dot4", *tail], capture_output=True)
+        assert result.returncode and result.stderr and not result.stdout, result
+        assert definition.read(b".isa") == target.architecture
+        assert ctypes.string_at(address_of(*definition.path(target.path)), len(original)) == original
+    print("PASS failed batch publication preserves the previous CUDA program")
 
 
 @contextmanager
