@@ -18,6 +18,7 @@ typedef void (*KVLangSourceVisitor)(void *context, uint32_t row, int32_t column,
                                    const char *characters, size_t character_bytes);
 
 LayoutLibrary *kvlangLayoutOpenLibrary(const char *connection, void **space);
+void *kvlangLayoutSpace(const LayoutLibrary *library);
 void kvlangLayoutCloseLibrary(LayoutLibrary *library);
 int kvlangLayoutPublishDefinition(LayoutLibrary *library, const char *name, const char *source,
                                   char *error, uint32_t capacity);

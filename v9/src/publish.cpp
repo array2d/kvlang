@@ -211,7 +211,7 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
         if (status) throw runtime_error(key + ": region directory " + to_string(status));
     } else if (!kernel.standalone()) {
         char error[1024] = {};
-        if (kvlangLayoutPublishDefinition(layout.get(), kernel.name.c_str(), kernel.functions.front().name.c_str(),
+        if (kvlangLayoutPublishDefinition(layout, kernel.name.c_str(), kernel.functions.front().name.c_str(),
                                           error, sizeof error))
             throw runtime_error(error);
     }

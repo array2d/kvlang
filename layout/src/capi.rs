@@ -62,6 +62,11 @@ pub extern "C" fn kvlangLayoutOpenLibrary(connection: *const c_char, space: &mut
 }
 
 #[no_mangle]
+pub extern "C" fn kvlangLayoutSpace(library: &Kv) -> crate::ffi::Handle {
+    library.handle()
+}
+
+#[no_mangle]
 pub extern "C" fn kvlangLayoutCloseLibrary(library: Box<Kv>) {
     drop(library);
 }

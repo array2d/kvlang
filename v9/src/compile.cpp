@@ -249,7 +249,7 @@ vector<Kernel> compile(const Library &library, const string &path, Diagnostics &
             throw;
         }
         library.verifyPositions(root);
-        diagnostics.explain(failure, path, true);
+        diagnostics.explain(failure, path, Explanation::PartialFusion);
         if (diagnostics.missed)
             for (auto &item : missed) diagnostics.report("remark", "-Rpass-missed=fusion", item.location, item.message);
         return regions;

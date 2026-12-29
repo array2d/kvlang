@@ -11,9 +11,8 @@
 namespace v9 {
 static_assert(std::endian::native == std::endian::little);
 
-Library::Library(const string &connection, Diagnostics &output)
-    : diagnostics(output), layout(kvlangLayoutOpenLibrary(connection.c_str(), &space), kvlangLayoutCloseLibrary) {
-    if (!layout) throw runtime_error("KVSpace connection failed");
+Library::Library(LayoutLibrary *source, Diagnostics &output)
+    : diagnostics(output), space(kvlangLayoutSpace(source)), layout(source) {
     if (int status = kvspaceAnchorOf(space, "/lib/", 5, NULL, KVSPACE_TEXT_LITERAL, &library))
         throw runtime_error("/lib/: KVSpace anchor " + to_string(status));
 }
@@ -264,7 +263,7 @@ Function Library::function(const string &name) const {
     const auto &source = definition(key);
     if (source.first != "[]char/utf8") throw Failure("expected []char/utf8", "invalid-source", key);
     char error[1024] = {};
-    int candidate = kvlangLayoutVisitSource(layout.get(), name.c_str(), source.second.data(), source.second.size(),
+    int candidate = kvlangLayoutVisitSource(layout, name.c_str(), source.second.data(), source.second.size(),
                                              &result, collectSource, error, sizeof error);
     if (candidate < 0) throw Failure(error, "invalid-source", key);
     result.loopCandidate = candidate;
