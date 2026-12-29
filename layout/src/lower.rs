@@ -653,7 +653,8 @@ pub fn lower_func(fn_: &Func, structs: &StructTable, signatures: &SigTable) -> R
     let mut lg = LabelGen { n: 0, err: None };
     let mut targets = HashSet::new();
     collect_goto_targets(&fn_.body, &mut targets);
-    let mut body = terminate(lower_body(&fn_.body, &mut lg, None, &tm, &targets, true));
+    let mut body = lower_body(pending_statements(&fn_.body), &mut lg, None, &tm, &targets, true);
+    terminate(&mut body);
     lower_assignments(&mut body, &mut lg, &tm, structs, signatures)?;
     if let Some(e) = lg.err {
         return Err(format!("{}: {e}", fn_.sig.name));
@@ -785,22 +786,16 @@ fn return_inst() -> Stmt {
     })
 }
 
-fn terminate(mut body: Vec<Stmt>) -> Vec<Stmt> {
-    for st in &mut body {
-        if let Stmt::Scope(s) = st {
-            if s.synthetic {
-                s.body = terminate(std::mem::take(&mut s.body));
-            }
+fn terminate(body: &mut Vec<Stmt>) {
+    let length = body.len();
+    for (index, statement) in body.iter_mut().enumerate() {
+        let Stmt::Scope(block) = statement else { continue };
+        if block.synthetic || index + 1 == length {
+            terminate(&mut block.body);
         }
     }
-    match body.last() {
-        None => vec![return_inst()],
-        Some(Stmt::Instruction(s)) if is_terminator(s) => body,
-        Some(Stmt::Scope(_)) => body,
-        _ => {
-            body.push(return_inst());
-            body
-        }
+    if !matches!(body.last(), Some(Stmt::Scope(_))) && !preamble_ends_with_terminator(body) {
+        body.push(return_inst());
     }
 }
 
@@ -837,19 +832,20 @@ fn collect_goto_targets(stmts: &[Stmt], targets: &mut HashSet<String>) {
     }
 }
 
+fn pending_statements(body: &[Stmt]) -> Vec<&Stmt> {
+    body.iter().rev().collect()
+}
+
 fn lower_body(
-    stmts: &[Stmt],
+    mut pending: Vec<&Stmt>,
     lg: &mut LabelGen,
     lc: Option<&LoopCtx>,
     tm: &HashMap<String, String>,
     targets: &HashSet<String>,
     adjacent: bool,
 ) -> Vec<Stmt> {
-    if stmts.is_empty() {
-        return Vec::new();
-    }
     let mut preamble: Vec<Stmt> = Vec::new();
-    for (i, st) in stmts.iter().enumerate() {
+    while let Some(st) = pending.pop() {
         match st {
             Stmt::Instruction(s) => {
                 let need_flatten = match &s.expr {
@@ -865,24 +861,28 @@ fn lower_body(
                 preamble.push(st.clone());
             }
             Stmt::If(s) => {
-                let cont = lower_body(&stmts[i + 1..], lg, lc, tm, targets, false);
+                let cont = lower_body(pending, lg, lc, tm, targets, false);
                 return lower_if_with_cont(&preamble, s, cont, lg, lc, tm, targets);
             }
             Stmt::While(s) => {
-                let cont = lower_body(&stmts[i + 1..], lg, lc, tm, targets, false);
+                let cont = lower_body(pending, lg, lc, tm, targets, false);
                 return lower_while_with_cont(&preamble, s, cont, lg, lc, tm, targets);
             }
             Stmt::Scope(s) => {
-                let mut s = s.clone();
-                s.body = lower_body(&s.body, lg, lc, tm, targets, true);
                 let enters_directly = preamble.is_empty() && adjacent && targets.contains(&s.label);
                 if !preamble_ends_with_terminator(&preamble) && !enters_directly {
                     preamble.push(goto_label(&s.label));
                 }
-                let mut out = preamble;
-                out.push(Stmt::Scope(s));
-                out.extend(lower_body(&stmts[i + 1..], lg, lc, tm, targets, true));
-                return out;
+                pending.extend(s.body.iter().rev());
+                let (body, blocks) = split_insts_and_blocks(lower_body(pending, lg, lc, tm, targets, true));
+                preamble.push(Stmt::Scope(ast::ScopeStmt {
+                    comments: s.comments.clone(),
+                    synthetic: s.synthetic,
+                    label: s.label.clone(),
+                    body,
+                }));
+                preamble.extend(blocks);
+                return preamble;
             }
             Stmt::Break(_) | Stmt::Continue(_) => {
                 let is_break = matches!(st, Stmt::Break(_));
@@ -901,7 +901,7 @@ fn lower_body(
                 return preamble;
             }
             Stmt::For(s) => {
-                let cont = lower_body(&stmts[i + 1..], lg, lc, tm, targets, false);
+                let cont = lower_body(pending, lg, lc, tm, targets, false);
                 return lower_for_with_cont(&preamble, s, cont, lg, lc, tm, targets);
             }
         }
@@ -925,11 +925,11 @@ fn lower_if_with_cont(
     let merge_label = lg.next("merge");
 
     let then_ = inject_goto(
-        lower_body(&s.then_, lg, lc, tm, targets, false),
+        lower_body(pending_statements(&s.then_), lg, lc, tm, targets, false),
         &merge_label,
     );
     let else_ = inject_goto(
-        lower_body(&s.else_, lg, lc, tm, targets, false),
+        lower_body(pending_statements(&s.else_), lg, lc, tm, targets, false),
         &merge_label,
     );
     let (then_insts, mut then_blocks) = split_insts_and_blocks(then_);
@@ -995,7 +995,7 @@ fn lower_while_with_cont(
         continue_label: cond_label.clone(),
     };
     let body_ = inject_goto(
-        lower_body(&s.body, lg, Some(&body_lc), tm, targets, false),
+        lower_body(pending_statements(&s.body), lg, Some(&body_lc), tm, targets, false),
         &cond_label,
     );
     let (body_insts, mut body_blocks) = split_insts_and_blocks(body_);
@@ -1127,7 +1127,7 @@ fn lower_for_with_cont(
         break_label: exit_label.clone(),
         continue_label: cond_label.clone(),
     };
-    let body_inner = lower_body(&s.body, lg, Some(&body_lc), tm, targets, false);
+    let body_inner = lower_body(pending_statements(&s.body), lg, Some(&body_lc), tm, targets, false);
     let mut body_insts = Vec::new();
     if is_container {
         body_insts.push(Stmt::Instruction(Instruction {

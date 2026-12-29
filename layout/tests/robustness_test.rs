@@ -131,6 +131,39 @@ fn user_label_errors_are_positioned() {
 }
 
 #[test]
+fn named_blocks_inherit_the_function_exit_only_at_the_end() {
+    let mut library = store();
+    let source = "
+        def tail() -> () { last: { value:int64 = 1 } }
+        def nested() -> () { outer: { inner: {} } }
+        def explicit() -> () { last: { return } }
+        def repeat() -> () { _goto(again)\n again: { _goto(again) } }
+        def middle() -> () { first: { value:int64 = 1 }\n value = 2 }
+        def conditional(*int64 #input) -> (*int64 #output) {
+            value:int64 = 0
+            first: { if (*input > 0) { value = 1 } }
+            value + 2 -> *output
+        }
+    ";
+    compile(&mut library.kv, source).unwrap();
+    for (name, expected) in [
+        ("tail", &["_goto", "_copy", "_return"][..]),
+        ("nested", &["_goto", "_goto", "_return"]),
+        ("explicit", &["_goto", "_return"]),
+        ("repeat", &["_goto", "_goto"]),
+        ("middle", &["_goto", "_copy", "_copy", "_return"]),
+    ] {
+        let instructions = plane(&mut library.kv, name);
+        let operations: Vec<_> = instructions.values().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(operations, expected, "{name}");
+    }
+    let conditional = plane(&mut library.kv, "conditional");
+    let mut tail = conditional.values().rev().map(|(operation, _)| operation.as_str());
+    assert_eq!(tail.next(), Some("_return"));
+    assert_eq!(tail.next(), Some("_add"));
+}
+
+#[test]
 fn targeted_label_is_entered_by_fallthrough() {
     let top = "def f(*int64 #c) -> (inplace *int64 #r) {\n\tif (*c == 1) {\n\t\t_goto(L)\n\t}\n\t1 -> *r\n\tL: {\n\t\t*r + 10 -> *r\n\t\treturn\n\t}\n}\n";
     assert!(vet(top).is_ok());
