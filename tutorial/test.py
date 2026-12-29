@@ -252,7 +252,8 @@ def _run_test_file(f: Path, expects: list[str], env: dict, diagnostic: str = "",
     output = []
     with tempfile.TemporaryDirectory(dir=store.parent, prefix=store.name + ".") as directory:
         address = f"shm://{directory}/library"
-        environment = {**env, "KVSPACE": address, "PATH": str(Path(TERM_BIN).parent) + os.pathsep + env["PATH"]}
+        environment = {**env, "KVSPACE": address, "KVLANG_TUTORIAL_KVSPACE": address,
+                       "PATH": str(Path(TERM_BIN).parent) + os.pathsep + env["PATH"]}
         boot = subprocess.run([LAYOUT_BIN, "rwkernel", address, "clang", *kernels], capture_output=True,
                               text=True, timeout=60, cwd=ROOT, env=environment)
         if boot.returncode != 0:

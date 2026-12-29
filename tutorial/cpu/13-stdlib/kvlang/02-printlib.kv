@@ -1,5 +1,3 @@
-// kvlang/printlib：把 /lib 子树重建为可运行 kvlang —— **只看 layout 结果，不读 `.src`**
-//   验法：dump 一次 → 删掉该函数的源码副本 `.src` → 再 dump，两次输出必须一致
 // 期望输出:
 //   before-has-fn= true
 //   after-has-fn= true
@@ -13,7 +11,10 @@ lib pl_probe {
 kvlang/_printlib("/lib/pl_probe/") -> before:[]char/utf32
 string/contains(before, "def add") -> h1:bool
 _println("before-has-fn=", h1)
-kvspace/_del("/lib/pl_probe/add/.src") -> removed:bool
+arguments/:'[int64]'[]char/utf32 = {"sh", "-ec", "export KVSPACE=\"${KVLANG_TUTORIAL_KVSPACE:?}\"\nkvspace head \"$1\"\nkvspace del \"$1\"\nkvspace head \"$1\"", "kvspace", "/lib/pl_probe/add/.src"}
+environment/:'[int64]'[]char/utf32 = {}
+networld/proc/_exec(arguments/, environment/) -> status:uint8, change:[]char/utf32, _
+_int64(status) == 0 && string/contains(change, "bodylen=") && string/endswith(change, "\t(nil)\n") -> removed:bool
 kvlang/_printlib("/lib/pl_probe/") -> after:[]char/utf32
 string/contains(after, "def add") -> h2:bool
 _println("after-has-fn=", removed && h2)

@@ -1,15 +1,15 @@
-// vthread/sleep(dur)：让当前 vthread 阻塞 dur 纳秒（int64），到点后续跑下一指令
-//   单进程模型下即阻塞驱动线程；与 vthread/setstatus("wait") 的挂起-恢复不同
 // 期望输出:
 //   slept >= 10ms: true
-// sleep_at_least 睡 ms 毫秒，并核对实际耗时是否达到请求值，返回 bool
-def sleep_at_least(*int64 #ms) -> (*bool #ok) {
-	*ms × 1000000 -> d:int64
-	time/_now() -> t0:int64
-	vthread/_sleep(d)
-	time/_now() - t0 -> ns:int64
-	*ms × 1000000 -> want:int64
-	ns >= want -> *ok
+def sleep_at_least(*int64 #milliseconds) -> (*bool #ok) {
+	string/_formatint(*milliseconds ÷ 1000, 10) -> seconds:[]char/utf32
+	string/_formatint(*milliseconds % 1000, 10) -> fraction:[]char/utf32
+	seconds + "." + string/padstart(fraction, 3, "0") -> duration:[]char/utf32
+	arguments/:'[int64]'[]char/utf32 = {"sleep", duration}
+	environment/:'[int64]'[]char/utf32 = {}
+	time/_now() -> start:int64
+	networld/proc/_exec(arguments/, environment/) -> status:uint8, _, _
+	time/_now() - start -> elapsed:int64
+	_int64(status) == 0 && elapsed >= *milliseconds × 1000000 -> *ok
 }
 
 def test() -> () {

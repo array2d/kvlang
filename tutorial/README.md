@@ -1,6 +1,6 @@
 # KVLang 教程
 
-[cpu/](cpu/) 有 16 组共 294 份程序，支持解释执行和 v9 对照。[cuda/](cuda/) 有四个示例，展示 CPU 与 NVIDIA GPU 怎样协同执行。
+[cpu/](cpu/) 有 16 组共 292 份程序，支持解释执行和 v9 对照。[cuda/](cuda/) 有四个示例，展示 CPU 与 NVIDIA GPU 怎样协同执行。
 
 从[循环求和](cpu/03-control/while.kv)看读参和写参，再看[就地修改调用者的坐标](cpu/12-struct/09-ptr-param-mutate.kv)。想直接做题，可从 [LeetCode 202 快乐数](cpu/08-leetcode/202_happy_number.kv) 开始。
 
@@ -174,7 +174,7 @@ PY
 | 程序基础 | [01 基础](cpu/01-basics/) | 19 | 变量、数值、布尔值与输出 |
 | 程序基础 | [02 函数](cpu/02-func/) | 7 | 读写参、嵌套调用、递归 |
 | 程序基础 | [03 控制流](cpu/03-control/) | 6 | 分支、循环和退出条件 |
-| 程序基础 | [07 库](cpu/07-lib/) | 13 | 命名空间、跨文件调用 |
+| 程序基础 | [07 库](cpu/07-lib/) | 12 | 命名空间、跨文件调用 |
 | 数据与寻址 | [04 数组](cpu/04-ndarray/) | 18 | 连续数组、稀疏键与坐标 |
 | 数据与寻址 | [05 字典](cpu/05-dict/) | 5 | 静态成员和动态键 |
 | 数据与寻址 | [10 类型](cpu/10-types/) | 8 | 类型约束、指针、参数绑定 |
@@ -186,7 +186,7 @@ PY
 | 标准库与宿主 | [14 外部交互](cpu/14-networld/) | 12 | 进程、文件与目录 |
 | 调试与执行 | [09 调试](cpu/09-debugger/) | 4 | 暂停、调用栈 |
 | 调试与执行 | [15 虚拟线程](cpu/15-vthread/) | 6 | 创建、执行与恢复 |
-| 回归验证 | [16 历史语料](cpu/16-runtimec-corpus/) | 48 | 语义边界、预期错误和已知限制 |
+| 回归验证 | [16 历史语料](cpu/16-runtimec-corpus/) | 47 | 语义边界、预期错误和已知限制 |
 
 ## ndarray 与 map
 
@@ -216,6 +216,10 @@ python3 -B tutorial/test.py --kvspace=shm:///tmp/kvlang-tutorial --filter=14-net
 
 标准库依赖见[测试器](test.py)的 `LIBRARIES`。例如 `networld/edit` 依次依赖 `string`、`path` 和 `networld/fs`。运行 [crashrecover.sh](cpu/15-vthread/crashrecover.sh) 可单独验证中断和恢复。它只终止自身启动的测试进程，检查第 3 步后的栈，并核对恢复时只输出第 4、5 步和完成行。
 
+[创建虚拟线程](cpu/15-vthread/03-create-run.kv) 和 [嵌套运行](cpu/15-vthread/06-nested-run.kv) 用 `kvlang run --steps=0` 在第一条指令前暂停，按返回的线程号调用 `kvlang resume`。[休眠](cpu/15-vthread/04-sleep.kv) 通过宿主执行 `sleep`，同时检查退出码与实际经过的时间。
+
+[重建函数](cpu/13-stdlib/kvlang/02-printlib.kv) 需要通过测试器运行。测试器用 `KVLANG_TUTORIAL_KVSPACE` 指定本例的临时库。示例检查 `/lib/pl_probe/add/.src` 从存在到删除的变化，再对比两次 `kvlang/_printlib` 的结果。
+
 ## CPU 迁移结果
 
 在 [86002b4b](https://github.com/array2d/kvlang/commit/86002b4bb0c9240dc2f0468f97890238766db479) 中，298 份教程有 136 份不能在空库布局。复测版本为 `869ba4ad`。这 136 份中，79 份现在能在空库布局，5 份要先登记读写码，33 份还需要标准库，17 份仍不能单独布局。另 2 份依赖已移除的外部句柄，已删除。
@@ -232,25 +236,25 @@ python3 -B tutorial/test.py --kvspace=shm:///tmp/kvlang-tutorial --filter=14-net
 
 ## CPU 执行结果
 
-本次复测覆盖 ndarray 更名后的 294 份程序。按实际依赖运行，先核对解释执行，再用 v9 核对同一份断言。
+本次复测覆盖 292 份 CPU 程序。按实际依赖运行，先核对解释执行，再用 v9 核对同一份断言。
 
 | 检查范围 | 通过 | 失败 | 未单独执行 |
 |---|---:|---:|---:|
-| 解释执行和预期诊断 | 261 | 28 | 5 |
-| 增加 v9 核对 | 261 | 28 | 5 |
+| 解释执行和预期诊断 | 265 | 22 | 5 |
+| 增加 v9 核对 | 265 | 22 | 5 |
 
-261 项通过中，255 项通过两路输出核对，3 项只有初始化器，3 项验证预期诊断。未单独执行的有 2 份库依赖和 3 份手动调试程序。LeetCode 88 份、数组 18 份和文件及进程交互 12 份均通过两路核对。
+265 项通过中，259 项通过两路输出核对，3 项只有初始化器，3 项验证预期诊断。未单独执行的有 2 份库依赖和 3 份手动调试程序。LeetCode 88 份、数组 18 份和文件及进程交互 12 份均通过两路核对。
 
-[除零后的栈](cpu/15-vthread/05-printstack.kv) 在两路中均保留两帧、原参数和当前指令。余下 28 项失败中，14 项在布局时被拒绝，14 项在解释执行时失败。保留原断言，运行全套时会返回非零状态。下表按失败项数降序排列。
+[除零后的栈](cpu/15-vthread/05-printstack.kv) 在两路中均保留两帧、原参数和当前指令。余下 22 项失败中，13 项在布局时被拒绝，9 项在解释执行时失败。保留原断言，运行全套时会返回非零状态。下表按失败项数降序排列。
 
 | 待解决的问题 | 项数 | 代表例子 |
 |---|---:|---|
-| 指针来源、复制、取址、空指针及链表和树的可变指针 | 12 | [链表](cpu/12-struct/03-linked-list.kv)、[取址](cpu/16-runtimec-corpus/known-limitations/address_and_deref.kv) |
-| 数值位宽、转换、随机数与浮点输出 | 6 | [窄类型](cpu/01-basics/type_narrowing.kv)、[单精度输出](cpu/16-runtimec-corpus/operators/float32_print.kv) |
-| 动态调用、创建虚拟线程、休眠和调试暂停 | 5 | [动态调用](cpu/15-vthread/01-call.kv)、[暂停](cpu/09-debugger/pauses.kv) |
-| 路径枚举与删除源码的调用 | 2 | [遍历库](cpu/07-lib/walk_lib.kv)、[重建定义](cpu/13-stdlib/kvlang/02-printlib.kv) |
-| 数字解析、无符号格式化和字符串原位写入 | 2 | [数字转换](cpu/11-string/08-strconv.kv)、[修改字符](cpu/16-runtimec-corpus/string/char_utf32_set.kv) |
+| 取址、指针复制、判空及结构体中的可变指针 | 11 | [链表](cpu/12-struct/03-linked-list.kv)、[解引用](cpu/10-types/09-deref.kv) |
+| 定宽数值转换、运算与浮点输出 | 5 | [窄类型](cpu/01-basics/type_narrowing.kv)、[单精度输出](cpu/16-runtimec-corpus/operators/float32_print.kv) |
+| 同线程动态调用与程序内断点 | 2 | [动态调用](cpu/15-vthread/01-call.kv)、[暂停](cpu/09-debugger/pauses.kv) |
+| 无符号格式化、数字解析和按码点替换字符 | 2 | [数字转换](cpu/11-string/08-strconv.kv)、[替换字符](cpu/16-runtimec-corpus/string/char_utf32_set.kv) |
 | 未初始化局部键的读取规则 | 1 | [先读后写](cpu/01-basics/none.kv) |
+| 随机数生成与无符号范围检查 | 1 | [随机数](cpu/01-basics/random.kv) |
 
 复现空库统计时，`layout_failed` 包含预期拒绝。
 
