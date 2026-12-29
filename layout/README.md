@@ -77,6 +77,46 @@ KV
 bin/kvlang run "$store" /lib/calculate
 ```
 
+## 在 KVLang 中读取函数
+
+[`kvlang/_function`](../rwkernel/kvlang/_function.c) 接收完整调用名。它通过 `kvlangLayoutVisitFunction` 检查原始 `.src`、签名和指令表是否一致。检查成功后，写参得到一份可独立读取的 `map`。读取过程不运行目标函数。
+
+接着上例运行下面的代码。输出 `_mul` 和 `float64`，分别来自第一行指令和第一个读形参。
+
+```bash
+bin/kvlanglayout rwkernel "$store" clang rwkernel/kvlang/{_function,_resolvekey}.c rwkernel/compactarray/_fill.c
+bin/kvlanglayout /dev/stdin "$store" <<'KV'
+def inspect() -> () {
+    kvlang/_function("square") -> function/:map
+    function/error -> error:[]char/utf32
+    if (string/_len(error) > 0) {
+        _println(error)
+        return
+    }
+    compactarray/_fill(1,0) -> instruction:[2]int64
+    compactarray/_fill(0,-1) -> parameter:[2]int64
+    function/names/{instruction} -> operation:[]char/utf32
+    function/types/{parameter} -> element:[]char/utf32
+    _println(operation,element)
+}
+KV
+bin/kvlang run "$store" /lib/inspect
+```
+
+先读 `error`，空串表示成功。按坐标读取各字段时，第 0 行是签名，第 1 行起是指令，负列读、正列写，第 0 列是调用。返回表用 `[2]int64` 作为坐标键，便于用 `compactarray/_fill` 构造。原始指令表的键仍是 `[2]int32`。
+
+| 字段（按名称升序） | 键 | 内容 |
+| --- | --- | --- |
+| `columns/`、`lines/` | 行号 | 在函数源码中的列号、行号，从 1 开始 |
+| `flags/` | 坐标 | 形参标记或指令标记。形参的低四位依次为 optional、inplace、指针、地址 |
+| `integers/` | 坐标 | 可直接用于索引和跳转的 int64 常量 |
+| `literals/` | 坐标 | 除 int64 外可直接写回源码的标量常量文本 |
+| `names/` | 坐标 | 形参别名、调用名或操作数名。常量的名称为空 |
+| `reads/`、`writes/` | 行号 | 读、写槽数量，含第 0 行 |
+| `rows` | 单键 | 指令行数 |
+| `types/` | 坐标 | 目标类型，指令第 0 列为 `rwfunc` 或 `rwkernel` |
+| `values/` | 坐标 | 常量的原始类型和二进制值 |
+
 ## 读写码的架构范围
 
 读写码默认使用 `cpu`，例如 `def math/_neg(int64 #value) -> (int64 #result)`。

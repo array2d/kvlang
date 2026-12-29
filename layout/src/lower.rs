@@ -170,11 +170,6 @@ fn is_container_type(t: &str) -> bool {
     t == "map" || super::kvkind::is_map_langtype(t)
 }
 
-fn is_container_ty(ty: &str) -> bool {
-    let t = ty.trim_start_matches(['*', '@']);
-    super::kvkind::is_map_langtype(t) || t.starts_with('/')
-}
-
 pub fn check_group_name(name: &str, kind: &str) -> Result<(), String> {
     let group = name.ends_with('/');
     if kind.is_empty() || kind.split('|').any(|item| super::langtype::is_xvaluegroup(item) == group) {
@@ -3799,7 +3794,7 @@ impl<'a> ParameterPaths<'a> {
                         .map(|name| Origin::Entry(name.to_owned()))
                         .unwrap_or(Origin::Unknown),
                     None if matches!(expression.op.as_str(), "map/new" | "struct/new")
-                        || (!kind.starts_with('*') && is_container_ty(kind)) =>
+                        || super::langtype::is_xvaluegroup(kind) =>
                     {
                         Origin::Local
                     }

@@ -261,6 +261,7 @@ static inline const IndexedMap *indexed_map(KVLangSlice type) {
         {"'[]char/utf8'[]char/utf32", "[]char/utf8", "*[]char/utf32", KVSPACE_STRING, 0},
         {"'[2]int32'int64", "[2]int32", "*int64", KVSPACE_INT32, 2},
         {"'[2]int64'int64", "[2]int64", "*int64", KVSPACE_INT64, 2},
+        {"'[2]int64'[]char/utf32", "[2]int64", "*[]char/utf32", KVSPACE_INT64, 2},
         {"'[2]float32'int64", "[2]float32", "*int64", KVSPACE_FLOAT32_E8M23, 2},
         {"'[2]float64'int64", "[2]float64", "*int64", KVSPACE_FLOAT64_E11M52, 2},
         {"'[2]float64'[]char/utf32", "[2]float64", "*[]char/utf32", KVSPACE_FLOAT64_E11M52, 2},

@@ -452,6 +452,16 @@ fn dynamic_write_forms_share_the_same_key_resolution() {
 }
 
 #[test]
+fn a_returned_map_is_a_local_group() {
+    let source = r#"def inspect(*[]char/utf32 #name) -> (*int64 #rows) {
+        kvlang/_function(*name) -> definition/:map
+        definition/rows -> *rows
+    }"#;
+    vet(source).unwrap();
+    assert!(vet(&source.replace("definition/rows", "/lib/rows")).is_err());
+}
+
+#[test]
 fn dynamic_key_uses_the_map_inside_the_structure() {
     let (_store, mut space) = fresh_kv("nested_dynamic_key");
     let source = r#"def Nodes/ { values/:'int64'int64 = {} }

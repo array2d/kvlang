@@ -1,7 +1,6 @@
 // def kvlang/_layout([]char/utf32 #source) -> ([]char/utf32 #result)
 #include "kvlang_runtime.h"
-
-extern int kvlangLayoutCode(const char *, const char *, char *, uint32_t, char *, uint32_t);
+#include <kvlang/layout.h>
 
 static int rwkernel_kvlang_layout(HostCall *call) {
     if (!valid_c_strings(call, 1)) return -EINVAL;
