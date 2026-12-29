@@ -504,6 +504,16 @@ static int resume_channel(KVLangRuntime *runtime, Invocation *invocation, uint64
 
 int main(int count, char **arguments) {
 #ifdef KVLANG_CUDA_HOST
+    if (count >= 5 && !strcmp(arguments[1], "holder") && !strcmp(arguments[3], "--check")) {
+        for (int index = 4; index < count; ++index) {
+            int status = kvlang_cuda_check(arguments[2], arguments[index]);
+            if (status) {
+                fprintf(stderr, "kvlang holder: %s: %s\n", arguments[index], strerror(-status));
+                return 1;
+            }
+        }
+        return 0;
+    }
     if (count == 3 && !strcmp(arguments[1], "holder")) {
         int status = kvlang_cuda_holder(arguments[2]);
         if (status) fprintf(stderr, "kvlang holder: %s\n", strerror(-status));
@@ -547,7 +557,7 @@ int main(int count, char **arguments) {
                         "       kvlang resume <connection> --channel=<descriptor>\n"
                         "       kvlang discard <connection> <vid>\n");
 #ifdef KVLANG_CUDA_HOST
-        fprintf(stderr, "       kvlang holder <connection>\n");
+        fprintf(stderr, "       kvlang holder <connection> [--check <key> ...]\n");
 #endif
         return 2;
     }

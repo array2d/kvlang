@@ -93,11 +93,14 @@ bin/kvlang holder "$store"
 ```bash
 bin/kvlang run "$store" /lib/tutorial/dot_product --steps=2
 read -r vid
+bin/kvlang holder "$store" --check "/vthread/@uint64:$vid/@uint32:1/left" "/vthread/@uint64:$vid/@uint32:1/right"
 bin/kvlang resume "$store" "$vid" --steps=1
 bin/kvlang resume "$store" "$vid"
 ```
 
-第二个进程在原显存上计算点积。第三个进程执行显式 `cuda/_d2h`，打印 `5.5`。`--steps=N` 逐条解释 N 条指令，分配和映射请求不计步。同一 `vid` 同时只允许一个执行进程。暂停时进程关闭本地映射，KVSpace 的虚拟线程保留栈，`‥pc` 指向下一条指令，`‥status` 变为 `paused`。
+`holder --check` 让正在运行的 holder 逐个核对原键的分配标识与描述符。全部仍由它持有时返回 0，遇到第一个失效的键就报告路径并返回 1。查询不映射显存，也不复制张量。重启 holder 后，旧分配的描述符即使还在 KVSpace 里也无法通过检查。
+
+第一次 `resume` 在原显存上计算点积。第二次 `resume` 执行显式 `cuda/_d2h`，打印 `5.5`。`--steps=N` 逐条解释 N 条指令，分配和映射请求不计步。同一 `vid` 同时只允许一个执行进程。暂停时进程关闭本地映射，KVSpace 的虚拟线程保留栈，`‥pc` 指向下一条指令，`‥status` 变为 `paused`。
 
 KVSpace v0.3.47 用受管键保存显存描述符，形状仍在 `langtype`。检查受管键用 `kvspaceReadResource` 读取快照。子函数返回时，写到调用方原键的张量继续有效。命令执行完毕后释放虚拟线程栈上的显存，保留普通键。其它进程直接删键、删树也会触发回收。holder 按分配标识撤销导出，同名新键不受影响。
 

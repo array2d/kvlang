@@ -67,19 +67,33 @@ static int peer(int descriptor) {
     return setsockopt(descriptor, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout) ? -errno : 0;
 }
 
-static int request(const char *connection, const KVLangDeviceMemory *memory) {
-    Request message = {.bytes = memory->bytes, .key_length = memory->key.path.length};
-    size_t size = strlen(memory->type) + 1;
-    size_t length = offsetof(Request, data) + message.key_length + size;
-    memcpy(message.data, memory->key.encoded, message.key_length);
-    memcpy(message.data + message.key_length, memory->type, size);
+static int request(const char *connection, const Request *message, size_t size) {
+    size_t length = offsetof(Request, data) + message->key_length + size;
     int descriptor = endpoint(connection, false);
     if (descriptor < 0) return descriptor;
     int status = peer(descriptor);
-    if (!status && send(descriptor, &message, length, MSG_NOSIGNAL) != (ssize_t)length) status = -EIO;
+    if (!status && send(descriptor, message, length, MSG_NOSIGNAL) != (ssize_t)length) status = -EIO;
     if (!status && recv(descriptor, &status, sizeof status, MSG_TRUNC) != sizeof status) status = -EIO;
     close(descriptor);
     return status;
+}
+
+int kvlang_cuda_check(const char *connection, const char *key) {
+    Request message = {0};
+    uint64_t length;
+    int status = kvspaceKeyEncode(key, strlen(key), NULL, KVSPACE_TEXT_STRICT, message.data,
+                                  KVLANG_PATH_CAPACITY, &length);
+    if (status) return status;
+    message.key_length = length;
+    return request(connection, &message, 0);
+}
+
+static int request_allocation(const char *connection, const KVLangDeviceMemory *memory) {
+    Request message = {.bytes = memory->bytes, .key_length = memory->key.path.length};
+    size_t size = strlen(memory->type) + 1;
+    memcpy(message.data, memory->key.encoded, message.key_length);
+    memcpy(message.data + message.key_length, memory->type, size);
+    return request(connection, &message, size);
 }
 
 static kvspace_resource_identity_t identity(const deepx_cuda_handle *handle) {
@@ -90,13 +104,37 @@ static int revoke_publication(Publication *item) {
     return item->handle.length ? deepxCudaRevoke(item->handle.endpoint, item->handle.allocation) : 0;
 }
 
+static Publication **publication(Holder *holder, const void *allocation) {
+    Publication **link = &holder->publications;
+    while (*link && memcmp(&(*link)->handle, allocation, ALLOCATION_BYTES))
+        link = &(*link)->next;
+    return link;
+}
+
+static int check_allocation(Holder *holder, const Request *message) {
+    KVLangDeviceSnapshot snapshot;
+    kvspace_resource_t resource;
+    KVLangSlice type;
+    int status = slot_read_resource(holder->space, NULL, message->data, message->key_length,
+                                    KVSPACE_KEY_BINARY, &snapshot, &resource, &type);
+    if (status) return status;
+    if (resource.storage != KVSPACE_STORAGE_DEVICE_MEMORY ||
+        resource.identity.reclaimer.length != reclaimer.length ||
+        memcmp(resource.identity.reclaimer.data, reclaimer.data, reclaimer.length)) return -EXDEV;
+    if (resource.identity.allocation.length != ALLOCATION_BYTES ||
+        resource.descriptor.length != sizeof(deepx_cuda_handle)) return -EBADMSG;
+    pthread_mutex_lock(&holder->lock);
+    Publication *item = *publication(holder, resource.identity.allocation.data);
+    status = item && !memcmp(&item->handle, resource.descriptor.data, sizeof item->handle) ? 0 : -EIDRM;
+    pthread_mutex_unlock(&holder->lock);
+    return status;
+}
+
 static int release_allocation(void *context, const kvspace_resource_identity_t *resource) {
     Holder *holder = context;
     if (resource->allocation.length != ALLOCATION_BYTES) return -EBADMSG;
     pthread_mutex_lock(&holder->lock);
-    Publication **link = &holder->publications;
-    while (*link && memcmp(&(*link)->handle, resource->allocation.data, ALLOCATION_BYTES))
-        link = &(*link)->next;
+    Publication **link = publication(holder, resource->allocation.data);
     int status = 0;
     if (*link) {
         Publication *item = *link;
@@ -121,9 +159,11 @@ static int export_memory(Holder *holder, uint64_t bytes, deepx_cuda_handle *hand
     return status ? status : closed;
 }
 
-static int publish(Holder *holder, const Request *message, size_t length) {
+static int process_request(Holder *holder, const Request *message, size_t length) {
     size_t size = message->key_length;
-    if (!size || size >= length || message->data[length - 1]) return -EBADMSG;
+    if (!size || size > length) return -EBADMSG;
+    if (size == length) return check_allocation(holder, message);
+    if (message->data[length - 1]) return -EBADMSG;
     KVLangSlice type = {message->data + size, length - size - 1};
     CompactShape shape;
     int status = compact_shape(type, NULL, 0, NULL, &shape);
@@ -171,7 +211,7 @@ static int serve(Holder *holder, int listener, int signals) {
             ssize_t length = recv(client, &message, sizeof message, MSG_TRUNC);
             status = length < (ssize_t)offsetof(Request, data) ||
                      length > (ssize_t)(offsetof(Request, data) + sizeof message.data)
-                     ? -EBADMSG : publish(holder, &message, length - offsetof(Request, data));
+                     ? -EBADMSG : process_request(holder, &message, length - offsetof(Request, data));
         }
         send(client, &status, sizeof status, MSG_NOSIGNAL);
         close(client);
@@ -251,7 +291,7 @@ int kvlang_cuda_service(KVLangRuntime *runtime, const char *connection) {
     size_t length = memory->descriptor ? 0 : memory->key.path.length;
     if (length) {
         int status = memory->retired ? unmap(runtime, false) : 0;
-        if (!status) status = request(connection, memory);
+        if (!status) status = request_allocation(connection, memory);
         if (status) return status;
         memory->retired = 0;
         if (!memory->bytes) return 0;

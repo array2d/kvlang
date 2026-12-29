@@ -514,6 +514,13 @@ def verify_shared_tensor(store, handle):
     print("PASS caller-owned CUDA weights, nested activation reuse, exclusive resume and discard")
 
 
+def check_holder(store, *keys, held=True):
+    result = subprocess.run([runner, "holder", store, "--check", *keys], capture_output=True, timeout=10)
+    assert result.returncode == (0 if held else 1), result.stderr
+    if not held:
+        assert keys[-1] in result.stderr
+
+
 def verify_external_release(store, handle):
     identifier = execute(store, "/lib/tutorial/dot_product", 2)
     thread = f"/vthread/@uint64:{identifier}/".encode()
@@ -521,10 +528,14 @@ def verify_external_release(store, handle):
     right = thread + b"@uint32:1/right"
     first, _ = device_resource(handle, left, None, b"[4]float64")
     second, _ = device_resource(handle, right, None, b"[4]float64")
+    check_holder(store, left, right)
+    assert device_resource(handle, left, None, b"[4]float64")[0] == first
     check(space.kvspaceFree(handle, left, len(left), None, text_strict), left)
+    check_holder(store, right, left, held=False)
     verify_released(handle, first)
     assert resource_state(handle, second) == 1
     check(space.kvspaceDeleteTree(handle, thread, len(thread), None, text_strict), thread)
+    check_holder(store, right, held=False)
     verify_released(handle, second)
     print("PASS external key and tree removal without a runtime process")
 
@@ -538,6 +549,9 @@ def verify_lifetime(store):
         assert duplicate.returncode == 1 and b"kvlang holder:" in duplicate.stderr
         identifier = execute(store, "/lib/tutorial/activation", 2)
         abandoned = execute(store, "/lib/tutorial/activation", 2)
+        values = f"/vthread/@uint64:{identifier}/@uint32:1/values".encode()
+        check_holder(store, values)
+    check_holder(store, values, held=False)
     handle = space.kvspaceConnect(store.encode())
     try:
         root = f"/vthread/@uint64:{abandoned}/".encode()
@@ -551,6 +565,8 @@ def verify_lifetime(store):
         ctypes.memmove(space.kvspaceXvalueInProcessAddress(handle) + offset.value + header_size, replacement, len(replacement))
         with holder(store):
             verify_released(handle, allocation)
+            check_holder(store, values, held=False)
+            check_holder(store, key, held=False)
             address = address_of(handle, key, len(key), None, text_strict)
             assert ctypes.string_at(address + header_size, len(replacement)) == replacement
             check(space.kvspaceDeleteTree(handle, root, len(root), None, text_strict), root)
