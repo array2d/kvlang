@@ -27,7 +27,12 @@ add_executable(v9
     src/fusion/members.cpp
     src/fusion/control_flow.cpp
     src/fusion/loops.cpp
-    src/llvm.cpp
+    src/llvm/clang.cpp
+    src/llvm/continuations.cpp
+    src/llvm/function.cpp
+    src/llvm/instructions.cpp
+    src/llvm/module.cpp
+    src/llvm/machine.cpp
 )
 target_compile_features(v9 PRIVATE cxx_std_23)
 target_include_directories(v9 SYSTEM PRIVATE ${LLVM_INCLUDE_DIRS} ${CLANG_INCLUDE_DIRS})
