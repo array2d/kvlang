@@ -33,6 +33,8 @@ typedef union {
     uint64_t word;
 } Position;
 
+static const char position_type[] = "[2]uint32";
+
 typedef struct {
     uint8_t scope[2];
     uint8_t pending[];
@@ -137,7 +139,7 @@ static int thread_status(void *space, uint64_t identifier, const char *value) {
 static int bind_position(void *space, const kvspace_anchor_t *anchor, const char *key, uint64_t **address) {
     Slot slot;
     REQUIRE_SUCCESS(lookup_at(space, anchor, key, &slot));
-    if (!slot_is(slot.type, "[2]int32") || slot.body.length != sizeof(Position))
+    if (!slot_is(slot.type, position_type) || slot.body.length != sizeof(Position))
         return -EBADMSG;
     *address = (uint64_t *)slot.body.data;
     return 0;
@@ -477,10 +479,28 @@ static int operand_key(Frame *frame, int column, Slot operand, char *key, Slice 
     return 0;
 }
 
-static int destination(Frame *frame, int column, char *key, Slice *type, Binding *binding) {
+static int instruction_key(Frame *frame, int column, char *key, Slice *type, Binding *binding) {
     Slot operand;
     REQUIRE_SUCCESS(instruction_slot(frame, frame->position.row, column, &operand));
     return operand_key(frame, column, operand, key, type, binding);
+}
+
+static int absolute_stack_key(Frame *frame) {
+    char source[KEY_CAPACITY], output[KEY_CAPACITY], type[KEY_CAPACITY];
+    Slice value, pointer;
+    Binding input, result;
+    REQUIRE_SUCCESS(instruction_key(frame, -1, source, &value, &input));
+    if (input.path.data || strncmp(source, frame->directory, frame->directory_length)) return -EINVAL;
+    REQUIRE_SUCCESS(encode_key(&input, source, NULL));
+    REQUIRE_SUCCESS(instruction_key(frame, 1, output, &pointer, &result));
+    if (!value.length || pointer.length != value.length + 1 || pointer.data[0] != '*' ||
+        memcmp(pointer.data + 1, value.data, value.length)) return -EINVAL;
+    REQUIRE_SUCCESS(type_text(pointer, type));
+    const char *suffix = output;
+    const kvspace_anchor_t *anchor = result.path.data ? NULL : frame_anchor(frame, &suffix);
+    REQUIRE_SUCCESS(encode_key(&result, suffix, anchor));
+    return kvlangXvalueNewKey(frame->space, result.path.data, result.path.length, anchor, KVSPACE_KEY_BINARY,
+                              input.path.data, input.path.length, type) ? 0 : -ENOMEM;
 }
 
 static bool unbound_argument(Slot argument) {
@@ -749,7 +769,7 @@ static int bind_output(const void *context, int column, uint8_t signature, uint8
         Binding binding;
         Slice actual, declared;
         REQUIRE_SUCCESS(parameter_at(frame, call->parameters, column, &declared, NULL));
-        REQUIRE_SUCCESS(destination(frame, column, key, &actual, &binding));
+        REQUIRE_SUCCESS(instruction_key(frame, column, key, &actual, &binding));
         if (actual.length && !slot_type_matches(declared, actual)) return -EINVAL;
         if (actual.length) declared = actual;
         REQUIRE_SUCCESS(type_text(declared, type));
@@ -784,7 +804,7 @@ static int write_operand(Frame *frame, int column, uint8_t actual, uint64_t valu
     char key[KEY_CAPACITY];
     Slice expected;
     Binding binding;
-    REQUIRE_SUCCESS(destination(frame, column, key, &expected, &binding));
+    REQUIRE_SUCCESS(instruction_key(frame, column, key, &expected, &binding));
     Slice binary = binding.path;
     const char *string_type = actual == RWKERNEL_WRITE_TEXT ? "[]char/utf32" : string_langtype(actual);
     if (string_type) {
@@ -966,7 +986,7 @@ static int bind_parameter(const Frame *frame, Frame *caller, int column, const E
         REQUIRE_SUCCESS(resolve_operand(caller, column, &input, source, &binding));
         actual = input.type;
     } else {
-        REQUIRE_SUCCESS(destination(caller, column, source, &actual, &binding));
+        REQUIRE_SUCCESS(instruction_key(caller, column, source, &actual, &binding));
     }
     if (column > 0) require_write(frame, column, flags);
     if (actual.length && !slot_type_matches(declared, actual))
@@ -991,10 +1011,10 @@ static int bind_call(Frame *frame, Frame *caller, const EntryArguments *argument
     if (caller) {
         Position position = caller->position;
         snprintf(key, sizeof key, "%s‥callpc", frame->directory);
-        REQUIRE_SUCCESS(store(space, key, "[2]int32", &position, sizeof position));
+        REQUIRE_SUCCESS(store(space, key, position_type, &position, sizeof position));
         ++position.row;
         snprintf(key, sizeof key, "%s‥returnpc", frame->directory);
-        REQUIRE_SUCCESS(store(space, key, "[2]int32", &position, sizeof position));
+        REQUIRE_SUCCESS(store(space, key, position_type, &position, sizeof position));
     }
     for (int i = 1; i <= read_count; ++i)
         REQUIRE_SUCCESS(bind_parameter(frame, caller, -i, arguments));
@@ -1260,7 +1280,7 @@ static int restore_locals(Frame *frame, const SavedFrame *saved) {
         char key[KEY_CAPACITY];
         Slice type;
         Binding binding;
-        REQUIRE_SUCCESS(destination(frame, column, key, &type, &binding));
+        REQUIRE_SUCCESS(instruction_key(frame, column, key, &type, &binding));
         if (kind == RWKERNEL_UTF32_VIEW) {
             ++i;
             uint64_t length = saved->locals[2 * i];
@@ -1602,14 +1622,15 @@ static int execute_slots(KVLangRuntime *runtime, Frame *frame, const SlotKernel 
     }
     if (reads && indexed_map(inputs[0].type)) REQUIRE_SUCCESS(encode_key(&input, source, NULL));
     Slice declared;
-    REQUIRE_SUCCESS(destination(frame, 1, output, &declared, &result));
+    REQUIRE_SUCCESS(instruction_key(frame, 1, output, &declared, &result));
     REQUIRE_SUCCESS(type_text(declared, type));
     const char *suffix = output;
     bool device = kernel->execute == rwkernel_cuda_h2d;
     const kvspace_anchor_t *anchor = result.path.data || device ? NULL : frame_anchor(frame, &suffix);
     REQUIRE_SUCCESS(encode_key(&result, suffix, anchor));
     if (!device) REQUIRE_SUCCESS(host_destination(frame->space, anchor, result.path, declared));
-    RWKernelCall call = {frame->space, input.path, result.path, type, inputs, reads, anchor, &frame->library, runtime};
+    RWKernelCall call = {frame->space, input.path, result.path, type, inputs, reads, anchor, &frame->library, runtime,
+                         frame->identifier, frame->position.stack, frame->directory};
     REQUIRE_SUCCESS(kernel->execute(&call));
     Position next = frame->position;
     ++next.row;
@@ -1661,6 +1682,11 @@ static int step(KVLangRuntime *runtime, Frame *frame, bool compiled, bool *enter
     if (header[4] & ~INDIRECT_BINDINGS)
         return -ENOTSUP;
     Slice name = {header + 5, operation.body.length - 5};
+    if (!function && slot_is(name, "vthread/_abskey")) {
+        if (reads != 1 || writes != 1) return -EBADMSG;
+        REQUIRE_SUCCESS(absolute_stack_key(frame));
+        return publish(frame, (Position){.stack = frame->position.stack, .row = frame->position.row + 1});
+    }
     if (!function && slot_is(name, "_isnullptr")) {
         if (reads != 1 || writes != 1) return -EBADMSG;
         Slot operand, binding;
@@ -1770,7 +1796,7 @@ static int initialize(KVLangRuntime *runtime, uint64_t identifier, const char *f
     locate(&root, space, identifier, (Position){.stack = 1, .row = 1});
     if (root.memory) root.memory->cursor = &root.memory->snapshots;
     REQUIRE_SUCCESS(push_frame(&root, NULL, function, arguments, read_count, write_count));
-    if (!kvlangXvalueNewAt(space, "‥pc", &root.thread, (const uint8_t *)&root.position, sizeof root.position, "[2]int32"))
+    if (!kvlangXvalueNewAt(space, "‥pc", &root.thread, (const uint8_t *)&root.position, sizeof root.position, position_type))
         return -ENOMEM;
     return thread_status(space, identifier, "running");
 }
@@ -1782,7 +1808,11 @@ static int create_thread(KVLangRuntime *runtime, const char *function, const Ent
     REQUIRE_SUCCESS(lookup(runtime->kvspace, "/vthread/‥nextvid", &sequence));
     if (!slot_is(sequence.type, "uint64") || sequence.body.length != sizeof(uint64_t))
         return -EBADMSG;
-    uint64_t next = __atomic_fetch_add((uint64_t *)sequence.body.data, 1, __ATOMIC_RELAXED);
+    uint64_t *counter = (uint64_t *)sequence.body.data;
+    uint64_t next = __atomic_load_n(counter, __ATOMIC_RELAXED);
+    do {
+        if (!next) return -EOVERFLOW;
+    } while (!__atomic_compare_exchange_n(counter, &next, next + 1, true, __ATOMIC_RELAXED, __ATOMIC_RELAXED));
     int status = initialize(runtime, next, function, arguments, read_count, write_count);
     if (status)
         destroyvthread(runtime, next);

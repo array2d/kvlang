@@ -288,7 +288,7 @@ jobs:
           bin/v9 compile "$store" /lib/score
           bin/v9 compile "$store" /lib/reverse
           if bin/v9 compile "$store" /lib/interrupted; then exit 1; fi
-          cc -std=c11 -Ibuild/dependencies/include -Iruntimec3/include -Irwkernel -I"$RUNNER_TEMP/kvspace/include" -x c - \
+          cc -std=c11 -Ibuild/dependencies/include -Iruntimec3/include -Iruntimec3/rwkernellaunch -Ilayout/include -Irwkernel -I"$RUNNER_TEMP/kvspace/include" -x c - \
             -o "$RUNNER_TEMP/launchrwkernel" -Llib -Wl,-rpath,"$PWD/lib" -lruntimec3 -lkvlanglayout -lkvlang_xvalue -lkvspace <<'SOURCE'
           #include <assert.h>
           #include <errno.h>
@@ -300,8 +300,7 @@ jobs:
           #include <kvspace/kvspace_xvalue.h>
           #include <kvlang_runtime.h>
           #include <rwkernel_argument.h>
-          extern int kvlangLayoutCode(const char *, const char *, char *, uint32_t, char *, uint32_t);
-          extern int kvlangLayoutPrintstack(const char *, const char *, char *, uint32_t, char *, uint32_t);
+          #include <kvlang/layout.h>
           static int compare_integer(const void *left, const void *right) {
               int64_t first = *(const int64_t *)left, second = *(const int64_t *)right;
               return (first > second) - (first < second);
@@ -841,7 +840,7 @@ jobs:
               assert(claimvthread(&runtime, identifier) == 0);
               assert(claimvthread(&runtime, identifier) == -EBUSY);
               char stack[4096], error[256], path[128];
-              assert(kvlangLayoutPrintstack(argv[2], argv[1], stack, sizeof stack, error, sizeof error) == 0);
+              assert(kvlangLayoutPrintstack(identifier, argv[1], stack, sizeof stack, error, sizeof error) == 0);
               assert(strstr(stack, "status=running frames=2") && strstr(stack, "pc: stackid=2 s0=2"));
               assert(strstr(stack, "frame 1 /lib/distance") && strstr(stack, "frame 2 /lib/absolute"));
               assert(strstr(stack, "‥callpc = stackid=1 s0=1") && strstr(stack, "‥returnpc = stackid=1 s0=2"));
@@ -876,8 +875,7 @@ jobs:
               assert(destroyvthread(&runtime, failed) == 0);
               for (int index = 0; index < 6; ++index)
                   assert(stepvthread(&runtime, identifier) == 0);
-              snprintf(path, sizeof path, "%llu", (unsigned long long)identifier);
-              assert(kvlangLayoutPrintstack(path, argv[1], stack, sizeof stack, error, sizeof error) == 0);
+              assert(kvlangLayoutPrintstack(identifier, argv[1], stack, sizeof stack, error, sizeof error) == 0);
               assert(strstr(stack, "frames=1") && strstr(stack, "pc: stackid=1 s0=1"));
               assert(strstr(stack, "[0,-1] = int64:2") && strstr(stack, "[0,-2] = int64:5"));
               assert(strstr(stack, "next = int64:2") && strstr(stack, "new_count = int64:5"));
@@ -1711,7 +1709,7 @@ jobs:
               result = command("bin/v9","check",store,path,"--statistics","-fdiagnostics-format=json")
               return [json.loads(line) for line in result.stderr.splitlines()]
           summary = statistics("/lib/")[-1]
-          assert summary == {"level":"summary","compute":48,"slot":29,"host":25}, summary
+          assert summary == {"level":"summary","compute":48,"slot":32,"host":26}, summary
           layout("""def total(*[]int64 #data) -> (*int64 #result) {
             sum:int64 = 0
             for (element in *data) { sum + element -> sum }
@@ -2103,7 +2101,7 @@ jobs:
            kvlang/_format("def greeting() -> () {}") -> formatted:[]char/utf32
            kvlang/_layout(formatted) -> entry:[]char/utf32
            kvlang/_printlib("/lib/greeting") -> code:[]char/utf32
-           kvlang/_printstack("") -> stack:[]char/utf32
+           kvlang/_printstack(vthread/_vid()) -> stack:[]char/utf32
            _println(checked,formatted,entry,code,stack)
           }""")
           result=command('bin/kvlang','run',store,'/lib/test',source='好\n')
@@ -2166,6 +2164,44 @@ jobs:
               blocked = subprocess.run(["bin/v9","compile",store,"/lib/"+name],capture_output=True,text=True)
               assert blocked.returncode and f"_{name} already belongs to a rwkernel" in blocked.stderr, blocked
               assert run().stdout == "6\n"
+          store = "shm://" + str(work / "stack")
+          command("bin/kvlanglayout", "rwkernel", store, "clang", *sources)
+          layout("""def Position/ { x:int64=0 }
+          def nested() -> () {
+              7 -> x:int64
+              vthread/_abskey(x) -> pointer:*int64
+              42 -> *pointer
+              x/:Position/ = {x=3}
+              vthread/_abskey(x/) -> group:*Position/
+              vthread/_abskey(x/x) -> member:*int64
+              8 -> *member
+              table/:'int64'int64 = {}
+              -3 -> key:int64
+              17 -> table/{key}
+              vthread/_abskey(table/{key}) -> place:*int64
+              9 -> *place
+              _println(vthread/_vid(), vthread/_stackid(), vthread/_stackkey(), x, (*group)/x, table/{key})
+              kvlang/_printstack(vthread/_vid()) -> stack:[]char/utf32
+              _print(stack)
+          }
+          def test() -> () {
+              nested()
+              _print(vthread/_vid(), " ", vthread/_stackid())
+          }""")
+          paused = command("bin/kvlang", "run", store, "/lib/test", "--steps=3")
+          assert "paused vid=1" in paused.stderr and not paused.stdout
+          resumed = command("bin/kvlang", "resume", store, "1").stdout
+          assert resumed.startswith("1 2 /vthread/@uint64:1/@uint32:2/ 42 8 9\nvthread 1 status=host frames=2\n"), resumed
+          assert "frame 1 /lib/test" in resumed and "frame 2 /lib/nested" in resumed and resumed.endswith("1 1")
+          layout("""def test() -> () {
+              _print(uint64(18446744073709551615), " ", uint32(4294967295), " ")
+              _println(uint32(4294967295), uint64(18446744073709551615))
+          }""")
+          assert run().stdout == "18446744073709551615 4294967295 4294967295 18446744073709551615\n"
+          for value in ('""', '"1"', '1', 'uint32(1)'):
+              source = "def invalid() -> () { kvlang/_printstack(" + value + ") -> stack:[]char/utf32 }"
+              result = subprocess.run(["bin/kvlanglayout", "/dev/stdin", store], input=source, text=True, capture_output=True)
+              assert result.returncode and "to uint64" in result.stderr, result
           directory.cleanup()
           PY
           python3 - <<'PROOF'
@@ -2861,7 +2897,7 @@ jobs:
                   command("bin/kvlanglayout","rwkernel",store,"clang",*Path("rwkernel").rglob("_*.c"))
                   layout(definition+"""
                   def inspect() -> () {
-                      kvlang/_printstack("1") -> state:[]char/utf32
+                      kvlang/_printstack(uint64(1)) -> state:[]char/utf32
                       _println(state)
                   }""")
                   if compiled:

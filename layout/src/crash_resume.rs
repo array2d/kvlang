@@ -169,7 +169,7 @@ pub const OP_TABLE: &[(&str, OpSpec)] = &[
         },
     ),
     ("kvspace/watch", OPAQUE),
-    ("key/abs", CREATE),
+    (crate::ast::ABSOLUTE_STACK_KEY_OP, CREATE),
     ("key/tostr", CREATE),
     (
         "kvlang/resolvekey",
@@ -181,7 +181,9 @@ pub const OP_TABLE: &[(&str, OpSpec)] = &[
     ("random/uint64", VOLATILE),
     ("random/int63", VOLATILE),
     ("random/intn", VOLATILE),
-    ("vthread/pc", VOLATILE),
+    ("vthread/vid", WHOLE),
+    ("vthread/stackid", WHOLE),
+    ("vthread/stackkey", CREATE),
     ("vthread/create", OPAQUE),
     ("vthread/run", OPAQUE),
     ("vthread/call", OPAQUE),
@@ -640,7 +642,7 @@ fn parse_step(input: &StepInput, ctx: &Ctx, addr_taken: &mut BTreeSet<String>) -
     };
     let escapes = unknown_effects || matches!(input.callee, Callee::Unit(_));
     let copy = matches!(input.op.as_str(), "=" | "copy");
-    let address_of = matches!(input.op.as_str(), "key/abs" | "kvlang/resolvekey");
+    let address_of = matches!(input.op.as_str(), crate::ast::ABSOLUTE_STACK_KEY_OP | "kvlang/resolvekey");
     for (i, read) in reads.iter().enumerate() {
         match parse_operand(read, ctx) {
             None => {
@@ -1454,7 +1456,7 @@ mod tests {
             ];
             if extra_heap {
                 steps.push(s("=", &["\"q"], &["t"]));
-                steps.push(s("key/abs", &["t"], &["_p"]));
+                steps.push(s(crate::ast::ABSOLUTE_STACK_KEY_OP, &["t"], &["_p"]));
                 steps.push(s("=", &["\"r"], &["*_p"]));
             }
             steps.push(s("return", &[], &[]));
@@ -1974,7 +1976,7 @@ mod tests {
             vec![],
             vec![],
             vec![
-                s("key/abs", &["x"], &["p"]),
+                s(crate::ast::ABSOLUTE_STACK_KEY_OP, &["x"], &["p"]),
                 s("goto", &["L"], &[]),
                 s("=", &["0"], &["z"]),
                 s("=", &["x"], &["t"]),

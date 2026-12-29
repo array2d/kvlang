@@ -82,14 +82,14 @@ fn string_key_does_not_declare_a_group() {
 }
 
 #[test]
-fn address_of_by_value_param() {
-    let src = "def f(*int64 #a) -> () {\n\t&*a -> p:*int64\n\tx:int64 = 0\n\t*a -> t:int64\n\t5 -> *p\n\taccumulate(t) -> x\n}\n";
-    assert!(kvlanglayout::vet(src).unwrap_err().contains("读参"));
+fn stack_address_rejects_dereferenced_parameter() {
+    let src = "def f(*int64 #a) -> () {\n\tvthread/_abskey(*a) -> p:*int64\n\tx:int64 = 0\n\t*a -> t:int64\n\t5 -> *p\n\taccumulate(t) -> x\n}\n";
+    assert!(kvlanglayout::vet(src).unwrap_err().contains("vthread/_abskey"));
 }
 
 #[test]
 fn escape_through_callee() {
-    let src = "def leak(**int64 #x) -> (**int64 #out) {\n\t*x -> *out\n}\ndef f() -> () {\n\tv:int64 = 1\n\toriginal:*int64 = &v\n\tp:*int64 = None\n\tleak(original) -> p\n\ts:int64 = 0\n\tv -> t:int64\n\t5 -> *p\n\ts = s + t\n}\n";
+    let src = "def leak(**int64 #x) -> (**int64 #out) {\n\t*x -> *out\n}\ndef f() -> () {\n\tv:int64 = 1\n\toriginal:*int64 = vthread/_abskey(v)\n\tp:*int64 = None\n\tleak(original) -> p\n\ts:int64 = 0\n\tv -> t:int64\n\t5 -> *p\n\ts = s + t\n}\n";
     assert!(kvlanglayout::vet(src).unwrap_err().contains("动态路径"));
 }
 
@@ -107,7 +107,7 @@ fn reject_global_read_write_alias() {
 
 #[test]
 fn pointer_copy_keeps_kill_of_target() {
-    let src = "def f(*int64 #n) -> (*int64 #r) {\n\ts:int64 = 0\n\ti:int64 = 0\n\twhile (i < *n) {\n\t\ti = i + 1\n\t\tif (i == 2) {\n\t\t\tcontinue\n\t\t}\n\t\tif (i == 5) {\n\t\t\tbreak\n\t\t}\n\t\ts = s + i\n\t}\n\ts -> *r\n}\ndef g() -> () {\n\tx:int64 = 1\n\t&x -> p:*int64\n\tq:*int64 = p\n\ty:int64 = 0\n\tx -> t:int64\n\t9 -> *q\n\taccumulate(t) -> y\n\t_println(y)\n}\n";
+    let src = "def f(*int64 #n) -> (*int64 #r) {\n\ts:int64 = 0\n\ti:int64 = 0\n\twhile (i < *n) {\n\t\ti = i + 1\n\t\tif (i == 2) {\n\t\t\tcontinue\n\t\t}\n\t\tif (i == 5) {\n\t\t\tbreak\n\t\t}\n\t\ts = s + i\n\t}\n\ts -> *r\n}\ndef g() -> () {\n\tx:int64 = 1\n\tvthread/_abskey(x) -> p:*int64\n\tq:*int64 = p\n\ty:int64 = 0\n\tx -> t:int64\n\t9 -> *q\n\taccumulate(t) -> y\n\t_println(y)\n}\n";
     assert_eq!(verdicts(src, &["g"]), ["CONDITIONALLY_RESUMABLE:6<-0"]);
 }
 
@@ -184,7 +184,7 @@ fn reject_slice_into_its_source() {
 
 #[test]
 fn pointer_copy_then_address_of_resizes() {
-    let src = "lib test {\n\tx:int64 = 0\n\ta:int64 = 1\n\tbbbbbbbb:int64 = 2\n\t&a -> q:*int64\n\tp:*int64 = q\n\t&bbbbbbbb -> p\n\taccumulate(1) -> x\n\tx -> /tmp/reve_x\n}\n";
+    let src = "lib test {\n\tx:int64 = 0\n\ta:int64 = 1\n\tbbbbbbbb:int64 = 2\n\tvthread/_abskey(a) -> q:*int64\n\tp:*int64 = q\n\tvthread/_abskey(bbbbbbbb) -> p\n\taccumulate(1) -> x\n\tx -> /tmp/reve_x\n}\n";
     assert_eq!(
         verdicts(src, &["test/init"]),
         ["NOT_RESUMABLE:6:/tmp/reve_x"]
@@ -202,7 +202,7 @@ fn callee_store_into_write_param_needs_its_size() {
 
 #[test]
 fn inplace_store_into_absolute_key_may_rebind() {
-    let h3 = "lib test {\n\tb:[]int64 = [7, 8]\n\tc:[]int64 = [4, 5, 6]\n\t/tmp/a:[]int64 = [1, 2, 3]\n\t&/tmp/a -> p:*[]int64\n\tx:int64 = 0\n\tc -> *p\n\tndarray/_copy(b) -> /tmp/a\n\taccumulate(1) -> x\n\tx -> /tmp/x\n}\n";
+    let h3 = "lib test {\n\tb:[]int64 = [7, 8]\n\tc:[]int64 = [4, 5, 6]\n\t/tmp/a:[]int64 = [1, 2, 3]\n\tp:*[]int64 = \"/tmp/a\"\n\tx:int64 = 0\n\tc -> *p\n\tndarray/_copy(b) -> /tmp/a\n\taccumulate(1) -> x\n\tx -> /tmp/x\n}\n";
     assert_eq!(verdicts(h3, &["test/init"]), ["NOT_RESUMABLE:7:/tmp/a"]);
 }
 

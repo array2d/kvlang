@@ -296,7 +296,9 @@ def test() -> () {
 
 ### 指针
 
-`&x` 是**绝对地址**运算符（`&x ≡ kvlang/abs(x)`）：产生一个指针，即 `ref=1` 的值，其 head 的 storetype/langtype 描述目标的完整形态、body 是目标 key 路径。`*p` 解引用；`(*p)/字段` 访问指针指向的成员。赋值时只做**单跳**类型检查——指针声明的目标 langtype 对所指 key 的实际 langtype，不递归展开链。值容器（map langtype 或 struct 原型路径）没有 body 可拷贝，必须以 `*T` 传递。**空指针就是 `None`**——没有 `""` 哨兵，`p == ""` 非法；判空写 `p != None`。普通字符串变量不是指针。
+局部变量 `x:T` 的 `vthread/_abskey(x)` 返回 `*T`，值体保存原键的二进制绝对路径。用 `*p` 读写原键。组名保留末尾的 `/`，例如 `vthread/_abskey(point/)`，成员通过 `(*p)/x` 访问。中缀 `&` 表示按位与。
+
+`vthread/_vid()` 返回 `uint64` 线程号，`vthread/_stackid()` 返回 `uint32` 栈帧号。`vthread/_stackkey()` 返回当前帧目录的 UTF-32 文本，例如 `/vthread/@uint64:42/@uint32:2/`。用 `kvlang/_printstack(vthread/_vid())` 查看当前线程栈。
 
 `base/k` 访问字面键 `k`，`base/{k}` 取变量 `k` 的值作键，指针基座写成 `(*p)/{k}`。
 
@@ -337,7 +339,7 @@ map 遍历用 `while` + `kvspace/listlen` + `kvspace/listat`（`for`-`in` 对 ma
 **`string/`：** `len` `char` `ord` `cmp` `find` `slice` `concat` `set` `formatint` `formatuint` `parseint` `parseuint`
 **`kvspace/`**  `_listat` `_listlen`
 **`time/` / `time/duration/` / `random/`：** `now` `sub` `add` `before` `after`；`nanos` `millis` `seconds` `minutes` `hours` 及各 `as_*` 形式；`uint64` `int63` `intn`
-**`vthread/` / 调试：** `create` `run` `call` `sleep` `setstatus`；`debugger`（≡ `vthread/setstatus("paused")`）
+**`vthread/`**  `_abskey` `_stackid` `_stackkey` `_vid`
 
 `runtimec3` 只访问 KVSpace。宿主在 CPU 上执行终端操作。
 

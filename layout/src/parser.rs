@@ -1310,16 +1310,14 @@ impl Parser {
                 self.check_deref_operand(&arg, t.pos);
                 return Some(ast::call(ast::DEREF_OP, vec![arg]));
             }
-            if symbol::lookup(&t.value).word == "bitand" {
-                let arg = self.parse_pratt(UNARY_PREC)?;
-                let op = "key/abs";
-                if arg.op == ast::MEMBER_READ_OP && arg.args.len() >= 2 {
-                    return Some(ast::call(op, arg.args));
-                }
-                return Some(ast::call(op, vec![arg]));
-            }
             let arg = self.parse_pratt(UNARY_PREC)?;
             return Some(ast::call(&t.value, vec![arg]));
+        }
+
+        if t.value == "&" && t.kind == Kind::Ident {
+            self.error_at(t.pos, "取栈变量的绝对路径请用 vthread/_abskey(stackvar)，& 仅用于按位与".into());
+            self.advance();
+            return None;
         }
 
         if t.kind == Kind::LBrack {
@@ -1432,6 +1430,13 @@ impl Parser {
             if self.peek().value == "on" {
                 self.error_at(self.peek().pos, format!("{name}: 调用处不能声明 on 架构"));
                 self.parse_architecture(&name);
+            }
+            if name == "vthread/_abskey" {
+                let valid = matches!(args.as_slice(), [variable] if self.is_stack_variable(variable));
+                if !valid {
+                    self.error_at(t.pos, "vthread/_abskey 只接受一个当前栈帧的局部变量或其成员".into());
+                }
+                return Some(ast::call(ast::ABSOLUTE_STACK_KEY_OP, args));
             }
             if name == "isnullptr" {
                 let valid = matches!(args.as_slice(), [parameter] if bare_ptr_param(self, parameter).is_some());
@@ -1566,6 +1571,18 @@ impl Parser {
             self.expect(Kind::RParen);
         }
         writes
+    }
+
+    fn is_stack_variable(&self, expression: &Expr) -> bool {
+        let root = match expression.op.as_str() {
+            MEMBER_READ_OP => &expression.args[0],
+            "" => expression,
+            _ => return false,
+        };
+        root.is_leaf() && root.quote == 0 && root.lit == ast::LitKind::LitNone
+            && !root.val.starts_with('/')
+            && !matches!(root.val.as_str(), "_" | "None" | "true" | "false")
+            && !self.ptr_params.iter().any(|name| name == root.val.trim_end_matches('/'))
     }
 
     fn check_deref_operand(&mut self, arg: &Expr, pos: Pos) {

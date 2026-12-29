@@ -1,5 +1,4 @@
 // kvlang/_printstack(vid)：把 /vthread 的活动栈渲染成文本（帧链 + 实参 + 当前指令）
-//   只读：调用后 ‥pc/‥status 不变；vid 传空串 = 当前 vthread
 // 期望输出:
 //   status= true
 //   frames= true
@@ -11,16 +10,16 @@ def ps_inner(*int64 #n) -> (*int64 #r) {
 	_div(*n, 0) -> x:int64
 }
 
-def ps_outer() -> () {
+def ps_outer() -> (*uint64 #identifier) {
+	vthread/_vid() -> *identifier
 	ps_inner(3) -> out:int64
 }
 
 def test() -> () {
-	networld/shell/exec("exec kvlang run \"$KVSPACE\" /lib/ps_outer") -> (status:uint8, output:[]char/utf32, diagnostic:[]char/utf32)
-	string/_find(diagnostic, "\n") -> end:int64
-	string/_slice(diagnostic, 0, end) -> first:[]char/utf32
-	string/trimprefix(first, "vid=") -> vid:[]char/utf32
-	kvlang/_printstack(vid) -> st:[]char/utf32
+	vthread/_stackkey() -> stack:[]char/utf32
+	vthread/_vid() -> child:uint64
+	networld/shell/exec("exec kvlang run \"$KVSPACE\" /lib/ps_outer --write=" + stack + "child") -> (status:uint8, output:[]char/utf32, diagnostic:[]char/utf32)
+	kvlang/_printstack(child) -> st:[]char/utf32
 	_println("status=", _int64(status) != 0 && string/contains(st, "status=error"))
 	_println("frames=", string/contains(st, "frames=2"))
 	_println("outer-lib=", string/contains(st, "/lib/ps_outer"))

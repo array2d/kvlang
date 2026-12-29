@@ -28,7 +28,7 @@ bin/kvlanglayout /dev/stdin "$KVSPACE" <<EOF
 lib progress {
     /crashtest/step -> step:int64
     _println(step)
-    kvlang/_printstack("$identifier") -> frames:[]char/utf32
+    kvlang/_printstack(uint64($identifier)) -> frames:[]char/utf32
     _print(frames)
 }
 lib completed {

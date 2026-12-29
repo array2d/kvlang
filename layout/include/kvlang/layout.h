@@ -28,6 +28,8 @@ int kvlangLayoutVisitSource(LayoutLibrary *library, const char *name, const char
                             char *error, uint32_t capacity);
 int kvlangLayoutCode(const char *source, const char *connection, char *entry,
                      uint32_t entry_capacity, char *error, uint32_t capacity);
+int kvlangLayoutPrintstack(uint64_t vid, const char *connection, char *output,
+                           uint32_t output_capacity, char *error, uint32_t capacity);
 
 int kvlangLayoutDefineRwkernel(const char *dsn, const char *opcode,
                            const char *const *read_langtypes, uint32_t read_count,

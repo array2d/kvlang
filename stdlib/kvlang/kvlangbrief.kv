@@ -78,7 +78,7 @@ char/utf32(x) -> s:[]char/utf32  // 字符串编码转换（如 char/utf8 → ch
 ## 3. 运算符
 
 算术：`+ - × ÷ %`。`÷` 两整数为整除（`7÷2`=3），任一侧浮点则浮点除。
-一元：`-x` `!b` `√x`（sqrt） `&x`（取址，得到指向 x 的软链接/指针）。
+一元运算包括 `-x`、`!b`、`√x` 和 `*p`。对当前帧的局部变量 `x:T` 取址用 `vthread/_abskey(x)`，结果类型为 `*T`。
 比较：`== != < > <= >=`（`≠ ≤ ≥` 是等价字形）。
 逻辑/位：`&& || !`、`& | ^ << >>`。
 内建：`pow(x,y)` `sqrt(x)` `exp(x)` `log(x)` `abs(x)` `sign(x)` `neg(x)` `min(a,b,…)` `max(a,b,…)`。
@@ -196,7 +196,8 @@ def main() -> () {
 - `kvlang/_format(src) -> 规范化源码`。
 - `kvlang/_layout(src) -> entry`：源码 layout 入库，返回入口。
 - `kvlang/_printlib("/lib") -> 源码`：把 /lib 子树重建为可运行源码（**只看 layout 结果，不读 `.src`**）。
-- `kvlang/_printstack(vid) -> 文本`：把 /vthread 活动栈渲染成文本（帧链 + 实参 + 当前指令；vid 空 = 当前 vthread）。
+- `vthread/_vid()` 返回 `uint64` 线程号，`vthread/_stackid()` 返回 `uint32` 栈帧号，`vthread/_stackkey()` 返回 `[]char/utf32` 帧目录。
+- `kvlang/_printstack(vthread/_vid())` 读取当前线程的栈帧、参数及执行位置。
 - `kvlang/_function(name) -> definition/` 读取已布局的函数定义。
 
 ### 外部进程/文件系统（networld）

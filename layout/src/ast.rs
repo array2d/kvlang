@@ -351,6 +351,7 @@ pub struct Expr {
 pub const DEREF_OP: &str = "*";
 
 pub const MEMBER_READ_OP: &str = "=";
+pub const ABSOLUTE_STACK_KEY_OP: &str = "vthread/abskey";
 
 impl Expr {
     pub fn call_name(&self) -> String {
@@ -363,6 +364,14 @@ impl Expr {
 
     pub fn is_leaf(&self) -> bool {
         self.op.is_empty()
+    }
+
+    pub fn integer_constant(&self) -> Option<&str> {
+        match self.args.as_slice() {
+            [number] if number.lit == LitKind::LitInt && self.call_kind == CallKind::Syntax
+                && super::builtin::is_int_kind(&self.op) => Some(&number.val),
+            _ => None,
+        }
     }
 
     pub fn is_array_literal(&self) -> bool {
@@ -604,7 +613,7 @@ impl Instruction {
                 if a.quote != 0 {
                     format!("\"{}", a.val)
                 } else {
-                    a.val.clone()
+                    a.integer_constant().unwrap_or(&a.val).to_owned()
                 }
             })
             .collect();

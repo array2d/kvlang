@@ -242,7 +242,7 @@ static ENTRIES: &[Entry] = &[
         precedence: 80,
         arith: true,
         cmp: false,
-        unary: true,
+        unary: false,
     },
     Entry {
         word: "bitor",

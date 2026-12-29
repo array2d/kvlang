@@ -298,7 +298,9 @@ This prints `3 4`. The prototype lives at `/lib/Point/`. Use the full group name
 
 ### Pointers
 
-`&x` is the **absolute-address** operator (`&x ≡ kvlang/abs(x)`): it yields a pointer, a `ref=1` value whose head storetype/langtype describe the target's full form and whose body is the target key path. `*p` dereferences; `(*p)/field` accesses a member of the target. Assignment checks the pointer's declared target langtype against the pointed-to key's actual langtype for **one hop only**. Value containers (a map langtype or a struct prototype path) have no body to copy and must be passed as `*T`. **An empty pointer is `None`** — there is no `""` sentinel, and `p == ""` is illegal; test `p != None`. A plain string variable is not a pointer.
+For a local `x:T`, `vthread/_abskey(x)` returns a `*T` containing the absolute binary path to the original key. Read or write it through `*p`. For a group, `vthread/_abskey(point/)` preserves the trailing slash. Use `(*p)/x` to reach a member. The infix operator `&` computes bitwise AND.
+
+The thread number from `vthread/_vid()` is a `uint64`. The frame number from `vthread/_stackid()` is a `uint32`. `vthread/_stackkey()` returns the current frame path as UTF-32 text, such as `/vthread/@uint64:42/@uint32:2/`. Use `kvlang/_printstack(vthread/_vid())` to inspect the current thread.
 
 `base/k` selects the literal key `k`. `base/{k}` uses the value of `k`. Dereference a pointer before selecting a member, as in `(*p)/{k}`.
 
@@ -339,7 +341,7 @@ Map traversal uses `while` + `kvspace/listlen` + `kvspace/listat` (`for`-`in` is
 **`string/`:** `len` `char` `ord` `cmp` `find` `slice` `concat` `set` `formatint` `formatuint` `parseint` `parseuint`
 **`kvspace/`**  `_listat` `_listlen`
 **`time/` / `time/duration/` / `random/`:** `now` `sub` `add` `before` `after`; `nanos` `millis` `seconds` `minutes` `hours` and the `as_*` forms; `uint64` `int63` `intn`
-**`vthread/` / debug:** `create` `run` `call` `sleep` `setstatus`; `debugger` (≡ `vthread/setstatus("paused")`)
+**`vthread/`**  `_abskey` `_stackid` `_stackkey` `_vid`
 
 `runtimec3` accesses only KVSpace. The host runs terminal operations on the CPU.
 

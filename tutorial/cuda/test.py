@@ -441,7 +441,7 @@ def verify_resume(store, handle, example, inputs, output, expected, printed):
         raise AssertionError(f"{name} was not released")
 
     def position(row):
-        assert value("‥pc", inline, b"[2]int32")[1] == struct.pack("<II", 1, row)
+        assert value("‥pc", inline, b"[2]uint32")[1] == struct.pack("<II", 1, row)
         assert value("‥status", inline, b"[]char/utf8")[1] == b"paused"
 
     position(3)

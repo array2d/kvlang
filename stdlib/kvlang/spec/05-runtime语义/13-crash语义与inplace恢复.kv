@@ -6,15 +6,7 @@ Layout decides, per function, from which step a crashed vthread may replay witho
 the result, and records it in `/lib/<func>/‥crash_resume` (`[]char/utf8`). Implementation:
 `layout/src/crash_resume.rs` (module header lists the premises).
 
-The record is advisory: runtimec does not consume it, and applying it needs four things
-runtimec does not have today:
-
-- a persisted resume pc per frame (there is one `‥pc` per vthread; frame paths use a
-  process-local serial);
-- a CALL commit that cannot skip the callee (the CALL exit commits the caller's pc past the
-  call before the callee's first commit, so a crash in between skips the call);
-- rebinding of locals that are not fixed width (strings, arrays, containers) on a fresh process;
-- clearing the frame directory before `entry`.
+The record is advisory. The thread counter `‥pc` and the frame links `‥callpc` and `‥returnpc` store the frame number and instruction row as `[2]uint32`. A paused thread can resume after the owner yields it. Persisted state alone does not transfer ownership after a process crash.
 
 ## Step model
 
@@ -36,7 +28,7 @@ Each operand is mapped to classes:
 | literal, label | ignored |
 
 `Heap` aliases Params and every absolute key; `Bare` aliases every address-taken local: one
-named by `kvspace/key/abs` / `kvlang/_resolvekey`, passed to a non-builtin callee, or copied from as a
+named by `vthread/_abskey` / `kvlang/_resolvekey`, passed to a non-builtin callee, or copied from as a
 container. When a same-unit caller passes an absolute key or a path, `Params` also aliases every
 absolute key. An operand that cannot be parsed makes the step `unknown`.
 
@@ -70,7 +62,7 @@ writes and call writes are not.
 `write_body` stores in place and fails unless the value has the bound slot's size;
 `write_new_value` rebinds the slot at the value's size. The table records which one each op
 uses (copy, string/set: either; text results, ndarray creates, map/_new, struct/_new,
-`kvspace/key/abs`/`kvspace/key/tostr`/`kvlang/_resolvekey`, time/now: rebind; everything else: in place). An in-place op that
+`vthread/_abskey`/`kvspace/key/tostr`/`kvlang/_resolvekey`, time/now: rebind; everything else: in place). An in-place op that
 writes an absolute key or a member counts as either, since `write_body` creates a key unresolved
 at encode time and every member. Every slot whose type is not fixed width (strings, `char/*`,
 pointers, arrays, containers, unknown) also has a size class `Size(slot)`:

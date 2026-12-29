@@ -214,7 +214,7 @@ python3 -B tutorial/test.py --kvspace=shm:///tmp/kvlang-tutorial --filter=14-net
 
 [单文件](cpu/07-lib/single/lib.kv)、[跨库调用](cpu/07-lib/cross/lib_b.kv)和[同库多文件程序](cpu/07-lib/multi/lib_b.kv)都只输出一行 `7`。后两个例子先加载各自的 `lib_a.kv`。持续集成逐个执行这三个入口，并检查各自的输出断言和 v9 核对次数。
 
-标准库依赖见[测试器](test.py)的 `LIBRARIES`。例如 `networld/edit` 依次依赖 `string`、`path` 和 `networld/fs`。运行 [crashrecover.sh](cpu/15-vthread/crashrecover.sh) 可单独验证中断和恢复。它只终止自身启动的测试进程，检查第 3 步后的栈，并核对恢复时只输出第 4、5 步和完成行。
+标准库依赖见[测试器](test.py)的 `LIBRARIES`。例如 `networld/edit` 依次依赖 `string`、`path` 和 `networld/fs`。[crashrecover.sh](cpu/15-vthread/crashrecover.sh) 用 `SIGKILL` 终止自己启动的进程。第 3 步后的两帧仍可读取。执行器未交还执行权，当前 `resume` 会返回 `vthread-busy`。
 
 [创建虚拟线程](cpu/15-vthread/03-create-run.kv) 和 [嵌套运行](cpu/15-vthread/06-nested-run.kv) 用 `kvlang run --steps=0` 在第一条指令前暂停，按返回的线程号调用 `kvlang resume`。[休眠](cpu/15-vthread/04-sleep.kv) 通过宿主执行 `sleep`，同时检查退出码与实际经过的时间。
 
@@ -236,20 +236,22 @@ python3 -B tutorial/test.py --kvspace=shm:///tmp/kvlang-tutorial --filter=14-net
 
 ## CPU 执行结果
 
+[解引用](cpu/10-types/09-deref.kv) 用 `vthread/_abskey(x)` 取得栈上原键的指针。`_println(vthread/_vid(), vthread/_stackid(), vthread/_stackkey())` 可直接打印线程号、帧号和当前帧的目录。当前线程的栈可用 `kvlang/_printstack(vthread/_vid())` 读取。
+
 本次复测覆盖 292 份 CPU 程序。按实际依赖运行，先核对解释执行，再用 v9 核对同一份断言。
 
 | 检查范围 | 通过 | 失败 | 未单独执行 |
 |---|---:|---:|---:|
-| 解释执行和预期诊断 | 265 | 22 | 5 |
-| 增加 v9 核对 | 265 | 22 | 5 |
+| 解释执行和预期诊断 | 266 | 21 | 5 |
+| 增加 v9 核对 | 266 | 21 | 5 |
 
-265 项通过中，259 项通过两路输出核对，3 项只有初始化器，3 项验证预期诊断。未单独执行的有 2 份库依赖和 3 份手动调试程序。LeetCode 88 份、数组 18 份和文件及进程交互 12 份均通过两路核对。
+266 项通过中，260 项通过两路输出核对，3 项只有初始化器，3 项验证预期诊断。未单独执行的有 2 份库依赖和 3 份手动调试程序。LeetCode 88 份、数组 18 份和文件及进程交互 12 份均通过两路核对。
 
-[除零后的栈](cpu/15-vthread/05-printstack.kv) 在两路中均保留两帧、原参数和当前指令。余下 22 项失败中，13 项在布局时被拒绝，9 项在解释执行时失败。保留原断言，运行全套时会返回非零状态。下表按失败项数降序排列。
+[除零后的栈](cpu/15-vthread/05-printstack.kv) 在两路中均保留两帧、原参数和当前指令。余下 21 项失败中，13 项在布局时被拒绝，8 项在解释执行时失败。保留原断言，运行全套时会返回非零状态。下表按失败项数降序排列。
 
 | 待解决的问题 | 项数 | 代表例子 |
 |---|---:|---|
-| 取址、指针复制、判空及结构体中的可变指针 | 11 | [链表](cpu/12-struct/03-linked-list.kv)、[解引用](cpu/10-types/09-deref.kv) |
+| 指针复制、判空及结构体中的可变指针 | 10 | [链表](cpu/12-struct/03-linked-list.kv)、[空指针](cpu/16-runtimec-corpus/pointer/pointer_none.kv) |
 | 定宽数值转换、运算与浮点输出 | 5 | [窄类型](cpu/01-basics/type_narrowing.kv)、[单精度输出](cpu/16-runtimec-corpus/operators/float32_print.kv) |
 | 同线程动态调用与程序内断点 | 2 | [动态调用](cpu/15-vthread/01-call.kv)、[暂停](cpu/09-debugger/pauses.kv) |
 | 无符号格式化、数字解析和按码点替换字符 | 2 | [数字转换](cpu/11-string/08-strconv.kv)、[替换字符](cpu/16-runtimec-corpus/string/char_utf32_set.kv) |

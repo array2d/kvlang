@@ -63,8 +63,7 @@ rwkernel 不再分 Core/Ext class：native 与扩展都以
   `as_seconds`、`as_minutes`、`as_hours`、`add`、`sub`、`before`、`after`。
 - `random/`：`uint64`、`int63`、`intn`。
 - 位置型 map 按实际键访问。组枚举保留成员键类型，详见 [[map形态]]。
-- `vthread/`：`create`、`run`、`call`、`sleep`、`setstatus`、`pc`（语义见 [[执行模型]] §七与
-  `‥pc` 小节）。
+- `vthread/` 提供 `_abskey`、`_stackid`、`_stackkey` 和 `_vid`，详见 [[执行模型_续]]。
 
 锚例：`tutorial/cpu/13-stdlib/`（`ndarray`、`math`、`string` 等）、
 `tutorial/cpu/04-ndarray/`（`xvalue_meta.kv`、`ndarray_reinterpret.kv`、`ndarray_shape.kv`）。

@@ -19,7 +19,7 @@
 | `Instr.inplace` | `inplace` 修饰符（设计稿 §2.3） | 本模型把它当输入布尔量；layout 的三条深度校验不在本批证明范围内。 |
 | `Instr.effect` | 指令的值计算与待写值 | 抽象为 `Store → Writes`；本模型不证明值计算本身。 |
 | `State.data` | kvspace 持久数据面 | 双栈里的 kv 栈。 |
-| `State.pc` | `‥pc`（`[stackid,s0]`，`[2]int32`） | 抽象为「下一条待执行指令」的 `Nat` 下标；映射见第二节。 |
+| `State.pc` | `‥pc`（`[stackid,s0]`，`[2]uint32`） | 抽象为「下一条待执行指令」的 `Nat` 下标；映射见第二节。 |
 | `State.status` | `‥status`（`init/running/wait/paused/error`） | 词表与 spec 一致。 |
 | `step` | 执行一条 BinIR 指令并提交 | 提交效果、PC 前进一格、status 不变。 |
 | `runFuel` / `run` | 解释器执行循环 | `runFuel` 的燃料是显式的有界调度；`run` 给足 `p.length + 1`。 |

@@ -233,7 +233,7 @@ fn implicit_deref_subscript_write_is_rejected() {
 fn double_pointer_write_param_accepts_address() {
     assert_ok(
         "dbl-ptr-write",
-        "def N/ {\n\tv:int64=0\n}\ndef c() -> (**N/ #h) {\n\tg/:N/ = {v=2}\n\t&g/ -> *h\n}\n",
+        "def N/ {\n\tv:int64=0\n}\ndef c() -> (**N/ #h) {\n\tg/:N/ = {v=2}\n\tvthread/_abskey(g/) -> *h\n}\n",
     );
 }
 
@@ -241,7 +241,7 @@ fn double_pointer_write_param_accepts_address() {
 fn single_pointer_write_param_rejects_address() {
     assert_err(
         "single-ptr-write",
-        "def N/ {\n\tv:int64=0\n}\ndef c() -> (*N/ #h) {\n\tg/:N/ = {v=2}\n\t&g/ -> *h/\n}\n",
+        "def N/ {\n\tv:int64=0\n}\ndef c() -> (*N/ #h) {\n\tg/:N/ = {v=2}\n\tvthread/_abskey(g/) -> *h/\n}\n",
         "cannot assign",
     );
 }

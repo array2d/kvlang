@@ -267,18 +267,17 @@ pub extern "C" fn kvlangLayoutPrintlib(
 
 #[no_mangle]
 pub extern "C" fn kvlangLayoutPrintstack(
-    vid: *const c_char,
+    vid: u64,
     dsn: *const c_char,
     out: *mut c_char,
     out_cap: u32,
     err_out: *mut c_char,
     err_cap: u32,
 ) -> i32 {
-    let vid = cstr(vid).to_string();
     let dsn = cstr(dsn).to_string();
     let r = catch_unwind(|| -> Result<String, String> {
         let mut kv = Kv::conn(&dsn);
-        Ok(printstack(&mut kv, &vid))
+        Ok(printstack(&mut kv, vid))
     });
     match r {
         Ok(Ok(s)) => {

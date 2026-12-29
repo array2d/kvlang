@@ -21,6 +21,9 @@ typedef struct {
     unsigned count;
     const kvspace_anchor_t *anchor, *library;
     KVLangRuntime *runtime;
+    uint64_t thread_identifier;
+    uint32_t stack_identifier;
+    const char *stack_key;
 } RWKernelCall;
 
 static inline int slot_read_resource(void *space, const kvspace_anchor_t *anchor, const void *key, size_t length,

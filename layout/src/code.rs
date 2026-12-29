@@ -359,7 +359,10 @@ fn crash_resume_input(
             .iter()
             .zip(&a.slot_types)
             .map(|(inst, slot_types)| {
-                let (op, reads) = inst.flat();
+                let (op, mut reads) = inst.flat();
+                if inst.operand_kind.starts_with('*') {
+                    reads[0] = inst.expr.as_ref().unwrap().val.clone();
+                }
                 let sem = symbol::semantic_rwkernel_name(&op);
                 let callee = step_callee(&sem, unit);
                 crash_resume::StepInput {
@@ -414,6 +417,10 @@ fn resolve_source_instruction_names(
         let mut parts = std::mem::take(&mut expression.args).into_iter();
         let position = resolve_position(parts.next().unwrap(), parts);
         *expression = ast::call(ast::DEREF_OP, vec![position]);
+        return Ok(());
+    }
+    if expression.op == ast::ABSOLUTE_STACK_KEY_OP && expression.args[0].op == ast::DEREF_OP {
+        *expression = expression.args[0].args.remove(0);
         return Ok(());
     }
     let name = expression.op.as_str();
@@ -510,6 +517,9 @@ pub(crate) fn check_library_names(
 ) -> Result<(), String> {
     let mut names = HashMap::new();
     for (key, kind) in definitions {
+        if key == "/lib/vthread/_abskey" || key == "/lib/vthread/abskey" {
+            return Err(format!("{key} 是栈取址指令的保留名称"));
+        }
         let mut path = key.as_str();
         let mut role = kind;
         while path != keytree::LIB_ROOT {
@@ -795,7 +805,11 @@ fn analyze_func(
             for slot in reads.iter().chain(&inst.writes) {
                 if slot_coord.contains_key(slot) || slot.starts_with('"') || slot == "_" { continue; }
                 let Some((base, member)) = keytree::split_member(slot) else { continue };
-                let mut path = format!("{}/", param_slot(&slot_coord, base).trim_end_matches('/'));
+                let address = param_slot(&slot_coord, base).trim_end_matches('/');
+                let mut path = match address.strip_prefix("(*").and_then(|name| name.strip_suffix(')')) {
+                    Some(name) => format!("*{name}/"),
+                    None => format!("{address}/"),
+                };
                 let mut ty = slot_type(base);
                 for segment in member.split_inclusive('/') {
                     if let Some(kind) = lower::container_key_type(&ty) {
@@ -2511,6 +2525,20 @@ fn check_call_arguments(
             return Err(format!("{name}: duplicate write key {key} at output {}", index + 1));
         }
     }
+    if expression.op == ast::ABSOLUTE_STACK_KEY_OP {
+        let [output] = outputs else { return Err(format!("{name} 需要一个指针写参")) };
+        let kind = slot_type(&reads[0]);
+        if kind.is_empty() || instruction.writes[0] == "_" {
+            return Err(format!("{name} 需要有确定类型的栈变量和一个指针写参"));
+        }
+        let pointer = format!("*{kind}");
+        let target = output.as_str();
+        if !target.is_empty() && target != pointer {
+            return Err(format!("{name}: cannot assign {pointer} to {target}"));
+        }
+        *output = pointer;
+        return Ok(());
+    }
     if expression.op == "kvlang/resolvekey" && reads.len() == 2 {
         if let Some(expected) = lower::container_key_type(&slot_type(&reads[0])) {
             let key = &reads[1];
@@ -2568,7 +2596,7 @@ fn check_call_arguments(
         }
         let actual = if presence {
             "bool".to_owned()
-        } else if let Some((kind, _)) = adapted_literal_slot(read, &instruction.operand_kind)? {
+        } else if let Some((kind, _)) = adapted_literal_slot(instruction, index, read)? {
             kind
         } else if literal.is_empty() {
             slot_type(read)
@@ -2687,7 +2715,7 @@ fn visit_instruction<'a>(
             emit(column, Cell::Slot(&coordinate[1..], "", 0))?;
             continue;
         }
-        if let Some((kind, raw)) = adapted_literal_slot(rv, &s.operand_kind)? {
+        if let Some((kind, raw)) = adapted_literal_slot(s, j, rv)? {
             emit(column, Cell::Literal(&kind, &raw))?;
             continue;
         }
@@ -2751,7 +2779,10 @@ fn undefined_call(op: &str) -> String {
     format!("未定义函数 {op}：未给出被调函数的完整路径（写 `包名/函数名`）")
 }
 
-fn adapted_literal_slot(text: &str, kind: &str) -> Result<Option<(String, Vec<u8>)>, String> {
+fn adapted_literal_slot(instruction: &Instruction, index: usize, text: &str) -> Result<Option<(String, Vec<u8>)>, String> {
+    let kind = instruction.expr.as_ref().and_then(|expression| expression.args.get(index))
+        .filter(|argument| argument.integer_constant().is_some())
+        .map_or(instruction.operand_kind.as_str(), |argument| argument.op.as_str());
     if kind.starts_with('*') {
         let path = text.strip_prefix('"').ok_or_else(|| format!("指针值需要双引号: {text}"))?;
         return Ok(Some((kind.to_owned(), ffi::binary_path(path)?)));
@@ -2831,20 +2862,17 @@ fn clip(s: String) -> String {
     out
 }
 
-fn pc_of(kv: &mut Kv, key: &str) -> Result<(i32, i32), String> {
+fn pc_of(kv: &mut Kv, key: &str) -> Result<(u32, u32), String> {
     let d = kv.get_one(key);
     if d.is_empty() {
         return Err(format!("{key}: pc 缺失"));
     }
     let body = crate::ffi::xh_body_slice(&d);
-    if body.len() != 8 {
-        return Err(format!(
-            "{key}: pc body 应为 8 字节（[2]int32），实际 {}",
-            body.len()
-        ));
+    if ffi::wire_langtype(&d).as_deref() != Some("[2]uint32") || body.len() != 8 {
+        return Err(format!("{key}: 需要 [2]uint32 执行位置"));
     }
-    let stackid = i32::from_le_bytes([body[0], body[1], body[2], body[3]]);
-    let s0 = i32::from_le_bytes([body[4], body[5], body[6], body[7]]);
+    let stackid = u32::from_le_bytes([body[0], body[1], body[2], body[3]]);
+    let s0 = u32::from_le_bytes([body[4], body[5], body[6], body[7]]);
     Ok((stackid, s0))
 }
 
@@ -2869,8 +2897,8 @@ fn plain_of(kv: &mut Kv, key: &str) -> String {
     }
 }
 
-pub fn printstack(kv: &mut Kv, vid: &str) -> String {
-    if vid.is_empty() {
+pub fn printstack(kv: &mut Kv, vid: u64) -> String {
+    if vid == 0 {
         return "error: printstack requires vid".to_string();
     }
     let root = format!("/vthread/@uint64:{vid}");

@@ -233,7 +233,7 @@ fn visit_source_keys(expression: &Expr, visit: &mut impl FnMut(&str)) {
         "" if expression.quote == 0 && expression.lit == LitKind::LitNone
             && !is_none_lit(expression) && literal_text_kind(&expression.val).is_none() => visit(&expression.val),
         ast::DEREF_OP if expression.args[0].is_leaf() => visit(&format!("*{}", expression.args[0].val)),
-        MEMBER_READ_OP | "key/abs" if expression.args.len() > 1 => {
+        MEMBER_READ_OP if expression.args.len() > 1 => {
             visit(&expression.member_path());
             for key in &expression.args[1..] {
                 if key.quote == 0 && key.lit == LitKind::LitNone {
@@ -550,7 +550,7 @@ fn annotate_returns_inst(inst: &mut Instruction, sigs: &SigTable) {
         Some(e) if !e.is_leaf() => e,
         _ => return,
     };
-    if matches!(e.op.as_str(), "ndarray/set" | "string/set" | "key/abs") {
+    if matches!(e.op.as_str(), "ndarray/set" | "string/set" | ast::ABSOLUTE_STACK_KEY_OP) {
         return;
     }
     let sym = symbol::lookup(&e.op);
@@ -1219,6 +1219,10 @@ fn flatten_expr_with(e: &Expr, lg: &mut LabelGen, extra: &mut Vec<Stmt>) -> Expr
     let presence = matches!(e.op.as_str(), "==" | "!=") && e.args.iter().any(is_none_lit);
     let mut new_args = Vec::with_capacity(e.args.len());
     for arg in &e.args {
+        if e.call_kind != ast::CallKind::Syntax && arg.integer_constant().is_some() {
+            new_args.push(arg.clone());
+            continue;
+        }
         if arg.op == ast::DEREF_OP && arg.args[0].is_leaf() {
             new_args.push(ast::leaf(&format!("*{}", arg.args[0].val)));
             continue;
@@ -1807,6 +1811,12 @@ pub fn is_cast_op(op: &str) -> bool {
     )
 }
 
+fn stack_pointer_type(name: &str, types: &HashMap<String, String>, structures: &StructTable) -> String {
+    resolve_slot_type(name, types, structures, types)
+        .filter(|kind| !kind.is_empty())
+        .map(|kind| format!("*{kind}"))
+        .unwrap_or_default()
+}
 
 fn infer_op_type(
     opcode: &str,
@@ -1918,9 +1928,8 @@ fn infer_op_type(
     if operation.cmp {
         return "bool".to_string();
     }
-    if opcode == "key/abs" {
-        let t = reads.first().map(|r| slot_type(r, tm)).unwrap_or_default();
-        return format!("*{t}");
+    if opcode == ast::ABSOLUTE_STACK_KEY_OP {
+        return stack_pointer_type(&reads[0], tm, structs);
     }
     if is_cast_op(opcode) {
         return opcode.to_string();
@@ -2228,7 +2237,7 @@ fn exact_kind(
             .and_then(|a| exact_kind(a, declared, stable))?;
         return Some(deref_value_type(&inner).to_string());
     }
-    if op == "key/abs" {
+    if op == ast::ABSOLUTE_STACK_KEY_OP {
         let inner = e
             .args
             .first()
@@ -2379,7 +2388,7 @@ fn collect_inst_stability(
             sources.entry(w.clone()).or_default().push(e.clone());
         }
     }
-    if e.op == "key/abs" {
+    if e.op == ast::ABSOLUTE_STACK_KEY_OP {
         if let Some(a) = e.args.first() {
             if a.is_leaf() {
                 disq.insert(a.val.clone());
@@ -3093,9 +3102,10 @@ fn expr_result_type(
     if sym.cmp {
         return "bool".to_string();
     }
-    if e.op == "key/abs" {
-        let t = e.args.first().map(|a| arg_type(a, tm)).unwrap_or_default();
-        return format!("*{t}");
+    if e.op == ast::ABSOLUTE_STACK_KEY_OP {
+        let argument = &e.args[0];
+        let name = if argument.op == MEMBER_READ_OP { argument.member_path() } else { argument.val.clone() };
+        return stack_pointer_type(&name, tm, structs);
     }
     if e.op == "kvlang/resolvekey" {
         let base = e.args.first().map(|a| arg_type(a, tm)).unwrap_or_default();
@@ -3657,7 +3667,7 @@ enum Origin {
 fn location_base(expression: &Expr) -> Option<&str> {
     match expression.op.as_str() {
         "" if expression.quote == 0 && expression.lit == LitKind::LitNone => Some(&expression.val),
-        ast::DEREF_OP | "kvlang/resolvekey" | "key/abs" | MEMBER_READ_OP => {
+        ast::DEREF_OP | "kvlang/resolvekey" | ast::ABSOLUTE_STACK_KEY_OP | MEMBER_READ_OP => {
             expression.args.first().and_then(location_base)
         }
         _ => None,
@@ -3711,7 +3721,7 @@ impl<'a> ParameterPaths<'a> {
                 }
                 let kind = paths.declared.get(destination).map(String::as_str).unwrap_or("");
                 let origin = match location_base(expression).map(inplace_slot_base) {
-                    Some(name) if expression.op == "key/abs" && expression.args[0].is_leaf() => {
+                    Some(name) if expression.op == ast::ABSOLUTE_STACK_KEY_OP => {
                         Origin::Address(name)
                     }
                     Some(name) if expression.op == "kvlang/resolvekey" && paths.string_base(&name) => {
@@ -3855,7 +3865,7 @@ impl<'a> ParameterPaths<'a> {
                 self.check(&name, Access::Read, Value)?;
                 return self.check(&parent, access, self.parent_scope(&parent, Some(&name), scope)?);
             }
-            if !matches!(operation, "kvlang/resolvekey" | ast::DEREF_OP | MEMBER_READ_OP | "key/abs") {
+            if !matches!(operation, "kvlang/resolvekey" | ast::DEREF_OP | MEMBER_READ_OP | ast::ABSOLUTE_STACK_KEY_OP) {
                 return Err(format!("动态路径 {expression} 无法追溯到参数"));
             }
         }
@@ -3894,7 +3904,6 @@ impl<'a> ParameterPaths<'a> {
                     | "kvspace/watch",
                     0,
                 ) => (Key, Access::Read),
-                ("key/abs", 0) if argument.quote != 0 => (Key, Access::Read),
                 _ if expression.call_kind == ast::CallKind::Rwfunc => ((self.scope)(operation, false, index), Access::Read),
                 _ => (Value, Access::Read),
             };

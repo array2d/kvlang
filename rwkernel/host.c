@@ -18,7 +18,6 @@ typedef struct {
 
 typedef struct {
     void *space;
-    uint64_t identifier;
     const char *connection;
     unsigned reads, writes;
     HostOperand *inputs, *outputs;
@@ -252,7 +251,7 @@ static int service(KVLangRuntime *runtime, uint64_t identifier, const char *conn
     HostOperand *slots = calloc(reads + writes + 1, sizeof *slots);
     if (!slots)
         return completehostcall(runtime, identifier, -ENOMEM);
-    HostCall call = {runtime->kvspace, identifier, connection, reads, writes, slots, slots + reads};
+    HostCall call = {runtime->kvspace, connection, reads, writes, slots, slots + reads};
     for (unsigned i = 0; !status && i < reads + writes; ++i) {
         int column = i < reads ? -(int)i - 1 : (int)(i - reads + 1);
         status = bindhostoperand(runtime, identifier, column, &slots[i].value, &slots[i].binding);

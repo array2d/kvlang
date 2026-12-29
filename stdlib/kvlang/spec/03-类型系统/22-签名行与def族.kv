@@ -35,7 +35,7 @@ lib kvlang/spec/类型系统/签名行与def族 {
 | `/lib/pkg/funca/` | `rwfunc`，空 body | `.param/` 参数定义和 `.text/` 指令表 |
 | `/lib/pkg/funca/.text/[0,0]` | `rwfunc` 代码值，body 5 字节计数头 | 计数头 `[nr][nw][dynamic]` |
 | `/lib/<op>` | `def rwkernel` 代码值 | body 为 5 字节计数头，签名在独立 key |
-| `/vthread/1/` | `rwfunc`，langtype 带 `@` 扩展定位 | 通过 locator 叠加到静态函数目录 |
+| `/vthread/@uint64:1/@uint32:1/` | 第一帧 | `‥lib` 指向共享函数定义 |
 
 目录成员由实际 `/` 前缀枚举；map/struct 成员由实际 `/` 前缀枚举。扩展叠加不需要成员矩阵。
 
