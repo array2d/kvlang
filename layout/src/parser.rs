@@ -11,6 +11,19 @@ pub fn has_errors(diags: &[Diagnostic]) -> bool {
     diags.iter().any(|d| !d.warn && !d.info)
 }
 
+pub(crate) fn check_architecture(architecture: &str) -> Result<(), String> {
+    if !matches!(architecture.split('/').next(), Some("cpu" | "gpu"))
+        || !architecture.split('/').all(|part| part.starts_with(|c: char| c.is_ascii_lowercase())
+            && part.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_'))
+    {
+        return Err("必须是以 cpu 或 gpu 开始的架构路径".into());
+    }
+    if let Some(language) = architecture.split('/').find(|part| ast::RWKERNEL_LANGUAGES.contains(part)) {
+        return Err(format!("实现语言 {language} 不能作为架构路径段"));
+    }
+    Ok(())
+}
+
 pub fn parse_code(src: &str) -> Result<(ast::File, Vec<Diagnostic>), String> {
     if src.trim().is_empty() {
         return Err("empty input".to_string());
@@ -430,14 +443,10 @@ impl Parser {
         let architecture = self.qualified_name();
         let next = self.peek();
         let attached = next.kind == Kind::Comment && next.pos.col == start.pos.col + architecture.len() as i32;
-        if !matches!(architecture.split('/').next(), Some("cpu" | "gpu"))
-            || !architecture.split('/').all(|part| part.starts_with(|c: char| c.is_ascii_lowercase())
-                && part.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_'))
-            || attached || !matches!(next.kind, Kind::LBrace | Kind::Comment | Kind::Newline | Kind::EOF | Kind::RBrace)
-        {
-            self.error_at(start.pos, format!("{name}: on 后必须是以 cpu 或 gpu 开始的架构路径"));
-        } else if let Some(language) = architecture.split('/').find(|part| ast::RWKERNEL_LANGUAGES.contains(part)) {
-            self.error_at(start.pos, format!("{name}: 实现语言 {language} 不能作为架构路径段"));
+        if attached || !matches!(next.kind, Kind::LBrace | Kind::Comment | Kind::Newline | Kind::EOF | Kind::RBrace) {
+            self.error_at(start.pos, format!("{name}: on 后需要完整的架构路径"));
+        } else if let Err(error) = check_architecture(&architecture) {
+            self.error_at(start.pos, format!("{name}: on 后{error}"));
         }
         architecture
     }

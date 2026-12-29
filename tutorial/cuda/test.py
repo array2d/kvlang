@@ -192,6 +192,9 @@ extern "C" __global__ void _sum(const uint64_t *reads, uint64_t *writes, uint64_
         rejected = subprocess.run([publisher, "publish", store, name], capture_output=True)
         assert rejected.returncode and target.architecture in rejected.stderr, rejected
     register(signature + " on " + nvidia + " " + device)
+    for suffix in ("2", "/", "/turing//sm_75", "/_sm", "/9", "/cuda", "/../cpu"):
+        invalid = select(nvidia + suffix)
+        assert invalid.returncode and "invalid NVIDIA architecture" in invalid.stderr, invalid
     for architecture, selected in ((turing, nvidia), (hopper, hopper), (hopper + "0", nvidia)):
         result = select(architecture)
         assert not result.returncode and result.stdout.rstrip().endswith(f".src/{selected}/cuda/sum.cu"), result
@@ -202,6 +205,17 @@ extern "C" __global__ void _sum(const uint64_t *reads, uint64_t *writes, uint64_
         assert native.startswith(b"cpu/")
         subprocess.run([compiler, "compile", store, "/lib/total"], check=True)
         assert Definition(handle, "_total").read(b".isa") == native
+        assert execute(store, "/lib/calculate") == ["42"]
+        specific = host.replace("left + right", "right + left")
+        register(signature + " on " + native.decode() + " " + specific)
+        assert space.kvspaceResolveOffset(*entry.path(b".isa"), ctypes.byref(length())) == -errno.ENOENT
+        invalidated = subprocess.run([runner, "run", store, "/lib/calculate"], capture_output=True)
+        assert invalidated.returncode and not invalidated.stdout, invalidated
+        compiled = subprocess.run([compiler, "compile", store, name, "-Rpass=fusion"], capture_output=True, check=True)
+        assert b".src/" + native + b"/c/sum.c" in compiled.stderr
+        register(signature + " on cpu " + host.replace("left + right", "left + (right)"))
+        assert entry.read(b".isa") == native
+        subprocess.run([compiler, "compile", store, "/lib/total"], check=True)
         assert execute(store, "/lib/calculate") == ["42"]
     if target:
         publish(store, "arithmetic/_sum")

@@ -176,6 +176,60 @@ fn only_changes_to_the_most_specific_architecture_retire_the_selected_binary() {
 }
 
 #[test]
+fn static_c_bindings_pick_the_most_specific_complete_scope() {
+    use kvlanglayout::code::{cpu_bindings, implementation_sources};
+    use std::path::Path;
+
+    let implementation = |path, scope, header| (
+        "math/_neg.c", Path::new(path),
+        format!("// def math/_neg(int64 #input) -> (int64 #out) on {scope}\n{header}\nvoid negate() {{}}"),
+    );
+    let generic = implementation("base/math/_neg.c", "cpu", "");
+    let arm = implementation("arm/math/_neg.c", "cpu/arm", "#include <rwkernel_slot.h>");
+    let specific = implementation("native/math/_neg.c", "cpu/arm/aarch64", "#include \"kvlang_runtime.h\"");
+    let mut candidates = [specific, generic, arm];
+    for _ in 0..2 {
+        for (architecture, target, expected) in [
+            ("cpu/arm/aarch64", "host", "native/math/_neg.c"),
+            ("cpu/arm/aarch64_extra", "slot", "arm/math/_neg.c"),
+            ("cpu/arm64", "compute", "base/math/_neg.c"),
+        ] {
+            let selected = cpu_bindings(architecture, &candidates).unwrap();
+            assert_eq!(selected.len(), 1);
+            let binding = &selected[0];
+            assert_eq!(binding.signature.name, "math/_neg");
+            assert_eq!(binding.path, Path::new(expected));
+            assert_eq!(binding.target, target);
+            let source = &candidates.iter().find(|source| source.1 == binding.path).unwrap().2;
+            assert_eq!(binding.digest, implementation_sources(Some(binding.path), source).unwrap().1);
+        }
+        candidates.reverse();
+    }
+}
+
+#[test]
+fn static_c_bindings_validate_every_candidate_before_selection() {
+    use kvlanglayout::code::cpu_bindings;
+    use std::path::Path;
+
+    let generic = ("math/_neg.c", Path::new("one/math/_neg.c"), "// def math/_neg(int64) -> (int64) on cpu\nvoid negate() {}".to_string());
+    let sibling = ("math/_neg.c", Path::new("two/math/_neg.c"), generic.2.replace("on cpu", "on cpu/x86"));
+    for target in ["cpu//arm", "cpu/", "cpu/C", "cpu/c"] {
+        let error = cpu_bindings(target, std::slice::from_ref(&generic)).err().unwrap();
+        assert!(error.contains("架构路径"), "{error}");
+    }
+    for (sources, expected) in [
+        (vec![sibling.clone()], "no C implementation"),
+        (vec![generic.clone(), (sibling.0, sibling.1, generic.2.clone())], "duplicate definition"),
+        (vec![generic.clone(), ("_neg.c", sibling.1, sibling.2.clone())], "expected math/_neg.c"),
+        (vec![generic, (sibling.0, sibling.1, sibling.2.replace("int64", "float64"))], "conflicting rwkernel declaration"),
+    ] {
+        let error = cpu_bindings("cpu/arm/aarch64", &sources).err().unwrap();
+        assert!(error.contains(expected), "{error}");
+    }
+}
+
+#[test]
 fn machine_declarations_are_checked_before_writing_the_batch() {
     use kvlanglayout::code::register_rwkernels;
     use std::path::Path;

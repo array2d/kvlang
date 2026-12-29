@@ -57,7 +57,8 @@ static void publish(void *space, const kvspace_anchor_t &definition, const RWKer
     auto directory = ".implementation/" + scope + "/" + target.language;
     auto owner = name + ("/" + directory);
     directory += "/";
-    assert(!kvspaceMakeIndex(space, directory.data(), directory.size(), &definition, KVSPACE_TEXT_STRICT));
+    for (size_t end = directory.find('/'); end != std::string::npos; end = directory.find('/', end + 1))
+        assert(!kvspaceMakeIndex(space, directory.data(), end + 1, &definition, KVSPACE_TEXT_STRICT));
     assert(kvlangXvalueNewAt(space, (directory + "target").c_str(), &definition,
                             reinterpret_cast<const uint8_t *>("compute"), 7, "[]char/utf8"));
     auto timestamp = directory + "‥ctime";

@@ -42,6 +42,8 @@ kvlang addresses code and data in one KVSpace tree. `runtimec3` can interpret a 
 2. **rwkernel · Compilation** [`v9`](v9/) fuses eligible KVLang functions and C operations for the CPU. [`rwkernelcuda`](tool/publish.c) reads CUDA source and parameter slots from KVSpace, invokes NVIDIA’s `nvcc`, validates the result on the target GPU and publishes it to KVSpace. Both artifacts can live under one name, for example `/lib/math/_sum/cpu/x86_64` and `/lib/math/_sum/gpu/sm_75`.
 3. **ISA · Dispatch** [`launchrwkernel`](runtimec3/rwkernellaunch/launch.c) checks the full architecture in `.isa` against the artifact and the active device. The [CPU launcher](runtimec3/rwkernellaunch/cpu/native.c) reuses executable pages on AArch64 and x86-64. The optional [CUDA launcher](runtimec3/rwkernellaunch/gpu/cuda.c) loads a device binary from KVSpace and calls `cudaLaunchKernel`.
 
+Each handwritten implementation declares where its entry point runs. The [multi-target example](tutorial/cuda/test.py) defines `def arithmetic/_sum(int64 #left, int64 #right) -> (int64 #result) on cpu` and a second implementation with the same signature ending in `on gpu/nvidia`. The call stays `arithmetic/_sum(left, right) -> result`. The compiler selects the longest matching prefix of complete [architecture path segments](layout/README.md).
+
 CUDA kernels accept scalars and `compactarray` keys. The shape stays in `langtype`. The [dot product](tutorial/cuda/03-dot-product.kv) initializes two vectors on the GPU and copies only the result back with `cuda/_d2h`. The [activation](tutorial/cuda/04-activation.kv) uses `cuda/_h2d` to upload an existing CPU matrix, updates it in place on the GPU and downloads a separate CPU copy. The [GPU test](runtimec3/rwkernellaunch/tests/cuda.cu) checks storage, types and both transfer directions. The default build needs no CUDA toolkit.
 
 ## From score to _score
@@ -339,7 +341,7 @@ Map traversal uses `while` + `kvspace/listlen` + `kvspace/listat` (`for`-`in` is
 **`time/` / `time/duration/` / `random/`:** `now` `sub` `add` `before` `after`; `nanos` `millis` `seconds` `minutes` `hours` and the `as_*` forms; `uint64` `int63` `intn`
 **`vthread/` / debug:** `create` `run` `call` `sleep` `setstatus`; `debugger` (≡ `vthread/setstatus("paused")`)
 
-`runtimec3` accesses only KVSpace. A host or extension supplies terminal operations.
+`runtimec3` accesses only KVSpace. The host runs terminal operations on the CPU.
 
 ```kv
 print(x,…)              // no spaces, no newline

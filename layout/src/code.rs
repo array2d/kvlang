@@ -1829,6 +1829,16 @@ pub fn register_rwkernels<'a>(
     kv: &mut Kv,
     sources: impl IntoIterator<Item = (&'a std::path::Path, &'a str, &'a str, bool)>,
 ) -> Result<(), String> {
+    for (_, declaration, implementation) in checked_implementations(Some(kv), sources)? {
+        register_implementation(kv, &declaration, implementation)?;
+    }
+    Ok(())
+}
+
+fn checked_implementations<'a>(
+    store: Option<&Kv>,
+    sources: impl IntoIterator<Item = (&'a std::path::Path, &'a str, &'a str, bool)>,
+) -> Result<Vec<(&'a std::path::Path, RwkernelDecl, Implementation<'a>)>, String> {
     let mut batch = Vec::new();
     for (path, compiler, source, host) in sources {
         let declaration = machine_declaration(path, source)
@@ -1839,16 +1849,47 @@ pub fn register_rwkernels<'a>(
     }
     let mut implementations = Implementations::default();
     for (path, declaration, implementation) in &batch {
-        implementations.add(declaration, implementation.language, Some(kv))
+        implementations.add(declaration, implementation.language, store)
             .map_err(|error| format!("{}:1:4: {error}", path.display()))?;
     }
     let names = implementations.signatures.keys()
         .map(|name| (keytree::lib_symbol(name), kvkind::KIND_DEF_RWKERNEL));
-    check_library_names(Some(kv), names)?;
-    for (_, declaration, implementation) in batch {
-        register_implementation(kv, &declaration, implementation)?;
+    check_library_names(store, names)?;
+    Ok(batch)
+}
+
+pub struct CpuBinding<'a> {
+    pub path: &'a std::path::Path,
+    pub signature: FuncSig,
+    pub target: &'static str,
+    pub digest: [u8; 32],
+}
+
+pub fn cpu_bindings<'a>(
+    architecture: &str,
+    sources: &[(&str, &'a std::path::Path, String)],
+) -> Result<Vec<CpuBinding<'a>>, String> {
+    parser::check_architecture(architecture).map_err(|error| format!("{architecture}: {error}"))?;
+    let batch = checked_implementations(None, sources.iter().map(|(_, path, source)| {
+        (*path, "clang", source.as_str(), false)
+    }))?;
+    let mut candidates = std::collections::BTreeMap::new();
+    for ((relative, path, _), (_, declaration, implementation)) in sources.iter().zip(batch) {
+        let name = keytree::qualified_name(&declaration.pkg, &declaration.sig.name);
+        if relative.strip_suffix(".c") != Some(name.as_str()) {
+            return Err(format!("{}:1:4: expected {name}.c, got {relative}", path.display()));
+        }
+        candidates.entry(name).or_insert_with(HashMap::new).insert(declaration.architecture, CpuBinding {
+            path,
+            signature: declaration.sig,
+            target: implementation.target,
+            digest: implementation.digest,
+        });
     }
-    Ok(())
+    candidates.into_iter().map(|(name, mut alternatives)| {
+        architecture_scopes(architecture).find_map(|scope| alternatives.remove(scope))
+            .ok_or_else(|| format!("{name}: no C implementation for {architecture}"))
+    }).collect()
 }
 
 fn machine_declaration(path: &std::path::Path, source: &str) -> Result<RwkernelDecl, String> {
@@ -1925,7 +1966,12 @@ fn register_implementation(kv: &mut Kv, decl: &RwkernelDecl, implementation: Imp
     let name = keytree::qualified_name(&decl.pkg, &decl.sig.name);
     let architecture = decl.architecture.as_str();
     declare_rwkernel(kv, decl, true)?;
-    let base = format!("/lib/{name}/.implementation/{architecture}/{language}");
+    let implementations = format!("/lib/{name}/.implementation");
+    kv.mkindex(&format!("{implementations}/"))?;
+    for scope in architecture_scopes(architecture) {
+        kv.mkindex(&format!("{implementations}/{scope}/"))?;
+    }
+    let base = format!("{implementations}/{architecture}/{language}");
     let sources = format!("/lib/{name}/.src/{architecture}/{language}/");
     kv.mkindex(&format!("{base}/"))?;
     let target_key = format!("{base}/target");

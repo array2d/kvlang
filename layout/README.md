@@ -56,12 +56,16 @@ CUDA 可登记在 `gpu`、`gpu/nvidia` 及后者的子路径下。Rust 当前只
 以 `/lib/math/_neg/` 下的 C 实现为例。
 
 - `.src/cpu/c/neg.c` 保存主文件。引用的本地头文件按相对路径存入同一源码目录。
+- `.implementation/` 和架构路径的每一级都是 KVSpace 索引，执行器沿锚点逐段查找。
 - `.implementation/cpu/c/` 下的 `origin` 为 `file` 或 `inline`，`compiler` 标明编译器，`target` 标明 `host`、`slot` 或 `compute` 调度类别。
 - `‥ctime` 在实现登记完成时写入。同一来源原样重放保持时间不变，更新只影响对应的实现目录。
 
 具体目标按完整路径段从长到短选择唯一实现，再检查编译器能否处理其语言。
 例如 `gpu/nvidia/hopper/sm_90` 优先匹配 `gpu/nvidia/hopper`，其次是 `gpu/nvidia` 和 `gpu`。
 仅登记源码不写 `.isa`。发布方用它记录已选的具体架构。更新已选实现或新增匹配度更高的实现会清除该选择。
+
+runtimec3 构建时通过 `kvlanglayout rwkernel --select-c` 一次检查内置目录和 `KVLANG_RWKERNEL_DIRECTORIES` 下的声明。
+每个目录中的相对路径必须与调用名一致，如 `math/_neg.c`。构建只编入目标 CPU 匹配最具体的实现，缺少匹配或同级重名时终止。
 
 ## 为什么读的人不看 Rust 也不影响正确性
 

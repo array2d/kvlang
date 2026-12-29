@@ -188,6 +188,20 @@ static void dimensions(const char *text, uint32_t *launch) {
     }
 }
 
+static bool nvidia_architecture(const char *path) {
+    const char prefix[] = "gpu/nvidia";
+    if (strncmp(path, prefix, sizeof prefix - 1)) return false;
+    path += sizeof prefix - 1;
+    while (*path) {
+        if (*path++ != '/' || *path < 'a' || *path > 'z') return false;
+        size_t length = strspn(path, "abcdefghijklmnopqrstuvwxyz0123456789_");
+        if ((length == 1 && *path == 'c') ||
+            (length == 4 && (!memcmp(path, "cuda", 4) || !memcmp(path, "rust", 4)))) return false;
+        path += length;
+    }
+    return true;
+}
+
 int main(int argc, char **argv) {
     if (argc < 4 || (strcmp(argv[1], "publish") && strcmp(argv[1], "check")))
         errx(2, "usage: rwkernelcuda <check|publish> <connection> [--arch=gpu/nvidia/...] [-I<directory> ...] /lib/.../_name [--launch=gx,gy,gz,bx,by,bz,shared_bytes] ...");
@@ -213,9 +227,7 @@ int main(int argc, char **argv) {
         atexit(clean);
     }
     if (!architecture) architecture = "gpu/nvidia";
-    if ((strcmp(architecture, "gpu/nvidia") && strncmp(architecture, "gpu/nvidia/", 11)) ||
-        strspn(architecture, "abcdefghijklmnopqrstuvwxyz0123456789_/") != strlen(architecture) ||
-        strstr(architecture, "//") || architecture[strlen(architecture) - 1] == '/')
+    if (!nvidia_architecture(architecture))
         errx(2, "invalid NVIDIA architecture: %s", architecture);
     void *space = kvspaceConnect(argv[2]);
     if (!space) errx(1, "cannot connect to %s", argv[2]);

@@ -39,6 +39,14 @@ fn layout_or_die(src: &str, dsn: &str) -> (Kv, Vec<String>) {
     (kv, initializers)
 }
 
+fn parameter_types(parameters: &[kvlanglayout::ast::Param]) -> String {
+    parameters.iter().map(|parameter| parameter.ty.as_str()).collect::<Vec<_>>().join(" ")
+}
+
+fn hex_digest(digest: [u8; 32]) -> String {
+    digest.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
 fn main() {
     let args: Vec<String> = env::args().collect();
     if args.get(1).is_some_and(|action| action == "rwkernel") {
@@ -46,8 +54,23 @@ fn main() {
             for path in &args[3..] {
                 let (_, digest) = kvlanglayout::code::implementation_sources(Some(path.as_ref()), &read_src(path))
                     .unwrap_or_else(|error| die(&format!("{path}: {error}")));
-                for byte in digest { print!("{byte:02x}"); }
-                println!();
+                println!("{}", hex_digest(digest));
+            }
+            return;
+        }
+        if args.get(2).is_some_and(|action| action == "--select-c") {
+            if args.len() < 6 || args.len() % 2 != 0 {
+                die("usage: kvlanglayout rwkernel --select-c <architecture> <relative-path> <source> ...");
+            }
+            let sources = args[4..].chunks_exact(2).map(|pair| {
+                (pair[0].as_str(), std::path::Path::new(&pair[1]), read_src(&pair[1]))
+            }).collect::<Vec<_>>();
+            let bindings = kvlanglayout::code::cpu_bindings(&args[3], &sources).unwrap_or_else(|error| die(&error));
+            for binding in bindings {
+                let signature = binding.signature;
+                println!("{}\t{}\t{}\t{}\t{}\t{}", signature.name, binding.target,
+                    parameter_types(&signature.params), parameter_types(&signature.returns),
+                    hex_digest(binding.digest), binding.path.display());
             }
             return;
         }
