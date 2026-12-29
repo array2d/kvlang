@@ -53,6 +53,7 @@ v9: layout
 KVLANG_CUDA ?= OFF
 runtimec3: layout
 	cmake -S runtimec3 -B build/runtimec3 -DCMAKE_BUILD_TYPE=Release -DKVLANG_CUDA=$(KVLANG_CUDA) \
+	  -DKVLANG_RWKERNEL_DIRECTORIES="$(KVLANG_RWKERNEL_DIRECTORIES)" \
 	  -DKVSPACE_INCLUDE_DIRECTORY="$(KVSPACE_INCLUDE_DIRECTORY)"
 	cmake --build build/runtimec3 --target kvlangrun -j
 	cmake --install build/runtimec3 --prefix "$(CURDIR)" --component Runtime

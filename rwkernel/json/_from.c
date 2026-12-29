@@ -24,9 +24,8 @@ static int store_json(void *space, HostKey key, struct json_object *value) {
     case json_type_object:
         status = start_group(space, key, type, false, &anchor);
         json_object_object_foreach(value, name, child) {
-            HostKey member = {.parent = &anchor, .member = {name, strlen(name), KVSPACE_STRING, 0}};
             if (!status)
-                status = store_json(space, member, child);
+                status = store_json(space, string_member(&anchor, name), child);
         }
         return status;
     case json_type_array:

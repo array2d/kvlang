@@ -92,6 +92,10 @@ static HostKey integer_member(const kvspace_anchor_t *parent, const int64_t *ind
     return (HostKey){.parent = parent, .member = {index, sizeof *index, KVSPACE_INT64, 0}};
 }
 
+static HostKey string_member(const kvspace_anchor_t *parent, const char *name) {
+    return (HostKey){.parent = parent, .member = {name, strlen(name), KVSPACE_STRING, 0}};
+}
+
 static int store_member(void *space, HostKey key, const void *data, size_t length, const char *type) {
     if (length > UINT32_MAX)
         return -EOVERFLOW;

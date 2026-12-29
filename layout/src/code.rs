@@ -1771,7 +1771,8 @@ fn register_implementation(
     let filename = &name.rsplit('/').next().unwrap()[1..];
     let (mut files, digest) = implementation_sources(path.filter(|_| language == "c"), source)?;
     let host = host || source.lines().filter_map(local_header).any(|name| name == "kvlang_runtime.h");
-    let target = if host { "host" } else if files.contains_key("rwkernel_slot.h") { "slot" } else { "compute" };
+    let slot = files.contains_key("rwkernel_slot.h") || source.lines().any(|line| line.trim() == "#include <rwkernel_slot.h>");
+    let target = if host { "host" } else if slot { "slot" } else { "compute" };
     let main = format!("{filename}.{extension}");
     if files.insert(main.clone(), source.to_owned()).is_some() {
         return Err(format!("header conflicts with main source: {main}"));
