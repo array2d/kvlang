@@ -106,13 +106,13 @@ kvlang/
 curl -fsSL https://raw.githubusercontent.com/array2d/kvlang/master/install.sh | sh
 ```
 
-Detects OS/arch and fetches the **latest** release — `linux-x86_64` or `darwin-arm64`. Each tarball is self-contained (kvlang runtime + layout, the kvspace dispatch front end, both backends, and every header), and installs to `/usr` on Linux, `/usr/local` on macOS (`/usr` is SIP-protected there).
+The installer selects the **latest** release for `linux-x86_64` or `darwin-arm64`. It installs to `/usr` on Linux and `/usr/local` on macOS. Builds with `libv9` require the matching LLVM and Clang shared libraries on the target machine, including for interpreted runs.
 
 ```bash
 PREFIX=/opt/kvlang VERSION=v0.2.18 sh install.sh   # override prefix / pin a version
 ```
 
-The current build provides `kvlang`, `kvlanglayout`, `kvspace`, `v9`.
+The current build provides `kvlang`, `kvlanglayout`, `kvspace` and `v9`. Both `bin/v9` and `runtimec3` link to `libv9.so` on Linux or `libv9.dylib` on macOS. The [C interface](v9/include/kvlang/v9.h) compiles and publishes functions directly in the caller's KVSpace.
 
 ### Quick Start (from source)
 
@@ -132,6 +132,8 @@ bin/kvlang run "$store" /lib/test
 ```
 
 Add `--steps=N` to `run` or `resume` to interpret up to N instructions. When execution pauses, use the identifier printed as `paused vid=N` on standard error to continue with `bin/kvlang resume "$store" "$vid"`.
+
+Use `--hot=N` with `run` or `resume` to compile a loop in the current process on its Nth backedge. The runtime reuses valid code in KVSpace and keeps interpreting loops that v9 cannot fuse. Without `--hot`, running a function never requests new compilation.
 
 Use `bin/kvlang discard "$store" "$vid"` to remove a paused, completed or failed thread and release its local tensors. Caller keys retain their current contents. Only one process may take over a thread. Wait for the pause or process exit before reusing its identifier.
 

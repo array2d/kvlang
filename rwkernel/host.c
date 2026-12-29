@@ -1,12 +1,12 @@
 #define _GNU_SOURCE
 #include "rwkernel_slot.h"
+#include <kvlang/layout.h>
+#include <kvlang/v9.h>
 #include <kvlangxvalue/char_codec.h>
 #include <fcntl.h>
 #include <limits.h>
-#include <spawn.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
-#include <sys/wait.h>
 #include <unistd.h>
 
 typedef struct {
@@ -272,33 +272,16 @@ typedef struct LoopCount {
     char function[];
 } LoopCount;
 
-static int compile_loop(char **arguments, const KVLangBackedge *backedge) {
-    const char *last = strrchr(arguments[0], '/');
-    size_t prefix = last ? (size_t)(last + 1 - arguments[0]) : 0;
-    char compiler[prefix + sizeof "v9"], path[sizeof backedge->function + 5], option[24];
-    memcpy(compiler, arguments[0], prefix);
-    strcpy(compiler + prefix, "v9");
-    snprintf(path, sizeof path, "/lib/%s", backedge->function);
-    snprintf(option, sizeof option, "--loop=%u", backedge->row);
-    char *command[] = {compiler, "compile", arguments[2], path, option, NULL};
-    posix_spawn_file_actions_t actions;
-    int status = posix_spawn_file_actions_init(&actions);
-    if (status)
-        return -status;
-    pid_t child;
-    status = posix_spawn_file_actions_adddup2(&actions, STDERR_FILENO, STDOUT_FILENO);
-    if (!status)
-        status = posix_spawnp(&child, compiler, &actions, NULL, command, environ);
-    posix_spawn_file_actions_destroy(&actions);
-    if (status)
-        return -status;
-    while (waitpid(child, &status, 0) < 0)
-        if (errno != EINTR)
-            return -errno;
-    return WIFEXITED(status) && (WEXITSTATUS(status) == 0 || WEXITSTATUS(status) == 3) ? 0 : -EIO;
+static void compiled_artifact(void *context, const char *path) {
+    fprintf(context, "%s\n", path);
 }
 
-static int observe(LoopCount **head, char **arguments, uint64_t threshold, const KVLangBackedge *backedge) {
+static void compiler_diagnostic(void *context, const char *level, const char *code,
+                                const char *location, const char *message) {
+    fprintf(context, "%s: %s: %s [%s]\n", location, level, message, code);
+}
+
+static int observe(LoopCount **head, const KVLangV9Compiler *compiler, uint64_t threshold, const KVLangBackedge *backedge) {
     LoopCount *loop = *head;
     while (loop && (loop->row != backedge->row || loop->ctime != backedge->ctime ||
                     strcmp(loop->function, backedge->function)))
@@ -311,11 +294,12 @@ static int observe(LoopCount **head, char **arguments, uint64_t threshold, const
         strcpy(loop->function, backedge->function);
         *head = loop;
     }
-    return ++loop->count == threshold ? compile_loop(arguments, backedge) : 0;
+    return ++loop->count == threshold ? compilevthreadloop(compiler, backedge) : 0;
 }
 
 typedef struct {
     char **arguments;
+    KVLangV9Compiler compiler;
     const char **keys;
     uint16_t reads, writes;
     uint64_t threshold, steps;
@@ -358,7 +342,7 @@ static int run(KVLangRuntime *runtime, uint64_t identifier, const Invocation *in
             status = invocation->channel && cancelled(invocation->channel, identifier) ?
                      completehostcall(runtime, identifier, -ECANCELED) : service(runtime, identifier, arguments[2]);
         } else if (status == KVLANG_BACKEDGE)
-            status = observe(&head, arguments, invocation->threshold, &backedge);
+            status = observe(&head, &invocation->compiler, invocation->threshold, &backedge);
         if (!status && steps && !--steps) status = KVLANG_SUSPENDED;
     }
     while (head) {
@@ -564,9 +548,14 @@ int main(int count, char **arguments) {
 #endif
         return 2;
     }
-    KVLangRuntime runtime = {.kvspace = kvspaceConnect(arguments[2])};
-    if (!runtime.kvspace)
-        return 1;
+    KVLangRuntime runtime = {0};
+    invocation.compiler = (KVLangV9Compiler){
+        .library = kvlangLayoutOpenLibrary(arguments[2], &runtime.kvspace),
+        .context = stderr,
+        .artifact = compiled_artifact,
+        .diagnostic = compiler_diagnostic
+    };
+    if (!invocation.compiler.library) return 1;
     int status;
     if (!strcmp(arguments[1], "resume") && !strncmp(arguments[3], "--channel=", 10)) {
         status = count == 4 ? resume_channel(&runtime, &invocation, positive_integer(arguments[3] + 10)) : -EINVAL;
@@ -575,6 +564,6 @@ int main(int count, char **arguments) {
         status = execute(&runtime, &invocation, arguments[3]);
     }
     int released = unloadrwkernels(&runtime);
-    kvspaceClose(runtime.kvspace);
+    kvlangLayoutCloseLibrary(invocation.compiler.library);
     return status < 0 || released ? 1 : 0;
 }

@@ -122,6 +122,8 @@ int bindhostoperand(KVLangRuntime *runtime, uint64_t identifier, int column, KVL
 int completehostcall(KVLangRuntime *runtime, uint64_t identifier, int status);
 int runvthread(KVLangRuntime *runtime, uint64_t identifier);
 int runvthreaduntilcall(KVLangRuntime *runtime, uint64_t identifier);
+struct KVLangV9Compiler;
+int compilevthreadloop(const struct KVLangV9Compiler *compiler, const KVLangBackedge *backedge);
 int runvthreaduntilbackedge(KVLangRuntime *runtime, uint64_t identifier, KVLangBackedge *backedge);
 int stepvthread(KVLangRuntime *runtime, uint64_t identifier);
 int vthreaderrorlocation(KVLangRuntime *runtime, uint64_t identifier, char key[4096]);
