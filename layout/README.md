@@ -117,6 +117,8 @@ bin/kvlang run "$store" /lib/inspect
 | `types/` | 坐标 | 目标类型，指令第 0 列为 `rwfunc` 或 `rwkernel` |
 | `values/` | 坐标 | 常量的原始类型和二进制值 |
 
+每次读取都会替换整个结果组，失败时先看 `error`。在 KVLang 中可以通过 `integers/{position}` 读取整数，通过 `literals/{position}` 读取其他标量的源码写法。`values/` 保留异构常量，当前可由 KVSpace 接口读取。KVLang 的动态下标只支持值类型已确定的 map。
+
 ## 读写码的架构范围
 
 读写码默认使用 `cpu`，例如 `def math/_neg(int64 #value) -> (int64 #result)`。
