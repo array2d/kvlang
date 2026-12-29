@@ -179,8 +179,11 @@ def verify_publisher(store, handle, target):
 
 
 @contextmanager
-def holder(store):
-    process = subprocess.Popen([runner, "holder", store], stdout=subprocess.PIPE, text=True)
+def holder(store, statistics=None):
+    command = [runner, "holder", store]
+    if statistics is not None:
+        command.append("--statistics")
+    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=statistics, text=True)
     try:
         if not select.select([process.stdout], [], [], 20)[0] or process.stdout.readline().strip() != f"holder ready {store}":
             raise RuntimeError("CUDA holder did not start")
@@ -621,6 +624,14 @@ def run(options, temporary):
     if options.publish:
         print(store)
     else:
+        with tempfile.TemporaryFile(mode="w+") as report:
+            with holder(store, report):
+                assert execute(store, "/lib/tutorial/activation") == ["0.0", "2.5"]
+            report.seek(0)
+            summary = report.read().strip()
+            statistics = re.fullmatch(r"cuda holder allocations=1 released=1 peak_tensor_bytes=32 peak_capacity_bytes=(\d+)", summary)
+            assert statistics and int(statistics[1]) >= 32, summary
+            print(f"PASS {summary}")
         verify_lifetime(store)
 
 

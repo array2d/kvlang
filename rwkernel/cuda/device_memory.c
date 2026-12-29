@@ -2,6 +2,7 @@
 #include "../rwkernel_slot.h"
 #include <deepx_heap_cuda.h>
 #include <cuda_runtime_api.h>
+#include <inttypes.h>
 #include <poll.h>
 #include <pthread.h>
 #include <sys/random.h>
@@ -25,6 +26,8 @@ typedef struct {
     deepx_cuda_exchange *exchange;
     pthread_mutex_t lock;
     Publication *publications;
+    uint64_t allocations, released;
+    uint64_t bytes, capacity, peak_bytes, peak_capacity;
 } Holder;
 
 typedef struct {
@@ -141,6 +144,9 @@ static int release_allocation(void *context, const kvspace_resource_identity_t *
         status = revoke_publication(item);
         if (!status) {
             *link = item->next;
+            holder->released++;
+            holder->bytes -= item->handle.length;
+            holder->capacity -= item->handle.capacity;
             free(item);
         }
     }
@@ -188,6 +194,11 @@ static int process_request(Holder *holder, const Request *message, size_t length
         if (!status) {
             item->next = holder->publications;
             holder->publications = item;
+            holder->allocations++;
+            holder->bytes += item->handle.length;
+            holder->capacity += item->handle.capacity;
+            if (holder->peak_bytes < holder->bytes) holder->peak_bytes = holder->bytes;
+            if (holder->peak_capacity < holder->capacity) holder->peak_capacity = holder->capacity;
         }
         pthread_mutex_unlock(&holder->lock);
     }
@@ -218,7 +229,7 @@ static int serve(Holder *holder, int listener, int signals) {
     }
 }
 
-int kvlang_cuda_holder(const char *connection) {
+int kvlang_cuda_holder(const char *connection, bool statistics) {
     sigset_t shutdown;
     sigemptyset(&shutdown);
     sigaddset(&shutdown, SIGINT);
@@ -240,6 +251,10 @@ int kvlang_cuda_holder(const char *connection) {
         if (!status) status = stopped;
     }
     kvspaceClose(holder.space);
+    if (statistics)
+        fprintf(stderr, "cuda holder allocations=%" PRIu64 " released=%" PRIu64
+                        " peak_tensor_bytes=%" PRIu64 " peak_capacity_bytes=%" PRIu64 "\n",
+                holder.allocations, holder.released, holder.peak_bytes, holder.peak_capacity);
     while (holder.publications) {
         Publication *item = holder.publications;
         holder.publications = item->next;

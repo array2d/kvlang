@@ -118,6 +118,8 @@ bin/kvlang resume "$store" "$vid"
 
 KVSpace v0.3.47 用受管键保存显存描述符，形状仍在 `langtype`。检查受管键用 `kvspaceReadResource` 读取快照。子函数返回时，写到调用方原键的张量继续有效。命令执行完毕后释放虚拟线程栈上的显存，保留普通键。其它进程直接删键、删树也会触发回收。holder 按分配标识撤销导出，同名新键不受影响。
 
+使用 `bin/kvlang holder "$store" --statistics` 可在退出时查看分配次数、收到回收通知后释放的次数，以及同时发布的张量有效字节与分配容量各自的峰值。容量按显卡的分配粒度向上取整，不含驱动上下文和其他进程的开销。统计只写到终端。
+
 ### 让多次预测共用权重和中间张量
 
 保持终端一的 holder 运行。在终端二用同一个 `store` 执行 [03-dot-product.kv](cuda/03-dot-product.kv) 中的函数。

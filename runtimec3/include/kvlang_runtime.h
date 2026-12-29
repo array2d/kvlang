@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
 
@@ -107,7 +108,7 @@ typedef struct KVLangDeviceMemory {
 } KVLangDeviceMemory;
 
 #ifdef KVLANG_CUDA_HOST
-int kvlang_cuda_holder(const char *connection);
+int kvlang_cuda_holder(const char *connection, bool statistics);
 int kvlang_cuda_check(const char *connection, const char *key);
 void kvlang_cuda_attach(KVLangRuntime *runtime, KVLangDeviceMemory *memory);
 int kvlang_cuda_service(KVLangRuntime *runtime, const char *connection);

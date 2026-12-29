@@ -518,8 +518,8 @@ int main(int count, char **arguments) {
         }
         return 0;
     }
-    if (count == 3 && !strcmp(arguments[1], "holder")) {
-        int status = kvlang_cuda_holder(arguments[2]);
+    if ((count == 3 || (count == 4 && !strcmp(arguments[3], "--statistics"))) && !strcmp(arguments[1], "holder")) {
+        int status = kvlang_cuda_holder(arguments[2], count == 4);
         if (status) fprintf(stderr, "kvlang holder: %s\n", strerror(-status));
         return status ? 1 : 0;
     }
@@ -561,7 +561,7 @@ int main(int count, char **arguments) {
                         "       kvlang resume <connection> --channel=<descriptor>\n"
                         "       kvlang discard <connection> <vid>\n");
 #ifdef KVLANG_CUDA_HOST
-        fprintf(stderr, "       kvlang holder <connection> [--check <key> ...]\n");
+        fprintf(stderr, "       kvlang holder <connection> [--statistics | --check <key> ...]\n");
 #endif
         return 2;
     }

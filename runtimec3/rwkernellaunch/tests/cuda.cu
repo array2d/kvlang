@@ -313,7 +313,7 @@ int main(int count, char **arguments) {
         close(ready[0]);
         assert(dup2(ready[1], STDOUT_FILENO) == STDOUT_FILENO);
         close(ready[1]);
-        _exit(kvlang_cuda_holder(store.c_str()) ? 1 : 0);
+        _exit(kvlang_cuda_holder(store.c_str(), false) ? 1 : 0);
     }
     close(ready[1]);
     char message[128];
