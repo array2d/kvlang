@@ -172,10 +172,10 @@ kvspace-frontend: stale-gate
 	@$(call kvspace_require,KVSPACE_SRC,kvspace-frontend,kvspace)
 	cmake -S "$(KVSPACE_SRC)" -B build/kvspace -DCMAKE_BUILD_TYPE=Release
 	cmake --build build/kvspace --target kvspace -j
+	find -L build/kvspace -maxdepth 1 \( -name 'libkvspace.*.dylib' -o -name 'libkvspace.so.*' \) \
+	  ! -samefile build/kvspace/libkvspace.$(SHARED_LIBRARY_SUFFIX) -exec rm -f {} +
 	mkdir -p $(LIB)
-	# 通配而不是 `.so*`：macOS 的产物是 `libkvspace.dylib`，写死 `.so` 在 darwin 上
-	# 必然 `No such file or directory`。`libkvspace.*` 两平台各自只匹配该库自己的
-	# 产物（Linux 的 `.so` / `.so.1` / `.so.1.0.0`，macOS 的 `.dylib`）。
+	rm -f $(LIB)/libkvspace.*.dylib $(LIB)/libkvspace.so.*
 	cp -P build/kvspace/libkvspace.* $(LIB)/
 
 KVLANG_XVALUE_COMMIT := $(shell python3 -c 'import json; print(json.load(open("deps.json"))["kvlangxvalue"])')

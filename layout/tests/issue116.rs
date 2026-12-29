@@ -1,6 +1,9 @@
-use std::collections::{BTreeMap, HashMap};
+mod support;
 
 use kvlanglayout::{compile, init_dirs, kvkind, Kv};
+use std::collections::{BTreeMap, HashMap};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use support::TempDirectory;
 
 fn read_tutorial(path: &str) -> String {
     std::fs::read_to_string(path)
@@ -24,31 +27,12 @@ fn slot_text(data: &[u8], lt: &str) -> String {
     }
 }
 
-struct TempStore {
-    dir: String,
-}
-
-impl Drop for TempStore {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.dir);
-    }
-}
-
-fn fresh_kv() -> (TempStore, Kv) {
-    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    let dsn = format!(
-        "shm://{}/../workspace/tmp/layout-tests/i116_{}_{seq}",
-        env!("CARGO_MANIFEST_DIR"),
-        std::process::id()
-    );
-    kvlanglayout::ffi::remove_test_store(&dsn);
-
-    let mut kv = Kv::conn(&dsn);
+fn fresh_kv() -> (TempDirectory, Kv) {
+    static SEQUENCE: AtomicUsize = AtomicUsize::new(0);
+    let sequence = SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    let store = TempDirectory::new(&format!("issue116_{sequence}"));
+    let mut kv = Kv::conn(&store.dsn());
     init_dirs(&mut kv).unwrap();
-    let store = TempStore {
-        dir: dsn.trim_start_matches("shm://").to_string(),
-    };
     (store, kv)
 }
 
@@ -213,7 +197,10 @@ fn assert_jumps_are_int64(kv: &mut Kv, fn_: &str, p: &BTreeMap<i32, Inst>) {
             let kind = kv.langtype_of(&key);
             assert_eq!(kind, "int64", "{key}");
             let target: i32 = slot_text(&value, &kind).parse().unwrap();
-            assert!(labels.values().any(|&row| row == target), "{key} -> {target}");
+            assert!(
+                labels.values().any(|&row| row == target),
+                "{key} -> {target}"
+            );
             assert!(p.contains_key(&target), "{key} -> missing {target}");
         }
     }
@@ -247,7 +234,7 @@ fn assert_no_scope_opcode(p: &BTreeMap<i32, Inst>, fn_: &str) {
     }
 }
 
-fn compile_fn(src: &str) -> (TempStore, Kv) {
+fn compile_fn(src: &str) -> (TempDirectory, Kv) {
     let (store, mut kv) = fresh_kv();
     compile(&mut kv, src).unwrap();
     (store, kv)
@@ -363,7 +350,10 @@ fn br_true_false_are_int64() {
             let kind = kv.langtype_of(&key);
             assert_eq!(kind, "int64");
             let target: i32 = slot_text(&kv.get_one(&key), &kind).parse().unwrap();
-            assert!(labels.values().any(|&row| row == target), "{key} -> {target}");
+            assert!(
+                labels.values().any(|&row| row == target),
+                "{key} -> {target}"
+            );
         }
         saw_branch = true;
     }
@@ -532,7 +522,10 @@ fn for_is_br_goto_single_plane() {
         labs.keys().any(|k| k.contains("_for_")),
         "for labels={labs:?}"
     );
-    assert!(p.values().any(|i| i.op == "_branch"), "for missing branch:\n{ir}");
+    assert!(
+        p.values().any(|i| i.op == "_branch"),
+        "for missing branch:\n{ir}"
+    );
     assert!(
         !p.values().any(|i| i.op == "_call"
             && i.reads
@@ -568,14 +561,8 @@ fn tutorial_control_files_single_plane() {
             "../tutorial/cpu/03-control/while.kv",
             &["sum_to", "first_div7", "sum_odds"][..],
         ),
-        (
-            "../tutorial/cpu/03-control/guess.kv",
-            &["guess_number"][..],
-        ),
-        (
-            "../tutorial/cpu/03-control/classify.kv",
-            &["classify"][..],
-        ),
+        ("../tutorial/cpu/03-control/guess.kv", &["guess_number"][..]),
+        ("../tutorial/cpu/03-control/classify.kv", &["classify"][..]),
         ("../tutorial/cpu/03-control/for.kv", &["test"][..]),
     ] {
         let (_store, mut kv) = fresh_kv();
