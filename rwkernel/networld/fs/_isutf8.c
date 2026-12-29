@@ -1,4 +1,4 @@
-// def networld/fs/_isutf8([]char/utf32|[]char/utf8 #path) -> (bool #result)
+// def networld/fs/_isutf8([]char/utf32|[]char/utf8 #path) -> (bool #result) on cpu
 #include "kvlang_runtime.h"
 
 static int rwkernel_networld_fs_isutf8(HostCall *call) {

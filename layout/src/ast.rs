@@ -216,14 +216,26 @@ impl Func {
     }
 }
 
+pub(crate) const RWKERNEL_LANGUAGES: [&str; 3] = ["c", "cuda", "rust"];
+
 #[derive(Clone)]
 pub enum RwkernelSource {
     C(String),
     Cuda(String),
 }
 
+impl RwkernelSource {
+    pub fn content(&self) -> (&'static str, &str) {
+        match self {
+            Self::C(source) => ("c", source),
+            Self::Cuda(source) => ("cuda", source),
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct RwkernelDecl {
+    pub architecture: String,
     pub implementation: Option<RwkernelSource>,
     pub comments: Vec<String>,
     pub sig: FuncSig,
@@ -231,13 +243,16 @@ pub struct RwkernelDecl {
 }
 
 impl RwkernelDecl {
+    pub fn origin(&self) -> &'static str {
+        if self.implementation.is_some() { "inline" } else { "file" }
+    }
+
     pub fn sig_string(&self) -> String {
         let mut definition = self.sig.sig_string("def");
+        definition.push_str(" on ");
+        definition.push_str(&self.architecture);
         if let Some(implementation) = &self.implementation {
-            let (language, source) = match implementation {
-                RwkernelSource::C(source) => ("c", source),
-                RwkernelSource::Cuda(source) => ("cuda", source),
-            };
+            let (language, source) = implementation.content();
             definition.push_str(&format!(" {{\n    {language} = {}\n}}", raw_string_lit(source)));
         }
         definition

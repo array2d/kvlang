@@ -1,4 +1,4 @@
-// def _ge(int64|float64 #left, int64|float64 #right) -> (bool #result)
+// def _ge(int64|float64 #left, int64|float64 #right) -> (bool #result) on cpu
 #include "rwkernel_argument.h"
 
 uint64_t rwkernel_ge(RWKernelArgument left, RWKernelArgument right) {

@@ -1,4 +1,4 @@
-// def string/_encode([]char/utf8|[]char/utf32|[]char/ascii #value) -> ([]char/utf8|[]char/utf32|[]char/ascii #result)
+// def string/_encode([]char/utf8|[]char/utf32|[]char/ascii #value) -> ([]char/utf8|[]char/utf32|[]char/ascii #result) on cpu
 #include "../rwkernel_slot.h"
 #include <kvlangxvalue/char_codec.h>
 

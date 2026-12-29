@@ -1,4 +1,4 @@
-// def cuda/_add(int64 #left, int64 #right) -> (int64 #result)
+// def cuda/_add(int64 #left, int64 #right) -> (int64 #result) on gpu/nvidia
 #include <stdint.h>
 
 extern "C" __global__ void _add(const uint64_t *reads, uint64_t *writes, uint64_t rows) {

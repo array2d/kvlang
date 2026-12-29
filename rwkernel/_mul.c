@@ -1,4 +1,4 @@
-// def _mul(int64|float64 #left, int64|float64 #right) -> (int64|float64 #result)
+// def _mul(int64|float64 #left, int64|float64 #right) -> (int64|float64 #result) on cpu
 #include "rwkernel_argument.h"
 
 RWKernelArgument rwkernel_mul(RWKernelArgument left, RWKernelArgument right) {

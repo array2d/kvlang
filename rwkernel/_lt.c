@@ -1,4 +1,4 @@
-// def _lt(int64|float64 #left, int64|float64 #right) -> (bool #result)
+// def _lt(int64|float64 #left, int64|float64 #right) -> (bool #result) on cpu
 #include "rwkernel_argument.h"
 
 uint64_t rwkernel_lt(RWKernelArgument left, RWKernelArgument right) {

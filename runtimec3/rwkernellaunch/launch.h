@@ -37,6 +37,7 @@ typedef struct RWKernel {
     RWKernelArgument (*dispatch)(const uint64_t *, const uint8_t *);
     struct RWKernel *next;
     Source *sources;
+    kvspace_anchor_t library;
     kvspace_anchor_t definition;
     kvspace_anchor_t parameters;
     RWKernelPage *page;
@@ -52,7 +53,7 @@ struct RWKernelPage {
 struct RWKernelTarget {
     const char *architecture;
     const char *path;
-    const char *implementation;
+    const char *language;
     int (*prepare)(KVLangRuntime *, RWKernel *, const RWKernelTarget *, const uint8_t *, uint64_t, bool);
     int (*execute)(KVLangRuntime *, const RWKernel *, const uint64_t *, uint64_t *, size_t, uint8_t *, const KVLangBindings *);
     int (*unload)(RWKernelPage *);

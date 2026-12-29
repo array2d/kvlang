@@ -331,7 +331,7 @@ static int prepare_cuda(KVLangRuntime *runtime, RWKernel *kernel, const RWKernel
 
 const RWKernelTarget *rwkernel_cuda_target(void) {
 #define CUDA_TARGET(family, code) {{ "gpu/nvidia/" #family "/sm_" #code, "gpu/sm_" #code, \
-                                     "/.implementation/cuda", prepare_cuda, execute_cuda, unload_cuda }, code}
+                                     "cuda", prepare_cuda, execute_cuda, unload_cuda }, code}
     static const CudaTarget targets[] = {
         CUDA_TARGET(turing, 75),
         CUDA_TARGET(ampere, 80),

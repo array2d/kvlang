@@ -1,4 +1,4 @@
-// def string/_find([]char/utf32 #text, []char/utf32 #pattern) -> (int64 #position)
+// def string/_find([]char/utf32 #text, []char/utf32 #pattern) -> (int64 #position) on cpu
 #include <stdint.h>
 
 static int64_t rwkernel_find(const uint8_t *text, uint64_t length, const uint8_t *pattern, uint64_t pattern_length) {

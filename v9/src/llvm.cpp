@@ -93,10 +93,10 @@ static std::unique_ptr<Module> clangSource(llvm::LLVMContext &context, const Imp
     static auto headers = compilerHeaders();
     auto files = llvm::makeIntrusiveRefCnt<llvm::vfs::OverlayFileSystem>(headers);
     auto tree = llvm::makeIntrusiveRefCnt<llvm::vfs::InMemoryFileSystem>();
-    for (auto &[path, bytes] : entry.files)
+    for (auto &[path, bytes] : entry.source.files)
         tree->addFile(path, 0, llvm::MemoryBuffer::getMemBuffer(path == key ? source : bytes));
     auto root = key.substr(0, key.rfind('/') + 1);
-    if (entry.files.contains(root + "rwkernel_argument.h"))
+    if (entry.source.files.contains(root + "rwkernel_argument.h"))
         tree->addHardLink(root + "../rwkernel_argument.h", root + "rwkernel_argument.h");
     files->pushOverlay(tree);
     clang::FileSystemOptions locations;
@@ -260,8 +260,8 @@ static llvm::Function *importSource(Module &module, const Implementation &entry,
         parameters = prototype = "const uint8_t *left,uint64_t left_length,const uint8_t *right,uint64_t right_length";
         arguments = "left,left_length,right,right_length";
     }
-    string key = cSourceKey(entry.name);
-    string source = "#include <stdint.h>\n#line 1 \"" + key + "\"\n" + entry.files.at(key) + "\n" + result +
+    const auto &key = entry.source.main;
+    string source = "#include <stdint.h>\n#line 1 \"" + key + "\"\n" + entry.source.files.at(key) + "\n" + result +
                     " rwkernel" + leaf + "(" + (prototype.empty() ? "void" : prototype) + ");\n";
     string call = "rwkernel" + leaf + "(" + arguments + ")";
     if (!standalone) {

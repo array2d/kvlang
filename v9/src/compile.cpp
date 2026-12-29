@@ -76,6 +76,9 @@ uint8_t argumentMask(const string &type) {
 
 static void requireCompute(const Library &library, const string &name) {
     auto target = library.implementationTarget(name);
+    if (target.empty() && library.find("/lib/" + name))
+        throw Unsupported("no C implementation of " + name + " for " RWKERNEL_CPU_ARCHITECTURE,
+                          "/lib/" + name, "unsupported-architecture");
     if (target.empty())
         throw Unsupported("unsupported rwkernel " + name + ". No C implementation registered in /lib/" + name,
                           {}, "missing-rwkernel");
@@ -85,9 +88,10 @@ static void requireCompute(const Library &library, const string &name) {
 }
 
 static Implementation readImplementation(const Library &library, Kernel &kernel, const string &name) {
+    if (!kernel.standalone()) library.requireNative(name);
     requireCompute(library, name);
     string base = "/lib/" + name;
-    string dependency = name + "/.implementation/c";
+    string dependency = library.implementation(name);
     string prefix = "/lib/" + dependency;
     auto time = library.ctime(dependency);
     string compiler = library.text(prefix + "/compiler");
@@ -96,7 +100,7 @@ static Implementation readImplementation(const Library &library, Kernel &kernel,
     require(signature.size() == 5 && signature.substr(2) == string("\1\0\0", 3),
             base + ": expected fixed inputs and one scalar output");
     unsigned count = uint8_t(signature[0]) | (uint8_t(signature[1]) << 8);
-    Implementation entry{name, library.parameter(base, 1), library.sources(name).files, {}, {}};
+    Implementation entry{name, library.parameter(base, 1), library.sources(name), {}, {}};
     argumentMask(entry.result);
     entry.unionResult = entry.result.contains('|');
     for (unsigned i = 1; i <= count; ++i) {
@@ -141,7 +145,7 @@ static void arrayAccess(const Library &library, Kernel &kernel, Instruction &ste
     require(loopInput(type) == RWKERNEL_READ_ARRAY && !array.name.empty(), "expected a compact array");
     auto end = type.data() + type.find(']');
     string element(end + 1);
-    require(library.text(base + "/.implementation/c/target") == "slot", "expected array slot kernel");
+    require(library.implementationTarget(step.target) == "slot", "expected array slot kernel");
     auto signature = library.text(base, "def rwkernel");
     auto input = library.parameter(base, -1);
     auto output = library.parameter(base, 1);
@@ -400,8 +404,8 @@ static void stringAccess(const Library &library, Kernel &kernel, Instruction &st
         auto entry = std::ranges::find(kernel.implementations, step.target, &Implementation::name);
         step.implementation = "implementation" + to_string(entry - kernel.implementations.begin());
         if (entry == kernel.implementations.end()) {
-            require(library.text(base + "/.implementation/c/compiler") == "clang", "expected clang for " + step.target);
-            kernel.implementations.push_back({step.target, output, library.sources(step.target).files, {}, {}});
+            require(library.text("/lib/" + library.implementation(step.target) + "/compiler") == "clang", "expected clang for " + step.target);
+            kernel.implementations.push_back({step.target, output, library.sources(step.target), {}, {}});
         }
     }
 }

@@ -54,7 +54,7 @@ class Anchor(ctypes.Structure):
 
 
 class Target(ctypes.Structure):
-    _fields_ = [("architecture", ctypes.c_char_p), ("path", ctypes.c_char_p), ("implementation", ctypes.c_char_p)]
+    _fields_ = [("architecture", ctypes.c_char_p), ("path", ctypes.c_char_p), ("language", ctypes.c_char_p)]
 
 
 def check(status, key):
@@ -152,6 +152,74 @@ def publish(store, name, launch=None, *, check_only=False):
     if launch:
         command.append("--launch=" + ",".join(map(str, launch)))
     subprocess.run(command, check=True)
+
+
+def verify_architectures(store, handle, target, compile_cpu):
+    signature = 'def arithmetic/_sum(int64 #left, int64 #right) -> (int64 #result)'
+    host = '''{ c = r#"#include <stdint.h>
+static uint64_t rwkernel_sum(uint64_t left, uint64_t right) { return left + right; }"# }'''
+    device = '''{ cuda = r#"#include <stdint.h>
+extern "C" __global__ void _sum(const uint64_t *reads, uint64_t *writes, uint64_t rows) {
+    uint64_t index = blockIdx.x * blockDim.x + threadIdx.x;
+    if (index < rows) writes[index] = reads[2 * index] + reads[2 * index + 1];
+}"# }'''
+    nvidia = "gpu/nvidia"
+    hopper = nvidia + "/hopper/sm_90"
+    turing = nvidia + "/turing/sm_75"
+    name = "/lib/arithmetic/_sum"
+    caller = '''def total(*int64 #left, *int64 #right) -> (*int64 #result) {
+        arithmetic/_sum(*left, *right) -> *result
+    }
+    def calculate() -> () {
+        total(17, 25) -> answer:int64
+        _println(answer)
+    }'''
+
+    def register(*parts):
+        subprocess.run([layout, "/dev/stdin", store], input="\n".join(parts), text=True, check=True)
+
+    def select(architecture):
+        return subprocess.run([publisher, "check", store, "--arch=" + architecture, name],
+                              text=True, capture_output=True)
+
+    register(signature + " on cpu " + host, signature + " on " + hopper + " " + device, caller)
+    entry = Definition(handle, "arithmetic/_sum")
+    assert space.kvspaceResolveOffset(*entry.path(b".isa"), ctypes.byref(length())) == -errno.ENOENT
+    for other in (turing, hopper + "0"):
+        result = select(other)
+        assert result.returncode and other in result.stderr, result
+    if target and target.architecture.decode() != hopper:
+        rejected = subprocess.run([publisher, "publish", store, name], capture_output=True)
+        assert rejected.returncode and target.architecture in rejected.stderr, rejected
+    register(signature + " on " + nvidia + " " + device)
+    for architecture, selected in ((turing, nvidia), (hopper, hopper), (hopper + "0", nvidia)):
+        result = select(architecture)
+        assert not result.returncode and result.stdout.rstrip().endswith(f".src/{selected}/cuda/sum.cu"), result
+    if compile_cpu:
+        compiler = project / "bin/v9"
+        subprocess.run([compiler, "compile", store, name], check=True)
+        native = entry.read(b".isa")
+        assert native.startswith(b"cpu/")
+        subprocess.run([compiler, "compile", store, "/lib/total"], check=True)
+        assert Definition(handle, "_total").read(b".isa") == native
+        assert execute(store, "/lib/calculate") == ["42"]
+    if target:
+        publish(store, "arithmetic/_sum")
+        assert entry.read(b".isa") == target.architecture
+        assert execute(store, "/lib/calculate") == ["42"]
+        other = turing if target.architecture.decode() == hopper else hopper
+        rejected = subprocess.run([publisher, "publish", store, "--arch=" + other, name], capture_output=True)
+        assert rejected.returncode and target.architecture in rejected.stderr, rejected
+        assert entry.read(b".isa") == target.architecture
+        if compile_cpu:
+            rejected = subprocess.run([compiler, "check", store, "/lib/total"], capture_output=True)
+            assert rejected.returncode and target.architecture in rejected.stderr, rejected
+            subprocess.run([compiler, "compile", store, name, "--no-publish"], check=True)
+            assert entry.read(b".isa") == target.architecture
+            subprocess.run([compiler, "compile", store, name], check=True)
+            assert entry.read(b".isa") == native
+            assert execute(store, "/lib/calculate") == ["42"]
+    print("PASS shared signature, architecture selection and rejection outside the declared scope")
 
 
 def verify_publisher(store, handle, target):
@@ -364,7 +432,7 @@ def verify_resume(store, handle, example, inputs, output, expected, printed):
 
 
 def layout_pairs(store, operation):
-    source = '''def cuda/_pairs([4]float64 #values) -> ([2]float64 #sums) {
+    source = '''def cuda/_pairs([4]float64 #values) -> ([2]float64 #sums) on gpu/nvidia {
         cuda = r#"extern "C" __global__ void _pairs(const double *values, double *sums) {
     extern __shared__ double pair[];
     unsigned member = threadIdx.y;
@@ -397,7 +465,7 @@ def verify_launch_geometry(store, handle, target, shape):
 
 
 def publish_features(store, counts, check_only):
-    source = '''def cuda/_scale(float64 #factor) -> (inplace []float64 #values) {
+    source = '''def cuda/_scale(float64 #factor) -> (inplace []float64 #values) on gpu/nvidia {
         cuda = r#"extern "C" __global__ void _scale(double factor, double *values, unsigned long long count) {
     unsigned index = blockIdx.x * blockDim.x + threadIdx.x;
     if (index < count) values[index] *= factor;
@@ -590,6 +658,7 @@ def run(options, temporary):
         subprocess.run([publisher, "check" if options.layout_only else "publish", store,
                         *(f"/lib/cuda/{kernel.stem}" for kernel in kernels)], check=True)
         if not options.publish:
+            verify_architectures(store, handle, target, options.v9)
             verify_publisher(store, handle, target)
             layout_pairs(store, "+")
             publish(store, "cuda/_pairs", launch, check_only=options.layout_only)
@@ -637,6 +706,7 @@ def run(options, temporary):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
+    parser.add_argument("--v9", action="store_true")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--layout-only", action="store_true")
     mode.add_argument("--publish", type=Path, metavar="NEW_DIRECTORY")

@@ -1,4 +1,4 @@
-// def _gt(int64|float64 #left, int64|float64 #right) -> (bool #result)
+// def _gt(int64|float64 #left, int64|float64 #right) -> (bool #result) on cpu
 #include "rwkernel_argument.h"
 
 uint64_t rwkernel_gt(RWKernelArgument left, RWKernelArgument right) {

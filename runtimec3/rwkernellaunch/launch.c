@@ -30,22 +30,28 @@ typedef struct {
     const uint8_t *wire;
 } RWKernelImage;
 
-static int select_image(void *space, RWKernelImage *image) {
+static int selected_architecture(void *space, const kvspace_anchor_t *directory, const char *path, KVLangSlice *architecture) {
     uint64_t offset;
-    int status = kvspaceResolveOffset(space, ".isa", 4, &image->definition, KVSPACE_TEXT_LITERAL, &offset);
-    if (status) return status == -ENOENT ? -ESTALE : status;
+    int status = kvspaceResolveOffset(space, path, strlen(path), directory, KVSPACE_TEXT_LITERAL, &offset);
+    if (status) return status;
     const uint8_t *wire = kvspaceXvalueInProcessAddress(space) + offset;
     const uint8_t *type;
     if (kvlangXvalueAttrLangtype(wire, &type) != 11 || memcmp(type, "[]char/utf8", 11)) return -EBADMSG;
-    const uint8_t *architecture = wire + KVSPACE_XVALUE_HEAD_LEN;
-    size_t length = ((const kvspaceXvalueHead *)wire)->bodylen;
+    *architecture = (KVLangSlice){wire + KVSPACE_XVALUE_HEAD_LEN, ((const kvspaceXvalueHead *)wire)->bodylen};
+    return 0;
+}
+
+static int select_image(void *space, RWKernelImage *image) {
+    KVLangSlice architecture;
+    int status = selected_architecture(space, &image->definition, ".isa", &architecture);
+    if (status) return status == -ENOENT ? -ESTALE : status;
     const RWKernelTarget *target = &rwkernel_native;
 #ifdef KVLANG_CUDA
-    if (length >= 4 && !memcmp(architecture, "gpu/", 4)) target = rwkernel_cuda_target();
+    if (architecture.length >= 4 && !memcmp(architecture.data, "gpu/", 4)) target = rwkernel_cuda_target();
 #endif
-    if (!target || length != strlen(target->architecture) || memcmp(architecture, target->architecture, length))
-        return -ENOEXEC;
+    if (!target || !slot_is(architecture, target->architecture)) return -ENOEXEC;
     image->target = target;
+    uint64_t offset;
     status = kvspaceResolveOffset(space, target->path, strlen(target->path), &image->definition, KVSPACE_TEXT_LITERAL, &offset);
     if (status) return status;
     image->wire = kvspaceXvalueInProcessAddress(space) + offset;
@@ -75,7 +81,7 @@ static int publication(const RWKernelImage *image, uint64_t total, int64_t *time
     return 0;
 }
 
-static int check_sources(void *kvspace, const RWKernel *kernel) {
+static int check_sources(void *kvspace, const RWKernel *kernel, const RWKernelTarget *target) {
     for (const Source *source = kernel->sources; source; source = source->next) {
         uint64_t offset;
         if (!source->ctime) {
@@ -83,6 +89,24 @@ static int check_sources(void *kvspace, const RWKernel *kernel) {
                                               &source->directory, KVSPACE_TEXT_STRICT, &offset);
             if (status != -ENOENT) return status ? status : -ESTALE;
             continue;
+        }
+        const char *implementation = strstr(source->name, "/.implementation/");
+        if (implementation) {
+            size_t length = implementation - source->name;
+            char name[length + 1], selected[RWKERNEL_BINDING_CAPACITY];
+            memcpy(name, source->name, length);
+            name[length] = 0;
+            int status = rwkernel_implementation(kvspace, &kernel->library, name, target->language,
+                                                  target->architecture, selected, &offset);
+            if (status) return status == -ENOENT ? -ENOEXEC : status;
+            if (strcmp(selected, source->name)) return -ESTALE;
+            if (source != kernel->sources) {
+                strcpy(selected + length, "/.isa");
+                KVLangSlice architecture;
+                status = selected_architecture(kvspace, &kernel->library, selected, &architecture);
+                if (!status && !slot_is(architecture, target->architecture)) return -ESTALE;
+                if (status && status != -ENOENT) return status;
+            }
         }
         int status = kvspaceResolveOffset(kvspace, "‥ctime", 8, &source->directory, KVSPACE_TEXT_LITERAL, &offset);
         if (status)
@@ -123,10 +147,10 @@ static int bind_sources(void *space, kvspace_anchor_t library, RWKernel *kernel,
             if (region) {
                 if (owner_length != size || memcmp(function, name, size)) return -ENOEXEC;
             } else if (size > owner_length && !memcmp(function, name, owner_length) &&
-                       !strcmp((const char *)function + owner_length, target->implementation)) {
+                       !strncmp((const char *)function + owner_length, "/.implementation/", sizeof "/.implementation/" - 1)) {
                 if (terminator + 1 != end || (target == &rwkernel_native && kernel->write_count != 1))
                     return -ENOEXEC;
-            } else if (size + 1 != owner_length || memcmp(function, name, package_length) ||
+            } else if (target != &rwkernel_native || size + 1 != owner_length || memcmp(function, name, package_length) ||
                        memcmp(function + package_length, symbol + 1, size - package_length)) {
                 return -ENOEXEC;
             }
@@ -223,6 +247,7 @@ static int prepare_code(KVLangRuntime *runtime, RWKernelRequest request, bool lo
     if (!kernel)
         return -ENOMEM;
     kernel->name = strcpy((char *)(kernel + 1), name);
+    kernel->library = library;
     kernel->definition = image.definition;
     kernel->publication = timestamp;
     kernel->read_count = counts[0] | (counts[1] << 8);
@@ -237,7 +262,7 @@ static int prepare_code(KVLangRuntime *runtime, RWKernelRequest request, bool lo
     }
     status = bind_sources(runtime->kvspace, library, kernel, image.target, sources, sources_length);
     if (!status && !matches_owner(kernel, request.owner)) status = -ENOEXEC;
-    if (!status) status = check_sources(runtime->kvspace, kernel);
+    if (!status) status = check_sources(runtime->kvspace, kernel, image.target);
     if (!status && !region && (image.target != &rwkernel_native || (kernel->flags & RWKERNEL_BOUND_FRAME)))
         status = kvspaceAnchorOf(runtime->kvspace, ".param/", 7, &kernel->definition, KVSPACE_TEXT_LITERAL, &kernel->parameters);
     if (!status) status = image.target->prepare(runtime, kernel, image.target, wire, total, load);
@@ -259,7 +284,7 @@ static int check_entry(void *space, const RWKernel *kernel) {
     status = publication(&image, kvspaceXvalueHeadTotalLen((const kvspaceXvalueHead *)image.wire), &timestamp);
     if (status) return status;
     if (timestamp != kernel->publication) return -ESTALE;
-    return check_sources(space, kernel);
+    return check_sources(space, kernel, image.target);
 }
 
 static int bind_kernel(KVLangRuntime *runtime, RWKernelRequest request, const RWKernel **result) {

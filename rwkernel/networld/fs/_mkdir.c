@@ -1,4 +1,4 @@
-// def networld/fs/_mkdir([]char/utf32|[]char/utf8 #path) -> (int64 #result)
+// def networld/fs/_mkdir([]char/utf32|[]char/utf8 #path) -> (int64 #result) on cpu
 #include "kvlang_runtime.h"
 
 static int rwkernel_networld_fs_mkdir(HostCall *call) {

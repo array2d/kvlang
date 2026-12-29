@@ -1,4 +1,4 @@
-// def compactarray/_numel([+]int64|[+]float64 #array) -> (int64 #count)
+// def compactarray/_numel([+]int64|[+]float64 #array) -> (int64 #count) on cpu
 #include "../rwkernel_slot.h"
 
 static int rwkernel_compactarray_numel(const RWKernelCall *call) {

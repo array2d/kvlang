@@ -1,4 +1,4 @@
-// def compactarray/_reshape(int64... #dimensions) -> (inplace [+]int64|[+]float64 #array)
+// def compactarray/_reshape(int64... #dimensions) -> (inplace [+]int64|[+]float64 #array) on cpu
 #include "../rwkernel_slot.h"
 
 static int rwkernel_compactarray_reshape(const RWKernelCall *call) {

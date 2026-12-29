@@ -1,4 +1,4 @@
-// def compactarray/_set(int64|float64... #operands) -> ([+]int64|[+]float64 #array)
+// def compactarray/_set(int64|float64... #operands) -> ([+]int64|[+]float64 #array) on cpu
 #include "../rwkernel_slot.h"
 
 static int rwkernel_compactarray_set(const RWKernelCall *call) {

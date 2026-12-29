@@ -57,12 +57,10 @@ fn main() {
             die("usage: kvlanglayout rwkernel <dsn> <clang|gcc|rustc|nvcc> [--host] <source>...");
         }
         let mut kv = open_store(&args[2]);
-        for path in &args[first..] {
-            let source = read_src(path);
-            let path = std::path::Path::new(path);
-            kvlanglayout::code::register_rwkernel(&mut kv, path, &args[3], &source, host)
-                .unwrap_or_else(|error| die(&format!("{}: {error}", path.display())));
-        }
+        let sources = args[first..].iter().map(|path| (std::path::Path::new(path), read_src(path)))
+            .collect::<Vec<_>>();
+        let batch = sources.iter().map(|(path, source)| (*path, args[3].as_str(), source.as_str(), host));
+        kvlanglayout::code::register_rwkernels(&mut kv, batch).unwrap_or_else(|error| die(&error));
         return;
     }
     if args.len() >= 3 && args[1] == "vet" {

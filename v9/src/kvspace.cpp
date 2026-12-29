@@ -1,4 +1,5 @@
 #include "compiler.hpp"
+#include <architecture.h>
 #include <bit>
 #include <charconv>
 #include <chrono>
@@ -12,9 +13,6 @@
 
 namespace v9 {
 static_assert(std::endian::native == std::endian::little);
-
-extern "C" int kvlangLayoutPublishDefinition(LayoutLibrary *, const char *, const char *, char *, uint32_t);
-extern "C" LayoutLibrary *kvlangLayoutOpenLibrary(const char *, void **);
 
 Library::Library(const string &connection, Diagnostics &output)
     : diagnostics(output), layout(kvlangLayoutOpenLibrary(connection.c_str(), &space), kvlangLayoutCloseLibrary) {
@@ -71,13 +69,35 @@ vector<string> Library::members(const string &base) const {
     return result;
 }
 
+string Library::implementation(const string &name) const {
+    char binding[RWKERNEL_BINDING_CAPACITY];
+    uint64_t offset;
+    int status = rwkernel_implementation(space, &library, name.c_str(), "c", RWKERNEL_CPU_ARCHITECTURE, binding, &offset);
+    if (status == -ENOENT) return {};
+    if (status) throw Failure("cannot resolve implementation " + to_string(status), "invalid-target", "/lib/" + name);
+    return binding;
+}
+
+void Library::requireNative(const string &name) const {
+    auto path = name + "/.isa";
+    auto [kind, architecture] = read(library, path.data(), path.size(), KVSPACE_TEXT_STRICT);
+    if (!kind.empty() && (kind != "[]char/utf8" || architecture != RWKERNEL_CPU_ARCHITECTURE))
+        throw Unsupported("cannot fuse " + name + " bound to " + architecture + " for " RWKERNEL_CPU_ARCHITECTURE,
+                          "/lib/" + path, "unsupported-architecture");
+}
+
 const ImplementationSources &Library::sources(const string &name) const {
     auto found = sourceTrees.find(name);
     if (found != sourceTrees.end()) return found->second;
-    auto main = cSourceKey(name);
-    if (!find(main)) throw Failure("missing main C source", "invalid-source", main);
+    const auto binding = implementation(name);
+    if (binding.empty()) throw Unsupported("no C implementation for " RWKERNEL_CPU_ARCHITECTURE, "/lib/" + name, "unsupported-architecture");
+    auto root = name + "/.src" + binding.substr(name.size() + sizeof("/.implementation") - 1);
     ImplementationSources sources;
-    vector<string> pending{name + "/.src/c/"};
+    auto &main = sources.main;
+    auto symbol = name.substr(name.rfind('/') + 1);
+    main = "/lib/" + root + "/" + symbol.substr(1) + ".c";
+    if (!find(main)) throw Failure("missing main C source", "invalid-source", main);
+    vector<string> pending{root + "/"};
     while (!pending.empty()) {
         auto base = std::move(pending.back());
         pending.pop_back();
@@ -93,7 +113,7 @@ const ImplementationSources &Library::sources(const string &name) const {
     for (auto &[file, bytes] : sources.files)
         if (file != main) hash.add(llvm::StringRef(file).drop_front(prefix), bytes);
     sources.digest = hash.final();
-    auto path = name + "/.implementation/c/target";
+    auto path = binding + "/target";
     uint64_t offset;
     if (kvspaceResolveOffset(space, path.data(), path.size(), &library, KVSPACE_TEXT_STRICT, &offset))
         throw Failure("implementation changed during analysis", "stale-entry", "/lib/" + path);
@@ -116,7 +136,7 @@ vector<string> Library::targets(const string &path, bool functionsOnly) const {
         pending.pop_back();
         for (auto &member : members(base)) {
             if (member == ".src" ||
-                (!functionsOnly && member == ".implementation/" && find("/lib/" + base + ".implementation/c/target")))
+                (!functionsOnly && member == ".implementation/" && !implementation(base.substr(0, base.size() - 1)).empty()))
                 result.push_back("/lib/" + base.substr(0, base.size() - 1));
             else if (member.ends_with('/') && !member.starts_with('.'))
                 pending.push_back(base + member);
@@ -163,8 +183,9 @@ string Library::parameter(const string &base, int32_t column, const Operand *sou
 }
 
 string Library::implementationTarget(const string &name) const {
-    string path = "/lib/" + name + "/.implementation/c/target";
-    if (!find(path)) return {};
+    auto binding = implementation(name);
+    if (binding.empty()) return {};
+    string path = "/lib/" + binding + "/target";
     auto target = text(path);
     if (target != "compute" && target != "slot" && target != "host")
         throw Failure("unknown execution target " + target, "invalid-target", path);
@@ -172,24 +193,23 @@ string Library::implementationTarget(const string &name) const {
 }
 
 void Library::bindBuiltin(Kernel &kernel, const string &name) const {
-    auto dependency = name + "/.implementation/c";
     bool registered = find("/lib/" + name);
-    if (!registered) dependency = name;
+    auto dependency = registered ? implementation(name) : name;
+    if (dependency.empty()) throw Unsupported("no C implementation for " RWKERNEL_CPU_ARCHITECTURE, "/lib/" + name, "unsupported-architecture");
     if (std::ranges::find(kernel.sources, dependency, &std::pair<string, int64_t>::first) != kernel.sources.end()) return;
     if (!registered) {
         kernel.sources.emplace_back(name, 0);
         return;
     }
+    requireNative(name);
     static const std::map<string, const char *> builtins{
 #include "rwkernel_entries.h"
     };
-    auto path = dependency + "/target";
-    if (!find("/lib/" + path)) throw Unsupported("missing C implementation for " + name, "/lib/" + path);
     int64_t timestamp = ctime(dependency);
     auto &digest = sources(name).digest;
     if (!builtins.contains(name) || std::memcmp(builtins.at(name), digest.data(), digest.size()))
         throw Unsupported("registered source differs from built-in semantics for " + name,
-                          "/lib/" + name + "/.src/c/", "source-mismatch");
+                          sources(name).main, "source-mismatch");
     kernel.sources.emplace_back(dependency, timestamp);
 }
 
@@ -214,9 +234,6 @@ template <class T> static T number(const string &bytes, size_t start = 0) {
 int64_t Library::ctime(const string &name) const {
     return number<int64_t>(text("/lib/" + name + "/‥ctime", "int64"));
 }
-
-using SourceVisitor = void (*)(void *, uint32_t, int32_t, const char *, size_t, const char *, size_t, uint64_t, int32_t, int32_t, const char *, size_t);
-extern "C" int kvlangLayoutVisitSource(LayoutLibrary *, const char *, const char *, size_t, void *, SourceVisitor, char *, uint32_t);
 
 static void collectSource(void *context, uint32_t row, int32_t column, const char *name, size_t length,
                           const char *kind, size_t size, uint64_t bits, int32_t line, int32_t sourceColumn,
@@ -375,7 +392,7 @@ std::array<uint8_t, 32> Library::compilationDigest(const Kernel &kernel, const u
         hash.addRange(entry.inputs);
         for (int column = -int(entry.inputs.size()); column <= 1; ++column)
             if (column) hash.add(parameterRecord("/lib/" + entry.name, column));
-        hash.addRange(entry.files);
+        hash.addRange(entry.source.files);
     }
     auto head = reinterpret_cast<const kvspaceXvalueHead *>(wire);
     auto attributes = kvspaceXvalueHeadAttrsLen(head) - compilationAttribute;
@@ -427,6 +444,13 @@ bool Library::reusable(const Kernel &kernel) const {
 
 void Library::verifyDependencies(const Kernel &kernel) const {
     for (auto &[source, time] : kernel.sources) {
+        auto marker = source.find("/.implementation/");
+        if (marker != string::npos) {
+            auto name = source.substr(0, marker);
+            if (!kernel.standalone()) requireNative(name);
+            if (implementation(name) != source)
+                throw Failure("implementation changed during compilation", "stale-entry", "/lib/" + source);
+        }
         auto path = time ? source + "/‥ctime" : source;
         auto [type, bytes] = read(library, path.data(), path.size(), KVSPACE_TEXT_STRICT);
         if (!time ? !type.empty() : type != "int64" || bytes.size() != sizeof time || number<int64_t>(bytes) != time)

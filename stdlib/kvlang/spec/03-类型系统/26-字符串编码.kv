@@ -14,7 +14,7 @@ KVSpace 的文本键和指针中的路径文本使用 UTF-8。字符串值可以
 ## 二、同编码连接
 
 ```
-def string/_concat([]char/utf8|[]char/utf32|[]char/ascii #left, []char/utf8|[]char/utf32|[]char/ascii #right) -> ([]char/utf8|[]char/utf32|[]char/ascii #result)
+def string/_concat([]char/utf8|[]char/utf32|[]char/ascii #left, []char/utf8|[]char/utf32|[]char/ascii #right) -> ([]char/utf8|[]char/utf32|[]char/ascii #result) on cpu
 ```
 
 `|` 表达单个位置允许哪些类型。连接还要求**两个输入和输出的编码相同**。长度可以不同，空串保留自己的编码。结果按原编码依次存放两个输入的内容，不隐式转码。

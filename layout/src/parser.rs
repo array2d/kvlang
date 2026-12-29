@@ -414,6 +414,34 @@ impl Parser {
         f.package = prev_pkg;
     }
 
+    fn parse_architecture(&mut self, name: &str) -> String {
+        self.skip_newlines_and_comments();
+        let marker = self.peek();
+        if marker.kind != Kind::Ident || marker.value != "on" {
+            self.error_at(marker.pos, format!("{name}: 读写码必须在写参后声明目标架构，例如 on cpu 或 on gpu/nvidia"));
+            return String::new();
+        }
+        self.advance();
+        let start = self.peek();
+        if start.kind != Kind::Ident {
+            self.error_at(start.pos, format!("{name}: on 后需要完整的架构路径"));
+            return String::new();
+        }
+        let architecture = self.qualified_name();
+        let next = self.peek();
+        let attached = next.kind == Kind::Comment && next.pos.col == start.pos.col + architecture.len() as i32;
+        if !matches!(architecture.split('/').next(), Some("cpu" | "gpu"))
+            || !architecture.split('/').all(|part| part.starts_with(|c: char| c.is_ascii_lowercase())
+                && part.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_'))
+            || attached || !matches!(next.kind, Kind::LBrace | Kind::Comment | Kind::Newline | Kind::EOF | Kind::RBrace)
+        {
+            self.error_at(start.pos, format!("{name}: on 后必须是以 cpu 或 gpu 开始的架构路径"));
+        } else if let Some(language) = architecture.split('/').find(|part| ast::RWKERNEL_LANGUAGES.contains(part)) {
+            self.error_at(start.pos, format!("{name}: 实现语言 {language} 不能作为架构路径段"));
+        }
+        architecture
+    }
+
     fn parse_definition(&mut self, file: &mut ast::File, package: &str, comments: Vec<String>) {
         let start = self.advance().pos;
         let position = self.peek().pos;
@@ -448,6 +476,7 @@ impl Parser {
         let returns = self.parse_parameters(&name, false, &mut names);
         let sig = FuncSig { name, params, returns };
         if is_kernel {
+            let architecture = self.parse_architecture(&sig.name);
             let implementation = if self.next_statement_token(0).kind == Kind::LBrace {
                 self.skip_newlines_and_comments();
                 self.advance();
@@ -477,11 +506,16 @@ impl Parser {
                     }
                 }
             } else { None };
-            file.rwkernel_decls.push(RwkernelDecl { comments, sig, pkg, implementation });
+            file.rwkernel_decls.push(RwkernelDecl { comments, sig, pkg, architecture, implementation });
             return;
         }
         self.ptr_params = sig.params.iter().chain(&sig.returns).map(|p| p.name.clone()).collect();
         self.skip_newlines_and_comments();
+        if self.peek().value == "on" {
+            self.error_at(self.peek().pos, format!("{}: 普通函数不能声明 on 架构", sig.name));
+            self.parse_architecture(&sig.name);
+            self.skip_newlines_and_comments();
+        }
         self.expect(Kind::LBrace);
         let outer_flow = std::mem::take(&mut self.flow);
         let body = self.parse_body();
@@ -1386,6 +1420,10 @@ impl Parser {
             };
             if symbol::rwkernel_instruction_basename(&name) == "_" {
                 self.error_at(self.peek().pos, "调用名末段不能是 _".into());
+            }
+            if self.peek().value == "on" {
+                self.error_at(self.peek().pos, format!("{name}: 调用处不能声明 on 架构"));
+                self.parse_architecture(&name);
             }
             if name == "isnullptr" {
                 let valid = matches!(args.as_slice(), [parameter] if bare_ptr_param(self, parameter).is_some());

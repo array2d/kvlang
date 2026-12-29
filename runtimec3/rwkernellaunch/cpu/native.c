@@ -284,7 +284,7 @@ static int execute_native(KVLangRuntime *runtime, const RWKernel *kernel, const 
 const RWKernelTarget rwkernel_native = {
     .architecture = RWKERNEL_CPU_ARCHITECTURE,
     .path = RWKERNEL_CPU_PATH,
-    .implementation = "/.implementation/c",
+    .language = "c",
     .prepare = prepare_native,
     .execute = execute_native,
     .unload = unload_native,

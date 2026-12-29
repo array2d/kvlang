@@ -42,7 +42,7 @@ KVSPACE="$store" bin/kvspace tree /lib/_max/
 KVSPACE="$store" bin/kvspace tree /lib/math/_positive_part/
 ```
 
-`bin/v9 compile "$store" /lib/` 扫描普通函数的 `.src` 和读写码的 `.implementation/c/target`。只登记其他语言的读写码不计入 CPU 编译统计。显式指定这类读写码时，v9 报告缺少 C 实现。只需加速普通函数时，执行 `bin/v9 compile "$store" /lib/ --rwfunc-only`。目录级 `check` 也接受这个选项。v9 仍从 KVSpace 读取调用链上的 C 源码参与融合。上例可以生成 `math/_positive_part`，同时保留 `_max` 的源码，跳过它的独立发布。仍需单独调用的外语读写码要有可用的宿主实现或另外发布的产物。
+`bin/v9 compile "$store" /lib/` 扫描普通函数的 `.src` 和读写码中匹配本机架构的 `.implementation/<架构>/c/target`。只登记其他语言的读写码不计入 CPU 编译统计。显式指定这类读写码时，v9 报告缺少 C 实现。只需加速普通函数时，执行 `bin/v9 compile "$store" /lib/ --rwfunc-only`。目录级 `check` 也接受这个选项。v9 仍从 KVSpace 读取调用链上的 C 源码参与融合。上例可以生成 `math/_positive_part`，同时保留 `_max` 的源码，跳过它的独立发布。仍需单独调用的外语读写码要有可用的宿主实现或另外发布的产物。
 
 ## 定义与实现
 
@@ -51,9 +51,9 @@ KVSPACE="$store" bin/kvspace tree /lib/math/_positive_part/
 | KVSpace 键或目录 | 作用 |
 | --- | --- |
 | `/lib/_max` | 手写读写码的参数数量与定义身份 |
-| `/lib/_max/.implementation/c/` | 编译器、来源、调度类别、实现时间。目标键的属性记录源码摘要 |
+| `/lib/_max/.implementation/cpu/c/` | 编译器、来源、调度类别、实现时间。目标键的属性记录源码摘要 |
 | `/lib/_max/.param/[0,-1]` | 第一个读参的类型、别名和权限 |
-| `/lib/_max/.src/c/max.c` | 主文件的原始 C 源码，同语言的头文件按相对路径保存 |
+| `/lib/_max/.src/cpu/c/max.c` | 主文件的原始 C 源码，同语言的头文件按相对路径保存 |
 | `/lib/math/_positive_part` | 编译入口的参数数量及来源 `math/positive_part` |
 | `/lib/math/_positive_part/.isa` | 发布时写入的执行架构，如 `cpu/arm/aarch64` 或 `cpu/x86/x86_64` |
 | `/lib/math/_positive_part/.param/[0,1]` | 编译后第一个写参 `int64 #result` |
@@ -88,7 +88,7 @@ KVSPACE="$store" bin/kvspace tree /lib/math/_positive_part/
 
 ## C 实现和签名
 
-独立 C 文件的首行机器声明只写 `def` 签名。源文件 `rwkernel/_max.c` 声明 `def _max(int64 #left, int64 #right) -> (int64 #result)`，实现符号为 `rwkernel_max`。使用内联形式时，在定义块内写 `c = r#"…"#`。同一调用名的同语言实现只能有一个来源。当前编译链覆盖 C 源码，尚未把任意共享库或静态库的函数路径当作可调用入口。
+独立 C 文件首行写 `def` 签名和目标架构。源文件 `rwkernel/_max.c` 声明 `def _max(int64 #left, int64 #right) -> (int64 #result) on cpu`，实现符号为 `rwkernel_max`。使用内联形式时，在定义块内写 `c = r#"…"#`。同一调用名先按目标架构的完整路径段取最长匹配，再检查实现语言与调度类别。若读写码已绑定其他设备，v9 保留调用边界。当前编译链覆盖 C 源码，尚未把任意共享库或静态库的函数路径当作可调用入口。
 
 | 调度类别，按名称升序 | 处理方式 |
 | --- | --- |

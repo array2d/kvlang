@@ -39,13 +39,8 @@ extern "C" __global__ void _scale(const float *source, Word elements, Word facto
 
 extern "C" {
 #include "launch.h"
+#include <kvlang/layout.h>
 #include <kvlangxvalue/kvlangxvalue.h>
-
-int kvlangLayoutDefineRwkernel(const char *, const char *, const char **, uint32_t, const char **, uint32_t,
-                               const uint8_t *, const uint8_t *, int, char *, uint32_t);
-int kvlangLayoutCode(const char *, const char *, char *, uint32_t, char *, uint32_t);
-void *kvlangLayoutOpenLibrary(const char *, void **);
-void kvlangLayoutCloseLibrary(void *);
 
 extern const uint8_t __start_sum[], __stop_sum[];
 __attribute__((section("sum"), used, noinline))
@@ -58,9 +53,13 @@ int native_sum(const uint64_t *reads, uint64_t *writes, uint8_t *, const MathFun
 static void publish(void *space, const kvspace_anchor_t &definition, const RWKernelTarget &target,
                     const uint8_t *code, size_t length, int64_t publication, const char *name,
                     std::initializer_list<uint8_t> signature) {
-    std::string owner = name + std::string(target.implementation);
-    auto directory = std::string(target.implementation + 1) + "/";
+    std::string scope = &target == &rwkernel_native ? "cpu" : "gpu/nvidia";
+    auto directory = ".implementation/" + scope + "/" + target.language;
+    auto owner = name + ("/" + directory);
+    directory += "/";
     assert(!kvspaceMakeIndex(space, directory.data(), directory.size(), &definition, KVSPACE_TEXT_STRICT));
+    assert(kvlangXvalueNewAt(space, (directory + "target").c_str(), &definition,
+                            reinterpret_cast<const uint8_t *>("compute"), 7, "[]char/utf8"));
     auto timestamp = directory + "‥ctime";
     auto time = reinterpret_cast<const uint8_t *>(&publication);
     assert(kvlangXvalueNewAt(space, timestamp.c_str(), &definition, time, sizeof publication, "int64"));
@@ -332,7 +331,7 @@ int main(int count, char **arguments) {
     const char *source = "def caller(*int64 #a, *int64 #b) -> (*int64 #result) {\n    math/_sum(*a, *b) -> *result\n}\n";
     assert(!kvlangLayoutCode(source, store.c_str(), nullptr, 0, error, sizeof error));
     KVLangRuntime runtime = {};
-    void *library = kvlangLayoutOpenLibrary(store.c_str(), &runtime.kvspace);
+    auto library = kvlangLayoutOpenLibrary(store.c_str(), &runtime.kvspace);
     assert(library);
     void *space = runtime.kvspace;
     kvspace_anchor_t definition;
@@ -386,7 +385,7 @@ int main(int count, char **arguments) {
     select(gpu->architecture);
     assert(!loadrwkernel(&runtime, artifact.c_str()));
     int64_t newer = 3;
-    assert(kvlangXvalueNewAt(space, ".implementation/cuda/‥ctime", &definition,
+    assert(kvlangXvalueNewAt(space, ".implementation/gpu/nvidia/cuda/‥ctime", &definition,
                             reinterpret_cast<const uint8_t *>(&newer), sizeof newer, "int64"));
     assert(launchrwkernel(&runtime, name, inputs, 2, &result, 1) == -ESTALE);
     publish(space, definition, *gpu, bytes.data(), bytes.size(), newer, name, signature);

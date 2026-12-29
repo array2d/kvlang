@@ -2,6 +2,7 @@
 
 #include "kvlang_runtime.h"
 #include "rwkernel_argument.h"
+#include <architecture.h>
 #include <errno.h>
 #include <inttypes.h>
 #include <stdbool.h>
@@ -133,11 +134,9 @@ static inline int check_implementation(void *space, const char *name, const char
     uint64_t offset;
     status = kvspaceResolveOffset(space, name, strlen(name), &library, KVSPACE_TEXT_STRICT, &offset);
     if (status) return implicit && status == -ENOENT ? 0 : status;
-    char key[4096];
-    int length = snprintf(key, sizeof key, "%s/.implementation/c/target", name);
-    if (length < 0 || length >= (int)sizeof key) return -ENAMETOOLONG;
-    status = kvspaceResolveOffset(space, key, length, &library, KVSPACE_TEXT_STRICT, &offset);
-    if (status) return status;
+    char key[RWKERNEL_BINDING_CAPACITY];
+    status = rwkernel_implementation(space, &library, name, "c", RWKERNEL_CPU_ARCHITECTURE, key, &offset);
+    if (status) return status == -ENOENT ? -ENOEXEC : status;
     return match_implementation(kvspaceXvalueInProcessAddress(space) + offset + KVSPACE_XVALUE_HEAD_LEN, digest);
 }
 

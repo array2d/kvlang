@@ -1,4 +1,4 @@
-// def compactarray/_copy([+]int64|[+]float64 #source) -> ([+]int64|[+]float64 #result)
+// def compactarray/_copy([+]int64|[+]float64 #source) -> ([+]int64|[+]float64 #result) on cpu
 #include "../rwkernel_slot.h"
 
 static int rwkernel_compactarray_copy(const RWKernelCall *call) {

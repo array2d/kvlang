@@ -1,4 +1,4 @@
-// def compactarray/_slice([]int64|[]float64 #array, int64 #start, int64 #end) -> ([]int64|[]float64 #result)
+// def compactarray/_slice([]int64|[]float64 #array, int64 #start, int64 #end) -> ([]int64|[]float64 #result) on cpu
 #include "../rwkernel_slot.h"
 
 static int rwkernel_compactarray_slice(const RWKernelCall *call) {

@@ -1698,19 +1698,28 @@ static int step(KVLangRuntime *runtime, Frame *frame, bool compiled, bool *enter
     target[name.length] = 0;
     const uint8_t *implementation = NULL;
     if (!function) {
-        char binding[KEY_CAPACITY + sizeof "/.implementation/c/target"];
-        snprintf(binding, sizeof binding, "%s/.implementation/c/target", target);
-        Slot target_kind = {0};
-        int status = lookup_at(frame->space, &frame->library, binding, &target_kind);
-        if (!status && slot_is(target_kind.body, "slot")) {
-            *enter = true;
-            return invoke_slots(runtime, frame, target, reads, writes, target_kind.body.data);
+        char binding[RWKERNEL_BINDING_CAPACITY];
+        uint64_t offset;
+        int status = rwkernel_implementation(frame->space, &frame->library, target, rwkernel_native.language,
+                                              rwkernel_native.architecture, binding, &offset);
+        if (status && status != -ENOENT) return status;
+        if (!status) {
+            const uint8_t *wire = kvspaceXvalueInProcessAddress(frame->space) + offset;
+            implementation = wire + KVSPACE_XVALUE_HEAD_LEN;
+            Slice kind = {implementation, ((const kvspaceXvalueHead *)wire)->bodylen};
+            if (!slot_is(kind, "compute")) {
+                char selected[KEY_CAPACITY + sizeof "/.isa"];
+                int length = snprintf(selected, sizeof selected, "%s/.isa", target);
+                status = kvspaceResolveOffset(frame->space, selected, length, &frame->library, KVSPACE_TEXT_STRICT, &offset);
+                if (status == -ENOENT) {
+                    if (slot_is(kind, "host")) return KVLANG_HOST;
+                    if (!slot_is(kind, "slot")) return -ENOEXEC;
+                    *enter = true;
+                    return invoke_slots(runtime, frame, target, reads, writes, implementation);
+                }
+                if (status) return status;
+            }
         }
-        if (!status && slot_is(target_kind.body, "host"))
-            return KVLANG_HOST;
-        if (status && status != -ENOENT)
-            return status;
-        if (!status) implementation = target_kind.body.data;
     }
     if (compiled || !function) {
         char artifact[ARTIFACT_CAPACITY];

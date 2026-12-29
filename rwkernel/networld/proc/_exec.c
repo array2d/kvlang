@@ -1,4 +1,4 @@
-// def networld/proc/_exec('[int64]'[]char/utf32 #arguments, '[int64]'[]char/utf32 #environment) -> (uint8 #code, optional []uint8|[]char/utf32 #output, optional []uint8|[]char/utf32 #error)
+// def networld/proc/_exec('[int64]'[]char/utf32 #arguments, '[int64]'[]char/utf32 #environment) -> (uint8 #code, optional []uint8|[]char/utf32 #output, optional []uint8|[]char/utf32 #error) on cpu
 #include "kvlang_runtime.h"
 
 #include <poll.h>

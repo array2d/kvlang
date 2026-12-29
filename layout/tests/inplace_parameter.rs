@@ -125,7 +125,7 @@ fn plain_write_parameters_cannot_be_read() {
 
 #[test]
 fn rwkernel_decl_supports_inplace_on_write_parameter_and_rejects_on_read() {
-    let valid = "def _accumulate(int64 #delta) -> (inplace int64 #acc) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_accumulate(uint64_t a) { return a; }\"# }\n";
+    let valid = "def _accumulate(int64 #delta) -> (inplace int64 #acc) on cpu { c = r#\"#include <stdint.h>\nuint64_t rwkernel_accumulate(uint64_t a) { return a; }\"# }\n";
     assert!(
         passes(valid),
         "inplace on an rwkernel write param must pass; diag={:?}",
@@ -137,15 +137,15 @@ fn rwkernel_decl_supports_inplace_on_write_parameter_and_rejects_on_read() {
         "format must keep inplace on rwkernel write params, got={formatted:?}"
     );
 
-    let invalid = "def _bad_op(inplace int64 #delta) -> (int64 #acc)\n";
+    let invalid = valid.replace("int64 #delta", "inplace int64 #delta");
     assert!(
-        !passes(invalid),
+        !passes(&invalid),
         "inplace on an rwkernel read param must be rejected"
     );
     assert!(
-        diagnostic(invalid).contains("rwfunc 或 rwkernel 的写参"),
+        diagnostic(&invalid).contains("rwfunc 或 rwkernel 的写参"),
         "diagnostic must name rwfunc or rwkernel write params, got={:?}",
-        diagnostic(invalid)
+        diagnostic(&invalid)
     );
 }
 
@@ -153,7 +153,7 @@ fn rwkernel_decl_supports_inplace_on_write_parameter_and_rejects_on_read() {
 fn compile_persists_inplace_in_kvspace_and_printlib_reconstructs_it() {
     let (_store, mut kv) = fresh_kv();
     let src = concat!(
-        "def _native_acc(int64 #d) -> (inplace int64 #acc) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_native_acc(uint64_t a) { return a; }\"# }\n",
+        "def _native_acc(int64 #d) -> (inplace int64 #acc) on cpu { c = r#\"#include <stdint.h>\nuint64_t rwkernel_native_acc(uint64_t a) { return a; }\"# }\n",
         "def add_to(*int64 #d) -> (inplace *int64 #acc) {\n",
         "    *acc + *d -> *acc\n",
         "}\n",
@@ -213,7 +213,7 @@ def bump(*int64 #d) -> (inplace */lib/Counter/ #p) {
 
     let (_store, mut kv) = fresh_kv();
     let delegate_src = concat!(
-        "def _native_acc(int64 #d) -> (inplace int64 #acc) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_native_acc(uint64_t a) { return a; }\"# }\n",
+        "def _native_acc(int64 #d) -> (inplace int64 #acc) on cpu { c = r#\"#include <stdint.h>\nuint64_t rwkernel_native_acc(uint64_t a) { return a; }\"# }\n",
         "def wrap_acc(*int64 #d) -> (inplace *int64 #acc) {\n",
         "    _native_acc(*d) -> *acc\n",
         "}\n",
@@ -256,7 +256,7 @@ fn verdicts(src: &str, names: &[&str]) -> Vec<String> {
         .collect()
 }
 
-const NATIVE_ACC: &str = "def _native_acc(int64 #d) -> (inplace int64 #acc) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_native_acc(uint64_t a) { return a; }\"# }\n";
+const NATIVE_ACC: &str = "def _native_acc(int64 #d) -> (inplace int64 #acc) on cpu { c = r#\"#include <stdint.h>\nuint64_t rwkernel_native_acc(uint64_t a) { return a; }\"# }\n";
 
 #[test]
 fn crash_resume_separates_self_increment_from_writeback() {
@@ -475,7 +475,7 @@ fn inplace_dynamic_member_write_counts() {
 
 #[test]
 fn vet_with_store_sees_same_unit_rwkernel_decls() {
-    let src = "def _native_acc(int64 #d) -> (int64 #acc) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_native_acc(uint64_t a) { return a; }\"# }\ndef w(*int64 #d) -> (*int64 #acc) {\n\t_native_acc(*d) -> *acc\n}\n";
+    let src = "def _native_acc(int64 #d) -> (int64 #acc) on cpu { c = r#\"#include <stdint.h>\nuint64_t rwkernel_native_acc(uint64_t a) { return a; }\"# }\ndef w(*int64 #d) -> (*int64 #acc) {\n\t_native_acc(*d) -> *acc\n}\n";
     let (_store, mut kv) = fresh_kv();
     assert!(
         vet_with_store(&mut kv, src).is_ok(),
@@ -510,8 +510,8 @@ fn duplicate_definitions_cannot_replace_inplace_permissions() {
         diagnostic(rwfunc)
     );
     let rwkernel = concat!(
-        "def _n(int64 #d) -> (inplace int64 #acc) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_n(uint64_t a) { return a; }\"# }\n",
-        "def _n(int64 #d) -> (int64 #acc) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_n(uint64_t a) { return a; }\"# }\n",
+        "def _n(int64 #d) -> (inplace int64 #acc) on cpu { c = r#\"#include <stdint.h>\nuint64_t rwkernel_n(uint64_t a) { return a; }\"# }\n",
+        "def _n(int64 #d) -> (int64 #acc) on cpu { c = r#\"#include <stdint.h>\nuint64_t rwkernel_n(uint64_t a) { return a; }\"# }\n",
         "def f(*int64 #d) -> (inplace *int64 #r) {\n\t_n(*d) -> *r\n}\n",
     );
     assert!(
@@ -523,6 +523,6 @@ fn duplicate_definitions_cannot_replace_inplace_permissions() {
 
 #[test]
 fn declared_kernel_inplace_mark_applies_to_add() {
-    let src = "def _add(int64 #a, int64 #b) -> (inplace int64 #acc) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_add(uint64_t a, uint64_t b) { return a + b; }\"# }\ndef f(*int64 #x) -> (inplace *int64 #r) {\n\t_add(*x, 1) -> *r\n}\n";
+    let src = "def _add(int64 #a, int64 #b) -> (inplace int64 #acc) on cpu { c = r#\"#include <stdint.h>\nuint64_t rwkernel_add(uint64_t a, uint64_t b) { return a + b; }\"# }\ndef f(*int64 #x) -> (inplace *int64 #r) {\n\t_add(*x, 1) -> *r\n}\n";
     assert!(passes(src), "{}", diagnostic(src));
 }

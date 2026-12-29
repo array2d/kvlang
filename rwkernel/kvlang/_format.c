@@ -1,4 +1,4 @@
-// def kvlang/_format([]char/utf32 #source) -> ([]char/utf32 #result)
+// def kvlang/_format([]char/utf32 #source) -> ([]char/utf32 #result) on cpu
 #include "kvlang_runtime.h"
 
 extern int kvlangLayoutFormat(const char *, char *, uint32_t, char *, uint32_t);

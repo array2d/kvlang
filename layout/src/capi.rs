@@ -448,6 +448,7 @@ fn define_rwkernel_core(
         last.ty.push_str("...");
     }
     let decl = crate::ast::RwkernelDecl {
+        architecture: String::new(),
         implementation: None,
         comments: Vec::new(),
         sig: crate::ast::FuncSig {

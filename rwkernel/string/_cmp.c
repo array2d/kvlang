@@ -1,4 +1,4 @@
-// def string/_cmp([]char/utf32 #left, []char/utf32 #right) -> (int64 #order)
+// def string/_cmp([]char/utf32 #left, []char/utf32 #right) -> (int64 #order) on cpu
 #include <stdint.h>
 
 static int64_t rwkernel_cmp(const uint8_t *left, uint64_t left_length, const uint8_t *right, uint64_t right_length) {

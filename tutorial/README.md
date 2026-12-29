@@ -48,7 +48,7 @@ make test-cuda KVSPACE_SRC="$KVSPACE_SRC"
 
 ### 直接发布 CUDA 读写码
 
-在仓库根目录运行以下命令。layout 登记源文件。[`rwkernelcuda`](../tool/publish.c) 从 KVSpace 的 `.src/cuda/` 读取 CUDA 源码，按 `.param/` 的参数顺序整理签名，委托 `nvcc --cubin` 编译。一次发布可指定多个读写码，按给出的顺序逐项验证和写入。示例最后一行应输出 `40`。
+在仓库根目录运行以下命令。layout 登记源文件。[`rwkernelcuda`](../tool/publish.c) 从 KVSpace 的 `.src/gpu/nvidia/cuda/` 读取 CUDA 源码，按 `.param/` 的参数顺序整理签名，委托 `nvcc --cubin` 编译。一次发布可指定多个读写码，按给出的顺序逐项验证和写入。示例最后一行应输出 `40`。
 
 ```bash
 make rwkernelcuda KVLANG_CUDA=ON KVSPACE_SRC="$KVSPACE_SRC"
@@ -76,9 +76,9 @@ bin/kvlang run "$store" /lib/tutorial/mixed
 一个张量绑定一个键，`langtype` 保存形状和元素类型。CPU 数组的 xvalue body 连续存放元素。显存数组使用 `KVSPACE_STORAGE_DEVICE_MEMORY`，body 保存 [deepx-heap-cuda](https://github.com/array2d/deepx-heap-cuda) 的 96 字节分配描述符。每个执行进程独立映射这块显存，键中没有进程指针。
 
 ```kv
-def cuda/_fill4(float64 #first, float64 #second, float64 #third, float64 #fourth) -> ([4]float64 #values)
-def cuda/_dot4([4]float64 #left, [4]float64 #right) -> ([1]float64 #product)
-def cuda/_relu() -> (inplace [+]float64 #values)
+def cuda/_fill4(float64 #first, float64 #second, float64 #third, float64 #fourth) -> ([4]float64 #values) on gpu/nvidia
+def cuda/_dot4([4]float64 #left, [4]float64 #right) -> ([1]float64 #product) on gpu/nvidia
+def cuda/_relu() -> (inplace [+]float64 #values) on gpu/nvidia
 ```
 
 [点积](cuda/03-dot-product.kv)将四个标量作为启动参数传给 `cuda/_fill4`，由 GPU 在显存中初始化向量。点积直接使用这两个显存键。直到 `cuda/_d2h(product) -> result:[1]float64` 才把 8 字节结果复制到 CPU。CPU 可以读取 `result[0]`，直接读取 `product[0]` 会报错。
@@ -92,7 +92,7 @@ def cuda/_relu() -> (inplace [+]float64 #values)
 - 标量读参按 64 位槽值传入，标量写参传设备指针。纯标量读写码使用 `(reads, writes, rows)` 批量接口。
 - 默认每个线程块有 128 个线程，以最长写参的元素数确定线程块数。标量写参计一个元素，所有输出均为空时无需发射。CUDA 代码应检查线程索引。
 - 处理数组的读写码也可以由编译器明确指定发射参数。二进制 xvalue 的属性 14 依次保存网格的 x、y、z，线程块的 x、y、z，以及每块动态共享内存字节数，共 7 个小端 `uint32`。维度必须大于零，超出设备上限会拒绝装载。
-- `def` 实现块中可写 `cuda = r#"…"#`。layout 将原文存到 `.src/cuda/`，编译工具从 KVSpace 读取源码并调用 NVCC。[验收程序](cuda/test.py)中的 `verify_launch_geometry` 用两个线程块归约四个元素。
+- 手写读写码在写参列表后声明 `on gpu/nvidia`，实现块中可写 `cuda = r#"…"#`。layout 将原文存到 `.src/gpu/nvidia/cuda/`，编译工具从 KVSpace 读取源码并调用 NVCC。[验收程序](cuda/test.py)中的 `verify_launch_geometry` 用两个线程块归约四个元素。
 
 ### 跨进程恢复显存张量
 

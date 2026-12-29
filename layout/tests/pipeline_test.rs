@@ -81,18 +81,18 @@ fn unknown_declaration_word_cannot_consume_a_call() {
 #[test]
 fn instruction_and_function_names_have_distinct_prefixes() {
     let (_store, mut kv) = fresh_kv();
-    for invalid in ["rwfunc open() -> () {}", "rwkernel _open() -> ()", "def rwfunc open() -> () {}", "def rwkernel _open() -> ()", "def _() -> () {}", "def _open() -> () { return }", "def _open() -> ()"] {
+    for invalid in ["rwfunc open() -> () {}", "rwkernel _open() -> ()", "def rwfunc open() -> () {}", "def rwkernel _open() -> ()", "def _() -> () {}", "def _open() -> () on cpu { return }", "def _open() -> () on cpu"] {
         assert!(compile(&mut kv, invalid).is_err(), "{invalid}");
     }
     compile(
         &mut kv,
-        "def _open() -> () { c = r#\"#include <stdint.h>\nvoid rwkernel_open(void) {  }\"# }\ndef open() -> () {\n_open()\n}\n",
+        "def _open() -> () on cpu { c = r#\"#include <stdint.h>\nvoid rwkernel_open(void) {  }\"# }\ndef open() -> () {\n_open()\n}\n",
     )
     .unwrap();
     assert_eq!(kv.langtype_of("/lib/_open"), "def rwkernel");
     assert_eq!(kv.langtype_of("/lib/open/.text/@[2]int32:0,0"), "rwfunc");
     assert_eq!(kv.langtype_of("/lib/open/.text/@[2]int32:1,0"), "rwkernel");
-    compile(&mut kv, "lib storage { def _read() -> () { c = r#\"#include <stdint.h>\nvoid rwkernel_read(void) {  }\"# } }\n").unwrap();
+    compile(&mut kv, "lib storage { def _read() -> () on cpu { c = r#\"#include <stdint.h>\nvoid rwkernel_read(void) {  }\"# } }\n").unwrap();
     assert_eq!(kv.langtype_of("/lib/storage/_read"), "def rwkernel");
     let reader = "def reader() -> () {\nstorage/read()\n}\n";
     assert!(compile(&mut kv, reader).unwrap_err().contains("未定义函数 storage/read"));
@@ -112,14 +112,14 @@ fn instruction_and_function_names_have_distinct_prefixes() {
 #[test]
 fn only_rwfunc_can_have_a_body() {
     for source in [
-        "def _foo() -> () {}\n",
-        "lib math { def _foo() -> ()\n{ return } }\n",
+        "def _foo() -> () on cpu {}\n",
+        "lib math { def _foo() -> () on cpu\n{ return } }\n",
     ] {
         let error = kvlanglayout::vet(source).unwrap_err();
         assert!(error.contains("只允许登记实现"), "{error}");
     }
     let (_store, mut library) = fresh_kv();
-    compile(&mut library, "def _foo() -> () { c = r#\"#include <stdint.h>\nvoid rwkernel_foo(void) {  }\"# }\ndef foo() -> () {\n_foo()\n}\n").unwrap();
+    compile(&mut library, "def _foo() -> () on cpu { c = r#\"#include <stdint.h>\nvoid rwkernel_foo(void) {  }\"# }\ndef foo() -> () {\n_foo()\n}\n").unwrap();
     assert_eq!(library.langtype_of("/lib/_foo"), "def rwkernel");
     assert!(library.get_one("/lib/_foo/.text/@[2]int32:0,0").is_empty());
     assert_eq!(sig(&library.get_one("/lib/foo/.text/@[2]int32:1,0")), "_foo");
@@ -373,7 +373,7 @@ fn compile_while_goto_targets_are_int64() {
 #[test]
 fn inline_cuda_uses_the_declared_language_and_retires_its_binary() {
     let (_store, mut library) = fresh_kv();
-    let source = r##"def tensor/_fill(float64 #value) -> ([4]float64 #output) {
+    let source = r##"def tensor/_fill(float64 #value) -> ([4]float64 #output) on gpu/nvidia {
         cuda = r#"extern "C" __global__ void _fill(double value, double *output) {
     if (threadIdx.x < 4) output[threadIdx.x] = value;
 }
@@ -381,13 +381,14 @@ fn inline_cuda_uses_the_declared_language_and_retires_its_binary() {
     }"##;
     compile(&mut library, source).unwrap();
     let root = "/lib/tensor/_fill";
-    let entry = format!("{root}/.src/cuda/fill.cu");
-    let timestamp = format!("{root}/.implementation/cuda/‥ctime");
+    let entry = format!("{root}/.src/gpu/nvidia/cuda/fill.cu");
+    let timestamp = format!("{root}/.implementation/gpu/nvidia/cuda/‥ctime");
     let selector = format!("{root}/.isa");
     assert_eq!(body(&library.get_one(&entry)), source.split("r#\"").nth(1).unwrap().split("\"#").next().unwrap().as_bytes());
-    assert_eq!(body(&library.get_one(&format!("{root}/.implementation/cuda/compiler"))), b"nvcc");
+    assert_eq!(body(&library.get_one(&format!("{root}/.implementation/gpu/nvidia/cuda/compiler"))), b"nvcc");
+    assert_eq!(body(&library.get_one(&format!("{root}/.implementation/gpu/nvidia/cuda/origin"))), b"inline");
     assert!(library.get_one(&selector).is_empty());
-    assert!(library.get_one(&format!("{root}/.src/c/fill.c")).is_empty());
+    assert!(library.get_one(&format!("{root}/.src/cpu/c/fill.c")).is_empty());
     let first = library.get_one(&timestamp);
     kvlanglayout::ffi::new_char_byte(&mut library, &selector, b"gpu/nvidia/turing/sm_75", "[]char/utf8").unwrap();
     compile(&mut library, source).unwrap();
@@ -397,20 +398,20 @@ fn inline_cuda_uses_the_declared_language_and_retires_its_binary() {
     assert_ne!(library.get_one(&timestamp), first);
     assert!(library.get_one(&selector).is_empty());
     for invalid in ["metal = r#\"code\"#", "cuda = \"code\"", "cuda = r#\"\"#"] {
-        assert!(kvlanglayout::vet(&format!("def _invalid() -> () {{ {invalid} }}")).is_err());
+        assert!(kvlanglayout::vet(&format!("def _invalid() -> () on gpu/nvidia {{ {invalid} }}")).is_err());
     }
 }
 
 #[test]
 fn inline_source_and_parameter_flags_are_independent() {
     let (_store, mut library) = fresh_kv();
-    let source = r##"def math/_update(optional int64 #delta) -> (optional inplace int64 #total) {
+    let source = r##"def math/_update(optional int64 #delta) -> (optional inplace int64 #total) on cpu {
     c = r#"void rwkernel_update(long delta, long *total) { *total += delta; }"#
 }"##;
     compile(&mut library, source).unwrap();
-    let entry = "/lib/math/_update/.src/c/update.c";
+    let entry = "/lib/math/_update/.src/cpu/c/update.c";
     assert_eq!(body(&library.get_one(entry)), b"void rwkernel_update(long delta, long *total) { *total += delta; }");
-    for suffix in [".def", ".isa", ".text/@[2]int32:0,0", ".src/c/_update.c"] {
+    for suffix in [".def", ".isa", ".text/@[2]int32:0,0", ".src/cpu/c/_update.c"] {
         assert!(library.get_one(&format!("/lib/math/_update/{suffix}")).is_empty());
     }
     for (column, name, inplace) in [(-1, "delta", false), (1, "total", true)] {
@@ -423,7 +424,7 @@ fn inline_source_and_parameter_flags_are_independent() {
     assert!(compile(&mut library, &source.replace("optional inplace", "inplace")).is_err());
     library.del(entry).unwrap();
     let printed = kvlanglayout::printlib(&mut library, "/lib");
-    assert!(printed.contains("def math/_update(optional int64 #delta) -> (optional inplace int64 #total)"), "{printed}");
+    assert!(printed.contains("def math/_update(optional int64 #delta) -> (optional inplace int64 #total) on cpu"), "{printed}");
 }
 
 #[test]
