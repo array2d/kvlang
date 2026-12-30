@@ -14,8 +14,6 @@ fn known_kind(k: &str) -> bool {
             | "float64"
             | "float16"
             | "bfloat16"
-            | "float8/e4m3"
-            | "float8/e5m2"
             | "char/utf32"
             | "char/utf8"
             | "char/ascii"
@@ -26,7 +24,6 @@ fn known_kind(k: &str) -> bool {
             | "scope"
             | "struct"
             | "time"
-            | "time/duration"
     )
 }
 
@@ -48,6 +45,21 @@ fn valid_base(s: &str) -> bool {
         return false;
     }
     known_kind(s)
+}
+
+pub(crate) fn named_element(target: &str) -> Option<&str> {
+    let name = match target.strip_prefix('[') {
+        Some(array) => {
+            let (dimensions, element) = array.split_once(']')?;
+            if !valid_dims(dimensions) { return None; }
+            element
+        }
+        None => target,
+    };
+    (!known_kind(name) && !matches!(name, "bit" | "any") && name.split('/').all(|part| {
+        part.starts_with(char::is_alphabetic)
+            && part.chars().all(|character| character == '_' || character.is_alphanumeric())
+    })).then_some(name)
 }
 
 fn elem_is_variable(s: &str) -> bool {
@@ -179,10 +191,10 @@ pub(crate) fn bit_width(target: &str) -> Option<BitWidth> {
 pub(crate) fn scalar_bits(kind: &str) -> Option<u64> {
     Some(match kind {
         "bool" => 1,
-        "char/utf8" | "char/ascii" | "float8/e4m3" | "float8/e5m2" => 8,
+        "char/utf8" | "char/ascii" => 8,
         "float16" | "bfloat16" => 16,
         "float32" | "char/utf32" => 32,
-        "float64" | "time" | "time/duration" => 64,
+        "float64" | "time" => 64,
         _ => match super::builtin::int_kind_width(kind) {
             0 => return None,
             width => width as u64,
@@ -197,42 +209,80 @@ pub(crate) enum Payload {
     Device,
 }
 
-impl BitWidth {
-    pub(crate) fn accepts(self, actual: &str, payload: Payload) -> bool {
-        if actual.is_empty() || actual.starts_with(['*', '@']) || actual == "ptr" || is_xvaluegroup(actual) {
+pub(crate) fn representation(
+    element: &str,
+    mut parent: impl FnMut(&str) -> Option<String>,
+    mut visit: impl FnMut(&str),
+) -> Result<u64, String> {
+    let mut current = std::borrow::Cow::Borrowed(element);
+    let mut visited = std::collections::HashSet::new();
+    loop {
+        if let Some(bits) = scalar_bits(&current) {
+            return Ok(bits);
+        }
+        if let Some(BitWidth::Fixed(width @ 1..)) = bit_width(&current) {
+            return Ok(width);
+        }
+        if !visited.insert(current.to_string()) {
+            return Err(format!("循环继承 {current}"));
+        }
+        if named_element(&current) != Some(&current) {
+            return Err(format!("无效的单值父类型 {current:?}"));
+        }
+        let next = parent(&current).ok_or_else(|| format!("未知父类型 {current}"))?;
+        visit(&next);
+        current = std::borrow::Cow::Owned(next);
+    }
+}
+
+pub(crate) fn inherited_read(
+    target: &str, actual: &str, payload: Payload,
+    parent: impl FnMut(&str) -> Option<String>,
+) -> bool {
+    if actual.is_empty() || actual.starts_with(['*', '@']) || actual == "ptr" || is_xvaluegroup(actual) {
+        return false;
+    }
+    let constraint = bit_width(target);
+    if constraint == Some(BitWidth::Any) {
+        return true;
+    }
+    if let Some(bits) = bit_width(actual) {
+        return constraint == Some(bits);
+    }
+    let (shape, element) = match actual.strip_prefix('[').and_then(|text| text.split_once(']')) {
+        Some((shape, element)) => (Some(shape), element),
+        None => (None, actual),
+    };
+    let mut ancestor = false;
+    let Ok(width) = representation(element, parent, |name| ancestor |= name == target) else {
+        return false;
+    };
+    let Some(BitWidth::Fixed(bits)) = constraint else {
+        return shape.is_none() && ancestor;
+    };
+    let Some(shape) = shape else { return width == bits };
+    if !bits.is_multiple_of(width) {
+        return false;
+    }
+    let mut fixed = width;
+    let mut dynamic = false;
+    for dimension in shape.split(',') {
+        if dimension.is_empty() || matches!(dimension, "." | "+" | "?" | "*") {
+            dynamic = true;
+            continue;
+        }
+        let Some(product) = dimension.parse().ok().and_then(|size| fixed.checked_mul(size)) else {
             return false;
-        }
-        let Self::Fixed(bits) = self else { return true };
-        if let Some(constraint) = bit_width(actual) {
-            return self == constraint;
-        }
-        let Some((shape, element)) = actual.strip_prefix('[').and_then(|text| text.split_once(']')) else {
-            return scalar_bits(actual) == Some(bits);
         };
-        let Some(width) = scalar_bits(element) else { return false };
-        if !bits.is_multiple_of(width) {
-            return false;
-        }
-        let mut fixed = width;
-        let mut dynamic = false;
-        for dimension in shape.split(',') {
-            if dimension.is_empty() || matches!(dimension, "." | "+" | "?" | "*") {
-                dynamic = true;
-                continue;
-            }
-            let Some(product) = dimension.parse().ok().and_then(|size| fixed.checked_mul(size)) else {
-                return false;
-            };
-            fixed = product;
-        }
-        if !dynamic {
-            return fixed == bits;
-        }
-        match payload {
-            Payload::Signature => bits.is_multiple_of(fixed),
-            Payload::Inline(bytes) => (bits / width).checked_mul(width.div_ceil(8)) == Some(bytes),
-            Payload::Device => false,
-        }
+        fixed = product;
+    }
+    if !dynamic {
+        return fixed == bits;
+    }
+    match payload {
+        Payload::Signature => bits.is_multiple_of(fixed),
+        Payload::Inline(bytes) => (bits / width).checked_mul(width.div_ceil(8)) == Some(bytes),
+        Payload::Device => false,
     }
 }
 
@@ -294,7 +344,7 @@ fn expand_atom(s: &str) -> String {
     if let Some(inner) = s.strip_prefix('(').and_then(|r| r.strip_suffix(')')) {
         return expand_struct_refs(inner);
     }
-    if s.is_empty() || known_kind(s) {
+    if !s.ends_with('/') {
         return s.to_string();
     }
     format!("/lib/{s}")

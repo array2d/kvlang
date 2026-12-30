@@ -25,12 +25,26 @@ pub fn check_architecture(architecture: &str) -> Result<(), String> {
 }
 
 pub fn parse_code(src: &str) -> Result<(ast::File, Vec<Diagnostic>), String> {
+    parse_in_library(src, None)
+}
+
+pub(crate) fn parse_in_library(src: &str, library: Option<&crate::Kv>) -> Result<(ast::File, Vec<Diagnostic>), String> {
     if src.trim().is_empty() {
         return Err("empty input".to_string());
     }
     let lines: Vec<String> = src.split('\n').map(|s| s.to_string()).collect();
     let mut p = Parser::new(src);
     let f = p.parse_file();
+    let defined: std::collections::HashSet<_> = f.types.iter().map(ast::TypeDecl::qualified_name).collect();
+    for (name, position) in std::mem::take(&mut p.references) {
+        if !defined.contains(&name) && !library.is_some_and(|store| {
+            store.langtype_of(&keytree::lib_symbol(&name)) == crate::kvkind::KIND_DEF_LANGTYPE
+        }) {
+            let context = if f.structs.iter().flat_map(|declaration| &declaration.fields)
+                .any(|field| field.ty == name) { "struct field: " } else { "" };
+            p.error_at(position, format!("{context}unknown type {name:?}"));
+        }
+    }
     for d in &mut p.errors {
         if d.pos.line > 0 && (d.pos.line as usize) <= lines.len() {
             d.source = lines[(d.pos.line - 1) as usize].clone();
@@ -65,6 +79,7 @@ struct Parser {
     pos: usize,
     errors: Vec<Diagnostic>,
     ptr_params: Vec<String>,
+    references: std::collections::BTreeMap<String, Pos>,
     flow: FlowCtx,
 }
 
@@ -109,7 +124,7 @@ impl WriteSlot {
 impl Parser {
     fn new(source: &str) -> Self {
         let (tokens, errors) = scan_with_diags(source);
-        Self { tokens, pos: 0, errors, ptr_params: Vec::new(), flow: FlowCtx::default() }
+        Self { tokens, pos: 0, errors, ptr_params: Vec::new(), flow: FlowCtx::default(), references: Default::default() }
     }
 
     fn error_at(&mut self, pos: Pos, message: String) {
@@ -495,6 +510,15 @@ impl Parser {
             file.structs.push(StructDecl { comments, name: format!("{name}/"), pkg, fields });
             return;
         }
+        if self.peek().kind == Kind::Arrow && self.peek().value == "=" {
+            self.advance();
+            let parent = self.parse_type_raw();
+            if is_kernel || super::langtype::named_element(&name).is_none() {
+                self.error_at(position, format!("不能重新定义类型 {name}"));
+            }
+            file.types.push(ast::TypeDecl { comments, name, parent, pkg });
+            return;
+        }
         if self.peek().kind == Kind::LBrace {
             self.error_at(position, format!("结构体定义必须以 / 结尾，请写 def {name}/"));
             self.parse_struct_fields(&name);
@@ -522,6 +546,12 @@ impl Parser {
         file.funcs.push(Func { declaration: Some((start, end)), comments, sig, body, pkg });
     }
 
+    fn named_type(&mut self, target: &str, position: Pos) -> bool {
+        let Some(name) = super::langtype::named_element(target) else { return false };
+        self.references.entry(name.to_owned()).or_insert(position);
+        true
+    }
+
     fn declaration_type(&mut self, pos: Pos, name: &str) -> String {
         if !self.eat(Kind::Colon) {
             return String::new();
@@ -529,7 +559,7 @@ impl Parser {
         let ty = self.parse_type();
         if ty.is_empty() {
             self.error_at(pos, format!("{name} 的声明缺少有效类型"));
-        } else if !super::langtype::valid_langtype(&ty) {
+        } else if !super::langtype::valid_langtype(&ty) && !self.named_type(&ty, pos) {
             self.error_at(pos, format!("{name} 的类型 {ty} 无效"));
         } else if ty.split('|').any(|part| super::langtype::is_xvaluegroup(part) != super::langtype::is_xvaluegroup(&ty)) {
             self.error_at(pos, format!("{name} 的声明不能混用普通值和 xvaluegroup"));
@@ -583,21 +613,13 @@ impl Parser {
                 if default.is_none() {
                     self.error_at(pos, format!("字段 {fname} 缺少默认值"));
                 }
-                if default.as_ref().is_some_and(expr_is_scalar_lit)
-                    && !super::langtype::is_plain_kind(&ty)
-                {
+                if default.as_ref().is_some_and(expr_is_scalar_lit) && !super::langtype::is_plain_kind(&ty)
+                    && super::langtype::named_element(&ty).is_none() {
                     self.push_unknown_type("struct field", &fname, &ty, pos);
                 }
             }
-            let body = match super::lower::field_body(&ty, default.as_ref()) {
-                Ok(bytes) => bytes.into(),
-                Err(error) => {
-                    self.error_at(position, format!("struct field {fname:?}: {error}"));
-                    continue;
-                }
-            };
             fields.push(Field {
-                body,
+                body: Default::default(),
                 name: fname,
                 ty,
                 default,
@@ -767,7 +789,8 @@ impl Parser {
                 (false, _) if !by_ref.starts_with('*') || name.is_empty() => Some("普通函数参数必须写成 *T #nickname"),
                 _ if value_type.split('|').any(|member| super::langtype::bit_width(member).is_some())
                     && (!reading || by_ref.len() > 1) => Some("bit 约束只能用于单值读参"),
-                _ if !crate::langtype::valid_parameter_target(value_type, reading) => Some("unknown type"),
+                _ if !crate::langtype::valid_parameter_target(value_type, reading)
+                    && (kernel || !self.named_type(value_type, start.pos)) => Some("unknown type"),
                 (false, _) if crate::langtype::has_union(value_type) => Some(if reading {
                     "rwfunc parameter must be a single type"
                 } else {

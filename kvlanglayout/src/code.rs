@@ -23,6 +23,13 @@ pub fn compile(kv: &mut Kv, src: &str) -> Result<Vec<String>, String> {
     let file = &checked.file;
 
     let mut inits: Vec<String> = Vec::new();
+    for declaration in &file.types {
+        let path = keytree::lib_func(&declaration.pkg, &declaration.name);
+        let parent = format!("\0{}\0", declaration.parent);
+        if kv.get_one(&path).is_empty() {
+            ffi::xvalue_to_wire(kv, &path, kvkind::KIND_DEF_LANGTYPE, parent.as_bytes())?;
+        }
+    }
     for decl in &file.structs {
         write_struct_decl(kv, decl)?;
     }
@@ -114,6 +121,7 @@ enum Definition {
     Rwfunc(usize),
     Initializer,
     Structure,
+    Type,
 }
 
 type UnitNames = HashMap<String, Definition>;
@@ -143,6 +151,9 @@ fn unit_names(file: &ast::File) -> Result<UnitNames, String> {
         let role = if function.declaration.is_none() { Definition::Initializer } else { Definition::Rwfunc(index) };
         define(&function.pkg, &function.sig.name, role)?;
     }
+    for declaration in &file.types {
+        define(&declaration.pkg, &declaration.name, Definition::Type)?;
+    }
     for structure in &file.structs {
         define(&structure.pkg, structure.name.trim_end_matches('/'), Definition::Structure)?;
     }
@@ -153,9 +164,33 @@ struct Externals<'a> {
     store: Option<&'a Kv>,
     cache: HashMap<String, Option<StoreCallee>>,
     structures: lower::StructTable,
+    parents: HashMap<String, String>,
+}
+
+fn stored_parent(store: Option<&Kv>, name: &str) -> Option<String> {
+    let wire = store?.get_one(&keytree::lib_symbol(name));
+    if ffi::wire_langtype(&wire).as_deref() != Some(kvkind::KIND_DEF_LANGTYPE) { return None; }
+    Some(kvkind::def_param_full(&wire)?.ty)
 }
 
 impl Externals<'_> {
+    fn parent(&self, name: &str) -> Option<String> {
+        self.parents.get(name).cloned().or_else(|| stored_parent(self.store, name))
+    }
+
+    fn check_parents(&self) -> Result<(), String> {
+        for (name, parent) in &self.parents {
+            if let Some(existing) = stored_parent(self.store, name) {
+                if existing != *parent {
+                    return Err(format!("{name} 已继承 {existing}，不能改为 {parent}"));
+                }
+            }
+            crate::langtype::representation(name, |name| self.parent(name), |_| {})
+                .map_err(|error| format!("def {name} = {parent}: {error}"))?;
+        }
+        Ok(())
+    }
+
     fn resolve_structure(&mut self, ty: &str, unit: &UnitNames) -> Result<(), String> {
         if let Some(value) = lower::container_value(ty) {
             return self.resolve_structure(&value, unit);
@@ -215,7 +250,7 @@ fn inplace_callee(name: &str, unit: &UnitNames, ext: &mut Externals) -> lower::I
     let name = name.strip_prefix("/lib/").unwrap_or(name);
     match unit.get(name) {
         Some(Definition::Rwfunc(index)) => return lower::InplaceCallee::Unit(*index),
-        Some(Definition::Initializer | Definition::Structure) => unreachable!(),
+        Some(Definition::Initializer | Definition::Structure | Definition::Type) => unreachable!(),
         None => {}
     }
     match ext.get(name) {
@@ -358,6 +393,7 @@ fn resolve_source_instruction_names(
         ast::CallKind::Rwfunc => {
             match unit.get(name) {
                 Some(Definition::Initializer) => return Err(format!("{name} 是初始化入口，不能作为普通函数调用")),
+                Some(Definition::Type) => return Err(format!("{name} 是类型，不能作为普通函数调用")),
                 Some(Definition::Structure) => return Err(format!("{name}/ 是结构体，不能作为普通函数调用")),
                 None if external.store.is_some() && !matches!(external.get(name), Some(StoreCallee::Rwfunc(_))) =>
                     return Err(undefined_call(name)),
@@ -445,7 +481,7 @@ pub fn check_library_names(
         let mut path = key.as_str();
         let mut role = kind;
         while path != keytree::LIB_ROOT {
-            let address = if role == kvkind::KIND_DEF_RWKERNEL { path.to_owned() } else { format!("{path}/") };
+            let address = if matches!(role, kvkind::KIND_DEF_RWKERNEL | kvkind::KIND_DEF_LANGTYPE) { path.to_owned() } else { format!("{path}/") };
             if let Some(known) = names.insert(address.clone(), role) {
                 if known != role {
                     return Err(format!("{path} 同时声明为 {known} 和 {role}"));
@@ -458,7 +494,8 @@ pub fn check_library_names(
             if let Some(kv) = store {
                 let stored = kv.langtype_of(&address);
                 let existing = match stored.as_str() {
-                    kind @ (kvkind::KIND_DEF_STRUCT | kvkind::KIND_RWFUNC | kvkind::KIND_DEF_RWKERNEL) => kind,
+                    kind @ (kvkind::KIND_DEF_STRUCT | kvkind::KIND_RWFUNC | kvkind::KIND_DEF_RWKERNEL | kvkind::KIND_DEF_LANGTYPE) => kind,
+                    kind if role == kvkind::KIND_DEF_LANGTYPE && !kind.is_empty() => kind,
                     _ if role != "lib" && address.ends_with('/') && !kv.list(&address, false, true).is_empty() => "lib",
                     _ => role,
                 };
@@ -499,7 +536,7 @@ fn analyze_file(
     src: &str,
     store: Option<&Kv>,
 ) -> Result<CheckedFile, String> {
-    let (mut file, mut diags) = parser::parse_code(src)?;
+    let (mut file, mut diags) = parser::parse_in_library(src, store)?;
     if parser::has_errors(&diags) {
         return Err(refuse_with_diagnostics(&diags, "parse"));
     }
@@ -512,9 +549,20 @@ fn analyze_file(
         store,
         cache: HashMap::new(),
         structures,
+        parents: file.types.iter().map(|declaration| (declaration.qualified_name(), declaration.parent.clone())).collect(),
     };
-    for field in file.structs.iter().flat_map(|declaration| &declaration.fields) {
+    ext.check_parents()?;
+    for field in file.structs.iter_mut().flat_map(|declaration| &mut declaration.fields) {
         ext.resolve_structure(&field.ty, &unit)?;
+        let mut storage = field.ty.clone();
+        if let Some(element) = crate::langtype::named_element(&field.ty) {
+            let prefix = &field.ty[..field.ty.len() - element.len()];
+            crate::langtype::representation(element, |name| ext.parent(name), |base| {
+                storage = format!("{prefix}{base}");
+            })?;
+        }
+        field.body = lower::field_body(&storage, field.default.as_ref())
+            .map_err(|error| format!("struct field {:?}: {error}", field.name))?.into();
     }
     let mut normalized_functions = file.funcs.clone();
     for function in &mut normalized_functions {
@@ -570,6 +618,7 @@ fn analyze_file(
     if funcs.is_empty()
         && top_init.is_none()
         && file.structs.is_empty()
+        && file.types.is_empty()
     {
         return Err("no executable code found".to_string());
     }
@@ -577,7 +626,9 @@ fn analyze_file(
         .map(|a| (keytree::lib_func(&a.pkg, &a.func.sig.name), kvkind::KIND_RWFUNC));
     let structures = file.structs.iter()
         .map(|d| (keytree::lib_func(&d.pkg, d.name.trim_end_matches('/')), kvkind::KIND_DEF_STRUCT));
-    check_library_names(ext.store, functions.chain(structures))?;
+    let types = file.types.iter()
+        .map(|d| (keytree::lib_func(&d.pkg, &d.name), kvkind::KIND_DEF_LANGTYPE));
+    check_library_names(ext.store, functions.chain(structures).chain(types))?;
     Ok(CheckedFile {
         file,
         structs,
@@ -960,6 +1011,10 @@ fn collect_funcs(
                 slots,
                 dir: dir_sub,
             });
+        } else if kind.as_deref() == Some(kvkind::KIND_DEF_LANGTYPE) {
+            if let Some(parent) = kvkind::def_param_full(&v) {
+                decls.push(format!("{key} def {sub_pkg} = {}", parent.ty));
+            }
         } else if kind.as_deref() == Some(kvkind::KIND_DEF_RWKERNEL) {
             let (nr, nw, dynamic) = kvkind::counts(&v);
             let signature = reconstruct_sig(kv, &key, &sub_pkg, nr, nw, dynamic);
@@ -1372,7 +1427,7 @@ fn visit_source_contents(
     expected: Option<&str>,
     mut emit: impl FnMut(u32, i32, Cell) -> Result<(), String>,
 ) -> Result<bool, String> {
-    let (mut file, diagnostics) = parser::parse_code(source)?;
+    let (mut file, diagnostics) = parser::parse_in_library(source, Some(library))?;
     if let Some(error) = diagnostics.iter().find(|item| !item.info && !item.warn) {
         return Err(error.string());
     }
@@ -1381,7 +1436,7 @@ fn visit_source_contents(
     };
     let signature = &function.sig;
     if !function.pkg.is_empty() || function.declaration.is_none()
-        || !file.structs.is_empty()
+        || !file.structs.is_empty() || !file.types.is_empty()
         || !file.init_body.is_empty() || !file.top_level_calls.is_empty()
     {
         return Err(format!("expected only rwfunc {name}"));
@@ -1394,7 +1449,7 @@ fn visit_source_contents(
     let unit = UnitNames::from([(name.to_owned(), Definition::Rwfunc(0))]);
     let loop_candidate = may_loop(&function.body);
     let mut signatures = HashMap::from([(name.to_string(), signature.clone())]);
-    let mut external = Externals { store: Some(library), cache: HashMap::new(), structures: HashMap::new() };
+    let mut external = Externals { store: Some(library), cache: HashMap::new(), structures: HashMap::new(), parents: HashMap::new() };
     external.resolve_function(function, &unit)?;
     external.add_signatures(&mut signatures);
     let structures = std::mem::take(&mut external.structures);
@@ -2243,9 +2298,10 @@ fn check_call_arguments(
             }
         }
     }
+    if !signatures.contains_key(&name) { external.get(&name); }
     let signature = match signatures.get(&name) {
         Some(signature) => signature,
-        None => match external.get(&name) {
+        None => match external.cache.get(&name).and_then(Option::as_ref) {
             Some(StoreCallee::DefRwkernel(signature) | StoreCallee::Rwfunc(signature)) => signature,
             None if reads.iter().chain(&instruction.writes).any(|slot| slot == "_") => {
                 return Err(format!("{name}: _ requires an optional parameter"));
@@ -2295,7 +2351,7 @@ fn check_call_arguments(
         if actual.is_empty() {
             lower::check_group_name(read, expected)?;
         }
-        if !lower::read_matches(expected, actual) {
+        if !lower::read_matches(expected, actual, function, |name| external.parent(name)) {
             let label = if parameter.name.is_empty() { (index + 1).to_string() } else { parameter.name.clone() };
             return Err(format!("{name}: TypeError: cannot pass {actual} to {expected} (parameter {label})"));
         }

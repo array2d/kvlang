@@ -232,6 +232,20 @@ pub struct RwkernelDecl {
 }
 
 #[derive(Clone)]
+pub struct TypeDecl {
+    pub comments: Vec<String>,
+    pub name: String,
+    pub parent: String,
+    pub pkg: String,
+}
+
+impl TypeDecl {
+    pub fn qualified_name(&self) -> String {
+        super::keytree::qualified_name(&self.pkg, &self.name)
+    }
+}
+
+#[derive(Clone)]
 pub struct Field {
     pub name: String,
     pub ty: String,
@@ -755,6 +769,7 @@ impl fmt::Display for ScopeStmt {
 
 #[derive(Clone, Default)]
 pub struct File {
+    pub types: Vec<TypeDecl>,
     pub structs: Vec<StructDecl>,
     pub funcs: Vec<Func>,
     pub top_level_calls: Vec<Instruction>,
@@ -763,6 +778,7 @@ pub struct File {
 
 #[derive(Default)]
 struct PkgNode {
+    types: Vec<TypeDecl>,
     structs: Vec<StructDecl>,
     funcs: Vec<Func>,
     body: Vec<Stmt>,
@@ -789,6 +805,16 @@ pub(crate) fn write_library_header(output: &mut String, indent: &str, name: &str
 
 fn emit_node(sb: &mut String, node: &PkgNode, indent: &str) {
     let mut items: Vec<String> = Vec::new();
+    for declaration in &node.types {
+        let mut item = String::new();
+        for comment in &declaration.comments {
+            item.push_str(indent);
+            item.push_str(comment);
+            item.push('\n');
+        }
+        item.push_str(&format!("{indent}def {} = {}", declaration.name, declaration.parent));
+        items.push(item);
+    }
     for d in &node.structs {
         let mut s = String::new();
         for c in &d.comments {
@@ -835,6 +861,9 @@ fn emit_node(sb: &mut String, node: &PkgNode, indent: &str) {
 impl File {
     pub fn format(&self) -> String {
         let mut root = PkgNode::default();
+        for declaration in &self.types {
+            pkg_node(&mut root, &declaration.pkg).types.push(declaration.clone());
+        }
         for d in &self.structs {
             pkg_node(&mut root, &d.pkg).structs.push(d.clone());
         }

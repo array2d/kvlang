@@ -11,6 +11,7 @@ fn library(directory: &TempDirectory) -> Kv {
         include_str!("../../rwkernel/xvalue/_bodylen.c"),
         include_str!("../../rwkernel/_println.c"),
         include_str!("../../rwkernel/ndarray/_at.c"),
+        include_str!("../../rwkernel/struct/_new.c"),
     ] {
         support::declare(&mut library, source.lines().next().unwrap().strip_prefix("// ").unwrap());
     }
@@ -23,6 +24,8 @@ fn numeric_siblings_keep_their_type() {
     let mut store = library(&directory);
     let source = include_str!("../../tutorial/cpu/10-types/10-bit-inheritance.kv");
     compile(&mut store, source).unwrap();
+    assert_eq!(store.langtype_of("/lib/Sample/encoded"), "float8/e4m3");
+    assert_eq!(kvkind::body(&store.get_one("/lib/Sample/encoded")), &[56]);
     for (name, kind, pointer) in [
         ("xvalue/_bodylen", "[]bit", ""), ("xvalue/_langtype", "[]bit", ""),
         ("inspect", "[]bit", "*"), ("one_bit", "[1]bit", "*"), ("word", "[64]bit", "*"),
@@ -66,6 +69,7 @@ fn read_constraint_is_not_a_value_type() {
 fn bit_width_is_logical_and_acceptance_is_directional() {
     let directory = TempDirectory::new("bit_width");
     let mut store = library(&directory);
+    compile(&mut store, "def float8/e4m3 = uint8").unwrap();
     for (index, (expected, actual, ok)) in [
         ("[]bit", "bool", true),
         ("[1]bit", "bool", true),
@@ -97,5 +101,60 @@ fn bit_width_is_logical_and_acceptance_is_directional() {
             def pass{index}(*{actual} #x) -> () {{ read{index}(*x{suffix}) }}");
         let result = compile(&mut store, &source);
         assert_eq!(result.is_ok(), ok, "{source}\n{result:?}");
+    }
+}
+
+#[test]
+fn named_types_survive_layout_and_file_boundaries() {
+    let directory = TempDirectory::new("bit_types");
+    let source = "def sample = float8/e4m3\ndef float8/e4m3 = uint8\n\
+        lib audio/ { def amplitude = sample }\ndef float4/e2m1 = [4]bit";
+    let formatted = kvlanglayout::format(source).unwrap();
+    assert_eq!(kvlanglayout::format(&formatted).unwrap(), formatted);
+    {
+        let mut store = library(&directory);
+        compile(&mut store, &formatted).unwrap();
+        compile(&mut store, source).unwrap();
+        assert_eq!(store.langtype_of("/lib/float8/e4m3"), kvkind::KIND_DEF_LANGTYPE);
+        let wire = store.get_one("/lib/float8/e4m3");
+        let definition = kvkind::def_param_full(&wire).unwrap();
+        assert_eq!(definition.ty, "uint8");
+        assert_eq!(kvkind::body(&wire), b"\0uint8\0");
+    }
+    let mut store = Kv::conn(&directory.dsn());
+    compile(&mut store, "def octet(*uint8 #value) -> () {}\n\
+        def eight(*[8]bit #value) -> () {}\n\
+        def input(*audio/amplitude #sample, *[2]float4/e2m1 #pair) -> () {\n\
+            octet(*sample)\n eight(*sample)\n eight(*pair)\n}").unwrap();
+    let listing = kvlanglayout::printlib(&mut store, "/lib/");
+    assert!(listing.contains("def audio/amplitude = sample"), "{listing}");
+    for invalid in [
+        "def bad(*uint8 #x) -> () { input(*x, *x) }",
+        "def bad(*float4/e2m1 #x) -> () { octet(*x) }",
+        "def bad(*[8]bit #x) -> () { octet(*x) }",
+        "def bad(*sample #x) -> () { *x + 1 -> n:int64 }",
+        "def sample = int64",
+    ] {
+        assert!(compile(&mut store, invalid).is_err(), "{invalid}");
+    }
+    assert_eq!(kvkind::body(&store.get_one("/lib/sample")), b"\0float8/e4m3\0");
+}
+
+#[test]
+fn reject_invalid_trees_before_publication() {
+    let directory = TempDirectory::new("invalid_bit_types");
+    let mut store = library(&directory);
+    for source in [
+        "def A = A", "def A = B\ndef B = A", "def A = B\ndef B = C\ndef C = B",
+        "def A = missing", "def A = []bit", "def A = [0]bit", "def A = map", "def A = struct",
+        "def A = uint8|int8", "def A = *int64", "def A = [1]uint8", "def A = []char/utf8",
+        "def A = uint8\ndef A = uint8", "def A = uint8\ndef A() -> () {}",
+        "def uint8 = int64", "def bit = int64", "def _A = int64",
+        "def A = B\ndef B = uint8\ndef use() -> () { A() }",
+    ] {
+        assert!(compile(&mut store, source).is_err(), "{source}");
+        for name in ["A", "B", "C", "uint8", "bit", "_A"] {
+            assert!(store.get_one(&format!("/lib/{name}")).is_empty(), "{source}");
+        }
     }
 }

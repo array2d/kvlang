@@ -479,10 +479,12 @@ fn parameters(types: Vec<String>, flags: *const u8, reading: bool) -> Result<Vec
 
 #[no_mangle]
 pub unsafe extern "C" fn kvlangLayoutAcceptsRead(
+    context: *const std::ffi::c_void,
+    parent: unsafe extern "C" fn(*const std::ffi::c_void, *const u8, usize, *mut *const u8) -> usize,
     declared: *const u8, declared_length: usize, actual: *const u8, actual_length: usize,
     inline_bytes: *const u64,
 ) -> c_int {
-    use crate::langtype::{bit_width, Payload};
+    use crate::langtype::{inherited_read, Payload};
     if declared.is_null() || actual.is_null() {
         return 0;
     }
@@ -491,7 +493,12 @@ pub unsafe extern "C" fn kvlangLayoutAcceptsRead(
         return 0;
     };
     let payload = inline_bytes.as_ref().map_or(Payload::Device, |bytes| Payload::Inline(*bytes));
-    bit_width(target).is_some_and(|width| width.accepts(value, payload)) as c_int
+    inherited_read(target, value, payload, |name| {
+        let mut data = std::ptr::null();
+        let length = parent(context, name.as_ptr(), name.len(), &mut data);
+        if length == 0 { return None; }
+        text(data, length).ok().map(str::to_owned)
+    }) as c_int
 }
 
 #[cfg(test)]
