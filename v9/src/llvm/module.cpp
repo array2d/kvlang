@@ -95,7 +95,7 @@ llvm::Function *buildModule(Module &module, const Kernel &kernel, Diagnostics &d
             builder.SetInsertPoint(next);
             input = builder.CreatePtrToInt(view, word);
         }
-        if (root.inputs[i].type == "bool") {
+        if (root.inputs[i].type == "bool" || root.inputs[i].scalarView == RWKERNEL_BOOL) {
             input = builder.CreateFreeze(input);
             rejectIf(builder, builder.CreateICmpUGT(input, builder.getInt64(1)), builder.getInt32(-EINVAL));
         }

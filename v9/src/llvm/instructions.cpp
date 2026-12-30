@@ -307,8 +307,8 @@ void FunctionLowering::emitInstruction(uint32_t row, const Instruction &step) {
                 auto argument = loadOperand(value, row, -int(i + 1));
                 if (utf32Literal(value)) {
                     argument = builder.getInt64(value.characters.size());
-                } else if (scalar(value.type)) {
-                    argument = builder.getInt64(value.type == "bool" ? 1 : 8);
+                } else if (auto kind = value.scalarView ? value.scalarView : scalar(value.type)) {
+                    argument = builder.getInt64(kind == RWKERNEL_BOOL ? 1 : 8);
                 } else {
                     auto view = builder.CreateIntToPtr(argument, builder.getPtrTy());
                     if (value.type == "[]char/utf32") {

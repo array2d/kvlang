@@ -1,6 +1,7 @@
 #include "analysis.hpp"
 #include <charconv>
 #include <kvlangxvalue/kvlangxvalue.h>
+#include <kvlangxvalue/langtype.h>
 #include <rwkernel_argument.h>
 
 namespace v9 {
@@ -253,18 +254,23 @@ void analyzeMapMember(const Library &library, Kernel &kernel, Instruction &step)
     bindScalarType(step.reads[1], "int64", -2);
 }
 
+std::optional<uint64_t> Library::requiredBodyLength(const string &declared, const string &value) const {
+    if (declared == "[]bit" ||
+        kvlangXvalueLangtypeMatches({declared.data(), declared.size()}, {value.data(), value.size()})) return {};
+    uint64_t bytes;
+    int check = kvlangLayoutReadConstraint(layout, declared.c_str(), value.c_str(), &bytes);
+    requireFusion(check >= 0, "cannot prove " + declared + " from " + value + " without a concrete shape");
+    if (check) return bytes;
+    return {};
+}
+
 void Library::bindBodyLength(Operand &operand, const string &constraint) const {
     if (operand.name == "_") return;
     auto type = loopInput(operand.type);
     requireFusion(!rwkernel_group_binding(type), "a group has no single payload");
     requireFusion(type || utf32Literal(operand) || (!operand.isMember() && operand.name.starts_with("*[0,-")),
                   "no payload view for " + operand.type);
-    if (constraint != "[]bit") {
-        uint64_t bytes;
-        int check = kvlangLayoutReadConstraint(layout, constraint.c_str(), operand.type.c_str(), &bytes);
-        requireFusion(check >= 0, "cannot prove " + constraint + " from " + operand.type + " without a concrete shape");
-        if (check) operand.requiredBytes = bytes;
-    }
+    operand.requiredBytes = requiredBodyLength(constraint, operand.type);
     operand.bodyLength = type != RWKERNEL_BODY_LENGTH;
 }
 

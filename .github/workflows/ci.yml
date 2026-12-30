@@ -3771,6 +3771,22 @@ jobs:
                   assert execute("sizes") == "-1 0 1 8 8"
                   failed = subprocess.run(["bin/kvlang", "run", store, "/lib/wrong_width"], text=True, capture_output=True)
                   assert failed.returncode and "[bit-width]" in failed.stderr and not failed.stdout, failed
+              layout("""def time/duration = int64
+              def time/millis = time/duration
+              def Clock/ { start:time/millis = 42 }
+              def add_second(*int64 #start) -> (*int64 #end) { *start + 1000 -> *end }
+              def advance(*time/duration #start) -> (*int64 #end) { add_second(*start) -> *end }
+              def advance_and_measure(*time/millis #start) -> (*int64 #total) {
+                  advance(*start) -> end:int64
+                  end + xvalue/_bodylen(*start) -> *total
+              }
+              def clock() -> () {
+                  clock/:Clock/ = {}
+                  _println(advance_and_measure(clock/start), xvalue/_langtype(clock/start))
+              }""")
+              assert execute("clock") == "1050 time/millis"
+              assert compile_code("advance_and_measure") == f"/lib/_advance_and_measure/{processor}"
+              assert execute("clock") == "1050 time/millis"
           PROOF
           python3 -B - <<'BENCHMARK'
           import csv, sys, tempfile

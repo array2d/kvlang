@@ -43,7 +43,13 @@ static void bindCallArguments(const Library &library, const Function &function, 
         if (column > 0 && parameter.type == "[]char/utf32" && (argument.name == "_" || argument.type == parameter.type))
             return;
         if (column < 0 && (parameter.bodyLength || loopInput(parameter.type) == RWKERNEL_BODY_LENGTH)) {
-            library.bindBodyLength(argument, parameter.bodyLength ? "[]bit" : parameter.type);
+            library.bindBodyLength(argument, parameter.type);
+            return;
+        }
+        if (column < 0 && !argument.type.empty() && !loopInput(argument.type) && argument.name != "_" &&
+            (parameter.scalarView || scalar(parameter.type))) {
+            requireFusion(!library.requiredBodyLength(parameter.type, argument.type), "expected a scalar parent");
+            argument.scalarView = parameter.scalarView ? parameter.scalarView : scalar(parameter.type);
             return;
         }
         if (column < 0 && readView(parameter.type)) {
@@ -100,6 +106,7 @@ static void selectInputViews(Function &function) {
         for (auto &[row, step] : function.rows) {
             for (auto &read : step.reads) {
                 if (read.name != input.name) continue;
+                if (read.scalarView) input.scalarView = read.scalarView;
                 if (read.bodyLength && !read.isMember()) measurements.push_back(&read);
                 else content = true;
             }
@@ -108,7 +115,8 @@ static void selectInputViews(Function &function) {
             input.bodyLength = true;
             for (auto value : measurements) value->bodyLength = false;
         } else {
-            requireFusion(readView(input.type), "unsupported input " + input.type + " requires its concrete value");
+            requireFusion(input.scalarView || loopInput(input.type), "unsupported input " + input.type + " requires its concrete value");
+            for (auto value : measurements) value->scalarView = input.scalarView;
         }
     }
 }

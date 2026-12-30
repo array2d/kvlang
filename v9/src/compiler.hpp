@@ -33,6 +33,7 @@ struct Operand {
     string characters = {}, field = {};
     std::optional<uint64_t> memberIndex = {};
     bool bodyLength = false;
+    uint8_t scalarView = 0;
     std::optional<uint64_t> requiredBytes = {};
     bool isMember() const { return memberIndex || !field.empty(); }
     bool operator==(const Operand &) const = default;
@@ -190,6 +191,7 @@ class Library {
     string implementationTarget(const string &name) const;
     void bindBuiltin(Kernel &kernel, const string &name) const;
     void bindBodyLength(Operand &operand, const string &constraint) const;
+    std::optional<uint64_t> requiredBodyLength(const string &declared, const string &value) const;
     bool find(const string &key) const;
     const string &fieldType(const string &key) const { return definition(key).first; }
     string text(const string &key, const string &expected = "[]char/utf8") const;

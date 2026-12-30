@@ -723,6 +723,14 @@ static int read_field(const KVLangGroupBinding *group, const void *path, uint64_
     return scalar(field, &kind, value);
 }
 
+static int read_scalar(const Frame *frame, Slot operand, uint8_t *type, uint64_t *value) {
+    if (!scalar_type(operand.type) && (*type == RWKERNEL_INT64 || *type == RWKERNEL_FLOAT64 || *type == RWKERNEL_BOOL)) {
+        const char *parent = scalar_names[*type];
+        REQUIRE_SUCCESS(read_view(frame, (Slice){(const uint8_t *)parent, strlen(parent)}, &operand, PARAMETER_VIEW));
+    }
+    return scalar(operand, type, value);
+}
+
 static int read_operand(Frame *frame, int column, uint8_t *type, uint64_t *value,
                         ArgumentView *view, const kvspace_anchor_t *parameters, bool device) {
     Slot operand;
@@ -750,13 +758,13 @@ static int read_operand(Frame *frame, int column, uint8_t *type, uint64_t *value
             return 0;
         }
     }
-    *type = slot_string_encoding(operand);
-    if (parameters && *type == RWKERNEL_UTF32) {
+    uint8_t encoding = slot_string_encoding(operand);
+    if (parameters && encoding == RWKERNEL_UTF32) {
         *type = RWKERNEL_UTF32_VIEW;
         *value = (uintptr_t)(operand.body.data - KVSPACE_XVALUE_HEAD_LEN);
         return 0;
     }
-    if (view && !*type && *operand.type.data == '[') {
+    if (view && !encoding && *operand.type.data == '[') {
         Slice declared;
         REQUIRE_SUCCESS(parameter_at(frame, parameters, column, &declared, NULL));
         if (!slot_type_matches(declared, operand.type)) return -EINVAL;
@@ -764,7 +772,8 @@ static int read_operand(Frame *frame, int column, uint8_t *type, uint64_t *value
         *value = (uintptr_t)&view->array;
         return bind_array(operand, &view->array, device);
     }
-    if (*type) {
+    if (encoding) {
+        *type = encoding;
         *value = operand.body.data - kvspaceXvalueInProcessAddress(frame->space) - KVSPACE_XVALUE_HEAD_LEN;
         return 0;
     }
@@ -772,6 +781,7 @@ static int read_operand(Frame *frame, int column, uint8_t *type, uint64_t *value
         Slice declared;
         REQUIRE_SUCCESS(parameter_at(frame, parameters, column, &declared, NULL));
         REQUIRE_SUCCESS(read_view(frame, declared, &operand, PARAMETER_VIEW));
+        return read_scalar(frame, operand, type, value);
     }
     return scalar(operand, type, value);
 }
@@ -826,7 +836,7 @@ static int bind_output(const void *context, int column, uint8_t signature, uint8
         return bind_array(array, &view->array, call->device != NULL);
     }
     if (!(signature & RWKERNEL_INPLACE_SCALAR)) return 0;
-    uint8_t type;
+    uint8_t type = 0;
     int status = read_operand(frame, column, &type, value, NULL, NULL, false);
     if (status == -ENOENT) {
         *tag = RWKERNEL_UNINITIALIZED;
@@ -1471,7 +1481,7 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const RWKernel *kern
             REQUIRE_SUCCESS(bind_array(operand, view, false));
             values[i] = (uintptr_t)view;
         } else
-            REQUIRE_SUCCESS(scalar(operand, &types[i], &values[i]));
+            REQUIRE_SUCCESS(read_scalar(frame, operand, &types[i], &values[i]));
     }
     for (size_t i = 0; groups && i < parameters; ++i) {
         if (!originals[i].length || !rwkernel_group_binding(types[i])) continue;
@@ -1624,6 +1634,7 @@ static int execute(KVLangRuntime *runtime, Frame *frame, const RWKernel *kernel,
             const kvspace_anchor_t *parameters = (kernel->flags & RWKERNEL_BOUND_FRAME) || rwkernel_read_view(expected)
                                                     ? &kernel->parameters : NULL;
             ArgumentView *view = needs_view(expected) ? views++ : NULL;
+            types[i] = expected;
             int status = read_operand(frame, -i - 1, &types[i], &arguments[i], view, parameters, device);
             if (status == -EXDEV && (kernel->flags & RWKERNEL_BOUND_FRAME) && !device) return -ENOEXEC;
             if (status) return status;
