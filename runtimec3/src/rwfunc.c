@@ -1626,13 +1626,12 @@ static int bind_copy(Frame *frame, ValueCopy *copy) {
     Slot source, destination;
     REQUIRE_SUCCESS(resolve_operand(frame, -1, &source, NULL, NULL, ORIGINAL_VALUE));
     if (source.storage != KVSPACE_STORAGE_INLINE) return -EXDEV;
-    if (source.type.data[0] == '*' || source.type.data[0] == '/' || source.type.data[0] == '\'' ||
-        slot_is(source.type, "rwkernel") || slot_is(source.type, "map")) return -EINVAL;
+    REQUIRE_SUCCESS(check_read(frame, (Slice){(const uint8_t *)"[]bit", 5}, source));
     char output[KEY_CAPACITY], type[KEY_CAPACITY];
     Slice declared;
     Binding binding;
     REQUIRE_SUCCESS(instruction_key(frame, 1, output, &declared, &binding));
-    if (declared.length && !slot_type_matches(declared, source.type)) return -EINVAL;
+    if (declared.length && !slot_type_matches(declared, source.type)) return -EPROTOTYPE;
     const char *suffix = output;
     const kvspace_anchor_t *anchor = binding.path.data ? NULL : frame_anchor(frame, &suffix);
     REQUIRE_SUCCESS(encode_key(&binding, suffix, anchor));
@@ -1642,7 +1641,8 @@ static int bind_copy(Frame *frame, ValueCopy *copy) {
     if (status && status != -ENOENT) return status;
     if (!status) {
         if (destination.storage != KVSPACE_STORAGE_INLINE) return -EXDEV;
-        if (!same_bytes(destination.type, source.type) || destination.body.data == source.body.data) return -EINVAL;
+        if (!same_bytes(destination.type, source.type)) return -EPROTOTYPE;
+        if (destination.body.data == source.body.data) return -EINVAL;
     }
     copy->source = source.body.data;
     copy->length = source.body.length;
@@ -1666,13 +1666,14 @@ static int execute(KVLangRuntime *runtime, Frame *frame, const RWKernel *kernel,
     uint64_t *results = arguments + reads;
     uint8_t *types = (uint8_t *)(results + writes);
     ValueCopy copy;
+    bool copying = writes == 1 && kernel->signature[reads] == RWKERNEL_XVALUE;
     bool presence = false;
     if (reads == 2 && (!strcmp(target, "_eq") || !strcmp(target, "_neq"))) {
         Slot right;
         REQUIRE_SUCCESS(instruction_slot(frame, frame->position.row, -2, &right));
         presence = !right.body.length && *right.type.data == '*';
     }
-    if (reads && kernel->signature[0] == RWKERNEL_XVALUE) {
+    if (copying) {
         REQUIRE_SUCCESS(bind_copy(frame, &copy));
         arguments[0] = copy.source - kvspaceXvalueInProcessAddress(frame->space) - KVSPACE_XVALUE_HEAD_LEN;
         types[0] = RWKERNEL_XVALUE;
@@ -1719,7 +1720,7 @@ static int execute(KVLangRuntime *runtime, Frame *frame, const RWKernel *kernel,
                                implementation, 0, &frame->failure, trace};
     int status = rwkernel_dispatch(runtime, kernel, arguments, results, 1, types, &bindings);
     if (kernel->page && status == -ENOENT && !frame->failure.function) return -ENOEXEC;
-    if (reads && kernel->signature[0] == RWKERNEL_XVALUE) {
+    if (copying) {
         if (status) return status;
         if (types[1] != RWKERNEL_XVALUE || results[0] != arguments[0]) return -EINVAL;
         memcpy(copy.destination, copy.source, copy.length);

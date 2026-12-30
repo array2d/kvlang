@@ -313,6 +313,9 @@ fn copy_binds_one_concrete_type() {
             flag:Flag = true
             bytes:[2]Weight = [56, 255]
             bytes -> other:[2]Weight
+            vthread/_abskey(z) -> pointer:*Weight
+            _copy(*pointer) -> same:Weight
+            _copy(56) -> z
         }").unwrap();
     for (row, kind, body) in [
         (1, "float8/e4m3", vec![56]), (3, "Weight", vec![255]),
@@ -330,6 +333,9 @@ fn copy_binds_one_concrete_type() {
         "a -> b:uint8", "a -> b:Weight", "a -> b:float8/e5m2",
         "raw:uint8 = 56\n raw -> b:float8/e4m3", "raw:uint8 = 56\n _copy(raw) -> b:float8/e4m3",
         "_copy(1) -> b:float64", "_copy(a) -> a",
+        "a:uint8 = 56", "if (true) { a:uint8 = 56 }", "_copy(56) -> a:uint8",
+        "raw:uint8 = 56\n _copy(raw) -> a", "raw:uint8 = 56\n raw -> a",
+        "vthread/_abskey(a) -> pointer:*float8/e4m3\n _copy(pointer) -> other:*float8/e4m3",
     ] {
         let program = format!("def bad() -> () {{ a:float8/e4m3 = 56\n {statement} }}");
         assert!(compile(&mut store, &program).is_err(), "{statement}");

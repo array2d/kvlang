@@ -566,7 +566,7 @@ impl Parser {
         let ty = self.parse_type();
         if ty.is_empty() {
             self.error_at(pos, format!("{name} 的声明缺少有效类型"));
-        } else if !super::langtype::valid_langtype(&ty) && !self.named_type(&ty, pos) {
+        } else if !super::langtype::valid_langtype(&ty) && !self.named_type(ty.trim_start_matches('*'), pos) {
             self.error_at(pos, format!("{name} 的类型 {ty} 无效"));
         } else if ty.split('|').any(|part| super::langtype::is_xvaluegroup(part) != super::langtype::is_xvaluegroup(&ty)) {
             self.error_at(pos, format!("{name} 的声明不能混用普通值和 xvaluegroup"));

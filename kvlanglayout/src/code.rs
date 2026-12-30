@@ -241,7 +241,7 @@ impl Externals<'_> {
         for parameter in function.sig.params.iter().chain(&function.sig.returns) {
             self.resolve_structure(&parameter.ty, unit)?;
         }
-        let diagnostics = lower::check_group_names(Some(&function.sig), &function.body, &self.structures);
+        let diagnostics = lower::check_key_types(Some(&function.sig), &function.body, &self.structures);
         if !diagnostics.is_empty() {
             return Err(refuse_with_diagnostics(&diagnostics, "type"));
         }
@@ -586,7 +586,7 @@ fn analyze_file(
     }
     let mut body = file.init_body.clone();
     body.extend(file.top_level_calls.iter().cloned().map(Stmt::Instruction));
-    diags.extend(lower::check_group_names(None, &body, &ext.structures));
+    diags.extend(lower::check_key_types(None, &body, &ext.structures));
     resolve_source_instruction_body(&mut body, &mut 0, &unit, &mut ext)?;
     let structs = std::mem::take(&mut ext.structures);
     order_structures(&mut file.structs, &structs)?;
@@ -2087,7 +2087,7 @@ fn expr_slot_type(
         return lower::call_result_type(&expr.op, &argument_types, &argument_literals);
     };
     let first = sig.returns.first()?;
-    if matches!(first.ty.as_str(), "" | "struct") || first.ty.contains('|') {
+    if matches!(first.ty.as_str(), "" | "struct" | "[]bit") || first.ty.contains('|') {
         return None;
     }
     Some(first.ty.clone())
@@ -2389,7 +2389,7 @@ fn check_call_arguments(
             if literal.is_empty() { slot_type(source) } else { literal }
         };
         let actual = if source.starts_with('*') { lower::deref_value_type(&actual) } else { &actual };
-        if target.is_empty() || target == "[]bit" { actual.clone_into(target); }
+        if target.is_empty() { actual.clone_into(target); }
         if !lower::read_matches("[]bit", actual, false, |key| external.parent(key))
             || !lower::value_matches(target, actual) || super::langtype::bit_width(target).is_some()
         {

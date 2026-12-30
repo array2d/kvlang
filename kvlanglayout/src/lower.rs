@@ -175,7 +175,7 @@ pub fn check_group_name(name: &str, kind: &str) -> Result<(), String> {
     }
 }
 
-pub fn check_group_names(signature: Option<&ast::FuncSig>, body: &[Stmt], structures: &StructTable) -> Vec<Diagnostic> {
+pub fn check_key_types(signature: Option<&ast::FuncSig>, body: &[Stmt], structures: &StructTable) -> Vec<Diagnostic> {
     let mut declared = signature.map(|signature| SourceLangtypes::new(signature).entries).unwrap_or_default();
     collect_declared(body, &mut declared);
     let mut diagnostics = Vec::new();
@@ -206,7 +206,7 @@ pub fn check_group_names(signature: Option<&ast::FuncSig>, body: &[Stmt], struct
                 if let Err(message) = check_group_name(name, &kind) {
                     return error(message);
                 }
-                if let Some(other) = declaration.filter(|ty| !ty.is_empty() && name.ends_with('/') && *ty != kind) {
+                if let Some(other) = declaration.filter(|ty| !ty.is_empty() && *ty != kind) {
                     error(format!("{name} 已声明为 {kind}，不能改为 {other}"));
                 }
             }
@@ -562,7 +562,7 @@ fn annotate_returns_inst(inst: &mut Instruction, sigs: &SigTable) {
         }
         let full = ret.pointer_type();
         let value_type = deref_value_type(&full);
-        if inst.write_types[j].is_empty() && !matches!(value_type, "" | "struct") && !value_type.contains('|') {
+        if inst.write_types[j].is_empty() && !matches!(value_type, "" | "struct" | "[]bit") && !value_type.contains('|') {
             inst.write_types[j] = value_type.to_string();
         }
     }

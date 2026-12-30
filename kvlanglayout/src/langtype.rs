@@ -203,7 +203,7 @@ pub(crate) fn read_constraint(
     target: &str, actual: &str, parent: impl FnMut(&str) -> Option<String>,
 ) -> Option<ReadConstraint> {
     use ReadConstraint::*;
-    if actual.is_empty() || actual.starts_with(['*', '@']) || actual == "ptr" || is_xvaluegroup(actual) {
+    if actual.is_empty() || actual.starts_with(['*', '@']) || matches!(actual, "ptr" | "rwfunc" | "rwkernel" | "scope") || is_xvaluegroup(actual) {
         return None;
     }
     let constraint = bit_width(target);
