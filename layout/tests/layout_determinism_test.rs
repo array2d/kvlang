@@ -49,6 +49,6 @@ fn command_reports_only_initializers_from_this_source() {
         assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
         String::from_utf8(output.stdout).unwrap()
     };
-    assert_eq!(run("lib a {\nx:int64 = 1\n}\ny:int64 = 2\n"), "ENTRY=a/init\ninit\n");
-    assert_eq!(run("lib a {\ndef foo() -> () {\nreturn\n}\n}\n"), "ENTRY=\n");
+    assert_eq!(run("lib a/ {\nx:int64 = 1\n}\ny:int64 = 2\n"), "ENTRY=a/init\ninit\n");
+    assert_eq!(run("lib a/ {\ndef foo() -> () {\nreturn\n}\n}\n"), "ENTRY=\n");
 }

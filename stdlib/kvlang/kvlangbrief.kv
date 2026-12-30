@@ -2,7 +2,7 @@
 // kvlang 语法速览 —— 也是 KV 树里的数据，也是 LLM 生成 kvlang 代码时的权威提示。
 // 本文件在 kvlang stdlib，byteseek 启动时 layout&run：顶层写语句包进 kvlang/init，
 // 执行后把整份速览作为字符串落在 /lib/kvlang/kvlangbrief，供 byteseek 的 llm/call 拼接进 system prompt。
-lib kvlang {
+lib kvlang/ {
 	r###"# kvlang 速览（LLM 代码生成版）
 
 你是 kvlang 代码生成器：把用户需求翻译成一段 kvlang 程序。你只输出一个顶层函数体
@@ -163,10 +163,12 @@ return                     // 无返回值
 
 map 遍历用 `while + kvspace/listlen + kvspace/listat`（for-in 对 map 不可靠）。
 
-## 8. 函数（lib 内定义；跨库调用走全路径）
+## 8. 函数和库
+
+库名必须以 `/` 结尾。调用时写出从 `/lib/` 开始的相对路径。
 
 ```kv
-lib mylib {
+lib mylib/ {
     def add(*int64 #a, *int64 #b) -> (*int64 #c) { *a + *b -> *c }
 }
 def main() -> () {
@@ -195,7 +197,7 @@ def main() -> () {
 - `kvlang/_vet(src) -> "ok"/err`：只校验，不写库。
 - `kvlang/_format(src) -> 规范化源码`。
 - `kvlang/_layout(src) -> entry`：源码 layout 入库，返回入口。
-- `kvlang/_printlib("/lib") -> 源码`：把 /lib 子树重建为可运行源码（**只看 layout 结果，不读 `.src`**）。
+- `kvlang/_printlib("/lib/") -> 定义清单` 展示布局后的库、函数和指令槽。形参按位置显示，原始源码在各函数的 `.src` 中。
 - `vthread/_vid()` 返回 `uint64` 线程号，`vthread/_stackid()` 返回 `uint32` 栈帧号，`vthread/_stackkey()` 返回 `[]char/utf32` 帧目录。
 - `kvlang/_printstack(vthread/_vid())` 读取当前线程的栈帧、参数及执行位置。
 - `kvlang/_function(name) -> definition/` 读取已布局的函数定义。

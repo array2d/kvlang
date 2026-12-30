@@ -35,7 +35,7 @@ fn vthread_ops_are_never_replayed() {
 
 #[test]
 fn volatile_result_blocks_the_range() {
-    let src = "def pick(*uint64 #k) -> (*int64 #x, *int64 #y) {\n\tif (*k == 0) {\n\t\t1 -> *x\n\t} else {\n\t\t1 -> *y\n\t}\n}\nlib f {\n\ta:int64 = 0\n\tb:int64 = 0\n\ts:int64 = 0\n\tk:uint64 = random/_intn(2)\n\tpick(k) -> a, b\n\taccumulate(1) -> s\n\ta -> /tmp/rev_a_a\n\tb -> /tmp/rev_a_b\n}\n";
+    let src = "def pick(*uint64 #k) -> (*int64 #x, *int64 #y) {\n\tif (*k == 0) {\n\t\t1 -> *x\n\t} else {\n\t\t1 -> *y\n\t}\n}\nlib f/ {\n\ta:int64 = 0\n\tb:int64 = 0\n\ts:int64 = 0\n\tk:uint64 = random/_intn(2)\n\tpick(k) -> a, b\n\taccumulate(1) -> s\n\ta -> /tmp/rev_a_a\n\tb -> /tmp/rev_a_b\n}\n";
     assert_eq!(
         verdicts(src, &["f/init"]),
         ["NOT_RESUMABLE:5:volatile:random/intn"]
@@ -44,7 +44,7 @@ fn volatile_result_blocks_the_range() {
 
 #[test]
 fn volatile_key_blocks_the_range() {
-    let src = "lib f {\n\tx:int64 = 0\n\tm/:'uint64'int64 = {}\n\tk:uint64 = random/_intn(100)\n\t1 -> m/{k}\n\taccumulate(1) -> x\n\tx -> /tmp/rev_a_x\n\tm/ -> /tmp/rev_a_m/\n}\n";
+    let src = "lib f/ {\n\tx:int64 = 0\n\tm/:'uint64'int64 = {}\n\tk:uint64 = random/_intn(100)\n\t1 -> m/{k}\n\taccumulate(1) -> x\n\tx -> /tmp/rev_a_x\n\tm/ -> /tmp/rev_a_m/\n}\n";
     assert_eq!(
         verdicts(src, &["f/init"]),
         ["NOT_RESUMABLE:5:volatile:random/intn"]
@@ -53,7 +53,7 @@ fn volatile_key_blocks_the_range() {
 
 #[test]
 fn map_replacement_preserves_external_write_barriers() {
-    let src = "lib f {\n\tm/:'[]char/utf8'int64 = {}\n\t5 -> m/b\n\tx:int64 = 0\n\tm/:'[]char/utf8'int64 = {}\n\t8 -> m/b\n\tm/b -> t:int64\n\tt + 1 -> m/b\n\taccumulate(t) -> x\n\tx -> /tmp/rev_a_x\n}\n";
+    let src = "lib f/ {\n\tm/:'[]char/utf8'int64 = {}\n\t5 -> m/b\n\tx:int64 = 0\n\tm/:'[]char/utf8'int64 = {}\n\t8 -> m/b\n\tm/b -> t:int64\n\tt + 1 -> m/b\n\taccumulate(t) -> x\n\tx -> /tmp/rev_a_x\n}\n";
     assert_eq!(verdicts(src, &["f/init"]), ["NOT_RESUMABLE:7:/tmp/rev_a_x"]);
 }
 
@@ -65,19 +65,19 @@ fn member_of_lowering_temp_is_heap() {
 
 #[test]
 fn container_copy_binds_an_alias() {
-    let src = "lib f {\n\tm1/:'[]char/utf8'int64 = {}\n\t5 -> m1/b\n\tm2/:'[]char/utf8'int64 = {}\n\tm2/ = m1/\n\tx:int64 = 0\n\tm1/b -> t:int64\n\tt + 1 -> m2/b\n\taccumulate(t) -> x\n\tx -> /tmp/rev_a_x\n}\n";
+    let src = "lib f/ {\n\tm1/:'[]char/utf8'int64 = {}\n\t5 -> m1/b\n\tm2/:'[]char/utf8'int64 = {}\n\tm2/ = m1/\n\tx:int64 = 0\n\tm1/b -> t:int64\n\tt + 1 -> m2/b\n\taccumulate(t) -> x\n\tx -> /tmp/rev_a_x\n}\n";
     assert_eq!(verdicts(src, &["f/init"]), ["NOT_RESUMABLE:7:/tmp/rev_a_x"]);
 }
 
 #[test]
 fn map_copy_binds_an_alias() {
-    let src = "def P/ {\n\tv:int64=0\n\tw:int64=0\n}\nlib f {\n\tm1/:'[]char/utf8'int64 = {}\n\tm2/:'[]char/utf8'int64 = {}\n\t5 -> m2/b\n\tx:int64 = 0\n\tm2/ = m1/\n\tm2/b -> t:int64\n\tt + 1 -> m2/b\n\taccumulate(t) -> x\n\tp/:P/ = {}\n\tq/:P/ = {v=1}\n\tp/ = q/\n\tx -> /tmp/rev_a_x\n}\n";
+    let src = "def P/ {\n\tv:int64=0\n\tw:int64=0\n}\nlib f/ {\n\tm1/:'[]char/utf8'int64 = {}\n\tm2/:'[]char/utf8'int64 = {}\n\t5 -> m2/b\n\tx:int64 = 0\n\tm2/ = m1/\n\tm2/b -> t:int64\n\tt + 1 -> m2/b\n\taccumulate(t) -> x\n\tp/:P/ = {}\n\tq/:P/ = {v=1}\n\tp/ = q/\n\tx -> /tmp/rev_a_x\n}\n";
     assert_eq!(verdicts(src, &["f/init"]), ["NOT_RESUMABLE:7:/tmp/rev_a_x"]);
 }
 
 #[test]
 fn string_key_does_not_declare_a_group() {
-    let src = "lib f {\n\tp:[]char/utf8 = \"/tmp/rev_a_x\"\n\tx:int64 = 0\n\t/tmp/rev_a_x/k -> t:int64\n\tt + 1 -> p/k\n\taccumulate(t) -> x\n\tx -> /tmp/rev_a_out\n}\n";
+    let src = "lib f/ {\n\tp:[]char/utf8 = \"/tmp/rev_a_x\"\n\tx:int64 = 0\n\t/tmp/rev_a_x/k -> t:int64\n\tt + 1 -> p/k\n\taccumulate(t) -> x\n\tx -> /tmp/rev_a_out\n}\n";
     assert!(kvlanglayout::vet(src).unwrap_err().contains("undefined container"));
 }
 
@@ -101,7 +101,7 @@ fn reject_local_read_write_alias() {
 
 #[test]
 fn reject_global_read_write_alias() {
-    let src = "def f(*int64 #input) -> (*int64 #result) {\n\t*input + 1 -> *result\n}\nlib caller {\n\tf(/tmp/rev_a_g) -> /tmp/rev_a_g\n}\n";
+    let src = "def f(*int64 #input) -> (*int64 #result) {\n\t*input + 1 -> *result\n}\nlib caller/ {\n\tf(/tmp/rev_a_g) -> /tmp/rev_a_g\n}\n";
     assert!(kvlanglayout::vet(src).unwrap_err().contains("both input and output"));
 }
 
@@ -133,7 +133,7 @@ fn utf32_string_set_is_a_partial_write() {
 
 #[test]
 fn listat_absent_entry_is_no_kill() {
-    let src = "def f(*[]char/utf8 #directory/*) -> (*bool #out) {\n\tname:[]char/utf8 = \"init\"\n\tx:int64 = 0\n\tkvspace/_listat(*directory, 99) -> name\n\tu:[]char/utf8 = name\n\tname = \"zzzz\"\n\taccumulate(1) -> x\n\tu == \"init\" -> *out\n}\nlib caller {\n\tf(/tmp/rc_dir) -> r:bool\n\tif (r) {\n\t\t_println(\"u is init (correct)\")\n\t} else {\n\t\t_println(\"u is NOT init (wrong)\")\n\t}\n}\n";
+    let src = "def f(*[]char/utf8 #directory/*) -> (*bool #out) {\n\tname:[]char/utf8 = \"init\"\n\tx:int64 = 0\n\tkvspace/_listat(*directory, 99) -> name\n\tu:[]char/utf8 = name\n\tname = \"zzzz\"\n\taccumulate(1) -> x\n\tu == \"init\" -> *out\n}\nlib caller/ {\n\tf(/tmp/rc_dir) -> r:bool\n\tif (r) {\n\t\t_println(\"u is init (correct)\")\n\t} else {\n\t\t_println(\"u is NOT init (wrong)\")\n\t}\n}\n";
     assert_eq!(
         verdicts(src, &["f"]),
         ["CONDITIONALLY_RESUMABLE:2<-0,5<-caller"]
@@ -168,7 +168,7 @@ fn unverified_rwkernel_touches_storage() {
 
 #[test]
 fn create_resizes_a_slot_an_earlier_copy_stores_into() {
-    let src = "lib test {\n\tx:int64 = 0\n\ts:[]char/utf8 = \"a\"\n\te1:char/utf8 = 'é'\n\tc:char/utf8 = e1\n\tc = string/_char(s, 0)\n\taccumulate(1) -> x\n\tx -> /tmp/reve_x\n\tc -> /tmp/reve_c\n}\n";
+    let src = "lib test/ {\n\tx:int64 = 0\n\ts:[]char/utf8 = \"a\"\n\te1:char/utf8 = 'é'\n\tc:char/utf8 = e1\n\tc = string/_char(s, 0)\n\taccumulate(1) -> x\n\tx -> /tmp/reve_x\n\tc -> /tmp/reve_c\n}\n";
     assert_eq!(
         verdicts(src, &["test/init"]),
 
@@ -178,13 +178,13 @@ fn create_resizes_a_slot_an_earlier_copy_stores_into() {
 
 #[test]
 fn reject_slice_into_its_source() {
-    let src = "lib test {\n\ts:[]char/utf8 = \"abc\"\n\ts = string/_slice(s, 0, 2)\n\ts -> /tmp/reve_s\n}\n";
+    let src = "lib test/ {\n\ts:[]char/utf8 = \"abc\"\n\ts = string/_slice(s, 0, 2)\n\ts -> /tmp/reve_s\n}\n";
     assert!(kvlanglayout::vet(src).unwrap_err().contains("both input and output"));
 }
 
 #[test]
 fn pointer_copy_then_address_of_resizes() {
-    let src = "lib test {\n\tx:int64 = 0\n\ta:int64 = 1\n\tbbbbbbbb:int64 = 2\n\tvthread/_abskey(a) -> q:*int64\n\tp:*int64 = q\n\tvthread/_abskey(bbbbbbbb) -> p\n\taccumulate(1) -> x\n\tx -> /tmp/reve_x\n}\n";
+    let src = "lib test/ {\n\tx:int64 = 0\n\ta:int64 = 1\n\tbbbbbbbb:int64 = 2\n\tvthread/_abskey(a) -> q:*int64\n\tp:*int64 = q\n\tvthread/_abskey(bbbbbbbb) -> p\n\taccumulate(1) -> x\n\tx -> /tmp/reve_x\n}\n";
     assert_eq!(
         verdicts(src, &["test/init"]),
         ["NOT_RESUMABLE:6:/tmp/reve_x"]
@@ -193,7 +193,7 @@ fn pointer_copy_then_address_of_resizes() {
 
 #[test]
 fn callee_store_into_write_param_needs_its_size() {
-    let src = "def g() -> (*[]char/utf8 #r) {\n\tt:[]char/utf8 = \"abc\"\n\tt -> *r\n}\nlib test {\n\ts:[]char/utf8 = \"abc\"\n\tv:[]char/utf8 = string/_slice(s, 0, 12)\n\tx:int64 = 0\n\tg() -> v\n\tv = string/_slice(s, 0, 2)\n\taccumulate(1) -> x\n\tx -> /tmp/reve_x\n\tv -> /tmp/reve_v\n}\n";
+    let src = "def g() -> (*[]char/utf8 #r) {\n\tt:[]char/utf8 = \"abc\"\n\tt -> *r\n}\nlib test/ {\n\ts:[]char/utf8 = \"abc\"\n\tv:[]char/utf8 = string/_slice(s, 0, 12)\n\tx:int64 = 0\n\tg() -> v\n\tv = string/_slice(s, 0, 2)\n\taccumulate(1) -> x\n\tx -> /tmp/reve_x\n\tv -> /tmp/reve_v\n}\n";
     assert_eq!(
         verdicts(src, &["g", "test/init"]),
         ["ALWAYS_RESUMABLE", "CONDITIONALLY_RESUMABLE:5<-1"]
@@ -202,13 +202,13 @@ fn callee_store_into_write_param_needs_its_size() {
 
 #[test]
 fn inplace_store_into_absolute_key_may_rebind() {
-    let h3 = "lib test {\n\tb:[]int64 = [7, 8]\n\tc:[]int64 = [4, 5, 6]\n\t/tmp/a:[]int64 = [1, 2, 3]\n\tp:*[]int64 = \"/tmp/a\"\n\tx:int64 = 0\n\tc -> *p\n\tndarray/_copy(b) -> /tmp/a\n\taccumulate(1) -> x\n\tx -> /tmp/x\n}\n";
+    let h3 = "lib test/ {\n\tb:[]int64 = [7, 8]\n\tc:[]int64 = [4, 5, 6]\n\t/tmp/a:[]int64 = [1, 2, 3]\n\tp:*[]int64 = \"/tmp/a\"\n\tx:int64 = 0\n\tc -> *p\n\tndarray/_copy(b) -> /tmp/a\n\taccumulate(1) -> x\n\tx -> /tmp/x\n}\n";
     assert_eq!(verdicts(h3, &["test/init"]), ["NOT_RESUMABLE:7:/tmp/a"]);
 }
 
 #[test]
 fn char_slot_may_hold_text() {
-    let src = "lib test {\n\ts:[]char/utf32 = \"abcdef\"\n\tc:char/utf32 = 'a'\n\tx:int64 = 0\n\tc2:char/utf32 = 'b'\n\tc2 -> c\n\tstring/_slice(s, 0, 2) -> c\n\taccumulate(1) -> x\n\tx -> /tmp/x\n\tc -> /tmp/c\n}\n";
+    let src = "lib test/ {\n\ts:[]char/utf32 = \"abcdef\"\n\tc:char/utf32 = 'a'\n\tx:int64 = 0\n\tc2:char/utf32 = 'b'\n\tc2 -> c\n\tstring/_slice(s, 0, 2) -> c\n\taccumulate(1) -> x\n\tx -> /tmp/x\n\tc -> /tmp/c\n}\n";
     assert_eq!(
         verdicts(src, &["test/init"]),
         ["NOT_RESUMABLE:6:/tmp/c"]

@@ -34,7 +34,7 @@ function blockEnd(source: string, start: number): number {
 }
 
 function nameKind(name: string, previous: string, following: string): string {
-  if (previous === "lib" || previous === "on") return "path";
+  if (previous === "on") return "path";
   if (previous === "rwfunc") return "function";
   if (keywords.has(name)) return "keyword";
   if (name === "true" || name === "false" || name === "None") return "literal";
@@ -62,6 +62,7 @@ export function highlightKv(source: string): string {
       kind = "string";
     }
     if (groups.name) kind = nameKind(groups.name, previous, source.slice(token.lastIndex));
+    if (groups.group && previous === "lib") kind = "path";
     previous = groups.name ?? "";
     position = token.lastIndex;
     const text = escapeHtml(source.slice(match.index, position));

@@ -221,7 +221,7 @@ def bump(*int64 #d) -> (inplace */lib/Counter/ #p) {
         "    10 -> v:int64\n",
         "    wrap_acc(5) -> v\n",
         "}\n",
-        "lib global_caller {\n",
+        "lib global_caller/ {\n",
         "    10 -> /tmp/inplace_global_target\n",
         "    wrap_acc(5) -> /tmp/inplace_global_target\n",
         "}\n",
@@ -304,7 +304,7 @@ fn crash_resume_callers_of_a_reading_callee() {
     let src = concat!(
         "def add_to(*int64 #d) -> (inplace *int64 #acc) {\n\t*acc + *d -> *acc\n}\n",
         "def local_caller() -> () {\n\t10 -> v:int64\n\tadd_to(5) -> v\n}\n",
-        "lib global_caller {\n\t10 -> /tmp/g\n\tadd_to(5) -> /tmp/g\n}\n",
+        "lib global_caller/ {\n\t10 -> /tmp/g\n\tadd_to(5) -> /tmp/g\n}\n",
     );
     assert_eq!(
         verdicts(src, &["local_caller", "global_caller/init"]),
@@ -352,7 +352,7 @@ fn crash_resume_anchor_regressions() {
     let src = format!(
         "{NATIVE_ACC}{}{}{}{}",
         "def g1() -> () {\n\t1 -> s:int64\n\ts -> t:int64\n\t100 -> s\n\t_native_acc(t) -> s\n}\n",
-        "lib g2b {\n\t0 -> s:int64\n\t/tmp/g -> u:int64\n\tu -> v:int64\n\t7 -> /tmp/g\n\t_native_acc(v) -> s\n}\n",
+        "lib g2b/ {\n\t0 -> s:int64\n\t/tmp/g -> u:int64\n\tu -> v:int64\n\t7 -> /tmp/g\n\t_native_acc(v) -> s\n}\n",
         "def g4() -> () {\n\t0 -> i:int64\n\t0 -> s:int64\n\twhile (i < 3) {\n\t\t_native_acc(i) -> s\n\t\ti + 1 -> i\n\t}\n}\n",
         "def g5() -> () {\n\t0 -> i:int64\n\ta:[]int64 = [1, 2, 3]\n\twhile (i < 3) {\n\t\ta[0] = a[0] + i\n\t\ti + 1 -> i\n\t}\n}\n",
     );
@@ -372,21 +372,21 @@ fn store_resident_callees_are_resolved() {
     let (_store, mut kv) = fresh_kv();
     compile(
         &mut kv,
-        &format!("lib mp {{\n{NATIVE_ACC}}}\n"),
+        &format!("lib mp/ {{\n{NATIVE_ACC}}}\n"),
     )
     .unwrap();
     compile(
         &mut kv,
-        "lib mp {\n\tdef add_to(*int64 #d) -> (inplace *int64 #acc) {\n\t\t*acc + *d -> *acc\n\t}\n}\n",
+        "lib mp/ {\n\tdef add_to(*int64 #d) -> (inplace *int64 #acc) {\n\t\t*acc + *d -> *acc\n\t}\n}\n",
     )
     .unwrap();
-    let h = "lib other {\n\tdef h(*int64 #d) -> (inplace *int64 #acc) {\n\t\tmp/_native_acc(*d) -> *acc\n\t}\n}\n";
+    let h = "lib other/ {\n\tdef h(*int64 #d) -> (inplace *int64 #acc) {\n\t\tmp/_native_acc(*d) -> *acc\n\t}\n}\n";
     assert!(!passes(h), "without the store the callee mark is unknown");
     vet_with_store(&mut kv, h).unwrap();
     compile(
         &mut kv,
         concat!(
-            "lib other {\n",
+            "lib other/ {\n",
             "\tdef g() -> () {\n\t\t1 -> v:int64\n\t\tmp/_native_acc(5) -> v\n\t}\n",
             "\tdef h(*int64 #d) -> (inplace *int64 #acc) {\n\t\tmp/_native_acc(*d) -> *acc\n\t}\n",
             "\tdef k(*int64 #d) -> (inplace *int64 #x) {\n\t\tmp/add_to(*d) -> *x\n\t}\n",

@@ -1,5 +1,5 @@
 // 欢迎加入kvspace世界
-// lib networld/fs —— 宿主文件系统的文本级工具（rwfunc，kv 源码）。
+// lib networld/fs/ —— 宿主文件系统的文本级工具（rwfunc，kv 源码）。
 // native rwkernel（字节级，byteseek）：size / read(p,start,off) / write(p,bytes)
 //   / append / rename / list / del / mkdir / exists / isutf8。本库在其上补文本级与路径级组合：
 //   readtext / writetext / appendtext  文件 ↔ []char/utf32 文本（UTF-8 解码 / 编码往返与追加）
@@ -11,7 +11,7 @@
 // 文本约定：文件按 UTF-8 解码为 []char/utf32 后操作（只有定宽的 char/utf32 可
 // 索引 / 切片）；落盘再编码回 UTF-8。字节级 I/O 仍走 native rwkernel。
 
-lib networld/fs {
+lib networld/fs/ {
 	// readtext(p) -> (t, sz)：整文件读为文本；sz = 字节数（缺失 = -1，t = ""）
 	def readtext(*[]char/utf32 #p) -> (*[]char/utf32 #t, *int64 #sz) {
 		networld/fs/_size(*p) -> size:int64

@@ -1088,10 +1088,7 @@ fn emit_node(out: &mut String, node: &DumpNode, indent: &str) {
         emit_func(out, f, indent);
     }
     for (name, child) in &node.children {
-        out.push_str(indent);
-        out.push_str("lib ");
-        out.push_str(name);
-        out.push_str(" {\n");
+        ast::write_library_header(out, indent, name);
         emit_node(out, child, &format!("{indent}    "));
         out.push_str(indent);
         out.push_str("}\n");
@@ -2991,17 +2988,29 @@ mod tests {
     }
 
     #[test]
+    fn format_one_element_and_fill_arrays() {
+        let source = "lib shapes/ { def values() -> () { x:int64 = 2\na:[1]int64 = [3]\nb:[1]int64 = [-x]\nc:[4]int64 = [7...] } }";
+        roundtrip(source);
+    }
+
+    #[test]
     fn format_preserves_lib() {
-        roundtrip("lib http {\n\tdef get(*[]char/utf32 #url) -> (*[]char/utf32 #resp) {\n\t\thttp/call(\"GET\", \"\", *url, \"\") -> *resp\n\t}\n}\n");
-        roundtrip("lib byteseek {\nlib session {\nlib s1 {\ndef main() -> () {\ns:int64 = 3 + 4\n_println(s)\n}\n}\n}\n}\nmain()\n");
+        let nested = "lib 数学/ { lib 几何/ { def area() -> () {} } }";
+        let flat = "lib 数学/几何/{ def area() -> () {} }";
+        let formatted = format(flat).unwrap();
+        assert_eq!(formatted, format(nested).unwrap());
+        assert!(formatted.ends_with("\n\t\t}\n\t}\n}"), "{formatted}");
+        roundtrip(flat);
+        roundtrip("lib http/ {\n\tdef get(*[]char/utf32 #url) -> (*[]char/utf32 #resp) {\n\t\thttp/call(\"GET\", \"\", *url, \"\") -> *resp\n\t}\n}\n");
+        roundtrip("lib byteseek/ {\nlib session/ {\nlib s1/ {\ndef main() -> () {\ns:int64 = 3 + 4\n_println(s)\n}\n}\n}\n}\nmain()\n");
     }
 
     #[test]
     fn null_literal_rejected() {
-        assert!(vet("lib t {\ndef main() -> () {\nnull -> x\n}\n}\n").is_err());
-        assert!(vet("lib t {\ndef main() -> () {\n_println(null)\n}\n}\n").is_err());
-        assert!(vet("lib t {\ndef main() -> () {\nx:*int64 = None\n}\n}\n").is_ok());
-        assert!(vet("lib t {\ndef main() -> () {\nx:[]char/utf32 = \"null\"\n}\n}\n").is_ok());
+        assert!(vet("lib t/ {\ndef main() -> () {\nnull -> x\n}\n}\n").is_err());
+        assert!(vet("lib t/ {\ndef main() -> () {\n_println(null)\n}\n}\n").is_err());
+        assert!(vet("lib t/ {\ndef main() -> () {\nx:*int64 = None\n}\n}\n").is_ok());
+        assert!(vet("lib t/ {\ndef main() -> () {\nx:[]char/utf32 = \"null\"\n}\n}\n").is_ok());
     }
 
     struct TestLibrary(String);
@@ -3021,12 +3030,29 @@ mod tests {
     }
 
     #[test]
+    fn library_names_require_a_trailing_slash() {
+        let (_store, mut library) = test_library("library-suffix");
+        for (source, name) in [
+            ("lib mylib { def add() -> () {} }", "mylib"),
+            ("lib math/geometry {}", "math/geometry"),
+            ("lib math/ { lib geometry {} }", "geometry"),
+        ] {
+            let error = compile(&mut library, source).unwrap_err();
+            assert!(error.contains(&format!("请写 lib {name}/")), "{error}");
+        }
+        assert!(library.get_one("/lib/mylib/add/").is_empty());
+        for source in ["lib mylib / {}", "lib mylib// {}", "lib mylib/ / {}"] {
+            assert!(format(source).is_err(), "{source}");
+        }
+    }
+
+    #[test]
     fn nested_lib_layout_and_merge() {
         let (_store, mut kv) = test_library("nested");
 
         compile(
             &mut kv,
-            "lib a {\nlib b {\ndef f() -> (*int64 #r) {\n*r = 1\n}\n}\n}\n",
+            "lib a/ {\nlib b/ {\ndef f() -> (*int64 #r) {\n*r = 1\n}\n}\n}\n",
         )
         .unwrap();
         let dir = kv.get_one("/lib/a/b/f/");
@@ -3041,12 +3067,11 @@ mod tests {
         );
         let anchor = kv.get_one("/lib/a/b/f/.text/@[2]int32:0,0");
         assert!(!kvkind::body(&anchor).is_empty());
+        let printed = printlib(&mut kv, "/lib/a/");
+        assert!(printed.starts_with("lib a/ {\n    lib b/ {"), "{printed}");
 
-        compile(
-            &mut kv,
-            "lib a {\nlib c {\ndef g() -> (*int64 #g) {\n*g = 2\n}\n}\n}\n",
-        )
-        .unwrap();
+        let flat = "lib a/c/ { def g() -> (*int64 #g) { *g = 2 } }";
+        compile(&mut kv, &format(flat).unwrap()).unwrap();
         assert_eq!(
             kvkind::kind(
                 &kv.get_one("/lib/a/b/f/.text/@[2]int32:0,0"),
@@ -3108,7 +3133,7 @@ mod tests {
         );
         compile(
             &mut kv,
-            "lib p {\ndef caller() -> () {\np/target()\n}\ndef target() -> () {}\n}\n",
+            "lib p/ {\ndef caller() -> () {\np/target()\n}\ndef target() -> () {}\n}\n",
         )
         .unwrap();
         assert_eq!(
@@ -3122,7 +3147,7 @@ mod tests {
 
     #[test]
     fn definition_kind_uses_the_last_name_segment() {
-        let source = r##"lib _geometry {
+        let source = r##"lib _geometry/ {
     def Point/ { x:int64=0 }
     def read(*Point/ #p) -> (*int64 #result) { (*p)/x -> *result }
     def _zero() -> (int64 #result) { c = r#"long rwkernel_zero(void) { return 0; }"# }
@@ -3138,11 +3163,11 @@ mod tests {
         for source in [
             "struct Point { x:int64=0 }",
             "struct Point/ { x:int64=0 }",
-            "lib geometry { struct Point/ {} }",
+            "lib geometry/ { struct Point/ {} }",
             "def Point {}",
             "def geometry/../Point/ {}",
-            "lib .. { def Point/ {} }",
-            "lib geometry { lib . { def Point/ {} } }",
+            "lib ../ { def Point/ {} }",
+            "lib geometry/ { lib ./ { def Point/ {} } }",
             "def f() -> () { ./point() }",
             "def f() -> () { 123() }",
             "def f() -> () { \"Point\"() }",
@@ -3295,8 +3320,8 @@ def test() -> () {
     fn group_and_scalar_names_are_distinct() {
         for (source, expected) in [
             ("def f() -> () { m:'int64'int64 = {} }", "m/"),
-            ("lib a { {} -> names:'[]char/utf8'int64 }", "names/"),
-            ("lib a { /data:'[int64]'int64 = {} }", "/data/"),
+            ("lib a/ { {} -> names:'[]char/utf8'int64 }", "names/"),
+            ("lib a/ { /data:'[int64]'int64 = {} }", "/data/"),
             ("def f() -> () { read() -> obj:map }", "obj/"),
             ("def f() -> () { point:Point/ = {} }", "point/"),
             ("def f() -> () { read() -> point:(pkg/Point/) }", "point/"),
@@ -3321,7 +3346,7 @@ def test() -> () {
     #[test]
     fn structure_names_are_qualified_and_exclusive() {
         let local = "def Point/ { x:int64=0 }";
-        let nested = "lib p { def Point/ { x:int8=0 } }";
+        let nested = "lib p/ { def Point/ { x:int8=0 } }";
         for definitions in [format!("{local}\n{nested}"), format!("{nested}\n{local}")] {
             let source = format!("{definitions}\ndef f() -> () {{ point/:Point/ = {{x=500}} }}");
             vet(&source).unwrap();
@@ -3420,7 +3445,7 @@ def Layer/ { weights/:Weights/={} }
         compile(&mut library, "def Point/ { x:int64=0 }").unwrap();
         for (package, name) in [("geometry", "Point"), ("geometry", "plane/Point")] {
             let function = format!("def {name}(*Point/ #input) -> (*int64 #result) {{ (*input)/x -> *result }}");
-            compile(&mut library, &format!("lib {package} {{ {function} }}")).unwrap();
+            compile(&mut library, &format!("lib {package}/ {{ {function} }}")).unwrap();
             let path = format!("{package}/{name}");
             let stored = library.get_one(&format!("/lib/{path}/.src"));
             let source = std::str::from_utf8(kvkind::body(&stored)).unwrap();
@@ -3436,7 +3461,7 @@ def Layer/ { weights/:Weights/={} }
         let (_store, mut library) = test_library("source-function-tables");
         let source = "def scale(*int64 #value) -> (*int64 #out) { *value × 2 -> *out }";
         let name = "model/scale";
-        let program = format!("lib model {{ {source} }}");
+        let program = format!("lib model/ {{ {source} }}");
         for path in [".param/@[2]int32:0,1", ".text/@[2]int32:1,-1"] {
             compile(&mut library, &program).unwrap();
             visit_function(&library, name, |_, _, _| Ok(())).unwrap();
@@ -3668,7 +3693,7 @@ def Layer/ { weights/:Weights/={} }
         let (_store, mut kv) = test_library("dot");
         compile(
             &mut kv,
-            "lib t {\ndef main() -> () {\ny:int64 = _foo.bar(\"x\")\nw:int64 = _baz(\"z\")\n}\n}\n",
+            "lib t/ {\ndef main() -> () {\ny:int64 = _foo.bar(\"x\")\nw:int64 = _baz(\"z\")\n}\n}\n",
         )
         .unwrap();
         assert_eq!(
@@ -3728,7 +3753,7 @@ def Layer/ { weights/:Weights/={} }
         let (_store, mut kv) = test_library("named_block");
         compile(
             &mut kv,
-            "lib t {\ndef main() -> () {\nx:int64 = 1\ninner: {\nx = 2\n}\nx = 3\n}\n}\n",
+            "lib t/ {\ndef main() -> () {\nx:int64 = 1\ninner: {\nx = 2\n}\nx = 3\n}\n}\n",
         )
         .unwrap();
         let mut returns = Vec::new();

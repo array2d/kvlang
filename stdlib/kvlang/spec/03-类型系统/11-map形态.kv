@@ -1,4 +1,4 @@
-lib kvlang/spec/类型系统/map形态 {
+lib kvlang/spec/类型系统/map形态/ {
 	r####"# map 形态
 
 map 是 xvaluegroup。组名以 `/` 结尾，每个成员有独立的类型化路径段。声明 `members/:'[int64]'int64` 以整数作位置键，允许键之间有空缺。`members/5` 访问整数键 5，`members/{index}` 使用变量的值作为键。

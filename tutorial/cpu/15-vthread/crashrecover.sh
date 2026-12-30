@@ -25,13 +25,13 @@ printf 'step 1\nstep 2\nstep 3\n' | diff - "$directory/before"
 identifier=$(sed -n 's/^vid=\([0-9][0-9]*\)$/\1/p' "$directory/diagnostic")
 [[ -n $identifier ]]
 bin/kvlanglayout /dev/stdin "$KVSPACE" <<EOF
-lib progress {
+lib progress/ {
     /crashtest/step -> step:int64
     _println(step)
     kvlang/_printstack(uint64($identifier)) -> frames:[]char/utf32
     _print(frames)
 }
-lib completed {
+lib completed/ {
     /crashtest/done -> done:int64
     _println(done)
 }

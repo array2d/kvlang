@@ -9,7 +9,7 @@
 
 Rust 测试把 kv 源码写成字符串字面量：
 
-    compile(&mut kv, "lib p {\\n\\trwfunc f(x:int64) -> (r:int64) { x -> r }\\n}\\n")
+    compile(&mut kv, "lib p/ {\\n\\trwfunc f(x:int64) -> (r:int64) { x -> r }\\n}\\n")
 
 本工具按**字符串边界**切割，只改 `"..."` 与 `r#"..."#` 的内部；Rust 代码本体、
 注释、`env!(...)` 一律不碰。

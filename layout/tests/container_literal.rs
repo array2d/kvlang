@@ -67,7 +67,7 @@ fn connect(dir: &TempDir) -> Kv {
 fn empty_map_literal_is_map_new_with_annotated_type() {
     let (dir, out) = layout(
         "empty",
-        "lib p {\n\tdef f() -> () {\n\t\tm/:'[int64]'[]char/utf8 = {}\n\t}\n}\n",
+        "lib p/ {\n\tdef f() -> () {\n\t\tm/:'[int64]'[]char/utf8 = {}\n\t}\n}\n",
     );
     let out = out.unwrap();
     assert!(
@@ -91,7 +91,7 @@ fn empty_map_literal_is_map_new_with_annotated_type() {
 fn non_empty_map_literal_is_map_new() {
     let (dir, out) = layout(
         "nonempty",
-        "lib p {\n\tdef f() -> () {\n\t\tm/:'int64'int64 = {1 2 3}\n\t}\n}\n",
+        "lib p/ {\n\tdef f() -> () {\n\t\tm/:'int64'int64 = {1 2 3}\n\t}\n}\n",
     );
     assert!(out.unwrap().status.success());
     let mut kv = connect(&dir);
@@ -103,7 +103,7 @@ fn non_empty_map_literal_is_map_new() {
 fn struct_literal_constructs_then_writes_typed_fields() {
     let (dir, out) = layout(
         "struct",
-        "def Point/ {\n\tx:int64=0\n\ty:int64=0\n}\nlib p {\n\tdef f() -> () {\n\t\tq/:Point/ = {x=3 y=4}\n\t}\n}\n",
+        "def Point/ {\n\tx:int64=0\n\ty:int64=0\n}\nlib p/ {\n\tdef f() -> () {\n\t\tq/:Point/ = {x=3 y=4}\n\t}\n}\n",
     );
     assert!(out.unwrap().status.success());
     let mut kv = connect(&dir);
@@ -144,7 +144,7 @@ fn declared_structure_out_parameter_supplies_nested_field_types() {
 fn unannotated_container_literal_is_rejected() {
     let (_dir, out) = layout(
         "noannot",
-        "lib p {\n\tdef f() -> () {\n\t\tm = {}\n\t}\n}\n",
+        "lib p/ {\n\tdef f() -> () {\n\t\tm = {}\n\t}\n}\n",
     );
     let out = out.unwrap();
     assert!(!out.status.success(), "无标注的容器字面量必须报错");
@@ -161,7 +161,7 @@ fn no_literal_form_emits_obj() {
         ("obj-empty", "m/:'[int64]'int64 = {}\n\t"),
         ("obj-nonempty", "m/:'int64'int64 = {1 2}\n\t"),
     ] {
-        let src = format!("lib p {{\n\tdef f() -> () {{\n\t\t{body}}}\n}}\n");
+        let src = format!("lib p/ {{\n\tdef f() -> () {{\n\t\t{body}}}\n}}\n");
         let (dir, out) = layout(tag, &src);
         let out = out.unwrap();
         assert!(

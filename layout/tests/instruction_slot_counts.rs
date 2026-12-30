@@ -111,7 +111,7 @@ fn nested_struct_override_only_writes_the_given_leaf() {
 fn struct_constructor_arity_is_independent_of_field_count() {
     let (_dir, mut kv) = compile(
         "struct6",
-        "def Big/ {\n\ta:int64=0\n\tb:int64=0\n\tc:int64=0\n\td:int64=0\n\te:int64=0\n\tf:int64=0\n}\nlib p {\n\tdef g() -> () {\n\t\tq/:Big/ = {a=1 b=2 c=3 d=4 e=5 f=6}\n\t}\n}\n",
+        "def Big/ {\n\ta:int64=0\n\tb:int64=0\n\tc:int64=0\n\td:int64=0\n\te:int64=0\n\tf:int64=0\n}\nlib p/ {\n\tdef g() -> () {\n\t\tq/:Big/ = {a=1 b=2 c=3 d=4 e=5 f=6}\n\t}\n}\n",
     );
     assert_counts_match(&mut kv, "/lib/p/g", "six-field struct");
     assert_eq!(declared_counts(&mut kv, "/lib/p/g", 1), (0, 1));
@@ -124,7 +124,7 @@ fn struct_constructor_arity_is_independent_of_field_count() {
 fn map_new_stays_two_reads_two_slots() {
     let (_dir, mut kv) = compile(
         "map2",
-        "lib p {\n\tdef m() -> () {\n\t\ta/:'int64'int64 = {1 2}\n\t}\n}\n",
+        "lib p/ {\n\tdef m() -> () {\n\t\ta/:'int64'int64 = {1 2}\n\t}\n}\n",
     );
     assert_counts_match(&mut kv, "/lib/p/m", "map/new");
     assert_eq!(declared_counts(&mut kv, "/lib/p/m", 1), (0, 1));
@@ -135,7 +135,7 @@ fn map_new_stays_two_reads_two_slots() {
 fn the_check_detects_a_mismatch_when_one_is_introduced() {
     let (_dir, mut kv) = compile(
         "detect",
-        "def Point/ {\n\tx:int64=0\n\ty:int64=0\n}\nlib p {\n\tdef f() -> () {\n\t\tq/:Point/ = {x=3 y=4}\n\t}\n}\n",
+        "def Point/ {\n\tx:int64=0\n\ty:int64=0\n}\nlib p/ {\n\tdef f() -> () {\n\t\tq/:Point/ = {x=3 y=4}\n\t}\n}\n",
     );
     assert_eq!(count_slots(&mut kv, "/lib/p/f", 1), (0, 1));
 

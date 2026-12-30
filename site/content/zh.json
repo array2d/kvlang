@@ -115,7 +115,7 @@
         "featureClass": "feature signature",
         "title": "写出结果与原地更新",
         "body": "签名里的 <code>#total</code> 是参数注释名。函数体用 <code>*total</code> 访问调用方的原键。<code>inplace</code> 只在写参侧声明一次，允许在原键上读写。",
-        "code": "lib main {\n    def add(*int64 #a, *int64 #b) -> (*int64 #c) {\n        *a + *b -> *c\n    }\n\n    def add_to(*int64 #delta) -> (inplace *int64 #total) {\n        *total + *delta -> *total\n    }\n}",
+        "code": "lib main/ {\n    def add(*int64 #a, *int64 #b) -> (*int64 #c) {\n        *a + *b -> *c\n    }\n\n    def add_to(*int64 #delta) -> (inplace *int64 #total) {\n        *total + *delta -> *total\n    }\n}",
         "source": "README.md",
         "language": "kvlang"
       },
@@ -573,7 +573,7 @@
       "/lib/score/.text/[3,0]": {"title": "返回", "body": "执行回到 test 的第 5 行，调用方在这里打印 289。"},
       "/lib/score/‥ctime": {"title": "定义时间", "body": "复用编译产物前，运行时核对 score 和已内联的 affine 两份定义的时间戳。"},
       "/lib/affine/": {"title": "被调用的函数", "body": "这段函数把原键传给 _mul 和 _add。内联消除函数调用边界，同时保留输出绑定。"},
-      "/lib/math/": {"title": "标准库", "body": "加载 stdlib/math.kv 后，lib math 决定了它落在 /lib/math/。没有单独的 /stdlib/ 根目录。调用时去掉 /lib/ 前缀，写 math/clamp。"},
+      "/lib/math/": {"title": "标准库", "body": "stdlib/math.kv 声明 lib math/，加载后位于 /lib/math/。调用时去掉 /lib/ 前缀，写 math/clamp。标准库与用户库共用 /lib/。"},
       "/lib/math/clamp/": {"title": "标准库函数", "body": "clamp 是普通 KVLang 函数。标准库和应用代码共用 .src、.param/ 和 .text/ 这套布局。"},
       "/lib/math/clamp/.src": {"title": "标准库源码", "body": "这个函数通过 _min 和 _max 两个读写码把 x 限制在给定区间内。"},
       "/lib/_max": {"title": "读写码签名", "body": "这个普通键记录两个读参、一个写参。同名的组键保存形参定义与具体实现。"},

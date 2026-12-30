@@ -34,7 +34,7 @@ fn unquoted_path_write_is_kept() {
 #[test]
 fn only_generated_initializers_bind_absolute_paths() {
     let (_store, mut kv) = fresh_kv("initializer");
-    let source = "lib setup { /data/left:int64 = 1 }\n/data/right:int64 = 2\n";
+    let source = "lib setup/ { /data/left:int64 = 1 }\n/data/right:int64 = 2\n";
     compile(&mut kv, source).unwrap();
     for name in ["init", "setup/init"] {
         let header = kv.get_one(&format!("/lib/{name}/.text/@[2]int32:0,0"));
@@ -84,7 +84,7 @@ fn absolute_keys_strings_and_pointers_are_distinct() {
 p:*int64 = "/data/x"
 q:*int64 = /data/x
 text:[]char/utf32 = "/data/x"
-lib setup {
+lib setup/ {
     p:*int64 = "/data/x"
 }
 "#;
@@ -142,7 +142,7 @@ empty:*map = None
 bare:*map = /
 group:*map = "/a/"
 text:[]char/utf32 = "/"
-lib setup {
+lib setup/ {
     root:*map = "/"
 }
 "#;
@@ -449,7 +449,7 @@ fn delegated_subtree_writes_cannot_expand_the_callers_scope() {
 #[test]
 fn nested_calls_keep_the_same_path_scope_across_files() {
     let (_store, mut library) = fresh_kv("nested_scope");
-    let definition = "lib p {\ndef count(*[]char/utf8 #root/**) -> (*int64 #result) {\nkvspace/_listlen(*root) -> *result\n}\n}\n";
+    let definition = "lib p/ {\ndef count(*[]char/utf8 #root/**) -> (*int64 #result) {\nkvspace/_listlen(*root) -> *result\n}\n}\n";
     let caller = |argument: &str| format!("def visit(*[]char/utf8 #root/*) -> () {{\n_println({argument})\n}}\n");
     let shallow = caller("p/count(*root)");
     let recursive = shallow.replace("#root/*", "#root/**");
@@ -602,8 +602,8 @@ fn fixed_array_member_is_one_typed_segment() {
 
 #[test]
 fn definitions_cannot_replace_packages_or_become_packages() {
-    let child = "lib a/f {\ndef g() -> () {}\n}\n";
-    let parent = "lib a {\ndef f() -> () {}\n}\n";
+    let child = "lib a/f/ {\ndef g() -> () {}\n}\n";
+    let parent = "lib a/ {\ndef f() -> () {}\n}\n";
     for (first, second, path) in [(child, parent, "a/f/g"), (parent, child, "a/f")] {
         let (_store, mut kv) = fresh_kv(&path.replace('/', "_"));
         assert!(vet(&format!("{first}{second}")).unwrap_err().contains("/lib/a/f"));
