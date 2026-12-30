@@ -40,13 +40,13 @@ foreach(target IN ITEMS v9 v9_library v9_publication)
     target_compile_options(${target} PRIVATE -Wall -Wextra -Werror)
     target_include_directories(${target} SYSTEM PRIVATE ${LLVM_INCLUDE_DIRS} ${CLANG_INCLUDE_DIRS})
     target_include_directories(${target} PRIVATE include src "${CMAKE_CURRENT_BINARY_DIR}" ../build/dependencies/include
-        ../layout/include ../rwkernel ../runtimec3/rwkernellaunch "${KVSPACE_INCLUDE_DIRECTORY}")
+        ../kvlanglayout/include ../rwkernel ../runtimec3/rwkernellaunch "${KVSPACE_INCLUDE_DIRECTORY}")
 endforeach()
 target_compile_definitions(v9_library PRIVATE CLANG_HEADERS_RELATIVE="${CLANG_HEADERS_RELATIVE}"
     SYSTEM_ARCHITECTURE="${CMAKE_LIBRARY_ARCHITECTURE}")
-file(GLOB_RECURSE compiler_inputs CONFIGURE_DEPENDS include/kvlang/*.h src/*.cpp src/*.hpp ../layout/src/*.rs ../build/dependencies/include/kvlangxvalue/*.h)
-list(APPEND compiler_inputs "${CMAKE_CURRENT_LIST_FILE}" "${CMAKE_CURRENT_SOURCE_DIR}/../layout/Cargo.lock"
-     "${CMAKE_CURRENT_SOURCE_DIR}/../layout/include/kvlang/layout.h"
+file(GLOB_RECURSE compiler_inputs CONFIGURE_DEPENDS include/kvlang/*.h src/*.cpp src/*.hpp ../kvlanglayout/src/*.rs ../build/dependencies/include/kvlangxvalue/*.h)
+list(APPEND compiler_inputs "${CMAKE_CURRENT_LIST_FILE}" "${CMAKE_CURRENT_SOURCE_DIR}/../kvlanglayout/Cargo.lock"
+     "${CMAKE_CURRENT_SOURCE_DIR}/../kvlanglayout/include/kvlang/layout.h"
      "${CMAKE_CURRENT_SOURCE_DIR}/../runtimec3/rwkernellaunch/architecture.h"
      "${CMAKE_CURRENT_SOURCE_DIR}/../rwkernel/rwkernel_argument.h" "${KVSPACE_INCLUDE_DIRECTORY}/kvspace/kvspace.h")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${compiler_inputs})
@@ -59,8 +59,8 @@ string(SHA256 compiler_digest "${compiler_identity}")
 target_compile_definitions(v9_publication PRIVATE V9_COMPILER_DIGEST="${compiler_digest}")
 file(GLOB_RECURSE implementations CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../rwkernel/_*.c")
 file(GLOB_RECURSE dependencies CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../rwkernel/*.h")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${implementations} ${dependencies} "${CMAKE_CURRENT_SOURCE_DIR}/../bin/kvlanglayout")
-execute_process(COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/../bin/kvlanglayout" rwkernel --digest ${implementations}
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${implementations} ${dependencies} "${CMAKE_CURRENT_SOURCE_DIR}/../bin/rwkernellayout")
+execute_process(COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/../bin/rwkernellayout" --digest ${implementations}
                 OUTPUT_VARIABLE digests OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
 string(REPLACE "\n" ";" digests "${digests}")
 foreach(source IN LISTS implementations)
@@ -81,4 +81,4 @@ set(loader_path "$<IF:$<PLATFORM_ID:Darwin>,@loader_path,$ORIGIN>")
 set_target_properties(v9_library PROPERTIES OUTPUT_NAME v9 INSTALL_RPATH "${loader_path}" VISIBILITY_INLINES_HIDDEN ON)
 set_target_properties(v9 PROPERTIES INSTALL_RPATH "${loader_path}/../lib")
 install(TARGETS v9 v9_library RUNTIME DESTINATION bin COMPONENT Runtime LIBRARY DESTINATION lib COMPONENT Runtime)
-install(FILES include/kvlang/v9.h ../layout/include/kvlang/layout.h DESTINATION include/kvlang COMPONENT Development)
+install(FILES include/kvlang/v9.h ../kvlanglayout/include/kvlang/layout.h DESTINATION include/kvlang COMPONENT Development)

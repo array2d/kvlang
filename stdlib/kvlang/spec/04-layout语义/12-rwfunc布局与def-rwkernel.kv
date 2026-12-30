@@ -23,7 +23,7 @@ rwkernel 与 rwfunc 都可以有 lib（`/lib/<pkg>/<name>`、`/lib/<name>`），
 
 - `.param/[0,-1]` 定义第一个读参，`.param/[0,1]` 定义第一个写参。参数定义的 langtype 为
   `def langtype`，body 存标记、目标类型、零字节和形参别名。函数指令使用 `*[0,±j]` 引用帧内实参。
-- `.text/[0,0]` 存读参数量、写参数量和标记。标记 0 表示定参，1 表示变参，4 表示 layout 生成的零读零写初始化入口。
+- `.text/[0,0]` 存读参数量、写参数量和标记。标记 0 表示定参，1 表示变参，4 表示 kvlanglayout 生成的零读零写初始化入口。
 - `.text/[i,j]` 在 i ≥ 1 时存放第 i 条指令的槽。第 0 列存操作码，负列为读槽，正列为写槽。
 - `‥labels/<label>` 将标签映射到指令行号。
 
@@ -33,14 +33,14 @@ rwkernel 与 rwfunc 都可以有 lib（`/lib/<pkg>/<name>`、`/lib/<name>`），
 
 `/lib/a/_foo` 的类型为 `def rwkernel`，记录读写参数数量和变参标志。各参数以 `/lib/a/_foo/.param/[0,±i]` 为准。按需合成签名，省去独立的 `.def`。
 
-- 省略 `on` 时目标为 `cpu`，内联 C 或独立 C 的主文件写入 `/lib/a/_foo/.src/cpu/c/foo.c`，头文件保留相对路径。`.implementation/cpu/c/` 记录来源、编译器、调度类别和实现时间。
+- `.kv` 文件只能调用读写码。`rwkernellayout` 从独立源码首行读取声明，省略 `on` 时目标为 `cpu`。C 主文件写入 `/lib/a/_foo/.src/cpu/c/foo.c`，头文件保留相对路径。`.implementation/cpu/c/` 记录编译器、调度类别、源码摘要和实现时间。
 - 同一签名可有多种架构实现。按完整路径段匹配，`on gpu/nvidia/hopper/sm_90` 优先于 `on gpu/nvidia`，且不能匹配 `sm_900`。同一架构范围只能有一个实现。
 - 读写码没有 KVLang 指令表。机器码发布后才写入 `/lib/a/_foo/.isa`，如 `cpu/arm/aarch64`。
 - v9 整函数编译时把 `*T` 映射为 `T`，保留参数坐标、别名、修饰和原键绑定。自动选择编译入口前还须核对来源。手写的 `a/_foo` 可以与 `a/foo` 独立存在，禁止编译产物覆盖手写定义。
 
 ## 编译产物的有效期
 
-layout 以 `int64` 记录 `/lib/a/foo/‥ctime`。相同定义保留时间，定义变化时递增，并撤销由该函数直接生成的读写码。
+kvlanglayout 以 `int64` 记录 `/lib/a/foo/‥ctime`。相同定义保留时间，定义变化时递增，并撤销由该函数直接生成的读写码。
 v9 从 KVSpace 读取入口与所有展开的函数，逐个保存其 `‥ctime`。同一个函数只记录一次。
 发布前再次核对，任何一个定义改变都停止发布。
 

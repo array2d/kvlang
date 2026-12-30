@@ -229,31 +229,6 @@ fn stack_addresses_require_local_keys() {
 }
 
 #[test]
-fn thread_and_stack_numbers_keep_unsigned_types() {
-    let (_store, mut kv) = fresh_kv("unsigned_thread");
-    for name in ["vthread/_vid.c", "vthread/_stackid.c", "kvlang/_printstack.c"] {
-        let path = std::path::Path::new("../rwkernel").join(name);
-        let source = std::fs::read_to_string(&path).unwrap();
-        kvlanglayout::code::register_rwkernel(&mut kv, &path, "clang", &source, false).unwrap();
-    }
-    for statement in [
-        "vthread/_vid() -> id:int64", "vthread/_stackid() -> id:uint64",
-        "kvlang/_printstack(\"\") -> text:[]char/utf32",
-        "kvlang/_printstack(1) -> text:[]char/utf32",
-        "kvlang/_printstack(uint32(1)) -> text:[]char/utf32",
-        "kvlang/_printstack(uint64(18446744073709551616)) -> text:[]char/utf32",
-    ] {
-        let source = format!("def bad() -> () {{\n{statement}\n}}\n");
-        assert!(compile(&mut kv, &source).is_err(), "{statement}");
-    }
-    let source = "def inspect() -> () {\nkvlang/_printstack(uint64(18446744073709551615)) -> text:[]char/utf32\n}\n";
-    compile(&mut kv, source).unwrap();
-    let key = "/lib/inspect/.text/@[2]int32:1,-1";
-    assert_eq!(kv.langtype_of(key), "uint64");
-    assert_eq!(kvkind::body(&kv.get_one(key)), &u64::MAX.to_le_bytes());
-}
-
-#[test]
 fn dynamic_members_permissions_follow_the_root() {
     vet("def put(*int64 #key) -> (*'[int64]'int64 #table) {\n1 -> (*table)/{*key}\n}\n").unwrap();
     vet("def put(*int64 #key) -> (inplace *'[int64]'int64 #table) {\n(*table)/{*key} + 1 -> (*table)/{*key}\n}\n")

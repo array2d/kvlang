@@ -2,13 +2,13 @@ use std::fmt;
 
 use super::symbol;
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct Pos {
     pub line: i32,
     pub col: i32,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct Diagnostic {
     pub pos: Pos,
     pub message: String,

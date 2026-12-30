@@ -1,4 +1,4 @@
-pub use kvspace::{binary_path, path_from_binary as pointer_text, HEAD_LENGTH as PREFIX};
+pub use kvspace::{attribute, binary_path, path_from_binary as pointer_text, HEAD_LENGTH as PREFIX};
 use std::ffi::CString;
 use std::os::raw::{c_char, c_void};
 
@@ -111,7 +111,6 @@ pub fn remove_test_store(dsn: &str) {
     }
 }
 
-pub const SOURCE_DIGEST: u8 = 11;
 
 pub(crate) struct CoordinateTable<'a> {
     space: &'a kvspace::KVSpace,
@@ -131,7 +130,7 @@ impl CoordinateTable<'_> {
     }
 }
 
-fn langtype_attributes(kind: &str) -> Vec<u8> {
+pub fn langtype_attributes(kind: &str) -> Vec<u8> {
     let mut attributes = Vec::with_capacity(3 + kind.len());
     attributes.push(1);
     attributes.extend_from_slice(&(kind.len() as u16).to_le_bytes());
@@ -173,12 +172,8 @@ impl Kv {
             .map_err(|status| storage_error("patch", key, status))
     }
 
-    pub fn set_implementation_target(&self, key: &str, target: &str, digest: &[u8; 32]) -> Result<(), String> {
-        let mut attributes = langtype_attributes("[]char/utf8");
-        attributes.push(SOURCE_DIGEST);
-        attributes.extend_from_slice(&(digest.len() as u16).to_le_bytes());
-        attributes.extend_from_slice(digest);
-        self.space.set(key, target.as_bytes(), &attributes, 0)
+    pub fn set_with_attributes(&self, key: &str, body: &[u8], attributes: &[u8]) -> Result<(), String> {
+        self.space.set(key, body, attributes, 0)
             .map_err(|status| storage_error("set", key, status))
     }
 

@@ -1,8 +1,8 @@
-# layout
+# kvlanglayout
 
-`layout(source) → (inplace library′, initializers)`
+`kvlanglayout(source) → (inplace library′, initializers)`
 
-每个键只在签名的一侧出现。layout 按源码原地更新 KVSpace 的 `/lib`，返回本次产生的初始化函数名。
+每个键只在签名的一侧出现。kvlanglayout 按源码原地更新 KVSpace 的 `/lib`，返回本次产生的初始化函数名。
 
 ## 用户的话（本目录的第一原则）
 
@@ -28,10 +28,10 @@
   空类型本身是合法的「缺席」——用它当哨兵就是「哨兵越出数据域」。
 - **不写注释解释烂代码**，而是把烂代码改成不需要解释。
 
-## layout 与 v9 的边界
+## kvlanglayout 与 v9 的边界
 
 `def foo() -> () { … }` 定义有 KVLang 函数体的普通函数。末段以 `_` 开头的名称专属读写码。
-layout 按名称末段区分调用类别，无需运行时清单。普通函数定义和调用处均不能指定 `on`。
+kvlanglayout 按名称末段区分调用类别，无需运行时清单。普通函数定义和调用处均不能指定 `on`。
 
 - `foo()` 写入 `rwfunc` 槽，目标为 `/lib/foo`。
 - `math/_foo()` 写入 `rwkernel` 槽，目标为 `math/_foo`。是否有实现由执行方判定。
@@ -44,9 +44,9 @@ layout 按名称末段区分调用类别，无需运行时清单。普通函数�
 普通函数的 `.src` 保留定义对应的原始源码字节。v9 从 KVSpace 读取源码和签名，判定 CPU 融合范围。
 普通函数保留解释路径，编译产物由发布方写入对应读写码的架构目录。
 
-## 在 KVLang 中调用 layout
+## 在 KVLang 中调用 kvlanglayout
 
-登记 [`kvlang/_layout`](../rwkernel/kvlang/_layout.c) 后，普通函数可以把一个源码键交给同一个 layout。
+登记 [`kvlang/_layout`](../rwkernel/kvlang/_layout.c) 后，普通函数可以把一个源码键交给同一个 kvlanglayout。
 
 ```kv
 def install(*[]char/utf32 #source) -> (*[]char/utf32 #result) {
@@ -60,7 +60,7 @@ def install(*[]char/utf32 #source) -> (*[]char/utf32 #result) {
 
 ```bash
 store="shm://$(mktemp -d)/library"
-bin/kvlanglayout rwkernel "$store" clang rwkernel/kvlang/_layout.c rwkernel/string/_len.c rwkernel/_println.c rwkernel/_copy.c
+bin/rwkernellayout "$store" clang rwkernel/kvlang/_layout.c rwkernel/string/_len.c rwkernel/_println.c rwkernel/_copy.c
 bin/kvlanglayout /dev/stdin "$store" <<'KV'
 def prepare() -> () {
     kvlang/_layout("def square(*float64 #x) -> (*float64 #result) { *x × *x -> *result }") -> status:[]char/utf32
@@ -84,7 +84,7 @@ bin/kvlang run "$store" /lib/calculate
 接着上例运行下面的代码。输出 `_mul` 和 `float64`，分别来自第一行指令和第一个读形参。
 
 ```bash
-bin/kvlanglayout rwkernel "$store" clang rwkernel/kvlang/{_function,_resolvekey}.c rwkernel/ndarray/_fill.c
+bin/rwkernellayout "$store" clang rwkernel/kvlang/{_function,_resolvekey}.c rwkernel/ndarray/_fill.c
 bin/kvlanglayout /dev/stdin "$store" <<'KV'
 def inspect() -> () {
     kvlang/_function("square") -> function/:map
@@ -119,28 +119,43 @@ bin/kvlang run "$store" /lib/inspect
 
 每次读取都会替换整个结果组，失败时先看 `error`。在 KVLang 中可以通过 `integers/{position}` 读取整数，通过 `literals/{position}` 读取其他标量的源码写法。`values/` 保留异构常量，当前可由 KVSpace 接口读取。KVLang 的动态下标只支持值类型已确定的 map。
 
-## 读写码的架构范围
+## 独立登记读写码
+
+`kvlanglayout` 只接收 KVLang 代码。`.kv` 中出现读写码定义时，整个文件在写入前被拒绝。
+[`rwkernellayout`](../rwkernellayout/) 批量读取独立源文件，以首行 `// def` 作为签名，复用本模块的参数文法。
+给定签名后，普通函数的类型检查和布局不需要本地实现文件或外语编译器。
+
+```sh
+store="shm://$(mktemp -d)/library"
+bin/rwkernellayout "$store" clang rwkernel/_println.c
+bin/rwkernellayout "$store" nvcc tutorial/cuda/_add.cu
+bin/kvlanglayout tutorial/cuda/01-add.kv "$store"
+```
+
+第一条登记命令接收 `.c`，编译器可选 `clang` 或 `gcc`。`rustc` 对应 `.rs`，`nvcc` 对应 `.cu`。登记只写入 KVSpace，编译和发布由 v9 或 rwkernelcuda 完成。
+
+### 读写码的架构范围
 
 读写码默认使用 `cpu`，例如 `def math/_neg(int64 #value) -> (int64 #result)`。
-其他架构在写参后指定，例如 `on cpu/arm/aarch64` 或 `on gpu/nvidia`。独立源码首行和内联实现共用这条规则。
+其他架构在写参后指定，例如 `on cpu/arm/aarch64` 或 `on gpu/nvidia`。
 C 和 Rust 可登记在 `cpu` 及其子路径下，
-CUDA 可登记在 `gpu`、`gpu/nvidia` 及后者的子路径下。Rust 当前只支持登记独立文件。
+CUDA 可登记在 `gpu`、`gpu/nvidia` 及后者的子路径下。
 架构路径的每段以小写英文字母开头，后续可用小写英文字母、数字和下划线，保留 `c`、`cuda`、`rust` 作为语言目录名。
 
 同一调用名共用一份 `.param/`。各实现的方向、位置、类型、变参和权限必须一致，形参别名可省略。
-一次布局中，每个架构范围只允许一份实现。同一范围不能混用不同语言，也不能在独立文件与内联来源间覆盖。
+同一批次内，每个调用名在一个架构范围内只能登记一次。同一架构范围不能混用不同语言。
 以 `/lib/math/_neg/` 下的 C 实现为例。
 
 - `.src/cpu/c/neg.c` 保存主文件。引用的本地头文件按相对路径存入同一源码目录。
 - `.implementation/` 和架构路径的每一级都是 KVSpace 索引，执行器沿锚点逐段查找。
-- `.implementation/cpu/c/` 下的 `origin` 为 `file` 或 `inline`，`compiler` 标明编译器，`target` 标明 `host`、`slot` 或 `compute` 调度类别。
+- `.implementation/cpu/c/` 下的 `compiler` 标明编译器，`target` 标明 `host`、`slot` 或 `compute` 调度类别。
 - `‥ctime` 在实现登记完成时写入。同一来源原样重放保持时间不变，更新只影响对应的实现目录。
 
 具体目标按完整路径段从长到短选择唯一实现，再检查编译器能否处理其语言。
 例如 `gpu/nvidia/hopper/sm_90` 优先匹配 `gpu/nvidia/hopper`，其次是 `gpu/nvidia` 和 `gpu`。
 仅登记源码不写 `.isa`。发布方用它记录已选的具体架构。更新已选实现或新增匹配度更高的实现会清除该选择。
 
-runtimec3 构建时通过 `kvlanglayout rwkernel --select-c` 一次检查内置目录和 `KVLANG_RWKERNEL_DIRECTORIES` 下的声明。
+runtimec3 构建时通过 `rwkernellayout --select-c` 一次检查内置目录和 `KVLANG_RWKERNEL_DIRECTORIES` 下的声明。
 每个目录中的相对路径必须与调用名一致，如 `math/_neg.c`。构建只编入目标 CPU 匹配最具体的实现，缺少匹配或同级重名时终止。
 
 ## 为什么读的人不看 Rust 也不影响正确性

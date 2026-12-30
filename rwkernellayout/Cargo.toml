@@ -1,0 +1,11 @@
+[package]
+name = "rwkernellayout"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Register independent rwkernel implementations in KVSpace"
+build = "../kvlanglayout/build.rs"
+
+[dependencies]
+kvlanglayout = { path = "../kvlanglayout" }
+sha2 = "0.11"

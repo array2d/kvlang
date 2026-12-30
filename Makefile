@@ -1,7 +1,6 @@
 # kvlang 统一构建：各自包含在 repo 内（可执行 bin/，库 lib/，后端 lib/kvspace/），
 # 不装 /usr；各组件独立编译。
 #   make runtimec2  旧 c2 runtime（已归档 oldhero/runtimec2，非默认）
-#   make layout     Rust layout（kvlanglayout）
 #   make oldhero    Go 旧 runtime（kvlang-go，兼容保留，即将归档）
 #   make test       全量 tutorial 回归
 #   make json       Go json 扩展（json-rwkernelext；待 TASK-042 升级，当前构建不出）
@@ -23,11 +22,11 @@ else
 SHARED_LIBRARY_SUFFIX := so
 endif
 
-.PHONY: all runtimec3 runtimec2 layout json oldhero test clean \
+.PHONY: all runtimec3 runtimec2 kvlanglayout rwkernellayout json oldhero test clean \
         status clear clear-headers clear-all \
         kvspace-libs kvlang-xvalue check-kvspace-head stale-gate
 
-all: stale-gate layout runtimec3 rwkernelcuda
+all: stale-gate kvlanglayout rwkernellayout runtimec3 rwkernelcuda
 
 test: all
 	python3 tutorial/test.py --no-build --kvspace=shm:///tmp/kvlang-test.shm
@@ -44,7 +43,7 @@ benchmark:
 	@python3 -B -u benchmark/run.py $(if $(BENCHMARK_DIRECTORY),--prepare "$(BENCHMARK_DIRECTORY)") $(BENCHMARK_OPTIONS)
 
 .PHONY: v9
-v9: layout
+v9: kvlanglayout rwkernellayout
 	cmake -S v9 -B build/v9 -DCMAKE_BUILD_TYPE=Release \
 	  -DKVSPACE_INCLUDE_DIRECTORY="$(KVSPACE_INCLUDE_DIRECTORY)"
 	cmake --build build/v9 --target v9 -j
@@ -125,7 +124,8 @@ BIN_OWNERS := \
 	kvlang=runtimec3 \
 	rwkernelcuda=rwkernelcuda \
 	v9=v9 \
-	kvlanglayout=layout
+	kvlanglayout=kvlanglayout \
+	rwkernellayout=rwkernellayout
 
 # 两个判据，各一次集合运算，无循环、无 case、无标志位：
 #   1. actual − keys 非空 → `bin/` 里有不属于任何 target 的文件（陈旧残留）
@@ -158,7 +158,7 @@ stale-gate: bin-gate
 	@echo "闸：$(LIB)/ 下全部库通过"
 
 kvspace-libs: kvspace-frontend kvlang-xvalue kvspace-durable-lib
-	$(MAKE) layout runtimec3
+	$(MAKE) kvlanglayout runtimec3
 	$(MAKE) kvspace-cli
 	$(MAKE) check-kvspace-head
 
@@ -221,11 +221,16 @@ check-kvspace-head: kvlang-xvalue
 	cmake --build "$(KVLANG_XVALUE_BUILD)" -j
 	ctest --test-dir "$(KVLANG_XVALUE_BUILD)" --output-on-failure --no-tests=error
 
-layout: stale-gate kvlang-xvalue
-	cargo build --release --manifest-path layout/Cargo.toml
+rwkernellayout: stale-gate kvlang-xvalue
+	cargo build --release --locked --manifest-path rwkernellayout/Cargo.toml
+	mkdir -p $(BIN)
+	cp rwkernellayout/target/release/rwkernellayout $(BIN)/
+
+kvlanglayout: stale-gate kvlang-xvalue
+	cargo build --release --locked --manifest-path kvlanglayout/Cargo.toml
 	mkdir -p $(BIN) $(LIB)
-	cp layout/target/release/kvlanglayout $(BIN)/
-	cp layout/target/release/libkvlanglayout.$(SHARED_LIBRARY_SUFFIX) $(LIB)/
+	cp kvlanglayout/target/release/kvlanglayout $(BIN)/
+	cp kvlanglayout/target/release/libkvlanglayout.$(SHARED_LIBRARY_SUFFIX) $(LIB)/
 ifeq ($(shell uname -s),Darwin)
 	install_name_tool -id @rpath/libkvlanglayout.dylib $(LIB)/libkvlanglayout.dylib
 	codesign --force --sign - $(LIB)/libkvlanglayout.dylib
@@ -248,7 +253,8 @@ oldhero:
 
 clean:
 	rm -rf $(BIN) $(LIB) build
-	cargo clean --manifest-path layout/Cargo.toml
+	cargo clean --manifest-path kvlanglayout/Cargo.toml
+	cargo clean --manifest-path rwkernellayout/Cargo.toml
 
 # ── 安装态清理（install 的逆操作，kvspace / kvlang 生态） ─────────────────
 #   make clear         删 .so（/usr/lib、/usr/lib/kvspace、/lib、/usr/local/lib …）+ 可执行
@@ -258,7 +264,7 @@ clean:
 SUDO    ?= sudo
 LIBDIRS := /usr/lib/kvspace /usr/lib/x86_64-linux-gnu /usr/lib /lib/x86_64-linux-gnu /lib /usr/local/lib
 BINDIRS := /usr/bin /bin /usr/local/bin
-BINS    := kvlang kvlanglayout kvspace rwkernelcuda
+BINS    := kvlang kvlanglayout rwkernellayout kvspace rwkernelcuda
 HDRDIRS := /usr/include/kvspace /usr/include/kvlang /usr/local/include/kvspace /usr/local/include/kvlang
 PCDIRS  := /usr/lib/x86_64-linux-gnu/pkgconfig /usr/lib/pkgconfig /usr/local/lib/pkgconfig
 

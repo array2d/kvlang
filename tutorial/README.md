@@ -1,6 +1,6 @@
 # KVLang 教程
 
-[cpu/](cpu/) 有 16 组共 271 份程序，支持解释执行和 v9 对照。[cuda/](cuda/) 有四个示例，展示 CPU 与 NVIDIA GPU 怎样协同执行。[pending/](pending/) 保留 21 份[待修复用例](#待修复用例)，按原分组单独复测。
+[cpu/](cpu/) 有 16 组共 270 份程序，支持解释执行和 v9 对照。[cuda/](cuda/) 有四个示例，展示 CPU 与 NVIDIA GPU 怎样协同执行。[pending/](pending/) 保留 21 份[待修复用例](#待修复用例)，按原分组单独复测。
 
 从[循环求和](cpu/03-control/while.kv)看读参和写参，再看[就地修改调用者的坐标](cpu/12-struct/09-ptr-param-mutate.kv)。想直接做题，可从 [LeetCode 202 快乐数](cpu/08-leetcode/202_happy_number.kv) 开始。
 
@@ -14,7 +14,7 @@
   directory=$(mktemp -d)
   trap 'rm -rf "$directory"' EXIT
   store="shm://$directory/library"
-  bin/kvlanglayout rwkernel "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
+  bin/rwkernellayout "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
   bin/kvlanglayout tutorial/cpu/08-leetcode/202_happy_number.kv "$store"
   bin/kvlang run "$store" /lib/test
   bin/v9 compile "$store" /lib/ --rwfunc-only
@@ -48,14 +48,14 @@ make test-cuda KVSPACE_SRC="$KVSPACE_SRC"
 
 ### 直接发布 CUDA 读写码
 
-在仓库根目录运行以下命令。layout 登记源文件。[`rwkernelcuda`](../tool/publish.c) 从 KVSpace 的 `.src/gpu/nvidia/cuda/` 读取 CUDA 源码，按 `.param/` 的参数顺序整理签名，委托 `nvcc --cubin` 编译。一次发布可指定多个读写码，按给出的顺序逐项验证和写入。示例最后一行应输出 `40`。
+在仓库根目录运行以下命令。`rwkernellayout` 登记 C 和 CUDA 源文件，`kvlanglayout` 布局 `.kv` 程序。[`rwkernelcuda`](../tool/publish.c) 从 KVSpace 的 `.src/gpu/nvidia/cuda/` 读取 CUDA 源码，按 `.param/` 的参数顺序整理签名，委托 `nvcc --cubin` 编译。一次发布可指定多个读写码，按给出的顺序逐项验证和写入。示例最后一行应输出 `40`。
 
 ```bash
 make rwkernelcuda KVLANG_CUDA=ON KVSPACE_SRC="$KVSPACE_SRC"
 directory=$(mktemp -d)
 store="shm://$directory/library"
-bin/kvlanglayout rwkernel "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
-bin/kvlanglayout rwkernel "$store" nvcc tutorial/cuda/_*.cu
+bin/rwkernellayout "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
+bin/rwkernellayout "$store" nvcc tutorial/cuda/_*.cu
 for source in tutorial/cuda/*.kv
 do
   bin/kvlanglayout "$source" "$store"
@@ -93,7 +93,7 @@ def cuda/_relu() -> (inplace [+]float64 #values) on gpu/nvidia
 - 标量读参按 64 位槽值传入，标量写参传设备指针。纯标量读写码使用 `(reads, writes, rows)` 批量接口。
 - 默认每个线程块有 128 个线程，以最长写参的元素数确定线程块数。标量写参计一个元素，所有输出均为空时无需发射。CUDA 代码应检查线程索引。
 - 处理数组的读写码也可以由编译器明确指定发射参数。二进制 xvalue 的属性 14 依次保存网格的 x、y、z，线程块的 x、y、z，以及每块动态共享内存字节数，共 7 个小端 `uint32`。维度必须大于零，超出设备上限会拒绝装载。
-- 手写读写码在写参列表后声明 `on gpu/nvidia`，实现块中可写 `cuda = r#"…"#`。layout 将原文存到 `.src/gpu/nvidia/cuda/`，编译工具从 KVSpace 读取源码并调用 NVCC。[验收程序](cuda/test.py)中的 `verify_launch_geometry` 用两个线程块归约四个元素。
+- CUDA 读写码在独立 `.cu` 文件首行的签名末尾声明 `on gpu/nvidia`。`rwkernellayout` 把原文写入 `.src/gpu/nvidia/cuda/`，`rwkernelcuda` 从 KVSpace 读取源码并调用 nvcc。
 
 ### 跨进程恢复显存张量
 
@@ -186,7 +186,7 @@ PY
 | 标准库与宿主 | [14 外部交互](cpu/14-networld/) | 12 | 进程、文件与目录 |
 | 调试与执行 | [09 调试](cpu/09-debugger/) | 3 | 断点、调用栈 |
 | 调试与执行 | [15 虚拟线程](cpu/15-vthread/) | 5 | 创建、执行与恢复 |
-| 回归验证 | [16 历史语料](cpu/16-runtimec-corpus/) | 41 | 语义边界、预期错误和已知限制 |
+| 回归验证 | [16 历史语料](cpu/16-runtimec-corpus/) | 40 | 语义边界、预期错误和已知限制 |
 
 ## ndarray 与 map
 
@@ -203,7 +203,7 @@ ndarray 直接在目标键上分配一个 xvalue，`ndarray/_fill` 写入元素�
 
 ## CPU 回归
 
-先按[构建说明](../README_CN.md)准备 KVSpace v0.3.47、layout、runtimec3 和 v9。在仓库根目录执行以下命令。省略 `--v9-bin` 只跑解释执行。加上该参数后，对通过输出检查的程序另外建立独立的 KVSpace，运行 v9 后逐行核对相同的期望输出。v9 可以保留部分解释执行。
+先按[构建说明](../README_CN.md)准备 KVSpace v0.3.47、kvlanglayout、rwkernellayout、runtimec3 和 v9。在仓库根目录执行以下命令。省略 `--v9-bin` 只跑解释执行。加上该参数后，对通过输出检查的程序另外建立独立的 KVSpace，运行 v9 后逐行核对相同的期望输出。v9 可以保留部分解释执行。
 
 ```bash
 python3 -B tutorial/test.py --kvspace=shm:///tmp/kvlang-tutorial --filter=08-leetcode/ --v9-bin=bin/v9
@@ -238,21 +238,21 @@ python3 -B tutorial/test.py --kvspace=shm:///tmp/kvlang-tutorial --filter=14-net
 
 ```bash
 DYLD_LIBRARY_PATH="$PWD/lib" LD_LIBRARY_PATH="$PWD/lib" \
-  cargo test --locked --manifest-path layout/Cargo.toml --test crash_resume_corpus -- --ignored --nocapture crash_resume_corpus verbose
+  cargo test --locked --manifest-path kvlanglayout/Cargo.toml --test crash_resume_corpus -- --ignored --nocapture crash_resume_corpus verbose
 ```
 
 ## CPU 执行结果
 
 [解引用](cpu/10-types/09-deref.kv) 用 `vthread/_abskey(x)` 取得栈上原键的指针。`_println(vthread/_vid(), vthread/_stackid(), vthread/_stackkey())` 可直接打印线程号、帧号和当前帧的目录。当前线程的栈可用 `kvlang/_printstack(vthread/_vid())` 读取。
 
-默认测试覆盖 `cpu/` 下的 271 份程序。按实际依赖运行，先核对解释执行，再用 v9 核对同一份断言。
+默认测试覆盖 `cpu/` 下的 270 份程序。按实际依赖运行，先核对解释执行，再用 v9 核对同一份断言。
 
 | 检查范围 | 通过 | 失败 | 未单独执行 |
 |---|---:|---:|---:|
-| 解释执行和预期诊断 | 266 | 0 | 5 |
-| 增加 v9 核对 | 266 | 0 | 5 |
+| 解释执行和预期诊断 | 265 | 0 | 5 |
+| 增加 v9 核对 | 265 | 0 | 5 |
 
-266 项通过中，260 项通过两路输出核对，3 项只有初始化器，3 项验证预期诊断。未单独执行的有 2 份库依赖和 3 份手动调试程序。LeetCode 88 份、数组 18 份和文件及进程交互 12 份均通过两路核对。
+265 项通过中，259 项通过两路输出核对，3 项只有初始化器，3 项验证预期诊断。未单独执行的有 2 份库依赖和 3 份手动调试程序。LeetCode 88 份、数组 18 份和文件及进程交互 12 份均通过两路核对。
 
 [除零后的栈](cpu/15-vthread/05-printstack.kv) 在两路中均保留两帧、原参数和当前指令。
 

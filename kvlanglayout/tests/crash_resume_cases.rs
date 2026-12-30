@@ -1,4 +1,4 @@
-mod support;
+pub mod support;
 
 use kvlanglayout::{compile, init_dirs, kvkind, Kv};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -161,7 +161,7 @@ fn member_write_through_write_param_reads_it() {
 
 #[test]
 fn unverified_rwkernel_touches_storage() {
-    let src = "def _bump() -> () { c = r#\"#include <stdint.h>\nvoid rwkernel_bump(void) {  }\"# }\ndef _bump2(int64 #n) -> () { c = r#\"void rwkernel_bump2(long n) {}\"# }\ndef f() -> () {\n\t_bump()\n\t_bump2(5)\n\t_println(5)\n}\n";
+    let src = "def f() -> () {\n\t_bump()\n\t_bump2(5)\n\t_println(5)\n}\n";
     assert_eq!(verdicts(src, &["f"]), ["NOT_RESUMABLE:0:unverified:_bump"]);
 }
 

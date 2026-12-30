@@ -4,7 +4,7 @@ use crate::symbol;
 use std::collections::HashMap;
 
 use super::ast::{
-    self, Expr, Func, FuncSig, Instruction, Param, RwkernelDecl, ScopeStmt, Stmt, StructDecl,
+    self, Expr, Func, FuncSig, Instruction, Param, ScopeStmt, Stmt, StructDecl,
 };
 use super::ffi::Kv;
 use super::{builtin, crash_resume, ffi, keytree, kvkind, lower, parser};
@@ -25,14 +25,6 @@ pub fn compile(kv: &mut Kv, src: &str) -> Result<Vec<String>, String> {
     let mut inits: Vec<String> = Vec::new();
     for decl in &file.structs {
         write_struct_decl(kv, decl)?;
-    }
-    for decl in &file.rwkernel_decls {
-        let (compiler, source) = match decl.implementation.as_ref().unwrap() {
-            ast::RwkernelSource::C(source) => ("clang", source),
-            ast::RwkernelSource::Cuda(source) => ("nvcc", source),
-        };
-        let implementation = prepare_implementation(decl, compiler, source, None, false)?;
-        register_implementation(kv, decl, implementation)?;
     }
     let lines: Vec<usize> = std::iter::once(0).chain(src.match_indices('\n').map(|(index, _)| index + 1)).collect();
     let offset = |position: Pos| lines[position.line as usize - 1] + position.col as usize - 1;
@@ -120,14 +112,13 @@ fn store_callee(kv: &Kv, op: &str) -> Option<StoreCallee> {
 
 enum Definition {
     Rwfunc(usize),
-    Rwkernel(Vec<bool>),
     Initializer,
     Structure,
 }
 
 type UnitNames = HashMap<String, Definition>;
 
-fn same_parameters(left: &FuncSig, right: &FuncSig) -> bool {
+pub fn same_parameters(left: &FuncSig, right: &FuncSig) -> bool {
     fn binding(parameter: &Param) -> (&str, &str, ast::PathScope, bool, bool) {
         (&parameter.by_ref, &parameter.ty, parameter.scope, parameter.optional, parameter.inplace)
     }
@@ -135,67 +126,7 @@ fn same_parameters(left: &FuncSig, right: &FuncSig) -> bool {
         && left.returns.iter().map(binding).eq(right.returns.iter().map(binding))
 }
 
-#[derive(Default)]
-struct Implementations<'a> {
-    signatures: HashMap<String, &'a FuncSig>,
-    sources: HashMap<(String, &'a str), &'static str>,
-}
-
-fn architecture_scopes(target: &str) -> impl Iterator<Item = &str> {
-    std::iter::successors(Some(target), |path| path.rsplit_once('/').map(|(scope, _)| scope))
-}
-
-fn implementation_languages<'a>(kv: &'a Kv, name: &str, architecture: &str) -> impl Iterator<Item = &'static str> + 'a {
-    let scope = format!("/lib/{name}/.implementation/{architecture}");
-    ast::RWKERNEL_LANGUAGES.into_iter()
-        .filter(move |language| !kv.get_one(&format!("{scope}/{language}/target")).is_empty())
-}
-
-impl<'a> Implementations<'a> {
-    fn add(&mut self, declaration: &'a RwkernelDecl, language: &'static str, store: Option<&Kv>) -> Result<bool, String> {
-        let name = keytree::qualified_name(&declaration.pkg, &declaration.sig.name);
-        let architecture = declaration.architecture.as_str();
-        let compatible = match language {
-            "c" | "rust" => architecture_scopes(architecture).any(|scope| scope == "cpu"),
-            "cuda" => architecture == "gpu" || architecture_scopes(architecture).any(|scope| scope == "gpu/nvidia"),
-            _ => false,
-        };
-        if !compatible {
-            return Err(format!("{name}: unsupported {language} implementation on {architecture}"));
-        }
-        let conflict = |other| format!("{name}: ambiguous implementations on {architecture}: {other} and {language}");
-        if let Some(other) = self.sources.insert((name.clone(), architecture), language) {
-            return Err(if other == language {
-                format!("{name}: duplicate definition of {language} implementation on {architecture}")
-            } else {
-                conflict(other)
-            });
-        }
-        if let Some(kv) = store {
-            if let Some(other) = implementation_languages(kv, &name, architecture).find(|other| *other != language) {
-                return Err(conflict(other));
-            }
-            let key = format!("/lib/{name}/.implementation/{architecture}/{language}/origin");
-            let registered = kv.get_one(&key);
-            if !registered.is_empty() && kvkind::body(&registered) != declaration.origin().as_bytes() {
-                return Err(format!("{name}: conflicting {language} implementations on {architecture} (inline and file)"));
-            }
-        }
-        if let Some(first) = self.signatures.get(&name) {
-            if !same_parameters(first, &declaration.sig) {
-                return Err(format!("{name}: conflicting rwkernel declaration on {architecture}"));
-            }
-            return Ok(false);
-        }
-        if let Some(kv) = store {
-            unchanged_declaration(kv, declaration, true)?;
-        }
-        self.signatures.insert(name, &declaration.sig);
-        Ok(true)
-    }
-}
-
-fn unit_names(file: &ast::File, store: Option<&Kv>) -> Result<UnitNames, String> {
+fn unit_names(file: &ast::File) -> Result<UnitNames, String> {
     let mut names = UnitNames::new();
     let mut define = |package: &str, name: &str, definition| -> Result<(), String> {
         use std::collections::hash_map::Entry;
@@ -211,14 +142,6 @@ fn unit_names(file: &ast::File, store: Option<&Kv>) -> Result<UnitNames, String>
     for (index, function) in file.funcs.iter().enumerate() {
         let role = if function.declaration.is_none() { Definition::Initializer } else { Definition::Rwfunc(index) };
         define(&function.pkg, &function.sig.name, role)?;
-    }
-    let mut implementations = Implementations::default();
-    for kernel in &file.rwkernel_decls {
-        let source = kernel.implementation.as_ref().ok_or_else(|| format!("{}: missing rwkernel implementation", kernel.sig.name))?;
-        if implementations.add(kernel, source.content().0, store)? {
-            let marks = kernel.sig.returns.iter().map(|parameter| parameter.inplace).collect();
-            define(&kernel.pkg, &kernel.sig.name, Definition::Rwkernel(marks))?;
-        }
     }
     for structure in &file.structs {
         define(&structure.pkg, structure.name.trim_end_matches('/'), Definition::Structure)?;
@@ -292,7 +215,6 @@ fn inplace_callee(name: &str, unit: &UnitNames, ext: &mut Externals) -> lower::I
     let name = name.strip_prefix("/lib/").unwrap_or(name);
     match unit.get(name) {
         Some(Definition::Rwfunc(index)) => return lower::InplaceCallee::Unit(*index),
-        Some(Definition::Rwkernel(marks)) => return lower::InplaceCallee::Marks(marks.clone()),
         Some(Definition::Initializer | Definition::Structure) => unreachable!(),
         None => {}
     }
@@ -511,7 +433,7 @@ fn resolve_source_instruction_body(
     Ok(())
 }
 
-pub(crate) fn check_library_names(
+pub fn check_library_names(
     store: Option<&Kv>,
     definitions: impl IntoIterator<Item = (String, &'static str)>,
 ) -> Result<(), String> {
@@ -582,7 +504,7 @@ fn analyze_file(
     if parser::has_errors(&diags) {
         return Err(refuse_with_diagnostics(&diags, "parse"));
     }
-    let unit = unit_names(&file, store)?;
+    let unit = unit_names(&file)?;
     let structures = file.structs.iter().map(|declaration| {
         let fields = declaration.fields.iter().map(|field| (field.name.clone(), field.ty.clone())).collect();
         (keytree::lib_func(&declaration.pkg, &declaration.name), fields)
@@ -619,10 +541,6 @@ fn analyze_file(
         let qual = keytree::qualified_name(&f.pkg, &f.sig.name);
         sigs.entry(qual).or_insert_with(|| f.sig.clone());
     }
-    for d in &file.rwkernel_decls {
-        let qual = keytree::qualified_name(&d.pkg, &d.sig.name);
-        sigs.entry(qual).or_insert_with(|| d.sig.clone());
-    }
     ext.add_signatures(&mut sigs);
     let mut funcs = analyze_functions(&normalized_functions, &unit, &structs, &sigs, &mut ext)?;
     let mut top_init = None;
@@ -653,7 +571,6 @@ fn analyze_file(
     if funcs.is_empty()
         && top_init.is_none()
         && file.structs.is_empty()
-        && file.rwkernel_decls.is_empty()
     {
         return Err("no executable code found".to_string());
     }
@@ -661,9 +578,7 @@ fn analyze_file(
         .map(|a| (keytree::lib_func(&a.pkg, &a.func.sig.name), kvkind::KIND_RWFUNC));
     let structures = file.structs.iter()
         .map(|d| (keytree::lib_func(&d.pkg, d.name.trim_end_matches('/')), kvkind::KIND_DEF_STRUCT));
-    let kernels = unit.iter().filter(|(_, role)| matches!(role, Definition::Rwkernel(_)))
-        .map(|(name, _)| (keytree::lib_symbol(name), kvkind::KIND_DEF_RWKERNEL));
-    check_library_names(ext.store, functions.chain(structures).chain(kernels))?;
+    check_library_names(ext.store, functions.chain(structures))?;
     Ok(CheckedFile {
         file,
         structs,
@@ -1387,7 +1302,7 @@ fn creation_time(kv: &Kv, key: &str) -> Result<Option<i64>, String> {
     Ok(Some(i64::from_le_bytes(bytes)))
 }
 
-fn next_ctime(kv: &Kv, key: &str) -> Result<i64, String> {
+pub fn next_ctime(kv: &Kv, key: &str) -> Result<i64, String> {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|error| error.to_string())?;
@@ -1455,7 +1370,7 @@ fn visit_source_contents(
     };
     let signature = &function.sig;
     if !function.pkg.is_empty() || function.declaration.is_none()
-        || !file.structs.is_empty() || !file.rwkernel_decls.is_empty()
+        || !file.structs.is_empty()
         || !file.init_body.is_empty() || !file.top_level_calls.is_empty()
     {
         return Err(format!("expected only rwfunc {name}"));
@@ -1626,7 +1541,7 @@ fn visit_text(
     })
 }
 
-fn matches_cell(wire: &[u8], kind: &str, bytes: &[u8]) -> bool {
+pub fn matches_cell(wire: &[u8], kind: &str, bytes: &[u8]) -> bool {
     ffi::wire_langtype(wire).as_deref() == Some(kind) && ffi::xh_body_slice(wire) == bytes
 }
 
@@ -1765,281 +1680,28 @@ pub fn write_struct_decl(kv: &mut Kv, decl: &StructDecl) -> Result<(), String> {
     Ok(())
 }
 
-fn local_header(line: &str) -> Option<&str> {
-    let directive = line.trim_start().strip_prefix('#')?.trim_start();
-    let filename = directive.strip_prefix("include")?.trim_start().strip_prefix('"')?;
-    Some(filename.split_once('"')?.0)
+pub fn write_rwkernel_decl(kv: &mut Kv, signature: &FuncSig) -> Result<(), String> {
+    declare_rwkernel(kv, signature, false)
 }
 
-fn collect_headers(
-    path: &std::path::Path,
-    source: &str,
-    directory: &str,
-    files: &mut std::collections::BTreeMap<String, String>,
-) -> Result<(), String> {
-    for include in source.lines().filter_map(local_header) {
-        if include == "kvlang_runtime.h" { continue; }
-        if std::path::Path::new(include).is_absolute() {
-            return Err(format!("include outside source tree: {include}"));
-        }
-        let key = match include {
-            "../rwkernel_argument.h" | "../rwkernel_slot.h" => include[3..].to_owned(),
-            _ => {
-                let mut parts = Vec::new();
-                for part in directory.split('/').chain(include.split('/')) {
-                    match part {
-                        "" | "." => (),
-                        ".." => { parts.pop().ok_or_else(|| format!("include outside source tree: {include}"))?; },
-                        name => parts.push(name),
-                    }
-                }
-                parts.join("/")
-            }
-        };
-        if files.contains_key(&key) { continue; }
-        let file = path.with_file_name(include);
-        let header = std::fs::read_to_string(&file).map_err(|error| format!("{}: {error}", file.display()))?;
-        files.insert(key.clone(), header.clone());
-        collect_headers(&file, &header, key.rsplit_once('/').map_or("", |(dir, _)| dir), files)?;
-    }
-    Ok(())
-}
-
-pub fn implementation_sources(
-    path: Option<&std::path::Path>,
-    source: &str,
-) -> Result<(std::collections::BTreeMap<String, String>, [u8; 32]), String> {
-    use sha2::{Digest, Sha256};
-    let mut headers = std::collections::BTreeMap::new();
-    if let Some(path) = path {
-        collect_headers(path, source, "", &mut headers)?;
-    }
-    let mut digest = Sha256::new();
-    digest.update((source.len() as u64).to_le_bytes());
-    digest.update(source);
-    for (path, text) in &headers {
-        for part in [path, text] {
-            digest.update((part.len() as u64).to_le_bytes());
-            digest.update(part);
-        }
-    }
-    Ok((headers, digest.finalize().into()))
-}
-
-pub fn register_rwkernel(
-    kv: &mut Kv,
-    path: &std::path::Path,
-    compiler: &str,
-    source: &str,
-    host: bool,
-) -> Result<(), String> {
-    register_rwkernels(kv, [(path, compiler, source, host)])
-}
-
-pub fn register_rwkernels<'a>(
-    kv: &mut Kv,
-    sources: impl IntoIterator<Item = (&'a std::path::Path, &'a str, &'a str, bool)>,
-) -> Result<(), String> {
-    for (_, declaration, implementation) in checked_implementations(Some(kv), sources)? {
-        register_implementation(kv, &declaration, implementation)?;
-    }
-    Ok(())
-}
-
-fn checked_implementations<'a>(
-    store: Option<&Kv>,
-    sources: impl IntoIterator<Item = (&'a std::path::Path, &'a str, &'a str, bool)>,
-) -> Result<Vec<(&'a std::path::Path, RwkernelDecl, Implementation<'a>)>, String> {
-    let mut batch = Vec::new();
-    for (path, compiler, source, host) in sources {
-        let declaration = machine_declaration(path, source)
-            .map_err(|error| format!("{}:{error}", path.display()))?;
-        let implementation = prepare_implementation(&declaration, compiler, source, Some(path), host)
-            .map_err(|error| format!("{}: {error}", path.display()))?;
-        batch.push((path, declaration, implementation));
-    }
-    let mut implementations = Implementations::default();
-    for (path, declaration, implementation) in &batch {
-        implementations.add(declaration, implementation.language, store)
-            .map_err(|error| format!("{}:1:4: {error}", path.display()))?;
-    }
-    let names = implementations.signatures.keys()
-        .map(|name| (keytree::lib_symbol(name), kvkind::KIND_DEF_RWKERNEL));
-    check_library_names(store, names)?;
-    Ok(batch)
-}
-
-pub struct CpuBinding<'a> {
-    pub path: &'a std::path::Path,
-    pub signature: FuncSig,
-    pub target: &'static str,
-    pub digest: [u8; 32],
-}
-
-pub fn cpu_bindings<'a>(
-    architecture: &str,
-    sources: &[(&str, &'a std::path::Path, String)],
-) -> Result<Vec<CpuBinding<'a>>, String> {
-    parser::check_architecture(architecture).map_err(|error| format!("{architecture}: {error}"))?;
-    let batch = checked_implementations(None, sources.iter().map(|(_, path, source)| {
-        (*path, "clang", source.as_str(), false)
-    }))?;
-    let mut candidates = std::collections::BTreeMap::new();
-    for ((relative, path, _), (_, declaration, implementation)) in sources.iter().zip(batch) {
-        let name = keytree::qualified_name(&declaration.pkg, &declaration.sig.name);
-        if relative.strip_suffix(".c") != Some(name.as_str()) {
-            return Err(format!("{}:1:4: expected {name}.c, got {relative}", path.display()));
-        }
-        candidates.entry(name).or_insert_with(HashMap::new).insert(declaration.architecture, CpuBinding {
-            path,
-            signature: declaration.sig,
-            target: implementation.target,
-            digest: implementation.digest,
-        });
-    }
-    candidates.into_iter().map(|(name, mut alternatives)| {
-        architecture_scopes(architecture).find_map(|scope| alternatives.remove(scope))
-            .ok_or_else(|| format!("{name}: no C implementation for {architecture}"))
-    }).collect()
-}
-
-fn machine_declaration(path: &std::path::Path, source: &str) -> Result<RwkernelDecl, String> {
-    let header = source.lines().next().and_then(|line| line.strip_prefix("// "))
-        .filter(|line| line.starts_with("def "))
-        .ok_or("1:1: expected // def on the first line")?;
-    if source.split_once('\n').is_none_or(|(_, body)| body.trim().is_empty()) {
-        return Err("2:1: missing rwkernel implementation".into());
-    }
-    let (mut file, diagnostics) = parser::parse_code(header)?;
-    if let Some(error) = diagnostics.iter().find(|item| !item.warn && !item.info) {
-        return Err(format!("1:{}: {}", error.pos.col + 3, error.message));
-    }
-    if file.rwkernel_decls.len() != 1 || !file.funcs.is_empty() || !file.structs.is_empty()
-        || !file.init_body.is_empty() || !file.top_level_calls.is_empty()
-    {
-        return Err("1:4: expected one rwkernel declaration".into());
-    }
-    let decl = file.rwkernel_decls.pop().unwrap();
-    let name = keytree::qualified_name(&decl.pkg, &decl.sig.name);
-    let leaf = name.rsplit('/').next().unwrap();
-    let filename = &leaf[1..];
-    if filename.is_empty() || !matches!(path.file_stem().and_then(|v| v.to_str()), Some(stem) if stem == leaf || stem == filename) {
-        return Err(format!("1:4: file name must match {name}"));
-    }
-    if decl.implementation.is_some() { return Err("1:4: unexpected implementation in machine declaration".into()); }
-    Ok(decl)
-}
-
-fn source_file_count(kv: &Kv, directory: &str) -> usize {
-    kv.list(directory, false, false).into_iter().map(|child| {
-        if child.ends_with('/') { source_file_count(kv, &format!("{directory}{child}")) } else { 1 }
-    }).sum()
-}
-
-struct Implementation<'a> {
-    language: &'static str,
-    compiler: &'a str,
-    target: &'static str,
-    files: std::collections::BTreeMap<String, String>,
-    digest: [u8; 32],
-}
-
-fn prepare_implementation<'a>(
-    declaration: &RwkernelDecl,
-    compiler: &'a str,
-    source: &str,
-    path: Option<&std::path::Path>,
-    host: bool,
-) -> Result<Implementation<'a>, String> {
-    let (language, extension) = match compiler {
-        "clang" | "gcc" => ("c", "c"),
-        "rustc" => ("rust", "rs"),
-        "nvcc" => ("cuda", "cu"),
-        _ => return Err(format!("unknown rwkernel compiler {compiler}")),
-    };
-    if path.is_some_and(|file| file.extension().and_then(|value| value.to_str()) != Some(extension)) {
-        return Err(format!("invalid source language for compiler {compiler}"));
-    }
-    let (mut files, digest) = implementation_sources(path.filter(|_| language == "c"), source)?;
-    let host = host || source.lines().filter_map(local_header).any(|name| name == "kvlang_runtime.h");
-    let slot = files.contains_key("rwkernel_slot.h") || source.lines().any(|line| line.trim() == "#include <rwkernel_slot.h>");
-    let target = if host { "host" } else if slot { "slot" } else { "compute" };
-    let filename = &declaration.sig.name.rsplit('/').next().unwrap()[1..];
-    let main = format!("{filename}.{extension}");
-    if files.insert(main.clone(), source.to_owned()).is_some() {
-        return Err(format!("header conflicts with main source: {main}"));
-    }
-    Ok(Implementation { language, compiler, target, files, digest })
-}
-
-fn register_implementation(kv: &mut Kv, decl: &RwkernelDecl, implementation: Implementation) -> Result<(), String> {
-    let Implementation { language, compiler, target, files, digest } = implementation;
-    let name = keytree::qualified_name(&decl.pkg, &decl.sig.name);
-    let architecture = decl.architecture.as_str();
-    declare_rwkernel(kv, decl, true)?;
-    let implementations = format!("/lib/{name}/.implementation");
-    kv.mkindex(&format!("{implementations}/"))?;
-    for scope in architecture_scopes(architecture) {
-        kv.mkindex(&format!("{implementations}/{scope}/"))?;
-    }
-    let base = format!("{implementations}/{architecture}/{language}");
-    let sources = format!("/lib/{name}/.src/{architecture}/{language}/");
-    kv.mkindex(&format!("{base}/"))?;
-    let target_key = format!("{base}/target");
-    let mut fields = vec![(format!("{base}/origin"), decl.origin()), (format!("{base}/compiler"), compiler)];
-    fields.extend(files.iter().map(|(path, text)| (format!("{sources}{path}"), text.as_str())));
-    let key = format!("{base}/‥ctime");
-    let previous = kv.get_one(&target_key);
-    let published = !kv.get_one(&key).is_empty();
-    if published && kvspace::attribute(&previous, ffi::SOURCE_DIGEST) == Some(&digest)
-        && matches_cell(&previous, "[]char/utf8", target.as_bytes())
-        && fields.iter().all(|(path, text)| matches_cell(&kv.get_one(path), "[]char/utf8", text.as_bytes()))
-        && source_file_count(kv, &sources) == files.len()
-    {
-        return Ok(());
-    }
-    let ctime = next_ctime(kv, &key)?;
-    let selector = format!("/lib/{name}/.isa");
-    let selected = kv.get_one(&selector);
-    if !selected.is_empty() {
-        let target = std::str::from_utf8(kvkind::body(&selected)).map_err(|_| format!("{selector}: invalid architecture"))?;
-        let owner = architecture_scopes(target)
-            .find(|scope| *scope == architecture || implementation_languages(kv, &name, scope).next().is_some());
-        if owner == Some(architecture) {
-            kv.del(&selector)?;
-        }
-    }
-    if published { kv.del(&key)?; }
-    kv.del_tree(&sources)?;
-    kv.set_implementation_target(&target_key, target, &digest)?;
-    for (path, text) in fields {
-        ffi::new_char_byte(kv, &path, text.as_bytes(), "[]char/utf8")?;
-    }
-    ffi::new_int64(kv, &key, ctime, "int64")
-}
-
-pub fn write_rwkernel_decl(kv: &mut Kv, decl: &RwkernelDecl) -> Result<(), String> {
-    declare_rwkernel(kv, decl, false)
-}
-
-fn declare_rwkernel(kv: &mut Kv, decl: &RwkernelDecl, registering: bool) -> Result<(), String> {
-    if unchanged_declaration(kv, decl, registering)? { return Ok(()); }
-    let base = keytree::lib_func(&decl.pkg, &decl.sig.name);
+pub fn declare_rwkernel(kv: &mut Kv, signature: &FuncSig, registering: bool) -> Result<(), String> {
+    if unchanged_declaration(kv, signature, registering)? { return Ok(()); }
+    let base = keytree::lib_symbol(&signature.name);
     if !kv.get_one(&base).is_empty() {
         kv.del_tree(&keytree::lib_parameter_dir(&base))?;
     }
-    write_parameters(kv, &base, &decl.sig)?;
-    kvkind::new_def_rwkernel(kv, &base, decl.sig.num_reads(), decl.sig.num_writes(), decl.sig.dynamic(), "")
+    write_parameters(kv, &base, signature)?;
+    kvkind::new_def_rwkernel(kv, &base, signature.num_reads(), signature.num_writes(), signature.dynamic(), "")
 }
 
-fn unchanged_declaration(kv: &Kv, decl: &RwkernelDecl, registering: bool) -> Result<bool, String> {
-    let opcode = keytree::qualified_name(&decl.pkg, &decl.sig.name);
-    if !symbol::rwkernel_instruction_has_prefix(&opcode) || symbol::rwkernel_instruction_basename(&opcode) == "_" {
+pub fn unchanged_declaration(kv: &Kv, signature: &FuncSig, registering: bool) -> Result<bool, String> {
+    let opcode = signature.name.as_str();
+    if !symbol::rwkernel_instruction_has_prefix(opcode) || symbol::rwkernel_instruction_basename(opcode) == "_" {
         return Err(format!("{opcode}: 读写码名称末段必须以 _ 开头且不能仅为 _"));
     }
-    let base = keytree::lib_symbol(&opcode);
-    let nr = decl.sig.num_reads();
-    let nw = decl.sig.num_writes();
+    let base = keytree::lib_symbol(opcode);
+    let nr = signature.num_reads();
+    let nw = signature.num_writes();
     let existing = kv.get_one(&base);
     if !existing.is_empty() {
         if kvkind::body(&existing).len() > 5 {
@@ -2047,12 +1709,12 @@ fn unchanged_declaration(kv: &Kv, decl: &RwkernelDecl, registering: bool) -> Res
         }
         if registering || !kv.list(&format!("{base}/.implementation/"), false, true).is_empty() {
             if ffi::wire_langtype(&existing).as_deref() != Some(kvkind::KIND_DEF_RWKERNEL)
-                || kvkind::counts(&existing) != (nr, nw, decl.sig.dynamic())
+                || kvkind::counts(&existing) != (nr, nw, signature.dynamic())
             {
                 return Err(format!("{base}: conflicting rwkernel declaration"));
             }
-            let current = reconstruct_sig(kv, &base, &opcode, nr, nw, decl.sig.dynamic());
-            if !same_parameters(&current, &decl.sig) {
+            let current = reconstruct_sig(kv, &base, opcode, nr, nw, signature.dynamic());
+            if !same_parameters(&current, signature) {
                 return Err(format!("{base}: conflicting rwkernel declaration"));
             }
             return Ok(true);
@@ -3150,13 +2812,13 @@ mod tests {
         let source = r##"lib _geometry/ {
     def Point/ { x:int64=0 }
     def read(*Point/ #p) -> (*int64 #result) { (*p)/x -> *result }
-    def _zero() -> (int64 #result) { c = r#"long rwkernel_zero(void) { return 0; }"# }
 }"##;
         let (file, errors) = parser::parse_code(source).unwrap();
         assert!(!parser::has_errors(&errors));
         assert_eq!(file.structs[0].name, "Point/");
         assert_eq!(file.funcs[0].sig.name, "read");
-        assert_eq!(file.rwkernel_decls[0].sig.name, "_zero");
+        let declaration = parser::parse_rwkernel_declaration("def _geometry/_zero() -> (int64 #result)").unwrap();
+        assert_eq!(declaration.sig.name, "_geometry/_zero");
         roundtrip(source);
         roundtrip("def init() -> () {}");
         assert!(format("def init() -> () {}").unwrap().starts_with("def init("));

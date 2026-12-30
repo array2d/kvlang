@@ -50,7 +50,8 @@ def architecture(language):
     box(0, 0, WIDTH, HEIGHT, "#fffefa", radius=0)
     text(40, 49, "kvlang", 28, INK, True, True)
     text(167, 48, label("Execution model", "执行架构"), 21, MUTED)
-    text(833, 48, ".kv → layout (O0) → KVSpace /lib", 19, MUTED, mono=True)
+    text(444, 48, ".kv → kvlanglayout → /lib/", 19, TEAL, mono=True)
+    text(799, 48, ".c .cu .rs → rwkernellayout → /lib/", 19, CLAY, mono=True)
     box(40, 72, 1160, 1.5, LINE, radius=0)
     for x, title, subtitle, color in (
         (40, "rwfunc", label("KVSpace address space", "KVSpace 统一寻址"), TEAL),

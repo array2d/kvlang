@@ -1,4 +1,4 @@
-mod support;
+pub mod support;
 
 use kvlanglayout::{compile, init_dirs, kvkind, Kv};
 use std::collections::{BTreeMap, HashMap};

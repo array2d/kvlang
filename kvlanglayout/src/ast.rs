@@ -216,7 +216,7 @@ impl Func {
     }
 }
 
-pub(crate) const RWKERNEL_LANGUAGES: [&str; 3] = ["c", "cuda", "rust"];
+pub const RWKERNEL_LANGUAGES: [&str; 3] = ["c", "cuda", "rust"];
 pub(crate) const DEFAULT_ARCHITECTURE: &str = "cpu";
 
 pub(crate) fn architecture_suffix(architecture: &str) -> String {
@@ -226,46 +226,10 @@ pub(crate) fn architecture_suffix(architecture: &str) -> String {
     }
 }
 
-#[derive(Clone)]
-pub enum RwkernelSource {
-    C(String),
-    Cuda(String),
-}
-
-impl RwkernelSource {
-    pub fn content(&self) -> (&'static str, &str) {
-        match self {
-            Self::C(source) => ("c", source),
-            Self::Cuda(source) => ("cuda", source),
-        }
-    }
-}
-
-#[derive(Clone)]
 pub struct RwkernelDecl {
     pub architecture: String,
-    pub implementation: Option<RwkernelSource>,
-    pub comments: Vec<String>,
     pub sig: FuncSig,
-    pub pkg: String,
 }
-
-impl RwkernelDecl {
-    pub fn origin(&self) -> &'static str {
-        if self.implementation.is_some() { "inline" } else { "file" }
-    }
-
-    pub fn sig_string(&self) -> String {
-        let mut definition = self.sig.sig_string("def");
-        definition.push_str(&architecture_suffix(&self.architecture));
-        if let Some(implementation) = &self.implementation {
-            let (language, source) = implementation.content();
-            definition.push_str(&format!(" {{\n    {language} = {}\n}}", raw_string_lit(source)));
-        }
-        definition
-    }
-}
-
 
 #[derive(Clone)]
 pub struct Field {
@@ -791,7 +755,6 @@ impl fmt::Display for ScopeStmt {
 
 #[derive(Clone, Default)]
 pub struct File {
-    pub rwkernel_decls: Vec<RwkernelDecl>,
     pub structs: Vec<StructDecl>,
     pub funcs: Vec<Func>,
     pub top_level_calls: Vec<Instruction>,
@@ -800,7 +763,6 @@ pub struct File {
 
 #[derive(Default)]
 struct PkgNode {
-    rwkernels: Vec<RwkernelDecl>,
     structs: Vec<StructDecl>,
     funcs: Vec<Func>,
     body: Vec<Stmt>,
@@ -828,17 +790,6 @@ pub(crate) fn write_library_header(output: &mut String, indent: &str, name: &str
 fn emit_node(sb: &mut String, node: &PkgNode, indent: &str) {
     let mut items: Vec<String> = Vec::new();
     for d in &node.structs {
-        let mut s = String::new();
-        for c in &d.comments {
-            s.push_str(indent);
-            s.push_str(c);
-            s.push('\n');
-        }
-        s.push_str(indent);
-        s.push_str(&d.sig_string());
-        items.push(s);
-    }
-    for d in &node.rwkernels {
         let mut s = String::new();
         for c in &d.comments {
             s.push_str(indent);
@@ -886,9 +837,6 @@ impl File {
         let mut root = PkgNode::default();
         for d in &self.structs {
             pkg_node(&mut root, &d.pkg).structs.push(d.clone());
-        }
-        for d in &self.rwkernel_decls {
-            pkg_node(&mut root, &d.pkg).rwkernels.push(d.clone());
         }
         for f in &self.funcs {
             let n = pkg_node(&mut root, &f.pkg);

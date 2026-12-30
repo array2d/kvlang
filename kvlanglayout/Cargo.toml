@@ -1,5 +1,5 @@
 [package]
-name = "kvlang-layout"
+name = "kvlanglayout"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
@@ -12,7 +12,6 @@ crate-type = ["rlib", "cdylib"]
 
 [dependencies]
 kvspace = { git = "https://github.com/array2d/kvspace.git", tag = "v0.3.47" }
-sha2 = "0.11"
 
 [features]
 # layout 的类型统计诊断输出（原 KVLANG_LAYOUT_STATS 环境变量）。

@@ -13,10 +13,12 @@
 
 - kvspace — https://github.com/array2d/kvspace
 
-## 3. kvlang/layout 依赖
+## 3. kvlang/kvlanglayout 依赖
 
 - kvspace — https://github.com/array2d/kvspace
 - kvlangxvalue — https://github.com/array2d/kvlangxvalue
+
+kvlang/rwkernellayout 复用 kvlang/kvlanglayout 的签名文法与参数存储，独立登记外语实现。
 
 ## 4. kvlang/runtimec3 依赖
 
@@ -27,7 +29,7 @@ runtimec3 统一向目标架构发射所有 rwkernel。执行状态保存在 KVS
 ## 5. kvlang/rwkernel 宿主依赖
 
 - json-c
-- kvlang/layout
+- kvlang/kvlanglayout
 - kvlang/runtimec3
 - kvlangxvalue
 - kvspace

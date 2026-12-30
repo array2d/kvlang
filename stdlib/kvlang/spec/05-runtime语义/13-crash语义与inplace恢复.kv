@@ -4,7 +4,7 @@ lib kvlang/spec/runtime语义/crash语义与inplace恢复/ {
 
 Layout decides, per function, from which step a crashed vthread may replay without changing
 the result, and records it in `/lib/<func>/‥crash_resume` (`[]char/utf8`). Implementation:
-`layout/src/crash_resume.rs` (module header lists the premises).
+`kvlanglayout/src/crash_resume.rs` (module header lists the premises).
 
 The record is advisory. The thread counter `‥pc` and the frame links `‥callpc` and `‥returnpc` store the frame number and instruction row as `[2]uint32`. A paused thread can resume after the owner yields it. Persisted state alone does not transfer ownership after a process crash.
 
@@ -128,7 +128,7 @@ Record: `ALWAYS_RESUMABLE` (every step case 1 with a == c),
 unit, recursion and callees that are not REPLAYABLE; 24 `heap`; 9 absolute key; 1 `volatile:`;
 1 `unverified:`). Earlier models gave 224 / 111 / 136, 229 / 114 / 128, 227 / 115 / 129,
 249 / 122 / 100 and,
-before the rewrite, 407 / 64 / 0. Reproduce from `layout/`:
+before the rewrite, 407 / 64 / 0. Reproduce from `kvlanglayout/`:
 
 ```
 KVLANG_CORPUS_DIR=<dir> cargo test --release --test crash_resume_corpus -- --ignored --nocapture

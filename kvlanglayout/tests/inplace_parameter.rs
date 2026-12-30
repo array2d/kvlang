@@ -1,4 +1,4 @@
-mod support;
+pub mod support;
 
 use kvlanglayout::{compile, format, init_dirs, kvkind, printlib, vet, vet_with_store, Kv};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -125,35 +125,19 @@ fn plain_write_parameters_cannot_be_read() {
 
 #[test]
 fn rwkernel_decl_supports_inplace_on_write_parameter_and_rejects_on_read() {
-    let valid = "def _accumulate(int64 #delta) -> (inplace int64 #acc) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_accumulate(uint64_t a) { return a; }\"# }\n";
-    assert!(
-        passes(valid),
-        "inplace on an rwkernel write param must pass; diag={:?}",
-        diagnostic(valid)
-    );
-    let formatted = format(valid).unwrap();
-    assert!(
-        formatted.contains("inplace int64 #acc"),
-        "format must keep inplace on rwkernel write params, got={formatted:?}"
-    );
-
+    let valid = "def _accumulate(int64 #delta) -> (inplace int64 #acc)";
+    let declaration = kvlanglayout::parser::parse_rwkernel_declaration(valid).unwrap();
+    assert!(declaration.sig.returns[0].inplace);
     let invalid = valid.replace("int64 #delta", "inplace int64 #delta");
-    assert!(
-        !passes(&invalid),
-        "inplace on an rwkernel read param must be rejected"
-    );
-    assert!(
-        diagnostic(&invalid).contains("rwfunc 或 rwkernel 的写参"),
-        "diagnostic must name rwfunc or rwkernel write params, got={:?}",
-        diagnostic(&invalid)
-    );
+    let error = kvlanglayout::parser::parse_rwkernel_declaration(&invalid).err().unwrap();
+    assert!(error.message.contains("rwfunc 或 rwkernel 的写参"), "{error:?}");
 }
 
 #[test]
 fn compile_persists_inplace_in_kvspace_and_printlib_reconstructs_it() {
     let (_store, mut kv) = fresh_kv();
+    support::declare(&mut kv, NATIVE_ACC);
     let src = concat!(
-        "def _native_acc(int64 #d) -> (inplace int64 #acc) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_native_acc(uint64_t a) { return a; }\"# }\n",
         "def add_to(*int64 #d) -> (inplace *int64 #acc) {\n",
         "    *acc + *d -> *acc\n",
         "}\n",
@@ -212,8 +196,8 @@ def bump(*int64 #d) -> (inplace */lib/Counter/ #p) {
     );
 
     let (_store, mut kv) = fresh_kv();
+    support::declare(&mut kv, NATIVE_ACC);
     let delegate_src = concat!(
-        "def _native_acc(int64 #d) -> (inplace int64 #acc) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_native_acc(uint64_t a) { return a; }\"# }\n",
         "def wrap_acc(*int64 #d) -> (inplace *int64 #acc) {\n",
         "    _native_acc(*d) -> *acc\n",
         "}\n",
@@ -249,6 +233,7 @@ fn record(kv: &mut Kv, func_dir: &str) -> String {
 
 fn verdicts(src: &str, names: &[&str]) -> Vec<String> {
     let (_store, mut kv) = fresh_kv();
+    support::declare(&mut kv, NATIVE_ACC);
     compile(&mut kv, src).unwrap();
     names
         .iter()
@@ -256,7 +241,7 @@ fn verdicts(src: &str, names: &[&str]) -> Vec<String> {
         .collect()
 }
 
-const NATIVE_ACC: &str = "def _native_acc(int64 #d) -> (inplace int64 #acc) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_native_acc(uint64_t a) { return a; }\"# }\n";
+const NATIVE_ACC: &str = "def _native_acc(int64 #d) -> (inplace int64 #acc)";
 
 #[test]
 fn crash_resume_separates_self_increment_from_writeback() {
@@ -281,15 +266,14 @@ fn crash_resume_inplace_expressions_write_from_temporaries() {
 
 #[test]
 fn crash_resume_distinguishes_scalar_expressions_from_inplace_calls() {
-    let src = format!(
-        "{NATIVE_ACC}{}{}{}{}",
+    let src = concat!(
         "def add_to(*int64 #d) -> (inplace *int64 #acc) {\n\t*acc + *d -> *acc\n}\n",
         "def set0() -> (inplace *[]int64 #acc) {\n\t(*acc)[0] = 9\n}\n",
         "def outer() -> (inplace *[]int64 #x) {\n\tset0() -> *x\n}\n",
         "def wrap_acc(*int64 #d) -> (inplace *int64 #acc) {\n\t_native_acc(*d) -> *acc\n}\n",
     );
     assert_eq!(
-        verdicts(&src, &["add_to", "set0", "outer", "wrap_acc"]),
+        verdicts(src, &["add_to", "set0", "outer", "wrap_acc"]),
         [
             "ALWAYS_RESUMABLE",
             "CONDITIONALLY_RESUMABLE:0<-caller",
@@ -349,15 +333,14 @@ fn crash_resume_read_then_overwrite_and_join() {
 
 #[test]
 fn crash_resume_anchor_regressions() {
-    let src = format!(
-        "{NATIVE_ACC}{}{}{}{}",
+    let src = concat!(
         "def g1() -> () {\n\t1 -> s:int64\n\ts -> t:int64\n\t100 -> s\n\t_native_acc(t) -> s\n}\n",
         "lib g2b/ {\n\t0 -> s:int64\n\t/tmp/g -> u:int64\n\tu -> v:int64\n\t7 -> /tmp/g\n\t_native_acc(v) -> s\n}\n",
         "def g4() -> () {\n\t0 -> i:int64\n\t0 -> s:int64\n\twhile (i < 3) {\n\t\t_native_acc(i) -> s\n\t\ti + 1 -> i\n\t}\n}\n",
         "def g5() -> () {\n\t0 -> i:int64\n\ta:[]int64 = [1, 2, 3]\n\twhile (i < 3) {\n\t\ta[0] = a[0] + i\n\t\ti + 1 -> i\n\t}\n}\n",
     );
     assert_eq!(
-        verdicts(&src, &["g1", "g2b/init", "g4", "g5"]),
+        verdicts(src, &["g1", "g2b/init", "g4", "g5"]),
         [
             "NOT_RESUMABLE:3:unverified:_native_acc",
             "NOT_RESUMABLE:4:unverified:_native_acc",
@@ -370,11 +353,7 @@ fn crash_resume_anchor_regressions() {
 #[test]
 fn store_resident_callees_are_resolved() {
     let (_store, mut kv) = fresh_kv();
-    compile(
-        &mut kv,
-        &format!("lib mp/ {{\n{NATIVE_ACC}}}\n"),
-    )
-    .unwrap();
+    support::declare(&mut kv, "def mp/_native_acc(int64 #d) -> (inplace int64 #acc)");
     compile(
         &mut kv,
         "lib mp/ {\n\tdef add_to(*int64 #d) -> (inplace *int64 #acc) {\n\t\t*acc + *d -> *acc\n\t}\n}\n",
@@ -474,16 +453,12 @@ fn inplace_dynamic_member_write_counts() {
 }
 
 #[test]
-fn vet_with_store_sees_same_unit_rwkernel_decls() {
-    let src = "def _native_acc(int64 #d) -> (int64 #acc) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_native_acc(uint64_t a) { return a; }\"# }\ndef w(*int64 #d) -> (*int64 #acc) {\n\t_native_acc(*d) -> *acc\n}\n";
+fn vet_and_compile_read_the_same_rwkernel_declaration() {
+    let src = "def w(*int64 #d) -> (*int64 #acc) {\n\t_native_acc(*d) -> *acc\n}\n";
     let (_store, mut kv) = fresh_kv();
-    assert!(
-        vet_with_store(&mut kv, src).is_ok(),
-        "{:?}",
-        vet_with_store(&mut kv, src)
-    );
-    let (_store2, mut kv2) = fresh_kv();
-    assert!(compile(&mut kv2, src).is_ok());
+    support::declare(&mut kv, "def _native_acc(int64 #d) -> (int64 #acc)");
+    vet_with_store(&mut kv, src).unwrap();
+    compile(&mut kv, src).unwrap();
 }
 
 #[test]
@@ -509,20 +484,20 @@ fn duplicate_definitions_cannot_replace_inplace_permissions() {
         "{}",
         diagnostic(rwfunc)
     );
-    let rwkernel = concat!(
-        "def _n(int64 #d) -> (inplace int64 #acc) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_n(uint64_t a) { return a; }\"# }\n",
-        "def _n(int64 #d) -> (int64 #acc) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_n(uint64_t a) { return a; }\"# }\n",
-        "def f(*int64 #d) -> (inplace *int64 #r) {\n\t_n(*d) -> *r\n}\n",
-    );
-    assert!(
-        diagnostic(rwkernel).contains("duplicate definition"),
-        "{}",
-        diagnostic(rwkernel)
-    );
+    let (_store, mut kv) = fresh_kv();
+    support::declare(&mut kv, NATIVE_ACC);
+    let different = kvlanglayout::parser::parse_rwkernel_declaration(
+        "def _native_acc(int64 #d) -> (int64 #acc)",
+    ).unwrap();
+    let error = kvlanglayout::code::declare_rwkernel(&mut kv, &different.sig, true).unwrap_err();
+    assert!(error.contains("conflicting rwkernel declaration"), "{error}");
+    support::declare(&mut kv, NATIVE_ACC);
 }
 
 #[test]
 fn declared_kernel_inplace_mark_applies_to_add() {
-    let src = "def _add(int64 #a, int64 #b) -> (inplace int64 #acc) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_add(uint64_t a, uint64_t b) { return a + b; }\"# }\ndef f(*int64 #x) -> (inplace *int64 #r) {\n\t_add(*x, 1) -> *r\n}\n";
-    assert!(passes(src), "{}", diagnostic(src));
+    let (_store, mut kv) = fresh_kv();
+    support::declare(&mut kv, "def _add(int64 #a, int64 #b) -> (inplace int64 #acc)");
+    let src = "def f(*int64 #x) -> (inplace *int64 #r) {\n\t_add(*x, 1) -> *r\n}\n";
+    vet_with_store(&mut kv, src).unwrap();
 }

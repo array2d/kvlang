@@ -570,14 +570,9 @@ fn rwfunc_signature_rejects_union_but_rwkernel_declaration_keeps_it() {
         errors(return_union)
     );
 
-    let rwkernel_union = "def demo/_pick(int64|float64 #a) -> (int64|float64 #r) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_pick(uint64_t a) { return a; }\"# }\n";
-    assert!(
-        errors(rwkernel_union)
-            .iter()
-            .all(|(_, _, m)| !m.contains("single type")),
-        "{:?}",
-        errors(rwkernel_union)
-    );
+    kvlanglayout::parser::parse_rwkernel_declaration(
+        "def demo/_pick(int64|float64 #a) -> (int64|float64 #r)",
+    ).unwrap();
 }
 
 #[test]

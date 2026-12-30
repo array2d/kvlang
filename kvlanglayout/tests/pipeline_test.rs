@@ -1,3 +1,4 @@
+pub mod support;
 use kvlanglayout::{compile, init_dirs, kvkind, Kv};
 
 fn body(data: &[u8]) -> &[u8] {
@@ -84,15 +85,12 @@ fn instruction_and_function_names_have_distinct_prefixes() {
     for invalid in ["rwfunc open() -> () {}", "rwkernel _open() -> ()", "def rwfunc open() -> () {}", "def rwkernel _open() -> ()", "def _() -> () {}", "def _open() -> () { return }", "def _open() -> ()"] {
         assert!(compile(&mut kv, invalid).is_err(), "{invalid}");
     }
-    compile(
-        &mut kv,
-        "def _open() -> () { c = r#\"#include <stdint.h>\nvoid rwkernel_open(void) {  }\"# }\ndef open() -> () {\n_open()\n}\n",
-    )
-    .unwrap();
+    support::declare(&mut kv, "def _open() -> ()");
+    compile(&mut kv, "def open() -> () { _open() }").unwrap();
     assert_eq!(kv.langtype_of("/lib/_open"), "def rwkernel");
     assert_eq!(kv.langtype_of("/lib/open/.text/@[2]int32:0,0"), "rwfunc");
     assert_eq!(kv.langtype_of("/lib/open/.text/@[2]int32:1,0"), "rwkernel");
-    compile(&mut kv, "lib storage/ { def _read() -> () { c = r#\"#include <stdint.h>\nvoid rwkernel_read(void) {  }\"# } }\n").unwrap();
+    support::declare(&mut kv, "def storage/_read() -> ()");
     assert_eq!(kv.langtype_of("/lib/storage/_read"), "def rwkernel");
     let reader = "def reader() -> () {\nstorage/read()\n}\n";
     assert!(compile(&mut kv, reader).unwrap_err().contains("未定义函数 storage/read"));
@@ -110,16 +108,57 @@ fn instruction_and_function_names_have_distinct_prefixes() {
 }
 
 #[test]
-fn only_rwfunc_can_have_a_body() {
-    for source in [
-        "def _foo() -> () {}\n",
-        "lib math/ { def _foo() -> ()\n{ return } }\n",
-    ] {
-        let error = kvlanglayout::vet(source).unwrap_err();
-        assert!(error.contains("只允许登记实现"), "{error}");
+fn kvlang_program_needs_only_the_registered_signature() {
+    let directory = support::TempDirectory::new("signature_only");
+    let address = directory.dsn();
+    let source = directory.join("caller.kv");
+    {
+        let mut library = Kv::conn(&address);
+        init_dirs(&mut library).unwrap();
+        support::declare(&mut library, "def math/_step(int64 #value) -> (int64 #out)");
     }
+    let layout = |argument: &str| {
+        let program = format!("def caller() -> () {{ math/_step({argument}) -> result:int64 }}");
+        std::fs::write(&source, &program).unwrap();
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_kvlanglayout"))
+            .current_dir(source.parent().unwrap())
+            .env("PATH", "")
+            .arg(&source)
+            .arg(&address)
+            .output()
+            .unwrap();
+        (program, output)
+    };
+    let (valid, result) = layout("1");
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    let (_, result) = layout("1.5");
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("cannot pass float64 to int64"));
+    let library = Kv::conn(&address);
+    assert_eq!(body(&library.get_one("/lib/caller/.src")), valid.as_bytes());
+    assert!(library.list("/lib/math/_step/.src/", false, false).is_empty());
+    assert!(library.list("/lib/math/_step/.implementation/", false, false).is_empty());
+}
+
+#[test]
+fn only_rwfunc_can_have_a_body() {
     let (_store, mut library) = fresh_kv();
-    compile(&mut library, "def _foo() -> () { c = r#\"#include <stdint.h>\nvoid rwkernel_foo(void) {  }\"# }\ndef foo() -> () {\n_foo()\n}\n").unwrap();
+    for source in [
+        "def _foo() -> () {}",
+        "lib math/ { def _foo() -> ()\n{ return } }",
+        r##"def _foo() -> () { c = r#"void foo() {}"# }"##,
+        r##"def good() -> () {}
+def _foo() -> () on gpu/nvidia { cuda = r#"void foo() {}"# }"##,
+    ] {
+        let error = compile(&mut library, source).unwrap_err();
+        assert!(error.contains("rwkernellayout"), "{error}");
+        assert!(kvlanglayout::vet(source).is_err());
+        assert!(kvlanglayout::format(source).is_err());
+        assert!(library.get_one("/lib/good/.src").is_empty());
+        assert!(library.get_one("/lib/_foo").is_empty());
+    }
+    support::declare(&mut library, "def _foo() -> ()");
+    compile(&mut library, "def foo() -> () { _foo() }").unwrap();
     assert_eq!(library.langtype_of("/lib/_foo"), "def rwkernel");
     assert!(library.get_one("/lib/_foo/.text/@[2]int32:0,0").is_empty());
     assert_eq!(sig(&library.get_one("/lib/foo/.text/@[2]int32:1,0")), "_foo");
@@ -371,47 +410,10 @@ fn compile_while_goto_targets_are_int64() {
 }
 
 #[test]
-fn inline_cuda_uses_the_declared_language_and_retires_its_binary() {
+fn registered_parameter_flags_are_independent_of_source() {
     let (_store, mut library) = fresh_kv();
-    let source = r##"def tensor/_fill(float64 #value) -> ([4]float64 #output) on gpu/nvidia {
-        cuda = r#"extern "C" __global__ void _fill(double value, double *output) {
-    if (threadIdx.x < 4) output[threadIdx.x] = value;
-}
-"#
-    }"##;
-    compile(&mut library, source).unwrap();
-    let root = "/lib/tensor/_fill";
-    let entry = format!("{root}/.src/gpu/nvidia/cuda/fill.cu");
-    let timestamp = format!("{root}/.implementation/gpu/nvidia/cuda/‥ctime");
-    let selector = format!("{root}/.isa");
-    assert_eq!(body(&library.get_one(&entry)), source.split("r#\"").nth(1).unwrap().split("\"#").next().unwrap().as_bytes());
-    assert_eq!(body(&library.get_one(&format!("{root}/.implementation/gpu/nvidia/cuda/compiler"))), b"nvcc");
-    assert_eq!(body(&library.get_one(&format!("{root}/.implementation/gpu/nvidia/cuda/origin"))), b"inline");
-    assert!(library.get_one(&selector).is_empty());
-    assert!(library.get_one(&format!("{root}/.src/cpu/c/fill.c")).is_empty());
-    let first = library.get_one(&timestamp);
-    kvlanglayout::ffi::new_char_byte(&mut library, &selector, b"gpu/nvidia/turing/sm_75", "[]char/utf8").unwrap();
-    compile(&mut library, source).unwrap();
-    assert_eq!(library.get_one(&timestamp), first);
-    assert!(!library.get_one(&selector).is_empty());
-    compile(&mut library, &source.replace("= value;", "= value * 2;")).unwrap();
-    assert_ne!(library.get_one(&timestamp), first);
-    assert!(library.get_one(&selector).is_empty());
-    for invalid in ["metal = r#\"code\"#", "cuda = \"code\"", "cuda = r#\"\"#"] {
-        assert!(kvlanglayout::vet(&format!("def _invalid() -> () on gpu/nvidia {{ {invalid} }}")).is_err());
-    }
-}
-
-#[test]
-fn inline_source_and_parameter_flags_are_independent() {
-    let (_store, mut library) = fresh_kv();
-    let source = r##"def math/_update(optional int64 #delta) -> (optional inplace int64 #total) {
-    c = r#"void rwkernel_update(long delta, long *total) { *total += delta; }"#
-}"##;
-    compile(&mut library, source).unwrap();
-    let entry = "/lib/math/_update/.src/cpu/c/update.c";
-    assert_eq!(body(&library.get_one(entry)), b"void rwkernel_update(long delta, long *total) { *total += delta; }");
-    for suffix in [".def", ".isa", ".text/@[2]int32:0,0", ".src/cpu/c/_update.c"] {
+    support::declare(&mut library, "def math/_update(optional int64 #delta) -> (optional inplace int64 #total)");
+    for suffix in [".def", ".isa", ".text/@[2]int32:0,0", ".src/"] {
         assert!(library.get_one(&format!("/lib/math/_update/{suffix}")).is_empty());
     }
     for (column, name, inplace) in [(-1, "delta", false), (1, "total", true)] {
@@ -421,8 +423,6 @@ fn inline_source_and_parameter_flags_are_independent() {
         assert_eq!(parameter.inplace, inplace);
         assert!(parameter.optional);
     }
-    assert!(compile(&mut library, &source.replace("optional inplace", "inplace")).is_err());
-    library.del(entry).unwrap();
     let printed = kvlanglayout::printlib(&mut library, "/lib");
     assert!(printed.contains("def math/_update(optional int64 #delta) -> (optional inplace int64 #total)"), "{printed}");
 }

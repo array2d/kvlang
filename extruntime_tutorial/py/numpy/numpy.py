@@ -74,7 +74,7 @@ _ks = _find_lib("libkvspace.so.1", None, "lib/libkvspace.so.1", "lib/libkvspace.
 _rt = _find_lib("libkvlang_runtime.so", _RUNTIME_LIB_OVERRIDE,
                 "lib/libkvlang_runtime.so", "lib/libkvlang_runtimec2.so")
 _lay = _find_lib("libkvlanglayout.so", None,
-                 "lib/libkvlanglayout.so", "layout/target/release/libkvlanglayout.so")
+                 "lib/libkvlanglayout.so", "kvlanglayout/target/release/libkvlanglayout.so")
 
 
 class kvspace_head_t(ctypes.Structure):

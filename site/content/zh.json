@@ -143,7 +143,7 @@
       "layers": [
         {
           "title": "rwfunc · 统一寻址",
-          "body": "layout 在 O0 级别将带类型的定义写入 /lib。runtimec3 通过 interpretrwfunc 逐条解释指令，调用另一个函数时建立新帧。"
+          "body": "kvlanglayout 将带类型的 KVLang 定义写入 /lib。rwkernellayout 登记手写读写码。runtimec3 通过 interpretrwfunc 逐条解释指令，调用另一个函数时建立新帧。"
         },
         {
           "title": "rwkernel · 编译产物",
@@ -162,7 +162,7 @@
       "lead": "安装后，在同一终端执行以下命令。新建的 KVSpace 里只有这一个程序，首个虚拟线程的编号为 1。",
       "sourceBuild": {
         "summary": "从源码构建",
-        "code": "make layout runtimec3 v9 KVSPACE_SRC=\"$KVSPACE_SRC\"",
+        "code": "make kvlanglayout rwkernellayout runtimec3 v9 KVSPACE_SRC=\"$KVSPACE_SRC\"",
         "source": "README.md",
         "bodyHtml": "<p>从 KVLang 仓库根目录运行，先将 KVSPACE_SRC 指向 KVSpace 源码目录。需要 CMake、Rust、C++23 编译器、Clang 和 LLVM 23 或更新版本的开发包。示例输出 <code>hello kvlang</code> 和本次运行耗时。</p>",
         "language": "shell"
@@ -171,7 +171,7 @@
       "result": "看到 <code>paused vid=1</code> 后，在树的第一帧找到 <code>x</code>。最后一条命令恢复执行。",
       "example": {
         "title": "2 · 运行",
-        "code": "store=\"shm://$(mktemp -d)/library\"\nbin/kvlanglayout rwkernel \"$store\" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c\nbin/kvlanglayout tutorial/cpu/01-basics/hello.kv \"$store\"\nbin/kvlang run \"$store\" /lib/test",
+        "code": "store=\"shm://$(mktemp -d)/library\"\nbin/rwkernellayout \"$store\" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c\nbin/kvlanglayout tutorial/cpu/01-basics/hello.kv \"$store\"\nbin/kvlang run \"$store\" /lib/test",
         "source": "README.md",
         "bodyHtml": "",
         "language": "shell"
@@ -503,7 +503,7 @@
     "children": "子键",
     "related": "相关键",
     "binding": "追溯第一个读参的原键",
-    "bindingText": "#value 是参数注释名。layout 把函数体中的引用解析为位置，沿着这次调用的槽位可以找到调用方的原键 x。",
+    "bindingText": "#value 是参数注释名。kvlanglayout 把函数体中的引用解析为位置，沿着这次调用的槽位可以找到调用方的原键 x。",
     "shortcuts": [
       {
         "path": "/lib/score/",
@@ -555,9 +555,9 @@
     ],
     "keys": {
       "/": {"title": "根索引", "body": "所有路径都从根索引 / 出发。末尾的 / 标记一个组。/lib/_max 和 /lib/_max/ 是两个独立的键，可以同时存在。"},
-      "/lib/": {"title": "定义与产物", "body": "layout 在这里登记用户函数、已加载的标准库和手写读写码。v9 把 CPU 产物也发布到同一棵树中。"},
+      "/lib/": {"title": "定义与产物", "body": "kvlanglayout 在这里写入用户函数和已加载的标准库，rwkernellayout 登记手写读写码。v9 把 CPU 产物也发布到同一棵树中。"},
       "/lib/score/": {"title": "普通函数 · rwfunc", "body": "score 读三个键，写一个键。affine 算出 3 × 4 + 5 = 17，_mul 再将 17 的平方 289 写回调用方的输出键。"},
-      "/lib/score/.src": {"title": "原始源码", "body": "layout 按原文保存 UTF-8 源码。#value 是第一个读参的注释名。v9 会重读这份源码，再核对指令绑定与参数位。"},
+      "/lib/score/.src": {"title": "原始源码", "body": "kvlanglayout 按原文保存 UTF-8 源码。#value 是第一个读参的注释名。v9 会重读这份源码，再核对指令绑定与参数位。"},
       "/lib/score/.param/": {"title": "形参定义", "body": "参数位在第 0 行。负列读、正列写，两侧都从序号 1 开始。每个坐标都是两个 int32 组成的定长数组。"},
       "/lib/score/.param/[0,-1]": {"title": "读参 · value", "body": "定义元数据保存指针类型和注释名 value。进入执行指令后只按位置引用，没有名为 value 的栈键。"},
       "/lib/score/.param/[0,-2]": {"title": "读参 · scale", "body": "第二个读参绑定调用方栈帧中的 y。"},
@@ -566,7 +566,7 @@
       "/lib/score/.text/": {"title": "指令表", "body": "runtimec3 逐行解释执行。第 0 列标识操作，其余列指出读哪些键、写哪些键。"},
       "/lib/score/.text/[0,0]": {"title": "签名", "body": "表头记录定义种类与参数数量，完整的形参类型由 .param/ 给出。"},
       "/lib/score/.text/[1,0]": {"title": "调用 affine", "body": "解释器用三个读键和一个写键进入 affine。v9 可以将这次调用内联到 _score。"},
-      "/lib/score/.text/[1,-1]": {"title": "第一个实参", "body": "layout 将 *value 解析为 score 的第一个读参位。执行这一行时，affine 收到的仍是调用方的 x 原键。"},
+      "/lib/score/.text/[1,-1]": {"title": "第一个实参", "body": "kvlanglayout 将 *value 解析为 score 的第一个读参位。执行这一行时，affine 收到的仍是调用方的 x 原键。"},
       "/lib/score/.text/[1,1]": {"title": "局部结果", "body": "第一次调用把 17 写入 score 帧的局部键 shifted。示例暂停在这次写入之前。"},
       "/lib/score/.text/[2,0]": {"title": "调用 _mul", "body": "第二条指令将 shifted 与自身相乘。名称末段以下划线开头，表示一次读写码调用。"},
       "/lib/score/.text/[2,1]": {"title": "写回", "body": "目标是第一个写参，绑定到 test 帧里的 answer 原键。"},
@@ -582,7 +582,7 @@
       "/lib/_max/.src/": {"title": "实现源码树", "body": "实现可以包含多份文件。这个 C 实现的入口文件放在下面的目标架构目录中。"},
       "/lib/_max/.src/cpu/": {"title": "CPU 源码", "body": "cpu 实现可匹配 cpu/arm/aarch64 这类更具体的目标。"},
       "/lib/_max/.src/cpu/c/": {"title": "C 实现", "body": "实现源码与同一实现需要的本地头文件可在这里共同保存。"},
-      "/lib/_max/.src/cpu/c/max.c": {"title": "入口源码", "body": "layout 将 rwkernel/_max.c 登记在这个键上。KVSpace 中的文件名去掉读写码名的前导下划线。"},
+      "/lib/_max/.src/cpu/c/max.c": {"title": "入口源码", "body": "rwkernellayout 将 rwkernel/_max.c 登记在这个键上。KVSpace 中的文件名去掉读写码名的前导下划线。"},
       "/lib/_max/.implementation/": {"title": "编译配置", "body": "按同一套目标架构和语言路径找到编译器与执行分类。"},
       "/lib/_max/.implementation/cpu/": {"title": "目标架构族", "body": "该声明使用默认 CPU 目标。"},
       "/lib/_max/.implementation/cpu/c/": {"title": "C 配置", "body": "这里记录这份 C 源码的编译方式。"},

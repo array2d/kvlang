@@ -25,7 +25,7 @@ body:
     id: scope
     attributes:
       label: 落点
-      description: 属哪一层（kvspace 原语 / layout 语法 / runtime rwkernel / stdlib rwfunc），是否需改 spec 条款
+      description: 属哪一层（kvspace 原语 / kvlanglayout 语法 / rwkernellayout 登记 / runtimec3 执行 / stdlib rwfunc），是否需改 spec 条款
     validations:
       required: true
   - type: textarea

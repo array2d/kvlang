@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 fn repository_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
-        .expect("layout crate must sit directly under the repository root")
+        .expect("kvlanglayout crate must sit directly under the repository root")
         .to_path_buf()
 }
 
@@ -34,4 +34,9 @@ impl Drop for TempDirectory {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
+}
+
+pub fn declare(library: &mut kvlanglayout::Kv, signature: &str) {
+    let declaration = kvlanglayout::parser::parse_rwkernel_declaration(signature).unwrap();
+    kvlanglayout::code::declare_rwkernel(library, &declaration.sig, true).unwrap();
 }

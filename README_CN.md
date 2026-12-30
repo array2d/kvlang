@@ -16,7 +16,7 @@
 kvlang 用一棵 KVSpace 树统一寻址代码和数据。`runtimec3` 可以解释 `rwfunc`，也可以通过 `launchrwkernel` 发射已发布的 `rwkernel`。同一个读写码可以有多份产物，`.isa` 指定本次使用的目标架构。
 
 > [!IMPORTANT]
-> **规范是唯一事实源。** 语言事实在 [`stdlib/kvlang/spec/`](stdlib/kvlang/spec/)——84 章规范性条文加唯一权威文法，以 kvlang 自身书写、layout 落进 `/lib/kvlang/spec/…`。语言行为的任何改动一律规范驱动：先改规范条款及其锚定示例，再改实现，直至锚定 tutorial 在所有后端通过。规范与实现不符时以规范为准，实现视为缺陷。本 README 为教学衍生。
+> **规范是唯一事实源。** 语言事实在 [`stdlib/kvlang/spec/`](stdlib/kvlang/spec/)——84 章规范性条文加唯一权威文法，以 kvlang 自身书写、kvlanglayout 落进 `/lib/kvlang/spec/…`。语言行为的任何改动一律规范驱动：先改规范条款及其锚定示例，再改实现，直至锚定 tutorial 在所有后端通过。规范与实现不符时以规范为准，实现视为缺陷。本 README 为教学衍生。
 
 ## 目录
 
@@ -38,11 +38,11 @@ kvlang 用一棵 KVSpace 树统一寻址代码和数据。`runtimec3` 可以解�
 
 ![runtimec3 在 KVSpace 中解释普通函数。v9 融合 CPU 代码，nvcc 单独编译 CUDA 代码，runtimec3 按架构发射读写码。](docs/kvlang-architecture.zh.png)
 
-1. **rwfunc · 定义**　[`layout`](layout/) 把源码、参数和指令放入 `/lib/`。[解释器](runtimec3/src/rwfunc.c) 逐条读取指令，将实参绑定到调用方的原键。
-2. **rwkernel · 编译**　[`v9`](v9/) 为 CPU 融合符合条件的 KVLang 函数和 C 实现。[`rwkernelcuda`](tool/publish.c) 从 KVSpace 读取 CUDA 实现和参数，交给 `nvcc` 编译，在目标 GPU 验证后发布。同一个调用名下可以同时保存 `/lib/math/_sum/cpu/x86_64` 和 `/lib/math/_sum/gpu/sm_75`。
+1. **rwfunc · 定义**　[`kvlanglayout`](kvlanglayout/) 把源码、参数和指令放入 `/lib/`。[解释器](runtimec3/src/rwfunc.c) 逐条读取指令，将实参绑定到调用方的原键。
+2. **rwkernel · 编译**　[`v9`](v9/) 为 CPU 融合符合条件的 KVLang 函数和 C 实现。[`rwkernelcuda`](tool/publish.c) 从 KVSpace 读取 CUDA 实现和参数，交给 `nvcc` 编译，在目标 GPU 验证后发布。同一个调用名下可以同时保存 `/lib/arithmetic/_add/cpu/x86_64` 和 `/lib/arithmetic/_add/gpu/sm_75`。
 3. **ISA · 发射**　[`launchrwkernel`](runtimec3/rwkernellaunch/launch.c) 核对 `.isa` 选择的完整架构、产物属性和实际设备。[CPU 发射器](runtimec3/rwkernellaunch/cpu/native.c) 在 AArch64 和 x86-64 上复用可执行页。可选的 [CUDA 发射器](runtimec3/rwkernellaunch/gpu/cuda.c) 从 KVSpace 装载设备二进制，通过 `cudaLaunchKernel` 执行。
 
-手写读写码默认在 `cpu` 执行，其他架构用 `on` 指定。[同名实现示例](tutorial/cuda/test.py)使用 `def arithmetic/_sum(int64 #left, int64 #right) -> (int64 #result)`，另一份实现在末尾加上 `on gpu/nvidia`。两者共用签名，调用处只写 `arithmetic/_sum(left, right) -> result`。编译时按完整路径段选取最长匹配，详见[登记与选择规则](layout/README.md)。
+[`rwkernellayout`](rwkernellayout/) 从独立源码首行读取签名并登记实现。`.kv` 中可以调用读写码，禁止定义读写码或内嵌外语实现。手写读写码默认在 `cpu` 执行，其他架构用 `on` 指定。[同名实现示例](tutorial/cuda/test.py)使用 `def arithmetic/_add(int64 #left, int64 #right) -> (int64 #result)`，另一份实现在末尾加上 `on gpu/nvidia`。两者共用签名，调用处只写 `arithmetic/_add(left, right) -> result`。编译时按完整路径段选取最长匹配，详见[登记与选择规则](kvlanglayout/README.md)。
 
 CUDA 读写码支持标量和 `ndarray` 键。张量形状保存在 `langtype` 中，跨设备复制由 KVLang 显式调用。[点积](tutorial/cuda/03-dot-product.kv)在显存初始化两个向量，最后用 `cuda/_d2h` 回传结果。[激活](tutorial/cuda/04-activation.kv)用 `cuda/_h2d` 上传 CPU 矩阵，在显存原位更新，再回传到独立的 CPU 键。[GPU 测试](runtimec3/rwkernellaunch/tests/cuda.cu)覆盖两种传输方向和原位写入。默认构建无需安装 CUDA。
 
@@ -84,7 +84,8 @@ def score(*int64 #value, *int64 #scale, *int64 #bias) -> (*int64 #result) {
 kvlang/
 ├── runtimec3/            #676 C11 解释器与 rwkernel 装载
 ├── v9/                   rwfunc 融合及 LLVM 代码生成
-├── layout/               layout，O0 编译器（Rust）
+├── kvlanglayout/         KVLang 语法、类型检查和程序布局（Rust）
+├── rwkernellayout/       读写码实现源码与签名登记（Rust）
 ├── rwkernel/             C 读写码源码与宿主入口
 ├── stdlib/               标准库；stdlib/kvlang/spec/ 即规范
 ├── tutorial/             示例，同时是一致性测试套件
@@ -112,21 +113,21 @@ curl -fsSL https://raw.githubusercontent.com/array2d/kvlang/master/install.sh | 
 PREFIX=/opt/kvlang VERSION=v0.2.18 sh install.sh   # 覆盖前缀 / 指定版本
 ```
 
-当前构建提供 `kvlang`、`kvlanglayout`、`kvspace` 和 `v9`。`bin/v9` 与 `runtimec3` 共用 `libv9.so`，macOS 上为 `libv9.dylib`。调用方可通过 [C 接口](v9/include/kvlang/v9.h) 在进程内编译并发布到原有 KVSpace。
+当前构建提供 `kvlang`、`kvlanglayout`、`rwkernellayout`、`kvspace` 和 `v9`。`bin/v9` 与 `runtimec3` 共用 `libv9.so`，macOS 上为 `libv9.dylib`。调用方可通过 [C 接口](v9/include/kvlang/v9.h) 在进程内编译并发布到原有 KVSpace。
 
 ### Quick Start（从源码）
 
 在 #676 分支的仓库根目录执行。将 `KVSPACE_SRC` 设为本地 KVSpace 源码目录，安装 C 工具链、CMake、Rust、C++23 编译器、Clang 和 LLVM 23 或更新版本的开发包。宿主读写码还需要 pkg-config、json-c 0.19 或更新版本的静态库、libcurl 和 readline 开发文件。
 
 ```bash
-make layout runtimec3 v9 KVSPACE_SRC="$KVSPACE_SRC"
+make kvlanglayout rwkernellayout runtimec3 v9 KVSPACE_SRC="$KVSPACE_SRC"
 ```
 
 先将 C 读写码和函数定义写入同一个 KVSpace，再由 runtimec3 执行。
 
 ```bash
 store="shm://$(mktemp -d)/library"
-bin/kvlanglayout rwkernel "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
+bin/rwkernellayout "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
 bin/kvlanglayout tutorial/cpu/01-basics/hello.kv "$store"
 bin/kvlang run "$store" /lib/test
 ```
@@ -141,11 +142,11 @@ C 调用方用 `yieldvthread(&runtime, vid)` 交出线程。接手方先调用�
 
 用 `run --steps=0` 绑定实参并在第一条指令前暂停。调度器可经继承的双向文件描述符把多个 vid 顺序交给同一个 `bin/kvlang resume "$store" --channel=FD` 进程。每次发送一行十进制 vid，收到一行 `vid 状态码`。成功为 0，失败为负的错误号。标准输入输出仍归程序使用，关闭通道后进程退出。[CUDA 教程](tutorial/cuda/test.py) 提供了用套接字对提交请求的例子。
 
-构建时显式传入 KVSpace 源码目录。构建会按 [deps.json](deps.json) 锁定的提交获取 [kvlangxvalue](https://github.com/array2d/kvlangxvalue)，供 layout、runtimec3 和 v9 使用同一份 xvalue 库和头文件。[kvi](https://github.com/array2d/kvlangxvalue/tree/main/kvi) 与 [C、C++、Python 和 Rust 教程](https://github.com/array2d/kvlangxvalue/tree/main/tutorial) 也由该仓库维护。
+构建时显式传入 KVSpace 源码目录。构建会按 [deps.json](deps.json) 锁定的提交获取 [kvlangxvalue](https://github.com/array2d/kvlangxvalue)，供 kvlanglayout、rwkernellayout、runtimec3 和 v9 使用同一份 xvalue 库和头文件。[kvi](https://github.com/array2d/kvlangxvalue/tree/main/kvi) 与 [C、C++、Python 和 Rust 教程](https://github.com/array2d/kvlangxvalue/tree/main/tutorial) 也由该仓库维护。
 
 ```bash
 make check-kvspace-head KVSPACE_SRC=/path/to/kvspace
-make layout runtimec3 v9 KVSPACE_SRC=/path/to/kvspace
+make kvlanglayout rwkernellayout runtimec3 v9 KVSPACE_SRC=/path/to/kvspace
 ```
 
 **后端**由链接期选择，不是由 DSN 选择。`KVSPACE` 给的是存储地址；`libkvspace` 只接受 `shm://`，其它 scheme 一律返回 NULL（没有运行期 dispatch，也没有 `dlopen`）。
@@ -314,7 +315,7 @@ break / continue
 return                      // 无返回值
 ```
 
-map 遍历用 `while` + `kvspace/listlen` + `kvspace/listat`（`for`-`in` 对 map 不可靠）——注意目录路径要带尾 `/`。控制流只是源码语法；layout 把它展平成线性 irseq，再 lower 成 `goto` / `br`。
+用 [`for (fahr in data/)`](tutorial/cpu/03-control/for.kv) 遍历 map 的值。末尾的 `/` 标识组。`kvlanglayout` 将控制流转换为 `_goto`、`_branch` 等指令。
 
 ### 操作符
 
@@ -384,7 +385,7 @@ def test() -> () {
 
 ## Tutorial
 
-[教程索引](tutorial/README.md) 包括 271 份 [CPU 示例](tutorial/cpu/)和 4 份 [CUDA 示例](tutorial/cuda/)。另有 21 份[待修复用例](tutorial/pending/)，可用 `tutorial/test.py --pending --kvspace=shm:///tmp/tutorial` 单独复测。可以先看[循环](tutorial/cpu/03-control/while.kv)、[原键就地更新](tutorial/cpu/12-struct/09-ptr-param-mutate.kv)和[快乐数](tutorial/cpu/08-leetcode/202_happy_number.kv)。[LeetCode](tutorial/cpu/08-leetcode/) 的 88 份题解单独成组。
+[教程索引](tutorial/README.md) 包括 270 份 [CPU 示例](tutorial/cpu/)和 4 份 [CUDA 示例](tutorial/cuda/)。另有 21 份[待修复用例](tutorial/pending/)，可用 `tutorial/test.py --pending --kvspace=shm:///tmp/tutorial` 单独复测。可以先看[循环](tutorial/cpu/03-control/while.kv)、[原键就地更新](tutorial/cpu/12-struct/09-ptr-param-mutate.kv)和[快乐数](tutorial/cpu/08-leetcode/202_happy_number.kv)。[LeetCode](tutorial/cpu/08-leetcode/) 的 88 份题解单独成组。
 
 构建 KVLang 后可单独验证一道题。
 
@@ -414,7 +415,7 @@ case、计时约定、CSV 字段见 [benchmark/README.md](benchmark/README.md)�
 
 ## 规范
 
-语言的规范性定义在 [`stdlib/kvlang/spec/`](stdlib/kvlang/spec/)，以 kvlang 书写、layout 落进 `/lib/kvlang/spec/…`。它是唯一事实源；本 README 为衍生。
+语言的规范性定义在 [`stdlib/kvlang/spec/`](stdlib/kvlang/spec/)，以 kvlang 书写、kvlanglayout 落进 `/lib/kvlang/spec/…`。它是唯一事实源；本 README 为衍生。
 
 | 卷 | 内容 |
 |----|------|
