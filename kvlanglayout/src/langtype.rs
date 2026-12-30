@@ -130,7 +130,7 @@ pub(crate) fn scalar_bits(kind: &str) -> Option<u64> {
 pub(crate) enum ReadConstraint {
     Proven,
     BodyLength(u64),
-    ConcreteShape,
+    PackedBits(u64),
 }
 
 pub(crate) fn representation(
@@ -192,10 +192,11 @@ fn value_representation(
     Some(Representation { array: shape.is_some(), dynamic: dynamic && bits != 0, boolean, width, bits })
 }
 
-pub(crate) fn storage_bytes(actual: &str, parent: impl FnMut(&str) -> Option<String>) -> Option<u32> {
+pub(crate) fn value_size(actual: &str, parent: impl FnMut(&str) -> Option<String>) -> Option<(u64, u32)> {
     let value = value_representation(actual, parent, |_| {})?;
     if value.dynamic { return None; }
-    u32::try_from(if value.boolean { value.bits } else { value.bits.div_ceil(8) }).ok()
+    let bytes = if value.boolean { value.bits } else { value.bits.div_ceil(8) };
+    Some((value.bits, u32::try_from(bytes).ok()?))
 }
 
 pub(crate) fn read_constraint(
@@ -229,7 +230,7 @@ pub(crate) fn read_constraint(
     } else if value.width.is_multiple_of(8) {
         BodyLength(bits / 8)
     } else {
-        ConcreteShape
+        PackedBits(bits)
     })
 }
 

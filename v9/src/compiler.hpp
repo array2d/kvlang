@@ -26,15 +26,17 @@ using std::vector;
 using Bytes = vector<uint8_t>;
 using Coordinate = std::pair<uint32_t, int32_t>;
 
+enum class Measurement { None, Bytes, PackedBits, BitsToBytes };
+
 struct Operand {
     string name;
     string type;
     uint64_t bits = 0;
     string characters = {}, field = {};
     std::optional<uint64_t> memberIndex = {};
-    bool bodyLength = false;
+    Measurement measurement = Measurement::None;
     uint8_t scalarView = 0;
-    std::optional<uint64_t> requiredBytes = {};
+    std::optional<uint64_t> requiredSize = {};
     bool isMember() const { return memberIndex || !field.empty(); }
     bool operator==(const Operand &) const = default;
 };
@@ -191,8 +193,8 @@ class Library {
     bool inplace(const string &base, int32_t column) const;
     string implementationTarget(const string &name) const;
     void bindBuiltin(Kernel &kernel, const string &name) const;
-    void bindBodyLength(Kernel &kernel, Operand &operand, const string &constraint) const;
-    std::optional<uint64_t> requiredBodyLength(Kernel &kernel, const string &declared, const string &value) const;
+    void bindMeasurement(Kernel &kernel, Operand &operand, const string &declared, Measurement unit) const;
+    void checkReadType(Kernel &kernel, Operand &operand, const string &declared) const;
     bool find(const string &key) const;
     const string &fieldType(const string &key) const { return definition(key).first; }
     string text(const string &key, const string &expected = "[]char/utf8") const;

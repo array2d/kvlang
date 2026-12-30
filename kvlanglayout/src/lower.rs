@@ -2880,7 +2880,7 @@ pub(crate) fn field_body(
         return Err(invalid());
     }
     let Some(value) = default else {
-        let bytes = super::langtype::storage_bytes(ty.strip_prefix("[]").unwrap_or(ty), parent).ok_or_else(invalid)?;
+        let (_, bytes) = super::langtype::value_size(ty.strip_prefix("[]").unwrap_or(ty), parent).ok_or_else(invalid)?;
         return Ok(if array { Vec::new() } else { vec![0; bytes as usize] });
     };
     if let Some(element) = super::langtype::named_element(ty) {

@@ -303,7 +303,7 @@ void FunctionLowering::emitInstruction(uint32_t row, const Instruction &step) {
     if (step.target != "_isnullptr") {
         for (size_t i = 0; i < step.reads.size(); ++i) {
             const auto &value = step.reads[i];
-            if (value.bodyLength) {
+            if (value.measurement == Measurement::Bytes) {
                 auto argument = loadOperand(value, row, -int(i + 1));
                 if (utf32Literal(value)) {
                     argument = builder.getInt64(value.characters.size());
@@ -325,10 +325,12 @@ void FunctionLowering::emitInstruction(uint32_t row, const Instruction &step) {
                                              builder.getInt64(value.characters.size())));
             else
                 arguments.push_back(loadOperand(value, row, -int(i + 1)));
-            if (value.requiredBytes) {
-                auto mismatch = builder.CreateICmpNE(arguments.back(), builder.getInt64(*value.requiredBytes));
+            if (value.requiredSize) {
+                auto mismatch = builder.CreateICmpNE(arguments.back(), builder.getInt64(*value.requiredSize));
                 failAtRow(mismatch, builder.getInt32(-EMSGSIZE), row);
             }
+            if (value.measurement == Measurement::BitsToBytes)
+                arguments.back() = builder.CreateLShr(builder.CreateAdd(arguments.back(), builder.getInt64(7)), 3);
         }
     }
     if (function.continuations.contains(row)) return calls.push(row, arguments);

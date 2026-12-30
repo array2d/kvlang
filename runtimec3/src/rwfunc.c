@@ -521,7 +521,16 @@ static size_t type_parent(const void *context, const uint8_t *name, size_t lengt
 }
 
 static int storage_bytes(const void *context, const char *type, uint32_t *bytes) {
-    return kvlangLayoutStorageBytes(context, type_parent, type, bytes);
+    uint64_t bits;
+    return kvlangLayoutValueSize(context, type_parent, (const uint8_t *)type, strlen(type), &bits, bytes);
+}
+
+static int measure_input(const Frame *frame, const Slot *input, uint8_t binding, uint64_t *value) {
+    if (binding == RWKERNEL_BODY_LENGTH) return xvalue_body_length(input, value);
+    uint32_t bytes;
+    if (!kvlangLayoutValueSize(frame, type_parent, input->type.data, input->type.length, value, &bytes))
+        return -ENOEXEC;
+    return input->storage != KVSPACE_STORAGE_INLINE || input->body.length == bytes ? 0 : -ENOEXEC;
 }
 
 static int check_read(const Frame *frame, Slice declared, Slot actual) {
@@ -1465,7 +1474,7 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const RWKernel *kern
             if (status) return status;
         }
         if (operand.storage == KVSPACE_STORAGE_DEVICE_MEMORY &&
-            (types[i] & ~RWKERNEL_OPTIONAL) != RWKERNEL_BODY_LENGTH) return reject_region(frame);
+            !rwkernel_measurement(types[i] & ~RWKERNEL_OPTIONAL)) return reject_region(frame);
         if (i < reads) {
             REQUIRE_SUCCESS(read_view(frame, declared, &operand, PARAMETER_VIEW));
         } else if (!slot_type_matches(declared, operand.type)) return -EINVAL;
@@ -1475,9 +1484,11 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const RWKernel *kern
             KVLangGroupBinding *mapping = &arguments[next_view++].group;
             REQUIRE_SUCCESS(bind_group(frame->space, anchor, path, types[i], i >= reads, mapping));
             values[i] = (uintptr_t)mapping;
-        } else if (types[i] == RWKERNEL_BODY_LENGTH) {
+        } else if (rwkernel_measurement(types[i])) {
             if (i >= reads) return -EINVAL;
-            REQUIRE_SUCCESS(xvalue_body_length(&operand, &values[i]));
+            int status = measure_input(frame, &operand, types[i], &values[i]);
+            if (status == -ENOEXEC) return reject_region(frame);
+            if (status) return status;
         } else if (types[i] == RWKERNEL_UTF32_VIEW) {
             if (i >= reads || !slot_string(operand)) return -EINVAL;
             values[i] = (uintptr_t)(operand.body.data - KVSPACE_XVALUE_HEAD_LEN);
@@ -1621,7 +1632,7 @@ static int execute(KVLangRuntime *runtime, Frame *frame, const RWKernel *kernel,
     } else {
         for (int i = 0; i < reads; ++i) {
             uint8_t expected = kernel->signature[i] & ~RWKERNEL_OPTIONAL;
-            if (expected == RWKERNEL_BODY_LENGTH) {
+            if (rwkernel_measurement(expected)) {
                 Slot input;
                 REQUIRE_SUCCESS(resolve_operand(frame, -i - 1, &input, NULL, NULL, ORIGINAL_VALUE));
                 if (unbound_argument(input)) {
@@ -1632,7 +1643,7 @@ static int execute(KVLangRuntime *runtime, Frame *frame, const RWKernel *kernel,
                 Slice declared;
                 REQUIRE_SUCCESS(parameter_at(frame, &kernel->parameters, -i - 1, &declared, NULL));
                 REQUIRE_SUCCESS(check_read(frame, declared, input));
-                REQUIRE_SUCCESS(xvalue_body_length(&input, &arguments[i]));
+                REQUIRE_SUCCESS(measure_input(frame, &input, expected, &arguments[i]));
                 types[i] = expected;
                 continue;
             }

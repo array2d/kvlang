@@ -84,7 +84,7 @@ llvm::Function *buildModule(Module &module, const Kernel &kernel, Diagnostics &d
             input = builder.CreateSelect(missing, builder.getInt64(0), input);
         }
         unbound.push_back(missing);
-        if (root.inputs[i].type == "[]char/utf32" && !root.inputs[i].bodyLength) {
+        if (root.inputs[i].type == "[]char/utf32" && root.inputs[i].measurement == Measurement::None) {
             auto view = builder.CreateAlloca(word, builder.getInt64(2));
             auto present = BasicBlock::Create(context, "text.bound", entry);
             auto next = BasicBlock::Create(context, "text.ready", entry);

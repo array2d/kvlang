@@ -135,7 +135,8 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
         };
         for (const auto &input : entry.inputs) {
             auto type = input.scalarView ? input.scalarView : loopInput(input.type);
-            if (input.bodyLength) type = RWKERNEL_BODY_LENGTH;
+            if (input.measurement == Measurement::Bytes) type = RWKERNEL_BODY_LENGTH;
+            if (input.measurement == Measurement::PackedBits) type = RWKERNEL_PACKED_BITS;
             if (input.name.starts_with("[0,")) type = RWKERNEL_ISNULLPTR;
             slot(input, type);
         }

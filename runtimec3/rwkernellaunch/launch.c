@@ -437,7 +437,7 @@ int rwkernel_dispatch(KVLangRuntime *runtime, const RWKernel *kernel, const uint
         }
         if (rwkernel_read_view(allowed)) {
             if (!types || !bindings || !bindings->frame || allowed != types[index] ||
-                (allowed != RWKERNEL_BODY_LENGTH && !reads[index]))
+                (!rwkernel_measurement(allowed) && !reads[index]))
                 return -EINVAL;
         } else if (types) {
             if (allowed == RWKERNEL_ISNULLPTR) allowed = RWKERNEL_BOOL;

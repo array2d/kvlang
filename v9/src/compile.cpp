@@ -41,20 +41,21 @@ static void bindCallArguments(const Library &library, Kernel &kernel, const Func
             throw Failure("only optional parameters allow _", "missing-binding", {}, column);
         if (column > 0 && parameter.type == "[]char/utf32" && (argument.name == "_" || argument.type == parameter.type))
             return;
-        if (column < 0 && (parameter.bodyLength || loopInput(parameter.type) == RWKERNEL_BODY_LENGTH)) {
-            library.bindBodyLength(kernel, argument, parameter.type);
+        if (column < 0 && (parameter.measurement != Measurement::None || loopInput(parameter.type) == RWKERNEL_BODY_LENGTH)) {
+            auto unit = parameter.measurement == Measurement::PackedBits ? Measurement::PackedBits : Measurement::Bytes;
+            library.bindMeasurement(kernel, argument, parameter.type, unit);
             return;
         }
         if (column < 0 && !argument.type.empty() && !loopInput(argument.type) && argument.name != "_" &&
             (parameter.scalarView || scalar(parameter.type))) {
-            requireFusion(!library.requiredBodyLength(kernel, parameter.type, argument.type), "expected a scalar parent");
+            library.checkReadType(kernel, argument, parameter.type);
             argument.scalarView = parameter.scalarView ? parameter.scalarView : scalar(parameter.type);
             return;
         }
         if (column < 0 && readView(parameter.type)) {
             if (argument.name == "_" || argument.type == parameter.type) return;
-            requireFusion(argument.type.starts_with('[') && !library.requiredBodyLength(kernel, parameter.type, argument.type),
-                          "expected a compatible array view for " + step.target);
+            requireFusion(argument.type.starts_with('['), "expected a compatible array view for " + step.target);
+            library.checkReadType(kernel, argument, parameter.type);
             return;
         }
         bindScalarType(argument, parameter.type, column);
@@ -105,13 +106,15 @@ static void selectInputViews(Function &function) {
             for (auto &read : step.reads) {
                 if (read.name != input.name) continue;
                 if (read.scalarView) input.scalarView = read.scalarView;
-                if (read.bodyLength && !read.isMember()) measurements.push_back(&read);
+                if (read.measurement != Measurement::None && !read.isMember()) measurements.push_back(&read);
                 else content = true;
             }
         }
         if (!content && !measurements.empty()) {
-            input.bodyLength = true;
-            for (auto value : measurements) value->bodyLength = false;
+            bool packed = std::ranges::any_of(measurements, [](auto value) { return value->measurement != Measurement::Bytes; });
+            input.measurement = packed ? Measurement::PackedBits : Measurement::Bytes;
+            for (auto value : measurements)
+                value->measurement = value->measurement == input.measurement ? Measurement::None : Measurement::BitsToBytes;
         } else {
             requireFusion(input.scalarView || loopInput(input.type), "unsupported input " + input.type + " requires its concrete value");
             for (auto value : measurements) value->scalarView = input.scalarView;

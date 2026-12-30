@@ -34,9 +34,11 @@ int kvlangLayoutPrintstack(uint64_t vid, const char *connection, char *output,
                            uint32_t output_capacity, char *error, uint32_t capacity);
 
 typedef size_t (*KVLangTypeParent)(const void *context, const uint8_t *name, size_t length, const uint8_t **parent);
-int kvlangLayoutStorageBytes(const void *context, KVLangTypeParent parent, const char *actual, uint32_t *bytes);
+int kvlangLayoutValueSize(const void *context, KVLangTypeParent parent, const uint8_t *actual, size_t length,
+                          uint64_t *bits, uint32_t *bytes);
 typedef bool (*KVLangParentVisitor)(void *context, const uint8_t *name, size_t length, const uint8_t *parent, size_t size);
-int kvlangLayoutReadConstraint(const LayoutLibrary *library, const char *declared, const char *actual, uint64_t *bytes,
+enum { KVLANG_READ_PROVEN, KVLANG_READ_BODY_LENGTH, KVLANG_READ_PACKED_BITS };
+int kvlangLayoutReadConstraint(const LayoutLibrary *library, const char *declared, const char *actual, uint64_t *required,
                                void *context, KVLangParentVisitor visit);
 int kvlangLayoutAcceptsRead(const void *context, KVLangTypeParent parent,
                             const uint8_t *declared, size_t declared_length,

@@ -253,29 +253,30 @@ void analyzeMapMember(const Library &library, Kernel &kernel, Instruction &step)
     bindScalarType(step.reads[1], "int64", -2);
 }
 
-std::optional<uint64_t> Library::requiredBodyLength(Kernel &kernel, const string &declared, const string &value) const {
-    if (declared == "[]bit" || declared == value) return {};
-    uint64_t bytes;
+void Library::checkReadType(Kernel &kernel, Operand &operand, const string &declared) const {
+    const auto &value = operand.type;
+    if (declared == "[]bit" || declared == value) return;
+    uint64_t required;
     auto record = [](void *context, const uint8_t *name, size_t length, const uint8_t *parent, size_t size) {
         auto &parents = static_cast<Kernel *>(context)->typeParents;
         string key(reinterpret_cast<const char *>(name), length);
         std::string_view type(reinterpret_cast<const char *>(parent), size);
         return parents.try_emplace(std::move(key), type).first->second == type;
     };
-    int check = kvlangLayoutReadConstraint(layout, declared.c_str(), value.c_str(), &bytes, &kernel, record);
+    int check = kvlangLayoutReadConstraint(layout, declared.c_str(), value.c_str(), &required, &kernel, record);
     requireFusion(check >= 0, "cannot prove " + declared + " from " + value + " without a concrete shape");
-    if (check) return bytes;
-    return {};
+    if (check != KVLANG_READ_PROVEN) operand.requiredSize = required;
+    if (check == KVLANG_READ_PACKED_BITS) operand.measurement = Measurement::BitsToBytes;
 }
 
-void Library::bindBodyLength(Kernel &kernel, Operand &operand, const string &constraint) const {
+void Library::bindMeasurement(Kernel &kernel, Operand &operand, const string &declared, Measurement unit) const {
     if (operand.name == "_") return;
     auto type = loopInput(operand.type);
     requireFusion(!rwkernel_group_binding(type), "a group has no single payload");
     requireFusion(type || utf32Literal(operand) || (!operand.isMember() && operand.name.starts_with("*[0,-")),
                   "no payload view for " + operand.type);
-    operand.requiredBytes = requiredBodyLength(kernel, constraint, operand.type);
-    operand.bodyLength = type != RWKERNEL_BODY_LENGTH;
+    if (type != RWKERNEL_BODY_LENGTH) operand.measurement = unit;
+    checkReadType(kernel, operand, declared);
 }
 
 void analyzeOperation(const Library &library, Kernel &kernel, Instruction &step) {
@@ -301,7 +302,7 @@ void analyzeOperation(const Library &library, Kernel &kernel, Instruction &step)
                           library.parameter(base, -1) == "[]bit" && library.parameter(base, 1) == "int64",
                       "expected xvalue/_bodylen([]bit) -> (int64)");
         library.bindBuiltin(kernel, name);
-        library.bindBodyLength(kernel, step.reads.front(), "[]bit");
+        library.bindMeasurement(kernel, step.reads.front(), "[]bit", Measurement::Bytes);
         bindScalarType(step.writes.front(), "int64", 1);
         return;
     }

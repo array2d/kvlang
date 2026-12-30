@@ -489,13 +489,15 @@ fn type_parent(context: *const std::ffi::c_void, parent: TypeParent) -> impl FnM
 }
 
 #[no_mangle]
-pub extern "C" fn kvlangLayoutStorageBytes(
-    context: *const std::ffi::c_void, parent: TypeParent, actual: *const c_char, bytes: &mut u32,
+pub unsafe extern "C" fn kvlangLayoutValueSize(
+    context: *const std::ffi::c_void, parent: TypeParent, actual: *const u8, length: usize,
+    bits: &mut u64, bytes: &mut u32,
 ) -> c_int {
-    match crate::langtype::storage_bytes(cstr(actual), type_parent(context, parent)) {
-        Some(length) => { *bytes = length; 1 }
-        None => 0,
-    }
+    if actual.is_null() { return 0; }
+    let Ok(value) = std::str::from_utf8(std::slice::from_raw_parts(actual, length)) else { return 0; };
+    let Some(size) = crate::langtype::value_size(value, type_parent(context, parent)) else { return 0; };
+    (*bits, *bytes) = size;
+    1
 }
 
 #[no_mangle]
@@ -524,7 +526,7 @@ type ParentVisitor = extern "C" fn(*mut std::ffi::c_void, *const u8, usize, *con
 
 #[no_mangle]
 pub extern "C" fn kvlangLayoutReadConstraint(
-    library: &Kv, declared: *const c_char, actual: *const c_char, bytes: &mut u64,
+    library: &Kv, declared: *const c_char, actual: *const c_char, required: &mut u64,
     context: *mut std::ffi::c_void, visit: ParentVisitor,
 ) -> c_int {
     use crate::langtype::{read_constraint, ReadConstraint};
@@ -534,11 +536,9 @@ pub extern "C" fn kvlangLayoutReadConstraint(
     };
     match read_constraint(cstr(declared), cstr(actual), parent) {
         Some(ReadConstraint::Proven) => 0,
-        Some(ReadConstraint::BodyLength(required)) => {
-            *bytes = required;
-            1
-        }
-        _ => -1,
+        Some(ReadConstraint::BodyLength(bytes)) => { *required = bytes; 1 }
+        Some(ReadConstraint::PackedBits(bits)) => { *required = bits; 2 }
+        None => -1,
     }
 }
 

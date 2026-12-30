@@ -3793,11 +3793,20 @@ jobs:
                   other:[14]toggle
                   weights:[4,7]float8/e4m3
                   packed:[3]float4/e2m1
+                  same_bytes:[4]float4/e2m1
               }
               def float8/e4m3 = uint8
               def float4/e2m1 = [4]bit
               def twelve_bits(*[12]bit #x) -> (*int64 #size) { measured(*x) -> *size }
-              def packed_size(*[3]float4/e2m1 #x) -> (*int64 #size) { twelve_bits(*x) -> *size }
+              def check_packed(*[]float4/e2m1 #x, *bool #check) -> (*int64 #size) {
+                  if (*check) { twelve_bits(*x) -> *size } else { measured(*x) -> *size }
+              }
+              def packed_size(*[]float4/e2m1 #x) -> (*int64 #size) { check_packed(*x, true) -> *size }
+              def wrong_packed() -> () {
+                  t/:Tensor/ = {}
+                  _println(check_packed(t/same_bytes, false))
+                  _println(packed_size(t/same_bytes))
+              }
               def checked_mask(*[13]bit #input) -> (*int64 #size) { measured(*input) -> *size }
               def mask_size(*[]toggle #input) -> (*int64 #size) { checked_mask(*input) -> *size }
               def matrix_size(*[4,?]float8/e4m3 #input) -> (*int64 #size) { measured(*input) -> *size }
@@ -3815,6 +3824,7 @@ jobs:
                           assert compile_code(name) == f"/lib/_{name}/{processor}"
                   assert execute("mask") == "13 28 [4,7]float8/e4m3 2"
                   assert not execute("bad_mask", success=False)
+                  assert execute("wrong_packed", success=False) == "2"
               command("bin/kvspace", "del", "/lib/float4/e2m1")
               layout("def float4/e2m1 = uint8")
               assert not execute("mask", success=False)
