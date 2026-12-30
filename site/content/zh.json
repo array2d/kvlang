@@ -30,11 +30,15 @@
       },
       {
         "label": "学习",
-        "href": "/zh/#start"
+        "href": "/zh/#learn"
       },
       {
         "label": "文档",
         "href": "/stdlib/"
+      },
+      {
+        "label": "KVTree",
+        "href": "/zh/kvtree/"
       },
       {
         "label": "运行时",
@@ -76,52 +80,52 @@
     },
     "features": [
       {
-        "featureClass": "feature",
+        "featureClass": "feature signature",
         "title": "函数定义",
-        "body": "affine 把 3 乘以 4 再加 5。score 对中间值 17 求平方。",
-        "code": "def score(*int64 #value, *int64 #scale, *int64 #bias) -> (*int64 #result) {\n    affine(*value, *scale, *bias) -> shifted:int64\n    _mul(shifted, shifted) -> *result\n}",
+        "body": "先用 <code>affine</code> 算出 3 × 4 + 5 = 17，再由 <code>score</code> 求平方，得到 <strong>289</strong>。 <a class=\"fact\" href=\"/zh/kvtree/#/lib/score/\">在 KVTree 中查看这个函数 →</a>",
+        "code": "def affine(*int64 #value, *int64 #scale, *int64 #bias) -> (*int64 #result) {\n    _add(_mul(*value, *scale), *bias) -> *result\n}\n\ndef score(*int64 #value, *int64 #scale, *int64 #bias) -> (*int64 #result) {\n    affine(*value, *scale, *bias) -> shifted:int64\n    _mul(shifted, shifted) -> *result\n}",
         "source": "README.md",
-        "codeHtml": "<pre class=\"code\"><code>def score(*int64 #value, *int64 #scale, *int64 #bias) -> (*int64 #result) {\n    affine(*value, *scale, *bias) -> shifted:int64\n    _mul(shifted, shifted) -> *result\n}</code></pre>"
+        "language": "kvlang"
       },
       {
-        "featureClass": "feature",
+        "featureClass": "feature signature",
         "title": "定义与产物共存于 KVSpace",
-        "body": "解释器读取 /lib/score/ 下的参数和指令。v9 将 N 字节的机器码写到 /lib/_score/ 下，原函数仍可解释执行。",
+        "body": "runtimec3 从 <code>/lib/score/</code> 读取参数和指令。v9 内联 affine，把三次运算融合为一次 <code>_score</code> 调用，机器码保存在 <code>/lib/_score/</code>。score 或 affine 更新后，旧产物失效。",
         "code": "/lib/score/.param/[0,-1]    *int64 #value\n/lib/score/.text/[1,0]      rwfunc    affine\n/lib/score/.text/[2,0]      rwkernel  _mul\n/lib/_score/.isa            cpu/arm/aarch64\n/lib/_score/cpu/aarch64     [N]uint8",
         "source": "README.md",
-        "codeHtml": "<pre class=\"code\"><code>/lib/score/.param/[0,-1]    *int64 #value\n/lib/score/.text/[1,0]      rwfunc    affine\n/lib/score/.text/[2,0]      rwkernel  _mul\n/lib/_score/.isa            cpu/arm/aarch64\n/lib/_score/cpu/aarch64     [N]uint8</code></pre>"
+        "language": "kvspace"
       },
       {
-        "featureClass": "feature single",
-        "title": "三次读写码调用合为一次",
-        "body": "解释器依次调用 _mul、_add、_mul。v9 将 affine 展开到 score 中，调用方只需发射一次 _score。图中的 AArch64 示例用 madd 和 mul 完成运算。",
-        "code": "",
-        "source": "",
-        "codeHtml": ""
+        "featureClass": "feature",
+        "title": "结构体",
+        "body": "结构体 <code class=\"tok-struct\">Point/</code> 定义一组字段。<code>p/:Point/</code> 声明实例，<code>p/x</code> 访问成员。",
+        "code": "def Point/ {\n\tx:int64=0\n\ty:int64=0\n}\n\ndef test() -> () {\n\tp/:Point/ = {x=3 y=4}\n\t_println(p/x)\n\t_println(p/y)\n\t5 -> p/x\n\t_println(p/x)\n}",
+        "source": "tutorial/cpu/16-runtimec-corpus/member/static_key.kv",
+        "language": "kvlang"
       },
       {
-        "featureClass": "feature single",
-        "title": "函数修改后如何处理",
-        "body": "调用前，runtimec3 核对 score 和 affine 的来源时间戳。任一函数变化都会使旧入口失效。批量调用在批首先检查一次。",
-        "code": "",
-        "source": "",
-        "codeHtml": ""
+        "featureClass": "feature",
+        "title": "map",
+        "body": "组名以 <code>/</code> 结尾。单引号内是键类型，后面是值类型。<code>names/{key}</code> 通过变量访问成员。",
+        "code": "def test() -> () {\n    names/:'[]char/utf32'int64 = {}\n    names/a = 10\n    key:[]char/utf32 = \"a\"\n    names/{key} -> value:int64\n    numbers/:'int64'int64 = {}\n    value -> numbers/200\n    _println(numbers/200)\n}",
+        "source": "stdlib/kvlang/spec/03-类型系统/14-map容器.kv",
+        "language": "kvlang"
       },
       {
         "featureClass": "feature signature",
         "title": "写出结果与原地更新",
-        "body": "参数写作 <code>类型 #参数名</code>。add 写出新结果，add_to 读取并更新原值。原地读写的参数只在写参侧声明一次，类型前加 <code>inplace</code>。",
+        "body": "签名里的 <code>#total</code> 是参数注释名。函数体用 <code>*total</code> 访问调用方的原键。<code>inplace</code> 只在写参侧声明一次，允许在原键上读写。",
         "code": "lib main {\n    def add(*int64 #a, *int64 #b) -> (*int64 #c) {\n        *a + *b -> *c\n    }\n\n    def add_to(*int64 #delta) -> (inplace *int64 #total) {\n        *total + *delta -> *total\n    }\n}",
         "source": "README.md",
-        "codeHtml": "<pre class=\"code\"><code>lib main {\n    def add(*int64 #a, *int64 #b) -> (*int64 #c) {\n        *a + *b -> *c\n    }\n\n    def add_to(*int64 #delta) -> (inplace *int64 #total) {\n        *total + *delta -> *total\n    }\n}</code></pre>"
+        "language": "kvlang"
       },
       {
         "featureClass": "feature single",
         "title": "规范即事实",
-        "body": "语言事实在规范里，不在这张页面上。{{SPEC_COUNT}} 章规范定义语言，{{TUTORIAL_COUNT}} 个锚定教程用例演示它。 <a class=\"fact\" href=\"https://github.com/array2d/kvlang/tree/master/stdlib/kvlang/spec\">阅读规范 →</a>",
+        "body": "查阅 {{SPEC_COUNT}} 份规范和 {{TUTORIAL_COUNT}} 个带预期输出的正式教程。 <a class=\"fact\" href=\"https://github.com/array2d/kvlang/tree/master/stdlib/kvlang/spec\">阅读规范 →</a>",
         "code": "",
         "source": "",
-        "codeHtml": ""
+        "language": "kvlang"
       },
       {
         "featureClass": "feature single",
@@ -129,7 +133,7 @@
         "body": "v9 只融合 CPU 代码。nvcc 编译手写 CUDA 代码。两份产物共享调用名，runtimec3 按 .isa 发射。 <a class=\"fact\" href=\"https://github.com/array2d/kvlang/issues/676\">阅读提案 #676 →</a>",
         "code": "",
         "source": "",
-        "codeHtml": ""
+        "language": "kvlang"
       }
     ],
     "ecosystem": {
@@ -150,40 +154,27 @@
           "body": "runtimec3 核对 .isa、产物和设备的架构。CPU 复用进程内的可执行页，CUDA 通过 cudaLaunchKernel 发射独立读写码。"
         }
       ],
-      "image": "/img/kvlang-architecture.zh.png"
+      "image": "/img/kvlang-architecture.zh.png",
+      "zoom": "查看原图 ↗"
     },
     "start": {
       "title": "开始使用",
-      "lead": "先将 KVSPACE_SRC 设为 KVSpace 源码目录，再从 kvlang 仓库根目录运行。",
-      "steps": [
-        {
-          "title": "1 · 构建",
-          "code": "make layout runtimec3 v9 KVSPACE_SRC=\"$KVSPACE_SRC\"",
-          "source": "README.md",
-          "codeHtml": "<pre class=\"code\"><code><!-- source: README.md -->\nmake layout runtimec3 v9 KVSPACE_SRC=\"$KVSPACE_SRC\"</code></pre>",
-          "bodyHtml": ""
-        },
-        {
-          "title": "2 · 运行",
-          "code": "store=\"shm://$(mktemp -d)/library\"\nbin/kvlanglayout rwkernel \"$store\" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c\nbin/kvlanglayout tutorial/cpu/01-basics/hello.kv \"$store\"\nbin/kvlang run \"$store\" /lib/test",
-          "source": "README.md",
-          "codeHtml": "<pre class=\"code\"><code>store=\"shm://$(mktemp -d)/library\"\nbin/kvlanglayout rwkernel \"$store\" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c\nbin/kvlanglayout tutorial/cpu/01-basics/hello.kv \"$store\"\nbin/kvlang run \"$store\" /lib/test</code></pre>",
-          "bodyHtml": ""
-        },
-        {
-          "title": "3 · 读教程",
-          "code": "",
-          "source": "",
-          "codeHtml": "",
-          "bodyHtml": "<p><a href=\"https://github.com/array2d/kvlang/tree/master/tutorial/\">tutorial/</a> 按 CPU 和 CUDA 分组。CUDA 示例也可以调用 CPU 读写码。</p>"
-        }
-      ],
+      "lead": "安装后，在同一终端执行以下命令。新建的 KVSpace 里只有这一个程序，首个虚拟线程的编号为 1。",
       "sourceBuild": {
         "summary": "从源码构建",
         "code": "make layout runtimec3 v9 KVSPACE_SRC=\"$KVSPACE_SRC\"",
         "source": "README.md",
-        "codeHtml": "<pre class=\"code\"><code>make layout runtimec3 v9 KVSPACE_SRC=\"$KVSPACE_SRC\"</code></pre>",
-        "bodyHtml": "<p>在 #676 分支中，将 KVSPACE_SRC 设为 KVSpace 源码目录，使用 CMake、Rust、C++23 编译器、Clang 和 LLVM 23 或更新版本的开发包构建。</p>"
+        "bodyHtml": "<p>从 KVLang 仓库根目录运行，先将 KVSPACE_SRC 指向 KVSpace 源码目录。需要 CMake、Rust、C++23 编译器、Clang 和 LLVM 23 或更新版本的开发包。示例输出 <code>hello kvlang</code> 和本次运行耗时。</p>",
+        "language": "shell"
+      },
+      "command": "store=\"shm://$(mktemp -d)/library\"\nprintf 'def test() -> () { 3 -> x:int64 }' | kvlanglayout /dev/stdin \"$store\"\nkvlang run \"$store\" /lib/test --steps=1\nKVSPACE=\"$store\" kvspace tree /vthread/\nkvlang resume \"$store\" 1",
+      "result": "看到 <code>paused vid=1</code> 后，在树的第一帧找到 <code>x</code>。最后一条命令恢复执行。",
+      "example": {
+        "title": "2 · 运行",
+        "code": "store=\"shm://$(mktemp -d)/library\"\nbin/kvlanglayout rwkernel \"$store\" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c\nbin/kvlanglayout tutorial/cpu/01-basics/hello.kv \"$store\"\nbin/kvlang run \"$store\" /lib/test",
+        "source": "README.md",
+        "bodyHtml": "",
+        "language": "shell"
       }
     },
     "learn": {
@@ -198,7 +189,7 @@
         },
         {
           "title": "标准库",
-          "body": "逐篇浏览 .kv 文档及其源码结构。",
+          "body": "阅读标准库源码和语言规范。",
           "href": "/stdlib/",
           "label": "stdlib 文档 →"
         },
@@ -420,39 +411,17 @@
     "note": "执行架构 · <a href=\"https://github.com/array2d/kvlang/issues/676\">#676</a> · <a href=\"/llms.txt\">llms.txt</a>"
   },
   "benchmarks": {
-    "title": "基准测试",
-    "lead": "十个程序各跑三档输入。第 6 版基准在独立的 KVSpace 中分别测量纯解释和 v9 自动融合，并与 C、Rust、Python 核对结果。",
-    "chartTitle": "最新结果",
-    "versionsTitle": "版本对比",
-    "versionsLead": "每格按输入规模从小到大排列。第 6 版分别列出两种 KVLang 耗时和融合加速比。早期版本保留原有共享内存耗时。",
-    "versionsNote": "加速比等于纯解释耗时除以自动融合耗时，越大越好。与其他语言的比值用自动融合耗时或该版本原有耗时除以对应基线，越小越好。请在相同处理器和测量口径下对比。",
-    "versionRowLabels": [
-      "KVLang shm",
-      "融合加速比",
-      "相对 C",
-      "相对 Rust",
-      "相对 Python"
-    ],
-    "note": "表中 0 ns 表示计时器没有测到时间差。对数图只显示正数，缺失的比值显示为 —。",
-    "versionLabel": "数据来自",
-    "fullResults": "完整结果（{n} 行）",
-    "series": [
-      "KVLang 纯解释",
-      "v9 自动融合"
-    ],
-    "tableHeaders": [
-      "Case",
-      "Input"
-    ],
-    "sourceLabel": "benchmark/README.md",
-    "sourceHref": "https://github.com/array2d/kvlang/blob/master/benchmark/README.md",
-    "dateLabel": "测量于",
-    "rawCsvLabel": "原始 CSV",
-    "axisTitle": "耗时（ns，对数刻度）",
-    "desc": "十个程序在三档输入下的运行耗时，纵轴为对数刻度。",
+    "nav": {
+      "switch": {
+        "label": "English",
+        "href": "/benchmarks/",
+        "hreflang": "en",
+        "lang": "en"
+      }
+    },
     "meta": {
       "title": "基准测试 — kvlang",
-      "description": "kvlang 的跨语言基准套件：十个冻结 case 在固定规模阶梯上的耗时，以及相对 Python 与 C（C=1）的比值，逐版本对比。",
+      "description": "比较十个程序、三档输入下的 KVLang 纯解释、v9 自动融合、C、Rust 与 Python，查阅逐项耗时和历次测量。",
       "canonical": "https://kvlang.com/zh/benchmarks/",
       "ogUrl": "https://kvlang.com/zh/benchmarks/",
       "alternateTitle": "README_CN",
@@ -464,13 +433,186 @@
       "ogImageWidth": "2480",
       "ogImageHeight": "1264"
     },
+    "title": "基准测试",
+    "sourceLabel": "benchmark/README.md",
+    "sourceHref": "https://github.com/array2d/kvlang/blob/master/benchmark/README.md",
+    "methodLink": "测量方法",
+    "summary": "选择对照 · 全部",
+    "group": "组输入的耗时比中位数",
+    "wins": "v9 更快",
+    "byProgram": "各程序耗时",
+    "detail": "展开查看三档输入的纳秒数。每次选择后，最长条代表本组最大耗时比，其余条按比例显示。各耗时列越小越快。",
+    "small": "小规模",
+    "medium": "中规模",
+    "large": "大规模",
+    "measurement": "同一输入下，每种方式运行三次。校验五路输出后取各自最短耗时。计时包含区间内首次装载和调用，排除布局、v9 编译和打印。v9 列记录整个程序，包含仍需解释的部分。",
+    "historyTitle": "各版本实测",
+    "historyNote": "按版本从新到旧排列。仅在处理器、输入和测量方式一致时比较耗时。",
+    "labels": {
+      "interpreted": "纯解释",
+      "fused": "v9 融合",
+      "c": "C",
+      "rust": "Rust",
+      "python": "Python",
+      "shm": "共享内存",
+      "fs": "文件系统",
+      "redis": "Redis",
+      "higher": "按比值降序，超过 1× 表示 v9 更快。",
+      "raw": "原始 CSV",
+      "program": "程序",
+      "input": "输入",
+      "method": "执行方式",
+      "exact": "纳秒 · 按耗时升序",
+      "historicalOrder": "按耗时升序",
+      "revision": "测量版本",
+      "revision6": "纯解释与 v9 自动融合",
+      "revision5": "手动选择编译目标",
+      "revision1": "存储后端"
+    }
+  },
+  "kvtree": {
+    "meta": {
+      "title": "KVTree · KVLang 在 KVSpace 中的布局",
+      "description": "从一个可展开的 KVSpace 实例查看 KVLang 的标准库、函数定义、读写码、编译产物、栈帧与参数原键绑定。",
+      "canonical": "https://kvlang.com/zh/kvtree/",
+      "ogUrl": "https://kvlang.com/zh/kvtree/",
+      "hreflangEn": "https://kvlang.com/kvtree/",
+      "hreflangZh": "https://kvlang.com/zh/kvtree/",
+      "hreflangDefault": "https://kvlang.com/kvtree/"
+    },
     "nav": {
       "switch": {
         "label": "English",
-        "href": "/benchmarks/",
+        "href": "/kvtree/",
         "hreflang": "en",
         "lang": "en"
       }
+    },
+    "sourceLink": "https://github.com/array2d/kvlang/blob/master/stdlib/kvlang/spec/corespec.txt",
+    "sourceLabel": "核心规则",
+    "lead": "在 KVSpace 中，函数、已加载的标准库和读写码都在 /lib/ 下。每个虚拟线程在 /vthread/ 下有自己的执行栈。",
+    "note": "本页摘录一次实际运行的键。解释器执行四步，刚进入 score 时暂停。CPU 分支展示随后用 v9 在 AArch64 上编译出的产物。",
+    "explore": "浏览键树",
+    "expand": "全部展开",
+    "collapse": "收起",
+    "group": "值组",
+    "leaf": "值",
+    "strict": "类型化路径",
+    "copy": "复制路径",
+    "missing": "示例未收录这条路径。请从树中选择一个键。",
+    "children": "子键",
+    "related": "相关键",
+    "binding": "追溯第一个读参的原键",
+    "bindingText": "#value 是参数注释名。layout 把函数体中的引用解析为位置，沿着这次调用的槽位可以找到调用方的原键 x。",
+    "shortcuts": [
+      {
+        "path": "/lib/score/",
+        "label": "函数"
+      },
+      {
+        "path": "/lib/math/",
+        "label": "标准库"
+      },
+      {
+        "path": "/lib/_max/",
+        "label": "手写读写码"
+      },
+      {
+        "path": "/lib/_score/",
+        "label": "编译产物"
+      },
+      {
+        "path": "/vthread/1/2/",
+        "label": "执行栈"
+      }
+    ],
+    "steps": [
+      {
+        "path": "/lib/score/.src",
+        "label": "源码",
+        "text": "#value"
+      },
+      {
+        "path": "/lib/score/.param/[0,-1]",
+        "label": "形参定义",
+        "text": ".param/[0,-1]"
+      },
+      {
+        "path": "/lib/score/.text/[1,-1]",
+        "label": "指令实参",
+        "text": ".text/[1,-1]"
+      },
+      {
+        "path": "/vthread/1/2/[0,-1]",
+        "label": "第二帧",
+        "text": "[0,-1]"
+      },
+      {
+        "path": "/vthread/1/1/x",
+        "label": "第一帧",
+        "text": "x = 3"
+      }
+    ],
+    "keys": {
+      "/": {"title": "根索引", "body": "所有路径都从根索引 / 出发。末尾的 / 标记一个组。/lib/_max 和 /lib/_max/ 是两个独立的键，可以同时存在。"},
+      "/lib/": {"title": "定义与产物", "body": "layout 在这里登记用户函数、已加载的标准库和手写读写码。v9 把 CPU 产物也发布到同一棵树中。"},
+      "/lib/score/": {"title": "普通函数 · rwfunc", "body": "score 读三个键，写一个键。affine 算出 3 × 4 + 5 = 17，_mul 再将 17 的平方 289 写回调用方的输出键。"},
+      "/lib/score/.src": {"title": "原始源码", "body": "layout 按原文保存 UTF-8 源码。#value 是第一个读参的注释名。v9 会重读这份源码，再核对指令绑定与参数位。"},
+      "/lib/score/.param/": {"title": "形参定义", "body": "参数位在第 0 行。负列读、正列写，两侧都从序号 1 开始。每个坐标都是两个 int32 组成的定长数组。"},
+      "/lib/score/.param/[0,-1]": {"title": "读参 · value", "body": "定义元数据保存指针类型和注释名 value。进入执行指令后只按位置引用，没有名为 value 的栈键。"},
+      "/lib/score/.param/[0,-2]": {"title": "读参 · scale", "body": "第二个读参绑定调用方栈帧中的 y。"},
+      "/lib/score/.param/[0,-3]": {"title": "读参 · bias", "body": "第三个读参绑定调用方栈帧中的 z。"},
+      "/lib/score/.param/[0,1]": {"title": "写参 · result", "body": "写参位接收调用方提供的输出键。编译为读写码后，写参位置和原键绑定保持不变。"},
+      "/lib/score/.text/": {"title": "指令表", "body": "runtimec3 逐行解释执行。第 0 列标识操作，其余列指出读哪些键、写哪些键。"},
+      "/lib/score/.text/[0,0]": {"title": "签名", "body": "表头记录定义种类与参数数量，完整的形参类型由 .param/ 给出。"},
+      "/lib/score/.text/[1,0]": {"title": "调用 affine", "body": "解释器用三个读键和一个写键进入 affine。v9 可以将这次调用内联到 _score。"},
+      "/lib/score/.text/[1,-1]": {"title": "第一个实参", "body": "layout 将 *value 解析为 score 的第一个读参位。执行这一行时，affine 收到的仍是调用方的 x 原键。"},
+      "/lib/score/.text/[1,1]": {"title": "局部结果", "body": "第一次调用把 17 写入 score 帧的局部键 shifted。示例暂停在这次写入之前。"},
+      "/lib/score/.text/[2,0]": {"title": "调用 _mul", "body": "第二条指令将 shifted 与自身相乘。名称末段以下划线开头，表示一次读写码调用。"},
+      "/lib/score/.text/[2,1]": {"title": "写回", "body": "目标是第一个写参，绑定到 test 帧里的 answer 原键。"},
+      "/lib/score/.text/[3,0]": {"title": "返回", "body": "执行回到 test 的第 5 行，调用方在这里打印 289。"},
+      "/lib/score/‥ctime": {"title": "定义时间", "body": "复用编译产物前，运行时核对 score 和已内联的 affine 两份定义的时间戳。"},
+      "/lib/affine/": {"title": "被调用的函数", "body": "这段函数把原键传给 _mul 和 _add。内联消除函数调用边界，同时保留输出绑定。"},
+      "/lib/math/": {"title": "标准库", "body": "加载 stdlib/math.kv 后，lib math 决定了它落在 /lib/math/。没有单独的 /stdlib/ 根目录。调用时去掉 /lib/ 前缀，写 math/clamp。"},
+      "/lib/math/clamp/": {"title": "标准库函数", "body": "clamp 是普通 KVLang 函数。标准库和应用代码共用 .src、.param/ 和 .text/ 这套布局。"},
+      "/lib/math/clamp/.src": {"title": "标准库源码", "body": "这个函数通过 _min 和 _max 两个读写码把 x 限制在给定区间内。"},
+      "/lib/_max": {"title": "读写码签名", "body": "这个普通键记录两个读参、一个写参。同名的组键保存形参定义与具体实现。"},
+      "/lib/_max/": {"title": "手写读写码", "body": "读写码没有 KVLang 函数体。实现源码在 .src/ 下按目标架构和语言组织。默认目标是 CPU。"},
+      "/lib/_max/.param/": {"title": "形参定义", "body": "读参位 [0,-1]、[0,-2] 和写参位 [0,1] 的类型都是 int64。运行时为它们提供对应的原键。"},
+      "/lib/_max/.src/": {"title": "实现源码树", "body": "实现可以包含多份文件。这个 C 实现的入口文件放在下面的目标架构目录中。"},
+      "/lib/_max/.src/cpu/": {"title": "CPU 源码", "body": "cpu 实现可匹配 cpu/arm/aarch64 这类更具体的目标。"},
+      "/lib/_max/.src/cpu/c/": {"title": "C 实现", "body": "实现源码与同一实现需要的本地头文件可在这里共同保存。"},
+      "/lib/_max/.src/cpu/c/max.c": {"title": "入口源码", "body": "layout 将 rwkernel/_max.c 登记在这个键上。KVSpace 中的文件名去掉读写码名的前导下划线。"},
+      "/lib/_max/.implementation/": {"title": "编译配置", "body": "按同一套目标架构和语言路径找到编译器与执行分类。"},
+      "/lib/_max/.implementation/cpu/": {"title": "目标架构族", "body": "该声明使用默认 CPU 目标。"},
+      "/lib/_max/.implementation/cpu/c/": {"title": "C 配置", "body": "这里记录这份 C 源码的编译方式。"},
+      "/lib/_max/.implementation/cpu/c/target": {"title": "执行分类", "body": "这份实现属于计算类。v9 可以读取其 C 源码并判断能否融合。"},
+      "/lib/_max/.implementation/cpu/c/compiler": {"title": "编译器", "body": "登记源码时指定了 Clang。"},
+      "/lib/_score/": {"title": "编译后的读写码", "body": "v9 将 affine 内联进 score 并生成 CPU 机器码。调用 score 时，有效的 _score 产物直接使用同一组原键。"},
+      "/lib/_score/.param/": {"title": "编译后的参数", "body": "*int64 指针形参映射为 int64 读写码形参。读写方向、序号和原键绑定保持不变。"},
+      "/lib/_score/.param/[0,-1]": {"title": "第一读参", "body": "运行时把同一个 x 键绑定给读写码。_score 内部无需执行 KVLang 的指针解引用。"},
+      "/lib/_score/.param/[0,1]": {"title": "第一写参", "body": "编译出的读写码直接写入与 score 相同的调用方原键。"},
+      "/lib/_score/.isa": {"title": "目标架构", "body": "发射前，runtimec3 核对二进制、完整目标架构与当前设备。"},
+      "/lib/_score/cpu/": {"title": "CPU 机器码", "body": "各架构分别保存产物。x86-64 使用 cpu/x86_64。CUDA 产物由 nvcc 编译，归入对应读写码的 gpu/ 分支。"},
+      "/lib/_score/cpu/aarch64": {"title": "机器指令", "body": "这次实测生成了 36 字节的 AArch64 机器码。下面是本次产物的十六进制表示，具体指令会随编译器和目标变化。"},
+      "/lib/test/": {"title": "入口函数", "body": "调用方初始化 x、y 和 z，第 4 行指令调用 score，随后打印结果。示例在刚进入 score 时暂停。"},
+      "/vthread/": {"title": "执行栈", "body": "runtimec3 在这里保存程序计数器、线程状态、栈帧和局部键。虚拟线程编号 vid 是 uint64，每个栈帧的 stackid 是 uint32。"},
+      "/vthread/1/": {"title": "虚拟线程 1", "body": "虚拟线程 1 暂停在第二帧。第一帧属于 test，第二帧属于 score。恢复执行将从保存的指令位置继续。"},
+      "/vthread/1/‥status": {"title": "线程状态", "body": "宿主让解释器在四步后暂停，原键和绑定关系仍然保存在 KVSpace 中。"},
+      "/vthread/1/‥pc": {"title": "程序计数器", "body": "两个数分别指向当前栈帧和下一条指令的行号。此时解释器即将在 score 中调用 affine。"},
+      "/vthread/1/1/": {"title": "调用方 · test", "body": "三个 int64 局部键已经存在。目标路径 answer 已经绑定，此时还没有写入结果。"},
+      "/vthread/1/1/‥lib": {"title": "所在函数", "body": "栈帧保存自己执行的函数路径。"},
+      "/vthread/1/1/x": {"title": "原键 · x", "body": "score 的第一个读参指向这里。被调用方直接读取 3，无需再创建一个名为 value 的副本。"},
+      "/vthread/1/1/y": {"title": "原键 · y", "body": "第二个读参 scale 指向这个键。"},
+      "/vthread/1/1/z": {"title": "原键 · z", "body": "第三个读参 bias 指向这个键。"},
+      "/vthread/1/2/": {"title": "被调用方 · score", "body": "三个读参位指向第一帧的 x、y 和 z。写参位指向同一帧的 answer。整个调用现场保存在 KVSpace 中。"},
+      "/vthread/1/2/‥lib": {"title": "所在函数", "body": "解释器结合这个函数路径和程序计数器，定位下一条指令。"},
+      "/vthread/1/2/‥callpc": {"title": "调用位置", "body": "第一帧在 test 的第 4 行指令进入 score。"},
+      "/vthread/1/2/‥returnpc": {"title": "返回位置", "body": "score 返回后，从 test 的下一行指令继续。"},
+      "/vthread/1/2/[0,-1]": {"title": "读绑定 · x", "body": "这个槽位存放指向调用方 x 的类型化路径。函数体里的 *value 解引用后得到这个原键。"},
+      "/vthread/1/2/[0,-2]": {"title": "读绑定 · y", "body": "第二个读参位保存 y 的路径。"},
+      "/vthread/1/2/[0,-3]": {"title": "读绑定 · z", "body": "第三个读参位保存 z 的路径。"},
+      "/vthread/1/2/[0,1]": {"title": "写绑定 · answer", "body": "写参位已保存 answer 的路径。恢复执行后，score 将 289 写到该路径。槽位本身仍绑定原键。"}
     }
   }
 }

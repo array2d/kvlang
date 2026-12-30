@@ -1,8 +1,8 @@
 # kvlang
 
 > KVSpace provides a shared address space for code and data. runtimec3 interprets rwfunc definitions.
-> v9 fuses eligible operations into rwkernels. Each native artifact stores its target architecture in arch.
-> launchrwkernel invokes native CPU code in process memory. GPU dispatch is planned.
+> v9 fuses eligible operations into rwkernels. The .isa key records the target architecture.
+> launchrwkernel invokes native CPU code in process memory. rwkernelcuda publishes CUDA binaries for GPU dispatch.
 
 ## Canonical sources
 
@@ -11,6 +11,8 @@
 - [README (Chinese)](https://raw.githubusercontent.com/array2d/kvlang/master/README_CN.md)
 - [Specification](https://github.com/array2d/kvlang/tree/master/stdlib/kvlang/spec)
 - [Tutorials](https://github.com/array2d/kvlang/tree/master/tutorial)
+- [KVTree, the KVSpace layout of a running function](https://kvlang.com/kvtree/)
+- [Five-way benchmarks](https://kvlang.com/benchmarks/)
 - [Standard library documents](https://kvlang.com/stdlib/)
 - [Install script](https://raw.githubusercontent.com/array2d/kvlang/master/install.sh)
 - [Paper (PDF)](https://kvlang.com/paper.pdf)

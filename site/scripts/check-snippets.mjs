@@ -1,8 +1,4 @@
 #!/usr/bin/env node
-/**
- * 校验内容 JSON 里的每个代码块仍是其声明来源文件的子串。
- * 代码块由 { code, source } 成对描述；HTML 实体（&lt; 等）先还原再比较。
- */
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,15 +6,6 @@ import { fileURLToPath } from "node:url";
 const SITE = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const REPO = resolve(SITE, "..");
 const LOCALES = ["en", "zh"];
-
-function unescapeHtml(s) {
-  return s
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&amp;/g, "&");
-}
 
 function collect(obj, out = []) {
   if (Array.isArray(obj)) {
@@ -38,7 +25,7 @@ let failed = 0;
 for (const locale of LOCALES) {
   const data = JSON.parse(readFileSync(join(SITE, "content", `${locale}.json`), "utf8"));
   for (const item of collect(data)) {
-    const snippet = unescapeHtml(item.code).replace(/^\n/, "").replace(/\n$/, "");
+    const snippet = item.code;
     let src;
     try {
       src = readFileSync(join(REPO, item.source), "utf8");

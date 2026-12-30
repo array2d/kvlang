@@ -1,5 +1,8 @@
 import "./kvspace";
 import "./home.css";
+import { highlightExamples } from "./highlight";
+
+highlightExamples();
 
 const isZh = document.documentElement.lang.startsWith("zh");
 const copiedLabel = isZh ? "已复制" : "Copied";

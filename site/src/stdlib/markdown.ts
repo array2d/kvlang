@@ -1,8 +1,4 @@
-// 极简 Markdown → HTML：标题 / 列表 / 段落 / 行内 code、粗体、行内 ` ` /
-// 围栏代码块（```kv 走 kvlang 高亮，其余走普通 <pre><code>）。
-// 仅覆盖 stdlib 文档实际用到的语法子集。
-
-import { highlightKv } from "./highlight";
+import { highlightKv } from "../highlight";
 
 function esc(s: string): string {
   return s
@@ -12,7 +8,6 @@ function esc(s: string): string {
 }
 
 function inline(s: string): string {
-  // 先按行内 `code` 切分，code 段内不再处理其它标记。
   const parts = s.split(/(`[^`]+`)/g);
   return parts
     .map((p) => {
@@ -26,7 +21,7 @@ function inline(s: string): string {
     .join("");
 }
 
-export function renderMarkdown(src: string, breaks = false): string {
+export function renderMarkdown(src: string): string {
   const lines = src.split("\n");
   const out: string[] = [];
   let i = 0;
@@ -41,8 +36,6 @@ export function renderMarkdown(src: string, breaks = false): string {
 
   while (i < lines.length) {
     const line = lines[i];
-
-    // 围栏代码块
     const fence = line.match(/^```(\w*)\s*$/);
     if (fence) {
       closeList();
@@ -53,17 +46,15 @@ export function renderMarkdown(src: string, breaks = false): string {
         body.push(lines[i]);
         i++;
       }
-      i++; // 跳过收尾 ```
+      i++;
       const code = body.join("\n");
-      if (lang === "kv" || lang === "kvlang") {
+      if (lang === "kv" || lang === "kvlang" || (!lang && /^\s*(?:def |lib |.* -> )/m.test(code))) {
         out.push(`<pre class="block">${highlightKv(code)}</pre>`);
       } else {
         out.push(`<pre class="block"><code>${esc(code)}</code></pre>`);
       }
       continue;
     }
-
-    // 标题
     const h = line.match(/^(#{1,4})\s+(.*)$/);
     if (h) {
       closeList();
@@ -72,8 +63,6 @@ export function renderMarkdown(src: string, breaks = false): string {
       i++;
       continue;
     }
-
-    // 列表项
     const li = line.match(/^\s*[-*]\s+(.*)$/);
     if (li) {
       if (!listOpen) {
@@ -84,15 +73,11 @@ export function renderMarkdown(src: string, breaks = false): string {
       i++;
       continue;
     }
-
-    // 空行
     if (/^\s*$/.test(line)) {
       closeList();
       i++;
       continue;
     }
-
-    // 表格（GFM：表头行 + |---|---| 分隔行）
     if (
       /\|/.test(line) &&
       i + 1 < lines.length &&
@@ -100,13 +85,14 @@ export function renderMarkdown(src: string, breaks = false): string {
       /^\s*\|?[\s:|-]*-[\s:|-]*\|?\s*$/.test(lines[i + 1])
     ) {
       closeList();
-      const cells = (r: string) =>
-        r
-          .trim()
-          .replace(/^\|/, "")
-          .replace(/\|$/, "")
-          .split("|")
-          .map((c) => c.trim());
+      const cells = (row: string) => {
+        const fields = [""];
+        for (const part of row.trim().replace(/^\||\|$/g, "").match(/`[^`]*`|\\\||[^`|\\]+|./g)!) {
+          if (part === "|") fields.push("");
+          else fields[fields.length - 1] += part.replace(/\\\|/g, "|");
+        }
+        return fields.map(field => field.trim());
+      };
       const header = cells(line);
       i += 2;
       const rows: string[][] = [];
@@ -123,8 +109,6 @@ export function renderMarkdown(src: string, breaks = false): string {
       );
       continue;
     }
-
-    // 段落（合并连续非空、非特殊行）
     closeList();
     const para: string[] = [line];
     i++;
@@ -138,9 +122,7 @@ export function renderMarkdown(src: string, breaks = false): string {
       para.push(lines[i]);
       i++;
     }
-    const body = breaks
-      ? para.map((l) => inline(l)).join("<br>")
-      : inline(para.join(" "));
+    const body = inline(para.join(" "));
     out.push(`<p>${body}</p>`);
   }
 

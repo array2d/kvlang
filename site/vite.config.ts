@@ -29,7 +29,6 @@ function countFiles(dir: string, ext: string): number {
   return n;
 }
 
-/** tutorial 总数 ≠ 带锚点的用例数：只有含「期望输出」注释的才被 test.py 当作可断言用例。 */
 function countAnchoredTutorials(dir: string): number {
   let n = 0;
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -52,12 +51,11 @@ function info(): Record<string, string> {
     VERSION: version,
     DATE: date,
     SPEC_COUNT: String(countFiles(join(REPO, "stdlib/kvlang/spec"), ".kv")),
-    TUTORIAL_COUNT: String(countAnchoredTutorials(join(REPO, "tutorial"))),
+    TUTORIAL_COUNT: String(countAnchoredTutorials(join(REPO, "tutorial/cpu")) + countAnchoredTutorials(join(REPO, "tutorial/cuda"))),
   };
   return cached;
 }
 
-/** 构建期注入：版本、tag 日期、spec/教程数量。dev 下回退 dev。 */
 function kvInfo(): Plugin {
   return {
     name: "kv-info",
@@ -74,6 +72,7 @@ function kvInfo(): Plugin {
 export default defineConfig({
   base: "/",
   plugins: [kvInfo()],
+  server: { fs: { allow: [SITE, join(REPO, "stdlib")] } },
   build: {
     rollupOptions: {
       input: {
@@ -83,6 +82,8 @@ export default defineConfig({
         stdlib: resolve(SITE, "stdlib/index.html"),
         runtimes: resolve(SITE, "runtimes/index.html"),
         zhRuntimes: resolve(SITE, "zh/runtimes/index.html"),
+        kvtree: resolve(SITE, "kvtree/index.html"),
+        zhKvtree: resolve(SITE, "zh/kvtree/index.html"),
         benchmarks: resolve(SITE, "benchmarks/index.html"),
         zhBenchmarks: resolve(SITE, "zh/benchmarks/index.html"),
       },

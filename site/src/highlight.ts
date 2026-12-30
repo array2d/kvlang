@@ -1,0 +1,77 @@
+import "./highlight.css";
+
+const identifier = /[\p{L}_][\p{L}\p{N}_]*/u.source;
+const qualifiedName = `${identifier}(?:/${identifier})*`;
+const patterns = {
+  line: /\/\/[^\n]*/.source,
+  block: /\/\*/.source,
+  raw: /r#*"/.source,
+  string: /"(?:\\.|[^"\\])*"/.source,
+  nickname: /#[\p{L}\p{N}_]+(?:\/\*{1,2})?/u.source,
+  map: /'[^'\n]+'/.source,
+  path: /\/[\p{L}\p{N}_.-]+(?:\/[\p{L}\p{N}_.-]+)*(?:\/\[[\d,-]+\]|\/(?![/*]))?/u.source,
+  type: /(?:\[[\d,+]*\])?(?:u?int(?:8|16|32|64)|float(?:32|64)|bool|char(?:\/(?:ascii|utf8|utf32))?)(?![\p{L}\p{N}_])/u.source,
+  group: qualifiedName + /\/(?=[\s,):;|=}]|$)/.source,
+  name: qualifiedName,
+  number: /0[xX][a-f\dA-F]+|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/.source,
+  operator: /->|[-+*/%=!<>&|×÷≤≥≠√]/.source,
+};
+const token = new RegExp(Object.entries(patterns).map(([kind, pattern]) => `(?<${kind}>${pattern})`).join("|"), "gu");
+const keywords = new Set(["def", "lib", "on", "inplace", "optional", "if", "else", "while", "for", "in", "return", "break", "continue"]);
+
+function escapeHtml(text: string): string {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function blockEnd(source: string, start: number): number {
+  const markers = /\/\*|\*\//g;
+  markers.lastIndex = start;
+  let depth = 1;
+  for (let match; (match = markers.exec(source)); ) {
+    depth += match[0] === "/*" ? 1 : -1;
+    if (!depth) return markers.lastIndex;
+  }
+  return source.length;
+}
+
+function nameKind(name: string, following: string): string {
+  if (keywords.has(name)) return "keyword";
+  if (name === "true" || name === "false" || name === "None") return "literal";
+  if (/(^|\/)_.+/.test(name)) return "kernel";
+  if (/^\s*\(/.test(following)) return "function";
+  if (name === "map" || name === "struct") return name;
+  return name.includes("/") ? "path" : "";
+}
+
+export function highlightKv(source: string): string {
+  let output = "";
+  let position = 0;
+  token.lastIndex = 0;
+  for (let match; (match = token.exec(source)); ) {
+    output += escapeHtml(source.slice(position, match.index));
+    const groups = match.groups!;
+    let kind = Object.keys(groups).find(key => groups[key] !== undefined)!;
+    if (groups.block) token.lastIndex = blockEnd(source, token.lastIndex);
+    if (groups.block || groups.line) kind = "comment";
+    if (groups.raw) {
+      const delimiter = '"' + match[0].slice(1, -1);
+      const end = source.indexOf(delimiter, token.lastIndex);
+      token.lastIndex = end < 0 ? source.length : end + delimiter.length;
+      kind = "string";
+    }
+    const following = source.slice(token.lastIndex);
+    if (groups.name) {
+      kind = /\brwfunc\s+$/.test(source.slice(0, match.index)) ? "function" : nameKind(groups.name, following);
+    }
+    position = token.lastIndex;
+    const text = escapeHtml(source.slice(match.index, position));
+    output += kind ? `<span class="tok-${kind}">${text}</span>` : text;
+  }
+  return `<code class="kv-code">${output}${escapeHtml(source.slice(position))}</code>`;
+}
+
+export function highlightExamples(): void {
+  for (const block of document.querySelectorAll("pre[data-kvlang]")) {
+    block.innerHTML = highlightKv(block.textContent!);
+  }
+}
