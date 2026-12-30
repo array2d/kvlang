@@ -1,12 +1,5 @@
-
-
-
-
-pub fn is_int_kind(k: &str) -> bool {
-    matches!(
-        k,
-        "int8" | "int16" | "int32" | "int64" | "uint8" | "uint16" | "uint32" | "uint64"
-    )
+pub fn is_int_kind(kind: &str) -> bool {
+    int_kind_width(kind) != 0
 }
 
 pub fn is_float_kind(k: &str) -> bool {
@@ -14,7 +7,7 @@ pub fn is_float_kind(k: &str) -> bool {
 }
 
 pub fn is_unsigned_kind(k: &str) -> bool {
-    matches!(k, "uint8" | "uint16" | "uint32" | "uint64")
+    k.starts_with('u') && is_int_kind(k)
 }
 
 pub fn is_num_kind(k: &str) -> bool {

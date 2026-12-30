@@ -1,30 +1,5 @@
-fn known_kind(k: &str) -> bool {
-    matches!(
-        k,
-        "bool"
-            | "int8"
-            | "int16"
-            | "int32"
-            | "int64"
-            | "uint8"
-            | "uint16"
-            | "uint32"
-            | "uint64"
-            | "float32"
-            | "float64"
-            | "float16"
-            | "bfloat16"
-            | "char/utf32"
-            | "char/utf8"
-            | "char/ascii"
-            | "map"
-            | "ptr"
-            | "rwkernel"
-            | "rwfunc"
-            | "scope"
-            | "struct"
-            | "time"
-    )
+fn known_kind(kind: &str) -> bool {
+    scalar_bits(kind).is_some() || matches!(kind, "map" | "ptr" | "rwkernel" | "rwfunc" | "scope" | "struct")
 }
 
 pub(crate) fn valid_structref(s: &str) -> bool {
@@ -38,13 +13,6 @@ pub(crate) fn valid_structref(s: &str) -> bool {
                 && !super::scanner::has_token_delim(seg)
                 && seg.bytes().all(|b| b != b'"' && b != b'\'')
         })
-}
-
-fn valid_base(s: &str) -> bool {
-    if s.is_empty() {
-        return false;
-    }
-    known_kind(s)
 }
 
 pub(crate) fn named_element(target: &str) -> Option<&str> {
@@ -105,26 +73,13 @@ fn valid_shape(s: &str) -> bool {
             return false;
         }
         let base = &rest[end + 1..];
-        return !base.is_empty() && valid_base(base);
+        return known_kind(base);
     }
-    valid_base(s)
+    known_kind(s)
 }
 
-pub(crate) fn valid_scalar(s: &str) -> bool {
-    matches!(
-        s,
-        "bool"
-            | "int8"
-            | "int16"
-            | "int32"
-            | "int64"
-            | "uint8"
-            | "uint16"
-            | "uint32"
-            | "uint64"
-            | "float32"
-            | "float64"
-    )
+pub(crate) fn valid_scalar(kind: &str) -> bool {
+    kind == "bool" || super::builtin::is_num_kind(kind)
 }
 
 pub(crate) fn array_key(kind: &str) -> Option<&str> {

@@ -228,3 +228,16 @@ fn only_read_parameters_accept_a_descendant() {
         assert!(error.contains("TypeError"), "{statement}: {error}");
     }
 }
+
+#[test]
+fn packed_elements_require_a_count_to_prove_the_last_byte() {
+    let directory = TempDirectory::new("packed_shape");
+    let mut store = library(&directory);
+    compile(&mut store, "def float4/e2m1 = [4]bit\n\
+        def Weights/ { value:float4/e2m1\n three:[3]float4/e2m1\n four:[4]float4/e2m1 }\n\
+        def twelve(*[12]bit #value) -> () {}\n\
+        def read(*Weights/ #w) -> () { twelve((*w)/three) }").unwrap();
+    assert_eq!(kvkind::body(&store.get_one("/lib/Weights/value")), &[0]);
+    assert!(kvkind::body(&store.get_one("/lib/Weights/three")).is_empty());
+    assert!(compile(&mut store, "def bad(*Weights/ #w) -> () { twelve((*w)/four) }").is_err());
+}

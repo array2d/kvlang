@@ -576,14 +576,7 @@ fn analyze_file(
     ext.order_types(&mut file.types)?;
     for field in file.structs.iter_mut().flat_map(|declaration| &mut declaration.fields) {
         ext.resolve_structure(&field.ty, &unit)?;
-        let mut storage = field.ty.clone();
-        if let Some(element) = crate::langtype::named_element(&field.ty) {
-            let prefix = &field.ty[..field.ty.len() - element.len()];
-            crate::langtype::representation(element, |name| ext.parent(name), |base| {
-                storage = format!("{prefix}{base}");
-            })?;
-        }
-        field.body = lower::field_body(&storage, field.default.as_ref())
+        field.body = lower::field_body(&field.ty, field.default.as_ref(), |name| ext.parent(name))
             .map_err(|error| format!("struct field {:?}: {error}", field.name))?.into();
     }
     let mut normalized_functions = file.funcs.clone();

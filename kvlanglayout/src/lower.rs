@@ -2872,7 +2872,9 @@ fn field_scalar(kind: &str, value: Option<&Expr>) -> Result<Vec<u8>, String> {
     builtin::number_body(text, kind)
 }
 
-pub(crate) fn field_body(ty: &str, default: Option<&Expr>) -> Result<Vec<u8>, String> {
+pub(crate) fn field_body(
+    ty: &str, default: Option<&Expr>, parent: impl FnMut(&str) -> Option<String>,
+) -> Result<Vec<u8>, String> {
     let invalid = || format!("invalid default for {ty}");
     if ty.starts_with('*') {
         return match default {
@@ -2900,24 +2902,29 @@ pub(crate) fn field_body(ty: &str, default: Option<&Expr>) -> Result<Vec<u8>, St
             value.val.as_bytes().to_vec()
         });
     }
-    if !ty.starts_with('[') { return field_scalar(ty, default); }
-    if default.is_none() && ty.strip_prefix("[]").is_some_and(super::langtype::valid_scalar) {
-        return Ok(Vec::new());
-    }
-    let (dimensions, kind) = super::kvkind::parse_langtype(ty);
-    if dimensions.is_empty() || dimensions.len() > 64 || dimensions.iter().any(|size| *size <= 0) {
+    let array = ty.starts_with('[');
+    let (dimensions, mut kind) = super::kvkind::parse_langtype(ty);
+    if array && !ty.starts_with("[]") &&
+        (dimensions.is_empty() || dimensions.len() > 64 || dimensions.iter().any(|size| *size <= 0))
+    {
         return Err(invalid());
     }
+    let Some(value) = default else {
+        let bytes = super::langtype::storage_bytes(ty.strip_prefix("[]").unwrap_or(ty), parent).ok_or_else(invalid)?;
+        return Ok(if array { Vec::new() } else { vec![0; bytes as usize] });
+    };
+    if let Some(element) = super::langtype::named_element(ty) {
+        super::langtype::representation(element, parent, |base| base.clone_into(&mut kind))?;
+    }
+    if !array { return field_scalar(&kind, default); }
+    if dimensions.is_empty() { return Err(invalid()); }
     let count = dimensions.iter().try_fold(1usize, |count, size| count.checked_mul(*size as usize)).ok_or_else(invalid)?;
     let zero = field_scalar(&kind, None)?;
     if count > u32::MAX as usize / zero.len() { return Err(invalid()); }
-    match default {
-        None => Ok(Vec::new()),
-        Some(value) if value.op == "[]" && value.args.is_empty() => Ok(zero.repeat(count)),
-        Some(value) if value.op == "[...]" && value.args.len() == 1 => {
-            Ok(field_scalar(&kind, value.args.first())?.repeat(count))
-        }
-        Some(value) if value.op == "[]" && value.args.len() == count => {
+    match (value.op.as_str(), value.args.len()) {
+        ("[]", 0) => Ok(zero.repeat(count)),
+        ("[...]", 1) => Ok(field_scalar(&kind, value.args.first())?.repeat(count)),
+        ("[]", length) if length == count => {
             let mut bytes = Vec::with_capacity(count * zero.len());
             for element in &value.args {
                 bytes.extend(field_scalar(&kind, Some(element))?);
