@@ -1781,7 +1781,7 @@ fn literal_text_kind(name: &str) -> Option<&'static str> {
     if !digit && !neg {
         return None;
     }
-    if name.contains('.') || name.contains('e') || name.contains('E') {
+    if name.contains('.') {
         Some("float64")
     } else {
         Some("int64")
@@ -2074,19 +2074,7 @@ fn slot_type(name: &str, tm: &HashMap<String, String>) -> String {
     if name.starts_with('"') {
         return lit_to_type(LitKind::LitString).to_string();
     }
-    if name == "true" || name == "false" {
-        return "bool".to_string();
-    }
-    let b = name.as_bytes();
-    let digit_start = b[0].is_ascii_digit();
-    let neg_start = b[0] == b'-' && b.len() > 1 && b[1].is_ascii_digit();
-    if digit_start || neg_start {
-        if name.contains('.') || name.contains('e') || name.contains('E') {
-            return "float64".to_string();
-        }
-        return "int64".to_string();
-    }
-    String::new()
+    literal_text_kind(name).unwrap_or_default().to_owned()
 }
 
 fn lit_to_type(lit: LitKind) -> &'static str {

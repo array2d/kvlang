@@ -2657,7 +2657,7 @@ jobs:
                       _int64(*number) -> integer:int64
                       _float64(integer) -> *result
                   }
-                  def out_of_range() -> () {checked_cast(1e40) -> result:float64}
+                  def out_of_range() -> () {checked_cast(1.0e40) -> result:float64}
                   def finite() -> () {
                       checked_cast(-3.9) -> result:float64
                       _println(result)

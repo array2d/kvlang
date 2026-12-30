@@ -2548,7 +2548,7 @@ fn adapted_literal_slot(instruction: &Instruction, index: usize, text: &str) -> 
         return Ok(Some((kind.to_owned(), ffi::binary_path(path)?)));
     }
     if !builtin::is_num_kind(kind) || !text.trim_start_matches('-').starts_with(|c: char| c.is_ascii_digit())
-        || builtin::is_float_kind(kind) != text.contains(['.', 'e', 'E'])
+        || builtin::is_float_kind(kind) != text.contains('.')
     {
         return Ok(None);
     }

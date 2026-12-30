@@ -140,7 +140,7 @@ pub fn num_op(opcode: &str) -> bool {
 
 
 pub fn number_langtype(text: &str) -> &'static str {
-    if text.contains(['.', 'e', 'E']) {
+    if text.contains('.') {
         "float64"
     } else if text.parse::<i64>().is_err() && !text.starts_with('-') {
         "uint64"

@@ -1311,7 +1311,7 @@ impl Parser {
                 {
                     let lit = self.advance();
                     let neg = format!("-{}", lit.value);
-                    if is_float_literal(&neg) {
+                    if neg.contains('.') {
                         return Some(ast::float_lit(&neg));
                     }
                     return Some(ast::int_lit(&neg));
@@ -1488,7 +1488,7 @@ impl Parser {
                     });
                     return Some(ast::leaf(&v));
                 }
-                if is_float_literal(&v) {
+                if v.contains('.') {
                     return Some(ast::float_lit(&v));
                 }
                 return Some(ast::int_lit(&v));
@@ -1797,10 +1797,6 @@ fn is_numeric_literal(v: &str) -> bool {
         return false;
     }
     v.parse::<f64>().is_ok()
-}
-
-fn is_float_literal(v: &str) -> bool {
-    v.contains('.') || v.contains('e') || v.contains('E')
 }
 
 fn misplaced_group_literal(expression: &Expr, has_destination: bool) -> bool {

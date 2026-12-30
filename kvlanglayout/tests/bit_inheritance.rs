@@ -282,3 +282,15 @@ fn array_parameters_require_all_possible_shapes_to_fit() {
         assert_eq!(result.is_ok(), accepted, "{program}\n{result:?}");
     }
 }
+
+#[test]
+fn a_float_literal_needs_a_decimal_point_even_with_an_exponent() {
+    let directory = TempDirectory::new("float_point");
+    let mut store = library(&directory);
+    for number in ["56e0", "-5E+1", "1e-4"] {
+        let program = format!("def invalid() -> () {{ x:float64 = {number} }}");
+        assert!(compile(&mut store, &program).unwrap_err().contains("小数点"));
+    }
+    compile(&mut store, "def Scalars/ { amount:float64 = 5.6e1\n small:float32 = -1.0E-4 }").unwrap();
+    assert_eq!(kvkind::body(&store.get_one("/lib/Scalars/amount")), 56.0_f64.to_le_bytes());
+}
