@@ -133,7 +133,7 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
             signature.push_back(type);
         };
         for (const auto &input : entry.inputs) {
-            auto type = loopInput(input.type);
+            uint8_t type = input.bodyLength ? uint8_t(RWKERNEL_BODY_LENGTH) : loopInput(input.type);
             if (input.name.starts_with("[0,")) type = RWKERNEL_ISNULLPTR;
             slot(input, type);
         }

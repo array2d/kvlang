@@ -12,6 +12,7 @@ uint8_t scalar(const string &type) {
 }
 
 uint8_t loopInput(const string &type) {
+    if (type.starts_with('[') && type.ends_with("]bit")) return RWKERNEL_BODY_LENGTH;
     if (type == "[]char/utf32") return RWKERNEL_UTF32_VIEW;
     if (type.starts_with("/lib/") && type.ends_with('/')) return RWKERNEL_STRUCTURE_VIEW;
     if (type == "'int64'int64") return RWKERNEL_INTEGER_MAP;
@@ -252,6 +253,21 @@ void analyzeMapMember(const Library &library, Kernel &kernel, Instruction &step)
     bindScalarType(step.reads[1], "int64", -2);
 }
 
+void Library::bindBodyLength(Operand &operand, const string &constraint) const {
+    if (operand.name == "_") return;
+    auto type = loopInput(operand.type);
+    requireFusion(!rwkernel_group_binding(type), "a group has no single payload");
+    requireFusion(type || utf32Literal(operand) || (!operand.isMember() && operand.name.starts_with("*[0,-")),
+                  "no payload view for " + operand.type);
+    if (constraint != "[]bit") {
+        uint64_t bytes;
+        int check = kvlangLayoutReadConstraint(layout, constraint.c_str(), operand.type.c_str(), &bytes);
+        requireFusion(check >= 0, "cannot prove " + constraint + " from " + operand.type + " without a concrete shape");
+        if (check) operand.requiredBytes = bytes;
+    }
+    operand.bodyLength = type != RWKERNEL_BODY_LENGTH;
+}
+
 void analyzeOperation(const Library &library, Kernel &kernel, Instruction &step) {
     auto &name = step.target;
     auto count = step.reads.size();
@@ -266,6 +282,17 @@ void analyzeOperation(const Library &library, Kernel &kernel, Instruction &step)
     if (name == "_isnullptr") {
         requireFusion(count == 1, "isnullptr requires one parameter");
         bindScalarType(step.writes.front(), "bool");
+        return;
+    }
+    if (name == "xvalue/_bodylen") {
+        string base = "/lib/" + name;
+        requireFusion(count == 1 && library.implementationTarget(name) == "slot" &&
+                          library.text(base, "def rwkernel") == string("\1\0\1\0\0", 5) &&
+                          library.parameter(base, -1) == "[]bit" && library.parameter(base, 1) == "int64",
+                      "expected xvalue/_bodylen([]bit) -> (int64)");
+        library.bindBuiltin(kernel, name);
+        library.bindBodyLength(step.reads.front(), "[]bit");
+        bindScalarType(step.writes.front(), "int64", 1);
         return;
     }
     if (arrayRead(name) || name == "ndarray/_set") return arrayAccess(library, kernel, step);

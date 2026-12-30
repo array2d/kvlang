@@ -167,7 +167,7 @@ struct Externals<'a> {
     parents: HashMap<String, String>,
 }
 
-fn stored_parent(store: Option<&Kv>, name: &str) -> Option<String> {
+pub(crate) fn stored_parent(store: Option<&Kv>, name: &str) -> Option<String> {
     let wire = store?.get_one(&keytree::lib_symbol(name));
     if ffi::wire_langtype(&wire).as_deref() != Some(kvkind::KIND_DEF_LANGTYPE) { return None; }
     Some(kvkind::def_param_full(&wire)?.ty)

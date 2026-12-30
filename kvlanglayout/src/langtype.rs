@@ -202,11 +202,10 @@ pub(crate) fn scalar_bits(kind: &str) -> Option<u64> {
     })
 }
 
-#[derive(Clone, Copy)]
-pub(crate) enum Payload {
-    Signature,
-    Inline(u64),
-    Device,
+pub(crate) enum ReadConstraint {
+    Proven,
+    BodyLength(u64),
+    ConcreteShape,
 }
 
 pub(crate) fn representation(
@@ -235,55 +234,54 @@ pub(crate) fn representation(
     }
 }
 
-pub(crate) fn inherited_read(
-    target: &str, actual: &str, payload: Payload,
-    parent: impl FnMut(&str) -> Option<String>,
-) -> bool {
+pub(crate) fn read_constraint(
+    target: &str, actual: &str, parent: impl FnMut(&str) -> Option<String>,
+) -> Option<ReadConstraint> {
+    use ReadConstraint::*;
     if actual.is_empty() || actual.starts_with(['*', '@']) || actual == "ptr" || is_xvaluegroup(actual) {
-        return false;
+        return None;
     }
     let constraint = bit_width(target);
     if constraint == Some(BitWidth::Any) {
-        return true;
+        return Some(Proven);
     }
     if let Some(bits) = bit_width(actual) {
-        return constraint == Some(bits);
+        return (constraint == Some(bits)).then_some(Proven);
     }
     let (shape, element) = match actual.strip_prefix('[').and_then(|text| text.split_once(']')) {
         Some((shape, element)) => (Some(shape), element),
         None => (None, actual),
     };
     let mut ancestor = false;
-    let Ok(width) = representation(element, parent, |name| ancestor |= name == target) else {
-        return false;
-    };
+    let mut boolean = element == "bool";
+    let width = representation(element, parent, |name| {
+        ancestor |= name == target;
+        boolean |= name == "bool";
+    }).ok()?;
     let Some(BitWidth::Fixed(bits)) = constraint else {
-        return shape.is_none() && ancestor;
+        return (shape.is_none() && ancestor).then_some(Proven);
     };
-    let Some(shape) = shape else { return width == bits };
-    if !bits.is_multiple_of(width) {
-        return false;
-    }
+    let Some(shape) = shape else { return (width == bits).then_some(Proven) };
     let mut fixed = width;
     let mut dynamic = false;
     for dimension in shape.split(',') {
-        if dimension.is_empty() || matches!(dimension, "." | "+" | "?" | "*") {
+        if matches!(dimension, "" | "." | "+" | "?" | "*") {
             dynamic = true;
-            continue;
+        } else {
+            fixed = fixed.checked_mul(dimension.parse().ok()?)?;
         }
-        let Some(product) = dimension.parse().ok().and_then(|size| fixed.checked_mul(size)) else {
-            return false;
-        };
-        fixed = product;
     }
-    if !dynamic {
-        return fixed == bits;
+    if !dynamic || fixed == 0 {
+        return (fixed == bits).then_some(Proven);
     }
-    match payload {
-        Payload::Signature => bits.is_multiple_of(fixed),
-        Payload::Inline(bytes) => (bits / width).checked_mul(width.div_ceil(8)) == Some(bytes),
-        Payload::Device => false,
-    }
+    if !bits.is_multiple_of(fixed) { return None; }
+    Some(if boolean {
+        BodyLength(bits)
+    } else if width.is_multiple_of(8) {
+        BodyLength(bits / 8)
+    } else {
+        ConcreteShape
+    })
 }
 
 pub fn valid_parameter_target(target: &str, reading: bool) -> bool {

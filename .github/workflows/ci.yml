@@ -3755,6 +3755,22 @@ jobs:
               bound("adjust_entry", "--write=/model/block/parameter/amount")
               bound("read_model", "--read=/model/", "--write=/compiled")
               assert bound("view_entry", "--read=/compiled") == "52"
+              layout("""def measured(optional *[]bit #input) -> (*int64 #size) {
+                  if (_isnullptr(input)) { -1 -> *size } else { xvalue/_bodylen(*input) -> *size }
+              }
+              def word_size(*[64]bit #input) -> (*int64 #size) { measured(*input) -> *size }
+              def text_size(*[]char/utf32 #input) -> (*int64 #size) { word_size(*input) -> *size }
+              def sizes() -> () {
+                  _println(measured(_), measured(""), measured(true), word_size(2.5), text_size("ab"))
+              }
+              def wrong_width() -> () { _println(text_size("abc")) }""")
+              for compiled in (False, True):
+                  if compiled:
+                      for name in ("measured", "word_size", "text_size"):
+                          assert compile_code(name) == f"/lib/_{name}/{processor}"
+                  assert execute("sizes") == "-1 0 1 8 8"
+                  failed = subprocess.run(["bin/kvlang", "run", store, "/lib/wrong_width"], text=True, capture_output=True)
+                  assert failed.returncode and "[bit-width]" in failed.stderr and not failed.stdout, failed
           PROOF
           python3 -B - <<'BENCHMARK'
           import csv, sys, tempfile

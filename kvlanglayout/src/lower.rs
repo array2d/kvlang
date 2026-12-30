@@ -105,7 +105,7 @@ pub(crate) fn read_matches(
     actual.split('|').all(|kind| declared.split('|').any(|target| {
         let bits = super::langtype::bit_width(target).is_some();
         !bits && atom_matches(target, kind)
-            || (bits || function) && super::langtype::inherited_read(target, kind, super::langtype::Payload::Signature, &parent)
+            || (bits || function) && super::langtype::read_constraint(target, kind, &parent).is_some()
     }))
 }
 

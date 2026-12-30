@@ -484,7 +484,7 @@ pub unsafe extern "C" fn kvlangLayoutAcceptsRead(
     declared: *const u8, declared_length: usize, actual: *const u8, actual_length: usize,
     inline_bytes: *const u64,
 ) -> c_int {
-    use crate::langtype::{inherited_read, Payload};
+    use crate::langtype::{read_constraint, ReadConstraint};
     if declared.is_null() || actual.is_null() {
         return 0;
     }
@@ -492,13 +492,32 @@ pub unsafe extern "C" fn kvlangLayoutAcceptsRead(
     let (Ok(target), Ok(value)) = (text(declared, declared_length), text(actual, actual_length)) else {
         return 0;
     };
-    let payload = inline_bytes.as_ref().map_or(Payload::Device, |bytes| Payload::Inline(*bytes));
-    inherited_read(target, value, payload, |name| {
+    let constraint = read_constraint(target, value, |name| {
         let mut data = std::ptr::null();
         let length = parent(context, name.as_ptr(), name.len(), &mut data);
         if length == 0 { return None; }
         text(data, length).ok().map(str::to_owned)
-    }) as c_int
+    });
+    match constraint {
+        Some(ReadConstraint::Proven) => 1,
+        Some(ReadConstraint::BodyLength(bytes)) => c_int::from(inline_bytes.as_ref() == Some(&bytes)),
+        _ => 0,
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn kvlangLayoutReadConstraint(
+    library: &Kv, declared: *const c_char, actual: *const c_char, bytes: &mut u64,
+) -> c_int {
+    use crate::langtype::{read_constraint, ReadConstraint};
+    match read_constraint(cstr(declared), cstr(actual), |name| crate::code::stored_parent(Some(library), name)) {
+        Some(ReadConstraint::Proven) => 0,
+        Some(ReadConstraint::BodyLength(required)) => {
+            *bytes = required;
+            1
+        }
+        _ => -1,
+    }
 }
 
 #[cfg(test)]

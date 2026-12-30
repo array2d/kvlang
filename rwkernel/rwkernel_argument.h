@@ -38,7 +38,7 @@ enum { RWKERNEL_INT64 = 1, RWKERNEL_BOOL = 2, RWKERNEL_FLOAT64 = 4, RWKERNEL_UTF
        RWKERNEL_INPLACE_ARRAY = 32, RWKERNEL_UTF8 = 64, RWKERNEL_ASCII = 128,
        RWKERNEL_INTEGER_MAP = 224, RWKERNEL_POSITION_MAP = 225, RWKERNEL_UTF32_VIEW = 226, RWKERNEL_WRITE_ARRAY = 227,
        RWKERNEL_ISNULLPTR = 228, RWKERNEL_READ_ARRAY = 229, RWKERNEL_STRUCTURE_VIEW = 230,
-       RWKERNEL_WRITE_TEXT = 231 };
+       RWKERNEL_WRITE_TEXT = 231, RWKERNEL_BODY_LENGTH = 232 };
 
 static inline int rwkernel_map_binding(uint8_t type) {
     return type == RWKERNEL_INTEGER_MAP || type == RWKERNEL_POSITION_MAP;
@@ -47,7 +47,8 @@ static inline int rwkernel_group_binding(uint8_t type) {
     return rwkernel_map_binding(type) || type == RWKERNEL_STRUCTURE_VIEW;
 }
 static inline int rwkernel_read_view(uint8_t type) {
-    return rwkernel_group_binding(type) || type == RWKERNEL_UTF32_VIEW || type == RWKERNEL_READ_ARRAY;
+    return rwkernel_group_binding(type) || type == RWKERNEL_UTF32_VIEW ||
+           type == RWKERNEL_READ_ARRAY || type == RWKERNEL_BODY_LENGTH;
 }
 enum { RWKERNEL_UNINITIALIZED = 254, RWKERNEL_UNBOUND = 255 };
 

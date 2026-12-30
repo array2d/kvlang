@@ -565,11 +565,36 @@ def verify_feature_lengths(store, handle, counts):
     print("PASS runtime array lengths in CUDA structure fields across upload, resume and release")
 
 
-def verify_shared_tensor(store, handle):
+def verify_tensor_reads(store, compile_cpu):
+    source = """def size_of(*[]bit #value) -> (*int64 #size) { xvalue/_bodylen(*value) -> *size }
+def size_of_tensor(*[4]float64 #data) -> (*int64 #size) { size_of(*data) -> *size }
+def checked_size(*[256]bit #data) -> (*int64 #size) { size_of(*data) -> *size }
+def descriptor_size(*[768]bit #data) -> () {}
+def select_read(*[4]float64 #data, *bool #element) -> (*int64 #result) {
+    if (*element) { _int64((*data)[0]) -> *result } else { size_of(*data) -> *result }
+}
+def metadata(*[4]float64 #data) -> () {
+    _println(xvalue/_langtype(*data), size_of_tensor(*data), checked_size(*data), select_read(*data, false))
+}
+def content(*[4]float64 #data) -> () { _println(select_read(*data, true)) }"""
+    subprocess.run([layout, "/dev/stdin", store], input=source, text=True, check=True)
+    bindings = ["--read=/weights"]
+    for compiled in range(1 + compile_cpu):
+        if compiled:
+            for name in ("size_of", "size_of_tensor", "checked_size", "select_read"):
+                subprocess.run([project / "bin/v9", "compile", store, "/lib/" + name], check=True)
+        assert execute(store, "/lib/metadata", bindings=bindings) == ["[4]float64 32 32 32"]
+        execute(store, "/lib/descriptor_size", error="[bit-width]", bindings=bindings)
+        site = execute(store, "/lib/content", error="[tensor-storage]", bindings=bindings)
+        assert "/lib/select_read/.text/" in site, site
+
+
+def verify_shared_tensor(store, handle, compile_cpu):
     key = b"/weights"
     destination = b"/output"
     execute(store, "/lib/tutorial/initialize_weights", bindings=["--write=/weights"])
     original = device_resource(handle, key, None, b"[4]float64")
+    verify_tensor_reads(store, compile_cpu)
     options = ["--read=/weights", "--write=/output"]
     identifier = execute(store, "/lib/tutorial/predict", 3, bindings=options)
     state = f"/vthread/@uint64:{identifier}/@uint32:1/state/".encode()
@@ -740,7 +765,7 @@ def run(options, temporary):
                 verify_launch_geometry(store, handle, target, launch)
                 verify_channel(store, examples, launch)
                 verify_feature_lengths(store, handle, counts)
-                verify_shared_tensor(store, handle)
+                verify_shared_tensor(store, handle, options.v9)
                 verify_external_release(store, handle)
                 verify_resume(store, handle, "dot_product", {"left": b"[4]float64", "right": b"[4]float64"},
                               ("product", b"[1]float64"), [5.5], ["5.5"])

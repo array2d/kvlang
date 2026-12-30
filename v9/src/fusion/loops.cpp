@@ -26,7 +26,8 @@ class Flow {
     bool loopInstruction(const Instruction &step) const {
         if (step.target == function.name || step.target == "_return") return false;
         if (!primitive(step.target) && !step.function && !step.utf32Access() && !numericConversion(step.target) &&
-            !arrayRead(step.target) && step.target != "ndarray/_set" && step.implementation != integerMemberLookup &&
+            !arrayRead(step.target) && step.target != "ndarray/_set" && step.target != "xvalue/_bodylen" &&
+            step.implementation != integerMemberLookup &&
             step.implementation != integerMemberAddress &&
             library.implementationTarget(step.target) != "compute")
             return false;
@@ -49,7 +50,7 @@ class Flow {
             if (step.target == "_isnullptr") {
                 if (index || !value.name.starts_with("[0,")) return false;
             } else if (utf32Pair(step.target) || (!index && step.utf32Access()) ||
-                       (step.function && readView(value.type)) ||
+                       ((step.function || step.target == "xvalue/_bodylen") && readView(value.type)) ||
                        (!index && (step.implementation == integerMemberLookup || step.implementation == integerMemberAddress) &&
                         rwkernel_map_binding(loopInput(value.type)))) {
                 if (!input || (value.name.empty() && !utf32Literal(value))) return false;

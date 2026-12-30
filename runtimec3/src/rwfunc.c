@@ -1445,10 +1445,12 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const RWKernel *kern
                 continue;
             }
             if (groups) originals[i] = path;
-            int status = lookup_key(frame->space, NULL, path.data, path.length, KVSPACE_KEY_BINARY, &operand);
+            int status = operand_slot(frame, NULL, path.data, path.length, KVSPACE_KEY_BINARY, &operand);
             if (status == -ENOENT) return reject_region(frame);
             if (status) return status;
         }
+        if (operand.storage == KVSPACE_STORAGE_DEVICE_MEMORY &&
+            (types[i] & ~RWKERNEL_OPTIONAL) != RWKERNEL_BODY_LENGTH) return reject_region(frame);
         if (i < reads) {
             REQUIRE_SUCCESS(read_view(frame, declared, &operand, PARAMETER_VIEW));
         } else if (!slot_type_matches(declared, operand.type)) return -EINVAL;
@@ -1458,6 +1460,9 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const RWKernel *kern
             KVLangGroupBinding *mapping = &arguments[next_view++].group;
             REQUIRE_SUCCESS(bind_group(frame->space, anchor, path, types[i], i >= reads, mapping));
             values[i] = (uintptr_t)mapping;
+        } else if (types[i] == RWKERNEL_BODY_LENGTH) {
+            if (i >= reads) return -EINVAL;
+            REQUIRE_SUCCESS(xvalue_body_length(&operand, &values[i]));
         } else if (types[i] == RWKERNEL_UTF32_VIEW) {
             if (i >= reads || !slot_string(operand)) return -EINVAL;
             values[i] = (uintptr_t)(operand.body.data - KVSPACE_XVALUE_HEAD_LEN);
@@ -1601,9 +1606,27 @@ static int execute(KVLangRuntime *runtime, Frame *frame, const RWKernel *kernel,
     } else {
         for (int i = 0; i < reads; ++i) {
             uint8_t expected = kernel->signature[i] & ~RWKERNEL_OPTIONAL;
-            const kvspace_anchor_t *parameters = kernel->page || rwkernel_read_view(expected) ? &kernel->parameters : NULL;
+            if (expected == RWKERNEL_BODY_LENGTH) {
+                Slot input;
+                REQUIRE_SUCCESS(resolve_operand(frame, -i - 1, &input, NULL, NULL, ORIGINAL_VALUE));
+                if (unbound_argument(input)) {
+                    arguments[i] = 0;
+                    types[i] = RWKERNEL_UNBOUND;
+                    continue;
+                }
+                Slice declared;
+                REQUIRE_SUCCESS(parameter_at(frame, &kernel->parameters, -i - 1, &declared, NULL));
+                REQUIRE_SUCCESS(check_read(frame, declared, input));
+                REQUIRE_SUCCESS(xvalue_body_length(&input, &arguments[i]));
+                types[i] = expected;
+                continue;
+            }
+            const kvspace_anchor_t *parameters = (kernel->flags & RWKERNEL_BOUND_FRAME) || rwkernel_read_view(expected)
+                                                    ? &kernel->parameters : NULL;
             ArgumentView *view = needs_view(expected) ? views++ : NULL;
-            REQUIRE_SUCCESS(read_operand(frame, -i - 1, &types[i], &arguments[i], view, parameters, device));
+            int status = read_operand(frame, -i - 1, &types[i], &arguments[i], view, parameters, device);
+            if (status == -EXDEV && (kernel->flags & RWKERNEL_BOUND_FRAME) && !device) return -ENOEXEC;
+            if (status) return status;
             if (rwkernel_group_binding(types[i])) REQUIRE_SUCCESS(check_group_outputs(frame, -i - 1, writes));
         }
     }
