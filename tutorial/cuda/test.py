@@ -268,6 +268,38 @@ def verify_architectures(store, handle, target, compile_cpu):
     print("PASS shared signature, architecture selection and rejection outside the declared scope")
 
 
+def verify_grouped_entry(store, handle, target):
+    group = "arithmetic/_forward"
+    operator = group + "/_add"
+    implementation = (directory / "_add.cu").read_text().replace("cuda/_add", operator)
+    register_variant(store, "_add.cu", implementation)
+    publish(store, operator, check_only=not target)
+    member = Definition(handle, operator)
+    source = b".src/gpu/nvidia/cuda/add.cu"
+    assert member.read(source) == implementation.encode()
+    if target:
+        binary = member.read(target.path)
+    forward = "def arithmetic/forward(*int64 #input) -> (*int64 #result) { *input + 1 -> *result }"
+    caller = """def arithmetic/calculate() -> () {
+        arithmetic/forward(40) -> value:int64
+        arithmetic/_forward/_add(value, 1) -> result:int64
+        _println(result)
+    }"""
+    for program, expected in [(forward + "\n" + caller, "42"), (forward.replace("+ 1", "+ 2"), "43")]:
+        subprocess.run([layout, "/dev/stdin", store], input=program, text=True, check=True)
+        parent = Definition(handle, group)
+        assert space.kvspaceResolveOffset(*parent.path(b".isa"), ctypes.byref(length())) == -errno.ENOENT
+        if target:
+            assert execute(store, "/lib/arithmetic/calculate") == [expected]
+        subprocess.run([project / "bin/v9", "compile", store, "/lib/arithmetic/forward"], check=True)
+        assert parent.read(b".isa").startswith(b"cpu/")
+        assert member.read(source) == implementation.encode()
+        if target:
+            assert member.read(b".isa") == target.architecture and member.read(target.path) == binary
+            assert execute(store, "/lib/arithmetic/calculate") == [expected]
+    print("PASS independent whole function and grouped CUDA operation")
+
+
 def verify_publisher(store, handle, target):
     definition = Definition(handle, "cuda/_dot4")
     for name, settings in [
@@ -684,6 +716,8 @@ def run(options, temporary):
                         *(f"/lib/cuda/{kernel.stem}" for kernel in kernels)], check=True)
         if not options.publish:
             verify_architectures(store, handle, target, options.v9)
+            if options.v9:
+                verify_grouped_entry(store, handle, target)
             verify_publisher(store, handle, target)
             publish(store, "cuda/_dot4", launch, check_only=options.layout_only)
             publish_features(store, counts, options.layout_only)

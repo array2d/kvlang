@@ -445,7 +445,8 @@ pub fn check_library_names(
         let mut path = key.as_str();
         let mut role = kind;
         while path != keytree::LIB_ROOT {
-            if let Some(known) = names.insert(path.to_owned(), role) {
+            let address = if role == kvkind::KIND_DEF_RWKERNEL { path.to_owned() } else { format!("{path}/") };
+            if let Some(known) = names.insert(address.clone(), role) {
                 if known != role {
                     return Err(format!("{path} 同时声明为 {known} 和 {role}"));
                 }
@@ -455,12 +456,10 @@ pub fn check_library_names(
                 break;
             }
             if let Some(kv) = store {
-                let directory = format!("{path}/");
-                let existing = match kv.langtype_of(&directory).as_str() {
-                    kvkind::KIND_DEF_STRUCT => kvkind::KIND_DEF_STRUCT,
-                    kvkind::KIND_RWFUNC => kvkind::KIND_RWFUNC,
-                    _ if kv.langtype_of(path) == kvkind::KIND_DEF_RWKERNEL => kvkind::KIND_DEF_RWKERNEL,
-                    _ if role != "lib" && !kv.list(&directory, false, true).is_empty() => "lib",
+                let stored = kv.langtype_of(&address);
+                let existing = match stored.as_str() {
+                    kind @ (kvkind::KIND_DEF_STRUCT | kvkind::KIND_RWFUNC | kvkind::KIND_DEF_RWKERNEL) => kind,
+                    _ if role != "lib" && address.ends_with('/') && !kv.list(&address, false, true).is_empty() => "lib",
                     _ => role,
                 };
                 if existing != role {
@@ -918,6 +917,12 @@ fn collect_rwkernel_declarations(kv: &Kv, key: &str, signature: &str, declaratio
     declarations.extend(scopes.iter().map(|scope| format!("{key} {signature}{}", ast::architecture_suffix(scope))));
 }
 
+const BINARY_GROUPS: [&str; 2] = ["cpu", "gpu"];
+
+fn binary_leaf(name: &str) -> bool {
+    !name.ends_with('/') && !name.starts_with('_')
+}
+
 fn collect_funcs(
     kv: &mut Kv,
     prefix: &str,
@@ -925,7 +930,11 @@ fn collect_funcs(
     funcs: &mut Vec<DumpFunc>,
     decls: &mut Vec<String>,
 ) {
+    let binaries = pkg.rsplit_once('/').is_some_and(|(owner, group)| {
+        BINARY_GROUPS.contains(&group) && symbol::rwkernel_instruction_has_prefix(owner)
+    });
     let children = kv.list(prefix, false, true).into_iter()
+        .filter(|name| !(name.starts_with('.') || binaries && binary_leaf(name)))
         .map(|name| name.trim_end_matches('/').to_string())
         .collect::<std::collections::BTreeSet<_>>();
     for base in children {
@@ -959,6 +968,7 @@ fn collect_funcs(
             let mut slots = Vec::new();
             collect_slots(kv, &parameters, "", &mut slots);
             decls.extend(slots.into_iter().map(|slot| format!("{parameters}{slot}")));
+            collect_funcs(kv, &dir_sub, &sub_pkg, funcs, decls);
         } else if !kv.list(&dir_sub, false, true).is_empty() {
             collect_funcs(kv, &dir_sub, &sub_pkg, funcs, decls);
         } else {
@@ -1062,9 +1072,10 @@ fn reconstruct_sig(kv: &Kv, dir: &str, name: &str, nr: i32, nw: i32, dynamic: bo
 }
 
 fn write_parameters(kv: &mut Kv, base: &str, signature: &FuncSig) -> Result<(), String> {
-    kv.mkindex(&format!("{base}/"))?;
     let directory = keytree::lib_parameter_dir(base);
-    kv.mkindex(&directory)?;
+    for (end, _) in directory.match_indices('/').skip(2) {
+        kv.mkindex(&directory[..=end])?;
+    }
     let table = kv.coordinates(&directory)?;
     visit_parameters(signature, |key, kind, bytes| table.write(key, kind, bytes))
 }
@@ -1596,6 +1607,27 @@ fn matching_tables(kv: &Kv, base: &str, function: &AnalyzedFunc, structs: &lower
     Ok(true)
 }
 
+fn invalidate_compiled_function(kv: &mut Kv, name: &str) -> Result<(), String> {
+    let generated = keytree::lib_symbol(&symbol::rwkernel_instruction_prefixed_name(name));
+    let existing = kv.get_one(&generated);
+    if ffi::wire_langtype(&existing).as_deref() == Some(kvkind::KIND_DEF_RWKERNEL)
+        && kvkind::body(&existing).get(5..) == Some(name.as_bytes())
+    {
+        kv.del(&generated)?;
+        kv.del_tree(&keytree::lib_parameter_dir(&generated))?;
+        kv.del(&format!("{generated}/.isa"))?;
+        for group in BINARY_GROUPS {
+            let directory = format!("{generated}/{group}/");
+            if !kv.langtype_of(&directory).is_empty() { continue; }
+            for binary in kv.list(&directory, false, true).into_iter().filter(|name| binary_leaf(name)) {
+                kv.del(&format!("{directory}{binary}"))?;
+            }
+            if kv.list(&directory, false, true).is_empty() { kv.del(&directory)?; }
+        }
+    }
+    Ok(())
+}
+
 fn write_func(
     kv: &mut Kv,
     a: &AnalyzedFunc,
@@ -1609,14 +1641,7 @@ fn write_func(
     if let Some(source) = source {
         if unchanged_function(kv, &func_dir, a, structs, source)? { return Ok(()); }
     }
-    let generated = keytree::lib_symbol(&symbol::rwkernel_instruction_prefixed_name(&name));
-    let existing = kv.get_one(&generated);
-    if ffi::wire_langtype(&existing).as_deref() == Some(kvkind::KIND_DEF_RWKERNEL)
-        && kvkind::body(&existing).get(5..) == Some(name.as_bytes())
-    {
-        kv.del_tree(&format!("{generated}/"))?;
-        kv.del(&generated)?;
-    }
+    invalidate_compiled_function(kv, &name)?;
     let ctime_key = format!("{func_dir}/‥ctime");
     let ctime = next_ctime(kv, &ctime_key)?;
 
@@ -1724,6 +1749,10 @@ pub fn unchanged_declaration(kv: &Kv, signature: &FuncSig, registering: bool) ->
 }
 
 pub fn publish_definition(kv: &mut Kv, name: &str, source: &str) -> Result<(), String> {
+    let entry = symbol::rwkernel_instruction_prefixed_name(source);
+    if name != entry {
+        return Err(format!("{source}: whole function entry must be {entry}, got {name}"));
+    }
     let base = keytree::lib_symbol(name);
     check_library_names(Some(kv), [(base.clone(), kvkind::KIND_DEF_RWKERNEL)])?;
     let existing = kv.get_one(&base);

@@ -400,3 +400,64 @@ fn registration_and_digest_accept_only_standalone_implementations() {
         Some(source_digest(path, source).unwrap().as_slice())
     );
 }
+
+#[test]
+fn whole_function_and_member_kernels_are_independent() {
+    use kvlanglayout::{code::publish_definition, ffi::new_char_byte, printlib};
+    use rwkernellayout::register_rwkernel;
+
+    let source = "def model/forward(*int64 #input) -> (*int64 #out) { *input + 1 -> *out }";
+    let cuda = include_str!("../../tutorial/cuda/_add.cu").replace("cuda/_add", "model/_forward/_add");
+    let root = "/lib/model/_forward";
+    let add = |store: &mut Kv| register_rwkernel(store, "_add.cu".as_ref(), "nvcc", &cuda, false).unwrap();
+    let publish = |store: &mut Kv| publish_definition(store, "model/_forward", "model/forward").unwrap();
+    for member_first in [true, false] {
+        let (_store, mut library) = fresh_kv("compiled_and_group");
+        compile(&mut library, source).unwrap();
+        let wrong = publish_definition(&mut library, "model/_forward/_add", "model/forward").unwrap_err();
+        assert!(wrong.contains("whole function entry must be model/_forward"), "{wrong}");
+        assert!(library.get_one("/lib/model/_forward/_add").is_empty());
+        if member_first {
+            add(&mut library);
+            publish(&mut library);
+        } else {
+            publish(&mut library);
+            add(&mut library);
+        }
+        let nested = cuda.replace("_forward/_add", "_forward/cpu/_add");
+        register_rwkernel(&mut library, "_add.cu".as_ref(), "nvcc", &nested, false).unwrap();
+        new_char_byte(&mut library, &format!("{root}/.isa"), b"cpu/x86/x86_64", "[]char/utf8").unwrap();
+        new_char_byte(&mut library, &format!("{root}/cpu/x86_64"), b"cpu", "[3]uint8").unwrap();
+        new_char_byte(&mut library, &format!("{root}/_add/.isa"), b"gpu/nvidia/turing/sm_75", "[]char/utf8").unwrap();
+        new_char_byte(&mut library, &format!("{root}/_add/gpu/sm_75"), b"gpu", "[3]uint8").unwrap();
+        let member = |store: &Kv| {
+            [
+                "/cpu/_add",
+                "/cpu/_add/.src/gpu/nvidia/cuda/add.cu",
+                "/cpu/_add/.param/@[2]int32:0,-2",
+                "/_add",
+                "/_add/.param/@[2]int32:0,-2",
+                "/_add/.src/gpu/nvidia/cuda/add.cu",
+                "/_add/.implementation/gpu/nvidia/cuda/‥ctime",
+                "/_add/.isa",
+                "/_add/gpu/sm_75",
+            ]
+            .map(|suffix| store.get_one(&format!("{root}{suffix}")))
+        };
+        let before = member(&library);
+        assert!(before.iter().all(|value| !value.is_empty()));
+        assert!(library.get_one(&format!("{root}/.param/@[2]int32:0,-2")).is_empty());
+        let listing = printlib(&mut library, root);
+        assert!(listing.contains("def model/_forward("), "{listing}");
+        assert!(listing.contains("def model/_forward/_add("), "{listing}");
+        assert!(listing.contains("def model/_forward/cpu/_add("), "{listing}");
+        assert!(!listing.contains("cpu/x86_64") && !listing.contains("gpu/sm_75"), "{listing}");
+        compile(&mut library, &source.replace("+ 1", "+ 2")).unwrap();
+        for suffix in ["", "/.param/@[2]int32:0,-1", "/.isa", "/cpu/x86_64"] {
+            assert!(library.get_one(&format!("{root}{suffix}")).is_empty(), "{suffix}");
+        }
+        assert_eq!(member(&library), before);
+        publish(&mut library);
+        assert_eq!(member(&library), before);
+    }
+}
