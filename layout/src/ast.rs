@@ -514,17 +514,17 @@ impl Expr {
             let fields = group_literal(&self.args[1..], true);
             return format!("{prototype} {fields}");
         }
-        let p = symbol::lookup(&self.op).precedence;
-        if p > 0 && self.args.len() == 2 {
-            let left = self.args[0].string_prec(p);
-            let right = self.args[1].string_prec(p + 1);
+        let operator = symbol::lookup(&self.op);
+        if operator.precedence > 0 && self.args.len() == 2 {
+            let left = self.args[0].string_prec(operator.precedence);
+            let right = self.args[1].string_prec(operator.precedence + 1);
             let s = format!("{left} {} {right}", self.op);
-            if outer_prec > p {
+            if outer_prec > operator.precedence {
                 return format!("({s})");
             }
             return s;
         }
-        if self.args.len() == 1 && is_operator_char(self.op.as_bytes()[0]) {
+        if operator.unary && self.args.len() == 1 {
             return format!("{}{}", self.op, self.args[0].string_prec(200));
         }
         let args: Vec<String> = self.args.iter().map(|a| a.to_string()).collect();

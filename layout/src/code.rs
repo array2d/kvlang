@@ -2988,6 +2988,12 @@ mod tests {
     }
 
     #[test]
+    fn format_one_element_and_fill_arrays() {
+        let source = "lib shapes/ { def values() -> () { x:int64 = 2\na:[1]int64 = [3]\nb:[1]int64 = [-x]\nc:[4]int64 = [7...] } }";
+        roundtrip(source);
+    }
+
+    #[test]
     fn format_preserves_lib() {
         let nested = "lib 数学/ { lib 几何/ { def area() -> () {} } }";
         let flat = "lib 数学/几何/{ def area() -> () {} }";
