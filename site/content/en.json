@@ -98,7 +98,7 @@
       {
         "featureClass": "feature",
         "title": "Structures",
-        "body": "A structure such as <code class=\"tok-struct\">Point/</code> defines a set of fields. Declare an instance with <code>p/:Point/</code> and access a field with <code>p/x</code>.",
+        "body": "Structures and maps are value groups. Their names end in <code>/</code>. Define fields in <code class=\"tok-group\">Point/</code>, declare an instance with <code>p/:Point/</code> and read a field with <code>p/x</code>.",
         "code": "def Point/ {\n\tx:int64=0\n\ty:int64=0\n}\n\ndef test() -> () {\n\tp/:Point/ = {x=3 y=4}\n\t_println(p/x)\n\t_println(p/y)\n\t5 -> p/x\n\t_println(p/x)\n}",
         "source": "tutorial/cpu/16-runtimec-corpus/member/static_key.kv",
         "language": "kvlang"
@@ -106,7 +106,7 @@
       {
         "featureClass": "feature",
         "title": "map",
-        "body": "A group name ends in <code>/</code>. The key type goes in single quotes, followed by the value type. <code>names/{key}</code> selects a member dynamically.",
+        "body": "In the declaration of <code class=\"tok-group\">names/</code>, the key type goes in single quotes, followed by the value type. <code>names/{key}</code> selects a member using the value of <code>key</code>.",
         "code": "def test() -> () {\n    names/:'[]char/utf32'int64 = {}\n    names/a = 10\n    key:[]char/utf32 = \"a\"\n    names/{key} -> value:int64\n    numbers/:'int64'int64 = {}\n    value -> numbers/200\n    _println(numbers/200)\n}",
         "source": "stdlib/kvlang/spec/03-类型系统/14-map容器.kv",
         "language": "kvlang"

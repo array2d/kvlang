@@ -8,10 +8,9 @@ const patterns = {
   raw: /r#*"/.source,
   string: /"(?:\\.|[^"\\])*"/.source,
   nickname: /#[\p{L}\p{N}_]+(?:\/\*{1,2})?/u.source,
-  map: /'[^'\n]+'/.source,
+  group: [/'[^'\n]+'/.source, qualifiedName + /\/(?=[\s,):;|={}]|$)/.source].join("|"),
   path: /\/[\p{L}\p{N}_.-]+(?:\/[\p{L}\p{N}_.-]+)*(?:\/\[[\d,-]+\]|\/(?![/*]))?/u.source,
   type: /(?:\[[\d,+]*\])?(?:u?int(?:8|16|32|64)|float(?:32|64)|bool|char(?:\/(?:ascii|utf8|utf32))?)(?![\p{L}\p{N}_])/u.source,
-  group: qualifiedName + /\/(?=[\s,):;|=}]|$)/.source,
   name: qualifiedName,
   number: /0[xX][a-f\dA-F]+|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/.source,
   operator: /->|[-+*/%=!<>&|×÷≤≥≠√]/.source,
@@ -34,17 +33,20 @@ function blockEnd(source: string, start: number): number {
   return source.length;
 }
 
-function nameKind(name: string, following: string): string {
+function nameKind(name: string, previous: string, following: string): string {
+  if (previous === "lib" || previous === "on") return "path";
+  if (previous === "rwfunc") return "function";
   if (keywords.has(name)) return "keyword";
   if (name === "true" || name === "false" || name === "None") return "literal";
-  if (/(^|\/)_.+/.test(name)) return "kernel";
+  if (/(^|\/)_[^/]+$/.test(name)) return "kernel";
   if (/^\s*\(/.test(following)) return "function";
-  if (name === "map" || name === "struct") return name;
+  if (name === "map" || name === "struct") return "group";
   return name.includes("/") ? "path" : "";
 }
 
 export function highlightKv(source: string): string {
   let output = "";
+  let previous = "";
   let position = 0;
   token.lastIndex = 0;
   for (let match; (match = token.exec(source)); ) {
@@ -59,10 +61,8 @@ export function highlightKv(source: string): string {
       token.lastIndex = end < 0 ? source.length : end + delimiter.length;
       kind = "string";
     }
-    const following = source.slice(token.lastIndex);
-    if (groups.name) {
-      kind = /\brwfunc\s+$/.test(source.slice(0, match.index)) ? "function" : nameKind(groups.name, following);
-    }
+    if (groups.name) kind = nameKind(groups.name, previous, source.slice(token.lastIndex));
+    previous = groups.name ?? "";
     position = token.lastIndex;
     const text = escapeHtml(source.slice(match.index, position));
     output += kind ? `<span class="tok-${kind}">${text}</span>` : text;
