@@ -24,6 +24,7 @@ from tutorial.test import _compare_lines, parse_expects
 
 extension = "dylib" if sys.platform == "darwin" else "so"
 layout = project / "bin/kvlanglayout"
+registration = project / "bin/rwkernellayout"
 publisher = project / "bin/rwkernelcuda"
 runner = project / "bin/kvlang"
 space = ctypes.CDLL(str(project / f"lib/libkvspace.{extension}"))
@@ -154,36 +155,41 @@ def publish(store, name, launch=None, *, check_only=False):
     subprocess.run(command, check=True)
 
 
+def register_variant(store, filename, source):
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / filename
+        path.write_text(source)
+        compiler = "nvcc" if path.suffix == ".cu" else "clang"
+        subprocess.run([registration, store, compiler, path], check=True)
+
+
 def verify_architectures(store, handle, target, compile_cpu):
-    signature = 'def arithmetic/_sum(int64 #left, int64 #right) -> (int64 #result)'
-    host = '''{ c = r#"#include <stdint.h>
-static uint64_t rwkernel_sum(uint64_t left, uint64_t right) { return left + right; }"# }'''
-    device = '''{ cuda = r#"#include <stdint.h>
-extern "C" __global__ void _sum(const uint64_t *reads, uint64_t *writes, uint64_t rows) {
-    uint64_t index = blockIdx.x * blockDim.x + threadIdx.x;
-    if (index < rows) writes[index] = reads[2 * index] + reads[2 * index + 1];
-}"# }'''
+    host = (project / "rwkernel/_bitxor.c").read_text().replace("def _bitxor(", "def arithmetic/_add(")
+    host = host.replace("rwkernel_bitxor", "rwkernel_add").replace("left ^ right", "left + right")
+    device = (directory / "_add.cu").read_text().replace("def cuda/_add(", "def arithmetic/_add(")
     nvidia = "gpu/nvidia"
     hopper = nvidia + "/hopper/sm_90"
     turing = nvidia + "/turing/sm_75"
-    name = "/lib/arithmetic/_sum"
+    name = "/lib/arithmetic/_add"
     caller = '''def total(*int64 #left, *int64 #right) -> (*int64 #result) {
-        arithmetic/_sum(*left, *right) -> *result
+        arithmetic/_add(*left, *right) -> *result
     }
     def calculate() -> () {
         total(17, 25) -> answer:int64
         _println(answer)
     }'''
 
-    def register(*parts):
-        subprocess.run([layout, "/dev/stdin", store], input="\n".join(parts), text=True, check=True)
+    def program(source):
+        subprocess.run([layout, "/dev/stdin", store], input=source, text=True, check=True)
 
     def select(architecture):
         return subprocess.run([publisher, "check", store, "--arch=" + architecture, name],
                               text=True, capture_output=True)
 
-    register(signature + " " + host, signature + " on " + hopper + " " + device, caller)
-    entry = Definition(handle, "arithmetic/_sum")
+    register_variant(store, "_add.c", host)
+    register_variant(store, "_add.cu", device.replace("on " + nvidia, "on " + hopper))
+    program(caller)
+    entry = Definition(handle, "arithmetic/_add")
     assert space.kvspaceResolveOffset(*entry.path(b".isa"), ctypes.byref(length())) == -errno.ENOENT
     for other in (turing, hopper + "0"):
         result = select(other)
@@ -191,9 +197,9 @@ extern "C" __global__ void _sum(const uint64_t *reads, uint64_t *writes, uint64_
     if target and target.architecture.decode() != hopper:
         rejected = subprocess.run([publisher, "publish", store, name], capture_output=True)
         assert rejected.returncode and target.architecture in rejected.stderr, rejected
-    register(signature + " on " + nvidia + " " + device)
+    register_variant(store, "_add.cu", device)
     source = "def sum_source(*int64 #left, *int64 #right) -> (*int64 #result) { *left + *right -> *result }"
-    register(source)
+    program(source)
     created, = struct.unpack("<q", Definition(handle, "sum_source").read("‥ctime".encode()))
     dependency = f"--depends=/lib/sum_source@{created}"
     total, = struct.unpack("<q", Definition(handle, "total").read("‥ctime".encode()))
@@ -218,7 +224,7 @@ extern "C" __global__ void _sum(const uint64_t *reads, uint64_t *writes, uint64_
         assert invalid.returncode and "invalid NVIDIA architecture" in invalid.stderr, invalid
     for architecture, selected in ((turing, nvidia), (hopper, hopper), (hopper + "0", nvidia)):
         result = select(architecture)
-        assert not result.returncode and result.stdout.rstrip().endswith(f".src/{selected}/cuda/sum.cu"), result
+        assert not result.returncode and result.stdout.rstrip().endswith(f".src/{selected}/cuda/add.cu"), result
     if compile_cpu:
         compiler = project / "bin/v9"
         subprocess.run([compiler, "compile", store, name], check=True)
@@ -228,13 +234,13 @@ extern "C" __global__ void _sum(const uint64_t *reads, uint64_t *writes, uint64_
         assert Definition(handle, "_total").read(b".isa") == native
         assert execute(store, "/lib/calculate") == ["42"]
         specific = host.replace("left + right", "right + left")
-        register(signature + " on " + native.decode() + " " + specific)
+        register_variant(store, "_add.c", specific.replace("\n", " on " + native.decode() + "\n", 1))
         assert space.kvspaceResolveOffset(*entry.path(b".isa"), ctypes.byref(length())) == -errno.ENOENT
         invalidated = subprocess.run([runner, "run", store, "/lib/calculate"], capture_output=True)
         assert invalidated.returncode and not invalidated.stdout, invalidated
         compiled = subprocess.run([compiler, "compile", store, name, "-Rpass=fusion"], capture_output=True, check=True)
-        assert b".src/" + native + b"/c/sum.c" in compiled.stderr
-        register(signature + " " + host.replace("left + right", "left + (right)"))
+        assert b".src/" + native + b"/c/add.c" in compiled.stderr
+        register_variant(store, "_add.c", host.replace("left + right", "left + (right)"))
         assert entry.read(b".isa") == native
         subprocess.run([compiler, "compile", store, "/lib/total"], check=True)
         assert execute(store, "/lib/calculate") == ["42"]
@@ -246,7 +252,7 @@ extern "C" __global__ void _sum(const uint64_t *reads, uint64_t *writes, uint64_
         rejected = subprocess.run([publisher, "publish", store, "--arch=" + other, name], capture_output=True)
         assert rejected.returncode and target.architecture in rejected.stderr, rejected
         assert entry.read(b".isa") == target.architecture
-        register(source.replace("+", "-"))
+        program(source.replace("+", "-"))
         invalidated = subprocess.run([runner, "run", store, "/lib/calculate"], capture_output=True)
         assert invalidated.returncode and not invalidated.stdout, invalidated
         rejected = subprocess.run([publisher, "publish", store, dependency, name], capture_output=True)
@@ -260,6 +266,38 @@ extern "C" __global__ void _sum(const uint64_t *reads, uint64_t *writes, uint64_
             assert entry.read(b".isa") == native
             assert execute(store, "/lib/calculate") == ["42"]
     print("PASS shared signature, architecture selection and rejection outside the declared scope")
+
+
+def verify_grouped_entry(store, handle, target):
+    group = "arithmetic/_forward"
+    operator = group + "/_add"
+    implementation = (directory / "_add.cu").read_text().replace("cuda/_add", operator)
+    register_variant(store, "_add.cu", implementation)
+    publish(store, operator, check_only=not target)
+    member = Definition(handle, operator)
+    source = b".src/gpu/nvidia/cuda/add.cu"
+    assert member.read(source) == implementation.encode()
+    if target:
+        binary = member.read(target.path)
+    forward = "def arithmetic/forward(*int64 #input) -> (*int64 #result) { *input + 1 -> *result }"
+    caller = """def arithmetic/calculate() -> () {
+        arithmetic/forward(40) -> value:int64
+        arithmetic/_forward/_add(value, 1) -> result:int64
+        _println(result)
+    }"""
+    for program, expected in [(forward + "\n" + caller, "42"), (forward.replace("+ 1", "+ 2"), "43")]:
+        subprocess.run([layout, "/dev/stdin", store], input=program, text=True, check=True)
+        parent = Definition(handle, group)
+        assert space.kvspaceResolveOffset(*parent.path(b".isa"), ctypes.byref(length())) == -errno.ENOENT
+        if target:
+            assert execute(store, "/lib/arithmetic/calculate") == [expected]
+        subprocess.run([project / "bin/v9", "compile", store, "/lib/arithmetic/forward"], check=True)
+        assert parent.read(b".isa").startswith(b"cpu/")
+        assert member.read(source) == implementation.encode()
+        if target:
+            assert member.read(b".isa") == target.architecture and member.read(target.path) == binary
+            assert execute(store, "/lib/arithmetic/calculate") == [expected]
+    print("PASS independent whole function and grouped CUDA operation")
 
 
 def verify_publisher(store, handle, target):
@@ -393,16 +431,18 @@ def verify_channel(store, examples, shape):
             matches, reason = _compare_lines(expected, invoke(f"/lib/{name}"))
             if not matches:
                 raise AssertionError(f"{example.name} {reason}")
-        assert invoke("/lib/pairs").splitlines() == ["3.0 8.0"]
-        layout_pairs(store, "+")
-        assert invoke("/lib/pairs").splitlines() == ["3.0 8.0"]
-        layout_pairs(store, "-")
-        invoke("/lib/pairs", errno.ESTALE)
-        publish(store, "cuda/_pairs", shape)
-        assert invoke("/lib/pairs").splitlines() == ["-1.0 -2.0"]
-        layout_pairs(store, "+")
-        publish(store, "cuda/_pairs", shape)
-        assert invoke("/lib/pairs").splitlines() == ["3.0 8.0"]
+        source = directory / "_dot4.cu"
+        entry = "/lib/tutorial/dot_product"
+        assert invoke(entry).splitlines() == ["5.5"]
+        subprocess.run([registration, store, "nvcc", source], check=True)
+        assert invoke(entry).splitlines() == ["5.5"]
+        register_variant(store, source.name, source.read_text().replace("+= left", "-= left"))
+        invoke(entry, errno.ESTALE)
+        publish(store, "cuda/_dot4", shape)
+        assert invoke(entry).splitlines() == ["-5.5"]
+        subprocess.run([registration, store, "nvcc", source], check=True)
+        publish(store, "cuda/_dot4", shape)
+        assert invoke(entry).splitlines() == ["5.5"]
         diagnostics.seek(0)
         assert diagnostics.read().count(b"[stale-entry]") == 1
     print("PASS cancellation, deferred starts, unchanged and replaced CUDA programs in one process")
@@ -471,47 +511,24 @@ def verify_resume(store, handle, example, inputs, output, expected, printed):
     print(f"PASS {example} vid={identifier} across four processes")
 
 
-def layout_pairs(store, operation):
-    source = '''def cuda/_pairs([4]float64 #values) -> ([2]float64 #sums) on gpu/nvidia {
-        cuda = r#"extern "C" __global__ void _pairs(const double *values, double *sums) {
-    extern __shared__ double pair[];
-    unsigned member = threadIdx.y;
-    pair[member] = values[2 * blockIdx.y + member];
-    __syncthreads();
-    if (!member) sums[blockIdx.y] = pair[0] %s pair[1];
-}"#
-    }
-    def pairs() -> () {
-        cuda/_fill4(1.0, 2.0, 3.0, 5.0) -> input:[4]float64
-        cuda/_pairs(input) -> sums:[2]float64
-        cuda/_d2h(sums) -> result:[2]float64
-        _println(result[0], result[1])
-    }''' % operation
-    subprocess.run([layout, "/dev/stdin", store], input=source, text=True, check=True)
-
-
 def verify_launch_geometry(store, handle, target, shape):
-    assert execute(store, "/lib/pairs") == ["3.0 8.0"]
-    address = address_of(*Definition(handle, "cuda/_pairs").path(target.path))
+    assert execute(store, "/lib/tutorial/dot_product") == ["5.5"]
+    address = address_of(*Definition(handle, "cuda/_dot4").path(target.path))
     size, attributes = struct.unpack("<QH", ctypes.string_at(address, 10))
     record = address + header_size + size + attributes - 28
     assert ctypes.string_at(record, 28) == struct.pack("<7I", *shape)
     for invalid in [(1, 0, 1, 1, 2, 1, 16), (1, 2, 1, 1024, 2, 1, 16), (1, 2, 1, 1, 2, 1, 1 << 30)]:
         ctypes.memmove(record, struct.pack("<7I", *invalid), 28)
-        execute(store, "/lib/pairs", error="[invalid-entry]")
+        execute(store, "/lib/tutorial/dot_product", error="[invalid-entry]")
     ctypes.memmove(record, struct.pack("<7I", *shape), 28)
-    assert execute(store, "/lib/pairs") == ["3.0 8.0"]
-    print("PASS inline CUDA source, two-dimensional launch, shared memory and invalid dimensions")
+    assert execute(store, "/lib/tutorial/dot_product") == ["5.5"]
+    print("PASS two-dimensional launch, shared memory size and invalid dimensions")
 
 
 def publish_features(store, counts, check_only):
-    source = '''def cuda/_scale(float64 #factor) -> (inplace []float64 #values) on gpu/nvidia {
-        cuda = r#"extern "C" __global__ void _scale(double factor, double *values, unsigned long long count) {
-    unsigned index = blockIdx.x * blockDim.x + threadIdx.x;
-    if (index < count) values[index] *= factor;
-}"#
-    }
-    def Features/ {
+    activation = (directory / "_relu.cu").read_text().replace("cuda/_relu", "features/_relu").replace("[+]", "[]")
+    register_variant(store, "_relu.cu", activation)
+    source = '''def Features/ {
         values:[]float64
     }
     def upload_features(*[]float64 #input) -> (*Features/ #state) {
@@ -519,14 +536,14 @@ def publish_features(store, counts, check_only):
     }
     def activate_features(*[]float64 #input) -> (*[]float64 #output) {
         upload_features(*input) -> state/:Features/
-        cuda/_scale(2.0) -> state/values
+        features/_relu() -> state/values
         cuda/_d2h(state/values) -> *output
     }'''
     for count in counts:
         values = ", ".join(str(float(index - 1)) for index in range(count))
         source += f'\ndef values{count}() -> (*[]float64 #out) {{ ndarray/_fill({values}) -> *out }}'
     subprocess.run([layout, "/dev/stdin", store], input=source, text=True, check=True)
-    publish(store, "cuda/_scale", check_only=check_only)
+    publish(store, "features/_relu", check_only=check_only)
 
 
 def verify_feature_lengths(store, handle, counts):
@@ -544,7 +561,7 @@ def verify_feature_lengths(store, handle, counts):
         destination = f"/output{count}".encode()
         address = address_of(handle, destination, len(destination), None, text_strict)
         result = struct.unpack(f"<{count}d", ctypes.string_at(address + header_size, count * 8))
-        assert result == tuple(2 * (index - 1) for index in range(count))
+        assert result == tuple(max(0, index - 1) for index in range(count))
     print("PASS runtime array lengths in CUDA structure fields across upload, resume and release")
 
 
@@ -676,8 +693,8 @@ def run(options, temporary):
     store = f"shm://{destination}/library"
     kernels = sorted(directory.glob("_*.cu"))
     examples = []
-    subprocess.run([layout, "rwkernel", store, "clang", *sorted((project / "rwkernel").rglob("_*.c"))], check=True)
-    subprocess.run([layout, "rwkernel", store, "nvcc", *kernels], check=True)
+    subprocess.run([registration, store, "clang", *sorted((project / "rwkernel").rglob("_*.c"))], check=True)
+    subprocess.run([registration, store, "nvcc", *kernels], check=True)
     for example in sorted(directory.glob("*.kv")):
         name = example.stem.split("-", 1)[1].replace("-", "_")
         expected = parse_expects(example)
@@ -699,9 +716,10 @@ def run(options, temporary):
                         *(f"/lib/cuda/{kernel.stem}" for kernel in kernels)], check=True)
         if not options.publish:
             verify_architectures(store, handle, target, options.v9)
+            if options.v9:
+                verify_grouped_entry(store, handle, target)
             verify_publisher(store, handle, target)
-            layout_pairs(store, "+")
-            publish(store, "cuda/_pairs", launch, check_only=options.layout_only)
+            publish(store, "cuda/_dot4", launch, check_only=options.layout_only)
             publish_features(store, counts, options.layout_only)
     finally:
         space.kvspaceClose(handle)

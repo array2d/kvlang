@@ -38,14 +38,14 @@ jobs:
           echo "KVSPACE_SRC=$KVSPACE_SRC" >> "$GITHUB_ENV"
           git clone --depth 1 --branch "$version" https://github.com/array2d/kvspace.git "$KVSPACE_SRC"
           "$KVSPACE_SRC/ci/deps.sh"
-          make layout runtimec3 kvspace-cli v9 KVSPACE_SRC="$KVSPACE_SRC"
+          make kvlanglayout rwkernellayout runtimec3 kvspace-cli v9 KVSPACE_SRC="$KVSPACE_SRC"
           make stale-gate
-      - name: Package runtimec3, layout, v9 and KVSpace
+      - name: Package runtimec3, kvlanglayout, rwkernellayout, v9 and KVSpace
         run: |
           set -euo pipefail
           package="kvlang-abi-$ABI_VERSION-${{ matrix.target }}"
           mkdir -p "$package"/{bin,lib,include}
-          cp bin/{kvlang,kvlanglayout,kvspace,v9} "$package/bin/"
+          cp bin/{kvlang,kvlanglayout,rwkernellayout,kvspace,v9} "$package/bin/"
           cp -R build/dependencies/include/kvlangxvalue "$KVSPACE_SRC/include/kvspace" "$package/include/"
           cp runtimec3/include/kvlang_runtime.h rwkernel/*.h "$package/include/"
           cmake --install build/v9 --prefix "$PWD/$package" --component Development
@@ -73,7 +73,7 @@ jobs:
           KVSPACE="$store" bin/kvspace mkindex /t/
           KVSPACE="$store" bin/kvspace head /t/ | grep -F 'bodylen=0'
           kernels=(rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c)
-          bin/kvlanglayout rwkernel "$store" clang "${kernels[@]}"
+          bin/rwkernellayout "$store" clang "${kernels[@]}"
           sed 's/__SCALE__/2000/g' "$RUNNER_TEMP/cases/iops/iops.kv" | bin/kvlanglayout /dev/stdin "$store"
           bin/kvlang run "$store" /lib/test | grep -Fx 'iops a = 2000'
           bin/v9 compile "$store" /lib/_abs

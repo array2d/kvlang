@@ -1,16 +1,16 @@
 # 从普通函数到 CPU 读写码
 
-[核心律法](../../stdlib/kvlang/spec/corespec.txt) 定义语言语义。本文记录当前 layout、v9 和 runtimec3 如何通过同一个 KVSpace 交换程序、编译产物和执行状态。
+[核心律法](../../stdlib/kvlang/spec/corespec.txt) 定义语言语义。本文记录当前 kvlanglayout、rwkernellayout、v9 和 runtimec3 如何通过同一个 KVSpace 交换程序、编译产物和执行状态。
 
 ## 先跑一次完整调用
 
-在仓库根目录构建好 `bin/kvlanglayout`、`bin/v9`、`bin/kvlang` 和 `bin/kvspace`，用一个临时 KVSpace 观察编译前后的同一调用。
+在仓库根目录构建好 `bin/kvlanglayout`、`bin/rwkernellayout`、`bin/v9`、`bin/kvlang` 和 `bin/kvspace`，用一个临时 KVSpace 观察编译前后的同一调用。
 
 ```sh
 set -eu
 work=$(mktemp -d)
 store="shm://$work/library"
-bin/kvlanglayout rwkernel "$store" clang rwkernel/_max.c rwkernel/_println.c
+bin/rwkernellayout "$store" clang rwkernel/_max.c rwkernel/_println.c
 bin/kvlanglayout /dev/stdin "$store" <<'KV'
 lib math/ {
     def positive_part(*int64 #value) -> (*int64 #result) {
@@ -48,7 +48,7 @@ KVSPACE="$store" bin/kvspace tree /lib/math/_positive_part/
 
 `make runtimec3` 同时构建 `bin/v9` 和 `lib/libv9.so`，macOS 上动态库名为 `libv9.dylib`。两种入口共用编译、校验和发布逻辑。runtimec3 直接链接 libv9，进程启动时一并加载 LLVM 和 Clang。
 
-已有 [LayoutLibrary](../../layout/include/kvlang/layout.h) 的调用方可以直接借用连接。下面的函数将上例的编译产物发布到同一个 KVSpace。
+已有 [LayoutLibrary](../../kvlanglayout/include/kvlang/layout.h) 的调用方可以直接借用连接。下面的函数将上例的编译产物发布到同一个 KVSpace。
 
 ```c
 #include <kvlang/layout.h>
@@ -92,7 +92,7 @@ int compile_positive_part(LayoutLibrary *library) {
 
 `.param/` 是签名依据。每位的值体由一字节标志、类型、零字节和别名组成。按需还原签名，不另存 `.def`。布局纯源码时不写 `.isa`。编译普通函数时只去掉形参类型的最外层 `*`，保留所有位置、别名、`optional` 和 `inplace`。
 
-指令第零列先存两个小端 16 位读写数量和一个标志字节，正行再接完整调用名。第 i 个读参用负列，写参用正列。第零行是定义，正行是实际指令。layout 为顶层语句生成的初始化入口没有虚构的 `.src`。
+指令第零列先存两个小端 16 位读写数量和一个标志字节，正行再接完整调用名。第 i 个读参用负列，写参用正列。第零行是定义，正行是实际指令。kvlanglayout 为顶层语句生成的初始化入口没有虚构的 `.src`。
 
 ## 编译器能证明什么
 
@@ -101,6 +101,8 @@ int compile_positive_part(LayoutLibrary *library) {
 3. 整函数可编译时，调用名末段加一个 `_`。独立手写的同名读写码与编译产物冲突时拒绝登记。局部融合在原函数下按 `.region/<入口行>/cpu/<架构末段>` 发布，保留解释入口。
 4. 局部标量的读取与普通写参的写入先按控制流检查。遇到分支合流，v9 让 LLVM 消去不可达的未赋值路径，再用 Clang 的布尔求解器检查剩余路径的支配条件。仍不能证明时，读取诊断定位到具体读槽，缺少写入的诊断定位到写参定义。
 5. LLVM 的支配树、后支配树和循环分析用于确定区域边界。优化采用 O3 流程，当前关闭循环向量化和相邻标量向量化。无法证明别名、读写、错误位置或外部交互等价的部分保留解释或原调度。
+
+`/lib/model/_forward` 是整函数入口，`/lib/model/_forward/` 是组。仅登记 `model/_forward/_linear` 时，组可寻址，整函数入口仍不存在。子算子的参数只写入 `/lib/model/_forward/_linear/.param/`。重新布局 `model/forward` 会撤销旧的整函数入口，子算子按各自的源码依赖判断是否有效。
 
 例如 `prime_sieve` 可以整函数发布并展开 `advance_candidate`。`--loop=4` 显式选择该示例的第 4 行循环。行号取决于具体源码，先用 `check` 和 `-Rpass-missed=fusion` 核对。定长数组绑定原键并逐维检查下标，UTF-32 文本按码点索引，整数 map 在已绑定的目录锚点下按整数段查找。整数 65 和文本 `"65"` 的路径段不能互换。
 
@@ -169,7 +171,7 @@ ctest --test-dir build/runtimec3 -R '^cuda$' --output-on-failure
 | 10 | 两个 `uint16`，依次为每帧字数和估计初始递归深度所用的读参序号。序号从 1 开始，0 表示无提示 |
 | 13 | 供 v9 判断能否复用的 SHA-256 摘要，覆盖编译器、架构、依赖、入口和发布内容 |
 
-`layout` 重载相同定义时保留 `‥ctime`。`v9 compile` 先分析当前源码，逐个核对整函数、C 实现和融合区域的摘要。命中时跳过机器码生成和发布，`--statistics` 用 `reused` 统计复用的入口数。生成机器码时触发警告的入口不保留摘要，以便再次报告诊断。`check`、`emit` 和 `compile --no-publish` 不复用发布结果。runtimec3 发射时不计算此摘要。
+`kvlanglayout` 重载相同定义时保留 `‥ctime`。`v9 compile` 先分析当前源码，逐个核对整函数、C 实现和融合区域的摘要。命中时跳过机器码生成和发布，`--statistics` 用 `reused` 统计复用的入口数。生成机器码时触发警告的入口不保留摘要，以便再次报告诊断。`check`、`emit` 和 `compile --no-publish` 不复用发布结果。runtimec3 发射时不计算此摘要。
 
 若每个自调用都在同一必选整数读参上减去正整数常量，v9 可用该读参提示初始栈容量。运行时保持原有深度上限。预留位置用尽时，在原键扩大栈并继续执行。用户请求在下次调用处暂停时，继续由宿主恢复。
 

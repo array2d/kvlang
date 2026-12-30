@@ -6,7 +6,7 @@ export LD_LIBRARY_PATH="$PWD/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 directory=$(mktemp -d)
 trap 'rm -rf "$directory"' EXIT
 export KVSPACE="shm://$directory/library"
-bin/kvlanglayout rwkernel "$KVSPACE" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
+bin/rwkernellayout "$KVSPACE" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
 bin/kvlanglayout tutorial/cpu/15-vthread/02-crashrecover.kv "$KVSPACE"
 bin/kvlang run "$KVSPACE" /lib/init >"$directory/before" 2>"$directory/diagnostic" &
 worker=$!

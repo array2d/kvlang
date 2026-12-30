@@ -1,3 +1,5 @@
+pub mod support;
+
 use kvlanglayout::{compile, init_dirs, kvkind, Kv};
 use std::path::PathBuf;
 use std::process::Command;
@@ -42,21 +44,20 @@ fn fresh_kv(tag: &str) -> (TempStore, Kv) {
 #[test]
 fn union_members_accepted() {
     let (_store, mut kv) = fresh_kv("ok");
-    let decl = "def _f(int64|float64 #x) -> (int64 #r) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_f(uint64_t a) { return a; }\"# }\n";
-    compile(&mut kv, decl).unwrap();
+    support::declare(&mut kv, "def _f(int64|float64 #x) -> (int64 #r)");
     compile(
         &mut kv,
-        &format!("{decl}def g() -> () {{\n    _f(1) -> result:int64\n}}\n"),
+        "def g() -> () {\n    _f(1) -> result:int64\n}\n",
     )
     .unwrap();
     compile(
         &mut kv,
-        &format!("{decl}def h() -> () {{\n    _f(1.5) -> result:int64\n}}\n"),
+        "def h() -> () {\n    _f(1.5) -> result:int64\n}\n",
     )
     .unwrap();
     compile(
         &mut kv,
-        &format!("{decl}def i(*int64 #v) -> () {{\n    _f(*v) -> result:int64\n}}\n"),
+        "def i(*int64 #v) -> () {\n    _f(*v) -> result:int64\n}\n",
     )
     .unwrap();
 }
@@ -64,21 +65,20 @@ fn union_members_accepted() {
 #[test]
 fn union_non_members_rejected() {
     let (_store, mut kv) = fresh_kv("bad");
-    let decl = "def _f(int64|float64 #x) -> (int64 #r) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_f(uint64_t a) { return a; }\"# }\n";
-    compile(&mut kv, decl).unwrap();
+    support::declare(&mut kv, "def _f(int64|float64 #x) -> (int64 #r)");
     assert!(compile(
         &mut kv,
-        &format!("{decl}def g() -> () {{\n    _f(true)\n}}\n")
+        "def g() -> () {\n    _f(true)\n}\n"
     )
     .is_err());
     assert!(compile(
         &mut kv,
-        &format!("{decl}def h() -> () {{\n    a:int32 = 1\n    _f(a)\n}}\n")
+        "def h() -> () {\n    a:int32 = 1\n    _f(a)\n}\n"
     )
     .is_err());
     assert!(compile(
         &mut kv,
-        &format!("{decl}def i() -> () {{\n    _f(\"s\")\n}}\n")
+        "def i() -> () {\n    _f(\"s\")\n}\n"
     )
     .is_err());
 }
@@ -86,13 +86,10 @@ fn union_non_members_rejected() {
 #[test]
 fn union_pointer_and_string_members() {
     let (_store, mut kv) = fresh_kv("ptr");
-    compile(
-        &mut kv,
-        "def P/ {\n\tx:int64 = 0\n}\ndef _f(P/|int64 #p) -> () { c = r#\"void rwkernel_f(long p) {}\"# }\n",
-    )
-    .unwrap();
+    compile(&mut kv, "def P/ {\n\tx:int64 = 0\n}\n").unwrap();
+    support::declare(&mut kv, "def _f(P/|int64 #p) -> ()");
     compile(&mut kv, "def g() -> () {\n    1\n    _f(1)\n}\n").unwrap();
-    compile(&mut kv, "def _f2([]char/utf8|int64 #s) -> () { c = r#\"#include <stdint.h>\nvoid rwkernel_f2(uint64_t a) {  }\"# }\n").unwrap();
+    support::declare(&mut kv, "def _f2([]char/utf8|int64 #s) -> ()");
     compile(&mut kv, "def h() -> () {\n    _f2(\"x\")\n}\n").unwrap();
 }
 
@@ -100,9 +97,14 @@ fn union_pointer_and_string_members() {
 fn union_mismatch_reports_both_sides() {
     let file = temp_file(
         "bad",
-        "def _f(int64|float64 #x) -> (int64 #r) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_f(uint64_t a) { return a; }\"# }\ndef g() -> () {\n    _f(true)\n}\n",
+        "def g() -> () {\n    _f(true)\n}\n",
     );
     let db = dsn("bad");
+    {
+        let mut library = Kv::conn(&db);
+        init_dirs(&mut library).unwrap();
+        support::declare(&mut library, "def _f(int64|float64 #x) -> (int64 #r)");
+    }
     let out = Command::new(bin()).arg(&file).arg(&db).output().unwrap();
     assert!(!out.status.success());
     let err = String::from_utf8_lossy(&out.stderr);
@@ -115,29 +117,21 @@ fn union_mismatch_reports_both_sides() {
 }
 
 #[test]
-fn kernel_parameters_match_each_position_from_source_or_library() {
-    let declaration = "def math/_choose(int64|float64 #x, float64 #y) -> (int64 #result) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_choose(uint64_t a, uint64_t b) { return a; }\"# }\n";
-    for origin in ["source", "library"] {
-        let (_store, mut library) = fresh_kv(origin);
-        let prefix = if origin == "library" {
-            compile(&mut library, declaration).unwrap();
-            ""
-        } else {
-            declaration
-        };
-        for (index, arguments) in ["2, 1.0", "3.0, 1.0"].iter().enumerate() {
-            let source = format!("{prefix}def valid{index}() -> () {{ math/_choose({arguments}) -> result:int64 }}\n");
-            compile(&mut library, &source).unwrap();
-        }
-        for call in ["math/_choose(1)", "math/_choose(1, 2.0, 3)", "_outer(math/_choose(2, 1))"] {
-            let source = format!("{prefix}def wrong() -> () {{ {call} }}\n");
-            assert!(compile(&mut library, &source).is_err(), "{origin}: {call}");
-        }
-        for arguments in ["true, 2.0", "2, 1", "3.0, *x", "2, 1 + 1"] {
-            let source = format!("{prefix}def wrong(*int64 #x) -> () {{ math/_choose({arguments}) }}\n");
-            let error = compile(&mut library, &source).expect_err(arguments);
-            assert!(error.contains("cannot pass"), "{origin} {arguments}: {error}");
-        }
+fn kernel_parameters_match_each_position() {
+    let (_store, mut library) = fresh_kv("positions");
+    support::declare(&mut library, "def math/_choose(int64|float64 #x, float64 #y) -> (int64 #result)");
+    for (index, arguments) in ["2, 1.0", "3.0, 1.0"].iter().enumerate() {
+        let source = format!("def valid{index}() -> () {{ math/_choose({arguments}) -> result:int64 }}\n");
+        compile(&mut library, &source).unwrap();
+    }
+    for call in ["math/_choose(1)", "math/_choose(1, 2.0, 3)", "_outer(math/_choose(2, 1))"] {
+        let source = format!("def wrong() -> () {{ {call} }}\n");
+        assert!(compile(&mut library, &source).is_err(), "{call}");
+    }
+    for arguments in ["true, 2.0", "2, 1", "3.0, *x", "2, 1 + 1"] {
+        let source = format!("def wrong(*int64 #x) -> () {{ math/_choose({arguments}) }}\n");
+        let error = compile(&mut library, &source).expect_err(arguments);
+        assert!(error.contains("cannot pass"), "{arguments}: {error}");
     }
 }
 
@@ -172,7 +166,8 @@ fn function_bindings_use_the_same_types_and_locations_across_files() {
 #[test]
 fn validate_the_resolved_kernel_and_its_destination() {
     let (_store, mut library) = fresh_kv("resolved");
-    compile(&mut library, "def _add(int64 #a, int64 #b) -> (int64 #r) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_add(uint64_t a, uint64_t b) { return a + b; }\"# }\ndef _sqrt(float64 #x) -> (float64 #r) { c = r#\"double rwkernel_sqrt(double x) { return __builtin_sqrt(x); }\"# }\n").unwrap();
+    support::declare(&mut library, "def _add(int64 #a, int64 #b) -> (int64 #r)");
+    support::declare(&mut library, "def _sqrt(float64 #x) -> (float64 #r)");
     compile(&mut library, "def join() -> () { \"a\" + \"b\" -> text:[]char/utf32 }\n").unwrap();
     for call in ["√(144)", "_sqrt(144)", "_sqrt(1 + 2)"] {
         let source = format!("def wrong() -> () {{ {call} -> value:float64 }}\n");
@@ -192,11 +187,11 @@ fn validate_the_resolved_kernel_and_its_destination() {
 fn kernel_nicknames_do_not_change_parameter_keys() {
     let (_store, mut library) = fresh_kv("names");
     for declaration in [
-        "def _sum(int64 #left, int64 #right) -> (int64 #total) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_sum(uint64_t a, uint64_t b) { return a + b; }\"# }",
-        "def _sum(int64, int64 #right) -> (int64) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_sum(uint64_t a, uint64_t b) { return a + b; }\"# }",
-        "def _sum(int64, int64) -> (int64) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_sum(uint64_t a, uint64_t b) { return a + b; }\"# }",
+        "def _sum(int64 #left, int64 #right) -> (int64 #total)",
+        "def _sum(int64, int64 #right) -> (int64)",
+        "def _sum(int64, int64) -> (int64)",
     ] {
-        compile(&mut library, declaration).unwrap();
+        support::declare(&mut library, declaration);
         for key in ["@[2]int32:0,-1", "@[2]int32:0,-2", "@[2]int32:0,1"] {
             let path = format!("/lib/_sum/.param/{key}");
             assert_eq!(library.langtype_of(&path), "def langtype");
@@ -211,7 +206,7 @@ fn kernel_nicknames_do_not_change_parameter_keys() {
 #[test]
 fn kernel_union_result_uses_the_declared_write_slot() {
     let (_store, mut library) = fresh_kv("result");
-    compile(&mut library, "def _add(int64|float64, int64|float64) -> (int64|float64) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_add(uint64_t a, uint64_t b) { return a + b; }\"# }\n").unwrap();
+    support::declare(&mut library, "def _add(int64|float64, int64|float64) -> (int64|float64)");
     let source = "def sum(*int64 #a, *int64 #b) -> (*int64 #result) { _add(*a, *b) -> *result }";
     compile(&mut library, source).unwrap();
     let result = library.get_one("/lib/sum/.text/@[2]int32:1,1");

@@ -12,7 +12,7 @@ kvspace 的路径中，只有以下前缀由语言核心赋予固定结构语义
 | `/networld` | 与外部世界交互的名册域：本机与外部进程、文件等以 `/networld/{host}/…` 登记，供 rwkernel（经 def rwkernel 路由）定位与兑现 |
 
 `/lib` 与 `/vthread` 的前缀常量由运行时与 layout 各自定义（C 运行时 `runtime/src/runtime_internal.h`
-的 `LIB_ROOT`/`VTHREAD_ROOT`，Rust layout `layout/src/keytree.rs` 的 `LIB_ROOT`/`VTHREAD_ROOT`）。
+的 `LIB_ROOT`/`VTHREAD_ROOT`，Rust layout `kvlanglayout/src/keytree.rs` 的 `LIB_ROOT`/`VTHREAD_ROOT`）。
 
 ### `/lib`
 

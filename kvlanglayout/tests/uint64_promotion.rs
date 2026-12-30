@@ -1,3 +1,5 @@
+pub mod support;
+
 use kvlanglayout::{init_dirs, kvkind, Kv};
 use std::path::PathBuf;
 use std::process::Command;
@@ -44,8 +46,7 @@ fn integer_slot(kv: &mut Kv, key: &str) -> (String, u64) {
     (kv.langtype_of(key), u64::from_le_bytes(raw))
 }
 
-const LAYOUT_SRC: &str = "def _max(uint64 #left, int64 #right) -> (uint64 #result) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_max(uint64_t a, uint64_t b) { return a > b ? a : b; }\"# }\n\
-    def test() -> () {\n\
+const LAYOUT_SRC: &str = "def test() -> () {\n\
     u:uint64 = 18446744073709551615\n\
     u > 1 -> gt:bool\n\
     _max(u, 1) -> big:uint64\n\
@@ -59,6 +60,11 @@ fn explicit_kernel_keeps_argument_types_independent_of_operator_promotion() {
     let file = dir.join("p.kv");
     std::fs::write(&file, LAYOUT_SRC).unwrap();
     let db = format!("shm://{}", dir.join("db").display());
+    {
+        let mut library = Kv::conn(&db);
+        init_dirs(&mut library).unwrap();
+        support::declare(&mut library, "def _max(uint64 #left, int64 #right) -> (uint64 #result)");
+    }
     let out = Command::new(bin()).arg(&file).arg(&db).output().unwrap();
     assert!(
         out.status.success(),

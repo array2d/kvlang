@@ -114,7 +114,7 @@ lake build
 
 ## 七、融合步骨架与判据（2026-11-08 新增，本轮不证）
 
-文件：`Proof/Fusion.lean`（模型与 T1/T2/T3）、`Proof/FusionTest.lean`（Lean 判据测试）；执行判据：`layout/src/fusion.rs` + `layout/tests/fusion_block_check.rs`。
+文件：`Proof/Fusion.lean`（模型与 T1/T2/T3）、`Proof/FusionTest.lean`（Lean 判据测试）；执行判据：`kvlanglayout/src/fusion.rs` + `kvlanglayout/tests/fusion_block_check.rs`。
 
 ### 7.1 定理与 sorry
 
@@ -128,8 +128,8 @@ C1 = `BlockNonInplace`；C1* = `LaterWriteRecovered`；C1'（保守近似）= `N
 
 ### 7.2 可执行判据
 
-- `layout/src/fusion.rs` 提供 `per_instruction_ok`（C1）、`no_future_read`（C1'）、`later_write_recovered`（C1*）、`block_admissible`（C1 ∧ C1*）。**任何融合实现都必须调用 `block_admissible`**，不满足即退回 Δ=1，不允许「尽力而为」。
-- `layout/tests/fusion_block_check.rs` 用 `[b = a; a = 1]` 断言：逐指令检查放过、块级检查拒绝；另加正例 `[a = 1; b = a; a = 2]` 与 inplace 反例。运行：`cd layout && cargo test --test fusion_block_check`（当前 4/4 通过）。
+- `kvlanglayout/src/fusion.rs` 提供 `per_instruction_ok`（C1）、`no_future_read`（C1'）、`later_write_recovered`（C1*）、`block_admissible`（C1 ∧ C1*）。**任何融合实现都必须调用 `block_admissible`**，不满足即退回 Δ=1，不允许「尽力而为」。
+- `kvlanglayout/tests/fusion_block_check.rs` 用 `[b = a; a = 1]` 断言：逐指令检查放过、块级检查拒绝；另加正例 `[a = 1; b = a; a = 2]` 与 inplace 反例。运行：`cd kvlanglayout && cargo test --test fusion_block_check`（当前 4/4 通过）。
 
 ### 7.3 未完成项清单
 

@@ -254,7 +254,7 @@ def _run_test_file(f: Path, expects: list[str], env: dict, diagnostic: str = "",
         address = f"shm://{directory}/library"
         environment = {**env, "KVSPACE": address, "KVLANG_TUTORIAL_KVSPACE": address,
                        "PATH": str(Path(TERM_BIN).parent) + os.pathsep + env["PATH"]}
-        boot = subprocess.run([LAYOUT_BIN, "rwkernel", address, "clang", *kernels], capture_output=True,
+        boot = subprocess.run([Path(LAYOUT_BIN).with_name("rwkernellayout"), address, "clang", *kernels], capture_output=True,
                               text=True, timeout=60, cwd=ROOT, env=environment)
         if boot.returncode != 0:
             return False, f"rwkernel registration failed: {boot.stderr.strip()[:100]}"

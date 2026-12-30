@@ -92,7 +92,7 @@ static void publish(void *space, const kvspace_anchor_t &definition, const RWKer
 static void test_arrays(const char *store, KVLangRuntime &runtime, const RWKernelTarget &gpu,
                         const std::vector<uint8_t> &bytes) {
     char error[1024] = {};
-    std::string layout = "bin/kvlanglayout rwkernel " + std::string(store) +
+    std::string layout = "bin/rwkernellayout " + std::string(store) +
                          " clang rwkernel/cuda/_h2d.c rwkernel/cuda/_d2h.c"
                          " rwkernel/ndarray/_fill.c rwkernel/ndarray/_at.c";
     assert(!std::system(layout.c_str()));

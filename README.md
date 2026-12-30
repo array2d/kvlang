@@ -38,11 +38,11 @@ kvlang addresses code and data in one KVSpace tree. `runtimec3` can interpret a 
 
 ![runtimec3 interprets a function in KVSpace. v9 compiles CPU code. runtimec3 dispatches CPU and independently compiled CUDA kernels through launchrwkernel.](docs/kvlang-architecture.en.png)
 
-1. **rwfunc · Definitions** [`layout`](layout/) writes source, parameters and instructions to `/lib/`. The [interpreter](runtimec3/src/rwfunc.c) reads the instruction table and binds arguments to the caller’s keys.
-2. **rwkernel · Compilation** [`v9`](v9/) fuses eligible KVLang functions and C operations for the CPU. [`rwkernelcuda`](tool/publish.c) reads CUDA source and parameter slots from KVSpace, invokes NVIDIA’s `nvcc`, validates the result on the target GPU and publishes it to KVSpace. Both artifacts can live under one name, for example `/lib/math/_sum/cpu/x86_64` and `/lib/math/_sum/gpu/sm_75`.
+1. **rwfunc · Definitions** [`kvlanglayout`](kvlanglayout/) writes source, parameters and instructions to `/lib/`. The [interpreter](runtimec3/src/rwfunc.c) reads the instruction table and binds arguments to the caller’s keys.
+2. **rwkernel · Compilation** [`v9`](v9/) fuses eligible KVLang functions and C operations for the CPU. [`rwkernelcuda`](tool/publish.c) reads CUDA source and parameter slots from KVSpace, invokes NVIDIA’s `nvcc`, validates the result on the target GPU and publishes it to KVSpace. Both artifacts can live under one name, for example `/lib/arithmetic/_add/cpu/x86_64` and `/lib/arithmetic/_add/gpu/sm_75`.
 3. **ISA · Dispatch** [`launchrwkernel`](runtimec3/rwkernellaunch/launch.c) checks the full architecture in `.isa` against the artifact and the active device. The [CPU launcher](runtimec3/rwkernellaunch/cpu/native.c) reuses executable pages on AArch64 and x86-64. The optional [CUDA launcher](runtimec3/rwkernellaunch/gpu/cuda.c) loads a device binary from KVSpace and calls `cudaLaunchKernel`.
 
-A handwritten implementation targets `cpu` by default. The [multi-target example](tutorial/cuda/test.py) defines `def arithmetic/_sum(int64 #left, int64 #right) -> (int64 #result)` and a second implementation with the same signature ending in `on gpu/nvidia`. The call stays `arithmetic/_sum(left, right) -> result`. The compiler selects the longest matching prefix of complete [architecture path segments](layout/README.md).
+[`rwkernellayout`](rwkernellayout/) registers standalone source files using the signature on the first line. A `.kv` file can call a kernel but cannot contain its implementation. A handwritten implementation targets `cpu` by default. The [multi-target example](tutorial/cuda/test.py) defines `def arithmetic/_add(int64 #left, int64 #right) -> (int64 #result)` and a second implementation with the same signature ending in `on gpu/nvidia`. The call stays `arithmetic/_add(left, right) -> result`. The compiler selects the longest matching prefix of complete [architecture path segments](kvlanglayout/README.md).
 
 CUDA kernels accept scalars and `ndarray` keys. The shape stays in `langtype`. The [dot product](tutorial/cuda/03-dot-product.kv) initializes two vectors on the GPU and copies only the result back with `cuda/_d2h`. The [activation](tutorial/cuda/04-activation.kv) uses `cuda/_h2d` to upload an existing CPU matrix, updates it in place on the GPU and downloads a separate CPU copy. The [GPU test](runtimec3/rwkernellaunch/tests/cuda.cu) checks storage, types and both transfer directions. The default build needs no CUDA toolkit.
 
@@ -84,7 +84,8 @@ The last row holds N bytes of machine code. The original function remains at `/l
 kvlang/
 ├── runtimec3/            C11 interpreter and rwkernel loader for #676
 ├── v9/                   rwfunc fusion and LLVM code generation
-├── layout/               layout, the O0 compiler (Rust)
+├── kvlanglayout/         KVLang syntax, type checking and program layout (Rust)
+├── rwkernellayout/       Foreign source and signature registration (Rust)
 ├── rwkernel/             C kernel sources and host entry point
 ├── stdlib/               standard library; stdlib/kvlang/spec/ is the specification
 ├── tutorial/             examples, which double as the conformance suite
@@ -112,21 +113,21 @@ The installer selects the **latest** release for `linux-x86_64` or `darwin-arm64
 PREFIX=/opt/kvlang VERSION=v0.2.18 sh install.sh   # override prefix / pin a version
 ```
 
-The current build provides `kvlang`, `kvlanglayout`, `kvspace` and `v9`. Both `bin/v9` and `runtimec3` link to `libv9.so` on Linux or `libv9.dylib` on macOS. The [C interface](v9/include/kvlang/v9.h) compiles and publishes functions directly in the caller's KVSpace.
+The current build provides `kvlang`, `kvlanglayout`, `rwkernellayout`, `kvspace` and `v9`. Both `bin/v9` and `runtimec3` link to `libv9.so` on Linux or `libv9.dylib` on macOS. The [C interface](v9/include/kvlang/v9.h) compiles and publishes functions directly in the caller's KVSpace.
 
 ### Quick Start (from source)
 
 From the #676 checkout, set `KVSPACE_SRC` to the local KVSpace source directory. Install a C toolchain, CMake, Rust, a C++23 compiler, Clang and LLVM 23 or newer with development headers. Host kernels also require pkg-config, the static library for json-c 0.19 or newer, libcurl and readline development files.
 
 ```bash
-make layout runtimec3 v9 KVSPACE_SRC="$KVSPACE_SRC"
+make kvlanglayout rwkernellayout runtimec3 v9 KVSPACE_SRC="$KVSPACE_SRC"
 ```
 
 Register the C kernels and function definitions in one KVSpace, then run the entry with runtimec3.
 
 ```bash
 store="shm://$(mktemp -d)/library"
-bin/kvlanglayout rwkernel "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
+bin/rwkernellayout "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
 bin/kvlanglayout tutorial/cpu/01-basics/hello.kv "$store"
 bin/kvlang run "$store" /lib/test
 ```
@@ -141,11 +142,11 @@ A C caller hands a thread to another process with `yieldvthread(&runtime, vid)`.
 
 Use `run --steps=0` to bind the entry and pause before its first instruction. A scheduler can pass the resulting identifiers to one `bin/kvlang resume "$store" --channel=FD` process over an inherited bidirectional descriptor. Send one decimal identifier followed by a newline. The reply is `identifier status` followed by a newline, with zero for success and a negative error number for failure. Standard input and output belong to the program. Closing the channel ends the process. The [CUDA tutorial](tutorial/cuda/test.py) uses a socket pair to submit requests.
 
-Pass the KVSpace source directory explicitly. The build fetches the [kvlangxvalue](https://github.com/array2d/kvlangxvalue) commit pinned in [deps.json](deps.json). It supplies the xvalue library and headers for layout, runtimec3 and v9. Its repository also contains [kvi](https://github.com/array2d/kvlangxvalue/tree/main/kvi) and the [C, C++, Python and Rust tutorials](https://github.com/array2d/kvlangxvalue/tree/main/tutorial).
+Pass the KVSpace source directory explicitly. The build fetches the [kvlangxvalue](https://github.com/array2d/kvlangxvalue) commit pinned in [deps.json](deps.json). It supplies the xvalue library and headers for kvlanglayout, rwkernellayout, runtimec3 and v9. Its repository also contains [kvi](https://github.com/array2d/kvlangxvalue/tree/main/kvi) and the [C, C++, Python and Rust tutorials](https://github.com/array2d/kvlangxvalue/tree/main/tutorial).
 
 ```bash
 make check-kvspace-head KVSPACE_SRC=/path/to/kvspace
-make layout runtimec3 v9 KVSPACE_SRC=/path/to/kvspace
+make kvlanglayout rwkernellayout runtimec3 v9 KVSPACE_SRC=/path/to/kvspace
 ```
 
 **Backend** is chosen at link time, not by DSN. The `KVSPACE` DSN names a store; `libkvspace` accepts only `shm://` and returns NULL for any other scheme (no runtime dispatch, no `dlopen`).
@@ -316,7 +317,7 @@ break / continue
 return                      // no return value
 ```
 
-Map traversal uses `while` + `kvspace/listlen` + `kvspace/listat` (`for`-`in` is not reliable on maps) — note the directory path needs a trailing `/`. Control flow is source syntax only; layout flattens it into a linear irseq and lowers it to `goto` / `br`.
+Use [`for (fahr in data/)`](tutorial/cpu/03-control/for.kv) to iterate over values in a map. The trailing `/` identifies the group. `kvlanglayout` lowers control flow to instructions such as `_goto` and `_branch`.
 
 ### Operators
 
@@ -386,7 +387,7 @@ For an LLM-oriented one-page summary of the language, see [`stdlib/kvlang/kvlang
 
 ## Tutorial
 
-The [tutorial guide](tutorial/README.md) covers 271 [CPU examples](tutorial/cpu/) and four [CUDA examples](tutorial/cuda/). Run the 21 [pending cases](tutorial/pending/) separately with `tutorial/test.py --pending --kvspace=shm:///tmp/tutorial`. Start with [a loop](tutorial/cpu/03-control/while.kv), [an in-place update](tutorial/cpu/12-struct/09-ptr-param-mutate.kv) or [LeetCode 202](tutorial/cpu/08-leetcode/202_happy_number.kv). The [LeetCode collection](tutorial/cpu/08-leetcode/) keeps all 88 files together.
+The [tutorial guide](tutorial/README.md) covers 270 [CPU examples](tutorial/cpu/) and four [CUDA examples](tutorial/cuda/). Run the 21 [pending cases](tutorial/pending/) separately with `tutorial/test.py --pending --kvspace=shm:///tmp/tutorial`. Start with [a loop](tutorial/cpu/03-control/while.kv), [an in-place update](tutorial/cpu/12-struct/09-ptr-param-mutate.kv) or [LeetCode 202](tutorial/cpu/08-leetcode/202_happy_number.kv). The [LeetCode collection](tutorial/cpu/08-leetcode/) keeps all 88 files together.
 
 Run one CPU example after building KVLang.
 

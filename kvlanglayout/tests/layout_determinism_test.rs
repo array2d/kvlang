@@ -1,4 +1,4 @@
-mod support;
+pub mod support;
 
 use kvlanglayout::Kv;
 use std::collections::BTreeMap;

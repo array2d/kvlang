@@ -451,22 +451,12 @@ fn define_rwkernel_core(
         let last = params.last_mut().ok_or("variadic requires at least one read parameter")?;
         last.ty.push_str("...");
     }
-    let decl = crate::ast::RwkernelDecl {
-        architecture: String::new(),
-        implementation: None,
-        comments: Vec::new(),
-        sig: crate::ast::FuncSig {
-            name: opcode.to_string(),
-            params,
-            returns,
-        },
-        pkg: String::new(),
-    };
+    let signature = crate::ast::FuncSig { name: opcode.to_string(), params, returns };
     let mut kv = Kv::conn(dsn);
     init_dirs(&mut kv)?;
     let key = crate::keytree::lib_symbol(opcode);
     crate::code::check_library_names(Some(&mut kv), [(key, crate::kvkind::KIND_DEF_RWKERNEL)])?;
-    crate::code::write_rwkernel_decl(&mut kv, &decl)
+    crate::code::write_rwkernel_decl(&mut kv, &signature)
 }
 
 fn parameters(types: Vec<String>, flags: *const u8, allowed: u8) -> Result<Vec<crate::ast::Param>, String> {

@@ -126,7 +126,7 @@ fn untyped_value_copy_parameter_is_rejected() {
 
 #[test]
 fn unnamed_parameters_are_accepted() {
-    assert_ok("unnamed-param", "def _op(int64) -> (int64) { c = r#\"#include <stdint.h>\nuint64_t rwkernel_op(uint64_t a) { return a; }\"# }\n");
+    kvlanglayout::parser::parse_rwkernel_declaration("def _op(int64) -> (int64)").unwrap();
 }
 
 #[test]
@@ -186,11 +186,10 @@ fn explicit_deref_write_member_is_allowed() {
 
 #[test]
 fn kernel_pointer_type_is_rejected() {
-    assert_err(
-        "union-paren",
-        "def _f(*(int64|float64) #x) -> (*int64 #r)\n",
-        "读写码参数直接声明目标值类型",
-    );
+    let error = kvlanglayout::parser::parse_rwkernel_declaration(
+        "def _f(*(int64|float64) #x) -> (*int64 #r)",
+    ).err().unwrap();
+    assert!(error.message.contains("读写码参数直接声明目标值类型"), "{error:?}");
 }
 
 #[test]

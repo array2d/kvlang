@@ -143,7 +143,7 @@
       "layers": [
         {
           "title": "rwfunc · KVSpace",
-          "body": "layout places typed definitions in /lib at O0. runtimec3 reads each instruction through interpretrwfunc. A nested function call creates a new frame."
+          "body": "kvlanglayout places typed KVLang definitions in /lib. rwkernellayout registers handwritten kernels. runtimec3 reads each instruction through interpretrwfunc. A nested function call creates a new frame."
         },
         {
           "title": "rwkernel · Compiled code",
@@ -162,7 +162,7 @@
       "lead": "After installing, run these commands in one terminal. The first thread in a fresh KVSpace has ID 1.",
       "sourceBuild": {
         "summary": "Build from source",
-        "code": "make layout runtimec3 v9 KVSPACE_SRC=\"$KVSPACE_SRC\"",
+        "code": "make kvlanglayout rwkernellayout runtimec3 v9 KVSPACE_SRC=\"$KVSPACE_SRC\"",
         "source": "README.md",
         "bodyHtml": "<p>From the KVLang checkout, set KVSPACE_SRC to the KVSpace source directory. Use CMake, Rust, a C++23 compiler, Clang and LLVM 23 or newer with development headers. The example prints <code>hello kvlang</code> and a timing line.</p>",
         "language": "shell"
@@ -171,7 +171,7 @@
       "result": "Look for <code>paused vid=1</code> and the key <code>x</code> in the first frame. The last command resumes the thread.",
       "example": {
         "title": "2 · Run",
-        "code": "store=\"shm://$(mktemp -d)/library\"\nbin/kvlanglayout rwkernel \"$store\" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c\nbin/kvlanglayout tutorial/cpu/01-basics/hello.kv \"$store\"\nbin/kvlang run \"$store\" /lib/test",
+        "code": "store=\"shm://$(mktemp -d)/library\"\nbin/rwkernellayout \"$store\" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c\nbin/kvlanglayout tutorial/cpu/01-basics/hello.kv \"$store\"\nbin/kvlang run \"$store\" /lib/test",
         "source": "README.md",
         "bodyHtml": "",
         "language": "shell"
@@ -555,9 +555,9 @@
     ],
     "keys": {
       "/": {"title": "Root", "body": "All paths start at /. A trailing slash identifies a group. /lib/_max and /lib/_max/ are distinct keys and can coexist."},
-      "/lib/": {"title": "Definitions", "body": "Layout registers user functions, loaded libraries and handwritten kernels here. v9 publishes CPU code alongside the original definitions."},
+      "/lib/": {"title": "Definitions", "body": "kvlanglayout stores user functions and loaded libraries here. rwkernellayout registers handwritten kernels. v9 publishes CPU code alongside the original definitions."},
       "/lib/score/": {"title": "Function · rwfunc", "body": "score reads three keys and writes one. affine computes 3 × 4 + 5 = 17. _mul squares 17 and writes 289 back through the caller’s output key."},
-      "/lib/score/.src": {"title": "Original source", "body": "Layout preserves the function text as UTF-8. #value names the first read parameter. v9 reads this source again, then checks the instruction bindings and parameter slots."},
+      "/lib/score/.src": {"title": "Original source", "body": "kvlanglayout preserves the function text as UTF-8. #value names the first read parameter. v9 reads this source again, then checks the instruction bindings and parameter slots."},
       "/lib/score/.param/": {"title": "Parameter slots", "body": "The parameter axis is row zero. Negative columns read, positive columns write. The first slot on each side has magnitude one. Each coordinate is a two-element int32 array."},
       "/lib/score/.param/[0,-1]": {"title": "Read · value", "body": "The definition stores the pointer type and the annotation name value. The executable instruction refers to the position. The name creates no stack key."},
       "/lib/score/.param/[0,-2]": {"title": "Read · scale", "body": "The second input binds to y in the caller’s frame."},
@@ -566,7 +566,7 @@
       "/lib/score/.text/": {"title": "Instruction table", "body": "runtimec3 interprets one row at a time. Column zero identifies the operation. The remaining columns tell it which keys to read and write."},
       "/lib/score/.text/[0,0]": {"title": "Signature", "body": "This header records the kind of definition and argument counts. The complete parameter types live in .param/."},
       "/lib/score/.text/[1,0]": {"title": "Call affine", "body": "The interpreter enters affine with three read keys and one write key. v9 can inline this call into _score."},
-      "/lib/score/.text/[1,-1]": {"title": "First operand", "body": "Layout resolves *value to the first read slot of score. At this instruction, affine receives the original x key."},
+      "/lib/score/.text/[1,-1]": {"title": "First operand", "body": "kvlanglayout resolves *value to the first read slot of score. At this instruction, affine receives the original x key."},
       "/lib/score/.text/[1,1]": {"title": "Local result", "body": "The first call writes 17 to a local key named shifted in the score frame. The paused example has not reached that write yet."},
       "/lib/score/.text/[2,0]": {"title": "Call _mul", "body": "The second instruction multiplies shifted by itself. The leading underscore identifies a kernel."},
       "/lib/score/.text/[2,1]": {"title": "Write back", "body": "The destination is the first write parameter, bound to the original answer key in test."},
@@ -582,7 +582,7 @@
       "/lib/_max/.src/": {"title": "Source tree", "body": "The implementation can include multiple files. The source tree for this C implementation has one entry point."},
       "/lib/_max/.src/cpu/": {"title": "CPU source", "body": "A cpu implementation can match a more specific target such as cpu/arm/aarch64."},
       "/lib/_max/.src/cpu/c/": {"title": "C implementation", "body": "The implementation source and any local headers share this directory."},
-      "/lib/_max/.src/cpu/c/max.c": {"title": "Entry file", "body": "Layout registers rwkernel/_max.c here. The source filename in KVSpace omits the name’s leading underscore."},
+      "/lib/_max/.src/cpu/c/max.c": {"title": "Entry file", "body": "rwkernellayout registers rwkernel/_max.c here. The source filename in KVSpace omits the name’s leading underscore."},
       "/lib/_max/.implementation/": {"title": "Build settings", "body": "The same architecture and language identify the compiler and execution category used for this implementation."},
       "/lib/_max/.implementation/cpu/": {"title": "Target family", "body": "CPU is the default target for this declaration."},
       "/lib/_max/.implementation/cpu/c/": {"title": "C settings", "body": "The metadata records how the registered C source can be compiled."},

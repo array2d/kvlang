@@ -19,6 +19,7 @@ BENCH_RE = re.compile(r"__bench_ns:\s*(\d+)")
 INPUT_RE = re.compile(r"__bench_input:\s*(.+)")
 KERNELS = sorted((KVLANG_ROOT / "rwkernel").rglob("_*.c"))
 LAYOUT = KVLANG_ROOT / "bin/kvlanglayout"
+RWKERNEL_LAYOUT = KVLANG_ROOT / "bin/rwkernellayout"
 COMPILER = KVLANG_ROOT / "bin/v9"
 MODES = ("kvlang_interpreted", "kvlang_fused", "c", "rust", "python")
 EXT = {"c": ".c", "rust": ".rs", "python": ".py"}
@@ -102,7 +103,7 @@ def execute(*command, timeout, source=None, env=None):
 
 def prepare_kvlang(source, directory, mode, args):
     connection = f"shm://{directory}/{mode}"
-    execute(LAYOUT, "rwkernel", connection, "clang", *KERNELS, timeout=args.timeout)
+    execute(RWKERNEL_LAYOUT, connection, "clang", *KERNELS, timeout=args.timeout)
     execute(LAYOUT, "/dev/stdin", connection, source=source, timeout=args.timeout)
     artifacts = []
     if mode == "kvlang_fused":

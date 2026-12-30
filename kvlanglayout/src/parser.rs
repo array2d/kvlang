@@ -11,7 +11,7 @@ pub fn has_errors(diags: &[Diagnostic]) -> bool {
     diags.iter().any(|d| !d.warn && !d.info)
 }
 
-pub(crate) fn check_architecture(architecture: &str) -> Result<(), String> {
+pub fn check_architecture(architecture: &str) -> Result<(), String> {
     if !matches!(architecture.split('/').next(), Some("cpu" | "gpu"))
         || !architecture.split('/').all(|part| part.starts_with(|c: char| c.is_ascii_lowercase())
             && part.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_'))
@@ -29,14 +29,7 @@ pub fn parse_code(src: &str) -> Result<(ast::File, Vec<Diagnostic>), String> {
         return Err("empty input".to_string());
     }
     let lines: Vec<String> = src.split('\n').map(|s| s.to_string()).collect();
-    let (tokens, lex_errors) = scan_with_diags(src);
-    let mut p = Parser {
-        tokens,
-        pos: 0,
-        errors: lex_errors,
-        ptr_params: Vec::new(),
-        flow: FlowCtx::default(),
-    };
+    let mut p = Parser::new(src);
     let f = p.parse_file();
     for d in &mut p.errors {
         if d.pos.line > 0 && (d.pos.line as usize) <= lines.len() {
@@ -47,6 +40,25 @@ pub fn parse_code(src: &str) -> Result<(ast::File, Vec<Diagnostic>), String> {
     Ok((f, p.errors))
 }
 
+pub fn parse_rwkernel_declaration(source: &str) -> Result<RwkernelDecl, Diagnostic> {
+    let mut parser = Parser::new(source);
+    let keyword = parser.expect(Kind::Ident);
+    if keyword.value != "def" {
+        parser.error_at(keyword.pos, "expected def".into());
+    }
+    let position = parser.peek().pos;
+    let name = parser.qualified_name();
+    if !symbol::rwkernel_instruction_has_prefix(&name) || symbol::rwkernel_instruction_basename(&name) == "_" {
+        parser.error_at(position, "expected one rwkernel declaration".into());
+    }
+    let sig = parser.parse_signature(name);
+    let architecture = parser.parse_architecture(&sig.name);
+    parser.expect(Kind::EOF);
+    match parser.errors.into_iter().find(|item| !item.warn && !item.info) {
+        Some(error) => Err(error),
+        None => Ok(RwkernelDecl { sig, architecture }),
+    }
+}
 
 struct Parser {
     tokens: Vec<Token>,
@@ -95,6 +107,11 @@ impl WriteSlot {
 }
 
 impl Parser {
+    fn new(source: &str) -> Self {
+        let (tokens, errors) = scan_with_diags(source);
+        Self { tokens, pos: 0, errors, ptr_params: Vec::new(), flow: FlowCtx::default() }
+    }
+
     fn error_at(&mut self, pos: Pos, message: String) {
         self.errors.push(Diagnostic {
             pos,
@@ -447,6 +464,18 @@ impl Parser {
         architecture
     }
 
+    fn parse_signature(&mut self, name: String) -> FuncSig {
+        let mut names = std::collections::HashMap::new();
+        let params = self.parse_parameters(&name, true, &mut names);
+        let arrow = self.expect(Kind::Arrow);
+        if arrow.value != "->" {
+            self.error_at(arrow.pos, "定义的读写形参之间必须写 ->".into());
+        }
+        self.skip_newlines();
+        let returns = self.parse_parameters(&name, false, &mut names);
+        FuncSig { name, params, returns }
+    }
+
     fn parse_definition(&mut self, file: &mut ast::File, package: &str, comments: Vec<String>) {
         let start = self.advance().pos;
         let position = self.peek().pos;
@@ -471,49 +500,12 @@ impl Parser {
             self.parse_struct_fields(&name);
             return;
         }
-        let mut names = std::collections::HashMap::new();
-        let params = self.parse_parameters(&name, true, &mut names);
-        let arrow = self.expect(Kind::Arrow);
-        if arrow.value != "->" {
-            self.error_at(arrow.pos, "定义的读写形参之间必须写 ->".into());
-        }
-        self.skip_newlines();
-        let returns = self.parse_parameters(&name, false, &mut names);
-        let sig = FuncSig { name, params, returns };
         if is_kernel {
-            let architecture = self.parse_architecture(&sig.name);
-            let implementation = if self.next_statement_token(0).kind == Kind::LBrace {
-                self.skip_newlines_and_comments();
-                self.advance();
-                self.skip_newlines_and_comments();
-                let language = self.peek();
-                if language.kind != Kind::Ident || self.peek_at(1).kind != Kind::Arrow || self.peek_at(1).value != "=" {
-                    self.error_at(language.pos, format!("{}: 读写码只允许登记实现，期待 c 或 cuda = 原始字符串", sig.name));
-                    while !matches!(self.peek().kind, Kind::EOF | Kind::RBrace) { self.advance(); }
-                    self.expect(Kind::RBrace);
-                    None
-                } else {
-                    self.advance();
-                    self.advance();
-                    let literal = self.expect(Kind::Literal);
-                    if literal.quote != b'r' || literal.value.trim().is_empty() {
-                        self.error_at(literal.pos, format!("{} 实现必须是非空原始字符串", language.value));
-                    }
-                    self.skip_newlines_and_comments();
-                    self.expect(Kind::RBrace);
-                    match language.value.as_str() {
-                        "c" => Some(ast::RwkernelSource::C(literal.value)),
-                        "cuda" => Some(ast::RwkernelSource::Cuda(literal.value)),
-                        _ => {
-                            self.error_at(language.pos, format!("{}: 不支持的内联实现语言 {}", sig.name, language.value));
-                            None
-                        }
-                    }
-                }
-            } else { None };
-            file.rwkernel_decls.push(RwkernelDecl { comments, sig, pkg, architecture, implementation });
+            self.error_at(position, format!("def {name} 不能写在 .kv 文件中，读写码须由 rwkernellayout 从独立源码登记"));
+            self.pos = self.tokens.len();
             return;
         }
+        let sig = self.parse_signature(name);
         self.ptr_params = sig.params.iter().chain(&sig.returns).map(|p| p.name.clone()).collect();
         self.skip_newlines_and_comments();
         if self.peek().value == "on" {

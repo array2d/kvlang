@@ -58,13 +58,18 @@ static int select_image(void *space, RWKernelImage *image) {
     return 0;
 }
 
-static int rwkernel_image(void *space, const kvspace_anchor_t *library, const char *name, RWKernelImage *image) {
+static int rwkernel_image(void *space, const kvspace_anchor_t *library, const char *name, bool region, RWKernelImage *image) {
     size_t length = strlen(name);
     char directory[length + 1];
     memcpy(directory, name, length);
     directory[length] = '/';
     int status = kvspaceAnchorOf(space, directory, sizeof directory, library, KVSPACE_TEXT_STRICT, &image->definition);
     if (status) return status;
+    if (!region) {
+        uint64_t offset;
+        status = kvspaceResolveOffset(space, name, length, library, KVSPACE_TEXT_STRICT, &offset);
+        if (status) return status;
+    }
     return select_image(space, image);
 }
 
@@ -208,7 +213,7 @@ static int prepare_code(KVLangRuntime *runtime, RWKernelRequest request, bool lo
         if (status) return status;
     }
     RWKernelImage image = {0};
-    int status = rwkernel_image(runtime->kvspace, &library, name, &image);
+    int status = rwkernel_image(runtime->kvspace, &library, name, region != NULL, &image);
     if (status) {
         if (!request.owner && !image.target && result && (status == -ENOENT || status == -ESTALE) && (*result = rwkernel_builtin(name)))
             return 0;
