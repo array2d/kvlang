@@ -65,7 +65,7 @@ fn source_keeps_exact_function_bytes() {
     let (_store, mut kv) = fresh_kv();
     let first = "def  示例() -> () {\r\n\t_println(\"汉字}\")\r\n}";
     let second = "def next() -> () { values:[3]int64 = []\n  5 -> values[1]\n}";
-    compile(&mut kv, &format!("lib 中文 {{ {first}\n  {second}\n}}\n_println(1)\n")).unwrap();
+    compile(&mut kv, &format!("lib 中文/ {{ {first}\n  {second}\n}}\n_println(1)\n")).unwrap();
     assert_eq!(body(&kv.get_one("/lib/中文/示例/.src")), first.as_bytes());
     assert_eq!(body(&kv.get_one("/lib/中文/next/.src")), second.as_bytes());
     assert!(kv.get_one("/lib/init/.src").is_empty());
@@ -75,7 +75,7 @@ fn source_keeps_exact_function_bytes() {
 #[test]
 fn unknown_declaration_word_cannot_consume_a_call() {
     assert!(kvlanglayout::vet("unknown _open() -> ()\n").is_err());
-    assert!(kvlanglayout::vet("lib storage { unknown _open() }\n").is_err());
+    assert!(kvlanglayout::vet("lib storage/ { unknown _open() }\n").is_err());
 }
 
 #[test]
@@ -92,11 +92,11 @@ fn instruction_and_function_names_have_distinct_prefixes() {
     assert_eq!(kv.langtype_of("/lib/_open"), "def rwkernel");
     assert_eq!(kv.langtype_of("/lib/open/.text/@[2]int32:0,0"), "rwfunc");
     assert_eq!(kv.langtype_of("/lib/open/.text/@[2]int32:1,0"), "rwkernel");
-    compile(&mut kv, "lib storage { def _read() -> () { c = r#\"#include <stdint.h>\nvoid rwkernel_read(void) {  }\"# } }\n").unwrap();
+    compile(&mut kv, "lib storage/ { def _read() -> () { c = r#\"#include <stdint.h>\nvoid rwkernel_read(void) {  }\"# } }\n").unwrap();
     assert_eq!(kv.langtype_of("/lib/storage/_read"), "def rwkernel");
     let reader = "def reader() -> () {\nstorage/read()\n}\n";
     assert!(compile(&mut kv, reader).unwrap_err().contains("未定义函数 storage/read"));
-    compile(&mut kv, "lib storage { def read() -> () {} }\n").unwrap();
+    compile(&mut kv, "lib storage/ { def read() -> () {} }\n").unwrap();
     compile(&mut kv, reader).unwrap();
     assert_eq!(kv.langtype_of("/lib/reader/.text/@[2]int32:1,0"), "rwfunc");
     assert_eq!(sig(&kv.get_one("/lib/reader/.text/@[2]int32:1,0")), "storage/read");
@@ -113,7 +113,7 @@ fn instruction_and_function_names_have_distinct_prefixes() {
 fn only_rwfunc_can_have_a_body() {
     for source in [
         "def _foo() -> () {}\n",
-        "lib math { def _foo() -> ()\n{ return } }\n",
+        "lib math/ { def _foo() -> ()\n{ return } }\n",
     ] {
         let error = kvlanglayout::vet(source).unwrap_err();
         assert!(error.contains("只允许登记实现"), "{error}");
@@ -147,7 +147,7 @@ fn kernel_names_are_independent_of_declarations_and_function_names() {
 fn replacing_rwfunc_replaces_both_sections() {
     let (_store, mut library) = fresh_kv();
     kvlanglayout::ffi::new_int64(&mut library, "/lib/a/foo", 42, "int64").unwrap();
-    let source = "lib a {\ndef foo(*int64 #x) -> (*int64 #result) {\n*x + 1 -> *result\n}\n}\n";
+    let source = "lib a/ {\ndef foo(*int64 #x) -> (*int64 #result) {\n*x + 1 -> *result\n}\n}\n";
     compile(&mut library, source).unwrap();
     let ctime = |library: &mut Kv| {
         let key = "/lib/a/foo/‥ctime";
@@ -161,7 +161,7 @@ fn replacing_rwfunc_replaces_both_sections() {
     assert_eq!(sig(&library.get_one("/lib/a/foo/.text/@[2]int32:1,0")), "_add");
     assert_eq!(sig(&library.get_one("/lib/a/foo/.text/@[2]int32:2,0")), "_return");
 
-    compile(&mut library, "lib a {\ndef foo() -> () {\nreturn\n}\n}\n").unwrap();
+    compile(&mut library, "lib a/ {\ndef foo() -> () {\nreturn\n}\n}\n").unwrap();
     assert!(ctime(&mut library) > original);
     assert!(library.list("/lib/a/foo/.param/", false, false).is_empty());
     assert_eq!(body(&library.get_one("/lib/a/foo/.text/@[2]int32:0,0")), &[0; 5]);
@@ -256,7 +256,7 @@ fn compile_simple_func() {
 #[test]
 fn compile_string_literal_and_lib() {
     let (_store, mut kv) = fresh_kv();
-    let src = "lib p { def hi() -> () {\n    \"hello\" -> message:[]char/utf32\n} }\n";
+    let src = "lib p/ { def hi() -> () {\n    \"hello\" -> message:[]char/utf32\n} }\n";
     compile(&mut kv, src).unwrap();
 
     let sig_key = "/lib/p/hi/.text/@[2]int32:0,0";
@@ -277,7 +277,7 @@ fn compile_string_literal_and_lib() {
 #[test]
 fn compile_multiline_string_literal() {
     let (_store, mut kv) = fresh_kv();
-    let src = "lib m { def ml() -> () {\n    r#\"hello\nworld\"# -> message:[]char/utf32\n} }\n";
+    let src = "lib m/ { def ml() -> () {\n    r#\"hello\nworld\"# -> message:[]char/utf32\n} }\n";
     compile(&mut kv, src).unwrap();
 
     let r_key = "/lib/m/ml/.text/@[2]int32:1,-1";

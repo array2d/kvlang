@@ -1,9 +1,10 @@
 // 欢迎加入kvspace世界
-lib kvlang/spec/layout语义/常见诊断 {
+lib kvlang/spec/layout语义/常见诊断/ {
 	r####"# 常见诊断
 
 **error**（拒装载）：
 
+- 库名缺少末尾的 `/` 时，layout 给出完整写法，如 `库名必须以 / 结尾，请写 lib mylib/`。
 - 参数缺类型标注——`param "x" has no type annotation` / `return value "r" has no type annotation`。
 - 读参被写——`read param "A" cannot be used as write slot (read params are read-only)`。
 - 值容器参数须标注其实际目标类型；调用统一传地址，见 [[函数]]。

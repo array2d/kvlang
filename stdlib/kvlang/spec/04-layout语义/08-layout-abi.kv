@@ -1,5 +1,5 @@
 // 欢迎加入kvspace世界
-lib kvlang/spec/layout语义/layout流水线接口 {
+lib kvlang/spec/layout语义/layout流水线接口/ {
 	r####"# layout 流水线接口
 
 ## C ABI 入口
@@ -9,13 +9,13 @@ layout 能力经 cdylib 导出，第三方无需 fork 子进程即可布局（�
 
 | 符号 | 职责 |
 |------|------|
-| `kvlangLayoutFile(path, dsn, …)` | 读 `.kv` 文件 layout 进 kvspace |
-| `kvlangLayoutCode(src, dsn, …)` | 内存源码串 layout 进 kvspace |
-| `kvlangLayoutVet(src, …)` | 只校验（parse + lower），不写 kvspace |
-| `kvlangLayoutFormat(src, …)` | 格式化（parse → 规范化源码），不写 kvspace |
-| `kvlangLayoutPrintlib(lib, dsn, …)` | 把 `/lib` 子树重建为可运行 kvlang + 槽位注释（只看 layout 结果，不读 `.src`） |
-| `kvlangLayoutPrintstack(uint64_t vid, dsn, …)` | 把 `/vthread/@uint64:<vid>/` 活动栈渲染为文本（帧链 + 实参 + 当前指令） |
 | `kvlangKindexprParse(langtype, out)` | 解析一条 langtype（kindexpr）串为 `(kind, ndim, dims, 元素宽)`；与 runtime 侧 `kvlangLangtypeParse` 同一文法、同一语义（两个 ABI 名待统一） |
+| `kvlangLayoutCode(src, dsn, …)` | 内存源码串 layout 进 kvspace |
+| `kvlangLayoutFile(path, dsn, …)` | 读 `.kv` 文件 layout 进 kvspace |
+| `kvlangLayoutFormat(src, …)` | 格式化（parse → 规范化源码），不写 kvspace |
+| `kvlangLayoutPrintlib(lib, dsn, …)` | 按 `lib name/ { … }` 展示库和函数，保留参数坐标及指令槽，不读取 `.src` |
+| `kvlangLayoutPrintstack(uint64_t vid, dsn, …)` | 把 `/vthread/@uint64:<vid>/` 活动栈渲染为文本（帧链 + 实参 + 当前指令） |
+| `kvlangLayoutVet(src, …)` | 只校验（parse + lower），不写 kvspace |
 
 成功返回 0（`entry_out` 为 init 入口名列表，`\n` 分隔），失败返回 -1（`err_out` 为错误）。
 `kvlangLayoutFile` 是 `kvlangLayoutCode` 的薄封装。
@@ -34,7 +34,7 @@ layout 能力经 cdylib 导出，第三方无需 fork 子进程即可布局（�
 ## `--lib` 引导与 init 入口
 
 `kvlang --lib p1:p2:…` 引导 layout 与 run 各 lib 的 init（路径以 `:` 分隔；目录递归、相对根、排序）。
-pkg **严格取自 `lib` 声明**（`lib X { … }` → `X`），不从文件名推导。不带 `--lib` 时不存在隐式库路径，
+pkg **严格取自 `lib` 声明**（`lib X/ { … }` → `X`），不从文件名推导。不带 `--lib` 时不存在隐式库路径，
 也没有对应的环境变量。layout 产出的 init 入口名列表即消费方驱动 init 的依据；tutorial 按约定跑
 `test` 入口。
 

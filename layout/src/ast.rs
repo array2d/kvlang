@@ -791,7 +791,6 @@ impl fmt::Display for ScopeStmt {
 
 #[derive(Clone, Default)]
 pub struct File {
-    pub package: String,
     pub rwkernel_decls: Vec<RwkernelDecl>,
     pub structs: Vec<StructDecl>,
     pub funcs: Vec<Func>,
@@ -817,6 +816,13 @@ fn pkg_node<'a>(root: &'a mut PkgNode, pkg: &str) -> &'a mut PkgNode {
         cur = cur.children.entry(seg.to_string()).or_default();
     }
     cur
+}
+
+pub(crate) fn write_library_header(output: &mut String, indent: &str, name: &str) {
+    output.push_str(indent);
+    output.push_str("lib ");
+    output.push_str(name);
+    output.push_str("/ {\n");
 }
 
 fn emit_node(sb: &mut String, node: &PkgNode, indent: &str) {
@@ -865,11 +871,9 @@ fn emit_node(sb: &mut String, node: &PkgNode, indent: &str) {
     }
     for (name, child) in &node.children {
         let mut s = String::new();
-        s.push_str(indent);
-        s.push_str("lib ");
-        s.push_str(name);
-        s.push_str(" {\n");
+        write_library_header(&mut s, indent, name);
         emit_node(&mut s, child, &format!("{indent}\t"));
+        s.push('\n');
         s.push_str(indent);
         s.push('}');
         items.push(s);

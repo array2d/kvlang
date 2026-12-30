@@ -157,7 +157,7 @@ make layout runtimec3 v9 KVSPACE_SRC=/path/to/kvspace
 函数签名中，类型在前，参数名用 `#` 标记，写作 `类型 #参数名`。普通函数中，`*int64 #a` 通过 `*a` 访问调用方的键。同一个键只在签名的一侧出现一次。读参在 `->` 左侧，写参在右侧。
 
 ```kv
-lib main {
+lib main/ {
     def add(*int64 #a, *int64 #b) -> (*int64 #c) {
         *a + *b -> *c
     }
@@ -195,7 +195,7 @@ def test() -> () {
 
 ### 程序结构
 
-一个文件可以包含 `lib` 块、函数定义、结构体定义和指令。结构体定义写作 `def Name/ { … }`。**没有 `import`**——`/lib` 树本身就是全局命名空间，跨库调用写全路径或限定名 `pkg/func`。每个参数都必须带类型标注。
+一个文件可以包含 `lib` 块、函数定义、结构体定义和指令。结构体定义写作 `def Name/ { … }`。库名必须以 `/` 结尾。`lib mylib/ { … }` 中的函数 `add` 位于 `/lib/mylib/add/`，调用写作 `mylib/add(...)`，无需 `import`。每个参数都必须带类型标注。
 
 ```kv
 def test() -> () {

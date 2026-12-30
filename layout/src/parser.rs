@@ -280,15 +280,9 @@ impl Parser {
                 break;
             }
 
-            let is_lib = self.peek().kind == Kind::Ident
-                && self.peek().value == "lib"
-                && self.peek_at(1).kind == Kind::Ident;
-            if is_lib {
+            if self.starts_library() {
                 self.parse_lib_body(&mut f, "");
-                continue;
-            }
-
-            if self.peek().kind == Kind::Ident && self.peek().value == "def" {
+            } else if self.peek().kind == Kind::Ident && self.peek().value == "def" {
                 self.parse_definition(&mut f, "", comments);
             } else if matches!(self.peek().kind, Kind::If | Kind::While | Kind::For) {
                 let t = self.peek();
@@ -357,20 +351,29 @@ impl Parser {
         }
     }
 
-    fn parse_lib_body(&mut self, f: &mut ast::File, prefix: &str) {
+    fn eat_group_suffix(&mut self) -> bool {
+        self.eat(Kind::GroupSuffix) || self.eat(Kind::PathSeparator)
+    }
+
+    fn starts_library(&self) -> bool {
+        let keyword = self.peek();
+        keyword.kind == Kind::Ident && keyword.value == "lib" && self.peek_at(1).kind == Kind::Ident
+    }
+
+    fn parse_lib_body(&mut self, file: &mut ast::File, prefix: &str) {
         self.advance();
+        let position = self.peek().pos;
         let name = self.qualified_name();
-        let pkg = if prefix.is_empty() {
-            name.clone()
-        } else {
-            format!("{prefix}/{name}")
-        };
-        if name == "lib" && prefix.is_empty() {
-            let pos = self.peek().pos;
+        if !self.eat_group_suffix() {
+            self.error_at(position, format!("库名必须以 / 结尾，请写 lib {name}/"));
+        }
+        self.skip_newlines_and_comments();
+        let library = keytree::qualified_name(prefix, &name);
+        if library == "lib" {
             self.errors.push(Diagnostic {
-                pos,
+                pos: position,
                 message: format!(
-                    "package name {name:?} expands to /lib/lib/ — consider a different name"
+                    "package name {library:?} expands to /lib/lib/ — consider a different name"
                 ),
                 info: true,
                 warn: false,
@@ -379,8 +382,6 @@ impl Parser {
                 src_name: String::new(),
             });
         }
-        let prev_pkg = f.package.clone();
-        f.package = pkg.clone();
         self.expect(Kind::LBrace);
         let outer_flow = std::mem::take(&mut self.flow);
         let mut body: Vec<Stmt> = Vec::new();
@@ -389,15 +390,12 @@ impl Parser {
             if self.peek().kind == Kind::RBrace || self.peek().kind == Kind::EOF {
                 break;
             }
-            let is_nested_lib = self.peek().kind == Kind::Ident
-                && self.peek().value == "lib"
-                && self.peek_at(1).kind == Kind::Ident;
-            if is_nested_lib {
-                self.parse_lib_body(f, &pkg);
+            if self.starts_library() {
+                self.parse_lib_body(file, &library);
                 continue;
             }
             if self.peek().kind == Kind::Ident && self.peek().value == "def" {
-                self.parse_definition(f, &pkg, comments);
+                self.parse_definition(file, &library, comments);
                 continue;
             }
             let sts = self.parse_stmt();
@@ -412,7 +410,7 @@ impl Parser {
         self.expect(Kind::RBrace);
         self.finish_flow(outer_flow);
         if !body.is_empty() {
-            f.funcs.push(Func {
+            file.funcs.push(Func {
                 declaration: None,
                 comments: Vec::new(),
                 sig: FuncSig {
@@ -421,10 +419,9 @@ impl Parser {
                     returns: Vec::new(),
                 },
                 body,
-                pkg: pkg.clone(),
+                pkg: library,
             });
         }
-        f.package = prev_pkg;
     }
 
     fn parse_architecture(&mut self, name: &str) -> String {
@@ -460,7 +457,7 @@ impl Parser {
         }
         let pkg = package.to_owned();
         let is_kernel = leaf.starts_with('_');
-        if self.eat(Kind::GroupSuffix) || self.eat(Kind::PathSeparator) {
+        if self.eat_group_suffix() {
             if is_kernel {
                 self.error_at(position, format!("def {name}/ 同时使用 _ 前缀和 / 后缀，结构体名称末段不能以 _ 开头"));
             }

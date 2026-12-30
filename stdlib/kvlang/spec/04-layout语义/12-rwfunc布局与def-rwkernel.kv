@@ -1,5 +1,5 @@
 // 欢迎加入kvspace世界
-lib kvlang/spec/layout语义/rwfunc布局与def_rwkernel {
+lib kvlang/spec/layout语义/rwfunc布局与def_rwkernel/ {
 	r####"# rwfunc 布局与 def rwkernel
 
 ## pkg 就是 lib
@@ -19,7 +19,7 @@ rwkernel 与 rwfunc 都可以有 lib（`/lib/<pkg>/<name>`、`/lib/<name>`），
 
 形参别名与局部键的区别见 [[函数]]「#nickname 与 #leafname」。
 
-以 `lib a` 中的 `def foo` 为例，函数目录为 `/lib/a/foo/`。
+以 `lib a/` 中的 `def foo` 为例，函数目录为 `/lib/a/foo/`。
 
 - `.param/[0,-1]` 定义第一个读参，`.param/[0,1]` 定义第一个写参。参数定义的 langtype 为
   `def langtype`，body 存标记、目标类型、零字节和形参别名。函数指令使用 `*[0,±j]` 引用帧内实参。
@@ -61,7 +61,7 @@ runtimec3 在装载和每次调用编译入口前逐项比较。来源变化使�
 `/lib/<name>` 存单个 XValue 常量，以绝对路径读写。`lib` body 内的绝对路径赋值即写常量：
 
 ```
-lib math {
+lib math/ {
     /lib/math/Pi = 3.141592653589793
     /lib/math/E  = 2.718281828459045
 }

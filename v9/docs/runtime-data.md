@@ -12,7 +12,7 @@ work=$(mktemp -d)
 store="shm://$work/library"
 bin/kvlanglayout rwkernel "$store" clang rwkernel/_max.c rwkernel/_println.c
 bin/kvlanglayout /dev/stdin "$store" <<'KV'
-lib math {
+lib math/ {
     def positive_part(*int64 #value) -> (*int64 #result) {
         _max(*value, 0) -> *result
     }

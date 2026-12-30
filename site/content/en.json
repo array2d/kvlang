@@ -115,7 +115,7 @@
         "featureClass": "feature signature",
         "title": "Write a result or update it in place",
         "body": "In a signature, <code>#total</code> names a parameter slot. <code>*total</code> accesses the caller’s key. Declaring <code>inplace</code> once on the write side allows both reading and updating that key.",
-        "code": "lib main {\n    def add(*int64 #a, *int64 #b) -> (*int64 #c) {\n        *a + *b -> *c\n    }\n\n    def add_to(*int64 #delta) -> (inplace *int64 #total) {\n        *total + *delta -> *total\n    }\n}",
+        "code": "lib main/ {\n    def add(*int64 #a, *int64 #b) -> (*int64 #c) {\n        *a + *b -> *c\n    }\n\n    def add_to(*int64 #delta) -> (inplace *int64 #total) {\n        *total + *delta -> *total\n    }\n}",
         "source": "README.md",
         "language": "kvlang"
       },
@@ -573,7 +573,7 @@
       "/lib/score/.text/[3,0]": {"title": "Return", "body": "Control returns to row five in test, where the caller prints 289."},
       "/lib/score/‥ctime": {"title": "Definition time", "body": "The runtime checks the source timestamps of both score and the inlined affine before reusing the compiled code."},
       "/lib/affine/": {"title": "Called function", "body": "This function passes the original keys to _mul and _add. Inlining removes the call boundary but preserves the output binding."},
-      "/lib/math/": {"title": "Standard library", "body": "Loading stdlib/math.kv registers lib math here. The library name sets its KVSpace path. There is no separate /stdlib/ root. Call math/clamp without the /lib/ prefix."},
+      "/lib/math/": {"title": "Standard library", "body": "The declaration lib math/ in stdlib/math.kv places the library at /lib/math/. Call math/clamp without the /lib/ prefix. Standard and user libraries share /lib/."},
       "/lib/math/clamp/": {"title": "Library function", "body": "clamp is an ordinary KVLang function. The same .src, .param/ and .text/ convention applies to library and application functions."},
       "/lib/math/clamp/.src": {"title": "Library source", "body": "This function bounds x with _min and _max, two kernels called by name."},
       "/lib/_max": {"title": "Kernel signature", "body": "The value at this path records two reads and one write. The group of the same name holds parameter definitions and implementations."},

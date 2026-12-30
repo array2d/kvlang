@@ -1,12 +1,12 @@
 // 欢迎加入kvspace世界
-// lib string —— 字符串便利标准库。native rwkernel：len/char/ord/cmp/find/slice/
+// lib string/ —— 字符串便利标准库。native rwkernel：len/char/ord/cmp/find/slice/
 // concat/set；strconv 家族 formatint/formatuint/parseint/parseuint/parsefloat
 // （base 2..36，对齐 Go strconv）。
 // 以下 rwfunc 封装组合操作：命名取 C/Python/Rust/TypeScript/Go 五语言共识名，
 // 分歧处按族选阵营并在注释里记明（见 kvlang#157）。
 // 字符串类型恒 []char/utf32（kvlang 字面量默认编码）；大小写与分类一律 ASCII。
 
-lib string {
+lib string/ {
 	// ── 判定 ──────────────────────────────────────────────────────────
 	def eq(*[]char/utf32 #a, *[]char/utf32 #b) -> (*bool #r) {
 		string/_cmp(*a, *b) == 0 -> *r

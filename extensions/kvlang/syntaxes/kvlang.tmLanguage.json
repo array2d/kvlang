@@ -26,7 +26,14 @@
       "match": "'[^'\\n]+'|\\b(?:[\\p{L}_][\\p{L}\\p{M}\\p{N}_]*/)+(?=[\\s,):;|={}]|$)|\\b(?:map|struct)\\b(?!/)"
     },
     {
-      "match": "\\b(lib|on)\\s+([\\p{L}_][\\p{L}\\p{M}\\p{N}_]*(?:/[\\p{L}_][\\p{L}\\p{M}\\p{N}_]*)*)",
+      "match": "\\b(lib)\\s+((?:[\\p{L}_][\\p{L}\\p{M}\\p{N}_]*/)+)(?=[\\s{]|$)",
+      "captures": {
+        "1": { "name": "keyword.declaration.kvlang" },
+        "2": { "name": "entity.name.namespace.kvlang" }
+      }
+    },
+    {
+      "match": "\\b(on)\\s+([\\p{L}_][\\p{L}\\p{M}\\p{N}_]*(?:/[\\p{L}_][\\p{L}\\p{M}\\p{N}_]*)*)",
       "captures": {
         "1": { "name": "keyword.declaration.kvlang" },
         "2": { "name": "entity.name.namespace.kvlang" }

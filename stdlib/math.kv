@@ -1,8 +1,8 @@
 // 欢迎加入kvspace世界
-// lib math —— 数学常量（常量成员式）。绝对路径赋值，math/init 落值；读侧同样用绝对路径：
+// lib math/ —— 数学常量（常量成员式）。绝对路径赋值，math/init 落值；读侧同样用绝对路径：
 //   /lib/math/Pi -> p    (unquoted; `"/lib/math/Pi" -> p` copies the string literal)
 
-lib math {
+lib math/ {
 	def pi_value() -> (*float64 #value) {
 		3.141592653589793 -> *value
 	}

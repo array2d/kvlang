@@ -1,5 +1,5 @@
 // 欢迎加入kvspace世界
-// lib networld/edit —— 文件编辑语义（rwfunc，kv 源码）。
+// lib networld/edit/ —— 文件编辑语义（rwfunc，kv 源码）。
 // 与 networld/fs 的分工：fs 管字节与只读检索（size/read/write/readtext/writetext/match/
 // glob/scan/grep），edit 管「改写」这一层语义——
 //   read    行号窗口视图（给 agent 看，不是全文 dump）
@@ -12,7 +12,7 @@
 // 文案由调用方（harness）决定，本库不出话术。
 // 文本约定同 fs：文件按 UTF-8 解码为 []char/utf32 后操作，落盘再编码回 UTF-8。
 
-lib networld/edit {
+lib networld/edit/ {
 	// read(p, from, lines) -> (view, total, sz)：行号窗口视图。
 	//   从第 from 行（1 起）起取 lines 行，每行前缀 "N: "；
 	//   from < 1 视为 1，lines <= 0 视为到末尾。sz = 字节数（-1 = 不可读）；

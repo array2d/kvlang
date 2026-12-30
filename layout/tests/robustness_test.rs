@@ -88,7 +88,7 @@ fn break_continue_outside_loop_is_positioned_error() {
         "{:?}",
         errors(src)
     );
-    let src2 = "lib p {\n\tcontinue\n}\n";
+    let src2 = "lib p/ {\n\tcontinue\n}\n";
     assert!(
         has_error_at(src2, 2, 2, "continue outside loop"),
         "{:?}",
@@ -293,8 +293,8 @@ fn malformed_write_slots_are_errors_not_panics() {
         );
         assert!(vet(src).is_err());
     }
-    let a = "lib example {\n\t/tmp/s/:'[int64]'int64 = {}\n\t1 -> \"/tmp/s\"/{0}\n}\n";
-    let b = "lib example {\n\t/tmp/s/:'[int64]'int64 = {}\n\t1 -> \"/tmp/s\"/0\n}\n";
+    let a = "lib example/ {\n\t/tmp/s/:'[int64]'int64 = {}\n\t1 -> \"/tmp/s\"/{0}\n}\n";
+    let b = "lib example/ {\n\t/tmp/s/:'[int64]'int64 = {}\n\t1 -> \"/tmp/s\"/0\n}\n";
     let (mut sa, mut sb) = (store(), store());
     compile(&mut sa.kv, a).unwrap();
     compile(&mut sb.kv, b).unwrap();

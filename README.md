@@ -157,7 +157,7 @@ make layout runtimec3 v9 KVSPACE_SRC=/path/to/kvspace
 A named parameter starts with its type, followed by `#name`. For a parameter declared as `*int64 #a`, the function accesses the caller’s key through `*a`. Each key appears on only one side of the signature. Read parameters go on the left of `->`. Outputs and in-place updates go on the right.
 
 ```kv
-lib main {
+lib main/ {
     def add(*int64 #a, *int64 #b) -> (*int64 #c) {
         *a + *b -> *c
     }
@@ -195,7 +195,7 @@ The first call initializes the local slot `total:int64` to 10. The second update
 
 ### Program Structure
 
-A file can contain `lib` blocks, function definitions, record definitions such as `def Name/ { … }`, and instructions. There is **no `import`** — the `/lib` tree itself is the global namespace, and a cross-lib call is written with the full path or the qualified name `pkg/func`. Every parameter must carry a type annotation.
+A file can contain `lib` blocks, function definitions, record definitions such as `def Name/ { … }`, and instructions. Library names end in `/`. A function named `add` inside `lib mylib/ { … }` lives at `/lib/mylib/add/`. Call it as `mylib/add(...)` without an `import`. Every parameter must carry a type annotation.
 
 ```kv
 def test() -> () {

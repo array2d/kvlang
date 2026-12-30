@@ -1,5 +1,5 @@
 // 欢迎加入kvspace世界
-lib kvlang/spec/layout语义/lib与rwkernel数据 {
+lib kvlang/spec/layout语义/lib与rwkernel数据/ {
 	r####"# lib 与 rwkernel 数据
 
 `/lib` 树是 kvlang 的全局命名空间。函数和读写码调用名统一取完整键去掉 `/lib/` 前缀。
@@ -21,10 +21,10 @@ lib kvlang/spec/layout语义/lib与rwkernel数据 {
 
 ## pkg 与嵌套 lib
 
-pkg **严格取自 `lib` 声明**（非文件名）。嵌套 lib 的 pkg 以 `/` 累积，函数名以 `/` 附于末段：
+库名取自 `lib` 声明，必须以 `/` 结尾。嵌套的 `lib a/` 和 `lib b/` 等价于 `lib a/b/`，函数调用写作 `a/b/f()`。
 
 ```
-lib a { lib b { def f() -> (r:int64) { 1 -> r } } }
+lib a/ { lib b/ { def f() -> (*int64 #r) { 1 -> *r } } }
 → /lib/a/b/f/.text/[0,0]
 ```
 

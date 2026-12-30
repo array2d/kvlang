@@ -1,8 +1,8 @@
 // 欢迎加入kvspace世界
-// lib time —— 时间标准库便利函数。时间就是 **int64 纳秒**：加减比较换算全用 int64 算子，
+// lib time/ —— 时间标准库便利函数。时间就是 **int64 纳秒**：加减比较换算全用 int64 算子，
 // 能力清单只剩 time/now() / time/format()。本文件全是 rwfunc 封装（kv 源码，可寻址/可自改）。
 
-lib time {
+lib time/ {
 	def since(*int64 #t) -> (*int64 #dur) {
 		time/_now() - *t -> *dur
 	}

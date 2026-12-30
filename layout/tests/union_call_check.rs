@@ -143,7 +143,7 @@ fn kernel_parameters_match_each_position_from_source_or_library() {
 
 #[test]
 fn function_bindings_use_the_same_types_and_locations_across_files() {
-    let declaration = "lib typed {\ndef check(*'int64'int64 #table, *[2]int64 #pair, *float64 #number) -> (*int64 #result) {\n1 -> *result\n}\n}\n";
+    let declaration = "lib typed/ {\ndef check(*'int64'int64 #table, *[2]int64 #pair, *float64 #number) -> (*int64 #result) {\n1 -> *result\n}\n}\n";
     for origin in ["source", "stored"] {
         let (_store, mut library) = fresh_kv(&format!("function_{origin}"));
         let (prefix, line) = if origin == "stored" {
