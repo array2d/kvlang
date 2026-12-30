@@ -477,10 +477,31 @@ fn parameters(types: Vec<String>, flags: *const u8, reading: bool) -> Result<Vec
     }).collect()
 }
 
+type TypeParent = unsafe extern "C" fn(*const std::ffi::c_void, *const u8, usize, *mut *const u8) -> usize;
+
+fn type_parent(context: *const std::ffi::c_void, parent: TypeParent) -> impl FnMut(&str) -> Option<String> {
+    move |name| unsafe {
+        let mut data = std::ptr::null();
+        let length = parent(context, name.as_ptr(), name.len(), &mut data);
+        if length == 0 { return None; }
+        std::str::from_utf8(std::slice::from_raw_parts(data, length)).ok().map(str::to_owned)
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn kvlangLayoutStorageBytes(
+    context: *const std::ffi::c_void, parent: TypeParent, actual: *const c_char, bytes: &mut u32,
+) -> c_int {
+    match crate::langtype::storage_bytes(cstr(actual), type_parent(context, parent)) {
+        Some(length) => { *bytes = length; 1 }
+        None => 0,
+    }
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn kvlangLayoutAcceptsRead(
     context: *const std::ffi::c_void,
-    parent: unsafe extern "C" fn(*const std::ffi::c_void, *const u8, usize, *mut *const u8) -> usize,
+    parent: TypeParent,
     declared: *const u8, declared_length: usize, actual: *const u8, actual_length: usize,
     inline_bytes: *const u64,
 ) -> c_int {
@@ -492,13 +513,7 @@ pub unsafe extern "C" fn kvlangLayoutAcceptsRead(
     let (Ok(target), Ok(value)) = (text(declared, declared_length), text(actual, actual_length)) else {
         return 0;
     };
-    let constraint = read_constraint(target, value, |name| {
-        let mut data = std::ptr::null();
-        let length = parent(context, name.as_ptr(), name.len(), &mut data);
-        if length == 0 { return None; }
-        text(data, length).ok().map(str::to_owned)
-    });
-    match constraint {
+    match read_constraint(target, value, type_parent(context, parent)) {
         Some(ReadConstraint::Proven) => 1,
         Some(ReadConstraint::BodyLength(bytes)) => c_int::from(inline_bytes.as_ref() == Some(&bytes)),
         _ => 0,

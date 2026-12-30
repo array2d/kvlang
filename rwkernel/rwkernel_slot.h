@@ -24,6 +24,8 @@ typedef struct {
     uint64_t thread_identifier;
     uint32_t stack_identifier;
     const char *stack_key;
+    const void *types;
+    int (*storage_bytes)(const void *, const char *, uint32_t *);
 } RWKernelCall;
 
 static inline int slot_read_resource(void *space, const kvspace_anchor_t *anchor, const void *key, size_t length,
@@ -91,8 +93,8 @@ static inline int slot_list_members(void *space, const kvspace_anchor_t *anchor,
     return kvspaceListMembers(space, NULL, 0, anchor, KVSPACE_KEY_SEGMENTS, listing);
 }
 
-static inline int slot_visit_leaves(void *space, const kvspace_anchor_t *directory,
-                                    int (*visit)(void *, const kvspace_anchor_t *, const kvspace_segment_t *)) {
+static inline int slot_visit_leaves(void *space, const kvspace_anchor_t *directory, const void *context,
+                                    int (*visit)(void *, const kvspace_anchor_t *, const kvspace_segment_t *, const void *)) {
     kvspace_listing_t listing = {0};
     int status = slot_list_members(space, directory, &listing);
     for (uint64_t index = 0; !status && index < listing.count; ++index) {
@@ -100,9 +102,9 @@ static inline int slot_visit_leaves(void *space, const kvspace_anchor_t *directo
         if (name->directory) {
             kvspace_anchor_t child;
             status = kvspaceAnchorOf(space, name, 1, directory, KVSPACE_KEY_SEGMENTS, &child);
-            if (!status) status = slot_visit_leaves(space, &child, visit);
+            if (!status) status = slot_visit_leaves(space, &child, context, visit);
         } else {
-            status = visit(space, directory, name);
+            status = visit(space, directory, name, context);
         }
     }
     free(listing.members);

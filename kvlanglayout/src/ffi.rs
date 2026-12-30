@@ -14,22 +14,6 @@ extern "C" {
         raw_len: u32,
         langtype: *const c_char,
     ) -> *mut u8;
-    fn kvlangXvalueNewBufferArray(
-        handle: *mut c_void,
-        key: *const c_char,
-        data: *const u8,
-        data_len: u64,
-        langtype: *const c_char,
-    ) -> *mut u8;
-    fn kvlangXvalueNewCompactArray(
-        handle: *mut c_void,
-        key: *const c_char,
-        dims: *const u64,
-        ndim: u32,
-        raw: *const u8,
-        raw_len: u64,
-        langtype: *const c_char,
-    ) -> *mut u8;
     fn kvlangXvalueNewCode(
         handle: *mut c_void,
         key: *const c_char,
@@ -241,22 +225,6 @@ pub fn xvalue_to_wire(kv: &mut Kv, key: &str, kind: &str, raw: &[u8]) -> Result<
     let h = kv.handle();
     let ck = CString::new(key).expect("no NUL in key");
     let lt = langtype_cstr(kind);
-    if kind.starts_with("[]") {
-        return call_ctor("NewBufferArray", key, |_, _| unsafe {
-            kvlangXvalueNewBufferArray(
-                h, ck.as_ptr(), raw.as_ptr(), raw.len() as u64, lt.as_ptr(),
-            )
-        });
-    }
-    if kind.starts_with('[') {
-        let dimensions: Vec<u64> = super::kvkind::parse_langtype(kind).0.into_iter().map(|size| size as u64).collect();
-        return call_ctor("ndarray", key, |_, _| unsafe {
-            kvlangXvalueNewCompactArray(
-                h, ck.as_ptr(), dimensions.as_ptr(), dimensions.len() as u32,
-                raw.as_ptr(), raw.len() as u64, lt.as_ptr(),
-            )
-        });
-    }
     if kind == "rwkernel" || kind == "def langtype" || (kind == "rwfunc" && !raw.is_empty()) {
         return call_ctor("NewCode", key, |_, _| unsafe {
             kvlangXvalueNewCode(
@@ -264,8 +232,9 @@ pub fn xvalue_to_wire(kv: &mut Kv, key: &str, kind: &str, raw: &[u8]) -> Result<
             )
         });
     }
+    let length = u32::try_from(raw.len()).map_err(|_| format!("xvalue too large for {key}"))?;
     call_ctor("NewT", key, |_, _| unsafe {
-        kvlangXvalueNewT(h, ck.as_ptr(), raw.as_ptr(), raw.len() as u32, lt.as_ptr())
+        kvlangXvalueNewT(h, ck.as_ptr(), raw.as_ptr(), length, lt.as_ptr())
     })
 }
 

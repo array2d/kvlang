@@ -520,6 +520,10 @@ static size_t type_parent(const void *context, const uint8_t *name, size_t lengt
     return type.length;
 }
 
+static int storage_bytes(const void *context, const char *type, uint32_t *bytes) {
+    return kvlangLayoutStorageBytes(context, type_parent, type, bytes);
+}
+
 static int check_read(const Frame *frame, Slice declared, Slot actual) {
     if (slot_type_matches(declared, actual.type)) return 0;
     uint64_t bytes = actual.body.length;
@@ -1214,7 +1218,8 @@ static int rebind_inputs(Frame *frame, TailInput *inputs, uint16_t reads) {
     return 0;
 }
 
-static int release_device(void *space, const kvspace_anchor_t *directory, const kvspace_segment_t *name) {
+static int release_device(void *space, const kvspace_anchor_t *directory, const kvspace_segment_t *name, const void *context) {
+    (void)context;
     kvspace_resource_t resource;
     uint64_t length;
     int status = kvspaceReadResource(space, name, 1, directory, KVSPACE_KEY_SEGMENTS, &resource, NULL, 0, &length);
@@ -1226,7 +1231,7 @@ static int release_device(void *space, const kvspace_anchor_t *directory, const 
 int releasevthreaddevices(KVLangRuntime *runtime, uint64_t identifier) {
     kvspace_anchor_t thread;
     REQUIRE_SUCCESS(thread_anchor(runtime->kvspace, identifier, &thread));
-    return slot_visit_leaves(runtime->kvspace, &thread, release_device);
+    return slot_visit_leaves(runtime->kvspace, &thread, NULL, release_device);
 }
 
 static int release_locals(const Frame *frame, const TailInput *inputs, uint16_t reads) {
@@ -1706,7 +1711,7 @@ static int execute_slots(KVLangRuntime *runtime, Frame *frame, const SlotKernel 
     REQUIRE_SUCCESS(encode_key(&result, suffix, anchor));
     if (!device) REQUIRE_SUCCESS(host_destination(frame->space, anchor, result.path, declared));
     RWKernelCall call = {frame->space, input.path, result.path, type, inputs, reads, anchor, &frame->library, runtime,
-                         frame->identifier, frame->position.stack, frame->directory};
+                         frame->identifier, frame->position.stack, frame->directory, frame, storage_bytes};
     REQUIRE_SUCCESS(kernel->execute(&call));
     Position next = frame->position;
     ++next.row;

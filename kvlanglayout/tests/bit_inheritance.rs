@@ -10,6 +10,7 @@ fn library(directory: &TempDirectory) -> Kv {
         include_str!("../../rwkernel/xvalue/_langtype.c"),
         include_str!("../../rwkernel/xvalue/_bodylen.c"),
         include_str!("../../rwkernel/_println.c"),
+        include_str!("../../rwkernel/_add.c"),
         include_str!("../../rwkernel/ndarray/_at.c"),
         include_str!("../../rwkernel/struct/_new.c"),
     ] {
@@ -149,7 +150,7 @@ fn reject_invalid_trees_before_publication() {
         "def A = missing", "def A = []bit", "def A = [0]bit", "def A = map", "def A = struct",
         "def A = uint8|int8", "def A = *int64", "def A = [1]uint8", "def A = []char/utf8",
         "def A = uint8\ndef A = uint8", "def A = uint8\ndef A() -> () {}",
-        "def uint8 = int64", "def bit = int64", "def _A = int64", "lib char/ { def utf8 = uint8 }",
+        "def uint8 = int64", "def bit = int64", "def _A = int64", "lib char/ { def utf8 = uint8 }", "def typedpath = uint8",
         "def A = B\ndef B = uint8\ndef use() -> () { A() }",
     ] {
         assert!(compile(&mut store, source).is_err(), "{source}");
@@ -177,4 +178,53 @@ fn validate_the_complete_tree_before_writing_definitions() {
     let listing = kvlanglayout::printlib(&mut store, "/lib/");
     assert!(listing.contains("def value0 = value1"));
     assert!(listing.contains("value0/read/"));
+}
+
+#[test]
+fn typed_arrays_keep_their_element_name_and_storage() {
+    let directory = TempDirectory::new("typed_array");
+    let mut store = library(&directory);
+    compile(&mut store, "def float8/e4m3 = uint8\ndef Inputs/ {\n\
+        pair:[2]float8/e4m3 = [56,64]\n\
+        tile:[2,2]float8/e4m3 = [56...]\n\
+        empty:[]float8/e4m3\n}").unwrap();
+    for (name, kind, bytes) in [
+        ("pair", "[2]float8/e4m3", &[56, 64][..]),
+        ("tile", "[2,2]float8/e4m3", &[56; 4]),
+        ("empty", "[]float8/e4m3", &[]),
+    ] {
+        let key = format!("/lib/Inputs/{name}");
+        assert_eq!(store.langtype_of(&key), kind);
+        assert_eq!(kvkind::body(&store.get_one(&key)), bytes);
+    }
+    for invalid in ["[56]", "[0,256]", "[1.0,1.0]"] {
+        let source = format!("def Invalid/ {{ pair:[2]float8/e4m3 = {invalid} }}");
+        assert!(compile(&mut store, &source).is_err(), "{invalid}");
+        assert!(store.get_one("/lib/Invalid/").is_empty());
+    }
+}
+
+#[test]
+fn only_read_parameters_accept_a_descendant() {
+    let directory = TempDirectory::new("inherited_reads");
+    let mut store = library(&directory);
+    compile(&mut store, "def duration = int64\ndef milliseconds = duration\n\
+        def read_duration(*duration #input) -> () {}\n\
+        def write_integer() -> (*int64 #result) {}\n\
+        def update_integer() -> (inplace *int64 #result) { *result + 1 -> *result }\n\
+        def write_duration() -> (*duration #result) {}\n\
+        def Record/ { number:int64\n elapsed:milliseconds\n }\n\
+        def valid(*Record/ #r) -> () { read_duration((*r)/elapsed) }").unwrap();
+    for statement in [
+        "read_duration(r/number)",
+        "write_integer() -> r/elapsed",
+        "update_integer() -> r/elapsed",
+        "write_duration() -> r/number",
+        "xvalue/_bodylen(r/) -> count:int64",
+        "xvalue/_langtype(r/) -> name:[]char/utf8",
+    ] {
+        let source = format!("def bad() -> () {{ r/:Record/ = {{}}\n {statement} }}");
+        let error = compile(&mut store, &source).unwrap_err();
+        assert!(error.contains("TypeError"), "{statement}: {error}");
+    }
 }

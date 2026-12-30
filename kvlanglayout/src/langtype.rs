@@ -56,7 +56,7 @@ pub(crate) fn named_element(target: &str) -> Option<&str> {
         }
         None => target,
     };
-    (!known_kind(name) && !matches!(name, "bit" | "any") && name.split('/').all(|part| {
+    (!known_kind(name) && !matches!(name, "bit" | "any" | "typedpath") && name.split('/').all(|part| {
         part.starts_with(char::is_alphabetic)
             && part.chars().all(|character| character == '_' || character.is_alphanumeric())
     })).then_some(name)
@@ -234,6 +234,44 @@ pub(crate) fn representation(
     }
 }
 
+struct Representation {
+    array: bool,
+    dynamic: bool,
+    boolean: bool,
+    width: u64,
+    bits: u64,
+}
+
+fn value_representation(
+    actual: &str, parent: impl FnMut(&str) -> Option<String>, mut visit: impl FnMut(&str),
+) -> Option<Representation> {
+    let (shape, element) = match actual.strip_prefix('[').and_then(|text| text.split_once(']')) {
+        Some((shape, element)) => (Some(shape), element),
+        None => (None, actual),
+    };
+    let mut boolean = element == "bool";
+    let width = representation(element, parent, |name| {
+        visit(name);
+        boolean |= name == "bool";
+    }).ok()?;
+    let mut bits = width;
+    let mut dynamic = false;
+    for dimension in shape.into_iter().flat_map(|text| text.split(',')) {
+        if matches!(dimension, "" | "." | "+" | "?" | "*") {
+            dynamic = true;
+        } else {
+            bits = bits.checked_mul(dimension.parse().ok()?)?;
+        }
+    }
+    Some(Representation { array: shape.is_some(), dynamic: dynamic && bits != 0, boolean, width, bits })
+}
+
+pub(crate) fn storage_bytes(actual: &str, parent: impl FnMut(&str) -> Option<String>) -> Option<u32> {
+    let value = value_representation(actual, parent, |_| {})?;
+    if value.dynamic { return None; }
+    u32::try_from(if value.boolean { value.bits } else { value.bits.div_ceil(8) }).ok()
+}
+
 pub(crate) fn read_constraint(
     target: &str, actual: &str, parent: impl FnMut(&str) -> Option<String>,
 ) -> Option<ReadConstraint> {
@@ -248,36 +286,18 @@ pub(crate) fn read_constraint(
     if let Some(bits) = bit_width(actual) {
         return (constraint == Some(bits)).then_some(Proven);
     }
-    let (shape, element) = match actual.strip_prefix('[').and_then(|text| text.split_once(']')) {
-        Some((shape, element)) => (Some(shape), element),
-        None => (None, actual),
-    };
     let mut ancestor = false;
-    let mut boolean = element == "bool";
-    let width = representation(element, parent, |name| {
-        ancestor |= name == target;
-        boolean |= name == "bool";
-    }).ok()?;
+    let value = value_representation(actual, parent, |name| ancestor |= name == target)?;
     let Some(BitWidth::Fixed(bits)) = constraint else {
-        return (shape.is_none() && ancestor).then_some(Proven);
+        return (!value.array && ancestor).then_some(Proven);
     };
-    let Some(shape) = shape else { return (width == bits).then_some(Proven) };
-    let mut fixed = width;
-    let mut dynamic = false;
-    for dimension in shape.split(',') {
-        if matches!(dimension, "" | "." | "+" | "?" | "*") {
-            dynamic = true;
-        } else {
-            fixed = fixed.checked_mul(dimension.parse().ok()?)?;
-        }
+    if !value.dynamic {
+        return (value.bits == bits).then_some(Proven);
     }
-    if !dynamic || fixed == 0 {
-        return (fixed == bits).then_some(Proven);
-    }
-    if !bits.is_multiple_of(fixed) { return None; }
-    Some(if boolean {
+    if !bits.is_multiple_of(value.bits) { return None; }
+    Some(if value.boolean {
         BodyLength(bits)
-    } else if width.is_multiple_of(8) {
+    } else if value.width.is_multiple_of(8) {
         BodyLength(bits / 8)
     } else {
         ConcreteShape

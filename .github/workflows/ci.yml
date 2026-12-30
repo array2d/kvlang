@@ -3787,6 +3787,28 @@ jobs:
               assert execute("clock") == "1050 time/millis"
               assert compile_code("advance_and_measure") == f"/lib/_advance_and_measure/{processor}"
               assert execute("clock") == "1050 time/millis"
+              layout("""def toggle = bool
+              def Tensor/ {
+                  mask:[13]toggle
+                  other:[14]toggle
+                  weights:[4,7]float8/e4m3
+              }
+              def float8/e4m3 = uint8
+              def checked_mask(*[13]bit #input) -> (*int64 #size) { measured(*input) -> *size }
+              def mask_size(*[]toggle #input) -> (*int64 #size) { checked_mask(*input) -> *size }
+              def mask() -> () {
+                  t/:Tensor/ = {}
+                  _println(mask_size(t/mask), measured(t/weights), xvalue/_langtype(t/weights))
+              }
+              def bad_mask() -> () {
+                  t/:Tensor/ = {}
+                  _println(mask_size(t/other))
+              }""")
+              for compiled in (False, True):
+                  if compiled:
+                      assert compile_code("mask_size") == f"/lib/_mask_size/{processor}"
+                  assert execute("mask") == "13 28 [4,7]float8/e4m3"
+                  assert not execute("bad_mask", success=False)
           PROOF
           python3 -B - <<'BENCHMARK'
           import csv, sys, tempfile

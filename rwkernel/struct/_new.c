@@ -1,7 +1,8 @@
 // def struct/_new() -> (struct #result)
 #include "../rwkernel_slot.h"
 
-static int initialize_array(void *space, const kvspace_anchor_t *directory, const kvspace_segment_t *name) {
+static int initialize_array(void *space, const kvspace_anchor_t *directory, const kvspace_segment_t *name, const void *context) {
+    const RWKernelCall *call = context;
     uint64_t offset;
     int status = kvspaceResolveOffset(space, name, 1, directory, KVSPACE_KEY_SEGMENTS, &offset);
     if (status) return status;
@@ -14,7 +15,12 @@ static int initialize_array(void *space, const kvspace_anchor_t *directory, cons
     if (length >= sizeof concrete) return -ENAMETOOLONG;
     memcpy(concrete, type, length);
     concrete[length] = 0;
-    return ndarray_initialize(space, name, 1, directory, KVSPACE_KEY_SEGMENTS, concrete, NULL, 0);
+    uint32_t bytes;
+    if (!call->storage_bytes(call->types, concrete, &bytes)) return -EINVAL;
+    uint8_t *array = kvlangXvalueNewKey(space, name, 1, directory, KVSPACE_KEY_SEGMENTS, NULL, bytes, concrete);
+    if (!array) return -ENOMEM;
+    memset(array + KVSPACE_XVALUE_HEAD_LEN, 0, bytes);
+    return 0;
 }
 
 static int rwkernel_struct_new(const RWKernelCall *call) {
@@ -28,6 +34,6 @@ static int rwkernel_struct_new(const RWKernelCall *call) {
     kvspace_anchor_t group;
     status = kvspaceAnchorOf(call->space, call->destination.data, call->destination.length, call->anchor,
                              KVSPACE_KEY_BINARY, &group);
-    if (!status) status = slot_visit_leaves(call->space, &group, initialize_array);
+    if (!status) status = slot_visit_leaves(call->space, &group, call, initialize_array);
     return status ? status : slot_put(call, call->type, NULL, 0);
 }
