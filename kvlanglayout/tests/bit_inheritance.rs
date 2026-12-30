@@ -197,6 +197,8 @@ fn typed_arrays_keep_their_element_name_and_storage() {
         assert_eq!(store.langtype_of(&key), kind);
         assert_eq!(kvkind::body(&store.get_one(&key)), bytes);
     }
+    let listing = kvlanglayout::printlib(&mut store, "/lib/");
+    assert!(listing.contains("[2]float8/e4m3:[0x38,0x40]"), "{listing}");
     for invalid in ["[56]", "[0,256]", "[1.0,1.0]"] {
         let source = format!("def Invalid/ {{ pair:[2]float8/e4m3 = {invalid} }}");
         assert!(compile(&mut store, &source).is_err(), "{invalid}");
@@ -240,4 +242,16 @@ fn packed_elements_require_a_count_to_prove_the_last_byte() {
     assert_eq!(kvkind::body(&store.get_one("/lib/Weights/value")), &[0]);
     assert!(kvkind::body(&store.get_one("/lib/Weights/three")).is_empty());
     assert!(compile(&mut store, "def bad(*Weights/ #w) -> () { twelve((*w)/four) }").is_err());
+}
+
+#[test]
+fn type_names_do_not_select_string_operations() {
+    let directory = TempDirectory::new("named_strings");
+    let mut store = library(&directory);
+    for name in ["charge", "time/recharge", "char/custom", "float32/e8m23"] {
+        let program = format!("def {name} = int64\ndef add(*{name} #n) -> () {{\n    *n + 1 -> result:int64\n}}");
+        let error = compile(&mut store, &program).unwrap_err();
+        assert!(error.contains("3:5") && error.contains("numeric operand") && error.contains(name), "{error}");
+        assert!(!error.contains("concat"));
+    }
 }

@@ -66,11 +66,11 @@ fn char_encoding_of(langtype: &str) -> Option<&str> {
         let end = rest.find(']')?;
         text = &rest[end + 1..];
     }
-    text.strip_prefix("char/").filter(|encoding| matches!(*encoding, "utf8" | "utf32" | "ascii"))
+    text.strip_prefix("char/").filter(|_| super::kvkind::is_char_kind(text))
 }
 
 pub fn string_literal_type(expected: &str) -> Option<&str> {
-    let mut strings = expected.split('|').filter(|member| member.starts_with("[]char/"));
+    let mut strings = expected.split('|').filter(|member| member.starts_with("[]") && is_string_kind(member));
     let first = strings.next()?;
     if strings.next().is_none() { Some(first) } else { Some("[]char/utf32") }
 }
@@ -91,7 +91,7 @@ fn concat_result_encoding(operand_types: &[String]) -> Option<String> {
 }
 
 fn is_string_kind(t: &str) -> bool {
-    t.contains("char")
+    char_encoding_of(t).is_some()
 }
 
 pub fn is_none_comparable(t: &str) -> bool {
@@ -1331,7 +1331,7 @@ fn infer_sparse_type(e: &Expr, tm: &HashMap<String, String>) -> Vec<String> {
         ("[int64]", e.args.first())
     };
     let vt = match val.map(|a| slot_type(&a.val, tm)).unwrap_or_default() {
-        t if t.starts_with("char/") => format!("[]{t}"),
+        t if super::kvkind::is_char_kind(&t) => format!("[]{t}"),
         t => t,
     };
     if vt.is_empty() {
@@ -2118,6 +2118,7 @@ fn lit_to_type(lit: LitKind) -> &'static str {
 }
 
 fn validate_num_op(
+    pos: Pos,
     word: &str,
     args: &[Expr],
     tm: &HashMap<String, String>,
@@ -2126,22 +2127,22 @@ fn validate_num_op(
     let is_cmp = matches!(word, "eq" | "neq" | "lt" | "le" | "gt" | "ge");
     let unary = matches!(word, "neg" | "abs" | "sign" | "sqrt" | "exp" | "log");
     if unary && args.len() != 1 {
-        push_num_diag(
-            diags,
+        write_diagnostic(
+            diags, pos,
             format!("TypeError: {word} expects 1 operand, got {}", args.len()),
         );
         return;
     }
     if !unary && word == "sub" && !(args.len() == 1 || args.len() == 2) {
-        push_num_diag(
-            diags,
+        write_diagnostic(
+            diags, pos,
             format!("TypeError: sub expects 1 or 2 operands, got {}", args.len()),
         );
         return;
     }
     if !unary && !matches!(word, "add" | "mul" | "sub") && args.len() != 2 {
-        push_num_diag(
-            diags,
+        write_diagnostic(
+            diags, pos,
             format!("TypeError: {word} expects 2 operands, got {}", args.len()),
         );
         return;
@@ -2169,39 +2170,26 @@ fn validate_num_op(
             saw_bool = true;
         } else if is_cmp && all_cmp_ok {
         } else {
-            push_num_diag(
-                diags,
+            write_diagnostic(
+                diags, pos,
                 format!("TypeError: {word} expects numeric operand, got {t:?}"),
             );
             return;
         }
     }
     if saw_char && saw_num {
-        push_num_diag(
-            diags,
+        write_diagnostic(
+            diags, pos,
             format!("TypeError: {word} cannot mix string and numeric operands"),
         );
     }
     if saw_bool && (saw_num || saw_char) {
-        push_num_diag(
-            diags,
+        write_diagnostic(
+            diags, pos,
             format!("TypeError: {word} cannot mix bool with other kinds"),
         );
     }
 }
-
-fn push_num_diag(diags: &mut Vec<Diagnostic>, message: String) {
-    diags.push(Diagnostic {
-        pos: Pos { line: 0, col: 0 },
-        warn: false,
-        info: false,
-        message,
-        source: String::new(),
-        src_file: String::new(),
-        src_name: String::new(),
-    });
-}
-
 
 fn exact_kind(
     e: &Expr,
@@ -2549,7 +2537,7 @@ fn specialize_inst(
         return;
     }
     let diags_before = diags.len();
-    validate_num_op(&word, &e.args, tm, diags);
+    validate_num_op(inst.pos, &word, &e.args, tm, diags);
     let mut kinds: Vec<String> = Vec::new();
     let mut string_operands = 0usize;
     for arg in &e.args {
@@ -2587,8 +2575,8 @@ fn specialize_inst(
         }
         if string_operands != kinds.len() {
             if diags.len() == diags_before {
-                push_num_diag(
-                    diags,
+                write_diagnostic(
+                    diags, inst.pos,
                     format!("TypeError: {word} cannot mix string and numeric operands"),
                 );
             }

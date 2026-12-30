@@ -1738,7 +1738,7 @@ impl Parser {
             let name = inst.writes.get(j).cloned().unwrap_or_default();
             if !is_array_langtype(wt) && expr_is_array {
                 self.errors.push(Diagnostic {
-                    pos: Pos { line: 0, col: 0 },
+                    pos: inst.pos,
                     message: format!("write {name:?} declared scalar {wt} but assigned an array literal — use []{wt} instead"),
                     warn: false,
                     info: false,
@@ -1748,7 +1748,7 @@ impl Parser {
                 });
             } else if is_array_langtype(wt) && scalar_lit {
                 self.errors.push(Diagnostic {
-                    pos: Pos { line: 0, col: 0 },
+                    pos: inst.pos,
                     message: format!("write {name:?} declared {wt} but assigned a scalar literal"),
                     warn: false,
                     info: false,
@@ -1757,7 +1757,7 @@ impl Parser {
                     src_name: String::new(),
                 });
             } else if !write_type_ok(wt, scalar_lit, expr_is_array) {
-                self.push_unknown_type("write", &name, wt, Pos { line: 0, col: 0 });
+                self.push_unknown_type("write", &name, wt, inst.pos);
             }
         }
     }
