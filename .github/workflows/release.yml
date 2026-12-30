@@ -48,14 +48,15 @@ jobs:
           cp bin/{kvlang,kvlanglayout,kvspace,v9} "$package/bin/"
           cp -R build/dependencies/include/kvlangxvalue "$KVSPACE_SRC/include/kvspace" "$package/include/"
           cp runtimec3/include/kvlang_runtime.h rwkernel/*.h "$package/include/"
+          cmake --install build/v9 --prefix "$PWD/$package" --component Development
           cp -R rwkernel "$package/"
           cp -P build/kvspace/libkvspace.* "$package/lib/"
           if [[ "$RUNNER_OS" == macOS ]]; then
-            cp lib/{libruntimec3,libkvlang_xvalue,libkvlanglayout}.dylib "$package/lib/"
+            cp lib/{libruntimec3,libkvlang_xvalue,libkvlanglayout,libv9}.dylib "$package/lib/"
             install_name_tool -id @rpath/libkvlanglayout.dylib "$package/lib/libkvlanglayout.dylib"
             codesign --force --sign - "$package/lib/libkvlanglayout.dylib"
           else
-            cp lib/{libruntimec3,libkvlang_xvalue,libkvlanglayout}.so "$package/lib/"
+            cp lib/{libruntimec3,libkvlang_xvalue,libkvlanglayout,libv9}.so "$package/lib/"
           fi
           printf '{"abi":"%s"}\n' "$ABI_VERSION" > "$package/abi-manifest.json"
           COPYFILE_DISABLE=1 tar -czf "$package.tar.gz" "$package"
@@ -78,7 +79,7 @@ jobs:
           bin/v9 compile "$store" /lib/_abs
           bin/v9 compile "$store" /lib/
           if [[ "$(uname)" == Darwin ]]; then
-            strings bin/v9 > "$run/strings"
+            strings lib/libv9.dylib > "$run/strings"
             if grep -E '/Cellar/llvm[^/]*/[^/]+/lib/clang/[0-9]+/include|[.]sdk/usr/include' "$run/strings"; then
               exit 1
             fi

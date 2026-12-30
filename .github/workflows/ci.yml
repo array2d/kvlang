@@ -288,8 +288,8 @@ jobs:
           bin/v9 compile "$store" /lib/score
           bin/v9 compile "$store" /lib/reverse
           if bin/v9 compile "$store" /lib/interrupted; then exit 1; fi
-          cc -std=c11 -Ibuild/dependencies/include -Iruntimec3/include -Iruntimec3/rwkernellaunch -Ilayout/include -Irwkernel -I"$RUNNER_TEMP/kvspace/include" -x c - \
-            -o "$RUNNER_TEMP/launchrwkernel" -Llib -Wl,-rpath,"$PWD/lib" -lruntimec3 -lkvlanglayout -lkvlang_xvalue -lkvspace <<'SOURCE'
+          cc -std=c11 -Ibuild/dependencies/include -Iruntimec3/include -Iruntimec3/rwkernellaunch -Ilayout/include -Iv9/include -Irwkernel -I"$RUNNER_TEMP/kvspace/include" -x c - \
+            -o "$RUNNER_TEMP/launchrwkernel" -Llib -Wl,-rpath,"$PWD/lib" -lruntimec3 -lv9 -lkvlanglayout -lkvlang_xvalue -lkvspace <<'SOURCE'
           #include <assert.h>
           #include <errno.h>
           #include <stddef.h>
@@ -301,6 +301,7 @@ jobs:
           #include <kvlang_runtime.h>
           #include <rwkernel_argument.h>
           #include <kvlang/layout.h>
+          #include <kvlang/v9.h>
           static int compare_integer(const void *left, const void *right) {
               int64_t first = *(const int64_t *)left, second = *(const int64_t *)right;
               return (first > second) - (first < second);
@@ -687,8 +688,42 @@ jobs:
               assert(launchrwkerneltyped(runtime, name, NULL, 0, outputs, 4, types) == -EINVAL);
               assert(!memcmp(expected, body, bytes));
           }
+          static void compiled_path(void *context, const char *path) {
+              assert(strcmp(path, "/lib/_embedded_step/" RWKERNEL_CPU_PATH) == 0);
+              ++*(int *)context;
+          }
+
+          static void embedded_compiler(const char *connection) {
+              KVLangRuntime runtime = {0};
+              LayoutLibrary *library = kvlangLayoutOpenLibrary(connection, &runtime.kvspace);
+              assert(library && kvlangLayoutSpace(library) == runtime.kvspace);
+              int artifacts = 0;
+              KVLangV9Compiler compiler = {.library = library, .context = &artifacts, .artifact = compiled_path};
+              const char *name = "/lib/embedded_step";
+              KVLangBackedge loop = {.function = "embedded_step", .row = 1};
+              assert(compilevthreadloop(&compiler, &loop) == -EINVAL);
+              loop.ctime = 1;
+              assert(compilevthreadloop(&compiler, &loop) == -ESTALE);
+              loop.row = 0;
+              assert(compilevthreadloop(&compiler, &loop) == -EINVAL);
+              assert(kvlangV9Compile(&compiler, name, 0, 1) == -ESTALE);
+              assert(kvlangV9Compile(&compiler, "/lib/_println", 0, 0) == -ENOTSUP);
+              assert(kvlangV9Compile(&compiler, "/lib/", 0, 0) == -EINVAL);
+              assert(artifacts == 0);
+              assert(kvlangV9Compile(&compiler, name, 0, 0) == 0);
+              assert(kvlangV9Compile(&compiler, name, 0, 0) == 0);
+              assert(artifacts == 2 && kvlangLayoutSpace(library) == runtime.kvspace);
+              uint64_t input = 6, output;
+              assert(launchrwkernel(&runtime, "_embedded_step", &input, 1, &output, 1) == 0 && output == 7);
+              assert(unloadrwkernels(&runtime) == 0);
+              kvlangLayoutCloseLibrary(library);
+          }
           int main(int argc, char **argv) {
               assert(argc == 2 || argc == 3);
+              if (argc == 3 && !strcmp(argv[2], "embedded")) {
+                  embedded_compiler(argv[1]);
+                  return 0;
+              }
               KVLangRuntime runtime = {.kvspace = kvspaceConnect(argv[1])};
               assert(runtime.kvspace);
               kvspace_anchor_t directory;
@@ -1061,6 +1096,9 @@ jobs:
               kvspaceClose(runtime.kvspace);
           }
           SOURCE
+          echo 'def embedded_step(*int64 #x) -> (*int64 #y) { *x + 1 -> *y }' | bin/kvlanglayout /dev/stdin "$store"
+          embedded=$("$RUNNER_TEMP/launchrwkernel" "$store" embedded 2>&1)
+          test -z "$embedded"
           pending=$("$RUNNER_TEMP/launchrwkernel" "$store" pause_fib)
           test "$(bin/kvlang resume "$store" "$pending")" = 34
           pending=$("$RUNNER_TEMP/launchrwkernel" "$store" pause_nq)
@@ -1684,6 +1722,7 @@ jobs:
           done
           python3 -B - <<'PY'
           import http.server
+          import shutil
           import json
           import math
           import subprocess
@@ -1987,8 +2026,12 @@ jobs:
            }
            _println(x)
           }""")
+          runtime = work / "bin" / "kvlang"
+          runtime.parent.mkdir()
+          shutil.copy2("bin/kvlang",runtime)
+          (work / "lib").symlink_to(Path("lib").resolve(),target_is_directory=True)
           def observe(*options):
-              return command("bin/kvlang","run",store,"/lib/test","--statistics",*options)
+              return command(runtime,"run",store,"/lib/test","--statistics",*options)
           cold = observe()
           assert cold.stdout == "30\n" and "backedges=30\n" in cold.stderr
           hot = observe("--hot=3")
@@ -2009,6 +2052,7 @@ jobs:
           blocked = observe("--hot=2")
           assert blocked.stdout == "0\n1\n2\n3\n" and "backedges=4\n" in blocked.stderr
           assert blocked.stderr.count("no compilable loop") == 1 and f"/{processor}" not in blocked.stderr
+          assert "remark:" in blocked.stderr and "error:" not in blocked.stderr
           layout("""def test() -> () {
            3 -> x:int64
            x + 5 -> y:int64
@@ -3163,7 +3207,8 @@ jobs:
               assert missing.returncode and "unavailable" in missing.stderr and ".text/[1,-1]" in missing.stderr, missing
               store = "shm://" + directory + "/targets"
               device = Path(directory) / "_abs.cu"
-              device.write_bytes(Path("rwkernel/_abs.c").read_bytes())
+              declaration, implementation = Path("rwkernel/_abs.c").read_bytes().split(b"\n", 1)
+              device.write_bytes(declaration + b" on gpu/nvidia\n" + implementation)
               command("bin/kvlanglayout","rwkernel",store,"nvcc",device)
               layout("def identity(*int64 #x) -> (*int64 #y) { *x -> *y }")
               scan = subprocess.run(["bin/v9","compile",store,"/lib/","--statistics"],capture_output=True,text=True,check=True)

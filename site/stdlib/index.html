@@ -6,7 +6,7 @@
     <title>kvlang stdlib</title>
     <meta
       name="description"
-      content="kvlang 标准库文档。本页客户端渲染；Agent/爬虫请抓生数据源，见页面底部或 <link rel=alternate>。"
+      content="KVLang standard library source and language specification · KVLang 标准库源码与语言规范"
     />
     <link rel="icon" type="image/svg+xml" href="/img/kvlang-mark.svg" />
     <link rel="icon" type="image/png" sizes="32x32" href="/img/favicon-32.png" />
@@ -23,26 +23,18 @@
   <body>
     <header>
       <div class="container top">
-        <a class="brand" href="#/"><img src="/img/kvlang-mark.svg" alt="" width="34" height="34" />kvlang <span>stdlib</span></a>
+        <a class="brand" href="/zh/"><img src="/img/kvlang-mark.svg" alt="" width="34" height="34" />kvlang</a>
         <nav>
-          <span id="branch" class="branch"></span>
-          <a href="#agent-sources" title="给 Agent/爬虫的源清单">Agent 源</a>
-          <button id="theme" title="切换主题" aria-label="切换深色模式">◐</button>
+          <button id="directory" type="button" aria-controls="sidebar" aria-expanded="false">目录</button>
+          <a id="tree" href="/zh/kvtree/">KVTree</a>
+          <a id="language" href="/stdlib/?lang=en">English</a>
+          <button id="theme" type="button" aria-label="切换深色模式">◐</button>
         </nav>
       </div>
     </header>
     <div id="app">
-      <nav id="sidebar"><div class="loading">加载目录…</div></nav>
-      <main id="content"><div class="loading">选择左侧文档</div></main>
+      <nav id="sidebar"></nav>
+      <main id="content"><a href="https://github.com/array2d/kvlang/tree/master/stdlib">stdlib/</a></main>
     </div>
-
-    <footer id="agent-sources">
-      Agent/爬虫源 (HEAD 跟随默认分支)：<a
-        href="https://api.github.com/repos/array2d/kvlang/git/trees/HEAD?recursive=1"
-        >目录清单 API</a
-      >
-      · 单文件全文 <code>raw.githubusercontent.com/array2d/kvlang/HEAD/&lt;path&gt;</code> ·
-      <a href="https://github.com/array2d/kvlang/tree/HEAD/stdlib">可浏览目录</a>
-    </footer>
   </body>
 </html>

@@ -14,8 +14,8 @@
     <link rel="alternate" hreflang="zh-CN" href="{{ benchmarks.meta.hreflangZh }}" />
     <link rel="alternate" hreflang="x-default" href="{{ benchmarks.meta.hreflangDefault }}" />
     <meta property="og:type" content="website" />
-    <meta property="og:title" content="{{ benchmarks.meta.ogTitle }}" />
-    <meta property="og:description" content="{{ benchmarks.meta.ogDescription }}" />
+    <meta property="og:title" content="{{ benchmarks.meta.title }}" />
+    <meta property="og:description" content="{{ benchmarks.meta.description }}" />
     <meta property="og:url" content="{{ benchmarks.meta.ogUrl }}" />
     <meta property="og:image" content="{{ meta.ogImage }}" />
     <meta property="og:image:width" content="{{ meta.ogImageWidth }}" />
@@ -36,50 +36,68 @@
         "version": "{{VERSION}}"
       }
     </script>
-    <script type="module" src="/src/home.ts"></script>
+    <script type="module" src="/src/benchmark/main.ts"></script>
   </head>
   <body>
     {{{ navigation }}}
 
     <main class="container">
-      <section class="hero">
+      <div class="heading">
         <h1>{{ benchmarks.title }}</h1>
-        <p class="lead">
-          {{{ benchmarks.lead }}}
-        </p>
-        <p class="bench-meta" data-bench-meta>{{{ benchmarks.metaHtml }}}</p>
+        <a class="action" href="{{ benchmarks.latest.url }}">{{ benchmarks.labels.raw }} ↗</a>
+      </div>
+      <div class="measurement">
+        <strong>{{ benchmarks.latest.version }}</strong>
+        <time>{{ benchmarks.latest.date }}</time>
+        <span>{{ benchmarks.latest.processor }}</span>
+        <a href="#method">{{ benchmarks.methodLink }} ↓</a>
+      </div>
+      <form id="comparison">
+        <fieldset class="references">
+          <legend>{{ benchmarks.summary }} {{ benchmarks.count }} {{ benchmarks.group }}</legend>
+          <div class="choices">
+            {{#each benchmarks.comparisons}}
+            <label class="panel">
+              <input type="radio" name="reference" value="{{ method }}" {{ checked }} />
+              <span>{{ label }} ÷ v9</span>
+              <strong>{{ value }}</strong>
+              <span>{{ benchmarks.wins }} <b>{{ wins }} / {{ count }}</b></span>
+            </label>
+            {{/each}}
+          </div>
+        </fieldset>
+        <section class="panel results">
+          <div class="toolbar">
+            <div>
+              <h2>{{ benchmarks.byProgram }}</h2>
+              <p id="direction" aria-live="polite">{{ benchmarks.labels.interpreted }} ÷ v9 · {{ benchmarks.labels.higher }}</p>
+            </div>
+            <fieldset class="sizes">
+              <legend>{{ benchmarks.labels.input }}</legend>
+              <label><input type="radio" name="size" value="0" /><span>{{ benchmarks.small }}</span></label>
+              <label><input type="radio" name="size" value="1" /><span>{{ benchmarks.medium }}</span></label>
+              <label><input type="radio" name="size" value="2" checked /><span>{{ benchmarks.large }}</span></label>
+            </fieldset>
+          </div>
+          <div id="ranking">{{{ benchmarks.ranking }}}</div>
+          <p class="explain">{{ benchmarks.detail }}</p>
+        </section>
+      </form>
+      <section class="panel methodology" id="method">
+        <h2>{{ benchmarks.methodLink }}</h2>
+        <p>{{ benchmarks.measurement }} <a href="{{ benchmarks.sourceHref }}">{{ benchmarks.sourceLabel }} ↗</a></p>
+        <p>{{ benchmarks.labels.revision }} {{ benchmarks.latest.revision }} · {{ benchmarks.latest.commit }} · {{ benchmarks.latest.toolchain }}</p>
       </section>
-
-      <section id="benchmarks" data-version="{{ benchmarks.key }}">
-        <div class="panel">
-          <h2>{{ benchmarks.chartTitle }}</h2>
-          <div data-bench-chart>{{{ benchmarks.chartSvg }}}</div>
-          <details class="bench-details">
-            <summary data-bench-summary>{{ benchmarks.resultsLabel }}</summary>
-            <div class="table-wrap" data-bench-table>{{{ benchmarks.tableHtml }}}</div>
-          </details>
-          <p class="bench-note">
-            {{{ benchmarks.note }}}
-            <a href="{{ benchmarks.sourceHref }}">{{ benchmarks.sourceLabel }}</a>
-          </p>
+      <section class="panel results" id="versions">
+        <div class="toolbar">
+          <div><h2>{{ benchmarks.historyTitle }}</h2><p>{{ benchmarks.historyNote }}</p></div>
+          <label>{{ benchmarks.labels.program }}
+            <select id="program">{{#each benchmarks.programs}}<option>{{ this }}</option>{{/each}}</select>
+          </label>
         </div>
-        <script type="application/json" id="bench-labels">
-          {{{ benchmarks.labelsJson }}}
-        </script>
+        <div id="archive">{{{ benchmarks.history }}}</div>
       </section>
-
-      <section id="versions">
-        <div class="panel">
-          <h2>{{ benchmarks.versionsTitle }}</h2>
-          <p class="section-lead">{{{ benchmarks.versionsLead }}}</p>
-          <div class="bench-meta">{{{ benchmarks.versionsMetaHtml }}}</div>
-          <div class="table-wrap">{{{ benchmarks.versionsTableHtml }}}</div>
-          <p class="bench-note">
-            {{{ benchmarks.versionsNote }}}
-            <a href="{{ benchmarks.sourceHref }}">{{ benchmarks.sourceLabel }}</a>
-          </p>
-        </div>
-      </section>
+      <script type="application/json" id="measurements">{{{ benchmarks.measurements }}}</script>
     </main>
 
     <footer class="site-footer container">

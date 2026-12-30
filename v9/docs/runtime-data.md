@@ -44,6 +44,28 @@ KVSPACE="$store" bin/kvspace tree /lib/math/_positive_part/
 
 `bin/v9 compile "$store" /lib/` 扫描普通函数的 `.src` 和读写码中匹配本机架构的 `.implementation/<架构>/c/target`。只登记其他语言的读写码不计入 CPU 编译统计。显式指定这类读写码时，v9 报告缺少 C 实现。只需加速普通函数时，执行 `bin/v9 compile "$store" /lib/ --rwfunc-only`。目录级 `check` 也接受这个选项。v9 仍从 KVSpace 读取调用链上的 C 源码参与融合。上例可以生成 `math/_positive_part`，同时保留 `_max` 的源码，跳过它的独立发布。仍需单独调用的外语读写码要有可用的宿主实现或另外发布的产物。
 
+## 在 C 进程内编译
+
+`make runtimec3` 同时构建 `bin/v9` 和 `lib/libv9.so`，macOS 上动态库名为 `libv9.dylib`。两种入口共用编译、校验和发布逻辑。runtimec3 直接链接 libv9，进程启动时一并加载 LLVM 和 Clang。
+
+已有 [LayoutLibrary](../../layout/include/kvlang/layout.h) 的调用方可以直接借用连接。下面的函数将上例的编译产物发布到同一个 KVSpace。
+
+```c
+#include <kvlang/layout.h>
+#include <kvlang/v9.h>
+
+int compile_positive_part(LayoutLibrary *library) {
+    KVLangV9Compiler compiler = {.library = library};
+    return kvlangV9Compile(&compiler, "/lib/math/positive_part", 0, 0);
+}
+```
+
+调用方用 `kvlangLayoutOpenLibrary(connection, &runtime.kvspace)` 打开一次连接，结束时用 `kvlangLayoutCloseLibrary(library)` 关闭一次。编译只在调用期间借用连接。`artifact` 回调逐个接收已发布或已复用的产物路径，`diagnostic` 回调接收等级、代码、位置和消息。两个回调均可省略，传入的字符串只在回调期间有效。
+
+第三个参数为 0 时，v9 尝试编译整个函数，必要时提取可融合的区域。正数指定循环入口行。第四个参数为预期的 `ctime`，0 表示直接使用当前定义。返回 0 表示成功，`-ENOTSUP` 表示无法融合，`-ESTALE` 表示定义已变更。其他负值表示编译或发布失败。
+
+`kvlang run` 和 `kvlang resume` 默认复用有效产物。启用 `--hot=N` 后，宿主按函数名、`ctime` 和循环入口行计数。第 N 次回跳时，runtimec3 通过 `compilevthreadloop` 直接调用 [kvlangV9Compile](../include/kvlang/v9.h)。成功后从原循环入口发射。只有 `-ENOTSUP` 允许继续解释，其他错误返回调用方。
+
 ## 定义与实现
 
 两类定义都用 `def`。完整调用名去掉了 `/lib/`，末段以 `_` 开头的名称属于读写码。单独的 `_` 只占可选实参位。下表按完整键名升序排列。

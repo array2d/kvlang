@@ -1,30 +1,8 @@
 #!/usr/bin/env node
-/**
- * 从 content/{en,zh}.json + templates/*.html 生成四张静态页。
- * 模板语法只有三种：
- *   {{ key.path }}      转义替换
- *   {{{ key.path }}}    原样插入（文案里含 HTML 时用）
- *   {{#each key.path}} … {{/each}}   循环；体内 {{ field }} / {{ this }}
- * 不引入任何模板依赖。
- */
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import {
-  buildChartSvg,
-  buildMetaHtml,
-  buildTableHtml,
-  buildVersionsMetaHtml,
-  buildVersionsTableHtml,
-  csvMeta,
-  fullResultsLabel,
-  normalizeRows,
-  parseCsv,
-  pickLatest,
-  rowCount,
-  versionOf,
-} from "../src/benchmark/core.js";
+import { comparisons, historyTables, leaderboard, snapshot } from "../src/benchmark/core.js";
 
 const SITE = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const REPO = resolve(SITE, "..");
@@ -36,6 +14,8 @@ const PAGES = [
   { template: "home.html", data: "zh.json", out: "zh/index.html" },
   { template: "runtimes.html", data: "en.json", out: "runtimes/index.html" },
   { template: "runtimes.html", data: "zh.json", out: "zh/runtimes/index.html" },
+  { template: "kvtree.html", data: "en.json", out: "kvtree/index.html" },
+  { template: "kvtree.html", data: "zh.json", out: "zh/kvtree/index.html" },
   { template: "benchmarks.html", data: "en.json", out: "benchmarks/index.html" },
   { template: "benchmarks.html", data: "zh.json", out: "zh/benchmarks/index.html" },
 ];
@@ -52,7 +32,6 @@ function escapeHtml(value) {
     .replace(/"/g, "&quot;");
 }
 
-/** 全大写占位符（{{VERSION}} 等）留给 Vite 的 kvInfo 插件。 */
 const VITE_PLACEHOLDER = /^[A-Z_]+$/;
 
 function interpolate(tpl, data) {
@@ -65,7 +44,6 @@ function interpolate(tpl, data) {
     );
 }
 
-/** 由内向外展开 each，支持嵌套。 */
 function expand(tpl, data) {
   const EACH = /\{\{#each\s+([^}]+?)\s*\}\}((?:(?!\{\{#each)[\s\S])*?)\{\{\/each\}\}/g;
   let out = tpl;
@@ -88,106 +66,185 @@ function expand(tpl, data) {
   }
 }
 
-function latestCsvEntries(dir) {
-  const byVersion = new Map();
-  for (const name of readdirSync(dir)) {
-    const m = /^results-v(\d+)\.(\d+)\.(\d+)-\d{8}T\d{6}Z\.csv$/.exec(name);
-    if (!m) continue;
-    const sem = `${Number(m[1])}.${Number(m[2])}.${Number(m[3])}`;
-    const cur = byVersion.get(sem);
-    if (!cur || name > cur.name) byVersion.set(sem, { name, sem });
-  }
-  return [...byVersion.values()].sort((a, b) => compareSem(b.sem, a.sem));
+const directory = join(REPO, "benchmark/results");
+const milestones = ["0.3.43", "0.2.16", "0.2.14", "0.2.12", "0.2.9", "0.2.5"];
+const releases = new Map();
+for (const name of readdirSync(directory).sort()) {
+  const version = /^results-v(\d+\.\d+\.\d+)-\d{8}T\d{6}Z\.csv$/.exec(name);
+  if (version) releases.set(version[1], name);
+}
+const newest = [...releases.keys()].sort((left, right) => right.localeCompare(left, "en", { numeric: true }))[0];
+const versions = [newest, ...milestones].map(version => {
+  const name = releases.get(version);
+  return snapshot(name, readFileSync(join(directory, name), "utf8"));
+});
+
+function renderBenchmarks(section) {
+  const latest = versions[0];
+  const { labels } = section;
+  const programs = Object.keys(latest.programs).sort();
+  const comparisonsByMethod = comparisons(latest, labels);
+  return {
+    ...section,
+    latest,
+    programs,
+    comparisons: comparisonsByMethod,
+    count: comparisonsByMethod[0].count,
+    ranking: leaderboard(latest, labels, "interpreted", 2),
+    history: historyTables(versions, labels, programs[0], 2),
+    measurements: JSON.stringify({ versions, labels }).replace(/</g, "\\u003c"),
+  };
 }
 
-function compareSem(a, b) {
-  const pa = a.split(".").map(Number);
-  const pb = b.split(".").map(Number);
-  for (let i = 0; i < 3; i++) {
-    if (pa[i] !== pb[i]) return pa[i] - pb[i];
-  }
-  return 0;
+const treeValues = {
+  "/lib/score/.param/[0,-1]": "*int64 #value",
+  "/lib/score/.param/[0,-2]": "*int64 #scale",
+  "/lib/score/.param/[0,-3]": "*int64 #bias",
+  "/lib/score/.param/[0,1]": "*int64 #result",
+  "/lib/score/.text/[0,0]": "rwfunc · 3 → 1",
+  "/lib/score/.text/[1,0]": "rwfunc    affine",
+  "/lib/score/.text/[1,-1]": "*[0,-1]    int64",
+  "/lib/score/.text/[1,1]": "shifted:int64",
+  "/lib/score/.text/[2,0]": "rwkernel    _mul",
+  "/lib/score/.text/[2,1]": "*[0,1]    int64",
+  "/lib/score/.text/[3,0]": "rwkernel    _return",
+  "/lib/_max": "def _max(int64 #left, int64 #right) -> (int64 #result)",
+  "/lib/_max/.implementation/cpu/c/target": "compute",
+  "/lib/_max/.implementation/cpu/c/compiler": "clang",
+  "/lib/_score/": "def _score(int64 #value, int64 #scale, int64 #bias) -> (int64 #result)",
+  "/lib/_score/.param/[0,-1]": "int64 #value",
+  "/lib/_score/.param/[0,1]": "int64 #result",
+  "/lib/_score/.isa": "cpu/arm/aarch64",
+  "/lib/_score/cpu/aarch64": "08 24 40 a9  0a 08 40 f9  e0 03 1f 2a\n28 29 08 9b  29 00 80 52  08 7d 08 9b\n28 00 00 f9  49 0c 00 39  c0 03 5f d6",
+  "/lib/test/": "def test() -> () {\n    3 -> x:int64\n    4 -> y:int64\n    5 -> z:int64\n    score(x, y, z) -> answer:int64\n    _println(answer)\n}",
+  "/vthread/": "/vthread/@uint64:1/@uint32:2/",
+  "/vthread/1/": "kvlang resume \"$store\" 1",
+  "/vthread/1/‥status": "paused",
+  "/vthread/1/‥pc": "stackid = 2    row = 1",
+  "/vthread/1/1/‥lib": "/lib/test",
+  "/vthread/1/1/x": "int64    3",
+  "/vthread/1/1/y": "int64    4",
+  "/vthread/1/1/z": "int64    5",
+  "/vthread/1/2/": "[0,-1]  →  /vthread/1/1/x\n[0,-2]  →  /vthread/1/1/y\n[0,-3]  →  /vthread/1/1/z\n[0,1]   →  /vthread/1/1/answer",
+  "/vthread/1/2/‥lib": "/lib/score",
+  "/vthread/1/2/‥callpc": "stackid = 1    row = 4",
+  "/vthread/1/2/‥returnpc": "stackid = 1    row = 5",
+  "/vthread/1/2/[0,-1]": "/vthread/@uint64:1/@uint32:1/x",
+  "/vthread/1/2/[0,-2]": "/vthread/@uint64:1/@uint32:1/y",
+  "/vthread/1/2/[0,-3]": "/vthread/@uint64:1/@uint32:1/z",
+  "/vthread/1/2/[0,1]": "/vthread/@uint64:1/@uint32:1/answer",
+};
+
+const treeLinks = {
+  "/lib/score/": ["/lib/_score/", "/vthread/1/2/"],
+  "/lib/score/.src": ["/lib/score/.param/[0,-1]", "/lib/score/.text/[1,-1]"],
+  "/lib/score/.param/[0,-1]": ["/lib/score/.text/[1,-1]", "/vthread/1/2/[0,-1]"],
+  "/lib/score/.param/[0,-2]": ["/vthread/1/1/y"],
+  "/lib/score/.param/[0,-3]": ["/vthread/1/1/z"],
+  "/lib/score/.param/[0,1]": ["/lib/_score/.param/[0,1]", "/vthread/1/2/[0,1]"],
+  "/lib/score/.text/[0,0]": ["/lib/score/.param/"],
+  "/lib/score/.text/[1,0]": ["/lib/affine/", "/lib/_score/"],
+  "/lib/score/.text/[1,-1]": ["/vthread/1/2/[0,-1]", "/vthread/1/1/x"],
+  "/lib/score/.text/[1,1]": ["/vthread/1/2/"],
+  "/lib/score/.text/[2,0]": ["/lib/score/.text/[2,1]"],
+  "/lib/score/.text/[2,1]": ["/vthread/1/2/[0,1]"],
+  "/lib/score/.text/[3,0]": ["/vthread/1/2/‥returnpc"],
+  "/lib/score/‥ctime": ["/lib/_score/"],
+  "/lib/affine/": ["/lib/score/.text/[1,0]"],
+  "/lib/math/": ["/lib/_max/"],
+  "/lib/math/clamp/": ["/lib/_max/", "/lib/score/"],
+  "/lib/math/clamp/.src": ["/lib/_max"],
+  "/lib/_max": ["/lib/_max/"],
+  "/lib/_max/": ["/lib/_max", "/lib/_score/"],
+  "/lib/_max/.param/": ["/lib/_max"],
+  "/lib/_max/.src/": ["/lib/_max/.src/cpu/c/max.c"],
+  "/lib/_max/.src/cpu/c/max.c": ["/lib/_max/.implementation/cpu/c/compiler"],
+  "/lib/_max/.implementation/": ["/lib/_max/.implementation/cpu/c/target"],
+  "/lib/_max/.implementation/cpu/c/target": ["/lib/_max/.src/cpu/c/max.c"],
+  "/lib/_score/": ["/lib/score/", "/lib/_score/cpu/aarch64"],
+  "/lib/_score/.param/": ["/lib/score/.param/"],
+  "/lib/_score/.param/[0,-1]": ["/lib/score/.param/[0,-1]"],
+  "/lib/_score/.param/[0,1]": ["/lib/score/.param/[0,1]"],
+  "/lib/_score/.isa": ["/lib/_score/cpu/aarch64"],
+  "/lib/_score/cpu/aarch64": ["/lib/_score/.isa"],
+  "/lib/test/": ["/vthread/1/1/", "/lib/score/"],
+  "/vthread/": ["/vthread/1/2/", "/vthread/1/‥pc"],
+  "/vthread/1/‥status": ["/vthread/1/‥pc"],
+  "/vthread/1/‥pc": ["/vthread/1/2/", "/lib/score/.text/[1,0]"],
+  "/vthread/1/1/": ["/lib/test/", "/vthread/1/2/[0,1]"],
+  "/vthread/1/1/‥lib": ["/lib/test/"],
+  "/vthread/1/1/x": ["/vthread/1/2/[0,-1]", "/lib/score/.param/[0,-1]"],
+  "/vthread/1/1/y": ["/vthread/1/2/[0,-2]"],
+  "/vthread/1/1/z": ["/vthread/1/2/[0,-3]"],
+  "/vthread/1/2/": ["/lib/score/", "/vthread/1/1/"],
+  "/vthread/1/2/‥lib": ["/lib/score/.text/", "/vthread/1/‥pc"],
+  "/vthread/1/2/‥callpc": ["/lib/test/"],
+  "/vthread/1/2/‥returnpc": ["/lib/test/"],
+  "/vthread/1/2/[0,-1]": ["/vthread/1/1/x", "/lib/score/.param/[0,-1]"],
+  "/vthread/1/2/[0,-2]": ["/vthread/1/1/y"],
+  "/vthread/1/2/[0,-3]": ["/vthread/1/1/z"],
+  "/vthread/1/2/[0,1]": ["/lib/score/.param/[0,1]", "/vthread/1/1/"],
+};
+
+function typedPath(path) {
+  return path.replace(/^\/vthread\/(\d+)\//, "/vthread/@uint64:$1/")
+    .replace(/(@uint64:\d+\/)(\d+)\//, "$1@uint32:$2/")
+    .replace(/\/\[(\d+,-?\d+)\]$/, "/@[2]int32:$1");
 }
 
-const OLD_MILESTONES = new Set(["0.2.5", "0.2.9", "0.2.12", "0.2.14", "0.2.16", "0.3.43"]);
-/** 独台 CPU（Xeon Gold 6418H，跨机不可比）的 v0.2.17 快照排除。 */
-const EXCLUDE_CPU = "Intel(R) Xeon(R) Gold 6418H";
-
-/** 收集多版本数据：最新 + 关键里程碑，按版本降序（最新在前）。 */
-function collectVersions(dir, latestName) {
-  const versions = [];
-  const names = new Set([latestName]);
-  for (const e of latestCsvEntries(dir)) {
-    if (OLD_MILESTONES.has(e.sem) && e.name !== latestName) names.add(e.name);
+function renderTree({ kvtree: tree, home, locale }) {
+  const paths = Object.keys(tree.keys);
+  const children = new Map(paths.map(path => [path, []]));
+  for (const path of paths.slice(1)) {
+    const parent = path.slice(0, path.lastIndexOf("/", path.length - 2) + 1);
+    children.get(parent).push(path);
   }
-  for (const name of names) {
-    const file = join(dir, name);
-    const rows = parseCsv(readFileSync(file, "utf8"));
-    if (rows.length === 0) continue;
-    const meta = csvMeta(rows);
-    if (meta.cpu === EXCLUDE_CPU) continue;
-    const groups = normalizeRows(rows);
-    if (groups.length === 0) continue;
-    const m = /^results-(v\d+\.\d+\.\d+)-(\d{8}T\d{6}Z)\.csv$/.exec(name);
-    versions.push({
-      name,
-      version: meta.version || m[1],
-      groups,
-      timestamp: meta.timestamp,
-      cpu: meta.cpu,
-      toolchain: (rows[0] && rows[0].native_opt) || "",
-    });
+  const open = new Set(["/", "/lib/", "/lib/score/", "/vthread/"]);
+  const sources = home.features.find(item => item.code.startsWith("def affine")).code.split("\n\n");
+  const math = readFileSync(join(REPO, "stdlib/math.kv"), "utf8");
+  const previews = {
+    ...treeValues,
+    "/lib/score/": sources[1],
+    "/lib/score/.src": sources[1],
+    "/lib/affine/": sources[0],
+    "/lib/math/": "stdlib/math.kv  →  /lib/math/",
+    "/lib/math/clamp/.src": math.match(/def clamp\([^]+?\n\t}/)[0],
+    "/lib/_max/.src/cpu/c/max.c": readFileSync(join(REPO, "rwkernel/_max.c"), "utf8").trim(),
+  };
+  const name = path => path === "/" ? path : path.match(/[^/]+\/?$/)[0];
+  function branch(path) {
+    const group = path.endsWith("/");
+    const label = `<a href="#${path}" class="${group ? "group" : "value"}"><code>${name(path)}</code><span>${escapeHtml(tree.keys[path].title)}</span></a>`;
+    const nested = children.get(path);
+    if (!nested.length) return `<li>${label}</li>`;
+    return `<li><details${open.has(path) ? " open" : ""}><summary>${label}</summary><ul>${nested.map(branch).join("")}</ul></details></li>`;
   }
-  return versions;
-}
-
-/** 独立 benchmark 页数据：最新版本图/表 + 多版本对比表。 */
-function benchPage(data, latestEntry) {
-  const dir = join(REPO, "benchmark/results");
-  const latestRows = parseCsv(readFileSync(join(dir, latestEntry.name), "utf8"));
-  const groups = normalizeRows(latestRows);
-  const meta = csvMeta(latestRows);
-  const key = `${versionOf(latestEntry.name)}-${/-([0-9]{8}T[0-9]{6}Z)\.csv$/.exec(latestEntry.name)[1]}`;
-  const csvUrl = `https://raw.githubusercontent.com/array2d/kvlang/master/benchmark/results/${latestEntry.name}`;
-  const b = data.benchmarks;
-  b.version = meta.version;
-  b.key = key;
-  b.chartSvg = buildChartSvg(groups, b);
-  b.tableHtml = buildTableHtml(groups, b);
-  b.metaHtml = buildMetaHtml(meta, b, csvUrl);
-  b.resultsLabel = fullResultsLabel(b, groups);
-  const versions = collectVersions(dir, latestEntry.name);
-  b.versionsMetaHtml = buildVersionsMetaHtml(versions, b);
-  b.versionsTableHtml = buildVersionsTableHtml(versions, b);
-  b.labelsJson = JSON.stringify({
-    title: b.title,
-    desc: b.desc,
-    series: b.series,
-    tableHeaders: b.tableHeaders,
-    versionLabel: b.versionLabel,
-    dateLabel: b.dateLabel,
-    rawCsvLabel: b.rawCsvLabel,
-    axisTitle: b.axisTitle,
-    fullResults: b.fullResults,
-    versionRowLabels: b.versionRowLabels,
-  });
-  console.log(
-    `benchmarks page: ${versions.length} versions (${versions.map((v) => v.version).join(", ")})`,
-  );
-}
-
-/** 从本地 benchmark/results 选最新 CSV，填充 data.benchmarks 供页面渲染。 */
-function benchFallback(data) {
-  const dir = join(REPO, "benchmark/results");
-  const entries = readdirSync(dir)
-    .filter((f) => /^results-v\d+\.\d+\.\d+-\d{8}T\d{6}Z\.csv$/.test(f))
-    .map((name) => ({ name, type: "file", download_url: join(dir, name) }));
-  const entry = pickLatest(entries);
-  if (!entry) return;
-  benchPage(data, entry);
-  console.log(
-    `benchmark fallback: ${entry.name} (${rowCount(normalizeRows(parseCsv(readFileSync(join(dir, entry.name), "utf8"))))} rows)`,
-  );
+  function links(title, targets, short) {
+    if (!targets.length) return "";
+    const rows = targets.map(target =>
+      `<a href="#${target}"><code>${short ? name(target) : target}</code><span>${escapeHtml(tree.keys[target].title)}</span></a>`);
+    return `<h3>${title}</h3><div class="key-links">${rows.join("")}</div>`;
+  }
+  tree.branches = `<ul>${branch("/")}</ul>`;
+  tree.inspector = paths.map((path, index) => {
+    const { title, body } = tree.keys[path];
+    const typed = typedPath(path);
+    const preview = previews[path];
+    const highlight = preview && /^(?:def |rwfunc|rwkernel|\*?int64 #)/.test(preview) ? " data-kvlang" : "";
+    const source = `/stdlib/${locale === "en" ? "?lang=en" : ""}#/stdlib/math.kv`;
+    return `<article data-path="${path}"${path === "/lib/score/" ? "" : " hidden"}>
+      <div class="address"><span>${path.endsWith("/") ? tree.group : tree.leaf}</span>
+        <code${typed === path ? ` id="key-${index}"` : ""}>${path}</code>
+        <button type="button" data-copy="#key-${index}">${tree.copy}</button></div>
+      <h2>${escapeHtml(title)}</h2>
+      <p>${escapeHtml(body)}</p>
+      ${typed !== path ? `<div class="strict">${tree.strict}<code id="key-${index}">${typed}</code></div>` : ""}
+      ${preview ? `<pre class="code"${highlight}><code>${escapeHtml(preview)}</code></pre>` : ""}
+      ${path.startsWith("/lib/math/") ? `<a class="fact" href="${source}">stdlib/math.kv →</a>` : ""}
+      ${links(tree.children, children.get(path), true)}
+      ${links(tree.related, treeLinks[path] ?? [], false)}
+    </article>`;
+  }).join("");
 }
 
 function render(template, data) {
@@ -205,12 +262,22 @@ for (const page of PAGES) {
   const tpl = readFileSync(join(TEMPLATES, page.template), "utf8");
   const section = page.template.split(".")[0];
   const language = section === "home" ? data.nav.switch : data[section].nav.switch;
+  for (const item of data.nav.items) {
+    item.current = item.href === data.nav.home + section + "/" ? 'aria-current="page"' : "";
+  }
   data.navigation = render(navigation, { nav: data.nav, language });
   const out = join(SITE, page.out);
   mkdirSync(dirname(out), { recursive: true });
-  const marker = "<!-- generated by scripts/render.mjs from content/*.json + templates/*.html; do not edit -->";
-  benchFallback(data);
-  const html = render(tpl, data).replace(/^<!doctype html>\n/, `<!doctype html>\n${marker}\n`);
+  if (section === "kvtree") renderTree(data);
+  if (section === "benchmarks") data.benchmarks = renderBenchmarks(data.benchmarks);
+  if (section === "home") {
+    const { features, start } = data.home;
+    for (const item of [...features, start.sourceBuild, start.example]) {
+      const attribute = item.language === "shell" ? "" : " data-kvlang";
+      item.codeHtml = item.code ? `<pre class="code"${attribute}><code>${escapeHtml(item.code)}</code></pre>` : "";
+    }
+  }
+  const html = render(tpl, data);
   writeFileSync(out, html);
   console.log(`render ${page.data} + ${page.template} -> ${page.out}`);
 }

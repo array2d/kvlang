@@ -48,7 +48,7 @@ v9: layout
 	cmake -S v9 -B build/v9 -DCMAKE_BUILD_TYPE=Release \
 	  -DKVSPACE_INCLUDE_DIRECTORY="$(KVSPACE_INCLUDE_DIRECTORY)"
 	cmake --build build/v9 --target v9 -j
-	cmake --install build/v9 --prefix "$(CURDIR)"
+	cmake --install build/v9 --prefix "$(CURDIR)" --component Runtime
 
 KVLANG_CUDA ?= OFF
 .PHONY: rwkernelcuda
@@ -56,7 +56,7 @@ rwkernelcuda: runtimec3
 	cmake --build build/runtimec3 --target rwkernelcuda -j
 	cmake --install build/runtimec3 --prefix "$(CURDIR)" --component Tools
 
-runtimec3: layout
+runtimec3: v9
 	cmake -S runtimec3 -B build/runtimec3 -DCMAKE_BUILD_TYPE=Release -DKVLANG_CUDA=$(KVLANG_CUDA) \
 	  -DKVLANG_RWKERNEL_DIRECTORIES="$(KVLANG_RWKERNEL_DIRECTORIES)" \
 	  -DKVSPACE_INCLUDE_DIRECTORY="$(KVSPACE_INCLUDE_DIRECTORY)"

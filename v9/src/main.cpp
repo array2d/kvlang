@@ -1,106 +1,11 @@
 #include "compiler.hpp"
 #include <charconv>
 #include <iostream>
-#include <llvm/Support/JSON.h>
-#include <llvm/Support/raw_ostream.h>
 
 namespace v9 {
-void Diagnostics::report(string level, const string &code, const string &location, const string &message) {
-    if (level == "warning") {
-        warned = true;
-        if (disabled.contains(code)) return;
-        if (warningsAsErrors || promoted.contains(code)) level = "error";
-    }
-    failed |= level == "error";
-    if (statistics) ++counts[{location, code, message}];
-    auto offset = location.find("/.text/[");
-    auto position = offset == string::npos ? sourceLocations.end()
-        : sourceLocations.find(location.substr(0, location.rfind(',') + 1) + "0]");
-    if (json) {
-        llvm::json::Object item{{"level", level}, {"code", code}, {"location", location}, {"message", message}};
-        if (position != sourceLocations.end()) item["source"] = position->second;
-        auto owner = location.substr(0, location.find("/."));
-        if (times.contains(owner)) item["ctime"] = to_string(times.at(owner));
-        llvm::errs() << llvm::json::Value(std::move(item)) << "\n";
-    } else {
-        if (position != sourceLocations.end()) std::cerr << position->second << ": ";
-        std::cerr << location << ": " << level << ": " << message << " [" << code << "]\n";
-    }
-}
-
-void Diagnostics::explain(const Failure &error, const string &fallback, bool partial) {
-    if (partial && disabled.contains("-Wpartial-fusion")) return;
-    report(partial ? "warning" : "error", partial ? "-Wpartial-fusion" : error.code,
-           error.location.empty() ? fallback : error.location,
-           (partial ? "partial fusion only. Whole function rejected: " : "") + string(error.what()));
-    for (auto &note : error.notes)
-        report("note", error.code, note.location, note.message);
-}
-
-void Diagnostics::summary() const {
-    if (!statistics) return;
-    for (auto &[key, count] : counts) {
-        auto &[location, code, message] = key;
-        auto owner = location.substr(0, location.find("/."));
-        auto time = times.contains(owner) ? to_string(times.at(owner)) : "";
-        if (json)
-            llvm::errs() << llvm::json::Value(llvm::json::Object{
-                {"level", "statistic"}, {"location", location}, {"ctime", time},
-                {"code", code}, {"count", count}, {"message", message}}) << "\n";
-        else
-            std::cerr << count << "x " << location << " " << time << " [" << code << "] " << message << "\n";
-    }
-    if (json) {
-        llvm::json::Object totals{{"level", "summary"}};
-        for (auto &[outcome, count] : outcomes) totals[outcome] = count;
-        llvm::errs() << llvm::json::Value(std::move(totals)) << "\n";
-    } else {
-        for (auto &[outcome, count] : outcomes) std::cerr << outcome << "=" << count << " ";
-        std::cerr << "\n";
-    }
-}
-
-static void compileTarget(const Library &library, const string &path, const string &action,
-                          const vector<string> &arguments, Diagnostics &diagnostics, uint32_t requestedHeader) {
-    auto kernels = compile(library, path, diagnostics, requestedHeader);
-    if (diagnostics.failed) return;
-    if (arguments.size() == 5) {
-        auto row = arguments[4].substr(9);
-        std::erase_if(kernels, [&](const Kernel &kernel) {
-            return !kernel.region() || to_string(kernel.functions.front().entry) != row;
-        });
-        if (kernels.empty()) throw Failure("no region at row " + row, "invalid-region", path);
-    }
-    if (kernels.size() != 1 && action == "llvm")
-        throw Unsupported("multiple regions. Select one with --region=<entry-row>");
-    vector<std::optional<MachineCode>> results;
-    for (auto &kernel : kernels) {
-        if (action == "compile" && library.reusable(kernel)) {
-            results.emplace_back();
-            ++diagnostics.outcomes["reused"];
-            if (diagnostics.passed)
-                diagnostics.report("remark", "-Rpass=fusion", path, "reused " + kernel.artifact());
-            continue;
-        }
-        diagnostics.warned = false;
-        auto &result = results.emplace_back(generate(kernel, action == "llvm", diagnostics));
-        result->cacheable = !diagnostics.warned;
-        if (diagnostics.passed && kernel.standalone())
-            diagnostics.report("remark", "-Rpass=fusion", kernel.implementations.front().source.main, "compiled C kernel " + kernel.name);
-        if (diagnostics.passed) {
-            for (auto &function : kernel.functions)
-                diagnostics.report("remark", "-Rpass=fusion", instructionKey(function.name, function.entry),
-                                   "fused into " + kernel.name + " (" +
-                                       to_string(kernel.originalRows(function)) +
-                                       " original rows)");
-        }
-    }
-    if (diagnostics.failed) return;
-    if (action == "llvm") return;
-    for (size_t i = 0; i < kernels.size(); ++i) {
-        auto &kernel = kernels[i];
-        if (action == "compile") {
-            if (results[i]) library.publish(kernel, *results[i]);
+static void display(const vector<Kernel> &kernels, const string &path, Action action) {
+    for (const auto &kernel : kernels) {
+        if (action == Action::Publish) {
             std::cout << kernel.artifact() << "\n";
             continue;
         }
@@ -137,7 +42,6 @@ static void compileTarget(const Library &library, const string &path, const stri
         std::cout << path << " -> " << kernel.name << " (reads=" << entry.inputs.size()
                   << ", writes=" << entry.outputCount() << ", operations=" << operations << ")\n";
     }
-    ++diagnostics.outcomes[kernels.front().standalone() ? "compute" : kernels.front().region() ? "partial" : "whole"];
 }
 
 static void run(vector<string> arguments, Diagnostics &diagnostics) {
@@ -183,25 +87,31 @@ static void run(vector<string> arguments, Diagnostics &diagnostics) {
         else return false;
         return true;
     });
-    string action;
+    Action action;
     if (arguments.size() == 3 && (arguments[0] == "compile" || arguments[0] == "check"))
-        action = arguments[0];
+        action = arguments[0] == "compile" ? Action::Publish : Action::Check;
     else if (arguments.size() == 4 && arguments[0] == "compile" && arguments[3] == "--no-publish")
-        action = "check";
+        action = Action::Check;
     else if ((arguments.size() == 4 || (arguments.size() == 5 && arguments[4].starts_with("--region="))) &&
              arguments[0] == "emit" && arguments[3] == "llvm")
-        action = "llvm";
+        action = Action::EmitLLVM;
     else
         throw runtime_error("usage: v9 check <connection> /lib/foo | v9 compile <connection> /lib/foo "
                             "[--loop=<row> | --rwfunc-only] [--recursive-inline-budget=<operations>] [--no-publish] [--statistics] | v9 emit <connection> /lib/foo llvm [--region=<entry-row>]");
-    Library library(arguments[1], diagnostics);
-    diagnostics.missed |= action == "check";
-    diagnostics.passed |= diagnostics.json && action == "check";
+    void *space;
+    std::unique_ptr<LayoutLibrary, decltype(&kvlangLayoutCloseLibrary)> source(
+        kvlangLayoutOpenLibrary(arguments[1].c_str(), &space), kvlangLayoutCloseLibrary);
+    if (!source) throw runtime_error("KVSpace connection failed");
+    Library library(source.get(), diagnostics);
+    std::optional<string> selected;
+    if (arguments.size() == 5) selected = arguments[4].substr(9);
+    diagnostics.missed |= action == Action::Check;
+    diagnostics.passed |= diagnostics.json && action == Action::Check;
     diagnostics.passed |= diagnostics.statistics;
     bool directory = arguments[2].ends_with('/');
-    if (requestedHeader && (directory || (action != "compile" && action != "check")))
+    if (requestedHeader && (directory || action == Action::EmitLLVM))
         throw Failure("--loop requires check or compile of one rwfunc", "invalid-option", arguments[2]);
-    if (directory && action == "llvm")
+    if (directory && action == Action::EmitLLVM)
         throw Failure("emit requires a single function", "invalid-option", arguments[2]);
     if (functionsOnly && !directory)
         throw Failure("--rwfunc-only requires a library directory", "invalid-option", arguments[2]);
@@ -223,13 +133,10 @@ static void run(vector<string> arguments, Diagnostics &diagnostics) {
                     }
                 }
             }
-            compileTarget(library, path, action, arguments, diagnostics, requestedHeader);
+            display(compileTarget(library, path, action, diagnostics, requestedHeader, selected), path, action);
         } catch (const Unsupported &error) {
             ++diagnostics.outcomes[requestedHeader ? "loop-blocked" : "blocked"];
-            if (directory || requestedHeader) {
-                diagnostics.report("remark", error.code, error.location.empty() ? path : error.location, error.what());
-                for (auto &note : error.notes) diagnostics.report("note", error.code, note.location, note.message);
-            } else diagnostics.explain(error, path);
+            diagnostics.explain(error, path, directory || requestedHeader ? Explanation::Blocked : Explanation::Error);
             failed |= diagnostics.failed;
             continue;
         } catch (const Failure &error) {

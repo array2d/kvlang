@@ -69,33 +69,6 @@
         </div>
       </section>
 
-      <section id="ecosystem">
-        <h2>{{ home.ecosystem.title }}</h2>
-        <p class="section-lead">
-          {{ home.ecosystem.lead }}
-          <a href="https://github.com/array2d/kvlang/issues/676">#676</a>
-        </p>
-        <figure class="eco-figure panel">
-          <a href="{{ home.ecosystem.image }}">
-            <img
-              src="{{ home.ecosystem.image }}"
-              alt="{{ home.ecosystem.alt }}"
-              fetchpriority="high"
-              width="2480"
-              height="1264"
-            />
-          </a>
-        </figure>
-        <div class="eco-text">
-          {{#each home.ecosystem.layers}}
-          <div>
-            <h3>{{ title }}</h3>
-            <p>{{{ body }}}</p>
-          </div>
-          {{/each}}
-        </div>
-      </section>
-
       <section id="features">
         <h2>{{ home.featuresTitle }}</h2>
         <p class="section-lead">{{ home.featuresLead }}</p>
@@ -115,20 +88,47 @@
         </div>
       </section>
 
-      <section id="start">
-        <h2>{{ home.start.title }}</h2>
-        <p class="section-lead">{{ home.start.lead }}</p>
-        <div class="steps">
-          {{#each home.start.steps}}
-          <div class="step panel">
+      <section id="ecosystem">
+        <h2>{{ home.ecosystem.title }}</h2>
+        <p class="section-lead">
+          {{ home.ecosystem.lead }}
+          <a href="https://github.com/array2d/kvlang/issues/676">#676</a>
+        </p>
+        <figure class="eco-figure panel">
+          <a href="{{ home.ecosystem.image }}">
+            <span>{{ home.ecosystem.zoom }}</span>
+            <img
+              src="{{ home.ecosystem.image }}"
+              alt="{{ home.ecosystem.alt }}"
+              loading="lazy"
+              width="2480"
+              height="1264"
+            />
+          </a>
+        </figure>
+        <div class="eco-text">
+          {{#each home.ecosystem.layers}}
+          <div>
             <h3>{{ title }}</h3>
-            {{{ codeHtml }}}{{{ bodyHtml }}}
+            <p>{{{ body }}}</p>
           </div>
           {{/each}}
         </div>
+      </section>
+
+      <section id="start">
+        <h2>{{ home.start.title }}</h2>
+        <p class="section-lead">{{ home.start.lead }}</p>
+        <div class="example panel">
+          <pre class="code"><code id="start-command">{{ home.start.command }}</code></pre>
+          <button class="action" type="button" data-copy="#start-command">{{ home.hero.copy }}</button>
+          <p>{{{ home.start.result }}}</p>
+        </div>
         <details class="source-build panel">
           <summary>{{ home.start.sourceBuild.summary }}</summary>
-          {{{ home.start.sourceBuild.codeHtml }}}{{{ home.start.sourceBuild.bodyHtml }}}
+          {{{ home.start.sourceBuild.bodyHtml }}}
+          {{{ home.start.sourceBuild.codeHtml }}}
+          {{{ home.start.example.codeHtml }}}
         </details>
       </section>
 

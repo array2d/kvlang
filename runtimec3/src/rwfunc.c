@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <kvspace/kvspace.h>
+#include <kvlang/v9.h>
 #include <kvlangxvalue/key.h>
 #include <kvlangxvalue/kvlangxvalue.h>
 
@@ -1942,6 +1943,14 @@ int runvthread(KVLangRuntime *runtime, uint64_t identifier) {
 
 int runvthreaduntilcall(KVLangRuntime *runtime, uint64_t identifier) {
     return advance(runtime, identifier, true, true, NULL);
+}
+
+int compilevthreadloop(const KVLangV9Compiler *compiler, const KVLangBackedge *backedge) {
+    if (!backedge->row || !backedge->ctime) return -EINVAL;
+    char path[sizeof backedge->function + 5];
+    snprintf(path, sizeof path, "/lib/%s", backedge->function);
+    int status = kvlangV9Compile(compiler, path, backedge->row, backedge->ctime);
+    return status == -ENOTSUP ? 0 : status;
 }
 
 int runvthreaduntilbackedge(KVLangRuntime *runtime, uint64_t identifier, KVLangBackedge *backedge) {

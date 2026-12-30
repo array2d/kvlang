@@ -10,6 +10,7 @@
 #include <memory>
 #include <optional>
 #include <kvlang/layout.h>
+#include <kvlang/v9.h>
 #include <kvspace/kvspace.h>
 #include <set>
 #include <stdexcept>
@@ -154,8 +155,8 @@ struct Diagnostics;
 
 class Library {
     Diagnostics &diagnostics;
-    void *space = nullptr;
-    std::unique_ptr<LayoutLibrary, decltype(&kvlangLayoutCloseLibrary)> layout;
+    void *space;
+    LayoutLibrary *layout;
     kvspace_anchor_t library;
     std::array<uint8_t, 32> compilationDigest(const Kernel &kernel, const uint8_t *wire) const;
     void verifyDependencies(const Kernel &kernel) const;
@@ -175,7 +176,7 @@ class Library {
     vector<string> members(const string &directory) const;
 
   public:
-    Library(const string &connection, Diagnostics &diagnostics);
+    Library(LayoutLibrary *source, Diagnostics &diagnostics);
     Library(const Library &) = delete;
     Library &operator=(const Library &) = delete;
     vector<string> targets(const string &path, bool functionsOnly) const;
@@ -209,7 +210,10 @@ struct Unsupported : Failure {
         : Failure(message, code, location) {}
 };
 
+enum class Explanation { Error, PartialFusion, Blocked };
+
 struct Diagnostics {
+    const KVLangV9Compiler *client = nullptr;
     bool json = false, passed = false, missed = false, warningsAsErrors = false, failed = false;
     std::set<string> disabled, promoted;
     std::map<string, string> sourceLocations;
@@ -220,7 +224,7 @@ struct Diagnostics {
     std::map<string, unsigned> outcomes;
     void summary() const;
     void report(string level, const string &code, const string &location, const string &message);
-    void explain(const Failure &error, const string &fallback, bool partial = false);
+    void explain(const Failure &error, const string &fallback, Explanation reason = Explanation::Error);
 };
 
 inline string instructionKey(const string &name, uint32_t row, int column = 0) {
@@ -234,5 +238,8 @@ bool primitive(const string &name);
 void lowerRegion(const Library &library, Kernel &region);
 vector<Kernel> extractRegions(const Library &library, const Function &function, vector<Finding> &missed, uint32_t requestedHeader);
 vector<Kernel> compile(const Library &library, const string &path, Diagnostics &diagnostics, uint32_t requestedHeader);
+enum class Action { Check, Publish, EmitLLVM };
+vector<Kernel> compileTarget(const Library &library, const string &path, Action action, Diagnostics &diagnostics,
+                             uint32_t requestedHeader, const std::optional<string> &selected = {});
 MachineCode generate(const Kernel &kernel, bool emit, Diagnostics &diagnostics);
 }

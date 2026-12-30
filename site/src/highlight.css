@@ -1,0 +1,10 @@
+.kv-code { font-variant-ligatures: none; tab-size: 4; }
+.tok-comment { color: var(--fg-dim); font-style: italic; }
+.tok-keyword, .tok-operator { color: var(--accent); }
+.tok-keyword, .tok-function, .tok-kernel { font-weight: 650; }
+.tok-type { color: light-dark(#48536c, #bbc6d9); }
+.tok-group, .tok-map, .tok-struct { color: light-dark(#7840af, #cba8fa); font-weight: 650; }
+.tok-function, .tok-number, .tok-literal { color: light-dark(#1c5894, #93c9ff); }
+.tok-kernel, .tok-string { color: light-dark(#0c695d, #70d7c3); }
+.tok-path { color: light-dark(#835543, #d9b69e); }
+.tok-nickname { color: light-dark(#9d3a5d, #f6a1be); }

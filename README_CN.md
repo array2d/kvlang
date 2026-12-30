@@ -106,13 +106,13 @@ kvlang/
 curl -fsSL https://raw.githubusercontent.com/array2d/kvlang/master/install.sh | sh
 ```
 
-自动识别 OS/架构并拉取**最新** release —— `linux-x86_64` 或 `darwin-arm64`。每个包都是自包含的（kvlang runtime + layout、kvspace dispatch 前端、两个后端、全部头文件），Linux 装到 `/usr`，macOS 装到 `/usr/local`（该平台 `/usr` 受 SIP 保护）。
+安装程序按平台选择 `linux-x86_64` 或 `darwin-arm64` 的**最新**发布包。Linux 装到 `/usr`，macOS 装到 `/usr/local`。使用 `libv9` 的版本在启动时会加载 LLVM 和 Clang，纯解释执行也需要安装匹配的动态库。
 
 ```bash
 PREFIX=/opt/kvlang VERSION=v0.2.18 sh install.sh   # 覆盖前缀 / 指定版本
 ```
 
-当前构建提供 `kvlang`, `kvlanglayout`, `kvspace`, `v9`。
+当前构建提供 `kvlang`、`kvlanglayout`、`kvspace` 和 `v9`。`bin/v9` 与 `runtimec3` 共用 `libv9.so`，macOS 上为 `libv9.dylib`。调用方可通过 [C 接口](v9/include/kvlang/v9.h) 在进程内编译并发布到原有 KVSpace。
 
 ### Quick Start（从源码）
 
@@ -132,6 +132,8 @@ bin/kvlang run "$store" /lib/test
 ```
 
 给 `run` 或 `resume` 加 `--steps=N` 可逐条解释最多 N 条指令。暂停时从标准错误读取 `paused vid=N`，再用 `bin/kvlang resume "$store" "$vid"` 继续。
+
+给 `run` 或 `resume` 加 `--hot=N`，循环第 N 次回跳时会在进程内请求编译。无法融合的循环继续解释执行。默认只复用 KVSpace 中已有的有效产物。
 
 用 `bin/kvlang discard "$store" "$vid"` 删除已暂停、完成或报错的线程，释放局部张量。调用方原键保留当前内容。每个线程同时只允许一个进程接手，收到暂停提示或原进程正常退出后再操作。
 

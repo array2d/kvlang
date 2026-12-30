@@ -1,98 +1,70 @@
 import "../kvspace";
 import "../styles.css";
-import {
-  listStdlib,
-  fetchRaw,
-  defaultBranch,
-  RateLimitError,
-  type KvFile,
-} from "./github";
+import { files } from "./github";
 import { renderSidebar } from "./tree";
 import { renderKvDoc } from "./kvdoc";
 
-const sidebar = document.getElementById("sidebar")!;
-const content = document.getElementById("content")!;
-const branchEl = document.getElementById("branch")!;
+const english = new URLSearchParams(location.search).get("lang") === "en";
+const home = english ? "/" : "/zh/";
+document.documentElement.lang = english ? "en" : "zh-CN";
+document.querySelector<HTMLAnchorElement>(".brand")!.href = home;
+document.querySelector<HTMLAnchorElement>("#tree")!.href = home + "kvtree/";
+document.querySelector("#theme")!.setAttribute("aria-label", english ? "Toggle dark mode" : "切换深色模式");
 
-let files: KvFile[] = [];
+const directory = document.querySelector<HTMLButtonElement>("#directory")!;
+const language = document.querySelector<HTMLAnchorElement>("#language")!;
+const sidebar = document.querySelector<HTMLElement>("#sidebar")!;
+const content = document.querySelector<HTMLElement>("#content")!;
+directory.textContent = english ? "Files" : "目录";
+language.textContent = english ? "中文" : "English";
 
-function currentPath(): string {
-  const h = location.hash;
-  return h.startsWith("#/") ? decodeURIComponent(h.slice(2)) : "";
-}
-
-function errHtml(e: unknown): string {
-  const msg =
-    e instanceof RateLimitError
-      ? e.message
-      : `加载失败：${e instanceof Error ? e.message : String(e)}`;
-  return `<div class="error">${msg}</div>`;
-}
-
-async function renderFile(path: string): Promise<void> {
-  const file = files.find((f) => f.path === path);
-  if (!file) {
-    content.innerHTML = `<div class="error">未找到文档：${path}</div>`;
-    return;
-  }
-  setSidebar(renderSidebar(files, path));
-  content.innerHTML = `<div class="loading">加载 ${file.name}…</div>`;
-  try {
-    const src = await fetchRaw(file.path, file.sha);
-    content.innerHTML = `<article class="doc"><h1 class="doc-title">${file.name}</h1>${renderKvDoc(
-      src,
-    )}</article>`;
-    content.scrollTop = 0;
-  } catch (e) {
-    content.innerHTML = errHtml(e);
-  }
+function browse(open: boolean): void {
+  directory.setAttribute("aria-expanded", String(open));
+  sidebar.classList.toggle("visible", open);
 }
 
 function route(): void {
-  const path = currentPath();
-  if (path) {
-    renderFile(path);
-  } else {
-    setSidebar(renderSidebar(files, ""));
-    content.innerHTML = `<article class="doc"><h1 class="doc-title">kvlang 标准库文档</h1>
-      <p>左侧选择一个 <code class="inline">.kv</code> 文档查看。内容实时取自
-      <code class="inline">array2d/kvlang</code> 仓库 <code class="inline">stdlib/</code> 目录。</p>
-      ${agentCard()}</article>`;
+  const path = location.hash.startsWith("#/") ? decodeURIComponent(location.hash.slice(2)) : "";
+  language.href = (english ? "/stdlib/" : "/stdlib/?lang=en") + location.hash;
+  sidebar.innerHTML = renderSidebar(files, path);
+  browse(false);
+  content.scrollTop = 0;
+  document.title = `${path || "stdlib"} · kvlang`;
+  if (!path) {
+    content.innerHTML = `<article class="doc">
+      <h1 class="doc-title">${english ? "Standard library" : "标准库"}</h1>
+      <p>${english ? "Browse KVLang source and the original Chinese specification. Choose a file or start with an example." : "选择文件阅读 KVLang 源码和语言规范，或从下面的例子开始。"}</p>
+      <ul class="guide">
+        <li><a href="#/stdlib/math.kv">math.kv</a> · ${english ? "Constants and numeric functions" : "常量和数值函数"}</li>
+        <li><a href="#/stdlib/ndarray.kv">ndarray.kv</a> · ${english ? "Array operations" : "连续数组运算"}</li>
+        <li><a href="#/stdlib/kvlang/spec/01-词法/03-注释.kv">${english ? "Comments and parameter names" : "注释与参数注释名"}</a></li>
+        <li><a href="https://github.com/array2d/kvlang/blob/master/stdlib/kvlang/spec/corespec.txt">corespec.txt</a> · ${english ? "Core rules" : "核心规则"}</li>
+      </ul>
+      <p id="agent-sources"><a href="https://github.com/array2d/kvlang/tree/master/stdlib">GitHub</a> ·
+        <a href="https://api.github.com/repos/array2d/kvlang/git/trees/HEAD?recursive=1">${english ? "Source index" : "源文件清单"}</a></p></article>`;
+    return;
   }
-}
-
-function setSidebar(html: string): void {
-  sidebar.innerHTML =
-    html +
-    `<div class="side-agent"><a href="#agent-sources">⚙ 给 Agent 的源清单</a></div>`;
-}
-
-function agentCard(): string {
-  return `<section class="agent-card">
-    <h2>给 Agent / 爬虫</h2>
-    <p>本页客户端渲染，正文运行时拉取。不执行 JS 的 agent 请直接抓生数据源（<code class="inline">HEAD</code> 跟随默认分支）：</p>
-    <ul>
-      <li>目录清单：<a href="https://api.github.com/repos/array2d/kvlang/git/trees/HEAD?recursive=1">GitHub trees API</a>（取 <code class="inline">stdlib/*.kv</code>）</li>
-      <li>单文件全文：<code class="inline">https://raw.githubusercontent.com/array2d/kvlang/HEAD/&lt;path&gt;</code></li>
-      <li>可浏览目录：<a href="https://github.com/array2d/kvlang/tree/HEAD/stdlib">github.com/array2d/kvlang/tree/HEAD/stdlib</a></li>
-    </ul>
-  </section>`;
-}
-
-async function boot(): Promise<void> {
-  window.addEventListener("hashchange", route);
-  try {
-    defaultBranch().then((b) => (branchEl.textContent = `@${b}`));
-    files = await listStdlib();
-    if (files.length === 0) {
-      sidebar.innerHTML = `<div class="error">stdlib/ 下没有 .kv 文档</div>`;
-      return;
-    }
-    route();
-  } catch (e) {
-    sidebar.innerHTML = errHtml(e);
-    content.innerHTML = "";
+  const file = files.find(entry => entry.path === path);
+  if (!file) {
+    content.textContent = (english ? "File not found · " : "找不到文档 · ") + path;
+    return;
   }
+  const specification = path.startsWith("stdlib/kvlang/");
+  const view = specification ? `<button id="source" aria-pressed="false">${english ? "Source" : "源码"}</button>` : "";
+  content.innerHTML = `<article class="doc"><div class="file-heading">
+    <h1 class="doc-title"><a href="#/">stdlib</a>/${file.path.slice(7)}</h1>
+    ${view}<a href="${file.url}">GitHub ↗</a></div><div id="document">${renderKvDoc(file.source, false)}</div></article>`;
+  content.querySelector<HTMLButtonElement>("#source")?.addEventListener("click", function () {
+    const source = this.getAttribute("aria-pressed") === "false";
+    this.setAttribute("aria-pressed", String(source));
+    this.textContent = source ? (english ? "Read" : "正文") : (english ? "Source" : "源码");
+    content.querySelector("#document")!.innerHTML = renderKvDoc(file.source, source);
+  });
 }
 
-boot();
+directory.onclick = () => browse(directory.getAttribute("aria-expanded") === "false");
+sidebar.addEventListener("click", event => {
+  if ((event.target as Element).closest("a")) browse(false);
+});
+window.addEventListener("hashchange", route);
+route();

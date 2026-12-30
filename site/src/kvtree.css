@@ -1,0 +1,85 @@
+.heading { padding-bottom: 10px; }
+.intro { font-size: 16px; line-height: 1.7; text-wrap: pretty; }
+.locations { display: flex; flex-wrap: wrap; gap: 6px; margin: 22px 0 12px; }
+.locations a, .controls button, .address button { font-weight: 560; font-size: 13px; border-radius: 6px; padding: 7px 12px; }
+.locations a { color: var(--fg-dim); }
+.locations a[aria-current], .locations a:hover, .controls button:hover, .address button:hover { background: var(--tint); color: var(--accent); }
+.explorer { display: grid; grid-template-columns: minmax(330px, 34%) minmax(0, 1fr); scroll-margin-top: 14px; }
+.directory { border-right: 1px solid var(--border); display: flex; flex-direction: column; min-width: 0; }
+.controls, .address { display: flex; align-items: center; gap: 6px; }
+.controls { padding: 12px 14px 12px 22px; border-bottom: 1px solid var(--border); }
+.controls strong, .address > code { margin-right: auto; }
+.controls button, .address button { padding: 6px 8px; font-size: 12px; flex: none; color: var(--accent); }
+#keys { flex: 1 0 502px; max-height: 72vh; overflow-y: auto; position: relative; padding: 10px; }
+#keys ul { list-style: none; padding: 0; margin: 0; }
+#keys ul ul { margin-left: 15px; padding-left: 10px; border-left: 1px solid var(--border); }
+#keys summary, #keys li > a { display: flex; align-items: center; min-width: 0; list-style: none; border-radius: 6px; }
+#keys summary::-webkit-details-marker { display: none; }
+#keys summary::before { content: ""; width: 6px; height: 6px; flex: none; margin: 0 8px 0 10px; border: solid var(--fg-dim); border-width: 1.5px 1.5px 0 0; transform: rotate(45deg); }
+#keys details[open] > summary::before { transform: rotate(135deg) translateX(-2px); }
+#keys a { display: flex; align-items: center; gap: 10px; min-width: 0; color: var(--fg); padding: 7px 9px 7px 0; font-size: 13px; }
+#keys .group { font-weight: 640; }
+#keys summary a { flex: 1; }
+#keys li > a { padding-left: 26px; }
+#keys .value::before { content: ""; width: 5px; height: 5px; flex: none; background: var(--fg-dim); border-radius: 50%; margin-left: -16px; margin-right: 1px; }
+#keys code { overflow-wrap: anywhere; }
+#keys span { color: var(--fg-dim); font: 400 12px/1.4 Inter, system-ui, sans-serif; margin-left: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#keys summary:hover, #keys li > a:hover { background: var(--bg-alt); }
+#keys :is(summary:has([aria-current]), li > a[aria-current]) { background: var(--tint); }
+#keys [aria-current], #keys [aria-current] span { color: var(--accent); }
+#inspector { padding: 22px 28px 26px; min-width: 0; }
+.address { font-size: 15px; gap: 12px; overflow-wrap: anywhere; }
+.address span { flex: none; font-size: 12px; border-radius: 5px; color: var(--accent); background: var(--tint); padding: 3px 8px; }
+.address button { border: 1px solid var(--border); }
+#inspector h2 { margin-top: 18px; font-size: 23px; }
+#inspector p, .binding p { margin-top: 6px; line-height: 1.75; text-wrap: pretty; }
+.strict { font-size: 12px; color: var(--fg-dim); margin-top: 14px; }
+.strict code { display: block; color: var(--fg); font-size: 13px; overflow-wrap: anywhere; }
+#inspector pre:not([data-kvlang]) { white-space: pre-wrap; overflow-wrap: anywhere; }
+#inspector h3 { margin: 20px 0 6px; font-size: 13px; }
+.key-links { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(255px, 100%), 1fr)); gap: 6px; }
+.key-links a { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 10px; border: 1px solid var(--border); border-radius: 7px; padding: 9px 12px; min-width: 0; font-size: 13px; }
+.key-links code { overflow-wrap: anywhere; }
+.key-links span { font-size: 12px; color: var(--fg-dim); }
+.key-links a:hover { border-color: var(--accent); }
+.snapshot-note { font-size: 13px; margin: 10px 0 24px; }
+.binding { padding: 20px 24px; margin-bottom: 32px; }
+.binding h2 { font-size: 19px; }
+.binding-steps { display: flex; align-items: center; gap: 12px; margin-top: 20px; }
+.binding-steps a { position: relative; flex: 1; display: grid; gap: 4px; padding: 10px; border-radius: 6px; }
+.binding-steps a[aria-current], .binding-steps a:hover { background: var(--tint); }
+.binding-steps span { font-size: 13px; color: var(--fg-dim); }
+.binding-steps a + a::before { content: "→"; position: absolute; left: -15px; align-self: center; color: var(--fg-dim); }
+@media (max-width: 1040px) {
+  #inspector { padding: 18px; }
+  .key-links { grid-template-columns: 1fr; }
+  #keys ul ul { margin-left: 12px; padding-left: 6px; }
+  .binding-steps { font-size: 12px; }
+}
+@media (max-width: 820px) {
+  .explorer { grid-template-columns: minmax(0, 1fr); }
+  .directory { border-right: none; border-bottom: 1px solid var(--border); }
+  #keys { flex: none; height: clamp(140px, 26vh, 236px); }
+  #keys summary::before { margin: 0 16px; }
+  #keys summary a, #keys li > a { min-height: 38px; }
+  #keys li > a { padding-left: 40px; }
+  #keys .value::before { margin-left: -23px; margin-right: 8px; }
+  .controls { padding: 6px 10px 6px 18px; }
+  .locations { gap: 3px; margin: 14px 0 8px; }
+  .locations a { flex: auto; text-align: center; padding: 8px 4px; font-size: 12px; }
+  .intro { font-size: 14px; }
+  .binding { padding: 16px; }
+  .binding-steps { flex-direction: column; align-items: stretch; gap: 0; margin-top: 10px; }
+  .binding-steps a { display: flex; align-items: center; padding: 10px 0; border-top: 1px solid var(--border); }
+  .binding-steps a + a::before { position: static; content: "↓"; }
+  .binding-steps a:first-child { padding-left: 16px; }
+  .binding-steps code { margin-left: auto; }
+}
+@media (max-width: 460px) {
+  #inspector { padding: 14px; }
+  #inspector h2 { font-size: 19px; margin-top: 12px; }
+  .address { font-size: 13px; gap: 8px; }
+  .address span { display: none; }
+  #keys ul ul { margin-left: 9px; padding-left: 4px; }
+  #keys a { font-size: 12px; }
+}

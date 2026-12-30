@@ -30,11 +30,15 @@
       },
       {
         "label": "Learn",
-        "href": "/#start"
+        "href": "/#learn"
       },
       {
         "label": "Docs",
-        "href": "/stdlib/"
+        "href": "/stdlib/?lang=en"
+      },
+      {
+        "label": "KVTree",
+        "href": "/kvtree/"
       },
       {
         "label": "Runtimes",
@@ -76,52 +80,52 @@
     },
     "features": [
       {
-        "featureClass": "feature",
+        "featureClass": "feature signature",
         "title": "The computation",
-        "body": "affine multiplies 3 by 4 and adds 5. score squares the intermediate value, 17.",
-        "code": "def score(*int64 #value, *int64 #scale, *int64 #bias) -> (*int64 #result) {\n    affine(*value, *scale, *bias) -> shifted:int64\n    _mul(shifted, shifted) -> *result\n}",
+        "body": "<code>affine</code> computes 3 × 4 + 5 = 17. <code>score</code> squares 17 to get <strong>289</strong>. <a class=\"fact\" href=\"/kvtree/#/lib/score/\">Explore score in KVTree →</a>",
+        "code": "def affine(*int64 #value, *int64 #scale, *int64 #bias) -> (*int64 #result) {\n    _add(_mul(*value, *scale), *bias) -> *result\n}\n\ndef score(*int64 #value, *int64 #scale, *int64 #bias) -> (*int64 #result) {\n    affine(*value, *scale, *bias) -> shifted:int64\n    _mul(shifted, shifted) -> *result\n}",
         "source": "README.md",
-        "codeHtml": "<pre class=\"code\"><code>def score(*int64 #value, *int64 #scale, *int64 #bias) -> (*int64 #result) {\n    affine(*value, *scale, *bias) -> shifted:int64\n    _mul(shifted, shifted) -> *result\n}</code></pre>"
+        "language": "kvlang"
       },
       {
-        "featureClass": "feature",
+        "featureClass": "feature signature",
         "title": "Definitions and code in KVSpace",
-        "body": "The interpreter reads parameters and instructions under /lib/score/. v9 publishes N bytes of machine code under /lib/_score/. The original function remains available.",
+        "body": "runtimec3 reads parameters and instructions under <code>/lib/score/</code>. v9 inlines affine and fuses three operations into one <code>_score</code> call. The machine code lives under <code>/lib/_score/</code>. Changing either function invalidates that code.",
         "code": "/lib/score/.param/[0,-1]    *int64 #value\n/lib/score/.text/[1,0]      rwfunc    affine\n/lib/score/.text/[2,0]      rwkernel  _mul\n/lib/_score/.isa            cpu/arm/aarch64\n/lib/_score/cpu/aarch64     [N]uint8",
         "source": "README.md",
-        "codeHtml": "<pre class=\"code\"><code>/lib/score/.param/[0,-1]    *int64 #value\n/lib/score/.text/[1,0]      rwfunc    affine\n/lib/score/.text/[2,0]      rwkernel  _mul\n/lib/_score/.isa            cpu/arm/aarch64\n/lib/_score/cpu/aarch64     [N]uint8</code></pre>"
+        "language": "kvspace"
       },
       {
-        "featureClass": "feature single",
-        "title": "Three calls become one",
-        "body": "The interpreter calls _mul, _add and _mul. v9 inlines affine into score, so the caller can launch _score once. On AArch64, the example uses madd followed by mul.",
-        "code": "",
-        "source": "",
-        "codeHtml": ""
+        "featureClass": "feature",
+        "title": "Structures",
+        "body": "A structure such as <code class=\"tok-struct\">Point/</code> defines a set of fields. Declare an instance with <code>p/:Point/</code> and access a field with <code>p/x</code>.",
+        "code": "def Point/ {\n\tx:int64=0\n\ty:int64=0\n}\n\ndef test() -> () {\n\tp/:Point/ = {x=3 y=4}\n\t_println(p/x)\n\t_println(p/y)\n\t5 -> p/x\n\t_println(p/x)\n}",
+        "source": "tutorial/cpu/16-runtimec-corpus/member/static_key.kv",
+        "language": "kvlang"
       },
       {
-        "featureClass": "feature single",
-        "title": "When a definition changes",
-        "body": "Before a call, runtimec3 checks timestamps for score and affine. A change invalidates the old entry. A batch checks once before the first row.",
-        "code": "",
-        "source": "",
-        "codeHtml": ""
+        "featureClass": "feature",
+        "title": "map",
+        "body": "A group name ends in <code>/</code>. The key type goes in single quotes, followed by the value type. <code>names/{key}</code> selects a member dynamically.",
+        "code": "def test() -> () {\n    names/:'[]char/utf32'int64 = {}\n    names/a = 10\n    key:[]char/utf32 = \"a\"\n    names/{key} -> value:int64\n    numbers/:'int64'int64 = {}\n    value -> numbers/200\n    _println(numbers/200)\n}",
+        "source": "stdlib/kvlang/spec/03-类型系统/14-map容器.kv",
+        "language": "kvlang"
       },
       {
         "featureClass": "feature signature",
         "title": "Write a result or update it in place",
-        "body": "A parameter is written as <code>type #name</code>. The first function writes a new result. The second reads and updates the same slot, declared once on the write side with <code>inplace</code>.",
+        "body": "In a signature, <code>#total</code> names a parameter slot. <code>*total</code> accesses the caller’s key. Declaring <code>inplace</code> once on the write side allows both reading and updating that key.",
         "code": "lib main {\n    def add(*int64 #a, *int64 #b) -> (*int64 #c) {\n        *a + *b -> *c\n    }\n\n    def add_to(*int64 #delta) -> (inplace *int64 #total) {\n        *total + *delta -> *total\n    }\n}",
         "source": "README.md",
-        "codeHtml": "<pre class=\"code\"><code>lib main {\n    def add(*int64 #a, *int64 #b) -> (*int64 #c) {\n        *a + *b -> *c\n    }\n\n    def add_to(*int64 #delta) -> (inplace *int64 #total) {\n        *total + *delta -> *total\n    }\n}</code></pre>"
+        "language": "kvlang"
       },
       {
         "featureClass": "feature single",
         "title": "The spec is the source of truth",
-        "body": "Language facts live in the spec, not in this page. {{SPEC_COUNT}} spec chapters define the language; {{TUTORIAL_COUNT}} anchored tutorial cases demonstrate it. <a class=\"fact\" href=\"https://github.com/array2d/kvlang/tree/master/stdlib/kvlang/spec\">Read the specification →</a>",
+        "body": "Read {{SPEC_COUNT}} specification files and explore {{TUTORIAL_COUNT}} tutorial examples with expected output. <a class=\"fact\" href=\"https://github.com/array2d/kvlang/tree/master/stdlib/kvlang/spec\">Read the specification →</a>",
         "code": "",
         "source": "",
-        "codeHtml": ""
+        "language": "kvlang"
       },
       {
         "featureClass": "feature single",
@@ -129,7 +133,7 @@
         "body": "v9 fuses CPU code. nvcc compiles handwritten CUDA kernels. Both builds can share a name. runtimec3 dispatches the build selected by .isa. <a class=\"fact\" href=\"https://github.com/array2d/kvlang/issues/676\">Read proposal #676 →</a>",
         "code": "",
         "source": "",
-        "codeHtml": ""
+        "language": "kvlang"
       }
     ],
     "ecosystem": {
@@ -150,40 +154,27 @@
           "body": "runtimec3 matches .isa to the binary and the device. The CPU reuses executable pages. The optional CUDA launcher calls cudaLaunchKernel."
         }
       ],
-      "image": "/img/kvlang-architecture.en.png"
+      "image": "/img/kvlang-architecture.en.png",
+      "zoom": "View full size ↗"
     },
     "start": {
       "title": "Get started",
-      "lead": "Set KVSPACE_SRC to the KVSpace source directory, then run from the kvlang repository root.",
-      "steps": [
-        {
-          "title": "1 · Build",
-          "code": "make layout runtimec3 v9 KVSPACE_SRC=\"$KVSPACE_SRC\"",
-          "source": "README.md",
-          "codeHtml": "<pre class=\"code\"><code><!-- source: README.md -->\nmake layout runtimec3 v9 KVSPACE_SRC=\"$KVSPACE_SRC\"</code></pre>",
-          "bodyHtml": ""
-        },
-        {
-          "title": "2 · Run",
-          "code": "store=\"shm://$(mktemp -d)/library\"\nbin/kvlanglayout rwkernel \"$store\" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c\nbin/kvlanglayout tutorial/cpu/01-basics/hello.kv \"$store\"\nbin/kvlang run \"$store\" /lib/test",
-          "source": "README.md",
-          "codeHtml": "<pre class=\"code\"><code>store=\"shm://$(mktemp -d)/library\"\nbin/kvlanglayout rwkernel \"$store\" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c\nbin/kvlanglayout tutorial/cpu/01-basics/hello.kv \"$store\"\nbin/kvlang run \"$store\" /lib/test</code></pre>",
-          "bodyHtml": ""
-        },
-        {
-          "title": "3 · Read the tutorial",
-          "code": "",
-          "source": "",
-          "codeHtml": "",
-          "bodyHtml": "<p><a href=\"https://github.com/array2d/kvlang/tree/master/tutorial/\">tutorial/</a> groups the examples by execution target. The CUDA examples also call CPU operations.</p>"
-        }
-      ],
+      "lead": "After installing, run these commands in one terminal. The first thread in a fresh KVSpace has ID 1.",
       "sourceBuild": {
         "summary": "Build from source",
         "code": "make layout runtimec3 v9 KVSPACE_SRC=\"$KVSPACE_SRC\"",
         "source": "README.md",
-        "codeHtml": "<pre class=\"code\"><code>make layout runtimec3 v9 KVSPACE_SRC=\"$KVSPACE_SRC\"</code></pre>",
-        "bodyHtml": "<p>On the #676 branch, set KVSPACE_SRC to your KVSpace source directory. Build with CMake, Rust, a C++23 compiler, Clang and LLVM 23 or newer with development headers.</p>"
+        "bodyHtml": "<p>From the KVLang checkout, set KVSPACE_SRC to the KVSpace source directory. Use CMake, Rust, a C++23 compiler, Clang and LLVM 23 or newer with development headers. The example prints <code>hello kvlang</code> and a timing line.</p>",
+        "language": "shell"
+      },
+      "command": "store=\"shm://$(mktemp -d)/library\"\nprintf 'def test() -> () { 3 -> x:int64 }' | kvlanglayout /dev/stdin \"$store\"\nkvlang run \"$store\" /lib/test --steps=1\nKVSPACE=\"$store\" kvspace tree /vthread/\nkvlang resume \"$store\" 1",
+      "result": "Look for <code>paused vid=1</code> and the key <code>x</code> in the first frame. The last command resumes the thread.",
+      "example": {
+        "title": "2 · Run",
+        "code": "store=\"shm://$(mktemp -d)/library\"\nbin/kvlanglayout rwkernel \"$store\" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c\nbin/kvlanglayout tutorial/cpu/01-basics/hello.kv \"$store\"\nbin/kvlang run \"$store\" /lib/test",
+        "source": "README.md",
+        "bodyHtml": "",
+        "language": "shell"
       }
     },
     "learn": {
@@ -198,8 +189,8 @@
         },
         {
           "title": "Standard library",
-          "body": "Browse every .kv document with source and structure.",
-          "href": "/stdlib/",
+          "body": "Browse library code and the original Chinese language specification.",
+          "href": "/stdlib/?lang=en",
           "label": "stdlib docs →"
         },
         {
@@ -420,39 +411,17 @@
     "note": "Execution model · <a href=\"https://github.com/array2d/kvlang/issues/676\">#676</a> · <a href=\"/llms.txt\">llms.txt</a>"
   },
   "benchmarks": {
-    "title": "Benchmarks",
-    "lead": "Ten programs run at three input sizes. Revision 6 measures interpreted KVLang and automatic v9 fusion in separate KVSpace instances and checks both against C, Rust and Python.",
-    "chartTitle": "Latest results",
-    "versionsTitle": "Versions",
-    "versionsLead": "Each cell lists inputs in ascending order. Revision 6 reports both KVLang times and the speedup from fusion. Earlier snapshots retain their original shared-memory measurements.",
-    "versionsNote": "Speedup divides interpreted time by fused time. Higher is better. Language ratios divide fused time or the historical KVLang time by the baseline. Lower is better. Compare runs on the same processor and harness revision.",
-    "versionRowLabels": [
-      "KVLang shm",
-      "Fusion speedup",
-      "vs C",
-      "vs Rust",
-      "vs Python"
-    ],
-    "note": "A time of 0 ns means the clock showed no difference. The log chart plots positive times only. Missing ratios appear as —.",
-    "versionLabel": "Data from",
-    "fullResults": "Full results ({n} rows)",
-    "series": [
-      "KVLang interpreted",
-      "v9 auto fusion"
-    ],
-    "tableHeaders": [
-      "Case",
-      "Input"
-    ],
-    "sourceLabel": "benchmark/README.md",
-    "sourceHref": "https://github.com/array2d/kvlang/blob/master/benchmark/README.md",
-    "dateLabel": "measured",
-    "rawCsvLabel": "raw CSV",
-    "axisTitle": "time (ns, log scale)",
-    "desc": "Log-scale execution times for ten programs at three input sizes.",
+    "nav": {
+      "switch": {
+        "label": "中文",
+        "href": "/zh/benchmarks/",
+        "hreflang": "zh-CN",
+        "lang": "zh-CN"
+      }
+    },
     "meta": {
       "title": "Benchmarks — kvlang",
-      "description": "kvlang's cross-language benchmark suite: wall time and ratios to Python and C (C = 1) across versions, for ten frozen cases on a fixed input sweep.",
+      "description": "Compare v9 fusion with the KVLang interpreter, C, Rust and Python across ten programs and three input sizes. Inspect timings and historical measurements.",
       "canonical": "https://kvlang.com/benchmarks/",
       "ogUrl": "https://kvlang.com/benchmarks/",
       "alternateTitle": "README",
@@ -464,13 +433,186 @@
       "ogImageWidth": "2480",
       "ogImageHeight": "1264"
     },
+    "title": "Benchmarks",
+    "sourceLabel": "benchmark/README.md",
+    "sourceHref": "https://github.com/array2d/kvlang/blob/master/benchmark/README.md",
+    "methodLink": "Measurement method",
+    "summary": "Choose a baseline · Median time ratio across",
+    "group": "inputs",
+    "wins": "v9 faster",
+    "byProgram": "Time by program",
+    "detail": "Open a row for exact times at all three sizes. Bars scale linearly to the highest ratio in the current selection. Lower times are better.",
+    "small": "Small",
+    "medium": "Medium",
+    "large": "Large",
+    "measurement": "Each program runs three times per input and mode. We report the shortest elapsed time after checking all five outputs. The timed interval includes the first load and call inside it and excludes layout, v9 compilation and printing. The v9 column measures the entire program, including any interpreted work.",
+    "historyTitle": "Release measurements",
+    "historyNote": "Newest first. Compare runs only on matching processors, inputs and measurement methods.",
+    "labels": {
+      "interpreted": "Interpreter",
+      "fused": "v9 fusion",
+      "c": "C",
+      "rust": "Rust",
+      "python": "Python",
+      "shm": "Shared memory",
+      "fs": "File system",
+      "redis": "Redis",
+      "higher": "Higher favors v9. Above 1×, v9 is faster.",
+      "raw": "Raw CSV",
+      "program": "Program",
+      "input": "Input",
+      "method": "Method",
+      "exact": "Nanoseconds · Sorted by",
+      "historicalOrder": "Sorted by time at",
+      "revision": "Method",
+      "revision6": "Interpreter and automatic v9 fusion",
+      "revision5": "Manually selected compilation targets",
+      "revision1": "Storage backends"
+    }
+  },
+  "kvtree": {
+    "meta": {
+      "title": "KVTree · How KVLang uses KVSpace",
+      "description": "Explore how KVLang stores standard library code, functions, compiled kernels, stack frames and argument bindings in KVSpace.",
+      "canonical": "https://kvlang.com/kvtree/",
+      "ogUrl": "https://kvlang.com/kvtree/",
+      "hreflangEn": "https://kvlang.com/kvtree/",
+      "hreflangZh": "https://kvlang.com/zh/kvtree/",
+      "hreflangDefault": "https://kvlang.com/kvtree/"
+    },
     "nav": {
       "switch": {
         "label": "中文",
-        "href": "/zh/benchmarks/",
+        "href": "/zh/kvtree/",
         "hreflang": "zh-CN",
         "lang": "zh-CN"
       }
+    },
+    "sourceLink": "https://github.com/array2d/kvlang/blob/master/stdlib/kvlang/spec/corespec.txt",
+    "sourceLabel": "Core rules",
+    "lead": "KVLang stores functions, loaded standard libraries and native code under /lib/. Each thread runs with its own stack under /vthread/.",
+    "note": "Selected keys from a real run. The interpreter paused on entry to score after four steps. The CPU branch shows the subsequent v9 build on AArch64.",
+    "explore": "Browse keys",
+    "expand": "Expand all",
+    "collapse": "Collapse",
+    "group": "Group",
+    "leaf": "Value",
+    "strict": "Typed path",
+    "copy": "Copy path",
+    "missing": "This path is outside the example. Choose a key in the tree.",
+    "children": "Child keys",
+    "related": "Related keys",
+    "binding": "Follow a read argument back to its key",
+    "bindingText": "The parameter name #value resolves to a position. Following that slot in the running function leads back to x in the caller’s frame.",
+    "shortcuts": [
+      {
+        "path": "/lib/score/",
+        "label": "Function"
+      },
+      {
+        "path": "/lib/math/",
+        "label": "Stdlib"
+      },
+      {
+        "path": "/lib/_max/",
+        "label": "Kernel"
+      },
+      {
+        "path": "/lib/_score/",
+        "label": "CPU code"
+      },
+      {
+        "path": "/vthread/1/2/",
+        "label": "Stack"
+      }
+    ],
+    "steps": [
+      {
+        "path": "/lib/score/.src",
+        "label": "Source",
+        "text": "#value"
+      },
+      {
+        "path": "/lib/score/.param/[0,-1]",
+        "label": "Definition",
+        "text": ".param/[0,-1]"
+      },
+      {
+        "path": "/lib/score/.text/[1,-1]",
+        "label": "Operand",
+        "text": ".text/[1,-1]"
+      },
+      {
+        "path": "/vthread/1/2/[0,-1]",
+        "label": "Frame 2",
+        "text": "[0,-1]"
+      },
+      {
+        "path": "/vthread/1/1/x",
+        "label": "Frame 1",
+        "text": "x = 3"
+      }
+    ],
+    "keys": {
+      "/": {"title": "Root", "body": "All paths start at /. A trailing slash identifies a group. /lib/_max and /lib/_max/ are distinct keys and can coexist."},
+      "/lib/": {"title": "Definitions", "body": "Layout registers user functions, loaded libraries and handwritten kernels here. v9 publishes CPU code alongside the original definitions."},
+      "/lib/score/": {"title": "Function · rwfunc", "body": "score reads three keys and writes one. affine computes 3 × 4 + 5 = 17. _mul squares 17 and writes 289 back through the caller’s output key."},
+      "/lib/score/.src": {"title": "Original source", "body": "Layout preserves the function text as UTF-8. #value names the first read parameter. v9 reads this source again, then checks the instruction bindings and parameter slots."},
+      "/lib/score/.param/": {"title": "Parameter slots", "body": "The parameter axis is row zero. Negative columns read, positive columns write. The first slot on each side has magnitude one. Each coordinate is a two-element int32 array."},
+      "/lib/score/.param/[0,-1]": {"title": "Read · value", "body": "The definition stores the pointer type and the annotation name value. The executable instruction refers to the position. The name creates no stack key."},
+      "/lib/score/.param/[0,-2]": {"title": "Read · scale", "body": "The second input binds to y in the caller’s frame."},
+      "/lib/score/.param/[0,-3]": {"title": "Read · bias", "body": "The third input binds to z in the caller’s frame."},
+      "/lib/score/.param/[0,1]": {"title": "Write · result", "body": "The write slot receives the caller’s output key. Compiling score keeps its position and the same original key."},
+      "/lib/score/.text/": {"title": "Instruction table", "body": "runtimec3 interprets one row at a time. Column zero identifies the operation. The remaining columns tell it which keys to read and write."},
+      "/lib/score/.text/[0,0]": {"title": "Signature", "body": "This header records the kind of definition and argument counts. The complete parameter types live in .param/."},
+      "/lib/score/.text/[1,0]": {"title": "Call affine", "body": "The interpreter enters affine with three read keys and one write key. v9 can inline this call into _score."},
+      "/lib/score/.text/[1,-1]": {"title": "First operand", "body": "Layout resolves *value to the first read slot of score. At this instruction, affine receives the original x key."},
+      "/lib/score/.text/[1,1]": {"title": "Local result", "body": "The first call writes 17 to a local key named shifted in the score frame. The paused example has not reached that write yet."},
+      "/lib/score/.text/[2,0]": {"title": "Call _mul", "body": "The second instruction multiplies shifted by itself. The leading underscore identifies a kernel."},
+      "/lib/score/.text/[2,1]": {"title": "Write back", "body": "The destination is the first write parameter, bound to the original answer key in test."},
+      "/lib/score/.text/[3,0]": {"title": "Return", "body": "Control returns to row five in test, where the caller prints 289."},
+      "/lib/score/‥ctime": {"title": "Definition time", "body": "The runtime checks the source timestamps of both score and the inlined affine before reusing the compiled code."},
+      "/lib/affine/": {"title": "Called function", "body": "This function passes the original keys to _mul and _add. Inlining removes the call boundary but preserves the output binding."},
+      "/lib/math/": {"title": "Standard library", "body": "Loading stdlib/math.kv registers lib math here. The library name sets its KVSpace path. There is no separate /stdlib/ root. Call math/clamp without the /lib/ prefix."},
+      "/lib/math/clamp/": {"title": "Library function", "body": "clamp is an ordinary KVLang function. The same .src, .param/ and .text/ convention applies to library and application functions."},
+      "/lib/math/clamp/.src": {"title": "Library source", "body": "This function bounds x with _min and _max, two kernels called by name."},
+      "/lib/_max": {"title": "Kernel signature", "body": "The value at this path records two reads and one write. The group of the same name holds parameter definitions and implementations."},
+      "/lib/_max/": {"title": "Handwritten kernel", "body": "A kernel has no KVLang body. Its implementation lives under .src/ with an architecture and a language. CPU is the default target."},
+      "/lib/_max/.param/": {"title": "Parameter slots", "body": "Read slots [0,-1] and [0,-2] accept int64. The write slot [0,1] also has type int64. The runtime supplies the corresponding keys."},
+      "/lib/_max/.src/": {"title": "Source tree", "body": "The implementation can include multiple files. The source tree for this C implementation has one entry point."},
+      "/lib/_max/.src/cpu/": {"title": "CPU source", "body": "A cpu implementation can match a more specific target such as cpu/arm/aarch64."},
+      "/lib/_max/.src/cpu/c/": {"title": "C implementation", "body": "The implementation source and any local headers share this directory."},
+      "/lib/_max/.src/cpu/c/max.c": {"title": "Entry file", "body": "Layout registers rwkernel/_max.c here. The source filename in KVSpace omits the name’s leading underscore."},
+      "/lib/_max/.implementation/": {"title": "Build settings", "body": "The same architecture and language identify the compiler and execution category used for this implementation."},
+      "/lib/_max/.implementation/cpu/": {"title": "Target family", "body": "CPU is the default target for this declaration."},
+      "/lib/_max/.implementation/cpu/c/": {"title": "C settings", "body": "The metadata records how the registered C source can be compiled."},
+      "/lib/_max/.implementation/cpu/c/target": {"title": "Execution category", "body": "This implementation is a compute operation. v9 can consider its C source for fusion."},
+      "/lib/_max/.implementation/cpu/c/compiler": {"title": "Compiler", "body": "The host specified Clang when registering the source."},
+      "/lib/_score/": {"title": "Compiled kernel", "body": "v9 inlines affine into score and emits CPU code. A call to score can use the valid _score artifact with the same original keys."},
+      "/lib/_score/.param/": {"title": "Compiled signature", "body": "Each *int64 pointer parameter becomes an int64 kernel parameter. Its direction, index and original key stay the same."},
+      "/lib/_score/.param/[0,-1]": {"title": "First input", "body": "The runtime binds the same x key to the compiled kernel. There is no KVLang dereference inside _score."},
+      "/lib/_score/.param/[0,1]": {"title": "Output", "body": "The generated kernel writes directly to the same caller key as score."},
+      "/lib/_score/.isa": {"title": "Architecture", "body": "The short binary key is checked against the complete architecture and the current device before launch."},
+      "/lib/_score/cpu/": {"title": "Native code", "body": "Each target has a separate artifact. An x86-64 build uses cpu/x86_64. CUDA artifacts use a separate gpu/ branch and are compiled by nvcc."},
+      "/lib/_score/cpu/aarch64": {"title": "Machine code", "body": "This AArch64 build contains 36 bytes of native code. The bytes below are from this example. Generated code can change with the compiler and target."},
+      "/lib/test/": {"title": "Entry function", "body": "The caller initializes x, y and z, calls score on row four, then prints the result. This example pauses after entering score."},
+      "/vthread/": {"title": "Execution stacks", "body": "runtimec3 stores the program counter, thread status, frames and local keys here. A virtual thread ID is uint64. Each frame ID is uint32."},
+      "/vthread/1/": {"title": "Thread 1", "body": "This thread is suspended in the second frame. The first frame belongs to test and the second to score. Resume continues at the saved instruction."},
+      "/vthread/1/‥status": {"title": "Thread status", "body": "The host paused the interpreter after four steps. The original keys and their bindings remain available in KVSpace."},
+      "/vthread/1/‥pc": {"title": "Program counter", "body": "The two numbers identify the active frame and the next instruction row. Here the interpreter is about to call affine from score."},
+      "/vthread/1/1/": {"title": "Caller · test", "body": "The three local int64 keys already exist. The destination path answer is bound before its value is written."},
+      "/vthread/1/1/‥lib": {"title": "Frame definition", "body": "The frame records the path of the function it executes."},
+      "/vthread/1/1/x": {"title": "Original key · x", "body": "The first argument of score points here. The callee reads 3 without creating a local copy named value."},
+      "/vthread/1/1/y": {"title": "Original key · y", "body": "The scale argument refers to this key."},
+      "/vthread/1/1/z": {"title": "Original key · z", "body": "The bias argument refers to this key."},
+      "/vthread/1/2/": {"title": "Callee · score", "body": "The three read slots point to x, y and z in frame 1. The write slot points to answer in that same frame. The execution state is stored in KVSpace."},
+      "/vthread/1/2/‥lib": {"title": "Frame definition", "body": "The interpreter uses this path and the program counter to find the instruction table."},
+      "/vthread/1/2/‥callpc": {"title": "Call site", "body": "Frame 1 entered score at row 4 of test."},
+      "/vthread/1/2/‥returnpc": {"title": "Return site", "body": "When score returns, execution continues on the next row in test."},
+      "/vthread/1/2/[0,-1]": {"title": "Read binding · x", "body": "This slot stores a typed path to x in the caller’s frame. Dereferencing *value resolves to that original key."},
+      "/vthread/1/2/[0,-2]": {"title": "Read binding · y", "body": "The second read slot stores the path to y."},
+      "/vthread/1/2/[0,-3]": {"title": "Read binding · z", "body": "The third read slot stores the path to z."},
+      "/vthread/1/2/[0,1]": {"title": "Write binding · answer", "body": "The write slot already holds the path to answer. When execution resumes, score writes 289 there. The slot itself stays bound to the path."}
     }
   }
 }
