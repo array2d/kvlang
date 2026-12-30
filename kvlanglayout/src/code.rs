@@ -59,6 +59,7 @@ pub struct AnalyzedFunc {
     slots: HashMap<String, String>,
     string_literals: HashMap<(usize, usize), String>,
     literal_bodies: HashMap<usize, (String, Vec<u8>)>,
+    local_types: LocalTypes,
 }
 
 pub struct CheckedFile {
@@ -297,6 +298,10 @@ fn step_callee(op: &str, unit: &UnitNames) -> crash_resume::Callee {
     }
 }
 
+fn physical_local(name: &str) -> &str {
+    name.split_once("‥type").map_or(name, |(local, _)| local)
+}
+
 fn local_slot_types(a: &AnalyzedFunc) -> HashMap<String, String> {
     let mut types = HashMap::new();
     for (instruction, slot_types) in a.seq.iter().zip(&a.slot_types) {
@@ -307,7 +312,7 @@ fn local_slot_types(a: &AnalyzedFunc) -> HashMap<String, String> {
             if kind.is_empty() || !lower::slot_is_plain_name(name) {
                 continue;
             }
-            let (initial_type, created) = types.entry(name.clone()).or_insert_with(|| (kind.clone(), allocates));
+            let (initial_type, created) = types.entry(physical_local(name).to_owned()).or_insert_with(|| (kind.clone(), allocates));
             if initial_type != kind || (allocates && !*created) {
                 initial_type.clear();
             }
@@ -339,12 +344,17 @@ fn crash_resume_input(
                 if inst.operand_kind.starts_with('*') {
                     reads[0] = inst.expr.as_ref().unwrap().val.clone();
                 }
+                if !a.local_types.is_empty() {
+                    for slot in &mut reads {
+                        if !slot.starts_with('"') { slot.truncate(physical_local(slot).len()); }
+                    }
+                }
                 let sem = symbol::semantic_rwkernel_name(&op);
                 let callee = step_callee(&sem, unit);
                 crash_resume::StepInput {
                     op: sem,
                     reads,
-                    writes: inst.writes.clone(),
+                    writes: inst.writes.iter().map(|name| physical_local(name).to_owned()).collect(),
                     write_types: slot_types.clone(),
                     callee,
                 }
@@ -496,6 +506,9 @@ pub fn check_library_names(
     for (key, kind) in definitions {
         if key == "/lib/vthread/_abskey" || key == "/lib/vthread/abskey" {
             return Err(format!("{key} 是栈取址指令的保留名称"));
+        }
+        if matches!(key.as_str(), "/lib/xvalue/_setlangtype" | "/lib/xvalue/setlangtype") {
+            return Err(format!("{key} 是原地重解释指令的保留名称"));
         }
         let mut path = key.as_str();
         let mut role = kind;
@@ -713,11 +726,20 @@ fn analyze_func(
     external: &mut Externals,
     inplace_diags: Vec<crate::scanner::Diagnostic>,
 ) -> Result<AnalyzedFunc, String> {
-    let annotated = lower::declared_annotated_names(func);
+    let mut annotated = lower::declared_annotated_names(func);
     let mut diags = Vec::new();
     lower::check_for_shadowing(func, &mut diags);
     diags.extend(inplace_diags);
     let mut fn_ = lower::lower_func(func, structs, sigs)?;
+    let mut slot_coord = parameter_coordinates(&fn_.sig);
+    let mut seq = Vec::new();
+    let mut labels = HashMap::new();
+    collect_insts(fn_.body, &mut seq, &mut labels).map_err(|error| format!("{}: {error}", fn_.sig.name))?;
+    let local_types = specialize_local_types(
+        &mut seq, &labels, fn_.declaration.is_some(), sigs, external, &mut slot_coord,
+    ).map_err(|error| format!("{}: {error}", fn_.sig.name))?;
+    fn_.body = seq.into_iter().map(Stmt::Instruction).collect();
+    annotated.extend(slot_coord.iter().filter(|(_, name)| !name.starts_with('*')).map(|(alias, _)| alias.clone()));
     let type_map = lower::infer_types(&fn_, structs);
     let declared = lower::declared_langtypes_by_origin(&fn_);
     let type_sets = lower::infer_type_sets(&fn_, structs);
@@ -733,15 +755,13 @@ fn analyze_func(
     for d in &diags {
         eprintln!("{}", d.string());
     }
-    let mut seq: Vec<Instruction> = Vec::new();
-    let mut labels: HashMap<String, i32> = HashMap::new();
-    collect_insts(&fn_.body, &mut seq, &mut labels)
-        .map_err(|e| format!("{}: {e}", fn_.sig.name))?;
-    check_jumps(&seq, &labels).map_err(|e| format!("{}: {e}", fn_.sig.name))?;
+    let mut seq: Vec<_> = std::mem::take(&mut fn_.body).into_iter().map(|statement| {
+        let Stmt::Instruction(instruction) = statement else { unreachable!() };
+        instruction
+    }).collect();
     let mut string_literals = HashMap::new();
     let mut literal_bodies = HashMap::new();
     let mut slot_types: Vec<Vec<String>> = Vec::with_capacity(seq.len());
-    let mut slot_coord = parameter_coordinates(&fn_.sig);
     annotate_slot_types(
         &mut seq,
         &declared,
@@ -847,6 +867,7 @@ fn analyze_func(
         slots: slot_coord,
         string_literals,
         literal_bodies,
+        local_types,
         crash_resume: None,
     })
 }
@@ -1155,7 +1176,7 @@ fn write_parameters(kv: &mut Kv, base: &str, signature: &FuncSig) -> Result<(), 
         kv.mkindex(&directory[..=end])?;
     }
     let table = kv.coordinates(&directory)?;
-    visit_parameters(signature, |key, kind, bytes| table.write(key, kind, bytes))
+    visit_parameters(signature, |key, kind, bytes| table.write(key, kind, bytes, None))
 }
 
 fn visit_parameters(
@@ -1682,9 +1703,11 @@ fn matching_tables(kv: &Kv, base: &str, function: &AnalyzedFunc, structs: &lower
         let table = kv.coordinates(&directory)?;
         let mut same = true;
         let mut count = 0;
-        let compare = |[row, column]: [i32; 2], kind: &str, bytes: &[u8]| {
+        let compare = |coordinate @ [row, column]: [i32; 2], kind: &str, bytes: &[u8]| {
             count += 1;
-            same &= matches_cell(&table.read(row, column), kind, bytes);
+            let wire = table.read(row, column);
+            same &= matches_cell(&wire, kind, bytes) && (params || ffi::local_type_plan(&wire) ==
+                function.local_types.get(&coordinate).map(Vec::as_slice));
             Ok(())
         };
         if params { visit_parameters(signature, compare)? } else { visit_text(function, structs, compare)? }
@@ -1744,7 +1767,9 @@ fn write_func(
             .map_err(werr)?;
     }
     let table = kv.coordinates(&text_dir)?;
-    visit_text(a, structs, |key, kind, bytes| table.write(key, kind, bytes)).map_err(werr)?;
+    visit_text(a, structs, |key, kind, bytes| {
+        table.write(key, kind, bytes, a.local_types.get(&key).map(Vec::as_slice))
+    }).map_err(werr)?;
     let labels = &a.labels;
     if !labels.is_empty() {
         kv.mkindex(&keytree::lib_labels_dir(pkg, &fn_.sig.name))
@@ -1859,13 +1884,13 @@ pub fn publish_definition(kv: &mut Kv, name: &str, source: &str) -> Result<(), S
 }
 
 fn collect_insts(
-    body: &[Stmt],
+    body: Vec<Stmt>,
     seq: &mut Vec<Instruction>,
     labels: &mut HashMap<String, i32>,
 ) -> Result<(), String> {
     for st in body {
         match st {
-            Stmt::Instruction(s) => seq.push(s.clone()),
+            Stmt::Instruction(s) => seq.push(s),
             Stmt::Scope(s) => {
                 if s.label.is_empty() {
                     return Err("block with empty label".to_string());
@@ -1884,7 +1909,7 @@ fn collect_insts(
                     ));
                 }
                 labels.insert(s.label.clone(), start);
-                collect_insts(&s.body, seq, labels)?;
+                collect_insts(s.body, seq, labels)?;
                 let terminated =
                     (seq.len() as i32) >= start && seq.last().is_some_and(inst_is_terminator);
                 if s.synthetic && !terminated {
@@ -1905,26 +1930,175 @@ fn collect_insts(
     Ok(())
 }
 
-fn check_jumps(seq: &[Instruction], labels: &HashMap<String, i32>) -> Result<(), String> {
-    for inst in seq {
-        let (op, reads) = inst.flat();
-        let label_reads: &[usize] = match op.as_str() {
-            "goto" if reads.len() == 1 => &[0],
-            "branch" if reads.len() == 3 => &[1, 2],
-            "goto" | "branch" => {
-                return Err(format!(
-                    "{op} expects {} read(s), got {}",
-                    if op == "goto" { 1 } else { 3 },
-                    reads.len()
-                ))
+fn jump_columns(operation: &str, count: usize) -> Result<&'static [usize], String> {
+    match operation {
+        "goto" if count == 1 => Ok(&[0]),
+        "branch" if count == 3 => Ok(&[1, 2]),
+        "goto" | "branch" => Err(format!("{operation} expects {} read(s), got {count}", if operation == "goto" { 1 } else { 3 })),
+        _ => Ok(&[]),
+    }
+}
+
+fn langtype_error(instruction: &Instruction, message: impl std::fmt::Display) -> String {
+    format!("{}:{}: xvalue/_setlangtype: {message}", instruction.pos.line, instruction.pos.col)
+}
+
+fn rename_local(expression: &mut Expr, name: &str, alias: &str) {
+    if expression.is_leaf() && expression.quote == 0 && expression.val == name {
+        alias.clone_into(&mut expression.val);
+    }
+    let operands = match expression.op.as_str() {
+        "branch" | ast::MEMBER_READ_OP => &mut expression.args[..1],
+        "goto" => return,
+        _ => &mut expression.args[..],
+    };
+    for argument in operands { rename_local(argument, name, alias); }
+}
+
+type LocalTypes = HashMap<[i32; 2], Vec<u8>>;
+
+fn concrete_local(declared: &str, expression: &Expr) -> String {
+    let Some(element) = declared.strip_prefix("[]").or_else(|| declared.strip_prefix("[+]")) else {
+        return declared.to_owned();
+    };
+    if expression.is_array_literal() || expression.op == "ndarray/fill" {
+        return format!("[{}]{element}", expression.args.len());
+    }
+    if expression.lit == ast::LitKind::LitString {
+        let length = if element == "char/utf32" { expression.val.chars().count() } else { expression.val.len() };
+        return format!("[{length}]{element}");
+    }
+    declared.to_owned()
+}
+
+fn specialize_local(
+    name: &str, sequence: &mut [Instruction], successors: &[[Option<usize>; 2]],
+    signatures: &lower::SigTable, external: &Externals, coordinates: &mut HashMap<String, String>, types: &mut LocalTypes,
+) -> Result<(), String> {
+    #[derive(Clone, Copy, Default)]
+    struct Local { kind: usize, addressed: bool, change: Option<usize> }
+    let mut entries: Vec<Option<Local>> = vec![None; sequence.len()];
+    let mut pending = vec![(0, Local::default())];
+    let mut kinds = vec![String::new()];
+    let mut versions = vec![0; sequence.len()];
+    while let Some((row, mut local)) = pending.pop() {
+        let instruction = &sequence[row];
+        let error = |message: String| langtype_error(instruction, format!("{name}: {message}"));
+        if let Some(earlier) = entries[row] {
+            if earlier.kind != local.kind {
+                let origin = local.change.or(earlier.change).unwrap_or(row);
+                return Err(langtype_error(&sequence[origin], format!(
+                    "{name}: 控制流汇合或回边类型不一致，{:?} 和 {:?}", kinds[earlier.kind], kinds[local.kind]
+                )));
             }
-            _ => continue,
+            if earlier.addressed || !local.addressed { continue; }
+        }
+        entries[row] = Some(local);
+        let (operation, reads) = instruction.flat();
+        let operands = match operation.as_str() {
+            "branch" => &reads[..1], "goto" => &reads[..0], _ => &reads[..],
         };
-        for &j in label_reads {
-            resolve_label(labels, &reads[j], &op)?;
+        let reading = operands.iter().any(|value| value == name);
+        let writing = instruction.writes.iter().position(|value| value == name);
+        if reading && local.kind == 0 { return Err(error("读取前未初始化".into())); }
+        if reading && operation == ast::ABSOLUTE_STACK_KEY_OP { local.addressed = true; }
+        if let Some(column) = writing {
+            let declared = instruction.write_types.get(column).map_or("", String::as_str);
+            let current = &kinds[local.kind];
+            let target = if instruction.changes_langtype() {
+                if local.kind == 0 { return Err(error("必须先初始化局部键".into())); }
+                if local.addressed { return Err(error("已取址，不能改变类型".into())); }
+                local.change = Some(row);
+                let target = super::langtype::reinterpret_target(current, declared);
+                if super::langtype::reinterpret_size(current, &target, |key| external.parent(key)).is_none() {
+                    return Err(error(format!("{current} 与 {declared} 的逻辑位数、存储布局或形状不一致")));
+                }
+                target
+            } else if local.kind == 0 {
+                let expression = instruction.expr.as_ref().unwrap();
+                let inplace = lower::sig_lookup(signatures, expression)
+                    .and_then(|signature| signature.returns.get(column)).is_some_and(|parameter| parameter.inplace);
+                if inplace || crash_resume::op_spec(&operation).is_some_and(|effect| effect.write == crash_resume::WriteMode::Partial) {
+                    return Err(error("原地或部分写入不能初始化局部键".into()));
+                }
+                if declared.is_empty() { return Err(error("初始化需声明具体类型".into())); }
+                let target = concrete_local(declared, expression);
+                if target.starts_with('[') && !lower::is_fixed_width_array(&target) {
+                    return Err(error("改型前需确定数组形状".into()));
+                }
+                target
+            } else {
+                if !declared.is_empty() && !lower::value_matches(declared, current) {
+                    return Err(error(format!("已声明为 {current}，不能直接改为 {declared}")));
+                }
+                current.clone()
+            };
+            local.kind = kinds.iter().position(|kind| *kind == target).unwrap_or_else(|| {
+                kinds.push(target);
+                kinds.len() - 1
+            });
+        }
+        if reading || writing.is_some() { versions[row] = local.kind; }
+        for &next in successors[row].iter().flatten() { pending.push((next, local)); }
+    }
+    let longest = kinds.iter().map(|kind| kind.len()).max().unwrap_or(0);
+    let capacity = u16::try_from(longest).map_err(|_| format!("{name}: langtype 超长"))?;
+    for (row, instruction) in sequence.iter().enumerate() {
+        let Some(column) = instruction.writes.iter().position(|output| output == name) else { continue };
+        let Some(entry) = entries[row] else {
+            return Err(langtype_error(instruction, format!("无法证明不可达位置 {name} 的类型")));
+        };
+        if !instruction.changes_langtype() && entry.kind != 0 { continue; }
+        let mut metadata = capacity.to_le_bytes().to_vec();
+        metadata.extend_from_slice(kinds[entry.kind].as_bytes());
+        types.insert([row as i32 + 1, column as i32 + 1], metadata);
+    }
+    for (instruction, version) in sequence.iter_mut().zip(versions) {
+        if version == 0 { continue; }
+        if let Some(column) = instruction.writes.iter().position(|output| output == name) {
+            instruction.write_types.resize(instruction.writes.len(), String::new());
+            instruction.write_types[column].clone_from(&kinds[version]);
+        }
+        if version == 1 { continue; }
+        let alias = format!("{name}‥type{version}");
+        coordinates.entry(alias.clone()).or_insert_with(|| name.to_owned());
+        if let Some(expression) = &mut instruction.expr { rename_local(expression, name, &alias); }
+        for output in &mut instruction.writes {
+            if output == name { output.clone_from(&alias); }
         }
     }
     Ok(())
+}
+
+fn specialize_local_types(
+    sequence: &mut [Instruction], labels: &HashMap<String, i32>, ordinary: bool,
+    signatures: &lower::SigTable, external: &Externals, coordinates: &mut HashMap<String, String>,
+) -> Result<LocalTypes, String> {
+    let mut types = LocalTypes::new();
+    let changed = sequence.iter().any(Instruction::changes_langtype);
+    let mut names = std::collections::BTreeSet::new();
+    let mut successors = Vec::new();
+    for (row, instruction) in sequence.iter().enumerate() {
+        if instruction.changes_langtype() {
+            let invalid = || langtype_error(instruction, "只允许 xvalue/_setlangtype() -> 局部键:具体类型");
+            let ([name], [target]) = (&instruction.writes[..], &instruction.write_types[..]) else { return Err(invalid()) };
+            if !ordinary || instruction.arrow_left || !lower::slot_is_plain_name(name)
+                || name == "_" || name.ends_with('/') || coordinates.contains_key(name) || target.is_empty()
+            {
+                return Err(invalid());
+            }
+            names.insert(name.clone());
+        }
+        let (operation, reads) = instruction.flat();
+        let mut next = [None, None];
+        if !inst_is_terminator(instruction) && row + 1 < sequence.len() { next[0] = Some(row + 1); }
+        for (index, &column) in jump_columns(&operation, reads.len())?.iter().enumerate() {
+            next[index] = Some(resolve_label(labels, &reads[column], &operation)? as usize - 1);
+        }
+        if changed { successors.push(next); }
+    }
+    for name in names { specialize_local(&name, sequence, &successors, signatures, external, coordinates, &mut types)?; }
+    Ok(types)
 }
 
 fn to_wire(ty: &str) -> String {
@@ -2358,7 +2532,7 @@ fn check_call_arguments(
             };
             let actual = if key.starts_with('*') { lower::deref_value_type(&actual) } else { &actual };
             if !lower::value_matches(&expected, actual) {
-                return Err(format!("TypeError: map key {key} has type {actual}, expected {expected}"));
+                return Err(format!("TypeError: map key {} has type {actual}, expected {expected}", physical_local(key)));
             }
         }
     }
@@ -3561,7 +3735,7 @@ def Layer/ { weights/:Weights/={} }
         let mut seq = Vec::new();
         let mut labels = HashMap::new();
         let r = collect_insts(
-            &[
+            vec![
                 Stmt::Instruction(Instruction {
                     expr: Some(crate::ast::leaf("1")),
                     writes: vec!["x".into()],
@@ -3620,7 +3794,7 @@ def Layer/ { weights/:Weights/={} }
         let mut seq = Vec::new();
         let mut labels = HashMap::new();
         let r = collect_insts(
-            &[Stmt::Scope(crate::ast::ScopeStmt {
+            vec![Stmt::Scope(crate::ast::ScopeStmt {
                 comments: Vec::new(),
                 label: "_open".into(),
                 synthetic: true,

@@ -349,3 +349,95 @@ fn copy_binds_one_concrete_type() {
         assert!(parser::parse_rwkernel_declaration(declaration).is_err(), "{declaration}");
     }
 }
+
+#[test]
+fn reinterpretation_preserves_one_local_key_across_type_changes() {
+    let directory = TempDirectory::new("reinterpretation");
+    let mut store = library(&directory);
+    compile(&mut store, "def float8/e4m3 = uint8
+        def float8/e5m2 = uint8
+        def convert() -> () {
+            x:int64 = 4607182418800017408
+            xvalue/_setlangtype() -> x:float64
+            _copy(x) -> floating:float64
+            xvalue/_setlangtype() -> x:int64
+            _copy(x) -> bits:int64
+            y:uint8 = 56
+            xvalue/_setlangtype() -> y:float8/e4m3
+            xvalue/_setlangtype() -> y:float8/e5m2
+            xvalue/_setlangtype() -> y:uint8
+            matrix:[2,2]int64 = [1,2,3,4]
+            xvalue/_setlangtype() -> matrix:[+]float64
+            vector:[]int64 = [0,0,0]
+            xvalue/_setlangtype() -> vector:[]float64
+            vthread/_abskey(vector) -> pointer:*[3]float64
+        }").unwrap();
+    for (row, column, expected) in [
+        (1, 1, "x\0int64"), (2, 0, "xvalue/_setlangtype"), (2, 1, "x\0float64"),
+        (3, -1, "x\0float64"), (4, 1, "x\0int64"), (5, -1, "x\0int64"),
+        (7, 1, "y\0float8/e4m3"), (8, 1, "y\0float8/e5m2"), (9, 1, "y\0uint8"),
+        (11, 1, "matrix\0[2,2]float64"), (12, 1, "vector\0[3]int64"),
+        (13, 1, "vector\0[3]float64"), (14, -1, "vector\0[3]float64"),
+    ] {
+        let wire = store.get_one(&format!("/lib/convert/.text/@[2]int32:{row},{column}"));
+        assert_eq!(&kvkind::body(&wire)[5..], expected.as_bytes(), "{row},{column}");
+    }
+    compile(&mut store, "def branch(*bool #condition) -> () {
+        n:int64 = 0
+        if (*condition) { xvalue/_setlangtype() -> n:float64 }
+        else { xvalue/_setlangtype() -> n:float64 }
+        _copy(n) -> result:float64
+    }").unwrap();
+    compile(&mut store, "def repeat(*bool #condition) -> () {
+        n:int64 = 0
+        while (*condition) {
+            xvalue/_setlangtype() -> n:float64
+            _copy(n) -> result:float64
+            xvalue/_setlangtype() -> n:int64
+        }
+        _copy(n) -> bits:int64
+    }").unwrap();
+}
+
+#[test]
+fn reinterpretation_requires_exclusive_ownership_and_identical_storage() {
+    let directory = TempDirectory::new("invalid_reinterpretation");
+    let mut store = library(&directory);
+    compile(&mut store, "def increment() -> (inplace *int64 #number) { *number + 1 -> *number }").unwrap();
+    for statement in [
+        "xvalue/_setlangtype() -> missing:float64",
+        "increment() -> other:int64\n xvalue/_setlangtype() -> other:float64",
+        "ndarray/_set(0,1) -> other:[2]int64\n xvalue/_setlangtype() -> other:[2]float64",
+        "if (true) { xvalue/_setlangtype() -> x:float64 }\n _copy(x) -> out:int64",
+        "if (false) { y:int64 = 0 }\n xvalue/_setlangtype() -> y:float64",
+        "xvalue/_setlangtype() -> x:float64\n vthread/_abskey(x) -> p:*int64",
+        "xvalue/_setlangtype() -> x:float64\n x + 1 -> y:int64",
+        "xvalue/_setlangtype() -> x:float64\n x = 1",
+        "xvalue/_setlangtype() -> x:float64\n increment() -> x",
+        "xvalue/_setlangtype() -> x:float64\n vthread/_abskey(x) -> p:*float64\n xvalue/_setlangtype() -> x:int64",
+        "while (true) { xvalue/_setlangtype() -> x:float64\n xvalue/_setlangtype() -> x:int64\n vthread/_abskey(x) -> p:*int64 }",
+        "xvalue/_setlangtype() -> *source:float64",
+        "xvalue/_setlangtype() -> *output:float64",
+        "xvalue/_setlangtype() -> source:float64",
+        "xvalue/_setlangtype() -> /outside:float64",
+        "xvalue/_setlangtype() -> data/member:float64",
+        "xvalue/_setlangtype() -> x:int32",
+        "xvalue/_setlangtype() -> x:[1]int64",
+        "xvalue/_setlangtype() -> x:*float64",
+        "xvalue/_setlangtype() -> x",
+        "xvalue/_setlangtype(x) -> x:float64",
+        "xvalue/_setlangtype()",
+        "vthread/_abskey(x) -> p:*int64\n xvalue/_setlangtype() -> x:float64",
+        "if (true) { vthread/_abskey(x) -> p:*int64 }\n xvalue/_setlangtype() -> x:float64",
+        "xvalue/_setlangtype() -> x:float64\n _copy(x) -> y:int64",
+        "xvalue/_setlangtype() -> x:float64\n x:int64 = 1",
+        "if (true) { xvalue/_setlangtype() -> x:float64 }\n _println(x)",
+        "while (true) { xvalue/_setlangtype() -> x:float64 }",
+        "a:[2,2]int64 = [1,2,3,4]\n xvalue/_setlangtype() -> a:[4]float64",
+        "flag:bool = true\n xvalue/_setlangtype() -> flag:uint8",
+    ] {
+        let program = format!("def bad(*int64 #source) -> (*int64 #output) {{ x:int64 = 0\n {statement}\n *source -> *output }}");
+        assert!(compile(&mut store, &program).is_err(), "{statement}");
+        assert!(store.get_one("/lib/bad/").is_empty());
+    }
+}

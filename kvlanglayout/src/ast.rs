@@ -345,6 +345,7 @@ pub const DEREF_OP: &str = "*";
 
 pub const MEMBER_READ_OP: &str = "=";
 pub const ABSOLUTE_STACK_KEY_OP: &str = "vthread/abskey";
+pub const SET_LANGTYPE_OP: &str = "xvalue/setlangtype";
 
 impl Expr {
     pub fn call_name(&self) -> String {
@@ -565,6 +566,10 @@ pub struct Instruction {
 }
 
 impl Instruction {
+    pub fn changes_langtype(&self) -> bool {
+        self.expr.as_ref().is_some_and(|expression| expression.op == SET_LANGTYPE_OP)
+    }
+
     fn left_arrow(&self) -> &'static str {
         symbol::ARROW_EQ
     }

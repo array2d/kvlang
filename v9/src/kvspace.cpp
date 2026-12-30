@@ -295,6 +295,8 @@ Function Library::function(const string &name) const {
         pending.pop_back();
         if (!reachable.insert(row).second) continue;
         auto &step = result.rows.at(row);
+        if (step.target == "xvalue/_setlangtype")
+            throw Unsupported("local langtype change requires stack execution", instructionKey(name, row));
         auto jump = [&](size_t index) {
             auto &target = step.reads.at(index);
             if (!target.name.empty() || target.type != "int64" || !target.bits || target.bits > INT32_MAX)

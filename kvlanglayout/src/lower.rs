@@ -178,6 +178,10 @@ pub fn check_group_name(name: &str, kind: &str) -> Result<(), String> {
 pub fn check_key_types(signature: Option<&ast::FuncSig>, body: &[Stmt], structures: &StructTable) -> Vec<Diagnostic> {
     let mut declared = signature.map(|signature| SourceLangtypes::new(signature).entries).unwrap_or_default();
     collect_declared(body, &mut declared);
+    let mut changing = HashSet::new();
+    visit_instructions(body, &mut |instruction| {
+        if instruction.changes_langtype() { changing.extend(instruction.writes.iter().cloned()); }
+    });
     let mut diagnostics = Vec::new();
     visit_instructions(body, &mut |instruction| {
         let initializer = instruction.expr.as_ref().is_some_and(Expr::is_group_literal);
@@ -206,7 +210,7 @@ pub fn check_key_types(signature: Option<&ast::FuncSig>, body: &[Stmt], structur
                 if let Err(message) = check_group_name(name, &kind) {
                     return error(message);
                 }
-                if let Some(other) = declaration.filter(|ty| !ty.is_empty() && *ty != kind) {
+                if let Some(other) = declaration.filter(|ty| !ty.is_empty() && *ty != kind && !changing.contains(name)) {
                     error(format!("{name} 已声明为 {kind}，不能改为 {other}"));
                 }
             }

@@ -5,6 +5,8 @@
 //   [2]char/utf8 2
 //   [2,2]int64 32
 //   float8/e4m3 1
+//   1.0
+//   4607182418800017408
 def float8/e4m3 = uint8
 
 def Sample/ {
@@ -44,4 +46,9 @@ def test() -> () {
 	x:float8/e4m3 = 56
 	_copy(x) -> encoded:float8/e4m3
 	read_byte(encoded)
+	bits:int64 = 4607182418800017408
+	xvalue/_setlangtype() -> bits:float64
+	_println(bits)
+	xvalue/_setlangtype() -> bits:int64
+	_println(bits)
 }

@@ -159,6 +159,7 @@ pub(crate) fn representation(
     }
 }
 
+#[derive(PartialEq, Eq)]
 struct Representation {
     array: bool,
     dynamic: bool,
@@ -192,11 +193,35 @@ fn value_representation(
     Some(Representation { array: shape.is_some(), dynamic: dynamic && bits != 0, boolean, width, bits })
 }
 
+impl Representation {
+    fn bytes(&self) -> Option<u32> {
+        if self.dynamic { return None; }
+        u32::try_from(if self.boolean { self.bits } else { self.bits.div_ceil(8) }).ok()
+    }
+}
+
+pub(crate) fn reinterpret_target(source: &str, target: &str) -> String {
+    if let (Some((shape, _)), Some((_, element))) = (source.split_once(']'), target.split_once(']')) {
+        let concrete = format!("{shape}]{element}");
+        if array_accepts(target, &concrete) { return concrete; }
+    }
+    target.to_owned()
+}
+
+pub(crate) fn reinterpret_size(
+    source: &str, target: &str, mut parent: impl FnMut(&str) -> Option<String>,
+) -> Option<u32> {
+    fn shape(kind: &str) -> Option<&str> { kind.split_once(']').map(|(dimensions, _)| dimensions) }
+    if shape(source) != shape(target) { return None; }
+    let current = value_representation(source, &mut parent, |_| {})?;
+    let next = value_representation(target, parent, |_| {})?;
+    if current != next { return None; }
+    current.bytes()
+}
+
 pub(crate) fn value_size(actual: &str, parent: impl FnMut(&str) -> Option<String>) -> Option<(u64, u32)> {
     let value = value_representation(actual, parent, |_| {})?;
-    if value.dynamic { return None; }
-    let bytes = if value.boolean { value.bits } else { value.bits.div_ceil(8) };
-    Some((value.bits, u32::try_from(bytes).ok()?))
+    Some((value.bits, value.bytes()?))
 }
 
 pub(crate) fn read_constraint(

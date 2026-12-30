@@ -564,6 +564,43 @@ jobs:
               assert(destroyvthread(&resumed, identifier) == 0);
               kvspaceClose(resumed.kvspace);
           }
+          static void check_local_langtype(KVLangRuntime *runtime) {
+              uint64_t identifier;
+              assert(createvthread(runtime, "change_type", NULL, 0, 0, &identifier) == 0);
+              char path[128];
+              snprintf(path, sizeof path, "/vthread/@uint64:%llu/@uint32:1/", (unsigned long long)identifier);
+              kvspace_anchor_t frame;
+              assert(!kvspaceAnchorOf(runtime->kvspace, path, strlen(path), NULL, KVSPACE_TEXT_STRICT, &frame));
+              uint64_t one = UINT64_C(4607182418800017408), matrix[] = {one, 0, 0, one};
+              uint8_t byte = 56;
+              struct { const char *key, *before, *after; const void *body; size_t length; } cases[] = {
+                  {"x", "int64", "float64", &one, sizeof one},
+                  {"y", "uint8", "types/weights/float8/e4m3", &byte, 1},
+                  {"matrix", "[2,2]int64", "[2,2]float64", matrix, sizeof matrix},
+                  {"sum", "int64", "float64", &one, sizeof one}
+              };
+              for (unsigned i = 0; i < sizeof cases / sizeof *cases; ++i) {
+                  const char *key = cases[i].key;
+                  assert(stepvthread(runtime, identifier) == 0);
+                  const uint8_t *wire = check_value(runtime->kvspace, &frame, key, cases[i].before, cases[i].body, cases[i].length);
+                  assert(stepvthread(runtime, identifier) == 0);
+                  assert(check_value(runtime->kvspace, &frame, key, cases[i].after, cases[i].body, cases[i].length) == wire);
+                  assert(stepvthread(runtime, identifier) == 0);
+                  assert(check_value(runtime->kvspace, &frame, key, cases[i].before, cases[i].body, cases[i].length) == wire);
+              }
+              assert(stepvthread(runtime, identifier) == KVLANG_DONE);
+              assert(!destroyvthread(runtime, identifier));
+              assert(!createvthread(runtime, "change_type", NULL, 0, 0, &identifier));
+              snprintf(path, sizeof path, "/vthread/@uint64:%llu/@uint32:1/", (unsigned long long)identifier);
+              assert(!kvspaceAnchorOf(runtime->kvspace, path, strlen(path), NULL, KVSPACE_TEXT_STRICT, &frame));
+              assert(!stepvthread(runtime, identifier));
+              assert(!kvspaceFree(runtime->kvspace, "x", 1, &frame, KVSPACE_TEXT_LITERAL));
+              uint64_t replaced = 55;
+              const uint8_t *wire = kvlangXvalueNewAt(runtime->kvspace, "x", &frame, (const uint8_t *)&replaced, sizeof replaced, "int64");
+              assert(wire && stepvthread(runtime, identifier) == -ESTALE);
+              assert(check_value(runtime->kvspace, &frame, "x", "int64", &replaced, sizeof replaced) == wire);
+              assert(!destroyvthread(runtime, identifier));
+          }
           static void check_relay(KVLangRuntime *runtime) {
               uint64_t identifier, offset;
               assert(createvthread(runtime, "test", NULL, 0, 0, &identifier) == 0);
@@ -813,6 +850,7 @@ jobs:
                   return 0;
               }
               if (argc == 3 && !strcmp(argv[2], "relay")) {
+                  check_local_langtype(&runtime);
                   check_relay(&runtime);
                   kvspaceClose(runtime.kvspace);
                   return 0;
@@ -1239,6 +1277,21 @@ jobs:
           }
           def relay(*int64 #source) -> (*int64 #target) {
               increment(*source) -> *target
+          }
+          def types/weights/float8/e4m3 = uint8
+          def change_type() -> () {
+              x:int64 = 4607182418800017408
+              xvalue/_setlangtype() -> x:float64
+              xvalue/_setlangtype() -> x:int64
+              y:uint8 = 56
+              xvalue/_setlangtype() -> y:types/weights/float8/e4m3
+              xvalue/_setlangtype() -> y:uint8
+              matrix:[2,2]int64 = [4607182418800017408,0,0,4607182418800017408]
+              xvalue/_setlangtype() -> matrix:[+]float64
+              xvalue/_setlangtype() -> matrix:[2,2]int64
+              sum:int64 = 4607182418800017407 + 1
+              xvalue/_setlangtype() -> sum:float64
+              xvalue/_setlangtype() -> sum:int64
           }
           def clock_path() -> (*int64 #now) { time/_now() -> *now }
           def test() -> () {
@@ -3805,6 +3858,13 @@ jobs:
                   _copy(tensor) -> output:[2,2]float8/e4m3
                   _println(xvalue/_langtype(encoded), measured(encoded), xvalue/_langtype(output), measured(output))
               }
+              def change_representation() -> () {
+                  x:int64 = 4607182418800017408
+                  xvalue/_setlangtype() -> x:float64
+                  _println(x + 1.0)
+                  xvalue/_setlangtype() -> x:int64
+                  _println(x)
+              }
               def copy_number(*int64 #x) -> (*int64 #y) { *x -> *y }
               def relay_number(*int64 #x) -> (*int64 #y) { copy_number(*x) -> *y }
               def wrong_copy() -> () {
@@ -3843,6 +3903,10 @@ jobs:
                           assert compile_code(name) == f"/lib/_{name}/{processor}"
                       assert compile_code("_copy") == f"/lib/_copy/{processor}"
                   assert execute("same_type") == "float8/e4m3 1 [2,2]float8/e4m3 4"
+                  result = subprocess.run(["bin/kvlang", "run", store, "/lib/change_representation", "--steps=1"],
+                                          text=True, capture_output=True, check=True)
+                  identifier = re.search(r"paused vid=(\d+)", result.stderr)[1]
+                  assert command("bin/kvlang", "resume", store, identifier) == "2.0\n4607182418800017408"
                   for name, failed_at in (("wrong_copy", "copy_number"), ("wrong_shape", "copy_packed")):
                       failure = subprocess.run(["bin/kvlang", "run", store, "/lib/" + name], text=True, capture_output=True)
                       assert failure.returncode and not failure.stdout and f"/lib/{failed_at}/.text/[1,0]" in failure.stderr, failure

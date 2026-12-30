@@ -150,12 +150,43 @@ static inline bool slot_type_matches(KVLangSlice declared, KVLangSlice actual) {
                                       kvlangXvalueStringViewMake((const char *)actual.data, actual.length));
 }
 
+static inline int slot_destination(void *space, const void *key, uint64_t length, const kvspace_anchor_t *anchor,
+                                   kvspace_key_format_t format, const char *type, uint32_t size, uint8_t **body) {
+    uint64_t offset;
+    int status = kvspaceResolveOffset(space, key, length, anchor, format, &offset);
+    if (status == KVSPACE_MANAGED) return -EXDEV;
+    if (status && status != -ENOENT) return status;
+    if (!status) {
+        uint8_t *wire = kvspaceXvalueInProcessAddress(space) + offset;
+        const kvspaceXvalueHead *header = (const kvspaceXvalueHead *)wire;
+        if (kvspaceXvalueHeadStorage(header) != KVSPACE_STORAGE_INLINE) return -EXDEV;
+        KVLangSlice current;
+        current.length = kvlangXvalueAttrLangtype(wire, &current.data);
+        if (header->bodylen == size && slot_is(current, type)) {
+            *body = wire + KVSPACE_XVALUE_HEAD_LEN;
+            return 0;
+        }
+    }
+    uint8_t *wire = kvlangXvalueNewKey(space, key, length, anchor, format, NULL, size, type);
+    if (!wire) return -ENOMEM;
+    *body = wire + KVSPACE_XVALUE_HEAD_LEN;
+    return 0;
+}
+
+static inline int slot_write(void *space, const void *key, uint64_t length, const kvspace_anchor_t *anchor,
+                             kvspace_key_format_t format, const void *data, uint32_t size, const char *type) {
+    uint8_t *body;
+    int status = slot_destination(space, key, length, anchor, format, type, size, &body);
+    if (!status && size) memmove(body, data, size);
+    return status;
+}
+
 static inline int slot_put(const RWKernelCall *call, const char *type, const void *data, uint32_t length) {
     KVLangSlice declared = {(const uint8_t *)call->type, strlen(call->type)};
     if (*call->type && !slot_type_matches(declared, (KVLangSlice){(const uint8_t *)type, strlen(type)}))
         return -EINVAL;
-    return kvlangXvalueNewKey(call->space, call->destination.data, call->destination.length, call->anchor,
-                              KVSPACE_KEY_BINARY, data, length, type) ? 0 : -ENOMEM;
+    return slot_write(call->space, call->destination.data, call->destination.length, call->anchor,
+                      KVSPACE_KEY_BINARY, data, length, type);
 }
 
 static inline bool slot_integer(KVLangSlot slot, int64_t *number) {
@@ -380,10 +411,9 @@ static inline int ndarray_initialize(void *space, const void *key, uint64_t leng
     if (count > 1 && count != shape.elements) return -EINVAL;
     for (unsigned index = 0; index < count; ++index)
         if (values[index].body.length != shape.width || !slot_is(values[index].type, shape.element)) return -EINVAL;
-    uint8_t *wire = kvlangXvalueNewKey(space, key, length, anchor, format, NULL, size, type);
-    if (!wire)
-        return -ENOMEM;
-    uint8_t *body = wire + KVSPACE_XVALUE_HEAD_LEN;
+    uint8_t *body;
+    status = slot_destination(space, key, length, anchor, format, type, size, &body);
+    if (status) return status;
     if (!count) {
         memset(body, 0, size);
     } else {

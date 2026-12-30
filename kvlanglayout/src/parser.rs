@@ -1452,6 +1452,12 @@ impl Parser {
                 self.error_at(self.peek().pos, format!("{name}: 调用处不能声明 on 架构"));
                 self.parse_architecture(&name);
             }
+            if name == "xvalue/_setlangtype" {
+                if !args.is_empty() {
+                    self.error_at(t.pos, "xvalue/_setlangtype() 只在写侧指定局部键及新类型".into());
+                }
+                return Some(ast::call(ast::SET_LANGTYPE_OP, args));
+            }
             if name == "vthread/_abskey" {
                 let valid = matches!(args.as_slice(), [variable] if self.is_stack_variable(variable));
                 if !valid {

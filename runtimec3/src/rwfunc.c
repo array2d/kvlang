@@ -15,7 +15,7 @@
 
 #define REQUIRE_SUCCESS(expression) do { int error = (expression); if (error) return error; } while (0)
 
-enum { KEY_CAPACITY = KVLANG_PATH_CAPACITY, FRAME_STATE = 3, ERROR_LOCATION = 3, INDIRECT_BINDINGS = 2, INITIALIZER = 4 };
+enum { KEY_CAPACITY = KVLANG_PATH_CAPACITY, FRAME_STATE = 3, ERROR_LOCATION = 3, LOCAL_TYPE_PLAN = 3, INDIRECT_BINDINGS = 2, INITIALIZER = 4 };
 
 typedef KVLangSlice Slice;
 typedef KVLangSlot Slot;
@@ -258,14 +258,6 @@ static int frame_lookup(const Frame *frame, const char *key, Slot *value) {
     return operand_slot(frame, anchor, key, strlen(key), KVSPACE_TEXT_STRICT, value);
 }
 
-static int store_scalar(const Frame *frame, const char *key, uint8_t type, uint64_t value) {
-    if (type == RWKERNEL_BOOL && value > 1)
-        return -EINVAL;
-    const kvspace_anchor_t *anchor = frame_anchor(frame, &key);
-    return kvlangXvalueNewAt(frame->space, key, anchor, (const uint8_t *)&value,
-                             type == RWKERNEL_BOOL ? 1 : 8, scalar_names[type]) ? 0 : -ENOMEM;
-}
-
 static int scalar(Slot slot, uint8_t *type, uint64_t *value) {
     *type = scalar_type(slot.type);
     if (!*type)
@@ -389,6 +381,52 @@ static int encode_key(Binding *binding, const char *key, const kvspace_anchor_t 
     return 0;
 }
 
+static size_t type_parent(const void *context, const uint8_t *name, size_t length, const uint8_t **parent) {
+    const Frame *frame = context;
+    Slot definition;
+    Slice type;
+    if (lookup_key(frame->space, &frame->library, name, length, KVSPACE_TEXT_STRICT, &definition) ||
+        parameter_declaration(definition, &type, NULL)) return 0;
+    *parent = type.data;
+    return type.length;
+}
+
+static int local_type_plan(Slot operand, Slice *plan) {
+    const uint8_t *wire = operand.body.data - KVSPACE_XVALUE_HEAD_LEN;
+    const kvspaceXvalueHead *header = (const kvspaceXvalueHead *)wire;
+    uint16_t length;
+    if (kvspaceXvalueGetAttr(wire, kvspaceXvalueHeadTotalLen(header), LOCAL_TYPE_PLAN, &plan->data, &length) ||
+        length < 2 || !count(plan->data) || count(plan->data) >= KEY_CAPACITY) return -EBADMSG;
+    plan->length = length;
+    return 0;
+}
+
+enum { SHAPE_CAPACITY = 2 * KVLANG_XVALUE_COMPACT_MAX_AXES + sizeof "4294967295" - 1 };
+static const uint8_t unused_type_bytes[KEY_CAPACITY + SHAPE_CAPACITY] = {0};
+
+static int reserve_local(Frame *frame, const char *name, Slice type, Slot operand) {
+    Slice plan;
+    REQUIRE_SUCCESS(local_type_plan(operand, &plan));
+    if (!type.length || type.length > count(plan.data)) return -EBADMSG;
+    if (plan.length != 2) return 0;
+    uint64_t offset;
+    size_t length = strlen(name);
+    int status = kvspaceResolveOffset(frame->space, name, length, &frame->stack, KVSPACE_TEXT_STRICT, &offset);
+    if (status != -ENOENT) return status == KVSPACE_MANAGED ? -EXDEV : status;
+    uint32_t bytes;
+    uint64_t bits;
+    if (!kvlangLayoutValueSize(frame, type_parent, type.data, type.length, &bits, &bytes)) return -EBADMSG;
+    unsigned capacity = count(plan.data) + 6;
+    if (type.data[0] == '[') capacity += SHAPE_CAPACITY;
+    REQUIRE_SUCCESS(kvspaceRealloc(frame->space, name, length, &frame->stack, KVSPACE_TEXT_STRICT, bytes, capacity, &offset));
+    uint8_t *wire = kvspaceXvalueInProcessAddress(frame->space) + offset;
+    kvspaceXvalueHeadSetAttrsLen((kvspaceXvalueHead *)wire, 0);
+    uint64_t total = KVSPACE_XVALUE_HEAD_LEN + bytes + capacity;
+    uint64_t used;
+    REQUIRE_SUCCESS(kvspaceXvalueSetAttr(wire, total, KVLANG_XVALUE_ATTR_TAG_LANGTYPE, type.data, type.length, &used));
+    return kvspaceXvalueSetAttr(wire, total, KVLANG_XVALUE_ATTR_TAG_SHAPE_RESERVE, unused_type_bytes, total - used - 3, &used);
+}
+
 static int operand_key(Frame *frame, int column, Slot operand, char *key, Slice *type, Binding *binding) {
     binding->path = (Slice){0};
     int32_t parameter;
@@ -460,6 +498,9 @@ static int operand_key(Frame *frame, int column, Slot operand, char *key, Slice 
             memmove(boundary + bytes, boundary, key + length + 1 - boundary);
             memcpy(boundary, suffix, bytes);
         }
+        const kvspaceXvalueHead *header = (const kvspaceXvalueHead *)(operand.body.data - KVSPACE_XVALUE_HEAD_LEN);
+        if (column > 0 && !indirect && kvspaceXvalueHeadAttrsLen(header) > 3 + operand.type.length)
+            REQUIRE_SUCCESS(reserve_local(frame, key + frame->directory_length, *type, operand));
         if (indirect) {
             Slot pointer;
             REQUIRE_SUCCESS(lookup_at(frame->space, &frame->stack, key + frame->directory_length, &pointer));
@@ -487,6 +528,43 @@ static int instruction_key(Frame *frame, int column, char *key, Slice *type, Bin
     return operand_key(frame, column, operand, key, type, binding);
 }
 
+static int set_local_langtype(Frame *frame) {
+    Slot operand, value;
+    Slice plan, target;
+    char key[KEY_CAPACITY];
+    Binding binding;
+    REQUIRE_SUCCESS(instruction_slot(frame, frame->position.row, 1, &operand));
+    REQUIRE_SUCCESS(local_type_plan(operand, &plan));
+    int32_t column;
+    if (plan.length <= 2 || operand.body.length <= 5 ||
+        !kvlangSlotColumn(operand.body.data, operand.body.length, &column) || column) return -EBADMSG;
+    const uint8_t *first = operand.body.data + 5;
+    const uint8_t *end = memchr(first, 0, operand.body.length - 5);
+    if (!end || end == first || *first == '*' || memchr(first, '/', end - first)) return -EBADMSG;
+    REQUIRE_SUCCESS(operand_key(frame, 1, operand, key, &target, &binding));
+    const char *name = key + frame->directory_length;
+    int status = lookup_at(frame->space, &frame->stack, name, &value);
+    if (status == KVSPACE_MANAGED) return -EXDEV;
+    if (status) return status;
+    if (value.storage != KVSPACE_STORAGE_INLINE) return -EXDEV;
+    Slice source = {plan.data + 2, plan.length - 2};
+    if (!same_bytes(source, value.type) || target.length > count(plan.data) ||
+        !kvlangLayoutCanReinterpret(frame, type_parent, source.data, source.length,
+                                    target.data, target.length, value.body.length)) return -EILSEQ;
+    uint8_t *wire = (uint8_t *)value.body.data - KVSPACE_XVALUE_HEAD_LEN;
+    kvspaceXvalueHead *header = (kvspaceXvalueHead *)wire;
+    uint64_t total = kvspaceXvalueHeadTotalLen(header);
+    const uint8_t *reserve;
+    uint16_t length;
+    if (kvspaceXvalueGetAttr(wire, total, KVLANG_XVALUE_ATTR_TAG_SHAPE_RESERVE, &reserve, &length) ||
+        source.length + length < count(plan.data) || source.length + length > sizeof unused_type_bytes)
+        return -ESTALE;
+    uint64_t used;
+    REQUIRE_SUCCESS(kvspaceXvalueSetAttr(wire, total, KVLANG_XVALUE_ATTR_TAG_SHAPE_RESERVE, NULL, 0, &used));
+    REQUIRE_SUCCESS(kvspaceXvalueSetAttr(wire, total, KVLANG_XVALUE_ATTR_TAG_LANGTYPE, target.data, target.length, &used));
+    return kvspaceXvalueSetAttr(wire, total, KVLANG_XVALUE_ATTR_TAG_SHAPE_RESERVE, unused_type_bytes, total - used - 3, &used);
+}
+
 static int absolute_stack_key(Frame *frame) {
     char source[KEY_CAPACITY], output[KEY_CAPACITY], type[KEY_CAPACITY];
     Slice value, pointer;
@@ -508,16 +586,6 @@ static int absolute_stack_key(Frame *frame) {
 static bool unbound_argument(Slot argument) {
     return slot_is(argument.type, "rwkernel") && argument.body.length >= 6 && argument.body.data[5] == '_' &&
            (argument.body.length == 6 || !argument.body.data[6]);
-}
-
-static size_t type_parent(const void *context, const uint8_t *name, size_t length, const uint8_t **parent) {
-    const Frame *frame = context;
-    Slot definition;
-    Slice type;
-    if (lookup_key(frame->space, &frame->library, name, length, KVSPACE_TEXT_STRICT, &definition) ||
-        parameter_declaration(definition, &type, NULL)) return 0;
-    *parent = type.data;
-    return type.length;
 }
 
 static int storage_bytes(const void *context, const char *type, uint32_t *bytes) {
@@ -870,7 +938,11 @@ static int write_operand(Frame *frame, int column, uint8_t actual, uint64_t valu
     Slice expected;
     Binding binding;
     REQUIRE_SUCCESS(instruction_key(frame, column, key, &expected, &binding));
-    Slice binary = binding.path;
+    const char *suffix = key;
+    const kvspace_anchor_t *anchor = binding.path.data ? NULL : frame_anchor(frame, &suffix);
+    const void *destination = binding.path.data ? (const void *)binding.path.data : suffix;
+    size_t length = binding.path.data ? binding.path.length : strlen(suffix);
+    kvspace_key_format_t format = binding.path.data ? KVSPACE_KEY_BINARY : KVSPACE_TEXT_STRICT;
     const char *string_type = actual == RWKERNEL_WRITE_TEXT ? "[]char/utf32" : string_langtype(actual);
     if (string_type) {
         Slice text;
@@ -889,18 +961,12 @@ static int write_operand(Frame *frame, int column, uint8_t actual, uint64_t valu
                 string_type = concrete;
             }
         }
-        return kvlangXvalueNewKey(frame->space, binary.data ? (const void *)binary.data : key,
-                                  binary.data ? binary.length : strlen(key), NULL,
-                                  binary.data ? KVSPACE_KEY_BINARY : KVSPACE_TEXT_STRICT,
-                                  text.data, text.length, string_type) ? 0 : -ENOMEM;
+        return slot_write(frame->space, destination, length, anchor, format, text.data, text.length, string_type);
     }
-    if (expected.length && scalar_type(expected) != actual)
+    if ((expected.length && scalar_type(expected) != actual) || (actual == RWKERNEL_BOOL && value > 1))
         return -EINVAL;
-    if (binary.data)
-        return kvlangXvalueNewKey(frame->space, binary.data, binary.length, NULL, KVSPACE_KEY_BINARY,
-                                  (const uint8_t *)&value, actual == RWKERNEL_BOOL ? 1 : 8,
-                                  scalar_names[actual]) ? 0 : -ENOMEM;
-    return store_scalar(frame, key, actual, value);
+    return slot_write(frame->space, destination, length, anchor, format, &value,
+                      actual == RWKERNEL_BOOL ? 1 : 8, scalar_names[actual]);
 }
 
 static int binding_key(Frame *frame, int column, Binding *binding) {
@@ -1554,10 +1620,9 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const RWKernel *kern
         Slice path = outputs[i - reads].path;
         if (!path.length)
             return -ENOENT;
-        if (types[i] != RWKERNEL_WRITE_ARRAY &&
-            !kvlangXvalueNewKey(frame->space, path.data, path.length, outputs[i - reads].anchor, KVSPACE_KEY_BINARY,
-                                (const uint8_t *)&values[i], types[i] == RWKERNEL_BOOL ? 1 : 8, scalar_names[types[i]]))
-            return -ENOMEM;
+        if (types[i] != RWKERNEL_WRITE_ARRAY)
+            REQUIRE_SUCCESS(slot_write(frame->space, path.data, path.length, outputs[i - reads].anchor,
+                                       KVSPACE_KEY_BINARY, &values[i], types[i] == RWKERNEL_BOOL ? 1 : 8, scalar_names[types[i]]));
         if (outputs[i - reads].parameter)
             REQUIRE_SUCCESS(satisfy_write(frame, outputs[i - reads].parameter));
     }
@@ -1731,9 +1796,7 @@ static int execute(KVLangRuntime *runtime, Frame *frame, const RWKernel *kernel,
     }
     if (status)
         return status;
-    Position next = frame->position;
-    ++next.row;
-    return publish(frame, next);
+    return publish(frame, (Position){.stack = frame->position.stack, .row = frame->position.row + 1});
 }
 
 static int invoke(KVLangRuntime *runtime, Frame *frame, const RWKernel *kernel, const uint8_t *implementation) {
@@ -1787,9 +1850,7 @@ static int execute_slots(KVLangRuntime *runtime, Frame *frame, const SlotKernel 
     RWKernelCall call = {frame->space, input.path, result.path, type, inputs, reads, anchor, &frame->library, runtime,
                          frame->identifier, frame->position.stack, frame->directory, frame, storage_bytes};
     REQUIRE_SUCCESS(kernel->execute(&call));
-    Position next = frame->position;
-    ++next.row;
-    return publish(frame, next);
+    return publish(frame, (Position){.stack = frame->position.stack, .row = frame->position.row + 1});
 }
 
 static int invoke_slots(KVLangRuntime *runtime, Frame *frame, const char *target,
@@ -1837,6 +1898,11 @@ static int step(KVLangRuntime *runtime, Frame *frame, bool compiled, bool *enter
     if (header[4] & ~INDIRECT_BINDINGS)
         return -ENOTSUP;
     Slice name = {header + 5, operation.body.length - 5};
+    if (!function && slot_is(name, "xvalue/_setlangtype")) {
+        if (reads || writes != 1) return -EBADMSG;
+        REQUIRE_SUCCESS(set_local_langtype(frame));
+        return publish(frame, (Position){.stack = frame->position.stack, .row = frame->position.row + 1});
+    }
     if (!function && slot_is(name, "vthread/_abskey")) {
         if (reads != 1 || writes != 1) return -EBADMSG;
         REQUIRE_SUCCESS(absolute_stack_key(frame));

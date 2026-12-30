@@ -170,6 +170,7 @@ pub const OP_TABLE: &[(&str, OpSpec)] = &[
     ),
     ("kvspace/watch", OPAQUE),
     (crate::ast::ABSOLUTE_STACK_KEY_OP, CREATE),
+    (crate::ast::SET_LANGTYPE_OP, spec(WriteMode::Partial, Store::InPlace)),
     ("key/tostr", CREATE),
     (
         "kvlang/resolvekey",

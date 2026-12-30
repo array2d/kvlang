@@ -69,8 +69,7 @@ static int put_result(HostCall *call, unsigned index, const char *type, const vo
     if (length > UINT32_MAX)
         return -EOVERFLOW;
     KVLangSlice path = output->binding.path;
-    return kvlangXvalueNewKey(call->space, path.data, path.length, NULL, KVSPACE_KEY_BINARY,
-                              data, length, type) ? 0 : -ENOMEM;
+    return slot_write(call->space, path.data, path.length, NULL, KVSPACE_KEY_BINARY, data, length, type);
 }
 
 static int put_integer(HostCall *call, int64_t value) {
@@ -98,10 +97,9 @@ static HostKey string_member(const kvspace_anchor_t *parent, const char *name) {
 static int store_member(void *space, HostKey key, const void *data, size_t length, const char *type) {
     if (length > UINT32_MAX)
         return -EOVERFLOW;
-    return kvlangXvalueNewKey(space, key.root.data ? (const void *)key.root.data : &key.member,
-                              key.root.data ? key.root.length : 1, key.parent,
-                              key.root.data ? KVSPACE_KEY_BINARY : KVSPACE_KEY_SEGMENTS,
-                              data, length, type) ? 0 : -ENOMEM;
+    return slot_write(space, key.root.data ? (const void *)key.root.data : &key.member,
+                      key.root.data ? key.root.length : 1, key.parent,
+                      key.root.data ? KVSPACE_KEY_BINARY : KVSPACE_KEY_SEGMENTS, data, length, type);
 }
 
 static int store_text(void *space, HostKey key, const char *text, size_t length) {
@@ -431,6 +429,7 @@ static int execute(KVLangRuntime *runtime, const Invocation *invocation, const c
             case -EIDRM: reason = "the CUDA allocation is no longer held [stale-device-memory]"; break;
             case -EBUSY: reason = "virtual thread is in use [vthread-busy]"; break;
             case -EMSGSIZE: reason = "input logical width does not match [n]bit [bit-width]"; break;
+            case -EILSEQ: reason = "xvalue/_setlangtype requires matching local storage [langtype-mismatch]"; break;
             case -EPROTOTYPE: reason = "_copy requires identical concrete types and shapes [copy-type]"; break;
             case -EXDEV: reason = "tensor storage mismatch, use cuda/_h2d for CUDA or cuda/_d2h for CPU [tensor-storage]"; break;
             case -ENODATA: reason = "required output was not written before return [missing-write]"; break;

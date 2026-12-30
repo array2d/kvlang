@@ -108,10 +108,22 @@ impl CoordinateTable<'_> {
             .unwrap_or_default()
     }
 
-    pub fn write(&self, coordinate: [i32; 2], kind: &str, body: &[u8]) -> Result<(), String> {
-        self.space.set_array(&self.anchor, kvspace::Array::Int32(&coordinate), body, &langtype_attributes(kind), 0)
+    pub fn write(&self, coordinate: [i32; 2], kind: &str, body: &[u8], plan: Option<&[u8]>) -> Result<(), String> {
+        let mut attributes = langtype_attributes(kind);
+        if let Some(plan) = plan {
+            attributes.push(LOCAL_TYPE_PLAN);
+            attributes.extend_from_slice(&u16::try_from(plan.len()).map_err(|_| "langtype 超长")?.to_le_bytes());
+            attributes.extend_from_slice(plan);
+        }
+        self.space.set_array(&self.anchor, kvspace::Array::Int32(&coordinate), body, &attributes, 0)
             .map_err(|status| storage_error("set", &format!("{coordinate:?}"), status))
     }
+}
+
+const LOCAL_TYPE_PLAN: u8 = 3;
+
+pub(crate) fn local_type_plan(wire: &[u8]) -> Option<&[u8]> {
+    kvspace::attribute(wire, LOCAL_TYPE_PLAN)
 }
 
 pub fn langtype_attributes(kind: &str) -> Vec<u8> {
