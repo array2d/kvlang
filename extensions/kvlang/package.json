@@ -1,19 +1,32 @@
 {
   "name": "kvlang",
-  "displayName": "kvlang",
+  "displayName": "KVLang",
+  "description": "KVLang syntax highlighting for functions, read/write kernels, typed paths and value groups.",
   "version": "0.1.0",
+  "publisher": "array2d",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/array2d/kvlang.git",
+    "directory": "extensions/kvlang"
+  },
   "engines": { "vscode": "*" },
+  "categories": ["Programming Languages"],
   "contributes": {
-    "languages": [{
-      "id": "kvlang",
-      "aliases": ["kvlang", "kv"],
-      "extensions": [".kv", ".kv.dump"],
-      "configuration": "./language-configuration.json"
-    }],
-    "grammars": [{
-      "language": "kvlang",
-      "scopeName": "source.kvlang",
-      "path": "./syntaxes/kvlang.tmLanguage.json"
-    }]
+    "languages": [
+      {
+        "id": "kvlang",
+        "aliases": ["KVLang", "kvlang", "kv"],
+        "extensions": [".kv"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "kvlang",
+        "scopeName": "source.kvlang",
+        "path": "./syntaxes/kvlang.tmLanguage.json"
+      }
+    ]
   }
 }
