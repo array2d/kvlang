@@ -388,9 +388,16 @@ fn reinterpretation_preserves_one_local_key_across_type_changes() {
     }
     compile(&mut store, "def branch(*bool #condition) -> () {
         n:int64 = 0
-        if (*condition) { xvalue/_setlangtype() -> n:float64 }
-        else { xvalue/_setlangtype() -> n:float64 }
+        other:float64 = 1.0
+        if (*condition) {
+            xvalue/_setlangtype() -> n:float64
+            xvalue/_setlangtype() -> other:int64
+        } else {
+            xvalue/_setlangtype() -> other:int64
+            xvalue/_setlangtype() -> n:float64
+        }
         _copy(n) -> result:float64
+        _copy(other) -> bits:int64
     }").unwrap();
     compile(&mut store, "def repeat(*bool #condition) -> () {
         n:int64 = 0

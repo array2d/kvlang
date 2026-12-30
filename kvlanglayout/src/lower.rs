@@ -1558,6 +1558,13 @@ fn per_write_types(
         if opcode.is_empty() {
             String::new()
         } else {
+            if arithmetic_operation(&opcode) || symbol::lookup(&opcode).cmp {
+                for read in reads.iter().filter(|name| super::keytree::split_member(name).is_some()) {
+                    if let Some(kind) = resolve_slot_type(read, tm, structs, tm) {
+                        tm.insert(read.clone(), kind);
+                    }
+                }
+            }
             let annotated = inst.write_types.first().map(String::as_str).unwrap_or("");
             infer_op_type(&opcode, &reads, tm, annotated, structs, output_type_failure)
         }
@@ -1815,10 +1822,14 @@ fn stack_pointer_type(name: &str, types: &HashMap<String, String>, structures: &
         .unwrap_or_default()
 }
 
+fn arithmetic_operation(opcode: &str) -> bool {
+    symbol::lookup(opcode).arith || matches!(opcode, "max" | "min" | "abs" | "neg")
+}
+
 fn infer_op_type(
     opcode: &str,
     reads: &[String],
-    tm: &mut HashMap<String, String>,
+    tm: &HashMap<String, String>,
     annotated: &str,
     structs: &StructTable,
     output_type_failure: &mut Option<String>,
@@ -1869,16 +1880,7 @@ fn infer_op_type(
             String::new()
         };
     }
-    let operation = symbol::lookup(opcode);
-    let arithmetic = operation.arith || matches!(opcode, "max" | "min" | "abs" | "neg");
-    if arithmetic || operation.cmp {
-        for read in reads.iter().filter(|name| super::keytree::split_member(name).is_some()) {
-            if let Some(kind) = resolve_slot_type(read, tm, structs, tm) {
-                tm.insert(read.clone(), kind);
-            }
-        }
-    }
-    if arithmetic {
+    if arithmetic_operation(opcode) {
         for r in reads {
             let t = slot_type(r, tm);
             let members = type_members(&t);
@@ -1922,7 +1924,7 @@ fn infer_op_type(
         }
         return join_type_members(out);
     }
-    if operation.cmp {
+    if symbol::lookup(opcode).cmp {
         return "bool".to_string();
     }
     if opcode == ast::ABSOLUTE_STACK_KEY_OP {
@@ -3107,16 +3109,8 @@ fn expr_result_type(
     if is_cast_op(&e.op) {
         return e.op.clone();
     }
-    let mut tm2 = tm.clone();
     let reads: Vec<String> = e.args.iter().map(|a| a.val.clone()).collect();
-    infer_op_type(
-        &e.op,
-        &reads,
-        &mut tm2,
-        annotated,
-        structs,
-        output_type_failure,
-    )
+    infer_op_type(&e.op, &reads, tm, annotated, structs, output_type_failure)
 }
 
 fn collect_declared(body: &[Stmt], declared: &mut HashMap<String, String>) {

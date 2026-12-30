@@ -1972,19 +1972,20 @@ fn concrete_local(declared: &str, expression: &Expr) -> String {
 }
 
 fn specialize_local(
-    name: &str, sequence: &mut [Instruction], successors: &[[Option<usize>; 2]],
+    name: &str, sequence: &mut [Instruction], rows: &[usize], successors: &[[Option<usize>; 2]],
     signatures: &lower::SigTable, external: &Externals, coordinates: &mut HashMap<String, String>, types: &mut LocalTypes,
 ) -> Result<(), String> {
     #[derive(Clone, Copy, Default)]
     struct Local { kind: usize, addressed: bool, change: Option<usize> }
-    let mut entries: Vec<Option<Local>> = vec![None; sequence.len()];
+    let mut entries: Vec<Option<Local>> = vec![None; rows.len()];
     let mut pending = vec![(0, Local::default())];
     let mut kinds = vec![String::new()];
-    let mut versions = vec![0; sequence.len()];
-    while let Some((row, mut local)) = pending.pop() {
+    let mut versions = vec![0; rows.len()];
+    while let Some((index, mut local)) = pending.pop() {
+        let row = rows[index];
         let instruction = &sequence[row];
         let error = |message: String| langtype_error(instruction, format!("{name}: {message}"));
-        if let Some(earlier) = entries[row] {
+        if let Some(earlier) = entries[index] {
             if earlier.kind != local.kind {
                 let origin = local.change.or(earlier.change).unwrap_or(row);
                 return Err(langtype_error(&sequence[origin], format!(
@@ -1993,7 +1994,7 @@ fn specialize_local(
             }
             if earlier.addressed || !local.addressed { continue; }
         }
-        entries[row] = Some(local);
+        entries[index] = Some(local);
         let (operation, reads) = instruction.flat();
         let operands = match operation.as_str() {
             "branch" => &reads[..1], "goto" => &reads[..0], _ => &reads[..],
@@ -2038,28 +2039,29 @@ fn specialize_local(
                 kinds.len() - 1
             });
         }
-        if reading || writing.is_some() { versions[row] = local.kind; }
-        for &next in successors[row].iter().flatten() { pending.push((next, local)); }
+        if reading || writing.is_some() { versions[index] = local.kind; }
+        for &next in successors[row].iter().flatten() {
+            let target = rows.partition_point(|&row| row < next);
+            if target < rows.len() { pending.push((target, local)); }
+        }
     }
     let longest = kinds.iter().map(|kind| kind.len()).max().unwrap_or(0);
     let capacity = u16::try_from(longest).map_err(|_| format!("{name}: langtype 超长"))?;
-    for (row, instruction) in sequence.iter().enumerate() {
-        let Some(column) = instruction.writes.iter().position(|output| output == name) else { continue };
-        let Some(entry) = entries[row] else {
-            return Err(langtype_error(instruction, format!("无法证明不可达位置 {name} 的类型")));
-        };
-        if !instruction.changes_langtype() && entry.kind != 0 { continue; }
-        let mut metadata = capacity.to_le_bytes().to_vec();
-        metadata.extend_from_slice(kinds[entry.kind].as_bytes());
-        types.insert([row as i32 + 1, column as i32 + 1], metadata);
-    }
-    for (instruction, version) in sequence.iter_mut().zip(versions) {
-        if version == 0 { continue; }
+    for ((&row, entry), version) in rows.iter().zip(entries).zip(versions) {
+        let instruction = &mut sequence[row];
         if let Some(column) = instruction.writes.iter().position(|output| output == name) {
+            let Some(entry) = entry else {
+                return Err(langtype_error(instruction, format!("无法证明不可达位置 {name} 的类型")));
+            };
+            if instruction.changes_langtype() || entry.kind == 0 {
+                let mut metadata = capacity.to_le_bytes().to_vec();
+                metadata.extend_from_slice(kinds[entry.kind].as_bytes());
+                types.insert([row as i32 + 1, column as i32 + 1], metadata);
+            }
             instruction.write_types.resize(instruction.writes.len(), String::new());
             instruction.write_types[column].clone_from(&kinds[version]);
         }
-        if version == 1 { continue; }
+        if version <= 1 { continue; }
         let alias = format!("{name}<{version}>");
         coordinates.entry(alias.clone()).or_insert_with(|| name.to_owned());
         if let Some(expression) = &mut instruction.expr { rename_local(expression, name, &alias); }
@@ -2075,29 +2077,39 @@ fn specialize_local_types(
     signatures: &lower::SigTable, external: &Externals, coordinates: &mut HashMap<String, String>,
 ) -> Result<LocalTypes, String> {
     let mut types = LocalTypes::new();
-    let changed = sequence.iter().any(Instruction::changes_langtype);
-    let mut names = std::collections::BTreeSet::new();
-    let mut successors = Vec::new();
-    for (row, instruction) in sequence.iter().enumerate() {
-        if instruction.changes_langtype() {
-            let invalid = || langtype_error(instruction, "只允许 xvalue/_setlangtype() -> 局部键:具体类型");
-            let ([name], [target]) = (&instruction.writes[..], &instruction.write_types[..]) else { return Err(invalid()) };
-            if !ordinary || instruction.arrow_left || !lower::slot_is_plain_name(name)
-                || name == "_" || name.ends_with('/') || coordinates.contains_key(name) || target.is_empty()
-            {
-                return Err(invalid());
-            }
-            names.insert(name.clone());
+    let mut accesses = std::collections::BTreeMap::new();
+    for instruction in sequence.iter().filter(|step| step.changes_langtype()) {
+        let invalid = || langtype_error(instruction, "只允许 xvalue/_setlangtype() -> 局部键:具体类型");
+        let ([name], [target]) = (&instruction.writes[..], &instruction.write_types[..]) else { return Err(invalid()) };
+        if !ordinary || instruction.arrow_left || !lower::slot_is_plain_name(name)
+            || name == "_" || name.ends_with('/') || coordinates.contains_key(name) || target.is_empty()
+        {
+            return Err(invalid());
         }
+        accesses.entry(name.clone()).or_insert_with(Vec::new);
+    }
+    let mut successors = Vec::new();
+    let mut control = Vec::new();
+    for (row, instruction) in sequence.iter().enumerate() {
         let (operation, reads) = instruction.flat();
         let mut next = [None, None];
         if !inst_is_terminator(instruction) && row + 1 < sequence.len() { next[0] = Some(row + 1); }
         for (index, &column) in jump_columns(&operation, reads.len())?.iter().enumerate() {
             next[index] = Some(resolve_label(labels, &reads[column], &operation)? as usize - 1);
         }
-        if changed { successors.push(next); }
+        if accesses.is_empty() { continue; }
+        successors.push(next);
+        if inst_is_terminator(instruction) { control.push(row); }
+        for key in reads.iter().chain(&instruction.writes) {
+            if let Some(rows) = accesses.get_mut(key) { rows.push(row); }
+        }
     }
-    for name in names { specialize_local(&name, sequence, &successors, signatures, external, coordinates, &mut types)?; }
+    for (name, mut rows) in accesses {
+        rows.extend_from_slice(&control);
+        rows.sort_unstable();
+        rows.dedup();
+        specialize_local(&name, sequence, &rows, &successors, signatures, external, coordinates, &mut types)?;
+    }
     Ok(types)
 }
 
