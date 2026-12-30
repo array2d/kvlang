@@ -149,7 +149,7 @@ fn reject_invalid_trees_before_publication() {
         "def A = missing", "def A = []bit", "def A = [0]bit", "def A = map", "def A = struct",
         "def A = uint8|int8", "def A = *int64", "def A = [1]uint8", "def A = []char/utf8",
         "def A = uint8\ndef A = uint8", "def A = uint8\ndef A() -> () {}",
-        "def uint8 = int64", "def bit = int64", "def _A = int64",
+        "def uint8 = int64", "def bit = int64", "def _A = int64", "lib char/ { def utf8 = uint8 }",
         "def A = B\ndef B = uint8\ndef use() -> () { A() }",
     ] {
         assert!(compile(&mut store, source).is_err(), "{source}");
@@ -157,4 +157,24 @@ fn reject_invalid_trees_before_publication() {
             assert!(store.get_one(&format!("/lib/{name}")).is_empty(), "{source}");
         }
     }
+}
+
+#[test]
+fn validate_the_complete_tree_before_writing_definitions() {
+    let directory = TempDirectory::new("type_order");
+    let mut store = library(&directory);
+    let mut source: String = (0..1024).map(|i| format!("def value{i} = value{}\n", i + 1)).collect();
+    assert!(compile(&mut store, &source).is_err());
+    assert!(store.get_one("/lib/value0").is_empty());
+    source.push_str("def value1024 = bool\ndef second = value512");
+    compile(&mut store, &source).unwrap();
+    compile(&mut store, "def one(*[1]bit #v) -> () {}\n\
+        def pass(*value0 #x, *second #y) -> () { one(*x)\n one(*y) }").unwrap();
+    for conflict in ["def one = int64", "def value0() -> () {}", "def second/ { x:int64 }"] {
+        assert!(compile(&mut store, conflict).is_err(), "{conflict}");
+    }
+    compile(&mut store, "lib value0/ { def read(*value0 #v) -> () { one(*v) } }").unwrap();
+    let listing = kvlanglayout::printlib(&mut store, "/lib/");
+    assert!(listing.contains("def value0 = value1"));
+    assert!(listing.contains("value0/read/"));
 }

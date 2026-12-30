@@ -513,7 +513,8 @@ impl Parser {
         if self.peek().kind == Kind::Arrow && self.peek().value == "=" {
             self.advance();
             let parent = self.parse_type_raw();
-            if is_kernel || super::langtype::named_element(&name).is_none() {
+            let qualified = super::keytree::qualified_name(package, &name);
+            if is_kernel || super::langtype::named_element(&qualified).is_none() {
                 self.error_at(position, format!("不能重新定义类型 {name}"));
             }
             file.types.push(ast::TypeDecl { comments, name, parent, pkg });

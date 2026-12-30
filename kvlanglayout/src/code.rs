@@ -178,15 +178,33 @@ impl Externals<'_> {
         self.parents.get(name).cloned().or_else(|| stored_parent(self.store, name))
     }
 
-    fn check_parents(&self) -> Result<(), String> {
-        for (name, parent) in &self.parents {
-            if let Some(existing) = stored_parent(self.store, name) {
-                if existing != *parent {
-                    return Err(format!("{name} 已继承 {existing}，不能改为 {parent}"));
+    fn order_types(&self, declarations: &mut Vec<ast::TypeDecl>) -> Result<(), String> {
+        let names: Vec<_> = declarations.iter().map(ast::TypeDecl::qualified_name).collect();
+        let mut pending: HashMap<_, _> = names.iter().zip(declarations.drain(..)).collect();
+        let mut ready = std::collections::HashSet::new();
+        for name in &names {
+            let start = declarations.len();
+            let mut current = name;
+            while let Some(declaration) = pending.remove(current) {
+                let parent = &self.parents[current];
+                if let Some(existing) = stored_parent(self.store, current) {
+                    if existing != *parent {
+                        return Err(format!("{current} 已继承 {existing}，不能改为 {parent}"));
+                    }
                 }
+                declarations.push(declaration);
+                current = parent;
             }
-            crate::langtype::representation(name, |name| self.parent(name), |_| {})
-                .map_err(|error| format!("def {name} = {parent}: {error}"))?;
+            if !ready.contains(current) {
+                if self.parents.contains_key(current) {
+                    return Err(format!("def {name}: 循环继承 {current}"));
+                }
+                crate::langtype::representation(current, |name| self.parent(name), |_| {})
+                    .map_err(|error| format!("def {name}: {error}"))?;
+            }
+            let branch = &mut declarations[start..];
+            branch.reverse();
+            ready.extend(branch.iter().map(ast::TypeDecl::qualified_name));
         }
         Ok(())
     }
@@ -494,6 +512,10 @@ pub fn check_library_names(
             if let Some(kv) = store {
                 let stored = kv.langtype_of(&address);
                 let existing = match stored.as_str() {
+                    _ if role == kvkind::KIND_DEF_LANGTYPE && matches!(kv.langtype_of(&format!("{path}/")).as_str(),
+                        kvkind::KIND_DEF_STRUCT | kvkind::KIND_RWFUNC) => "rwfunc 或结构体",
+                    _ if matches!(role, kvkind::KIND_DEF_STRUCT | kvkind::KIND_RWFUNC)
+                        && kv.langtype_of(path) == kvkind::KIND_DEF_LANGTYPE => kvkind::KIND_DEF_LANGTYPE,
                     kind @ (kvkind::KIND_DEF_STRUCT | kvkind::KIND_RWFUNC | kvkind::KIND_DEF_RWKERNEL | kvkind::KIND_DEF_LANGTYPE) => kind,
                     kind if role == kvkind::KIND_DEF_LANGTYPE && !kind.is_empty() => kind,
                     _ if role != "lib" && address.ends_with('/') && !kv.list(&address, false, true).is_empty() => "lib",
@@ -551,7 +573,7 @@ fn analyze_file(
         structures,
         parents: file.types.iter().map(|declaration| (declaration.qualified_name(), declaration.parent.clone())).collect(),
     };
-    ext.check_parents()?;
+    ext.order_types(&mut file.types)?;
     for field in file.structs.iter_mut().flat_map(|declaration| &mut declaration.fields) {
         ext.resolve_structure(&field.ty, &unit)?;
         let mut storage = field.ty.clone();
@@ -994,6 +1016,11 @@ fn collect_funcs(
         let key = format!("{prefix}{base}");
         let v = kv.get_one(&key);
         let kind = ffi::wire_langtype(&v);
+        if kind.as_deref() == Some(kvkind::KIND_DEF_LANGTYPE) {
+            if let Some(parent) = kvkind::def_param_full(&v) {
+                decls.push(format!("{key} def {sub_pkg} = {}", parent.ty));
+            }
+        }
         if kv.langtype_of(&dir_sub) == kvkind::KIND_DEF_STRUCT {
             decls.push(format!("{dir_sub} def {sub_pkg}/"));
             let mut fields = Vec::new();
@@ -1011,10 +1038,6 @@ fn collect_funcs(
                 slots,
                 dir: dir_sub,
             });
-        } else if kind.as_deref() == Some(kvkind::KIND_DEF_LANGTYPE) {
-            if let Some(parent) = kvkind::def_param_full(&v) {
-                decls.push(format!("{key} def {sub_pkg} = {}", parent.ty));
-            }
         } else if kind.as_deref() == Some(kvkind::KIND_DEF_RWKERNEL) {
             let (nr, nw, dynamic) = kvkind::counts(&v);
             let signature = reconstruct_sig(kv, &key, &sub_pkg, nr, nw, dynamic);
