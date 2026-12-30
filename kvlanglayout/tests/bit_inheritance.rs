@@ -285,6 +285,30 @@ fn array_parameters_require_all_possible_shapes_to_fit() {
 }
 
 #[test]
+fn array_writes_select_one_result_shape_without_narrowing_the_local() {
+    let directory = TempDirectory::new("array_result");
+    let mut store = library(&directory);
+    for source in [
+        include_str!("../../rwkernel/ndarray/_reinterpret.c"),
+        include_str!("../../rwkernel/ndarray/_reshape.c"),
+    ] {
+        support::declare(&mut store, source.lines().next().unwrap().strip_prefix("// ").unwrap());
+    }
+    compile(&mut store, "def load(*[]uint8 #bytes) -> () {
+        ndarray/_reinterpret(*bytes) -> data:[+]float64
+        ndarray/_reshape(2, 2) -> data
+    }").unwrap();
+    for (row, kind) in [(1, "[]float64"), (2, "[+]float64")] {
+        let cell = store.get_one(&format!("/lib/load/.text/@[2]int32:{row},1"));
+        assert_eq!(kvkind::write_slot_name(&cell), ("data".into(), kind.into()));
+    }
+    for kind in ["[2,2]float64", "[+]float32"] {
+        let source = format!("def bad(*[]uint8 #bytes) -> () {{ ndarray/_reinterpret(*bytes) -> data:{kind} }}");
+        assert!(compile(&mut store, &source).unwrap_err().contains("cannot write"));
+    }
+}
+
+#[test]
 fn a_float_literal_needs_a_decimal_point_even_with_an_exponent() {
     let directory = TempDirectory::new("float_point");
     let mut store = library(&directory);

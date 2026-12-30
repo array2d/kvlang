@@ -2654,15 +2654,18 @@ fn check_call_arguments(
             continue;
         }
         let array = outputs[index].starts_with('[') && destination.starts_with('[') && !destination.contains('|');
-        let (constraint, binding) = if array && !result.contains('|') && lower::is_fixed_width_array(result) {
-            (destination, result)
-        } else {
-            (result, destination)
-        };
-        if !lower::value_matches(constraint, binding) {
-            return Err(format!("{name}: TypeError: cannot write {result} to {destination} (result {})", index + 1));
+        if lower::value_matches(result, destination) {
+            if array { destination.clone_into(&mut outputs[index]); }
+            continue;
         }
-        if array { outputs[index] = binding.to_owned(); }
+        if array && !parameter.inplace {
+            let mut shapes = result.split('|').filter(|kind| kind.starts_with('[') && lower::value_matches(destination, kind));
+            if let (Some(shape), None) = (shapes.next(), shapes.next()) {
+                shape.clone_into(&mut outputs[index]);
+                continue;
+            }
+        }
+        return Err(format!("{name}: TypeError: cannot write {result} to {destination} (result {})", index + 1));
     }
     Ok(())
 }
