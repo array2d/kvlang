@@ -379,6 +379,8 @@ fn registration_and_digest_accept_only_standalone_implementations() {
     let declaration = source.lines().next().unwrap();
     for (path, body) in [
         ("_abs.kv", source),
+        ("_abs.cu", source),
+        ("_add.c", include_str!("../../tutorial/cuda/_add.cu")),
         ("_abs.c", declaration),
         ("_abs.c", include_str!("../../tutorial/cuda/01-add.kv")),
         ("_other.c", source),

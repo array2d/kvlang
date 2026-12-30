@@ -38,14 +38,6 @@ impl<'a> Implementations<'a> {
     ) -> Result<(), String> {
         let name = declaration.sig.name.clone();
         let architecture = declaration.architecture.as_str();
-        let compatible = match language {
-            "c" | "rust" => architecture_scopes(architecture).any(|scope| scope == "cpu"),
-            "cuda" => architecture == "gpu" || architecture_scopes(architecture).any(|scope| scope == "gpu/nvidia"),
-            _ => false,
-        };
-        if !compatible {
-            return Err(format!("{name}: unsupported {language} implementation on {architecture}"));
-        }
         let conflict = |other| format!("{name}: ambiguous implementations on {architecture}: {other} and {language}");
         if let Some(other) = self.sources.insert((name.clone(), architecture), language) {
             return Err(if other == language {
@@ -126,19 +118,31 @@ struct SourceFiles {
 }
 
 pub fn source_digest(path: &Path, source: &str) -> Result<[u8; 32], String> {
-    let declaration = machine_declaration(path, source)?;
-    Ok(implementation_sources(&declaration, path, source)?.digest)
+    let (_, files) = implementation_sources(path, source)?;
+    Ok(files.digest)
 }
 
-fn implementation_sources(declaration: &RwkernelDecl, path: &Path, source: &str) -> Result<SourceFiles, String> {
+fn implementation_sources(path: &Path, source: &str) -> Result<(RwkernelDecl, SourceFiles), String> {
     use sha2::{Digest, Sha256};
-    let extension = path.extension().and_then(|extension| extension.to_str()).ok_or("missing source extension")?;
-    let language = match extension {
-        "c" => "c",
-        "cu" => "cuda",
-        "rs" => "rust",
-        _ => return Err("expected a .c, .cu or .rs implementation".into()),
+    let declaration = machine_declaration(path, source)?;
+    let extension =
+        path.extension().and_then(|extension| extension.to_str()).ok_or("1:4: missing source extension")?;
+    let architecture = declaration.architecture.as_str();
+    let cpu = architecture_scopes(architecture).any(|scope| scope == "cpu");
+    let (language, compatible) = match extension {
+        "c" => ("c", cpu),
+        "cu" => {
+            ("cuda", architecture == "gpu" || architecture_scopes(architecture).any(|scope| scope == "gpu/nvidia"))
+        }
+        "rs" => ("rust", cpu),
+        _ => return Err("1:4: expected a .c, .cu or .rs implementation".into()),
     };
+    if !compatible {
+        return Err(format!(
+            "1:4: {}: unsupported {language} implementation on {architecture}",
+            declaration.sig.name
+        ));
+    }
     let mut headers = BTreeMap::new();
     if language == "c" {
         collect_headers(path, source, "", &mut headers)?;
@@ -157,7 +161,7 @@ fn implementation_sources(declaration: &RwkernelDecl, path: &Path, source: &str)
     if headers.insert(main.clone(), source.to_owned()).is_some() {
         return Err(format!("header conflicts with main source: {main}"));
     }
-    Ok(SourceFiles { language, files: headers, digest: digest.finalize().into() })
+    Ok((declaration, SourceFiles { language, files: headers, digest: digest.finalize().into() }))
 }
 
 pub fn register_rwkernel(kv: &mut Kv, path: &Path, compiler: &str, source: &str, host: bool) -> Result<(), String> {
@@ -180,8 +184,9 @@ fn checked_implementations<'a>(
 ) -> Result<Vec<(&'a Path, RwkernelDecl, Implementation<'a>)>, String> {
     let mut batch = Vec::new();
     for (path, compiler, source, host) in sources {
-        let declaration = machine_declaration(path, source).map_err(|error| format!("{}:{error}", path.display()))?;
-        let implementation = prepare_implementation(&declaration, compiler, source, path, host)
+        let (declaration, files) =
+            implementation_sources(path, source).map_err(|error| format!("{}:{error}", path.display()))?;
+        let implementation = prepare_implementation(files, compiler, source, host)
             .map_err(|error| format!("{}: {error}", path.display()))?;
         batch.push((path, declaration, implementation));
     }
@@ -277,13 +282,11 @@ struct Implementation<'a> {
 }
 
 fn prepare_implementation<'a>(
-    declaration: &RwkernelDecl,
+    SourceFiles { language, files, digest }: SourceFiles,
     compiler: &'a str,
     source: &str,
-    path: &Path,
     host: bool,
 ) -> Result<Implementation<'a>, String> {
-    let SourceFiles { language, files, digest } = implementation_sources(declaration, path, source)?;
     if !matches!((language, compiler), ("c", "clang" | "gcc") | ("rust", "rustc") | ("cuda", "nvcc")) {
         return Err(format!("invalid source language {language} for compiler {compiler}"));
     }

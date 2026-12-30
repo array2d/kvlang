@@ -19,7 +19,7 @@ fn run(arguments: &[String]) -> Result<(), String> {
         [action, paths @ ..] if action == "--digest" && !paths.is_empty() => {
             for path in paths {
                 let digest = source_digest(Path::new(path), &source(path)?)
-                    .map_err(|error| format!("{path}: {error}"))?;
+                    .map_err(|error| format!("{path}:{error}"))?;
                 println!("{}", hex_digest(digest));
             }
         }
