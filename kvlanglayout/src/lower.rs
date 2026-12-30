@@ -135,20 +135,6 @@ fn split_prefix<'a>(s: &'a str) -> (usize, &'a str) {
     (n, rest)
 }
 
-fn value_shape(s: &str) -> (i32, Vec<i32>, String) {
-    if let Some(rest) = s.strip_prefix('[') {
-        if let Some(end) = rest.find(']') {
-            let inner = &rest[..end];
-            let dims: Vec<i32> = inner
-                .split(',')
-                .map(|d| d.trim().parse::<i32>().unwrap_or(0))
-                .collect();
-            return (dims.len() as i32, dims, rest[end + 1..].to_string());
-        }
-    }
-    (0, Vec::new(), s.to_string())
-}
-
 fn atom_matches(a: &str, v: &str) -> bool {
     if a.is_empty() {
         return true;
@@ -157,9 +143,6 @@ fn atom_matches(a: &str, v: &str) -> bool {
     let (vp, vr) = split_prefix(v);
     if ap != vp {
         return false;
-    }
-    if ar == "bool" || vr == "bool" {
-        return ar == vr;
     }
     if super::kvkind::is_map_langtype(&ar)
         || ar == "map"
@@ -173,8 +156,7 @@ fn atom_matches(a: &str, v: &str) -> bool {
     if ar.starts_with("/lib/") || vr.starts_with("/lib/") {
         return ar == vr;
     }
-    let (ndim, dims, kind) = value_shape(vr);
-    crate::langtype::match_langtype(ar, &kind, ndim, &dims)
+    ar == vr || crate::langtype::array_accepts(ar, vr)
 }
 
 fn is_container_type(t: &str) -> bool {

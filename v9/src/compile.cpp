@@ -1,5 +1,4 @@
 #include "fusion/analysis.hpp"
-#include <kvlangxvalue/langtype.h>
 #include <rwkernel_argument.h>
 
 namespace v9 {
@@ -53,11 +52,10 @@ static void bindCallArguments(const Library &library, Kernel &kernel, const Func
             return;
         }
         if (column < 0 && readView(parameter.type)) {
-            if (argument.name == "_" || kvlangXvalueLangtypeMatches({parameter.type.data(), parameter.type.size()},
-                                                                    {argument.type.data(), argument.type.size()}))
-                return;
-            if (argument.type.starts_with("[+]") && parameter.type.starts_with("[]"))
-                throw Unsupported("cannot establish a single array axis for " + step.target);
+            if (argument.name == "_" || argument.type == parameter.type) return;
+            requireFusion(argument.type.starts_with('[') && !library.requiredBodyLength(kernel, parameter.type, argument.type),
+                          "expected a compatible array view for " + step.target);
+            return;
         }
         bindScalarType(argument, parameter.type, column);
     };

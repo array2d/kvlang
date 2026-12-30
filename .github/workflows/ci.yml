@@ -3800,9 +3800,10 @@ jobs:
               def packed_size(*[3]float4/e2m1 #x) -> (*int64 #size) { twelve_bits(*x) -> *size }
               def checked_mask(*[13]bit #input) -> (*int64 #size) { measured(*input) -> *size }
               def mask_size(*[]toggle #input) -> (*int64 #size) { checked_mask(*input) -> *size }
+              def matrix_size(*[4,?]float8/e4m3 #input) -> (*int64 #size) { measured(*input) -> *size }
               def mask() -> () {
                   t/:Tensor/ = {}
-                  _println(mask_size(t/mask), measured(t/weights), xvalue/_langtype(t/weights), packed_size(t/packed))
+                  _println(mask_size(t/mask), matrix_size(t/weights), xvalue/_langtype(t/weights), packed_size(t/packed))
               }
               def bad_mask() -> () {
                   t/:Tensor/ = {}
@@ -3810,7 +3811,7 @@ jobs:
               }""")
               for compiled in (False, True):
                   if compiled:
-                      for name in ("mask_size", "packed_size"):
+                      for name in ("mask_size", "matrix_size", "packed_size"):
                           assert compile_code(name) == f"/lib/_{name}/{processor}"
                   assert execute("mask") == "13 28 [4,7]float8/e4m3 2"
                   assert not execute("bad_mask", success=False)

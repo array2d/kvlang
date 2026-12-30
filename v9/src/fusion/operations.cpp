@@ -1,7 +1,6 @@
 #include "analysis.hpp"
 #include <charconv>
 #include <kvlangxvalue/kvlangxvalue.h>
-#include <kvlangxvalue/langtype.h>
 #include <rwkernel_argument.h>
 
 namespace v9 {
@@ -255,8 +254,7 @@ void analyzeMapMember(const Library &library, Kernel &kernel, Instruction &step)
 }
 
 std::optional<uint64_t> Library::requiredBodyLength(Kernel &kernel, const string &declared, const string &value) const {
-    if (declared == "[]bit" ||
-        kvlangXvalueLangtypeMatches({declared.data(), declared.size()}, {value.data(), value.size()})) return {};
+    if (declared == "[]bit" || declared == value) return {};
     uint64_t bytes;
     auto record = [](void *context, const uint8_t *name, size_t length, const uint8_t *parent, size_t size) {
         auto &parents = static_cast<Kernel *>(context)->typeParents;

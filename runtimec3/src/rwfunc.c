@@ -771,7 +771,7 @@ static int read_operand(Frame *frame, int column, uint8_t *type, uint64_t *value
     if (view && !encoding && *operand.type.data == '[') {
         Slice declared;
         REQUIRE_SUCCESS(parameter_at(frame, parameters, column, &declared, NULL));
-        if (!slot_type_matches(declared, operand.type)) return -EINVAL;
+        REQUIRE_SUCCESS(check_read(frame, declared, operand));
         *type = RWKERNEL_READ_ARRAY;
         *value = (uintptr_t)&view->array;
         return bind_array(operand, &view->array, device);

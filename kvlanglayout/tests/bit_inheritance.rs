@@ -255,3 +255,30 @@ fn type_names_do_not_select_string_operations() {
         assert!(!error.contains("concat"));
     }
 }
+
+#[test]
+fn array_parameters_require_all_possible_shapes_to_fit() {
+    let directory = TempDirectory::new("shape_proof");
+    let mut store = library(&directory);
+    compile(&mut store, "def weight = [4]bit").unwrap();
+    for (index, (expected, actual, accepted)) in [
+        ("[+]", "[2,?]", true),
+        ("[+,2]", "[3,2]", true),
+        ("[+,2]", "[2,3]", false),
+        ("[+,2]", "[?,2]", false),
+        ("[.,.]", "[2,?]", false),
+        ("[.,.]", "[3,2]", true),
+        ("[0]", "[]", false),
+        ("[2,*]", "[2,?]", true),
+        ("[2,?]", "[2]", true),
+        ("[2,?]", "[2,*,3]", false),
+        ("[?,3]", "[3,3,?]", false),
+        ("[]", "[+]", false),
+        ("[]", "[.]", true),
+    ].into_iter().enumerate() {
+        let program = format!("def take{index}(*{expected}weight #x) -> () {{}}\n\
+            def send{index}(*{actual}weight #x) -> () {{ take{index}(*x) }}");
+        let result = compile(&mut store, &program);
+        assert_eq!(result.is_ok(), accepted, "{program}\n{result:?}");
+    }
+}
