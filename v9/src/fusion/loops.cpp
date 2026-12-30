@@ -360,6 +360,10 @@ class Flow {
 };
 
 vector<Kernel> extractRegions(const Library &library, const Function &function, vector<Finding> &missed, uint32_t requestedHeader) {
+    if (!function.localTypeCoordinates.empty()) {
+        missed.push_back({instructionKey(function.name, function.entry), "local langtype changes require whole-function fusion"});
+        return {};
+    }
     return Flow(library, function).extract(missed, requestedHeader);
 }
 }

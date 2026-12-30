@@ -354,7 +354,7 @@ void FunctionLowering::emitInstruction(uint32_t row, const Instruction &step) {
         emitArrayAccess(row, step, arguments);
     } else if (step.function) {
         emitCall(row, step, std::move(arguments));
-    } else {
+    } else if (!step.changesLangtype()) {
         emitScalar(row, step, std::move(arguments));
     }
     for (auto &output : step.writes) {

@@ -79,6 +79,8 @@ struct Instruction {
     vector<Operand> reads, writes;
     vector<uint32_t> successors;
 
+    bool changesLangtype() const { return !function && target == "xvalue/_setlangtype"; }
+
     bool utf32Access() const {
         return utf32Pair(target) || target == "string/_char" || target == "string/_ord" || target == "string/_len" ||
                target == "string/_slice" || (target == "_copy" && reads.size() == 1 &&
@@ -115,6 +117,7 @@ struct Function {
     vector<Finding> retained;
     std::map<uint32_t, vector<string>> continuations;
     std::map<string, uint64_t> frameLocals;
+    std::map<string, std::map<uint8_t, uint64_t>> localTypeCoordinates;
     uint32_t localWords = 0;
     uint16_t frameWords = 0, depthInput = 0;
     LeafReturn leaf;

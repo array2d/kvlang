@@ -231,7 +231,8 @@ static void planContinuations(const Kernel &kernel, Function &function) {
                 const auto &successor = live[next];
                 required.insert(successor.begin(), successor.end());
             }
-            for (auto &output : step.writes) required.erase(output.name);
+            if (!step.changesLangtype())
+                for (auto &output : step.writes) required.erase(output.name);
             if (step.function) {
                 auto child = std::ranges::find(kernel.functions, step.target, &Function::name);
                 for (size_t i = 0; i < step.writes.size(); ++i)
@@ -296,7 +297,10 @@ void analyzeControlFlow(const Kernel &kernel, Function &function, bool region) {
                                : step.target == "ndarray/_shape"   ? RWKERNEL_READ_ARRAY
                                : output.type == "[]char/utf32"     ? RWKERNEL_UTF32_VIEW
                                                                    : scalar(output.type);
-                if (function.frameLocals.try_emplace(name, uint64_t(row) << 32 | (column + 1) << 8 | kind).second)
+                uint64_t coordinate = uint64_t(row) << 32 | (column + 1) << 8 | kind;
+                if (auto local = function.localTypeCoordinates.find(name); local != function.localTypeCoordinates.end())
+                    local->second.try_emplace(kind, coordinate);
+                if (function.frameLocals.try_emplace(name, coordinate).second)
                     function.localWords += kind == RWKERNEL_READ_ARRAY   ? 2 + KVLANG_XVALUE_COMPACT_MAX_AXES
                                            : kind == RWKERNEL_UTF32_VIEW ? 4
                                                                          : 2;

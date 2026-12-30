@@ -93,7 +93,8 @@ static void bindResults(const Function &function, Instruction &step, std::map<st
             requireFusion(output != function.outputs.end(), "nonlocal write " + write.name);
             bindScalarType(write, output->type);
         }
-        if (write.name != "_") bindScalarType(write, types.emplace(write.name, write.type).first->second);
+        if (function.localTypeCoordinates.contains(write.name)) bindScalarType(write, write.type);
+        else if (write.name != "_") bindScalarType(write, types.emplace(write.name, write.type).first->second);
     }
 }
 
@@ -154,6 +155,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
     auto types = parameterTypes(kernel, function, region);
     for (auto &[row, step] : function.rows) {
         try {
+            if (step.changesLangtype()) continue;
             bool text = step.utf32Access();
             bool length = step.target == "xvalue/_bodylen";
             bool member = step.target == "kvlang/_resolvekey" || step.implementation == integerMemberLookup;

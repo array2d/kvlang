@@ -3865,6 +3865,21 @@ jobs:
                   xvalue/_setlangtype() -> x:int64
                   _println(x)
               }
+              def count_views(*int64 #depth, *int64 #divisor) -> (*int64 #count) {
+                  if (*depth == 0) {
+                      1 ÷ *divisor -> *count
+                      return
+                  }
+                  x:int64 = 4607182418800017408
+                  xvalue/_setlangtype() -> x:float64
+                  x = x + 1.0
+                  count_views(*depth - 1, *divisor) -> partial:int64
+                  xvalue/_setlangtype() -> x:int64
+                  if (x == 4611686018427387904) { partial + 1 -> *count }
+                  else { 0 -> *count }
+              }
+              def check_views() -> () { _println(count_views(32, 1)) }
+              def fail_views() -> () { count_views(7, 0) -> result:int64 }
               def copy_number(*int64 #x) -> (*int64 #y) { *x -> *y }
               def relay_number(*int64 #x) -> (*int64 #y) { copy_number(*x) -> *y }
               def wrong_copy() -> () {
@@ -3899,7 +3914,7 @@ jobs:
               }""")
               for compiled in (False, True):
                   if compiled:
-                      for name in ("mask_size", "matrix_size", "packed_size", "copy_number", "relay_number"):
+                      for name in ("mask_size", "matrix_size", "packed_size", "copy_number", "relay_number", "count_views"):
                           assert compile_code(name) == f"/lib/_{name}/{processor}"
                       assert compile_code("_copy") == f"/lib/_copy/{processor}"
                   assert execute("same_type") == "float8/e4m3 1 [2,2]float8/e4m3 4"
@@ -3907,6 +3922,13 @@ jobs:
                                           text=True, capture_output=True, check=True)
                   identifier = re.search(r"paused vid=(\d+)", result.stderr)[1]
                   assert command("bin/kvlang", "resume", store, identifier) == "2.0\n4607182418800017408"
+                  assert execute("check_views") == "33"
+                  failure = subprocess.run(["bin/kvlang", "run", store, "/lib/fail_views"], text=True, capture_output=True)
+                  assert failure.returncode and "/lib/count_views/.text/[4,0]" in failure.stderr, failure
+                  identifier = re.search(r"vid=(\d+)", failure.stderr)[1]
+                  for depth in range(2, 9):
+                      attributes = command("bin/kvspace", "attr", f"/vthread/@uint64:{identifier}/@uint32:{depth}/x")
+                      assert "tag=1\tlen=7\tdata=" + b"float64".hex() in attributes, attributes
                   for name, failed_at in (("wrong_copy", "copy_number"), ("wrong_shape", "copy_packed")):
                       failure = subprocess.run(["bin/kvlang", "run", store, "/lib/" + name], text=True, capture_output=True)
                       assert failure.returncode and not failure.stdout and f"/lib/{failed_at}/.text/[1,0]" in failure.stderr, failure

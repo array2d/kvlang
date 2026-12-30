@@ -408,7 +408,6 @@ static int reserve_local(Frame *frame, const char *name, Slice type, Slot operan
     Slice plan;
     REQUIRE_SUCCESS(local_type_plan(operand, &plan));
     if (!type.length || type.length > count(plan.data)) return -EBADMSG;
-    if (plan.length != 2) return 0;
     uint64_t offset;
     size_t length = strlen(name);
     int status = kvspaceResolveOffset(frame->space, name, length, &frame->stack, KVSPACE_TEXT_STRICT, &offset);
@@ -541,7 +540,7 @@ static int set_local_langtype(Frame *frame) {
     const uint8_t *first = operand.body.data + 5;
     const uint8_t *end = memchr(first, 0, operand.body.length - 5);
     if (!end || end == first || *first == '*' || memchr(first, '/', end - first)) return -EBADMSG;
-    REQUIRE_SUCCESS(operand_key(frame, 1, operand, key, &target, &binding));
+    REQUIRE_SUCCESS(operand_key(frame, 0, operand, key, &target, &binding));
     const char *name = key + frame->directory_length;
     int status = lookup_at(frame->space, &frame->stack, name, &value);
     if (status == KVSPACE_MANAGED) return -EXDEV;
