@@ -371,6 +371,9 @@ fn reinterpretation_preserves_one_local_key_across_type_changes() {
             vector:[]int64 = [0,0,0]
             xvalue/_setlangtype() -> vector:[]float64
             vthread/_abskey(vector) -> pointer:*[3]float64
+            x‥type2:int64 = 8
+            xvalue/_setlangtype() -> x:float64
+            _copy(x‥type2) -> independent:int64
         }").unwrap();
     for (row, column, expected) in [
         (1, 1, "x\0int64"), (2, 0, "xvalue/_setlangtype"), (2, 1, "x\0float64"),
@@ -378,6 +381,7 @@ fn reinterpretation_preserves_one_local_key_across_type_changes() {
         (7, 1, "y\0float8/e4m3"), (8, 1, "y\0float8/e5m2"), (9, 1, "y\0uint8"),
         (11, 1, "matrix\0[2,2]float64"), (12, 1, "vector\0[3]int64"),
         (13, 1, "vector\0[3]float64"), (14, -1, "vector\0[3]float64"),
+        (15, 1, "x‥type2\0int64"), (16, 1, "x\0float64"), (17, -1, "x‥type2\0int64"),
     ] {
         let wire = store.get_one(&format!("/lib/convert/.text/@[2]int32:{row},{column}"));
         assert_eq!(&kvkind::body(&wire)[5..], expected.as_bytes(), "{row},{column}");

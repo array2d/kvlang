@@ -299,7 +299,7 @@ fn step_callee(op: &str, unit: &UnitNames) -> crash_resume::Callee {
 }
 
 fn physical_local(name: &str) -> &str {
-    name.split_once("‥type").map_or(name, |(local, _)| local)
+    name.split_once('<').map_or(name, |(local, _)| local)
 }
 
 fn local_slot_types(a: &AnalyzedFunc) -> HashMap<String, String> {
@@ -2060,7 +2060,7 @@ fn specialize_local(
             instruction.write_types[column].clone_from(&kinds[version]);
         }
         if version == 1 { continue; }
-        let alias = format!("{name}‥type{version}");
+        let alias = format!("{name}<{version}>");
         coordinates.entry(alias.clone()).or_insert_with(|| name.to_owned());
         if let Some(expression) = &mut instruction.expr { rename_local(expression, name, &alias); }
         for output in &mut instruction.writes {
@@ -2500,10 +2500,10 @@ fn check_call_arguments(
     for (index, key) in instruction.writes.iter().enumerate() {
         if key == "_" { continue; }
         if reads.contains(key) {
-            return Err(format!("{name}: key {key} cannot be both input and output. Use one inplace output"));
+            return Err(format!("{name}: key {} cannot be both input and output. Use one inplace output", physical_local(key)));
         }
         if instruction.writes[..index].contains(key) {
-            return Err(format!("{name}: duplicate write key {key} at output {}", index + 1));
+            return Err(format!("{name}: duplicate write key {} at output {}", physical_local(key), index + 1));
         }
     }
     if expression.op == ast::ABSOLUTE_STACK_KEY_OP {
@@ -2633,11 +2633,11 @@ fn check_call_arguments(
         if parameter.inplace && result.split('|').any(|kind| kind.starts_with("[+]"))
             && !lower::deref_value_type(destination).starts_with("[+]")
         {
-            return Err(format!("{name}: TypeError: inplace {write} requires a variable-rank array [+]"));
+            return Err(format!("{name}: TypeError: inplace {} requires a variable-rank array [+]", physical_local(write)));
         }
         if result == "struct" {
             if !super::langtype::valid_structref(destination) {
-                return Err(format!("{name}: 写槽 {write} 必须声明具体结构体类型，例如 p/:Point/"));
+                return Err(format!("{name}: 写槽 {} 必须声明具体结构体类型，例如 p/:Point/", physical_local(write)));
             }
             continue;
         }
