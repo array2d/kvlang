@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <kvspace/kvspace.h>
+#include <kvlang/layout.h>
 #include <kvlang/v9.h>
 #include <kvlangxvalue/key.h>
 #include <kvlangxvalue/kvlangxvalue.h>
@@ -509,6 +510,15 @@ static bool unbound_argument(Slot argument) {
            (argument.body.length == 6 || !argument.body.data[6]);
 }
 
+static int check_read(Slice declared, Slot actual) {
+    if (slot_type_matches(declared, actual.type)) return 0;
+    uint64_t bytes = actual.body.length;
+    int match = kvlangLayoutAcceptsRead(declared.data, declared.length, actual.type.data, actual.type.length,
+                                        actual.storage == KVSPACE_STORAGE_INLINE ? &bytes : NULL);
+    if (match) return 0;
+    return declared.length > 5 && !memcmp(declared.data + declared.length - 4, "]bit", 4) ? -EMSGSIZE : -EINVAL;
+}
+
 static int resolve_reference(Frame *frame, Slot *operand, char *name, Binding *binding) {
     Slice annotation;
     REQUIRE_SUCCESS(operand_key(frame, 0, *operand, name, &annotation, binding));
@@ -521,7 +531,7 @@ static int resolve_reference(Frame *frame, Slot *operand, char *name, Binding *b
         if (!path.length) return -ENOENT;
         REQUIRE_SUCCESS(operand_slot(frame, NULL, path.data, path.length, KVSPACE_KEY_BINARY, operand));
     }
-    return annotation.length && !slot_type_matches(annotation, operand->type) ? -EINVAL : 0;
+    return annotation.length ? check_read(annotation, *operand) : 0;
 }
 
 static int resolve_operand(Frame *frame, int column, Slot *operand, char *key, Binding *binding) {
@@ -931,7 +941,7 @@ typedef struct {
     const Slice *reads, *writes;
 } EntryArguments;
 
-static int check_entry_key(const Frame *frame, Slice path, Slice declared, bool required) {
+static int check_entry_key(const Frame *frame, Slice path, Slice declared, bool reading, bool required) {
     uint64_t count;
     REQUIRE_SUCCESS(kvspaceKeyDecode(path.data, path.length, NULL, KVSPACE_KEY_BINARY, NULL, 0, &count));
     kvspace_segment_t segments[count ? count : 1];
@@ -947,8 +957,10 @@ static int check_entry_key(const Frame *frame, Slice path, Slice declared, bool 
         kvspace_resource_t resource;
         status = slot_read_resource(frame->space, NULL, path.data, path.length, KVSPACE_KEY_BINARY,
                                     &snapshot, &resource, &existing.type);
+        if (!status) existing = (Slot){.type = existing.type, .storage = resource.storage};
     }
     if (status) return status;
+    if (reading) return check_read(declared, existing);
     return slot_type_matches(declared, existing.type) ? 0 : -EINVAL;
 }
 
@@ -972,7 +984,7 @@ static int bind_parameter(const Frame *frame, Frame *caller, int column, const E
             if (!(flags & 1)) return -ENOLINK;
             return store_argument(frame, &frame->stack, column, pointer, NULL, 0);
         }
-        REQUIRE_SUCCESS(check_entry_key(frame, binding.path, declared, column < 0 || (flags & 2)));
+        REQUIRE_SUCCESS(check_entry_key(frame, binding.path, declared, column < 0, column < 0 || (flags & 2)));
         actual = declared;
     } else if (!caller) {
         REQUIRE_SUCCESS(argument_path(frame, column, &binding));
@@ -985,13 +997,14 @@ static int bind_parameter(const Frame *frame, Frame *caller, int column, const E
     } else if (column < 0) {
         Slot input;
         REQUIRE_SUCCESS(resolve_operand(caller, column, &input, source, &binding));
-        actual = input.type;
+        REQUIRE_SUCCESS(check_read(declared, input));
     } else {
         REQUIRE_SUCCESS(instruction_key(caller, column, source, &actual, &binding));
     }
-    if (column > 0) require_write(frame, column, flags);
-    if (actual.length && !slot_type_matches(declared, actual))
-        return -EINVAL;
+    if (column > 0) {
+        require_write(frame, column, flags);
+        if (actual.length && !slot_type_matches(declared, actual)) return -EINVAL;
+    }
     REQUIRE_SUCCESS(encode_key(&binding, source, NULL));
     Slice path = binding.path;
     if (column > 0) {
@@ -1618,8 +1631,8 @@ static int execute_slots(KVLangRuntime *runtime, Frame *frame, const SlotKernel 
     Binding input = {0}, result = {0};
     for (unsigned index = 0; index < reads; ++index) {
         REQUIRE_SUCCESS(resolve_operand(frame, -(int)index - 1, &inputs[index], index ? NULL : source, index ? NULL : &input));
-        if (kernel->execute != rwkernel_cuda_d2h && inputs[index].storage != KVSPACE_STORAGE_INLINE)
-            return -EXDEV;
+        if (inputs[index].storage == KVSPACE_STORAGE_INLINE || kernel->execute == rwkernel_cuda_d2h) continue;
+        if (kernel->execute != rwkernel_xvalue_langtype && kernel->execute != rwkernel_xvalue_bodylen) return -EXDEV;
     }
     if (reads && indexed_map(inputs[0].type)) REQUIRE_SUCCESS(encode_key(&input, source, NULL));
     Slice declared;

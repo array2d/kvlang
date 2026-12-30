@@ -403,8 +403,8 @@ pub extern "C" fn kvlangLayoutDefineRwkernel(
         }
     };
     let r = catch_unwind(|| {
-        let reads = parameters(reads, read_flags, crate::kvkind::OPTIONAL)?;
-        let writes = parameters(writes, write_flags, crate::kvkind::OPTIONAL | crate::kvkind::INPLACE)?;
+        let reads = parameters(reads, read_flags, true)?;
+        let writes = parameters(writes, write_flags, false)?;
         define_rwkernel_core(&dsn, &opcode, reads, writes, variadic != 0)
     });
     match r {
@@ -459,10 +459,11 @@ fn define_rwkernel_core(
     crate::code::write_rwkernel_decl(&mut kv, &signature)
 }
 
-fn parameters(types: Vec<String>, flags: *const u8, allowed: u8) -> Result<Vec<crate::ast::Param>, String> {
+fn parameters(types: Vec<String>, flags: *const u8, reading: bool) -> Result<Vec<crate::ast::Param>, String> {
+    let allowed = if reading { kvkind::OPTIONAL } else { kvkind::OPTIONAL | kvkind::INPLACE };
     types.into_iter().enumerate().map(|(index, ty)| {
         let flags = if flags.is_null() { 0 } else { unsafe { *flags.add(index) } };
-        if flags & !allowed != 0 || !crate::langtype::valid_parameter_target(&ty) {
+        if flags & !allowed != 0 || !crate::langtype::valid_parameter_target(&ty, reading) {
             return Err(format!("invalid parameter {}: {ty}, flags {flags}", index + 1));
         }
         Ok(crate::ast::Param {
@@ -474,6 +475,23 @@ fn parameters(types: Vec<String>, flags: *const u8, allowed: u8) -> Result<Vec<c
             inplace: flags & crate::kvkind::INPLACE != 0,
         })
     }).collect()
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn kvlangLayoutAcceptsRead(
+    declared: *const u8, declared_length: usize, actual: *const u8, actual_length: usize,
+    inline_bytes: *const u64,
+) -> c_int {
+    use crate::langtype::{bit_width, Payload};
+    if declared.is_null() || actual.is_null() {
+        return 0;
+    }
+    let text = |data, length| std::str::from_utf8(std::slice::from_raw_parts(data, length));
+    let (Ok(target), Ok(value)) = (text(declared, declared_length), text(actual, actual_length)) else {
+        return 0;
+    };
+    let payload = inline_bytes.as_ref().map_or(Payload::Device, |bytes| Payload::Inline(*bytes));
+    bit_width(target).is_some_and(|width| width.accepts(value, payload)) as c_int
 }
 
 #[cfg(test)]
@@ -501,9 +519,9 @@ mod tests {
     #[test]
     fn foreign_signatures_require_typed_targets() {
         for target in ["", "*int64", "int64|*float64", "()", "int64|"] {
-            assert!(parameters(vec![target.into()], std::ptr::null(), 0).is_err(), "{target}");
+            assert!(parameters(vec![target.into()], std::ptr::null(), true).is_err(), "{target}");
         }
-        assert!(parameters(vec!["int64|float64".into()], std::ptr::null(), 0).is_ok());
+        assert!(parameters(vec!["int64|float64".into()], std::ptr::null(), true).is_ok());
     }
 
     #[test]

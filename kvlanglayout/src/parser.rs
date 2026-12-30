@@ -765,7 +765,9 @@ impl Parser {
                     Some("`*` 作用于整个类型表达式，不能逐成员写"),
                 (true, _) if !by_ref.is_empty() => Some("读写码参数直接声明目标值类型 T，不使用指针修饰"),
                 (false, _) if !by_ref.starts_with('*') || name.is_empty() => Some("普通函数参数必须写成 *T #nickname"),
-                _ if !crate::langtype::valid_parameter_target(value_type) => Some("unknown type"),
+                _ if value_type.split('|').any(|member| super::langtype::bit_width(member).is_some())
+                    && (!reading || by_ref.len() > 1) => Some("bit 约束只能用于单值读参"),
+                _ if !crate::langtype::valid_parameter_target(value_type, reading) => Some("unknown type"),
                 (false, _) if crate::langtype::has_union(value_type) => Some(if reading {
                     "rwfunc parameter must be a single type"
                 } else {

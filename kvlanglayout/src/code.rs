@@ -2295,7 +2295,7 @@ fn check_call_arguments(
         if actual.is_empty() {
             lower::check_group_name(read, expected)?;
         }
-        if !lower::value_matches(expected, actual) {
+        if !lower::read_matches(expected, actual) {
             let label = if parameter.name.is_empty() { (index + 1).to_string() } else { parameter.name.clone() };
             return Err(format!("{name}: TypeError: cannot pass {actual} to {expected} (parameter {label})"));
         }

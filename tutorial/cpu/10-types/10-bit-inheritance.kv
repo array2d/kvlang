@@ -1,0 +1,29 @@
+// 期望输出:
+//   bool 1
+//   int64 8
+//   float64 8
+//   [2]char/utf8 2
+//   [2,2]int64 32
+def inspect(*[]bit #value) -> () {
+	xvalue/_langtype(*value) -> kind:[]char/utf8
+	xvalue/_bodylen(*value) -> bytes:int64
+	_println(kind, bytes)
+}
+
+def one_bit(*[1]bit #value) -> () {
+	inspect(*value)
+}
+
+def word(*[64]bit #value) -> () {
+	inspect(*value)
+}
+
+def test() -> () {
+	one_bit(true)
+	word(42)
+	word(3.5)
+	text:[2]char/utf8 = "hi"
+	inspect(text)
+	matrix:[2,2]int64 = [1, 2, 3, 4]
+	inspect(matrix)
+}

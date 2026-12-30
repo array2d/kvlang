@@ -98,6 +98,18 @@ pub fn is_none_comparable(t: &str) -> bool {
     !t.is_empty() && !t.starts_with('@')
 }
 
+pub(crate) fn read_matches(declared: &str, actual: &str) -> bool {
+    if !declared.ends_with("]bit") && !declared.contains("]bit|") {
+        return value_matches(declared, actual);
+    }
+    actual.split('|').all(|kind| declared.split('|').any(|target| {
+        match super::langtype::bit_width(target) {
+            Some(width) => width.accepts(kind, super::langtype::Payload::Signature),
+            None => atom_matches(target, kind),
+        }
+    }))
+}
+
 pub fn value_matches(decl: &str, value: &str) -> bool {
     let decl = decl.trim();
     let value = value.trim();

@@ -159,8 +159,86 @@ pub fn valid_langtype(expr: &str) -> bool {
     expr.is_empty() || expr.split('|').all(valid_atom)
 }
 
-pub fn valid_parameter_target(target: &str) -> bool {
-    target.split('|').all(|member| !member.starts_with(['*', '@']) && valid_atom(member))
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BitWidth {
+    Any,
+    Fixed(u64),
+}
+
+pub(crate) fn bit_width(target: &str) -> Option<BitWidth> {
+    let digits = target.strip_prefix('[')?.strip_suffix("]bit")?;
+    if digits.is_empty() {
+        return Some(BitWidth::Any);
+    }
+    if !digits.bytes().all(|digit| digit.is_ascii_digit()) || digits.len() > 1 && digits.starts_with('0') {
+        return None;
+    }
+    digits.parse().ok().map(BitWidth::Fixed)
+}
+
+pub(crate) fn scalar_bits(kind: &str) -> Option<u64> {
+    Some(match kind {
+        "bool" => 1,
+        "char/utf8" | "char/ascii" | "float8/e4m3" | "float8/e5m2" => 8,
+        "float16" | "bfloat16" => 16,
+        "float32" | "char/utf32" => 32,
+        "float64" | "time" | "time/duration" => 64,
+        _ => match super::builtin::int_kind_width(kind) {
+            0 => return None,
+            width => width as u64,
+        },
+    })
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Payload {
+    Signature,
+    Inline(u64),
+    Device,
+}
+
+impl BitWidth {
+    pub(crate) fn accepts(self, actual: &str, payload: Payload) -> bool {
+        if actual.is_empty() || actual.starts_with(['*', '@']) || actual == "ptr" || is_xvaluegroup(actual) {
+            return false;
+        }
+        let Self::Fixed(bits) = self else { return true };
+        if let Some(constraint) = bit_width(actual) {
+            return self == constraint;
+        }
+        let Some((shape, element)) = actual.strip_prefix('[').and_then(|text| text.split_once(']')) else {
+            return scalar_bits(actual) == Some(bits);
+        };
+        let Some(width) = scalar_bits(element) else { return false };
+        if !bits.is_multiple_of(width) {
+            return false;
+        }
+        let mut fixed = width;
+        let mut dynamic = false;
+        for dimension in shape.split(',') {
+            if dimension.is_empty() || matches!(dimension, "." | "+" | "?" | "*") {
+                dynamic = true;
+                continue;
+            }
+            let Some(product) = dimension.parse().ok().and_then(|size| fixed.checked_mul(size)) else {
+                return false;
+            };
+            fixed = product;
+        }
+        if !dynamic {
+            return fixed == bits;
+        }
+        match payload {
+            Payload::Signature => bits.is_multiple_of(fixed),
+            Payload::Inline(bytes) => (bits / width).checked_mul(width.div_ceil(8)) == Some(bytes),
+            Payload::Device => false,
+        }
+    }
+}
+
+pub fn valid_parameter_target(target: &str, reading: bool) -> bool {
+    target.split('|').all(|member| !member.starts_with(['*', '@'])
+        && (valid_atom(member) || reading && bit_width(member).is_some()))
 }
 
 pub fn has_union(expr: &str) -> bool {

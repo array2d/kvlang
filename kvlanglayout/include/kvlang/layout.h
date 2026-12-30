@@ -32,6 +32,9 @@ int kvlangLayoutCode(const char *source, const char *connection, char *entry,
 int kvlangLayoutPrintstack(uint64_t vid, const char *connection, char *output,
                            uint32_t output_capacity, char *error, uint32_t capacity);
 
+int kvlangLayoutAcceptsRead(const uint8_t *declared, size_t declared_length,
+                            const uint8_t *actual, size_t actual_length,
+                            const uint64_t *inline_bytes);
 int kvlangLayoutDefineRwkernel(const char *dsn, const char *opcode,
                            const char *const *read_langtypes, uint32_t read_count,
                            const char *const *write_langtypes, uint32_t write_count,
