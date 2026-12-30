@@ -205,7 +205,7 @@ rwkernel/_max.c 声明 def _max(int64 #left, int64 #right) -> (int64 #result)。
 
 3.9.4 可观察行为包括按接口约定可见的读写、控制流结果、错误和外部交互。
 
-3.9.5 layout 是程序布局器，v9 是优化编译器，runtimec3 是函数解释器和读写码发射器。
+3.9.5 kvlanglayout 是程序布局器，rwkernellayout 是读写码登记器，v9 是优化编译器，runtimec3 是函数解释器和读写码发射器。
 
 3.10　执行等价
 
