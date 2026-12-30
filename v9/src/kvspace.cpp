@@ -359,6 +359,11 @@ void Library::verifyPositions(const Function &function) const {
 }
 
 void Library::verifyDependencies(const Kernel &kernel) const {
+    for (auto &[name, parent] : kernel.typeParents) {
+        auto [type, bytes] = read(library, name.data(), name.size(), KVSPACE_TEXT_STRICT);
+        if (type != "def langtype" || bytes != '\0' + parent + '\0')
+            throw Failure("parent changed during compilation", "stale-entry", "/lib/" + name);
+    }
     for (auto &[source, time] : kernel.sources) {
         auto marker = source.find("/.implementation/");
         if (marker != string::npos) {

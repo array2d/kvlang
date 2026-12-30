@@ -520,12 +520,19 @@ pub unsafe extern "C" fn kvlangLayoutAcceptsRead(
     }
 }
 
+type ParentVisitor = extern "C" fn(*mut std::ffi::c_void, *const u8, usize, *const u8, usize) -> bool;
+
 #[no_mangle]
 pub extern "C" fn kvlangLayoutReadConstraint(
     library: &Kv, declared: *const c_char, actual: *const c_char, bytes: &mut u64,
+    context: *mut std::ffi::c_void, visit: ParentVisitor,
 ) -> c_int {
     use crate::langtype::{read_constraint, ReadConstraint};
-    match read_constraint(cstr(declared), cstr(actual), |name| crate::code::stored_parent(Some(library), name)) {
+    let parent = |name: &str| {
+        let value = crate::code::stored_parent(Some(library), name)?;
+        visit(context, name.as_ptr(), name.len(), value.as_ptr(), value.len()).then_some(value)
+    };
+    match read_constraint(cstr(declared), cstr(actual), parent) {
         Some(ReadConstraint::Proven) => 0,
         Some(ReadConstraint::BodyLength(required)) => {
             *bytes = required;

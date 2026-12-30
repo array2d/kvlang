@@ -3792,13 +3792,17 @@ jobs:
                   mask:[13]toggle
                   other:[14]toggle
                   weights:[4,7]float8/e4m3
+                  packed:[3]float4/e2m1
               }
               def float8/e4m3 = uint8
+              def float4/e2m1 = [4]bit
+              def twelve_bits(*[12]bit #x) -> (*int64 #size) { measured(*x) -> *size }
+              def packed_size(*[3]float4/e2m1 #x) -> (*int64 #size) { twelve_bits(*x) -> *size }
               def checked_mask(*[13]bit #input) -> (*int64 #size) { measured(*input) -> *size }
               def mask_size(*[]toggle #input) -> (*int64 #size) { checked_mask(*input) -> *size }
               def mask() -> () {
                   t/:Tensor/ = {}
-                  _println(mask_size(t/mask), measured(t/weights), xvalue/_langtype(t/weights))
+                  _println(mask_size(t/mask), measured(t/weights), xvalue/_langtype(t/weights), packed_size(t/packed))
               }
               def bad_mask() -> () {
                   t/:Tensor/ = {}
@@ -3806,9 +3810,20 @@ jobs:
               }""")
               for compiled in (False, True):
                   if compiled:
-                      assert compile_code("mask_size") == f"/lib/_mask_size/{processor}"
-                  assert execute("mask") == "13 28 [4,7]float8/e4m3"
+                      for name in ("mask_size", "packed_size"):
+                          assert compile_code(name) == f"/lib/_{name}/{processor}"
+                  assert execute("mask") == "13 28 [4,7]float8/e4m3 2"
                   assert not execute("bad_mask", success=False)
+              command("bin/kvspace", "del", "/lib/float4/e2m1")
+              layout("def float4/e2m1 = uint8")
+              assert not execute("mask", success=False)
+              assert execute("clock") == "1050 time/millis"
+              command("bin/kvspace", "del", "/lib/time/duration")
+              layout("def time/duration = float64")
+              assert not execute("clock", success=False)
+              command("bin/kvspace", "del", "/lib/time/duration")
+              layout("def time/duration = int64")
+              assert execute("clock") == "1050 time/millis"
           PROOF
           python3 -B - <<'BENCHMARK'
           import csv, sys, tempfile

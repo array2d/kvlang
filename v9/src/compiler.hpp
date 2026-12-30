@@ -138,6 +138,7 @@ struct Kernel {
     std::deque<Function> functions;
     vector<Implementation> implementations;
     vector<std::pair<string, int64_t>> sources;
+    std::map<string, string> typeParents;
     std::set<uint32_t> exits;
     bool region() const { return !exits.empty(); }
     size_t originalRows(const Function &function) const {
@@ -190,8 +191,8 @@ class Library {
     bool inplace(const string &base, int32_t column) const;
     string implementationTarget(const string &name) const;
     void bindBuiltin(Kernel &kernel, const string &name) const;
-    void bindBodyLength(Operand &operand, const string &constraint) const;
-    std::optional<uint64_t> requiredBodyLength(const string &declared, const string &value) const;
+    void bindBodyLength(Kernel &kernel, Operand &operand, const string &constraint) const;
+    std::optional<uint64_t> requiredBodyLength(Kernel &kernel, const string &declared, const string &value) const;
     bool find(const string &key) const;
     const string &fieldType(const string &key) const { return definition(key).first; }
     string text(const string &key, const string &expected = "[]char/utf8") const;

@@ -24,6 +24,7 @@ std::array<uint8_t, 32> Library::compilationDigest(const Kernel &kernel, const u
     if (!kernel.standalone() && kernel.functions.front().frameWords)
         hash.add(diagnostics.recursiveBudget.has_value(), diagnostics.recursiveBudget.value_or(0));
     hash.addRange(kernel.sources);
+    hash.addRange(kernel.typeParents);
     for (auto &function : kernel.functions) {
         hash.add(function.name, function.entry, definition("/lib/" + function.name + "/.src"));
         if (kernel.region() && &function == &kernel.functions.front()) {
@@ -155,6 +156,14 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
         sources.push_back(0);
     }
     attribute(RWKERNEL_ATTRIBUTE_SOURCE_CTIMES, sources);
+    Bytes parents;
+    for (auto &[name, parent] : kernel.typeParents) {
+        parents.insert(parents.end(), name.begin(), name.end());
+        parents.push_back(0);
+        parents.insert(parents.end(), parent.begin(), parent.end());
+        parents.push_back(0);
+    }
+    attribute(RWKERNEL_ATTRIBUTE_TYPE_PARENTS, parents);
     attribute(RWKERNEL_ATTRIBUTE_TAIL_CALLS, tail);
     if (kernel.region()) {
         auto &entry = kernel.functions.front();

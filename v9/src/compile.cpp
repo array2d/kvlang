@@ -31,7 +31,7 @@ static std::map<string, string> parameterTypes(const Kernel &kernel, Function &f
     return types;
 }
 
-static void bindCallArguments(const Library &library, const Function &function, const Function &callee, Instruction &step) {
+static void bindCallArguments(const Library &library, Kernel &kernel, const Function &function, const Function &callee, Instruction &step) {
     requireFusion(step.reads.size() == callee.inputs.size() && step.writes.size() == callee.outputs.size(),
                   "wrong argument count for " + step.target);
     auto bind = [&](Operand &argument, const Operand &parameter, int column) {
@@ -43,12 +43,12 @@ static void bindCallArguments(const Library &library, const Function &function, 
         if (column > 0 && parameter.type == "[]char/utf32" && (argument.name == "_" || argument.type == parameter.type))
             return;
         if (column < 0 && (parameter.bodyLength || loopInput(parameter.type) == RWKERNEL_BODY_LENGTH)) {
-            library.bindBodyLength(argument, parameter.type);
+            library.bindBodyLength(kernel, argument, parameter.type);
             return;
         }
         if (column < 0 && !argument.type.empty() && !loopInput(argument.type) && argument.name != "_" &&
             (parameter.scalarView || scalar(parameter.type))) {
-            requireFusion(!library.requiredBodyLength(parameter.type, argument.type), "expected a scalar parent");
+            requireFusion(!library.requiredBodyLength(kernel, parameter.type, argument.type), "expected a scalar parent");
             argument.scalarView = parameter.scalarView ? parameter.scalarView : scalar(parameter.type);
             return;
         }
@@ -197,7 +197,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
                     lower(library, kernel, callee, active);
                     child = std::ranges::find(kernel.functions, step.target, &Function::name);
                 }
-                bindCallArguments(library, function, *child, step);
+                bindCallArguments(library, kernel, function, *child, step);
             }
             bindResults(function, step, types);
         } catch (Failure &failure) {

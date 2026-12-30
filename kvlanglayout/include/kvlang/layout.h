@@ -2,6 +2,7 @@
 #define KVLANG_LAYOUT_H
 
 #include <stddef.h>
+#include <stdbool.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -34,7 +35,9 @@ int kvlangLayoutPrintstack(uint64_t vid, const char *connection, char *output,
 
 typedef size_t (*KVLangTypeParent)(const void *context, const uint8_t *name, size_t length, const uint8_t **parent);
 int kvlangLayoutStorageBytes(const void *context, KVLangTypeParent parent, const char *actual, uint32_t *bytes);
-int kvlangLayoutReadConstraint(const LayoutLibrary *library, const char *declared, const char *actual, uint64_t *bytes);
+typedef bool (*KVLangParentVisitor)(void *context, const uint8_t *name, size_t length, const uint8_t *parent, size_t size);
+int kvlangLayoutReadConstraint(const LayoutLibrary *library, const char *declared, const char *actual, uint64_t *bytes,
+                               void *context, KVLangParentVisitor visit);
 int kvlangLayoutAcceptsRead(const void *context, KVLangTypeParent parent,
                             const uint8_t *declared, size_t declared_length,
                             const uint8_t *actual, size_t actual_length,

@@ -254,23 +254,29 @@ void analyzeMapMember(const Library &library, Kernel &kernel, Instruction &step)
     bindScalarType(step.reads[1], "int64", -2);
 }
 
-std::optional<uint64_t> Library::requiredBodyLength(const string &declared, const string &value) const {
+std::optional<uint64_t> Library::requiredBodyLength(Kernel &kernel, const string &declared, const string &value) const {
     if (declared == "[]bit" ||
         kvlangXvalueLangtypeMatches({declared.data(), declared.size()}, {value.data(), value.size()})) return {};
     uint64_t bytes;
-    int check = kvlangLayoutReadConstraint(layout, declared.c_str(), value.c_str(), &bytes);
+    auto record = [](void *context, const uint8_t *name, size_t length, const uint8_t *parent, size_t size) {
+        auto &parents = static_cast<Kernel *>(context)->typeParents;
+        string key(reinterpret_cast<const char *>(name), length);
+        std::string_view type(reinterpret_cast<const char *>(parent), size);
+        return parents.try_emplace(std::move(key), type).first->second == type;
+    };
+    int check = kvlangLayoutReadConstraint(layout, declared.c_str(), value.c_str(), &bytes, &kernel, record);
     requireFusion(check >= 0, "cannot prove " + declared + " from " + value + " without a concrete shape");
     if (check) return bytes;
     return {};
 }
 
-void Library::bindBodyLength(Operand &operand, const string &constraint) const {
+void Library::bindBodyLength(Kernel &kernel, Operand &operand, const string &constraint) const {
     if (operand.name == "_") return;
     auto type = loopInput(operand.type);
     requireFusion(!rwkernel_group_binding(type), "a group has no single payload");
     requireFusion(type || utf32Literal(operand) || (!operand.isMember() && operand.name.starts_with("*[0,-")),
                   "no payload view for " + operand.type);
-    operand.requiredBytes = requiredBodyLength(constraint, operand.type);
+    operand.requiredBytes = requiredBodyLength(kernel, constraint, operand.type);
     operand.bodyLength = type != RWKERNEL_BODY_LENGTH;
 }
 
@@ -297,7 +303,7 @@ void analyzeOperation(const Library &library, Kernel &kernel, Instruction &step)
                           library.parameter(base, -1) == "[]bit" && library.parameter(base, 1) == "int64",
                       "expected xvalue/_bodylen([]bit) -> (int64)");
         library.bindBuiltin(kernel, name);
-        library.bindBodyLength(step.reads.front(), "[]bit");
+        library.bindBodyLength(kernel, step.reads.front(), "[]bit");
         bindScalarType(step.writes.front(), "int64", 1);
         return;
     }

@@ -33,6 +33,7 @@ typedef struct RWKernel {
     MathFunction *math;
     const uint8_t *signature;
     KVLangSlice region_bindings;
+    KVLangSlice type_parents;
     const char *digest;
     RWKernelArgument (*dispatch)(const uint64_t *, const uint8_t *);
     struct RWKernel *next;
