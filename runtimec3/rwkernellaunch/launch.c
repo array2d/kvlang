@@ -271,7 +271,11 @@ static int prepare_code(KVLangRuntime *runtime, RWKernelRequest request, bool lo
     const uint8_t *parents;
     uint16_t parent_length;
     kvspaceXvalueGetAttr(wire, total, RWKERNEL_ATTRIBUTE_TYPE_PARENTS, &parents, &parent_length);
-    RWKernel *kernel = calloc(1, sizeof *kernel + name_size + counts_length - 5 + binding_length + parent_length);
+    const uint8_t *exact;
+    uint16_t exact_length;
+    kvspaceXvalueGetAttr(wire, total, RWKERNEL_ATTRIBUTE_EXACT_INPUTS, &exact, &exact_length);
+    if (exact_length && exact_length != (counts[0] | counts[1] << 8)) return -EBADMSG;
+    RWKernel *kernel = calloc(1, sizeof *kernel + name_size + counts_length - 5 + binding_length + parent_length + exact_length);
     if (!kernel)
         return -ENOMEM;
     kernel->name = strcpy((char *)(kernel + 1), name);
@@ -292,6 +296,8 @@ static int prepare_code(KVLangRuntime *runtime, RWKernelRequest request, bool lo
         kernel->type_parents.data = memcpy(signature + counts_length - 5 + binding_length, parents, parent_length);
         kernel->type_parents.length = parent_length;
     }
+    if (exact_length)
+        kernel->exact_inputs = memcpy(signature + counts_length - 5 + binding_length + parent_length, exact, exact_length);
     status = bind_sources(runtime->kvspace, library, kernel, image.target, sources, sources_length);
     if (!status && !matches_owner(kernel, request.owner)) status = -ENOEXEC;
     if (!status) status = check_sources(runtime->kvspace, kernel, image.target);
@@ -440,6 +446,7 @@ int rwkernel_dispatch(KVLangRuntime *runtime, const RWKernel *kernel, const uint
                 (!rwkernel_measurement(allowed) && !reads[index]))
                 return -EINVAL;
         } else if (types) {
+            if (types[index] == RWKERNEL_XVALUE && (!bindings || !bindings->frame)) return -EINVAL;
             if (allowed == RWKERNEL_ISNULLPTR) allowed = RWKERNEL_BOOL;
             if (!rwkernel_accepts(allowed, types[index], reads[index]))
                 return -EINVAL;

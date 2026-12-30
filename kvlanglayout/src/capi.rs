@@ -113,10 +113,13 @@ fn visit_definition(
                     ("", kind, 0)
                 }
                 Cell::Literal(kind, bytes) => {
-                    let bits = match bytes {
-                        [value] => *value as u64,
-                        bytes if bytes.len() == 8 => u64::from_le_bytes(bytes.try_into().unwrap()),
-                        _ => 0,
+                    let bits = match (kind, bytes) {
+                        ("bool", [value]) => *value as u64,
+                        ("int64" | "float64", bytes) if bytes.len() == 8 => u64::from_le_bytes(bytes.try_into().unwrap()),
+                        _ => {
+                            characters = std::borrow::Cow::Borrowed(bytes);
+                            0
+                        }
                     };
                     ("", kind, bits)
                 }
@@ -463,7 +466,7 @@ fn parameters(types: Vec<String>, flags: *const u8, reading: bool) -> Result<Vec
     let allowed = if reading { kvkind::OPTIONAL } else { kvkind::OPTIONAL | kvkind::INPLACE };
     types.into_iter().enumerate().map(|(index, ty)| {
         let flags = if flags.is_null() { 0 } else { unsafe { *flags.add(index) } };
-        if flags & !allowed != 0 || !crate::langtype::valid_parameter_target(&ty, reading) {
+        if flags & !allowed != 0 || !crate::langtype::valid_parameter_target(&ty) {
             return Err(format!("invalid parameter {}: {ty}, flags {flags}", index + 1));
         }
         Ok(crate::ast::Param {

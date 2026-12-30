@@ -37,7 +37,7 @@ bool primitive(const string &name) {
 }
 
 static bool accepts(const string &allowed, const string &type) {
-    return ("|" + allowed + "|").find("|" + type + "|") != string::npos;
+    return allowed == "[]bit" || ("|" + allowed + "|").find("|" + type + "|") != string::npos;
 }
 
 void bindScalarType(Operand &operand, const string &expected, int column) {
@@ -52,6 +52,7 @@ void bindScalarType(Operand &operand, const string &expected, int column) {
 }
 
 uint8_t argumentMask(const string &type) {
+    if (type == "[]bit") return RWKERNEL_XVALUE;
     uint8_t mask = 0;
     size_t start = 0;
     for (;;) {
@@ -95,12 +96,10 @@ Implementation readImplementation(const Library &library, Kernel &kernel, const 
                   base + ": expected fixed inputs and one scalar output");
     unsigned count = uint8_t(signature[0]) | (uint8_t(signature[1]) << 8);
     Implementation entry{name, library.parameter(base, 1), library.sources(name), {}, {}};
-    argumentMask(entry.result);
-    entry.unionResult = entry.result.contains('|');
+    entry.unionResult = argumentMask(entry.result) == RWKERNEL_XVALUE || entry.result.contains('|');
     for (unsigned i = 1; i <= count; ++i) {
         auto type = library.parameter(base, -int(i));
-        argumentMask(type);
-        entry.unions.push_back(type.contains('|'));
+        entry.unions.push_back(argumentMask(type) == RWKERNEL_XVALUE || type.contains('|'));
         entry.inputs.push_back(std::move(type));
     }
     if (std::ranges::none_of(kernel.sources, [&](const auto &item) { return item.first == dependency; }))

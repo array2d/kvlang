@@ -148,6 +148,11 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
                 type = entry.inplace.contains(output.name) ? RWKERNEL_INPLACE_ARRAY : RWKERNEL_WRITE_ARRAY;
             slot(output, type);
         }
+        if (!entry.exactInputs.empty()) {
+            Bytes exact;
+            for (const auto &input : entry.inputs) exact.push_back(entry.exactInputs.contains(input.name));
+            attribute(RWKERNEL_ATTRIBUTE_EXACT_INPUTS, exact);
+        }
         for (auto row : entry.tail) append(tail, row);
     }
     attribute(RWKERNEL_ATTRIBUTE_SIGNATURE, signature);

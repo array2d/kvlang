@@ -58,6 +58,7 @@ pub struct AnalyzedFunc {
     slot_types: Vec<Vec<String>>,
     slots: HashMap<String, String>,
     string_literals: HashMap<(usize, usize), String>,
+    literal_bodies: HashMap<usize, (String, Vec<u8>)>,
 }
 
 pub struct CheckedFile {
@@ -738,6 +739,7 @@ fn analyze_func(
         .map_err(|e| format!("{}: {e}", fn_.sig.name))?;
     check_jumps(&seq, &labels).map_err(|e| format!("{}: {e}", fn_.sig.name))?;
     let mut string_literals = HashMap::new();
+    let mut literal_bodies = HashMap::new();
     let mut slot_types: Vec<Vec<String>> = Vec::with_capacity(seq.len());
     let mut slot_coord = parameter_coordinates(&fn_.sig);
     annotate_slot_types(
@@ -780,7 +782,11 @@ fn analyze_func(
                 write_slot_type(inst, index, write, &param_langtype, &source_langtypes, &declared,
                                 &declared_source, &type_sets, structs, &stable)
             }).collect();
-            check_call_arguments(inst, sigs, external, &mut bind_string, slot_type, &mut outputs).map_err(at)?;
+            if let Some(literal) = typed_literal(inst, &outputs, external).map_err(at)? {
+                literal_bodies.insert(row, literal);
+            } else {
+                check_call_arguments(inst, sigs, external, &mut bind_string, slot_type, &mut outputs).map_err(at)?;
+            }
             let (_, reads) = inst.flat();
             for slot in reads.iter().chain(&inst.writes) {
                 if slot_coord.contains_key(slot) || slot.starts_with('"') || slot == "_" { continue; }
@@ -840,6 +846,7 @@ fn analyze_func(
         slot_types,
         slots: slot_coord,
         string_literals,
+        literal_bodies,
         crash_resume: None,
     })
 }
@@ -1518,6 +1525,14 @@ fn visit_instructions(
     }
 
     for (i, inst) in seq.iter().enumerate() {
+        if let Some((kind, body)) = a.literal_bodies.get(&i) {
+            let row = i as u32 + 1;
+            let target = param_slot(param_coord, &inst.writes[0]);
+            emit(row, 0, Cell::Call(false, "_copy", 1, 1, 0, inst.pos))?;
+            emit(row, -1, Cell::Literal(kind, body))?;
+            emit(row, 1, Cell::Slot(target, &a.slot_types[i][0], 0))?;
+            continue;
+        }
         visit_instruction(
             |column, cell| emit(i as u32 + 1, column, cell),
             |column| a.string_literals.get(&(i, column)).map(String::as_str),
@@ -1791,6 +1806,7 @@ pub fn declare_rwkernel(kv: &mut Kv, signature: &FuncSig, registering: bool) -> 
 }
 
 pub fn unchanged_declaration(kv: &Kv, signature: &FuncSig, registering: bool) -> Result<bool, String> {
+    signature.check_bit_writes()?;
     let opcode = signature.name.as_str();
     if !symbol::rwkernel_instruction_has_prefix(opcode) || symbol::rwkernel_instruction_basename(opcode) == "_" {
         return Err(format!("{opcode}: 读写码名称末段必须以 _ 开头且不能仅为 _"));
@@ -2263,6 +2279,38 @@ fn map_member_path(kind: &str, member: &str) -> Result<String, String> {
     Ok(ffi::pointer_text(&encoded)[1..].to_string())
 }
 
+fn typed_literal(
+    instruction: &Instruction, outputs: &[String], external: &Externals,
+) -> Result<Option<(String, Vec<u8>)>, String> {
+    let ([target], Some(expression)) = (outputs, instruction.expr.as_ref()) else { return Ok(None) };
+    if instruction.writes[0] == "_" { return Ok(None); }
+    let literal = match &expression.args[..] {
+        [argument] if expression.call_kind == ast::CallKind::Rwkernel && expression.call_name() == "_copy" => argument,
+        _ => expression,
+    };
+    let named = super::langtype::named_element(target).is_some();
+    let mut kind = target.clone();
+    if literal.is_array_literal() {
+        let Some((shape, element)) = target.split_once(']') else { return Ok(None) };
+        if !named && (!super::langtype::valid_scalar(element) || matches!(element, "int64" | "float64")) {
+            return Ok(None);
+        }
+        if matches!(shape, "[" | "[+") {
+            kind = format!("[{}]{element}", literal.args.len());
+        }
+        if literal.op == "[]" && literal.args.is_empty() && kind.starts_with("[0]") {
+            return Ok(Some((kind, Vec::new())));
+        }
+    } else if !literal.is_leaf() || !matches!(literal.lit, ast::LitKind::LitInt | ast::LitKind::LitFloat | ast::LitKind::LitBool)
+        || !(named || builtin::is_num_kind(target) || target == "bool")
+    {
+        return Ok(None);
+    }
+    let bytes = lower::field_body(&kind, Some(literal), |name| external.parent(name))
+        .map_err(|error| format!("TypeError: {kind}: {error}"))?;
+    Ok(Some((kind, bytes)))
+}
+
 fn check_call_arguments(
     instruction: &Instruction,
     signatures: &lower::SigTable,
@@ -2325,6 +2373,30 @@ fn check_call_arguments(
             None => return Ok(()),
         },
     };
+    if name == "_copy" {
+        let ([source], [target]) = (&reads[..], outputs) else {
+            return Err("_copy requires one input and one output".into());
+        };
+        if source == "_" || instruction.writes[0] == "_" {
+            return Err("_copy: _ requires an optional parameter".into());
+        }
+        let actual = if source.starts_with('"') && target.starts_with('[') && lower::is_string_kind(target) {
+            target.clone()
+        } else if let Some((kind, _)) = adapted_literal_slot(instruction, 0, source)? {
+            kind
+        } else {
+            let literal = lower::literal_slot_type(source);
+            if literal.is_empty() { slot_type(source) } else { literal }
+        };
+        let actual = if source.starts_with('*') { lower::deref_value_type(&actual) } else { &actual };
+        if target.is_empty() || target == "[]bit" { actual.clone_into(target); }
+        if !lower::read_matches("[]bit", actual, false, |key| external.parent(key))
+            || !lower::value_matches(target, actual) || super::langtype::bit_width(target).is_some()
+        {
+            return Err(format!("_copy: TypeError: cannot copy {actual} to {target}, expected identical xvalue types"));
+        }
+        return Ok(());
+    }
     let count = signature.params.len();
     let fixed = count - usize::from(signature.dynamic());
     if reads.len() < fixed || (!signature.dynamic() && reads.len() != count) {
@@ -2503,7 +2575,7 @@ fn visit_instruction<'a>(
         }
         let ty = input_type(r);
         let literal_type = if opcode == "_copy" {
-            target_type.strip_prefix("[]").unwrap_or(target_type)
+            target_type
         } else {
             string_literal(j).unwrap_or("")
         };

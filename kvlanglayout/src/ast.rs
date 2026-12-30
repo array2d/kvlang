@@ -132,6 +132,21 @@ pub(crate) fn param_decl(p: &Param) -> String {
 }
 
 impl FuncSig {
+    pub(crate) fn check_bit_writes(&self) -> Result<(), &'static str> {
+        if self.name == "_copy" {
+            let value = |parameter: &Param| parameter.ty == "[]bit" && parameter.by_ref.is_empty()
+                && !parameter.optional && !parameter.inplace;
+            if !matches!((&self.params[..], &self.returns[..]), ([input], [output]) if value(input) && value(output)) {
+                return Err("expected def _copy([]bit #value) -> ([]bit #result)");
+            }
+        } else if self.returns.iter().any(|parameter|
+            parameter.ty.split('|').any(|kind| super::langtype::bit_width(kind).is_some()))
+        {
+            return Err("只有同型复制 _copy 允许使用 []bit 写参");
+        }
+        Ok(())
+    }
+
     pub fn sig_string(&self, prefix: &str) -> String {
         let mut sb = String::new();
         sb.push_str(prefix);
@@ -373,7 +388,7 @@ pub fn leaf(v: &str) -> Expr {
         args: Vec::new(),
         val: v.to_string(),
         quote: 0,
-        lit: LitKind::LitNone,
+        lit: if matches!(v, "true" | "false") { LitKind::LitBool } else { LitKind::LitNone },
     }
 }
 

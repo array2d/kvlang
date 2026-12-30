@@ -104,7 +104,7 @@ struct Function {
     vector<Operand> inputs, outputs;
     std::map<string, Operand> localGroups;
     std::map<uint32_t, Instruction> rows;
-    std::set<string> optional, inplace, conditionalLocals, recovery;
+    std::set<string> optional, inplace, conditionalLocals, recovery, exactInputs;
     std::set<Coordinate> unprovenReads;
     std::map<string, uint32_t> unprovenWrites;
     bool writesElements = false, traceTail = false, writesAtReturn = false;

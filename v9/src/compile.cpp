@@ -97,6 +97,31 @@ static void bindResults(const Function &function, Instruction &step, std::map<st
     }
 }
 
+static void bindCopyTypes(const Kernel &kernel, Function &function) {
+    auto requireExact = [&](const Operand &operand) {
+        if (!operand.isMember() && std::ranges::find(function.inputs, operand.name, &Operand::name) != function.inputs.end())
+            function.exactInputs.insert(operand.name);
+    };
+    for (const auto &[row, step] : function.rows)
+        if (!step.function && step.target == "_copy") requireExact(step.reads.front());
+    size_t previous;
+    do {
+        previous = function.exactInputs.size();
+        for (const auto &[row, step] : function.rows) {
+            if (!step.function) continue;
+            const auto &callee = *std::ranges::find(kernel.functions, step.target, &Function::name);
+            for (size_t index = 0; index < step.reads.size(); ++index) {
+                const auto &parameter = callee.inputs[index], &argument = step.reads[index];
+                if (!callee.exactInputs.contains(parameter.name) || argument.name == "_") continue;
+                if (argument.type != parameter.type)
+                    throw Unsupported(step.target + " copies " + parameter.type + " but the original key is " + argument.type,
+                                      instructionKey(function.name, row, -int(index + 1)));
+                requireExact(argument);
+            }
+        }
+    } while (function.exactInputs.size() != previous);
+}
+
 static void selectInputViews(Function &function) {
     for (auto &input : function.inputs) {
         if (scalar(input.type) || loopInput(input.type) == RWKERNEL_BODY_LENGTH) continue;
@@ -212,6 +237,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
             throw;
         }
     }
+    bindCopyTypes(kernel, function);
     selectInputViews(function);
     analyzeControlFlow(kernel, function, region);
     active.erase(function.name);

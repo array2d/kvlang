@@ -576,17 +576,24 @@ def select_read(*[4]float64 #data, *bool #element) -> (*int64 #result) {
 def metadata(*[4]float64 #data) -> () {
     _println(xvalue/_langtype(*data), size_of_tensor(*data), checked_size(*data), select_read(*data, false))
 }
-def content(*[4]float64 #data) -> () { _println(select_read(*data, true)) }"""
+def content(*[4]float64 #data) -> () { _println(select_read(*data, true)) }
+def copy_tensor(*[4]float64 #source) -> (*[4]float64 #target) { _copy(*source) -> *target }
+def host_tensor() -> (*[4]float64 #target) { [1.0, 2.0, 3.0, 4.0] -> *target }"""
     subprocess.run([layout, "/dev/stdin", store], input=source, text=True, check=True)
     bindings = ["--read=/weights"]
+    execute(store, "/lib/host_tensor", bindings=["--write=/host_tensor"])
     for compiled in range(1 + compile_cpu):
         if compiled:
-            for name in ("size_of", "size_of_tensor", "checked_size", "select_read"):
+            for name in ("size_of", "size_of_tensor", "checked_size", "select_read", "_copy"):
                 subprocess.run([project / "bin/v9", "compile", store, "/lib/" + name], check=True)
         assert execute(store, "/lib/metadata", bindings=bindings) == ["[4]float64 32 32 32"]
         execute(store, "/lib/descriptor_size", error="[bit-width]", bindings=bindings)
         site = execute(store, "/lib/content", error="[tensor-storage]", bindings=bindings)
         assert "/lib/select_read/.text/" in site, site
+        for source_key, target in (("/weights", "/host_tensor"), ("/host_tensor", "/weights")):
+            site = execute(store, "/lib/copy_tensor", error="[tensor-storage]",
+                           bindings=["--read=" + source_key, "--write=" + target])
+            assert "/lib/copy_tensor/.text/[1,0]" in site, site
 
 
 def verify_shared_tensor(store, handle, compile_cpu):

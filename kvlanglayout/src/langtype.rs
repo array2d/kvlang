@@ -234,9 +234,9 @@ pub(crate) fn read_constraint(
     })
 }
 
-pub fn valid_parameter_target(target: &str, reading: bool) -> bool {
+pub fn valid_parameter_target(target: &str) -> bool {
     target.split('|').all(|member| !member.starts_with(['*', '@'])
-        && (valid_atom(member) || reading && bit_width(member).is_some()))
+        && (valid_atom(member) || bit_width(member).is_some()))
 }
 
 pub fn has_union(expr: &str) -> bool {

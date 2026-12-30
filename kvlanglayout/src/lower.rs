@@ -90,7 +90,7 @@ fn concat_result_encoding(operand_types: &[String]) -> Option<String> {
         .then(|| format!("[]char/{encoding}"))
 }
 
-fn is_string_kind(t: &str) -> bool {
+pub(crate) fn is_string_kind(t: &str) -> bool {
     char_encoding_of(t).is_some()
 }
 
@@ -2953,15 +2953,18 @@ fn check_assignable(target: &str, rhs: &str, diags: &mut Vec<Diagnostic>) {
         }
         return;
     }
-    if target.starts_with('[') || target.contains('/') {
-        if rhs != target {
-            push_write_diag(diags, format!("TypeError: cannot assign {rhs} to {target}"));
-        }
+    if (target.starts_with('[') || target.contains('/') || super::langtype::named_element(target).is_some())
+        && !value_matches(target, rhs)
+    {
+        push_write_diag(diags, format!("TypeError: cannot assign {rhs} to {target}"));
     }
 }
 
 fn check_rhs(target: &str, e: &Expr, rhs: &str, nullable: bool, diags: &mut Vec<Diagnostic>) {
     if e.is_leaf() {
+        if super::langtype::named_element(target).is_some() && matches!(e.lit, LitKind::LitInt | LitKind::LitFloat | LitKind::LitBool) {
+            return;
+        }
         if check_literal(target, e, diags) {
             return;
         }

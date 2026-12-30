@@ -11,6 +11,7 @@ fn library(directory: &TempDirectory) -> Kv {
         include_str!("../../rwkernel/xvalue/_bodylen.c"),
         include_str!("../../rwkernel/_println.c"),
         include_str!("../../rwkernel/_add.c"),
+        include_str!("../../rwkernel/_copy.c"),
         include_str!("../../rwkernel/ndarray/_at.c"),
         include_str!("../../rwkernel/struct/_new.c"),
     ] {
@@ -293,4 +294,52 @@ fn a_float_literal_needs_a_decimal_point_even_with_an_exponent() {
     }
     compile(&mut store, "def Scalars/ { amount:float64 = 5.6e1\n small:float32 = -1.0E-4 }").unwrap();
     assert_eq!(kvkind::body(&store.get_one("/lib/Scalars/amount")), 56.0_f64.to_le_bytes());
+}
+
+#[test]
+fn copy_binds_one_concrete_type() {
+    let directory = TempDirectory::new("same_type_copy");
+    let mut store = library(&directory);
+    compile(&mut store, "def float8/e4m3 = uint8
+        def float8/e5m2 = uint8
+        def Weight = float8/e4m3
+        def Probability = float32
+        def Flag = bool
+        def encode() -> () {
+            x:float8/e4m3 = 56
+            _copy(x) -> y:float8/e4m3
+            z:Weight = 255
+            probability:Probability = 0.5
+            flag:Flag = true
+            bytes:[2]Weight = [56, 255]
+            bytes -> other:[2]Weight
+        }").unwrap();
+    for (row, kind, body) in [
+        (1, "float8/e4m3", vec![56]), (3, "Weight", vec![255]),
+        (4, "Probability", 0.5f32.to_le_bytes().to_vec()), (5, "Flag", vec![1]),
+        (6, "[2]Weight", vec![56, 255]),
+    ] {
+        let key = format!("/lib/encode/.text/@[2]int32:{row},-1");
+        assert_eq!(store.langtype_of(&key), kind);
+        assert_eq!(kvkind::body(&store.get_one(&key)), body);
+    }
+    for statement in [
+        "x:Weight = -1", "x:Weight = 256", "x:Weight = 56.0", "x:Probability = 1",
+        "x:Flag = 1", "x:Weight = true", "x:[2]Weight = [1,256]",
+        "_copy(a) -> b:uint8", "_copy(a) -> b:Weight", "_copy(a) -> b:float8/e5m2",
+        "a -> b:uint8", "a -> b:Weight", "a -> b:float8/e5m2",
+        "raw:uint8 = 56\n raw -> b:float8/e4m3", "raw:uint8 = 56\n _copy(raw) -> b:float8/e4m3",
+        "_copy(1) -> b:float64", "_copy(a) -> a",
+    ] {
+        let program = format!("def bad() -> () {{ a:float8/e4m3 = 56\n {statement} }}");
+        assert!(compile(&mut store, &program).is_err(), "{statement}");
+        assert!(store.get_one("/lib/bad/").is_empty());
+    }
+    for declaration in [
+        "def _copy([]bit) -> (inplace []bit)", "def _copy([]bit) -> (optional []bit)",
+        "def _copy([]bit...) -> ([]bit)", "def _copy([8]bit) -> ([]bit)",
+        "def _copy(uint8) -> ([]bit)", "def library/_copy([]bit) -> ([]bit)",
+    ] {
+        assert!(parser::parse_rwkernel_declaration(declaration).is_err(), "{declaration}");
+    }
 }

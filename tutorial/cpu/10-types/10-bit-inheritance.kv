@@ -41,6 +41,7 @@ def test() -> () {
 	inspect(text)
 	matrix:[2,2]int64 = [1, 2, 3, 4]
 	inspect(matrix)
-	sample/:Sample/ = {}
-	read_byte(sample/encoded)
+	x:float8/e4m3 = 56
+	_copy(x) -> encoded:float8/e4m3
+	read_byte(encoded)
 }

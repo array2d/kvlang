@@ -32,6 +32,7 @@ typedef struct RWKernel {
     uint16_t frame_words, depth_input, recovery;
     MathFunction *math;
     const uint8_t *signature;
+    const uint8_t *exact_inputs;
     KVLangSlice region_bindings;
     KVLangSlice type_parents;
     const char *digest;
@@ -88,9 +89,11 @@ int rwkernel_parameters(void *space, const RWKernel *kernel, RWKernelParameter *
 bool rwkernel_tail_call(KVLangRuntime *runtime, RWKernelRequest request, uint32_t row);
 
 static inline bool rwkernel_accepts(uint8_t allowed, uint8_t actual, uint64_t bits) {
-    return (allowed & actual) && (actual == RWKERNEL_INT64 || actual == RWKERNEL_FLOAT64 || actual == RWKERNEL_UTF32 ||
-                                  actual == RWKERNEL_UTF8 || actual == RWKERNEL_ASCII ||
-                                  (actual == RWKERNEL_BOOL && bits <= 1));
+    if (actual == RWKERNEL_XVALUE) return allowed == RWKERNEL_XVALUE && bits;
+    return (allowed == RWKERNEL_XVALUE || (allowed & actual)) &&
+           (actual == RWKERNEL_INT64 || actual == RWKERNEL_FLOAT64 || actual == RWKERNEL_UTF32 ||
+            actual == RWKERNEL_UTF8 || actual == RWKERNEL_ASCII ||
+            (actual == RWKERNEL_BOOL && bits <= 1));
 }
 
 static inline bool rwkernel_array_parameter(uint8_t type) {

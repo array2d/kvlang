@@ -36,13 +36,14 @@ pub(crate) fn parse_in_library(src: &str, library: Option<&crate::Kv>) -> Result
     let mut p = Parser::new(src);
     let f = p.parse_file();
     let defined: std::collections::HashSet<_> = f.types.iter().map(ast::TypeDecl::qualified_name).collect();
-    for (name, position) in std::mem::take(&mut p.references) {
-        if !defined.contains(&name) && !library.is_some_and(|store| {
-            store.langtype_of(&keytree::lib_symbol(&name)) == crate::kvkind::KIND_DEF_LANGTYPE
+    for (target, position) in std::mem::take(&mut p.references) {
+        let name = super::langtype::named_element(&target).unwrap();
+        if !defined.contains(name) && !library.is_some_and(|store| {
+            store.langtype_of(&keytree::lib_symbol(name)) == crate::kvkind::KIND_DEF_LANGTYPE
         }) {
             let context = if f.structs.iter().flat_map(|declaration| &declaration.fields)
                 .any(|field| field.ty == name) { "struct field: " } else { "" };
-            p.error_at(position, format!("{context}unknown type {name:?}"));
+            p.error_at(position, format!("{context}unknown type {target:?}"));
         }
     }
     for d in &mut p.errors {
@@ -480,6 +481,7 @@ impl Parser {
     }
 
     fn parse_signature(&mut self, name: String) -> FuncSig {
+        let position = self.peek().pos;
         let mut names = std::collections::HashMap::new();
         let params = self.parse_parameters(&name, true, &mut names);
         let arrow = self.expect(Kind::Arrow);
@@ -488,7 +490,11 @@ impl Parser {
         }
         self.skip_newlines();
         let returns = self.parse_parameters(&name, false, &mut names);
-        FuncSig { name, params, returns }
+        let signature = FuncSig { name, params, returns };
+        if let Err(error) = signature.check_bit_writes() {
+            self.error_at(position, error.into());
+        }
+        signature
     }
 
     fn parse_definition(&mut self, file: &mut ast::File, package: &str, comments: Vec<String>) {
@@ -548,8 +554,8 @@ impl Parser {
     }
 
     fn named_type(&mut self, target: &str, position: Pos) -> bool {
-        let Some(name) = super::langtype::named_element(target) else { return false };
-        self.references.entry(name.to_owned()).or_insert(position);
+        if super::langtype::named_element(target).is_none() { return false; }
+        self.references.entry(target.to_owned()).or_insert(position);
         true
     }
 
@@ -789,8 +795,8 @@ impl Parser {
                 (true, _) if !by_ref.is_empty() => Some("读写码参数直接声明目标值类型 T，不使用指针修饰"),
                 (false, _) if !by_ref.starts_with('*') || name.is_empty() => Some("普通函数参数必须写成 *T #nickname"),
                 _ if value_type.split('|').any(|member| super::langtype::bit_width(member).is_some())
-                    && (!reading || by_ref.len() > 1) => Some("bit 约束只能用于单值读参"),
-                _ if !crate::langtype::valid_parameter_target(value_type, reading)
+                    && by_ref.len() > 1 => Some("bit 约束只能用于单值读参"),
+                _ if !crate::langtype::valid_parameter_target(value_type)
                     && (kernel || !self.named_type(value_type, start.pos)) => Some("unknown type"),
                 (false, _) if crate::langtype::has_union(value_type) => Some(if reading {
                     "rwfunc parameter must be a single type"
@@ -1837,7 +1843,9 @@ fn expr_is_scalar_lit(e: &Expr) -> bool {
 }
 
 fn write_type_ok(wt: &str, scalar_lit: bool, array_lit: bool) -> bool {
-    if scalar_lit {
+    if super::langtype::named_element(wt).is_some() {
+        true
+    } else if scalar_lit {
         super::langtype::is_plain_kind(wt)
     } else if array_lit {
         super::langtype::valid_langtype(wt)
