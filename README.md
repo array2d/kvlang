@@ -351,15 +351,21 @@ Use [`for (fahr in data/)`](tutorial/cpu/03-control/for.kv) to iterate over valu
 **`time/` / `time/duration/` / `random/`:** `now` `sub` `add` `before` `after`; `nanos` `millis` `seconds` `minutes` `hours` and the `as_*` forms; `uint64` `int63` `intn`
 **`vthread/`**  `_abskey` `_stackid` `_stackkey` `_vid`
 
-`runtimec3` accesses only KVSpace. The host runs terminal operations on the CPU.
+`runtimec3` accesses only KVSpace. The host handles standard streams through `stdio/`. Load [stdlib/print.kv](stdlib/print.kv) for `print` and `println` on standard output and `stdio/printerror` and `stdio/printerrorln` on standard error.
 
 ```kv
-print(x,…)              // no spaces, no newline
-println(x,…)            // space-separated, newline
-cerr(x,…)               // like println, to stderr
-printf(fmt,…)           // C-style: %d %i %u %o %x %X %f %e %g %c %s %%; no newline
-line = input(prompt)   // read one line of stdin
+def test() -> () {
+    print("name? ")
+    (line:[]char/utf32, hasline:bool) = stdio/_readline()
+    if (hasline) {
+        println("Hello", line)
+    } else {
+        stdio/printerrorln("End of input")
+    }
+}
 ```
+
+`stdio/_readline()` strips the line ending. A blank line returns `("", true)`. End of input returns `("", false)`. Read errors stop execution. Use `stdio/_printf` for C-style formatting on standard output.
 
 Use `ndarray/_reinterpret` to read the same bytes with a different element type. Use `string/_encode` to convert text between encodings. The [standard library](stdlib/) composes these operations in KVLang.
 

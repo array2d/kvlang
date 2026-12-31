@@ -10,7 +10,7 @@
 set -eu
 work=$(mktemp -d)
 store="shm://$work/library"
-bin/rwkernellayout "$store" clang rwkernel/_max.c rwkernel/stdout/_write.c
+bin/rwkernellayout "$store" clang rwkernel/_max.c rwkernel/stdio/_write.c
 bin/kvlanglayout stdlib/print.kv "$store" >/dev/null
 bin/kvlanglayout /dev/stdin "$store" <<'KV'
 lib math/ {
@@ -34,7 +34,7 @@ KVSPACE="$store" bin/kvspace tree /lib/math/
 
 两次标准输出均为 `0 7`。调用处始终写 `math/positive_part`。第一次解释其函数体，第二次发射已发布的 `math/_positive_part`。单独编译 `_max` 并非前置条件。v9 能从 KVSpace 取得它的 C 实现并内联。
 
-`println` 是标准库的变参普通函数。v9 遇到变参调用时结束当前融合区，调用后的计算可独立融合。runtimec3 把变参数量保存在栈帧中，按原键向 `stdout/_write` 转发各读槽。宿主按每个键的具体类型完成格式化后才开始输出。
+`println` 是标准库的变参普通函数。v9 遇到变参调用时结束当前融合区，调用后的计算可独立融合。runtimec3 把变参数量保存在栈帧中，按原键向 `stdio/_write` 转发各读槽。宿主按每个键的具体类型完成格式化后才开始输出。
 
 `check` 分析可编译性。`compile --no-publish` 运行编译流程，保留空间中已有的产物。`compile` 默认发布。以下命令沿用上面的连接。
 

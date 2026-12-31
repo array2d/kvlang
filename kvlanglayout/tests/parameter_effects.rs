@@ -47,7 +47,7 @@ def pair(*int64 #number, *bool #flag, *float64 #weight) -> () {
     relay(*number, *flag, *weight)
 }
 def numbers(*int64... #items) -> () {
-    stdout/_write(\",\", \"\", *items...)
+    stdio/_write(\",\", \"\", *items...)
 }
 def samples() -> () {
     println()
@@ -64,12 +64,12 @@ def samples() -> () {
     assert_eq!(library.langtype_of("/lib/relay/.text/@[2]int32:1,0"), "rwfunc");
     assert_eq!(library.langtype_of("/lib/println/.text/@[2]int32:1,0"), "rwkernel");
     assert!(printlib(&mut library, "/lib/relay").contains("println(*[0,-1], *[0,-2]...)"));
-    assert!(printlib(&mut library, "/lib/println").contains("stdout/_write(\" \", \"\\n\", *[0,-1]...)"));
+    assert!(printlib(&mut library, "/lib/println").contains("stdio/_write(\" \", \"\\n\", *[0,-1]...)"));
     assert!(library.get_one("/lib/println/.param/@[2]int32:0,-2").is_empty());
     for body in [
         "println(*tail)", "println(tail...)", "println(*first...)", "println(*tail..., *first)",
         "if (isnullptr(tail)) { println() }", "x:int64 = xvalue/_bodylen(*tail...)",
-        "stdout/_write(\"\", *tail...)", "numbers(*tail...)", "numbers(1, true)",
+        "stdio/_write(\"\", *tail...)", "numbers(*tail...)", "numbers(1, true)",
         "println(_)", "println(None)", "group/:'int64'int64 = {}\nprintln(group/)",
         "x:int64 = 7\np:*int64 = vthread/_abskey(x)\nprintln(p)",
     ] {

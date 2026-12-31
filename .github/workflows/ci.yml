@@ -757,7 +757,7 @@ jobs:
               loop.row = 0;
               assert(compilevthreadloop(&compiler, &loop) == -EINVAL);
               assert(kvlangV9Compile(&compiler, name, 0, 1) == -ESTALE);
-              assert(kvlangV9Compile(&compiler, "/lib/stdout/_write", 0, 0) == -ENOTSUP);
+              assert(kvlangV9Compile(&compiler, "/lib/stdio/_write", 0, 0) == -ENOTSUP);
               assert(kvlangV9Compile(&compiler, "/lib/", 0, 0) == -EINVAL);
               assert(artifacts == 0);
               assert(kvlangV9Compile(&compiler, name, 0, 0) == 0);
@@ -1832,7 +1832,7 @@ jobs:
               println()
               relay_values(7)
               print("left", "right")
-              stdout/_write("::", "!\n", 3, true, "中文", 1.25)
+              stdio/_write("::", "!\n", 3, true, "中文", 1.25)
               a:[3]int64 = [1,2,3]
               b:[2,2]float64 = [1.25...]
               empty:[]int64 = []
@@ -1846,7 +1846,7 @@ jobs:
           }
           def elapsed int64
           def write_times(*int64... #times) -> () {
-              stdout/_write("", "", "not written", *times...)
+              stdio/_write("", "", "not written", *times...)
           }
           def unsupported_tail() -> () {
               duration:elapsed = 23
@@ -2073,7 +2073,7 @@ jobs:
           assert run().stdout == "8 42\n"
           for path in Path("rwkernel").glob("*.h"):
               (work/path.name).write_bytes(path.read_bytes())
-          for name in ("_int64", "stdout/_write", "_add"):
+          for name in ("_int64", "stdio/_write", "_add"):
               original = Path("rwkernel", name + ".c")
               alternate = work / original.name
               alternate.write_bytes(original.read_bytes() + b"\n")
@@ -2264,10 +2264,12 @@ jobs:
           assert (folder/"done").read_bytes()==b'bcdbcd' and not (folder/"source").exists()
           assert result.stdout.strip()=='0 6 bcd 3 3 0 true true done ["a","done","source"] 0'
           layout(r"""def test() -> (/lib/) {
-           input:[]char/utf32 = _input("enter:")
+           print("enter:")
+           (input:[]char/utf32, hasline:bool) = stdio/_readline()
+           _assert(hasline)
            print(input, "!")
-           _cerr("oops")
-           _printf(" %03d\n", 9)
+           stdio/printerrorln("oops")
+           stdio/_printf(" %03d\n", 9)
            checked:[]char/utf32 = kvlang/_vet("def greeting() -> () {}")
            formatted:[]char/utf32 = kvlang/_format("def greeting() -> () {}")
            (/lib/, entry:[]char/utf32) = kvlang/_layout(formatted)
@@ -2277,7 +2279,38 @@ jobs:
           }""")
           result=command('bin/kvlang','run',store,'/lib/test',source='好\n')
           assert result.stdout.startswith("enter:好! 009\nok def greeting") and result.stdout.count("def greeting")>=2
-          assert "status=host" in result.stdout and "oops" in result.stderr
+          assert "status=host" in result.stdout and result.stderr.endswith("oops\n")
+          layout(r"""def streams() -> () {
+              stdio/printerror("error", 9)
+              stdio/printerrorln("|", true, "消息")
+              stdio/_writeerror(",", ";", 7, 9.25)
+              while (true) {
+                  (line:[]char/utf32, hasline:bool) = stdio/_readline()
+                  if (!hasline) { break }
+                  println(line)
+              }
+          }
+          def pair() -> () {
+              (first:[]char/utf32, readfirst:bool) = stdio/_readline()
+              (second:[]char/utf32, readsecond:bool) = stdio/_readline()
+              println(readfirst, first, readsecond, second)
+          }""")
+          for data, expected in (("", ""), ("\n", "\n"), ("a\0b\r\n\n好", "a\0b\n\n好\n")):
+              result = command("bin/kvlang","run",store,"/lib/streams",source=data)
+              assert result.stdout == expected, result
+              assert re.fullmatch(r"vid=\d+\nerror9\| true 消息\n7,9.25;", result.stderr), result
+          invalid = subprocess.run(["bin/kvlang","run",store,"/lib/pair"],input=b"\xff\n",capture_output=True,timeout=20)
+          assert invalid.returncode and not invalid.stdout and b"[invalid-encoding]" in invalid.stderr, invalid
+          reader, writer = os.pipe()
+          with os.fdopen(reader, "rb") as lines:
+              with os.fdopen(writer, "wb") as output:
+                  output.write(b"one\ntwo\n")
+              paused = subprocess.run(["bin/kvlang","run",store,"/lib/pair","--pauseafterinstructions=1"],
+                                      stdin=lines, text=True, capture_output=True, check=True, timeout=20)
+              identifier = re.search(r"paused vid=(\d+)", paused.stderr)[1]
+              result = subprocess.run(["bin/kvlang","resume",store,identifier],
+                                      stdin=lines, text=True, capture_output=True, check=True, timeout=20)
+              assert result.stdout == "true one true two\n", result
           layout("""def install(*[]char/utf32 #source) -> (/lib/, *[]char/utf32 #result) {
            (/lib/, *result) = kvlang/_layout(*source)
           }
@@ -2547,7 +2580,7 @@ jobs:
                   entry = Path(directory) / (leaf + ".c")
                   entry.write_text(source)
                   command("bin/rwkernellayout", store, "clang", entry, success=success)
-              command("bin/rwkernellayout",store,"clang","rwkernel/stdout/_write.c","rwkernel/_max.c")
+              command("bin/rwkernellayout",store,"clang","rwkernel/stdio/_write.c","rwkernel/stdio/_writeerror.c","rwkernel/_max.c")
               spec = Path("stdlib/kvlang/spec/corespec.txt").read_text()
               definition = textwrap.dedent(re.search(r"(?m)^    lib math/ .*\n(?:    .*\n|\n)*", spec)[0])
               example = """def test() -> () {
@@ -2908,7 +2941,7 @@ jobs:
                   assert failed.returncode and "/lib/read_missing/.text/[1,0]" in failed.stderr and "[unbound-parameter]" in failed.stderr, failed
               with tempfile.TemporaryDirectory() as folder:
                   numbers = "shm://"+folder+"/numbers"
-                  command("bin/rwkernellayout",numbers,"clang","rwkernel/stdout/_write.c",*sorted(Path("rwkernel").glob("_*.c")))
+                  command("bin/rwkernellayout",numbers,"clang","rwkernel/stdio/_write.c","rwkernel/stdio/_writeerror.c",*sorted(Path("rwkernel").glob("_*.c")))
                   command("bin/kvlanglayout", "stdlib/print.kv", numbers)
                   command("bin/kvlanglayout","/dev/stdin",numbers,source="""def arithmetic(*float64 #a, *float64 #b) -> (*float64 #difference,*float64 #quotient,*float64 #negative) {
                       *difference = *a - *b
@@ -3627,7 +3660,7 @@ jobs:
                                   '#include <stdint.h>\n#include "operation.h"').replace("0 - value : value", "0 - value : value + EXTRA"))
               first.write_text('#include "constant.h"\n')
               second.write_text("#define EXTRA 4\n")
-              command("bin/rwkernellayout",store,"clang",absolute,"rwkernel/stdout/_write.c")
+              command("bin/rwkernellayout",store,"clang",absolute,"rwkernel/stdio/_write.c","rwkernel/stdio/_writeerror.c")
               command("bin/kvlanglayout", "stdlib/print.kv", store)
               chain = """def basic(*int64 #x) -> (*int64 #out) { *out = _abs(*x) }
               def forward(*int64 #x) -> (*int64 #out) { *out = basic(*x) }

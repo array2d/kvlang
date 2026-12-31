@@ -196,7 +196,8 @@ def main() -> () {
 
 ## 按需查阅
 
-- `line:[]char/utf32 = _input(prompt)` 读取一行。`print` 直接输出各参数，不加空格或换行。
+- 用 `print(prompt)` 输出提示，再用 `(line:[]char/utf32, hasline:bool) = stdio/_readline()` 读一行。空行的 `hasline` 为 `true`，输入结束时为 `false`。
+- `stdio/printerror` 和 `stdio/printerrorln` 写标准错误，分隔和换行规则分别与 `print` 和 `println` 相同。`stdio/_printf("%03d", 9)` 向标准输出写入 `009`。
 - `if` 可接 `else if` 和 `else`。循环支持 `break` 和 `continue`。
 - 整数用 `_abs(value)`、`_min(left, right)`、`_max(left, right)`。浮点用 `_pow(base, exponent)`、`_exp(value)`、`_log(value)`。时间戳用 `timestamp:int64 = time/_now()`，单位为纳秒。
 - `string/_cmp(left, right) == 0` 判断内容相等。`string/_formatint(value, 10)` 生成十进制文本。

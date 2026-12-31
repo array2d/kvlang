@@ -153,12 +153,12 @@ static int put_text(HostCall *call, const char *text, size_t length) {
     return store_text(call->space, (HostKey){.root = output->binding.path}, text, length);
 }
 
-static int print_values(FILE *stream, const HostOperand *values, unsigned count,
-                        const HostOperand *separator, const HostOperand *ending) {
+static int print_values(FILE *stream, const HostCall *call) {
+    const HostOperand *separator = call->inputs, *ending = separator + 1;
     flockfile(stream);
-    for (unsigned index = 0; index < count; ++index) {
-        if (index) fwrite(separator->text, 1, separator->length, stream);
-        fwrite(values[index].text, 1, values[index].length, stream);
+    for (unsigned index = 2; index < call->reads; ++index) {
+        if (index > 2) fwrite(separator->text, 1, separator->length, stream);
+        fwrite(call->inputs[index].text, 1, call->inputs[index].length, stream);
     }
     fwrite(ending->text, 1, ending->length, stream);
     int status = fflush(stream) || ferror(stream) ? -EIO : 0;
@@ -457,7 +457,8 @@ static int execute(KVLangRuntime *runtime, const Invocation *invocation, const c
             case -EIDRM: reason = "the CUDA allocation is no longer held [stale-device-memory]"; break;
             case -EBUSY: reason = "virtual thread is in use [vthread-busy]"; break;
             case -EMSGSIZE: reason = "input encoding width does not match [n]bit [bit-width]"; break;
-            case -EILSEQ: reason = "xvalue/_setlangtype requires matching local storage and a valid target encoding [langtype-mismatch]"; break;
+            case -EILSEQ: reason = "invalid character encoding [invalid-encoding]"; break;
+            case KVLANG_LANGTYPE_MISMATCH: reason = "xvalue/_setlangtype requires matching local storage and a valid target encoding [langtype-mismatch]"; break;
             case -EPROTOTYPE: reason = "_copy requires identical concrete types and shapes [copy-type]"; break;
             case -EXDEV: reason = "tensor storage mismatch, use cuda/_h2d for CUDA or cuda/_d2h for CPU [tensor-storage]"; break;
             case -ENODATA: reason = "required output was not written before return [missing-write]"; break;
@@ -580,6 +581,7 @@ int main(int count, char **arguments) {
 #endif
         return 2;
     }
+    if (invocation.limited) setbuf(stdin, NULL);
     KVLangRuntime runtime = {0};
     invocation.compiler = (KVLangV9Compiler){
         .library = kvlangLayoutOpenLibrary(arguments[2], &runtime.kvspace),

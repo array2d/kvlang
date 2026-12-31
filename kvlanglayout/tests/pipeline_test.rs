@@ -169,11 +169,11 @@ fn kernel_names_are_independent_of_declarations_and_function_names() {
     support::load_print(&mut library);
     compile(
         &mut library,
-        "def add() -> () {\nreturn\n}\ndef probe() -> () {\nadd()\nn:int64 = _add(1, 2)\n_foo()\nvendor/_future()\nvendor/_other()\nprintln(n)\nprint(n)\n_cerr(n)\n}\n",
+        "def add() -> () {\nreturn\n}\ndef probe() -> () {\nadd()\nn:int64 = _add(1, 2)\n_foo()\nvendor/_future()\nvendor/_other()\nprintln(n)\nprint(n)\nstdio/_writeerror(\"\", \"\", n)\n}\n",
     ).unwrap();
     for (index, name) in [
         "add", "_add", "_foo", "vendor/_future", "vendor/_other",
-        "println", "print", "_cerr", "_return",
+        "println", "print", "stdio/_writeerror", "_return",
     ].iter().enumerate() {
         let key = format!("/lib/probe/.text/@[2]int32:{},0", index + 1);
         assert_eq!(library.langtype_of(&key), if matches!(*name, "add" | "println" | "print") { "rwfunc" } else { "rwkernel" });

@@ -349,15 +349,21 @@ return                      // 无返回值
 **`time/` / `time/duration/` / `random/`：** `now` `sub` `add` `before` `after`；`nanos` `millis` `seconds` `minutes` `hours` 及各 `as_*` 形式；`uint64` `int63` `intn`
 **`vthread/`**  `_abskey` `_stackid` `_stackkey` `_vid`
 
-`runtimec3` 只访问 KVSpace。宿主在 CPU 上执行终端操作。
+`runtimec3` 只访问 KVSpace。宿主通过 `stdio/` 处理标准流。加载 [stdlib/print.kv](stdlib/print.kv) 后，`print` 和 `println` 写标准输出，`stdio/printerror` 和 `stdio/printerrorln` 写标准错误。
 
 ```kv
-print(x,…)              // 无空格、无换行
-println(x,…)            // 空格分隔、换行
-cerr(x,…)               // 同 println，写 stderr
-printf(fmt,…)           // C 风格：%d %i %u %o %x %X %f %e %g %c %s %%；不换行
-line = input(prompt)   // 读一行 stdin
+def test() -> () {
+    print("name? ")
+    (line:[]char/utf32, hasline:bool) = stdio/_readline()
+    if (hasline) {
+        println("Hello", line)
+    } else {
+        stdio/printerrorln("End of input")
+    }
+}
 ```
+
+`stdio/_readline()` 去掉行尾换行符。空行返回 `("", true)`，输入结束返回 `("", false)`，读取错误会中止执行。需要用 C 风格格式串写标准输出时，调用 `stdio/_printf`。
 
 按不同元素类型解释相同字节使用 `ndarray/_reinterpret`，字符串转码使用 `string/_encode`。[标准库](stdlib/) 用 KVLang 组合这些操作。
 

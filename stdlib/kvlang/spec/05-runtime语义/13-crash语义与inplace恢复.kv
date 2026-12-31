@@ -40,7 +40,7 @@ The operation table in `crash_resume.rs` describes writes to bound output keys a
 - `value = ndarray/_at(a, i)` reads one element and writes a scalar.
 - `random/*`, `time/now`, `vthread/pc` are volatile (replayed only as the crashed step itself);
   `vthread/create/run/call/setstatus`, `kvspace/watch`, `debugger` are opaque (never replayed);
-- `println`, `print`, `cerr` read their operands and write stdout only; replay repeats them.
+- `stdio/_readline` consumes external input and is volatile. `stdio/_write` and `stdio/_printf` write to standard output. `stdio/_writeerror` writes to standard error. Replaying a write can repeat its output.
 
 Any other op, a catalog row without an entry, and every declared or extern rwkernel (this unit or
 the store) are unverified: they may read and write any storage, all read operands may be

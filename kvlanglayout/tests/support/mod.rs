@@ -42,7 +42,11 @@ pub fn declare(library: &mut kvlanglayout::Kv, signature: &str) {
 }
 
 pub fn load_print(library: &mut kvlanglayout::Kv) {
-    let source = include_str!("../../../rwkernel/stdout/_write.c");
-    declare(library, source.lines().next().unwrap().strip_prefix("// ").unwrap());
+    for source in [
+        include_str!("../../../rwkernel/stdio/_write.c"),
+        include_str!("../../../rwkernel/stdio/_writeerror.c"),
+    ] {
+        declare(library, source.lines().next().unwrap().strip_prefix("// ").unwrap());
+    }
     kvlanglayout::compile(library, include_str!("../../../stdlib/print.kv")).unwrap();
 }

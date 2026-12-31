@@ -68,14 +68,14 @@ rwkernel 不再分 Core/Ext class：native 与扩展都以
 锚例：`tutorial/cpu/13-stdlib/`（`ndarray`、`math`、`string` 等）、
 `tutorial/cpu/04-ndarray/`（`xvalue_meta.kv`、`ndarray_reinterpret.kv`、`ndarray_shape.kv`）。
 
-## `print` / `println` / `cerr` / `printf` / `input` 不是 native
+## 标准流
 
-**规范要点**：`print`、`println`、`cerr`、`printf`、`input` **不在** myrwkernelcaps——它们是 **term
-runtime 的 rwkernel
-（经 def rwkernel 路由，`/lib/<op>` kind=`def rwkernel`）**，经派发链第 4 级 `notinmyrwkernelcaps`
-命中（见
-[[runtime开发规范]]）。term 扩展与中央 runtime 同进程，就地 `ResolveRead` + display 直写宿主
-stdout/stderr。实现**不得**把这五个 opcode 当 myrwkernelcaps 内处理。浮点值的
-显示文本按 [[成员访问]]「浮点文本」规则，与成员键同源。
+`stdio/` 中的读写码由宿主执行。`runtimec3` 只访问 KVSpace。提示文本由调用方先用 `print` 输出。
+
+- `stdio/_readline()` 把一行文本和是否读到该行分别写到两个键。空行返回空文本和 true，输入结束返回空文本和 false，读取失败终止执行。
+- `stdio/_write` 和 `stdio/_writeerror` 分别向标准输出和标准错误写入。前两个读参是分隔符和结尾，后续变参按原键的实际类型格式化。
+- `stdio/_printf` 按 C 风格格式串写标准输出。
+
+`stdlib/print.kv` 定义普通函数 `print`、`println`、`stdio/printerror`、`stdio/printerrorln`。前两者写标准输出，后两者写标准错误。以 `ln` 结尾的函数用空格分隔各值并在最后换行，其余函数直接拼接。
 	"####
 }

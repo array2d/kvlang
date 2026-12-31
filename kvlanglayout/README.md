@@ -43,7 +43,7 @@ kvlanglayout 按名称末段区分调用类别，无需运行时清单。普通�
 调用时栈帧中的 `[0,±i]` 绑定调用方原键。读写形参都可用 `#` 声明别名。普通函数省略修饰时，布局器沿可达控制流推导读写效果。手写读写码由实现者声明，左侧默认 `r`，右侧默认 `W`。
 读侧可写 `r`、`R`，写侧可写 `w`、`W`、`rw`、`rW`、`Rw`、`RW`。小写表示许可，大写还要求每条正常返回路径都完成该操作。先写后读算读，传递原键和 `isnullptr` 不算读。`optional` 位于标记之前，只影响绑定。
 
-最后一个读参可声明为变参，如 `def println(*[]bit... #values) -> ()`。它接受零个或多个单值，调用方每个原键仍各占一个负列。函数体用 `stdout/_write(" ", "\n", *values...)` 将整组转发到另一个变参的末尾。布局器逐项检查实参类型和读权限。变参不能加 `optional`，也不能单独解引用。
+最后一个读参可声明为变参，如 `def println(*[]bit... #values) -> ()`。它接受零个或多个单值，调用方每个原键仍各占一个负列。函数体用 `stdio/_write(" ", "\n", *values...)` 将整组转发到另一个变参的末尾。布局器逐项检查实参类型和读权限。变参不能加 `optional`，也不能单独解引用。
 
 分支合并时，许可取并集，保证取交集。循环计入零次执行的路径。子调用按参数位映射到原键，递归调用从可证明的正常返回开始求不动点。显式标记若禁止可能的访问，或要求无法证明的访问，布局失败。请先登记读写码再布局调用方。修改读写契约后须重新布局调用方。
 
@@ -69,7 +69,7 @@ def install(*[]char/utf32 #source) -> (/lib/, *[]char/utf32 #result) {
 
 ```bash
 store="shm://$(mktemp -d)/library"
-bin/rwkernellayout "$store" clang rwkernel/kvlang/_layout.c rwkernel/string/_len.c rwkernel/stdout/_write.c rwkernel/_copy.c
+bin/rwkernellayout "$store" clang rwkernel/kvlang/_layout.c rwkernel/string/_len.c rwkernel/stdio/_write.c rwkernel/stdio/_writeerror.c rwkernel/_copy.c
 bin/kvlanglayout stdlib/print.kv "$store" >/dev/null
 bin/kvlanglayout /dev/stdin "$store" <<'KV'
 def prepare() -> (/lib/) {
@@ -137,7 +137,7 @@ bin/kvlang run "$store" /lib/inspect
 
 ```sh
 store="shm://$(mktemp -d)/library"
-bin/rwkernellayout "$store" clang rwkernel/stdout/_write.c
+bin/rwkernellayout "$store" clang rwkernel/stdio/_write.c rwkernel/stdio/_writeerror.c
 bin/kvlanglayout stdlib/print.kv "$store" >/dev/null
 bin/rwkernellayout "$store" nvcc tutorial/cuda/_add.cu
 bin/kvlanglayout tutorial/cuda/01-add.kv "$store"

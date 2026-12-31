@@ -3190,7 +3190,7 @@ mod tests {
     #[test]
     fn call_slots_use_target_type() {
         let (_store, mut kv) = test_library("call_kind");
-        compile(&mut kv, "def caller() -> () {\ny:int64 = callee(1)\n_cerr(y)\n}\ndef callee(*int64 #x) -> (*int64 #r) {\n*r = *x\n}\n").unwrap();
+        compile(&mut kv, "def caller() -> () {\ny:int64 = callee(1)\nstdio/_writeerror(\"\", \"\", y)\n}\ndef callee(*int64 #x) -> (*int64 #r) {\n*r = *x\n}\n").unwrap();
         assert_eq!(
             kvkind::kind(
                 &kv.get_one("/lib/caller/.text/@[2]int32:1,0"),
@@ -3211,7 +3211,7 @@ mod tests {
         );
         assert_eq!(
             kvkind::counts(&kv.get_one("/lib/caller/.text/@[2]int32:2,0")),
-            (1, 0, false)
+            (3, 0, false)
         );
         compile(&mut kv, "def later() -> () {\ny:int64 = callee(1)\n}\n").unwrap();
         assert_eq!(
