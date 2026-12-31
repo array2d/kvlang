@@ -8,10 +8,11 @@ const english = new URLSearchParams(location.search).get("lang") === "en";
 const home = english ? "/" : "/zh/";
 document.documentElement.lang = english ? "en" : "zh-CN";
 document.querySelector<HTMLAnchorElement>(".brand")!.href = home;
-document.querySelector<HTMLAnchorElement>("#tree")!.href = home + "kvtree/";
-const contributors = document.querySelector<HTMLAnchorElement>("#contributors")!;
-contributors.href = home + "contributors/";
-contributors.textContent = english ? "Contributors" : "贡献者";
+for (const [section, label] of Object.entries({ kvtree: "KVTree", contributors: "Contributors", sponsors: "Sponsors" })) {
+  const link = document.querySelector<HTMLAnchorElement>("#" + section)!;
+  link.href = home + section + "/";
+  if (english) link.textContent = label;
+}
 document.querySelector("#theme")!.setAttribute("aria-label", english ? "Toggle dark mode" : "切换深色模式");
 
 const directory = document.querySelector<HTMLButtonElement>("#directory")!;

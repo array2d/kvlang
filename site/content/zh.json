@@ -53,6 +53,10 @@
         "href": "/zh/contributors/"
       },
       {
+        "label": "赞助者",
+        "href": "/zh/sponsors/"
+      },
+      {
         "label": "论文",
         "href": "/paper.pdf"
       },
@@ -504,6 +508,26 @@
     "commits": "提交次数",
     "share": "占比",
     "history": "提交历史"
+  },
+  "sponsors": {
+    "meta": {
+      "title": "赞助者 — kvlang",
+      "description": "这里列出赞助 KVLang 开发与维护的个人和机构。",
+      "canonical": "https://kvlang.com/zh/sponsors/"
+    },
+    "nav": {
+      "switch": {
+        "label": "English",
+        "href": "/sponsors/",
+        "hreflang": "en",
+        "lang": "en"
+      }
+    },
+    "title": "赞助者",
+    "names": [],
+    "empty": "目前还没有赞助者。",
+    "thanks": "感谢每一位为 KVLang 编写代码、补充测试和改进文档的贡献者。",
+    "contributors": "查看贡献者"
   },
   "kvtree": {
     "meta": {

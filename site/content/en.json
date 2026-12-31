@@ -53,6 +53,10 @@
         "href": "/contributors/"
       },
       {
+        "label": "Sponsors",
+        "href": "/sponsors/"
+      },
+      {
         "label": "Paper",
         "href": "/paper.pdf"
       },
@@ -504,6 +508,26 @@
     "commits": "Commits",
     "share": "Share",
     "history": "Commit history"
+  },
+  "sponsors": {
+    "meta": {
+      "title": "Sponsors — kvlang",
+      "description": "Individuals and organizations that sponsor KVLang development and maintenance.",
+      "canonical": "https://kvlang.com/sponsors/"
+    },
+    "nav": {
+      "switch": {
+        "label": "中文",
+        "href": "/zh/sponsors/",
+        "hreflang": "zh-CN",
+        "lang": "zh-CN"
+      }
+    },
+    "title": "Sponsors",
+    "names": [],
+    "empty": "KVLang has no sponsors yet.",
+    "thanks": "Thank you to everyone who contributes code, tests, and documentation to KVLang.",
+    "contributors": "See contributors"
   },
   "kvtree": {
     "meta": {
