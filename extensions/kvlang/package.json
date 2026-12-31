@@ -1,22 +1,33 @@
 {
-  "name": "kvlang",
-  "displayName": "KVLang",
-  "description": "KVLang syntax highlighting for functions, read/write kernels, typed paths and value groups.",
-  "version": "0.1.0",
+  "name": "kvlang-vscode",
+  "displayName": "kvlang-vscode",
+  "description": "Syntax highlighting for kvlang (.kv) files, including functions, read/write kernels, typed paths and value groups.",
+  "version": "0.3.44",
   "publisher": "array2d",
   "license": "MIT",
+  "icon": "icon.png",
+  "homepage": "https://github.com/array2d/kvlang",
+  "bugs": { "url": "https://github.com/array2d/kvlang/issues" },
   "repository": {
     "type": "git",
     "url": "https://github.com/array2d/kvlang.git",
     "directory": "extensions/kvlang"
   },
-  "engines": { "vscode": "*" },
+  "engines": { "vscode": "^1.80.0" },
   "categories": ["Programming Languages"],
+  "keywords": ["kvlang", "kvspace", "kv", "syntax highlighting"],
+  "files": ["LICENSE", "icon.png", "language-configuration.json", "syntaxes/kvlang.tmLanguage.json"],
   "contributes": {
+    "configurationDefaults": {
+      "[kvlang]": {
+        "editor.tabSize": 4,
+        "editor.insertSpaces": false
+      }
+    },
     "languages": [
       {
         "id": "kvlang",
-        "aliases": ["KVLang", "kvlang", "kv"],
+        "aliases": ["kvlang"],
         "extensions": [".kv"],
         "configuration": "./language-configuration.json"
       }

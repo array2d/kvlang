@@ -1,5 +1,5 @@
 {
-  "name": "KVLang",
+  "name": "kvlang",
   "scopeName": "source.kvlang",
   "patterns": [
     { "name": "comment.line.double-slash.kvlang", "match": "//.*$" },
@@ -48,12 +48,19 @@
       "match": "\\b(?:if|else|for|in|while|break|continue|return)\\b(?!/)"
     },
     {
+      "match": "\\b(def)\\s+([\\p{L}][\\p{L}\\p{M}\\p{N}_]*(?:/[\\p{L}][\\p{L}\\p{M}\\p{N}_]*)*)(?=\\s+(?:\\[\\d+\\]bit\\b|\\p{L}))",
+      "captures": {
+        "1": { "name": "keyword.declaration.kvlang" },
+        "2": { "name": "entity.name.type.kvlang" }
+      }
+    },
+    {
       "name": "keyword.declaration.kvlang",
       "match": "\\b(?:def|optional|inplace)\\b(?!/)"
     },
     {
       "name": "storage.type.kvlang",
-      "match": "(?:\\[(?:\\+|\\d+(?:,\\d+)*)?\\])?\\b(?:u?int(?:8|16|32|64)|float(?:32|64)|bool|char/(?:ascii|utf8|utf32))\\b"
+      "match": "\\[\\d*\\]bit\\b|(?:\\[[\\d,+?*.]*\\])?\\b(?:u?int(?:8|16|32|64)|float\\d+/e\\d+m\\d+|float(?:16|32|64)|bfloat16|bool|char/(?:ascii|utf8|utf32))\\b(?!/)"
     },
     {
       "name": "support.function.rwkernel.kvlang",
