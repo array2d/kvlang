@@ -1784,6 +1784,7 @@ jobs:
           import shutil
           import json
           import math
+          import re
           import subprocess
           import tempfile
           import threading
@@ -2306,6 +2307,19 @@ jobs:
               source = "def invalid() -> () { kvlang/_printstack(" + value + ") -> stack:[]char/utf32 }"
               result = subprocess.run(["bin/kvlanglayout", "/dev/stdin", store], input=source, text=True, capture_output=True)
               assert result.returncode and "to uint64" in result.stderr, result
+          command("bin/kvlanglayout", "stdlib/kvlang/kvlangbrief.kv", store)
+          command("bin/kvlang", "run", store, "/lib/kvlang/init")
+          layout("_print(/lib/kvlang/kvlangbrief)")
+          brief = command("bin/kvlang", "run", store, "/lib/init").stdout
+          examples = re.findall(r"```kv\n(.*?)\n```\n输出 `([^\n]+)`。", brief, re.S)
+          assert len(examples) == brief.count("```kv") > 0
+          for index, (source, expected) in enumerate(examples):
+              store = "shm://" + str(work / f"brief-{index}")
+              command("bin/rwkernellayout", store, "clang", *sources)
+              layout(source)
+              assert command("bin/kvlang", "run", store, "/lib/main").stdout == expected + "\n", source
+              command("bin/v9", "compile", store, "/lib/", "--rwfunc-only")
+              assert command("bin/kvlang", "run", store, "/lib/main").stdout == expected + "\n", source
           directory.cleanup()
           PY
           python3 - <<'PROOF'
