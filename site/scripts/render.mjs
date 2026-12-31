@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { execFileSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -240,27 +241,46 @@ function renderTree({ kvtree: tree, home, locale }) {
 }
 
 function git(...parameters) {
-  return execFileSync("git", parameters, { cwd: REPO, encoding: "utf8" }).trimEnd();
+  const { status, stdout } = spawnSync("git", parameters, { cwd: REPO, encoding: "utf8", maxBuffer: Infinity });
+  if (status !== 0) throw new Error(`git ${parameters[0]} failed`);
+  return stdout.trimEnd();
+}
+
+const githubAccountByEmailDigest = new Map([
+  ["068e4639bc5a03380c6490f83926bc94d9f74391e18b31cbe4dd80cc02cf3563", "miaobyte"],
+  ["c7586a3023f5e6cbbbd19f7a259659e50a39d0d28db0db77715d62db19948e1f", "miaobyte"],
+  ["f8ec7f98e03ec92f94a6c2ed8ee0d49acac01fde538452b0c9ee754a14911e84", "miaobyte"],
+  ["faefb9173fcf1d7d0205e5c8ed3e31de8cef1b0be9e9488c82fc1e95404d1fcf", "miaobyte"],
+  ["3c205d8fc749f72977b9331e3179773c315bb1f4860c366de2abe9ec9337730b", "web-flow"],
+  ["d3dfd51c051b8276caca3a531876418aa9906971488d97bf11441a65996c4e6d", "carsontung666"],
+  ["e9b5c78edc303514f26c26ff7617dea19941d42249f701d15bc45dac8fc9bd8f", "carsontung666"],
+  ["cd29c5ac348a026a3ec5286890908fffb5bf6ab77f20672171be323a70c95026", "claude"],
+]);
+const contributions = { committer: new Map(), author: new Map() };
+
+function countContribution(commit, role, email) {
+  const digest = createHash("sha256").update(email).digest("hex");
+  const account = githubAccountByEmailDigest.get(digest);
+  if (!account) throw new Error(`Missing verified GitHub account for the ${role} of commit ${commit}`);
+  const counts = contributions[role];
+  counts.set(account, (counts.get(account) ?? 0) + 1);
 }
 
 const [revision, shallow] = git("rev-parse", "HEAD", "--is-shallow-repository").split("\n");
-function countContributions(role) {
-  return git("shortlog", "--summary", "--numbered", `--group=${role}`, revision)
-    .split("\n").map(line => {
-      const [count, name] = line.trimStart().split("\t");
-      const displayName = escapeHtml(name.replace(/\S+@\S+/g, "…")).replaceAll("{", "&#123;").replaceAll("%", "&#37;");
-      return { count: Number(count), displayName };
-    });
+let commitCount = 0;
+for (const record of git("log", "--format=%h%x00%ae%x00%ce", revision).split("\n")) {
+  const [commit, author, committer] = record.split("\0");
+  countContribution(commit, "author", author);
+  countContribution(commit, "committer", committer);
+  commitCount++;
 }
 
-const committers = countContributions("committer");
-const authors = countContributions("author");
-const commitCount = committers.reduce((total, member) => total + member.count, 0);
-
-function contributionGroup(role, title, members) {
-  const rows = members.map(({ displayName, count }) => {
+function contributionGroup(role, title) {
+  const members = [...contributions[role]].sort(([left, leftCount], [right, rightCount]) =>
+    rightCount - leftCount || left.localeCompare(right, "en"));
+  const rows = members.map(([account, count]) => {
     const share = (count / commitCount * 100).toFixed(2) + "%";
-    return `<tr><th scope="row"><bdi>${displayName}</bdi></th><td>${count}</td>
+    return `<tr><th scope="row"><a href="https://github.com/${account}">${account}</a></th><td>${count}</td>
       <td><div class="share"><span aria-hidden="true" style="--share:${share}"></span>${share}</div></td></tr>`;
   });
   return { role, title, total: members.length, checked: role === "committer" ? "checked" : "", rows: rows.join("") };
@@ -295,8 +315,8 @@ function renderPage(section, locale) {
       revision, shortRevision: revision.slice(0, 8), commitCount,
       source: shallow === "true" ? contributors.shallow : contributors.complete,
       groups: [
-        contributionGroup("committer", contributors.committers, committers),
-        contributionGroup("author", contributors.authors, authors),
+        contributionGroup("committer", contributors.committers),
+        contributionGroup("author", contributors.authors),
       ],
     };
   }

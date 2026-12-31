@@ -497,14 +497,14 @@
       }
     },
     "title": "Contributors",
-    "lead": "Authors write changes. Committers record them in Git. When GitHub merges a pull request, it may appear as the committer.",
+    "lead": "Authors write changes. Committers record them in Git. GitHub records some merges under the web-flow account.",
     "committers": "Committers",
     "authors": "Authors",
     "count": "Total commits",
-    "order": "Sorted by commit count, highest first. Counts include merges and group identical Git display names.",
+    "order": "Grouped by GitHub account and sorted by commit count, highest first. Counts include merges.",
     "complete": "Full history through",
     "shallow": "Partial history from a shallow clone at",
-    "displayName": "Display name",
+    "account": "GitHub account",
     "commits": "Commits",
     "share": "Share",
     "history": "Commit history"

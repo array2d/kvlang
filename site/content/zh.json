@@ -497,14 +497,14 @@
       }
     },
     "title": "贡献者",
-    "lead": "作者编写改动，提交者将改动写入 Git。通过 GitHub 合并拉取请求时，提交者可能显示为 GitHub。",
+    "lead": "作者编写改动，提交者将改动写入 Git。GitHub 使用 web-flow 账号记录部分合并提交。",
     "committers": "提交者",
     "authors": "作者",
     "count": "提交总数",
-    "order": "按 Git 显示名汇总，按提交次数降序排列，包含合并提交。",
+    "order": "按 GitHub 账号汇总，按提交次数降序排列，包含合并提交。",
     "complete": "完整历史截至",
     "shallow": "仅统计浅克隆中的部分历史，版本为",
-    "displayName": "Git 显示名",
+    "account": "GitHub 账号",
     "commits": "提交次数",
     "share": "占比",
     "history": "提交历史"
