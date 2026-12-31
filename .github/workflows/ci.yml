@@ -2238,6 +2238,26 @@ jobs:
           folder = work / "test"
           folder.mkdir()
           (folder/"source").write_bytes(b"abcdef")
+          (work/"empty").touch()
+          layout("def show_file_bytes([]uint8 /file_bytes) -> () { print(/file_bytes) }")
+          for filename, start, length, error, content in (
+              (work/"empty", 0, 2, 0, ""),
+              (folder/"source", 6, 3, 0, ""),
+              (folder/"source", 7, 3, 0, ""),
+              (folder/"source", 1, 0, 0, ""),
+              (folder/"source", 4, 9, 0, "ef"),
+              (folder/"missing", 0, 4, errno.ENOENT, "ef"),
+              (folder, 0, 4, errno.EISDIR, "ef"),
+              (folder/"source", -1, 4, errno.EINVAL, "ef"),
+              (folder/"source", 0, -1, errno.EINVAL, "ef"),
+          ):
+              layout(f'def read_file_bytes() -> (*[]uint8 #data) {{ *data = networld/fs/_read("{filename}", {start}, {length}) }}')
+              result = subprocess.run(["bin/kvlang", "run", store, "/lib/read_file_bytes", "--write=/file_bytes"],
+                                      text=True, capture_output=True, timeout=20)
+              assert result.returncode == int(bool(error)), result
+              if error:
+                  assert os.strerror(error) in result.stderr, result
+              assert command("bin/kvlang", "run", store, "/lib/show_file_bytes").stdout == content
           layout(r"""def test() -> () {
            status:int64 = networld/fs/_rename("DIR/source","DIR/destination\0suffix")
           }""".replace("DIR",str(folder)))
