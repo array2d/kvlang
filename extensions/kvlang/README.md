@@ -5,12 +5,12 @@ Open a `.kv` file to highlight [kvlang](https://github.com/array2d/kvlang) sourc
 ```kv
 lib math/ {
     def twice(*int64 #value) -> (*int64 #result) {
-        *value × 2 -> *result
+        *result = *value × 2
     }
 }
 
 def test() -> () {
-    math/twice(21) -> answer:int64
+    answer:int64 = math/twice(21)
     _println(answer)
 }
 ```

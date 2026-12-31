@@ -116,7 +116,7 @@ const treeValues = {
   "/lib/_score/.param/[0,1]": "int64 #result",
   "/lib/_score/.isa": "cpu/arm/aarch64",
   "/lib/_score/cpu/aarch64": "08 24 40 a9  0a 08 40 f9  e0 03 1f 2a\n28 29 08 9b  29 00 80 52  08 7d 08 9b\n28 00 00 f9  49 0c 00 39  c0 03 5f d6",
-  "/lib/test/": "def test() -> () {\n    3 -> x:int64\n    4 -> y:int64\n    5 -> z:int64\n    score(x, y, z) -> answer:int64\n    _println(answer)\n}",
+  "/lib/test/": "def test() -> () {\n    x:int64 = 3\n    y:int64 = 4\n    z:int64 = 5\n    answer:int64 = score(x, y, z)\n    _println(answer)\n}",
   "/vthread/": "/vthread/@uint64:1/@uint32:2/",
   "/vthread/1/": "kvlang resume \"$store\" 1",
   "/vthread/1/‥status": "paused",

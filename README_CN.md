@@ -42,7 +42,7 @@ kvlang 用一棵 KVSpace 树统一寻址代码和数据。`runtimec3` 可以解�
 2. **rwkernel · 编译**　[`v9`](v9/) 为 CPU 融合符合条件的 KVLang 函数和 C 实现。[`rwkernelcuda`](tool/publish.c) 从 KVSpace 读取 CUDA 实现和参数，交给 `nvcc` 编译，在目标 GPU 验证后发布。同一个调用名下可以同时保存 `/lib/arithmetic/_add/cpu/x86_64` 和 `/lib/arithmetic/_add/gpu/sm_75`。
 3. **ISA · 发射**　[`launchrwkernel`](runtimec3/rwkernellaunch/launch.c) 核对 `.isa` 选择的完整架构、产物属性和实际设备。[CPU 发射器](runtimec3/rwkernellaunch/cpu/native.c) 在 AArch64 和 x86-64 上复用可执行页。可选的 [CUDA 发射器](runtimec3/rwkernellaunch/gpu/cuda.c) 从 KVSpace 装载设备二进制，通过 `cudaLaunchKernel` 执行。
 
-[`rwkernellayout`](rwkernellayout/) 从独立源码首行读取签名并登记实现。`.kv` 中可以调用读写码，禁止定义读写码或内嵌外语实现。手写读写码默认在 `cpu` 执行，其他架构用 `on` 指定。[同名实现示例](tutorial/cuda/test.py)使用 `def arithmetic/_add(int64 #left, int64 #right) -> (int64 #result)`，另一份实现在末尾加上 `on gpu/nvidia`。两者共用签名，调用处只写 `arithmetic/_add(left, right) -> result`。编译时按完整路径段选取最长匹配，详见[登记与选择规则](kvlanglayout/README.md)。
+[`rwkernellayout`](rwkernellayout/) 从独立源码首行读取签名并登记实现。`.kv` 中可以调用读写码，禁止定义读写码或内嵌外语实现。手写读写码默认在 `cpu` 执行，其他架构用 `on` 指定。[同名实现示例](tutorial/cuda/test.py)使用 `def arithmetic/_add(int64 #left, int64 #right) -> (int64 #result)`，另一份实现在末尾加上 `on gpu/nvidia`。两者共用签名，调用处只写 `result = arithmetic/_add(left, right)`。编译时按完整路径段选取最长匹配，详见[登记与选择规则](kvlanglayout/README.md)。
 
 CUDA 读写码支持标量和 `ndarray` 键。张量形状保存在 `langtype` 中，跨设备复制由 KVLang 显式调用。[点积](tutorial/cuda/03-dot-product.kv)在显存初始化两个向量，最后用 `cuda/_d2h` 回传结果。[激活](tutorial/cuda/04-activation.kv)用 `cuda/_h2d` 上传 CPU 矩阵，在显存原位更新，再回传到独立的 CPU 键。[GPU 测试](runtimec3/rwkernellaunch/tests/cuda.cu)覆盖两种传输方向和原位写入。默认构建无需安装 CUDA。
 
@@ -52,12 +52,12 @@ CUDA 读写码支持标量和 `ndarray` 键。张量形状保存在 `langtype` �
 
 ```kv
 def affine(*int64 #value, *int64 #scale, *int64 #bias) -> (*int64 #result) {
-    _add(_mul(*value, *scale), *bias) -> *result
+    *result = _add(_mul(*value, *scale), *bias)
 }
 
 def score(*int64 #value, *int64 #scale, *int64 #bias) -> (*int64 #result) {
-    affine(*value, *scale, *bias) -> shifted:int64
-    _mul(shifted, shifted) -> *result
+    shifted:int64 = affine(*value, *scale, *bias)
+    *result = _mul(shifted, shifted)
 }
 ```
 
@@ -160,22 +160,22 @@ make kvlanglayout rwkernellayout runtimec3 v9 KVSPACE_SRC=/path/to/kvspace
 ```kv
 lib main/ {
     def add(*int64 #a, *int64 #b) -> (*int64 #c) {
-        *a + *b -> *c
+        *c = *a + *b
     }
 
     def add_to(*int64 #delta) -> (inplace *int64 #total) {
-        *total + *delta -> *total
+        *total = *total + *delta
     }
 }
 ```
 
 - **普通写参只写。** `add` 读取 `*a` 和 `*b`，通过 `*c` 写出和。调用方可以提供一个尚未赋值的输出槽。
-- **原地读写用 `inplace`。** `add_to` 只在写参侧声明一次 `inplace *int64 #total`，关键字放在类型前。`*total + *delta -> *total` 在同一条指令中读取旧值并写回新值。
+- **原地读写用 `inplace`。** `add_to` 只在写参侧声明一次 `inplace *int64 #total`，关键字放在类型前。`*total = *total + *delta` 在同一条指令中读取旧值并写回新值。
 
 ```kv
 def test() -> () {
-    main/add(7, 3) -> total:int64
-    main/add_to(5) -> total
+    total:int64 = main/add(7, 3)
+    total = main/add_to(5)
 }
 ```
 
@@ -185,14 +185,14 @@ def test() -> () {
 
 1. 乘用 `×`、除用 `÷`。`*` 不是乘（是指针/解引用运算符）。`/` 不是除（是路径分隔符与注释标记）。
 2. 没有 `int` / `float` / `char` 简写，也没有 `object`。数值写定宽（`int64`、`float64` 等），字符串写作 `[]char/<编码>`。用 `def Name/ { … }` 定义结构体，用 `r/:Name/ = {k=v}` 创建实例。
-3. 赋值两个方向：`表达式 -> 槽`（写槽在右）、`槽 = 表达式`（写槽在左）。`=` 不是表达式——判断相等用 `==`。没有 `<-`。
+3. 赋值只用 `目标 = 表达式`，相等比较用 `==`。`->` 只分隔定义中的读写形参。
 4. 每条指令一行最清晰；`;` 与换行等价（`a = 1; b = 2` 合法）。
 5. 行注释用 `//`，可嵌套的块注释用 `/* */`。签名中的 `#参数名` 写在类型之后。
 6. 字符串只有 `"…"`（转义）和 `r"…"` / `r#"…"#`（原始）。没有 `"""` 三引号、没有反引号。
 7. 读参只读，普通写参只写。原地更新时，调用方先初始化该值，函数只在写参侧声明一次，例如 `inplace *int64 #total`。
 8. 数组类型带 `[]` 前缀，如 `a:[]int64 = [1, 2, 3]`。组名一律以 `/` 结尾，类型引用和实参也一样。空映射必须标明类型，如 `d/:'[]char/utf32'int64 = {}`。
 9. `+` 只允许同类：字符+字符=拼接，数值+数值=相加；`"标签" + 数字` 会 TypeError。带标签打印用多参数：`println("answer =", n)`（自动空格）。
-10. 函数通过写参传出结果。`def f(*int64 #x) -> (*int64 #result) { *x + 1 -> *result }` 的调用 `f(3) -> y:int64` 将 4 写入 `y`。
+10. 函数通过写参传出结果。`def f(*int64 #x) -> (*int64 #result) { *result = *x + 1 }` 的调用 `y:int64 = f(3)` 将 4 写入 `y`。
 
 ### 程序结构
 
@@ -203,8 +203,8 @@ def test() -> () {
     total:int64 = 0
     i:int64 = 1
     while (i <= 5) {
-        total + i -> total
-        i + 1 -> i
+        total = total + i
+        i = i + 1
     }
     _println(total)
 }
@@ -212,15 +212,15 @@ def test() -> () {
 
 用 `bin/kvlang run "$store" /lib/test` 调用 `def test()`，输出为 `15`。`if`、`while` 和 `for` 只能写在普通函数体内。
 
-### 写入两形态（`=` 与 `->`）
+### 赋值与写参
 
 ```kv
-x = 40 + 2                  // = ：写槽在左
-x × y -> z                  // -> ：写槽在右
-f(a, b) -> r                // 函数写参映射；多写参 -> x, y；丢弃用 -> _
+x:int64 = 40 + 2
+total:int64 = main/add(x, 3)
+total = main/add_to(5)
 ```
 
-`=` 只是"写左"的源码别名；落进 kvspace 的**永远**是 `->` 轴结构——读参在负轴、写参在正轴。写槽必须是**位置**：裸名（帧内变量）、`/abs/path`（全局键）或 `base/成员`。字面量不是位置。
+调用时把写参按声明顺序放在 `=` 左侧，读参放在括号内。多写参用逗号分隔，未绑定的可选参数用 `_` 占位。KVSpace 的参数轴保持读参为负、写参为正。
 
 **读参只读**，通过别名、成员或下标访问时也一样。原地修改数组或映射时，只把它列在写参侧，在类型前加 `inplace`。同一条指令必须读写该槽，也可以把更新交给声明了 `inplace` 的被调用函数。
 
@@ -237,7 +237,7 @@ def example() -> () {
     v:[3]float4/e2m1 = [1.0, -1.0, 2.0]
     numeric:float8/e4m3 = 56.0
     raw:uint8 = 56
-    xvalue/_setlangtype() -> raw:float8/e4m3
+    raw:float8/e4m3 = xvalue/_setlangtype()
     _println(xvalue/_bodylen(x), xvalue/_bodylen(v))
 }
 ```
@@ -255,14 +255,14 @@ def example() -> () {
 ```kv
 def test() -> () {
     values:[]int64 = [7, 2, 9, 4]
-    ndarray/_copy(values) -> other:[]int64
-    ndarray/_set(1, 99) -> other
-    ndarray/_shape(other) -> axes:[]int64
+    other:[]int64 = ndarray/_copy(values)
+    other = ndarray/_set(1, 99)
+    axes:[]int64 = ndarray/_shape(other)
     _println(values[1], other[1], ndarray/_numel(other), axes[0])
 }
 ```
 
-输出为 `2 99 4 4`。`ndarray/_fill(7) -> a:[5]int64` 初始化 5 个元素，`[+]int64` 允许原地变形。常用算法见 [ndarray 标准库](stdlib/ndarray.kv)。[map 标准库](stdlib/map.kv) 提供 `map/from_ndarray` 和 `map/append`，用于整数键和整数值。
+输出为 `2 99 4 4`。`a:[5]int64 = ndarray/_fill(7)` 初始化 5 个元素，`[+]int64` 允许原地变形。常用算法见 [ndarray 标准库](stdlib/ndarray.kv)。[map 标准库](stdlib/map.kv) 提供 `map/from_ndarray` 和 `map/append`，用于整数键和整数值。
 
 ### map、成员访问与 struct
 
@@ -273,9 +273,9 @@ def test() -> () {
     names/:'[]char/utf32'int64 = {}
     names/a = 10
     key:[]char/utf32 = "a"
-    names/{key} -> value:int64
+    value:int64 = names/{key}
     numbers/:'int64'int64 = {}
-    value -> numbers/200
+    numbers/200 = value
     _println(numbers/200)
 }
 ```
@@ -290,11 +290,11 @@ def Point/ {
     y:int64=0
 }
 def set_point(*int64 #x, *int64 #y) -> (*Point/ #point) {
-    *x -> (*point)/x
-    *y -> (*point)/y
+    (*point)/x = *x
+    (*point)/y = *y
 }
 def test() -> () {
-    set_point(3, 4) -> p/:Point/
+    p/:Point/ = set_point(3, 4)
     _println(p/x, p/y)
 }
 ```
@@ -355,7 +355,7 @@ print(x,…)              // 无空格、无换行
 println(x,…)            // 空格分隔、换行
 cerr(x,…)               // 同 println，写 stderr
 printf(fmt,…)           // C 风格：%d %i %u %o %x %X %f %e %g %c %s %%；不换行
-input(prompt) -> line   // 读一行 stdin
+line = input(prompt)   // 读一行 stdin
 ```
 
 按不同元素类型解释相同字节使用 `ndarray/_reinterpret`，字符串转码使用 `string/_encode`。[标准库](stdlib/) 用 KVLang 组合这些操作。
@@ -365,22 +365,22 @@ input(prompt) -> line   // 读一行 stdin
 ```kv
 def test() -> () {
     s:[]char/utf32 = "hello"
-    string/_len(s) -> n:int64
+    n:int64 = string/_len(s)
     _println(n)                  // 5
 
     a:[]int64 = [1,2,3,4]
-    0 -> acc:int64
-    0 -> i:int64
+    acc:int64 = 0
+    i:int64 = 0
     while (i < ndarray/_numel(a)) {
-        ndarray/_at(a, i) -> e:int64
-        acc + e -> acc
-        i + 1 -> i
+        e:int64 = ndarray/_at(a, i)
+        acc = acc + e
+        i = i + 1
     }
     _println(acc)                // 10
 
     d/:'[]char/utf32'int64 = {}
     d/a = 10
-    d/a -> x:int64
+    x:int64 = d/a
     _println(x)                  // 10
 }
 ```
