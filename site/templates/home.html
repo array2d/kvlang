@@ -145,31 +145,6 @@
           {{/each}}
         </div>
       </section>
-
-      <section id="committers" aria-labelledby="contribution-title">
-        <h2 id="contribution-title">{{ home.contributions.title }}</h2>
-        <p class="section-lead">{{ home.contributions.lead }}</p>
-        <div class="contribution-panel panel">
-          <div class="contribution-heading">
-            <div class="contribution-roles" role="radiogroup" aria-labelledby="contribution-title">
-              {{#each history.groups}}
-              <label id="{{ role }}-label">
-                <input type="radio" name="contribution" value="{{ role }}" aria-controls="{{ role }}-list" {{ checked }}>
-                {{ title }} <span>{{ total }}</span>
-              </label>
-              {{/each}}
-            </div>
-            <div>{{ home.contributions.count }} <strong>{{ history.commitCount }}</strong></div>
-          </div>
-          {{#each history.groups}}
-          <ol id="{{ role }}-list" aria-labelledby="{{ role }}-label" aria-describedby="contribution-order">{{{ entries }}}</ol>
-          {{/each}}
-          <div class="contribution-note">
-            <span id="contribution-order">{{ home.contributions.order }}</span>
-            <span>{{ history.source }} <a href="https://github.com/array2d/kvlang/commits/{{ history.revision }}/"><code>{{ history.shortRevision }}</code></a></span>
-          </div>
-        </div>
-      </section>
     </main>
 
     <footer class="site-footer container">
