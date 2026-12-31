@@ -167,8 +167,8 @@
         "bodyHtml": "<p>从 KVLang 仓库根目录运行，先将 KVSPACE_SRC 指向 KVSpace 源码目录。需要 CMake、Rust、C++23 编译器、Clang 和 LLVM 23 或更新版本的开发包。示例输出 <code>hello kvlang</code> 和本次运行耗时。</p>",
         "language": "shell"
       },
-      "command": "store=\"shm://$(mktemp -d)/library\"\nprintf 'def test() -> () { 3 -> x:int64 }' | kvlanglayout /dev/stdin \"$store\"\nkvlang run \"$store\" /lib/test --steps=1\nKVSPACE=\"$store\" kvspace tree /vthread/\nkvlang resume \"$store\" 1",
-      "result": "看到 <code>paused vid=1</code> 后，在树的第一帧找到 <code>x</code>。最后一条命令恢复执行。",
+      "command": "store=\"shm://$(mktemp -d)/library\"\nprintf 'def test() -> () { 3 -> x:int64 }' | kvlanglayout /dev/stdin \"$store\"\nkvlang run \"$store\" /lib/test --pauseafterinstructions=1\nKVSPACE=\"$store\" kvspace tree /vthread/\nkvlang resume \"$store\" 1",
+      "result": "执行一条指令后，线程暂停并输出 <code>paused vid=1</code>。此时可以在树的第一帧找到 <code>x</code>。最后一条命令恢复执行。",
       "example": {
         "title": "2 · 运行",
         "code": "store=\"shm://$(mktemp -d)/library\"\nbin/rwkernellayout \"$store\" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c\nbin/kvlanglayout tutorial/cpu/01-basics/hello.kv \"$store\"\nbin/kvlang run \"$store\" /lib/test",

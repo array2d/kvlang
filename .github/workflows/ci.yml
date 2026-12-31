@@ -2292,7 +2292,7 @@ jobs:
               nested()
               _print(vthread/_vid(), " ", vthread/_stackid())
           }""")
-          paused = command("bin/kvlang", "run", store, "/lib/test", "--steps=3")
+          paused = command("bin/kvlang", "run", store, "/lib/test", "--pauseafterinstructions=3")
           assert "paused vid=1" in paused.stderr and not paused.stdout
           resumed = command("bin/kvlang", "resume", store, "1").stdout
           assert resumed.startswith("1 2 /vthread/@uint64:1/@uint32:2/ 42 8 9\nvthread 1 status=host frames=2\n"), resumed
@@ -3948,7 +3948,7 @@ jobs:
                       identifier = re.search(r"vid=(\d+)", failure.stderr)[1]
                       attributes = command("bin/kvspace", "attr", f"/vthread/@uint64:{identifier}/@uint32:1/x")
                       assert "data=" + original.encode().hex() in attributes, attributes
-                  result = subprocess.run(["bin/kvlang", "run", store, "/lib/change_representation", "--steps=1"],
+                  result = subprocess.run(["bin/kvlang", "run", store, "/lib/change_representation", "--pauseafterinstructions=1"],
                                           text=True, capture_output=True, check=True)
                   identifier = re.search(r"paused vid=(\d+)", result.stderr)[1]
                   assert command("bin/kvlang", "resume", store, identifier) == "2.0\n4607182418800017408"

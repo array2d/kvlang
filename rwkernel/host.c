@@ -300,7 +300,7 @@ typedef struct {
     KVLangV9Compiler compiler;
     const char **keys;
     uint16_t reads, writes;
-    uint64_t threshold, steps;
+    uint64_t threshold, instruction_limit;
     int channel;
     bool start, discard, statistics, limited;
 } Invocation;
@@ -318,12 +318,12 @@ static bool cancelled(int channel, uint64_t identifier) {
 
 static int run(KVLangRuntime *runtime, uint64_t identifier, const Invocation *invocation) {
     char **arguments = invocation->arguments;
-    uint64_t steps = invocation->steps;
+    uint64_t remaining_instructions = invocation->instruction_limit;
     int status = 0;
     LoopCount *head = NULL;
     KVLangBackedge backedge;
     while (!status) {
-        if (steps)
+        if (remaining_instructions)
             status = stepvthread(runtime, identifier);
         else if (invocation->threshold || invocation->statistics)
             status = runvthreaduntilbackedge(runtime, identifier, &backedge);
@@ -341,7 +341,7 @@ static int run(KVLangRuntime *runtime, uint64_t identifier, const Invocation *in
                      completehostcall(runtime, identifier, -ECANCELED) : service(runtime, identifier, arguments[2]);
         } else if (status == KVLANG_BACKEDGE)
             status = observe(&head, &invocation->compiler, invocation->threshold, &backedge);
-        if (!status && steps && !--steps) status = KVLANG_SUSPENDED;
+        if (!status && remaining_instructions && !--remaining_instructions) status = KVLANG_SUSPENDED;
     }
     while (head) {
         LoopCount *loop = head;
@@ -407,7 +407,7 @@ static int execute(KVLangRuntime *runtime, const Invocation *invocation, const c
         status = destroyvthread(runtime, identifier);
     } else if (owned) {
         if (!invocation->channel) fprintf(stderr, "vid=%" PRIu64 "\n", identifier);
-        status = invocation->limited && !invocation->steps ? KVLANG_SUSPENDED : run(runtime, identifier, invocation);
+        status = invocation->limited && !invocation->instruction_limit ? KVLANG_SUSPENDED : run(runtime, identifier, invocation);
     }
 #ifdef KVLANG_CUDA_HOST
     bool finished = owned && !invocation->discard && status != KVLANG_SUSPENDED &&
@@ -491,6 +491,7 @@ static int resume_channel(KVLangRuntime *runtime, Invocation *invocation, uint64
 }
 
 int main(int count, char **arguments) {
+    static const char pause_option[] = "--pauseafterinstructions=";
 #ifdef KVLANG_CUDA_HOST
     if (count >= 5 && !strcmp(arguments[1], "holder") && !strcmp(arguments[3], "--check")) {
         for (int index = 4; index < count; ++index) {
@@ -521,10 +522,11 @@ int main(int count, char **arguments) {
             keys[invocation.reads + invocation.writes++] = arguments[i] + 8;
             continue;
         }
-        if (!strncmp(arguments[i], "--steps=", 8) && !invocation.limited &&
+        if (!strncmp(arguments[i], pause_option, sizeof pause_option - 1) && !invocation.limited &&
             !invocation.threshold && !invocation.statistics) {
-            invocation.steps = positive_integer(arguments[i] + 8);
-            invocation.limited = invocation.steps || (invocation.start && !strcmp(arguments[i] + 8, "0"));
+            const char *value = arguments[i] + (sizeof pause_option - 1);
+            invocation.instruction_limit = positive_integer(value);
+            invocation.limited = invocation.instruction_limit || (invocation.start && !strcmp(value, "0"));
             if (invocation.limited) continue;
         }
         if (!strcmp(arguments[i], "--statistics") && !invocation.statistics && !invocation.limited) {
@@ -541,9 +543,9 @@ int main(int count, char **arguments) {
     }
     if (count < 4 || (!invocation.start && !invocation.discard && strcmp(arguments[1], "resume"))) {
         fprintf(stderr, "usage: kvlang run <connection> /lib/function [--read=<key> ...] [--write=<key> ...] | kvlang resume <connection> <vid> "
-                        "[--steps=<count> | --hot=<count> --statistics]\n"
+                        "[%s<count> | --hot=<count> --statistics]\n"
                         "       kvlang resume <connection> --channel=<descriptor>\n"
-                        "       kvlang discard <connection> <vid>\n");
+                        "       kvlang discard <connection> <vid>\n", pause_option);
 #ifdef KVLANG_CUDA_HOST
         fprintf(stderr, "       kvlang holder <connection> [--statistics | --check <key> ...]\n");
 #endif

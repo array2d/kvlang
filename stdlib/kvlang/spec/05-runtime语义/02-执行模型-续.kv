@@ -42,7 +42,7 @@ _print(stack)
 
 ## vthread
 
-宿主用 `kvlang run <KVSpace> /lib/<name>` 创建并执行线程。附加 `--steps=0` 可在第一条指令前暂停。正常暂停交还执行权后，用 `kvlang resume <KVSpace> <vid>` 在同一线程继续执行。命令行的 `vid` 是十进制正整数。
+宿主用 `kvlang run <KVSpace> /lib/<name>` 创建并执行线程。附加 `--pauseafterinstructions=0` 可在第一条指令前暂停。正常暂停交还执行权后，用 `kvlang resume <KVSpace> <vid>` 在同一线程继续执行。命令行的 `vid` 是十进制正整数。
 
 ## 调试与可观测性
 

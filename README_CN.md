@@ -132,7 +132,7 @@ bin/kvlanglayout tutorial/cpu/01-basics/hello.kv "$store"
 bin/kvlang run "$store" /lib/test
 ```
 
-给 `run` 或 `resume` 加 `--steps=N` 可逐条解释最多 N 条指令。暂停时从标准错误读取 `paused vid=N`，再用 `bin/kvlang resume "$store" "$vid"` 继续。
+给 `run` 或 `resume` 加 `--pauseafterinstructions=N`，解释执行 N 条指令后暂停。每次调用从零计数，进入子函数也计一条指令。暂停时从标准错误读取 `paused vid=N`，再用 `bin/kvlang resume "$store" "$vid"` 继续。
 
 给 `run` 或 `resume` 加 `--hot=N`，循环第 N 次回跳时会在进程内请求编译。无法融合的循环继续解释执行。默认只复用 KVSpace 中已有的有效产物。
 
@@ -140,7 +140,7 @@ bin/kvlang run "$store" /lib/test
 
 C 调用方用 `yieldvthread(&runtime, vid)` 交出线程。接手方先调用一次 `claimvthread(&runtime, vid)`，成功后再继续执行。命令行自动完成这两步。
 
-用 `run --steps=0` 绑定实参并在第一条指令前暂停。调度器可经继承的双向文件描述符把多个 vid 顺序交给同一个 `bin/kvlang resume "$store" --channel=FD` 进程。每次发送一行十进制 vid，收到一行 `vid 状态码`。成功为 0，失败为负的错误号。标准输入输出仍归程序使用，关闭通道后进程退出。[CUDA 教程](tutorial/cuda/test.py) 提供了用套接字对提交请求的例子。
+用 `run --pauseafterinstructions=0` 绑定实参并在第一条指令前暂停。调度器可经继承的双向文件描述符把多个 vid 顺序交给同一个 `bin/kvlang resume "$store" --channel=FD` 进程。每次发送一行十进制 vid，收到一行 `vid 状态码`。成功为 0，失败为负的错误号。标准输入输出仍归程序使用，关闭通道后进程退出。[CUDA 教程](tutorial/cuda/test.py) 提供了用套接字对提交请求的例子。
 
 构建时显式传入 KVSpace 源码目录。构建会按 [deps.json](deps.json) 锁定的提交获取 [kvlangxvalue](https://github.com/array2d/kvlangxvalue)，供 kvlanglayout、rwkernellayout、runtimec3 和 v9 使用同一份 xvalue 库和头文件。[kvi](https://github.com/array2d/kvlangxvalue/tree/main/kvi) 与 [C、C++、Python 和 Rust 教程](https://github.com/array2d/kvlangxvalue/tree/main/tutorial) 也由该仓库维护。
 
@@ -399,7 +399,7 @@ python3 tutorial/test.py --kvspace=shm:///tmp/tutorial --filter=08-leetcode/202_
 
 [混合执行](tutorial/cuda/02-mixed.kv) 用 CPU 做乘法和减法，调用 CUDA 做加法。没有 GPU 时，先用 `make rwkernelcuda KVSPACE_SRC="$KVSPACE_SRC"` 构建[发布工具](tutorial/README.md#直接发布-cuda-读写码)，再用 `python3 -B tutorial/cuda/test.py --layout-only` 检查四份示例的布局。在支持的 NVIDIA 机器上运行 `make test-cuda KVSPACE_SRC="$KVSPACE_SRC"`，即可构建 CUDA 发射器并执行四例。
 
-跨进程共享显存时，在独立终端运行 `bin/kvlang holder "$store"`。执行进程可用 `--steps=N` 暂停，再用 `bin/kvlang resume "$store" "$vid"` 继续。[CUDA 教程](tutorial/README.md#跨进程恢复显存张量)演示如何让三个进程接力完成点积。最后一次回传前须保持 holder 运行。
+跨进程共享显存时，在独立终端运行 `bin/kvlang holder "$store"`。执行进程可用 `--pauseafterinstructions=N` 暂停，再用 `bin/kvlang resume "$store" "$vid"` 继续。[CUDA 教程](tutorial/README.md#跨进程恢复显存张量)演示如何让三个进程接力完成点积。最后一次回传前须保持 holder 运行。
 
 复用显存张量前，可用 `bin/kvlang holder "$store" --check /weights` 检查原键。只有当前 holder 仍持有该键记录的分配时，检查才通过。重启 holder 后需要重新上传权重。
 

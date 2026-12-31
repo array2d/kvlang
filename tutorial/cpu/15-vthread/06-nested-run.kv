@@ -10,7 +10,7 @@ def child() -> () {
 def test() -> () {
 	networld/shell/run("printf %s \"$KVSPACE\"") -> connection:[]char/utf32
 	environment/:'[int64]'[]char/utf32 = {}
-	create/:'[int64]'[]char/utf32 = {"kvlang", "run", connection, "/lib/child", "--steps=0"}
+	create/:'[int64]'[]char/utf32 = {"kvlang", "run", connection, "/lib/child", "--pauseafterinstructions=0"}
 	sum:int64 = 0
 	xs:[]int64 = [0, 1, 2]
 	for (i in xs) {

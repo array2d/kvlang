@@ -132,7 +132,7 @@ bin/kvlanglayout tutorial/cpu/01-basics/hello.kv "$store"
 bin/kvlang run "$store" /lib/test
 ```
 
-Add `--steps=N` to `run` or `resume` to interpret up to N instructions. When execution pauses, use the identifier printed as `paused vid=N` on standard error to continue with `bin/kvlang resume "$store" "$vid"`.
+Add `--pauseafterinstructions=N` to `run` or `resume` to pause after at most N interpreted instructions. Each invocation starts its own count. Entering a function counts as one instruction. When execution pauses, use the identifier printed as `paused vid=N` on standard error to continue with `bin/kvlang resume "$store" "$vid"`.
 
 Use `--hot=N` with `run` or `resume` to compile a loop in the current process on its Nth backedge. The runtime reuses valid code in KVSpace and keeps interpreting loops that v9 cannot fuse. Without `--hot`, running a function never requests new compilation.
 
@@ -140,7 +140,7 @@ Use `bin/kvlang discard "$store" "$vid"` to remove a paused, completed or failed
 
 A C caller hands a thread to another process with `yieldvthread(&runtime, vid)`. The next owner calls `claimvthread(&runtime, vid)` once before continuing. The command line handles both operations automatically.
 
-Use `run --steps=0` to bind the entry and pause before its first instruction. A scheduler can pass the resulting identifiers to one `bin/kvlang resume "$store" --channel=FD` process over an inherited bidirectional descriptor. Send one decimal identifier followed by a newline. The reply is `identifier status` followed by a newline, with zero for success and a negative error number for failure. Standard input and output belong to the program. Closing the channel ends the process. The [CUDA tutorial](tutorial/cuda/test.py) uses a socket pair to submit requests.
+Use `run --pauseafterinstructions=0` to bind the entry and pause before its first instruction. A scheduler can pass the resulting identifiers to one `bin/kvlang resume "$store" --channel=FD` process over an inherited bidirectional descriptor. Send one decimal identifier followed by a newline. The reply is `identifier status` followed by a newline, with zero for success and a negative error number for failure. Standard input and output belong to the program. Closing the channel ends the process. The [CUDA tutorial](tutorial/cuda/test.py) uses a socket pair to submit requests.
 
 Pass the KVSpace source directory explicitly. The build fetches the [kvlangxvalue](https://github.com/array2d/kvlangxvalue) commit pinned in [deps.json](deps.json). It supplies the xvalue library and headers for kvlanglayout, rwkernellayout, runtimec3 and v9. Its repository also contains [kvi](https://github.com/array2d/kvlangxvalue/tree/main/kvi) and the [C, C++, Python and Rust tutorials](https://github.com/array2d/kvlangxvalue/tree/main/tutorial).
 
@@ -401,7 +401,7 @@ python3 tutorial/test.py --kvspace=shm:///tmp/tutorial --filter=08-leetcode/202_
 
 [Mixed execution](tutorial/cuda/02-mixed.kv) multiplies and subtracts on the CPU and sends the addition to CUDA. Use `make rwkernelcuda KVSPACE_SRC="$KVSPACE_SRC"` and `python3 -B tutorial/cuda/test.py --layout-only` to check all four programs without a GPU. On a supported NVIDIA host, `make test-cuda KVSPACE_SRC="$KVSPACE_SRC"` builds the CUDA launcher and runs the examples.
 
-To keep GPU tensors alive across processes, start `bin/kvlang holder "$store"` in a separate terminal. Pause with `--steps=N` and resume with `bin/kvlang resume "$store" "$vid"`. The [CUDA tutorial](tutorial/README.md#跨进程恢复显存张量) shows how to run the dot product across three processes. The holder must stay alive until the final readback.
+To keep GPU tensors alive across processes, start `bin/kvlang holder "$store"` in a separate terminal. Pause with `--pauseafterinstructions=N` and resume with `bin/kvlang resume "$store" "$vid"`. The [CUDA tutorial](tutorial/README.md#跨进程恢复显存张量) shows how to run the dot product across three processes. The holder must stay alive until the final readback.
 
 Before reusing a tensor, run `bin/kvlang holder "$store" --check /weights` with its KVSpace key. The command succeeds only while the current holder owns the recorded allocation. Restarting the holder requires uploading the weights again.
 

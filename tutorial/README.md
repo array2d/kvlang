@@ -106,16 +106,16 @@ bin/kvlang holder "$store"
 终端二将 `store` 设为终端一打印的 `holder ready` 后面的地址。第一条命令在两次显存初始化后退出。从标准错误的 `paused vid=N` 取出数字，后续两次调用沿用这个编号。
 
 ```bash
-bin/kvlang run "$store" /lib/tutorial/dot_product --steps=2
+bin/kvlang run "$store" /lib/tutorial/dot_product --pauseafterinstructions=2
 read -r vid
 bin/kvlang holder "$store" --check "/vthread/@uint64:$vid/@uint32:1/left" "/vthread/@uint64:$vid/@uint32:1/right"
-bin/kvlang resume "$store" "$vid" --steps=1
+bin/kvlang resume "$store" "$vid" --pauseafterinstructions=1
 bin/kvlang resume "$store" "$vid"
 ```
 
 `holder --check` 让正在运行的 holder 逐个核对原键的分配标识与描述符。全部仍由它持有时返回 0，遇到第一个失效的键就报告路径并返回 1。查询不映射显存，也不复制张量。重启 holder 后，旧分配的描述符即使还在 KVSpace 里也无法通过检查。
 
-第一次 `resume` 在原显存上计算点积。第二次 `resume` 执行显式 `cuda/_d2h`，打印 `5.5`。`--steps=N` 逐条解释 N 条指令，分配和映射请求不计步。同一 `vid` 同时只允许一个执行进程。暂停时进程关闭本地映射，KVSpace 的虚拟线程保留栈，`‥pc` 指向下一条指令，`‥status` 变为 `paused`。
+第一次 `resume` 在原显存上计算点积。第二次 `resume` 执行显式 `cuda/_d2h`，打印 `5.5`。`--pauseafterinstructions=N` 逐条解释 N 条指令，分配和映射请求不计步。同一 `vid` 同时只允许一个执行进程。暂停时进程关闭本地映射，KVSpace 的虚拟线程保留栈，`‥pc` 指向下一条指令，`‥status` 变为 `paused`。
 
 KVSpace v0.3.47 用受管键保存显存描述符，形状仍在 `langtype`。检查受管键用 `kvspaceReadResource` 读取快照。子函数返回时，写到调用方原键的张量继续有效。命令执行完毕后释放虚拟线程栈上的显存，保留普通键。其它进程直接删键、删树也会触发回收。holder 按分配标识撤销导出，同名新键不受影响。
 
@@ -140,7 +140,7 @@ bin/kvlang run "$store" /lib/tutorial/print_predictions --read=/output
 
 ### 同一进程连续接管请求
 
-在终端二执行下面的例子。每次用 `--steps=0` 建立独立的虚拟线程，交给同一个常驻进程计算。两次都应输出 `5.5`。
+在终端二执行下面的例子。每次用 `--pauseafterinstructions=0` 建立独立的虚拟线程，交给同一个常驻进程计算。两次都应输出 `5.5`。
 
 ```bash
 python3 -B - "$store" <<'PY'
@@ -216,7 +216,7 @@ python3 -B tutorial/test.py --kvspace=shm:///tmp/kvlang-tutorial --filter=14-net
 
 标准库依赖见[测试器](test.py)的 `LIBRARIES`。例如 `networld/edit` 依次依赖 `string`、`path` 和 `networld/fs`。[crashrecover.sh](cpu/15-vthread/crashrecover.sh) 用 `SIGKILL` 终止自己启动的进程。第 3 步后的两帧仍可读取。执行器未交还执行权，当前 `resume` 会返回 `vthread-busy`。
 
-[创建虚拟线程](cpu/15-vthread/03-create-run.kv) 和 [嵌套运行](cpu/15-vthread/06-nested-run.kv) 用 `kvlang run --steps=0` 在第一条指令前暂停，按返回的线程号调用 `kvlang resume`。[休眠](cpu/15-vthread/04-sleep.kv) 通过宿主执行 `sleep`，同时检查退出码与实际经过的时间。
+[创建虚拟线程](cpu/15-vthread/03-create-run.kv) 和 [嵌套运行](cpu/15-vthread/06-nested-run.kv) 用 `kvlang run --pauseafterinstructions=0` 在第一条指令前暂停，按返回的线程号调用 `kvlang resume`。[休眠](cpu/15-vthread/04-sleep.kv) 通过宿主执行 `sleep`，同时检查退出码与实际经过的时间。
 
 [重建函数](cpu/13-stdlib/kvlang/02-printlib.kv) 需要通过测试器运行。测试器用 `KVLANG_TUTORIAL_KVSPACE` 指定本例的临时库。示例检查 `/lib/pl_probe/add/.src` 从存在到删除的变化，再对比两次 `kvlang/_printlib` 的结果。
 

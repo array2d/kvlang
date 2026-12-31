@@ -7,7 +7,7 @@ def greet() -> () {
 }
 
 def test() -> () {
-	networld/shell/exec("exec kvlang run \"$KVSPACE\" /lib/greet --steps=0") -> (start:uint8, initial:[]char/utf32, diagnostic:[]char/utf32)
+	networld/shell/exec("exec kvlang run \"$KVSPACE\" /lib/greet --pauseafterinstructions=0") -> (start:uint8, initial:[]char/utf32, diagnostic:[]char/utf32)
 	string/cut(diagnostic, "\npaused vid=") -> (header:[]char/utf32, paused:[]char/utf32, found:bool)
 	string/trim(paused) -> identifier:[]char/utf32
 	if (_int64(start) == 0 && string/empty(initial) && found && string/isdigit(identifier) && string/eq(header, "vid=" + identifier)) {

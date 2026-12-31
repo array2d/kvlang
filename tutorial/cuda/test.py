@@ -391,7 +391,7 @@ def execute(store, entry, steps=None, error=None, bindings=()):
     start = entry.startswith("/")
     command = [runner, "run" if start else "resume", store, entry, *bindings]
     if steps is not None:
-        command.append(f"--steps={steps}")
+        command.append(f"--pauseafterinstructions={steps}")
     result = subprocess.run(command, capture_output=True, text=True, timeout=30)
     if error:
         assert result.returncode == 1 and error in result.stderr and not result.stdout, result
