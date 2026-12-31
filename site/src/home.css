@@ -38,6 +38,24 @@ code.inline { padding: 1px 4px; border-radius: 4px; font-size: .92em; }
 .source-build p { margin-top: 12px; }
 .source-build { padding: 14px 18px; margin-top: 16px; }
 summary { cursor: pointer; font-weight: 600; }
+#committers .section-lead { max-width: none; }
+.contribution-panel { padding: 18px 24px; }
+.contribution-heading, .contribution-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; color: var(--fg-dim); font-size: 13px; }
+.contribution-panel strong { color: var(--fg); font-weight: 600; margin-left: 5px; }
+.contribution-roles { display: flex; padding: 3px; border-radius: 9px; background: var(--bg-alt); }
+.contribution-roles label { display: flex; align-items: center; gap: 7px; padding: 6px 12px; border-radius: 6px; cursor: pointer; font-weight: 580; }
+.contribution-roles input { position: absolute; opacity: 0; }
+.contribution-roles label:has(:focus-visible) { outline: 2px solid var(--accent); }
+.contribution-roles label:has(:checked) { background: var(--tint); color: var(--accent); }
+.contribution-roles span { font-size: 12px; }
+.contribution-panel ol { columns: 2; column-gap: 5%; list-style: none; margin: 16px 0; padding: 0; }
+.contribution-panel:has([value=committer]:checked) #author-list,
+.contribution-panel:has([value=author]:checked) #committer-list { display: none; }
+.contribution-panel li { break-inside: avoid; display: grid; grid-template-columns: minmax(8em, 1fr) 1.5fr 5ch; align-items: center; gap: 12px; padding: 8px 0; }
+.contribution-panel bdi { overflow-wrap: anywhere; }
+.contribution-panel li span { border-radius: 3px; height: 5px; background: linear-gradient(to right, var(--chart-1) max(1px, var(--relative-count)), var(--bg-alt) 0); }
+.contribution-panel li strong { text-align: right; }
+.contribution-note { padding-top: 12px; border-top: 1px solid var(--border); }
 .site-footer { border-top: 1px solid var(--border); padding: 24px 0 40px; }
 .site-footer nav { flex-wrap: wrap; gap: 8px 20px; margin-bottom: 12px; }
 .runtime-footnote { margin-top: 14px; overflow-wrap: anywhere; }
@@ -62,7 +80,8 @@ tbody tr:hover { background: var(--tint); }
 }
 @media (max-width: 780px) {
   .features, .eco-text, .cards { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .feature, .card, .runtimes { padding: 16px; }
+  .feature, .card, .runtimes, .contribution-panel { padding: 16px; }
+  .contribution-panel ol { columns: 1; }
   .hero { padding: 26px 0; }
   .lead { font-size: 15px; }
   .actions { gap: 10px; margin: 16px 0; }

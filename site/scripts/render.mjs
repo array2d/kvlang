@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -247,6 +248,24 @@ function renderTree({ kvtree: tree, home, locale }) {
   }).join("");
 }
 
+function git(...parameters) {
+  return execFileSync("git", parameters, { cwd: REPO, encoding: "utf8" }).trimEnd();
+}
+
+const [revision, shallow] = git("rev-parse", "HEAD", "--is-shallow-repository").split("\n");
+function countContributions(role) {
+  return git("shortlog", "--summary", "--numbered", `--group=${role}`, revision)
+    .split("\n").map(line => {
+      const [count, name] = line.trimStart().split("\t");
+      const displayName = escapeHtml(name.replace(/\S+@\S+/g, "…")).replaceAll("{", "&#123;").replaceAll("%", "&#37;");
+      return { count: Number(count), displayName };
+    });
+}
+
+const committers = countContributions("committer");
+const authors = countContributions("author");
+const commitCount = committers.reduce((total, member) => total + member.count, 0);
+
 function render(template, data) {
   return interpolate(expand(template, data), data);
 }
@@ -271,7 +290,20 @@ for (const page of PAGES) {
   if (section === "kvtree") renderTree(data);
   if (section === "benchmarks") data.benchmarks = renderBenchmarks(data.benchmarks);
   if (section === "home") {
-    const { features, start } = data.home;
+    const { features, start, contributions } = data.home;
+    data.history = {
+      revision, shortRevision: revision.slice(0, 8), commitCount,
+      source: shallow === "true" ? contributions.shallow : contributions.complete,
+      groups: [
+        { role: "committer", title: contributions.committers, members: committers },
+        { role: "author", title: contributions.authors, members: authors },
+      ].map(({ role, title, members }) => ({
+        role, title, total: members.length, checked: role === "committer" ? "checked" : "",
+        entries: members.map(({ displayName, count }) =>
+          `<li><bdi>${displayName}</bdi><span aria-hidden="true" style="--relative-count:${count * 100 / members[0].count}%"></span><strong>${count}</strong></li>`
+        ).join(""),
+      })),
+    };
     for (const item of [...features, start.sourceBuild, start.example]) {
       const attribute = item.language === "shell" ? "" : " data-kvlang";
       item.codeHtml = item.code ? `<pre class="code"${attribute}><code>${escapeHtml(item.code)}</code></pre>` : "";

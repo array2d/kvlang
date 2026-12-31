@@ -201,6 +201,16 @@
         }
       ]
     },
+    "contributions": {
+      "title": "贡献者",
+      "lead": "作者编写改动，提交者将改动写入 Git。通过 GitHub 合并拉取请求时，提交者可能显示为 GitHub。",
+      "committers": "提交者",
+      "authors": "作者",
+      "count": "提交总数",
+      "order": "按 Git 显示名汇总，按提交次数降序排列，包含合并提交。",
+      "complete": "完整历史截至",
+      "shallow": "仅统计浅克隆中的部分历史，版本为"
+    },
     "featuresTitle": "score(3, 4, 5) 如何得到 289",
     "featuresLead": "以同一个函数为例，对照解释执行与 CPU 原生执行。"
   },

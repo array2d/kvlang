@@ -201,6 +201,16 @@
         }
       ]
     },
+    "contributions": {
+      "title": "Contributions",
+      "lead": "Authors write changes. Committers record them in Git. When GitHub merges a pull request, it may appear as the committer.",
+      "committers": "Committers",
+      "authors": "Authors",
+      "count": "Commits",
+      "order": "Ranked by commit count per Git display name, including merges.",
+      "complete": "Full history through",
+      "shallow": "Partial history from a shallow clone at"
+    },
     "featuresTitle": "How score(3, 4, 5) returns 289",
     "featuresLead": "Follow the same calculation through the interpreter and the native CPU kernel."
   },
