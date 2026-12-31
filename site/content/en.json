@@ -49,6 +49,10 @@
         "href": "/benchmarks/"
       },
       {
+        "label": "Contributors",
+        "href": "/contributors/"
+      },
+      {
         "label": "Paper",
         "href": "/paper.pdf"
       },
@@ -200,16 +204,6 @@
           "label": "paper.pdf →"
         }
       ]
-    },
-    "contributions": {
-      "title": "Contributions",
-      "lead": "Authors write changes. Committers record them in Git. When GitHub merges a pull request, it may appear as the committer.",
-      "committers": "Committers",
-      "authors": "Authors",
-      "count": "Commits",
-      "order": "Ranked by commit count per Git display name, including merges.",
-      "complete": "Full history through",
-      "shallow": "Partial history from a shallow clone at"
     },
     "featuresTitle": "How score(3, 4, 5) returns 289",
     "featuresLead": "Follow the same calculation through the interpreter and the native CPU kernel."
@@ -479,6 +473,37 @@
       "revision5": "Manually selected compilation targets",
       "revision1": "Storage backends"
     }
+  },
+  "contributors": {
+    "meta": {
+      "title": "Contributors — kvlang",
+      "description": "See Git committers and authors for kvlang, ranked by commit count, including merges.",
+      "canonical": "https://kvlang.com/contributors/",
+      "ogUrl": "https://kvlang.com/contributors/",
+      "hreflangEn": "https://kvlang.com/contributors/",
+      "hreflangZh": "https://kvlang.com/zh/contributors/",
+      "hreflangDefault": "https://kvlang.com/contributors/"
+    },
+    "nav": {
+      "switch": {
+        "label": "中文",
+        "href": "/zh/contributors/",
+        "hreflang": "zh-CN",
+        "lang": "zh-CN"
+      }
+    },
+    "title": "Contributors",
+    "lead": "Authors write changes. Committers record them in Git. When GitHub merges a pull request, it may appear as the committer.",
+    "committers": "Committers",
+    "authors": "Authors",
+    "count": "Total commits",
+    "order": "Sorted by commit count, highest first. Counts include merges and group identical Git display names.",
+    "complete": "Full history through",
+    "shallow": "Partial history from a shallow clone at",
+    "displayName": "Git display name",
+    "commits": "Commits",
+    "share": "Share of commits",
+    "history": "Commit history"
   },
   "kvtree": {
     "meta": {

@@ -1,0 +1,31 @@
+.heading { flex-wrap: wrap; padding-bottom: 10px; }
+.intro { font-size: 16px; line-height: 1.7; text-wrap: pretty; }
+.contributions { margin: 22px 0 36px; --inset: clamp(12px, 2vw, 24px); }
+.contribution-heading, .contribution-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 16px var(--inset); color: var(--fg-dim); font-size: 13px; }
+.contribution-heading strong { margin-left: 6px; color: var(--fg); font-size: 16px; font-weight: 620; }
+.roles { display: flex; flex-wrap: wrap; padding: 3px; border-radius: 9px; background: var(--bg-alt); }
+.roles label { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 6px; cursor: pointer; font-weight: 580; }
+.roles input { position: absolute; opacity: 0; }
+.roles label:has(:focus-visible) { outline: 2px solid var(--accent); }
+.roles label:has(:checked) { background: var(--tint); color: var(--accent); }
+.roles span { font-size: 12px; }
+.contributions:has([value=committer]:checked) #author-list,
+.contributions:has([value=author]:checked) #committer-list { display: none; }
+table { table-layout: fixed; font-size: 14px; }
+th, td { padding: 12px var(--inset); vertical-align: middle; }
+thead th { font-size: 13px; }
+th:first-child { width: 32%; overflow-wrap: anywhere; }
+th:nth-child(2) { width: 20%; }
+th:not(:first-child), td { text-align: right; }
+tbody th { color: var(--fg); font: inherit; font-weight: 550; }
+.share { display: grid; grid-template-columns: 1fr 8ch; align-items: center; gap: 14px; }
+.share span { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--chart-1) var(--share), var(--bg-alt) 0); }
+@media (max-width: 620px) {
+  .intro { font-size: 14px; }
+  .roles label { padding: 8px 10px; }
+  th, td { padding: 11px 4px; font-size: 13px; }
+  th:first-child { width: 38%; padding-left: var(--inset); }
+  th:nth-child(2) { width: 30%; }
+  th:last-child, td:last-child { padding-right: var(--inset); }
+  .share { display: block; }
+}

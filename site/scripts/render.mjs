@@ -19,6 +19,8 @@ const PAGES = [
   { template: "kvtree.html", data: "zh.json", out: "zh/kvtree/index.html" },
   { template: "benchmarks.html", data: "en.json", out: "benchmarks/index.html" },
   { template: "benchmarks.html", data: "zh.json", out: "zh/benchmarks/index.html" },
+  { template: "contributors.html", data: "en.json", out: "contributors/index.html" },
+  { template: "contributors.html", data: "zh.json", out: "zh/contributors/index.html" },
 ];
 
 function get(obj, path) {
@@ -266,6 +268,15 @@ const committers = countContributions("committer");
 const authors = countContributions("author");
 const commitCount = committers.reduce((total, member) => total + member.count, 0);
 
+function contributionGroup(role, title, members) {
+  const rows = members.map(({ displayName, count }) => {
+    const share = (count / commitCount * 100).toFixed(2) + "%";
+    return `<tr><th scope="row"><bdi>${displayName}</bdi></th><td>${count}</td>
+      <td><div class="share"><span aria-hidden="true" style="--share:${share}"></span>${share}</div></td></tr>`;
+  });
+  return { role, title, total: members.length, checked: role === "committer" ? "checked" : "", rows: rows.join("") };
+}
+
 function render(template, data) {
   return interpolate(expand(template, data), data);
 }
@@ -289,21 +300,19 @@ for (const page of PAGES) {
   mkdirSync(dirname(out), { recursive: true });
   if (section === "kvtree") renderTree(data);
   if (section === "benchmarks") data.benchmarks = renderBenchmarks(data.benchmarks);
-  if (section === "home") {
-    const { features, start, contributions } = data.home;
+  if (section === "contributors") {
+    const { contributors } = data;
     data.history = {
       revision, shortRevision: revision.slice(0, 8), commitCount,
-      source: shallow === "true" ? contributions.shallow : contributions.complete,
+      source: shallow === "true" ? contributors.shallow : contributors.complete,
       groups: [
-        { role: "committer", title: contributions.committers, members: committers },
-        { role: "author", title: contributions.authors, members: authors },
-      ].map(({ role, title, members }) => ({
-        role, title, total: members.length, checked: role === "committer" ? "checked" : "",
-        entries: members.map(({ displayName, count }) =>
-          `<li><bdi>${displayName}</bdi><span aria-hidden="true" style="--relative-count:${count * 100 / members[0].count}%"></span><strong>${count}</strong></li>`
-        ).join(""),
-      })),
+        contributionGroup("committer", contributors.committers, committers),
+        contributionGroup("author", contributors.authors, authors),
+      ],
     };
+  }
+  if (section === "home") {
+    const { features, start } = data.home;
     for (const item of [...features, start.sourceBuild, start.example]) {
       const attribute = item.language === "shell" ? "" : " data-kvlang";
       item.codeHtml = item.code ? `<pre class="code"${attribute}><code>${escapeHtml(item.code)}</code></pre>` : "";
