@@ -18,6 +18,8 @@ th:first-child { width: 32%; overflow-wrap: anywhere; }
 th:nth-child(2) { width: 20%; }
 th:not(:first-child), .contributions td { text-align: right; }
 tbody th { color: var(--fg); font: inherit; font-weight: 550; }
+tbody th a { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); }
+tbody th a:hover { text-decoration-color: currentColor; }
 .share { display: grid; grid-template-columns: 1fr 8ch; align-items: center; gap: 14px; }
 .share span { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--chart-1) max(1px, var(--share)), var(--bg-alt) 0); }
 @media (max-width: 620px) {
