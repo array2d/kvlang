@@ -327,6 +327,31 @@ fn a_float_literal_needs_a_decimal_point_even_with_an_exponent() {
 }
 
 #[test]
+fn omitted_scalar_initializers_never_construct_arrays() {
+    let directory = TempDirectory::new("scalar_initializers");
+    let mut store = library(&directory);
+    compile(&mut store, "def float4/e2m1 [4]bit\ndef Time int64\ndef Record/ { n:Time\n value:float4/e2m1 }").unwrap();
+    for kind in ["bool", "uint8", "int64", "Time", "float64", "float4/e2m1", "*int64"] {
+        let source = format!("def missing() -> () {{\n    x:{kind}\n}}");
+        let error = compile(&mut store, &source).unwrap_err();
+        assert!(error.contains(&format!("2:5: x:{kind} 缺少初值")), "{error}");
+        assert!(store.get_one("/lib/missing/").is_empty());
+    }
+    compile(&mut store, "def defaults() -> () {
+        record/:Record/
+        values:[3]float4/e2m1
+        scalar:float4/e2m1 = 0.0
+    }").unwrap();
+    for (key, bytes) in [
+        ("/lib/Record/n", 8), ("/lib/Record/value", 1),
+        ("/lib/defaults/.text/@[2]int32:2,-1", 2), ("/lib/defaults/.text/@[2]int32:3,-1", 1),
+    ] {
+        let value = store.get_one(key);
+        assert_eq!(kvkind::body(&value), vec![0; bytes], "{key}");
+    }
+}
+
+#[test]
 fn floating_point_literals_are_numeric_and_arrays_pack_low_bits_first() {
     let directory = TempDirectory::new("float_storage");
     let mut store = library(&directory);

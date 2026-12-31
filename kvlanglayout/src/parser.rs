@@ -1091,8 +1091,15 @@ impl Parser {
         let mut instructions = match self.instruction_form() {
             Some(":") => {
                 let slot = self.parse_write_slot();
-                let operation = if super::langtype::is_xvaluegroup(&slot.datatype) { "map/new" } else { "[]" };
-                vec![slot.assign(ast::call(operation, Vec::new()), false)]
+                let kind = &slot.datatype;
+                if super::langtype::is_xvaluegroup(kind) {
+                    vec![slot.assign(ast::call("map/new", Vec::new()), false)]
+                } else if kind.starts_with('[') && super::langtype::bit_width(kind).is_none() {
+                    vec![slot.assign(ast::call("[]", Vec::new()), false)]
+                } else {
+                    self.error_at(pos, format!("{}:{kind} 缺少初值，请显式初始化", slot.name));
+                    Vec::new()
+                }
             }
             Some(arrow) => {
                 let arrow_left = arrow == "=";
