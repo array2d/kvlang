@@ -1818,7 +1818,7 @@ jobs:
               result = command("bin/v9","check",store,path,"--statistics","-fdiagnostics-format=json")
               return [json.loads(line) for line in result.stderr.splitlines()]
           summary = statistics("/lib/")[-1]
-          assert summary == {"level":"summary","compute":48,"slot":33,"host":25}, summary
+          assert summary == {"level":"summary","compute":48,"slot":34,"host":25}, summary
           command("bin/kvlanglayout", "stdlib/print.kv", store)
           layout(r"""def relay_values(*int64 #first, *[]bit... #tail) -> () {
               println(*first, *tail...)
@@ -2364,6 +2364,44 @@ jobs:
               blocked = subprocess.run(["bin/v9","compile",store,"/lib/"+name],capture_output=True,text=True)
               assert blocked.returncode and f"_{name} already belongs to a rwkernel" in blocked.stderr, blocked
               assert run().stdout == "6\n"
+          store = "shm://" + str(work / "positions")
+          command("bin/rwkernellayout", store, "clang", *sources)
+          for library in ("print", "map"):
+              command("bin/kvlanglayout", "stdlib/"+library+".kv", store)
+          layout("""def test() -> () {
+              members/:'[int64]'int64 = {}
+              println(map/_nextindex(members/))
+              negative:int64 = -9
+              members/{negative} = 21
+              members/ = map/append(10)
+              members/5 = 9
+              members/2 = 3
+              members/ = map/append(7)
+              println(members/{negative}, members/0, members/2, members/5, members/6, kvspace/_listlen(members/))
+              words/:'[int64]'[]char/utf32 = {"A", "B"}
+              words/8 = "C"
+              println(map/_nextindex(words/))
+          }
+          def exhausted() -> () {
+              members/:'[int64]'int64 = {7}
+              previous:int64 = 9223372036854775806
+              members/{previous} = 12
+              members/ = map/append(18)
+              members/ = map/append(24)
+          }
+          def inspect(*'[int64]'int64 #members) -> () {
+              last:int64 = 9223372036854775807
+              println(kvspace/_listlen(*members/), (*members)/0, (*members)/{last})
+          }""")
+          for compiled in (False, True):
+              if compiled:
+                  command("bin/v9", "compile", store, "/lib/", "--rwfunc-only")
+              assert run().stdout == "0\n21 10 3 9 7 5\n9\n"
+              failed = subprocess.run(["bin/kvlang","run",store,"/lib/exhausted"],capture_output=True,text=True)
+              assert failed.returncode and "/lib/map/append/.text/[1,0]" in failed.stderr, failed
+              thread = re.search(r"vid=(\d+)", failed.stderr)[1]
+              members = f"/vthread/@uint64:{thread}/@uint32:1/members/"
+              assert command("bin/kvlang","run",store,"/lib/inspect","--read="+members).stdout == "3 7 18\n"
           store = "shm://" + str(work / "stack")
           command("bin/rwkernellayout", store, "clang", *sources)
           command("bin/kvlanglayout", "stdlib/print.kv", store)

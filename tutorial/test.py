@@ -222,7 +222,7 @@ def run_benchmarks(files: list[Path], errorexit: bool = False) -> int:
 
 
 LIBRARIES = {
-    "04-ndarray": ("map",),
+    "05-dict": ("map",),
     "13-stdlib/duration": ("time/duration",),
     "13-stdlib/kvlang": ("math", "string"),
     "13-stdlib/math": ("math",),

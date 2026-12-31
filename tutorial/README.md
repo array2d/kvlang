@@ -177,8 +177,8 @@ PY
 | 程序基础 | [02 函数](cpu/02-func/) | 7 | 读写参、嵌套调用、递归 |
 | 程序基础 | [03 控制流](cpu/03-control/) | 6 | 分支、循环和退出条件 |
 | 程序基础 | [07 库](cpu/07-lib/) | 12 | 命名空间、跨文件调用 |
-| 数据与寻址 | [04 数组](cpu/04-ndarray/) | 18 | 连续数组、稀疏键与坐标 |
-| 数据与寻址 | [05 字典](cpu/05-dict/) | 5 | 静态成员和动态键 |
+| 数据与寻址 | [04 数组](cpu/04-ndarray/) | 8 | 连续数组、形状、切片与类型重解释 |
+| 数据与寻址 | [05 字典](cpu/05-dict/) | 15 | 静态成员、动态键、稀疏追加与坐标 |
 | 数据与寻址 | [10 类型](cpu/10-types/) | 8 | 类型约束、指针、参数绑定 |
 | 数据与寻址 | [11 字符串](cpu/11-string/) | 9 | 编码、字符、拼接和格式化 |
 | 数据与寻址 | [12 结构体](cpu/12-struct/) | 5 | 组、字段和原键写入 |
@@ -195,13 +195,13 @@ PY
 | 表达式 | 存储与寻址 | 例子 |
 |---|---|---|
 | `a[i]` | 在同一 xvalue 的连续数据区内索引元素 | [初始化](cpu/04-ndarray/fill_init.kv) |
-| `m/0` | 位置型 map 的整数键，末段类型为 int64 | [位置索引](cpu/04-ndarray/map_coord.kv) |
+| `m/0` | 位置型 map 的整数键，末段类型为 int64 | [位置索引](cpu/05-dict/map_coord.kv) |
 | `m/[1,2]` | 一个定长同型数组段，长度、元素类型和各元素的位模式共同决定键的身份 | [数组键](cpu/10-types/05-array-key.kv) |
 | `m/{key}` | 从变量取得一个类型与 map 声明匹配的路径段 | [取回坐标](cpu/16-runtimec-corpus/member/coordinate_key.kv) |
 
 ndarray 直接在目标键上分配一个 xvalue，`ndarray/_fill` 写入元素。`[+]int64` 允许维数变化。[原地变形示例](cpu/13-stdlib/ndarray/ops.kv) 将 4 个元素变成 2 × 2，再展平。变形只改属性区中的形状，元素总数、数据和键都保持不变。
 
-[同名键示例](cpu/16-runtimec-corpus/array/ndarray_vs_map.kv) 同时使用 `data[1]` 和 `data/1`。加载 [map 标准库](../stdlib/map.kv) 后，`map/from_ndarray` 可以按下标建立独立成员。[稀疏追加](cpu/04-ndarray/array_append_sparse.kv) 演示 `map/append` 怎样在最大键之后写入。
+[同名键示例](cpu/16-runtimec-corpus/array/ndarray_vs_map.kv) 同时使用 `data[1]` 和 `data/1`。加载 [map 标准库](../stdlib/map.kv) 后，`map/from_ndarray` 可以按下标建立独立成员。[稀疏追加](cpu/05-dict/array_append_sparse.kv) 中，`map/append` 通过 `map/_nextindex` 取得最大非负整数键的下一个位置，保留中间的空位。没有非负键时从 0 开始。最大键已达 int64 上限时追加失败，已有成员保持不变。
 
 ## CPU 回归
 

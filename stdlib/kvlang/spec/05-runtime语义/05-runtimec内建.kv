@@ -48,7 +48,7 @@ rwkernel 不再分 Core/Ext class：native 与扩展都以
 带 `/` 的 native 内建按族注册；各族的完整方法集如下：
 
 - `ndarray/` 中的读写码包括 `_at`、`_copy`、`_fill`、`_numel`、`_reinterpret`、`_reshape`、`_set`、`_shape`、`_slice`，签名见 [[ndarray元数据算子]]。
-- `map/_new` 按写槽类型创建组。`kvspace/_listlen` 和 `kvspace/_listat` 负责成员枚举。`map/from_ndarray` 和 `map/append` 来自标准库。
+- `map/_new` 按写槽类型创建组。`map/_nextindex` 计算位置型 map 的下一个下标。`kvspace/_listlen` 和 `kvspace/_listat` 负责成员枚举。`map/from_ndarray` 和 `map/append` 来自标准库。
 - 原生算术/比较的 **layout 静态检查**（normative）：layout 只发语义算子名，并校验
   操作数类型与 arity——字符串与数值混用、除字符串拼接外的非数值操作数、一元/二元
   arity 不符均在 layout 阶段报错（字符串拼接由 layout 脱糖为 `string/concat`，见

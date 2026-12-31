@@ -112,6 +112,7 @@ pub const OP_TABLE: &[(&str, OpSpec)] = &[
     ("ndarray/numel", WHOLE),
     ("ndarray/set", spec(WriteMode::Partial, Store::Both)),
     ("map/new", CREATE_GROUP),
+    ("map/nextindex", HEAP_READ),
     ("struct/new", CREATE_GROUP),
     ("xvalue/bodylen", WHOLE),
     ("string/set", spec(WriteMode::Partial, Store::Both)),
