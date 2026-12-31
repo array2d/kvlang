@@ -4,7 +4,7 @@
 //   fact = 3628800
 def sum_while(*int64 #N) -> (inplace *int64 #total) {
 	*total = 0
-	1 -> i:int64
+	i:int64 = 1
 	while (i <= *N) {
 		*total = *total + i
 		i = i + 1
@@ -13,12 +13,12 @@ def sum_while(*int64 #N) -> (inplace *int64 #total) {
 
 def tailrec_fact(*int64 #N, *int64 #acc) -> (*int64 #r) {
 	if (*N <= 1) {
-		*acc + 0 -> *r
+		*r = *acc + 0
 	} else {
 		acc1:int64 = *acc × *N
 		acc1_m:int64 = *acc × *N
 		n1:int64 = *N - 1
-		tailrec_fact(n1, acc1) -> *r
+		*r = tailrec_fact(n1, acc1)
 	}
 }
 
@@ -26,5 +26,5 @@ s:int64 = sum_while(100)
 _println("sum =", s)
 f:int64 = tailrec_fact(10, 1)
 _println("fact =", f)
-s -> /last_tco_sum:int64
+/last_tco_sum:int64 = s
 /last_tco_fact:int64 = f

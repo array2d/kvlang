@@ -47,17 +47,17 @@ fn union_members_accepted() {
     support::declare(&mut kv, "def _f(int64|float64 #x) -> (int64 #r)");
     compile(
         &mut kv,
-        "def g() -> () {\n    _f(1) -> result:int64\n}\n",
+        "def g() -> () {\n    result:int64 = _f(1)\n}\n",
     )
     .unwrap();
     compile(
         &mut kv,
-        "def h() -> () {\n    _f(1.5) -> result:int64\n}\n",
+        "def h() -> () {\n    result:int64 = _f(1.5)\n}\n",
     )
     .unwrap();
     compile(
         &mut kv,
-        "def i(*int64 #v) -> () {\n    _f(*v) -> result:int64\n}\n",
+        "def i(*int64 #v) -> () {\n    result:int64 = _f(*v)\n}\n",
     )
     .unwrap();
 }
@@ -121,7 +121,7 @@ fn kernel_parameters_match_each_position() {
     let (_store, mut library) = fresh_kv("positions");
     support::declare(&mut library, "def math/_choose(int64|float64 #x, float64 #y) -> (int64 #result)");
     for (index, arguments) in ["2, 1.0", "3.0, 1.0"].iter().enumerate() {
-        let source = format!("def valid{index}() -> () {{ math/_choose({arguments}) -> result:int64 }}\n");
+        let source = format!("def valid{index}() -> () {{ result:int64 = math/_choose({arguments}) }}\n");
         compile(&mut library, &source).unwrap();
     }
     for call in ["math/_choose(1)", "math/_choose(1, 2.0, 3)", "_outer(math/_choose(2, 1))"] {
@@ -137,7 +137,7 @@ fn kernel_parameters_match_each_position() {
 
 #[test]
 fn function_bindings_use_the_same_types_and_locations_across_files() {
-    let declaration = "lib typed/ {\ndef check(*'int64'int64 #table, *[2]int64 #pair, *float64 #number) -> (*int64 #result) {\n1 -> *result\n}\n}\n";
+    let declaration = "lib typed/ {\ndef check(*'int64'int64 #table, *[2]int64 #pair, *float64 #number) -> (*int64 #result) {\n*result = 1\n}\n}\n";
     for origin in ["source", "stored"] {
         let (_store, mut library) = fresh_kv(&format!("function_{origin}"));
         let (prefix, line) = if origin == "stored" {
@@ -146,7 +146,7 @@ fn function_bindings_use_the_same_types_and_locations_across_files() {
         } else {
             (declaration, 9)
         };
-        let caller = |arguments, result| format!("{prefix}def test() -> () {{\nintegers/:'int64'int64 = {{}}\nstrings/:'[]char/utf8'int64 = {{}}\ntyped/check({arguments}) -> value:{result}\n}}\n");
+        let caller = |arguments, result| format!("{prefix}def test() -> () {{\nintegers/:'int64'int64 = {{}}\nstrings/:'[]char/utf8'int64 = {{}}\nvalue:{result} = typed/check({arguments})\n}}\n");
         compile(&mut library, &caller("integers/, [1,2], 2.0", "int64")).unwrap();
         let saved = library.get_one("/lib/test/.src");
         for (arguments, result, reason) in [
@@ -168,15 +168,15 @@ fn validate_the_resolved_kernel_and_its_destination() {
     let (_store, mut library) = fresh_kv("resolved");
     support::declare(&mut library, "def _add(int64 #a, int64 #b) -> (int64 #r)");
     support::declare(&mut library, "def _sqrt(float64 #x) -> (float64 #r)");
-    compile(&mut library, "def join() -> () { \"a\" + \"b\" -> text:[]char/utf32 }\n").unwrap();
+    compile(&mut library, "def join() -> () { text:[]char/utf32 = \"a\" + \"b\" }\n").unwrap();
     for call in ["√(144)", "_sqrt(144)", "_sqrt(1 + 2)"] {
-        let source = format!("def wrong() -> () {{ {call} -> value:float64 }}\n");
+        let source = format!("def wrong() -> () {{ value:float64 = {call} }}\n");
         let error = compile(&mut library, &source).expect_err(call);
         assert!(error.contains("cannot pass int64 to float64"), "{error}");
     }
     for source in [
-        "def wrong() -> () { _sqrt(144.0) -> value:int64 }\n",
-        "def wrong() -> (*int64 #result) { _sqrt(144.0) -> *result }\n",
+        "def wrong() -> () { value:int64 = _sqrt(144.0) }\n",
+        "def wrong() -> (*int64 #result) { *result = _sqrt(144.0) }\n",
     ] {
         let error = compile(&mut library, source).expect_err(source);
         assert!(error.contains("cannot write float64 to int64"), "{error}");
@@ -207,7 +207,7 @@ fn kernel_nicknames_do_not_change_parameter_keys() {
 fn kernel_union_result_uses_the_declared_write_slot() {
     let (_store, mut library) = fresh_kv("result");
     support::declare(&mut library, "def _add(int64|float64, int64|float64) -> (int64|float64)");
-    let source = "def sum(*int64 #a, *int64 #b) -> (*int64 #result) { _add(*a, *b) -> *result }";
+    let source = "def sum(*int64 #a, *int64 #b) -> (*int64 #result) { *result = _add(*a, *b) }";
     compile(&mut library, source).unwrap();
     let result = library.get_one("/lib/sum/.text/@[2]int32:1,1");
     assert_eq!(kvkind::write_slot_name(&result), ("*[0,1]".into(), "int64".into()));
@@ -220,14 +220,14 @@ fn concatenation_requires_one_encoding() {
     for left in ["ascii", "utf8", "utf32"] {
         for right in ["ascii", "utf8", "utf32"] {
             for expression in ["*a + *b", "string/_concat(*a, *b)"] {
-                let source = format!("def join(*[]char/{left} #a, *[]char/{right} #b) -> () {{ {expression} -> text:[]char/{left} }}\n");
+                let source = format!("def join(*[]char/{left} #a, *[]char/{right} #b) -> () {{ text:[]char/{left} = {expression} }}\n");
                 assert_eq!(compile(&mut library, &source).is_ok(), left == right, "{source}");
             }
         }
     }
     for source in [
-        "def f() -> () { \"中\" -> text:[]char/ascii }",
-        "def f() -> () { \"a\" + \"b\" -> text:[]char/utf8 }",
+        "def f() -> () { text:[]char/ascii = \"中\" }",
+        "def f() -> () { text:[]char/utf8 = \"a\" + \"b\" }",
     ] {
         assert!(compile(&mut library, source).is_err(), "{source}");
     }

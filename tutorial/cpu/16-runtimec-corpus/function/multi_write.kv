@@ -4,11 +4,11 @@
 // 期望输出:
 //   3 2
 def divmod(*int64 #n, *int64 #d) -> (*int64 #q, *int64 #r) {
-	*n ÷ *d -> *q
-	*n % *d -> *r
+	*q = *n ÷ *d
+	*r = *n % *d
 }
 
 def test() -> () {
-	divmod(17, 5) -> q:int64, r:int64
+	q:int64, r:int64 = divmod(17, 5)
 	_println(q, r)
 }

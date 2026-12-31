@@ -1,10 +1,10 @@
 // 期望输出
 //   true
 def has_data(*'[]char/utf8'int64 #items) -> (*bool #found) {
-    (*items)/{"data"} != None -> *found
+    *found = (*items)/{"data"} != None
 }
 
 /tmp/kvhas_test/:'[]char/utf8'int64 = {}
 /tmp/kvhas_test/data:int64 = 42
-has_data(/tmp/kvhas_test/) -> exists:bool
+exists:bool = has_data(/tmp/kvhas_test/)
 _println(exists)

@@ -101,7 +101,7 @@ fn break_continue_outside_loop_is_positioned_error() {
         s.kv.get_one("/lib/test/.text/@[2]int32:0,0").is_empty(),
         "rejected program must not be written"
     );
-    let ok = "def t(*int64 #n) -> () {\n\ti:int64 = 0\n\twhile (i < *n) {\n\t\tif (i == 2) { break }\n\t\ti + 1 -> i\n\t}\n}\n";
+    let ok = "def t(*int64 #n) -> () {\n\ti:int64 = 0\n\twhile (i < *n) {\n\t\tif (i == 2) { break }\n\t\ti = i + 1\n\t}\n}\n";
     assert!(errors(ok).is_empty(), "{:?}", errors(ok));
     assert!(vet(ok).is_ok());
 }
@@ -142,7 +142,7 @@ fn named_blocks_inherit_the_function_exit_only_at_the_end() {
         def conditional(*int64 #input) -> (*int64 #output) {
             value:int64 = 0
             first: { if (*input > 0) { value = 1 } }
-            value + 2 -> *output
+            *output = value + 2
         }
     ";
     compile(&mut library.kv, source).unwrap();
@@ -165,7 +165,7 @@ fn named_blocks_inherit_the_function_exit_only_at_the_end() {
 
 #[test]
 fn targeted_label_is_entered_by_fallthrough() {
-    let top = "def f(*int64 #c) -> (inplace *int64 #r) {\n\tif (*c == 1) {\n\t\t_goto(L)\n\t}\n\t1 -> *r\n\tL: {\n\t\t*r + 10 -> *r\n\t\treturn\n\t}\n}\n";
+    let top = "def f(*int64 #c) -> (inplace *int64 #r) {\n\tif (*c == 1) {\n\t\t_goto(L)\n\t}\n\t*r = 1\n\tL: {\n\t\t*r = *r + 10\n\t\treturn\n\t}\n}\n";
     assert!(vet(top).is_ok());
     let mut s = store();
     compile(&mut s.kv, top).unwrap();
@@ -175,9 +175,9 @@ fn targeted_label_is_entered_by_fallthrough() {
     let (row, _) = p
         .iter()
         .find(|(_, (op, reads))| op == "_copy" && reads == &vec!["1".to_string()])
-        .expect("`1 -> r` missing");
+        .expect("`r = 1` missing");
     let next = &p[&(row + 1)];
-    assert_eq!(next.0, "_goto", "after `1 -> r` must fall into L: {p:?}");
+    assert_eq!(next.0, "_goto", "after `r = 1` must fall into L: {p:?}");
     assert_eq!(next.1, vec![l], "goto target must be L's irseq");
 }
 
@@ -194,7 +194,7 @@ fn vet_rejects_what_compile_rejects() {
         let mut s = store();
         assert!(compile(&mut s.kv, src).is_err(), "compile accepted:\n{src}");
     }
-    let good = "def f(*int64 #a) -> (*int64 #r) {\n\t_add(*a, 1) -> *r\n}\n";
+    let good = "def f(*int64 #a) -> (*int64 #r) {\n\t*r = _add(*a, 1)\n}\n";
     assert!(vet(good).is_ok());
     let mut s = store();
     compile(&mut s.kv, good).unwrap();
@@ -205,11 +205,11 @@ fn ndarray_and_map_use_independent_keys_and_iteration() {
     let source = "def total() -> (*int64 #result) {
         data:[3]int64 = [10, 20, 30]
         data/:'[int64]'int64 = {}
-        99 -> data/5
+        data/5 = 99
         sum:int64 = 0
         for (number in data) { sum = sum + number }
         for (member in data/) { sum = sum + member }
-        sum -> *result
+        *result = sum
     }";
     let mut library = store();
     compile(&mut library.kv, source).unwrap();
@@ -224,14 +224,14 @@ fn array_coordinates_use_expressions_on_both_sides() {
     let source = "def fill(*int64 #width) -> (inplace *[8]int64 #output) {
         offsets:[2]int64 = [1, 2]
         row:int64 = 1
-        41 -> (*output)[row × *width + 2]
+        (*output)[row × *width + 2] = 41
         (*output)[row × *width + offsets[0]] = (*output)[row × *width + 2] + 1
     }
     def scatter(*int64 #row, *int64 #column) -> (inplace *[2,4]int64 #matrix) {
-        55 -> (*matrix)[*row - 1, *column + 1]
+        (*matrix)[*row - 1, *column + 1] = 55
     }";
     let formatted = kvlanglayout::format(source).unwrap();
-    assert!(formatted.contains("41 -> (*output)[row × *width + 2]"), "{formatted}");
+    assert!(formatted.contains("(*output)[row × *width + 2] = 41"), "{formatted}");
     assert!(formatted.contains("(*output)[row × *width + offsets[0]] = (*output)[row × *width + 2] + 1"));
     assert_eq!(kvlanglayout::format(&formatted).unwrap(), formatted);
     let mut library = store();
@@ -262,27 +262,27 @@ fn array_coordinates_use_expressions_on_both_sides() {
 fn malformed_write_slots_are_errors_not_panics() {
     for (src, line, col, needle) in [
         (
-            "def f() -> () {\n\t4 -> a[\n}\n",
+            "def f() -> () {\n\ta[ = 4\n}\n",
             2,
-            9,
+            5,
             "unterminated `[`",
         ),
         (
-            "def f() -> () {\n\ti = 1\n\t2 -> \"/tmp/s\"/{i+1}\n}\n",
+            "def f() -> () {\n\ti = 1\n\t\"/tmp/s\"/{i+1} = 2\n}\n",
             3,
-            18,
+            13,
             "expected RBRACE",
         ),
         (
-            "def f() -> () {\n\t3 -> m/{}\n}\n",
+            "def f() -> () {\n\tm/{} = 3\n}\n",
             2,
-            10,
+            5,
             "expected a single path segment",
         ),
         (
-            "def f() -> () {\n\tk = 1\n\tm/{(k)} -> z\n}\n",
+            "def f() -> () {\n\tk = 1\n\tz = m/{(k)}\n}\n",
             3,
-            5,
+            9,
             "expected a single path segment",
         ),
     ] {
@@ -293,8 +293,8 @@ fn malformed_write_slots_are_errors_not_panics() {
         );
         assert!(vet(src).is_err());
     }
-    let a = "lib example/ {\n\t/tmp/s/:'[int64]'int64 = {}\n\t1 -> \"/tmp/s\"/{0}\n}\n";
-    let b = "lib example/ {\n\t/tmp/s/:'[int64]'int64 = {}\n\t1 -> \"/tmp/s\"/0\n}\n";
+    let a = "lib example/ {\n\t/tmp/s/:'[int64]'int64 = {}\n\t\"/tmp/s\"/{0} = 1\n}\n";
+    let b = "lib example/ {\n\t/tmp/s/:'[int64]'int64 = {}\n\t\"/tmp/s\"/0 = 1\n}\n";
     let (mut sa, mut sb) = (store(), store());
     compile(&mut sa.kv, a).unwrap();
     compile(&mut sb.kv, b).unwrap();
@@ -507,7 +507,7 @@ fn truncated_corpus_never_panics() {
 
 #[test]
 fn format_round_trips_member_reads_and_empty_kindexp() {
-    let src = "def f(*int64 #a, *int64 #n, *[]char/utf8 #base/*) -> (*int64 #r) {\n\tm/:'[]char/utf8'int64 = {}\n\tk:[]char/utf8 = \"x\"\n\tm/x = 1\n\tm/x -> v1:int64\n\tm/{k} -> v2:int64\n\t(*base)/{*n} -> v3:int64\n\t(*base)/0 -> v4:int64\n\tm/\"a b\" -> v5:int64\n\tm/\"if\" -> v6:int64\n\tv1 + m/x -> *r\n}\n";
+    let src = "def f(*int64 #a, *int64 #n, *[]char/utf8 #base/*) -> (*int64 #r) {\n\tm/:'[]char/utf8'int64 = {}\n\tk:[]char/utf8 = \"x\"\n\tm/x = 1\n\tv1:int64 = m/x\n\tv2:int64 = m/{k}\n\tv3:int64 = (*base)/{*n}\n\tv4:int64 = (*base)/0\n\tv5:int64 = m/\"a b\"\n\tv6:int64 = m/\"if\"\n\t*r = v1 + m/x\n}\n";
     let once = kvlanglayout::format(src).unwrap();
     assert!(
         !once.contains("=("),
@@ -533,8 +533,8 @@ fn format_round_trips_member_reads_and_empty_kindexp() {
 #[test]
 fn dereference_requires_a_proven_target() {
     for source in [
-        "def t(*int64 #a) -> () {\n\t*(*a + 1) -> x:int64\n}\n",
-        "def f(*int64 #a) -> (*int64 #r) { *a -> *r }\ndef t(*int64 #a) -> () {\n\tx:int64 = *f(*a)\n}\n",
+        "def t(*int64 #a) -> () {\n\tx:int64 = *(*a + 1)\n}\n",
+        "def f(*int64 #a) -> (*int64 #r) { *r = *a }\ndef t(*int64 #a) -> () {\n\tx:int64 = *f(*a)\n}\n",
     ] {
         assert!(vet(source).unwrap_err().contains("动态路径"));
         assert!(compile(&mut store().kv, source).is_err());
@@ -543,7 +543,7 @@ fn dereference_requires_a_proven_target() {
 
 #[test]
 fn rwfunc_signature_rejects_union_but_rwkernel_declaration_keeps_it() {
-    let single = "def f(*int64 #a) -> (*int64 #r) {\n\t*a -> #r\n}\n";
+    let single = "def f(*int64 #a) -> (*int64 #r) {\n\t*r = *a\n}\n";
     assert!(
         errors(single)
             .iter()
@@ -552,7 +552,7 @@ fn rwfunc_signature_rejects_union_but_rwkernel_declaration_keeps_it() {
         errors(single)
     );
 
-    let param_union = "def f(*int64|float64 #a) -> (*int64 #r) {\n\t*a -> #r\n}\n";
+    let param_union = "def f(*int64|float64 #a) -> (*int64 #r) {\n\t*r = *a\n}\n";
     assert!(
         errors(param_union)
             .iter()
@@ -561,7 +561,7 @@ fn rwfunc_signature_rejects_union_but_rwkernel_declaration_keeps_it() {
         errors(param_union)
     );
 
-    let return_union = "def f(*int64 #a) -> (*int64|float64 #r) {\n\t*a -> #r\n}\n";
+    let return_union = "def f(*int64 #a) -> (*int64|float64 #r) {\n\t*r = *a\n}\n";
     assert!(
         errors(return_union)
             .iter()

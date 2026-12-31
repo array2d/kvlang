@@ -6,19 +6,19 @@
 def int_to_roman(*int64 #n) -> () {
 	result:[]char/utf32 = ""
 	val:int64 = *n
-	while (val >= 1000) { result + "M" -> result ; val = val - 1000 }
-	if (val >= 900) { result + "CM" -> result ; val = val - 900 }
-	if (val >= 500) { result + "D" -> result ; val = val - 500 }
-	if (val >= 400) { result + "CD" -> result ; val = val - 400 }
-	while (val >= 100) { result + "C" -> result ; val = val - 100 }
-	if (val >= 90) { result + "XC" -> result ; val = val - 90 }
-	if (val >= 50) { result + "L" -> result ; val = val - 50 }
-	if (val >= 40) { result + "XL" -> result ; val = val - 40 }
-	while (val >= 10) { result + "X" -> result ; val = val - 10 }
-	if (val >= 9) { result + "IX" -> result ; val = val - 9 }
-	if (val >= 5) { result + "V" -> result ; val = val - 5 }
-	if (val >= 4) { result + "IV" -> result ; val = val - 4 }
-	while (val >= 1) { result + "I" -> result ; val = val - 1 }
+	while (val >= 1000) { result = result + "M" ; val = val - 1000 }
+	if (val >= 900) { result = result + "CM" ; val = val - 900 }
+	if (val >= 500) { result = result + "D" ; val = val - 500 }
+	if (val >= 400) { result = result + "CD" ; val = val - 400 }
+	while (val >= 100) { result = result + "C" ; val = val - 100 }
+	if (val >= 90) { result = result + "XC" ; val = val - 90 }
+	if (val >= 50) { result = result + "L" ; val = val - 50 }
+	if (val >= 40) { result = result + "XL" ; val = val - 40 }
+	while (val >= 10) { result = result + "X" ; val = val - 10 }
+	if (val >= 9) { result = result + "IX" ; val = val - 9 }
+	if (val >= 5) { result = result + "V" ; val = val - 5 }
+	if (val >= 4) { result = result + "IV" ; val = val - 4 }
+	while (val >= 1) { result = result + "I" ; val = val - 1 }
 	_println(result)
 }
 

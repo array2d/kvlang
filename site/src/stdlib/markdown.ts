@@ -48,7 +48,7 @@ export function renderMarkdown(src: string): string {
       }
       i++;
       const code = body.join("\n");
-      if (lang === "kv" || lang === "kvlang" || (!lang && /^\s*(?:def |lib |.* -> )/m.test(code))) {
+      if (lang === "kv" || lang === "kvlang" || (!lang && /^\s*(?:def |lib |[\w*/][^=\n]* = )/m.test(code))) {
         out.push(`<pre class="block">${highlightKv(code)}</pre>`);
       } else {
         out.push(`<pre class="block"><code>${esc(code)}</code></pre>`);

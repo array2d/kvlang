@@ -11,9 +11,9 @@ def Point/ {
 
 def test() -> () {
 	p/:Point/ = {x=3.0 y=4.0}
-	p/x, p/y -> a:float64, b:float64
+	a:float64, b:float64 = p/x, p/y
 	_println("x=", a, " y=", b)
 	q/:Point/ = {}
-	q/x, q/y -> c:float64, d:float64
+	c:float64, d:float64 = q/x, q/y
 	_println("default x=", c, " y=", d)
 }

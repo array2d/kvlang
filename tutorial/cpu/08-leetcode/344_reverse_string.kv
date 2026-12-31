@@ -11,19 +11,19 @@ def reverse_str() -> () {
 	a:[]int64 = [104, 101, 108, 108, 111]
 	n:int64 = ndarray/_numel(a)
 	l:int64 = 0
-	n - 1 -> r:int64
+	r:int64 = n - 1
 	while (l < r) {
 		tl:int64 = a[l]
 		tr:int64 = a[r]
 		a[l] = tr
 		a[r] = tl
-		l + 1 -> l
+		l = l + 1
 		r = r - 1
 	}
 	i:int64 = 0
 	while (i < n) {
-		a[i] -> c:int64
-		string/_char("abcdefghijklmnopqrstuvwxyz", c - 97) -> s:char/utf32
+		c:int64 = a[i]
+		s:char/utf32 = string/_char("abcdefghijklmnopqrstuvwxyz", c - 97)
 		_println(s)
 		i = i + 1
 	}

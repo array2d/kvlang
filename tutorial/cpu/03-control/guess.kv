@@ -4,16 +4,16 @@
 // 期望输出:
 //   found 73 in 6 guesses
 def guess_number() -> (*int64 #attempts) {
-	73 -> target:int64
+	target:int64 = 73
 	lo:int64 = 1
 	hi:int64 = 100
-	0 -> tries:int64
+	tries:int64 = 0
 	found:int64 = 0
 	while (found == 0) {
 		s:int64 = lo + hi
-		s ÷ 2 -> mid:int64
+		mid:int64 = s ÷ 2
 		tries = tries + 1
-		mid == target -> hit:bool
+		hit:bool = mid == target
 
 		if (hit) {
 			found = 1
@@ -21,7 +21,7 @@ def guess_number() -> (*int64 #attempts) {
 			too_low:bool = mid < target
 
 			if (too_low) {
-				mid + 1 -> lo
+				lo = mid + 1
 			} else {
 				hi = mid - 1
 			}
@@ -32,5 +32,5 @@ def guess_number() -> (*int64 #attempts) {
 }
 
 def test() -> () {
-	guess_number() -> attempts:int64
+	attempts:int64 = guess_number()
 }

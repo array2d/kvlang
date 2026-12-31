@@ -83,7 +83,7 @@
         "featureClass": "feature signature",
         "title": "The computation",
         "body": "<code>affine</code> computes 3 × 4 + 5 = 17. <code>score</code> squares 17 to get <strong>289</strong>. <a class=\"fact\" href=\"/kvtree/#/lib/score/\">Explore score in KVTree →</a>",
-        "code": "def affine(*int64 #value, *int64 #scale, *int64 #bias) -> (*int64 #result) {\n    _add(_mul(*value, *scale), *bias) -> *result\n}\n\ndef score(*int64 #value, *int64 #scale, *int64 #bias) -> (*int64 #result) {\n    affine(*value, *scale, *bias) -> shifted:int64\n    _mul(shifted, shifted) -> *result\n}",
+        "code": "def affine(*int64 #value, *int64 #scale, *int64 #bias) -> (*int64 #result) {\n    *result = _add(_mul(*value, *scale), *bias)\n}\n\ndef score(*int64 #value, *int64 #scale, *int64 #bias) -> (*int64 #result) {\n    shifted:int64 = affine(*value, *scale, *bias)\n    *result = _mul(shifted, shifted)\n}",
         "source": "README.md",
         "language": "kvlang"
       },
@@ -99,7 +99,7 @@
         "featureClass": "feature",
         "title": "Structures",
         "body": "Structures and maps are value groups. Their names end in <code>/</code>. Define fields in <code class=\"tok-group\">Point/</code>, declare an instance with <code>p/:Point/</code> and read a field with <code>p/x</code>.",
-        "code": "def Point/ {\n\tx:int64=0\n\ty:int64=0\n}\n\ndef test() -> () {\n\tp/:Point/ = {x=3 y=4}\n\t_println(p/x)\n\t_println(p/y)\n\t5 -> p/x\n\t_println(p/x)\n}",
+        "code": "def Point/ {\n\tx:int64=0\n\ty:int64=0\n}\n\ndef test() -> () {\n\tp/:Point/ = {x=3 y=4}\n\t_println(p/x)\n\t_println(p/y)\n\tp/x = 5\n\t_println(p/x)\n}",
         "source": "tutorial/cpu/16-runtimec-corpus/member/static_key.kv",
         "language": "kvlang"
       },
@@ -107,7 +107,7 @@
         "featureClass": "feature",
         "title": "map",
         "body": "In the declaration of <code class=\"tok-group\">names/</code>, the key type goes in single quotes, followed by the value type. <code>names/{key}</code> selects a member using the value of <code>key</code>.",
-        "code": "def test() -> () {\n    names/:'[]char/utf32'int64 = {}\n    names/a = 10\n    key:[]char/utf32 = \"a\"\n    names/{key} -> value:int64\n    numbers/:'int64'int64 = {}\n    value -> numbers/200\n    _println(numbers/200)\n}",
+        "code": "def test() -> () {\n    names/:'[]char/utf32'int64 = {}\n    names/a = 10\n    key:[]char/utf32 = \"a\"\n    value:int64 = names/{key}\n    numbers/:'int64'int64 = {}\n    numbers/200 = value\n    _println(numbers/200)\n}",
         "source": "stdlib/kvlang/spec/03-类型系统/14-map容器.kv",
         "language": "kvlang"
       },
@@ -115,7 +115,7 @@
         "featureClass": "feature signature",
         "title": "Write a result or update it in place",
         "body": "In a signature, <code>#total</code> names a parameter slot. <code>*total</code> accesses the caller’s key. Declaring <code>inplace</code> once on the write side allows both reading and updating that key.",
-        "code": "lib main/ {\n    def add(*int64 #a, *int64 #b) -> (*int64 #c) {\n        *a + *b -> *c\n    }\n\n    def add_to(*int64 #delta) -> (inplace *int64 #total) {\n        *total + *delta -> *total\n    }\n}",
+        "code": "lib main/ {\n    def add(*int64 #a, *int64 #b) -> (*int64 #c) {\n        *c = *a + *b\n    }\n\n    def add_to(*int64 #delta) -> (inplace *int64 #total) {\n        *total = *total + *delta\n    }\n}",
         "source": "README.md",
         "language": "kvlang"
       },
@@ -167,8 +167,8 @@
         "bodyHtml": "<p>From the KVLang checkout, set KVSPACE_SRC to the KVSpace source directory. Use CMake, Rust, a C++23 compiler, Clang and LLVM 23 or newer with development headers. The example prints <code>hello kvlang</code> and a timing line.</p>",
         "language": "shell"
       },
-      "command": "store=\"shm://$(mktemp -d)/library\"\nprintf 'def test() -> () { 3 -> x:int64 }' | kvlanglayout /dev/stdin \"$store\"\nkvlang run \"$store\" /lib/test --steps=1\nKVSPACE=\"$store\" kvspace tree /vthread/\nkvlang resume \"$store\" 1",
-      "result": "Look for <code>paused vid=1</code> and the key <code>x</code> in the first frame. The last command resumes the thread.",
+      "command": "store=\"shm://$(mktemp -d)/library\"\nprintf 'def test() -> () { x:int64 = 3 }' | kvlanglayout /dev/stdin \"$store\"\nkvlang run \"$store\" /lib/test --pauseafterinstructions=1\nKVSPACE=\"$store\" kvspace tree /vthread/\nkvlang resume \"$store\" 1",
+      "result": "The thread pauses after one instruction. Look for <code>paused vid=1</code> and the key <code>x</code> in the first frame. The last command resumes the thread.",
       "example": {
         "title": "2 · Run",
         "code": "store=\"shm://$(mktemp -d)/library\"\nbin/rwkernellayout \"$store\" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c\nbin/kvlanglayout tutorial/cpu/01-basics/hello.kv \"$store\"\nbin/kvlang run \"$store\" /lib/test",

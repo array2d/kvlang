@@ -2,7 +2,7 @@ use kvlanglayout::parser::{self};
 
 #[test]
 fn parse_type_expression_signature() {
-    let src = "def f(*int64 #A, *[2,3]float32 #B, *[?,768]float32 #C) -> (*[]float32 #D) {\n    *A -> *D\n}\n";
+    let src = "def f(*int64 #A, *[2,3]float32 #B, *[?,768]float32 #C) -> (*[]float32 #D) {\n    *D = *A\n}\n";
     let (file, diags) = parser::parse_code(src).unwrap();
     let msgs: Vec<String> = diags.iter().map(|d| d.message.clone()).collect();
     assert!(!parser::has_errors(&diags), "unexpected errors: {:?}", msgs);
@@ -85,7 +85,7 @@ fn reject_any_annotation_on_literal() {
 
 #[test]
 fn accept_non_literal_rhs() {
-    let src = "def f() -> () {\n\t7 -> y\n\tx/:int/ = y\n}\n";
+    let src = "def f() -> () {\n\ty = 7\n\tx/:int/ = y\n}\n";
     assert_eq!(errors(src), Vec::<String>::new());
 }
 
@@ -140,8 +140,8 @@ fn reject_duplicate_param_names() {
 
 #[test]
 fn accept_unique_param_names() {
-    let sig = "def f(*int64 #a, *int64 #b) -> (*int64 #c, *int64 #d) {\n\t*a + *b -> *c\n\t0 -> *d\n}\n";
+    let sig = "def f(*int64 #a, *int64 #b) -> (*int64 #c, *int64 #d) {\n\t*c = *a + *b\n\t*d = 0\n}\n";
     assert_eq!(errors(sig), Vec::<String>::new());
-    let call = "def inc(*int64 #a) -> (*int64 #b) {\n\t*a + 1 -> *b\n}\ndef f() -> () {\n\t5 -> x\n\tinc(x) -> x\n}\n";
+    let call = "def inc(*int64 #a) -> (*int64 #b) {\n\t*b = *a + 1\n}\ndef f() -> () {\n\tx = 5\n\tx = inc(x)\n}\n";
     assert_eq!(errors(call), Vec::<String>::new());
 }

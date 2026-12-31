@@ -9,16 +9,16 @@
 //   dot: 32.0
 lib demo/ {
 	def main() -> () {
-		numpy.arange(6) -> r
-		numpy.reshape(r, [2, 3]) -> a
+		r = numpy.arange(6)
+		a = numpy.reshape(r, [2, 3])
 		numpy._print("a:", a)
-		numpy.reshape(r, [3, 2]) -> b
+		b = numpy.reshape(r, [3, 2])
 		numpy._print("b:", b)
-		numpy.matmul(a, b) -> c
+		c = numpy.matmul(a, b)
 		numpy._print("matmul:", c)
 		u:[]float64 = [1.0, 2.0, 3.0]
 		v:[]float64 = [4.0, 5.0, 6.0]
-		numpy.dot(u, v) -> d
+		d = numpy.dot(u, v)
 		numpy._print("dot:", d)
 	}
 }

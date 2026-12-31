@@ -10,7 +10,7 @@ body:
       description: 想要什么能力？给出期望的 kvlang 写法（函数名/签名/示例）。
       placeholder: |
         ```kv
-        kvspace/find(path, pattern) -> (keys:...)
+        keys:... = kvspace/find(path, pattern)
         ```
     validations:
       required: true

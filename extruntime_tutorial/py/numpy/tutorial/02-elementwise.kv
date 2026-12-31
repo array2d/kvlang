@@ -14,21 +14,21 @@ lib demo/ {
 	def main() -> () {
 		a:[]float64 = [1.0, 2.0, 3.0, 4.0]
 		b:[]float64 = [4.0, 3.0, 2.0, 1.0]
-		numpy.add(a, b) -> s
+		s = numpy.add(a, b)
 		numpy._print("add:", s)
-		numpy._sub(a, b) -> d
+		d = numpy._sub(a, b)
 		numpy._print("sub:", d)
-		numpy._mul(a, b) -> p
+		p = numpy._mul(a, b)
 		numpy._print("mul:", p)
-		numpy._div(a, b) -> q
+		q = numpy._div(a, b)
 		numpy._print("div:", q)
-		numpy.maximum(a, b) -> mx
+		mx = numpy.maximum(a, b)
 		numpy._print("maximum:", mx)
-		numpy._neg(a) -> n
+		n = numpy._neg(a)
 		numpy._print("neg:", n)
-		numpy._sqrt(a) -> r
+		r = numpy._sqrt(a)
 		numpy._print("sqrt:", r)
-		numpy._pow(a, 2.0) -> sq
+		sq = numpy._pow(a, 2.0)
 		numpy._print("pow2:", sq)
 	}
 }

@@ -1,6 +1,6 @@
 // 欢迎加入kvspace世界
 lib kvlang/spec/编译器语义/编译器定位/ {
-	r####"# 编译器定位
+	/lib/kvlang/spec/编译器语义/编译器定位 = r####"# 编译器定位
 
 > **状态：规划中契约（非现行实现）。** 本卷界定扩展编译器与核心的契约，但编译器尚未落地——`tutorial/`
 > 下没有 `16-compiler/` 锚例，`/lib` 中也无前端抽象算子注册。以下条款是**实现目标**，不是对现状的描
@@ -71,5 +71,5 @@ codegen 后端（Triton / C++）。
 映射到具体 kernel），**不是** `c10::Dispatcher` 的运行期按 device 位图派发。后端绑定表 ≈ Inductor
 lowering 表；复合算子分解 ≈ `torch/_decomp`；融合 ≈ Inductor Scheduler 合并算子成单 kernel；版本择优
 ≈ autotune 缓存最优（但 kvlang 把「谁更优」显式化为可声明、可审计的静态版本号）。
-	"#### -> /lib/kvlang/spec/编译器语义/编译器定位
+	"####
 }

@@ -11,16 +11,16 @@ def GNode/ {
 
 def dfs() -> (**GNode/ #node) {
 	if (node != None) {
-		(*node)/seen -> s
+		s = (*node)/seen
 		if (!s) {
 			n:*/lib/GNode/ = *node
-			true -> (*n)/seen
-			(*node)/val -> v
+			(*n)/seen = true
+			v = (*node)/val
 			_println(v)
-			(*node)/e0 -> a:*/lib/GNode/
-			dfs() -> a
-			(*node)/e1 -> b:*/lib/GNode/
-			dfs() -> b
+			a:*/lib/GNode/ = (*node)/e0
+			a = dfs()
+			b:*/lib/GNode/ = (*node)/e1
+			b = dfs()
 		}
 	}
 }
@@ -30,9 +30,9 @@ def test() -> () {
 	graph/1/:GNode/ = {val=1}
 	graph/2/:GNode/ = {val=2}
 	graph/3/:GNode/ = {val=3}
-	vthread/_abskey(graph/2/) -> graph/1/e0
-	vthread/_abskey(graph/3/) -> graph/1/e1
-	vthread/_abskey(graph/3/) -> graph/2/e0
-	vthread/_abskey(graph/1/) -> g1
-	dfs() -> g1
+	graph/1/e0 = vthread/_abskey(graph/2/)
+	graph/1/e1 = vthread/_abskey(graph/3/)
+	graph/2/e0 = vthread/_abskey(graph/3/)
+	g1 = vthread/_abskey(graph/1/)
+	g1 = dfs()
 }

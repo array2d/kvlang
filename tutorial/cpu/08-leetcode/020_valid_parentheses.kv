@@ -13,44 +13,44 @@ def is_valid(*[]char/utf32 #s) -> (*bool #ok) {
 	while (i < n) {
 		c:int64 = string/_ord(string/_char(*s, i))
 		if (c == string/_ord("(")) {
-			si + 1 -> si
-			1 -> stack/{si}
+			si = si + 1
+			stack/{si} = 1
 		}
 		if (c == string/_ord("[")) {
 			si = si + 1
-			2 -> stack/{si}
+			stack/{si} = 2
 		}
 		if (c == string/_ord("{")) {
-			si + 1 -> si
-			3 -> stack/{si}
+			si = si + 1
+			stack/{si} = 3
 		}
 		if (c == string/_ord(")")) {
-			if (si < 0) { false -> *ok ; n -> i }
+			if (si < 0) { *ok = false ; i = n }
 			else {
-				stack/{si} -> top:int64
-				si - 1 -> si
-				if (top != 1) { *ok = false ; n -> i }
+				top:int64 = stack/{si}
+				si = si - 1
+				if (top != 1) { *ok = false ; i = n }
 			}
 		}
 		if (c == string/_ord("]")) {
 			if (si < 0) { *ok = false ; i = n }
 			else {
-				stack/{si} -> top
-				si - 1 -> si
-				if (top != 2) { false -> *ok ; n -> i }
+				top = stack/{si}
+				si = si - 1
+				if (top != 2) { *ok = false ; i = n }
 			}
 		}
 		if (c == string/_ord("}")) {
-			if (si < 0) { false -> *ok ; i = n }
+			if (si < 0) { *ok = false ; i = n }
 			else {
-				stack/{si} -> top
+				top = stack/{si}
 				si = si - 1
 				if (top != 3) { *ok = false ; i = n }
 			}
 		}
 		i = i + 1
 	}
-	if (si >= 0) { false -> *ok }
+	if (si >= 0) { *ok = false }
 }
 
 def test() -> () {

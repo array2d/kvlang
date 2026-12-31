@@ -1,6 +1,6 @@
 // 欢迎加入kvspace世界
 lib kvlang/spec/kvspace模型/键系统与数组访问/ {
-	r####"# 键系统与数组访问
+	/lib/kvlang/spec/kvspace模型/键系统与数组访问 = r####"# 键系统与数组访问
 
 本章界定 kvspace 键的三种形态、XValue 的 langtype 类型表达与线格式、数组的两种物理存储形态及其访问方
 式。
@@ -39,5 +39,5 @@ langtype 串**全前缀**书写，最左符号为最外层构造器，无优先�
 维数与各维长度编码进 langtype 串本身（形状段），head 只说明字节布局。**指针与扩展都是 langtype
 前缀**：源码写 `*int64` / `@[256,256]uint8`，wire langtype **原样保留**前缀（任何一层都不剥），
 引用性由此判定（见 [[XValueHead线格式]]）。
-	"#### -> /lib/kvlang/spec/kvspace模型/键系统与数组访问
+	"####
 }

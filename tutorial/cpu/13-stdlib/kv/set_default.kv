@@ -5,14 +5,14 @@
 
 def set_default(*int64 #key, *[]char/utf32 #value) -> (inplace *'[int64]'[]char/utf32 #values) {
 	if ((*values)/{*key} == None) {
-		*value -> (*values)/{*key}
+		(*values)/{*key} = *value
 	}
 }
 
 def test() -> () {
 	values/:'[int64]'[]char/utf32 = {}
-	set_default(1, "first_val") -> values/
+	values/ = set_default(1, "first_val")
 	_println("set_default new:", values/1)
-	set_default(1, "second_val") -> values/
+	values/ = set_default(1, "second_val")
 	_println("set_default existing:", values/1)
 }

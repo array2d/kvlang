@@ -13,10 +13,10 @@ def word_count(*'[int64]'[]char/utf32 #chars) -> (*int64 #nw) {
 			count = count + 1
 		}
 	}
-	count -> *nw
+	*nw = count
 }
 
 chars/:'[int64]'[]char/utf32 = {"h","e","l","l","o"," ","w","o","r","l","d"," ","k","v","l","a","n","g"}
-word_count(chars/) -> nw:int64
+nw:int64 = word_count(chars/)
 _println("word count =", nw)
-nw -> /last_wc
+/last_wc = nw

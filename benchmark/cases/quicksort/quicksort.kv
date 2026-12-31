@@ -5,75 +5,75 @@
 // 期望输出（N=64 时）:
 //   qsort: a0 = 1 amid = 52 alast = 99
 def partition_bounds(*int64 #pivot) -> (*int64 #left_end, *int64 #right_start) {
-	*pivot - 1 -> *left_end
-	*pivot + 1 -> *right_start
+	*left_end = *pivot - 1
+	*right_start = *pivot + 1
 }
 
 def split_partition(*int64 #boundary, *int64 #top) -> (*int64 #pivot, *int64 #left_end, *int64 #right_start, *int64 #right_slot, *int64 #next_top) {
-	*boundary + 1 -> position:int64
-	partition_bounds(position) -> (*left_end, *right_start)
-	position -> *pivot
-	*top + 1 -> *right_slot
-	*top + 2 -> *next_top
+	position:int64 = *boundary + 1
+	(*left_end, *right_start) = partition_bounds(position)
+	*pivot = position
+	*right_slot = *top + 1
+	*next_top = *top + 2
 }
 
 def test() -> () {
-	__SCALE__ -> n:int64
+	n:int64 = __SCALE__
 	arr:[__SCALE__]int64 = []
-	1 -> seed:int64
-	0 -> i:int64
+	seed:int64 = 1
+	i:int64 = 0
 	while (i < n) {
-		seed × 1103515245 -> s1:int64
-		s1 + 12345 -> s2:int64
-		s2 % 2147483648 -> seed:int64
-		seed % 100 -> v:int64
-		v -> arr[i]
-		i + 1 -> i:int64
+		s1:int64 = seed × 1103515245
+		s2:int64 = s1 + 12345
+		seed:int64 = s2 % 2147483648
+		v:int64 = seed % 100
+		arr[i] = v
+		i:int64 = i + 1
 	}
 	t0:int64 = time/_now()
 	// 显式栈也用 compact：与待排数组一样落单个 ARRAYND XValue，全程只在 compact 数组里直接交换。
 	st_lo:[__SCALE__]int64 = []
 	st_hi:[__SCALE__]int64 = []
-	0 -> top:int64
-	0 -> st_lo[top]
-	n - 1 -> st_hi[top]
-	top + 1 -> top:int64
+	top:int64 = 0
+	st_lo[top] = 0
+	st_hi[top] = n - 1
+	top:int64 = top + 1
 	while (top > 0) {
-		top - 1 -> top:int64
-		st_lo[top] -> lo:int64
-		st_hi[top] -> hi:int64
+		top:int64 = top - 1
+		lo:int64 = st_lo[top]
+		hi:int64 = st_hi[top]
 		if (lo < hi) {
-			arr[hi] -> pivot:int64
-			lo - 1 -> ii:int64
-			lo -> jj:int64
+			pivot:int64 = arr[hi]
+			ii:int64 = lo - 1
+			jj:int64 = lo
 			while (jj < hi) {
-				arr[jj] -> aj:int64
+				aj:int64 = arr[jj]
 				if (aj <= pivot) {
-					ii + 1 -> ii:int64
-					arr[ii] -> ai:int64
-					aj -> arr[ii]
-					ai -> arr[jj]
+					ii:int64 = ii + 1
+					ai:int64 = arr[ii]
+					arr[ii] = aj
+					arr[jj] = ai
 				}
-				jj + 1 -> jj:int64
+				jj:int64 = jj + 1
 			}
-			split_partition(ii, top) -> (pp:int64, left_end:int64, right_start:int64, right_slot:int64, next_top:int64)
-			arr[pp] -> app:int64
-			pivot -> arr[pp]
-			app -> arr[hi]
-			lo -> st_lo[top]
-			left_end -> st_hi[top]
-			right_start -> st_lo[right_slot]
-			hi -> st_hi[right_slot]
-			next_top -> top
+			(pp:int64, left_end:int64, right_start:int64, right_slot:int64, next_top:int64) = split_partition(ii, top)
+			app:int64 = arr[pp]
+			arr[pp] = pivot
+			arr[hi] = app
+			st_lo[top] = lo
+			st_hi[top] = left_end
+			st_lo[right_slot] = right_start
+			st_hi[right_slot] = hi
+			top = next_top
 		}
 	}
 	t1:int64 = time/_now()
 	ns:int64 = t1 - t0
-	n ÷ 2 -> mid:int64
-	n - 1 -> last:int64
-	arr[0] -> a0:int64
-	arr[mid] -> am:int64
-	arr[last] -> al:int64
+	mid:int64 = n ÷ 2
+	last:int64 = n - 1
+	a0:int64 = arr[0]
+	am:int64 = arr[mid]
+	al:int64 = arr[last]
 	_println("qsort: a0 =", a0, "amid =", am, "alast =", al)
 	_println("__bench_ns:", ns)
 	_println("__bench_input: N=__SCALE__,seed=1")

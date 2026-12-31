@@ -1,6 +1,6 @@
 // 欢迎加入kvspace世界
 lib kvlang/spec/类型系统/稠密vs稀疏/ {
-	r####"# 稠密数组和稀疏 map
+	/lib/kvlang/spec/类型系统/稠密vs稀疏 = r####"# 稠密数组和稀疏 map
 
 同一组位置可以用连续数组或整数键 map 表示。两者的声明名与访问方式由存储形态决定。
 
@@ -15,14 +15,14 @@ lib kvlang/spec/类型系统/稠密vs稀疏/ {
 def test() -> () {
     dense:[4]int64 = []
     sparse/:'int64'int64 = {}
-    99 -> dense[3]
-    99 -> sparse/3
-    dense[3] -> left:int64
-    sparse/3 -> right:int64
+    dense[3] = 99
+    sparse/3 = 99
+    left:int64 = dense[3]
+    right:int64 = sparse/3
     _println(left, right)
 }
 ```
 
 输出 `99 99`。连续数组在声明时确定元素数量。稀疏 map 的成员数取决于已写入的键。
-"#### -> /lib/kvlang/spec/类型系统/稠密vs稀疏
+"####
 }

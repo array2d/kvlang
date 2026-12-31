@@ -4,10 +4,10 @@
 
 lib math/ {
 	def pi_value() -> (*float64 #value) {
-		3.141592653589793 -> *value
+		*value = 3.141592653589793
 	}
 
-	math/pi_value() -> /lib/math/Pi:float64
+	/lib/math/Pi:float64 = math/pi_value()
 	/lib/math/E:float64 = 2.718281828459045
 	/lib/math/Tau:float64 = 2.0 × /lib/math/Pi
 
@@ -17,10 +17,10 @@ lib math/ {
 
 	def fclamp(*float64 #x, *float64 #lo, *float64 #hi) -> (*float64 #r) {
 		if (*x < *lo) {
-			*lo -> *r
+			*r = *lo
 		} else {
-			if (*x > *hi) { *hi -> *r }
-			else { *x -> *r }
+			if (*x > *hi) { *r = *hi }
+			else { *r = *x }
 		}
 	}
 
@@ -51,7 +51,7 @@ lib math/ {
 			product = product × i
 			i = i + 1
 		}
-		product -> *r
+		*r = product
 	}
 
 	def isqrt(*int64 #n) -> (*int64 #r) {
@@ -65,7 +65,7 @@ lib math/ {
 			while (root > *n ÷ root) {
 				root = root - 1
 			}
-			root -> *r
+			*r = root
 		}
 	}
 
@@ -74,12 +74,12 @@ lib math/ {
 	}
 
 	def deg2rad(*float64 #deg) -> (*float64 #rad) {
-		math/pi_value() -> pi:float64
+		pi:float64 = math/pi_value()
 		*rad = *deg × pi ÷ 180.0
 	}
 
 	def rad2deg(*float64 #rad) -> (*float64 #deg) {
-		math/pi_value() -> pi:float64
+		pi:float64 = math/pi_value()
 		*deg = *rad × 180.0 ÷ pi
 	}
 }

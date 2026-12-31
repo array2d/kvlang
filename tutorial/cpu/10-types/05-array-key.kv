@@ -6,13 +6,13 @@
 //   17 23
 def test() -> () {
 	grid/:'[2]int32'int64 = {}
-	17 -> grid/[-3,9]
-	kvspace/_listat(grid/, 0) -> cell:[2]int32
-	grid/{cell} -> first:int64
+	grid/[-3,9] = 17
+	cell:[2]int32 = kvspace/_listat(grid/, 0)
+	first:int64 = grid/{cell}
 
 	points/:'[2]float32'int64 = {}
-	23 -> points/[1.5,-2.25]
-	kvspace/_listat(points/, 0) -> point:[2]float32
-	points/{point} -> second:int64
+	points/[1.5,-2.25] = 23
+	point:[2]float32 = kvspace/_listat(points/, 0)
+	second:int64 = points/{point}
 	_println(first, second)
 }

@@ -20,30 +20,30 @@ def test() -> () {
 	b:[]char/utf32 = "kvlang_fs_text/b.md"
 	c:[]char/utf32 = "kvlang_fs_text/c.txt"
 	cp:[]char/utf32 = "kvlang_fs_text/copy.md"
-	networld/fs/_mkdir(d) -> mc:int64
-	networld/fs/writetext(a, "hello world\n") -> w1:int64
-	networld/fs/writetext(b, "bye\n") -> w2:int64
-	networld/fs/writetext(c, "héllo\n") -> w3:int64
-	networld/fs/readtext(a) -> (t:[]char/utf32, sz:int64)
+	mc:int64 = networld/fs/_mkdir(d)
+	w1:int64 = networld/fs/writetext(a, "hello world\n")
+	w2:int64 = networld/fs/writetext(b, "bye\n")
+	w3:int64 = networld/fs/writetext(c, "héllo\n")
+	(t:[]char/utf32, sz:int64) = networld/fs/readtext(a)
 	_println("size=", sz)
 	_print("text= ", t)
-	networld/fs/readtext(c) -> (t4:[]char/utf32, sz4:int64)
+	(t4:[]char/utf32, sz4:int64) = networld/fs/readtext(c)
 	_print("utf8= ", sz4, " ", t4)
-	networld/fs/match("a.txt", "*.txt") -> m1:bool
-	networld/fs/match("a.txt", "?.md") -> m2:bool
+	m1:bool = networld/fs/match("a.txt", "*.txt")
+	m2:bool = networld/fs/match("a.txt", "?.md")
 	_println("match=", m1, m2)
-	networld/fs/glob("kvlang_fs_text/*.txt") -> g:[]char/utf32
+	g:[]char/utf32 = networld/fs/glob("kvlang_fs_text/*.txt")
 	_print("glob= ", g)
-	networld/fs/grep("world", d, "*.txt") -> hits:[]char/utf32
+	hits:[]char/utf32 = networld/fs/grep("world", d, "*.txt")
 	_print("grep= ", hits)
-	networld/fs/appendtext(b, "more line\n") -> wa:int64
-	networld/fs/_size(b) -> bsz:int64
+	wa:int64 = networld/fs/appendtext(b, "more line\n")
+	bsz:int64 = networld/fs/_size(b)
 	_println("append=", bsz)
-	networld/fs/copyfile(b, cp) -> cpsz:int64
+	cpsz:int64 = networld/fs/copyfile(b, cp)
 	_println("copied=", cpsz)
-	networld/fs/basename(a) -> bn:[]char/utf32
-	networld/fs/dirname(a) -> dn:[]char/utf32
-	networld/fs/ext(a) -> ex:[]char/utf32
-	networld/fs/joinpath(d, "sub/x.kv") -> jp:[]char/utf32
+	bn:[]char/utf32 = networld/fs/basename(a)
+	dn:[]char/utf32 = networld/fs/dirname(a)
+	ex:[]char/utf32 = networld/fs/ext(a)
+	jp:[]char/utf32 = networld/fs/joinpath(d, "sub/x.kv")
 	_println("path=", bn, dn, ex, jp)
 }

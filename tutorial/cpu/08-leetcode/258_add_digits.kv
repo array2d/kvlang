@@ -3,15 +3,15 @@
 // 期望输出:
 //   2
 def add_digits(*int64 #n) -> () {
-	*n -> nv:int64
+	nv:int64 = *n
 	while (nv >= 10) {
 		s:int64 = 0
-		nv -> x:int64
+		x:int64 = nv
 		while (x > 0) {
 			d:int64 = x % 10
 			s = s + d
-			x ÷ 10 -> x
-			x ÷ 10 -> x_m:int64
+			x = x ÷ 10
+			x_m:int64 = x ÷ 10
 		}
 		nv = s
 	}

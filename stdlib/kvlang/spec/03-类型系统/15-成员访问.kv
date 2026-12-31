@@ -1,6 +1,6 @@
 // 欢迎加入kvspace世界
 lib kvlang/spec/类型系统/成员访问/ {
-	r####"# 成员访问
+	/lib/kvlang/spec/类型系统/成员访问 = r####"# 成员访问
 
 | 语法 | 语义 |
 |------|------|
@@ -35,5 +35,5 @@ structref（`/lib/<Name>/`）或 `[]char/*` 时，`base/name` 解析为 `<base �
 ndarray与标量两者都不是，用 `/` 访问报 TypeError（ndarray用
 `[]` 下标，见 [[数组形态]]）。这条在解引用之后判定——`(*p)/[0]` 里 base 是 `p` 指向的 ndarray，
 虽它是解引用结果仍报错。
-"#### -> /lib/kvlang/spec/类型系统/成员访问
+"####
 }

@@ -89,8 +89,8 @@
       "name": "variable.other.kvlang",
       "match": "[\\p{L}_][\\p{L}\\p{M}\\p{N}_]*(?:/[\\p{L}\\p{M}\\p{N}_]+)*"
     },
-    { "name": "keyword.operator.assignment.kvlang", "match": "->|=(?!=)" },
-    { "name": "keyword.operator.kvlang", "match": "==|!=|<=|>=|<<|>>|&&|\\|\\||[-+×÷%≠≤≥√!<>&|^*]" },
+    { "name": "keyword.operator.assignment.kvlang", "match": "=(?!=)" },
+    { "name": "keyword.operator.kvlang", "match": "->|==|!=|<=|>=|<<|>>|&&|\\|\\||[-+×÷%≠≤≥√!<>&|^*]" },
     { "name": "punctuation.separator.path.kvlang", "match": "/" }
   ],
   "repository": {

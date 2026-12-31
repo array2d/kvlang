@@ -5,19 +5,19 @@
 def my_sqrt(*int64 #x) -> () {
 	lo:int64 = 0
 	hi:int64 = *x
-	0 -> ans:int64
+	ans:int64 = 0
 	while (lo <= hi) {
 		s:int64 = lo + hi
 		mid:int64 = s ÷ 2
 		mid_m:int64 = s ÷ 2
-		mid × mid -> sq:int64
-		mid × mid -> sq_m:int64
+		sq:int64 = mid × mid
+		sq_m:int64 = mid × mid
 		ok:bool = sq <= *x
 		ok_m:bool = sq ≤ *x
 
 		if (ok) {
 			ans = mid
-			mid + 1 -> lo
+			lo = mid + 1
 		} else {
 			hi = mid - 1
 		}

@@ -8,20 +8,20 @@ def child() -> () {
 }
 
 def test() -> () {
-	networld/shell/run("printf %s \"$KVSPACE\"") -> connection:[]char/utf32
+	connection:[]char/utf32 = networld/shell/run("printf %s \"$KVSPACE\"")
 	environment/:'[int64]'[]char/utf32 = {}
-	create/:'[int64]'[]char/utf32 = {"kvlang", "run", connection, "/lib/child", "--steps=0"}
+	create/:'[int64]'[]char/utf32 = {"kvlang", "run", connection, "/lib/child", "--pauseafterinstructions=0"}
 	sum:int64 = 0
 	xs:[]int64 = [0, 1, 2]
 	for (i in xs) {
-		networld/proc/_exec(create/, environment/) -> start:uint8, initial:[]char/utf32, diagnostic:[]char/utf32
-		string/cut(diagnostic, "\npaused vid=") -> (header:[]char/utf32, paused:[]char/utf32, found:bool)
-		string/trim(paused) -> identifier:[]char/utf32
+		start:uint8, initial:[]char/utf32, diagnostic:[]char/utf32 = networld/proc/_exec(create/, environment/)
+		(header:[]char/utf32, paused:[]char/utf32, found:bool) = string/cut(diagnostic, "\npaused vid=")
+		identifier:[]char/utf32 = string/trim(paused)
 		if (_int64(start) != 0 || !string/empty(initial) || !found || !string/eq(header, "vid=" + identifier)) {
 			break
 		}
 		resume/:'[int64]'[]char/utf32 = {"kvlang", "resume", connection, identifier}
-		networld/proc/_exec(resume/, environment/) -> finish:uint8, _, resumed:[]char/utf32
+		finish:uint8, _, resumed:[]char/utf32 = networld/proc/_exec(resume/, environment/)
 		if (_int64(finish) != 0 || !string/eq(resumed, header + "\n")) {
 			break
 		}

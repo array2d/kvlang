@@ -1,6 +1,6 @@
 // 欢迎加入kvspace世界
 lib kvlang/spec/kvspace模型/存储层ABI/ {
-	r####"# 存储层 ABI
+	/lib/kvlang/spec/kvspace模型/存储层ABI = r####"# 存储层 ABI
 
 **kvspace 只负责存储层，不做语义层。** 这是 2026-11-10 收敛后的定位：值是什么类型、
 怎么解释 body、怎么排序，全部归上层。存储层只回答四个问题——**这个 key 的值在哪、
@@ -340,5 +340,5 @@ int kvspaceXvalueSetAttr(uint8_t *wire, uint64_t wire_capacity, uint8_t tag,
 > `(void *h, const char *path, uint32_t capacity, char *err, uint32_t err_cap)`。
 > 同一个名字、不同签名，这是**故意的**：旧声明已不在公共头里，旧调用方编不过，
 > 不会静默调到新签名。
-	"#### -> /lib/kvlang/spec/kvspace模型/存储层ABI
+	"####
 }

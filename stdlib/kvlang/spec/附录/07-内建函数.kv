@@ -1,6 +1,6 @@
 // 欢迎加入kvspace世界
 lib kvlang/spec/附录/内建函数/ {
-	r##"# 内建函数
+	/lib/kvlang/spec/附录/内建函数 = r##"# 内建函数
 
 裸名内建（native，权威全集见 `runtime/src/rwkernel_func.c` 注册表）：
 
@@ -35,5 +35,5 @@ myrwkernelcaps（rwkernel 能力
 (* s[i] 读返单字符字符串，越界返 ""；s[i]="X" 单字符替换写回新串 *)
 (* 源码 + 作用于 string∧string → 拼接；layout 脱糖为 string/concat，rwkernel 的 + 只做数值加法 *)
 ```
-"## -> /lib/kvlang/spec/附录/内建函数
+"##
 }

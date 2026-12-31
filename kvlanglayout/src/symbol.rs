@@ -1,8 +1,5 @@
 
 
-pub const ARROW_RIGHT: &str = " -> ";
-pub const ARROW_EQ: &str = " = ";
-
 #[derive(Clone, Copy)]
 pub struct Entry {
     pub word: &'static str,
@@ -95,14 +92,6 @@ static ENTRIES: &[Entry] = &[
     Entry {
         word: "colon",
         glyphs: &[":"],
-        precedence: 0,
-        arith: false,
-        cmp: false,
-        unary: false,
-    },
-    Entry {
-        word: "assign",
-        glyphs: &["->", "="],
         precedence: 0,
         arith: false,
         cmp: false,

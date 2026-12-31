@@ -4,39 +4,39 @@
 // 期望输出（rep=5 时）:
 //   knuc: A = 80 C = 70 G = 90 T = 85
 def count_nucleotide(*int64 #count) -> (*int64 #next_count, inplace *int64 #next_index) {
-	*count + 1 -> *next_count
-	*next_index + 1 -> *next_index
+	*next_count = *count + 1
+	*next_index = *next_index + 1
 }
 
 def test() -> () {
-	"GGTATTGAGCACTGGCAATTGACGTCAGGTATCCGAATTGCACGTTAGCATGCATGCATGCACGT" -> base:[]char/utf32
-	"" -> s:[]char/utf32
-	0 -> r:int64
+	base:[]char/utf32 = "GGTATTGAGCACTGGCAATTGACGTCAGGTATCCGAATTGCACGTTAGCATGCATGCATGCACGT"
+	s:[]char/utf32 = ""
+	r:int64 = 0
 	while (r < __SCALE__) {
-		s + base -> s:[]char/utf32
-		r + 1 -> r:int64
+		s:[]char/utf32 = s + base
+		r:int64 = r + 1
 	}
-	string/_len(s) -> n:int64
+	n:int64 = string/_len(s)
 	h/:'int64'int64 = {}
 	t0:int64 = time/_now()
-	0 -> i:int64
+	i:int64 = 0
 	while (i < n) {
-		string/_char(s, i) -> ch:char/utf32
-		string/_ord(ch) -> c:int64
+		ch:char/utf32 = string/_char(s, i)
+		c:int64 = string/_ord(ch)
 		if (h/{c} != None) {
-			h/{c} -> cur:int64
+			cur:int64 = h/{c}
 		} else {
-			0 -> cur:int64
+			cur:int64 = 0
 		}
-		count_nucleotide(cur) -> (cnt:int64, i)
-		cnt -> h/{c}
+		(cnt:int64, i) = count_nucleotide(cur)
+		h/{c} = cnt
 	}
 	t1:int64 = time/_now()
 	ns:int64 = t1 - t0
-	h/65 -> a:int64
-	h/67 -> cc:int64
-	h/71 -> g:int64
-	h/84 -> t:int64
+	a:int64 = h/65
+	cc:int64 = h/67
+	g:int64 = h/71
+	t:int64 = h/84
 	_println("knuc: A =", a, "C =", cc, "G =", g, "T =", t)
 	_println("__bench_ns:", ns)
 	_println("__bench_input: rep=__SCALE__")

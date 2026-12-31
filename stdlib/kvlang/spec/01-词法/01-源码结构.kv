@@ -1,11 +1,11 @@
 // 欢迎加入kvspace世界
 lib kvlang/spec/词法/源码结构/ {
-	r####"# 源码结构
+	/lib/kvlang/spec/词法/源码结构 = r####"# 源码结构
 
 ## 锚例
 
 - `tutorial/cpu/01-basics/hello.kv`——最小源文件与 `Ident`/`Literal`/调用记号。
-- `tutorial/cpu/01-basics/vars.kv`——换行作语句分隔、`=`/`->` 记号、行注释。
+- `tutorial/cpu/01-basics/vars.kv`——换行作语句分隔、`=` 赋值、行注释。
 
 ## 源码表示
 
@@ -28,5 +28,5 @@ kvlang 源文件是一段 **UTF-8 字节序列**。词法分析按字节推进�
 
 字符串与原始字符串字面量内部的物理换行**不**产生 `Newline`（它是字面量内容的一部分），但行号仍随之前
 进。
-	"#### -> /lib/kvlang/spec/词法/源码结构
+	"####
 }

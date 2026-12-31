@@ -1,6 +1,6 @@
 // 欢迎加入kvspace世界
 lib kvlang/spec/类型系统/map容器/ {
-	r####"# map 容器
+	/lib/kvlang/spec/类型系统/map容器 = r####"# map 容器
 
 map 与结构体同属 xvaluegroup。索引指向一组成员键。每个成员都有独立的 XValue。
 
@@ -13,9 +13,9 @@ def test() -> () {
     names/:'[]char/utf32'int64 = {}
     names/a = 10
     key:[]char/utf32 = "a"
-    names/{key} -> value:int64
+    value:int64 = names/{key}
     numbers/:'int64'int64 = {}
-    value -> numbers/200
+    numbers/200 = value
     _println(numbers/200)
 }
 ```
@@ -32,5 +32,5 @@ def test() -> () {
 
 `names/` 同时记录容器类型并索引成员。同名普通键 `names` 独立存在。`map/_new` 在组路径上重建索引并清除旧成员，随后按字面量顺序写入成员。
 
-"#### -> /lib/kvlang/spec/类型系统/map容器
+"####
 }

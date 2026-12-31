@@ -6,93 +6,93 @@
 
 lib time/duration/ {
 	def nanos(*int64 #n) -> (*int64 #dur) {
-		*n -> *dur
+		*dur = *n
 	}
 	def millis(*int64 #n) -> (*int64 #dur) {
-		*n × 1000000 -> *dur
+		*dur = *n × 1000000
 	}
 	def seconds(*int64 #n) -> (*int64 #dur) {
-		*n × 1000000000 -> *dur
+		*dur = *n × 1000000000
 	}
 	def minutes(*int64 #n) -> (*int64 #dur) {
-		*n × 60000000000 -> *dur
+		*dur = *n × 60000000000
 	}
 	def hours(*int64 #n) -> (*int64 #dur) {
-		*n × 3600000000000 -> *dur
+		*dur = *n × 3600000000000
 	}
 	def days(*int64 #n) -> (*int64 #dur) {
-		*n × 86400000000000 -> *dur
+		*dur = *n × 86400000000000
 	}
 	def as_nanos(*int64 #d) -> (*int64 #n) {
-		*d -> *n
+		*n = *d
 	}
 	def as_millis(*int64 #d) -> (*int64 #n) {
-		*d ÷ 1000000 -> *n
+		*n = *d ÷ 1000000
 	}
 	def as_seconds(*int64 #d) -> (*int64 #n) {
-		*d ÷ 1000000000 -> *n
+		*n = *d ÷ 1000000000
 	}
 	def as_minutes(*int64 #d) -> (*int64 #n) {
-		*d ÷ 60000000000 -> *n
+		*n = *d ÷ 60000000000
 	}
 	def as_hours(*int64 #d) -> (*int64 #n) {
-		*d ÷ 3600000000000 -> *n
+		*n = *d ÷ 3600000000000
 	}
 	def as_days(*int64 #d) -> (*int64 #n) {
-		*d ÷ 86400000000000 -> *n
+		*n = *d ÷ 86400000000000
 	}
 	def add(*int64 #d1, *int64 #d2) -> (*int64 #r) {
-		*d1 + *d2 -> *r
+		*r = *d1 + *d2
 	}
 	def sub(*int64 #d1, *int64 #d2) -> (*int64 #r) {
-		*d1 - *d2 -> *r
+		*r = *d1 - *d2
 	}
 	def before(*int64 #d1, *int64 #d2) -> (*bool #r) {
-		*d1 < *d2 -> *r
+		*r = *d1 < *d2
 	}
 	def after(*int64 #d1, *int64 #d2) -> (*bool #r) {
-		*d1 > *d2 -> *r
+		*r = *d1 > *d2
 	}
 	def equal(*int64 #d1, *int64 #d2) -> (*bool #r) {
-		*d1 == *d2 -> *r
+		*r = *d1 == *d2
 	}
 	def is_zero(*int64 #d) -> (*bool #r) {
-		*d == 0 -> *r
+		*r = *d == 0
 	}
 	def is_neg(*int64 #d) -> (*bool #r) {
-		*d < 0 -> *r
+		*r = *d < 0
 	}
 	def is_pos(*int64 #d) -> (*bool #r) {
-		*d > 0 -> *r
+		*r = *d > 0
 	}
 	def abs(*int64 #d) -> (*int64 #r) {
 		if (*d < 0) {
-			0 - *d -> *r
+			*r = 0 - *d
 		} else {
-			*d -> *r
+			*r = *d
 		}
 	}
 	def max(*int64 #d1, *int64 #d2) -> (*int64 #r) {
 		if (*d1 > *d2) {
-			*d1 -> *r
+			*r = *d1
 		} else {
-			*d2 -> *r
+			*r = *d2
 		}
 	}
 	def min(*int64 #d1, *int64 #d2) -> (*int64 #r) {
 		if (*d1 < *d2) {
-			*d1 -> *r
+			*r = *d1
 		} else {
-			*d2 -> *r
+			*r = *d2
 		}
 	}
 	def clamp(*int64 #d, *int64 #lo, *int64 #hi) -> (*int64 #r) {
 		if (*d < *lo) {
-			*lo -> *r
+			*r = *lo
 		} else if (*d > *hi) {
-			*hi -> *r
+			*r = *hi
 		} else {
-			*d -> *r
+			*r = *d
 		}
 	}
 }

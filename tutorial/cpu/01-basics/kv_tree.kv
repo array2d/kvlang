@@ -8,31 +8,31 @@
 
 // path 下是否存在字段 key
 def has_field(*'[]char/utf32'int64 #fields, *[]char/utf32 #key) -> (*bool #ok) {
-	(*fields)/{*key} != None -> *ok
+	*ok = (*fields)/{*key} != None
 }
 
 // 列出 prefix 下的子键并计数（成员数查 memindex，非 ndarray 形状）
 def count_children(*'[]char/utf32'int64 #children) -> (*int64 #n) {
-	kvspace/_listlen(*children/) -> *n
+	*n = kvspace/_listlen(*children/)
 }
 
 /tmp/kvt/:'[]char/utf32'int64 = {}
-42 -> /tmp/kvt/data
-/tmp/kvt/data -> v:int64
+/tmp/kvt/data = 42
+v:int64 = /tmp/kvt/data
 _println("v=", v)
-has_field(/tmp/kvt/, "data") -> h:bool
+h:bool = has_field(/tmp/kvt/, "data")
 _println("has_data=", h)
 field:[]char/utf32 = "data"
-/tmp/kvt/{field} -> x:int64
+x:int64 = /tmp/kvt/{field}
 _println("x=", x)
-{} -> /tmp/kvt/:'[]char/utf32'int64
-1 -> /tmp/kvt/a
-2 -> /tmp/kvt/b
-count_children(/tmp/kvt/) -> n:int64
+/tmp/kvt/:'[]char/utf32'int64 = {}
+/tmp/kvt/a = 1
+/tmp/kvt/b = 2
+n:int64 = count_children(/tmp/kvt/)
 _println("n=", n)
 values:[]int64 = [10,20,30]
-ndarray/_numel(values) -> m:int64
-ndarray/_shape(values) -> shape:[]int64
-ndarray/_numel(shape) -> dimensions:int64
+m:int64 = ndarray/_numel(values)
+shape:[]int64 = ndarray/_shape(values)
+dimensions:int64 = ndarray/_numel(shape)
 _println("numel=", m, "dim=", dimensions)
 _println("shape0=", shape[0])

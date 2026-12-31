@@ -3,32 +3,32 @@
 // 期望输出:
 //   1
 def is_ugly(*int64 #n) -> () {
-	*n -> nv:int64
+	nv:int64 = *n
 	bad:bool = nv <= 0
 	bad_m:bool = nv ≤ 0
 
 	if (bad) {
 		_println(0)
 	} else {
-		nv % 2 -> r2:int64
+		r2:int64 = nv % 2
 		while (r2 == 0) {
 			nv = nv ÷ 2
 			nv_m:int64 = nv ÷ 2
 			r2 = nv % 2
 		}
-		nv % 3 -> r3:int64
+		r3:int64 = nv % 3
 		while (r3 == 0) {
 			nv = nv ÷ 3
 			nv_m = nv ÷ 3
 			r3 = nv % 3
 		}
-		nv % 5 -> r5:int64
+		r5:int64 = nv % 5
 		while (r5 == 0) {
 			nv = nv ÷ 5
 			nv_m = nv ÷ 5
 			r5 = nv % 5
 		}
-		nv == 1 -> ok:bool
+		ok:bool = nv == 1
 
 		if (ok) {
 			_println(1)

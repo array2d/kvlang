@@ -50,7 +50,7 @@ kvlanglayout 按名称末段区分调用类别，无需运行时清单。普通�
 
 ```kv
 def install(*[]char/utf32 #source) -> (*[]char/utf32 #result) {
-    kvlang/_layout(*source) -> *result
+    *result = kvlang/_layout(*source)
 }
 ```
 
@@ -63,14 +63,14 @@ store="shm://$(mktemp -d)/library"
 bin/rwkernellayout "$store" clang rwkernel/kvlang/_layout.c rwkernel/string/_len.c rwkernel/_println.c rwkernel/_copy.c
 bin/kvlanglayout /dev/stdin "$store" <<'KV'
 def prepare() -> () {
-    kvlang/_layout("def square(*float64 #x) -> (*float64 #result) { *x × *x -> *result }") -> status:[]char/utf32
+    status:[]char/utf32 = kvlang/_layout("def square(*float64 #x) -> (*float64 #result) { *result = *x × *x }")
     if (string/_len(status) > 0) { _println(status) }
 }
 KV
 bin/kvlang run "$store" /lib/prepare
 bin/kvlanglayout /dev/stdin "$store" <<'KV'
 def calculate() -> () {
-    square(3.0) -> value:float64
+    value:float64 = square(3.0)
     _println(value)
 }
 KV
@@ -87,16 +87,16 @@ bin/kvlang run "$store" /lib/calculate
 bin/rwkernellayout "$store" clang rwkernel/kvlang/{_function,_resolvekey}.c rwkernel/ndarray/_fill.c
 bin/kvlanglayout /dev/stdin "$store" <<'KV'
 def inspect() -> () {
-    kvlang/_function("square") -> function/:map
-    function/error -> error:[]char/utf32
+    function/:map = kvlang/_function("square")
+    error:[]char/utf32 = function/error
     if (string/_len(error) > 0) {
         _println(error)
         return
     }
-    ndarray/_fill(1,0) -> instruction:[2]int64
-    ndarray/_fill(0,-1) -> parameter:[2]int64
-    function/names/{instruction} -> operation:[]char/utf32
-    function/types/{parameter} -> element:[]char/utf32
+    instruction:[2]int64 = ndarray/_fill(1,0)
+    parameter:[2]int64 = ndarray/_fill(0,-1)
+    operation:[]char/utf32 = function/names/{instruction}
+    element:[]char/utf32 = function/types/{parameter}
     _println(operation,element)
 }
 KV

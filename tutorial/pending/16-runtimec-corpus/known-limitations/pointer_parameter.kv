@@ -16,12 +16,12 @@
 // 期望输出:
 //   41
 def read_target(**int64 #p) -> (*int64 #r) {
-	*p -> local:int64
-	*local -> *r
+	local:int64 = *p
+	*r = *local
 }
 
 def test() -> () {
 	x:int64 = 41
-	read_target(vthread/_abskey(x)) -> v:int64
+	v:int64 = read_target(vthread/_abskey(x))
 	_println(v)
 }

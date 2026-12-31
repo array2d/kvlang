@@ -42,7 +42,7 @@ kvlang addresses code and data in one KVSpace tree. `runtimec3` can interpret a 
 2. **rwkernel · Compilation** [`v9`](v9/) fuses eligible KVLang functions and C operations for the CPU. [`rwkernelcuda`](tool/publish.c) reads CUDA source and parameter slots from KVSpace, invokes NVIDIA’s `nvcc`, validates the result on the target GPU and publishes it to KVSpace. Both artifacts can live under one name, for example `/lib/arithmetic/_add/cpu/x86_64` and `/lib/arithmetic/_add/gpu/sm_75`.
 3. **ISA · Dispatch** [`launchrwkernel`](runtimec3/rwkernellaunch/launch.c) checks the full architecture in `.isa` against the artifact and the active device. The [CPU launcher](runtimec3/rwkernellaunch/cpu/native.c) reuses executable pages on AArch64 and x86-64. The optional [CUDA launcher](runtimec3/rwkernellaunch/gpu/cuda.c) loads a device binary from KVSpace and calls `cudaLaunchKernel`.
 
-[`rwkernellayout`](rwkernellayout/) registers standalone source files using the signature on the first line. A `.kv` file can call a kernel but cannot contain its implementation. A handwritten implementation targets `cpu` by default. The [multi-target example](tutorial/cuda/test.py) defines `def arithmetic/_add(int64 #left, int64 #right) -> (int64 #result)` and a second implementation with the same signature ending in `on gpu/nvidia`. The call stays `arithmetic/_add(left, right) -> result`. The compiler selects the longest matching prefix of complete [architecture path segments](kvlanglayout/README.md).
+[`rwkernellayout`](rwkernellayout/) registers standalone source files using the signature on the first line. A `.kv` file can call a kernel but cannot contain its implementation. A handwritten implementation targets `cpu` by default. The [multi-target example](tutorial/cuda/test.py) defines `def arithmetic/_add(int64 #left, int64 #right) -> (int64 #result)` and a second implementation with the same signature ending in `on gpu/nvidia`. The call stays `result = arithmetic/_add(left, right)`. The compiler selects the longest matching prefix of complete [architecture path segments](kvlanglayout/README.md).
 
 CUDA kernels accept scalars and `ndarray` keys. The shape stays in `langtype`. The [dot product](tutorial/cuda/03-dot-product.kv) initializes two vectors on the GPU and copies only the result back with `cuda/_d2h`. The [activation](tutorial/cuda/04-activation.kv) uses `cuda/_h2d` to upload an existing CPU matrix, updates it in place on the GPU and downloads a separate CPU copy. The [GPU test](runtimec3/rwkernellaunch/tests/cuda.cu) checks storage, types and both transfer directions. The default build needs no CUDA toolkit.
 
@@ -52,12 +52,12 @@ CUDA kernels accept scalars and `ndarray` keys. The shape stays in `langtype`. T
 
 ```kv
 def affine(*int64 #value, *int64 #scale, *int64 #bias) -> (*int64 #result) {
-    _add(_mul(*value, *scale), *bias) -> *result
+    *result = _add(_mul(*value, *scale), *bias)
 }
 
 def score(*int64 #value, *int64 #scale, *int64 #bias) -> (*int64 #result) {
-    affine(*value, *scale, *bias) -> shifted:int64
-    _mul(shifted, shifted) -> *result
+    shifted:int64 = affine(*value, *scale, *bias)
+    *result = _mul(shifted, shifted)
 }
 ```
 
@@ -132,7 +132,7 @@ bin/kvlanglayout tutorial/cpu/01-basics/hello.kv "$store"
 bin/kvlang run "$store" /lib/test
 ```
 
-Add `--steps=N` to `run` or `resume` to interpret up to N instructions. When execution pauses, use the identifier printed as `paused vid=N` on standard error to continue with `bin/kvlang resume "$store" "$vid"`.
+Add `--pauseafterinstructions=N` to `run` or `resume` to pause after at most N interpreted instructions. Each invocation starts its own count. Entering a function counts as one instruction. When execution pauses, use the identifier printed as `paused vid=N` on standard error to continue with `bin/kvlang resume "$store" "$vid"`.
 
 Use `--hot=N` with `run` or `resume` to compile a loop in the current process on its Nth backedge. The runtime reuses valid code in KVSpace and keeps interpreting loops that v9 cannot fuse. Without `--hot`, running a function never requests new compilation.
 
@@ -140,7 +140,7 @@ Use `bin/kvlang discard "$store" "$vid"` to remove a paused, completed or failed
 
 A C caller hands a thread to another process with `yieldvthread(&runtime, vid)`. The next owner calls `claimvthread(&runtime, vid)` once before continuing. The command line handles both operations automatically.
 
-Use `run --steps=0` to bind the entry and pause before its first instruction. A scheduler can pass the resulting identifiers to one `bin/kvlang resume "$store" --channel=FD` process over an inherited bidirectional descriptor. Send one decimal identifier followed by a newline. The reply is `identifier status` followed by a newline, with zero for success and a negative error number for failure. Standard input and output belong to the program. Closing the channel ends the process. The [CUDA tutorial](tutorial/cuda/test.py) uses a socket pair to submit requests.
+Use `run --pauseafterinstructions=0` to bind the entry and pause before its first instruction. A scheduler can pass the resulting identifiers to one `bin/kvlang resume "$store" --channel=FD` process over an inherited bidirectional descriptor. Send one decimal identifier followed by a newline. The reply is `identifier status` followed by a newline, with zero for success and a negative error number for failure. Standard input and output belong to the program. Closing the channel ends the process. The [CUDA tutorial](tutorial/cuda/test.py) uses a socket pair to submit requests.
 
 Pass the KVSpace source directory explicitly. The build fetches the [kvlangxvalue](https://github.com/array2d/kvlangxvalue) commit pinned in [deps.json](deps.json). It supplies the xvalue library and headers for kvlanglayout, rwkernellayout, runtimec3 and v9. Its repository also contains [kvi](https://github.com/array2d/kvlangxvalue/tree/main/kvi) and the [C, C++, Python and Rust tutorials](https://github.com/array2d/kvlangxvalue/tree/main/tutorial).
 
@@ -160,22 +160,22 @@ A named parameter starts with its type, followed by `#name`. For a parameter dec
 ```kv
 lib main/ {
     def add(*int64 #a, *int64 #b) -> (*int64 #c) {
-        *a + *b -> *c
+        *c = *a + *b
     }
 
     def add_to(*int64 #delta) -> (inplace *int64 #total) {
-        *total + *delta -> *total
+        *total = *total + *delta
     }
 }
 ```
 
 - **Write only.** `add` reads `*a` and `*b` and writes the sum through `*c`. The caller can supply a fresh output slot.
-- **Read and update.** `add_to` declares `total` once, as `inplace *int64 #total`. The keyword goes before the type. The instruction `*total + *delta -> *total` reads the old value and writes back the new one.
+- **Read and update.** `add_to` declares `total` once, as `inplace *int64 #total`. The keyword goes before the type. The instruction `*total = *total + *delta` reads the old value and writes back the new one.
 
 ```kv
 def test() -> () {
-    main/add(7, 3) -> total:int64
-    main/add_to(5) -> total
+    total:int64 = main/add(7, 3)
+    total = main/add_to(5)
 }
 ```
 
@@ -185,14 +185,14 @@ The first call initializes the local slot `total:int64` to 10. The second update
 
 1. Multiplication is `×`, division is `÷`. `*` is not multiply (it is the pointer / dereference operator). `/` is not divide (it is the path separator and comment marker).
 2. There is no `int` / `float` / `char` shorthand and no `object`. Numbers have explicit widths (`int64`, `float64`, …). Strings use `[]char/<encoding>`. Use `def Name/ { … }` to define a record and `r/:Name/ = {k=v}` to create one.
-3. Assignment goes both ways: `expr -> slot` (write slot on the right) and `slot = expr` (write slot on the left). `=` is not an expression — equality is `==`. There is no `<-`.
+3. Write assignments as `target = expression` and comparisons as `a == b`. Use `->` only between the read and write parameters of a definition.
 4. One instruction per line, clearest; `;` is equivalent to a newline (`a = 1; b = 2` is legal).
 5. Use `//` for line comments and `/* */` for nested block comments. In signatures, `#name` labels a parameter after its type.
 6. Strings are only `"…"` (escaped) or `r"…"` / `r#"…"#` (raw). No `"""` triple quotes, no backticks.
 7. Read parameters are read-only. Ordinary write parameters are write-only. To update an existing value, initialize it at the call site and declare it once on the write side as `inplace *int64 #total`.
 8. Array types carry a `[]` prefix, as in `a:[]int64 = [1, 2, 3]`. Every group name ends in `/`, including type references and arguments. Give an empty map an explicit type, as in `d/:'[]char/utf32'int64 = {}`.
 9. `+` only joins like with like: char+char concatenates, number+number adds; `"label" + n` is a TypeError. For labeled output use multiple arguments: `println("answer =", n)` (space-separated).
-10. Functions pass results through write parameters. For `def f(*int64 #x) -> (*int64 #result) { *x + 1 -> *result }`, the call `f(3) -> y:int64` writes 4 into `y`.
+10. Functions pass results through write parameters. For `def f(*int64 #x) -> (*int64 #result) { *result = *x + 1 }`, the call `y:int64 = f(3)` writes 4 into `y`.
 
 ### Program Structure
 
@@ -203,8 +203,8 @@ def test() -> () {
     total:int64 = 0
     i:int64 = 1
     while (i <= 5) {
-        total + i -> total
-        i + 1 -> i
+        total = total + i
+        i = i + 1
     }
     _println(total)
 }
@@ -214,15 +214,15 @@ Run `bin/kvlang run "$store" /lib/test` to call `def test()` and print `15`. Use
 
 For an entry with parameters, pass one `--read=/path` per read slot, then one `--write=/path` per write slot. Use `_` for an unbound optional slot. The entry binds the caller's original typed paths. An `inplace` key appears once on the write side. For example, `bin/kvlang run "$store" /lib/tutorial/predict --read=/weights --write=/output` keeps both keys outside the thread stack. A paused thread retains these bindings, so `resume` only needs its identifier.
 
-### Write Forms (`=` and `->`)
+### Assignment and write parameters
 
 ```kv
-x = 40 + 2                  // = : write slot on the left
-x × y -> z                  // -> : write slot on the right
-f(a, b) -> r                // write-param mapping for calls; multiple: -> x, y; discard: -> _
+x:int64 = 40 + 2
+total:int64 = main/add(x, 3)
+total = main/add_to(5)
 ```
 
-`=` is only a source-level alias for "write left"; what lands in kvspace is always the `->` axis structure, with read params on the negative axis and write params on the positive axis. A write slot must be a **location**: a bare name (frame-local), `/abs/path` (global key), or `base/member`. Literals are not locations.
+Put write arguments to the left of `=` in declaration order and read arguments inside the call. Separate multiple outputs with commas. Use `_` for an unbound optional parameter. KVSpace indexes read slots with negative numbers and write slots with positive numbers.
 
 **Read parameters stay read-only** through aliases, members and indices. To update an array or map in place, put it only on the write side and prefix its type with `inplace`. The update must read and write the same slot in one instruction, either directly or through an `inplace` call.
 
@@ -239,7 +239,7 @@ def example() -> () {
     v:[3]float4/e2m1 = [1.0, -1.0, 2.0]
     numeric:float8/e4m3 = 56.0
     raw:uint8 = 56
-    xvalue/_setlangtype() -> raw:float8/e4m3
+    raw:float8/e4m3 = xvalue/_setlangtype()
     _println(xvalue/_bodylen(x), xvalue/_bodylen(v))
 }
 ```
@@ -257,14 +257,14 @@ An `ndarray` holds contiguous elements of one type in a single xvalue. Its `lang
 ```kv
 def test() -> () {
     values:[]int64 = [7, 2, 9, 4]
-    ndarray/_copy(values) -> other:[]int64
-    ndarray/_set(1, 99) -> other
-    ndarray/_shape(other) -> axes:[]int64
+    other:[]int64 = ndarray/_copy(values)
+    other = ndarray/_set(1, 99)
+    axes:[]int64 = ndarray/_shape(other)
     _println(values[1], other[1], ndarray/_numel(other), axes[0])
 }
 ```
 
-This prints `2 99 4 4`. Use `ndarray/_fill(7) -> a:[5]int64` to initialize five elements and `[+]int64` for an array that can change shape in place. See the [array functions](stdlib/ndarray.kv) and the [map functions](stdlib/map.kv). The latter provide `map/from_ndarray` and `map/append` for integer keys and values.
+This prints `2 99 4 4`. Use `a:[5]int64 = ndarray/_fill(7)` to initialize five elements and `[+]int64` for an array that can change shape in place. See the [array functions](stdlib/ndarray.kv) and the [map functions](stdlib/map.kv). The latter provide `map/from_ndarray` and `map/append` for integer keys and values.
 
 ### Maps, Member Access, and struct
 
@@ -275,9 +275,9 @@ def test() -> () {
     names/:'[]char/utf32'int64 = {}
     names/a = 10
     key:[]char/utf32 = "a"
-    names/{key} -> value:int64
+    value:int64 = names/{key}
     numbers/:'int64'int64 = {}
-    value -> numbers/200
+    numbers/200 = value
     _println(numbers/200)
 }
 ```
@@ -292,11 +292,11 @@ def Point/ {
     y:int64=0
 }
 def set_point(*int64 #x, *int64 #y) -> (*Point/ #point) {
-    *x -> (*point)/x
-    *y -> (*point)/y
+    (*point)/x = *x
+    (*point)/y = *y
 }
 def test() -> () {
-    set_point(3, 4) -> p/:Point/
+    p/:Point/ = set_point(3, 4)
     _println(p/x, p/y)
 }
 ```
@@ -357,7 +357,7 @@ print(x,…)              // no spaces, no newline
 println(x,…)            // space-separated, newline
 cerr(x,…)               // like println, to stderr
 printf(fmt,…)           // C-style: %d %i %u %o %x %X %f %e %g %c %s %%; no newline
-input(prompt) -> line   // read one line of stdin
+line = input(prompt)   // read one line of stdin
 ```
 
 Use `ndarray/_reinterpret` to read the same bytes with a different element type. Use `string/_encode` to convert text between encodings. The [standard library](stdlib/) composes these operations in KVLang.
@@ -367,22 +367,22 @@ Use `ndarray/_reinterpret` to read the same bytes with a different element type.
 ```kv
 def test() -> () {
     s:[]char/utf32 = "hello"
-    string/_len(s) -> n:int64
+    n:int64 = string/_len(s)
     _println(n)                  // 5
 
     a:[]int64 = [1,2,3,4]
-    0 -> acc:int64
-    0 -> i:int64
+    acc:int64 = 0
+    i:int64 = 0
     while (i < ndarray/_numel(a)) {
-        ndarray/_at(a, i) -> e:int64
-        acc + e -> acc
-        i + 1 -> i
+        e:int64 = ndarray/_at(a, i)
+        acc = acc + e
+        i = i + 1
     }
     _println(acc)                // 10
 
     d/:'[]char/utf32'int64 = {}
     d/a = 10
-    d/a -> x:int64
+    x:int64 = d/a
     _println(x)                  // 10
 }
 ```
@@ -401,7 +401,7 @@ python3 tutorial/test.py --kvspace=shm:///tmp/tutorial --filter=08-leetcode/202_
 
 [Mixed execution](tutorial/cuda/02-mixed.kv) multiplies and subtracts on the CPU and sends the addition to CUDA. Use `make rwkernelcuda KVSPACE_SRC="$KVSPACE_SRC"` and `python3 -B tutorial/cuda/test.py --layout-only` to check all four programs without a GPU. On a supported NVIDIA host, `make test-cuda KVSPACE_SRC="$KVSPACE_SRC"` builds the CUDA launcher and runs the examples.
 
-To keep GPU tensors alive across processes, start `bin/kvlang holder "$store"` in a separate terminal. Pause with `--steps=N` and resume with `bin/kvlang resume "$store" "$vid"`. The [CUDA tutorial](tutorial/README.md#跨进程恢复显存张量) shows how to run the dot product across three processes. The holder must stay alive until the final readback.
+To keep GPU tensors alive across processes, start `bin/kvlang holder "$store"` in a separate terminal. Pause with `--pauseafterinstructions=N` and resume with `bin/kvlang resume "$store" "$vid"`. The [CUDA tutorial](tutorial/README.md#跨进程恢复显存张量) shows how to run the dot product across three processes. The holder must stay alive until the final readback.
 
 Before reusing a tensor, run `bin/kvlang holder "$store" --check /weights` with its KVSpace key. The command succeeds only while the current holder owns the recorded allocation. Restarting the holder requires uploading the weights again.
 

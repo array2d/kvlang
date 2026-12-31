@@ -1,7 +1,7 @@
 // 期望输出: 42
 lib tutorial/ {
     def add() -> () {
-        cuda/_add(19, 23) -> total:int64
+        total:int64 = cuda/_add(19, 23)
         _println(total)
     }
 }

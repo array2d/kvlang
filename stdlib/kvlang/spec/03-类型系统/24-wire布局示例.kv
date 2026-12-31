@@ -1,6 +1,6 @@
 // 欢迎加入kvspace世界
 lib kvlang/spec/类型系统/wire布局示例/ {
-	r####"# wire 布局示例
+	/lib/kvlang/spec/类型系统/wire布局示例 = r####"# wire 布局示例
 
 head `H = [bodylen:u64 LE][attrslen:u16 LE][padding:6]`，
 body 偏移恒为 16；padding 六字节必须全零。
@@ -26,5 +26,5 @@ ptr→int64         : H(len, A)           lang="*int64"              body=目标
 ```
 
 目录与 map 成员通过实际 key 前缀枚举。属性区细节见 [[XValueHead线格式]]。
-"#### -> /lib/kvlang/spec/类型系统/wire布局示例
+"####
 }

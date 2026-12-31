@@ -64,7 +64,7 @@ fn implicit_deref_on_member_access_is_rejected() {
     assert_err(
         "implicit-member",
         "def Point/ {\n\tx:int64=0\n\ty:int64=0\n}\n\
-         def read(*Point/ #p) -> (int64 #r) {\n\tp/x -> r\n}\n",
+         def read(*Point/ #p) -> (int64 #r) {\n\tr = p/x\n}\n",
         "对指针类型的成员访问必须显式解引用",
     );
 }
@@ -73,7 +73,7 @@ fn implicit_deref_on_member_access_is_rejected() {
 fn implicit_deref_on_coordinate_access_is_rejected() {
     assert_err(
         "implicit-coord",
-        "def first(*'int64'int64 #p) -> (int64 #r) {\n\tp/[1] -> r\n}\n",
+        "def first(*'int64'int64 #p) -> (int64 #r) {\n\tr = p/[1]\n}\n",
         "对指针类型的坐标访问必须显式解引用",
     );
 }
@@ -82,7 +82,7 @@ fn implicit_deref_on_coordinate_access_is_rejected() {
 fn old_parameter_syntax_is_rejected() {
     assert_err(
         "oldsyntax",
-        "def add_one(n:int64) -> (r:int64) {\n\tn + 1 -> r\n}\n",
+        "def add_one(n:int64) -> (r:int64) {\n\tr = n + 1\n}\n",
         "参数声明必须是 `*T #name` 或 `T #name`",
     );
 }
@@ -91,7 +91,7 @@ fn old_parameter_syntax_is_rejected() {
 fn value_copy_of_container_requires_pointer_form() {
     assert_err(
         "valuecopy-container",
-        "def take('int64'int64 #p) -> (int64 #r) {\n\t1 -> r\n}\n",
+        "def take('int64'int64 #p) -> (int64 #r) {\n\tr = 1\n}\n",
         "普通函数参数必须写成",
     );
 }
@@ -101,7 +101,7 @@ fn value_copy_of_container_requires_pointer_form() {
 fn bare_write_to_pointer_parameter_is_rejected() {
     assert_err(
         "bare-write",
-        "def f(*[]int64 #arr) -> (*[]int64 #acc) {\n\tndarray/_copy(*arr) -> acc\n}\n",
+        "def f(*[]int64 #arr) -> (*[]int64 #acc) {\n\tacc = ndarray/_copy(*arr)\n}\n",
         "写指针形参必须显式解引用",
     );
 }
@@ -110,7 +110,7 @@ fn bare_write_to_pointer_parameter_is_rejected() {
 fn explicit_deref_write_target_is_allowed() {
     assert_ok(
         "deref-write",
-        "def f(*[]int64 #arr) -> (*[]int64 #acc) {\n\tndarray/_copy(*arr) -> *acc\n}\n",
+        "def f(*[]int64 #arr) -> (*[]int64 #acc) {\n\t*acc = ndarray/_copy(*arr)\n}\n",
     );
 }
 
@@ -119,7 +119,7 @@ fn explicit_deref_write_target_is_allowed() {
 fn untyped_value_copy_parameter_is_rejected() {
     assert_err(
         "untyped-value-copy",
-        "def f(#a) -> () {\n\t1 -> x\n}\n",
+        "def f(#a) -> () {\n\tx = 1\n}\n",
         "参数必须声明类型",
     );
 }
@@ -150,7 +150,7 @@ fn inplace_after_the_name_is_rejected() {
 fn dereferencing_value_copy_parameter_is_rejected() {
     assert_err(
         "deref-value-copy",
-        "def f(int64 #a) -> () {\n\t_sub(*a) -> x\n}\n",
+        "def f(int64 #a) -> () {\n\tx = _sub(*a)\n}\n",
         "普通函数参数必须写成",
     );
 }
@@ -159,7 +159,7 @@ fn dereferencing_value_copy_parameter_is_rejected() {
 fn unconstrained_pointer_parameter_is_rejected() {
     assert_err(
         "empty-kindexpr-ptr",
-        "def f(* #a) -> () {\n\t*a + 1 -> x\n}\n",
+        "def f(* #a) -> () {\n\tx = *a + 1\n}\n",
         "参数必须声明类型",
     );
 }
@@ -196,7 +196,7 @@ fn kernel_pointer_type_is_rejected() {
 fn per_member_pointer_union_is_rejected() {
     assert_err(
         "union-per-member",
-        "def f(*int64|*float64 #x) -> (int64 #r) {\n\t1 -> r\n}\n",
+        "def f(*int64|*float64 #x) -> (int64 #r) {\n\tr = 1\n}\n",
         "`*` 作用于整个类型表达式",
     );
 }
@@ -232,7 +232,7 @@ fn implicit_deref_subscript_write_is_rejected() {
 fn double_pointer_write_param_accepts_address() {
     assert_ok(
         "dbl-ptr-write",
-        "def N/ {\n\tv:int64=0\n}\ndef c() -> (**N/ #h) {\n\tg/:N/ = {v=2}\n\tvthread/_abskey(g/) -> *h\n}\n",
+        "def N/ {\n\tv:int64=0\n}\ndef c() -> (**N/ #h) {\n\tg/:N/ = {v=2}\n\t*h = vthread/_abskey(g/)\n}\n",
     );
 }
 
@@ -240,7 +240,7 @@ fn double_pointer_write_param_accepts_address() {
 fn single_pointer_write_param_rejects_address() {
     assert_err(
         "single-ptr-write",
-        "def N/ {\n\tv:int64=0\n}\ndef c() -> (*N/ #h) {\n\tg/:N/ = {v=2}\n\tvthread/_abskey(g/) -> *h/\n}\n",
+        "def N/ {\n\tv:int64=0\n}\ndef c() -> (*N/ #h) {\n\tg/:N/ = {v=2}\n\t*h/ = vthread/_abskey(g/)\n}\n",
         "cannot assign",
     );
 }
@@ -249,7 +249,7 @@ fn single_pointer_write_param_rejects_address() {
 fn empty_comment_after_hash_is_rejected() {
     assert_err(
         "empty-comment",
-        "def f(*int64 #x) -> (*int64 #R) {\n\t*x + 1 -> *R   # 这行是注释，不该变成指令\n}\n",
+        "def f(*int64 #x) -> (*int64 #R) {\n\t*R = *x + 1   # 这行是注释，不该变成指令\n}\n",
         "空注释",
     );
 }
@@ -258,6 +258,6 @@ fn empty_comment_after_hash_is_rejected() {
 fn comment_without_space_still_compiles() {
     assert_ok(
         "nonempty-comment",
-        "def f(*int64 #x) -> (*int64 #R) {\n\t*x + 1 -> *R\n}\n",
+        "def f(*int64 #x) -> (*int64 #R) {\n\t*R = *x + 1\n}\n",
     );
 }

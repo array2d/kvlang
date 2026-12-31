@@ -5,17 +5,17 @@
 //   55
 def fib(*int64 #n) -> (*int64 #r) {
 	if (*n <= 1) {
-		*n -> *r
+		*r = *n
 	} else {
 		a:int64 = *n - 1
 		b:int64 = *n - 2
-		fib(a) -> x:int64
-		fib(b) -> y:int64
-		x + y -> *r
+		x:int64 = fib(a)
+		y:int64 = fib(b)
+		*r = x + y
 	}
 }
 
 def test() -> () {
-	fib(10) -> v:int64
+	v:int64 = fib(10)
 	_println(v)
 }

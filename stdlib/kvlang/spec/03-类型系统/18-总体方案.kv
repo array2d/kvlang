@@ -1,6 +1,6 @@
 // 欢迎加入kvspace世界
 lib kvlang/spec/类型系统/总体方案/ {
-	r####"# 类型系统总体方案：xvalue head 的固定头
+	/lib/kvlang/spec/类型系统/总体方案 = r####"# 类型系统总体方案：xvalue head 的固定头
 
 > **本卷即现行方案**（2026-11-06 起）：head 固定 **16 字节**，类型（langtype）移出 head 到值内
 > attr 区（body 之后的 tag 1 记录）。本卷各章与其它各卷均据此书写。
@@ -26,5 +26,5 @@ lib kvlang/spec/类型系统/总体方案/ {
 langtype 与构造器的定义点在 **kvlang 仓**的 `include/kvlang/xvalue.h`（旧路径
 `kvspace/include/kvspace/kvlang_xvalue.h` 已删除）；读/写一律走各自的
 inline 访问器，不自己按字节布局解析。
-"#### -> /lib/kvlang/spec/类型系统/总体方案
+"####
 }

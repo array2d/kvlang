@@ -1,6 +1,6 @@
 // 欢迎加入kvspace世界
 lib kvlang/spec/runtime语义/myrwkernel扩展_c/ {
-	r####"# myrwkernel 扩展运行时（扩展边界）
+	/lib/kvlang/spec/runtime语义/myrwkernel扩展_c = r####"# myrwkernel 扩展运行时（扩展边界）
 
 ## 核心 / 扩展边界（不可越界的职责线）
 
@@ -27,5 +27,5 @@ head。这条例外恰印证边界：**能调用 kvspace 的一律调用；kvspa
 
 无状态扩展（term/json）只写 `/lib/`；有状态扩展引擎（op-gpu 等）写 `/lib/` + `/ext/`，handoff 协议一
 致，后者多一次 `/ext/` 查表定位引擎。
-	"#### -> /lib/kvlang/spec/runtime语义/myrwkernel扩展_c
+	"####
 }

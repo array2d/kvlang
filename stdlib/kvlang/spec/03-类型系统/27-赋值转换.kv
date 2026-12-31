@@ -1,6 +1,6 @@
 // 欢迎加入kvspace世界
 lib kvlang/spec/类型系统/赋值转换/ {
-	r####"# 赋值转换
+	/lib/kvlang/spec/类型系统/赋值转换 = r####"# 赋值转换
 
 本章规定 **typed 槽**在写入与读取时的种类（kind）约束，是「运行时种类不隐式改变」
 （[[种类与定宽类型]]）的落地规则，也是指令派发能按静态类型精确匹配的前提
@@ -55,7 +55,7 @@ Ptr/空 kindexp 槽，写入其它 typed 槽才 TypeError。**不得**引入第�
 - 整数都在浮点可表示范围内，不因范围报错；结果可能与源整数不精确相等。
 - 阵营：Rust/Python/JS 明确最近偶数；C/C++/Go 的直接转换规范允许实现相关
   舍入。本节取前者，所有实现必须给出同一结果；C 版先转 int64 是缺陷。
-- 例：`uint64(2^63) -> float64` 为正；`16777217 -> float32` 得
+- 例：`uint64(2^63)` 转为 `float64` 为正；`16777217` 转为 `float32` 得
   `16777216`（最近偶数）。
 
 ## 写侧规则
@@ -129,5 +129,5 @@ runtime 读取 typed 槽时：
 - 转换表与回绕：`tutorial/pending/01-basics/cast.kv`、`numtypes.kv`。
 - 验收用例：`runtime/tests/int_specialize.kv`、`float_specialize.kv`、
   `dyn_specialize.kv`。
-	"#### -> /lib/kvlang/spec/类型系统/赋值转换
+	"####
 }

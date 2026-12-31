@@ -7,15 +7,15 @@ def keep_range(*int64 #start, *int64 #end) -> (inplace *'[int64]'int64 #members)
 	selected/:'[int64]'int64 = {}
 	position:int64 = *start
 	while (position < *end) {
-		kvspace/_listat(*members/, position) -> key:int64
+		key:int64 = kvspace/_listat(*members/, position)
 		index:int64 = position - *start
-		(*members)/{key} -> selected/{index}
+		selected/{index} = (*members)/{key}
 		position = position + 1
 	}
-	{} -> *members/
+	*members/ = {}
 	index:int64 = 0
 	for (value in selected/) {
-		value -> (*members)/{index}
+		(*members)/{index} = value
 		index = index + 1
 	}
 }
@@ -25,15 +25,15 @@ def test() -> () {
 	b/0 = 10
 	b/2 = 30
 	b/5 = 50
-	keep_range(1, 3) -> b/
-	kvspace/_listlen(b/) -> count:int64
+	b/ = keep_range(1, 3)
+	count:int64 = kvspace/_listlen(b/)
 	_println("len", count)
 	_println("x", b/0)
 	_println("y", b/1)
 	gone:bool = true
 	position:int64 = 0
 	while (position < count) {
-		kvspace/_listat(b/, position) -> key:int64
+		key:int64 = kvspace/_listat(b/, position)
 		if (key == 5) { gone = false }
 		position = position + 1
 	}

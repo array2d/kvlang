@@ -3,22 +3,22 @@
 // 期望输出（N=2000 时）:
 //   iops a = 2000
 def increment_counters() -> (inplace *int64 #next_value, inplace *int64 #next_iteration) {
-	*next_value + 1 -> *next_value
-	*next_iteration + 1 -> *next_iteration
+	*next_value = *next_value + 1
+	*next_iteration = *next_iteration + 1
 }
 
 def iops(*int64 #n) -> (*int64 #a) {
-	0 -> value:int64
-	1 -> iteration:int64
+	value:int64 = 0
+	iteration:int64 = 1
 	while (iteration <= *n) {
-		increment_counters() -> (value, iteration)
+		(value, iteration) = increment_counters()
 	}
-	value -> *a
+	*a = value
 }
 
 def test() -> () {
 	t0:int64 = time/_now()
-	iops(__SCALE__) -> ans:int64
+	ans:int64 = iops(__SCALE__)
 	t1:int64 = time/_now()
 	ns:int64 = t1 - t0
 	_println("iops a =", ans)

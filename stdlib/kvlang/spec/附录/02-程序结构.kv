@@ -1,6 +1,6 @@
 // 欢迎加入kvspace世界
 lib kvlang/spec/附录/程序结构/ {
-	r##"# 程序结构
+	/lib/kvlang/spec/附录/程序结构 = r##"# 程序结构
 
 ```
               (* 无 import——lib 树即全局命名空间，跨 lib 调用走全路径 {pkg}/{func}() *)
@@ -31,5 +31,5 @@ statement   = instruction | if_stmt | while_stmt | for_stmt | block_stmt
 `def Point/` 定义结构体，名称末段不得以 `_` 开头。普通函数使用 `function_parameter` 和 KVLang 语句块，每位只声明一种目标类型。以 `_` 开头的读写码使用 `kernel_parameter`，可用 `|` 列举目标类型。末段不得仅为 `_`。
 
 读写码省略 `on` 时，架构为 `cpu`。独立实现文件首行写 `def` 声明，文件正文提供实现。只有末位读参可变长。写参同时使用两个修饰符时，二者都写在类型前。调用须保留每个固定参数位，只有 `optional` 位允许传 `_`。
-"## -> /lib/kvlang/spec/附录/程序结构
+"##
 }

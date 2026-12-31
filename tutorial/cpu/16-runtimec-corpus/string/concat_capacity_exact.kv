@@ -10,13 +10,13 @@
 // 期望输出:
 //   len = 1024
 def test() -> () {
-	"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" -> base:[]char/utf32
-	"" -> s:[]char/utf32
-	0 -> r:int64
+	base:[]char/utf32 = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+	s:[]char/utf32 = ""
+	r:int64 = 0
 	while (r < 16) {
-		s + base -> s
-		r + 1 -> r
+		s = s + base
+		r = r + 1
 	}
-	string/_len(s) -> n:int64
+	n:int64 = string/_len(s)
 	_println("len =", n)
 }

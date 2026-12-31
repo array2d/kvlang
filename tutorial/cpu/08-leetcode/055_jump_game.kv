@@ -6,19 +6,19 @@
 def can_jump(*[]int64 #nums) -> (*int64 #ok) {
 	*ok = 1
 	n:int64 = ndarray/_numel(*nums)
-	0 -> reach:int64
+	reach:int64 = 0
 	i:int64 = 0
 	while (i < n) {
 		if (i > reach) {
-			0 -> *ok
-			n -> i
+			*ok = 0
+			i = n
 		} else {
 			dist:int64 = (*nums)[i] + i
-			if (dist > reach) { dist -> reach }
+			if (dist > reach) { reach = dist }
 			if (reach >= n - 1) {
-				n -> i
+				i = n
 			}
-			i + 1 -> i
+			i = i + 1
 		}
 	}
 }

@@ -1,6 +1,6 @@
 // 欢迎加入kvspace世界
 lib kvlang/spec/runtime语义/执行模型_续/ {
-	r####"# 执行模型（续）
+	/lib/kvlang/spec/runtime语义/执行模型_续 = r####"# 执行模型（续）
 
 ## 栈帧字段
 
@@ -30,7 +30,7 @@ lib kvlang/spec/runtime语义/执行模型_续/ {
 
 ```kv
 _println(vthread/_vid(), vthread/_stackid(), vthread/_stackkey())
-kvlang/_printstack(vthread/_vid()) -> stack:[]char/utf32
+stack:[]char/utf32 = kvlang/_printstack(vthread/_vid())
 _print(stack)
 ```
 
@@ -42,11 +42,11 @@ _print(stack)
 
 ## vthread
 
-宿主用 `kvlang run <KVSpace> /lib/<name>` 创建并执行线程。附加 `--steps=0` 可在第一条指令前暂停。正常暂停交还执行权后，用 `kvlang resume <KVSpace> <vid>` 在同一线程继续执行。命令行的 `vid` 是十进制正整数。
+宿主用 `kvlang run <KVSpace> /lib/<name>` 创建并执行线程。附加 `--pauseafterinstructions=0` 可在第一条指令前暂停。正常暂停交还执行权后，用 `kvlang resume <KVSpace> <vid>` 在同一线程继续执行。命令行的 `vid` 是十进制正整数。
 
 ## 调试与可观测性
 
 `kvlang/_printstack(vthread/_vid())` 读取当前线程的执行栈。查看其他线程时直接传入其 `uint64` 编号。查看执行现场不改变该线程的执行权。
 
-	"#### -> /lib/kvlang/spec/runtime语义/执行模型_续
+	"####
 }

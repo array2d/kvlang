@@ -1,6 +1,6 @@
 // 欢迎加入kvspace世界
 lib kvlang/spec/runtime语义/函数调用/ {
-	r####"# 函数调用
+	/lib/kvlang/spec/runtime语义/函数调用 = r####"# 函数调用
 
 调用名为完整键去掉 `/lib/` 前缀，同包调用也写全包名。layout 将 `pkg/name` 写入 `rwfunc` 指令槽，
 将 `pkg/_name` 写入 `rwkernel` 指令槽。解释执行时，runtime 用 `/lib/pkg/name/.text/[0,0]` 和
@@ -45,11 +45,11 @@ layout 遇到「对 `*T` 槽做成员/坐标访问而没有显式 `*`」→ 直�
 2. 调用时，runtime 将实参键的路径绑定到本次调用的参数位。读参使用 `[0,-i]`，写参使用 `[0,i]`。原地读写只绑定一个 `inplace` 写参。
 3. 函数体用 `*param` 取得所绑定的键。若将它直接传给另一个 `rwfunc`，下一帧的参数位绑定同一个目标路径。若交给 `rwkernel`，读写码按读写方向使用这个键。
 
-例如，调用方执行 `relay(initial) -> final:int64`，中间函数只转交两个键。
+例如，调用方执行 `final:int64 = relay(initial)`，中间函数只转交两个键。
 
 ```
 def relay(*int64 #source) -> (*int64 #target) {
-    increment(*source) -> *target
+    *target = increment(*source)
 }
 ```
 
@@ -60,5 +60,5 @@ def relay(*int64 #source) -> (*int64 #target) {
 ## 调度
 
 `rwfunc` 有有效编译产物时可直接调用对应的 `rwkernel`。解释执行和已编译执行遵循相同的参数顺序和类型约束。见 [[rwfunc布局与def_rwkernel]]。
-"#### -> /lib/kvlang/spec/runtime语义/函数调用
+"####
 }

@@ -11,14 +11,14 @@ def Tree/ {
 
 def max_depth(*Tree/ #tree, *int64 #root) -> (*int64 #depth) {
 	if (*root == 0) {
-		0 -> *depth
+		*depth = 0
 	} else {
-		max_depth(*tree/, (*tree)/left/{*root}) -> left:int64
-		max_depth(*tree/, (*tree)/right/{*root}) -> right:int64
+		left:int64 = max_depth(*tree/, (*tree)/left/{*root})
+		right:int64 = max_depth(*tree/, (*tree)/right/{*root})
 		if (left > right) {
-			left + 1 -> *depth
+			*depth = left + 1
 		} else {
-			right + 1 -> *depth
+			*depth = right + 1
 		}
 	}
 }

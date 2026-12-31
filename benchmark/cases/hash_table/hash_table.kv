@@ -3,38 +3,38 @@
 // 期望输出（N=100 时）:
 //   hash: hits = 100 sum = 4950
 def advance_hash(*int64 #index) -> (*int64 #product, *int64 #next_index) {
-	*index × 2654435761 -> *product
-	*index + 1 -> *next_index
+	*product = *index × 2654435761
+	*next_index = *index + 1
 }
 
 def record_hit(*int64 #value) -> (inplace *int64 #next_hits, inplace *int64 #next_sum) {
-	*next_hits + 1 -> *next_hits
-	*next_sum + *value -> *next_sum
+	*next_hits = *next_hits + 1
+	*next_sum = *next_sum + *value
 }
 
 def test() -> () {
-	__SCALE__ -> n:int64
+	n:int64 = __SCALE__
 	h/:'[int64]'int64 = {}
 	t0:int64 = time/_now()
-	0 -> i:int64
+	i:int64 = 0
 	while (i < n) {
-		advance_hash(i) -> (product:int64, next_index:int64)
-		product % 100003 -> key:int64
-		i -> h/{key}
-		next_index -> i
+		(product:int64, next_index:int64) = advance_hash(i)
+		key:int64 = product % 100003
+		h/{key} = i
+		i = next_index
 	}
-	0 -> sum:int64
-	0 -> hits:int64
-	0 -> i:int64
+	sum:int64 = 0
+	hits:int64 = 0
+	i:int64 = 0
 	while (i < n) {
-		advance_hash(i) -> (product:int64, next_index:int64)
-		product % 100003 -> key:int64
-		h/{key} != None -> ex:bool
+		(product:int64, next_index:int64) = advance_hash(i)
+		key:int64 = product % 100003
+		ex:bool = h/{key} != None
 		if (ex) {
-			h/{key} -> v:int64
-			record_hit(v) -> (hits, sum)
+			v:int64 = h/{key}
+			(hits, sum) = record_hit(v)
 		}
-		next_index -> i
+		i = next_index
 	}
 	t1:int64 = time/_now()
 	ns:int64 = t1 - t0

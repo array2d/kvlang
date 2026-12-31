@@ -12,13 +12,13 @@ def Tree/ {
 
 def same(*Tree/ #first, *int64 #left, *Tree/ #second, *int64 #right) -> (*bool #equal) {
 	if (*left == 0 || *right == 0) {
-		*left == *right -> *equal
+		*equal = *left == *right
 	} else if ((*first)/values/{*left} != (*second)/values/{*right}) {
-		false -> *equal
+		*equal = false
 	} else {
-		same(*first/, (*first)/left/{*left}, *second/, (*second)/left/{*right}) -> matchLeft:bool
-		same(*first/, (*first)/right/{*left}, *second/, (*second)/right/{*right}) -> matchRight:bool
-		matchLeft && matchRight -> *equal
+		matchLeft:bool = same(*first/, (*first)/left/{*left}, *second/, (*second)/left/{*right})
+		matchRight:bool = same(*first/, (*first)/right/{*left}, *second/, (*second)/right/{*right})
+		*equal = matchLeft && matchRight
 	}
 }
 

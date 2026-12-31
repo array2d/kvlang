@@ -3,11 +3,11 @@
 // 期望输出:
 //   5
 def get_sum(*int64 #a, *int64 #b) -> () {
-	*a -> av:int64
-	*b -> bv:int64
+	av:int64 = *a
+	bv:int64 = *b
 	while (bv != 0) {
 		carry:int64 = av & bv
-		carry << 1 -> c2:int64
+		c2:int64 = carry << 1
 		av = av ^ bv
 		bv = c2
 	}

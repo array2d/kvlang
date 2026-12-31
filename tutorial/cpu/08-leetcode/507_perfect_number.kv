@@ -4,25 +4,25 @@
 //   1
 def is_perfect(*int64 #n) -> () {
 	sum:int64 = 1
-	2 -> i:int64
+	i:int64 = 2
 	sq:int64 = i × i
 	sq_m:int64 = i × i
 	while (sq <= *n) {
 		rem:int64 = *n % i
-		rem == 0 -> div:bool
+		div:bool = rem == 0
 
 		if (div) {
 			sum = sum + i
 			j:int64 = *n ÷ i
 			j_m:int64 = *n ÷ i
-			sum + j -> sum
+			sum = sum + j
 		}
 
 		i = i + 1
 		sq = i × i
 		sq_m = i × i
 	}
-	sum == *n -> ok:bool
+	ok:bool = sum == *n
 
 	if (ok) {
 		_println(1)

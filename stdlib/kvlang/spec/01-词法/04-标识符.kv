@@ -1,11 +1,11 @@
 lib kvlang/spec/词法/标识符/ {
-	r####"# 标识符
+	/lib/kvlang/spec/词法/标识符 = r####"# 标识符
 
 ## 锚例
 
 - `tutorial/cpu/01-basics/vars.kv`——标识符 `x`、`y`。
 - `tutorial/cpu/01-basics/kv_tree.kv`——绝对路径 `/tmp/kvt`、子键路径 `/tmp/kvt/data`、层级路径
-  `/tmp/kvt/a`，以及成员键的读写本身（`=` / `->`，不经算子）。
+  `/tmp/kvt/a`，以及成员键的读写本身（`=`，不经算子）。
 
 ## 标识符
 
@@ -49,5 +49,5 @@ _println("值 =", 变量数)
 - 坐标访问 `base/[i,j]`。
 
 kvlang **不使用** ASCII 句点 `.` 作成员分隔符。
-	"#### -> /lib/kvlang/spec/词法/标识符
+	"####
 }

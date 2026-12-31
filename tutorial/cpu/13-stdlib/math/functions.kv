@@ -45,6 +45,6 @@ def test() -> () {
 	_println("fact=", math/factorial(0), math/factorial(5))
 	_println("isqrt=", math/isqrt(0), math/isqrt(1), math/isqrt(15), math/isqrt(100))
 	_println("lerp=", math/lerp(10.0, 20.0, 0.5))
-	math/rad2deg(math/deg2rad(180.0)) -> deg:float64
+	deg:float64 = math/rad2deg(math/deg2rad(180.0))
 	_println("deg_rad=", math/_round(deg))
 }

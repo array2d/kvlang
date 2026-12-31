@@ -1,6 +1,6 @@
 // 期望输出
 //   hello "world"
 def test() -> () {
-    "hello \"world\"" -> s:[]char/utf32
+    s:[]char/utf32 = "hello \"world\""
     _println(s)
 }

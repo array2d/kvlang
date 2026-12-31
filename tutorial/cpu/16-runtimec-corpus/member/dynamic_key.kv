@@ -10,7 +10,7 @@
 def test() -> () {
 	m/:'[]char/utf8'int64 = {}
 	k:[]char/utf8 = "a"
-	10 -> m/{k}
+	m/{k} = 10
 	_println(m/{k})
 	_println(m/a)
 }

@@ -4,11 +4,11 @@
 //   8
 def climb(*int64 #n) -> () {
 	a:int64 = 1
-	1 -> b:int64
+	b:int64 = 1
 	i:int64 = 2
 	while (i <= *n) {
 		c:int64 = a + b
-		b -> a
+		a = b
 		b = c
 		i = i + 1
 	}

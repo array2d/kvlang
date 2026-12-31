@@ -21,7 +21,7 @@ body:
       description: 最小 kvlang 片段 + 运行命令 + 后端 DSN
       placeholder: |
         ```kv
-        rwfunc test() -> () { ... }
+        def test() -> () { ... }
         ```
 
         `KVSPACE=shm:///tmp/x kvlang repro.kv`

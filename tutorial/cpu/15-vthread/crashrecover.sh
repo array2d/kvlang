@@ -26,13 +26,13 @@ identifier=$(sed -n 's/^vid=\([0-9][0-9]*\)$/\1/p' "$directory/diagnostic")
 [[ -n $identifier ]]
 bin/kvlanglayout /dev/stdin "$KVSPACE" <<EOF
 lib progress/ {
-    /crashtest/step -> step:int64
+    step:int64 = /crashtest/step
     _println(step)
-    kvlang/_printstack(uint64($identifier)) -> frames:[]char/utf32
+    frames:[]char/utf32 = kvlang/_printstack(uint64($identifier))
     _print(frames)
 }
 lib completed/ {
-    /crashtest/done -> done:int64
+    done:int64 = /crashtest/done
     _println(done)
 }
 EOF

@@ -11,17 +11,17 @@ def length_of_longest(*[]char/utf32 #s) -> (inplace *int64 #max_len) {
 	left:int64 = 0
 	right:int64 = 0
 	while (right < n) {
-		string/_ord(string/_char(*s, right)) -> c:int64
+		c:int64 = string/_ord(string/_char(*s, right))
 		exists:bool = last/{c} != None
 		if (exists) {
 			prev:int64 = last/{c}
 			cand:int64 = prev + 1
 			if (cand > left) { left = cand }
 		}
-		right -> last/{c}
+		last/{c} = right
 		cur:int64 = right - left + 1
-		if (cur > *max_len) { cur -> *max_len }
-		right + 1 -> right
+		if (cur > *max_len) { *max_len = cur }
+		right = right + 1
 	}
 }
 

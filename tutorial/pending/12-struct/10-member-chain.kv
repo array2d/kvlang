@@ -13,37 +13,37 @@ def P/ {
 	y:int64=0
 }
 def isnone(*N/ #root) -> (*int64 #r) {
-	if (root == None) { 1 -> *r } else { 0 -> *r }
+	if (root == None) { *r = 1 } else { *r = 0 }
 }
 def rootval(*N/ #root) -> (*int64 #r) {
 	*r = (*root)/val
 }
 def depth(*N/ #root) -> (*int64 #d) {
-	if (root == None) { 0 -> *d }
+	if (root == None) { *d = 0 }
 	else {
 		l = depth((*root)/left)
 		*d = l + 1
 	}
 }
 def mk(*int64 #a, *int64 #b) -> (*P/ #r) {
-	*a + 1 -> (*r)/x
-	*b -> (*r)/y
+	(*r)/x = *a + 1
+	(*r)/y = *b
 }
 def mk2(*int64 #a) -> (*P/ #s, *P/ #t) {
 	_println("mk2 runs")
-	*a -> (*s)/x
-	*a + 10 -> (*t)/x
+	(*s)/x = *a
+	(*t)/x = *a + 10
 }
 def test() -> () {
 	t/:'[int64]'N/ = {}
 	t/2/:N/ = {val=9}
 	t/1/:N/ = {val=7 left=vthread/_abskey(t/2/)}
 	k = 1
-	t/1/val -> a
-	t/{k}/val -> b
-	t/1/left/val -> c
+	a = t/1/val
+	b = t/{k}/val
+	c = t/1/left/val
 	_println("chain=", a, b, c)
-	vthread/_abskey(t/1/) -> root
+	root = vthread/_abskey(t/1/)
 	i1 = isnone(root)
 	v1 = rootval(root)
 	i2 = isnone(None)
@@ -51,10 +51,10 @@ def test() -> () {
 	dd = depth(root)
 	_println("depth=", dd)
 	r0/:P/ = {}
-	mk(1, 2) -> r0/
+	r0/ = mk(1, 2)
 	_println("mk=", r0/x, r0/y)
 	s0/:P/ = {}
 	t0/:P/ = {}
-	mk2(5) -> (s0/, t0/)
+	(s0/, t0/) = mk2(5)
 	_println("mk2=", s0/x, t0/x)
 }

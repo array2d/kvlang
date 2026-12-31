@@ -1,5 +1,5 @@
 lib kvlang/spec/kvspace模型/ndarray与map/ {
-	r####"# ndarray 与 map
+	/lib/kvlang/spec/kvspace模型/ndarray与map = r####"# ndarray 与 map
 
 一个 ndarray 用一个键定位连续的同型元素。一个 map 用组路径定位索引，成员各有自己的 typedpath。
 
@@ -7,7 +7,7 @@ lib kvlang/spec/kvspace模型/ndarray与map/ {
 def test() -> () {
     data:[3]int64 = [10, 20, 30]
     data/:'[int64]'int64 = {}
-    99 -> data/1
+    data/1 = 99
     _println(data[1], data/1)
 }
 ```
@@ -19,5 +19,5 @@ def test() -> () {
 `matrix[1,2]` 以两轴下标计算行主序偏移。若组声明为 `points/:'[2]int32'int64`，则 `points/[1,2]` 的末段是单个 `[2]int32` 键。显示格式中的括号不占用键的二进制载荷。
 
 用 [[ndarray形态]] 表达稠密张量。用 [[map形态]] 表达稀疏整数键、坐标键或独立的变长成员。两者之间只做显式转换。
-"#### -> /lib/kvlang/spec/kvspace模型/ndarray与map
+"####
 }

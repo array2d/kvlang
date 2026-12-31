@@ -8,34 +8,34 @@
 //   6
 def product() -> () {
 	a:[]int64 = [1, 2, 3, 4]
-	ndarray/_numel(a) -> n:int64
+	n:int64 = ndarray/_numel(a)
 	prefix:int64 = 1
 	suffix:int64 = 1
 	// build prefix products into result
-	[1, 1, 1, 1] -> result:[]int64
+	result:[]int64 = [1, 1, 1, 1]
 	i:int64 = 0
 	while (i < n) {
 		result[i] = prefix
 		x:int64 = a[i]
-		prefix × x -> prefix
-		prefix × x -> prefix_m:int64
+		prefix = prefix × x
+		prefix_m:int64 = prefix × x
 		i = i + 1
 	}
 	// multiply by suffix products
 	j:int64 = n - 1
 	while (j >= 0) {
-		result[j] -> rv:int64
+		rv:int64 = result[j]
 		newv:int64 = suffix × rv
 		newv_m:int64 = suffix × rv
 		result[j] = newv
 		y:int64 = a[j]
-		suffix × y -> suffix
-		suffix × y -> suffix_m:int64
+		suffix = suffix × y
+		suffix_m:int64 = suffix × y
 		j = j - 1
 	}
 	k:int64 = 0
 	while (k < n) {
-		result[k] -> v:int64
+		v:int64 = result[k]
 		_println(v)
 		k = k + 1
 	}

@@ -12,22 +12,22 @@
 //   mean(y): 10.5
 lib demo/ {
 	def main() -> () {
-		numpy.arange(6) -> a
-		numpy.reshape(a, [2, 3]) -> w
+		a = numpy.arange(6)
+		w = numpy.reshape(a, [2, 3])
 		numpy._print("W:", w)
-		numpy.arange(3) -> x
+		x = numpy.arange(3)
 		numpy._print("x:", x)
-		numpy.matmul(w, x) -> wx
+		wx = numpy.matmul(w, x)
 		numpy._print("W.x:", wx)
-		numpy.ones([2]) -> b
-		numpy.add(wx, b) -> z
+		b = numpy.ones([2])
+		z = numpy.add(wx, b)
 		numpy._print("z = W.x + b:", z)
-		numpy.zeros([2]) -> zero
-		numpy.maximum(z, zero) -> y
+		zero = numpy.zeros([2])
+		y = numpy.maximum(z, zero)
 		numpy._print("y = relu(z):", y)
-		numpy.sum(y) -> total
+		total = numpy.sum(y)
 		numpy._print("sum(y):", total)
-		numpy.mean(y) -> avg
+		avg = numpy.mean(y)
 		numpy._print("mean(y):", avg)
 	}
 }

@@ -105,7 +105,7 @@ struct WriteSlot {
 }
 
 impl WriteSlot {
-    fn assign(mut self, value: Expr, arrow_left: bool) -> Instruction {
+    fn assign(mut self, value: Expr) -> Instruction {
         let (expression, write_types) = if self.indices.is_empty() {
             (value, vec![self.datatype])
         } else {
@@ -116,7 +116,6 @@ impl WriteSlot {
             writes: vec![self.name],
             write_types,
             expr: Some(expression),
-            arrow_left,
             ..Instruction::default()
         }
     }
@@ -245,15 +244,11 @@ impl Parser {
     fn expect(&mut self, k: Kind) -> Token {
         let t = self.advance();
         if t.kind != k {
-            self.errors.push(Diagnostic {
-                pos: t.pos,
-                message: format!("expected {k}, got {} {:?}", t.kind, t.value),
-                warn: false,
-                info: false,
-                source: String::new(),
-                src_file: String::new(),
-                src_name: String::new(),
-            });
+            let message = match t.kind {
+                Kind::Arrow => "-> 仅用于定义的读写形参之间，赋值请写 目标 = 表达式".into(),
+                _ => format!("expected {k}, got {} {:?}", t.kind, t.value),
+            };
+            self.error_at(t.pos, message);
             return Token {
                 kind: k,
                 value: String::new(),
@@ -484,10 +479,7 @@ impl Parser {
         let position = self.peek().pos;
         let mut names = std::collections::HashMap::new();
         let params = self.parse_parameters(&name, true, &mut names);
-        let arrow = self.expect(Kind::Arrow);
-        if arrow.value != "->" {
-            self.error_at(arrow.pos, "定义的读写形参之间必须写 ->".into());
-        }
+        self.expect(Kind::Arrow);
         self.skip_newlines();
         let returns = self.parse_parameters(&name, false, &mut names);
         let signature = FuncSig { name, params, returns };
@@ -517,7 +509,7 @@ impl Parser {
             return;
         }
         let next = self.peek();
-        if next.kind == Kind::Arrow {
+        if matches!(next.kind, Kind::Assignment | Kind::Arrow) {
             self.error_at(next.pos, format!("类型定义写作 def {name} 父类型，不能使用 {}", next.value));
             self.advance();
             self.parse_type_raw();
@@ -629,8 +621,7 @@ impl Parser {
             }
             let ty = self.declaration_type(position, &fname);
             let mut default = None;
-            if self.peek().kind == Kind::Arrow && self.peek().value == "=" {
-                self.advance();
+            if self.eat(Kind::Assignment) {
                 let pos = self.peek().pos;
                 default = self.parse_pratt(0);
                 if default.is_none() {
@@ -1089,40 +1080,33 @@ impl Parser {
     fn parse_inst(&mut self) -> Vec<Instruction> {
         let pos = self.peek().pos;
         let mut instructions = match self.instruction_form() {
-            Some(":") => {
+            Some(Kind::Colon) => {
                 let slot = self.parse_write_slot();
                 let kind = &slot.datatype;
                 if super::langtype::is_xvaluegroup(kind) {
-                    vec![slot.assign(ast::call("map/new", Vec::new()), false)]
+                    vec![slot.assign(ast::call("map/new", Vec::new()))]
                 } else if kind.starts_with('[') && super::langtype::bit_width(kind).is_none() {
-                    vec![slot.assign(ast::call("[]", Vec::new()), false)]
+                    vec![slot.assign(ast::call("[]", Vec::new()))]
                 } else {
                     self.error_at(pos, format!("{}:{kind} 缺少初值，请显式初始化", slot.name));
                     Vec::new()
                 }
             }
-            Some(arrow) => {
-                let arrow_left = arrow == "=";
-                let (slots, mut reads) = if arrow_left {
-                    let slots = self.collect_write_list();
-                    self.expect(Kind::Arrow);
-                    (slots, self.parse_read_list())
-                } else {
-                    let reads = self.parse_read_list();
-                    self.expect(Kind::Arrow);
-                    (self.collect_write_list(), reads)
-                };
+            Some(_) => {
+                let slots = self.collect_write_list();
+                self.expect(Kind::Assignment);
+                let mut reads = self.parse_read_list();
                 if reads.len() == 1 && slots.len() > 1 {
                     if slots.iter().any(|slot| !slot.indices.is_empty()) {
                         self.error_at(pos, "多写参调用需要直接绑定键，数组下标请单独赋值".into());
                     }
                     let (writes, write_types) = slots.into_iter().map(|slot| (slot.name, slot.datatype)).unzip();
-                    vec![Instruction { expr: reads.pop(), writes, write_types, arrow_left, ..Instruction::default() }]
+                    vec![Instruction { expr: reads.pop(), writes, write_types, ..Instruction::default() }]
                 } else {
                     if reads.len() != slots.len() {
                         self.error_at(pos, format!("multi-assignment arity mismatch: {} reads vs {} writes", reads.len(), slots.len()));
                     }
-                    slots.into_iter().zip(reads).map(|(slot, value)| slot.assign(value, arrow_left)).collect()
+                    slots.into_iter().zip(reads).map(|(slot, value)| slot.assign(value)).collect()
                 }
             }
             None => self.parse_pratt(0).map(|value| Instruction {
@@ -1165,16 +1149,17 @@ impl Parser {
         reads
     }
 
-    fn instruction_form(&self) -> Option<&str> {
+    fn instruction_form(&self) -> Option<Kind> {
         let mut depth = 0;
         let mut declaration = None;
-        for token in &self.tokens[self.pos..] {
+        for (offset, token) in self.tokens[self.pos..].iter().enumerate() {
             match token.kind {
+                Kind::LParen if depth == 0 && offset > 0 && self.tokens[self.pos + offset - 1].kind == Kind::Ident => break,
                 Kind::LParen | Kind::LBrace | Kind::LBrack => depth += 1,
                 Kind::RBrace | Kind::Newline | Kind::Comment if depth == 0 => break,
                 Kind::RParen | Kind::RBrace | Kind::RBrack => depth -= 1,
-                Kind::Colon if depth == 0 => declaration = Some(":"),
-                Kind::Arrow if depth == 0 => return Some(&token.value),
+                Kind::Colon if depth == 0 => declaration = Some(Kind::Colon),
+                Kind::Assignment if depth == 0 => return Some(Kind::Assignment),
                 Kind::EOF => break,
                 _ => {}
             }
@@ -1273,7 +1258,7 @@ impl Parser {
     fn named_initializer_at(&self, index: isize) -> bool {
         let suffix = self.peek_at(index + 1).kind == Kind::GroupSuffix;
         let assignment = self.peek_at(index + 1 + suffix as isize);
-        self.peek_at(index).kind == Kind::Ident && assignment.kind == Kind::Arrow && assignment.value == "="
+        self.peek_at(index).kind == Kind::Ident && assignment.kind == Kind::Assignment
     }
 
     fn parse_group_literal(&mut self, prototype: Option<String>) -> Expr {
@@ -1294,11 +1279,10 @@ impl Parser {
                 if !names.insert(field.value.clone()) {
                     self.error_at(field.pos, format!("重复初始化字段 {}", field.value));
                 }
-                if self.peek().kind != Kind::Arrow || self.peek().value != "=" {
+                if !self.eat(Kind::Assignment) {
                     self.error_at(self.peek().pos, format!("字段 {} 后必须写 =", field.value));
                     break;
                 }
-                self.advance();
                 values.push(ast::str_lit(&field.value));
             }
             let Some(value) = self.parse_pratt(0) else {
@@ -1320,6 +1304,7 @@ impl Parser {
         let t = self.peek();
         match t.kind {
             Kind::Arrow
+            | Kind::Assignment
             | Kind::RParen
             | Kind::RBrack
             | Kind::Newline
@@ -1539,7 +1524,7 @@ impl Parser {
                 | Kind::RParen
                 | Kind::RBrack
                 | Kind::Comma
-                | Kind::Arrow
+                | Kind::Assignment
                 | Kind::Comment => {}
                 _ => {
                     self.errors.push(Diagnostic {
@@ -1725,7 +1710,7 @@ impl Parser {
             let message = match self.peek().kind {
                 Kind::PathSeparator => format!("对指针类型的成员访问必须显式解引用：写 (*{name})/name"),
                 Kind::LBrack => format!("对指针类型的坐标访问必须显式解引用：写 (*{name})[i]"),
-                _ => format!("写指针形参必须显式解引用：写 -> *{name}"),
+                _ => format!("写指针形参必须显式解引用，请写 *{name} = 表达式"),
             };
             self.error_at(token.pos, message);
         }

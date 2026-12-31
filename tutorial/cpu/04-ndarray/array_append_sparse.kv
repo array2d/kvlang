@@ -4,7 +4,7 @@ def test() -> () {
 	a:[]int64 = [1, 2, 3]
 	b/:'[int64]'int64 = map/from_ndarray(a)
 	b/5 = 9
-	map/append(7) -> b/
-	b/6 -> v:int64
+	b/ = map/append(7)
+	v:int64 = b/6
 	_println(v)
 }

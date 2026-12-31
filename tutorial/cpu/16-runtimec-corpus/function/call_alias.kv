@@ -4,11 +4,11 @@
 // 期望输出:
 //   6
 def inc() -> (inplace *int64 #x) {
-	*x + 1 -> *x
+	*x = *x + 1
 }
 
 def test() -> () {
-	5 -> v:int64
-	inc() -> v
+	v:int64 = 5
+	v = inc()
 	_println(v)
 }

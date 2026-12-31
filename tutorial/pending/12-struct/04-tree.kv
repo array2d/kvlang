@@ -10,11 +10,11 @@ def TNode/ {
 
 def inorder(*TNode/ #node) -> () {
 	if (node != None) {
-		(*node)/left -> l:*/lib/TNode/
+		l:*/lib/TNode/ = (*node)/left
 		inorder(l)
-		(*node)/val -> v:int64
+		v:int64 = (*node)/val
 		_println(v)
-		(*node)/right -> r:*/lib/TNode/
+		r:*/lib/TNode/ = (*node)/right
 		inorder(r)
 	}
 }
@@ -24,7 +24,7 @@ def test() -> () {
 	tree/1/:TNode/ = {val=5}
 	tree/2/:TNode/ = {val=3}
 	tree/3/:TNode/ = {val=8}
-	vthread/_abskey(tree/2/) -> tree/1/left
-	vthread/_abskey(tree/3/) -> tree/1/right
+	tree/1/left = vthread/_abskey(tree/2/)
+	tree/1/right = vthread/_abskey(tree/3/)
 	inorder(tree/1/)
 }

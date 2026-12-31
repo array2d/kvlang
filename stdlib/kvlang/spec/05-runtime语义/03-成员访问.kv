@@ -1,6 +1,6 @@
 // 欢迎加入kvspace世界
 lib kvlang/spec/runtime语义/成员访问/ {
-	r####"# 成员访问（运行期语义）
+	/lib/kvlang/spec/runtime语义/成员访问 = r####"# 成员访问（运行期语义）
 
 本章界定运行期对复合数据的访问语义：成员符 `/` 的解引用规则、动态键、kvlang 指针的单跳类型检查、容器
 物理成员键的运行期行为、ndarray下标。类型的静态形态（种类、langtype、数组形态）见类型系统卷；本
@@ -23,7 +23,7 @@ kvlang 用两个符号访问复合数据，语义严格分离，runtime **不得
 成员 `base/name` 是独立物理 key；kvspace 按 `base/` 前缀枚举成员名，不维护 memindex 矩阵。
 
 - **写成员**：`rec/name = 值` 的写槽是完整成员键 `rec/name`，`=` 为值拷贝。
-- **读成员**：`rec/name -> v` 直接取 key `rec/name`；缺失成员的读返回 `None`。
+- **读成员**：`v = rec/name` 直接取 key `rec/name`；缺失成员的读返回 `None`。
 
 ## `/` 不对 kvlang 指针隐式解引用
 
@@ -32,7 +32,7 @@ kvlang 用两个符号访问复合数据，语义严格分离，runtime **不得
 不存在「按 kvlang 指针优先、按名回退」——那条规则已废止：它让「读到的是值还是该指针的目标」
 取决于运行时状态，同一个表达式在两种情况下指两个不同的 key，正是要消灭的静默歧义。
 
-例：`vthread/_abskey(n1/) -> p:*Node/` 之后，`p/val` **报错**；写 `(*p)/val` 才是 `/…/n1/val`。
+例：`p:*Node/ = vthread/_abskey(n1/)` 之后，`p/val` **报错**；写 `(*p)/val` 才是 `/…/n1/val`。
 
 base 的解析只剩一条路：`base/name` 的成员键 = `解析(base)/name`；`解析()` 帧感知——
 函数内通过参数绑定访问调用方的键。动态成员名只提供一个路径段。组参数通过 `*p/` 绑定到组，成员写作 `(*p)/{key}`。ndarray 的下标在值内寻址。
@@ -135,8 +135,8 @@ ptr 字节：扩展性就是这个 `@` 前缀，详解见 [[XValueHead线格式]
 
 ## ndarray 下标
 
-`a[i]` 对应 `ndarray/_at(a,i)`。`v -> a[i]` 对应 `ndarray/_set(i,v) -> a`。下标定位同一 xvalue 的一个元素，指针参数先解引用再写下标，如 `(*p)[i]`。
+`a[i]` 对应 `ndarray/_at(a,i)`。`a[i] = v` 对应 `a = ndarray/_set(i,v)`。下标定位同一 xvalue 的一个元素，指针参数先解引用再写下标，如 `(*p)[i]`。
 
 `m/{i}` 使用带类型的路径段访问 map 成员。`m/[1,2]` 的末段是一个定长数组键，`a[1,2]` 才表示二维数组的位置。见 [[ndarray与map]]。
-"#### -> /lib/kvlang/spec/runtime语义/成员访问
+"####
 }

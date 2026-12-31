@@ -1,6 +1,6 @@
 // 欢迎加入kvspace世界
 lib kvlang/spec/runtime语义/指令派发与特化/ {
-	r####"# 指令派发与数值 promotion
+	/lib/kvlang/spec/runtime语义/指令派发与特化 = r####"# 指令派发与数值 promotion
 
 本章定义 runtime 执行一条指令时的派发模型（runtime 内部，不改变 KV 布局），以及
 opcode 形态与数值 promotion 规则（语言可见）。
@@ -123,5 +123,5 @@ layout 的 `specialize`（定槽上 kind 标注）与 binircompiler 的按实参
   语法层脱糖为 `string/_concat`。旧表述「`add` 的通用实现直接拼接字符串」废除。
   用户可见差异：字符串与非字符串相加的错误时机由运行期提前到 **layout 阶段**
   （layout 报 TypeError），不再拖到 runtime；字符串+字符串的源码写法不变。
-	"#### -> /lib/kvlang/spec/runtime语义/指令派发与特化
+	"####
 }

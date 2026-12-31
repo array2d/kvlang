@@ -5,9 +5,9 @@
 
 def get_or(*'[int64]'[]char/utf32 #values, *int64 #key, *[]char/utf32 #fallback) -> (*[]char/utf32 #value) {
 	if ((*values)/{*key} == None) {
-		*fallback -> *value
+		*value = *fallback
 	} else {
-		(*values)/{*key} -> *value
+		*value = (*values)/{*key}
 	}
 }
 

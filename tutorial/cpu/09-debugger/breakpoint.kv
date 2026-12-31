@@ -1,10 +1,10 @@
 // 期望阻塞: debugger 由 byteseek stdlib 提供，本 runner 不装载 stdlib
 def loop(*int64 #n) -> () {
-    1 -> i:int64
+    i:int64 = 1
     while (i <= *n) {
         _debugger()   // 内联断点：执行至此暂停，等待 agent 命令
         _println(i)
-        i + 1 -> i
+        i = i + 1
     }
 }
 

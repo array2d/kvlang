@@ -11,24 +11,24 @@ def reverse_list() -> (**Node/ #head, **Node/ #new_head) {
 	prev:*/lib/Node/ = None
 	cur:*/lib/Node/ = *head
 	while (cur != None) {
-		(*cur)/next -> nxt:*/lib/Node/
-		prev -> (*cur)/next
+		nxt:*/lib/Node/ = (*cur)/next
+		(*cur)/next = prev
 		prev = cur
 		cur:*/lib/Node/ = nxt
 	}
-	prev -> *new_head
+	*new_head = prev
 }
 
 def test() -> () {
 	n3/:Node/ = {val=30}
 	n2/:Node/ = {val=20 next=vthread/_abskey(n3/)}
 	n1/:Node/ = {val=10 next=vthread/_abskey(n2/)}
-	vthread/_abskey(n1/) -> h:*/lib/Node/
-	reverse_list() -> h:*/lib/Node/, head:*/lib/Node/
-	head -> cur:*/lib/Node/
+	h:*/lib/Node/ = vthread/_abskey(n1/)
+	h:*/lib/Node/, head:*/lib/Node/ = reverse_list()
+	cur:*/lib/Node/ = head
 	while (cur != None) {
-		(*cur)/val -> v:int64
+		v:int64 = (*cur)/val
 		_println(v)
-		(*cur)/next -> cur
+		cur = (*cur)/next
 	}
 }

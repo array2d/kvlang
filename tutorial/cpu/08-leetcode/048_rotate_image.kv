@@ -21,13 +21,13 @@ def rotate(*int64 #N) -> () {
 			ri_m:int64 = i × *N + j
 			rj:int64 = j × *N + i
 			rj_m:int64 = j × *N + i
-			mat[ri] -> t:int64
-			mat[rj] -> u:int64
+			t:int64 = mat[ri]
+			u:int64 = mat[rj]
 			mat[ri] = u
 			mat[rj] = t
-			j + 1 -> j
+			j = j + 1
 		}
-		i + 1 -> i
+		i = i + 1
 	}
 	// reverse each row
 	r:int64 = 0
@@ -36,14 +36,14 @@ def rotate(*int64 #N) -> () {
 		l_m:int64 = r × *N
 		h:int64 = l + *N - 1
 		while (l < h) {
-			mat[l] -> v1:int64
-			mat[h] -> v2:int64
+			v1:int64 = mat[l]
+			v2:int64 = mat[h]
 			mat[l] = v2
 			mat[h] = v1
-			l + 1 -> l
-			h - 1 -> h
+			l = l + 1
+			h = h - 1
 		}
-		r + 1 -> r
+		r = r + 1
 	}
 	// print
 	row:int64 = 0
@@ -54,9 +54,9 @@ def rotate(*int64 #N) -> () {
 			idx_m:int64 = row × *N + col
 			v:int64 = mat[idx]
 			_println(v)
-			col + 1 -> col
+			col = col + 1
 		}
-		row + 1 -> row
+		row = row + 1
 	}
 }
 

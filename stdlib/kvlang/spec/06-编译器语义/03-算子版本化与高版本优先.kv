@@ -1,6 +1,6 @@
 // 欢迎加入kvspace世界
 lib kvlang/spec/编译器语义/算子版本化与高版本优先/ {
-	r####"# 算子版本化与高版本优先
+	/lib/kvlang/spec/编译器语义/算子版本化与高版本优先 = r####"# 算子版本化与高版本优先
 
 复合算子（如 `softmax` = exp/sum/div 组合）可被编译器融合成单条自解释 rwkernel，获更优实现。融合产物**不
 覆盖**原函数，而作为**版本递增**并存；runtime 调用时**优先高版本**。类比 `.so.1` 版本后缀；对照
@@ -57,5 +57,5 @@ PyTorch，这把 autotune 的隐式择优显式化为可声明、可审计的静
 
 - 待补：`tutorial/cpu/16-compiler/op_version.kv`——编译前调 `softmax` 走基版；编译生成 `softmax.1` 后，同
   一 `softmax(...)` 调用走 `softmax.1`，输出与基版逐字节一致（`tutorial/cpu/16-compiler/` 尚未建立）。
-	"#### -> /lib/kvlang/spec/编译器语义/算子版本化与高版本优先
+	"####
 }

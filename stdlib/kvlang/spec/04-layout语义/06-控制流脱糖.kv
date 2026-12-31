@@ -1,6 +1,6 @@
 // 欢迎加入kvspace世界
 lib kvlang/spec/layout语义/控制流脱糖/ {
-	r####"# 控制流脱糖
+	/lib/kvlang/spec/layout语义/控制流脱糖 = r####"# 控制流脱糖
 
 ## for … in 的脱糖
 
@@ -27,5 +27,5 @@ lower 阶段还执行若干降级——这些是 o0 编译器的降级（lowerin
 
 这些降级保留可观察语义与 rwkernel 调用结构，仅把源码规约为可解释的线性指令树；优化（常量折叠、算子融合等
 硬件相关优化）一律不在 layout，留给扩展编译器在异构硬件上按原语义完成。
-	"#### -> /lib/kvlang/spec/layout语义/控制流脱糖
+	"####
 }

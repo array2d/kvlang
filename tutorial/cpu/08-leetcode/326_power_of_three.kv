@@ -9,8 +9,8 @@ def is_power3(*int64 #n) -> () {
 	if (pos) {
 		t:int64 = 1
 		while (t < *n) {
-			t × 3 -> t
-			t × 3 -> t_m:int64
+			t = t × 3
+			t_m:int64 = t × 3
 		}
 		eq:bool = t == *n
 

@@ -560,7 +560,6 @@ pub struct Instruction {
     pub expr: Option<Expr>,
     pub writes: Vec<String>,
     pub write_types: Vec<String>,
-    pub arrow_left: bool,
     pub operand_kind: String,
     pub pos: Pos,
 }
@@ -568,10 +567,6 @@ pub struct Instruction {
 impl Instruction {
     pub fn changes_langtype(&self) -> bool {
         self.expr.as_ref().is_some_and(|expression| expression.op == SET_LANGTYPE_OP)
-    }
-
-    fn left_arrow(&self) -> &'static str {
-        symbol::ARROW_EQ
     }
 
     pub fn flat(&self) -> (String, Vec<String>) {
@@ -619,26 +614,16 @@ impl Instruction {
     }
 
     fn join_typed_writes(&self) -> String {
-        if self.writes.is_empty() {
-            return String::new();
-        }
-        let parts: Vec<String> = self
-            .writes
-            .iter()
-            .enumerate()
-            .map(|(j, w)| {
-                let name = write_name(w);
-                if j < self.write_types.len() && !self.write_types[j].is_empty() {
-                    typed_name(&name, &self.write_types[j])
-                } else {
-                    name
-                }
-            })
-            .collect();
-        if parts.len() == 1 {
-            parts[0].clone()
-        } else {
-            format!("({})", parts.join(", "))
+        let mut names = self.writes.iter().enumerate().map(|(index, key)| {
+            let name = write_name(key);
+            match self.write_types.get(index) {
+                Some(kind) if !kind.is_empty() => typed_name(&name, kind),
+                _ => name,
+            }
+        });
+        match self.writes.len() {
+            1 => names.next().unwrap(),
+            _ => format!("({})", names.collect::<Vec<_>>().join(", ")),
         }
     }
 }
@@ -650,26 +635,16 @@ fn subscript(base: &str, indices: &[Expr]) -> String {
 
 impl fmt::Display for Instruction {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let e = match &self.expr {
-            Some(e) => e,
-            None => return write!(f, ""),
-        };
-        let mut writes = self.join_typed_writes();
-        let mut s = if e.call_kind == CallKind::Syntax && e.op == "ndarray/set" {
-            let (value, indices) = e.args.split_last().unwrap();
-            writes = subscript(&writes, indices);
-            value.to_string()
-        } else {
-            e.to_string()
-        };
-        if !self.writes.is_empty() {
-            if self.arrow_left {
-                s = format!("{writes}{}{s}", self.left_arrow());
-            } else {
-                s = format!("{s}{}{writes}", symbol::ARROW_RIGHT);
-            }
+        let Some(value) = &self.expr else { return Ok(()) };
+        if self.writes.is_empty() {
+            return value.fmt(f);
         }
-        write!(f, "{s}")
+        let writes = self.join_typed_writes();
+        if value.call_kind == CallKind::Syntax && value.op == "ndarray/set" {
+            let (element, indices) = value.args.split_last().unwrap();
+            return write!(f, "{} = {element}", subscript(&writes, indices));
+        }
+        write!(f, "{writes} = {value}")
     }
 }
 

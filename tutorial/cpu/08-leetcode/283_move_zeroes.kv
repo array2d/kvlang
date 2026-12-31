@@ -9,10 +9,10 @@
 def move_zeroes() -> () {
 	a:[]int64 = [0, 1, 0, 3, 12]
 	n:int64 = ndarray/_numel(a)
-	0 -> w:int64
-	0 -> i:int64
+	w:int64 = 0
+	i:int64 = 0
 	while (i < n) {
-		a[i] -> x:int64
+		x:int64 = a[i]
 		nz:bool = x != 0
 		nz_m:bool = x ≠ 0
 
@@ -20,15 +20,15 @@ def move_zeroes() -> () {
 			a[w] = x
 			w = w + 1
 		}
-		i + 1 -> i
+		i = i + 1
 	}
 	while (w < n) {
 		a[w] = 0
 		w = w + 1
 	}
-	0 -> i
+	i = 0
 	while (i < n) {
-		a[i] -> v:int64
+		v:int64 = a[i]
 		_println(v)
 		i = i + 1
 	}

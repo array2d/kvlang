@@ -1,6 +1,6 @@
 // 欢迎加入kvspace世界
 lib kvlang/spec/设计理由/代码层级/ {
-	r####"# 设计理由：代码三级层次
+	/lib/kvlang/spec/设计理由/代码层级 = r####"# 设计理由：代码三级层次
 
 ## 为什么需要三个层级
 
@@ -41,5 +41,5 @@ def rwkernel 路由头（myrwkernelcaps 对外的统一声明入口）存于
 `/lib/<op>`，native 与扩展同形。签名由 layout 按 native
 作者清单写入，runtime 启动按名与 myrwkernelcaps 对账，缺一/多一硬错；
 不再把签名内联在 C 表形成第二份事实源。
-	"#### -> /lib/kvlang/spec/设计理由/代码层级
+	"####
 }
