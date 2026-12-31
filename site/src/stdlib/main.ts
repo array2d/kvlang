@@ -9,6 +9,9 @@ const home = english ? "/" : "/zh/";
 document.documentElement.lang = english ? "en" : "zh-CN";
 document.querySelector<HTMLAnchorElement>(".brand")!.href = home;
 document.querySelector<HTMLAnchorElement>("#tree")!.href = home + "kvtree/";
+const contributors = document.querySelector<HTMLAnchorElement>("#contributors")!;
+contributors.href = home + "contributors/";
+contributors.textContent = english ? "Contributors" : "贡献者";
 document.querySelector("#theme")!.setAttribute("aria-label", english ? "Toggle dark mode" : "切换深色模式");
 
 const directory = document.querySelector<HTMLButtonElement>("#directory")!;

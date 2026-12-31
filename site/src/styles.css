@@ -146,3 +146,10 @@ code.inline {
   .doc-title { min-width: 100%; }
   .dir-name, .file a { padding-block: 8px; }
 }
+
+@media (max-width: 420px) {
+  .top { display: grid; grid-template-columns: auto 1fr auto auto; height: auto; gap: 4px 12px; padding: 8px 0; }
+  .top nav { display: contents; }
+  #directory { justify-self: end; }
+  #tree, #contributors { grid-row: 2; min-height: 30px; }
+}

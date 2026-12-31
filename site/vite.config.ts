@@ -107,6 +107,8 @@ export default defineConfig({
         zhKvtree: resolve(SITE, "zh/kvtree/index.html"),
         benchmarks: resolve(SITE, "benchmarks/index.html"),
         zhBenchmarks: resolve(SITE, "zh/benchmarks/index.html"),
+        contributors: resolve(SITE, "contributors/index.html"),
+        zhContributors: resolve(SITE, "zh/contributors/index.html"),
       },
     },
   },

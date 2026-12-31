@@ -49,6 +49,10 @@
         "href": "/zh/benchmarks/"
       },
       {
+        "label": "贡献者",
+        "href": "/zh/contributors/"
+      },
+      {
         "label": "论文",
         "href": "/paper.pdf"
       },
@@ -469,6 +473,37 @@
       "revision5": "手动选择编译目标",
       "revision1": "存储后端"
     }
+  },
+  "contributors": {
+    "meta": {
+      "title": "贡献者 — kvlang",
+      "description": "查看 kvlang 的 Git 提交者与作者，按提交次数降序排列，包含合并提交。",
+      "canonical": "https://kvlang.com/zh/contributors/",
+      "ogUrl": "https://kvlang.com/zh/contributors/",
+      "hreflangEn": "https://kvlang.com/contributors/",
+      "hreflangZh": "https://kvlang.com/zh/contributors/",
+      "hreflangDefault": "https://kvlang.com/contributors/"
+    },
+    "nav": {
+      "switch": {
+        "label": "English",
+        "href": "/contributors/",
+        "hreflang": "en",
+        "lang": "en"
+      }
+    },
+    "title": "贡献者",
+    "lead": "作者编写改动，提交者将改动写入 Git。通过 GitHub 合并拉取请求时，提交者可能显示为 GitHub。",
+    "committers": "提交者",
+    "authors": "作者",
+    "count": "提交总数",
+    "order": "按 Git 显示名汇总，按提交次数降序排列，包含合并提交。",
+    "complete": "完整历史截至",
+    "shallow": "仅统计浅克隆中的部分历史，版本为",
+    "displayName": "Git 显示名",
+    "commits": "提交次数",
+    "share": "占比",
+    "history": "提交历史"
   },
   "kvtree": {
     "meta": {

@@ -49,6 +49,10 @@
         "href": "/benchmarks/"
       },
       {
+        "label": "Contributors",
+        "href": "/contributors/"
+      },
+      {
         "label": "Paper",
         "href": "/paper.pdf"
       },
@@ -469,6 +473,37 @@
       "revision5": "Manually selected compilation targets",
       "revision1": "Storage backends"
     }
+  },
+  "contributors": {
+    "meta": {
+      "title": "Contributors — kvlang",
+      "description": "See Git committers and authors for kvlang, ranked by commit count, including merges.",
+      "canonical": "https://kvlang.com/contributors/",
+      "ogUrl": "https://kvlang.com/contributors/",
+      "hreflangEn": "https://kvlang.com/contributors/",
+      "hreflangZh": "https://kvlang.com/zh/contributors/",
+      "hreflangDefault": "https://kvlang.com/contributors/"
+    },
+    "nav": {
+      "switch": {
+        "label": "中文",
+        "href": "/zh/contributors/",
+        "hreflang": "zh-CN",
+        "lang": "zh-CN"
+      }
+    },
+    "title": "Contributors",
+    "lead": "Authors write changes. Committers record them in Git. When GitHub merges a pull request, it may appear as the committer.",
+    "committers": "Committers",
+    "authors": "Authors",
+    "count": "Total commits",
+    "order": "Sorted by commit count, highest first. Counts include merges and group identical Git display names.",
+    "complete": "Full history through",
+    "shallow": "Partial history from a shallow clone at",
+    "displayName": "Display name",
+    "commits": "Commits",
+    "share": "Share",
+    "history": "Commit history"
   },
   "kvtree": {
     "meta": {

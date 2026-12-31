@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,6 +19,8 @@ const PAGES = [
   { template: "kvtree.html", data: "zh.json", out: "zh/kvtree/index.html" },
   { template: "benchmarks.html", data: "en.json", out: "benchmarks/index.html" },
   { template: "benchmarks.html", data: "zh.json", out: "zh/benchmarks/index.html" },
+  { template: "contributors.html", data: "en.json", out: "contributors/index.html" },
+  { template: "contributors.html", data: "zh.json", out: "zh/contributors/index.html" },
 ];
 
 function get(obj, path) {
@@ -247,6 +250,33 @@ function renderTree({ kvtree: tree, home, locale }) {
   }).join("");
 }
 
+function git(...parameters) {
+  return execFileSync("git", parameters, { cwd: REPO, encoding: "utf8" }).trimEnd();
+}
+
+const [revision, shallow] = git("rev-parse", "HEAD", "--is-shallow-repository").split("\n");
+function countContributions(role) {
+  return git("shortlog", "--summary", "--numbered", `--group=${role}`, revision)
+    .split("\n").map(line => {
+      const [count, name] = line.trimStart().split("\t");
+      const displayName = escapeHtml(name.replace(/\S+@\S+/g, "…")).replaceAll("{", "&#123;").replaceAll("%", "&#37;");
+      return { count: Number(count), displayName };
+    });
+}
+
+const committers = countContributions("committer");
+const authors = countContributions("author");
+const commitCount = committers.reduce((total, member) => total + member.count, 0);
+
+function contributionGroup(role, title, members) {
+  const rows = members.map(({ displayName, count }) => {
+    const share = (count / commitCount * 100).toFixed(2) + "%";
+    return `<tr><th scope="row"><bdi>${displayName}</bdi></th><td>${count}</td>
+      <td><div class="share"><span aria-hidden="true" style="--share:${share}"></span>${share}</div></td></tr>`;
+  });
+  return { role, title, total: members.length, checked: role === "committer" ? "checked" : "", rows: rows.join("") };
+}
+
 function render(template, data) {
   return interpolate(expand(template, data), data);
 }
@@ -270,6 +300,17 @@ for (const page of PAGES) {
   mkdirSync(dirname(out), { recursive: true });
   if (section === "kvtree") renderTree(data);
   if (section === "benchmarks") data.benchmarks = renderBenchmarks(data.benchmarks);
+  if (section === "contributors") {
+    const { contributors } = data;
+    data.history = {
+      revision, shortRevision: revision.slice(0, 8), commitCount,
+      source: shallow === "true" ? contributors.shallow : contributors.complete,
+      groups: [
+        contributionGroup("committer", contributors.committers, committers),
+        contributionGroup("author", contributors.authors, authors),
+      ],
+    };
+  }
   if (section === "home") {
     const { features, start } = data.home;
     for (const item of [...features, start.sourceBuild, start.example]) {
