@@ -1,16 +1,16 @@
 import "./highlight.css";
 
-const identifier = /[\p{L}_][\p{L}\p{N}_]*/u.source;
-const qualifiedName = `${identifier}(?:/${identifier})*`;
+const identifier = /[\p{L}_][\p{L}\p{M}\p{N}_]*/u.source;
+const qualifiedName = identifier + /(?:\/[\p{L}\p{M}\p{N}_]+)*/u.source;
 const patterns = {
   line: /\/\/[^\n]*/.source,
   block: /\/\*/.source,
   raw: /r#*"/.source,
   string: /"(?:\\.|[^"\\])*"/.source,
-  nickname: /#[\p{L}\p{N}_]+(?:\/\*{1,2})?/u.source,
+  nickname: /#[\p{L}\p{M}\p{N}_]+(?:\/\*{1,2})?/u.source,
   group: [/'[^'\n]+'/.source, qualifiedName + /\/(?=[\s,):;|={}]|$)/.source].join("|"),
   path: /\/[\p{L}\p{N}_.-]+(?:\/[\p{L}\p{N}_.-]+)*(?:\/\[[\d,-]+\]|\/(?![/*]))?/u.source,
-  type: /(?:\[[\d,+]*\])?(?:u?int(?:8|16|32|64)|float(?:32|64)|bool|char(?:\/(?:ascii|utf8|utf32))?)(?![\p{L}\p{N}_])/u.source,
+  type: /\[\d*\]bit\b|(?:\[[\d,+?*.]*\])?(?:u?int(?:8|16|32|64)|float\d+\/e\d+m\d+|float(?:16|32|64)|bfloat16|bool|char\/(?:ascii|utf8|utf32))(?![\p{L}\p{M}\p{N}_/])/u.source,
   name: qualifiedName,
   number: /0[xX][a-f\dA-F]+|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/.source,
   operator: /->|[-+*/%=!<>&|×÷≤≥≠√]/.source,
@@ -35,13 +35,17 @@ function blockEnd(source: string, start: number): number {
 
 function nameKind(name: string, previous: string, following: string): string {
   if (previous === "on") return "path";
-  if (previous === "rwfunc") return "function";
   if (keywords.has(name)) return "keyword";
-  if (name === "true" || name === "false" || name === "None") return "literal";
-  if (/(^|\/)_[^/]+$/.test(name)) return "kernel";
-  if (/^\s*\(/.test(following)) return "function";
+  if (name === "true" || name === "false" || name === "None" || name === "_") return "literal";
+  if (previous === "rwkernel") return "kernel";
+  if (/^\s*\(/.test(following)) {
+    if (/(^|\/)_[^/]+$/.test(name)) return "kernel";
+    return previous === "def" ? "function" : "call";
+  }
+  if (previous === "def") return "type";
+  if (previous === "rwfunc") return "call";
   if (name === "map" || name === "struct") return "group";
-  return name.includes("/") ? "path" : "";
+  return "variable";
 }
 
 export function highlightKv(source: string): string {

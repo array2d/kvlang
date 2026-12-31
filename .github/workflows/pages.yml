@@ -6,6 +6,7 @@ on:
     branches: [master]
     paths:
       - "site/**"
+      - "extensions/kvlang/package.json"
       - "stdlib/**"
       - "benchmark/results/**"
       - ".github/workflows/pages.yml"
