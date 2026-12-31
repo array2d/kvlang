@@ -7,9 +7,7 @@ static int rwkernel_ndarray_reinterpret(const RWKernelCall *call) {
     const char *element = strchr(call->type, ']');
     if (!element) return -EINVAL;
     ++element;
-    if (!strcmp(element, "char/utf32") && body.length % 4) return -EINVAL;
-    if (!strncmp(element, "char/", 5)) return slot_put(call, call->type, body.data, body.length);
-    uint32_t width = !strcmp(element, "uint8") ? 1 : 8;
-    if (body.length % width) return -EINVAL;
+    uint32_t width;
+    if (!call->storage_bytes(call->types, element, &width) || body.length % width) return -EINVAL;
     return ndarray_vector(call, body.data, body.length / width, element, width);
 }

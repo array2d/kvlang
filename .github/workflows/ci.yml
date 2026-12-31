@@ -1920,7 +1920,13 @@ jobs:
           assert run().stdout == expected
           command("bin/v9","compile",store,"/lib/","--rwfunc-only")
           assert run().stdout == expected
+          for target in ("[2]char/utf32", "[8]char/utf8", "[8]uint8", "[1]float64"):
+              layout("def check_size() -> () { a:[1]int64 = [65]\n b:"+target+" = ndarray/_reinterpret(a)\n _println(xvalue/_langtype(b),xvalue/_bodylen(b)) }")
+              assert command("bin/kvlang","run",store,"/lib/check_size").stdout == target + " 8\n"
           for body in ('t:[]char/utf8 = "ABC"\nbad:[]char/utf32 = ndarray/_reinterpret(t)',
+                       'a:[1]int64 = [65]\nbad:[1]char/utf32 = ndarray/_reinterpret(a)',
+                       'a:[1]int64 = [65]\nbad:[9]char/utf8 = ndarray/_reinterpret(a)',
+                       'a:[1]int64 = [65]\nbad:[7]uint8 = ndarray/_reinterpret(a)',
                        'bad:[]char/ascii = string/_encode("é")','_println(string/_formatint(1,37))',
                        '_println(string/_slice("字符",-1,1))','_println(string/_slice("字符",2,1))',
                        '_println(string/_slice("字符",0,3))',"m/:'int64'int64 = {}\nk:int64 = kvspace/_listat(m/,0)"):
