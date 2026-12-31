@@ -16,8 +16,8 @@ field        = ( ident | group_name ) ":" type_expr [ "=" expr ]
 name         = ident { "/" ident }
 reads        = read { "," read }
 writes       = write { "," write }
-read         = [ "optional" ] parameter
-write        = [ "optional" ] [ "inplace" ] parameter
+read         = [ "optional" ] [ "r" | "R" ] parameter
+write        = [ "optional" ] [ "w" | "W" | "rw" | "rW" | "Rw" | "RW" ] parameter
 parameter    = function_parameter | kernel_parameter
 function_parameter = "*" type_expr [ "..." ] "#" ident [ "/*" | "/**" ]
 kernel_parameter   = type_expr [ "..." ] [ "#" ident ]

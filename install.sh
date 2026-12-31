@@ -1,8 +1,6 @@
 #!/bin/sh
 # kvlang installer — 按 OS/架构取**最新** release，安装库 + 头 + CLI。
 #
-#   curl -fsSL https://raw.githubusercontent.com/array2d/kvlang/master/install.sh | sh
-#
 # 环境变量：
 #   PREFIX=<dir>   安装前缀（默认 Linux=/usr、macOS=/usr/local，后者因 /usr 受 SIP 保护）
 #   SUDO=<cmd>    提权命令（默认 sudo；已 root 时可 SUDO= 置空）

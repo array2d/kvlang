@@ -4,7 +4,7 @@
 //   3
 //   1
 //   5
-def length_of_longest(*[]char/utf32 #s) -> (inplace *int64 #max_len) {
+def length_of_longest(*[]char/utf32 #s) -> (*int64 #max_len) {
 	n:int64 = string/_len(*s)
 	last/:'int64'int64 = {}
 	*max_len = 0
@@ -27,8 +27,8 @@ def length_of_longest(*[]char/utf32 #s) -> (inplace *int64 #max_len) {
 
 def test() -> () {
 	r1:int64 = length_of_longest("abcabcbb")
-	_println(r1)
-	_println(length_of_longest("bbbbb"))
+	println(r1)
+	println(length_of_longest("bbbbb"))
 	r3:int64 = length_of_longest("abcde")
-	_println(r3)
+	println(r3)
 }

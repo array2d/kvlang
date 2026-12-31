@@ -4,7 +4,7 @@
 //   a0= 0 a1= 10 a2= 20
 //   b1= 101 b2= 102
 //   s= 5
-def populate() -> (inplace *'int64'int64 #first, inplace *'int64'int64 #second, inplace *'[]char/utf32'int64 #strings) {
+def populate() -> (*'int64'int64 #first, *'int64'int64 #second, *'[]char/utf32'int64 #strings) {
 	i:int64 = 0
 	while (i < 3) {
 		v:int64 = i × 10
@@ -17,7 +17,7 @@ def populate() -> (inplace *'int64'int64 #first, inplace *'int64'int64 #second, 
 	a1:int64 = (*first)/{j}
 	j = 2
 	a2:int64 = (*first)/{j}
-	_println("a0=", a0, "a1=", a1, "a2=", a2)
+	println("a0=", a0, "a1=", a1, "a2=", a2)
 	k:int64 = 1
 	while (k < 3) {
 		(*second)/{k} = k + 100
@@ -25,11 +25,11 @@ def populate() -> (inplace *'int64'int64 #first, inplace *'int64'int64 #second, 
 	}
 	b1:int64 = (*second)/1
 	b2:int64 = (*second)/2
-	_println("b1=", b1, "b2=", b2)
+	println("b1=", b1, "b2=", b2)
 	name:[]char/utf32 = "x"
 	(*strings)/{name} = 5
 	s:int64 = (*strings)/x
-	_println("s=", s)
+	println("s=", s)
 }
 
 /tmp/adk/:'int64'int64 = {}

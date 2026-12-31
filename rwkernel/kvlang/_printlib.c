@@ -1,4 +1,4 @@
-// def kvlang/_printlib([]char/utf32 #library) -> ([]char/utf32 #result)
+// def kvlang/_printlib(R []char/utf32 #library) -> (W []char/utf32 #result)
 #include "kvlang_runtime.h"
 
 extern int kvlangLayoutPrintlib(const char *, const char *, char *, uint32_t, char *, uint32_t);

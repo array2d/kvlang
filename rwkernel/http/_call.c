@@ -1,4 +1,4 @@
-// def http/_call([]char/utf32 #method, []char/utf32 #header, []char/utf32 #url, []char/utf32 #body) -> ([]char/utf32 #response)
+// def http/_call(R []char/utf32 #method, R []char/utf32 #header, R []char/utf32 #url, R []char/utf32 #body) -> (W []char/utf32 #response)
 #include "kvlang_runtime.h"
 
 #include <curl/curl.h>

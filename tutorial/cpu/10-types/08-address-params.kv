@@ -5,18 +5,18 @@
 def inc(*int64 #x) -> (*int64 #r) {
     *r = *x + 1
 }
-def bump() -> (inplace *int64 #p) {
+def bump() -> (*int64 #p) {
     *p = *p + 1
 }
-def own() -> (inplace *int64 #t) {
+def own() -> (*int64 #t) {
     *t = *t + 100
 }
 def test() -> () {
     v:int64 = 3
     r:int64 = inc(v)
-    _println("inc r=", r, " v=", v)
+    println("inc r=", r, " v=", v)
     v = bump()
-    _println("bump v=", v)
+    println("bump v=", v)
     v = own()
-    _println("own v=", v)
+    println("own v=", v)
 }

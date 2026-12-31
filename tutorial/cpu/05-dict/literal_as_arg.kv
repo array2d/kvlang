@@ -13,8 +13,8 @@ def first(*'[int64]'[]char/utf32 #a) -> (*[]char/utf32 #v) {
 def test() -> () {
 	args/:'[int64]'[]char/utf32 = {"a", "b", "c"}
 	n:int64 = count(args/)
-	_println(n)
+	println(n)
 	one/:'[int64]'[]char/utf32 = {"hi"}
 	v:[]char/utf32 = first(one/)
-	_println(v)
+	println(v)
 }

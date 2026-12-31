@@ -7,7 +7,7 @@
 def print_sum(*'[int64]'int64 #nums) -> (*int64 #total) {
 	sum:int64 = 0
 	for (x in *nums/) {
-		_println(x)
+		println(x)
 		sum = sum + x
 	}
 	*total = sum
@@ -16,5 +16,5 @@ def print_sum(*'[int64]'int64 #nums) -> (*int64 #total) {
 def test() -> () {
 	nums/:'[int64]'int64 = {10, 20, 30, 40}
 	total:int64 = print_sum(nums/)
-	_println("sum =", total)
+	println("sum =", total)
 }

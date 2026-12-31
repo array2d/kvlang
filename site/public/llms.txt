@@ -7,14 +7,14 @@
 ## Canonical sources
 
 - [Execution architecture and dispatch (#676)](https://github.com/array2d/kvlang/issues/676)
-- [README (English)](https://raw.githubusercontent.com/array2d/kvlang/master/README.md)
-- [README (Chinese)](https://raw.githubusercontent.com/array2d/kvlang/master/README_CN.md)
-- [Specification](https://github.com/array2d/kvlang/tree/master/stdlib/kvlang/spec)
-- [Tutorials](https://github.com/array2d/kvlang/tree/master/tutorial)
+- [README (English)](https://raw.githubusercontent.com/array2d/kvlang/main/README.md)
+- [README (Chinese)](https://raw.githubusercontent.com/array2d/kvlang/main/README_CN.md)
+- [Specification](https://github.com/array2d/kvlang/tree/main/stdlib/kvlang/spec)
+- [Tutorials](https://github.com/array2d/kvlang/tree/main/tutorial)
 - [KVTree, the KVSpace layout of a running function](https://kvlang.com/kvtree/)
 - [Five-way benchmarks](https://kvlang.com/benchmarks/)
 - [Standard library documents](https://kvlang.com/stdlib/)
-- [Install script](https://raw.githubusercontent.com/array2d/kvlang/master/install.sh)
+- [Install script](https://raw.githubusercontent.com/array2d/kvlang/main/install.sh)
 - [Paper (PDF)](https://kvlang.com/paper.pdf)
 - [Source repository](https://github.com/array2d/kvlang)
 

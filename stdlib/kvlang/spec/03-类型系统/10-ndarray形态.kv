@@ -16,11 +16,11 @@ def test() -> () {
     values:[+]float64 = [1.0,2.0,3.0,4.0]
     values = ndarray/_reshape(2,2)
     sizes:[]int64 = ndarray/_shape(values)
-    _println(ndarray/_numel(values), ndarray/_numel(sizes), sizes[0], sizes[1], values[1,0])
+    println(ndarray/_numel(values), ndarray/_numel(sizes), sizes[0], sizes[1], values[1,0])
 }
 ```
 
-输出为 `4 2 2 2 3.0`。`ndarray/_reshape` 的写参为 `inplace`，要求声明允许改变形状且元素总数守恒。更新 `langtype` 时保持原键、元素次序和数据不变。
+输出为 `4 2 2 2 3.0`。`ndarray/_reshape` 的写参为 `RW`，要求声明允许改变形状且元素总数守恒。更新 `langtype` 时保持原键、元素次序和数据不变。
 
 ## 设备
 

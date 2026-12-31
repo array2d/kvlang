@@ -1,4 +1,4 @@
-// def _eq(int64|bool|float64 #left, int64|bool|float64 #right) -> (bool #result)
+// def _eq(R int64|bool|float64 #left, R int64|bool|float64 #right) -> (W bool #result)
 #include "rwkernel_argument.h"
 
 uint64_t rwkernel_eq(RWKernelArgument left, RWKernelArgument right) {

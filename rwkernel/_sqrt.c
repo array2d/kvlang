@@ -1,4 +1,4 @@
-// def _sqrt(float64 #value) -> (float64 #result)
+// def _sqrt(R float64 #value) -> (W float64 #result)
 #include <math.h>
 
 double rwkernel_sqrt(double value) {

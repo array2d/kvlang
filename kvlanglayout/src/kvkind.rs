@@ -244,6 +244,7 @@ fn counts_body(nr: i32, nw: i32, flags: u8) -> Result<Vec<u8>, String> {
     Ok(raw)
 }
 
+pub(crate) const FORWARD_READS: u8 = 16;
 pub(crate) const INDIRECT_BINDINGS: u8 = 2;
 pub(crate) const INITIALIZER: u8 = 4;
 const PARAMETER_REFERENCE: u8 = 8;
@@ -284,22 +285,25 @@ pub fn new_def_rwkernel(kv: &mut ffi::Kv, key: &str, nr: i32, nw: i32, dynamic: 
 }
 
 pub(crate) const OPTIONAL: u8 = 1;
-pub(crate) const INPLACE: u8 = 2;
+pub(crate) const READ_WRITE: u8 = 2;
 const POINTER: u8 = 4;
-const ADDRESS: u8 = 8;
+pub(crate) const REQUIRED_READ: u8 = 8;
+pub(crate) const CONDITIONAL_WRITE: u8 = 128;
 const VARIADIC: u8 = 16;
 const SCOPE_SHIFT: u8 = 5;
 
+pub(crate) fn effect_flags(parameter: &crate::ast::Param) -> u8 {
+    let Some(effect) = parameter.effect else { return 0 };
+    (u8::from(parameter.reads_output()) * READ_WRITE)
+        | (u8::from(effect.requires_read()) * REQUIRED_READ)
+        | (u8::from(effect.writes() && !effect.requires_write()) * CONDITIONAL_WRITE)
+}
+
 pub(crate) fn parameter_flags(parameter: &crate::ast::Param) -> u8 {
-    let reference = match parameter.by_ref.as_bytes().first() {
-        Some(b'*') => POINTER,
-        Some(b'@') => ADDRESS,
-        _ => 0,
-    };
-    reference
-        | u8::from(parameter.optional) * OPTIONAL
-        | u8::from(parameter.inplace) * INPLACE
-        | u8::from(parameter.ty.ends_with("...")) * VARIADIC
+    effect_flags(parameter)
+        | (u8::from(parameter.by_ref.starts_with('*')) * POINTER)
+        | (u8::from(parameter.optional) * OPTIONAL)
+        | (u8::from(parameter.ty.ends_with("...")) * VARIADIC)
         | ((parameter.scope as u8) << SCOPE_SHIFT)
 }
 
@@ -315,22 +319,17 @@ pub fn def_param_full(data: &[u8]) -> Option<crate::ast::Param> {
     use crate::ast::{Param, PathScope};
     let (&flags, payload) = body(data).split_first()?;
     let (value, name) = std::str::from_utf8(payload).ok()?.split_once('\0')?;
-    let reference = match flags & (POINTER | ADDRESS) {
-        0 => "",
-        POINTER => "*",
-        ADDRESS => "@",
-        _ => return None,
-    };
+    let reference = if flags & POINTER == 0 { "" } else { "*" };
     let ty = value.trim_start_matches(['*', '@']);
     let by_ref = format!("{reference}{}", &value[..value.len() - ty.len()]);
     let scope = [PathScope::Value, PathScope::Key, PathScope::Children, PathScope::Tree];
     Some(Param {
         name: name.to_owned(),
-        scope: *scope.get((flags >> SCOPE_SHIFT) as usize)?,
+        scope: *scope.get(((flags >> SCOPE_SHIFT) & 3) as usize)?,
         ty: if flags & VARIADIC != 0 { format!("{ty}...") } else { ty.to_owned() },
         by_ref,
         optional: flags & OPTIONAL != 0,
-        inplace: flags & INPLACE != 0,
+        effect: crate::effects::Effect::decode(flags),
     })
 }
 

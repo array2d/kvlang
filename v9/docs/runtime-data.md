@@ -10,7 +10,8 @@
 set -eu
 work=$(mktemp -d)
 store="shm://$work/library"
-bin/rwkernellayout "$store" clang rwkernel/_max.c rwkernel/_println.c
+bin/rwkernellayout "$store" clang rwkernel/_max.c rwkernel/stdio/_write.c
+bin/kvlanglayout stdlib/print.kv "$store" >/dev/null
 bin/kvlanglayout /dev/stdin "$store" <<'KV'
 lib math/ {
     def positive_part(*int64 #value) -> (*int64 #result) {
@@ -20,7 +21,7 @@ lib math/ {
 def test() -> () {
     a:int64 = math/positive_part(-3)
     b:int64 = math/positive_part(7)
-    _println(a, b)
+    println(a, b)
 }
 KV
 bin/kvlang run "$store" /lib/test
@@ -32,6 +33,8 @@ KVSPACE="$store" bin/kvspace tree /lib/math/
 ```
 
 两次标准输出均为 `0 7`。调用处始终写 `math/positive_part`。第一次解释其函数体，第二次发射已发布的 `math/_positive_part`。单独编译 `_max` 并非前置条件。v9 能从 KVSpace 取得它的 C 实现并内联。
+
+`println` 是标准库的变参普通函数。v9 遇到变参调用时结束当前融合区，调用后的计算可独立融合。runtimec3 把变参数量保存在栈帧中，按原键向 `stdio/_write` 转发各读槽。宿主按每个键的具体类型完成格式化后才开始输出。
 
 `check` 分析可编译性。`compile --no-publish` 运行编译流程，保留空间中已有的产物。`compile` 默认发布。以下命令沿用上面的连接。
 
@@ -90,7 +93,7 @@ int compile_positive_part(LayoutLibrary *library) {
 
 指令引用参数时，操作数头的前 4 字节按小端存有符号列号，第 5 字节为 `0x08`。`isnullptr` 仅读取此头。解引用时，头后接 `*`、成员路径和可选的零字节分隔类型。解释器用列号直接访问本帧的 `[0,列号]`。
 
-`.param/` 是签名依据。每位的值体由一字节标志、类型、零字节和别名组成。按需还原签名，不另存 `.def`。布局纯源码时不写 `.isa`。编译普通函数时只去掉形参类型的最外层 `*`，保留所有位置、别名、`optional` 和 `inplace`。
+`.param/` 是签名依据。每位的值体由一字节标志、类型、零字节和别名组成。按需还原签名，不另存 `.def`。布局纯源码时不写 `.isa`。编译普通函数时只去掉形参类型的最外层 `*`，保留所有位置、别名、`optional` 和读写标记。读侧支持 `r`、`R`，写侧支持 `w`、`W`、`rw`、`rW`、`Rw`、`RW`。
 
 指令第零列先存两个小端 16 位读写数量和一个标志字节，正行再接完整调用名。第 i 个读参用负列，写参用正列。第零行是定义，正行是实际指令。kvlanglayout 为顶层语句生成的初始化入口没有虚构的 `.src`。
 
@@ -106,7 +109,7 @@ int compile_positive_part(LayoutLibrary *library) {
 
 例如 `prime_sieve` 可以整函数发布并展开 `advance_candidate`。`--loop=4` 显式选择该示例的第 4 行循环。行号取决于具体源码，先用 `check` 和 `-Rpass-missed=fusion` 核对。定长数组绑定原键并逐维检查下标，UTF-32 文本按码点索引，整数 map 在已绑定的目录锚点下按整数段查找。整数 65 和文本 `"65"` 的路径段不能互换。
 
-结构体按具体原型绑定原组。v9 将字段路径编码进读写码，同一组的多个字段共用一个参数位。循环可通过 `inplace` 更新组内整数 map。组的成员又被单独传入且任一侧可写时，runtimec3 按原指令顺序解释执行，避免提前读取后续会变化的键。未分配的 map 也保留解释，空循环无需取值。
+结构体按具体原型绑定原组。v9 将字段路径编码进读写码，同一组的多个字段共用一个参数位。循环可通过读写同一键更新组内整数 map。组的成员又被单独传入且任一侧可写时，runtimec3 按原指令顺序解释执行，避免提前读取后续会变化的键。未分配的 map 也保留解释，空循环无需取值。
 
 `--statistics` 只向本次命令的标准错误输出统计。`-Rpass=fusion` 报告已融合位置，`-Rpass-missed=fusion` 给出未融合位置，`-Werror` 可让警告阻止编译。目录检查分别统计整函数、区域、独立计算、槽位和宿主调度、编译阻塞及硬错误。请分别检查进程退出码和实际发布键。
 
@@ -130,7 +133,7 @@ int compile_positive_part(LayoutLibrary *library) {
 
 - 子帧 `[0,-1]` 和 `[0,1]` 保存调用者原键的二进制路径。逐层转交保留路径。读写码由运行时绑定目标键，无需解引用 KVLang 指针。原生入口中的标量、引用或临时视图仅在本次发射中有效。
 - 未绑定的 `optional` 位编码长度为零。`isnullptr(p)` 检查参数位本身。空串、零值与根路径 `/` 都可以是已绑定状态。解引用未绑定参数产生 `unbound-parameter`。
-- 普通写参在正常返回前必须写入。已绑定但没有写入时，错误指向具体 `.param/[0,i]`。`inplace` 允许读取原键和零次更新。执行失败必须保留此前已经完成的写入。
+- 已绑定的 `W`、`rW`、`RW` 在每条正常返回路径都必须写入，缺写错误指向对应的 `.param/[0,i]`。`w`、`rw`、`Rw` 允许零次写入。`R` 包含写入后的读取，单凭标记无法判定是否依赖入口旧值。执行失败必须保留此前已经完成的写入。
 - 可复用的直接尾调用保留当前帧。非尾递归只在能保存延续位置和活跃值时编译。原版双递归 `fib` 需要保留未完成的调用。可暂停的编译入口把恢复状态放回 KVSpace。递归读取字符串、数组、map 和结构体时，每次自调用须在原参数位传递原键。暂停帧只保存标量、绑定状态和成员索引，恢复时按原键重新绑定，进程地址不写入帧。
 - `bin/kvlang run "$store" /lib/test` 创建虚拟线程。运行中或等待宿主时可以用 `bin/kvlang resume "$store" "$vid"` 接续。失败位置由 `‥error` 和 `vthreaderrorlocation` 提供。宿主负责处理外部请求。
 
@@ -184,7 +187,7 @@ v9 的整函数入口接收读槽、写槽、类型标签、数学函数表、�
 - `launchrwkerneltyped` 携带实际类型。联合签名如 `_div` 需要类型标签。无标签的 `launchrwkernel` 和 `launchrwkernelbatch` 只适合无需动态类型信息的固定标量入口。
 - 含视图的入口由运行时经原键绑定，不把裸进程地址当作调用方的 KVSpace 键。机器入口的标志和标签定义在 [rwkernel_argument.h](../../rwkernel/rwkernel_argument.h)。
 - 结构体字段直接绑定原键。标量、UTF-32 字符串、数值数组、整数键整数值 map 和嵌套结构体按原组锚点读取。形如 `(*p)/x = (*p)/x + *dx` 的表达式先写临时结果，再更新原字段。
-- 融合循环可原地更新 `inplace` 结构体写参中的数值数组，例如 `(*weights)/hidden_weight[row,column]`。按字段类型逐维检查下标，出错时保留已完成的更新并报告失败指令。
+- 融合循环可原地更新结构体写参中的数值数组，例如 `(*weights)/hidden_weight[row,column]`。按字段类型逐维检查下标，出错时保留已完成的更新并报告失败指令。
 - `[3]int64` 可以绑定 `[]int64` 和 `[+]int64`，`[2,3]int64` 只能绑定两者中的 `[+]int64`。runtimec3 每次发射前核对形状与字节数，绑定原值体地址、元素个数、维数和各轴长度。机器码按行优先顺序寻址，`[+]` 每次按当前形状检查下标。原地变形后复用同一入口。`ndarray/_shape` 生成的只读局部向量可直接引用原数组的轴长度。在递归挂起、融合段退出或发生错误时，保存已经读取的维数和各轴长度。恢复后局部形状保留读取时的值，再次读取原键则使用当前形状。写参路径已绑定但数组尚未分配时，第一次实际访问才会报错。
 - 循环中存在可连续执行并回到循环头的路径时，v9 可在宿主调用前结束融合段。`v9 check` 按行号升序列出出口。机器入口返回 0 时使用默认出口，正数指定恢复解释的行号。runtimec3 在该行执行宿主调用，再次到达循环头时可重新进入融合段。
 - 融合段退出时写回本次执行过的局部赋值。之后的解释指令若失败，`kvlang/_printstack` 仍能显示此前循环的下标、条件、临时值和整数成员路径。直接通过 C 接口发射时无需提供额外的局部值参数。

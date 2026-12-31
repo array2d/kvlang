@@ -9,7 +9,6 @@ fn library(directory: &TempDirectory) -> Kv {
     for source in [
         include_str!("../../rwkernel/xvalue/_langtype.c"),
         include_str!("../../rwkernel/xvalue/_bodylen.c"),
-        include_str!("../../rwkernel/_println.c"),
         include_str!("../../rwkernel/_add.c"),
         include_str!("../../rwkernel/_copy.c"),
         include_str!("../../rwkernel/ndarray/_at.c"),
@@ -17,6 +16,7 @@ fn library(directory: &TempDirectory) -> Kv {
     ] {
         support::declare(&mut library, source.lines().next().unwrap().strip_prefix("// ").unwrap());
     }
+    support::load_print(&mut library);
     library
 }
 
@@ -51,7 +51,7 @@ fn read_constraint_is_not_a_value_type() {
         "def f(*[18446744073709551616]bit #x) -> () {}",
         "def f(**[]bit #x) -> () {}",
         "def f() -> (*[]bit #x) {}",
-        "def f() -> (inplace *[8]bit #x) {}",
+        "def f() -> (*[8]bit #x) {}",
         "def f() -> () { x:[]bit = 1 }",
         "def f() -> () { x:[64]bit = [1] }",
         "def f(*[]bit #x) -> () { n:int64 = *x + 1 }",
@@ -61,7 +61,7 @@ fn read_constraint_is_not_a_value_type() {
         assert!(compile(&mut store, declaration).is_err(), "{declaration}");
         assert!(store.get_one("/lib/f/").is_empty());
     }
-    for target in ["[]bit", "inplace [64]bit", "int64|[]bit"] {
+    for target in ["[]bit", "RW [64]bit", "int64|[]bit"] {
         let signature = format!("def _bad() -> ({target} #out)");
         assert!(parser::parse_rwkernel_declaration(&signature).is_err(), "{signature}");
     }
@@ -220,7 +220,7 @@ fn only_read_parameters_accept_a_descendant() {
     compile(&mut store, "def duration int64\ndef milliseconds duration\n\
         def read_duration(*duration #input) -> () {}\n\
         def write_integer() -> (*int64 #result) {}\n\
-        def update_integer() -> (inplace *int64 #result) { *result = *result + 1 }\n\
+        def update_integer() -> (*int64 #result) { *result = *result + 1 }\n\
         def write_duration() -> (*duration #result) {}\n\
         def Record/ { number:int64\n elapsed:milliseconds\n }\n\
         def valid(*Record/ #r) -> () { read_duration((*r)/elapsed) }").unwrap();
@@ -463,7 +463,7 @@ fn copy_binds_one_concrete_type() {
         assert!(store.get_one("/lib/bad/").is_empty());
     }
     for declaration in [
-        "def _copy([]bit) -> (inplace []bit)", "def _copy([]bit) -> (optional []bit)",
+        "def _copy([]bit) -> (RW []bit)", "def _copy([]bit) -> (optional []bit)",
         "def _copy([]bit...) -> ([]bit)", "def _copy([8]bit) -> ([]bit)",
         "def _copy(uint8) -> ([]bit)", "def library/_copy([]bit) -> ([]bit)",
     ] {
@@ -538,7 +538,7 @@ fn reinterpretation_preserves_one_local_key_across_type_changes() {
 fn reinterpretation_requires_exclusive_ownership_and_identical_storage() {
     let directory = TempDirectory::new("invalid_reinterpretation");
     let mut store = library(&directory);
-    compile(&mut store, "def increment() -> (inplace *int64 #number) { *number = *number + 1 }").unwrap();
+    compile(&mut store, "def increment() -> (*int64 #number) { *number = *number + 1 }").unwrap();
     for statement in [
         "missing:float64 = xvalue/_setlangtype()",
         "other:int64 = increment()\n other:float64 = xvalue/_setlangtype()",
@@ -566,7 +566,7 @@ fn reinterpretation_requires_exclusive_ownership_and_identical_storage() {
         "if (true) { p:*int64 = vthread/_abskey(x) }\n x:float64 = xvalue/_setlangtype()",
         "x:float64 = xvalue/_setlangtype()\n y:int64 = _copy(x)",
         "x:float64 = xvalue/_setlangtype()\n x:int64 = 1",
-        "if (true) { x:float64 = xvalue/_setlangtype() }\n _println(x)",
+        "if (true) { x:float64 = xvalue/_setlangtype() }\n println(x)",
         "while (true) { x:float64 = xvalue/_setlangtype() }",
         "a:[2,2]int64 = [1,2,3,4]\n a:[4]float64 = xvalue/_setlangtype()",
     ] {

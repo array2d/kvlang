@@ -5,7 +5,7 @@
 //   [1,6]
 //   [8,10]
 //   [15,18]
-def bubble_sort(*int64 #count) -> (inplace *[4,2]int64 #intervals) {
+def bubble_sort(*int64 #count) -> (*[4,2]int64 #intervals) {
 	limit:int64 = *count - 1
 	while (limit > 0) {
 		left:int64 = 0
@@ -27,7 +27,7 @@ def bubble_sort(*int64 #count) -> (inplace *[4,2]int64 #intervals) {
 	}
 }
 
-def merge() -> (inplace *[4,2]int64 #intervals, *int64 #length) {
+def merge() -> (*[4,2]int64 #intervals, *int64 #length) {
 	count:int64 = ndarray/_numel(*intervals) ÷ 2
 	*intervals = bubble_sort(count)
 	start:int64 = (*intervals)[0,0]
@@ -59,8 +59,8 @@ def test() -> () {
 	(intervals, count:int64) = merge()
 	index:int64 = 0
 	while (index < count) {
-		_print("[", intervals[index,0], ",", intervals[index,1], "]")
-		_println()
+		print("[", intervals[index,0], ",", intervals[index,1], "]")
+		println()
 		index = index + 1
 	}
 }

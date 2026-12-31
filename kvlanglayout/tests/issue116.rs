@@ -33,6 +33,7 @@ fn fresh_kv() -> (TempDirectory, Kv) {
     let store = TempDirectory::new(&format!("issue116_{sequence}"));
     let mut kv = Kv::conn(&store.dsn());
     init_dirs(&mut kv).unwrap();
+    support::load_print(&mut kv);
     (store, kv)
 }
 
@@ -408,7 +409,7 @@ fn abs_if_is_numbered_jumps() {
 #[test]
 fn while_back_edge_is_goto_int64() {
     let (_store, mut kv) = compile_fn(
-        "def sum_to(*int64 #n) -> (inplace *int64 #acc) {\n    *acc = 0\n    i:int64 = 1\n    while (i <= *n) {\n        *acc = *acc + i\n        i = i + 1\n    }\n}\n",
+        "def sum_to(*int64 #n) -> (*int64 #acc) {\n    *acc = 0\n    i:int64 = 1\n    while (i <= *n) {\n        *acc = *acc + i\n        i = i + 1\n    }\n}\n",
     );
     assert_single_plane(&mut kv, "sum_to");
     let p = plane(&mut kv, "sum_to");
@@ -444,7 +445,7 @@ fn while_back_edge_is_goto_int64() {
 #[test]
 fn break_is_goto_exit() {
     let (_store, mut kv) = compile_fn(
-        "def f() -> (inplace *int64 #i) {\n    *i = 0\n    while (*i < 10) {\n        if (*i == 5) {\n            break\n        }\n        *i = *i + 1\n    }\n}\n",
+        "def f() -> (*int64 #i) {\n    *i = 0\n    while (*i < 10) {\n        if (*i == 5) {\n            break\n        }\n        *i = *i + 1\n    }\n}\n",
     );
     assert_single_plane(&mut kv, "f");
     let p = plane(&mut kv, "f");
@@ -478,7 +479,7 @@ fn break_is_goto_exit() {
 #[test]
 fn continue_is_goto_cond() {
     let (_store, mut kv) = compile_fn(
-        "def f() -> (inplace *int64 #acc) {\n    *acc = 0\n    i:int64 = 1\n    while (i <= 5) {\n        if (i == 3) {\n            i = i + 1\n            continue\n        }\n        *acc = *acc + i\n        i = i + 1\n    }\n}\n",
+        "def f() -> (*int64 #acc) {\n    *acc = 0\n    i:int64 = 1\n    while (i <= 5) {\n        if (i == 3) {\n            i = i + 1\n            continue\n        }\n        *acc = *acc + i\n        i = i + 1\n    }\n}\n",
     );
     assert_single_plane(&mut kv, "f");
     let p = plane(&mut kv, "f");
@@ -539,7 +540,7 @@ fn for_is_br_goto_single_plane() {
 #[test]
 fn nested_if_while_single_plane() {
     let (_store, mut kv) = compile_fn(
-        "def f() -> (inplace *int64 #acc) {\n    *acc = 0\n    i:int64 = 1\n    while (i <= 3) {\n        if (i == 2) {\n            *acc = *acc + i\n        } else {\n            *acc = *acc + 1\n        }\n        i = i + 1\n    }\n}\n",
+        "def f() -> (*int64 #acc) {\n    *acc = 0\n    i:int64 = 1\n    while (i <= 3) {\n        if (i == 2) {\n            *acc = *acc + i\n        } else {\n            *acc = *acc + 1\n        }\n        i = i + 1\n    }\n}\n",
     );
     assert_single_plane(&mut kv, "f");
     let p = plane(&mut kv, "f");

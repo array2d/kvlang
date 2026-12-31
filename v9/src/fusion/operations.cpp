@@ -1,6 +1,7 @@
 #include "analysis.hpp"
 #include <charconv>
 #include <kvlangxvalue/kvlangxvalue.h>
+#include <kvlangxvalue/langtype.h>
 #include <rwkernel_argument.h>
 
 namespace v9 {
@@ -11,13 +12,23 @@ uint8_t scalar(const string &type) {
     return 0;
 }
 
+uint32_t arrayElementBytes(const string &type) {
+    if (!type.starts_with('[')) return 0;
+    auto end = type.find(']');
+    if (end == string::npos || end + 1 == type.size()) return 0;
+    auto base = kvlangXvalueStringViewMake(type.data() + end + 1, type.size() - end - 1);
+    kvlangXvalueLangtype element;
+    kvlangXvalueLangtypeParse(base, &element);
+    return element.form == KVLANG_XVALUE_FORM_SCALAR ? element.scalar_width : 0;
+}
+
 uint8_t loopInput(const string &type) {
     if (type.starts_with('[') && type.ends_with("]bit")) return RWKERNEL_BODY_LENGTH;
     if (type == "[]char/utf32") return RWKERNEL_UTF32_VIEW;
     if (type.starts_with("/lib/") && type.ends_with('/')) return RWKERNEL_STRUCTURE_VIEW;
     if (type == "'int64'int64") return RWKERNEL_INTEGER_MAP;
     if (type == "'[int64]'int64") return RWKERNEL_POSITION_MAP;
-    if (type.starts_with('[') && (type.ends_with("]int64") || type.ends_with("]float64"))) return RWKERNEL_READ_ARRAY;
+    if (arrayElementBytes(type)) return RWKERNEL_READ_ARRAY;
     return scalar(type);
 }
 
@@ -162,7 +173,7 @@ static void arrayAccess(const Library &library, Kernel &kernel, Instruction &ste
     auto cursor = type.data() + 1;
     bool variableRank = type.starts_with("[+]");
     if (variableRank) cursor = end;
-    uint64_t bytes = 8;
+    uint64_t bytes = arrayElementBytes(type);
     while (cursor != end) {
         uint32_t width;
         auto [next, error] = std::from_chars(cursor, end, width);

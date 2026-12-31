@@ -12,9 +12,9 @@ def test() -> () {
 	d/en = "hello"
 	d/zh = "你好"
 	a:[]char/utf32 = lookup(d/, "en")
-	_println("en =", a)
+	println("en =", a)
 	b:[]char/utf32 = lookup(d/, "zh")
-	_println("zh =", b)
+	println("zh =", b)
 	gone:bool = d/{"fr"} == None
-	_println("missing:", gone)
+	println("missing:", gone)
 }

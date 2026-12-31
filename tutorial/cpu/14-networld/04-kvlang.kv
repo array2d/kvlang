@@ -9,12 +9,12 @@ def run_proc(*'[int64]'[]char/utf32 #args,
 }
 
 def child() -> () {
-	_println("kvlang in kvlang")
+	println("kvlang in kvlang")
 }
 
 def test() -> () {
 	noenv/:'[int64]'[]char/utf32 = {}
 	args/:'[int64]'[]char/utf32 = {"sh", "-c", "exec kvlang run \"$KVSPACE\" /lib/child"}
 	code:uint8 = run_proc(args/, noenv/)
-	_println("exit=", code)
+	println("exit=", code)
 }

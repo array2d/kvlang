@@ -12,11 +12,11 @@ def file_exists(*[]char/utf32 #p) -> (*bool #b) {
 def test() -> () {
 	p:[]char/utf32 = "kvlang_fs_exists.txt"
 	b0:bool = file_exists(p)
-	_println("before=", b0)
+	println("before=", b0)
 	w:int64 = networld/fs/writetext(p, "x")
 	b1:bool = file_exists(p)
-	_println("after_write=", b1)
+	println("after_write=", b1)
 	dc:int64 = networld/fs/_del(p)
 	b2:bool = file_exists(p)
-	_println("after_del=", b2)
+	println("after_del=", b2)
 }

@@ -159,9 +159,9 @@ const Library::Record &Library::parameterRecord(const string &base, int32_t colu
     return signature.columns.emplace(column, coordinate(signature.directory, 0, column)).first->second;
 }
 
-bool Library::inplace(const string &base, int32_t column) const {
+bool Library::readsOutput(const string &base, int32_t column) const {
     auto &[kind, raw] = parameterRecord(base, column);
-    return kind == "def langtype" && (raw.at(0) & 2);
+    return kind == "def langtype" && (raw.at(0) & KVLANG_PARAMETER_READ_WRITE);
 }
 
 string Library::parameter(const string &base, int32_t column, const Operand *source) const {
@@ -173,8 +173,9 @@ string Library::parameter(const string &base, int32_t column, const Operand *sou
     if (source && (uint8_t(raw[0]) != source->bits || raw.substr(1, end - 1) != source->type ||
                    raw.substr(end + 1) != source->name))
         throw Failure("parameter differs from source", "layout-mismatch", key());
-    if (!source && (raw[0] & 1)) throw Unsupported("optional parameter requires a key binding", key());
-    if (!source && (raw[0] & 2)) throw Unsupported("inplace parameter requires a key binding", key());
+    if (!source && (raw[0] & KVLANG_PARAMETER_OPTIONAL)) throw Unsupported("optional parameter requires a key binding", key());
+    if (!source && (raw[0] & (KVLANG_PARAMETER_READ_WRITE | KVLANG_PARAMETER_CONDITIONAL_WRITE)))
+        throw Unsupported("read/write or conditional output requires a key binding", key());
     return raw.substr(1, end - 1);
 }
 
@@ -282,12 +283,13 @@ Function Library::function(const string &name) const {
     if (kind != "rwfunc" || signature.size() != 5 || number<uint16_t>(signature) != result.inputs.size() ||
         number<uint16_t>(signature, 2) != result.outputs.size())
         throw Failure("signature differs from " + key, "layout-mismatch", base + "/.text/[0,0]");
-    if (signature[4]) throw Unsupported("variadic rwfunc requires runtime dispatch", key);
+    if (signature[4]) throw Unsupported(name + " requires runtime dispatch for variadic reads", key, "runtime-dispatch");
     visitParameterAxis(result.inputs, result.outputs, [&](int32_t column, Operand &slot) {
         parameter(base, column, &slot);
         slot.name = "*[0," + to_string(column) + "]";
-        if (slot.bits & 1) result.optional.insert(slot.name);
-        if (slot.bits & 2) result.inplace.insert(slot.name);
+        if (slot.bits & KVLANG_PARAMETER_OPTIONAL) result.optional.insert(slot.name);
+        if (slot.bits & KVLANG_PARAMETER_READ_WRITE) result.readableOutputs.insert(slot.name);
+        if (slot.bits & KVLANG_PARAMETER_CONDITIONAL_WRITE) result.conditionalWrites.insert(slot.name);
     });
     std::set<uint32_t> reachable;
     vector<uint32_t> pending{1};
@@ -296,6 +298,10 @@ Function Library::function(const string &name) const {
         pending.pop_back();
         if (!reachable.insert(row).second) continue;
         auto &step = result.rows.at(row);
+        if (step.function) {
+            const auto &[kind, target] = definition("/lib/" + step.target + "/.text/@[2]int32:0,0");
+            step.variadic = kind == "rwfunc" && target.size() == 5 && (target[4] & 1);
+        }
         if (step.changesLangtype()) {
             const auto &local = step.writes.at(0);
             if (!scalar(local.type))

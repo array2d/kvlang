@@ -1,7 +1,7 @@
-// def _printf([]char/utf32|[]char/utf8 #format, []char/utf32|[]char/utf8|char/utf32|char/utf8|char/ascii|[]uint8|uint8|int64|bool|float64... #values) -> ()
+// def stdio/_printf(R []char/utf32|[]char/utf8 #format, R []char/utf32|[]char/utf8|char/utf32|char/utf8|char/ascii|[]uint8|uint8|int64|bool|float64... #values) -> ()
 #include "kvlang_runtime.h"
 
-static int rwkernel_printf(HostCall *call) {
+static int rwkernel_stdio_printf(HostCall *call) {
     if (!valid_c_strings(call, call->reads)) return -EINVAL;
     unsigned index = 1;
     for (const char *cursor = call->inputs[0].text; *cursor; ++cursor) {

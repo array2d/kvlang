@@ -7,7 +7,7 @@ def test() -> () {
 	b:int64 = time/duration/hours(2)
 	c:int64 = time/duration/hours(3)
 	eq:bool = time/duration/equal(a, b)
-	_println(eq)
+	println(eq)
 	neq:bool = time/duration/equal(a, c)
-	_println(neq)
+	println(neq)
 }

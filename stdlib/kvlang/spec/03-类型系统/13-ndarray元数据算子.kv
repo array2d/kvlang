@@ -5,18 +5,20 @@ lib kvlang/spec/类型系统/ndarray元数据算子/ {
 
 `xvalue/_langtype(a)` 读取完整类型，`xvalue/_bodylen(a)` 读取 xvalue 数据区的字节数。`raw:[]uint8 = ndarray/_reinterpret(a)` 按写槽类型解释相同的字节序列，保留源键。字符串转码用 `string/_encode`。
 
+`ndarray/_set` 在写入前检查维数、各轴下标和元素类型。下标越界时，已有键保留原值，尚未创建的键仍不存在。首次写入定形数组时，其余位置初始化为零。
+
 ## 读写码声明
 
 ```kv
-def ndarray/_at([+]int64|[+]float64 #array, int64... #indices) -> (int64|float64 #value)
-def ndarray/_copy([+]int64|[+]float64 #source) -> ([+]int64|[+]float64 #result)
-def ndarray/_fill(int64|float64... #values) -> ([+]int64|[+]float64 #array)
-def ndarray/_numel([+]int64|[+]float64 #array) -> (int64 #count)
-def ndarray/_reinterpret([+]int64|[+]float64|[]uint8|[]char/utf8|[]char/utf32 #source) -> ([]int64|[]float64|[]uint8|[]char/utf8|[]char/utf32 #result)
-def ndarray/_reshape(int64... #dimensions) -> (inplace [+]int64|[+]float64 #array)
-def ndarray/_set(int64|float64... #operands) -> ([+]int64|[+]float64 #array)
-def ndarray/_shape([+]int64|[+]float64 #array) -> ([]int64 #dimensions)
-def ndarray/_slice([]int64|[]float64 #array, int64 #start, int64 #end) -> ([]int64|[]float64 #result)
+def ndarray/_at(R [+]int64|[+]float64 #array, R int64... #indices) -> (W int64|float64 #value)
+def ndarray/_copy(R [+]int64|[+]float64 #source) -> (W [+]int64|[+]float64 #result)
+def ndarray/_fill(R int64|float64... #values) -> (W [+]int64|[+]float64 #array)
+def ndarray/_numel(R [+]bool|[+]int8|[+]int16|[+]int32|[+]int64|[+]uint8|[+]uint16|[+]uint32|[+]uint64|[+]float32|[+]float64 #array) -> (W int64 #count)
+def ndarray/_reinterpret(R [+]int64|[+]float64|[]uint8|[]char/utf8|[]char/utf32 #source) -> (W []int64|[]float64|[]uint8|[]char/utf8|[]char/utf32 #result)
+def ndarray/_reshape(R int64... #dimensions) -> (RW [+]int64|[+]float64 #array)
+def ndarray/_set(R int64|float64... #operands) -> (W [+]int64|[+]float64 #array)
+def ndarray/_shape(R [+]bool|[+]int8|[+]int16|[+]int32|[+]int64|[+]uint8|[+]uint16|[+]uint32|[+]uint64|[+]float32|[+]float64 #array) -> (W []int64 #dimensions)
+def ndarray/_slice(R []int64|[]float64 #array, R int64 #start, R int64 #end) -> (W []int64|[]float64 #result)
 ```
 
 数组的形状与 map 成员数分别由数组元数据和组索引决定。组的操作见 [[map形态]]。

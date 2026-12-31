@@ -1,4 +1,4 @@
-// def cuda/_dot4([4]float64 #left, [4]float64 #right) -> ([1]float64 #product) on gpu/nvidia
+// def cuda/_dot4(R [4]float64 #left, R [4]float64 #right) -> (W [1]float64 #product) on gpu/nvidia
 
 extern "C" __global__ void _dot4(const double *left, const double *right, double *result) {
     if (threadIdx.x || threadIdx.y || threadIdx.z || blockIdx.x || blockIdx.y || blockIdx.z) return;

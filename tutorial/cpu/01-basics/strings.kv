@@ -24,22 +24,22 @@ def replace_at(*[]char/utf32 #s, *int64 #i, *[]char/utf32 #ch) -> (*[]char/utf32
 
 def test() -> () {
 	s:[]char/utf32 = "hello"
-	_println(s[1])
+	println(s[1])
 	capitalized:[]char/utf32 = replace_at(s, 0, "H")
-	_println(capitalized)
+	println(capitalized)
 
 	t:[]char/utf32 = "kv" + "lang"
-	_println(t)
+	println(t)
 	w:[]char/utf32 = capitalized + " " + t
-	_println(w)
-	_println(string/_len(w))
+	println(w)
+	println(string/_len(w))
 
-	_println(string/_cmp("abc", "abd"))
-	_println(string/_cmp("x", "x"))
-	_println(string/_find(w, "kv"))
-	_println(string/_find(w, "zz"))
+	println(string/_cmp("abc", "abd"))
+	println(string/_cmp("x", "x"))
+	println(string/_find(w, "kv"))
+	println(string/_find(w, "zz"))
 
 	c:char/utf32 = w[3]
-	_println(c)
-	_println(string/_ord(c))
+	println(c)
+	println(string/_ord(c))
 }

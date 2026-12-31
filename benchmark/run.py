@@ -104,6 +104,7 @@ def execute(*command, timeout, source=None, env=None):
 def prepare_kvlang(source, directory, mode, args):
     connection = f"shm://{directory}/{mode}"
     execute(RWKERNEL_LAYOUT, connection, "clang", *KERNELS, timeout=args.timeout)
+    execute(LAYOUT, KVLANG_ROOT / "stdlib/print.kv", connection, timeout=args.timeout)
     execute(LAYOUT, "/dev/stdin", connection, source=source, timeout=args.timeout)
     artifacts = []
     if mode == "kvlang_fused":

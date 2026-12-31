@@ -5,9 +5,9 @@ def test() -> () {
 	a:[]int64 = [1, 2, 3]
 	k0:[]char/utf8 = xvalue/_langtype(a)
 	b0:int64 = xvalue/_bodylen(a)
-	_println("before:", k0, b0)
+	println("before:", k0, b0)
 	raw:[]uint8 = ndarray/_reinterpret(a)
 	k1:[]char/utf8 = xvalue/_langtype(raw)
 	b1:int64 = xvalue/_bodylen(raw)
-	_println("as-bytes:", k1, b1)
+	println("as-bytes:", k1, b1)
 }

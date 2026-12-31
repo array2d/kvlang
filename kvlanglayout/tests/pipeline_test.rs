@@ -64,9 +64,10 @@ fn coordinates_are_single_typed_segments() {
 #[test]
 fn source_keeps_exact_function_bytes() {
     let (_store, mut kv) = fresh_kv();
-    let first = "def  示例() -> () {\r\n\t_println(\"汉字}\")\r\n}";
+    let first = "def  示例() -> () {\r\n\tprintln(\"汉字}\")\r\n}";
     let second = "def next() -> () { values:[3]int64 = []\n  values[1] = 5\n}";
-    compile(&mut kv, &format!("lib 中文/ {{ {first}\n  {second}\n}}\n_println(1)\n")).unwrap();
+    support::load_print(&mut kv);
+    compile(&mut kv, &format!("lib 中文/ {{ {first}\n  {second}\n}}\nprintln(1)\n")).unwrap();
     assert_eq!(body(&kv.get_one("/lib/中文/示例/.src")), first.as_bytes());
     assert_eq!(body(&kv.get_one("/lib/中文/next/.src")), second.as_bytes());
     assert!(kv.get_one("/lib/init/.src").is_empty());
@@ -98,13 +99,11 @@ fn instruction_and_function_names_have_distinct_prefixes() {
     compile(&mut kv, reader).unwrap();
     assert_eq!(kv.langtype_of("/lib/reader/.text/@[2]int32:1,0"), "rwfunc");
     assert_eq!(sig(&kv.get_one("/lib/reader/.text/@[2]int32:1,0")), "storage/read");
-    compile(
-        &mut kv,
-        "def new() -> () {\nstorage/_read()\nopen()\n_println(1)\n}\n",
-    )
-    .unwrap();
-    let error = compile(&mut kv, "def old_output() -> () {\nprintln(1)\n}\n").unwrap_err();
+    let source = "def new() -> () {\nstorage/_read()\nopen()\nprintln(1)\n}\n";
+    let error = compile(&mut kv, source).unwrap_err();
     assert!(error.contains("未定义函数 println"), "{error}");
+    support::load_print(&mut kv);
+    compile(&mut kv, source).unwrap();
 }
 
 #[test]
@@ -167,16 +166,17 @@ def _foo() -> () on gpu/nvidia { cuda = r#"void foo() {}"# }"##,
 #[test]
 fn kernel_names_are_independent_of_declarations_and_function_names() {
     let (_store, mut library) = fresh_kv();
+    support::load_print(&mut library);
     compile(
         &mut library,
-        "def add() -> () {\nreturn\n}\ndef probe() -> () {\nadd()\nn:int64 = _add(1, 2)\n_foo()\nvendor/_future()\nvendor/_other()\n_println(n)\n_print(n)\n_cerr(n)\n}\n",
+        "def add() -> () {\nreturn\n}\ndef probe() -> () {\nadd()\nn:int64 = _add(1, 2)\n_foo()\nvendor/_future()\nvendor/_other()\nprintln(n)\nprint(n)\nstdio/_writeerror(\"\", \"\", n)\n}\n",
     ).unwrap();
     for (index, name) in [
         "add", "_add", "_foo", "vendor/_future", "vendor/_other",
-        "_println", "_print", "_cerr", "_return",
+        "println", "print", "stdio/_writeerror", "_return",
     ].iter().enumerate() {
         let key = format!("/lib/probe/.text/@[2]int32:{},0", index + 1);
-        assert_eq!(library.langtype_of(&key), if index == 0 { "rwfunc" } else { "rwkernel" });
+        assert_eq!(library.langtype_of(&key), if matches!(*name, "add" | "println" | "print") { "rwfunc" } else { "rwkernel" });
         assert_eq!(sig(&library.get_one(&key)), *name);
     }
     assert_eq!(sig(&library.get_one("/lib/probe/.text/@[2]int32:6,-1")), "n\0int64");
@@ -376,7 +376,7 @@ fn compile_control_flow_is_single_plane() {
 #[test]
 fn compile_while_goto_targets_are_int64() {
     let (_store, mut kv) = fresh_kv();
-    let src = "def sum_to(*int64 #n) -> (inplace *int64 #acc) {\n    *acc = 0\n    i:int64 = 1\n    while (i <= *n) {\n        *acc = *acc + i\n        i = i + 1\n    }\n}\n";
+    let src = "def sum_to(*int64 #n) -> (*int64 #acc) {\n    *acc = 0\n    i:int64 = 1\n    while (i <= *n) {\n        *acc = *acc + i\n        i = i + 1\n    }\n}\n";
     compile(&mut kv, src).unwrap();
     let children = kv.list("/lib/sum_to/.text/", false, false);
     assert!(
@@ -412,19 +412,19 @@ fn compile_while_goto_targets_are_int64() {
 #[test]
 fn registered_parameter_flags_are_independent_of_source() {
     let (_store, mut library) = fresh_kv();
-    support::declare(&mut library, "def math/_update(optional int64 #delta) -> (optional inplace int64 #total)");
+    support::declare(&mut library, "def math/_update(optional int64 #delta) -> (optional rw int64 #total)");
     for suffix in [".def", ".isa", ".text/@[2]int32:0,0", ".src/"] {
         assert!(library.get_one(&format!("/lib/math/_update/{suffix}")).is_empty());
     }
-    for (column, name, inplace) in [(-1, "delta", false), (1, "total", true)] {
+    for (column, name, read_write) in [(-1, "delta", false), (1, "total", true)] {
         let wire = library.get_one(&format!("/lib/math/_update/.param/@[2]int32:0,{column}"));
         let parameter = kvkind::def_param_full(&wire).unwrap();
         assert_eq!(parameter.name, name);
-        assert_eq!(parameter.inplace, inplace);
+        assert_eq!(parameter.reads_output(), read_write);
         assert!(parameter.optional);
     }
     let printed = kvlanglayout::printlib(&mut library, "/lib");
-    assert!(printed.contains("def math/_update(optional int64 #delta) -> (optional inplace int64 #total)"), "{printed}");
+    assert!(printed.contains("def math/_update(optional r int64 #delta) -> (optional rw int64 #total)"), "{printed}");
 }
 
 #[test]

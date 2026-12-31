@@ -1,4 +1,4 @@
-// def networld/fs/_exists([]char/utf32|[]char/utf8 #path) -> (bool #result)
+// def networld/fs/_exists(R []char/utf32|[]char/utf8 #path) -> (W bool #result)
 #include "kvlang_runtime.h"
 
 static int rwkernel_networld_fs_exists(HostCall *call) {

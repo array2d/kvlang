@@ -1,4 +1,4 @@
-// def ndarray/_copy([+]int64|[+]float64 #source) -> ([+]int64|[+]float64 #result)
+// def ndarray/_copy(R [+]int64|[+]float64 #source) -> (W [+]int64|[+]float64 #result)
 #include "../rwkernel_slot.h"
 
 static int rwkernel_ndarray_copy(const RWKernelCall *call) {

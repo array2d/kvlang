@@ -21,8 +21,8 @@ static void display(const vector<Kernel> &kernels, const string &path, Action ac
             for (auto row : kernel.exits)
                 std::cout << (row == *kernel.exits.begin() ? "" : ",") << row;
             std::cout << "\n";
-            for (auto &name : entry.inplace)
-                std::cout << "inplace " << name << "\n";
+            for (auto &name : entry.readableOutputs)
+                std::cout << "read-write " << name << "\n";
         }
         if (!entry.recovery.empty())
             std::cout << "recovery locals=" << entry.recovery.size() << "\n";

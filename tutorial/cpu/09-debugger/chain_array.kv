@@ -2,14 +2,14 @@
 // 深层数组参数链路：main → f1 → f2 → f3
 // 在 f3 最深处 debugger() 暂停，dump kvspace 看调用栈与参数槽
 def f3(*[]int64 #a) -> (*int64 #s) {
-	_println((*a)[0])
+	println((*a)[0])
 	_debugger()          // 在此暂停
 	v0:int64 = (*a)[0]
 	v1:int64 = (*a)[1]
 	*s = v0 + v1        // 30 + 40 = 70
 }
 
-def f2() -> (inplace *[]int64 #a, *int64 #s) {
+def f2() -> (*[]int64 #a, *int64 #s) {
 	*a = [30, 40]        // 数组直接落写参槽，不拷贝
 	*s = f3(*a)    // 传给 f3 的写参，同路径直达
 }
@@ -20,5 +20,5 @@ def f1() -> (*int64 #s) {
 
 def test() -> () {
 	r:int64 = f1()
-	_println(r)            // 70
+	println(r)            // 70
 }

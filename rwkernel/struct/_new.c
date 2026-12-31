@@ -1,4 +1,4 @@
-// def struct/_new() -> (struct #result)
+// def struct/_new() -> (W struct #result)
 #include "../rwkernel_slot.h"
 
 static int initialize_array(void *space, const kvspace_anchor_t *directory, const kvspace_segment_t *name, const void *context) {

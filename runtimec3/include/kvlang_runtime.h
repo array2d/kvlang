@@ -53,6 +53,7 @@ int launchrwkernel(KVLangRuntime *runtime, const char *name,
 int createvthread(KVLangRuntime *runtime, const char *function, const uint64_t *reads,
                   uint16_t read_count, uint16_t write_count, uint64_t *identifier);
 enum { KVLANG_DONE = 1, KVLANG_HOST = 2, KVLANG_BACKEDGE = 3, KVLANG_SUSPENDED = 4, KVLANG_DEVICE = 5 };
+enum { KVLANG_ASSERTION_FAILED = -4096, KVLANG_LANGTYPE_MISMATCH = -4097 };
 
 typedef struct {
     char function[4096];
@@ -118,6 +119,7 @@ int kvlang_cuda_detach(KVLangRuntime *runtime);
 int yieldvthread(KVLangRuntime *runtime, uint64_t identifier);
 int claimvthread(KVLangRuntime *runtime, uint64_t identifier);
 int interruptvthread(KVLangRuntime *runtime, uint64_t identifier, int status);
+int bindhostcall(KVLangRuntime *runtime, uint64_t identifier, KVLangSlice *name, uint16_t *reads, uint16_t *writes);
 int bindhostoperand(KVLangRuntime *runtime, uint64_t identifier, int column, KVLangSlot *operand, KVLangBinding *binding);
 int completehostcall(KVLangRuntime *runtime, uint64_t identifier, int status);
 int runvthread(KVLangRuntime *runtime, uint64_t identifier);

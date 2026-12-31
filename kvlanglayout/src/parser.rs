@@ -518,7 +518,8 @@ impl Parser {
             return;
         }
         let sig = self.parse_signature(name);
-        self.ptr_params = sig.params.iter().chain(&sig.returns).map(|p| p.name.clone()).collect();
+        self.ptr_params = sig.params.iter().chain(&sig.returns)
+            .filter(|parameter| parameter.fixed_path().is_none()).map(|parameter| parameter.name.clone()).collect();
         self.skip_newlines_and_comments();
         if self.peek().value == "on" {
             self.error_at(self.peek().pos, format!("{}: 普通函数不能声明 on 架构", sig.name));
@@ -627,6 +628,7 @@ impl Parser {
     }
 
     fn parse_type_raw(&mut self) -> String {
+        let start = self.peek().pos.col;
         let mut sb = String::new();
         let mut depth = 0i32;
         loop {
@@ -653,7 +655,8 @@ impl Parser {
                     self.advance();
                 }
                 Kind::Comment => return sb,
-                Kind::Ident if matches!(t.value.as_str(), "inplace" | "optional") && depth == 0 && !sb.is_empty() => return sb,
+                Kind::Literal if t.absolute_path() && depth == 0 && t.pos.col > start + sb.len() as i32 => return sb,
+                Kind::Ident if t.value == "optional" && depth == 0 && !sb.is_empty() => return sb,
                 Kind::Ident | Kind::Literal if t.value.starts_with('#') => {
                     self.errors.push(Diagnostic {
                         pos: t.pos,
@@ -714,23 +717,20 @@ impl Parser {
         }
         loop {
             self.skip_newlines();
-            let mut inplace = false;
-            let mut optional = false;
-            while self.peek().kind == Kind::Ident {
-                let modifier = self.peek();
-                let flag = match modifier.value.as_str() {
-                    "inplace" => &mut inplace,
-                    "optional" => &mut optional,
-                    _ => break,
-                };
+            let optional = self.peek().kind == Kind::Ident && self.peek().value == "optional";
+            if optional { self.advance(); }
+            let marker = self.peek();
+            let effect = crate::effects::Effect::parse(&marker.value);
+            if let Some(effect) = effect {
                 self.advance();
-                if *flag {
-                    self.error_at(modifier.pos, format!("重复的参数修饰符 {}", modifier.value));
+                if reading == effect.writes() {
+                    self.error_at(marker.pos, format!("{function}: {} 不能用于{side}", marker.value));
                 }
-                *flag = true;
-                if reading && modifier.value == "inplace" {
-                    self.error_at(modifier.pos, "`inplace` 只能修饰 rwfunc 或 rwkernel 的写参；读参不得标记".to_string());
-                }
+            }
+            let repeated = self.peek();
+            if repeated.value == "optional" || crate::effects::Effect::parse(&repeated.value).is_some() {
+                self.error_at(repeated.pos, format!("重复或错序的参数修饰符 {}", repeated.value));
+                break;
             }
             let start = self.peek();
             if !matches!(start.kind, Kind::Ident | Kind::Literal | Kind::LBrack) {
@@ -741,42 +741,58 @@ impl Parser {
                 self.error_at(start.pos, "参数声明必须是 `*T #name` 或 `T #name`".into());
                 break;
             }
-            let declared = self.parse_type();
+            let index = start.absolute_path() && matches!(self.peek_at(1).kind, Kind::Comma | Kind::RParen | Kind::Newline);
+            let declared = if index { "index".to_owned() } else { self.parse_type() };
             let target = declared.trim_start_matches(['*', '@']);
             let by_ref = &declared[..declared.len() - target.len()];
             let token = self.peek();
-            let nickname = match token.value.strip_prefix('#') {
-                Some(name) if token.kind == Kind::Comment && !name.is_empty() => {
-                    self.advance();
-                    name
+            let fixed = token.absolute_path();
+            let (name, scope) = if fixed {
+                self.advance();
+                match super::ffi::binary_path(&token.value) {
+                    Err(message) => self.error_at(token.pos, message),
+                    Ok(bytes) => {
+                        let path = super::ffi::pointer_text(&bytes);
+                        if path != token.value { self.error_at(token.pos, format!("绝对路径请写成 {path}")); }
+                    }
                 }
-                _ => "",
-            };
-            let (name, scope) = match nickname.split_once('/') {
-                Some((base, "*")) if !base.is_empty() => (base, ast::PathScope::Children),
-                Some((base, "**")) if !base.is_empty() => (base, ast::PathScope::Tree),
-                Some(_) => {
-                    self.error_at(token.pos, format!("参数名 {nickname} 只能以 /* 或 /** 声明子路径"));
-                    break;
+                (token.value.as_str(), ast::PathScope::Value)
+            } else if token.kind == Kind::Comment && token.value.starts_with('#') {
+                self.advance();
+                let nickname = &token.value[1..];
+                match nickname.split_once('/') {
+                    Some((base, "*")) if !base.is_empty() => (base, ast::PathScope::Children),
+                    Some((base, "**")) if !base.is_empty() => (base, ast::PathScope::Tree),
+                    Some(_) => {
+                        self.error_at(token.pos, format!("参数名 {nickname} 只能以 /* 或 /** 声明子路径"));
+                        break;
+                    }
+                    None => (nickname, ast::PathScope::Value),
                 }
-                None => (nickname, ast::PathScope::Value),
+            } else {
+                ("", ast::PathScope::Value)
             };
             let after = self.peek();
-            if after.kind == Kind::Ident && matches!(after.value.as_str(), "inplace" | "optional") {
+            if after.kind == Kind::Ident && (after.value == "optional" || crate::effects::Effect::parse(&after.value).is_some()) {
                 self.advance();
                 self.error_at(after.pos, format!("`{}` 写在参数类型之前", after.value));
             }
             self.skip_newlines();
             let value_type = target.strip_suffix("...").unwrap_or(target);
             let message = match (kernel, reading) {
+                _ if fixed && (!by_ref.is_empty() || optional || target.ends_with("...")) =>
+                    Some("固定路径必须直接绑定一个原键，不使用 *、optional 或变参"),
+                _ if index && !name.ends_with('/') => Some("普通值的绝对路径前必须声明类型"),
+                _ if fixed && value_type.split('|').any(|ty| super::langtype::is_xvaluegroup(ty) != name.ends_with('/')) =>
+                    Some("绝对路径必须与类型的组后缀一致"),
                 _ if value_type.is_empty() => Some("参数必须声明类型"),
                 _ if target.split('|').skip(1).any(|member| member.starts_with('*')) =>
                     Some("`*` 作用于整个类型表达式，不能逐成员写"),
                 (true, _) if !by_ref.is_empty() => Some("读写码参数直接声明目标值类型 T，不使用指针修饰"),
-                (false, _) if !by_ref.starts_with('*') || name.is_empty() => Some("普通函数参数必须写成 *T #nickname"),
+                (false, _) if !fixed && (!by_ref.starts_with('*') || name.is_empty()) => Some("普通函数参数必须写成 *T #nickname"),
                 _ if value_type.split('|').any(|member| super::langtype::bit_width(member).is_some())
                     && by_ref.len() > 1 => Some("bit 约束只能用于单值读参"),
-                _ if !crate::langtype::valid_parameter_target(value_type)
+                _ if !index && !crate::langtype::valid_parameter_target(value_type)
                     && (kernel || !self.named_type(value_type, start.pos)) => Some("unknown type"),
                 (false, _) if crate::langtype::has_union(value_type) => Some(if reading {
                     "rwfunc parameter must be a single type"
@@ -787,12 +803,13 @@ impl Parser {
                 _ if scope != ast::PathScope::Value && !super::lower::base_is_path_string(target) =>
                     Some("子路径参数需要字符路径类型"),
                 (_, false) if target.ends_with("...") => Some("write-param cannot be variadic"),
+                (_, true) if optional && target.ends_with("...") => Some("variadic reads already allow zero arguments"),
                 (_, true) if target.ends_with("...") && self.peek().kind != Kind::RParen =>
                     Some("variadic param must be the last read-param"),
                 _ => None,
             };
             if let Some(message) = message {
-                self.error_at(start.pos, format!("{function}: {declared} #{name}: {message}"));
+                self.error_at(start.pos, format!("{function}: {declared} {name}: {message}"));
             } else if let Some(previous) = names.get(name) {
                 let error = if *previous == side {
                     format!("duplicate param {name:?} in {side}")
@@ -805,7 +822,7 @@ impl Parser {
                     names.insert(name.to_owned(), side);
                 }
                 parameters.push(Param {
-                    scope, name: name.to_owned(), ty: target.to_owned(), by_ref: by_ref.to_owned(), inplace, optional,
+                    scope, name: name.to_owned(), ty: target.to_owned(), by_ref: by_ref.to_owned(), effect, optional,
                 });
             }
             if !self.eat(Kind::Comma) {

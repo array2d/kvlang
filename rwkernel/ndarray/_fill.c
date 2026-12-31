@@ -1,4 +1,4 @@
-// def ndarray/_fill(int64|float64... #values) -> ([+]int64|[+]float64 #array)
+// def ndarray/_fill(R int64|float64... #values) -> (W [+]int64|[+]float64 #array)
 #include "../rwkernel_slot.h"
 
 static int rwkernel_ndarray_fill(const RWKernelCall *call) {

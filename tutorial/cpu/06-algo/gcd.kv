@@ -16,8 +16,8 @@ def test() -> () {
 	t0:int64 = time/_now()
 	ans:int64 = gcd(48, 18)
 	t1:int64 = time/_now()
-	_println("gcd =", ans)
+	println("gcd =", ans)
 	delta:int64 = t1 - t0
 	ns:int64 = delta
-	_println("__bench_ns:", ns)
+	println("__bench_ns:", ns)
 }

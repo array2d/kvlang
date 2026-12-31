@@ -1,4 +1,4 @@
-// def _sub(int64|float64 #left, int64|float64 #right) -> (int64|float64 #result)
+// def _sub(R int64|float64 #left, R int64|float64 #right) -> (W int64|float64 #result)
 #include "rwkernel_argument.h"
 
 RWKernelArgument rwkernel_sub(RWKernelArgument left, RWKernelArgument right) {

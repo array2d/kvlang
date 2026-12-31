@@ -13,7 +13,8 @@ fn verdicts(src: &str, names: &[&str]) -> Vec<String> {
     ));
     let mut kv = Kv::conn(&dir.dsn());
     init_dirs(&mut kv).unwrap();
-    let increment = "def accumulate(*int64 #amount) -> (inplace *int64 #target) {\n*target = *target + *amount\n}\n";
+    support::load_print(&mut kv);
+    let increment = "def accumulate(*int64 #amount) -> (*int64 #target) {\n*target = *target + *amount\n}\n";
     compile(&mut kv, &format!("{increment}{src}")).unwrap();
     names
         .iter()
@@ -60,7 +61,7 @@ fn map_replacement_preserves_external_write_barriers() {
 #[test]
 fn member_of_lowering_temp_is_heap() {
     let src = "def Node/ {\n\tv:int64=0\n}\ndef g() -> (*/lib/Node/ #n) {\n\tt:int64 = (*n)/v\n\t(*n)/v = t + 1\n\tt = t + 1\n}\n";
-    assert!(kvlanglayout::vet(src).unwrap_err().contains("inplace"));
+    kvlanglayout::vet(src).unwrap();
 }
 
 #[test]
@@ -95,7 +96,7 @@ fn escape_through_callee() {
 
 #[test]
 fn reject_local_read_write_alias() {
-    let src = "def f(*int64 #a) -> (*int64 #r) {\n\t*r = *a\n\tx:int64 = 0\n\tt:int64 = *a\n\t*r = t + 1\n\tx = accumulate(t)\n\t_println(x)\n}\ndef h() -> () {\n\tv:int64 = 5\n\tv = f(v)\n\t_println(v)\n}\n";
+    let src = "def f(*int64 #a) -> (*int64 #r) {\n\t*r = *a\n\tx:int64 = 0\n\tt:int64 = *a\n\t*r = t + 1\n\tx = accumulate(t)\n\tprintln(x)\n}\ndef h() -> () {\n\tv:int64 = 5\n\tv = f(v)\n\tprintln(v)\n}\n";
     assert!(kvlanglayout::vet(src).unwrap_err().contains("both input and output"));
 }
 
@@ -107,14 +108,14 @@ fn reject_global_read_write_alias() {
 
 #[test]
 fn pointer_copy_keeps_kill_of_target() {
-    let src = "def f(*int64 #n) -> (*int64 #r) {\n\ts:int64 = 0\n\ti:int64 = 0\n\twhile (i < *n) {\n\t\ti = i + 1\n\t\tif (i == 2) {\n\t\t\tcontinue\n\t\t}\n\t\tif (i == 5) {\n\t\t\tbreak\n\t\t}\n\t\ts = s + i\n\t}\n\t*r = s\n}\ndef g() -> () {\n\tx:int64 = 1\n\tp:*int64 = vthread/_abskey(x)\n\tq:*int64 = p\n\ty:int64 = 0\n\tt:int64 = x\n\t*q = 9\n\ty = accumulate(t)\n\t_println(y)\n}\n";
+    let src = "def f(*int64 #n) -> (*int64 #r) {\n\ts:int64 = 0\n\ti:int64 = 0\n\twhile (i < *n) {\n\t\ti = i + 1\n\t\tif (i == 2) {\n\t\t\tcontinue\n\t\t}\n\t\tif (i == 5) {\n\t\t\tbreak\n\t\t}\n\t\ts = s + i\n\t}\n\t*r = s\n}\ndef g() -> () {\n\tx:int64 = 1\n\tp:*int64 = vthread/_abskey(x)\n\tq:*int64 = p\n\ty:int64 = 0\n\tt:int64 = x\n\t*q = 9\n\ty = accumulate(t)\n\tprintln(y)\n}\n";
     assert_eq!(verdicts(src, &["g"]), ["CONDITIONALLY_RESUMABLE:6<-0"]);
 }
 
 
 #[test]
 fn ndarray_set_changes_the_bound_write_key() {
-    let src = "def test() -> () {\n\ta:[]int64 = [1, 2, 3]\n\tb:[]int64 = [0, 0, 0]\n\tx:int64 = 0\n\tt:int64 = a[0]\n\ta = ndarray/_set(0, 9)\n\tx = accumulate(t)\n\t_println(x)\n\t_println(a)\n\t_println(b)\n}\n";
+    let src = "def test() -> () {\n\ta:[]int64 = [1, 2, 3]\n\tb:[]int64 = [0, 0, 0]\n\tx:int64 = 0\n\tt:int64 = a[0]\n\ta = ndarray/_set(0, 9)\n\tx = accumulate(t)\n\tprintln(x)\n\tprintln(a)\n\tprintln(b)\n}\n";
     assert_eq!(
         verdicts(src, &["test"]),
         ["CONDITIONALLY_RESUMABLE:4<-entry,5<-entry"]
@@ -123,7 +124,7 @@ fn ndarray_set_changes_the_bound_write_key() {
 
 #[test]
 fn utf32_string_set_is_a_partial_write() {
-    let src = "def test() -> () {\n\ts:[]char/utf32 = \"abc\"\n\tt:[]char/utf32 = \"xyz\"\n\tx:int64 = 0\n\ts = string/_set(0, \"q\")\n\tu:[]char/utf32 = t\n\tt = \"mno\"\n\tx = accumulate(1)\n\t_println(u)\n}\n";
+    let src = "def test() -> () {\n\ts:[]char/utf32 = \"abc\"\n\tt:[]char/utf32 = \"xyz\"\n\tx:int64 = 0\n\ts = string/_set(0, \"q\")\n\tu:[]char/utf32 = t\n\tt = \"mno\"\n\tx = accumulate(1)\n\tprintln(u)\n}\n";
     assert_eq!(
         verdicts(src, &["test"]),
         ["CONDITIONALLY_RESUMABLE:3<-entry,6<-entry"]
@@ -133,7 +134,7 @@ fn utf32_string_set_is_a_partial_write() {
 
 #[test]
 fn listat_absent_entry_is_no_kill() {
-    let src = "def f(*[]char/utf8 #directory/*) -> (*bool #out) {\n\tname:[]char/utf8 = \"init\"\n\tx:int64 = 0\n\tname = kvspace/_listat(*directory, 99)\n\tu:[]char/utf8 = name\n\tname = \"zzzz\"\n\tx = accumulate(1)\n\t*out = u == \"init\"\n}\nlib caller/ {\n\tr:bool = f(/tmp/rc_dir)\n\tif (r) {\n\t\t_println(\"u is init (correct)\")\n\t} else {\n\t\t_println(\"u is NOT init (wrong)\")\n\t}\n}\n";
+    let src = "def f(*[]char/utf8 #directory/*) -> (*bool #out) {\n\tname:[]char/utf8 = \"init\"\n\tx:int64 = 0\n\tname = kvspace/_listat(*directory, 99)\n\tu:[]char/utf8 = name\n\tname = \"zzzz\"\n\tx = accumulate(1)\n\t*out = u == \"init\"\n}\nlib caller/ {\n\tr:bool = f(/tmp/rc_dir)\n\tif (r) {\n\t\tprintln(\"u is init (correct)\")\n\t} else {\n\t\tprintln(\"u is NOT init (wrong)\")\n\t}\n}\n";
     assert_eq!(
         verdicts(src, &["f"]),
         ["CONDITIONALLY_RESUMABLE:2<-0,5<-caller"]
@@ -152,7 +153,7 @@ fn element_load_into_utf8_char_is_partial() {
 
 #[test]
 fn member_write_through_write_param_reads_it() {
-    let src = "def g() -> (*'[]char/utf8'int64 #r) {\n\t(*r)/k = 5\n}\ndef f() -> () {\n\tm1/:'[]char/utf8'int64 = {}\n\tv/:'[]char/utf8'int64 = {}\n\tv/ = m1/\n\tx:int64 = 1\n\tv/ = g()\n\tv/:'[]char/utf8'int64 = {}\n\tx = accumulate(1)\n\t_println(x)\n}\n";
+    let src = "def g() -> (*'[]char/utf8'int64 #r) {\n\t(*r)/k = 5\n}\ndef f() -> () {\n\tm1/:'[]char/utf8'int64 = {}\n\tv/:'[]char/utf8'int64 = {}\n\tv/ = m1/\n\tx:int64 = 1\n\tv/ = g()\n\tv/:'[]char/utf8'int64 = {}\n\tx = accumulate(1)\n\tprintln(x)\n}\n";
     assert_eq!(
         verdicts(src, &["g", "f"]),
         ["CONDITIONALLY_RESUMABLE:0<-caller", "NOT_RESUMABLE:4:heap"]
@@ -161,7 +162,7 @@ fn member_write_through_write_param_reads_it() {
 
 #[test]
 fn unverified_rwkernel_touches_storage() {
-    let src = "def f() -> () {\n\t_bump()\n\t_bump2(5)\n\t_println(5)\n}\n";
+    let src = "def f() -> () {\n\t_bump()\n\t_bump2(5)\n\tprintln(5)\n}\n";
     assert_eq!(verdicts(src, &["f"]), ["NOT_RESUMABLE:0:unverified:_bump"]);
 }
 
@@ -201,7 +202,7 @@ fn callee_store_into_write_param_needs_its_size() {
 }
 
 #[test]
-fn inplace_store_into_absolute_key_may_rebind() {
+fn read_write_store_into_absolute_key_may_rebind() {
     let h3 = "lib test/ {\n\tb:[]int64 = [7, 8]\n\tc:[]int64 = [4, 5, 6]\n\t/tmp/a:[]int64 = [1, 2, 3]\n\tp:*[]int64 = \"/tmp/a\"\n\tx:int64 = 0\n\t*p = c\n\t/tmp/a = ndarray/_copy(b)\n\tx = accumulate(1)\n\t/tmp/x = x\n}\n";
     assert_eq!(verdicts(h3, &["test/init"]), ["NOT_RESUMABLE:7:/tmp/a"]);
 }

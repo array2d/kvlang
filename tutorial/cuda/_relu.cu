@@ -1,4 +1,4 @@
-// def cuda/_relu() -> (inplace [+]float64 #values) on gpu/nvidia
+// def cuda/_relu() -> (RW [+]float64 #values) on gpu/nvidia
 #include <stdint.h>
 
 extern "C" __global__ void _relu(double *values, uint64_t elements) {

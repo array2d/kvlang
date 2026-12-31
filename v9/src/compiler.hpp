@@ -57,6 +57,7 @@ inline bool utf32Pair(const string &name) {
     return name == "string/_cmp" || name == "string/_find";
 }
 
+inline constexpr auto allocateArrayOutput = "kvspace.array.allocate";
 inline constexpr auto structureFieldLookup = "kvspace.structure.field";
 inline constexpr auto integerMemberAddress = "kvspace.integer.address";
 inline constexpr auto integerMemberLookup = "kvspace.integer.member";
@@ -71,7 +72,7 @@ struct MemberWrite {
 struct Instruction {
     string target;
     uint32_t line = 0, column = 0;
-    bool function = false;
+    bool function = false, variadic = false;
     uint8_t bindingFlags = 0;
     string implementation;
     std::optional<MemberWrite> memberWrite;
@@ -106,7 +107,7 @@ struct Function {
     vector<Operand> inputs, outputs;
     std::map<string, Operand> localGroups;
     std::map<uint32_t, Instruction> rows;
-    std::set<string> optional, inplace, conditionalLocals, recovery, exactInputs;
+    std::set<string> optional, readableOutputs, conditionalWrites, conditionalLocals, recovery, exactInputs;
     std::set<Coordinate> unprovenReads;
     std::map<string, uint32_t> unprovenWrites;
     bool writesElements = false, traceTail = false, writesAtReturn = false;
@@ -193,7 +194,7 @@ class Library {
     void requireNative(const string &name) const;
     const ImplementationSources &sources(const string &name) const;
     string parameter(const string &base, int32_t column, const Operand *source = nullptr) const;
-    bool inplace(const string &base, int32_t column) const;
+    bool readsOutput(const string &base, int32_t column) const;
     string implementationTarget(const string &name) const;
     void bindBuiltin(Kernel &kernel, const string &name) const;
     void bindMeasurement(Kernel &kernel, Operand &operand, const string &declared, Measurement unit) const;
@@ -243,6 +244,7 @@ inline string instructionKey(const string &name, uint32_t row, int column = 0) {
 }
 uint8_t scalar(const string &type);
 uint8_t argumentMask(const string &type);
+uint32_t arrayElementBytes(const string &type);
 uint8_t loopInput(const string &type);
 bool readView(const string &type);
 bool primitive(const string &name);

@@ -19,20 +19,20 @@ def count_children(*'[]char/utf32'int64 #children) -> (*int64 #n) {
 /tmp/kvt/:'[]char/utf32'int64 = {}
 /tmp/kvt/data = 42
 v:int64 = /tmp/kvt/data
-_println("v=", v)
+println("v=", v)
 h:bool = has_field(/tmp/kvt/, "data")
-_println("has_data=", h)
+println("has_data=", h)
 field:[]char/utf32 = "data"
 x:int64 = /tmp/kvt/{field}
-_println("x=", x)
+println("x=", x)
 /tmp/kvt/:'[]char/utf32'int64 = {}
 /tmp/kvt/a = 1
 /tmp/kvt/b = 2
 n:int64 = count_children(/tmp/kvt/)
-_println("n=", n)
+println("n=", n)
 values:[]int64 = [10,20,30]
 m:int64 = ndarray/_numel(values)
 shape:[]int64 = ndarray/_shape(values)
 dimensions:int64 = ndarray/_numel(shape)
-_println("numel=", m, "dim=", dimensions)
-_println("shape0=", shape[0])
+println("numel=", m, "dim=", dimensions)
+println("shape0=", shape[0])

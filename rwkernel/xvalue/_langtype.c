@@ -1,4 +1,4 @@
-// def xvalue/_langtype([]bit #value) -> ([]char/utf8 #result)
+// def xvalue/_langtype(R []bit #value) -> (W []char/utf8 #result)
 #include "../rwkernel_slot.h"
 
 static int rwkernel_xvalue_langtype(const RWKernelCall *call) {

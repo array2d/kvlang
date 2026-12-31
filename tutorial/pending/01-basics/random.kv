@@ -7,12 +7,12 @@
 //   two randoms differ: true
 def test() -> () {
 	n:int64 = random/_int63()
-	_println("int63 >= 0:", n >= 0)
+	println("int63 >= 0:", n >= 0)
 
 	m:uint64 = random/_intn(100)
-	_println("intn in [0,100):", m >= 0 && m < 100)
+	println("intn in [0,100):", m >= 0 && m < 100)
 
 	a:uint64 = random/_uint64()
 	b:uint64 = random/_uint64()
-	_println("two randoms differ:", a != b)
+	println("two randoms differ:", a != b)
 }

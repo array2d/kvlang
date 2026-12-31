@@ -10,6 +10,6 @@ def elapsed_nonneg(*int64 #t0) -> (*bool #ok) {
 def test() -> () {
 	t0:int64 = time/_now()
 	ok:bool = elapsed_nonneg(t0)
-	_print("elapsed >= 0: ")
-	_println(ok)
+	print("elapsed >= 0: ")
+	println(ok)
 }

@@ -12,7 +12,7 @@ def List/ {
 	next/:'int64'int64 = {}
 }
 
-def remove(*int64 #value) -> (inplace *List/ #list, inplace *int64 #head) {
+def remove(*int64 #value) -> (*List/ #list, *int64 #head) {
 	previous:int64 = 0
 	current:int64 = *head
 	while (current != 0) {
@@ -33,7 +33,7 @@ def remove(*int64 #value) -> (inplace *List/ #list, inplace *int64 #head) {
 def show(*List/ #list, *int64 #head) -> () {
 	current:int64 = *head
 	while (current != 0) {
-		_println((*list)/values/{current})
+		println((*list)/values/{current})
 		current = (*list)/next/{current}
 	}
 }

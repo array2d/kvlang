@@ -25,13 +25,13 @@ rwkernel 不再分 Core/Ext class：native 与扩展都以
 
 ## native builtin 全集（权威）
 
-以下为静态注册表的 opcode 全集（源码运算符号如 `+ - × ÷ % == < ≤ && ! √ …` 映射到对应裸名 opcode）：
+以下为静态注册表的 opcode 全集（源码运算符号如 `+ - × ÷ % == < ≤ ! √ …` 映射到对应裸名 opcode）：
 
 **算术 / 数学**：`add`(`+`)、`sub`(`-`)、`mul`(`×`)、`div`(`÷`)、`mod`(`%`)、`pow`、`sqrt`(`√`)、
 `exp`、`log`、`neg`、`abs`、`sign`、`max`、`min`。
 
 **比较 / 逻辑 / 位**：`eq`(`==`)、`neq`(`!=`/`≠`)、`lt`(`<`)、`gt`(`>`)、`le`(`<=`/`≤`)、`ge`(`>=`/
-`≥`)、`and`(`&&`)、`or`(`||`)、`not`(`!`)、`bitand`(`&`)、`bitor`(`|`)、`bitxor`(`^`)、`shl`(`<<`)、
+`≥`)、`_and`、`_or`、`not`(`!`)、`bitand`(`&`)、`bitor`(`|`)、`bitxor`(`^`)、`shl`(`<<`)、
 `shr`(`>>`)。
 
 **类型构造兼转换**（裸名）：`bool`、`int8`、`int16`、`int32`、`int64`、`uint8`、`uint16`、`uint32`、
@@ -48,7 +48,7 @@ rwkernel 不再分 Core/Ext class：native 与扩展都以
 带 `/` 的 native 内建按族注册；各族的完整方法集如下：
 
 - `ndarray/` 中的读写码包括 `_at`、`_copy`、`_fill`、`_numel`、`_reinterpret`、`_reshape`、`_set`、`_shape`、`_slice`，签名见 [[ndarray元数据算子]]。
-- `map/_new` 按写槽类型创建组。`kvspace/_listlen` 和 `kvspace/_listat` 负责成员枚举。`map/from_ndarray` 和 `map/append` 来自标准库。
+- `map/_new` 按写槽类型创建组。`map/_nextindex` 计算位置型 map 的下一个下标。`kvspace/_listlen` 和 `kvspace/_listat` 负责成员枚举。`map/from_ndarray` 和 `map/append` 来自标准库。
 - 原生算术/比较的 **layout 静态检查**（normative）：layout 只发语义算子名，并校验
   操作数类型与 arity——字符串与数值混用、除字符串拼接外的非数值操作数、一元/二元
   arity 不符均在 layout 阶段报错（字符串拼接由 layout 脱糖为 `string/concat`，见
@@ -68,14 +68,14 @@ rwkernel 不再分 Core/Ext class：native 与扩展都以
 锚例：`tutorial/cpu/13-stdlib/`（`ndarray`、`math`、`string` 等）、
 `tutorial/cpu/04-ndarray/`（`xvalue_meta.kv`、`ndarray_reinterpret.kv`、`ndarray_shape.kv`）。
 
-## `print` / `println` / `cerr` / `printf` / `input` 不是 native
+## 标准流
 
-**规范要点**：`print`、`println`、`cerr`、`printf`、`input` **不在** myrwkernelcaps——它们是 **term
-runtime 的 rwkernel
-（经 def rwkernel 路由，`/lib/<op>` kind=`def rwkernel`）**，经派发链第 4 级 `notinmyrwkernelcaps`
-命中（见
-[[runtime开发规范]]）。term 扩展与中央 runtime 同进程，就地 `ResolveRead` + display 直写宿主
-stdout/stderr。实现**不得**把这五个 opcode 当 myrwkernelcaps 内处理。浮点值的
-显示文本按 [[成员访问]]「浮点文本」规则，与成员键同源。
+`stdio/` 中的读写码由宿主执行。`runtimec3` 只访问 KVSpace。提示文本由调用方先用 `print` 输出。
+
+- `stdio/_readline()` 把一行文本和是否读到该行分别写到两个键。空行返回空文本和 true，输入结束返回空文本和 false，读取失败终止执行。
+- `stdio/_write` 和 `stdio/_writeerror` 分别向标准输出和标准错误写入。前两个读参是分隔符和结尾，后续变参按原键的实际类型格式化。
+- `stdio/_printf` 按 C 风格格式串写标准输出。
+
+`stdlib/print.kv` 定义普通函数 `print`、`println`、`stdio/printerror`、`stdio/printerrorln`。前两者写标准输出，后两者写标准错误。以 `ln` 结尾的函数用空格分隔各值并在最后换行，其余函数直接拼接。
 	"####
 }

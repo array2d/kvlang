@@ -6,7 +6,7 @@ const sources = import.meta.glob<string>("../../../stdlib/**/*.kv", {
 
 export const files = Object.entries(sources).map(([file, source]) => {
   const path = file.slice("../../../".length);
-  return { path, source, url: `https://github.com/array2d/kvlang/blob/master/${path}` };
+  return { path, source, url: `https://github.com/array2d/kvlang/blob/main/${path}` };
 }).sort((left, right) => left.path.localeCompare(right.path));
 
 export type KvFile = (typeof files)[number];

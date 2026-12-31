@@ -14,9 +14,7 @@ builtin_call = ( "abs" | "neg" | "sign" | "pow" | "sqrt" | "exp" | "log"
               | "debugger" ) "(" [ arg_list ] ")"
 ```
 
-`print` / `println` / `cerr` / `input` **不是 native**——它们由 term runtime 的
-myrwkernelcaps（rwkernel 能力
-集）兑现（见 runtime 语义卷）。
+`stdlib/print.kv` 提供 `print`、`println`、`stdio/printerror` 和 `stdio/printerrorln`。宿主实现 `stdio/_readline`、`stdio/_write`、`stdio/_writeerror` 和 `stdio/_printf`。
 
 `/` 限定内建族（`base/method(...)`，非裸名终结符）：
 `string/*`、`ndarray/*`（签名见 [[ndarray元数据算子]]）、`map/_new`、

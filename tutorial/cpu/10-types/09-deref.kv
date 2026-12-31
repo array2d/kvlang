@@ -6,12 +6,12 @@ def test() -> () {
 	x:int64 = 42
 	p:*int64 = vthread/_abskey(x)
 	q:int64 = *p
-	_println("q=", q)
+	println("q=", q)
 	*p = 100
-	_println("x=", x)
+	println("x=", x)
 	list:[]int64 = [11, 22, 33]
 	lp:*[]int64 = vthread/_abskey(list)
 	lv:[]int64 = ndarray/_copy(*lp)
 	e:int64 = lv[0]
-	_println("e=", e)
+	println("e=", e)
 }

@@ -1,4 +1,4 @@
-// def _div(int64|float64 #left, int64|float64 #right) -> (int64|float64 #result)
+// def _div(R int64|float64 #left, R int64|float64 #right) -> (W int64|float64 #result)
 #include "rwkernel_argument.h"
 
 RWKernelArgument rwkernel_div(RWKernelArgument left, RWKernelArgument right) {

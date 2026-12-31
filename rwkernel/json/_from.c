@@ -1,4 +1,4 @@
-// def json/_from([]char/utf32|[]char/utf8 #text) -> (map|int64|float64|bool|[]char/utf32 #value)
+// def json/_from(R []char/utf32|[]char/utf8 #text) -> (W map|int64|float64|bool|[]char/utf32 #value)
 #include "kvlang_runtime.h"
 
 #include <json-c/json.h>

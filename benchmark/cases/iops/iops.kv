@@ -2,7 +2,7 @@
 // 循环次数 N 由 __SCALE__ 占位（勿改逻辑）
 // 期望输出（N=2000 时）:
 //   iops a = 2000
-def increment_counters() -> (inplace *int64 #next_value, inplace *int64 #next_iteration) {
+def increment_counters() -> (*int64 #next_value, *int64 #next_iteration) {
 	*next_value = *next_value + 1
 	*next_iteration = *next_iteration + 1
 }
@@ -21,7 +21,7 @@ def test() -> () {
 	ans:int64 = iops(__SCALE__)
 	t1:int64 = time/_now()
 	ns:int64 = t1 - t0
-	_println("iops a =", ans)
-	_println("__bench_ns:", ns)
-	_println("__bench_input: N=__SCALE__")
+	println("iops a =", ans)
+	println("__bench_ns:", ns)
+	println("__bench_input: N=__SCALE__")
 }

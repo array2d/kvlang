@@ -56,7 +56,7 @@ def test() -> () {
 	ns:int64 = t1 - t0
 	scaled:float64 = checksum × 1000000.0
 	out:int64 = int64(scaled)
-	_println("matmul: check =", out)
-	_println("__bench_ns:", ns)
-	_println("__bench_input: N=__SCALE__")
+	println("matmul: check =", out)
+	println("__bench_ns:", ns)
+	println("__bench_input: N=__SCALE__")
 }

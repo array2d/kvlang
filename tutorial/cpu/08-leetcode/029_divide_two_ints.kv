@@ -3,7 +3,7 @@
 // 期望输出:
 //   3
 //   -2
-def divide(*int64 #dividend, *int64 #divisor) -> (inplace *int64 #result) {
+def divide(*int64 #dividend, *int64 #divisor) -> (*int64 #result) {
 	dend:int64 = *dividend
 	dsor:int64 = *divisor
 	neg:int64 = 0
@@ -31,7 +31,7 @@ def divide(*int64 #dividend, *int64 #divisor) -> (inplace *int64 #result) {
 
 def test() -> () {
 	r1:int64 = divide(10, 3)
-	_println(r1)
+	println(r1)
 	r2:int64 = divide(7, -3)
-	_println(r2)
+	println(r2)
 }

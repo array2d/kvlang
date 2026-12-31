@@ -3,7 +3,7 @@
 // 重复次数 rep 由 __SCALE__ 占位（勿改逻辑）
 // 期望输出（rep=5 时）:
 //   knuc: A = 80 C = 70 G = 90 T = 85
-def count_nucleotide(*int64 #count) -> (*int64 #next_count, inplace *int64 #next_index) {
+def count_nucleotide(*int64 #count) -> (*int64 #next_count, *int64 #next_index) {
 	*next_count = *count + 1
 	*next_index = *next_index + 1
 }
@@ -37,7 +37,7 @@ def test() -> () {
 	cc:int64 = h/67
 	g:int64 = h/71
 	t:int64 = h/84
-	_println("knuc: A =", a, "C =", cc, "G =", g, "T =", t)
-	_println("__bench_ns:", ns)
-	_println("__bench_input: rep=__SCALE__")
+	println("knuc: A =", a, "C =", cc, "G =", g, "T =", t)
+	println("__bench_ns:", ns)
+	println("__bench_input: rep=__SCALE__")
 }

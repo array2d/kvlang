@@ -24,7 +24,7 @@ pub(crate) fn named_element(target: &str) -> Option<&str> {
         }
         None => target,
     };
-    (!known_kind(name) && !matches!(name, "bit" | "any" | "typedpath") && name.split('/').all(|part| {
+    (!known_kind(name) && !matches!(name, "bit" | "any" | "typedpath" | "index") && name.split('/').all(|part| {
         part.starts_with(char::is_alphabetic)
             && part.chars().all(|character| character == '_' || character.is_alphanumeric())
     })).then_some(name)
@@ -272,7 +272,7 @@ pub fn is_plain_kind(ty: &str) -> bool {
 }
 
 pub fn is_xvaluegroup(ty: &str) -> bool {
-    matches!(ty, "map" | "struct") || crate::kvkind::is_map_langtype(ty) || ty.starts_with('/')
+    matches!(ty, "map" | "struct" | "index") || crate::kvkind::is_map_langtype(ty) || ty.starts_with('/')
 }
 
 pub fn expand_struct_refs(s: &str) -> String {

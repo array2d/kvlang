@@ -7,7 +7,7 @@ def advance_hash(*int64 #index) -> (*int64 #product, *int64 #next_index) {
 	*next_index = *index + 1
 }
 
-def record_hit(*int64 #value) -> (inplace *int64 #next_hits, inplace *int64 #next_sum) {
+def record_hit(*int64 #value) -> (*int64 #next_hits, *int64 #next_sum) {
 	*next_hits = *next_hits + 1
 	*next_sum = *next_sum + *value
 }
@@ -38,7 +38,7 @@ def test() -> () {
 	}
 	t1:int64 = time/_now()
 	ns:int64 = t1 - t0
-	_println("hash: hits =", hits, "sum =", sum)
-	_println("__bench_ns:", ns)
-	_println("__bench_input: N=__SCALE__")
+	println("hash: hits =", hits, "sum =", sum)
+	println("__bench_ns:", ns)
+	println("__bench_input: N=__SCALE__")
 }

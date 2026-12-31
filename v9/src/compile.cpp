@@ -7,7 +7,7 @@ static std::map<string, string> parameterTypes(const Kernel &kernel, Function &f
     for (const auto &input : function.inputs) types[input.name] = input.type;
     for (auto &output : function.outputs) {
         if (output.type == "[]char/utf32") {
-            requireFusion(!region && !function.inplace.contains(output.name), "text results require a separate output key");
+            requireFusion(!region && !function.readableOutputs.contains(output.name), "text results require a separate output key");
             continue;
         }
         if (loopInput(output.type) == RWKERNEL_READ_ARRAY) {
@@ -16,7 +16,7 @@ static std::map<string, string> parameterTypes(const Kernel &kernel, Function &f
                               function.rows,
                               [&](const auto &row) { return row.second.function && row.second.target == function.name; }),
                           "cannot suspend a writable array across recursive calls");
-            if (region || function.inplace.contains(output.name)) types[output.name] = output.type;
+            if (region || function.readableOutputs.contains(output.name)) types[output.name] = output.type;
             continue;
         }
         if ((region && rwkernel_group_binding(loopInput(output.type))) ||
@@ -24,7 +24,7 @@ static std::map<string, string> parameterTypes(const Kernel &kernel, Function &f
             types[output.name] = output.type;
         else {
             bindScalarType(output, output.type);
-            if (function.inplace.contains(output.name)) types[output.name] = output.type;
+            if (function.readableOutputs.contains(output.name)) types[output.name] = output.type;
         }
     }
     return types;
@@ -74,7 +74,7 @@ static void bindCallArguments(const Library &library, Kernel &kernel, const Func
 static void bindResults(const Function &function, Instruction &step, std::map<string, string> &types) {
     if (step.target == "ndarray/_shape") {
         const auto &source = function.bindingSlot(step.reads.front()).name;
-        requireFusion(function.inplace.contains(source) ||
+        requireFusion(function.readableOutputs.contains(source) ||
                           std::ranges::any_of(function.inputs, [&](const auto &input) { return input.name == source; }),
                       "shape requires an array bound to the original key");
         const auto &shape = step.writes.front();
@@ -156,6 +156,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
     for (auto &[row, step] : function.rows) {
         try {
             if (step.changesLangtype()) continue;
+            if (step.variadic) throw Unsupported(step.target + " requires runtime dispatch for variadic reads", {}, "runtime-dispatch");
             bool text = step.utf32Access();
             bool length = step.target == "xvalue/_bodylen";
             bool member = step.target == "kvlang/_resolvekey" || step.implementation == integerMemberLookup;
@@ -200,7 +201,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
                 else
                     bindScalarType(input, input.type, -int(index + 1));
                 requireFusion(region || !input.name.starts_with("*[0,") || input.name.starts_with("*[0,-") ||
-                                  function.inplace.contains(input.name),
+                                  function.readableOutputs.contains(input.name),
                               "cannot read output parameter");
             }
             if (text) {

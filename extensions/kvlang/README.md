@@ -11,13 +11,13 @@ lib math/ {
 
 def test() -> () {
     answer:int64 = math/twice(21)
-    _println(answer)
+    println(answer)
 }
 ```
 
 ## What gets highlighted
 
-- Functions such as `math/twice` and read/write kernels such as `_println` have distinct TextMate scopes.
+- Functions such as `math/twice` and read/write kernels such as `stdio/_write` have distinct TextMate scopes.
 - Structures and maps share a value group scope. Library names, typed paths and parameter names such as `#value` have their own scopes.
 - Types include integers, floating-point formats such as `float4/e2m1`, bit widths and arrays.
 - Editing support includes bracket matching, automatic closing pairs, indentation and nested block comments.
@@ -40,4 +40,4 @@ If another extension opens your `.kv` files, click the language name in the stat
 
 Light and dark themes use the colors from the [official Python tutorial](https://docs.python.org/3/tutorial/controlflow.html#defining-functions). Function definitions stand out. Calls, variables and parameters share the same text color. Read/write kernels stay green, and structures and maps share the kvlang group color.
 
-[Tutorials](https://github.com/array2d/kvlang/tree/master/tutorial) · [Report a highlighting issue](https://github.com/array2d/kvlang/issues) · [MIT license](https://github.com/array2d/kvlang/blob/master/LICENSE)
+[Tutorials](https://github.com/array2d/kvlang/tree/main/tutorial) · [Report a highlighting issue](https://github.com/array2d/kvlang/issues) · [MIT license](https://github.com/array2d/kvlang/blob/main/LICENSE)

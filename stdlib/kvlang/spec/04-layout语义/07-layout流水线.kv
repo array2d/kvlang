@@ -29,7 +29,7 @@ kvspace 的 `/lib/` 子树，供 runtime 解释执行。layout 是 **o0 编译�
 
 ## compile 的处理顺序
 
-layout(source) → (inplace library′, initializers)
+kvlanglayout(source) → (rw /lib/, initializers)
 
 每个键只在签名的一侧出现。layout 先检查整个单元的名称和类型，再按结构体、读写码、普通函数的顺序登记。
 `def` 名称的尾斜杠表示结构体。其余定义按末段的 `_` 前缀区分读写码与普通函数，生成指令无需运行时清单。

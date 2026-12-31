@@ -7,6 +7,7 @@ directory=$(mktemp -d)
 trap 'rm -rf "$directory"' EXIT
 export KVSPACE="shm://$directory/library"
 bin/rwkernellayout "$KVSPACE" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
+bin/kvlanglayout stdlib/print.kv "$KVSPACE" >/dev/null
 bin/kvlanglayout tutorial/cpu/15-vthread/02-crashrecover.kv "$KVSPACE"
 bin/kvlang run "$KVSPACE" /lib/init >"$directory/before" 2>"$directory/diagnostic" &
 worker=$!
@@ -27,13 +28,13 @@ identifier=$(sed -n 's/^vid=\([0-9][0-9]*\)$/\1/p' "$directory/diagnostic")
 bin/kvlanglayout /dev/stdin "$KVSPACE" <<EOF
 lib progress/ {
     step:int64 = /crashtest/step
-    _println(step)
+    println(step)
     frames:[]char/utf32 = kvlang/_printstack(uint64($identifier))
-    _print(frames)
+    print(frames)
 }
 lib completed/ {
     done:int64 = /crashtest/done
-    _println(done)
+    println(done)
 }
 EOF
 bin/kvlang run "$KVSPACE" /lib/progress/init >"$directory/stopped"

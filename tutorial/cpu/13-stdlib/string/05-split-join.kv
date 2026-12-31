@@ -7,17 +7,17 @@
 def test() -> () {
 	p/:'[int64]'[]char/utf32 = {}
 	(p/, np:int64) = string/split("a,b,c", ",")
-	_println("split", string/join(p/, "-"))
+	println("split", string/join(p/, "-"))
 	q/:'[int64]'[]char/utf32 = {}
 	(q/, nq:int64) = string/split("abc", "")
-	_println("split-empty", string/join(q/, "|"))
+	println("split-empty", string/join(q/, "|"))
 	s2/:'[int64]'[]char/utf32 = {}
 	(s2/, ns:int64) = string/splitn("a,b,c", ",", 2)
-	_println("splitn", string/join(s2/, "/"))
+	println("splitn", string/join(s2/, "/"))
 	l/:'[int64]'[]char/utf32 = {}
 	(l/, nl:int64) = string/lines("a\nb\r\nc\n")
-	_println("lines", string/join(l/, "/"))
+	println("lines", string/join(l/, "/"))
 	f/:'[int64]'[]char/utf32 = {}
 	(f/, nf:int64) = string/fields("  a  b\tc ")
-	_println("fields", string/join(f/, "/"))
+	println("fields", string/join(f/, "/"))
 }

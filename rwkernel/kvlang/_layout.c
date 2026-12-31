@@ -1,4 +1,4 @@
-// def kvlang/_layout([]char/utf32 #source) -> ([]char/utf32 #result)
+// def kvlang/_layout(R []char/utf32 #source) -> (rw /lib/, W []char/utf32 #result)
 #include "kvlang_runtime.h"
 #include <kvlang/layout.h>
 
@@ -10,9 +10,12 @@ static int rwkernel_kvlang_layout(HostCall *call) {
     char *result = malloc(capacity);
     if (!result)
         return -ENOMEM;
-    int failed = kvlangLayoutCode(input, call->connection, result, capacity, error + 7, sizeof error - 7);
+    KVLangSlice path = call->outputs[0].binding.path;
+    int failed = kvlangLayoutIntoLibrary(call->library, path.data, path.length, input, result, capacity, error + 7, sizeof error - 7);
     const char *text = failed ? error : result;
-    int status = strlen(text) + 1 == capacity ? -EOVERFLOW : put_text(call, text, strlen(text));
+    size_t length = strlen(text);
+    int status = length + 1 == capacity ? -EOVERFLOW
+        : store_text(call->space, (HostKey){.root = call->outputs[1].binding.path}, text, length);
     free(result);
     return status;
 }

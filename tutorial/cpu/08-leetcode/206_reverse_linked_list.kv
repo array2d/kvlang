@@ -12,7 +12,7 @@ def List/ {
 	next/:'int64'int64 = {}
 }
 
-def reverse() -> (inplace *List/ #list, inplace *int64 #head) {
+def reverse() -> (*List/ #list, *int64 #head) {
 	previous:int64 = 0
 	current:int64 = *head
 	while (current != 0) {
@@ -27,7 +27,7 @@ def reverse() -> (inplace *List/ #list, inplace *int64 #head) {
 def show(*List/ #list, *int64 #head) -> () {
 	current:int64 = *head
 	while (current != 0) {
-		_println((*list)/values/{current})
+		println((*list)/values/{current})
 		current = (*list)/next/{current}
 	}
 }

@@ -1,4 +1,4 @@
-// def ndarray/_shape([+]int64|[+]float64 #array) -> ([]int64 #dimensions)
+// def ndarray/_shape(R [+]bool|[+]int8|[+]int16|[+]int32|[+]int64|[+]uint8|[+]uint16|[+]uint32|[+]uint64|[+]float32|[+]float64 #array) -> (W []int64 #dimensions)
 #include "../rwkernel_slot.h"
 
 static int rwkernel_ndarray_shape(const RWKernelCall *call) {

@@ -62,7 +62,7 @@ lib ndarray/ {
 		index:int64 = ndarray/argmax(*arr)
 		*m = ndarray/_at(*arr, index)
 	}
-	def flatten() -> (inplace *[+]int64 #arr) {
+	def flatten() -> (*[+]int64 #arr) {
 		count:int64 = ndarray/_numel(*arr)
 		*arr = ndarray/_reshape(count)
 	}
@@ -143,7 +143,7 @@ lib ndarray/ {
 			i = i + 1
 		}
 	}
-	def sort(*[]int64 #arr) -> (inplace *[]int64 #result) {
+	def sort(*[]int64 #arr) -> (*[]int64 #result) {
 		*result = ndarray/_copy(*arr)
 		n:int64 = ndarray/_numel(*arr)
 		i:int64 = 1

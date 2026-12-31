@@ -96,6 +96,7 @@ fn machine_declarations_are_checked_before_writing_the_batch() {
         ("// def _fill(int64 #value) -> () on cpu\nvoid fill(long value) {}", "duplicate definition"),
         ("// def _fill() -> () on cpu//arm\nvoid fill() {}", "架构路径"),
         ("// def _fill() -> () on cpu/x86\nvoid fill() {}", "conflicting rwkernel declaration"),
+        ("// def _fill(R int64 #value) -> () on cpu/x86\nvoid fill(long value) {}", "conflicting rwkernel declaration"),
         ("// def _fill(int64 #value) -> () on gpu\nvoid fill(long value) {}", "unsupported c"),
     ] {
         let second_file = Path::new("two/_fill.c");
@@ -247,6 +248,28 @@ fn only_changes_to_the_most_specific_architecture_retire_the_selected_binary() {
     register(&mut library, &exact);
     assert!(library.get_one(&selector).is_empty());
     assert_eq!(xh_body_slice(&library.get_one(source)), format!("{hopper}\n").as_bytes());
+}
+
+#[test]
+fn shipped_implementations_declare_each_parameter_effect() {
+    let mut directories = vec![std::path::PathBuf::from("../rwkernel"), std::path::PathBuf::from("../tutorial/cuda")];
+    while let Some(directory) = directories.pop() {
+        for entry in std::fs::read_dir(directory).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                directories.push(path);
+            } else if path.file_name().unwrap().to_str().unwrap().starts_with('_')
+                && matches!(path.extension().and_then(|extension| extension.to_str()), Some("c" | "cu"))
+            {
+                let source = std::fs::read_to_string(&path).unwrap();
+                let header = source.lines().next().unwrap().strip_prefix("// ").unwrap();
+                let signature = kvlanglayout::parser::parse_rwkernel_declaration(header).unwrap().sig;
+                for parameter in signature.params.iter().chain(&signature.returns) {
+                    assert!(parameter.effect.is_some(), "{}: {header}", path.display());
+                }
+            }
+        }
+    }
 }
 
 #[test]

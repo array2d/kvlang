@@ -721,9 +721,25 @@ fn lower_assignments(
     structs: &StructTable,
     signatures: &SigTable,
 ) -> Result<(), String> {
-    for mut statement in std::mem::take(body) {
+    let mut pending = std::mem::take(body).into_iter();
+    while let Some(mut statement) = pending.next() {
         match &mut statement {
             Stmt::Scope(block) => lower_assignments(&mut block.body, labels, types, structs, signatures)?,
+            Stmt::Instruction(instruction) if instruction.expr.as_ref().is_some_and(short_circuit) => {
+                let yes = labels.next("true");
+                let no = labels.next("false");
+                let merge = labels.next("merge");
+                let mut branches = condition_branches(instruction, &yes, &no, labels);
+                for (label, value) in [(yes, "true"), (no, "false")] {
+                    let mut assignment = instruction.clone();
+                    assignment.expr = Some(ast::leaf(value));
+                    branches.push(synthetic_block(label, vec![Stmt::Instruction(assignment), goto_label(&merge)]));
+                }
+                branches.push(synthetic_block(merge, pending.collect()));
+                lower_assignments(&mut branches, labels, types, structs, signatures)?;
+                body.extend(branches);
+                return Ok(());
+            }
             Stmt::Instruction(instruction) if instruction.expr.as_ref().is_some_and(Expr::is_group_literal) => {
                 let position = instruction.pos;
                 let error = |reason: &str| format!("{}:{}: {reason}", position.line, position.col);
@@ -900,6 +916,10 @@ fn lower_body(
     preamble
 }
 
+fn synthetic_block(label: String, body: Vec<Stmt>) -> Stmt {
+    Stmt::Scope(ast::ScopeStmt { comments: Vec::new(), synthetic: true, label, body })
+}
+
 fn lower_if_with_cont(
     pre: &[Stmt],
     s: &ast::IfStmt,
@@ -909,7 +929,6 @@ fn lower_if_with_cont(
     tm: &HashMap<String, String>,
     targets: &HashSet<String>,
 ) -> Vec<Stmt> {
-    let (cond_eval, cond_slot) = eval_cond(s.cond.as_ref(), lg);
     let if_label = lg.next("if");
     let then_label = lg.next("then");
     let else_label = lg.next("else");
@@ -925,8 +944,7 @@ fn lower_if_with_cont(
     );
     let (then_insts, mut then_blocks) = split_insts_and_blocks(then_);
     let (else_insts, mut else_blocks) = split_insts_and_blocks(else_);
-    let mut cond_body = cond_eval;
-    cond_body.push(br_inst(&cond_slot, &then_label, &else_label));
+    let cond_body = condition_branches(s.cond.as_ref().unwrap(), &then_label, &else_label, lg);
     let (cont_insts, cont_blocks) = split_insts_and_blocks(cont);
 
     inject_goto_blocks(&mut then_blocks, &merge_label);
@@ -934,30 +952,10 @@ fn lower_if_with_cont(
 
     let mut result = pre.to_vec();
     result.push(goto_label(&if_label));
-    result.push(Stmt::Scope(ast::ScopeStmt {
-        comments: Vec::new(),
-        synthetic: true,
-        label: if_label,
-        body: cond_body,
-    }));
-    result.push(Stmt::Scope(ast::ScopeStmt {
-        comments: Vec::new(),
-        synthetic: true,
-        label: then_label,
-        body: then_insts,
-    }));
-    result.push(Stmt::Scope(ast::ScopeStmt {
-        comments: Vec::new(),
-        synthetic: true,
-        label: else_label,
-        body: else_insts,
-    }));
-    result.push(Stmt::Scope(ast::ScopeStmt {
-        comments: Vec::new(),
-        synthetic: true,
-        label: merge_label,
-        body: cont_insts,
-    }));
+    result.push(synthetic_block(if_label, cond_body));
+    result.push(synthetic_block(then_label, then_insts));
+    result.push(synthetic_block(else_label, else_insts));
+    result.push(synthetic_block(merge_label, cont_insts));
     result.extend(then_blocks);
     result.extend(else_blocks);
     result.extend(cont_blocks);
@@ -973,13 +971,11 @@ fn lower_while_with_cont(
     tm: &HashMap<String, String>,
     targets: &HashSet<String>,
 ) -> Vec<Stmt> {
-    let (cond_eval, cond_slot) = eval_cond(s.cond.as_ref(), lg);
     let cond_label = lg.next("while");
     let body_label = lg.next("do");
     let exit_label = lg.next("exit");
 
-    let mut cond_body = cond_eval;
-    cond_body.push(br_inst(&cond_slot, &body_label, &exit_label));
+    let cond_body = condition_branches(s.cond.as_ref().unwrap(), &body_label, &exit_label, lg);
 
     let body_lc = LoopCtx {
         break_label: exit_label.clone(),
@@ -995,24 +991,9 @@ fn lower_while_with_cont(
 
     let mut result = pre.to_vec();
     result.push(goto_label(&cond_label));
-    result.push(Stmt::Scope(ast::ScopeStmt {
-        comments: Vec::new(),
-        synthetic: true,
-        label: cond_label,
-        body: cond_body,
-    }));
-    result.push(Stmt::Scope(ast::ScopeStmt {
-        comments: Vec::new(),
-        synthetic: true,
-        label: body_label,
-        body: body_insts,
-    }));
-    result.push(Stmt::Scope(ast::ScopeStmt {
-        comments: Vec::new(),
-        synthetic: true,
-        label: exit_label,
-        body: cont_insts,
-    }));
+    result.push(synthetic_block(cond_label, cond_body));
+    result.push(synthetic_block(body_label, body_insts));
+    result.push(synthetic_block(exit_label, cont_insts));
     result.extend(body_blocks);
     result.extend(cont_blocks);
     result
@@ -1107,7 +1088,7 @@ fn lower_for_with_cont(
     let cond_body = vec![
         Stmt::Instruction(add_inst),
         Stmt::Instruction(lt_inst),
-        br_inst(&cond_slot, &body_label, &exit_label),
+        br_inst(&cond_slot, &body_label, &exit_label, Pos::default()),
     ];
 
     let body_lc = LoopCtx {
@@ -1157,30 +1138,10 @@ fn lower_for_with_cont(
 
     let mut result = pre.to_vec();
     result.push(goto_label(&init_label));
-    result.push(Stmt::Scope(ast::ScopeStmt {
-        comments: Vec::new(),
-        synthetic: true,
-        label: init_label,
-        body: init_body,
-    }));
-    result.push(Stmt::Scope(ast::ScopeStmt {
-        comments: Vec::new(),
-        synthetic: true,
-        label: cond_label,
-        body: cond_body,
-    }));
-    result.push(Stmt::Scope(ast::ScopeStmt {
-        comments: Vec::new(),
-        synthetic: true,
-        label: body_label,
-        body: body_insts_only,
-    }));
-    result.push(Stmt::Scope(ast::ScopeStmt {
-        comments: Vec::new(),
-        synthetic: true,
-        label: exit_label,
-        body: cont_insts,
-    }));
+    result.push(synthetic_block(init_label, init_body));
+    result.push(synthetic_block(cond_label, cond_body));
+    result.push(synthetic_block(body_label, body_insts_only));
+    result.push(synthetic_block(exit_label, cont_insts));
     result.extend(body_blocks);
     result.extend(cont_blocks);
     result
@@ -1202,8 +1163,12 @@ fn flatten_nested_calls(inst: &Instruction, lg: &mut LabelGen) -> (Instruction, 
     (flat, extra)
 }
 
+fn short_circuit(expression: &Expr) -> bool {
+    expression.call_kind == ast::CallKind::Syntax && matches!(expression.op.as_str(), "&&" | "||")
+}
+
 fn flatten_expr_with(e: &Expr, lg: &mut LabelGen, extra: &mut Vec<Stmt>) -> Expr {
-    if e.is_leaf() {
+    if e.is_leaf() || short_circuit(e) {
         return e.clone();
     }
     let presence = matches!(e.op.as_str(), "==" | "!=") && e.args.iter().any(is_none_lit);
@@ -1275,17 +1240,14 @@ fn flatten_expr_with(e: &Expr, lg: &mut LabelGen, extra: &mut Vec<Stmt>) -> Expr
 }
 
 
-fn br_inst(cond: &str, t_label: &str, f_label: &str) -> Stmt {
+fn br_inst(cond: &str, t_label: &str, f_label: &str, pos: Pos) -> Stmt {
     Stmt::Instruction(Instruction {
-        comments: Vec::new(),
         expr: Some(ast::call(
             "branch",
             vec![ast::leaf(cond), ast::leaf(t_label), ast::leaf(f_label)],
         )),
-        writes: Vec::new(),
-        write_types: Vec::new(),
-        operand_kind: String::new(),
-        pos: Pos::default(),
+        pos,
+        ..Instruction::default()
     })
 }
 
@@ -1393,42 +1355,36 @@ fn all_args_leaf(e: &Expr) -> bool {
     e.args.iter().all(|a| a.is_leaf())
 }
 
-fn eval_cond(cond: Option<&Instruction>, lg: &mut LabelGen) -> (Vec<Stmt>, String) {
-    let cond = match cond {
-        Some(c) => c,
-        None => return (Vec::new(), String::new()),
-    };
-    if is_cond_simple_slot(cond) {
-        let v = cond
-            .expr
-            .as_ref()
-            .map(|e| e.val.clone())
-            .unwrap_or_default();
-        return (Vec::new(), v);
+fn condition_branches(condition: &Instruction, yes: &str, no: &str, labels: &mut LabelGen) -> Vec<Stmt> {
+    let expression = condition.expr.as_ref().unwrap();
+    if short_circuit(expression) {
+        let next = labels.next("right");
+        let operand = |index: usize| Instruction {
+            expr: Some(expression.args[index].clone()), pos: condition.pos, ..Instruction::default()
+        };
+        let (pass, fail) = if expression.op == "&&" { (next.as_str(), no) } else { (yes, next.as_str()) };
+        let mut left = condition_branches(&operand(0), pass, fail, labels);
+        left.push(synthetic_block(next, condition_branches(&operand(1), yes, no, labels)));
+        return left;
     }
-    let mut insts = Vec::new();
-    let mut flat = cond.clone();
-    if let Some(e) = &cond.expr {
-        if !all_args_leaf(e) {
-            let (f, extra) = flatten_nested_calls(cond, lg);
-            flat = f;
-            insts.extend(extra);
-        }
+    if expression.is_leaf() && expression.quote == 0 {
+        return vec![br_inst(&expression.val, yes, no, condition.pos)];
     }
-    let slot = lg.tmp();
-    flat.writes = vec![slot.clone()];
-    flat.write_types = Vec::new();
-    insts.push(Stmt::Instruction(flat));
-    (insts, slot)
+    if expression.op == ast::DEREF_OP && expression.args[0].is_leaf() {
+        return vec![br_inst(&format!("*{}", expression.args[0].val), yes, no, condition.pos)];
+    }
+    let (mut computation, mut prefix) = flatten_nested_calls(condition, labels);
+    let result = labels.tmp();
+    computation.writes = vec![result.clone()];
+    computation.write_types.clear();
+    prefix.push(Stmt::Instruction(computation));
+    prefix.push(br_inst(&result, yes, no, condition.pos));
+    prefix
 }
-
-fn is_cond_simple_slot(inst: &Instruction) -> bool {
-    inst.expr.as_ref().map(|e| e.is_leaf()).unwrap_or(false) && inst.writes.is_empty()
-}
-
 
 pub struct SourceLangtypes {
     entries: HashMap<String, String>,
+    pub variadic: Option<String>,
 }
 
 impl SourceLangtypes {
@@ -1439,7 +1395,9 @@ impl SourceLangtypes {
                 entries.insert(parameter.name.clone(), parameter.declared_type());
             }
         }
-        Self { entries }
+        let variadic = sig.params.last().filter(|parameter| parameter.ty.ends_with("..."))
+            .map(|parameter| format!("*{}", parameter.name));
+        Self { entries, variadic }
     }
 
     pub fn merged_under(&self, declared: &HashMap<String, String>) -> HashMap<String, String> {
@@ -3360,41 +3318,8 @@ fn walk_inst(
 
 pub fn check_parameter_unit(
     functions: &[Func],
-    facts: &[InplaceFacts],
     scope: &dyn Fn(&str, bool, usize, &[ast::FuncSig]) -> PathScope,
-    resolve: &dyn Fn(&str) -> InplaceCallee,
 ) -> Vec<(Vec<Diagnostic>, ast::FuncSig)> {
-    let resolved: Vec<Vec<InplaceCallee>> =
-        facts.iter().map(|f| f.calls.iter().map(|(callee, _)| resolve(callee)).collect()).collect();
-    let judge = |fi: usize, name: &str, credited: &[Vec<bool>]| {
-        let f = &facts[fi];
-        let delegated = f.calls.iter().zip(&resolved[fi]).any(|((_, slots), callee)| {
-            slots.iter().enumerate().any(|(j, slot)| {
-                slot == name
-                    && match callee {
-                        InplaceCallee::Unit(g) => credited[*g].get(j).copied().unwrap_or(false),
-                        InplaceCallee::Marks(marks) => marks.get(j).copied().unwrap_or(false),
-                        InplaceCallee::Unknown => false,
-                    }
-            })
-        });
-        (f.reads.contains(name) || delegated, f.writes.contains(name))
-    };
-    let mut credited: Vec<Vec<bool>> = facts.iter().map(|f| vec![false; f.nwrites]).collect();
-    loop {
-        let mut changed = false;
-        for (fi, f) in facts.iter().enumerate() {
-            for (name, k) in &f.marks {
-                if !credited[fi][*k] && judge(fi, name, &credited) == (true, true) {
-                    credited[fi][*k] = true;
-                    changed = true;
-                }
-            }
-        }
-        if !changed {
-            break;
-        }
-    }
     let mut signatures: Vec<_> = functions.iter().map(|function| function.sig.clone()).collect();
     let mut diagnostics = vec![Vec::new(); functions.len()];
     loop {
@@ -3407,10 +3332,8 @@ pub fn check_parameter_unit(
             let mut signature = signatures[index].clone();
             changed |= check_parameter_paths(
                 function,
-                functions,
                 &mut signature,
                 &|name, write, slot| scope(name, write, slot, &signatures),
-                resolve,
                 &mut diagnostics[index],
             );
             signatures[index] = signature;
@@ -3419,92 +3342,14 @@ pub fn check_parameter_unit(
             break;
         }
     }
-    facts.iter().zip(diagnostics).zip(signatures)
-        .enumerate()
-        .map(|(fi, ((f, mut diags), signature))| {
-            for (name, k) in &f.marks {
-                if credited[fi][*k] {
-                    continue;
-                }
-                let action = if judge(fi, name, &credited).0 { "写" } else { "读" };
-                let message = format!("inplace 写参 `{name}` 在函数体内从未被{action}");
-                push_write_diag(&mut diags, message);
-            }
-            (diags, signature)
-        })
-        .collect()
+    diagnostics.into_iter().zip(signatures).collect()
 }
 
-#[derive(Clone)]
-pub enum InplaceCallee {
-    Unit(usize),
-    Marks(Vec<bool>),
-    Unknown,
-}
-
-pub struct InplaceFacts {
-    marks: Vec<(String, usize)>,
-    nwrites: usize,
-    reads: HashSet<String>,
-    writes: HashSet<String>,
-    calls: Vec<(String, Vec<String>)>,
-}
-
-impl InplaceFacts {
-    pub fn callees(&self) -> impl Iterator<Item = &str> {
-        self.calls.iter().map(|(callee, _)| callee.as_str())
-    }
-}
-
-pub fn inplace_facts(fn_: &Func) -> InplaceFacts {
-    let mut coords: HashMap<String, String> = HashMap::new();
-    for (k, p) in fn_.sig.params.iter().enumerate() {
-        coords.insert(format!("[0,-{}]", k + 1), p.name.clone());
-    }
-    for (k, p) in fn_.sig.returns.iter().enumerate() {
-        coords.insert(format!("[0,{}]", k + 1), p.name.clone());
-    }
-    let mut facts = InplaceFacts {
-        marks: fn_
-            .sig
-            .returns
-            .iter()
-            .enumerate()
-            .filter(|(_, p)| p.inplace)
-            .map(|(k, p)| (p.name.clone(), k))
-            .collect(),
-        nwrites: fn_.sig.returns.len(),
-        reads: HashSet::new(),
-        writes: HashSet::new(),
-        calls: Vec::new(),
-    };
-    let mut positions: HashMap<String, String> = HashMap::new();
-    visit_instructions(&fn_.body, &mut |inst| record_inst_inplace_usage(inst, &coords, &mut positions, &mut facts));
-    facts
-}
-
-fn usage_name(
-    text: &str,
-    coords: &HashMap<String, String>,
-    positions: &HashMap<String, String>,
-) -> String {
-    let base = inplace_slot_base(text);
-    let bare = base.trim_start_matches('*');
-    if let Some(name) = coords.get(bare) {
-        return name.clone();
-    }
-    if text.trim_start().trim_start_matches('(').starts_with('*') {
-        if let Some(name) = positions.get(bare) {
-            return name.clone();
-        }
-    }
-    bare.to_string()
-}
-
-fn inplace_slot_base(text: &str) -> String {
+pub(crate) fn parameter_base(text: &str) -> String {
     if text.starts_with('/') {
         return text.to_string();
     }
+    let text = text.strip_suffix("...").unwrap_or(text);
     let base = super::keytree::split_member(text).map_or(text, |(base, _)| base).trim();
     let trimmed_star = base.trim_start_matches('*').trim();
     let base = if !trimmed_star.starts_with('[') {
@@ -3513,71 +3358,6 @@ fn inplace_slot_base(text: &str) -> String {
         base
     };
     normalize_slot_name(base).0
-}
-
-fn collect_operand_names(e: &Expr, out: &mut Vec<String>) {
-    if e.op == "isnullptr" {
-        return;
-    }
-    if e.is_leaf() {
-        if e.quote == 0 && !e.val.is_empty() {
-            out.push(e.val.clone());
-        }
-        return;
-    }
-    for (i, arg) in e.args.iter().enumerate() {
-        if e.op == "goto" || (e.op == "branch" && i > 0) {
-            continue;
-        }
-        collect_operand_names(arg, out);
-    }
-}
-
-fn record_inst_inplace_usage(
-    inst: &Instruction,
-    coords: &HashMap<String, String>,
-    positions: &mut HashMap<String, String>,
-    facts: &mut InplaceFacts,
-) {
-    let mut raw = Vec::new();
-    if let Some(e) = &inst.expr {
-        collect_operand_names(e, &mut raw);
-    }
-    let reads: Vec<String> = raw
-        .iter()
-        .map(|r| usage_name(r, coords, positions))
-        .collect();
-    let writes: Vec<String> = inst
-        .writes
-        .iter()
-        .map(|w| usage_name(w, coords, positions))
-        .collect();
-    if let Some(e) = &inst.expr {
-        if e.op == "kvlang/resolvekey" && inst.writes.len() == 1 {
-            let mut root = e;
-            while root.op == "kvlang/resolvekey" && !root.args.is_empty() {
-                root = &root.args[0];
-            }
-            let mut names = Vec::new();
-            collect_operand_names(root, &mut names);
-            if let [only] = names.as_slice() {
-                let base = usage_name(only, coords, positions);
-                positions.insert(inst.writes[0].clone(), base);
-            }
-        }
-        if matches!(e.op.as_str(), "ndarray/set" | "string/set") {
-            facts.reads.extend(writes.iter().cloned());
-        }
-        if !e.is_leaf() {
-            facts.calls.push((e.call_name(), writes.clone()));
-        }
-    }
-    for r in reads.iter().filter(|r| !r.is_empty()) {
-        facts.reads.insert(r.clone());
-    }
-    for w in writes.iter().filter(|w| !w.is_empty()) {
-        facts.writes.insert(w.clone());
-    }
 }
 
 fn visit_instructions(body: &[Stmt], visit: &mut impl FnMut(&Instruction)) {
@@ -3607,7 +3387,6 @@ fn visit_instructions(body: &[Stmt], visit: &mut impl FnMut(&Instruction)) {
 enum Access {
     Read,
     Write,
-    Inplace,
 }
 
 struct ParameterPaths<'a> {
@@ -3656,11 +3435,7 @@ impl<'a> ParameterPaths<'a> {
         let mut parameters = HashMap::new();
         for (side, params) in [(-1, &function.sig.params), (1, &function.sig.returns)] {
             for (index, parameter) in params.iter().enumerate() {
-                let access = match (side, parameter.inplace) {
-                    (-1, _) => Access::Read,
-                    (_, true) => Access::Inplace,
-                    _ => Access::Write,
-                };
+                let access = if side < 0 { Access::Read } else { Access::Write };
                 parameters.insert(format!("[0,{}]", side * (index as i32 + 1)), (access, index));
                 if !parameter.name.is_empty() {
                     parameters.insert(parameter.name.clone(), (access, index));
@@ -3685,7 +3460,7 @@ impl<'a> ParameterPaths<'a> {
                     continue;
                 }
                 let kind = paths.declared.get(destination).map(String::as_str).unwrap_or("");
-                let origin = match location_base(expression).map(inplace_slot_base) {
+                let origin = match location_base(expression).map(parameter_base) {
                     Some(name) if expression.op == ast::ABSOLUTE_STACK_KEY_OP => {
                         Origin::Address(name)
                     }
@@ -3745,9 +3520,10 @@ impl<'a> ParameterPaths<'a> {
     }
 
     fn check(&mut self, text: &str, access: Access, mut scope: PathScope) -> Result<(), String> {
-        let base = inplace_slot_base(text);
+        let base = parameter_base(text);
         let mut root = base.trim_start_matches('*');
         scope = match text.trim_end_matches('/').matches('/').count() {
+            _ if text.starts_with('/') => scope,
             0 => scope,
             1 if scope <= PathScope::Key => PathScope::Children,
             _ => PathScope::Tree,
@@ -3756,27 +3532,21 @@ impl<'a> ParameterPaths<'a> {
             || text.contains('*')
             || (text.contains('[') && !text.starts_with('['));
         for _ in 0..=self.aliases.len() {
-            if root.starts_with('/') {
-                return Err(format!("全局路径 {root} 必须由调用者通过参数传入"));
-            }
             if let Some(&(permission, index)) = self.parameters.get(root) {
-                if text == root {
+                if text == root && !root.starts_with('/') {
                     return Err(format!("读取形参 {root} 的原键必须写 *{root}"));
                 }
-                match (permission, access) {
-                    (Access::Read, Access::Write | Access::Inplace) => {
-                        return Err(format!("读参 {root} 不能写入，请声明写参"))
-                    }
-                    (Access::Write, Access::Read | Access::Inplace) => {
-                        return Err(format!("普通写参 {root} 不能读取，请声明 inplace 写参"))
-                    }
-                    _ => {}
+                if permission == Access::Read && access == Access::Write {
+                    return Err(format!("读参 {root} 不能写入，请声明写参"));
                 }
                 let parameter = if permission == Access::Read {
                     &mut self.signature.params[index]
                 } else {
                     &mut self.signature.returns[index]
                 };
+                if parameter.ty.ends_with("...") && text != format!("*{root}...") {
+                    return Err(format!("变参 {root} 只能用 *{root}... 整组转发"));
+                }
                 if scope > parameter.scope && base_is_path_string(&parameter.ty) {
                     if scope > PathScope::Key {
                         return Err(format!("参数 {root} 的路径范围不足，需要 #{root}{}", scope.suffix()));
@@ -3785,6 +3555,9 @@ impl<'a> ParameterPaths<'a> {
                     self.changed = true;
                 }
                 return Ok(());
+            }
+            if root.starts_with('/') {
+                return Err(format!("全局路径 {root} 必须由调用者通过参数传入"));
             }
             if !indirect {
                 return Ok(());
@@ -3813,6 +3586,11 @@ impl<'a> ParameterPaths<'a> {
         use PathScope::*;
         let operation = expression.op.as_str();
         if operation == "isnullptr" {
+            if self.signature.dynamic() && expression.args.first().is_some_and(|operand|
+                self.signature.params.last().is_some_and(|parameter| operand.val == parameter.name)
+            ) {
+                return Err("变参只能整组转发，不能逐项判空".to_owned());
+            }
             return Ok(());
         }
         if expression.is_leaf() {
@@ -3880,10 +3658,8 @@ impl<'a> ParameterPaths<'a> {
 
 fn check_parameter_paths(
     function: &Func,
-    functions: &[Func],
     signature: &mut ast::FuncSig,
     scope: &dyn Fn(&str, bool, usize) -> PathScope,
-    resolve: &dyn Fn(&str) -> InplaceCallee,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> bool {
     let mut paths = ParameterPaths::new(function, signature, scope);
@@ -3900,23 +3676,14 @@ fn check_parameter_paths(
             } else {
                 paths.read(expression, PathScope::Value, Access::Read)?;
             }
-            let callee = resolve(&expression.call_name());
             for (index, output) in instruction.writes.iter().enumerate() {
-                let inplace = match &callee {
-                    InplaceCallee::Unit(target) => {
-                        functions[*target].sig.returns.get(index).is_some_and(|p| p.inplace)
-                    }
-                    InplaceCallee::Marks(marks) => marks.get(index) == Some(&true),
-                    InplaceCallee::Unknown => false,
-                };
-                let access = if inplace { Access::Inplace } else { Access::Write };
                 let required = match expression.op.as_str() {
                     "kvspace/cpdir" => PathScope::Tree,
                     "kvspace/cp" | "xvaluehead/setlangtype" => PathScope::Key,
                     name if expression.call_kind == ast::CallKind::Rwfunc => scope(name, true, index),
                     _ => PathScope::Value,
                 };
-                paths.check(output, access, required)?;
+                paths.check(output, Access::Write, required)?;
             }
             Ok(())
         };

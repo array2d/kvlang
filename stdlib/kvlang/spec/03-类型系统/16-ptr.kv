@@ -94,7 +94,7 @@ kvlang 指针的 body 是**目标 key 路径**，但目标本身的形态有两�
 x:int64 = 42
 p:*int64 = vthread/_abskey(x)
 *p = 100
-_println(x)
+println(x)
 ```
 
 以上程序打印 `100`。指针保存原键的二进制路径。要查看帧目录文本，调用 `vthread/_stackkey()`。

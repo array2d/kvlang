@@ -12,34 +12,34 @@
 def test() -> () {
 	t0:int64 = time/_now()
 	add_r:int64 = 10 + 3
-	_println("add:", add_r)
+	println("add:", add_r)
 
 	sub_r:int64 = 10 - 3
-	_println("sub:", sub_r)
+	println("sub:", sub_r)
 
 	mul_r:int64 = 10 × 3
-	_println("mul:", mul_r)
+	println("mul:", mul_r)
 	mul_r2:int64 = 10 × 3
-	_println("mul(×):", mul_r2)
+	println("mul(×):", mul_r2)
 
 	div_r:int64 = 10 ÷ 3
-	_println("div:", div_r)
+	println("div:", div_r)
 	div_r2:int64 = 10 ÷ 3
-	_println("div(÷):", div_r2)
+	println("div(÷):", div_r2)
 
 	mod_r:int64 = 10 % 3
-	_println("mod:", mod_r)
+	println("mod:", mod_r)
 
 	pow_r:float64 = _pow(2.0, 5.0)
-	_println("pow:", pow_r)
+	println("pow:", pow_r)
 
 	sqrt_r:float64 = _sqrt(144.0)
-	_println("sqrt:", sqrt_r)
+	println("sqrt:", sqrt_r)
 	sqrt_r2:float64 = √(144.0)
-	_println("sqrt(√):", sqrt_r2)
+	println("sqrt(√):", sqrt_r2)
 
 	t1:int64 = time/_now()
 	delta:int64 = t1 - t0
 	ns:int64 = delta
-	_println("__bench_ns:", ns)
+	println("__bench_ns:", ns)
 }

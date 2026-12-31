@@ -36,12 +36,12 @@ def print_sequence(*'[int64]'int64 #source, *int64 #sequence_length) -> () {
 		val:int64 = (*source)/{i1}
 		k:int64 = 0
 		while (k < cnt) {
-			_print(val)
+			print(val)
 			k = k + 1
 		}
 		i = i + 2
 	}
-	_println()
+	println()
 }
 
 def copy_sequence(*'[int64]'int64 #source, *int64 #length) -> (*'[int64]'int64 #destination) {

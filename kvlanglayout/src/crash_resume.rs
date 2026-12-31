@@ -72,9 +72,10 @@ const OPAQUE: OpSpec = OpSpec {
 };
 
 pub const OP_TABLE: &[(&str, OpSpec)] = &[
-    ("println", NO_WRITE),
-    ("print", NO_WRITE),
-    ("cerr", NO_WRITE),
+    ("stdio/printf", NO_WRITE),
+    ("stdio/readline", VOLATILE),
+    ("stdio/write", NO_WRITE),
+    ("stdio/writeerror", NO_WRITE),
     ("copy", spec(WriteMode::Whole, Store::Both)),
     ("add", WHOLE),
     ("sub", WHOLE),
@@ -113,6 +114,7 @@ pub const OP_TABLE: &[(&str, OpSpec)] = &[
     ("ndarray/numel", WHOLE),
     ("ndarray/set", spec(WriteMode::Partial, Store::Both)),
     ("map/new", CREATE_GROUP),
+    ("map/nextindex", HEAP_READ),
     ("struct/new", CREATE_GROUP),
     ("xvalue/bodylen", WHOLE),
     ("string/set", spec(WriteMode::Partial, Store::Both)),
@@ -256,7 +258,7 @@ pub struct StepInput {
 
 pub struct ParamInfo {
     pub name: String,
-    pub inplace: bool,
+    pub reads_output: bool,
     pub value: bool,
 }
 
@@ -781,7 +783,7 @@ fn synthetic_positions(
             Callee::Unverified(_) => true,
             Callee::Unit(g) => {
                 sums[*g].reads_wparam.get(j).copied().unwrap_or(true)
-                    || units[*g].writes.get(j).map(|p| p.inplace).unwrap_or(true)
+                    || units[*g].writes.get(j).map(|p| p.reads_output).unwrap_or(true)
             }
             Callee::Store(_) | Callee::Unknown(_) => true,
         })
@@ -1409,10 +1411,10 @@ mod tests {
         }
     }
 
-    fn p(name: &str, inplace: bool) -> ParamInfo {
+    fn p(name: &str, reads_output: bool) -> ParamInfo {
         ParamInfo {
             name: name.to_string(),
-            inplace,
+            reads_output,
             value: true,
         }
     }

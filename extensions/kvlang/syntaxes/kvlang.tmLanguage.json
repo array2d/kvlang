@@ -63,7 +63,7 @@
     },
     {
       "name": "keyword.declaration.kvlang",
-      "match": "\\b(?:def|optional|inplace)\\b(?!/)"
+      "match": "\\b(?:def|optional)\\b(?!/)|\\b(?:[rR][wW]?|[wW])(?=\\s+(?!in\\b)[\\p{L}_*'\\[/])"
     },
     {
       "name": "storage.type.kvlang",

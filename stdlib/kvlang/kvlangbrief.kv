@@ -3,28 +3,28 @@ lib kvlang/ {
 
 生成独立程序时，给出一个顶层入口 `def main() -> () { … }`。按需在入口前定义类型、辅助函数或库。宿主调用 `/lib/main`，源码末尾省去 `main()`。若宿主只接收一个函数，把全部逻辑写进 main。默认仅输出源码，不加解释和围栏。
 
-下面每个 kv 代码块都是独立程序。默认已登记仓库自带的读写码。只调用已登记的名称和本次定义的函数。函数内通过形参访问外部数据，禁止写死全局数据键。
+下面每个 kv 代码块都是独立程序。默认已登记仓库自带的读写码并加载 `stdlib/print.kv`。只调用已登记的名称和本次定义的函数。函数内通过形参访问外部数据，禁止使用签名中未声明的绝对路径。
 
 ## 表达式和类型
 
 局部变量首次写入时声明类型，标量同时给初值，如 `count:int64 = 0`。写入一律用 `目标 = 表达式`。`->` 只分隔定义中的读形参和写形参。后续写同一键省略类型。每行一条语句。
 `for (value in numbers)` 自动声明循环变量 `value`。循环体内同一处带类型的声明可以每轮执行。累加器放在循环前初始化。
 常用类型有 `int64`、`float64`、`bool`。布尔值写 `true` 或 `false`。整数写 `2`，浮点数写 `2.0`。算术两侧类型一致，混算前显式用 `_float64` 或 `_int64` 转换。乘除用 `× ÷`，整数除法向零截断，取余用 `%`。平方根用 `_sqrt`，参数是 float64。
-比较用 `== != < <= > >=`，逻辑用 `&& || !`。条件写在圆括号内。调用时用逗号分隔实参。`_println` 在各输出值之间加一个空格，最后换行。
+比较用 `== != < <= > >=`，逻辑用 `&& || !`，`&&` 和 `||` 从左向右短路求值。条件必须是 `bool`。`_assert(condition)` 在条件为假时停止并保留调用栈。调用时用逗号分隔实参。标准库函数 `print` 连续输出，`println` 在各值之间加一个空格，最后换行。两者接受可格式化的单值，包括数值数组。组要先取成员，指针要先解引用。
 
 ```kv
 def main() -> () {
     distance:int64 = 15
     duration:int64 = 4
     speed:float64 = _float64(distance) ÷ _float64(duration)
-    _println(distance ÷ duration, speed, _sqrt(2.25))
+    println(distance ÷ duration, speed, _sqrt(2.25))
 }
 ```
 输出 `3 3.75 1.5`。
 
 ## 函数读写调用方的原键
 
-普通函数（rwfunc）写作 `def 名称(读参) -> (写参) { … }`。读写形参都写 `*类型 #别名`。`#` 标记参数别名，别名只指称参数位，函数体用 `*别名` 读写或继续传递调用方的键。调用时按位置填实参。读参只读。普通写参只写，正常返回前必须写入每个已绑定的普通写参。累加先用局部变量，最后写出。提前退出用 `return`，结果经写参传出。
+普通函数（rwfunc）写作 `def 名称(读参) -> (写参) { … }`。别名形参写 `*类型 #别名`。`#` 标记参数别名，别名只指称参数位，函数体用 `*别名` 读写或继续传递调用方的键。调用时按位置填实参。读参只读。只要可能写入就放到写侧。普通函数省略修饰时，布局器会推导读写契约。提前退出用 `return`，结果经写参传出。
 库名以 `/` 结尾。调用名写完整路径，去掉开头的 `/lib/`。末段以 `_` 开头的是读写码（rwkernel），照原名调用。`.kv` 文件只写 kvlang 源码，读写码由外部登记。
 
 ```kv
@@ -46,18 +46,21 @@ lib statistics/ {
 def main() -> () {
     numbers:[]int64 = [8, -1, 0, 3]
     (count:int64, total:int64) = statistics/positives(numbers)
-    _println(count, total)
+    println(count, total)
 }
 ```
 输出 `2 11`。
 
 ## 原地修改和可选参数
 
-需要读旧值再写回时，只在写侧声明一次 `inplace`，调用时把已有键放到等号左侧。同一调用内，一个键只能出现在一侧，读参可以重复，写参至多一次。
+固定路径形参直接写绝对路径，如 `int64 /counter`、`/lib/`。不用 `#`、`*` 或 `optional`。`kvlang run` 按入口签名绑定。函数体逐层声明并显式传入同一路径。
+更新已有键时，调用方将它放在等号左侧。同一调用内，一个键只能出现在一侧，读参可以重复，写参至多一次。
+
+读侧标记为 `r` 或 `R`，写侧为 `w`、`W`、`rw`、`rW`、`Rw`、`RW`。小写允许发生，大写要求每条正常返回路径至少发生一次。先写后读也算读。标记写在 `optional` 之后、类型之前。手写读写码由作者声明，默认左 `r` 右 `W`。
 只有 `optional` 位可以不绑定，原位写 `_`，末位也要保留。用 `isnullptr(别名)` 判断未绑定，别名不带 `#` 或 `*`。未绑定时禁止解引用。
 
 ```kv
-def increase(optional *int64 #amount) -> (inplace *int64 #balance, optional *int64 #previous) {
+def increase(optional *int64 #amount) -> (*int64 #balance, optional *int64 #previous) {
     if (!isnullptr(previous)) { *previous = *balance }
     if (isnullptr(amount)) {
         *balance = *balance + 1
@@ -70,7 +73,7 @@ def main() -> () {
     balance:int64 = 10
     (balance, _) = increase(_)
     (balance, before:int64) = increase(4)
-    _println(before, balance)
+    println(before, balance)
 }
 ```
 输出 `11 15`。
@@ -91,7 +94,7 @@ def area(*Rectangle/ #shape) -> (*int64 #result) {
 
 def report(*Rectangle/ #shape) -> () {
     size:int64 = area(*shape/)
-    _println((*shape)/width, size)
+    println((*shape)/width, size)
 }
 
 def main() -> () {
@@ -123,7 +126,7 @@ def main() -> () {
     totals/:'[]char/utf32'int64 = {}
     label:[]char/utf32 = "math"
     totals/{label} = sum
-    _println(count, totals/math)
+    println(count, totals/math)
 }
 ```
 输出 `2 42`。
@@ -139,7 +142,7 @@ def main() -> () {
     start:int64 = string/_find(text, "夏")
     part:[]char/utf32 = string/_slice(text, start, 3)
     message:[]char/utf32 = string/_concat(part, "两季")
-    _println(string/_len(text), start, message)
+    println(string/_len(text), start, message)
 }
 ```
 输出 `4 1 夏秋两季`。
@@ -157,7 +160,7 @@ def main() -> () {
     matrix = ndarray/_set(4, 50)
     matrix = ndarray/_reshape(2, 3)
     shape:[]int64 = ndarray/_shape(matrix)
-    _println(source[4], shape[0], shape[1], matrix[1, 1])
+    println(source[4], shape[0], shape[1], matrix[1, 1])
 }
 ```
 输出 `10 2 3 50`。
@@ -171,7 +174,7 @@ def main() -> () {
     data/:map = json/_from(r#"{"score":7}"#)
     score:int64 = data/score
     text:[]char/utf32 = json/_to(data/)
-    _println(score, text)
+    println(score, text)
 }
 ```
 输出 `7 {"score":7}`。
@@ -186,19 +189,20 @@ def milliseconds int64
 def main() -> () {
     delay:milliseconds = 25
     kind:[]char/utf8 = xvalue/_langtype(delay)
-    _println(kind, xvalue/_bodylen(delay))
+    println(kind, xvalue/_bodylen(delay))
 }
 ```
 输出 `milliseconds 8`。
 
 ## 按需查阅
 
-- `line:[]char/utf32 = _input(prompt)` 读取一行。`_print` 直接输出各参数，不加空格或换行。
+- 用 `print(prompt)` 输出提示，再用 `(line:[]char/utf32, hasline:bool) = stdio/_readline()` 读一行。空行的 `hasline` 为 `true`，输入结束时为 `false`。
+- `stdio/printerror` 和 `stdio/printerrorln` 写标准错误，分隔和换行规则分别与 `print` 和 `println` 相同。`stdio/_printf("%03d", 9)` 向标准输出写入 `009`。
 - `if` 可接 `else if` 和 `else`。循环支持 `break` 和 `continue`。
 - 整数用 `_abs(value)`、`_min(left, right)`、`_max(left, right)`。浮点用 `_pow(base, exponent)`、`_exp(value)`、`_log(value)`。时间戳用 `timestamp:int64 = time/_now()`，单位为纳秒。
 - `string/_cmp(left, right) == 0` 判断内容相等。`string/_formatint(value, 10)` 生成十进制文本。
 - `pointer:*int64 = vthread/_abskey(value)` 取得当前帧局部 int64 键的路径，`*pointer` 访问原键。用 `vthread/_vid()` 和 `vthread/_stackid()` 获取线程号和帧号。
-- `kvlang/_vet(source)` 检查源码，成功返回 `"ok"`。`kvlang/_format(source)` 格式化，`kvlang/_layout(source)` 将源码布局到当前 KVSpace。`definition/:map = kvlang/_function("main")` 读取已布局的函数定义。`kvlang/_printstack(vthread/_vid())` 返回当前调用栈。
+- `kvlang/_vet(source)` 检查源码，成功返回 `"ok"`。`kvlang/_format(source)` 格式化，在声明了写参 `/lib/` 的函数内，用 `(/lib/, status:[]char/utf32) = kvlang/_layout(source)` 将源码布局到当前 KVSpace。`definition/:map = kvlang/_function("main")` 读取已布局的函数定义。`kvlang/_printstack(vthread/_vid())` 返回当前调用栈。
 - 宿主文件接口用 `bytes:[]uint8 = networld/fs/_read(path, start, length)` 和 `written:int64 = networld/fs/_write(path, bytes)`，以字节计数。用 `text:[]char/utf8 = ndarray/_reinterpret(bytes)` 读取 UTF-8 编码的字节。
 - `(status:uint8, output:[]char/utf32, _) = networld/proc/_exec(arguments/, environment/)` 运行宿主程序并捕获标准输出。两个输入都用 `'[int64]'[]char/utf32` 位置型 map，`arguments/0` 是程序名。
 - `response:[]char/utf32 = http/_call(method, header, url, body)` 的四个读参均为 `[]char/utf32`。
@@ -211,6 +215,7 @@ def main() -> () {
 ```sh
 store="shm://$(mktemp -d)/library"
 bin/rwkernellayout "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
+bin/kvlanglayout stdlib/print.kv "$store" >/dev/null
 bin/kvlanglayout main.kv "$store" >/dev/null
 bin/kvlang run "$store" /lib/main
 ```

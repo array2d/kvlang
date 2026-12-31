@@ -28,8 +28,8 @@ def gray_code(*int64 #n) -> () {
 	while (i < total) {
 		g:int64 = i ^ (i ÷ 2)
 		g_m:int64 = i ^ (i ÷ 2)
-		_println(g_m)
-		_println(g)
+		println(g_m)
+		println(g)
 		i = i + 1
 	}
 }

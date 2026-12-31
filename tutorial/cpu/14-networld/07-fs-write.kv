@@ -29,10 +29,10 @@ def read_text(*[]char/utf32 #p) -> (*[]char/utf32 #s, *int64 #n) {
 def test() -> () {
 	p:[]char/utf32 = "kvlang_fs_write.txt"
 	wn:int64 = write_text(p, "hello")
-	_println("write=", wn)
+	println("write=", wn)
 	an:int64 = append_text(p, " world")
-	_println("append=", an)
+	println("append=", an)
 	(txt:[]char/utf32, sz:int64) = read_text(p)
-	_println("size=", sz)
-	_println("text=", txt)
+	println("size=", sz)
+	println("text=", txt)
 }

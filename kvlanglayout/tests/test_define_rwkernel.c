@@ -188,12 +188,12 @@ int main(int argc, char **argv) {
 
     const char *writes3[] = {"int64"};
     const uint8_t optional[] = {KVLANG_PARAMETER_OPTIONAL};
-    const uint8_t update[] = {KVLANG_PARAMETER_OPTIONAL | KVLANG_PARAMETER_INPLACE};
+    const uint8_t update[] = {KVLANG_PARAMETER_OPTIONAL | KVLANG_PARAMETER_READ_WRITE};
     CHECK(define_rwkernel(dsn, "t/_ip", reads1, 1, writes3, 1, update, NULL, 0, err, sizeof err) == -1,
-          "读参不能标记 inplace");
+          "读参不能标记 rW");
     memset(err, 0, sizeof err);
     CHECK(define_rwkernel(dsn, "t/_ip", reads1, 1, writes3, 1, optional, update, 0, err, sizeof err) == 0,
-          "带 inplace 的声明应成功: %s", err);
+          "带 rW 的声明应成功: %s", err);
     {
         void *kv = kv_connect(dsn);
         if (kv) {
@@ -204,6 +204,33 @@ int main(int argc, char **argv) {
         }
     }
 
+    const uint8_t required_read = KVLANG_PARAMETER_REQUIRED_READ;
+    const uint8_t conditional_write = KVLANG_PARAMETER_CONDITIONAL_WRITE;
+    CHECK(define_rwkernel(dsn, "t/_invalid", reads1, 1, writes1, 1, &conditional_write, NULL, 0, err, sizeof err) == -1,
+          "读参不能标记 w");
+    CHECK(define_rwkernel(dsn, "t/_invalid", reads1, 1, writes1, 1, NULL, &required_read, 0, err, sizeof err) == -1,
+          "写参不能只声明 R");
+    const char *write_types[] = {"int64", "int64", "int64", "int64"};
+    const uint8_t write_flags[] = {
+        conditional_write, KVLANG_PARAMETER_READ_WRITE | conditional_write,
+        KVLANG_PARAMETER_READ_WRITE | conditional_write | required_read, KVLANG_PARAMETER_READ_WRITE | required_read
+    };
+    CHECK(define_rwkernel(dsn, "t/_effects", reads1, 1, write_types, 4, &required_read, write_flags, 0, err, sizeof err) == 0,
+          "声明 R、w、rw、Rw、RW 失败: %s", err);
+    {
+        void *library = kv_connect(dsn);
+        CHECK(library, "未能打开参数表");
+        if (library) {
+            int line = 0;
+            expect_slot(library, "/lib/t/_effects/.param/@[2]int32:0,-1", "int64", required_read, &line);
+            for (int index = 0; index < 4; ++index) {
+                char path[64];
+                snprintf(path, sizeof path, "/lib/t/_effects/.param/@[2]int32:0,%d", index + 1);
+                expect_slot(library, path, "int64", write_flags[index], &line);
+            }
+            kv_close(library);
+        }
+    }
     const char *reads_multi[] = {"int64", "[]char/utf8"};
     memset(err, 0, sizeof err);
     CHECK(define_rwkernel(dsn, "t/_va", reads_multi, 2, writes1, 1, NULL, NULL, 1, err, sizeof err) == 0,

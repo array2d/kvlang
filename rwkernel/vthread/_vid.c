@@ -1,4 +1,4 @@
-// def vthread/_vid() -> (uint64 #id)
+// def vthread/_vid() -> (W uint64 #id)
 #include "../rwkernel_slot.h"
 
 static int rwkernel_vthread_vid(const RWKernelCall *call) {

@@ -104,7 +104,7 @@ kvlang/
 ### 安装
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/array2d/kvlang/master/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/array2d/kvlang/main/install.sh | sh
 ```
 
 安装程序按平台选择 `linux-x86_64` 或 `darwin-arm64` 的**最新**发布包。Linux 装到 `/usr`，macOS 装到 `/usr/local`。使用 `libv9` 的版本在启动时会加载 LLVM 和 Clang，纯解释执行也需要安装匹配的动态库。
@@ -128,6 +128,7 @@ make kvlanglayout rwkernellayout runtimec3 v9 KVSPACE_SRC="$KVSPACE_SRC"
 ```bash
 store="shm://$(mktemp -d)/library"
 bin/rwkernellayout "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
+bin/kvlanglayout stdlib/print.kv "$store" >/dev/null
 bin/kvlanglayout tutorial/cpu/01-basics/hello.kv "$store"
 bin/kvlang run "$store" /lib/test
 ```
@@ -163,14 +164,14 @@ lib main/ {
         *c = *a + *b
     }
 
-    def add_to(*int64 #delta) -> (inplace *int64 #total) {
+    def add_to(*int64 #delta) -> (*int64 #total) {
         *total = *total + *delta
     }
 }
 ```
 
-- **普通写参只写。** `add` 读取 `*a` 和 `*b`，通过 `*c` 写出和。调用方可以提供一个尚未赋值的输出槽。
-- **原地读写用 `inplace`。** `add_to` 只在写参侧声明一次 `inplace *int64 #total`，关键字放在类型前。`*total = *total + *delta` 在同一条指令中读取旧值并写回新值。
+- **只写结果。** `add` 读取 `*a` 和 `*b`，每条正常返回路径都写入 `*c`，输出推导为 `W`。
+- **原键读写。** `add_to` 只在写侧声明一次 `total`。每条正常返回路径都读取并写入该键，布局器推导为 `RW`。
 
 ```kv
 def test() -> () {
@@ -189,7 +190,7 @@ def test() -> () {
 4. 每条指令一行最清晰；`;` 与换行等价（`a = 1; b = 2` 合法）。
 5. 行注释用 `//`，可嵌套的块注释用 `/* */`。签名中的 `#参数名` 写在类型之后。
 6. 字符串只有 `"…"`（转义）和 `r"…"` / `r#"…"#`（原始）。没有 `"""` 三引号、没有反引号。
-7. 读参只读，普通写参只写。原地更新时，调用方先初始化该值，函数只在写参侧声明一次，例如 `inplace *int64 #total`。
+7. 读参只读，可能更新的键只在写侧声明一次。普通函数的读写契约由布局器推导，显式标记必须可证明。
 8. 数组类型带 `[]` 前缀，如 `a:[]int64 = [1, 2, 3]`。组名一律以 `/` 结尾，类型引用和实参也一样。空映射必须标明类型，如 `d/:'[]char/utf32'int64 = {}`。
 9. `+` 只允许同类：字符+字符=拼接，数值+数值=相加；`"标签" + 数字` 会 TypeError。带标签打印用多参数：`println("answer =", n)`（自动空格）。
 10. 函数通过写参传出结果。`def f(*int64 #x) -> (*int64 #result) { *result = *x + 1 }` 的调用 `y:int64 = f(3)` 将 4 写入 `y`。
@@ -206,7 +207,7 @@ def test() -> () {
         total = total + i
         i = i + 1
     }
-    _println(total)
+    println(total)
 }
 ```
 
@@ -222,7 +223,7 @@ total = main/add_to(5)
 
 调用时把写参按声明顺序放在 `=` 左侧，读参放在括号内。多写参用逗号分隔，未绑定的可选参数用 `_` 占位。KVSpace 的参数轴保持读参为负、写参为正。
 
-**读参只读**，通过别名、成员或下标访问时也一样。原地修改数组或映射时，只把它列在写参侧，在类型前加 `inplace`。同一条指令必须读写该槽，也可以把更新交给声明了 `inplace` 的被调用函数。
+**读参只读**，通过别名、成员或下标访问时也一样。读侧允许 `r`、`R`，写侧允许 `w`、`W`、`rw`、`rW`、`Rw`、`RW`。小写表示允许，大写还要求每条正常返回路径对已绑定键至少执行一次该操作。手写读写码默认左 `r` 右 `W`。先写后读也算读。
 
 ### 类型
 
@@ -238,7 +239,7 @@ def example() -> () {
     numeric:float8/e4m3 = 56.0
     raw:uint8 = 56
     raw:float8/e4m3 = xvalue/_setlangtype()
-    _println(xvalue/_bodylen(x), xvalue/_bodylen(v))
+    println(xvalue/_bodylen(x), xvalue/_bodylen(v))
 }
 ```
 
@@ -258,7 +259,7 @@ def test() -> () {
     other:[]int64 = ndarray/_copy(values)
     other = ndarray/_set(1, 99)
     axes:[]int64 = ndarray/_shape(other)
-    _println(values[1], other[1], ndarray/_numel(other), axes[0])
+    println(values[1], other[1], ndarray/_numel(other), axes[0])
 }
 ```
 
@@ -276,7 +277,7 @@ def test() -> () {
     value:int64 = names/{key}
     numbers/:'int64'int64 = {}
     numbers/200 = value
-    _println(numbers/200)
+    println(numbers/200)
 }
 ```
 
@@ -295,7 +296,7 @@ def set_point(*int64 #x, *int64 #y) -> (*Point/ #point) {
 }
 def test() -> () {
     p/:Point/ = set_point(3, 4)
-    _println(p/x, p/y)
+    println(p/x, p/y)
 }
 ```
 
@@ -348,15 +349,21 @@ return                      // 无返回值
 **`time/` / `time/duration/` / `random/`：** `now` `sub` `add` `before` `after`；`nanos` `millis` `seconds` `minutes` `hours` 及各 `as_*` 形式；`uint64` `int63` `intn`
 **`vthread/`**  `_abskey` `_stackid` `_stackkey` `_vid`
 
-`runtimec3` 只访问 KVSpace。宿主在 CPU 上执行终端操作。
+`runtimec3` 只访问 KVSpace。宿主通过 `stdio/` 处理标准流。加载 [stdlib/print.kv](stdlib/print.kv) 后，`print` 和 `println` 写标准输出，`stdio/printerror` 和 `stdio/printerrorln` 写标准错误。
 
 ```kv
-print(x,…)              // 无空格、无换行
-println(x,…)            // 空格分隔、换行
-cerr(x,…)               // 同 println，写 stderr
-printf(fmt,…)           // C 风格：%d %i %u %o %x %X %f %e %g %c %s %%；不换行
-line = input(prompt)   // 读一行 stdin
+def test() -> () {
+    print("name? ")
+    (line:[]char/utf32, hasline:bool) = stdio/_readline()
+    if (hasline) {
+        println("Hello", line)
+    } else {
+        stdio/printerrorln("End of input")
+    }
+}
 ```
+
+`stdio/_readline()` 去掉行尾换行符。空行返回 `("", true)`，输入结束返回 `("", false)`，读取错误会中止执行。需要用 C 风格格式串写标准输出时，调用 `stdio/_printf`。
 
 按不同元素类型解释相同字节使用 `ndarray/_reinterpret`，字符串转码使用 `string/_encode`。[标准库](stdlib/) 用 KVLang 组合这些操作。
 
@@ -366,7 +373,7 @@ line = input(prompt)   // 读一行 stdin
 def test() -> () {
     s:[]char/utf32 = "hello"
     n:int64 = string/_len(s)
-    _println(n)                  // 5
+    println(n)                  // 5
 
     a:[]int64 = [1,2,3,4]
     acc:int64 = 0
@@ -376,12 +383,12 @@ def test() -> () {
         acc = acc + e
         i = i + 1
     }
-    _println(acc)                // 10
+    println(acc)                // 10
 
     d/:'[]char/utf32'int64 = {}
     d/a = 10
     x:int64 = d/a
-    _println(x)                  // 10
+    println(x)                  // 10
 }
 ```
 

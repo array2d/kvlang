@@ -7,7 +7,7 @@
 //   L2 int: 42
 //   L2 path-like: /lib
 def show(*[]char/utf32 #x, *[]char/utf32 #tag) -> () {
-	_println(*tag, *x)
+	println(*tag, *x)
 }
 
 def show2(*[]char/utf32 #x, *[]char/utf32 #tag) -> () {
@@ -19,7 +19,7 @@ def show3(*[]char/utf32 #x, *[]char/utf32 #tag) -> () {
 }
 
 def showi(*int64 #n) -> () {
-	_println("L2 int:", *n)
+	println("L2 int:", *n)
 }
 
 def showi2(*int64 #n) -> () {
