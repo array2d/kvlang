@@ -428,8 +428,8 @@ static int execute(KVLangRuntime *runtime, const Invocation *invocation, const c
             case -ENOTCONN: reason = "start kvlang holder for this KVSpace [device-holder]"; break;
             case -EIDRM: reason = "the CUDA allocation is no longer held [stale-device-memory]"; break;
             case -EBUSY: reason = "virtual thread is in use [vthread-busy]"; break;
-            case -EMSGSIZE: reason = "input logical width does not match [n]bit [bit-width]"; break;
-            case -EILSEQ: reason = "xvalue/_setlangtype requires matching local storage [langtype-mismatch]"; break;
+            case -EMSGSIZE: reason = "input encoding width does not match [n]bit [bit-width]"; break;
+            case -EILSEQ: reason = "xvalue/_setlangtype requires matching local storage and a valid target encoding [langtype-mismatch]"; break;
             case -EPROTOTYPE: reason = "_copy requires identical concrete types and shapes [copy-type]"; break;
             case -EXDEV: reason = "tensor storage mismatch, use cuda/_h2d for CUDA or cuda/_d2h for CPU [tensor-storage]"; break;
             case -ENODATA: reason = "required output was not written before return [missing-write]"; break;

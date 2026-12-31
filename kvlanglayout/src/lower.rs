@@ -2815,25 +2815,12 @@ fn check_literal(target: &str, expression: &Expr, diagnostics: &mut Vec<Diagnost
     true
 }
 
-fn field_scalar(kind: &str, value: Option<&Expr>) -> Result<Vec<u8>, String> {
-    let invalid = || format!("invalid default for {kind}");
-    let text = value.map_or("0", |expression| expression.val.as_str());
-    if kind == "bool" {
-        return match value {
-            None => Ok(vec![0]),
-            Some(expression) if expression.is_leaf() && expression.quote == 0 => {
-                text.parse::<bool>().map(|flag| vec![u8::from(flag)]).map_err(|_| invalid())
-            }
-            _ => Err(invalid()),
-        };
+fn field_scalar(kind: &str, value: &Expr) -> Result<Vec<u8>, String> {
+    match value.lit {
+        LitKind::LitBool if kind == "bool" => Ok(vec![u8::from(value.val == "true")]),
+        LitKind::LitInt | LitKind::LitFloat if kind != "bool" => builtin::number_body(&value.val, kind),
+        _ => Err(format!("invalid default for {kind}")),
     }
-    if value.is_some_and(|expression| !matches!(expression.lit, LitKind::LitInt | LitKind::LitFloat)) {
-        return Err(invalid());
-    }
-    if value.is_none() && builtin::is_float_kind(kind) {
-        return builtin::number_body("0.0", kind);
-    }
-    builtin::number_body(text, kind)
 }
 
 pub(crate) fn field_body(
@@ -2867,7 +2854,7 @@ pub(crate) fn field_body(
         });
     }
     let array = ty.starts_with('[');
-    let (dimensions, mut kind) = super::kvkind::parse_langtype(ty);
+    let (dimensions, element) = super::kvkind::parse_langtype(ty);
     if array && !ty.starts_with("[]") &&
         (dimensions.is_empty() || dimensions.len() > 64 || dimensions.iter().any(|size| *size <= 0))
     {
@@ -2877,21 +2864,33 @@ pub(crate) fn field_body(
         let (_, bytes) = super::langtype::value_size(ty.strip_prefix("[]").unwrap_or(ty), parent).ok_or_else(invalid)?;
         return Ok(if array { Vec::new() } else { vec![0; bytes as usize] });
     };
-    if let Some(element) = super::langtype::named_element(ty) {
-        super::langtype::representation(element, parent, |base| base.clone_into(&mut kind))?;
-    }
-    if !array { return field_scalar(&kind, default); }
+    let mut kind = std::borrow::Cow::Borrowed(element.as_str());
+    let width = super::langtype::representation(&element, parent, |base| {
+        if !base.starts_with('[') { kind = std::borrow::Cow::Owned(base.to_owned()); }
+    })?;
+    if !array { return field_scalar(&kind, value); }
     if dimensions.is_empty() { return Err(invalid()); }
     let count = dimensions.iter().try_fold(1usize, |count, size| count.checked_mul(*size as usize)).ok_or_else(invalid)?;
-    let zero = field_scalar(&kind, None)?;
-    if count > u32::MAX as usize / zero.len() { return Err(invalid()); }
+    let size = (count as u64).checked_mul(width).ok_or_else(invalid)?.div_ceil(8);
+    let size = u32::try_from(size).map_err(|_| invalid())? as usize;
     match (value.op.as_str(), value.args.len()) {
-        ("[]", 0) => Ok(zero.repeat(count)),
-        ("[...]", 1) => Ok(field_scalar(&kind, value.args.first())?.repeat(count)),
+        ("[]", 0) => Ok(vec![0; size]),
+        ("[...]", 1) => {
+            let unit = field_scalar(&kind, &value.args[0])?;
+            if width != 4 { return Ok(unit.repeat(count)); }
+            let mut bytes = vec![unit[0] | (unit[0] << 4); size];
+            if count % 2 == 1 { bytes[size - 1] = unit[0]; }
+            Ok(bytes)
+        }
         ("[]", length) if length == count => {
-            let mut bytes = Vec::with_capacity(count * zero.len());
-            for element in &value.args {
-                bytes.extend(field_scalar(&kind, Some(element))?);
+            let mut bytes = Vec::with_capacity(size);
+            for (index, element) in value.args.iter().enumerate() {
+                let unit = field_scalar(&kind, element)?;
+                if width == 4 && index % 2 == 1 {
+                    bytes[index / 2] |= unit[0] << 4;
+                } else {
+                    bytes.extend(unit);
+                }
             }
             Ok(bytes)
         }

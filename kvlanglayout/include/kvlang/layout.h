@@ -36,7 +36,7 @@ int kvlangLayoutPrintstack(uint64_t vid, const char *connection, char *output,
 typedef size_t (*KVLangTypeParent)(const void *context, const uint8_t *name, size_t length, const uint8_t **parent);
 int kvlangLayoutCanReinterpret(const void *context, KVLangTypeParent parent,
                                 const uint8_t *source, size_t source_length,
-                                const uint8_t *target, size_t target_length, uint32_t body_length);
+                                const uint8_t *target, size_t target_length, const uint8_t *body, uint32_t body_length);
 int kvlangLayoutValueSize(const void *context, KVLangTypeParent parent, const uint8_t *actual, size_t length,
                           uint64_t *bits, uint32_t *bytes);
 typedef bool (*KVLangParentVisitor)(void *context, const uint8_t *name, size_t length, const uint8_t *parent, size_t size);

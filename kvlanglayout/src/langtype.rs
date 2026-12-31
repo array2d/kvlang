@@ -48,7 +48,7 @@ fn valid_shape(s: &str) -> bool {
     known_kind(s)
 }
 
-pub(crate) fn valid_scalar(kind: &str) -> bool {
+fn valid_scalar(kind: &str) -> bool {
     kind == "bool" || super::builtin::is_num_kind(kind)
 }
 
@@ -115,8 +115,7 @@ pub(crate) fn bit_width(target: &str) -> Option<BitWidth> {
 
 pub(crate) fn scalar_bits(kind: &str) -> Option<u64> {
     Some(match kind {
-        "bool" => 1,
-        "char/utf8" | "char/ascii" => 8,
+        "bool" | "char/utf8" | "char/ascii" => 8,
         "float16" | "bfloat16" => 16,
         "float32" | "char/utf32" => 32,
         "float64" | "time" => 64,
@@ -163,7 +162,6 @@ pub(crate) fn representation(
 struct Representation {
     array: bool,
     dynamic: bool,
-    boolean: bool,
     width: u64,
     bits: u64,
 }
@@ -175,11 +173,8 @@ fn value_representation(
         Some((shape, element)) => (Some(shape), element),
         None => (None, actual),
     };
-    let mut boolean = element == "bool";
-    let width = representation(element, parent, |name| {
-        visit(name);
-        boolean |= name == "bool";
-    }).ok()?;
+    visit(element);
+    let width = representation(element, parent, visit).ok()?;
     let mut bits = width;
     let mut dynamic = false;
     if let Some(dimensions) = shape {
@@ -190,13 +185,13 @@ fn value_representation(
             }
         }
     }
-    Some(Representation { array: shape.is_some(), dynamic: dynamic && bits != 0, boolean, width, bits })
+    Some(Representation { array: shape.is_some(), dynamic: dynamic && bits != 0, width, bits })
 }
 
 impl Representation {
     fn bytes(&self) -> Option<u32> {
         if self.dynamic { return None; }
-        u32::try_from(if self.boolean { self.bits } else { self.bits.div_ceil(8) }).ok()
+        u32::try_from(self.bits.div_ceil(8)).ok()
     }
 }
 
@@ -208,15 +203,17 @@ pub(crate) fn reinterpret_target(source: &str, target: &str) -> String {
     target.to_owned()
 }
 
-pub(crate) fn reinterpret_size(
-    source: &str, target: &str, mut parent: impl FnMut(&str) -> Option<String>,
-) -> Option<u32> {
+pub(crate) fn can_reinterpret(
+    source: &str, target: &str, mut parent: impl FnMut(&str) -> Option<String>, body: Option<&[u8]>,
+) -> bool {
     fn shape(kind: &str) -> Option<&str> { kind.split_once(']').map(|(dimensions, _)| dimensions) }
-    if shape(source) != shape(target) { return None; }
-    let current = value_representation(source, &mut parent, |_| {})?;
-    let next = value_representation(target, parent, |_| {})?;
-    if current != next { return None; }
-    current.bytes()
+    if shape(source) != shape(target) { return false; }
+    let Some(current) = value_representation(source, &mut parent, |_| {}) else { return false; };
+    let Some(size) = current.bytes() else { return false; };
+    let mut boolean = false;
+    let next = value_representation(target, parent, |name| boolean |= name == "bool");
+    next == Some(current) && body.is_none_or(|bytes|
+        bytes.len() == size as usize && (!boolean || bytes.iter().all(|&value| value <= 1)))
 }
 
 pub(crate) fn value_size(actual: &str, parent: impl FnMut(&str) -> Option<String>) -> Option<(u64, u32)> {
@@ -250,9 +247,7 @@ pub(crate) fn read_constraint(
         return (value.bits == bits).then_some(Proven);
     }
     if !bits.is_multiple_of(value.bits) { return None; }
-    Some(if value.boolean {
-        BodyLength(bits)
-    } else if value.width.is_multiple_of(8) {
+    Some(if value.width.is_multiple_of(8) {
         BodyLength(bits / 8)
     } else {
         PackedBits(bits)

@@ -832,7 +832,7 @@ fn emit_node(sb: &mut String, node: &PkgNode, indent: &str) {
             item.push_str(comment);
             item.push('\n');
         }
-        item.push_str(&format!("{indent}def {} = {}", declaration.name, declaration.parent));
+        item.push_str(&format!("{indent}def {} {}", declaration.name, declaration.parent));
         items.push(item);
     }
     for d in &node.structs {

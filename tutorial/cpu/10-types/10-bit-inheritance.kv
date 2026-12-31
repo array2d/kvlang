@@ -7,14 +7,10 @@
 //   float8/e4m3 1
 //   1.0
 //   4607182418800017408
-def float8/e4m3 = uint8
+def float8/e4m3 [8]bit
 
 def Sample/ {
-	encoded:float8/e4m3 = 56
-}
-
-def read_byte(*uint8 #value) -> () {
-	inspect(*value)
+	encoded:float8/e4m3 = 1.0
 }
 
 def payload_size(*[]bit #value) -> (*int64 #bytes) {
@@ -27,7 +23,7 @@ def inspect(*[]bit #value) -> () {
 	_println(kind, bytes)
 }
 
-def one_bit(*[1]bit #value) -> () {
+def byte_width(*[8]bit #value) -> () {
 	inspect(*value)
 }
 
@@ -36,16 +32,17 @@ def word(*[64]bit #value) -> () {
 }
 
 def test() -> () {
-	one_bit(true)
+	byte_width(true)
 	word(42)
 	word(3.5)
 	text:[2]char/utf8 = "hi"
 	inspect(text)
 	matrix:[2,2]int64 = [1, 2, 3, 4]
 	inspect(matrix)
-	x:float8/e4m3 = 56
+	x:uint8 = 56
+	xvalue/_setlangtype() -> x:float8/e4m3
 	_copy(x) -> encoded:float8/e4m3
-	read_byte(encoded)
+	byte_width(encoded)
 	bits:int64 = 4607182418800017408
 	xvalue/_setlangtype() -> bits:float64
 	_println(bits)

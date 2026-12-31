@@ -1278,7 +1278,7 @@ jobs:
           def relay(*int64 #source) -> (*int64 #target) {
               increment(*source) -> *target
           }
-          def types/weights/float8/e4m3 = uint8
+          def types/weights/float8/e4m3 [8]bit
           def change_type() -> () {
               x:int64 = 4607182418800017408
               xvalue/_setlangtype() -> x:float64
@@ -3825,8 +3825,8 @@ jobs:
                   assert execute("sizes") == "-1 0 1 8 8"
                   failed = subprocess.run(["bin/kvlang", "run", store, "/lib/wrong_width"], text=True, capture_output=True)
                   assert failed.returncode and "[bit-width]" in failed.stderr and not failed.stdout, failed
-              layout("""def time/duration = int64
-              def time/millis = time/duration
+              layout("""def time/duration int64
+              def time/millis time/duration
               def Clock/ { start:time/millis = 42 }
               def add_second(*int64 #start) -> (*int64 #end) { *start + 1000 -> *end }
               def advance(*time/duration #start) -> (*int64 #end) { add_second(*start) -> *end }
@@ -3841,22 +3841,45 @@ jobs:
               assert execute("clock") == "1050 time/millis"
               assert compile_code("advance_and_measure") == f"/lib/_advance_and_measure/{processor}"
               assert execute("clock") == "1050 time/millis"
-              layout("""def toggle = bool
+              layout("""def toggle bool
               def Tensor/ {
                   mask:[13]toggle
                   other:[14]toggle
                   weights:[4,7]float8/e4m3
-                  packed:[3]float4/e2m1
-                  same_bytes:[4]float4/e2m1
+                  packed:[3]PackedWeight
+                  same_bytes:[4]PackedWeight
               }
-              def float8/e4m3 = uint8
-              def float4/e2m1 = [4]bit
+              def float8/e4m3 [8]bit
+              def float4/e2m1 [4]bit
+              def PackedWeight float4/e2m1
               def same_type() -> () {
-                  raw:float8/e4m3 = 56
+                  raw:float8/e4m3 = 1.0
                   _copy(raw) -> encoded:float8/e4m3
-                  tensor:[2,2]float8/e4m3 = [0, 56, 128, 255]
+                  tensor:[2,2]float8/e4m3 = [0.0, 1.0, -0.0, 56.0]
                   _copy(tensor) -> output:[2,2]float8/e4m3
                   _println(xvalue/_langtype(encoded), measured(encoded), xvalue/_langtype(output), measured(output))
+              }
+              def encoded_values() -> () {
+                  numeric:float8/e4m3 = 56.0
+                  xvalue/_setlangtype() -> numeric:uint8
+                  raw:uint8 = 56
+                  xvalue/_setlangtype() -> raw:float8/e4m3
+                  xvalue/_setlangtype() -> raw:uint8
+                  flag:bool = true
+                  xvalue/_setlangtype() -> flag:uint8
+                  xvalue/_setlangtype() -> flag:bool
+                  scale:float4/e2m1 = 1.5
+                  values:[3]PackedWeight = [1.0,-1.0,2.0]
+                  _copy(values) -> result:[3]PackedWeight
+                  _println(numeric, raw, flag, measured(scale), packed_size(result))
+              }
+              def bad_boolean() -> () {
+                  x:uint8 = 2
+                  xvalue/_setlangtype() -> x:bool
+              }
+              def bad_booleans() -> () {
+                  x:[3]uint8 = [0,1,2]
+                  xvalue/_setlangtype() -> x:[3]toggle
               }
               def change_representation() -> () {
                   x:int64 = 4607182418800017408
@@ -3886,22 +3909,22 @@ jobs:
                   start:time/millis = 42
                   _println(relay_number(start))
               }
-              def copy_packed(*[]float4/e2m1 #x) -> (*[]float4/e2m1 #y) { _copy(*x) -> *y }
+              def copy_packed(*[]PackedWeight #x) -> (*[]PackedWeight #y) { _copy(*x) -> *y }
               def wrong_shape() -> () {
                   t/:Tensor/ = {}
                   copy_packed(t/packed) -> t/same_bytes
               }
               def twelve_bits(*[12]bit #x) -> (*int64 #size) { measured(*x) -> *size }
-              def check_packed(*[]float4/e2m1 #x, *bool #check) -> (*int64 #size) {
+              def check_packed(*[]PackedWeight #x, *bool #check) -> (*int64 #size) {
                   if (*check) { twelve_bits(*x) -> *size } else { measured(*x) -> *size }
               }
-              def packed_size(*[]float4/e2m1 #x) -> (*int64 #size) { check_packed(*x, true) -> *size }
+              def packed_size(*[]PackedWeight #x) -> (*int64 #size) { check_packed(*x, true) -> *size }
               def wrong_packed() -> () {
                   t/:Tensor/ = {}
                   _println(check_packed(t/same_bytes, false))
                   _println(packed_size(t/same_bytes))
               }
-              def checked_mask(*[13]bit #input) -> (*int64 #size) { measured(*input) -> *size }
+              def checked_mask(*[104]bit #input) -> (*int64 #size) { measured(*input) -> *size }
               def mask_size(*[]toggle #input) -> (*int64 #size) { checked_mask(*input) -> *size }
               def matrix_size(*[4,?]float8/e4m3 #input) -> (*int64 #size) { measured(*input) -> *size }
               def mask() -> () {
@@ -3918,6 +3941,13 @@ jobs:
                           assert compile_code(name) == f"/lib/_{name}/{processor}"
                       assert compile_code("_copy") == f"/lib/_copy/{processor}"
                   assert execute("same_type") == "float8/e4m3 1 [2,2]float8/e4m3 4"
+                  assert execute("encoded_values") == "102 56 true 1 2"
+                  for name, original in (("bad_boolean", "uint8"), ("bad_booleans", "[3]uint8")):
+                      failure = subprocess.run(["bin/kvlang", "run", store, "/lib/" + name], text=True, capture_output=True)
+                      assert failure.returncode and "[langtype-mismatch]" in failure.stderr, failure
+                      identifier = re.search(r"vid=(\d+)", failure.stderr)[1]
+                      attributes = command("bin/kvspace", "attr", f"/vthread/@uint64:{identifier}/@uint32:1/x")
+                      assert "data=" + original.encode().hex() in attributes, attributes
                   result = subprocess.run(["bin/kvlang", "run", store, "/lib/change_representation", "--steps=1"],
                                           text=True, capture_output=True, check=True)
                   identifier = re.search(r"paused vid=(\d+)", result.stderr)[1]
@@ -3936,15 +3966,15 @@ jobs:
                   assert execute("mask") == "13 28 [4,7]float8/e4m3 2"
                   assert not execute("bad_mask", success=False)
                   assert execute("wrong_packed", success=False) == "2"
-              command("bin/kvspace", "del", "/lib/float4/e2m1")
-              layout("def float4/e2m1 = uint8")
+              command("bin/kvspace", "del", "/lib/PackedWeight")
+              layout("def PackedWeight uint8")
               assert not execute("mask", success=False)
               assert execute("clock") == "1050 time/millis"
               command("bin/kvspace", "del", "/lib/time/duration")
-              layout("def time/duration = float64")
+              layout("def time/duration float64")
               assert not execute("clock", success=False)
               command("bin/kvspace", "del", "/lib/time/duration")
-              layout("def time/duration = int64")
+              layout("def time/duration int64")
               assert execute("clock") == "1050 time/millis"
           PROOF
           python3 -B - <<'BENCHMARK'

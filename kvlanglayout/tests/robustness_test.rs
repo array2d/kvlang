@@ -364,7 +364,7 @@ fn struct_defaults_preserve_typed_paths_and_element_bytes() {
     for invalid in [
         "*int64=/data/x", "*int64=\"relative\"", "*int64=\"/@int64:bad\"", "*int64=\"None\"",
         "[2]int64=[1]", "[2]uint8=[0,256]", "[2]int64=[4,other]", "[2]int64=[4,1.5]",
-        "[2]bool=[true,2]", "[]char/ascii=\"汉\"", "[2]Point=[1,2]", "float16=0.5",
+        "[2]bool=[true,2]", "[]char/ascii=\"汉\"", "[2]Point=[1,2]", "float16=1",
         "int64=9223372036854775808", "uint64=18446744073709551616",
     ] {
         let bad = format!("def Point/ {{\nfield:{invalid}\n}}\n");

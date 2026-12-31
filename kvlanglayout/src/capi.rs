@@ -506,12 +506,14 @@ pub unsafe extern "C" fn kvlangLayoutValueSize(
 #[no_mangle]
 pub unsafe extern "C" fn kvlangLayoutCanReinterpret(
     context: *const std::ffi::c_void, parent: TypeParent,
-    source: *const u8, source_length: usize, target: *const u8, target_length: usize, body_length: u32,
+    source: *const u8, source_length: usize, target: *const u8, target_length: usize,
+    body: *const u8, body_length: u32,
 ) -> c_int {
-    if source.is_null() || target.is_null() { return 0; }
+    if source.is_null() || target.is_null() || body.is_null() { return 0; }
     let text = |data, length| std::str::from_utf8(std::slice::from_raw_parts(data, length));
     let (Ok(source), Ok(target)) = (text(source, source_length), text(target, target_length)) else { return 0 };
-    c_int::from(crate::langtype::reinterpret_size(source, target, type_parent(context, parent)) == Some(body_length))
+    let bytes = std::slice::from_raw_parts(body, body_length as usize);
+    c_int::from(crate::langtype::can_reinterpret(source, target, type_parent(context, parent), Some(bytes)))
 }
 
 #[no_mangle]

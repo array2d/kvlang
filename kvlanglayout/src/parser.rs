@@ -516,9 +516,25 @@ impl Parser {
             file.structs.push(StructDecl { comments, name: format!("{name}/"), pkg, fields });
             return;
         }
-        if self.peek().kind == Kind::Arrow && self.peek().value == "=" {
+        let next = self.peek();
+        if next.kind == Kind::Arrow {
+            self.error_at(next.pos, format!("类型定义写作 def {name} 父类型，不能使用 {}", next.value));
             self.advance();
+            self.parse_type_raw();
+            return;
+        }
+        if matches!(next.kind, Kind::Ident | Kind::LBrack) {
+            let leaf_token = self.peek_at(-1);
             let parent = self.parse_type_raw();
+            let last = self.peek_at(-1);
+            if next.pos.col == leaf_token.pos.col + leaf_token.value.len() as i32 {
+                self.error_at(next.pos, format!("类型定义写作 def {name} {parent}，名称和父类型之间需要空白"));
+            }
+            if last.pos.col + last.value.len() as i32 != next.pos.col + parent.len() as i32
+                || !matches!(self.peek().kind, Kind::Newline | Kind::Comment | Kind::RBrace | Kind::EOF)
+            {
+                self.error_at(next.pos, format!("def {name} 只能指定一个完整的父类型"));
+            }
             let qualified = super::keytree::qualified_name(package, &name);
             if is_kernel || super::langtype::named_element(&qualified).is_none() {
                 self.error_at(position, format!("不能重新定义类型 {name}"));

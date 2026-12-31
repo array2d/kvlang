@@ -549,7 +549,7 @@ static int set_local_langtype(Frame *frame) {
     Slice source = {plan.data + 2, plan.length - 2};
     if (!same_bytes(source, value.type) || target.length > count(plan.data) ||
         !kvlangLayoutCanReinterpret(frame, type_parent, source.data, source.length,
-                                    target.data, target.length, value.body.length)) return -EILSEQ;
+                                    target.data, target.length, value.body.data, value.body.length)) return -EILSEQ;
     uint8_t *wire = (uint8_t *)value.body.data - KVSPACE_XVALUE_HEAD_LEN;
     kvspaceXvalueHead *header = (kvspaceXvalueHead *)wire;
     uint64_t total = kvspaceXvalueHeadTotalLen(header);

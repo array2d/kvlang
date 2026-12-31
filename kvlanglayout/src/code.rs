@@ -189,6 +189,10 @@ impl Externals<'_> {
             let mut current = name;
             while let Some(declaration) = pending.remove(current) {
                 let parent = &self.parents[current];
+                if let Some(format) = builtin::float_format(current) {
+                    let expected = format!("[{}]bit", format.width);
+                    if parent != &expected { return Err(format!("def {current} 必须直接继承 {expected}")); }
+                }
                 if let Some(existing) = stored_parent(self.store, current) {
                     if existing != *parent {
                         return Err(format!("{current} 已继承 {existing}，不能改为 {parent}"));
@@ -1039,7 +1043,7 @@ fn collect_funcs(
         let kind = ffi::wire_langtype(&v);
         if kind.as_deref() == Some(kvkind::KIND_DEF_LANGTYPE) {
             if let Some(parent) = kvkind::def_param_full(&v) {
-                decls.push(format!("{key} def {sub_pkg} = {}", parent.ty));
+                decls.push(format!("{key} def {sub_pkg} {}", parent.ty));
             }
         }
         if kv.langtype_of(&dir_sub) == kvkind::KIND_DEF_STRUCT {
@@ -2011,8 +2015,8 @@ fn specialize_local(
                 if local.addressed { return Err(error("已取址，不能改变类型".into())); }
                 local.change = Some(row);
                 let target = super::langtype::reinterpret_target(current, declared);
-                if super::langtype::reinterpret_size(current, &target, |key| external.parent(key)).is_none() {
-                    return Err(error(format!("{current} 与 {declared} 的逻辑位数、存储布局或形状不一致")));
+                if !super::langtype::can_reinterpret(current, &target, |key| external.parent(key), None) {
+                    return Err(error(format!("{current} 与 {declared} 的编码位宽、存储布局或形状不一致")));
                 }
                 target
             } else if local.kind == 0 {
@@ -2474,11 +2478,12 @@ fn typed_literal(
         [argument] if expression.call_kind == ast::CallKind::Rwkernel && expression.call_name() == "_copy" => argument,
         _ => expression,
     };
-    let named = super::langtype::named_element(target).is_some();
+    let accepts_literal = |kind: &str| kind == "bool" || builtin::is_int_kind(kind)
+        || builtin::float_format(kind).is_some() || super::langtype::named_element(kind).is_some();
     let mut kind = target.clone();
     if literal.is_array_literal() {
         let Some((shape, element)) = target.split_once(']') else { return Ok(None) };
-        if !named && (!super::langtype::valid_scalar(element) || matches!(element, "int64" | "float64")) {
+        if matches!(element, "int64" | "float64") || !accepts_literal(element) {
             return Ok(None);
         }
         if matches!(shape, "[" | "[+") {
@@ -2488,7 +2493,7 @@ fn typed_literal(
             return Ok(Some((kind, Vec::new())));
         }
     } else if !literal.is_leaf() || !matches!(literal.lit, ast::LitKind::LitInt | ast::LitKind::LitFloat | ast::LitKind::LitBool)
-        || !(named || builtin::is_num_kind(target) || target == "bool")
+        || !accepts_literal(target)
     {
         return Ok(None);
     }
