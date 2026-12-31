@@ -1384,6 +1384,7 @@ fn condition_branches(condition: &Instruction, yes: &str, no: &str, labels: &mut
 
 pub struct SourceLangtypes {
     entries: HashMap<String, String>,
+    pub variadic: Option<String>,
 }
 
 impl SourceLangtypes {
@@ -1394,7 +1395,9 @@ impl SourceLangtypes {
                 entries.insert(parameter.name.clone(), parameter.declared_type());
             }
         }
-        Self { entries }
+        let variadic = sig.params.last().filter(|parameter| parameter.ty.ends_with("..."))
+            .map(|parameter| format!("*{}", parameter.name));
+        Self { entries, variadic }
     }
 
     pub fn merged_under(&self, declared: &HashMap<String, String>) -> HashMap<String, String> {
@@ -3346,6 +3349,7 @@ pub(crate) fn parameter_base(text: &str) -> String {
     if text.starts_with('/') {
         return text.to_string();
     }
+    let text = text.strip_suffix("...").unwrap_or(text);
     let base = super::keytree::split_member(text).map_or(text, |(base, _)| base).trim();
     let trimmed_star = base.trim_start_matches('*').trim();
     let base = if !trimmed_star.starts_with('[') {
@@ -3540,6 +3544,9 @@ impl<'a> ParameterPaths<'a> {
                 } else {
                     &mut self.signature.returns[index]
                 };
+                if parameter.ty.ends_with("...") && text != format!("*{root}...") {
+                    return Err(format!("变参 {root} 只能用 *{root}... 整组转发"));
+                }
                 if scope > parameter.scope && base_is_path_string(&parameter.ty) {
                     if scope > PathScope::Key {
                         return Err(format!("参数 {root} 的路径范围不足，需要 #{root}{}", scope.suffix()));
@@ -3579,6 +3586,11 @@ impl<'a> ParameterPaths<'a> {
         use PathScope::*;
         let operation = expression.op.as_str();
         if operation == "isnullptr" {
+            if self.signature.dynamic() && expression.args.first().is_some_and(|operand|
+                self.signature.params.last().is_some_and(|parameter| operand.val == parameter.name)
+            ) {
+                return Err("变参只能整组转发，不能逐项判空".to_owned());
+            }
             return Ok(());
         }
         if expression.is_leaf() {

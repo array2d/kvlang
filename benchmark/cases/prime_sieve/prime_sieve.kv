@@ -37,14 +37,14 @@ def test() -> () {
 	(primes, count:int64) = prime_sieve(__SCALE__)
 	t1:int64 = time/_now()
 	ns:int64 = t1 - t0
-	_println("primes up to", __SCALE__)
+	println("primes up to", __SCALE__)
 	index:int64 = 0
 	while (index < count) {
 		prime:int64 = primes[index]
-		_println("  prime:", prime)
+		println("  prime:", prime)
 		index = index + 1
 	}
-	_println("total primes up to", __SCALE__, "=", count)
-	_println("__bench_ns:", ns)
-	_println("__bench_input: N=__SCALE__")
+	println("total primes up to", __SCALE__, "=", count)
+	println("__bench_ns:", ns)
+	println("__bench_input: N=__SCALE__")
 }

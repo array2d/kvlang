@@ -20,7 +20,7 @@ def payload_size(*[]bit #value) -> (*int64 #bytes) {
 def inspect(*[]bit #value) -> () {
 	kind:[]char/utf8 = xvalue/_langtype(*value)
 	bytes:int64 = payload_size(*value)
-	_println(kind, bytes)
+	println(kind, bytes)
 }
 
 def byte_width(*[8]bit #value) -> () {
@@ -45,7 +45,7 @@ def test() -> () {
 	byte_width(encoded)
 	bits:int64 = 4607182418800017408
 	bits:float64 = xvalue/_setlangtype()
-	_println(bits)
+	println(bits)
 	bits:int64 = xvalue/_setlangtype()
-	_println(bits)
+	println(bits)
 }

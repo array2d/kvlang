@@ -9,7 +9,7 @@ def test() -> () {
     members/:'[int64]'int64 = map/from_ndarray(values)
     members/5 = 50
     members/ = map/append(60)
-    _println(kvspace/_listlen(members/), members/6)
+    println(kvspace/_listlen(members/), members/6)
 }
 ```
 

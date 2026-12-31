@@ -119,6 +119,7 @@ int kvlang_cuda_detach(KVLangRuntime *runtime);
 int yieldvthread(KVLangRuntime *runtime, uint64_t identifier);
 int claimvthread(KVLangRuntime *runtime, uint64_t identifier);
 int interruptvthread(KVLangRuntime *runtime, uint64_t identifier, int status);
+int bindhostcall(KVLangRuntime *runtime, uint64_t identifier, KVLangSlice *name, uint16_t *reads, uint16_t *writes);
 int bindhostoperand(KVLangRuntime *runtime, uint64_t identifier, int column, KVLangSlot *operand, KVLangBinding *binding);
 int completehostcall(KVLangRuntime *runtime, uint64_t identifier, int status);
 int runvthread(KVLangRuntime *runtime, uint64_t identifier);

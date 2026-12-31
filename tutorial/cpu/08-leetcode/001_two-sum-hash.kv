@@ -59,6 +59,6 @@ def test() -> () {
 	(left:int64, right:int64) = two_sum(a, 9)
 	(other_left:int64, other_right:int64) = two_sum2(a, 9)
 	if (left == other_left && right == other_right) {
-		_println("[", left, ",", right, "]")
+		println("[", left, ",", right, "]")
 	}
 }

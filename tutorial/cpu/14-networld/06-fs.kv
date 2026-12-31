@@ -17,6 +17,6 @@ def test() -> () {
 	p:[]char/utf32 = "kvlangfs_demo.txt"
 	written:int64 = networld/fs/writetext(p, "hello kvlang")
 	(s:[]char/utf8, n:int64) = read_text(p)
-	_println("size=", n)
-	_println("text=", s)
+	println("size=", n)
+	println("text=", s)
 }

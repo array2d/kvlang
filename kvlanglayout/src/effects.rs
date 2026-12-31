@@ -135,7 +135,9 @@ fn steps(unit: &Prepared, functions: &HashMap<String, usize>, signatures: &lower
                     _ => false,
                 } { continue; }
                 let Some(parent) = slot(operand) else { continue };
-                let child = if reading { index } else { declared.map_or(reads.len(), |sig| sig.params.len()) + index };
+                let child = if reading {
+                    declared.filter(|signature| signature.dynamic()).map_or(index, |signature| index.min(signature.params.len() - 1))
+                } else { declared.map_or(reads.len(), |sig| sig.params.len()) + index };
                 let parameter = declared.and_then(|sig| if reading {
                     sig.params.get(index).or_else(|| sig.params.last().filter(|p| p.ty.ends_with("...")))
                 } else { sig.returns.get(index) });

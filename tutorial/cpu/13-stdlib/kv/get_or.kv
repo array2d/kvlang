@@ -13,7 +13,7 @@ def get_or(*'[int64]'[]char/utf32 #values, *int64 #key, *[]char/utf32 #fallback)
 
 def test() -> () {
 	values/:'[int64]'[]char/utf32 = {}
-	_println("get_or missing:", get_or(values/, 1, "default_val"))
+	println("get_or missing:", get_or(values/, 1, "default_val"))
 	values/1 = "world"
-	_println("get_or existing:", get_or(values/, 1, "default_val"))
+	println("get_or existing:", get_or(values/, 1, "default_val"))
 }

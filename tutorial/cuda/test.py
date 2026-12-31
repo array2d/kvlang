@@ -176,7 +176,7 @@ def verify_architectures(store, handle, target, compile_cpu):
     }
     def calculate() -> () {
         answer:int64 = total(17, 25)
-        _println(answer)
+        println(answer)
     }'''
 
     def program(source):
@@ -283,7 +283,7 @@ def verify_grouped_entry(store, handle, target):
     caller = """def arithmetic/calculate() -> () {
         value:int64 = arithmetic/forward(40)
         result:int64 = arithmetic/_forward/_add(value, 1)
-        _println(result)
+        println(result)
     }"""
     for program, expected in [(forward + "\n" + caller, "42"), (forward.replace("+ 1", "+ 2"), "43")]:
         subprocess.run([layout, "/dev/stdin", store], input=program, text=True, check=True)
@@ -574,9 +574,9 @@ def select_read(*[4]float64 #data, *bool #element) -> (*int64 #result) {
     if (*element) { *result = _int64((*data)[0]) } else { *result = size_of(*data) }
 }
 def metadata(*[4]float64 #data) -> () {
-    _println(xvalue/_langtype(*data), size_of_tensor(*data), checked_size(*data), select_read(*data, false))
+    println(xvalue/_langtype(*data), size_of_tensor(*data), checked_size(*data), select_read(*data, false))
 }
-def content(*[4]float64 #data) -> () { _println(select_read(*data, true)) }
+def content(*[4]float64 #data) -> () { println(select_read(*data, true)) }
 def copy_tensor(*[4]float64 #source) -> (*[4]float64 #target) { *target = _copy(*source) }
 def host_tensor() -> (*[4]float64 #target) { *target = [1.0, 2.0, 3.0, 4.0] }"""
     subprocess.run([layout, "/dev/stdin", store], input=source, text=True, check=True)
@@ -726,6 +726,7 @@ def run(options, temporary):
     kernels = sorted(directory.glob("_*.cu"))
     examples = []
     subprocess.run([registration, store, "clang", *sorted((project / "rwkernel").rglob("_*.c"))], check=True)
+    subprocess.run([layout, project / "stdlib/print.kv", store], check=True, stdout=subprocess.DEVNULL)
     subprocess.run([registration, store, "nvcc", *kernels], check=True)
     for example in sorted(directory.glob("*.kv")):
         name = example.stem.split("-", 1)[1].replace("-", "_")

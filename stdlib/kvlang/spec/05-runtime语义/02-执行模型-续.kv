@@ -29,9 +29,9 @@ lib kvlang/spec/runtime语义/执行模型_续/ {
 | `vthread/_vid()` | `uint64` | 当前虚拟线程号 |
 
 ```kv
-_println(vthread/_vid(), vthread/_stackid(), vthread/_stackkey())
+println(vthread/_vid(), vthread/_stackid(), vthread/_stackkey())
 stack:[]char/utf32 = kvlang/_printstack(vthread/_vid())
-_print(stack)
+print(stack)
 ```
 
 ### 执行位置

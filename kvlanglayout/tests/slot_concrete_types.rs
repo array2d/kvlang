@@ -1,3 +1,5 @@
+pub mod support;
+
 use kvlanglayout::{init_dirs, kvkind, Kv};
 use std::path::PathBuf;
 use std::process::Command;
@@ -48,14 +50,15 @@ fn compile(tag: &str, src: &str) -> (TempDir, Kv) {
     let file = dir.join("p.kv");
     std::fs::write(&file, src).unwrap();
     let db = format!("shm://{}", dir.join("db").display());
+    let mut kv = Kv::conn(&db);
+    init_dirs(&mut kv).unwrap();
+    support::load_print(&mut kv);
     let out = Command::new(bin()).arg(&file).arg(&db).output().unwrap();
     assert!(
         out.status.success(),
         "layout failed ({tag}): {}",
         String::from_utf8_lossy(&out.stderr)
     );
-    let mut kv = Kv::conn(&db);
-    init_dirs(&mut kv).unwrap();
     (dir, kv)
 }
 

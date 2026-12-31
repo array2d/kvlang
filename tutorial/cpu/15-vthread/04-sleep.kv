@@ -14,6 +14,6 @@ def sleep_at_least(*int64 #milliseconds) -> (*bool #ok) {
 
 def test() -> () {
 	ok:bool = sleep_at_least(10)
-	_print("slept >= 10ms: ")
-	_println(ok)
+	print("slept >= 10ms: ")
+	println(ok)
 }

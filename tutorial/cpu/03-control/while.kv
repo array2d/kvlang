@@ -45,11 +45,11 @@ def sum_odds(*int64 #n) -> (*int64 #total) {
 def test() -> () {
 
 	a:int64 = sum_to(10)
-	_println("sum(1..10) =", a)
+	println("sum(1..10) =", a)
 	b:int64 = first_div7(20)
-	_println("first div7 in [1,20] =", b)
+	println("first div7 in [1,20] =", b)
 	c:int64 = sum_odds(10)
-	_println("sum odds(1..10) =", c)
+	println("sum odds(1..10) =", c)
 	ab:int64 = a + b
 	total:int64 = ab + c
 }

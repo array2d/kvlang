@@ -244,6 +244,7 @@ fn counts_body(nr: i32, nw: i32, flags: u8) -> Result<Vec<u8>, String> {
     Ok(raw)
 }
 
+pub(crate) const FORWARD_READS: u8 = 16;
 pub(crate) const INDIRECT_BINDINGS: u8 = 2;
 pub(crate) const INITIALIZER: u8 = 4;
 const PARAMETER_REFERENCE: u8 = 8;

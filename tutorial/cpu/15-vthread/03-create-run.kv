@@ -3,7 +3,7 @@
 //   hello from vthread
 //   done
 def greet() -> () {
-	_println("hello from vthread")
+	println("hello from vthread")
 }
 
 def test() -> () {
@@ -11,11 +11,11 @@ def test() -> () {
 	(header:[]char/utf32, paused:[]char/utf32, found:bool) = string/cut(diagnostic, "\npaused vid=")
 	identifier:[]char/utf32 = string/trim(paused)
 	if (_int64(start) == 0 && string/empty(initial) && found && string/isdigit(identifier) && string/eq(header, "vid=" + identifier)) {
-		_println("created")
+		println("created")
 		(finish:uint8, output:[]char/utf32, resumed:[]char/utf32) = networld/shell/exec("exec kvlang resume \"$KVSPACE\" " + identifier)
-		_print(output)
+		print(output)
 		if (_int64(finish) == 0 && string/eq(resumed, header + "\n")) {
-			_println("done")
+			println("done")
 		}
 	}
 }

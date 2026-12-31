@@ -1,3 +1,5 @@
+pub mod support;
+
 use kvlanglayout::{compile, init_dirs, kvkind, Kv};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -63,6 +65,9 @@ fn crash_resume_corpus_tally() {
         {
             let mut kv = Kv::conn(&format!("shm://{}/store.shm", dir.display()));
             init_dirs(&mut kv).unwrap();
+            support::load_print(&mut kv);
+            let mut dependencies = Vec::new();
+            records(&mut kv, "/lib/", &mut dependencies);
             match compile(&mut kv, &src) {
                 Err(e) => {
                     failed += 1;
@@ -74,6 +79,7 @@ fn crash_resume_corpus_tally() {
                     let mut found = Vec::new();
                     records(&mut kv, "/lib/", &mut found);
                     for (key, record) in found {
+                        if dependencies.iter().any(|(loaded, _)| *loaded == key) { continue; }
                         functions += 1;
                         let mut parts = record.splitn(3, ':');
                         let state = parts.next().unwrap_or("").to_string();

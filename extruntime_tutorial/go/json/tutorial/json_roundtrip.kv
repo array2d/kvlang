@@ -10,5 +10,5 @@
 def test() -> () {
 	/t = json/_from("{\"a\":[1,{\"b\":\"x\"}],\"list\":[{\"x\":1},{\"y\":2}],\"mixed\":[1,\"a\",true,null,3.14],\"n\":null,\"s\":[\"a\",\"b\"]}")
 	out = json/_to(/t)
-	_println("roundtrip =", out)
+	println("roundtrip =", out)
 }

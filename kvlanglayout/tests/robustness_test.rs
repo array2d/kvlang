@@ -1,3 +1,5 @@
+pub mod support;
+
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -25,6 +27,7 @@ fn store() -> Store {
     let _ = std::fs::remove_dir_all(&dir);
     let mut kv = Kv::conn(&format!("shm://{dir}"));
     init_dirs(&mut kv).unwrap();
+    support::load_print(&mut kv);
     Store { kv, dir }
 }
 
@@ -82,7 +85,7 @@ fn plane(kv: &mut Kv, func: &str) -> BTreeMap<i32, (String, Vec<String>)> {
 
 #[test]
 fn break_continue_outside_loop_is_positioned_error() {
-    let src = "def test() -> () {\n\t_println(\"before\")\n\tbreak\n}\n";
+    let src = "def test() -> () {\n\tprintln(\"before\")\n\tbreak\n}\n";
     assert!(
         has_error_at(src, 3, 2, "break outside loop"),
         "{:?}",
@@ -305,7 +308,7 @@ fn malformed_write_slots_are_errors_not_panics() {
 #[test]
 fn non_expression_in_list_does_not_hang() {
     for src in [
-        "def t() -> () {\n\t_println(q=1)\n}\n",
+        "def t() -> () {\n\tprintln(q=1)\n}\n",
         "def t() -> () {\n\tx = f(a = 1)\n}\n",
         "def t() -> () {\n\tx = json/to(a = 1)\n}\n",
         "def t() -> () {\n\tx = [1, =]\n}\n",
@@ -393,7 +396,7 @@ fn field_defaults_preserve_numeric_categories() {
 #[test]
 fn failed_compile_keeps_previous_function_intact() {
     let mut s = store();
-    compile(&mut s.kv, "def g() -> () {\n\t_println(1)\n}\n").unwrap();
+    compile(&mut s.kv, "def g() -> () {\n\tprintln(1)\n}\n").unwrap();
     let before = s.kv.get_one("/lib/g/.text/@[2]int32:1,0");
     assert!(!before.is_empty());
     let err = compile(&mut s.kv, "def g() -> () {\n\tx:int8 = 300\n}\n").unwrap_err();
@@ -418,7 +421,7 @@ fn failed_compile_keeps_previous_function_intact() {
     assert!(s.kv.get_one("/lib/h/.src").is_empty());
     let err = compile(
         &mut s.kv,
-        "def g() -> () {\n\t_println(2)\n}\ndef h() -> () {\n\tx:int8 = 300\n}\n",
+        "def g() -> () {\n\tprintln(2)\n}\ndef h() -> () {\n\tx:int8 = 300\n}\n",
     )
     .unwrap_err();
     assert!(err.contains("refusing to load"), "{err}");
@@ -437,7 +440,7 @@ fn cli_reports_errors_without_panicking() {
     let f = dir.join("brk.kv");
     std::fs::write(
         &f,
-        "def test() -> () {\n\t_println(\"before\")\n\tbreak\n}\n",
+        "def test() -> () {\n\tprintln(\"before\")\n\tbreak\n}\n",
     )
     .unwrap();
     let bin = env!("CARGO_BIN_EXE_kvlanglayout");

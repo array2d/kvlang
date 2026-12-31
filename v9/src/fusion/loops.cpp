@@ -24,7 +24,7 @@ class Flow {
     const Instruction &instruction(Block *block) const { return function.rows.at(numbers.at(block)); }
 
     bool loopInstruction(const Instruction &step) const {
-        if (step.target == function.name || step.target == "_return") return false;
+        if (step.variadic || step.target == function.name || step.target == "_return") return false;
         if (!primitive(step.target) && !step.function && !step.utf32Access() && !numericConversion(step.target) &&
             !arrayRead(step.target) && step.target != "ndarray/_set" && step.target != "xvalue/_bodylen" &&
             step.implementation != integerMemberLookup &&
@@ -317,6 +317,7 @@ class Flow {
                 const auto &step = instruction(blocked);
                 reject(blocked, !dominance.dominates(header, blocked)
                                   ? "can also be reached outside this loop"
+                              : step.variadic ? "requires runtime dispatch for variadic reads"
                               : step.function ? "requires a recursive frame or non-scalar bindings"
                               : !primitive(step.target) && !step.target.starts_with("ndarray/")
                                   ? "requires runtime dispatch in extracted loops"
@@ -335,7 +336,7 @@ class Flow {
             bool recursive = !function.retained.empty();
             std::set<uint32_t> entries{function.entry};
             auto boundary = [&](const Instruction &step) {
-                return step.target == "_branch" || step.target == "_goto" || step.target == function.name ||
+                return step.variadic || step.target == "_branch" || step.target == "_goto" || step.target == function.name ||
                        (!recursive && !loopInstruction(step));
             };
             for (auto &[row, step] : function.rows)

@@ -59,8 +59,8 @@ def test() -> () {
 	(intervals, count:int64) = merge()
 	index:int64 = 0
 	while (index < count) {
-		_print("[", intervals[index,0], ",", intervals[index,1], "]")
-		_println()
+		print("[", intervals[index,0], ",", intervals[index,1], "]")
+		println()
 		index = index + 1
 	}
 }

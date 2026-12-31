@@ -24,7 +24,7 @@ def reverse_str() -> () {
 	while (i < n) {
 		c:int64 = a[i]
 		s:char/utf32 = string/_char("abcdefghijklmnopqrstuvwxyz", c - 97)
-		_println(s)
+		println(s)
 		i = i + 1
 	}
 }

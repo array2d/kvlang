@@ -33,6 +33,7 @@ fn fresh_kv() -> (TempDirectory, Kv) {
     let store = TempDirectory::new(&format!("issue116_{sequence}"));
     let mut kv = Kv::conn(&store.dsn());
     init_dirs(&mut kv).unwrap();
+    support::load_print(&mut kv);
     (store, kv)
 }
 

@@ -11,5 +11,5 @@ def test() -> () {
 	noenv/:'[int64]'[]char/utf32 = {}
 	args/:'[int64]'[]char/utf32 = {"python3", "-c", "print('python', 2**10)"}
 	code:uint8 = run_proc(args/, noenv/)
-	_println("exit=", code)
+	println("exit=", code)
 }

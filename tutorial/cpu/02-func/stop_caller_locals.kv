@@ -8,14 +8,14 @@
 //   x= 5  w= 16
 def f(*int64 #n) -> (*int64 #r) {
 	*r = *n + 1
-	_println("in f r=", *r)
+	println("in f r=", *r)
 }
 def g(*int64 #n) -> (*int64 #r) {
 	*r = f(*n)
-	_println("in g r=", *r)
+	println("in g r=", *r)
 }
 def leaf(*int64 #n) -> () {
-	_println("leaf n=", *n)
+	println("leaf n=", *n)
 }
 def mid(*int64 #n) -> (*int64 #r) {
 	*r = *n + 1
@@ -26,7 +26,7 @@ def test() -> () {
 	x:int64 = 5
 	y:int64 = x + 2
 	z:int64 = g(y)
-	_println("x=", x, " y=", y, " z=", z)
+	println("x=", x, " y=", y, " z=", z)
 	w:int64 = mid(x)
-	_println("x=", x, " w=", w)
+	println("x=", x, " w=", w)
 }

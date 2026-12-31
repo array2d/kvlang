@@ -12,12 +12,12 @@ def inner(*int64 #n) -> (*int64 #a, *int64 #b) {
 }
 def outer1(*int64 #n) -> (*int64 #a) {
 	(*a, secondary:int64) = inner(*n)
-	_println("outer1 a=", *a)
+	println("outer1 a=", *a)
 	x:int64 = *a + 1
 }
 def outer(*int64 #n) -> (*int64 #a, *int64 #b) {
 	(*a, *b) = inner(*n)
-	_println("outer a=", *a, " b=", *b)
+	println("outer a=", *a, " b=", *b)
 }
 def fib(*int64 #n) -> (*int64 #a, *int64 #b) {
 	if (*n <= 1) {
@@ -33,9 +33,9 @@ def fib(*int64 #n) -> (*int64 #a, *int64 #b) {
 }
 def test() -> () {
 	f1:int64 = outer1(3)
-	_println("f1=", f1)
+	println("f1=", f1)
 	(f:int64, g:int64) = outer(3)
-	_println("f=", f, " g=", g)
+	println("f=", f, " g=", g)
 	(p:int64, q:int64) = fib(10)
-	_println("fib(10) =", p, q)
+	println("fib(10) =", p, q)
 }

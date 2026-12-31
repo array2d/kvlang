@@ -72,8 +72,7 @@ const OPAQUE: OpSpec = OpSpec {
 };
 
 pub const OP_TABLE: &[(&str, OpSpec)] = &[
-    ("println", NO_WRITE),
-    ("print", NO_WRITE),
+    ("stdout/write", NO_WRITE),
     ("cerr", NO_WRITE),
     ("copy", spec(WriteMode::Whole, Store::Both)),
     ("add", WHOLE),

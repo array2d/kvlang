@@ -10,9 +10,9 @@ def build() -> (*'[]char/utf8'int64 #m) {
 def test() -> () {
 	r/:'[]char/utf8'int64 = build()
 	n:int64 = r/{"n"}
-	_println("n =", n)
+	println("n =", n)
 	x:int64 = r/{"x"}
-	_println("x =", x)
+	println("x =", x)
 	miss:bool = r/{"none"} == None
-	_println("miss =", miss)
+	println("miss =", miss)
 }

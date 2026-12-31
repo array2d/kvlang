@@ -37,13 +37,40 @@ static bool vector_of(KVLangSlice type, const char *element) {
     return end && type.data[0] == '[' && slot_is((KVLangSlice){end + 1, type.length - (end + 1 - type.data)}, element);
 }
 
+static int decode_array(HostOperand *operand) {
+    NdarrayShape shape;
+    int status = ndarray_inspect(operand->value, NULL, &shape);
+    if (status) return status;
+    FILE *stream = open_memstream(&operand->text, &operand->length);
+    if (!stream) return -errno;
+    fputc('[', stream);
+    for (size_t index = 0; index < shape.elements; ++index) {
+        char text[64];
+        size_t length;
+        const uint8_t *body = operand->value.body.data + index * shape.width;
+        if (!kvlangXvalueTextFromBytes(shape.element, strlen(shape.element), body, shape.width,
+                                       text, sizeof text, &length, NULL)) {
+            status = -EINVAL;
+            break;
+        }
+        if (index) fputc(',', stream);
+        fwrite(text, 1, length, stream);
+    }
+    fputc(']', stream);
+    if (ferror(stream)) status = -EIO;
+    return fclose(stream) ? -EIO : status;
+}
+
 static int decode_text(HostOperand *operand) {
     KVLangSlot value = operand->value;
+    bool bytes = vector_of(value.type, "uint8") || vector_of(value.type, "char/utf8") || vector_of(value.type, "char/ascii");
+    if (*value.type.data == '[' && !bytes && !slot_string(value))
+        return decode_array(operand);
     size_t capacity = value.body.length + 64;
     operand->text = malloc(capacity);
     if (!operand->text)
         return -ENOMEM;
-    if (vector_of(value.type, "uint8") || vector_of(value.type, "char/utf8") || vector_of(value.type, "char/ascii")) {
+    if (bytes) {
         memcpy(operand->text, value.body.data, value.body.length);
         operand->length = value.body.length;
     } else {
@@ -126,15 +153,17 @@ static int put_text(HostCall *call, const char *text, size_t length) {
     return store_text(call->space, (HostKey){.root = output->binding.path}, text, length);
 }
 
-static int print_values(HostCall *call, FILE *stream, bool line) {
-    for (unsigned i = 0; i < call->reads; ++i) {
-        HostOperand *input = &call->inputs[i];
-        if (i && line && fputc(' ', stream) == EOF)
-            return -EIO;
-        if (fwrite(input->text, 1, input->length, stream) != input->length)
-            return -EIO;
+static int print_values(FILE *stream, const HostOperand *values, unsigned count,
+                        const HostOperand *separator, const HostOperand *ending) {
+    flockfile(stream);
+    for (unsigned index = 0; index < count; ++index) {
+        if (index) fwrite(separator->text, 1, separator->length, stream);
+        fwrite(values[index].text, 1, values[index].length, stream);
     }
-    return (line && fputc('\n', stream) == EOF) || fflush(stream) ? -EIO : 0;
+    fwrite(ending->text, 1, ending->length, stream);
+    int status = fflush(stream) || ferror(stream) ? -EIO : 0;
+    funlockfile(stream);
+    return status;
 }
 
 static bool valid_c_strings(const HostCall *call, unsigned count) {
@@ -220,7 +249,7 @@ static int dispatch(HostCall *call, KVLangSlice name) {
             HostOperand *input = &call->inputs[index];
             if (!input->binding.path.length)
                 continue;
-            if (!accepts_type(type, input->value.type))
+            if (strcmp(type, "[]bit") && !accepts_type(type, input->value.type))
                 return -EINVAL;
             if (*input->value.type.data != '\'' && !slot_is(input->value.type, "map") && !slot_is(input->value.type, "index")) {
                 int status = decode_text(input);
@@ -239,14 +268,11 @@ static int dispatch(HostCall *call, KVLangSlice name) {
 }
 
 static int service(KVLangRuntime *runtime, uint64_t identifier, LayoutLibrary *library, const char *connection) {
-    KVLangSlot operation;
-    int status = bindhostoperand(runtime, identifier, 0, &operation, NULL);
+    KVLangSlice name;
+    uint16_t reads, writes;
+    int status = bindhostcall(runtime, identifier, &name, &reads, &writes);
     if (status)
         return status;
-    const uint8_t *header = operation.body.data;
-    unsigned reads = header[0] | header[1] << 8;
-    unsigned writes = header[2] | header[3] << 8;
-    KVLangSlice name = {header + 5, operation.body.length - 5};
     HostOperand *slots = calloc(reads + writes + 1, sizeof *slots);
     if (!slots)
         return completehostcall(runtime, identifier, -ENOMEM);

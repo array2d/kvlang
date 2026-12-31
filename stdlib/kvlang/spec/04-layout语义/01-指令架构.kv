@@ -45,7 +45,7 @@ def pair(*int64 #n) -> (*int64 #first, *int64 #second) {
     *first, *second = *n, *n + 1
 }
 a:int64, b:int64 = pair(3)
-_println(a, b)
+println(a, b)
 ```
 
 `a:int64, b:int64 = pair(3)` 是一次调用。`3` 占读槽 `[s0,-1]`，`a`、`b` 分别占写槽 `[s0,1]`、`[s0,2]`。写参列表也可以带括号。

@@ -5,10 +5,10 @@
 //   after
 //   42
 def test() -> () {
-  _println("before")
+  println("before")
   y = x       // x 未赋值 → None，y ← None
-  _println(y)     // None → 输出空行
-  _println("after")
+  println(y)     // None → 输出空行
+  println("after")
   x:int64 = 42  // 显式赋值
-  _println(x)
+  println(x)
 }

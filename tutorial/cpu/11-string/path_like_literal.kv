@@ -10,20 +10,20 @@
 def update(*[]char/utf32 #name) -> (*'[]char/utf32'int64 #items) {
     (*items)/{*name} = 7
     result:int64 = (*items)/{*name}
-    _println("via-base=", result)
+    println("via-base=", result)
 }
 
 path:[]char/utf32 = "/tmp/plk.txt"
-_println("p=", path)
+println("p=", path)
 separator:[]char/utf32 = "/"
-_println("sep=", separator)
+println("sep=", separator)
 /tmp/plk/:'[]char/utf32'int64 = {}
 /tmp/plk/data:int64 = 42
 value:int64 = /tmp/plk/data
-_println("v=", value)
+println("v=", value)
 text:[]char/utf32 = "/tmp/plk/data"
-_println("s=", text)
+println("s=", text)
 /tmp/plm/:'[]char/utf32'int64 = {}
 /tmp/plm/ = update("a")
 result:int64 = /tmp/plm/a
-_println("via-abs=", result)
+println("via-abs=", result)

@@ -10,6 +10,7 @@ fn fresh_kv() -> (TempDirectory, Kv) {
     let dir = TempDirectory::new(&format!("read_write_parameter_{}", SEQ.fetch_add(1, Ordering::SeqCst)));
     let mut kv = Kv::conn(&dir.dsn());
     init_dirs(&mut kv).unwrap();
+    support::load_print(&mut kv);
     (dir, kv)
 }
 
@@ -33,6 +34,48 @@ fn markers(kv: &mut Kv, name: &str, columns: &[i32]) -> Vec<&'static str> {
             parameter.effect.map_or(if *column < 0 { "r" } else { "W" }, |effect| effect.marker())
         })
         .collect()
+}
+
+#[test]
+fn variadic_reads_follow_each_original_key() {
+    let (_store, mut library) = fresh_kv();
+    let source = "
+def relay(*int64 #first, *[]bit... #tail) -> () {
+    println(*first, *tail...)
+}
+def pair(*int64 #number, *bool #flag, *float64 #weight) -> () {
+    relay(*number, *flag, *weight)
+}
+def numbers(*int64... #items) -> () {
+    stdout/_write(\",\", \"\", *items...)
+}
+def samples() -> () {
+    println()
+    print(\"literal...\")
+    numbers()
+    numbers(1,2,3)
+    relay(4)
+}";
+    let formatted = format(source).unwrap();
+    compile(&mut library, &formatted).unwrap();
+    assert_eq!(markers(&mut library, "println", &[-1]), ["R"]);
+    assert_eq!(markers(&mut library, "relay", &[-1, -2]), ["R", "R"]);
+    assert_eq!(markers(&mut library, "pair", &[-1, -2, -3]), ["R", "R", "R"]);
+    assert_eq!(library.langtype_of("/lib/relay/.text/@[2]int32:1,0"), "rwfunc");
+    assert_eq!(library.langtype_of("/lib/println/.text/@[2]int32:1,0"), "rwkernel");
+    assert!(printlib(&mut library, "/lib/relay").contains("println(*[0,-1], *[0,-2]...)"));
+    assert!(printlib(&mut library, "/lib/println").contains("stdout/_write(\" \", \"\\n\", *[0,-1]...)"));
+    assert!(library.get_one("/lib/println/.param/@[2]int32:0,-2").is_empty());
+    for body in [
+        "println(*tail)", "println(tail...)", "println(*first...)", "println(*tail..., *first)",
+        "if (isnullptr(tail)) { println() }", "x:int64 = xvalue/_bodylen(*tail...)",
+        "stdout/_write(\"\", *tail...)", "numbers(*tail...)", "numbers(1, true)",
+        "println(_)", "println(None)", "group/:'int64'int64 = {}\nprintln(group/)",
+        "x:int64 = 7\np:*int64 = vthread/_abskey(x)\nprintln(p)",
+    ] {
+        let invalid = format!("def bad(*int64 #first, *[]bit... #tail) -> () {{\n{body}\n}}");
+        assert!(compile(&mut library, &invalid).is_err(), "{invalid}");
+    }
 }
 
 #[test]
@@ -459,7 +502,7 @@ const NATIVE_ACC: &str = "def _native_acc(int64 #d) -> (RW int64 #acc)";
 
 #[test]
 fn crash_resume_separates_self_increment_from_writeback() {
-    let src = "def inc() -> () {\n\tx:int64 = 1\n\tx = x + 1\n\t_println(x)\n}\n";
+    let src = "def inc() -> () {\n\tx:int64 = 1\n\tx = x + 1\n\tprintln(x)\n}\n";
     assert_eq!(verdicts(src, &["inc"]), ["ALWAYS_RESUMABLE"]);
 }
 
@@ -516,7 +559,7 @@ fn crash_resume_plain_unresolved_and_read_write_read() {
         "def plain(*int64 #a) -> (*int64 #r) {\n\tb:int64 = *a + 1\n\t*r = b\n}\n",
         "def unres() -> () {\n\tv:int64 = 0\n\tv = ext/_f(1)\n}\n",
         "def bump() -> (*int64 #acc) {\n\t*acc = *acc + 1\n}\n",
-        "def user() -> () {\n\tv:int64 = 3\n\tv = bump()\n\t_println(v)\n}\n",
+        "def user() -> () {\n\tv:int64 = 3\n\tv = bump()\n\tprintln(v)\n}\n",
     );
     assert_eq!(
         verdicts(src, &["plain", "unres", "user"]),
@@ -532,9 +575,9 @@ fn crash_resume_plain_unresolved_and_read_write_read() {
 fn crash_resume_read_then_overwrite_and_join() {
     let src = concat!(
         "def rto(*int64 #c) -> () {\n\ta:int64 = 1\n\tif (*c > 0) {\n",
-        "\t\tt:int64 = a\n\t\ta = t + 1\n\t\ta = a + t\n\t\t_println(a)\n\t}\n}\n",
+        "\t\tt:int64 = a\n\t\ta = t + 1\n\t\ta = a + t\n\t\tprintln(a)\n\t}\n}\n",
         "def join(*int64 #c) -> () {\n\tx:int64 = 0\n\tif (*c > 0) {\n\t\tx = 5\n",
-        "\t} else {\n\t\tx = 7\n\t}\n\tx = x + 1\n\t_println(x)\n}\n",
+        "\t} else {\n\t\tx = 7\n\t}\n\tx = x + 1\n\tprintln(x)\n}\n",
     );
     assert_eq!(
         verdicts(src, &["rto", "join"]),
@@ -605,7 +648,7 @@ fn store_resident_callees_are_resolved() {
 fn required_reads_ignore_literals_member_keys_and_shadowing() {
     for src in [
         "def f() -> (RW *char/utf8 #acc) {\n\t*acc = \"acc\"\n}\n",
-        "def f(*int64 #d) -> (RW *int64 #acc) {\n\t*acc = _println(\"acc\")\n}\n",
+        "def f(*int64 #d) -> (RW *int64 #acc) {\n\t*acc = println(\"acc\")\n}\n",
         "def S/ {\n\tacc:int64=0\n}\ndef f(*/lib/S/ #q) -> (RW *int64 #acc) {\n\t*acc = (*q)/acc\n}\n",
     ] {
         assert!(diagnostic(src).contains("推导为 W"), "must be rejected as never read: {src}");
@@ -617,14 +660,14 @@ fn required_reads_ignore_literals_member_keys_and_shadowing() {
         diagnostic(shadow)
     );
     let write_shadow =
-        "def f(*[]int64 #d) -> (*int64 #r) {\n\tfor (r in *d) {\n\t\t_print(r)\n\t}\n}\n";
+        "def f(*[]int64 #d) -> (*int64 #r) {\n\tfor (r in *d) {\n\t\tprint(r)\n\t}\n}\n";
     assert!(
         diagnostic(write_shadow).contains("shadows a parameter"),
         "{}",
         diagnostic(write_shadow)
     );
     assert!(!passes(
-        "def f(*[]int64 #d) -> () {\n\tfor (d in *d) {\n\t\t_print(d)\n\t}\n}\n"
+        "def f(*[]int64 #d) -> () {\n\tfor (d in *d) {\n\t\tprint(d)\n\t}\n}\n"
     ));
 }
 

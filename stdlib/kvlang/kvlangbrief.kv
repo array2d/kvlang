@@ -3,21 +3,21 @@ lib kvlang/ {
 
 生成独立程序时，给出一个顶层入口 `def main() -> () { … }`。按需在入口前定义类型、辅助函数或库。宿主调用 `/lib/main`，源码末尾省去 `main()`。若宿主只接收一个函数，把全部逻辑写进 main。默认仅输出源码，不加解释和围栏。
 
-下面每个 kv 代码块都是独立程序。默认已登记仓库自带的读写码。只调用已登记的名称和本次定义的函数。函数内通过形参访问外部数据，禁止使用签名中未声明的绝对路径。
+下面每个 kv 代码块都是独立程序。默认已登记仓库自带的读写码并加载 `stdlib/print.kv`。只调用已登记的名称和本次定义的函数。函数内通过形参访问外部数据，禁止使用签名中未声明的绝对路径。
 
 ## 表达式和类型
 
 局部变量首次写入时声明类型，标量同时给初值，如 `count:int64 = 0`。写入一律用 `目标 = 表达式`。`->` 只分隔定义中的读形参和写形参。后续写同一键省略类型。每行一条语句。
 `for (value in numbers)` 自动声明循环变量 `value`。循环体内同一处带类型的声明可以每轮执行。累加器放在循环前初始化。
 常用类型有 `int64`、`float64`、`bool`。布尔值写 `true` 或 `false`。整数写 `2`，浮点数写 `2.0`。算术两侧类型一致，混算前显式用 `_float64` 或 `_int64` 转换。乘除用 `× ÷`，整数除法向零截断，取余用 `%`。平方根用 `_sqrt`，参数是 float64。
-比较用 `== != < <= > >=`，逻辑用 `&& || !`，`&&` 和 `||` 从左向右短路求值。条件必须是 `bool`。`_assert(condition)` 在条件为假时停止并保留调用栈。调用时用逗号分隔实参。`_println` 在各输出值之间加一个空格，最后换行。
+比较用 `== != < <= > >=`，逻辑用 `&& || !`，`&&` 和 `||` 从左向右短路求值。条件必须是 `bool`。`_assert(condition)` 在条件为假时停止并保留调用栈。调用时用逗号分隔实参。标准库函数 `print` 连续输出，`println` 在各值之间加一个空格，最后换行。两者接受可格式化的单值，包括数值数组。组要先取成员，指针要先解引用。
 
 ```kv
 def main() -> () {
     distance:int64 = 15
     duration:int64 = 4
     speed:float64 = _float64(distance) ÷ _float64(duration)
-    _println(distance ÷ duration, speed, _sqrt(2.25))
+    println(distance ÷ duration, speed, _sqrt(2.25))
 }
 ```
 输出 `3 3.75 1.5`。
@@ -46,7 +46,7 @@ lib statistics/ {
 def main() -> () {
     numbers:[]int64 = [8, -1, 0, 3]
     (count:int64, total:int64) = statistics/positives(numbers)
-    _println(count, total)
+    println(count, total)
 }
 ```
 输出 `2 11`。
@@ -73,7 +73,7 @@ def main() -> () {
     balance:int64 = 10
     (balance, _) = increase(_)
     (balance, before:int64) = increase(4)
-    _println(before, balance)
+    println(before, balance)
 }
 ```
 输出 `11 15`。
@@ -94,7 +94,7 @@ def area(*Rectangle/ #shape) -> (*int64 #result) {
 
 def report(*Rectangle/ #shape) -> () {
     size:int64 = area(*shape/)
-    _println((*shape)/width, size)
+    println((*shape)/width, size)
 }
 
 def main() -> () {
@@ -126,7 +126,7 @@ def main() -> () {
     totals/:'[]char/utf32'int64 = {}
     label:[]char/utf32 = "math"
     totals/{label} = sum
-    _println(count, totals/math)
+    println(count, totals/math)
 }
 ```
 输出 `2 42`。
@@ -142,7 +142,7 @@ def main() -> () {
     start:int64 = string/_find(text, "夏")
     part:[]char/utf32 = string/_slice(text, start, 3)
     message:[]char/utf32 = string/_concat(part, "两季")
-    _println(string/_len(text), start, message)
+    println(string/_len(text), start, message)
 }
 ```
 输出 `4 1 夏秋两季`。
@@ -160,7 +160,7 @@ def main() -> () {
     matrix = ndarray/_set(4, 50)
     matrix = ndarray/_reshape(2, 3)
     shape:[]int64 = ndarray/_shape(matrix)
-    _println(source[4], shape[0], shape[1], matrix[1, 1])
+    println(source[4], shape[0], shape[1], matrix[1, 1])
 }
 ```
 输出 `10 2 3 50`。
@@ -174,7 +174,7 @@ def main() -> () {
     data/:map = json/_from(r#"{"score":7}"#)
     score:int64 = data/score
     text:[]char/utf32 = json/_to(data/)
-    _println(score, text)
+    println(score, text)
 }
 ```
 输出 `7 {"score":7}`。
@@ -189,14 +189,14 @@ def milliseconds int64
 def main() -> () {
     delay:milliseconds = 25
     kind:[]char/utf8 = xvalue/_langtype(delay)
-    _println(kind, xvalue/_bodylen(delay))
+    println(kind, xvalue/_bodylen(delay))
 }
 ```
 输出 `milliseconds 8`。
 
 ## 按需查阅
 
-- `line:[]char/utf32 = _input(prompt)` 读取一行。`_print` 直接输出各参数，不加空格或换行。
+- `line:[]char/utf32 = _input(prompt)` 读取一行。`print` 直接输出各参数，不加空格或换行。
 - `if` 可接 `else if` 和 `else`。循环支持 `break` 和 `continue`。
 - 整数用 `_abs(value)`、`_min(left, right)`、`_max(left, right)`。浮点用 `_pow(base, exponent)`、`_exp(value)`、`_log(value)`。时间戳用 `timestamp:int64 = time/_now()`，单位为纳秒。
 - `string/_cmp(left, right) == 0` 判断内容相等。`string/_formatint(value, 10)` 生成十进制文本。
@@ -214,6 +214,7 @@ def main() -> () {
 ```sh
 store="shm://$(mktemp -d)/library"
 bin/rwkernellayout "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
+bin/kvlanglayout stdlib/print.kv "$store" >/dev/null
 bin/kvlanglayout main.kv "$store" >/dev/null
 bin/kvlang run "$store" /lib/main
 ```

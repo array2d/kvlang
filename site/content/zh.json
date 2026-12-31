@@ -99,7 +99,7 @@
         "featureClass": "feature",
         "title": "结构体",
         "body": "结构体和 map 都是值组，组名以 <code>/</code> 结尾。<code class=\"tok-group\">Point/</code> 定义字段，<code>p/:Point/</code> 声明实例，<code>p/x</code> 访问成员。",
-        "code": "def Point/ {\n\tx:int64=0\n\ty:int64=0\n}\n\ndef test() -> () {\n\tp/:Point/ = {x=3 y=4}\n\t_println(p/x)\n\t_println(p/y)\n\tp/x = 5\n\t_println(p/x)\n}",
+        "code": "def Point/ {\n\tx:int64=0\n\ty:int64=0\n}\n\ndef test() -> () {\n\tp/:Point/ = {x=3 y=4}\n\tprintln(p/x)\n\tprintln(p/y)\n\tp/x = 5\n\tprintln(p/x)\n}",
         "source": "tutorial/cpu/16-runtimec-corpus/member/static_key.kv",
         "language": "kvlang"
       },
@@ -107,7 +107,7 @@
         "featureClass": "feature",
         "title": "map",
         "body": "在 <code class=\"tok-group\">names/</code> 中，单引号内是键类型，后面是值类型。<code>names/{key}</code> 用变量的值选择成员。",
-        "code": "def test() -> () {\n    names/:'[]char/utf32'int64 = {}\n    names/a = 10\n    key:[]char/utf32 = \"a\"\n    value:int64 = names/{key}\n    numbers/:'int64'int64 = {}\n    numbers/200 = value\n    _println(numbers/200)\n}",
+        "code": "def test() -> () {\n    names/:'[]char/utf32'int64 = {}\n    names/a = 10\n    key:[]char/utf32 = \"a\"\n    value:int64 = names/{key}\n    numbers/:'int64'int64 = {}\n    numbers/200 = value\n    println(numbers/200)\n}",
         "source": "stdlib/kvlang/spec/03-类型系统/14-map容器.kv",
         "language": "kvlang"
       },
@@ -171,7 +171,7 @@
       "result": "执行一条指令后，线程暂停并输出 <code>paused vid=1</code>。此时可以在树的第一帧找到 <code>x</code>。最后一条命令恢复执行。",
       "example": {
         "title": "2 · 运行",
-        "code": "store=\"shm://$(mktemp -d)/library\"\nbin/rwkernellayout \"$store\" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c\nbin/kvlanglayout tutorial/cpu/01-basics/hello.kv \"$store\"\nbin/kvlang run \"$store\" /lib/test",
+        "code": "store=\"shm://$(mktemp -d)/library\"\nbin/rwkernellayout \"$store\" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c\nbin/kvlanglayout stdlib/print.kv \"$store\" >/dev/null\nbin/kvlanglayout tutorial/cpu/01-basics/hello.kv \"$store\"\nbin/kvlang run \"$store\" /lib/test",
         "source": "README.md",
         "bodyHtml": "",
         "language": "shell"

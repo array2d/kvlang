@@ -18,19 +18,19 @@ def merge(*List/ #first, *List/ #second, *int64 #firstHead, *int64 #secondHead) 
 	right:int64 = *secondHead
 	while (left != 0 && right != 0) {
 		if ((*first)/values/{left} <= (*second)/values/{right}) {
-			_println((*first)/values/{left})
+			println((*first)/values/{left})
 			left = (*first)/next/{left}
 		} else {
-			_println((*second)/values/{right})
+			println((*second)/values/{right})
 			right = (*second)/next/{right}
 		}
 	}
 	while (left != 0) {
-		_println((*first)/values/{left})
+		println((*first)/values/{left})
 		left = (*first)/next/{left}
 	}
 	while (right != 0) {
-		_println((*second)/values/{right})
+		println((*second)/values/{right})
 		right = (*second)/next/{right}
 	}
 }

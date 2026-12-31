@@ -2,5 +2,6 @@
 #include "kvlang_runtime.h"
 
 static int rwkernel_cerr(HostCall *call) {
-    return print_values(call, stderr, true);
+    static const HostOperand space = {.text = " ", .length = 1}, newline = {.text = "\n", .length = 1};
+    return print_values(stderr, call->inputs, call->reads, &space, &newline);
 }

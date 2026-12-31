@@ -11,13 +11,13 @@ lib math/ {
 
 def test() -> () {
     answer:int64 = math/twice(21)
-    _println(answer)
+    println(answer)
 }
 ```
 
 ## What gets highlighted
 
-- Functions such as `math/twice` and read/write kernels such as `_println` have distinct TextMate scopes.
+- Functions such as `math/twice` and read/write kernels such as `stdout/_write` have distinct TextMate scopes.
 - Structures and maps share a value group scope. Library names, typed paths and parameter names such as `#value` have their own scopes.
 - Types include integers, floating-point formats such as `float4/e2m1`, bit widths and arrays.
 - Editing support includes bracket matching, automatic closing pairs, indentation and nested block comments.

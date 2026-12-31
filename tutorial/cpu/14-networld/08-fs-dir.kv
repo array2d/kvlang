@@ -12,12 +12,12 @@
 def print_dir(*[]char/utf32 #d) -> () {
 	names/:'[int64]'[]char/utf32 = networld/fs/_list(*d)
 	nc:int64 = kvspace/_listlen(names/)
-	_println("count=", nc)
+	println("count=", nc)
 	i:int64 = 0
 	while (i < nc) {
 		key:int64 = kvspace/_listat(names/, i)
 		nm:[]char/utf32 = names/{key}
-		_println("name=", nm)
+		println("name=", nm)
 		i = i + 1
 	}
 }
@@ -33,6 +33,6 @@ def test() -> () {
 	d1:int64 = networld/fs/_del(da)
 	d2:int64 = networld/fs/_del(db)
 	dd:int64 = networld/fs/_del(d)
-	_println("delfile=", d1)
-	_println("deldir=", dd)
+	println("delfile=", d1)
+	println("deldir=", dd)
 }

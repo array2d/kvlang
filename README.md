@@ -128,6 +128,7 @@ Register the C kernels and function definitions in one KVSpace, then run the ent
 ```bash
 store="shm://$(mktemp -d)/library"
 bin/rwkernellayout "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
+bin/kvlanglayout stdlib/print.kv "$store" >/dev/null
 bin/kvlanglayout tutorial/cpu/01-basics/hello.kv "$store"
 bin/kvlang run "$store" /lib/test
 ```
@@ -206,7 +207,7 @@ def test() -> () {
         total = total + i
         i = i + 1
     }
-    _println(total)
+    println(total)
 }
 ```
 
@@ -240,7 +241,7 @@ def example() -> () {
     numeric:float8/e4m3 = 56.0
     raw:uint8 = 56
     raw:float8/e4m3 = xvalue/_setlangtype()
-    _println(xvalue/_bodylen(x), xvalue/_bodylen(v))
+    println(xvalue/_bodylen(x), xvalue/_bodylen(v))
 }
 ```
 
@@ -260,7 +261,7 @@ def test() -> () {
     other:[]int64 = ndarray/_copy(values)
     other = ndarray/_set(1, 99)
     axes:[]int64 = ndarray/_shape(other)
-    _println(values[1], other[1], ndarray/_numel(other), axes[0])
+    println(values[1], other[1], ndarray/_numel(other), axes[0])
 }
 ```
 
@@ -278,7 +279,7 @@ def test() -> () {
     value:int64 = names/{key}
     numbers/:'int64'int64 = {}
     numbers/200 = value
-    _println(numbers/200)
+    println(numbers/200)
 }
 ```
 
@@ -297,7 +298,7 @@ def set_point(*int64 #x, *int64 #y) -> (*Point/ #point) {
 }
 def test() -> () {
     p/:Point/ = set_point(3, 4)
-    _println(p/x, p/y)
+    println(p/x, p/y)
 }
 ```
 
@@ -368,7 +369,7 @@ Use `ndarray/_reinterpret` to read the same bytes with a different element type.
 def test() -> () {
     s:[]char/utf32 = "hello"
     n:int64 = string/_len(s)
-    _println(n)                  // 5
+    println(n)                  // 5
 
     a:[]int64 = [1,2,3,4]
     acc:int64 = 0
@@ -378,12 +379,12 @@ def test() -> () {
         acc = acc + e
         i = i + 1
     }
-    _println(acc)                // 10
+    println(acc)                // 10
 
     d/:'[]char/utf32'int64 = {}
     d/a = 10
     x:int64 = d/a
-    _println(x)                  // 10
+    println(x)                  // 10
 }
 ```
 

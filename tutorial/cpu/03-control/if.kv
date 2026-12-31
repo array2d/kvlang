@@ -13,8 +13,8 @@ lib my/ {
 
 def test() -> () {
     result:int64 = my/abs(-5)
-    _println("abs(-5) =", result)
+    println("abs(-5) =", result)
     positive:int64 = my/abs(3)
     magnitude:int64 = my/abs(-10)
-    _println(positive ≥ magnitude)
+    println(positive ≥ magnitude)
 }

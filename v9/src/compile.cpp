@@ -156,6 +156,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
     for (auto &[row, step] : function.rows) {
         try {
             if (step.changesLangtype()) continue;
+            if (step.variadic) throw Unsupported(step.target + " requires runtime dispatch for variadic reads", {}, "runtime-dispatch");
             bool text = step.utf32Access();
             bool length = step.target == "xvalue/_bodylen";
             bool member = step.target == "kvlang/_resolvekey" || step.implementation == integerMemberLookup;

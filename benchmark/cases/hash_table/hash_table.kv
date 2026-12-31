@@ -38,7 +38,7 @@ def test() -> () {
 	}
 	t1:int64 = time/_now()
 	ns:int64 = t1 - t0
-	_println("hash: hits =", hits, "sum =", sum)
-	_println("__bench_ns:", ns)
-	_println("__bench_input: N=__SCALE__")
+	println("hash: hits =", hits, "sum =", sum)
+	println("__bench_ns:", ns)
+	println("__bench_input: N=__SCALE__")
 }

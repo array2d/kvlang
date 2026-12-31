@@ -283,7 +283,7 @@ Function Library::function(const string &name) const {
     if (kind != "rwfunc" || signature.size() != 5 || number<uint16_t>(signature) != result.inputs.size() ||
         number<uint16_t>(signature, 2) != result.outputs.size())
         throw Failure("signature differs from " + key, "layout-mismatch", base + "/.text/[0,0]");
-    if (signature[4]) throw Unsupported("variadic rwfunc requires runtime dispatch", key);
+    if (signature[4]) throw Unsupported(name + " requires runtime dispatch for variadic reads", key, "runtime-dispatch");
     visitParameterAxis(result.inputs, result.outputs, [&](int32_t column, Operand &slot) {
         parameter(base, column, &slot);
         slot.name = "*[0," + to_string(column) + "]";
@@ -298,6 +298,10 @@ Function Library::function(const string &name) const {
         pending.pop_back();
         if (!reachable.insert(row).second) continue;
         auto &step = result.rows.at(row);
+        if (step.function) {
+            const auto &[kind, target] = definition("/lib/" + step.target + "/.text/@[2]int32:0,0");
+            step.variadic = kind == "rwfunc" && target.size() == 5 && (target[4] & 1);
+        }
         if (step.changesLangtype()) {
             const auto &local = step.writes.at(0);
             if (!scalar(local.type))

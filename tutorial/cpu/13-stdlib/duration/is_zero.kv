@@ -5,8 +5,8 @@
 def test() -> () {
 	z:int64 = time/duration/nanos(0)
 	r:bool = time/duration/is_zero(z)
-	_println(r)
+	println(r)
 	one:int64 = time/duration/seconds(1)
 	r2:bool = time/duration/is_zero(one)
-	_println(r2)
+	println(r2)
 }

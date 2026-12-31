@@ -6,9 +6,9 @@ def test() -> () {
     a/:'[int64]'int64 = {1, 2, 3}
     a/ = map/from_ndarray(empty)
     n:int64 = kvspace/_listlen(a/)
-    _println(n)
+    println(n)
     b:[]int64 = [8, 9]
     a/ = map/from_ndarray(b)
     m:int64 = kvspace/_listlen(a/)
-    _println(m)
+    println(m)
 }

@@ -4,5 +4,5 @@ def test() -> () {
 	a:[]int64 = [1, 2, 3, 4, 5]
 	b:[]int64 = ndarray/_slice(a, 1, 3)
 	n:int64 = ndarray/_numel(b)
-	_println(n)
+	println(n)
 }

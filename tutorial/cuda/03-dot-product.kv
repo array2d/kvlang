@@ -5,7 +5,7 @@ lib tutorial/ {
         right:[4]float64 = cuda/_fill4(2.0, 4.0, 1.0, 2.0)
         product:[1]float64 = cuda/_dot4(left, right)
         result:[1]float64 = cuda/_d2h(product)
-        _println(result[0])
+        println(result[0])
     }
 
     def Activations/ {
@@ -30,7 +30,7 @@ lib tutorial/ {
     }
 
     def print_predictions(*[2]float64 #out) -> () {
-        _println((*out)[0], (*out)[1])
+        println((*out)[0], (*out)[1])
     }
 
     def activate_weights() -> (*[+]float64 #weights) {

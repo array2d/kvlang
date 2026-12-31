@@ -23,7 +23,7 @@ def test() -> () {
 	ans:int64 = fib(__SCALE__)
 	t1:int64 = time/_now()
 	ns:int64 = t1 - t0
-	_println("fib =", ans)
-	_println("__bench_ns:", ns)
-	_println("__bench_input: n=__SCALE__")
+	println("fib =", ans)
+	println("__bench_ns:", ns)
+	println("__bench_input: n=__SCALE__")
 }

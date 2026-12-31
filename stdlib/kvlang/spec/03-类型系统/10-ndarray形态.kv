@@ -16,7 +16,7 @@ def test() -> () {
     values:[+]float64 = [1.0,2.0,3.0,4.0]
     values = ndarray/_reshape(2,2)
     sizes:[]int64 = ndarray/_shape(values)
-    _println(ndarray/_numel(values), ndarray/_numel(sizes), sizes[0], sizes[1], values[1,0])
+    println(ndarray/_numel(values), ndarray/_numel(sizes), sizes[0], sizes[1], values[1,0])
 }
 ```
 

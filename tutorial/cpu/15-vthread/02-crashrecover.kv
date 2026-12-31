@@ -16,7 +16,7 @@ def run_steps(*int64 #limit) -> (*int64 #step, *int64 #final) {
 	while (i < *limit) {
 		i = i + 1
 		*step = i
-		_println("step", i)
+		println("step", i)
 		noenv/:'[int64]'[]char/utf32 = {}
 		a/:'[int64]'[]char/utf32 = {"sleep", "0.2"}
 		code:uint8, _, _ = networld/proc/_exec(a/, noenv/)
@@ -26,4 +26,4 @@ def run_steps(*int64 #limit) -> (*int64 #step, *int64 #final) {
 
 (/crashtest/step:int64, i:int64) = run_steps(5)
 /crashtest/done:int64 = 1
-_println("complete final=", i)
+println("complete final=", i)

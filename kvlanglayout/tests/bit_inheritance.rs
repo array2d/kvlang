@@ -9,7 +9,6 @@ fn library(directory: &TempDirectory) -> Kv {
     for source in [
         include_str!("../../rwkernel/xvalue/_langtype.c"),
         include_str!("../../rwkernel/xvalue/_bodylen.c"),
-        include_str!("../../rwkernel/_println.c"),
         include_str!("../../rwkernel/_add.c"),
         include_str!("../../rwkernel/_copy.c"),
         include_str!("../../rwkernel/ndarray/_at.c"),
@@ -17,6 +16,7 @@ fn library(directory: &TempDirectory) -> Kv {
     ] {
         support::declare(&mut library, source.lines().next().unwrap().strip_prefix("// ").unwrap());
     }
+    support::load_print(&mut library);
     library
 }
 
@@ -566,7 +566,7 @@ fn reinterpretation_requires_exclusive_ownership_and_identical_storage() {
         "if (true) { p:*int64 = vthread/_abskey(x) }\n x:float64 = xvalue/_setlangtype()",
         "x:float64 = xvalue/_setlangtype()\n y:int64 = _copy(x)",
         "x:float64 = xvalue/_setlangtype()\n x:int64 = 1",
-        "if (true) { x:float64 = xvalue/_setlangtype() }\n _println(x)",
+        "if (true) { x:float64 = xvalue/_setlangtype() }\n println(x)",
         "while (true) { x:float64 = xvalue/_setlangtype() }",
         "a:[2,2]int64 = [1,2,3,4]\n a:[4]float64 = xvalue/_setlangtype()",
     ] {

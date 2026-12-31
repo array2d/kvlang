@@ -20,13 +20,13 @@ def Profile/ {
 def test() -> () {
 	profile/:Profile/ = {name="alice" age=42 active=true score=3.14 nums=[1, 2, 3]}
 	j1 = json/_to(profile/)
-	_println("profile =", j1)
+	println("profile =", j1)
 
 	a/:'[int64]'int64 = {10, 20, 30}
 	j2 = json/_to(a/)
-	_println("map =", j2)
+	println("map =", j2)
 
 	tags/:'[int64]'[]char/utf32 = {"a", "b", "c"}
 	j3 = json/_to(tags/)
-	_println("tags =", j3)
+	println("tags =", j3)
 }

@@ -15,6 +15,7 @@
   trap 'rm -rf "$directory"' EXIT
   store="shm://$directory/library"
   bin/rwkernellayout "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
+  bin/kvlanglayout stdlib/print.kv "$store" >/dev/null
   bin/kvlanglayout tutorial/cpu/08-leetcode/202_happy_number.kv "$store"
   bin/kvlang run "$store" /lib/test
   bin/v9 compile "$store" /lib/ --rwfunc-only
@@ -55,6 +56,7 @@ make rwkernelcuda KVLANG_CUDA=ON KVSPACE_SRC="$KVSPACE_SRC"
 directory=$(mktemp -d)
 store="shm://$directory/library"
 bin/rwkernellayout "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
+bin/kvlanglayout stdlib/print.kv "$store" >/dev/null
 bin/rwkernellayout "$store" nvcc tutorial/cuda/_*.cu
 for source in tutorial/cuda/*.kv
 do
@@ -243,7 +245,7 @@ DYLD_LIBRARY_PATH="$PWD/lib" LD_LIBRARY_PATH="$PWD/lib" \
 
 ## CPU 执行结果
 
-[解引用](cpu/10-types/09-deref.kv) 用 `vthread/_abskey(x)` 取得栈上原键的指针。`_println(vthread/_vid(), vthread/_stackid(), vthread/_stackkey())` 可直接打印线程号、帧号和当前帧的目录。当前线程的栈可用 `kvlang/_printstack(vthread/_vid())` 读取。
+[解引用](cpu/10-types/09-deref.kv) 用 `vthread/_abskey(x)` 取得栈上原键的指针。`println(vthread/_vid(), vthread/_stackid(), vthread/_stackkey())` 可直接打印线程号、帧号和当前帧的目录。当前线程的栈可用 `kvlang/_printstack(vthread/_vid())` 读取。
 
 默认测试覆盖 `cpu/` 下的 270 份程序。按实际依赖运行，先核对解释执行，再用 v9 核对同一份断言。
 

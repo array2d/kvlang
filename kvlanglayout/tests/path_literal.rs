@@ -1,3 +1,5 @@
+pub mod support;
+
 use kvlanglayout::{compile, init_dirs, kvkind, vet, vet_with_store, Kv};
 use std::process::Command;
 
@@ -16,6 +18,7 @@ fn fresh_kv(tag: &str) -> (TempStore, Kv) {
 
     let mut kv = Kv::conn(&dsn);
     init_dirs(&mut kv).unwrap();
+    support::load_print(&mut kv);
     (store, kv)
 }
 
@@ -178,10 +181,10 @@ fn global_data_access_requires_parameters() {
         "/data/x = 1",
         "/data/x = 1",
         "n:int64 = /data/x",
-        "_println(_add(/data/x, 1))",
-        "if (/data/x > 0) { _println(1) }",
+        "println(_add(/data/x, 1))",
+        "if (/data/x > 0) { println(1) }",
         "while (/data/x > 0) { break }",
-        "for (item in /data/x) { _println(item) }",
+        "for (item in /data/x) { println(item) }",
         "p:*int64 = \"/data/x\"",
         "p:*int64 = \"/@int64:65\"",
         "p:*map = \"/\"",
@@ -201,7 +204,7 @@ fn global_data_access_requires_parameters() {
     }
     assert!(vet("def init() -> () {\n /data/x = 1\n}\n").is_err());
     assert!(vet("def bad(int64 #/data/x) -> () {}\n").is_err());
-    vet("def display() -> () {\n_println(\"/data/x\")\n}\n").unwrap();
+    vet("def display() -> () {\nprintln(\"/data/x\")\n}\n").unwrap();
     vet("def read(*[]char/utf8 #path) -> (*int64 #count) {\n*count = kvspace/_listlen(*path)\n}\n").unwrap();
 }
 
@@ -325,7 +328,7 @@ fn paths_follow_arguments_across_calls() {
     assert!(vet_with_store(&mut kv, caller).unwrap_err().contains("路径字面量"));
     assert!(compile(&mut kv, caller).is_err());
     compile(&mut kv, "relay(\"/data/\")\n").unwrap();
-    vet("def show(*[]char/utf8 #text) -> () {\n_println(*text)\n}\ndef display() -> () {\nshow(\"/data/\")\n}\n").unwrap();
+    vet("def show(*[]char/utf8 #text) -> () {\nprintln(*text)\n}\ndef display() -> () {\nshow(\"/data/\")\n}\n").unwrap();
 }
 
 #[test]
@@ -346,7 +349,7 @@ def printlib(*[]char/utf8 #root/**) -> () {
         if (tail == "/") {
             kind:[]char/utf8 = xvaluehead/_getlangtype(child)
             if (kind == "rwfunc") {
-                _println(child)
+                println(child)
             } else {
                 printlib(child)
             }
@@ -408,7 +411,7 @@ fn string_paths_do_not_gain_access_through_addresses_or_members() {
     assert!(vet(&body.replace("(*root)/{name}", "root/{root}")).is_err());
     assert!(vet(&body.replace("(*root)/{name}", "root/\"../private\"")).is_err());
     assert!(vet("def bad() -> () {\ntext:[]char/utf8 = \"/data/\"\np:*[]char/utf8 = vthread/_abskey(text)\ncount:int64 = kvspace/_listlen(*p)\n}\n").is_err());
-    vet("def local() -> () {\np:*int64 = None\nx:int64 = 7\np = vthread/_abskey(x)\n_println(*p)\n}\n").unwrap();
+    vet("def local() -> () {\np:*int64 = None\nx:int64 = 7\np = vthread/_abskey(x)\nprintln(*p)\n}\n").unwrap();
 }
 
 #[test]
@@ -427,7 +430,7 @@ fn delegated_subtree_writes_cannot_expand_the_callers_scope() {
 fn nested_calls_keep_the_same_path_scope_across_files() {
     let (_store, mut library) = fresh_kv("nested_scope");
     let definition = "lib p/ {\ndef count(*[]char/utf8 #root/**) -> (*int64 #result) {\n*result = kvspace/_listlen(*root)\n}\n}\n";
-    let caller = |argument: &str| format!("def visit(*[]char/utf8 #root/*) -> () {{\n_println({argument})\n}}\n");
+    let caller = |argument: &str| format!("def visit(*[]char/utf8 #root/*) -> () {{\nprintln({argument})\n}}\n");
     let shallow = caller("p/count(*root)");
     let recursive = shallow.replace("#root/*", "#root/**");
     assert!(compile(&mut library, &recursive).unwrap_err().contains("未定义函数 p/count"));
@@ -534,7 +537,7 @@ fn typed_member_arguments_preserve_coordinates_and_limits() {
         data/ = assign(-17,55)
         b:int64 = read(data/,-17)
         c:int64 = check(data/)
-        _println(a,b,c)
+        println(a,b,c)
     }"#;
     let rendered = kvlanglayout::format(source).unwrap();
     assert_eq!(rendered.matches("/{*key}").count(), 2, "{rendered}");

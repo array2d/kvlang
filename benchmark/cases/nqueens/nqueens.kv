@@ -38,7 +38,7 @@ def test() -> () {
 	ans:int64 = nq(0, 0, 0, all)
 	t1:int64 = time/_now()
 	ns:int64 = t1 - t0
-	_println("queens =", ans)
-	_println("__bench_ns:", ns)
-	_println("__bench_input: N=__SCALE__")
+	println("queens =", ans)
+	println("__bench_ns:", ns)
+	println("__bench_input: N=__SCALE__")
 }

@@ -11,9 +11,9 @@ def copy_value(*int64 #source) -> (*int64 #destination) {
 /cp_src:int64 = 10
 /cp_dst:int64 = copy_value(/cp_src)
 d1:int64 = /cp_dst      // 类型依据：同文件第 8 行字面量 10 写入 /cp_src
-_println("dst:", d1)
+println("dst:", d1)
 /cp_src = 20
 s2:int64 = /cp_src
 d2:int64 = /cp_dst      // 类型依据：同文件第 8 行字面量 10 写入 /cp_src
-_println("src after:", s2)
-_println("dst after:", d2)
+println("src after:", s2)
+println("dst after:", d2)

@@ -270,7 +270,22 @@ impl Externals<'_> {
     }
 }
 
-fn step_callee(op: &str, unit: &UnitNames) -> crash_resume::Callee {
+fn read_only_wrapper(external: &Externals, name: &str) -> Option<crash_resume::OpSpec> {
+    let StoreCallee::Rwfunc(signature) = external.cache.get(name)?.as_ref()? else { return None };
+    if !signature.returns.is_empty() || signature.params.iter().any(|parameter| parameter.fixed_path().is_some()) {
+        return None;
+    }
+    let table = external.store?.coordinates(&keytree::lib_text_dir(&keytree::lib_symbol(name))).ok()?;
+    let operation = |row| {
+        let wire = table.read(row, 0);
+        (ffi::wire_langtype(&wire).as_deref() == Some("rwkernel")).then(|| kvkind::rwkernel_sig(&wire))
+    };
+    let source = symbol::rwkernel_instruction_unprefixed_name(&operation(1)?)?;
+    let effect = crash_resume::op_spec(&source)?;
+    (effect.store == crash_resume::Store::Untouched && !effect.heap_write && operation(2)? == "_return").then_some(effect)
+}
+
+fn step_callee(op: &str, unit: &UnitNames, external: &Externals) -> crash_resume::Callee {
     use crash_resume::Callee;
     if matches!(op, "" | "goto" | "branch" | "return") {
         return Callee::None;
@@ -278,7 +293,7 @@ fn step_callee(op: &str, unit: &UnitNames) -> crash_resume::Callee {
     if let Some(name) = op.strip_prefix("/lib/") {
         return match unit.get(name) {
             Some(Definition::Rwfunc(index)) => Callee::Unit(*index),
-            _ => Callee::Store(name.to_string()),
+            _ => read_only_wrapper(external, name).map_or_else(|| Callee::Store(name.to_owned()), Callee::Op),
         };
     }
     match crash_resume::op_spec(op) {
@@ -313,6 +328,7 @@ fn local_slot_types(a: &AnalyzedFunc) -> HashMap<String, String> {
 fn crash_resume_input(
     a: &AnalyzedFunc,
     unit: &UnitNames,
+    external: &Externals,
 ) -> crash_resume::FunctionInput {
     let sig = &a.func.sig;
     let param = |p: &Param| crash_resume::ParamInfo {
@@ -339,7 +355,7 @@ fn crash_resume_input(
                     }
                 }
                 let sem = symbol::semantic_rwkernel_name(&op);
-                let callee = step_callee(&sem, unit);
+                let callee = step_callee(&sem, unit, external);
                 crash_resume::StepInput {
                     op: sem,
                     reads,
@@ -627,7 +643,7 @@ fn analyze_file(
     let inputs: Vec<crash_resume::FunctionInput> = funcs
         .iter()
         .chain(top_init.iter())
-        .map(|a| crash_resume_input(a, &unit))
+        .map(|a| crash_resume_input(a, &unit, &ext))
         .collect();
     let verdicts = crash_resume::analyze_unit(&inputs);
     for (a, verdict) in funcs.iter_mut().chain(top_init.iter_mut()).zip(verdicts) {
@@ -718,11 +734,26 @@ fn prepare(function: &Func, structs: &lower::StructTable, signatures: &lower::Si
     let mut labels = HashMap::new();
     collect_insts(std::mem::take(&mut function.body), &mut sequence, &mut labels)
         .map_err(|error| format!("{}: {error}", function.sig.name))?;
-    let mut successors = Vec::with_capacity(sequence.len());
-    for (row, instruction) in sequence.iter().enumerate() {
+    let rows = sequence.len();
+    let mut successors = Vec::with_capacity(rows);
+    for (row, instruction) in sequence.iter_mut().enumerate() {
         let (operation, reads) = instruction.flat();
+        for (index, read) in reads.iter().enumerate() {
+            if read.starts_with('"') || !read.ends_with("...") { continue; }
+            let expression = instruction.expr.as_mut().unwrap();
+            let name = instruction_name(expression, &operation);
+            let source = function.sig.params.last().filter(|parameter| parameter.ty.ends_with("..."));
+            if !source.is_some_and(|parameter| read == &format!("*{}...", parameter.name))
+                || index + 1 != reads.len() || expression.call_kind == ast::CallKind::Syntax
+                || !signatures.get(&name).is_some_and(|target| target.dynamic() && target.params.len() <= reads.len())
+            {
+                return Err(format!("{}:{}: {read} must forward the last variadic read to a variadic input of {name}",
+                                   function.sig.name, instruction.pos.line));
+            }
+            expression.args[index] = ast::leaf(&read[..read.len() - 3]);
+        }
         let mut next = [None, None];
-        if !inst_is_terminator(instruction) && row + 1 < sequence.len() { next[0] = Some(row + 1); }
+        if !inst_is_terminator(instruction) && row + 1 < rows { next[0] = Some(row + 1); }
         for (index, &column) in jump_columns(&operation, reads.len())?.iter().enumerate() {
             next[index] = Some(resolve_label(&labels, &reads[column], &operation)? as usize - 1);
         }
@@ -1258,6 +1289,10 @@ fn read_insts(kv: &Kv, dir: &str) -> Vec<RawInst> {
             }
             reads.push(operand_from_wire(&d, &ffi::wire_langtype(&d).unwrap()));
             j += 1;
+        }
+        if kvkind::body(&op)[4] & kvkind::FORWARD_READS != 0 {
+            let Some(Operand::Ref(name)) = reads.last_mut() else { panic!("missing forwarded parameter") };
+            name.push_str("...");
         }
         let mut writes = Vec::new();
         let mut wtypes = Vec::new();
@@ -2616,6 +2651,9 @@ fn check_call_arguments(
     let parameters = signature.params.iter().take(fixed).chain(signature.params[fixed..].iter().cycle());
     for (index, (read, parameter)) in reads.iter().zip(parameters).enumerate() {
         check_fixed_path(&name, parameter, read)?;
+        if read == "None" && !presence {
+            return Err(format!("{name}: read {} requires a bound key, got None", index + 1));
+        }
         if read == "_" {
             if !parameter.optional {
                 return Err(format!("{name}: read {} requires a key, only optional allows _", index + 1));
@@ -2750,7 +2788,10 @@ fn visit_instruction<'a>(
         let path = param_slot(params, key);
         path.starts_with('*') || path.contains('/') || input_type(key).starts_with(['*', '@'])
     });
-    let flags = if indirect { kvkind::INDIRECT_BINDINGS } else { 0 };
+    let mut flags = if indirect { kvkind::INDIRECT_BINDINGS } else { 0 };
+    if reads.last().is_some_and(|read| Some(read) == source_langtypes.variadic.as_ref()) {
+        flags |= kvkind::FORWARD_READS;
+    }
     emit(0, Cell::Call(expression.call_kind == ast::CallKind::Rwfunc, &opcode,
                        reads.len() as i32, s.writes.len() as i32, flags, s.pos))?;
     for (j, r) in reads.iter().enumerate() {
@@ -3030,7 +3071,7 @@ mod tests {
 
     #[test]
     fn preserve_escaped_string_values() {
-        let source = r#"def controls() -> () { _println("A\0B\nC\tD\\0E") }"#;
+        let source = r#"def controls() -> () { println("A\0B\nC\tD\\0E") }"#;
         let formatted = format(source).unwrap();
         assert!(formatted.contains(r#""A\0B\nC\tD\\0E""#));
         assert_eq!(format(&formatted).unwrap(), formatted);
@@ -3051,13 +3092,13 @@ mod tests {
         assert!(formatted.ends_with("\n\t\t}\n\t}\n}"), "{formatted}");
         roundtrip(flat);
         roundtrip("lib http/ {\n\tdef get(*[]char/utf32 #url) -> (*[]char/utf32 #resp) {\n\t\t*resp = http/call(\"GET\", \"\", *url, \"\")\n\t}\n}\n");
-        roundtrip("lib byteseek/ {\nlib session/ {\nlib s1/ {\ndef main() -> () {\ns:int64 = 3 + 4\n_println(s)\n}\n}\n}\n}\nmain()\n");
+        roundtrip("lib byteseek/ {\nlib session/ {\nlib s1/ {\ndef main() -> () {\ns:int64 = 3 + 4\nprintln(s)\n}\n}\n}\n}\nmain()\n");
     }
 
     #[test]
     fn null_literal_rejected() {
         assert!(vet("lib t/ {\ndef main() -> () {\nx = null\n}\n}\n").is_err());
-        assert!(vet("lib t/ {\ndef main() -> () {\n_println(null)\n}\n}\n").is_err());
+        assert!(vet("lib t/ {\ndef main() -> () {\nprintln(null)\n}\n}\n").is_err());
         assert!(vet("lib t/ {\ndef main() -> () {\nx:*int64 = None\n}\n}\n").is_ok());
         assert!(vet("lib t/ {\ndef main() -> () {\nx:[]char/utf32 = \"null\"\n}\n}\n").is_ok());
     }
@@ -3149,7 +3190,7 @@ mod tests {
     #[test]
     fn call_slots_use_target_type() {
         let (_store, mut kv) = test_library("call_kind");
-        compile(&mut kv, "def caller() -> () {\ny:int64 = callee(1)\n_println(y)\n}\ndef callee(*int64 #x) -> (*int64 #r) {\n*r = *x\n}\n").unwrap();
+        compile(&mut kv, "def caller() -> () {\ny:int64 = callee(1)\n_cerr(y)\n}\ndef callee(*int64 #x) -> (*int64 #r) {\n*r = *x\n}\n").unwrap();
         assert_eq!(
             kvkind::kind(
                 &kv.get_one("/lib/caller/.text/@[2]int32:1,0"),
@@ -3233,7 +3274,7 @@ mod tests {
             "def Point/ {}\ndef Point/ {}",
             "def Point/ {}\ndef Point() -> () {}",
             "def Point/ {}\ndef f() -> () { Point() }",
-            "def init() -> () {}\n_println(1)",
+            "def init() -> () {}\nprintln(1)",
             "def shape/Point() -> () {}\ndef f() -> () { p/:shape/Point/ = {} }",
             "def Box/ { point/:create={} }\ndef create() -> () {}",
             "def Point/ { +:int64 }",
@@ -3280,7 +3321,7 @@ mod tests {
 
     #[test]
     fn arrow_only_separates_signature_parameters() {
-        roundtrip("def pair(*int64 #a) -> (*int64 #x, *int64 #y) {\n*x, *y = *a, *a + 1\n}\ndef test() -> () {\n(x:int64, y:int64) = pair(4)\n_println(\"a -> b\", x, y)\n}");
+        roundtrip("def pair(*int64 #a) -> (*int64 #x, *int64 #y) {\n*x, *y = *a, *a + 1\n}\ndef test() -> () {\n(x:int64, y:int64) = pair(4)\nprintln(\"a -> b\", x, y)\n}");
         roundtrip("def Point/ { x:int64=0 }\ndef write(*int64 #n) -> (*int64 #out, *Point/ #p) { *out, (*p)/x = *n, *n + 1 }");
         assert!(parser::parse_rwkernel_declaration("def _identity(int64 #x) -> (int64 #y)").is_ok());
         assert!(parser::parse_rwkernel_declaration("def _identity(int64 #x) = (int64 #y)").is_err());
@@ -3390,13 +3431,13 @@ def test() -> () {
     key:int64 = 1
     data/{key} = 8
     result:int64 = read(data/)
-    _println(result,data/1,data/{key})
+    println(result,data/1,data/{key})
 }";
         roundtrip(source);
         for (valid, invalid) in [
             ("read(data/)", "read(data)"), ("read(data/)", "unknown(data)"),
             ("data/1", "data/1/"), ("data/{key}", "data/{key}/"),
-            ("(*m)/1", "(*m)/1/"), ("_println(result,", "_println(result/,"),
+            ("(*m)/1", "(*m)/1/"), ("println(result,", "println(result/,"),
         ] {
             assert!(vet(&source.replace(valid, invalid)).is_err(), "{invalid}");
         }

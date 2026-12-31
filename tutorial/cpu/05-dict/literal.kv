@@ -10,9 +10,9 @@ def test() -> () {
 	h/x = 1
 	h/y = 2
 	v:int64 = h/x
-	_println("h/x =", v)
+	println("h/x =", v)
 	h/z = 42
-	_println("h/z =", h/z)
+	println("h/z =", h/z)
 	ok:bool = h/{"x"} != None
-	_println("has x:", ok)
+	println("has x:", ok)
 }

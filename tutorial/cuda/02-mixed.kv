@@ -6,6 +6,6 @@ lib tutorial/ {
         subtotal:int64 = quantity × price
         delivered:int64 = cuda/_add(subtotal, 6)
         total:int64 = delivered - 2
-        _println(total)
+        println(total)
     }
 }

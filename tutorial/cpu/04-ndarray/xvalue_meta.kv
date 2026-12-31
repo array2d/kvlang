@@ -6,13 +6,13 @@ def test() -> () {
 	a:[]int64 = [10, 20, 30, 40]
 	ka:[]char/utf8 = xvalue/_langtype(a)
 	ba:int64 = xvalue/_bodylen(a)
-	_println("array kindexpr=", ka, "bodylen=", ba)
+	println("array kindexpr=", ka, "bodylen=", ba)
 	n:int64 = 7
 	kn:[]char/utf8 = xvalue/_langtype(n)
 	bn:int64 = xvalue/_bodylen(n)
-	_println("scalar kindexpr=", kn, "bodylen=", bn)
+	println("scalar kindexpr=", kn, "bodylen=", bn)
 	s:[2]char/utf8 = "hi"
 	ks:[]char/utf8 = xvalue/_langtype(s)
 	bs:int64 = xvalue/_bodylen(s)
-	_println("string kindexpr=", ks, "bodylen=", bs)
+	println("string kindexpr=", ks, "bodylen=", bs)
 }

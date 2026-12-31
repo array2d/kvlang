@@ -244,7 +244,7 @@ def _run_test_file(f: Path, expects: list[str], env: dict, diagnostic: str = "",
                    compiler: Path | None = None) -> tuple[bool | None, str]:
     """Rust layout → kvspace(dsn) → runtime（bin/kvlang，链 C ABI），检查输出。"""
     group = "/".join(f.parent.relative_to(ROOT / "tutorial").parts[1:])
-    libraries = [ROOT / "stdlib" / (name + ".kv") for name in LIBRARIES.get(group, ())]
+    libraries = [ROOT / "stdlib" / (name + ".kv") for name in ("print", *LIBRARIES.get(group, ()))]
     if f.name == "lib_b.kv":
         libraries.append(f.with_name("lib_a.kv"))
     store = Path(_C_DSN.removeprefix("shm://")).resolve()

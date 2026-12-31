@@ -40,3 +40,9 @@ pub fn declare(library: &mut kvlanglayout::Kv, signature: &str) {
     let declaration = kvlanglayout::parser::parse_rwkernel_declaration(signature).unwrap();
     kvlanglayout::code::declare_rwkernel(library, &declaration.sig, true).unwrap();
 }
+
+pub fn load_print(library: &mut kvlanglayout::Kv) {
+    let source = include_str!("../../../rwkernel/stdout/_write.c");
+    declare(library, source.lines().next().unwrap().strip_prefix("// ").unwrap());
+    kvlanglayout::compile(library, include_str!("../../../stdlib/print.kv")).unwrap();
+}

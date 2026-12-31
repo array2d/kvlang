@@ -72,7 +72,7 @@ struct MemberWrite {
 struct Instruction {
     string target;
     uint32_t line = 0, column = 0;
-    bool function = false;
+    bool function = false, variadic = false;
     uint8_t bindingFlags = 0;
     string implementation;
     std::optional<MemberWrite> memberWrite;

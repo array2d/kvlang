@@ -29,8 +29,8 @@ def rsum(*[]int64 #arr, *int64 #i, *int64 #acc) -> (*int64 #r) {
 def test() -> () {
 	a1:[]int64 = [1, 2, 3, 4]
 	s1:int64 = sum(a1)
-	_println(s1)
+	println(s1)
 	a2:[]int64 = [1, 2, 3, 4]
 	s2:int64 = rsum(a2, 0, 0)
-	_println(s2)
+	println(s2)
 }

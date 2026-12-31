@@ -803,6 +803,7 @@ impl Parser {
                 _ if scope != ast::PathScope::Value && !super::lower::base_is_path_string(target) =>
                     Some("子路径参数需要字符路径类型"),
                 (_, false) if target.ends_with("...") => Some("write-param cannot be variadic"),
+                (_, true) if optional && target.ends_with("...") => Some("variadic reads already allow zero arguments"),
                 (_, true) if target.ends_with("...") && self.peek().kind != Kind::RParen =>
                     Some("variadic param must be the last read-param"),
                 _ => None,

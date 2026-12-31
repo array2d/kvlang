@@ -19,13 +19,13 @@ def chain_call(*int64 #a, *int64 #b) -> (*int64 #r) {
 }
 
 v1:int64 = id_val(5)
-_println("PASS SI-1a: x=5 returns", v1)
+println("PASS SI-1a: x=5 returns", v1)
 v2:int64 = id_val(10)
-_println("PASS SI-1b: x=10 returns", v2)
+println("PASS SI-1b: x=10 returns", v2)
 (s1:int64, d1:int64) = sum_diff(5, 3)
-_println("PASS SI-2a: S=", s1, "D=", d1)
+println("PASS SI-2a: S=", s1, "D=", d1)
 (s2:int64, d2:int64) = sum_diff(10, 5)
-_println("PASS SI-2b: S=", s2, "D=", d2)
+println("PASS SI-2b: S=", s2, "D=", d2)
 c:int64 = chain_call(7, 3)
-_println("PASS SI-3: chain =", c)
+println("PASS SI-3: chain =", c)
 /last_chain:int64 = c

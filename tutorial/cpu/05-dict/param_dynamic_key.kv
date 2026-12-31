@@ -26,14 +26,14 @@ def test() -> () {
 	mi/:'int64'int64 = {}
 	mi/ = put_i(1, 10)
 	mi/ = put_i(2, 20)
-	_println("i1=", mi/1, "i2=", mi/2)
+	println("i1=", mi/1, "i2=", mi/2)
 	ms/:'[]char/utf8'int64 = {}
 	ms/ = put_s("x", 7)
-	_println("s=", ms/x)
+	println("s=", ms/x)
 	bx/:Box/ = {}
 	bx/ = set_field("a", 5)
 	bx/ = set_field("b", 6)
-	_println("box=", bx/fields/a, bx/fields/b)
+	println("box=", bx/fields/a, bx/fields/b)
 	r:int64 = local_map(4)
-	_println("local=", r)
+	println("local=", r)
 }
