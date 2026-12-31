@@ -2402,6 +2402,67 @@ jobs:
               thread = re.search(r"vid=(\d+)", failed.stderr)[1]
               members = f"/vthread/@uint64:{thread}/@uint32:1/members/"
               assert command("bin/kvlang","run",store,"/lib/inspect","--read="+members).stdout == "3 7 18\n"
+          store = "shm://" + str(work / "ndarray")
+          command("bin/rwkernellayout", store, "clang", *sources)
+          command("bin/kvlanglayout", "stdlib/print.kv", store)
+          import ctypes, sys
+          suffix = "dylib" if sys.platform == "darwin" else "so"
+          space = ctypes.CDLL(str(Path("lib/libkvspace."+suffix).resolve()))
+          values = ctypes.CDLL(str(Path("lib/libkvlang_xvalue."+suffix).resolve()))
+          space.kvspaceConnect.restype = values.kvlangXvalueNewT.restype = ctypes.c_void_p
+          space.kvspaceClose.restype = None
+          handle = ctypes.c_void_p(space.kvspaceConnect(store.encode()))
+          assert handle
+          widths = {"bool":1,"int8":1,"uint8":1,"int16":2,"uint16":2,"int32":4,"uint32":4,"float32":4,"int64":8,"uint64":8,"float64":8}
+          for kind, width in widths.items():
+              assert values.kvlangXvalueNewT(handle, ("/"+kind).encode(), bytes(6*width), 6*width, ("[2,3]"+kind).encode())
+          space.kvspaceClose(handle)
+          for kind, width in widths.items():
+              layout("""def metadata_KIND(*[+]KIND #array) -> (*int64 #rows, *int64 #columns, *int64 #count, *int64 #size) {
+                  dimensions:[]int64 = ndarray/_shape(*array)
+                  *rows = dimensions[0]
+                  *columns = dimensions[1]
+                  *count = ndarray/_numel(*array)
+                  *size = xvalue/_bodylen(*array)
+              }""".replace("KIND", kind))
+              for compiled in (False, True):
+                  if compiled:
+                      result = command("bin/v9","compile",store,"/lib/metadata_"+kind)
+                      assert "/lib/_metadata_"+kind+"/cpu/" in result.stdout
+                  keys = ["/rows", "/columns", "/count", "/size"]
+                  command("bin/kvlang","run",store,"/lib/metadata_"+kind,"--read=/"+kind,*("--write="+key for key in keys))
+                  result = command("bin/kvlang","run",store,"/lib/println",*("--read="+key for key in keys))
+                  assert result.stdout == f"2 3 6 {6*width}\n", (kind, result)
+          layout("""def write(*int64 #row) -> (*[+]int64 #array) {
+              (*array)[*row,1] = 9
+          }
+          def missing() -> () {
+              local:[2,2]int64 = write(2)
+          }
+          def existing() -> () {
+              local:[2,2]int64 = write(1)
+              local = write(-1)
+          }
+          def test() -> () {
+              original:[2]int64 = [42,7]
+              raw:[]uint8 = ndarray/_reinterpret(original)
+              empty:[]int64 = []
+              println(ndarray/_numel(raw), ndarray/_shape(raw), ndarray/_numel(empty), ndarray/_shape(empty))
+          }""")
+          assert run().stdout == "16 [16] 0 [0]\n"
+          for compiled in (False, True):
+              if compiled:
+                  assert "/lib/_write/cpu/" in command("bin/v9","compile",store,"/lib/write").stdout
+              for name in ("missing", "existing"):
+                  failed = subprocess.run(["bin/kvlang","run",store,"/lib/"+name],capture_output=True,text=True)
+                  assert failed.returncode and "/lib/write/.text/[1,0]" in failed.stderr, failed
+                  thread = re.search(r"vid=(\d+)", failed.stderr)[1]
+                  key = f"/vthread/@uint64:{thread}/@uint32:1/local"
+                  if name == "missing":
+                      head = subprocess.run(["bin/kvspace","head",key],env={**os.environ,"KVSPACE":store},capture_output=True,text=True,check=True)
+                      assert head.stdout.strip() == key+"\t(nil)", head
+                  else:
+                      assert command("bin/kvlang","run",store,"/lib/println","--read="+key).stdout == "[0,0,0,9]\n"
           store = "shm://" + str(work / "stack")
           command("bin/rwkernellayout", store, "clang", *sources)
           command("bin/kvlanglayout", "stdlib/print.kv", store)

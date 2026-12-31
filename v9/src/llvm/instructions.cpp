@@ -173,18 +173,6 @@ void FunctionLowering::emitArrayAccess(uint32_t row, const Instruction &step, co
     requireBinding(output.name, row);
     bool write = step.target == "ndarray/_set";
     auto view = builder.CreateIntToPtr(write ? loadOperand(output, row) : arguments[0], builder.getPtrTy());
-    if (write && !regionExit && !output.isMember() && output.name.starts_with("*[0,") && written.contains(output.name)) {
-        auto state = builder.CreateLoad(builder.getInt8Ty(), written.at(output.name));
-        auto allocate = calls.block("array.allocate");
-        auto ready = calls.block("array.ready");
-        builder.CreateCondBr(builder.CreateICmpEQ(state, builder.getInt8(RWKERNEL_UNINITIALIZED)), allocate, ready);
-        builder.SetInsertPoint(allocate);
-        auto initialize = module.getOrInsertFunction(allocateArrayOutput, builder.getInt32Ty(), builder.getPtrTy());
-        auto status = builder.CreateCall(initialize, {view});
-        failAtRow(builder.CreateICmpNE(status, builder.getInt32(0)), status, row);
-        builder.CreateBr(ready);
-        builder.SetInsertPoint(ready);
-    }
     auto field = [&](size_t offset) -> Value * {
         return builder.CreateLoad(word, builder.CreateConstGEP1_64(builder.getInt8Ty(), view, offset));
     };
@@ -194,7 +182,6 @@ void FunctionLowering::emitArrayAccess(uint32_t row, const Instruction &step, co
     } else if (step.target == "ndarray/_numel") {
         builder.CreateStore(field(offsetof(KVLangArrayBinding, elements)), slots.at(output.name));
     } else {
-        auto array = builder.CreateLoad(builder.getPtrTy(), view);
         auto rank = step.reads.size() - 1;
         bool variable = (write ? output : step.reads.front()).type.starts_with("[+]");
         Value *axes = variable ? field(offsetof(KVLangArrayBinding, rank)) : nullptr;
@@ -208,6 +195,19 @@ void FunctionLowering::emitArrayAccess(uint32_t row, const Instruction &step, co
             offset = builder.CreateAdd(builder.CreateMul(offset, width), index);
         }
         if (variable) failAtRow(builder.CreateICmpNE(axes, builder.getInt64(rank)), builder.getInt32(-EINVAL), row);
+        if (write && !regionExit && !output.isMember() && output.name.starts_with("*[0,") && written.contains(output.name)) {
+            auto state = builder.CreateLoad(builder.getInt8Ty(), written.at(output.name));
+            auto allocate = calls.block("array.allocate");
+            auto ready = calls.block("array.ready");
+            builder.CreateCondBr(builder.CreateICmpEQ(state, builder.getInt8(RWKERNEL_UNINITIALIZED)), allocate, ready);
+            builder.SetInsertPoint(allocate);
+            auto initialize = module.getOrInsertFunction(allocateArrayOutput, builder.getInt32Ty(), builder.getPtrTy());
+            auto status = builder.CreateCall(initialize, {view});
+            failAtRow(builder.CreateICmpNE(status, builder.getInt32(0)), status, row);
+            builder.CreateBr(ready);
+            builder.SetInsertPoint(ready);
+        }
+        auto array = builder.CreateLoad(builder.getPtrTy(), view);
         auto address = builder.CreateGEP(word, array, offset);
         if (write)
             builder.CreateAlignedStore(arguments.back(), address, llvm::Align(1));
@@ -327,7 +327,7 @@ void FunctionLowering::emitInstruction(uint32_t row, const Instruction &step) {
                         argument = calls.load(calls.address(view, 1));
                     } else {
                         auto elements = builder.CreateConstGEP1_64(builder.getInt8Ty(), view, offsetof(KVLangArrayBinding, elements));
-                        argument = builder.CreateMul(builder.CreateLoad(word, elements), builder.getInt64(8));
+                        argument = builder.CreateMul(builder.CreateLoad(word, elements), builder.getInt64(arrayElementBytes(value.type)));
                     }
                 }
                 arguments.push_back(argument);

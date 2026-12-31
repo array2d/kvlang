@@ -1,5 +1,6 @@
 #include "lowering.hpp"
 #include <rwkernel_argument.h>
+#include <kvlangxvalue/kvlangxvalue.h>
 #include <cerrno>
 #include <clang/Analysis/FlowSensitive/Arena.h>
 #include <clang/Analysis/FlowSensitive/WatchedLiteralsSolver.h>
@@ -130,8 +131,9 @@ string bindCalls(llvm::Function &entry) {
                        target->getName() == structureFieldLookup || target->getName() == allocateArrayOutput ||
                        target->getName() == "kvlang.failure.frame")) {
             Builder builder(call);
-            auto address = builder.CreateConstGEP1_64(builder.getPtrTy(), call->getArgOperand(0),
-                                                      target->getName() == integerMemberStore);
+            auto offset = target->getName() == allocateArrayOutput ? sizeof(KVLangArrayBinding)
+                        : target->getName() == integerMemberStore ? sizeof(void *) : 0;
+            auto address = builder.CreateConstGEP1_64(builder.getInt8Ty(), call->getArgOperand(0), offset);
             call->setCalledOperand(builder.CreateLoad(builder.getPtrTy(), address));
             continue;
         }

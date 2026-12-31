@@ -4,6 +4,7 @@
 
 #include <errno.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -832,15 +833,20 @@ static int target_parameter(const Frame *frame, const void *name, size_t length,
 
 typedef union {
     KVLangGroupBinding group;
-    KVLangArrayBinding array;
     struct {
-        int (*allocate)(void *);
-        Frame *frame;
-        int column;
-        Slice declared;
-    } deferred;
+        KVLangArrayBinding array;
+        struct {
+            int (*allocate)(void *);
+            Frame *frame;
+            int column;
+            Slice declared;
+        } deferred;
+    };
     Slice text;
 } ArgumentView;
+
+_Static_assert(offsetof(ArgumentView, deferred.allocate) == sizeof(KVLangArrayBinding),
+               "array allocation callback must follow the array binding");
 
 static bool needs_view(uint8_t type) {
     type &= ~RWKERNEL_OPTIONAL;
@@ -856,14 +862,21 @@ static size_t count_views(const uint8_t *types, size_t slots, bool *groups) {
     return views;
 }
 
-static int bind_array(Slot operand, KVLangArrayBinding *array, bool device) {
-    if (operand.storage != (device ? KVSPACE_STORAGE_DEVICE_MEMORY : KVSPACE_STORAGE_INLINE)) return -EXDEV;
+static int bind_array_shape(Slice type, KVLangArrayBinding *array, size_t *bytes) {
     NdarrayShape shape;
-    REQUIRE_SUCCESS(ndarray_shape(operand.type, NULL, 0, array->dimensions, &shape));
-    if (!device && operand.body.length != shape.bytes) return -EBADMSG;
-    array->data = operand.body.data;
+    REQUIRE_SUCCESS(ndarray_shape(type, NULL, 0, array->dimensions, &shape));
     array->elements = shape.elements;
     array->rank = shape.rank;
+    if (bytes) *bytes = shape.bytes;
+    return 0;
+}
+
+static int bind_array(Slot operand, KVLangArrayBinding *array, bool device) {
+    if (operand.storage != (device ? KVSPACE_STORAGE_DEVICE_MEMORY : KVSPACE_STORAGE_INLINE)) return -EXDEV;
+    size_t bytes;
+    REQUIRE_SUCCESS(bind_array_shape(operand.type, array, &bytes));
+    if (!device && operand.body.length != bytes) return -EBADMSG;
+    array->data = operand.body.data;
     return 0;
 }
 
@@ -1013,6 +1026,8 @@ static int bind_output(const void *context, int column, uint8_t signature, uint8
             if (call->device || type[1] == ']' || type[1] == '+') {
                 *value = 0;
             } else {
+                REQUIRE_SUCCESS(bind_array_shape(declared, &view->array, NULL));
+                view->array.data = NULL;
                 view->deferred.allocate = allocate_array_output;
                 view->deferred.frame = frame;
                 view->deferred.column = column;
