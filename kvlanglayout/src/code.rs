@@ -3275,6 +3275,23 @@ mod tests {
             assert!(vet(source).is_err(), "{source}");
             assert!(format(source).is_err(), "{source}");
         }
+        for line in [
+            "1 -> x:int64", "read()->x:int64", "1, 2 -> x:int64, y:int64",
+            "x:int64 = 1 -> y:int64", "a/{k} -> x:int64",
+        ] {
+            let source = format!("def f() -> () {{\n{line}\nz:int64\n}}");
+            let (_, diagnostics) = parser::parse_code(&source).unwrap();
+            assert_eq!(diagnostics.len(), 2, "{line}: {diagnostics:?}");
+            assert_eq!((diagnostics[0].pos.line, diagnostics[0].pos.col), (2, line.find("->").unwrap() as i32 + 1));
+            assert!(diagnostics[0].message.contains("目标 = 表达式"));
+            assert_eq!(diagnostics[1].pos.line, 3);
+            assert!(diagnostics[1].message.contains("缺少初值"));
+        }
+        for source in ["1 -> x:int64", "lib a/ { 1 -> /a\n/a = 2 }", "def f() -> () { read() -> x:int64 }"] {
+            let (_, diagnostics) = parser::parse_code(source).unwrap();
+            assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+            assert!(diagnostics[0].message.contains("目标 = 表达式"));
+        }
     }
 
     #[test]

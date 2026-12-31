@@ -244,11 +244,7 @@ impl Parser {
     fn expect(&mut self, k: Kind) -> Token {
         let t = self.advance();
         if t.kind != k {
-            let message = match t.kind {
-                Kind::Arrow => "-> 仅用于定义的读写形参之间，赋值请写 目标 = 表达式".into(),
-                _ => format!("expected {k}, got {} {:?}", t.kind, t.value),
-            };
-            self.error_at(t.pos, message);
+            self.error_at(t.pos, format!("expected {k}, got {} {:?}", t.kind, t.value));
             return Token {
                 kind: k,
                 value: String::new(),
@@ -326,34 +322,15 @@ impl Parser {
                 });
                 self.advance();
             } else {
-                let prev_pos = self.pos;
-                let insts = self.parse_inst();
-                if !insts.is_empty() {
-                    for (k, mut inst) in insts.into_iter().enumerate() {
-                        if inst.expr.is_some() {
-                            if k == 0 {
-                                inst.comments = comments.clone();
-                            }
-                            f.top_level_calls.push(inst);
-                        }
-                    }
-                } else if self.pos == prev_pos {
-                    if self.peek().kind != Kind::EOF {
-                        let t = self.peek();
-                        self.errors.push(Diagnostic {
-                            pos: t.pos,
-                            message: format!(
-                                "unexpected token {} {:?} at top level",
-                                t.kind, t.value
-                            ),
-                            warn: false,
-                            info: false,
-                            source: String::new(),
-                            src_file: String::new(),
-                            src_name: String::new(),
-                        });
-                        self.advance();
-                    }
+                let before = self.pos;
+                let mut instructions = self.parse_inst();
+                if let Some(first) = instructions.first_mut() {
+                    first.comments = comments;
+                }
+                f.top_level_calls.extend(instructions);
+                if self.pos == before {
+                    let token = self.advance();
+                    self.error_at(token.pos, format!("unexpected token {} {:?} at top level", token.kind, token.value));
                 }
             }
         }
@@ -426,11 +403,7 @@ impl Parser {
                 self.parse_definition(file, &library, comments);
                 continue;
             }
-            let sts = self.parse_stmt();
-            if sts.is_empty() {
-                break;
-            }
-            for st in sts {
+            for st in self.parse_stmt() {
                 let cs = std::mem::take(&mut comments);
                 body.push(attach_comments(st, cs));
             }
@@ -858,15 +831,7 @@ impl Parser {
             }
             if self.pos == before {
                 let bad = self.advance();
-                self.errors.push(Diagnostic {
-                    pos: bad.pos,
-                    message: format!("unexpected token {} {:?} in block", bad.kind, bad.value),
-                    warn: false,
-                    info: false,
-                    source: String::new(),
-                    src_file: String::new(),
-                    src_name: String::new(),
-                });
+                self.error_at(bad.pos, format!("unexpected token {} {:?} in block", bad.kind, bad.value));
             }
         }
         stmts
@@ -1080,7 +1045,12 @@ impl Parser {
     fn parse_inst(&mut self) -> Vec<Instruction> {
         let pos = self.peek().pos;
         let mut instructions = match self.instruction_form() {
-            Some(Kind::Colon) => {
+            Err((arrow, end)) => {
+                self.error_at(arrow, "-> 仅用于定义的读写形参之间，赋值请写 目标 = 表达式".into());
+                self.pos = end;
+                return Vec::new();
+            }
+            Ok(Some(Kind::Colon)) => {
                 let slot = self.parse_write_slot();
                 let kind = &slot.datatype;
                 if super::langtype::is_xvaluegroup(kind) {
@@ -1092,7 +1062,7 @@ impl Parser {
                     Vec::new()
                 }
             }
-            Some(_) => {
+            Ok(Some(_)) => {
                 let slots = self.collect_write_list();
                 self.expect(Kind::Assignment);
                 let mut reads = self.parse_read_list();
@@ -1109,7 +1079,7 @@ impl Parser {
                     slots.into_iter().zip(reads).map(|(slot, value)| slot.assign(value)).collect()
                 }
             }
-            None => self.parse_pratt(0).map(|value| Instruction {
+            Ok(None) => self.parse_pratt(0).map(|value| Instruction {
                 expr: Some(value),
                 ..Instruction::default()
             }).into_iter().collect(),
@@ -1149,22 +1119,25 @@ impl Parser {
         reads
     }
 
-    fn instruction_form(&self) -> Option<Kind> {
+    fn instruction_form(&self) -> Result<Option<Kind>, (Pos, usize)> {
         let mut depth = 0;
-        let mut declaration = None;
-        for (offset, token) in self.tokens[self.pos..].iter().enumerate() {
+        let mut form = None;
+        let mut arrow = None;
+        let mut end = self.pos;
+        while let Some(token) = self.tokens.get(end) {
             match token.kind {
-                Kind::LParen if depth == 0 && offset > 0 && self.tokens[self.pos + offset - 1].kind == Kind::Ident => break,
-                Kind::LParen | Kind::LBrace | Kind::LBrack => depth += 1,
-                Kind::RBrace | Kind::Newline | Kind::Comment if depth == 0 => break,
-                Kind::RParen | Kind::RBrace | Kind::RBrack => depth -= 1,
-                Kind::Colon if depth == 0 => declaration = Some(Kind::Colon),
-                Kind::Assignment if depth == 0 => return Some(Kind::Assignment),
+                Kind::Newline | Kind::RBrace if depth == 0 => break,
                 Kind::EOF => break,
+                Kind::LParen | Kind::LBrace | Kind::LBrack => depth += 1,
+                Kind::RParen | Kind::RBrace | Kind::RBrack => depth -= 1,
+                Kind::Arrow if arrow.is_none() => arrow = Some(token.pos),
+                Kind::Colon if depth == 0 && form.is_none() => form = Some(Kind::Colon),
+                Kind::Assignment if depth == 0 => form = Some(Kind::Assignment),
                 _ => {}
             }
+            end += 1;
         }
-        declaration
+        arrow.map_or(Ok(form), |position| Err((position, end)))
     }
 
     fn parse_pratt(&mut self, min_prec: i32) -> Option<Expr> {
