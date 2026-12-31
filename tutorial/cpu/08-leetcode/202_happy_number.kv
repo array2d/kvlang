@@ -3,27 +3,27 @@
 // 期望输出:
 //   1
 def is_happy(*int64 #n) -> (*int64 #result) {
-	*n -> nv:int64
-	0 -> slow:int64
+	nv:int64 = *n
+	slow:int64 = 0
 	fast:int64 = nv
 	found:int64 = 0
 	while (found == 0) {
-		nv -> x:int64
+		x:int64 = nv
 		s:int64 = 0
 		while (x > 0) {
 			d:int64 = x % 10
-			d × d -> d2:int64
-			d × d -> d2_m:int64
+			d2:int64 = d × d
+			d2_m:int64 = d × d
 			s = s + d2
 			x = x ÷ 10
 			x_m:int64 = x ÷ 10
 		}
-		s -> nv
+		nv = s
 		done:bool = nv == 1
 
 		if (done) {
 			found = 1
-			1 -> *result
+			*result = 1
 		}
 	}
 }

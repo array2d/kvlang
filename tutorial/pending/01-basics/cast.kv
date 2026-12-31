@@ -22,7 +22,7 @@
 //   42
 def test() -> () {
     // ── int8/16/32/64 ──
-    int8(127) + int8(1) -> i8:int8
+    i8:int8 = int8(127) + int8(1)
     _println(i8)
     _println(int16(32767))
     _println(int32(2147483647))
@@ -44,14 +44,14 @@ def test() -> () {
     _println(b)
 
     // ── float→int 截断向零 ──
-    b -> f64:float64
+    f64:float64 = b
     _println(int64(f64))
     _println(int32(3.9))
     _println(int32(-2.7))
     _println(int64(0.5))
 
     // ── 变量级 cast（非字面量）──
-    42.9 -> x:float64
+    x:float64 = 42.9
     _println(int8(x))
     _println(int16(x))
     _println(int32(x))

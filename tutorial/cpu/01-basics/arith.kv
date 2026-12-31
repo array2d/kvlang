@@ -11,10 +11,10 @@
 //   sqrt(√): 12.0
 def test() -> () {
 	t0:int64 = time/_now()
-	10 + 3 -> add_r:int64
+	add_r:int64 = 10 + 3
 	_println("add:", add_r)
 
-	10 - 3 -> sub_r:int64
+	sub_r:int64 = 10 - 3
 	_println("sub:", sub_r)
 
 	mul_r:int64 = 10 × 3
@@ -22,12 +22,12 @@ def test() -> () {
 	mul_r2:int64 = 10 × 3
 	_println("mul(×):", mul_r2)
 
-	10 ÷ 3 -> div_r:int64
+	div_r:int64 = 10 ÷ 3
 	_println("div:", div_r)
-	10 ÷ 3 -> div_r2:int64
+	div_r2:int64 = 10 ÷ 3
 	_println("div(÷):", div_r2)
 
-	10 % 3 -> mod_r:int64
+	mod_r:int64 = 10 % 3
 	_println("mod:", mod_r)
 
 	pow_r:float64 = _pow(2.0, 5.0)

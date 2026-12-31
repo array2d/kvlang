@@ -6,17 +6,17 @@
 //   after_del= false
 // file_exists 封装存在性判定：输入路径，输出 bool
 def file_exists(*[]char/utf32 #p) -> (*bool #b) {
-	networld/fs/_exists(*p) -> *b
+	*b = networld/fs/_exists(*p)
 }
 
 def test() -> () {
 	p:[]char/utf32 = "kvlang_fs_exists.txt"
-	file_exists(p) -> b0:bool
+	b0:bool = file_exists(p)
 	_println("before=", b0)
-	networld/fs/writetext(p, "x") -> w:int64
-	file_exists(p) -> b1:bool
+	w:int64 = networld/fs/writetext(p, "x")
+	b1:bool = file_exists(p)
 	_println("after_write=", b1)
-	networld/fs/_del(p) -> dc:int64
-	file_exists(p) -> b2:bool
+	dc:int64 = networld/fs/_del(p)
+	b2:bool = file_exists(p)
 	_println("after_del=", b2)
 }

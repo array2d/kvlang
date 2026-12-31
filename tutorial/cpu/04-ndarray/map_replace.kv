@@ -4,11 +4,11 @@
 def test() -> () {
     empty:[0]int64 = []
     a/:'[int64]'int64 = {1, 2, 3}
-    map/from_ndarray(empty) -> a/
-    kvspace/_listlen(a/) -> n:int64
+    a/ = map/from_ndarray(empty)
+    n:int64 = kvspace/_listlen(a/)
     _println(n)
     b:[]int64 = [8, 9]
-    map/from_ndarray(b) -> a/
-    kvspace/_listlen(a/) -> m:int64
+    a/ = map/from_ndarray(b)
+    m:int64 = kvspace/_listlen(a/)
     _println(m)
 }

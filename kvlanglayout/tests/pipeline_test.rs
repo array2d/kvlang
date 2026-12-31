@@ -36,7 +36,7 @@ fn coordinates_are_single_typed_segments() {
     use kvspace::{binary_path, path_from_binary, Array, KVSpace};
 
     let (store, mut library) = fresh_kv();
-    compile(&mut library, "def copy(*int64 #value) -> (*int64 #out) { *value -> *out }\n").unwrap();
+    compile(&mut library, "def copy(*int64 #value) -> (*int64 #out) { *out = *value }\n").unwrap();
     let space = KVSpace::connect(&store.0).unwrap();
     for (table, row, column) in [(".text", 0, 0), (".text", 1, -1), (".text", 1, 1), (".param", 0, -1), (".param", 0, 1)] {
         let directory = format!("/lib/copy/{table}/");
@@ -65,7 +65,7 @@ fn coordinates_are_single_typed_segments() {
 fn source_keeps_exact_function_bytes() {
     let (_store, mut kv) = fresh_kv();
     let first = "def  示例() -> () {\r\n\t_println(\"汉字}\")\r\n}";
-    let second = "def next() -> () { values:[3]int64 = []\n  5 -> values[1]\n}";
+    let second = "def next() -> () { values:[3]int64 = []\n  values[1] = 5\n}";
     compile(&mut kv, &format!("lib 中文/ {{ {first}\n  {second}\n}}\n_println(1)\n")).unwrap();
     assert_eq!(body(&kv.get_one("/lib/中文/示例/.src")), first.as_bytes());
     assert_eq!(body(&kv.get_one("/lib/中文/next/.src")), second.as_bytes());
@@ -118,7 +118,7 @@ fn kvlang_program_needs_only_the_registered_signature() {
         support::declare(&mut library, "def math/_step(int64 #value) -> (int64 #out)");
     }
     let layout = |argument: &str| {
-        let program = format!("def caller() -> () {{ math/_step({argument}) -> result:int64 }}");
+        let program = format!("def caller() -> () {{ result:int64 = math/_step({argument}) }}");
         std::fs::write(&source, &program).unwrap();
         let output = std::process::Command::new(env!("CARGO_BIN_EXE_kvlanglayout"))
             .current_dir(source.parent().unwrap())
@@ -169,7 +169,7 @@ fn kernel_names_are_independent_of_declarations_and_function_names() {
     let (_store, mut library) = fresh_kv();
     compile(
         &mut library,
-        "def add() -> () {\nreturn\n}\ndef probe() -> () {\nadd()\n_add(1, 2) -> n:int64\n_foo()\nvendor/_future()\nvendor/_other()\n_println(n)\n_print(n)\n_cerr(n)\n}\n",
+        "def add() -> () {\nreturn\n}\ndef probe() -> () {\nadd()\nn:int64 = _add(1, 2)\n_foo()\nvendor/_future()\nvendor/_other()\n_println(n)\n_print(n)\n_cerr(n)\n}\n",
     ).unwrap();
     for (index, name) in [
         "add", "_add", "_foo", "vendor/_future", "vendor/_other",
@@ -186,7 +186,7 @@ fn kernel_names_are_independent_of_declarations_and_function_names() {
 fn replacing_rwfunc_replaces_both_sections() {
     let (_store, mut library) = fresh_kv();
     kvlanglayout::ffi::new_int64(&mut library, "/lib/a/foo", 42, "int64").unwrap();
-    let source = "lib a/ {\ndef foo(*int64 #x) -> (*int64 #result) {\n*x + 1 -> *result\n}\n}\n";
+    let source = "lib a/ {\ndef foo(*int64 #x) -> (*int64 #result) {\n*result = *x + 1\n}\n}\n";
     compile(&mut library, source).unwrap();
     let ctime = |library: &mut Kv| {
         let key = "/lib/a/foo/‥ctime";
@@ -219,7 +219,7 @@ fn replacing_rwfunc_replaces_both_sections() {
 #[test]
 fn repeated_layout_rebuilds_only_incomplete_or_changed_functions() {
     let (_store, mut library) = fresh_kv();
-    let source = "def read(*int64 #x) -> (*int64 #out) { *x + 1 -> *out }\ndef test() -> () { read(8) -> x:int64 }";
+    let source = "def read(*int64 #x) -> (*int64 #out) { *out = *x + 1 }\ndef test() -> () { x:int64 = read(8) }";
     compile(&mut library, source).unwrap();
     let created = |kv: &Kv, name: &str| kv.get_one(&format!("/lib/{name}/‥ctime"));
     let test = created(&library, "test");
@@ -248,7 +248,7 @@ fn repeated_layout_rebuilds_only_incomplete_or_changed_functions() {
 #[test]
 fn compile_simple_func() {
     let (_store, mut kv) = fresh_kv();
-    let src = "def sum(*int64 #A, *int64 #B) -> (*int64 #C) {\n    *A + *B -> *C\n}\n";
+    let src = "def sum(*int64 #A, *int64 #B) -> (*int64 #C) {\n    *C = *A + *B\n}\n";
     compile(&mut kv, src).unwrap();
 
     let children = kv.list("/lib/sum/", false, false);
@@ -295,7 +295,7 @@ fn compile_simple_func() {
 #[test]
 fn compile_string_literal_and_lib() {
     let (_store, mut kv) = fresh_kv();
-    let src = "lib p/ { def hi() -> () {\n    \"hello\" -> message:[]char/utf32\n} }\n";
+    let src = "lib p/ { def hi() -> () {\n    message:[]char/utf32 = \"hello\"\n} }\n";
     compile(&mut kv, src).unwrap();
 
     let sig_key = "/lib/p/hi/.text/@[2]int32:0,0";
@@ -316,7 +316,7 @@ fn compile_string_literal_and_lib() {
 #[test]
 fn compile_multiline_string_literal() {
     let (_store, mut kv) = fresh_kv();
-    let src = "lib m/ { def ml() -> () {\n    r#\"hello\nworld\"# -> message:[]char/utf32\n} }\n";
+    let src = "lib m/ { def ml() -> () {\n    message:[]char/utf32 = r#\"hello\nworld\"#\n} }\n";
     compile(&mut kv, src).unwrap();
 
     let r_key = "/lib/m/ml/.text/@[2]int32:1,-1";
@@ -333,7 +333,7 @@ fn compile_multiline_string_literal() {
 #[test]
 fn compile_control_flow_is_single_plane() {
     let (_store, mut kv) = fresh_kv();
-    let src = "def f(*int64 #X) -> (*int64 #Y) {\n    if (*X > 0) {\n        *X -> *Y\n    } else {\n        0 -> *Y\n    }\n}\n";
+    let src = "def f(*int64 #X) -> (*int64 #Y) {\n    if (*X > 0) {\n        *Y = *X\n    } else {\n        *Y = 0\n    }\n}\n";
     compile(&mut kv, src).unwrap();
 
     let sig_key = "/lib/f/.text/@[2]int32:0,0";
@@ -376,7 +376,7 @@ fn compile_control_flow_is_single_plane() {
 #[test]
 fn compile_while_goto_targets_are_int64() {
     let (_store, mut kv) = fresh_kv();
-    let src = "def sum_to(*int64 #n) -> (inplace *int64 #acc) {\n    0 -> *acc\n    i:int64 = 1\n    while (i <= *n) {\n        *acc + i -> *acc\n        i + 1 -> i\n    }\n}\n";
+    let src = "def sum_to(*int64 #n) -> (inplace *int64 #acc) {\n    *acc = 0\n    i:int64 = 1\n    while (i <= *n) {\n        *acc = *acc + i\n        i = i + 1\n    }\n}\n";
     compile(&mut kv, src).unwrap();
     let children = kv.list("/lib/sum_to/.text/", false, false);
     assert!(
@@ -430,7 +430,7 @@ fn registered_parameter_flags_are_independent_of_source() {
 #[test]
 fn new_layout_revokes_only_its_own_compiled_definition() {
     let (_store, mut library) = fresh_kv();
-    let source = "def math/increment(*int64 #value) -> (*int64 #result) { *value + 1 -> *result }";
+    let source = "def math/increment(*int64 #value) -> (*int64 #result) { *result = *value + 1 }";
     compile(&mut library, source).unwrap();
     kvlanglayout::code::publish_definition(&mut library, "math/_increment", "math/increment").unwrap();
     assert!(library.get_one("/lib/math/_increment/.isa").is_empty());

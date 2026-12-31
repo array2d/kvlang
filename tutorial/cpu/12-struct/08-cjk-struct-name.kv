@@ -10,18 +10,18 @@ def 点/ {
 	y:int64=0
 }
 def 求和(*点/ #p) -> (*int64 #s) {
-	(*p)/x + (*p)/y -> *s
+	*s = (*p)/x + (*p)/y
 }
 def 造点(*int64 #a, *int64 #b) -> (*点/ #r) {
-	*a -> (*r)/x
-	*b -> (*r)/y
+	(*r)/x = *a
+	(*r)/y = *b
 }
 def test() -> () {
 	a/:点/ = {x=3 y=4}
-	求和(a/) -> s:int64
+	s:int64 = 求和(a/)
 	_println(s)
 	r0/:点/ = {}
-	造点(1, 2) -> r0/
-	求和(r0/) -> s2:int64
+	r0/ = 造点(1, 2)
+	s2:int64 = 求和(r0/)
 	_println(s2)
 }

@@ -1,6 +1,6 @@
 // 欢迎加入kvspace世界
 lib kvlang/spec/附录/表达式/ {
-	r##"# 表达式
+	/lib/kvlang/spec/附录/表达式 = r##"# 表达式
 
 ```
 expr        = primary { infix_primary }
@@ -44,5 +44,5 @@ field_init     = ( ident | group_name ) "=" expr
 map_literal    = "{" [ expr { (stmt_sep | ",") expr } ] "}"
                (* 位置型 map 的每个元素使用独立的整数键，如 base/0 *)
 ```
-"## -> /lib/kvlang/spec/附录/表达式
+"##
 }

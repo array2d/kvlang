@@ -14,24 +14,24 @@
 //   12
 //   15
 def is_self(*int64 #n) -> (*bool #r) {
-	*n -> num:int64
+	num:int64 = *n
 	ok:bool = true
 	while (num > 0) {
 		d:int64 = num % 10
-		d == 0 -> zero:bool
+		zero:bool = d == 0
 
 		if (zero) {
 			ok = false
 			num = 0
 		} else {
-			*n % d -> rem:int64
+			rem:int64 = *n % d
 			div:bool = rem == 0
 
 			if (div) {
 				num = num ÷ 10
 				num_m:int64 = num ÷ 10
 			} else {
-				false -> ok
+				ok = false
 				num = 0
 			}
 		}
@@ -40,7 +40,7 @@ def is_self(*int64 #n) -> (*bool #r) {
 }
 
 def test() -> () {
-	1 -> i:int64
+	i:int64 = 1
 	while (i <= 15) {
 		r:bool = is_self(i)
 

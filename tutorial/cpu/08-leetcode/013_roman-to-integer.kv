@@ -1,21 +1,21 @@
 // 013 Roman to Integer
 // 期望输出: 58, 1994
 def romanToInt(*[]char/utf32 #s) -> (inplace *int64 #val) {
-	0 -> *val
+	*val = 0
 	i:int64 = 0
 	n:int64 = string/_len(*s)
-	0 -> prev:int64
+	prev:int64 = 0
 	while (i < n) {
 		c:int64 = string/_ord(string/_char(*s, i))
 		isI:bool = c == string/_ord("I")
-		c == string/_ord("V") -> isV:bool
+		isV:bool = c == string/_ord("V")
 		isX:bool = c == string/_ord("X")
 		isL:bool = c == string/_ord("L")
-		c == string/_ord("C") -> isC:bool
+		isC:bool = c == string/_ord("C")
 		isD:bool = c == string/_ord("D")
 		isM:bool = c == string/_ord("M")
 		pI:bool = prev == string/_ord("I")
-		prev == string/_ord("X") -> pX:bool
+		pX:bool = prev == string/_ord("X")
 		pC:bool = prev == string/_ord("C")
 
 		if (isI) {
@@ -23,7 +23,7 @@ def romanToInt(*[]char/utf32 #s) -> (inplace *int64 #val) {
 		}
 
 		if (isV) {
-			*val + 5 -> *val
+			*val = *val + 5
 		}
 
 		if (isX) {
@@ -35,7 +35,7 @@ def romanToInt(*[]char/utf32 #s) -> (inplace *int64 #val) {
 		}
 
 		if (isC) {
-			*val + 100 -> *val
+			*val = *val + 100
 		}
 
 		if (isD) {
@@ -43,11 +43,11 @@ def romanToInt(*[]char/utf32 #s) -> (inplace *int64 #val) {
 		}
 
 		if (isM) {
-			*val + 1000 -> *val
+			*val = *val + 1000
 		}
 
 		subI:bool = pI
-		pX -> subX:bool
+		subX:bool = pX
 		subC:bool = pC
 
 		if (isV) {
@@ -58,7 +58,7 @@ def romanToInt(*[]char/utf32 #s) -> (inplace *int64 #val) {
 
 		if (isX) {
 			if (subI) {
-				*val - 2 -> *val
+				*val = *val - 2
 			}
 		}
 
@@ -76,7 +76,7 @@ def romanToInt(*[]char/utf32 #s) -> (inplace *int64 #val) {
 
 		if (isD) {
 			if (subC) {
-				*val - 200 -> *val
+				*val = *val - 200
 			}
 		}
 
@@ -93,7 +93,7 @@ def romanToInt(*[]char/utf32 #s) -> (inplace *int64 #val) {
 
 def test() -> () {
 
-	romanToInt("LVIII") -> a:int64
+	a:int64 = romanToInt("LVIII")
 	_println(a)
 	b:int64 = romanToInt("MCMXCIV")
 	_println(b)

@@ -7,24 +7,24 @@ def is_pal(*int64 #x) -> (*int64 #r) {
 	neg:bool = *x < 0
 
 	if (neg) {
-		0 -> *r
+		*r = 0
 	} else {
 		orig:int64 = *x
 		rev:int64 = 0
 		while (orig > 0) {
-			rev × 10 -> r10:int64
-			rev × 10 -> r10_m:int64
+			r10:int64 = rev × 10
+			r10_m:int64 = rev × 10
 			d:int64 = orig % 10
 			rev = r10 + d
-			orig ÷ 10 -> orig
-			orig ÷ 10 -> orig_m:int64
+			orig = orig ÷ 10
+			orig_m:int64 = orig ÷ 10
 		}
 		ok:bool = rev == *x
 
 		if (ok) {
 			*r = 1
 		} else {
-			0 -> *r
+			*r = 0
 		}
 	}
 }

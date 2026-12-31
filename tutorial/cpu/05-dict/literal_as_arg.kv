@@ -5,16 +5,16 @@
 //   3
 //   hi
 def count(*'[int64]'[]char/utf32 #a) -> (*int64 #n) {
-	kvspace/_listlen(*a/) -> *n
+	*n = kvspace/_listlen(*a/)
 }
 def first(*'[int64]'[]char/utf32 #a) -> (*[]char/utf32 #v) {
-	(*a)/0 -> *v
+	*v = (*a)/0
 }
 def test() -> () {
 	args/:'[int64]'[]char/utf32 = {"a", "b", "c"}
-	count(args/) -> n:int64
+	n:int64 = count(args/)
 	_println(n)
 	one/:'[int64]'[]char/utf32 = {"hi"}
-	first(one/) -> v:[]char/utf32
+	v:[]char/utf32 = first(one/)
 	_println(v)
 }

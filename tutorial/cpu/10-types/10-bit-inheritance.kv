@@ -14,12 +14,12 @@ def Sample/ {
 }
 
 def payload_size(*[]bit #value) -> (*int64 #bytes) {
-	xvalue/_bodylen(*value) -> *bytes
+	*bytes = xvalue/_bodylen(*value)
 }
 
 def inspect(*[]bit #value) -> () {
-	xvalue/_langtype(*value) -> kind:[]char/utf8
-	payload_size(*value) -> bytes:int64
+	kind:[]char/utf8 = xvalue/_langtype(*value)
+	bytes:int64 = payload_size(*value)
 	_println(kind, bytes)
 }
 
@@ -40,12 +40,12 @@ def test() -> () {
 	matrix:[2,2]int64 = [1, 2, 3, 4]
 	inspect(matrix)
 	x:uint8 = 56
-	xvalue/_setlangtype() -> x:float8/e4m3
-	_copy(x) -> encoded:float8/e4m3
+	x:float8/e4m3 = xvalue/_setlangtype()
+	encoded:float8/e4m3 = _copy(x)
 	byte_width(encoded)
 	bits:int64 = 4607182418800017408
-	xvalue/_setlangtype() -> bits:float64
+	bits:float64 = xvalue/_setlangtype()
 	_println(bits)
-	xvalue/_setlangtype() -> bits:int64
+	bits:int64 = xvalue/_setlangtype()
 	_println(bits)
 }

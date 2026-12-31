@@ -1,6 +1,6 @@
 // 欢迎加入kvspace世界
 lib kvlang/spec/runtime语义/runtime开发规范/ {
-	r####"# runtime 开发规范
+	/lib/kvlang/spec/runtime语义/runtime开发规范 = r####"# runtime 开发规范
 
 kvlang 是**小核心 + 扩展主导**语言。中央 runtime 只实现执行核心（取指-解码-执行、
 call/return/br/goto、native builtin 派发、`=` 拷贝、用户函数调用）；其余能力（tensor 计算、LLM 调
@@ -90,5 +90,5 @@ native 与扩展同形。扩展在自己的 runtime 启动时写同名声明，�
 networld/proc/exec   rp=['[int64]'[]char/utf32, '[int64]'[]char/utf32]  wp=[uint8, []uint8, []uint8]
 networld/fs/read     rp=[[]char/utf8|[]char/utf32, int64, int64]  wp=[[]uint8]
 ```
-	"#### -> /lib/kvlang/spec/runtime语义/runtime开发规范
+	"####
 }

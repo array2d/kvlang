@@ -172,10 +172,10 @@ def verify_architectures(store, handle, target, compile_cpu):
     turing = nvidia + "/turing/sm_75"
     name = "/lib/arithmetic/_add"
     caller = '''def total(*int64 #left, *int64 #right) -> (*int64 #result) {
-        arithmetic/_add(*left, *right) -> *result
+        *result = arithmetic/_add(*left, *right)
     }
     def calculate() -> () {
-        total(17, 25) -> answer:int64
+        answer:int64 = total(17, 25)
         _println(answer)
     }'''
 
@@ -198,7 +198,7 @@ def verify_architectures(store, handle, target, compile_cpu):
         rejected = subprocess.run([publisher, "publish", store, name], capture_output=True)
         assert rejected.returncode and target.architecture in rejected.stderr, rejected
     register_variant(store, "_add.cu", device)
-    source = "def sum_source(*int64 #left, *int64 #right) -> (*int64 #result) { *left + *right -> *result }"
+    source = "def sum_source(*int64 #left, *int64 #right) -> (*int64 #result) { *result = *left + *right }"
     program(source)
     created, = struct.unpack("<q", Definition(handle, "sum_source").read("‥ctime".encode()))
     dependency = f"--depends=/lib/sum_source@{created}"
@@ -279,10 +279,10 @@ def verify_grouped_entry(store, handle, target):
     assert member.read(source) == implementation.encode()
     if target:
         binary = member.read(target.path)
-    forward = "def arithmetic/forward(*int64 #input) -> (*int64 #result) { *input + 1 -> *result }"
+    forward = "def arithmetic/forward(*int64 #input) -> (*int64 #result) { *result = *input + 1 }"
     caller = """def arithmetic/calculate() -> () {
-        arithmetic/forward(40) -> value:int64
-        arithmetic/_forward/_add(value, 1) -> result:int64
+        value:int64 = arithmetic/forward(40)
+        result:int64 = arithmetic/_forward/_add(value, 1)
         _println(result)
     }"""
     for program, expected in [(forward + "\n" + caller, "42"), (forward.replace("+ 1", "+ 2"), "43")]:
@@ -532,16 +532,16 @@ def publish_features(store, counts, check_only):
         values:[]float64
     }
     def upload_features(*[]float64 #input) -> (*Features/ #state) {
-        cuda/_h2d(*input) -> (*state)/values
+        (*state)/values = cuda/_h2d(*input)
     }
     def activate_features(*[]float64 #input) -> (*[]float64 #output) {
-        upload_features(*input) -> state/:Features/
-        features/_relu() -> state/values
-        cuda/_d2h(state/values) -> *output
+        state/:Features/ = upload_features(*input)
+        state/values = features/_relu()
+        *output = cuda/_d2h(state/values)
     }'''
     for count in counts:
         values = ", ".join(str(float(index - 1)) for index in range(count))
-        source += f'\ndef values{count}() -> (*[]float64 #out) {{ ndarray/_fill({values}) -> *out }}'
+        source += f'\ndef values{count}() -> (*[]float64 #out) {{ *out = ndarray/_fill({values}) }}'
     subprocess.run([layout, "/dev/stdin", store], input=source, text=True, check=True)
     publish(store, "features/_relu", check_only=check_only)
 
@@ -566,19 +566,19 @@ def verify_feature_lengths(store, handle, counts):
 
 
 def verify_tensor_reads(store, compile_cpu):
-    source = """def size_of(*[]bit #value) -> (*int64 #size) { xvalue/_bodylen(*value) -> *size }
-def size_of_tensor(*[4]float64 #data) -> (*int64 #size) { size_of(*data) -> *size }
-def checked_size(*[256]bit #data) -> (*int64 #size) { size_of(*data) -> *size }
+    source = """def size_of(*[]bit #value) -> (*int64 #size) { *size = xvalue/_bodylen(*value) }
+def size_of_tensor(*[4]float64 #data) -> (*int64 #size) { *size = size_of(*data) }
+def checked_size(*[256]bit #data) -> (*int64 #size) { *size = size_of(*data) }
 def descriptor_size(*[768]bit #data) -> () {}
 def select_read(*[4]float64 #data, *bool #element) -> (*int64 #result) {
-    if (*element) { _int64((*data)[0]) -> *result } else { size_of(*data) -> *result }
+    if (*element) { *result = _int64((*data)[0]) } else { *result = size_of(*data) }
 }
 def metadata(*[4]float64 #data) -> () {
     _println(xvalue/_langtype(*data), size_of_tensor(*data), checked_size(*data), select_read(*data, false))
 }
 def content(*[4]float64 #data) -> () { _println(select_read(*data, true)) }
-def copy_tensor(*[4]float64 #source) -> (*[4]float64 #target) { _copy(*source) -> *target }
-def host_tensor() -> (*[4]float64 #target) { [1.0, 2.0, 3.0, 4.0] -> *target }"""
+def copy_tensor(*[4]float64 #source) -> (*[4]float64 #target) { *target = _copy(*source) }
+def host_tensor() -> (*[4]float64 #target) { *target = [1.0, 2.0, 3.0, 4.0] }"""
     subprocess.run([layout, "/dev/stdin", store], input=source, text=True, check=True)
     bindings = ["--read=/weights"]
     execute(store, "/lib/host_tensor", bindings=["--write=/host_tensor"])

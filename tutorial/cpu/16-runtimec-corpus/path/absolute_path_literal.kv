@@ -8,10 +8,10 @@
 //   42
 //   7
 /tmp/kv_corpus/path_scalar:int64 = 0
-42 -> /tmp/kv_corpus/path_scalar
-/tmp/kv_corpus/path_scalar -> v:int64
+/tmp/kv_corpus/path_scalar = 42
+v:int64 = /tmp/kv_corpus/path_scalar
 _println(v)
 /tmp/kv_corpus/nums/:'[int64]'int64 = {}
-7 -> /tmp/kv_corpus/nums/0
-/tmp/kv_corpus/nums/0 -> w:int64
+/tmp/kv_corpus/nums/0 = 7
+w:int64 = /tmp/kv_corpus/nums/0
 _println(w)

@@ -52,6 +52,7 @@ pub enum Kind {
     Ident,
     Literal,
     Arrow,
+    Assignment,
     LParen,
     RParen,
     Comma,
@@ -79,7 +80,8 @@ impl Kind {
         match self {
             Kind::Ident => "IDENT",
             Kind::Literal => "LITERAL",
-            Kind::Arrow => "ARROW",
+            Kind::Arrow => "->",
+            Kind::Assignment => "=",
             Kind::LParen => "LPAREN",
             Kind::RParen => "RPAREN",
             Kind::Comma => "COMMA",
@@ -152,6 +154,8 @@ fn single_char_token(c: u8) -> Option<Kind> {
         b'[' => Kind::LBrack,
         b']' => Kind::RBrack,
         b':' => Kind::Colon,
+        b'=' => Kind::Assignment,
+        _ if symbol::scanner_one_char_ops().contains(&c) => Kind::Ident,
         _ => return None,
     })
 }
@@ -414,43 +418,22 @@ pub fn scan_with_diags(src: &str) -> (Vec<Token>, Vec<Diagnostic>) {
             continue;
         }
 
-        if c == b'-' && i + 1 < src.len() && src[i + 1] == b'>' {
-            tokens.push(Token {
-                kind: Kind::Arrow,
-                value: "->".to_string(),
-                pos: p,
-                quote: 0,
-            });
-            i += 2;
-            continue;
-        }
-
-        if i + 1 < src.len() {
-            let two = &src[i..i + 2];
-            if symbol::scanner_two_char_ops()
-                .iter()
-                .any(|op| op.as_bytes() == two)
-            {
+        if let Some(pair) = src.get(i..i + 2) {
+            let kind = match pair {
+                b"->" => Some(Kind::Arrow),
+                _ if symbol::scanner_two_char_ops().iter().any(|op| op.as_bytes() == pair) => Some(Kind::Ident),
+                _ => None,
+            };
+            if let Some(kind) = kind {
                 tokens.push(Token {
-                    kind: Kind::Ident,
-                    value: String::from_utf8_lossy(two).into_owned(),
+                    kind,
+                    value: String::from_utf8_lossy(pair).into_owned(),
                     pos: p,
                     quote: 0,
                 });
                 i += 2;
                 continue;
             }
-        }
-
-        if c == b'=' {
-            tokens.push(Token {
-                kind: Kind::Arrow,
-                value: "=".to_string(),
-                pos: p,
-                quote: 0,
-            });
-            i += 1;
-            continue;
         }
 
         if c == b'#' {
@@ -521,7 +504,7 @@ pub fn scan_with_diags(src: &str) -> (Vec<Token>, Vec<Diagnostic>) {
             });
             let start = i;
             i += 1;
-            let kind = if suffix && (!adjacent || matches!(src.get(i), Some(b':' | b',' | b')' | b']' | b'}' | b';' | b'=' | b'|')) || src[i..].starts_with(b"->")) {
+            let kind = if suffix && (!adjacent || matches!(src.get(i), Some(b':' | b',' | b')' | b']' | b'}' | b';' | b'=' | b'|'))) {
                 Kind::GroupSuffix
             } else if suffix {
                 Kind::PathSeparator
@@ -547,17 +530,6 @@ pub fn scan_with_diags(src: &str) -> (Vec<Token>, Vec<Diagnostic>) {
         if let Some(k) = single_char_token(c) {
             tokens.push(Token {
                 kind: k,
-                value: (c as char).to_string(),
-                pos: p,
-                quote: 0,
-            });
-            i += 1;
-            continue;
-        }
-
-        if symbol::scanner_one_char_ops().contains(&c) {
-            tokens.push(Token {
-                kind: Kind::Ident,
                 value: (c as char).to_string(),
                 pos: p,
                 quote: 0,

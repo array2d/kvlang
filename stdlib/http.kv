@@ -6,24 +6,24 @@
 
 lib http/ {
 	def get(*[]char/utf32 #url) -> (*[]char/utf32 #resp) {
-		http/_call("GET", "", *url, "") -> *resp
+		*resp = http/_call("GET", "", *url, "")
 	}
 	def post(*[]char/utf32 #url, *[]char/utf32 #body) -> (*[]char/utf32 #resp) {
-		http/_call("POST", "", *url, *body) -> *resp
+		*resp = http/_call("POST", "", *url, *body)
 	}
 	def put(*[]char/utf32 #url, *[]char/utf32 #body) -> (*[]char/utf32 #resp) {
-		http/_call("PUT", "", *url, *body) -> *resp
+		*resp = http/_call("PUT", "", *url, *body)
 	}
 	def del(*[]char/utf32 #url) -> (*[]char/utf32 #resp) {
-		http/_call("DELETE", "", *url, "") -> *resp
+		*resp = http/_call("DELETE", "", *url, "")
 	}
 	def patch(*[]char/utf32 #url, *[]char/utf32 #body) -> (*[]char/utf32 #resp) {
-		http/_call("PATCH", "", *url, *body) -> *resp
+		*resp = http/_call("PATCH", "", *url, *body)
 	}
 	def head(*[]char/utf32 #url) -> (*[]char/utf32 #resp) {
-		http/_call("HEAD", "", *url, "") -> *resp
+		*resp = http/_call("HEAD", "", *url, "")
 	}
 	def post_json(*[]char/utf32 #url, *[]char/utf32 #body) -> (*[]char/utf32 #resp) {
-		http/_call("POST", "Content-Type: application/json", *url, *body) -> *resp
+		*resp = http/_call("POST", "Content-Type: application/json", *url, *body)
 	}
 }

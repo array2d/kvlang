@@ -5,7 +5,7 @@
 def my_pow(*float64 #x, *int64 #n) -> () {
 	base:float64 = *x
 	exp:int64 = *n
-	1.0 -> result:float64
+	result:float64 = 1.0
 	neg:bool = exp < 0
 
 	if (neg) {
@@ -13,7 +13,7 @@ def my_pow(*float64 #x, *int64 #n) -> () {
 	}
 
 	while (exp > 0) {
-		exp % 2 -> odd:int64
+		odd:int64 = exp % 2
 
 		if (odd != 0) {
 			result = result × base
@@ -22,8 +22,8 @@ def my_pow(*float64 #x, *int64 #n) -> () {
 
 		base = base × base
 		base_m:float64 = base × base
-		exp ÷ 2 -> exp
-		exp ÷ 2 -> exp_m:int64
+		exp = exp ÷ 2
+		exp_m:int64 = exp ÷ 2
 	}
 	_println(result)
 }

@@ -13,24 +13,24 @@ def remove_element(*int64 #value) -> (inplace *[]int64 #numbers, *int64 #length)
 	while (read < count) {
 		current:int64 = (*numbers)[read]
 		if (current != *value) {
-			ndarray/_set(write, current) -> *numbers
-			write + 1 -> write
+			*numbers = ndarray/_set(write, current)
+			write = write + 1
 		}
-		read + 1 -> read
+		read = read + 1
 	}
-	write -> *length
+	*length = write
 }
 
 def test() -> () {
 	first:[]int64 = [3, 2, 2, 3]
-	remove_element(3) -> (first, length:int64)
+	(first, length:int64) = remove_element(3)
 	_println("k =", length)
 	second:[]int64 = [2, 3, 2]
-	remove_element(3) -> (second, length)
+	(second, length) = remove_element(3)
 	_println("k =", length)
 	index:int64 = 0
 	while (index < length) {
 		_println(second[index])
-		index + 1 -> index
+		index = index + 1
 	}
 }

@@ -9,10 +9,10 @@ def test() -> () {
 	h/:'[]char/utf32'int64 = {}
 	h/x = 1
 	h/y = 2
-	h/x -> v:int64
+	v:int64 = h/x
 	_println("h/x =", v)
-	42 -> h/z
+	h/z = 42
 	_println("h/z =", h/z)
-	h/{"x"} != None -> ok:bool
+	ok:bool = h/{"x"} != None
 	_println("has x:", ok)
 }

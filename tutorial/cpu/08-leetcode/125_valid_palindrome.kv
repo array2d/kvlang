@@ -6,20 +6,20 @@
 // 用整数数组模拟字符串，1='a', 2='b', etc.
 def is_pal() -> () {
 	s:[]int64 = [1, 2, 1]
-	ndarray/_numel(s) -> n:int64
+	n:int64 = ndarray/_numel(s)
 	l:int64 = 0
 	r:int64 = n - 1
-	1 -> ok:int64
+	ok:int64 = 1
 	while (l < r) {
 		lc:int64 = s[l]
 		rc:int64 = s[r]
-		lc == rc -> match:bool
+		match:bool = lc == rc
 
 		if (match) {
 			l:int64 = l + 1
 			r:int64 = r - 1
 		} else {
-			0 -> ok:int64
+			ok:int64 = 0
 			l:int64 = n
 		}
 	}
@@ -28,20 +28,20 @@ def is_pal() -> () {
 
 def not_pal() -> () {
 	s:[]int64 = [1, 2]
-	ndarray/_numel(s) -> n:int64
+	n:int64 = ndarray/_numel(s)
 	l:int64 = 0
 	r:int64 = n - 1
-	1 -> ok:int64
+	ok:int64 = 1
 	while (l < r) {
 		lc:int64 = s[l]
 		rc:int64 = s[r]
-		lc == rc -> match:bool
+		match:bool = lc == rc
 
 		if (match) {
 			l = l + 1
 			r = r - 1
 		} else {
-			0 -> ok
+			ok = 0
 			l = n
 		}
 	}

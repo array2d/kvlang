@@ -1,6 +1,6 @@
 // 欢迎加入kvspace世界
 lib kvlang/spec/类型系统/struct/ {
-	r####"# struct
+	/lib/kvlang/spec/类型系统/struct = r####"# struct
 
 `def Name/` 定义结构体，原型位于 `/lib/<Name>/`（空 body 目录节点，实例 langtype 为原型路径如
 `/lib/Point/`），字段带类型标注与默认值：
@@ -16,7 +16,7 @@ def Point/ {
 
 按值嵌套的结构体在登记原型时展开，声明顺序不限，禁止循环包含。指针字段只保存路径，可以递归。
 
-写槽已有具体类型时，可以直接写 `{x=3.0} -> *out/`。嵌套组同样按写槽类型解析，`{point/={x=3.0}}` 只覆盖 `point/x`。
+写槽已有具体类型时，可以直接写 `*out/ = {x=3.0}`。嵌套组同样按写槽类型解析，`{point/={x=3.0}}` 只覆盖 `point/x`。
 
 也可以通过写参数初始化结构体成员。此例的 `*Pair/` 作为目标类型引用，普通函数用 `(*pair)/x` 访问传入键的字段。
 
@@ -26,11 +26,11 @@ def Pair/ {
     y:int64=0
 }
 def set_pair(*int64 #x, *int64 #y) -> (*Pair/ #pair) {
-    *x -> (*pair)/x
-    *y -> (*pair)/y
+    (*pair)/x = *x
+    (*pair)/y = *y
 }
 def test() -> () {
-    set_pair(3, 4) -> p/:Pair/
+    p/:Pair/ = set_pair(3, 4)
     _println(p/x, p/y)
 }
 ```
@@ -40,5 +40,5 @@ def test() -> () {
 `tutorial/cpu/12-struct/`）。
 
 struct 原型**不是**平行于 kvspace 的类型注册表——它就是 KV 树里的一个 KV 目录节点（`/lib/<Name>/`，字段的 langtype 属性保存类型，body 保存默认值），故不与「数据结构全在 KV 树」的原则冲突（见 [[程序即数据结构]]）。
-"#### -> /lib/kvlang/spec/类型系统/struct
+"####
 }

@@ -104,47 +104,47 @@ static void test_arrays(const char *store, KVLangRuntime &runtime, const RWKerne
     assert(!kvlangLayoutDefineRwkernel(store, "math/_scale", inputs, 2, outputs, 3,
                                        nullptr, flags, 0, error, sizeof error));
     const char *source = R"(def transform() -> () {
-    math/_prepare() -> source:[2,129]float32, mask:[2,129]uint8
-    math/_scale(source, 3) -> result:[2,129]float32, mask, length:int64
-    cuda/_d2h(source) -> original:[2,129]float32
-    cuda/_d2h(result) -> scaled:[2,129]float32
-    cuda/_d2h(mask) -> flags:[2,129]uint8
-    cuda/_h2d(scaled) -> uploaded:[2,129]float32
-    cuda/_d2h(uploaded) -> downloaded:[2,129]float32
+    source:[2,129]float32, mask:[2,129]uint8 = math/_prepare()
+    result:[2,129]float32, mask, length:int64 = math/_scale(source, 3)
+    original:[2,129]float32 = cuda/_d2h(source)
+    scaled:[2,129]float32 = cuda/_d2h(result)
+    flags:[2,129]uint8 = cuda/_d2h(mask)
+    uploaded:[2,129]float32 = cuda/_h2d(scaled)
+    downloaded:[2,129]float32 = cuda/_d2h(uploaded)
 }
 def receive(*[2,129]float32 #source) -> (*[2,129]float32 #output) {
-    cuda/_d2h(*source) -> *output
+    *output = cuda/_d2h(*source)
 }
 def invalid_input() -> () {
-    math/_prepare() -> source:[2,129]float32, mask:[2,129]uint8
-    cuda/_d2h(source) -> host:[2,129]float32
-    math/_scale(host, 3) -> result:[2,129]float32, mask, length:int64
+    source:[2,129]float32, mask:[2,129]uint8 = math/_prepare()
+    host:[2,129]float32 = cuda/_d2h(source)
+    result:[2,129]float32, mask, length:int64 = math/_scale(host, 3)
 }
 def invalid_transfer() -> () {
-    math/_prepare() -> source:[2,129]float32, mask:[2,129]uint8
-    cuda/_h2d(source) -> invalid:[2,129]float32
+    source:[2,129]float32, mask:[2,129]uint8 = math/_prepare()
+    invalid:[2,129]float32 = cuda/_h2d(source)
 }
 def missing_download() -> () {
     host:[1]float64 = [2.5]
-    cuda/_h2d(host) -> device:[1]float64
-    device[0] -> value:float64
+    device:[1]float64 = cuda/_h2d(host)
+    value:float64 = device[0]
 }
 def invalid_shape() -> () {
-    math/_prepare() -> source:[2,129]float32, mask:[2,129]uint8
-    cuda/_d2h(source) -> invalid:[258]float32
+    source:[2,129]float32, mask:[2,129]uint8 = math/_prepare()
+    invalid:[258]float32 = cuda/_d2h(source)
 }
 def initialize() -> (*[2,129]float32 #target) {
-    math/_prepare() -> *target, mask:[2,129]uint8
+    *target, mask:[2,129]uint8 = math/_prepare()
 }
 def empty() -> () {
-    ndarray/_fill() -> source:[0]float64
-    cuda/_h2d(source) -> device:[0]float64
-    cuda/_d2h(device) -> host:[0]float64
+    source:[0]float64 = ndarray/_fill()
+    device:[0]float64 = cuda/_h2d(source)
+    host:[0]float64 = cuda/_d2h(device)
 })";
     assert(!kvlangLayoutCode(source, store, nullptr, 0, error, sizeof error));
-    std::string calls = "def repeat() -> () {\n    initialize() -> kept:[2,129]float32\n";
+    std::string calls = "def repeat() -> () {\n    kept:[2,129]float32 = initialize()\n";
     for (int iteration = 0; iteration < 32; ++iteration) calls += "    transform()\n";
-    calls += "    cuda/_d2h(kept) -> result:[2,129]float32\n}";
+    calls += "    result:[2,129]float32 = cuda/_d2h(kept)\n}";
     assert(!kvlangLayoutCode(calls.c_str(), store, nullptr, 0, error, sizeof error));
     void *space = runtime.kvspace;
     auto install = [&](const char *operation, std::initializer_list<uint8_t> signature) {
@@ -329,7 +329,7 @@ int main(int count, char **arguments) {
     static constexpr char name[] = "math/_sum";
     const char *types[] = {"int64", "int64"};
     assert(!kvlangLayoutDefineRwkernel(store.c_str(), name, types, 2, types, 1, nullptr, nullptr, 0, error, sizeof error));
-    const char *source = "def caller(*int64 #a, *int64 #b) -> (*int64 #result) {\n    math/_sum(*a, *b) -> *result\n}\n";
+    const char *source = "def caller(*int64 #a, *int64 #b) -> (*int64 #result) {\n    *result = math/_sum(*a, *b)\n}\n";
     assert(!kvlangLayoutCode(source, store.c_str(), nullptr, 0, error, sizeof error));
     KVLangRuntime runtime = {};
     auto library = kvlangLayoutOpenLibrary(store.c_str(), &runtime.kvspace);

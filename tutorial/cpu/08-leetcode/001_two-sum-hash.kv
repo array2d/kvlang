@@ -10,18 +10,18 @@ def two_sum(*[]int64 #nums, *int64 #target) -> (*int64 #left, *int64 #right) {
 	while (i < n) {
 		x:int64 = (*nums)[i]
 		need:int64 = *target - x
-		h/{need} != None -> exists:bool
+		exists:bool = h/{need} != None
 
 		if (exists) {
-			h/{need} -> j:int64
+			j:int64 = h/{need}
 			k:int64 = j - 1
-			k -> *left
-			i -> *right
-			n -> i
+			*left = k
+			*right = i
+			i = n
 		} else {
 			v:int64 = i + 1
-			v -> h/{x}
-			i + 1 -> i
+			h/{x} = v
+			i = i + 1
 		}
 	}
 }
@@ -42,13 +42,13 @@ def two_sum2(*[]int64 #nums, *int64 #target) -> (*int64 #left, *int64 #right) {
 		if (exists) {
 			j:int64 = h/{need}
 			k:int64 = j - 1
-			k -> *left
-			i -> *right
-			n -> i
+			*left = k
+			*right = i
+			i = n
 		} else {
 			v:int64 = i + 1
 			h/{x} = v
-			i + 1 -> i
+			i = i + 1
 		}
 	}
 }
@@ -56,8 +56,8 @@ def two_sum2(*[]int64 #nums, *int64 #target) -> (*int64 #left, *int64 #right) {
 def test() -> () {
 
 	a:[]int64 = [2, 7, 11, 15]
-	two_sum(a, 9) -> (left:int64, right:int64)
-	two_sum2(a, 9) -> (other_left:int64, other_right:int64)
+	(left:int64, right:int64) = two_sum(a, 9)
+	(other_left:int64, other_right:int64) = two_sum2(a, 9)
 	if (left == other_left && right == other_right) {
 		_println("[", left, ",", right, "]")
 	}

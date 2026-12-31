@@ -7,24 +7,24 @@ def near_dup(*[]int64 #nums, *int64 #k) -> () {
 	n:int64 = ndarray/_numel(*nums)
 	h/:'int64'int64 = {}
 	found:bool = false
-	0 -> i:int64
+	i:int64 = 0
 	while (i < n) {
-		(*nums)[i] -> x:int64
-		h/{x} != None -> exists:bool
+		x:int64 = (*nums)[i]
+		exists:bool = h/{x} != None
 
 		if (exists) {
-			h/{x} -> j:int64
+			j:int64 = h/{x}
 			if (j > 0) {
 				d:int64 = i - j + 1
 
 				if (d <= *k) {
-					true -> found
-					n -> i
+					found = true
+					i = n
 				}
 			}
 		}
 		if (found == false) {
-			i + 1 -> h/{x}
+			h/{x} = i + 1
 		}
 		i = i + 1
 	}

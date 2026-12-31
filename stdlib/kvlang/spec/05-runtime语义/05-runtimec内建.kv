@@ -1,6 +1,6 @@
 // 欢迎加入kvspace世界
 lib kvlang/spec/runtime语义/runtimec内建/ {
-	r####"# runtimec2 的 native 内建（myrwkernelcaps）
+	/lib/kvlang/spec/runtime语义/runtimec内建 = r####"# runtimec2 的 native 内建（myrwkernelcaps）
 
 本章界定核心 runtimec2 **就地兑现**的 native builtin：判定机制、opcode 全集、`/` 限定内建族，以及哪
 些看似内建实为经 def rwkernel 路由的 rwkernel。调用如何解析到这些 opcode、以及归属判定见 [[函数调用]]。
@@ -77,5 +77,5 @@ runtime 的 rwkernel
 [[runtime开发规范]]）。term 扩展与中央 runtime 同进程，就地 `ResolveRead` + display 直写宿主
 stdout/stderr。实现**不得**把这五个 opcode 当 myrwkernelcaps 内处理。浮点值的
 显示文本按 [[成员访问]]「浮点文本」规则，与成员键同源。
-	"#### -> /lib/kvlang/spec/runtime语义/runtimec内建
+	"####
 }

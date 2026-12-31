@@ -14,16 +14,16 @@ def is_pal(*List/ #list, *int64 #head) -> (*bool #result) {
 	size:int64 = 0
 	current:int64 = *head
 	while (current != 0) {
-		(*list)/values/{current} -> values/{size}
+		values/{size} = (*list)/values/{current}
 		size = size + 1
 		current = (*list)/next/{current}
 	}
 	left:int64 = 0
 	right:int64 = size - 1
-	true -> *result
+	*result = true
 	while (left < right) {
 		if (values/{left} != values/{right}) {
-			false -> *result
+			*result = false
 			break
 		}
 		left = left + 1

@@ -3,11 +3,11 @@
 //   as-bytes: [24]uint8 24
 def test() -> () {
 	a:[]int64 = [1, 2, 3]
-	xvalue/_langtype(a) -> k0:[]char/utf8
-	xvalue/_bodylen(a) -> b0:int64
+	k0:[]char/utf8 = xvalue/_langtype(a)
+	b0:int64 = xvalue/_bodylen(a)
 	_println("before:", k0, b0)
-	ndarray/_reinterpret(a) -> raw:[]uint8
-	xvalue/_langtype(raw) -> k1:[]char/utf8
-	xvalue/_bodylen(raw) -> b1:int64
+	raw:[]uint8 = ndarray/_reinterpret(a)
+	k1:[]char/utf8 = xvalue/_langtype(raw)
+	b1:int64 = xvalue/_bodylen(raw)
 	_println("as-bytes:", k1, b1)
 }

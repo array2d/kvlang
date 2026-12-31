@@ -11,31 +11,31 @@ def inner(*int64 #n) -> (*int64 #a, *int64 #b) {
 	*b = 4
 }
 def outer1(*int64 #n) -> (inplace *int64 #a) {
-	inner(*n) -> (*a, secondary:int64)
+	(*a, secondary:int64) = inner(*n)
 	_println("outer1 a=", *a)
 	x:int64 = *a + 1
 }
 def outer(*int64 #n) -> (inplace *int64 #a, inplace *int64 #b) {
-	inner(*n) -> (*a, *b)
+	(*a, *b) = inner(*n)
 	_println("outer a=", *a, " b=", *b)
 }
 def fib(*int64 #n) -> (inplace *int64 #a, inplace *int64 #b) {
 	if (*n <= 1) {
 		*a = 0
-		1 -> *b
+		*b = 1
 	} else {
 		n1:int64 = *n - 1
-		fib(n1) -> (*a, *b)
+		(*a, *b) = fib(n1)
 		x:int64 = *a + *b
-		*b -> *a
+		*a = *b
 		*b = x
 	}
 }
 def test() -> () {
-	outer1(3) -> f1:int64
+	f1:int64 = outer1(3)
 	_println("f1=", f1)
-	outer(3) -> (f:int64, g:int64)
+	(f:int64, g:int64) = outer(3)
 	_println("f=", f, " g=", g)
-	fib(10) -> (p:int64, q:int64)
+	(p:int64, q:int64) = fib(10)
 	_println("fib(10) =", p, q)
 }

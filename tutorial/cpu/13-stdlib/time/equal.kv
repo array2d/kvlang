@@ -3,13 +3,13 @@
 //   same: true
 //   shifted: false
 def test() -> () {
-	time/_now() -> t0:int64
-	1000000000 -> one_sec:int64
-	t0 + one_sec -> t1:int64
-	t0 == t0 -> same:bool
+	t0:int64 = time/_now()
+	one_sec:int64 = 1000000000
+	t1:int64 = t0 + one_sec
+	same:bool = t0 == t0
 	_print("same: ")
 	_println(same)
-	t0 == t1 -> shifted:bool
+	shifted:bool = t0 == t1
 	_print("shifted: ")
 	_println(shifted)
 }

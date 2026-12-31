@@ -6,7 +6,7 @@ def is_power4(*int64 #n) -> () {
 	pos:bool = *n > 0
 
 	if (pos) {
-		1 -> t:int64
+		t:int64 = 1
 		while (t < *n) {
 			t = t × 4
 			t_m:int64 = t × 4

@@ -5,57 +5,57 @@
 // 期望输出（N=6 时）:
 //   matmul: check = 82750000
 def matrix_offsets(*int64 #row, *int64 #column) -> (*int64 #left, *int64 #right) {
-	*row + *column -> *left
-	*row × 2 + *column -> *right
+	*left = *row + *column
+	*right = *row × 2 + *column
 }
 
 def test() -> () {
-	__SCALE__ -> n:int64
+	n:int64 = __SCALE__
 	A:[__SCALE__,__SCALE__]float64 = []
 	B:[__SCALE__,__SCALE__]float64 = []
-	0 -> i:int64
+	i:int64 = 0
 	while (i < n) {
-		0 -> j:int64
+		j:int64 = 0
 		while (j < n) {
-			matrix_offsets(i, j) -> (ta:int64, tb:int64)
-			ta % 4 -> qa:int64
-			float64(qa) -> qaf:float64
-			qaf × 0.25 -> pa:float64
-			pa + 0.25 -> av:float64
-			av -> A[i, j]
-			tb % 4 -> qb:int64
-			float64(qb) -> qbf:float64
-			qbf × 0.25 -> pb:float64
-			pb + 0.25 -> bv:float64
-			bv -> B[i, j]
-			j + 1 -> j:int64
+			(ta:int64, tb:int64) = matrix_offsets(i, j)
+			qa:int64 = ta % 4
+			qaf:float64 = float64(qa)
+			pa:float64 = qaf × 0.25
+			av:float64 = pa + 0.25
+			A[i, j] = av
+			qb:int64 = tb % 4
+			qbf:float64 = float64(qb)
+			pb:float64 = qbf × 0.25
+			bv:float64 = pb + 0.25
+			B[i, j] = bv
+			j:int64 = j + 1
 		}
-		i + 1 -> i:int64
+		i:int64 = i + 1
 	}
 	t0:int64 = time/_now()
-	0.0 -> checksum:float64
-	0 -> i:int64
+	checksum:float64 = 0.0
+	i:int64 = 0
 	while (i < n) {
-		0 -> j:int64
+		j:int64 = 0
 		while (j < n) {
-			0.0 -> acc:float64
-			0 -> k:int64
+			acc:float64 = 0.0
+			k:int64 = 0
 			while (k < n) {
-				A[i, k] -> av:float64
-				B[k, j] -> bv:float64
-				av × bv -> pr:float64
-				acc + pr -> acc:float64
-				k + 1 -> k:int64
+				av:float64 = A[i, k]
+				bv:float64 = B[k, j]
+				pr:float64 = av × bv
+				acc:float64 = acc + pr
+				k:int64 = k + 1
 			}
-			checksum + acc -> checksum:float64
-			j + 1 -> j:int64
+			checksum:float64 = checksum + acc
+			j:int64 = j + 1
 		}
-		i + 1 -> i:int64
+		i:int64 = i + 1
 	}
 	t1:int64 = time/_now()
 	ns:int64 = t1 - t0
-	checksum × 1000000.0 -> scaled:float64
-	int64(scaled) -> out:int64
+	scaled:float64 = checksum × 1000000.0
+	out:int64 = int64(scaled)
 	_println("matmul: check =", out)
 	_println("__bench_ns:", ns)
 	_println("__bench_input: N=__SCALE__")

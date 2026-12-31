@@ -16,20 +16,20 @@ def bubble_sort(*int64 #count) -> (inplace *[4,2]int64 #intervals) {
 			if (first > second) {
 				first_end:int64 = (*intervals)[left,1]
 				second_end:int64 = (*intervals)[right,1]
-				ndarray/_set(left, 0, second) -> *intervals
-				ndarray/_set(left, 1, second_end) -> *intervals
-				ndarray/_set(right, 0, first) -> *intervals
-				ndarray/_set(right, 1, first_end) -> *intervals
+				*intervals = ndarray/_set(left, 0, second)
+				*intervals = ndarray/_set(left, 1, second_end)
+				*intervals = ndarray/_set(right, 0, first)
+				*intervals = ndarray/_set(right, 1, first_end)
 			}
-			right -> left
+			left = right
 		}
-		limit - 1 -> limit
+		limit = limit - 1
 	}
 }
 
 def merge() -> (inplace *[4,2]int64 #intervals, *int64 #length) {
 	count:int64 = ndarray/_numel(*intervals) ÷ 2
-	bubble_sort(count) -> *intervals
+	*intervals = bubble_sort(count)
 	start:int64 = (*intervals)[0,0]
 	end:int64 = (*intervals)[0,1]
 	read:int64 = 1
@@ -38,29 +38,29 @@ def merge() -> (inplace *[4,2]int64 #intervals, *int64 #length) {
 		next_start:int64 = (*intervals)[read,0]
 		next_end:int64 = (*intervals)[read,1]
 		if (next_start <= end) {
-			if (next_end > end) { next_end -> end }
+			if (next_end > end) { end = next_end }
 		} else {
-			ndarray/_set(write, 0, start) -> *intervals
-			ndarray/_set(write, 1, end) -> *intervals
-			write + 1 -> write
-			next_start -> start
-			next_end -> end
+			*intervals = ndarray/_set(write, 0, start)
+			*intervals = ndarray/_set(write, 1, end)
+			write = write + 1
+			start = next_start
+			end = next_end
 		}
-		read + 1 -> read
+		read = read + 1
 	}
-	ndarray/_set(write, 0, start) -> *intervals
-	ndarray/_set(write, 1, end) -> *intervals
-	write + 1 -> *length
+	*intervals = ndarray/_set(write, 0, start)
+	*intervals = ndarray/_set(write, 1, end)
+	*length = write + 1
 }
 
 def test() -> () {
 	// init intervals in tmp storage
 	intervals:[4,2]int64 = [1,3, 2,6, 8,10, 15,18]
-	merge() -> (intervals, count:int64)
+	(intervals, count:int64) = merge()
 	index:int64 = 0
 	while (index < count) {
 		_print("[", intervals[index,0], ",", intervals[index,1], "]")
 		_println()
-		index + 1 -> index
+		index = index + 1
 	}
 }

@@ -1,6 +1,6 @@
 // 欢迎加入kvspace世界
 lib kvlang/spec/kvspace模型/结构域/ {
-	r####"# 结构域
+	/lib/kvlang/spec/kvspace模型/结构域 = r####"# 结构域
 
 kvspace 的路径中，只有以下前缀由语言核心赋予固定结构语义；其余 `/` 路径全部自由，由用户代码定义，核
 心不预设 schema。
@@ -46,5 +46,5 @@ stdout/stderr 捕获为扩展存储句柄，其逻辑定位符形如 `/networld/
 kvspace 世界中没有终端、没有设备文件，只有 key 与 value。`print`/`println` 等 I/O 不是地址空间的一个
 域，也不是核心内建，而是 rwkernel（以 def rwkernel 路由头注册于 `/lib/<op>`，见 [[指令布局格式]]），执行
 时直接作用于宿主 I/O。
-	"#### -> /lib/kvlang/spec/kvspace模型/结构域
+	"####
 }

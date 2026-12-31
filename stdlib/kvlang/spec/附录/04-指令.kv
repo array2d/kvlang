@@ -1,13 +1,12 @@
 // 欢迎加入kvspace世界
 lib kvlang/spec/附录/指令/ {
-	r##"# 指令
+	/lib/kvlang/spec/附录/指令 = r##"# 指令
 
 ```
-instruction = [ writes "=" read_list ]      (* 左写：writes = read_list *)
-            | read_list [ "->" writes ]     (* 右写：read_list -> writes *)
-            | expr                          (* 纯副作用调用 *)
+instruction = writes "=" read_list
+            | expr
 
-read_list   = expr { "," expr }             (* 顶层逗号=多赋值：展开为 N 条单赋值；单 expr 即普通赋值 *)
+read_list   = expr { "," expr }
 
 writes      = write_slot { "," write_slot }              (* 括号可省 *)
             | "(" write_slot { "," write_slot } ")"      (* 括号形式 *)
@@ -17,13 +16,11 @@ write_slot  = ident [ ":" type_expr ]    (* 裸名：首次写槽可带类型，
             | path                     (* 绝对路径 *)
             | ident "/" ident          (* 成员写：base/field *)
             | ident "/" "{" ident "}"      (* 动态键写：base/{key} *)
-            | ident "[" expr "]"       (* 下标写；`=`/`->` 两种书写等价，见 [[指令架构]] *)
+            | ident "[" expr "]"       (* 下标写，见 [[指令架构]] *)
 ```
 
 组名在定义、类型引用、声明和实参中一律以 `/` 结尾。整组转交写 `*p/`，成员访问写 `(*p)/x`。
 
-多赋值：左右逗号列表按位置配对、个数必须相等，展开为 N 条独立赋值（见 [[指令架构]]）。`->` 右侧的逗
-号列表若左侧是**单个**表达式，则是写参扇出（一条指令多写槽），不是多赋值——判据是读槽侧顶层是否含逗
-号。
-"## -> /lib/kvlang/spec/附录/指令
+右侧只有一个调用时，左侧按声明顺序绑定它的写参。右侧有多个表达式时，左右数量必须相同，按位置依次赋值。详见 [[指令架构]]。
+"##
 }

@@ -4,37 +4,37 @@
 
 lib time/ {
 	def since(*int64 #t) -> (*int64 #dur) {
-		time/_now() - *t -> *dur
+		*dur = time/_now() - *t
 	}
 	def until(*int64 #t) -> (*int64 #dur) {
-		*t - time/_now() -> *dur
+		*dur = *t - time/_now()
 	}
 	def equal(*int64 #a, *int64 #b) -> (*bool #r) {
-		*a == *b -> *r
+		*r = *a == *b
 	}
 	def elapsed_ns(*int64 #t) -> (*int64 #ns) {
-		time/_now() - *t -> *ns
+		*ns = time/_now() - *t
 	}
 	def elapsed_ms(*int64 #t) -> (*int64 #ms) {
-		time/_now() - *t -> ns:int64
-		ns ÷ 1000000 -> *ms
+		ns:int64 = time/_now() - *t
+		*ms = ns ÷ 1000000
 	}
 	def elapsed_s(*int64 #t) -> (*int64 #s) {
-		time/_now() - *t -> ns:int64
-		ns ÷ 1000000000 -> *s
+		ns:int64 = time/_now() - *t
+		*s = ns ÷ 1000000000
 	}
 	def max(*int64 #a, *int64 #b) -> (*int64 #r) {
 		if (*a > *b) {
-			*a -> *r
+			*r = *a
 		} else {
-			*b -> *r
+			*r = *b
 		}
 	}
 	def min(*int64 #a, *int64 #b) -> (*int64 #r) {
 		if (*a < *b) {
-			*a -> *r
+			*r = *a
 		} else {
-			*b -> *r
+			*r = *b
 		}
 	}
 }

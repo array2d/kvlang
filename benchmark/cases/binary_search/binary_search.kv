@@ -3,48 +3,48 @@
 // 期望输出（N=32 时）:
 //   bsearch: found = 32 sum = 496
 def record_match(*int64 #index) -> (inplace *int64 #next_found, inplace *int64 #next_sum) {
-	*next_found + 1 -> *next_found
-	*next_sum + *index -> *next_sum
+	*next_found = *next_found + 1
+	*next_sum = *next_sum + *index
 }
 
 def bsearch(*'[int64]'int64 #arr, *int64 #n, *int64 #target) -> (*int64 #idx) {
-	0 -> lo:int64
-	*n - 1 -> hi:int64
-	-1 -> result:int64
+	lo:int64 = 0
+	hi:int64 = *n - 1
+	result:int64 = -1
 	while (lo <= hi) {
-		lo + hi -> s:int64
-		s ÷ 2 -> mid:int64
-		(*arr)/{mid} -> mv:int64
+		s:int64 = lo + hi
+		mid:int64 = s ÷ 2
+		mv:int64 = (*arr)/{mid}
 		if (mv == *target) {
-			mid -> result
-			hi + 1 -> lo
+			result = mid
+			lo = hi + 1
 		} else if (mv < *target) {
-			mid + 1 -> lo
+			lo = mid + 1
 		} else {
-			mid - 1 -> hi
+			hi = mid - 1
 		}
 	}
-	result -> *idx
+	*idx = result
 }
 
 def test() -> () {
-	__SCALE__ -> n:int64
+	n:int64 = __SCALE__
 	arr/:'[int64]'int64 = {}
-	0 -> i:int64
+	i:int64 = 0
 	while (i < n) {
-		i -> arr/{i}
-		i + 1 -> i
+		arr/{i} = i
+		i = i + 1
 	}
 	t0:int64 = time/_now()
-	0 -> sum:int64
-	0 -> found:int64
-	0 -> q:int64
+	sum:int64 = 0
+	found:int64 = 0
+	q:int64 = 0
 	while (q < n) {
-		bsearch(arr/, n, q) -> idx:int64
+		idx:int64 = bsearch(arr/, n, q)
 		if (idx != -1) {
-			record_match(idx) -> (found, sum)
+			(found, sum) = record_match(idx)
 		}
-		q + 1 -> q
+		q = q + 1
 	}
 	t1:int64 = time/_now()
 	ns:int64 = t1 - t0

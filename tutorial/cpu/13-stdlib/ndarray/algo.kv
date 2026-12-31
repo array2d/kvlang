@@ -33,6 +33,6 @@ def test() -> () {
 	_println("bsearch=", ndarray/binary_search(u, 20), ndarray/binary_search(u, 99))
 	rev:[]int64 = ndarray/reverse(u)
 	_println("rev_ends=", ndarray/first(rev), ndarray/last(rev))
-	ndarray/_fill(7) -> f:[5]int64
+	f:[5]int64 = ndarray/_fill(7)
 	_println("filled=", ndarray/first(f), ndarray/last(f))
 }

@@ -1,6 +1,6 @@
 // 欢迎加入kvspace世界
 lib kvlang/spec/runtime语义/动态键/ {
-	r####"# 动态键（runtimec 实现）
+	/lib/kvlang/spec/runtime语义/动态键 = r####"# 动态键（runtimec 实现）
 
 本章定义动态成员键 `base/{k}` 在 runtimec 上的实现：键怎么算出来、位置怎么表示、读写怎么落地，
 以及哪些形态失败封闭。实现模型只有一条主线，不存在第二套语义。
@@ -10,21 +10,21 @@ lib kvlang/spec/runtime语义/动态键/ {
 动态键的键是**运行期值**，不是指令上的字面名。所以它拆成两步：
 
 ```
-v -> m/{k}
+m/{k} = v
 ⇒ newm := kvlang/_resolvekey(m, k)     // base + 键值 → 位置（Ptr）
    *newm = v                              // 显式解引用写
 ```
 
-读同形：`newm := kvlang/_resolvekey(m, k)`，再 `*newm -> x`。
+读同形：`newm := kvlang/_resolvekey(m, k)`，再 `x = *newm`。
 
 - **位置用 Ptr 值表示**：Ptr 的 body 就是目标的绝对 key 路径（见 [[ptr]]）；
 - **读写只走显式 `*`**：这是本 runtime 唯一的解引用路径，不存在隐式解引用；
 - **`*` 是语法标记，不是数据**：layout 期固定，运行期只按标记跟一跳；
 - **`kvlang/_resolvekey` 不判目标是否存在**：位置不是值。C 的 `&arr[i]` 对未初始化元素也合法；存在性
-  在解引用那一步判。若 `kvlang/_resolvekey` 提前判存在，`v -> base/{k}` 的首次写永远不成立。
+  在解引用那一步判。若 `kvlang/_resolvekey` 提前判存在，`base/{k} = v` 的首次写永远不成立。
 
 **为什么不用 `kvspace/get/set`**：按名访问一个 key 不需要算子（读用该 key 作操作数、写用
-`=` / `->` 落到该 key 为写目标）。`get`/`set` 把「取哪一段」混进读参、并用读参表达写目标，
+`=` 左侧指定目标键）。`get`/`set` 把「取哪一段」混进读参、并用读参表达写目标，
 与「读 key 只读、写 key 只写」冲突，已从语言面删除。
 
 ## 二、局部键和动态成员
@@ -118,7 +118,7 @@ layout 在生成指令时才展开路径，格式化源码和 `.src` 保留花�
 | 方案 | 否因 |
 |---|---|
 | 保留 `kvspace/get/set` 的 `(base,key)` 形态 | 用读参表达写目标，违反方向原则 |
-| `store(base, 键文本) -> 写参`（写参当值载体） | 写参语义出现第二个含义（全仓恒为「目标 key」）；无法表达跨位置复制 |
+| `写参 = store(base, 键文本)`（写参当值载体） | 写参语义出现第二个含义（全仓恒为「目标 key」）；无法表达跨位置复制 |
 | `store(base, 键文本, 值)`（3 读 0 写） | 与方向原则字面冲突；且 `*ptr` 已覆盖，不需要第二个写算子 |
 | 多段变参 `kvlang/_resolvekey(base, k1, k2, …)` | 段数不设限但 rwkernel arity 有上限；迭代已覆盖且每段可独立诊断 |
 | 在 vmkv 期求值动态键 | 静态编码器无帧无值，等于要求编译期知道运行期值 |
@@ -126,10 +126,10 @@ layout 在生成指令时才展开路径，格式化源码和 `.src` 保留花�
 
 ## 七、验收
 
-- `vthread/_abskey(x) -> p:*int64` 后，`*p -> y:int64` 读出 `x` 的值。`9 -> *p` 后读 `x` 得 9。
+- `p:*int64 = vthread/_abskey(x)` 后，`y:int64 = *p` 读出 `x` 的值。`*p = 9` 后读 `x` 得 9。
 - 多段：`a/{k1}/{k2}` 与两次 `kvlang/_resolvekey` 的结果一致，且第一段失败与第二段失败的诊断码可区分；
 - 读缺失得 `None`；读空串值得空串（两者不可混）；
 - 非 Ptr 解引用、不可寻址取址、NaN 键、元组键各有一条具名失败；
 - 键文本超后端上限：具名失败，无截断。
-	"#### -> /lib/kvlang/spec/runtime语义/动态键
+	"####
 }

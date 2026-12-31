@@ -5,20 +5,20 @@
 //   0
 def is_pal(*[]char/utf32 #s) -> () {
 	n:int64 = string/_len(*s)
-	0 -> l:int64
+	l:int64 = 0
 	r:int64 = n - 1
 	ok:int64 = 1
 	while (l < r) {
-		string/_char(*s, l) -> lc:char/utf32
+		lc:char/utf32 = string/_char(*s, l)
 		rc:char/utf32 = string/_char(*s, r)
 		match:bool = string/_ord(lc) == string/_ord(rc)
 
 		if (match) {
-			l + 1 -> l
+			l = l + 1
 			r = r - 1
 		} else {
 			ok = 0
-			n -> l
+			l = n
 		}
 	}
 	_println(ok)

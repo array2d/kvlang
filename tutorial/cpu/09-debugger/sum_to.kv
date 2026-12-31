@@ -1,14 +1,14 @@
 // 期望阻塞: debugger 由 byteseek stdlib 提供，本 runner 不装载 stdlib
 def sum_to(*int64 #n) -> (inplace *int64 #total) {
-    0 -> *total
-    1 -> i:int64
+    *total = 0
+    i:int64 = 1
     while (i <= *n) {
-        *total + i -> *total
-        i + 1 -> i
+        *total = *total + i
+        i = i + 1
     }
 }
 
 def test() -> () {
-    sum_to(5) -> r:int64
+    r:int64 = sum_to(5)
     _println(r)
 }

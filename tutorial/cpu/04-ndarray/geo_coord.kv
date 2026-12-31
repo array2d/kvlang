@@ -7,8 +7,8 @@ def test() -> () {
 	geo/:'[2]float64'[]char/utf32 = {}
 	geo/[39.9,116.4] = "Beijing"
 	geo/[31.23,121.47] = "Shanghai"
-	geo/[39.9,116.4] -> bj:[]char/utf32
-	geo/[31.23,121.47] -> sh:[]char/utf32
+	bj:[]char/utf32 = geo/[39.9,116.4]
+	sh:[]char/utf32 = geo/[31.23,121.47]
 	_println("[39.9,116.4] ->", bj)
 	_println("[31.23,121.47] ->", sh)
 }

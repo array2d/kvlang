@@ -5,44 +5,44 @@
 //   ...
 //   total primes up to 100 = 25
 def advance_candidate(*int64 #accepted) -> (inplace *int64 #next_candidate, inplace *int64 #next_total) {
-	*next_candidate + 1 -> *next_candidate
-	*next_total + *accepted -> *next_total
+	*next_candidate = *next_candidate + 1
+	*next_total = *next_total + *accepted
 }
 
 def prime_sieve(*int64 #limit) -> (*[__SCALE__]int64 #primes, *int64 #total) {
-	0 -> count:int64
-	2 -> candidate:int64
+	count:int64 = 0
+	candidate:int64 = 2
 	while (candidate <= *limit) {
-		1 -> accepted:int64
-		2 -> divisor:int64
+		accepted:int64 = 1
+		divisor:int64 = 2
 		while (divisor < candidate) {
-			candidate % divisor -> remainder:int64
+			remainder:int64 = candidate % divisor
 			if (remainder == 0) {
-				0 -> accepted
+				accepted = 0
 				break
 			}
-			divisor + 1 -> divisor
+			divisor = divisor + 1
 		}
 		if (accepted == 1) {
-			candidate -> (*primes)[count]
+			(*primes)[count] = candidate
 		}
-		advance_candidate(accepted) -> (candidate, count)
+		(candidate, count) = advance_candidate(accepted)
 	}
-	count -> *total
+	*total = count
 }
 
 def test() -> () {
 	primes:[__SCALE__]int64 = []
 	t0:int64 = time/_now()
-	prime_sieve(__SCALE__) -> (primes, count:int64)
+	(primes, count:int64) = prime_sieve(__SCALE__)
 	t1:int64 = time/_now()
 	ns:int64 = t1 - t0
 	_println("primes up to", __SCALE__)
-	0 -> index:int64
+	index:int64 = 0
 	while (index < count) {
-		primes[index] -> prime:int64
+		prime:int64 = primes[index]
 		_println("  prime:", prime)
-		index + 1 -> index
+		index = index + 1
 	}
 	_println("total primes up to", __SCALE__, "=", count)
 	_println("__bench_ns:", ns)

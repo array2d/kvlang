@@ -4,7 +4,7 @@
 //   result = 1024
 def power(*int64 #base, *int64 #exp) -> (inplace *int64 #result) {
 	*result = 1
-	0 -> e:int64
+	e:int64 = 0
 	while (e < *exp) {
 		*result = *result × *base
 		result_m:int64 = *result × *base
@@ -13,6 +13,6 @@ def power(*int64 #base, *int64 #exp) -> (inplace *int64 #result) {
 }
 
 
-power(2, 10) -> ans:int64
+ans:int64 = power(2, 10)
 _println("result =", ans)
 /last_pow:int64 = ans

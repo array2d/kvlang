@@ -9,11 +9,11 @@ def Point/ {
 	y:int64=0
 }
 def shift(*int64 #dx) -> (inplace *Point/ #p) {
-	(*p)/x + *dx -> (*p)/x
+	(*p)/x = (*p)/x + *dx
 }
 def test() -> () {
 	a/:Point/ = {x=1 y=2}
-	shift(10) -> a/
+	a/ = shift(10)
 	_println(a/x)
 	_println(a/y)
 }

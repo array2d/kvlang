@@ -125,7 +125,7 @@ fn declared_structure_out_parameter_supplies_nested_field_types() {
         "def Point/ { x:int64=0; y:int64=2 }
          def Box/ { point/:Point/={}; count/:'int64'int64={} }
          def fill(*int64 #x) -> (*Box/ #result) {
-             {point/={x=*x} count/={17 19}} -> *result/
+             *result/ = {point/={x=*x} count/={17 19}}
          }",
     );
     let result = result.unwrap();
@@ -190,7 +190,7 @@ fn no_literal_form_emits_obj() {
 fn signature_declaration_supplies_the_map_type() {
     let (dir, out) = layout(
         "sig",
-        "def build() -> (*'[]char/utf8'int64 #m) {\n\t{n=42; x=7} -> *m/\n}\n",
+        "def build() -> (*'[]char/utf8'int64 #m) {\n\t*m/ = {n=42; x=7}\n}\n",
     );
     let out = out.unwrap();
     assert!(

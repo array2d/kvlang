@@ -15,18 +15,18 @@ def generate() -> () {
 			bit:int64 = (idx ÷ pow) % 2
 			bit_m:int64 = (idx ÷ pow) % 2
 			if (bit == 0) {
-				s + "(" -> s
-				bal + 1 -> bal
+				s = s + "("
+				bal = bal + 1
 			} else {
-				s + ")" -> s
-				bal - 1 -> bal
-				if (bal < 0) { 0 -> ok2 ; 0 -> pow }
+				s = s + ")"
+				bal = bal - 1
+				if (bal < 0) { ok2 = 0 ; pow = 0 }
 			}
-			pow ÷ 2 -> pow
-			pow ÷ 2 -> pow_m:int64
+			pow = pow ÷ 2
+			pow_m:int64 = pow ÷ 2
 		}
 		if (bal == 0 && ok2 == 1 && string/_len(s) == 4) { _println(s) }
-		idx + 1 -> idx
+		idx = idx + 1
 	}
 }
 

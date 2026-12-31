@@ -4,10 +4,10 @@
 // 期望输出:
 //   nested signature accepted
 def grid(*'[]char/utf8''[]char/utf8'int64 #g) -> (*int64 #n) {
-	0 -> *n
+	*n = 0
 }
 def deep(*'[]char/utf8''[]char/utf8''[]char/utf8'float64 #t) -> (*int64 #n) {
-	0 -> *n
+	*n = 0
 }
 def test() -> () {
 	_println("nested signature accepted")

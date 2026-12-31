@@ -3,8 +3,8 @@
 //   a/2 = 30
 def test() -> () {
 	a/:'[int64]'int64 = {10, 20, 30}
-	a/0 -> v0:int64
-	a/2 -> v2:int64
+	v0:int64 = a/0
+	v2:int64 = a/2
 	_println("a/0 =", v0)
 	_println("a/2 =", v2)
 }

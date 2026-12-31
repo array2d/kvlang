@@ -258,17 +258,17 @@ fn thread_and_stack_numbers_keep_unsigned_types() {
         rwkernellayout::register_rwkernel(&mut kv, &path, "clang", &source, false).unwrap();
     }
     for statement in [
-        "vthread/_vid() -> id:int64",
-        "vthread/_stackid() -> id:uint64",
-        "kvlang/_printstack(\"\") -> text:[]char/utf32",
-        "kvlang/_printstack(1) -> text:[]char/utf32",
-        "kvlang/_printstack(uint32(1)) -> text:[]char/utf32",
-        "kvlang/_printstack(uint64(18446744073709551616)) -> text:[]char/utf32",
+        "id:int64 = vthread/_vid()",
+        "id:uint64 = vthread/_stackid()",
+        "text:[]char/utf32 = kvlang/_printstack(\"\")",
+        "text:[]char/utf32 = kvlang/_printstack(1)",
+        "text:[]char/utf32 = kvlang/_printstack(uint32(1))",
+        "text:[]char/utf32 = kvlang/_printstack(uint64(18446744073709551616))",
     ] {
         let source = format!("def bad() -> () {{\n{statement}\n}}\n");
         assert!(compile(&mut kv, &source).is_err(), "{statement}");
     }
-    let source = "def inspect() -> () {\nkvlang/_printstack(uint64(18446744073709551615)) -> text:[]char/utf32\n}\n";
+    let source = "def inspect() -> () {\ntext:[]char/utf32 = kvlang/_printstack(uint64(18446744073709551615))\n}\n";
     compile(&mut kv, source).unwrap();
     let key = "/lib/inspect/.text/@[2]int32:1,-1";
     assert_eq!(kv.langtype_of(key), "uint64");
@@ -281,7 +281,7 @@ fn layout_is_independent_of_the_registered_architecture() {
     use rwkernellayout::register_rwkernel;
     use std::collections::BTreeMap;
 
-    let source = "def sum(*int64 #a, *int64 #b) -> (*int64 #r) { cuda/_add(*a, *b) -> *r }";
+    let source = "def sum(*int64 #a, *int64 #b) -> (*int64 #r) { *r = cuda/_add(*a, *b) }";
     let host = include_str!("../../rwkernel/_bitxor.c")
         .replace("def _bitxor", "def cuda/_add")
         .replace("rwkernel_bitxor", "rwkernel_add")
@@ -406,7 +406,7 @@ fn whole_function_and_member_kernels_are_independent() {
     use kvlanglayout::{code::publish_definition, ffi::new_char_byte, printlib};
     use rwkernellayout::register_rwkernel;
 
-    let source = "def model/forward(*int64 #input) -> (*int64 #out) { *input + 1 -> *out }";
+    let source = "def model/forward(*int64 #input) -> (*int64 #out) { *out = *input + 1 }";
     let cuda = include_str!("../../tutorial/cuda/_add.cu").replace("cuda/_add", "model/_forward/_add");
     let root = "/lib/model/_forward";
     let add = |store: &mut Kv| register_rwkernel(store, "_add.cu".as_ref(), "nvcc", &cuda, false).unwrap();

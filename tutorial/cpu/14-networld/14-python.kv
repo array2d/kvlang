@@ -4,10 +4,10 @@
 //   str= abc
 //   exec= 5 pyout pyerr
 def test() -> () {
-	networld/python/run("print(6*7)") -> o:[]char/utf32
+	o:[]char/utf32 = networld/python/run("print(6*7)")
 	_print("out= ", o)
-	networld/python/run("print('a'+'bc')") -> s:[]char/utf32
+	s:[]char/utf32 = networld/python/run("print('a'+'bc')")
 	_print("str= ", s)
-	networld/python/exec("import sys; sys.stdout.write('pyout'); sys.stderr.write('pyerr'); sys.exit(5)") -> (c:uint8, po:[]char/utf32, pe:[]char/utf32)
+	(c:uint8, po:[]char/utf32, pe:[]char/utf32) = networld/python/exec("import sys; sys.stdout.write('pyout'); sys.stderr.write('pyerr'); sys.exit(5)")
 	_println("exec=", c, po, pe)
 }

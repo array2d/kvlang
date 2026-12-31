@@ -9,41 +9,41 @@ def is_anagram(*[]char/utf32 #s, *[]char/utf32 #t) -> () {
 	ok:bool = true
 
 	if (ns != nt) {
-		false -> ok
+		ok = false
 	} else {
 		h/:'int64'int64 = {}
-		0 -> i:int64
+		i:int64 = 0
 		while (i < ns) {
-			string/_ord(string/_char(*s, i)) -> c:int64
-			h/{c} != None -> exists:bool
+			c:int64 = string/_ord(string/_char(*s, i))
+			exists:bool = h/{c} != None
 			if (exists) {
-				h/{c} + 1 -> h/{c}
+				h/{c} = h/{c} + 1
 			} else {
-				1 -> h/{c}
+				h/{c} = 1
 			}
 			i = i + 1
 		}
-		0 -> i
+		i = 0
 		while (i < nt) {
-			string/_ord(string/_char(*t, i)) -> c
-			h/{c} != None -> exists
+			c = string/_ord(string/_char(*t, i))
+			exists = h/{c} != None
 			if (exists) {
-				h/{c} -> v:int64
-				v - 1 -> h/{c}
+				v:int64 = h/{c}
+				h/{c} = v - 1
 			} else {
-				false -> ok
-				nt -> i
+				ok = false
+				i = nt
 			}
-			i + 1 -> i
+			i = i + 1
 		}
-		0 -> i
+		i = 0
 		while (i < ns) {
-			string/_ord(string/_char(*s, i)) -> c
-			h/{c} -> v
+			c = string/_ord(string/_char(*s, i))
+			v = h/{c}
 
 			if (v != 0) {
-				false -> ok
-				ns -> i
+				ok = false
+				i = ns
 			}
 			i = i + 1
 		}

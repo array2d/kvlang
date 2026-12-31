@@ -1,6 +1,6 @@
 // 欢迎加入kvspace世界
 lib kvlang/spec/layout语义/layout流水线接口/ {
-	r####"# layout 流水线接口
+	/lib/kvlang/spec/layout语义/layout流水线接口 = r####"# layout 流水线接口
 
 ## C ABI 入口
 
@@ -43,5 +43,5 @@ pkg **严格取自 `lib` 声明**（`lib X/ { … }` → `X`），不从文件�
 layout 导出六个 `kvlangLayout*` 入口（file / code / vet / format / printlib / printstack）与 `kvlangKindexprParse`。**符号
 清单的权威来源是构建产物**——`nm -D --defined-only kvlanglayout/target/release/libkvlanglayout.so | grep
 '^kvlang'`；本文只约定语义，不抄清单（抄清单必漂移）。
-	"#### -> /lib/kvlang/spec/layout语义/layout流水线接口
+	"####
 }

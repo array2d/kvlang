@@ -7,7 +7,7 @@ def classify(*int64 #score) -> (*[]char/utf32 #grade) {
 		*grade = "A"
 	} else {
 		if (*score >= 80) {
-			"B" -> *grade
+			*grade = "B"
 		} else {
 			if (*score >= 70) {
 				*grade = "C"
@@ -15,7 +15,7 @@ def classify(*int64 #score) -> (*[]char/utf32 #grade) {
 				if (*score >= 60) {
 					*grade = "D"
 				} else {
-					"F" -> *grade
+					*grade = "F"
 				}
 			}
 		}

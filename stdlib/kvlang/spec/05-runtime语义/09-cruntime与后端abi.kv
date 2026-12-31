@@ -1,6 +1,6 @@
 // 欢迎加入kvspace世界
 lib kvlang/spec/runtime语义/cruntime与后端abi/ {
-	r####"# C runtime 与后端 ABI
+	/lib/kvlang/spec/runtime语义/cruntime与后端abi = r####"# C runtime 与后端 ABI
 
 本章界定 runtime 的实现契约：统一的 `kvspace*` C ABI、C runtime 与 Rust runtime 的一致性要求、
 durable 单句柄相干、后端装载。
@@ -119,5 +119,5 @@ kvlangXvalueNewPtr / NewChar / NewBool / NewInt64 / NewFloat64
 算子（myrwkernelcaps）、
 `kvlangKvspace*` kvspace ABI 封装、`kvlangRwkernelext*`/`kvlangDefRwkernel` 扩展宿主 ABI、`kvlangXvalue*`/
 `kvlangLangtype*` 值语义，以及 **def langtype（匹配）与 langtype（真实类型）**两组能力。
-	"#### -> /lib/kvlang/spec/runtime语义/cruntime与后端abi
+	"####
 }

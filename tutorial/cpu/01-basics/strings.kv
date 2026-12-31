@@ -17,20 +17,20 @@
 
 // 替换第 i 个字符，返回新串（值语义：实参不被修改）
 def replace_at(*[]char/utf32 #s, *int64 #i, *[]char/utf32 #ch) -> (*[]char/utf32 #r) {
-	string/_slice(*s, 0, *i) -> prefix:[]char/utf32
-	string/_slice(*s, *i + 1, string/_len(*s)) -> suffix:[]char/utf32
-	prefix + *ch + suffix -> *r
+	prefix:[]char/utf32 = string/_slice(*s, 0, *i)
+	suffix:[]char/utf32 = string/_slice(*s, *i + 1, string/_len(*s))
+	*r = prefix + *ch + suffix
 }
 
 def test() -> () {
 	s:[]char/utf32 = "hello"
 	_println(s[1])
-	replace_at(s, 0, "H") -> capitalized:[]char/utf32
+	capitalized:[]char/utf32 = replace_at(s, 0, "H")
 	_println(capitalized)
 
 	t:[]char/utf32 = "kv" + "lang"
 	_println(t)
-	capitalized + " " + t -> w:[]char/utf32
+	w:[]char/utf32 = capitalized + " " + t
 	_println(w)
 	_println(string/_len(w))
 

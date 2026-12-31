@@ -1,6 +1,6 @@
 // 欢迎加入kvspace世界
 lib kvlang/spec/layout语义/layout流水线/ {
-	r####"# layout 流水线
+	/lib/kvlang/spec/layout语义/layout流水线 = r####"# layout 流水线
 
 layout 是 kvlang 的静态语义阶段：**语法检查 + 布局 + 降级**。它把源码检查、降级，并把结果写进
 kvspace 的 `/lib/` 子树，供 runtime 解释执行。layout 是 **o0 编译器**——做检查、布局与降级，**不做任
@@ -45,5 +45,5 @@ layout(source) → (inplace library′, initializers)
 5. 从 `.text/[1,0]` 起写线性指令。将 `_goto` 和 `_branch` 的标签解析为目标指令序号。
 6. 若有标签，写 `‥labels/<label>` → irseq。
 7. 写/刷新每函数 `/lib/<func>/‥ctime`：`max(旧 ctime + 1, now_ns)`。
-	"#### -> /lib/kvlang/spec/layout语义/layout流水线
+	"####
 }

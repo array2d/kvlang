@@ -87,10 +87,10 @@ fn member_arithmetic_keeps_temporary_types() {
     let (_dir, mut kv) = compile("member_arithmetic", r#"
 def Box/ { counts/:'int64'int64={} }
 def increase(*int64 #delta) -> (inplace *Box/ #box) {
-    (*box)/counts/0 + *delta -> (*box)/counts/0
+    (*box)/counts/0 = (*box)/counts/0 + *delta
 }
 def scale(*float64 #factor) -> (inplace *'int64'float64 #values) {
-    *factor × (*values)/1 -> (*values)/1
+    (*values)/1 = *factor × (*values)/1
 }
 "#);
     for (name, kind) in [("increase", "int64"), ("scale", "float64")] {
@@ -105,11 +105,11 @@ def scale(*float64 #factor) -> (inplace *'int64'float64 #values) {
 fn functions_write_the_value_at_a_dynamic_key() {
     let (_dir, mut kv) = compile("dynamic_target", r#"
 def square(*int64 #number) -> (*int64 #result) {
-    *number × *number -> *result
+    *result = *number × *number
 }
 def fill(*int64 #number) -> (*'int64'int64 #destination) {
     i:int64 = 0
-    square(*number) -> (*destination)/{i}
+    (*destination)/{i} = square(*number)
 }
 "#);
     let pointer = slot_text(&mut kv, "/lib/fill/.text/@[2]int32:2,1");
@@ -122,8 +122,8 @@ def fill(*int64 #number) -> (*'int64'int64 #destination) {
 fn map_parameter_presence_uses_member_pointer_type() {
     let (_directory, mut space) = compile("parameter_presence", r#"
 def probe(*'int64'int64 #members, *int64 #key) -> (*bool #found) {
-    *key -> index:int64
-    (*members)/{index} != None -> *found
+    index:int64 = *key
+    *found = (*members)/{index} != None
 }
 "#);
     assert_eq!(read_slot_type(&mut space, "/lib/probe/.text/@[2]int32:2,1"), "*int64");
@@ -134,7 +134,7 @@ def probe(*'int64'int64 #members, *int64 #key) -> (*bool #found) {
 fn parameter_slots_remove_one_pointer_layer() {
     let (_dir, mut kv) = compile(
         "pointer_depth",
-        "def pass(**int64 #source) -> (**int64 #target) {\n    *source -> *target\n}\n",
+        "def pass(**int64 #source) -> (**int64 #target) {\n    *target = *source\n}\n",
     );
     for column in [-1, 1] {
         let slot = kv.get_one(&format!("/lib/pass/.param/@[2]int32:0,{column}"));
@@ -148,7 +148,7 @@ fn parameter_slots_remove_one_pointer_layer() {
 fn mixed_precision_params_keep_their_own_types() {
     let (_dir, mut kv) = compile(
         "mixed",
-        "lib p/ {\n\tdef f(*int64 #a, *float64 #b) -> (*float64 #r) {\n\t\t_add(*a, *b) -> *r\n\t}\n}\n",
+        "lib p/ {\n\tdef f(*int64 #a, *float64 #b) -> (*float64 #r) {\n\t\t*r = _add(*a, *b)\n\t}\n}\n",
     );
     assert_eq!(read_slot_type(&mut kv, "/lib/p/f/.text/@[2]int32:1,-1"), "int64");
     assert_eq!(read_slot_type(&mut kv, "/lib/p/f/.text/@[2]int32:1,-2"), "float64");
@@ -158,7 +158,7 @@ fn mixed_precision_params_keep_their_own_types() {
 fn union_declaration_with_single_assignment_kind_is_narrowed() {
     let (_dir, mut kv) = compile(
         "narrow",
-        "lib p/ {\n\tdef h() -> (*int64 #r) {\n\t\ty:int64|float64 = 1\n\t\ty + 1 -> *r\n\t}\n}\n",
+        "lib p/ {\n\tdef h() -> (*int64 #r) {\n\t\ty:int64|float64 = 1\n\t\t*r = y + 1\n\t}\n}\n",
     );
     assert_eq!(read_slot_type(&mut kv, "/lib/p/h/.text/@[2]int32:2,-1"), "int64");
     let (_dir2, mut kv2) = compile(
@@ -172,7 +172,7 @@ fn union_declaration_with_single_assignment_kind_is_narrowed() {
 fn unresolvable_union_is_preserved() {
     let (_dir2, mut kv2) = compile(
         "branch",
-        "lib p/ {\n\tdef m(*bool #c) -> (*float64 #r) {\n\t\tx:int64|float64 = 1\n\t\tif (*c) {\n\t\t\tx = 2.5\n\t\t}\n\t\tx + 1.0 -> *r\n\t}\n}\n",
+        "lib p/ {\n\tdef m(*bool #c) -> (*float64 #r) {\n\t\tx:int64|float64 = 1\n\t\tif (*c) {\n\t\t\tx = 2.5\n\t\t}\n\t\t*r = x + 1.0\n\t}\n}\n",
     );
     assert_eq!(read_slot_type(&mut kv2, "/lib/p/m/.text/@[2]int32:8,-1"), "int64|float64");
 }
@@ -181,7 +181,7 @@ fn unresolvable_union_is_preserved() {
 fn narrowing_never_invents_a_kind_outside_the_union() {
     let (_dir, mut kv) = compile(
         "outside",
-        "lib p/ {\n\tdef f() -> (*int8 #r) {\n\t\ty:int8|int16 = 1\n\t\ty + int8(1) -> *r\n\t}\n}\n",
+        "lib p/ {\n\tdef f() -> (*int8 #r) {\n\t\ty:int8|int16 = 1\n\t\t*r = y + int8(1)\n\t}\n}\n",
     );
     let ty = read_slot_type(&mut kv, "/lib/p/f/.text/@[2]int32:3,-1");
     assert!(

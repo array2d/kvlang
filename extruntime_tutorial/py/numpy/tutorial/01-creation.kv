@@ -12,17 +12,17 @@
 //   linspace: [0.0, 0.25, 0.5, 0.75, 1.0]
 lib demo/ {
 	def main() -> () {
-		numpy.zeros([2, 3]) -> z
+		z = numpy.zeros([2, 3])
 		numpy._print("zeros:", z)
-		numpy.ones([3]) -> o
+		o = numpy.ones([3])
 		numpy._print("ones:", o)
-		numpy.full([2, 2], 5.0) -> f
+		f = numpy.full([2, 2], 5.0)
 		numpy._print("full:", f)
-		numpy.eye(3) -> i
+		i = numpy.eye(3)
 		numpy._print("eye:", i)
-		numpy.arange(5) -> r
+		r = numpy.arange(5)
 		numpy._print("arange:", r)
-		numpy.linspace(0.0, 1.0, 5) -> l
+		l = numpy.linspace(0.0, 1.0, 5)
 		numpy._print("linspace:", l)
 	}
 }

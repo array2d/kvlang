@@ -44,153 +44,153 @@ jobs:
           store="shm://$RUNNER_TEMP/library"
           cat >"$RUNNER_TEMP/score.kv" <<'SOURCE'
           def add(*int64 #left, *int64 #right) -> (*int64 #difference) {
-              *left - *right -> *difference
+              *difference = *left - *right
           }
           lib a/ {
               def add(*int64 #left, *int64 #right) -> (*int64 #difference) {
-                  *left - *right -> *difference
+                  *difference = *left - *right
               }
               def probe(*int64 #left, *int64 #right) -> (*int64 #sum, *int64 #difference) {
-                  _add(*left, *right) -> *sum
-                  a/_add(*left, *right) -> *difference
+                  *sum = _add(*left, *right)
+                  *difference = a/_add(*left, *right)
               }
           }
           def score(*int64 #value) -> (*int64 #result) {
-              *value + 1 -> *result
+              *result = *value + 1
           }
           def opposite(*int64 #value) -> (*int64 #result) {
-              _neg(*value) -> negative:int64
-              negative + 3 -> *result
+              negative:int64 = _neg(*value)
+              *result = negative + 3
           }
           def absolute(*int64 #value) -> (*int64 #result) {
-              _abs(*value) -> *result
+              *result = _abs(*value)
           }
           def distance(*int64 #x, *int64 #y) -> (*int64 #smallest, *int64 #largest) {
-              absolute(*x) -> a:int64
-              absolute(*y) -> b:int64
-              _min(a, b) -> *smallest
-              _max(a, b) -> *largest
+              a:int64 = absolute(*x)
+              b:int64 = absolute(*y)
+              *smallest = _min(a, b)
+              *largest = _max(a, b)
           }
           def bad_root(*int64 #x) -> (*float64 #result) {
-              _sqrt(*x) -> *result
+              *result = _sqrt(*x)
           }
           def bad_power(*float64 #x) -> (*float64 #result) {
-              _pow(*x, 2) -> *result
+              *result = _pow(*x, 2)
           }
           def compare_tags(*int64 #x, *bool #y) -> (*bool #same, *bool #different) {
-              _eq(*x, *y) -> *same
-              _neq(*x, *y) -> *different
+              *same = _eq(*x, *y)
+              *different = _neq(*x, *y)
           }
           def root(*float64 #x) -> (*float64 #result) {
-              _sqrt(*x) -> *result
+              *result = _sqrt(*x)
           }
           def squared(*float64 #x) -> (*float64 #result) {
-              _pow(*x, 2.0) -> *result
+              *result = _pow(*x, 2.0)
           }
           def choose(*bool #enabled, *int64 #number, *int64 #divisor) -> (*int64 #result) {
               if (*enabled) {
-                  _div(*number, *divisor) -> *result
+                  *result = _div(*number, *divisor)
               } else {
-                  *number -> *result
+                  *result = *number
               }
           }
           def countdown(*int64 #remaining, *int64 #count) -> (*int64 #answer) {
               if (*remaining == 0) {
-                  *count -> *answer
+                  *answer = *count
               } else {
-                  *remaining - 1 -> next:int64
-                  *count + 1 -> new_count:int64
-                  countdown(next, new_count) -> *answer
+                  next:int64 = *remaining - 1
+                  new_count:int64 = *count + 1
+                  *answer = countdown(next, new_count)
               }
           }
           def rotate(*int64 #remaining, *int64 #first, *int64 #second, *int64 #bias) -> (*int64 #answer) {
               if (*remaining == 0) {
-                  *first × 100 + *second + *bias -> *answer
+                  *answer = *first × 100 + *second + *bias
               } else {
-                  *remaining - 1 -> next:int64
-                  *first + *second -> sum:int64
-                  rotate(next, sum, *first, *bias) -> *answer
+                  next:int64 = *remaining - 1
+                  sum:int64 = *first + *second
+                  *answer = rotate(next, sum, *first, *bias)
               }
           }
           def relay_rotation(*int64 #input) -> (*int64 #output) {
-              rotate(4, 1, 2, *input) -> *output
+              *output = rotate(4, 1, 2, *input)
           }
           def shifted(*int64 #value, *int64 #count) -> (*int64 #result) {
-              absolute(*value) -> magnitude:int64
-              opposite(magnitude) -> first:int64
-              _shl(first, *count) -> second:int64
-              _bitxor(first, second) -> *result
+              magnitude:int64 = absolute(*value)
+              first:int64 = opposite(magnitude)
+              second:int64 = _shl(first, *count)
+              *result = _bitxor(first, second)
           }
           def quotient(*int64 #numerator, *int64 #denominator) -> (*int64 #result) {
-              _div(*numerator, *denominator) -> *result
+              *result = _div(*numerator, *denominator)
           }
           def is_even(*int64 #number) -> (*bool #answer) {
               if (*number == 0) {
-                  true -> *answer
+                  *answer = true
               } else {
-                  is_odd(*number - 1) -> *answer
+                  *answer = is_odd(*number - 1)
               }
           }
           def is_odd(*int64 #number) -> (*bool #answer) {
               if (*number == 0) {
-                  false -> *answer
+                  *answer = false
               } else {
-                  is_even(*number - 1) -> *answer
+                  *answer = is_even(*number - 1)
               }
           }
           def sum_even(*int64 #limit) -> (*int64 #sum) {
-              0 -> index:int64
-              0 -> total:int64
+              index:int64 = 0
+              total:int64 = 0
               while (index < *limit) {
-                  index + 1 -> index
+                  index = index + 1
                   if (index > 6) {
                       break
                   }
                   if (is_odd(index)) {
                       continue
                   }
-                  total + index -> total
+                  total = total + index
               }
-              total -> *sum
+              *sum = total
           }
           def forward(*int64 #number) -> (*int64 #answer) {
               if (*number == 0) {
-                  _missing(*number) -> *answer
+                  *answer = _missing(*number)
               } else {
-                  forward(*number - 1) -> *answer
+                  *answer = forward(*number - 1)
               }
           }
           def forwarding(*int64 #n, *int64 #acc) -> (*int64 #answer) {
               if (*n == 0) {
-                  *acc -> *answer
+                  *answer = *acc
               } else {
-                  forwarding(*n - 1, *acc + 1) -> intermediate:int64
-                  intermediate -> copied:int64
-                  copied -> *answer
+                  intermediate:int64 = forwarding(*n - 1, *acc + 1)
+                  copied:int64 = intermediate
+                  *answer = copied
               }
           }
           def timed_score(*int64 #value) -> (*int64 #result, *int64 #elapsed) {
-              time/_now() -> start:int64
-              score(*value) -> *result
-              time/_now() -> finish:int64
-              finish - start -> *elapsed
+              start:int64 = time/_now()
+              *result = score(*value)
+              finish:int64 = time/_now()
+              *elapsed = finish - start
           }
           def full(*int64 #value) -> (*int64 #result) {
-              _score(*value) -> *result
+              *result = _score(*value)
           }
           def pair(*int64 #value) -> (*int64 #plus, *int64 #minus) {
-              *value - 1 -> *minus
-              score(*value) -> *plus
+              *minus = *value - 1
+              *plus = score(*value)
           }
           def reverse(*int64 #value) -> (*int64 #minus, *int64 #plus) {
-              pair(*value) -> (*plus, *minus)
+              (*plus, *minus) = pair(*value)
           }
           def fused(*int64 #value) -> (*int64 #minus, *int64 #plus) {
-              _reverse(*value) -> (*minus, *plus)
+              (*minus, *plus) = _reverse(*value)
           }
           def interrupted(*int64 #value) -> (*int64 #first, *int64 #second) {
-              *value -> *first
-              _missing(*value) -> *second
+              *first = *value
+              *second = _missing(*value)
           }
           SOURCE
           bin/kvlanglayout "$RUNNER_TEMP/score.kv" "$store"
@@ -262,19 +262,19 @@ jobs:
           bin/kvlanglayout /dev/stdin "$store" <<'SOURCE'
           def permute(*int64 #n, *int64 #x, *int64 #y, *int64 #z) -> (*int64 #result) {
               if (*n == 0) {
-                  *x × 29 + *y × 3 + *z -> *result
+                  *result = *x × 29 + *y × 3 + *z
               } else {
-                  permute(*n - 1, *y, *z, *x) -> partial:int64
-                  isnullptr(n) -> absent:bool
-                  if (absent) { 0 -> *result } else { partial + *x -> *result }
+                  partial:int64 = permute(*n - 1, *y, *z, *x)
+                  absent:bool = isnullptr(n)
+                  if (absent) { *result = 0 } else { *result = partial + *x }
               }
           }
           def pause_fib() -> () {
-              fib(10) -> answer:int64
+              answer:int64 = fib(10)
               _println(answer)
           }
           def pause_nq() -> () {
-              _nq(0, 0, 0, 63) -> answer:int64
+              answer:int64 = _nq(0, 0, 0, 63)
               _println(answer)
           }
           SOURCE
@@ -987,7 +987,7 @@ jobs:
               assert(createvthread(&runtime, "fib", &limit, 1, 1, &suspended) == 0);
               assert(runvthreaduntilcall(&runtime, suspended) == KVLANG_SUSPENDED);
               const char *helper = "def fibonacci_arguments(*int64 #number) -> (*int64 #a, *int64 #b) {\n"
-                                   "*number - 1 -> *a\n*number - 1 -> *b\n}\n";
+                                   "*a = *number - 1\n*b = *number - 1\n}\n";
               assert(kvlangLayoutCode(helper, argv[1], NULL, 0, NULL, 0) == 0);
               check_recursion(&runtime, "fib", &limit, 1, 512);
               assert(loadrwkernel(&runtime, "/lib/_fib/" RWKERNEL_CPU_PATH) == -ESTALE);
@@ -1121,7 +1121,7 @@ jobs:
               assert(kvspaceFree(runtime.kvspace, "/lib/countdown/‥ctime", 23, NULL, KVSPACE_TEXT_LITERAL) == 0);
               assert(interpretrwfunc(&runtime, "countdown", tail, 2, &result, 1) == -EOVERFLOW);
               assert(launchrwkernel(&runtime, "_countdown", tail, 2, &result, 1) == -ESTALE);
-              const char *changed = "def score(*int64 #value) -> (*int64 #result) { *value + 2 -> *result }\n";
+              const char *changed = "def score(*int64 #value) -> (*int64 #result) { *result = *value + 2 }\n";
               assert(kvlangLayoutCode(changed, argv[1], NULL, 0, NULL, 0) == 0);
               assert(interpretrwfunc(&runtime, "score", &input, 1, &output, 1) == 0 && output == 2);
               assert(launchrwkernel(&runtime, "_score", &input, 1, &output, 1) == -ENOENT);
@@ -1140,7 +1140,7 @@ jobs:
               kvspaceClose(runtime.kvspace);
           }
           SOURCE
-          echo 'def embedded_step(*int64 #x) -> (*int64 #y) { *x + 1 -> *y }' | bin/kvlanglayout /dev/stdin "$store"
+          echo 'def embedded_step(*int64 #x) -> (*int64 #y) { *y = *x + 1 }' | bin/kvlanglayout /dev/stdin "$store"
           embedded=$("$RUNNER_TEMP/launchrwkernel" "$store" embedded 2>&1)
           test -z "$embedded"
           pending=$("$RUNNER_TEMP/launchrwkernel" "$store" pause_fib)
@@ -1151,17 +1151,17 @@ jobs:
           bin/rwkernellayout "$tree_store" clang "${kernels[@]}"
           bin/kvlanglayout /dev/stdin "$tree_store" <<'SOURCE'
           def trace_shapes(*[+]int64 #a,*int64 #n) -> (*int64 #value) {
-              ndarray/_shape(*a) -> axes:[]int64
+              axes:[]int64 = ndarray/_shape(*a)
               if (*n == -4) {
-                  axes[0] -> *value
+                  *value = axes[0]
                   return
               }
-              trace_shapes(*a,*n - 1) -> child:int64
-              child × 10 + axes[0] -> *value
+              child:int64 = trace_shapes(*a,*n - 1)
+              *value = child × 10 + axes[0]
           }
           def pause_shape() -> () {
               a:[+]int64 = [1,2,3,4,5,6]
-              ndarray/_reshape(2,3) -> a
+              a = ndarray/_reshape(2,3)
               _println(trace_shapes(a,1))
           }
           SOURCE
@@ -1192,54 +1192,54 @@ jobs:
           bin/kvlanglayout /dev/stdin "$store" <<'SOURCE'
           def sum_optional(*int64 #n, optional *int64 #delta) -> (*int64 #total) {
               if (*n == 0) {
-                  isnullptr(delta) -> absent:bool
-                  if (absent) { 77 -> *total } else { *delta -> *total }
+                  absent:bool = isnullptr(delta)
+                  if (absent) { *total = 77 } else { *total = *delta }
                   return
               }
-              *n - 1 -> next:int64
-              *n % 2 -> parity:int64
+              next:int64 = *n - 1
+              parity:int64 = *n % 2
               if (parity == 0) {
-                  sum_optional(next,_) -> child:int64
+                  child:int64 = sum_optional(next,_)
               } else {
-                  sum_optional(next,*n) -> child:int64
+                  child:int64 = sum_optional(next,*n)
               }
-              isnullptr(delta) -> missing:bool
-              if (missing) { child + 3 -> *total } else { child + *delta -> *total }
+              missing:bool = isnullptr(delta)
+              if (missing) { *total = child + 3 } else { *total = child + *delta }
           }
           def tail_optional(*int64 #n, optional *int64 #delta) -> (*int64 #total) {
               if (*n == 0) {
-                  isnullptr(delta) -> absent:bool
-                  if (absent) { 77 -> *total } else { *delta -> *total }
+                  absent:bool = isnullptr(delta)
+                  if (absent) { *total = 77 } else { *total = *delta }
                   return
               }
-              *n - 1 -> next:int64
-              isnullptr(delta) -> missing:bool
+              next:int64 = *n - 1
+              missing:bool = isnullptr(delta)
               if (missing) {
-                  tail_optional(next,*n) -> *total
+                  *total = tail_optional(next,*n)
               } else {
-                  tail_optional(next,_) -> *total
+                  *total = tail_optional(next,_)
               }
           }
           def skip_write(*int64 #n) -> (optional *int64 #result) {
-              if (*n > 0) { skip_write(*n - 1) -> _ }
-              isnullptr(result) -> missing:bool
+              if (*n > 0) { _ = skip_write(*n - 1) }
+              missing:bool = isnullptr(result)
               if (missing) { return }
-              *n -> *result
+              *result = *n
           }
           def repeat_write(*int64 #n) -> (optional *int64 #result) {
               if (*n == 0) { return }
-              *n -> *result
-              repeat_write(*n - 1) -> *result
+              *result = *n
+              *result = repeat_write(*n - 1)
           }
           def pause_write() -> () {
-              skip_write(8) -> value:int64
+              value:int64 = skip_write(8)
               _println(value)
           }
           def pause_optional() -> () {
-              sum_optional(8,_) -> value:int64
+              value:int64 = sum_optional(8,_)
               _println(value)
           }
-          def alternate() -> (*int64 #result) { tail_optional(400,_) -> *result }
+          def alternate() -> (*int64 #result) { *result = tail_optional(400,_) }
           SOURCE
           test "$(bin/kvlang run "$store" /lib/pause_optional)" = 31
           bin/v9 compile "$store" /lib/sum_optional | grep -Fx "/lib/_sum_optional/$processor"
@@ -1259,7 +1259,7 @@ jobs:
             sed 's/__SCALE__/100/g' "$cases/$name/$name.kv" | bin/kvlanglayout /dev/stdin "$source_store"
           done
           bin/v9 check "$source_store" /lib/prime_sieve --loop=4 | grep -F 'region entry=4 exit=9'
-          echo 'def renamed(*int64 #delta) -> (*int64 #total) { *delta -> *total }' | bin/kvlanglayout /dev/stdin "$source_store"
+          echo 'def renamed(*int64 #delta) -> (*int64 #total) { *total = *delta }' | bin/kvlanglayout /dev/stdin "$source_store"
           bin/v9 compile "$source_store" /lib/renamed --no-publish
           "$RUNNER_TEMP/launchrwkernel" "$source_store" source
           bin/v9 compile "$source_store" /lib/iops
@@ -1272,31 +1272,31 @@ jobs:
           "$RUNNER_TEMP/launchrwkernel" "$source_store" source-result
           bin/kvlanglayout /dev/stdin "$source_store" <<'SOURCE'
           def increment(*int64 #value) -> (*int64 #result) {
-              *value + 1 -> next:int64
-              next -> *result
+              next:int64 = *value + 1
+              *result = next
           }
           def relay(*int64 #source) -> (*int64 #target) {
-              increment(*source) -> *target
+              *target = increment(*source)
           }
           def types/weights/float8/e4m3 [8]bit
           def change_type() -> () {
               x:int64 = 4607182418800017408
-              xvalue/_setlangtype() -> x:float64
-              xvalue/_setlangtype() -> x:int64
+              x:float64 = xvalue/_setlangtype()
+              x:int64 = xvalue/_setlangtype()
               y:uint8 = 56
-              xvalue/_setlangtype() -> y:types/weights/float8/e4m3
-              xvalue/_setlangtype() -> y:uint8
+              y:types/weights/float8/e4m3 = xvalue/_setlangtype()
+              y:uint8 = xvalue/_setlangtype()
               matrix:[2,2]int64 = [4607182418800017408,0,0,4607182418800017408]
-              xvalue/_setlangtype() -> matrix:[+]float64
-              xvalue/_setlangtype() -> matrix:[2,2]int64
+              matrix:[+]float64 = xvalue/_setlangtype()
+              matrix:[2,2]int64 = xvalue/_setlangtype()
               sum:int64 = 4607182418800017407 + 1
-              xvalue/_setlangtype() -> sum:float64
-              xvalue/_setlangtype() -> sum:int64
+              sum:float64 = xvalue/_setlangtype()
+              sum:int64 = xvalue/_setlangtype()
           }
-          def clock_path() -> (*int64 #now) { time/_now() -> *now }
+          def clock_path() -> (*int64 #now) { *now = time/_now() }
           def test() -> () {
-              6 -> initial:int64
-              relay(initial) -> final:int64
+              initial:int64 = 6
+              final:int64 = relay(initial)
               _println(final)
           }
           SOURCE
@@ -1307,154 +1307,154 @@ jobs:
               active:bool=false
           }
           def initialize_entry(*int64 #n) -> (*Entry/ #record) {
-              *n -> (*record)/score
-              true -> (*record)/active
+              (*record)/score = *n
+              (*record)/active = true
           }
           def transfer_entry(*Entry/ #source) -> (*Entry/ #target) {
-              (*source)/score -> (*target)/score
-              (*source)/active -> (*target)/active
+              (*target)/score = (*source)/score
+              (*target)/active = (*source)/active
           }
           def relay_entry(*Entry/ #source) -> (*Entry/ #target) {
-              transfer_entry(*source/) -> *target/
+              *target/ = transfer_entry(*source/)
           }
           def increase_entry() -> (inplace *Entry/ #record) {
-              (*record)/score + 1 -> (*record)/score
+              (*record)/score = (*record)/score + 1
           }
           def entries() -> () {
-              initialize_entry(891) -> first/:Entry/
-              relay_entry(first/) -> second/:Entry/
-              31 -> first:int64
-              increase_entry() -> second/
+              first/:Entry/ = initialize_entry(891)
+              second/:Entry/ = relay_entry(first/)
+              first:int64 = 31
+              second/ = increase_entry()
               _println(first/score, first/active, second/score, second/active, first)
           }
           SOURCE
           test "$(bin/kvlang run "$source_store" /lib/entries)" = "891 true 892 true 31"
           bin/kvlanglayout /dev/stdin "$source_store" <<'SOURCE'
-          def advance_value() -> (inplace *int64 #value) { *value + 1 -> *value }
+          def advance_value() -> (inplace *int64 #value) { *value = *value + 1 }
           def optional_value(optional *int64 #input) -> (optional *int64 #output) {
-              isnullptr(output) -> skip:bool
+              skip:bool = isnullptr(output)
               if (skip) { return }
-              isnullptr(input) -> absent:bool
-              if (absent) { 11 -> *output } else { *input -> *output }
+              absent:bool = isnullptr(input)
+              if (absent) { *output = 11 } else { *output = *input }
           }
           def replay() -> () {
-              6 -> one:int64
-              advance_value() -> one
+              one:int64 = 6
+              one = advance_value()
           }
           def divide_pair(*int64 #first, *int64 #second) -> (*int64 #a, *int64 #b) {
-              12 ÷ *first -> *a
-              12 ÷ *second -> *b
+              *a = 12 ÷ *first
+              *b = 12 ÷ *second
           }
           def reorder(*int64 #first, *int64 #second) -> (*int64 #left, *int64 #right) {
-              divide_pair(*first, *second) -> (*right, *left)
+              (*right, *left) = divide_pair(*first, *second)
           }
           def fails(*int64 #n) -> (*int64 #a, *int64 #b) {
               if (*n == 0) {
-                  7 -> *a
-                  *n ÷ *n -> *b
+                  *a = 7
+                  *b = *n ÷ *n
               } else {
-                  *n - 1 -> less:int64
-                  fails(less) -> (x:int64, y:int64)
-                  x -> *a
-                  y -> *b
+                  less:int64 = *n - 1
+                  (x:int64, y:int64) = fails(less)
+                  *a = x
+                  *b = y
               }
           }
           def observe_failure(*int64 #n) -> () {
-              101 -> one:int64
-              102 -> two:int64
-              fails(*n) -> (one, two)
+              one:int64 = 101
+              two:int64 = 102
+              (one, two) = fails(*n)
           }
           def recursive_division(*int64 #n) -> (*int64 #result) {
-              if (*n == 0) { 11 ÷ *n -> *result } else {
-                  recursive_division(*n - 1) -> r:int64
-                  r + *n -> *result
+              if (*n == 0) { *result = 11 ÷ *n } else {
+                  r:int64 = recursive_division(*n - 1)
+                  *result = r + *n
               }
           }
           def deep_failure() -> () {
-              150 -> one:int64
-              20 -> two:int64
-              recursive_division(9) -> one
+              one:int64 = 150
+              two:int64 = 20
+              one = recursive_division(9)
           }
           def write_pair(*int64 #index) -> (*[3]int64 #array, *int64 #first, *int64 #second) {
-              10 -> (*array)[0]
-              11 -> *first
-              20 -> (*array)[*index]
-              21 -> *second
+              (*array)[0] = 10
+              *first = 11
+              (*array)[*index] = 20
+              *second = 21
           }
           def increment_pair() -> (inplace *[3]int64 #array) {
-              (*array)[0] + 1 -> item:int64
-              item -> (*array)[2]
+              item:int64 = (*array)[0] + 1
+              (*array)[2] = item
           }
           def check_pair() -> () {
-              write_pair(1) -> data:[3]int64, first:int64, second:int64
-              increment_pair() -> data
+              data:[3]int64, first:int64, second:int64 = write_pair(1)
+              data = increment_pair()
               _println(data[0],data[1],data[2],first,second)
           }
           def overflow_pair() -> () {
-              101 -> one:int64
-              102 -> two:int64
-              write_pair(3) -> data:[3]int64, one, two
+              one:int64 = 101
+              two:int64 = 102
+              data:[3]int64, one, two = write_pair(3)
           }
           def late_array() -> () {
               left:[4]int64 = []
               right:[4]int64 = []
-              0 -> one:int64
-              0 -> two:int64
+              one:int64 = 0
+              two:int64 = 0
               while (one < 5) {
-                  one + 4 -> value:int64
-                  value -> left[one]
-                  one + 1 -> next:int64
-                  24 ÷ (2 - one) -> quotient:int64
-                  quotient -> right[one]
-                  right[one] -> previous:int64
-                  two + previous -> two
-                  next -> one
+                  value:int64 = one + 4
+                  left[one] = value
+                  next:int64 = one + 1
+                  quotient:int64 = 24 ÷ (2 - one)
+                  right[one] = quotient
+                  previous:int64 = right[one]
+                  two = two + previous
+                  one = next
               }
               _println(two)
           }
           def late_character() -> () {
-              "A中🌱" -> text:[]char/utf32
+              text:[]char/utf32 = "A中🌱"
               table/:'int64'int64 = {}
-              0 -> one:int64
-              0 -> two:int64
+              one:int64 = 0
+              two:int64 = 0
               while (two < 4) {
-                  string/_char(text,two) -> letter:char/utf32
-                  string/_ord(letter) -> code:int64
-                  two -> table/{code}
-                  code -> one
-                  two + 1 -> two
+                  letter:char/utf32 = string/_char(text,two)
+                  code:int64 = string/_ord(letter)
+                  table/{code} = two
+                  one = code
+                  two = two + 1
               }
               _println(one)
           }
           def late_member() -> () {
               table/:'int64'int64 = {}
-              0 -> zero:int64
-              0 -> table/{zero}
-              0 -> one:int64
-              10 -> two:int64
+              zero:int64 = 0
+              table/{zero} = 0
+              one:int64 = 0
+              two:int64 = 10
               while (one < 40) {
-                  table/{zero} -> previous:int64
-                  previous + 1 -> next:int64
-                  next -> table/{zero}
-                  one + 2 -> two
-                  if (one == 37) { table/{one} -> missed:int64 }
-                  one + 1 -> one
+                  previous:int64 = table/{zero}
+                  next:int64 = previous + 1
+                  table/{zero} = next
+                  two = one + 2
+                  if (one == 37) { missed:int64 = table/{one} }
+                  one = one + 1
               }
               _println(two)
           }
           def late_failure() -> () {
-              0 -> one:int64
-              0 -> two:int64
+              one:int64 = 0
+              two:int64 = 0
               while (one < 4100) {
-                  one + 1 -> one
-                  12 ÷ (4096 - one) -> two
+                  one = one + 1
+                  two = 12 ÷ (4096 - one)
               }
               _println(one, two)
           }
           def observe(*int64 #first, *int64 #second) -> () {
-              101 -> one:int64
-              102 -> two:int64
-              reorder(*first, *second) -> (one, two)
+              one:int64 = 101
+              two:int64 = 102
+              (one, two) = reorder(*first, *second)
           }
           SOURCE
           bin/v9 compile "$source_store" /lib/advance_value
@@ -1499,35 +1499,35 @@ jobs:
           bin/kvlanglayout /dev/stdin "$loops" <<'SOURCE'
           lib sequence/ {
               def twice() -> () {
-                  1 -> number:int64
-                  0 -> total:int64
+                  number:int64 = 1
+                  total:int64 = 0
                   while (number <= 4) {
-                      total + number -> total
-                      number + 1 -> number
+                      total = total + number
+                      number = number + 1
                   }
                   _println(number, total)
                   while (total > 7) {
-                      total - 1 -> total
+                      total = total - 1
                   }
                   _println(total)
               }
               def conditional(*int64 #limit) -> (*int64 #answer) {
-                  0 -> index:int64
+                  index:int64 = 0
                   while (index < *limit) {
-                      index + 1 -> index
+                      index = index + 1
                   }
                   if (index > 0) {
-                      index -> *answer
+                      *answer = index
                   }
               }
               def zero(*int64 #value) -> (*int64 #answer) {
-                  *value ÷ 0 -> *answer
+                  *answer = *value ÷ 0
               }
               def effect() -> () {
-                  0 -> index:int64
+                  index:int64 = 0
                   while (index < 2) {
                       _println(index)
-                      index + 1 -> index
+                      index = index + 1
                   }
                   _println(index)
               }
@@ -1559,11 +1559,11 @@ jobs:
           grep -E 'loop at row .* not fused: _println' <<< "$reason"
           bin/kvlanglayout /dev/stdin "$loops" <<'SOURCE'
           def accumulate() -> () {
-              0 -> index:int64
-              7 -> value:int64
+              index:int64 = 0
+              value:int64 = 7
               while (index < 10) {
-                  if (index < 5) { value + 1 -> value }
-                  index + 1 -> index
+                  if (index < 5) { value = value + 1 }
+                  index = index + 1
               }
               _println(value)
           }
@@ -1593,12 +1593,12 @@ jobs:
             if grep -F 'backedges=' <<<"$output"; then exit 1; fi
           }
           check_map_loops 'bsearch: found = 64 sum = 2016'
-          sed -e 's/__SCALE__/64/g' -e 's|i -> arr/{i}|if (i != 31) { i -> arr/{i} }|' "$cases"/binary_search/binary_search.kv | bin/kvlanglayout /dev/stdin "$loops"
+          sed -e 's/__SCALE__/64/g' -e 's|arr/{i} = i|if (i != 31) { arr/{i} = i }|' "$cases"/binary_search/binary_search.kv | bin/kvlanglayout /dev/stdin "$loops"
           bin/v9 compile "$loops" /lib/bsearch
           bin/v9 compile "$loops" /lib/test
           if missing=$(bin/kvlang run "$loops" /lib/test 2>&1); then exit 1; fi
           grep -F '/lib/bsearch/.text/[10,0]: error:' <<<"$missing"
-          sed -e 's/__SCALE__/64/g' -e 's|i -> h/{key}|if (i % 2 == 0) { i -> h/{key} }|' "$cases"/hash_table/hash_table.kv | bin/kvlanglayout /dev/stdin "$loops"
+          sed -e 's/__SCALE__/64/g' -e 's|h/{key} = i|if (i % 2 == 0) { h/{key} = i }|' "$cases"/hash_table/hash_table.kv | bin/kvlanglayout /dev/stdin "$loops"
           bin/kvlang run "$loops" /lib/test | grep -Fx 'hash: hits = 32 sum = 992'
           check_map_loops 'hash: hits = 32 sum = 992'
           sed 's/__SCALE__/6/g' "$cases"/binary_trees/binary_trees.kv | bin/kvlanglayout /dev/stdin "$loops"
@@ -1630,49 +1630,49 @@ jobs:
           "$RUNNER_TEMP/launchrwkernel" "$store" "$identifier"
           bin/kvlanglayout /dev/stdin "$store" <<'SOURCE'
           def append(*[]char/utf8 #left, *[]char/utf8 #right) -> (*[]char/utf8 #out) {
-              string/_concat(*left, *right) -> *out
+              *out = string/_concat(*left, *right)
           }
           def check_strings() -> () {
-              "a" -> first:[]char/ascii
-              "bc" -> second:[]char/ascii
-              first + second -> joined:[]char/ascii
-              string/_concat(joined, first) -> longer:[]char/ascii
-              "北" -> city:[]char/utf8
-              "京" -> tail:[]char/utf8
-              string/_concat(city, tail) -> location:[]char/utf8
-              append(location, "🌱") -> place:[]char/utf8
-              "广" + "州" -> wide:[]char/utf32
+              first:[]char/ascii = "a"
+              second:[]char/ascii = "bc"
+              joined:[]char/ascii = first + second
+              longer:[]char/ascii = string/_concat(joined, first)
+              city:[]char/utf8 = "北"
+              tail:[]char/utf8 = "京"
+              location:[]char/utf8 = string/_concat(city, tail)
+              place:[]char/utf8 = append(location, "🌱")
+              wide:[]char/utf32 = "广" + "州"
               _println(longer, place, wide)
           }
           def check_numbers() -> () {
-              _int64(-42) -> first:int64
-              _int64(-9.75) -> second:int64
-              _float64(17) -> third:float64
-              _float64(3.25) -> fourth:float64
+              first:int64 = _int64(-42)
+              second:int64 = _int64(-9.75)
+              third:float64 = _float64(17)
+              fourth:float64 = _float64(3.25)
               _println(first, second, third, fourth)
           }
           def check_slots() -> () {
               values:[2,3]int64 = []
-              11 -> values[0,2]
-              22 -> values[1,0]
-              values[0,2] -> left:int64
-              values[1,0] -> right:int64
+              values[0,2] = 11
+              values[1,0] = 22
+              left:int64 = values[0,2]
+              right:int64 = values[1,0]
               counters/:'int64'int64 = {}
-              1 -> key:int64
-              counters/{key} != None -> before:bool
-              0 -> counters/{key}
-              counters/{key} != None -> after:bool
-              "北京" -> message:[]char/utf32
-              message + "🌱" -> message:[]char/utf32
-              string/_len(message) -> length:int64
+              key:int64 = 1
+              before:bool = counters/{key} != None
+              counters/{key} = 0
+              after:bool = counters/{key} != None
+              message:[]char/utf32 = "北京"
+              message:[]char/utf32 = message + "🌱"
+              length:int64 = string/_len(message)
               _println(left, right, before, after, message, length)
           }
           def put_member(*int64 #index) -> (*'int64'int64 #table) {
-              25 -> (*table)/{*index}
+              (*table)/{*index} = 25
           }
           def lookup_member(*'int64'int64 #table, *int64 #index) -> (*int64 #static_value, *int64 #dynamic_value) {
-              (*table)/65 -> *static_value
-              (*table)/{*index} -> *dynamic_value
+              *static_value = (*table)/65
+              *dynamic_value = (*table)/{*index}
           }
           def map_keys() -> () {
               numbers/:'int64'int64 = {}
@@ -1681,88 +1681,88 @@ jobs:
               ascii/:'[]char/ascii'int64 = {}
               flags/:'bool'int64 = {}
               prices/:'float64'int64 = {}
-              65 -> integer:int64
-              put_member(integer) -> numbers/
-              lookup_member(numbers/, integer) -> (first:int64, second:int64)
-              "65" -> digits:[]char/utf8
-              "@int64:65" -> name:[]char/utf8
-              "字🌱" -> sprout:[]char/utf32
-              "%2F" -> percent:[]char/ascii
-              true -> flag:bool
-              12.5 -> price:float64
-              31 -> text/{digits}
-              32 -> text/"@int64:65"
-              33 -> wide/{sprout}
-              34 -> ascii/{percent}
-              35 -> flags/true
-              36 -> prices/{price}
-              text/65 -> third:int64
-              text/{name} -> fourth:int64
-              wide/"字🌱" -> fifth:int64
-              ascii/"%2F" -> sixth:int64
-              flags/{flag} -> seventh:int64
-              prices/"12.5" -> eighth:int64
+              integer:int64 = 65
+              numbers/ = put_member(integer)
+              (first:int64, second:int64) = lookup_member(numbers/, integer)
+              digits:[]char/utf8 = "65"
+              name:[]char/utf8 = "@int64:65"
+              sprout:[]char/utf32 = "字🌱"
+              percent:[]char/ascii = "%2F"
+              flag:bool = true
+              price:float64 = 12.5
+              text/{digits} = 31
+              text/"@int64:65" = 32
+              wide/{sprout} = 33
+              ascii/{percent} = 34
+              flags/true = 35
+              prices/{price} = 36
+              third:int64 = text/65
+              fourth:int64 = text/{name}
+              fifth:int64 = wide/"字🌱"
+              sixth:int64 = ascii/"%2F"
+              seventh:int64 = flags/{flag}
+              eighth:int64 = prices/"12.5"
               _println(first, second, third, fourth, fifth, sixth, seventh, eighth)
           }
           def wrong_group() -> (*'int64'int64 #table) {
               local/:'int64'int64 = {}
-              0 -> i:int64
-              1 -> local/{i}
+              i:int64 = 0
+              local/{i} = 1
           }
           def pending_member() -> () {
               table/:'int64'int64 = {}
-              wrong_group() -> table/
+              table/ = wrong_group()
           }
           def invalid_segment() -> () {
               table/:'[]char/utf8'int64 = {}
-              "sub/key" -> key:[]char/utf8
-              1 -> table/{key}
+              key:[]char/utf8 = "sub/key"
+              table/{key} = 1
           }
           def invalid_index() -> () {
               values:[2,3]int64 = []
-              3 -> index:int64
-              9 -> values[0,index]
+              index:int64 = 3
+              values[0,index] = 9
           }
           def invalid_read() -> () {
               values:[2,3]int64 = []
-              0 -> total:int64
-              0 -> index:int64
+              total:int64 = 0
+              index:int64 = 0
               while (index < 4) {
-                  values[0,index] -> value:int64
-                  total + value -> total
-                  index + 1 -> index
+                  value:int64 = values[0,index]
+                  total = total + value
+                  index = index + 1
               }
               _println(total)
           }
           def invalid_write() -> () {
               values:[4]int64 = []
-              0 -> first:int64
-              5 -> limit:int64
+              first:int64 = 0
+              limit:int64 = 5
               if (first < limit) {
-                  first -> index:int64
+                  index:int64 = first
                   while (index < limit) {
-                      index + 1 -> value:int64
-                      value -> values[index]
-                      index + 1 -> index
+                      value:int64 = index + 1
+                      values[index] = value
+                      index = index + 1
                   }
               }
           }
           def unbounded_index() -> () {
               values:[4]int64 = []
-              0 -> first:int64
-              3 -> limit:int64
+              first:int64 = 0
+              limit:int64 = 3
               if (first < limit) {
-                  first - 1 -> target:int64
-                  first -> index:int64
+                  target:int64 = first - 1
+                  index:int64 = first
                   while (index < limit) {
-                      target + 2 -> target
-                      index -> values[target]
-                      index + 1 -> index
+                      target = target + 2
+                      values[target] = index
+                      index = index + 1
                   }
               }
           }
           def mixed_numbers() -> () {
-              _add(1, 2.5) -> result:float64
+              result:float64 = _add(1, 2.5)
           }
           SOURCE
           test "$(bin/kvlang run "$store" /lib/check_numbers)" = '-42 -9 17.0 3.25'
@@ -1811,17 +1811,17 @@ jobs:
           assert summary == {"level":"summary","compute":48,"slot":32,"host":26}, summary
           layout("""def total(*[]int64 #data) -> (*int64 #result) {
             sum:int64 = 0
-            for (element in *data) { sum + element -> sum }
-            sum -> *result
+            for (element in *data) { sum = sum + element }
+            *result = sum
           }
-          def change() -> (inplace *[]int64 #data) { ndarray/_set(2,42) -> *data }
+          def change() -> (inplace *[]int64 #data) { *data = ndarray/_set(2,42) }
           def test() -> () {
             empty:[]int64 = []
             vector:[]int64 = [1,2,3]
             matrix:[2,3]float64 = [1.5...]
             zero:[4]int64 = []
             large:[]int64 = [ELEMENTS]
-            change() -> vector
+            vector = change()
             _println(ndarray/_numel(empty),total(vector),zero[3])
             _println(ndarray/_numel(matrix),matrix[1,2])
             _println(ndarray/_numel(large),large[1024])
@@ -1832,7 +1832,7 @@ jobs:
           assert run().stdout == expected
           for invalid in ("a:[3]int64 = [1]", "a:[]int64 = [1,2.5]", "a:[]int64 = [1...]",
                           "a:[2,3]int64 = [1,2,3]", "a:[]float64 = [1]",
-                          "a:[+]int64 = [1,2]\n ndarray/_slice(a,0,1) -> part:[]int64"):
+                          "a:[+]int64 = [1,2]\n part:[]int64 = ndarray/_slice(a,0,1)"):
               failed = subprocess.run(["bin/kvlanglayout","/dev/stdin",store], text=True, capture_output=True,
                                       input="def bad() -> () { "+invalid+" }")
               assert failed.returncode and "layout failed" in failed.stderr, (invalid,failed)
@@ -1841,42 +1841,42 @@ jobs:
               failed = subprocess.run(["bin/kvlang","run",store,"/lib/outside"], text=True, capture_output=True)
               assert failed.returncode and not failed.stdout and "/lib/outside/.text/[2,0]" in failed.stderr, failed
           layout("""def reshape(*int64 #rows) -> (inplace *[+]int64 #data) {
-            ndarray/_reshape(*rows,3) -> *data
+            *data = ndarray/_reshape(*rows,3)
           }
           def test() -> () {
             values:[+]int64 = [1,2,3,4,5,6]
-            reshape(2) -> values
-            ndarray/_shape(values) -> axes:[]int64
+            values = reshape(2)
+            axes:[]int64 = ndarray/_shape(values)
             _println(axes[0], axes[1], values[1,2], xvalue/_langtype(values), xvalue/_bodylen(values))
-            ndarray/_set(0,1,42) -> values
-            ndarray/_reshape(6) -> values
-            ndarray/_copy(values) -> copied:[]int64
-            ndarray/_slice(copied,1,3) -> part:[]int64
-            ndarray/_set(1,9) -> copied
-            ndarray/_reinterpret(part) -> bytes:[]uint8
-            ndarray/_reinterpret(bytes) -> decoded:[]int64
+            values = ndarray/_set(0,1,42)
+            values = ndarray/_reshape(6)
+            copied:[]int64 = ndarray/_copy(values)
+            part:[]int64 = ndarray/_slice(copied,1,3)
+            copied = ndarray/_set(1,9)
+            bytes:[]uint8 = ndarray/_reinterpret(part)
+            decoded:[]int64 = ndarray/_reinterpret(bytes)
             _println(values[1],copied[1],part[0],decoded[1],xvalue/_langtype(bytes))
             label:[2]char/utf8 = "é"
             _println(xvalue/_langtype(label),xvalue/_bodylen(label))
             source:[]char/utf32 = "hello"
-            ndarray/_reinterpret(source) -> raw:[]uint8
-            ndarray/_reinterpret(raw) -> restored:[]char/utf32
+            raw:[]uint8 = ndarray/_reinterpret(source)
+            restored:[]char/utf32 = ndarray/_reinterpret(raw)
             _println(restored,xvalue/_bodylen(raw))
           }""")
           expected = "2 3 6 [2,3]int64 48\n42 9 42 3 [16]uint8\n[2]char/utf8 2\nhello 20\n"
           assert run().stdout == expected
           command("bin/v9","compile",store,"/lib/","--rwfunc-only")
           assert run().stdout == expected
-          for invalid in ('data:[]int64 = [1,2,3]\nreshape(1) -> data',
-                          'data:[3]int64 = [1,2,3]\nndarray/_reshape(1,3) -> data',
+          for invalid in ('data:[]int64 = [1,2,3]\ndata = reshape(1)',
+                          'data:[3]int64 = [1,2,3]\ndata = ndarray/_reshape(1,3)',
                           'label:[1]char/utf8 = "é"'):
               failed = subprocess.run(["bin/kvlanglayout","/dev/stdin",store], text=True, capture_output=True,
                                       input="def bad() -> () {\n"+invalid+"\n}")
               assert failed.returncode and "TypeError" in failed.stderr, (invalid,failed)
           layout("""def test() -> () {
             text:[]char/utf32 = "序🚀世界"
-            string/_encode(text) -> encoded:[]char/utf8
-            string/_encode(encoded) -> decoded:[]char/utf32
+            encoded:[]char/utf8 = string/_encode(text)
+            decoded:[]char/utf32 = string/_encode(encoded)
             _println(decoded, xvalue/_bodylen(encoded))
             _println(string/_formatint(-9223372036854775808,10),string/_formatint(35,36))
             _println(string/_slice(text,1,3),string/_find(text,"🚀世"),string/_find(text,"天"))
@@ -1887,55 +1887,55 @@ jobs:
             values/1 = 33
             values/515 = 22
             sum:int64 = 0
-            for (value in values/) { sum + value -> sum }
+            for (value in values/) { sum = sum + value }
             _println(kvspace/_listlen(values/), sum)
             labels/:'[]char/utf32'int64 = {}
             label:[]char/utf32 = "🚀"
             labels/{label} = 7
-            kvspace/_listat(labels/,0) -> key:[]char/utf32
+            key:[]char/utf32 = kvspace/_listat(labels/,0)
             _println(key,labels/{key})
             weights/:'float64'int64 = {}
             weight:float64 = 1.25
             weights/{weight} = 4
-            kvspace/_listat(weights/,0) -> number:float64
+            number:float64 = kvspace/_listat(weights/,0)
             _println(number,weights/{number})
             grid/:'[2]int32'int64 = {}
-            17 -> grid/[-3,9]
-            kvspace/_listat(grid/,0) -> cell:[2]int32
+            grid/[-3,9] = 17
+            cell:[2]int32 = kvspace/_listat(grid/,0)
             _println(grid/{cell})
             points/:'[2]float64'int64 = {}
-            19 -> points/[-0.0,1.0]
-            37 -> points/[0.0,1.0]
-            kvspace/_listat(points/,0) -> first:[2]float64
-            kvspace/_listat(points/,1) -> second:[2]float64
+            points/[-0.0,1.0] = 19
+            points/[0.0,1.0] = 37
+            first:[2]float64 = kvspace/_listat(points/,0)
+            second:[2]float64 = kvspace/_listat(points/,1)
             _println(kvspace/_listlen(points/),points/[-0.0,1.0],points/[0.0,1.0],points/{first} + points/{second})
           }""")
           expected = "序🚀世界 13\n-9223372036854775808 z\n🚀世 1 -1\n1 0 -1\n0 0\n0\n2 55\n🚀 7\n1.25 4\n17\n2 19 37 56\n"
           assert run().stdout == expected
           command("bin/v9","compile",store,"/lib/","--rwfunc-only")
           assert run().stdout == expected
-          for body in ('t:[]char/utf8 = "ABC"\nndarray/_reinterpret(t) -> bad:[]char/utf32',
-                       'string/_encode("é") -> bad:[]char/ascii','_println(string/_formatint(1,37))',
+          for body in ('t:[]char/utf8 = "ABC"\nbad:[]char/utf32 = ndarray/_reinterpret(t)',
+                       'bad:[]char/ascii = string/_encode("é")','_println(string/_formatint(1,37))',
                        '_println(string/_slice("字符",-1,1))','_println(string/_slice("字符",2,1))',
-                       '_println(string/_slice("字符",0,3))',"m/:'int64'int64 = {}\nkvspace/_listat(m/,0) -> k:int64"):
+                       '_println(string/_slice("字符",0,3))',"m/:'int64'int64 = {}\nk:int64 = kvspace/_listat(m/,0)"):
               layout("def outside() -> () {\n" + body + "\n}")
               failed = subprocess.run(["bin/kvlang","run",store,"/lib/outside"], text=True, capture_output=True)
               assert failed.returncode and not failed.stdout and "/lib/outside/.text/" in failed.stderr, failed
           layout("""def Sample/ { point/:Location/={}; point:int64=58 }
           def Location/ { x:int64=21; y:int64=72 }
           def build(*int64 #value) -> (*Sample/ #result) {
-            {point/={x=*value}} -> *result/
+            *result/ = {point/={x=*value}}
           }
           def test() -> () {
             item:int64=12
-            build(25) -> item/:Sample/
+            item/:Sample/ = build(25)
             _println(item, item/point, item/point/x, item/point/y)
-            struct/_new() -> item/
+            item/ = struct/_new()
             _println(item, item/point, item/point/x, item/point/y)
           }""")
           assert run().stdout == "12 58 25 72\n12 58 21 72\n"
-          for invalid in ('struct/_new(1) -> p/:Location/', 'struct/_new() -> p:int64',
-                          'struct/_new() -> p/:struct', 'p/:Location/ = {missing=7}', 'p/:Location/ = {x=false}'):
+          for invalid in ('p/:Location/ = struct/_new(1)', 'p:int64 = struct/_new()',
+                          'p/:struct = struct/_new()', 'p/:Location/ = {missing=7}', 'p/:Location/ = {x=false}'):
               failed = subprocess.run(["bin/kvlanglayout","/dev/stdin",store], text=True, capture_output=True,
                                       input="def test() -> () { "+invalid+" }")
               assert failed.returncode and "layout failed" in failed.stderr, (invalid,failed)
@@ -1943,13 +1943,13 @@ jobs:
           layout("""def TensorGroup/ { vacant:[2,3]int64; preset:[2]int64=[3,7]; cleared:[1]int64=[]; text:[]char/utf32 }
           def TensorHolder/ { tensors/:TensorGroup/={}; result:[2]float64 }
           def test() -> () {
-            {} -> sample/:TensorHolder/
+            sample/:TensorHolder/ = {}
             _println(sample/tensors/vacant[0,0],sample/tensors/vacant[1,2],sample/tensors/preset[1],sample/tensors/cleared[0],sample/result[1])
-            5 -> sample/tensors/vacant[1,2]
-            9 -> sample/tensors/preset[1]
-            0.25 -> sample/result[1]
+            sample/tensors/vacant[1,2] = 5
+            sample/tensors/preset[1] = 9
+            sample/result[1] = 0.25
             _println(sample/tensors/vacant[1,2],sample/tensors/preset[1],sample/result[1])
-            struct/_new() -> sample/
+            sample/ = struct/_new()
             _println(sample/tensors/vacant[1,2],sample/tensors/preset[1],sample/result[1])
           }""")
           assert run().stdout == "0 0 7 0 0.0\n5 9 0.25\n0 7 0.0\n"
@@ -1980,14 +1980,14 @@ jobs:
             /work/point:int64 = 83
             /work/point/:Location/ = {x=33}
             _println(/work/point, /work/point/x, /work/point/y)
-            struct/_new() -> /work/point/
+            /work/point/ = struct/_new()
             _println(/work/point, /work/point/x, /work/point/y)
           }""")
           previous = subprocess.run(["bin/kvlang","run",store,"/lib/previous"], capture_output=True)
           assert previous.returncode and not previous.stdout, previous
           assert command("bin/kvlang","run",store,"/lib/storage/init").stdout == "83 33 72\n83 21 72\n"
           layout("""lib analysis/ {
-           def increment(*int64 #x) -> (*int64 #result) { *x + 1 -> *result }
+           def increment(*int64 #x) -> (*int64 #result) { *result = *x + 1 }
            def report() -> () { _println(1) }
            def unknown() -> () { _unregistered(1) }
           }""")
@@ -1997,10 +1997,10 @@ jobs:
               assert any(item["level"] == "statistic" and item["code"] == code and
                          item["location"] == f"/lib/analysis/{name}/.text/[1,0]" and
                          item["ctime"] and item["count"] == 1 for item in findings)
-          layout("""def plus_one(*int64 #value) -> (*int64 #result) { *value + 1 -> *result }
+          layout("""def plus_one(*int64 #value) -> (*int64 #result) { *result = *value + 1 }
           def test() -> () {
-            plus_one(7) -> x:int64
-            _int64(42.5) -> y:int64
+            x:int64 = plus_one(7)
+            y:int64 = _int64(42.5)
             _println(x, y)
           }""")
           command("bin/v9","compile",store,"/lib/plus_one")
@@ -2065,8 +2065,8 @@ jobs:
               else:
                   assert result.returncode and target+" execution requires the runtime" in result.stderr, (name,result.stderr)
           layout("""def test() -> () {
-           7 -> input:int64
-           _abs(input) -> output:int64
+           input:int64 = 7
+           output:int64 = _abs(input)
            _println(output)
           }""")
           assert run().stdout == "7\n"
@@ -2078,12 +2078,12 @@ jobs:
           command("bin/v9","compile",store,"/lib/_abs")
           assert run().stdout == "107\n"
           layout("""def bump() -> (inplace *int64 #x) {
-           *x + 1 -> *x
+           *x = *x + 1
           }
           def test() -> () {
-           0 -> x:int64
+           x:int64 = 0
            while (x < 30) {
-            bump() -> x
+            x = bump()
            }
            _println(x)
           }""")
@@ -2100,14 +2100,14 @@ jobs:
           assert hot.stderr.count(f"/lib/test/.region/3/{processor}\n") == 1
           published = observe()
           assert published.stdout == cold.stdout and "backedges=" not in published.stderr
-          layout("def bump() -> (inplace *int64 #x) { *x + 7 -> *x }")
+          layout("def bump() -> (inplace *int64 #x) { *x = *x + 7 }")
           stale = observe()
           assert stale.stdout == "35\n" and "backedges=5\n" in stale.stderr
           layout("""def test() -> () {
-           0 -> i:int64
+           i:int64 = 0
            while (i < 4) {
             _println(i)
-            i + 1 -> i
+            i = i + 1
            }
           }""")
           blocked = observe("--hot=2")
@@ -2115,26 +2115,26 @@ jobs:
           assert blocked.stderr.count("no compilable loop") == 1 and f"/{processor}" not in blocked.stderr
           assert "remark:" in blocked.stderr and "error:" not in blocked.stderr
           layout("""def test() -> () {
-           3 -> x:int64
-           x + 5 -> y:int64
+           x:int64 = 3
+           y:int64 = x + 5
            _println(y)
-           y + 1 -> z:int64
-           z × 4 -> result:int64
+           z:int64 = y + 1
+           result:int64 = z × 4
            _println(result)
           }""")
           assert command("bin/v9","compile",store,"/lib/test").stdout.count("/lib/test/.region/") == 2
           assert run().stdout == "8\n36\n"
           layout("""def transform(*float64 #x) -> (*float64 #result) {
-              math/_cos(*x) -> c:float64
-              _exp(c) -> *result
+              c:float64 = math/_cos(*x)
+              *result = _exp(c)
           }
           def mixedmath(*float64 #x) -> (*float64 #result) {
-              transform(*x) -> a:float64
-              math/_sin(*x) -> b:float64
-              math/_hypot(a, b) -> *result
+              a:float64 = transform(*x)
+              b:float64 = math/_sin(*x)
+              *result = math/_hypot(a, b)
           }
           def test() -> () {
-              mixedmath(0.75) -> answer:float64
+              answer:float64 = mixedmath(0.75)
               _println(answer)
           }""")
           expected = math.hypot(math.exp(math.cos(0.75)), math.sin(0.75))
@@ -2148,7 +2148,7 @@ jobs:
               inputs = [3, 4.0] if name in ('atan2', 'hypot') else [0.5] if name in ('acos', 'asin') else [1]
               result = (round if name == "round" else getattr(math, name))(*inputs)
               kind = 'bool' if isinstance(result, bool) else 'float64'
-              lines.append(f"math/_{name}({', '.join(map(str, inputs))}) -> value_{name}:{kind}")
+              lines.append(f"value_{name}:{kind} = math/_{name}({', '.join(map(str, inputs))})")
               lines.append(f"_println(value_{name})")
               expected.append(result)
           layout("def test() -> () {\n" + "\n".join(lines) + "\n}\n")
@@ -2160,12 +2160,12 @@ jobs:
               else:
                   assert math.isclose(float(value), result), name
           layout("""def rounding(*float64 #x) -> (*float64 #y) {
-           math/_floor(*x) -> *y
+           *y = math/_floor(*x)
           }""")
           result=command('bin/v9','compile',store,'/lib/rounding')
           assert f"/lib/_rounding/{processor}" in result.stdout
           layout("""def test() -> () {
-           rounding(3.5) -> value:float64
+           value:float64 = rounding(3.5)
            _println(value)
           }""")
           assert run().stdout=='3.0\n'
@@ -2173,40 +2173,40 @@ jobs:
           folder.mkdir()
           (folder/"source").write_bytes(b"abcdef")
           layout(r"""def test() -> () {
-           networld/fs/_rename("DIR/source","DIR/destination\0suffix") -> status:int64
+           status:int64 = networld/fs/_rename("DIR/source","DIR/destination\0suffix")
           }""".replace("DIR",str(folder)))
           rejected = subprocess.run(["bin/kvlang","run",store,"/lib/test"],text=True,capture_output=True)
           assert rejected.returncode and "Invalid argument" in rejected.stderr, rejected
           assert (folder/"source").read_bytes() == b"abcdef" and not (folder/"destination").exists()
           layout("""def test() -> () {
-           networld/fs/_mkdir("DIR/a/b") -> mk:int64
-           networld/fs/_size("DIR/source") -> size:int64
-           networld/fs/_read("DIR/source",1,3) -> raw:[]uint8
-           networld/fs/_write("DIR/a/b/out",raw) -> first:int64
-           networld/fs/_append("DIR/a/b/out",raw) -> second:int64
-           networld/fs/_rename("DIR/a/b/out","DIR/done") -> moved:int64
-           networld/fs/_isutf8("DIR/done") -> valid:bool
-           networld/fs/_exists("DIR/done") -> exists:bool
-           networld/fs/_list("DIR") -> names/:'[int64]'[]char/utf32
+           mk:int64 = networld/fs/_mkdir("DIR/a/b")
+           size:int64 = networld/fs/_size("DIR/source")
+           raw:[]uint8 = networld/fs/_read("DIR/source",1,3)
+           first:int64 = networld/fs/_write("DIR/a/b/out",raw)
+           second:int64 = networld/fs/_append("DIR/a/b/out",raw)
+           moved:int64 = networld/fs/_rename("DIR/a/b/out","DIR/done")
+           valid:bool = networld/fs/_isutf8("DIR/done")
+           exists:bool = networld/fs/_exists("DIR/done")
+           names/:'[int64]'[]char/utf32 = networld/fs/_list("DIR")
            position:int64 = 1
-           names/{position} -> selected:[]char/utf32
-           json/_to(names/) -> listing:[]char/utf32
-           networld/fs/_del("DIR/source") -> removed:int64
+           selected:[]char/utf32 = names/{position}
+           listing:[]char/utf32 = json/_to(names/)
+           removed:int64 = networld/fs/_del("DIR/source")
            _println(mk,size,raw,first,second,moved,valid,exists,selected,listing,removed)
           }""".replace('DIR',str(folder)))
           result=run()
           assert (folder/"done").read_bytes()==b'bcdbcd' and not (folder/"source").exists()
           assert result.stdout.strip()=='0 6 bcd 3 3 0 true true done ["a","done","source"] 0'
           layout(r"""def test() -> () {
-           _input("enter:") -> input:[]char/utf32
+           input:[]char/utf32 = _input("enter:")
            _print(input, "!")
            _cerr("oops")
            _printf(" %03d\n", 9)
-           kvlang/_vet("def greeting() -> () {}") -> checked:[]char/utf32
-           kvlang/_format("def greeting() -> () {}") -> formatted:[]char/utf32
-           kvlang/_layout(formatted) -> entry:[]char/utf32
-           kvlang/_printlib("/lib/greeting") -> code:[]char/utf32
-           kvlang/_printstack(vthread/_vid()) -> stack:[]char/utf32
+           checked:[]char/utf32 = kvlang/_vet("def greeting() -> () {}")
+           formatted:[]char/utf32 = kvlang/_format("def greeting() -> () {}")
+           entry:[]char/utf32 = kvlang/_layout(formatted)
+           code:[]char/utf32 = kvlang/_printlib("/lib/greeting")
+           stack:[]char/utf32 = kvlang/_printstack(vthread/_vid())
            _println(checked,formatted,entry,code,stack)
           }""")
           result=command('bin/kvlang','run',store,'/lib/test',source='好\n')
@@ -2215,30 +2215,30 @@ jobs:
           layout(Path("tutorial/cpu/14-networld/01-exec.kv").read_text())
           assert run().stdout=="hello from child\nok= 0\nseven= 7\nmissing= 127\nFOO=bar123\nwithenv= 0\n"
           layout(r"""def test() -> () {
-           json/_from("{\"@int64:65\":[1,2],\"65\":3,\"a%b\":4}") -> root/:map
-           json/_to(root/) -> result:[]char/utf32
+           root/:map = json/_from("{\"@int64:65\":[1,2],\"65\":3,\"a%b\":4}")
+           result:[]char/utf32 = json/_to(root/)
            _println(result)
           }""")
           import json
           assert json.loads(run().stdout)=={"@int64:65":[1,2],"65":3,"a%b":4}
           layout("""def test() -> () {
            table/:'int64'int64 = {}
-           65 -> index:int64
-           17 -> table/{index}
-           table/65 -> value:int64
+           index:int64 = 65
+           table/{index} = 17
+           value:int64 = table/65
            _println(value)
           }""")
           assert run().stdout.strip()=="17"
           layout(r"""def test() -> () {
-           json/_from("{\"hello\":[1,2.5,true,\"汉字\",null,{},[]]}") -> root/:map
-           json/_to(root/) -> result:[]char/utf32
+           root/:map = json/_from("{\"hello\":[1,2.5,true,\"汉字\",null,{},[]]}")
+           result:[]char/utf32 = json/_to(root/)
            _println(result)
           }""")
           assert run().stdout.strip()=='{"hello":[1,2.5,true,"汉字",null,{},[]]}'
           layout("""def test() -> () {
            args/:'[int64]'[]char/utf32 = {"sh","-c","printf hello; printf problem >&2; exit 7"}
            environment/:'[int64]'[]char/utf32 = {}
-           networld/proc/_exec(args/,environment/) -> code:uint8,output:[]uint8,errors:[]uint8
+           code:uint8,output:[]uint8,errors:[]uint8 = networld/proc/_exec(args/,environment/)
            _println(code,output,errors)
           }""")
           assert run().stdout=="7 hello problem\n"
@@ -2250,20 +2250,20 @@ jobs:
           with http.server.HTTPServer(('127.0.0.1',0), Echo) as server:
               threading.Thread(target=server.handle_request,daemon=True).start()
               layout("""def test() -> () {
-              http/_call("POST","X-Test: local","http://127.0.0.1:PORT/", "hello") -> response:[]char/utf32
+              response:[]char/utf32 = http/_call("POST","X-Test: local","http://127.0.0.1:PORT/", "hello")
               _println(response)
           }""".replace("PORT",str(server.server_port)))
               assert run().stdout.strip()=='localhello'
               threading.Thread(target=server.handle_request,daemon=True).start()
               layout(r"""def test() -> () {
-                  http/_call("POST","X-Test: local","http://127.0.0.1:PORT/error","A\0B") -> response:[]char/utf32
+                  response:[]char/utf32 = http/_call("POST","X-Test: local","http://127.0.0.1:PORT/error","A\0B")
                   _println(response)
               }""".replace("PORT",str(server.server_port)))
               assert run().stdout=="(HTTP 400) localA\0B\n"
           for name in ("add","branch","goto"):
-              layout("""def NAME(*int64 #value) -> (*int64 #out) { *value + 1 -> *out }
+              layout("""def NAME(*int64 #value) -> (*int64 #out) { *out = *value + 1 }
               def test() -> () {
-                  NAME(5) -> answer:int64
+                  answer:int64 = NAME(5)
                   _println(answer)
               }""".replace("NAME", name))
               blocked = subprocess.run(["bin/v9","compile",store,"/lib/"+name],capture_output=True,text=True)
@@ -2273,20 +2273,20 @@ jobs:
           command("bin/rwkernellayout", store, "clang", *sources)
           layout("""def Position/ { x:int64=0 }
           def nested() -> () {
-              7 -> x:int64
-              vthread/_abskey(x) -> pointer:*int64
-              42 -> *pointer
+              x:int64 = 7
+              pointer:*int64 = vthread/_abskey(x)
+              *pointer = 42
               x/:Position/ = {x=3}
-              vthread/_abskey(x/) -> group:*Position/
-              vthread/_abskey(x/x) -> member:*int64
-              8 -> *member
+              group:*Position/ = vthread/_abskey(x/)
+              member:*int64 = vthread/_abskey(x/x)
+              *member = 8
               table/:'int64'int64 = {}
-              -3 -> key:int64
-              17 -> table/{key}
-              vthread/_abskey(table/{key}) -> place:*int64
-              9 -> *place
+              key:int64 = -3
+              table/{key} = 17
+              place:*int64 = vthread/_abskey(table/{key})
+              *place = 9
               _println(vthread/_vid(), vthread/_stackid(), vthread/_stackkey(), x, (*group)/x, table/{key})
-              kvlang/_printstack(vthread/_vid()) -> stack:[]char/utf32
+              stack:[]char/utf32 = kvlang/_printstack(vthread/_vid())
               _print(stack)
           }
           def test() -> () {
@@ -2304,7 +2304,7 @@ jobs:
           }""")
           assert run().stdout == "18446744073709551615 4294967295 4294967295 18446744073709551615\n"
           for value in ('""', '"1"', '1', 'uint32(1)'):
-              source = "def invalid() -> () { kvlang/_printstack(" + value + ") -> stack:[]char/utf32 }"
+              source = "def invalid() -> () { stack:[]char/utf32 = kvlang/_printstack(" + value + ") }"
               result = subprocess.run(["bin/kvlanglayout", "/dev/stdin", store], input=source, text=True, capture_output=True)
               assert result.returncode and "to uint64" in result.stderr, result
           command("bin/kvlanglayout", "stdlib/kvlang/kvlangbrief.kv", store)
@@ -2355,9 +2355,9 @@ jobs:
               spec = Path("stdlib/kvlang/spec/corespec.txt").read_text()
               definition = textwrap.dedent(re.search(r"(?m)^    lib math/ .*\n(?:    .*\n|\n)*", spec)[0])
               example = """def test() -> () {
-                  math/positive_part(-3) -> negative:int64
-                  math/positive_part(0) -> zero:int64
-                  math/positive_part(7) -> positive:int64
+                  negative:int64 = math/positive_part(-3)
+                  zero:int64 = math/positive_part(0)
+                  positive:int64 = math/positive_part(7)
                   _println(negative, zero, positive)
               }"""
               compile_code("","--rwfunc-only",success=False)
@@ -2377,23 +2377,23 @@ jobs:
               assert execute() == "0 0 7"
               layout(example.replace("positive_part","_positive_part"))
               assert execute() == "0 0 7"
-              layout("def explicit(*int64 #input) -> (*int64 #output) { math/_positive_part(*input) -> *output }")
+              layout("def explicit(*int64 #input) -> (*int64 #output) { *output = math/_positive_part(*input) }")
               variant("_max", "_max", ("int64 #left", "float64 #left"), success=False)
               variant("_abs", "demo/_shift", ("(int64_t)value < 0 ? 0 - value : value", "value - 1"))
-              layout("""def demo/shift(*int64 #x) -> (*int64 #out) { *x + 1 -> *out }
+              layout("""def demo/shift(*int64 #x) -> (*int64 #out) { *out = *x + 1 }
               def contrast() -> () {
-                  demo/shift(8) -> up:int64
-                  demo/_shift(8) -> down:int64
+                  up:int64 = demo/shift(8)
+                  down:int64 = demo/_shift(8)
                   _println(up, down)
               }""")
               compile_code("demo/_shift")
               compile_code("demo/shift",success=False)
-              layout("def demo/shift(*int64 #x) -> (*int64 #out) { *x + 1 -> *out }")
+              layout("def demo/shift(*int64 #x) -> (*int64 #out) { *out = *x + 1 }")
               assert execute("contrast") == "9 7"
-              layout("""def probe(optional *int64 #x) -> (*bool #missing) { isnullptr(x) -> *missing }
+              layout("""def probe(optional *int64 #x) -> (*bool #missing) { *missing = isnullptr(x) }
               def inspect() -> () {
-                  probe(_) -> absent:bool
-                  probe(0) -> present:bool
+                  absent:bool = probe(_)
+                  present:bool = probe(0)
                   _println(absent, present)
               }""")
               assert execute("inspect") == "true false"
@@ -2402,16 +2402,16 @@ jobs:
               variant("_not", "strict/_flag", ("bool #value", "int64 #value"), ("!value", "value"))
               variant("_not", "strict/_positive", ("bool #value", "int64 #value"), ("!value", "(int64_t)value > 0"))
               layout("""def strict/read(*int64 #value) -> (*int64 #result) {
-                  strict/_flag(*value) -> flag:bool
-                  if (flag) { 10 -> *result } else { 11 -> *result }
+                  flag:bool = strict/_flag(*value)
+                  if (flag) { *result = 10 } else { *result = 11 }
               }
-              def strict/check(*int64 #value) -> (*bool #result) { strict/_positive(*value) -> *result }
-              def strict/fail() -> () { strict/read(3) -> invalid:int64 }
+              def strict/check(*int64 #value) -> (*bool #result) { *result = strict/_positive(*value) }
+              def strict/fail() -> () { invalid:int64 = strict/read(3) }
               def strict/test() -> () {
-                  strict/check(-1) -> a:bool
-                  strict/check(1) -> b:bool
-                  strict/read(0) -> c:int64
-                  strict/read(1) -> d:int64
+                  a:bool = strict/check(-1)
+                  b:bool = strict/check(1)
+                  c:int64 = strict/read(0)
+                  d:int64 = strict/read(1)
                   _println(a,b,c,d)
               }""")
               compile_code("strict/_flag")
@@ -2424,27 +2424,27 @@ jobs:
                   failed = subprocess.run(["bin/kvlang","run",store,"/lib/strict/fail"], capture_output=True, text=True)
                   assert failed.returncode and "/lib/strict/read/.text/[1,0]" in failed.stderr, failed
               optional_loop = """def scan(optional *int64 #delta) -> (optional *int64 #answer) {
-                  0 -> i:int64
-                  0 -> total:int64
+                  i:int64 = 0
+                  total:int64 = 0
                   while (i < 8) {
-                      isnullptr(answer) -> absent:bool
-                      isnullptr(delta) -> skip:bool
-                      if (absent) { total + 5 -> total }
-                      if (skip) { total + 2 -> total } else { total + *delta -> total }
-                      i + 1 -> i
+                      absent:bool = isnullptr(answer)
+                      skip:bool = isnullptr(delta)
+                      if (absent) { total = total + 5 }
+                      if (skip) { total = total + 2 } else { total = total + *delta }
+                      i = i + 1
                   }
                   _println(total)
-                  isnullptr(answer) -> ignore:bool
-                  if (!ignore) { total -> *answer }
+                  ignore:bool = isnullptr(answer)
+                  if (!ignore) { *answer = total }
               }
               def exercise() -> () {
-                  scan(_) -> _
-                  scan(0) -> a:int64
-                  scan(3) -> b:int64
+                  _ = scan(_)
+                  a:int64 = scan(0)
+                  b:int64 = scan(3)
                   _println(a,b)
               }"""
               for omit in [False, True]:
-                  layout(optional_loop.replace("if (!ignore) { total -> *answer }","") if omit else optional_loop)
+                  layout(optional_loop.replace("if (!ignore) { *answer = total }","") if omit else optional_loop)
                   for compiled in [False, True]:
                       if compiled: assert "/lib/scan/.region/" in compile_code("scan")
                       result = subprocess.run(["bin/kvlang","run",store,"/lib/exercise","--statistics"], text=True, capture_output=True)
@@ -2454,25 +2454,25 @@ jobs:
                       else:
                           assert not result.returncode and result.stdout == "56\n0\n24\n0 24\n", result
               layout("""def accumulate_slots(*int64 #n) -> (optional inplace *int64 #total, optional *bool #done) {
-                  0 -> i:int64
+                  i:int64 = 0
                   while (i < *n) {
-                      isnullptr(total) -> skipped:bool
+                      skipped:bool = isnullptr(total)
                       if (!skipped) {
-                          if (i == 0) { 7 -> *total } else { *total + i -> *total }
+                          if (i == 0) { *total = 7 } else { *total = *total + i }
                       }
-                      isnullptr(done) -> silent:bool
-                      if (!silent) { i > 2 -> *done }
-                      i + 1 -> i
+                      silent:bool = isnullptr(done)
+                      if (!silent) { *done = i > 2 }
+                      i = i + 1
                   }
                   _println(i)
               }
               def bound() -> () {
-                  accumulate_slots(4) -> (_, _)
-                  accumulate_slots(5) -> (x:int64, good:bool)
-                  accumulate_slots(0) -> (x, _)
+                  (_, _) = accumulate_slots(4)
+                  (x:int64, good:bool) = accumulate_slots(5)
+                  (x, _) = accumulate_slots(0)
                   _println(x, good)
               }
-              def empty_loop() -> () { accumulate_slots(0) -> (_, done:bool) }
+              def empty_loop() -> () { (_, done:bool) = accumulate_slots(0) }
               """)
               for compiled in [False, True]:
                   if compiled: assert "/lib/accumulate_slots/.region/" in compile_code("accumulate_slots")
@@ -2481,9 +2481,9 @@ jobs:
                   assert ("backedges=" in result.stderr) != compiled, result
                   failed = subprocess.run(["bin/kvlang","run",store,"/lib/empty_loop"], text=True, capture_output=True)
                   assert failed.returncode and "/lib/accumulate_slots/.param/[0,2]" in failed.stderr, failed
-              layout("def bad() -> () { probe() -> out:bool }",success=False)
-              layout("def bad() -> () { probe(0) -> _ }",success=False)
-              layout("def unbound(optional *int64 #x) -> (*int64 #result) { *x -> *result }\ndef invalid() -> () { unbound(_) -> out:int64 }")
+              layout("def bad() -> () { out:bool = probe() }",success=False)
+              layout("def bad() -> () { _ = probe(0) }",success=False)
+              layout("def unbound(optional *int64 #x) -> (*int64 #result) { *result = *x }\ndef invalid() -> () { out:int64 = unbound(_) }")
               for target in ["", "unbound"]:
                   if target: compile_code(target)
                   failure = subprocess.run(["bin/kvlang","run",store,"/lib/invalid"], text=True, capture_output=True)
@@ -2512,12 +2512,12 @@ jobs:
                   variant("_abs", "sample/_constant", ("(int64) ->", "() ->"), ("uint64_t value", "void"),
                           ("(int64_t)value < 0 ? 0 - value : value", "42"))
                   layout("""def specialized(*int64 #i, *float64 #x) -> (*int64 #next, *float64 #sum, *int64 #answer) {
-                      sample/_add(*i,1) -> *next
-                      sample/_add(*x,1.5) -> *sum
-                      sample/_constant() -> *answer
+                      *next = sample/_add(*i,1)
+                      *sum = sample/_add(*x,1.5)
+                      *answer = sample/_constant()
                   }
                   def measure() -> () {
-                      specialized(6,2.0) -> first:int64, second:float64, answer:int64
+                      first:int64, second:float64, answer:int64 = specialized(6,2.0)
                       _println(first,second,answer)
                   }""")
                   compile_code("sample/_add")
@@ -2541,11 +2541,11 @@ jobs:
                   variant("_abs", "sample/_invalid", ("(int64)", "([]char/utf32)"),
                           ("(int64_t)value < 0 ? 0 - value : value", "42"))
                   layout("""def sample/choose() -> () {
-                      sample/_choose("abc","荔枝",false) -> fruit:[]char/utf32
+                      fruit:[]char/utf32 = sample/_choose("abc","荔枝",false)
                       _println(fruit)
                   }
-                  def sample/invalid_encoding() -> () {sample/_copy("A") -> invalid:[]char/utf8}
-                  def sample/invalid_key() -> () {sample/_invalid("A") -> invalid:[]char/utf32}""")
+                  def sample/invalid_encoding() -> () {invalid:[]char/utf8 = sample/_copy("A")}
+                  def sample/invalid_key() -> () {invalid:[]char/utf32 = sample/_invalid("A")}""")
                   for name in ["sample/_copy","sample/_choose","sample/_invalid"]: compile_code(name)
                   assert execute("sample/choose") == "荔枝"
                   for name in ["sample/invalid_encoding","sample/invalid_key"]:
@@ -2553,63 +2553,63 @@ jobs:
                       assert failed.returncode and "Invalid argument" in failed.stderr, failed
               command("bin/rwkernellayout",store,"clang",*sorted(Path("rwkernel/string").glob("_*.c")))
               layout("""def decode(*[]char/utf32 #s, *int64 #i) -> (*int64 #len, *int64 #first, *int64 #out) {
-                  string/_len(*s) -> *len
-                  string/_ord(*s) -> *first
-                  string/_char(*s,*i) -> letter:char/utf32
-                  string/_ord(letter) -> *out
+                  *len = string/_len(*s)
+                  *first = string/_ord(*s)
+                  letter:char/utf32 = string/_char(*s,*i)
+                  *out = string/_ord(letter)
               }
               def relay_text(*[]char/utf32 #s, *int64 #i) -> (*int64 #len, *int64 #first, *int64 #out) {
-                  decode(*s,*i) -> *len,*first,*out
+                  *len,*first,*out = decode(*s,*i)
               }
               def fixed_text() -> (*int64 #size, *int64 #first, *int64 #last) {
-                  string/_len("A🍐中") -> *size
-                  string/_ord("A🍐中") -> *first
-                  string/_char("A🍐中",1) -> letter:char/utf32
-                  string/_ord(letter) -> *last
+                  *size = string/_len("A🍐中")
+                  *first = string/_ord("A🍐中")
+                  letter:char/utf32 = string/_char("A🍐中",1)
+                  *last = string/_ord(letter)
               }
               def compare_text(*[]char/utf32 #text, *[]char/utf32 #part) -> (*int64 #order, *int64 #offset) {
-                  string/_cmp(*text,*part) -> *order
-                  string/_find(*text,*part) -> *offset
+                  *order = string/_cmp(*text,*part)
+                  *offset = string/_find(*text,*part)
               }
               def search_text(*[]char/utf32 #text) -> (*int64 #order, *int64 #offset, *int64 #empty, *int64 #missing) {
-                  compare_text(*text,"🍐中") -> *order,*offset
-                  string/_len(*text) -> count:int64
-                  string/_slice(*text,count,count) -> empty_text:[]char/utf32
-                  string/_find(*text,empty_text) -> *empty
-                  string/_slice(*text,1,count) -> rest:[]char/utf32
-                  string/_find(rest,"中🍐") -> *missing
+                  *order,*offset = compare_text(*text,"🍐中")
+                  count:int64 = string/_len(*text)
+                  empty_text:[]char/utf32 = string/_slice(*text,count,count)
+                  *empty = string/_find(*text,empty_text)
+                  rest:[]char/utf32 = string/_slice(*text,1,count)
+                  *missing = string/_find(rest,"中🍐")
               }
               def search_sample() -> () {
-                  search_text("A🍐中") -> order:int64, offset:int64, empty:int64, missing:int64
+                  order:int64, offset:int64, empty:int64, missing:int64 = search_text("A🍐中")
                   _println(order,offset,empty,missing)
-                  compare_text("Ā","ÿ") -> unicode_order:int64, absent:int64
+                  unicode_order:int64, absent:int64 = compare_text("Ā","ÿ")
                   _println(unicode_order,absent)
               }
               def alphabet(*int64 #index) -> (*int64 #code) {
-                  string/_char("A🍐中",*index) -> letter:char/utf32
-                  string/_ord(letter) -> *code
+                  letter:char/utf32 = string/_char("A🍐中",*index)
+                  *code = string/_ord(letter)
               }
               def alphabet_pair(*int64 #index) -> (*int64 #code, *int64 #second) {
-                  alphabet(*index) -> *code
-                  string/_char("中文",*index) -> letter:char/utf32
-                  string/_ord(letter) -> *second
+                  *code = alphabet(*index)
+                  letter:char/utf32 = string/_char("中文",*index)
+                  *second = string/_ord(letter)
               }
               def alphabet_sample() -> () {
-                  alphabet_pair(1) -> fruit:int64, letter:int64
+                  fruit:int64, letter:int64 = alphabet_pair(1)
                   _println(fruit, letter)
               }
-              def alphabet_end() -> () {alphabet_pair(2) -> fruit:int64, letter:int64}
-              def alphabet_negative() -> () {alphabet_pair(-1) -> fruit:int64, letter:int64}
+              def alphabet_end() -> () {fruit:int64, letter:int64 = alphabet_pair(2)}
+              def alphabet_negative() -> () {fruit:int64, letter:int64 = alphabet_pair(-1)}
               def fixed_sample() -> () {
-                  fixed_text() -> size:int64, first:int64, last:int64
+                  size:int64, first:int64, last:int64 = fixed_text()
                   _println(size,first,last)
               }
               def unicode_text() -> () {
-                  relay_text("A🍐中",1) -> size:int64, first:int64, out:int64
+                  size:int64, first:int64, out:int64 = relay_text("A🍐中",1)
                   _println(size,first,out)
               }
-              def bad_index() -> () {relay_text("A🍐中",-1) -> size:int64, first:int64, out:int64}
-              def empty_text() -> () {relay_text("",0) -> size:int64, first:int64, out:int64}""")
+              def bad_index() -> () {size:int64, first:int64, out:int64 = relay_text("A🍐中",-1)}
+              def empty_text() -> () {size:int64, first:int64, out:int64 = relay_text("",0)}""")
               assert execute("fixed_sample") == "3 65 127824"
               assert compile_code("fixed_text") == f"/lib/_fixed_text/{processor}"
               assert execute("fixed_sample") == "3 65 127824"
@@ -2631,67 +2631,67 @@ jobs:
               command("bin/rwkernellayout",store,"clang",*sorted(Path("rwkernel/ndarray").glob("_*.c")),
                       "rwkernel/map/_new.c", "rwkernel/kvlang/_resolvekey.c")
               layout("""def accumulate_views(optional *[3]int64 #data, optional *[]char/utf32 #text, optional *'int64'int64 #table) -> (*int64 #result) {
-                      0 -> i:int64
-                      0 -> total:int64
+                      i:int64 = 0
+                      total:int64 = 0
                       while (i < 3) {
                           if (!isnullptr(data)) {
-                              (*data)[i] -> n:int64
-                              total + n -> total
+                              n:int64 = (*data)[i]
+                              total = total + n
                           }
                           if (!isnullptr(text)) {
-                              string/_len(*text) -> size:int64
-                              total + size -> total
+                              size:int64 = string/_len(*text)
+                              total = total + size
                           }
                           if (!isnullptr(table)) {
-                              (*table)/{i} -> x:int64
-                              total + x -> total
+                              x:int64 = (*table)/{i}
+                              total = total + x
                           }
-                          i + 1 -> i
+                          i = i + 1
                       }
-                      total -> *result
+                      *result = total
                   }
-                  def constant_member(*'int64'int64 #table) -> (*int64 #result) { (*table)/{9007199254740997} -> *result }
-                  def constant_missing(*'int64'int64 #table) -> (*bool #result) { (*table)/{9007199254740997} == None -> *result }
+                  def constant_member(*'int64'int64 #table) -> (*int64 #result) { *result = (*table)/{9007199254740997} }
+                  def constant_missing(*'int64'int64 #table) -> (*bool #result) { *result = (*table)/{9007199254740997} == None }
                   def missing_member() -> () {
                       table/:'int64'int64 = {}
-                      constant_member(table/) -> absent:int64
+                      absent:int64 = constant_member(table/)
                   }
-                  def read_missing(optional *[3]int64 #array) -> (*int64 #result) { (*array)[0] -> *result }
+                  def read_missing(optional *[3]int64 #array) -> (*int64 #result) { *result = (*array)[0] }
                   def write_optional(*int64 #n) -> (optional *[3]int64 #array) {
-                      if (!isnullptr(array)) { *n -> (*array)[1] }
+                      if (!isnullptr(array)) { (*array)[1] = *n }
                   }
                   def add_optional() -> (optional inplace *[3]int64 #array) {
                       if (!isnullptr(array)) {
-                          (*array)[1] + 1 -> next:int64
-                          next -> (*array)[1]
+                          next:int64 = (*array)[1] + 1
+                          (*array)[1] = next
                       }
                   }
-                  def fail_missing() -> () { read_missing(_) -> absent:int64 }
+                  def fail_missing() -> () { absent:int64 = read_missing(_) }
                   def view_test() -> () {
-                      write_optional(2) -> _
-                      add_optional() -> _
-                      write_optional(27) -> pair:[3]int64
-                      add_optional() -> pair
+                      _ = write_optional(2)
+                      _ = add_optional()
+                      pair:[3]int64 = write_optional(27)
+                      pair = add_optional()
                       _println(pair[1])
                       a:[3]int64 = []
-                      20 -> a[2]
-                      12 -> t:int64
+                      a[2] = 20
+                      t:int64 = 12
                       t/:'int64'int64 = {}
-                      1 -> t/{0}
-                      2 -> t/{1}
-                      4 -> t/{2}
-                      accumulate_views(a,"好🌏",t/) -> s:int64
-                      accumulate_views(_,"",t/) -> v:int64
-                      accumulate_views(_,_,_) -> w:int64
-                      accumulate_views(a,_,_) -> z:int64
+                      t/{0} = 1
+                      t/{1} = 2
+                      t/{2} = 4
+                      s:int64 = accumulate_views(a,"好🌏",t/)
+                      v:int64 = accumulate_views(_,"",t/)
+                      w:int64 = accumulate_views(_,_,_)
+                      z:int64 = accumulate_views(a,_,_)
                       _println(s,v,w,z)
-                      constant_missing(t/) -> missing:bool
-                      71 -> t/{9007199254740997}
-                      constant_member(t/) -> member:int64
-                      constant_missing(t/) -> found:bool
+                      missing:bool = constant_missing(t/)
+                      t/{9007199254740997} = 71
+                      member:int64 = constant_member(t/)
+                      found:bool = constant_missing(t/)
                       _println(missing,member,found)
                       t/:'int64'int64 = {}
-                      constant_missing(t/) -> removed:bool
+                      removed:bool = constant_missing(t/)
                       _println(t,removed)
                   }""")
               for mode in ["interpret","region","whole"]:
@@ -2709,37 +2709,37 @@ jobs:
                   numbers = "shm://"+folder+"/numbers"
                   command("bin/rwkernellayout",numbers,"clang",*sorted(Path("rwkernel").glob("_*.c")))
                   command("bin/kvlanglayout","/dev/stdin",numbers,source="""def arithmetic(*float64 #a, *float64 #b) -> (*float64 #difference,*float64 #quotient,*float64 #negative) {
-                      *a - *b -> *difference
-                      *a ÷ *b -> *quotient
-                      _neg(*a) -> *negative
+                      *difference = *a - *b
+                      *quotient = *a ÷ *b
+                      *negative = _neg(*a)
                   }
                   def compare(*float64 #a, *float64 #b) -> (*bool #same,*bool #different,*bool #lower,*bool #atmost,*bool #greater,*bool #atleast) {
-                      *a == *b -> *same
-                      *a != *b -> *different
-                      *a < *b -> *lower
-                      *a <= *b -> *atmost
-                      *a > *b -> *greater
-                      *a >= *b -> *atleast
+                      *same = *a == *b
+                      *different = *a != *b
+                      *lower = *a < *b
+                      *atmost = *a <= *b
+                      *greater = *a > *b
+                      *atleast = *a >= *b
                   }
                   def checked_cast(*float64 #number) -> (*float64 #result) {
-                      _int64(*number) -> integer:int64
-                      _float64(integer) -> *result
+                      integer:int64 = _int64(*number)
+                      *result = _float64(integer)
                   }
-                  def out_of_range() -> () {checked_cast(1.0e40) -> result:float64}
+                  def out_of_range() -> () {result:float64 = checked_cast(1.0e40)}
                   def finite() -> () {
-                      checked_cast(-3.9) -> result:float64
+                      result:float64 = checked_cast(-3.9)
                       _println(result)
                   }
                   def test() -> () {
-                      arithmetic(3.5,2.0) -> a:float64,b:float64,c:float64
+                      a:float64,b:float64,c:float64 = arithmetic(3.5,2.0)
                       _println(a,b,c)
-                      _neg(0.0) -> negative:float64
-                      _div(0.0,0.0) -> invalid:float64
-                      compare(negative,0.0) -> equal:bool,ne:bool,lt:bool,le:bool,gt:bool,ge:bool
+                      negative:float64 = _neg(0.0)
+                      invalid:float64 = _div(0.0,0.0)
+                      equal:bool,ne:bool,lt:bool,le:bool,gt:bool,ge:bool = compare(negative,0.0)
                       _println(equal,ne,lt,le,gt,ge)
-                      compare(invalid,3.0) -> equal,ne,lt,le,gt,ge
+                      equal,ne,lt,le,gt,ge = compare(invalid,3.0)
                       _println(equal,ne,lt,le,gt,ge)
-                      compare(9.0,0.0) -> equal,ne,lt,le,gt,ge
+                      equal,ne,lt,le,gt,ge = compare(9.0,0.0)
                       _println(equal,ne,lt,le,gt,ge)
                   }""")
                   expected = """1.5 1.75 -3.5
@@ -2759,23 +2759,23 @@ jobs:
                   matrix = "shm://"+folder+"/matrix"
                   command("bin/rwkernellayout",matrix,"clang",*sorted(Path("rwkernel").rglob("_*.c")))
                   command("bin/kvlanglayout","/dev/stdin",matrix,source="""def pick(*[2,3]int64 #a, *int64 #i, *int64 #j) -> (*int64 #first,*int64 #result) {
-                      (*a)[0,0] -> *first
-                      (*a)[*i,*j] -> *result
+                      *first = (*a)[0,0]
+                      *result = (*a)[*i,*j]
                   }
                   def row(*[2,3]int64 #a,*int64 #i) -> (*int64 #first,*int64 #result) {
-                      pick(*a,*i,2) -> *first,*result
+                      *first,*result = pick(*a,*i,2)
                   }
                   def test() -> () {
                       a:[2,3]int64 = []
-                      91 -> a[0,0]
-                      74 -> a[1,2]
-                      row(a,1) -> now:int64,last:int64
+                      a[0,0] = 91
+                      a[1,2] = 74
+                      now:int64,last:int64 = row(a,1)
                       _println(now,last)
                   }
                   def fail() -> () {
                       a:[2,3]int64 = []
-                      91 -> a[0,0]
-                      row(a,2) -> now:int64,last:int64
+                      a[0,0] = 91
+                      now:int64,last:int64 = row(a,2)
                   }""")
                   for target in ["","pick","row"]:
                       if target:
@@ -2804,17 +2804,17 @@ jobs:
                   assert report.returncode and failure["code"] == "clang", report
                   assert "/lib/_invisible/.src/cpu/c/invisible.c:3:" in failure["message"], failure
                   assert "file not found" in failure["message"] and ".isa" not in tree("_invisible"), failure
-              layout("""def change(*int64 #x) -> (*int64 #result) { demo/_change(*x) -> *result }
-              def observe() -> () { change(8) -> result:int64
+              layout("""def change(*int64 #x) -> (*int64 #result) { *result = demo/_change(*x) }
+              def observe() -> () { result:int64 = change(8)
                   _println(result)
               }""")
               compile_code("demo/_change")
               compile_code("change")
               assert execute("observe") == "10"
-              layout("""def consumer/relay(*int64 #x) -> (*int64 #out) { change(*x) -> *out }
-              def consumer/entry(*int64 #x) -> (*int64 #out) { consumer/relay(*x) -> *out }""")
+              layout("""def consumer/relay(*int64 #x) -> (*int64 #out) { *out = change(*x) }
+              def consumer/entry(*int64 #x) -> (*int64 #out) { *out = consumer/relay(*x) }""")
               assert len(compile_code("consumer/", "--rwfunc-only").splitlines()) == 2
-              layout("""def machine() -> () { consumer/_entry(8) -> result:int64
+              layout("""def machine() -> () { result:int64 = consumer/_entry(8)
                   _println(result)
               }""")
               assert execute("machine") == "10"
@@ -2831,21 +2831,21 @@ jobs:
               compile_code("change")
               assert execute("observe") == "11"
               layout("""def adjust() -> (inplace *int64 #acc) {
-                  if (*acc > 0) { 0 -> *acc }
+                  if (*acc > 0) { *acc = 0 }
               }
-              def relay_adjust() -> (inplace *int64 #acc) { adjust() -> *acc }
+              def relay_adjust() -> (inplace *int64 #acc) { *acc = adjust() }
               def write_optional() -> (optional *int64 #out) {
-                  isnullptr(out) -> missing:bool
+                  missing:bool = isnullptr(out)
                   if (missing) { return }
-                  7 -> *out
+                  *out = 7
               }
               def test_adjust() -> () {
-                  -2 -> negative:int64
-                  5 -> positive:int64
-                  relay_adjust() -> negative
-                  relay_adjust() -> positive
-                  write_optional() -> _
-                  write_optional() -> result:int64
+                  negative:int64 = -2
+                  positive:int64 = 5
+                  negative = relay_adjust()
+                  positive = relay_adjust()
+                  _ = write_optional()
+                  result:int64 = write_optional()
                   _println(negative, positive, result)
               }""")
               assert execute("test_adjust") == "-2 0 7"
@@ -2860,17 +2860,17 @@ jobs:
                       index = index + 1
                   }
                   _println(total)
-                  if (!isnullptr(state)) { total -> *state }
+                  if (!isnullptr(state)) { *state = total }
               }
               def exercise_state() -> () {
                   current:int64 = 3
-                  sum_state(5) -> current
-                  sum_state(0) -> empty:int64
-                  sum_state(0) -> _
+                  current = sum_state(5)
+                  empty:int64 = sum_state(0)
+                  _ = sum_state(0)
                   _println(current, empty)
               }
-              def uninitialized_read() -> () { sum_state(1) -> empty:int64 }
-              def unbound_read() -> () { sum_state(1) -> _ }""")
+              def uninitialized_read() -> () { empty:int64 = sum_state(1) }
+              def unbound_read() -> () { _ = sum_state(1) }""")
               for compiled in (False, True):
                   if compiled:
                       assert compile_code("sum_state") == f"/lib/sum_state/.region/4/{processor}"
@@ -2880,25 +2880,25 @@ jobs:
                       failed = subprocess.run(["bin/kvlang","run",store,"/lib/"+name],text=True,capture_output=True)
                       assert failed.returncode and "/lib/sum_state/.text/[6,0]" in failed.stderr and reason in failed.stderr, failed
               layout("""def fill(*int64 #amount) -> (inplace *int64 #out) {
-                  if (*amount > 0) { 11 -> *out } else { *out + 1 -> *out }
+                  if (*amount > 0) { *out = 11 } else { *out = *out + 1 }
               }
-              def empty() -> () { fill(1) -> sample:int64
+              def empty() -> () { sample:int64 = fill(1)
                   _println(sample) }
               def prepare(*int64 #amount) -> (inplace *int64 #out) {
-                  if (*amount > 0) { *amount -> *out }
-                  else if (*amount < 0) { *out + 1 -> *out }
+                  if (*amount > 0) { *out = *amount }
+                  else if (*amount < 0) { *out = *out + 1 }
               }
               def combine(*int64 #amount) -> (*int64 #result) {
-                  fill(1) -> first:int64
-                  prepare(*amount) -> second:int64
-                  fill(0) -> first
-                  first + second -> *result
+                  first:int64 = fill(1)
+                  second:int64 = prepare(*amount)
+                  first = fill(0)
+                  *result = first + second
               }
-              def prepared() -> () { combine(3) -> result:int64
+              def prepared() -> () { result:int64 = combine(3)
                   _println(result) }
-              def skipped() -> () { combine(0) -> result:int64 }
-              def premature() -> () { combine(-1) -> result:int64 }
-              def bad_read() -> () { fill(0) -> sample:int64
+              def skipped() -> () { result:int64 = combine(0) }
+              def premature() -> () { result:int64 = combine(-1) }
+              def bad_read() -> () { sample:int64 = fill(0)
                   _println(sample) }
               """)
               for name in ["", "fill", "prepare", "combine"]:
@@ -2909,54 +2909,54 @@ jobs:
                   execute("skipped", success=False)
                   execute("premature", success=False)
               layout("""def use_generated() -> () {
-                  6 -> initial:int64
-                  _fill(0) -> initial
+                  initial:int64 = 6
+                  initial = _fill(0)
                   _println(initial)
-                  _relay_adjust() -> initial
+                  initial = _relay_adjust()
                   _println(initial)
               }""")
               assert execute("use_generated").split() == ["7", "0"]
-              layout("def bad() -> (*int64 #acc) { if (*acc > 0) { 0 -> *acc } }",success=False)
+              layout("def bad() -> (*int64 #acc) { if (*acc > 0) { *acc = 0 } }",success=False)
               variant("_abs", "math/_positive_part", success=False)
               assert execute("test") == "0 0 7"
               layout("""def choose(*int64 #initial, optional *int64 #delta, *int64 #extra) -> (*int64 #first, optional *int64 #middle, *int64 #last) {
-                  *initial -> *first
-                  *extra -> *last
-                  isnullptr(middle) -> skip:bool
+                  *first = *initial
+                  *last = *extra
+                  skip:bool = isnullptr(middle)
                   if (skip) { return }
-                  isnullptr(delta) -> absent:bool
-                  if (absent) { 1 -> *middle } else { *delta -> *middle }
+                  absent:bool = isnullptr(delta)
+                  if (absent) { *middle = 1 } else { *middle = *delta }
               }
               def middle() -> () {
-                  choose(1, _, 3) -> (a:int64, _, c:int64)
-                  choose(4, 5, 6) -> (d:int64, e:int64, f:int64)
-                  choose(7, _, 9) -> (g:int64, h:int64, i:int64)
+                  (a:int64, _, c:int64) = choose(1, _, 3)
+                  (d:int64, e:int64, f:int64) = choose(4, 5, 6)
+                  (g:int64, h:int64, i:int64) = choose(7, _, 9)
                   _println(a, c, d, e, f, g, h, i)
               }""")
               assert execute("middle") == "1 3 4 5 6 7 1 9"
               compile_code("choose")
               assert execute("middle") == "1 3 4 5 6 7 1 9"
               layout("""def forward(optional *int64 #input) -> (optional *int64 #out) {
-                  isnullptr(out) -> skip:bool
+                  skip:bool = isnullptr(out)
                   if (skip) { return }
-                  isnullptr(input) -> absent:bool
-                  if (absent) { choose(0, _, 0) -> (a:int64, *out, b:int64) }
-                  else { choose(0, *input, 0) -> (c:int64, *out, d:int64) }
+                  absent:bool = isnullptr(input)
+                  if (absent) { (a:int64, *out, b:int64) = choose(0, _, 0) }
+                  else { (c:int64, *out, d:int64) = choose(0, *input, 0) }
               }
               def update(optional *int64 #amount) -> (optional inplace *int64 #out) {
-                  isnullptr(out) -> skip:bool
+                  skip:bool = isnullptr(out)
                   if (skip) { return }
-                  isnullptr(amount) -> absent:bool
+                  absent:bool = isnullptr(amount)
                   if (absent) { return }
-                  *amount + *out -> *out
+                  *out = *amount + *out
               }
               def optional_calls() -> () {
-                  forward(_) -> _
-                  forward(_) -> first:int64
-                  forward(0) -> second:int64
-                  update(_) -> first
-                  update(2) -> _
-                  update(3) -> second
+                  _ = forward(_)
+                  first:int64 = forward(_)
+                  second:int64 = forward(0)
+                  first = update(_)
+                  _ = update(2)
+                  second = update(3)
                   _println(first, second)
               }""")
               assert execute("optional_calls") == "1 3"
@@ -2964,39 +2964,39 @@ jobs:
               compile_code("update")
               assert execute("optional_calls") == "1 3"
               layout("""def explicit_optional() -> () {
-                  _forward(_) -> _
-                  _forward(0) -> result:int64
-                  _update(3) -> result
+                  _ = _forward(_)
+                  result:int64 = _forward(0)
+                  result = _update(3)
                   _println(result)
               }""")
               assert execute("explicit_optional") == "3"
-              layout("def bad() -> () { choose(1, 3) -> (a:int64, _, c:int64) }",success=False)
-              layout("def bad() -> () { choose(1, _, 3) -> (a:int64, c:int64) }",success=False)
-              layout("def bad() -> () { choose(_, _, 3) -> (a:int64, _, c:int64) }",success=False)
-              layout("def bad() -> () { choose(1, _, 3) -> (a:int64, _, _) }",success=False)
-              layout("""def maths/identity(*int64 #x) -> (*int64 #y) { *x -> *y }""")
+              layout("def bad() -> () { (a:int64, _, c:int64) = choose(1, 3) }",success=False)
+              layout("def bad() -> () { (a:int64, c:int64) = choose(1, _, 3) }",success=False)
+              layout("def bad() -> () { (a:int64, _, c:int64) = choose(_, _, 3) }",success=False)
+              layout("def bad() -> () { (a:int64, _, _) = choose(1, _, 3) }",success=False)
+              layout("""def maths/identity(*int64 #x) -> (*int64 #y) { *y = *x }""")
               compile_code("maths/identity")
               layout("""def conditional(*int64 #limit) -> (*int64 #output) {
-                  0 -> index:int64
+                  index:int64 = 0
                   while (index < *limit) {
-                      7 -> *output
-                      index + 1 -> index
+                      *output = 7
+                      index = index + 1
                   }
               }
-              def delegate(*int64 #limit) -> (*int64 #output) { conditional(*limit) -> *output }
+              def delegate(*int64 #limit) -> (*int64 #output) { *output = conditional(*limit) }
               def maybe(*int64 #limit) -> (optional *int64 #output) {
-                  if (*limit > 0) { 9 -> *output }
+                  if (*limit > 0) { *output = 9 }
               }
               def returned() -> () {
-                  7 -> previous:int64
-                  delegate(1) -> previous
-                  maybe(0) -> _
+                  previous:int64 = 7
+                  previous = delegate(1)
+                  _ = maybe(0)
                   _println(previous)
               }
               """)
               assert execute("returned") == "7"
               for target, owner in [("conditional","conditional"), ("delegate","conditional"), ("maybe","maybe")]:
-                  layout("def miss() -> () { 7 -> previous:int64\n"+target+"(0) -> previous\n}")
+                  layout("def miss() -> () { previous:int64 = 7\nprevious = "+target+"(0)\n}")
                   failed = subprocess.run(["bin/kvlang","run",store,"/lib/miss"], capture_output=True, text=True)
                   assert failed.returncode and f"/lib/{owner}/.param/[0,1]" in failed.stderr and "[missing-write]" in failed.stderr, failed
               compile_code("maybe")
@@ -3008,7 +3008,7 @@ jobs:
                   command("bin/rwkernellayout",store,"clang",*Path("rwkernel").rglob("_*.c"))
                   layout(definition+"""
                   def inspect() -> () {
-                      kvlang/_printstack(uint64(1)) -> state:[]char/utf32
+                      state:[]char/utf32 = kvlang/_printstack(uint64(1))
                       _println(state)
                   }""")
                   if compiled:
@@ -3023,95 +3023,95 @@ jobs:
                   return failure.stderr, execute("inspect"), failure.stdout
               for name, definition, markers in [
                   ("deliver_text", """def deliver_text(*[]char/utf32 #text) -> (*[]char/utf32 #result, *int64 #size) {
-                      string/_slice(*text,1,3) -> part:[]char/utf32
-                      part -> *result
-                      _div(1,0) -> *size
+                      part:[]char/utf32 = string/_slice(*text,1,3)
+                      *result = part
+                      *size = _div(1,0)
                   }
-                  def test() -> () { deliver_text("甲🙂中") -> answer:[]char/utf32, size:int64 }
+                  def test() -> () { answer:[]char/utf32, size:int64 = deliver_text("甲🙂中") }
                   """, ["answer = char/utf32:🙂中","part = char/utf32:🙂中","cur = rwkernel:_div"]),
                   ("window", """def window(*[]char/utf32 #text, *int64 #end) -> (*int64 #code) {
-                      string/_slice(*text,1,*end) -> saved:[]char/utf32
-                      string/_char(saved,3) -> letter:char/utf32
-                      string/_ord(letter) -> *code
+                      saved:[]char/utf32 = string/_slice(*text,1,*end)
+                      letter:char/utf32 = string/_char(saved,3)
+                      *code = string/_ord(letter)
                   }
-                  def test() -> () { window("甲🙂中",3) -> code:int64 }
+                  def test() -> () { code:int64 = window("甲🙂中",3) }
                   """, ["saved = char/utf32:🙂中","cur = rwkernel:string/_char"]),
                   ("forward_text", r"""def access_text(*[]char/utf32 #text, *int64 #index) -> (*int64 #code) {
-                      string/_char(*text,*index) -> letter:char/utf32
-                      string/_ord(letter) -> *code
+                      letter:char/utf32 = string/_char(*text,*index)
+                      *code = string/_ord(letter)
                   }
                   def forward_text(*int64 #index) -> (*int64 #code) {
-                      access_text("A\0B\nC\tD\\0E",*index) -> *code
+                      *code = access_text("A\0B\nC\tD\\0E",*index)
                   }
-                  def test() -> () {forward_text(99) -> code:int64}
+                  def test() -> () {code:int64 = forward_text(99)}
                   """, [r"char/utf32:A\0B\nC\tD\\0E","[0,-2] = int64:99","cur = rwkernel:string/_char"]),
                   ("advance", """def ratio(*int64 #n, *int64 #d) -> (*int64 #result) {
-                      *n + 100 -> numerator:int64
-                      _div(numerator,*d) -> *result
+                      numerator:int64 = *n + 100
+                      *result = _div(numerator,*d)
                   }
                   def advance(*int64 #n) -> (inplace *int64 #state) {
-                      *state + 1 -> *state
-                      ratio(*n,1) -> previous:int64
-                      ratio(previous,0) -> *state
+                      *state = *state + 1
+                      previous:int64 = ratio(*n,1)
+                      *state = ratio(previous,0)
                   }
                   def test() -> () {
-                      19 -> original:int64
-                      advance(7) -> original
+                      original:int64 = 19
+                      original = advance(7)
                   }""", ["frames=3","original = int64:20","numerator = int64:207","cur = rwkernel:_div"]),
                   ("repeat", """def repeat(*int64 #n) -> (*int64 #result) {
-                      if (*n == 0) { 3 -> *result } else {
-                          *n - 1 -> next:int64
-                          repeat(next) -> previous:int64
-                          *n - 2 -> denominator:int64
-                          _div(previous,denominator) -> *result
+                      if (*n == 0) { *result = 3 } else {
+                          next:int64 = *n - 1
+                          previous:int64 = repeat(next)
+                          denominator:int64 = *n - 2
+                          *result = _div(previous,denominator)
                       }
                   }
-                  def test() -> () { repeat(5) -> answer:int64 }""", ["frames=5","previous = int64:-3","denominator = int64:0"]),
+                  def test() -> () { answer:int64 = repeat(5) }""", ["frames=5","previous = int64:-3","denominator = int64:0"]),
                   ("countdown", """def countdown(*int64 #n) -> (*int64 #result) {
-                      if (*n == 0) { _div(4,*n) -> *result } else {
-                          *n - 1 -> next:int64
-                          countdown(next) -> *result
+                      if (*n == 0) { *result = _div(4,*n) } else {
+                          next:int64 = *n - 1
+                          *result = countdown(next)
                       }
                   }
-                  def test() -> () { countdown(3) -> answer:int64 }""", ["frames=5","next = int64:2","[0,-1] = int64:0"]),
+                  def test() -> () { answer:int64 = countdown(3) }""", ["frames=5","next = int64:2","[0,-1] = int64:0"]),
                   ("dimension", """def dimension(*[+]int64 #left, *[+]int64 #right) -> (*int64 #result) {
-                      ndarray/_shape(*left) -> dimensions:[]int64
-                      if (dimensions[0] > 1) { ndarray/_shape(*right) -> dimensions }
-                      dimensions[3] -> *result
+                      dimensions:[]int64 = ndarray/_shape(*left)
+                      if (dimensions[0] > 1) { dimensions = ndarray/_shape(*right) }
+                      *result = dimensions[3]
                   }
                   def test() -> () {
                       a:[2,1]int64 = []
                       b:[1,3,2]int64 = []
-                      dimension(a,b) -> result:int64
+                      result:int64 = dimension(a,b)
                   }""", ["dimensions = [3]int64:[1,3,2]", "cur = rwkernel:ndarray/_at"]),
                   ("change_rank", """def change_rank() -> (inplace *[+]float64 #a) {
-                      4.5 -> (*a)[0,1]
-                      9.5 -> (*a)[1]
+                      (*a)[0,1] = 4.5
+                      (*a)[1] = 9.5
                   }
                   def test() -> () {
                       data:[+]float64 = [1.5,2.5,3.5,4.5]
-                      ndarray/_reshape(2,2) -> data
-                      change_rank() -> data
+                      data = ndarray/_reshape(2,2)
+                      data = change_rank()
                   }""", ["data = [2,2]float64:[1.5,4.5,3.5,4.5]", "cur = rwkernel:ndarray/_set"]),
                   ("empty_axis", """def empty_axis(*[2,0,3]float64 #array, *int64 #index) -> (*float64 #first, *float64 #last) {
-                      3.25 -> *first
-                      (*array)[0,*index,0] -> *last
+                      *first = 3.25
+                      *last = (*array)[0,*index,0]
                   }
                   def test() -> () {
                       data:[2,0,3]float64 = []
-                      empty_axis(data,0) -> (before:float64,after:float64)
+                      (before:float64,after:float64) = empty_axis(data,0)
                   }""", ["data = [2,0,3]float64:[]","[0,-1] = [2,0,3]float64:[]","before = float64:3.25",
                          "[0,2] = None","cur = rwkernel:ndarray/_at"]),
                   ("lookup", """def lookup(*'int64'int64 #table) -> (*int64 #result) {
-                      5 -> index:int64
-                      (*table)/{index} -> value:int64
-                      888 -> index
-                      (*table)/{index} -> *result
+                      index:int64 = 5
+                      value:int64 = (*table)/{index}
+                      index = 888
+                      *result = (*table)/{index}
                   }
                   def test() -> () {
                       data/:'int64'int64 = {}
-                      13 -> data/5
-                      lookup(data/) -> answer:int64
+                      data/5 = 13
+                      answer:int64 = lookup(data/)
                   }""", ["data/@int64:5:*int64","data/@int64:888:*int64","value = int64:13","cur = rwkernel:_copy"])
               ]:
                   expected = error_stack(name,definition,False)
@@ -3120,23 +3120,23 @@ jobs:
                   assert observed == expected, (expected,observed)
                   assert error_stack(name,definition,True,explicit=True) == expected
               delivery = """def divide(*int64 #d) -> (*int64 #quotient) {
-                  15 ÷ *d -> *quotient
+                  *quotient = 15 ÷ *d
               }
-              def relay(*int64 #d) -> (*int64 #quotient) { divide(*d) -> *quotient }
+              def relay(*int64 #d) -> (*int64 #quotient) { *quotient = divide(*d) }
               def descend(*int64 #n, *int64 #d) -> (*int64 #answer) {
-                  if (*n == 0) { relay(*d) -> *answer
+                  if (*n == 0) { *answer = relay(*d)
                       return }
-                  descend(*n - 1,*d) -> earlier:int64
-                  earlier + *n -> *answer
+                  earlier:int64 = descend(*n - 1,*d)
+                  *answer = earlier + *n
               }
-              def test() -> () { descend(3,0) -> result:int64 }
-              def valid() -> () { descend(3,3) -> result:int64
+              def test() -> () { result:int64 = descend(3,0) }
+              def valid() -> () { result:int64 = descend(3,3)
                   _println(result) }"""
               expected = error_stack("descend",delivery,False)
               assert "frames=7" in expected[1] and "cur = rwkernel:_div" in expected[1], expected
               assert error_stack("descend",delivery,True) == expected
               assert execute("valid") == "11"
-              early = delivery.replace("descend","early").replace("15 ÷", "81 -> *quotient\n15 ÷")
+              early = delivery.replace("descend","early").replace("*quotient = 15", "*quotient = 81\n*quotient = 15")
               expected = error_stack("early",early,False)
               assert "earlier = int64:81" in expected[1], expected
               assert error_stack("early",early,True,whole=False) == expected
@@ -3145,21 +3145,21 @@ jobs:
                   valid:bool=true }
               def Box/ { point/:Point/={} }
               def difference(*Point/ #left, *Point/ #right) -> (*int64 #out) {
-                  (*left)/x - (*right)/x -> *out
+                  *out = (*left)/x - (*right)/x
               }
               def unpack(*Box/ #a, *Box/ #b) -> (*int64 #out, *float64 #price) {
-                  difference((*a)/point/,(*b)/point/) -> *out
-                  if ((*a)/point/valid) { (*b)/point/amount -> *price } else { 0.0 -> *price }
+                  *out = difference((*a)/point/,(*b)/point/)
+                  if ((*a)/point/valid) { *price = (*b)/point/amount } else { *price = 0.0 }
               }
-              def getx(*Point/ #point) -> (*int64 #out) { (*point)/x -> *out }
+              def getx(*Point/ #point) -> (*int64 #out) { *out = (*point)/x }
               def test() -> () { p/:Point/ = {}
-                  getx(p/) -> p/x }
+                  p/x = getx(p/) }
               def normal() -> () {
-                  33 -> a:int64
+                  a:int64 = 33
                   a/:Box/ = {}
                   b/:Box/ = {}
-                  25 -> a/point/x
-                  unpack(a/,b/) -> (delta:int64,price:float64)
+                  a/point/x = 25
+                  (delta:int64,price:float64) = unpack(a/,b/)
                   _println(a,delta,price)
               }"""
               expected = error_stack("getx",fields,False)
@@ -3175,17 +3175,17 @@ jobs:
               }
               def Sample/ { record/:Record/={} }
               def sample_entry(*'int64'int64 #scores, *int64 #i) -> (*int64 #result) {
-                  (*scores)/{*i} -> *result
+                  *result = (*scores)/{*i}
               }
               def sample_record(*Sample/ #data, *int64 #i) -> (*int64 #location, *int64 #value, *int64 #score) {
-                  string/_find((*data)/record/name,"🍐") -> *location
-                  ndarray/_at((*data)/record/samples,*i) -> *value
-                  sample_entry((*data)/record/scores/,*i) -> *score
+                  *location = string/_find((*data)/record/name,"🍐")
+                  *value = ndarray/_at((*data)/record/samples,*i)
+                  *score = sample_entry((*data)/record/scores/,*i)
               }
               def sample_fields() -> () {
                   data/:Sample/ = {}
-                  15 -> data/record/scores/1
-                  sample_record(data/,1) -> location:int64, value:int64, score:int64
+                  data/record/scores/1 = 15
+                  location:int64, value:int64, score:int64 = sample_record(data/,1)
                   _println(location,value,score)
               }""")
               assert execute("sample_fields") == "2 7 15"
@@ -3193,17 +3193,17 @@ jobs:
               assert execute("sample_fields") == "2 7 15"
               layout("""def Request/ { draws:[]float64 }
               def last_draw(*Request/ #request) -> (*float64 #result) {
-                  ndarray/_numel((*request)/draws) -> size:int64
-                  ndarray/_at((*request)/draws, size - 1) -> *result
+                  size:int64 = ndarray/_numel((*request)/draws)
+                  *result = ndarray/_at((*request)/draws, size - 1)
               }
               def sample_draws() -> () {
                   request/:Request/ = {}
                   a:[]float64 = [0.1,0.25]
                   b:[]float64 = [0.5,0.75,0.875]
-                  ndarray/_copy(a) -> request/draws
-                  last_draw(request/) -> first:float64
-                  ndarray/_copy(b) -> request/draws
-                  last_draw(request/) -> second:float64
+                  request/draws = ndarray/_copy(a)
+                  first:float64 = last_draw(request/)
+                  request/draws = ndarray/_copy(b)
+                  second:float64 = last_draw(request/)
                   _println(first,second)
               }""")
               assert execute("sample_draws") == "0.25 0.875"
@@ -3211,15 +3211,15 @@ jobs:
               assert execute("sample_draws") == "0.25 0.875"
               for partial in [False,True]:
                   source = """def fetch(*'int64'int64 #data) -> (*int64 #out) {
-                      5 -> index:int64
-                      (*data)/{index} -> *out
+                      index:int64 = 5
+                      *out = (*data)/{index}
                   }
                   def test() -> () { m/:'int64'int64 = {}
-                      11 -> m/5
-                      fetch(m/) -> m/5
+                      m/5 = 11
+                      m/5 = fetch(m/)
                   }"""
                   if partial:
-                      source = source.replace("fetch","part").replace("5 -> index",'_println("region")\n5 -> index')
+                      source = source.replace("fetch","part").replace("index:int64 = 5",'_println("region")\nindex:int64 = 5')
                   name = "part" if partial else "fetch"
                   expected = error_stack(name,source,False)
                   assert "@int64:5:*int64" in expected[1] and "cur = rwkernel:_copy" in expected[1], expected
@@ -3235,8 +3235,8 @@ jobs:
                   for condition, reads in predicates.items():
                       name = f"choose_{writes}_{reads}"
                       definitions.append(f"""def {name}(*bool #a,*bool #b) -> (*int64 #answer) {{
-                          if ({guard}) {{ 71 -> value:int64 }}
-                          if ({condition}) {{ value -> *answer }} else {{ 23 -> *answer }}
+                          if ({guard}) {{ value:int64 = 71 }}
+                          if ({condition}) {{ *answer = value }} else {{ *answer = 23 }}
                       }}""")
                       if reads & ~writes:
                           rejected.add("/lib/"+name)
@@ -3250,23 +3250,23 @@ jobs:
               assert {item["location"].split("/.text/")[0] for item in errors} == rejected
               assert all(item["code"] == "unassigned" and "/.src:3:" in item["source"] for item in errors), errors
               layout("""def test() -> () {
-                  choose_12_8(true,true) -> yes:int64
-                  choose_12_8(true,false) -> no:int64
+                  yes:int64 = choose_12_8(true,true)
+                  no:int64 = choose_12_8(true,false)
                   _println(yes,no)
               }""")
               assert execute() == "71 23"
               layout("""def guarded(*bool #flag) -> (*int64 #answer) {
-                  if (*flag) { choose_12_15(*flag,false) -> *answer } else { 27 -> *answer }
+                  if (*flag) { *answer = choose_12_15(*flag,false) } else { *answer = 27 }
               }
               def loop_guard(*bool #a, *bool #b) -> (*int64 #answer) {
-                  0 -> counter:int64
+                  counter:int64 = 0
                   while (counter < 2) {
-                      if (!*b || *a) { 71 -> local:int64 }
-                      if (*a && *b) { local -> *answer } else { 23 -> *answer }
-                      counter + 1 -> counter
+                      if (!*b || *a) { local:int64 = 71 }
+                      if (*a && *b) { *answer = local } else { *answer = 23 }
+                      counter = counter + 1
                   }
               }
-              def undeclared() -> (*int64 #answer) { unavailable -> *answer }
+              def undeclared() -> (*int64 #answer) { *answer = unavailable }
               """)
               for name in ("guarded","loop_guard"):
                   assert compile_code(name) == f"/lib/_{name}/{processor}"
@@ -3277,7 +3277,7 @@ jobs:
               declaration, implementation = Path("rwkernel/_abs.c").read_bytes().split(b"\n", 1)
               device.write_bytes(declaration + b" on gpu/nvidia\n" + implementation)
               command("bin/rwkernellayout",store,"nvcc",device)
-              layout("def identity(*int64 #x) -> (*int64 #y) { *x -> *y }")
+              layout("def identity(*int64 #x) -> (*int64 #y) { *y = *x }")
               scan = subprocess.run(["bin/v9","compile",store,"/lib/","--statistics"],capture_output=True,text=True,check=True)
               assert scan.stdout.strip() == f"/lib/_identity/{processor}" and "_abs" not in scan.stderr, scan
               assert ".isa" not in tree("_abs")
@@ -3298,10 +3298,10 @@ jobs:
               first.write_text('#include "constant.h"\n')
               second.write_text("#define EXTRA 4\n")
               command("bin/rwkernellayout",store,"clang",absolute,"rwkernel/_println.c")
-              chain = """def basic(*int64 #x) -> (*int64 #out) { _abs(*x) -> *out }
-              def forward(*int64 #x) -> (*int64 #out) { basic(*x) -> *out }
-              def unrelated(*int64 #x) -> (*int64 #out) { *x + 3 -> *out }
-              def test() -> () { forward(13) -> value:int64
+              chain = """def basic(*int64 #x) -> (*int64 #out) { *out = _abs(*x) }
+              def forward(*int64 #x) -> (*int64 #out) { *out = basic(*x) }
+              def unrelated(*int64 #x) -> (*int64 #out) { *out = *x + 3 }
+              def test() -> () { value:int64 = forward(13)
                   _println(value) }"""
               def reused():
                   result = subprocess.run(["bin/v9","compile",store,"/lib/","--statistics","-fdiagnostics-format=json"],
@@ -3335,11 +3335,11 @@ jobs:
               store = "shm://" + directory + "/vectors"
               command("bin/rwkernellayout",store,"clang",*sorted(Path("rwkernel").rglob("_*.c")))
               command("bin/kvlanglayout","stdlib/ndarray.kv",store)
-              layout("""def total(*[4]int64 #values) -> (*int64 #out) { ndarray/sum(*values) -> *out }
+              layout("""def total(*[4]int64 #values) -> (*int64 #out) { *out = ndarray/sum(*values) }
               def count(optional *[+]float64 #values) -> (*int64 #out) {
-                  if (isnullptr(values)) { -1 -> *out
+                  if (isnullptr(values)) { *out = -1
                       return }
-                  ndarray/_numel(*values) -> *out
+                  *out = ndarray/_numel(*values)
               }
               def test() -> () {
                   a:[4]int64 = [1,-3,9,9]
@@ -3361,9 +3361,9 @@ jobs:
                          for method in ("reverse","sort","swap"))
               layout("""def vectors() -> () {
                   original:[]int64 = [4,9,1,5]
-                  ndarray/reverse(original) -> reversed:[]int64
-                  ndarray/sort(original) -> ordered:[]int64
-                  ndarray/_fill(8) -> filled:[4]int64
+                  reversed:[]int64 = ndarray/reverse(original)
+                  ordered:[]int64 = ndarray/sort(original)
+                  filled:[4]int64 = ndarray/_fill(8)
                   _println(reversed[0], ordered[1], filled[2], original[2])
               }""")
               assert execute("vectors") == "5 4 8 1"
@@ -3374,16 +3374,16 @@ jobs:
                   initial = "a:[]int64 = [1,2]" if declaration == "a" else ""
                   source = f"""def {name}(*int64 #limit) -> (optional *[]int64 #data, *int64 #done) {{
                       _println(19)
-                      0 -> i:int64
+                      i:int64 = 0
                       while (i < *limit) {{
-                          ndarray/_set(i,i + 7) -> *data
-                          i + 1 -> i
+                          *data = ndarray/_set(i,i + 7)
+                          i = i + 1
                       }}
-                      i -> *done
+                      *done = i
                   }}
                   def test() -> () {{
                       {initial}
-                      {name}({length}) -> {declaration},total:int64
+                      {declaration},total:int64 = {name}({length})
                   }}"""
                   before = error_stack(name,source,False)
                   assert marker in before[1] and before[2] == "19\n", before
@@ -3405,40 +3405,40 @@ jobs:
                   i:int64 = 0
                   while (i < 3) {
                       if (isnullptr(data)) { break }
-                      (*data)/values/{i} + *delta -> next:int64
-                      next -> (*data)/values/{i}
+                      next:int64 = (*data)/values/{i} + *delta
+                      (*data)/values/{i} = next
                       i = i + 1
                   }
               }
               def fill_missing(*int64 #count) -> (inplace *'int64'int64 #data) {
                   i:int64 = 0
                   while (i < *count) {
-                      i -> (*data)/{i}
+                      (*data)/{i} = i
                       i = i + 1
                   }
               }
               def test() -> () {
                   values/:Collection/ = {values/={3,4,5}}
-                  update(1) -> _
-                  update(values/values/0) -> values/
-                  fill_missing(0) -> unwritten/:'int64'int64
+                  _ = update(1)
+                  values/ = update(values/values/0)
+                  unwritten/:'int64'int64 = fill_missing(0)
                   _println(values/values/0,values/values/1,values/values/2)
               }""")
               assert execute() == "6 10 11"
               for name in ("update","fill_missing"):
                   assert "/.region/" in compile_code(name)
               assert execute() == "6 10 11"
-              layout("""def square_value(*int64 #x) -> (*int64 #y) { *x × *x -> *y }
+              layout("""def square_value(*int64 #x) -> (*int64 #y) { *y = *x × *x }
               def squares(*int64 #count) -> (*'int64'int64 #data) {
                   i:int64 = 0
                   while (i < *count) {
-                      square_value(i) -> (*data)/{i}
+                      (*data)/{i} = square_value(i)
                       i = i + 1
                   }
               }
               def test() -> () {
                   data/:'int64'int64 = {}
-                  squares(3) -> data/
+                  data/ = squares(3)
                   _println(data/0,data/1,data/2)
               }""")
               assert execute() == "0 1 4"
@@ -3447,7 +3447,7 @@ jobs:
               layout("""def wrong_member() -> () {
                   data/:'int64'int64 = {}
                   i:int64 = 1
-                  square_value(1.5) -> data/{i}
+                  data/{i} = square_value(1.5)
               }""",success=False)
               command("bin/kvlanglayout","tutorial/cpu/08-leetcode/038_count_and_say.kv",store)
               sequence = "1\n11\n21\n1211\n111221"
@@ -3459,7 +3459,7 @@ jobs:
                   i:int64 = 0
                   total:int64 = 0
                   while (i < *limit) {
-                      total + i -> total
+                      total = total + i
                       if (i % *period == 1) { _println(i,total) }
                       else { if (i % 3 == 1) { _println(total,i) } }
                       i = i + 1
@@ -3496,21 +3496,21 @@ jobs:
               assert compile_code("triangle").count("/.region/") == 2
               assert execute().splitlines() == lines
               layout("""def read_matrix(*[+]int64 #data, *int64 #i, *int64 #j) -> (*int64 #out) {
-               ndarray/_at(*data,*i,*j) -> *out
+               *out = ndarray/_at(*data,*i,*j)
               }
               def change_matrix(*int64 #i, *int64 #j) -> (inplace *[+]int64 #data) {
-               ndarray/_at(*data,*i,*j) -> old:int64
-               ndarray/_set(*i,*j,old + 10) -> *data
+               old:int64 = ndarray/_at(*data,*i,*j)
+               *data = ndarray/_set(*i,*j,old + 10)
               }
               def test() -> () {
                values:[+]int64 = [1,2,3,4,5,6]
-               ndarray/_reshape(2,3) -> values
+               values = ndarray/_reshape(2,3)
                _println(read_matrix(values,1,1))
-               change_matrix(1,1) -> values
-               ndarray/_reshape(3,2) -> values
+               values = change_matrix(1,1)
+               values = ndarray/_reshape(3,2)
                _println(read_matrix(values,1,1))
-               change_matrix(1,1) -> values
-               ndarray/_reshape(6) -> values
+               values = change_matrix(1,1)
+               values = ndarray/_reshape(6)
                _println(values[3],values[4])
               }""")
               for name in ("read_matrix", "change_matrix"):
@@ -3519,20 +3519,20 @@ jobs:
               assert execute().splitlines() == ["5","4","14 15"]
               layout("""def explicit_matrix() -> () {
                   values:[+]int64 = [1,2,3,4,5,6]
-                  ndarray/_reshape(2,3) -> values
-                  _change_matrix(1,1) -> values
+                  values = ndarray/_reshape(2,3)
+                  values = _change_matrix(1,1)
                   _println(_read_matrix(values,1,1))
               }""")
               assert execute("explicit_matrix") == "15"
               layout("""def corners(*[+]int64 #matrix) -> (*int64 #total) {
-                  ndarray/_shape(*matrix) -> axes:[]int64
-                  (*matrix)[0,axes[1] - 1] + (*matrix)[axes[0] - 1,0] -> *total
+                  axes:[]int64 = ndarray/_shape(*matrix)
+                  *total = (*matrix)[0,axes[1] - 1] + (*matrix)[axes[0] - 1,0]
               }
               def test() -> () {
                   data:[+]int64 = [1,2,3,4,8,9]
-                  ndarray/_reshape(2,3) -> data
+                  data = ndarray/_reshape(2,3)
                   _println(corners(data))
-                  ndarray/_reshape(3,2) -> data
+                  data = ndarray/_reshape(3,2)
                   _println(corners(data))
               }""")
               assert execute().splitlines() == ["7","10"]
@@ -3547,7 +3547,7 @@ jobs:
                   previous:int64 = 37
                   i:int64 = 0
                   while (i < *count) {
-                      if (i > 1) { i + 5 -> previous }
+                      if (i > 1) { previous = i + 5 }
                       i = i + 1
                   }
                   _println(previous)
@@ -3567,22 +3567,22 @@ jobs:
                   i:int64 = 0
                   while (i < 4) {
                       j:int64 = 3 - i
-                      (*data)/values/{i} + (*data)/values/{j} -> (*data)/values/{i}
+                      (*data)/values/{i} = (*data)/values/{i} + (*data)/values/{j}
                       i = i + 1
-                      if (i == 4) { (*data)/values/0 + 1 -> (*data)/values/1 }
+                      if (i == 4) { (*data)/values/1 = (*data)/values/0 + 1 }
                   }
               }
               def test() -> () {
                   data/:Collection/ = {values/={7,9,8,6}}
-                  add_members() -> data/
+                  data/ = add_members()
                   _println(data/values/0,data/values/1,data/values/2,data/values/3)
               }""")
               assert execute() == "13 14 25 19"
               assert "/.region/" in compile_code("add_members")
               assert execute() == "13 14 25 19"
               layout("""def sample(*'int64'int64 #data) -> (*int64 #total) {
-                  if ((*data)/2 == None) { (*data)/0 + (*data)/1 -> *total }
-                  else { (*data)/2 -> *total }
+                  if ((*data)/2 == None) { *total = (*data)/0 + (*data)/1 }
+                  else { *total = (*data)/2 }
               }
               def stationary() -> () {
                   data/:Collection/ = {values/={4,9}}
@@ -3591,7 +3591,7 @@ jobs:
                   total:int64 = 0
                   while (position < 2) {
                       if (data/values/0 != None) {
-                          total + data/values/0 + lookup/0 + data/values/{position} -> total
+                          total = total + data/values/0 + lookup/0 + data/values/{position}
                       }
                       position = position + 1
                   }
@@ -3603,15 +3603,15 @@ jobs:
               assert execute("stationary") == "35 13 55"
               source = """def Inputs/ { values/:'int64'int64 = {} }
               def combine_inputs(*int64 #first, *int64 #second) -> (*int64 #sum) {
-                  *first + *second -> *sum
+                  *sum = *first + *second
               }
               def bind_inputs(*Inputs/ #group) -> (*int64 #marker, *int64 #result) {
-                  77 -> *marker
-                  combine_inputs(3, (*group)/values/5) -> *result
+                  *marker = 77
+                  *result = combine_inputs(3, (*group)/values/5)
               }
               def test() -> () {
                   group/:Inputs/ = {values/={8}}
-                  bind_inputs(group/) -> (marker:int64, out:int64)
+                  (marker:int64, out:int64) = bind_inputs(group/)
               }"""
               before = error_stack("bind_inputs",source,False)
               assert all(text in before[1] for text in ("frames=2","stackid=2","marker = int64:77","cur = rwfunc:combine_inputs"))
@@ -3620,13 +3620,13 @@ jobs:
               def repeat_member() -> (inplace *Nested/ #data) {
                   i:int64 = 0
                   while (i < 3) {
-                      (*data)/values/1 -> (*data)/values/{i}
+                      (*data)/values/{i} = (*data)/values/1
                       i = i + 1
                   }
               }
               def test() -> () {
                   group/:Nested/ = {values/={3,4,5}}
-                  repeat_member() -> group/
+                  group/ = repeat_member()
               }"""
               before = error_stack("repeat_member",source,False)
               assert "i = int64:1" in before[1] and "cur = rwkernel:_copy" in before[1]
@@ -3635,27 +3635,27 @@ jobs:
                   source = """def write_groups(*int64 #count) -> (*'int64'int64 #first, *'int64'int64 #second) {
                       i:int64 = 0
                       while (i < *count) {
-                          i -> (*first)/{i}
-                          if (i > 0) { i -> (*second)/0 }
+                          (*first)/{i} = i
+                          if (i > 0) { (*second)/0 = i }
                           i = i + 1
                       }
                   }
                   def test() -> () {
                       left/:'int64'int64 = {4}
                       right/:'int64'int64 = {9}
-                      write_groups(COUNT) -> (left/,right/)
+                      (left/,right/) = write_groups(COUNT)
                   }""".replace("COUNT",str(iterations))
                   name = f"write_groups_{iterations}"
                   source = source.replace("write_groups",name)
                   before = error_stack(name,source,False)
                   assert f"/.param/[0,{column}]" in before[0] and "[missing-write]" in before[0], before
                   assert error_stack(name,source,True,False) == before
-              conflict = """def square_value(*int64 #x) -> (*int64 #y) { *x × *x -> *y }
+              conflict = """def square_value(*int64 #x) -> (*int64 #y) { *y = *x × *x }
               def member_conflict() -> () {
                   values/:'int64'int64 = {3,4,5}
                   i:int64 = 0
                   while (i < 3) {
-                      square_value(values/1) -> values/{i}
+                      values/{i} = square_value(values/1)
                       i = i + 1
                   }
               }
@@ -3667,9 +3667,9 @@ jobs:
                   data/:'int64'int64 = {}
                   i:int64 = 0
                   while (i < 7) {
-                      i + 1 -> data/{i}
+                      data/{i} = i + 1
                       if (i % 2 == 1) { _println(i) }
-                      12 ÷ (4 - i) -> value:int64
+                      value:int64 = 12 ÷ (4 - i)
                       i = i + 1
                   }
               }
@@ -3690,7 +3690,7 @@ jobs:
                       i:int64 = 0
                       while (i < 4) {{
                           k:int64 = 2 + i
-                          {expression} -> data/{{i}}
+                          data/{{i}} = {expression}
                           i = i + 1
                       }}
                   }}
@@ -3705,7 +3705,7 @@ jobs:
                       i:int64 = 0
                       while (i < {limit}) {{
                           j:int64 = i
-                          left/{{i}} -> {target}/{{j}}
+                          {target}/{{j}} = left/{{i}}
                           i = i + 1
                       }}
                       _println(i)
@@ -3715,24 +3715,24 @@ jobs:
                   assert before[1].count(f"/@int64:{limit-1}:*int64") == 2, before
                   assert error_stack(name,source,True,False) == before
               for name, loop, marker in [
-                  ("local_sum", """index + 1 -> next:int64
-                          next × next -> square:int64
-                          sum + square -> sum""","square = int64:16"),
-                  ("local_map", """index × 3 -> current:int64
-                          current -> m/{index}
-                          current + sum -> sum""","m/@int64:3:*int64")]:
+                  ("local_sum", """next:int64 = index + 1
+                          square:int64 = next × next
+                          sum = sum + square""","square = int64:16"),
+                  ("local_map", """current:int64 = index × 3
+                          m/{index} = current
+                          sum = current + sum""","m/@int64:3:*int64")]:
                   source = f"""def {name}(*int64 #n) -> (*int64 #out) {{
                       m/:'int64'int64 = {{}}
-                      0 -> index:int64
-                      0 -> sum:int64
+                      index:int64 = 0
+                      sum:int64 = 0
                       while (index < *n) {{
                           {loop}
-                          index + 1 -> index
+                          index = index + 1
                       }}
                       _println(sum)
-                      _div(1,0) -> *out
+                      *out = _div(1,0)
                   }}
-                  def test() -> () {{ {name}(4) -> answer:int64 }}"""
+                  def test() -> () {{ answer:int64 = {name}(4) }}"""
                   before = error_stack(name,source,False)
                   assert marker in before[1] and "index = int64:4" in before[1], before
                   assert error_stack(name,source,True,False) == before
@@ -3740,35 +3740,35 @@ jobs:
               command("bin/rwkernellayout",store,"clang",*Path("rwkernel").rglob("_*.c"))
               command("bin/kvlanglayout","stdlib/string.kv",store)
               layout("""def split_label(*[]char/utf32 #text) -> (*[]char/utf32 #first, *[]char/utf32 #last, *bool #found) {
-                  string/trim(*text) -> label:[]char/utf32
-                  string/cut(label,"/") -> *first,*last,*found
+                  label:[]char/utf32 = string/trim(*text)
+                  *first,*last,*found = string/cut(label,"/")
               }
               def test() -> () {
-                  split_label(" 甲/🍐 ") -> first:[]char/utf32,last:[]char/utf32,found:bool
-                  split_label(" 乙 ") -> plain:[]char/utf32,empty:[]char/utf32,absent:bool
+                  first:[]char/utf32,last:[]char/utf32,found:bool = split_label(" 甲/🍐 ")
+                  plain:[]char/utf32,empty:[]char/utf32,absent:bool = split_label(" 乙 ")
                   _println(first,last,found,plain,string/_len(empty),absent)
               }""")
               assert execute() == "甲 🍐 true 乙 0 false"
               assert compile_code("split_label") == f"/lib/_split_label/{processor}"
               assert execute() == "甲 🍐 true 乙 0 false"
-              layout("""def make_value() -> (*int64 #out) { 41 -> *out }
+              layout("""def make_value() -> (*int64 #out) { *out = 41 }
               def increment(*int64 #source) -> (*int64 #out) {
-                  *source + 1 -> *out
+                  *out = *source + 1
               }
               def relay_entry(*int64 #source) -> (*int64 #out) {
-                  increment(*source) -> *out
+                  *out = increment(*source)
               }
               def optional_entry(optional *int64 #source) -> (optional *int64 #out) {
                   if (!isnullptr(out)) {
-                      if (isnullptr(source)) { 77 -> *out } else { *source -> *out }
+                      if (isnullptr(source)) { *out = 77 } else { *out = *source }
                   }
               }
               def wrong_entry(*float64 #number) -> () { _println(*number) }
               def view_entry(*int64 #number) -> () { _println(*number) }
-              def adjust_entry() -> (inplace *int64 #amount) { *amount + 10 -> *amount }
+              def adjust_entry() -> (inplace *int64 #amount) { *amount = *amount + 10 }
               def duplicate_entry(*int64 #one, *int64 #two) -> (*int64 #first, *int64 #second) {
-                  *one + *two -> *first
-                  *one - *two -> *second
+                  *first = *one + *two
+                  *second = *one - *two
               }""")
               def bound(name, *options, success=True):
                   return command("bin/kvlang","run",store,"/lib/" + name,*options,success=success)
@@ -3805,13 +3805,13 @@ jobs:
               def Block/ { parameter/:Parameter/ }
               def Model/ { block/:Block/ }
               def write_model() -> (*Model/ #model) {
-                  42 -> (*model)/block/parameter/amount
+                  (*model)/block/parameter/amount = 42
               }
               def read_parameter(*Parameter/ #parameter) -> (*int64 #amount) {
-                  (*parameter)/amount -> *amount
+                  *amount = (*parameter)/amount
               }
               def read_model(*Model/ #model) -> (*int64 #amount) {
-                  read_parameter((*model)/block/parameter/) -> *amount
+                  *amount = read_parameter((*model)/block/parameter/)
               }""")
               bound("write_model", "--write=/model/")
               bound("view_entry", "--read=/model/block/parameter/unused", success=False)
@@ -3824,10 +3824,10 @@ jobs:
               bound("read_model", "--read=/model/", "--write=/compiled")
               assert bound("view_entry", "--read=/compiled") == "52"
               layout("""def measured(optional *[]bit #input) -> (*int64 #size) {
-                  if (_isnullptr(input)) { -1 -> *size } else { xvalue/_bodylen(*input) -> *size }
+                  if (_isnullptr(input)) { *size = -1 } else { *size = xvalue/_bodylen(*input) }
               }
-              def word_size(*[64]bit #input) -> (*int64 #size) { measured(*input) -> *size }
-              def text_size(*[]char/utf32 #input) -> (*int64 #size) { word_size(*input) -> *size }
+              def word_size(*[64]bit #input) -> (*int64 #size) { *size = measured(*input) }
+              def text_size(*[]char/utf32 #input) -> (*int64 #size) { *size = word_size(*input) }
               def sizes() -> () {
                   _println(measured(_), measured(""), measured(true), word_size(2.5), text_size("ab"))
               }
@@ -3842,11 +3842,11 @@ jobs:
               layout("""def time/duration int64
               def time/millis time/duration
               def Clock/ { start:time/millis = 42 }
-              def add_second(*int64 #start) -> (*int64 #end) { *start + 1000 -> *end }
-              def advance(*time/duration #start) -> (*int64 #end) { add_second(*start) -> *end }
+              def add_second(*int64 #start) -> (*int64 #end) { *end = *start + 1000 }
+              def advance(*time/duration #start) -> (*int64 #end) { *end = add_second(*start) }
               def advance_and_measure(*time/millis #start) -> (*int64 #total) {
-                  advance(*start) -> end:int64
-                  end + xvalue/_bodylen(*start) -> *total
+                  end:int64 = advance(*start)
+                  *total = end + xvalue/_bodylen(*start)
               }
               def clock() -> () {
                   clock/:Clock/ = {}
@@ -3868,79 +3868,79 @@ jobs:
               def PackedWeight float4/e2m1
               def same_type() -> () {
                   raw:float8/e4m3 = 1.0
-                  _copy(raw) -> encoded:float8/e4m3
+                  encoded:float8/e4m3 = _copy(raw)
                   tensor:[2,2]float8/e4m3 = [0.0, 1.0, -0.0, 56.0]
-                  _copy(tensor) -> output:[2,2]float8/e4m3
+                  output:[2,2]float8/e4m3 = _copy(tensor)
                   _println(xvalue/_langtype(encoded), measured(encoded), xvalue/_langtype(output), measured(output))
               }
               def encoded_values() -> () {
                   numeric:float8/e4m3 = 56.0
-                  xvalue/_setlangtype() -> numeric:uint8
+                  numeric:uint8 = xvalue/_setlangtype()
                   raw:uint8 = 56
-                  xvalue/_setlangtype() -> raw:float8/e4m3
-                  xvalue/_setlangtype() -> raw:uint8
+                  raw:float8/e4m3 = xvalue/_setlangtype()
+                  raw:uint8 = xvalue/_setlangtype()
                   flag:bool = true
-                  xvalue/_setlangtype() -> flag:uint8
-                  xvalue/_setlangtype() -> flag:bool
+                  flag:uint8 = xvalue/_setlangtype()
+                  flag:bool = xvalue/_setlangtype()
                   scale:float4/e2m1 = 1.5
                   values:[3]PackedWeight = [1.0,-1.0,2.0]
-                  _copy(values) -> result:[3]PackedWeight
+                  result:[3]PackedWeight = _copy(values)
                   _println(numeric, raw, flag, measured(scale), packed_size(result))
               }
               def bad_boolean() -> () {
                   x:uint8 = 2
-                  xvalue/_setlangtype() -> x:bool
+                  x:bool = xvalue/_setlangtype()
               }
               def bad_booleans() -> () {
                   x:[3]uint8 = [0,1,2]
-                  xvalue/_setlangtype() -> x:[3]toggle
+                  x:[3]toggle = xvalue/_setlangtype()
               }
               def change_representation() -> () {
                   x:int64 = 4607182418800017408
-                  xvalue/_setlangtype() -> x:float64
+                  x:float64 = xvalue/_setlangtype()
                   _println(x + 1.0)
-                  xvalue/_setlangtype() -> x:int64
+                  x:int64 = xvalue/_setlangtype()
                   _println(x)
               }
               def count_views(*int64 #depth, *int64 #divisor) -> (*int64 #count) {
                   if (*depth == 0) {
-                      1 ÷ *divisor -> *count
+                      *count = 1 ÷ *divisor
                       return
                   }
                   x:int64 = 4607182418800017408
-                  xvalue/_setlangtype() -> x:float64
+                  x:float64 = xvalue/_setlangtype()
                   x = x + 1.0
-                  count_views(*depth - 1, *divisor) -> partial:int64
-                  xvalue/_setlangtype() -> x:int64
-                  if (x == 4611686018427387904) { partial + 1 -> *count }
-                  else { 0 -> *count }
+                  partial:int64 = count_views(*depth - 1, *divisor)
+                  x:int64 = xvalue/_setlangtype()
+                  if (x == 4611686018427387904) { *count = partial + 1 }
+                  else { *count = 0 }
               }
               def check_views() -> () { _println(count_views(32, 1)) }
-              def fail_views() -> () { count_views(7, 0) -> result:int64 }
-              def copy_number(*int64 #x) -> (*int64 #y) { *x -> *y }
-              def relay_number(*int64 #x) -> (*int64 #y) { copy_number(*x) -> *y }
+              def fail_views() -> () { result:int64 = count_views(7, 0) }
+              def copy_number(*int64 #x) -> (*int64 #y) { *y = *x }
+              def relay_number(*int64 #x) -> (*int64 #y) { *y = copy_number(*x) }
               def wrong_copy() -> () {
                   start:time/millis = 42
                   _println(relay_number(start))
               }
-              def copy_packed(*[]PackedWeight #x) -> (*[]PackedWeight #y) { _copy(*x) -> *y }
+              def copy_packed(*[]PackedWeight #x) -> (*[]PackedWeight #y) { *y = _copy(*x) }
               def wrong_shape() -> () {
                   t/:Tensor/ = {}
-                  copy_packed(t/packed) -> t/same_bytes
+                  t/same_bytes = copy_packed(t/packed)
               }
-              def twelve_bits(*[12]bit #x) -> (*int64 #size) { measured(*x) -> *size }
+              def twelve_bits(*[12]bit #x) -> (*int64 #size) { *size = measured(*x) }
               def check_packed(*[]PackedWeight #x, *bool #check) -> (*int64 #size) {
-                  if (*check) { twelve_bits(*x) -> *size } else { measured(*x) -> *size }
+                  if (*check) { *size = twelve_bits(*x) } else { *size = measured(*x) }
               }
-              def packed_size(*[]PackedWeight #x) -> (*int64 #size) { check_packed(*x, true) -> *size }
+              def packed_size(*[]PackedWeight #x) -> (*int64 #size) { *size = check_packed(*x, true) }
               def wrong_packed() -> () {
                   t/:Tensor/ = {}
                   _println(check_packed(t/same_bytes, false))
                   _println(packed_size(t/same_bytes))
               }
-              def checked_mask(*[104]bit #input) -> (*int64 #size) { measured(*input) -> *size }
-              def mask_size(*[]toggle #input) -> (*int64 #size) { checked_mask(*input) -> *size }
-              def matrix_size(*[4,?]float8/e4m3 #input) -> (*int64 #size) { measured(*input) -> *size }
+              def checked_mask(*[104]bit #input) -> (*int64 #size) { *size = measured(*input) }
+              def mask_size(*[]toggle #input) -> (*int64 #size) { *size = checked_mask(*input) }
+              def matrix_size(*[4,?]float8/e4m3 #input) -> (*int64 #size) { *size = measured(*input) }
               def mask() -> () {
                   t/:Tensor/ = {}
                   _println(mask_size(t/mask), matrix_size(t/weights), xvalue/_langtype(t/weights), packed_size(t/packed))

@@ -5,14 +5,14 @@
 //   x = 7
 //   miss = true
 def build() -> (*'[]char/utf8'int64 #m) {
-	{n=42; x=7} -> *m/
+	*m/ = {n=42; x=7}
 }
 def test() -> () {
-	build() -> r/:'[]char/utf8'int64
-	r/{"n"} -> n:int64
+	r/:'[]char/utf8'int64 = build()
+	n:int64 = r/{"n"}
 	_println("n =", n)
-	r/{"x"} -> x:int64
+	x:int64 = r/{"x"}
 	_println("x =", x)
-	r/{"none"} == None -> miss:bool
+	miss:bool = r/{"none"} == None
 	_println("miss =", miss)
 }

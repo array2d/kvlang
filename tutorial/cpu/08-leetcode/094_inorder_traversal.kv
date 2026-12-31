@@ -18,7 +18,7 @@ def inorder(*Tree/ #tree, *int64 #root) -> () {
 	current:int64 = *root
 	while (current != 0 || size != 0) {
 		while (current != 0) {
-			current -> stack/{size}
+			stack/{size} = current
 			size = size + 1
 			current = (*tree)/left/{current}
 		}

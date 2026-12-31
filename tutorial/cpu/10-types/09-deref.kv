@@ -3,15 +3,15 @@
 //   x= 100
 //   e= 11
 def test() -> () {
-	42 -> x:int64
-	vthread/_abskey(x) -> p:*int64
-	*p -> q:int64
+	x:int64 = 42
+	p:*int64 = vthread/_abskey(x)
+	q:int64 = *p
 	_println("q=", q)
-	100 -> *p
+	*p = 100
 	_println("x=", x)
 	list:[]int64 = [11, 22, 33]
-	vthread/_abskey(list) -> lp:*[]int64
-	ndarray/_copy(*lp) -> lv:[]int64
-	lv[0] -> e:int64
+	lp:*[]int64 = vthread/_abskey(list)
+	lv:[]int64 = ndarray/_copy(*lp)
+	e:int64 = lv[0]
 	_println("e=", e)
 }

@@ -4,10 +4,10 @@
 // 期望输出:
 //   42
 def add1(*int64 #x) -> (*int64 #r) {
-	*x + 1 -> *r
+	*r = *x + 1
 }
 
 def test() -> () {
-	add1(41) -> v:int64
+	v:int64 = add1(41)
 	_println(v)
 }

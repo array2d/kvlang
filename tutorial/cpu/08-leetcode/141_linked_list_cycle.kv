@@ -12,14 +12,14 @@ def List/ {
 def has_cycle(*List/ #list, *int64 #head) -> (*int64 #result) {
 	slow:int64 = *head
 	fast:int64 = *head
-	0 -> *result
+	*result = 0
 	while (fast != 0) {
 		fast = (*list)/next/{fast}
 		if (fast == 0) { break }
 		fast = (*list)/next/{fast}
 		slow = (*list)/next/{slow}
 		if (fast == slow) {
-			1 -> *result
+			*result = 1
 			break
 		}
 	}

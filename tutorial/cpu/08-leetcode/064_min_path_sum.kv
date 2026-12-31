@@ -10,7 +10,7 @@ def min_path_sum() -> (*int64 #result) {
 	j:int64 = 1
 	while (j < cols) {
 		grid[j] = grid[j] + grid[j-1]
-		j + 1 -> j
+		j = j + 1
 	}
 	// first col and rest
 	r:int64 = 1
@@ -25,13 +25,13 @@ def min_path_sum() -> (*int64 #result) {
 			up:int64 = grid[idx-cols]
 			left:int64 = grid[idx-1]
 			min:int64 = up
-			if (left < up) { left -> min }
+			if (left < up) { min = left }
 			grid[idx] = grid[idx] + min
-			c + 1 -> c
+			c = c + 1
 		}
-		r + 1 -> r:int64
+		r:int64 = r + 1
 	}
-	grid[rows × cols - 1] -> *result
+	*result = grid[rows × cols - 1]
 }
 
 def test() -> () {

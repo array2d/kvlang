@@ -1,14 +1,14 @@
 lib kvlang/spec/类型系统/map形态/ {
-	r####"# map 形态
+	/lib/kvlang/spec/类型系统/map形态 = r####"# map 形态
 
 map 是 xvaluegroup。组名以 `/` 结尾，每个成员有独立的类型化路径段。声明 `members/:'[int64]'int64` 以整数作位置键，允许键之间有空缺。`members/5` 访问整数键 5，`members/{index}` 使用变量的值作为键。
 
 ```kv
 def test() -> () {
     values:[]int64 = [10, 20]
-    map/from_ndarray(values) -> members/:'[int64]'int64
-    50 -> members/5
-    map/append(60) -> members/
+    members/:'[int64]'int64 = map/from_ndarray(values)
+    members/5 = 50
+    members/ = map/append(60)
     _println(kvspace/_listlen(members/), members/6)
 }
 ```
@@ -19,5 +19,5 @@ def test() -> () {
 - `map/append` 在现有非负整数键的最大值之后写入。没有非负整数键时从 0 开始。
 
 `kvspace/_listlen(members/)` 返回实际成员数。`kvspace/_listat(members/,position)` 返回对应成员的键。遍历时用这个键读取成员，不能将枚举位置当作键。要把稀疏成员组成 ndarray，调用者须决定成员顺序及空缺处理方式。
-"#### -> /lib/kvlang/spec/类型系统/map形态
+"####
 }

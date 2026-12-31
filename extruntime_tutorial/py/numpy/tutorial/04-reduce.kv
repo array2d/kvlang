@@ -10,19 +10,19 @@
 //   mean: 2.5
 lib demo/ {
 	def main() -> () {
-		numpy.arange(6) -> r
-		numpy.reshape(r, [2, 3]) -> m
+		r = numpy.arange(6)
+		m = numpy.reshape(r, [2, 3])
 		numpy._print("m:", m)
-		numpy.sum(m) -> s
+		s = numpy.sum(m)
 		numpy._print("sum:", s)
-		numpy.prod(m) -> p
+		p = numpy.prod(m)
 		numpy._print("prod:", p)
-		numpy._max(m) -> mx
+		mx = numpy._max(m)
 		numpy._print("max:", mx)
-		numpy._min(m) -> mn
+		mn = numpy._min(m)
 		numpy._print("min:", mn)
 		a:[]float64 = [1.0, 2.0, 3.0, 4.0]
-		numpy.mean(a) -> me
+		me = numpy.mean(a)
 		numpy._print("mean:", me)
 	}
 }

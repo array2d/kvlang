@@ -66,7 +66,7 @@ fn op_texts(db: &str) -> Vec<(String, String)> {
 }
 
 const SRC: &str =
-    "def t() -> (*[]char/utf32 #r) {\n    a:[]char/utf32 = \"hello\"\n    b:[]char/utf32 = a + \"!\"\n    b -> *r\n}\n";
+    "def t() -> (*[]char/utf32 #r) {\n    a:[]char/utf32 = \"hello\"\n    b:[]char/utf32 = a + \"!\"\n    *r = b\n}\n";
 
 #[test]
 fn string_plus_becomes_concat() {
@@ -86,7 +86,7 @@ fn string_plus_becomes_concat() {
 
 #[test]
 fn dereferenced_parameters_use_string_addition() {
-    let source = "def t(*[]char/utf32 #left, *[]char/utf32 #right) -> (*[]char/utf32 #result) {\n*left + *right -> *result\n}\n";
+    let source = "def t(*[]char/utf32 #left, *[]char/utf32 #right) -> (*[]char/utf32 #result) {\n*result = *left + *right\n}\n";
     let fixture = layout("parameters", source, &[]);
     assert!(fixture.out.status.success(), "{}", String::from_utf8_lossy(&fixture.out.stderr));
     assert!(op_texts(&fixture.db).iter().any(|(_, name)| name == "string/_concat"));
@@ -94,7 +94,7 @@ fn dereferenced_parameters_use_string_addition() {
 
 #[test]
 fn mixed_string_and_number_is_layout_error() {
-    let src = "def t() -> (*[]char/utf32 #r) {\n    a = \"x\"\n    b = a + 1\n    b -> *r\n}\n";
+    let src = "def t() -> (*[]char/utf32 #r) {\n    a = \"x\"\n    b = a + 1\n    *r = b\n}\n";
     let fx = layout("mix", src, &[]);
     let out = &fx.out;
     assert!(!out.status.success());

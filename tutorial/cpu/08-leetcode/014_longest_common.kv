@@ -3,30 +3,30 @@
 // 期望输出:
 //   fl
 def lcp() -> () {
-	"flower" -> a:[]char/utf32
+	a:[]char/utf32 = "flower"
 	b:[]char/utf32 = "flow"
 	c:[]char/utf32 = "flight"
-	string/_len(a) -> na:int64
+	na:int64 = string/_len(a)
 	nb:int64 = string/_len(b)
 	nc:int64 = string/_len(c)
-	0 -> i:int64
+	i:int64 = 0
 	ok:bool = true
 	while (ok) {
 		ca:bool = i < na
-		i < nb -> cb:bool
+		cb:bool = i < nb
 		cc:bool = i < nc
 		all_ok:bool = ca && cb && cc
 
 		if (all_ok) {
-			string/_char(a, i) -> va:char/utf32
+			va:char/utf32 = string/_char(a, i)
 			vb:char/utf32 = string/_char(b, i)
 			vc:char/utf32 = string/_char(c, i)
-			string/_ord(va) == string/_ord(vb) -> ab:bool
+			ab:bool = string/_ord(va) == string/_ord(vb)
 			bc:bool = string/_ord(vb) == string/_ord(vc)
 			match:bool = ab && bc
 
 			if (match) {
-				i + 1 -> i
+				i = i + 1
 			} else {
 				ok = false
 			}
@@ -37,7 +37,7 @@ def lcp() -> () {
 	position:int64 = 0
 	while (position < i) {
 		_print(string/_char(a, position))
-		position + 1 -> position
+		position = position + 1
 	}
 	_println()
 }

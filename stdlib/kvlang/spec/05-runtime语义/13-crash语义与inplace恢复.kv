@@ -1,6 +1,6 @@
 // 欢迎加入kvspace世界
 lib kvlang/spec/runtime语义/crash语义与inplace恢复/ {
-	r####"# crash 语义与 inplace 恢复
+	/lib/kvlang/spec/runtime语义/crash语义与inplace恢复 = r####"# crash 语义与 inplace 恢复
 
 Layout decides, per function, from which step a crashed vthread may replay without changing
 the result, and records it in `/lib/<func>/‥crash_resume` (`[]char/utf8`). Implementation:
@@ -36,8 +36,8 @@ absolute key. An operand that cannot be parsed makes the step `unknown`.
 
 The operation table in `crash_resume.rs` describes writes to bound output keys and effects on shared storage. Layout resolves the operation name before looking up those effects.
 
-- `ndarray/_set(i, v) -> a` patches one element of the bound write key `a`.
-- `ndarray/_at(a, i) -> value` reads one element and writes a scalar.
+- `a = ndarray/_set(i, v)` patches one element of the bound write key `a`.
+- `value = ndarray/_at(a, i)` reads one element and writes a scalar.
 - `random/*`, `time/now`, `vthread/pc` are volatile (replayed only as the crashed step itself);
   `vthread/create/run/call/setstatus`, `kvspace/watch`, `debugger` are opaque (never replayed);
 - `println`, `print`, `cerr` read their operands and write stdout only; replay repeats them.
@@ -109,16 +109,16 @@ Record: `ALWAYS_RESUMABLE` (every step case 1 with a == c),
 
 ## Anchors
 
-- `x:int64 = 1; x = x + 1; x -> /resume/y` => `CONDITIONALLY_RESUMABLE:1<-0`.
+- `x:int64 = 1; x = x + 1; /resume/y = x` => `CONDITIONALLY_RESUMABLE:1<-0`.
 - `while (i < 10) { i = i + 1 }` => the increment is `<-entry` (the loop body is its own block).
-- `*acc + *d -> *acc` => `ALWAYS_RESUMABLE`: lowering loads `*acc` into a temp first.
-- `native_acc(*d) -> *acc` with a user `rwkernel native_acc` => `NOT_RESUMABLE:1:unverified:native_acc`;
+- `*acc = *acc + *d` => `ALWAYS_RESUMABLE`: lowering loads `*acc` into a temp first.
+- `*acc = native_acc(*d)` with a user `rwkernel native_acc` => `NOT_RESUMABLE:1:unverified:native_acc`;
   `(*acc)[0] = 9` (verified `ndarray/_set` on a write param) => `0<-caller`.
-- `t = a[0]; ndarray/_set(0, 9) -> a; x = x + t` => no range across the set (it writes `a`).
-- `10 -> /tmp/g; add_to(5) -> /tmp/g` => `NOT_RESUMABLE:1:/tmp/g`.
-- `def f(int64 #a) -> (*int64 #r)` reading `a` after writing `*r` => `caller`: `f(v) -> v`
+- `t = a[0]; a = ndarray/_set(0, 9); x = x + t` => no range across the set (it writes `a`).
+- `/tmp/g = 10; /tmp/g = add_to(5)` => `NOT_RESUMABLE:1:/tmp/g`.
+- `def f(int64 #a) -> (*int64 #r)` reading `a` after writing `*r` => `caller`: `v = f(v)`
   binds both to `v`.
-- `m2 = m1; m1/b -> t; t + 1 -> m2/b` => no range across the member write (`m2` aliases `m1`).
+- `m2 = m1; t = m1/b; m2/b = t + 1` => no range across the member write (`m2` aliases `m1`).
 - `k = random/intn(2)` inside any longer range => `NOT_RESUMABLE:<c>:volatile:random/intn`.
 
 ## Corpus
@@ -133,5 +133,5 @@ before the rewrite, 407 / 64 / 0. Reproduce from `kvlanglayout/`:
 ```
 KVLANG_CORPUS_DIR=<dir> cargo test --release --test crash_resume_corpus -- --ignored --nocapture
 ```
-	"#### -> /lib/kvlang/spec/runtime语义/crash语义与inplace恢复
+	"####
 }

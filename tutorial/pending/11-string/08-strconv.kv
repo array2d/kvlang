@@ -10,18 +10,18 @@
 //   f= 3.5
 //   g= -1000
 def test() -> () {
-	string/_formatint(255, 16) -> hex:[]char/utf32
+	hex:[]char/utf32 = string/_formatint(255, 16)
 	_println(hex)
-	string/_formatuint(uint64(255), 2) -> bin:[]char/utf32
+	bin:[]char/utf32 = string/_formatuint(uint64(255), 2)
 	_println(bin)
-	string/_formatint(-42, 10) -> neg:[]char/utf32
+	neg:[]char/utf32 = string/_formatint(-42, 10)
 	_println(neg)
-	string/_parseint("ff", 16) -> n:int64
+	n:int64 = string/_parseint("ff", 16)
 	_println(n)
-	string/_parseuint("101", 2) -> u:uint64
+	u:uint64 = string/_parseuint("101", 2)
 	_println(_int64(u))
-	string/_parsefloat("3.5") -> f:float64
+	f:float64 = string/_parsefloat("3.5")
 	_println("f=", f)
-	string/_parsefloat("-1e3") -> g:float64
+	g:float64 = string/_parsefloat("-1e3")
 	_println("g=", g)
 }

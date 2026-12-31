@@ -5,14 +5,14 @@
 def find_min() -> () {
 	a:[]int64 = [4, 5, 6, 7, 0, 1, 2]
 	n:int64 = ndarray/_numel(a)
-	0 -> lo:int64
+	lo:int64 = 0
 	hi:int64 = n - 1
 	while (lo < hi) {
 		s:int64 = lo + hi
-		s ÷ 2 -> mid:int64
+		mid:int64 = s ÷ 2
 		mv:int64 = a[mid]
 		rv:int64 = a[hi]
-		mv < rv -> ok:bool
+		ok:bool = mv < rv
 
 		if (ok) {
 			hi = mid
@@ -20,7 +20,7 @@ def find_min() -> () {
 			lo = mid + 1
 		}
 	}
-	a[lo] -> ans:int64
+	ans:int64 = a[lo]
 	_println(ans)
 }
 

@@ -1,5 +1,5 @@
 lib kvlang/spec/类型系统/数组形态/ {
-	r####"# 数组形态
+	/lib/kvlang/spec/类型系统/数组形态 = r####"# 数组形态
 
 数组称为 ndarray。形状与元素类型共同决定数据布局。每个数组键所指向的 xvalue 具有具体形状，参数和变量声明可以约束允许的形状。
 
@@ -16,12 +16,12 @@ lib kvlang/spec/类型系统/数组形态/ {
 def test() -> () {
     values:[2,3]int64 = [5...]
     values[1,2] = 7
-    ndarray/_copy(values) -> other:[2,3]int64
-    ndarray/_set(1,2,9) -> other
+    other:[2,3]int64 = ndarray/_copy(values)
+    other = ndarray/_set(1,2,9)
     _println(values[1,2], other[1,2])
 }
 ```
 
 输出为 `7 9`。下标访问见 [[ndarray形态]]。花括号初始化组，整数键可以稀疏，见 [[map形态]]。字符串编码见 [[字符串编码]]。
-"#### -> /lib/kvlang/spec/类型系统/数组形态
+"####
 }

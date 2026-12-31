@@ -171,7 +171,7 @@ fn slot_text(kv: &mut Kv, dir: &str, instruction: usize, column: i32) -> String 
 
 #[test]
 fn optional_parameter_uses_its_numeric_column_without_dereferencing() {
-    let source = "def bound(optional *int64 #value) -> (*bool #missing) { isnullptr(value) -> *missing }";
+    let source = "def bound(optional *int64 #value) -> (*bool #missing) { *missing = isnullptr(value) }";
     let (_directory, library) = compile("optional_binding", source);
     let read = library.get_one("/lib/bound/.text/@[2]int32:1,-1");
     let write = library.get_one("/lib/bound/.text/@[2]int32:1,1");
@@ -185,7 +185,7 @@ fn optional_parameter_uses_its_numeric_column_without_dereferencing() {
 fn structure_fields_use_parameter_coordinates_on_both_sides() {
     let source = "def Entry/ { score:int64=0 }
         def transfer(*Entry/ #source) -> (*Entry/ #target) {
-            (*source)/score -> (*target)/score
+            (*target)/score = (*source)/score
         }";
     let (_directory, library) = compile("structure_fields", source);
     for column in [-1i32, 1] {
@@ -201,9 +201,9 @@ fn structure_fields_use_parameter_coordinates_on_both_sides() {
 fn layout_keeps_each_map_resolution_in_source_order() {
     let source = "def lookup() -> () {
         h/:'int64'int64 = {}
-        1 -> key:int64
+        key:int64 = 1
         if (h/{key} != None) {
-            h/{key} -> value:int64
+            value:int64 = h/{key}
         }
     }";
     let (_directory, mut library) = compile("map_paths", source);

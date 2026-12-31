@@ -12,27 +12,27 @@ def populate() -> (inplace *'int64'int64 #first, inplace *'int64'int64 #second, 
 		i = i + 1
 	}
 	j:int64 = 0
-	(*first)/{j} -> a0:int64
+	a0:int64 = (*first)/{j}
 	j = 1
-	(*first)/{j} -> a1:int64
+	a1:int64 = (*first)/{j}
 	j = 2
-	(*first)/{j} -> a2:int64
+	a2:int64 = (*first)/{j}
 	_println("a0=", a0, "a1=", a1, "a2=", a2)
 	k:int64 = 1
 	while (k < 3) {
-		k + 100 -> (*second)/{k}
+		(*second)/{k} = k + 100
 		k = k + 1
 	}
-	(*second)/1 -> b1:int64
-	(*second)/2 -> b2:int64
+	b1:int64 = (*second)/1
+	b2:int64 = (*second)/2
 	_println("b1=", b1, "b2=", b2)
 	name:[]char/utf32 = "x"
-	5 -> (*strings)/{name}
-	(*strings)/x -> s:int64
+	(*strings)/{name} = 5
+	s:int64 = (*strings)/x
 	_println("s=", s)
 }
 
 /tmp/adk/:'int64'int64 = {}
 /tmp/adb/:'int64'int64 = {}
 /tmp/ads/:'[]char/utf32'int64 = {}
-populate() -> (/tmp/adk/, /tmp/adb/, /tmp/ads/)
+(/tmp/adk/, /tmp/adb/, /tmp/ads/) = populate()

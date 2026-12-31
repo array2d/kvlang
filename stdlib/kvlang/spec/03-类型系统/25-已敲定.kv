@@ -1,6 +1,6 @@
 // 欢迎加入kvspace世界
 lib kvlang/spec/类型系统/已敲定/ {
-	r####"# 已敲定（2026-11-06）
+	/lib/kvlang/spec/类型系统/已敲定 = r####"# 已敲定（2026-11-06）
 
 - 线格式为固定 **16 字节** head `[bodylen:u64 LE][attrslen:u16 LE][padding:6]`，
   body 偏移恒 16，padding 六字节必须全零。类型（langtype）不在 head——存于 body
@@ -22,5 +22,5 @@ lib kvlang/spec/类型系统/已敲定/ {
 - 字符串形状段记录码点数、bodylen 记录 UTF-8 字节数，解码时两者都校验。
 - 定长张量用形状段 `[d0,d1,…]T`，body 为连续定宽元素。
 - kvlang 指针 langtype 以 `*` 开头、body 为目标 KV 路径；`@` 本期只保留线格式，运行时不实现。
-"#### -> /lib/kvlang/spec/类型系统/已敲定
+"####
 }

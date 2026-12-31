@@ -1,6 +1,6 @@
 // 欢迎加入kvspace世界
 lib kvlang/spec/类型系统/ptr/ {
-	r####"# ptr（引用）
+	/lib/kvlang/spec/类型系统/ptr = r####"# ptr（引用）
 
 **ptr** 不是独立种类，**指针性与扩展性都是类型的一部分**：一个值的 langtype 写 `*T`（指针）或
 `@T`（扩展定位），body 分别是目标 key 路径 / 定位串。源码写 `*T`，例如 `*int64`、`*Node/`。
@@ -91,9 +91,9 @@ kvlang 指针的 body 是**目标 key 路径**，但目标本身的形态有两�
 `vthread/_abskey` 接受当前帧的局部变量或其成员。形参别名、已解引用的形参、全局路径和计算结果均不能充当局部变量名。
 
 ```kv
-42 -> x:int64
-vthread/_abskey(x) -> p:*int64
-100 -> *p
+x:int64 = 42
+p:*int64 = vthread/_abskey(x)
+*p = 100
 _println(x)
 ```
 
@@ -132,5 +132,5 @@ _println(x)
   反例（第 5 行要求 body 空）。不得据此把「无 langtype」当成「可以不是 None」的通用口子。
 - **位置不存在不是错误**：普通读缺失 key 仍失败封闭；判空只问存在性，两者走不同路径。
 
-"#### -> /lib/kvlang/spec/类型系统/ptr
+"####
 }

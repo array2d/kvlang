@@ -1,6 +1,6 @@
 // 欢迎加入kvspace世界
 lib kvlang/spec/kvspace模型/调用extindex/ {
-	r####"# 调用：扩展目录复用指令树（已废弃）
+	/lib/kvlang/spec/kvspace模型/调用extindex = r####"# 调用：扩展目录复用指令树（已废弃）
 
 > **本章自 2026-11-10 起废弃**，随存储层 ABI 收敛（`kvspace` 只负责存储层，
 > 删除语义层 ABI）。extindex（目录叠加）已从存储 ABI 移除：新 ABI 的 9 个操作里
@@ -22,5 +22,5 @@ runtime 为每次调用创建帧子树，帧根通过 `@` 扩展定位指向 `/l
 KVSpace 的 Set/Del 不自动穿透 kvlang 指针整键；runtime 显式解析目标路径后再写。这样绑定帧槽不会改写实参。
 
 PC 位于 `/vthread/<vid>/‥pc`，返回地址位于帧的 `‥returnpc`。worker 重启后从 KVSpace 恢复执行。
-"#### -> /lib/kvlang/spec/kvspace模型/调用extindex
+"####
 }

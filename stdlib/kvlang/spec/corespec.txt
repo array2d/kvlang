@@ -62,7 +62,7 @@ KVLang 核心律法
 
 2.3.3 运行时将调用方 .text/[n,j] 指定的原键绑定到本次调用的参数位 [0,j]。绑定不改写 .param/ 下的形参定义。
 
-例如，第 3 条指令为 _max(x, y) -> z，调用方的 .text/[3,0] 指定 _max。
+例如，第 3 条指令为 z = _max(x, y)，调用方的 .text/[3,0] 指定 _max。
 
     索引↑   调用方 .text/   实参    /lib/_max/.param/   形参
       -2    [3,-2]          y       [0,-2]              #right
@@ -123,7 +123,7 @@ KVLang 核心律法
 
 3.4.2 名称以 / 结尾的定义为结构体，末段不得以 _ 开头。
 
-3.4.3 普通函数写作 def 名称(读形参) -> (写形参) { … }。读写码默认在 cpu 执行，其他架构在写参后声明 on 架构路径。调用须用完整调用名，不写 on。
+3.4.3 普通函数写作 def 名称(读形参) -> (写形参) { … }。读写码默认在 cpu 执行，其他架构在写参后声明 on 架构路径。调用须用完整调用名，不写 on。-> 只分隔定义中的读写形参。赋值只用 目标 = 表达式。
 
 3.4.4 .kv 文件只写 KVLang，可调用读写码，禁止定义读写码或内嵌外语实现。
 
@@ -143,11 +143,11 @@ rwkernel/_max.c 声明 def _max(int64 #left, int64 #right) -> (int64 #result)。
 
     lib math/ {
         def positive_part(*int64 #value) -> (*int64 #result) {
-            _max(*value, 0) -> *result
+            *result = _max(*value, 0)
         }
     }
 
-调用 math/positive_part(x) -> y 时，[0,-1] 绑定 x，[0,1] 绑定 y。整函数编译得到 def math/_positive_part(int64 #value) -> (int64 #result)，两个参数位仍绑定原键。
+调用 y = math/positive_part(x) 时，[0,-1] 绑定 x，[0,1] 绑定 y。整函数编译得到 def math/_positive_part(int64 #value) -> (int64 #result)，两个参数位仍绑定原键。
 
 3.5　读写分立
 

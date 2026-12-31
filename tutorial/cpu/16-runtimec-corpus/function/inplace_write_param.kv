@@ -2,11 +2,11 @@
 // 期望输出:
 //   15
 def add_to(*int64 #d) -> (inplace *int64 #acc) {
-	*acc + *d -> *acc
+	*acc = *acc + *d
 }
 
 def test() -> () {
-	10 -> v:int64
-	add_to(5) -> v
+	v:int64 = 10
+	v = add_to(5)
 	_println(v)
 }

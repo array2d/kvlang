@@ -4,7 +4,7 @@
 //   0
 def can_win(*int64 #n) -> () {
 	rem:int64 = *n % 4
-	rem == 0 -> lose:bool
+	lose:bool = rem == 0
 
 	if (lose) {
 		_println(0)

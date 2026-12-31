@@ -1,6 +1,6 @@
 // 欢迎加入kvspace世界
 lib kvlang/spec/词法/绝对路径字面量/ {
-	r####"# 绝对路径字面量
+	/lib/kvlang/spec/词法/绝对路径字面量 = r####"# 绝对路径字面量
 
 绝对路径直接寻址 kvspace 树中的节点，是一类字面量（词法化为以 `/` 起始的 `Literal`）。路径以 `/` 开
 头，后随一个 ASCII 字母、数字或下划线，随后是由下列成分构成的最长序列：
@@ -11,9 +11,9 @@ lib kvlang/spec/词法/绝对路径字面量/ {
 - 其余非分隔符字符构成段名（同样允许非 ASCII）。
 
 ```
-42 -> /tmp/kvt/data          // write
-/tmp/kvt/data -> x           // read
-"/tmp/kvt"/{k} -> y           // path string as dynamic member base
+/tmp/kvt/data = 42           // write
+x = /tmp/kvt/data            // read
+y = "/tmp/kvt"/{k}            // path string as dynamic member base
 ```
 
 绝对路径字面量**不带引号**。带引号的 `"/tmp/kvt/data"` 是字符串字面量：作读参时得到的是这串文本本身，
@@ -54,5 +54,5 @@ kvspace/mkindex(/tmp/kvtc/)       // 同上，等价
 
 路径的完整寻址语义见 [[寻址与命名]]；本节只界定其词法形态与 key 位约定。裸 `/`（其后不接字母/数字/
 下划线，且非 `//`、`/*`）不构成路径，见 [[运算符基础]]。
-	"#### -> /lib/kvlang/spec/词法/绝对路径字面量
+	"####
 }

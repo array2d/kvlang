@@ -14,93 +14,93 @@
 lib networld/fs/ {
 	// readtext(p) -> (t, sz)：整文件读为文本；sz = 字节数（缺失 = -1，t = ""）
 	def readtext(*[]char/utf32 #p) -> (*[]char/utf32 #t, *int64 #sz) {
-		networld/fs/_size(*p) -> size:int64
-		size -> *sz
+		size:int64 = networld/fs/_size(*p)
+		*sz = size
 		if (size > 0 && networld/fs/_isutf8(*p)) {
-			networld/fs/_read(*p, 0, size) -> raw:[]uint8
-			ndarray/_reinterpret(raw) -> bytes:[]char/utf8
-			string/_encode(bytes) -> *t
+			raw:[]uint8 = networld/fs/_read(*p, 0, size)
+			bytes:[]char/utf8 = ndarray/_reinterpret(raw)
+			*t = string/_encode(bytes)
 		} else {
-			"" -> *t
+			*t = ""
 		}
 	}
 	// writetext(p, t) -> n：文本按 UTF-8 覆盖写盘，返回字节数（失败 -1）
 	def writetext(*[]char/utf32 #p, *[]char/utf32 #t) -> (*int64 #n) {
-		string/_encode(*t) -> text:[]char/utf8
-		ndarray/_reinterpret(text) -> bytes:[]uint8
-		networld/fs/_write(*p, bytes) -> *n
+		text:[]char/utf8 = string/_encode(*t)
+		bytes:[]uint8 = ndarray/_reinterpret(text)
+		*n = networld/fs/_write(*p, bytes)
 	}
 	// appendtext(p, t) -> n：文本按 UTF-8 追加到文件末尾，返回追加字节数（失败 -1）
 	def appendtext(*[]char/utf32 #p, *[]char/utf32 #t) -> (*int64 #n) {
-		string/_encode(*t) -> text:[]char/utf8
-		ndarray/_reinterpret(text) -> bytes:[]uint8
-		networld/fs/_append(*p, bytes) -> *n
+		text:[]char/utf8 = string/_encode(*t)
+		bytes:[]uint8 = ndarray/_reinterpret(text)
+		*n = networld/fs/_append(*p, bytes)
 	}
 	// copyfile(src, dst) -> n：字节级整文件拷贝，返回写入字节数（源不存在/失败 -1）
 	def copyfile(*[]char/utf32 #src, *[]char/utf32 #dst) -> (*int64 #n) {
-		networld/fs/_size(*src) -> sz:int64
+		sz:int64 = networld/fs/_size(*src)
 		if (sz < 0) {
-			-1 -> *n
+			*n = -1
 		} else {
-			networld/fs/_read(*src, 0, sz) -> raw:[]uint8
-			networld/fs/_write(*dst, raw) -> *n
+			raw:[]uint8 = networld/fs/_read(*src, 0, sz)
+			*n = networld/fs/_write(*dst, raw)
 		}
 	}
 	// basename(p) -> name：路径末段（剥除末尾连续 '/'；无 '/' 原样；全 '/' 返 "/"）
 	def basename(*[]char/utf32 #p) -> (*[]char/utf32 #name) {
-		path/basename(*p) -> *name
+		*name = path/basename(*p)
 	}
 	// dirname(p) -> dir：路径父目录（剥除末尾连续 '/' 后取最后一个 '/' 之前；无 '/' 返 "."；根返 "/"）
 	def dirname(*[]char/utf32 #p) -> (*[]char/utf32 #dir) {
-		path/dirname(*p) -> *dir
+		*dir = path/dirname(*p)
 	}
 	// ext(p) -> e：文件扩展名（含前导 '.'，如 ".kv"；无 '.' 或末段以单 '.' 开头无后续 '.' 返 ""）
 	def ext(*[]char/utf32 #p) -> (*[]char/utf32 #e) {
-		path/ext(*p) -> *e
+		*e = path/ext(*p)
 	}
 	// joinpath(a, b) -> p：拼接两段路径（自动处理连接处单 '/'；一方为空则返另一方）
 	def joinpath(*[]char/utf32 #a, *[]char/utf32 #b) -> (*[]char/utf32 #p) {
 		if (string/empty(*a)) {
-			*b -> *p
+			*p = *b
 		} else {
 			if (string/empty(*b)) {
-				*a -> *p
+				*p = *a
 			} else {
-				string/trimsuffix(*a, "/") -> a2:[]char/utf32
-				string/trimprefix(*b, "/") -> b2:[]char/utf32
+				a2:[]char/utf32 = string/trimsuffix(*a, "/")
+				b2:[]char/utf32 = string/trimprefix(*b, "/")
 				if (string/empty(a2)) {
-					"/" + b2 -> *p
+					*p = "/" + b2
 				} else {
-					a2 + "/" + b2 -> *p
+					*p = a2 + "/" + b2
 				}
 			}
 		}
 	}
 	// match(name, pat) -> b：名字段通配匹配（* 任意串、? 单字符，其余按字面）
 	def match(*[]char/utf32 #name, *[]char/utf32 #pat) -> (*bool #b) {
-		string/_len(*name) -> length:int64
-		string/_len(*pat) -> size:int64
+		length:int64 = string/_len(*name)
+		size:int64 = string/_len(*pat)
 		if (size == 0) {
-			length == 0 -> *b
+			*b = length == 0
 		} else {
-			string/_slice(*pat, 1, size) -> rest:[]char/utf32
+			rest:[]char/utf32 = string/_slice(*pat, 1, size)
 			if (string/startswith(*pat, "*")) {
-				networld/fs/match(*name, rest) -> matched:bool
+				matched:bool = networld/fs/match(*name, rest)
 				if (matched || length == 0) {
-					matched -> *b
+					*b = matched
 				} else {
-					string/_slice(*name, 1, length) -> tail:[]char/utf32
-					networld/fs/match(tail, *pat) -> *b
+					tail:[]char/utf32 = string/_slice(*name, 1, length)
+					*b = networld/fs/match(tail, *pat)
 				}
 			} else if (length == 0) {
-				false -> *b
+				*b = false
 			} else {
-				string/_slice(*pat, 0, 1) -> first:[]char/utf32
+				first:[]char/utf32 = string/_slice(*pat, 0, 1)
 				if (string/_cmp(first, "?") == 0 || string/startswith(*name, first)) {
-					string/_slice(*name, 1, length) -> suffix:[]char/utf32
-					networld/fs/match(suffix, rest) -> *b
+					suffix:[]char/utf32 = string/_slice(*name, 1, length)
+					*b = networld/fs/match(suffix, rest)
 				} else {
-					false -> *b
+					*b = false
 				}
 			}
 		}
@@ -108,60 +108,60 @@ lib networld/fs/ {
 	// glob(pat) -> paths：按通配展开路径（\n 连接；无匹配 = 空串）。
 	// 仅最后一段可含 *?，其前目录须为字面路径，如 "/tmp/*.kv"、"src/*.c"。
 	def glob(*[]char/utf32 #pat) -> (*[]char/utf32 #paths) {
-		path/split(*pat) -> (directory:[]char/utf32, pattern:[]char/utf32)
-		networld/fs/_list(directory) -> names/:'[int64]'[]char/utf32
-		kvspace/_listlen(names/) -> count:int64
+		(directory:[]char/utf32, pattern:[]char/utf32) = path/split(*pat)
+		names/:'[int64]'[]char/utf32 = networld/fs/_list(directory)
+		count:int64 = kvspace/_listlen(names/)
 		result:[]char/utf32 = ""
 		index:int64 = 0
 		while (index < count) {
-			names/{index} -> name:[]char/utf32
+			name:[]char/utf32 = names/{index}
 			if (networld/fs/match(name, pattern)) {
-				path/join(directory, name) -> file:[]char/utf32
+				file:[]char/utf32 = path/join(directory, name)
 				result = result + file + "\n"
 			}
 			index = index + 1
 		}
-		result -> *paths
+		*paths = result
 	}
 	// scan(text, path, pat) -> hits：逐行找含 pat 的行，输出 "path:行号:文本"\n
 	def scan(*[]char/utf32 #text, *[]char/utf32 #path,
 	            *[]char/utf32 #pat) -> (*[]char/utf32 #hits) {
-		string/lines(*text) -> (lines/:'[int64]'[]char/utf32, count:int64)
+		(lines/:'[int64]'[]char/utf32, count:int64) = string/lines(*text)
 		result:[]char/utf32 = ""
 		index:int64 = 0
 		while (index < count) {
-			lines/{index} -> line:[]char/utf32
+			line:[]char/utf32 = lines/{index}
 			if (string/_find(line, *pat) != -1) {
-				string/_formatint(index + 1, 10) -> number:[]char/utf32
+				number:[]char/utf32 = string/_formatint(index + 1, 10)
 				result = result + *path + ":" + number + ":" + line + "\n"
 			}
 			index = index + 1
 		}
-		result -> *hits
+		*hits = result
 	}
 	// grep(pat, path, glob) -> hits：path 是文件则扫它本身；是目录则扫其下匹配
 	// glob 的成员（glob 空 = 全部成员）。命中输出 "路径:行号:文本"，多行 \n 连接。
 	def grep(*[]char/utf32 #pat, *[]char/utf32 #path,
 	            *[]char/utf32 #glob) -> (*[]char/utf32 #hits) {
 		if (networld/fs/_isutf8(*path)) {
-			networld/fs/readtext(*path) -> (contents:[]char/utf32, length:int64)
-			networld/fs/scan(contents, *path, *pat) -> *hits
+			(contents:[]char/utf32, length:int64) = networld/fs/readtext(*path)
+			*hits = networld/fs/scan(contents, *path, *pat)
 		} else {
-			networld/fs/_list(*path) -> names/:'[int64]'[]char/utf32
-			kvspace/_listlen(names/) -> count:int64
+			names/:'[int64]'[]char/utf32 = networld/fs/_list(*path)
+			count:int64 = kvspace/_listlen(names/)
 			result:[]char/utf32 = ""
 			index:int64 = 0
 			while (index < count) {
-				names/{index} -> name:[]char/utf32
+				name:[]char/utf32 = names/{index}
 				if (string/empty(*glob) || networld/fs/match(name, *glob)) {
-					path/join(*path, name) -> file:[]char/utf32
-					networld/fs/readtext(file) -> (text:[]char/utf32, size:int64)
-					networld/fs/scan(text, file, *pat) -> found:[]char/utf32
+					file:[]char/utf32 = path/join(*path, name)
+					(text:[]char/utf32, size:int64) = networld/fs/readtext(file)
+					found:[]char/utf32 = networld/fs/scan(text, file, *pat)
 					result = result + found
 				}
 				index = index + 1
 			}
-			result -> *hits
+			*hits = result
 		}
 	}
 }

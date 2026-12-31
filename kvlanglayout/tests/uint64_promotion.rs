@@ -48,9 +48,9 @@ fn integer_slot(kv: &mut Kv, key: &str) -> (String, u64) {
 
 const LAYOUT_SRC: &str = "def test() -> () {\n\
     u:uint64 = 18446744073709551615\n\
-    u > 1 -> gt:bool\n\
-    _max(u, 1) -> big:uint64\n\
-    u ÷ 2 -> half:uint64\n\
+    gt:bool = u > 1\n\
+    big:uint64 = _max(u, 1)\n\
+    half:uint64 = u ÷ 2\n\
     e:uint64 = _max(u, 1)\n\
 }\n";
 

@@ -772,7 +772,6 @@ fn return_inst() -> Stmt {
         expr: Some(ast::leaf("return")),
         writes: Vec::new(),
         write_types: Vec::new(),
-        arrow_left: false,
         operand_kind: String::new(),
         pos: Pos::default(),
     })
@@ -1071,7 +1070,6 @@ fn lower_for_with_cont(
             expr: Some(ast::call("kvspace/listlen", vec![ast::leaf(&iter_slot)])),
             writes: vec![len_slot.clone()],
             write_types: Vec::new(),
-            arrow_left: false,
             operand_kind: String::new(),
             pos: Pos::default(),
         }));
@@ -1081,7 +1079,6 @@ fn lower_for_with_cont(
             expr: Some(ast::call("ndarray/numel", vec![ast::leaf(&iter_slot)])),
             writes: vec![len_slot.clone()],
             write_types: Vec::new(),
-            arrow_left: false,
             operand_kind: String::new(),
             pos: Pos::default(),
         }));
@@ -1093,7 +1090,6 @@ fn lower_for_with_cont(
         expr: Some(ast::call("+", vec![ast::leaf(&idx_slot), ast::leaf("1")])),
         writes: vec![idx_slot.clone()],
         write_types: Vec::new(),
-        arrow_left: false,
         operand_kind: String::new(),
         pos: Pos::default(),
     };
@@ -1105,7 +1101,6 @@ fn lower_for_with_cont(
         )),
         writes: vec![cond_slot.clone()],
         write_types: Vec::new(),
-        arrow_left: false,
         operand_kind: String::new(),
         pos: Pos::default(),
     };
@@ -1130,7 +1125,6 @@ fn lower_for_with_cont(
             )),
             writes: vec![key_slot.clone()],
             write_types: Vec::new(),
-            arrow_left: false,
             operand_kind: String::new(),
             pos: Pos::default(),
         }));
@@ -1150,7 +1144,6 @@ fn lower_for_with_cont(
             )),
             writes: vec![s.var.clone()],
             write_types: Vec::new(),
-            arrow_left: false,
             operand_kind: String::new(),
             pos: Pos::default(),
         }));
@@ -1259,7 +1252,6 @@ fn flatten_expr_with(e: &Expr, lg: &mut LabelGen, extra: &mut Vec<Stmt>) -> Expr
                 } else {
                     vec![prototype]
                 },
-                arrow_left: false,
                 operand_kind: String::new(),
                 pos: Pos::default(),
             }));
@@ -1292,7 +1284,6 @@ fn br_inst(cond: &str, t_label: &str, f_label: &str) -> Stmt {
         )),
         writes: Vec::new(),
         write_types: Vec::new(),
-        arrow_left: false,
         operand_kind: String::new(),
         pos: Pos::default(),
     })
@@ -1304,7 +1295,6 @@ fn goto_label(label: &str) -> Stmt {
         expr: Some(ast::call("goto", vec![ast::leaf(label)])),
         writes: Vec::new(),
         write_types: Vec::new(),
-        arrow_left: false,
         operand_kind: String::new(),
         pos: Pos::default(),
     })
@@ -1333,7 +1323,6 @@ fn make_copy_inst(val: &str, dest: &str) -> Stmt {
         expr: Some(ast::leaf(val)),
         writes: vec![dest.to_string()],
         write_types: Vec::new(),
-        arrow_left: false,
         operand_kind: String::new(),
         pos: Pos::default(),
     })
@@ -1727,7 +1716,7 @@ fn record_inst_sets(
             tm.remove(base);
         }
     }
-    let nullable_lookup = (symbol::lookup(&op).word == "assign" && reads.len() > 1)
+    let nullable_lookup = (op == MEMBER_READ_OP && reads.len() > 1)
         || op == "kvspace/get";
     let mut concat_conflict = None;
     let types = per_write_types(s, tm, structs, &mut concat_conflict);
@@ -1840,7 +1829,7 @@ fn infer_op_type(
     if matches!(opcode, "not" | "and" | "or") {
         return "bool".to_string();
     }
-    if symbol::lookup(opcode).word == "assign" {
+    if opcode == "=" {
         if let Some(first) = reads.first() {
             if let Some((base, tail)) = super::keytree::split_member(first) {
                 let base_type = slot_type(base, tm);

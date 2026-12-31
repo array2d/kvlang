@@ -7,12 +7,12 @@ def greet() -> () {
 }
 
 def test() -> () {
-	networld/shell/exec("exec kvlang run \"$KVSPACE\" /lib/greet --pauseafterinstructions=0") -> (start:uint8, initial:[]char/utf32, diagnostic:[]char/utf32)
-	string/cut(diagnostic, "\npaused vid=") -> (header:[]char/utf32, paused:[]char/utf32, found:bool)
-	string/trim(paused) -> identifier:[]char/utf32
+	(start:uint8, initial:[]char/utf32, diagnostic:[]char/utf32) = networld/shell/exec("exec kvlang run \"$KVSPACE\" /lib/greet --pauseafterinstructions=0")
+	(header:[]char/utf32, paused:[]char/utf32, found:bool) = string/cut(diagnostic, "\npaused vid=")
+	identifier:[]char/utf32 = string/trim(paused)
 	if (_int64(start) == 0 && string/empty(initial) && found && string/isdigit(identifier) && string/eq(header, "vid=" + identifier)) {
 		_println("created")
-		networld/shell/exec("exec kvlang resume \"$KVSPACE\" " + identifier) -> (finish:uint8, output:[]char/utf32, resumed:[]char/utf32)
+		(finish:uint8, output:[]char/utf32, resumed:[]char/utf32) = networld/shell/exec("exec kvlang resume \"$KVSPACE\" " + identifier)
 		_print(output)
 		if (_int64(finish) == 0 && string/eq(resumed, header + "\n")) {
 			_println("done")

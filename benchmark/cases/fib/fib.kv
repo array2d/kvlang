@@ -3,24 +3,24 @@
 // 期望输出（n=10 时）:
 //   fib = 55
 def fibonacci_arguments(*int64 #number) -> (*int64 #one_less, *int64 #two_less) {
-	*number - 1 -> *one_less
-	*number - 2 -> *two_less
+	*one_less = *number - 1
+	*two_less = *number - 2
 }
 
 def fib(*int64 #n) -> (*int64 #r) {
 	if (*n <= 1) {
-		*n -> *r
+		*r = *n
 	} else {
-		fibonacci_arguments(*n) -> (a:int64, b:int64)
-		fib(a) -> x:int64
-		fib(b) -> y:int64
+		(a:int64, b:int64) = fibonacci_arguments(*n)
+		x:int64 = fib(a)
+		y:int64 = fib(b)
 		*r = x + y
 	}
 }
 
 def test() -> () {
 	t0:int64 = time/_now()
-	fib(__SCALE__) -> ans:int64
+	ans:int64 = fib(__SCALE__)
 	t1:int64 = time/_now()
 	ns:int64 = t1 - t0
 	_println("fib =", ans)

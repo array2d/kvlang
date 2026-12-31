@@ -82,9 +82,9 @@ def cuda/_dot4([4]float64 #left, [4]float64 #right) -> ([1]float64 #product) on 
 def cuda/_relu() -> (inplace [+]float64 #values) on gpu/nvidia
 ```
 
-[点积](cuda/03-dot-product.kv)将四个标量作为启动参数传给 `cuda/_fill4`，由 GPU 在显存中初始化向量。点积直接使用这两个显存键。直到 `cuda/_d2h(product) -> result:[1]float64` 才把 8 字节结果复制到 CPU。CPU 可以读取 `result[0]`，直接读取 `product[0]` 会报错。
+[点积](cuda/03-dot-product.kv)将四个标量作为启动参数传给 `cuda/_fill4`，由 GPU 在显存中初始化向量。点积直接使用这两个显存键。直到 `result:[1]float64 = cuda/_d2h(product)` 才把 8 字节结果复制到 CPU。CPU 可以读取 `result[0]`，直接读取 `product[0]` 会报错。
 
-[激活](cuda/04-activation.kv)从已有 CPU 矩阵出发。`cuda/_h2d(input) -> values:[+]float64` 将矩阵复制到独立的显存键，具体形状沿用 `[2,2]float64`。`cuda/_relu() -> values` 原位更新显存，`input` 保持原值。`cuda/_d2h(values) -> result:[2,2]float64` 复制回新的 CPU 键。两次复制各 32 字节。两个方向都要求类型和形状匹配。
+[激活](cuda/04-activation.kv)从已有 CPU 矩阵出发。`values:[+]float64 = cuda/_h2d(input)` 将矩阵复制到独立的显存键，具体形状沿用 `[2,2]float64`。`values = cuda/_relu()` 原位更新显存，`input` 保持原值。`result:[2,2]float64 = cuda/_d2h(values)` 复制回新的 CPU 键。两次复制各 32 字节。两个方向都要求类型和形状匹配。
 
 手写 CUDA 实现时，按 `.param/` 先读后写排列形参，两侧都从离零最近的参数位开始。含数组的调用遵循以下规则。
 
