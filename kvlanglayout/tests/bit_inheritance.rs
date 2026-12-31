@@ -327,7 +327,7 @@ fn a_float_literal_needs_a_decimal_point_even_with_an_exponent() {
 }
 
 #[test]
-fn omitted_scalar_initializers_never_construct_arrays() {
+fn local_scalars_require_explicit_initialization_at_declaration() {
     let directory = TempDirectory::new("scalar_initializers");
     let mut store = library(&directory);
     compile(&mut store, "def float4/e2m1 [4]bit\ndef Time int64\ndef Record/ { n:Time\n value:float4/e2m1 }").unwrap();
@@ -337,10 +337,14 @@ fn omitted_scalar_initializers_never_construct_arrays() {
         assert!(error.contains(&format!("2:5: x:{kind} 缺少初值")), "{error}");
         assert!(store.get_one("/lib/missing/").is_empty());
     }
+    let error = compile(&mut store, "def delayed() -> () { x:int64\n x = 0 }").unwrap_err();
+    assert!(error.contains("x:int64 缺少初值"), "{error}");
     compile(&mut store, "def defaults() -> () {
         record/:Record/
         values:[3]float4/e2m1
         scalar:float4/e2m1 = 0.0
+        0 -> number:int64
+        xvalue/_bodylen(scalar) -> bytes:int64
     }").unwrap();
     for (key, bytes) in [
         ("/lib/Record/n", 8), ("/lib/Record/value", 1),
