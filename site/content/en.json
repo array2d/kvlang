@@ -9,7 +9,7 @@
     "hreflangZh": "https://kvlang.com/zh/",
     "hreflangDefault": "https://kvlang.com/",
     "alternateTitle": "README",
-    "alternateHref": "https://raw.githubusercontent.com/array2d/kvlang/master/README.md",
+    "alternateHref": "https://raw.githubusercontent.com/array2d/kvlang/main/README.md",
     "ogTitle": "kvlang — from rwfunc to native machine code",
     "ogDescription": "runtimec3 interprets functions in KVSpace and dispatches kernels by .isa. v9 fuses CPU code. nvcc compiles handwritten CUDA kernels separately.",
     "ogUrl": "https://kvlang.com/",
@@ -75,7 +75,7 @@
       "quickStart": "Quick start",
       "quickStartHref": "#start",
       "released": "released {{DATE}}",
-      "install": "curl -fsSL https://raw.githubusercontent.com/array2d/kvlang/master/install.sh | sh",
+      "install": "curl -fsSL https://raw.githubusercontent.com/array2d/kvlang/main/install.sh | sh",
       "copy": "Copy"
     },
     "features": [
@@ -122,7 +122,7 @@
       {
         "featureClass": "feature single",
         "title": "The spec is the source of truth",
-        "body": "Read {{SPEC_COUNT}} specification files and explore {{TUTORIAL_COUNT}} tutorial examples with expected output. <a class=\"fact\" href=\"https://github.com/array2d/kvlang/tree/master/stdlib/kvlang/spec\">Read the specification →</a>",
+        "body": "Read {{SPEC_COUNT}} specification files and explore {{TUTORIAL_COUNT}} tutorial examples with expected output. <a class=\"fact\" href=\"https://github.com/array2d/kvlang/tree/main/stdlib/kvlang/spec\">Read the specification →</a>",
         "code": "",
         "source": "",
         "language": "kvlang"
@@ -184,7 +184,7 @@
         {
           "title": "Tutorials",
           "body": "Browse {{TUTORIAL_COUNT}} examples with expected output.",
-          "href": "https://github.com/array2d/kvlang/tree/master/tutorial",
+          "href": "https://github.com/array2d/kvlang/tree/main/tutorial",
           "label": "tutorial/ →"
         },
         {
@@ -309,7 +309,7 @@
       },
       {
         "name": "runtime-c",
-        "href": "https://github.com/array2d/kvlang/tree/master/runtime",
+        "href": "https://github.com/array2d/kvlang/tree/main/oldhero/runtime",
         "arch": [
           "linux-x86_64",
           "darwin-arm64"
@@ -321,7 +321,7 @@
       },
       {
         "name": "runtime-rs",
-        "href": "https://github.com/array2d/kvlang/tree/master/runtime-rs",
+        "href": "https://github.com/array2d/kvlang/tree/7c5ac72526eddb22c8940a133e2f74c00f0315ea/runtime-rs",
         "arch": [
           "linux-x86_64",
           "darwin-arm64"
@@ -333,7 +333,7 @@
       },
       {
         "name": "runtime-rs",
-        "href": "https://github.com/array2d/kvlang/tree/master/runtime-rs",
+        "href": "https://github.com/array2d/kvlang/tree/7c5ac72526eddb22c8940a133e2f74c00f0315ea/runtime-rs",
         "arch": [
           "linux-x86_64",
           "darwin-arm64"
@@ -351,7 +351,7 @@
       "canonical": "https://kvlang.com/runtimes/",
       "ogUrl": "https://kvlang.com/runtimes/",
       "alternateTitle": "README",
-      "alternateHref": "https://raw.githubusercontent.com/array2d/kvlang/master/README.md",
+      "alternateHref": "https://raw.githubusercontent.com/array2d/kvlang/main/README.md",
       "hreflangEn": "https://kvlang.com/runtimes/",
       "hreflangZh": "https://kvlang.com/zh/runtimes/",
       "hreflangDefault": "https://kvlang.com/runtimes/",
@@ -373,7 +373,7 @@
     "links": [
       {
         "label": "MIT license",
-        "href": "https://github.com/array2d/kvlang/blob/master/LICENSE"
+        "href": "https://github.com/array2d/kvlang/blob/main/LICENSE"
       },
       {
         "label": "GitHub",
@@ -385,7 +385,7 @@
       },
       {
         "label": "Contributing",
-        "href": "https://github.com/array2d/kvlang/blob/master/CONTRIBUTING.md"
+        "href": "https://github.com/array2d/kvlang/blob/main/CONTRIBUTING.md"
       },
       {
         "label": "kvspace",
@@ -425,7 +425,7 @@
       "canonical": "https://kvlang.com/benchmarks/",
       "ogUrl": "https://kvlang.com/benchmarks/",
       "alternateTitle": "README",
-      "alternateHref": "https://raw.githubusercontent.com/array2d/kvlang/master/README.md",
+      "alternateHref": "https://raw.githubusercontent.com/array2d/kvlang/main/README.md",
       "hreflangEn": "https://kvlang.com/benchmarks/",
       "hreflangZh": "https://kvlang.com/zh/benchmarks/",
       "hreflangDefault": "https://kvlang.com/benchmarks/",
@@ -435,7 +435,7 @@
     },
     "title": "Benchmarks",
     "sourceLabel": "benchmark/README.md",
-    "sourceHref": "https://github.com/array2d/kvlang/blob/master/benchmark/README.md",
+    "sourceHref": "https://github.com/array2d/kvlang/blob/main/benchmark/README.md",
     "methodLink": "Measurement method",
     "summary": "Choose a baseline · Median time ratio across",
     "group": "inputs",
@@ -488,7 +488,7 @@
         "lang": "zh-CN"
       }
     },
-    "sourceLink": "https://github.com/array2d/kvlang/blob/master/stdlib/kvlang/spec/corespec.txt",
+    "sourceLink": "https://github.com/array2d/kvlang/blob/main/stdlib/kvlang/spec/corespec.txt",
     "sourceLabel": "Core rules",
     "lead": "KVLang stores functions, loaded standard libraries and native code under /lib/. Each thread runs with its own stack under /vthread/.",
     "note": "Selected keys from a real run. The interpreter paused on entry to score after four steps. The CPU branch shows the subsequent v9 build on AArch64.",

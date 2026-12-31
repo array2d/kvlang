@@ -104,7 +104,7 @@ kvlang/
 ### 安装
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/array2d/kvlang/master/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/array2d/kvlang/main/install.sh | sh
 ```
 
 安装程序按平台选择 `linux-x86_64` 或 `darwin-arm64` 的**最新**发布包。Linux 装到 `/usr`，macOS 装到 `/usr/local`。使用 `libv9` 的版本在启动时会加载 LLVM 和 Clang，纯解释执行也需要安装匹配的动态库。

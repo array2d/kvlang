@@ -38,9 +38,9 @@ function route(): void {
         <li><a href="#/stdlib/math.kv">math.kv</a> · ${english ? "Constants and numeric functions" : "常量和数值函数"}</li>
         <li><a href="#/stdlib/ndarray.kv">ndarray.kv</a> · ${english ? "Array operations" : "连续数组运算"}</li>
         <li><a href="#/stdlib/kvlang/spec/01-词法/03-注释.kv">${english ? "Comments and parameter names" : "注释与参数注释名"}</a></li>
-        <li><a href="https://github.com/array2d/kvlang/blob/master/stdlib/kvlang/spec/corespec.txt">corespec.txt</a> · ${english ? "Core rules" : "核心规则"}</li>
+        <li><a href="https://github.com/array2d/kvlang/blob/main/stdlib/kvlang/spec/corespec.txt">corespec.txt</a> · ${english ? "Core rules" : "核心规则"}</li>
       </ul>
-      <p id="agent-sources"><a href="https://github.com/array2d/kvlang/tree/master/stdlib">GitHub</a> ·
+      <p id="agent-sources"><a href="https://github.com/array2d/kvlang/tree/main/stdlib">GitHub</a> ·
         <a href="https://api.github.com/repos/array2d/kvlang/git/trees/HEAD?recursive=1">${english ? "Source index" : "源文件清单"}</a></p></article>`;
     return;
   }

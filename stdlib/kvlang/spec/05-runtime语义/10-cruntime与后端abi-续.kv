@@ -61,7 +61,7 @@ durable 后端（fs/redis）采用**惰性 flush**，只在**同一 kvspace 句�
   每个句柄只判定一次并永久回退既有读写 API，热路径不得重复探测或重试。
 - **status 每步直读**：有 view 时每步比较 head 的内容长度与**全部 body 字节**，再进
   `init/running/wait` 白名单判定；不得只比较首字节或按固定长度截断。fs/redis 走
-  fallback，全量 tutorial 必须与 master 行为一致。
+  fallback，全量 tutorial 必须与 main 行为一致。
 - **owned 仅 PC**：PC owned view 按 `view->body_cap` 编码整个 XValue，固定 head 的
   storetype/headlen 原样拷贝、只更新内容长度（langtype 在值内 attr 区，不随 body 重写）；
   总长超过 `cap` 或后端拒绝即永久回退 `SetPartByRef`。局部操作数不进入 owned（继续

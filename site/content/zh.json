@@ -9,7 +9,7 @@
     "hreflangZh": "https://kvlang.com/zh/",
     "hreflangDefault": "https://kvlang.com/",
     "alternateTitle": "README_CN",
-    "alternateHref": "https://raw.githubusercontent.com/array2d/kvlang/master/README_CN.md",
+    "alternateHref": "https://raw.githubusercontent.com/array2d/kvlang/main/README_CN.md",
     "ogTitle": "kvlang — 从 rwfunc 到原生机器指令",
     "ogDescription": "runtimec3 在 KVSpace 中解释普通函数，并按 .isa 发射读写码。v9 融合 CPU 代码，nvcc 独立编译手写 CUDA 代码。",
     "ogUrl": "https://kvlang.com/zh/",
@@ -75,7 +75,7 @@
       "quickStart": "快速开始",
       "quickStartHref": "#start",
       "released": "发布于 {{DATE}}",
-      "install": "curl -fsSL https://raw.githubusercontent.com/array2d/kvlang/master/install.sh | sh",
+      "install": "curl -fsSL https://raw.githubusercontent.com/array2d/kvlang/main/install.sh | sh",
       "copy": "复制"
     },
     "features": [
@@ -122,7 +122,7 @@
       {
         "featureClass": "feature single",
         "title": "规范即事实",
-        "body": "查阅 {{SPEC_COUNT}} 份规范和 {{TUTORIAL_COUNT}} 个带预期输出的正式教程。 <a class=\"fact\" href=\"https://github.com/array2d/kvlang/tree/master/stdlib/kvlang/spec\">阅读规范 →</a>",
+        "body": "查阅 {{SPEC_COUNT}} 份规范和 {{TUTORIAL_COUNT}} 个带预期输出的正式教程。 <a class=\"fact\" href=\"https://github.com/array2d/kvlang/tree/main/stdlib/kvlang/spec\">阅读规范 →</a>",
         "code": "",
         "source": "",
         "language": "kvlang"
@@ -184,7 +184,7 @@
         {
           "title": "教程",
           "body": "浏览 {{TUTORIAL_COUNT}} 个标有预期输出的示例。",
-          "href": "https://github.com/array2d/kvlang/tree/master/tutorial",
+          "href": "https://github.com/array2d/kvlang/tree/main/tutorial",
           "label": "tutorial/ →"
         },
         {
@@ -309,7 +309,7 @@
       },
       {
         "name": "runtime-c",
-        "href": "https://github.com/array2d/kvlang/tree/master/runtime",
+        "href": "https://github.com/array2d/kvlang/tree/main/oldhero/runtime",
         "arch": [
           "linux-x86_64",
           "darwin-arm64"
@@ -321,7 +321,7 @@
       },
       {
         "name": "runtime-rs",
-        "href": "https://github.com/array2d/kvlang/tree/master/runtime-rs",
+        "href": "https://github.com/array2d/kvlang/tree/7c5ac72526eddb22c8940a133e2f74c00f0315ea/runtime-rs",
         "arch": [
           "linux-x86_64",
           "darwin-arm64"
@@ -333,7 +333,7 @@
       },
       {
         "name": "runtime-rs",
-        "href": "https://github.com/array2d/kvlang/tree/master/runtime-rs",
+        "href": "https://github.com/array2d/kvlang/tree/7c5ac72526eddb22c8940a133e2f74c00f0315ea/runtime-rs",
         "arch": [
           "linux-x86_64",
           "darwin-arm64"
@@ -351,7 +351,7 @@
       "canonical": "https://kvlang.com/zh/runtimes/",
       "ogUrl": "https://kvlang.com/zh/runtimes/",
       "alternateTitle": "README_CN",
-      "alternateHref": "https://raw.githubusercontent.com/array2d/kvlang/master/README_CN.md",
+      "alternateHref": "https://raw.githubusercontent.com/array2d/kvlang/main/README_CN.md",
       "hreflangEn": "https://kvlang.com/runtimes/",
       "hreflangZh": "https://kvlang.com/zh/runtimes/",
       "hreflangDefault": "https://kvlang.com/runtimes/",
@@ -373,7 +373,7 @@
     "links": [
       {
         "label": "MIT 许可证",
-        "href": "https://github.com/array2d/kvlang/blob/master/LICENSE"
+        "href": "https://github.com/array2d/kvlang/blob/main/LICENSE"
       },
       {
         "label": "GitHub",
@@ -385,7 +385,7 @@
       },
       {
         "label": "贡献指南",
-        "href": "https://github.com/array2d/kvlang/blob/master/CONTRIBUTING.md"
+        "href": "https://github.com/array2d/kvlang/blob/main/CONTRIBUTING.md"
       },
       {
         "label": "kvspace",
@@ -425,7 +425,7 @@
       "canonical": "https://kvlang.com/zh/benchmarks/",
       "ogUrl": "https://kvlang.com/zh/benchmarks/",
       "alternateTitle": "README_CN",
-      "alternateHref": "https://raw.githubusercontent.com/array2d/kvlang/master/README_CN.md",
+      "alternateHref": "https://raw.githubusercontent.com/array2d/kvlang/main/README_CN.md",
       "hreflangEn": "https://kvlang.com/benchmarks/",
       "hreflangZh": "https://kvlang.com/zh/benchmarks/",
       "hreflangDefault": "https://kvlang.com/benchmarks/",
@@ -435,7 +435,7 @@
     },
     "title": "基准测试",
     "sourceLabel": "benchmark/README.md",
-    "sourceHref": "https://github.com/array2d/kvlang/blob/master/benchmark/README.md",
+    "sourceHref": "https://github.com/array2d/kvlang/blob/main/benchmark/README.md",
     "methodLink": "测量方法",
     "summary": "选择对照 · 全部",
     "group": "组输入的耗时比中位数",
@@ -488,7 +488,7 @@
         "lang": "en"
       }
     },
-    "sourceLink": "https://github.com/array2d/kvlang/blob/master/stdlib/kvlang/spec/corespec.txt",
+    "sourceLink": "https://github.com/array2d/kvlang/blob/main/stdlib/kvlang/spec/corespec.txt",
     "sourceLabel": "核心规则",
     "lead": "在 KVSpace 中，函数、已加载的标准库和读写码都在 /lib/ 下。每个虚拟线程在 /vthread/ 下有自己的执行栈。",
     "note": "本页摘录一次实际运行的键。解释器执行四步，刚进入 score 时暂停。CPU 分支展示随后用 v9 在 AArch64 上编译出的产物。",

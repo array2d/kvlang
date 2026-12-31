@@ -89,7 +89,7 @@ export function snapshot(name, text) {
     version: first.version, date: first.timestamp.slice(0, 10), processor: first.cpu,
     commit: first.commit, samples: first.samples, revision, methods, programs,
     toolchain: `GCC ${first.c_ver} · Rust ${first.rust_ver} · Python ${first.python_ver} · ${first.native_opt}`,
-    url: `https://raw.githubusercontent.com/array2d/kvlang/master/benchmark/results/${name}`,
+    url: `https://raw.githubusercontent.com/array2d/kvlang/main/benchmark/results/${name}`,
   };
 }
 

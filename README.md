@@ -104,7 +104,7 @@ kvlang/
 ### Install
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/array2d/kvlang/master/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/array2d/kvlang/main/install.sh | sh
 ```
 
 The installer selects the **latest** release for `linux-x86_64` or `darwin-arm64`. It installs to `/usr` on Linux and `/usr/local` on macOS. Builds with `libv9` require the matching LLVM and Clang shared libraries on the target machine, including for interpreted runs.

@@ -40,4 +40,4 @@ If another extension opens your `.kv` files, click the language name in the stat
 
 Light and dark themes use the colors from the [official Python tutorial](https://docs.python.org/3/tutorial/controlflow.html#defining-functions). Function definitions stand out. Calls, variables and parameters share the same text color. Read/write kernels stay green, and structures and maps share the kvlang group color.
 
-[Tutorials](https://github.com/array2d/kvlang/tree/master/tutorial) · [Report a highlighting issue](https://github.com/array2d/kvlang/issues) · [MIT license](https://github.com/array2d/kvlang/blob/master/LICENSE)
+[Tutorials](https://github.com/array2d/kvlang/tree/main/tutorial) · [Report a highlighting issue](https://github.com/array2d/kvlang/issues) · [MIT license](https://github.com/array2d/kvlang/blob/main/LICENSE)
