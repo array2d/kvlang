@@ -253,6 +253,13 @@ static void collectSource(void *context, uint32_t row, int32_t column, const cha
     operands.push_back({string(name, length), string(kind, size), bits, string(characters, bytes)});
 }
 
+static void visitParameterAxis(auto &reads, auto &writes, auto visit) {
+    int32_t column = 0;
+    for (auto &slot : reads) visit(--column, slot);
+    column = 0;
+    for (auto &slot : writes) visit(++column, slot);
+}
+
 Function Library::function(const string &name) const {
     Function result;
     result.name = name;
@@ -276,18 +283,12 @@ Function Library::function(const string &name) const {
         number<uint16_t>(signature, 2) != result.outputs.size())
         throw Failure("signature differs from " + key, "layout-mismatch", base + "/.text/[0,0]");
     if (signature[4]) throw Unsupported("variadic rwfunc requires runtime dispatch", key);
-    auto bind = [&](vector<Operand> &parameters, int direction) {
-        int column = 0;
-        for (auto &parameter : parameters) {
-            column += direction;
-            this->parameter(base, column, &parameter);
-            parameter.name = "*[0," + to_string(column) + "]";
-            if (parameter.bits & 1) result.optional.insert(parameter.name);
-            if (parameter.bits & 2) result.inplace.insert(parameter.name);
-        }
-    };
-    bind(result.inputs, -1);
-    bind(result.outputs, 1);
+    visitParameterAxis(result.inputs, result.outputs, [&](int32_t column, Operand &slot) {
+        parameter(base, column, &slot);
+        slot.name = "*[0," + to_string(column) + "]";
+        if (slot.bits & 1) result.optional.insert(slot.name);
+        if (slot.bits & 2) result.inplace.insert(slot.name);
+    });
     std::set<uint32_t> reachable;
     vector<uint32_t> pending{1};
     while (!pending.empty()) {
@@ -352,14 +353,9 @@ void Library::verifyPositions(const Function &function) const {
             if (scalar(type)) throw runtime_error(instructionKey(name, row, column) + ": malformed scalar");
             return {"", type, 0, data};
         };
-        auto check = [&](int side, const vector<Operand> &operands) {
-            for (int index = 0; index < int(operands.size()); ++index) {
-                int column = side * (index + 1);
-                if (operand(column) != operands[index]) throw mismatch(row, column);
-            }
-        };
-        check(-1, step.reads);
-        check(1, step.writes);
+        visitParameterAxis(step.reads, step.writes, [&](int32_t column, const Operand &slot) {
+            if (operand(column) != slot) throw mismatch(row, column);
+        });
     }
 }
 
