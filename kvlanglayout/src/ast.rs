@@ -132,6 +132,21 @@ pub(crate) fn param_decl(p: &Param) -> String {
 }
 
 impl FuncSig {
+    pub(crate) fn check_bit_writes(&self) -> Result<(), &'static str> {
+        if self.name == "_copy" {
+            let value = |parameter: &Param| parameter.ty == "[]bit" && parameter.by_ref.is_empty()
+                && !parameter.optional && !parameter.inplace;
+            if !matches!((&self.params[..], &self.returns[..]), ([input], [output]) if value(input) && value(output)) {
+                return Err("expected def _copy([]bit #value) -> ([]bit #result)");
+            }
+        } else if self.returns.iter().any(|parameter|
+            parameter.ty.split('|').any(|kind| super::langtype::bit_width(kind).is_some()))
+        {
+            return Err("只有同型复制 _copy 允许使用 []bit 写参");
+        }
+        Ok(())
+    }
+
     pub fn sig_string(&self, prefix: &str) -> String {
         let mut sb = String::new();
         sb.push_str(prefix);
@@ -232,6 +247,20 @@ pub struct RwkernelDecl {
 }
 
 #[derive(Clone)]
+pub struct TypeDecl {
+    pub comments: Vec<String>,
+    pub name: String,
+    pub parent: String,
+    pub pkg: String,
+}
+
+impl TypeDecl {
+    pub fn qualified_name(&self) -> String {
+        super::keytree::qualified_name(&self.pkg, &self.name)
+    }
+}
+
+#[derive(Clone)]
 pub struct Field {
     pub name: String,
     pub ty: String,
@@ -316,6 +345,7 @@ pub const DEREF_OP: &str = "*";
 
 pub const MEMBER_READ_OP: &str = "=";
 pub const ABSOLUTE_STACK_KEY_OP: &str = "vthread/abskey";
+pub const SET_LANGTYPE_OP: &str = "xvalue/setlangtype";
 
 impl Expr {
     pub fn call_name(&self) -> String {
@@ -359,7 +389,7 @@ pub fn leaf(v: &str) -> Expr {
         args: Vec::new(),
         val: v.to_string(),
         quote: 0,
-        lit: LitKind::LitNone,
+        lit: if matches!(v, "true" | "false") { LitKind::LitBool } else { LitKind::LitNone },
     }
 }
 
@@ -536,6 +566,10 @@ pub struct Instruction {
 }
 
 impl Instruction {
+    pub fn changes_langtype(&self) -> bool {
+        self.expr.as_ref().is_some_and(|expression| expression.op == SET_LANGTYPE_OP)
+    }
+
     fn left_arrow(&self) -> &'static str {
         symbol::ARROW_EQ
     }
@@ -755,6 +789,7 @@ impl fmt::Display for ScopeStmt {
 
 #[derive(Clone, Default)]
 pub struct File {
+    pub types: Vec<TypeDecl>,
     pub structs: Vec<StructDecl>,
     pub funcs: Vec<Func>,
     pub top_level_calls: Vec<Instruction>,
@@ -763,6 +798,7 @@ pub struct File {
 
 #[derive(Default)]
 struct PkgNode {
+    types: Vec<TypeDecl>,
     structs: Vec<StructDecl>,
     funcs: Vec<Func>,
     body: Vec<Stmt>,
@@ -789,6 +825,16 @@ pub(crate) fn write_library_header(output: &mut String, indent: &str, name: &str
 
 fn emit_node(sb: &mut String, node: &PkgNode, indent: &str) {
     let mut items: Vec<String> = Vec::new();
+    for declaration in &node.types {
+        let mut item = String::new();
+        for comment in &declaration.comments {
+            item.push_str(indent);
+            item.push_str(comment);
+            item.push('\n');
+        }
+        item.push_str(&format!("{indent}def {} {}", declaration.name, declaration.parent));
+        items.push(item);
+    }
     for d in &node.structs {
         let mut s = String::new();
         for c in &d.comments {
@@ -835,6 +881,9 @@ fn emit_node(sb: &mut String, node: &PkgNode, indent: &str) {
 impl File {
     pub fn format(&self) -> String {
         let mut root = PkgNode::default();
+        for declaration in &self.types {
+            pkg_node(&mut root, &declaration.pkg).types.push(declaration.clone());
+        }
         for d in &self.structs {
             pkg_node(&mut root, &d.pkg).structs.push(d.clone());
         }

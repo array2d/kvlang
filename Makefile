@@ -28,6 +28,19 @@ endif
 
 all: stale-gate kvlanglayout rwkernellayout runtimec3 rwkernelcuda
 
+.PHONY: vscode-extension
+VSCODE_EXTENSION_DIRECTORY ?= $(CURDIR)/build
+vscode-extension:
+	@set -eu; \
+	tag=$$(git describe --tags --abbrev=0 --match 'v[0-9]*'); \
+	printf '%s\n' "$$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$$'; \
+	version=$${tag#v}; \
+	mkdir -p "$(abspath $(VSCODE_EXTENSION_DIRECTORY))"; \
+	cd extensions/kvlang; \
+	npx --yes --package=@vscode/vsce@4.1.1 vsce package "$$version" \
+		--no-update-package-json --no-git-tag-version --no-dependencies \
+		--out "$(abspath $(VSCODE_EXTENSION_DIRECTORY))/kvlang-$$version.vsix"
+
 test: all
 	python3 tutorial/test.py --no-build --kvspace=shm:///tmp/kvlang-test.shm
 

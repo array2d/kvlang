@@ -170,6 +170,7 @@ pub const OP_TABLE: &[(&str, OpSpec)] = &[
     ),
     ("kvspace/watch", OPAQUE),
     (crate::ast::ABSOLUTE_STACK_KEY_OP, CREATE),
+    (crate::ast::SET_LANGTYPE_OP, spec(WriteMode::Partial, Store::InPlace)),
     ("key/tostr", CREATE),
     (
         "kvlang/resolvekey",
@@ -205,10 +206,8 @@ pub fn op_spec(name: &str) -> Option<OpSpec> {
     OP_TABLE.iter().find(|(name, _)| *name == operation).map(|(_, effect)| *effect)
 }
 
-fn scalar_type(t: &str) -> bool {
-    crate::builtin::is_num_kind(t)
-        || matches!(t, "bool" | "time" | "time/duration")
-        || t.starts_with("char/")
+fn scalar_type(kind: &str) -> bool {
+    crate::langtype::scalar_bits(kind).is_some()
 }
 
 pub fn killable_type(ty: &str) -> bool {
@@ -229,8 +228,9 @@ pub fn value_type(ty: &str) -> bool {
     if t.contains(['|', '\'']) {
         return false;
     }
-    killable_type(t)
-        || t == "char/utf8"
+    scalar_type(t)
+        || crate::langtype::bit_width(t).is_some()
+        || crate::langtype::named_element(t).is_some()
         || t.strip_prefix('[')
             .and_then(|r| r.split_once(']'))
             .is_some_and(|(_, element)| scalar_type(element))
@@ -2189,12 +2189,16 @@ mod tests {
             "bool",
             "char/utf32",
             "[]char/utf32",
-            "time/duration",
+            "time",
         ] {
             assert!(killable_type(t) && value_type(t), "{t}");
         }
         for t in [
             "char/utf8",
+            "time/duration",
+            "[3]float4/e2m1",
+            "[]bit",
+            "[8]bit",
             "[]int64",
             "[3,2]float64",
             "*int64",

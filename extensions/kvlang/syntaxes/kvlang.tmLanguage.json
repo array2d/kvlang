@@ -1,5 +1,5 @@
 {
-  "name": "KVLang",
+  "name": "kvlang",
   "scopeName": "source.kvlang",
   "patterns": [
     { "name": "comment.line.double-slash.kvlang", "match": "//.*$" },
@@ -48,19 +48,33 @@
       "match": "\\b(?:if|else|for|in|while|break|continue|return)\\b(?!/)"
     },
     {
+      "match": "\\b(def)\\s+((?:[\\p{L}_][\\p{L}\\p{M}\\p{N}_]*/)*[\\p{L}][\\p{L}\\p{M}\\p{N}_]*)(?=\\s*\\()",
+      "captures": {
+        "1": { "name": "keyword.declaration.kvlang" },
+        "2": { "name": "entity.name.function.rwfunc.kvlang" }
+      }
+    },
+    {
+      "match": "\\b(def)\\s+([\\p{L}][\\p{L}\\p{M}\\p{N}_]*(?:/[\\p{L}][\\p{L}\\p{M}\\p{N}_]*)*)(?=\\s+(?:\\[\\d+\\]bit\\b|\\p{L}))",
+      "captures": {
+        "1": { "name": "keyword.declaration.kvlang" },
+        "2": { "name": "entity.name.type.kvlang" }
+      }
+    },
+    {
       "name": "keyword.declaration.kvlang",
       "match": "\\b(?:def|optional|inplace)\\b(?!/)"
     },
     {
       "name": "storage.type.kvlang",
-      "match": "(?:\\[(?:\\+|\\d+(?:,\\d+)*)?\\])?\\b(?:u?int(?:8|16|32|64)|float(?:32|64)|bool|char/(?:ascii|utf8|utf32))\\b"
+      "match": "\\[\\d*\\]bit\\b|(?:\\[[\\d,+?*.]*\\])?\\b(?:u?int(?:8|16|32|64)|float\\d+/e\\d+m\\d+|float(?:16|32|64)|bfloat16|bool|char/(?:ascii|utf8|utf32))\\b(?!/)"
     },
     {
       "name": "support.function.rwkernel.kvlang",
       "match": "\\b(?:[\\p{L}_][\\p{L}\\p{M}\\p{N}_]*/)*_[\\p{L}\\p{M}\\p{N}_]+(?=\\s*\\()"
     },
     {
-      "name": "entity.name.function.rwfunc.kvlang",
+      "name": "meta.function-call.kvlang",
       "match": "\\b(?:[\\p{L}_][\\p{L}\\p{M}\\p{N}_]*/)*[\\p{L}][\\p{L}\\p{M}\\p{N}_]*(?=\\s*\\()"
     },
     {
@@ -70,6 +84,10 @@
     {
       "name": "constant.numeric.kvlang",
       "match": "\\b(?:0[xX][\\da-fA-F]+|\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?)\\b"
+    },
+    {
+      "name": "variable.other.kvlang",
+      "match": "[\\p{L}_][\\p{L}\\p{M}\\p{N}_]*(?:/[\\p{L}\\p{M}\\p{N}_]+)*"
     },
     { "name": "keyword.operator.assignment.kvlang", "match": "->|=(?!=)" },
     { "name": "keyword.operator.kvlang", "match": "==|!=|<=|>=|<<|>>|&&|\\|\\||[-+×÷%≠≤≥√!<>&|^*]" },

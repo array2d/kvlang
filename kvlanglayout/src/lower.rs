@@ -66,11 +66,11 @@ fn char_encoding_of(langtype: &str) -> Option<&str> {
         let end = rest.find(']')?;
         text = &rest[end + 1..];
     }
-    text.strip_prefix("char/").filter(|encoding| matches!(*encoding, "utf8" | "utf32" | "ascii"))
+    text.strip_prefix("char/").filter(|_| super::kvkind::is_char_kind(text))
 }
 
 pub fn string_literal_type(expected: &str) -> Option<&str> {
-    let mut strings = expected.split('|').filter(|member| member.starts_with("[]char/"));
+    let mut strings = expected.split('|').filter(|member| member.starts_with("[]") && is_string_kind(member));
     let first = strings.next()?;
     if strings.next().is_none() { Some(first) } else { Some("[]char/utf32") }
 }
@@ -90,12 +90,23 @@ fn concat_result_encoding(operand_types: &[String]) -> Option<String> {
         .then(|| format!("[]char/{encoding}"))
 }
 
-fn is_string_kind(t: &str) -> bool {
-    t.contains("char")
+pub(crate) fn is_string_kind(t: &str) -> bool {
+    char_encoding_of(t).is_some()
 }
 
 pub fn is_none_comparable(t: &str) -> bool {
     !t.is_empty() && !t.starts_with('@')
+}
+
+pub(crate) fn read_matches(
+    declared: &str, actual: &str, function: bool, parent: impl Fn(&str) -> Option<String>,
+) -> bool {
+    if declared.is_empty() || actual.is_empty() { return true; }
+    actual.split('|').all(|kind| declared.split('|').any(|target| {
+        let bits = super::langtype::bit_width(target).is_some();
+        !bits && atom_matches(target, kind)
+            || (bits || function) && super::langtype::read_constraint(target, kind, &parent).is_some()
+    }))
 }
 
 pub fn value_matches(decl: &str, value: &str) -> bool {
@@ -124,20 +135,6 @@ fn split_prefix<'a>(s: &'a str) -> (usize, &'a str) {
     (n, rest)
 }
 
-fn value_shape(s: &str) -> (i32, Vec<i32>, String) {
-    if let Some(rest) = s.strip_prefix('[') {
-        if let Some(end) = rest.find(']') {
-            let inner = &rest[..end];
-            let dims: Vec<i32> = inner
-                .split(',')
-                .map(|d| d.trim().parse::<i32>().unwrap_or(0))
-                .collect();
-            return (dims.len() as i32, dims, rest[end + 1..].to_string());
-        }
-    }
-    (0, Vec::new(), s.to_string())
-}
-
 fn atom_matches(a: &str, v: &str) -> bool {
     if a.is_empty() {
         return true;
@@ -146,9 +143,6 @@ fn atom_matches(a: &str, v: &str) -> bool {
     let (vp, vr) = split_prefix(v);
     if ap != vp {
         return false;
-    }
-    if ar == "bool" || vr == "bool" {
-        return ar == vr;
     }
     if super::kvkind::is_map_langtype(&ar)
         || ar == "map"
@@ -162,8 +156,7 @@ fn atom_matches(a: &str, v: &str) -> bool {
     if ar.starts_with("/lib/") || vr.starts_with("/lib/") {
         return ar == vr;
     }
-    let (ndim, dims, kind) = value_shape(vr);
-    crate::langtype::match_langtype(ar, &kind, ndim, &dims)
+    ar == vr || crate::langtype::array_accepts(ar, vr)
 }
 
 fn is_container_type(t: &str) -> bool {
@@ -182,9 +175,13 @@ pub fn check_group_name(name: &str, kind: &str) -> Result<(), String> {
     }
 }
 
-pub fn check_group_names(signature: Option<&ast::FuncSig>, body: &[Stmt], structures: &StructTable) -> Vec<Diagnostic> {
+pub fn check_key_types(signature: Option<&ast::FuncSig>, body: &[Stmt], structures: &StructTable) -> Vec<Diagnostic> {
     let mut declared = signature.map(|signature| SourceLangtypes::new(signature).entries).unwrap_or_default();
     collect_declared(body, &mut declared);
+    let mut changing = HashSet::new();
+    visit_instructions(body, &mut |instruction| {
+        if instruction.changes_langtype() { changing.extend(instruction.writes.iter().cloned()); }
+    });
     let mut diagnostics = Vec::new();
     visit_instructions(body, &mut |instruction| {
         let initializer = instruction.expr.as_ref().is_some_and(Expr::is_group_literal);
@@ -213,7 +210,7 @@ pub fn check_group_names(signature: Option<&ast::FuncSig>, body: &[Stmt], struct
                 if let Err(message) = check_group_name(name, &kind) {
                     return error(message);
                 }
-                if let Some(other) = declaration.filter(|ty| !ty.is_empty() && name.ends_with('/') && *ty != kind) {
+                if let Some(other) = declaration.filter(|ty| !ty.is_empty() && *ty != kind && !changing.contains(name)) {
                     error(format!("{name} 已声明为 {kind}，不能改为 {other}"));
                 }
             }
@@ -569,7 +566,7 @@ fn annotate_returns_inst(inst: &mut Instruction, sigs: &SigTable) {
         }
         let full = ret.pointer_type();
         let value_type = deref_value_type(&full);
-        if inst.write_types[j].is_empty() && !matches!(value_type, "" | "struct") && !value_type.contains('|') {
+        if inst.write_types[j].is_empty() && !matches!(value_type, "" | "struct" | "[]bit") && !value_type.contains('|') {
             inst.write_types[j] = value_type.to_string();
         }
     }
@@ -1320,7 +1317,7 @@ fn infer_sparse_type(e: &Expr, tm: &HashMap<String, String>) -> Vec<String> {
         ("[int64]", e.args.first())
     };
     let vt = match val.map(|a| slot_type(&a.val, tm)).unwrap_or_default() {
-        t if t.starts_with("char/") => format!("[]{t}"),
+        t if super::kvkind::is_char_kind(&t) => format!("[]{t}"),
         t => t,
     };
     if vt.is_empty() {
@@ -1561,6 +1558,13 @@ fn per_write_types(
         if opcode.is_empty() {
             String::new()
         } else {
+            if arithmetic_operation(&opcode) || symbol::lookup(&opcode).cmp {
+                for read in reads.iter().filter(|name| super::keytree::split_member(name).is_some()) {
+                    if let Some(kind) = resolve_slot_type(read, tm, structs, tm) {
+                        tm.insert(read.clone(), kind);
+                    }
+                }
+            }
             let annotated = inst.write_types.first().map(String::as_str).unwrap_or("");
             infer_op_type(&opcode, &reads, tm, annotated, structs, output_type_failure)
         }
@@ -1788,7 +1792,7 @@ fn literal_text_kind(name: &str) -> Option<&'static str> {
     if !digit && !neg {
         return None;
     }
-    if name.contains('.') || name.contains('e') || name.contains('E') {
+    if name.contains('.') {
         Some("float64")
     } else {
         Some("int64")
@@ -1818,10 +1822,14 @@ fn stack_pointer_type(name: &str, types: &HashMap<String, String>, structures: &
         .unwrap_or_default()
 }
 
+fn arithmetic_operation(opcode: &str) -> bool {
+    symbol::lookup(opcode).arith || matches!(opcode, "max" | "min" | "abs" | "neg")
+}
+
 fn infer_op_type(
     opcode: &str,
     reads: &[String],
-    tm: &mut HashMap<String, String>,
+    tm: &HashMap<String, String>,
     annotated: &str,
     structs: &StructTable,
     output_type_failure: &mut Option<String>,
@@ -1872,16 +1880,7 @@ fn infer_op_type(
             String::new()
         };
     }
-    let operation = symbol::lookup(opcode);
-    let arithmetic = operation.arith || matches!(opcode, "max" | "min" | "abs" | "neg");
-    if arithmetic || operation.cmp {
-        for read in reads.iter().filter(|name| super::keytree::split_member(name).is_some()) {
-            if let Some(kind) = resolve_slot_type(read, tm, structs, tm) {
-                tm.insert(read.clone(), kind);
-            }
-        }
-    }
-    if arithmetic {
+    if arithmetic_operation(opcode) {
         for r in reads {
             let t = slot_type(r, tm);
             let members = type_members(&t);
@@ -1925,7 +1924,7 @@ fn infer_op_type(
         }
         return join_type_members(out);
     }
-    if operation.cmp {
+    if symbol::lookup(opcode).cmp {
         return "bool".to_string();
     }
     if opcode == ast::ABSOLUTE_STACK_KEY_OP {
@@ -2081,19 +2080,7 @@ fn slot_type(name: &str, tm: &HashMap<String, String>) -> String {
     if name.starts_with('"') {
         return lit_to_type(LitKind::LitString).to_string();
     }
-    if name == "true" || name == "false" {
-        return "bool".to_string();
-    }
-    let b = name.as_bytes();
-    let digit_start = b[0].is_ascii_digit();
-    let neg_start = b[0] == b'-' && b.len() > 1 && b[1].is_ascii_digit();
-    if digit_start || neg_start {
-        if name.contains('.') || name.contains('e') || name.contains('E') {
-            return "float64".to_string();
-        }
-        return "int64".to_string();
-    }
-    String::new()
+    literal_text_kind(name).unwrap_or_default().to_owned()
 }
 
 fn lit_to_type(lit: LitKind) -> &'static str {
@@ -2107,6 +2094,7 @@ fn lit_to_type(lit: LitKind) -> &'static str {
 }
 
 fn validate_num_op(
+    pos: Pos,
     word: &str,
     args: &[Expr],
     tm: &HashMap<String, String>,
@@ -2115,22 +2103,22 @@ fn validate_num_op(
     let is_cmp = matches!(word, "eq" | "neq" | "lt" | "le" | "gt" | "ge");
     let unary = matches!(word, "neg" | "abs" | "sign" | "sqrt" | "exp" | "log");
     if unary && args.len() != 1 {
-        push_num_diag(
-            diags,
+        write_diagnostic(
+            diags, pos,
             format!("TypeError: {word} expects 1 operand, got {}", args.len()),
         );
         return;
     }
     if !unary && word == "sub" && !(args.len() == 1 || args.len() == 2) {
-        push_num_diag(
-            diags,
+        write_diagnostic(
+            diags, pos,
             format!("TypeError: sub expects 1 or 2 operands, got {}", args.len()),
         );
         return;
     }
     if !unary && !matches!(word, "add" | "mul" | "sub") && args.len() != 2 {
-        push_num_diag(
-            diags,
+        write_diagnostic(
+            diags, pos,
             format!("TypeError: {word} expects 2 operands, got {}", args.len()),
         );
         return;
@@ -2158,39 +2146,26 @@ fn validate_num_op(
             saw_bool = true;
         } else if is_cmp && all_cmp_ok {
         } else {
-            push_num_diag(
-                diags,
+            write_diagnostic(
+                diags, pos,
                 format!("TypeError: {word} expects numeric operand, got {t:?}"),
             );
             return;
         }
     }
     if saw_char && saw_num {
-        push_num_diag(
-            diags,
+        write_diagnostic(
+            diags, pos,
             format!("TypeError: {word} cannot mix string and numeric operands"),
         );
     }
     if saw_bool && (saw_num || saw_char) {
-        push_num_diag(
-            diags,
+        write_diagnostic(
+            diags, pos,
             format!("TypeError: {word} cannot mix bool with other kinds"),
         );
     }
 }
-
-fn push_num_diag(diags: &mut Vec<Diagnostic>, message: String) {
-    diags.push(Diagnostic {
-        pos: Pos { line: 0, col: 0 },
-        warn: false,
-        info: false,
-        message,
-        source: String::new(),
-        src_file: String::new(),
-        src_name: String::new(),
-    });
-}
-
 
 fn exact_kind(
     e: &Expr,
@@ -2538,7 +2513,7 @@ fn specialize_inst(
         return;
     }
     let diags_before = diags.len();
-    validate_num_op(&word, &e.args, tm, diags);
+    validate_num_op(inst.pos, &word, &e.args, tm, diags);
     let mut kinds: Vec<String> = Vec::new();
     let mut string_operands = 0usize;
     for arg in &e.args {
@@ -2576,8 +2551,8 @@ fn specialize_inst(
         }
         if string_operands != kinds.len() {
             if diags.len() == diags_before {
-                push_num_diag(
-                    diags,
+                write_diagnostic(
+                    diags, inst.pos,
                     format!("TypeError: {word} cannot mix string and numeric operands"),
                 );
             }
@@ -2840,28 +2815,17 @@ fn check_literal(target: &str, expression: &Expr, diagnostics: &mut Vec<Diagnost
     true
 }
 
-fn field_scalar(kind: &str, value: Option<&Expr>) -> Result<Vec<u8>, String> {
-    let invalid = || format!("invalid default for {kind}");
-    let text = value.map_or("0", |expression| expression.val.as_str());
-    if kind == "bool" {
-        return match value {
-            None => Ok(vec![0]),
-            Some(expression) if expression.is_leaf() && expression.quote == 0 => {
-                text.parse::<bool>().map(|flag| vec![u8::from(flag)]).map_err(|_| invalid())
-            }
-            _ => Err(invalid()),
-        };
+fn field_scalar(kind: &str, value: &Expr) -> Result<Vec<u8>, String> {
+    match value.lit {
+        LitKind::LitBool if kind == "bool" => Ok(vec![u8::from(value.val == "true")]),
+        LitKind::LitInt | LitKind::LitFloat if kind != "bool" => builtin::number_body(&value.val, kind),
+        _ => Err(format!("invalid default for {kind}")),
     }
-    if value.is_some_and(|expression| !matches!(expression.lit, LitKind::LitInt | LitKind::LitFloat)) {
-        return Err(invalid());
-    }
-    if value.is_none() && builtin::is_float_kind(kind) {
-        return builtin::number_body("0.0", kind);
-    }
-    builtin::number_body(text, kind)
 }
 
-pub(crate) fn field_body(ty: &str, default: Option<&Expr>) -> Result<Vec<u8>, String> {
+pub(crate) fn field_body(
+    ty: &str, default: Option<&Expr>, parent: impl FnMut(&str) -> Option<String>,
+) -> Result<Vec<u8>, String> {
     let invalid = || format!("invalid default for {ty}");
     if ty.starts_with('*') {
         return match default {
@@ -2889,27 +2853,44 @@ pub(crate) fn field_body(ty: &str, default: Option<&Expr>) -> Result<Vec<u8>, St
             value.val.as_bytes().to_vec()
         });
     }
-    if !ty.starts_with('[') { return field_scalar(ty, default); }
-    if default.is_none() && ty.strip_prefix("[]").is_some_and(super::langtype::valid_scalar) {
-        return Ok(Vec::new());
-    }
-    let (dimensions, kind) = super::kvkind::parse_langtype(ty);
-    if dimensions.is_empty() || dimensions.len() > 64 || dimensions.iter().any(|size| *size <= 0) {
+    let array = ty.starts_with('[');
+    let (dimensions, element) = super::kvkind::parse_langtype(ty);
+    if array && !ty.starts_with("[]") &&
+        (dimensions.is_empty() || dimensions.len() > 64 || dimensions.iter().any(|size| *size <= 0))
+    {
         return Err(invalid());
     }
+    let Some(value) = default else {
+        let (_, bytes) = super::langtype::value_size(ty.strip_prefix("[]").unwrap_or(ty), parent).ok_or_else(invalid)?;
+        return Ok(if array { Vec::new() } else { vec![0; bytes as usize] });
+    };
+    let mut kind = std::borrow::Cow::Borrowed(element.as_str());
+    let width = super::langtype::representation(&element, parent, |base| {
+        if !base.starts_with('[') { kind = std::borrow::Cow::Owned(base.to_owned()); }
+    })?;
+    if !array { return field_scalar(&kind, value); }
+    if dimensions.is_empty() { return Err(invalid()); }
     let count = dimensions.iter().try_fold(1usize, |count, size| count.checked_mul(*size as usize)).ok_or_else(invalid)?;
-    let zero = field_scalar(&kind, None)?;
-    if count > u32::MAX as usize / zero.len() { return Err(invalid()); }
-    match default {
-        None => Ok(Vec::new()),
-        Some(value) if value.op == "[]" && value.args.is_empty() => Ok(zero.repeat(count)),
-        Some(value) if value.op == "[...]" && value.args.len() == 1 => {
-            Ok(field_scalar(&kind, value.args.first())?.repeat(count))
+    let size = (count as u64).checked_mul(width).ok_or_else(invalid)?.div_ceil(8);
+    let size = u32::try_from(size).map_err(|_| invalid())? as usize;
+    match (value.op.as_str(), value.args.len()) {
+        ("[]", 0) => Ok(vec![0; size]),
+        ("[...]", 1) => {
+            let unit = field_scalar(&kind, &value.args[0])?;
+            if width != 4 { return Ok(unit.repeat(count)); }
+            let mut bytes = vec![unit[0] | (unit[0] << 4); size];
+            if count % 2 == 1 { bytes[size - 1] = unit[0]; }
+            Ok(bytes)
         }
-        Some(value) if value.op == "[]" && value.args.len() == count => {
-            let mut bytes = Vec::with_capacity(count * zero.len());
-            for element in &value.args {
-                bytes.extend(field_scalar(&kind, Some(element))?);
+        ("[]", length) if length == count => {
+            let mut bytes = Vec::with_capacity(size);
+            for (index, element) in value.args.iter().enumerate() {
+                let unit = field_scalar(&kind, element)?;
+                if width == 4 && index % 2 == 1 {
+                    bytes[index / 2] |= unit[0] << 4;
+                } else {
+                    bytes.extend(unit);
+                }
             }
             Ok(bytes)
         }
@@ -2977,15 +2958,18 @@ fn check_assignable(target: &str, rhs: &str, diags: &mut Vec<Diagnostic>) {
         }
         return;
     }
-    if target.starts_with('[') || target.contains('/') {
-        if rhs != target {
-            push_write_diag(diags, format!("TypeError: cannot assign {rhs} to {target}"));
-        }
+    if (target.starts_with('[') || target.contains('/') || super::langtype::named_element(target).is_some())
+        && !value_matches(target, rhs)
+    {
+        push_write_diag(diags, format!("TypeError: cannot assign {rhs} to {target}"));
     }
 }
 
 fn check_rhs(target: &str, e: &Expr, rhs: &str, nullable: bool, diags: &mut Vec<Diagnostic>) {
     if e.is_leaf() {
+        if super::langtype::named_element(target).is_some() && matches!(e.lit, LitKind::LitInt | LitKind::LitFloat | LitKind::LitBool) {
+            return;
+        }
         if check_literal(target, e, diags) {
             return;
         }
@@ -3124,16 +3108,8 @@ fn expr_result_type(
     if is_cast_op(&e.op) {
         return e.op.clone();
     }
-    let mut tm2 = tm.clone();
     let reads: Vec<String> = e.args.iter().map(|a| a.val.clone()).collect();
-    infer_op_type(
-        &e.op,
-        &reads,
-        &mut tm2,
-        annotated,
-        structs,
-        output_type_failure,
-    )
+    infer_op_type(&e.op, &reads, tm, annotated, structs, output_type_failure)
 }
 
 fn collect_declared(body: &[Stmt], declared: &mut HashMap<String, String>) {

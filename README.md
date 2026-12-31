@@ -228,19 +228,23 @@ f(a, b) -> r                // write-param mapping for calls; multiple: -> x, y;
 
 ### Types
 
-Exact-width numbers: `int8 int16 int32 int64 uint8 uint16 uint32 uint64 float32 float64`. Low-precision kinds for tensor annotation (the runtime moves bytes, it does not arithmetic them): `float16` `bfloat16` `float8/e4m3` `float8/e5m2`. Others: `bool`, `char/utf8` `char/utf32` `char/ascii`, `map`, `index`, `struct`, `time`, `duration`, `any`.
+Declare a single-value type with `def Child Parent`. A read parameter can accept descendants of its declared type. `[n]bit` constrains the encoded width and `[]bit` accepts any single value. Both `uint8` and `bool` occupy one byte. Only 0 and 1 are valid boolean encodings. Both sides of `_copy` must have the same concrete type.
 
 ```kv
-float64(3) -> f          // 3.0
-int64(3.9) -> i          // 3 (truncates toward zero)
-int64("42") -> n         // 42
-bool(1) -> b             // true
-char/utf32(x) -> s       // string encoding conversion (e.g. char/utf8 → char/utf32)
+def float4/e2m1 [4]bit
+def float8/e4m3 [8]bit
+
+def example() -> () {
+    x:float4/e2m1 = 1.5
+    v:[3]float4/e2m1 = [1.0, -1.0, 2.0]
+    numeric:float8/e4m3 = 56.0
+    raw:uint8 = 56
+    xvalue/_setlangtype() -> raw:float8/e4m3
+    _println(xvalue/_bodylen(x), xvalue/_bodylen(v))
+}
 ```
 
-The ten numeric operators are both constructors and converters. Arithmetic keeps width (same-width ops stay same-width and wrap on overflow); mixed widths promote to the wider (`int32 + int64 → int64`), and any float promotes to float. `index` and `extindex` are **storetypes**, not kinds; `p` (ptr) and `None` are not kinds either.
-
-`string/formatint(n, base)` / `string/formatuint(n, base)` render integers in a base; `string/parseint(s, base)` / `string/parseuint(s, base)` parse them (base 2..36).
+`example` prints `1 2`. A 4-bit scalar uses the low half of one byte. Arrays pack two values per byte, low bits first, with zero padding in the final byte. Float literals require a decimal point. The numeric literal `56.0` encodes as `0x66`. Changing the type of `raw` preserves `0x38`, which represents `1.0` in the new format. In-place type changes require an initialized local in the current frame whose address has never been taken.
 
 ### langtype: two forms
 

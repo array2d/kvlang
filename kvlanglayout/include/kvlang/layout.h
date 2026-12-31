@@ -2,6 +2,7 @@
 #define KVLANG_LAYOUT_H
 
 #include <stddef.h>
+#include <stdbool.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -32,6 +33,20 @@ int kvlangLayoutCode(const char *source, const char *connection, char *entry,
 int kvlangLayoutPrintstack(uint64_t vid, const char *connection, char *output,
                            uint32_t output_capacity, char *error, uint32_t capacity);
 
+typedef size_t (*KVLangTypeParent)(const void *context, const uint8_t *name, size_t length, const uint8_t **parent);
+int kvlangLayoutCanReinterpret(const void *context, KVLangTypeParent parent,
+                                const uint8_t *source, size_t source_length,
+                                const uint8_t *target, size_t target_length, const uint8_t *body, uint32_t body_length);
+int kvlangLayoutValueSize(const void *context, KVLangTypeParent parent, const uint8_t *actual, size_t length,
+                          uint64_t *bits, uint32_t *bytes);
+typedef bool (*KVLangParentVisitor)(void *context, const uint8_t *name, size_t length, const uint8_t *parent, size_t size);
+enum { KVLANG_READ_PROVEN, KVLANG_READ_BODY_LENGTH, KVLANG_READ_PACKED_BITS };
+int kvlangLayoutReadConstraint(const LayoutLibrary *library, const char *declared, const char *actual, uint64_t *required,
+                               void *context, KVLangParentVisitor visit);
+int kvlangLayoutAcceptsRead(const void *context, KVLangTypeParent parent,
+                            const uint8_t *declared, size_t declared_length,
+                            const uint8_t *actual, size_t actual_length,
+                            const uint64_t *inline_bytes);
 int kvlangLayoutDefineRwkernel(const char *dsn, const char *opcode,
                            const char *const *read_langtypes, uint32_t read_count,
                            const char *const *write_langtypes, uint32_t write_count,

@@ -109,8 +109,12 @@ fn display_numeric_array(langtype: &str, dimensions: &[i32], element: &str, byte
     if bytes.len() % width != 0 || (!dimensions.is_empty() && size != Some(bytes.len())) {
         return format!("error: {langtype} has {} bytes", bytes.len());
     }
+    display_values(langtype, bytes.chunks_exact(width).map(|value| plain_value(element, value)))
+}
+
+fn display_values(langtype: &str, values: impl Iterator<Item = String>) -> String {
     let mut result = format!("{langtype}:[");
-    for (index, value) in bytes.chunks_exact(width).enumerate() {
+    for (index, value) in values.enumerate() {
         if index > 0 {
             result.push(',');
         }
@@ -118,7 +122,7 @@ fn display_numeric_array(langtype: &str, dimensions: &[i32], element: &str, byte
             result.push('…');
             break;
         }
-        result.push_str(&plain_value(element, value));
+        result.push_str(&value);
     }
     result.push(']');
     result
@@ -147,6 +151,9 @@ pub fn display(data: &[u8], lt: &str) -> String {
             Some(path) => format!("→{path}:{k}"),
             None => "None".to_string(),
         };
+    }
+    if crate::langtype::named_element(lt).is_some() || matches!(k.as_str(), "float16" | "bfloat16") {
+        return display_values(lt, b.iter().map(|byte| format!("0x{byte:02x}")));
     }
     let value = plain_value(&k, b);
     if is_char_kind(&k) {
@@ -223,7 +230,7 @@ fn plain_value(k: &str, b: &[u8]) -> String {
 }
 
 pub fn is_char_kind(k: &str) -> bool {
-    k.starts_with("char/")
+    k.starts_with("char/") && crate::langtype::scalar_bits(k).is_some()
 }
 
 

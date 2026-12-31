@@ -24,6 +24,7 @@ std::array<uint8_t, 32> Library::compilationDigest(const Kernel &kernel, const u
     if (!kernel.standalone() && kernel.functions.front().frameWords)
         hash.add(diagnostics.recursiveBudget.has_value(), diagnostics.recursiveBudget.value_or(0));
     hash.addRange(kernel.sources);
+    hash.addRange(kernel.typeParents);
     for (auto &function : kernel.functions) {
         hash.add(function.name, function.entry, definition("/lib/" + function.name + "/.src"));
         if (kernel.region() && &function == &kernel.functions.front()) {
@@ -133,7 +134,9 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
             signature.push_back(type);
         };
         for (const auto &input : entry.inputs) {
-            auto type = loopInput(input.type);
+            auto type = input.scalarView ? input.scalarView : loopInput(input.type);
+            if (input.measurement == Measurement::Bytes) type = RWKERNEL_BODY_LENGTH;
+            if (input.measurement == Measurement::PackedBits) type = RWKERNEL_PACKED_BITS;
             if (input.name.starts_with("[0,")) type = RWKERNEL_ISNULLPTR;
             slot(input, type);
         }
@@ -145,6 +148,11 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
                 type = entry.inplace.contains(output.name) ? RWKERNEL_INPLACE_ARRAY : RWKERNEL_WRITE_ARRAY;
             slot(output, type);
         }
+        if (!entry.exactInputs.empty()) {
+            Bytes exact;
+            for (const auto &input : entry.inputs) exact.push_back(entry.exactInputs.contains(input.name));
+            attribute(RWKERNEL_ATTRIBUTE_EXACT_INPUTS, exact);
+        }
         for (auto row : entry.tail) append(tail, row);
     }
     attribute(RWKERNEL_ATTRIBUTE_SIGNATURE, signature);
@@ -154,6 +162,14 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
         sources.push_back(0);
     }
     attribute(RWKERNEL_ATTRIBUTE_SOURCE_CTIMES, sources);
+    Bytes parents;
+    for (auto &[name, parent] : kernel.typeParents) {
+        parents.insert(parents.end(), name.begin(), name.end());
+        parents.push_back(0);
+        parents.insert(parents.end(), parent.begin(), parent.end());
+        parents.push_back(0);
+    }
+    attribute(RWKERNEL_ATTRIBUTE_TYPE_PARENTS, parents);
     attribute(RWKERNEL_ATTRIBUTE_TAIL_CALLS, tail);
     if (kernel.region()) {
         auto &entry = kernel.functions.front();

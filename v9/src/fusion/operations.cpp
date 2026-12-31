@@ -12,6 +12,7 @@ uint8_t scalar(const string &type) {
 }
 
 uint8_t loopInput(const string &type) {
+    if (type.starts_with('[') && type.ends_with("]bit")) return RWKERNEL_BODY_LENGTH;
     if (type == "[]char/utf32") return RWKERNEL_UTF32_VIEW;
     if (type.starts_with("/lib/") && type.ends_with('/')) return RWKERNEL_STRUCTURE_VIEW;
     if (type == "'int64'int64") return RWKERNEL_INTEGER_MAP;
@@ -36,7 +37,7 @@ bool primitive(const string &name) {
 }
 
 static bool accepts(const string &allowed, const string &type) {
-    return ("|" + allowed + "|").find("|" + type + "|") != string::npos;
+    return allowed == "[]bit" || ("|" + allowed + "|").find("|" + type + "|") != string::npos;
 }
 
 void bindScalarType(Operand &operand, const string &expected, int column) {
@@ -51,6 +52,7 @@ void bindScalarType(Operand &operand, const string &expected, int column) {
 }
 
 uint8_t argumentMask(const string &type) {
+    if (type == "[]bit") return RWKERNEL_XVALUE;
     uint8_t mask = 0;
     size_t start = 0;
     for (;;) {
@@ -94,12 +96,10 @@ Implementation readImplementation(const Library &library, Kernel &kernel, const 
                   base + ": expected fixed inputs and one scalar output");
     unsigned count = uint8_t(signature[0]) | (uint8_t(signature[1]) << 8);
     Implementation entry{name, library.parameter(base, 1), library.sources(name), {}, {}};
-    argumentMask(entry.result);
-    entry.unionResult = entry.result.contains('|');
+    entry.unionResult = argumentMask(entry.result) == RWKERNEL_XVALUE || entry.result.contains('|');
     for (unsigned i = 1; i <= count; ++i) {
         auto type = library.parameter(base, -int(i));
-        argumentMask(type);
-        entry.unions.push_back(type.contains('|'));
+        entry.unions.push_back(argumentMask(type) == RWKERNEL_XVALUE || type.contains('|'));
         entry.inputs.push_back(std::move(type));
     }
     if (std::ranges::none_of(kernel.sources, [&](const auto &item) { return item.first == dependency; }))
@@ -252,6 +252,32 @@ void analyzeMapMember(const Library &library, Kernel &kernel, Instruction &step)
     bindScalarType(step.reads[1], "int64", -2);
 }
 
+void Library::checkReadType(Kernel &kernel, Operand &operand, const string &declared) const {
+    const auto &value = operand.type;
+    if (declared == "[]bit" || declared == value) return;
+    uint64_t required;
+    auto record = [](void *context, const uint8_t *name, size_t length, const uint8_t *parent, size_t size) {
+        auto &parents = static_cast<Kernel *>(context)->typeParents;
+        string key(reinterpret_cast<const char *>(name), length);
+        std::string_view type(reinterpret_cast<const char *>(parent), size);
+        return parents.try_emplace(std::move(key), type).first->second == type;
+    };
+    int check = kvlangLayoutReadConstraint(layout, declared.c_str(), value.c_str(), &required, &kernel, record);
+    requireFusion(check >= 0, "cannot prove " + declared + " from " + value + " without a concrete shape");
+    if (check != KVLANG_READ_PROVEN) operand.requiredSize = required;
+    if (check == KVLANG_READ_PACKED_BITS) operand.measurement = Measurement::BitsToBytes;
+}
+
+void Library::bindMeasurement(Kernel &kernel, Operand &operand, const string &declared, Measurement unit) const {
+    if (operand.name == "_") return;
+    auto type = loopInput(operand.type);
+    requireFusion(!rwkernel_group_binding(type), "a group has no single payload");
+    requireFusion(type || utf32Literal(operand) || (!operand.isMember() && operand.name.starts_with("*[0,-")),
+                  "no payload view for " + operand.type);
+    if (type != RWKERNEL_BODY_LENGTH) operand.measurement = unit;
+    checkReadType(kernel, operand, declared);
+}
+
 void analyzeOperation(const Library &library, Kernel &kernel, Instruction &step) {
     auto &name = step.target;
     auto count = step.reads.size();
@@ -266,6 +292,17 @@ void analyzeOperation(const Library &library, Kernel &kernel, Instruction &step)
     if (name == "_isnullptr") {
         requireFusion(count == 1, "isnullptr requires one parameter");
         bindScalarType(step.writes.front(), "bool");
+        return;
+    }
+    if (name == "xvalue/_bodylen") {
+        string base = "/lib/" + name;
+        requireFusion(count == 1 && library.implementationTarget(name) == "slot" &&
+                          library.text(base, "def rwkernel") == string("\1\0\1\0\0", 5) &&
+                          library.parameter(base, -1) == "[]bit" && library.parameter(base, 1) == "int64",
+                      "expected xvalue/_bodylen([]bit) -> (int64)");
+        library.bindBuiltin(kernel, name);
+        library.bindMeasurement(kernel, step.reads.front(), "[]bit", Measurement::Bytes);
+        bindScalarType(step.writes.front(), "int64", 1);
         return;
     }
     if (arrayRead(name) || name == "ndarray/_set") return arrayAccess(library, kernel, step);

@@ -23,6 +23,13 @@ pub fn compile(kv: &mut Kv, src: &str) -> Result<Vec<String>, String> {
     let file = &checked.file;
 
     let mut inits: Vec<String> = Vec::new();
+    for declaration in &file.types {
+        let path = keytree::lib_func(&declaration.pkg, &declaration.name);
+        let parent = format!("\0{}\0", declaration.parent);
+        if kv.get_one(&path).is_empty() {
+            ffi::xvalue_to_wire(kv, &path, kvkind::KIND_DEF_LANGTYPE, parent.as_bytes())?;
+        }
+    }
     for decl in &file.structs {
         write_struct_decl(kv, decl)?;
     }
@@ -51,6 +58,8 @@ pub struct AnalyzedFunc {
     slot_types: Vec<Vec<String>>,
     slots: HashMap<String, String>,
     string_literals: HashMap<(usize, usize), String>,
+    literal_bodies: HashMap<usize, (String, Vec<u8>)>,
+    local_types: LocalTypes,
 }
 
 pub struct CheckedFile {
@@ -114,6 +123,7 @@ enum Definition {
     Rwfunc(usize),
     Initializer,
     Structure,
+    Type,
 }
 
 type UnitNames = HashMap<String, Definition>;
@@ -143,6 +153,9 @@ fn unit_names(file: &ast::File) -> Result<UnitNames, String> {
         let role = if function.declaration.is_none() { Definition::Initializer } else { Definition::Rwfunc(index) };
         define(&function.pkg, &function.sig.name, role)?;
     }
+    for declaration in &file.types {
+        define(&declaration.pkg, &declaration.name, Definition::Type)?;
+    }
     for structure in &file.structs {
         define(&structure.pkg, structure.name.trim_end_matches('/'), Definition::Structure)?;
     }
@@ -153,9 +166,55 @@ struct Externals<'a> {
     store: Option<&'a Kv>,
     cache: HashMap<String, Option<StoreCallee>>,
     structures: lower::StructTable,
+    parents: HashMap<String, String>,
+}
+
+pub(crate) fn stored_parent(store: Option<&Kv>, name: &str) -> Option<String> {
+    let wire = store?.get_one(&keytree::lib_symbol(name));
+    if ffi::wire_langtype(&wire).as_deref() != Some(kvkind::KIND_DEF_LANGTYPE) { return None; }
+    Some(kvkind::def_param_full(&wire)?.ty)
 }
 
 impl Externals<'_> {
+    fn parent(&self, name: &str) -> Option<String> {
+        self.parents.get(name).cloned().or_else(|| stored_parent(self.store, name))
+    }
+
+    fn order_types(&self, declarations: &mut Vec<ast::TypeDecl>) -> Result<(), String> {
+        let names: Vec<_> = declarations.iter().map(ast::TypeDecl::qualified_name).collect();
+        let mut pending: HashMap<_, _> = names.iter().zip(declarations.drain(..)).collect();
+        let mut ready = std::collections::HashSet::new();
+        for name in &names {
+            let start = declarations.len();
+            let mut current = name;
+            while let Some(declaration) = pending.remove(current) {
+                let parent = &self.parents[current];
+                if let Some(format) = builtin::float_format(current) {
+                    let expected = format!("[{}]bit", format.width);
+                    if parent != &expected { return Err(format!("def {current} 必须直接继承 {expected}")); }
+                }
+                if let Some(existing) = stored_parent(self.store, current) {
+                    if existing != *parent {
+                        return Err(format!("{current} 已继承 {existing}，不能改为 {parent}"));
+                    }
+                }
+                declarations.push(declaration);
+                current = parent;
+            }
+            if !ready.contains(current) {
+                if self.parents.contains_key(current) {
+                    return Err(format!("def {name}: 循环继承 {current}"));
+                }
+                crate::langtype::representation(current, |name| self.parent(name), |_| {})
+                    .map_err(|error| format!("def {name}: {error}"))?;
+            }
+            let branch = &mut declarations[start..];
+            branch.reverse();
+            ready.extend(branch.iter().map(ast::TypeDecl::qualified_name));
+        }
+        Ok(())
+    }
+
     fn resolve_structure(&mut self, ty: &str, unit: &UnitNames) -> Result<(), String> {
         if let Some(value) = lower::container_value(ty) {
             return self.resolve_structure(&value, unit);
@@ -187,7 +246,7 @@ impl Externals<'_> {
         for parameter in function.sig.params.iter().chain(&function.sig.returns) {
             self.resolve_structure(&parameter.ty, unit)?;
         }
-        let diagnostics = lower::check_group_names(Some(&function.sig), &function.body, &self.structures);
+        let diagnostics = lower::check_key_types(Some(&function.sig), &function.body, &self.structures);
         if !diagnostics.is_empty() {
             return Err(refuse_with_diagnostics(&diagnostics, "type"));
         }
@@ -215,7 +274,7 @@ fn inplace_callee(name: &str, unit: &UnitNames, ext: &mut Externals) -> lower::I
     let name = name.strip_prefix("/lib/").unwrap_or(name);
     match unit.get(name) {
         Some(Definition::Rwfunc(index)) => return lower::InplaceCallee::Unit(*index),
-        Some(Definition::Initializer | Definition::Structure) => unreachable!(),
+        Some(Definition::Initializer | Definition::Structure | Definition::Type) => unreachable!(),
         None => {}
     }
     match ext.get(name) {
@@ -243,6 +302,10 @@ fn step_callee(op: &str, unit: &UnitNames) -> crash_resume::Callee {
     }
 }
 
+fn physical_local(name: &str) -> &str {
+    name.split_once('<').map_or(name, |(local, _)| local)
+}
+
 fn local_slot_types(a: &AnalyzedFunc) -> HashMap<String, String> {
     let mut types = HashMap::new();
     for (instruction, slot_types) in a.seq.iter().zip(&a.slot_types) {
@@ -253,7 +316,7 @@ fn local_slot_types(a: &AnalyzedFunc) -> HashMap<String, String> {
             if kind.is_empty() || !lower::slot_is_plain_name(name) {
                 continue;
             }
-            let (initial_type, created) = types.entry(name.clone()).or_insert_with(|| (kind.clone(), allocates));
+            let (initial_type, created) = types.entry(physical_local(name).to_owned()).or_insert_with(|| (kind.clone(), allocates));
             if initial_type != kind || (allocates && !*created) {
                 initial_type.clear();
             }
@@ -285,12 +348,17 @@ fn crash_resume_input(
                 if inst.operand_kind.starts_with('*') {
                     reads[0] = inst.expr.as_ref().unwrap().val.clone();
                 }
+                if !a.local_types.is_empty() {
+                    for slot in &mut reads {
+                        if !slot.starts_with('"') { slot.truncate(physical_local(slot).len()); }
+                    }
+                }
                 let sem = symbol::semantic_rwkernel_name(&op);
                 let callee = step_callee(&sem, unit);
                 crash_resume::StepInput {
                     op: sem,
                     reads,
-                    writes: inst.writes.clone(),
+                    writes: inst.writes.iter().map(|name| physical_local(name).to_owned()).collect(),
                     write_types: slot_types.clone(),
                     callee,
                 }
@@ -358,6 +426,7 @@ fn resolve_source_instruction_names(
         ast::CallKind::Rwfunc => {
             match unit.get(name) {
                 Some(Definition::Initializer) => return Err(format!("{name} 是初始化入口，不能作为普通函数调用")),
+                Some(Definition::Type) => return Err(format!("{name} 是类型，不能作为普通函数调用")),
                 Some(Definition::Structure) => return Err(format!("{name}/ 是结构体，不能作为普通函数调用")),
                 None if external.store.is_some() && !matches!(external.get(name), Some(StoreCallee::Rwfunc(_))) =>
                     return Err(undefined_call(name)),
@@ -442,10 +511,13 @@ pub fn check_library_names(
         if key == "/lib/vthread/_abskey" || key == "/lib/vthread/abskey" {
             return Err(format!("{key} 是栈取址指令的保留名称"));
         }
+        if matches!(key.as_str(), "/lib/xvalue/_setlangtype" | "/lib/xvalue/setlangtype") {
+            return Err(format!("{key} 是原地重解释指令的保留名称"));
+        }
         let mut path = key.as_str();
         let mut role = kind;
         while path != keytree::LIB_ROOT {
-            let address = if role == kvkind::KIND_DEF_RWKERNEL { path.to_owned() } else { format!("{path}/") };
+            let address = if matches!(role, kvkind::KIND_DEF_RWKERNEL | kvkind::KIND_DEF_LANGTYPE) { path.to_owned() } else { format!("{path}/") };
             if let Some(known) = names.insert(address.clone(), role) {
                 if known != role {
                     return Err(format!("{path} 同时声明为 {known} 和 {role}"));
@@ -458,7 +530,12 @@ pub fn check_library_names(
             if let Some(kv) = store {
                 let stored = kv.langtype_of(&address);
                 let existing = match stored.as_str() {
-                    kind @ (kvkind::KIND_DEF_STRUCT | kvkind::KIND_RWFUNC | kvkind::KIND_DEF_RWKERNEL) => kind,
+                    _ if role == kvkind::KIND_DEF_LANGTYPE && matches!(kv.langtype_of(&format!("{path}/")).as_str(),
+                        kvkind::KIND_DEF_STRUCT | kvkind::KIND_RWFUNC) => "rwfunc 或结构体",
+                    _ if matches!(role, kvkind::KIND_DEF_STRUCT | kvkind::KIND_RWFUNC)
+                        && kv.langtype_of(path) == kvkind::KIND_DEF_LANGTYPE => kvkind::KIND_DEF_LANGTYPE,
+                    kind @ (kvkind::KIND_DEF_STRUCT | kvkind::KIND_RWFUNC | kvkind::KIND_DEF_RWKERNEL | kvkind::KIND_DEF_LANGTYPE) => kind,
+                    kind if role == kvkind::KIND_DEF_LANGTYPE && !kind.is_empty() => kind,
                     _ if role != "lib" && address.ends_with('/') && !kv.list(&address, false, true).is_empty() => "lib",
                     _ => role,
                 };
@@ -499,7 +576,7 @@ fn analyze_file(
     src: &str,
     store: Option<&Kv>,
 ) -> Result<CheckedFile, String> {
-    let (mut file, mut diags) = parser::parse_code(src)?;
+    let (mut file, mut diags) = parser::parse_in_library(src, store)?;
     if parser::has_errors(&diags) {
         return Err(refuse_with_diagnostics(&diags, "parse"));
     }
@@ -512,9 +589,13 @@ fn analyze_file(
         store,
         cache: HashMap::new(),
         structures,
+        parents: file.types.iter().map(|declaration| (declaration.qualified_name(), declaration.parent.clone())).collect(),
     };
-    for field in file.structs.iter().flat_map(|declaration| &declaration.fields) {
+    ext.order_types(&mut file.types)?;
+    for field in file.structs.iter_mut().flat_map(|declaration| &mut declaration.fields) {
         ext.resolve_structure(&field.ty, &unit)?;
+        field.body = lower::field_body(&field.ty, field.default.as_ref(), |name| ext.parent(name))
+            .map_err(|error| format!("struct field {:?}: {error}", field.name))?.into();
     }
     let mut normalized_functions = file.funcs.clone();
     for function in &mut normalized_functions {
@@ -522,7 +603,7 @@ fn analyze_file(
     }
     let mut body = file.init_body.clone();
     body.extend(file.top_level_calls.iter().cloned().map(Stmt::Instruction));
-    diags.extend(lower::check_group_names(None, &body, &ext.structures));
+    diags.extend(lower::check_key_types(None, &body, &ext.structures));
     resolve_source_instruction_body(&mut body, &mut 0, &unit, &mut ext)?;
     let structs = std::mem::take(&mut ext.structures);
     order_structures(&mut file.structs, &structs)?;
@@ -570,6 +651,7 @@ fn analyze_file(
     if funcs.is_empty()
         && top_init.is_none()
         && file.structs.is_empty()
+        && file.types.is_empty()
     {
         return Err("no executable code found".to_string());
     }
@@ -577,7 +659,9 @@ fn analyze_file(
         .map(|a| (keytree::lib_func(&a.pkg, &a.func.sig.name), kvkind::KIND_RWFUNC));
     let structures = file.structs.iter()
         .map(|d| (keytree::lib_func(&d.pkg, d.name.trim_end_matches('/')), kvkind::KIND_DEF_STRUCT));
-    check_library_names(ext.store, functions.chain(structures))?;
+    let types = file.types.iter()
+        .map(|d| (keytree::lib_func(&d.pkg, &d.name), kvkind::KIND_DEF_LANGTYPE));
+    check_library_names(ext.store, functions.chain(structures).chain(types))?;
     Ok(CheckedFile {
         file,
         structs,
@@ -646,11 +730,20 @@ fn analyze_func(
     external: &mut Externals,
     inplace_diags: Vec<crate::scanner::Diagnostic>,
 ) -> Result<AnalyzedFunc, String> {
-    let annotated = lower::declared_annotated_names(func);
+    let mut annotated = lower::declared_annotated_names(func);
     let mut diags = Vec::new();
     lower::check_for_shadowing(func, &mut diags);
     diags.extend(inplace_diags);
     let mut fn_ = lower::lower_func(func, structs, sigs)?;
+    let mut slot_coord = parameter_coordinates(&fn_.sig);
+    let mut seq = Vec::new();
+    let mut labels = HashMap::new();
+    collect_insts(fn_.body, &mut seq, &mut labels).map_err(|error| format!("{}: {error}", fn_.sig.name))?;
+    let local_types = specialize_local_types(
+        &mut seq, &labels, fn_.declaration.is_some(), sigs, external, &mut slot_coord,
+    ).map_err(|error| format!("{}: {error}", fn_.sig.name))?;
+    fn_.body = seq.into_iter().map(Stmt::Instruction).collect();
+    annotated.extend(slot_coord.iter().filter(|(_, name)| !name.starts_with('*')).map(|(alias, _)| alias.clone()));
     let type_map = lower::infer_types(&fn_, structs);
     let declared = lower::declared_langtypes_by_origin(&fn_);
     let type_sets = lower::infer_type_sets(&fn_, structs);
@@ -666,14 +759,13 @@ fn analyze_func(
     for d in &diags {
         eprintln!("{}", d.string());
     }
-    let mut seq: Vec<Instruction> = Vec::new();
-    let mut labels: HashMap<String, i32> = HashMap::new();
-    collect_insts(&fn_.body, &mut seq, &mut labels)
-        .map_err(|e| format!("{}: {e}", fn_.sig.name))?;
-    check_jumps(&seq, &labels).map_err(|e| format!("{}: {e}", fn_.sig.name))?;
+    let mut seq: Vec<_> = std::mem::take(&mut fn_.body).into_iter().map(|statement| {
+        let Stmt::Instruction(instruction) = statement else { unreachable!() };
+        instruction
+    }).collect();
     let mut string_literals = HashMap::new();
+    let mut literal_bodies = HashMap::new();
     let mut slot_types: Vec<Vec<String>> = Vec::with_capacity(seq.len());
-    let mut slot_coord = parameter_coordinates(&fn_.sig);
     annotate_slot_types(
         &mut seq,
         &declared,
@@ -714,7 +806,11 @@ fn analyze_func(
                 write_slot_type(inst, index, write, &param_langtype, &source_langtypes, &declared,
                                 &declared_source, &type_sets, structs, &stable)
             }).collect();
-            check_call_arguments(inst, sigs, external, &mut bind_string, slot_type, &mut outputs).map_err(at)?;
+            if let Some(literal) = typed_literal(inst, &outputs, external).map_err(at)? {
+                literal_bodies.insert(row, literal);
+            } else {
+                check_call_arguments(inst, sigs, external, &mut bind_string, slot_type, &mut outputs).map_err(at)?;
+            }
             let (_, reads) = inst.flat();
             for slot in reads.iter().chain(&inst.writes) {
                 if slot_coord.contains_key(slot) || slot.starts_with('"') || slot == "_" { continue; }
@@ -774,6 +870,8 @@ fn analyze_func(
         slot_types,
         slots: slot_coord,
         string_literals,
+        literal_bodies,
+        local_types,
         crash_resume: None,
     })
 }
@@ -943,6 +1041,11 @@ fn collect_funcs(
         let key = format!("{prefix}{base}");
         let v = kv.get_one(&key);
         let kind = ffi::wire_langtype(&v);
+        if kind.as_deref() == Some(kvkind::KIND_DEF_LANGTYPE) {
+            if let Some(parent) = kvkind::def_param_full(&v) {
+                decls.push(format!("{key} def {sub_pkg} {}", parent.ty));
+            }
+        }
         if kv.langtype_of(&dir_sub) == kvkind::KIND_DEF_STRUCT {
             decls.push(format!("{dir_sub} def {sub_pkg}/"));
             let mut fields = Vec::new();
@@ -1077,7 +1180,7 @@ fn write_parameters(kv: &mut Kv, base: &str, signature: &FuncSig) -> Result<(), 
         kv.mkindex(&directory[..=end])?;
     }
     let table = kv.coordinates(&directory)?;
-    visit_parameters(signature, |key, kind, bytes| table.write(key, kind, bytes))
+    visit_parameters(signature, |key, kind, bytes| table.write(key, kind, bytes, None))
 }
 
 fn visit_parameters(
@@ -1372,7 +1475,7 @@ fn visit_source_contents(
     expected: Option<&str>,
     mut emit: impl FnMut(u32, i32, Cell) -> Result<(), String>,
 ) -> Result<bool, String> {
-    let (mut file, diagnostics) = parser::parse_code(source)?;
+    let (mut file, diagnostics) = parser::parse_in_library(source, Some(library))?;
     if let Some(error) = diagnostics.iter().find(|item| !item.info && !item.warn) {
         return Err(error.string());
     }
@@ -1381,7 +1484,7 @@ fn visit_source_contents(
     };
     let signature = &function.sig;
     if !function.pkg.is_empty() || function.declaration.is_none()
-        || !file.structs.is_empty()
+        || !file.structs.is_empty() || !file.types.is_empty()
         || !file.init_body.is_empty() || !file.top_level_calls.is_empty()
     {
         return Err(format!("expected only rwfunc {name}"));
@@ -1394,7 +1497,7 @@ fn visit_source_contents(
     let unit = UnitNames::from([(name.to_owned(), Definition::Rwfunc(0))]);
     let loop_candidate = may_loop(&function.body);
     let mut signatures = HashMap::from([(name.to_string(), signature.clone())]);
-    let mut external = Externals { store: Some(library), cache: HashMap::new(), structures: HashMap::new() };
+    let mut external = Externals { store: Some(library), cache: HashMap::new(), structures: HashMap::new(), parents: HashMap::new() };
     external.resolve_function(function, &unit)?;
     external.add_signatures(&mut signatures);
     let structures = std::mem::take(&mut external.structures);
@@ -1447,6 +1550,14 @@ fn visit_instructions(
     }
 
     for (i, inst) in seq.iter().enumerate() {
+        if let Some((kind, body)) = a.literal_bodies.get(&i) {
+            let row = i as u32 + 1;
+            let target = param_slot(param_coord, &inst.writes[0]);
+            emit(row, 0, Cell::Call(false, "_copy", 1, 1, 0, inst.pos))?;
+            emit(row, -1, Cell::Literal(kind, body))?;
+            emit(row, 1, Cell::Slot(target, &a.slot_types[i][0], 0))?;
+            continue;
+        }
         visit_instruction(
             |column, cell| emit(i as u32 + 1, column, cell),
             |column| a.string_literals.get(&(i, column)).map(String::as_str),
@@ -1596,9 +1707,11 @@ fn matching_tables(kv: &Kv, base: &str, function: &AnalyzedFunc, structs: &lower
         let table = kv.coordinates(&directory)?;
         let mut same = true;
         let mut count = 0;
-        let compare = |[row, column]: [i32; 2], kind: &str, bytes: &[u8]| {
+        let compare = |coordinate @ [row, column]: [i32; 2], kind: &str, bytes: &[u8]| {
             count += 1;
-            same &= matches_cell(&table.read(row, column), kind, bytes);
+            let wire = table.read(row, column);
+            same &= matches_cell(&wire, kind, bytes) && (params || ffi::local_type_plan(&wire) ==
+                function.local_types.get(&coordinate).map(Vec::as_slice));
             Ok(())
         };
         if params { visit_parameters(signature, compare)? } else { visit_text(function, structs, compare)? }
@@ -1658,7 +1771,9 @@ fn write_func(
             .map_err(werr)?;
     }
     let table = kv.coordinates(&text_dir)?;
-    visit_text(a, structs, |key, kind, bytes| table.write(key, kind, bytes)).map_err(werr)?;
+    visit_text(a, structs, |key, kind, bytes| {
+        table.write(key, kind, bytes, a.local_types.get(&key).map(Vec::as_slice))
+    }).map_err(werr)?;
     let labels = &a.labels;
     if !labels.is_empty() {
         kv.mkindex(&keytree::lib_labels_dir(pkg, &fn_.sig.name))
@@ -1720,6 +1835,7 @@ pub fn declare_rwkernel(kv: &mut Kv, signature: &FuncSig, registering: bool) -> 
 }
 
 pub fn unchanged_declaration(kv: &Kv, signature: &FuncSig, registering: bool) -> Result<bool, String> {
+    signature.check_bit_writes()?;
     let opcode = signature.name.as_str();
     if !symbol::rwkernel_instruction_has_prefix(opcode) || symbol::rwkernel_instruction_basename(opcode) == "_" {
         return Err(format!("{opcode}: 读写码名称末段必须以 _ 开头且不能仅为 _"));
@@ -1772,13 +1888,13 @@ pub fn publish_definition(kv: &mut Kv, name: &str, source: &str) -> Result<(), S
 }
 
 fn collect_insts(
-    body: &[Stmt],
+    body: Vec<Stmt>,
     seq: &mut Vec<Instruction>,
     labels: &mut HashMap<String, i32>,
 ) -> Result<(), String> {
     for st in body {
         match st {
-            Stmt::Instruction(s) => seq.push(s.clone()),
+            Stmt::Instruction(s) => seq.push(s),
             Stmt::Scope(s) => {
                 if s.label.is_empty() {
                     return Err("block with empty label".to_string());
@@ -1797,7 +1913,7 @@ fn collect_insts(
                     ));
                 }
                 labels.insert(s.label.clone(), start);
-                collect_insts(&s.body, seq, labels)?;
+                collect_insts(s.body, seq, labels)?;
                 let terminated =
                     (seq.len() as i32) >= start && seq.last().is_some_and(inst_is_terminator);
                 if s.synthetic && !terminated {
@@ -1818,26 +1934,187 @@ fn collect_insts(
     Ok(())
 }
 
-fn check_jumps(seq: &[Instruction], labels: &HashMap<String, i32>) -> Result<(), String> {
-    for inst in seq {
-        let (op, reads) = inst.flat();
-        let label_reads: &[usize] = match op.as_str() {
-            "goto" if reads.len() == 1 => &[0],
-            "branch" if reads.len() == 3 => &[1, 2],
-            "goto" | "branch" => {
-                return Err(format!(
-                    "{op} expects {} read(s), got {}",
-                    if op == "goto" { 1 } else { 3 },
-                    reads.len()
-                ))
+fn jump_columns(operation: &str, count: usize) -> Result<&'static [usize], String> {
+    match operation {
+        "goto" if count == 1 => Ok(&[0]),
+        "branch" if count == 3 => Ok(&[1, 2]),
+        "goto" | "branch" => Err(format!("{operation} expects {} read(s), got {count}", if operation == "goto" { 1 } else { 3 })),
+        _ => Ok(&[]),
+    }
+}
+
+fn langtype_error(instruction: &Instruction, message: impl std::fmt::Display) -> String {
+    format!("{}:{}: xvalue/_setlangtype: {message}", instruction.pos.line, instruction.pos.col)
+}
+
+fn rename_local(expression: &mut Expr, name: &str, alias: &str) {
+    if expression.is_leaf() && expression.quote == 0 && expression.val == name {
+        alias.clone_into(&mut expression.val);
+    }
+    let operands = match expression.op.as_str() {
+        "branch" | ast::MEMBER_READ_OP => &mut expression.args[..1],
+        "goto" => return,
+        _ => &mut expression.args[..],
+    };
+    for argument in operands { rename_local(argument, name, alias); }
+}
+
+type LocalTypes = HashMap<[i32; 2], Vec<u8>>;
+
+fn concrete_local(declared: &str, expression: &Expr) -> String {
+    let Some(element) = declared.strip_prefix("[]").or_else(|| declared.strip_prefix("[+]")) else {
+        return declared.to_owned();
+    };
+    if expression.is_array_literal() || expression.op == "ndarray/fill" {
+        return format!("[{}]{element}", expression.args.len());
+    }
+    if expression.lit == ast::LitKind::LitString {
+        let length = if element == "char/utf32" { expression.val.chars().count() } else { expression.val.len() };
+        return format!("[{length}]{element}");
+    }
+    declared.to_owned()
+}
+
+fn specialize_local(
+    name: &str, sequence: &mut [Instruction], rows: &[usize], successors: &[[Option<usize>; 2]],
+    signatures: &lower::SigTable, external: &Externals, coordinates: &mut HashMap<String, String>, types: &mut LocalTypes,
+) -> Result<(), String> {
+    #[derive(Clone, Copy, Default)]
+    struct Local { kind: usize, addressed: bool, change: Option<usize> }
+    let mut entries: Vec<Option<Local>> = vec![None; rows.len()];
+    let mut pending = vec![(0, Local::default())];
+    let mut kinds = vec![String::new()];
+    let mut versions = vec![0; rows.len()];
+    while let Some((index, mut local)) = pending.pop() {
+        let row = rows[index];
+        let instruction = &sequence[row];
+        let error = |message: String| langtype_error(instruction, format!("{name}: {message}"));
+        if let Some(earlier) = entries[index] {
+            if earlier.kind != local.kind {
+                let origin = local.change.or(earlier.change).unwrap_or(row);
+                return Err(langtype_error(&sequence[origin], format!(
+                    "{name}: 控制流汇合或回边类型不一致，{:?} 和 {:?}", kinds[earlier.kind], kinds[local.kind]
+                )));
             }
-            _ => continue,
+            if earlier.addressed || !local.addressed { continue; }
+        }
+        entries[index] = Some(local);
+        let (operation, reads) = instruction.flat();
+        let operands = match operation.as_str() {
+            "branch" => &reads[..1], "goto" => &reads[..0], _ => &reads[..],
         };
-        for &j in label_reads {
-            resolve_label(labels, &reads[j], &op)?;
+        let reading = operands.iter().any(|value| value == name);
+        let writing = instruction.writes.iter().position(|value| value == name);
+        if reading && local.kind == 0 { return Err(error("读取前未初始化".into())); }
+        if reading && operation == ast::ABSOLUTE_STACK_KEY_OP { local.addressed = true; }
+        if let Some(column) = writing {
+            let declared = instruction.write_types.get(column).map_or("", String::as_str);
+            let current = &kinds[local.kind];
+            let target = if instruction.changes_langtype() {
+                if local.kind == 0 { return Err(error("必须先初始化局部键".into())); }
+                if local.addressed { return Err(error("已取址，不能改变类型".into())); }
+                local.change = Some(row);
+                let target = super::langtype::reinterpret_target(current, declared);
+                if !super::langtype::can_reinterpret(current, &target, |key| external.parent(key), None) {
+                    return Err(error(format!("{current} 与 {declared} 的编码位宽、存储布局或形状不一致")));
+                }
+                target
+            } else if local.kind == 0 {
+                let expression = instruction.expr.as_ref().unwrap();
+                let inplace = lower::sig_lookup(signatures, expression)
+                    .and_then(|signature| signature.returns.get(column)).is_some_and(|parameter| parameter.inplace);
+                if inplace || crash_resume::op_spec(&operation).is_some_and(|effect| effect.write == crash_resume::WriteMode::Partial) {
+                    return Err(error("原地或部分写入不能初始化局部键".into()));
+                }
+                if declared.is_empty() { return Err(error("初始化需声明具体类型".into())); }
+                let target = concrete_local(declared, expression);
+                if target.starts_with('[') && !lower::is_fixed_width_array(&target) {
+                    return Err(error("改型前需确定数组形状".into()));
+                }
+                target
+            } else {
+                if !declared.is_empty() && !lower::value_matches(declared, current) {
+                    return Err(error(format!("已声明为 {current}，不能直接改为 {declared}")));
+                }
+                current.clone()
+            };
+            local.kind = kinds.iter().position(|kind| *kind == target).unwrap_or_else(|| {
+                kinds.push(target);
+                kinds.len() - 1
+            });
+        }
+        if reading || writing.is_some() { versions[index] = local.kind; }
+        for &next in successors[row].iter().flatten() {
+            let target = rows.partition_point(|&row| row < next);
+            if target < rows.len() { pending.push((target, local)); }
+        }
+    }
+    let longest = kinds.iter().map(|kind| kind.len()).max().unwrap_or(0);
+    let capacity = u16::try_from(longest).map_err(|_| format!("{name}: langtype 超长"))?;
+    for ((&row, entry), version) in rows.iter().zip(entries).zip(versions) {
+        let instruction = &mut sequence[row];
+        if let Some(column) = instruction.writes.iter().position(|output| output == name) {
+            let Some(entry) = entry else {
+                return Err(langtype_error(instruction, format!("无法证明不可达位置 {name} 的类型")));
+            };
+            if instruction.changes_langtype() || entry.kind == 0 {
+                let mut metadata = capacity.to_le_bytes().to_vec();
+                metadata.extend_from_slice(kinds[entry.kind].as_bytes());
+                types.insert([row as i32 + 1, column as i32 + 1], metadata);
+            }
+            instruction.write_types.resize(instruction.writes.len(), String::new());
+            instruction.write_types[column].clone_from(&kinds[version]);
+        }
+        if version <= 1 { continue; }
+        let alias = format!("{name}<{version}>");
+        coordinates.entry(alias.clone()).or_insert_with(|| name.to_owned());
+        if let Some(expression) = &mut instruction.expr { rename_local(expression, name, &alias); }
+        for output in &mut instruction.writes {
+            if output == name { output.clone_from(&alias); }
         }
     }
     Ok(())
+}
+
+fn specialize_local_types(
+    sequence: &mut [Instruction], labels: &HashMap<String, i32>, ordinary: bool,
+    signatures: &lower::SigTable, external: &Externals, coordinates: &mut HashMap<String, String>,
+) -> Result<LocalTypes, String> {
+    let mut types = LocalTypes::new();
+    let mut accesses = std::collections::BTreeMap::new();
+    for instruction in sequence.iter().filter(|step| step.changes_langtype()) {
+        let invalid = || langtype_error(instruction, "只允许 xvalue/_setlangtype() -> 局部键:具体类型");
+        let ([name], [target]) = (&instruction.writes[..], &instruction.write_types[..]) else { return Err(invalid()) };
+        if !ordinary || instruction.arrow_left || !lower::slot_is_plain_name(name)
+            || name == "_" || name.ends_with('/') || coordinates.contains_key(name) || target.is_empty()
+        {
+            return Err(invalid());
+        }
+        accesses.entry(name.clone()).or_insert_with(Vec::new);
+    }
+    let mut successors = Vec::new();
+    let mut control = Vec::new();
+    for (row, instruction) in sequence.iter().enumerate() {
+        let (operation, reads) = instruction.flat();
+        let mut next = [None, None];
+        if !inst_is_terminator(instruction) && row + 1 < sequence.len() { next[0] = Some(row + 1); }
+        for (index, &column) in jump_columns(&operation, reads.len())?.iter().enumerate() {
+            next[index] = Some(resolve_label(labels, &reads[column], &operation)? as usize - 1);
+        }
+        if accesses.is_empty() { continue; }
+        successors.push(next);
+        if inst_is_terminator(instruction) { control.push(row); }
+        for key in reads.iter().chain(&instruction.writes) {
+            if let Some(rows) = accesses.get_mut(key) { rows.push(row); }
+        }
+    }
+    for (name, mut rows) in accesses {
+        rows.extend_from_slice(&control);
+        rows.sort_unstable();
+        rows.dedup();
+        specialize_local(&name, sequence, &rows, &successors, signatures, external, coordinates, &mut types)?;
+    }
+    Ok(types)
 }
 
 fn to_wire(ty: &str) -> String {
@@ -2000,7 +2277,7 @@ fn expr_slot_type(
         return lower::call_result_type(&expr.op, &argument_types, &argument_literals);
     };
     let first = sig.returns.first()?;
-    if matches!(first.ty.as_str(), "" | "struct") || first.ty.contains('|') {
+    if matches!(first.ty.as_str(), "" | "struct" | "[]bit") || first.ty.contains('|') {
         return None;
     }
     Some(first.ty.clone())
@@ -2192,6 +2469,39 @@ fn map_member_path(kind: &str, member: &str) -> Result<String, String> {
     Ok(ffi::pointer_text(&encoded)[1..].to_string())
 }
 
+fn typed_literal(
+    instruction: &Instruction, outputs: &[String], external: &Externals,
+) -> Result<Option<(String, Vec<u8>)>, String> {
+    let ([target], Some(expression)) = (outputs, instruction.expr.as_ref()) else { return Ok(None) };
+    if instruction.writes[0] == "_" { return Ok(None); }
+    let literal = match &expression.args[..] {
+        [argument] if expression.call_kind == ast::CallKind::Rwkernel && expression.call_name() == "_copy" => argument,
+        _ => expression,
+    };
+    let accepts_literal = |kind: &str| kind == "bool" || builtin::is_int_kind(kind)
+        || builtin::float_format(kind).is_some() || super::langtype::named_element(kind).is_some();
+    let mut kind = target.clone();
+    if literal.is_array_literal() {
+        let Some((shape, element)) = target.split_once(']') else { return Ok(None) };
+        if matches!(element, "int64" | "float64") || !accepts_literal(element) {
+            return Ok(None);
+        }
+        if matches!(shape, "[" | "[+") {
+            kind = format!("[{}]{element}", literal.args.len());
+        }
+        if literal.op == "[]" && literal.args.is_empty() && kind.starts_with("[0]") {
+            return Ok(Some((kind, Vec::new())));
+        }
+    } else if !literal.is_leaf() || !matches!(literal.lit, ast::LitKind::LitInt | ast::LitKind::LitFloat | ast::LitKind::LitBool)
+        || !accepts_literal(target)
+    {
+        return Ok(None);
+    }
+    let bytes = lower::field_body(&kind, Some(literal), |name| external.parent(name))
+        .map_err(|error| format!("TypeError: {kind}: {error}"))?;
+    Ok(Some((kind, bytes)))
+}
+
 fn check_call_arguments(
     instruction: &Instruction,
     signatures: &lower::SigTable,
@@ -2207,10 +2517,10 @@ fn check_call_arguments(
     for (index, key) in instruction.writes.iter().enumerate() {
         if key == "_" { continue; }
         if reads.contains(key) {
-            return Err(format!("{name}: key {key} cannot be both input and output. Use one inplace output"));
+            return Err(format!("{name}: key {} cannot be both input and output. Use one inplace output", physical_local(key)));
         }
         if instruction.writes[..index].contains(key) {
-            return Err(format!("{name}: duplicate write key {key} at output {}", index + 1));
+            return Err(format!("{name}: duplicate write key {} at output {}", physical_local(key), index + 1));
         }
     }
     if expression.op == ast::ABSOLUTE_STACK_KEY_OP {
@@ -2239,13 +2549,14 @@ fn check_call_arguments(
             };
             let actual = if key.starts_with('*') { lower::deref_value_type(&actual) } else { &actual };
             if !lower::value_matches(&expected, actual) {
-                return Err(format!("TypeError: map key {key} has type {actual}, expected {expected}"));
+                return Err(format!("TypeError: map key {} has type {actual}, expected {expected}", physical_local(key)));
             }
         }
     }
+    if !signatures.contains_key(&name) { external.get(&name); }
     let signature = match signatures.get(&name) {
         Some(signature) => signature,
-        None => match external.get(&name) {
+        None => match external.cache.get(&name).and_then(Option::as_ref) {
             Some(StoreCallee::DefRwkernel(signature) | StoreCallee::Rwfunc(signature)) => signature,
             None if reads.iter().chain(&instruction.writes).any(|slot| slot == "_") => {
                 return Err(format!("{name}: _ requires an optional parameter"));
@@ -2253,6 +2564,30 @@ fn check_call_arguments(
             None => return Ok(()),
         },
     };
+    if name == "_copy" {
+        let ([source], [target]) = (&reads[..], outputs) else {
+            return Err("_copy requires one input and one output".into());
+        };
+        if source == "_" || instruction.writes[0] == "_" {
+            return Err("_copy: _ requires an optional parameter".into());
+        }
+        let actual = if source.starts_with('"') && target.starts_with('[') && lower::is_string_kind(target) {
+            target.clone()
+        } else if let Some((kind, _)) = adapted_literal_slot(instruction, 0, source)? {
+            kind
+        } else {
+            let literal = lower::literal_slot_type(source);
+            if literal.is_empty() { slot_type(source) } else { literal }
+        };
+        let actual = if source.starts_with('*') { lower::deref_value_type(&actual) } else { &actual };
+        if target.is_empty() { actual.clone_into(target); }
+        if !lower::read_matches("[]bit", actual, false, |key| external.parent(key))
+            || !lower::value_matches(target, actual) || super::langtype::bit_width(target).is_some()
+        {
+            return Err(format!("_copy: TypeError: cannot copy {actual} to {target}, expected identical xvalue types"));
+        }
+        return Ok(());
+    }
     let count = signature.params.len();
     let fixed = count - usize::from(signature.dynamic());
     if reads.len() < fixed || (!signature.dynamic() && reads.len() != count) {
@@ -2295,7 +2630,7 @@ fn check_call_arguments(
         if actual.is_empty() {
             lower::check_group_name(read, expected)?;
         }
-        if !lower::value_matches(expected, actual) {
+        if !lower::read_matches(expected, actual, function, |name| external.parent(name)) {
             let label = if parameter.name.is_empty() { (index + 1).to_string() } else { parameter.name.clone() };
             return Err(format!("{name}: TypeError: cannot pass {actual} to {expected} (parameter {label})"));
         }
@@ -2315,24 +2650,27 @@ fn check_call_arguments(
         if parameter.inplace && result.split('|').any(|kind| kind.starts_with("[+]"))
             && !lower::deref_value_type(destination).starts_with("[+]")
         {
-            return Err(format!("{name}: TypeError: inplace {write} requires a variable-rank array [+]"));
+            return Err(format!("{name}: TypeError: inplace {} requires a variable-rank array [+]", physical_local(write)));
         }
         if result == "struct" {
             if !super::langtype::valid_structref(destination) {
-                return Err(format!("{name}: 写槽 {write} 必须声明具体结构体类型，例如 p/:Point/"));
+                return Err(format!("{name}: 写槽 {} 必须声明具体结构体类型，例如 p/:Point/", physical_local(write)));
             }
             continue;
         }
         let array = outputs[index].starts_with('[') && destination.starts_with('[') && !destination.contains('|');
-        let (constraint, binding) = if array && !result.contains('|') && lower::is_fixed_width_array(result) {
-            (destination, result)
-        } else {
-            (result, destination)
-        };
-        if !lower::value_matches(constraint, binding) {
-            return Err(format!("{name}: TypeError: cannot write {result} to {destination} (result {})", index + 1));
+        if lower::value_matches(result, destination) {
+            if array { destination.clone_into(&mut outputs[index]); }
+            continue;
         }
-        if array { outputs[index] = binding.to_owned(); }
+        if array && !parameter.inplace {
+            let mut shapes = result.split('|').filter(|kind| kind.starts_with('[') && lower::value_matches(destination, kind));
+            if let (Some(shape), None) = (shapes.next(), shapes.next()) {
+                shape.clone_into(&mut outputs[index]);
+                continue;
+            }
+        }
+        return Err(format!("{name}: TypeError: cannot write {result} to {destination} (result {})", index + 1));
     }
     Ok(())
 }
@@ -2431,7 +2769,7 @@ fn visit_instruction<'a>(
         }
         let ty = input_type(r);
         let literal_type = if opcode == "_copy" {
-            target_type.strip_prefix("[]").unwrap_or(target_type)
+            target_type
         } else {
             string_literal(j).unwrap_or("")
         };
@@ -2476,7 +2814,7 @@ fn adapted_literal_slot(instruction: &Instruction, index: usize, text: &str) -> 
         return Ok(Some((kind.to_owned(), ffi::binary_path(path)?)));
     }
     if !builtin::is_num_kind(kind) || !text.trim_start_matches('-').starts_with(|c: char| c.is_ascii_digit())
-        || builtin::is_float_kind(kind) != text.contains(['.', 'e', 'E'])
+        || builtin::is_float_kind(kind) != text.contains('.')
     {
         return Ok(None);
     }
@@ -3417,7 +3755,7 @@ def Layer/ { weights/:Weights/={} }
         let mut seq = Vec::new();
         let mut labels = HashMap::new();
         let r = collect_insts(
-            &[
+            vec![
                 Stmt::Instruction(Instruction {
                     expr: Some(crate::ast::leaf("1")),
                     writes: vec!["x".into()],
@@ -3476,7 +3814,7 @@ def Layer/ { weights/:Weights/={} }
         let mut seq = Vec::new();
         let mut labels = HashMap::new();
         let r = collect_insts(
-            &[Stmt::Scope(crate::ast::ScopeStmt {
+            vec![Stmt::Scope(crate::ast::ScopeStmt {
                 comments: Vec::new(),
                 label: "_open".into(),
                 synthetic: true,

@@ -564,6 +564,43 @@ jobs:
               assert(destroyvthread(&resumed, identifier) == 0);
               kvspaceClose(resumed.kvspace);
           }
+          static void check_local_langtype(KVLangRuntime *runtime) {
+              uint64_t identifier;
+              assert(createvthread(runtime, "change_type", NULL, 0, 0, &identifier) == 0);
+              char path[128];
+              snprintf(path, sizeof path, "/vthread/@uint64:%llu/@uint32:1/", (unsigned long long)identifier);
+              kvspace_anchor_t frame;
+              assert(!kvspaceAnchorOf(runtime->kvspace, path, strlen(path), NULL, KVSPACE_TEXT_STRICT, &frame));
+              uint64_t one = UINT64_C(4607182418800017408), matrix[] = {one, 0, 0, one};
+              uint8_t byte = 56;
+              struct { const char *key, *before, *after; const void *body; size_t length; } cases[] = {
+                  {"x", "int64", "float64", &one, sizeof one},
+                  {"y", "uint8", "types/weights/float8/e4m3", &byte, 1},
+                  {"matrix", "[2,2]int64", "[2,2]float64", matrix, sizeof matrix},
+                  {"sum", "int64", "float64", &one, sizeof one}
+              };
+              for (unsigned i = 0; i < sizeof cases / sizeof *cases; ++i) {
+                  const char *key = cases[i].key;
+                  assert(stepvthread(runtime, identifier) == 0);
+                  const uint8_t *wire = check_value(runtime->kvspace, &frame, key, cases[i].before, cases[i].body, cases[i].length);
+                  assert(stepvthread(runtime, identifier) == 0);
+                  assert(check_value(runtime->kvspace, &frame, key, cases[i].after, cases[i].body, cases[i].length) == wire);
+                  assert(stepvthread(runtime, identifier) == 0);
+                  assert(check_value(runtime->kvspace, &frame, key, cases[i].before, cases[i].body, cases[i].length) == wire);
+              }
+              assert(stepvthread(runtime, identifier) == KVLANG_DONE);
+              assert(!destroyvthread(runtime, identifier));
+              assert(!createvthread(runtime, "change_type", NULL, 0, 0, &identifier));
+              snprintf(path, sizeof path, "/vthread/@uint64:%llu/@uint32:1/", (unsigned long long)identifier);
+              assert(!kvspaceAnchorOf(runtime->kvspace, path, strlen(path), NULL, KVSPACE_TEXT_STRICT, &frame));
+              assert(!stepvthread(runtime, identifier));
+              assert(!kvspaceFree(runtime->kvspace, "x", 1, &frame, KVSPACE_TEXT_LITERAL));
+              uint64_t replaced = 55;
+              const uint8_t *wire = kvlangXvalueNewAt(runtime->kvspace, "x", &frame, (const uint8_t *)&replaced, sizeof replaced, "int64");
+              assert(wire && stepvthread(runtime, identifier) == -ESTALE);
+              assert(check_value(runtime->kvspace, &frame, "x", "int64", &replaced, sizeof replaced) == wire);
+              assert(!destroyvthread(runtime, identifier));
+          }
           static void check_relay(KVLangRuntime *runtime) {
               uint64_t identifier, offset;
               assert(createvthread(runtime, "test", NULL, 0, 0, &identifier) == 0);
@@ -813,6 +850,7 @@ jobs:
                   return 0;
               }
               if (argc == 3 && !strcmp(argv[2], "relay")) {
+                  check_local_langtype(&runtime);
                   check_relay(&runtime);
                   kvspaceClose(runtime.kvspace);
                   return 0;
@@ -1239,6 +1277,21 @@ jobs:
           }
           def relay(*int64 #source) -> (*int64 #target) {
               increment(*source) -> *target
+          }
+          def types/weights/float8/e4m3 [8]bit
+          def change_type() -> () {
+              x:int64 = 4607182418800017408
+              xvalue/_setlangtype() -> x:float64
+              xvalue/_setlangtype() -> x:int64
+              y:uint8 = 56
+              xvalue/_setlangtype() -> y:types/weights/float8/e4m3
+              xvalue/_setlangtype() -> y:uint8
+              matrix:[2,2]int64 = [4607182418800017408,0,0,4607182418800017408]
+              xvalue/_setlangtype() -> matrix:[+]float64
+              xvalue/_setlangtype() -> matrix:[2,2]int64
+              sum:int64 = 4607182418800017407 + 1
+              xvalue/_setlangtype() -> sum:float64
+              xvalue/_setlangtype() -> sum:int64
           }
           def clock_path() -> (*int64 #now) { time/_now() -> *now }
           def test() -> () {
@@ -1777,7 +1830,8 @@ jobs:
           command("bin/v9","compile",store,"/lib/","--rwfunc-only")
           assert run().stdout == expected
           for invalid in ("a:[3]int64 = [1]", "a:[]int64 = [1,2.5]", "a:[]int64 = [1...]",
-                          "a:[2,3]int64 = [1,2,3]", "a:[]float64 = [1]"):
+                          "a:[2,3]int64 = [1,2,3]", "a:[]float64 = [1]",
+                          "a:[+]int64 = [1,2]\n ndarray/_slice(a,0,1) -> part:[]int64"):
               failed = subprocess.run(["bin/kvlanglayout","/dev/stdin",store], text=True, capture_output=True,
                                       input="def bad() -> () { "+invalid+" }")
               assert failed.returncode and "layout failed" in failed.stderr, (invalid,failed)
@@ -1796,8 +1850,8 @@ jobs:
             ndarray/_set(0,1,42) -> values
             ndarray/_reshape(6) -> values
             ndarray/_copy(values) -> copied:[]int64
+            ndarray/_slice(copied,1,3) -> part:[]int64
             ndarray/_set(1,9) -> copied
-            ndarray/_slice(values,1,3) -> part:[]int64
             ndarray/_reinterpret(part) -> bytes:[]uint8
             ndarray/_reinterpret(bytes) -> decoded:[]int64
             _println(values[1],copied[1],part[0],decoded[1],xvalue/_langtype(bytes))
@@ -2465,7 +2519,7 @@ jobs:
                   assert failed.returncode and "[unproven-result]" in failed.stderr, failed
                   copy = Path("rwkernel/_copy.c").read_text().replace("def _copy(", "def sample/_copy(")
                   entry = entry.with_name("copy.c")
-                  entry.write_text(copy.replace("return value;", "value.type = RWKERNEL_UTF8; return value;"))
+                  entry.write_text(copy.replace("[]bit", "[]char/utf8|[]char/utf32").replace("return value;", "value.type = RWKERNEL_UTF8; return value;"))
                   command("bin/rwkernellayout",store,"clang",entry)
                   variant("_max", "sample/_choose", ("int64 #", "[]char/utf32 #"),
                           ("#right)", "#right, bool #first)"), ("uint64_t right)", "uint64_t right, uint64_t first)"),
@@ -2657,7 +2711,7 @@ jobs:
                       _int64(*number) -> integer:int64
                       _float64(integer) -> *result
                   }
-                  def out_of_range() -> () {checked_cast(1e40) -> result:float64}
+                  def out_of_range() -> () {checked_cast(1.0e40) -> result:float64}
                   def finite() -> () {
                       checked_cast(-3.9) -> result:float64
                       _println(result)
@@ -3755,6 +3809,173 @@ jobs:
               bound("adjust_entry", "--write=/model/block/parameter/amount")
               bound("read_model", "--read=/model/", "--write=/compiled")
               assert bound("view_entry", "--read=/compiled") == "52"
+              layout("""def measured(optional *[]bit #input) -> (*int64 #size) {
+                  if (_isnullptr(input)) { -1 -> *size } else { xvalue/_bodylen(*input) -> *size }
+              }
+              def word_size(*[64]bit #input) -> (*int64 #size) { measured(*input) -> *size }
+              def text_size(*[]char/utf32 #input) -> (*int64 #size) { word_size(*input) -> *size }
+              def sizes() -> () {
+                  _println(measured(_), measured(""), measured(true), word_size(2.5), text_size("ab"))
+              }
+              def wrong_width() -> () { _println(text_size("abc")) }""")
+              for compiled in (False, True):
+                  if compiled:
+                      for name in ("measured", "word_size", "text_size"):
+                          assert compile_code(name) == f"/lib/_{name}/{processor}"
+                  assert execute("sizes") == "-1 0 1 8 8"
+                  failed = subprocess.run(["bin/kvlang", "run", store, "/lib/wrong_width"], text=True, capture_output=True)
+                  assert failed.returncode and "[bit-width]" in failed.stderr and not failed.stdout, failed
+              layout("""def time/duration int64
+              def time/millis time/duration
+              def Clock/ { start:time/millis = 42 }
+              def add_second(*int64 #start) -> (*int64 #end) { *start + 1000 -> *end }
+              def advance(*time/duration #start) -> (*int64 #end) { add_second(*start) -> *end }
+              def advance_and_measure(*time/millis #start) -> (*int64 #total) {
+                  advance(*start) -> end:int64
+                  end + xvalue/_bodylen(*start) -> *total
+              }
+              def clock() -> () {
+                  clock/:Clock/ = {}
+                  _println(advance_and_measure(clock/start), xvalue/_langtype(clock/start))
+              }""")
+              assert execute("clock") == "1050 time/millis"
+              assert compile_code("advance_and_measure") == f"/lib/_advance_and_measure/{processor}"
+              assert execute("clock") == "1050 time/millis"
+              layout("""def toggle bool
+              def Tensor/ {
+                  mask:[13]toggle
+                  other:[14]toggle
+                  weights:[4,7]float8/e4m3
+                  packed:[3]PackedWeight
+                  same_bytes:[4]PackedWeight
+              }
+              def float8/e4m3 [8]bit
+              def float4/e2m1 [4]bit
+              def PackedWeight float4/e2m1
+              def same_type() -> () {
+                  raw:float8/e4m3 = 1.0
+                  _copy(raw) -> encoded:float8/e4m3
+                  tensor:[2,2]float8/e4m3 = [0.0, 1.0, -0.0, 56.0]
+                  _copy(tensor) -> output:[2,2]float8/e4m3
+                  _println(xvalue/_langtype(encoded), measured(encoded), xvalue/_langtype(output), measured(output))
+              }
+              def encoded_values() -> () {
+                  numeric:float8/e4m3 = 56.0
+                  xvalue/_setlangtype() -> numeric:uint8
+                  raw:uint8 = 56
+                  xvalue/_setlangtype() -> raw:float8/e4m3
+                  xvalue/_setlangtype() -> raw:uint8
+                  flag:bool = true
+                  xvalue/_setlangtype() -> flag:uint8
+                  xvalue/_setlangtype() -> flag:bool
+                  scale:float4/e2m1 = 1.5
+                  values:[3]PackedWeight = [1.0,-1.0,2.0]
+                  _copy(values) -> result:[3]PackedWeight
+                  _println(numeric, raw, flag, measured(scale), packed_size(result))
+              }
+              def bad_boolean() -> () {
+                  x:uint8 = 2
+                  xvalue/_setlangtype() -> x:bool
+              }
+              def bad_booleans() -> () {
+                  x:[3]uint8 = [0,1,2]
+                  xvalue/_setlangtype() -> x:[3]toggle
+              }
+              def change_representation() -> () {
+                  x:int64 = 4607182418800017408
+                  xvalue/_setlangtype() -> x:float64
+                  _println(x + 1.0)
+                  xvalue/_setlangtype() -> x:int64
+                  _println(x)
+              }
+              def count_views(*int64 #depth, *int64 #divisor) -> (*int64 #count) {
+                  if (*depth == 0) {
+                      1 ÷ *divisor -> *count
+                      return
+                  }
+                  x:int64 = 4607182418800017408
+                  xvalue/_setlangtype() -> x:float64
+                  x = x + 1.0
+                  count_views(*depth - 1, *divisor) -> partial:int64
+                  xvalue/_setlangtype() -> x:int64
+                  if (x == 4611686018427387904) { partial + 1 -> *count }
+                  else { 0 -> *count }
+              }
+              def check_views() -> () { _println(count_views(32, 1)) }
+              def fail_views() -> () { count_views(7, 0) -> result:int64 }
+              def copy_number(*int64 #x) -> (*int64 #y) { *x -> *y }
+              def relay_number(*int64 #x) -> (*int64 #y) { copy_number(*x) -> *y }
+              def wrong_copy() -> () {
+                  start:time/millis = 42
+                  _println(relay_number(start))
+              }
+              def copy_packed(*[]PackedWeight #x) -> (*[]PackedWeight #y) { _copy(*x) -> *y }
+              def wrong_shape() -> () {
+                  t/:Tensor/ = {}
+                  copy_packed(t/packed) -> t/same_bytes
+              }
+              def twelve_bits(*[12]bit #x) -> (*int64 #size) { measured(*x) -> *size }
+              def check_packed(*[]PackedWeight #x, *bool #check) -> (*int64 #size) {
+                  if (*check) { twelve_bits(*x) -> *size } else { measured(*x) -> *size }
+              }
+              def packed_size(*[]PackedWeight #x) -> (*int64 #size) { check_packed(*x, true) -> *size }
+              def wrong_packed() -> () {
+                  t/:Tensor/ = {}
+                  _println(check_packed(t/same_bytes, false))
+                  _println(packed_size(t/same_bytes))
+              }
+              def checked_mask(*[104]bit #input) -> (*int64 #size) { measured(*input) -> *size }
+              def mask_size(*[]toggle #input) -> (*int64 #size) { checked_mask(*input) -> *size }
+              def matrix_size(*[4,?]float8/e4m3 #input) -> (*int64 #size) { measured(*input) -> *size }
+              def mask() -> () {
+                  t/:Tensor/ = {}
+                  _println(mask_size(t/mask), matrix_size(t/weights), xvalue/_langtype(t/weights), packed_size(t/packed))
+              }
+              def bad_mask() -> () {
+                  t/:Tensor/ = {}
+                  _println(mask_size(t/other))
+              }""")
+              for compiled in (False, True):
+                  if compiled:
+                      for name in ("mask_size", "matrix_size", "packed_size", "copy_number", "relay_number", "count_views"):
+                          assert compile_code(name) == f"/lib/_{name}/{processor}"
+                      assert compile_code("_copy") == f"/lib/_copy/{processor}"
+                  assert execute("same_type") == "float8/e4m3 1 [2,2]float8/e4m3 4"
+                  assert execute("encoded_values") == "102 56 true 1 2"
+                  for name, original in (("bad_boolean", "uint8"), ("bad_booleans", "[3]uint8")):
+                      failure = subprocess.run(["bin/kvlang", "run", store, "/lib/" + name], text=True, capture_output=True)
+                      assert failure.returncode and "[langtype-mismatch]" in failure.stderr, failure
+                      identifier = re.search(r"vid=(\d+)", failure.stderr)[1]
+                      attributes = command("bin/kvspace", "attr", f"/vthread/@uint64:{identifier}/@uint32:1/x")
+                      assert "data=" + original.encode().hex() in attributes, attributes
+                  result = subprocess.run(["bin/kvlang", "run", store, "/lib/change_representation", "--steps=1"],
+                                          text=True, capture_output=True, check=True)
+                  identifier = re.search(r"paused vid=(\d+)", result.stderr)[1]
+                  assert command("bin/kvlang", "resume", store, identifier) == "2.0\n4607182418800017408"
+                  assert execute("check_views") == "33"
+                  failure = subprocess.run(["bin/kvlang", "run", store, "/lib/fail_views"], text=True, capture_output=True)
+                  assert failure.returncode and "/lib/count_views/.text/[4,0]" in failure.stderr, failure
+                  identifier = re.search(r"vid=(\d+)", failure.stderr)[1]
+                  for depth in range(2, 9):
+                      attributes = command("bin/kvspace", "attr", f"/vthread/@uint64:{identifier}/@uint32:{depth}/x")
+                      assert "tag=1\tlen=7\tdata=" + b"float64".hex() in attributes, attributes
+                  for name, failed_at in (("wrong_copy", "copy_number"), ("wrong_shape", "copy_packed")):
+                      failure = subprocess.run(["bin/kvlang", "run", store, "/lib/" + name], text=True, capture_output=True)
+                      assert failure.returncode and not failure.stdout and f"/lib/{failed_at}/.text/[1,0]" in failure.stderr, failure
+                      assert "[copy-type]" in failure.stderr, failure
+                  assert execute("mask") == "13 28 [4,7]float8/e4m3 2"
+                  assert not execute("bad_mask", success=False)
+                  assert execute("wrong_packed", success=False) == "2"
+              command("bin/kvspace", "del", "/lib/PackedWeight")
+              layout("def PackedWeight uint8")
+              assert not execute("mask", success=False)
+              assert execute("clock") == "1050 time/millis"
+              command("bin/kvspace", "del", "/lib/time/duration")
+              layout("def time/duration float64")
+              assert not execute("clock", success=False)
+              command("bin/kvspace", "del", "/lib/time/duration")
+              layout("def time/duration int64")
+              assert execute("clock") == "1050 time/millis"
           PROOF
           python3 -B - <<'BENCHMARK'
           import csv, sys, tempfile

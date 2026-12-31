@@ -1,10 +1,15 @@
-.kv-code { font-variant-ligatures: none; tab-size: 4; }
-.tok-comment { color: var(--fg-dim); font-style: italic; }
-.tok-keyword, .tok-operator { color: var(--accent); }
-.tok-keyword, .tok-function, .tok-kernel { font-weight: 650; }
+.kv-code { color: kvlang-color(variable.other.kvlang); font-variant-ligatures: none; tab-size: 4; }
+.tok-comment { color: kvlang-color(comment.line.double-slash.kvlang); font-style: italic; }
+.tok-keyword { color: kvlang-color(keyword.declaration.kvlang); }
+.tok-operator { color: kvlang-color(keyword.operator.kvlang); }
+.tok-keyword, .tok-literal, .tok-kernel, .tok-group { font-weight: 700; }
 .tok-type { color: light-dark(#48536c, #bbc6d9); }
-.tok-group { color: light-dark(#7840af, #cba8fa); font-weight: 650; }
-.tok-function, .tok-number, .tok-literal { color: light-dark(#1c5894, #93c9ff); }
-.tok-kernel, .tok-string { color: light-dark(#0c695d, #70d7c3); }
+.tok-group { color: kvlang-color(entity.name.type.xvaluegroup.kvlang); }
+.tok-function { color: kvlang-color(entity.name.function.rwfunc.kvlang); }
+.tok-call { color: kvlang-color(meta.function-call.kvlang); }
+.tok-number { color: kvlang-color(constant.numeric.kvlang); }
+.tok-literal { color: kvlang-color(constant.language.kvlang); }
+.tok-kernel { color: kvlang-color(support.function.rwkernel.kvlang); }
+.tok-string { color: kvlang-color(string.quoted.double.kvlang); }
 .tok-path { color: light-dark(#835543, #d9b69e); }
-.tok-nickname { color: light-dark(#9d3a5d, #f6a1be); }
+.tok-nickname { color: kvlang-color(variable.parameter.nickname.kvlang); }

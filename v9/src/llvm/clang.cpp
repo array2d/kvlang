@@ -249,7 +249,8 @@ llvm::Function *importImplementation(Module &module, const Implementation &entry
         if (result == "double") call = "((Word){.number=" + call + "}).bits";
         source += "int " + symbol +
                   "(const uint64_t *reads,uint64_t *writes,uint8_t *types,void (*const *math)(void),uint64_t *state){";
-        auto strings = argumentMask(entry.result) & (RWKERNEL_UTF8 | RWKERNEL_UTF32 | RWKERNEL_ASCII);
+        bool xvalue = entry.result == "[]bit";
+        auto strings = xvalue ? 0 : argumentMask(entry.result) & (RWKERNEL_UTF8 | RWKERNEL_UTF32 | RWKERNEL_ASCII);
         if (dynamic || strings) source += "if(!types)return -" + to_string(EINVAL) + ";";
         for (size_t i = 0; i < entry.inputs.size(); ++i)
             if (entry.inputs[i] == "bool") source += "if(reads[" + to_string(i) + "]>1)return -" + to_string(EINVAL) + ";";
@@ -260,7 +261,11 @@ llvm::Function *importImplementation(Module &module, const Implementation &entry
             string integer = entry.name == "_div" ? "types[0]==RWKERNEL_INT64 && types[1]==RWKERNEL_INT64 && " : "";
             source += "if(" + integer + "!reads[1])return -" + to_string(EDOM) + ";";
         }
-        if (result == "RWKernelArgument") {
+        if (xvalue) {
+            source += "RWKernelArgument result=" + call +
+                      ";if(result.type!=types[0] || result.bits!=reads[0])return -" + to_string(EINVAL) + ";";
+            call = "result.bits";
+        } else if (result == "RWKernelArgument") {
             source += "RWKernelArgument result=" + call +
                       ";"
                       "if(!(result.type & " +

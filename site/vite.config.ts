@@ -3,9 +3,30 @@ import { execSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import extension from "../extensions/kvlang/package.json";
 
 const SITE = fileURLToPath(new URL(".", import.meta.url));
 const REPO = resolve(SITE, "..");
+
+function kvlangColors(): Plugin {
+  const palette = extension.contributes.configurationDefaults["editor.tokenColorCustomizations"];
+  const colors = (rules: { scope: string | string[], settings: { foreground: string } }[]) =>
+    Object.fromEntries(rules.flatMap(({ scope, settings }) =>
+      [scope].flat().map(name => [name, settings.foreground])));
+  const light = colors(palette["[*Light*]"].textMateRules);
+  const dark = colors(palette["[*Dark*][Default High Contrast]"].textMateRules);
+  return {
+    name: "kvlang-colors",
+    enforce: "pre",
+    transform(source, filename) {
+      if (filename !== resolve(SITE, "src/highlight.css")) return;
+      return source.replace(/kvlang-color\(([\w.-]+)\)/g, (_, scope) => {
+        if (!light[scope] || !dark[scope]) throw new Error(`Missing kvlang color for ${scope}`);
+        return `light-dark(${light[scope]}, ${dark[scope]})`;
+      });
+    },
+  };
+}
 
 function git(cmd: string, fallback: string): string {
   try {
@@ -71,7 +92,7 @@ function kvInfo(): Plugin {
 
 export default defineConfig({
   base: "/",
-  plugins: [kvInfo()],
+  plugins: [kvInfo(), kvlangColors()],
   server: { fs: { allow: [SITE, join(REPO, "stdlib")] } },
   build: {
     rollupOptions: {

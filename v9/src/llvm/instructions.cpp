@@ -15,7 +15,7 @@ Value *computeScalar(Builder &builder, Module &module, const Instruction &step, 
         return builder.CreateBitCast(builder.CreateCall(callee, values), builder.getInt64Ty());
     }
     auto left = values[0];
-    if (name == "_copy") return left;
+    if (name == "_copy" || name == "xvalue/_bodylen") return left;
     if (step.reads.front().type == "float64") {
         auto first = builder.CreateBitCast(left, builder.getDoubleTy());
         auto bits = [&](Value *result) { return builder.CreateBitCast(result, builder.getInt64Ty()); };
@@ -303,12 +303,34 @@ void FunctionLowering::emitInstruction(uint32_t row, const Instruction &step) {
     if (step.target != "_isnullptr") {
         for (size_t i = 0; i < step.reads.size(); ++i) {
             const auto &value = step.reads[i];
-            if (step.function && utf32Literal(value))
+            if (value.measurement == Measurement::Bytes) {
+                auto argument = loadOperand(value, row, -int(i + 1));
+                if (utf32Literal(value)) {
+                    argument = builder.getInt64(value.characters.size());
+                } else if (auto kind = value.scalarView ? value.scalarView : scalar(value.type)) {
+                    argument = builder.getInt64(kind == RWKERNEL_BOOL ? 1 : 8);
+                } else {
+                    auto view = builder.CreateIntToPtr(argument, builder.getPtrTy());
+                    if (value.type == "[]char/utf32") {
+                        argument = calls.load(calls.address(view, 1));
+                    } else {
+                        auto elements = builder.CreateConstGEP1_64(builder.getInt8Ty(), view, offsetof(KVLangArrayBinding, elements));
+                        argument = builder.CreateMul(builder.CreateLoad(word, elements), builder.getInt64(8));
+                    }
+                }
+                arguments.push_back(argument);
+            } else if (step.function && utf32Literal(value))
                 arguments.push_back(bindText(builder, textViews.at(&value),
                                              literals.address(builder, imageEnd, value.characters),
                                              builder.getInt64(value.characters.size())));
             else
                 arguments.push_back(loadOperand(value, row, -int(i + 1)));
+            if (value.requiredSize) {
+                auto mismatch = builder.CreateICmpNE(arguments.back(), builder.getInt64(*value.requiredSize));
+                failAtRow(mismatch, builder.getInt32(-EMSGSIZE), row);
+            }
+            if (value.measurement == Measurement::BitsToBytes)
+                arguments.back() = builder.CreateLShr(builder.CreateAdd(arguments.back(), builder.getInt64(7)), 3);
         }
     }
     if (function.continuations.contains(row)) return calls.push(row, arguments);
@@ -332,7 +354,7 @@ void FunctionLowering::emitInstruction(uint32_t row, const Instruction &step) {
         emitArrayAccess(row, step, arguments);
     } else if (step.function) {
         emitCall(row, step, std::move(arguments));
-    } else {
+    } else if (!step.changesLangtype()) {
         emitScalar(row, step, std::move(arguments));
     }
     for (auto &output : step.writes) {

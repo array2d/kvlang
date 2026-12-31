@@ -96,7 +96,9 @@ lib setup/ {
     }
     assert_eq!(kv.langtype_of("/lib/init/.text/@[2]int32:2,-1"), "rwkernel");
     assert_eq!(slot_text(&mut kv, "/lib/init/.text/@[2]int32:2,-1"), "/data/x");
-    assert_eq!(kv.langtype_of("/lib/init/.text/@[2]int32:3,-1"), "[7]char/utf32");
+    let string = "/lib/init/.text/@[2]int32:3,-1";
+    assert_eq!(kv.langtype_of(string), "[]char/utf32");
+    assert_eq!(kvkind::body(&kv.get_one(string)).len(), 7 * 4);
     for literal in ["\"\"", "\"relative\"", "\"/data name\"", "\"/a//\"", "r\"/\"", "r\"/data/x\""] {
         assert!(vet(&format!("p:*int64 = {literal}\n")).is_err());
     }
@@ -165,7 +167,7 @@ lib setup/ {
     }
     let group = kv.get_one("/lib/init/.text/@[2]int32:4,-1");
     assert_eq!(kvkind::ptr_target(&group).as_deref(), Some("/a/"));
-    assert_eq!(kv.langtype_of("/lib/init/.text/@[2]int32:5,-1"), "[1]char/utf32");
+    assert_eq!(kv.langtype_of("/lib/init/.text/@[2]int32:5,-1"), "[]char/utf32");
     assert_eq!(kvkind::body(&kv.get_one("/lib/init/.text/@[2]int32:5,-1")), &[b'/', 0, 0, 0]);
 }
 

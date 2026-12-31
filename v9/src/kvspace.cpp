@@ -295,6 +295,12 @@ Function Library::function(const string &name) const {
         pending.pop_back();
         if (!reachable.insert(row).second) continue;
         auto &step = result.rows.at(row);
+        if (step.changesLangtype()) {
+            const auto &local = step.writes.at(0);
+            if (!scalar(local.type))
+                throw Unsupported("local langtype " + local.type + " requires stack execution", instructionKey(name, row));
+            result.localTypeCoordinates.try_emplace(local.name);
+        }
         auto jump = [&](size_t index) {
             auto &target = step.reads.at(index);
             if (!target.name.empty() || target.type != "int64" || !target.bits || target.bits > INT32_MAX)
@@ -343,9 +349,8 @@ void Library::verifyPositions(const Function &function) const {
                 return {"", type, uint8_t(data[0])};
             if ((type == "int64" || type == "float64") && data.size() == 8)
                 return {"", type, number<uint64_t>(data)};
-            if (type.starts_with('[') && type.contains("]char/")) return {"", type, 0, data};
             if (scalar(type)) throw runtime_error(instructionKey(name, row, column) + ": malformed scalar");
-            return {"", type};
+            return {"", type, 0, data};
         };
         auto check = [&](int side, const vector<Operand> &operands) {
             for (int index = 0; index < int(operands.size()); ++index) {
@@ -359,6 +364,11 @@ void Library::verifyPositions(const Function &function) const {
 }
 
 void Library::verifyDependencies(const Kernel &kernel) const {
+    for (auto &[name, parent] : kernel.typeParents) {
+        auto [type, bytes] = read(library, name.data(), name.size(), KVSPACE_TEXT_STRICT);
+        if (type != "def langtype" || bytes != '\0' + parent + '\0')
+            throw Failure("parent changed during compilation", "stale-entry", "/lib/" + name);
+    }
     for (auto &[source, time] : kernel.sources) {
         auto marker = source.find("/.implementation/");
         if (marker != string::npos) {

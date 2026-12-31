@@ -113,10 +113,13 @@ fn visit_definition(
                     ("", kind, 0)
                 }
                 Cell::Literal(kind, bytes) => {
-                    let bits = match bytes {
-                        [value] => *value as u64,
-                        bytes if bytes.len() == 8 => u64::from_le_bytes(bytes.try_into().unwrap()),
-                        _ => 0,
+                    let bits = match (kind, bytes) {
+                        ("bool", [value]) => *value as u64,
+                        ("int64" | "float64", bytes) if bytes.len() == 8 => u64::from_le_bytes(bytes.try_into().unwrap()),
+                        _ => {
+                            characters = std::borrow::Cow::Borrowed(bytes);
+                            0
+                        }
                     };
                     ("", kind, bits)
                 }
@@ -403,8 +406,8 @@ pub extern "C" fn kvlangLayoutDefineRwkernel(
         }
     };
     let r = catch_unwind(|| {
-        let reads = parameters(reads, read_flags, crate::kvkind::OPTIONAL)?;
-        let writes = parameters(writes, write_flags, crate::kvkind::OPTIONAL | crate::kvkind::INPLACE)?;
+        let reads = parameters(reads, read_flags, true)?;
+        let writes = parameters(writes, write_flags, false)?;
         define_rwkernel_core(&dsn, &opcode, reads, writes, variadic != 0)
     });
     match r {
@@ -459,7 +462,8 @@ fn define_rwkernel_core(
     crate::code::write_rwkernel_decl(&mut kv, &signature)
 }
 
-fn parameters(types: Vec<String>, flags: *const u8, allowed: u8) -> Result<Vec<crate::ast::Param>, String> {
+fn parameters(types: Vec<String>, flags: *const u8, reading: bool) -> Result<Vec<crate::ast::Param>, String> {
+    let allowed = if reading { kvkind::OPTIONAL } else { kvkind::OPTIONAL | kvkind::INPLACE };
     types.into_iter().enumerate().map(|(index, ty)| {
         let flags = if flags.is_null() { 0 } else { unsafe { *flags.add(index) } };
         if flags & !allowed != 0 || !crate::langtype::valid_parameter_target(&ty) {
@@ -474,6 +478,84 @@ fn parameters(types: Vec<String>, flags: *const u8, allowed: u8) -> Result<Vec<c
             inplace: flags & crate::kvkind::INPLACE != 0,
         })
     }).collect()
+}
+
+type TypeParent = unsafe extern "C" fn(*const std::ffi::c_void, *const u8, usize, *mut *const u8) -> usize;
+
+fn type_parent(context: *const std::ffi::c_void, parent: TypeParent) -> impl FnMut(&str) -> Option<String> {
+    move |name| unsafe {
+        let mut data = std::ptr::null();
+        let length = parent(context, name.as_ptr(), name.len(), &mut data);
+        if length == 0 { return None; }
+        std::str::from_utf8(std::slice::from_raw_parts(data, length)).ok().map(str::to_owned)
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn kvlangLayoutValueSize(
+    context: *const std::ffi::c_void, parent: TypeParent, actual: *const u8, length: usize,
+    bits: &mut u64, bytes: &mut u32,
+) -> c_int {
+    if actual.is_null() { return 0; }
+    let Ok(value) = std::str::from_utf8(std::slice::from_raw_parts(actual, length)) else { return 0; };
+    let Some(size) = crate::langtype::value_size(value, type_parent(context, parent)) else { return 0; };
+    (*bits, *bytes) = size;
+    1
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn kvlangLayoutCanReinterpret(
+    context: *const std::ffi::c_void, parent: TypeParent,
+    source: *const u8, source_length: usize, target: *const u8, target_length: usize,
+    body: *const u8, body_length: u32,
+) -> c_int {
+    if source.is_null() || target.is_null() || body.is_null() { return 0; }
+    let text = |data, length| std::str::from_utf8(std::slice::from_raw_parts(data, length));
+    let (Ok(source), Ok(target)) = (text(source, source_length), text(target, target_length)) else { return 0 };
+    let bytes = std::slice::from_raw_parts(body, body_length as usize);
+    c_int::from(crate::langtype::can_reinterpret(source, target, type_parent(context, parent), Some(bytes)))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn kvlangLayoutAcceptsRead(
+    context: *const std::ffi::c_void,
+    parent: TypeParent,
+    declared: *const u8, declared_length: usize, actual: *const u8, actual_length: usize,
+    inline_bytes: *const u64,
+) -> c_int {
+    use crate::langtype::{read_constraint, ReadConstraint};
+    if declared.is_null() || actual.is_null() {
+        return 0;
+    }
+    let text = |data, length| std::str::from_utf8(std::slice::from_raw_parts(data, length));
+    let (Ok(target), Ok(value)) = (text(declared, declared_length), text(actual, actual_length)) else {
+        return 0;
+    };
+    match read_constraint(target, value, type_parent(context, parent)) {
+        Some(ReadConstraint::Proven) => 1,
+        Some(ReadConstraint::BodyLength(bytes)) => c_int::from(inline_bytes.as_ref() == Some(&bytes)),
+        _ => 0,
+    }
+}
+
+type ParentVisitor = extern "C" fn(*mut std::ffi::c_void, *const u8, usize, *const u8, usize) -> bool;
+
+#[no_mangle]
+pub extern "C" fn kvlangLayoutReadConstraint(
+    library: &Kv, declared: *const c_char, actual: *const c_char, required: &mut u64,
+    context: *mut std::ffi::c_void, visit: ParentVisitor,
+) -> c_int {
+    use crate::langtype::{read_constraint, ReadConstraint};
+    let parent = |name: &str| {
+        let value = crate::code::stored_parent(Some(library), name)?;
+        visit(context, name.as_ptr(), name.len(), value.as_ptr(), value.len()).then_some(value)
+    };
+    match read_constraint(cstr(declared), cstr(actual), parent) {
+        Some(ReadConstraint::Proven) => 0,
+        Some(ReadConstraint::BodyLength(bytes)) => { *required = bytes; 1 }
+        Some(ReadConstraint::PackedBits(bits)) => { *required = bits; 2 }
+        None => -1,
+    }
 }
 
 #[cfg(test)]
@@ -501,9 +583,9 @@ mod tests {
     #[test]
     fn foreign_signatures_require_typed_targets() {
         for target in ["", "*int64", "int64|*float64", "()", "int64|"] {
-            assert!(parameters(vec![target.into()], std::ptr::null(), 0).is_err(), "{target}");
+            assert!(parameters(vec![target.into()], std::ptr::null(), true).is_err(), "{target}");
         }
-        assert!(parameters(vec!["int64|float64".into()], std::ptr::null(), 0).is_ok());
+        assert!(parameters(vec!["int64|float64".into()], std::ptr::null(), true).is_ok());
     }
 
     #[test]

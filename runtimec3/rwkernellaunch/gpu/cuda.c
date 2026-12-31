@@ -137,10 +137,11 @@ int rwkernel_cuda_transfer(const RWKernelCall *call, int source_storage) {
     if (status) return status;
     if (upload)
         return shape.bytes ? cuda_status(cudaMemcpy(address, source.body.data, shape.bytes, cudaMemcpyHostToDevice)) : 0;
-    uint8_t *wire = kvlangXvalueNewKey(call->space, call->destination.data, call->destination.length, call->anchor,
-                                       KVSPACE_KEY_BINARY, NULL, shape.bytes, type);
-    if (!wire) return -ENOMEM;
-    return shape.bytes ? cuda_status(cudaMemcpy(wire + KVSPACE_XVALUE_HEAD_LEN, address, shape.bytes, cudaMemcpyDeviceToHost)) : 0;
+    uint8_t *body;
+    status = slot_destination(call->space, call->destination.data, call->destination.length, call->anchor,
+                              KVSPACE_KEY_BINARY, type, shape.bytes, &body);
+    if (status) return status;
+    return shape.bytes ? cuda_status(cudaMemcpy(body, address, shape.bytes, cudaMemcpyDeviceToHost)) : 0;
 }
 
 enum { THREADS_PER_BLOCK = 128 };

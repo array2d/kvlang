@@ -87,6 +87,26 @@ static int publication(const RWKernelImage *image, uint64_t total, int64_t *time
 }
 
 static int check_sources(void *kvspace, const RWKernel *kernel, const RWKernelTarget *target) {
+    KVLangSlice parents = kernel->type_parents;
+    while (parents.length) {
+        const uint8_t *end = parents.data + parents.length;
+        const uint8_t *separator = memchr(parents.data, 0, parents.length);
+        if (!separator || separator == parents.data) return -EBADMSG;
+        const uint8_t *next = memchr(separator + 1, 0, end - (separator + 1));
+        if (!next || next == separator + 1) return -EBADMSG;
+        uint64_t offset;
+        int status = kvspaceResolveOffset(kvspace, parents.data, separator - parents.data, &kernel->library,
+                                          KVSPACE_TEXT_STRICT, &offset);
+        if (status) return status == -ENOENT ? -ESTALE : status;
+        const uint8_t *wire = kvspaceXvalueInProcessAddress(kvspace) + offset;
+        KVLangSlice type;
+        type.length = kvlangXvalueAttrLangtype(wire, &type.data);
+        size_t size = next + 1 - separator;
+        if (!slot_is(type, "def langtype") || ((const kvspaceXvalueHead *)wire)->bodylen != size ||
+            memcmp(wire + KVSPACE_XVALUE_HEAD_LEN, separator, size)) return -ESTALE;
+        parents.data = next + 1;
+        parents.length = end - parents.data;
+    }
     for (const Source *source = kernel->sources; source; source = source->next) {
         uint64_t offset;
         if (!source->ctime) {
@@ -248,7 +268,14 @@ static int prepare_code(KVLangRuntime *runtime, RWKernelRequest request, bool lo
     if (has_bindings != (region != NULL)) return -ENOEXEC;
     if (region && (!(counts[4] & RWKERNEL_BOUND_FRAME) || binding_length < 6)) return -EBADMSG;
     size_t name_size = strlen(name) + 1;
-    RWKernel *kernel = calloc(1, sizeof *kernel + name_size + counts_length - 5 + binding_length);
+    const uint8_t *parents;
+    uint16_t parent_length;
+    kvspaceXvalueGetAttr(wire, total, RWKERNEL_ATTRIBUTE_TYPE_PARENTS, &parents, &parent_length);
+    const uint8_t *exact;
+    uint16_t exact_length;
+    kvspaceXvalueGetAttr(wire, total, RWKERNEL_ATTRIBUTE_EXACT_INPUTS, &exact, &exact_length);
+    if (exact_length && exact_length != (counts[0] | counts[1] << 8)) return -EBADMSG;
+    RWKernel *kernel = calloc(1, sizeof *kernel + name_size + counts_length - 5 + binding_length + parent_length + exact_length);
     if (!kernel)
         return -ENOMEM;
     kernel->name = strcpy((char *)(kernel + 1), name);
@@ -265,6 +292,12 @@ static int prepare_code(KVLangRuntime *runtime, RWKernelRequest request, bool lo
         kernel->region_bindings.length = binding_length;
         memcpy(&kernel->recovery, bindings + 4, sizeof kernel->recovery);
     }
+    if (parent_length) {
+        kernel->type_parents.data = memcpy(signature + counts_length - 5 + binding_length, parents, parent_length);
+        kernel->type_parents.length = parent_length;
+    }
+    if (exact_length)
+        kernel->exact_inputs = memcpy(signature + counts_length - 5 + binding_length + parent_length, exact, exact_length);
     status = bind_sources(runtime->kvspace, library, kernel, image.target, sources, sources_length);
     if (!status && !matches_owner(kernel, request.owner)) status = -ENOEXEC;
     if (!status) status = check_sources(runtime->kvspace, kernel, image.target);
@@ -409,9 +442,11 @@ int rwkernel_dispatch(KVLangRuntime *runtime, const RWKernel *kernel, const uint
             allowed &= ~RWKERNEL_OPTIONAL;
         }
         if (rwkernel_read_view(allowed)) {
-            if (!types || !bindings || !bindings->frame || allowed != types[index] || !reads[index])
+            if (!types || !bindings || !bindings->frame || allowed != types[index] ||
+                (!rwkernel_measurement(allowed) && !reads[index]))
                 return -EINVAL;
         } else if (types) {
+            if (types[index] == RWKERNEL_XVALUE && (!bindings || !bindings->frame)) return -EINVAL;
             if (allowed == RWKERNEL_ISNULLPTR) allowed = RWKERNEL_BOOL;
             if (!rwkernel_accepts(allowed, types[index], reads[index]))
                 return -EINVAL;

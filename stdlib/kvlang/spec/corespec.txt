@@ -195,6 +195,8 @@ rwkernel/_max.c 声明 def _max(int64 #left, int64 #right) -> (int64 #result)。
 
 3.8.4 组名一律以 / 结尾，定义、类型引用、声明和实参均如此，如 def Point/、*Point/ #p、data/:Point/、f(data/)。
 
+3.8.5 局部标量必须在声明时显式初始化。
+
 3.9　编译与执行
 
 3.9.1 编译将 rwfunc 或其中的计算片段转换为 rwkernel。融合将多次计算合为一次读写码调用。

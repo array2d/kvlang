@@ -64,7 +64,7 @@ fn assignments_preserve_numeric_types_without_inserted_calls() {
     for statement in [
         "1 -> x:float64", "3.0 -> x:int64", "i -> x:float64", "i -> x:uint64",
         "i + 1 -> x:float64", "*p -> *out", "256 -> x:uint8", "-129 -> x:int8",
-        "18446744073709551616 -> x:uint64", "1e400 -> x:float64",
+        "18446744073709551616 -> x:uint64", "1.0e400 -> x:float64",
     ] {
         let source = format!("def invalid(*int64 #p) -> (*float64 #out) {{\n1 -> i:int64\n{statement}\n}}");
         let error = compile(&mut kv, &source).unwrap_err();

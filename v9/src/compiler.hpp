@@ -26,12 +26,17 @@ using std::vector;
 using Bytes = vector<uint8_t>;
 using Coordinate = std::pair<uint32_t, int32_t>;
 
+enum class Measurement { None, Bytes, PackedBits, BitsToBytes };
+
 struct Operand {
     string name;
     string type;
     uint64_t bits = 0;
     string characters = {}, field = {};
     std::optional<uint64_t> memberIndex = {};
+    Measurement measurement = Measurement::None;
+    uint8_t scalarView = 0;
+    std::optional<uint64_t> requiredSize = {};
     bool isMember() const { return memberIndex || !field.empty(); }
     bool operator==(const Operand &) const = default;
 };
@@ -74,6 +79,8 @@ struct Instruction {
     vector<Operand> reads, writes;
     vector<uint32_t> successors;
 
+    bool changesLangtype() const { return !function && target == "xvalue/_setlangtype"; }
+
     bool utf32Access() const {
         return utf32Pair(target) || target == "string/_char" || target == "string/_ord" || target == "string/_len" ||
                target == "string/_slice" || (target == "_copy" && reads.size() == 1 &&
@@ -99,7 +106,7 @@ struct Function {
     vector<Operand> inputs, outputs;
     std::map<string, Operand> localGroups;
     std::map<uint32_t, Instruction> rows;
-    std::set<string> optional, inplace, conditionalLocals, recovery;
+    std::set<string> optional, inplace, conditionalLocals, recovery, exactInputs;
     std::set<Coordinate> unprovenReads;
     std::map<string, uint32_t> unprovenWrites;
     bool writesElements = false, traceTail = false, writesAtReturn = false;
@@ -110,6 +117,7 @@ struct Function {
     vector<Finding> retained;
     std::map<uint32_t, vector<string>> continuations;
     std::map<string, uint64_t> frameLocals;
+    std::map<string, std::map<uint8_t, uint64_t>> localTypeCoordinates;
     uint32_t localWords = 0;
     uint16_t frameWords = 0, depthInput = 0;
     LeafReturn leaf;
@@ -135,6 +143,7 @@ struct Kernel {
     std::deque<Function> functions;
     vector<Implementation> implementations;
     vector<std::pair<string, int64_t>> sources;
+    std::map<string, string> typeParents;
     std::set<uint32_t> exits;
     bool region() const { return !exits.empty(); }
     size_t originalRows(const Function &function) const {
@@ -187,6 +196,8 @@ class Library {
     bool inplace(const string &base, int32_t column) const;
     string implementationTarget(const string &name) const;
     void bindBuiltin(Kernel &kernel, const string &name) const;
+    void bindMeasurement(Kernel &kernel, Operand &operand, const string &declared, Measurement unit) const;
+    void checkReadType(Kernel &kernel, Operand &operand, const string &declared) const;
     bool find(const string &key) const;
     const string &fieldType(const string &key) const { return definition(key).first; }
     string text(const string &key, const string &expected = "[]char/utf8") const;

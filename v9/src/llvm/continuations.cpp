@@ -63,7 +63,15 @@ void Continuations::spill(Value *record, bool reset) const {
                                 address(record, index + 2));
             index += 4;
         } else {
-            auto key = builder.CreateSelect(absent, builder.getInt64(0), builder.getInt64(coordinate));
+            Value *position = builder.getInt64(coordinate);
+            if (auto local = function.localTypeCoordinates.find(name); local != function.localTypeCoordinates.end()) {
+                for (auto [type, slot] : local->second) {
+                    if (slot == coordinate) continue;
+                    auto active = builder.CreateICmpEQ(state, builder.getInt8(type));
+                    position = builder.CreateSelect(active, builder.getInt64(slot), position);
+                }
+            }
+            auto key = builder.CreateSelect(absent, builder.getInt64(0), position);
             auto value = builder.CreateSelect(absent, builder.getInt64(0), load(saved.at(name)));
             builder.CreateStore(key, address(record, index++));
             builder.CreateStore(value, address(record, index++));
@@ -79,7 +87,7 @@ void Continuations::restore(Value *record) const {
         auto value = load(address(record, index++));
         bool shape = uint8_t(coordinate) == RWKERNEL_READ_ARRAY;
         auto absent = builder.CreateICmpEQ(shape ? value : key, builder.getInt64(0));
-        auto tag = builder.CreateSelect(absent, builder.getInt8(RWKERNEL_UNINITIALIZED), builder.getInt8(coordinate));
+        auto tag = builder.CreateSelect(absent, builder.getInt8(RWKERNEL_UNINITIALIZED), builder.CreateTrunc(key, builder.getInt8Ty()));
         builder.CreateStore(tag, written.at(name));
         if (shape) {
             bindShape(name, address(record, index), value);

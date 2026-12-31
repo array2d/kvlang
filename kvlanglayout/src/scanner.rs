@@ -585,13 +585,17 @@ pub fn scan_with_diags(src: &str) -> (Vec<Token>, Vec<Diagnostic>) {
             while i < src.len() && src[i].is_ascii_digit() {
                 i += 1;
             }
-            if i < src.len() && src[i] == b'.' && !(i + 1 < src.len() && src[i + 1] == b'.') {
+            let decimal = i < src.len() && src[i] == b'.' && src.get(i + 1) != Some(&b'.');
+            if decimal {
                 i += 1;
                 while i < src.len() && src[i].is_ascii_digit() {
                     i += 1;
                 }
             }
             if i < src.len() && (src[i] == b'e' || src[i] == b'E') {
+                if !decimal {
+                    diags.push(lex_error(p, "TypeError: 浮点字面量必须带小数点，请在指数前写小数部分"));
+                }
                 i += 1;
                 if i < src.len() && (src[i] == b'+' || src[i] == b'-') {
                     i += 1;

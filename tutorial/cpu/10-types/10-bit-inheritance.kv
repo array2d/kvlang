@@ -1,0 +1,51 @@
+// 期望输出:
+//   bool 1
+//   int64 8
+//   float64 8
+//   [2]char/utf8 2
+//   [2,2]int64 32
+//   float8/e4m3 1
+//   1.0
+//   4607182418800017408
+def float8/e4m3 [8]bit
+
+def Sample/ {
+	encoded:float8/e4m3 = 1.0
+}
+
+def payload_size(*[]bit #value) -> (*int64 #bytes) {
+	xvalue/_bodylen(*value) -> *bytes
+}
+
+def inspect(*[]bit #value) -> () {
+	xvalue/_langtype(*value) -> kind:[]char/utf8
+	payload_size(*value) -> bytes:int64
+	_println(kind, bytes)
+}
+
+def byte_width(*[8]bit #value) -> () {
+	inspect(*value)
+}
+
+def word(*[64]bit #value) -> () {
+	inspect(*value)
+}
+
+def test() -> () {
+	byte_width(true)
+	word(42)
+	word(3.5)
+	text:[2]char/utf8 = "hi"
+	inspect(text)
+	matrix:[2,2]int64 = [1, 2, 3, 4]
+	inspect(matrix)
+	x:uint8 = 56
+	xvalue/_setlangtype() -> x:float8/e4m3
+	_copy(x) -> encoded:float8/e4m3
+	byte_width(encoded)
+	bits:int64 = 4607182418800017408
+	xvalue/_setlangtype() -> bits:float64
+	_println(bits)
+	xvalue/_setlangtype() -> bits:int64
+	_println(bits)
+}

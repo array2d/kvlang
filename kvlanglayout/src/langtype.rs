@@ -1,33 +1,5 @@
-fn known_kind(k: &str) -> bool {
-    matches!(
-        k,
-        "bool"
-            | "int8"
-            | "int16"
-            | "int32"
-            | "int64"
-            | "uint8"
-            | "uint16"
-            | "uint32"
-            | "uint64"
-            | "float32"
-            | "float64"
-            | "float16"
-            | "bfloat16"
-            | "float8/e4m3"
-            | "float8/e5m2"
-            | "char/utf32"
-            | "char/utf8"
-            | "char/ascii"
-            | "map"
-            | "ptr"
-            | "rwkernel"
-            | "rwfunc"
-            | "scope"
-            | "struct"
-            | "time"
-            | "time/duration"
-    )
+fn known_kind(kind: &str) -> bool {
+    scalar_bits(kind).is_some() || matches!(kind, "map" | "ptr" | "rwkernel" | "rwfunc" | "scope" | "struct")
 }
 
 pub(crate) fn valid_structref(s: &str) -> bool {
@@ -43,41 +15,19 @@ pub(crate) fn valid_structref(s: &str) -> bool {
         })
 }
 
-fn valid_base(s: &str) -> bool {
-    if s.is_empty() {
-        return false;
-    }
-    known_kind(s)
-}
-
-fn elem_is_variable(s: &str) -> bool {
-    s == "?" || s == "*" || s == "+"
-}
-
-fn valid_elem(s: &str) -> bool {
-    if s.is_empty() {
-        return false;
-    }
-    matches!(s, "." | "?" | "*" | "+") || s.bytes().all(|b| b.is_ascii_digit())
-}
-
-fn valid_dims(s: &str) -> bool {
-    if s.is_empty() {
-        return true;
-    }
-    let mut nvar = 0;
-    for e in s.split(',') {
-        if !valid_elem(e) {
-            return false;
+pub(crate) fn named_element(target: &str) -> Option<&str> {
+    let name = match target.strip_prefix('[') {
+        Some(array) => {
+            let (dimensions, element) = array.split_once(']')?;
+            Shape::parse(dimensions)?;
+            element
         }
-        if elem_is_variable(e) {
-            nvar += 1;
-            if nvar > 1 {
-                return false;
-            }
-        }
-    }
-    true
+        None => target,
+    };
+    (!known_kind(name) && !matches!(name, "bit" | "any" | "typedpath") && name.split('/').all(|part| {
+        part.starts_with(char::is_alphabetic)
+            && part.chars().all(|character| character == '_' || character.is_alphanumeric())
+    })).then_some(name)
 }
 
 fn valid_shape(s: &str) -> bool {
@@ -89,30 +39,17 @@ fn valid_shape(s: &str) -> bool {
             Some(e) => e,
             None => return false,
         };
-        if !valid_dims(&rest[..end]) {
+        if Shape::parse(&rest[..end]).is_none() {
             return false;
         }
         let base = &rest[end + 1..];
-        return !base.is_empty() && valid_base(base);
+        return known_kind(base);
     }
-    valid_base(s)
+    known_kind(s)
 }
 
-pub(crate) fn valid_scalar(s: &str) -> bool {
-    matches!(
-        s,
-        "bool"
-            | "int8"
-            | "int16"
-            | "int32"
-            | "int64"
-            | "uint8"
-            | "uint16"
-            | "uint32"
-            | "uint64"
-            | "float32"
-            | "float64"
-    )
+fn valid_scalar(kind: &str) -> bool {
+    kind == "bool" || super::builtin::is_num_kind(kind)
 }
 
 pub(crate) fn array_key(kind: &str) -> Option<&str> {
@@ -159,8 +96,167 @@ pub fn valid_langtype(expr: &str) -> bool {
     expr.is_empty() || expr.split('|').all(valid_atom)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BitWidth {
+    Any,
+    Fixed(u64),
+}
+
+pub(crate) fn bit_width(target: &str) -> Option<BitWidth> {
+    let digits = target.strip_prefix('[')?.strip_suffix("]bit")?;
+    if digits.is_empty() {
+        return Some(BitWidth::Any);
+    }
+    if !digits.bytes().all(|digit| digit.is_ascii_digit()) || digits.len() > 1 && digits.starts_with('0') {
+        return None;
+    }
+    digits.parse().ok().map(BitWidth::Fixed)
+}
+
+pub(crate) fn scalar_bits(kind: &str) -> Option<u64> {
+    Some(match kind {
+        "bool" | "char/utf8" | "char/ascii" => 8,
+        "float16" | "bfloat16" => 16,
+        "float32" | "char/utf32" => 32,
+        "float64" | "time" => 64,
+        _ => match super::builtin::int_kind_width(kind) {
+            0 => return None,
+            width => width as u64,
+        },
+    })
+}
+
+pub(crate) enum ReadConstraint {
+    Proven,
+    BodyLength(u64),
+    PackedBits(u64),
+}
+
+pub(crate) fn representation(
+    element: &str,
+    mut parent: impl FnMut(&str) -> Option<String>,
+    mut visit: impl FnMut(&str),
+) -> Result<u64, String> {
+    let mut current = std::borrow::Cow::Borrowed(element);
+    let mut visited = std::collections::HashSet::new();
+    loop {
+        if let Some(bits) = scalar_bits(&current) {
+            return Ok(bits);
+        }
+        if let Some(BitWidth::Fixed(width @ 1..)) = bit_width(&current) {
+            return Ok(width);
+        }
+        if !visited.insert(current.to_string()) {
+            return Err(format!("循环继承 {current}"));
+        }
+        if named_element(&current) != Some(&current) {
+            return Err(format!("无效的单值父类型 {current:?}"));
+        }
+        let next = parent(&current).ok_or_else(|| format!("未知父类型 {current}"))?;
+        visit(&next);
+        current = std::borrow::Cow::Owned(next);
+    }
+}
+
+#[derive(PartialEq, Eq)]
+struct Representation {
+    array: bool,
+    dynamic: bool,
+    width: u64,
+    bits: u64,
+}
+
+fn value_representation(
+    actual: &str, parent: impl FnMut(&str) -> Option<String>, mut visit: impl FnMut(&str),
+) -> Option<Representation> {
+    let (shape, element) = match actual.strip_prefix('[').and_then(|text| text.split_once(']')) {
+        Some((shape, element)) => (Some(shape), element),
+        None => (None, actual),
+    };
+    visit(element);
+    let width = representation(element, parent, visit).ok()?;
+    let mut bits = width;
+    let mut dynamic = false;
+    if let Some(dimensions) = shape {
+        for axis in Shape::parse(dimensions)?.axes {
+            match axis {
+                Some(length) => bits = bits.checked_mul(length)?,
+                None => dynamic = true,
+            }
+        }
+    }
+    Some(Representation { array: shape.is_some(), dynamic: dynamic && bits != 0, width, bits })
+}
+
+impl Representation {
+    fn bytes(&self) -> Option<u32> {
+        if self.dynamic { return None; }
+        u32::try_from(self.bits.div_ceil(8)).ok()
+    }
+}
+
+pub(crate) fn reinterpret_target(source: &str, target: &str) -> String {
+    if let (Some((shape, _)), Some((_, element))) = (source.split_once(']'), target.split_once(']')) {
+        let concrete = format!("{shape}]{element}");
+        if array_accepts(target, &concrete) { return concrete; }
+    }
+    target.to_owned()
+}
+
+pub(crate) fn can_reinterpret(
+    source: &str, target: &str, mut parent: impl FnMut(&str) -> Option<String>, body: Option<&[u8]>,
+) -> bool {
+    fn shape(kind: &str) -> Option<&str> { kind.split_once(']').map(|(dimensions, _)| dimensions) }
+    if shape(source) != shape(target) { return false; }
+    let Some(current) = value_representation(source, &mut parent, |_| {}) else { return false; };
+    let Some(size) = current.bytes() else { return false; };
+    let mut boolean = false;
+    let next = value_representation(target, parent, |name| boolean |= name == "bool");
+    next == Some(current) && body.is_none_or(|bytes|
+        bytes.len() == size as usize && (!boolean || bytes.iter().all(|&value| value <= 1)))
+}
+
+pub(crate) fn value_size(actual: &str, parent: impl FnMut(&str) -> Option<String>) -> Option<(u64, u32)> {
+    let value = value_representation(actual, parent, |_| {})?;
+    Some((value.bits, value.bytes()?))
+}
+
+pub(crate) fn read_constraint(
+    target: &str, actual: &str, parent: impl FnMut(&str) -> Option<String>,
+) -> Option<ReadConstraint> {
+    use ReadConstraint::*;
+    if actual.is_empty() || actual.starts_with(['*', '@']) || matches!(actual, "ptr" | "rwfunc" | "rwkernel" | "scope") || is_xvaluegroup(actual) {
+        return None;
+    }
+    let constraint = bit_width(target);
+    if constraint == Some(BitWidth::Any) {
+        return Some(Proven);
+    }
+    if let Some(bits) = bit_width(actual) {
+        return (constraint == Some(bits)).then_some(Proven);
+    }
+    if constraint.is_none() && target.starts_with('[') {
+        return array_accepts(target, actual).then_some(Proven);
+    }
+    let mut ancestor = false;
+    let value = value_representation(actual, parent, |name| ancestor |= name == target)?;
+    let Some(BitWidth::Fixed(bits)) = constraint else {
+        return (!value.array && ancestor).then_some(Proven);
+    };
+    if !value.dynamic {
+        return (value.bits == bits).then_some(Proven);
+    }
+    if !bits.is_multiple_of(value.bits) { return None; }
+    Some(if value.width.is_multiple_of(8) {
+        BodyLength(bits / 8)
+    } else {
+        PackedBits(bits)
+    })
+}
+
 pub fn valid_parameter_target(target: &str) -> bool {
-    target.split('|').all(|member| !member.starts_with(['*', '@']) && valid_atom(member))
+    target.split('|').all(|member| !member.starts_with(['*', '@'])
+        && (valid_atom(member) || bit_width(member).is_some()))
 }
 
 pub fn has_union(expr: &str) -> bool {
@@ -216,89 +312,91 @@ fn expand_atom(s: &str) -> String {
     if let Some(inner) = s.strip_prefix('(').and_then(|r| r.strip_suffix(')')) {
         return expand_struct_refs(inner);
     }
-    if s.is_empty() || known_kind(s) {
+    if !s.ends_with('/') {
         return s.to_string();
     }
     format!("/lib/{s}")
 }
 
-fn base_match(s: &str, kind: &str) -> bool {
-    s == kind
+struct Shape {
+    axes: Vec<Option<u64>>,
+    variable: Option<usize>,
+    minimum: usize,
+    maximum: usize,
 }
 
-fn fixed_elem_match(e: &str, d: i32) -> bool {
-    e == "." || e.parse::<i32>().ok() == Some(d)
-}
-
-fn match_shape(s: &str, ndim: i32, dims: &[i32]) -> bool {
-    if s.is_empty() {
-        return ndim == 1;
+impl Shape {
+    fn fixed(axes: Vec<Option<u64>>) -> Self {
+        Self { minimum: axes.len(), maximum: axes.len(), axes, variable: None }
     }
-    let elems: Vec<&str> = s.split(',').collect();
-    let m = elems.len();
-    let vpos = elems.iter().position(|e| elem_is_variable(e));
-    match vpos {
-        None => {
-            if ndim as usize != m {
-                return false;
-            }
-            elems
-                .iter()
-                .enumerate()
-                .all(|(i, e)| fixed_elem_match(e, dims[i]))
-        }
-        Some(vpos) => {
-            let f = (m - 1) as i32;
-            let rem = ndim - f;
-            let ok_rem = match elems[vpos] {
-                "?" => rem == 0 || rem == 1,
-                "*" => rem >= 0,
-                _ => rem >= 1,
+
+    fn parse(text: &str) -> Option<Self> {
+        let mut axes = Vec::new();
+        let mut repeat = None;
+        for axis in text.split(',') {
+            let length = match axis {
+                "." => None,
+                "" if text.is_empty() => None,
+                "?" | "+" | "*" if repeat.is_none() => {
+                    repeat = Some((axes.len(), axis));
+                    None
+                }
+                _ if axis.bytes().all(|digit| digit.is_ascii_digit()) => Some(axis.parse().ok()?),
+                _ => return None,
             };
-            if !ok_rem {
-                return false;
-            }
-            for (i, e) in elems.iter().take(vpos).enumerate() {
-                if !fixed_elem_match(e, dims[i]) {
-                    return false;
-                }
-            }
-            let suf = m - 1 - vpos;
-            for k in 0..suf {
-                if !fixed_elem_match(elems[vpos + 1 + k], dims[ndim as usize - suf + k]) {
-                    return false;
-                }
-            }
-            true
+            axes.push(length);
         }
+        let Some((index, symbol)) = repeat else { return Some(Self::fixed(axes)); };
+        Some(Self {
+            minimum: axes.len() - usize::from(symbol != "+"),
+            maximum: if symbol == "?" { axes.len() } else { usize::MAX },
+            variable: Some(index),
+            axes,
+        })
+    }
+
+    fn guaranteed(&self, offset: usize, from_end: bool) -> Option<u64> {
+        let index = if from_end { self.axes.len() - 1 - offset } else { offset };
+        let length = self.axes[index]?;
+        let Some(variable) = self.variable else { return Some(length); };
+        if (index < variable) != from_end { return Some(length); }
+        if self.maximum == usize::MAX { return None; }
+        let omitted = if from_end { index - 1 } else { index + 1 };
+        (self.axes[omitted] == Some(length)).then_some(length)
+    }
+
+    fn accepts(&self, actual: &Self) -> bool {
+        self.minimum <= actual.minimum && actual.maximum <= self.maximum &&
+            self.axes.iter().enumerate().all(|(index, length)| {
+                let Some(expected) = length else { return true; };
+                let from_end = self.variable.is_some_and(|variable| index > variable);
+                let offset = if from_end { self.axes.len() - 1 - index } else { index };
+                actual.guaranteed(offset, from_end) == Some(*expected)
+            })
     }
 }
 
-fn match_atom(s: &str, kind: &str, ndim: i32, dims: &[i32]) -> bool {
-    if crate::kvkind::is_map_langtype(s) {
-        return kind == "map";
+fn match_atom(target: &str, element: &str, shape: &Shape) -> bool {
+    match target.strip_prefix('[').and_then(|text| text.split_once(']')) {
+        Some((pattern, kind)) => kind == element && Shape::parse(pattern).is_some_and(|expected| expected.accepts(shape)),
+        None => shape.maximum == 0 && target == element,
     }
-    if let Some(rest) = s.strip_prefix('[') {
-        let end = match rest.find(']') {
-            Some(e) => e,
-            None => return false,
-        };
-        if !match_shape(&rest[..end], ndim, dims) {
-            return false;
-        }
-        return match_atom(&rest[end + 1..], kind, -1, &[]);
+}
+
+pub(crate) fn array_accepts(declared: &str, actual: &str) -> bool {
+    match actual.strip_prefix('[').and_then(|text| text.split_once(']')) {
+        Some((shape, element)) => Shape::parse(shape).is_some_and(|axes| match_atom(declared, element, &axes)),
+        None => match_atom(declared, actual, &Shape::fixed(Vec::new())),
     }
-    if ndim >= 0 && ndim != 0 {
-        return false;
-    }
-    base_match(s, kind)
 }
 
 pub fn match_langtype(expr: &str, kind: &str, ndim: i32, dims: &[i32]) -> bool {
-    expr.is_empty()
-        || expr
-            .split('|')
-            .any(|atom| match_atom(atom, kind, ndim, dims))
+    if expr.is_empty() { return true; }
+    if ndim < 0 || ndim as usize != dims.len() || dims.iter().any(|length| *length < 0) { return false; }
+    let shape = Shape::fixed(dims.iter().map(|&length| Some(length as u64)).collect());
+    expr.split('|').any(|atom| {
+        if crate::kvkind::is_map_langtype(atom) { kind == "map" } else { match_atom(atom, kind, &shape) }
+    })
 }
 
 #[cfg(test)]

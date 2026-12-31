@@ -1,14 +1,10 @@
 #include "fusion/analysis.hpp"
-#include <kvlangxvalue/langtype.h>
 #include <rwkernel_argument.h>
 
 namespace v9 {
 static std::map<string, string> parameterTypes(const Kernel &kernel, Function &function, bool region) {
     std::map<string, string> types;
-    for (auto &input : function.inputs) {
-        if (!readView(input.type)) bindScalarType(input, input.type);
-        types[input.name] = input.type;
-    }
+    for (const auto &input : function.inputs) types[input.name] = input.type;
     for (auto &output : function.outputs) {
         if (output.type == "[]char/utf32") {
             requireFusion(!region && !function.inplace.contains(output.name), "text results require a separate output key");
@@ -34,7 +30,7 @@ static std::map<string, string> parameterTypes(const Kernel &kernel, Function &f
     return types;
 }
 
-static void bindCallArguments(const Function &function, const Function &callee, Instruction &step) {
+static void bindCallArguments(const Library &library, Kernel &kernel, const Function &function, const Function &callee, Instruction &step) {
     requireFusion(step.reads.size() == callee.inputs.size() && step.writes.size() == callee.outputs.size(),
                   "wrong argument count for " + step.target);
     auto bind = [&](Operand &argument, const Operand &parameter, int column) {
@@ -45,12 +41,22 @@ static void bindCallArguments(const Function &function, const Function &callee, 
             throw Failure("only optional parameters allow _", "missing-binding", {}, column);
         if (column > 0 && parameter.type == "[]char/utf32" && (argument.name == "_" || argument.type == parameter.type))
             return;
+        if (column < 0 && (parameter.measurement != Measurement::None || loopInput(parameter.type) == RWKERNEL_BODY_LENGTH)) {
+            auto unit = parameter.measurement == Measurement::PackedBits ? Measurement::PackedBits : Measurement::Bytes;
+            library.bindMeasurement(kernel, argument, parameter.type, unit);
+            return;
+        }
+        if (column < 0 && !argument.type.empty() && !loopInput(argument.type) && argument.name != "_" &&
+            (parameter.scalarView || scalar(parameter.type))) {
+            library.checkReadType(kernel, argument, parameter.type);
+            argument.scalarView = parameter.scalarView ? parameter.scalarView : scalar(parameter.type);
+            return;
+        }
         if (column < 0 && readView(parameter.type)) {
-            if (argument.name == "_" || kvlangXvalueLangtypeMatches({parameter.type.data(), parameter.type.size()},
-                                                                    {argument.type.data(), argument.type.size()}))
-                return;
-            if (argument.type.starts_with("[+]") && parameter.type.starts_with("[]"))
-                throw Unsupported("cannot establish a single array axis for " + step.target);
+            if (argument.name == "_" || argument.type == parameter.type) return;
+            requireFusion(argument.type.starts_with('['), "expected a compatible array view for " + step.target);
+            library.checkReadType(kernel, argument, parameter.type);
+            return;
         }
         bindScalarType(argument, parameter.type, column);
     };
@@ -87,7 +93,58 @@ static void bindResults(const Function &function, Instruction &step, std::map<st
             requireFusion(output != function.outputs.end(), "nonlocal write " + write.name);
             bindScalarType(write, output->type);
         }
-        if (write.name != "_") bindScalarType(write, types.emplace(write.name, write.type).first->second);
+        if (function.localTypeCoordinates.contains(write.name)) bindScalarType(write, write.type);
+        else if (write.name != "_") bindScalarType(write, types.emplace(write.name, write.type).first->second);
+    }
+}
+
+static void bindCopyTypes(const Kernel &kernel, Function &function) {
+    auto requireExact = [&](const Operand &operand) {
+        if (!operand.isMember() && std::ranges::find(function.inputs, operand.name, &Operand::name) != function.inputs.end())
+            function.exactInputs.insert(operand.name);
+    };
+    for (const auto &[row, step] : function.rows)
+        if (!step.function && step.target == "_copy") requireExact(step.reads.front());
+    size_t previous;
+    do {
+        previous = function.exactInputs.size();
+        for (const auto &[row, step] : function.rows) {
+            if (!step.function) continue;
+            const auto &callee = *std::ranges::find(kernel.functions, step.target, &Function::name);
+            for (size_t index = 0; index < step.reads.size(); ++index) {
+                const auto &parameter = callee.inputs[index], &argument = step.reads[index];
+                if (!callee.exactInputs.contains(parameter.name) || argument.name == "_") continue;
+                if (argument.type != parameter.type)
+                    throw Unsupported(step.target + " copies " + parameter.type + " but the original key is " + argument.type,
+                                      instructionKey(function.name, row, -int(index + 1)));
+                requireExact(argument);
+            }
+        }
+    } while (function.exactInputs.size() != previous);
+}
+
+static void selectInputViews(Function &function) {
+    for (auto &input : function.inputs) {
+        if (scalar(input.type) || loopInput(input.type) == RWKERNEL_BODY_LENGTH) continue;
+        vector<Operand *> measurements;
+        bool content = false;
+        for (auto &[row, step] : function.rows) {
+            for (auto &read : step.reads) {
+                if (read.name != input.name) continue;
+                if (read.scalarView) input.scalarView = read.scalarView;
+                if (read.measurement != Measurement::None && !read.isMember()) measurements.push_back(&read);
+                else content = true;
+            }
+        }
+        if (!content && !measurements.empty()) {
+            bool packed = std::ranges::any_of(measurements, [](auto value) { return value->measurement != Measurement::Bytes; });
+            input.measurement = packed ? Measurement::PackedBits : Measurement::Bytes;
+            for (auto value : measurements)
+                value->measurement = value->measurement == input.measurement ? Measurement::None : Measurement::BitsToBytes;
+        } else {
+            requireFusion(input.scalarView || loopInput(input.type), "unsupported input " + input.type + " requires its concrete value");
+            for (auto value : measurements) value->scalarView = input.scalarView;
+        }
     }
 }
 
@@ -98,7 +155,9 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
     auto types = parameterTypes(kernel, function, region);
     for (auto &[row, step] : function.rows) {
         try {
+            if (step.changesLangtype()) continue;
             bool text = step.utf32Access();
+            bool length = step.target == "xvalue/_bodylen";
             bool member = step.target == "kvlang/_resolvekey" || step.implementation == integerMemberLookup;
             if (step.memberWrite) {
                 auto &output = step.writes.front();
@@ -107,7 +166,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
                               "map updates require a bound output group and a recovery point");
                 if (&group != &output) bindGroupField(library, output, group, 1);
             }
-            if (!step.function && !member && !text && !primitive(step.target) && !numericConversion(step.target) &&
+            if (!step.function && !member && !text && !length && !primitive(step.target) && !numericConversion(step.target) &&
                 !arrayRead(step.target) && step.target != "ndarray/_set")
                 requireCompute(library, step.target);
             for (size_t index = 0; index < step.reads.size(); ++index) {
@@ -119,14 +178,14 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
                                   "isnullptr requires a parameter slot");
                     continue;
                 }
-                if (step.function && (input.name == "_" || utf32Literal(input))) continue;
+                if ((step.function && input.name == "_") || ((step.function || length) && utf32Literal(input))) continue;
                 const auto &slot = function.bindingSlot(input);
                 if (&slot != &input) {
                     if (!input.isMember()) bindGroupField(library, input, slot, -int(index + 1));
                     continue;
                 }
                 if (text) continue;
-                if ((step.function && readView(input.type)) ||
+                if (((step.function || length) && !input.type.empty() && !scalar(input.type)) ||
                     (member && index == 0 && rwkernel_map_binding(loopInput(input.type)))) {
                     requireFusion(types.contains(input.name) && types.at(input.name) == input.type,
                                   "view needs a matching bound input");
@@ -166,7 +225,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
                     lower(library, kernel, callee, active);
                     child = std::ranges::find(kernel.functions, step.target, &Function::name);
                 }
-                bindCallArguments(function, *child, step);
+                bindCallArguments(library, kernel, function, *child, step);
             }
             bindResults(function, step, types);
         } catch (Failure &failure) {
@@ -180,6 +239,8 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
             throw;
         }
     }
+    bindCopyTypes(kernel, function);
+    selectInputViews(function);
     analyzeControlFlow(kernel, function, region);
     active.erase(function.name);
 }

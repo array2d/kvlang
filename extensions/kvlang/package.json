@@ -1,22 +1,65 @@
 {
-  "name": "kvlang",
-  "displayName": "KVLang",
-  "description": "KVLang syntax highlighting for functions, read/write kernels, typed paths and value groups.",
-  "version": "0.1.0",
+  "name": "kvlang-vscode",
+  "displayName": "kvlang-vscode",
+  "description": "Syntax highlighting for kvlang (.kv) files, including functions, read/write kernels, typed paths and value groups.",
+  "version": "0.3.44",
   "publisher": "array2d",
   "license": "MIT",
+  "icon": "icon.png",
+  "homepage": "https://github.com/array2d/kvlang",
+  "bugs": { "url": "https://github.com/array2d/kvlang/issues" },
   "repository": {
     "type": "git",
     "url": "https://github.com/array2d/kvlang.git",
     "directory": "extensions/kvlang"
   },
-  "engines": { "vscode": "*" },
+  "engines": { "vscode": "^1.80.0" },
   "categories": ["Programming Languages"],
+  "keywords": ["kvlang", "kvspace", "kv", "syntax highlighting"],
+  "files": ["LICENSE", "icon.png", "language-configuration.json", "syntaxes/kvlang.tmLanguage.json"],
   "contributes": {
+    "configurationDefaults": {
+      "[kvlang]": {
+        "editor.tabSize": 4,
+        "editor.insertSpaces": false
+      },
+      "editor.tokenColorCustomizations": {
+        "textMateRules": [
+          { "scope": "support.function.rwkernel.kvlang", "settings": { "foreground": "#138365", "fontStyle": "bold" } },
+          { "scope": "entity.name.type.xvaluegroup.kvlang", "settings": { "foreground": "#9561CA", "fontStyle": "bold" } }
+        ],
+        "[*Dark*][Default High Contrast]": {
+          "textMateRules": [
+            { "scope": "entity.name.function.rwfunc.kvlang", "settings": { "foreground": "#A6E22E" } },
+            { "scope": ["meta.function-call.kvlang", "variable.other.kvlang", "variable.parameter.nickname.kvlang"], "settings": { "foreground": "#F8F8F2" } },
+            { "scope": "constant.numeric.kvlang", "settings": { "foreground": "#AE81FF" } },
+            { "scope": ["keyword.declaration.kvlang", "keyword.control.kvlang", "constant.language.kvlang"], "settings": { "foreground": "#66D9EF", "fontStyle": "bold" } },
+            { "scope": ["string.quoted.double.kvlang", "string.quoted.raw.kvlang"], "settings": { "foreground": "#E6DB74" } },
+            { "scope": ["keyword.operator.kvlang", "keyword.operator.assignment.kvlang"], "settings": { "foreground": "#FF4689" } },
+            { "scope": ["comment.line.double-slash.kvlang", "comment.block.kvlang"], "settings": { "foreground": "#959077" } },
+            { "scope": "support.function.rwkernel.kvlang", "settings": { "foreground": "#70D7C3" } },
+            { "scope": "entity.name.type.xvaluegroup.kvlang", "settings": { "foreground": "#CBA8FA" } }
+          ]
+        },
+        "[*Light*]": {
+          "textMateRules": [
+            { "scope": "entity.name.function.rwfunc.kvlang", "settings": { "foreground": "#0000FF" } },
+            { "scope": ["meta.function-call.kvlang", "variable.other.kvlang", "variable.parameter.nickname.kvlang"], "settings": { "foreground": "#000000" } },
+            { "scope": "constant.numeric.kvlang", "settings": { "foreground": "#666666" } },
+            { "scope": ["keyword.declaration.kvlang", "keyword.control.kvlang", "constant.language.kvlang"], "settings": { "foreground": "#008000", "fontStyle": "bold" } },
+            { "scope": ["string.quoted.double.kvlang", "string.quoted.raw.kvlang"], "settings": { "foreground": "#BA2121" } },
+            { "scope": ["keyword.operator.kvlang", "keyword.operator.assignment.kvlang"], "settings": { "foreground": "#666666" } },
+            { "scope": ["comment.line.double-slash.kvlang", "comment.block.kvlang"], "settings": { "foreground": "#3D7B7B" } },
+            { "scope": "support.function.rwkernel.kvlang", "settings": { "foreground": "#0C695D" } },
+            { "scope": "entity.name.type.xvaluegroup.kvlang", "settings": { "foreground": "#7840AF" } }
+          ]
+        }
+      }
+    },
     "languages": [
       {
         "id": "kvlang",
-        "aliases": ["KVLang", "kvlang", "kv"],
+        "aliases": ["kvlang"],
         "extensions": [".kv"],
         "configuration": "./language-configuration.json"
       }

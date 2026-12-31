@@ -226,19 +226,23 @@ f(a, b) -> r                // 函数写参映射；多写参 -> x, y；丢弃�
 
 ### 类型
 
-定宽数值：`int8 int16 int32 int64 uint8 uint16 uint32 uint64 float32 float64`。用于 tensor 标注的低精度种类（runtime 只搬字节，不对其做算术）：`float16` `bfloat16` `float8/e4m3` `float8/e5m2`。其它：`bool`、`char/utf8` `char/utf32` `char/ascii`、`map`、`index`、`struct`、`time`、`duration`、`any`。
+用 `def 子类型 父类型` 声明单值类型。`[n]bit` 约束编码位宽，`[]bit` 接受任意位宽的单值。一个 `uint8` 是一个字节，`bool` 也占 8 位，只允许编码 0 和 1。读参可以接受子类型，`_copy` 两侧必须是同一具体类型。
 
 ```kv
-float64(3) -> f          // 3.0
-int64(3.9) -> i          // 3（向零截断）
-int64("42") -> n         // 42
-bool(1) -> b             // true
-char/utf32(x) -> s       // 字符串编码转换（如 char/utf8 → char/utf32）
+def float4/e2m1 [4]bit
+def float8/e4m3 [8]bit
+
+def example() -> () {
+    x:float4/e2m1 = 1.5
+    v:[3]float4/e2m1 = [1.0, -1.0, 2.0]
+    numeric:float8/e4m3 = 56.0
+    raw:uint8 = 56
+    xvalue/_setlangtype() -> raw:float8/e4m3
+    _println(xvalue/_bodylen(x), xvalue/_bodylen(v))
+}
 ```
 
-十个数值算子既是构造函数也是类型转换。算术保宽（同宽运算保持同宽、溢出回绕）；混宽提升到更宽（`int32 + int64 → int64`），混入浮点走浮点。`index` 与 `extindex` 是 **storetype**、不是 kind；`p`（ptr）与 `None` 也不是 kind。
-
-`string/formatint(n, base)` / `string/formatuint(n, base)` 整数按进制转字符串；`string/parseint(s, base)` / `string/parseuint(s, base)` 字符串转整数（base 2..36）。
+`example` 输出 `1 2`。4 位标量占一个字节的低 4 位。数组从低位开始，每字节存两个元素，末尾空余的高 4 位清零。浮点字面量必须有小数点。`numeric` 的编码是 `0x66`。`raw` 在原键上保留编码 `0x38`，按新类型解释为 `1.0`。仅可给当前栈帧已初始化且未取址的局部键原地改型。
 
 ### langtype：两型
 

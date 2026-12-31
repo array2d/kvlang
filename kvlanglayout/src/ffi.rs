@@ -14,22 +14,6 @@ extern "C" {
         raw_len: u32,
         langtype: *const c_char,
     ) -> *mut u8;
-    fn kvlangXvalueNewBufferArray(
-        handle: *mut c_void,
-        key: *const c_char,
-        data: *const u8,
-        data_len: u64,
-        langtype: *const c_char,
-    ) -> *mut u8;
-    fn kvlangXvalueNewCompactArray(
-        handle: *mut c_void,
-        key: *const c_char,
-        dims: *const u64,
-        ndim: u32,
-        raw: *const u8,
-        raw_len: u64,
-        langtype: *const c_char,
-    ) -> *mut u8;
     fn kvlangXvalueNewCode(
         handle: *mut c_void,
         key: *const c_char,
@@ -124,10 +108,22 @@ impl CoordinateTable<'_> {
             .unwrap_or_default()
     }
 
-    pub fn write(&self, coordinate: [i32; 2], kind: &str, body: &[u8]) -> Result<(), String> {
-        self.space.set_array(&self.anchor, kvspace::Array::Int32(&coordinate), body, &langtype_attributes(kind), 0)
+    pub fn write(&self, coordinate: [i32; 2], kind: &str, body: &[u8], plan: Option<&[u8]>) -> Result<(), String> {
+        let mut attributes = langtype_attributes(kind);
+        if let Some(plan) = plan {
+            attributes.push(LOCAL_TYPE_PLAN);
+            attributes.extend_from_slice(&u16::try_from(plan.len()).map_err(|_| "langtype 超长")?.to_le_bytes());
+            attributes.extend_from_slice(plan);
+        }
+        self.space.set_array(&self.anchor, kvspace::Array::Int32(&coordinate), body, &attributes, 0)
             .map_err(|status| storage_error("set", &format!("{coordinate:?}"), status))
     }
+}
+
+const LOCAL_TYPE_PLAN: u8 = 3;
+
+pub(crate) fn local_type_plan(wire: &[u8]) -> Option<&[u8]> {
+    kvspace::attribute(wire, LOCAL_TYPE_PLAN)
 }
 
 pub fn langtype_attributes(kind: &str) -> Vec<u8> {
@@ -241,22 +237,6 @@ pub fn xvalue_to_wire(kv: &mut Kv, key: &str, kind: &str, raw: &[u8]) -> Result<
     let h = kv.handle();
     let ck = CString::new(key).expect("no NUL in key");
     let lt = langtype_cstr(kind);
-    if kind.starts_with("[]") {
-        return call_ctor("NewBufferArray", key, |_, _| unsafe {
-            kvlangXvalueNewBufferArray(
-                h, ck.as_ptr(), raw.as_ptr(), raw.len() as u64, lt.as_ptr(),
-            )
-        });
-    }
-    if kind.starts_with('[') {
-        let dimensions: Vec<u64> = super::kvkind::parse_langtype(kind).0.into_iter().map(|size| size as u64).collect();
-        return call_ctor("ndarray", key, |_, _| unsafe {
-            kvlangXvalueNewCompactArray(
-                h, ck.as_ptr(), dimensions.as_ptr(), dimensions.len() as u32,
-                raw.as_ptr(), raw.len() as u64, lt.as_ptr(),
-            )
-        });
-    }
     if kind == "rwkernel" || kind == "def langtype" || (kind == "rwfunc" && !raw.is_empty()) {
         return call_ctor("NewCode", key, |_, _| unsafe {
             kvlangXvalueNewCode(
@@ -264,8 +244,9 @@ pub fn xvalue_to_wire(kv: &mut Kv, key: &str, kind: &str, raw: &[u8]) -> Result<
             )
         });
     }
+    let length = u32::try_from(raw.len()).map_err(|_| format!("xvalue too large for {key}"))?;
     call_ctor("NewT", key, |_, _| unsafe {
-        kvlangXvalueNewT(h, ck.as_ptr(), raw.as_ptr(), raw.len() as u32, lt.as_ptr())
+        kvlangXvalueNewT(h, ck.as_ptr(), raw.as_ptr(), length, lt.as_ptr())
     })
 }
 
