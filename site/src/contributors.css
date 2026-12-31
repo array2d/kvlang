@@ -11,20 +11,20 @@
 .roles span { font-size: 12px; }
 .contributions:has([value=committer]:checked) #author-list,
 .contributions:has([value=author]:checked) #committer-list { display: none; }
-table { table-layout: fixed; font-size: 14px; }
-th, td { padding: 12px var(--inset); vertical-align: middle; }
+.contributions table { table-layout: fixed; font-size: 14px; }
+.contributions :is(th, td) { padding: 12px var(--inset); vertical-align: middle; }
 thead th { font-size: 13px; }
 th:first-child { width: 32%; overflow-wrap: anywhere; }
 th:nth-child(2) { width: 20%; }
-th:not(:first-child), td { text-align: right; }
+th:not(:first-child), .contributions td { text-align: right; }
 tbody th { color: var(--fg); font: inherit; font-weight: 550; }
 .share { display: grid; grid-template-columns: 1fr 8ch; align-items: center; gap: 14px; }
-.share span { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--chart-1) var(--share), var(--bg-alt) 0); }
+.share span { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--chart-1) max(1px, var(--share)), var(--bg-alt) 0); }
 @media (max-width: 620px) {
   .intro { font-size: 14px; }
   .roles label { padding: 8px 10px; }
-  th, td { padding: 11px 4px; font-size: 13px; }
-  th:first-child { width: 38%; padding-left: var(--inset); }
+  .contributions :is(th, td) { padding: 11px 4px; font-size: 13px; }
+  th:first-child { width: 42%; padding-left: var(--inset); }
   th:nth-child(2) { width: 30%; }
   th:last-child, td:last-child { padding-right: var(--inset); }
   .share { display: block; }

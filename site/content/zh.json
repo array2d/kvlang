@@ -502,7 +502,7 @@
     "shallow": "仅统计浅克隆中的部分历史，版本为",
     "displayName": "Git 显示名",
     "commits": "提交次数",
-    "share": "占总提交数",
+    "share": "占比",
     "history": "提交历史"
   },
   "kvtree": {

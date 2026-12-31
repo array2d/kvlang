@@ -500,9 +500,9 @@
     "order": "Sorted by commit count, highest first. Counts include merges and group identical Git display names.",
     "complete": "Full history through",
     "shallow": "Partial history from a shallow clone at",
-    "displayName": "Git display name",
+    "displayName": "Display name",
     "commits": "Commits",
-    "share": "Share of commits",
+    "share": "Share",
     "history": "Commit history"
   },
   "kvtree": {
