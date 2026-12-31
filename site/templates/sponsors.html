@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="{{ meta.lang }}">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{{ sponsors.meta.title }}</title>
+    <meta name="description" content="{{ sponsors.meta.description }}" />
+    <link rel="icon" type="image/svg+xml" href="/img/kvlang-mark.svg" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/img/apple-touch-icon-180.png" />
+    <meta name="theme-color" content="#D07E64" />
+    <link rel="canonical" href="{{ sponsors.meta.canonical }}" />
+    <link rel="alternate" hreflang="en" href="https://kvlang.com/sponsors/" />
+    <link rel="alternate" hreflang="zh-CN" href="https://kvlang.com/zh/sponsors/" />
+    <link rel="alternate" hreflang="x-default" href="https://kvlang.com/sponsors/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="{{ sponsors.meta.title }}" />
+    <meta property="og:description" content="{{ sponsors.meta.description }}" />
+    <meta property="og:url" content="{{ sponsors.meta.canonical }}" />
+    <meta property="og:image" content="{{ meta.ogImage }}" />
+    <script type="module" src="/src/home.ts"></script>
+  </head>
+  <body>
+    {{{ navigation }}}
+
+    <main class="container sponsors">
+      <div class="heading">
+        <h1>{{ sponsors.title }}</h1>
+      </div>
+      <p class="section-lead">{{ sponsors.meta.description }}</p>
+      <div class="panel sponsor-list">
+        <ul>{{#each sponsors.names}}<li><bdi>{{ this }}</bdi></li>{{/each}}</ul>
+        <p>
+          <svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="1.5" aria-hidden="true">
+            <path d="M12 21 3.9 13a5.9 5.9 0 0 1 8.1-8.6 5.9 5.9 0 0 1 8.1 8.6Z" />
+          </svg>
+          {{ sponsors.empty }}
+        </p>
+      </div>
+      <p>{{ sponsors.thanks }}</p>
+      <a class="fact" href="{{ nav.home }}contributors/">{{ sponsors.contributors }} →</a>
+    </main>
+
+    <footer class="site-footer container">
+      <nav>
+        {{#each footer.links}}<a href="{{ href }}">{{ label }}</a>
+        {{/each}}
+      </nav>
+      <p>{{{ footer.note }}}</p>
+    </footer>
+  </body>
+</html>

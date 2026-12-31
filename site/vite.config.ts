@@ -109,6 +109,8 @@ export default defineConfig({
         zhBenchmarks: resolve(SITE, "zh/benchmarks/index.html"),
         contributors: resolve(SITE, "contributors/index.html"),
         zhContributors: resolve(SITE, "zh/contributors/index.html"),
+        sponsors: resolve(SITE, "sponsors/index.html"),
+        zhSponsors: resolve(SITE, "zh/sponsors/index.html"),
       },
     },
   },

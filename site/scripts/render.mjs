@@ -10,18 +10,7 @@ const REPO = resolve(SITE, "..");
 const CONTENT = join(SITE, "content");
 const TEMPLATES = join(SITE, "templates");
 
-const PAGES = [
-  { template: "home.html", data: "en.json", out: "index.html" },
-  { template: "home.html", data: "zh.json", out: "zh/index.html" },
-  { template: "runtimes.html", data: "en.json", out: "runtimes/index.html" },
-  { template: "runtimes.html", data: "zh.json", out: "zh/runtimes/index.html" },
-  { template: "kvtree.html", data: "en.json", out: "kvtree/index.html" },
-  { template: "kvtree.html", data: "zh.json", out: "zh/kvtree/index.html" },
-  { template: "benchmarks.html", data: "en.json", out: "benchmarks/index.html" },
-  { template: "benchmarks.html", data: "zh.json", out: "zh/benchmarks/index.html" },
-  { template: "contributors.html", data: "en.json", out: "contributors/index.html" },
-  { template: "contributors.html", data: "zh.json", out: "zh/contributors/index.html" },
-];
+const PAGES = ["home", "runtimes", "kvtree", "benchmarks", "contributors", "sponsors"];
 
 function get(obj, path) {
   return path.split(".").reduce((o, k) => (o == null ? undefined : o[k]), obj);
@@ -287,19 +276,19 @@ for (const language of ["en", "zh"]) {
   copyFileSync(join(REPO, "docs", filename), join(SITE, "public/img", filename));
 }
 const navigation = readFileSync(join(TEMPLATES, "navigation.html"), "utf8");
-for (const page of PAGES) {
-  const data = JSON.parse(readFileSync(join(CONTENT, page.data), "utf8"));
-  const tpl = readFileSync(join(TEMPLATES, page.template), "utf8");
-  const section = page.template.split(".")[0];
+function renderPage(section, locale) {
+  const data = JSON.parse(readFileSync(join(CONTENT, locale + ".json"), "utf8"));
+  const tpl = readFileSync(join(TEMPLATES, section + ".html"), "utf8");
   const language = section === "home" ? data.nav.switch : data[section].nav.switch;
   for (const item of data.nav.items) {
     item.current = item.href === data.nav.home + section + "/" ? 'aria-current="page"' : "";
   }
   data.navigation = render(navigation, { nav: data.nav, language });
-  const out = join(SITE, page.out);
+  const out = join(SITE, data.nav.home, section === "home" ? "" : section, "index.html");
   mkdirSync(dirname(out), { recursive: true });
   if (section === "kvtree") renderTree(data);
   if (section === "benchmarks") data.benchmarks = renderBenchmarks(data.benchmarks);
+  if (section === "sponsors") data.sponsors.names.sort((left, right) => left.localeCompare(right, locale));
   if (section === "contributors") {
     const { contributors } = data;
     data.history = {
@@ -320,5 +309,9 @@ for (const page of PAGES) {
   }
   const html = render(tpl, data);
   writeFileSync(out, html);
-  console.log(`render ${page.data} + ${page.template} -> ${page.out}`);
+  console.log(`render ${locale}.json + ${section}.html -> ${out}`);
+}
+
+for (const section of PAGES) {
+  for (const locale of ["en", "zh"]) renderPage(section, locale);
 }
