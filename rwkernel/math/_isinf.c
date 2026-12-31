@@ -1,4 +1,4 @@
-// def math/_isinf(int64|float64 #value) -> (bool #result)
+// def math/_isinf(R int64|float64 #value) -> (W bool #result)
 #include "../rwkernel_argument.h"
 #include <math.h>
 

@@ -163,14 +163,14 @@ lib main/ {
         *c = *a + *b
     }
 
-    def add_to(*int64 #delta) -> (inplace *int64 #total) {
+    def add_to(*int64 #delta) -> (*int64 #total) {
         *total = *total + *delta
     }
 }
 ```
 
-- **Write only.** `add` reads `*a` and `*b` and writes the sum through `*c`. The caller can supply a fresh output slot.
-- **Read and update.** `add_to` declares `total` once, as `inplace *int64 #total`. The keyword goes before the type. The instruction `*total = *total + *delta` reads the old value and writes back the new one.
+- **Write only.** `add` reads both inputs and writes `*c` on every normal return. The inferred result is `W`.
+- **Read and update.** `add_to` declares `total` once on the write side. The layout tool infers `RW` because the body reads and writes the same key on every normal return.
 
 ```kv
 def test() -> () {
@@ -189,7 +189,7 @@ The first call initializes the local slot `total:int64` to 10. The second update
 4. One instruction per line, clearest; `;` is equivalent to a newline (`a = 1; b = 2` is legal).
 5. Use `//` for line comments and `/* */` for nested block comments. In signatures, `#name` labels a parameter after its type.
 6. Strings are only `"…"` (escaped) or `r"…"` / `r#"…"#` (raw). No `"""` triple quotes, no backticks.
-7. Read parameters are read-only. Ordinary write parameters are write-only. To update an existing value, initialize it at the call site and declare it once on the write side as `inplace *int64 #total`.
+7. Read parameters are read-only. Declare a key that may change once on the write side. The layout tool infers access from the function body and checks any explicit contract.
 8. Array types carry a `[]` prefix, as in `a:[]int64 = [1, 2, 3]`. Every group name ends in `/`, including type references and arguments. Give an empty map an explicit type, as in `d/:'[]char/utf32'int64 = {}`.
 9. `+` only joins like with like: char+char concatenates, number+number adds; `"label" + n` is a TypeError. For labeled output use multiple arguments: `println("answer =", n)` (space-separated).
 10. Functions pass results through write parameters. For `def f(*int64 #x) -> (*int64 #result) { *result = *x + 1 }`, the call `y:int64 = f(3)` writes 4 into `y`.
@@ -212,7 +212,7 @@ def test() -> () {
 
 Run `bin/kvlang run "$store" /lib/test` to call `def test()` and print `15`. Use `if`, `while` and `for` inside ordinary function bodies.
 
-For an entry with parameters, pass one `--read=/path` per read slot, then one `--write=/path` per write slot. Use `_` for an unbound optional slot. The entry binds the caller's original typed paths. An `inplace` key appears once on the write side. For example, `bin/kvlang run "$store" /lib/tutorial/predict --read=/weights --write=/output` keeps both keys outside the thread stack. A paused thread retains these bindings, so `resume` only needs its identifier.
+For an entry with parameters, pass one `--read=/path` per read slot, then one `--write=/path` per write slot. Use `_` for an unbound optional slot. The entry binds the caller's original typed paths. A key used for both reading and writing appears once on the write side. For example, `bin/kvlang run "$store" /lib/tutorial/predict --read=/weights --write=/output` keeps both keys outside the thread stack. A paused thread retains these bindings, so `resume` only needs its identifier.
 
 ### Assignment and write parameters
 
@@ -224,7 +224,7 @@ total = main/add_to(5)
 
 Put write arguments to the left of `=` in declaration order and read arguments inside the call. Separate multiple outputs with commas. Use `_` for an unbound optional parameter. KVSpace indexes read slots with negative numbers and write slots with positive numbers.
 
-**Read parameters stay read-only** through aliases, members and indices. To update an array or map in place, put it only on the write side and prefix its type with `inplace`. The update must read and write the same slot in one instruction, either directly or through an `inplace` call.
+**Read access extends to members and indices.** Read slots accept `r` or `R`. Write slots accept `w`, `W`, `rw`, `rW`, `Rw`, or `RW`. Lowercase permits an operation. Uppercase also requires it on every normal return for a bound key. Handwritten kernels default to `r` on the left and `W` on the right. A write followed by a read counts as both.
 
 ### Types
 

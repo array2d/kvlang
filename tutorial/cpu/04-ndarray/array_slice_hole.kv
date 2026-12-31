@@ -3,7 +3,7 @@
 //   x 30
 //   y 50
 //   gone5 true
-def keep_range(*int64 #start, *int64 #end) -> (inplace *'[int64]'int64 #members) {
+def keep_range(*int64 #start, *int64 #end) -> (*'[int64]'int64 #members) {
 	selected/:'[int64]'int64 = {}
 	position:int64 = *start
 	while (position < *end) {

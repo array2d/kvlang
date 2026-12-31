@@ -376,7 +376,7 @@ fn compile_control_flow_is_single_plane() {
 #[test]
 fn compile_while_goto_targets_are_int64() {
     let (_store, mut kv) = fresh_kv();
-    let src = "def sum_to(*int64 #n) -> (inplace *int64 #acc) {\n    *acc = 0\n    i:int64 = 1\n    while (i <= *n) {\n        *acc = *acc + i\n        i = i + 1\n    }\n}\n";
+    let src = "def sum_to(*int64 #n) -> (*int64 #acc) {\n    *acc = 0\n    i:int64 = 1\n    while (i <= *n) {\n        *acc = *acc + i\n        i = i + 1\n    }\n}\n";
     compile(&mut kv, src).unwrap();
     let children = kv.list("/lib/sum_to/.text/", false, false);
     assert!(
@@ -412,19 +412,19 @@ fn compile_while_goto_targets_are_int64() {
 #[test]
 fn registered_parameter_flags_are_independent_of_source() {
     let (_store, mut library) = fresh_kv();
-    support::declare(&mut library, "def math/_update(optional int64 #delta) -> (optional inplace int64 #total)");
+    support::declare(&mut library, "def math/_update(optional int64 #delta) -> (optional rw int64 #total)");
     for suffix in [".def", ".isa", ".text/@[2]int32:0,0", ".src/"] {
         assert!(library.get_one(&format!("/lib/math/_update/{suffix}")).is_empty());
     }
-    for (column, name, inplace) in [(-1, "delta", false), (1, "total", true)] {
+    for (column, name, read_write) in [(-1, "delta", false), (1, "total", true)] {
         let wire = library.get_one(&format!("/lib/math/_update/.param/@[2]int32:0,{column}"));
         let parameter = kvkind::def_param_full(&wire).unwrap();
         assert_eq!(parameter.name, name);
-        assert_eq!(parameter.inplace, inplace);
+        assert_eq!(parameter.reads_output(), read_write);
         assert!(parameter.optional);
     }
     let printed = kvlanglayout::printlib(&mut library, "/lib");
-    assert!(printed.contains("def math/_update(optional int64 #delta) -> (optional inplace int64 #total)"), "{printed}");
+    assert!(printed.contains("def math/_update(optional r int64 #delta) -> (optional rw int64 #total)"), "{printed}");
 }
 
 #[test]

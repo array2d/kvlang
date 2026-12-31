@@ -8,7 +8,7 @@
 //   cmp_var(10) = 45
 //   lt5(3) = true
 //   lt5(7) = false
-def sum_alias(*int64 #n) -> (inplace *int64 #total) {
+def sum_alias(*int64 #n) -> (*int64 #total) {
 	*total = 0
 	i:int64 = 0
 	while (i < *n) {
@@ -16,7 +16,7 @@ def sum_alias(*int64 #n) -> (inplace *int64 #total) {
 		i = i + 1
 	}
 }
-def alias_dst(*int64 #n) -> (inplace *int64 #r) {
+def alias_dst(*int64 #n) -> (*int64 #r) {
 	*r = 1
 	i:int64 = 0
 	while (i < *n) {
@@ -26,7 +26,7 @@ def alias_dst(*int64 #n) -> (inplace *int64 #r) {
 		i = i + 1
 	}
 }
-def locals8(*int64 #n) -> (inplace *int64 #r) {
+def locals8(*int64 #n) -> (*int64 #r) {
 	*r = 0
 	a:int64 = 1
 	b:int64 = 2
@@ -46,7 +46,7 @@ def locals8(*int64 #n) -> (inplace *int64 #r) {
 		i = i + 1
 	}
 }
-def locals9(*int64 #n) -> (inplace *int64 #r) {
+def locals9(*int64 #n) -> (*int64 #r) {
 	*r = 0
 	a:int64 = 1
 	b:int64 = 2
@@ -68,7 +68,7 @@ def locals9(*int64 #n) -> (inplace *int64 #r) {
 		i = i + 1
 	}
 }
-def cmp_var(*int64 #n) -> (inplace *int64 #r) {
+def cmp_var(*int64 #n) -> (*int64 #r) {
 	// Store comparison result in a local before `while` to exercise standalone setcc.
 	*r = 0
 	i:int64 = 0

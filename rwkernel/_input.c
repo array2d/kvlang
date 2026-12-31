@@ -1,4 +1,4 @@
-// def _input([]char/utf32|[]char/utf8 #prompt) -> ([]char/utf32 #line)
+// def _input(R []char/utf32|[]char/utf8 #prompt) -> (W []char/utf32 #line)
 #include "kvlang_runtime.h"
 
 #include <readline/readline.h>

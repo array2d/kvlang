@@ -1,4 +1,4 @@
-// def vthread/_stackkey() -> ([]char/utf32 #path)
+// def vthread/_stackkey() -> (W []char/utf32 #path)
 #include "../rwkernel_slot.h"
 #include <kvlangxvalue/char_codec.h>
 

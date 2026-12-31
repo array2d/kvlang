@@ -18,6 +18,7 @@ typedef struct {
 
 typedef struct {
     void *space;
+    LayoutLibrary *library;
     const char *connection;
     unsigned reads, writes;
     HostOperand *inputs, *outputs;
@@ -221,7 +222,7 @@ static int dispatch(HostCall *call, KVLangSlice name) {
                 continue;
             if (!accepts_type(type, input->value.type))
                 return -EINVAL;
-            if (*input->value.type.data != '\'' && !slot_is(input->value.type, "map")) {
+            if (*input->value.type.data != '\'' && !slot_is(input->value.type, "map") && !slot_is(input->value.type, "index")) {
                 int status = decode_text(input);
                 if (status)
                     return status;
@@ -237,7 +238,7 @@ static int dispatch(HostCall *call, KVLangSlice name) {
     return -ENOSYS;
 }
 
-static int service(KVLangRuntime *runtime, uint64_t identifier, const char *connection) {
+static int service(KVLangRuntime *runtime, uint64_t identifier, LayoutLibrary *library, const char *connection) {
     KVLangSlot operation;
     int status = bindhostoperand(runtime, identifier, 0, &operation, NULL);
     if (status)
@@ -249,7 +250,7 @@ static int service(KVLangRuntime *runtime, uint64_t identifier, const char *conn
     HostOperand *slots = calloc(reads + writes + 1, sizeof *slots);
     if (!slots)
         return completehostcall(runtime, identifier, -ENOMEM);
-    HostCall call = {runtime->kvspace, connection, reads, writes, slots, slots + reads};
+    HostCall call = {runtime->kvspace, library, connection, reads, writes, slots, slots + reads};
     for (unsigned i = 0; !status && i < reads + writes; ++i) {
         int column = i < reads ? -(int)i - 1 : (int)(i - reads + 1);
         status = bindhostoperand(runtime, identifier, column, &slots[i].value, &slots[i].binding);
@@ -338,7 +339,8 @@ static int run(KVLangRuntime *runtime, uint64_t identifier, const Invocation *in
 #endif
         if (status == KVLANG_HOST) {
             status = invocation->channel && cancelled(invocation->channel, identifier) ?
-                     completehostcall(runtime, identifier, -ECANCELED) : service(runtime, identifier, arguments[2]);
+                     completehostcall(runtime, identifier, -ECANCELED) :
+                     service(runtime, identifier, invocation->compiler.library, arguments[2]);
         } else if (status == KVLANG_BACKEDGE)
             status = observe(&head, &invocation->compiler, invocation->threshold, &backedge);
         if (!status && remaining_instructions && !--remaining_instructions) status = KVLANG_SUSPENDED;
@@ -365,7 +367,7 @@ static int start_thread(KVLangRuntime *runtime, const char *entry, const char **
                         uint16_t reads, uint16_t writes, uint64_t *identifier) {
     if (strncmp(entry, "/lib/", 5)) return -EINVAL;
     size_t count = (size_t)reads + writes;
-    if (!count) return createvthread(runtime, entry + 5, NULL, 0, 0, identifier);
+    if (!count) return createvthreadbound(runtime, entry + 5, NULL, 0, NULL, 0, identifier);
     KVLangSlice *paths = calloc(count, sizeof *paths + KVLANG_PATH_CAPACITY);
     if (!paths) return -ENOMEM;
     uint8_t *encoded = (uint8_t *)(paths + count);
@@ -433,6 +435,7 @@ static int execute(KVLangRuntime *runtime, const Invocation *invocation, const c
             case -EPROTOTYPE: reason = "_copy requires identical concrete types and shapes [copy-type]"; break;
             case -EXDEV: reason = "tensor storage mismatch, use cuda/_h2d for CUDA or cuda/_d2h for CPU [tensor-storage]"; break;
             case -ENODATA: reason = "required output was not written before return [missing-write]"; break;
+            case KVLANG_ASSERTION_FAILED: reason = "_assert condition is false [assertion-failed]"; break;
             case -ENOLINK: reason = "cannot dereference an unbound parameter [unbound-parameter]"; break;
             case -ESTALE: reason = "KVSpace binding or compiled dependency has changed [stale-entry]"; break;
             case -ENOEXEC: reason = "incompatible rwkernel entry or target architecture [invalid-entry]"; break;

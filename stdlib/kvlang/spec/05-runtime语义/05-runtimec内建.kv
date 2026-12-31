@@ -25,13 +25,13 @@ rwkernel 不再分 Core/Ext class：native 与扩展都以
 
 ## native builtin 全集（权威）
 
-以下为静态注册表的 opcode 全集（源码运算符号如 `+ - × ÷ % == < ≤ && ! √ …` 映射到对应裸名 opcode）：
+以下为静态注册表的 opcode 全集（源码运算符号如 `+ - × ÷ % == < ≤ ! √ …` 映射到对应裸名 opcode）：
 
 **算术 / 数学**：`add`(`+`)、`sub`(`-`)、`mul`(`×`)、`div`(`÷`)、`mod`(`%`)、`pow`、`sqrt`(`√`)、
 `exp`、`log`、`neg`、`abs`、`sign`、`max`、`min`。
 
 **比较 / 逻辑 / 位**：`eq`(`==`)、`neq`(`!=`/`≠`)、`lt`(`<`)、`gt`(`>`)、`le`(`<=`/`≤`)、`ge`(`>=`/
-`≥`)、`and`(`&&`)、`or`(`||`)、`not`(`!`)、`bitand`(`&`)、`bitor`(`|`)、`bitxor`(`^`)、`shl`(`<<`)、
+`≥`)、`_and`、`_or`、`not`(`!`)、`bitand`(`&`)、`bitor`(`|`)、`bitxor`(`^`)、`shl`(`<<`)、
 `shr`(`>>`)。
 
 **类型构造兼转换**（裸名）：`bool`、`int8`、`int16`、`int32`、`int64`、`uint8`、`uint16`、`uint32`、

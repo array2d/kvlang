@@ -114,8 +114,8 @@
       {
         "featureClass": "feature signature",
         "title": "写出结果与原地更新",
-        "body": "签名里的 <code>#total</code> 是参数注释名。函数体用 <code>*total</code> 访问调用方的原键。<code>inplace</code> 只在写参侧声明一次，允许在原键上读写。",
-        "code": "lib main/ {\n    def add(*int64 #a, *int64 #b) -> (*int64 #c) {\n        *c = *a + *b\n    }\n\n    def add_to(*int64 #delta) -> (inplace *int64 #total) {\n        *total = *total + *delta\n    }\n}",
+        "body": "签名里的 <code>#total</code> 是参数注释名。函数体用 <code>*total</code> 访问调用方的原键。布局器将 <code>total</code> 推导为 <code>RW</code>，每条正常返回路径都读取并写入该键。",
+        "code": "lib main/ {\n    def add(*int64 #a, *int64 #b) -> (*int64 #c) {\n        *c = *a + *b\n    }\n\n    def add_to(*int64 #delta) -> (*int64 #total) {\n        *total = *total + *delta\n    }\n}",
         "source": "README.md",
         "language": "kvlang"
       },
@@ -209,7 +209,7 @@
     "heroLeads": [
       "解释器从 KVSpace 读取函数定义，将读写码名和读写槽交给 <strong>launchrwkernel</strong>。<strong>.isa</strong> 选择完整目标架构。",
       "对于编译生成的 CPU 读写码，runtimec3 校验架构、签名和来源时间戳，将可信机器码装入进程私有的可执行页。来源未变时复用入口。",
-      "同一读写码下可同时存放 CPU 和 GPU 产物。启用 CUDA 后，runtimec3 从 KVSpace 装载设备二进制，通过 cudaLaunchKernel 发射。显存张量的形状保存在 langtype 中，inplace 复用原键。张量只通过 cuda/_h2d 和 cuda/_d2h 在 CPU 与 GPU 之间复制。"
+      "同一读写码下可同时存放 CPU 和 GPU 产物。启用 CUDA 后，runtimec3 从 KVSpace 装载设备二进制，通过 cudaLaunchKernel 发射。显存张量的形状保存在 langtype 中，读写同一张量时复用原键。张量只通过 cuda/_h2d 和 cuda/_d2h 在 CPU 与 GPU 之间复制。"
     ],
     "tableHeaders": [
       "运行时",

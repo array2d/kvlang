@@ -1,4 +1,4 @@
-// def ndarray/_at([+]int64|[+]float64 #array, int64... #indices) -> (int64|float64 #value)
+// def ndarray/_at(R [+]int64|[+]float64 #array, R int64... #indices) -> (W int64|float64 #value)
 #include "../rwkernel_slot.h"
 
 static int rwkernel_ndarray_at(const RWKernelCall *call) {

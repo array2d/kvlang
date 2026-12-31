@@ -1,4 +1,4 @@
-// def ndarray/_reinterpret([+]int64|[+]float64|[]uint8|[]char/utf8|[]char/utf32 #source) -> ([]int64|[]float64|[]uint8|[]char/utf8|[]char/utf32 #result)
+// def ndarray/_reinterpret(R [+]int64|[+]float64|[]uint8|[]char/utf8|[]char/utf32 #source) -> (W []int64|[]float64|[]uint8|[]char/utf8|[]char/utf32 #result)
 #include "../rwkernel_slot.h"
 
 static int rwkernel_ndarray_reinterpret(const RWKernelCall *call) {

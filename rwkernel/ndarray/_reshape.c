@@ -1,4 +1,4 @@
-// def ndarray/_reshape(int64... #dimensions) -> (inplace [+]int64|[+]float64 #array)
+// def ndarray/_reshape(R int64... #dimensions) -> (RW [+]int64|[+]float64 #array)
 #include "../rwkernel_slot.h"
 
 static int rwkernel_ndarray_reshape(const RWKernelCall *call) {

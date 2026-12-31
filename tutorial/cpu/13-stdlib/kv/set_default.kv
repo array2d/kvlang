@@ -3,7 +3,7 @@
 //   set_default new: first_val
 //   set_default existing: first_val
 
-def set_default(*int64 #key, *[]char/utf32 #value) -> (inplace *'[int64]'[]char/utf32 #values) {
+def set_default(*int64 #key, *[]char/utf32 #value) -> (*'[int64]'[]char/utf32 #values) {
 	if ((*values)/{*key} == None) {
 		(*values)/{*key} = *value
 	}

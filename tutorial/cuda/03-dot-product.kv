@@ -17,7 +17,7 @@ lib tutorial/ {
         *weights = cuda/_fill4(1.0, -2.0, 3.0, -4.0)
     }
 
-    def project(*[4]float64 #weights, *float64 #first) -> (inplace *tutorial/Activations/ #state, *[1]float64 #out) {
+    def project(*[4]float64 #weights, *float64 #first) -> (*tutorial/Activations/ #state, *[1]float64 #out) {
         (*state)/input = cuda/_fill4(*first, 1.0, 1.0, 1.0)
         (*state)/score = cuda/_dot4((*state)/input, *weights)
         *out = cuda/_d2h((*state)/score)
@@ -33,7 +33,7 @@ lib tutorial/ {
         _println((*out)[0], (*out)[1])
     }
 
-    def activate_weights() -> (inplace *[+]float64 #weights) {
+    def activate_weights() -> (*[+]float64 #weights) {
         *weights = cuda/_relu()
     }
 }

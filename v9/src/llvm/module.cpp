@@ -127,7 +127,8 @@ string bindCalls(llvm::Function &entry) {
         if (!call) continue;
         if (auto target = call->getCalledFunction();
             target && (target->getName() == integerMemberLookup || target->getName() == integerMemberStore ||
-                       target->getName() == structureFieldLookup || target->getName() == "kvlang.failure.frame")) {
+                       target->getName() == structureFieldLookup || target->getName() == allocateArrayOutput ||
+                       target->getName() == "kvlang.failure.frame")) {
             Builder builder(call);
             auto address = builder.CreateConstGEP1_64(builder.getPtrTy(), call->getArgOperand(0),
                                                       target->getName() == integerMemberStore);

@@ -1,4 +1,4 @@
-// def ndarray/_slice([]int64|[]float64 #array, int64 #start, int64 #end) -> ([]int64|[]float64 #result)
+// def ndarray/_slice(R []int64|[]float64 #array, R int64 #start, R int64 #end) -> (W []int64|[]float64 #result)
 #include "../rwkernel_slot.h"
 
 static int rwkernel_ndarray_slice(const RWKernelCall *call) {

@@ -6,7 +6,7 @@
 //   k = 2
 //   2
 //   2
-def remove_element(*int64 #value) -> (inplace *[]int64 #numbers, *int64 #length) {
+def remove_element(*int64 #value) -> (*[]int64 #numbers, *int64 #length) {
 	count:int64 = ndarray/_numel(*numbers)
 	read:int64 = 0
 	write:int64 = 0

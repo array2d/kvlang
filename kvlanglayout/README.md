@@ -1,6 +1,6 @@
 # kvlanglayout
 
-`kvlanglayout(source) → (inplace library′, initializers)`
+`kvlanglayout(source) → (rw /lib/, initializers)`
 
 每个键只在签名的一侧出现。kvlanglayout 按源码原地更新 KVSpace 的 `/lib`，返回本次产生的初始化函数名。
 
@@ -40,7 +40,12 @@ kvlanglayout 按名称末段区分调用类别，无需运行时清单。普通�
 `rwfunc` 的函数目录以 `/lib/a/foo/` 为例。`.text/[0,0]` 存读参数量、写参数量和变参标记。
 从 `.text/[1,0]` 起，每行的第 0 列存指令，负列存读槽，正列存写槽。
 普通函数和读写码都用 `.param/[0,-1]` 与 `.param/[0,1]` 定义首个读参与写参。
-两侧都可带 `optional`，写参还可带 `inplace`。调用时栈帧中的 `[0,±i]` 绑定调用方原键。
+调用时栈帧中的 `[0,±i]` 绑定调用方原键。读写形参都可用 `#` 声明别名。普通函数省略修饰时，布局器沿可达控制流推导读写效果。手写读写码由实现者声明，左侧默认 `r`，右侧默认 `W`。
+读侧可写 `r`、`R`，写侧可写 `w`、`W`、`rw`、`rW`、`Rw`、`RW`。小写表示许可，大写还要求每条正常返回路径都完成该操作。先写后读算读，传递原键和 `isnullptr` 不算读。`optional` 位于标记之前，只影响绑定。
+
+分支合并时，许可取并集，保证取交集。循环计入零次执行的路径。子调用按参数位映射到原键，递归调用从可证明的正常返回开始求不动点。显式标记若禁止可能的访问，或要求无法证明的访问，布局失败。请先登记读写码再布局调用方。修改读写契约后须重新布局调用方。
+
+固定路径直接写进签名，如 `int64 /counter` 或 `/lib/`。固定路径必须绑定，不能用 `optional` 或变参。函数体只能使用签名中已声明的绝对路径，`/lib/` 不授权直接使用 `/lib/other`。
 普通函数的 `.src` 保留定义对应的原始源码字节。v9 从 KVSpace 读取源码和签名，判定 CPU 融合范围。
 普通函数保留解释路径，编译产物由发布方写入对应读写码的架构目录。
 
@@ -49,10 +54,12 @@ kvlanglayout 按名称末段区分调用类别，无需运行时清单。普通�
 登记 [`kvlang/_layout`](../rwkernel/kvlang/_layout.c) 后，普通函数可以把一个源码键交给同一个 kvlanglayout。
 
 ```kv
-def install(*[]char/utf32 #source) -> (*[]char/utf32 #result) {
-    *result = kvlang/_layout(*source)
+def install(*[]char/utf32 #source) -> (/lib/, *[]char/utf32 #result) {
+    (/lib/, *result) = kvlang/_layout(*source)
 }
 ```
+
+读写码的完整签名为 `def kvlang/_layout(R []char/utf32 #source) -> (rw /lib/, W []char/utf32 #result)`。`[0,1]` 绑定库索引，`[0,2]` 绑定结果键。每层调用都显式传入 `/lib/`。`kvlang run` 从入口签名绑定固定路径，`--read` 和 `--write` 只提供其余参数，按各自顺序填写。
 
 宿主把定义写入调用者所在的 KVSpace。只有定义时结果为空字符串。有顶层语句时结果按行列出初始化函数名，由调用者另行启动。失败时结果以 `error: ` 开头。新函数登记后再布局引用它的调用者。
 
@@ -62,8 +69,8 @@ def install(*[]char/utf32 #source) -> (*[]char/utf32 #result) {
 store="shm://$(mktemp -d)/library"
 bin/rwkernellayout "$store" clang rwkernel/kvlang/_layout.c rwkernel/string/_len.c rwkernel/_println.c rwkernel/_copy.c
 bin/kvlanglayout /dev/stdin "$store" <<'KV'
-def prepare() -> () {
-    status:[]char/utf32 = kvlang/_layout("def square(*float64 #x) -> (*float64 #result) { *result = *x × *x }")
+def prepare() -> (/lib/) {
+    (/lib/, status:[]char/utf32) = kvlang/_layout("def square(*float64 #x) -> (*float64 #result) { *result = *x × *x }")
     if (string/_len(status) > 0) { _println(status) }
 }
 KV
@@ -108,7 +115,7 @@ bin/kvlang run "$store" /lib/inspect
 | 字段（按名称升序） | 键 | 内容 |
 | --- | --- | --- |
 | `columns/`、`lines/` | 行号 | 在函数源码中的列号、行号，从 1 开始 |
-| `flags/` | 坐标 | 形参标记或指令标记。形参的低四位依次为 optional、inplace、指针、地址 |
+| `flags/` | 坐标 | 形参标记或指令标记。形参从第 0 位到第 7 位依次为可选、写侧允许读、指针、必读、变参、路径范围（两位）、写侧允许不写 |
 | `integers/` | 坐标 | 可直接用于索引和跳转的 int64 常量 |
 | `literals/` | 坐标 | 除 int64 外可直接写回源码的标量常量文本 |
 | `names/` | 坐标 | 形参别名、调用名或操作数名。常量的名称为空 |

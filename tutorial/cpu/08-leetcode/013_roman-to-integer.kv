@@ -1,6 +1,6 @@
 // 013 Roman to Integer
 // 期望输出: 58, 1994
-def romanToInt(*[]char/utf32 #s) -> (inplace *int64 #val) {
+def romanToInt(*[]char/utf32 #s) -> (*int64 #val) {
 	*val = 0
 	i:int64 = 0
 	n:int64 = string/_len(*s)

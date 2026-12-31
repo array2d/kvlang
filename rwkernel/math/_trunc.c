@@ -1,4 +1,4 @@
-// def math/_trunc(int64|float64 #value) -> (float64 #result)
+// def math/_trunc(R int64|float64 #value) -> (W float64 #result)
 #include "../rwkernel_argument.h"
 #include <math.h>
 

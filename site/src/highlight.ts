@@ -16,7 +16,7 @@ const patterns = {
   operator: /->|[-+*/%=!<>&|×÷≤≥≠√]/.source,
 };
 const token = new RegExp(Object.entries(patterns).map(([kind, pattern]) => `(?<${kind}>${pattern})`).join("|"), "gu");
-const keywords = new Set(["def", "lib", "on", "inplace", "optional", "if", "else", "while", "for", "in", "return", "break", "continue"]);
+const keywords = new Set(["def", "lib", "on", "optional", "if", "else", "while", "for", "in", "return", "break", "continue"]);
 
 function escapeHtml(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -35,7 +35,7 @@ function blockEnd(source: string, start: number): number {
 
 function nameKind(name: string, previous: string, following: string): string {
   if (previous === "on") return "path";
-  if (keywords.has(name)) return "keyword";
+  if (keywords.has(name) || (/^(?:[rR][wW]?|[wW])$/.test(name) && /^\s+(?!in\b)[\p{L}_*'\[\/]/u.test(following))) return "keyword";
   if (name === "true" || name === "false" || name === "None" || name === "_") return "literal";
   if (previous === "rwkernel") return "kernel";
   if (/^\s*\(/.test(following)) {

@@ -1,4 +1,4 @@
-// def string/_concat([]char/utf8|[]char/utf32|[]char/ascii #left, []char/utf8|[]char/utf32|[]char/ascii #right) -> ([]char/utf8|[]char/utf32|[]char/ascii #result)
+// def string/_concat(R []char/utf8|[]char/utf32|[]char/ascii #left, R []char/utf8|[]char/utf32|[]char/ascii #right) -> (W []char/utf8|[]char/utf32|[]char/ascii #result)
 #include "../rwkernel_slot.h"
 
 static int rwkernel_string_concat(const RWKernelCall *call) {

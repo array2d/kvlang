@@ -1,7 +1,7 @@
 // An inplace write param (stored in .param/[0,+k]) reads and updates the caller's slot.
 // 期望输出:
 //   15
-def add_to(*int64 #d) -> (inplace *int64 #acc) {
+def add_to(*int64 #d) -> (*int64 #acc) {
 	*acc = *acc + *d
 }
 

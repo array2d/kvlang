@@ -121,6 +121,10 @@ pub struct Token {
 }
 
 impl Token {
+    pub fn absolute_path(&self) -> bool {
+        self.kind == Kind::Literal && self.quote == 0 && self.value.starts_with('/')
+    }
+
     pub fn eof(pos: Pos) -> Token {
         Token {
             kind: Kind::EOF,
@@ -304,8 +308,40 @@ fn is_ascii_token_delim(c: u8) -> bool {
     )
 }
 
-fn is_abs_path_start(c: u8) -> bool {
-    c.is_ascii_alphanumeric() || c == b'_' || c >= 0x80
+fn starts_absolute_path(rest: &[u8]) -> bool {
+    let Some(&first) = rest.first() else { return true };
+    first.is_ascii_alphanumeric() || matches!(first, b'_' | b'@' | b'%' | b'.') || first >= 0x80
+        || rest.iter().find(|byte| !byte.is_ascii_whitespace()).is_none_or(|byte| matches!(byte, b',' | b')' | b'='))
+}
+
+fn absolute_segment_end(source: &[u8], mut offset: usize) -> usize {
+    if source.get(offset) == Some(&b'@') {
+        offset += 1;
+        let mut elements = 1;
+        if source.get(offset) == Some(&b'[') {
+            offset += 1;
+            let start = offset;
+            while source.get(offset).is_some_and(u8::is_ascii_digit) { offset += 1; }
+            if source.get(offset) != Some(&b']') { return offset; }
+            let Ok(count) = std::str::from_utf8(&source[start..offset]).unwrap().parse::<u8>() else { return offset };
+            elements = count;
+            offset += 1;
+        }
+        while source.get(offset).is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'.') { offset += 1; }
+        for element in 0..elements {
+            let separator = if element == 0 { b':' } else { b',' };
+            if source.get(offset) != Some(&separator) { break; }
+            offset += 1;
+            if source.get(offset) == Some(&b'-') { offset += 1; }
+            while source.get(offset).is_some_and(u8::is_ascii_alphanumeric) { offset += 1; }
+        }
+        return offset;
+    }
+    while offset < source.len() && (!is_token_delim_at(source, offset)
+        || (source[offset] == b'%' && source.get(offset + 1..offset + 3).is_some_and(|pair| pair.iter().all(u8::is_ascii_hexdigit)))) {
+        offset += 1;
+    }
+    offset
 }
 
 pub fn scan(src: &str) -> Vec<Token> {
@@ -508,11 +544,12 @@ pub fn scan_with_diags(src: &str) -> (Vec<Token>, Vec<Diagnostic>) {
                 Kind::GroupSuffix
             } else if suffix {
                 Kind::PathSeparator
-            } else if src.get(i).is_none_or(|&c| is_abs_path_start(c))
+            } else if starts_absolute_path(&src[i..])
                 && (!adjacent || !src[start - 1].is_ascii_digit()) {
-                while i < src.len() && (!is_token_delim_at(src, i)
-                    || (src[i] == b'/' && !matches!(src.get(i + 1), Some(b'{' | b'[' | b'/' | b'*')))) {
+                i = absolute_segment_end(src, i);
+                while src.get(i) == Some(&b'/') && !matches!(src.get(i + 1), Some(b'{' | b'[' | b'/' | b'*')) {
                     i += 1;
+                    i = absolute_segment_end(src, i);
                 }
                 Kind::Literal
             } else {
@@ -658,6 +695,8 @@ mod tests {
         assert_eq!(toks("a / b"), vec!["I:a", "I:/", "I:b"]);
         assert_eq!(toks("1/2"), vec!["?:1", "I:/", "?:2"]);
         assert!(scan("/")[0].kind == Kind::Literal);
+        assert_eq!(toks("(/ , /@int64:65, /table/@[2]int32:1,-2)"),
+                   vec!["?:(", "?:/", "?:,", "?:/@int64:65", "?:,", "?:/table/@[2]int32:1,-2", "?:)"]);
         assert_eq!(toks("/lib/数学/相加"), vec!["?:/lib/数学/相加"]);
         assert!(!has_token_delim("点°"));
         assert!(has_token_delim("a/b"));

@@ -13,7 +13,7 @@ fn verdicts(src: &str, names: &[&str]) -> Vec<String> {
     ));
     let mut kv = Kv::conn(&dir.dsn());
     init_dirs(&mut kv).unwrap();
-    let increment = "def accumulate(*int64 #amount) -> (inplace *int64 #target) {\n*target = *target + *amount\n}\n";
+    let increment = "def accumulate(*int64 #amount) -> (*int64 #target) {\n*target = *target + *amount\n}\n";
     compile(&mut kv, &format!("{increment}{src}")).unwrap();
     names
         .iter()
@@ -60,7 +60,7 @@ fn map_replacement_preserves_external_write_barriers() {
 #[test]
 fn member_of_lowering_temp_is_heap() {
     let src = "def Node/ {\n\tv:int64=0\n}\ndef g() -> (*/lib/Node/ #n) {\n\tt:int64 = (*n)/v\n\t(*n)/v = t + 1\n\tt = t + 1\n}\n";
-    assert!(kvlanglayout::vet(src).unwrap_err().contains("inplace"));
+    kvlanglayout::vet(src).unwrap();
 }
 
 #[test]
@@ -201,7 +201,7 @@ fn callee_store_into_write_param_needs_its_size() {
 }
 
 #[test]
-fn inplace_store_into_absolute_key_may_rebind() {
+fn read_write_store_into_absolute_key_may_rebind() {
     let h3 = "lib test/ {\n\tb:[]int64 = [7, 8]\n\tc:[]int64 = [4, 5, 6]\n\t/tmp/a:[]int64 = [1, 2, 3]\n\tp:*[]int64 = \"/tmp/a\"\n\tx:int64 = 0\n\t*p = c\n\t/tmp/a = ndarray/_copy(b)\n\tx = accumulate(1)\n\t/tmp/x = x\n}\n";
     assert_eq!(verdicts(h3, &["test/init"]), ["NOT_RESUMABLE:7:/tmp/a"]);
 }

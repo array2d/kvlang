@@ -1,4 +1,4 @@
-// def kvlang/_function([]char/utf32 #name) -> (map #function)
+// def kvlang/_function(R []char/utf32 #name) -> (W map #function)
 #include "kvlang_runtime.h"
 #include <kvlang/layout.h>
 
@@ -108,11 +108,7 @@ static int rwkernel_kvlang_function(HostCall *call) {
         status = start_group(call->space, string_member(&root, fields[index].name), fields[index].type, false, fields[index].anchor);
         if (status) return status;
     }
-    void *source;
-    LayoutLibrary *library = kvlangLayoutOpenLibrary(call->connection, &source);
-    if (!library) return -EIO;
-    int result = kvlangLayoutVisitFunction(library, name, &table, function_cell, error, sizeof error);
-    kvlangLayoutCloseLibrary(library);
+    int result = kvlangLayoutVisitFunction(call->library, name, &table, function_cell, error, sizeof error);
     if (result >= 0) {
         function_counts(&table);
         function_integer(&table, string_member(&root, "rows"), table.row);

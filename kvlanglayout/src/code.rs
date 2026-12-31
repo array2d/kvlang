@@ -129,8 +129,8 @@ enum Definition {
 type UnitNames = HashMap<String, Definition>;
 
 pub fn same_parameters(left: &FuncSig, right: &FuncSig) -> bool {
-    fn binding(parameter: &Param) -> (&str, &str, ast::PathScope, bool, bool) {
-        (&parameter.by_ref, &parameter.ty, parameter.scope, parameter.optional, parameter.inplace)
+    fn binding(parameter: &Param) -> (&str, &str, ast::PathScope, bool, u8, Option<&str>) {
+        (&parameter.by_ref, &parameter.ty, parameter.scope, parameter.optional, kvkind::effect_flags(parameter), parameter.fixed_path())
     }
     left.params.iter().map(binding).eq(right.params.iter().map(binding))
         && left.returns.iter().map(binding).eq(right.returns.iter().map(binding))
@@ -270,21 +270,6 @@ impl Externals<'_> {
     }
 }
 
-fn inplace_callee(name: &str, unit: &UnitNames, ext: &mut Externals) -> lower::InplaceCallee {
-    let name = name.strip_prefix("/lib/").unwrap_or(name);
-    match unit.get(name) {
-        Some(Definition::Rwfunc(index)) => return lower::InplaceCallee::Unit(*index),
-        Some(Definition::Initializer | Definition::Structure | Definition::Type) => unreachable!(),
-        None => {}
-    }
-    match ext.get(name) {
-        Some(StoreCallee::Rwfunc(signature) | StoreCallee::DefRwkernel(signature)) => {
-            lower::InplaceCallee::Marks(signature.returns.iter().map(|p| p.inplace).collect())
-        }
-        None => lower::InplaceCallee::Unknown,
-    }
-}
-
 fn step_callee(op: &str, unit: &UnitNames) -> crash_resume::Callee {
     use crash_resume::Callee;
     if matches!(op, "" | "goto" | "branch" | "return") {
@@ -332,7 +317,7 @@ fn crash_resume_input(
     let sig = &a.func.sig;
     let param = |p: &Param| crash_resume::ParamInfo {
         name: p.name.clone(),
-        inplace: p.inplace,
+        reads_output: p.reads_output(),
         value: !p.by_ref.contains('@') && (p.by_ref.len() >= 2 || crash_resume::value_type(&p.ty)),
     };
     crash_resume::FunctionInput {
@@ -622,7 +607,7 @@ fn analyze_file(
         sigs.entry(qual).or_insert_with(|| f.sig.clone());
     }
     ext.add_signatures(&mut sigs);
-    let mut funcs = analyze_functions(&normalized_functions, &unit, &structs, &sigs, &mut ext)?;
+    let mut funcs = analyze_functions(&normalized_functions, &unit, &structs, &mut sigs, &mut ext)?;
     let mut top_init = None;
     if !body.is_empty() {
         let init_fn = Func {
@@ -636,7 +621,7 @@ fn analyze_file(
             body,
             pkg: String::new(),
         };
-        let analyzed = analyze_func(&init_fn, String::new(), &structs, &sigs, &mut ext, Vec::new())?;
+        let analyzed = analyze_func(&init_fn, prepare(&init_fn, &structs, &sigs)?, &structs, &sigs, &mut ext)?;
         top_init = Some(analyzed);
     }
     let inputs: Vec<crash_resume::FunctionInput> = funcs
@@ -674,19 +659,14 @@ fn analyze_functions(
     functions: &[Func],
     unit: &UnitNames,
     structs: &lower::StructTable,
-    sigs: &lower::SigTable,
+    sigs: &mut lower::SigTable,
     ext: &mut Externals,
 ) -> Result<Vec<AnalyzedFunc>, String> {
-    let facts: Vec<lower::InplaceFacts> = functions.iter().map(lower::inplace_facts).collect();
-    let mut credit: HashMap<String, lower::InplaceCallee> = HashMap::new();
-    for name in facts.iter().flat_map(|f| f.callees()) {
-        if !credit.contains_key(name) {
-            credit.insert(name.to_string(), inplace_callee(name, unit, ext));
-        }
-    }
-    lower::check_parameter_unit(
+    let mut diagnostics = Vec::new();
+    for function in functions { lower::check_for_shadowing(function, &mut diagnostics); }
+    if parser::has_errors(&diagnostics) { return Err(refuse_with_diagnostics(&diagnostics, "type")); }
+    let scopes = lower::check_parameter_unit(
         functions,
-        &facts,
         &|name, write, index, signatures| {
             let name = name.strip_prefix("/lib/").unwrap_or(name);
             let signature = match unit.get(name) {
@@ -699,16 +679,19 @@ fn analyze_functions(
             let side = if write { &signature.returns } else { &signature.params };
             side.get(index).map_or(ast::PathScope::Value, |parameter| parameter.scope)
         },
-        &|name| credit.get(name).cloned().unwrap_or(lower::InplaceCallee::Unknown),
-    )
-    .into_iter()
-    .zip(functions)
-    .map(|((diagnostics, signature), function)| {
-        let mut analyzed = analyze_func(function, function.pkg.clone(), structs, sigs, ext, diagnostics)?;
-        analyzed.func.sig = signature;
-        Ok(analyzed)
-    })
-    .collect()
+    );
+    let mut prepared = Vec::with_capacity(functions.len());
+    for (function, (diagnostics, signature)) in functions.iter().zip(scopes) {
+        if parser::has_errors(&diagnostics) { return Err(refuse_with_diagnostics(&diagnostics, "type")); }
+        let mut lowered = prepare(function, structs, sigs)?;
+        lowered.function.pkg.clone_from(&function.pkg);
+        lowered.function.sig = signature;
+        prepared.push(lowered);
+    }
+    crate::effects::infer(&mut prepared, sigs)?;
+    functions.iter().zip(prepared).map(|(source, lowered)|
+        analyze_func(source, lowered, structs, sigs, ext)
+    ).collect()
 }
 
 fn parameter_coordinates(signature: &FuncSig) -> HashMap<String, String> {
@@ -722,25 +705,46 @@ fn parameter_coordinates(signature: &FuncSig) -> HashMap<String, String> {
     slot_coord
 }
 
+pub(crate) struct Prepared {
+    pub function: Func,
+    pub sequence: Vec<Instruction>,
+    pub successors: Vec<[Option<usize>; 2]>,
+    labels: HashMap<String, i32>,
+}
+
+fn prepare(function: &Func, structs: &lower::StructTable, signatures: &lower::SigTable) -> Result<Prepared, String> {
+    let mut function = lower::lower_func(function, structs, signatures)?;
+    let mut sequence = Vec::new();
+    let mut labels = HashMap::new();
+    collect_insts(std::mem::take(&mut function.body), &mut sequence, &mut labels)
+        .map_err(|error| format!("{}: {error}", function.sig.name))?;
+    let mut successors = Vec::with_capacity(sequence.len());
+    for (row, instruction) in sequence.iter().enumerate() {
+        let (operation, reads) = instruction.flat();
+        let mut next = [None, None];
+        if !inst_is_terminator(instruction) && row + 1 < sequence.len() { next[0] = Some(row + 1); }
+        for (index, &column) in jump_columns(&operation, reads.len())?.iter().enumerate() {
+            next[index] = Some(resolve_label(&labels, &reads[column], &operation)? as usize - 1);
+        }
+        successors.push(next);
+    }
+    Ok(Prepared { function, sequence, labels, successors })
+}
+
 fn analyze_func(
     func: &Func,
-    pkg: String,
+    lowered: Prepared,
     structs: &lower::StructTable,
     sigs: &lower::SigTable,
     external: &mut Externals,
-    inplace_diags: Vec<crate::scanner::Diagnostic>,
 ) -> Result<AnalyzedFunc, String> {
+    let pkg = func.pkg.clone();
     let mut annotated = lower::declared_annotated_names(func);
     let mut diags = Vec::new();
-    lower::check_for_shadowing(func, &mut diags);
-    diags.extend(inplace_diags);
-    let mut fn_ = lower::lower_func(func, structs, sigs)?;
+    let Prepared { function: mut fn_, sequence: mut seq, labels, successors } = lowered;
     let mut slot_coord = parameter_coordinates(&fn_.sig);
-    let mut seq = Vec::new();
-    let mut labels = HashMap::new();
-    collect_insts(fn_.body, &mut seq, &mut labels).map_err(|error| format!("{}: {error}", fn_.sig.name))?;
     let local_types = specialize_local_types(
-        &mut seq, &labels, fn_.declaration.is_some(), sigs, external, &mut slot_coord,
+        &mut seq, &successors, fn_.declaration.is_some(), sigs, external, &mut slot_coord,
     ).map_err(|error| format!("{}: {error}", fn_.sig.name))?;
     fn_.body = seq.into_iter().map(Stmt::Instruction).collect();
     annotated.extend(slot_coord.iter().filter(|(_, name)| !name.starts_with('*')).map(|(alias, _)| alias.clone()));
@@ -1162,8 +1166,10 @@ fn reconstruct(kv: &mut Kv, dir: &str, name: &str) -> String {
 fn reconstruct_sig(kv: &Kv, dir: &str, name: &str, nr: i32, nw: i32, dynamic: bool) -> FuncSig {
     let parameters = kv.coordinates(&keytree::lib_parameter_dir(dir)).unwrap();
     let read_parameter = |column: i32| {
-        kvkind::def_param_full(&parameters.read(0, column))
-            .unwrap_or_else(|| panic!("{dir}/.param/[0,{column}]: invalid parameter"))
+        let mut parameter = kvkind::def_param_full(&parameters.read(0, column))
+            .unwrap_or_else(|| panic!("{dir}/.param/[0,{column}]: invalid parameter"));
+        parameter.effect.get_or_insert_with(|| crate::effects::Effect::implicit(column < 0));
+        parameter
     };
     let signature = FuncSig {
         name: name.to_string(),
@@ -1501,7 +1507,7 @@ fn visit_source_contents(
     external.add_signatures(&mut signatures);
     let structures = std::mem::take(&mut external.structures);
     function.pkg = package.to_string();
-    let analyzed = analyze_functions(&file.funcs, &unit, &structures, &signatures, &mut external)?;
+    let analyzed = analyze_functions(&file.funcs, &unit, &structures, &mut signatures, &mut external)?;
     if let Some(base) = expected {
         if !matching_tables(library, base, &analyzed[0], &structures)? {
             return Err(format!("{name}: .src does not match .param or .text"));
@@ -1878,7 +1884,9 @@ pub fn publish_definition(kv: &mut Kv, name: &str, source: &str) -> Result<(), S
         return Err(format!("{source}: missing function"));
     };
     for parameter in signature.params.iter_mut().chain(&mut signature.returns) {
-        parameter.by_ref.remove(0);
+        if parameter.fixed_path().is_none() {
+            parameter.by_ref.remove(0);
+        }
     }
     if !existing.is_empty() { kv.del_tree(&keytree::lib_parameter_dir(&base))?; }
     write_parameters(kv, &base, &signature)?;
@@ -2020,9 +2028,9 @@ fn specialize_local(
                 target
             } else if local.kind == 0 {
                 let expression = instruction.expr.as_ref().unwrap();
-                let inplace = lower::sig_lookup(signatures, expression)
-                    .and_then(|signature| signature.returns.get(column)).is_some_and(|parameter| parameter.inplace);
-                if inplace || crash_resume::op_spec(&operation).is_some_and(|effect| effect.write == crash_resume::WriteMode::Partial) {
+                let reads_output = lower::sig_lookup(signatures, expression)
+                    .and_then(|signature| signature.returns.get(column)).is_some_and(|parameter| parameter.reads_output());
+                if reads_output || crash_resume::op_spec(&operation).is_some_and(|effect| effect.write == crash_resume::WriteMode::Partial) {
                     return Err(error("原地或部分写入不能初始化局部键".into()));
                 }
                 if declared.is_empty() { return Err(error("初始化需声明具体类型".into())); }
@@ -2076,7 +2084,7 @@ fn specialize_local(
 }
 
 fn specialize_local_types(
-    sequence: &mut [Instruction], labels: &HashMap<String, i32>, ordinary: bool,
+    sequence: &mut [Instruction], successors: &[[Option<usize>; 2]], ordinary: bool,
     signatures: &lower::SigTable, external: &Externals, coordinates: &mut HashMap<String, String>,
 ) -> Result<LocalTypes, String> {
     let mut types = LocalTypes::new();
@@ -2091,17 +2099,10 @@ fn specialize_local_types(
         }
         accesses.entry(name.clone()).or_insert_with(Vec::new);
     }
-    let mut successors = Vec::new();
+    if accesses.is_empty() { return Ok(types); }
     let mut control = Vec::new();
     for (row, instruction) in sequence.iter().enumerate() {
-        let (operation, reads) = instruction.flat();
-        let mut next = [None, None];
-        if !inst_is_terminator(instruction) && row + 1 < sequence.len() { next[0] = Some(row + 1); }
-        for (index, &column) in jump_columns(&operation, reads.len())?.iter().enumerate() {
-            next[index] = Some(resolve_label(labels, &reads[column], &operation)? as usize - 1);
-        }
-        if accesses.is_empty() { continue; }
-        successors.push(next);
+        let (_, reads) = instruction.flat();
         if inst_is_terminator(instruction) { control.push(row); }
         for key in reads.iter().chain(&instruction.writes) {
             if let Some(rows) = accesses.get_mut(key) { rows.push(row); }
@@ -2111,7 +2112,7 @@ fn specialize_local_types(
         rows.extend_from_slice(&control);
         rows.sort_unstable();
         rows.dedup();
-        specialize_local(&name, sequence, &rows, &successors, signatures, external, coordinates, &mut types)?;
+        specialize_local(&name, sequence, &rows, successors, signatures, external, coordinates, &mut types)?;
     }
     Ok(types)
 }
@@ -2501,6 +2502,15 @@ fn typed_literal(
     Ok(Some((kind, bytes)))
 }
 
+fn check_fixed_path(function: &str, parameter: &Param, actual: &str) -> Result<(), String> {
+    if let Some(required) = parameter.fixed_path() {
+        if actual != required {
+            return Err(format!("{function}: 固定路径 {required} 必须显式绑定原键，实际为 {actual}"));
+        }
+    }
+    Ok(())
+}
+
 fn check_call_arguments(
     instruction: &Instruction,
     signatures: &lower::SigTable,
@@ -2513,10 +2523,19 @@ fn check_call_arguments(
     let function = expression.call_kind == ast::CallKind::Rwfunc;
     let (operation, reads) = instruction.flat();
     let name = instruction_name(expression, &operation);
+    if expression.call_kind == ast::CallKind::Syntax && operation == "branch" {
+        let condition = &reads[0];
+        let kind = slot_type(condition);
+        let actual = if condition.starts_with('*') { lower::deref_value_type(&kind) } else { &kind };
+        if actual != "bool" && !matches!(condition.as_str(), "true" | "false") {
+            return Err(format!("分支条件 {condition} 必须是 bool"));
+        }
+        return Ok(());
+    }
     for (index, key) in instruction.writes.iter().enumerate() {
         if key == "_" { continue; }
         if reads.contains(key) {
-            return Err(format!("{name}: key {} cannot be both input and output. Use one inplace output", physical_local(key)));
+            return Err(format!("{name}: key {} cannot be both input and output. Use one read/write output", physical_local(key)));
         }
         if instruction.writes[..index].contains(key) {
             return Err(format!("{name}: duplicate write key {} at output {}", physical_local(key), index + 1));
@@ -2592,15 +2611,11 @@ fn check_call_arguments(
     if reads.len() < fixed || (!signature.dynamic() && reads.len() != count) {
         return Err(format!("TypeError: {name} expects {fixed} fixed inputs, got {}", reads.len()));
     }
-    for (index, write) in instruction.writes.iter().enumerate() {
-        if write == "_" && !signature.returns.get(index).is_some_and(|p| p.optional) {
-            return Err(format!("{name}: write {} requires a key, only optional allows _", index + 1));
-        }
-    }
     let presence = expression.call_kind == ast::CallKind::Syntax && matches!(name.as_str(), "_eq" | "_neq")
         && reads.get(1).is_some_and(|right| right == "None");
     let parameters = signature.params.iter().take(fixed).chain(signature.params[fixed..].iter().cycle());
     for (index, (read, parameter)) in reads.iter().zip(parameters).enumerate() {
+        check_fixed_path(&name, parameter, read)?;
         if read == "_" {
             if !parameter.optional {
                 return Err(format!("{name}: read {} requires a key, only optional allows _", index + 1));
@@ -2638,7 +2653,13 @@ fn check_call_arguments(
         return Err(format!("{name}: expected {} write slots, got {}", signature.returns.len(), instruction.writes.len()));
     }
     for (index, (write, parameter)) in instruction.writes.iter().zip(&signature.returns).enumerate() {
-        if write == "_" { continue; }
+        check_fixed_path(&name, parameter, write)?;
+        if write == "_" {
+            if !parameter.optional {
+                return Err(format!("{name}: write {} requires a key, only optional allows _", index + 1));
+            }
+            continue;
+        }
         let raw = parameter.declared_type();
         let result = lower::deref_value_type(&raw);
         let destination = slot_type(write);
@@ -2646,10 +2667,10 @@ fn check_call_arguments(
         if destination.is_empty() {
             lower::check_group_name(write, result)?;
         }
-        if parameter.inplace && result.split('|').any(|kind| kind.starts_with("[+]"))
+        if parameter.reads_output() && result.split('|').any(|kind| kind.starts_with("[+]"))
             && !lower::deref_value_type(destination).starts_with("[+]")
         {
-            return Err(format!("{name}: TypeError: inplace {} requires a variable-rank array [+]", physical_local(write)));
+            return Err(format!("{name}: TypeError: read/write output {} requires a variable-rank array [+]", physical_local(write)));
         }
         if result == "struct" {
             if !super::langtype::valid_structref(destination) {
@@ -2662,7 +2683,7 @@ fn check_call_arguments(
             if array { destination.clone_into(&mut outputs[index]); }
             continue;
         }
-        if array && !parameter.inplace {
+        if array && !parameter.reads_output() {
             let mut shapes = result.split('|').filter(|kind| kind.starts_with('[') && lower::value_matches(destination, kind));
             if let (Some(shape), None) = (shapes.next(), shapes.next()) {
                 shape.clone_into(&mut outputs[index]);
@@ -2674,7 +2695,7 @@ fn check_call_arguments(
     Ok(())
 }
 
-fn instruction_name(expression: &Expr, operation: &str) -> String {
+pub(crate) fn instruction_name(expression: &Expr, operation: &str) -> String {
     match expression.call_kind {
         ast::CallKind::Rwfunc | ast::CallKind::Rwkernel => expression.call_name(),
         ast::CallKind::Syntax => symbol::rwkernel_instruction_prefixed_name(

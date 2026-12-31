@@ -7,7 +7,7 @@
 //   s= /tmp/plk/data
 //   via-base= 7
 //   via-abs= 7
-def update(*[]char/utf32 #name) -> (inplace *'[]char/utf32'int64 #items) {
+def update(*[]char/utf32 #name) -> (*'[]char/utf32'int64 #items) {
     (*items)/{*name} = 7
     result:int64 = (*items)/{*name}
     _println("via-base=", result)

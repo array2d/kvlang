@@ -4,7 +4,7 @@
 //   primes up to 100
 //   ...
 //   total primes up to 100 = 25
-def advance_candidate(*int64 #accepted) -> (inplace *int64 #next_candidate, inplace *int64 #next_total) {
+def advance_candidate(*int64 #accepted) -> (*int64 #next_candidate, *int64 #next_total) {
 	*next_candidate = *next_candidate + 1
 	*next_total = *next_total + *accepted
 }

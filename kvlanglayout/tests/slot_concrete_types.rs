@@ -86,10 +86,10 @@ fn numeric_arrays_show_shape_and_values() {
 fn member_arithmetic_keeps_temporary_types() {
     let (_dir, mut kv) = compile("member_arithmetic", r#"
 def Box/ { counts/:'int64'int64={} }
-def increase(*int64 #delta) -> (inplace *Box/ #box) {
+def increase(*int64 #delta) -> (*Box/ #box) {
     (*box)/counts/0 = (*box)/counts/0 + *delta
 }
-def scale(*float64 #factor) -> (inplace *'int64'float64 #values) {
+def scale(*float64 #factor) -> (*'int64'float64 #values) {
     (*values)/1 = *factor × (*values)/1
 }
 "#);
@@ -174,7 +174,7 @@ fn unresolvable_union_is_preserved() {
         "branch",
         "lib p/ {\n\tdef m(*bool #c) -> (*float64 #r) {\n\t\tx:int64|float64 = 1\n\t\tif (*c) {\n\t\t\tx = 2.5\n\t\t}\n\t\t*r = x + 1.0\n\t}\n}\n",
     );
-    assert_eq!(read_slot_type(&mut kv2, "/lib/p/m/.text/@[2]int32:8,-1"), "int64|float64");
+    assert_eq!(read_slot_type(&mut kv2, "/lib/p/m/.text/@[2]int32:7,-1"), "int64|float64");
 }
 
 #[test]

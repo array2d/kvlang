@@ -1,4 +1,4 @@
-// def vthread/_stackid() -> (uint32 #id)
+// def vthread/_stackid() -> (W uint32 #id)
 #include "../rwkernel_slot.h"
 
 static int rwkernel_vthread_stackid(const RWKernelCall *call) {

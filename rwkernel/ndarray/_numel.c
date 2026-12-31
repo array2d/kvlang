@@ -1,4 +1,4 @@
-// def ndarray/_numel([+]int64|[+]float64 #array) -> (int64 #count)
+// def ndarray/_numel(R [+]int64|[+]float64 #array) -> (W int64 #count)
 #include "../rwkernel_slot.h"
 
 static int rwkernel_ndarray_numel(const RWKernelCall *call) {

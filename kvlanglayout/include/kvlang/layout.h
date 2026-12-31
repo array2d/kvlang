@@ -9,7 +9,12 @@
 extern "C" {
 #endif
 
-enum { KVLANG_PARAMETER_OPTIONAL = 1, KVLANG_PARAMETER_INPLACE = 2 };
+enum {
+    KVLANG_PARAMETER_OPTIONAL = 1,
+    KVLANG_PARAMETER_READ_WRITE = 2,
+    KVLANG_PARAMETER_REQUIRED_READ = 8,
+    KVLANG_PARAMETER_CONDITIONAL_WRITE = 128
+};
 
 typedef struct LayoutLibrary LayoutLibrary;
 typedef void (*KVLangSourceVisitor)(void *context, uint32_t row, int32_t column,
@@ -30,6 +35,9 @@ int kvlangLayoutVisitSource(LayoutLibrary *library, const char *name, const char
                             char *error, uint32_t capacity);
 int kvlangLayoutCode(const char *source, const char *connection, char *entry,
                      uint32_t entry_capacity, char *error, uint32_t capacity);
+int kvlangLayoutIntoLibrary(LayoutLibrary *library, const uint8_t *path, size_t length,
+                            const char *source, char *entry, uint32_t entry_capacity,
+                            char *error, uint32_t capacity);
 int kvlangLayoutPrintstack(uint64_t vid, const char *connection, char *output,
                            uint32_t output_capacity, char *error, uint32_t capacity);
 

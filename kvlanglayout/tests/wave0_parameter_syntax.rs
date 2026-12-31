@@ -138,11 +138,11 @@ fn hash_comment_stops_at_delimiters_not_only_spaces() {
 }
 
 #[test]
-fn inplace_after_the_name_is_rejected() {
+fn effect_after_the_name_is_rejected() {
     assert_err(
-        "inplace-after-name",
-        "def f(*int64 #n) -> (*int64 #r inplace) {\n\t*r = *r + *n\n}\n",
-        "`inplace` 写在参数类型之前",
+        "effect-after-name",
+        "def f(*int64 #n) -> (*int64 #r RW) {\n\t*r = *r + *n\n}\n",
+        "`RW` 写在参数类型之前",
     );
 }
 

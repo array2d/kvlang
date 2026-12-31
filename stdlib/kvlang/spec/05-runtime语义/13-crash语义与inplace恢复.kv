@@ -48,8 +48,8 @@ written in place, write slots are partial and may be stored either way, the step
 range with a < c, and its function is not REPLAYABLE.
 
 Reads of a step also include synthetic reads of partial write slots and of write slots the
-callee may read: same-unit rwfunc that reads (or marks `inplace`) that write param; store rwfunc
-or unresolved callee: every write slot. A callee that writes a read param in place (directly or
+callee may read. The layout tool infers read access to write slots within the same unit.
+Crash analysis conservatively treats every output of a stored or unresolved function as readable. A callee that writes a read param in place (directly or
 through its own calls) writes the matching argument of the call step; a store or unresolved
 callee may write every argument. Calls to same-unit rwfuncs also carry the callee's
 absolute-key and Heap reads/writes. A kill is a whole write by a verified op to a bare local or

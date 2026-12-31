@@ -4,7 +4,7 @@
 //   3
 //   1
 //   5
-def length_of_longest(*[]char/utf32 #s) -> (inplace *int64 #max_len) {
+def length_of_longest(*[]char/utf32 #s) -> (*int64 #max_len) {
 	n:int64 = string/_len(*s)
 	last/:'int64'int64 = {}
 	*max_len = 0

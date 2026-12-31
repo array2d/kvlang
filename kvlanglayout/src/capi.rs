@@ -202,6 +202,27 @@ pub extern "C" fn kvlangLayoutCode(
 }
 
 #[no_mangle]
+pub(crate) unsafe extern "C" fn kvlangLayoutIntoLibrary(
+    library: &mut Kv,
+    path: *const u8,
+    length: usize,
+    source: *const c_char,
+    entry: *mut c_char,
+    entry_capacity: u32,
+    error: *mut c_char,
+    capacity: u32,
+) -> i32 {
+    let result = catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let root = crate::ffi::binary_path(&crate::keytree::lib_symbol(""))?;
+        if path.is_null() || length != root.len() || unsafe { std::slice::from_raw_parts(path, length) } != root {
+            return Err("expected /lib/".into());
+        }
+        Ok(compile(library, cstr(source))?.join("\n"))
+    }));
+    finish(result, entry, entry_capacity, error, capacity)
+}
+
+#[no_mangle]
 pub extern "C" fn kvlangLayoutVet(src: *const c_char, err_out: *mut c_char, err_cap: u32) -> i32 {
     let src = cstr(src).to_string();
     match catch_unwind(|| vet(&src)) {
@@ -463,10 +484,12 @@ fn define_rwkernel_core(
 }
 
 fn parameters(types: Vec<String>, flags: *const u8, reading: bool) -> Result<Vec<crate::ast::Param>, String> {
-    let allowed = if reading { kvkind::OPTIONAL } else { kvkind::OPTIONAL | kvkind::INPLACE };
+    let common = kvkind::OPTIONAL | kvkind::REQUIRED_READ;
+    let allowed = if reading { common } else { common | kvkind::READ_WRITE | kvkind::CONDITIONAL_WRITE };
     types.into_iter().enumerate().map(|(index, ty)| {
         let flags = if flags.is_null() { 0 } else { unsafe { *flags.add(index) } };
-        if flags & !allowed != 0 || !crate::langtype::valid_parameter_target(&ty) {
+        if flags & !allowed != 0 || (!reading && flags & kvkind::REQUIRED_READ != 0 && flags & kvkind::READ_WRITE == 0)
+            || !crate::langtype::valid_parameter_target(&ty) {
             return Err(format!("invalid parameter {}: {ty}, flags {flags}", index + 1));
         }
         Ok(crate::ast::Param {
@@ -475,7 +498,7 @@ fn parameters(types: Vec<String>, flags: *const u8, reading: bool) -> Result<Vec
             ty,
             by_ref: String::new(),
             optional: flags & crate::kvkind::OPTIONAL != 0,
-            inplace: flags & crate::kvkind::INPLACE != 0,
+            effect: crate::effects::Effect::decode(flags),
         })
     }).collect()
 }

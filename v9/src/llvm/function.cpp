@@ -60,8 +60,9 @@ void FunctionLowering::allocateSlots() {
                 auto state = builder.CreateLoad(builder.getInt8Ty(), tag);
                 unbound[output.name] = builder.CreateICmpEQ(state, builder.getInt8(RWKERNEL_UNBOUND));
             }
+            if (function.conditionalWrites.contains(output.name)) continue;
             if (((function.optional.contains(output.name) || loopInput(output.type) == RWKERNEL_READ_ARRAY) &&
-                 !function.inplace.contains(output.name)) ||
+                 !function.readableOutputs.contains(output.name)) ||
                 function.unprovenWrites.contains(output.name)) {
                 pending[output.name] = builder.CreateAlloca(builder.getInt1Ty());
                 builder.CreateStore(builder.getTrue(), pending.at(output.name));
@@ -148,7 +149,7 @@ void FunctionLowering::bindInputs() {
         auto &output = function.outputs[i];
         bool array = loopInput(output.type) == RWKERNEL_READ_ARRAY;
         bool parameter = output.name.starts_with("*[0,");
-        if (array || function.inplace.contains(output.name) || rwkernel_group_binding(loopInput(output.type))) {
+        if (array || function.readableOutputs.contains(output.name) || rwkernel_group_binding(loopInput(output.type))) {
             auto address = body->getArg(1 + function.inputs.size() + i);
             builder.CreateStore(builder.CreateLoad(word, address), slots.at(output.name));
         } else if (std::ranges::find(function.inputs, output.name, &Operand::name) == function.inputs.end()) {
@@ -160,11 +161,10 @@ void FunctionLowering::bindInputs() {
             auto state = builder.CreateLoad(builder.getInt8Ty(), tag);
             if (function.optional.contains(output.name))
                 unbound[output.name] = builder.CreateICmpEQ(state, builder.getInt8(RWKERNEL_UNBOUND));
-            if (function.inplace.contains(output.name))
+            if (function.readableOutputs.contains(output.name))
                 initial = builder.CreateSelect(builder.CreateICmpEQ(state, builder.getInt8(RWKERNEL_UNINITIALIZED)), state,
                                                initial);
         }
-        if (array && function.inplace.contains(output.name)) continue;
         written[output.name] = builder.CreateAlloca(builder.getInt8Ty());
         builder.CreateStore(initial, written[output.name]);
     }
@@ -194,7 +194,6 @@ void FunctionLowering::finish(uint32_t resume) {
         }
         auto &output = function.outputs[i];
         bool array = loopInput(output.type) == RWKERNEL_READ_ARRAY;
-        if (array && function.inplace.contains(output.name)) continue;
         auto index = 1 + function.inputs.size() + i;
         if (!array && !rwkernel_group_binding(loopInput(output.type)))
             builder.CreateStore(builder.CreateLoad(word, slots.at(output.name)), body->getArg(index));
@@ -250,7 +249,8 @@ Value *FunctionLowering::loadOperand(const Operand &value, uint32_t row, int col
     if (value.name == "_") return builder.getInt64(0);
     if (value.name.empty()) return builder.getInt64(value.bits);
     requireBinding(value.name, row);
-    if ((!value.isMember() && function.inplace.contains(value.name) && scalar(value.type)) ||
+    if ((!value.isMember() && function.readableOutputs.contains(value.name) && scalar(value.type)) ||
+        (column < 0 && !value.isMember() && loopInput(value.type) == RWKERNEL_READ_ARRAY && written.contains(value.name)) ||
         function.conditionalLocals.contains(value.name)) {
         auto state = builder.CreateLoad(builder.getInt8Ty(), written.at(value.name));
         auto missing = builder.CreateICmpEQ(state, builder.getInt8(RWKERNEL_UNINITIALIZED));
@@ -262,7 +262,7 @@ Value *FunctionLowering::loadOperand(const Operand &value, uint32_t row, int col
     }
     auto argument = builder.CreateLoad(word, slots.at(value.name));
     if (loopInput(value.type) == RWKERNEL_READ_ARRAY &&
-        (written.contains(value.name) || function.inplace.contains(value.name)))
+        (written.contains(value.name) || function.readableOutputs.contains(value.name)))
         failAtRow(builder.CreateIsNull(argument), builder.getInt32(-ENOENT), row);
     if (!value.isMember()) return argument;
     auto pointer = builder.getPtrTy();

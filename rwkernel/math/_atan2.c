@@ -1,4 +1,4 @@
-// def math/_atan2(int64|float64 #left, int64|float64 #right) -> (float64 #result)
+// def math/_atan2(R int64|float64 #left, R int64|float64 #right) -> (W float64 #result)
 #include "../rwkernel_argument.h"
 #include <math.h>
 

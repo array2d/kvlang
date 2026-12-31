@@ -173,6 +173,18 @@ void FunctionLowering::emitArrayAccess(uint32_t row, const Instruction &step, co
     requireBinding(output.name, row);
     bool write = step.target == "ndarray/_set";
     auto view = builder.CreateIntToPtr(write ? loadOperand(output, row) : arguments[0], builder.getPtrTy());
+    if (write && !regionExit && !output.isMember() && output.name.starts_with("*[0,") && written.contains(output.name)) {
+        auto state = builder.CreateLoad(builder.getInt8Ty(), written.at(output.name));
+        auto allocate = calls.block("array.allocate");
+        auto ready = calls.block("array.ready");
+        builder.CreateCondBr(builder.CreateICmpEQ(state, builder.getInt8(RWKERNEL_UNINITIALIZED)), allocate, ready);
+        builder.SetInsertPoint(allocate);
+        auto initialize = module.getOrInsertFunction(allocateArrayOutput, builder.getInt32Ty(), builder.getPtrTy());
+        auto status = builder.CreateCall(initialize, {view});
+        failAtRow(builder.CreateICmpNE(status, builder.getInt32(0)), status, row);
+        builder.CreateBr(ready);
+        builder.SetInsertPoint(ready);
+    }
     auto field = [&](size_t offset) -> Value * {
         return builder.CreateLoad(word, builder.CreateConstGEP1_64(builder.getInt8Ty(), view, offset));
     };

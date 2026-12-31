@@ -77,9 +77,9 @@ bin/kvlang run "$store" /lib/tutorial/mixed
 一个张量绑定一个键，`langtype` 保存形状和元素类型。CPU 数组的 xvalue body 连续存放元素。显存数组使用 `KVSPACE_STORAGE_DEVICE_MEMORY`，body 保存 [deepx-heap-cuda](https://github.com/array2d/deepx-heap-cuda) 的 96 字节分配描述符。每个执行进程独立映射这块显存，键中没有进程指针。
 
 ```kv
-def cuda/_fill4(float64 #first, float64 #second, float64 #third, float64 #fourth) -> ([4]float64 #values) on gpu/nvidia
-def cuda/_dot4([4]float64 #left, [4]float64 #right) -> ([1]float64 #product) on gpu/nvidia
-def cuda/_relu() -> (inplace [+]float64 #values) on gpu/nvidia
+def cuda/_fill4(R float64 #first, R float64 #second, R float64 #third, R float64 #fourth) -> (W [4]float64 #values) on gpu/nvidia
+def cuda/_dot4(R [4]float64 #left, R [4]float64 #right) -> (W [1]float64 #product) on gpu/nvidia
+def cuda/_relu() -> (RW [+]float64 #values) on gpu/nvidia
 ```
 
 [点积](cuda/03-dot-product.kv)将四个标量作为启动参数传给 `cuda/_fill4`，由 GPU 在显存中初始化向量。点积直接使用这两个显存键。直到 `result:[1]float64 = cuda/_d2h(product)` 才把 8 字节结果复制到 CPU。CPU 可以读取 `result[0]`，直接读取 `product[0]` 会报错。
@@ -89,7 +89,7 @@ def cuda/_relu() -> (inplace [+]float64 #values) on gpu/nvidia
 手写 CUDA 实现时，按 `.param/` 先读后写排列形参，两侧都从离零最近的参数位开始。含数组的调用遵循以下规则。
 
 - 每个数组占一个设备指针。定形数组的尺寸已在声明中给出。`[]T` 和 `[+]T` 的指针后另传一个 `uint64_t` 元素总数。设备端按连续元素访问，完整形状仍保存在 KVSpace。
-- 读参和 `inplace` 写参必须已在显存。新写参直接在显存分配，具体形状由声明或调用者的写槽给出。`inplace` 只在定义中出现，复用原键和设备地址。
+- 读参和 `RW` 写参必须已在显存。新写参直接在显存分配，具体形状由声明或调用者的写槽给出。`cuda/_relu` 通过同一写参数位读写原键，复用设备地址。
 - 标量读参按 64 位槽值传入，标量写参传设备指针。纯标量读写码使用 `(reads, writes, rows)` 批量接口。
 - 默认每个线程块有 128 个线程，以最长写参的元素数确定线程块数。标量写参计一个元素，所有输出均为空时无需发射。CUDA 代码应检查线程索引。
 - 处理数组的读写码也可以由编译器明确指定发射参数。二进制 xvalue 的属性 14 依次保存网格的 x、y、z，线程块的 x、y、z，以及每块动态共享内存字节数，共 7 个小端 `uint32`。维度必须大于零，超出设备上限会拒绝装载。

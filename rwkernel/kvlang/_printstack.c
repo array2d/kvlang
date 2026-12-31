@@ -1,4 +1,4 @@
-// def kvlang/_printstack(uint64 #thread) -> ([]char/utf32 #result)
+// def kvlang/_printstack(R uint64 #thread) -> (W []char/utf32 #result)
 #include "kvlang_runtime.h"
 #include <kvlang/layout.h>
 

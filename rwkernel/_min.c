@@ -1,4 +1,4 @@
-// def _min(int64 #left, int64 #right) -> (int64 #result)
+// def _min(R int64 #left, R int64 #right) -> (W int64 #result)
 #include <stdint.h>
 
 uint64_t rwkernel_min(uint64_t left, uint64_t right) {

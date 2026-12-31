@@ -4,7 +4,7 @@
 //   a0= 0 a1= 10 a2= 20
 //   b1= 101 b2= 102
 //   s= 5
-def populate() -> (inplace *'int64'int64 #first, inplace *'int64'int64 #second, inplace *'[]char/utf32'int64 #strings) {
+def populate() -> (*'int64'int64 #first, *'int64'int64 #second, *'[]char/utf32'int64 #strings) {
 	i:int64 = 0
 	while (i < 3) {
 		v:int64 = i × 10

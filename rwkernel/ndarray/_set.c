@@ -1,4 +1,4 @@
-// def ndarray/_set(int64|float64... #operands) -> ([+]int64|[+]float64 #array)
+// def ndarray/_set(R int64|float64... #operands) -> (W [+]int64|[+]float64 #array)
 #include "../rwkernel_slot.h"
 
 static int rwkernel_ndarray_set(const RWKernelCall *call) {

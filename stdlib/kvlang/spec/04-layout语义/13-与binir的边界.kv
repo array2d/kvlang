@@ -8,7 +8,7 @@ layout 原地更新 KVSpace 的 `/lib`，产出带类型的 rwfunc 函数体和�
 layout 不读取运行时能力清单、操作码表或二进制指令，也不判断某个目标处理器能否执行该函数。
 
 ```
-layout(source) → (inplace library′, initializers)
+kvlanglayout(source) → (rw /lib/, initializers)
 v9(/lib/foo, target) → _foo 的二进制体
 ```
 

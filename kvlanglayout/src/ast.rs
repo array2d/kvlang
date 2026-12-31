@@ -82,11 +82,19 @@ pub struct Param {
     pub name: String,
     pub ty: String,
     pub by_ref: String,
-    pub inplace: bool,
+    pub effect: Option<crate::effects::Effect>,
     pub optional: bool,
 }
 
 impl Param {
+    pub fn reads_output(&self) -> bool {
+        self.effect.is_some_and(|effect| effect.reads() && effect.writes())
+    }
+
+    pub fn fixed_path(&self) -> Option<&str> {
+        self.name.starts_with('/').then_some(&self.name)
+    }
+
     pub fn pointer_type(&self) -> String {
         format!("{}{}", self.by_ref, self.ty)
     }
@@ -115,8 +123,17 @@ pub(crate) fn param_decl(p: &Param) -> String {
     if p.optional {
         sb.push_str("optional ");
     }
-    if p.inplace {
-        sb.push_str("inplace ");
+    if let Some(effect) = p.effect {
+        sb.push_str(effect.marker());
+        sb.push(' ');
+    }
+    if let Some(path) = p.fixed_path() {
+        if p.ty != "index" {
+            sb.push_str(&p.ty);
+            sb.push(' ');
+        }
+        sb.push_str(path);
+        return sb;
     }
     sb.push_str(&p.by_ref);
     sb.push_str(&p.ty);
@@ -135,9 +152,9 @@ impl FuncSig {
     pub(crate) fn check_bit_writes(&self) -> Result<(), &'static str> {
         if self.name == "_copy" {
             let value = |parameter: &Param| parameter.ty == "[]bit" && parameter.by_ref.is_empty()
-                && !parameter.optional && !parameter.inplace;
+                && !parameter.optional && !parameter.reads_output();
             if !matches!((&self.params[..], &self.returns[..]), ([input], [output]) if value(input) && value(output)) {
-                return Err("expected def _copy([]bit #value) -> ([]bit #result)");
+                return Err("expected def _copy(R []bit #value) -> (W []bit #result)");
             }
         } else if self.returns.iter().any(|parameter|
             parameter.ty.split('|').any(|kind| super::langtype::bit_width(kind).is_some()))

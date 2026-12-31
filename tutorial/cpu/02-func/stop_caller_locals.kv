@@ -6,18 +6,18 @@
 //   x= 5  y= 7  z= 8
 //   leaf n= 6
 //   x= 5  w= 16
-def f(*int64 #n) -> (inplace *int64 #r) {
+def f(*int64 #n) -> (*int64 #r) {
 	*r = *n + 1
 	_println("in f r=", *r)
 }
-def g(*int64 #n) -> (inplace *int64 #r) {
+def g(*int64 #n) -> (*int64 #r) {
 	*r = f(*n)
 	_println("in g r=", *r)
 }
 def leaf(*int64 #n) -> () {
 	_println("leaf n=", *n)
 }
-def mid(*int64 #n) -> (inplace *int64 #r) {
+def mid(*int64 #n) -> (*int64 #r) {
 	*r = *n + 1
 	leaf(*r)
 	*r = *r + 10

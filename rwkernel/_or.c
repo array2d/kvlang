@@ -1,4 +1,4 @@
-// def _or(bool #left, bool #right) -> (bool #result)
+// def _or(R bool #left, R bool #right) -> (W bool #result)
 #include <stdint.h>
 
 uint64_t rwkernel_or(uint64_t left, uint64_t right) {

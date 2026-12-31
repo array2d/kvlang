@@ -2,7 +2,7 @@
 // 棋盘规模 N 由 __SCALE__ 占位，run.py 按扫描点替换（勿改逻辑）
 // 期望输出（N=5 时）:
 //   queens = 10
-def finish_placement(*int64 #position, *int64 #solutions) -> (inplace *int64 #remaining, inplace *int64 #total) {
+def finish_placement(*int64 #position, *int64 #solutions) -> (*int64 #remaining, *int64 #total) {
 	*remaining = *remaining - *position
 	*total = *total + *solutions
 }

@@ -1,4 +1,4 @@
-// def xvalue/_bodylen([]bit #value) -> (int64 #bytes)
+// def xvalue/_bodylen(R []bit #value) -> (W int64 #bytes)
 #include "../rwkernel_slot.h"
 
 static int xvalue_body_length(const KVLangSlot *value, uint64_t *length) {

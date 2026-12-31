@@ -1,4 +1,4 @@
-// def _neg(int64|float64 #value) -> (int64|float64 #result)
+// def _neg(R int64|float64 #value) -> (W int64|float64 #result)
 #include "rwkernel_argument.h"
 
 RWKernelArgument rwkernel_neg(RWKernelArgument value) {

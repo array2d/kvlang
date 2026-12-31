@@ -256,7 +256,7 @@ pub struct StepInput {
 
 pub struct ParamInfo {
     pub name: String,
-    pub inplace: bool,
+    pub reads_output: bool,
     pub value: bool,
 }
 
@@ -781,7 +781,7 @@ fn synthetic_positions(
             Callee::Unverified(_) => true,
             Callee::Unit(g) => {
                 sums[*g].reads_wparam.get(j).copied().unwrap_or(true)
-                    || units[*g].writes.get(j).map(|p| p.inplace).unwrap_or(true)
+                    || units[*g].writes.get(j).map(|p| p.reads_output).unwrap_or(true)
             }
             Callee::Store(_) | Callee::Unknown(_) => true,
         })
@@ -1409,10 +1409,10 @@ mod tests {
         }
     }
 
-    fn p(name: &str, inplace: bool) -> ParamInfo {
+    fn p(name: &str, reads_output: bool) -> ParamInfo {
         ParamInfo {
             name: name.to_string(),
-            inplace,
+            reads_output,
             value: true,
         }
     }

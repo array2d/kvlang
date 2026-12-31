@@ -8,7 +8,7 @@ lib map/ {
 		}
 	}
 
-	def append(*int64 #value) -> (inplace *'[int64]'int64 #members) {
+	def append(*int64 #value) -> (*'[int64]'int64 #members) {
 		count:int64 = kvspace/_listlen(*members/)
 		position:int64 = 0
 		next:int64 = 0

@@ -165,7 +165,7 @@ fn named_blocks_inherit_the_function_exit_only_at_the_end() {
 
 #[test]
 fn targeted_label_is_entered_by_fallthrough() {
-    let top = "def f(*int64 #c) -> (inplace *int64 #r) {\n\tif (*c == 1) {\n\t\t_goto(L)\n\t}\n\t*r = 1\n\tL: {\n\t\t*r = *r + 10\n\t\treturn\n\t}\n}\n";
+    let top = "def f(*int64 #c) -> (*int64 #r) {\n\tif (*c == 1) {\n\t\t_goto(L)\n\t}\n\t*r = 1\n\tL: {\n\t\t*r = *r + 10\n\t\treturn\n\t}\n}\n";
     assert!(vet(top).is_ok());
     let mut s = store();
     compile(&mut s.kv, top).unwrap();
@@ -221,13 +221,13 @@ fn ndarray_and_map_use_independent_keys_and_iteration() {
 
 #[test]
 fn array_coordinates_use_expressions_on_both_sides() {
-    let source = "def fill(*int64 #width) -> (inplace *[8]int64 #output) {
+    let source = "def fill(*int64 #width) -> (*[8]int64 #output) {
         offsets:[2]int64 = [1, 2]
         row:int64 = 1
         (*output)[row × *width + 2] = 41
         (*output)[row × *width + offsets[0]] = (*output)[row × *width + 2] + 1
     }
-    def scatter(*int64 #row, *int64 #column) -> (inplace *[2,4]int64 #matrix) {
+    def scatter(*int64 #row, *int64 #column) -> (*[2,4]int64 #matrix) {
         (*matrix)[*row - 1, *column + 1] = 55
     }";
     let formatted = kvlanglayout::format(source).unwrap();

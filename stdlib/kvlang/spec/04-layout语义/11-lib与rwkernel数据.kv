@@ -44,7 +44,7 @@ rwfunc（layout 装载）与 def rwkernel（显式声明）的签名都分两处
    LE][dynamic:u8]`——
    读参个数 `nr`、写参个数 `nw`、是否变参 `dynamic`（末位读参 `...`）。**不含任何参数 langtype 串**。
 2. `rwfunc` 在函数目录的 `.param/[0,±j]` 存参数定义，`def rwkernel` 在 `/lib/<op>/[0,±j]` 存参数定义。
-   两者均为 `def langtype`，body 存类型串，写参可带 ` inplace`。
+   两者均为 `def langtype`，值体依次存放标记字节、类型串、零字节、别名或固定路径。
 
 只有 `rwfunc` 拥有 kvlang 指令体，首条指令位于 `.text/[1,0]`。
 

@@ -2,7 +2,7 @@
 // 建 arr[i]=i，对 0..N-1 逐个二分，累加命中下标；N 由 __SCALE__ 占位（勿改逻辑）
 // 期望输出（N=32 时）:
 //   bsearch: found = 32 sum = 496
-def record_match(*int64 #index) -> (inplace *int64 #next_found, inplace *int64 #next_sum) {
+def record_match(*int64 #index) -> (*int64 #next_found, *int64 #next_sum) {
 	*next_found = *next_found + 1
 	*next_sum = *next_sum + *index
 }
