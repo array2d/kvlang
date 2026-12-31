@@ -35,6 +35,26 @@ fn unquoted_path_write_is_kept() {
 }
 
 #[test]
+fn positional_map_keys_follow_the_declared_type_at_every_destination() {
+    let (_store, mut kv) = fresh_kv("positional_map_keys");
+    compile(&mut kv, r#"
+def local() -> () { arguments/:'[int64]'[]char/utf32 = {"filter", "OK"} }
+def build() -> (*'[int64]'[]char/utf32 #arguments) { *arguments/ = {"filter", "OK"} }
+/script/arguments/:'[int64]'[]char/utf32 = {"filter", "OK"}
+/script/arguments/1:[]char/utf32 = "string"
+/labels/:'[]char/utf8'int64 = {7, 8}
+"#).unwrap();
+    for (function, group) in [("init", "/script/arguments/"), ("local", "arguments/"), ("build", "*[0,1]/")] {
+        for index in 0..2 {
+            let key = format!("/lib/{function}/.text/@[2]int32:{},1", index + 2);
+            assert_eq!(slot_text(&mut kv, &key), format!("{group}@int64:{index}\0[]char/utf32"));
+        }
+    }
+    assert_eq!(slot_text(&mut kv, "/lib/init/.text/@[2]int32:4,1"), "/script/arguments/1\0[]char/utf32");
+    assert_eq!(slot_text(&mut kv, "/lib/init/.text/@[2]int32:7,1"), "/labels/1\0int64");
+}
+
+#[test]
 fn only_generated_initializers_bind_absolute_paths() {
     let (_store, mut kv) = fresh_kv("initializer");
     let source = "lib setup/ { /data/left:int64 = 1 }\n/data/right:int64 = 2\n";

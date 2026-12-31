@@ -53,3 +53,44 @@ pub fn split_member(path: &str) -> Option<(&str, &str)> {
     let boundary = path.find('/')? + 1;
     (boundary > 1 && boundary < path.len() && !path.starts_with('"')).then(|| path.split_at(boundary))
 }
+
+pub(crate) fn map_member_path(kind: &str, segment: &str) -> Result<String, String> {
+    let member = segment.trim_end_matches('/');
+    let invalid = || format!("TypeError: invalid {kind} map key {member:?}");
+    let suffix = match kind {
+        "[]char/ascii" if !member.is_ascii() => return Err(invalid()),
+        "[]char/ascii" | "[]char/utf8" | "[]char/utf32" => {
+            use std::fmt::Write;
+            let mut text = String::new();
+            for character in member.chars() {
+                if character == '%' || (text.is_empty() && character == '@') || character.is_ascii_control() {
+                    write!(text, "%{:02X}", character as u32).unwrap();
+                } else {
+                    text.push(character);
+                }
+            }
+            text
+        }
+        _ => {
+            let (shape, element, values) = match crate::langtype::array_key(kind) {
+                Some(element) => {
+                    let values = member.strip_prefix('[').and_then(|s| s.strip_suffix(']')).ok_or_else(invalid)?;
+                    (&kind[..kind.len() - element.len()], element, values)
+                }
+                None => ("", kind, member),
+            };
+            let encode = |name: &str, bits: fn(&str) -> Result<String, std::num::ParseFloatError>| {
+                let words = values.split(',').map(bits).collect::<Result<Vec<_>, _>>().map_err(|_| invalid())?;
+                Ok::<_, String>(format!("@{shape}{name}:{}", words.join(",")))
+            };
+            match element {
+                "float32" => encode("float32.e8m23", |s| Ok(format!("0x{:08X}", s.parse::<f32>()?.to_bits())))?,
+                "float64" => encode("float64.e11m52", |s| Ok(format!("0x{:016X}", s.parse::<f64>()?.to_bits())))?,
+                _ => format!("@{kind}:{values}"),
+            }
+        }
+    };
+    let end = if segment.ends_with('/') { "/" } else { "" };
+    let encoded = crate::ffi::binary_path(&format!("/{suffix}{end}")).map_err(|_| invalid())?;
+    Ok(crate::ffi::pointer_text(&encoded)[1..].to_string())
+}

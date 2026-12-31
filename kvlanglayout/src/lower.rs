@@ -680,6 +680,7 @@ fn initialize_members(
     }
     let fields = structs.get(kind);
     let element = container_value(kind);
+    let absolute_map_key = container_key_type(kind).filter(|_| base.starts_with('/'));
     if !named && !arguments.as_slice().is_empty() && element.is_none() {
         return Err(error(format!("{kind} 必须按字段名初始化")));
     }
@@ -690,7 +691,10 @@ fn initialize_members(
         } else {
             (index.to_string(), first)
         };
-        let target = format!("{base}{name}");
+        let target = match &absolute_map_key {
+            Some(key) => format!("{base}{}", super::keytree::map_member_path(key, &name).map_err(error)?),
+            None => format!("{base}{name}"),
+        };
         let field_type = match fields {
             Some(fields) => fields.get(&name)
                 .ok_or_else(|| error(format!("{kind} 未定义字段 {name}")))?.as_str(),

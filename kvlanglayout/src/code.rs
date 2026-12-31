@@ -858,8 +858,7 @@ fn analyze_func(
                 let mut ty = slot_type(base);
                 for segment in member.split_inclusive('/') {
                     if let Some(kind) = lower::container_key_type(&ty) {
-                        path.push_str(&map_member_path(&kind, segment.trim_end_matches('/')).map_err(at)?);
-                        if segment.ends_with('/') { path.push('/'); }
+                        path.push_str(&keytree::map_member_path(&kind, segment).map_err(at)?);
                         ty = lower::container_value(&ty).unwrap();
                         lower::check_group_name(&path, &ty).map_err(at)?;
                     } else {
@@ -2463,45 +2462,6 @@ fn param_slot<'a>(params: &'a HashMap<String, String>, text: &'a str) -> &'a str
         }
     }
     text
-}
-
-fn map_member_path(kind: &str, member: &str) -> Result<String, String> {
-    let invalid = || format!("TypeError: invalid {kind} map key {member:?}");
-    let suffix = match kind {
-        "[]char/ascii" if !member.is_ascii() => return Err(invalid()),
-        "[]char/ascii" | "[]char/utf8" | "[]char/utf32" => {
-            use std::fmt::Write;
-            let mut text = String::new();
-            for character in member.chars() {
-                if character == '%' || (text.is_empty() && character == '@') || character.is_ascii_control() {
-                    write!(text, "%{:02X}", character as u32).unwrap();
-                } else {
-                    text.push(character);
-                }
-            }
-            text
-        }
-        _ => {
-            let (shape, element, values) = match crate::langtype::array_key(kind) {
-                Some(element) => {
-                    let values = member.strip_prefix('[').and_then(|s| s.strip_suffix(']')).ok_or_else(invalid)?;
-                    (&kind[..kind.len() - element.len()], element, values)
-                }
-                None => ("", kind, member),
-            };
-            let encode = |name: &str, bits: fn(&str) -> Result<String, std::num::ParseFloatError>| {
-                let words = values.split(',').map(bits).collect::<Result<Vec<_>, _>>().map_err(|_| invalid())?;
-                Ok::<_, String>(format!("@{shape}{name}:{}", words.join(",")))
-            };
-            match element {
-                "float32" => encode("float32.e8m23", |s| Ok(format!("0x{:08X}", s.parse::<f32>()?.to_bits())))?,
-                "float64" => encode("float64.e11m52", |s| Ok(format!("0x{:016X}", s.parse::<f64>()?.to_bits())))?,
-                _ => format!("@{kind}:{values}"),
-            }
-        }
-    };
-    let encoded = ffi::binary_path(&format!("/{suffix}")).map_err(|_| invalid())?;
-    Ok(ffi::pointer_text(&encoded)[1..].to_string())
 }
 
 fn typed_literal(
