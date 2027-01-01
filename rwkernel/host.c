@@ -560,7 +560,7 @@ static int execute(KVLangRuntime *runtime, const Invocation *invocation, const c
             case -ENODATA: reason = "required output was not written before return [missing-write]"; break;
             case KVLANG_ASSERTION_FAILED: reason = "_assert condition is false [assertion-failed]"; break;
             case -ENOLINK: reason = "cannot dereference an unbound parameter [unbound-parameter]"; break;
-            case -ESTALE: reason = "KVSpace binding or compiled dependency has changed [stale-entry]"; break;
+            case -ESTALE: reason = "KVSpace binding or compiled dependency changed. Check that the registered rwkernel sources and headers match this build [stale-entry]"; break;
             case -ENOEXEC: reason = "incompatible rwkernel entry or target architecture [invalid-entry]"; break;
         }
         if (owned && !invocation->report && !invocation->channel) fprintf(stderr, "vid=%" PRIu64 "\n", identifier);
@@ -637,6 +637,12 @@ static int report_descriptor(const char *number) {
 int main(int count, char **arguments) {
     static const char pause_option[] = "--pauseafterinstructions=";
     static const char report_option[] = "--executionreportdescriptor=";
+    for (int descriptor = STDIN_FILENO; descriptor <= STDERR_FILENO; ++descriptor) {
+        if (fcntl(descriptor, F_GETFD) < 0) {
+            fprintf(stderr, "kvlang: standard descriptor %d is closed [closed-standard-stream]\n", descriptor);
+            return 2;
+        }
+    }
 #ifdef KVLANG_CUDA_HOST
     if (count >= 5 && !strcmp(arguments[1], "holder") && !strcmp(arguments[3], "--check")) {
         for (int index = 4; index < count; ++index) {

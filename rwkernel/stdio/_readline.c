@@ -7,7 +7,8 @@
 static int rwkernel_stdio_readline(HostCall *call) {
     char *line = NULL;
     ssize_t length;
-    if (isatty(STDIN_FILENO)) {
+    if (isatty(STDIN_FILENO) && isatty(STDERR_FILENO)) {
+        rl_outstream = stderr;
         line = readline("");
         length = line ? (ssize_t)strlen(line) : -1;
         if (length > 0) add_history(line);

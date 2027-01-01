@@ -4,5 +4,6 @@
 static int rwkernel_networld_fs_size(HostCall *call) {
     if (!valid_c_strings(call, 1)) return -EINVAL;
     struct stat metadata;
-    return put_integer(call, stat(call->inputs[0].text, &metadata) ? -1 : (int64_t)metadata.st_size);
+    bool regular = !stat(call->inputs[0].text, &metadata) && S_ISREG(metadata.st_mode);
+    return put_integer(call, regular ? (int64_t)metadata.st_size : -1);
 }

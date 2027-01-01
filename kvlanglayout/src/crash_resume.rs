@@ -72,6 +72,7 @@ const OPAQUE: OpSpec = OpSpec {
 };
 
 pub const OP_TABLE: &[(&str, OpSpec)] = &[
+    ("stdio/isterminal", VOLATILE),
     ("stdio/printf", NO_WRITE),
     ("stdio/readline", VOLATILE),
     ("stdio/write", NO_WRITE),
@@ -126,10 +127,6 @@ pub const OP_TABLE: &[(&str, OpSpec)] = &[
     ("string/slice", CREATE),
     ("string/concat", CREATE),
     ("string/formatint", CREATE),
-    ("string/formatuint", CREATE),
-    ("string/parseint", WHOLE),
-    ("string/parseuint", WHOLE),
-    ("string/parsefloat", WHOLE),
     (
         "time/now",
         OpSpec {

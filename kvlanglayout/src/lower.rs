@@ -1895,7 +1895,6 @@ fn infer_op_type(
         | "string/ord"
         | "string/cmp"
         | "string/find"
-        | "string/parseint"
         | "xvalue/bodylen" => {
             return "int64".to_string();
         }
@@ -1920,8 +1919,8 @@ fn infer_op_type(
         "string/set" => return String::new(),
         "string/formatint" => return "[]char/utf32".to_string(),
         "random.int63" => return "int64".to_string(),
-        "random/intn" | "random.uint64" | "string/parseuint" => return "uint64".to_string(),
-        "pow" | "sqrt" | "exp" | "log" | "string/parsefloat" | "math/sin" | "math/cos"
+        "random/intn" | "random.uint64" => return "uint64".to_string(),
+        "pow" | "sqrt" | "exp" | "log" | "math/sin" | "math/cos"
         | "math/tan" | "math/asin" | "math/acos" | "math/atan" | "math/atan2" | "math/sinh"
         | "math/cosh" | "math/tanh" | "math/floor" | "math/ceil" | "math/round" | "math/trunc"
         | "math/log2" | "math/log10" | "math/hypot" => return "float64".to_string(),
@@ -2211,13 +2210,9 @@ fn exact_kind(
         | "string/ord"
         | "string/cmp"
         | "string/find"
-        | "string/parseint"
         | "xvalue/bodylen"
         | "random.int63" => return Some("int64".to_string()),
-        "random/intn" | "random.uint64" | "string/parseuint" => {
-            return Some("uint64".to_string())
-        }
-        "string/parsefloat" => return Some("float64".to_string()),
+        "random/intn" | "random.uint64" => return Some("uint64".to_string()),
         "string/concat" => {
             let operand_types: Vec<String> = e
                 .args
