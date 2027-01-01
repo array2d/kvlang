@@ -151,6 +151,28 @@
         </div>
       </section>
 
+      <section id="knot-isles" class="gameplay panel" aria-labelledby="game-title">
+        <video controls playsinline preload="none" width="1280" height="720" poster="/video/knot-isles.jpg"
+               aria-labelledby="game-title" aria-describedby="game-description">
+          <source src="/video/knot-isles.mp4" type="video/mp4">
+          <a href="/video/knot-isles.mp4">{{ home.gameplay.video }}</a>
+        </video>
+        <div class="game-detail">
+          <p class="game-platform">{{ home.gameplay.platform }}</p>
+          <h2 id="game-title">{{ home.gameplay.title }}</h2>
+          <p id="game-description">{{ home.gameplay.body }}</p>
+          <div class="target-links">
+            <a href="{{ home.gameplay.play }}">{{ home.gameplay.game }} →</a>
+            <a href="{{ home.gameplay.tree }}">{{ home.gameplay.devices }} →</a>
+            <a href="https://github.com/array2d/kvlang/tree/{{ tutorial.revision }}/tutorial/3d/islands">{{ home.gameplay.setup }} ↗</a>
+          </div>
+          <div class="install panel">
+            <code id="game-command">make play-knot-isles</code>
+            <button type="button" data-copy="#game-command">{{ home.hero.copy }}</button>
+          </div>
+        </div>
+      </section>
+
       <section id="features">
         <h2>{{ home.featuresTitle }}</h2>
         <p class="section-lead">{{ home.featuresLead }}</p>

@@ -253,6 +253,7 @@ The last row holds N bytes of machine code. The original function remains at `/l
 
 - [**Console programs and command-line scripts**](tutorial/console/) include eight examples spanning interactive input, text and binary pipelines, word counts, file reports and child processes. Tests check standard output, standard error and exit status separately.
 - [**Web services**](tutorial/web/http_service.kv) use KVLang for routing and HTTP status selection. v9 fuses the string comparisons and route into a CPU function. [Compare both execution modes with Lua and Go](benchmark/web/).
+- [**Knot Isles**](tutorial/3d/islands/) is a playable third-person game. Use the keyboard and mouse to collect three trefoils. The [main loop](tutorial/3d/islands/play.kv) polls one KVSpace device snapshot per frame. [Watch the playthrough](site/public/video/knot-isles.mp4) or run `make play-knot-isles` with `KVSPACE_SRC` set.
 - [**3D rendering**](tutorial/3d/) writes RGBA colors and depth to KVSpace arrays. Run `python3 -B tutorial/3d/test.py --output-directory ./build/frames` with Pillow installed to render three scenes, compare both shader paths pixel by pixel and test cross-process recovery. Add `--cuda` on a CUDA-enabled NVIDIA build to compare both mesh generators.
 - **deepx** describes model structure and operator dependencies in kvlang so a compiler can choose fusion boundaries for each target.
 - **byteseek** uses KVSpace paths to access definitions and data, letting an agent inspect and edit the computations it runs.
@@ -296,7 +297,7 @@ The current build provides `kvlang`, `kvlanglayout`, `rwkernellayout`, `kvspace`
 
 ### Quick Start (from source)
 
-From the repository root, set `KVSPACE_SRC` to the local KVSpace source directory. Install a C toolchain, CMake, Rust, a C++23 compiler, Clang and LLVM 23 or newer with development headers. Host kernels also require pkg-config, the static library for json-c 0.19 or newer, libcurl, readline, zlib and static libpng 1.6. macOS provides the OpenGL framework. On Ubuntu install `libegl-dev libgl-dev libopengl-dev libpng-dev` and an OpenGL driver. The rendering tests also use Python with Pillow.
+From the repository root, set `KVSPACE_SRC` to the local KVSpace source directory. Install a C toolchain, CMake, Rust, a C++23 compiler, Clang and LLVM 23 or newer with development headers. Host kernels also require pkg-config, the static library for json-c 0.19 or newer, libcurl, readline, zlib, static libpng 1.6 and SDL 2.0.18 or later. CMake fetches the pinned cgltf headers for binary glTF. macOS provides the OpenGL framework and Homebrew provides `sdl2-compat`. On Ubuntu install `libegl-dev libgl-dev libopengl-dev libpng-dev libsdl2-dev` and an OpenGL driver. The rendering tests also use Python with Pillow.
 
 ```bash
 make kvlanglayout rwkernellayout runtimec3 v9 KVSPACE_SRC="$KVSPACE_SRC"
@@ -602,7 +603,7 @@ For an LLM-oriented one-page summary of the language, see [`stdlib/kvlang/kvlang
 
 ## Tutorial
 
-The [tutorial guide](tutorial/README.md) covers [eight console programs](tutorial/console/), [five network examples](tutorial/web/), [five 3D source files](tutorial/3d/), [271 CPU files](tutorial/cpu/) and [four CUDA examples](tutorial/cuda/). Run the 21 [pending cases](tutorial/pending/) separately with `tutorial/test.py --pending --kvspace=shm:///tmp/tutorial`. Start with [a loop](tutorial/cpu/03-control/while.kv), [an in-place update](tutorial/cpu/12-struct/09-ptr-param-mutate.kv) or [LeetCode 202](tutorial/cpu/08-leetcode/202_happy_number.kv). The [LeetCode collection](tutorial/cpu/08-leetcode/) keeps all 88 files together.
+The [tutorial guide](tutorial/README.md) covers [eight console programs](tutorial/console/), [five network examples](tutorial/web/), [ten 3D source files](tutorial/3d/), [271 CPU files](tutorial/cpu/) and [four CUDA examples](tutorial/cuda/). Run the 21 [pending cases](tutorial/pending/) separately with `tutorial/test.py --pending --kvspace=shm:///tmp/tutorial`. Start with [a loop](tutorial/cpu/03-control/while.kv), [an in-place update](tutorial/cpu/12-struct/09-ptr-param-mutate.kv) or [LeetCode 202](tutorial/cpu/08-leetcode/202_happy_number.kv). The [LeetCode collection](tutorial/cpu/08-leetcode/) keeps all 88 files together.
 
 Run one CPU example after building KVLang.
 

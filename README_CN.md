@@ -253,6 +253,7 @@ def score(*int64 #value, *int64 #scale, *int64 #bias) -> (*int64 #result) {
 
 - [**控制台与命令行脚本**](tutorial/console/) 用八个小程序演示交互输入、文本与二进制管道、词频统计、文件检查和子进程，分别验证标准输出、标准错误和退出码。
 - [**Web 服务**](tutorial/web/http_service.kv)用 KVLang 决定路由、状态码和响应内容。v9 将路径和方法判断融合到同一个读写码。[与 Lua、Go 对比](benchmark/web/)。
+- [**三叶结群岛**](tutorial/3d/islands/)是一款第三人称游戏。用键盘和鼠标操控骑士，收集三枚三叶结。[游戏主循环](tutorial/3d/islands/play.kv)每帧从 KVSpace 读取一次设备快照。可以先看[试玩录像](site/public/video/knot-isles.mp4)，也可以设置 `KVSPACE_SRC` 后执行 `make play-knot-isles`。
 - [**三维图形**](tutorial/README.md#三维图形与渲染)把颜色和深度写入 KVSpace。安装 Pillow 后运行 `python3 -B tutorial/3d/test.py --output-directory ./build/frames`，可绘制三幅图，逐像素比较两种着色方式并验证跨进程恢复。启用 CUDA 的 NVIDIA 环境可加 `--cuda` 对比两种网格生成方式。
 - **deepx** 用 kvlang 定义模型结构与算子依赖，编译器可以按目标硬件选择融合范围。
 - **byteseek** 通过 KVSpace 路径访问函数定义与数据，便于智能体检查程序和修改计算逻辑。
@@ -296,7 +297,7 @@ PREFIX=/opt/kvlang VERSION=v0.2.18 sh install.sh   # 覆盖前缀 / 指定版本
 
 ### Quick Start（从源码）
 
-在仓库根目录执行。将 `KVSPACE_SRC` 设为本地 KVSpace 源码目录，安装 C 工具链、CMake、Rust、C++23 编译器、Clang 和 LLVM 23 或更新版本的开发包。宿主读写码还需要 pkg-config、json-c 0.19 或更新版本的静态库、libcurl、readline、zlib 和静态库 libpng 1.6。macOS 使用系统 OpenGL 框架。Ubuntu 需要 `libegl-dev libgl-dev libopengl-dev libpng-dev` 和 OpenGL 驱动。渲染测试另需 Python 和 Pillow。
+在仓库根目录执行。将 `KVSPACE_SRC` 设为本地 KVSpace 源码目录，安装 C 工具链、CMake、Rust、C++23 编译器、Clang 和 LLVM 23 或更新版本的开发包。宿主读写码还需要 pkg-config、json-c 0.19 或更新版本的静态库、libcurl、readline、zlib、静态库 libpng 1.6 和 SDL 2.0.18 或更新版本。CMake 会下载锁定版本的 cgltf 头文件。macOS 使用系统 OpenGL 框架和 Homebrew 的 `sdl2-compat`。Ubuntu 需要 `libegl-dev libgl-dev libopengl-dev libpng-dev libsdl2-dev` 和 OpenGL 驱动。渲染测试另需 Python 和 Pillow。
 
 ```bash
 make kvlanglayout rwkernellayout runtimec3 v9 KVSPACE_SRC="$KVSPACE_SRC"
@@ -602,7 +603,7 @@ def test() -> () {
 
 ## Tutorial
 
-[教程索引](tutorial/README.md) 包括[八个控制台程序](tutorial/console/)、[五个网络程序](tutorial/web/)、[五份三维源码](tutorial/3d/)、[271 份 CPU 文件](tutorial/cpu/)和[四个 CUDA 示例](tutorial/cuda/)。另有 21 份[待修复用例](tutorial/pending/)，可用 `tutorial/test.py --pending --kvspace=shm:///tmp/tutorial` 单独复测。可以先看[循环](tutorial/cpu/03-control/while.kv)、[原键就地更新](tutorial/cpu/12-struct/09-ptr-param-mutate.kv)和[快乐数](tutorial/cpu/08-leetcode/202_happy_number.kv)。[LeetCode](tutorial/cpu/08-leetcode/) 的 88 份题解单独成组。
+[教程索引](tutorial/README.md) 包括[八个控制台程序](tutorial/console/)、[五个网络程序](tutorial/web/)、[十份三维源码](tutorial/3d/)、[271 份 CPU 文件](tutorial/cpu/)和[四个 CUDA 示例](tutorial/cuda/)。另有 21 份[待修复用例](tutorial/pending/)，可用 `tutorial/test.py --pending --kvspace=shm:///tmp/tutorial` 单独复测。可以先看[循环](tutorial/cpu/03-control/while.kv)、[原键就地更新](tutorial/cpu/12-struct/09-ptr-param-mutate.kv)和[快乐数](tutorial/cpu/08-leetcode/202_happy_number.kv)。[LeetCode](tutorial/cpu/08-leetcode/) 的 88 份题解单独成组。
 
 构建 KVLang 后可单独验证一道题。
 

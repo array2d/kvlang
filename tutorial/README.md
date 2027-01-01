@@ -4,7 +4,7 @@
 
 [Web 服务](#web-服务)包含五个网络程序。用本机回环地址练习 TCP、HTTP 服务、客户端、请求头和 v9 融合，再与 Lua 和 Go 做相同负载下的对比。
 
-[三维图形与渲染](#三维图形与渲染)用五份 KVLang 源码演示投影、遮挡、手写与编译生成的着色器，以及 CUDA 网格生成。
+[三维图形与渲染](#三维图形与渲染)从投影、遮挡、着色器与 CUDA 网格生成，走到可用键盘和鼠标操作的[三叶结群岛](3d/islands/)。
 
 [cpu/](cpu/) 有 16 组共 271 份文件，支持解释执行和 v9 对照。[cuda/](cuda/) 有四个示例，展示 CPU 与 NVIDIA GPU 怎样协同执行。[pending/](pending/) 保留 21 份[待修复用例](#待修复用例)，按原分组单独复测。
 
@@ -74,6 +74,12 @@ curl -i "$base/missing"
 ## 三维图形与渲染
 
 先画[一个三角形](3d/triangle.kv)，再让[两个三角形互相遮挡](3d/depth.kv)，最后用 8,192 个三角形组成[三叶结](3d/knot.kv)。三叶结可以直接调用手写着色器，也可以[从 KVLang 函数编译着色器](3d/trefoil.kv)。两条路径都在 Apple M4 和 NVIDIA RTX 2060 上验证过。[NVIDIA 版](3d/nvidia.kv)还可以用 CUDA 生成相同的参数网格。
+
+### 操控三维世界
+
+先看[实机录像](../site/public/video/knot-isles.mp4)。设置 `KVSPACE_SRC` 后，在仓库根目录执行 `make play-knot-isles`。按 WASD 或方向键移动，按空格跳过断桥，按住鼠标左键拖动镜头，滚轮缩放，R 重新开始，Escape 退出。
+
+读[主循环](3d/islands/play.kv)时，先看 `window/poll()` 怎样写入 `/device/`，再看[角色控制](3d/islands/controls.kv)怎样读取同一帧的键盘和鼠标。最后从[资源加载](3d/islands/assets.kv)跟到[镜头](3d/islands/camera.kv)与[逐帧绘制](3d/islands/draw.kv)。[游戏说明](3d/islands/)列出了设备键、模型格式和验收方法。
 
 ### 画出第一帧
 

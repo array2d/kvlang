@@ -132,6 +132,17 @@
         }
       ]
     },
+    "gameplay": {
+      "setup": "运行说明",
+      "platform": "GeForce RTX 2060 实机录制 · 27 秒",
+      "title": "三叶结群岛 · Knot Isles",
+      "body": "带骑士穿过三座岛，跳过断桥，收集三枚金色三叶结。游戏从 KVSpace 读取键盘和鼠标状态，移动、镜头和计分都用 kvlang 编写。",
+      "play": "/zh/tutorial/#/3d/islands/play.kv",
+      "tree": "/zh/kvtree/#/device/keyboard/8/down",
+      "game": "查看游戏主循环",
+      "devices": "查看设备键",
+      "video": "观看试玩录像"
+    },
     "features": [
       {
         "featureClass": "feature signature",
@@ -627,8 +638,8 @@
     },
     "sourceLink": "https://github.com/array2d/kvlang/blob/main/stdlib/kvlang/spec/corespec.txt",
     "sourceLabel": "核心规则",
-    "lead": "在 KVSpace 中，函数、已加载的标准库和读写码都在 /lib/ 下。每个虚拟线程在 /vthread/ 下有自己的执行栈。",
-    "note": "这里摘录了两次实际运行的键。score 解释执行四步后暂停，随后由 v9 编译到 AArch64。首页的 square 经 TVM 和 nvcc 编译后，在 RTX 2060 上运行。",
+    "lead": "KVSpace 在 /lib/ 存放程序定义，在 /vthread/ 为每个虚拟线程保存执行栈，在 /device/ 保存设备状态。",
+    "note": "这里摘录了三次运行的键。score 解释执行四步后暂停，随后由 v9 编译到 AArch64。square 在 RTX 2060 上运行。设备状态取自《三叶结群岛》试玩。",
     "explore": "浏览键树",
     "expand": "全部展开",
     "collapse": "收起",
@@ -642,6 +653,10 @@
     "binding": "追溯第一个读参的原键",
     "bindingText": "#value 是参数注释名。kvlanglayout 把函数体中的引用解析为位置，沿着这次调用的槽位可以找到调用方的原键 x。",
     "shortcuts": [
+      {
+        "path": "/device/",
+        "label": "设备"
+      },
       {
         "path": "/lib/score/",
         "label": "函数"
@@ -696,6 +711,16 @@
     ],
     "keys": {
       "/": {"title": "根索引", "body": "所有路径都从根索引 / 出发。末尾的 / 标记一个组。/lib/_max 和 /lib/_max/ 是两个独立的键，可以同时存在。"},
+      "/device/": {"title": "设备状态", "body": "设备类别和虚拟线程号共同定位窗口的状态。游戏每帧调用一次 window/poll，键盘和鼠标查询读取同一帧的快照。"},
+      "/device/keyboard/": {"title": "键盘", "body": "每个虚拟线程单独成组。down、pressed 和 released 三个数组按同一套 SDL 扫描码索引。"},
+      "/device/keyboard/8/": {"title": "游戏输入 · 线程 8", "body": "每个数组有 512 个布尔值。一次轮询内按下又松开，pressed 和 released 都为真，down 为假。"},
+      "/device/keyboard/8/down": {"title": "持续按住的键", "body": "骑士正在向前跑。W 的扫描码为 26，游戏通过 keyboard/down(/device/, \"W\") 读取这一位。"},
+      "/device/mouse/": {"title": "鼠标", "body": "指针位置、按键、移动和滚轮增量，与键盘快照共用虚拟线程号。"},
+      "/device/mouse/8/": {"title": "指针 · 线程 8", "body": "按住左键拖动以转动镜头，滚轮调整镜头距离。每次轮询重新累计移动和滚轮增量。"},
+      "/device/mouse/8/down": {"title": "持续按住的按钮", "body": "五个位置依次是左键、中键、右键、后退键和前进键。此帧没有按住任何鼠标键。"},
+      "/device/window/": {"title": "窗口", "body": "宿主将尺寸、焦点、帧间隔、渲染器和打开状态写入 KVSpace。原生窗口句柄由宿主持有。"},
+      "/device/window/8/": {"title": "显示 · 线程 8", "body": "本次试玩开启了 1280 × 720 的窗口。游戏只在窗口获得焦点时处理输入。"},
+      "/device/window/8/renderer": {"title": "渲染器", "body": "本次录像中，地形、骑士和旋转的三叶结都由这个 OpenGL 渲染器绘制。"},
       "/lib/": {"title": "定义与产物", "body": "kvlanglayout 写入用户函数和标准库。rwkernellayout 登记手写读写码。CPU、GPU 的编译产物也保存在这里。"},
       "/lib/score/": {"title": "普通函数 · rwfunc", "body": "score 读三个键，写一个键。affine 算出 3 × 4 + 5 = 17，_mul 再将 17 的平方 289 写回调用方的输出键。"},
       "/lib/score/.src": {"title": "原始源码", "body": "kvlanglayout 按原文保存 UTF-8 源码。#value 是第一个读参的注释名。v9 会重读这份源码，再核对指令绑定与参数位。"},
