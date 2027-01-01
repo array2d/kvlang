@@ -2506,6 +2506,14 @@ fn check_fixed_path(function: &str, parameter: &Param, actual: &str) -> Result<(
     Ok(())
 }
 
+fn array_operand_type<'a>(operation: &str, outputs: &'a [String], index: usize, count: usize) -> Option<&'a str> {
+    match operation {
+        "ndarray/_set" if index + 1 < count => Some("int64"),
+        "ndarray/_set" | "ndarray/_fill" => outputs.first()?.split_once(']').map(|(_, element)| element),
+        _ => None,
+    }
+}
+
 fn check_call_arguments(
     instruction: &Instruction,
     signatures: &lower::SigTable,
@@ -2586,7 +2594,7 @@ fn check_call_arguments(
         }
         let actual = if source.starts_with('"') && target.starts_with('[') && lower::is_string_kind(target) {
             target.clone()
-        } else if let Some((kind, _)) = adapted_literal_slot(instruction, 0, source)? {
+        } else if let Some((kind, _)) = adapted_literal_slot(instruction, 0, source, None)? {
             kind
         } else {
             let literal = lower::literal_slot_type(source);
@@ -2608,6 +2616,15 @@ fn check_call_arguments(
     }
     let presence = expression.call_kind == ast::CallKind::Syntax && matches!(name.as_str(), "_eq" | "_neq")
         && reads.get(1).is_some_and(|right| right == "None");
+    let element = match (name.as_str(), &*outputs) {
+        ("ndarray/_at", _) => Some(super::langtype::indexed_element(&slot_type(&reads[0]), &reads[1..])?.to_owned()),
+        ("ndarray/_set", [array]) => {
+            let Some((_, indices)) = reads.split_last() else { return Err("ndarray/_set: TypeError: missing value".into()) };
+            super::langtype::indexed_element(array, indices)?;
+            None
+        }
+        _ => None,
+    };
     let parameters = signature.params.iter().take(fixed).chain(signature.params[fixed..].iter().cycle());
     for (index, (read, parameter)) in reads.iter().zip(parameters).enumerate() {
         check_fixed_path(&name, parameter, read)?;
@@ -2621,7 +2638,8 @@ fn check_call_arguments(
             continue;
         }
         let raw = parameter.declared_type();
-        let expected = lower::deref_value_type(&raw);
+        let operand = array_operand_type(&name, outputs, index, reads.len());
+        let expected = operand.unwrap_or_else(|| lower::deref_value_type(&raw));
         let mut literal = lower::literal_slot_type(read);
         if read.starts_with('"') {
             if let Some(kind) = lower::string_literal_type(expected) {
@@ -2631,7 +2649,7 @@ fn check_call_arguments(
         }
         let actual = if presence {
             "bool".to_owned()
-        } else if let Some((kind, _)) = adapted_literal_slot(instruction, index, read)? {
+        } else if let Some((kind, _)) = adapted_literal_slot(instruction, index, read, operand)? {
             kind
         } else if literal.is_empty() {
             slot_type(read)
@@ -2659,7 +2677,7 @@ fn check_call_arguments(
             continue;
         }
         let raw = parameter.declared_type();
-        let result = lower::deref_value_type(&raw);
+        let result = element.as_deref().unwrap_or_else(|| lower::deref_value_type(&raw));
         let destination = slot_type(write);
         let destination = if function { &destination } else { lower::deref_value_type(&destination) };
         if destination.is_empty() {
@@ -2762,7 +2780,8 @@ fn visit_instruction<'a>(
             emit(column, Cell::Slot(&coordinate[1..], "", 0))?;
             continue;
         }
-        if let Some((kind, raw)) = adapted_literal_slot(s, j, rv)? {
+        let operand = array_operand_type(&opcode, outputs, j, reads.len());
+        if let Some((kind, raw)) = adapted_literal_slot(s, j, rv, operand)? {
             emit(column, Cell::Literal(&kind, &raw))?;
             continue;
         }
@@ -2826,17 +2845,19 @@ fn undefined_call(op: &str) -> String {
     format!("未定义函数 {op}：未给出被调函数的完整路径（写 `包名/函数名`）")
 }
 
-fn adapted_literal_slot(instruction: &Instruction, index: usize, text: &str) -> Result<Option<(String, Vec<u8>)>, String> {
+fn adapted_literal_slot(instruction: &Instruction, index: usize, text: &str, operand: Option<&str>) -> Result<Option<(String, Vec<u8>)>, String> {
     let kind = instruction.expr.as_ref().and_then(|expression| expression.args.get(index))
         .filter(|argument| argument.integer_constant().is_some())
-        .map_or(instruction.operand_kind.as_str(), |argument| argument.op.as_str());
+        .map_or(operand.unwrap_or(&instruction.operand_kind), |argument| argument.op.as_str());
     if kind.starts_with('*') {
         let path = text.strip_prefix('"').ok_or_else(|| format!("指针值需要双引号: {text}"))?;
         return Ok(Some((kind.to_owned(), ffi::binary_path(path)?)));
     }
-    if !builtin::is_num_kind(kind) || !text.trim_start_matches('-').starts_with(|c: char| c.is_ascii_digit())
-        || builtin::is_float_kind(kind) != text.contains('.')
-    {
+    if !text.trim_start_matches('-').starts_with(|c: char| c.is_ascii_digit()) {
+        return Ok(None);
+    }
+    let numeric = if text.contains('.') { builtin::float_format(kind).is_some() } else { builtin::is_int_kind(kind) };
+    if !numeric {
         return Ok(None);
     }
     Ok(Some((kind.to_string(), builtin::number_body(text, kind)?)))

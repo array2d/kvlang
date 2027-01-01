@@ -183,7 +183,8 @@ void FunctionLowering::emitArrayAccess(uint32_t row, const Instruction &step, co
         builder.CreateStore(field(offsetof(KVLangArrayBinding, elements)), slots.at(output.name));
     } else {
         auto rank = step.reads.size() - 1;
-        bool variable = (write ? output : step.reads.front()).type.starts_with("[+]");
+        const auto &arrayType = (write ? output : step.reads.front()).type;
+        bool variable = arrayType.starts_with("[+]");
         Value *axes = variable ? field(offsetof(KVLangArrayBinding, rank)) : nullptr;
         Value *offset = builder.getInt64(0);
         for (size_t axis = 0; axis < rank; ++axis) {
@@ -208,11 +209,13 @@ void FunctionLowering::emitArrayAccess(uint32_t row, const Instruction &step, co
             builder.SetInsertPoint(ready);
         }
         auto array = builder.CreateLoad(builder.getPtrTy(), view);
-        auto address = builder.CreateGEP(word, array, offset);
+        auto element = builder.getIntNTy(8 * arrayElementBytes(arrayType));
+        auto address = builder.CreateGEP(element, array, offset);
         if (write)
-            builder.CreateAlignedStore(arguments.back(), address, llvm::Align(1));
+            builder.CreateAlignedStore(builder.CreateZExtOrTrunc(arguments.back(), element), address, llvm::Align(1));
         else
-            builder.CreateStore(builder.CreateAlignedLoad(word, address, llvm::Align(1)), slots.at(output.name));
+            builder.CreateStore(builder.CreateZExtOrTrunc(builder.CreateAlignedLoad(element, address, llvm::Align(1)), word),
+                                slots.at(output.name));
     }
 }
 

@@ -42,6 +42,67 @@ fn fresh_kv(tag: &str) -> (TempStore, Kv) {
 }
 
 #[test]
+fn ndarray_elements_share_the_array_type() {
+    let (_store, mut library) = fresh_kv("ndarray_elements");
+    for source in [
+        include_str!("../../rwkernel/ndarray/_at.c"),
+        include_str!("../../rwkernel/ndarray/_set.c"),
+        include_str!("../../rwkernel/ndarray/_fill.c"),
+        include_str!("../../rwkernel/ndarray/_numel.c"),
+        include_str!("../../rwkernel/ndarray/_shape.c"),
+    ] {
+        support::declare(&mut library, source.lines().next().unwrap().strip_prefix("// ").unwrap());
+    }
+    for kind in ["bool", "int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64",
+                 "float16", "bfloat16", "float32", "float64"] {
+        compile(&mut library, &format!("def pass_{kind}(*[2,3]{kind} #source) -> (*[2]{kind} #target) {{
+            length:int64 = ndarray/_numel(*source)
+            dimensions:[]int64 = ndarray/_shape(*source)
+            (*target)[0] = (*source)[1,2]
+            *target = ndarray/_set(1, ndarray/_at(*source, 0, 1))
+        }}")).unwrap();
+    }
+    compile(&mut library, "def dynamic(*[2,+,3]float32 #source, *int64 #i) -> (*float32 #result) {
+        *result = (*source)[1,*i,5,2]
+    }").unwrap();
+    for source in [
+        "def read(*[2]float32 #source) -> (*int32 #result) { *result = ndarray/_at(*source, 0) }",
+        "def rank(*[1,1]float32 #source) -> (*float32 #result) { *result = (*source)[0] }",
+        "def rankwrite() -> (*[1]uint8 #target) { (*target)[0,0] = 1 }",
+        "def range(*[1]float32 #source) -> (*float32 #result) { *result = ndarray/_at(*source, 1) }",
+        "def negative() -> (*[2]uint8 #target) { (*target)[-1] = 1 }",
+        "def trailing(*[+,3]int16 #source) -> (*int16 #result) { *result = (*source)[1,2,3] }",
+        "def missingvalue() -> (*[2]uint8 #target) { *target = ndarray/_set() }",
+        "def write(*[2]bfloat16 #source) -> (*[2]float16 #target) { (*target)[0] = (*source)[0] }",
+        "def fill(*int64 #source) -> (*[2]bool #target) { *target = ndarray/_fill(*source) }",
+        "def offset(*float32 #value) -> (*[2]float32 #target) { *target = ndarray/_set(0.0, *value) }",
+        "def missing(*[2]int32 #source) -> (*int32 #target) { *target = ndarray/_at(*source) }",
+        "def overflow() -> (*[2]uint8 #target) { (*target)[0] = 256 }",
+    ] {
+        assert!(compile(&mut library, source).unwrap_err().contains("TypeError"), "{source}");
+    }
+    for (kind, literal, bytes) in [
+        ("float32", "1.25", 1.25f32.to_le_bytes().to_vec()),
+        ("float16", "1.25", vec![0, 61]),
+        ("bfloat16", "1.25", vec![160, 63]),
+        ("uint8", "255", vec![255]),
+    ] {
+        let function = format!("literal_{kind}");
+        compile(&mut library, &format!("def {function}() -> (*[2]{kind} #result) {{
+            *result = ndarray/_fill({literal}, {literal})
+            (*result)[0] = {literal}
+        }}")).unwrap();
+        let text = format!("/lib/{function}/.text/@[2]int32:");
+        assert_eq!(library.langtype_of(&format!("{text}2,-1")), "int64");
+        for cell in ["1,-1", "1,-2", "2,-2"] {
+            let key = format!("{text}{cell}");
+            assert_eq!(library.langtype_of(&key), kind);
+            assert_eq!(kvkind::body(&library.get_one(&key)), bytes);
+        }
+    }
+}
+
+#[test]
 fn union_members_accepted() {
     let (_store, mut kv) = fresh_kv("ok");
     support::declare(&mut kv, "def _f(int64|float64 #x) -> (int64 #r)");
