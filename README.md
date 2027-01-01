@@ -252,6 +252,7 @@ The last row holds N bytes of machine code. The original function remains at `/l
 ## Use cases
 
 - [**Console programs and command-line scripts**](tutorial/console/) include eight examples spanning interactive input, text and binary pipelines, word counts, file reports and child processes. Tests check standard output, standard error and exit status separately.
+- [**Web services**](tutorial/web/http_service.kv) use KVLang for routing and HTTP status selection. v9 fuses the string comparisons and route into a CPU function. [Compare both execution modes with Lua and Go](benchmark/web/).
 - **deepx** describes model structure and operator dependencies in kvlang so a compiler can choose fusion boundaries for each target.
 - **byteseek** uses KVSpace paths to access definitions and data, letting an agent inspect and edit the computations it runs.
 
@@ -600,7 +601,7 @@ For an LLM-oriented one-page summary of the language, see [`stdlib/kvlang/kvlang
 
 ## Tutorial
 
-The [tutorial guide](tutorial/README.md) covers [eight console programs](tutorial/console/), [271 CPU files](tutorial/cpu/) and [four CUDA examples](tutorial/cuda/). Run the 21 [pending cases](tutorial/pending/) separately with `tutorial/test.py --pending --kvspace=shm:///tmp/tutorial`. Start with [a loop](tutorial/cpu/03-control/while.kv), [an in-place update](tutorial/cpu/12-struct/09-ptr-param-mutate.kv) or [LeetCode 202](tutorial/cpu/08-leetcode/202_happy_number.kv). The [LeetCode collection](tutorial/cpu/08-leetcode/) keeps all 88 files together.
+The [tutorial guide](tutorial/README.md) covers [eight console programs](tutorial/console/), [five network examples](tutorial/web/), [271 CPU files](tutorial/cpu/) and [four CUDA examples](tutorial/cuda/). Run the 21 [pending cases](tutorial/pending/) separately with `tutorial/test.py --pending --kvspace=shm:///tmp/tutorial`. Start with [a loop](tutorial/cpu/03-control/while.kv), [an in-place update](tutorial/cpu/12-struct/09-ptr-param-mutate.kv) or [LeetCode 202](tutorial/cpu/08-leetcode/202_happy_number.kv). The [LeetCode collection](tutorial/cpu/08-leetcode/) keeps all 88 files together.
 
 Run one CPU example after building KVLang.
 
