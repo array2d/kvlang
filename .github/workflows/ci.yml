@@ -41,7 +41,7 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/graphics"
           "$RUNNER_TEMP/graphics/bin/python" -m pip install Pillow
-          "$RUNNER_TEMP/graphics/bin/python" -B tutorial/3d/test.py --expect-renderer llvmpipe
+          xvfb-run -a -s "-screen 0 1280x720x24" "$RUNNER_TEMP/graphics/bin/python" -B tutorial/3d/test.py --window --x11-input --expect-renderer llvmpipe
       - name: Compare interpreted and compiled scalar calls
         run: |
           set -euo pipefail

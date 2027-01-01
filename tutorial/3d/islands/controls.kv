@@ -1,0 +1,153 @@
+lib islands/ {
+    def Player/ {
+        x:float64 = 0.0
+        y:float64 = 0.0
+        z:float64 = 14.0
+        vertical:float64 = 0.0
+        angle:float64 = 3.14159265
+        heading:float64 = 0.0
+        pitch:float64 = 0.26
+        distance:float64 = 6.45
+        time:float64 = 0.0
+        collected:float64 = -10.0
+        elapsed:float64 = 0.0
+        score:int64 = 0
+        running:bool = false
+        started:bool = false
+    }
+
+    def target(*int64 #score) -> (*float64 #x, *float64 #z) {
+        *x = 0.0
+        *z = 5.0
+        if (*score == 1) {
+            *x = 5.0
+            *z = -16.0
+        }
+        if (*score == 2) {
+            *x = -1.0
+            *z = -41.0
+        }
+    }
+
+    def clamp(*float64 #value, *float64 #lower, *float64 #upper) -> (*float64 #amount) {
+        *amount = *value
+        if (*value < *lower) { *amount = *lower }
+        if (*value > *upper) { *amount = *upper }
+    }
+
+    def squareddistance(*float64 #x, *float64 #z, *float64 #centerx, *float64 #centerz) -> (*float64 #result) {
+        horizontal:float64 = *x - *centerx
+        forward:float64 = *z - *centerz
+        *result = horizontal × horizontal + forward × forward
+    }
+
+    def ground(*float64 #x, *float64 #z) -> (*bool #solid) {
+        center:float64 = 9.0
+        offset:float64 = 0.0
+        if (*z < -3.5) {
+            center = -16.0
+            offset = 4.0
+        }
+        if (*z < -28.5) {
+            center = -41.0
+            offset = 0.0
+        }
+        *solid = islands/squareddistance(*x, *z, offset, center) <= 100.0
+        if (*x > 0.19 && *x < 3.81) {
+            if (*z <= 1.0 && *z >= -8.0) { *solid = true }
+            if (*z <= -24.0 && *z >= -33.0 && (*z >= -27.60 || *z <= -29.40)) { *solid = true }
+        }
+    }
+
+    def blocked(*float64 #x, *float64 #z) -> (*bool #obstacle) {
+        *obstacle = false
+        if (*z > 0.0) {
+            *obstacle = islands/squareddistance(*x, *z, -5.6, 6.0) < 3.6 || islands/squareddistance(*x, *z, 5.6, 4.5) < 4.2
+        }
+        if (*z < -8.0 && *z > -23.0) {
+            *obstacle = islands/squareddistance(*x, *z, -1.0, -19.95) < 4.4 || islands/squareddistance(*x, *z, 9.0, -14.0) < 4.0
+            if (islands/squareddistance(*x, *z, -0.75, -12.8) < 3.4) { *obstacle = true }
+        }
+        if (*z < -37.0) {
+            *obstacle = islands/squareddistance(*x, *z, 6.0, -42.55) < 3.5 || islands/squareddistance(*x, *z, -6.0, -41.5) < 3.4
+            if (islands/squareddistance(*x, *z, -0.55, -47.0) < 14.0) { *obstacle = true }
+        }
+    }
+
+    def rotate(/device/) -> (*islands/Player/ #player) {
+        if (mouse/down(/device/, "left") && mouse/pressed(/device/, "left") == false) {
+            (horizontal:float64, vertical:float64) = mouse/movement(/device/)
+            (*player)/heading = (*player)/heading - horizontal × 0.006
+            (*player)/pitch = islands/clamp((*player)/pitch + vertical × 0.004, 0.07, 1.12)
+        }
+        (side:float64, zoom:float64) = mouse/wheel(/device/)
+        (*player)/heading = (*player)/heading - side × 0.04
+        (*player)/distance = islands/clamp((*player)/distance - zoom × 0.48, 3.6, 10.5)
+    }
+
+    def direction(/device/) -> (*float64 #side, *float64 #forward) {
+        *side = 0.0
+        *forward = 0.0
+        if (keyboard/down(/device/, "W") || keyboard/down(/device/, "Up")) { *forward = 1.0 }
+        if (keyboard/down(/device/, "S") || keyboard/down(/device/, "Down")) { *forward = *forward - 1.0 }
+        if (keyboard/down(/device/, "A") || keyboard/down(/device/, "Left")) { *side = -1.0 }
+        if (keyboard/down(/device/, "D") || keyboard/down(/device/, "Right")) { *side = *side + 1.0 }
+    }
+
+    def advance(*float64 #delta, *float64 #side, *float64 #forward, *bool #jump) -> (*islands/Player/ #player) {
+        (*player)/running = *side != 0.0 || *forward != 0.0
+        if ((*player)/running) {
+            (*player)/started = true
+            angle:float64 = (*player)/heading + math/_atan2(*side, -*forward)
+            change:float64 = angle - (*player)/angle
+            turn:float64 = math/_atan2(math/_sin(change), math/_cos(change))
+            (*player)/angle = (*player)/angle + turn × islands/clamp(*delta × 22.0, 0.0, 1.0)
+            step:float64 = 4.85 × *delta
+            x:float64 = (*player)/x + step × math/_sin(angle)
+            z:float64 = (*player)/z + step × math/_cos(angle)
+            if (islands/blocked(x, (*player)/z) == false) { (*player)/x = x }
+            if (islands/blocked((*player)/x, z) == false) { (*player)/z = z }
+        }
+        if (*jump && (*player)/y == 0.0) { (*player)/vertical = 7.3 }
+        (*player)/vertical = (*player)/vertical - 17.5 × *delta
+        height:float64 = (*player)/y + (*player)/vertical × *delta
+        if (height <= 0.0 && (*player)/y >= 0.0 && islands/ground((*player)/x, (*player)/z)) {
+            height = 0.0
+            (*player)/vertical = 0.0
+        }
+        (*player)/y = height
+        if (height < -2.5) {
+            (*player)/x = 0.0
+            (*player)/z = 14.0
+            if ((*player)/score > 0) {
+                ((*player)/x, (*player)/z) = islands/target((*player)/score - 1)
+            }
+            (*player)/y = 0.0
+            (*player)/vertical = 0.0
+            (*player)/heading = 0.0
+        }
+        if ((*player)/started) { (*player)/elapsed = (*player)/elapsed + *delta }
+        (targetx:float64, targetz:float64) = islands/target((*player)/score)
+        if (islands/squareddistance((*player)/x, (*player)/z, targetx, targetz) < 1.69) {
+            (*player)/score = (*player)/score + 1
+            (*player)/collected = (*player)/time
+            if ((*player)/score == 3) {
+                (*player)/running = false
+                (*player)/y = 0.0
+                (*player)/vertical = 0.0
+            }
+        }
+    }
+
+    def update(/device/, *float64 #seconds) -> (*islands/Player/ #player) {
+        delta:float64 = islands/clamp(*seconds, 0.0, 0.05)
+        if (keyboard/pressed(/device/, "R")) { *player/ = {} }
+        (*player)/time = (*player)/time + delta
+        *player/ = islands/rotate(/device/)
+        if ((*player)/score < 3) {
+            (side:float64, forward:float64) = islands/direction(/device/)
+            jump:bool = keyboard/pressed(/device/, "Space")
+            *player/ = islands/advance(delta, side, forward, jump)
+        }
+    }
+}
