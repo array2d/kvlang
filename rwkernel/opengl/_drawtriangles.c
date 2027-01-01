@@ -23,7 +23,31 @@ static int graphics_shader(GLuint program, GLenum stage, KVLangSlice source) {
     return 0;
 }
 
-static int graphics_program(HostCall *call) {
+static int graphics_attributes(GLuint program, int attributes) {
+    GLint active, length;
+    glGetProgramiv(program, GL_ACTIVE_ATTRIBUTES, &active);
+    glGetProgramiv(program, GL_ACTIVE_ATTRIBUTE_MAX_LENGTH, &length);
+    if (!active) return 0;
+    GLchar *name = malloc(length);
+    if (!name) return -ENOMEM;
+    int status = 0;
+    for (GLint index = 0; index < active; ++index) {
+        GLenum type;
+        GLint count;
+        glGetActiveAttrib(program, index, length, NULL, &count, &type, name);
+        GLint location = glGetAttribLocation(program, name);
+        if (type != GL_FLOAT_VEC3 || location < 0 || location + count > attributes) {
+            fprintf(stderr, "opengl/_drawtriangles [vertex input] %s at location %d cannot bind to %d vec3 attributes\n",
+                    name, location, attributes);
+            status = -EINVAL;
+            break;
+        }
+    }
+    free(name);
+    return status;
+}
+
+static int graphics_program(HostCall *call, int attributes) {
     GLuint program = glCreateProgram();
     if (!program) return -EIO;
     int status = graphics_shader(program, GL_VERTEX_SHADER, call->inputs[4].value.body);
@@ -38,9 +62,15 @@ static int graphics_program(HostCall *call) {
         fprintf(stderr, "opengl/_drawtriangles [link] %s\n", log);
         return -EINVAL;
     }
+    status = graphics_attributes(program, attributes);
+    if (status) return status;
+    GLint uniforms, elements = 0;
+    GLenum type = GL_NONE;
+    glGetProgramiv(program, GL_ACTIVE_UNIFORMS, &uniforms);
+    if (uniforms == 1) glGetActiveUniform(program, 0, 0, NULL, &elements, &type, NULL);
     GLint location = glGetUniformLocation(program, "transform");
-    if (location == -1) {
-        fputs("opengl/_drawtriangles requires uniform mat4 transform\n", stderr);
+    if (type != GL_FLOAT_MAT4 || elements != 1 || location == -1) {
+        fputs("opengl/_drawtriangles accepts only uniform mat4 transform\n", stderr);
         return -EINVAL;
     }
     glUseProgram(program);
@@ -88,7 +118,7 @@ static int graphics_draw(HostCall *call, int width, int height, int count, int a
     glGetIntegerv(GL_MAX_RENDERBUFFER_SIZE, &maximum);
     glGetIntegerv(GL_MAX_VERTEX_ATTRIBS, &locations);
     if (width > maximum || height > maximum || attributes > locations) return -ERANGE;
-    int status = graphics_program(call);
+    int status = graphics_program(call, attributes);
     if (status) return status;
     GLuint framebuffer, array, buffer;
     glGenFramebuffers(1, &framebuffer);

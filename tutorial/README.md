@@ -108,7 +108,7 @@ print(image/_encodepng(color))
 
 [graphics](../stdlib/graphics.kv) 计算行主序的透视矩阵。`Camera/` 的 `x`、`y` 和 `distance` 给出相机位置，相机朝负 Z 轴看，`horizontal` 和 `vertical` 控制两个方向的投影比例。`Material/` 将两个独立文件读为 KVSpace 中的字节数组。暂停在绘制之前时，另一个进程可从这些键恢复，无需重读文件。
 
-[opengl/_drawtriangles](../rwkernel/opengl/_drawtriangles.c) 每三行顶点组成一个三角形。每行依次存放若干组三个 `float32`，对应顶点着色器从位置 0 开始的 `vec3` 属性。着色器须使用 `uniform mat4 transform`。[顶点着色器](3d/knot.vert)把曲面参数映射为三维位置和法线，[片元着色器](3d/knot.frag)计算材质和光照。
+[opengl/_drawtriangles](../rwkernel/opengl/_drawtriangles.c) 每三行顶点组成一个三角形。每行依次存放若干组三个 `float32`，对应顶点着色器从位置 0 开始的 `vec3` 属性。每个实际读取的属性都要有对应的列。绘制时只绑定一个统一变量 `uniform mat4 transform`。[顶点着色器](3d/knot.vert)把曲面参数映射为三维位置和法线，[片元着色器](3d/knot.frag)计算材质和光照。
 
 OpenGL 负责绘制。驱动在 macOS 的 CGL 或 Linux 的 EGL 上下文中编译 GLSL 3.30。每次调用结束时释放上下文。颜色写入 `[高,宽,4]uint8`，按红、绿、蓝、透明度排列。深度写入 `[高,宽]float32`。直接调用读写码时，深度和设备名可以用 `_` 省略。[image/_encodepng](../rwkernel/image/_encodepng.c) 将三通道或四通道颜色数组编码为 `[]uint8`。
 

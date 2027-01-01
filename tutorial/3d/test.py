@@ -130,6 +130,16 @@ def check_formats(store, temporary):
     broken.write_text("#version 330 core\nvoid main() { invalid }")
     result = command(PROGRAM, "run", store, "/lib/scene/triangle", vertex, broken, failure=True)
     assert b"fragment shader" in result.stderr and not result.stdout, result.stderr
+    incompatible = temporary / "incompatible.vert"
+    source = vertex.read_text()
+    for shader in (source.replace("location = 1", "location = 2"),
+                   source.replace("vec3 pigment", "vec4 pigment").replace("= pigment;", "= pigment.rgb;")):
+        incompatible.write_text(shader)
+        result = command(PROGRAM, "run", store, "/lib/scene/triangle", incompatible, fragment, failure=True)
+        assert b"[vertex input] pigment" in result.stderr and not result.stdout, result.stderr
+    incompatible.write_text(source.replace("mat4 transform;", "mat4 transform[2];").replace("transform *", "transform[1] *"))
+    result = command(PROGRAM, "run", store, "/lib/scene/triangle", incompatible, fragment, failure=True)
+    assert b"uniform mat4 transform" in result.stderr and not result.stdout, result.stderr
     command("bin/kvlanglayout", "/dev/stdin", store, source="""
 def incomplete() -> () {
     camera/:graphics/Camera/ = {}
@@ -153,7 +163,7 @@ def flat() -> () {
     image = Image.open(io.BytesIO(command(PROGRAM, "run", store, "/lib/rgb").stdout))
     assert image.mode == "RGB" and image.size == (2, 1) and image.tobytes() == bytes((240, 0, 80, 0, 155, 243))
     assert not command(PROGRAM, "run", store, "/lib/flat", failure=True).stdout
-    print("PASS RGB byte order, invalid pixel shapes, incomplete triangles and broken shaders")
+    print("PASS RGB byte order, invalid pixel shapes, incomplete triangles and incompatible shaders")
 
 
 def cuda(store, knot):
