@@ -129,6 +129,10 @@ def film():
     foot_glow.data.shape='RECTANGLE'
     foot_glow.data.size=.026
     foot_glow.data.size_y=.078
+    step=lamp("Moonlit step","AREA","76bfff",(-.54,-.074,.101),0.,.12,(-.24,-.16,.06))
+    amber=lamp("Gilded step","AREA","ffcd86",(.012,-.36,.123),0.,.104,(-.24,-.16,.06))
+    step.visible_glossy=False
+    amber.visible_glossy=False
     camera.data.dof.use_dof=True
     camera.data.dof.aperture_fstop=1.85
     camera.data.dof.aperture_blades=9
@@ -153,6 +157,8 @@ def film():
         key.data.energy=121. if shot in (1,4,7) else 89.
         floor_light.data.energy=.018 if shot==0 else 0.
         foot_glow.data.energy=.014 if shot==0 else 0.
+        step.data.energy=1.16 if shot==3 else 0.
+        amber.data.energy=.74 if shot==3 else 0.
         scene.view_settings.exposure=[-.28,-.16,-.31,-.24,-.11,-.44,-.29,-.27][shot]
         camera.data.dof.focus_distance+=row[8]
         camera.rotation_euler.rotate_axis("Z",row[9])
