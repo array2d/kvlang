@@ -19,7 +19,7 @@ shapes = {
     "/footsteps": (frames, 2, 6),
     "/fabric": (frames, 12, 6),
     "/cameras": (frames, 11),
-    "/swallow": (frames, 11),
+    "/swallow": (frames, 12),
 }
 
 

@@ -488,7 +488,7 @@ lib starlight/ {
         }
     }
 
-    def swallow(*[46,4]float64 #route) -> (*[1152,11]float64 #flight) {
+    def swallow(*[46,4]float64 #route) -> (*[1152,12]float64 #flight) {
         frame:int64 = 0
         section:int64 = 1
         while (frame < 1152) {
@@ -529,11 +529,14 @@ lib starlight/ {
             (*flight)[frame,8] = -0.46 + 0.137 × math/_sin(3.7 × ascent)
             (*flight)[frame,9] = -0.297 - 0.446 × starlight/ease(second, 1.16, 1.69) + 0.091 × starlight/ease(second, 2.33, 3.20)
             (*flight)[frame,10] = 0.014 + 0.908 × ascent
+            song:float64 = starlight/gesture(second, 5.30, 5.38, 5.49) + starlight/gesture(second, 13.20, 13.28, 13.39)
+            song = song + starlight/gesture(second, 22.83, 22.93, 23.04) + starlight/gesture(second, 23.45, 23.54, 23.66)
+            (*flight)[frame,11] = song
             frame = frame + 1
         }
     }
 
-    def perform() -> (*[1152,34]float64 #choreography, *[1152,2,6]float64 #footsteps, *[1152,12,6]float64 #fabric, *[1152,11]float64 #cameras, *[1152,11]float64 #flight) {
+    def perform() -> (*[1152,34]float64 #choreography, *[1152,2,6]float64 #footsteps, *[1152,12,6]float64 #fabric, *[1152,11]float64 #cameras, *[1152,12]float64 #flight) {
         route:[46,4]float64 = [
             3.8, 0.4, -0.32, 1.33,
             4.44, 0.39, -0.48, 1.6,

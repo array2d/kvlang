@@ -8,6 +8,21 @@ moonfeather=material("Snow","fff3d8",.31,.08,.69)
 sunfeather=material("Sunlit edge","ffd274",.26,.34,2.36)
 black=material("Sloe","080d2a",.18,.20,0,Coat_Weight=.6)
 
+def iridescence(surface,edge):
+    tree=surface.node_tree
+    shader=tree.nodes['Principled BSDF']
+    velvet=tree.nodes.new("ShaderNodeLayerWeight")
+    sheen=tree.nodes.new("ShaderNodeValToRGB")
+    sheen.color_ramp.elements[0].color=surface.diffuse_color
+    sheen.color_ramp.elements[1].color=rgba(edge)
+    sheen.color_ramp.elements[0].position=.24
+    tree.links.new(velvet.outputs["Facing"],sheen.inputs[0])
+    tree.links.new(sheen.outputs[0],shader.inputs["Base Color"])
+    tree.links.new(sheen.outputs[0],shader.inputs["Emission Color"])
+
+iridescence(azure,"41bbff")
+iridescence(lapis,"407de4")
+
 def wing_feather(parent,side,material,root,middle,tip,width,edge):
     t=np.linspace(0,1,19)[:,None]
     u=np.linspace(-1,1,7)[None,:]
@@ -71,8 +86,10 @@ def plumage(root):
     head=place("Swallow",root,position=(0,-.054,.026))
     jewel("Crown",head,azure,(0.,0.,0.),(.031,.034,.031),36)
     jewel("Throat",head,moonfeather,(0.,-.009,-.016),(.025,.025,.018),32)
-    sweep("Beak",head,gold,[(0.,-.020,.0,1.),(0.,-.031,.001,.76),(0.,-.052,-.001,.022)],.0095)
-    sweep("Lower beak",head,antique,[(0.,-.021,-.005,1.),(0.,-.033,-.006,.81),(0.,-.049,-.002,.022)],.0072)
+    sweep("Beak",head,gold,[(0.,-.022,.001,1.),(0.,-.034,.003,.71),(0.,-.046,.001,.26),(0.,-.051,-.001,.024)],.0093)
+    hinge=place("Beak hinge",head,position=(0.,-.022,-.005))
+    sweep("Lower beak",hinge,gold,[(0.,0.,0.,1.),(0.,-.011,-.001,.77),(0.,-.025,.003,.04)],.0071)
+    tail=place("Tail fan",root,position=(0.,.046,-.001))
     for tuft in range(-1,2):
         sweep("Tuft",head,azure,[(tuft*.006,-.004,.021,1.),(tuft*.009,.017,.031,.84),
               (tuft*.015,.036,.037-.005*abs(tuft),.44),(tuft*.020,.042,.043-.007*abs(tuft),.02)],.0062)
@@ -87,14 +104,40 @@ def plumage(root):
         jewel("Reflection",eye,pearl,(side*.0083,-.002,-.0037),.00108)
         eyes.append(eye)
         sweep("Sun stripe",head,sunfeather,[(.019*side,-.021,.012,.45),(.028*side,.003,.014,1.),(.01*side,.038,.019,0.)],.00123)
+        for index in range(3):
+            level=.013-.004*index
+            sweep("Face plumes",head,[aqua,lapis,azure][index],[(.026*side,-.005,level,.31),(.029*side,.008,level,.84),
+                  (side*.021,.032,level+.003,.41),(side*.015,.042,level+.007,.0)],.0036)
+        coverts(root,side)
         for index in range(4):
-            distance=.031-index*.0037
-            sweep("Scapulars",root,lapis if index%2 else azure,[(side*distance,-.016,.014,1.6),
-                 (side*distance,.017,.012+.005*index,.99),(side*.013,.081,.012+.003*index,.0)],.0061)
-        for index in range(4):
-            wing_feather(root,side,[lapis,azure,lapis,azure][index],(0.,.045,.0),(.011*index,.11,.003),
-                         (.008+.021*index,.116+.012*index**2,.013-.009*index),.0105,index==3)
-    return head,eyes
+            wing_feather(tail,side,[lapis,azure,lapis,azure][index],(0.,0.,.0),(.009*index,.067,.002-.005*index),
+                         (.008+.022*index,.070+.012*index**2,.014-.006*index),.0115,index==3)
+    return head,eyes,hinge,tail
+
+def coverts(root,side):
+    along=np.linspace(0,1,22)[:,None]
+    across=np.linspace(-1,1,11)[None,:]
+    plume=along*(1.-along)
+    edges=[]
+    quills=[]
+    for layer in range(3):
+        for feather in range(6):
+            level=feather/5
+            width=.009*np.sqrt(4*plume)*(1.-along**5)
+            distance=.028+.003*layer-.017*level**2
+            x=distance+.029*plume-.012*along**2+.003*(1.-across**2)
+            y=-.020+along*(.123-.024*layer-.02*level)
+            z=-.006+.031*level+.002*layer+.016*plume-.011*along+.003*along**3
+            surface=xyz(side*(x-level*width*across),y,z+width*across)
+            grid("Wing coverts",root,(lapis,azure,azure)[layer],surface,False,side>0)
+            edge=surface[:,0].copy()
+            edge[:,0]+=.00038*side
+            edges.append(np.column_stack((edge,4*plume)))
+            midrib=surface[:,5].copy()
+            midrib[:,0]+=.00035*side
+            quills.append(np.column_stack((midrib,4*plume)))
+    arc("Down",root,aqua,edges,.00043,1)
+    arc("Feather lines",root,lapis,quills,.00037,1)
 
 class Bluebird:
     def __init__(self,motion,route,fingers):
@@ -102,7 +145,7 @@ class Bluebird:
         landing_offset=np.array([-.006,.002,.049])
         self.perch=fingers-hand[:,None]-landing_offset
         self.body=place("Azure messenger",None)
-        self.head,self.eyes=plumage(self.body)
+        self.head,self.eyes,self.beak,self.tail=plumage(self.body)
         self.legs=[leg(self.body,side) for side in (-1,1)]
         self.wings=[pinion(self.body,side) for side in [-1,1]]
         self.route=route
@@ -131,7 +174,10 @@ class Bluebird:
         self.body.scale=(float(birth),)*3
         self.body.rotation_euler=(self.pitch[frame]+.021*sin(time*24),self.bank[frame],self.yaw[frame])
         nod=np.exp(-((time-23.31)/.157)**2)
-        self.head.rotation_euler=(.016*land+.12*sin(5*time)+.37*nod,-.15*sin(6*time),.39*land+.14*cos(time*7))
+        song=self.route[frame,11]
+        self.beak.rotation_euler.x=.50*song
+        self.tail.rotation_euler=(.053*sin(9.3*time)+land*(.23+.15*sin(7.5*time)+.16*nod),0.,.11*sin(10.*time))
+        self.head.rotation_euler=(.016*land+.12*sin(5*time)+.48*nod-.17*song,-.15*sin(6*time),.39*land+.14*cos(time*7))
         for eye in self.eyes:
             eye.scale[2]=1.-.986*np.exp(-((time-23.35)/.053)**2)
         repose=rotation(self.body.rotation_euler).T
@@ -147,8 +193,8 @@ class Bluebird:
             path=smooth_path([base,middle,tip],6)
             ankle.points.foreach_set('co',np.column_stack((path,np.ones(len(path)))).astype(np.float32).ravel())
         for item,sign in zip(self.wings,[-1,1]):
-            item.rotation_euler=(.15*sin(time*31.4)+.24*fold,-sign*((1-fold)*flap+.09*fold),sign*(.86*fold+.061*sin(time*31.4+.42)))
-            item.scale=(1-fold*.58,1-fold*.62,1.)
+            item.rotation_euler=(.15*sin(time*31.4)*(1-fold)+.15*fold,-sign*((1-fold)*flap-.066*fold),sign*(1.19*fold+.061*sin(time*31.4+.42)*(1-fold)))
+            item.scale=(1.-fold*.56,1.-fold*.75,1.-fold*.46)
         self.rim.location=self.path[frame]+np.array([0,0,.069])
         self.rim.data.energy=(.46+.21*start)*birth
 
