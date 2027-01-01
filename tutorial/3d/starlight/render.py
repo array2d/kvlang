@@ -22,6 +22,7 @@ mode = arguments.add_mutually_exclusive_group()
 mode.add_argument('--blend', action='store_true')
 mode.add_argument('--timeline', action='store_true')
 arguments.add_argument('--water',type=Path)
+arguments.add_argument('--portrait',type=Path)
 arguments.add_argument('--start',type=int,default=0)
 arguments.add_argument('--stop',type=int,default=1)
 arguments.add_argument('--stride',type=int,default=1)
@@ -99,7 +100,6 @@ def film():
     import kingdom
     from pool import Ripples
     from andor import Andor
-    halation()
     with collection("Moon and mountains"):
         kingdom.sky()
         kingdom.landscape()
@@ -112,7 +112,7 @@ def film():
     with collection("Festival of lights"):
         constellations=Fire(motion,feet,flight)
     with collection("Princess Andor") as cast:
-        artist=Andor(motion)
+        artist=Andor(motion, options.portrait)
         control=place("Move Andor",None)
         control.empty_display_type='CIRCLE'
         control.empty_display_size=.54
@@ -191,6 +191,7 @@ def camera_view():
 
 
 def export_frames(pose):
+    halation()
     if options.blend:
         camera_view()
         scene.render.filepath = "//Starlight.png"

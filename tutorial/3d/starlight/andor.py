@@ -2,7 +2,7 @@ from wardrobe import *
 from tresses import Tresses
 from anatomy import skeleton, waist
 from portrait import portrait
-from hairstyle import hairstyle
+from hairstyle import hairband, hairstyle
 from regalia import crown,earrings
 
 def leg(parent):
@@ -20,21 +20,49 @@ def move_leg(item,hip,ankle,turn):
     update(item,points[:,None]+polar(radius[:,None],circle(24)[None,:],0.))
     return points[[9,3]]
 
+def performance(head, path):
+    with bpy.data.libraries.load(str(path.resolve())) as (library, cast):
+        cast.meshes = ["Portrait"]
+    mesh, = cast.meshes
+    place("Portrait", head, mesh)
+    shapes = mesh.shape_keys
+    shapes.animation_data_clear()
+    blink, horizontal, vertical, smile, wonder = [shapes.key_blocks[name] for name in
+        ("Blink", "Look across", "Look up", "Smile", "Wonder")]
+
+    def pose(line):
+        opening, joy, across, up = line[10:14]
+        blink.value = 1. - opening
+        horizontal.value = across * 100. * min(1., opening)
+        vertical.value = up * 200. * min(1., opening)
+        smile.value = joy
+        wonder.value = line[32]
+
+    return pose
+
 class Andor:
-    def __init__(self,motion):
+    def __init__(self,motion,source):
         self.dancer=place("Princess Andor",None)
         self.torso=place("Bodice",self.dancer,position=(0,0,.946))
         self.neck=place("Neck",self.torso,position=(0,0,.347))
         self.head=place("Head",self.neck,position=(0,-.014,.087))
         self.head.scale=(1.05,1.05,1.05)
-        self.expression=portrait(self.head)
-        lathe("Neck",self.neck,skin,[(.047,-.060),(.036,-.008),(.040,.034)])
+        with collection("Portrait"):
+            if source:
+                self.expression=performance(self.head,source)
+                hairband(self.head)
+            else:
+                self.expression=portrait(self.head)
+                lathe("Neck",self.neck,skin,[(.047,-.060),(.036,-.008),(.040,.034)])
+                hairstyle(self.head)
         with collection("Golden braids and ribbons"):
-            hairstyle(self.head)
             self.hair=Tresses(motion)
         with collection("Festival jewellery"):
             crown(self.head)
             self.earrings=earrings(self.head)
+            if source:
+                for side,drop in zip((-1,1), self.earrings):
+                    drop.location=(.111*side,-.046,-.012)
         self.arms=[Arm(self.torso,side) for side in [-1,1]]
         self.shoes=[shoe(None,side) for side in [-1,1]]
         self.legs=[leg(None),leg(None)]

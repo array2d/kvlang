@@ -39,6 +39,12 @@ blender -b --factory-startup --python-exit-code 1 -P "$scene/render.py" -- \
 
 打开 `0825.blend` 看俯拍的裙摆，打开 `1147.blend` 看落鸟。场景内有独立的相机、灯光、服饰、发束与建筑。移动 `Move Andor` 可以整体移动公主。要改变动作，请编辑 KVLang 函数并重新生成数组。
 
+### 使用自己的角色
+
+`contacts.py`、`render.py` 和 `produce.py` 均接受 `--portrait /path/to/character.blend`。省略时使用教程自带的人物。外部角色只读取名为 `Portrait` 的网格，材质和贴图应打包在文件中。面向本地负 Y 轴，Z 轴向上，以米为单位，头部原点在面部中线、两眼高度附近。网格包括颈部、脸和前发，后发、冠饰和耳坠由场景装配。
+
+从图像生成的原始三维模型需要先对齐并绑定五个形态键。眨眼用 `Blink`，水平和垂直注视用 `Look across` 和 `Look up`，表情用 `Smile` 和 `Wonder`。[角色装配](andor.py)从同一份编舞读取表情，忽略外部文件的动画。个人原画、模型和声轨留在本机。
+
 ## 渲染整片
 
 完整制作还需要支持 H.264 的 FFmpeg。Apple 芯片用 `METAL`，支持 OptiX 的 NVIDIA 显卡用 `OPTIX`，也可指定 `CPU`。脚本在新的目录里生成两次入水的流体缓存、所有 PNG 帧和 `starlight.mp4`。
@@ -67,4 +73,4 @@ blender --factory-startup -P "$scene/render.py" -- "$output/preview" \
 
 ## 画面如何生成
 
-[人物](andor.py)用足迹解算腿部姿态。[裙装](costume.py)将弹簧响应映射到布片、刺绣和珠饰，并让裙摆绕开膝盖与小腿。[长发](tresses.py)在长度约束和身体碰撞下运动。[水面](pool.py)叠加脚步产生的波纹，两次近景使用 [Mantaflow 液体模拟](simulate.py)。[快门](shutter.py)在同一镜头内采样相邻姿态，生成运动模糊。最终画面由 Blender Cycles 离线光线追踪。
+[人物](andor.py)用足迹解算腿部姿态。[裙装](costume.py)将弹簧响应映射到布片、刺绣和珠饰，并让裙摆绕开膝盖与小腿。[长发](tresses.py)用 42 束主发和两条飘带解算惯性、发长和身体碰撞，每秒推进 96 步。每束 341 根细发随主发弯曲，沿帧连续传递截面方向，避免转身时整束突然翻转。第 612 至 719 帧适合检查转身时发梢的延迟，第 720 至 935 帧能从上方看到发束和裙摆的相对运动。[水面](pool.py)叠加脚步产生的波纹，两次近景使用 [Mantaflow 液体模拟](simulate.py)。[快门](shutter.py)在同一镜头内采样相邻姿态，生成运动模糊。最终画面由 Blender Cycles 离线光线追踪。

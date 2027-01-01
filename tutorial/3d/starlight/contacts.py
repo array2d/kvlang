@@ -1,3 +1,4 @@
+import argparse
 import sys
 from pathlib import Path
 
@@ -51,10 +52,10 @@ def surface(part, graph):
     return BVHTree.FromPolygons(points.tolist(), indices.tolist(), all_triangles=True)
 
 
-def check(store):
+def check(store, portrait):
     motion, feet, fabric, _, flight = read_tracks(store)
     with collection("Princess") as cast:
-        artist = Andor(motion)
+        artist = Andor(motion, portrait)
     body = solids(cast.all_objects)
     bird = Bluebird(motion, flight, np.stack([fingertips(row, 1) for row in motion]))
     plumage = solids(bird.body.children_recursive)
@@ -87,4 +88,7 @@ def check(store):
     print(f"{len(motion)} frames, {contact_frames} fingertip contacts")
 
 
-check(sys.argv[sys.argv.index("--") + 1])
+parser = argparse.ArgumentParser()
+parser.add_argument("store")
+parser.add_argument("--portrait", type=Path)
+check(**vars(parser.parse_args(sys.argv[sys.argv.index("--") + 1:])))

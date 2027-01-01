@@ -89,6 +89,7 @@ def main():
     parser.add_argument("--render", choices=["METAL", "OPTIX", "CPU"])
     parser.add_argument("--blender", default="blender")
     parser.add_argument("--soundtrack", type=Path)
+    parser.add_argument("--portrait", type=Path)
     options = parser.parse_args()
     if options.soundtrack:
         if not options.render:
@@ -105,9 +106,10 @@ def main():
         blender = [options.blender, "-b", "--factory-startup", "--python-exit-code", "1", "-P"]
         for impact in water_impacts:
             subprocess.run([*blender, directory / "simulate.py", "--", folder / "water", "224", store, str(impact)], check=True)
+        portrait = ["--portrait", options.portrait.resolve()] if options.portrait else []
         subprocess.run([*blender, directory / "render.py", "--", folder / "frames", "--store", store,
-                        "--shutter", "0.42", "--device", options.render, "--water", folder / "water",
-                        "--png", "--width", "2560", "--height", "1080", "--samples", "48", "--stop", str(frames)], check=True)
+                        "--shutter", "0.245", "--device", options.render, "--water", folder / "water",
+                        *portrait, "--png", "--width", "2560", "--height", "1080", "--samples", "48", "--stop", str(frames)], check=True)
         assemble(folder, options.soundtrack)
 
 

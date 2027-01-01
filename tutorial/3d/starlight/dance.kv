@@ -446,13 +446,14 @@ lib starlight/ {
                 shot = 3.0
                 lift:float64 = starlight/ease(seconds, 12.56, 15.45)
                 curtsy:float64 = starlight/ease(seconds, 14.12, 15.21)
-                distance = 1.55 + 0.47 × lift + 0.31 × curtsy
+                fan:float64 = starlight/gesture(seconds, 12.87, 13.78, 15.21)
+                distance = 1.55 + 0.47 × lift + 0.31 × curtsy + 1.28 × fan
                 angle = 0.61 - 0.48 × lift
-                height = 1.26 + 1.08 × lift
-                focus = 1.37 + altitude - 0.304 × curtsy
-                width = 1.48 + 0.36 × lift + 0.82 × curtsy
-                aperture = 2.19
-                shift = -0.071
+                height = 1.26 + 1.08 × lift - 0.43 × fan
+                focus = 1.37 + altitude - 0.304 × curtsy - 0.267 × fan
+                width = 1.48 + 0.36 × lift + 0.82 × curtsy + 1.37 × fan
+                aperture = 2.19 + 0.58 × fan
+                shift = -0.071 - 0.22 × fan
                 bank = 0.027 - 0.094 × lift
             }
             if (seconds >= 15.0) {
@@ -462,7 +463,11 @@ lib starlight/ {
                 angle = 0.62 - 0.69 × crane
                 height = 3.23 + 1.11 × math/_sin(crane × 3.14)
                 focus = 1.00 + 0.052 × crane - 0.136 × starlight/gesture(seconds, 15.45, 17.03, 18.81)
-                width = 4.38 - 0.43 × math/_sin(crane × 3.14)
+                orbit:float64 = starlight/gesture(seconds, 16.44, 17.49, 18.75)
+                curve:float64 = starlight/gesture(seconds, 15.65, 16.43, 17.12)
+                focus = focus + 0.166 × orbit - 0.074 × curve
+                y = y + 0.071 × orbit - 0.164 × curve
+                width = 4.38 - 0.43 × math/_sin(crane × 3.14) + 0.53 × starlight/gesture(seconds, 15.57, 16.44, 18.58)
                 aperture = 3.9
                 shift = -0.20
                 bank = 0.06 × math/_cos(crane × 3.14)
@@ -589,10 +594,10 @@ lib starlight/ {
             14.91, -0.72, 0.73, 1.76,
             15.32, 0.36, 1.06, 1.81,
             15.85, 1.01, -0.14, 1.48,
-            16.33, 0.13, -0.82, 1.32,
-            16.63, -0.64, -0.45, 1.19,
-            16.91, -0.63, 0.57, 1.35,
-            17.17, 0.771, 0.273, 1.545,
+            16.33, 0.079, -0.855, 1.54,
+            16.63, -0.95, -0.45, 1.53,
+            16.91, -0.878, 0.30, 1.48,
+            17.17, 0.771, 0.273, 1.653,
             17.5, 1.04, -0.44, 1.61,
             17.96, -0.29, -1.08, 1.465,
             18.43, -1.34, -0.16, 1.2,

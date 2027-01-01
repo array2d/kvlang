@@ -125,6 +125,25 @@ def rosette(parent,locks,side):
         petal.rotation_euler[1]=pi*i/4.
     jewel("Bead",parent,gold,center-.023*tangent*side+.028*upright+.023*normal,.004)
 
+def hairband(parent):
+    locks=Locks(parent)
+    arc_length=np.linspace(0.,1.,137)
+    for side in (-1,1):
+        theta=1.706*(1.-arc_length)
+        path=xyz(.121*side*np.sin(theta),.136*np.cos(theta),.017-.025*arc_length**1.21)
+        normal=unit(path-[.0,.0,.017])
+        locks.braid(path,normal,.0082)
+        lateral,outward=frames(path,normal)
+        wave=arc_length*8.*pi
+        twist=path+(.011+.004*np.cos(wave))[:,None]*outward+.010*np.sin(wave[:,None])*lateral
+        arc("Silk braid",parent,blue,[twist],.00245)
+        arc("Gilt thread",parent,gold,[twist+.0022*outward],.00048)
+        spheres("Nape pearls",parent,pearl,twist[::17]+.0026*outward[::17],.0027,9)
+    locks.finish()
+    jewel("Moon clasp",parent,gold,(0,.151,-.008),(.018,.006,.014))
+    jewel("Blue enamel",parent,sapphire,(0,.155,-.008),(.015,.006,.012),16,False)
+    star("Nape star",parent,glint,(0,.162,-.008),.0082)
+
 def hairstyle(parent):
     locks = Locks(parent)
     cap(parent,locks)
