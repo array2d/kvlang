@@ -3,10 +3,10 @@ lib console/ {
         供应上限:int64 = 100
         合计:int64 = 0
         while (合计 < 供应上限) {
-            if (stdio/_isterminal(0)) { stdio/printerror("餐名 份数（空行查合计）> ") }
-            (输入行:[]char/utf32, 读到行:bool) = stdio/_readline()
+            if (stdio/isterminal(0)) { stdio/printerror("餐名 份数（空行查合计）> ") }
+            (输入行:[]char/utf32, 读到行:bool) = readline()
             if (!读到行) {
-                if (stdio/_isterminal(0)) { stdio/printerrorln() }
+                if (stdio/isterminal(0)) { stdio/printerrorln() }
                 break
             }
             (字段/:'[int64]'[]char/utf32, 字段数:int64) = string/fields(输入行)

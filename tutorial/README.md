@@ -6,6 +6,24 @@
 
 从[循环求和](cpu/03-control/while.kv)看读参和写参，再看[就地修改调用者的坐标](cpu/12-struct/09-ptr-param-mutate.kv)。想直接做题，可从 [LeetCode 202 快乐数](cpu/08-leetcode/202_happy_number.kv) 开始。
 
+## 控制台与命令行脚本
+
+在仓库根目录执行。先按名称加载普通函数，再把筛选出的行交给第二个进程编号。预期输出为 `1 茶 2` 和 `2 茶 4`。
+
+```bash
+store="shm://$(mktemp -d)/library"
+bin/rwkernellayout "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
+for source in stdlib/{print,input,string,arguments,textindex}.kv tutorial/console/*.kv
+do
+  bin/kvlanglayout "$source" "$store" >/dev/null
+done
+printf '茶 2\n咖啡 1\n茶 4\n' | bin/kvlang run "$store" /lib/console/filter 茶 | bin/kvlang run "$store" /lib/console/number_lines
+```
+
+- [input](../stdlib/input.kv) 的 `readline()` 返回行和是否读到数据。`readbytes(limit)` 允许短读，空数组表示结束。用 `stdio/isterminal(0)` 判断是否显示提示。
+- [arguments](../stdlib/arguments.kv) 的 `arguments/parse(arguments/, definitions/)` 返回选项组、位置参数组和诊断字符串。用 `{"--lines=", "--help"}` 依次声明带值选项和开关，按声明序号检查是否出现。带值选项只切第一个等号，或原样取下一项。扫描到独立的 `--` 后只收位置参数。诊断非空时停止使用解析结果。见 [tail](console/tail.kv)。
+- [textindex](../stdlib/textindex.kv) 用 `(index/, position, inserted) = textindex/insert(text)` 分配从零开始的稳定编号。`textindex/find(index/, text)` 未命中返回 `-1`。文本作为值保存，可以包含斜杠、零字节和共享前缀。见 [word_frequency](console/word_frequency.kv)。
+
 ## CPU 入门
 
 在已构建的仓库根目录运行。前一次调用解释执行，后一次调用会使用 v9 能发布的编译产物。两次都应输出 `1`。

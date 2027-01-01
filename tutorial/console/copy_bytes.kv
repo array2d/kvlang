@@ -10,7 +10,7 @@ lib console/ {
             index = index + 1
             if (string/eq(path, "-")) {
                 while (true) {
-                    data:[]uint8 = stdio/_readbytes(blocksize)
+                    data:[]uint8 = readbytes(blocksize)
                     if (xvalue/_bodylen(data) == 0) { break }
                     print(data)
                 }

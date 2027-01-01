@@ -50,7 +50,7 @@ jobs:
           cp runtimec3/include/kvlang_runtime.h rwkernel/*.h "$package/include/"
           cmake --install build/v9 --prefix "$PWD/$package" --component Development
           cp -R rwkernel "$package/"
-          cp stdlib/print.kv "$package/stdlib/"
+          cp stdlib/*.kv "$package/stdlib/"
           cp -P build/kvspace/libkvspace.* "$package/lib/"
           if [[ "$RUNNER_OS" == macOS ]]; then
             cp lib/{libruntimec3,libkvlang_xvalue,libkvlanglayout,libv9}.dylib "$package/lib/"

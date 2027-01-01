@@ -522,7 +522,7 @@ break / continue
 return                      // no return value
 ```
 
-Use [`for (fahr in data/)`](tutorial/cpu/03-control/for.kv) to iterate over values in a map. The trailing `/` identifies the group. For a UTF-32 string, [`for (character in word)`](tutorial/console/word_frequency.kv) yields one `char/utf32` per code point. `kvlanglayout` lowers control flow to instructions such as `_goto` and `_branch`.
+Use [`for (fahr in data/)`](tutorial/cpu/03-control/for.kv) to iterate over values in a map. The trailing `/` identifies the group. For a UTF-32 string, [`for (character in *text)`](stdlib/textindex.kv) yields one `char/utf32` per code point. `kvlanglayout` lowers control flow to instructions such as `_goto` and `_branch`.
 
 ### Operators
 
@@ -551,12 +551,12 @@ Use [`for (fahr in data/)`](tutorial/cpu/03-control/for.kv) to iterate over valu
 **`time/` / `time/duration/` / `random/`:** `now` `sub` `add` `before` `after`; `nanos` `millis` `seconds` `minutes` `hours` and the `as_*` forms; `uint64` `int63` `intn`
 **`vthread/`**  `_abskey` `_stackid` `_stackkey` `_vid`
 
-`runtimec3` accesses only KVSpace. The host handles standard streams through `stdio/`. Load [stdlib/print.kv](stdlib/print.kv) for `print` and `println` on standard output and `stdio/printerror` and `stdio/printerrorln` on standard error.
+`runtimec3` accesses only KVSpace. The host handles standard streams through `stdio/`. Load [stdlib/print.kv](stdlib/print.kv) for `print` and `println` on standard output and `stdio/printerror` and `stdio/printerrorln` on standard error. Load [stdlib/input.kv](stdlib/input.kv) for `readline`, `readbytes` and `stdio/isterminal`.
 
 ```kv
 def test() -> () {
-    if (stdio/_isterminal(0)) { stdio/printerror("name? ") }
-    (line:[]char/utf32, hasline:bool) = stdio/_readline()
+    if (stdio/isterminal(0)) { stdio/printerror("name? ") }
+    (line:[]char/utf32, hasline:bool) = readline()
     if (hasline) {
         println("Hello", line)
     } else {
@@ -565,9 +565,9 @@ def test() -> () {
 }
 ```
 
-`stdio/_isterminal(0)` checks whether standard input is a terminal. Pass 1 for standard output or 2 for standard error. `stdio/_readline()` strips the line ending. A blank line returns `("", true)`. End of input returns `("", false)`. Read errors stop execution. Use `stdio/_printf` for C-style formatting on standard output.
+`stdio/isterminal(0)` checks whether standard input is a terminal. Pass 1 for standard output or 2 for standard error. `readline()` strips the line ending. A blank line returns `("", true)`. End of input returns `("", false)`. Read errors stop execution. Use `stdio/_printf` for C-style formatting on standard output.
 
-For a [binary pipeline](tutorial/console/copy_bytes.kv), `data:[]uint8 = stdio/_readbytes(limit)` reads up to a positive byte limit. A short read can be followed by more data. Only an empty array signals end of input. `print(data)` writes the original bytes.
+For a [binary pipeline](tutorial/console/copy_bytes.kv), `data:[]uint8 = readbytes(limit)` reads up to a positive byte limit. A short read can be followed by more data. Only an empty array signals end of input. `print(data)` writes the original bytes.
 
 Use `ndarray/_reinterpret` to read the same bytes with a different element type. Use `string/_encode` to convert text between encodings. The [standard library](stdlib/) composes these operations in KVLang.
 

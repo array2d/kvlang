@@ -1,34 +1,32 @@
 lib console/ {
     def tail(*'[int64]'[]char/utf32 #arguments) -> (*uint8 #exitcode) {
         usage:[]char/utf32 = "usage: tail [--lines=N | --lines N | --help]"
-        count:int64 = kvspace/_listlen(*arguments/)
+        definitions/:'[int64]'[]char/utf32 = {"--lines=", "--help"}
+        (options/:'[int64]'[]char/utf32, positional/:'[int64]'[]char/utf32,
+            diagnostic:[]char/utf32) = arguments/parse(*arguments/, definitions/)
+        lastindex:int64 = kvspace/_listlen(*arguments/) - 1
+        valid:bool = string/empty(diagnostic) && kvspace/_listlen(positional/) == 0
+        valid = valid && kvspace/_listlen(options/) <= 1 && (lastindex < 0 || string/ne((*arguments)/{lastindex}, "--"))
         limit:int64 = 10
-        if (count > 0) {
-            option:[]char/utf32 = (*arguments)/0
-            if (count == 1 && string/eq(option, "--help")) {
-                println(usage)
-                *exitcode = 0
-                return
-            }
-            text:[]char/utf32 = ""
-            if (count == 1 && string/startswith(option, "--lines=")) {
-                text = string/trimprefix(option, "--lines=")
-            } else if (count == 2 && string/eq(option, "--lines")) {
-                text = (*arguments)/1
-            }
-            (limit, valid:bool) = string/parseint64(text, 10)
-            if (!valid || !string/isdigit(text)) {
-                stdio/printerrorln(usage)
-                *exitcode = 2
-                return
-            }
+        if (valid && options/0 != None) {
+            (limit, valid) = string/parseint64(options/0, 10)
+            valid = valid && string/isdigit(options/0)
+        }
+        if (!valid) {
+            stdio/printerrorln(usage)
+            *exitcode = 2
+            return
         }
         *exitcode = 0
+        if (options/1 != None) {
+            println(usage)
+            return
+        }
         if (limit == 0) { return }
         lines/:'[int64]'[]char/utf32 = {}
         slot:int64 = 0
         while (true) {
-            (line:[]char/utf32, hasline:bool) = stdio/_readline()
+            (line:[]char/utf32, hasline:bool) = readline()
             if (!hasline) { break }
             lines/{slot} = line
             slot = (slot + 1) % limit

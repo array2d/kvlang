@@ -197,8 +197,8 @@ def main() -> () {
 
 ## 按需查阅
 
-- 只在终端输入时给出提示，用 `if (stdio/_isterminal(0)) { stdio/printerror(prompt) }`。再用 `(line:[]char/utf32, hasline:bool) = stdio/_readline()` 读一行。空行的 `hasline` 为 `true`，输入结束时为 `false`。
-- `data:[]uint8 = stdio/_readbytes(65536)` 从标准输入读一块字节。短读后继续，`xvalue/_bodylen(data) == 0` 才结束。`print(data)` 原样写出。
+- 加载 `stdlib/input.kv` 与 `stdlib/print.kv` 后，只在终端输入时给出提示，用 `if (stdio/isterminal(0)) { stdio/printerror(prompt) }`。再用 `(line:[]char/utf32, hasline:bool) = readline()` 读一行。空行的 `hasline` 为 `true`，输入结束时为 `false`。
+- `data:[]uint8 = readbytes(65536)` 从标准输入读一块字节。短读后继续，`xvalue/_bodylen(data) == 0` 才结束。`print(data)` 原样写出。
 - `stdio/printerror` 和 `stdio/printerrorln` 写标准错误，分隔和换行规则分别与 `print` 和 `println` 相同。`stdio/_printf("%03d", 9)` 向标准输出写入 `009`。
 - `if` 可接 `else if` 和 `else`。循环支持 `break` 和 `continue`。
 - 整数用 `_abs(value)`、`_min(left, right)`、`_max(left, right)`。浮点用 `_pow(base, exponent)`、`_exp(value)`、`_log(value)`。时间戳用 `timestamp:int64 = time/_now()`，单位为纳秒。

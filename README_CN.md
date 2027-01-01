@@ -522,7 +522,7 @@ break / continue
 return                      // 无返回值
 ```
 
-用 [`for (fahr in data/)`](tutorial/cpu/03-control/for.kv) 遍历 map 的值。末尾的 `/` 标识组。用 [`for (character in word)`](tutorial/console/word_frequency.kv) 遍历 UTF-32 字符串，每次得到一个 `char/utf32` 码点。`kvlanglayout` 将控制流转换为 `_goto`、`_branch` 等指令。
+用 [`for (fahr in data/)`](tutorial/cpu/03-control/for.kv) 遍历 map 的值。末尾的 `/` 标识组。用 [`for (character in *text)`](stdlib/textindex.kv) 遍历 UTF-32 字符串，每次得到一个 `char/utf32` 码点。`kvlanglayout` 将控制流转换为 `_goto`、`_branch` 等指令。
 
 ### 操作符
 
@@ -551,12 +551,12 @@ return                      // 无返回值
 **`time/` / `time/duration/` / `random/`：** `now` `sub` `add` `before` `after`；`nanos` `millis` `seconds` `minutes` `hours` 及各 `as_*` 形式；`uint64` `int63` `intn`
 **`vthread/`**  `_abskey` `_stackid` `_stackkey` `_vid`
 
-`runtimec3` 只访问 KVSpace。宿主通过 `stdio/` 处理标准流。加载 [stdlib/print.kv](stdlib/print.kv) 后，`print` 和 `println` 写标准输出，`stdio/printerror` 和 `stdio/printerrorln` 写标准错误。
+`runtimec3` 只访问 KVSpace。宿主通过 `stdio/` 处理标准流。加载 [stdlib/print.kv](stdlib/print.kv) 后，`print` 和 `println` 写标准输出，`stdio/printerror` 和 `stdio/printerrorln` 写标准错误。[stdlib/input.kv](stdlib/input.kv) 提供 `readline`、`readbytes` 和 `stdio/isterminal`。
 
 ```kv
 def test() -> () {
-    if (stdio/_isterminal(0)) { stdio/printerror("name? ") }
-    (line:[]char/utf32, hasline:bool) = stdio/_readline()
+    if (stdio/isterminal(0)) { stdio/printerror("name? ") }
+    (line:[]char/utf32, hasline:bool) = readline()
     if (hasline) {
         println("Hello", line)
     } else {
@@ -565,9 +565,9 @@ def test() -> () {
 }
 ```
 
-`stdio/_isterminal(0)` 判断标准输入是否为终端，传 1 或 2 分别检查标准输出和标准错误。`stdio/_readline()` 去掉行尾换行符。空行返回 `("", true)`，输入结束返回 `("", false)`，读取错误会中止执行。需要用 C 风格格式串写标准输出时，调用 `stdio/_printf`。
+`stdio/isterminal(0)` 判断标准输入是否为终端，传 1 或 2 分别检查标准输出和标准错误。`readline()` 去掉行尾换行符。空行返回 `("", true)`，输入结束返回 `("", false)`，读取错误会中止执行。需要用 C 风格格式串写标准输出时，调用 `stdio/_printf`。
 
-[二进制管道](tutorial/console/copy_bytes.kv)用 `data:[]uint8 = stdio/_readbytes(limit)` 读取至多 `limit` 个字节。上限必须为正，短读后继续，只有空数组表示输入结束。`print(data)` 原样写出字节。
+[二进制管道](tutorial/console/copy_bytes.kv)用 `data:[]uint8 = readbytes(limit)` 读取至多 `limit` 个字节。上限必须为正，短读后继续，只有空数组表示输入结束。`print(data)` 原样写出字节。
 
 按不同元素类型解释相同字节使用 `ndarray/_reinterpret`，字符串转码使用 `string/_encode`。[标准库](stdlib/) 用 KVLang 组合这些操作。
 
