@@ -1492,7 +1492,7 @@ pub(crate) fn visit_source(
     source: &str,
     emit: impl FnMut(u32, i32, Cell) -> Result<(), String>,
 ) -> Result<bool, String> {
-    visit_source_contents(library, name, source, None, emit)
+    visit_checked(checked_source(library, name, source, None)?, emit)
 }
 
 pub(crate) fn visit_function(
@@ -1500,6 +1500,22 @@ pub(crate) fn visit_function(
     name: &str,
     emit: impl FnMut(u32, i32, Cell) -> Result<(), String>,
 ) -> Result<bool, String> {
+    visit_checked(stored_function(library, name)?, emit)
+}
+
+struct CheckedFunction {
+    source: Func,
+    analyzed: AnalyzedFunc,
+    structures: lower::StructTable,
+}
+
+pub fn checked_function(library: &Kv, name: &str) -> Result<Func, String> {
+    let mut checked = stored_function(library, name)?;
+    checked.source.sig = checked.analyzed.func.sig;
+    Ok(checked.source)
+}
+
+fn stored_function(library: &Kv, name: &str) -> Result<CheckedFunction, String> {
     let base = keytree::lib_symbol(name);
     let wire = library.get_one(&keytree::lib_source(&base));
     if ffi::wire_langtype(&wire).as_deref() != Some("[]char/utf8")
@@ -1509,16 +1525,15 @@ pub(crate) fn visit_function(
     }
     let source = std::str::from_utf8(ffi::xh_body_slice(&wire))
         .map_err(|_| format!("{name}: invalid UTF-8 source"))?;
-    visit_source_contents(library, name, source, Some(&base), emit)
+    checked_source(library, name, source, Some(&base))
 }
 
-fn visit_source_contents(
+fn checked_source(
     library: &Kv,
     name: &str,
     source: &str,
     expected: Option<&str>,
-    mut emit: impl FnMut(u32, i32, Cell) -> Result<(), String>,
-) -> Result<bool, String> {
+) -> Result<CheckedFunction, String> {
     let (mut file, diagnostics) = parser::parse_in_library(source, Some(library))?;
     if let Some(error) = diagnostics.iter().find(|item| !item.info && !item.warn) {
         return Err(error.string());
@@ -1542,28 +1557,34 @@ fn visit_source_contents(
         return Err(format!("{name}: .src does not match .target"));
     }
     let unit = UnitNames::from([(name.to_owned(), Definition::Rwfunc(0))]);
-    let loop_candidate = may_loop(&function.body);
     let mut signatures = HashMap::from([(name.to_string(), signature.clone())]);
     let mut external = Externals { store: Some(library), cache: HashMap::new(), structures: HashMap::new(), parents: HashMap::new() };
     external.resolve_function(function, &unit)?;
     external.add_signatures(&mut signatures);
     let structures = std::mem::take(&mut external.structures);
     function.pkg = package.to_string();
-    let analyzed = analyze_functions(&file.funcs, &unit, &structures, &mut signatures, &mut external)?;
+    let mut analyzed = analyze_functions(&file.funcs, &unit, &structures, &mut signatures, &mut external)?;
     if let Some(base) = expected {
         if !matching_tables(library, base, &analyzed[0], &structures)? {
             return Err(format!("{name}: .src does not match .param or .text"));
         }
     }
-    let signature = &analyzed[0].func.sig;
+    Ok(CheckedFunction { source: file.funcs.pop().unwrap(), analyzed: analyzed.pop().unwrap(), structures })
+}
+
+fn visit_checked(
+    function: CheckedFunction,
+    mut emit: impl FnMut(u32, i32, Cell) -> Result<(), String>,
+) -> Result<bool, String> {
+    let signature = &function.analyzed.func.sig;
     for (side, parameters) in [(-1, &signature.params), (1, &signature.returns)] {
         for (index, parameter) in parameters.iter().enumerate() {
             let column = side * (index as i32 + 1);
             emit(0, column, Cell::Slot(&parameter.name, &parameter.value_type(), kvkind::parameter_flags(parameter)))?;
         }
     }
-    visit_instructions(&analyzed[0], &structures, emit)?;
-    Ok(loop_candidate)
+    visit_instructions(&function.analyzed, &function.structures, emit)?;
+    Ok(may_loop(&function.source.body))
 }
 
 fn visit_instructions(
@@ -3597,11 +3618,30 @@ def Layer/ { weights/:Weights/={} }
         for path in [".param/@[2]int32:0,1", ".text/@[2]int32:1,-1"] {
             compile(&mut library, &program).unwrap();
             visit_function(&library, name, |_, _, _| Ok(())).unwrap();
+            let checked = checked_function(&library, name).unwrap();
+            assert!(checked.sig.returns[0].effect.unwrap().requires_write());
             library.del(&format!("/lib/{name}/{path}")).unwrap();
+            assert!(checked_function(&library, name).is_err());
             let error = visit_function(&library, name, |_, _, _| panic!("emitted inconsistent function")).unwrap_err();
             assert!(error.contains(".src does not match"), "{error}");
             visit_source(&library, name, source, |_, _, _| Ok(())).unwrap();
         }
+    }
+
+    #[test]
+    fn checked_function_preserves_shader_control_flow_and_requires_its_target() {
+        let (_store, mut library) = test_library("shader-source");
+        compile(&mut library, "def sample(*float32 #input) -> (*float32 #result) on gpu {
+            sum:float32 = 0.0
+            index:int64 = 0
+            while (index < 32) { sum = sum + *input; index = index + 1 }
+            *result = sum
+        }").unwrap();
+        let shader = checked_function(&library, "sample").unwrap();
+        assert!(matches!(&shader.body[2], Stmt::While(_)));
+        assert_eq!(shader.architecture, "gpu");
+        library.del("/lib/sample/.target").unwrap();
+        assert!(matches!(checked_function(&library, "sample"), Err(error) if error.contains(".target")));
     }
 
     #[test]

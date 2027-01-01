@@ -149,6 +149,7 @@ BIN_OWNERS := \
 	kvspace=kvspace-cli \
 	kvlang=runtimec3 \
 	rwkernelcuda=rwkernelcuda \
+	rwkernelglsl=rwkernelglsl \
 	v9=v9 \
 	kvlanglayout=kvlanglayout \
 	rwkernellayout=rwkernellayout
@@ -247,10 +248,14 @@ check-kvspace-head: kvlang-xvalue
 	cmake --build "$(KVLANG_XVALUE_BUILD)" -j
 	ctest --test-dir "$(KVLANG_XVALUE_BUILD)" --output-on-failure --no-tests=error
 
+.PHONY: rwkernelglsl
+rwkernelglsl: rwkernellayout
+
 rwkernellayout: stale-gate kvlang-xvalue
 	cargo build --release --locked --manifest-path rwkernellayout/Cargo.toml
 	mkdir -p $(BIN)
 	cp rwkernellayout/target/release/rwkernellayout $(BIN)/
+	cp rwkernellayout/target/release/rwkernelglsl $(BIN)/
 
 kvlanglayout: stale-gate kvlang-xvalue
 	cargo build --release --locked --manifest-path kvlanglayout/Cargo.toml
@@ -290,7 +295,7 @@ clean:
 SUDO    ?= sudo
 LIBDIRS := /usr/lib/kvspace /usr/lib/x86_64-linux-gnu /usr/lib /lib/x86_64-linux-gnu /lib /usr/local/lib
 BINDIRS := /usr/bin /bin /usr/local/bin
-BINS    := kvlang kvlanglayout rwkernellayout kvspace rwkernelcuda
+BINS    := kvlang kvlanglayout rwkernellayout kvspace rwkernelcuda rwkernelglsl
 HDRDIRS := /usr/include/kvspace /usr/include/kvlang /usr/local/include/kvspace /usr/local/include/kvlang
 PCDIRS  := /usr/lib/x86_64-linux-gnu/pkgconfig /usr/lib/pkgconfig /usr/local/lib/pkgconfig
 

@@ -5,6 +5,11 @@ edition = "2021"
 license = "MIT"
 description = "Register independent rwkernel implementations in KVSpace"
 build = "../kvlanglayout/build.rs"
+default-run = "rwkernellayout"
+
+[[bin]]
+name = "rwkernelglsl"
+path = "../tool/glsl/main.rs"
 
 [dependencies]
 kvlanglayout = { path = "../kvlanglayout" }
