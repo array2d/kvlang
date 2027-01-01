@@ -49,4 +49,22 @@ python3 -B tutorial/3d/starlight/produce.py "$(mktemp -d)/starlight" --render ME
 
 默认生成无声影片。加上 `--soundtrack /path/to/mix.wav` 可合入恰好 24 秒的 PCM 波形音频。实时程序从 KVSpace 播放同一份音频可用[音乐标准库](../../README.md#音乐播放)。
 
+## 拖动动画时间轴
+
+只查看动作时可以跳过离线渲染。沿用“验证动作”的 `scene`、`output`，先烘焙入水镜头，再打开一个新的 Blender 进程。
+
+```bash
+store="shm://$output/library"
+for impact in 48 586
+do
+  blender -b --factory-startup --python-exit-code 1 -P "$scene/simulate.py" -- "$output/water" 224 "$store" "$impact"
+done
+blender --factory-startup -P "$scene/render.py" -- "$output/preview" \
+    --store "$store" --device CPU --timeline --water "$output/water" --start 825
+```
+
+拖动时间轴即可检查任一姿态。七个标记对应七个镜头。动作由当前 Blender 进程里的脚本更新，单独保存的场景只保留当前姿态。完整渲染过的目录已有 `water/`，可直接用最后一条命令打开。
+
+## 画面如何生成
+
 [人物](andor.py)用足迹解算腿部姿态。[裙装](costume.py)将弹簧响应映射到布片、刺绣和珠饰，并让裙摆绕开膝盖与小腿。[长发](tresses.py)在长度约束和身体碰撞下运动。[水面](pool.py)叠加脚步产生的波纹，两次近景使用 [Mantaflow 液体模拟](simulate.py)。[快门](shutter.py)在同一镜头内采样相邻姿态，生成运动模糊。最终画面由 Blender Cycles 离线光线追踪。

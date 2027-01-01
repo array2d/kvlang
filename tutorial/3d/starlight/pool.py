@@ -105,7 +105,7 @@ class Collision:
         frame=round(seconds*frame_rate)
         age=frame-self.impact
         present=-1<=age<42 and bool(self.visible[frame])
-        self.object.hide_render=not present
+        self.object.hide_render=self.object.hide_viewport=not present
         if not present:
             return
         with gzip.open(self.path/str(self.impact)/"mesh"/f"fluid_mesh_{age+23:04}.bobj.gz") as stream:
@@ -164,18 +164,17 @@ class Ripples:
 class Splash:
     def __init__(self,material,seed):
         random=np.random.default_rng(930+seed)
-        self.root=place("Shoe impact",None)
         self.number=425
         angle=random.uniform(0,tau,self.number)
         self.velocity=polar(random.uniform(.19,1.46,self.number),angle,random.uniform(.34,2.,self.number))
         self.seeds=polar(random.uniform(.039,.073,self.number),angle,.0)
         self.size=.00061+.0039*random.random((self.number,1))**2
         self.release=random.uniform(0,.095,(self.number,1))
-        self.drops=spheres("Spray",self.root,material,np.zeros((self.number,3)),self.size,10)
+        self.drops=spheres("Spray",None,material,np.zeros((self.number,3)),self.size,10)
         self.initial=np.array([v.co[:] for v in self.drops.data.vertices]).reshape(self.number,-1,3)
 
     def pose(self,t,x,y,strength):
-        self.root.location=(x,y,0.)
+        self.drops.hide_render=self.drops.hide_viewport=False
         age=np.maximum(t-self.release,0.)
         velocity=self.velocity*(.49+strength*.67)
         positions=self.seeds+velocity*age
@@ -184,7 +183,7 @@ class Splash:
         positions[:,2]=np.maximum(-.01,positions[:,2])
         shape=self.initial*(.61+.52*strength)
         shape[:,:,2]*=1.+.67*np.exp(-11*age)
-        update(self.drops,positions[:,None]+drop_size[:,None]*shape)
+        update(self.drops,positions[:,None]+drop_size[:,None]*shape+[x,y,0.])
 
     def hide(self):
-        self.root.location.z=-3.
+        self.drops.hide_render=self.drops.hide_viewport=True

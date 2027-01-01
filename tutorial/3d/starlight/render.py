@@ -18,7 +18,9 @@ arguments.add_argument('--samples',type=int,default=12)
 arguments.add_argument('--device',choices=['OPTIX','METAL','CPU'],default='OPTIX')
 arguments.add_argument('--shutter',type=float,default=0.)
 arguments.add_argument('--store',required=True)
-arguments.add_argument('--blend',action='store_true')
+mode = arguments.add_mutually_exclusive_group()
+mode.add_argument('--blend', action='store_true')
+mode.add_argument('--timeline', action='store_true')
 arguments.add_argument('--water',type=Path)
 arguments.add_argument('--start',type=int,default=0)
 arguments.add_argument('--stop',type=int,default=1)
@@ -26,6 +28,8 @@ arguments.add_argument('--stride',type=int,default=1)
 arguments.add_argument('--frames',type=int,nargs='+')
 arguments.add_argument('--png',action='store_true')
 options = arguments.parse_args(sys.argv[sys.argv.index('--')+1:])
+if options.timeline and (not options.water or options.shutter or options.frames):
+    arguments.error("--timeline requires --water and uses --start for its initial pose")
 options.output.mkdir(parents=True,exist_ok=True)
 
 scene.render.engine = 'CYCLES'
@@ -177,28 +181,55 @@ def film():
         camera.rotation_euler.rotate_axis("Z",row[9])
     return pose
 
-def save_pose(destination):
-    scene.render.filepath = "//Starlight.png"
-    scene.render.image_settings.file_format = "PNG"
-    scene.cycles.samples = 128
+def camera_view():
     for area in bpy.context.screen.areas:
         if area.type == 'VIEW_3D':
             viewport = area.spaces.active
             viewport.region_3d.view_perspective = 'CAMERA'
             viewport.overlay.show_overlays = False
             viewport.shading.color_type = 'MATERIAL'
-    bpy.ops.wm.save_as_mainfile(filepath=str(destination), compress=True)
 
 
-motion,feet,rings,cameras,flight=read_tracks(options.store)
-animate = film()
-if options.shutter and not options.blend:
-    animate = Shutter(animate, cameras[:,10], options.shutter)
-for frame in options.frames or range(options.start,options.stop,options.stride):
-    animate(frame)
-    path = options.output / f"{frame:04}"
+def export_frames(pose):
     if options.blend:
-        save_pose(path.with_suffix(".blend"))
-    else:
-        scene.render.filepath = str(path)
-        bpy.ops.render.render(write_still=True)
+        camera_view()
+        scene.render.filepath = "//Starlight.png"
+        scene.render.image_settings.file_format = "PNG"
+        scene.cycles.samples = 128
+    elif options.shutter:
+        pose = Shutter(pose, cameras[:,10], options.shutter)
+    for frame in options.frames or range(options.start, options.stop, options.stride):
+        pose(frame)
+        path = options.output / f"{frame:04}"
+        if options.blend:
+            bpy.ops.wm.save_as_mainfile(filepath=str(path.with_suffix(".blend")), compress=True)
+        else:
+            scene.render.filepath = str(path)
+            bpy.ops.render.render(write_still=True)
+
+
+def timeline(pose):
+    camera_view()
+    scene.frame_start = 0
+    scene.frame_end = len(motion) - 1
+    scene.sync_mode = 'FRAME_DROP'
+    scene.render.filepath = str(options.output) + "/"
+    scene.render.use_lock_interface = True
+    for frame, shot in enumerate(cameras[:, 10]):
+        if frame == 0 or shot != cameras[frame - 1, 10]:
+            scene.timeline_markers.new(f"Shot {int(shot) + 1}", frame=frame)
+
+    def seek(current, graph):
+        if not 0 <= current.frame_current < len(motion):
+            raise IndexError(current.frame_current)
+        pose(current.frame_current)
+
+    bpy.app.handlers.frame_change_pre.append(seek)
+    scene.frame_set(options.start)
+
+
+motion, feet, rings, cameras, flight = read_tracks(options.store)
+if options.timeline:
+    timeline(film())
+else:
+    export_frames(film())
