@@ -6,7 +6,7 @@ import bpy
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 bpy.ops.wm.read_factory_settings(use_empty=True)
 from mathutils import Vector
-from geometry import scene, place, rgba, lamp, look
+from geometry import scene, place, rgba, lamp, look, collection
 from produce import frame_rate, read_tracks
 from shutter import Shutter
 
@@ -96,14 +96,24 @@ def film():
     from pool import Ripples
     from andor import Andor
     halation()
-    kingdom.sky()
-    kingdom.landscape()
-    kingdom.terrace()
-    kingdom.atmosphere()
-    water=Ripples(feet,options.water,cameras[:,10])
+    with collection("Moon and mountains"):
+        kingdom.sky()
+        kingdom.landscape()
+        kingdom.atmosphere()
+    with collection("Water terrace"):
+        kingdom.terrace()
+        water=Ripples(feet,options.water,cameras[:,10])
     from constellations import Fire, interval
-    constellations=Fire(motion,feet,flight)
-    artist=Andor(motion)
+    with collection("Festival of lights"):
+        constellations=Fire(motion,feet,flight)
+    with collection("Princess Andor") as cast:
+        artist=Andor(motion)
+        control=place("Move Andor",None)
+        control.empty_display_type='CIRCLE'
+        control.empty_display_size=.54
+        for part in cast.all_objects:
+            if part.parent is None and part!=control:
+                part.parent=control
     lamp("Twilight","AREA","86a7ff",(-3.,-.8,6.),187.,6.,(0.,0.,.42))
     key=lamp("Palace","AREA","ffd3ac",(-1.6,-2.7,2.4),97.,1.65,(0,0,1.19))
     back=lamp("Stars","AREA","69a7ff",(-2.3,2.0,2.46),325.,1.55,(0,0,1.36))

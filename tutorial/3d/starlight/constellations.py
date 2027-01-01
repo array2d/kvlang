@@ -22,7 +22,7 @@ def visibility(points,eyes):
     camera=np.asarray(scene.camera.location)
     axis=np.asarray(eyes)-camera
     rays=points-camera
-    depth=rays@axis/(axis@axis)
+    depth=np.sum(rays*axis,axis=1)/np.sum(axis*axis)
     projected=np.clip(depth,.20,1.)
     separation=length(rays-depth[:,None]*axis)[:,0]
     return interval(length(rays)[:,0],.43,.96)*interval(separation,.107*projected,.202*projected)
@@ -142,7 +142,8 @@ class Fire:
         self.dust=Dust(760,mist)
         self.snow=xyz(random.uniform(-5,5,760),random.uniform(-5,5,760),random.uniform(.0,4.,760))
         self.size=random.random(760)
-        self.bird=Bluebird(motion,flight,fingers[:,1])
+        with collection("Swallow"):
+            self.bird=Bluebird(motion,flight,fingers[:,1])
         self.wind=Dust(384,mist)
         self.delay=random.uniform(0,1.,384)
         self.plume=random.normal(0.,1.,(len(self.delay),3))

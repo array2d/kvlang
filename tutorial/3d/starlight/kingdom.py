@@ -143,9 +143,9 @@ def moonlight():
     satellite.visible_shadow=False
     random=np.random.default_rng(126)
     relief=(sphere@random.normal(size=(3,7)))*np.array([3.,6.,11.,19.,30.,53.,97.])
-    maria=.79+np.sin(relief)@np.array([.17,.14,.11,.093,.081,.063,.045])
-    sun=np.maximum(0.,sphere@sunshine)**.39
-    earth=np.maximum(0.,sphere@facing)**.48
+    maria=.79+np.sum(np.sin(relief)*[.17,.14,.11,.093,.081,.063,.045],axis=2)
+    sun=np.maximum(0.,np.sum(sphere*sunshine,axis=2))**.39
+    earth=np.maximum(0.,np.sum(sphere*facing,axis=2))**.48
     night=colour("414e80")*(.37+.68*earth[...,None])+colour("412c53")
     day=colour("ffdfae")*sun[...,None]*9.7
     tint(satellite,night+day*maria[...,None])

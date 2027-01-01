@@ -29,15 +29,18 @@ class Andor:
         self.head.scale=(1.05,1.05,1.05)
         self.expression=portrait(self.head)
         lathe("Neck",self.neck,skin,[(.047,-.060),(.036,-.008),(.040,.034)])
-        hairstyle(self.head)
-        self.hair=Tresses(motion)
-        crown(self.head)
-        self.earrings=earrings(self.head)
+        with collection("Golden braids and ribbons"):
+            hairstyle(self.head)
+            self.hair=Tresses(motion)
+        with collection("Festival jewellery"):
+            crown(self.head)
+            self.earrings=earrings(self.head)
         self.arms=[Arm(self.torso,side) for side in [-1,1]]
         self.shoes=[shoe(None,side) for side in [-1,1]]
         self.legs=[leg(None),leg(None)]
         bodice(self.torso)
-        self.skirt=Gown(self.dancer)
+        with collection("Gown of the city"):
+            self.skirt=Gown(self.dancer)
 
     def pose(self,motion,feet,rings):
         self.hair.pose(round(motion[0]*frame_rate))

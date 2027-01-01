@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 import bpy
 import numpy as np
 from mathutils import Vector
@@ -6,7 +7,15 @@ from math import pi, tau, sin, cos, radians
 from produce import frame_rate
 positions = {}
 scene = bpy.context.scene
-objects = scene.collection.objects
+collections = [scene.collection]
+
+@contextmanager
+def collection(name):
+    layer = bpy.data.collections.new(name)
+    collections[-1].children.link(layer)
+    collections.append(layer)
+    yield layer
+    collections.pop()
 
 def colour(value):
     return np.power(np.array(list(bytes.fromhex(value)), float) / 255.0, 2.2)
@@ -50,7 +59,7 @@ def set_tint(layer, values):
 
 def place(name, parent, data=None, position=(0,0,0)):
     item = bpy.data.objects.new(name, data)
-    objects.link(item)
+    collections[-1].objects.link(item)
     item.parent = parent
     item.location = position
     return item
