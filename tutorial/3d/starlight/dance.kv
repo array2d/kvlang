@@ -432,10 +432,10 @@ lib starlight/ {
                 recover:float64 = starlight/ease(seconds, 12.38, 12.96)
                 distance = 1.81 - 0.23 × descent
                 angle = -0.50 + 0.79 × embroidery
-                height = 0.18 + 0.094 × embroidery - 0.14 × descent + 0.20 × recover
-                focus = 0.426 + 0.108 × embroidery + altitude × (1.0 - 0.67 × descent)
-                focus = focus - 0.375 × descent + 0.36 × recover
-                width = 2.04 - 0.53 × embroidery - 0.145 × descent
+                height = 0.225 + 0.094 × embroidery - 0.185 × descent + 0.20 × recover
+                focus = 0.298 + 0.108 × embroidery + altitude × (1.0 - 0.67 × descent)
+                focus = focus - 0.247 × descent + 0.124 × recover
+                width = 2.26 - 0.53 × embroidery - 0.365 × descent + 0.37 × recover
                 aperture = 3.67
                 shift = -0.46 + 0.32 × descent
                 bank = -0.061 + 0.088 × embroidery
@@ -516,12 +516,12 @@ lib starlight/ {
         }
     }
 
-    def swallow(*[46,4]float64 #route) -> (*[1152,12]float64 #flight) {
+    def swallow(*[47,4]float64 #route) -> (*[1152,12]float64 #flight) {
         frame:int64 = 0
         section:int64 = 1
         while (frame < 1152) {
             second:float64 = _float64(frame) ÷ 48.0
-            if (second > (*route)[section+1,0] && section < 43) {
+            if (second > (*route)[section+1,0] && section < 44) {
                 section = section + 1
             }
             begin:float64 = (*route)[section,0]
@@ -565,7 +565,7 @@ lib starlight/ {
     }
 
     def perform() -> (*[1152,34]float64 #choreography, *[1152,2,6]float64 #footsteps, *[1152,12,6]float64 #fabric, *[1152,11]float64 #cameras, *[1152,12]float64 #flight) {
-        route:[46,4]float64 = [
+        route:[47,4]float64 = [
             3.8, 0.4, -0.32, 1.33,
             4.44, 0.39, -0.48, 1.6,
             4.85, 0.79, -0.254, 1.56,
@@ -588,9 +588,10 @@ lib starlight/ {
             12.65, -0.92, 0.37, 1.41,
             13.12, -0.22, 0.73, 1.66,
             13.65, 0.59, 0.3, 1.55,
-            14.01, 0.55, -0.13, 1.42,
-            14.32, -0.115, -0.526, 1.253,
-            14.55, -0.56, -0.11, 1.435,
+            13.921, 0.619, -0.007, 1.483,
+            14.175, 0.285, -0.50, 1.156,
+            14.352, -0.072, -0.572, 1.201,
+            14.562, -0.489, -0.186, 1.482,
             14.91, -0.72, 0.73, 1.76,
             15.32, 0.36, 1.06, 1.81,
             15.85, 1.01, -0.14, 1.48,

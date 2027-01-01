@@ -47,7 +47,7 @@ blender -b --factory-startup --python-exit-code 1 -P "$scene/render.py" -- \
 
 ## 渲染整片
 
-完整制作还需要支持 H.264 的 FFmpeg。Apple 芯片用 `METAL`，支持 OptiX 的 NVIDIA 显卡用 `OPTIX`，也可指定 `CPU`。脚本在新的目录里生成两次入水的流体缓存、所有 PNG 帧和 `starlight.mp4`。
+完整制作还需要支持 H.264 的 FFmpeg。Apple 芯片用 `METAL`，支持 OptiX 的 NVIDIA 显卡用 `OPTIX`，也可指定 `CPU`。脚本在新的目录里生成两次入水的流体缓存、所有 PNG 帧和 `starlight.mp4`。每帧为 2560 × 1080，最多采样 36 次。
 
 ```bash
 python3 -B tutorial/3d/starlight/produce.py "$(mktemp -d)/starlight" --render METAL
@@ -63,7 +63,7 @@ python3 -B tutorial/3d/starlight/produce.py "$(mktemp -d)/starlight" --render ME
 store="shm://$output/library"
 for impact in 48 586
 do
-  blender -b --factory-startup --python-exit-code 1 -P "$scene/simulate.py" -- "$output/water" 224 "$store" "$impact"
+  blender -b --factory-startup --python-exit-code 1 -P "$scene/simulate.py" -- "$output/water" 320 "$store" "$impact"
 done
 blender --factory-startup -P "$scene/render.py" -- "$output/preview" \
     --store "$store" --device CPU --timeline --water "$output/water" --start 825
@@ -73,4 +73,4 @@ blender --factory-startup -P "$scene/render.py" -- "$output/preview" \
 
 ## 画面如何生成
 
-[人物](andor.py)用足迹解算腿部姿态。[裙装](costume.py)将弹簧响应映射到布片、刺绣和珠饰，并让裙摆绕开膝盖与小腿。[长发](tresses.py)用 42 束主发和两条飘带解算惯性、发长和身体碰撞，每秒推进 96 步。每束 341 根细发随主发弯曲，沿帧连续传递截面方向，避免转身时整束突然翻转。第 612 至 719 帧适合检查转身时发梢的延迟，第 720 至 935 帧能从上方看到发束和裙摆的相对运动。[水面](pool.py)叠加脚步产生的波纹，两次近景使用 [Mantaflow 液体模拟](simulate.py)。[快门](shutter.py)在同一镜头内采样相邻姿态，生成运动模糊。最终画面由 Blender Cycles 离线光线追踪。
+[人物](andor.py)用足迹解算腿部姿态。[裙装](costume.py)将弹簧响应映射到布片、刺绣和珠饰，并让裙摆绕开膝盖与小腿。[长发](tresses.py)用 42 束主发和两条飘带解算惯性、发长和身体碰撞，每秒推进 96 步。每束 341 根细发沿主发弯曲，截面方向随时间连续变化。发根跟随头部，发束中段逐渐散开，发梢叠加由转身动作驱动的起伏。第 612 至 719 帧适合检查转身时发梢的延迟，第 720 至 935 帧能从上方看到发束和裙摆的相对运动。[水面](pool.py)叠加脚步产生的波纹，两次近景使用 [Mantaflow 液体模拟](simulate.py)。[快门](shutter.py)在同一镜头内采样相邻姿态，生成运动模糊。最终画面由 Blender Cycles 离线光线追踪。

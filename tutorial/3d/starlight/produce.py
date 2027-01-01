@@ -105,11 +105,11 @@ def main():
     if options.render:
         blender = [options.blender, "-b", "--factory-startup", "--python-exit-code", "1", "-P"]
         for impact in water_impacts:
-            subprocess.run([*blender, directory / "simulate.py", "--", folder / "water", "224", store, str(impact)], check=True)
+            subprocess.run([*blender, directory / "simulate.py", "--", folder / "water", "320", store, str(impact)], check=True)
         portrait = ["--portrait", options.portrait.resolve()] if options.portrait else []
         subprocess.run([*blender, directory / "render.py", "--", folder / "frames", "--store", store,
                         "--shutter", "0.245", "--device", options.render, "--water", folder / "water",
-                        *portrait, "--png", "--width", "2560", "--height", "1080", "--samples", "48", "--stop", str(frames)], check=True)
+                        *portrait, "--png", "--width", "2560", "--height", "1080", "--samples", "36", "--stop", str(frames)], check=True)
         assemble(folder, options.soundtrack)
 
 

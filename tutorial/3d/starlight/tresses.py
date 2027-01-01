@@ -138,7 +138,11 @@ def tangent_field(paths):
     guides=smoothed[:,:,8:]-smoothed[:,:,:-8]
     balanced=.42*delta+.58*np.pad(guides,((0,0),(0,0),(4,3),(0,0)),mode='edge')/8.
     tangent=np.concatenate((balanced[:,:,:1],balanced),axis=2)
-    return unit(tangent)
+    direction=unit(tangent)
+    for iteration in range(8):
+        midpoints=unit(direction[1:]+direction[:-1])
+        direction[1:-1]=unit(midpoints[1:]+midpoints[:-1])
+    return direction
 
 
 def orient(paths,angles):
@@ -207,11 +211,17 @@ class Tresses:
         angles=random.uniform(0,tau,(self.count,self.hairs,1))
         lengthwise=self.t[:,None]
         self.fibres=angles+lengthwise*random.uniform(-.42,.42,angles.shape)+.06*np.sin(16*lengthwise+angles*22)
-        self.feather=random.uniform(.008,.093,angles.shape)+random.random(angles.shape)**7*1.25
+        feather=random.uniform(.008,.093,angles.shape)+random.random(angles.shape)**7*1.25
         self.splay=(.001+.018*random.random(angles.shape)+.047*random.random(angles.shape)**9)*lengthwise**2.35
         self.overhang=random.normal(.024,.032,angles.shape)[...,None]*lengthwise[...,None]**3.2
         self.stroke=random.uniform(.000065,.000131,angles.shape)*np.maximum(.018,1-lengthwise**4.6)
         self.permutation=random.permutation(self.hairs)
+        self.flutter=angles*3.0+lengthwise*random.uniform(7.,12.,angles.shape)
+        self.frequency=random.uniform(5.7,9.3,(self.count,1,1))
+        spread=1.+np.sin(pi*lengthwise)**1.6*random.uniform(.12,.58,angles.shape)
+        self.radial_scale=spread*(1.005+feather*(.21+np.sin(pi*lengthwise)))
+        self.splay*=spread
+        self.overhang*=spread[...,None]
         self.silk=[]
         self.filaments=[hair_material("Amber satin","c8884b",.34),umber,honey]
         self.sunlight=material("Halo strands","ffdb85",.28,.17,.50,Anisotropic=.42)
@@ -259,7 +269,10 @@ class Tresses:
             radius=(size[:,None,:]*distance+offset)[...,None]
             return position[:,None,:,:]+radius*(np.cos(angle)[...,None]*across[:,None]+.78*np.sin(angle)[...,None]*normal[:,None])
         curls=surface(circle(16)[None,:,None],1.).transpose(0,2,1,3)
-        strands=surface(self.fibres,1.005+self.feather*(.21+np.sin(pi*self.t[:,None])),self.splay)
+        phase=self.frequency*self.motion[index,0]
+        response=.36+.21*abs(self.motion[index,24])
+        lift=self.splay*(1.+response*np.sin(self.flutter-phase))
+        strands=surface(self.fibres,self.radial_scale,lift)
         strands+=self.overhang*tangent[:,None]
         if not self.objects:
             self.objects=[grid("Curls",None,[honey,wheat,umber,honey][i%4],curl,True,True) for i,curl in enumerate(curls)]

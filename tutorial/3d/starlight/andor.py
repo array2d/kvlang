@@ -21,10 +21,18 @@ def move_leg(item,hip,ankle,turn):
     return points[[9,3]]
 
 def performance(head, path):
-    with bpy.data.libraries.load(str(path.resolve())) as (library, cast):
+    with bpy.data.libraries.load(str(path.resolve()), link=True) as (library, cast):
         cast.meshes = ["Portrait"]
     mesh, = cast.meshes
     place("Portrait", head, mesh)
+    source = mesh.library
+    mesh.make_local()
+    for material in mesh.materials:
+        material.make_local()
+    for asset in source.users_id:
+        asset.make_local()
+    assert not source.users_id
+    bpy.data.batch_remove(ids=[source])
     shapes = mesh.shape_keys
     shapes.animation_data_clear()
     blink, horizontal, vertical, smile, wonder = [shapes.key_blocks[name] for name in
