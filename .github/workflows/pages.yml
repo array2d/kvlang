@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
     paths:
+      - "README.md"
+      - "README_CN.md"
       - "site/**"
       - "extensions/kvlang/package.json"
       - "stdlib/**"

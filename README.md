@@ -4,8 +4,7 @@
 
 # kvlang
 
-**Interpreted in KVSpace and compiled for native execution**<br>
-`rwfunc` → `rwkernel` → instruction set architecture (ISA)
+**One programming language for humans, agents, CPUs and GPUs**
 
 [![CI](https://github.com/array2d/kvlang/actions/workflows/ci.yml/badge.svg)](https://github.com/array2d/kvlang/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Tutorial Examples](https://img.shields.io/badge/tutorials-271%20CPU%20files-4c1)](tutorial/) [![Spec](https://img.shields.io/badge/spec-88%20chapters-blueviolet)](stdlib/kvlang/spec/)
 
@@ -13,7 +12,128 @@
 
 </div>
 
-kvlang addresses code and data in one KVSpace tree. `runtimec3` can interpret a `rwfunc` or launch a published `rwkernel`. A kernel can have several builds. Its `.isa` key selects the target architecture.
+## From a workflow to machine code
+
+The goal is for people and AI agents to express a workflow in one grammar, draw on a shared standard library, and let the compiler translate the computations into native instructions for CPUs and GPUs.
+
+### Application logic · Write for people first
+
+People and AI agents can name functions, variables and parameters in their own languages. Someone who knows warehouse operations can see from `stock = ship(quantity)` that shipping changes the stock on hand. The Chinese, English, French and Russian versions all follow the same kvlang grammar, with the same keywords, types and read/write rules.
+
+The warehouse starts with 5 items. The first order ships 3. The next order needs 4, so it cannot ship. The warehouse has 2 items left.
+
+```kv
+def process_orders() -> () {
+    stock:int64 = 5
+    orders:[]int64 = [3, 4]
+    for (quantity in orders) {
+        stock = ship(quantity)
+    }
+    println("Remaining", stock)
+}
+
+def ship(*int64 #quantity) -> (*int64 #stock) {
+    if (*quantity > *stock) {
+        println("Insufficient stock", *quantity)
+        return
+    }
+    *stock = *stock - *quantity
+    println("Shipped", *quantity)
+}
+```
+
+<details>
+<summary>中文 · 处理订单()</summary>
+
+```kv
+def 处理订单() -> () {
+    库存:int64 = 5
+    订单:[]int64 = [3, 4]
+    for (数量 in 订单) {
+        库存 = 发货(数量)
+    }
+    println("剩余库存", 库存)
+}
+
+def 发货(*int64 #数量) -> (*int64 #库存) {
+    if (*数量 > *库存) {
+        println("库存不足", *数量)
+        return
+    }
+    *库存 = *库存 - *数量
+    println("已发货", *数量)
+}
+```
+
+</details>
+
+<details>
+<summary>Français · traiter_les_commandes()</summary>
+
+```kv
+def traiter_les_commandes() -> () {
+    stock:int64 = 5
+    commandes:[]int64 = [3, 4]
+    for (quantité in commandes) {
+        stock = expédier(quantité)
+    }
+    println("Stock restant", stock)
+}
+
+def expédier(*int64 #quantité) -> (*int64 #stock) {
+    if (*quantité > *stock) {
+        println("Stock insuffisant", *quantité)
+        return
+    }
+    *stock = *stock - *quantité
+    println("Quantité expédiée", *quantité)
+}
+```
+
+</details>
+
+<details>
+<summary>Русский · обработать_заказы()</summary>
+
+```kv
+def обработать_заказы() -> () {
+    остаток:int64 = 5
+    заказы:[]int64 = [3, 4]
+    for (количество in заказы) {
+        остаток = отгрузить(количество)
+    }
+    println("Остаток", остаток)
+}
+
+def отгрузить(*int64 #количество) -> (*int64 #остаток) {
+    if (*количество > *остаток) {
+        println("Не отгружено", *количество)
+        return
+    }
+    *остаток = *остаток - *количество
+    println("Отгружено", *количество)
+}
+```
+
+</details>
+
+After loading [`stdlib/print.kv`](stdlib/print.kv) and all four examples into the same KVSpace, run `kvlang run "$store" /lib/process_orders`. To switch languages, use `/lib/处理订单`, `/lib/traiter_les_commandes` or `/lib/обработать_заказы` as the entry point.
+
+### Foundation · The kvlang standard library
+
+All four programs call [`println`](stdlib/print.kv). This ordinary kvlang function chooses a space between values and a newline at the end. It calls the [`stdio/_write`](rwkernel/stdio/_write.c) kernel to write to standard output. The order workflow only needs to say what to print.
+
+```kv
+def println(*[]bit... #values) -> () {
+    stdio/_write(" ", "\n", *values...)
+}
+```
+
+### Machine code · Targeting an instruction set architecture (ISA)
+
+- **CPU support is available.** [v9](v9/) uses LLVM to compile eligible computations to AArch64 or x86-64 machine code. In the shipping example, v9 can compile the stock subtraction while the library handles output.
+- **Direct GPU compilation is experimental.** kvlang already runs [handwritten CUDA kernels](tutorial/cuda/). The [standalone prototype in #708](https://github.com/array2d/kvlang/issues/708) uses Apache TVM to generate CUDA from elementwise kvlang code. NVIDIA’s `nvcc` compiles it to a `cubin` that ran on an RTX 2060. Direct generation of NVIDIA’s virtual instructions (PTX) and integration with kvlang’s publishing and dispatch tools remain open work.
+- **3D rendering is a future direction.** We plan to trace how compilers and drivers turn shaders written in the OpenGL Shading Language (GLSL) into machine instructions for different GPUs.
 
 > [!IMPORTANT]
 > **The specification is the single source of truth.** Language facts live in [`stdlib/kvlang/spec/`](stdlib/kvlang/spec/) — 84 chapters of normative text plus the authoritative grammar, written in kvlang itself and laid out into `/lib/kvlang/spec/…`. Any change to language behavior is spec-driven: edit the spec clause and its anchored example first, then the implementation, until the anchored tutorials pass on every backend. When spec and implementation disagree, the spec wins and the implementation is the defect. This README is a teaching derivative.
@@ -33,6 +153,8 @@ kvlang addresses code and data in one KVSpace tree. `runtimec3` can interpret a 
 - [License](#license)
 
 ## Execution architecture
+
+kvlang addresses code and data in one KVSpace tree. `runtimec3` can interpret a `rwfunc` or launch a published `rwkernel`. A kernel can have several builds. Its `.isa` key selects the target architecture.
 
 [Proposal #676](https://github.com/array2d/kvlang/issues/676) separates what a function reads and writes, how much work a kernel performs in one call, and which instructions the processor executes. Several functions can fuse into one kernel, or one function can split into several kernels, while the caller keeps the same read/write interface.
 

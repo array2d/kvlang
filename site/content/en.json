@@ -2,24 +2,24 @@
   "locale": "en",
   "meta": {
     "lang": "en",
-    "title": "kvlang — from rwfunc to native machine code",
-    "description": "runtimec3 interprets functions in KVSpace and dispatches kernels by .isa. v9 fuses CPU code. nvcc compiles handwritten CUDA kernels separately.",
+    "title": "kvlang — One language for humans, agents, CPUs and GPUs",
+    "description": "Read the same order workflow in Chinese, English, French and Russian. Explore the kvlang standard library, native CPU code and experimental GPU compilation.",
     "canonical": "https://kvlang.com/",
     "hreflangEn": "https://kvlang.com/",
     "hreflangZh": "https://kvlang.com/zh/",
     "hreflangDefault": "https://kvlang.com/",
     "alternateTitle": "README",
     "alternateHref": "https://raw.githubusercontent.com/array2d/kvlang/main/README.md",
-    "ogTitle": "kvlang — from rwfunc to native machine code",
-    "ogDescription": "runtimec3 interprets functions in KVSpace and dispatches kernels by .isa. v9 fuses CPU code. nvcc compiles handwritten CUDA kernels separately.",
+    "ogTitle": "kvlang — One language for humans, agents, CPUs and GPUs",
+    "ogDescription": "Read the same order workflow in Chinese, English, French and Russian. Explore the kvlang standard library, native CPU code and experimental GPU compilation.",
     "ogUrl": "https://kvlang.com/",
     "ogImage": "https://kvlang.com/img/kvlang-architecture.en.png",
     "ogImageWidth": "2480",
     "ogImageHeight": "1264",
-    "twitterTitle": "kvlang — from rwfunc to native machine code",
-    "twitterDescription": "runtimec3 interprets functions in KVSpace and dispatches kernels by .isa. v9 fuses CPU code. nvcc compiles handwritten CUDA kernels separately.",
+    "twitterTitle": "kvlang — One language for humans, agents, CPUs and GPUs",
+    "twitterDescription": "Read the same order workflow in Chinese, English, French and Russian. Explore the kvlang standard library, native CPU code and experimental GPU compilation.",
     "twitterImage": "https://kvlang.com/img/kvlang-architecture.en.png",
-    "jsonLdDescription": "runtimec3 interprets functions in KVSpace and dispatches kernels by .isa. v9 fuses CPU code. nvcc compiles handwritten CUDA kernels separately."
+    "jsonLdDescription": "Read the same order workflow in Chinese, English, French and Russian. Explore the kvlang standard library, native CPU code and experimental GPU compilation."
   },
   "nav": {
     "home": "/",
@@ -76,8 +76,8 @@
   },
   "home": {
     "hero": {
-      "title": "One KVSpace tree. Two ways to run a function.",
-      "lead": "KVSpace gives code and data a shared address space. runtimec3 interprets rwfunc instructions directly, or calls native machine code compiled from the same definition.",
+      "title": "One programming language for humans, agents, CPUs and GPUs",
+      "lead": "People and AI agents can name each step in the language their readers know best. They share one grammar and one standard library. Compilers translate the computations into machine instructions.",
       "download": "Download {{VERSION}}",
       "downloadHref": "https://github.com/array2d/kvlang/releases",
       "quickStart": "Quick start",
@@ -85,6 +85,35 @@
       "released": "released {{DATE}}",
       "install": "curl -fsSL https://raw.githubusercontent.com/array2d/kvlang/main/install.sh | sh",
       "copy": "Copy"
+    },
+    "workflow": {
+      "title": "Application logic · Four languages, one grammar",
+      "lead": "With 5 items in stock, the first order ships 3 and the next order of 4 cannot ship. Each version leaves 2 in stock. Only names and messages change. The grammar, types and read/write rules stay the same.",
+      "copy": "Copy full program",
+      "languages": "Example language"
+    },
+    "foundation": {
+      "title": "Foundation · The kvlang standard library",
+      "body": "All four versions call the same <a href=\"https://github.com/array2d/kvlang/blob/main/stdlib/print.kv\"><code>println</code></a>. It puts a space between values and a newline at the end, then calls the <a href=\"https://github.com/array2d/kvlang/blob/main/rwkernel/stdio/_write.c\"><code>stdio/_write</code></a> kernel to write to standard output.",
+      "code": "def println(*[]bit... #values) -> () {\n    stdio/_write(\" \", \"\\n\", *values...)\n}",
+      "source": "stdlib/print.kv"
+    },
+    "targets": {
+      "title": "Machine code · Targeting an instruction set architecture (ISA)",
+      "items": [
+        {
+          "title": "CPU · Available",
+          "body": "<a href=\"https://github.com/array2d/kvlang/tree/main/v9\">v9</a> uses LLVM to compile eligible computations to AArch64 or x86-64 machine code. In the example above, v9 can compile the stock subtraction while the library handles printing."
+        },
+        {
+          "title": "GPU · Prototype",
+          "body": "kvlang already runs handwritten CUDA kernels. In <a href=\"https://github.com/array2d/kvlang/issues/708\">#708</a>, Apache TVM translated elementwise kvlang code to CUDA. The <code>cubin</code> built by <code>nvcc</code> ran on an RTX 2060. Direct PTX generation is under investigation."
+        },
+        {
+          "title": "3D rendering · Future research",
+          "body": "We plan to trace how compilers and drivers turn shaders written in the OpenGL Shading Language (GLSL) into machine instructions for different GPUs."
+        }
+      ]
     },
     "features": [
       {
