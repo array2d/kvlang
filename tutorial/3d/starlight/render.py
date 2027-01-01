@@ -130,7 +130,7 @@ def film():
     for item in scene.objects:
         if item.type=='LIGHT' and item.data.type=='AREA':
             item.visible_glossy=False
-    floor_light=lamp("Floor gold","AREA","ffc05b",(-.28,-.017,.156),1.12,.32,(-.48,-.24,.12))
+    floor_light=lamp("Floor gold","AREA","ffc05b",(-.388,-.196,.14),1.12,.32,(-.48,-.24,.12))
     floor_light.visible_glossy=False
     floor_light.data.shape='RECTANGLE'
     floor_light.data.size=.036
@@ -168,8 +168,8 @@ def film():
         back.data.energy=170. if shot==4 else 336.
         opening=1.-interval(line[0],2.10,3.60)
         key.data.energy=(121. if shot in (0,3,6) else 89.)-32.*opening
-        floor_light.data.energy=.018*opening
-        foot_glow.data.energy=.014*opening
+        floor_light.data.energy=.182*opening
+        foot_glow.data.energy=.189*opening
         step.data.energy=1.16 if shot==2 else 0.
         amber.data.energy=.74 if shot==2 else 0.
         scene.view_settings.exposure=[-.16,-.31,-.24,-.11,-.44,-.29,-.27][shot]-.12*opening

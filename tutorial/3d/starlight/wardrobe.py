@@ -142,9 +142,10 @@ class Arm:
 
 def shoe(parent,side):
     slipper=place("Star slippers",parent)
-    satin=silk("Marigold satin","e1984e",.16)
+    satin=silk("Marigold satin","ffb432",.31)
     shader=satin.node_tree.nodes['Principled BSDF']
-    shader.inputs['Metallic'].default_value=.42
+    shader.inputs['Coat Weight'].default_value=.40
+    shader.inputs['Metallic'].default_value=.24
     shader.inputs['Roughness'].default_value=.29
     leather=material("Madder leather","652926",.38,.22)
     welts=material("Bronze tooling","b56836",.23,.68)
@@ -174,14 +175,22 @@ def shoe(parent,side):
     arch.location[1]=.162
     oval("Heel rim",slipper,gold,.014,.016,.012,.0014,.162)
     oval("Leather heel",slipper,leather,.012,.014,.001,.002,.162)
+    arch_angle = np.linspace(-1., pi + 1., 81)[:,None]
+    rim_angle = circle(16)[None,:]
     for index in range(2):
-        t=np.linspace(0,pi,48)
-        band=xyz((.032+.003*index)*np.cos(t),.074+.036*index+.008*np.sin(t),.039+.015*index+(.050+.019*index)*np.sin(t))
-        arc("Strap",slipper,satin,[band],.0046,4)
-        for direction in [-1,1]:
-            arc("Strap edge",slipper,gold,[band+[0,direction*.0039,.0011]],.00113,2)
-        jewel("Sapphire clasp",slipper,gold,(side*.033,.075+.036*index,.061+.011*index),.0076)
-        jewel("Pearl clasp",slipper,pearl,(side*.037,.075+.036*index,.061+.011*index),.005)
+        distance = .069 + .027 * index + .0054 * np.cos(rim_angle) + .002 * np.sin(arch_angle)
+        breadth, center, height = (np.interp(distance, ankle[:,1], ankle[:,column]) for column in (0, 2, 3))
+        trim = .0019 + .0016 * np.sin(rim_angle)
+        band = xyz((breadth + trim + .0015 * np.cos(arch_angle)**4) * np.cos(arch_angle), distance,
+                   center + (height + trim) * np.sin(arch_angle))
+        grid("Satin strap", slipper, satin, band, True)
+        arc("Gilt piping", slipper, thread, [band[:,0], band[:,8]], .00084)
+        spheres("Hand stitching", slipper, pearl, band[15:-14:2,3], .00072, 6)
+        for orientation in [-1, 1]:
+            mount = band[17 if orientation > 0 else -18,4]
+            size = .0066 if side == orientation else .0054
+            jewel("Clasp", slipper, gold, mount, size, 16)
+            jewel("Button pearl", slipper, pearl, mount + [orientation * size * .53, 0, size * .39], size * .72)
     for direction in [-1,1]:
         sweep("Filigree",slipper,thread,[(0,.048,.063),(.025*direction,.047,.052),
               (.038*direction,.055,.033),(.032*direction,.106,.046),(.030*direction,.145,.052),
