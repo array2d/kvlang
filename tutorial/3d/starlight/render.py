@@ -101,7 +101,7 @@ def film():
     kingdom.terrace()
     kingdom.atmosphere()
     water=Ripples(feet,options.water,cameras[:,10])
-    from constellations import Fire
+    from constellations import Fire, interval
     constellations=Fire(motion,feet,flight)
     artist=Andor(motion)
     lamp("Twilight","AREA","86a7ff",(-3.,-.8,6.),187.,6.,(0.,0.,.42))
@@ -145,21 +145,22 @@ def film():
         halo.data.energy=19.*line[28]
         row=cameras[frame]
         frame_camera(row[:3],row[3:6],row[6])
-        constellations.pose(frame,line)
+        constellations.pose(frame,line,artist.head.matrix_world @ Vector((0.,-.095,.008)))
         camera.data.dof.aperture_fstop=row[7]
         shot=int(row[10])
         light_vector=rim.location-artist.head.matrix_world.translation
         forward=artist.head.matrix_world.to_quaternion() @ Vector((0.,-1.,0.))
         incidence=max(.0,light_vector.normalized().dot(forward)+.06)
-        wattage=174. if shot==5 else 513.
+        wattage=174. if shot==4 else 513.
         rim.data.energy=wattage/(1.+wattage*.046*incidence/light_vector.length_squared)
-        back.data.energy=170. if shot==5 else 336.
-        key.data.energy=121. if shot in (1,4,7) else 89.
-        floor_light.data.energy=.018 if shot==0 else 0.
-        foot_glow.data.energy=.014 if shot==0 else 0.
-        step.data.energy=1.16 if shot==3 else 0.
-        amber.data.energy=.74 if shot==3 else 0.
-        scene.view_settings.exposure=[-.28,-.16,-.31,-.24,-.11,-.44,-.29,-.27][shot]
+        back.data.energy=170. if shot==4 else 336.
+        opening=1.-interval(line[0],2.10,3.60)
+        key.data.energy=(121. if shot in (0,3,6) else 89.)-32.*opening
+        floor_light.data.energy=.018*opening
+        foot_glow.data.energy=.014*opening
+        step.data.energy=1.16 if shot==2 else 0.
+        amber.data.energy=.74 if shot==2 else 0.
+        scene.view_settings.exposure=[-.16,-.31,-.24,-.11,-.44,-.29,-.27][shot]-.12*opening
         camera.data.dof.focus_distance+=row[8]
         camera.rotation_euler.rotate_axis("Z",row[9])
     return pose

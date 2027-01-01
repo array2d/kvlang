@@ -126,11 +126,29 @@ def sky():
         sizes=random.uniform(.0,1.,(len(angle),1))**2*(.103-.027*index)
         cluster=spheres("Luminous river",None,pigment,sweep,sizes,6)
         cluster.visible_shadow=False
-    phase=np.linspace(-2.55,2.55,128)
-    crescent=xyz(6.0*np.sin(phase),0.,-6.0*np.cos(phase))
-    moon=arc("Crescent moon",None,light,[np.column_stack((crescent,.012+np.cos(phase/2.55*pi*.5)**1.08))],1.04,5)
-    moon.location=(-61,152,33)
-    moon.rotation_euler=(.14,.88,-.24)
+    moonlight()
+
+def moonlight():
+    center=np.array([-62.,152.,32.8])
+    facing=unit(-center)
+    right=unit(np.cross([0.,0.,1.],facing))
+    above=np.cross(facing,right)
+    sunshine=unit(-.68*facing-.38*right-.63*above)
+    t=np.linspace(-pi*.5,pi*.5,133)[:,None]
+    sphere=polar(np.cos(t),circle(264)[None,:],np.sin(t))
+    surface=material("Earthshine","ffffff",1.,0.,Specular_IOR_Level=0.)
+    surface.cycles.emission_sampling='NONE'
+    input_colour(surface,lit=1.)
+    satellite=grid("Crescent moon",None,surface,center+6.36*sphere,True)
+    satellite.visible_shadow=False
+    random=np.random.default_rng(126)
+    relief=(sphere@random.normal(size=(3,7)))*np.array([3.,6.,11.,19.,30.,53.,97.])
+    maria=.79+np.sin(relief)@np.array([.17,.14,.11,.093,.081,.063,.045])
+    sun=np.maximum(0.,sphere@sunshine)**.39
+    earth=np.maximum(0.,sphere@facing)**.48
+    night=colour("414e80")*(.37+.68*earth[...,None])+colour("412c53")
+    day=colour("ffdfae")*sun[...,None]*9.7
+    tint(satellite,night+day*maria[...,None])
 
 def mountain_range(radius,altitude,surface,seed):
     random=np.random.default_rng(seed)
