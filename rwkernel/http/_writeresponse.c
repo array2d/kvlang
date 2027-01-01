@@ -34,13 +34,13 @@ static int rwkernel_http_writeresponse(HostCall *call) {
     struct evkeyvalq *headers = evhttp_request_get_output_headers(request);
     int status = http_headers(call->inputs[2].text, headers, http_response_field);
     if (status) return status;
-    const HostOperand *body = &call->inputs[3];
-    if (body->length && (code == 204 || code == 205 || code == 304)) return -EINVAL;
+    KVLangSlice body = host_payload(&call->inputs[3]);
+    if (body.length && (code == 204 || code == 205 || code == 304)) return -EINVAL;
     if (evhttp_request_get_command(request) == EVHTTP_REQ_HEAD) {
         char length[32];
-        snprintf(length, sizeof length, "%zu", body->length);
+        snprintf(length, sizeof length, "%zu", body.length);
         if (code != 204 && code != 304 && evhttp_add_header(headers, "Content-Length", length)) return -ENOMEM;
-    } else if (evbuffer_add(evhttp_request_get_output_buffer(request), body->text, body->length)) return -ENOMEM;
+    } else if (evbuffer_add(evhttp_request_get_output_buffer(request), body.data, body.length)) return -ENOMEM;
     evhttp_request_set_on_complete_cb(request, http_complete, server);
     evhttp_connection_set_closecb(evhttp_request_get_connection(request), http_sent, server);
     ++server->sending;

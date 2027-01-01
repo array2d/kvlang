@@ -34,10 +34,10 @@ static size_t http_response_header(char *line, size_t size, size_t count, void *
 
 static int http_perform(HostCall *call, struct curl_slist *headers, struct evbuffer *fields, struct evbuffer *payload) {
     const char *method = call->inputs[0].text;
-    const HostOperand *body = &call->inputs[3];
+    KVLangSlice body = host_payload(&call->inputs[3]);
     int64_t milliseconds;
     if (!slot_integer(call->inputs[4].value, &milliseconds) || milliseconds <= 0 || milliseconds > LONG_MAX ||
-        !http_token(method, call->inputs[0].length) || (!strcmp(method, "HEAD") && body->length)) return -EINVAL;
+        !http_token(method, call->inputs[0].length) || (!strcmp(method, "HEAD") && body.length)) return -EINVAL;
     CURL *client = call->network->client;
     if (!client) client = call->network->client = curl_easy_init();
     if (!client) return -ENOMEM;
@@ -53,9 +53,9 @@ static int http_perform(HostCall *call, struct curl_slist *headers, struct evbuf
     curl_easy_setopt(client, CURLOPT_WRITEFUNCTION, http_response_data);
     curl_easy_setopt(client, CURLOPT_WRITEDATA, payload);
     if (!strcmp(method, "HEAD")) curl_easy_setopt(client, CURLOPT_NOBODY, 1L);
-    if (body->length || !strcmp(method, "POST") || !strcmp(method, "PUT") || !strcmp(method, "PATCH")) {
-        curl_easy_setopt(client, CURLOPT_POSTFIELDSIZE_LARGE, (curl_off_t)body->length);
-        curl_easy_setopt(client, CURLOPT_POSTFIELDS, body->text);
+    if (body.length || !strcmp(method, "POST") || !strcmp(method, "PUT") || !strcmp(method, "PATCH")) {
+        curl_easy_setopt(client, CURLOPT_POSTFIELDSIZE_LARGE, (curl_off_t)body.length);
+        curl_easy_setopt(client, CURLOPT_POSTFIELDS, (const char *)body.data);
     }
     CURLcode result = curl_easy_perform(client);
     if (result == CURLE_OPERATION_TIMEDOUT) return -ETIMEDOUT;

@@ -12,7 +12,7 @@ lib http/ {
 
     def lowercase(*int64 #character) -> (*int64 #result) {
         *result = *character
-        if (*character >= 65 && *character <= 90) { *result = *character + 32 }
+        if (*character >= string/_ord("A") && *character <= string/_ord("Z")) { *result = *character + 32 }
     }
 
     def header(*[]char/utf32 #headers, *[]char/utf32 #name) -> (*[]char/utf32 #value, *bool #found) {
@@ -21,10 +21,13 @@ lib http/ {
         begin:int64 = 0
         while (begin < length) {
             end:int64 = begin
-            while (end < length && string/_ord(string/_char(*headers, end)) != 10) { end = end + 1 }
-            if (begin + size < end && string/_ord(string/_char(*headers, begin + size)) == 58) {
+            while (end < length && string/_ord(string/_char(*headers, end)) != string/_ord("\n")) { end = end + 1 }
+            if (begin + size < end && string/_ord(string/_char(*headers, begin + size)) == string/_ord(":")) {
                 offset:int64 = 0
-                while (offset < size && http/lowercase(string/_ord(string/_char(*headers, begin + offset))) == http/lowercase(string/_ord(string/_char(*name, offset)))) {
+                while (offset < size) {
+                    key:int64 = string/_ord(string/_char(*headers, begin + offset))
+                    expected:int64 = string/_ord(string/_char(*name, offset))
+                    if (http/lowercase(key) != http/lowercase(expected)) { break }
                     offset = offset + 1
                 }
                 if (offset == size) {
@@ -41,7 +44,11 @@ lib http/ {
 
     def pathmatches(*[]char/utf32 #target, *[]char/utf32 #path) -> (*bool #matches) {
         size:int64 = string/_len(*path)
-        *matches = string/startswith(*target, *path) && (string/_len(*target) == size || string/_ord(string/_char(*target, size)) == 63)
+        if (!string/startswith(*target, *path)) {
+            *matches = false
+            return
+        }
+        *matches = string/_len(*target) == size || string/_ord(string/_char(*target, size)) == string/_ord("?")
     }
 
     def text(*[]uint8 #body) -> (*[]char/utf32 #value) {

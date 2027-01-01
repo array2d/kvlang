@@ -5,10 +5,10 @@
 static int rwkernel_net_send(HostCall *call) {
     NetworkSocket *endpoint = network_socket(call, CONNECTED_SOCKET);
     if (!endpoint) return -EBADF;
-    const HostOperand *data = &call->inputs[1];
+    KVLangSlice data = host_payload(&call->inputs[1]);
     size_t offset = 0;
-    while (offset < data->length) {
-        ssize_t count = send(endpoint->descriptor, data->text + offset, data->length - offset, MSG_NOSIGNAL);
+    while (offset < data.length) {
+        ssize_t count = send(endpoint->descriptor, data.data + offset, data.length - offset, MSG_NOSIGNAL);
         if (count < 0 && errno == EINTR) continue;
         if (count <= 0) return count ? -errno : -EPIPE;
         offset += count;

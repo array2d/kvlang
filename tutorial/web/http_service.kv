@@ -1,39 +1,34 @@
 lib web/ {
-    def route(*[]char/utf32 #method, *[]char/utf32 #target) -> (*int64 #status, *bool #echo) {
+    def route(*[]char/utf32 #method, *[]char/utf32 #target) -> (
+        *int64 #status, *[]char/utf32 #headers, *[]char/utf32 #message, *bool #echo
+    ) {
         *echo = false
-        *status = 405
         if (http/pathmatches(*target, "/health")) {
-            if (string/eq(*method, "GET") || string/eq(*method, "HEAD")) { *status = 200 }
-            return
-        }
-        if (http/pathmatches(*target, "/echo")) {
+            if (string/eq(*method, "GET") || string/eq(*method, "HEAD")) {
+                *status = 200
+                *headers = "Content-Type: text/plain"
+                *message = "ok"
+                return
+            }
+            *headers = "Content-Type: text/plain\nAllow: GET, HEAD"
+        } else {
+            if (!http/pathmatches(*target, "/echo")) {
+                *status = 404
+                *headers = "Content-Type: text/plain"
+                *message = "not found"
+                return
+            }
             if (string/eq(*method, "POST")) {
                 *status = 200
+                *headers = "Content-Type: application/octet-stream"
+                *message = ""
                 *echo = true
+                return
             }
-            return
+            *headers = "Content-Type: text/plain\nAllow: POST"
         }
-        *status = 404
-    }
-
-    def handle(*int64 #server) -> () {
-        request/:http/Request/ = http/receive(*server)
-        (status:int64, echo:bool) = web/route(request/method, request/target)
-        if (echo) {
-            http/respond(request/, status, "Content-Type: application/octet-stream", request/body)
-            return
-        }
-        if (status == 200) {
-            http/respondtext(request/, status, "Content-Type: text/plain", "ok")
-            return
-        }
-        if (status == 405) {
-            allowed:[]char/utf32 = "Allow: POST"
-            if (http/pathmatches(request/target, "/health")) { allowed = "Allow: GET, HEAD" }
-            http/respondtext(request/, status, allowed, "method not allowed")
-            return
-        }
-        http/respondtext(request/, status, "Content-Type: text/plain", "not found")
+        *status = 405
+        *message = "method not allowed"
     }
 
     def serve(*'[int64]'[]char/utf32 #arguments) -> () {
@@ -43,7 +38,15 @@ lib web/ {
         (address:[]char/utf32, port:int64) = net/localaddress(server)
         println(address, port)
         while (count > 0) {
-            web/handle(server)
+            (identifier:int64, method:[]char/utf32, target:[]char/utf32,
+                _, body:[]uint8) = http/_readrequest(server)
+            (status:int64, headers:[]char/utf32, message:[]char/utf32,
+                echo:bool) = web/route(method, target)
+            if (echo) {
+                http/_writeresponse(identifier, status, headers, body)
+            } else {
+                http/_writeresponse(identifier, status, headers, message)
+            }
             count = count - 1
         }
         net/close(server)

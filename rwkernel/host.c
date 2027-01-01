@@ -161,12 +161,17 @@ static int put_text(HostCall *call, const char *text, size_t length) {
     return put_text_at(call, 0, text, length);
 }
 
+static KVLangSlice host_payload(const HostOperand *operand) {
+    return operand->text ? (KVLangSlice){(const uint8_t *)operand->text, operand->length} : operand->value.body;
+}
+
 static int print_values(FILE *stream, const HostCall *call) {
     const HostOperand *separator = call->inputs, *ending = separator + 1;
     flockfile(stream);
     for (unsigned index = 2; index < call->reads; ++index) {
         if (index > 2) fwrite(separator->text, 1, separator->length, stream);
-        fwrite(call->inputs[index].text, 1, call->inputs[index].length, stream);
+        KVLangSlice payload = host_payload(&call->inputs[index]);
+        fwrite(payload.data, 1, payload.length, stream);
     }
     fwrite(ending->text, 1, ending->length, stream);
     int status = fflush(stream) || ferror(stream) ? -EIO : 0;
@@ -176,7 +181,8 @@ static int print_values(FILE *stream, const HostCall *call) {
 
 static bool valid_c_strings(const HostCall *call, unsigned count) {
     for (unsigned i = 0; i < count; ++i) {
-        const HostOperand *input = &call->inputs[i];
+        HostOperand *input = &call->inputs[i];
+        if (!input->text && input->value.type.length && vector_of(input->value.type, "uint8") && decode_text(input)) return false;
         if (!input->text || memchr(input->text, 0, input->length)) return false;
     }
     return true;
@@ -261,6 +267,7 @@ static int dispatch(HostCall *call, KVLangSlice name) {
                 continue;
             if (strcmp(type, "[]bit") && !accepts_type(type, input->value.type))
                 return -EINVAL;
+            if (vector_of(input->value.type, "uint8")) continue;
             if (*input->value.type.data != '\'' && !slot_is(input->value.type, "map") && !slot_is(input->value.type, "index")) {
                 int status = decode_text(input);
                 if (status)

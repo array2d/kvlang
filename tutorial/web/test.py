@@ -36,6 +36,9 @@ def compile_routes(store):
     for name in ("web/_route", "http/_pathmatches", "http/_header", "http/_success"):
         assert f"/lib/{name}/cpu/".encode() in result.stdout, (name, result)
     assert b"already belongs" not in result.stderr, result
+    report = command(COMPILER, "compile", store, "/lib/web/route", "--no-publish", "--statistics")
+    for name in ("web/route", "http/pathmatches", "string/startswith", "string/eq"):
+        assert re.search(rb"/lib/" + name.encode() + rb"/[^\n]*fused into web/_route", report.stderr), report
     code = command(COMPILER, "emit", store, "/lib/web/route", "llvm").stdout
     assert code.count(b"\ndefine ") == 1 and b"@_route(" in code, code
     assert all(name not in code for name in (b"@_pathmatches(", b"@_startswith(", b"@_eq(")), code
@@ -219,6 +222,18 @@ def client(store):
             thread.join()
 
 
+def grouped_requests(store):
+    for headers, status, body in (({"x-NaMe": "name: value"}, 200, b"name: value"), ({}, 400, b"missing X-Name")):
+        with service([PROGRAM, "run", store, "/lib/web/headers"]) as port:
+            connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            try:
+                connection.request("GET", "/", headers=headers)
+                response = connection.getresponse()
+                assert (response.status, response.read()) == (status, body)
+            finally:
+                connection.close()
+
+
 def concurrent_requests(store):
     count = 96
     with service([PROGRAM, "run", store, "/lib/web/serve", str(len(ROUTES) + count + 2)]) as port:
@@ -257,6 +272,7 @@ def main():
                 compile_routes(store)
             tcp(store)
             client(store)
+            grouped_requests(store)
             concurrent_requests(store)
             print(f"TCP and HTTP passed with {mode}")
 

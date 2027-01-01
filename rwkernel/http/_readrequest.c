@@ -1,4 +1,4 @@
-// def http/_readrequest(R int64 #server) -> (W int64 #identifier, W []char/utf32 #method, W []char/utf32 #target, W []char/utf32 #headers, W []uint8 #body)
+// def http/_readrequest(R int64 #server) -> (W int64 #identifier, W []char/utf32 #method, W []char/utf32 #target, optional W []char/utf32 #headers, W []uint8 #body)
 #include "kvlang_runtime.h"
 #include "server.h"
 
@@ -37,6 +37,6 @@ static int rwkernel_http_readrequest(HostCall *call) {
     status = put_integer(call, server->identifier);
     if (!status) status = put_text_at(call, 1, method, strlen(method));
     if (!status) status = put_text_at(call, 2, target, strlen(target));
-    if (!status) status = http_receive_headers(call, evhttp_request_get_input_headers(request));
+    if (!status && call->outputs[3].binding.path.length) status = http_receive_headers(call, evhttp_request_get_input_headers(request));
     return status ? status : http_put_buffer(call, 4, evhttp_request_get_input_buffer(request), false);
 }

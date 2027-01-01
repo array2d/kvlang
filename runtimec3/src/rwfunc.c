@@ -715,8 +715,7 @@ static int resolve_pointer(Frame *frame, Slot *operand, Binding *binding, ReadMo
     return read_view(frame, declared, operand, mode);
 }
 
-static int resolve_operand(Frame *frame, int column, Slot *operand, char *key, Binding *binding, ReadMode mode) {
-    REQUIRE_SUCCESS(instruction_slot(frame, frame->position.row, column, operand));
+static int resolve_argument(Frame *frame, int column, Slot *operand, char *key, Binding *binding, ReadMode mode) {
     if (frame->requires_artifact || forwarded(frame, column)) return resolve_pointer(frame, operand, binding, mode);
     if (unbound_argument(*operand)) return key ? -EINVAL : 0;
     if (!slot_is(operand->type, "rwkernel")) {
@@ -735,6 +734,11 @@ static int resolve_operand(Frame *frame, int column, Slot *operand, char *key, B
     char local[KEY_CAPACITY];
     Binding temporary;
     return resolve_reference(frame, operand, key ? key : local, binding ? binding : &temporary, mode);
+}
+
+static int resolve_operand(Frame *frame, int column, Slot *operand, char *key, Binding *binding, ReadMode mode) {
+    REQUIRE_SUCCESS(instruction_slot(frame, frame->position.row, column, operand));
+    return resolve_argument(frame, column, operand, key, binding, mode);
 }
 
 static uint8_t group_type(Slice type) {
@@ -825,27 +829,6 @@ static int prepare_output(const Frame *frame, Slice path, Slice declared, const 
         REQUIRE_SUCCESS(ndarray_create(frame->space, path, NULL, type, NULL, 0));
     }
     return output ? lookup_key(frame->space, NULL, path.data, path.length, KVSPACE_KEY_BINARY, output) : 0;
-}
-
-static int target_parameter(const Frame *frame, const void *name, size_t length, int column, Slice *declared, uint8_t *flags, Slice *fixed) {
-    if (column < -1) {
-        Slot signature;
-        REQUIRE_SUCCESS(lookup_key(frame->space, &frame->library, name, length, KVSPACE_TEXT_STRICT, &signature));
-        if (signature.body.length < 5) return -EBADMSG;
-        int reads = count(signature.body.data);
-        if ((signature.body.data[4] & 1) && -column > reads) column = -reads;
-    }
-    static const char suffix[] = "/.param/";
-    char directory[KEY_CAPACITY];
-    if (length > sizeof directory - sizeof suffix) return -ENAMETOOLONG;
-    memcpy(directory, name, length);
-    memcpy(directory + length, suffix, sizeof suffix);
-    kvspace_anchor_t parameters;
-    REQUIRE_SUCCESS(kvspaceAnchorOf(frame->space, directory, length + sizeof suffix - 1,
-                                   &frame->library, KVSPACE_TEXT_STRICT, &parameters));
-    Slot declaration;
-    REQUIRE_SUCCESS(read_coordinate(frame, &parameters, 0, column, &declaration));
-    return parameter_declaration(declaration, declared, flags, fixed);
 }
 
 typedef union {
@@ -2401,8 +2384,9 @@ int runvthreaduntilbackedge(KVLangRuntime *runtime, uint64_t identifier, KVLangB
 
 struct KVLangHostRequest {
     Frame frame;
-    Slice name;
+    kvspace_anchor_t parameters;
     uint16_t reads, writes;
+    int first_column;
 };
 
 int bindhostcall(KVLangRuntime *runtime, uint64_t identifier, KVLangHostBinder bind, void *context) {
@@ -2411,8 +2395,22 @@ int bindhostcall(KVLangRuntime *runtime, uint64_t identifier, KVLangHostBinder b
     Slot operation;
     REQUIRE_SUCCESS(current_operation(&request.frame, &operation, &request.reads));
     request.writes = count(operation.body.data + 2);
-    request.name = (Slice){operation.body.data + 5, operation.body.length - 5};
-    return bind(context, &request, request.name, request.reads, request.writes);
+    Slice name = {operation.body.data + 5, operation.body.length - 5};
+    Frame *frame = &request.frame;
+    Slot declaration;
+    REQUIRE_SUCCESS(lookup_key(frame->space, &frame->library, name.data, name.length, KVSPACE_TEXT_STRICT, &declaration));
+    if (declaration.body.length < 5) return -EBADMSG;
+    request.first_column = -(int)count(declaration.body.data);
+    if (!(declaration.body.data[4] & 1) && request.reads != -request.first_column) return -EINVAL;
+    if (request.writes != count(declaration.body.data + 2)) return -EINVAL;
+    static const char suffix[] = "/.param/";
+    char directory[KEY_CAPACITY];
+    if (name.length > sizeof directory - sizeof suffix) return -ENAMETOOLONG;
+    memcpy(directory, name.data, name.length);
+    memcpy(directory + name.length, suffix, sizeof suffix);
+    REQUIRE_SUCCESS(kvspaceAnchorOf(frame->space, directory, name.length + sizeof suffix - 1,
+                                   &frame->library, KVSPACE_TEXT_STRICT, &request.parameters));
+    return bind(context, &request, name, request.reads, request.writes);
 }
 
 int bindhostoperand(KVLangHostRequest *request, int column, KVLangSlot *operand, Binding *binding) {
@@ -2424,7 +2422,10 @@ int bindhostoperand(KVLangHostRequest *request, int column, KVLangSlot *operand,
     REQUIRE_SUCCESS(instruction_slot(frame, frame->position.row, column, &argument));
     uint8_t flags;
     Slice declared, fixed;
-    REQUIRE_SUCCESS(target_parameter(frame, request->name.data, request->name.length, column, &declared, &flags, &fixed));
+    Slot parameter;
+    int position = column < request->first_column ? request->first_column : column;
+    REQUIRE_SUCCESS(read_coordinate(frame, &request->parameters, 0, position, &parameter));
+    REQUIRE_SUCCESS(parameter_declaration(parameter, &declared, &flags, &fixed));
     if (unbound_argument(argument)) {
         if (!(flags & KVLANG_PARAMETER_OPTIONAL)) return -EINVAL;
         *operand = (Slot){0};
@@ -2432,7 +2433,8 @@ int bindhostoperand(KVLangHostRequest *request, int column, KVLangSlot *operand,
     }
     if (column < 0) {
         bool original = slot_is(declared, "[]bit");
-        REQUIRE_SUCCESS(resolve_operand(frame, column, operand, key, binding, original ? ORIGINAL_VALUE : PARAMETER_VIEW));
+        *operand = argument;
+        REQUIRE_SUCCESS(resolve_argument(frame, column, operand, key, binding, original ? ORIGINAL_VALUE : PARAMETER_VIEW));
         if (operand->storage != KVSPACE_STORAGE_INLINE) return -EXDEV;
         if (original) REQUIRE_SUCCESS(check_read(frame, declared, *operand));
     } else {
