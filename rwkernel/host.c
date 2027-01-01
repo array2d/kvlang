@@ -38,7 +38,8 @@ typedef struct {
 
 static bool vector_of(KVLangSlice type, const char *element) {
     const uint8_t *end = memchr(type.data, ']', type.length);
-    return end && type.data[0] == '[' && slot_is((KVLangSlice){end + 1, type.length - (end + 1 - type.data)}, element);
+    return end && type.data[0] == '[' && !memchr(type.data, ',', end - type.data) &&
+           slot_is((KVLangSlice){end + 1, type.length - (end + 1 - type.data)}, element);
 }
 
 static int decode_array(HostOperand *operand) {
@@ -232,14 +233,8 @@ static int read_group_member(void *space, HostKey key, KVLangSlot *slot) {
 static bool accepts_type(const char *choices, KVLangSlice actual) {
     while (*choices) {
         size_t length = strcspn(choices, "|");
-        if (length == actual.length && !memcmp(choices, actual.data, length))
+        if (slot_type_matches((KVLangSlice){(const uint8_t *)choices, length}, actual))
             return true;
-        if (length > 2 && !strncmp(choices, "[]", 2) && actual.length && actual.data[0] == '[') {
-            const uint8_t *end = memchr(actual.data, ']', actual.length);
-            if (end && !memchr(actual.data, ',', end - actual.data) &&
-                actual.length - (end + 1 - actual.data) == length - 2 && !memcmp(choices + 2, end + 1, length - 2))
-                return true;
-        }
         choices += length;
         if (*choices)
             ++choices;
@@ -267,7 +262,8 @@ static int dispatch(HostCall *call, KVLangSlice name) {
                 continue;
             if (strcmp(type, "[]bit") && !accepts_type(type, input->value.type))
                 return -EINVAL;
-            if (vector_of(input->value.type, "uint8")) continue;
+            if (*input->value.type.data == '[' && !slot_string_encoding(input->value) &&
+                (strcmp(type, "[]bit") || vector_of(input->value.type, "uint8"))) continue;
             if (*input->value.type.data != '\'' && !slot_is(input->value.type, "map") && !slot_is(input->value.type, "index")) {
                 int status = decode_text(input);
                 if (status)
