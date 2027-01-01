@@ -25,6 +25,7 @@ typedef struct {
     unsigned reads, writes;
     HostOperand *inputs, *outputs;
     struct HostNetwork *network;
+    struct HostWindow *window;
     KVLangSlice name;
 } HostCall;
 
@@ -226,6 +227,8 @@ static int read_group_member(void *space, HostKey key, KVLangSlot *slot) {
 }
 
 #include "net/connection.h"
+#include "opengl/context.h"
+#include "device/events.h"
 
 #define KVLANG_HOST_KERNELS
 #include "rwkernel_entries.h"
@@ -298,8 +301,8 @@ static int bind_operands(void *context, KVLangHostRequest *request, KVLangSlice 
 }
 
 static int service(KVLangRuntime *runtime, uint64_t identifier, LayoutLibrary *library, const char *connection,
-                   HostNetwork *network) {
-    HostCall call = {.space = runtime->kvspace, .library = library, .connection = connection, .network = network};
+                   HostNetwork *network, HostWindow *window) {
+    HostCall call = {.space = runtime->kvspace, .library = library, .connection = connection, .network = network, .window = window};
     int status = bindhostcall(runtime, identifier, bind_operands, &call);
     if (!status) status = dispatch(&call, call.name);
     for (unsigned index = 0; index < call.reads; ++index) free(call.inputs[index].text);
@@ -437,6 +440,7 @@ static int run(KVLangRuntime *runtime, uint64_t identifier, const Invocation *in
     LoopCount *head = NULL;
     KVLangBackedge backedge;
     HostNetwork network = {0};
+    HostWindow window = {.identifier = identifier};
     while (!status) {
         if (remaining_instructions)
             status = stepvthread(runtime, identifier);
@@ -454,12 +458,15 @@ static int run(KVLangRuntime *runtime, uint64_t identifier, const Invocation *in
         if (status == KVLANG_HOST) {
             status = invocation->channel && cancelled(invocation->channel, identifier) ?
                      completehostcall(runtime, identifier, -ECANCELED) :
-                     service(runtime, identifier, invocation->compiler.library, arguments[2], &network);
+                     service(runtime, identifier, invocation->compiler.library, arguments[2], &network, &window);
         } else if (status == KVLANG_BACKEDGE)
             status = observe(&head, &invocation->compiler, invocation->threshold, &backedge);
         if (!status && remaining_instructions && !--remaining_instructions) status = KVLANG_SUSPENDED;
     }
     if (status == KVLANG_SUSPENDED && network.sockets) status = interruptvthread(runtime, identifier, ACTIVE_NETWORK);
+    if (status == KVLANG_SUSPENDED && window.handle) status = interruptvthread(runtime, identifier, ACTIVE_WINDOW);
+    int close_status = window_finish(&window, runtime->kvspace);
+    if (status == KVLANG_DONE && close_status) status = close_status;
     network_finish(&network);
     while (head) {
         LoopCount *loop = head;
@@ -564,6 +571,7 @@ static int execute(KVLangRuntime *runtime, const Invocation *invocation, const c
     if (status < 0) {
         const char *reason = strerror(-status);
         switch (status) {
+            case ACTIVE_WINDOW: reason = "cannot pause with an open window [active-window]"; break;
             case ACTIVE_NETWORK: reason = "cannot pause with open network handles [active-network]"; break;
             case PROGRAM_SIGNATURE:
                 reason = "run accepts at most one *'[int64]'[]char/utf32 input and one W *uint8 output. "

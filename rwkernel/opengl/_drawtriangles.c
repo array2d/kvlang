@@ -1,68 +1,10 @@
 // def opengl/_drawtriangles(R int64 #width, R int64 #height, R [+]float32 #vertices, R [4,4]float32 #transform, R []uint8 #vertexshader, R []uint8 #fragmentshader) -> (W [+]uint8 #color, optional W [+]float32 #depth, optional W []char/utf32 #renderer)
 #include "kvlang_runtime.h"
-#include "context.h"
-
-static int graphics_shader(GLuint program, GLenum stage, KVLangSlice source) {
-    if (!source.length || source.length > INT_MAX || memchr(source.data, 0, source.length)) return -EINVAL;
-    GLuint shader = glCreateShader(stage);
-    if (!shader) return -EIO;
-    const GLchar *text = (const GLchar *)source.data;
-    GLint size = source.length;
-    glShaderSource(shader, 1, &text, &size);
-    glCompileShader(shader);
-    GLint compiled;
-    glGetShaderiv(shader, GL_COMPILE_STATUS, &compiled);
-    if (!compiled) {
-        GLchar log[2048];
-        glGetShaderInfoLog(shader, sizeof log, NULL, log);
-        fprintf(stderr, "opengl/_drawtriangles [%s shader] %s\n", stage == GL_VERTEX_SHADER ? "vertex" : "fragment", log);
-        return -EINVAL;
-    }
-    glAttachShader(program, shader);
-    glDeleteShader(shader);
-    return 0;
-}
-
-static int graphics_attributes(GLuint program, int attributes) {
-    GLint active, length;
-    glGetProgramiv(program, GL_ACTIVE_ATTRIBUTES, &active);
-    glGetProgramiv(program, GL_ACTIVE_ATTRIBUTE_MAX_LENGTH, &length);
-    if (!active) return 0;
-    GLchar *name = malloc(length);
-    if (!name) return -ENOMEM;
-    int status = 0;
-    for (GLint index = 0; index < active; ++index) {
-        GLenum type;
-        GLint count;
-        glGetActiveAttrib(program, index, length, NULL, &count, &type, name);
-        GLint location = glGetAttribLocation(program, name);
-        if (type != GL_FLOAT_VEC3 || location < 0 || location + count > attributes) {
-            fprintf(stderr, "opengl/_drawtriangles [vertex input] %s at location %d cannot bind to %d vec3 attributes\n",
-                    name, location, attributes);
-            status = -EINVAL;
-            break;
-        }
-    }
-    free(name);
-    return status;
-}
+#include "program.h"
 
 static int graphics_program(HostCall *call, int attributes) {
-    GLuint program = glCreateProgram();
-    if (!program) return -EIO;
-    int status = graphics_shader(program, GL_VERTEX_SHADER, call->inputs[4].value.body);
-    if (!status) status = graphics_shader(program, GL_FRAGMENT_SHADER, call->inputs[5].value.body);
-    if (status) return status;
-    glLinkProgram(program);
-    GLint linked;
-    glGetProgramiv(program, GL_LINK_STATUS, &linked);
-    if (!linked) {
-        GLchar log[2048];
-        glGetProgramInfoLog(program, sizeof log, NULL, log);
-        fprintf(stderr, "opengl/_drawtriangles [link] %s\n", log);
-        return -EINVAL;
-    }
-    status = graphics_attributes(program, attributes);
+    GLuint program;
+    int status = graphics_link(call->inputs[4].value.body, call->inputs[5].value.body, attributes, &program);
     if (status) return status;
     GLint uniforms, elements = 0;
     GLenum type = GL_NONE;
@@ -73,7 +15,6 @@ static int graphics_program(HostCall *call, int attributes) {
         fputs("opengl/_drawtriangles accepts only uniform mat4 transform\n", stderr);
         return -EINVAL;
     }
-    glUseProgram(program);
     glUniformMatrix4fv(location, 1, GL_TRUE, (const GLfloat *)call->inputs[3].value.body.data);
     return glGetError() == GL_NO_ERROR ? 0 : -EINVAL;
 }
@@ -120,23 +61,13 @@ static int graphics_draw(HostCall *call, int width, int height, int count, int a
     if (width > maximum || height > maximum || attributes > locations) return -ERANGE;
     int status = graphics_program(call, attributes);
     if (status) return status;
-    GLuint framebuffer, array, buffer;
+    GLuint framebuffer;
     glGenFramebuffers(1, &framebuffer);
     glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
     graphics_attachment(GL_COLOR_ATTACHMENT0, GL_RGBA8, width, height);
     graphics_attachment(GL_DEPTH_ATTACHMENT, GL_DEPTH_COMPONENT32F, width, height);
     if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) return -EIO;
-    glGenVertexArrays(1, &array);
-    glBindVertexArray(array);
-    glGenBuffers(1, &buffer);
-    glBindBuffer(GL_ARRAY_BUFFER, buffer);
-    KVLangSlice vertices = call->inputs[2].value.body;
-    glBufferData(GL_ARRAY_BUFFER, vertices.length, vertices.data, GL_STATIC_DRAW);
-    for (int attribute = 0; attribute < attributes; ++attribute) {
-        glEnableVertexAttribArray(attribute);
-        glVertexAttribPointer(attribute, 3, GL_FLOAT, GL_FALSE, attributes * 3 * sizeof(float),
-                              (const void *)(attribute * 3 * sizeof(float)));
-    }
+    graphics_geometry(call->inputs[2].value.body, attributes);
     glViewport(0, 0, width, height);
     glDisable(GL_DITHER);
     glEnable(GL_DEPTH_TEST);
@@ -164,6 +95,7 @@ static int rwkernel_opengl_drawtriangles(HostCall *call) {
         return -EINVAL;
     }
     if (call->inputs[3].value.body.length != 16 * sizeof(float)) return -EINVAL;
+    if (call->window->handle) return -EBUSY;
     GraphicsContext graphics;
     status = graphics_open(&graphics);
     if (status) return status;

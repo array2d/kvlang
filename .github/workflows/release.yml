@@ -52,6 +52,7 @@ jobs:
           cmake --install build/runtimec3 --prefix "$PWD/$package" --component Licenses
           cp -R rwkernel "$package/"
           cp stdlib/*.kv "$package/stdlib/"
+          cp -R stdlib/device "$package/stdlib/"
           cp -P build/kvspace/libkvspace.* "$package/lib/"
           if [[ "$RUNNER_OS" == macOS ]]; then
             cp lib/{libruntimec3,libkvlang_xvalue,libkvlanglayout,libv9}.dylib "$package/lib/"
@@ -77,7 +78,9 @@ jobs:
           kernels=(rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c)
           bin/rwkernellayout "$store" clang "${kernels[@]}"
           bin/rwkernelglsl register "$store"
-          bin/kvlanglayout stdlib/print.kv "$store" >/dev/null
+          for source in stdlib/{print,gltf,graphics}.kv stdlib/device/*.kv; do
+            bin/kvlanglayout "$source" "$store" >/dev/null
+          done
           sed 's/__SCALE__/2000/g' "$RUNNER_TEMP/cases/iops/iops.kv" | bin/kvlanglayout /dev/stdin "$store"
           bin/kvlang run "$store" /lib/test | grep -Fx 'iops a = 2000'
           bin/v9 compile "$store" /lib/_abs

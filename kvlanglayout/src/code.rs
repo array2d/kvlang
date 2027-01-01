@@ -10,6 +10,7 @@ use super::ffi::Kv;
 use super::{builtin, crash_resume, ffi, keytree, kvkind, lower, parser};
 
 pub fn init_dirs(kv: &mut Kv) -> Result<(), String> {
+    kv.mkindex("/device/")?;
     kv.mkindex("/lib/")?;
     kv.mkindex("/vthread/")?;
     if kv.get_one("/vthread/‥nextvid").is_empty() {
