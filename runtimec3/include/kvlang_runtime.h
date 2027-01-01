@@ -125,8 +125,10 @@ int vthreadanchor(void *space, uint64_t identifier, struct kvspace_anchor *threa
 int yieldvthread(KVLangRuntime *runtime, uint64_t identifier);
 int claimvthread(KVLangRuntime *runtime, uint64_t identifier);
 int interruptvthread(KVLangRuntime *runtime, uint64_t identifier, int status);
-int bindhostcall(KVLangRuntime *runtime, uint64_t identifier, KVLangSlice *name, uint16_t *reads, uint16_t *writes);
-int bindhostoperand(KVLangRuntime *runtime, uint64_t identifier, int column, KVLangSlot *operand, KVLangBinding *binding);
+typedef struct KVLangHostRequest KVLangHostRequest;
+typedef int (*KVLangHostBinder)(void *context, KVLangHostRequest *request, KVLangSlice name, uint16_t reads, uint16_t writes);
+int bindhostcall(KVLangRuntime *runtime, uint64_t identifier, KVLangHostBinder bind, void *context);
+int bindhostoperand(KVLangHostRequest *request, int column, KVLangSlot *operand, KVLangBinding *binding);
 int completehostcall(KVLangRuntime *runtime, uint64_t identifier, int status);
 int runvthread(KVLangRuntime *runtime, uint64_t identifier);
 int runvthreaduntilcall(KVLangRuntime *runtime, uint64_t identifier);

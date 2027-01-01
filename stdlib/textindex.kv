@@ -1,0 +1,43 @@
+lib textindex/ {
+    def Index/ {
+        children/:'[2]int64'int64 = {}
+        nodecount:int64 = 0
+        positions/:'int64'int64 = {}
+        texts/:'[int64]'[]char/utf32 = {}
+        count:int64 = 0
+    }
+
+    def find(*textindex/Index/ #index, *[]char/utf32 #text) -> (*int64 #position) {
+        *position = -1
+        node:int64 = 0
+        for (character in *text) {
+            edge:[2]int64 = [node, string/_ord(character)]
+            if ((*index)/children/{edge} == None) { return }
+            node = (*index)/children/{edge}
+        }
+        if ((*index)/positions/{node} != None) {
+            *position = (*index)/positions/{node}
+        }
+    }
+
+    def insert(*[]char/utf32 #text) -> (*textindex/Index/ #index, *int64 #position, *bool #inserted) {
+        node:int64 = 0
+        for (character in *text) {
+            edge:[2]int64 = [node, string/_ord(character)]
+            if ((*index)/children/{edge} == None) {
+                (*index)/nodecount = (*index)/nodecount + 1
+                (*index)/children/{edge} = (*index)/nodecount
+            }
+            node = (*index)/children/{edge}
+        }
+        *inserted = (*index)/positions/{node} == None
+        if (!*inserted) {
+            *position = (*index)/positions/{node}
+            return
+        }
+        *position = (*index)/count
+        (*index)/positions/{node} = *position
+        (*index)/texts/{*position} = *text
+        (*index)/count = *position + 1
+    }
+}

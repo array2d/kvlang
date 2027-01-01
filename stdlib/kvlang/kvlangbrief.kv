@@ -197,8 +197,8 @@ def main() -> () {
 
 ## 按需查阅
 
-- 只在终端输入时给出提示，用 `if (stdio/_isterminal(0)) { stdio/printerror(prompt) }`。再用 `(line:[]char/utf32, hasline:bool) = stdio/_readline()` 读一行。空行的 `hasline` 为 `true`，输入结束时为 `false`。
-- `data:[]uint8 = stdio/_readbytes(65536)` 从标准输入读一块字节。短读后继续，`xvalue/_bodylen(data) == 0` 才结束。`print(data)` 原样写出。
+- 加载 `stdlib/input.kv` 与 `stdlib/print.kv` 后，只在终端输入时给出提示，用 `if (stdio/isterminal(0)) { stdio/printerror(prompt) }`。再用 `(line:[]char/utf32, hasline:bool) = readline()` 读一行。空行的 `hasline` 为 `true`，输入结束时为 `false`。
+- `data:[]uint8 = readbytes(65536)` 从标准输入读一块字节。短读后继续，`xvalue/_bodylen(data) == 0` 才结束。`print(data)` 原样写出。
 - `stdio/printerror` 和 `stdio/printerrorln` 写标准错误，分隔和换行规则分别与 `print` 和 `println` 相同。`stdio/_printf("%03d", 9)` 向标准输出写入 `009`。
 - `if` 可接 `else if` 和 `else`。循环支持 `break` 和 `continue`。
 - 整数用 `_abs(value)`、`_min(left, right)`、`_max(left, right)`。浮点用 `_pow(base, exponent)`、`_exp(value)`、`_log(value)`。时间戳用 `timestamp:int64 = time/_now()`，单位为纳秒。
@@ -207,7 +207,7 @@ def main() -> () {
 - `kvlang/_vet(source)` 检查源码，成功返回 `"ok"`。`kvlang/_format(source)` 格式化，在声明了写参 `/lib/` 的函数内，用 `(/lib/, status:[]char/utf32) = kvlang/_layout(source)` 将源码布局到当前 KVSpace。`definition/:map = kvlang/_function("main")` 读取已布局的函数定义。`kvlang/_printstack(vthread/_vid())` 返回当前调用栈。
 - 宿主文件接口用 `bytes:[]uint8 = networld/fs/_read(path, start, length)` 和 `written:int64 = networld/fs/_write(path, bytes)`，以字节计数。用 `text:[]char/utf8 = ndarray/_reinterpret(bytes)` 读取 UTF-8 编码的字节。
 - `(status:uint8, output:[]char/utf32, _) = networld/proc/_exec(arguments/, environment/)` 运行宿主程序并捕获标准输出。两个输入都用 `'[int64]'[]char/utf32` 位置型 map，`arguments/0` 是程序名。
-- `response:[]char/utf32 = http/_call(method, header, url, body)` 的四个读参均为 `[]char/utf32`。
+- 加载 `string.kv`、`net.kv`、`tcp.kv`、`http.kv` 后，`response/:http/Response/ = http/call(method, headers, url, body)` 读取四个 `[]char/utf32` 键。用 `response/status` 判断状态，`response/body` 保留原始字节，`http/text(response/body)` 将 UTF-8 正文转为字符串。
 - 标准库的普通函数需另外布局，例如先加载 `stdlib/math.kv` 才能调用 `math/gcd`，先加载 `stdlib/string.kv` 才能调用 `string/contains`。
 
 ## 本地运行

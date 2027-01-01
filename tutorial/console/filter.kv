@@ -8,7 +8,7 @@ lib console/ {
         pattern:[]char/utf32 = (*arguments)/0
         *exitcode = 1
         while (true) {
-            (line:[]char/utf32, hasline:bool) = stdio/_readline()
+            (line:[]char/utf32, hasline:bool) = readline()
             if (!hasline) { break }
             if (string/contains(line, pattern)) {
                 println(line)

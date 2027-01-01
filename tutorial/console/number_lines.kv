@@ -7,7 +7,7 @@ lib console/ {
         }
         number:int64 = 1
         while (true) {
-            (line:[]char/utf32, hasline:bool) = stdio/_readline()
+            (line:[]char/utf32, hasline:bool) = readline()
             if (!hasline) { break }
             println(number, line)
             number = number + 1

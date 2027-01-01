@@ -24,14 +24,44 @@ def prepare(store):
         result = subprocess.run([ROOT / "bin/kvlanglayout", source, store], input=content, capture_output=True, timeout=20)
         assert result.returncode == 0, result
 
-    for source in [ROOT / "stdlib/print.kv", ROOT / "stdlib/string.kv", *sorted(DIRECTORY.glob("*.kv"))]:
+    for name in ("print", "input", "string", "arguments", "textindex"):
+        layout(ROOT / "stdlib" / (name + ".kv"))
+    for source in sorted(DIRECTORY.glob("*.kv")):
         layout(source)
     layout("/dev/stdin", b"""
+def parse_arguments(*'[int64]'[]char/utf32 #arguments) -> (*uint8 #exitcode) {
+    definitions/:'[int64]'[]char/utf32 = {"--label=", "--quiet"}
+    (options/:'[int64]'[]char/utf32, positional/:'[int64]'[]char/utf32,
+        diagnostic:[]char/utf32) = arguments/parse(*arguments/, definitions/)
+    if (!string/empty(diagnostic)) {
+        stdio/printerrorln(diagnostic)
+        *exitcode = 2
+        return
+    }
+    if (options/0 != None) { println("label", options/0) }
+    if (options/1 != None) { println("quiet") }
+    index:int64 = 0
+    while (index < kvspace/_listlen(positional/)) {
+        println("positional", positional/{index})
+        index = index + 1
+    }
+    *exitcode = 0
+}
+def text_positions() -> () {
+    index/:textindex/Index/ = {}
+    while (true) {
+        (text:[]char/utf32, hasline:bool) = readline()
+        if (!hasline) { break }
+        previous:int64 = textindex/find(index/, text)
+        (index/, position:int64, inserted:bool) = textindex/insert(text)
+        println(previous, position, inserted, textindex/find(index/, text), index/count, index/texts/{position})
+    }
+}
 def terminal_descriptor() -> (*uint8 #descriptor) {
     *descriptor = 3
-    if (stdio/_isterminal(0)) { *descriptor = 0 }
-    if (stdio/_isterminal(1)) { *descriptor = 1 }
-    if (stdio/_isterminal(2)) { *descriptor = 2 }
+    if (stdio/isterminal(0)) { *descriptor = 0 }
+    if (stdio/isterminal(1)) { *descriptor = 1 }
+    if (stdio/isterminal(2)) { *descriptor = 2 }
 }
 def numbers(*'[int64]'[]char/utf32 #arguments) -> () {
     for (text in *arguments/) {
@@ -46,15 +76,15 @@ def numbers(*'[int64]'[]char/utf32 #arguments) -> () {
     println(last, highest)
 }
 def mixed_input() -> () {
-    (first:[]char/utf32, present:bool) = stdio/_readline()
-    data:[]uint8 = stdio/_readbytes(3)
-    (last:[]char/utf32, more:bool) = stdio/_readline()
+    (first:[]char/utf32, present:bool) = readline()
+    data:[]uint8 = readbytes(3)
+    (last:[]char/utf32, more:bool) = readline()
     println(present, first)
     print(data)
     println(more, last)
 }
 def read_then_run() -> (*uint8 #exitcode) {
-    (first:[]char/utf32, present:bool) = stdio/_readline()
+    (first:[]char/utf32, present:bool) = readline()
     println(present, first)
     arguments/:'[int64]'[]char/utf32 = {"cat"}
     environment/:'[int64]'[]char/utf32 = {}
@@ -62,7 +92,7 @@ def read_then_run() -> (*uint8 #exitcode) {
 }
 def invalid_limit(*'[int64]'[]char/utf32 #arguments) -> () {
     (limit:int64, valid:bool) = string/parseint64((*arguments)/0, 10)
-    print(stdio/_readbytes(limit))
+    print(readbytes(limit))
 }
 """)
 
@@ -149,17 +179,39 @@ def byte_streams(run, directory):
     expected = b"true first\n\xff\0A" + "true 尾\n".encode()
     check([*run, "/lib/mixed_input"], data=data, output=expected)
     check([*run, "/lib/read_then_run"], data=data, output=b"true first\n" + data.split(b"\n", 1)[1])
-    for count in [1, 2]:
+    for count in [1, 2, 5, 8]:
         pause_input([*run, "/lib/mixed_input"], count, data, expected)
     for limit in ["0", "-1"]:
         invalid = subprocess.run([*run, "/lib/invalid_limit", limit], input=b"data", capture_output=True, timeout=10)
-        assert invalid.returncode == 1 and not invalid.stdout and b"/lib/invalid_limit/.text/" in invalid.stderr, invalid
+        assert invalid.returncode == 1 and not invalid.stdout and b"/lib/readbytes/.text/" in invalid.stderr, invalid
     with open(os.devnull, "wb") as write_only:
         failed = subprocess.run(copy, stdin=write_only, capture_output=True, timeout=10)
-        assert failed.returncode == 1 and not failed.stdout and b"/lib/console/copy_bytes/.text/" in failed.stderr, failed
+        assert failed.returncode == 1 and not failed.stdout and b"/lib/readbytes/.text/" in failed.stderr, failed
+
+
+def arguments(run):
+    parse = [*run, "/lib/parse_arguments"]
+    check([*parse, "--quiet", "--label=two=words", "empty", "", "--", "--quiet"],
+          output=b"label two=words\nquiet\npositional empty\npositional \npositional --quiet\n")
+    check([*parse, "--label", "--quiet"], output=b"label --quiet\n")
+    check([*parse, "--label="], output=b"label \n")
+    check([*parse, "--label", "-1", "-", "--", ""], output=b"label -1\npositional -\npositional \n")
+    for original, reason in [
+        (["--bad/option"], "unknown option --bad/option"),
+        (["--quiet", "--quiet"], "duplicate option --quiet"),
+        (["--quiet=yes"], "unexpected value for --quiet"),
+        (["--label"], "missing value for --label"),
+    ]:
+        check([*parse, *original], status=2, error=(reason + "\n").encode())
 
 
 def text_streams(run):
+    positions = [*run, "/lib/text_positions"]
+    check(positions, data=b"\na/b\na\n\na/b\n",
+          output=b"-1 0 true 0 1 \n-1 1 true 1 2 a/b\n-1 2 true 2 3 a\n0 0 false 0 3 \n1 1 false 1 3 a/b\n")
+    shared = "🍐".encode() * 4096
+    check(positions, data=shared + b"\n" + shared + b"\0\n" + shared + b"\n",
+          output=b"-1 0 true 0 1 " + shared + b"\n-1 1 true 1 2 " + shared + b"\0\n0 0 false 0 2 " + shared + b"\n")
     tail = [*run, "/lib/console/tail"]
     usage = b"usage: tail [--lines=N | --lines N | --help]\n"
     check(tail)
@@ -169,6 +221,8 @@ def text_streams(run):
     check([*tail, "--lines=0"], data=b"unused")
     check([*tail, "--lines=9223372036854775807"], data=b"one\n\ntwo", output=b"one\n\ntwo\n")
     check([*tail, "--help"], output=usage)
+    for extra in [["--lines=2", "--help"], ["--"], ["--help", "--"], ["--lines=2", "--lines=3"]]:
+        check([*tail, *extra], status=2, error=usage)
     for option in ["--lines", "--lines=", "--lines=-1", "--lines=+1", "--lines=9223372036854775808"]:
         check([*tail, option], status=2, error=usage)
 
@@ -182,6 +236,7 @@ def text_streams(run):
 
 def exercise(store, directory):
     run = [PROGRAM, "run", store]
+    arguments(run)
     byte_streams(run, directory)
     text_streams(run)
     register = [*run, "/lib/console/登记团餐"]

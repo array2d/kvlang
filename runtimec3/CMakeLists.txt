@@ -197,6 +197,22 @@ target_compile_definitions(rwkernelcuda PRIVATE $<$<BOOL:${KVLANG_CUDA}>:KVLANG_
 target_link_libraries(rwkernelcuda PRIVATE runtimec3 "${KVLANG_LAYOUT_LIBRARY}" "${KVSPACE_LIBRARY}" "${KVLANG_XVALUE_LIBRARY}")
 install(TARGETS rwkernelcuda RUNTIME DESTINATION bin COMPONENT Tools)
 
+include(FetchContent)
+function(build_http_transport)
+    set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
+    set(EVENT__LIBRARY_TYPE STATIC CACHE STRING "")
+    foreach(feature OPENSSL BENCHMARK TESTS REGRESS SAMPLES)
+        set(EVENT__DISABLE_${feature} ON CACHE BOOL "")
+    endforeach()
+    FetchContent_Declare(libevent
+        URL https://github.com/libevent/libevent/releases/download/release-2.1.13-stable/libevent-2.1.13-stable.tar.gz
+        URL_HASH SHA256=f7e9383b8c0baa81b687e5b5eecc01beefaf1b19b64151d95ed61647fe7a315c
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+    FetchContent_MakeAvailable(libevent)
+    install(FILES "${libevent_SOURCE_DIR}/LICENSE" DESTINATION share/kvlang RENAME libevent-LICENSE COMPONENT Licenses)
+endfunction()
+build_http_transport()
+
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(CURL REQUIRED IMPORTED_TARGET libcurl>=7.85.0)
 pkg_check_modules(JSON REQUIRED json-c>=0.19)
@@ -208,7 +224,7 @@ target_include_directories(kvlangrun PRIVATE "../v9/include" ${JSON_INCLUDE_DIRS
 target_compile_features(kvlangrun PRIVATE c_std_11)
 target_compile_options(kvlangrun PRIVATE -Wall -Wextra -Werror)
 target_link_directories(kvlangrun PRIVATE "${PROJECT_SOURCE_DIR}/../lib")
-target_link_libraries(kvlangrun PRIVATE runtimec3 kvlanglayout PkgConfig::CURL "${JSON_LIBRARY}"
+target_link_libraries(kvlangrun PRIVATE runtimec3 kvlanglayout event_extra_static PkgConfig::CURL "${JSON_LIBRARY}"
     "${READLINE_LIBRARY}" "${KVSPACE_LIBRARY}" "${KVLANG_XVALUE_LIBRARY}" m)
 if(KVLANG_CUDA)
     target_link_libraries(kvlangrun PRIVATE device_memory)

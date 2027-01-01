@@ -1,0 +1,57 @@
+lib arguments/ {
+    def parse(*'[int64]'[]char/utf32 #arguments, *'[int64]'[]char/utf32 #definitions) -> (
+        *'[int64]'[]char/utf32 #options, *'[int64]'[]char/utf32 #positional, *[]char/utf32 #diagnostic) {
+        *options/ = {}
+        *positional/ = {}
+        *diagnostic = ""
+        count:int64 = kvspace/_listlen(*arguments/)
+        definitioncount:int64 = kvspace/_listlen(*definitions/)
+        index:int64 = 0
+        position:int64 = 0
+        positionalonly:bool = false
+        while (index < count) {
+            argument:[]char/utf32 = (*arguments)/{index}
+            index = index + 1
+            if (positionalonly || !string/startswith(argument, "-") || string/eq(argument, "-")) {
+                (*positional)/{position} = argument
+                position = position + 1
+                continue
+            }
+            if (string/eq(argument, "--")) {
+                positionalonly = true
+                continue
+            }
+            (name:[]char/utf32, value:[]char/utf32, attached:bool) = string/cut(argument, "=")
+            valuedname:[]char/utf32 = name + "="
+            option:int64 = 0
+            requiresvalue:bool = false
+            while (option < definitioncount) {
+                definition:[]char/utf32 = (*definitions)/{option}
+                requiresvalue = string/eq(definition, valuedname)
+                if (requiresvalue || string/eq(definition, name)) { break }
+                option = option + 1
+            }
+            if (option == definitioncount) {
+                *diagnostic = "unknown option " + name
+                return
+            }
+            if ((*options)/{option} != None) {
+                *diagnostic = "duplicate option " + name
+                return
+            }
+            if (attached && !requiresvalue) {
+                *diagnostic = "unexpected value for " + name
+                return
+            }
+            if (!attached && requiresvalue) {
+                if (index == count) {
+                    *diagnostic = "missing value for " + name
+                    return
+                }
+                value = (*arguments)/{index}
+                index = index + 1
+            }
+            (*options)/{option} = value
+        }
+    }
+}

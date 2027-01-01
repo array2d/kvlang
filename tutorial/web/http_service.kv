@@ -1,0 +1,54 @@
+lib web/ {
+    def route(*[]char/utf32 #method, *[]char/utf32 #target) -> (
+        *int64 #status, *[]char/utf32 #headers, *[]char/utf32 #message, *bool #echo
+    ) {
+        *echo = false
+        if (http/pathmatches(*target, "/health")) {
+            if (string/eq(*method, "GET") || string/eq(*method, "HEAD")) {
+                *status = 200
+                *headers = "Content-Type: text/plain"
+                *message = "ok"
+                return
+            }
+            *headers = "Content-Type: text/plain\nAllow: GET, HEAD"
+        } else {
+            if (!http/pathmatches(*target, "/echo")) {
+                *status = 404
+                *headers = "Content-Type: text/plain"
+                *message = "not found"
+                return
+            }
+            if (string/eq(*method, "POST")) {
+                *status = 200
+                *headers = "Content-Type: application/octet-stream"
+                *message = ""
+                *echo = true
+                return
+            }
+            *headers = "Content-Type: text/plain\nAllow: POST"
+        }
+        *status = 405
+        *message = "method not allowed"
+    }
+
+    def serve(*'[int64]'[]char/utf32 #arguments) -> () {
+        (count:int64, valid:bool) = string/parseint64((*arguments)/0, 10)
+        _assert(valid && count > 0)
+        server:int64 = http/listen("127.0.0.1", 0)
+        (address:[]char/utf32, port:int64) = net/localaddress(server)
+        println(address, port)
+        while (count > 0) {
+            (identifier:int64, method:[]char/utf32, target:[]char/utf32,
+                _, body:[]uint8) = http/_readrequest(server)
+            (status:int64, headers:[]char/utf32, message:[]char/utf32,
+                echo:bool) = web/route(method, target)
+            if (echo) {
+                http/_writeresponse(identifier, status, headers, body)
+            } else {
+                http/_writeresponse(identifier, status, headers, message)
+            }
+            count = count - 1
+        }
+        net/close(server)
+    }
+}
