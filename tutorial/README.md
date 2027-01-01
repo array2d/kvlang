@@ -99,6 +99,10 @@ wave:[]uint8 = networld/fs/_read(path, 0, networld/fs/_size(path))
 
 读[主循环](3d/islands/play.kv)时，先看 `window/poll()` 怎样写入 `/device/`，再看[角色控制](3d/islands/controls.kv)怎样读取同一帧的键盘和鼠标。最后从[资源加载](3d/islands/assets.kv)跟到[镜头](3d/islands/camera.kv)与[逐帧绘制](3d/islands/draw.kv)。[游戏说明](3d/islands/)列出了设备键、模型格式和验收方法。
 
+### 从动作到短片
+
+[满城星火](3d/starlight/)用 KVLang 编排一段 24 秒的独舞。先验证 v9 融合前后的五组运动数据，再用 Blender 检查蓝燕落指、裙摆与发带的接触，最后渲染七个镜头。
+
 ### 画出第一帧
 
 按[构建说明](../README_CN.md#quick-start从源码)构建后，在仓库根目录执行。标准输出只写 PNG，标准错误显示实际渲染设备名。前两幅图使用相同的颜色插值程序，第三幅图换用曲面着色器。
