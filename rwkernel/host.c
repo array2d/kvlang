@@ -717,7 +717,7 @@ int main(int count, char **arguments) {
 #endif
         return 2;
     }
-    if (invocation.limited) setbuf(stdin, NULL);
+    setbuf(stdin, NULL);
     KVLangRuntime runtime = {0};
     invocation.compiler = (KVLangV9Compiler){
         .library = kvlangLayoutOpenLibrary(arguments[2], &runtime.kvspace),

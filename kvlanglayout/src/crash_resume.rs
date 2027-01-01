@@ -74,6 +74,7 @@ const OPAQUE: OpSpec = OpSpec {
 pub const OP_TABLE: &[(&str, OpSpec)] = &[
     ("stdio/isterminal", VOLATILE),
     ("stdio/printf", NO_WRITE),
+    ("stdio/readbytes", VOLATILE),
     ("stdio/readline", VOLATILE),
     ("stdio/write", NO_WRITE),
     ("stdio/writeerror", NO_WRITE),
