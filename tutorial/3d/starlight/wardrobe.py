@@ -44,6 +44,7 @@ def mantle(parent):
         extent=.21-.019*level+.011*ruffle
         radius=.048+(extent-.048)*u
         height=.331-.064*u-.044*u**2+.017*level-.017*u**3*ruffle
+        height-=(.072+.018*np.cos(a))*(1.-u*u)**2
         height+=.0045*u*np.cos(16*a)
         points=xyz(radius*np.sin(a),-(.052+.080*u)*np.cos(a),height+.019*u*np.cos(a))
         grid("Scalloped capelet",parent,surface,points,True,True)
@@ -58,16 +59,9 @@ def mantle(parent):
         detail.rotation_euler=(.40,0,a*.88)
 
 def bodice(parent):
-    lathe("Fitted jacket",parent,ivory,[(.117,-.012,.108),(.101,.041,.090),(.105,.09,.093),(.129,.167,.104),(.149,.215,.101),(.152,.254,.089),(.062,.301,.061)])
+    lathe("Fitted jacket",parent,ivory,[(.117,-.012,.108),(.101,.041,.090),(.105,.09,.093),(.129,.167,.104),(.149,.215,.101),(.151,.242,.089),(.098,.249,.074),(.042,.252,.039),(.001,.251,.001)])
     lathe("Silk sash",parent,berry,[(.125,-.015,.114),(.122,.0,.113),(.109,.025,.103)])
     oval("Sash border",parent,thread,.109,.103,.025,.0018)
-    lathe("Collar",parent,ivory,[(.071,.273),(.056,.32),(.049,.367)])
-    u=np.linspace(0,1,13)[:,None]
-    a=circle(132)[None,:]
-    radius=.061+.012*u+.007*u*np.cos(25*a)
-    position=polar(radius,a,.298+u*(.056+.008*np.sin(a*25))-.01*np.cos(a))
-    grid("Lace collar",parent,chiffon,position,True)
-    arc("Lace edge",parent,pearl,[position[-1]],.0017,cyclic=True)
     for side in [-1,1]:
         for sign in [-1,1]:
             seam=place("Bodice panel",parent)

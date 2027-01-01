@@ -20,11 +20,28 @@ def move_leg(item,hip,ankle,turn):
     update(item,points[:,None]+polar(radius[:,None],circle(24)[None,:],0.))
     return points[[9,3]]
 
+def anchor_neck(portrait,head):
+    rest=head.parent.matrix_basis @ head.matrix_basis
+    points=np.empty((len(portrait.data.vertices),3),np.float32)
+    portrait.data.vertices.foreach_get("co",points.ravel())
+    x,y,z=(points*np.asarray(rest.to_scale())+np.asarray(rest.translation)).T
+    level=np.clip((.36-z+.38*y)/.041,0.,1.)
+    level*=np.clip((.080-np.hypot(x,y))/.021,0.,1.)
+    weight=np.rint(255*level**2*(3.-2.*level)).astype(np.uint8)
+    binding=portrait.vertex_groups.new(name="Neckline")
+    for step in np.unique(weight[weight>0]):
+        binding.add(np.flatnonzero(weight==step).tolist(),float(step)/255.,"REPLACE")
+    rest.translation.z-=.030
+    anchor=portrait.modifiers.new("Neckline","HOOK")
+    anchor.object=head.parent.parent
+    anchor.matrix_inverse=rest
+    anchor.vertex_group=binding.name
+
 def performance(head, path):
     with bpy.data.libraries.load(str(path.resolve()), link=True) as (library, cast):
         cast.meshes = ["Portrait"]
     mesh, = cast.meshes
-    place("Portrait", head, mesh)
+    portrait=place("Portrait",head,mesh)
     source = mesh.library
     mesh.make_local()
     for material in mesh.materials:
@@ -33,6 +50,7 @@ def performance(head, path):
         asset.make_local()
     assert not source.users_id
     bpy.data.batch_remove(ids=[source])
+    anchor_neck(portrait,head)
     shapes = mesh.shape_keys
     shapes.animation_data_clear()
     blink, horizontal, vertical, smile, wonder = [shapes.key_blocks[name] for name in
@@ -61,7 +79,8 @@ class Andor:
                 hairband(self.head)
             else:
                 self.expression=portrait(self.head)
-                lathe("Neck",self.neck,skin,[(.047,-.060),(.036,-.008),(.040,.034)])
+                throat=lathe("Neck",self.head,skin,[(.047,-.165),(.036,-.116),(.040,-.053)])
+                anchor_neck(throat,self.head)
                 hairstyle(self.head)
         with collection("Golden braids and ribbons"):
             self.hair=Tresses(motion)
