@@ -7,6 +7,7 @@ import { renderKvDoc } from "./kvdoc";
 const english = new URLSearchParams(location.search).get("lang") === "en";
 const home = english ? "/" : "/zh/";
 document.documentElement.lang = english ? "en" : "zh-CN";
+if (english) document.querySelector(".projects summary span")!.textContent = " projects";
 document.querySelector<HTMLAnchorElement>(".brand")!.href = home;
 for (const [section, label] of Object.entries({ kvtree: "KVTree", contributors: "Contributors", sponsors: "Sponsors" })) {
   const link = document.querySelector<HTMLAnchorElement>("#" + section)!;

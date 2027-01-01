@@ -25,10 +25,16 @@
       <div class="container top">
         <a class="brand" href="/zh/"><img src="/img/kvlang-mark.svg" alt="" width="34" height="34" />kvlang</a>
         <nav>
-          <button id="directory" type="button" aria-controls="sidebar" aria-expanded="false">目录</button>
-          <a id="kvtree" href="/zh/kvtree/">KVTree</a>
-          <a id="contributors" href="/zh/contributors/">贡献者</a>
-          <a id="sponsors" href="/zh/sponsors/">赞助者</a>
+          <div class="library-links">
+            <button id="directory" type="button" aria-controls="sidebar" aria-expanded="false">目录</button>
+            <a id="kvtree" href="/zh/kvtree/">KVTree</a>
+            <a id="contributors" href="/zh/contributors/">贡献者</a>
+            <a id="sponsors" href="/zh/sponsors/">赞助者</a>
+          </div>
+          <details class="projects">
+            <summary>KVSpace<span> 系列</span></summary>
+            <div class="panel">{{KVSPACE_PROJECTS}}</div>
+          </details>
           <a id="language" href="/stdlib/?lang=en">English</a>
           <button id="theme" type="button" aria-label="切换深色模式">◐</button>
         </nav>

@@ -304,11 +304,13 @@ const orderPrograms = [
   ["fr", "Français", "traiter_les_commandes"],
   ["ru", "Русский", "обработать_заказы"],
 ].map(([language, name, entry]) => {
-  const source = examples.find(block => block.startsWith(`def ${entry}()`));
+  const source = examples.find(block => block.startsWith(`def ${entry}(`));
   if (!source || !chineseReadme.includes(source)) throw new Error(`Check ${entry} in both READMEs`);
-  const [workflow, shipping] = source.split(/\n\n(?=def )/);
-  if (!shipping) throw new Error(`Missing shipping function for ${entry}`);
-  return { language, name, workflow, shipping };
+  const [workflow, shipping, verification] = source.split(/\n\n(?=def )/);
+  const start = workflow.indexOf("{");
+  if (start < 0 || !verification) throw new Error(`Incomplete order example for ${entry}`);
+  const signature = workflow.slice(0, start).trimEnd();
+  return { language, name, signature, implementation: workflow.slice(start), shipping, verification };
 });
 const navigation = readFileSync(join(TEMPLATES, "navigation.html"), "utf8");
 function renderPage(section, locale) {

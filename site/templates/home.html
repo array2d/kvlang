@@ -85,8 +85,25 @@
           {{#each orderPrograms}}
           <div class="program" role="tabpanel" lang="{{ language }}" tabindex="0" id="program-{{ language }}"
             aria-labelledby="tab-{{ language }}" {{ hidden }}>
-            <pre class="code" data-kvlang><code>{{ workflow }}</code></pre>
-            <pre class="code" data-kvlang><code>{{ shipping }}</code></pre>
+            <div class="contract">
+              <h3 lang="{{ meta.lang }}">{{ home.workflow.signature }}</h3>
+              <pre class="code" data-kvlang><code>{{ signature }}</code></pre>
+              <p lang="{{ meta.lang }}">{{ home.workflow.constraints }}</p>
+            </div>
+            <div class="implementation">
+              <div>
+                <h3 lang="{{ meta.lang }}">{{ home.workflow.implementation }}</h3>
+                <pre class="code" data-kvlang><code>{{ implementation }}</code></pre>
+              </div>
+              <div>
+                <h3 lang="{{ meta.lang }}">{{ home.workflow.shipping }}</h3>
+                <pre class="code" data-kvlang><code>{{ shipping }}</code></pre>
+              </div>
+            </div>
+            <details>
+              <summary lang="{{ meta.lang }}">{{ home.workflow.verification }}</summary>
+              <pre class="code" data-kvlang><code>{{ verification }}</code></pre>
+            </details>
           </div>
           {{/each}}
         </div>
@@ -94,6 +111,7 @@
 
       <section id="foundation">
         <h2>{{ home.foundation.title }}</h2>
+        <p class="section-lead">{{{ home.foundation.lead }}}</p>
         <div class="feature signature panel">
           <p>{{{ home.foundation.body }}}</p>
           <pre class="code" data-kvlang><code>{{ home.foundation.code }}</code></pre>
@@ -102,6 +120,7 @@
 
       <section id="targets">
         <h2>{{ home.targets.title }}</h2>
+        <p class="section-lead">{{ home.targets.lead }}</p>
         <div class="eco-text">
           {{#each home.targets.items}}
           <div>

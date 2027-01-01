@@ -85,6 +85,7 @@ summary.dir-name:hover {
 .file-heading a, #source { flex: none; font-size: 14px; color: var(--accent); }
 #source, #directory { border: 1px solid var(--border); padding: 5px 10px; border-radius: 6px; }
 #directory { display: none; }
+.library-links { display: contents; }
 h1.doc-title { flex: 1; font: 600 18px/1.5 ui-monospace, monospace; letter-spacing: -.02em; }
 .doc-title a { font: inherit; }
 .guide { padding-inline-start: 20px; line-height: 2.2; }
@@ -145,12 +146,8 @@ code.inline {
   .file-heading { flex-wrap: wrap; gap: 8px 18px; }
   .doc-title { min-width: 100%; }
   .dir-name, .file a { padding-block: 8px; }
-}
-
-@media (max-width: 520px) {
-  .top { display: grid; grid-template-columns: auto 1fr auto auto; height: auto; gap: 4px 12px; padding: 8px 0; }
+  .top { display: grid; grid-template-columns: 1fr auto auto auto; height: auto; gap: 4px 12px; padding: 8px 0; }
   .top nav { display: contents; }
-  #directory { justify-self: end; }
-  #kvtree, #contributors, #sponsors { grid-row: 2; min-height: 30px; }
-  #sponsors { grid-column: 3 / -1; justify-self: end; }
+  .library-links { display: flex; grid-area: 2 / 1 / 3 / -1; align-items: center; justify-content: space-between; }
+  .library-links a { min-height: 30px; }
 }

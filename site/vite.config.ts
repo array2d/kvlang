@@ -6,6 +6,13 @@ import { fileURLToPath } from "node:url";
 import extension from "../extensions/kvlang/package.json";
 
 const SITE = fileURLToPath(new URL(".", import.meta.url));
+const projects = [
+  ["kvspace", "https://github.com/array2d/kvspace"],
+  ["deepx", "https://github.com/array2d/deepx"],
+  ["deepx-infer", "https://array2d.github.io/deepx-infer/"],
+  ["kvtorch", "https://array2d.github.io/kvtorch/"],
+  ["byteseek", "https://github.com/array2d/byteseek"],
+];
 const REPO = resolve(SITE, "..");
 
 function kvlangColors(): Plugin {
@@ -69,6 +76,7 @@ function info(): Record<string, string> {
   const date =
     version === "dev" ? "dev" : git(`git log -1 --format=%cs ${version}`, "dev");
   cached = {
+    KVSPACE_PROJECTS: projects.map(([name, href]) => `<a href="${href}">${name}</a>`).join(""),
     VERSION: version,
     DATE: date,
     SPEC_COUNT: String(countFiles(join(REPO, "stdlib/kvlang/spec"), ".kv")),
