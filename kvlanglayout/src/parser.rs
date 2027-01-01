@@ -1134,6 +1134,7 @@ impl Parser {
             if !self.eat(Kind::Comma) {
                 break;
             }
+            self.skip_newlines();
         }
         reads
     }
@@ -1346,11 +1347,12 @@ impl Parser {
             let mut elems = Vec::new();
             let mut fill = false;
             while self.peek().kind != Kind::RBrack && self.peek().kind != Kind::EOF {
-                if self.eat(Kind::Comma) {
+                if self.eat(Kind::Comma) || self.eat(Kind::Newline) {
                     continue;
                 }
                 if self.peek().kind == Kind::Ident && self.peek().value == "..." {
                     self.advance();
+                    self.skip_newlines();
                     fill = true;
                     break;
                 }
@@ -1438,10 +1440,12 @@ impl Parser {
                 });
             }
             self.advance();
+            self.skip_newlines();
             let args = if self.eat(Kind::RParen) {
                 Vec::new()
             } else {
                 let args = self.parse_read_list();
+                self.skip_newlines();
                 self.expect(Kind::RParen);
                 args
             };

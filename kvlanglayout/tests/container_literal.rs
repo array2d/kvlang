@@ -64,6 +64,44 @@ fn connect(dir: &TempDir) -> Kv {
 }
 
 #[test]
+fn multiline_matrices_and_arguments_preserve_slots() {
+    let (directory, result) = layout(
+        "multiline",
+        "def sample(*[2,2]float32 #matrix, *int64 #row) -> (*float32 #value) {
+             *value = (*matrix)[*row,0]
+         }
+         def first(*int64 #row) -> (*float32 #value) {
+             matrix:[2,2]float32 = [
+                 1.0, 0.0,
+                 0.0, 1.0
+             ]
+             *value = sample(
+                 matrix,
+                 *row
+             )
+         }",
+    );
+    let result = result.unwrap();
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    let mut library = connect(&directory);
+    assert_eq!(opcode(&mut library, "/lib/first", 1), "_copy");
+    assert_eq!(write_type(&mut library, "/lib/first", 1), "[2,2]float32");
+    assert_eq!(opcode(&mut library, "/lib/first", 2), "sample");
+    assert_eq!(declared(&mut library, "/lib/first", 2), (2, 1));
+}
+
+#[test]
+fn newline_does_not_supply_a_missing_argument() {
+    let (_, result) = layout(
+        "missing",
+        "def test() -> () { _assert(true,\n) }",
+    );
+    let result = result.unwrap();
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("缺少读表达式"));
+}
+
+#[test]
 fn empty_map_literal_is_map_new_with_annotated_type() {
     let (dir, out) = layout(
         "empty",
