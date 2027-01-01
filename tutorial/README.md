@@ -4,6 +4,8 @@
 
 [Web 服务](#web-服务)包含五个网络程序。用本机回环地址练习 TCP、HTTP 服务、客户端、请求头和 v9 融合，再与 Lua 和 Go 做相同负载下的对比。
 
+[音乐播放](#音乐播放)从 KVSpace 中的 WAV 字节播放单条音轨，可以独立使用，也可以放进窗口主循环。
+
 [三维图形与渲染](#三维图形与渲染)从投影、遮挡、着色器与 CUDA 网格生成，走到可用键盘和鼠标操作的[三叶结群岛](3d/islands/)。
 
 [cpu/](cpu/) 有 16 组共 271 份文件，支持解释执行和 v9 对照。[cuda/](cuda/) 有四个示例，展示 CPU 与 NVIDIA GPU 怎样协同执行。[pending/](pending/) 保留 21 份[待修复用例](#待修复用例)，按原分组单独复测。
@@ -70,6 +72,22 @@ curl -i "$base/missing"
 - [HTTP 请求头](web/http_headers.kv)用 `http/receive(server)` 取得独立请求组，按大小写无关的名称查找第一个 `X-Name`。缺失时返回 400。响应组也能调用 `http/header(response/headers, name)`。用 `http/text(response/body)` 显式解码 UTF-8。
 - [路由服务](web/http_service.kv)把请求字段直接绑定到当前帧的键，用 `_` 跳过不用的请求头。每次完整请求有独立编号，必须响应一次才可读取下一条。v9 将 `web/route`、`http/pathmatches`、`string/startswith` 和 `string/eq` 融入 `web/_route`。接收和发送各经过一次宿主调用。不同连接可同时传输，KVLang 逐个处理完整请求。
 - 服务端采用 libevent 的 HTTP/1.1 明文传输，限制请求头 64 KiB、正文 64 MiB，连接超时 15 秒。服务和连接句柄属于本次执行，不能传给另一个进程。持有句柄时暂停会报 `[active-network]`。先用 `net/close` 关闭，再暂停和恢复。
+
+## 音乐播放
+
+加载[音乐标准库](../stdlib/device/music.kv)后，在返回 `/device/` 的函数中把一个 `[]uint8` 原键交给 `music/play`。如果音频来自文件，可用已有的文件读写码把完整 WAV 读到这个键。
+
+```kv
+path:[]char/utf32 = "soundtrack.wav"
+wave:[]uint8 = networld/fs/_read(path, 0, networld/fs/_size(path))
+/device/ = music/play(wave)
+```
+
+宿主用 SDL 在内存中解码一次，随后异步播放。每个虚拟线程同时播放一条音轨，再次调用 `play` 会从头播放新音轨。暂停用 `/device/ = music/pause()`，从原位置继续用 `/device/ = music/resume()`，提前结束用 `/device/ = music/stop()`。
+
+在主循环中用 `(/device/, active:bool) = music/playing()` 轮询。暂停和结束时 `active` 都是 `false`。线程 8 的状态保存在 `/device/music/@uint64:8/playing` 和 `/device/music/@uint64:8/paused`。自然结束后，下一次轮询会释放设备并把两个键都置为 `false`。主函数退出也会停止播放。播放或暂停期间挂起整个虚拟线程会报 `[active-music]`。
+
+运行 `python3 -B tutorial/3d/test.py --layout-only` 可在无窗口、无扬声器条件下核对播放控制、设备键、首尾采样和错误输入。
 
 ## 三维图形与渲染
 

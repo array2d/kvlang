@@ -20,7 +20,6 @@ typedef struct {
 } WindowMesh;
 
 typedef struct HostWindow {
-    uint64_t identifier;
     SDL_Window *handle;
     SDL_GLContext context;
     kvspace_anchor_t keyboard, mouse, display;
@@ -63,7 +62,7 @@ static int window_resize(HostWindow *window) {
 
 static int device_directory(HostCall *call, const kvspace_anchor_t *root, const char *name, kvspace_anchor_t *anchor) {
     char path[80];
-    int length = snprintf(path, sizeof path, "%s/@uint64:%" PRIu64 "/", name, call->window->identifier);
+    int length = snprintf(path, sizeof path, "%s/@uint64:%" PRIu64 "/", name, call->identifier);
     int status = kvspaceMakeIndex(call->space, path, length, root, KVSPACE_TEXT_STRICT);
     if (status) return status;
     return kvspaceAnchorOf(call->space, path, length, root, KVSPACE_TEXT_STRICT, anchor);

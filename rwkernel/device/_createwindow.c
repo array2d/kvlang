@@ -16,7 +16,6 @@ static int rwkernel_device_createwindow(HostCall *call) {
     if (!status) status = device_directory(call, &root, "mouse", &window->mouse);
     if (!status) status = device_directory(call, &root, "window", &window->display);
     if (status) return status;
-    SDL_SetMainReady();
     if (SDL_InitSubSystem(SDL_INIT_VIDEO)) goto unavailable;
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
 #ifdef __APPLE__
