@@ -23,10 +23,11 @@ jobs:
           export DYLD_FALLBACK_LIBRARY_PATH="$PWD/lib:$PWD/lib/kvspace:/usr/local/lib:/usr/lib"
           cargo test --locked --manifest-path kvlanglayout/Cargo.toml
           cargo test --locked --manifest-path rwkernellayout/Cargo.toml
-      - name: Test console programs and check CUDA layout without a GPU
+      - name: Test console and web programs and check CUDA layout without a GPU
         run: |
           python3 -B -m unittest tutorial.test
           python3 -B tutorial/console/test.py
+          python3 -B tutorial/web/test.py
           python3 -B tutorial/cuda/test.py --layout-only --v9
       - name: Compare interpreted and compiled scalar calls
         run: |
@@ -1787,7 +1788,6 @@ jobs:
             if bin/kvlang run "$store" "/lib/$invalid"; then exit 1; fi
           done
           python3 -B - <<'PY'
-          import http.server
           import shutil
           import json
           import math
@@ -2393,24 +2393,6 @@ jobs:
            println(code,output,errors)
           }""")
           assert run().stdout=="7 hello problem\n"
-          class Echo(http.server.BaseHTTPRequestHandler):
-              def do_POST(self):
-                  self.send_response(400 if self.path == "/error" else 200)
-                  self.end_headers()
-                  self.wfile.write(self.headers["X-Test"].encode()+self.rfile.read(int(self.headers["Content-Length"])))
-          with http.server.HTTPServer(('127.0.0.1',0), Echo) as server:
-              threading.Thread(target=server.handle_request,daemon=True).start()
-              layout("""def test() -> () {
-              response:[]char/utf32 = http/_call("POST","X-Test: local","http://127.0.0.1:PORT/", "hello")
-              println(response)
-          }""".replace("PORT",str(server.server_port)))
-              assert run().stdout.strip()=='localhello'
-              threading.Thread(target=server.handle_request,daemon=True).start()
-              layout(r"""def test() -> () {
-                  response:[]char/utf32 = http/_call("POST","X-Test: local","http://127.0.0.1:PORT/error","A\0B")
-                  println(response)
-              }""".replace("PORT",str(server.server_port)))
-              assert run().stdout=="(HTTP 400) localA\0B\n"
           for name in ("add","branch","goto"):
               layout("""def NAME(*int64 #value) -> (*int64 #out) { *out = *value + 1 }
               def test() -> () {

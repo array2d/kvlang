@@ -1,29 +1,121 @@
-// 欢迎加入kvspace世界
-// lib http/ —— 网络抓取标准库。rwkernel 只有 http/call(method, header, url, body)；
-// get/post/put/del/patch/head/post_json 都是 rwfunc 封装（kv 源码，可寻址/可自改）。
-// 字符串类型恒 []char/utf32（kvlang 字面量默认编码）。header 是 "K: V\nK2: V2" 原文块，
-// 空串 = 无 header；body 空串 = 无请求体。
-
 lib http/ {
-	def get(*[]char/utf32 #url) -> (*[]char/utf32 #resp) {
-		*resp = http/_call("GET", "", *url, "")
-	}
-	def post(*[]char/utf32 #url, *[]char/utf32 #body) -> (*[]char/utf32 #resp) {
-		*resp = http/_call("POST", "", *url, *body)
-	}
-	def put(*[]char/utf32 #url, *[]char/utf32 #body) -> (*[]char/utf32 #resp) {
-		*resp = http/_call("PUT", "", *url, *body)
-	}
-	def del(*[]char/utf32 #url) -> (*[]char/utf32 #resp) {
-		*resp = http/_call("DELETE", "", *url, "")
-	}
-	def patch(*[]char/utf32 #url, *[]char/utf32 #body) -> (*[]char/utf32 #resp) {
-		*resp = http/_call("PATCH", "", *url, *body)
-	}
-	def head(*[]char/utf32 #url) -> (*[]char/utf32 #resp) {
-		*resp = http/_call("HEAD", "", *url, "")
-	}
-	def post_json(*[]char/utf32 #url, *[]char/utf32 #body) -> (*[]char/utf32 #resp) {
-		*resp = http/_call("POST", "Content-Type: application/json", *url, *body)
-	}
+    def Response/ {
+        status:int64 = 0
+        headers:[]char/utf32 = ""
+        body:[]uint8
+        successful:bool = false
+    }
+
+    def success(*int64 #status) -> (*bool #result) {
+        *result = *status >= 200 && *status < 300
+    }
+
+    def lowercase(*int64 #character) -> (*int64 #result) {
+        *result = *character
+        if (*character >= 65 && *character <= 90) { *result = *character + 32 }
+    }
+
+    def header(*[]char/utf32 #headers, *[]char/utf32 #name) -> (*[]char/utf32 #value, *bool #found) {
+        length:int64 = string/_len(*headers)
+        size:int64 = string/_len(*name)
+        begin:int64 = 0
+        while (begin < length) {
+            end:int64 = begin
+            while (end < length && string/_ord(string/_char(*headers, end)) != 10) { end = end + 1 }
+            if (begin + size < end && string/_ord(string/_char(*headers, begin + size)) == 58) {
+                offset:int64 = 0
+                while (offset < size && http/lowercase(string/_ord(string/_char(*headers, begin + offset))) == http/lowercase(string/_ord(string/_char(*name, offset)))) {
+                    offset = offset + 1
+                }
+                if (offset == size) {
+                    *value = string/trim(string/_slice(*headers, begin + size + 1, end))
+                    *found = true
+                    return
+                }
+            }
+            begin = end + 1
+        }
+        *value = ""
+        *found = false
+    }
+
+    def pathmatches(*[]char/utf32 #target, *[]char/utf32 #path) -> (*bool #matches) {
+        size:int64 = string/_len(*path)
+        *matches = string/startswith(*target, *path) && (string/_len(*target) == size || string/_ord(string/_char(*target, size)) == 63)
+    }
+
+    def text(*[]uint8 #body) -> (*[]char/utf32 #value) {
+        bytes:[]char/utf8 = ndarray/_reinterpret(*body)
+        *value = string/_encode(bytes)
+    }
+
+    def request(*[]char/utf32 #method, *[]char/utf32 #headers, *[]char/utf32 #url, *[]char/utf32 #body, *int64 #milliseconds) -> (*http/Response/ #response) {
+        *response/ = {}
+        ((*response)/status, (*response)/headers, (*response)/body) = http/_transfer(*method, *headers, *url, *body, *milliseconds)
+        (*response)/successful = http/success((*response)/status)
+    }
+
+    def callbytes(*[]char/utf32 #method, *[]char/utf32 #headers, *[]char/utf32 #url, *[]uint8 #body, *int64 #milliseconds) -> (*http/Response/ #response) {
+        *response/ = {}
+        ((*response)/status, (*response)/headers, (*response)/body) = http/_transfer(*method, *headers, *url, *body, *milliseconds)
+        (*response)/successful = http/success((*response)/status)
+    }
+
+    def call(*[]char/utf32 #method, *[]char/utf32 #headers, *[]char/utf32 #url, *[]char/utf32 #body) -> (*http/Response/ #response) {
+        *response/ = http/request(*method, *headers, *url, *body, 30000)
+    }
+
+    def get(*[]char/utf32 #url) -> (*http/Response/ #response) {
+        *response/ = http/call("GET", "", *url, "")
+    }
+
+    def head(*[]char/utf32 #url) -> (*http/Response/ #response) {
+        *response/ = http/call("HEAD", "", *url, "")
+    }
+
+    def post(*[]char/utf32 #url, *[]char/utf32 #body) -> (*http/Response/ #response) {
+        *response/ = http/call("POST", "", *url, *body)
+    }
+
+    def put(*[]char/utf32 #url, *[]char/utf32 #body) -> (*http/Response/ #response) {
+        *response/ = http/call("PUT", "", *url, *body)
+    }
+
+    def patch(*[]char/utf32 #url, *[]char/utf32 #body) -> (*http/Response/ #response) {
+        *response/ = http/call("PATCH", "", *url, *body)
+    }
+
+    def delete(*[]char/utf32 #url) -> (*http/Response/ #response) {
+        *response/ = http/call("DELETE", "", *url, "")
+    }
+
+    def postjson(*[]char/utf32 #url, *[]char/utf32 #body) -> (*http/Response/ #response) {
+        *response/ = http/call("POST", "Content-Type: application/json", *url, *body)
+    }
+
+    def Request/ {
+        identifier:int64 = 0
+        method:[]char/utf32 = ""
+        target:[]char/utf32 = ""
+        headers:[]char/utf32 = ""
+        body:[]uint8
+    }
+
+    def listen(*[]char/utf32 #address, *int64 #port) -> (*int64 #server) {
+        *server = tcp/listen(*address, *port)
+        http/_attach(*server)
+    }
+
+    def receive(*int64 #server) -> (*http/Request/ #request) {
+        *request/ = {}
+        ((*request)/identifier, (*request)/method, (*request)/target, (*request)/headers, (*request)/body) = http/_readrequest(*server)
+    }
+
+    def respond(*http/Request/ #request, *int64 #status, *[]char/utf32 #headers, *[]uint8 #body) -> () {
+        http/_writeresponse((*request)/identifier, *status, *headers, *body)
+    }
+
+    def respondtext(*http/Request/ #request, *int64 #status, *[]char/utf32 #headers, *[]char/utf32 #text) -> () {
+        http/_writeresponse((*request)/identifier, *status, *headers, *text)
+    }
 }
