@@ -42,13 +42,45 @@ class Buildings:
         for surface,(points,indices) in self.parts.items():
             mesh(surface.name,None,surface,points,indices,False)
 
+def illuminate():
+    sweeps = []
+    for surface in (amber, light):
+        nodes = surface.node_tree.nodes
+        links = surface.node_tree.links
+        power = nodes["Principled BSDF"].inputs["Emission Strength"]
+        position = nodes.new("ShaderNodeNewGeometry").outputs["Position"]
+        projection = nodes.new("ShaderNodeVectorMath")
+        projection.operation = 'DOT_PRODUCT'
+        projection.inputs[1].default_value = (-.00132, -.00022, -.0045)
+        links.new(position, projection.inputs[0])
+        sweep = nodes.new("ShaderNodeMapRange")
+        sweep.interpolation_type = 'SMOOTHERSTEP'
+        links.new(projection.outputs["Value"], sweep.inputs["Value"])
+        brightness = nodes.new("ShaderNodeValToRGB")
+        curve = brightness.color_ramp
+        curve.elements[0].color = (.062, .062, .062, 1.)
+        curve.elements.new(.68).color = (1.65, 1.47, 1.22, 1.)
+        links.new(sweep.outputs["Result"], brightness.inputs["Fac"])
+        intensity = nodes.new("ShaderNodeMath")
+        intensity.operation = 'MULTIPLY'
+        intensity.inputs[1].default_value = power.default_value
+        links.new(brightness.outputs["Color"], intensity.inputs[0])
+        links.new(intensity.outputs[0], power)
+        sweeps.append(sweep)
+    def awaken(wave):
+        for sweep in sweeps:
+            sweep.inputs["From Min"].default_value = .453 - wave
+            sweep.inputs["From Max"].default_value = .472 - wave
+    return awaken
+
 def terrace():
+    terrace_lights=amber.copy()
     garden=Buildings()
     for size,depth,z,pigment in [(4.59,.18,-.028,stone),(4.635,.13,-.01,marble),(4.7,.23,-.06,balcony)]:
         lathe("Terrace",None,pigment,[(size-.035,-depth),(size,-.015),(size,z),(size-.028,z+.004),(size-.054,z+.004)],2,192)
-    for radius,z,weight,pigment in [(4.57,.001,.006,gold),(4.62,.001,.009,amber),(4.68,.0,.012,gold),
+    for radius,z,weight,pigment in [(4.57,.001,.006,gold),(4.62,.001,.009,terrace_lights),(4.68,.0,.012,gold),
                                     (4.71,.039,.048,marble),(4.71,.090,.017,antique),
-                                    (4.71,.461,.026,stone),(4.71,.492,.017,antique),(4.71,.520,.039,marble),(4.71,.557,.005,amber)]:
+                                    (4.71,.461,.026,stone),(4.71,.492,.017,antique),(4.71,.520,.039,marble),(4.71,.557,.005,terrace_lights)]:
         oval("Balustrade",None,pigment,radius,radius,z,weight)
     for index,angle in enumerate(circle(144)):
         x,y,z=polar(4.71,angle,0.)
@@ -57,7 +89,7 @@ def terrace():
             garden.column(gold,x,y,.594,.156,.054,[(1.,0.),(1.,.4),(.83,.92)],8)
             garden.column(stone,x,y,.641,.107,.050,[(1.,0.),(.57,1.)],8)
             jewel("Capstone",None,gold,(x,y,.734),.073,20)
-            garden.column(amber,x,y,.690,.076,.013,[(1.,0.),(1.,1.)],12)
+            garden.column(terrace_lights,x,y,.690,.076,.013,[(1.,0.),(1.,1.)],12)
             lamp("Lantern glow","POINT","ff9241",(x*.96,y*.96,.65),3.,.22)
         else:
             garden.column(stone,x,y,.061,.064,.408,
@@ -113,7 +145,7 @@ def sky():
     sky_dome.visible_diffuse=False
     sky_dome.visible_transmission=False
     random=np.random.default_rng(711)
-    for count,factor,pigment in [(5600,.17,cold),(390,.21,light)]:
+    for count,factor,pigment in [(5600,.17,cold),(390,.21,light.copy())]:
         z=random.uniform(.02,.98,count)
         distance=215*random.uniform(.8,1.,count)
         locations=polar(np.sqrt(1-z*z)*distance,random.uniform(0,tau,count),distance*z)

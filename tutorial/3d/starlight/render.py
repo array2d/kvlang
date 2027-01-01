@@ -99,6 +99,7 @@ def film():
     with collection("Moon and mountains"):
         kingdom.sky()
         kingdom.landscape()
+        illuminate=kingdom.illuminate()
         kingdom.atmosphere()
     with collection("Water terrace"):
         kingdom.terrace()
@@ -148,6 +149,7 @@ def film():
     camera.data.dof.aperture_blades=9
     def pose(frame):
         line=motion[frame]
+        illuminate(line[26])
         artist.pose(line,feet[frame],rings[frame])
         bpy.context.view_layer.update()
         water.pose(line)
