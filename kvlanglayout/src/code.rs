@@ -2677,7 +2677,10 @@ fn check_call_arguments(
             continue;
         }
         let raw = parameter.declared_type();
-        let result = element.as_deref().unwrap_or_else(|| lower::deref_value_type(&raw));
+        let result = match name.as_str() {
+            "_add" | "_sub" | "_mul" | "_div" | "_neg" if !instruction.operand_kind.is_empty() => &instruction.operand_kind,
+            _ => element.as_deref().unwrap_or_else(|| lower::deref_value_type(&raw)),
+        };
         let destination = slot_type(write);
         let destination = if function { &destination } else { lower::deref_value_type(&destination) };
         if destination.is_empty() {

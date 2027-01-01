@@ -2361,14 +2361,13 @@ fn specialize_inst(
         }
         return;
     }
-    if e.call_kind != ast::CallKind::Syntax {
-        return;
-    }
-    let opcode = e.op.clone();
-    let mut word = symbol::lookup(&opcode).word.to_string();
-    if word.is_empty() {
-        word = opcode.clone();
-    }
+    let word = match e.call_kind {
+        ast::CallKind::Syntax => symbol::semantic_rwkernel_name(&e.op),
+        ast::CallKind::Rwkernel if matches!(e.op.as_str(),
+            "add" | "sub" | "mul" | "div" | "neg" | "eq" | "neq" | "lt" | "le" | "gt" | "ge"
+        ) => e.op.clone(),
+        _ => return,
+    };
     if !builtin::num_op(&word) {
         return;
     }
@@ -2406,7 +2405,7 @@ fn specialize_inst(
         return;
     }
     if string_operands > 0 {
-        if word != "add" {
+        if word != "add" || e.call_kind != ast::CallKind::Syntax {
             return;
         }
         if string_operands != kinds.len() {
@@ -2429,7 +2428,7 @@ fn specialize_inst(
             return;
         }
     };
-    if word == "sub" && e.args.len() == 1 {
+    if word == "sub" && e.args.len() == 1 && e.call_kind == ast::CallKind::Syntax {
         if builtin::is_unsigned_kind(&k) {
             return;
         }

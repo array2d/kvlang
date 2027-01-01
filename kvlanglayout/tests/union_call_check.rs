@@ -276,6 +276,29 @@ fn kernel_union_result_uses_the_declared_write_slot() {
 }
 
 #[test]
+fn float32_arithmetic_keeps_one_concrete_type() {
+    let (_store, mut library) = fresh_kv("float32");
+    for source in [include_str!("../../rwkernel/_add.c"), include_str!("../../rwkernel/_eq.c")] {
+        support::declare(&mut library, source.lines().next().unwrap().strip_prefix("// ").unwrap());
+    }
+    for (operation, output) in [("_add", "float32"), ("_eq", "bool")] {
+        let source = format!("def test(*float32 #a) -> (*{output} #r) {{ *r = {operation}(*a, 2.5) }}");
+        compile(&mut library, &source).unwrap();
+        let slot = library.get_one("/lib/test/.text/@[2]int32:1,-2");
+        assert_eq!(library.langtype_of("/lib/test/.text/@[2]int32:1,-2"), "float32");
+        assert_eq!(kvkind::body(&slot), 2.5f32.to_le_bytes());
+    }
+    for (operation, output) in [
+        ("*a + *b", "float32"), ("_add(*a, *b)", "float32"), ("_add(*a, *a)", "float64"),
+        ("*a == *b", "bool"), ("_eq(*a, *b)", "bool"), ("_eq(*a, 1)", "bool"),
+    ] {
+        let source = format!("def test(*float32 #a, *float64 #b) -> (*{output} #r) {{ *r = {operation} }}");
+        let error = compile(&mut library, &source).unwrap_err();
+        assert!(error.contains("TypeError"), "{source}: {error}");
+    }
+}
+
+#[test]
 fn concatenation_requires_one_encoding() {
     let (_store, mut library) = fresh_kv("encoding");
     for left in ["ascii", "utf8", "utf32"] {

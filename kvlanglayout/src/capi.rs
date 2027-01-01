@@ -115,6 +115,7 @@ fn visit_definition(
                 Cell::Literal(kind, bytes) => {
                     let bits = match (kind, bytes) {
                         ("bool", [value]) => *value as u64,
+                        ("float32", bytes) if bytes.len() == 4 => u32::from_le_bytes(bytes.try_into().unwrap()) as u64,
                         ("int64" | "float64", bytes) if bytes.len() == 8 => u64::from_le_bytes(bytes.try_into().unwrap()),
                         _ => {
                             characters = std::borrow::Cow::Borrowed(bytes);

@@ -267,7 +267,8 @@ def compile_cuda(plan, buffers):
         if order != [*reads, write]:
             raise ValueError(f"unexpected CUDA parameter order {order}")
         binary = nvcc.compile_cuda(source, target_format="cubin", arch=architecture,
-                                   options=["--fmad=false"], compiler="nvcc")
+                                   options=["--ftz=false", "--prec-div=true", "--prec-sqrt=true", "--fmad=false"],
+                                   compiler="nvcc")
         artifacts["source"] = source
         artifacts["binary"] = base64.b64encode(binary).decode()
         return binary

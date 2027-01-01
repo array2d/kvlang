@@ -73,6 +73,10 @@ def parameters_for(slots, dynamic):
 def initial_values(parameter, generator):
     name = parameter["name"]
     length = math.prod(parameter["shape"])
+    if name == "numerators":
+        return [0.0, -0.0, 2.0, -1.0, 16777216.0, -16777216.0, 1.0, 1.0 + 2**-23, 1e-40, 1e28, 0.25] + [i / 32 for i in range(-60, 60)]
+    if name == "denominators":
+        return [1.0, -1.0, 2.0, -3.0, 1.0, 3.0, 7.0, 1.0 - 2**-23, 1.0, -15.0, 0.25] + [i % 11 - 5 or 0.5 for i in range(-60, 60)]
     if "test" in parameter:
         return parameter["test"]
     bits = 1 if parameter["element"] == "bool" else 8 * parameter["width"]
@@ -413,7 +417,8 @@ def device_run(plans, controls, external, seed, triton, tilelang, full):
     @tvm_ffi.register_global_func("tvm_callback_cuda_compile", override=True)
     def assemble(source):
         binary = nvcc.compile_cuda(source, target_format="cubin", arch=architecture,
-                                   options=["--fmad=false"], compiler="nvcc")
+                                   options=["--ftz=false", "--prec-div=true", "--prec-sqrt=true", "--fmad=false"],
+                                   compiler="nvcc")
         images.append((source, bytes(binary)))
         return binary
 

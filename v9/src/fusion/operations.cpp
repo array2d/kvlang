@@ -8,8 +8,13 @@ namespace v9 {
 uint8_t scalar(const string &type) {
     if (type == "int64") return RWKERNEL_INT64;
     if (type == "bool") return RWKERNEL_BOOL;
+    if (type == "float32") return RWKERNEL_FLOAT32;
     if (type == "float64") return RWKERNEL_FLOAT64;
     return 0;
+}
+
+static bool numericScalar(const string &type) {
+    return type == "int64" || type == "float32" || type == "float64";
 }
 
 uint32_t arrayElementBytes(const string &type) {
@@ -332,7 +337,7 @@ void analyzeOperation(const Library &library, Kernel &kernel, Instruction &step)
         }
     }
     if (numericConversion(name) && library.implementationTarget(name) == "slot") {
-        requireFusion(count == 1 && (step.reads[0].type == "int64" || step.reads[0].type == "float64") &&
+        requireFusion(count == 1 && numericScalar(step.reads[0].type) &&
                           library.parameter(base, 1) == name.substr(1),
                       "expected an explicit int64 or float64 conversion");
         library.bindBuiltin(kernel, name);
@@ -340,7 +345,7 @@ void analyzeOperation(const Library &library, Kernel &kernel, Instruction &step)
         return;
     }
     bool equality = name == "_eq" || name == "_neq";
-    if (!primitive(name) || (equality && count == 2 && step.reads[0].type != step.reads[1].type)) {
+    if (!primitive(name)) {
         bindScalarType(step.writes[0], implementation(library, kernel, step));
         return;
     }
@@ -352,7 +357,7 @@ void analyzeOperation(const Library &library, Kernel &kernel, Instruction &step)
     string type = name == "_copy" || equality || numeric              ? step.reads[0].type
                   : name == "_and" || name == "_or" || name == "_not" ? "bool"
                                                                       : "int64";
-    if (numeric) requireFusion(type == "int64" || type == "float64", "expected numeric operands");
+    if (numeric) requireFusion(numericScalar(type), "expected numeric operands");
     for (size_t i = 0; i < count; ++i) bindScalarType(step.reads[i], type, -int(i + 1));
     string output = isComparison(name) ? "bool" : type;
     if (registered) requireFusion(accepts(library.parameter(base, 1), output), base + ": wrong primitive result");

@@ -36,11 +36,22 @@ enum { RWKERNEL_CAN_FAIL = 1, RWKERNEL_RECURSIVE = 4, RWKERNEL_BOUND_FRAME = 8 }
 enum { RWKERNEL_FAILURE, RWKERNEL_PUBLICATION, RWKERNEL_DEPTH_LIMIT, RWKERNEL_DEPTH, RWKERNEL_SUSPEND, RWKERNEL_CALL_ROW, RWKERNEL_ARGUMENTS };
 enum { RWKERNEL_SUSPENDED = 4, RWKERNEL_MAXIMUM_DEPTH = 256 };
 enum { RWKERNEL_OPTIONAL = 16, RWKERNEL_INPLACE_SCALAR = 32 };
-enum { RWKERNEL_INT64 = 1, RWKERNEL_BOOL = 2, RWKERNEL_FLOAT64 = 4, RWKERNEL_UTF32 = 8,
+enum { RWKERNEL_INT64 = 1, RWKERNEL_BOOL = 2, RWKERNEL_FLOAT64 = 4, RWKERNEL_FLOAT32 = 8,
+       RWKERNEL_UTF32 = 16,
        RWKERNEL_INPLACE_ARRAY = 32, RWKERNEL_UTF8 = 64, RWKERNEL_ASCII = 128,
        RWKERNEL_INTEGER_MAP = 224, RWKERNEL_POSITION_MAP = 225, RWKERNEL_UTF32_VIEW = 226, RWKERNEL_WRITE_ARRAY = 227,
        RWKERNEL_ISNULLPTR = 228, RWKERNEL_READ_ARRAY = 229, RWKERNEL_STRUCTURE_VIEW = 230,
        RWKERNEL_WRITE_TEXT = 231, RWKERNEL_BODY_LENGTH = 232, RWKERNEL_PACKED_BITS = 233, RWKERNEL_XVALUE = 234 };
+
+static inline unsigned rwkernel_scalar_bytes(uint8_t type) {
+    switch (type) {
+    case RWKERNEL_BOOL: return 1;
+    case RWKERNEL_FLOAT32: return 4;
+    case RWKERNEL_INT64:
+    case RWKERNEL_FLOAT64: return 8;
+    default: return 0;
+    }
+}
 
 static inline int rwkernel_map_binding(uint8_t type) {
     return type == RWKERNEL_INTEGER_MAP || type == RWKERNEL_POSITION_MAP;
@@ -61,6 +72,16 @@ typedef struct {
     uint64_t bits;
     uint8_t type;
 } RWKernelArgument;
+
+static inline float rwkernel_float32(uint64_t bits) {
+    union { uint32_t bits; float number; } scalar = {.bits = (uint32_t)bits};
+    return scalar.number;
+}
+
+static inline RWKernelArgument rwkernel_float32_result(float value) {
+    union { uint32_t bits; float number; } scalar = {.number = value};
+    return (RWKernelArgument){scalar.bits, RWKERNEL_FLOAT32};
+}
 
 static inline RWKernelArgument rwkernel_float_result(double value) {
     union { uint64_t bits; double number; } scalar = {.number = value};

@@ -64,4 +64,4 @@ python3 -B sweep.py --host "$host" --packages "$packages" --output "$output/defa
 python3 -B sweep.py --host "$host" --packages "$packages" --output "$output/order" --ordering
 ```
 
-[逐项覆盖报告](coverage.md) 列出 153 个 KVLang 样本的验证结果、91 组静态 CUDA 入口和 300 个生成入口的对应关系，也提供 13 种数组类型单元素读取的独立复现方法。最值得先看的两个反例是部分写入保留旧值与并行求和改变结果。
+[逐项覆盖报告](coverage.md) 列出 154 个 KVLang 样本的验证结果、91 组静态 CUDA 入口和 300 个生成入口的对应关系，也提供 13 种数组类型单元素读取的独立复现方法。最值得先看的两个反例是部分写入保留旧值与并行求和改变结果。

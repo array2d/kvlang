@@ -2628,3 +2628,26 @@ def rotaryheads(*[8,128]float64 #values, *[128]float64 #gain) -> (*[8,128]float6
         row = row + 1
     }
 }
+
+def singleprecision(*[131]float32 #numerators, *[131]float32 #denominators) -> (
+    *[131]float32 #sum, *[131]float32 #difference, *[131]float32 #product, *[131]float32 #quotient, *[131]float32 #negative,
+    *[131]bool #equal, *[131]bool #different, *[131]bool #less, *[131]bool #atmost, *[131]bool #greater, *[131]bool #atleast
+) {
+    index:int64 = 0
+    while (index < 131) {
+        left:float32 = (*numerators)[index]
+        right:float32 = (*denominators)[index]
+        (*sum)[index] = left + right
+        (*difference)[index] = left - right
+        (*product)[index] = left × right
+        (*quotient)[index] = left ÷ right
+        (*negative)[index] = -left
+        (*equal)[index] = left == right
+        (*different)[index] = left != right
+        (*less)[index] = left < right
+        (*atmost)[index] = left <= right
+        (*greater)[index] = left > right
+        (*atleast)[index] = left >= right
+        index = index + 1
+    }
+}

@@ -454,7 +454,7 @@ int rwkernel_dispatch(KVLangRuntime *runtime, const RWKernel *kernel, const uint
     }
     for (int index = 0; index < write_count; ++index) {
         uint8_t output = kernel->signature[read_count + index];
-        uint8_t binding = output & ~RWKERNEL_OPTIONAL;
+        uint8_t binding = report ? output & ~RWKERNEL_OPTIONAL : output;
         if (binding == RWKERNEL_INPLACE_ARRAY || binding == RWKERNEL_WRITE_ARRAY ||
             binding == RWKERNEL_WRITE_TEXT || rwkernel_group_binding(binding)) {
             if (!types || !bindings || !bindings->frame) return -EINVAL;

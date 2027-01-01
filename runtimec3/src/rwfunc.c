@@ -242,11 +242,11 @@ static uint16_t count(const uint8_t *bytes) {
 }
 
 static const char *const scalar_names[] = {
-    [RWKERNEL_INT64] = "int64", [RWKERNEL_BOOL] = "bool", [RWKERNEL_FLOAT64] = "float64"
+    [RWKERNEL_INT64] = "int64", [RWKERNEL_BOOL] = "bool", [RWKERNEL_FLOAT64] = "float64", [RWKERNEL_FLOAT32] = "float32"
 };
 
 static uint8_t scalar_type(Slice type) {
-    for (unsigned kind = 1; kind <= RWKERNEL_FLOAT64; kind <<= 1)
+    for (unsigned kind = 1; kind < sizeof scalar_names / sizeof *scalar_names; kind <<= 1)
         if (slot_is(type, scalar_names[kind]))
             return kind;
     return 0;
@@ -279,7 +279,7 @@ static int scalar(Slot slot, uint8_t *type, uint64_t *value) {
     *type = scalar_type(slot.type);
     if (!*type)
         return -ENOTSUP;
-    if (slot.body.length != (*type == RWKERNEL_BOOL ? 1 : 8))
+    if (slot.body.length != rwkernel_scalar_bytes(*type))
         return -EBADMSG;
     *value = 0;
     memcpy(value, slot.body.data, slot.body.length);
@@ -896,7 +896,7 @@ static int read_field(const KVLangGroupBinding *group, const void *path, uint64_
 }
 
 static int read_scalar(const Frame *frame, Slot operand, uint8_t *type, uint64_t *value) {
-    if (!scalar_type(operand.type) && (*type == RWKERNEL_INT64 || *type == RWKERNEL_FLOAT64 || *type == RWKERNEL_BOOL)) {
+    if (!scalar_type(operand.type) && rwkernel_scalar_bytes(*type)) {
         const char *parent = scalar_names[*type];
         REQUIRE_SUCCESS(read_view(frame, (Slice){(const uint8_t *)parent, strlen(parent)}, &operand, PARAMETER_VIEW));
     }
@@ -1085,7 +1085,7 @@ static int write_operand(Frame *frame, int column, uint8_t actual, uint64_t valu
     if ((expected.length && scalar_type(expected) != actual) || (actual == RWKERNEL_BOOL && value > 1))
         return -EINVAL;
     return slot_write(frame->space, destination, length, anchor, format, &value,
-                      actual == RWKERNEL_BOOL ? 1 : 8, scalar_names[actual]);
+                      rwkernel_scalar_bytes(actual), scalar_names[actual]);
 }
 
 static int binding_key(Frame *frame, int column, Binding *binding) {
@@ -1177,7 +1177,7 @@ static int argument_path(const Frame *frame, int32_t column, bool directory, Bin
 
 static int store_scalar_argument(const Frame *frame, int column, uint8_t type, uint64_t value) {
     if (type == RWKERNEL_BOOL && value > 1) return -EINVAL;
-    return store_argument(frame, &frame->thread, column, scalar_names[type], &value, type == RWKERNEL_BOOL ? 1 : 8);
+    return store_argument(frame, &frame->thread, column, scalar_names[type], &value, rwkernel_scalar_bytes(type));
 }
 
 typedef struct {
@@ -1787,7 +1787,7 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const RWKernel *kern
             uint8_t scalar = scalar_type(declared);
             if (!scalar && !slot_is(declared, "char/utf32")) return -EBADMSG;
             if (!kvlangXvalueNewKey(frame->space, path.data, path.length, &frame->stack, KVSPACE_KEY_BINARY,
-                                    (const uint8_t *)&values[i], !scalar ? 4 : scalar == RWKERNEL_BOOL ? 1 : 8,
+                                    (const uint8_t *)&values[i], !scalar ? 4 : rwkernel_scalar_bytes(scalar),
                                     scalar ? scalar_names[scalar] : "char/utf32"))
                 return -ENOMEM;
         }
@@ -1805,7 +1805,7 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const RWKernel *kern
             return -ENOENT;
         if (types[i] != RWKERNEL_WRITE_ARRAY)
             REQUIRE_SUCCESS(slot_write(frame->space, path.data, path.length, outputs[i - reads].anchor,
-                                       KVSPACE_KEY_BINARY, &values[i], types[i] == RWKERNEL_BOOL ? 1 : 8, scalar_names[types[i]]));
+                                       KVSPACE_KEY_BINARY, &values[i], rwkernel_scalar_bytes(types[i]), scalar_names[types[i]]));
         if (outputs[i - reads].parameter)
             REQUIRE_SUCCESS(satisfy_write(frame, outputs[i - reads].parameter));
     }
@@ -1935,7 +1935,8 @@ static int execute(KVLangRuntime *runtime, Frame *frame, const RWKernel *kernel,
         arguments[1] = 0;
     } else {
         for (int i = 0; i < reads; ++i) {
-            uint8_t expected = kernel->signature[i] & ~RWKERNEL_OPTIONAL;
+            uint8_t expected = kernel->signature[i];
+            if (kernel->flags & RWKERNEL_BOUND_FRAME) expected &= ~RWKERNEL_OPTIONAL;
             if (rwkernel_measurement(expected)) {
                 Slot input;
                 REQUIRE_SUCCESS(resolve_operand(frame, -i - 1, &input, NULL, NULL, ORIGINAL_VALUE));

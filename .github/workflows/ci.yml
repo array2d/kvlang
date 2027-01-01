@@ -72,7 +72,7 @@ jobs:
               *smallest = _min(a, b)
               *largest = _max(a, b)
           }
-          def compare_tags(*int64 #x, *bool #y) -> (*bool #same, *bool #different) {
+          def equal_float32(*float32 #x, *float32 #y) -> (*bool #same, *bool #different) {
               *same = _eq(*x, *y)
               *different = _neq(*x, *y)
           }
@@ -237,7 +237,7 @@ jobs:
           done
           if reason=$(echo 'def invalid() -> () { _sqrt(144) }' | bin/kvlanglayout /dev/stdin "$store" 2>&1); then exit 1; fi
           grep -F 'cannot pass int64 to float64' <<<"$reason"
-          for name in quotient countdown rotate root distance squared choose compare_tags; do
+          for name in quotient countdown rotate root distance squared choose equal_float32; do
             bin/v9 compile "$store" "/lib/$name"
           done
           bin/v9 check "$store" /lib/shifted
@@ -1021,24 +1021,22 @@ jobs:
               assert(interpretrwfunc(&runtime, "bad_power", same_bits, 1, &result, 1) == -EINVAL);
               assert(launchrwkerneltyped(&runtime, "_sqrt", same_bits, 1, &result, 1, types) == -EINVAL);
               assert(launchrwkernel(&runtime, "_eq", same_bits, 2, &result, 1) == -EINVAL);
-              assert(launchrwkerneltyped(&runtime, "_eq", same_bits, 2, &result, 1, types) == 0);
-              assert(result == 0 && types[2] == RWKERNEL_BOOL);
+              assert(launchrwkerneltyped(&runtime, "_eq", same_bits, 2, &result, 1, types) == -EINVAL);
               types[0] = RWKERNEL_FLOAT64;
-              assert(launchrwkerneltyped(&runtime, "_eq", same_bits, 2, &result, 1, types) == 0);
-              assert(result == 0 && types[2] == RWKERNEL_BOOL);
+              assert(launchrwkerneltyped(&runtime, "_eq", same_bits, 2, &result, 1, types) == -EINVAL);
               assert(launchrwkerneltyped(&runtime, "_lt", same_bits, 2, &result, 1, types) == -EINVAL);
               assert(launchrwkerneltyped(&runtime, "_copy", same_bits, 1, &result, 1, types) == 0);
               assert(result == 1 && types[1] == RWKERNEL_FLOAT64);
-              assert(interpretrwfunc(&runtime, "compare_tags", same_bits, 2, comparison, 2) == 0);
-              assert(comparison[0] == 0 && comparison[1] == 1);
+              assert(interpretrwfunc(&runtime, "equal_float32", same_bits, 2, comparison, 2) == 0);
+              assert(comparison[0] == 1 && comparison[1] == 0);
               assert(!runtime.pages);
               types[0] = RWKERNEL_INT64;
               types[1] = RWKERNEL_BOOL;
               assert(launchrwkerneltyped(&runtime, "_root", same_bits, 1, &result, 1, types) == -EINVAL);
               assert(result == 1);
-              uint8_t compiled_types[] = {RWKERNEL_INT64, RWKERNEL_BOOL, 0, 0};
-              assert(launchrwkerneltyped(&runtime, "_compare_tags", same_bits, 2, comparison, 2, compiled_types) == 0);
-              assert(comparison[0] == 0 && comparison[1] == 1);
+              uint8_t compiled_types[] = {RWKERNEL_FLOAT32, RWKERNEL_FLOAT32, 0, 0};
+              assert(launchrwkerneltyped(&runtime, "_equal_float32", same_bits, 2, comparison, 2, compiled_types) == 0);
+              assert(comparison[0] == 1 && comparison[1] == 0);
               assert(compiled_types[2] == RWKERNEL_BOOL && compiled_types[3] == RWKERNEL_BOOL);
               for (limit = 0; limit <= 2000; limit += 500) {
                   assert(launchrwkernel(&runtime, "_iops", &limit, 1, &result, 1) == 0 && result == limit);
@@ -1771,10 +1769,8 @@ jobs:
                   }
               }
           }
-          def mixed_numbers() -> () {
-              result:float64 = _add(1, 2.5)
-          }
           SOURCE
+          if echo 'def mixed_numbers() -> () { result:float64 = _add(1, 2.5) }' | bin/kvlanglayout /dev/stdin "$store"; then exit 1; fi
           test "$(bin/kvlang run "$store" /lib/check_numbers)" = '-42 -9 17.0 3.25'
           test "$(bin/kvlang run "$store" /lib/check_strings)" = 'abca 北京🌱 广州'
           test "$(bin/kvlang run "$store" /lib/check_slots)" = '11 22 false true 北京🌱 3'
@@ -1787,7 +1783,7 @@ jobs:
           bin/v9 compile "$store" /lib/unbounded_index | grep -F '/lib/unbounded_index/.region/'
           if bin/kvlang run "$store" /lib/invalid_read; then exit 1; fi
           bin/v9 compile "$store" /lib/invalid_read
-          for invalid in invalid_index invalid_read invalid_write unbounded_index mixed_numbers; do
+          for invalid in invalid_index invalid_read invalid_write unbounded_index; do
             if bin/kvlang run "$store" "/lib/$invalid"; then exit 1; fi
           done
           python3 -B - <<'PY'
@@ -1819,7 +1815,10 @@ jobs:
               result = command("bin/v9","check",store,path,"--statistics","-fdiagnostics-format=json")
               return [json.loads(line) for line in result.stderr.splitlines()]
           summary = statistics("/lib/")[-1]
-          assert summary == {"level":"summary","compute":48,"slot":34,"host":25}, summary
+          implementations = [path.read_text() for path in sources]
+          host = sum("HostCall" in source for source in implementations)
+          slot = sum("RWKernelCall" in source for source in implementations)
+          assert summary == {"level":"summary","compute":len(sources)-host-slot,"slot":slot,"host":host}, summary
           command("bin/kvlanglayout", "stdlib/print.kv", store)
           layout(r"""def relay_values(*int64 #first, *[]bit... #tail) -> () {
               println(*first, *tail...)
@@ -1893,9 +1892,12 @@ jobs:
                                       input="def bad() -> () { "+invalid+" }")
               assert failed.returncode and "layout failed" in failed.stderr, (invalid,failed)
           for index in (-1,3):
-              layout("def outside() -> () {\n a:[]int64 = [1,2,3]\n println(a["+str(index)+"])\n}")
+              literal = f"def outside() -> () {{ a:[3]int64 = [1,2,3]\n println(a[{index}]) }}"
+              failed = subprocess.run(["bin/kvlanglayout","/dev/stdin",store], text=True, capture_output=True, input=literal)
+              assert failed.returncode and "out of range for axis" in failed.stderr, failed
+              layout(f"def outside() -> () {{ a:[]int64 = [1,2,3]\n i:int64 = {index}\n println(a[i]) }}")
               failed = subprocess.run(["bin/kvlang","run",store,"/lib/outside"], text=True, capture_output=True)
-              assert failed.returncode and not failed.stdout and "/lib/outside/.text/[2,0]" in failed.stderr, failed
+              assert failed.returncode and not failed.stdout and "/lib/outside/.text/[3,0]" in failed.stderr, failed
           layout("""def reshape(*int64 #rows) -> (*[+]int64 #data) {
             *data = ndarray/_reshape(*rows,3)
           }
@@ -3044,9 +3046,10 @@ jobs:
                   assert failed.returncode and "/lib/read_missing/.text/[1,0]" in failed.stderr and "[unbound-parameter]" in failed.stderr, failed
               with tempfile.TemporaryDirectory() as folder:
                   numbers = "shm://"+folder+"/numbers"
-                  command("bin/rwkernellayout",numbers,"clang","rwkernel/stdio/_write.c","rwkernel/stdio/_writeerror.c",*sorted(Path("rwkernel").glob("_*.c")))
+                  command("bin/rwkernellayout",numbers,"clang","rwkernel/stdio/_write.c","rwkernel/stdio/_writeerror.c",
+                          "rwkernel/ndarray/_at.c","rwkernel/ndarray/_set.c","rwkernel/xvalue/_bodylen.c",*sorted(Path("rwkernel").glob("_*.c")))
                   command("bin/kvlanglayout", "stdlib/print.kv", numbers)
-                  command("bin/kvlanglayout","/dev/stdin",numbers,source="""def arithmetic(*float64 #a, *float64 #b) -> (*float64 #difference,*float64 #quotient,*float64 #negative) {
+                  numeric_source = """def arithmetic(*float64 #a, *float64 #b) -> (*float64 #difference,*float64 #quotient,*float64 #negative) {
                       *difference = *a - *b
                       *quotient = *a ÷ *b
                       *negative = _neg(*a)
@@ -3058,6 +3061,42 @@ jobs:
                       *atmost = *a <= *b
                       *greater = *a > *b
                       *atleast = *a >= *b
+                  }
+                  def single(*float32 #x, *float32 #y, *float32 #z) -> (*float32 #rounded, *float32 #separate, *float32 #quotient,
+                      *float32 #negative, *int64 #width, *float64 #wide, *int64 #whole) {
+                      *rounded = _add(*x, 1.0) - *x
+                      *separate = *y × *z - 1.0
+                      *quotient = *x ÷ *y
+                      *negative = -*y
+                      *width = xvalue/_bodylen(*x)
+                      *wide = _float64(*y)
+                      *whole = _int64(*y)
+                  }
+                  def dot(*[3]float32 #a, *[3]float32 #b) -> (*float32 #result) {
+                      total:float32 = 0.0
+                      index:int64 = 0
+                      while (index < 3) {
+                          total = total + (*a)[index] × (*b)[index]
+                          index = index + 1
+                      }
+                      *result = total
+                  }
+                  def single_test() -> () {
+                      a:[3]float32 = [1.5, 2.5, -3.5]
+                      b:[3]float32 = [4.0, 1.0, 2.0]
+                      x:float32 = 16777216.0
+                      y:float32 = 1.00000011920928955078125
+                      z:float32 = 0.99999988079071044921875
+                      first:float32, second:float32, quotient:float32, negative:float32, width:int64, wide:float64, whole:int64 = single(x,y,z)
+                      println(_float64(dot(a,b)),_float64(first),_float64(second),_float64(quotient),_float64(negative),width,wide,whole)
+                      zero:float32 = 0.0
+                      invalid:float32 = zero ÷ zero
+                      eq:bool,ne:bool,lt:bool,le:bool,gt:bool,ge:bool = single_compare(-zero,zero)
+                      println(eq,ne,lt,le,gt,ge)
+                      eq,ne,lt,le,gt,ge = single_compare(invalid,z)
+                      println(eq,ne,lt,le,gt,ge)
+                      eq,ne,lt,le,gt,ge = single_compare(y,z)
+                      println(eq,ne,lt,le,gt,ge)
                   }
                   def checked_cast(*float64 #number) -> (*float64 #result) {
                       integer:int64 = _int64(*number)
@@ -3079,15 +3118,22 @@ jobs:
                       println(equal,ne,lt,le,gt,ge)
                       equal,ne,lt,le,gt,ge = compare(9.0,0.0)
                       println(equal,ne,lt,le,gt,ge)
-                  }""")
+                  }"""
+                  compare = numeric_source[numeric_source.index("def compare("):numeric_source.index("def single(")]
+                  command("bin/kvlanglayout","/dev/stdin",numbers,source=numeric_source + "\n" + compare.replace("compare(", "single_compare(").replace("float64","float32"))
                   expected = """1.5 1.75 -3.5
           true false false true false true
           false true false false false false
           false true false false true true"""
-                  for stage in [(), ("_sub","_neg","_div","_eq","_neq","_lt","_le","_gt","_ge"), ("arithmetic","compare")]:
+                  single_expected = "1.5 0.0 0.0 16777214.0 -1.0000001192092896 4 1.0000001192092896 1\n" + expected.split("\n",1)[1]
+                  for stage in [(), ("_add","_sub","_mul","_neg","_div","_eq","_neq","_lt","_le","_gt","_ge"),
+                                ("arithmetic","compare","single","single_compare","dot")]:
                       for target in stage:
-                          command("bin/v9","compile",numbers,"/lib/"+target)
+                          key = command("bin/v9","compile",numbers,"/lib/"+target,"-Werror=partial-fusion")
+                          assert key == "/lib/_" + target.lstrip("_") + "/" + processor, key
                       assert command("bin/kvlang","run",numbers,"/lib/test") == expected
+                      actual = command("bin/kvlang","run",numbers,"/lib/single_test")
+                      assert actual == single_expected, actual
                   for compiled in (False, True):
                       if compiled: command("bin/v9","compile",numbers,"/lib/checked_cast")
                       assert float(command("bin/kvlang","run",numbers,"/lib/finite")) == -3
@@ -3127,7 +3173,7 @@ jobs:
                       entry=Path(folder)/"change.c"
                       headers=entry.parent/"helpers"
                       headers.mkdir()
-                      entry.write_text(Path("rwkernel/_neg.c").read_text().splitlines()[0].replace("_neg(","demo/_change(").replace("int64|float64","int64")+'\n# include "helpers/first.h"\nuint64_t rwkernel_change(uint64_t value) { return value + amount; }\n')
+                      entry.write_text(Path("rwkernel/_abs.c").read_text().splitlines()[0].replace("_abs(","demo/_change(")+'\n# include "helpers/first.h"\nuint64_t rwkernel_change(uint64_t value) { return value + amount; }\n')
                       (headers/"first.h").write_text('#if 0\n#include "second.h"\n#endif\n# include\t"second.h"\n')
                       (headers/"second.h").write_text(f'#define amount {amount}\n')
                       command("bin/rwkernellayout",store,"clang",entry)
