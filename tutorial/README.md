@@ -4,7 +4,7 @@
 
 [Web 服务](#web-服务)包含五个网络程序。用本机回环地址练习 TCP、HTTP 服务、客户端、请求头和 v9 融合，再与 Lua 和 Go 做相同负载下的对比。
 
-[三维图形与渲染](#三维图形与渲染)用四个程序演示透视投影、遮挡、材质与 CUDA 网格生成。
+[三维图形与渲染](#三维图形与渲染)用五份 KVLang 源码演示投影、遮挡、手写与编译生成的着色器，以及 CUDA 网格生成。
 
 [cpu/](cpu/) 有 16 组共 271 份文件，支持解释执行和 v9 对照。[cuda/](cuda/) 有四个示例，展示 CPU 与 NVIDIA GPU 怎样协同执行。[pending/](pending/) 保留 21 份[待修复用例](#待修复用例)，按原分组单独复测。
 
@@ -73,7 +73,7 @@ curl -i "$base/missing"
 
 ## 三维图形与渲染
 
-先画[一个三角形](3d/triangle.kv)，再让[两个三角形互相遮挡](3d/depth.kv)，最后用 8,192 个三角形组成[三叶结](3d/knot.kv)。Apple M4 和 NVIDIA RTX 2060 共用这三份 KVLang 程序及配套的着色器。[第四例](3d/nvidia.kv)在 NVIDIA 卡上用 CUDA 生成相同的参数网格。
+先画[一个三角形](3d/triangle.kv)，再让[两个三角形互相遮挡](3d/depth.kv)，最后用 8,192 个三角形组成[三叶结](3d/knot.kv)。三叶结可以直接调用手写着色器，也可以[从 KVLang 函数编译着色器](3d/trefoil.kv)。两条路径都在 Apple M4 和 NVIDIA RTX 2060 上验证过。[NVIDIA 版](3d/nvidia.kv)还可以用 CUDA 生成相同的参数网格。
 
 ### 画出第一帧
 
@@ -96,6 +96,28 @@ bin/kvlang run "$store" /lib/surface/knot tutorial/3d/knot.{vert,frag} > knot.pn
 
 `reverse` 对调远近两组三角形的提交顺序，遮挡结果应保持不变。深度图以左上角为原点。近处 `depth[120,140]` 为 0.5625，远处 `depth[120,210]` 为 0.84375，背景为 1。
 
+### 用两种方式定义三叶结的着色器
+
+**直接调用手写 GLSL。** 上面的 `surface/knot` 从参数接收独立的 [knot.vert](3d/knot.vert) 和 [knot.frag](3d/knot.frag)。`graphics/material` 把源码读入 `graphics/Material/`，`graphics/draw` 调用读写码 `opengl/_drawtriangles`，由 OpenGL 依次完成顶点处理、光栅化与片元着色。此路径不需要 `rwkernelglsl`。
+
+**把 KVLang 编译成 GLSL。** [trefoil.kv](3d/trefoil.kv) 用四个 `on gpu` 普通函数描述同一曲面。顶点函数 `trefoil/vertex` 调用 `trefoil/curve`，沿中心线取 32 个样本计算遮挡。片元函数 `trefoil/fragment` 调用 `trefoil/stripe`，用屏幕空间导数控制条纹边缘，再计算漫反射和高光。
+
+沿用上面的 `store`。先登记着色器内建运算的签名，再布局普通函数。编译时两个入口依次指定顶点和片元阶段。
+
+```bash
+bin/rwkernelglsl register "$store"
+bin/kvlanglayout tutorial/3d/trefoil.kv "$store"
+bin/rwkernelglsl compile "$store" /lib/trefoil/vertex /lib/trefoil/fragment --write=/generated/
+bin/kvlang call "$store" /lib/surface/shaded --read=/generated/ > generated.png
+cmp knot.png generated.png
+```
+
+[`rwkernelglsl`](../tool/glsl/) 从 KVSpace 读取函数和它们调用的辅助函数，核对 `.src`、`.param/`、`.text/`、`.target`。生成的 GLSL 3.30 以 `[]uint8` 存在 `/generated/vertex` 和 `/generated/fragment`。两种材质都可传给同一个 `surface/shaded`，由 OpenGL 驱动完成图形程序的编译与链接。
+
+- 顶点读参依次是一个或多个 `*[3]float32` 属性和最后一个 `*[4,4]float32` 变换矩阵。第一个写参 `*[4]float32` 对应裁剪空间位置 `gl_Position`。
+- 其余顶点写参与片元读参按参数位逐一同型连接，允许不同的 `#` 注释名。片元只有一个 `*[4]float32` 颜色写参。两个阶段都要求写参的效果为 `W`。
+- 这个编译器支持单精度标量、向量构造、常量下标、矩阵变换、单结果辅助函数和定界计数循环。循环从整数常量开始，以 `index < 常量` 控制，每轮末尾加一。起点和上界必须能用有符号 32 位整数表示。`glsl/_fwidth` 仅限片元阶段。超出支持范围时编译报错。
+
 ### 从 KVSpace 到屏幕坐标
 
 ```kv
@@ -106,7 +128,7 @@ vertices:[3,6]float32 = scene/corners()
 print(image/_encodepng(color))
 ```
 
-[graphics](../stdlib/graphics.kv) 计算行主序的透视矩阵。`Camera/` 的 `x`、`y` 和 `distance` 给出相机位置，相机朝负 Z 轴看，`horizontal` 和 `vertical` 控制两个方向的投影比例。`Material/` 将两个独立文件读为 KVSpace 中的字节数组。暂停在绘制之前时，另一个进程可从这些键恢复，无需重读文件。
+[graphics](../stdlib/graphics.kv) 计算行主序的透视矩阵。`Camera/` 的 `x`、`y` 和 `distance` 给出相机位置，相机朝负 Z 轴看，`horizontal` 和 `vertical` 控制两个方向的投影比例。`Material/` 把两个阶段的源码分别保存在 KVSpace 字节数组里。暂停在绘制之前时，另一个进程可从这些键恢复，无需重读文件。
 
 [opengl/_drawtriangles](../rwkernel/opengl/_drawtriangles.c) 每三行顶点组成一个三角形。每行依次存放若干组三个 `float32`，对应顶点着色器从位置 0 开始的 `vec3` 属性。每个实际读取的属性都要有对应的列。绘制时只绑定一个统一变量 `uniform mat4 transform`。[顶点着色器](3d/knot.vert)把曲面参数映射为三维位置和法线，[片元着色器](3d/knot.frag)计算材质和光照。
 
@@ -124,18 +146,20 @@ bin/kvlang holder "$store" --statistics &
 holder=$!
 ```
 
-看到 `holder ready` 后，在同一终端执行。CUDA 通过 `cuda/_h2d` 接收三个网格参数，生成的顶点经 `cuda/_d2h` 显式回传，再交给同一条 OpenGL 管线。两幅图在同一设备上应逐字节相同。
+看到 `holder ready` 后，在同一终端执行。CUDA 通过 `cuda/_h2d` 接收三个网格参数，生成的顶点经 `cuda/_d2h` 显式回传，再交给同一条 OpenGL 管线。同一设备上两种网格和两种着色器的四个组合都应产生相同的图像。
 
 ```bash
 bin/kvlang run "$store" /lib/surface/nvidia tutorial/3d/knot.{vert,frag} > cuda.png
+bin/kvlang call "$store" /lib/surface/accelerated --read=/generated/ > cuda-generated.png
 kill -TERM "$holder"
 wait "$holder"
 cmp knot.png cuda.png
+cmp knot.png cuda-generated.png
 ```
 
 ### 自动验收
 
-[渲染测试](3d/test.py)使用 Python 和 Pillow 解码输出，复核投影、颜色、深度、绘制顺序、错误输入和跨进程恢复。构建 `bin/rwkernelcuda` 后运行 `python3 -B tutorial/3d/test.py --output-directory ./build/frames`。可追加 `--expect-renderer "Apple M4"` 锁定设备，或在 NVIDIA 上追加 `--cuda --expect-renderer "RTX 2060"`。无显卡的 Linux 环境可用 `EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1` 指定 Mesa 软件渲染。仅检查布局和 v9 编译时使用 `--layout-only`。
+[渲染测试](3d/test.py)使用 Python 和 Pillow 解码输出，复核投影、颜色、深度、绘制顺序、错误输入和跨进程恢复。构建 `bin/rwkernelcuda` 后运行 `python3 -B tutorial/3d/test.py --output-directory ./build/frames`。可追加 `--expect-renderer "Apple M4"` 锁定设备，或在 NVIDIA 上追加 `--cuda --expect-renderer "RTX 2060"`。无显卡的 Linux 环境可用 `EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1` 指定 Mesa 软件渲染。测试逐字节比对两种路径的颜色和深度，输出原版与生成版图像，以及 `generated.vert` 和 `generated.frag`。仅检查布局、GLSL 生成和 v9 编译时使用 `--layout-only`。
 
 ## CPU 入门
 

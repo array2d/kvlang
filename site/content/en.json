@@ -128,7 +128,7 @@
         },
         {
           "title": "3D rendering · Apple and NVIDIA",
-          "body": "The <a href=\"/tutorial/#/3d/knot.kv\">trefoil example</a> runs the same shaders on Apple M4 and NVIDIA RTX 2060. kvlang sets up the camera and material. OpenGL drivers compile the shaders and KVSpace stores color and depth."
+          "body": "The <a href=\"/tutorial/#/3d/trefoil.kv\">vertex and fragment functions</a> compile from kvlang to GLSL. The <a href=\"/tutorial/#/3d/knot.kv\">same scene</a> also accepts handwritten shaders. Both paths match in color and depth on each GPU."
         }
       ]
     },

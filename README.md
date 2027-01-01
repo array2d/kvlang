@@ -187,7 +187,7 @@ One function can have multiple compiled implementations. Each compiler generates
 
 - **CPU support is available.** [v9](v9/) uses LLVM to compile eligible computations to AArch64 or x86-64 machine code. For example, v9 can compile `ship` into the native kernel `_ship`, which `process_orders` can then call.
 - **GPU compilation is experimental.** Alongside [handwritten CUDA kernels](tutorial/cuda/), the [#708 prototype](https://github.com/array2d/kvlang/issues/708) compiles selected elementwise loops through Apache TVM and `nvcc`. `rwkernelcuda` publishes the resulting `cubin` to KVSpace. The runtime launches it on the GPU. Direct PTX generation remains open.
-- **3D graphics.** The [trefoil](tutorial/3d/knot.kv) runs on Apple M4 and NVIDIA RTX 2060. KVLang defines the camera, mesh and material. The OpenGL driver compiles the same [vertex](tutorial/3d/knot.vert) and [fragment](tutorial/3d/knot.frag) shaders written in the OpenGL Shading Language (GLSL). The [CUDA example](tutorial/3d/nvidia.kv) also generates the mesh on the GPU.
+- **3D graphics.** Write vertex and fragment functions [in KVLang](tutorial/3d/trefoil.kv) with `on gpu` and compile them to the OpenGL Shading Language (GLSL) using [`rwkernelglsl`](tool/glsl/). You can also [call handwritten GLSL](tutorial/3d/knot.kv) with separate [vertex](tutorial/3d/knot.vert) and [fragment](tutorial/3d/knot.frag) files. On Apple M4 and NVIDIA RTX 2060, the two paths produce identical color and depth buffers on each device.
 
 > [!IMPORTANT]
 > **The specification is the single source of truth.** Language facts live in [`stdlib/kvlang/spec/`](stdlib/kvlang/spec/) — 84 chapters of normative text plus the authoritative grammar, written in kvlang itself and laid out into `/lib/kvlang/spec/…`. Any change to language behavior is spec-driven: edit the spec clause and its anchored example first, then the implementation, until the anchored tutorials pass on every backend. When spec and implementation disagree, the spec wins and the implementation is the defect. This README is a teaching derivative.
@@ -253,7 +253,7 @@ The last row holds N bytes of machine code. The original function remains at `/l
 
 - [**Console programs and command-line scripts**](tutorial/console/) include eight examples spanning interactive input, text and binary pipelines, word counts, file reports and child processes. Tests check standard output, standard error and exit status separately.
 - [**Web services**](tutorial/web/http_service.kv) use KVLang for routing and HTTP status selection. v9 fuses the string comparisons and route into a CPU function. [Compare both execution modes with Lua and Go](benchmark/web/).
-- [**3D rendering**](tutorial/3d/) writes RGBA colors and depth to KVSpace arrays. Run `python3 -B tutorial/3d/test.py --output-directory ./build/frames` with Pillow installed to render three scenes and resume the triangle example in a new process. Add `--cuda` on a CUDA-enabled NVIDIA build to compare both mesh generators.
+- [**3D rendering**](tutorial/3d/) writes RGBA colors and depth to KVSpace arrays. Run `python3 -B tutorial/3d/test.py --output-directory ./build/frames` with Pillow installed to render three scenes, compare both shader paths pixel by pixel and test cross-process recovery. Add `--cuda` on a CUDA-enabled NVIDIA build to compare both mesh generators.
 - **deepx** describes model structure and operator dependencies in kvlang so a compiler can choose fusion boundaries for each target.
 - **byteseek** uses KVSpace paths to access definitions and data, letting an agent inspect and edit the computations it runs.
 
@@ -602,7 +602,7 @@ For an LLM-oriented one-page summary of the language, see [`stdlib/kvlang/kvlang
 
 ## Tutorial
 
-The [tutorial guide](tutorial/README.md) covers [eight console programs](tutorial/console/), [five network examples](tutorial/web/), [four 3D programs](tutorial/3d/), [271 CPU files](tutorial/cpu/) and [four CUDA examples](tutorial/cuda/). Run the 21 [pending cases](tutorial/pending/) separately with `tutorial/test.py --pending --kvspace=shm:///tmp/tutorial`. Start with [a loop](tutorial/cpu/03-control/while.kv), [an in-place update](tutorial/cpu/12-struct/09-ptr-param-mutate.kv) or [LeetCode 202](tutorial/cpu/08-leetcode/202_happy_number.kv). The [LeetCode collection](tutorial/cpu/08-leetcode/) keeps all 88 files together.
+The [tutorial guide](tutorial/README.md) covers [eight console programs](tutorial/console/), [five network examples](tutorial/web/), [five 3D source files](tutorial/3d/), [271 CPU files](tutorial/cpu/) and [four CUDA examples](tutorial/cuda/). Run the 21 [pending cases](tutorial/pending/) separately with `tutorial/test.py --pending --kvspace=shm:///tmp/tutorial`. Start with [a loop](tutorial/cpu/03-control/while.kv), [an in-place update](tutorial/cpu/12-struct/09-ptr-param-mutate.kv) or [LeetCode 202](tutorial/cpu/08-leetcode/202_happy_number.kv). The [LeetCode collection](tutorial/cpu/08-leetcode/) keeps all 88 files together.
 
 Run one CPU example after building KVLang.
 
