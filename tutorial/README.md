@@ -68,7 +68,7 @@ bin/rwkernelcuda publish "$store" /lib/cuda/_add /lib/cuda/_fill4 /lib/cuda/_dot
 bin/kvlang run "$store" /lib/tutorial/mixed
 ```
 
-在 RTX 2060 上，发布工具核对设备入口、参数布局和发射尺寸，确认源码时间仍有效，将二进制存入 `/lib/cuda/_add/gpu/sm_75`，最后把 `gpu/nvidia/turing/sm_75` 写入 `/lib/cuda/_add/.isa`。执行时 [runtimec3](../runtimec3/rwkernellaunch/gpu/cuda.c) 从 KVSpace 装载并调用 `cudaLaunchKernel`。v9 只负责 CPU 融合。
+在 RTX 2060 上，发布工具核对设备入口、参数布局和发射尺寸，确认源码时间仍有效，将二进制存入 `/lib/cuda/_add/gpu/sm_75`，最后把 `gpu/nvidia/sm_75` 写入 `/lib/cuda/_add/.isa`。执行时 [runtimec3](../runtimec3/rwkernellaunch/gpu/cuda.c) 从 KVSpace 装载并调用 `cudaLaunchKernel`。v9 只负责 CPU 融合。
 
 - `bin/rwkernelcuda check "$store" /lib/cuda/_dot4` 只检查登记的声明、实现类型和源码是否齐全。无需 GPU 或 `nvcc`。
 - 编译需要外部头文件时，在第一条路径前加 `-I/绝对目录`，可重复指定。

@@ -12,6 +12,31 @@
 
 </div>
 
+## 用 `on` 指定执行架构
+
+普通函数默认在 CPU 上执行。把 `on gpu/nvidia` 写在输出列表后，就指定了 `square` 必须在 NVIDIA GPU 上执行。调用者仍然写 `square(x)`。
+
+```kv
+def square(*[4]float64 #x) -> (*[4]float64 #y) on gpu/nvidia {
+    index:int64 = 0
+    while (index < 4) {
+        (*y)[index] = (*x)[index] × (*x)[index]
+        index = index + 1
+    }
+}
+
+def show() -> () {
+    x:[4]float64 = cuda/_fill4(1.0, 2.0, 3.0, 4.0)
+    y:[4]float64 = square(x)
+    result:[4]float64 = cuda/_d2h(y)
+    println(result[3])
+}
+```
+
+`show` 在 CPU 上运行。它先让 GPU 在显存中创建四个数，再调用 `square` 计算各自的平方。最后用 `cuda/_d2h` 显式把结果传回主存，打印 `16.0`。
+
+[用 TVM 运行这个例子](workspace/676/tvm/README.md#on)。若要限定到 RTX 2060 对应的架构，可以写 `on gpu/nvidia/sm_75`。指定非默认架构后，产物缺失、过期或与设备不匹配，调用都会报错。格式化时会省略显式的 `on cpu`。
+
 ## 从需求到机器指令
 
 需求可以由人提出，也可以来自外部环境。人把需求直接写成顶层函数的定义，约束输入和输出。智能体根据这份约定实现函数体，调用各领域的基础库。面向不同指令集架构的编译器再把计算转换为机器指令。
@@ -161,7 +186,7 @@ def println(*[]bit... #values) -> () {
 同一个函数可以有多份编译产物。编译器针对各自的目标架构生成指令，`runtimec3` 选择与设备匹配的产物执行。
 
 - **CPU 已实现。** [v9](v9/) 通过 LLVM 将可融合的计算编译成 AArch64 或 x86-64 机器码。上例中的 `发货` 可以编译成读写码 `_发货`，由 `处理订单` 调用。
-- **GPU 直接编译仍在探索。** kvlang 已经可以调用[手写的 CUDA 读写码](tutorial/cuda/)。[#708 的独立原型](https://github.com/array2d/kvlang/issues/708) 把逐元素计算交给 Apache TVM 生成 CUDA，再用 `nvcc` 编译为 `cubin`，已在 RTX 2060 上运行。直接生成 NVIDIA 的虚拟指令 PTX 并接入 kvlang 的发布与调度，仍在探索中。
+- **GPU 编译处于实验阶段。** 除了[手写 CUDA 读写码](tutorial/cuda/)，[#708 的原型](https://github.com/array2d/kvlang/issues/708) 已能用 Apache TVM 和 `nvcc` 编译部分逐元素循环。`rwkernelcuda` 把 `cubin` 发布到 KVSpace，由运行时在 GPU 上发射。直接生成 PTX 仍在探索中。
 - **3D 渲染是后续方向。** 我们计划研究用 OpenGL 着色语言（GLSL）编写的着色器如何经过编译器和驱动，最终变成不同 GPU 的机器指令。
 
 > [!IMPORTANT]

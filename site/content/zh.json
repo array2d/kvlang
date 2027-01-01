@@ -87,6 +87,15 @@
       "install": "curl -fsSL https://raw.githubusercontent.com/array2d/kvlang/main/install.sh | sh",
       "copy": "复制"
     },
+    "architecture": {
+      "title": "用 <code>on</code> 指定执行架构",
+      "device": "<code>square</code> 只在 NVIDIA GPU 上执行。精确到 RTX 2060 的架构可写 <code>on gpu/nvidia/sm_75</code>。产物缺失、过期或与设备不匹配时，调用报错。",
+      "default": "默认架构",
+      "caller": "<code>show</code> 让 GPU 在显存中创建四个数，调用 <code>square(x)</code> 求平方，再用 <code>cuda/_d2h</code> 显式传回结果，打印 <strong>16.0</strong>。",
+      "tree": "/zh/kvtree/#/lib/square/.target",
+      "explore": "在 KVTree 查看目标",
+      "guide": "用 TVM 运行示例"
+    },
     "workflow": {
       "title": "上层 · 人定义输入输出，智能体实现函数",
       "lead": "仓库管理员想知道发货后还剩多少库存。仓储系统收到一批新订单时，也会触发同一计算。人和智能体可以用熟悉的文字命名，共用一套 kvlang 语法。",
@@ -115,7 +124,7 @@
         },
         {
           "title": "GPU · 原型验证",
-          "body": "kvlang 已支持手写 CUDA 读写码。<a href=\"https://github.com/array2d/kvlang/issues/708\">#708 的原型</a>把 kvlang 逐元素计算交给 Apache TVM 生成 CUDA，再由 <code>nvcc</code> 编译为 <code>cubin</code>，已在 RTX 2060 上跑通。直接生成 PTX 虚拟指令仍在探索中。"
+          "body": "kvlang 可以调用手写 CUDA 读写码。<a href=\"https://github.com/array2d/kvlang/issues/708\">#708 的原型</a>通过 Apache TVM 和 <code>nvcc</code> 编译部分逐元素循环。我们已把首页的 <code>square</code> 发布到 KVSpace，在 RTX 2060 上运行。"
         },
         {
           "title": "3D 渲染 · 后续研究",
@@ -619,7 +628,7 @@
     "sourceLink": "https://github.com/array2d/kvlang/blob/main/stdlib/kvlang/spec/corespec.txt",
     "sourceLabel": "核心规则",
     "lead": "在 KVSpace 中，函数、已加载的标准库和读写码都在 /lib/ 下。每个虚拟线程在 /vthread/ 下有自己的执行栈。",
-    "note": "本页摘录一次实际运行的键。解释器执行四步，刚进入 score 时暂停。CPU 分支展示随后用 v9 在 AArch64 上编译出的产物。",
+    "note": "这里摘录了两次实际运行的键。score 解释执行四步后暂停，随后由 v9 编译到 AArch64。首页的 square 经 TVM 和 nvcc 编译后，在 RTX 2060 上运行。",
     "explore": "浏览键树",
     "expand": "全部展开",
     "collapse": "收起",
@@ -647,7 +656,11 @@
       },
       {
         "path": "/lib/_score/",
-        "label": "编译产物"
+        "label": "CPU 产物"
+      },
+      {
+        "path": "/lib/square/",
+        "label": "GPU 目标"
       },
       {
         "path": "/vthread/1/2/",
@@ -683,7 +696,7 @@
     ],
     "keys": {
       "/": {"title": "根索引", "body": "所有路径都从根索引 / 出发。末尾的 / 标记一个组。/lib/_max 和 /lib/_max/ 是两个独立的键，可以同时存在。"},
-      "/lib/": {"title": "定义与产物", "body": "kvlanglayout 在这里写入用户函数和已加载的标准库，rwkernellayout 登记手写读写码。v9 把 CPU 产物也发布到同一棵树中。"},
+      "/lib/": {"title": "定义与产物", "body": "kvlanglayout 写入用户函数和标准库。rwkernellayout 登记手写读写码。CPU、GPU 的编译产物也保存在这里。"},
       "/lib/score/": {"title": "普通函数 · rwfunc", "body": "score 读三个键，写一个键。affine 算出 3 × 4 + 5 = 17，_mul 再将 17 的平方 289 写回调用方的输出键。"},
       "/lib/score/.src": {"title": "原始源码", "body": "kvlanglayout 按原文保存 UTF-8 源码。#value 是第一个读参的注释名。v9 会重读这份源码，再核对指令绑定与参数位。"},
       "/lib/score/.param/": {"title": "形参定义", "body": "参数位在第 0 行。负列读、正列写，两侧都从序号 1 开始。每个坐标都是两个 int32 组成的定长数组。"},
@@ -723,6 +736,13 @@
       "/lib/_score/.isa": {"title": "目标架构", "body": "发射前，runtimec3 核对二进制、完整目标架构与当前设备。"},
       "/lib/_score/cpu/": {"title": "CPU 机器码", "body": "各架构分别保存产物。x86-64 使用 cpu/x86_64。CUDA 产物由 nvcc 编译，归入对应读写码的 gpu/ 分支。"},
       "/lib/_score/cpu/aarch64": {"title": "机器指令", "body": "这次实测生成了 36 字节的 AArch64 机器码。下面是本次产物的十六进制表示，具体指令会随编译器和目标变化。"},
+      "/lib/square/": {"title": "指定 GPU 的普通函数", "body": "首页的 square 逐项计算四个数的平方。调用者写 square(x)，执行目标由函数定义决定。"},
+      "/lib/square/.src": {"title": "原始源码", "body": "on 位于输出列表之后。这里保留原文，供编译器核对。"},
+      "/lib/square/.target": {"title": "声明的架构范围", "body": "on gpu/nvidia 允许编译到匹配的 NVIDIA GPU。若写 on gpu/nvidia/sm_75，则只允许计算能力 7.5。这个键在布局时就已存在。"},
+      "/lib/_square/": {"title": "编译后的读写码", "body": "TVM 将 square 的逐元素循环编译为 CUDA。nvcc 生成设备代码，rwkernelcuda 校验后发布。"},
+      "/lib/_square/.isa": {"title": "发布的具体架构", "body": "发布后才有这个键。它必须落在 square 的声明范围内，并与设备及二进制记录的架构完全一致。"},
+      "/lib/_square/gpu/": {"title": "GPU 产物", "body": "产物按计算能力编号存放。"},
+      "/lib/_square/gpu/sm_75": {"title": "设备代码", "body": "本次运行的 CUDA 二进制为 2,600 字节。运行时用显存中的原键发射，show 用 cuda/_d2h 显式回传结果。"},
       "/lib/test/": {"title": "入口函数", "body": "调用方初始化 x、y 和 z，第 4 行指令调用 score，随后打印结果。示例在刚进入 score 时暂停。"},
       "/vthread/": {"title": "执行栈", "body": "runtimec3 在这里保存程序计数器、线程状态、栈帧和局部键。虚拟线程编号 vid 是 uint64，每个栈帧的 stackid 是 uint32。"},
       "/vthread/1/": {"title": "虚拟线程 1", "body": "虚拟线程 1 暂停在第二帧。第一帧属于 test，第二帧属于 score。恢复执行将从保存的指令位置继续。"},

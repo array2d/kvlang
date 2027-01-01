@@ -87,6 +87,15 @@
       "install": "curl -fsSL https://raw.githubusercontent.com/array2d/kvlang/main/install.sh | sh",
       "copy": "Copy"
     },
+    "architecture": {
+      "title": "Choose where a function runs with <code>on</code>",
+      "device": "<code>square</code> runs on an NVIDIA GPU. Use <code>on gpu/nvidia/sm_75</code> for the exact architecture of an RTX 2060. Missing, stale or incompatible binaries stop the call.",
+      "default": "Default",
+      "caller": "<code>show</code> creates four values on the GPU and calls <code>square(x)</code>. Only <code>cuda/_d2h</code> brings the result back to print <strong>16.0</strong>.",
+      "tree": "/kvtree/#/lib/square/.target",
+      "explore": "Explore in KVTree",
+      "guide": "Run the TVM example"
+    },
     "workflow": {
       "title": "Application logic · People define inputs and outputs, agents implement the function",
       "lead": "A warehouse manager asks how much stock will remain after shipping. A new batch of orders can trigger the same calculation. People and agents can use familiar names in any of these languages while sharing one kvlang grammar.",
@@ -115,7 +124,7 @@
         },
         {
           "title": "GPU · Prototype",
-          "body": "kvlang already runs handwritten CUDA kernels. In <a href=\"https://github.com/array2d/kvlang/issues/708\">#708</a>, Apache TVM translated elementwise kvlang code to CUDA. The <code>cubin</code> built by <code>nvcc</code> ran on an RTX 2060. Direct PTX generation is under investigation."
+          "body": "kvlang runs handwritten CUDA kernels. The <a href=\"https://github.com/array2d/kvlang/issues/708\">#708 prototype</a> compiles selected elementwise loops with Apache TVM and <code>nvcc</code>. We published <code>square</code> to KVSpace and ran it on an RTX 2060."
         },
         {
           "title": "3D rendering · Future research",
@@ -619,7 +628,7 @@
     "sourceLink": "https://github.com/array2d/kvlang/blob/main/stdlib/kvlang/spec/corespec.txt",
     "sourceLabel": "Core rules",
     "lead": "KVLang stores functions, loaded standard libraries and native code under /lib/. Each thread runs with its own stack under /vthread/.",
-    "note": "Selected keys from a real run. The interpreter paused on entry to score after four steps. The CPU branch shows the subsequent v9 build on AArch64.",
+    "note": "These keys come from two runs. The interpreter paused after four instructions on entry to score, which v9 later compiled for AArch64. The homepage example square ran on an RTX 2060 after compilation by TVM and nvcc.",
     "explore": "Browse keys",
     "expand": "Expand all",
     "collapse": "Collapse",
@@ -648,6 +657,10 @@
       {
         "path": "/lib/_score/",
         "label": "CPU code"
+      },
+      {
+        "path": "/lib/square/",
+        "label": "GPU target"
       },
       {
         "path": "/vthread/1/2/",
@@ -683,7 +696,7 @@
     ],
     "keys": {
       "/": {"title": "Root", "body": "All paths start at /. A trailing slash identifies a group. /lib/_max and /lib/_max/ are distinct keys and can coexist."},
-      "/lib/": {"title": "Definitions", "body": "kvlanglayout stores user functions and loaded libraries here. rwkernellayout registers handwritten kernels. v9 publishes CPU code alongside the original definitions."},
+      "/lib/": {"title": "Definitions", "body": "kvlanglayout stores functions and loaded libraries here. rwkernellayout registers handwritten kernels. Both CPU and GPU binaries live alongside these definitions."},
       "/lib/score/": {"title": "Function · rwfunc", "body": "score reads three keys and writes one. affine computes 3 × 4 + 5 = 17. _mul squares 17 and writes 289 back through the caller’s output key."},
       "/lib/score/.src": {"title": "Original source", "body": "kvlanglayout preserves the function text as UTF-8. #value names the first read parameter. v9 reads this source again, then checks the instruction bindings and parameter slots."},
       "/lib/score/.param/": {"title": "Parameter slots", "body": "The parameter axis is row zero. Negative columns read, positive columns write. The first slot on each side has magnitude one. Each coordinate is a two-element int32 array."},
@@ -723,6 +736,13 @@
       "/lib/_score/.isa": {"title": "Architecture", "body": "The short binary key is checked against the complete architecture and the current device before launch."},
       "/lib/_score/cpu/": {"title": "Native code", "body": "Each target has a separate artifact. An x86-64 build uses cpu/x86_64. CUDA artifacts use a separate gpu/ branch and are compiled by nvcc."},
       "/lib/_score/cpu/aarch64": {"title": "Machine code", "body": "This AArch64 build contains 36 bytes of native code. The bytes below are from this example. Generated code can change with the compiler and target."},
+      "/lib/square/": {"title": "GPU-targeted function", "body": "The homepage function squares four numbers. The caller writes square(x). The function definition sets the execution target."},
+      "/lib/square/.src": {"title": "Original source", "body": "The on clause follows the outputs. The compiler checks this original source against the layout."},
+      "/lib/square/.target": {"title": "Declared target", "body": "Layout stores gpu/nvidia before compilation. It permits any supported NVIDIA GPU. Use on gpu/nvidia/sm_75 to require compute capability 7.5."},
+      "/lib/_square/": {"title": "Compiled GPU kernel", "body": "TVM translates the elementwise loop in square to CUDA. nvcc builds the binary and rwkernelcuda checks and publishes it."},
+      "/lib/_square/.isa": {"title": "Published architecture", "body": "Publication sets this key. The architecture must satisfy square’s target and exactly match both the binary and the device."},
+      "/lib/_square/gpu/": {"title": "GPU binaries", "body": "The last path segment identifies the GPU compute capability."},
+      "/lib/_square/gpu/sm_75": {"title": "Device code", "body": "This run used a 2,600-byte CUDA binary. The runtime launches it with the original device keys. The caller show copies the result back with cuda/_d2h."},
       "/lib/test/": {"title": "Entry function", "body": "The caller initializes x, y and z, calls score on row four, then prints the result. This example pauses after entering score."},
       "/vthread/": {"title": "Execution stacks", "body": "runtimec3 stores the program counter, thread status, frames and local keys here. A virtual thread ID is uint64. Each frame ID is uint32."},
       "/vthread/1/": {"title": "Thread 1", "body": "This thread is suspended in the second frame. The first frame belongs to test and the second to score. Resume continues at the saved instruction."},

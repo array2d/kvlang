@@ -31,7 +31,7 @@
 ## kvlanglayout 与 v9 的边界
 
 `def foo() -> () { … }` 定义有 KVLang 函数体的普通函数。末段以 `_` 开头的名称专属读写码。
-kvlanglayout 按名称末段区分调用类别，无需运行时清单。普通函数定义和调用处均不能指定 `on`。
+kvlanglayout 按名称末段区分调用类别，无需运行时清单。普通函数可在写参后指定目标，如 `def square(*[4]float64 #x) -> (*[4]float64 #y) on gpu/nvidia { … }`。调用时只写 `square(x)`。
 
 - `foo()` 写入 `rwfunc` 槽，目标为 `/lib/foo`。
 - `math/_foo()` 写入 `rwkernel` 槽，目标为 `math/_foo`。是否有实现由执行方判定。
@@ -49,7 +49,7 @@ kvlanglayout 按名称末段区分调用类别，无需运行时清单。普通�
 
 固定路径直接写进签名，如 `int64 /counter` 或 `/lib/`。固定路径必须绑定，不能用 `optional` 或变参。函数体只能使用签名中已声明的绝对路径，`/lib/` 不授权直接使用 `/lib/other`。
 普通函数的 `.src` 保留定义对应的原始源码字节。v9 从 KVSpace 读取源码和签名，判定 CPU 融合范围。
-普通函数保留解释路径，编译产物由发布方写入对应读写码的架构目录。
+默认目标 `cpu` 可解释执行，格式化时省略 `on cpu`。非默认目标写入普通函数的 `.target`，类型为 `[]char/utf8`。编译器按完整路径段匹配目标范围。发布后，读写码的 `.isa` 记录具体架构。缺少匹配的有效产物时，非默认目标的调用直接报错。
 
 ## 在 KVLang 中调用 kvlanglayout
 
@@ -163,7 +163,7 @@ CUDA 可登记在 `gpu`、`gpu/nvidia` 及后者的子路径下。
 - `‥ctime` 在实现登记完成时写入。同一来源原样重放保持时间不变，更新只影响对应的实现目录。
 
 具体目标按完整路径段从长到短选择唯一实现，再检查编译器能否处理其语言。
-例如 `gpu/nvidia/hopper/sm_90` 优先匹配 `gpu/nvidia/hopper`，其次是 `gpu/nvidia` 和 `gpu`。
+例如 `gpu/nvidia/sm_90` 优先匹配同名目标，其次是 `gpu/nvidia` 和 `gpu`。
 仅登记源码不写 `.isa`。发布方用它记录已选的具体架构。更新已选实现或新增匹配度更高的实现会清除该选择。
 
 runtimec3 构建时通过 `rwkernellayout --select-c` 一次检查内置目录和 `KVLANG_RWKERNEL_DIRECTORIES` 下的声明。

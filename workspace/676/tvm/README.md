@@ -1,4 +1,28 @@
-# 从 KVLang 的 rwfunc 到 CUDA 内核
+# 从 KVLang 的 rwfunc 到 CUDA 读写码
+
+## on
+
+[首页程序](../../../README_CN.md) 的 `square` 指定了 `on gpu/nvidia`，`show` 仍在 CPU 执行。可在有 NVIDIA GPU 的 Linux 主机上，从仓库根目录直接运行首页示例测试。先按 [CUDA 教程](../../../tutorial/README.md) 配置 CUDA 开发环境，准备 KVSpace 和 deepx-heap-cuda 源码。
+
+```sh
+make all KVLANG_CUDA=ON KVSPACE_SRC="$KVSPACE_SRC" DEEPX_HEAP_CUDA_SOURCE="$DEEPX_HEAP_CUDA_SOURCE"
+packages=$(mktemp -d)
+python3 -m pip install --only-binary=:all: --target "$packages" apache-tvm==0.25.0.post1 apache-tvm-ffi==0.1.12 nvidia-cuda-runtime==13.0.96
+python3 -B tutorial/cuda/test.py --v9 --tvmpackages "$packages"
+```
+
+测试从两份 README 核对并取出程序，建立独立的 KVSpace，登记读写码并启动显存持有进程。它先验证缺少产物会报错，再编译发布 `square`，运行 `show`，核对输出 `16.0`，并在暂停后换进程恢复。最后验证 TVM 拒绝以 CPU 为目标的定义。
+
+若已有布局好的 KVSpace、已发布的 `cuda/_fill4` 和运行中的 `bin/kvlang holder "$store"`，可以单独执行这两步。
+
+```sh
+python3 -B workspace/676/tvm/compile.py "$store" square --publish --packages "$packages"
+bin/kvlang run "$store" /lib/show
+```
+
+在 RTX 2060 上，`/lib/square/.target` 保留 `gpu/nvidia`，`/lib/_square/.isa` 记录 `gpu/nvidia/sm_75`，设备代码位于 `/lib/_square/gpu/sm_75`。编译器逐个检查参与融合的函数。每个函数的目标都须覆盖实际设备。发布前检查函数时间、设备符号和参数顺序，执行前再核对来源和架构。
+
+## 独立对照
 
 [example.kv](example.kv) 的 `transform` 在每个下标调用 `affine`，再对返回值求平方。[compile.py](compile.py) 把这两层 rwfunc 合并成一次 CUDA 启动。修改源文件中的算式或数组长度并重新运行，就能看到中间表示和设备代码随之改变。
 
@@ -53,7 +77,7 @@ cat "$output/transform.cu"
 
 对原始示例另用 CUDA 驱动直接装载保存的 cubin，按上述顺序传入四个指针。1003 个结果逐位一致，尾部 21 个位置的预填字节保持不变。反汇编中每个有效线程执行三次全局读取、两次双精度乘法、一次双精度加法和一次全局写回。
 
-`compile.py` 只处理这类逐元素循环。接入 #676 的下一步是按目标架构发布 rwkernel 的设备符号、参数布局、启动配置和 `.isa`，再通过 KVLang 运行时验证调度。当前实验直接通过 CUDA 驱动装载设备程序。
+`compile.py` 的发布范围限于定长一维 `float64` 数组、单个输出及可验证的逐元素加减乘。独立对照模式用 CPU 解释结果验证设备代码，不写入发布入口。
 
 ## 批量验证
 

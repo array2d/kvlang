@@ -12,6 +12,31 @@
 
 </div>
 
+## Choose the execution target with `on`
+
+Functions run on the CPU by default. Add `on gpu/nvidia` after the output list to run a function on an NVIDIA GPU. The caller still writes `square(x)`.
+
+```kv
+def square(*[4]float64 #x) -> (*[4]float64 #y) on gpu/nvidia {
+    index:int64 = 0
+    while (index < 4) {
+        (*y)[index] = (*x)[index] × (*x)[index]
+        index = index + 1
+    }
+}
+
+def show() -> () {
+    x:[4]float64 = cuda/_fill4(1.0, 2.0, 3.0, 4.0)
+    y:[4]float64 = square(x)
+    result:[4]float64 = cuda/_d2h(y)
+    println(result[3])
+}
+```
+
+`show` runs on the CPU. It asks the GPU to create four values, calls `square` on the GPU, then explicitly copies the result back with `cuda/_d2h` and prints `16.0`.
+
+[Run this example with TVM](workspace/676/tvm/README.md#on). To require the exact architecture of an RTX 2060, write `on gpu/nvidia/sm_75`. A non-default target requires a matching, up-to-date binary. If it is missing, stale or incompatible, the call fails. The formatter omits explicit `on cpu`.
+
 ## From a requirement to machine code
 
 A requirement can come from a person or from a change in the world. A person expresses it as a top-level function with specific inputs and outputs. An AI agent implements that function using domain libraries. Compilers for different instruction set architectures turn the computations into machine instructions.
@@ -161,7 +186,7 @@ def println(*[]bit... #values) -> () {
 One function can have multiple compiled implementations. Each compiler generates instructions for its target architecture. At execution time, `runtimec3` selects the implementation that matches the device.
 
 - **CPU support is available.** [v9](v9/) uses LLVM to compile eligible computations to AArch64 or x86-64 machine code. For example, v9 can compile `ship` into the native kernel `_ship`, which `process_orders` can then call.
-- **Direct GPU compilation is experimental.** kvlang already runs [handwritten CUDA kernels](tutorial/cuda/). The [standalone prototype in #708](https://github.com/array2d/kvlang/issues/708) uses Apache TVM to generate CUDA from elementwise kvlang code. NVIDIA’s `nvcc` compiles it to a `cubin` that ran on an RTX 2060. Direct generation of NVIDIA’s virtual instructions (PTX) and integration with kvlang’s publishing and dispatch tools remain open work.
+- **GPU compilation is experimental.** Alongside [handwritten CUDA kernels](tutorial/cuda/), the [#708 prototype](https://github.com/array2d/kvlang/issues/708) compiles selected elementwise loops through Apache TVM and `nvcc`. `rwkernelcuda` publishes the resulting `cubin` to KVSpace. The runtime launches it on the GPU. Direct PTX generation remains open.
 - **3D rendering is a future direction.** We plan to trace how compilers and drivers turn shaders written in the OpenGL Shading Language (GLSL) into machine instructions for different GPUs.
 
 > [!IMPORTANT]

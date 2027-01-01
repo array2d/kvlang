@@ -27,7 +27,7 @@ jobs:
         run: |
           python3 -B -m unittest tutorial.test
           python3 -B tutorial/console/test.py
-          python3 -B tutorial/cuda/test.py --layout-only
+          python3 -B tutorial/cuda/test.py --layout-only --v9
       - name: Compare interpreted and compiled scalar calls
         run: |
           set -euo pipefail
