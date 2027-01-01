@@ -126,6 +126,15 @@ string bindCalls(llvm::Function &entry) {
     for (auto &instruction : llvm::instructions(entry)) {
         auto call = llvm::dyn_cast<llvm::CallInst>(&instruction);
         if (!call) continue;
+        auto intrinsic = call->getIntrinsicID();
+        if (intrinsic == llvm::Intrinsic::memset || intrinsic == llvm::Intrinsic::memcpy) {
+            if (!llvm::isa<llvm::ConstantInt>(call->getArgOperand(2)))
+                throw Unsupported("variable-length memory operation requires runtime dispatch");
+            auto operation = intrinsic == llvm::Intrinsic::memset ? llvm::Intrinsic::memset_inline : llvm::Intrinsic::memcpy_inline;
+            call->setCalledFunction(llvm::Intrinsic::getOrInsertDeclaration(
+                entry.getParent(), operation, call->getType(), call->getFunctionType()->params()));
+            continue;
+        }
         if (auto target = call->getCalledFunction();
             target && (target->getName() == integerMemberLookup || target->getName() == integerMemberStore ||
                        target->getName() == structureFieldLookup || target->getName() == allocateArrayOutput ||
