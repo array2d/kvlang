@@ -34,7 +34,7 @@ def prepare(store):
     command(register, store, "nvcc", DIRECTORY / "_surfacegrid.cu")
     command(PUBLISHER, "check", store, GRID)
     command(COMPILER, "register", store)
-    for name in ("print", "string", "graphics"):
+    for name in ("print", "string", "graphics", "skeleton"):
         command("bin/kvlanglayout", f"stdlib/{name}.kv", store)
     for source in sorted(DIRECTORY.glob("*.kv")):
         command("bin/kvlanglayout", source, store)
@@ -42,7 +42,7 @@ def prepare(store):
 
 def compile_functions(store):
     result = command("bin/v9", "compile", store, "/lib/", "--rwfunc-only")
-    for name in ("graphics/_perspective", "scene/_reverse", "surface/_grid"):
+    for name in ("graphics/_perspective", "scene/_reverse", "surface/_grid", "skeleton/_forward"):
         assert f"/lib/{name}/cpu/".encode() in result.stdout, (name, result.stderr)
 
 
@@ -365,6 +365,51 @@ def show() -> (/device/) {
 """)
 
 
+def check_skeleton(store):
+    command(PROGRAM, "run", store, "/lib/dance/record")
+    command(PROGRAM, "call", store, "/lib/dance/perform", "--write=/dancer/", "--write=/automaton/")
+    paths = [f"/{name}/{key}" for name in ("dancer", "automaton") for key in ("coordinates", "rotations")]
+    poses = read(store, *paths)
+    turn = 0.5 ** 0.5
+    rotation = (0.0, 0.0, turn, turn)
+    expected = (
+        (0.25, 0, 1, 0.25, 1, 1, 0.25, 1.5, 1),
+        rotation * 3,
+        (0.5, 0, 2, 0.5, 0, 2.3, 0.5, 1.5, 2, 0.5, 2.3, 2),
+        rotation * 2 + (-turn, turn, 0.0, 0.0) + rotation,
+    )
+    for path, data, reference in zip(paths, poses, expected):
+        actual = struct.unpack(f"{len(reference)}d", data)
+        assert all(abs(a - b) < 1e-12 for a, b in zip(actual, reference)), (path, actual)
+    return poses
+
+
+def check_motion_contract(store):
+    command("bin/kvlanglayout", "/dev/stdin", store, source="""
+def seek([2,3,4]float64 /movement/turn) -> () {
+    character/:skeleton/Topology/ = dance/dancer()
+    finish/:skeleton/Pose/ = dance/turn(character/, 1.5, /movement/turn)
+    start/:skeleton/Pose/ = dance/turn(character/, 0.0, /movement/turn)
+    _assert(finish/coordinates[6] == -1.0 && start/coordinates[6] == 1.5)
+}
+def expired([2,3,4]float64 /movement/turn) -> () {
+    character/:skeleton/Topology/ = dance/dancer()
+    past/:skeleton/Pose/ = dance/turn(character/, 2.0, /movement/turn)
+}
+def cyclic() -> () {
+    parents:[]int64 = [-1, 1]
+    offsets:[]float64 = [0.0, 0.0, 1.0, 0.0, 0.0, 1.0]
+    rotations:[]float64 = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+    joints:[]int64 = [0, 1]
+    invalid/:skeleton/Topology/ = skeleton/bind(parents, offsets, rotations, joints)
+}
+""")
+    command(PROGRAM, "run", store, "/lib/seek")
+    for name in ("expired", "cyclic"):
+        result = command(PROGRAM, "run", store, f"/lib/{name}", failure=True)
+        assert b"assert" in result.stderr, result.stderr
+
+
 def check_game(store):
     command(PROGRAM, "run", store, "/lib/race")
     command(PROGRAM, "call", store, "/lib/sampleknight", "--write=/frames", "--write=/skin")
@@ -564,12 +609,17 @@ def main():
         prepare_game(store)
         check_music(store, temporary)
         check_game(store)
+        poses = check_skeleton(store)
+        check_motion_contract(store)
         if options.layout_only:
             compile_functions(store)
+            assert poses == check_skeleton(store)
             print("PASS 3D layout, GLSL and v9 compilation and CUDA declaration")
             return
         frames = draw(store, options.expect_renderer, "interpreter")
         compile_functions(store)
+        assert poses == check_skeleton(store)
+        print("PASS independent skeleton topologies, joint mapping, reverse seek and v9 parity")
         check_game(store)
         if options.window:
             check_window(store, options.expect_renderer)

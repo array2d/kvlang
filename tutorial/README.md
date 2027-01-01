@@ -99,6 +99,32 @@ wave:[]uint8 = networld/fs/_read(path, 0, networld/fs/_size(path))
 
 读[主循环](3d/islands/play.kv)时，先看 `window/poll()` 怎样写入 `/device/`，再看[角色控制](3d/islands/controls.kv)怎样读取同一帧的键盘和鼠标。最后从[资源加载](3d/islands/assets.kv)跟到[镜头](3d/islands/camera.kv)与[逐帧绘制](3d/islands/draw.kv)。[游戏说明](3d/islands/)列出了设备键、模型格式和验收方法。
 
+### 换角色复用动作
+
+[转身](3d/skeleton.kv)把同一段动作交给三关节舞者和四关节机器人。调用者提供角色与秒数，`/movement/turn` 是函数签名声明的固定读键。任意次序采样都能得到同一姿态。
+
+```kv
+def turn(*skeleton/Topology/ #character, *float64 #seconds, [2,3,4]float64 /movement/turn) -> (*skeleton/Pose/ #pose) {
+    *pose/ = skeleton/pose(*character/, /movement/turn, 1.0, *seconds)
+}
+```
+
+[骨架库](../stdlib/skeleton.kv)用 `skeleton/bind` 做一次绑定。父关节排在子关节前，根编号为 0，父编号为 -1。`offsets` 按模型静止时的统一坐标轴记录从父关节到子关节的位移，根存初始坐标，Z 轴向上。`rotations` 是各关节静止时在模型坐标系中的单位四元数，顺序为 x、y、z、w。`joints` 按动作通道顺序列出目标关节编号，第一项必须是根。没有独立通道的挂件随父关节移动。
+
+动作数组形状为 `[帧数, 1 + 通道数, 4]float64`。每帧第一行记录以根初始高度为单位的平移，第四项留空填 0。其余各行存相对父关节的旋转增量，使用同一静止坐标轴。平移做线性插值，四元数先对齐符号再插值、归一化。时间从 0 开始，小于帧数除以采样频率，末帧保持到区间结束。
+
+```bash
+store="shm://$(mktemp -d)/library"
+bin/rwkernellayout "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
+bin/kvlanglayout stdlib/skeleton.kv "$store"
+bin/kvlanglayout tutorial/3d/skeleton.kv "$store"
+bin/kvlang run "$store" /lib/dance/record
+bin/v9 compile "$store" /lib/skeleton/forward -Werror=partial-fusion
+bin/kvlang call "$store" /lib/dance/perform --write=/dancer/ --write=/automaton/
+```
+
+在 0.5 秒处，两个角色的末端分别位于 `(0.25, 1.5, 1)` 和 `(0.5, 2.3, 2)`。每组的 `coordinates` 和 `rotations` 按目标关节顺序连续存放，每关节占 3 和 4 个数。不同腿长的落脚约束、皮肤绑定及衣料碰撞由角色和场景处理。
+
 ### 从动作到短片
 
 [满城星火](3d/starlight/)用 KVLang 编排一段 24 秒的独舞。先验证 v9 融合前后的五组运动数据，再用 Blender 检查蓝燕落指、裙摆与发带的接触，最后渲染七个镜头。

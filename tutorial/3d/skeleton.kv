@@ -1,0 +1,38 @@
+lib dance/ {
+    def record() -> ([2,3,4]float64 /movement/turn) {
+        /movement/turn = [
+            0.0, 0.0, 0.0, 0.0,   0.0, 0.0, 0.0, 1.0,   0.0, 0.0, 0.0,  1.0,
+            0.5, 0.0, 0.0, 0.0,   0.0, 0.0, 1.0, 0.0,   0.0, 0.0, 0.0, -1.0
+        ]
+    }
+
+    def turn(*skeleton/Topology/ #character, *float64 #seconds, [2,3,4]float64 /movement/turn) -> (*skeleton/Pose/ #pose) {
+        *pose/ = skeleton/pose(*character/, /movement/turn, 1.0, *seconds)
+    }
+
+    def dancer() -> (*skeleton/Topology/ #character) {
+        parents:[]int64 = [-1, 0, 1]
+        offsets:[]float64 = [0.0, 0.0, 1.0,   1.0, 0.0, 0.0,   0.5, 0.0, 0.0]
+        rotations:[]float64 = [0.0, 0.0, 0.0, 1.0,   0.0, 0.0, 0.0, 1.0,   0.0, 0.0, 0.0, 1.0]
+        joints:[]int64 = [0, 1]
+        *character/ = skeleton/bind(parents, offsets, rotations, joints)
+    }
+
+    def automaton() -> (*skeleton/Topology/ #character) {
+        parents:[]int64 = [-1, 0, 0, 2]
+        offsets:[]float64 = [0.0, 0.0, 2.0,   0.0, 0.0, 0.3,   1.5, 0.0, 0.0,   0.8, 0.0, 0.0]
+        rotations:[]float64 = [
+            0.0, 0.0, 0.0, 1.0,   0.0, 0.0, 0.0, 1.0,
+            0.0, 1.0, 0.0, 0.0,   0.0, 0.0, 0.0, 1.0
+        ]
+        joints:[]int64 = [0, 2]
+        *character/ = skeleton/bind(parents, offsets, rotations, joints)
+    }
+
+    def perform([2,3,4]float64 /movement/turn) -> (*skeleton/Pose/ #first, *skeleton/Pose/ #second) {
+        dancer/:skeleton/Topology/ = dance/dancer()
+        automaton/:skeleton/Topology/ = dance/automaton()
+        *first/ = dance/turn(dancer/, 0.5, /movement/turn)
+        *second/ = dance/turn(automaton/, 0.5, /movement/turn)
+    }
+}
