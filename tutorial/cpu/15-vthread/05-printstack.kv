@@ -18,7 +18,7 @@ def ps_outer() -> (*uint64 #identifier) {
 def test() -> () {
 	stack:[]char/utf32 = vthread/_stackkey()
 	child:uint64 = vthread/_vid()
-	(status:uint8, output:[]char/utf32, diagnostic:[]char/utf32) = networld/shell/exec("exec kvlang run \"$KVSPACE\" /lib/ps_outer --write=" + stack + "child")
+	(status:uint8, output:[]char/utf32, diagnostic:[]char/utf32) = networld/shell/exec("exec kvlang call \"$KVSPACE\" /lib/ps_outer --write=" + stack + "child")
 	st:[]char/utf32 = kvlang/_printstack(child)
 	println("status=", _int64(status) != 0 && string/contains(st, "status=error"))
 	println("frames=", string/contains(st, "frames=2"))

@@ -105,7 +105,9 @@ echo "   CLI      : $PREFIX/bin/{kvlang,kvlanglayout,kvspace,v9}"
 echo "   库       : $PREFIX/lib/  +  $PREFIX/lib/$KVSPACE_BACKEND_DIR/"
 echo "   头       : $PREFIX/include/{kvlang,kvspace,...}"
 echo
-echo "  $PREFIX/bin/kvlang run <connection> /lib/<function>"
+echo "  $PREFIX/bin/kvlang run <connection> [options] /lib/<function> [arguments ...]"
+echo "  $PREFIX/bin/kvlang call <connection> /lib/<function> [--read=<key> ...] [--write=<key> ...]"
+echo "  $PREFIX/bin/kvlang resume <connection> <vid>"
 case "$plat" in
   darwin-*)
     echo

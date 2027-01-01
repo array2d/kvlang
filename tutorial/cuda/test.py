@@ -389,7 +389,7 @@ def execution_channel(store, diagnostics=None):
 
 def execute(store, entry, steps=None, error=None, bindings=()):
     start = entry.startswith("/")
-    command = [runner, "run" if start else "resume", store, entry, *bindings]
+    command = [runner, "call" if start else "resume", store, entry, *bindings]
     if steps is not None:
         command.append(f"--pauseafterinstructions={steps}")
     result = subprocess.run(command, capture_output=True, text=True, timeout=30)
@@ -397,11 +397,11 @@ def execute(store, entry, steps=None, error=None, bindings=()):
         assert result.returncode == 1 and error in result.stderr and not result.stdout, result
         return result.stderr
     result.check_returncode()
-    identifier = re.search(r"^vid=(\d+)$", result.stderr, re.MULTILINE)[1]
-    assert start or identifier == entry, result
     if steps is not None:
-        assert f"paused vid={identifier}" in result.stderr and not result.stdout, result
-        return identifier
+        paused = re.fullmatch(r"paused vid=(\d+)\n", result.stderr)
+        assert paused and not result.stdout and (start or paused[1] == entry), result
+        return paused[1]
+    assert not result.stderr, result
     return result.stdout.splitlines()
 
 

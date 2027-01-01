@@ -219,5 +219,7 @@ bin/kvlanglayout stdlib/print.kv "$store" >/dev/null
 bin/kvlanglayout main.kv "$store" >/dev/null
 bin/kvlang run "$store" /lib/main
 ```
+
+`run` 的宿主选项写在入口路径前。路径后的文本参数从 0 编号，传给 `*'[int64]'[]char/utf32 #arguments`。程序可用必写的 `*uint8 #exitcode` 返回退出码。直接传键用 `kvlang call "$store" /lib/increment --read=/input --write=/output`。`resume` 沿用原绑定。
 "###
 }

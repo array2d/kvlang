@@ -133,15 +133,40 @@ bin/kvlanglayout tutorial/cpu/01-basics/hello.kv "$store"
 bin/kvlang run "$store" /lib/test
 ```
 
-Add `--pauseafterinstructions=N` to `run` or `resume` to pause after at most N interpreted instructions. Each invocation starts its own count. Entering a function counts as one instruction. When execution pauses, use the identifier printed as `paused vid=N` on standard error to continue with `bin/kvlang resume "$store" "$vid"`.
+### Program arguments and key bindings
 
-Use `--hot=N` with `run` or `resume` to compile a loop in the current process on its Nth backedge. The runtime reuses valid code in KVSpace and keeps interpreting loops that v9 cannot fuse. Without `--hot`, running a function never requests new compilation.
+`run` consumes host options up to the `/lib/` entry. Every word after that path belongs to the program, including `--`, `_` and empty strings. This prints `--help`, `two words` and `_` on separate lines.
+
+```sh
+bin/kvlanglayout /dev/stdin "$store" <<'KV'
+def show(*'[int64]'[]char/utf32 #arguments) -> (*uint8 #exitcode) {
+    count:int64 = kvspace/_listlen(*arguments/)
+    index:int64 = 0
+    while (index < count) {
+        println((*arguments)/{index})
+        index = index + 1
+    }
+    *exitcode = 0
+}
+KV
+bin/kvlang run "$store" /lib/show --help "two words" _
+```
+
+Arguments form a group of UTF-32 strings with `int64` keys starting at 0. The entry path is excluded. No arguments gives an empty group. An entry can omit the read parameter when invoked without arguments. A required `*uint8` output sets the process exit code on normal completion. Without that output, success returns 0.
+
+Use `bin/kvlang call "$store" /lib/tutorial/predict --read=/weights --write=/output` to bind existing paths. Supply the read keys in order, then the write keys. Use `_` for an unbound optional slot. A shared read/write key appears only on the write side. Both commands bind fixed paths automatically. A successful `call` returns 0 regardless of the values written.
+
+`--pauseafterinstructions=N` pauses after N interpreted instructions. Entering a function counts as one. Each invocation starts a fresh count. Place options before the entry for `run` and after the function or thread identifier for `call` and `resume`. A pause prints `paused vid=N` to standard error. Use `bin/kvlang resume "$store" "$vid"` to continue with the same bindings. Pausing returns 0 without delivering a partial exit code.
+
+For a separate execution report, use `bin/kvlang run "$store" --executionreportdescriptor=3 /lib/show hello 3>report`. The writable descriptor must be at least 3. It receives `started N` followed by `paused N`, `done N CODE` or `error N`, one line each. The host then omits thread notices from standard error. Pass the descriptor again on each resume.
+
+Use `--hot=N` with `run`, `call` or `resume` to compile a loop in the current process on its Nth backedge. The runtime reuses valid code in KVSpace and keeps interpreting loops that v9 cannot fuse. Without `--hot`, running a function never requests new compilation.
 
 Use `bin/kvlang discard "$store" "$vid"` to remove a paused, completed or failed thread and release its local tensors. Caller keys retain their current contents. Only one process may take over a thread. Wait for the pause or process exit before reusing its identifier.
 
 A C caller hands a thread to another process with `yieldvthread(&runtime, vid)`. The next owner calls `claimvthread(&runtime, vid)` once before continuing. The command line handles both operations automatically.
 
-Use `run --pauseafterinstructions=0` to bind the entry and pause before its first instruction. A scheduler can pass the resulting identifiers to one `bin/kvlang resume "$store" --channel=FD` process over an inherited bidirectional descriptor. Send one decimal identifier followed by a newline. The reply is `identifier status` followed by a newline, with zero for success and a negative error number for failure. Standard input and output belong to the program. Closing the channel ends the process. The [CUDA tutorial](tutorial/cuda/test.py) uses a socket pair to submit requests.
+Use `bin/kvlang run "$store" --pauseafterinstructions=0 /lib/test` to bind the entry and pause before its first instruction. A scheduler can pass the resulting identifiers to one `bin/kvlang resume "$store" --channel=FD` process over an inherited bidirectional descriptor. Send one decimal identifier followed by a newline. The reply is `identifier status` followed by a newline, with zero for success and a negative error number for failure. Standard input and output belong to the program. Closing the channel ends the process. The [CUDA tutorial](tutorial/cuda/test.py) uses a socket pair to submit requests.
 
 Pass the KVSpace source directory explicitly. The build fetches the [kvlangxvalue](https://github.com/array2d/kvlangxvalue) commit pinned in [deps.json](deps.json). It supplies the xvalue library and headers for kvlanglayout, rwkernellayout, runtimec3 and v9. Its repository also contains [kvi](https://github.com/array2d/kvlangxvalue/tree/main/kvi) and the [C, C++, Python and Rust tutorials](https://github.com/array2d/kvlangxvalue/tree/main/tutorial).
 
@@ -212,8 +237,6 @@ def test() -> () {
 ```
 
 Run `bin/kvlang run "$store" /lib/test` to call `def test()` and print `15`. Use `if`, `while` and `for` inside ordinary function bodies.
-
-For an entry with parameters, pass one `--read=/path` per read slot, then one `--write=/path` per write slot. Use `_` for an unbound optional slot. The entry binds the caller's original typed paths. A key used for both reading and writing appears once on the write side. For example, `bin/kvlang run "$store" /lib/tutorial/predict --read=/weights --write=/output` keeps both keys outside the thread stack. A paused thread retains these bindings, so `resume` only needs its identifier.
 
 ### Assignment and write parameters
 

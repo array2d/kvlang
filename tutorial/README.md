@@ -108,7 +108,7 @@ bin/kvlang holder "$store"
 终端二将 `store` 设为终端一打印的 `holder ready` 后面的地址。第一条命令在两次显存初始化后退出。从标准错误的 `paused vid=N` 取出数字，后续两次调用沿用这个编号。
 
 ```bash
-bin/kvlang run "$store" /lib/tutorial/dot_product --pauseafterinstructions=2
+bin/kvlang run "$store" --pauseafterinstructions=2 /lib/tutorial/dot_product
 read -r vid
 bin/kvlang holder "$store" --check "/vthread/@uint64:$vid/@uint32:1/left" "/vthread/@uint64:$vid/@uint32:1/right"
 bin/kvlang resume "$store" "$vid" --pauseafterinstructions=1
@@ -128,12 +128,12 @@ KVSpace v0.3.47 用受管键保存显存描述符，形状仍在 `langtype`。�
 保持终端一的 holder 运行。在终端二用同一个 `store` 执行 [03-dot-product.kv](cuda/03-dot-product.kv) 中的函数。
 
 ```bash
-bin/kvlang run "$store" /lib/tutorial/initialize_weights --write=/weights
-bin/kvlang run "$store" /lib/tutorial/predict --read=/weights --write=/output
-bin/kvlang run "$store" /lib/tutorial/print_predictions --read=/output
-bin/kvlang run "$store" /lib/tutorial/activate_weights --write=/weights
-bin/kvlang run "$store" /lib/tutorial/predict --read=/weights --write=/output
-bin/kvlang run "$store" /lib/tutorial/print_predictions --read=/output
+bin/kvlang call "$store" /lib/tutorial/initialize_weights --write=/weights
+bin/kvlang call "$store" /lib/tutorial/predict --read=/weights --write=/output
+bin/kvlang call "$store" /lib/tutorial/print_predictions --read=/output
+bin/kvlang call "$store" /lib/tutorial/activate_weights --write=/weights
+bin/kvlang call "$store" /lib/tutorial/predict --read=/weights --write=/output
+bin/kvlang call "$store" /lib/tutorial/print_predictions --read=/output
 ```
 
 第一次输出 `-3.0 -2.0`。原地激活权重后输出 `3.0 4.0`。权重由调用方持有，跨进程复用。`predict` 在自己的栈上声明 `state/`，两次调用 `project` 都向其中的 `input`、`score` 原键写入。两次返回只复制各自的 8 字节点积结果到 CPU。`predict` 结束时释放这组中间张量，保留外部的 `/weights` 与 `/output`。
@@ -218,7 +218,7 @@ python3 -B tutorial/test.py --kvspace=shm:///tmp/kvlang-tutorial --filter=14-net
 
 标准库依赖见[测试器](test.py)的 `LIBRARIES`。例如 `networld/edit` 依次依赖 `string`、`path` 和 `networld/fs`。[crashrecover.sh](cpu/15-vthread/crashrecover.sh) 用 `SIGKILL` 终止自己启动的进程。第 3 步后的两帧仍可读取。执行器未交还执行权，当前 `resume` 会返回 `vthread-busy`。
 
-[创建虚拟线程](cpu/15-vthread/03-create-run.kv) 和 [嵌套运行](cpu/15-vthread/06-nested-run.kv) 用 `kvlang run --pauseafterinstructions=0` 在第一条指令前暂停，按返回的线程号调用 `kvlang resume`。[休眠](cpu/15-vthread/04-sleep.kv) 通过宿主执行 `sleep`，同时检查退出码与实际经过的时间。
+[创建虚拟线程](cpu/15-vthread/03-create-run.kv) 和 [嵌套运行](cpu/15-vthread/06-nested-run.kv) 用 `kvlang run "$store" --pauseafterinstructions=0 /lib/child` 这样的命令 在第一条指令前暂停，按返回的线程号调用 `kvlang resume`。[休眠](cpu/15-vthread/04-sleep.kv) 通过宿主执行 `sleep`，同时检查退出码与实际经过的时间。
 
 [重建函数](cpu/13-stdlib/kvlang/02-printlib.kv) 需要通过测试器运行。测试器用 `KVLANG_TUTORIAL_KVSPACE` 指定本例的临时库。示例检查 `/lib/pl_probe/add/.src` 从存在到删除的变化，再对比两次 `kvlang/_printlib` 的结果。
 

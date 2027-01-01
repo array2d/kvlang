@@ -69,6 +69,9 @@ typedef struct {
 int createvthreadbound(KVLangRuntime *runtime, const char *function,
                        const KVLangSlice *reads, uint16_t read_count,
                        const KVLangSlice *writes, uint16_t write_count, uint64_t *identifier);
+typedef int (*KVLangEntryBinder)(void *context, int32_t column, KVLangSlice type, uint8_t flags, KVLangSlice path);
+int createvthreadwithbinder(KVLangRuntime *runtime, const char *function, KVLangEntryBinder bind,
+                            void *context, uint64_t *identifier);
 
 typedef struct {
     KVLangSlice type;
@@ -116,6 +119,8 @@ int kvlang_cuda_service(KVLangRuntime *runtime, const char *connection);
 int kvlang_cuda_detach(KVLangRuntime *runtime);
 #endif
 
+struct kvspace_anchor;
+int vthreadanchor(void *space, uint64_t identifier, struct kvspace_anchor *thread);
 int yieldvthread(KVLangRuntime *runtime, uint64_t identifier);
 int claimvthread(KVLangRuntime *runtime, uint64_t identifier);
 int interruptvthread(KVLangRuntime *runtime, uint64_t identifier, int status);

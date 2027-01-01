@@ -133,15 +133,40 @@ bin/kvlanglayout tutorial/cpu/01-basics/hello.kv "$store"
 bin/kvlang run "$store" /lib/test
 ```
 
-给 `run` 或 `resume` 加 `--pauseafterinstructions=N`，解释执行 N 条指令后暂停。每次调用从零计数，进入子函数也计一条指令。暂停时从标准错误读取 `paused vid=N`，再用 `bin/kvlang resume "$store" "$vid"` 继续。
+### 程序参数与原键绑定
 
-给 `run` 或 `resume` 加 `--hot=N`，循环第 N 次回跳时会在进程内请求编译。无法融合的循环继续解释执行。默认只复用 KVSpace 中已有的有效产物。
+`run` 只解析 `/lib/` 入口路径前的宿主选项。入口后的所有文本都交给程序，包括 `--`、`_` 和空字符串。下例逐行打印 `--help`、`two words` 和 `_`。
+
+```sh
+bin/kvlanglayout /dev/stdin "$store" <<'KV'
+def show(*'[int64]'[]char/utf32 #arguments) -> (*uint8 #exitcode) {
+    count:int64 = kvspace/_listlen(*arguments/)
+    index:int64 = 0
+    while (index < count) {
+        println((*arguments)/{index})
+        index = index + 1
+    }
+    *exitcode = 0
+}
+KV
+bin/kvlang run "$store" /lib/show --help "two words" _
+```
+
+参数组从 `int64` 键 0 开始，值为 UTF-32 字符串，不包含入口名。没有参数时绑定空组。程序可以省略读参，此时调用方不能传入文本。程序正常结束时，必写的 `*uint8` 写参决定进程退出码。省略该写参时成功返回 0。
+
+用 `bin/kvlang call "$store" /lib/tutorial/predict --read=/weights --write=/output` 直接绑定原键。先按顺序传读键，再传写键。可选位用 `_` 表示未绑定，既读又写的键只占写侧一位。两种入口都自动绑定固定路径。`call` 正常返回 0，写出的值留在目标键上。
+
+`--pauseafterinstructions=N` 让解释器执行 N 条指令后暂停，进入子函数也算一条。每次调用独立计数。`run` 的选项放在入口前，`call` 和 `resume` 的选项放在函数路径或线程号后。暂停时向标准错误写 `paused vid=N`，返回 0。`bin/kvlang resume "$store" "$vid"` 沿用原绑定，只有正常完成才交付程序退出码。
+
+要单独接收执行报告，可用 `bin/kvlang run "$store" --executionreportdescriptor=3 /lib/show hello 3>report`。指定的可写文件描述符须大于等于 3。第一行是 `started N`，第二行是 `paused N`、`done N CODE` 或 `error N`。此时宿主不向标准错误写线程提示。每次恢复可以重新指定报告通道。
+
+给 `run`、`call` 或 `resume` 加 `--hot=N`，循环第 N 次回跳时会在进程内请求编译。无法融合的循环继续解释执行。默认只复用 KVSpace 中已有的有效产物。
 
 用 `bin/kvlang discard "$store" "$vid"` 删除已暂停、完成或报错的线程，释放局部张量。调用方原键保留当前内容。每个线程同时只允许一个进程接手，收到暂停提示或原进程正常退出后再操作。
 
 C 调用方用 `yieldvthread(&runtime, vid)` 交出线程。接手方先调用一次 `claimvthread(&runtime, vid)`，成功后再继续执行。命令行自动完成这两步。
 
-用 `run --pauseafterinstructions=0` 绑定实参并在第一条指令前暂停。调度器可经继承的双向文件描述符把多个 vid 顺序交给同一个 `bin/kvlang resume "$store" --channel=FD` 进程。每次发送一行十进制 vid，收到一行 `vid 状态码`。成功为 0，失败为负的错误号。标准输入输出仍归程序使用，关闭通道后进程退出。[CUDA 教程](tutorial/cuda/test.py) 提供了用套接字对提交请求的例子。
+用 `bin/kvlang run "$store" --pauseafterinstructions=0 /lib/test` 绑定实参并在第一条指令前暂停。调度器可经继承的双向文件描述符把多个 vid 顺序交给同一个 `bin/kvlang resume "$store" --channel=FD` 进程。每次发送一行十进制 vid，收到一行 `vid 状态码`。成功为 0，失败为负的错误号。标准输入输出仍归程序使用，关闭通道后进程退出。[CUDA 教程](tutorial/cuda/test.py) 提供了用套接字对提交请求的例子。
 
 构建时显式传入 KVSpace 源码目录。构建会按 [deps.json](deps.json) 锁定的提交获取 [kvlangxvalue](https://github.com/array2d/kvlangxvalue)，供 kvlanglayout、rwkernellayout、runtimec3 和 v9 使用同一份 xvalue 库和头文件。[kvi](https://github.com/array2d/kvlangxvalue/tree/main/kvi) 与 [C、C++、Python 和 Rust 教程](https://github.com/array2d/kvlangxvalue/tree/main/tutorial) 也由该仓库维护。
 

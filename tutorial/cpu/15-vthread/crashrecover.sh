@@ -9,7 +9,7 @@ export KVSPACE="shm://$directory/library"
 bin/rwkernellayout "$KVSPACE" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
 bin/kvlanglayout stdlib/print.kv "$KVSPACE" >/dev/null
 bin/kvlanglayout tutorial/cpu/15-vthread/02-crashrecover.kv "$KVSPACE"
-bin/kvlang run "$KVSPACE" /lib/init >"$directory/before" 2>"$directory/diagnostic" &
+bin/kvlang run "$KVSPACE" --executionreportdescriptor=3 /lib/init >"$directory/before" 3>"$directory/report" &
 worker=$!
 for ((attempt=0; attempt<200; attempt++)); do
     if grep -qx 'step 3' "$directory/before"; then
@@ -23,7 +23,7 @@ exitcode=0
 wait "$worker" 2>/dev/null || exitcode=$?
 [[ $exitcode == 137 ]]
 printf 'step 1\nstep 2\nstep 3\n' | diff - "$directory/before"
-identifier=$(sed -n 's/^vid=\([0-9][0-9]*\)$/\1/p' "$directory/diagnostic")
+identifier=$(sed -n 's/^started \([0-9][0-9]*\)$/\1/p' "$directory/report")
 [[ -n $identifier ]]
 bin/kvlanglayout /dev/stdin "$KVSPACE" <<EOF
 lib progress/ {

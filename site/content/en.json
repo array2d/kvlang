@@ -175,7 +175,7 @@
         "bodyHtml": "<p>From the KVLang checkout, set KVSPACE_SRC to the KVSpace source directory. Use CMake, Rust, a C++23 compiler, Clang and LLVM 23 or newer with development headers. The example prints <code>hello kvlang</code> and a timing line.</p>",
         "language": "shell"
       },
-      "command": "store=\"shm://$(mktemp -d)/library\"\nprintf 'def test() -> () { x:int64 = 3 }' | kvlanglayout /dev/stdin \"$store\"\nkvlang run \"$store\" /lib/test --pauseafterinstructions=1\nKVSPACE=\"$store\" kvspace tree /vthread/\nkvlang resume \"$store\" 1",
+      "command": "store=\"shm://$(mktemp -d)/library\"\nprintf 'def test() -> () { x:int64 = 3 }' | kvlanglayout /dev/stdin \"$store\"\nkvlang run \"$store\" --pauseafterinstructions=1 /lib/test\nKVSPACE=\"$store\" kvspace tree /vthread/\nkvlang resume \"$store\" 1",
       "result": "The thread pauses after one instruction. Look for <code>paused vid=1</code> and the key <code>x</code> in the first frame. The last command resumes the thread.",
       "example": {
         "title": "2 · Run",

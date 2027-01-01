@@ -116,7 +116,7 @@ static int store(void *space, const char *key, const char *type, const void *dat
     return kvlangXvalueNewT(space, key, data, length, type) ? 0 : -ENOMEM;
 }
 
-static int thread_anchor(void *space, uint64_t identifier, kvspace_anchor_t *thread) {
+int vthreadanchor(void *space, uint64_t identifier, kvspace_anchor_t *thread) {
     kvspace_segment_t path[] = {{"vthread", 7, KVSPACE_STRING, 1}, {&identifier, sizeof identifier, KVSPACE_UINT64, 1}};
     return kvspaceAnchorOf(space, path, 2, NULL, KVSPACE_KEY_SEGMENTS, thread);
 }
@@ -125,21 +125,21 @@ static const char ready_key[] = "‥ready";
 
 int yieldvthread(KVLangRuntime *runtime, uint64_t identifier) {
     kvspace_anchor_t thread;
-    REQUIRE_SUCCESS(thread_anchor(runtime->kvspace, identifier, &thread));
+    REQUIRE_SUCCESS(vthreadanchor(runtime->kvspace, identifier, &thread));
     uint64_t offset;
     return kvspaceRealloc(runtime->kvspace, ready_key, sizeof ready_key - 1, &thread, KVSPACE_TEXT_LITERAL, 0, 0, &offset);
 }
 
 int claimvthread(KVLangRuntime *runtime, uint64_t identifier) {
     kvspace_anchor_t thread;
-    REQUIRE_SUCCESS(thread_anchor(runtime->kvspace, identifier, &thread));
+    REQUIRE_SUCCESS(vthreadanchor(runtime->kvspace, identifier, &thread));
     int status = kvspaceFree(runtime->kvspace, ready_key, sizeof ready_key - 1, &thread, KVSPACE_TEXT_LITERAL);
     return status == KVSPACE_MISSING ? -EBUSY : status;
 }
 
 static int thread_status(void *space, uint64_t identifier, const char *value) {
     kvspace_anchor_t thread;
-    REQUIRE_SUCCESS(thread_anchor(space, identifier, &thread));
+    REQUIRE_SUCCESS(vthreadanchor(space, identifier, &thread));
     return kvlangXvalueNewAt(space, "‥status", &thread, (const uint8_t *)value, strlen(value), "[]char/utf8") ? 0 : -ENOMEM;
 }
 
@@ -1161,12 +1161,13 @@ static bool pending_write(const Frame *frame, int column) {
     return frame->state->pending[(column - 1) / 8] & (1u << ((column - 1) % 8));
 }
 
-static int argument_path(const Frame *frame, int32_t column, Binding *binding) {
+static int argument_path(const Frame *frame, int32_t column, bool directory, Binding *binding) {
     kvspace_segment_t path[] = {
         {"vthread", 7, KVSPACE_STRING, 1},
         {&frame->identifier, sizeof frame->identifier, KVSPACE_UINT64, 1},
         kvlangCoordinate((int32_t[]){0, column})
     };
+    path[2].directory = directory;
     uint64_t length;
     REQUIRE_SUCCESS(kvspaceKeyEncode(path, 3, NULL, KVSPACE_KEY_SEGMENTS,
                                      binding->encoded, sizeof binding->encoded, &length));
@@ -1187,8 +1188,14 @@ typedef struct {
 typedef struct {
     const uint64_t *scalars;
     EntryKeys reads, writes;
+    KVLangEntryBinder bind;
+    void *context;
     bool bound;
 } EntryArguments;
+
+static bool group_parameter(Slice type) {
+    return type.data[0] == '\'' || slot_is(type, "map") || type.data[type.length - 1] == '/';
+}
 
 static int check_entry_key(const Frame *frame, Slice path, Slice declared, bool reading) {
     if (slot_is(declared, "index")) {
@@ -1200,8 +1207,7 @@ static int check_entry_key(const Frame *frame, Slice path, Slice declared, bool 
     kvspace_segment_t segments[count ? count : 1];
     REQUIRE_SUCCESS(kvspaceKeyDecode(path.data, path.length, NULL, KVSPACE_KEY_BINARY, segments, count, &count));
     bool directory = !count || segments[count - 1].directory;
-    bool group = declared.data[0] == '\'' || slot_is(declared, "map") || declared.data[declared.length - 1] == '/';
-    if (directory != group) return -EINVAL;
+    if (directory != group_parameter(declared)) return -EINVAL;
     Slot existing;
     int status = lookup_key(frame->space, NULL, path.data, path.length, KVSPACE_KEY_BINARY, &existing);
     if (status == -ENOENT && !reading) return 0;
@@ -1242,6 +1248,9 @@ static int bind_parameter(const Frame *frame, Frame *caller, int column, int par
                 Slice key = i < 0 ? arguments->reads.paths[-i - 1] : arguments->writes.paths[i];
                 if (same_bytes(binding.path, key)) return -EINVAL;
             }
+        } else if (arguments->bind) {
+            REQUIRE_SUCCESS(argument_path(frame, column, group_parameter(declared), &binding));
+            REQUIRE_SUCCESS(arguments->bind(arguments->context, column, declared, flags, binding.path));
         } else {
             EntryKeys *keys = column < 0 ? &arguments->reads : &arguments->writes;
             if (keys->used == keys->count) return -EINVAL;
@@ -1255,7 +1264,7 @@ static int bind_parameter(const Frame *frame, Frame *caller, int column, int par
         actual = declared;
     } else if (!caller) {
         if (fixed.length) return -ENOTSUP;
-        REQUIRE_SUCCESS(argument_path(frame, column, &binding));
+        REQUIRE_SUCCESS(argument_path(frame, column, false, &binding));
         actual = declared;
         if (column < 0) {
             uint8_t scalar = scalar_type(declared);
@@ -1332,6 +1341,7 @@ static int push_frame(Frame *frame, Frame *caller, const char *function, EntryAr
     REQUIRE_SUCCESS(bind_function(frame));
     FunctionSignature declaration;
     REQUIRE_SUCCESS(signature(frame, &declaration));
+    if (!caller && arguments->bind && declaration.variadic) return -EINVAL;
     if ((caller || !arguments->bound) && (declaration.writes != write_count ||
         (declaration.variadic ? read_count < declaration.reads - 1 : read_count != declaration.reads)))
         return -EINVAL;
@@ -1495,7 +1505,7 @@ static int release_device(void *space, const kvspace_anchor_t *directory, const 
 
 int releasevthreaddevices(KVLangRuntime *runtime, uint64_t identifier) {
     kvspace_anchor_t thread;
-    REQUIRE_SUCCESS(thread_anchor(runtime->kvspace, identifier, &thread));
+    REQUIRE_SUCCESS(vthreadanchor(runtime->kvspace, identifier, &thread));
     return slot_visit_leaves(runtime->kvspace, &thread, NULL, release_device);
 }
 
@@ -2180,7 +2190,7 @@ static int initialize(KVLangRuntime *runtime, uint64_t identifier, const char *f
     kvspace_segment_t path[] = {{"vthread", 7, KVSPACE_STRING, 1}, {&identifier, sizeof identifier, KVSPACE_UINT64, 1}};
     REQUIRE_SUCCESS(kvspaceMakeIndex(space, path, 2, NULL, KVSPACE_KEY_SEGMENTS));
     Frame root = {.memory = runtime->device_memory};
-    REQUIRE_SUCCESS(thread_anchor(space, identifier, &root.thread));
+    REQUIRE_SUCCESS(vthreadanchor(space, identifier, &root.thread));
     REQUIRE_SUCCESS(kvspaceAnchorOf(space, "/lib/", 5, NULL, KVSPACE_TEXT_STRICT, &root.library));
     locate(&root, space, identifier, (Position){.stack = 1, .row = 1});
     if (root.memory) root.memory->cursor = &root.memory->snapshots;
@@ -2217,6 +2227,13 @@ int createvthread(KVLangRuntime *runtime, const char *function, const uint64_t *
     return create_thread(runtime, function, &arguments, read_count, write_count, identifier);
 }
 
+int createvthreadwithbinder(KVLangRuntime *runtime, const char *function, KVLangEntryBinder bind,
+                            void *context, uint64_t *identifier) {
+    if (!bind) return -EINVAL;
+    EntryArguments arguments = {.bound = true, .bind = bind, .context = context};
+    return create_thread(runtime, function, &arguments, 0, 0, identifier);
+}
+
 int createvthreadbound(KVLangRuntime *runtime, const char *function, const Slice *reads, uint16_t read_count,
                        const Slice *writes, uint16_t write_count, uint64_t *identifier) {
     if ((read_count && !reads) || (write_count && !writes)) return -EINVAL;
@@ -2237,7 +2254,7 @@ int createvthreadbound(KVLangRuntime *runtime, const char *function, const Slice
 static int current_frame(KVLangRuntime *runtime, uint64_t identifier, const char *state, Frame *frame) {
     Slot status;
     frame->memory = runtime->device_memory;
-    REQUIRE_SUCCESS(thread_anchor(runtime->kvspace, identifier, &frame->thread));
+    REQUIRE_SUCCESS(vthreadanchor(runtime->kvspace, identifier, &frame->thread));
     REQUIRE_SUCCESS(lookup_at(runtime->kvspace, &frame->thread, "‥status", &status));
     if (!slot_is(status.body, state)) {
         if (strcmp(state, "running")) return -EINVAL;
@@ -2258,7 +2275,7 @@ static int format_location(char *key, const char *function, int32_t coordinate) 
 
 int vthreaderrorlocation(KVLangRuntime *runtime, uint64_t identifier, char key[4096]) {
     kvspace_anchor_t thread;
-    REQUIRE_SUCCESS(thread_anchor(runtime->kvspace, identifier, &thread));
+    REQUIRE_SUCCESS(vthreadanchor(runtime->kvspace, identifier, &thread));
     Slot failure;
     REQUIRE_SUCCESS(lookup_at(runtime->kvspace, &thread, "‥error", &failure));
     const uint8_t *wire = failure.body.data - KVSPACE_XVALUE_HEAD_LEN, *location;
