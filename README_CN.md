@@ -226,6 +226,7 @@ def score(*int64 #value, *int64 #scale, *int64 #bias) -> (*int64 #result) {
 
 ## 应用场景
 
+- [**控制台与命令行脚本**](tutorial/console/) 用五个小程序演示交互输入、管道、文件检查和子进程，分别验证标准输出、标准错误和退出码。
 - **deepx** 用 kvlang 定义模型结构与算子依赖，编译器可以按目标硬件选择融合范围。
 - **byteseek** 通过 KVSpace 路径访问函数定义与数据，便于智能体检查程序和修改计算逻辑。
 
@@ -520,7 +521,7 @@ return                      // 无返回值
 
 **`xvalue/`**  `_bodylen` `_langtype`
 
-**`string/`：** `len` `char` `ord` `cmp` `find` `slice` `concat` `set` `formatint` `formatuint` `parseint` `parseuint`
+**`string/`**  `_char` `_cmp` `_concat` `_encode` `_find` `_formatint` `_len` `_ord` `_slice`。加载 [stdlib/string.kv](stdlib/string.kv) 后可用 `(value:int64, valid:bool) = string/parseint64(text, 10)` 解析整数。
 **`kvspace/`**  `_listat` `_listlen`
 **`time/` / `time/duration/` / `random/`：** `now` `sub` `add` `before` `after`；`nanos` `millis` `seconds` `minutes` `hours` 及各 `as_*` 形式；`uint64` `int63` `intn`
 **`vthread/`**  `_abskey` `_stackid` `_stackkey` `_vid`
@@ -529,7 +530,7 @@ return                      // 无返回值
 
 ```kv
 def test() -> () {
-    print("name? ")
+    if (stdio/_isterminal(0)) { stdio/printerror("name? ") }
     (line:[]char/utf32, hasline:bool) = stdio/_readline()
     if (hasline) {
         println("Hello", line)
@@ -539,7 +540,7 @@ def test() -> () {
 }
 ```
 
-`stdio/_readline()` 去掉行尾换行符。空行返回 `("", true)`，输入结束返回 `("", false)`，读取错误会中止执行。需要用 C 风格格式串写标准输出时，调用 `stdio/_printf`。
+`stdio/_isterminal(0)` 判断标准输入是否为终端，传 1 或 2 分别检查标准输出和标准错误。`stdio/_readline()` 去掉行尾换行符。空行返回 `("", true)`，输入结束返回 `("", false)`，读取错误会中止执行。需要用 C 风格格式串写标准输出时，调用 `stdio/_printf`。
 
 按不同元素类型解释相同字节使用 `ndarray/_reinterpret`，字符串转码使用 `string/_encode`。[标准库](stdlib/) 用 KVLang 组合这些操作。
 
@@ -572,7 +573,7 @@ def test() -> () {
 
 ## Tutorial
 
-[教程索引](tutorial/README.md) 包括 270 份 [CPU 示例](tutorial/cpu/)和 4 份 [CUDA 示例](tutorial/cuda/)。另有 21 份[待修复用例](tutorial/pending/)，可用 `tutorial/test.py --pending --kvspace=shm:///tmp/tutorial` 单独复测。可以先看[循环](tutorial/cpu/03-control/while.kv)、[原键就地更新](tutorial/cpu/12-struct/09-ptr-param-mutate.kv)和[快乐数](tutorial/cpu/08-leetcode/202_happy_number.kv)。[LeetCode](tutorial/cpu/08-leetcode/) 的 88 份题解单独成组。
+[教程索引](tutorial/README.md) 包括[五个控制台程序](tutorial/console/)、[271 份 CPU 文件](tutorial/cpu/)和[四个 CUDA 示例](tutorial/cuda/)。另有 21 份[待修复用例](tutorial/pending/)，可用 `tutorial/test.py --pending --kvspace=shm:///tmp/tutorial` 单独复测。可以先看[循环](tutorial/cpu/03-control/while.kv)、[原键就地更新](tutorial/cpu/12-struct/09-ptr-param-mutate.kv)和[快乐数](tutorial/cpu/08-leetcode/202_happy_number.kv)。[LeetCode](tutorial/cpu/08-leetcode/) 的 88 份题解单独成组。
 
 构建 KVLang 后可单独验证一道题。
 

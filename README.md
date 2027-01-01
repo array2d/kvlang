@@ -226,6 +226,7 @@ The last row holds N bytes of machine code. The original function remains at `/l
 
 ## Use cases
 
+- [**Console programs and command-line scripts**](tutorial/console/) cover interactive input, pipelines, file reports and child processes. Five examples test standard output, standard error and exit status separately.
 - **deepx** describes model structure and operator dependencies in kvlang so a compiler can choose fusion boundaries for each target.
 - **byteseek** uses KVSpace paths to access definitions and data, letting an agent inspect and edit the computations it runs.
 
@@ -520,7 +521,7 @@ Use [`for (fahr in data/)`](tutorial/cpu/03-control/for.kv) to iterate over valu
 
 **`xvalue/`**  `_bodylen` `_langtype`
 
-**`string/`:** `len` `char` `ord` `cmp` `find` `slice` `concat` `set` `formatint` `formatuint` `parseint` `parseuint`
+**`string/`**  `_char` `_cmp` `_concat` `_encode` `_find` `_formatint` `_len` `_ord` `_slice`. Load [stdlib/string.kv](stdlib/string.kv) to parse an integer with `(value:int64, valid:bool) = string/parseint64(text, 10)`.
 **`kvspace/`**  `_listat` `_listlen`
 **`time/` / `time/duration/` / `random/`:** `now` `sub` `add` `before` `after`; `nanos` `millis` `seconds` `minutes` `hours` and the `as_*` forms; `uint64` `int63` `intn`
 **`vthread/`**  `_abskey` `_stackid` `_stackkey` `_vid`
@@ -529,7 +530,7 @@ Use [`for (fahr in data/)`](tutorial/cpu/03-control/for.kv) to iterate over valu
 
 ```kv
 def test() -> () {
-    print("name? ")
+    if (stdio/_isterminal(0)) { stdio/printerror("name? ") }
     (line:[]char/utf32, hasline:bool) = stdio/_readline()
     if (hasline) {
         println("Hello", line)
@@ -539,7 +540,7 @@ def test() -> () {
 }
 ```
 
-`stdio/_readline()` strips the line ending. A blank line returns `("", true)`. End of input returns `("", false)`. Read errors stop execution. Use `stdio/_printf` for C-style formatting on standard output.
+`stdio/_isterminal(0)` checks whether standard input is a terminal. Pass 1 for standard output or 2 for standard error. `stdio/_readline()` strips the line ending. A blank line returns `("", true)`. End of input returns `("", false)`. Read errors stop execution. Use `stdio/_printf` for C-style formatting on standard output.
 
 Use `ndarray/_reinterpret` to read the same bytes with a different element type. Use `string/_encode` to convert text between encodings. The [standard library](stdlib/) composes these operations in KVLang.
 
@@ -572,7 +573,7 @@ For an LLM-oriented one-page summary of the language, see [`stdlib/kvlang/kvlang
 
 ## Tutorial
 
-The [tutorial guide](tutorial/README.md) covers 270 [CPU examples](tutorial/cpu/) and four [CUDA examples](tutorial/cuda/). Run the 21 [pending cases](tutorial/pending/) separately with `tutorial/test.py --pending --kvspace=shm:///tmp/tutorial`. Start with [a loop](tutorial/cpu/03-control/while.kv), [an in-place update](tutorial/cpu/12-struct/09-ptr-param-mutate.kv) or [LeetCode 202](tutorial/cpu/08-leetcode/202_happy_number.kv). The [LeetCode collection](tutorial/cpu/08-leetcode/) keeps all 88 files together.
+The [tutorial guide](tutorial/README.md) covers [five console programs](tutorial/console/), [271 CPU files](tutorial/cpu/) and [four CUDA examples](tutorial/cuda/). Run the 21 [pending cases](tutorial/pending/) separately with `tutorial/test.py --pending --kvspace=shm:///tmp/tutorial`. Start with [a loop](tutorial/cpu/03-control/while.kv), [an in-place update](tutorial/cpu/12-struct/09-ptr-param-mutate.kv) or [LeetCode 202](tutorial/cpu/08-leetcode/202_happy_number.kv). The [LeetCode collection](tutorial/cpu/08-leetcode/) keeps all 88 files together.
 
 Run one CPU example after building KVLang.
 

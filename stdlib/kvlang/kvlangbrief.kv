@@ -196,11 +196,11 @@ def main() -> () {
 
 ## 按需查阅
 
-- 用 `print(prompt)` 输出提示，再用 `(line:[]char/utf32, hasline:bool) = stdio/_readline()` 读一行。空行的 `hasline` 为 `true`，输入结束时为 `false`。
+- 只在终端输入时给出提示，用 `if (stdio/_isterminal(0)) { stdio/printerror(prompt) }`。再用 `(line:[]char/utf32, hasline:bool) = stdio/_readline()` 读一行。空行的 `hasline` 为 `true`，输入结束时为 `false`。
 - `stdio/printerror` 和 `stdio/printerrorln` 写标准错误，分隔和换行规则分别与 `print` 和 `println` 相同。`stdio/_printf("%03d", 9)` 向标准输出写入 `009`。
 - `if` 可接 `else if` 和 `else`。循环支持 `break` 和 `continue`。
 - 整数用 `_abs(value)`、`_min(left, right)`、`_max(left, right)`。浮点用 `_pow(base, exponent)`、`_exp(value)`、`_log(value)`。时间戳用 `timestamp:int64 = time/_now()`，单位为纳秒。
-- `string/_cmp(left, right) == 0` 判断内容相等。`string/_formatint(value, 10)` 生成十进制文本。
+- `string/_cmp(left, right) == 0` 判断内容相等。`string/_formatint(value, 10)` 生成十进制文本。加载 `stdlib/string.kv` 后，`(value:int64, valid:bool) = string/parseint64(text, 10)` 解析完整整数，格式错误或越界返回 `(0, false)`。
 - `pointer:*int64 = vthread/_abskey(value)` 取得当前帧局部 int64 键的路径，`*pointer` 访问原键。用 `vthread/_vid()` 和 `vthread/_stackid()` 获取线程号和帧号。
 - `kvlang/_vet(source)` 检查源码，成功返回 `"ok"`。`kvlang/_format(source)` 格式化，在声明了写参 `/lib/` 的函数内，用 `(/lib/, status:[]char/utf32) = kvlang/_layout(source)` 将源码布局到当前 KVSpace。`definition/:map = kvlang/_function("main")` 读取已布局的函数定义。`kvlang/_printstack(vthread/_vid())` 返回当前调用栈。
 - 宿主文件接口用 `bytes:[]uint8 = networld/fs/_read(path, start, length)` 和 `written:int64 = networld/fs/_write(path, bytes)`，以字节计数。用 `text:[]char/utf8 = ndarray/_reinterpret(bytes)` 读取 UTF-8 编码的字节。

@@ -1,0 +1,11 @@
+lib console/ {
+    def run_command(*'[int64]'[]char/utf32 #arguments) -> (*uint8 #exitcode) {
+        if (kvspace/_listlen(*arguments/) == 0) {
+            stdio/printerrorln("usage: run_command COMMAND [ARGUMENT ...]")
+            *exitcode = 2
+            return
+        }
+        environment/:'[int64]'[]char/utf32 = {}
+        *exitcode, _, _ = networld/proc/_exec(*arguments/, environment/)
+    }
+}

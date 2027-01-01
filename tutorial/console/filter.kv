@@ -1,0 +1,19 @@
+lib console/ {
+    def filter(*'[int64]'[]char/utf32 #arguments) -> (*uint8 #exitcode) {
+        if (kvspace/_listlen(*arguments/) != 1) {
+            stdio/printerrorln("usage: filter TEXT")
+            *exitcode = 2
+            return
+        }
+        pattern:[]char/utf32 = (*arguments)/0
+        *exitcode = 1
+        while (true) {
+            (line:[]char/utf32, hasline:bool) = stdio/_readline()
+            if (!hasline) { break }
+            if (string/contains(line, pattern)) {
+                println(line)
+                *exitcode = 0
+            }
+        }
+    }
+}
