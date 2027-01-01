@@ -402,10 +402,14 @@ jobs:
               assert(rwkernel_ndarray_reshape(&call) == -EINVAL);
               assert(check_value(space, frame, "converted", "[2,3]int64", data, sizeof data) == wire);
           }
-          static void complete_clock(KVLangRuntime *runtime, uint64_t identifier) {
+          static int clock_output(void *context, KVLangHostRequest *request, KVLangSlice name, uint16_t reads, uint16_t writes) {
+              assert(name.length == 9 && !memcmp(name.data, "time/_now", 9) && reads == 0 && writes == 1);
               KVLangSlot output;
+              return bindhostoperand(request, 1, &output, context);
+          }
+          static void complete_clock(KVLangRuntime *runtime, uint64_t identifier) {
               KVLangBinding binding;
-              assert(bindhostoperand(runtime, identifier, 1, &output, &binding) == 0);
+              assert(bindhostcall(runtime, identifier, clock_output, &binding) == 0);
               assert(kvlangXvalueNewKey(runtime->kvspace, binding.path.data, binding.path.length, NULL, KVSPACE_KEY_BINARY,
                                        (const uint8_t *)&(int64_t){0}, sizeof(int64_t), "int64"));
               assert(completehostcall(runtime, identifier, 0) == 0);

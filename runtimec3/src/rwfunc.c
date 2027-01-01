@@ -2399,30 +2399,32 @@ int runvthreaduntilbackedge(KVLangRuntime *runtime, uint64_t identifier, KVLangB
     return advance(runtime, identifier, true, false, backedge);
 }
 
-int bindhostcall(KVLangRuntime *runtime, uint64_t identifier, Slice *name, uint16_t *reads, uint16_t *writes) {
+struct KVLangHostRequest {
     Frame frame;
-    REQUIRE_SUCCESS(current_frame(runtime, identifier, "host", &frame));
+    Slice name;
+    uint16_t reads, writes;
+};
+
+int bindhostcall(KVLangRuntime *runtime, uint64_t identifier, KVLangHostBinder bind, void *context) {
+    KVLangHostRequest request;
+    REQUIRE_SUCCESS(current_frame(runtime, identifier, "host", &request.frame));
     Slot operation;
-    REQUIRE_SUCCESS(current_operation(&frame, &operation, reads));
-    *writes = count(operation.body.data + 2);
-    *name = (Slice){operation.body.data + 5, operation.body.length - 5};
-    return 0;
+    REQUIRE_SUCCESS(current_operation(&request.frame, &operation, &request.reads));
+    request.writes = count(operation.body.data + 2);
+    request.name = (Slice){operation.body.data + 5, operation.body.length - 5};
+    return bind(context, &request, request.name, request.reads, request.writes);
 }
 
-int bindhostoperand(KVLangRuntime *runtime, uint64_t identifier, int column, KVLangSlot *operand, Binding *binding) {
-    Frame frame;
-    REQUIRE_SUCCESS(current_frame(runtime, identifier, "host", &frame));
-    Slot operation;
-    uint16_t reads;
-    REQUIRE_SUCCESS(current_operation(&frame, &operation, &reads));
-    if (!binding || !column || column < -(int)reads || column > count(operation.body.data + 2)) return -EINVAL;
+int bindhostoperand(KVLangHostRequest *request, int column, KVLangSlot *operand, Binding *binding) {
+    if (!binding || !column || column < -(int)request->reads || column > request->writes) return -EINVAL;
+    Frame *frame = &request->frame;
     binding->path = (Slice){0};
     char key[KEY_CAPACITY];
     Slot argument;
-    REQUIRE_SUCCESS(instruction_slot(&frame, frame.position.row, column, &argument));
+    REQUIRE_SUCCESS(instruction_slot(frame, frame->position.row, column, &argument));
     uint8_t flags;
     Slice declared, fixed;
-    REQUIRE_SUCCESS(target_parameter(&frame, operation.body.data + 5, operation.body.length - 5, column, &declared, &flags, &fixed));
+    REQUIRE_SUCCESS(target_parameter(frame, request->name.data, request->name.length, column, &declared, &flags, &fixed));
     if (unbound_argument(argument)) {
         if (!(flags & KVLANG_PARAMETER_OPTIONAL)) return -EINVAL;
         *operand = (Slot){0};
@@ -2430,15 +2432,15 @@ int bindhostoperand(KVLangRuntime *runtime, uint64_t identifier, int column, KVL
     }
     if (column < 0) {
         bool original = slot_is(declared, "[]bit");
-        REQUIRE_SUCCESS(resolve_operand(&frame, column, operand, key, binding, original ? ORIGINAL_VALUE : PARAMETER_VIEW));
+        REQUIRE_SUCCESS(resolve_operand(frame, column, operand, key, binding, original ? ORIGINAL_VALUE : PARAMETER_VIEW));
         if (operand->storage != KVSPACE_STORAGE_INLINE) return -EXDEV;
-        if (original) REQUIRE_SUCCESS(check_read(&frame, declared, *operand));
+        if (original) REQUIRE_SUCCESS(check_read(frame, declared, *operand));
     } else {
-        REQUIRE_SUCCESS(operand_key(&frame, flags & KVLANG_PARAMETER_CONDITIONAL_WRITE ? BIND_OUTPUT : WRITE_OPERAND, argument, key, &operand->type, binding));
+        REQUIRE_SUCCESS(operand_key(frame, flags & KVLANG_PARAMETER_CONDITIONAL_WRITE ? BIND_OUTPUT : WRITE_OPERAND, argument, key, &operand->type, binding));
     }
     REQUIRE_SUCCESS(encode_key(binding, key, NULL));
     if (fixed.length) REQUIRE_SUCCESS(match_fixed_path(fixed, binding->path));
-    return column > 0 ? host_destination(frame.space, NULL, binding->path, operand->type) : 0;
+    return column > 0 ? host_destination(frame->space, NULL, binding->path, operand->type) : 0;
 }
 
 int completehostcall(KVLangRuntime *runtime, uint64_t identifier, int status) {

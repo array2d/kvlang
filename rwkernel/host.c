@@ -25,6 +25,7 @@ typedef struct {
     unsigned reads, writes;
     HostOperand *inputs, *outputs;
     struct HostNetwork *network;
+    KVLangSlice name;
 } HostCall;
 
 typedef struct {
@@ -276,26 +277,30 @@ static int dispatch(HostCall *call, KVLangSlice name) {
     return -ENOSYS;
 }
 
+static int bind_operands(void *context, KVLangHostRequest *request, KVLangSlice name, uint16_t reads, uint16_t writes) {
+    HostCall *call = context;
+    call->name = name;
+    call->inputs = calloc(reads + writes + 1, sizeof(HostOperand));
+    if (!call->inputs) return -ENOMEM;
+    call->outputs = call->inputs + reads;
+    call->reads = reads;
+    call->writes = writes;
+    for (unsigned index = 0; index < call->reads + call->writes; ++index) {
+        int column = index < reads ? -(int)index - 1 : (int)(index - reads + 1);
+        HostOperand *slot = &call->inputs[index];
+        int status = bindhostoperand(request, column, &slot->value, &slot->binding);
+        if (status) return status;
+    }
+    return 0;
+}
+
 static int service(KVLangRuntime *runtime, uint64_t identifier, LayoutLibrary *library, const char *connection,
                    HostNetwork *network) {
-    KVLangSlice name;
-    uint16_t reads, writes;
-    int status = bindhostcall(runtime, identifier, &name, &reads, &writes);
-    if (status)
-        return status;
-    HostOperand *slots = calloc(reads + writes + 1, sizeof *slots);
-    if (!slots)
-        return completehostcall(runtime, identifier, -ENOMEM);
-    HostCall call = {runtime->kvspace, library, connection, reads, writes, slots, slots + reads, network};
-    for (unsigned i = 0; !status && i < reads + writes; ++i) {
-        int column = i < reads ? -(int)i - 1 : (int)(i - reads + 1);
-        status = bindhostoperand(runtime, identifier, column, &slots[i].value, &slots[i].binding);
-    }
-    if (!status)
-        status = dispatch(&call, name);
-    for (unsigned i = 0; i < reads; ++i)
-        free(slots[i].text);
-    free(slots);
+    HostCall call = {.space = runtime->kvspace, .library = library, .connection = connection, .network = network};
+    int status = bindhostcall(runtime, identifier, bind_operands, &call);
+    if (!status) status = dispatch(&call, call.name);
+    for (unsigned index = 0; index < call.reads; ++index) free(call.inputs[index].text);
+    free(call.inputs);
     return completehostcall(runtime, identifier, status);
 }
 
