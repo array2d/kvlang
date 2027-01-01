@@ -1,21 +1,13 @@
 from hairstyle import *
-from costume import ribbon,thread
-from mathutils import Euler
-
-def rotation(angles):
-    return np.asarray(Euler(angles).to_matrix())
-
-def skeleton(motion):
-    torso=np.array([motion[6],motion[5],-.20*motion[24]])
-    neck=np.array([-motion[8],motion[9],motion[7]])
-    return torso,neck
+from costume import ribbon, thread, shade
+from anatomy import arm_joints, skeleton, rotation, waist
 
 def guide_frames(motion,angles,layer,particles):
     chest,gaze=skeleton(motion)
     body=rotation((0.,0.,motion[4]))
     ribs=body@rotation(chest)
     head=ribs@rotation(gaze)
-    center=motion[1:4]+np.array([0.,0.,.946])
+    center=motion[1:4]+np.array([0.,0.,waist(motion)])
     shoulders=center+ribs @ [0.,0.,.236]
     skull=center+ribs@[0.,0.,.347]+head@[0.,-.014,.087]
     x=.112*np.sin(angles)
@@ -25,7 +17,7 @@ def guide_frames(motion,angles,layer,particles):
     roots=base@head.T+skull
     u=np.linspace(0,1,particles)[None,:]
     spin=motion[24]
-    distance=.51+.031*np.sin(angles*4.5)+.041*layer+.061*np.cos(angles*27+layer*8)
+    distance=.488+.059*np.sin(angles*4.5)+.064*layer+.101*np.cos(angles*27+layer*8)+.029*np.sin(angles*81.7)
     distance[-2:]=[.476,.50]
     spread=.143+.127*abs(spin)+.015*layer
     a=angles[:,None]+.7*spin*u+.095*np.sin(8*u+motion[0]*2.)
@@ -42,11 +34,14 @@ def guide_frames(motion,angles,layer,particles):
     wings=xyz(.15*np.sin(angles*1.45),.039+.035*np.cos(angles*2.),.12+.051*np.cos(angles*3))
     goal+=u[:,:,None]**1.21*flight*(wings@body.T)[:,None]
     goal+=(ends@head.T-ends@body.T)*(1.-u[:,:,None])**3
+    separation = .083 + .049*np.sin(8*u+3*motion[0])
+    goal[-2:] += u[...,None]**.93 * xyz(np.array([[-1],[1]])*separation,.13+.052*np.sin(pi*u),.045) @ body.T
     goal[:,0]=roots
     pivots=[skull,shoulders,shoulders+ribs@[-.145,0,0],shoulders+ribs@[.145,0,0],center+ribs@[0,0,.116],center]
-    for index,side in enumerate([-1,1]):
-        upper=ribs@rotation((0,-side*(pi*.5+motion[14+index]),-side*motion[16+index]))
-        pivots.append(pivots[2+index]+upper@[0,0,-.087])
+    for side in (-1,1):
+        (shoulder,elbow,wrist),_,_ = arm_joints(motion,side)
+        for start,end in ((shoulder,elbow),(elbow,wrist)):
+            pivots.extend(start + step*(end-start) for step in (.25,.5,.75,1.))
     return goal,np.array(pivots)
 
 def solve(motion,angles,layer,particles):
@@ -55,8 +50,8 @@ def solve(motion,angles,layer,particles):
     velocity=np.zeros_like(positions)
     rest=length(np.diff(positions,axis=1))*.99
     rest=np.maximum(rest,.030)
-    stiffness=np.linspace(1150,67,particles)[None,:,None]
-    radii=np.array([.124,.141,.092,.092,.147,.179,.097,.097])
+    stiffness=np.linspace(1150,67,particles)[None,:,None]*(1.+.22*np.cos(angles*21))[:,None,None]
+    radii=np.array([.124,.141,.099,.099,.147,.179]+[.105,.108,.098,.076,.088,.087,.078,.071]*2)
     output=[]
     for index in range(-frame_rate,len(motion)):
         previous,obstacles=shapes[max(0,index-1)]
@@ -81,7 +76,10 @@ def solve(motion,angles,layer,particles):
                     offset=positions[:,1:,None]-scene_centers
                     distances=length(offset)[...,0]
                     overlap=np.minimum(0.,distances-radii)
-                    positions[:,1:]-=np.sum(offset*(overlap/distances)[...,None],axis=2)
+                    deepest=np.argmin(overlap,axis=2)
+                    key=np.ogrid[:positions.shape[0],:particles-1]
+                    cursor=(*key,deepest)
+                    positions[:,1:]-=offset[cursor]*(overlap[cursor]/distances[cursor])[...,None]
             positions[:,0]=current[:,0]
             velocity=(positions-old)*96
         if index>=0:
@@ -94,6 +92,18 @@ def refine(path):
     t=np.arange(4)[None,None,:,None]/4
     curves=b[:,:,None]+.5*t*((c-a)[:,:,None]+t*((2*a-5*b+4*c-d)[:,:,None]+t*(3*(b-c)+d-a)[:,:,None]))
     return np.concatenate((curves.reshape(len(path),-1,3),path[:,-1:]),axis=1)
+
+def clear_sleeves(points,thickness,motion):
+    for side in (-1,1):
+        (shoulder,elbow,wrist),_,_ = arm_joints(motion,side)
+        for start,end,radius in ((shoulder,elbow,.087),(elbow,wrist,.066)):
+            segment=end-start
+            factor=np.clip((points-start)@segment/(segment@segment),0.,1.)
+            delta=points-start-factor[...,None]*segment
+            distance=length(delta)
+            depth=np.maximum(.0,radius+thickness[...,None]+.003-distance)
+            points+=delta*(depth/distance)
+
 
 def ribbon_strip(points,handed,angle,width):
     u=np.linspace(0,1,points.shape[0])[:,None]
@@ -116,7 +126,7 @@ class Tresses:
         self.controls=solve(motion,np.append(self.angles,[-1.53,1.53]),np.append(layer,[1,1]),12)
         self.phase=random.uniform(0,tau,(self.count,1))
         self.wave=random.uniform(6,10,(self.count,1))
-        self.thickness=random.uniform(.011,.025,(self.count,1))
+        self.thickness=random.uniform(.009,.023,(self.count,1))
         self.t=np.linspace(0,1,45)[None,:]
         self.objects=[]
         self.hairs=271
@@ -124,15 +134,18 @@ class Tresses:
         lengthwise=self.t[:,None]
         self.fibres=angles+lengthwise*random.uniform(-.42,.42,angles.shape)+.06*np.sin(16*lengthwise+angles*22)
         self.feather=random.uniform(.004,.071,angles.shape)+random.random(angles.shape)**6*1.32
-        self.splay=(.001+.009*random.random(angles.shape)+.026*random.random(angles.shape)**10)*lengthwise**2.8
+        self.splay=(.001+.014*random.random(angles.shape)+.044*random.random(angles.shape)**10)*lengthwise**2.22
         self.overhang=random.normal(.016,.021,angles.shape)[...,None]*lengthwise[...,None]**3.2
         self.stroke=random.uniform(.000077,.000164,angles.shape)*np.maximum(.018,1-lengthwise**4.6)
         self.black=random.permutation(self.hairs)
         self.silk=[]
+        self.sunlight=material("Halo strands","ffcb70",.28,.17,.50,Anisotropic=.42)
+        self.sunlight.cycles.emission_sampling='NONE'
         self.pose(0)
 
     def pose(self,index):
         controls=refine(self.controls[index])
+        shade(self.sunlight,.88+5.6*self.motion[index,28]+.81*self.motion[index,32])
         position=controls[:-2]
         a=self.angles[:,None]-self.motion[index,4]
         outer=xyz(np.sin(a),np.cos(a),0.)
@@ -150,11 +163,14 @@ class Tresses:
         ripple=.036*curl*np.sin(self.t*24+self.phase+index*.019)
         position+=(curl*(.107*self.motion[index,24]+.086*lean))[...,None]*rotation((0,0,self.motion[index,4]))[:,0]
         position+=ripple[...,None]*(side+.43*outer)
-        position[...,2]+=.057*curl*np.cos(self.t*12+self.phase+index*.018)
+        position[...,2]+=.062*curl*np.cos(self.t*12+self.phase+index*.018)
+        bounce = self.motion[index,28]*.071*np.sin(13*self.t+self.phase+index*.033)
+        position+=curl[...,None]*bounce[...,None]*side
+        size=self.thickness*(1-self.t**1.85)**1.54+.000038
+        clear_sleeves(position,size,self.motion[index])
         tangent=unit(np.gradient(position,axis=1))
         across=unit(np.cross(tangent,outer))
         normal=unit(np.cross(across,tangent))
-        size=self.thickness*(1-self.t**1.85)**1.54+.000038
         def surface(angle,distance,offset=0.):
             radius=(size[:,None,:]*distance+offset)[...,None]
             return position[:,None,:,:]+radius*(np.cos(angle)[...,None]*across[:,None]+.78*np.sin(angle)[...,None]*normal[:,None])
@@ -164,7 +180,7 @@ class Tresses:
         if not self.objects:
             self.objects=[grid("Curls",None,[honey,wheat,umber,honey][i%4],curl,True,True) for i,curl in enumerate(curls)]
             self.details=[]
-            for surface,subset in zip([pollen,honey,umber,wheat],np.split(self.black,[47,94,144])):
+            for surface,subset in zip([self.sunlight,pollen,honey,umber,wheat],np.split(self.black,[12,55,101,148])):
                 fibres=strands[:,subset].reshape(-1,len(self.t[0]),3)
                 widths=self.stroke[:,subset].reshape(-1,len(self.t[0]))
                 self.details.append((filaments("Flowing strands",None,surface,fibres,widths),subset))
@@ -172,14 +188,12 @@ class Tresses:
             for item,points in zip(self.objects,curls):
                 update(item,points)
             for item,subset in self.details:
-                item.data.position_data.foreach_set('vector',np.ascontiguousarray(strands[:,subset],dtype=np.float32).ravel())
-                item.data.update_tag()
+                update(item,strands[:,subset])
         surfaces=[]
         for hand,guide in zip([-1,1],controls[-2:]):
             position=guide.copy()
             u=self.t.T
             a=self.motion[index,4]
-            position+=u**.70*(.093+.057*np.sin(8*u+3*self.motion[index,0]))*np.array([hand*cos(a),hand*sin(a),.08])
             for material,width in [(ribbon,np.linspace(-.022,.022,9)),(thread,np.array([.022,.024])),
                                    (thread,np.array([-.024,-.022]))]:
                 surfaces.append((material,ribbon_strip(position,hand,a,width)))

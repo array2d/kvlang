@@ -1,5 +1,5 @@
 from geometry import *
-from wardrobe import fingertips
+from anatomy import fingertips
 from bluebird import Bluebird
 
 def glow(name,pigment,brightness):
@@ -26,7 +26,9 @@ class Dust:
         self.model.visible_shadow=False
 
     def pose(self,center,size):
-        update(self.model,center[:,None]+self.initial[None]*size[:,None,None])
+        distance=length(center-np.asarray(scene.camera.location))[:,0]
+        radius=size*interval(distance,.395,.98)
+        update(self.model,center[:,None]+self.initial[None]*radius[:,None,None])
 
 class Lamps:
     def __init__(self,number,sky,random):
@@ -172,7 +174,7 @@ class Fire:
         center=polar(.74+u*(1.04+1.74*self.variation)+.07*trail,phase,.10+u**1.17*2.18+.10*trail)
         center[:,:2]+=motion[1:3]*(1-u[:,None])
         size=.0062*np.sqrt(np.sin(pi*u))*(.56+.44*np.cos(5*t+self.variation*49))
-        self.glitter.pose(center,size*min(1.,motion[26]*.76+.39*abs(motion[24])))
+        self.glitter.pose(center,size*min(1.,motion[26]*.76+.39*abs(motion[24]))*(1.-.77*motion[31]))
         flakes=self.snow+xyz(.22*np.sin(t+31*self.size),.24*np.cos(t*.4+11*self.size),.41*np.sin(t*.62+self.size*26))
         self.dust.pose(flakes,.0051*self.size*(.72+.28*np.sin(self.size*11+3*t)))
         for hand,cloud in enumerate(self.trails):

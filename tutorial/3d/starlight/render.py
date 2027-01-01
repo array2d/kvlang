@@ -1,29 +1,25 @@
 import sys
-import importlib
 import argparse
 from pathlib import Path
 import bpy
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 bpy.ops.wm.read_factory_settings(use_empty=True)
-from geometry import *
-from portrait import portrait
-from hairstyle import hairstyle
-from regalia import crown, earrings
-from costume import Gown
+from mathutils import Vector
+from geometry import scene, place, rgba, lamp, look
+from produce import frame_rate, read_tracks
+from shutter import Shutter
 
 arguments = argparse.ArgumentParser()
 arguments.add_argument('output',type=Path)
-arguments.add_argument('--width',type=int,default=896)
-arguments.add_argument('--height',type=int,default=896)
+arguments.add_argument('--width',type=int,default=1280)
+arguments.add_argument('--height',type=int,default=540)
 arguments.add_argument('--samples',type=int,default=12)
 arguments.add_argument('--device',choices=['OPTIX','METAL','CPU'],default='OPTIX')
-arguments.add_argument('--stage',default='portrait')
-arguments.add_argument('--store')
+arguments.add_argument('--shutter',type=float,default=0.)
+arguments.add_argument('--store',required=True)
+arguments.add_argument('--blend',action='store_true')
 arguments.add_argument('--water',type=Path)
-arguments.add_argument('--angle',type=float,default=10.)
-arguments.add_argument('--smile',type=float,default=.12)
-arguments.add_argument('--lift',type=float,default=0.)
 arguments.add_argument('--start',type=int,default=0)
 arguments.add_argument('--stop',type=int,default=1)
 arguments.add_argument('--stride',type=int,default=1)
@@ -79,59 +75,6 @@ def frame_camera(position, target, width):
     camera.data.lens = distance*36/width
     camera.data.dof.focus_distance = distance
 
-def studio():
-    lamp('Skylight','AREA','ffe0bf',(-1.05,-1.7,2.65),82.,1.8,(0,0,1.34))
-    lamp('Sky reflection','AREA','aacfff',(1.9,-1.1,1.8),44.,2.25,(0,0,1.1))
-    lamp('Evening','AREA','ffad59',(.52,1.15,2.2),170.,.85,(0,0,1.3))
-    lamp('Sky rim','AREA','86baff',(-1.1,.85,1.45),84.,.66,(0,0,1.25))
-    lamp("Pool","AREA","ffc885",(-.25,-.76,.14),12.,.54,(-.48,0,.08))
-    lamp('Eye light','AREA','ffdbbc',(.02,-1.2,1.52),5.,.48,(0,0,1.4))
-
-def test_portrait():
-    studio()
-    head = place("Head",None,position=(0,0,1.38))
-    gaze,smile = portrait(head)
-    hairstyle(head)
-    crown(head)
-    earrings(head)
-    gaze()
-    smile(options.smile)
-    head.rotation_euler = (radians(-options.lift),radians(-4.),radians(options.angle))
-    jewel("Collar",None,pearl,(0,0,1.188),(.216,.118,.09))
-    lathe("High silk collar",None,pearl,[(.076,1.20),(.056,1.28),(.052,1.31)])
-    frame_camera((0,-1.,1.417),(0,-.04,1.411),.488)
-
-def read_motion():
-    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-    data=importlib.import_module('tutorial.3d.test').read(options.store,'/choreography','/footsteps','/fabric','/cameras','/swallow')
-    return tuple(np.frombuffer(raw,dtype='float64').reshape(shape) for raw,shape in zip(data,[(-1,32),(-1,2,6),(-1,12,4),(-1,11),(-1,11)]))
-
-def test_skirt():
-    studio()
-    root=place("Dress",None)
-    skirt=Gown(root)
-    def pose(frame):
-        skirt.pose(motion[frame],rings[frame])
-        root.rotation_euler[2]=radians(options.angle)
-        frame_camera((0,-2.8,.65),(0,0,.49),1.35)
-    return pose
-
-def test_dancer():
-    from andor import Andor
-    studio()
-    artist=Andor(motion)
-    def pose(frame):
-        line=motion[frame].copy()
-        artist.pose(line,feet[frame],rings[frame])
-        x,y=line[1:3]
-        if options.stage=='torso':
-            frame_camera((x,y-1.6,1.36),(x,y,1.221),.85)
-        elif options.stage=='shoe':
-            frame_camera((x+.26,y-1.,.134),(x,y-.13,.124),.61)
-        else:
-            frame_camera((x+3*sin(radians(options.angle)),y-3*cos(radians(options.angle)),1.18),(x,y,.87),2.06*options.width/options.height)
-    return pose
-
 def halation():
     scene.use_nodes=True
     tree=scene.node_tree
@@ -148,7 +91,7 @@ def halation():
         source=halo.outputs['Image']
     tree.links.new(source,tree.nodes['Composite'].inputs[0])
 
-def test_film():
+def film():
     import kingdom
     from pool import Ripples
     from andor import Andor
@@ -157,7 +100,7 @@ def test_film():
     kingdom.landscape()
     kingdom.terrace()
     kingdom.atmosphere()
-    water=Ripples(feet,options.water)
+    water=Ripples(feet,options.water,cameras[:,10])
     from constellations import Fire
     constellations=Fire(motion,feet,flight)
     artist=Andor(motion)
@@ -196,44 +139,47 @@ def test_film():
         water.pose(line)
         halo.location=(line[1],line[2]+.49,1.04)
         halo.data.energy=19.*line[28]
+        row=cameras[frame]
+        frame_camera(row[:3],row[3:6],row[6])
         constellations.pose(frame,line)
-        x,y=line[1:3]
-        if options.stage=='cinema':
-            row=cameras[frame]
-            frame_camera(row[:3],row[3:6],row[6])
-            camera.data.dof.aperture_fstop=row[7]
-            shot=int(row[10])
-            light_vector=rim.location-artist.head.matrix_world.translation
-            forward=artist.head.matrix_world.to_quaternion() @ Vector((0.,-1.,0.))
-            incidence=max(.0,light_vector.normalized().dot(forward)+.06)
-            wattage=174. if shot==5 else 513.
-            rim.data.energy=wattage/(1.+wattage*.046*incidence/light_vector.length_squared)
-            back.data.energy=170. if shot==5 else 336.
-            key.data.energy=121. if shot in (1,4,7) else 89.
-            floor_light.data.energy=.018 if shot==0 else 0.
-            foot_glow.data.energy=.014 if shot==0 else 0.
-            scene.view_settings.exposure=[-.28,-.16,-.31,-.24,-.11,-.44,-.29,-.27][shot]
-            camera.data.dof.focus_distance+=row[8]
-            camera.rotation_euler.rotate_axis("Z",row[9])
-        elif options.stage=='lake':
-            frame_camera((x+.33,-1.30,.063),(x+.085,-.21,.057),.76)
-        elif options.stage=='medium':
-            frame_camera((x+.25,y-1.85,1.25),(x,y,1.26),1.55)
-        elif options.stage=='circle':
-            frame_camera((x,y-1.69,4.03),(x,y,.91),3.74)
-        else:
-            frame_camera((x+.38,-3.82,.666),(x,y,.852),4.95)
+        camera.data.dof.aperture_fstop=row[7]
+        shot=int(row[10])
+        light_vector=rim.location-artist.head.matrix_world.translation
+        forward=artist.head.matrix_world.to_quaternion() @ Vector((0.,-1.,0.))
+        incidence=max(.0,light_vector.normalized().dot(forward)+.06)
+        wattage=174. if shot==5 else 513.
+        rim.data.energy=wattage/(1.+wattage*.046*incidence/light_vector.length_squared)
+        back.data.energy=170. if shot==5 else 336.
+        key.data.energy=121. if shot in (1,4,7) else 89.
+        floor_light.data.energy=.018 if shot==0 else 0.
+        foot_glow.data.energy=.014 if shot==0 else 0.
+        scene.view_settings.exposure=[-.28,-.16,-.31,-.24,-.11,-.44,-.29,-.27][shot]
+        camera.data.dof.focus_distance+=row[8]
+        camera.rotation_euler.rotate_axis("Z",row[9])
     return pose
 
-if options.stage=="portrait":
-    test_portrait()
-    animate=None
-else:
-    motion,feet,rings,cameras,flight=read_motion()
-    tests={'skirt':test_skirt,'torso':test_dancer,'shoe':test_dancer,'dancer':test_dancer}
-    animate=tests.get(options.stage,test_film)()
+def save_pose(destination):
+    scene.render.filepath = "//Starlight.png"
+    scene.render.image_settings.file_format = "PNG"
+    scene.cycles.samples = 128
+    for area in bpy.context.screen.areas:
+        if area.type == 'VIEW_3D':
+            viewport = area.spaces.active
+            viewport.region_3d.view_perspective = 'CAMERA'
+            viewport.overlay.show_overlays = False
+            viewport.shading.color_type = 'MATERIAL'
+    bpy.ops.wm.save_as_mainfile(filepath=str(destination), compress=True)
+
+
+motion,feet,rings,cameras,flight=read_tracks(options.store)
+animate = film()
+if options.shutter and not options.blend:
+    animate = Shutter(animate, cameras[:,10], options.shutter)
 for frame in options.frames or range(options.start,options.stop,options.stride):
-    if animate:
-        animate(frame)
-    scene.render.filepath=str(options.output / f"{frame:04}")
-    bpy.ops.render.render(write_still=True)
+    animate(frame)
+    path = options.output / f"{frame:04}"
+    if options.blend:
+        save_pose(path.with_suffix(".blend"))
+    else:
+        scene.render.filepath = str(path)
+        bpy.ops.render.render(write_still=True)

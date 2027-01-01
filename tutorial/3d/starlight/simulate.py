@@ -1,18 +1,20 @@
-import bpy,importlib,sys,time
+import bpy,sys,time
 import numpy as np
 from pathlib import Path
-from mathutils import Vector,Euler
+from mathutils import Vector
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+from produce import contact, frame_rate, read_tracks
 arguments=sys.argv[sys.argv.index('--')+1:]
-folder=Path(arguments[0]).resolve()
+landing=int(arguments[3])
+folder=Path(arguments[0]).resolve()/str(landing)
 folder.mkdir(parents=True,exist_ok=True)
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene=bpy.context.scene
-scene.render.fps=48
+scene.render.fps=frame_rate
 scene.frame_end=64
-first=26
-sys.path.insert(0,str(Path(__file__).resolve().parents[3]))
-read=importlib.import_module("tutorial.3d.test").read
-feet=np.frombuffer(read(arguments[2],'/footsteps')[0],'d').reshape(-1,2,6)
+first=landing-22
+feet=read_tracks(arguments[2])[1]
+origin,(x,y)=contact(feet,landing)
 def box(name,center,size,role):
     bpy.ops.mesh.primitive_cube_add(location=center,size=1)
     obj=bpy.context.object
@@ -44,8 +46,7 @@ def toe(side,offset,dimensions):
 for side in range(2):
     toe(side,(0,.052,.027),(.086,.132,.065))
     toe(side,(0,.158,.045),(.052,.058,.103))
-landing=int(np.nonzero(feet[:,1,5])[0][0])
-origin=feet[landing,1,:2]
+power=(feet[landing,:,5].max()/.632)**.256
 for index in range(9):
     angle=np.pi*(.12+index*2/9)
     direction=np.array([np.cos(angle),np.sin(angle)])
@@ -56,11 +57,10 @@ for index in range(9):
     lift.flow_behavior='INFLOW'
     lift.surface_distance=0.
     lift.use_initial_velocity=True
-    lift.velocity_coord=(*(direction*(.62+.19*np.cos(index*12.97))),1.48+.62*np.sin(index*8.44))
+    lift.velocity_coord=(*(direction*(.62+.19*np.cos(index*12.97))),power*(1.48+.62*np.sin(index*8.44)))
     for offset,active in [(-1,False),(0,True),(1,True),(2,False)]:
         lift.use_inflow=active
         lift.keyframe_insert(data_path='use_inflow',frame=1+landing-first+offset)
-x,y=-.47,-.245
 liquid,flow=box('Pool',(x,y,-.039),(.94,.76,.078),'FLOW')
 surface=flow.flow_settings
 surface.flow_type='LIQUID'

@@ -1,5 +1,6 @@
 import gzip
 from geometry import *
+from produce import water_impacts, contact
 
 def optical_water(name):
     surface=material(name,'eef9ff',.034,0,0,Transmission_Weight=1.0,IOR=1.333)
@@ -87,34 +88,38 @@ def water_height(x,y,seconds,contacts):
             z+=amplitude*np.cos(47*wavelength+2.93*t)
     return z
 
-def pool_shape(x,y):
-    return np.hypot((x+.45)/.396,(y+.264)/.30)
-
 class Collision:
-    def __init__(self,surface,path,center):
+    def __init__(self,surface,path,vertices,feet,impact,shots):
+        self.visible=(shots==shots[impact])
+        self.impact=impact
         self.path=path
         self.object=place("Shallows",None,bpy.data.meshes.new("Shallows"))
-        self.surface=surface
-        self.center=center
+        assign(self.object.data, surface)
+        self.origin,self.domain=contact(feet,impact)
+        self.center=smooth((.989-self.radius(vertices[...,0],vertices[...,1]))*21)
+
+    def radius(self,x,y):
+        return np.hypot((x-self.origin[0])/.396,(y-self.origin[1]-.006)/.30)
 
     def pose(self,seconds,contacts,surround):
         frame=round(seconds*frame_rate)
-        present=47<=frame<90
+        age=frame-self.impact
+        present=-1<=age<42 and bool(self.visible[frame])
         self.object.hide_render=not present
         if not present:
             return
-        with gzip.open(self.path/f"fluid_mesh_{frame-25:04}.bobj.gz") as stream:
+        with gzip.open(self.path/str(self.impact)/"mesh"/f"fluid_mesh_{age+23:04}.bobj.gz") as stream:
             number=lambda: int.from_bytes(stream.read(4),"little")
             points=np.frombuffer(stream.read(number()*12),'<f4').reshape(-1,3)*.89
-            points+=(-.47,-.245,.109)
+            points+=(*self.domain,.109)
             stream.seek(number()*12,1)
             faces=np.frombuffer(stream.read(number()*12),'<i4').reshape(-1,3)
         x,y,z=points.T
-        radius=pool_shape(x,y)
+        radius=self.radius(x,y)
         level=np.percentile(z,69)
         wave=water_height(x,y,seconds,contacts)
         weight=smooth((1.-radius)/.30)
-        strength=smooth((frame-46)/3)*smooth((90-frame)/14)
+        strength=smooth((age+2)/3)*smooth((42-age)/14)
         visible=(z>level-.026)&(radius<1.075)
         faces=faces[np.all(visible[faces],axis=1)]
         z[:]=wave-.0005+weight*strength*(z-level)
@@ -124,11 +129,9 @@ class Collision:
         shape.from_pydata(points.tolist(),[],faces.tolist())
         shape.polygons.foreach_set("use_smooth",np.ones(len(faces),bool))
         shape.update()
-        if not shape.materials:
-            assign(shape,self.surface)
 
 class Ripples:
-    def __init__(self,feet,path):
+    def __init__(self,feet,path,shots):
         self.chart=compass()
         self.contacts=[]
         for frame,foot in np.argwhere(feet[:,:,5]>0):
@@ -140,8 +143,7 @@ class Ripples:
         radius=np.concatenate((np.linspace(.00005,1.72,239),np.linspace(1.73,4.55,93)))
         self.vertices=polar(radius[:,None],circle(686)[None,:],0.)
         self.water=grid("Reflecting pool",None,surface,self.vertices,True,True)
-        shape=pool_shape(self.vertices[...,0],self.vertices[...,1])
-        self.foreground=Collision(surface,path,smooth((.989-shape)*21))
+        self.foreground=[Collision(surface,path,self.vertices,feet,frame,shots) for frame in water_impacts]
         self.splashes=[Splash(surface,number) for number in range(3)]
 
     def pose(self,motion):
@@ -149,7 +151,8 @@ class Ripples:
         self.chart.node_tree.nodes['Principled BSDF'].inputs['Emission Strength'].default_value=.18+motion[26]*.62
         x,y=self.vertices[...,0],self.vertices[...,1]
         z=water_height(x,y,seconds,self.contacts)
-        self.foreground.pose(seconds,self.contacts,z)
+        for liquid in self.foreground:
+            liquid.pose(seconds,self.contacts,z)
         self.vertices[...,2]=z
         update(self.water,self.vertices)
         for item in self.splashes:

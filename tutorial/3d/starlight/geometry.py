@@ -3,7 +3,8 @@ import numpy as np
 from mathutils import Vector
 from math import pi, tau, sin, cos, radians
 
-frame_rate = 48
+from produce import frame_rate
+positions = {}
 scene = bpy.context.scene
 objects = scene.collection.objects
 
@@ -16,6 +17,7 @@ def rgba(value):
 def material(name, pigment, roughness=0.4, metal=0.0, light=0, **options):
     result = bpy.data.materials.new(name)
     result.use_nodes = True
+    result.diffuse_color = rgba(pigment)
     shader = result.node_tree.nodes['Principled BSDF']
     shader.inputs['Base Color'].default_value = rgba(pigment)
     shader.inputs['Roughness'].default_value = roughness
@@ -76,8 +78,10 @@ def grid(name, parent, surface, points, closed=False, reverse=False):
     return mesh(name, parent, surface, points, grid_faces(*points.shape[:2], closed, reverse))
 
 def update(geometry, points):
-    geometry.data.vertices.foreach_set('co',np.ascontiguousarray(points,dtype=np.float32).ravel())
-    geometry.data.update()
+    data = geometry.data
+    positions[data] = np.array(points, dtype=np.float32, order="C").reshape(-1, 3)
+    data.attributes["position"].data.foreach_set("vector", positions[data].ravel())
+    data.update_tag()
 
 def smooth_path(control, steps=8):
     control = np.asarray(control,float)

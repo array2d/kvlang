@@ -78,6 +78,7 @@ class Gown:
         self.blend=(row-self.upper)[:,None]
         self.pleats=(.035*np.sin(15*self.angle+.75*self.level)+.016*np.sin(23*self.angle-1.15*self.level)+
                      .010*np.sin(30*self.angle+1.5*self.level))
+        self.compliance = np.clip(self.thickness/.113, -.95, 1.)
         self.bell=.106+.48*self.level**.78+.052*self.level-.097*self.level**4
         self.lift=.168*np.maximum(np.cos(self.angle),.0)**1.46*self.level**2.4
         self.base=.946-.861*self.level+self.lift+self.height
@@ -300,15 +301,19 @@ class Gown:
 
     def pose(self,motion,rings):
         local = rings[self.upper]*(1-self.blend)+rings[self.upper+1]*self.blend
-        twist,flare,sweep,billow = local.T
+        twist,flare,sweep,billow,twirl,flutter = local.T
         time=motion[0]
-        phase=self.angle+twist
+        phase=self.angle+twist+self.compliance*twirl
         sway=np.sin(phase*3-3.5*time)*self.level**2
         offset=.009*sway+.011*np.sin(6*phase+time*4)*self.level+.005*np.sin(17*self.angle+7*self.level+time*4.42)*self.level
         spacing=self.thickness*(.045+.95*np.minimum(1.,self.level*5)**.78)
         radius=self.bell+.83*spacing+self.pleats*self.level+flare+offset
         position=self.base+.36*spacing+.54*flare+billow+.75*offset+.017*sway+.54*flare**2
         position+=self.level*.013*np.sin(8*self.angle+11*self.level-3*time)*motion[24]
+        wave=np.sin(4*phase+6.4*time+9*self.level)
+        flutter=flutter+.027*wave*self.level*(.28+abs(motion[24]))
+        position+=flutter*self.compliance
+        radius+=.44*self.compliance*flutter+.50*abs(billow)
         position=np.maximum(.024-motion[3],position)
         coordinates=xyz(radius*np.sin(phase)+sweep*cos(motion[4]),-radius*.94*np.cos(phase)-sweep*sin(motion[4]),position)
         start=0

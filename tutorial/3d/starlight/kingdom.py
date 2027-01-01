@@ -317,4 +317,4 @@ def atmosphere():
     boundaries=np.array([[67.,-9.],[67.,16.],[7.,16.],[7.,-9.]])
     points=polar(boundaries[:,0,None],circle(80)[None,:],boundaries[:,1,None])
     polygons=np.array(grid_faces(5,80,True))%320
-    mesh("Fog bank",None,mist,points,polygons.tolist(),False)
+    mesh("Fog bank",None,mist,points,polygons.tolist(),False).display_type="WIRE"

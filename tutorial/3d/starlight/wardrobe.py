@@ -1,6 +1,6 @@
 from costume import *
 from regalia import filigree
-from tresses import rotation,skeleton
+from anatomy import arm_angles, finger_lengths
 
 def swallow(parent):
     clasp=place("Blue swallow",parent,position=(0,-.132,.251))
@@ -99,8 +99,6 @@ def sleeve(parent,length,width):
         line=polar(radius[:,8*i]+.00065,angle,z[:,8*i])
         arc("Sheer ribbons",parent,chiffon,[line],.0016,1)
 
-finger_lengths = (.057, .063, .057, .046)
-
 def hand(parent,side):
     wrist=place("Hand",parent,position=(0,0,-.208))
     lathe("Palm",wrist,skin,[(.011,-.084,.007),(.027,-.075,.012),(.030,-.050,.015),(.021,-.012,.017),(.022,.012,.017)],4,30)
@@ -118,28 +116,6 @@ def hand(parent,side):
           (-side*.041,-.013,-.059,.81),(-side*.048,-.020,-.077,.64)],.0107,5)
     jewel("Thumb",wrist,skin,(-side*.048,-.020,-.077),.0069,12)
     return wrist,fingers
-
-def arm_angles(line,side):
-    index=int(side>0)
-    curl=line[20+index]
-    perch=sin(pi*.5*min(1.,line[31]*1.58))**2*index
-    opening=line[30]+.72*abs(line[24])
-    shoulder=(0.,-side*(pi*.5+line[14+index]),-side*line[16+index])
-    elbow=(-.36-.065*sin(line[0]*3.1),-side*line[18+index],0.)
-    wrist=(-.47*curl,side*(.18+.14*cos(line[0]*4.08+index)),side*(.68+.24*line[24]+1.15*perch))
-    fingers=[(-curl*(.5+i*.46)-perch*.035*i*i,-side*(i-1.32)*(.018+.059*opening)*(1.-perch),0.) for i in range(4)]
-    return shoulder,elbow,wrist,fingers
-
-def fingertips(line,side):
-    torso,_=skeleton(line)
-    shoulder=rotation((0.,0.,line[4]))@rotation(torso)
-    swing,extension,flexion,fingers=arm_angles(line,side)
-    upper=shoulder@rotation(swing)
-    lower=upper@rotation(extension)
-    hand=lower@rotation(flexion)
-    wrist=(line[1:4]+[0.,0.,.946]+shoulder@[side*.148,0.,.24]+upper@[0.,0.,-.229]+lower@[0.,0.,-.208])
-    return np.array([wrist+hand@([side*(i-1.5)*.01335,0.,-.069]+rotation(fingers[i])@[side*(i-1.3)*.006,-.014,-size])
-                     + [0,0,(.0071-.00052*i)*.67+.00095] for i,size in enumerate(finger_lengths[:2])])
 
 class Arm:
     def __init__(self,parent,side):

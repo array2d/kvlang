@@ -15,12 +15,22 @@ read = importlib.import_module("tutorial.3d.test").read
 frame_rate = 48
 frames = 24 * frame_rate
 shapes = {
-    "/choreography": (frames, 32),
+    "/choreography": (frames, 34),
     "/footsteps": (frames, 2, 6),
-    "/fabric": (frames, 12, 4),
+    "/fabric": (frames, 12, 6),
     "/cameras": (frames, 11),
     "/swallow": (frames, 11),
 }
+
+
+water_impacts = (48, 586)
+
+
+def contact(feet, impact):
+    import numpy
+    foot = feet[impact, numpy.argmax(feet[impact, :, 5])]
+    assert foot[5] > 0
+    return foot[:2], foot[:2] + [-.02, .025]
 
 
 def read_tracks(store):
@@ -54,7 +64,7 @@ def perform(store, verify):
         if verify:
             assert reference[index] == data, path
         print(path, shape, len(data), "bytes")
-    assert struct.unpack_from("d", result[0], 32 * 8 * (frames - 1))[0] == (frames - 1) / frame_rate
+    assert struct.unpack_from("d", result[0], shapes["/choreography"][1] * 8 * (frames - 1))[0] == (frames - 1) / frame_rate
 
 
 def assemble(folder, score):
@@ -83,9 +93,10 @@ def main():
     print(store, flush=True)
     if options.render:
         blender = [options.blender, "-b", "--factory-startup", "--python-exit-code", "1", "-P"]
-        subprocess.run([*blender, directory / "simulate.py", "--", folder / "water", "224", store], check=True)
+        for impact in water_impacts:
+            subprocess.run([*blender, directory / "simulate.py", "--", folder / "water", "224", store, str(impact)], check=True)
         subprocess.run([*blender, directory / "render.py", "--", folder / "frames", "--store", store,
-                        "--stage", "cinema", "--device", options.render, "--water", folder / "water/mesh",
+                        "--shutter", "0.48", "--device", options.render, "--water", folder / "water",
                         "--png", "--width", "1920", "--height", "810", "--samples", "48", "--stop", str(frames)], check=True)
         assemble(folder, options.soundtrack)
 

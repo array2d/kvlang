@@ -1,5 +1,5 @@
 from geometry import *
-from tresses import rotation
+from anatomy import rotation
 
 azure=material("Summer blue","125eea",.31,.27,.34,Coat_Weight=.35)
 lapis=material("Ultramarine","111c84",.26,.29,.22,Coat_Weight=.48)

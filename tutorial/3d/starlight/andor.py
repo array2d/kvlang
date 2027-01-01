@@ -1,5 +1,6 @@
 from wardrobe import *
-from tresses import Tresses,skeleton
+from tresses import Tresses
+from anatomy import skeleton, waist
 from portrait import portrait
 from hairstyle import hairstyle
 from regalia import crown,earrings
@@ -25,7 +26,7 @@ class Andor:
         self.neck=place("Neck",self.torso,position=(0,0,.347))
         self.head=place("Head",self.neck,position=(0,-.014,.087))
         self.head.scale=(1.05,1.05,1.05)
-        self.gaze,self.smile=portrait(self.head)
+        self.expression=portrait(self.head)
         lathe("Neck",self.neck,skin,[(.047,-.060),(.036,-.008),(.040,.034)])
         hairstyle(self.head)
         self.hair=Tresses(motion)
@@ -42,8 +43,8 @@ class Andor:
         self.dancer.location=motion[1:4]
         self.dancer.rotation_euler[2]=motion[4]
         self.torso.rotation_euler,self.neck.rotation_euler=skeleton(motion)
-        self.gaze(motion[10],motion[12],motion[13],motion[11])
-        self.smile(motion[11])
+        self.torso.location[2]=waist(motion)
+        self.expression(motion)
         for side,drop in enumerate(self.earrings):
             drop.rotation_euler=(motion[8]+.21*sin(motion[0]*5.+side),.28*motion[24]+.10*sin(motion[0]*7+side),0.)
         for arm in self.arms:
