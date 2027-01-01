@@ -99,11 +99,13 @@ def sleeve(parent,length,width):
         line=polar(radius[:,8*i]+.00065,angle,z[:,8*i])
         arc("Sheer ribbons",parent,chiffon,[line],.0016,1)
 
+finger_lengths = (.057, .063, .057, .046)
+
 def hand(parent,side):
     wrist=place("Hand",parent,position=(0,0,-.208))
     lathe("Palm",wrist,skin,[(.011,-.084,.007),(.027,-.075,.012),(.030,-.050,.015),(.021,-.012,.017),(.022,.012,.017)],4,30)
     fingers=[]
-    for index,size in enumerate([.057,.063,.057,.046]):
+    for index,size in enumerate(finger_lengths):
         x=side*(index-1.5)*.01335
         digit=place("Finger",wrist,position=(x,.0,-.069+.007*(index==3)))
         width=.0071-.00052*index
@@ -136,8 +138,8 @@ def fingertips(line,side):
     lower=upper@rotation(extension)
     hand=lower@rotation(flexion)
     wrist=(line[1:4]+[0.,0.,.946]+shoulder@[side*.148,0.,.24]+upper@[0.,0.,-.229]+lower@[0.,0.,-.208])
-    return np.array([wrist+hand@([side*(i-1.5)*.01335,0.,-.069]+rotation(fingers[i])@[side*(i-1.3)*.0049,-.016,-size])
-                     for i,size in enumerate([.048,.051])])
+    return np.array([wrist+hand@([side*(i-1.5)*.01335,0.,-.069]+rotation(fingers[i])@[side*(i-1.3)*.006,-.014,-size])
+                     + [0,0,(.0071-.00052*i)*.67+.00095] for i,size in enumerate(finger_lengths[:2])])
 
 class Arm:
     def __init__(self,parent,side):

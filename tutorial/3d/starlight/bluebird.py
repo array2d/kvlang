@@ -99,7 +99,8 @@ def plumage(root):
 class Bluebird:
     def __init__(self,motion,route,fingers):
         hand=fingers.mean(axis=1)
-        self.perch=fingers-hand[:,None]+[.006,-.002,-.046]
+        landing_offset=np.array([-.006,.002,.049])
+        self.perch=fingers-hand[:,None]-landing_offset
         self.body=place("Azure messenger",None)
         self.head,self.eyes=plumage(self.body)
         self.legs=[leg(self.body,side) for side in (-1,1)]
@@ -109,7 +110,7 @@ class Bluebird:
         end=route[:,6:7]
         self.path=route[:,:3]+xyz(motion[:,1],motion[:,2],0)
         self.path+=start*(hand+[-.045,-.045,.025]-self.path)
-        self.path+=end*(hand+[-.006,.002,.046]-self.path)
+        self.path+=end*(hand+landing_offset-self.path)
         velocity=np.gradient(self.path,axis=0)*frame_rate
         heading=unit(velocity)
         blend=smooth_landing(end)
