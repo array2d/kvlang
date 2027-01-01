@@ -3,7 +3,7 @@
   "meta": {
     "lang": "zh-CN",
     "title": "kvlang — 一门人类、智能体、CPU 和 GPU 共用的编程语言",
-    "description": "用中文、英文、法语或俄语写出同一个订单流程，遵循同一套 kvlang 语法。了解 kvlang 基础库、CPU 原生编译和 GPU 编译实验。",
+    "description": "需求来自人或外部环境。人定义顶层函数的输入和输出，智能体实现函数体。kvlang 提供各领域的基础库，编译器按目标指令集架构生成机器指令。",
     "canonical": "https://kvlang.com/zh/",
     "hreflangEn": "https://kvlang.com/",
     "hreflangZh": "https://kvlang.com/zh/",
@@ -11,18 +11,19 @@
     "alternateTitle": "README_CN",
     "alternateHref": "https://raw.githubusercontent.com/array2d/kvlang/main/README_CN.md",
     "ogTitle": "kvlang — 一门人类、智能体、CPU 和 GPU 共用的编程语言",
-    "ogDescription": "用中文、英文、法语或俄语写出同一个订单流程，遵循同一套 kvlang 语法。了解 kvlang 基础库、CPU 原生编译和 GPU 编译实验。",
+    "ogDescription": "需求来自人或外部环境。人定义顶层函数的输入和输出，智能体实现函数体。kvlang 提供各领域的基础库，编译器按目标指令集架构生成机器指令。",
     "ogUrl": "https://kvlang.com/zh/",
     "ogImage": "https://kvlang.com/img/kvlang-architecture.zh.png",
     "ogImageWidth": "2480",
     "ogImageHeight": "1264",
     "twitterTitle": "kvlang — 一门人类、智能体、CPU 和 GPU 共用的编程语言",
-    "twitterDescription": "用中文、英文、法语或俄语写出同一个订单流程，遵循同一套 kvlang 语法。了解 kvlang 基础库、CPU 原生编译和 GPU 编译实验。",
+    "twitterDescription": "需求来自人或外部环境。人定义顶层函数的输入和输出，智能体实现函数体。kvlang 提供各领域的基础库，编译器按目标指令集架构生成机器指令。",
     "twitterImage": "https://kvlang.com/img/kvlang-architecture.zh.png",
-    "jsonLdDescription": "用中文、英文、法语或俄语写出同一个订单流程，遵循同一套 kvlang 语法。了解 kvlang 基础库、CPU 原生编译和 GPU 编译实验。"
+    "jsonLdDescription": "需求来自人或外部环境。人定义顶层函数的输入和输出，智能体实现函数体。kvlang 提供各领域的基础库，编译器按目标指令集架构生成机器指令。"
   },
   "nav": {
     "home": "/zh/",
+    "projects": "系列",
     "items": [
       {
         "label": "下载",
@@ -77,7 +78,7 @@
   "home": {
     "hero": {
       "title": "让人类、智能体、CPU 和 GPU 共用一门编程语言",
-      "lead": "先让人读懂流程。人类和智能体用各自熟悉的文字写程序，共用 kvlang 的语法和基础库。编译器负责生成目标处理器的机器指令。",
+      "lead": "从人或外部环境的需求出发，人定义顶层函数的输入和输出，智能体实现函数体。kvlang 提供各领域的基础库，面向不同指令集架构的编译器生成机器指令。",
       "download": "下载 {{VERSION}}",
       "downloadHref": "https://github.com/array2d/kvlang/releases",
       "quickStart": "快速开始",
@@ -87,23 +88,30 @@
       "copy": "复制"
     },
     "workflow": {
-      "title": "上层 · 四种文字，同一套语法",
-      "lead": "库存有 5 件。第一单发出 3 件，第二单要 4 件，库存不足，最后剩 2 件。切换语言时，名称和输出文字会改变，关键字、类型和读写规则保持一致。",
+      "title": "上层 · 人定义输入输出，智能体实现函数",
+      "lead": "仓库管理员想知道发货后还剩多少库存。仓储系统收到一批新订单时，也会触发同一计算。人和智能体可以用熟悉的文字命名，共用一套 kvlang 语法。",
       "copy": "复制完整程序",
-      "languages": "示例语言"
+      "languages": "示例语言",
+      "signature": "人定义顶层函数签名",
+      "constraints": "输入是非负的初始库存和按到达顺序排列的正整数订单量。逐单处理，库存不足就跳过。输出是剩余库存，两个输入保持不变。",
+      "implementation": "智能体补全函数体",
+      "shipping": "智能体实现发货操作",
+      "verification": "验收示例 · 库存 5 件，订单 [3, 4]，预期剩余 2 件"
     },
     "foundation": {
-      "title": "中下层 · kvlang 基础库",
-      "body": "四种写法共用同一个 <a href=\"https://github.com/array2d/kvlang/blob/main/stdlib/print.kv\"><code>println</code></a>。它用空格分隔各个值，在行末换行，再调用读写码 <a href=\"https://github.com/array2d/kvlang/blob/main/rwkernel/stdio/_write.c\"><code>stdio/_write</code></a> 写入标准输出。",
+      "title": "中层 · kvlang 为不同领域提供基础库",
+      "body": "四个验收入口共用 <a href=\"https://github.com/array2d/kvlang/blob/main/stdlib/print.kv\"><code>println</code></a>。它负责分隔和换行，再调用读写码 <a href=\"https://github.com/array2d/kvlang/blob/main/rwkernel/stdio/_write.c\"><code>stdio/_write</code></a> 写入标准输出。",
       "code": "def println(*[]bit... #values) -> () {\n    stdio/_write(\" \", \"\\n\", *values...)\n}",
-      "source": "stdlib/print.kv"
+      "source": "stdlib/print.kv",
+      "lead": "文本处理可以调用 <a href=\"https://github.com/array2d/kvlang/blob/main/stdlib/string.kv\"><code>string/contains</code></a>，网络请求用 <a href=\"https://github.com/array2d/kvlang/blob/main/stdlib/http.kv\"><code>http/get</code></a>，数组求和用 <a href=\"https://github.com/array2d/kvlang/blob/main/stdlib/ndarray.kv\"><code>ndarray/sum</code></a>。<a href=\"https://github.com/array2d/deepx/tree/main/lib\">DeepX</a> 提供模型训练和推理所需的函数与读写码。"
     },
     "targets": {
-      "title": "最底层 · 按目标指令集架构（ISA）生成机器指令",
+      "title": "下层 · 编译器按目标指令集架构（ISA）生成机器指令",
+      "lead": "同一个函数可以有多份编译产物。编译器各自针对目标架构生成指令，由 runtimec3 选择匹配当前设备的产物执行。",
       "items": [
         {
           "title": "CPU · 已实现",
-          "body": "<a href=\"https://github.com/array2d/kvlang/tree/main/v9\">v9</a> 通过 LLVM 把可融合的计算编译成 AArch64 或 x86-64 机器码。上例中的库存扣减可以编译，打印仍交给基础库。"
+          "body": "<a href=\"https://github.com/array2d/kvlang/tree/main/v9\">v9</a> 通过 LLVM 生成 AArch64 或 x86-64 机器码。上例中的 <code>发货</code> 可以编译成读写码 <code>_发货</code>，供 <code>处理订单</code> 调用。"
         },
         {
           "title": "GPU · 原型验证",

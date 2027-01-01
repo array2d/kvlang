@@ -46,6 +46,16 @@ header { background: var(--bg); border-bottom: 1px solid var(--border); }
 .brand :is(img, svg) { display: block; width: 34px; height: 34px; flex: none; }
 .top nav { gap: 22px; font-size: 13px; font-weight: 560; }
 .top nav a { gap: 8px; white-space: nowrap; }
+.projects { position: relative; }
+.projects summary { cursor: pointer; list-style: none; white-space: nowrap; font-weight: 600; padding-block: 8px; }
+.projects summary::-webkit-details-marker { display: none; }
+.projects summary::after { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 2px 3px 9px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.projects[open] summary, .projects summary:hover { color: var(--accent); }
+.projects[open] summary::after { transform: rotate(225deg); margin-bottom: 0; }
+.projects .panel { position: absolute; z-index: 10; top: calc(100% + 4px); right: 0; min-width: 174px; padding: 5px; box-shadow: 0 8px 24px #20100920; }
+.projects a { justify-content: space-between; padding: 10px 12px; border-radius: 7px; }
+.projects a::after { content: "↗"; color: var(--fg-dim); }
+.projects a:is(:hover, :focus-visible) { background: var(--tint); }
 #language { border-left: 1px solid var(--border); padding-left: 22px; }
 #theme { font-size: 21px; }
 .heading { padding: 32px 0 25px; gap: 8px; }
@@ -62,6 +72,8 @@ p, footer { color: var(--fg-dim); }
   .heading { padding: 24px 0 19px; }
 }
 @media (max-width: 620px) {
+  .projects summary span { display: none; }
+  .projects .panel { min-width: 150px; }
   .top nav { gap: 12px; }
   #language { border: 0; padding: 0; }
   .brand { font-size: 17px; gap: 6px; }

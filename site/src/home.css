@@ -14,7 +14,7 @@ section h2 { font-size: 22px; }
 .section-lead { margin: 4px 0 18px; max-width: 80ch; }
 .features, .eco-text, .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
 .features { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-#workflow .section-lead { max-width: 104ch; }
+#workflow .section-lead, #foundation .section-lead, #targets .section-lead { max-width: 110ch; }
 .programs { overflow: hidden; }
 .program-heading, .program-heading [role=tablist] { display: flex; align-items: center; }
 .program-heading { justify-content: space-between; padding: 0 20px; border-bottom: 1px solid var(--border); }
@@ -23,10 +23,15 @@ section h2 { font-size: 22px; }
 .program-heading [role=tab] { color: var(--fg-dim); border-bottom: 2px solid transparent; }
 .program-heading [aria-selected=true] { border-color: var(--accent); }
 .program-heading :is([data-copy], [aria-selected=true], button:hover) { color: var(--accent); }
-.program pre.code { margin: 0; padding: 14px; border: 0; background: transparent; border-radius: 0; }
-.program pre.code + pre { border-top: 1px solid var(--border); }
+.program .contract, .implementation > div, .program details { padding: 14px 20px; }
+.program .contract { background: var(--bg-alt); }
+.program h3, .program summary { font-size: 13px; font-weight: 620; }
+.program .contract h3, .program summary { color: var(--accent); }
+.program .contract p { font-size: 13px; }
+.program pre.code { margin: 6px 0 0; padding: 0; border: 0; background: transparent; white-space: pre-wrap; overflow-wrap: anywhere; }
+.program .contract pre { margin-bottom: 6px; font-size: 14px; }
+.implementation > div, .program details { border-top: 1px solid var(--border); }
 .programs :focus-visible { outline-offset: -2px; }
-#foundation h2, #targets h2 { margin-bottom: 16px; }
 .feature.signature { grid-column: 1 / -1; }
 .feature, .card, .runtimes { padding: 22px 24px; }
 .feature, .card { display: flex; flex-direction: column; gap: 14px; }
@@ -70,9 +75,8 @@ thead th { background: var(--bg-alt); }
 .muted { color: var(--fg-dim); }
 tbody tr:hover { background: var(--tint); }
 @media (min-width: 1110px) {
-  .program:not([hidden]) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .program pre.code { padding: 18px 20px; }
-  .program pre.code + pre { border-top: 0; border-left: 1px solid var(--border); }
+  .implementation { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .implementation > div + div { border-left: 1px solid var(--border); }
   .feature.signature { display: grid; grid-template-columns: minmax(0, 1fr) minmax(668px, 1.8fr); gap: 32px; align-items: center; }
   .signature pre.code { margin: 0; padding: 16px; }
 }
@@ -105,6 +109,7 @@ tbody tr:hover { background: var(--tint); }
   .program-heading { display: contents; }
   .program-heading [role=tablist] { padding: 0 12px; justify-content: space-between; gap: 6px; border-bottom: 1px solid var(--border); }
   .program-heading [data-copy] { order: 1; border-top: 1px solid var(--border); }
+  .program .contract, .implementation > div, .program details { padding: 12px; }
   .program pre.code, #foundation pre.code { font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 }
 
