@@ -37,6 +37,10 @@ pub fn lib_parameter_dir(function: &str) -> String {
     format!("{}/.param/", function.trim_end_matches('/'))
 }
 
+pub fn lib_target(function: &str) -> String {
+    format!("{}/.target", function.trim_end_matches('/'))
+}
+
 pub fn lib_source(function: &str) -> String {
     format!("{}/{FUNCTION_SOURCE}", function.trim_end_matches('/'))
 }

@@ -615,6 +615,7 @@ pub fn lower_func(fn_: &Func, structs: &StructTable, signatures: &SigTable) -> R
     }
     Ok(Func {
         declaration: fn_.declaration,
+        architecture: fn_.architecture.clone(),
         comments: Vec::new(),
         sig: fn_.sig.clone(),
         body,

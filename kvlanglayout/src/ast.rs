@@ -217,6 +217,7 @@ impl fmt::Display for FuncSig {
 
 #[derive(Clone)]
 pub struct Func {
+    pub architecture: String,
     pub declaration: Option<(Pos, Pos)>,
     pub comments: Vec<String>,
     pub sig: FuncSig,
@@ -225,13 +226,17 @@ pub struct Func {
 }
 
 impl Func {
+    fn definition(&self) -> String {
+        format!("{}{}", self.sig, architecture_suffix(&self.architecture))
+    }
+
     pub fn full_text(&self) -> String {
         let mut sb = String::new();
         for c in &self.comments {
             sb.push_str(c);
             sb.push('\n');
         }
-        sb.push_str(&self.sig.sig_string("def"));
+        sb.push_str(&self.definition());
         sb.push_str(" {\n");
         for st in &self.body {
             for c in stmt_comments(st) {
@@ -846,7 +851,7 @@ fn emit_node(sb: &mut String, node: &PkgNode, indent: &str) {
             s.push('\n');
         }
         s.push_str(indent);
-        s.push_str(&f.sig.to_string());
+        s.push_str(&f.definition());
         s.push_str(" {\n");
         format_body(&mut s, &f.body, &format!("{indent}\t"));
         s.push_str(indent);

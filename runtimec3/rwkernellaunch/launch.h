@@ -26,6 +26,7 @@ typedef struct RWKernel {
     uint16_t read_count;
     uint16_t write_count;
     uint8_t flags;
+    bool pointer_parameters;
     Entry entry;
     ComputeEntry compute;
     const uint8_t *image_end;

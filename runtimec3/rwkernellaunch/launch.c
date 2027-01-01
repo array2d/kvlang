@@ -132,6 +132,14 @@ static int check_sources(void *kvspace, const RWKernel *kernel, const RWKernelTa
                 if (!status && !slot_is(architecture, target->architecture)) return -ESTALE;
                 if (status && status != -ENOENT) return status;
             }
+        } else {
+            KVLangSlice scope;
+            int status = selected_architecture(kvspace, &source->directory, ".target", &scope);
+            if (status == -ENOENT) {
+                if (target != &rwkernel_native && !strstr(kernel->sources->name, "/.implementation/")) return -ENOEXEC;
+            } else if (status || !rwkernel_matches_architecture(target->architecture, scope.data, scope.length)) {
+                return status ? status : -ENOEXEC;
+            }
         }
         int status = kvspaceResolveOffset(kvspace, "‥ctime", 8, &source->directory, KVSPACE_TEXT_LITERAL, &offset);
         if (status)
@@ -175,7 +183,8 @@ static int bind_sources(void *space, kvspace_anchor_t library, RWKernel *kernel,
                        !strncmp((const char *)function + owner_length, "/.implementation/", sizeof "/.implementation/" - 1)) {
                 if (target == &rwkernel_native && (terminator + 1 != end || kernel->write_count != 1))
                     return -ENOEXEC;
-            } else if (target != &rwkernel_native || size + 1 != owner_length || memcmp(function, name, package_length) ||
+            } else if ((target == &rwkernel_native && !(kernel->flags & RWKERNEL_BOUND_FRAME)) ||
+                       size + 1 != owner_length || memcmp(function, name, package_length) ||
                        memcmp(function + package_length, symbol + 1, size - package_length)) {
                 return -ENOEXEC;
             }
@@ -205,7 +214,7 @@ static int bind_sources(void *space, kvspace_anchor_t library, RWKernel *kernel,
 }
 
 static bool matches_owner(const RWKernel *kernel, const char *owner) {
-    return !owner || ((kernel->flags & RWKERNEL_BOUND_FRAME) && !strcmp(kernel->sources->name, owner));
+    return !owner || !strcmp(kernel->sources->name, owner);
 }
 
 static bool tail_row(const uint8_t *wire, uint64_t total, uint32_t row) {

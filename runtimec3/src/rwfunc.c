@@ -60,7 +60,7 @@ typedef struct {
     uint64_t *program_counter;
     Position position;
     uint32_t rejected_entry;
-    bool suspend, interpret_remaining;
+    bool suspend, interpret_remaining, requires_artifact;
     kvspace_anchor_t thread, stack, text, parameters, definition, library;
     BoundParameter bound_parameters[PARAMETER_CACHE_SIZE];
     FrameState *state;
@@ -173,6 +173,10 @@ static int bind_function(Frame *frame) {
     char path[KEY_CAPACITY + 1];
     size_t length = snprintf(path, sizeof path, "%s/", frame->function);
     REQUIRE_SUCCESS(kvspaceAnchorOf(frame->space, path, length, &frame->library, KVSPACE_TEXT_STRICT, &frame->definition));
+    Slot target;
+    int status = lookup_at(frame->space, &frame->definition, ".target", &target);
+    if (status && status != -ENOENT) return status;
+    frame->requires_artifact = !status;
     REQUIRE_SUCCESS(kvspaceAnchorOf(frame->space, ".param/", 7, &frame->definition, KVSPACE_TEXT_LITERAL, &frame->parameters));
     return kvspaceAnchorOf(frame->space, ".text/", 6, &frame->definition, KVSPACE_TEXT_LITERAL, &frame->text);
 }
@@ -226,6 +230,8 @@ static bool forwarded(const Frame *frame, int column) {
 
 static int instruction_slot(const Frame *frame, unsigned row, int column, Slot *out) {
     if (row > INT32_MAX) return -EBADMSG;
+    if (frame->requires_artifact && column)
+        return read_coordinate(frame, &frame->stack, 0, column, out);
     if (row == frame->position.row && forwarded(frame, column))
         return read_coordinate(frame, &frame->stack, 0, column + frame->forward_offset, out);
     return read_coordinate(frame, &frame->text, row, column, out);
@@ -315,7 +321,8 @@ int rwkernel_parameters(void *space, const RWKernel *kernel, RWKernelParameter *
         Slice type;
         uint8_t flags;
         REQUIRE_SUCCESS(parameter_declaration(declaration, &type, &flags, NULL));
-        flags &= ~(KVLANG_PARAMETER_REQUIRED_READ | KVLANG_PARAMETER_CONDITIONAL_WRITE);
+        if (!!(flags & KVLANG_PARAMETER_POINTER) != kernel->pointer_parameters) return -ENOEXEC;
+        flags &= ~(KVLANG_PARAMETER_REQUIRED_READ | KVLANG_PARAMETER_CONDITIONAL_WRITE | KVLANG_PARAMETER_POINTER);
         uint8_t scalar = scalar_type(type);
         if (scalar) {
             if (flags) return -ENOEXEC;
@@ -574,10 +581,17 @@ static int operand_key(Frame *frame, enum OperandAccess access, Slot operand, ch
     return 0;
 }
 
-static int instruction_key(Frame *frame, int column, char *key, Slice *type, Binding *binding) {
+static int argument_key(Frame *frame, int column, enum OperandAccess access, char *key, Slice *type, Binding *binding) {
     Slot operand;
     REQUIRE_SUCCESS(instruction_slot(frame, frame->position.row, column, &operand));
-    return operand_key(frame, column > 0 ? WRITE_OPERAND : READ_OPERAND, operand, key, type, binding);
+    if (!frame->requires_artifact) return operand_key(frame, access, operand, key, type, binding);
+    REQUIRE_SUCCESS(pointer_target(operand, NULL, &binding->path));
+    *type = (Slice){operand.type.data + 1, operand.type.length - 1};
+    return access == WRITE_OPERAND ? satisfy_write(frame, column) : 0;
+}
+
+static int instruction_key(Frame *frame, int column, char *key, Slice *type, Binding *binding) {
+    return argument_key(frame, column, column > 0 ? WRITE_OPERAND : READ_OPERAND, key, type, binding);
 }
 
 static int set_local_langtype(Frame *frame) {
@@ -636,6 +650,7 @@ static int absolute_stack_key(Frame *frame) {
 }
 
 static bool unbound_argument(Slot argument) {
+    if (argument.type.length && *argument.type.data == '*') return !argument.body.length;
     return slot_is(argument.type, "rwkernel") && argument.body.length >= 6 && argument.body.data[5] == '_' &&
            (argument.body.length == 6 || !argument.body.data[6]);
 }
@@ -691,16 +706,18 @@ static int resolve_reference(Frame *frame, Slot *operand, char *name, Binding *b
     return read_view(frame, annotation, operand, mode);
 }
 
+static int resolve_pointer(Frame *frame, Slot *operand, Binding *binding, ReadMode mode) {
+    Slice path;
+    REQUIRE_SUCCESS(pointer_target(*operand, NULL, &path));
+    Slice declared = {operand->type.data + 1, operand->type.length - 1};
+    if (binding) binding->path = path;
+    REQUIRE_SUCCESS(operand_slot(frame, NULL, path.data, path.length, KVSPACE_KEY_BINARY, operand));
+    return read_view(frame, declared, operand, mode);
+}
+
 static int resolve_operand(Frame *frame, int column, Slot *operand, char *key, Binding *binding, ReadMode mode) {
     REQUIRE_SUCCESS(instruction_slot(frame, frame->position.row, column, operand));
-    if (forwarded(frame, column)) {
-        Slice path;
-        REQUIRE_SUCCESS(pointer_target(*operand, NULL, &path));
-        Slice declared = {operand->type.data + 1, operand->type.length - 1};
-        if (binding) binding->path = path;
-        REQUIRE_SUCCESS(operand_slot(frame, NULL, path.data, path.length, KVSPACE_KEY_BINARY, operand));
-        return read_view(frame, declared, operand, mode);
-    }
+    if (frame->requires_artifact || forwarded(frame, column)) return resolve_pointer(frame, operand, binding, mode);
     if (unbound_argument(*operand)) return key ? -EINVAL : 0;
     if (!slot_is(operand->type, "rwkernel")) {
         if (!key) return 0;
@@ -914,8 +931,10 @@ static int read_operand(Frame *frame, int column, uint8_t *type, uint64_t *value
     }
     char source[KEY_CAPACITY];
     Binding binding;
-    bool reference = slot_is(operand.type, "rwkernel");
-    if (reference) REQUIRE_SUCCESS(resolve_reference(frame, &operand, source, &binding, exact ? ORIGINAL_VALUE : PARAMETER_VIEW));
+    bool reference = frame->requires_artifact || slot_is(operand.type, "rwkernel");
+    ReadMode mode = exact ? ORIGINAL_VALUE : PARAMETER_VIEW;
+    if (frame->requires_artifact) REQUIRE_SUCCESS(resolve_pointer(frame, &operand, &binding, mode));
+    else if (reference) REQUIRE_SUCCESS(resolve_reference(frame, &operand, source, &binding, mode));
     if (exact) {
         Slice declared;
         REQUIRE_SUCCESS(parameter_at(frame, parameters, column, &declared, NULL));
@@ -1008,10 +1027,8 @@ static int bind_output(const void *context, int column, uint8_t signature, uint8
         Slice actual, declared;
         uint8_t flags;
         REQUIRE_SUCCESS(parameter_at(frame, call->parameters, column, &declared, &flags));
-        Slot operand;
-        REQUIRE_SUCCESS(instruction_slot(frame, frame->position.row, column, &operand));
         enum OperandAccess access = call->device && !(flags & KVLANG_PARAMETER_CONDITIONAL_WRITE) ? WRITE_OPERAND : BIND_OUTPUT;
-        REQUIRE_SUCCESS(operand_key(frame, access, operand, key, &actual, &binding));
+        REQUIRE_SUCCESS(argument_key(frame, column, access, key, &actual, &binding));
         if (actual.length && !slot_type_matches(declared, actual)) return -EINVAL;
         if (actual.length) declared = actual;
         REQUIRE_SUCCESS(type_text(declared, type));
@@ -1980,6 +1997,7 @@ static int execute(KVLangRuntime *runtime, Frame *frame, const RWKernel *kernel,
     }
     if (status)
         return status;
+    if (frame->requires_artifact) return return_frame(frame);
     return publish(frame, (Position){.stack = frame->position.stack, .row = frame->position.row + 1});
 }
 
@@ -2059,6 +2077,20 @@ static int invoke_slots(KVLangRuntime *runtime, Frame *frame, const char *target
 
 static int step(KVLangRuntime *runtime, Frame *frame, bool compiled, bool *enter, KVLangBackedge *backedge) {
     if (frame->memory) frame->memory->cursor = &frame->memory->snapshots;
+    if (frame->requires_artifact) {
+        if (frame->position.row != 1) return -ESTALE;
+        FunctionSignature declaration;
+        REQUIRE_SUCCESS(signature(frame, &declaration));
+        char name[ARTIFACT_CAPACITY];
+        artifact_name(name, frame->function);
+        RWKernelRequest request = {.name = name, .owner = frame->function, .library = &frame->library};
+        const RWKernel *kernel;
+        int status = rwkernel_acquire(runtime, request, &kernel);
+        if (status) return status == -ENOENT ? KVLANG_MISSING_ARTIFACT : status;
+        status = kernel->read_count == declaration.reads && kernel->write_count == declaration.writes
+                     ? invoke(runtime, frame, kernel, NULL) : -ENOEXEC;
+        return rwkernel_release(runtime, status);
+    }
     if (compiled && *enter && frame->position.row != frame->rejected_entry) {
         *enter = false;
         char key[ARTIFACT_CAPACITY + 20];

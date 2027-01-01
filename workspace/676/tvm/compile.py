@@ -1,6 +1,7 @@
 import argparse
 import base64
 import ctypes as native
+import errno
 import inspect
 import json
 import random
@@ -92,9 +93,9 @@ def signature(parameters):
     return names, parameters[1][0], kind
 
 
-def elementwise_plan(handle, function):
-    require(re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", function), "expected a simple function name")
-    parameters, instructions, _ = read_function(handle, function)
+def elementwise_plan(handle, function, load=read_function):
+    require(re.fullmatch(r"(?:[A-Za-z]\w*/)*[A-Za-z]\w*", function), "expected an ordinary function name")
+    parameters, instructions, _ = load(handle, function)
     inputs, output, kind = signature(parameters)
     shape = re.fullmatch(r"\[([1-9]\d*)\]float64", kind)
     require(shape, "expected a fixed-size float64 vector result")
@@ -136,7 +137,7 @@ def elementwise_plan(handle, function):
                     f"redefinition of {destination}")
             if call:
                 require(operation not in stack, f"recursive call to {operation}")
-                slots, nested, _ = read_function(handle, operation)
+                slots, nested, _ = load(handle, operation)
                 names, _, scalar = signature(slots)
                 require(scalar == "float64" and len(names) == len(reads)
                         and nested[-1] == ("_return", (), (), 0), f"unsupported call to {operation}")
@@ -217,6 +218,60 @@ def frontend(source, function):
             close(handle)
 
 
+class Anchor(native.Structure):
+    _fields_ = [("node_offset", c_uint64), ("epoch", c_uint64), ("depth", c_uint64), ("flags", native.c_uint32)]
+
+
+class Target(native.Structure):
+    _fields_ = [("architecture", c_char_p), ("path", c_char_p), ("language", c_char_p)]
+
+
+def publication_plan(connection, function):
+    layout = library("kvlanglayout")
+    storage = library("kvspace")
+    open_library = bind(layout, "kvlangLayoutOpenLibrary", c_void_p, c_char_p, POINTER(c_void_p))
+    close = bind(layout, "kvlangLayoutCloseLibrary", None, c_void_p)
+    anchor_of = bind(storage, "kvspaceAnchorOf", c_int, c_void_p, c_char_p, c_uint64, c_void_p, c_int, POINTER(Anchor))
+    resolve = bind(storage, "kvspaceResolveOffset", c_int, c_void_p, c_char_p, c_uint64, c_void_p, c_int, POINTER(c_uint64))
+    address = bind(storage, "kvspaceXvalueInProcessAddress", c_void_p, c_void_p)
+    dependencies = {}
+    runtime = library("runtimec3")
+    require(hasattr(runtime, "rwkernel_cuda_target"), "build runtimec3 with KVLANG_CUDA=ON")
+    device = bind(runtime, "rwkernel_cuda_target", POINTER(Target))()
+    require(device, "no supported CUDA device")
+    architecture = device.contents.architecture.decode()
+
+    def load(handle, name):
+        path = f"/lib/{name}/".encode()
+        directory = Anchor()
+        require(anchor_of(space, path, len(path), None, 4, byref(directory)) == 0, f"missing {path.decode()}")
+
+        def value(key):
+            offset = c_uint64()
+            status = resolve(space, key, len(key), byref(directory), 3, byref(offset))
+            if status == -errno.ENOENT and key == b".target":
+                return b"cpu"
+            require(not status, f"cannot read {(path + key).decode()}")
+            wire = address(space) + offset.value
+            return native.string_at(wire + 16, c_uint64.from_address(wire).value)
+
+        created, = struct.unpack("<q", value("‥ctime".encode()))
+        require(dependencies.setdefault(name, created) == created, f"{name} changed during compilation")
+        scope = value(b".target").decode()
+        require((architecture + "/").startswith(scope + "/"),
+                f"/lib/{name} requires {scope}, device is {architecture}")
+        return read_function(handle, name)
+
+    space = c_void_p()
+    handle = open_library(connection.encode(), byref(space))
+    require(handle, "cannot open KVSpace")
+    try:
+        plan = elementwise_plan(handle, function, load)
+        return dict(plan, architecture=architecture, dependencies=dependencies)
+    finally:
+        close(handle)
+
+
 def compile_cuda(plan, buffers):
     import base64
     import operator
@@ -228,6 +283,8 @@ def compile_cuda(plan, buffers):
 
     device = tvm.cuda(0)
     architecture = "sm_" + device.compute_version.replace(".", "")
+    if buffers is None and plan["architecture"].split("/")[-1] != architecture:
+        raise ValueError(f"compiler targets {architecture}, publication requires {plan['architecture']}")
     target = tvm.target.Target({"kind": "cuda", "arch": architecture})
     shape = (plan["length"],)
     width = len(str(len(plan["inputs"])))
@@ -250,7 +307,7 @@ def compile_cuda(plan, buffers):
         return resolve(plan["result"])
 
     output = tvm.te.compute(shape, element, name=write)
-    name = plan["function"]
+    name = plan["function"].split("/")[-1]
     function = tvm.te.create_prim_func([*inputs, output]).with_attr("global_symbol", name)
     schedule = tvm.s_tir.Schedule(tvm.IRModule({name: function}))
     block = schedule.get_sblock(write, func_name=name)
@@ -266,6 +323,8 @@ def compile_cuda(plan, buffers):
         order = [parameter.split()[-1] for parameter in parameters.split(",")]
         if order != [*reads, write]:
             raise ValueError(f"unexpected CUDA parameter order {order}")
+        if buffers is None:
+            source = re.sub(rf"\b{name}_kernel\b", "_" + name, source)
         binary = nvcc.compile_cuda(source, target_format="cubin", arch=architecture,
                                    options=["--ftz=false", "--prec-div=true", "--prec-sqrt=true", "--fmad=false"],
                                    compiler="nvcc")
@@ -274,6 +333,8 @@ def compile_cuda(plan, buffers):
         return binary
 
     executable = tvm.compile(schedule.mod, target=target)
+    if buffers is None:
+        return dict(architecture=plan["architecture"], binary=artifacts["binary"])
     tensors = [tvm.runtime.tensor(numpy.frombuffer(base64.b64decode(data), dtype="<f8"), device)
                for data in buffers]
     result = tvm.runtime.tensor(numpy.full(shape, numpy.nan), device)
@@ -285,13 +346,19 @@ def compile_cuda(plan, buffers):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("source", type=Path)
+    parser.add_argument("source", help=".kv file for a comparison, or a KVSpace connection with --publish")
     parser.add_argument("function")
     parser.add_argument("--host")
     parser.add_argument("--packages", required=True, type=Path)
-    parser.add_argument("--output", type=Path, required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--output", type=Path)
+    mode.add_argument("--publish", action="store_true")
     options = parser.parse_args()
-    plan, buffers, expected = frontend(options.source, options.function)
+    if options.publish:
+        plan = publication_plan(options.source, options.function)
+        buffers = None
+    else:
+        plan, buffers, expected = frontend(Path(options.source), options.function)
     program = inspect.getsource(compile_cuda) + "\nimport json, sys\nprint(json.dumps(compile_cuda(*json.load(sys.stdin))))"
     command = ["env", f"PYTHONPATH={options.packages}",
                f"LD_LIBRARY_PATH={options.packages}/nvidia/cu13/lib:/usr/local/cuda/lib64",
@@ -302,10 +369,21 @@ def main():
     response = subprocess.run(command, input=json.dumps([plan, buffers]), text=True,
                               stdout=subprocess.PIPE, check=True)
     artifacts = json.loads(response.stdout)
+    if options.publish:
+        prefix, _, name = options.function.rpartition("/")
+        entry = f"/lib/{prefix}/_{name}" if prefix else f"/lib/_{name}"
+        dependencies = [f"--depends=/lib/{key}@{time}" for key, time in plan["dependencies"].items()]
+        with tempfile.NamedTemporaryFile(suffix=".cubin") as image:
+            image.write(base64.b64decode(artifacts["binary"]))
+            image.flush()
+            subprocess.run([PROJECT / "bin/rwkernelcuda", "publish", options.source,
+                            "--arch=" + artifacts["architecture"], *dependencies, entry, "--cubin=" + image.name],
+                           check=True)
+        return
     actual = base64.b64decode(artifacts["actual"])
     require(actual == expected, "CUDA output differs from KVLang")
-    options.output.mkdir(parents=True, exist_ok=True)
     prefix = options.output / options.function
+    prefix.parent.mkdir(parents=True, exist_ok=True)
     prefix.with_suffix(".tir").write_text(artifacts["schedule"] + "\n")
     prefix.with_suffix(".cu").write_text(artifacts["source"])
     prefix.with_suffix(".cubin").write_bytes(base64.b64decode(artifacts["binary"]))
@@ -314,4 +392,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except ValueError as error:
+        sys.exit(f"error: {error}")

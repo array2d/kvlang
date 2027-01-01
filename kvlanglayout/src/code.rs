@@ -628,6 +628,7 @@ fn analyze_file(
     if !body.is_empty() {
         let init_fn = Func {
             declaration: None,
+            architecture: ast::DEFAULT_ARCHITECTURE.to_owned(),
             comments: Vec::new(),
             sig: super::ast::FuncSig {
                 name: "init".to_string(),
@@ -919,6 +920,7 @@ fn subscript_check_funcs(file: &super::ast::File) -> Vec<Func> {
     if !body.is_empty() {
         funcs.push(Func {
             declaration: None,
+            architecture: ast::DEFAULT_ARCHITECTURE.to_owned(),
             comments: Vec::new(),
             sig: super::ast::FuncSig {
                 name: "init".to_string(),
@@ -1183,8 +1185,11 @@ fn reconstruct(kv: &mut Kv, dir: &str, name: &str) -> String {
     let labels = read_labels(kv, dir);
     let insts = read_insts(kv, &keytree::lib_text_dir(dir));
     let body = build_body(&insts, &labels);
+    let target = kv.get_one(&keytree::lib_target(dir));
     Func {
         declaration: None,
+        architecture: if target.is_empty() { ast::DEFAULT_ARCHITECTURE.to_owned() }
+            else { std::str::from_utf8(kvkind::body(&target)).unwrap().to_owned() },
         comments: Vec::new(),
         sig,
         body,
@@ -1533,6 +1538,9 @@ fn visit_source_contents(
         Some(prefix) => prefix.strip_suffix('/'),
         None => None,
     }.ok_or_else(|| format!("expected only rwfunc {name}"))?;
+    if !matches_target(library, &keytree::lib_symbol(name), &function.architecture) {
+        return Err(format!("{name}: .src does not match .target"));
+    }
     let unit = UnitNames::from([(name.to_owned(), Definition::Rwfunc(0))]);
     let loop_candidate = may_loop(&function.body);
     let mut signatures = HashMap::from([(name.to_string(), signature.clone())]);
@@ -1706,6 +1714,14 @@ pub fn matches_cell(wire: &[u8], kind: &str, bytes: &[u8]) -> bool {
     ffi::wire_langtype(wire).as_deref() == Some(kind) && ffi::xh_body_slice(wire) == bytes
 }
 
+fn matches_target(kv: &Kv, base: &str, architecture: &str) -> bool {
+    let target = kv.get_one(&keytree::lib_target(base));
+    match architecture {
+        ast::DEFAULT_ARCHITECTURE => target.is_empty(),
+        _ => matches_cell(&target, "[]char/utf8", architecture.as_bytes()),
+    }
+}
+
 fn unchanged_function(
     kv: &Kv,
     base: &str,
@@ -1713,7 +1729,8 @@ fn unchanged_function(
     structs: &lower::StructTable,
     source: &str,
 ) -> Result<bool, String> {
-    if !matches_cell(&kv.get_one(&keytree::lib_source(base)), "[]char/utf8", source.as_bytes())
+    if !matches_target(kv, base, &function.func.architecture)
+        || !matches_cell(&kv.get_one(&keytree::lib_source(base)), "[]char/utf8", source.as_bytes())
         || !matches_cell(&kv.get_one(&format!("{base}/")), kvkind::KIND_RWFUNC, &[])
         || creation_time(kv, &format!("{base}/‥ctime"))?.is_none()
         || !matching_tables(kv, base, function, structs)?
@@ -1803,6 +1820,10 @@ fn write_func(
     write_parameters(kv, &func_dir, &fn_.sig)?;
 
     kvkind::new_rwfunc_dir(kv, &directory).map_err(werr)?;
+    if fn_.architecture != ast::DEFAULT_ARCHITECTURE {
+        ffi::new_char_byte(kv, &keytree::lib_target(&func_dir), fn_.architecture.as_bytes(), "[]char/utf8")
+            .map_err(werr)?;
+    }
     let text_dir = keytree::lib_text_dir(&func_dir);
     kv.mkindex(&text_dir).map_err(werr)?;
     if let Some(source) = source {

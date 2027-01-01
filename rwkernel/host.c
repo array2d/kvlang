@@ -561,6 +561,7 @@ static int execute(KVLangRuntime *runtime, const Invocation *invocation, const c
             case KVLANG_ASSERTION_FAILED: reason = "_assert condition is false [assertion-failed]"; break;
             case -ENOLINK: reason = "cannot dereference an unbound parameter [unbound-parameter]"; break;
             case -ESTALE: reason = "KVSpace binding or compiled dependency changed. Check that the registered rwkernel sources and headers match this build [stale-entry]"; break;
+            case KVLANG_MISSING_ARTIFACT: reason = "function requires a compiled rwkernel for its declared architecture [missing-target-artifact]"; break;
             case -ENOEXEC: reason = "incompatible rwkernel entry or target architecture [invalid-entry]"; break;
         }
         if (owned && !invocation->report && !invocation->channel) fprintf(stderr, "vid=%" PRIu64 "\n", identifier);

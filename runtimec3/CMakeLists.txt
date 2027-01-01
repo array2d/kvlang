@@ -190,11 +190,11 @@ if(NOT KVLANG_BUILD_COMMAND)
 endif()
 
 add_executable(rwkernelcuda ../tool/publish.c)
-target_include_directories(rwkernelcuda PRIVATE rwkernellaunch "../rwkernel" "../build/dependencies/include" "${KVSPACE_HEADERS}")
+target_include_directories(rwkernelcuda PRIVATE "../kvlanglayout/include" rwkernellaunch "../rwkernel" "../build/dependencies/include" "${KVSPACE_HEADERS}")
 target_compile_features(rwkernelcuda PRIVATE c_std_11)
 target_compile_options(rwkernelcuda PRIVATE -Wall -Wextra -Werror)
 target_compile_definitions(rwkernelcuda PRIVATE $<$<BOOL:${KVLANG_CUDA}>:KVLANG_CUDA>)
-target_link_libraries(rwkernelcuda PRIVATE runtimec3 "${KVSPACE_LIBRARY}" "${KVLANG_XVALUE_LIBRARY}")
+target_link_libraries(rwkernelcuda PRIVATE runtimec3 "${KVLANG_LAYOUT_LIBRARY}" "${KVSPACE_LIBRARY}" "${KVLANG_XVALUE_LIBRARY}")
 install(TARGETS rwkernelcuda RUNTIME DESTINATION bin COMPONENT Tools)
 
 find_package(PkgConfig REQUIRED)

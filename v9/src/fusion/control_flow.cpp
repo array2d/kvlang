@@ -305,9 +305,9 @@ void analyzeControlFlow(const Kernel &kernel, Function &function, bool region) {
                 const auto &name = output.name;
                 if (name == "_" || name.starts_with("*")) continue;
                 if (region && std::ranges::find(function.outputs, name, &Operand::name) != function.outputs.end()) continue;
-                uint8_t kind = step.target == "kvlang/_resolvekey" ? RWKERNEL_INTEGER_MAP
-                               : step.target == "ndarray/_shape"   ? RWKERNEL_READ_ARRAY
-                               : output.type == "[]char/utf32"     ? RWKERNEL_UTF32_VIEW
+                uint8_t kind = step.target == "kvlang/_resolvekey" ? uint8_t(RWKERNEL_INTEGER_MAP)
+                               : step.target == "ndarray/_shape"   ? uint8_t(RWKERNEL_READ_ARRAY)
+                               : output.type == "[]char/utf32"     ? uint8_t(RWKERNEL_UTF32_VIEW)
                                                                    : scalar(output.type);
                 uint64_t coordinate = uint64_t(row) << 32 | (column + 1) << 8 | kind;
                 if (auto local = function.localTypeCoordinates.find(name); local != function.localTypeCoordinates.end())

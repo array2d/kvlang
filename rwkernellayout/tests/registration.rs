@@ -198,7 +198,7 @@ fn implementations_share_a_qualified_declaration_but_change_independently() {
     assert_ne!(library.get_one(&time), original);
 
     for (architecture, inactive, active, ending) in [
-        ("gpu/nvidia/turing/sm_75", ("_neg.c", "clang", &c), ("_neg.cu", "nvcc", &cuda), "\n"),
+        ("gpu/nvidia/sm_75", ("_neg.c", "clang", &c), ("_neg.cu", "nvcc", &cuda), "\n"),
         ("cpu/x86/x86_64", ("_neg.cu", "nvcc", &cuda), ("_neg.c", "clang", &c), "\n\n"),
     ] {
         kvlanglayout::ffi::new_char_byte(&mut library, selector, architecture.as_bytes(), "[]char/utf8").unwrap();
@@ -219,35 +219,35 @@ fn only_changes_to_the_most_specific_architecture_retire_the_selected_binary() {
     use kvlanglayout::ffi::{new_char_byte, xh_body_slice};
 
     let (_store, mut library) = fresh_kv("architecture-owner");
-    let generic = include_str!("../../tutorial/cuda/_add.cu");
-    let hopper = generic.replace("gpu/nvidia", "gpu/nvidia/hopper");
-    let exact = hopper.replace("hopper", "hopper/sm_90");
+    let nvidia = include_str!("../../tutorial/cuda/_add.cu");
+    let generic = nvidia.replace("gpu/nvidia", "gpu");
+    let exact = nvidia.replace("gpu/nvidia", "gpu/nvidia/sm_90");
     let selector = "/lib/cuda/_add/.isa".to_string();
-    let time = "/lib/cuda/_add/.implementation/gpu/nvidia/hopper/cuda/‥ctime";
-    let source = "/lib/cuda/_add/.src/gpu/nvidia/hopper/cuda/add.cu";
+    let time = "/lib/cuda/_add/.implementation/gpu/nvidia/cuda/‥ctime";
+    let source = "/lib/cuda/_add/.src/gpu/nvidia/cuda/add.cu";
     let register = |library: &mut Kv, text: &str| {
         rwkernellayout::register_rwkernel(library, "_add.cu".as_ref(), "nvcc", text, false).unwrap();
     };
-    let selected = b"gpu/nvidia/hopper/sm_90";
-    register(&mut library, generic);
+    let selected = b"gpu/nvidia/sm_90";
+    register(&mut library, &generic);
     new_char_byte(&mut library, &selector, selected, "[]char/utf8").unwrap();
-    register(&mut library, &hopper);
+    register(&mut library, nvidia);
     assert!(library.get_one(&selector).is_empty());
     let original = library.get_one(time);
-    assert_eq!(xh_body_slice(&library.get_one(source)), hopper.as_bytes());
+    assert_eq!(xh_body_slice(&library.get_one(source)), nvidia.as_bytes());
     new_char_byte(&mut library, &selector, selected, "[]char/utf8").unwrap();
-    for other in [&hopper, &format!("{generic}\n"), &exact.replace("sm_90", "sm_9")] {
+    for other in [nvidia, &format!("{generic}\n"), &exact.replace("sm_90", "sm_9")] {
         register(&mut library, other);
         assert_eq!(xh_body_slice(&library.get_one(&selector)), selected);
         assert_eq!(library.get_one(time), original);
     }
-    register(&mut library, &format!("{hopper}\n"));
+    register(&mut library, &format!("{nvidia}\n"));
     assert!(library.get_one(&selector).is_empty());
     assert_ne!(library.get_one(time), original);
     new_char_byte(&mut library, &selector, selected, "[]char/utf8").unwrap();
     register(&mut library, &exact);
     assert!(library.get_one(&selector).is_empty());
-    assert_eq!(xh_body_slice(&library.get_one(source)), format!("{hopper}\n").as_bytes());
+    assert_eq!(xh_body_slice(&library.get_one(source)), format!("{nvidia}\n").as_bytes());
 }
 
 #[test]
@@ -352,7 +352,7 @@ fn layout_is_independent_of_the_registered_architecture() {
     };
     let cpu = layout("cpu_only", "_add.c", "clang", &host, "cpu/c", "cpu/x86/x86_64", "cpu/x86_64");
     let gpu =
-        layout("gpu_only", "_add.cu", "nvcc", device, "gpu/nvidia/cuda", "gpu/nvidia/turing/sm_75", "gpu/sm_75");
+        layout("gpu_only", "_add.cu", "nvcc", device, "gpu/nvidia/cuda", "gpu/nvidia/sm_75", "gpu/sm_75");
     assert_eq!(cpu, gpu);
 }
 
@@ -451,7 +451,7 @@ fn whole_function_and_member_kernels_are_independent() {
         register_rwkernel(&mut library, "_add.cu".as_ref(), "nvcc", &nested, false).unwrap();
         new_char_byte(&mut library, &format!("{root}/.isa"), b"cpu/x86/x86_64", "[]char/utf8").unwrap();
         new_char_byte(&mut library, &format!("{root}/cpu/x86_64"), b"cpu", "[3]uint8").unwrap();
-        new_char_byte(&mut library, &format!("{root}/_add/.isa"), b"gpu/nvidia/turing/sm_75", "[]char/utf8").unwrap();
+        new_char_byte(&mut library, &format!("{root}/_add/.isa"), b"gpu/nvidia/sm_75", "[]char/utf8").unwrap();
         new_char_byte(&mut library, &format!("{root}/_add/gpu/sm_75"), b"gpu", "[3]uint8").unwrap();
         let member = |store: &Kv| {
             [
