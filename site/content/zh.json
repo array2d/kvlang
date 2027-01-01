@@ -2,24 +2,24 @@
   "locale": "zh",
   "meta": {
     "lang": "zh-CN",
-    "title": "kvlang — 从 rwfunc 到原生机器指令",
-    "description": "runtimec3 在 KVSpace 中解释普通函数，并按 .isa 发射读写码。v9 融合 CPU 代码，nvcc 独立编译手写 CUDA 代码。",
+    "title": "kvlang — 一门人类、智能体、CPU 和 GPU 共用的编程语言",
+    "description": "用中文、英文、法语或俄语写出同一个订单流程，遵循同一套 kvlang 语法。了解 kvlang 基础库、CPU 原生编译和 GPU 编译实验。",
     "canonical": "https://kvlang.com/zh/",
     "hreflangEn": "https://kvlang.com/",
     "hreflangZh": "https://kvlang.com/zh/",
     "hreflangDefault": "https://kvlang.com/",
     "alternateTitle": "README_CN",
     "alternateHref": "https://raw.githubusercontent.com/array2d/kvlang/main/README_CN.md",
-    "ogTitle": "kvlang — 从 rwfunc 到原生机器指令",
-    "ogDescription": "runtimec3 在 KVSpace 中解释普通函数，并按 .isa 发射读写码。v9 融合 CPU 代码，nvcc 独立编译手写 CUDA 代码。",
+    "ogTitle": "kvlang — 一门人类、智能体、CPU 和 GPU 共用的编程语言",
+    "ogDescription": "用中文、英文、法语或俄语写出同一个订单流程，遵循同一套 kvlang 语法。了解 kvlang 基础库、CPU 原生编译和 GPU 编译实验。",
     "ogUrl": "https://kvlang.com/zh/",
     "ogImage": "https://kvlang.com/img/kvlang-architecture.zh.png",
     "ogImageWidth": "2480",
     "ogImageHeight": "1264",
-    "twitterTitle": "kvlang — 从 rwfunc 到原生机器指令",
-    "twitterDescription": "runtimec3 在 KVSpace 中解释普通函数，并按 .isa 发射读写码。v9 融合 CPU 代码，nvcc 独立编译手写 CUDA 代码。",
+    "twitterTitle": "kvlang — 一门人类、智能体、CPU 和 GPU 共用的编程语言",
+    "twitterDescription": "用中文、英文、法语或俄语写出同一个订单流程，遵循同一套 kvlang 语法。了解 kvlang 基础库、CPU 原生编译和 GPU 编译实验。",
     "twitterImage": "https://kvlang.com/img/kvlang-architecture.zh.png",
-    "jsonLdDescription": "runtimec3 在 KVSpace 中解释普通函数，并按 .isa 发射读写码。v9 融合 CPU 代码，nvcc 独立编译手写 CUDA 代码。"
+    "jsonLdDescription": "用中文、英文、法语或俄语写出同一个订单流程，遵循同一套 kvlang 语法。了解 kvlang 基础库、CPU 原生编译和 GPU 编译实验。"
   },
   "nav": {
     "home": "/zh/",
@@ -76,8 +76,8 @@
   },
   "home": {
     "hero": {
-      "title": "同一份函数定义，解释与原生两种执行方式。",
-      "lead": "KVSpace 为代码和数据提供统一寻址。runtimec3 可以逐条解释 rwfunc，也可以调用由同一份定义编译出的原生读写码。",
+      "title": "让人类、智能体、CPU 和 GPU 共用一门编程语言",
+      "lead": "先让人读懂流程。人类和智能体用各自熟悉的文字写程序，共用 kvlang 的语法和基础库。编译器负责生成目标处理器的机器指令。",
       "download": "下载 {{VERSION}}",
       "downloadHref": "https://github.com/array2d/kvlang/releases",
       "quickStart": "快速开始",
@@ -85,6 +85,35 @@
       "released": "发布于 {{DATE}}",
       "install": "curl -fsSL https://raw.githubusercontent.com/array2d/kvlang/main/install.sh | sh",
       "copy": "复制"
+    },
+    "workflow": {
+      "title": "上层 · 四种文字，同一套语法",
+      "lead": "库存有 5 件。第一单发出 3 件，第二单要 4 件，库存不足，最后剩 2 件。切换语言时，名称和输出文字会改变，关键字、类型和读写规则保持一致。",
+      "copy": "复制完整程序",
+      "languages": "示例语言"
+    },
+    "foundation": {
+      "title": "中下层 · kvlang 基础库",
+      "body": "四种写法共用同一个 <a href=\"https://github.com/array2d/kvlang/blob/main/stdlib/print.kv\"><code>println</code></a>。它用空格分隔各个值，在行末换行，再调用读写码 <a href=\"https://github.com/array2d/kvlang/blob/main/rwkernel/stdio/_write.c\"><code>stdio/_write</code></a> 写入标准输出。",
+      "code": "def println(*[]bit... #values) -> () {\n    stdio/_write(\" \", \"\\n\", *values...)\n}",
+      "source": "stdlib/print.kv"
+    },
+    "targets": {
+      "title": "最底层 · 按目标指令集架构（ISA）生成机器指令",
+      "items": [
+        {
+          "title": "CPU · 已实现",
+          "body": "<a href=\"https://github.com/array2d/kvlang/tree/main/v9\">v9</a> 通过 LLVM 把可融合的计算编译成 AArch64 或 x86-64 机器码。上例中的库存扣减可以编译，打印仍交给基础库。"
+        },
+        {
+          "title": "GPU · 原型验证",
+          "body": "kvlang 已支持手写 CUDA 读写码。<a href=\"https://github.com/array2d/kvlang/issues/708\">#708 的原型</a>把 kvlang 逐元素计算交给 Apache TVM 生成 CUDA，再由 <code>nvcc</code> 编译为 <code>cubin</code>，已在 RTX 2060 上跑通。直接生成 PTX 虚拟指令仍在探索中。"
+        },
+        {
+          "title": "3D 渲染 · 后续研究",
+          "body": "我们计划从 OpenGL 着色语言（GLSL）出发，追踪着色器如何经过编译器和驱动，最终变成不同 GPU 的机器指令。"
+        }
+      ]
     },
     "features": [
       {

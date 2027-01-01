@@ -4,8 +4,7 @@
 
 # kvlang
 
-**在 KVSpace 中解释执行，在目标处理器上原生执行**<br>
-`rwfunc` → `rwkernel` → 指令集架构（ISA）
+**让人类、智能体、CPU 和 GPU 共用一门编程语言**
 
 [![CI](https://github.com/array2d/kvlang/actions/workflows/ci.yml/badge.svg)](https://github.com/array2d/kvlang/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Tutorial Examples](https://img.shields.io/badge/tutorials-271%20CPU%20files-4c1)](tutorial/) [![Spec](https://img.shields.io/badge/spec-88%20chapters-blueviolet)](stdlib/kvlang/spec/)
 
@@ -13,7 +12,128 @@
 
 </div>
 
-kvlang 用一棵 KVSpace 树统一寻址代码和数据。`runtimec3` 可以解释 `rwfunc`，也可以通过 `launchrwkernel` 发射已发布的 `rwkernel`。同一个读写码可以有多份产物，`.isa` 指定本次使用的目标架构。
+## 从业务流程到机器指令
+
+kvlang 的终极目标是让人类和智能体共用一套语法表达流程，通过基础库复用通用操作，再由编译器把计算翻译成 CPU 和 GPU 各自能执行的机器指令。
+
+### 上层 · 先让人读懂流程
+
+人类和智能体可以用熟悉的文字给函数、变量和参数命名。熟悉仓库业务的人读到 `库存 = 发货(数量)`，就能看出发货会改变库存。中文、英文、法语和俄语写法都遵循同一套 kvlang 语法，关键字、类型和读写规则相同。
+
+仓库有 5 件商品。第一笔订单发出 3 件，第二笔要 4 件，库存不足，最终还剩 2 件。
+
+```kv
+def 处理订单() -> () {
+    库存:int64 = 5
+    订单:[]int64 = [3, 4]
+    for (数量 in 订单) {
+        库存 = 发货(数量)
+    }
+    println("剩余库存", 库存)
+}
+
+def 发货(*int64 #数量) -> (*int64 #库存) {
+    if (*数量 > *库存) {
+        println("库存不足", *数量)
+        return
+    }
+    *库存 = *库存 - *数量
+    println("已发货", *数量)
+}
+```
+
+<details>
+<summary>English · process_orders()</summary>
+
+```kv
+def process_orders() -> () {
+    stock:int64 = 5
+    orders:[]int64 = [3, 4]
+    for (quantity in orders) {
+        stock = ship(quantity)
+    }
+    println("Remaining", stock)
+}
+
+def ship(*int64 #quantity) -> (*int64 #stock) {
+    if (*quantity > *stock) {
+        println("Insufficient stock", *quantity)
+        return
+    }
+    *stock = *stock - *quantity
+    println("Shipped", *quantity)
+}
+```
+
+</details>
+
+<details>
+<summary>Français · traiter_les_commandes()</summary>
+
+```kv
+def traiter_les_commandes() -> () {
+    stock:int64 = 5
+    commandes:[]int64 = [3, 4]
+    for (quantité in commandes) {
+        stock = expédier(quantité)
+    }
+    println("Stock restant", stock)
+}
+
+def expédier(*int64 #quantité) -> (*int64 #stock) {
+    if (*quantité > *stock) {
+        println("Stock insuffisant", *quantité)
+        return
+    }
+    *stock = *stock - *quantité
+    println("Quantité expédiée", *quantité)
+}
+```
+
+</details>
+
+<details>
+<summary>Русский · обработать_заказы()</summary>
+
+```kv
+def обработать_заказы() -> () {
+    остаток:int64 = 5
+    заказы:[]int64 = [3, 4]
+    for (количество in заказы) {
+        остаток = отгрузить(количество)
+    }
+    println("Остаток", остаток)
+}
+
+def отгрузить(*int64 #количество) -> (*int64 #остаток) {
+    if (*количество > *остаток) {
+        println("Не отгружено", *количество)
+        return
+    }
+    *остаток = *остаток - *количество
+    println("Отгружено", *количество)
+}
+```
+
+</details>
+
+将 [`stdlib/print.kv`](stdlib/print.kv) 和四段代码加载到同一个 KVSpace 后，运行 `kvlang run "$store" /lib/处理订单`。换成 `/lib/process_orders`、`/lib/traiter_les_commandes` 或 `/lib/обработать_заказы` 即可运行其他版本。
+
+### 中下层 · kvlang 基础库
+
+四段程序都调用 [`println`](stdlib/print.kv)。这个普通函数决定用空格分隔各个值，在行末换行，再调用 [`stdio/_write`](rwkernel/stdio/_write.c) 读写码写入标准输出。上层只需说明要打印什么。
+
+```kv
+def println(*[]bit... #values) -> () {
+    stdio/_write(" ", "\n", *values...)
+}
+```
+
+### 最底层 · 按目标指令集架构（ISA）生成机器指令
+
+- **CPU 已实现。** [v9](v9/) 通过 LLVM 将可融合的计算编译成 AArch64 或 x86-64 机器码。例如，发货函数里的库存扣减可以编译，输出仍交给基础库。
+- **GPU 直接编译仍在探索。** kvlang 已经可以调用[手写的 CUDA 读写码](tutorial/cuda/)。[#708 的独立原型](https://github.com/array2d/kvlang/issues/708) 把逐元素计算交给 Apache TVM 生成 CUDA，再用 `nvcc` 编译为 `cubin`，已在 RTX 2060 上运行。直接生成 NVIDIA 的虚拟指令 PTX 并接入 kvlang 的发布与调度，仍在探索中。
+- **3D 渲染是后续方向。** 我们计划研究用 OpenGL 着色语言（GLSL）编写的着色器如何经过编译器和驱动，最终变成不同 GPU 的机器指令。
 
 > [!IMPORTANT]
 > **规范是唯一事实源。** 语言事实在 [`stdlib/kvlang/spec/`](stdlib/kvlang/spec/)——84 章规范性条文加唯一权威文法，以 kvlang 自身书写、kvlanglayout 落进 `/lib/kvlang/spec/…`。语言行为的任何改动一律规范驱动：先改规范条款及其锚定示例，再改实现，直至锚定 tutorial 在所有后端通过。规范与实现不符时以规范为准，实现视为缺陷。本 README 为教学衍生。
@@ -33,6 +153,8 @@ kvlang 用一棵 KVSpace 树统一寻址代码和数据。`runtimec3` 可以解�
 - [License](#license)
 
 ## 执行架构
+
+kvlang 用一棵 KVSpace 树统一寻址代码和数据。`runtimec3` 可以解释 `rwfunc`，也可以通过 `launchrwkernel` 发射已发布的 `rwkernel`。同一个读写码可以有多份产物，`.isa` 指定本次使用的目标架构。
 
 [提案 #676](https://github.com/array2d/kvlang/issues/676) 把函数的读写语义、一次读写码调用的执行范围和目标处理器的机器指令分开。多个函数可以融合成一个读写码，一个函数也可以拆成多个读写码。调用方只需知道读写接口。
 

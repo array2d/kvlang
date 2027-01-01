@@ -295,6 +295,21 @@ for (const language of ["en", "zh"]) {
   const filename = `kvlang-architecture.${language}.png`;
   copyFileSync(join(REPO, "docs", filename), join(SITE, "public/img", filename));
 }
+const readme = readFileSync(join(REPO, "README.md"), "utf8");
+const chineseReadme = readFileSync(join(REPO, "README_CN.md"), "utf8");
+const examples = readme.split("```kv\n").slice(1).map(block => block.split("\n```")[0]);
+const orderPrograms = [
+  ["zh-CN", "中文", "处理订单"],
+  ["en", "English", "process_orders"],
+  ["fr", "Français", "traiter_les_commandes"],
+  ["ru", "Русский", "обработать_заказы"],
+].map(([language, name, entry]) => {
+  const source = examples.find(block => block.startsWith(`def ${entry}()`));
+  if (!source || !chineseReadme.includes(source)) throw new Error(`Check ${entry} in both READMEs`);
+  const [workflow, shipping] = source.split(/\n\n(?=def )/);
+  if (!shipping) throw new Error(`Missing shipping function for ${entry}`);
+  return { language, name, workflow, shipping };
+});
 const navigation = readFileSync(join(TEMPLATES, "navigation.html"), "utf8");
 function renderPage(section, locale) {
   const data = JSON.parse(readFileSync(join(CONTENT, locale + ".json"), "utf8"));
@@ -321,6 +336,10 @@ function renderPage(section, locale) {
     };
   }
   if (section === "home") {
+    data.orderPrograms = orderPrograms.map(program => {
+      const selected = program.language === data.meta.lang;
+      return { ...program, selected, tabIndex: selected ? 0 : -1, hidden: selected ? "" : "hidden" };
+    });
     const { features, start } = data.home;
     for (const item of [...features, start.sourceBuild, start.example]) {
       const attribute = item.language === "shell" ? "" : " data-kvlang";
