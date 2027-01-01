@@ -29,7 +29,7 @@ jobs:
           python3 -B tutorial/console/test.py
           python3 -B tutorial/web/test.py
           python3 -B tutorial/cuda/test.py --layout-only --v9
-      - name: Check scene layout and v9 compilation
+      - name: Check scene layout, v9 and GLSL compilation
         if: runner.os == 'macOS'
         run: python3 -B tutorial/3d/test.py --layout-only
       - name: Render 3D scenes without a display

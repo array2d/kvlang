@@ -38,22 +38,32 @@ lib surface/ {
         }
     }
 
-    def render(*'[int64]'[]char/utf32 #arguments, *[24576,3]float32 #vertices) -> () {
-        _assert(kvspace/_listlen(*arguments/) == 2)
+    def draw(*graphics/Material/ #material, *[24576,3]float32 #vertices) -> (
+        *[+]uint8 #color, *[+]float32 #depth, *[]char/utf32 #renderer
+    ) {
         camera/:graphics/Camera/ = {
             width=1024, height=1024,
             horizontal=2.90, vertical=2.90,
             x=-0.055, y=0.16, distance=5.5
         }
-        material/:graphics/Material/ = graphics/material((*arguments)/0, (*arguments)/1)
-        (color:[+]uint8, depth:[+]float32, renderer:[]char/utf32) = graphics/draw(camera/, material/, *vertices)
+        (*color, *depth, *renderer) = graphics/draw(camera/, *material/, *vertices)
+    }
+
+    def render(*graphics/Material/ #material, *[24576,3]float32 #vertices) -> () {
+        (color:[+]uint8, depth:[+]float32, renderer:[]char/utf32) = surface/draw(*material/, *vertices)
         stdio/printerrorln(renderer)
         print(image/_encodepng(color))
     }
 
-    def knot(*'[int64]'[]char/utf32 #arguments) -> () {
+    def shaded(*graphics/Material/ #material) -> () {
         parameters:[3]float32 = surface/parameters()
         vertices:[24576,3]float32 = surface/grid(parameters)
-        surface/render(*arguments/, vertices)
+        surface/render(*material/, vertices)
+    }
+
+    def knot(*'[int64]'[]char/utf32 #arguments) -> () {
+        _assert(kvspace/_listlen(*arguments/) == 2)
+        material/:graphics/Material/ = graphics/material((*arguments)/0, (*arguments)/1)
+        surface/shaded(material/)
     }
 }

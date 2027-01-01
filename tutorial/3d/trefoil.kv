@@ -1,0 +1,94 @@
+lib trefoil/ {
+    def curve(*float32 #angle) -> (*[3]float32 #point) on gpu {
+        x:float32 = glsl/_sin(*angle) + 2.0 × glsl/_sin(2.0 × *angle)
+        y:float32 = 2.0 × glsl/_cos(2.0 × *angle) - glsl/_cos(*angle)
+        z:float32 = -glsl/_sin(3.0 × *angle)
+        center:[3]float32 = ndarray/_fill(x, y, z)
+        scale:float32 = 0.45
+        *point = glsl/_scale(center, scale)
+    }
+
+    def vertex(*[3]float32 #parameter, *[4,4]float32 #transform) -> (
+        *[4]float32 #position, *[3]float32 #sight, *float32 #shade,
+        *[3]float32 #normal, *[2]float32 #coordinate
+    ) on gpu {
+        zero:float32 = 0.0
+        one:float32 = 1.0
+        turn:float32 = 6.28318530718
+        along:float32 = turn × glsl/_fract((*parameter)[0])
+        around:float32 = turn × glsl/_fract((*parameter)[1])
+        forward:[3]float32 = trefoil/curve(along + 0.002)
+        backward:[3]float32 = trefoil/curve(along - 0.002)
+        tangent:[3]float32 = glsl/_normalize(glsl/_subtract(forward, backward))
+        axis:[3]float32 = [0.0, 0.0, 1.0]
+        side:[3]float32 = glsl/_normalize(glsl/_cross(tangent, axis))
+        direction:[3]float32 = glsl/_add(
+            glsl/_scale(side, glsl/_cos(around)),
+            glsl/_scale(glsl/_cross(side, tangent), glsl/_sin(around))
+        )
+        point:[3]float32 = glsl/_add(trefoil/curve(along), glsl/_scale(direction, (*parameter)[2]))
+        occlusion:float32 = 0.0
+        index:int64 = 0
+        while (index < 32) {
+            offset:[3]float32 = glsl/_subtract(trefoil/curve(turn × glsl/_float32(index) ÷ 32.0), point)
+            squared:float32 = glsl/_dot(offset, offset)
+            facing:float32 = glsl/_max(glsl/_dot(direction, offset), zero)
+            occlusion = occlusion + facing ÷ (squared × glsl/_sqrt(squared))
+            index = index + 1
+        }
+        homogeneous:[4]float32 = ndarray/_fill(point[0], point[1], point[2], one)
+        clip:[4]float32 = glsl/_transform(*transform, homogeneous)
+        *position = clip
+        *sight = ndarray/_fill(-clip[0] ÷ (*transform)[0,0], -clip[1] ÷ (*transform)[1,1], clip[3])
+        *shade = glsl/_exp(-0.15 × occlusion)
+        *normal = direction
+        *coordinate = ndarray/_fill((*parameter)[0], (*parameter)[1])
+    }
+
+    def stripe(*float32 #phase, *float32 #width) -> (*float32 #coverage) on gpu {
+        distance:float32 = glsl/_abs(glsl/_fract(*phase + 0.5) - 0.5)
+        edge:float32 = glsl/_fwidth(*phase) × 0.6
+        *coverage = 1.0 - glsl/_smoothstep(*width - edge, *width + edge, distance)
+    }
+
+    def fragment(*[3]float32 #sight, *float32 #shade, *[3]float32 #normal, *[2]float32 #coordinate) -> (*[4]float32 #pixel) on gpu {
+        zero:float32 = 0.0
+        one:float32 = 1.0
+        rimexponent:float32 = 3.0
+        bandwidth:float32 = 0.213
+        seamwidth:float32 = 0.006
+        softstart:float32 = 0.74
+        softend:float32 = 0.99
+        edgestart:float32 = 0.84
+        edgeend:float32 = 0.91
+        shininess:float32 = 55.0
+        surface:[3]float32 = glsl/_normalize(*normal)
+        view:[3]float32 = glsl/_normalize(*sight)
+        lamp:[3]float32 = [-0.5, 0.9, 0.7]
+        light:[3]float32 = glsl/_normalize(lamp)
+        reflection:[3]float32 = glsl/_reflect(glsl/_scale(view, -one), surface)
+        rim:float32 = glsl/_pow(1.0 - glsl/_max(glsl/_dot(view, surface), zero), rimexponent)
+        across:float32 = (*coordinate)[1] + 2.0 × (*coordinate)[0]
+        band:float32 = trefoil/stripe(across, bandwidth)
+        seam:float32 = trefoil/stripe(across - 0.23, seamwidth) + trefoil/stripe(across + 0.23, seamwidth)
+        lower:[3]float32 = [0.008, 0.115, 0.155]
+        upper:[3]float32 = [0.016, 0.54, 0.56]
+        orange:[3]float32 = [0.99, 0.165, 0.055]
+        gold:[3]float32 = [1.0, 0.67, 0.27]
+        enamel:[3]float32 = glsl/_mix(lower, upper, surface[1] × 0.5 + 0.5)
+        pigment:[3]float32 = glsl/_mix(glsl/_mix(enamel, orange, band), gold, seam)
+        diffuse:float32 = glsl/_max(glsl/_dot(surface, light), zero)
+        softbox:float32 = glsl/_smoothstep(softstart, softend, glsl/_dot(reflection, light))
+        highlight:float32 = glsl/_pow(glsl/_max(glsl/_dot(reflection, light), zero), shininess)
+        backlight:[3]float32 = [0.75, 0.2, -0.6]
+        edge:float32 = glsl/_smoothstep(edgestart, edgeend, glsl/_dot(reflection, glsl/_normalize(backlight)))
+        base:[3]float32 = glsl/_scale(pigment, 0.22 + 0.9 × diffuse + 0.18 × surface[1])
+        white:[3]float32 = [0.9, 0.97, 1.0]
+        gloss:float32 = 0.15 × softbox + 0.6 × highlight + 0.22 × edge + 0.35 × rim
+        color:[3]float32 = glsl/_add(base, glsl/_scale(white, gloss))
+        exponent:float32 = one ÷ 2.2
+        gamma:[3]float32 = ndarray/_fill(exponent, exponent, exponent)
+        corrected:[3]float32 = glsl/_vectorpower(glsl/_scale(color, *shade), gamma)
+        *pixel = ndarray/_fill(corrected[0], corrected[1], corrected[2], one)
+    }
+}
