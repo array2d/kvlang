@@ -30,8 +30,8 @@
         "href": "https://github.com/array2d/kvlang/releases"
       },
       {
-        "label": "Learn",
-        "href": "/#learn"
+        "label": "Tutorials",
+        "href": "/tutorial/"
       },
       {
         "label": "Docs",
@@ -167,7 +167,7 @@
       {
         "featureClass": "feature single",
         "title": "The spec is the source of truth",
-        "body": "Read {{SPEC_COUNT}} specification files and explore {{TUTORIAL_COUNT}} tutorial examples with expected output. <a class=\"fact\" href=\"https://github.com/array2d/kvlang/tree/main/stdlib/kvlang/spec\">Read the specification →</a>",
+        "body": "Read {{SPEC_COUNT}} specification files and explore {{TUTORIAL_COUNT}} tutorial source files. <a class=\"fact\" href=\"https://github.com/array2d/kvlang/tree/main/stdlib/kvlang/spec\">Read the specification →</a>",
         "code": "",
         "source": "",
         "language": "kvlang"
@@ -228,8 +228,8 @@
       "cards": [
         {
           "title": "Tutorials",
-          "body": "Browse {{TUTORIAL_COUNT}} examples with expected output.",
-          "href": "https://github.com/array2d/kvlang/tree/main/tutorial",
+          "body": "Browse {{TUTORIAL_COUNT}} files by folder or search for an example by path.",
+          "href": "/tutorial/",
           "label": "tutorial/ →"
         },
         {
@@ -514,6 +514,38 @@
       "revision5": "Manually selected compilation targets",
       "revision1": "Storage backends"
     }
+  },
+  "tutorial": {
+    "meta": {
+      "title": "Tutorials — kvlang",
+      "description": "Browse KVLang tutorials by directory. Search for a file, read or copy its source, and share a link to the example.",
+      "canonical": "https://kvlang.com/tutorial/",
+      "ogUrl": "https://kvlang.com/tutorial/",
+      "hreflangEn": "https://kvlang.com/tutorial/",
+      "hreflangZh": "https://kvlang.com/zh/tutorial/",
+      "hreflangDefault": "https://kvlang.com/tutorial/"
+    },
+    "nav": {
+      "switch": {
+        "label": "中文",
+        "href": "/zh/tutorial/",
+        "hreflang": "zh-CN",
+        "lang": "zh-CN"
+      }
+    },
+    "title": "Tutorials",
+    "files": "source files",
+    "guide": "Run the examples",
+    "groups": "Tutorial groups",
+    "search": "Search files or paths",
+    "directory": "Files",
+    "copy": "Copy code",
+    "previous": "Previous",
+    "next": "Next",
+    "empty": "No matching files",
+    "missing": "Example not found",
+    "first": "Open first example",
+    "clear": "Clear search"
   },
   "contributors": {
     "meta": {

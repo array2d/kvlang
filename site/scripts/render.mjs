@@ -11,7 +11,7 @@ const REPO = resolve(SITE, "..");
 const CONTENT = join(SITE, "content");
 const TEMPLATES = join(SITE, "templates");
 
-const PAGES = ["home", "runtimes", "kvtree", "benchmarks", "contributors", "sponsors"];
+const PAGES = ["home", "tutorial", "runtimes", "kvtree", "benchmarks", "contributors", "sponsors"];
 
 function get(obj, path) {
   return path.split(".").reduce((o, k) => (o == null ? undefined : o[k]), obj);
@@ -323,6 +323,7 @@ function renderPage(section, locale) {
   data.navigation = render(navigation, { nav: data.nav, language });
   const out = join(SITE, data.nav.home, section === "home" ? "" : section, "index.html");
   mkdirSync(dirname(out), { recursive: true });
+  if (section === "tutorial") data.tutorial.revision = revision;
   if (section === "kvtree") renderTree(data);
   if (section === "benchmarks") data.benchmarks = renderBenchmarks(data.benchmarks);
   if (section === "sponsors") data.sponsors.names.sort((left, right) => left.localeCompare(right, locale));

@@ -10,7 +10,7 @@
 - [README (English)](https://raw.githubusercontent.com/array2d/kvlang/main/README.md)
 - [README (Chinese)](https://raw.githubusercontent.com/array2d/kvlang/main/README_CN.md)
 - [Specification](https://github.com/array2d/kvlang/tree/main/stdlib/kvlang/spec)
-- [Tutorials](https://github.com/array2d/kvlang/tree/main/tutorial)
+- [Tutorials](https://kvlang.com/tutorial/)
 - [KVTree, the KVSpace layout of a running function](https://kvlang.com/kvtree/)
 - [Five-way benchmarks](https://kvlang.com/benchmarks/)
 - [Standard library documents](https://kvlang.com/stdlib/)
