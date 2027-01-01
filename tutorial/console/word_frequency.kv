@@ -1,0 +1,49 @@
+lib console/ {
+    def word_frequency(*'[int64]'[]char/utf32 #arguments) -> (*uint8 #exitcode) {
+        if (kvspace/_listlen(*arguments/) != 0) {
+            stdio/printerrorln("usage: word_frequency")
+            *exitcode = 2
+            return
+        }
+        children/:'[2]int64'int64 = {}
+        counts/:'int64'int64 = {}
+        terminals/:'[int64]'int64 = {}
+        words/:'[int64]'[]char/utf32 = {}
+        nodes:int64 = 0
+        distinct:int64 = 0
+        while (true) {
+            (line:[]char/utf32, hasline:bool) = stdio/_readline()
+            if (!hasline) { break }
+            (fields/:'[int64]'[]char/utf32, length:int64) = string/fields(line)
+            index:int64 = 0
+            while (index < length) {
+                word:[]char/utf32 = fields/{index}
+                node:int64 = 0
+                for (character in word) {
+                    edge:[2]int64 = [node, string/_ord(character)]
+                    if (children/{edge} == None) {
+                        nodes = nodes + 1
+                        children/{edge} = nodes
+                    }
+                    node = children/{edge}
+                }
+                if (counts/{node} == None) {
+                    words/{distinct} = word
+                    terminals/{distinct} = node
+                    distinct = distinct + 1
+                    counts/{node} = 1
+                } else {
+                    counts/{node} = counts/{node} + 1
+                }
+                index = index + 1
+            }
+        }
+        position:int64 = 0
+        while (position < distinct) {
+            terminal:int64 = terminals/{position}
+            println(counts/{terminal}, words/{position})
+            position = position + 1
+        }
+        *exitcode = 0
+    }
+}

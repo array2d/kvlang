@@ -1,6 +1,6 @@
 # 控制台与命令行脚本
 
-五个普通函数共用一个 KVSpace。先把程序装入库，再用不同的参数和输入运行。需要已经[构建好的命令行工具](../../README_CN.md#开始使用)和 Bash，不需要显卡。
+八个普通函数共用一个 KVSpace。先把程序装入库，再用不同的参数和输入运行。需要已经[构建好的命令行工具](../../README_CN.md#开始使用)和 Bash，不需要显卡。
 
 ## 装入程序
 
@@ -38,6 +38,56 @@ printf '退出码 %s\n' "${PIPESTATUS[*]}"
 把两个程序交换位置，结果里的行号会变成 3 和 5。把匹配文本换成 `不存在`，两个程序都没有输出，三个进程依次返回 `0 1 0`。省略过滤参数时，过滤器向标准错误写入 `usage: filter TEXT` 并返回 2。空字符串是有效参数，会匹配所有行。
 
 `stdio/_readline()` 返回一行文本和一个布尔值。空行是 `("", true)`，输入结束是 `("", false)`。读取时去掉行末的换行符或回车换行符，最后一行没有换行符也照常处理。`println` 补上换行符并刷新输出，下游收到一行就能开始处理。
+
+## 只保留末尾几行
+
+[tail](tail.kv) 默认输出最后 10 行。用 `--lines=2` 或 `--lines 2` 指定行数。下面先给原始输入编号，最后保留空行和没有换行符的末行。
+
+```bash
+printf '第一行\n第二行\n\n末行' |
+    bin/kvlang run "$store" /lib/console/number_lines |
+    bin/kvlang run "$store" /lib/console/tail --lines=2
+```
+
+输出的第 3 行只有编号与分隔空格，第 4 行是 `4 末行`。脚本循环使用整数键，最多保留指定行数。行数为 0 时立即退出，负数、带符号或溢出的参数返回 2。
+
+## 按首次出现顺序统计词频
+
+[word_frequency](word_frequency.kv) 用 `string/fields` 按 Unicode 空白分词，保留标点并区分大小写。
+
+```bash
+printf '春天　a/b 春天\n/ a/b 春' |
+    bin/kvlang run "$store" /lib/console/word_frequency
+```
+
+```text
+2 春天
+2 a/b
+1 /
+1 春
+```
+
+`for (character in word)` 每次取得一个 `char/utf32`。脚本用 `[前缀编号, 码点]` 作二元定长数组键，沿字典树找出整个词的编号。这样 `春` 和 `春天` 共享前缀，各自计数。词里的 `/` 和零字节也只作为码点参与查找。
+
+## 原样拼接二进制流
+
+[copy_bytes](copy_bytes.kv) 按参数顺序读取普通文件。`-` 代表标准输入，省略参数时也从标准输入读。下例将管道里的两个字节夹在两个文件之间。
+
+```bash
+printf A > "$directory/first"
+printf B > "$directory/last"
+printf '\000\377' |
+    bin/kvlang run "$store" /lib/console/copy_bytes "$directory/first" - "$directory/last" |
+    od -An -tx1
+```
+
+输出的十六进制字节为 `41 00 ff 42`。`print(data)` 原样写出 `[]uint8`，不转码、不加换行。
+
+```kv
+def stdio/_readbytes(R int64 #limit) -> (W []uint8 #data)
+```
+
+`limit` 必须为正。一次最多读取 `limit` 字节，当前宿主单次上限为 65,536 字节。短读后继续读，只有空数组表示输入结束。读取错误会终止执行。文件不存在或路径是目录时，脚本向标准错误报告路径，继续处理后续参数，最终返回 1。
 
 ## 从终端或管道登记团餐
 
@@ -104,6 +154,6 @@ python3 -B tutorial/console/test.py
 rm -rf "$directory"
 ```
 
-`v9` 能将 `string/contains` 和 `string/parseint64` 编译为 CPU 机器码。五个入口仍由解释器调度，标准流、文件和子进程操作由宿主执行。[测试](test.py)使用独立的临时库，分别在解释执行和启用 v9 后逐字节比较两个输出通道与退出码，还会在启动子进程前暂停，再用另一个进程恢复。
+`v9` 能将 `string/contains` 和 `string/parseint64` 编译为 CPU 机器码，也能编译 `string/fields` 中的部分循环。八个入口仍由解释器调度，标准流、文件和子进程操作由宿主执行。[测试](test.py)使用独立的临时库，分别在解释执行和启用 v9 后逐字节比较两个输出通道与退出码，验证读完一行或一段字节后暂停，再由另一个进程继续读取同一条管道。
 
 恢复保留程序已有的参数和计算结果，标准流由恢复进程提供。如果程序刚检查过终端就暂停，此时换用管道恢复，已得到的判断结果仍有效，标准错误可能出现一次提示。下一次读取会重新检查。

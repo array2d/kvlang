@@ -1,6 +1,6 @@
 # KVLang 教程
 
-[控制台与命令行脚本](console/)从团餐登记、按行过滤与编号、文件报告和运行外部命令学起。五个示例共用一份 KVSpace，运行 `python3 -B tutorial/console/test.py` 可按字节核对管道输入输出与退出码。
+[控制台与命令行脚本](console/)提供八个示例，涵盖团餐登记、过滤与编号、保留末行、词频统计、二进制拼接、文件报告和运行外部命令。示例共用一份 KVSpace，运行 `python3 -B tutorial/console/test.py` 可按字节核对管道输入输出与退出码。
 
 [cpu/](cpu/) 有 16 组共 271 份文件，支持解释执行和 v9 对照。[cuda/](cuda/) 有四个示例，展示 CPU 与 NVIDIA GPU 怎样协同执行。[pending/](pending/) 保留 21 份[待修复用例](#待修复用例)，按原分组单独复测。
 

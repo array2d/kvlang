@@ -45,6 +45,25 @@ def numbers(*'[int64]'[]char/utf32 #arguments) -> () {
     (last:int64, highest:bool) = string/parseint64("Z", 36)
     println(last, highest)
 }
+def mixed_input() -> () {
+    (first:[]char/utf32, present:bool) = stdio/_readline()
+    data:[]uint8 = stdio/_readbytes(3)
+    (last:[]char/utf32, more:bool) = stdio/_readline()
+    println(present, first)
+    print(data)
+    println(more, last)
+}
+def read_then_run() -> (*uint8 #exitcode) {
+    (first:[]char/utf32, present:bool) = stdio/_readline()
+    println(present, first)
+    arguments/:'[int64]'[]char/utf32 = {"cat"}
+    environment/:'[int64]'[]char/utf32 = {}
+    *exitcode, _, _ = networld/proc/_exec(arguments/, environment/)
+}
+def invalid_limit(*'[int64]'[]char/utf32 #arguments) -> () {
+    (limit:int64, valid:bool) = string/parseint64((*arguments)/0, 10)
+    print(stdio/_readbytes(limit))
+}
 """)
 
 
@@ -67,7 +86,7 @@ def pipeline(first, second, data, expected):
             ready, _, _ = select.select([consumer.stdout], [], [], 10)
             producer.stdin.close()
             output, error = consumer.communicate(timeout=20)
-            assert ready, "Expected the first line before end of input"
+            assert ready, "Expected output before end of input"
             assert (consumer.returncode, output, error) == (0, expected, b""), (consumer.args, output, error)
         assert (producer.wait(timeout=20), producer.stderr.read()) == (0, b""), producer.args
 
@@ -100,8 +119,71 @@ def terminal(run, command):
         os.close(keyboard)
 
 
+def pause_input(command, count, data, expected):
+    program, action, store, *arguments = command
+    reader, writer = os.pipe()
+    with os.fdopen(reader, "rb") as stream:
+        with os.fdopen(writer, "wb") as source:
+            source.write(data)
+        pause = [program, action, store, f"--pauseafterinstructions={count}", *arguments]
+        paused = subprocess.run(pause, stdin=stream, capture_output=True, timeout=10)
+        assert paused.returncode == 0 and paused.stderr.startswith(b"paused vid="), paused
+        identifier = paused.stderr.split(b"=")[1].strip()
+        result = subprocess.run([program, "resume", store, identifier], stdin=stream, capture_output=True, timeout=10)
+        assert (result.returncode, paused.stdout + result.stdout, result.stderr) == (0, expected, b""), result
+
+
+def byte_streams(run, directory):
+    copy = [*run, "/lib/console/copy_bytes"]
+    check(copy)
+    block = bytes(range(256)) * 513
+    check(copy, data=block, output=block)
+    pipeline(copy, copy, b"\0\xffA", b"\0\xffA")
+    file = directory / "块 文件"
+    file.write_bytes(block)
+    missing = directory / "missing"
+    check([*copy, file, "-", missing, directory, "-", file], data=b"\0\xff", status=1,
+          output=block + b"\0\xff" + block,
+          error="".join(f'copy_bytes: cannot read "{path}"\n' for path in [missing, directory]).encode())
+    data = b"first\r\n\xff\0A" + "尾\n".encode()
+    expected = b"true first\n\xff\0A" + "true 尾\n".encode()
+    check([*run, "/lib/mixed_input"], data=data, output=expected)
+    check([*run, "/lib/read_then_run"], data=data, output=b"true first\n" + data.split(b"\n", 1)[1])
+    for count in [1, 2]:
+        pause_input([*run, "/lib/mixed_input"], count, data, expected)
+    for limit in ["0", "-1"]:
+        invalid = subprocess.run([*run, "/lib/invalid_limit", limit], input=b"data", capture_output=True, timeout=10)
+        assert invalid.returncode == 1 and not invalid.stdout and b"/lib/invalid_limit/.text/" in invalid.stderr, invalid
+    with open(os.devnull, "wb") as write_only:
+        failed = subprocess.run(copy, stdin=write_only, capture_output=True, timeout=10)
+        assert failed.returncode == 1 and not failed.stdout and b"/lib/console/copy_bytes/.text/" in failed.stderr, failed
+
+
+def text_streams(run):
+    tail = [*run, "/lib/console/tail"]
+    usage = b"usage: tail [--lines=N | --lines N | --help]\n"
+    check(tail)
+    check(tail, data=b"discard\n" + b"line\n" * 10, output=b"line\n" * 10)
+    pause_input(tail, 25, b"drop\n" + b"last\n" * 10, b"last\n" * 10)
+    check([*tail, "--lines", "2"], data="0\n1\n2\n\r\n末行".encode(), output="\n末行\n".encode())
+    check([*tail, "--lines=0"], data=b"unused")
+    check([*tail, "--lines=9223372036854775807"], data=b"one\n\ntwo", output=b"one\n\ntwo\n")
+    check([*tail, "--help"], output=usage)
+    for option in ["--lines", "--lines=", "--lines=-1", "--lines=+1", "--lines=9223372036854775808"]:
+        check([*tail, option], status=2, error=usage)
+
+    frequency = [*run, "/lib/console/word_frequency"]
+    check(frequency, data="\t\n　".encode())
+    pause_input(frequency, 27, b"a ab\nab a", b"2 a\n2 ab\n")
+    check([*frequency, "extra"], status=2, error=b"usage: word_frequency\n")
+    check(frequency, data="a/b / a a/b\t@int64:1 1\n🦉　a\0b 🦉 / A a".encode(),
+          output="2 a/b\n2 /\n2 a\n1 @int64:1\n1 1\n2 🦉\n1 a\0b\n1 A\n".encode())
+
+
 def exercise(store, directory):
     run = [PROGRAM, "run", store]
+    byte_streams(run, directory)
+    text_streams(run)
     register = [*run, "/lib/console/登记团餐"]
     terminal(run, register)
     check(register, data="牛肉面　2\n\n茶 0\n汤 5".encode(),

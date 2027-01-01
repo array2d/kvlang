@@ -1,0 +1,44 @@
+lib console/ {
+    def tail(*'[int64]'[]char/utf32 #arguments) -> (*uint8 #exitcode) {
+        usage:[]char/utf32 = "usage: tail [--lines=N | --lines N | --help]"
+        count:int64 = kvspace/_listlen(*arguments/)
+        limit:int64 = 10
+        if (count > 0) {
+            option:[]char/utf32 = (*arguments)/0
+            if (count == 1 && string/eq(option, "--help")) {
+                println(usage)
+                *exitcode = 0
+                return
+            }
+            text:[]char/utf32 = ""
+            if (count == 1 && string/startswith(option, "--lines=")) {
+                text = string/trimprefix(option, "--lines=")
+            } else if (count == 2 && string/eq(option, "--lines")) {
+                text = (*arguments)/1
+            }
+            (limit, valid:bool) = string/parseint64(text, 10)
+            if (!valid || !string/isdigit(text)) {
+                stdio/printerrorln(usage)
+                *exitcode = 2
+                return
+            }
+        }
+        *exitcode = 0
+        if (limit == 0) { return }
+        lines/:'[int64]'[]char/utf32 = {}
+        slot:int64 = 0
+        while (true) {
+            (line:[]char/utf32, hasline:bool) = stdio/_readline()
+            if (!hasline) { break }
+            lines/{slot} = line
+            slot = (slot + 1) % limit
+        }
+        remaining:int64 = kvspace/_listlen(lines/)
+        if (remaining < limit) { slot = 0 }
+        while (remaining > 0) {
+            println(lines/{slot})
+            slot = (slot + 1) % limit
+            remaining = remaining - 1
+        }
+    }
+}

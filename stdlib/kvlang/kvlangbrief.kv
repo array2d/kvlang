@@ -134,7 +134,7 @@ def main() -> () {
 ## 字符串
 
 普通字符串用双引号，默认类型为 `[]char/utf32`，长度与下标按码点计算。`string/_find` 返回首次匹配的下标，从 0 开始，找不到时返回 -1，切片前检查范围。`string/_slice(text, start, end)` 包含 start，不含 end。拼接用 `string/_concat`，两侧编码相同。
-`letter:char/utf32 = string/_char(text, index)` 取单个字符，`string/_ord(letter)` 取码点。用 `encoded:[]char/utf8 = string/_encode(text)` 转码，再用 `xvalue/_bodylen(encoded)` 取字节数。
+用 `for (letter in text)` 逐个遍历 UTF-32 码点。`letter:char/utf32 = string/_char(text, index)` 取单个字符，`string/_ord(letter)` 取码点。用 `encoded:[]char/utf8 = string/_encode(text)` 转码，再用 `xvalue/_bodylen(encoded)` 取字节数。
 
 ```kv
 def main() -> () {
@@ -197,6 +197,7 @@ def main() -> () {
 ## 按需查阅
 
 - 只在终端输入时给出提示，用 `if (stdio/_isterminal(0)) { stdio/printerror(prompt) }`。再用 `(line:[]char/utf32, hasline:bool) = stdio/_readline()` 读一行。空行的 `hasline` 为 `true`，输入结束时为 `false`。
+- `data:[]uint8 = stdio/_readbytes(65536)` 从标准输入读一块字节。短读后继续，`xvalue/_bodylen(data) == 0` 才结束。`print(data)` 原样写出。
 - `stdio/printerror` 和 `stdio/printerrorln` 写标准错误，分隔和换行规则分别与 `print` 和 `println` 相同。`stdio/_printf("%03d", 9)` 向标准输出写入 `009`。
 - `if` 可接 `else if` 和 `else`。循环支持 `break` 和 `continue`。
 - 整数用 `_abs(value)`、`_min(left, right)`、`_max(left, right)`。浮点用 `_pow(base, exponent)`、`_exp(value)`、`_log(value)`。时间戳用 `timestamp:int64 = time/_now()`，单位为纳秒。
