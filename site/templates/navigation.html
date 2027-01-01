@@ -6,7 +6,10 @@
         {{#each nav.items}}<a href="{{ href }}" {{{ current }}}>{{ label }}</a>
         {{/each}}
       </div>
-      <a href="https://array2d.github.io/deepx-infer/">deepx-infer ↗</a>
+      <details class="projects">
+        <summary>KVSpace<span> {{ nav.projects }}</span></summary>
+        <div class="panel">{{KVSPACE_PROJECTS}}</div>
+      </details>
       <a id="language" href="{{ language.href }}" hreflang="{{ language.hreflang }}" lang="{{ language.lang }}">{{ language.label }}</a>
       <button id="theme" type="button" title="{{ nav.themeTitle }}" aria-label="{{ nav.themeLabel }}">◐</button>
     </nav>

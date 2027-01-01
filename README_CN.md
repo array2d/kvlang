@@ -12,116 +12,143 @@
 
 </div>
 
-## 从业务流程到机器指令
+## 从需求到机器指令
 
-kvlang 的终极目标是让人类和智能体共用一套语法表达流程，通过基础库复用通用操作，再由编译器把计算翻译成 CPU 和 GPU 各自能执行的机器指令。
+需求可以由人提出，也可以来自外部环境。人把需求直接写成顶层函数的定义，约束输入和输出。智能体根据这份约定实现函数体，调用各领域的基础库。面向不同指令集架构的编译器再把计算转换为机器指令。
 
-### 上层 · 先让人读懂流程
+### 上层 · 人定义输入输出，智能体实现函数
 
-人类和智能体可以用熟悉的文字给函数、变量和参数命名。熟悉仓库业务的人读到 `库存 = 发货(数量)`，就能看出发货会改变库存。中文、英文、法语和俄语写法都遵循同一套 kvlang 语法，关键字、类型和读写规则相同。
+仓库管理员想知道一批订单处理完还剩多少库存。仓储系统收到新订单时，也会触发同样的计算。
 
-仓库有 5 件商品。第一笔订单发出 3 件，第二笔要 4 件，库存不足，最终还剩 2 件。
+**人定义顶层函数。** 用熟悉的文字给函数和参数命名，签名写作 `def 处理订单(*int64 #初始库存, *[]int64 #订单) -> (*int64 #剩余库存)`。
+
+- **输入**是非负的初始库存，以及按到达顺序排列的订单数量。每笔订单的数量必须为正。
+- **输出**是剩余库存。按顺序逐单处理，够发就扣减，不够就跳过并继续处理下一单。两个输入键都保持原值。
+
+**智能体实现函数体。** 下面的实现检查输入，逐单调用 `发货`，最后写出剩余库存。验收函数给出一组具体数据，初始库存为 5，订单为 `[3, 4]`，预期剩余 2。人和智能体都可以用中文、英文、法语或俄语命名，遵循同一套 kvlang 语法。
 
 ```kv
-def 处理订单() -> () {
-    库存:int64 = 5
-    订单:[]int64 = [3, 4]
-    for (数量 in 订单) {
+def 处理订单(*int64 #初始库存, *[]int64 #订单) -> (*int64 #剩余库存) {
+    _assert(*初始库存 >= 0)
+    库存:int64 = *初始库存
+    for (数量 in *订单) {
+        _assert(数量 > 0)
         库存 = 发货(数量)
     }
-    println("剩余库存", 库存)
+    *剩余库存 = 库存
 }
 
 def 发货(*int64 #数量) -> (*int64 #库存) {
-    if (*数量 > *库存) {
-        println("库存不足", *数量)
-        return
+    if (*数量 <= *库存) {
+        *库存 = *库存 - *数量
     }
-    *库存 = *库存 - *数量
-    println("已发货", *数量)
+}
+
+def 验收订单() -> () {
+    订单:[]int64 = [3, 4]
+    剩余:int64 = 处理订单(5, 订单)
+    _assert(剩余 == 2)
+    println(剩余)
 }
 ```
 
 <details>
-<summary>English · process_orders()</summary>
+<summary>English · process_orders(…)</summary>
 
 ```kv
-def process_orders() -> () {
-    stock:int64 = 5
-    orders:[]int64 = [3, 4]
-    for (quantity in orders) {
+def process_orders(*int64 #initial_stock, *[]int64 #orders) -> (*int64 #remaining_stock) {
+    _assert(*initial_stock >= 0)
+    stock:int64 = *initial_stock
+    for (quantity in *orders) {
+        _assert(quantity > 0)
         stock = ship(quantity)
     }
-    println("Remaining", stock)
+    *remaining_stock = stock
 }
 
 def ship(*int64 #quantity) -> (*int64 #stock) {
-    if (*quantity > *stock) {
-        println("Insufficient stock", *quantity)
-        return
+    if (*quantity <= *stock) {
+        *stock = *stock - *quantity
     }
-    *stock = *stock - *quantity
-    println("Shipped", *quantity)
+}
+
+def check_orders() -> () {
+    orders:[]int64 = [3, 4]
+    remaining:int64 = process_orders(5, orders)
+    _assert(remaining == 2)
+    println(remaining)
 }
 ```
 
 </details>
 
 <details>
-<summary>Français · traiter_les_commandes()</summary>
+<summary>Français · traiter_les_commandes(…)</summary>
 
 ```kv
-def traiter_les_commandes() -> () {
-    stock:int64 = 5
-    commandes:[]int64 = [3, 4]
-    for (quantité in commandes) {
+def traiter_les_commandes(*int64 #stock_initial, *[]int64 #commandes) -> (*int64 #stock_restant) {
+    _assert(*stock_initial >= 0)
+    stock:int64 = *stock_initial
+    for (quantité in *commandes) {
+        _assert(quantité > 0)
         stock = expédier(quantité)
     }
-    println("Stock restant", stock)
+    *stock_restant = stock
 }
 
 def expédier(*int64 #quantité) -> (*int64 #stock) {
-    if (*quantité > *stock) {
-        println("Stock insuffisant", *quantité)
-        return
+    if (*quantité <= *stock) {
+        *stock = *stock - *quantité
     }
-    *stock = *stock - *quantité
-    println("Quantité expédiée", *quantité)
+}
+
+def vérifier_les_commandes() -> () {
+    commandes:[]int64 = [3, 4]
+    reste:int64 = traiter_les_commandes(5, commandes)
+    _assert(reste == 2)
+    println(reste)
 }
 ```
 
 </details>
 
 <details>
-<summary>Русский · обработать_заказы()</summary>
+<summary>Русский · обработать_заказы(…)</summary>
 
 ```kv
-def обработать_заказы() -> () {
-    остаток:int64 = 5
-    заказы:[]int64 = [3, 4]
-    for (количество in заказы) {
-        остаток = отгрузить(количество)
+def обработать_заказы(*int64 #начальный_запас, *[]int64 #заказы) -> (*int64 #остаток) {
+    _assert(*начальный_запас >= 0)
+    запас:int64 = *начальный_запас
+    for (количество in *заказы) {
+        _assert(количество > 0)
+        запас = отгрузить(количество)
     }
-    println("Остаток", остаток)
+    *остаток = запас
 }
 
-def отгрузить(*int64 #количество) -> (*int64 #остаток) {
-    if (*количество > *остаток) {
-        println("Не отгружено", *количество)
-        return
+def отгрузить(*int64 #количество) -> (*int64 #запас) {
+    if (*количество <= *запас) {
+        *запас = *запас - *количество
     }
-    *остаток = *остаток - *количество
-    println("Отгружено", *количество)
+}
+
+def проверить_заказы() -> () {
+    заказы:[]int64 = [3, 4]
+    результат:int64 = обработать_заказы(5, заказы)
+    _assert(результат == 2)
+    println(результат)
 }
 ```
 
 </details>
 
-将 [`stdlib/print.kv`](stdlib/print.kv) 和四段代码加载到同一个 KVSpace 后，运行 `kvlang run "$store" /lib/处理订单`。换成 `/lib/process_orders`、`/lib/traiter_les_commandes` 或 `/lib/обработать_заказы` 即可运行其他版本。
+将 [`stdlib/print.kv`](stdlib/print.kv) 和四段代码加载到同一个 KVSpace 后，运行 `kvlang run "$store" /lib/验收订单`。其他三个验收入口是 `/lib/check_orders`、`/lib/vérifier_les_commandes` 和 `/lib/проверить_заказы`。四个入口都应输出 `2`。
 
-### 中下层 · kvlang 基础库
+### 中层 · kvlang 为不同领域提供基础库
 
-四段程序都调用 [`println`](stdlib/print.kv)。这个普通函数决定用空格分隔各个值，在行末换行，再调用 [`stdio/_write`](rwkernel/stdio/_write.c) 读写码写入标准输出。上层只需说明要打印什么。
+上层函数可以调用文本处理库的 [`string/contains`](stdlib/string.kv)、网络库的 [`http/get`](stdlib/http.kv) 和数组计算库的 [`ndarray/sum`](stdlib/ndarray.kv)。[DeepX](https://github.com/array2d/deepx/tree/main/lib) 在这一层提供模型训练和推理所需的函数与读写码。
+
+四个验收入口共用 [`println`](stdlib/print.kv)。它负责分隔和换行，再调用读写码 [`stdio/_write`](rwkernel/stdio/_write.c) 写入标准输出。
 
 ```kv
 def println(*[]bit... #values) -> () {
@@ -129,9 +156,11 @@ def println(*[]bit... #values) -> () {
 }
 ```
 
-### 最底层 · 按目标指令集架构（ISA）生成机器指令
+### 下层 · 编译器按目标指令集架构（ISA）生成机器指令
 
-- **CPU 已实现。** [v9](v9/) 通过 LLVM 将可融合的计算编译成 AArch64 或 x86-64 机器码。例如，发货函数里的库存扣减可以编译，输出仍交给基础库。
+同一个函数可以有多份编译产物。编译器针对各自的目标架构生成指令，`runtimec3` 选择与设备匹配的产物执行。
+
+- **CPU 已实现。** [v9](v9/) 通过 LLVM 将可融合的计算编译成 AArch64 或 x86-64 机器码。上例中的 `发货` 可以编译成读写码 `_发货`，由 `处理订单` 调用。
 - **GPU 直接编译仍在探索。** kvlang 已经可以调用[手写的 CUDA 读写码](tutorial/cuda/)。[#708 的独立原型](https://github.com/array2d/kvlang/issues/708) 把逐元素计算交给 Apache TVM 生成 CUDA，再用 `nvcc` 编译为 `cubin`，已在 RTX 2060 上运行。直接生成 NVIDIA 的虚拟指令 PTX 并接入 kvlang 的发布与调度，仍在探索中。
 - **3D 渲染是后续方向。** 我们计划研究用 OpenGL 着色语言（GLSL）编写的着色器如何经过编译器和驱动，最终变成不同 GPU 的机器指令。
 

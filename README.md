@@ -12,116 +12,143 @@
 
 </div>
 
-## From a workflow to machine code
+## From a requirement to machine code
 
-The goal is for people and AI agents to express a workflow in one grammar, draw on a shared standard library, and let the compiler translate the computations into native instructions for CPUs and GPUs.
+A requirement can come from a person or from a change in the world. A person expresses it as a top-level function with specific inputs and outputs. An AI agent implements that function using domain libraries. Compilers for different instruction set architectures turn the computations into machine instructions.
 
-### Application logic · Write for people first
+### Application logic · People define inputs and outputs, agents implement the function
 
-People and AI agents can name functions, variables and parameters in their own languages. Someone who knows warehouse operations can see from `stock = ship(quantity)` that shipping changes the stock on hand. The Chinese, English, French and Russian versions all follow the same kvlang grammar, with the same keywords, types and read/write rules.
+A warehouse manager wants to know how much stock will remain after a batch of orders. The arrival of a new batch in the warehouse system can trigger the same calculation.
 
-The warehouse starts with 5 items. The first order ships 3. The next order needs 4, so it cannot ship. The warehouse has 2 items left.
+**A person defines the top-level function.** Choose names that make sense to the reader and write the signature `def process_orders(*int64 #initial_stock, *[]int64 #orders) -> (*int64 #remaining_stock)`.
+
+- **Inputs** are a nonnegative initial stock count and the order quantities in arrival order. Each quantity must be positive.
+- **Output** is the remaining stock. Fill each order in full if stock allows. Otherwise skip it and continue to the next order. Leave both inputs unchanged.
+
+**An agent implements the function body.** The implementation below checks the inputs, calls `ship` for each order and writes the remaining stock. A separate test starts with 5 items, processes orders of `[3, 4]` and expects 2 left. People and agents can choose names in Chinese, English, French or Russian while following the same kvlang grammar.
 
 ```kv
-def process_orders() -> () {
-    stock:int64 = 5
-    orders:[]int64 = [3, 4]
-    for (quantity in orders) {
+def process_orders(*int64 #initial_stock, *[]int64 #orders) -> (*int64 #remaining_stock) {
+    _assert(*initial_stock >= 0)
+    stock:int64 = *initial_stock
+    for (quantity in *orders) {
+        _assert(quantity > 0)
         stock = ship(quantity)
     }
-    println("Remaining", stock)
+    *remaining_stock = stock
 }
 
 def ship(*int64 #quantity) -> (*int64 #stock) {
-    if (*quantity > *stock) {
-        println("Insufficient stock", *quantity)
-        return
+    if (*quantity <= *stock) {
+        *stock = *stock - *quantity
     }
-    *stock = *stock - *quantity
-    println("Shipped", *quantity)
+}
+
+def check_orders() -> () {
+    orders:[]int64 = [3, 4]
+    remaining:int64 = process_orders(5, orders)
+    _assert(remaining == 2)
+    println(remaining)
 }
 ```
 
 <details>
-<summary>中文 · 处理订单()</summary>
+<summary>中文 · 处理订单(…)</summary>
 
 ```kv
-def 处理订单() -> () {
-    库存:int64 = 5
-    订单:[]int64 = [3, 4]
-    for (数量 in 订单) {
+def 处理订单(*int64 #初始库存, *[]int64 #订单) -> (*int64 #剩余库存) {
+    _assert(*初始库存 >= 0)
+    库存:int64 = *初始库存
+    for (数量 in *订单) {
+        _assert(数量 > 0)
         库存 = 发货(数量)
     }
-    println("剩余库存", 库存)
+    *剩余库存 = 库存
 }
 
 def 发货(*int64 #数量) -> (*int64 #库存) {
-    if (*数量 > *库存) {
-        println("库存不足", *数量)
-        return
+    if (*数量 <= *库存) {
+        *库存 = *库存 - *数量
     }
-    *库存 = *库存 - *数量
-    println("已发货", *数量)
+}
+
+def 验收订单() -> () {
+    订单:[]int64 = [3, 4]
+    剩余:int64 = 处理订单(5, 订单)
+    _assert(剩余 == 2)
+    println(剩余)
 }
 ```
 
 </details>
 
 <details>
-<summary>Français · traiter_les_commandes()</summary>
+<summary>Français · traiter_les_commandes(…)</summary>
 
 ```kv
-def traiter_les_commandes() -> () {
-    stock:int64 = 5
-    commandes:[]int64 = [3, 4]
-    for (quantité in commandes) {
+def traiter_les_commandes(*int64 #stock_initial, *[]int64 #commandes) -> (*int64 #stock_restant) {
+    _assert(*stock_initial >= 0)
+    stock:int64 = *stock_initial
+    for (quantité in *commandes) {
+        _assert(quantité > 0)
         stock = expédier(quantité)
     }
-    println("Stock restant", stock)
+    *stock_restant = stock
 }
 
 def expédier(*int64 #quantité) -> (*int64 #stock) {
-    if (*quantité > *stock) {
-        println("Stock insuffisant", *quantité)
-        return
+    if (*quantité <= *stock) {
+        *stock = *stock - *quantité
     }
-    *stock = *stock - *quantité
-    println("Quantité expédiée", *quantité)
+}
+
+def vérifier_les_commandes() -> () {
+    commandes:[]int64 = [3, 4]
+    reste:int64 = traiter_les_commandes(5, commandes)
+    _assert(reste == 2)
+    println(reste)
 }
 ```
 
 </details>
 
 <details>
-<summary>Русский · обработать_заказы()</summary>
+<summary>Русский · обработать_заказы(…)</summary>
 
 ```kv
-def обработать_заказы() -> () {
-    остаток:int64 = 5
-    заказы:[]int64 = [3, 4]
-    for (количество in заказы) {
-        остаток = отгрузить(количество)
+def обработать_заказы(*int64 #начальный_запас, *[]int64 #заказы) -> (*int64 #остаток) {
+    _assert(*начальный_запас >= 0)
+    запас:int64 = *начальный_запас
+    for (количество in *заказы) {
+        _assert(количество > 0)
+        запас = отгрузить(количество)
     }
-    println("Остаток", остаток)
+    *остаток = запас
 }
 
-def отгрузить(*int64 #количество) -> (*int64 #остаток) {
-    if (*количество > *остаток) {
-        println("Не отгружено", *количество)
-        return
+def отгрузить(*int64 #количество) -> (*int64 #запас) {
+    if (*количество <= *запас) {
+        *запас = *запас - *количество
     }
-    *остаток = *остаток - *количество
-    println("Отгружено", *количество)
+}
+
+def проверить_заказы() -> () {
+    заказы:[]int64 = [3, 4]
+    результат:int64 = обработать_заказы(5, заказы)
+    _assert(результат == 2)
+    println(результат)
 }
 ```
 
 </details>
 
-After loading [`stdlib/print.kv`](stdlib/print.kv) and all four examples into the same KVSpace, run `kvlang run "$store" /lib/process_orders`. To switch languages, use `/lib/处理订单`, `/lib/traiter_les_commandes` or `/lib/обработать_заказы` as the entry point.
+Load [`stdlib/print.kv`](stdlib/print.kv) and the four programs into one KVSpace. Run `kvlang run "$store" /lib/check_orders` to check the English version. The other test entry points are `/lib/验收订单`, `/lib/vérifier_les_commandes` and `/lib/проверить_заказы`. All four should print `2`.
 
-### Foundation · The kvlang standard library
+### Libraries · Reusable operations for each domain
 
-All four programs call [`println`](stdlib/print.kv). This ordinary kvlang function chooses a space between values and a newline at the end. It calls the [`stdio/_write`](rwkernel/stdio/_write.c) kernel to write to standard output. The order workflow only needs to say what to print.
+Application functions can call [`string/contains`](stdlib/string.kv) for text processing, [`http/get`](stdlib/http.kv) for network requests and [`ndarray/sum`](stdlib/ndarray.kv) for numerical work. [DeepX](https://github.com/array2d/deepx/tree/main/lib) provides functions and kernels for model training and inference at this layer.
+
+All four tests call [`println`](stdlib/print.kv). It handles spacing and line breaks, then calls the [`stdio/_write`](rwkernel/stdio/_write.c) kernel to write to standard output.
 
 ```kv
 def println(*[]bit... #values) -> () {
@@ -129,9 +156,11 @@ def println(*[]bit... #values) -> () {
 }
 ```
 
-### Machine code · Targeting an instruction set architecture (ISA)
+### Machine code · Compilers target different instruction set architectures (ISAs)
 
-- **CPU support is available.** [v9](v9/) uses LLVM to compile eligible computations to AArch64 or x86-64 machine code. In the shipping example, v9 can compile the stock subtraction while the library handles output.
+One function can have multiple compiled implementations. Each compiler generates instructions for its target architecture. At execution time, `runtimec3` selects the implementation that matches the device.
+
+- **CPU support is available.** [v9](v9/) uses LLVM to compile eligible computations to AArch64 or x86-64 machine code. For example, v9 can compile `ship` into the native kernel `_ship`, which `process_orders` can then call.
 - **Direct GPU compilation is experimental.** kvlang already runs [handwritten CUDA kernels](tutorial/cuda/). The [standalone prototype in #708](https://github.com/array2d/kvlang/issues/708) uses Apache TVM to generate CUDA from elementwise kvlang code. NVIDIA’s `nvcc` compiles it to a `cubin` that ran on an RTX 2060. Direct generation of NVIDIA’s virtual instructions (PTX) and integration with kvlang’s publishing and dispatch tools remain open work.
 - **3D rendering is a future direction.** We plan to trace how compilers and drivers turn shaders written in the OpenGL Shading Language (GLSL) into machine instructions for different GPUs.
 

@@ -3,7 +3,7 @@
   "meta": {
     "lang": "en",
     "title": "kvlang — One language for humans, agents, CPUs and GPUs",
-    "description": "Read the same order workflow in Chinese, English, French and Russian. Explore the kvlang standard library, native CPU code and experimental GPU compilation.",
+    "description": "People turn real-world requirements into top-level function signatures. Agents implement them using domain libraries. Compilers target different instruction sets.",
     "canonical": "https://kvlang.com/",
     "hreflangEn": "https://kvlang.com/",
     "hreflangZh": "https://kvlang.com/zh/",
@@ -11,18 +11,19 @@
     "alternateTitle": "README",
     "alternateHref": "https://raw.githubusercontent.com/array2d/kvlang/main/README.md",
     "ogTitle": "kvlang — One language for humans, agents, CPUs and GPUs",
-    "ogDescription": "Read the same order workflow in Chinese, English, French and Russian. Explore the kvlang standard library, native CPU code and experimental GPU compilation.",
+    "ogDescription": "People turn real-world requirements into top-level function signatures. Agents implement them using domain libraries. Compilers target different instruction sets.",
     "ogUrl": "https://kvlang.com/",
     "ogImage": "https://kvlang.com/img/kvlang-architecture.en.png",
     "ogImageWidth": "2480",
     "ogImageHeight": "1264",
     "twitterTitle": "kvlang — One language for humans, agents, CPUs and GPUs",
-    "twitterDescription": "Read the same order workflow in Chinese, English, French and Russian. Explore the kvlang standard library, native CPU code and experimental GPU compilation.",
+    "twitterDescription": "People turn real-world requirements into top-level function signatures. Agents implement them using domain libraries. Compilers target different instruction sets.",
     "twitterImage": "https://kvlang.com/img/kvlang-architecture.en.png",
-    "jsonLdDescription": "Read the same order workflow in Chinese, English, French and Russian. Explore the kvlang standard library, native CPU code and experimental GPU compilation."
+    "jsonLdDescription": "People turn real-world requirements into top-level function signatures. Agents implement them using domain libraries. Compilers target different instruction sets."
   },
   "nav": {
     "home": "/",
+    "projects": "projects",
     "items": [
       {
         "label": "Download",
@@ -77,7 +78,7 @@
   "home": {
     "hero": {
       "title": "One programming language for humans, agents, CPUs and GPUs",
-      "lead": "People and AI agents can name each step in the language their readers know best. They share one grammar and one standard library. Compilers translate the computations into machine instructions.",
+      "lead": "A person defines the inputs and outputs of a top-level function to meet a human need or respond to an event in the world. An AI agent implements it using kvlang libraries. Compilers turn the computations into instructions for each target architecture.",
       "download": "Download {{VERSION}}",
       "downloadHref": "https://github.com/array2d/kvlang/releases",
       "quickStart": "Quick start",
@@ -87,23 +88,30 @@
       "copy": "Copy"
     },
     "workflow": {
-      "title": "Application logic · Four languages, one grammar",
-      "lead": "With 5 items in stock, the first order ships 3 and the next order of 4 cannot ship. Each version leaves 2 in stock. Only names and messages change. The grammar, types and read/write rules stay the same.",
+      "title": "Application logic · People define inputs and outputs, agents implement the function",
+      "lead": "A warehouse manager asks how much stock will remain after shipping. A new batch of orders can trigger the same calculation. People and agents can use familiar names in any of these languages while sharing one kvlang grammar.",
       "copy": "Copy full program",
-      "languages": "Example language"
+      "languages": "Example language",
+      "signature": "A person defines the top-level function signature",
+      "constraints": "Start with nonnegative stock and positive order quantities in arrival order. Skip any order that cannot ship in full. Return the remaining stock and leave both inputs unchanged.",
+      "implementation": "An agent writes the function body",
+      "shipping": "The agent implements the shipping operation",
+      "verification": "Check the result · Starting with 5 items and orders of [3, 4] should leave 2"
     },
     "foundation": {
-      "title": "Foundation · The kvlang standard library",
-      "body": "All four versions call the same <a href=\"https://github.com/array2d/kvlang/blob/main/stdlib/print.kv\"><code>println</code></a>. It puts a space between values and a newline at the end, then calls the <a href=\"https://github.com/array2d/kvlang/blob/main/rwkernel/stdio/_write.c\"><code>stdio/_write</code></a> kernel to write to standard output.",
+      "title": "Libraries · Reusable operations for each domain",
+      "body": "All four tests use <a href=\"https://github.com/array2d/kvlang/blob/main/stdlib/print.kv\"><code>println</code></a>. It handles spacing and line breaks, then calls the <a href=\"https://github.com/array2d/kvlang/blob/main/rwkernel/stdio/_write.c\"><code>stdio/_write</code></a> kernel to write to standard output.",
       "code": "def println(*[]bit... #values) -> () {\n    stdio/_write(\" \", \"\\n\", *values...)\n}",
-      "source": "stdlib/print.kv"
+      "source": "stdlib/print.kv",
+      "lead": "Use <a href=\"https://github.com/array2d/kvlang/blob/main/stdlib/string.kv\"><code>string/contains</code></a> for text, <a href=\"https://github.com/array2d/kvlang/blob/main/stdlib/http.kv\"><code>http/get</code></a> for network requests and <a href=\"https://github.com/array2d/kvlang/blob/main/stdlib/ndarray.kv\"><code>ndarray/sum</code></a> for arrays. <a href=\"https://github.com/array2d/deepx/tree/main/lib\">DeepX</a> supplies functions and kernels for model training and inference."
     },
     "targets": {
-      "title": "Machine code · Targeting an instruction set architecture (ISA)",
+      "title": "Machine code · Compilers target different instruction set architectures (ISAs)",
+      "lead": "One function can have multiple compiled implementations. Each compiler targets a specific architecture. At execution time, runtimec3 selects the implementation that matches the device.",
       "items": [
         {
           "title": "CPU · Available",
-          "body": "<a href=\"https://github.com/array2d/kvlang/tree/main/v9\">v9</a> uses LLVM to compile eligible computations to AArch64 or x86-64 machine code. In the example above, v9 can compile the stock subtraction while the library handles printing."
+          "body": "<a href=\"https://github.com/array2d/kvlang/tree/main/v9\">v9</a> uses LLVM to generate AArch64 or x86-64 machine code. It can compile <code>ship</code> into the native kernel <code>_ship</code> for <code>process_orders</code> to call."
         },
         {
           "title": "GPU · Prototype",
