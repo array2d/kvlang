@@ -118,11 +118,10 @@ static int window_events(HostCall *call, bool initial) {
     SDL_GetWindowSize(window->handle, &width, &height);
     frame.width = width;
     frame.height = height;
-    SDL_GL_GetDrawableSize(window->handle, &width, &height);
-    glDisable(GL_POLYGON_OFFSET_FILL);
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    status = window_resize(window);
+    if (status) return status;
+    window_target(window);
     window->pass = BEGIN_FRAME;
-    glViewport(0, 0, width, height);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     uint64_t now = SDL_GetPerformanceCounter();
     frame.seconds = window->previous ? (double)(now - window->previous) / SDL_GetPerformanceFrequency() : 0.0;

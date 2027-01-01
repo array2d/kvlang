@@ -28,7 +28,7 @@ if [[ "${1:-}" == --llvm ]]; then
     curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | sudo gpg --dearmor -o /usr/share/keyrings/llvm.gpg
     echo "deb [signed-by=/usr/share/keyrings/llvm.gpg] https://apt.llvm.org/$VERSION_CODENAME/ llvm-toolchain-$VERSION_CODENAME-23 main" | sudo tee /etc/apt/sources.list.d/llvm.list
     sudo apt-get update
-    sudo apt-get install -y llvm-23-dev clang-23 libclang-23-dev libclang-cpp23-dev zlib1g-dev libcurl4-openssl-dev libreadline-dev pkg-config libegl-dev libgl-dev libopengl-dev libegl-mesa0 libgl1-mesa-dri libpng-dev libsdl2-dev xauth xdotool xvfb
+    sudo apt-get install -y llvm-23-dev clang-23 libclang-23-dev libclang-cpp23-dev zlib1g-dev libcurl4-openssl-dev libreadline-dev pkg-config libegl-dev libgl-dev libopengl-dev libegl-mesa0 libglx-mesa0 libgl1-mesa-dri libpng-dev libsdl2-dev xauth xdotool xvfb
     json_source="$RUNNER_TEMP/json-c"
     git clone --quiet --depth 1 --branch json-c-0.19-20260627 https://github.com/json-c/json-c.git "$json_source"
     test "$(git -C "$json_source" rev-parse HEAD)" = aa716cd8d663c976b99b0f30f102ee1d8ef63146

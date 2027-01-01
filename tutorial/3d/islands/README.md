@@ -38,7 +38,7 @@ bash tutorial/3d/islands/play.sh
 1. [窗口库](../../../stdlib/device/window.kv)的 `window/poll()` 从宿主收集事件，按虚拟线程号写入 `/device/`。窗口尺寸和鼠标坐标以窗口逻辑像素为单位。
 2. [控制函数](controls.kv)通过[键盘](../../../stdlib/device/keyboard.kv)和[鼠标](../../../stdlib/device/mouse.kv)读取这一帧，计算移动、重力、碰撞、收集和重生。
 3. [镜头](camera.kv)生成透视与光源矩阵。[绘制函数](draw.kv)先绘制光源视角的深度，再绘制天空、海面、地形、角色和界面。风车和骑士都使用 KVLang 计算的变换。
-4. `window/display(/device/)` 交换显示缓冲区。窗口关闭后，宿主释放网格与图形上下文，清空该线程的按键和鼠标状态，窗口的 `open` 和 `focused` 都变为 `false`，保留 `renderer`。
+4. `window/display(/device/)` 交换显示缓冲区。四倍多重采样和深度测试在独立帧缓冲中完成，窗口只接收最终颜色。窗口关闭后，宿主释放网格与图形上下文，清空该线程的按键和鼠标状态，窗口的 `open` 和 `focused` 都变为 `false`，保留 `renderer`。
 
 `/device/` 是设备状态的公共入口。下表按路径排序，`{vid}` 是虚拟线程的 `uint64` 编号。例如线程 8 读取 W 键时，实际路径为 `/device/keyboard/@uint64:8/down`，数组下标为 26。
 

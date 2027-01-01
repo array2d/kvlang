@@ -39,11 +39,7 @@ static int graphics_depth(HostWindow *window, const float *transform) {
 }
 
 static void graphics_color(HostWindow *window) {
-    int width, height;
-    SDL_GL_GetDrawableSize(window->handle, &width, &height);
-    glDisable(GL_POLYGON_OFFSET_FILL);
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    glViewport(0, 0, width, height);
+    window_target(window);
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, window->depth_texture);
     glActiveTexture(GL_TEXTURE0);

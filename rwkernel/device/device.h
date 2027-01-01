@@ -27,10 +27,39 @@ typedef struct HostWindow {
     uint64_t previous;
     WindowMesh *meshes;
     size_t mesh_count;
+    int width, height;
+    GLuint framebuffer, color_samples, depth_samples;
     GLuint depth_texture, depth_framebuffer;
     enum { BEGIN_FRAME, DRAW_DEPTH, DRAW_COLOR, DRAW_SHADED } pass;
     float light[16];
 } HostWindow;
+
+static void window_target(HostWindow *window) {
+    glDisable(GL_POLYGON_OFFSET_FILL);
+    glBindFramebuffer(GL_FRAMEBUFFER, window->framebuffer);
+    glViewport(0, 0, window->width, window->height);
+}
+
+static int window_resize(HostWindow *window) {
+    int width, height;
+    SDL_GL_GetDrawableSize(window->handle, &width, &height);
+    if (width == window->width && height == window->height) return 0;
+    window->width = width;
+    window->height = height;
+    if (!window->framebuffer) {
+        glGenFramebuffers(1, &window->framebuffer);
+        glGenRenderbuffers(1, &window->color_samples);
+        glGenRenderbuffers(1, &window->depth_samples);
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, window->framebuffer);
+    glBindRenderbuffer(GL_RENDERBUFFER, window->color_samples);
+    glRenderbufferStorageMultisample(GL_RENDERBUFFER, 4, GL_RGBA8, width, height);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, window->color_samples);
+    glBindRenderbuffer(GL_RENDERBUFFER, window->depth_samples);
+    glRenderbufferStorageMultisample(GL_RENDERBUFFER, 4, GL_DEPTH_COMPONENT24, width, height);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, window->depth_samples);
+    return glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE ? 0 : -EIO;
+}
 
 static int device_directory(HostCall *call, const kvspace_anchor_t *root, const char *name, kvspace_anchor_t *anchor) {
     char path[80];
