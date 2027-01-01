@@ -126,7 +126,9 @@ class Gown:
             self.border("Organza selvedge",pearl,a,level,depth[-1:]+.001,.0017)
         a=circle(432)[None,:]
         bottom=.868+.018*np.cos(12*a)
-        self.patch("Night sky",indigo,a,.01+(bottom-.01)*np.linspace(0,1,48)[:,None],0.,loop=True)
+        begin=sum(len(item.data.vertices) for item,_ in self.weave)
+        skirt=self.patch("Night sky",indigo,a,.01+(bottom-.01)*np.linspace(0,1,48)[:,None],0.,loop=True)
+        self.lining=slice(begin,begin+len(skirt.data.vertices))
         self.border("Gilt hem",thread,a,bottom,.003,.0036)
         self.border("Velvet piping",thread,a,bottom-.011,.002,.001)
         self.border("Scalloped seam",thread,a,.822+.012*np.cos(12*a),.002,.0012)
@@ -299,7 +301,17 @@ class Gown:
         depth=offsets[:,:,1]
         self.weave.append((items,coords[:,None]+np.stack((offset_x,0.*z,z,depth),axis=2)))
 
-    def pose(self,motion,rings):
+    def press(self,points,joint):
+        radius=np.linalg.norm(joint[:2])
+        lining=points[self.lining]
+        distance=lining-joint
+        clearance=radius+.063-np.linalg.norm(lining[:,:2],axis=1)
+        compression=np.max(clearance-3.5*np.sum(distance**2,axis=1))
+        if compression>0.:
+            falloff=np.maximum(0.,1.-np.sum((points-joint)**2,axis=1)/.183)
+            points[:,:2]+=(compression*falloff**2)[:,None]*(joint[:2]/radius)
+
+    def pose(self,motion,rings,joints):
         local = rings[self.upper]*(1-self.blend)+rings[self.upper+1]*self.blend
         twist,flare,sweep,billow,twirl,flutter = local.T
         time=motion[0]
@@ -316,6 +328,8 @@ class Gown:
         radius+=.44*self.compliance*flutter+.50*abs(billow)
         position=np.maximum(.024-motion[3],position)
         coordinates=xyz(radius*np.sin(phase)+sweep*cos(motion[4]),-radius*.94*np.cos(phase)-sweep*sin(motion[4]),position)
+        for joint in joints:
+            self.press(coordinates,joint)
         start=0
         for item,panel in self.weave:
             end=start+len(item.data.vertices)

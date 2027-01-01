@@ -18,6 +18,7 @@ def move_leg(item,hip,ankle,turn):
     points=np.concatenate((path[:1]-[0,0,.042],path))
     radius=np.interp(np.linspace(0,1,18),[0,.12,.32,.49,.8,1.],[.026,.025,.042,.037,.059,.064])
     update(item,points[:,None]+polar(radius[:,None],circle(24)[None,:],0.))
+    return points[[9,3]]
 
 class Andor:
     def __init__(self,motion):
@@ -49,11 +50,12 @@ class Andor:
             drop.rotation_euler=(motion[8]+.21*sin(motion[0]*5.+side),.28*motion[24]+.10*sin(motion[0]*7+side),0.)
         for arm in self.arms:
             arm.pose(motion)
-        self.skirt.pose(motion,rings)
+        supports=[]
         for index,slipper in enumerate(self.shoes):
             toe=feet[index]
             slipper.location=toe[:3]-[0.,0.,.010]
             slipper.rotation_euler=(toe[3],0.,toe[4])
             ankle=Vector(toe[:3])+slipper.rotation_euler.to_matrix() @ Vector((0.,.141,.099))
             hip=Vector(motion[1:4])+self.dancer.rotation_euler.to_matrix() @ Vector(((2*index-1)*.081,0,.84))
-            move_leg(self.legs[index],np.array(hip),np.array(ankle),motion[4])
+            supports.extend(move_leg(self.legs[index],np.array(hip),np.array(ankle),motion[4]))
+        self.skirt.pose(motion,rings,(np.array(supports)-motion[1:4])@np.asarray(self.dancer.rotation_euler.to_matrix()))
