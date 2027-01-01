@@ -127,8 +127,8 @@
           "body": "kvlang runs handwritten CUDA kernels. The <a href=\"https://github.com/array2d/kvlang/issues/708\">#708 prototype</a> compiles selected elementwise loops with Apache TVM and <code>nvcc</code>. We published <code>square</code> to KVSpace and ran it on an RTX 2060."
         },
         {
-          "title": "3D rendering · Future research",
-          "body": "We plan to trace how compilers and drivers turn shaders written in the OpenGL Shading Language (GLSL) into machine instructions for different GPUs."
+          "title": "3D rendering · Apple and NVIDIA",
+          "body": "The <a href=\"/tutorial/#/3d/knot.kv\">trefoil example</a> runs the same shaders on Apple M4 and NVIDIA RTX 2060. kvlang sets up the camera and material. OpenGL drivers compile the shaders and KVSpace stores color and depth."
         }
       ]
     },

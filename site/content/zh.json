@@ -127,8 +127,8 @@
           "body": "kvlang 可以调用手写 CUDA 读写码。<a href=\"https://github.com/array2d/kvlang/issues/708\">#708 的原型</a>通过 Apache TVM 和 <code>nvcc</code> 编译部分逐元素循环。我们已把首页的 <code>square</code> 发布到 KVSpace，在 RTX 2060 上运行。"
         },
         {
-          "title": "3D 渲染 · 后续研究",
-          "body": "我们计划从 OpenGL 着色语言（GLSL）出发，追踪着色器如何经过编译器和驱动，最终变成不同 GPU 的机器指令。"
+          "title": "3D 渲染 · 双平台实测",
+          "body": "<a href=\"/zh/tutorial/#/3d/knot.kv\">三叶结示例</a>在 Apple M4 和 NVIDIA RTX 2060 上使用同一套着色器。kvlang 组织相机与材质，OpenGL 驱动编译着色器，颜色与深度存入 KVSpace。"
         }
       ]
     },

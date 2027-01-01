@@ -4,6 +4,8 @@
 
 [Web 服务](#web-服务)包含五个网络程序。用本机回环地址练习 TCP、HTTP 服务、客户端、请求头和 v9 融合，再与 Lua 和 Go 做相同负载下的对比。
 
+[三维图形与渲染](#三维图形与渲染)用四个程序演示透视投影、遮挡、材质与 CUDA 网格生成。
+
 [cpu/](cpu/) 有 16 组共 271 份文件，支持解释执行和 v9 对照。[cuda/](cuda/) 有四个示例，展示 CPU 与 NVIDIA GPU 怎样协同执行。[pending/](pending/) 保留 21 份[待修复用例](#待修复用例)，按原分组单独复测。
 
 从[循环求和](cpu/03-control/while.kv)看读参和写参，再看[就地修改调用者的坐标](cpu/12-struct/09-ptr-param-mutate.kv)。想直接做题，可从 [LeetCode 202 快乐数](cpu/08-leetcode/202_happy_number.kv) 开始。
@@ -68,6 +70,72 @@ curl -i "$base/missing"
 - [HTTP 请求头](web/http_headers.kv)用 `http/receive(server)` 取得独立请求组，按大小写无关的名称查找第一个 `X-Name`。缺失时返回 400。响应组也能调用 `http/header(response/headers, name)`。用 `http/text(response/body)` 显式解码 UTF-8。
 - [路由服务](web/http_service.kv)把请求字段直接绑定到当前帧的键，用 `_` 跳过不用的请求头。每次完整请求有独立编号，必须响应一次才可读取下一条。v9 将 `web/route`、`http/pathmatches`、`string/startswith` 和 `string/eq` 融入 `web/_route`。接收和发送各经过一次宿主调用。不同连接可同时传输，KVLang 逐个处理完整请求。
 - 服务端采用 libevent 的 HTTP/1.1 明文传输，限制请求头 64 KiB、正文 64 MiB，连接超时 15 秒。服务和连接句柄属于本次执行，不能传给另一个进程。持有句柄时暂停会报 `[active-network]`。先用 `net/close` 关闭，再暂停和恢复。
+
+## 三维图形与渲染
+
+先画[一个三角形](3d/triangle.kv)，再让[两个三角形互相遮挡](3d/depth.kv)，最后用 8,192 个三角形组成[三叶结](3d/knot.kv)。Apple M4 和 NVIDIA RTX 2060 共用这三份 KVLang 程序及配套的着色器。[第四例](3d/nvidia.kv)在 NVIDIA 卡上用 CUDA 生成相同的参数网格。
+
+### 画出第一帧
+
+按[构建说明](../README_CN.md#quick-start从源码)构建后，在仓库根目录执行。标准输出只写 PNG，标准错误显示实际渲染设备名。前两幅图使用相同的颜色插值程序，第三幅图换用曲面着色器。
+
+```bash
+store="shm://$(mktemp -d)/library"
+bin/rwkernellayout "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
+for source in stdlib/{print,string,graphics}.kv tutorial/3d/{triangle,depth,knot}.kv
+do
+  bin/kvlanglayout "$source" "$store" >/dev/null
+done
+bin/kvlang run "$store" /lib/scene/triangle tutorial/3d/color.{vert,frag} > triangle.png
+bin/kvlang run "$store" /lib/scene/depth tutorial/3d/color.{vert,frag} > depth.png
+bin/kvlang run "$store" /lib/scene/depth tutorial/3d/color.{vert,frag} reverse > reverse.png
+cmp depth.png reverse.png
+bin/v9 compile "$store" /lib/surface/grid
+bin/kvlang run "$store" /lib/surface/knot tutorial/3d/knot.{vert,frag} > knot.png
+```
+
+`reverse` 对调远近两组三角形的提交顺序，遮挡结果应保持不变。深度图以左上角为原点。近处 `depth[120,140]` 为 0.5625，远处 `depth[120,210]` 为 0.84375，背景为 1。
+
+### 从 KVSpace 到屏幕坐标
+
+```kv
+camera/:graphics/Camera/ = {}
+material/:graphics/Material/ = graphics/material((*arguments)/0, (*arguments)/1)
+vertices:[3,6]float32 = scene/corners()
+(color:[+]uint8, depth:[+]float32, renderer:[]char/utf32) = graphics/draw(camera/, material/, vertices)
+print(image/_encodepng(color))
+```
+
+[graphics](../stdlib/graphics.kv) 计算行主序的透视矩阵。`Camera/` 的 `x`、`y` 和 `distance` 给出相机位置，相机朝负 Z 轴看，`horizontal` 和 `vertical` 控制两个方向的投影比例。`Material/` 将两个独立文件读为 KVSpace 中的字节数组。暂停在绘制之前时，另一个进程可从这些键恢复，无需重读文件。
+
+[opengl/_drawtriangles](../rwkernel/opengl/_drawtriangles.c) 每三行顶点组成一个三角形。每行依次存放若干组三个 `float32`，对应顶点着色器从位置 0 开始的 `vec3` 属性。着色器须使用 `uniform mat4 transform`。[顶点着色器](3d/knot.vert)把曲面参数映射为三维位置和法线，[片元着色器](3d/knot.frag)计算材质和光照。
+
+OpenGL 负责绘制。驱动在 macOS 的 CGL 或 Linux 的 EGL 上下文中编译 GLSL 3.30。每次调用结束时释放上下文。颜色写入 `[高,宽,4]uint8`，按红、绿、蓝、透明度排列。深度写入 `[高,宽]float32`。直接调用读写码时，深度和设备名可以用 `_` 省略。[image/_encodepng](../rwkernel/image/_encodepng.c) 将三通道或四通道颜色数组编码为 `[]uint8`。
+
+### 在 NVIDIA 上对照 CUDA 与 v9
+
+按 [CUDA 构建说明](#cuda)启用 CUDA。沿用上面的 `store`。v9 将 `surface/grid` 编译为 CPU 读写码，`rwkernelcuda` 将独立的 [CUDA 实现](3d/_surfacegrid.cu)交给 `nvcc`。两个版本都生成 24,576 行顶点。
+
+```bash
+bin/rwkernellayout "$store" nvcc tutorial/3d/_surfacegrid.cu
+bin/kvlanglayout tutorial/3d/nvidia.kv "$store"
+bin/rwkernelcuda publish "$store" /lib/cuda/_surfacegrid --launch=192,1,1,128,1,1,0
+bin/kvlang holder "$store" --statistics &
+holder=$!
+```
+
+看到 `holder ready` 后，在同一终端执行。CUDA 通过 `cuda/_h2d` 接收三个网格参数，生成的顶点经 `cuda/_d2h` 显式回传，再交给同一条 OpenGL 管线。两幅图在同一设备上应逐字节相同。
+
+```bash
+bin/kvlang run "$store" /lib/surface/nvidia tutorial/3d/knot.{vert,frag} > cuda.png
+kill -TERM "$holder"
+wait "$holder"
+cmp knot.png cuda.png
+```
+
+### 自动验收
+
+[渲染测试](3d/test.py)使用 Python 和 Pillow 解码输出，复核投影、颜色、深度、绘制顺序、错误输入和跨进程恢复。构建 `bin/rwkernelcuda` 后运行 `python3 -B tutorial/3d/test.py --output-directory ./build/frames`。可追加 `--expect-renderer "Apple M4"` 锁定设备，或在 NVIDIA 上追加 `--cuda --expect-renderer "RTX 2060"`。无显卡的 Linux 环境可用 `EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1` 指定 Mesa 软件渲染。仅检查布局和 v9 编译时使用 `--layout-only`。
 
 ## CPU 入门
 

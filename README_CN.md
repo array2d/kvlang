@@ -187,7 +187,7 @@ def println(*[]bit... #values) -> () {
 
 - **CPU 已实现。** [v9](v9/) 通过 LLVM 将可融合的计算编译成 AArch64 或 x86-64 机器码。上例中的 `发货` 可以编译成读写码 `_发货`，由 `处理订单` 调用。
 - **GPU 编译处于实验阶段。** 除了[手写 CUDA 读写码](tutorial/cuda/)，[#708 的原型](https://github.com/array2d/kvlang/issues/708) 已能用 Apache TVM 和 `nvcc` 编译部分逐元素循环。`rwkernelcuda` 把 `cubin` 发布到 KVSpace，由运行时在 GPU 上发射。直接生成 PTX 仍在探索中。
-- **3D 渲染是后续方向。** 我们计划研究用 OpenGL 着色语言（GLSL）编写的着色器如何经过编译器和驱动，最终变成不同 GPU 的机器指令。
+- **3D 渲染。** [三叶结](tutorial/3d/knot.kv)已在 Apple M4 和 NVIDIA RTX 2060 上实测。KVLang 描述相机、网格和材质，OpenGL 驱动编译同一份用 OpenGL 着色语言（GLSL）编写的[顶点着色器](tutorial/3d/knot.vert)和[片元着色器](tutorial/3d/knot.frag)。[CUDA 示例](tutorial/3d/nvidia.kv)还把网格生成交给 GPU。
 
 > [!IMPORTANT]
 > **规范是唯一事实源。** 语言事实在 [`stdlib/kvlang/spec/`](stdlib/kvlang/spec/)——84 章规范性条文加唯一权威文法，以 kvlang 自身书写、kvlanglayout 落进 `/lib/kvlang/spec/…`。语言行为的任何改动一律规范驱动：先改规范条款及其锚定示例，再改实现，直至锚定 tutorial 在所有后端通过。规范与实现不符时以规范为准，实现视为缺陷。本 README 为教学衍生。
@@ -253,6 +253,7 @@ def score(*int64 #value, *int64 #scale, *int64 #bias) -> (*int64 #result) {
 
 - [**控制台与命令行脚本**](tutorial/console/) 用八个小程序演示交互输入、文本与二进制管道、词频统计、文件检查和子进程，分别验证标准输出、标准错误和退出码。
 - [**Web 服务**](tutorial/web/http_service.kv)用 KVLang 决定路由、状态码和响应内容。v9 将路径和方法判断融合到同一个读写码。[与 Lua、Go 对比](benchmark/web/)。
+- [**三维图形**](tutorial/README.md#三维图形与渲染)把颜色和深度写入 KVSpace。安装 Pillow 后运行 `python3 -B tutorial/3d/test.py --output-directory ./build/frames`，可绘制三幅图并验证跨进程恢复。启用 CUDA 的 NVIDIA 环境可加 `--cuda` 对比两种网格生成方式。
 - **deepx** 用 kvlang 定义模型结构与算子依赖，编译器可以按目标硬件选择融合范围。
 - **byteseek** 通过 KVSpace 路径访问函数定义与数据，便于智能体检查程序和修改计算逻辑。
 
@@ -295,7 +296,7 @@ PREFIX=/opt/kvlang VERSION=v0.2.18 sh install.sh   # 覆盖前缀 / 指定版本
 
 ### Quick Start（从源码）
 
-在 #676 分支的仓库根目录执行。将 `KVSPACE_SRC` 设为本地 KVSpace 源码目录，安装 C 工具链、CMake、Rust、C++23 编译器、Clang 和 LLVM 23 或更新版本的开发包。宿主读写码还需要 pkg-config、json-c 0.19 或更新版本的静态库、libcurl 和 readline 开发文件。
+在仓库根目录执行。将 `KVSPACE_SRC` 设为本地 KVSpace 源码目录，安装 C 工具链、CMake、Rust、C++23 编译器、Clang 和 LLVM 23 或更新版本的开发包。宿主读写码还需要 pkg-config、json-c 0.19 或更新版本的静态库、libcurl、readline、zlib 和静态库 libpng 1.6。macOS 使用系统 OpenGL 框架。Ubuntu 需要 `libegl-dev libgl-dev libopengl-dev libpng-dev` 和 OpenGL 驱动。渲染测试另需 Python 和 Pillow。
 
 ```bash
 make kvlanglayout rwkernellayout runtimec3 v9 KVSPACE_SRC="$KVSPACE_SRC"
@@ -601,7 +602,7 @@ def test() -> () {
 
 ## Tutorial
 
-[教程索引](tutorial/README.md) 包括[八个控制台程序](tutorial/console/)、[五个网络程序](tutorial/web/)、[271 份 CPU 文件](tutorial/cpu/)和[四个 CUDA 示例](tutorial/cuda/)。另有 21 份[待修复用例](tutorial/pending/)，可用 `tutorial/test.py --pending --kvspace=shm:///tmp/tutorial` 单独复测。可以先看[循环](tutorial/cpu/03-control/while.kv)、[原键就地更新](tutorial/cpu/12-struct/09-ptr-param-mutate.kv)和[快乐数](tutorial/cpu/08-leetcode/202_happy_number.kv)。[LeetCode](tutorial/cpu/08-leetcode/) 的 88 份题解单独成组。
+[教程索引](tutorial/README.md) 包括[八个控制台程序](tutorial/console/)、[五个网络程序](tutorial/web/)、[四个三维程序](tutorial/3d/)、[271 份 CPU 文件](tutorial/cpu/)和[四个 CUDA 示例](tutorial/cuda/)。另有 21 份[待修复用例](tutorial/pending/)，可用 `tutorial/test.py --pending --kvspace=shm:///tmp/tutorial` 单独复测。可以先看[循环](tutorial/cpu/03-control/while.kv)、[原键就地更新](tutorial/cpu/12-struct/09-ptr-param-mutate.kv)和[快乐数](tutorial/cpu/08-leetcode/202_happy_number.kv)。[LeetCode](tutorial/cpu/08-leetcode/) 的 88 份题解单独成组。
 
 构建 KVLang 后可单独验证一道题。
 
