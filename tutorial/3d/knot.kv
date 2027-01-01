@@ -1,0 +1,59 @@
+lib surface/ {
+    def parameters() -> (*[3]float32 #grid) {
+        one:float32 = 1.0
+        columns:float32 = 128.0
+        rows:float32 = 32.0
+        radius:float32 = 0.32
+        *grid = ndarray/_fill(one ÷ columns, one ÷ rows, radius)
+    }
+
+    def grid(*[3]float32 #parameters) -> (*[24576,3]float32 #vertices) {
+        horizontal:float32 = (*parameters)[0]
+        vertical:float32 = (*parameters)[1]
+        radius:float32 = (*parameters)[2]
+        index:int64 = 0
+        column:int64 = 0
+        left:float32 = 0.0
+        while (column < 128) {
+            row:int64 = 0
+            bottom:float32 = 0.0
+            while (row < 32) {
+                corner:int64 = 0
+                while (corner < 6) {
+                    x:float32 = left
+                    y:float32 = bottom
+                    if (corner == 1 || corner == 2 || corner == 4) { x = left + horizontal }
+                    if (corner == 2 || corner == 4 || corner == 5) { y = bottom + vertical }
+                    (*vertices)[index,0] = x
+                    (*vertices)[index,1] = y
+                    (*vertices)[index,2] = radius
+                    index = index + 1
+                    corner = corner + 1
+                }
+                bottom = bottom + vertical
+                row = row + 1
+            }
+            left = left + horizontal
+            column = column + 1
+        }
+    }
+
+    def render(*'[int64]'[]char/utf32 #arguments, *[24576,3]float32 #vertices) -> () {
+        _assert(kvspace/_listlen(*arguments/) == 2)
+        camera/:graphics/Camera/ = {
+            width=1024, height=1024,
+            horizontal=2.90, vertical=2.90,
+            x=-0.055, y=0.16, distance=5.5
+        }
+        material/:graphics/Material/ = graphics/material((*arguments)/0, (*arguments)/1)
+        (color:[+]uint8, depth:[+]float32, renderer:[]char/utf32) = graphics/draw(camera/, material/, *vertices)
+        stdio/printerrorln(renderer)
+        print(image/_encodepng(color))
+    }
+
+    def knot(*'[int64]'[]char/utf32 #arguments) -> () {
+        parameters:[3]float32 = surface/parameters()
+        vertices:[24576,3]float32 = surface/grid(parameters)
+        surface/render(*arguments/, vertices)
+    }
+}

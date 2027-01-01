@@ -1,0 +1,19 @@
+lib scene/ {
+    def corners() -> (*[3,6]float32 #vertices) {
+        *vertices = [
+            -1.5, -1.0, -2.0, 0.94, 0.19, 0.23,
+             1.5, -1.0, -2.0, 1.00, 0.79, 0.24,
+             0.0,  1.5, -2.0, 0.06, 0.61, 0.84
+        ]
+    }
+
+    def triangle(*'[int64]'[]char/utf32 #arguments) -> () {
+        _assert(kvspace/_listlen(*arguments/) == 2)
+        camera/:graphics/Camera/ = {}
+        material/:graphics/Material/ = graphics/material((*arguments)/0, (*arguments)/1)
+        vertices:[3,6]float32 = scene/corners()
+        (color:[+]uint8, depth:[+]float32, renderer:[]char/utf32) = graphics/draw(camera/, material/, vertices)
+        stdio/printerrorln(renderer)
+        print(image/_encodepng(color))
+    }
+}

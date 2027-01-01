@@ -1,0 +1,9 @@
+lib surface/ {
+    def nvidia(*'[int64]'[]char/utf32 #arguments) -> () {
+        host:[3]float32 = surface/parameters()
+        parameters:[3]float32 = cuda/_h2d(host)
+        mesh:[24576,3]float32 = cuda/_surfacegrid(parameters)
+        vertices:[24576,3]float32 = cuda/_d2h(mesh)
+        surface/render(*arguments/, vertices)
+    }
+}

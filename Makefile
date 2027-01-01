@@ -44,6 +44,7 @@ vscode-extension:
 test: all kvspace-cli
 	python3 -B tutorial/console/test.py
 	python3 -B tutorial/web/test.py
+	python3 -B tutorial/3d/test.py
 	python3 tutorial/test.py --no-build --kvspace=shm:///tmp/kvlang-test.shm
 
 .PHONY: test-cuda
@@ -52,6 +53,7 @@ test-cuda: rwkernelcuda
 	cmake --build build/runtimec3 --target test_cuda -j
 	ctest --test-dir build/runtimec3 --output-on-failure -R '^cuda$$'
 	python3 -B tutorial/cuda/test.py
+	python3 -B tutorial/3d/test.py --cuda
 
 build/benchmark-web/ready: benchmark/web/prepare_lua.sh
 	@bash $< >&2
