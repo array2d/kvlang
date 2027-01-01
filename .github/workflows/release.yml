@@ -40,18 +40,19 @@ jobs:
           "$KVSPACE_SRC/ci/deps.sh"
           make kvlanglayout rwkernellayout runtimec3 kvspace-cli v9 KVSPACE_SRC="$KVSPACE_SRC"
           make stale-gate
-      - name: Package runtimec3, kvlanglayout, rwkernellayout, v9 and KVSpace
+      - name: Package runtimec3, layout tools, rwkernelglsl, v9 and KVSpace
         run: |
           set -euo pipefail
           package="kvlang-abi-$ABI_VERSION-${{ matrix.target }}"
           mkdir -p "$package"/{bin,lib,include,stdlib}
-          cp bin/{kvlang,kvlanglayout,rwkernellayout,kvspace,v9} "$package/bin/"
+          cp bin/{kvlang,kvlanglayout,rwkernellayout,rwkernelglsl,kvspace,v9} "$package/bin/"
           cp -R build/dependencies/include/kvlangxvalue "$KVSPACE_SRC/include/kvspace" "$package/include/"
           cp runtimec3/include/kvlang_runtime.h rwkernel/*.h "$package/include/"
           cmake --install build/v9 --prefix "$PWD/$package" --component Development
           cmake --install build/runtimec3 --prefix "$PWD/$package" --component Licenses
           cp -R rwkernel "$package/"
           cp stdlib/*.kv "$package/stdlib/"
+          cp -R stdlib/device "$package/stdlib/"
           cp -P build/kvspace/libkvspace.* "$package/lib/"
           if [[ "$RUNNER_OS" == macOS ]]; then
             cp lib/{libruntimec3,libkvlang_xvalue,libkvlanglayout,libv9}.dylib "$package/lib/"
@@ -76,7 +77,10 @@ jobs:
           KVSPACE="$store" bin/kvspace head /t/ | grep -F 'bodylen=0'
           kernels=(rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c)
           bin/rwkernellayout "$store" clang "${kernels[@]}"
-          bin/kvlanglayout stdlib/print.kv "$store" >/dev/null
+          bin/rwkernelglsl register "$store"
+          for source in stdlib/{print,gltf,graphics}.kv stdlib/device/*.kv; do
+            bin/kvlanglayout "$source" "$store" >/dev/null
+          done
           sed 's/__SCALE__/2000/g' "$RUNNER_TEMP/cases/iops/iops.kv" | bin/kvlanglayout /dev/stdin "$store"
           bin/kvlang run "$store" /lib/test | grep -Fx 'iops a = 2000'
           bin/v9 compile "$store" /lib/_abs

@@ -213,18 +213,37 @@ function(build_http_transport)
 endfunction()
 build_http_transport()
 
+FetchContent_Declare(cgltf
+    URL https://codeload.github.com/jkuhlmann/cgltf/tar.gz/refs/tags/v1.15
+    URL_HASH SHA256=84e352092e5cd6aab7f66de62ddb66beb5e6f18d412ca9d12950d7a55bfef25a
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
+FetchContent_MakeAvailable(cgltf)
+install(FILES "${cgltf_SOURCE_DIR}/LICENSE" DESTINATION share/kvlang RENAME cgltf-LICENSE COMPONENT Licenses)
+
 find_package(PkgConfig REQUIRED)
+pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2>=2.0.18)
 pkg_check_modules(CURL REQUIRED IMPORTED_TARGET libcurl>=7.85.0)
 pkg_check_modules(JSON REQUIRED json-c>=0.19)
 set(JSON_LIBRARY "${JSON_LIBDIR}/libjson-c.a")
 find_path(READLINE_INCLUDE_DIRECTORY readline/readline.h REQUIRED)
 find_library(READLINE_LIBRARY readline REQUIRED)
+find_package(ZLIB REQUIRED)
+find_library(PNG_STATIC_LIBRARY NAMES libpng16.a REQUIRED)
+find_path(PNG_INCLUDE_DIRECTORY png.h REQUIRED)
+if(APPLE)
+    find_package(OpenGL REQUIRED)
+    set(graphics_libraries OpenGL::GL)
+else()
+    find_package(OpenGL REQUIRED COMPONENTS OpenGL EGL)
+    set(graphics_libraries OpenGL::OpenGL OpenGL::EGL)
+endif()
 add_executable(kvlangrun ../rwkernel/host.c)
-target_include_directories(kvlangrun PRIVATE "../v9/include" ${JSON_INCLUDE_DIRS} "${READLINE_INCLUDE_DIRECTORY}" "${CMAKE_CURRENT_BINARY_DIR}" rwkernellaunch "../rwkernel" "../kvlanglayout/include" "../build/dependencies/include" "${KVSPACE_HEADERS}")
+target_include_directories(kvlangrun PRIVATE "${cgltf_SOURCE_DIR}" "../v9/include" ${JSON_INCLUDE_DIRS} "${PNG_INCLUDE_DIRECTORY}" "${READLINE_INCLUDE_DIRECTORY}" "${CMAKE_CURRENT_BINARY_DIR}" rwkernellaunch "../rwkernel" "../kvlanglayout/include" "../build/dependencies/include" "${KVSPACE_HEADERS}")
 target_compile_features(kvlangrun PRIVATE c_std_11)
 target_compile_options(kvlangrun PRIVATE -Wall -Wextra -Werror)
 target_link_directories(kvlangrun PRIVATE "${PROJECT_SOURCE_DIR}/../lib")
-target_link_libraries(kvlangrun PRIVATE runtimec3 kvlanglayout event_extra_static PkgConfig::CURL "${JSON_LIBRARY}"
+target_link_libraries(kvlangrun PRIVATE runtimec3 kvlanglayout event_extra_static PkgConfig::SDL2 PkgConfig::CURL "${JSON_LIBRARY}"
+    "${PNG_STATIC_LIBRARY}" ZLIB::ZLIB ${graphics_libraries}
     "${READLINE_LIBRARY}" "${KVSPACE_LIBRARY}" "${KVLANG_XVALUE_LIBRARY}" m)
 if(KVLANG_CUDA)
     target_link_libraries(kvlangrun PRIVATE device_memory)

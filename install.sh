@@ -101,7 +101,7 @@ fi
 
 echo
 echo "✅ kvlang $tag 已安装到 $PREFIX"
-echo "   CLI      : $PREFIX/bin/{kvlang,kvlanglayout,kvspace,v9}"
+echo "   CLI      : $PREFIX/bin/{kvlang,kvlanglayout,rwkernellayout,rwkernelglsl,kvspace,v9}"
 echo "   库       : $PREFIX/lib/  +  $PREFIX/lib/$KVSPACE_BACKEND_DIR/"
 echo "   头       : $PREFIX/include/{kvlang,kvspace,...}"
 echo

@@ -127,10 +127,21 @@
           "body": "kvlang runs handwritten CUDA kernels. The <a href=\"https://github.com/array2d/kvlang/issues/708\">#708 prototype</a> compiles selected elementwise loops with Apache TVM and <code>nvcc</code>. We published <code>square</code> to KVSpace and ran it on an RTX 2060."
         },
         {
-          "title": "3D rendering · Future research",
-          "body": "We plan to trace how compilers and drivers turn shaders written in the OpenGL Shading Language (GLSL) into machine instructions for different GPUs."
+          "title": "3D rendering · Apple and NVIDIA",
+          "body": "The <a href=\"/tutorial/#/3d/trefoil.kv\">vertex and fragment functions</a> compile from kvlang to GLSL. The <a href=\"/tutorial/#/3d/knot.kv\">same scene</a> also accepts handwritten shaders. Both paths match in color and depth on each GPU."
         }
       ]
+    },
+    "gameplay": {
+      "setup": "Setup",
+      "platform": "Recorded on GeForce RTX 2060 · 27 s",
+      "title": "Knot Isles",
+      "body": "Guide a knight across three islands, jump the broken bridge and collect three golden knots. The game reads keyboard and mouse state from KVSpace. Its controls, camera and scoring are written in kvlang.",
+      "play": "/tutorial/#/3d/islands/play.kv",
+      "tree": "/kvtree/#/device/keyboard/8/down",
+      "game": "Game loop",
+      "devices": "Device keys",
+      "video": "Watch the game"
     },
     "features": [
       {
@@ -627,8 +638,8 @@
     },
     "sourceLink": "https://github.com/array2d/kvlang/blob/main/stdlib/kvlang/spec/corespec.txt",
     "sourceLabel": "Core rules",
-    "lead": "KVLang stores functions, loaded standard libraries and native code under /lib/. Each thread runs with its own stack under /vthread/.",
-    "note": "These keys come from two runs. The interpreter paused after four instructions on entry to score, which v9 later compiled for AArch64. The homepage example square ran on an RTX 2060 after compilation by TVM and nvcc.",
+    "lead": "KVSpace stores definitions in /lib/, a stack for each virtual thread in /vthread/ and device snapshots in /device/.",
+    "note": "These paths come from three runs. The interpreter paused score after four instructions before v9 compiled it to AArch64. The GPU ran square on an RTX 2060. The device snapshot comes from the Knot Isles playthrough.",
     "explore": "Browse keys",
     "expand": "Expand all",
     "collapse": "Collapse",
@@ -642,6 +653,10 @@
     "binding": "Follow a read argument back to its key",
     "bindingText": "The parameter name #value resolves to a position. Following that slot in the running function leads back to x in the caller’s frame.",
     "shortcuts": [
+      {
+        "path": "/device/",
+        "label": "Devices"
+      },
       {
         "path": "/lib/score/",
         "label": "Function"
@@ -696,6 +711,16 @@
     ],
     "keys": {
       "/": {"title": "Root", "body": "All paths start at /. A trailing slash identifies a group. /lib/_max and /lib/_max/ are distinct keys and can coexist."},
+      "/device/": {"title": "Device state", "body": "A device class and a virtual thread ID select the state for one window. The game calls window/poll once per frame, then reads the resulting keys for both keyboard and mouse."},
+      "/device/keyboard/": {"title": "Keyboard", "body": "One group per virtual thread. The down, pressed and released arrays share the same SDL scancode indices."},
+      "/device/keyboard/8/": {"title": "Game input · thread 8", "body": "Each array holds 512 booleans. A press and release within the same frame set both transition flags, even though the key is no longer down."},
+      "/device/keyboard/8/down": {"title": "Held keys", "body": "The knight was running forward. W has scancode 26. The game read this value with keyboard/down(/device/, \"W\")."},
+      "/device/mouse/": {"title": "Mouse", "body": "Position, button state, motion and wheel deltas share the keyboard snapshot’s virtual thread ID."},
+      "/device/mouse/8/": {"title": "Pointer · thread 8", "body": "Drag with the left button to orbit. The wheel changes camera distance. Each poll starts fresh motion and wheel deltas."},
+      "/device/mouse/8/down": {"title": "Held buttons", "body": "The five positions mean left, middle, right, back and forward. No mouse button was held in this frame."},
+      "/device/window/": {"title": "Window", "body": "The host stores size, focus, elapsed frame time, renderer and open state. Native window handles stay with the host."},
+      "/device/window/8/": {"title": "Display · thread 8", "body": "The recorded game opened a 1280 × 720 window. Its focus state determines whether the game accepts input."},
+      "/device/window/8/renderer": {"title": "Renderer", "body": "This OpenGL renderer drew the terrain, the knight and the spinning knots in the recorded run."},
       "/lib/": {"title": "Definitions", "body": "kvlanglayout stores functions and loaded libraries here. rwkernellayout registers handwritten kernels. Both CPU and GPU binaries live alongside these definitions."},
       "/lib/score/": {"title": "Function · rwfunc", "body": "score reads three keys and writes one. affine computes 3 × 4 + 5 = 17. _mul squares 17 and writes 289 back through the caller’s output key."},
       "/lib/score/.src": {"title": "Original source", "body": "kvlanglayout preserves the function text as UTF-8. #value names the first read parameter. v9 reads this source again, then checks the instruction bindings and parameter slots."},

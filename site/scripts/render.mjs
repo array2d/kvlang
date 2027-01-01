@@ -90,6 +90,9 @@ function renderBenchmarks(section) {
 }
 
 const treeValues = {
+  "/device/keyboard/8/down": "[512]bool    down[26] = true",
+  "/device/mouse/8/down": "[5]bool    [false, false, false, false, false]",
+  "/device/window/8/renderer": "[]char/utf32    NVIDIA GeForce RTX 2060/PCIe/SSE2",
   "/lib/score/.param/[0,-1]": "*int64 #value",
   "/lib/score/.param/[0,-2]": "*int64 #scale",
   "/lib/score/.param/[0,-3]": "*int64 #bias",
@@ -129,6 +132,9 @@ const treeValues = {
 };
 
 const treeLinks = {
+  "/device/keyboard/8/down": ["/device/mouse/8/down", "/device/window/8/renderer"],
+  "/device/mouse/8/down": ["/device/keyboard/8/down", "/device/window/8/renderer"],
+  "/device/window/8/renderer": ["/device/keyboard/8/down", "/device/mouse/8/down"],
   "/lib/score/": ["/lib/_score/", "/vthread/1/2/"],
   "/lib/score/.src": ["/lib/score/.param/[0,-1]", "/lib/score/.text/[1,-1]"],
   "/lib/score/.param/[0,-1]": ["/lib/score/.text/[1,-1]", "/vthread/1/2/[0,-1]"],
@@ -186,7 +192,7 @@ const treeLinks = {
 };
 
 function typedPath(path) {
-  return path.replace(/^\/vthread\/(\d+)\//, "/vthread/@uint64:$1/")
+  return path.replace(/^\/(vthread|device\/[^/]+)\/(\d+)\//, "/$1/@uint64:$2/")
     .replace(/(@uint64:\d+\/)(\d+)\//, "$1@uint32:$2/")
     .replace(/\/\[(\d+,-?\d+)\]$/, "/@[2]int32:$1");
 }
@@ -336,7 +342,7 @@ function renderPage(section, locale) {
   data.navigation = render(navigation, { nav: data.nav, language });
   const out = join(SITE, data.nav.home, section === "home" ? "" : section, "index.html");
   mkdirSync(dirname(out), { recursive: true });
-  if (section === "tutorial") data.tutorial.revision = revision;
+  data.tutorial.revision = revision;
   if (section === "kvtree") renderTree(data);
   if (section === "benchmarks") data.benchmarks = renderBenchmarks(data.benchmarks);
   if (section === "sponsors") data.sponsors.names.sort((left, right) => left.localeCompare(right, locale));

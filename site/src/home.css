@@ -57,6 +57,20 @@ pre.code, code.inline { background: var(--bg-alt); border: 1px solid var(--borde
 pre.code { padding: 12px; margin: 12px 0 0; border-radius: 8px; font-size: 13px; line-height: 1.7; white-space: pre; overflow: auto; tab-size: 4; }
 pre.code code { font-size: inherit; }
 code.inline { padding: 1px 4px; border-radius: 4px; font-size: .92em; }
+.gameplay { display: grid; grid-template-columns: minmax(0, 1.78fr) minmax(316px, 1fr); align-items: center; overflow: hidden; }
+.gameplay video { display: block; width: 100%; height: auto; aspect-ratio: 16/9; background: #0a213c; }
+.game-detail { padding: 22px 26px; }
+.game-detail .game-platform { font-size: 12px; color: var(--fg-dim); font-weight: 600; }
+.game-detail h2 { margin: 6px 0 9px; }
+.game-detail p { font-size: 14px; text-wrap: pretty; line-height: 1.65; }
+.game-detail .target-links { margin: 14px 0 18px; }
+.game-detail .install code { padding: 10px 12px; }
+@media (max-width: 900px) {
+  .gameplay { grid-template-columns: 1fr; }
+  .game-detail { padding: 18px; }
+  .game-detail .install { max-width: 340px; }
+}
+
 #ecosystem .section-lead { max-width: none; text-wrap: pretty; }
 .eco-figure span { position: absolute; right: 12px; top: 12px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 4px 9px; font-size: 12px; }
 .eco-figure { position: relative; margin: 0 0 20px; overflow: hidden; }
