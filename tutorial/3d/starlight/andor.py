@@ -1,0 +1,56 @@
+from wardrobe import *
+from tresses import Tresses,skeleton
+from portrait import portrait
+from hairstyle import hairstyle
+from regalia import crown,earrings
+
+def leg(parent):
+    return grid("Stockings",parent,ivory,polar(.03,circle(24)[None,:],np.linspace(.1,.89,18)[:,None]),True)
+
+def move_leg(item,hip,ankle,turn):
+    span=length(hip-ankle).item()
+    bend=np.sqrt(max(0.,.79**2-span**2))*.36
+    knee=.5*(ankle+hip)+np.array([sin(turn)*bend,-cos(turn)*bend,.0])
+    path=smooth_path([ankle,knee,hip],8)
+    points=np.concatenate((path[:1]-[0,0,.042],path))
+    radius=np.interp(np.linspace(0,1,18),[0,.12,.32,.49,.8,1.],[.026,.025,.042,.037,.059,.064])
+    update(item,points[:,None]+polar(radius[:,None],circle(24)[None,:],0.))
+
+class Andor:
+    def __init__(self,motion):
+        self.dancer=place("Princess Andor",None)
+        self.torso=place("Bodice",self.dancer,position=(0,0,.946))
+        self.neck=place("Neck",self.torso,position=(0,0,.347))
+        self.head=place("Head",self.neck,position=(0,-.014,.087))
+        self.head.scale=(1.05,1.05,1.05)
+        self.gaze,self.smile=portrait(self.head)
+        lathe("Neck",self.neck,skin,[(.047,-.060),(.036,-.008),(.040,.034)])
+        hairstyle(self.head)
+        self.hair=Tresses(motion)
+        crown(self.head)
+        self.earrings=earrings(self.head)
+        self.arms=[Arm(self.torso,side) for side in [-1,1]]
+        self.shoes=[shoe(None,side) for side in [-1,1]]
+        self.legs=[leg(None),leg(None)]
+        bodice(self.torso)
+        self.skirt=Gown(self.dancer)
+
+    def pose(self,motion,feet,rings):
+        self.hair.pose(round(motion[0]*24))
+        self.dancer.location=motion[1:4]
+        self.dancer.rotation_euler[2]=motion[4]
+        self.torso.rotation_euler,self.neck.rotation_euler=skeleton(motion)
+        self.gaze(*motion[10:11],*motion[12:14])
+        self.smile(motion[11])
+        for side,drop in enumerate(self.earrings):
+            drop.rotation_euler=(motion[8]+.21*sin(motion[0]*5.+side),.28*motion[24]+.10*sin(motion[0]*7+side),0.)
+        for arm in self.arms:
+            arm.pose(motion)
+        self.skirt.pose(motion,rings)
+        for index,slipper in enumerate(self.shoes):
+            toe=feet[index]
+            slipper.location=toe[:3]
+            slipper.rotation_euler=(toe[3],0.,toe[4])
+            ankle=Vector(toe[:3])+slipper.rotation_euler.to_matrix() @ Vector((0.,.141,.099))
+            hip=Vector(motion[1:4])+self.dancer.rotation_euler.to_matrix() @ Vector(((2*index-1)*.081,0,.874))
+            move_leg(self.legs[index],np.array(hip),np.array(ankle),motion[4])
