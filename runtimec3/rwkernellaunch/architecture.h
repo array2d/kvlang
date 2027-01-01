@@ -1,10 +1,16 @@
 #pragma once
 
 #include <errno.h>
+#include <stdbool.h>
 #include <string.h>
 #include <kvspace/kvspace.h>
 
 enum { RWKERNEL_BINDING_CAPACITY = 4096 };
+
+static inline bool rwkernel_matches_architecture(const char *architecture, const void *scope, size_t length) {
+    return length && length <= strlen(architecture) && !memcmp(scope, architecture, length) &&
+           (!architecture[length] || architecture[length] == '/');
+}
 
 static inline int rwkernel_scope(void *space, const kvspace_anchor_t *root, const char *language,
                                  const char **selected, uint64_t *offset) {

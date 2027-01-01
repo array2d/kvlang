@@ -37,7 +37,7 @@ document.querySelectorAll<HTMLButtonElement>("[data-copy]").forEach((btn) => {
   btn.addEventListener("click", async () => {
     const target = document.querySelector(btn.dataset.copy!)!;
     const [signature, body, ...functions] = Array.from(target.querySelectorAll("pre"), block => block.textContent!);
-    const text = signature ? [signature + " " + body, ...functions].join("\n\n") : target.textContent!.trim();
+    const text = signature ? [signature + " " + body, ...functions].join("\n\n") : target.textContent!;
     try {
       await navigator.clipboard.writeText(text);
       clearTimeout(restoreLabel);

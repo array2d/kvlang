@@ -15,7 +15,6 @@ import subprocess
 import sys
 import tempfile
 from threading import Event
-import time
 
 directory = Path(__file__).resolve().parent
 project = directory.parents[1]
@@ -115,11 +114,7 @@ def resource_state(handle, allocation):
 
 
 def verify_released(handle, allocation):
-    deadline = time.monotonic() + 5
-    while resource_state(handle, allocation):
-        if time.monotonic() >= deadline:
-            raise AssertionError("CUDA allocation was not released")
-        time.sleep(0.01)
+    assert resource_state(handle, allocation) == 0, "CUDA release did not finish before deletion returned"
 
 
 def cuda_target():
@@ -168,8 +163,8 @@ def verify_architectures(store, handle, target, compile_cpu):
     host = host.replace("rwkernel_bitxor", "rwkernel_add").replace("left ^ right", "left + right")
     device = (directory / "_add.cu").read_text().replace("def cuda/_add(", "def arithmetic/_add(")
     nvidia = "gpu/nvidia"
-    hopper = nvidia + "/hopper/sm_90"
-    turing = nvidia + "/turing/sm_75"
+    capability90 = nvidia + "/sm_90"
+    capability75 = nvidia + "/sm_75"
     name = "/lib/arithmetic/_add"
     caller = '''def total(*int64 #left, *int64 #right) -> (*int64 #result) {
         *result = arithmetic/_add(*left, *right)
@@ -187,14 +182,14 @@ def verify_architectures(store, handle, target, compile_cpu):
                               text=True, capture_output=True)
 
     register_variant(store, "_add.c", host)
-    register_variant(store, "_add.cu", device.replace("on " + nvidia, "on " + hopper))
+    register_variant(store, "_add.cu", device.replace("on " + nvidia, "on " + capability90))
     program(caller)
     entry = Definition(handle, "arithmetic/_add")
     assert space.kvspaceResolveOffset(*entry.path(b".isa"), ctypes.byref(length())) == -errno.ENOENT
-    for other in (turing, hopper + "0"):
+    for other in (capability75, capability90 + "0"):
         result = select(other)
         assert result.returncode and other in result.stderr, result
-    if target and target.architecture.decode() != hopper:
+    if target and target.architecture.decode() != capability90:
         rejected = subprocess.run([publisher, "publish", store, name], capture_output=True)
         assert rejected.returncode and target.architecture in rejected.stderr, rejected
     register_variant(store, "_add.cu", device)
@@ -219,10 +214,10 @@ def verify_architectures(store, handle, target, compile_cpu):
     reject([f"--depends=/lib/{'a' * 4096}@{created}", name], b"dependency path too long")
     oversized = [f"--depends=/lib/f{index:03}{'a' * 1011}@{created}" for index in range(65)]
     reject([*oversized, name], b"too many source dependencies")
-    for suffix in ("2", "/", "/turing//sm_75", "/_sm", "/9", "/cuda", "/../cpu"):
+    for suffix in ("2", "/", "/turing/sm_75", "/sm_", "/sm_75/extra", "/sm_7x", "/_sm", "/9", "/cuda", "/../cpu"):
         invalid = select(nvidia + suffix)
         assert invalid.returncode and "invalid NVIDIA architecture" in invalid.stderr, invalid
-    for architecture, selected in ((turing, nvidia), (hopper, hopper), (hopper + "0", nvidia)):
+    for architecture, selected in ((capability75, nvidia), (capability90, capability90), (capability90 + "0", nvidia)):
         result = select(architecture)
         assert not result.returncode and result.stdout.rstrip().endswith(f".src/{selected}/cuda/add.cu"), result
     if compile_cpu:
@@ -230,6 +225,7 @@ def verify_architectures(store, handle, target, compile_cpu):
         subprocess.run([compiler, "compile", store, name], check=True)
         native = entry.read(b".isa")
         assert native.startswith(b"cpu/")
+        verify_function_targets(store, handle, native.decode())
         subprocess.run([compiler, "compile", store, "/lib/total"], check=True)
         assert Definition(handle, "_total").read(b".isa") == native
         assert execute(store, "/lib/calculate") == ["42"]
@@ -248,7 +244,7 @@ def verify_architectures(store, handle, target, compile_cpu):
         subprocess.run([publisher, "publish", store, dependency, name], check=True)
         assert entry.read(b".isa") == target.architecture
         assert execute(store, "/lib/calculate") == ["42"]
-        other = turing if target.architecture.decode() == hopper else hopper
+        other = capability75 if target.architecture.decode() == capability90 else capability90
         rejected = subprocess.run([publisher, "publish", store, "--arch=" + other, name], capture_output=True)
         assert rejected.returncode and target.architecture in rejected.stderr, rejected
         assert entry.read(b".isa") == target.architecture
@@ -266,6 +262,75 @@ def verify_architectures(store, handle, target, compile_cpu):
             assert entry.read(b".isa") == native
             assert execute(store, "/lib/calculate") == ["42"]
     print("PASS shared signature, architecture selection and rejection outside the declared scope")
+
+
+def verify_function_targets(store, handle, native):
+    source = """def targeted(*int64 #x) -> (*int64 #y) on ARCHITECTURE { *y = *x × *x }
+def caller() -> () on cpu {
+    result:int64 = targeted(9)
+    println(result)
+}
+def remote(*int64 #x) -> (*int64 #y) on gpu/nvidia { *y = *x + 1 }
+def relay(*int64 #x) -> (*int64 #y) { *y = remote(*x) }
+def partial() -> (*int64 #y) on PREFIX { *y = 1 }"""
+
+    def install(architecture):
+        program = source.replace("ARCHITECTURE", architecture).replace("PREFIX", native[:-1])
+        subprocess.run([layout, "/dev/stdin", store], input=program, text=True, check=True)
+
+    install(native)
+    compiler = project / "bin/v9"
+    for function in ("partial", "remote", "relay"):
+        rejected = subprocess.run([compiler, "compile", store, "/lib/" + function], capture_output=True)
+        assert rejected.returncode and b"[unsupported-architecture]" in rejected.stderr, rejected
+    bindings = ["--read=/lib/caller/.text/@[2]int32:1,-1", "--write=/squared"]
+    execute(store, "/lib/targeted", bindings=bindings, error="[missing-target-artifact]")
+    execute(store, "/lib/caller", error="[missing-target-artifact]")
+    subprocess.run([compiler, "compile", store, "/lib/targeted"], check=True)
+    assert Definition(handle, "_targeted").read(b".isa") == native.encode()
+    assert execute(store, "/lib/caller") == ["81"]
+    execute(store, execute(store, "/lib/targeted", 0, bindings=bindings))
+    address = address_of(handle, b"/squared", len(b"/squared"), None, text_strict)
+    assert ctypes.c_int64.from_address(address + header_size).value == 81
+    install("gpu/nvidia")
+    execute(store, "/lib/caller", error="[missing-target-artifact]")
+    print("PASS ordinary function target, direct call, resume, nested calls and target changes")
+
+
+def verify_documented_program(store, handle, target, packages):
+    source = re.search(r"```kv\n(def square\(.*?\n})\n```", (project / "README.md").read_text(), re.S)[1]
+    assert source in (project / "README_CN.md").read_text()
+    subprocess.run([layout, "/dev/stdin", store], input=source, text=True, check=True)
+    scope = Definition(handle, "square").read(b".target")
+    assert scope == b"gpu/nvidia" and re.fullmatch(rb"gpu/nvidia/sm_[0-9]+", target.architecture)
+    execute(store, "/lib/show", error="[missing-target-artifact]")
+    compiler = [sys.executable, "-B", project / "workspace/676/tvm/compile.py", store, "square",
+                "--publish", "--packages", packages]
+    subprocess.run(compiler, check=True)
+    entry = Definition(handle, "_square")
+    assert entry.read(b".isa") == target.architecture
+    assert entry.read(target.path)
+    assert execute(store, "/lib/show") == ["16.0"]
+    assert execute(store, execute(store, "/lib/show", 1)) == ["16.0"]
+    host = "def host_values() -> (*[4]float64 #values) { *values = [1.0, 2.0, 3.0, 4.0] }"
+    subprocess.run([layout, "/dev/stdin", store], input=host, text=True, check=True)
+    execute(store, "/lib/host_values", bindings=["--write=/host_values"])
+    execute(store, "/lib/square", bindings=["--read=/host_values", "--write=/squares"], error="[tensor-storage]")
+    exact = target.architecture.decode()
+    helper = f"def times(*float64 #x) -> (*float64 #y) on {exact} {{ *y = *x × *x }}"
+    nested = source.replace("(*x)[index] × (*x)[index]", "times((*x)[index])")
+    subprocess.run([layout, "/dev/stdin", store], input=helper + "\n" + nested, text=True, check=True)
+    subprocess.run(compiler, check=True)
+    assert execute(store, "/lib/show") == ["16.0"]
+    paused = execute(store, "/lib/show", 1)
+    subprocess.run([layout, "/dev/stdin", store], input=helper.replace("×", "+"), text=True, check=True)
+    execute(store, paused, error="[stale-entry]")
+    for other in (exact + "0", "cpu"):
+        subprocess.run([layout, "/dev/stdin", store], input=helper.replace(exact, other), text=True, check=True)
+        execute(store, "/lib/show", error="[invalid-entry]")
+        rejected = subprocess.run(compiler, capture_output=True)
+        assert rejected.returncode and f"/lib/times requires {other}".encode() in rejected.stderr, rejected
+    print("PASS README on GPU, TVM publication, explicit download, resume and dependency targets")
 
 
 def verify_grouped_entry(store, handle, target):
@@ -389,7 +454,7 @@ def execution_channel(store, diagnostics=None):
 
 def execute(store, entry, steps=None, error=None, bindings=()):
     start = entry.startswith("/")
-    command = [runner, "run" if start else "resume", store, entry, *bindings]
+    command = [runner, "call" if start else "resume", store, entry, *bindings]
     if steps is not None:
         command.append(f"--pauseafterinstructions={steps}")
     result = subprocess.run(command, capture_output=True, text=True, timeout=30)
@@ -397,11 +462,11 @@ def execute(store, entry, steps=None, error=None, bindings=()):
         assert result.returncode == 1 and error in result.stderr and not result.stdout, result
         return result.stderr
     result.check_returncode()
-    identifier = re.search(r"^vid=(\d+)$", result.stderr, re.MULTILINE)[1]
-    assert start or identifier == entry, result
     if steps is not None:
-        assert f"paused vid={identifier}" in result.stderr and not result.stdout, result
-        return identifier
+        paused = re.fullmatch(r"paused vid=(\d+)\n", result.stderr)
+        assert paused and not result.stdout and (start or paused[1] == entry), result
+        return paused[1]
+    assert not result.stderr, result
     return result.stdout.splitlines()
 
 
@@ -694,24 +759,18 @@ def verify_lifetime(store):
         root = f"/vthread/@uint64:{abandoned}/".encode()
         key = root + b"@uint32:1/values"
         allocation, _ = device_resource(handle, key, None, b"[2,2]float64")
-        check(space.kvspaceFree(handle, key, len(key), None, text_strict), key)
-        assert resource_state(handle, allocation) == 2
-        replacement = b"new value"
-        offset = length()
-        check(space.kvspaceRealloc(handle, key, len(key), None, text_strict, len(replacement), 0, ctypes.byref(offset)), key)
-        ctypes.memmove(space.kvspaceXvalueInProcessAddress(handle) + offset.value + header_size, replacement, len(replacement))
+        assert space.kvspaceFree(handle, key, len(key), None, text_strict) == -errno.ECONNREFUSED
+        assert resource_state(handle, allocation) == 1
         with holder(store):
-            verify_released(handle, allocation)
             check_holder(store, values, held=False)
             check_holder(store, key, held=False)
-            address = address_of(handle, key, len(key), None, text_strict)
-            assert ctypes.string_at(address + header_size, len(replacement)) == replacement
-            check(space.kvspaceDeleteTree(handle, root, len(root), None, text_strict), root)
+            assert space.kvspaceDeleteTree(handle, root, len(root), None, text_strict) == -errno.ECONNREFUSED
+            assert device_resource(handle, key, None, b"[2,2]float64")[0] == allocation
             error = execute(store, identifier, error="[stale-device-memory]")
     finally:
         space.kvspaceClose(handle)
     assert "/lib/tutorial/activation/.text/[3,0]" in error
-    print("PASS scalar resume, missing holder, duplicate holder, same-key replacement, pending release and expired allocation")
+    print("PASS scalar resume, missing holder, duplicate holder, unavailable owner and expired allocation")
 
 
 def run(options, temporary):
@@ -770,6 +829,8 @@ def run(options, temporary):
         if not options.publish:
             handle = space.kvspaceConnect(store.encode())
             try:
+                if options.tvmpackages:
+                    verify_documented_program(store, handle, target, options.tvmpackages)
                 verify_launch_geometry(store, handle, target, launch)
                 verify_channel(store, examples, launch)
                 verify_feature_lengths(store, handle, counts)
@@ -801,5 +862,6 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--layout-only", action="store_true")
     mode.add_argument("--publish", type=Path, metavar="NEW_DIRECTORY")
+    mode.add_argument("--tvmpackages", type=Path, metavar="DIRECTORY")
     with tempfile.TemporaryDirectory() as temporary_directory:
         run(parser.parse_args(), Path(temporary_directory))

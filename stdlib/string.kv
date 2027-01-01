@@ -1,11 +1,3 @@
-// 欢迎加入kvspace世界
-// lib string/ —— 字符串便利标准库。native rwkernel：len/char/ord/cmp/find/slice/
-// concat/set；strconv 家族 formatint/formatuint/parseint/parseuint/parsefloat
-// （base 2..36，对齐 Go strconv）。
-// 以下 rwfunc 封装组合操作：命名取 C/Python/Rust/TypeScript/Go 五语言共识名，
-// 分歧处按族选阵营并在注释里记明（见 kvlang#157）。
-// 字符串类型恒 []char/utf32（kvlang 字面量默认编码）；大小写与分类一律 ASCII。
-
 lib string/ {
 	// ── 判定 ──────────────────────────────────────────────────────────
 	def eq(*[]char/utf32 #a, *[]char/utf32 #b) -> (*bool #r) {
@@ -49,6 +41,32 @@ lib string/ {
 		*r = string/_cmp(ua, ub) == 0
 	}
 
+	def parseint64(*[]char/utf32 #text, *int64 #base) -> (*int64 #value, *bool #valid) {
+		*value = 0
+		*valid = false
+		if (*base < 2 || *base > 36) { return }
+		length:int64 = string/_len(*text)
+		negative:bool = string/startswith(*text, "-")
+		index:int64 = 0
+		if (negative || string/startswith(*text, "+")) { index = 1 }
+		if (index == length) { return }
+		minimum:int64 = -9223372036854775807
+		if (negative) { minimum = minimum - 1 }
+		accumulator:int64 = 0
+		while (index < length) {
+			character:[]char/utf32 = string/_slice(*text, index, index + 1)
+			digit:int64 = string/_find("0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ", character)
+			if (digit >= 36) { digit = digit - 26 }
+			if (digit < 0 || digit >= *base) { return }
+			if (accumulator < (minimum + digit) ÷ *base) { return }
+			accumulator = accumulator × *base - digit
+			index = index + 1
+		}
+		if (!negative) { accumulator = -accumulator }
+		*value = accumulator
+		*valid = true
+	}
+
 	// ── 查找与计数 ────────────────────────────────────────────────────
 	// count(s, sub) -> n：sub 不重叠出现次数；sub 空 = len+1（Py/Go/Rust/JS 一致）
 	def count(*[]char/utf32 #s, *[]char/utf32 #sub) -> (*int64 #n) {
@@ -89,41 +107,30 @@ lib string/ {
 		}
 	}
 
-	// ── 修剪与填充 ────────────────────────────────────────────────────
-	// trim(s) -> r：去两侧空白（Go TrimSpace / Rust trim / TS trim； 空白集同 C
-	// isspace）
-	def trim(*[]char/utf32 #s) -> (*[]char/utf32 #r) {
-		t:[]char/utf32 = string/trimstart(*s)
-		*r = string/trimend(t)
+	def isspaceat(*[]char/utf32 #text, *int64 #index) -> (*bool #result) {
+		point:int64 = string/_ord(string/_char(*text, *index))
+		control:bool = (point >= 9 && point <= 13) || point == 133
+		linebreak:bool = point == 8232 || point == 8233
+		space:bool = point == 32 || point == 160 || point == 5760 || point == 8239 || point == 8287 || point == 12288
+		*result = control || linebreak || space || (point >= 8192 && point <= 8202)
 	}
-	// trimstart(s) -> r：去左侧空白（Python lstrip / Go TrimLeft / Rust
-	// trim_start）
-	def trimstart(*[]char/utf32 #s) -> (*[]char/utf32 #r) {
-		lo:int64 = 0
-		hi:int64 = string/_len(*s)
-		while (lo < hi) {
-			c:[]char/utf32 = string/_slice(*s, lo, lo + 1)
-			w:int64 = string/_find(" \t\n\r\v\f", c)
-			if (w == -1) {
-				break
-			}
-			lo = lo + 1
-		}
-		*r = string/_slice(*s, lo, hi)
+	def trim(*[]char/utf32 #text) -> (*[]char/utf32 #result) {
+		*result = string/trimend(string/trimstart(*text))
 	}
-	// trimend(s) -> r：去右侧空白（Python rstrip / Go TrimRight / Rust trim_end）
-	def trimend(*[]char/utf32 #s) -> (*[]char/utf32 #r) {
-		lo:int64 = 0
-		hi:int64 = string/_len(*s)
-		while (hi > lo) {
-			c:[]char/utf32 = string/_slice(*s, hi - 1, hi)
-			w:int64 = string/_find(" \t\n\r\v\f", c)
-			if (w == -1) {
-				break
-			}
-			hi = hi - 1
+	def trimstart(*[]char/utf32 #text) -> (*[]char/utf32 #result) {
+		length:int64 = string/_len(*text)
+		start:int64 = 0
+		while (start < length && string/isspaceat(*text, start)) {
+			start = start + 1
 		}
-		*r = string/_slice(*s, lo, hi)
+		*result = string/_slice(*text, start, length)
+	}
+	def trimend(*[]char/utf32 #text) -> (*[]char/utf32 #result) {
+		end:int64 = string/_len(*text)
+		while (end > 0 && string/isspaceat(*text, end - 1)) {
+			end = end - 1
+		}
+		*result = string/_slice(*text, 0, end)
 	}
 	// trimprefix(s, pre) -> r：若以 pre 开头则剥除该前缀，否则原样返回（Go TrimPrefix / Python removeprefix / Rust strip_prefix）
 	def trimprefix(*[]char/utf32 #s, *[]char/utf32 #pre) -> (*[]char/utf32 #r) {
@@ -246,39 +253,23 @@ lib string/ {
 		}
 		*k = count
 	}
-	// fields(s) -> (parts, k) ：按空白连续段切词，跳过首尾空白（Go Fields /
-	// Python s.split())
-	def fields(*[]char/utf32 #s) -> (
-	              *'[int64]'[]char/utf32 #parts, *int64 #k) {
+	def fields(*[]char/utf32 #text) -> (*'[int64]'[]char/utf32 #parts, *int64 #count) {
 		*parts/ = {}
-		count:int64 = 0
-		ln:int64 = string/_len(*s)
-		i:int64 = 0
-		while (i < ln) {
-			while (i < ln) {
-				c:[]char/utf32 = string/_slice(*s, i, i + 1)
-				w:int64 = string/_find(" \t\n\r\v\f", c)
-				if (w == -1) {
-					break
+		length:int64 = string/_len(*text)
+		start:int64 = 0
+		index:int64 = 0
+		size:int64 = 0
+		while (index <= length) {
+			if (index == length || string/isspaceat(*text, index)) {
+				if (start < index) {
+					(*parts)/{size} = string/_slice(*text, start, index)
+					size = size + 1
 				}
-				i = i + 1
+				start = index + 1
 			}
-			if (i < ln) {
-				start:int64 = i
-				while (i < ln) {
-					c2:[]char/utf32 = string/_slice(*s, i, i + 1)
-					w2:int64 = string/_find(" \t\n\r\v\f", c2)
-					if (w2 != -1) {
-						break
-					}
-					i = i + 1
-				}
-				word:[]char/utf32 = string/_slice(*s, start, i)
-				(*parts)/{count} = word
-				count = count + 1
-			}
+			index = index + 1
 		}
-		*k = count
+		*count = size
 	}
 	// join(parts, sep) -> r：用 sep 连接各成员（Go Join / Rust join）
 	def join(*'[int64]'[]char/utf32 #parts,
@@ -481,7 +472,6 @@ lib string/ {
 		*r = result
 	}
 
-	// ── 字符分类（ASCII）─────────────────────────────────────────────
 	// allinset(s, set) -> r：s 非空且每个码点都在 set 中（各 is* 的分类原语）
 	def allinset(*[]char/utf32 #s, *[]char/utf32 #set) -> (*bool #r) {
 		n:int64 = string/_len(*s)
@@ -511,8 +501,8 @@ lib string/ {
 	def isxdigit(*[]char/utf32 #s) -> (*bool #r) {
 		*r = string/allinset(*s, "0123456789abcdefABCDEF")
 	}
-	def isspace(*[]char/utf32 #s) -> (*bool #r) {
-		*r = string/allinset(*s, " \t\n\r\v\f")
+	def isspace(*[]char/utf32 #text) -> (*bool #result) {
+		*result = !string/empty(*text) && string/empty(string/trimstart(*text))
 	}
 	// isupper(s) -> r：至少一个字母且无小写（Python isupper：数字/符号不影响判定）
 	def isupper(*[]char/utf32 #s) -> (*bool #r) {

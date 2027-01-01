@@ -12,6 +12,7 @@ lib kvlang/spec/runtime语义/执行模型_续/ {
 | `/vthread/@uint64:<vid>/@uint32:<stackid>/‥lib` | 指向 `/lib/<pkg>/<name>` 的共享函数定义 |
 | `/vthread/@uint64:<vid>/@uint32:<stackid>/‥returnpc` | 返回后继续执行的位置 |
 | `/vthread/@uint64:<vid>/‥error` | 执行失败时的错误码 |
+| `/vthread/@uint64:<vid>/‥exitcolumn` | 程序退出码的写参列号，类型为 `int32` |
 | `/vthread/@uint64:<vid>/‥pc` | 当前帧编号和指令行号 |
 | `/vthread/@uint64:<vid>/‥ready` | 宿主交还的执行权，下一执行器领取后移除 |
 | `/vthread/@uint64:<vid>/‥status` | 线程状态 |
@@ -42,7 +43,13 @@ print(stack)
 
 ## vthread
 
-宿主用 `kvlang run <KVSpace> /lib/<name>` 创建并执行线程。附加 `--pauseafterinstructions=0` 可在第一条指令前暂停。正常暂停交还执行权后，用 `kvlang resume <KVSpace> <vid>` 在同一线程继续执行。命令行的 `vid` 是十进制正整数。
+`kvlang run <KVSpace> [宿主选项] /lib/<name> [用户参数…]` 以函数路径为界。用户参数从 0 编号，按 UTF-8 解码为 `'[int64]'[]char/utf32`。空参数列表绑定空组。入口可以省略整个读参或写参，省略读参时不得传用户参数。若有退出码写参，必须是必写的 `*uint8`。只有正常结束才交付退出码，无写参时为 0。
+
+`kvlang call <KVSpace> /lib/<name> [--read=<键> …] [--write=<键> …]` 逐位绑定原键。两种入口都按签名自动绑定固定路径，固定路径不消耗外部实参。`call` 的写参只交付到键，正常返回 0。
+
+`run` 的每个非固定参数以线程目录下的 `[0,列号]` 为原键，组带 `/`。根帧同坐标的参数槽保存该键的二进制路径。`‥exitcolumn` 仅在入口声明退出码时保存列号，恢复时从该列读取最终值。
+
+`--pauseafterinstructions=0` 在首条指令前暂停。宿主交还执行权后，`kvlang resume <KVSpace> <vid>` 在原线程继续，不重新绑定实参。命令行的 `vid` 是十进制正整数。
 
 ## 调试与可观测性
 

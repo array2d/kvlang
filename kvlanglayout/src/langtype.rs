@@ -383,6 +383,29 @@ fn match_atom(target: &str, element: &str, shape: &Shape) -> bool {
     }
 }
 
+pub(crate) fn indexed_element<'a>(array: &'a str, indices: &[String]) -> Result<&'a str, String> {
+    let invalid = || format!("TypeError: invalid index count {} for {array}", indices.len());
+    let (axes, element) = array.trim_start_matches('*').strip_prefix('[')
+        .and_then(|text| text.split_once(']')).ok_or_else(invalid)?;
+    let shape = Shape::parse(axes).ok_or_else(invalid)?;
+    if indices.is_empty() || !(shape.minimum..=shape.maximum).contains(&indices.len()) {
+        return Err(invalid());
+    }
+    for (axis, index) in indices.iter().enumerate() {
+        let Ok(value) = index.parse::<i128>() else { continue };
+        let remaining = indices.len() - axis;
+        let bound = match shape.variable {
+            Some(start) if remaining < shape.axes.len() - start => shape.axes[shape.axes.len() - remaining],
+            Some(start) if axis >= start => None,
+            _ => shape.axes[axis],
+        };
+        if value < 0 || bound.is_some_and(|size| value >= i128::from(size)) {
+            return Err(format!("TypeError: index {value} out of range for axis {axis} of {array}"));
+        }
+    }
+    Ok(element)
+}
+
 pub(crate) fn array_accepts(declared: &str, actual: &str) -> bool {
     match actual.strip_prefix('[').and_then(|text| text.split_once(']')) {
         Some((shape, element)) => Shape::parse(shape).is_some_and(|axes| match_atom(declared, element, &axes)),

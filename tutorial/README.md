@@ -1,6 +1,8 @@
 # KVLang 教程
 
-[cpu/](cpu/) 有 16 组共 270 份程序，支持解释执行和 v9 对照。[cuda/](cuda/) 有四个示例，展示 CPU 与 NVIDIA GPU 怎样协同执行。[pending/](pending/) 保留 21 份[待修复用例](#待修复用例)，按原分组单独复测。
+[控制台与命令行脚本](console/)提供八个示例，涵盖团餐登记、过滤与编号、保留末行、词频统计、二进制拼接、文件报告和运行外部命令。示例共用一份 KVSpace，运行 `python3 -B tutorial/console/test.py` 可按字节核对管道输入输出与退出码。
+
+[cpu/](cpu/) 有 16 组共 271 份文件，支持解释执行和 v9 对照。[cuda/](cuda/) 有四个示例，展示 CPU 与 NVIDIA GPU 怎样协同执行。[pending/](pending/) 保留 21 份[待修复用例](#待修复用例)，按原分组单独复测。
 
 从[循环求和](cpu/03-control/while.kv)看读参和写参，再看[就地修改调用者的坐标](cpu/12-struct/09-ptr-param-mutate.kv)。想直接做题，可从 [LeetCode 202 快乐数](cpu/08-leetcode/202_happy_number.kv) 开始。
 
@@ -41,10 +43,10 @@ make rwkernelcuda KVSPACE_SRC="$KVSPACE_SRC"
 python3 -B tutorial/cuda/test.py --layout-only
 ```
 
-实际执行需要 Linux、支持目标 GPU 的 CUDA Toolkit 12.8 或更新版本、可用的 `nvcc`，以及支持 `cuKernelGetParamCount` 的 NVIDIA 驱动。RTX 2060 可使用 CUDA 12.8。以下命令先运行[发射器测试](../runtimec3/rwkernellaunch/tests/cuda.cu)，再逐行核对四例的输出。
+实际执行需要 Linux、支持目标 GPU 的 CUDA Toolkit 12.8 或更新版本、可用的 `nvcc`，以及支持 `cuKernelGetParamCount` 的 NVIDIA 驱动。RTX 2060 可使用 CUDA 12.8。本地联调时，`KVSPACE_SRC` 和 `DEEPX_HEAP_CUDA_SOURCE` 分别指向提供 `kvspaceServeResourceExtension` 和 `deepxCudaRelease` 的源码目录。以下命令先运行[发射器测试](../runtimec3/rwkernellaunch/tests/cuda.cu)，再逐行核对四例的输出。
 
 ```bash
-make test-cuda KVSPACE_SRC="$KVSPACE_SRC"
+make test-cuda KVSPACE_SRC="$KVSPACE_SRC" DEEPX_HEAP_CUDA_SOURCE="$DEEPX_HEAP_CUDA_SOURCE"
 ```
 
 ### 直接发布 CUDA 读写码
@@ -52,7 +54,7 @@ make test-cuda KVSPACE_SRC="$KVSPACE_SRC"
 在仓库根目录运行以下命令。`rwkernellayout` 登记 C 和 CUDA 源文件，`kvlanglayout` 布局 `.kv` 程序。[`rwkernelcuda`](../tool/publish.c) 从 KVSpace 的 `.src/gpu/nvidia/cuda/` 读取 CUDA 源码，按 `.param/` 的参数顺序整理签名，委托 `nvcc --cubin` 编译。一次发布可指定多个读写码，按给出的顺序逐项验证和写入。示例最后一行应输出 `40`。
 
 ```bash
-make rwkernelcuda KVLANG_CUDA=ON KVSPACE_SRC="$KVSPACE_SRC"
+make rwkernelcuda KVLANG_CUDA=ON KVSPACE_SRC="$KVSPACE_SRC" DEEPX_HEAP_CUDA_SOURCE="$DEEPX_HEAP_CUDA_SOURCE"
 directory=$(mktemp -d)
 store="shm://$directory/library"
 bin/rwkernellayout "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
@@ -66,7 +68,7 @@ bin/rwkernelcuda publish "$store" /lib/cuda/_add /lib/cuda/_fill4 /lib/cuda/_dot
 bin/kvlang run "$store" /lib/tutorial/mixed
 ```
 
-在 RTX 2060 上，发布工具核对设备入口、参数布局和发射尺寸，确认源码时间仍有效，将二进制存入 `/lib/cuda/_add/gpu/sm_75`，最后把 `gpu/nvidia/turing/sm_75` 写入 `/lib/cuda/_add/.isa`。执行时 [runtimec3](../runtimec3/rwkernellaunch/gpu/cuda.c) 从 KVSpace 装载并调用 `cudaLaunchKernel`。v9 只负责 CPU 融合。
+在 RTX 2060 上，发布工具核对设备入口、参数布局和发射尺寸，确认源码时间仍有效，将二进制存入 `/lib/cuda/_add/gpu/sm_75`，最后把 `gpu/nvidia/sm_75` 写入 `/lib/cuda/_add/.isa`。执行时 [runtimec3](../runtimec3/rwkernellaunch/gpu/cuda.c) 从 KVSpace 装载并调用 `cudaLaunchKernel`。v9 只负责 CPU 融合。
 
 - `bin/rwkernelcuda check "$store" /lib/cuda/_dot4` 只检查登记的声明、实现类型和源码是否齐全。无需 GPU 或 `nvcc`。
 - 编译需要外部头文件时，在第一条路径前加 `-I/绝对目录`，可重复指定。
@@ -108,7 +110,7 @@ bin/kvlang holder "$store"
 终端二将 `store` 设为终端一打印的 `holder ready` 后面的地址。第一条命令在两次显存初始化后退出。从标准错误的 `paused vid=N` 取出数字，后续两次调用沿用这个编号。
 
 ```bash
-bin/kvlang run "$store" /lib/tutorial/dot_product --pauseafterinstructions=2
+bin/kvlang run "$store" --pauseafterinstructions=2 /lib/tutorial/dot_product
 read -r vid
 bin/kvlang holder "$store" --check "/vthread/@uint64:$vid/@uint32:1/left" "/vthread/@uint64:$vid/@uint32:1/right"
 bin/kvlang resume "$store" "$vid" --pauseafterinstructions=1
@@ -119,21 +121,21 @@ bin/kvlang resume "$store" "$vid"
 
 第一次 `resume` 在原显存上计算点积。第二次 `resume` 执行显式 `cuda/_d2h`，打印 `5.5`。`--pauseafterinstructions=N` 逐条解释 N 条指令，分配和映射请求不计步。同一 `vid` 同时只允许一个执行进程。暂停时进程关闭本地映射，KVSpace 的虚拟线程保留栈，`‥pc` 指向下一条指令，`‥status` 变为 `paused`。
 
-KVSpace v0.3.47 用受管键保存显存描述符，形状仍在 `langtype`。检查受管键用 `kvspaceReadResource` 读取快照。子函数返回时，写到调用方原键的张量继续有效。命令执行完毕后释放虚拟线程栈上的显存，保留普通键。其它进程直接删键、删树也会触发回收。holder 按分配标识撤销导出，同名新键不受影响。
+KVSpace 用受管键保存显存描述符，形状仍在 `langtype`。检查受管键用 `kvspaceReadResource` 读取快照。子函数返回时，写到调用方原键的张量继续有效。命令执行完毕后释放虚拟线程栈上的显存，保留普通键。其它进程也可以直接删键、删树。删除前必须关闭所有映射。仍有映射时立即返回 `-EBUSY`，该键保持绑定。holder 关闭导出描述符并通过 `cuMemRelease` 归还最后一个分配句柄后，KVSpace 才提交删除。树操作按键提交，遇错停止。
 
-使用 `bin/kvlang holder "$store" --statistics` 可在退出时查看分配次数、收到回收通知后释放的次数，以及同时发布的张量有效字节与分配容量各自的峰值。容量按显卡的分配粒度向上取整，不含驱动上下文和其他进程的开销。统计只写到终端。
+使用 `bin/kvlang holder "$store" --statistics` 可在退出时查看分配次数、同步释放次数，以及同时发布的张量有效字节与分配容量各自的峰值。容量按显卡的分配粒度向上取整，不含驱动上下文和其他进程的开销。统计只写到终端。
 
 ### 让多次预测共用权重和中间张量
 
 保持终端一的 holder 运行。在终端二用同一个 `store` 执行 [03-dot-product.kv](cuda/03-dot-product.kv) 中的函数。
 
 ```bash
-bin/kvlang run "$store" /lib/tutorial/initialize_weights --write=/weights
-bin/kvlang run "$store" /lib/tutorial/predict --read=/weights --write=/output
-bin/kvlang run "$store" /lib/tutorial/print_predictions --read=/output
-bin/kvlang run "$store" /lib/tutorial/activate_weights --write=/weights
-bin/kvlang run "$store" /lib/tutorial/predict --read=/weights --write=/output
-bin/kvlang run "$store" /lib/tutorial/print_predictions --read=/output
+bin/kvlang call "$store" /lib/tutorial/initialize_weights --write=/weights
+bin/kvlang call "$store" /lib/tutorial/predict --read=/weights --write=/output
+bin/kvlang call "$store" /lib/tutorial/print_predictions --read=/output
+bin/kvlang call "$store" /lib/tutorial/activate_weights --write=/weights
+bin/kvlang call "$store" /lib/tutorial/predict --read=/weights --write=/output
+bin/kvlang call "$store" /lib/tutorial/print_predictions --read=/output
 ```
 
 第一次输出 `-3.0 -2.0`。原地激活权重后输出 `3.0 4.0`。权重由调用方持有，跨进程复用。`predict` 在自己的栈上声明 `state/`，两次调用 `project` 都向其中的 `input`、`score` 原键写入。两次返回只复制各自的 8 字节点积结果到 CPU。`predict` 结束时释放这组中间张量，保留外部的 `/weights` 与 `/output`。
@@ -163,7 +165,7 @@ PY
 
 宿主用一对本地套接字连接 `bin/kvlang resume "$store" --channel=<描述符>`。一次提交一个十进制线程号和换行，收到 `线程号 状态码` 后再提交下一次。程序输出单独走标准输出。流式生成时，宿主可发送 `-线程号` 和换行请求取消。执行进程在下一次宿主调用前停止并返回 `-ECANCELED`。已结束的线程保留原结果，迟到的取消不影响下一次请求。
 
-所有需要恢复的任务完成后，在终端一按 Ctrl+C 结束 holder。提前退出会撤销尚存的分配，重启后可以处理积压的回收通知，已失效的显存数据无法恢复。
+所有需要恢复的任务完成后，在终端一按 Ctrl+C 结束 holder。结束前先释放所有显存键。holder 提前退出会使原端点失效，后续删除无法确认物理归还，直接报错。新进程不能接管旧端点。
 
 新增示例时，测试程序会把文件名去掉编号，并把连字符换成下划线。例如 `03-dot-product.kv` 对应 `lib tutorial/` 中的 `def dot_product() -> ()`。文件头的 `// 期望输出` 按逗号分隔各行。读写码的文件名、声明末段和 CUDA 导出符号要一致，例如 `_dot4.cu`、`cuda/_dot4` 和 `_dot4`。
 
@@ -179,7 +181,7 @@ PY
 | 程序基础 | [07 库](cpu/07-lib/) | 12 | 命名空间、跨文件调用 |
 | 数据与寻址 | [04 数组](cpu/04-ndarray/) | 8 | 连续数组、形状、切片与类型重解释 |
 | 数据与寻址 | [05 字典](cpu/05-dict/) | 15 | 静态成员、动态键、稀疏追加与坐标 |
-| 数据与寻址 | [10 类型](cpu/10-types/) | 8 | 类型约束、指针、参数绑定 |
+| 数据与寻址 | [10 类型](cpu/10-types/) | 9 | 类型约束、指针、参数绑定 |
 | 数据与寻址 | [11 字符串](cpu/11-string/) | 9 | 编码、字符、拼接和格式化 |
 | 数据与寻址 | [12 结构体](cpu/12-struct/) | 5 | 组、字段和原键写入 |
 | 算法 | [06 经典算法](cpu/06-algo/) | 8 | 最大公约数、递归、统计 |
@@ -205,7 +207,7 @@ ndarray 直接在目标键上分配一个 xvalue，`ndarray/_fill` 写入元素�
 
 ## CPU 回归
 
-先按[构建说明](../README_CN.md)准备 KVSpace v0.3.47、kvlanglayout、rwkernellayout、runtimec3 和 v9。在仓库根目录执行以下命令。省略 `--v9-bin` 只跑解释执行。加上该参数后，对通过输出检查的程序另外建立独立的 KVSpace，运行 v9 后逐行核对相同的期望输出。v9 可以保留部分解释执行。
+先按[构建说明](../README_CN.md)准备 KVSpace v0.3.48、kvlanglayout、rwkernellayout、runtimec3 和 v9。在仓库根目录执行以下命令。省略 `--v9-bin` 只跑解释执行。加上该参数后，对通过输出检查的程序另外建立独立的 KVSpace，运行 v9 后逐行核对相同的期望输出。v9 可以保留部分解释执行。
 
 ```bash
 python3 -B tutorial/test.py --kvspace=shm:///tmp/kvlang-tutorial --filter=08-leetcode/ --v9-bin=bin/v9
@@ -218,7 +220,7 @@ python3 -B tutorial/test.py --kvspace=shm:///tmp/kvlang-tutorial --filter=14-net
 
 标准库依赖见[测试器](test.py)的 `LIBRARIES`。例如 `networld/edit` 依次依赖 `string`、`path` 和 `networld/fs`。[crashrecover.sh](cpu/15-vthread/crashrecover.sh) 用 `SIGKILL` 终止自己启动的进程。第 3 步后的两帧仍可读取。执行器未交还执行权，当前 `resume` 会返回 `vthread-busy`。
 
-[创建虚拟线程](cpu/15-vthread/03-create-run.kv) 和 [嵌套运行](cpu/15-vthread/06-nested-run.kv) 用 `kvlang run --pauseafterinstructions=0` 在第一条指令前暂停，按返回的线程号调用 `kvlang resume`。[休眠](cpu/15-vthread/04-sleep.kv) 通过宿主执行 `sleep`，同时检查退出码与实际经过的时间。
+[创建虚拟线程](cpu/15-vthread/03-create-run.kv) 和 [嵌套运行](cpu/15-vthread/06-nested-run.kv) 用 `kvlang run "$store" --pauseafterinstructions=0 /lib/child` 这样的命令 在第一条指令前暂停，按返回的线程号调用 `kvlang resume`。[休眠](cpu/15-vthread/04-sleep.kv) 通过宿主执行 `sleep`，同时检查退出码与实际经过的时间。
 
 [重建函数](cpu/13-stdlib/kvlang/02-printlib.kv) 需要通过测试器运行。测试器用 `KVLANG_TUTORIAL_KVSPACE` 指定本例的临时库。示例检查 `/lib/pl_probe/add/.src` 从存在到删除的变化，再对比两次 `kvlang/_printlib` 的结果。
 
@@ -247,14 +249,14 @@ DYLD_LIBRARY_PATH="$PWD/lib" LD_LIBRARY_PATH="$PWD/lib" \
 
 [解引用](cpu/10-types/09-deref.kv) 用 `vthread/_abskey(x)` 取得栈上原键的指针。`println(vthread/_vid(), vthread/_stackid(), vthread/_stackkey())` 可直接打印线程号、帧号和当前帧的目录。当前线程的栈可用 `kvlang/_printstack(vthread/_vid())` 读取。
 
-默认测试覆盖 `cpu/` 下的 270 份程序。按实际依赖运行，先核对解释执行，再用 v9 核对同一份断言。
+CPU 测试覆盖 `cpu/` 下的 271 份文件。按实际依赖运行，先核对解释执行，再用 v9 核对同一份断言。
 
 | 检查范围 | 通过 | 失败 | 未单独执行 |
 |---|---:|---:|---:|
-| 解释执行和预期诊断 | 265 | 0 | 5 |
-| 增加 v9 核对 | 265 | 0 | 5 |
+| 解释执行和预期诊断 | 266 | 0 | 5 |
+| 增加 v9 核对 | 266 | 0 | 5 |
 
-265 项通过中，259 项通过两路输出核对，3 项只有初始化器，3 项验证预期诊断。未单独执行的有 2 份库依赖和 3 份手动调试程序。LeetCode 88 份、数组 18 份和文件及进程交互 12 份均通过两路核对。
+266 项通过中，263 项通过两路输出核对，3 项验证预期诊断。未单独执行的有 2 份库依赖和 3 份手动调试程序。LeetCode 88 份、数组 8 份和文件及进程交互 12 份均通过两路核对。
 
 [除零后的栈](cpu/15-vthread/05-printstack.kv) 在两路中均保留两帧、原参数和当前指令。
 

@@ -16,6 +16,18 @@ section h2 { font-size: 22px; }
 .features { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 #workflow .section-lead, #foundation .section-lead, #targets .section-lead { max-width: 110ch; }
 .programs { overflow: hidden; }
+#architecture h2 { font-size: 16px; }
+#architecture h2 code, .target-example h3 code { color: var(--accent); }
+.target-example { display: grid; grid-template-columns: minmax(0, 1.72fr) minmax(270px, 1fr); }
+.target-example > div { padding: 20px 24px; align-self: center; }
+.target-example pre.code { padding: 16px 20px; margin: 0; border: 0; border-radius: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.target-example .tok-keyword:has(+ .tok-path), .target-example .tok-path { font-weight: 700; background: var(--tint); }
+.target-example h3 { display: flex; align-items: baseline; flex-wrap: wrap; gap: 9px; font-size: 15px; }
+.target-example h3 code, .target-example h3 span, .target-example a { font-size: 13px; }
+.target-example h3 span { color: var(--fg-dim); }
+.target-links { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.target-example p { margin: 6px 0 18px; font-size: 14px; line-height: 1.65; }
+@media (max-width: 930px) { .target-example { grid-template-columns: 1fr; } }
 .program-heading, .program-heading [role=tablist] { display: flex; align-items: center; }
 .program-heading { justify-content: space-between; padding: 0 20px; border-bottom: 1px solid var(--border); }
 .program-heading [role=tablist] { gap: 22px; }
@@ -107,6 +119,10 @@ tbody tr:hover { background: var(--tint); }
 @media (max-width: 530px) {
   .programs { display: flex; flex-direction: column; }
   .program-heading { display: contents; }
+  #architecture h2 { padding: 12px; line-height: 1.4; border-bottom: 1px solid var(--border); }
+  .target-example pre.code { padding: 12px; font-size: 12px; }
+  .target-example .tok-path, .target-example .tok-type { white-space: nowrap; }
+  .target-example > div { padding: 16px; }
   .program-heading [role=tablist] { padding: 0 12px; justify-content: space-between; gap: 6px; border-bottom: 1px solid var(--border); }
   .program-heading [data-copy] { order: 1; border-top: 1px solid var(--border); }
   .program .contract, .implementation > div, .program details { padding: 12px; }

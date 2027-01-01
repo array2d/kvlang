@@ -69,6 +69,26 @@
         </div>
       </section>
 
+      <section id="architecture" class="programs panel">
+        <div class="program-heading">
+          <h2>{{{ home.architecture.title }}}</h2>
+          <button type="button" data-copy="#target-program" aria-live="polite">{{ home.workflow.copy }}</button>
+        </div>
+        <div class="target-example">
+          <pre class="code" data-kvlang id="target-program"><code>{{ targetProgram }}</code></pre>
+          <div>
+            <h3>GPU <code>{{ targetArchitecture }}</code></h3>
+            <p>{{{ home.architecture.device }}}</p>
+            <h3>CPU <span>{{ home.architecture.default }}</span></h3>
+            <p>{{{ home.architecture.caller }}}</p>
+            <div class="target-links">
+              <a href="{{ home.architecture.tree }}">{{ home.architecture.explore }} →</a>
+              <a href="https://github.com/array2d/kvlang/tree/main/workspace/676/tvm#on">{{ home.architecture.guide }} ↗</a>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <section id="workflow">
         <h2>{{ home.workflow.title }}</h2>
         <p class="section-lead">{{ home.workflow.lead }}</p>

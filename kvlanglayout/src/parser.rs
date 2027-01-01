@@ -21,6 +21,11 @@ pub fn check_architecture(architecture: &str) -> Result<(), String> {
     if let Some(language) = architecture.split('/').find(|part| ast::RWKERNEL_LANGUAGES.contains(part)) {
         return Err(format!("实现语言 {language} 不能作为架构路径段"));
     }
+    if let Some(target) = architecture.strip_prefix("gpu/nvidia/") {
+        if !target.strip_prefix("sm_").is_some_and(|code| !code.is_empty() && code.bytes().all(|b| b.is_ascii_digit())) {
+            return Err("NVIDIA 目标须用 gpu/nvidia 或 gpu/nvidia/sm_ 后接计算能力编号，如 gpu/nvidia/sm_75".into());
+        }
+    }
     Ok(())
 }
 
@@ -413,6 +418,7 @@ impl Parser {
         if !body.is_empty() {
             file.funcs.push(Func {
                 declaration: None,
+                architecture: ast::DEFAULT_ARCHITECTURE.to_owned(),
                 comments: Vec::new(),
                 sig: FuncSig {
                     name: "init".to_string(),
@@ -520,19 +526,15 @@ impl Parser {
         let sig = self.parse_signature(name);
         self.ptr_params = sig.params.iter().chain(&sig.returns)
             .filter(|parameter| parameter.fixed_path().is_none()).map(|parameter| parameter.name.clone()).collect();
+        let architecture = self.parse_architecture(&sig.name);
         self.skip_newlines_and_comments();
-        if self.peek().value == "on" {
-            self.error_at(self.peek().pos, format!("{}: 普通函数不能声明 on 架构", sig.name));
-            self.parse_architecture(&sig.name);
-            self.skip_newlines_and_comments();
-        }
         self.expect(Kind::LBrace);
         let outer_flow = std::mem::take(&mut self.flow);
         let body = self.parse_body();
         let end = self.expect(Kind::RBrace).pos;
         self.finish_flow(outer_flow);
         self.ptr_params.clear();
-        file.funcs.push(Func { declaration: Some((start, end)), comments, sig, body, pkg });
+        file.funcs.push(Func { declaration: Some((start, end)), architecture, comments, sig, body, pkg });
     }
 
     fn named_type(&mut self, target: &str, position: Pos) -> bool {

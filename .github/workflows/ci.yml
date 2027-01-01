@@ -23,10 +23,11 @@ jobs:
           export DYLD_FALLBACK_LIBRARY_PATH="$PWD/lib:$PWD/lib/kvspace:/usr/local/lib:/usr/lib"
           cargo test --locked --manifest-path kvlanglayout/Cargo.toml
           cargo test --locked --manifest-path rwkernellayout/Cargo.toml
-      - name: Check the tutorial runner and CUDA layout without a GPU
+      - name: Test console programs and check CUDA layout without a GPU
         run: |
           python3 -B -m unittest tutorial.test
-          python3 -B tutorial/cuda/test.py --layout-only
+          python3 -B tutorial/console/test.py
+          python3 -B tutorial/cuda/test.py --layout-only --v9
       - name: Compare interpreted and compiled scalar calls
         run: |
           set -euo pipefail
@@ -71,7 +72,7 @@ jobs:
               *smallest = _min(a, b)
               *largest = _max(a, b)
           }
-          def compare_tags(*int64 #x, *bool #y) -> (*bool #same, *bool #different) {
+          def equal_float32(*float32 #x, *float32 #y) -> (*bool #same, *bool #different) {
               *same = _eq(*x, *y)
               *different = _neq(*x, *y)
           }
@@ -236,7 +237,7 @@ jobs:
           done
           if reason=$(echo 'def invalid() -> () { _sqrt(144) }' | bin/kvlanglayout /dev/stdin "$store" 2>&1); then exit 1; fi
           grep -F 'cannot pass int64 to float64' <<<"$reason"
-          for name in quotient countdown rotate root distance squared choose compare_tags; do
+          for name in quotient countdown rotate root distance squared choose equal_float32; do
             bin/v9 compile "$store" "/lib/$name"
           done
           bin/v9 check "$store" /lib/shifted
@@ -1020,24 +1021,22 @@ jobs:
               assert(interpretrwfunc(&runtime, "bad_power", same_bits, 1, &result, 1) == -EINVAL);
               assert(launchrwkerneltyped(&runtime, "_sqrt", same_bits, 1, &result, 1, types) == -EINVAL);
               assert(launchrwkernel(&runtime, "_eq", same_bits, 2, &result, 1) == -EINVAL);
-              assert(launchrwkerneltyped(&runtime, "_eq", same_bits, 2, &result, 1, types) == 0);
-              assert(result == 0 && types[2] == RWKERNEL_BOOL);
+              assert(launchrwkerneltyped(&runtime, "_eq", same_bits, 2, &result, 1, types) == -EINVAL);
               types[0] = RWKERNEL_FLOAT64;
-              assert(launchrwkerneltyped(&runtime, "_eq", same_bits, 2, &result, 1, types) == 0);
-              assert(result == 0 && types[2] == RWKERNEL_BOOL);
+              assert(launchrwkerneltyped(&runtime, "_eq", same_bits, 2, &result, 1, types) == -EINVAL);
               assert(launchrwkerneltyped(&runtime, "_lt", same_bits, 2, &result, 1, types) == -EINVAL);
               assert(launchrwkerneltyped(&runtime, "_copy", same_bits, 1, &result, 1, types) == 0);
               assert(result == 1 && types[1] == RWKERNEL_FLOAT64);
-              assert(interpretrwfunc(&runtime, "compare_tags", same_bits, 2, comparison, 2) == 0);
-              assert(comparison[0] == 0 && comparison[1] == 1);
+              assert(interpretrwfunc(&runtime, "equal_float32", same_bits, 2, comparison, 2) == 0);
+              assert(comparison[0] == 1 && comparison[1] == 0);
               assert(!runtime.pages);
               types[0] = RWKERNEL_INT64;
               types[1] = RWKERNEL_BOOL;
               assert(launchrwkerneltyped(&runtime, "_root", same_bits, 1, &result, 1, types) == -EINVAL);
               assert(result == 1);
-              uint8_t compiled_types[] = {RWKERNEL_INT64, RWKERNEL_BOOL, 0, 0};
-              assert(launchrwkerneltyped(&runtime, "_compare_tags", same_bits, 2, comparison, 2, compiled_types) == 0);
-              assert(comparison[0] == 0 && comparison[1] == 1);
+              uint8_t compiled_types[] = {RWKERNEL_FLOAT32, RWKERNEL_FLOAT32, 0, 0};
+              assert(launchrwkerneltyped(&runtime, "_equal_float32", same_bits, 2, comparison, 2, compiled_types) == 0);
+              assert(comparison[0] == 1 && comparison[1] == 0);
               assert(compiled_types[2] == RWKERNEL_BOOL && compiled_types[3] == RWKERNEL_BOOL);
               for (limit = 0; limit <= 2000; limit += 500) {
                   assert(launchrwkernel(&runtime, "_iops", &limit, 1, &result, 1) == 0 && result == limit);
@@ -1188,13 +1187,13 @@ jobs:
           test "$(bin/kvlang run "$tree_store" /lib/test)" = $'true\nfalse'
           bin/kvlanglayout tutorial/cpu/08-leetcode/094_inorder_traversal.kv "$tree_store"
           bin/v9 compile "$tree_store" /lib/inorder | grep -F '/lib/inorder/.region/'
-          traversal=$(bin/kvlang run "$tree_store" /lib/test --statistics 2>&1)
+          traversal=$(bin/kvlang run "$tree_store" --statistics /lib/test 2>&1)
           grep -F '/lib/inorder/.text/[5,0]' <<<"$traversal"
           if grep -F '/lib/inorder/.text/[11,0]' <<<"$traversal"; then exit 1; fi
           test "$(grep -E '^[0-9]+$' <<<"$traversal")" = $'2\n1\n3'
           bin/kvlanglayout tutorial/cpu/08-leetcode/234_palindrome_list.kv "$tree_store"
           test "$(bin/v9 compile "$tree_store" /lib/is_pal | grep -Ec "^/lib/is_pal/[.]region/[0-9]+/$processor$")" = 2
-          traversal=$(bin/kvlang run "$tree_store" /lib/test --statistics 2>&1)
+          traversal=$(bin/kvlang run "$tree_store" --statistics /lib/test 2>&1)
           if grep -F 'backedges=' <<<"$traversal"; then exit 1; fi
           test "$(grep -E '^(true|false)$' <<<"$traversal")" = $'true\nfalse'
           bin/kvlanglayout /dev/stdin "$store" <<'SOURCE'
@@ -1491,7 +1490,7 @@ jobs:
           bin/v9 emit "$loops" /lib/prime_sieve llvm | grep -F 'ret i32 '
           "$RUNNER_TEMP/launchrwkernel" "$loops" unpublished
           bin/v9 compile "$loops" /lib/prime_sieve --loop=4 | grep -Fx "/lib/prime_sieve/.region/4/$processor"
-          partial=$(bin/kvlang run "$loops" /lib/test --statistics 2>"$RUNNER_TEMP/prime.statistics" | grep -v '__bench_')
+          partial=$(bin/kvlang run "$loops" --statistics /lib/test 2>"$RUNNER_TEMP/prime.statistics" | grep -v '__bench_')
           if grep -F "/lib/prime_sieve/.text/" "$RUNNER_TEMP/prime.statistics"; then exit 1; fi
           bin/v9 compile "$loops" /lib/prime_sieve | grep -Fx "/lib/_prime_sieve/$processor"
           pending=$("$RUNNER_TEMP/launchrwkernel" "$loops" host)
@@ -1596,7 +1595,7 @@ jobs:
           bin/kvlang run "$loops" /lib/test | grep -Fx 'bsearch: found = 64 sum = 2016'
           check_map_loops() {
             test "$(bin/v9 compile "$loops" /lib/test | grep -Ec "^/lib/test/[.]region/[0-9]+/$processor$")" = 2
-            output=$(bin/kvlang run "$loops" /lib/test --statistics 2>&1)
+            output=$(bin/kvlang run "$loops" --statistics /lib/test 2>&1)
             grep -Fx "$1" <<<"$output"
             if grep -F 'backedges=' <<<"$output"; then exit 1; fi
           }
@@ -1613,7 +1612,7 @@ jobs:
           check_map_loops 'bintree: nodes = 127'
           sed 's/__SCALE__/5/g' "$cases"/k_nucleotide/k_nucleotide.kv | bin/kvlanglayout /dev/stdin "$loops"
           bin/v9 compile "$loops" /lib/test | grep -Fx "/lib/test/.region/17/$processor"
-          output=$(bin/kvlang run "$loops" /lib/test --statistics 2>&1)
+          output=$(bin/kvlang run "$loops" --statistics /lib/test 2>&1)
           grep -Fx 'knuc: A = 80 C = 70 G = 90 T = 85' <<<"$output"
           test "$(grep -c 'backedges=' <<<"$output")" = 1
           grep -F 'backedges=5' <<<"$output"
@@ -1624,7 +1623,7 @@ jobs:
             artifact=$(bin/v9 compile "$loops" /lib/test)
             grep -Fx "/lib/test/.region/6/$processor" <<<"$artifact"
             grep -Fx "/lib/test/.region/26/$processor" <<<"$artifact"
-            statistics=$(bin/kvlang run "$loops" /lib/test --statistics 2>&1)
+            statistics=$(bin/kvlang run "$loops" --statistics /lib/test 2>&1)
             if grep -F 'backedges=' <<<"$statistics"; then exit 1; fi
             entry="${artifact##*/lib/}"
             pending=$("$RUNNER_TEMP/launchrwkernel" "$loops" "${entry%/"$processor"}")
@@ -1770,10 +1769,8 @@ jobs:
                   }
               }
           }
-          def mixed_numbers() -> () {
-              result:float64 = _add(1, 2.5)
-          }
           SOURCE
+          if echo 'def mixed_numbers() -> () { result:float64 = _add(1, 2.5) }' | bin/kvlanglayout /dev/stdin "$store"; then exit 1; fi
           test "$(bin/kvlang run "$store" /lib/check_numbers)" = '-42 -9 17.0 3.25'
           test "$(bin/kvlang run "$store" /lib/check_strings)" = 'abca 北京🌱 广州'
           test "$(bin/kvlang run "$store" /lib/check_slots)" = '11 22 false true 北京🌱 3'
@@ -1786,7 +1783,7 @@ jobs:
           bin/v9 compile "$store" /lib/unbounded_index | grep -F '/lib/unbounded_index/.region/'
           if bin/kvlang run "$store" /lib/invalid_read; then exit 1; fi
           bin/v9 compile "$store" /lib/invalid_read
-          for invalid in invalid_index invalid_read invalid_write unbounded_index mixed_numbers; do
+          for invalid in invalid_index invalid_read invalid_write unbounded_index; do
             if bin/kvlang run "$store" "/lib/$invalid"; then exit 1; fi
           done
           python3 -B - <<'PY'
@@ -1818,7 +1815,10 @@ jobs:
               result = command("bin/v9","check",store,path,"--statistics","-fdiagnostics-format=json")
               return [json.loads(line) for line in result.stderr.splitlines()]
           summary = statistics("/lib/")[-1]
-          assert summary == {"level":"summary","compute":48,"slot":34,"host":25}, summary
+          implementations = [path.read_text() for path in sources]
+          host = sum("HostCall" in source for source in implementations)
+          slot = sum("RWKernelCall" in source for source in implementations)
+          assert summary == {"level":"summary","compute":len(sources)-host-slot,"slot":slot,"host":host}, summary
           command("bin/kvlanglayout", "stdlib/print.kv", store)
           layout(r"""def relay_values(*int64 #first, *[]bit... #tail) -> () {
               println(*first, *tail...)
@@ -1852,15 +1852,15 @@ jobs:
               duration:elapsed = 23
               write_times(1, duration)
           }""")
-          paused = command("bin/kvlang","run",store,"/lib/write_values","--pauseafterinstructions=4")
-          assert "paused vid=1" in paused.stderr and not paused.stdout, paused
+          paused = command("bin/kvlang","run",store,"--pauseafterinstructions=4","/lib/write_values")
+          assert paused.stderr == "paused vid=1\n" and not paused.stdout, paused
           key = "/vthread/@uint64:1/@uint32:1/x"
-          command("bin/kvlang","run",store,"/lib/replace_value","--write="+key)
+          command("bin/kvlang","call",store,"/lib/replace_value","--write="+key)
           first = command("bin/kvlang","resume",store,"1","--pauseafterinstructions=1")
-          assert "paused vid=1" in first.stderr and first.stdout == "93 41 93\n", first
+          assert first.stderr == "paused vid=1\n" and first.stdout == "93 41 93\n", first
           expected = "\n7\nleftright3::true::中文::1.25!\n[1,2,3] [1.25,1.25,1.25,1.25] []\n"
           assert command("bin/kvlang","resume",store,"1").stdout == expected
-          assert command("bin/kvlang","run",store,"/lib/println","--read="+key,"--read="+key).stdout == "93 93\n"
+          assert command("bin/kvlang","call",store,"/lib/println","--read="+key,"--read="+key).stdout == "93 93\n"
           for entry, callee in (("unsupported_value", "println"), ("unsupported_tail", "write_times")):
               failed = subprocess.run(["bin/kvlang","run",store,"/lib/"+entry],capture_output=True,text=True)
               assert failed.returncode and not failed.stdout and f"/lib/{callee}/.text/[1,0]" in failed.stderr, failed
@@ -1892,9 +1892,12 @@ jobs:
                                       input="def bad() -> () { "+invalid+" }")
               assert failed.returncode and "layout failed" in failed.stderr, (invalid,failed)
           for index in (-1,3):
-              layout("def outside() -> () {\n a:[]int64 = [1,2,3]\n println(a["+str(index)+"])\n}")
+              literal = f"def outside() -> () {{ a:[3]int64 = [1,2,3]\n println(a[{index}]) }}"
+              failed = subprocess.run(["bin/kvlanglayout","/dev/stdin",store], text=True, capture_output=True, input=literal)
+              assert failed.returncode and "out of range for axis" in failed.stderr, failed
+              layout(f"def outside() -> () {{ a:[]int64 = [1,2,3]\n i:int64 = {index}\n println(a[i]) }}")
               failed = subprocess.run(["bin/kvlang","run",store,"/lib/outside"], text=True, capture_output=True)
-              assert failed.returncode and not failed.stdout and "/lib/outside/.text/[2,0]" in failed.stderr, failed
+              assert failed.returncode and not failed.stdout and "/lib/outside/.text/[3,0]" in failed.stderr, failed
           layout("""def reshape(*int64 #rows) -> (*[+]int64 #data) {
             *data = ndarray/_reshape(*rows,3)
           }
@@ -2158,7 +2161,7 @@ jobs:
           shutil.copy2("bin/kvlang",runtime)
           (work / "lib").symlink_to(Path("lib").resolve(),target_is_directory=True)
           def observe(*options):
-              return command(runtime,"run",store,"/lib/test","--statistics",*options)
+              return command(runtime,"run",store,"--statistics",*options,"/lib/test")
           cold = observe()
           assert cold.stdout == "30\n" and "backedges=30\n" in cold.stderr
           hot = observe("--hot=3")
@@ -2238,6 +2241,26 @@ jobs:
           folder = work / "test"
           folder.mkdir()
           (folder/"source").write_bytes(b"abcdef")
+          (work/"empty").touch()
+          layout("def show_file_bytes([]uint8 /file_bytes) -> () { print(/file_bytes) }")
+          for filename, start, length, error, content in (
+              (work/"empty", 0, 2, 0, ""),
+              (folder/"source", 6, 3, 0, ""),
+              (folder/"source", 7, 3, 0, ""),
+              (folder/"source", 1, 0, 0, ""),
+              (folder/"source", 4, 9, 0, "ef"),
+              (folder/"missing", 0, 4, errno.ENOENT, "ef"),
+              (folder, 0, 4, errno.EISDIR, "ef"),
+              (folder/"source", -1, 4, errno.EINVAL, "ef"),
+              (folder/"source", 0, -1, errno.EINVAL, "ef"),
+          ):
+              layout(f'def read_file_bytes() -> (*[]uint8 #data) {{ *data = networld/fs/_read("{filename}", {start}, {length}) }}')
+              result = subprocess.run(["bin/kvlang", "call", store, "/lib/read_file_bytes", "--write=/file_bytes"],
+                                      text=True, capture_output=True, timeout=20)
+              assert result.returncode == int(bool(error)), result
+              if error:
+                  assert os.strerror(error) in result.stderr, result
+              assert command("bin/kvlang", "run", store, "/lib/show_file_bytes").stdout == content
           layout(r"""def test() -> () {
            status:int64 = networld/fs/_rename("DIR/source","DIR/destination\0suffix")
           }""".replace("DIR",str(folder)))
@@ -2298,14 +2321,14 @@ jobs:
           for data, expected in (("", ""), ("\n", "\n"), ("a\0b\r\n\n好", "a\0b\n\n好\n")):
               result = command("bin/kvlang","run",store,"/lib/streams",source=data)
               assert result.stdout == expected, result
-              assert re.fullmatch(r"vid=\d+\nerror9\| true 消息\n7,9.25;", result.stderr), result
+              assert result.stderr == "error9| true 消息\n7,9.25;", result
           invalid = subprocess.run(["bin/kvlang","run",store,"/lib/pair"],input=b"\xff\n",capture_output=True,timeout=20)
           assert invalid.returncode and not invalid.stdout and b"[invalid-encoding]" in invalid.stderr, invalid
           reader, writer = os.pipe()
           with os.fdopen(reader, "rb") as lines:
               with os.fdopen(writer, "wb") as output:
                   output.write(b"one\ntwo\n")
-              paused = subprocess.run(["bin/kvlang","run",store,"/lib/pair","--pauseafterinstructions=1"],
+              paused = subprocess.run(["bin/kvlang","run",store,"--pauseafterinstructions=1","/lib/pair"],
                                       stdin=lines, text=True, capture_output=True, check=True, timeout=20)
               identifier = re.search(r"paused vid=(\d+)", paused.stderr)[1]
               result = subprocess.run(["bin/kvlang","resume",store,identifier],
@@ -2318,7 +2341,7 @@ jobs:
            (/lib/, result:[]char/utf32) = install("def installed() -> () { println(42) }")
            print(result)
           }""")
-          paused = command("bin/kvlang", "run", store, "/lib/prepare", "--pauseafterinstructions=1")
+          paused = command("bin/kvlang", "run", store, "--pauseafterinstructions=1", "/lib/prepare")
           identifier = paused.stderr.split("vid=")[1].split()[0]
           assert command("bin/kvlang", "resume", store, identifier).stdout == ""
           assert command("bin/kvlang", "run", store, "/lib/installed").stdout == "42\n"
@@ -2335,10 +2358,10 @@ jobs:
           for compiled in (False, True):
               if compiled:
                   command("bin/v9", "compile", store, "/lib/sum_fixed_keys")
-              command("bin/kvlang", "run", store, "/lib/sum_fixed_keys", "--read=/matrix/@[2]int32:1,-2", "--write=/last")
+              command("bin/kvlang", "call", store, "/lib/sum_fixed_keys", "--read=/matrix/@[2]int32:1,-2", "--write=/last")
               assert command("bin/kvlang", "run", store, "/lib/print_fixed_keys").stdout == "42 25\n"
           for key in ("/65", "/@int64:65", "/sum"):
-              invalid = subprocess.run(["bin/kvlang", "run", store, "/lib/sum_fixed_keys", "--read=/65", "--write="+key], capture_output=True)
+              invalid = subprocess.run(["bin/kvlang", "call", store, "/lib/sum_fixed_keys", "--read=/65", "--write="+key], capture_output=True)
               assert invalid.returncode and b"Invalid argument" in invalid.stderr, invalid
           layout(Path("tutorial/cpu/14-networld/01-exec.kv").read_text())
           assert run().stdout=="hello from child\nok= 0\nseven= 7\nmissing= 127\nFOO=bar123\nwithenv= 0\n"
@@ -2434,7 +2457,7 @@ jobs:
               assert failed.returncode and "/lib/map/append/.text/[1,0]" in failed.stderr, failed
               thread = re.search(r"vid=(\d+)", failed.stderr)[1]
               members = f"/vthread/@uint64:{thread}/@uint32:1/members/"
-              assert command("bin/kvlang","run",store,"/lib/inspect","--read="+members).stdout == "3 7 18\n"
+              assert command("bin/kvlang","call",store,"/lib/inspect","--read="+members).stdout == "3 7 18\n"
           store = "shm://" + str(work / "ndarray")
           command("bin/rwkernellayout", store, "clang", *sources)
           command("bin/kvlanglayout", "stdlib/print.kv", store)
@@ -2463,8 +2486,8 @@ jobs:
                       result = command("bin/v9","compile",store,"/lib/metadata_"+kind)
                       assert "/lib/_metadata_"+kind+"/cpu/" in result.stdout
                   keys = ["/rows", "/columns", "/count", "/size"]
-                  command("bin/kvlang","run",store,"/lib/metadata_"+kind,"--read=/"+kind,*("--write="+key for key in keys))
-                  result = command("bin/kvlang","run",store,"/lib/println",*("--read="+key for key in keys))
+                  command("bin/kvlang","call",store,"/lib/metadata_"+kind,"--read=/"+kind,*("--write="+key for key in keys))
+                  result = command("bin/kvlang","call",store,"/lib/println",*("--read="+key for key in keys))
                   assert result.stdout == f"2 3 6 {6*width}\n", (kind, result)
           layout("""def write(*int64 #row) -> (*[+]int64 #array) {
               (*array)[*row,1] = 9
@@ -2495,7 +2518,7 @@ jobs:
                       head = subprocess.run(["bin/kvspace","head",key],env={**os.environ,"KVSPACE":store},capture_output=True,text=True,check=True)
                       assert head.stdout.strip() == key+"\t(nil)", head
                   else:
-                      assert command("bin/kvlang","run",store,"/lib/println","--read="+key).stdout == "[0,0,0,9]\n"
+                      assert command("bin/kvlang","call",store,"/lib/println","--read="+key).stdout == "[0,0,0,9]\n"
           store = "shm://" + str(work / "stack")
           command("bin/rwkernellayout", store, "clang", *sources)
           command("bin/kvlanglayout", "stdlib/print.kv", store)
@@ -2521,7 +2544,7 @@ jobs:
               nested()
               print(vthread/_vid(), " ", vthread/_stackid())
           }""")
-          paused = command("bin/kvlang", "run", store, "/lib/test", "--pauseafterinstructions=3")
+          paused = command("bin/kvlang", "run", store, "--pauseafterinstructions=3", "/lib/test")
           assert "paused vid=1" in paused.stderr and not paused.stdout
           resumed = command("bin/kvlang", "resume", store, "1").stdout
           assert resumed.startswith("1 2 /vthread/@uint64:1/@uint32:2/ 42 8 9\nvthread 1 status=host frames=2\n"), resumed
@@ -2535,6 +2558,88 @@ jobs:
               source = "def invalid() -> () { stack:[]char/utf32 = kvlang/_printstack(" + value + ") }"
               result = subprocess.run(["bin/kvlanglayout", "/dev/stdin", store], input=source, text=True, capture_output=True)
               assert result.returncode and "to uint64" in result.stderr, result
+          layout("""def arguments(*'[int64]'[]char/utf32 #values) -> (*uint8 #code) {
+              count:int64 = kvspace/_listlen(*values/)
+              println(count)
+              index:int64 = 0
+              while (index < count) {
+                  word:[]char/utf32 = (*values)/{index}
+                  println(word)
+                  index = index + 1
+              }
+              stdio/printerror("warning")
+              *code = 255
+          }
+          def finish() -> (*uint8 #code) {
+              *code = 7
+              *code = 23
+          }
+          def fail_after_write() -> (*uint8 #code) {
+              *code = 7
+              _assert(false)
+          }
+          def fixed_arguments(int64 /seed, *'[int64]'[]char/utf32 #values) -> (int64 /length, *uint8 #code) {
+              /length = /seed + kvspace/_listlen(*values/)
+              *code = 4
+          }
+          def wrong_status() -> (*int64 #code) { *code = 1 }
+          /seed:int64 = 10
+          /words/:'[int64]'[]char/utf32 = {"fixed"}
+          """)
+          command("bin/kvlang", "run", store, "/lib/init")
+          def reported(operation, *options, code, state):
+              with tempfile.TemporaryFile() as report:
+                  descriptor = report.fileno()
+                  flag = f"--executionreportdescriptor={descriptor}"
+                  parameters = [flag, *options] if operation == "run" else [*options, flag]
+                  result = subprocess.run(["bin/kvlang", operation, store, *parameters], pass_fds=(descriptor,),
+                                          capture_output=True, timeout=20)
+                  report.seek(0)
+                  started, completed = report.read().decode().splitlines()
+              identifier = re.fullmatch(r"started (\d+)", started)[1]
+              expected = f"{state} {identifier}" + (f" {code}" if state == "done" else "")
+              assert result.returncode == code and completed == expected, (result, completed)
+              return identifier, result
+          words = ["--read=/key", "--write=/output", "--statistics", "--pauseafterinstructions=0", "--hot=1",
+                   "--executionreportdescriptor=1", "--", "", "_", "/lib/test", "two words", "中文🍵"]
+          for compiled in (False, True):
+              if compiled:
+                  command("bin/v9", "compile", store, "/lib/", "--rwfunc-only")
+              for values in ([], words):
+                  identifier, paused = reported("run", "--pauseafterinstructions=0", "/lib/arguments", *values,
+                                                code=0, state="paused")
+                  assert paused.stdout == paused.stderr == b""
+                  resumed, result = reported("resume", identifier, code=255, state="done")
+                  expected = "\n".join([str(len(values)), *values, ""]).encode()
+                  assert resumed == identifier and result.stdout == expected and result.stderr == b"warning", result
+              identifier, paused = reported("call", "/lib/arguments", "--read=/words/", "--write=/result",
+                                            "--pauseafterinstructions=0", code=0, state="paused")
+              result = command("bin/kvlang", "resume", store, identifier)
+              assert result.stdout == "1\nfixed\n" and result.stderr == "warning", result
+              assert command("bin/kvlang", "call", store, "/lib/println", "--read=/result").stdout == "255\n"
+              reported("run", "/lib/fixed_arguments", "a", "b", code=4, state="done")
+              assert command("bin/kvlang", "call", store, "/lib/println", "--read=/length").stdout == "12\n"
+              for name, state, code in (("finish", "done", 23), ("fail_after_write", "error", 1)):
+                  identifier, paused = reported("run", "--pauseafterinstructions=1", "/lib/" + name, code=0, state="paused")
+                  key = f"/vthread/@uint64:{identifier}/@[2]int32:0,1"
+                  assert command("bin/kvlang", "call", store, "/lib/println", "--read="+key).stdout == "7\n"
+                  resumed, result = reported("resume", identifier, code=code, state=state)
+                  assert resumed == identifier and not result.stdout and b"vid=" not in result.stderr, result
+                  assert (b"[assertion-failed]" in result.stderr) == (state == "error")
+          identifier, paused = reported("run", "--pauseafterinstructions=0", "/lib/finish", code=0, state="paused")
+          receiver, sender = os.pipe()
+          os.close(receiver)
+          with os.fdopen(sender, "wb"):
+              broken = subprocess.run(["bin/kvlang", "resume", store, identifier, f"--executionreportdescriptor={sender}"],
+                                      pass_fds=(sender,), capture_output=True, timeout=20)
+              assert broken.returncode == 1 and not broken.stdout, broken
+          reported("resume", identifier, code=23, state="done")
+          for parameters, error in ((["/lib/wrong_status"], b"[program-signature]"),
+                                    (["/lib/arguments", b"\xff"], b"[invalid-encoding]"),
+                                    (["--executionreportdescriptor=2", "/lib/arguments"], b"invalid option"),
+                                    (["--read=/words/", "/lib/arguments"], b"invalid option")):
+              result = subprocess.run(["bin/kvlang", "run", store, *parameters], capture_output=True, timeout=20)
+              assert result.returncode and not result.stdout and error in result.stderr, result
           command("bin/kvlanglayout", "stdlib/kvlang/kvlangbrief.kv", store)
           command("bin/kvlang", "run", store, "/lib/kvlang/init")
           layout("print(/lib/kvlang/kvlangbrief)")
@@ -2679,7 +2784,7 @@ jobs:
                   layout(optional_loop.replace("if (!ignore) { *answer = total }","") if omit else optional_loop)
                   for compiled in [False, True]:
                       if compiled: assert "/lib/scan/.region/" in compile_code("scan")
-                      result = subprocess.run(["bin/kvlang","run",store,"/lib/exercise","--statistics"], text=True, capture_output=True)
+                      result = subprocess.run(["bin/kvlang","run",store,"--statistics","/lib/exercise"], text=True, capture_output=True)
                       assert ("backedges=" in result.stderr) != compiled, result
                       expected = "11 13" if omit else "0 24"
                       assert not result.returncode and result.stdout == f"56\n0\n24\n{expected}\n", result
@@ -2710,7 +2815,7 @@ jobs:
               """)
               for compiled in [False, True]:
                   if compiled: assert "/lib/accumulate_slots/.region/" in compile_code("accumulate_slots")
-                  result = subprocess.run(["bin/kvlang","run",store,"/lib/bound","--statistics"], text=True, capture_output=True)
+                  result = subprocess.run(["bin/kvlang","run",store,"--statistics","/lib/bound"], text=True, capture_output=True)
                   assert not result.returncode and result.stdout == "4\n5\n0\n17 true\n", result
                   assert ("backedges=" in result.stderr) != compiled, result
                   assert execute("empty_loop") == "0\ntrue"
@@ -2941,9 +3046,10 @@ jobs:
                   assert failed.returncode and "/lib/read_missing/.text/[1,0]" in failed.stderr and "[unbound-parameter]" in failed.stderr, failed
               with tempfile.TemporaryDirectory() as folder:
                   numbers = "shm://"+folder+"/numbers"
-                  command("bin/rwkernellayout",numbers,"clang","rwkernel/stdio/_write.c","rwkernel/stdio/_writeerror.c",*sorted(Path("rwkernel").glob("_*.c")))
+                  command("bin/rwkernellayout",numbers,"clang","rwkernel/stdio/_write.c","rwkernel/stdio/_writeerror.c",
+                          "rwkernel/ndarray/_at.c","rwkernel/ndarray/_set.c","rwkernel/xvalue/_bodylen.c",*sorted(Path("rwkernel").glob("_*.c")))
                   command("bin/kvlanglayout", "stdlib/print.kv", numbers)
-                  command("bin/kvlanglayout","/dev/stdin",numbers,source="""def arithmetic(*float64 #a, *float64 #b) -> (*float64 #difference,*float64 #quotient,*float64 #negative) {
+                  numeric_source = """def arithmetic(*float64 #a, *float64 #b) -> (*float64 #difference,*float64 #quotient,*float64 #negative) {
                       *difference = *a - *b
                       *quotient = *a ÷ *b
                       *negative = _neg(*a)
@@ -2955,6 +3061,42 @@ jobs:
                       *atmost = *a <= *b
                       *greater = *a > *b
                       *atleast = *a >= *b
+                  }
+                  def single(*float32 #x, *float32 #y, *float32 #z) -> (*float32 #rounded, *float32 #separate, *float32 #quotient,
+                      *float32 #negative, *int64 #width, *float64 #wide, *int64 #whole) {
+                      *rounded = _add(*x, 1.0) - *x
+                      *separate = *y × *z - 1.0
+                      *quotient = *x ÷ *y
+                      *negative = -*y
+                      *width = xvalue/_bodylen(*x)
+                      *wide = _float64(*y)
+                      *whole = _int64(*y)
+                  }
+                  def dot(*[3]float32 #a, *[3]float32 #b) -> (*float32 #result) {
+                      total:float32 = 0.0
+                      index:int64 = 0
+                      while (index < 3) {
+                          total = total + (*a)[index] × (*b)[index]
+                          index = index + 1
+                      }
+                      *result = total
+                  }
+                  def single_test() -> () {
+                      a:[3]float32 = [1.5, 2.5, -3.5]
+                      b:[3]float32 = [4.0, 1.0, 2.0]
+                      x:float32 = 16777216.0
+                      y:float32 = 1.00000011920928955078125
+                      z:float32 = 0.99999988079071044921875
+                      first:float32, second:float32, quotient:float32, negative:float32, width:int64, wide:float64, whole:int64 = single(x,y,z)
+                      println(_float64(dot(a,b)),_float64(first),_float64(second),_float64(quotient),_float64(negative),width,wide,whole)
+                      zero:float32 = 0.0
+                      invalid:float32 = zero ÷ zero
+                      eq:bool,ne:bool,lt:bool,le:bool,gt:bool,ge:bool = single_compare(-zero,zero)
+                      println(eq,ne,lt,le,gt,ge)
+                      eq,ne,lt,le,gt,ge = single_compare(invalid,z)
+                      println(eq,ne,lt,le,gt,ge)
+                      eq,ne,lt,le,gt,ge = single_compare(y,z)
+                      println(eq,ne,lt,le,gt,ge)
                   }
                   def checked_cast(*float64 #number) -> (*float64 #result) {
                       integer:int64 = _int64(*number)
@@ -2976,15 +3118,22 @@ jobs:
                       println(equal,ne,lt,le,gt,ge)
                       equal,ne,lt,le,gt,ge = compare(9.0,0.0)
                       println(equal,ne,lt,le,gt,ge)
-                  }""")
+                  }"""
+                  compare = numeric_source[numeric_source.index("def compare("):numeric_source.index("def single(")]
+                  command("bin/kvlanglayout","/dev/stdin",numbers,source=numeric_source + "\n" + compare.replace("compare(", "single_compare(").replace("float64","float32"))
                   expected = """1.5 1.75 -3.5
           true false false true false true
           false true false false false false
           false true false false true true"""
-                  for stage in [(), ("_sub","_neg","_div","_eq","_neq","_lt","_le","_gt","_ge"), ("arithmetic","compare")]:
+                  single_expected = "1.5 0.0 0.0 16777214.0 -1.0000001192092896 4 1.0000001192092896 1\n" + expected.split("\n",1)[1]
+                  for stage in [(), ("_add","_sub","_mul","_neg","_div","_eq","_neq","_lt","_le","_gt","_ge"),
+                                ("arithmetic","compare","single","single_compare","dot")]:
                       for target in stage:
-                          command("bin/v9","compile",numbers,"/lib/"+target)
+                          key = command("bin/v9","compile",numbers,"/lib/"+target,"-Werror=partial-fusion")
+                          assert key == "/lib/_" + target.lstrip("_") + "/" + processor, key
                       assert command("bin/kvlang","run",numbers,"/lib/test") == expected
+                      actual = command("bin/kvlang","run",numbers,"/lib/single_test")
+                      assert actual == single_expected, actual
                   for compiled in (False, True):
                       if compiled: command("bin/v9","compile",numbers,"/lib/checked_cast")
                       assert float(command("bin/kvlang","run",numbers,"/lib/finite")) == -3
@@ -3024,7 +3173,7 @@ jobs:
                       entry=Path(folder)/"change.c"
                       headers=entry.parent/"helpers"
                       headers.mkdir()
-                      entry.write_text(Path("rwkernel/_neg.c").read_text().splitlines()[0].replace("_neg(","demo/_change(").replace("int64|float64","int64")+'\n# include "helpers/first.h"\nuint64_t rwkernel_change(uint64_t value) { return value + amount; }\n')
+                      entry.write_text(Path("rwkernel/_abs.c").read_text().splitlines()[0].replace("_abs(","demo/_change(")+'\n# include "helpers/first.h"\nuint64_t rwkernel_change(uint64_t value) { return value + amount; }\n')
                       (headers/"first.h").write_text('#if 0\n#include "second.h"\n#endif\n# include\t"second.h"\n')
                       (headers/"second.h").write_text(f'#define amount {amount}\n')
                       command("bin/rwkernellayout",store,"clang",entry)
@@ -3110,7 +3259,7 @@ jobs:
               for compiled in (False, True):
                   if compiled:
                       assert compile_code("sum_state") == f"/lib/sum_state/.region/4/{processor}"
-                  result = subprocess.run(["bin/kvlang","run",store,"/lib/exercise_state","--statistics"],check=True,text=True,capture_output=True)
+                  result = subprocess.run(["bin/kvlang","run",store,"--statistics","/lib/exercise_state"],check=True,text=True,capture_output=True)
                   assert result.stdout == "15\n0\n0\n15 0\n" and ("backedges=5" in result.stderr) != compiled, result
                   for name, reason in (("uninitialized_read","No such file"),("unbound_read","[unbound-parameter]")):
                       failed = subprocess.run(["bin/kvlang","run",store,"/lib/"+name],text=True,capture_output=True)
@@ -3273,7 +3422,7 @@ jobs:
                   println(value)
               }""")
               def check_effects():
-                  result = subprocess.run(["bin/kvlang","run",store,"/lib/effects","--pauseafterinstructions=2"],
+                  result = subprocess.run(["bin/kvlang","run",store,"--pauseafterinstructions=2","/lib/effects"],
                                           text=True,capture_output=True,check=True)
                   identifier = re.search(r"paused vid=(\d+)", result.stderr)[1]
                   assert command("bin/kvlang","resume",store,identifier) == "31\n35\n11\n11\n6"
@@ -3769,7 +3918,7 @@ jobs:
                   command("bin/kvlanglayout",f"tutorial/cpu/08-leetcode/{file}.kv",store)
                   assert execute().split() == expected.split()
                   assert compile_code(name).startswith(f"/lib/{name}/.region/")
-                  result = subprocess.run(["bin/kvlang","run",store,"/lib/test","--statistics"],capture_output=True,text=True,check=True)
+                  result = subprocess.run(["bin/kvlang","run",store,"--statistics","/lib/test"],capture_output=True,text=True,check=True)
                   assert result.stdout.split() == expected.split() and f"/lib/{name}/" not in result.stderr
               layout("""def Collection/ { values/:'int64'int64 = {} }
               def update(*int64 #delta) -> (optional *Collection/ #data) {
@@ -4145,7 +4294,7 @@ jobs:
                   *second = *one - *two
               }""")
               def bound(name, *options, success=True):
-                  return command("bin/kvlang","run",store,"/lib/" + name,*options,success=success)
+                  return command("bin/kvlang","call",store,"/lib/" + name,*options,success=success)
               source = "/case/@int32:1"
               destination = "/case/@int64:1"
               bound("make_value", "--write=" + source)
@@ -4336,7 +4485,7 @@ jobs:
                       identifier = re.search(r"vid=(\d+)", failure.stderr)[1]
                       attributes = command("bin/kvspace", "attr", f"/vthread/@uint64:{identifier}/@uint32:1/x")
                       assert "data=" + original.encode().hex() in attributes, attributes
-                  result = subprocess.run(["bin/kvlang", "run", store, "/lib/change_representation", "--pauseafterinstructions=1"],
+                  result = subprocess.run(["bin/kvlang", "run", store, "--pauseafterinstructions=1", "/lib/change_representation"],
                                           text=True, capture_output=True, check=True)
                   identifier = re.search(r"paused vid=(\d+)", result.stderr)[1]
                   assert command("bin/kvlang", "resume", store, identifier) == "2.0\n4607182418800017408"

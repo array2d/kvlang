@@ -1,7 +1,7 @@
 import { defineConfig, type Plugin } from "vite";
 import { execSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import extension from "../extensions/kvlang/package.json";
 
@@ -47,25 +47,14 @@ function git(cmd: string, fallback: string): string {
   }
 }
 
-function countFiles(dir: string, ext: string): number {
-  let n = 0;
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const p = join(dir, entry.name);
-    if (entry.isDirectory()) n += countFiles(p, ext);
-    else if (entry.name.endsWith(ext)) n++;
-  }
-  return n;
-}
+const tutorial = join(REPO, "tutorial");
 
-function countAnchoredTutorials(dir: string): number {
-  let n = 0;
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const p = join(dir, entry.name);
-    if (entry.isDirectory()) n += countAnchoredTutorials(p);
-    else if (entry.name.endsWith(".kv") && readFileSync(p, "utf8").includes("// 期望输出"))
-      n++;
-  }
-  return n;
+function files(directory: string, extension: string): string[] {
+  return readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) return files(path, extension);
+    return entry.isFile() && entry.name.endsWith(extension) ? [path] : [];
+  });
 }
 
 let cached: Record<string, string> | null = null;
@@ -75,12 +64,15 @@ function info(): Record<string, string> {
   const version = git("git describe --tags --abbrev=0", "dev");
   const date =
     version === "dev" ? "dev" : git(`git log -1 --format=%cs ${version}`, "dev");
+  const examples = files(tutorial, ".kv").map(path =>
+    [relative(tutorial, path).split(sep).join("/"), readFileSync(path, "utf8")]);
   cached = {
     KVSPACE_PROJECTS: projects.map(([name, href]) => `<a href="${href}">${name}</a>`).join(""),
     VERSION: version,
     DATE: date,
-    SPEC_COUNT: String(countFiles(join(REPO, "stdlib/kvlang/spec"), ".kv")),
-    TUTORIAL_COUNT: String(countAnchoredTutorials(join(REPO, "tutorial/cpu")) + countAnchoredTutorials(join(REPO, "tutorial/cuda"))),
+    SPEC_COUNT: String(files(join(REPO, "stdlib/kvlang/spec"), ".kv").length),
+    TUTORIAL_COUNT: String(examples.length),
+    TUTORIAL_FILES: JSON.stringify(examples).replaceAll("<", "\\u003c"),
   };
   return cached;
 }
@@ -88,6 +80,15 @@ function info(): Record<string, string> {
 function kvInfo(): Plugin {
   return {
     name: "kv-info",
+    configureServer(server) {
+      server.watcher.add(tutorial);
+      server.watcher.on("all", (_, path) => {
+        if (path.startsWith(tutorial + sep) && path.endsWith(".kv")) {
+          cached = null;
+          server.ws.send({ type: "full-reload" });
+        }
+      });
+    },
     transformIndexHtml(html) {
       const map = info();
       return Object.entries(map).reduce(
@@ -111,6 +112,8 @@ export default defineConfig({
         stdlib: resolve(SITE, "stdlib/index.html"),
         runtimes: resolve(SITE, "runtimes/index.html"),
         zhRuntimes: resolve(SITE, "zh/runtimes/index.html"),
+        tutorial: resolve(SITE, "tutorial/index.html"),
+        zhTutorial: resolve(SITE, "zh/tutorial/index.html"),
         kvtree: resolve(SITE, "kvtree/index.html"),
         zhKvtree: resolve(SITE, "zh/kvtree/index.html"),
         benchmarks: resolve(SITE, "benchmarks/index.html"),

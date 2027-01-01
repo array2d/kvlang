@@ -267,6 +267,12 @@ Function Library::function(const string &name) const {
     string base = "/lib/" + name;
     string key = base + "/.src";
     if (!find(key)) throw Unsupported("no rwfunc source declaration", key, "missing-rwfunc");
+    const auto &target = definition(base + "/.target");
+    result.requiresArtifact = !target.first.empty();
+    if (result.requiresArtifact && (target.first != "[]char/utf8" ||
+        !rwkernel_matches_architecture(RWKERNEL_CPU_ARCHITECTURE, target.second.data(), target.second.size())))
+        throw Unsupported(name + " requires " + target.second + ", v9 targets " RWKERNEL_CPU_ARCHITECTURE,
+                          base + "/.target", "unsupported-architecture");
     result.ctime = diagnostics.times[base] = ctime(name);
     const auto &source = definition(key);
     if (source.first != "[]char/utf8") throw Failure("expected []char/utf8", "invalid-source", key);
@@ -354,6 +360,8 @@ void Library::verifyPositions(const Function &function) const {
             }
             if (type == "bool" && data.size() == 1 && uint8_t(data[0]) <= 1)
                 return {"", type, uint8_t(data[0])};
+            if (type == "float32" && data.size() == 4)
+                return {"", type, number<uint32_t>(data)};
             if ((type == "int64" || type == "float64") && data.size() == 8)
                 return {"", type, number<uint64_t>(data)};
             if (scalar(type)) throw runtime_error(instructionKey(name, row, column) + ": malformed scalar");

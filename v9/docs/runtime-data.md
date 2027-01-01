@@ -115,7 +115,7 @@ int compile_positive_part(LayoutLibrary *library) {
 
 ## C 实现和签名
 
-独立 C 文件首行写 `def` 签名，默认架构为 `cpu`。源文件 `rwkernel/_max.c` 声明 `def _max(int64 #left, int64 #right) -> (int64 #result)`，实现符号为 `rwkernel_max`。使用内联形式时，在定义块内写 `c = r#"…"#`。同一调用名先按目标架构的完整路径段取最长匹配，再检查实现语言与调度类别。若读写码已绑定其他设备，v9 保留调用边界。当前编译链覆盖 C 源码，尚未把任意共享库或静态库的函数路径当作可调用入口。
+独立 C 文件首行写 `def` 签名，默认架构为 `cpu`。源文件 `rwkernel/_max.c` 声明 `def _max(int64 #left, int64 #right) -> (int64 #result)`，实现符号为 `rwkernel_max`。同一调用名先按目标架构的完整路径段取最长匹配，再检查实现语言与调度类别。若读写码已绑定其他设备，v9 保留调用边界。当前编译链覆盖 C 源码，尚未把任意共享库或静态库的函数路径当作可调用入口。
 
 | 调度类别，按名称升序 | 处理方式 |
 | --- | --- |
@@ -141,7 +141,7 @@ int compile_positive_part(LayoutLibrary *library) {
 
 `/lib/math/_sum/cpu/x86_64` 和 `/lib/math/_sum/gpu/sm_75` 可以同时存在。短路径只保留设备类别和架构末段。发布者先写入产物，再用 `/lib/math/_sum/.isa` 选定完整架构。runtimec3 核对该值、产物的属性 3 和实际设备，三者一致才发射。切换目标或重新发布后，下一次调用重新装载。v9 拒绝覆盖短路径相同、完整架构不同的产物。
 
-局部融合以普通函数和入口行定位。例如 `/lib/math/foo/.region/3/cpu/aarch64` 的选择键是 `/lib/math/foo/.region/3/.isa`。同一命名规则可表达 `/lib/math/foo/.region/3/gpu/sm_75`。目前 v9 只编译 CPU 代码，CUDA 发射仅支持独立读写码。
+局部融合以普通函数和入口行定位。例如 `/lib/math/foo/.region/3/cpu/aarch64` 的选择键是 `/lib/math/foo/.region/3/.isa`。同一命名规则可表达 `/lib/math/foo/.region/3/gpu/sm_75`。v9 只编译 CPU 代码。具有 `on gpu/nvidia` 约束的普通函数可由 [TVM 实验编译器](../../workspace/676/tvm/README.md#on) 发布整个函数的 CUDA 读写码。
 
 ### 在 NVIDIA GPU 上验证
 
@@ -153,7 +153,7 @@ cmake --build build/runtimec3 --target test_cuda
 ctest --test-dir build/runtimec3 -R '^cuda$' --output-on-failure
 ```
 
-[测试](../../runtimec3/rwkernellaunch/tests/cuda.cu) 用 `nvcc --cubin` 编译手写的 `_sum`。测试宿主把设备二进制、签名和来源时间写入 KVSpace，再将 `.isa` 设为设备的完整架构。RTX 2060 对应 `gpu/nvidia/turing/sm_75`。同一段 KVLang 代码调用 `math/_sum`，切换选择键即可验证两种实现。
+[测试](../../runtimec3/rwkernellaunch/tests/cuda.cu) 用 `nvcc --cubin` 编译手写的 `_sum`。测试宿主把设备二进制、签名和来源时间写入 KVSpace，再将 `.isa` 设为设备的完整架构。RTX 2060 对应 `gpu/nvidia/sm_75`。同一段 KVLang 代码调用 `math/_sum`，切换选择键即可验证两种实现。
 
 [CUDA 发射器](../../runtimec3/rwkernellaunch/gpu/cuda.c) 直接从 KVSpace 取出设备二进制，用 `cudaLibraryLoadData` 装载，按调用名末段查找符号。它核对 `.param/` 和属性 4 的定长标量签名。设备入口的三个参数依次是读区地址、写区地址和 64 位行数。每行按参数顺序连续存放，每槽 64 位。发射器复用已装载的程序和设备缓冲区，每次发射仍需传入读区并取回写区。可选参数、原地写入和调用帧绑定均未开放。
 
@@ -178,7 +178,7 @@ ctest --test-dir build/runtimec3 -R '^cuda$' --output-on-failure
 
 若每个自调用都在同一必选整数读参上减去正整数常量，v9 可用该读参提示初始栈容量。运行时保持原有深度上限。预留位置用尽时，在原键扩大栈并继续执行。用户请求在下次调用处暂停时，继续由宿主恢复。
 
-首次装载时，runtimec3 核对架构和来源，将机器码放入可执行页。后续调用复用入口，并检查发布身份和依赖有效性。普通调用在入口缺失或失效时解释原定义。显式的读写码调用缺少实现时返回错误。类型、权限和名称冲突不会触发解释重试。
+首次装载时，runtimec3 核对架构和来源，将机器码放入可执行页。后续调用复用入口，并检查发布身份和依赖有效性。普通函数的非默认架构要求保存在 `.target`。缺少有效的整函数入口时，默认 CPU 函数可解释执行，非默认目标则报错。显式的读写码调用缺少实现时返回错误。类型、权限和名称冲突不会触发解释重试。
 
 v9 的整函数入口接收读槽、写槽、类型标签、数学函数表、执行状态、错误栈收集器和映像末尾地址。字段的二进制相对路径和需要寻址的 UTF-32 字面量按内容去重，紧跟机器码存放，运行时从映像末尾按固定偏移读取。执行状态携带递归现场或失败位置。直接调用读写码和局部融合不收集普通函数栈。
 

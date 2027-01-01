@@ -588,71 +588,34 @@ pub(crate) fn is_fixed_width_array(ty: &str) -> bool {
     !dimensions.is_empty() && dimensions.bytes().all(|b| b.is_ascii_digit() || b == b',')
 }
 
-fn desugar_string_subscript(body: &mut [Stmt], tm: &HashMap<String, String>) {
-    for st in body {
-        match st {
-            Stmt::Instruction(s) => desugar_string_subscript_inst(s, tm),
-            Stmt::Scope(s) => desugar_string_subscript(&mut s.body, tm),
-            Stmt::If(s) => {
-                if let Some(c) = &mut s.cond {
-                    desugar_string_subscript_inst(c, tm);
-                }
-                desugar_string_subscript(&mut s.then_, tm);
-                desugar_string_subscript(&mut s.else_, tm);
-            }
-            Stmt::While(s) => {
-                if let Some(c) = &mut s.cond {
-                    desugar_string_subscript_inst(c, tm);
-                }
-                desugar_string_subscript(&mut s.body, tm);
-            }
-            Stmt::For(s) => desugar_string_subscript(&mut s.body, tm),
-            _ => {}
-        }
-    }
-}
-
-fn desugar_string_subscript_inst(inst: &mut Instruction, tm: &HashMap<String, String>) {
-    let Some(e) = inst.expr.as_mut() else { return };
-    desugar_string_subscript_expr(e, tm);
-}
-
-fn desugar_string_subscript_expr(e: &mut Expr, tm: &HashMap<String, String>) {
-    for argument in e.args.iter_mut() {
-        desugar_string_subscript_expr(argument, tm);
-    }
-    if e.op != "ndarray/at" || e.args.len() != 2 {
-        return;
-    }
-    let Some(base) = e.args.first() else { return };
-    if !base.is_leaf() || base.val.is_empty() {
-        return;
-    }
-    let Some(base_type) = tm.get(&base.val) else {
-        return;
+fn select_sequence_operation(instruction: &mut Instruction, types: &HashMap<String, String>) {
+    let Some(expression) = instruction.expr.as_mut() else { return };
+    if expression.call_kind != ast::CallKind::Syntax { return; }
+    let operation = match (expression.op.as_str(), expression.args.len()) {
+        ("ndarray/numel", 1) => "string/len",
+        ("ndarray/at", 2) => "string/char",
+        _ => return,
     };
-    if is_fixed_width_array(base_type) || !is_string_kind(base_type) {
-        return;
+    let sequence = arg_type(&expression.args[0], types);
+    if sequence.starts_with("[]char/") || atom_matches("[]char/utf32", &sequence) {
+        expression.op = operation.to_owned();
     }
-    e.op = "string/char".to_string();
 }
 
 pub fn lower_func(fn_: &Func, structs: &StructTable, signatures: &SigTable) -> Result<Func, String> {
-    let tm = infer_types(fn_, structs);
-    let mut fn_ = fn_.clone();
-    desugar_string_subscript(&mut fn_.body, &tm);
-    let fn_ = &fn_;
+    let mut tm = infer_types(fn_, structs);
     let mut lg = LabelGen { n: 0, err: None };
     let mut targets = HashSet::new();
     collect_goto_targets(&fn_.body, &mut targets);
     let mut body = lower_body(pending_statements(&fn_.body), &mut lg, None, &tm, &targets, true);
     terminate(&mut body);
-    lower_assignments(&mut body, &mut lg, &tm, structs, signatures)?;
+    lower_assignments(&mut body, &mut lg, &mut tm, structs, signatures)?;
     if let Some(e) = lg.err {
         return Err(format!("{}: {e}", fn_.sig.name));
     }
     Ok(Func {
         declaration: fn_.declaration,
+        architecture: fn_.architecture.clone(),
         comments: Vec::new(),
         sig: fn_.sig.clone(),
         body,
@@ -680,6 +643,7 @@ fn initialize_members(
     }
     let fields = structs.get(kind);
     let element = container_value(kind);
+    let absolute_map_key = container_key_type(kind).filter(|_| base.starts_with('/'));
     if !named && !arguments.as_slice().is_empty() && element.is_none() {
         return Err(error(format!("{kind} 必须按字段名初始化")));
     }
@@ -690,7 +654,10 @@ fn initialize_members(
         } else {
             (index.to_string(), first)
         };
-        let target = format!("{base}{name}");
+        let target = match &absolute_map_key {
+            Some(key) => format!("{base}{}", super::keytree::map_member_path(key, &name).map_err(error)?),
+            None => format!("{base}{name}"),
+        };
         let field_type = match fields {
             Some(fields) => fields.get(&name)
                 .ok_or_else(|| error(format!("{kind} 未定义字段 {name}")))?.as_str(),
@@ -717,7 +684,7 @@ fn initialize_members(
 fn lower_assignments(
     body: &mut Vec<Stmt>,
     labels: &mut LabelGen,
-    types: &HashMap<String, String>,
+    types: &mut HashMap<String, String>,
     structs: &StructTable,
     signatures: &SigTable,
 ) -> Result<(), String> {
@@ -774,7 +741,11 @@ fn lower_assignments(
                 instruction.expr = Some(ast::leaf(&temporary));
                 instruction.operand_kind.clear();
             }
-            Stmt::Instruction(instruction) => annotate_returns_inst(instruction, signatures),
+            Stmt::Instruction(instruction) => {
+                select_sequence_operation(instruction, types);
+                annotate_returns_inst(instruction, signatures);
+                infer_inst(instruction, types, structs);
+            }
             _ => {}
         }
         body.push(statement);
@@ -1016,15 +987,13 @@ fn lower_for_with_cont(
     let idx_slot = lg.tmp();
     let cond_slot = lg.tmp();
     let len_slot = lg.tmp();
-    let key_slot = lg.tmp();
     let direct = match s.iter.op.as_str() {
-        "" => Some(s.iter.val.clone()),
+        "" if s.iter.lit == LitKind::LitNone && s.iter.quote == 0 => Some(s.iter.val.clone()),
         ast::DEREF_OP if s.iter.args[0].is_leaf() => Some(format!("*{}", s.iter.args[0].val)),
         _ => None,
     };
     let is_container = s.iter.op == "map/new"
         || direct.as_ref().is_some_and(|slot| super::kvkind::is_map_langtype(&slot_type(slot, tm)));
-
     let mut init_body = Vec::new();
     let iter_slot = if let Some(slot) = direct {
         slot
@@ -1035,8 +1004,9 @@ fn lower_for_with_cont(
             slot.push('/');
             write_types = infer_sparse_type(&s.iter, tm);
         }
+        let expression = flatten_expr_with(&s.iter, lg, &mut init_body);
         init_body.push(Stmt::Instruction(Instruction {
-            expr: Some(s.iter.clone()),
+            expr: Some(expression),
             writes: vec![slot.clone()],
             write_types,
             pos: s.pos,
@@ -1044,51 +1014,26 @@ fn lower_for_with_cont(
         }));
         slot
     };
-    init_body.push(make_copy_inst("-1", &idx_slot));
-    if is_container {
-        init_body.push(Stmt::Instruction(Instruction {
-            comments: Vec::new(),
-            expr: Some(ast::call("kvspace/listlen", vec![ast::leaf(&iter_slot)])),
-            writes: vec![len_slot.clone()],
-            write_types: Vec::new(),
-            operand_kind: String::new(),
-            pos: Pos::default(),
-        }));
+    let step = |pos, operation: &str, arguments: &[&str], result: &str| {
+        Stmt::Instruction(Instruction {
+            expr: Some(ast::call(operation, arguments.iter().map(|key| ast::leaf(key)).collect())),
+            writes: vec![result.to_owned()],
+            pos,
+            ..Instruction::default()
+        })
+    };
+    let (length, item) = if is_container {
+        ("kvspace/listlen", "kvspace/listat")
     } else {
-        init_body.push(Stmt::Instruction(Instruction {
-            comments: Vec::new(),
-            expr: Some(ast::call("ndarray/numel", vec![ast::leaf(&iter_slot)])),
-            writes: vec![len_slot.clone()],
-            write_types: Vec::new(),
-            operand_kind: String::new(),
-            pos: Pos::default(),
-        }));
-    }
+        ("ndarray/numel", "ndarray/at")
+    };
+    init_body.push(make_copy_inst("-1", &idx_slot));
+    init_body.push(step(s.pos, length, &[&iter_slot], &len_slot));
     init_body.push(goto_label(&cond_label));
-
-    let add_inst = Instruction {
-        comments: Vec::new(),
-        expr: Some(ast::call("+", vec![ast::leaf(&idx_slot), ast::leaf("1")])),
-        writes: vec![idx_slot.clone()],
-        write_types: Vec::new(),
-        operand_kind: String::new(),
-        pos: Pos::default(),
-    };
-    let lt_inst = Instruction {
-        comments: Vec::new(),
-        expr: Some(ast::call(
-            "<",
-            vec![ast::leaf(&idx_slot), ast::leaf(&len_slot)],
-        )),
-        writes: vec![cond_slot.clone()],
-        write_types: Vec::new(),
-        operand_kind: String::new(),
-        pos: Pos::default(),
-    };
     let cond_body = vec![
-        Stmt::Instruction(add_inst),
-        Stmt::Instruction(lt_inst),
-        br_inst(&cond_slot, &body_label, &exit_label, Pos::default()),
+        step(s.pos, "+", &[&idx_slot, "1"], &idx_slot),
+        step(s.pos, "<", &[&idx_slot, &len_slot], &cond_slot),
+        br_inst(&cond_slot, &body_label, &exit_label, s.pos),
     ];
 
     let body_lc = LoopCtx {
@@ -1096,38 +1041,12 @@ fn lower_for_with_cont(
         continue_label: cond_label.clone(),
     };
     let body_inner = lower_body(pending_statements(&s.body), lg, Some(&body_lc), tm, targets, false);
-    let mut body_insts = Vec::new();
+    let binding = if is_container { lg.tmp() } else { s.var.clone() };
+    let mut body_insts = vec![step(Pos::default(), item, &[&iter_slot, &idx_slot], &binding)];
     if is_container {
-        body_insts.push(Stmt::Instruction(Instruction {
-            comments: Vec::new(),
-            expr: Some(ast::call(
-                "kvspace/listat",
-                vec![ast::leaf(&iter_slot), ast::leaf(&idx_slot)],
-            )),
-            writes: vec![key_slot.clone()],
-            write_types: Vec::new(),
-            operand_kind: String::new(),
-            pos: Pos::default(),
-        }));
         let position = lg.tmp();
-        body_insts.push(Stmt::Instruction(Instruction {
-            expr: Some(ast::call("kvlang/resolvekey", vec![ast::leaf(&iter_slot), ast::leaf(&key_slot)])),
-            writes: vec![position.clone()],
-            ..Instruction::default()
-        }));
+        body_insts.push(step(s.pos, "kvlang/resolvekey", &[&iter_slot, &binding], &position));
         body_insts.push(make_copy_inst(&format!("*{position}"), &s.var));
-    } else {
-        body_insts.push(Stmt::Instruction(Instruction {
-            comments: Vec::new(),
-            expr: Some(ast::call(
-                "ndarray/at",
-                vec![ast::leaf(&iter_slot), ast::leaf(&idx_slot)],
-            )),
-            writes: vec![s.var.clone()],
-            write_types: Vec::new(),
-            operand_kind: String::new(),
-            pos: Pos::default(),
-        }));
     }
     body_insts.extend(body_inner);
     let body_insts = inject_goto(body_insts, &cond_label);
@@ -1891,7 +1810,6 @@ fn infer_op_type(
         | "string/ord"
         | "string/cmp"
         | "string/find"
-        | "string/parseint"
         | "xvalue/bodylen" => {
             return "int64".to_string();
         }
@@ -1916,8 +1834,8 @@ fn infer_op_type(
         "string/set" => return String::new(),
         "string/formatint" => return "[]char/utf32".to_string(),
         "random.int63" => return "int64".to_string(),
-        "random/intn" | "random.uint64" | "string/parseuint" => return "uint64".to_string(),
-        "pow" | "sqrt" | "exp" | "log" | "string/parsefloat" | "math/sin" | "math/cos"
+        "random/intn" | "random.uint64" => return "uint64".to_string(),
+        "pow" | "sqrt" | "exp" | "log" | "math/sin" | "math/cos"
         | "math/tan" | "math/asin" | "math/acos" | "math/atan" | "math/atan2" | "math/sinh"
         | "math/cosh" | "math/tanh" | "math/floor" | "math/ceil" | "math/round" | "math/trunc"
         | "math/log2" | "math/log10" | "math/hypot" => return "float64".to_string(),
@@ -2207,13 +2125,9 @@ fn exact_kind(
         | "string/ord"
         | "string/cmp"
         | "string/find"
-        | "string/parseint"
         | "xvalue/bodylen"
         | "random.int63" => return Some("int64".to_string()),
-        "random/intn" | "random.uint64" | "string/parseuint" => {
-            return Some("uint64".to_string())
-        }
-        "string/parsefloat" => return Some("float64".to_string()),
+        "random/intn" | "random.uint64" => return Some("uint64".to_string()),
         "string/concat" => {
             let operand_types: Vec<String> = e
                 .args
@@ -2448,14 +2362,13 @@ fn specialize_inst(
         }
         return;
     }
-    if e.call_kind != ast::CallKind::Syntax {
-        return;
-    }
-    let opcode = e.op.clone();
-    let mut word = symbol::lookup(&opcode).word.to_string();
-    if word.is_empty() {
-        word = opcode.clone();
-    }
+    let word = match e.call_kind {
+        ast::CallKind::Syntax => symbol::semantic_rwkernel_name(&e.op),
+        ast::CallKind::Rwkernel if matches!(e.op.as_str(),
+            "add" | "sub" | "mul" | "div" | "neg" | "eq" | "neq" | "lt" | "le" | "gt" | "ge"
+        ) => e.op.clone(),
+        _ => return,
+    };
     if !builtin::num_op(&word) {
         return;
     }
@@ -2493,7 +2406,7 @@ fn specialize_inst(
         return;
     }
     if string_operands > 0 {
-        if word != "add" {
+        if word != "add" || e.call_kind != ast::CallKind::Syntax {
             return;
         }
         if string_operands != kinds.len() {
@@ -2516,7 +2429,7 @@ fn specialize_inst(
             return;
         }
     };
-    if word == "sub" && e.args.len() == 1 {
+    if word == "sub" && e.args.len() == 1 && e.call_kind == ast::CallKind::Syntax {
         if builtin::is_unsigned_kind(&k) {
             return;
         }

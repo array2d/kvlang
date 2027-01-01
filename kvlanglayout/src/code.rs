@@ -628,6 +628,7 @@ fn analyze_file(
     if !body.is_empty() {
         let init_fn = Func {
             declaration: None,
+            architecture: ast::DEFAULT_ARCHITECTURE.to_owned(),
             comments: Vec::new(),
             sig: super::ast::FuncSig {
                 name: "init".to_string(),
@@ -858,8 +859,7 @@ fn analyze_func(
                 let mut ty = slot_type(base);
                 for segment in member.split_inclusive('/') {
                     if let Some(kind) = lower::container_key_type(&ty) {
-                        path.push_str(&map_member_path(&kind, segment.trim_end_matches('/')).map_err(at)?);
-                        if segment.ends_with('/') { path.push('/'); }
+                        path.push_str(&keytree::map_member_path(&kind, segment).map_err(at)?);
                         ty = lower::container_value(&ty).unwrap();
                         lower::check_group_name(&path, &ty).map_err(at)?;
                     } else {
@@ -920,6 +920,7 @@ fn subscript_check_funcs(file: &super::ast::File) -> Vec<Func> {
     if !body.is_empty() {
         funcs.push(Func {
             declaration: None,
+            architecture: ast::DEFAULT_ARCHITECTURE.to_owned(),
             comments: Vec::new(),
             sig: super::ast::FuncSig {
                 name: "init".to_string(),
@@ -1184,8 +1185,11 @@ fn reconstruct(kv: &mut Kv, dir: &str, name: &str) -> String {
     let labels = read_labels(kv, dir);
     let insts = read_insts(kv, &keytree::lib_text_dir(dir));
     let body = build_body(&insts, &labels);
+    let target = kv.get_one(&keytree::lib_target(dir));
     Func {
         declaration: None,
+        architecture: if target.is_empty() { ast::DEFAULT_ARCHITECTURE.to_owned() }
+            else { std::str::from_utf8(kvkind::body(&target)).unwrap().to_owned() },
         comments: Vec::new(),
         sig,
         body,
@@ -1534,6 +1538,9 @@ fn visit_source_contents(
         Some(prefix) => prefix.strip_suffix('/'),
         None => None,
     }.ok_or_else(|| format!("expected only rwfunc {name}"))?;
+    if !matches_target(library, &keytree::lib_symbol(name), &function.architecture) {
+        return Err(format!("{name}: .src does not match .target"));
+    }
     let unit = UnitNames::from([(name.to_owned(), Definition::Rwfunc(0))]);
     let loop_candidate = may_loop(&function.body);
     let mut signatures = HashMap::from([(name.to_string(), signature.clone())]);
@@ -1707,6 +1714,14 @@ pub fn matches_cell(wire: &[u8], kind: &str, bytes: &[u8]) -> bool {
     ffi::wire_langtype(wire).as_deref() == Some(kind) && ffi::xh_body_slice(wire) == bytes
 }
 
+fn matches_target(kv: &Kv, base: &str, architecture: &str) -> bool {
+    let target = kv.get_one(&keytree::lib_target(base));
+    match architecture {
+        ast::DEFAULT_ARCHITECTURE => target.is_empty(),
+        _ => matches_cell(&target, "[]char/utf8", architecture.as_bytes()),
+    }
+}
+
 fn unchanged_function(
     kv: &Kv,
     base: &str,
@@ -1714,7 +1729,8 @@ fn unchanged_function(
     structs: &lower::StructTable,
     source: &str,
 ) -> Result<bool, String> {
-    if !matches_cell(&kv.get_one(&keytree::lib_source(base)), "[]char/utf8", source.as_bytes())
+    if !matches_target(kv, base, &function.func.architecture)
+        || !matches_cell(&kv.get_one(&keytree::lib_source(base)), "[]char/utf8", source.as_bytes())
         || !matches_cell(&kv.get_one(&format!("{base}/")), kvkind::KIND_RWFUNC, &[])
         || creation_time(kv, &format!("{base}/‥ctime"))?.is_none()
         || !matching_tables(kv, base, function, structs)?
@@ -1804,6 +1820,10 @@ fn write_func(
     write_parameters(kv, &func_dir, &fn_.sig)?;
 
     kvkind::new_rwfunc_dir(kv, &directory).map_err(werr)?;
+    if fn_.architecture != ast::DEFAULT_ARCHITECTURE {
+        ffi::new_char_byte(kv, &keytree::lib_target(&func_dir), fn_.architecture.as_bytes(), "[]char/utf8")
+            .map_err(werr)?;
+    }
     let text_dir = keytree::lib_text_dir(&func_dir);
     kv.mkindex(&text_dir).map_err(werr)?;
     if let Some(source) = source {
@@ -2465,45 +2485,6 @@ fn param_slot<'a>(params: &'a HashMap<String, String>, text: &'a str) -> &'a str
     text
 }
 
-fn map_member_path(kind: &str, member: &str) -> Result<String, String> {
-    let invalid = || format!("TypeError: invalid {kind} map key {member:?}");
-    let suffix = match kind {
-        "[]char/ascii" if !member.is_ascii() => return Err(invalid()),
-        "[]char/ascii" | "[]char/utf8" | "[]char/utf32" => {
-            use std::fmt::Write;
-            let mut text = String::new();
-            for character in member.chars() {
-                if character == '%' || (text.is_empty() && character == '@') || character.is_ascii_control() {
-                    write!(text, "%{:02X}", character as u32).unwrap();
-                } else {
-                    text.push(character);
-                }
-            }
-            text
-        }
-        _ => {
-            let (shape, element, values) = match crate::langtype::array_key(kind) {
-                Some(element) => {
-                    let values = member.strip_prefix('[').and_then(|s| s.strip_suffix(']')).ok_or_else(invalid)?;
-                    (&kind[..kind.len() - element.len()], element, values)
-                }
-                None => ("", kind, member),
-            };
-            let encode = |name: &str, bits: fn(&str) -> Result<String, std::num::ParseFloatError>| {
-                let words = values.split(',').map(bits).collect::<Result<Vec<_>, _>>().map_err(|_| invalid())?;
-                Ok::<_, String>(format!("@{shape}{name}:{}", words.join(",")))
-            };
-            match element {
-                "float32" => encode("float32.e8m23", |s| Ok(format!("0x{:08X}", s.parse::<f32>()?.to_bits())))?,
-                "float64" => encode("float64.e11m52", |s| Ok(format!("0x{:016X}", s.parse::<f64>()?.to_bits())))?,
-                _ => format!("@{kind}:{values}"),
-            }
-        }
-    };
-    let encoded = ffi::binary_path(&format!("/{suffix}")).map_err(|_| invalid())?;
-    Ok(ffi::pointer_text(&encoded)[1..].to_string())
-}
-
 fn typed_literal(
     instruction: &Instruction, outputs: &[String], external: &Externals,
 ) -> Result<Option<(String, Vec<u8>)>, String> {
@@ -2544,6 +2525,14 @@ fn check_fixed_path(function: &str, parameter: &Param, actual: &str) -> Result<(
         }
     }
     Ok(())
+}
+
+fn array_operand_type<'a>(operation: &str, outputs: &'a [String], index: usize, count: usize) -> Option<&'a str> {
+    match operation {
+        "ndarray/_set" if index + 1 < count => Some("int64"),
+        "ndarray/_set" | "ndarray/_fill" => outputs.first()?.split_once(']').map(|(_, element)| element),
+        _ => None,
+    }
 }
 
 fn check_call_arguments(
@@ -2626,7 +2615,7 @@ fn check_call_arguments(
         }
         let actual = if source.starts_with('"') && target.starts_with('[') && lower::is_string_kind(target) {
             target.clone()
-        } else if let Some((kind, _)) = adapted_literal_slot(instruction, 0, source)? {
+        } else if let Some((kind, _)) = adapted_literal_slot(instruction, 0, source, None)? {
             kind
         } else {
             let literal = lower::literal_slot_type(source);
@@ -2648,6 +2637,15 @@ fn check_call_arguments(
     }
     let presence = expression.call_kind == ast::CallKind::Syntax && matches!(name.as_str(), "_eq" | "_neq")
         && reads.get(1).is_some_and(|right| right == "None");
+    let element = match (name.as_str(), &*outputs) {
+        ("ndarray/_at", _) => Some(super::langtype::indexed_element(&slot_type(&reads[0]), &reads[1..])?.to_owned()),
+        ("ndarray/_set", [array]) => {
+            let Some((_, indices)) = reads.split_last() else { return Err("ndarray/_set: TypeError: missing value".into()) };
+            super::langtype::indexed_element(array, indices)?;
+            None
+        }
+        _ => None,
+    };
     let parameters = signature.params.iter().take(fixed).chain(signature.params[fixed..].iter().cycle());
     for (index, (read, parameter)) in reads.iter().zip(parameters).enumerate() {
         check_fixed_path(&name, parameter, read)?;
@@ -2661,7 +2659,8 @@ fn check_call_arguments(
             continue;
         }
         let raw = parameter.declared_type();
-        let expected = lower::deref_value_type(&raw);
+        let operand = array_operand_type(&name, outputs, index, reads.len());
+        let expected = operand.unwrap_or_else(|| lower::deref_value_type(&raw));
         let mut literal = lower::literal_slot_type(read);
         if read.starts_with('"') {
             if let Some(kind) = lower::string_literal_type(expected) {
@@ -2671,7 +2670,7 @@ fn check_call_arguments(
         }
         let actual = if presence {
             "bool".to_owned()
-        } else if let Some((kind, _)) = adapted_literal_slot(instruction, index, read)? {
+        } else if let Some((kind, _)) = adapted_literal_slot(instruction, index, read, operand)? {
             kind
         } else if literal.is_empty() {
             slot_type(read)
@@ -2699,7 +2698,10 @@ fn check_call_arguments(
             continue;
         }
         let raw = parameter.declared_type();
-        let result = lower::deref_value_type(&raw);
+        let result = match name.as_str() {
+            "_add" | "_sub" | "_mul" | "_div" | "_neg" if !instruction.operand_kind.is_empty() => &instruction.operand_kind,
+            _ => element.as_deref().unwrap_or_else(|| lower::deref_value_type(&raw)),
+        };
         let destination = slot_type(write);
         let destination = if function { &destination } else { lower::deref_value_type(&destination) };
         if destination.is_empty() {
@@ -2802,7 +2804,8 @@ fn visit_instruction<'a>(
             emit(column, Cell::Slot(&coordinate[1..], "", 0))?;
             continue;
         }
-        if let Some((kind, raw)) = adapted_literal_slot(s, j, rv)? {
+        let operand = array_operand_type(&opcode, outputs, j, reads.len());
+        if let Some((kind, raw)) = adapted_literal_slot(s, j, rv, operand)? {
             emit(column, Cell::Literal(&kind, &raw))?;
             continue;
         }
@@ -2866,17 +2869,19 @@ fn undefined_call(op: &str) -> String {
     format!("未定义函数 {op}：未给出被调函数的完整路径（写 `包名/函数名`）")
 }
 
-fn adapted_literal_slot(instruction: &Instruction, index: usize, text: &str) -> Result<Option<(String, Vec<u8>)>, String> {
+fn adapted_literal_slot(instruction: &Instruction, index: usize, text: &str, operand: Option<&str>) -> Result<Option<(String, Vec<u8>)>, String> {
     let kind = instruction.expr.as_ref().and_then(|expression| expression.args.get(index))
         .filter(|argument| argument.integer_constant().is_some())
-        .map_or(instruction.operand_kind.as_str(), |argument| argument.op.as_str());
+        .map_or(operand.unwrap_or(&instruction.operand_kind), |argument| argument.op.as_str());
     if kind.starts_with('*') {
         let path = text.strip_prefix('"').ok_or_else(|| format!("指针值需要双引号: {text}"))?;
         return Ok(Some((kind.to_owned(), ffi::binary_path(path)?)));
     }
-    if !builtin::is_num_kind(kind) || !text.trim_start_matches('-').starts_with(|c: char| c.is_ascii_digit())
-        || builtin::is_float_kind(kind) != text.contains('.')
-    {
+    if !text.trim_start_matches('-').starts_with(|c: char| c.is_ascii_digit()) {
+        return Ok(None);
+    }
+    let numeric = if text.contains('.') { builtin::float_format(kind).is_some() } else { builtin::is_int_kind(kind) };
+    if !numeric {
         return Ok(None);
     }
     Ok(Some((kind.to_string(), builtin::number_body(text, kind)?)))

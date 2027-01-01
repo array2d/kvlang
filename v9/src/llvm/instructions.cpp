@@ -5,22 +5,35 @@
 #include <cerrno>
 
 namespace v9 {
+static Value *unpackFloat(Builder &builder, Value *bits, llvm::Type *type) {
+    if (type->isFloatTy()) bits = builder.CreateTrunc(bits, builder.getInt32Ty());
+    return builder.CreateBitCast(bits, type);
+}
+
+static Value *packFloat(Builder &builder, Value *number) {
+    auto bits = number->getType()->isFloatTy() ? builder.getInt32Ty() : builder.getInt64Ty();
+    return builder.CreateZExtOrBitCast(builder.CreateBitCast(number, bits), builder.getInt64Ty());
+}
+
 Value *computeScalar(Builder &builder, Module &module, const Instruction &step, vector<Value *> values) {
     auto &name = step.target;
     if (!step.implementation.empty()) {
         auto callee = module.getFunction(step.implementation);
         for (size_t i = 0; i < values.size(); ++i)
-            if (callee->getArg(i)->getType()->isDoubleTy())
-                values[i] = builder.CreateBitCast(values[i], builder.getDoubleTy());
-        return builder.CreateBitCast(builder.CreateCall(callee, values), builder.getInt64Ty());
+            if (auto type = callee->getArg(i)->getType(); type->isFloatingPointTy())
+                values[i] = unpackFloat(builder, values[i], type);
+        auto result = builder.CreateCall(callee, values);
+        return result->getType()->isFloatingPointTy() ? packFloat(builder, result) : result;
     }
     auto left = values[0];
     if (name == "_copy" || name == "xvalue/_bodylen") return left;
-    if (step.reads.front().type == "float64") {
-        auto first = builder.CreateBitCast(left, builder.getDoubleTy());
-        auto bits = [&](Value *result) { return builder.CreateBitCast(result, builder.getInt64Ty()); };
+    const auto &type = step.reads.front().type;
+    if (type == "float32" || type == "float64") {
+        auto floating = type == "float32" ? builder.getFloatTy() : builder.getDoubleTy();
+        auto first = unpackFloat(builder, left, floating);
+        auto bits = [&](Value *result) { return packFloat(builder, result); };
         if (name == "_neg") return bits(builder.CreateFNeg(first));
-        auto second = builder.CreateBitCast(values.at(1), builder.getDoubleTy());
+        auto second = unpackFloat(builder, values.at(1), floating);
         if (name == "_add") return bits(builder.CreateFAdd(first, second));
         if (name == "_sub") return bits(builder.CreateFSub(first, second));
         if (name == "_mul") return bits(builder.CreateFMul(first, second));
@@ -183,7 +196,8 @@ void FunctionLowering::emitArrayAccess(uint32_t row, const Instruction &step, co
         builder.CreateStore(field(offsetof(KVLangArrayBinding, elements)), slots.at(output.name));
     } else {
         auto rank = step.reads.size() - 1;
-        bool variable = (write ? output : step.reads.front()).type.starts_with("[+]");
+        const auto &arrayType = (write ? output : step.reads.front()).type;
+        bool variable = arrayType.starts_with("[+]");
         Value *axes = variable ? field(offsetof(KVLangArrayBinding, rank)) : nullptr;
         Value *offset = builder.getInt64(0);
         for (size_t axis = 0; axis < rank; ++axis) {
@@ -208,11 +222,13 @@ void FunctionLowering::emitArrayAccess(uint32_t row, const Instruction &step, co
             builder.SetInsertPoint(ready);
         }
         auto array = builder.CreateLoad(builder.getPtrTy(), view);
-        auto address = builder.CreateGEP(word, array, offset);
+        auto element = builder.getIntNTy(8 * arrayElementBytes(arrayType));
+        auto address = builder.CreateGEP(element, array, offset);
         if (write)
-            builder.CreateAlignedStore(arguments.back(), address, llvm::Align(1));
+            builder.CreateAlignedStore(builder.CreateZExtOrTrunc(arguments.back(), element), address, llvm::Align(1));
         else
-            builder.CreateStore(builder.CreateAlignedLoad(word, address, llvm::Align(1)), slots.at(output.name));
+            builder.CreateStore(builder.CreateZExtOrTrunc(builder.CreateAlignedLoad(element, address, llvm::Align(1)), word),
+                                slots.at(output.name));
     }
 }
 
@@ -269,11 +285,14 @@ void FunctionLowering::emitScalar(uint32_t row, const Instruction &step, vector<
     } else if (numericConversion(step.target) && step.implementation.empty()) {
         result = arguments.front();
         if (step.reads.front().type != step.writes.front().type) {
-            auto floating = builder.getDoubleTy();
+            auto floating = step.reads.front().type == "float32" ? builder.getFloatTy() : builder.getDoubleTy();
             if (step.target == "_float64") {
-                result = builder.CreateBitCast(builder.CreateSIToFP(result, floating), word);
+                auto number = floating->isFloatTy()
+                                  ? builder.CreateFPExt(unpackFloat(builder, result, floating), builder.getDoubleTy())
+                                  : builder.CreateSIToFP(result, floating);
+                result = packFloat(builder, number);
             } else {
-                auto number = builder.CreateBitCast(result, floating);
+                auto number = unpackFloat(builder, result, floating);
                 auto lower = builder.CreateFCmpOGE(number, llvm::ConstantFP::get(floating, -0x1p63));
                 auto upper = builder.CreateFCmpOLT(number, llvm::ConstantFP::get(floating, 0x1p63));
                 failAtRow(builder.CreateNot(builder.CreateAnd(lower, upper)), builder.getInt32(-ERANGE), row);
@@ -320,7 +339,7 @@ void FunctionLowering::emitInstruction(uint32_t row, const Instruction &step) {
                 if (utf32Literal(value)) {
                     argument = builder.getInt64(value.characters.size());
                 } else if (auto kind = value.scalarView ? value.scalarView : scalar(value.type)) {
-                    argument = builder.getInt64(kind == RWKERNEL_BOOL ? 1 : 8);
+                    argument = builder.getInt64(rwkernel_scalar_bytes(kind));
                 } else {
                     auto view = builder.CreateIntToPtr(argument, builder.getPtrTy());
                     if (value.type == "[]char/utf32") {

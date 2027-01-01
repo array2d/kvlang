@@ -53,7 +53,7 @@ int launchrwkernel(KVLangRuntime *runtime, const char *name,
 int createvthread(KVLangRuntime *runtime, const char *function, const uint64_t *reads,
                   uint16_t read_count, uint16_t write_count, uint64_t *identifier);
 enum { KVLANG_DONE = 1, KVLANG_HOST = 2, KVLANG_BACKEDGE = 3, KVLANG_SUSPENDED = 4, KVLANG_DEVICE = 5 };
-enum { KVLANG_ASSERTION_FAILED = -4096, KVLANG_LANGTYPE_MISMATCH = -4097 };
+enum { KVLANG_ASSERTION_FAILED = -4096, KVLANG_LANGTYPE_MISMATCH = -4097, KVLANG_MISSING_ARTIFACT = -4099 };
 
 typedef struct {
     char function[4096];
@@ -69,6 +69,9 @@ typedef struct {
 int createvthreadbound(KVLangRuntime *runtime, const char *function,
                        const KVLangSlice *reads, uint16_t read_count,
                        const KVLangSlice *writes, uint16_t write_count, uint64_t *identifier);
+typedef int (*KVLangEntryBinder)(void *context, int32_t column, KVLangSlice type, uint8_t flags, KVLangSlice path);
+int createvthreadwithbinder(KVLangRuntime *runtime, const char *function, KVLangEntryBinder bind,
+                            void *context, uint64_t *identifier);
 
 typedef struct {
     KVLangSlice type;
@@ -103,7 +106,8 @@ typedef struct KVLangDeviceMemory {
     size_t allocation_size, descriptor_size;
     const uint8_t *descriptor;
     size_t bytes;
-    int device, writable, retired;
+    int device, writable;
+    int (*unmap)(struct KVLangDeviceMemory *memory);
     KVLangBinding key;
     char type[4096];
 } KVLangDeviceMemory;
@@ -116,6 +120,8 @@ int kvlang_cuda_service(KVLangRuntime *runtime, const char *connection);
 int kvlang_cuda_detach(KVLangRuntime *runtime);
 #endif
 
+struct kvspace_anchor;
+int vthreadanchor(void *space, uint64_t identifier, struct kvspace_anchor *thread);
 int yieldvthread(KVLangRuntime *runtime, uint64_t identifier);
 int claimvthread(KVLangRuntime *runtime, uint64_t identifier);
 int interruptvthread(KVLangRuntime *runtime, uint64_t identifier, int status);

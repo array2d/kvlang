@@ -41,7 +41,8 @@ vscode-extension:
 		--no-update-package-json --no-git-tag-version --no-dependencies \
 		--out "$(abspath $(VSCODE_EXTENSION_DIRECTORY))/kvlang-$$version.vsix"
 
-test: all
+test: all kvspace-cli
+	python3 -B tutorial/console/test.py
 	python3 tutorial/test.py --no-build --kvspace=shm:///tmp/kvlang-test.shm
 
 .PHONY: test-cuda
@@ -70,6 +71,7 @@ rwkernelcuda: runtimec3
 
 runtimec3: v9
 	cmake -S runtimec3 -B build/runtimec3 -DCMAKE_BUILD_TYPE=Release -DKVLANG_CUDA=$(KVLANG_CUDA) \
+	  -DFETCHCONTENT_SOURCE_DIR_DEEPX_HEAP_CUDA="$(DEEPX_HEAP_CUDA_SOURCE)" \
 	  -DKVLANG_RWKERNEL_DIRECTORIES="$(KVLANG_RWKERNEL_DIRECTORIES)" \
 	  -DKVSPACE_INCLUDE_DIRECTORY="$(KVSPACE_INCLUDE_DIRECTORY)"
 	cmake --build build/runtimec3 --target kvlangrun -j
@@ -79,7 +81,7 @@ runtimec2:
 	cmake -S oldhero/runtimec2 -B build/runtimec2 -DCMAKE_BUILD_TYPE=Release
 	cmake --build build/runtimec2 --target kvlang_runtimec2 binircompiler -j
 
-KVSPACE_INCLUDE_DIRECTORY ?= $(if $(strip $(KVSPACE_SRC)),$(KVSPACE_SRC)/include,)
+KVSPACE_INCLUDE_DIRECTORY ?= $(if $(strip $(KVSPACE_SRC)),$(abspath $(KVSPACE_SRC))/include,)
 
 kvspace_require = $(if $(strip $($(1))),,$(error 缺少 $(1)：兄弟仓库不是默认值，请显式传入。例：make $(2) $(1)=/path/to/$(3)))
 

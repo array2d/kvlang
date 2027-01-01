@@ -26,6 +26,7 @@ typedef struct RWKernel {
     uint16_t read_count;
     uint16_t write_count;
     uint8_t flags;
+    bool pointer_parameters;
     Entry entry;
     ComputeEntry compute;
     const uint8_t *image_end;
@@ -93,7 +94,7 @@ static inline bool rwkernel_accepts(uint8_t allowed, uint8_t actual, uint64_t bi
     return (allowed == RWKERNEL_XVALUE || (allowed & actual)) &&
            (actual == RWKERNEL_INT64 || actual == RWKERNEL_FLOAT64 || actual == RWKERNEL_UTF32 ||
             actual == RWKERNEL_UTF8 || actual == RWKERNEL_ASCII ||
-            (actual == RWKERNEL_BOOL && bits <= 1));
+            (actual == RWKERNEL_FLOAT32 && bits <= UINT32_MAX) || (actual == RWKERNEL_BOOL && bits <= 1));
 }
 
 static inline bool rwkernel_array_parameter(uint8_t type) {

@@ -331,13 +331,17 @@ static inline int ndarray_destination(const RWKernelCall *call, uint8_t **wire, 
 typedef struct {
     size_t elements, bytes, offset;
     unsigned rank, width;
-    char element[sizeof "float64"];
+    char element[sizeof "bfloat16"];
 } NdarrayShape;
 
 static inline int ndarray_element(KVLangSlice base, NdarrayShape *shape) {
     if (!base.length || base.length >= sizeof shape->element) return -ENOTSUP;
     memcpy(shape->element, base.data, base.length);
     shape->element[base.length] = 0;
+    if (slot_is(base, "float16") || slot_is(base, "bfloat16")) {
+        shape->width = sizeof(uint16_t);
+        return 0;
+    }
     if (strspn(shape->element, "abcdefghijklmnopqrstuvwxyz0123456789") != base.length) return -EINVAL;
     kvlangXvalueLangtype element;
     kvlangXvalueLangtypeParse(kvlangXvalueStringViewMake(shape->element, base.length), &element);

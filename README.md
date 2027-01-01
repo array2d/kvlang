@@ -12,6 +12,31 @@
 
 </div>
 
+## Choose the execution target with `on`
+
+Functions run on the CPU by default. Add `on gpu/nvidia` after the output list to run a function on an NVIDIA GPU. The caller still writes `square(x)`.
+
+```kv
+def square(*[4]float64 #x) -> (*[4]float64 #y) on gpu/nvidia {
+    index:int64 = 0
+    while (index < 4) {
+        (*y)[index] = (*x)[index] × (*x)[index]
+        index = index + 1
+    }
+}
+
+def show() -> () {
+    x:[4]float64 = cuda/_fill4(1.0, 2.0, 3.0, 4.0)
+    y:[4]float64 = square(x)
+    result:[4]float64 = cuda/_d2h(y)
+    println(result[3])
+}
+```
+
+`show` runs on the CPU. It asks the GPU to create four values, calls `square` on the GPU, then explicitly copies the result back with `cuda/_d2h` and prints `16.0`.
+
+[Run this example with TVM](workspace/676/tvm/README.md#on). To require the exact architecture of an RTX 2060, write `on gpu/nvidia/sm_75`. A non-default target requires a matching, up-to-date binary. If it is missing, stale or incompatible, the call fails. The formatter omits explicit `on cpu`.
+
 ## From a requirement to machine code
 
 A requirement can come from a person or from a change in the world. A person expresses it as a top-level function with specific inputs and outputs. An AI agent implements that function using domain libraries. Compilers for different instruction set architectures turn the computations into machine instructions.
@@ -161,7 +186,7 @@ def println(*[]bit... #values) -> () {
 One function can have multiple compiled implementations. Each compiler generates instructions for its target architecture. At execution time, `runtimec3` selects the implementation that matches the device.
 
 - **CPU support is available.** [v9](v9/) uses LLVM to compile eligible computations to AArch64 or x86-64 machine code. For example, v9 can compile `ship` into the native kernel `_ship`, which `process_orders` can then call.
-- **Direct GPU compilation is experimental.** kvlang already runs [handwritten CUDA kernels](tutorial/cuda/). The [standalone prototype in #708](https://github.com/array2d/kvlang/issues/708) uses Apache TVM to generate CUDA from elementwise kvlang code. NVIDIA’s `nvcc` compiles it to a `cubin` that ran on an RTX 2060. Direct generation of NVIDIA’s virtual instructions (PTX) and integration with kvlang’s publishing and dispatch tools remain open work.
+- **GPU compilation is experimental.** Alongside [handwritten CUDA kernels](tutorial/cuda/), the [#708 prototype](https://github.com/array2d/kvlang/issues/708) compiles selected elementwise loops through Apache TVM and `nvcc`. `rwkernelcuda` publishes the resulting `cubin` to KVSpace. The runtime launches it on the GPU. Direct PTX generation remains open.
 - **3D rendering is a future direction.** We plan to trace how compilers and drivers turn shaders written in the OpenGL Shading Language (GLSL) into machine instructions for different GPUs.
 
 > [!IMPORTANT]
@@ -226,6 +251,7 @@ The last row holds N bytes of machine code. The original function remains at `/l
 
 ## Use cases
 
+- [**Console programs and command-line scripts**](tutorial/console/) include eight examples spanning interactive input, text and binary pipelines, word counts, file reports and child processes. Tests check standard output, standard error and exit status separately.
 - **deepx** describes model structure and operator dependencies in kvlang so a compiler can choose fusion boundaries for each target.
 - **byteseek** uses KVSpace paths to access definitions and data, letting an agent inspect and edit the computations it runs.
 
@@ -284,15 +310,40 @@ bin/kvlanglayout tutorial/cpu/01-basics/hello.kv "$store"
 bin/kvlang run "$store" /lib/test
 ```
 
-Add `--pauseafterinstructions=N` to `run` or `resume` to pause after at most N interpreted instructions. Each invocation starts its own count. Entering a function counts as one instruction. When execution pauses, use the identifier printed as `paused vid=N` on standard error to continue with `bin/kvlang resume "$store" "$vid"`.
+### Program arguments and key bindings
 
-Use `--hot=N` with `run` or `resume` to compile a loop in the current process on its Nth backedge. The runtime reuses valid code in KVSpace and keeps interpreting loops that v9 cannot fuse. Without `--hot`, running a function never requests new compilation.
+`run` consumes host options up to the `/lib/` entry. Every word after that path belongs to the program, including `--`, `_` and empty strings. This prints `--help`, `two words` and `_` on separate lines.
+
+```sh
+bin/kvlanglayout /dev/stdin "$store" <<'KV'
+def show(*'[int64]'[]char/utf32 #arguments) -> (*uint8 #exitcode) {
+    count:int64 = kvspace/_listlen(*arguments/)
+    index:int64 = 0
+    while (index < count) {
+        println((*arguments)/{index})
+        index = index + 1
+    }
+    *exitcode = 0
+}
+KV
+bin/kvlang run "$store" /lib/show --help "two words" _
+```
+
+Arguments form a group of UTF-32 strings with `int64` keys starting at 0. The entry path is excluded. No arguments gives an empty group. An entry can omit the read parameter when invoked without arguments. A required `*uint8` output sets the process exit code on normal completion. Without that output, success returns 0.
+
+Use `bin/kvlang call "$store" /lib/tutorial/predict --read=/weights --write=/output` to bind existing paths. Supply the read keys in order, then the write keys. Use `_` for an unbound optional slot. A shared read/write key appears only on the write side. Both commands bind fixed paths automatically. A successful `call` returns 0 regardless of the values written.
+
+`--pauseafterinstructions=N` pauses after N interpreted instructions. Entering a function counts as one. Each invocation starts a fresh count. Place options before the entry for `run` and after the function or thread identifier for `call` and `resume`. A pause prints `paused vid=N` to standard error. Use `bin/kvlang resume "$store" "$vid"` to continue with the same bindings. Pausing returns 0 without delivering a partial exit code.
+
+For a separate execution report, use `bin/kvlang run "$store" --executionreportdescriptor=3 /lib/show hello 3>report`. The writable descriptor must be at least 3. It receives `started N` followed by `paused N`, `done N CODE` or `error N`, one line each. The host then omits thread notices from standard error. Pass the descriptor again on each resume.
+
+Use `--hot=N` with `run`, `call` or `resume` to compile a loop in the current process on its Nth backedge. The runtime reuses valid code in KVSpace and keeps interpreting loops that v9 cannot fuse. Without `--hot`, running a function never requests new compilation.
 
 Use `bin/kvlang discard "$store" "$vid"` to remove a paused, completed or failed thread and release its local tensors. Caller keys retain their current contents. Only one process may take over a thread. Wait for the pause or process exit before reusing its identifier.
 
 A C caller hands a thread to another process with `yieldvthread(&runtime, vid)`. The next owner calls `claimvthread(&runtime, vid)` once before continuing. The command line handles both operations automatically.
 
-Use `run --pauseafterinstructions=0` to bind the entry and pause before its first instruction. A scheduler can pass the resulting identifiers to one `bin/kvlang resume "$store" --channel=FD` process over an inherited bidirectional descriptor. Send one decimal identifier followed by a newline. The reply is `identifier status` followed by a newline, with zero for success and a negative error number for failure. Standard input and output belong to the program. Closing the channel ends the process. The [CUDA tutorial](tutorial/cuda/test.py) uses a socket pair to submit requests.
+Use `bin/kvlang run "$store" --pauseafterinstructions=0 /lib/test` to bind the entry and pause before its first instruction. A scheduler can pass the resulting identifiers to one `bin/kvlang resume "$store" --channel=FD` process over an inherited bidirectional descriptor. Send one decimal identifier followed by a newline. The reply is `identifier status` followed by a newline, with zero for success and a negative error number for failure. Standard input and output belong to the program. Closing the channel ends the process. The [CUDA tutorial](tutorial/cuda/test.py) uses a socket pair to submit requests.
 
 Pass the KVSpace source directory explicitly. The build fetches the [kvlangxvalue](https://github.com/array2d/kvlangxvalue) commit pinned in [deps.json](deps.json). It supplies the xvalue library and headers for kvlanglayout, rwkernellayout, runtimec3 and v9. Its repository also contains [kvi](https://github.com/array2d/kvlangxvalue/tree/main/kvi) and the [C, C++, Python and Rust tutorials](https://github.com/array2d/kvlangxvalue/tree/main/tutorial).
 
@@ -363,8 +414,6 @@ def test() -> () {
 ```
 
 Run `bin/kvlang run "$store" /lib/test` to call `def test()` and print `15`. Use `if`, `while` and `for` inside ordinary function bodies.
-
-For an entry with parameters, pass one `--read=/path` per read slot, then one `--write=/path` per write slot. Use `_` for an unbound optional slot. The entry binds the caller's original typed paths. A key used for both reading and writing appears once on the write side. For example, `bin/kvlang run "$store" /lib/tutorial/predict --read=/weights --write=/output` keeps both keys outside the thread stack. A paused thread retains these bindings, so `resume` only needs its identifier.
 
 ### Assignment and write parameters
 
@@ -473,7 +522,7 @@ break / continue
 return                      // no return value
 ```
 
-Use [`for (fahr in data/)`](tutorial/cpu/03-control/for.kv) to iterate over values in a map. The trailing `/` identifies the group. `kvlanglayout` lowers control flow to instructions such as `_goto` and `_branch`.
+Use [`for (fahr in data/)`](tutorial/cpu/03-control/for.kv) to iterate over values in a map. The trailing `/` identifies the group. For a UTF-32 string, [`for (character in word)`](tutorial/console/word_frequency.kv) yields one `char/utf32` per code point. `kvlanglayout` lowers control flow to instructions such as `_goto` and `_branch`.
 
 ### Operators
 
@@ -497,7 +546,7 @@ Use [`for (fahr in data/)`](tutorial/cpu/03-control/for.kv) to iterate over valu
 
 **`xvalue/`**  `_bodylen` `_langtype`
 
-**`string/`:** `len` `char` `ord` `cmp` `find` `slice` `concat` `set` `formatint` `formatuint` `parseint` `parseuint`
+**`string/`**  `_char` `_cmp` `_concat` `_encode` `_find` `_formatint` `_len` `_ord` `_slice`. Load [stdlib/string.kv](stdlib/string.kv) to parse an integer with `(value:int64, valid:bool) = string/parseint64(text, 10)`.
 **`kvspace/`**  `_listat` `_listlen`
 **`time/` / `time/duration/` / `random/`:** `now` `sub` `add` `before` `after`; `nanos` `millis` `seconds` `minutes` `hours` and the `as_*` forms; `uint64` `int63` `intn`
 **`vthread/`**  `_abskey` `_stackid` `_stackkey` `_vid`
@@ -506,7 +555,7 @@ Use [`for (fahr in data/)`](tutorial/cpu/03-control/for.kv) to iterate over valu
 
 ```kv
 def test() -> () {
-    print("name? ")
+    if (stdio/_isterminal(0)) { stdio/printerror("name? ") }
     (line:[]char/utf32, hasline:bool) = stdio/_readline()
     if (hasline) {
         println("Hello", line)
@@ -516,7 +565,9 @@ def test() -> () {
 }
 ```
 
-`stdio/_readline()` strips the line ending. A blank line returns `("", true)`. End of input returns `("", false)`. Read errors stop execution. Use `stdio/_printf` for C-style formatting on standard output.
+`stdio/_isterminal(0)` checks whether standard input is a terminal. Pass 1 for standard output or 2 for standard error. `stdio/_readline()` strips the line ending. A blank line returns `("", true)`. End of input returns `("", false)`. Read errors stop execution. Use `stdio/_printf` for C-style formatting on standard output.
+
+For a [binary pipeline](tutorial/console/copy_bytes.kv), `data:[]uint8 = stdio/_readbytes(limit)` reads up to a positive byte limit. A short read can be followed by more data. Only an empty array signals end of input. `print(data)` writes the original bytes.
 
 Use `ndarray/_reinterpret` to read the same bytes with a different element type. Use `string/_encode` to convert text between encodings. The [standard library](stdlib/) composes these operations in KVLang.
 
@@ -549,7 +600,7 @@ For an LLM-oriented one-page summary of the language, see [`stdlib/kvlang/kvlang
 
 ## Tutorial
 
-The [tutorial guide](tutorial/README.md) covers 270 [CPU examples](tutorial/cpu/) and four [CUDA examples](tutorial/cuda/). Run the 21 [pending cases](tutorial/pending/) separately with `tutorial/test.py --pending --kvspace=shm:///tmp/tutorial`. Start with [a loop](tutorial/cpu/03-control/while.kv), [an in-place update](tutorial/cpu/12-struct/09-ptr-param-mutate.kv) or [LeetCode 202](tutorial/cpu/08-leetcode/202_happy_number.kv). The [LeetCode collection](tutorial/cpu/08-leetcode/) keeps all 88 files together.
+The [tutorial guide](tutorial/README.md) covers [eight console programs](tutorial/console/), [271 CPU files](tutorial/cpu/) and [four CUDA examples](tutorial/cuda/). Run the 21 [pending cases](tutorial/pending/) separately with `tutorial/test.py --pending --kvspace=shm:///tmp/tutorial`. Start with [a loop](tutorial/cpu/03-control/while.kv), [an in-place update](tutorial/cpu/12-struct/09-ptr-param-mutate.kv) or [LeetCode 202](tutorial/cpu/08-leetcode/202_happy_number.kv). The [LeetCode collection](tutorial/cpu/08-leetcode/) keeps all 88 files together.
 
 Run one CPU example after building KVLang.
 

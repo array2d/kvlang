@@ -11,7 +11,7 @@ path = "src/lib.rs"
 crate-type = ["rlib", "cdylib"]
 
 [dependencies]
-kvspace = { git = "https://github.com/array2d/kvspace.git", tag = "v0.3.47" }
+kvspace = { git = "https://github.com/array2d/kvspace.git", tag = "v0.3.48" }
 
 [features]
 # layout 的类型统计诊断输出（原 KVLANG_LAYOUT_STATS 环境变量）。

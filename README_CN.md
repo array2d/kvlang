@@ -12,6 +12,31 @@
 
 </div>
 
+## 用 `on` 指定执行架构
+
+普通函数默认在 CPU 上执行。把 `on gpu/nvidia` 写在输出列表后，就指定了 `square` 必须在 NVIDIA GPU 上执行。调用者仍然写 `square(x)`。
+
+```kv
+def square(*[4]float64 #x) -> (*[4]float64 #y) on gpu/nvidia {
+    index:int64 = 0
+    while (index < 4) {
+        (*y)[index] = (*x)[index] × (*x)[index]
+        index = index + 1
+    }
+}
+
+def show() -> () {
+    x:[4]float64 = cuda/_fill4(1.0, 2.0, 3.0, 4.0)
+    y:[4]float64 = square(x)
+    result:[4]float64 = cuda/_d2h(y)
+    println(result[3])
+}
+```
+
+`show` 在 CPU 上运行。它先让 GPU 在显存中创建四个数，再调用 `square` 计算各自的平方。最后用 `cuda/_d2h` 显式把结果传回主存，打印 `16.0`。
+
+[用 TVM 运行这个例子](workspace/676/tvm/README.md#on)。若要限定到 RTX 2060 对应的架构，可以写 `on gpu/nvidia/sm_75`。指定非默认架构后，产物缺失、过期或与设备不匹配，调用都会报错。格式化时会省略显式的 `on cpu`。
+
 ## 从需求到机器指令
 
 需求可以由人提出，也可以来自外部环境。人把需求直接写成顶层函数的定义，约束输入和输出。智能体根据这份约定实现函数体，调用各领域的基础库。面向不同指令集架构的编译器再把计算转换为机器指令。
@@ -161,7 +186,7 @@ def println(*[]bit... #values) -> () {
 同一个函数可以有多份编译产物。编译器针对各自的目标架构生成指令，`runtimec3` 选择与设备匹配的产物执行。
 
 - **CPU 已实现。** [v9](v9/) 通过 LLVM 将可融合的计算编译成 AArch64 或 x86-64 机器码。上例中的 `发货` 可以编译成读写码 `_发货`，由 `处理订单` 调用。
-- **GPU 直接编译仍在探索。** kvlang 已经可以调用[手写的 CUDA 读写码](tutorial/cuda/)。[#708 的独立原型](https://github.com/array2d/kvlang/issues/708) 把逐元素计算交给 Apache TVM 生成 CUDA，再用 `nvcc` 编译为 `cubin`，已在 RTX 2060 上运行。直接生成 NVIDIA 的虚拟指令 PTX 并接入 kvlang 的发布与调度，仍在探索中。
+- **GPU 编译处于实验阶段。** 除了[手写 CUDA 读写码](tutorial/cuda/)，[#708 的原型](https://github.com/array2d/kvlang/issues/708) 已能用 Apache TVM 和 `nvcc` 编译部分逐元素循环。`rwkernelcuda` 把 `cubin` 发布到 KVSpace，由运行时在 GPU 上发射。直接生成 PTX 仍在探索中。
 - **3D 渲染是后续方向。** 我们计划研究用 OpenGL 着色语言（GLSL）编写的着色器如何经过编译器和驱动，最终变成不同 GPU 的机器指令。
 
 > [!IMPORTANT]
@@ -226,6 +251,7 @@ def score(*int64 #value, *int64 #scale, *int64 #bias) -> (*int64 #result) {
 
 ## 应用场景
 
+- [**控制台与命令行脚本**](tutorial/console/) 用八个小程序演示交互输入、文本与二进制管道、词频统计、文件检查和子进程，分别验证标准输出、标准错误和退出码。
 - **deepx** 用 kvlang 定义模型结构与算子依赖，编译器可以按目标硬件选择融合范围。
 - **byteseek** 通过 KVSpace 路径访问函数定义与数据，便于智能体检查程序和修改计算逻辑。
 
@@ -284,15 +310,40 @@ bin/kvlanglayout tutorial/cpu/01-basics/hello.kv "$store"
 bin/kvlang run "$store" /lib/test
 ```
 
-给 `run` 或 `resume` 加 `--pauseafterinstructions=N`，解释执行 N 条指令后暂停。每次调用从零计数，进入子函数也计一条指令。暂停时从标准错误读取 `paused vid=N`，再用 `bin/kvlang resume "$store" "$vid"` 继续。
+### 程序参数与原键绑定
 
-给 `run` 或 `resume` 加 `--hot=N`，循环第 N 次回跳时会在进程内请求编译。无法融合的循环继续解释执行。默认只复用 KVSpace 中已有的有效产物。
+`run` 只解析 `/lib/` 入口路径前的宿主选项。入口后的所有文本都交给程序，包括 `--`、`_` 和空字符串。下例逐行打印 `--help`、`two words` 和 `_`。
+
+```sh
+bin/kvlanglayout /dev/stdin "$store" <<'KV'
+def show(*'[int64]'[]char/utf32 #arguments) -> (*uint8 #exitcode) {
+    count:int64 = kvspace/_listlen(*arguments/)
+    index:int64 = 0
+    while (index < count) {
+        println((*arguments)/{index})
+        index = index + 1
+    }
+    *exitcode = 0
+}
+KV
+bin/kvlang run "$store" /lib/show --help "two words" _
+```
+
+参数组从 `int64` 键 0 开始，值为 UTF-32 字符串，不包含入口名。没有参数时绑定空组。程序可以省略读参，此时调用方不能传入文本。程序正常结束时，必写的 `*uint8` 写参决定进程退出码。省略该写参时成功返回 0。
+
+用 `bin/kvlang call "$store" /lib/tutorial/predict --read=/weights --write=/output` 直接绑定原键。先按顺序传读键，再传写键。可选位用 `_` 表示未绑定，既读又写的键只占写侧一位。两种入口都自动绑定固定路径。`call` 正常返回 0，写出的值留在目标键上。
+
+`--pauseafterinstructions=N` 让解释器执行 N 条指令后暂停，进入子函数也算一条。每次调用独立计数。`run` 的选项放在入口前，`call` 和 `resume` 的选项放在函数路径或线程号后。暂停时向标准错误写 `paused vid=N`，返回 0。`bin/kvlang resume "$store" "$vid"` 沿用原绑定，只有正常完成才交付程序退出码。
+
+要单独接收执行报告，可用 `bin/kvlang run "$store" --executionreportdescriptor=3 /lib/show hello 3>report`。指定的可写文件描述符须大于等于 3。第一行是 `started N`，第二行是 `paused N`、`done N CODE` 或 `error N`。此时宿主不向标准错误写线程提示。每次恢复可以重新指定报告通道。
+
+给 `run`、`call` 或 `resume` 加 `--hot=N`，循环第 N 次回跳时会在进程内请求编译。无法融合的循环继续解释执行。默认只复用 KVSpace 中已有的有效产物。
 
 用 `bin/kvlang discard "$store" "$vid"` 删除已暂停、完成或报错的线程，释放局部张量。调用方原键保留当前内容。每个线程同时只允许一个进程接手，收到暂停提示或原进程正常退出后再操作。
 
 C 调用方用 `yieldvthread(&runtime, vid)` 交出线程。接手方先调用一次 `claimvthread(&runtime, vid)`，成功后再继续执行。命令行自动完成这两步。
 
-用 `run --pauseafterinstructions=0` 绑定实参并在第一条指令前暂停。调度器可经继承的双向文件描述符把多个 vid 顺序交给同一个 `bin/kvlang resume "$store" --channel=FD` 进程。每次发送一行十进制 vid，收到一行 `vid 状态码`。成功为 0，失败为负的错误号。标准输入输出仍归程序使用，关闭通道后进程退出。[CUDA 教程](tutorial/cuda/test.py) 提供了用套接字对提交请求的例子。
+用 `bin/kvlang run "$store" --pauseafterinstructions=0 /lib/test` 绑定实参并在第一条指令前暂停。调度器可经继承的双向文件描述符把多个 vid 顺序交给同一个 `bin/kvlang resume "$store" --channel=FD` 进程。每次发送一行十进制 vid，收到一行 `vid 状态码`。成功为 0，失败为负的错误号。标准输入输出仍归程序使用，关闭通道后进程退出。[CUDA 教程](tutorial/cuda/test.py) 提供了用套接字对提交请求的例子。
 
 构建时显式传入 KVSpace 源码目录。构建会按 [deps.json](deps.json) 锁定的提交获取 [kvlangxvalue](https://github.com/array2d/kvlangxvalue)，供 kvlanglayout、rwkernellayout、runtimec3 和 v9 使用同一份 xvalue 库和头文件。[kvi](https://github.com/array2d/kvlangxvalue/tree/main/kvi) 与 [C、C++、Python 和 Rust 教程](https://github.com/array2d/kvlangxvalue/tree/main/tutorial) 也由该仓库维护。
 
@@ -471,7 +522,7 @@ break / continue
 return                      // 无返回值
 ```
 
-用 [`for (fahr in data/)`](tutorial/cpu/03-control/for.kv) 遍历 map 的值。末尾的 `/` 标识组。`kvlanglayout` 将控制流转换为 `_goto`、`_branch` 等指令。
+用 [`for (fahr in data/)`](tutorial/cpu/03-control/for.kv) 遍历 map 的值。末尾的 `/` 标识组。用 [`for (character in word)`](tutorial/console/word_frequency.kv) 遍历 UTF-32 字符串，每次得到一个 `char/utf32` 码点。`kvlanglayout` 将控制流转换为 `_goto`、`_branch` 等指令。
 
 ### 操作符
 
@@ -495,7 +546,7 @@ return                      // 无返回值
 
 **`xvalue/`**  `_bodylen` `_langtype`
 
-**`string/`：** `len` `char` `ord` `cmp` `find` `slice` `concat` `set` `formatint` `formatuint` `parseint` `parseuint`
+**`string/`**  `_char` `_cmp` `_concat` `_encode` `_find` `_formatint` `_len` `_ord` `_slice`。加载 [stdlib/string.kv](stdlib/string.kv) 后可用 `(value:int64, valid:bool) = string/parseint64(text, 10)` 解析整数。
 **`kvspace/`**  `_listat` `_listlen`
 **`time/` / `time/duration/` / `random/`：** `now` `sub` `add` `before` `after`；`nanos` `millis` `seconds` `minutes` `hours` 及各 `as_*` 形式；`uint64` `int63` `intn`
 **`vthread/`**  `_abskey` `_stackid` `_stackkey` `_vid`
@@ -504,7 +555,7 @@ return                      // 无返回值
 
 ```kv
 def test() -> () {
-    print("name? ")
+    if (stdio/_isterminal(0)) { stdio/printerror("name? ") }
     (line:[]char/utf32, hasline:bool) = stdio/_readline()
     if (hasline) {
         println("Hello", line)
@@ -514,7 +565,9 @@ def test() -> () {
 }
 ```
 
-`stdio/_readline()` 去掉行尾换行符。空行返回 `("", true)`，输入结束返回 `("", false)`，读取错误会中止执行。需要用 C 风格格式串写标准输出时，调用 `stdio/_printf`。
+`stdio/_isterminal(0)` 判断标准输入是否为终端，传 1 或 2 分别检查标准输出和标准错误。`stdio/_readline()` 去掉行尾换行符。空行返回 `("", true)`，输入结束返回 `("", false)`，读取错误会中止执行。需要用 C 风格格式串写标准输出时，调用 `stdio/_printf`。
+
+[二进制管道](tutorial/console/copy_bytes.kv)用 `data:[]uint8 = stdio/_readbytes(limit)` 读取至多 `limit` 个字节。上限必须为正，短读后继续，只有空数组表示输入结束。`print(data)` 原样写出字节。
 
 按不同元素类型解释相同字节使用 `ndarray/_reinterpret`，字符串转码使用 `string/_encode`。[标准库](stdlib/) 用 KVLang 组合这些操作。
 
@@ -547,7 +600,7 @@ def test() -> () {
 
 ## Tutorial
 
-[教程索引](tutorial/README.md) 包括 270 份 [CPU 示例](tutorial/cpu/)和 4 份 [CUDA 示例](tutorial/cuda/)。另有 21 份[待修复用例](tutorial/pending/)，可用 `tutorial/test.py --pending --kvspace=shm:///tmp/tutorial` 单独复测。可以先看[循环](tutorial/cpu/03-control/while.kv)、[原键就地更新](tutorial/cpu/12-struct/09-ptr-param-mutate.kv)和[快乐数](tutorial/cpu/08-leetcode/202_happy_number.kv)。[LeetCode](tutorial/cpu/08-leetcode/) 的 88 份题解单独成组。
+[教程索引](tutorial/README.md) 包括[八个控制台程序](tutorial/console/)、[271 份 CPU 文件](tutorial/cpu/)和[四个 CUDA 示例](tutorial/cuda/)。另有 21 份[待修复用例](tutorial/pending/)，可用 `tutorial/test.py --pending --kvspace=shm:///tmp/tutorial` 单独复测。可以先看[循环](tutorial/cpu/03-control/while.kv)、[原键就地更新](tutorial/cpu/12-struct/09-ptr-param-mutate.kv)和[快乐数](tutorial/cpu/08-leetcode/202_happy_number.kv)。[LeetCode](tutorial/cpu/08-leetcode/) 的 88 份题解单独成组。
 
 构建 KVLang 后可单独验证一道题。
 

@@ -1,0 +1,32 @@
+lib console/ {
+    def 登记团餐() -> () {
+        供应上限:int64 = 100
+        合计:int64 = 0
+        while (合计 < 供应上限) {
+            if (stdio/_isterminal(0)) { stdio/printerror("餐名 份数（空行查合计）> ") }
+            (输入行:[]char/utf32, 读到行:bool) = stdio/_readline()
+            if (!读到行) {
+                if (stdio/_isterminal(0)) { stdio/printerrorln() }
+                break
+            }
+            (字段/:'[int64]'[]char/utf32, 字段数:int64) = string/fields(输入行)
+            if (字段数 == 0) {
+                stdio/printerrorln("已登记", 合计, "份")
+                continue
+            }
+            if (字段数 != 2) {
+                stdio/printerrorln("请输入餐名和份数，例如 牛肉面 2")
+                continue
+            }
+            (份数:int64, 有效:bool) = string/parseint64(字段/1, 10)
+            剩余:int64 = 供应上限 - 合计
+            if (!有效 || 份数 < 1 || 份数 > 剩余) {
+                stdio/printerrorln("份数须为 1 到", 剩余, "之间的整数")
+                continue
+            }
+            合计 = 合计 + 份数
+            println(字段/0, 份数, "份")
+        }
+        println("合计", 合计, "份")
+    }
+}

@@ -11,7 +11,7 @@ const REPO = resolve(SITE, "..");
 const CONTENT = join(SITE, "content");
 const TEMPLATES = join(SITE, "templates");
 
-const PAGES = ["home", "runtimes", "kvtree", "benchmarks", "contributors", "sponsors"];
+const PAGES = ["home", "tutorial", "runtimes", "kvtree", "benchmarks", "contributors", "sponsors"];
 
 function get(obj, path) {
   return path.split(".").reduce((o, k) => (o == null ? undefined : o[k]), obj);
@@ -160,6 +160,12 @@ const treeLinks = {
   "/lib/_score/.param/[0,1]": ["/lib/score/.param/[0,1]"],
   "/lib/_score/.isa": ["/lib/_score/cpu/aarch64"],
   "/lib/_score/cpu/aarch64": ["/lib/_score/.isa"],
+  "/lib/square/": ["/lib/_square/"],
+  "/lib/square/.src": ["/lib/square/.target"],
+  "/lib/square/.target": ["/lib/_square/.isa", "/lib/square/.src"],
+  "/lib/_square/": ["/lib/square/"],
+  "/lib/_square/.isa": ["/lib/_square/gpu/sm_75", "/lib/square/.target"],
+  "/lib/_square/gpu/sm_75": ["/lib/_square/.isa", "/lib/square/.target"],
   "/lib/test/": ["/vthread/1/1/", "/lib/score/"],
   "/vthread/": ["/vthread/1/2/", "/vthread/1/‥pc"],
   "/vthread/1/‥status": ["/vthread/1/‥pc"],
@@ -199,6 +205,10 @@ function renderTree({ kvtree: tree, home, locale }) {
     ...treeValues,
     "/lib/score/": sources[1],
     "/lib/score/.src": sources[1],
+    "/lib/square/.src": targetProgram.split("\n\n")[0],
+    "/lib/square/.target": targetArchitecture.slice("on ".length),
+    "/lib/_square/.isa": "gpu/nvidia/sm_75",
+    "/lib/_square/gpu/sm_75": "[2600]uint8    cubin",
     "/lib/affine/": sources[0],
     "/lib/math/": "stdlib/math.kv  →  /lib/math/",
     "/lib/math/clamp/.src": math.match(/def clamp\([^]+?\n\t}/)[0],
@@ -298,6 +308,9 @@ for (const language of ["en", "zh"]) {
 const readme = readFileSync(join(REPO, "README.md"), "utf8");
 const chineseReadme = readFileSync(join(REPO, "README_CN.md"), "utf8");
 const examples = readme.split("```kv\n").slice(1).map(block => block.split("\n```")[0]);
+const targetProgram = examples.find(block => block.startsWith("def square(") && block.includes(" on gpu/"));
+if (!targetProgram || !chineseReadme.includes(targetProgram)) throw new Error("Check the on example in both READMEs");
+const targetArchitecture = targetProgram.match(/on gpu\/[^\s{]+/)[0];
 const orderPrograms = [
   ["zh-CN", "中文", "处理订单"],
   ["en", "English", "process_orders"],
@@ -323,6 +336,7 @@ function renderPage(section, locale) {
   data.navigation = render(navigation, { nav: data.nav, language });
   const out = join(SITE, data.nav.home, section === "home" ? "" : section, "index.html");
   mkdirSync(dirname(out), { recursive: true });
+  if (section === "tutorial") data.tutorial.revision = revision;
   if (section === "kvtree") renderTree(data);
   if (section === "benchmarks") data.benchmarks = renderBenchmarks(data.benchmarks);
   if (section === "sponsors") data.sponsors.names.sort((left, right) => left.localeCompare(right, locale));
@@ -338,6 +352,8 @@ function renderPage(section, locale) {
     };
   }
   if (section === "home") {
+    data.targetProgram = targetProgram;
+    data.targetArchitecture = targetArchitecture;
     data.orderPrograms = orderPrograms.map(program => {
       const selected = program.language === data.meta.lang;
       return { ...program, selected, tabIndex: selected ? 0 : -1, hidden: selected ? "" : "hidden" };

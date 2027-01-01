@@ -25,6 +25,7 @@ def main() -> () {
 ## 函数读写调用方的原键
 
 普通函数（rwfunc）写作 `def 名称(读参) -> (写参) { … }`。别名形参写 `*类型 #别名`。`#` 标记参数别名，别名只指称参数位，函数体用 `*别名` 读写或继续传递调用方的键。调用时按位置填实参。读参只读。只要可能写入就放到写侧。普通函数省略修饰时，布局器会推导读写契约。提前退出用 `return`，结果经写参传出。
+默认目标是 CPU。写参后可加 `on gpu/nvidia` 指定目标，调用时省略 `on`。指定非默认目标须先发布匹配的读写码。
 库名以 `/` 结尾。调用名写完整路径，去掉开头的 `/lib/`。末段以 `_` 开头的是读写码（rwkernel），照原名调用。`.kv` 文件只写 kvlang 源码，读写码由外部登记。
 
 ```kv
@@ -134,7 +135,7 @@ def main() -> () {
 ## 字符串
 
 普通字符串用双引号，默认类型为 `[]char/utf32`，长度与下标按码点计算。`string/_find` 返回首次匹配的下标，从 0 开始，找不到时返回 -1，切片前检查范围。`string/_slice(text, start, end)` 包含 start，不含 end。拼接用 `string/_concat`，两侧编码相同。
-`letter:char/utf32 = string/_char(text, index)` 取单个字符，`string/_ord(letter)` 取码点。用 `encoded:[]char/utf8 = string/_encode(text)` 转码，再用 `xvalue/_bodylen(encoded)` 取字节数。
+用 `for (letter in text)` 逐个遍历 UTF-32 码点。`letter:char/utf32 = string/_char(text, index)` 取单个字符，`string/_ord(letter)` 取码点。用 `encoded:[]char/utf8 = string/_encode(text)` 转码，再用 `xvalue/_bodylen(encoded)` 取字节数。
 
 ```kv
 def main() -> () {
@@ -196,11 +197,12 @@ def main() -> () {
 
 ## 按需查阅
 
-- 用 `print(prompt)` 输出提示，再用 `(line:[]char/utf32, hasline:bool) = stdio/_readline()` 读一行。空行的 `hasline` 为 `true`，输入结束时为 `false`。
+- 只在终端输入时给出提示，用 `if (stdio/_isterminal(0)) { stdio/printerror(prompt) }`。再用 `(line:[]char/utf32, hasline:bool) = stdio/_readline()` 读一行。空行的 `hasline` 为 `true`，输入结束时为 `false`。
+- `data:[]uint8 = stdio/_readbytes(65536)` 从标准输入读一块字节。短读后继续，`xvalue/_bodylen(data) == 0` 才结束。`print(data)` 原样写出。
 - `stdio/printerror` 和 `stdio/printerrorln` 写标准错误，分隔和换行规则分别与 `print` 和 `println` 相同。`stdio/_printf("%03d", 9)` 向标准输出写入 `009`。
 - `if` 可接 `else if` 和 `else`。循环支持 `break` 和 `continue`。
 - 整数用 `_abs(value)`、`_min(left, right)`、`_max(left, right)`。浮点用 `_pow(base, exponent)`、`_exp(value)`、`_log(value)`。时间戳用 `timestamp:int64 = time/_now()`，单位为纳秒。
-- `string/_cmp(left, right) == 0` 判断内容相等。`string/_formatint(value, 10)` 生成十进制文本。
+- `string/_cmp(left, right) == 0` 判断内容相等。`string/_formatint(value, 10)` 生成十进制文本。加载 `stdlib/string.kv` 后，`(value:int64, valid:bool) = string/parseint64(text, 10)` 解析完整整数，格式错误或越界返回 `(0, false)`。
 - `pointer:*int64 = vthread/_abskey(value)` 取得当前帧局部 int64 键的路径，`*pointer` 访问原键。用 `vthread/_vid()` 和 `vthread/_stackid()` 获取线程号和帧号。
 - `kvlang/_vet(source)` 检查源码，成功返回 `"ok"`。`kvlang/_format(source)` 格式化，在声明了写参 `/lib/` 的函数内，用 `(/lib/, status:[]char/utf32) = kvlang/_layout(source)` 将源码布局到当前 KVSpace。`definition/:map = kvlang/_function("main")` 读取已布局的函数定义。`kvlang/_printstack(vthread/_vid())` 返回当前调用栈。
 - 宿主文件接口用 `bytes:[]uint8 = networld/fs/_read(path, start, length)` 和 `written:int64 = networld/fs/_write(path, bytes)`，以字节计数。用 `text:[]char/utf8 = ndarray/_reinterpret(bytes)` 读取 UTF-8 编码的字节。
@@ -219,5 +221,7 @@ bin/kvlanglayout stdlib/print.kv "$store" >/dev/null
 bin/kvlanglayout main.kv "$store" >/dev/null
 bin/kvlang run "$store" /lib/main
 ```
+
+`run` 的宿主选项写在入口路径前。路径后的文本参数从 0 编号，传给 `*'[int64]'[]char/utf32 #arguments`。程序可用必写的 `*uint8 #exitcode` 返回退出码。直接传键用 `kvlang call "$store" /lib/increment --read=/input --write=/output`。`resume` 沿用原绑定。
 "###
 }

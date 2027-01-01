@@ -1,4 +1,5 @@
 #include "launch.h"
+#include <kvlang/layout.h>
 #include "rwkernel_slot.h"
 #include <err.h>
 #include <spawn.h>
@@ -25,7 +26,7 @@ static void require(int status, const char *operation) {
 
 static KVLangSlice read_key(void *space, const kvspace_anchor_t *anchor, const char *name, const char *type) {
     uint64_t offset;
-    require(kvspaceResolveOffset(space, name, strlen(name), anchor, KVSPACE_TEXT_LITERAL, &offset), name);
+    require(kvspaceResolveOffset(space, name, strlen(name), anchor, KVSPACE_TEXT_STRICT, &offset), name);
     const uint8_t *wire = kvspaceXvalueInProcessAddress(space) + offset;
     const kvspaceXvalueHead *head = (const kvspaceXvalueHead *)wire;
     KVLangSlice actual;
@@ -81,8 +82,10 @@ static void bind_dependencies(void *space, const kvspace_anchor_t *library, Sour
     check_dependencies(space, dependencies);
 }
 
-static RWKernel *signature(void *space, const kvspace_anchor_t *library, const char *name, bool explicit_launch) {
-    KVLangSlice header = read_key(space, library, name, "def rwkernel");
+static RWKernel *signature(void *space, const kvspace_anchor_t *library, const char *name, bool explicit_launch,
+                           const Source *owner) {
+    KVLangSlice header = owner ? read_key(space, &owner->directory, ".text/@[2]int32:0,0", "rwfunc")
+                               : read_key(space, library, name, "def rwkernel");
     if (header.length != 5 || header.data[4]) errx(1, "%s: expected a fixed CUDA signature", name);
     uint16_t reads = header.data[0] | header.data[1] << 8;
     uint16_t writes = header.data[2] | header.data[3] << 8;
@@ -91,10 +94,11 @@ static RWKernel *signature(void *space, const kvspace_anchor_t *library, const c
     RWKernel *kernel = calloc(1, sizeof *kernel + 5 + count);
     if (!kernel) err(1, "CUDA program");
     kernel->name = name;
+    kernel->pointer_parameters = owner != NULL;
     kernel->read_count = reads;
     kernel->write_count = writes;
     char root[KVLANG_PATH_CAPACITY];
-    int length = snprintf(root, sizeof root, "%s/", name);
+    int length = snprintf(root, sizeof root, "%s/", owner ? owner->name : name);
     if (length >= (int)sizeof root) errx(1, "name too long");
     require(kvspaceAnchorOf(space, root, length, library, KVSPACE_TEXT_STRICT, &kernel->definition), name);
     require(kvspaceAnchorOf(space, ".param/", 7, &kernel->definition, KVSPACE_TEXT_LITERAL, &kernel->parameters), ".param/");
@@ -138,7 +142,7 @@ static void attribute(uint8_t *image, uint8_t tag, const void *data, size_t size
 }
 
 typedef struct {
-    const char *path;
+    const char *path, *cubin;
     RWKernel *kernel;
     kvspace_anchor_t definition, implementation;
     char binding[RWKERNEL_BINDING_CAPACITY], key[KVLANG_PATH_CAPACITY];
@@ -150,15 +154,16 @@ typedef struct {
 
 static uint8_t *read_image(const RWKernelTarget *target, const Publication *program, const Source *dependencies) {
     const RWKernel *kernel = program->kernel;
-    FILE *file = fopen(binary_path, "rb");
+    const char *path = program->cubin ? program->cubin : binary_path;
+    FILE *file = fopen(path, "rb");
     struct stat information;
-    if (!file || unlink(binary_path) || fstat(fileno(file), &information)) err(1, "%s", binary_path);
+    if (!file || (!program->cubin && unlink(path)) || fstat(fileno(file), &information)) err(1, "%s", path);
     if (information.st_size <= 0) errx(1, "empty CUDA image");
     size_t size = information.st_size;
     uint8_t *image = malloc(KVSPACE_XVALUE_HEAD_LEN + size + UINT16_MAX);
     if (!image) err(1, "CUDA image");
     *(kvspaceXvalueHead *)image = (kvspaceXvalueHead){.bodylen = size};
-    if (fread(image + KVSPACE_XVALUE_HEAD_LEN, 1, size, file) != size || fclose(file)) err(1, "%s", binary_path);
+    if (fread(image + KVSPACE_XVALUE_HEAD_LEN, 1, size, file) != size || fclose(file)) err(1, "%s", path);
     char type[32];
     int length = snprintf(type, sizeof type, "[%zu]uint8", size);
     attribute(image, KVLANG_XVALUE_ATTR_TAG_LANGTYPE, type, length);
@@ -183,32 +188,50 @@ static uint8_t *read_image(const RWKernelTarget *target, const Publication *prog
 }
 
 static void inspect(void *space, const kvspace_anchor_t *library, Publication *program,
-                    const char *architecture, size_t dependency_bytes) {
+                    const char *architecture, size_t dependency_bytes, const Source *dependencies) {
     const char *path = program->path;
     const char *symbol = strrchr(path, '/');
     if (strncmp(path, "/lib/", 5) || !symbol || symbol[1] != '_' || !symbol[2] || strstr(path, "//"))
         errx(1, "expected /lib/.../_name, got %s", path);
     const char *name = path + sizeof "/lib/" - 1;
-    RWKernel *kernel = signature(space, library, name, program->launch[0] != 0);
+    const Source *owner = program->cubin ? dependencies : NULL;
+    if (program->cubin && !owner) errx(2, "%s: --cubin requires --depends=/lib/name@ctime", path);
+    if (owner) {
+        size_t prefix = symbol + 1 - name;
+        if (strncmp(owner->name, name, prefix) || strcmp(owner->name + prefix, symbol + 2))
+            errx(1, "%s: expected the compiled entry of %s", path, owner->name);
+        for (const Source *source = owner; source; source = source->next) {
+            KVLangSlice scope = read_key(space, &source->directory, ".target", "[]char/utf8");
+            if (!rwkernel_matches_architecture(architecture, scope.data, scope.length))
+                errx(1, "/lib/%s requires %.*s, device is %s", source->name, (int)scope.length, scope.data, architecture);
+        }
+    }
+    RWKernel *kernel = signature(space, library, name, program->launch[0] != 0, owner);
     program->kernel = kernel;
     program->definition = kernel->definition;
     char *binding = program->binding;
-    uint64_t offset;
-    int status = rwkernel_implementation(space, library, name, "cuda", architecture, binding, &offset);
-    if (status == -ENOENT) errx(1, "%s: no CUDA implementation for %s", path, architecture);
-    require(status, path);
-    char implementation[RWKERNEL_BINDING_CAPACITY + 1];
-    int length = snprintf(implementation, sizeof implementation, "%s/", binding);
-    require(kvspaceAnchorOf(space, implementation, length, library, KVSPACE_TEXT_STRICT, &program->implementation), binding);
-    program->created = source_time(space, &program->implementation);
-    if (!slot_is(read_key(space, &program->implementation, "compiler", "[]char/utf8"), "nvcc") ||
-        !slot_is(read_key(space, &program->implementation, "target", "[]char/utf8"), "compute"))
-        errx(1, "%s: expected a CUDA compute implementation for nvcc", path);
-    const char *source_directory = binding + strlen(name) + sizeof "/.implementation/" - 1;
-    length = snprintf(program->key, sizeof program->key, ".src/%s/%s.cu", source_directory, symbol + 2);
-    if (length >= (int)sizeof program->key) errx(1, "%s: source path too long", path);
-    read_key(space, &program->definition, program->key, "[]char/utf8");
-    program->source_bytes = sizeof program->created + strlen(binding) + 1 + dependency_bytes;
+    if (owner) {
+        strcpy(binding, owner->name);
+        program->created = owner->ctime;
+        program->source_bytes = dependency_bytes;
+    } else {
+        uint64_t offset;
+        int status = rwkernel_implementation(space, library, name, "cuda", architecture, binding, &offset);
+        if (status == -ENOENT) errx(1, "%s: no CUDA implementation for %s", path, architecture);
+        require(status, path);
+        char implementation[RWKERNEL_BINDING_CAPACITY + 1];
+        int length = snprintf(implementation, sizeof implementation, "%s/", binding);
+        require(kvspaceAnchorOf(space, implementation, length, library, KVSPACE_TEXT_STRICT, &program->implementation), binding);
+        program->created = source_time(space, &program->implementation);
+        if (!slot_is(read_key(space, &program->implementation, "compiler", "[]char/utf8"), "nvcc") ||
+            !slot_is(read_key(space, &program->implementation, "target", "[]char/utf8"), "compute"))
+            errx(1, "%s: expected a CUDA compute implementation for nvcc", path);
+        const char *source_directory = binding + strlen(name) + sizeof "/.implementation/" - 1;
+        length = snprintf(program->key, sizeof program->key, ".src/%s/%s.cu", source_directory, symbol + 2);
+        if (length >= (int)sizeof program->key) errx(1, "%s: source path too long", path);
+        read_key(space, &program->definition, program->key, "[]char/utf8");
+        program->source_bytes = sizeof program->created + strlen(binding) + 1 + dependency_bytes;
+    }
     const size_t header = sizeof(uint8_t) + sizeof(uint16_t);
     size_t attributes = 5 * header + snprintf(NULL, 0, "[%zu]uint8", SIZE_MAX) + strlen(architecture) +
                         5 + kernel->read_count + kernel->write_count + program->source_bytes + sizeof(int64_t);
@@ -218,8 +241,9 @@ static void inspect(void *space, const kvspace_anchor_t *library, Publication *p
 
 static void build(void *space, Publication *program, const RWKernelTarget *target,
                   char **includes, int include_count, const Source *dependencies) {
-    compile(read_key(space, &program->definition, program->key, "[]char/utf8"), target, includes, include_count);
-    program->image = read_image(target, program, dependencies);
+    if (!program->cubin)
+        compile(read_key(space, &program->definition, program->key, "[]char/utf8"), target, includes, include_count);
+    program->image = read_image(target, program, program->cubin ? dependencies->next : dependencies);
     const kvspaceXvalueHead *head = (const kvspaceXvalueHead *)program->image;
     KVLangRuntime runtime = {.kvspace = space};
     require(target->prepare(&runtime, program->kernel, target, program->image, kvspaceXvalueHeadTotalLen(head), true), program->path);
@@ -260,22 +284,16 @@ static void dimensions(const char *text, uint32_t *launch) {
 }
 
 static bool nvidia_architecture(const char *path) {
-    const char prefix[] = "gpu/nvidia";
+    const char prefix[] = "gpu/nvidia/sm_";
+    if (!strcmp(path, "gpu/nvidia")) return true;
     if (strncmp(path, prefix, sizeof prefix - 1)) return false;
-    path += sizeof prefix - 1;
-    while (*path) {
-        if (*path++ != '/' || *path < 'a' || *path > 'z') return false;
-        size_t length = strspn(path, "abcdefghijklmnopqrstuvwxyz0123456789_");
-        if ((length == 1 && *path == 'c') ||
-            (length == 4 && (!memcmp(path, "cuda", 4) || !memcmp(path, "rust", 4)))) return false;
-        path += length;
-    }
-    return true;
+    const char *code = path + sizeof prefix - 1;
+    return *code && !code[strspn(code, "0123456789")];
 }
 
 int main(int argc, char **argv) {
     if (argc < 4 || (strcmp(argv[1], "publish") && strcmp(argv[1], "check")))
-        errx(2, "usage: rwkernelcuda <check|publish> <connection> [--arch=gpu/nvidia/...] [-I<directory> ...] [--depends=/lib/.../name@ctime ...] /lib/.../_name [--launch=gx,gy,gz,bx,by,bz,shared_bytes] ...");
+        errx(2, "usage: rwkernelcuda <check|publish> <connection> [--arch=gpu/nvidia/sm_N] [-I<directory> ...] [--depends=/lib/.../name@ctime ...] /lib/.../_name [--cubin=file] [--launch=gx,gy,gz,bx,by,bz,shared_bytes] ...");
     const char *architecture = !strncmp(argv[3], "--arch=", 7) ? argv[3] + 7 : NULL;
     int includes = architecture ? 4 : 3;
     int first = includes;
@@ -300,8 +318,9 @@ int main(int argc, char **argv) {
     if (!architecture) architecture = "gpu/nvidia";
     if (!nvidia_architecture(architecture))
         errx(2, "invalid NVIDIA architecture: %s", architecture);
-    void *space = kvspaceConnect(argv[2]);
-    if (!space) errx(1, "cannot connect to %s", argv[2]);
+    void *space;
+    LayoutLibrary *layout = kvlangLayoutOpenLibrary(argv[2], &space);
+    if (!layout) errx(1, "cannot connect to %s", argv[2]);
     kvspace_anchor_t library;
     require(kvspaceAnchorOf(space, "/lib/", 5, NULL, KVSPACE_TEXT_LITERAL, &library), "/lib/");
     Source *dependencies = NULL, **next = &dependencies;
@@ -318,16 +337,31 @@ int main(int argc, char **argv) {
     for (int index = first; index < argc; ++index) {
         Publication *program = &programs[count++];
         program->path = argv[index];
+        if (index + 1 < argc && !strncmp(argv[index + 1], "--cubin=", 8)) {
+            program->cubin = argv[++index] + 8;
+            if (!target || !*program->cubin || include_count || count != 1)
+                errx(2, "--cubin requires publishing one compiled rwfunc");
+        }
         if (index + 1 < argc && !strncmp(argv[index + 1], "--launch=", 9))
             dimensions(argv[++index] + 9, program->launch);
-        inspect(space, &library, program, architecture, dependency_bytes);
+        if (program->cubin && index + 1 != argc) errx(2, "--cubin requires a single rwfunc");
+        inspect(space, &library, program, architecture, dependency_bytes, dependencies);
     }
     if (target) {
         for (int index = 0; index < count; ++index)
             build(space, &programs[index], target, argv + includes, include_count, dependencies);
         check_dependencies(space, dependencies);
-        for (int index = 0; index < count; ++index)
-            check_binding(space, &library, &programs[index], architecture);
+        if (programs->cubin) {
+            const char *name = programs->path + 5;
+            char error[1024], directory[KVLANG_PATH_CAPACITY];
+            if (kvlangLayoutPublishDefinition(layout, name, dependencies->name, error, sizeof error)) errx(1, "%s", error);
+            int length = snprintf(directory, sizeof directory, "%s/", name);
+            if (length >= (int)sizeof directory) errx(1, "name too long");
+            require(kvspaceAnchorOf(space, directory, length, &library, KVSPACE_TEXT_STRICT, &programs->definition), name);
+        } else {
+            for (int index = 0; index < count; ++index)
+                check_binding(space, &library, &programs[index], architecture);
+        }
         for (int index = 0; index < count; ++index)
             publish(space, &programs[index], target);
     } else {
@@ -344,6 +378,6 @@ int main(int argc, char **argv) {
         dependencies = source->next;
         free(source);
     }
-    kvspaceClose(space);
+    kvlangLayoutCloseLibrary(layout);
     return 0;
 }

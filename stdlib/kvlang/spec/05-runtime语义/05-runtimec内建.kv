@@ -56,8 +56,7 @@ rwkernel 不再分 Core/Ext class：native 与扩展都以
   比较 rwkernel_runtimecimpl 按槽上的 kind 标注与实际操作数归约；动态槽（空 kindexp）、
   def rwkernel 与用户扩展保留动态校验。值相关检查（除零、None 比较、越界）语义不变。
 
-- `string/`：`set`、`char`、`ord`、`cmp`、`find`、`len`、`slice`、`concat`、`formatint`、
-  `formatuint`、`parseint`、`parseuint`、`parsefloat`。
+- `string/` 中的读写码包括 `_char`、`_cmp`、`_concat`、`_encode`、`_find`、`_formatint`、`_len`、`_ord` 和 `_slice`。普通函数 `string/parseint64(text, base)` 由 `stdlib/string.kv` 定义，返回整数和解析是否成功。进制限 2 到 36，文本须完整匹配，失败时返回 `(0, false)`。
 - `time/`：`now`、`sub`、`add`、`before`、`after`。
 - `time/duration/`：`nanos`、`millis`、`seconds`、`minutes`、`hours`、`as_nanos`、`as_millis`、
   `as_seconds`、`as_minutes`、`as_hours`、`add`、`sub`、`before`、`after`。
@@ -70,8 +69,10 @@ rwkernel 不再分 Core/Ext class：native 与扩展都以
 
 ## 标准流
 
-`stdio/` 中的读写码由宿主执行。`runtimec3` 只访问 KVSpace。提示文本由调用方先用 `print` 输出。
+`stdio/` 中的读写码由宿主执行。`runtimec3` 只访问 KVSpace。标准输入、标准输出和标准错误须保持打开。
 
+- `def stdio/_isterminal(R int64 #descriptor) -> (W bool #result)` 只接受标准输入 0、标准输出 1 或标准错误 2。交互程序在 `stdio/_isterminal(0)` 为真时用 `stdio/printerror` 显示提示，管道输入时省略提示。
+- `stdio/_readbytes(limit)` 从标准输入读取至多 `limit` 个字节，返回 `[]uint8`。上限须为正。允许短读，只有输入结束才返回空数组。读取失败终止执行。`print(data)` 原样写出这组字节。
 - `stdio/_readline()` 把一行文本和是否读到该行分别写到两个键。空行返回空文本和 true，输入结束返回空文本和 false，读取失败终止执行。
 - `stdio/_write` 和 `stdio/_writeerror` 分别向标准输出和标准错误写入。前两个读参是分隔符和结尾，后续变参按原键的实际类型格式化。
 - `stdio/_printf` 按 C 风格格式串写标准输出。

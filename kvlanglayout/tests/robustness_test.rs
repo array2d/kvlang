@@ -223,6 +223,45 @@ fn ndarray_and_map_use_independent_keys_and_iteration() {
 }
 
 #[test]
+fn utf32_iteration_reads_code_points() {
+    let mut library = store();
+    for source in [
+        include_str!("../../rwkernel/ndarray/_at.c"),
+        include_str!("../../rwkernel/string/_len.c"),
+        include_str!("../../rwkernel/string/_char.c"),
+        include_str!("../../rwkernel/string/_ord.c"),
+    ] {
+        support::declare(&mut library.kv, source.lines().next().unwrap().strip_prefix("// ").unwrap());
+    }
+    let source = r#"def letters(*[]char/utf32 #text) -> () {
+        for (character in *text) { println(string/_ord(character)) }
+        for (character in "A🦉") { println(string/_ord(character)) }
+        fixed:[2]char/utf32 = "A🦉"
+        for (character in fixed) { println(string/_ord(character)) }
+        println(string/_ord(fixed[1]))
+        words/:'[int64]'[]char/utf32 = {"Hello"}
+        for (word in words/) {
+            for (character in word) { println(string/_ord(character)) }
+        }
+    }"#;
+    compile(&mut library.kv, source).unwrap();
+    let steps = plane(&mut library.kv, "letters");
+    for (operation, count) in [("string/_len", 4), ("string/_char", 5), ("string/_ord", 5)] {
+        assert_eq!(steps.values().filter(|(name, _)| name == operation).count(), count, "{operation}: {steps:?}");
+    }
+    assert!(compile(&mut library.kv, r#"def wrong() -> () { println(ndarray/_at("text", 0)) }"#).is_err());
+    let undeclared = r#"def before() -> () {
+        character = 32
+        for (character in "abc") { println(string/_ord(character)) }
+    }"#;
+    assert!(compile(&mut library.kv, undeclared).unwrap_err().contains("未声明类型"));
+    let encoded = r#"def encoded(*[]char/utf8 #text) -> () {
+        for (letter in *text) { println(string/_ord(letter)) }
+    }"#;
+    assert!(compile(&mut library.kv, encoded).unwrap_err().contains("cannot pass []char/utf8 to []char/utf32"));
+}
+
+#[test]
 fn array_coordinates_use_expressions_on_both_sides() {
     let source = "def fill(*int64 #width) -> (*[8]int64 #output) {
         offsets:[2]int64 = [1, 2]

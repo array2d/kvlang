@@ -103,8 +103,8 @@ static kvspace_resource_identity_t identity(const deepx_cuda_handle *handle) {
     return (kvspace_resource_identity_t){reclaimer, {handle, ALLOCATION_BYTES}};
 }
 
-static int revoke_publication(Publication *item) {
-    return item->handle.length ? deepxCudaRevoke(item->handle.endpoint, item->handle.allocation) : 0;
+static int release_publication(Publication *item) {
+    return item->handle.length ? deepxCudaRelease(item->handle.endpoint, item->handle.allocation) : 0;
 }
 
 static Publication **publication(Holder *holder, const void *allocation) {
@@ -138,10 +138,10 @@ static int release_allocation(void *context, const kvspace_resource_identity_t *
     if (resource->allocation.length != ALLOCATION_BYTES) return -EBADMSG;
     pthread_mutex_lock(&holder->lock);
     Publication **link = publication(holder, resource->allocation.data);
-    int status = 0;
+    int status = -EIDRM;
     if (*link) {
         Publication *item = *link;
-        status = revoke_publication(item);
+        status = release_publication(item);
         if (!status) {
             *link = item->next;
             holder->released++;
@@ -190,20 +190,20 @@ static int process_request(Holder *holder, const Request *message, size_t length
             .storage = KVSPACE_STORAGE_DEVICE_MEMORY
         };
         pthread_mutex_lock(&holder->lock);
-        status = kvspaceBindResource(holder->space, message->data, size, NULL, KVSPACE_KEY_BINARY, &resource, NULL);
-        if (!status) {
-            item->next = holder->publications;
-            holder->publications = item;
-            holder->allocations++;
-            holder->bytes += item->handle.length;
-            holder->capacity += item->handle.capacity;
-            if (holder->peak_bytes < holder->bytes) holder->peak_bytes = holder->bytes;
-            if (holder->peak_capacity < holder->capacity) holder->peak_capacity = holder->capacity;
-        }
+        item->next = holder->publications;
+        holder->publications = item;
+        holder->allocations++;
+        holder->bytes += item->handle.length;
+        holder->capacity += item->handle.capacity;
+        if (holder->peak_bytes < holder->bytes) holder->peak_bytes = holder->bytes;
+        if (holder->peak_capacity < holder->capacity) holder->peak_capacity = holder->capacity;
         pthread_mutex_unlock(&holder->lock);
-    }
-    if (status) {
-        revoke_publication(item);
+        status = kvspaceBindResource(holder->space, message->data, size, NULL, KVSPACE_KEY_BINARY, &resource, NULL);
+        if (status) {
+            int released = release_allocation(holder, &resource.identity);
+            if (released) return released;
+        }
+    } else {
         free(item);
     }
     return status;
@@ -242,7 +242,7 @@ int kvlang_cuda_holder(const char *connection, bool statistics) {
     int signals = signalfd(-1, &shutdown, SFD_CLOEXEC);
     int status = listener < 0 ? listener : signals < 0 ? -errno : 0;
     if (!status && cudaFree(NULL) != cudaSuccess) status = -ENODEV;
-    if (!status) status = kvspaceRegisterResourceExtension(holder.space, reclaimer, release_allocation, &holder);
+    if (!status) status = kvspaceServeResourceExtension(holder.space, reclaimer, release_allocation, &holder);
     if (!status) {
         printf("holder ready %s\n", connection);
         fflush(stdout);
@@ -258,7 +258,7 @@ int kvlang_cuda_holder(const char *connection, bool statistics) {
     while (holder.publications) {
         Publication *item = holder.publications;
         holder.publications = item->next;
-        int released = revoke_publication(item);
+        int released = release_publication(item);
         if (!status) status = released;
         free(item);
     }
@@ -269,46 +269,35 @@ int kvlang_cuda_holder(const char *connection, bool statistics) {
     return status ? status : stopped;
 }
 
+static int unmap(KVLangDeviceMemory *memory);
+
 void kvlang_cuda_attach(KVLangRuntime *runtime, KVLangDeviceMemory *memory) {
     *memory = (KVLangDeviceMemory){
-        .reclaimer = {reclaimer.data, reclaimer.length},
+        .unmap = unmap, .reclaimer = {reclaimer.data, reclaimer.length},
         .allocation_size = ALLOCATION_BYTES, .descriptor_size = sizeof(deepx_cuda_handle)
     };
     memory->cursor = &memory->snapshots;
     runtime->device_memory = memory;
 }
 
-static int unmap(KVLangRuntime *runtime, bool all) {
-    KVLangDeviceMapping **link = &runtime->device_memory->mappings;
-    int status = 0;
-    while (*link) {
-        LocalMapping *entry = (LocalMapping *)*link;
-        if (!all) {
-            kvspace_resource_identity_t resource = identity(&entry->handle);
-            kvspace_resource_state_t state;
-            int result = kvspaceResourceState(runtime->kvspace, &resource, &state);
-            if (result) return result;
-            if (state == KVSPACE_RESOURCE_BOUND) {
-                link = &entry->binding.next;
-                continue;
-            }
-        }
-        *link = entry->binding.next;
-        int closed = deepxCudaClose(entry->mapping);
-        if (!status) status = closed;
+static int unmap(KVLangDeviceMemory *memory) {
+    while (memory->mappings) {
+        LocalMapping *entry = (LocalMapping *)memory->mappings;
+        if (cudaSetDevice(entry->binding.device) != cudaSuccess) return -ENODEV;
+        memory->mappings = entry->binding.next;
+        int status = deepxCudaClose(entry->mapping);
         free(entry);
+        if (status) return status;
     }
-    return status;
+    return 0;
 }
 
 int kvlang_cuda_service(KVLangRuntime *runtime, const char *connection) {
     KVLangDeviceMemory *memory = runtime->device_memory;
     size_t length = memory->descriptor ? 0 : memory->key.path.length;
     if (length) {
-        int status = memory->retired ? unmap(runtime, false) : 0;
-        if (!status) status = request_allocation(connection, memory);
+        int status = request_allocation(connection, memory);
         if (status) return status;
-        memory->retired = 0;
         if (!memory->bytes) return 0;
         KVLangSlot slot;
         status = device_snapshot(memory, runtime->kvspace, NULL, memory->key.encoded, length, KVSPACE_KEY_BINARY, &slot);
@@ -337,7 +326,7 @@ int kvlang_cuda_service(KVLangRuntime *runtime, const char *connection) {
 }
 
 int kvlang_cuda_detach(KVLangRuntime *runtime) {
-    int status = unmap(runtime, true);
+    int status = unmap(runtime->device_memory);
     KVLangDeviceSnapshot *snapshot = runtime->device_memory->snapshots;
     while (snapshot) {
         KVLangDeviceSnapshot *next = snapshot->next;

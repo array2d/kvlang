@@ -277,6 +277,8 @@ vector<Kernel> compile(const Library &library, const string &path, Diagnostics &
     requireFusion(!primitive(symbol) && (!library.find(owner) || library.text(owner, "def rwkernel").substr(5) == name),
                   "/lib/" + name + " cannot publish " + owner + ": " + symbol + " already belongs to a rwkernel");
     auto root = library.function(name);
+    if (requestedHeader && root.requiresArtifact)
+        throw Unsupported(name + " requires a whole-function artifact", path + "/.target", "unsupported-architecture");
     if (requestedHeader) {
         vector<Finding> missed;
         auto regions = extractRegions(library, foldMembers(library, root), missed, requestedHeader);
@@ -303,6 +305,7 @@ vector<Kernel> compile(const Library &library, const string &path, Diagnostics &
     try {
         lower(library, kernel, kernel.functions.front(), active);
     } catch (Unsupported &failure) {
+        if (root.requiresArtifact) throw;
         vector<Finding> missed;
         auto &checked = kernel.functions.front();
         auto regions = extractRegions(library, checked.retained.empty() ? foldMembers(library, root) : checked, missed, 0);

@@ -80,7 +80,7 @@ fn unknown_bare_call_is_rejected() {
 }
 
 #[test]
-fn architecture_only_applies_to_implementations() {
+fn architecture_applies_to_definitions_only() {
     let signature = "def _fill() -> ()";
     for suffix in ["", " on cpu"] {
         let decl = kvlanglayout::parser::parse_rwkernel_declaration(&format!("{signature}{suffix}")).unwrap();
@@ -88,17 +88,44 @@ fn architecture_only_applies_to_implementations() {
     }
     for path in [
         "", "/gpu", "gpu/", "cpu//arm", "gpu/../nvidia", "gpu/nvidia/.", "GPU",
+        "gpu/nvidia/turing/sm_75", "gpu/nvidia/sm_", "gpu/nvidia/sm_75/extra", "gpu/nvidia/sm_7x",
         "gpu/nvidia/Hopper", "cuda", "gpu/nvidia on gpu", "gpu/nvidia/cuda", "gpu/nvidia/rust", "gpu/nvidia/c",
     ] {
         let source = format!("{signature} on {path}");
         assert!(kvlanglayout::parser::parse_rwkernel_declaration(&source).is_err(), "{source}");
+        assert!(kvlanglayout::vet(&format!("def f() -> () on {path} {{}}")).is_err(), "{path}");
     }
     for invalid in [
-        "def f() -> () on cpu {}",
         "def f() -> () { _fill() on gpu }",
         "def f() -> () { value:int64 = _fill() on gpu }",
         "def f() -> () { value:int64 on gpu = _fill() }",
     ] {
         assert!(kvlanglayout::vet(invalid).is_err(), "{invalid}");
+    }
+}
+
+#[test]
+fn architecture_is_an_execution_requirement_and_not_a_published_artifact() {
+    let (_store, mut library) = fresh_kv("architecture");
+    for architecture in ["", "gpu/nvidia/sm_75", "cpu/arm/aarch64", "cpu", "gpu", ""] {
+        let suffix = if architecture.is_empty() { String::new() } else { format!(" on {architecture}") };
+        let source = format!("lib math/ {{ def square(*float32 #x) -> (*float32 #y){suffix} {{ *y = *x × *x }} }}");
+        compile(&mut library, &source).unwrap();
+        let formatted = kvlanglayout::format(&source).unwrap();
+        let reconstructed = kvlanglayout::printlib(&mut library, "/lib/math/square");
+        let target = library.get_one("/lib/math/square/.target");
+        let original = library.get_one("/lib/math/square/.src");
+        assert!(std::str::from_utf8(kvlanglayout::kvkind::body(&original)).unwrap().contains(&format!("{suffix} {{ *y")));
+        assert!(library.get_one("/lib/math/_square/.isa").is_empty());
+        assert!(library.get_one("/lib/math/square/.isa").is_empty());
+        if matches!(architecture, "" | "cpu") {
+            assert!(target.is_empty());
+            assert!(!formatted.contains(" on "));
+            assert!(!reconstructed.contains(" on "));
+        } else {
+            assert_eq!(kvlanglayout::kvkind::body(&target), architecture.as_bytes());
+            assert!(formatted.contains(&suffix));
+            assert!(reconstructed.contains(&suffix));
+        }
     }
 }

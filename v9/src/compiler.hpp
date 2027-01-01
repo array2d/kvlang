@@ -103,7 +103,7 @@ struct Function {
     string name;
     int64_t ctime;
     uint32_t entry = 1;
-    bool loopCandidate = false;
+    bool loopCandidate = false, requiresArtifact = false;
     vector<Operand> inputs, outputs;
     std::map<string, Operand> localGroups;
     std::map<uint32_t, Instruction> rows;

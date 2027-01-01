@@ -24,6 +24,7 @@ extern "C" __global__ void _scale(const float *source, Word elements, Word facto
     }
 }
 #else
+#include <cuda_runtime_api.h>
 #include <cassert>
 #include <cerrno>
 #include <cstdio>
@@ -48,6 +49,34 @@ int native_sum(const uint64_t *reads, uint64_t *writes, uint8_t *, const MathFun
     writes[0] = reads[0] + reads[1];
     return 0;
 }
+}
+
+static void test_physical_release(const char *store) {
+    KVLangRuntime runtime = {};
+    runtime.kvspace = kvspaceConnect(store);
+    assert(runtime.kvspace);
+    KVLangDeviceMemory memory;
+    kvlang_cuda_attach(&runtime, &memory);
+    constexpr char key[] = "/physical/tensor";
+    uint64_t length;
+    assert(!kvspaceKeyEncode(key, sizeof key - 1, nullptr, KVSPACE_TEXT_STRICT, memory.key.encoded,
+                             sizeof memory.key.encoded, &length));
+    memory.key.path = {memory.key.encoded, length};
+    memory.bytes = 256 * 1024 * 1024;
+    strcpy(memory.type, "[268435456]uint8");
+    assert(!kvlang_cuda_service(&runtime, store));
+    assert(kvspaceFree(runtime.kvspace, key, sizeof key - 1, nullptr, KVSPACE_TEXT_STRICT) == -EBUSY);
+    assert(kvspaceDeleteTree(runtime.kvspace, "/physical/", 10, nullptr, KVSPACE_TEXT_STRICT) == -EBUSY);
+    assert(!kvlang_cuda_check(store, key));
+    assert(!kvlang_cuda_detach(&runtime));
+    size_t before, after, total;
+    assert(cudaMemGetInfo(&before, &total) == cudaSuccess);
+    assert(!kvspaceFree(runtime.kvspace, key, sizeof key - 1, nullptr, KVSPACE_TEXT_STRICT));
+    assert(cudaMemGetInfo(&after, &total) == cudaSuccess);
+    assert(after >= before + memory.bytes);
+    assert(kvlang_cuda_check(store, key) == -ENOENT);
+    printf("CUDA key deletion returned %zu bytes immediately\n", after - before);
+    kvspaceClose(runtime.kvspace);
 }
 
 static void publish(void *space, const kvspace_anchor_t &definition, const RWKernelTarget &target,
@@ -320,6 +349,7 @@ int main(int count, char **arguments) {
     ssize_t length = read(ready[0], message, sizeof message);
     assert(length > 0 && std::string(message, length) == "holder ready " + store + "\n");
     close(ready[0]);
+    test_physical_release(store.c_str());
     const RWKernelTarget *gpu = rwkernel_cuda_target();
     assert(gpu);
     std::ifstream image(arguments[1], std::ios::binary);

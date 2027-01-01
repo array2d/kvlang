@@ -331,17 +331,17 @@ static int prepare_cuda(KVLangRuntime *runtime, RWKernel *kernel, const RWKernel
 }
 
 const RWKernelTarget *rwkernel_cuda_target(void) {
-#define CUDA_TARGET(family, code) {{ "gpu/nvidia/" #family "/sm_" #code, "gpu/sm_" #code, \
-                                     "cuda", prepare_cuda, execute_cuda, unload_cuda }, code}
+#define CUDA_TARGET(code) {{ "gpu/nvidia/sm_" #code, "gpu/sm_" #code, \
+                            "cuda", prepare_cuda, execute_cuda, unload_cuda }, code}
     static const CudaTarget targets[] = {
-        CUDA_TARGET(turing, 75),
-        CUDA_TARGET(ampere, 80),
-        CUDA_TARGET(ampere, 86),
-        CUDA_TARGET(ampere, 87),
-        CUDA_TARGET(ada, 89),
-        CUDA_TARGET(hopper, 90),
-        CUDA_TARGET(blackwell, 100),
-        CUDA_TARGET(blackwell, 120),
+        CUDA_TARGET(75),
+        CUDA_TARGET(80),
+        CUDA_TARGET(86),
+        CUDA_TARGET(87),
+        CUDA_TARGET(89),
+        CUDA_TARGET(90),
+        CUDA_TARGET(100),
+        CUDA_TARGET(120),
     };
 #undef CUDA_TARGET
     int device, major, minor;

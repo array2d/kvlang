@@ -1,0 +1,2653 @@
+def addwords(*[131,2]int64 #words) -> (*[131]int64 #sums) {
+    row:int64 = 0
+    while (row < 131) {
+        (*sums)[row] = (*words)[row,0] + (*words)[row,1]
+        row = row + 1
+    }
+}
+
+def dotfour(*[4]float64 #left, *[4]float64 #right) -> (*[1]float64 #product) {
+    accumulator:float64 = 0.0
+    position:int64 = 0
+    while (position < 4) {
+        accumulator = accumulator + (*left)[position] × (*right)[position]
+        position = position + 1
+    }
+    (*product)[0] = accumulator
+}
+
+def fillfour(*float64 #first, *float64 #second, *float64 #third, *float64 #fourth) -> (*[4]float64 #values) {
+    (*values)[0] = *first
+    (*values)[1] = *second
+    (*values)[2] = *third
+    (*values)[3] = *fourth
+}
+
+def activate() -> (rw *[+]float64 #values) {
+    length:int64 = ndarray/_numel(*values)
+    index:int64 = 0
+    while (index < length) {
+        if ((*values)[index] < 0.0) {
+            (*values)[index] = 0.0
+        }
+        index = index + 1
+    }
+}
+
+def prepare() -> (*[131]float64 #source, *[131]uint8 #mask) {
+    index:int64 = 0
+    while (index < 131) {
+        (*source)[index] = _float64(index) + 0.5
+        if (_mod(index, 2) == 0) {
+            (*mask)[index] = 0
+        } else {
+            (*mask)[index] = 1
+        }
+        index = index + 1
+    }
+}
+
+def scalemask(*[131]float32 #source, *int64 #factor) -> (*[131]float64 #result, rw *[131]uint8 #mask, *int64 #length) {
+    *length = ndarray/_numel(*source)
+    index:int64 = 0
+    while (index < 131) {
+        (*result)[index] = _float64((*source)[index]) × _float64(*factor)
+        if (_int64((*mask)[index]) == 0) {
+            (*mask)[index] = 1
+        } else {
+            (*mask)[index] = 0
+        }
+        index = index + 1
+    }
+}
+
+def matrix(*[3,5]float64 #left, *[5,7]float64 #right) -> (*[3,7]float64 #result) {
+    row:int64 = 0
+    while (row < 3) {
+        column:int64 = 0
+        while (column < 7) {
+            accumulator:float64 = 0.0
+            inner:int64 = 0
+            while (inner < 5) {
+                accumulator = accumulator + (*left)[row,inner] × (*right)[inner,column]
+                inner = inner + 1
+            }
+            if (accumulator > 0.0) {
+                (*result)[row,column] = accumulator
+            } else {
+                (*result)[row,column] = 0.0
+            }
+            column = column + 1
+        }
+        row = row + 1
+    }
+}
+
+def transport_bool(*[131]bool #pattern) -> (*[131]bool #result) {
+    index:int64 = 0
+    while (index < 131) {
+        (*result)[index] = (*pattern)[130 - index]
+        index = index + 1
+    }
+}
+
+def transport_int8(*[131]int8 #pattern) -> (*[131]int8 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        (*result)[index] = (*pattern)[130 - index]
+        index = index + 1
+    }
+}
+
+def transport_int16(*[131]int16 #pattern) -> (*[131]int16 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        (*result)[index] = (*pattern)[130 - index]
+        index = index + 1
+    }
+}
+
+def transport_int32(*[131]int32 #pattern) -> (*[131]int32 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        (*result)[index] = (*pattern)[130 - index]
+        index = index + 1
+    }
+}
+
+def transport_int64(*[131]int64 #pattern) -> (*[131]int64 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        (*result)[index] = (*pattern)[130 - index]
+        index = index + 1
+    }
+}
+
+def transport_uint8(*[131]uint8 #pattern) -> (*[131]uint8 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        (*result)[index] = (*pattern)[130 - index]
+        index = index + 1
+    }
+}
+
+def transport_uint16(*[131]uint16 #pattern) -> (*[131]uint16 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        (*result)[index] = (*pattern)[130 - index]
+        index = index + 1
+    }
+}
+
+def transport_uint32(*[131]uint32 #pattern) -> (*[131]uint32 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        (*result)[index] = (*pattern)[130 - index]
+        index = index + 1
+    }
+}
+
+def transport_uint64(*[131]uint64 #pattern) -> (*[131]uint64 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        (*result)[index] = (*pattern)[130 - index]
+        index = index + 1
+    }
+}
+
+def transport_float16(*[131]float16 #pattern) -> (*[131]float16 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        (*result)[index] = (*pattern)[130 - index]
+        index = index + 1
+    }
+}
+
+def transport_bfloat16(*[131]bfloat16 #pattern) -> (*[131]bfloat16 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        (*result)[index] = (*pattern)[130 - index]
+        index = index + 1
+    }
+}
+
+def transport_float32(*[131]float32 #pattern) -> (*[131]float32 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        (*result)[index] = (*pattern)[130 - index]
+        index = index + 1
+    }
+}
+
+def transport_float64(*[131]float64 #pattern) -> (*[131]float64 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        (*result)[index] = (*pattern)[130 - index]
+        index = index + 1
+    }
+}
+
+def castinteger(*[131]float64 #values) -> (*[131]int64 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        (*result)[index] = _int64((*values)[index])
+        index = index + 1
+    }
+}
+
+def widen(*[131]float32 #single) -> (*[131]float64 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        (*result)[index] = _float64((*single)[index])
+        index = index + 1
+    }
+}
+
+def add(*[132]float64 #left, *[132]float64 #right) -> (*[132]float64 #result) {
+    index:int64 = 0
+    while (index < 132) {
+        (*result)[index] = (*left)[index] + (*right)[index]
+        index = index + 1
+    }
+}
+
+def addscalar(*[131]float64 #left, *float64 #scalar) -> (*[131]float64 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        (*result)[index] = (*left)[index] + *scalar
+        index = index + 1
+    }
+}
+
+def subtract(*[131]float64 #left, *[131]float64 #right) -> (*[131]float64 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        (*result)[index] = (*left)[index] - (*right)[index]
+        index = index + 1
+    }
+}
+
+def subtractscalar(*[131]float64 #left, *float64 #scalar) -> (*[131]float64 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        (*result)[index] = (*left)[index] - *scalar
+        index = index + 1
+    }
+}
+
+def reversesubtract(*[131]float64 #positive, *float64 #scalar) -> (*[131]float64 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        (*result)[index] = *scalar - (*positive)[index]
+        index = index + 1
+    }
+}
+
+def multiply(*[131]float64 #left, *[131]float64 #right) -> (*[131]float64 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        (*result)[index] = (*left)[index] × (*right)[index]
+        index = index + 1
+    }
+}
+
+def multiplyscalar(*[132]float64 #left, *float64 #scalar) -> (*[132]float64 #result) {
+    index:int64 = 0
+    while (index < 132) {
+        (*result)[index] = (*left)[index] × *scalar
+        index = index + 1
+    }
+}
+
+def divide(*[131]float64 #left, *[131]float64 #positive) -> (*[131]float64 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        (*result)[index] = (*left)[index] ÷ (*positive)[index]
+        index = index + 1
+    }
+}
+
+def dividescalar(*[131]float64 #left, *float64 #scalar) -> (*[131]float64 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        (*result)[index] = (*left)[index] ÷ *scalar
+        index = index + 1
+    }
+}
+
+def reversedivide(*[131]float64 #positive, *float64 #scalar) -> (*[131]float64 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        (*result)[index] = *scalar ÷ (*positive)[index]
+        index = index + 1
+    }
+}
+
+def invert(*[131]int64 #values) -> (*[131]int64 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        (*result)[index] = _bitxor((*values)[index], -1)
+        index = index + 1
+    }
+}
+
+def invertboolean(*[131]bool #values) -> (*[131]bool #result) {
+    index:int64 = 0
+    while (index < 131) {
+        (*result)[index] = _not((*values)[index])
+        index = index + 1
+    }
+}
+
+def maximum(*[131]float64 #left, *[131]float64 #right) -> (*[131]float64 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        if ((*left)[index] > (*right)[index]) {
+            (*result)[index] = (*left)[index]
+        } else {
+            (*result)[index] = (*right)[index]
+        }
+        index = index + 1
+    }
+}
+
+def maximumscalar(*[131]float64 #left, *float64 #scalar) -> (*[131]float64 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        if ((*left)[index] > *scalar) {
+            (*result)[index] = (*left)[index]
+        } else {
+            (*result)[index] = *scalar
+        }
+        index = index + 1
+    }
+}
+
+def minimum(*[131]float64 #left, *[131]float64 #right) -> (*[131]float64 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        if ((*left)[index] < (*right)[index]) {
+            (*result)[index] = (*left)[index]
+        } else {
+            (*result)[index] = (*right)[index]
+        }
+        index = index + 1
+    }
+}
+
+def minimumscalar(*[131]float64 #left, *float64 #scalar) -> (*[131]float64 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        if ((*left)[index] < *scalar) {
+            (*result)[index] = (*left)[index]
+        } else {
+            (*result)[index] = *scalar
+        }
+        index = index + 1
+    }
+}
+
+def equal(*[131]float64 #left, *[131]float64 #right) -> (*[131]uint8 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        if ((*left)[index] == (*right)[index]) {
+            (*result)[index] = 1
+        } else {
+            (*result)[index] = 0
+        }
+        index = index + 1
+    }
+}
+
+def equalscalar(*[131]float64 #left, *float64 #scalar) -> (*[131]uint8 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        if ((*left)[index] == *scalar) {
+            (*result)[index] = 1
+        } else {
+            (*result)[index] = 0
+        }
+        index = index + 1
+    }
+}
+
+def unequal(*[131]float64 #left, *[131]float64 #right) -> (*[131]uint8 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        if ((*left)[index] != (*right)[index]) {
+            (*result)[index] = 1
+        } else {
+            (*result)[index] = 0
+        }
+        index = index + 1
+    }
+}
+
+def unequalscalar(*[131]float64 #left, *float64 #scalar) -> (*[131]uint8 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        if ((*left)[index] != *scalar) {
+            (*result)[index] = 1
+        } else {
+            (*result)[index] = 0
+        }
+        index = index + 1
+    }
+}
+
+def less(*[131]float64 #left, *[131]float64 #right) -> (*[131]uint8 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        if ((*left)[index] < (*right)[index]) {
+            (*result)[index] = 1
+        } else {
+            (*result)[index] = 0
+        }
+        index = index + 1
+    }
+}
+
+def lessscalar(*[131]float64 #left, *float64 #scalar) -> (*[131]uint8 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        if ((*left)[index] < *scalar) {
+            (*result)[index] = 1
+        } else {
+            (*result)[index] = 0
+        }
+        index = index + 1
+    }
+}
+
+def greater(*[131]float64 #left, *[131]float64 #right) -> (*[131]uint8 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        if ((*left)[index] > (*right)[index]) {
+            (*result)[index] = 1
+        } else {
+            (*result)[index] = 0
+        }
+        index = index + 1
+    }
+}
+
+def greaterscalar(*[131]float64 #left, *float64 #scalar) -> (*[131]uint8 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        if ((*left)[index] > *scalar) {
+            (*result)[index] = 1
+        } else {
+            (*result)[index] = 0
+        }
+        index = index + 1
+    }
+}
+
+def nearequal(*[131]float64 #left, *[131]float64 #right) -> (*[131]uint8 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        difference:float64 = (*left)[index] - (*right)[index]
+        if (difference < 0.0) {
+            difference = 0.0 - difference
+        }
+        if (difference < 0.125) {
+            (*result)[index] = 1
+        } else {
+            (*result)[index] = 0
+        }
+        index = index + 1
+    }
+}
+
+def nearequalscalar(*[131]float64 #left, *float64 #scalar) -> (*[131]uint8 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        difference:float64 = (*left)[index] - *scalar
+        if (difference < 0.0) {
+            difference = 0.0 - difference
+        }
+        if (difference < 0.125) {
+            (*result)[index] = 1
+        } else {
+            (*result)[index] = 0
+        }
+        index = index + 1
+    }
+}
+
+def farapart(*[131]float64 #left, *[131]float64 #right) -> (*[131]uint8 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        difference:float64 = (*left)[index] - (*right)[index]
+        if (difference < 0.0) {
+            difference = 0.0 - difference
+        }
+        if (difference >= 0.125) {
+            (*result)[index] = 1
+        } else {
+            (*result)[index] = 0
+        }
+        index = index + 1
+    }
+}
+
+def farapartscalar(*[131]float64 #left, *float64 #scalar) -> (*[131]uint8 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        difference:float64 = (*left)[index] - *scalar
+        if (difference < 0.0) {
+            difference = 0.0 - difference
+        }
+        if (difference >= 0.125) {
+            (*result)[index] = 1
+        } else {
+            (*result)[index] = 0
+        }
+        index = index + 1
+    }
+}
+
+def selectcase(*[131]int64 #decisions, *[3,131]float64 #choices) -> (*[131]float64 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        (*result)[index] = (*choices)[(*decisions)[index],index]
+        index = index + 1
+    }
+}
+
+def selectboolean(*[131]bool #truth, *[131]float64 #left, *[131]float64 #right) -> (*[131]float64 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        if ((*truth)[index]) {
+            (*result)[index] = (*right)[index]
+        } else {
+            (*result)[index] = (*left)[index]
+        }
+        index = index + 1
+    }
+}
+
+def sine(*[131]float64 #positive) -> (*[131]float64 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        (*result)[index] = math/_sin((*positive)[index])
+        index = index + 1
+    }
+}
+
+def cosine(*[131]float64 #positive) -> (*[131]float64 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        (*result)[index] = math/_cos((*positive)[index])
+        index = index + 1
+    }
+}
+
+def tangent(*[131]float64 #positive) -> (*[131]float64 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        (*result)[index] = math/_tan((*positive)[index])
+        index = index + 1
+    }
+}
+
+def squareroot(*[131]float64 #positive) -> (*[131]float64 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        (*result)[index] = _sqrt((*positive)[index])
+        index = index + 1
+    }
+}
+
+def logarithm(*[131]float64 #positive) -> (*[131]float64 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        (*result)[index] = _log((*positive)[index])
+        index = index + 1
+    }
+}
+
+def exponential(*[131]float64 #positive) -> (*[131]float64 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        (*result)[index] = _exp((*positive)[index])
+        index = index + 1
+    }
+}
+
+def power(*[131]float64 #positive, *[131]float64 #weight) -> (*[131]float64 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        (*result)[index] = _pow((*positive)[index], (*weight)[index])
+        index = index + 1
+    }
+}
+
+def powerscalar(*[131]float64 #positive, *float64 #scalar) -> (*[131]float64 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        (*result)[index] = _pow((*positive)[index], *scalar)
+        index = index + 1
+    }
+}
+
+def reversepower(*[131]float64 #weight, *float64 #scalar) -> (*[131]float64 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        (*result)[index] = _pow(*scalar, (*weight)[index])
+        index = index + 1
+    }
+}
+
+def constant(*float64 #scalar) -> (*[132]float64 #result) {
+    index:int64 = 0
+    while (index < 132) {
+        (*result)[index] = *scalar
+        index = index + 1
+    }
+}
+
+def progression(*float64 #first, *float64 #step) -> (*[131]float64 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        (*result)[index] = *first + *step × _float64(index)
+        index = index + 1
+    }
+}
+
+def uniform(*[131]float64 #uniforms, *float64 #low, *float64 #span) -> (*[131]float64 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        (*result)[index] = *low + *span × (*uniforms)[index]
+        index = index + 1
+    }
+}
+
+def normal(*[131]float64 #normals, *float64 #mean, *float64 #deviation) -> (*[131]float64 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        (*result)[index] = *mean + *deviation × (*normals)[index]
+        index = index + 1
+    }
+}
+
+def dropout(*[131]float64 #uniforms) -> (rw *[131]float64 #values) {
+    index:int64 = 0
+    while (index < 131) {
+        if ((*uniforms)[index] < 0.375) {
+            (*values)[index] = 0.0
+        }
+        index = index + 1
+    }
+}
+
+def copyvector(*[132]float64 #values) -> (*[132]float64 #result) {
+    index:int64 = 0
+    while (index < 132) {
+        (*result)[index] = (*values)[index]
+        index = index + 1
+    }
+}
+
+def triad(*[132]float64 #left, *[132]float64 #right, *float64 #scalar) -> (*[132]float64 #result) {
+    index:int64 = 0
+    while (index < 132) {
+        (*result)[index] = (*left)[index] + *scalar × (*right)[index]
+        index = index + 1
+    }
+}
+
+def transpose(*[11,13]float64 #values) -> (*[13,11]float64 #result) {
+    row:int64 = 0
+    while (row < 13) {
+        column:int64 = 0
+        while (column < 11) {
+            (*result)[row,column] = (*values)[column,row]
+            column = column + 1
+        }
+        row = row + 1
+    }
+}
+
+def concatenate(*[11,7]float64 #left, *[11,6]float64 #right) -> (*[11,13]float64 #result) {
+    row:int64 = 0
+    while (row < 11) {
+        column:int64 = 0
+        while (column < 13) {
+            if (column < 7) {
+                (*result)[row,column] = (*left)[row,column]
+            } else {
+                (*result)[row,column] = (*right)[row,column - 7]
+            }
+            column = column + 1
+        }
+        row = row + 1
+    }
+}
+
+def broadcast(*[13]float64 #values) -> (*[11,13]float64 #result) {
+    row:int64 = 0
+    while (row < 11) {
+        column:int64 = 0
+        while (column < 13) {
+            (*result)[row,column] = (*values)[column]
+            column = column + 1
+        }
+        row = row + 1
+    }
+}
+
+def gather(*[7,13]float64 #values, *[11]int64 #selected) -> (*[11,13]float64 #result) {
+    row:int64 = 0
+    while (row < 11) {
+        column:int64 = 0
+        while (column < 13) {
+            (*result)[row,column] = (*values)[(*selected)[row],column]
+            column = column + 1
+        }
+        row = row + 1
+    }
+}
+
+def repeat(*[6,5]float64 #values) -> (*[12,15]float64 #result) {
+    row:int64 = 0
+    while (row < 12) {
+        column:int64 = 0
+        while (column < 15) {
+            (*result)[row,column] = (*values)[row ÷ 2,column ÷ 3]
+            column = column + 1
+        }
+        row = row + 1
+    }
+}
+
+def sumrows(*[17,13]float64 #values) -> (*[17]float64 #result) {
+    row:int64 = 0
+    while (row < 17) {
+        total:float64 = 0.0
+        column:int64 = 0
+        while (column < 13) {
+            total = total + (*values)[row,column]
+            column = column + 1
+        }
+        (*result)[row] = total
+        row = row + 1
+    }
+}
+
+def productrows(*[17,13]float64 #values) -> (*[17]float64 #result) {
+    row:int64 = 0
+    while (row < 17) {
+        total:float64 = 1.0
+        column:int64 = 0
+        while (column < 13) {
+            total = total × (*values)[row,column]
+            column = column + 1
+        }
+        (*result)[row] = total
+        row = row + 1
+    }
+}
+
+def maximumrows(*[17,13]float64 #values) -> (*[17]float64 #result) {
+    row:int64 = 0
+    while (row < 17) {
+        total:float64 = (*values)[row,0]
+        column:int64 = 0
+        while (column < 13) {
+            if ((*values)[row,column] > total) {
+                total = (*values)[row,column]
+            }
+            column = column + 1
+        }
+        (*result)[row] = total
+        row = row + 1
+    }
+}
+
+def minimumrows(*[17,13]float64 #values) -> (*[17]float64 #result) {
+    row:int64 = 0
+    while (row < 17) {
+        total:float64 = (*values)[row,0]
+        column:int64 = 0
+        while (column < 13) {
+            if ((*values)[row,column] < total) {
+                total = (*values)[row,column]
+            }
+            column = column + 1
+        }
+        (*result)[row] = total
+        row = row + 1
+    }
+}
+
+def sumsquares(*[17,13]float64 #values) -> (*[17]float64 #result) {
+    row:int64 = 0
+    while (row < 17) {
+        total:float64 = 0.0
+        column:int64 = 0
+        while (column < 13) {
+            total = total + (*values)[row,column] × (*values)[row,column]
+            column = column + 1
+        }
+        (*result)[row] = total
+        row = row + 1
+    }
+}
+
+def fourlanes(*[131,4]float64 #values) -> (*[131]float64 #result) {
+    row:int64 = 0
+    while (row < 131) {
+        (*result)[row] = (*values)[row,0] + (*values)[row,1] + (*values)[row,2] + (*values)[row,3]
+        row = row + 1
+    }
+}
+
+def projection(*[13,9]float64 #left, *[9,11]float64 #right) -> (*[13,11]float64 #result) {
+    row:int64 = 0
+    while (row < 13) {
+        column:int64 = 0
+        while (column < 11) {
+            total:float64 = 0.0
+            inner:int64 = 0
+            while (inner < 9) {
+                total = total + (*left)[row,inner] × (*right)[inner,column]
+                inner = inner + 1
+            }
+            (*result)[row,column] = total
+            column = column + 1
+        }
+        row = row + 1
+    }
+}
+
+def linear(*[9]float64 #values, *[13,9]float64 #weights, *[13]float64 #bias) -> (*[13]float64 #result, *[13]float64 #rectified, *[13]float64 #gaussian, *[13]float64 #swish) {
+    row:int64 = 0
+    while (row < 13) {
+        total:float64 = (*bias)[row]
+        column:int64 = 0
+        while (column < 9) {
+            total = total + (*values)[column] × (*weights)[row,column]
+            column = column + 1
+        }
+        (*result)[row] = total
+        positive:float64 = total
+        if (total < 0.0) {
+            positive = 0.0
+        }
+        (*rectified)[row] = positive
+        (*swish)[row] = total ÷ (1.0 + _exp(-total))
+        square:float64 = total × total
+        activation:float64 = positive
+        if (square < 81.0) {
+            series:float64 = 1.0
+            term:float64 = 1.0
+            item:int64 = 0
+            while (item < 128) {
+                term = term × square ÷ _float64(item × 2 + 3)
+                series = series + term
+                item = item + 1
+            }
+            activation = total × (0.5 + total × _exp(-0.5 × square) × 0.3989422804014327 × series)
+        }
+        (*gaussian)[row] = activation
+        row = row + 1
+    }
+}
+
+def linearpair(*[5]float64 #values, *[7,5]float64 #first, *[7]float64 #bias, *[9,7]float64 #second, *[9]float64 #offsets) -> (*[9]float64 #result) {
+    row:int64 = 0
+    while (row < 9) {
+        total:float64 = (*offsets)[row]
+        hidden:int64 = 0
+        while (hidden < 7) {
+            activation:float64 = (*bias)[hidden]
+            column:int64 = 0
+            while (column < 5) {
+                activation = activation + (*values)[column] × (*first)[hidden,column]
+                column = column + 1
+            }
+            if (activation > 0.0) {
+                total = total + activation × (*second)[row,hidden]
+            }
+            hidden = hidden + 1
+        }
+        (*result)[row] = total
+        row = row + 1
+    }
+}
+
+def prefix(*[5,37]int64 #counts) -> (*[5,37]int64 #positions, *[5,37]int64 #blocks) {
+    row:int64 = 0
+    while (row < 5) {
+        start:int64 = 0
+        tiles:int64 = 0
+        expert:int64 = 0
+        while (expert < 37) {
+            (*positions)[row,expert] = start
+            (*blocks)[row,expert] = tiles
+            count:int64 = (*counts)[row,expert]
+            start = start + count
+            tiles = tiles + (count + 63) ÷ 64
+            expert = expert + 1
+        }
+        row = row + 1
+    }
+}
+
+def histogram(*[137]int64 #experts) -> (rw *[8]int64 #totals, *[8]int64 #report) {
+    expert:int64 = 0
+    while (expert < 8) {
+        count:int64 = (*totals)[expert]
+        index:int64 = 0
+        while (index < 137) {
+            if ((*experts)[index] == expert) {
+                count = count + 1
+            }
+            index = index + 1
+        }
+        (*totals)[expert] = count
+        (*report)[expert] = count
+        expert = expert + 1
+    }
+}
+
+def scatteradd(*[131]int64 #indices, *[131]float64 #weights) -> (rw *[8]float64 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        slot:int64 = (*indices)[index]
+        (*result)[slot] = (*result)[slot] + (*weights)[index]
+        index = index + 1
+    }
+}
+
+def attention(*[5,8]float64 #queries, *[7,8]float64 #keys, *[5]float64 #sink) -> (*[5,8]float64 #result) {
+    row:int64 = 0
+    while (row < 5) {
+        column:int64 = 0
+        while (column < 8) {
+            peak:float64 = (*sink)[row]
+            mass:float64 = 1.0
+            total:float64 = 0.0
+            position:int64 = 0
+            while (position < 7) {
+                score:float64 = 0.0
+                depth:int64 = 0
+                while (depth < 8) {
+                    score = score + (*queries)[row,depth] × (*keys)[position,depth]
+                    depth = depth + 1
+                }
+                score = score ÷ _sqrt(8.0)
+                if (score > peak) {
+                    scale:float64 = _exp(peak - score)
+                    mass = mass × scale
+                    total = total × scale
+                    peak = score
+                }
+                weight:float64 = _exp(score - peak)
+                mass = mass + weight
+                total = total + weight × (*keys)[position,column]
+                position = position + 1
+            }
+            (*result)[row,column] = total ÷ mass
+            column = column + 1
+        }
+        row = row + 1
+    }
+}
+
+def cachekeys(*[7,8]float64 #keys, *[8]float64 #gain, *[7,4]float64 #angles) -> (*[7,8]float64 #result) {
+    row:int64 = 0
+    while (row < 7) {
+        total:float64 = 0.0
+        column:int64 = 0
+        while (column < 8) {
+            total = total + (*keys)[row,column] × (*keys)[row,column]
+            column = column + 1
+        }
+        scale:float64 = 1.0 ÷ _sqrt(total ÷ 8.0 + 0.00000000000000000001)
+        pair:int64 = 0
+        while (pair < 4) {
+            offset:int64 = pair × 2
+            first:float64 = (*keys)[row,offset] × scale × (*gain)[offset]
+            second:float64 = (*keys)[row,offset + 1] × scale × (*gain)[offset + 1]
+            cosine:float64 = math/_cos((*angles)[row,pair])
+            sine:float64 = math/_sin((*angles)[row,pair])
+            (*result)[row,offset] = first × cosine - second × sine
+            (*result)[row,offset + 1] = second × cosine + first × sine
+            pair = pair + 1
+        }
+        row = row + 1
+    }
+}
+
+def draw(*[4,9]float64 #logits, *[4]float64 #uniforms) -> (*[4]int64 #tokens) {
+    row:int64 = 0
+    while (row < 4) {
+        peak:float64 = (*logits)[row,0]
+        index:int64 = 0
+        while (index < 9) {
+            if ((*logits)[row,index] > peak) {
+                peak = (*logits)[row,index]
+            }
+            index = index + 1
+        }
+        mass:float64 = 0.0
+        token:int64 = 0
+        while (token < 9) {
+            mass = mass + _exp((*logits)[row,token] - peak)
+            token = token + 1
+        }
+        target:float64 = (*uniforms)[row] × mass
+        guard:float64 = mass × 0.000000001
+        choice:int64 = 9
+        candidate:int64 = 0
+        while (candidate < 9) {
+            score:float64 = (*logits)[row,candidate]
+            lower:float64 = 0.0
+            other:int64 = 0
+            while (other < 9) {
+                value:float64 = (*logits)[row,other]
+                if (value > score) {
+                    lower = lower + _exp(value - peak)
+                }
+                if (value == score) {
+                    if (other < candidate) {
+                        lower = lower + _exp(value - peak)
+                    }
+                }
+                other = other + 1
+            }
+            upper:float64 = lower + _exp(score - peak)
+            if (target > lower + guard) {
+                if (target < upper - guard) {
+                    choice = candidate
+                }
+            }
+            candidate = candidate + 1
+        }
+        (*tokens)[row] = choice
+        row = row + 1
+    }
+}
+
+def expertprojection(*[11,9]float64 #values, *[8,9,13]float64 #weights, *[11]int64 #experts) -> (*[11,13]float64 #result) {
+    row:int64 = 0
+    while (row < 11) {
+        column:int64 = 0
+        while (column < 13) {
+            expert:int64 = (*experts)[row]
+            total:float64 = 0.0
+            inner:int64 = 0
+            while (inner < 9) {
+                total = total + (*values)[row,inner] × (*weights)[expert,inner,column]
+                inner = inner + 1
+            }
+            (*result)[row,column] = total
+            column = column + 1
+        }
+        row = row + 1
+    }
+}
+
+def combine(*[7,5]float64 #shared, *[7,6,5]float64 #partial, *[7,6]int64 #experts) -> (*[7,5]float64 #result) {
+    row:int64 = 0
+    while (row < 7) {
+        column:int64 = 0
+        while (column < 5) {
+            current:float64 = (*shared)[row,column]
+            total:float64 = 0.0
+            previous:int64 = 0
+            index:int64 = 0
+            while (index < 6) {
+                expert:int64 = (*experts)[row,index]
+                if (expert != previous) {
+                    total = total + current
+                    current = 0.0
+                }
+                current = current + (*partial)[row,index,column]
+                previous = expert
+                index = index + 1
+            }
+            (*result)[row,column] = total + current
+            column = column + 1
+        }
+        row = row + 1
+    }
+}
+
+def collapse(*[7,4,13]float64 #hidden, *[7,4]float64 #coefficients, *[5]int64 #selected) -> (*[5,13]float64 #result) {
+    row:int64 = 0
+    while (row < 5) {
+        column:int64 = 0
+        while (column < 13) {
+            sample:int64 = (*selected)[row]
+            total:float64 = 0.0
+            index:int64 = 0
+            while (index < 4) {
+                total = total + (*hidden)[sample,index,column] × (*coefficients)[sample,index]
+                index = index + 1
+            }
+            (*result)[row,column] = total
+            column = column + 1
+        }
+        row = row + 1
+    }
+}
+
+def resetcounts() -> (*[8,37]int64 #counts, *[8]int64 #samples) {
+    rank:int64 = 0
+    while (rank < 8) {
+        (*samples)[rank] = 0
+        expert:int64 = 0
+        while (expert < 37) {
+            (*counts)[rank,expert] = 0
+            expert = expert + 1
+        }
+        rank = rank + 1
+    }
+}
+
+def ordinals(*[37]int64 #experts) -> (*[37]int64 #result) {
+    index:int64 = 0
+    while (index < 37) {
+        count:int64 = 0
+        previous:int64 = 0
+        while (previous < index) {
+            if ((*experts)[previous] == (*experts)[index]) {
+                count = count + 1
+            }
+            previous = previous + 1
+        }
+        (*result)[index] = count
+        index = index + 1
+    }
+}
+
+def emitrecords(*[37]int64 #experts, *[37]float64 #weights) -> (*[37]int64 #records, *[37]float64 #values) {
+    index:int64 = 0
+    while (index < 37) {
+        expert:int64 = (*experts)[index]
+        address:int64 = 0
+        slot:int64 = 0
+        while (slot < 37) {
+            other:int64 = (*experts)[slot]
+            if (other < expert) {
+                address = address + 1
+            }
+            if (other == expert) {
+                if (slot < index) {
+                    address = address + 1
+                }
+            }
+            slot = slot + 1
+        }
+        (*records)[address] = index
+        (*values)[address] = (*weights)[index]
+        index = index + 1
+    }
+}
+
+def roundbrain(*[131]uint32 #wordsingle) -> (*[131]int64 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        bits:int64 = _int64((*wordsingle)[index])
+        upper:int64 = _shr(bits, 16)
+        tie:int64 = _bitand(upper, 1)
+        (*result)[index] = _shr(bits + 32767 + tie, 16)
+        index = index + 1
+    }
+}
+
+def expandbrain(*[5,7]uint16 #wordbrain) -> (*[5,11]int64 #result) {
+    row:int64 = 0
+    while (row < 5) {
+        column:int64 = 0
+        while (column < 7) {
+            (*result)[row,column] = _shl(_int64((*wordbrain)[row,column]), 16)
+            column = column + 1
+        }
+        row = row + 1
+    }
+}
+
+def decodeblocks(*[128]uint8 #codes, *[4]uint8 #exponents) -> (*[128]float64 #result) {
+    index:int64 = 0
+    while (index < 128) {
+        code:int64 = _int64((*codes)[index])
+        magnitude:int64 = _bitand(code, 127)
+        exponent:int64 = _shr(magnitude, 3)
+        fraction:int64 = _bitand(magnitude, 7)
+        value:float64 = _float64(fraction) ÷ 512.0
+        if (exponent > 0) {
+            value = (1.0 + _float64(fraction) ÷ 8.0) × _pow(2.0, _float64(exponent - 7))
+        }
+        if (code >= 128) {
+            value = -value
+        }
+        scale:int64 = _int64((*exponents)[index ÷ 32])
+        (*result)[index] = value × _pow(2.0, _float64(scale - 127))
+        index = index + 1
+    }
+}
+
+def quantizeblocks(*[4,32]float64 #values) -> (*[4,32]float64 #result) {
+    row:int64 = 0
+    while (row < 4) {
+        peak:float64 = 0.0001
+        column:int64 = 0
+        while (column < 32) {
+            absolute:float64 = (*values)[row,column]
+            if (absolute < 0.0) {
+                absolute = 0.0 - absolute
+            }
+            if (absolute > peak) {
+                peak = absolute
+            }
+            column = column + 1
+        }
+        scale:float64 = _pow(2.0, math/_ceil(math/_log2(peak ÷ 448.0)))
+        lane:int64 = 0
+        while (lane < 32) {
+            value:float64 = (*values)[row,lane] ÷ scale
+            magnitude:float64 = value
+            if (magnitude < 0.0) {
+                magnitude = 0.0 - magnitude
+            }
+            step:float64 = 0.001953125
+            if (magnitude >= 0.015625) {
+                step = _pow(2.0, math/_floor(math/_log2(magnitude)) - 3.0)
+            }
+            scaled:float64 = value ÷ step
+            lower:float64 = math/_floor(scaled)
+            delta:float64 = scaled - lower
+            if (delta > 0.5) {
+                lower = lower + 1.0
+            }
+            if (delta == 0.5) {
+                if (_mod(_int64(lower), 2) != 0) {
+                    lower = lower + 1.0
+                }
+            }
+            (*result)[row,lane] = lower × step × scale
+            lane = lane + 1
+        }
+        row = row + 1
+    }
+}
+
+def gate(*[131]float64 #gates, *[131]float64 #values) -> (*[131]float64 #result) {
+    index:int64 = 0
+    while (index < 131) {
+        gatevalue:float64 = (*gates)[index]
+        if (gatevalue > 10.0) {
+            gatevalue = 10.0
+        }
+        activation:float64 = (*values)[index]
+        if (activation > 10.0) {
+            activation = 10.0
+        }
+        if (activation < -10.0) {
+            activation = -10.0
+        }
+        (*result)[index] = (gatevalue ÷ (1.0 + _exp(0.0 - gatevalue))) × activation
+        index = index + 1
+    }
+}
+
+def gatherstripes(*[8,3,7]bfloat16 #stripes) -> (*[3,56]bfloat16 #result) {
+    row:int64 = 0
+    while (row < 3) {
+        column:int64 = 0
+        while (column < 56) {
+            (*result)[row,column] = (*stripes)[column ÷ 7,row,_mod(column, 7)]
+            column = column + 1
+        }
+        row = row + 1
+    }
+}
+
+def scatterroutes(*[11,7]bfloat16 #values, *[11,8]bool #active) -> (*[11,8,7]bfloat16 #result) {
+    row:int64 = 0
+    while (row < 11) {
+        rank:int64 = 0
+        while (rank < 8) {
+            column:int64 = 0
+            while (column < 7) {
+                if ((*active)[row,rank]) {
+                    (*result)[row,rank,column] = (*values)[row,column]
+                }
+                column = column + 1
+            }
+            rank = rank + 1
+        }
+        row = row + 1
+    }
+}
+
+def broadcastlatent(*[17]bfloat16 #latent) -> (*[8,17]bfloat16 #result) {
+    rank:int64 = 0
+    while (rank < 8) {
+        column:int64 = 0
+        while (column < 17) {
+            (*result)[rank,column] = (*latent)[column]
+            column = column + 1
+        }
+        rank = rank + 1
+    }
+}
+
+def history(*[7]int64 #lengths, *[7,2]int64 #pages) -> (*[7,129]int64 #result) {
+    row:int64 = 0
+    while (row < 7) {
+        length:int64 = (*lengths)[row]
+        window:int64 = _min(128, length)
+        (*result)[row,0] = window
+        position:int64 = 0
+        while (position < window) {
+            item:int64 = length - window + position
+            (*result)[row,position + 1] = (*pages)[row,item ÷ 128] + _mod(item, 128) × 1024
+            position = position + 1
+        }
+        row = row + 1
+    }
+}
+
+def stageindex(*[9]int64 #tables, *[9]int64 #lengths) -> (*[9]int64 #owners) {
+    group:int64 = 0
+    while (group < 9) {
+        owner:int64 = group
+        candidate:int64 = 0
+        while (candidate < 9) {
+            if (candidate > group) {
+                if ((*tables)[candidate] == (*tables)[group]) {
+                    if ((*lengths)[group] <= (*lengths)[candidate]) {
+                        owner = candidate
+                    }
+                }
+            }
+            candidate = candidate + 1
+        }
+        (*owners)[group] = owner
+        group = group + 1
+    }
+}
+
+def pixelplanar(*[2,640]uint8 #luma, *[320]uint8 #blue, *[320]uint8 #red) -> (*[320]int64 #result) {
+    index:int64 = 0
+    while (index < 320) {
+        brightness:int64 = 298 × (_int64((*luma)[1,2 × index + 1]) - 16)
+        blueoffset:int64 = _int64((*blue)[index]) - 128
+        redoffset:int64 = _int64((*red)[index]) - 128
+        redvalue:int64 = _min(255, _max(0, _shr(brightness + 409 × redoffset + 128, 8)))
+        greenvalue:int64 = _min(255, _max(0, _shr(brightness - 100 × blueoffset - 208 × redoffset + 128, 8)))
+        bluevalue:int64 = _min(255, _max(0, _shr(brightness + 516 × blueoffset + 128, 8)))
+        (*result)[index] = _shr(77 × redvalue + 150 × greenvalue + 29 × bluevalue + 128, 8)
+        index = index + 1
+    }
+}
+
+def pixelinterleaved(*[2,640]uint8 #luma, *[640]uint8 #chroma) -> (*[320]int64 #result) {
+    index:int64 = 0
+    while (index < 320) {
+        brightness:int64 = 298 × (_int64((*luma)[1,2 × index + 1]) - 16)
+        blueoffset:int64 = _int64((*chroma)[2 × index]) - 128
+        redoffset:int64 = _int64((*chroma)[2 × index + 1]) - 128
+        redvalue:int64 = _min(255, _max(0, _shr(brightness + 409 × redoffset + 128, 8)))
+        greenvalue:int64 = _min(255, _max(0, _shr(brightness - 100 × blueoffset - 208 × redoffset + 128, 8)))
+        bluevalue:int64 = _min(255, _max(0, _shr(brightness + 516 × blueoffset + 128, 8)))
+        (*result)[index] = _shr(77 × redvalue + 150 × greenvalue + 29 × bluevalue + 128, 8)
+        index = index + 1
+    }
+}
+
+def projectpacked(*[3,32]float64 #features, *[32,16]uint8 #packed, *[32]uint8 #exponentsmatrix) -> (*[3,32]float64 #result) {
+    row:int64 = 0
+    while (row < 3) {
+        column:int64 = 0
+        while (column < 32) {
+            scale:float64 = _pow(2.0, _float64(_int64((*exponentsmatrix)[column]) - 127))
+            total:float64 = 0.0
+            depth:int64 = 0
+            while (depth < 32) {
+                pair:int64 = _int64((*packed)[column,depth ÷ 2])
+                code:int64 = _bitand(_shr(pair, 4 × _mod(depth, 2)), 15)
+                magnitude:int64 = _bitand(code, 7)
+                weight:float64 = _float64(magnitude) × 0.5
+                if (magnitude >= 4) {
+                    weight = _float64(magnitude - 2)
+                }
+                if (magnitude == 7) {
+                    weight = 6.0
+                }
+                if (code >= 8) {
+                    weight = -weight
+                }
+                total = total + (*features)[row,depth] × weight × scale
+                depth = depth + 1
+            }
+            (*result)[row,column] = total
+            column = column + 1
+        }
+        row = row + 1
+    }
+}
+
+def capturelayer(*[4,8]float64 #hidden, *int64 #layer) -> (*[4,5,8]float64 #features) {
+    row:int64 = 0
+    while (row < 4) {
+        column:int64 = 0
+        while (column < 8) {
+            (*features)[row,*layer ÷ 8,column] = (*hidden)[row,column]
+            column = column + 1
+        }
+        row = row + 1
+    }
+}
+
+def masktokens(*int64 #token) -> (*[8]int64 #tokens) {
+    index:int64 = 0
+    while (index < 8) {
+        if (index == 0) {
+            (*tokens)[index] = *token
+        } else {
+            (*tokens)[index] = 151669
+        }
+        index = index + 1
+    }
+}
+
+def normalizerows(*[4,8]float64 #values, *[8]float64 #gain) -> (*[4,8]float64 #result) {
+    row:int64 = 0
+    while (row < 4) {
+        total:float64 = 0.0
+        column:int64 = 0
+        while (column < 8) {
+            value:float64 = (*values)[row,column]
+            total = total + value × value
+            column = column + 1
+        }
+        scale:float64 = 1.0 ÷ _sqrt(total ÷ 8.0 + 0.00000000000000000001)
+        item:int64 = 0
+        while (item < 8) {
+            (*result)[row,item] = (*values)[row,item] × scale × (*gain)[item]
+            item = item + 1
+        }
+        row = row + 1
+    }
+}
+
+def mixrows(*[4,8]float64 #values, *[2,8]float64 #shifts, *[4,2,2]float64 #scales) -> (*[4,8]float64 #result, rw *[4,8]float64 #residual) {
+    row:int64 = 0
+    while (row < 4) {
+        column:int64 = 0
+        while (column < 8) {
+            group:int64 = column ÷ 4
+            mixed:float64 = (*values)[row,column] × ((*shifts)[0,column] + (*scales)[row,0,group])
+            if (row > 0) {
+                mixed = mixed + (*values)[row - 1,column] × ((*shifts)[1,column] + (*scales)[row,1,group])
+            }
+            (*result)[row,column] = mixed
+            (*residual)[row,column] = (*residual)[row,column] + mixed
+            column = column + 1
+        }
+        row = row + 1
+    }
+}
+
+def projectresidual(*[4,5]float64 #hidden, *[8,5]float64 #weights) -> (rw *[4,8]float64 #residual) {
+    row:int64 = 0
+    while (row < 4) {
+        column:int64 = 0
+        while (column < 8) {
+            value:float64 = 0.0
+            depth:int64 = 0
+            while (depth < 5) {
+                value = value + (*hidden)[row,depth] × (*weights)[column,depth]
+                depth = depth + 1
+            }
+            (*residual)[row,column] = (*residual)[row,column] + value
+            column = column + 1
+        }
+        row = row + 1
+    }
+}
+
+def siluargument(*[4,5]float64 #hidden, *[2,8,5]float64 #weights) -> (*[4,8]float64 #result) {
+    row:int64 = 0
+    while (row < 4) {
+        column:int64 = 0
+        while (column < 8) {
+            gate:float64 = 0.0
+            expansion:float64 = 0.0
+            depth:int64 = 0
+            while (depth < 5) {
+                value:float64 = (*hidden)[row,depth]
+                gate = gate + value × (*weights)[0,column,depth]
+                expansion = expansion + value × (*weights)[1,column,depth]
+                depth = depth + 1
+            }
+            (*result)[row,column] = gate ÷ (1.0 + _exp(-gate)) × expansion
+            column = column + 1
+        }
+        row = row + 1
+    }
+}
+
+def forkcache(*[4,8]float64 #cache, *[4,8]float64 #states, *int64 #keep) -> (*[4,8]float64 #copied, *[4,8]float64 #representations) {
+    row:int64 = 0
+    while (row < 4) {
+        column:int64 = 0
+        while (column < 8) {
+            if (row < *keep) {
+                (*copied)[row,column] = (*cache)[row,column]
+                (*representations)[row,column] = (*states)[row,column]
+            } else {
+                (*copied)[row,column] = 0.0
+                (*representations)[row,column] = 0.0
+            }
+            column = column + 1
+        }
+        row = row + 1
+    }
+}
+
+def remember(*[4,8]float64 #hidden, *int64 #position) -> (*[8,8]float64 #states) {
+    row:int64 = 0
+    while (row < 4) {
+        column:int64 = 0
+        while (column < 8) {
+            (*states)[*position + row,column] = (*hidden)[row,column]
+            column = column + 1
+        }
+        row = row + 1
+    }
+}
+
+def loadprompt(*[8]int64 #prompt, *int64 #keep) -> (*[8]int64 #sequence) {
+    index:int64 = 0
+    while (index < 8) {
+        if (index < *keep) {
+            (*sequence)[index] = (*prompt)[index]
+        } else {
+            (*sequence)[index] = 0
+        }
+        index = index + 1
+    }
+}
+
+def emptyrequests() -> (*[4,8]int64 #sequence, *[4,5]int64 #progress, *[4,2]int64 #pages) {
+    row:int64 = 0
+    while (row < 4) {
+        column:int64 = 0
+        while (column < 8) {
+            (*sequence)[row,column] = 0
+            if (column < 5) {
+                (*progress)[row,column] = -1
+            }
+            if (column < 2) {
+                (*pages)[row,column] = row
+            }
+            column = column + 1
+        }
+        row = row + 1
+    }
+}
+
+def schedule(*[4]int64 #limits) -> (rw *[4]int64 #progress, *[12,2]int64 #positions, *int64 #count) {
+    initial:int64 = 0
+    while (initial < 12) {
+        (*positions)[initial,0] = _mod(initial, 4)
+        (*positions)[initial,1] = -1
+        initial = initial + 1
+    }
+    cursor:int64 = 0
+    round:int64 = 0
+    while (round < 3) {
+        lane:int64 = 0
+        while (lane < 4) {
+            position:int64 = (*progress)[lane]
+            if (position >= 0) {
+                if (position < (*limits)[lane]) {
+                    (*positions)[cursor,0] = lane
+                    (*positions)[cursor,1] = position
+                    (*progress)[lane] = position + 1
+                    cursor = cursor + 1
+                }
+            }
+            lane = lane + 1
+        }
+        round = round + 1
+    }
+    *count = cursor
+}
+
+def partialattention(*[4,3,5]float64 #scores, *[4,3,5]float64 #values) -> (*[4,3,3]float64 #result) {
+    row:int64 = 0
+    while (row < 4) {
+        part:int64 = 0
+        while (part < 3) {
+            peak:float64 = (*scores)[row,part,0]
+            index:int64 = 0
+            while (index < 5) {
+                if ((*scores)[row,part,index] > peak) {
+                    peak = (*scores)[row,part,index]
+                }
+                index = index + 1
+            }
+            total:float64 = 0.0
+            mass:float64 = 0.0
+            item:int64 = 0
+            while (item < 5) {
+                weight:float64 = _exp((*scores)[row,part,item] - peak)
+                total = total + weight × (*values)[row,part,item]
+                mass = mass + weight
+                item = item + 1
+            }
+            (*result)[row,part,0] = peak
+            (*result)[row,part,1] = mass
+            (*result)[row,part,2] = total
+            part = part + 1
+        }
+        row = row + 1
+    }
+}
+
+def mergeattention(*[4,3]float64 #maxima, *[4,3]float64 #positive, *[4,3]float64 #answers) -> (*[4]float64 #result) {
+    row:int64 = 0
+    while (row < 4) {
+        peak:float64 = (*maxima)[row,0]
+        mass:float64 = 0.0
+        total:float64 = 0.0
+        part:int64 = 0
+        while (part < 3) {
+            score:float64 = (*maxima)[row,part]
+            if (score > peak) {
+                factor:float64 = _exp(peak - score)
+                mass = mass × factor
+                total = total × factor
+                peak = score
+            }
+            weight:float64 = _exp(score - peak)
+            total = total + weight × (*answers)[row,part]
+            mass = mass + weight × (*positive)[row,part]
+            part = part + 1
+        }
+        (*result)[row] = total ÷ mass
+        row = row + 1
+    }
+}
+
+def penalize(*[4,7]int64 #indices) -> (rw *[4,8]float64 #scores) {
+    row:int64 = 0
+    while (row < 4) {
+        token:int64 = 0
+        while (token < 8) {
+            present:int64 = 0
+            frequency:int64 = 0
+            index:int64 = 0
+            while (index < 7) {
+                if ((*indices)[row,index] == token) {
+                    present = 1
+                    if (index >= 2) {
+                        frequency = frequency + 1
+                    }
+                }
+                index = index + 1
+            }
+            if (present == 1) {
+                value:float64 = (*scores)[row,token]
+                if (value < 0.0) {
+                    value = value × 1.25
+                } else {
+                    value = value ÷ 1.25
+                }
+                if (frequency > 0) {
+                    value = value - (0.25 + _float64(frequency) × 0.125)
+                }
+                (*scores)[row,token] = value
+            }
+            token = token + 1
+        }
+        row = row + 1
+    }
+}
+
+def greedy(*[4,8]float64 #scores) -> (*[4]int64 #winner) {
+    row:int64 = 0
+    while (row < 4) {
+        best:int64 = 0
+        candidate:int64 = 0
+        while (candidate < 8) {
+            if ((*scores)[row,candidate] > (*scores)[row,best]) {
+                best = candidate
+            }
+            candidate = candidate + 1
+        }
+        (*winner)[row] = best
+        row = row + 1
+    }
+}
+
+def rankcandidates(*[4,8]float64 #scores) -> (*[4,8]int64 #order) {
+    row:int64 = 0
+    while (row < 4) {
+        token:int64 = 0
+        while (token < 8) {
+            position:int64 = 0
+            other:int64 = 0
+            while (other < 8) {
+                if ((*scores)[row,other] > (*scores)[row,token]) {
+                    position = position + 1
+                }
+                if ((*scores)[row,other] == (*scores)[row,token]) {
+                    if (other < token) {
+                        position = position + 1
+                    }
+                }
+                other = other + 1
+            }
+            (*order)[row,position] = token
+            token = token + 1
+        }
+        row = row + 1
+    }
+}
+
+def mergecandidates(*[4,2,4]float64 #sortedpairs) -> (*[4,8]int64 #result) {
+    row:int64 = 0
+    while (row < 4) {
+        group:int64 = 0
+        while (group < 2) {
+            offset:int64 = 0
+            while (offset < 4) {
+                key:float64 = (*sortedpairs)[row,group,offset]
+                position:int64 = offset
+                other:int64 = 0
+                while (other < 4) {
+                    value:float64 = (*sortedpairs)[row,1 - group,other]
+                    if (value > key) {
+                        position = position + 1
+                    }
+                    if (value == key) {
+                        position = position + group
+                    }
+                    other = other + 1
+                }
+                (*result)[row,position] = group × 4 + offset
+                offset = offset + 1
+            }
+            group = group + 1
+        }
+        row = row + 1
+    }
+}
+
+def nucleus(*[4,8]float64 #sortedscores, *[4]float64 #uniforms) -> (*[4,8]float64 #cumulative, *[4]int64 #winner) {
+    row:int64 = 0
+    while (row < 4) {
+        mass:float64 = 0.0
+        index:int64 = 0
+        while (index < 8) {
+            delta:float64 = ((*sortedscores)[row,index] - (*sortedscores)[row,0]) ÷ 0.75
+            if (index < 6) {
+                if (delta >= _log(0.05)) {
+                    mass = mass + _exp(delta)
+                }
+            }
+            (*cumulative)[row,index] = mass
+            index = index + 1
+        }
+        cutoff:int64 = 0
+        scan:int64 = 0
+        while (scan < 6) {
+            if ((*cumulative)[row,scan] < mass × 0.9) {
+                cutoff = cutoff + 1
+            }
+            scan = scan + 1
+        }
+        target:float64 = (*uniforms)[row] × (*cumulative)[row,cutoff]
+        choice:int64 = 0
+        item:int64 = 0
+        while (item < 6) {
+            if ((*cumulative)[row,item] <= target) {
+                choice = choice + 1
+            }
+            item = item + 1
+        }
+        (*winner)[row] = choice
+        row = row + 1
+    }
+}
+
+def transition(*[4]int64 #states, *[4]int64 #indices, *[3,8]int64 #edges, *[3,8]int64 #distances) -> (*[4]int64 #nextstate, *[4,8]uint8 #permitted) {
+    row:int64 = 0
+    while (row < 4) {
+        state:int64 = (*states)[row]
+        (*nextstate)[row] = (*edges)[state,(*indices)[row]]
+        token:int64 = 0
+        while (token < 8) {
+            if ((*distances)[state,token] < 4) {
+                (*permitted)[row,token] = 1
+            } else {
+                (*permitted)[row,token] = 0
+            }
+            token = token + 1
+        }
+        row = row + 1
+    }
+}
+
+def accept(*[8]int64 #predictions) -> (rw *[8]int64 #sequence, *[8]int64 #accepted) {
+    matching:int64 = 1
+    row:int64 = 0
+    while (row < 8) {
+        if (matching == 1) {
+            token:int64 = (*predictions)[row]
+            (*accepted)[row] = token
+            if ((*sequence)[row] != token) {
+                matching = 0
+            }
+            (*sequence)[row] = token
+        } else {
+            (*accepted)[row] = -1
+        }
+        row = row + 1
+    }
+}
+
+def repeatsequence() -> (rw *[12]int64 #indices) {
+    index:int64 = 0
+    while (index < 7) {
+        (*indices)[index + 5] = (*indices)[index + 2]
+        index = index + 1
+    }
+}
+
+def choose(*[4,8]float64 #scores, *[8,4]float64 #tablesbefore, *[8,4]float64 #tablesafter, *[4,4]float64 #selection, *int64 #seedtoken) -> (*[4]int64 #tokens) {
+    previous:int64 = *seedtoken
+    row:int64 = 0
+    while (row < 4) {
+        winner:int64 = 0
+        maximum:float64 = -10000.0
+        candidate:int64 = 0
+        while (candidate < 8) {
+            sum:float64 = 0.0
+            item:int64 = 0
+            while (item < 4) {
+                sum = sum + (*tablesbefore)[previous,item] × (*selection)[row,item] × (*tablesafter)[candidate,item]
+                item = item + 1
+            }
+            score:float64 = (*scores)[row,candidate] + sum
+            if (score > maximum) {
+                winner = candidate
+                maximum = score
+            }
+            candidate = candidate + 1
+        }
+        (*tokens)[row] = winner
+        previous = winner
+        row = row + 1
+    }
+}
+
+def squaregradients(*[4,8]float64 #values, *[8]float64 #weight, *[4,8]float64 #upstream) -> (*[4,8]float64 #result, *[4,8]float64 #derivative, *[4,8]float64 #contributions) {
+    row:int64 = 0
+    while (row < 4) {
+        squares:float64 = 0.0
+        column:int64 = 0
+        while (column < 8) {
+            value:float64 = (*values)[row,column]
+            squares = squares + value × value
+            column = column + 1
+        }
+        factor:float64 = 1.0 ÷ _sqrt(squares ÷ 8.0 + 0.000001)
+        projection:float64 = 0.0
+        position:int64 = 0
+        while (position < 8) {
+            normalized:float64 = ((*values)[row,position]) × factor
+            incoming:float64 = (*upstream)[row,position]
+            scaled:float64 = (*weight)[position] × incoming
+            projection = projection + normalized × scaled
+            (*contributions)[row,position] = incoming × normalized
+            (*result)[row,position] = normalized × (*weight)[position]
+            position = position + 1
+        }
+        item:int64 = 0
+        while (item < 8) {
+            source:float64 = ((*values)[row,item]) × factor
+            gradient:float64 = (*weight)[item] × (*upstream)[row,item]
+            (*derivative)[row,item] = factor × (gradient - source × (projection ÷ 8.0))
+            item = item + 1
+        }
+        row = row + 1
+    }
+}
+
+def layergradients(*[4,8]float64 #values, *[8]float64 #weight, *[8]float64 #bias, *[4,8]float64 #upstream) -> (*[4,8]float64 #result, *[4,8]float64 #derivative, *[4,8]float64 #contributions) {
+    row:int64 = 0
+    while (row < 4) {
+        mean:float64 = 0.0
+        index:int64 = 0
+        while (index < 8) {
+            mean = mean + (*values)[row,index]
+            index = index + 1
+        }
+        mean = mean ÷ 8.0
+        squares:float64 = 0.0
+        column:int64 = 0
+        while (column < 8) {
+            value:float64 = (*values)[row,column] - mean
+            squares = squares + value × value
+            column = column + 1
+        }
+        factor:float64 = 1.0 ÷ _sqrt(squares ÷ 8.0 + 0.000001)
+        average:float64 = 0.0
+        projection:float64 = 0.0
+        position:int64 = 0
+        while (position < 8) {
+            normalized:float64 = ((*values)[row,position] - mean) × factor
+            incoming:float64 = (*upstream)[row,position]
+            scaled:float64 = (*weight)[position] × incoming
+            average = average + scaled
+            projection = projection + normalized × scaled
+            (*contributions)[row,position] = incoming × normalized
+            (*result)[row,position] = normalized × (*weight)[position] + (*bias)[position]
+            position = position + 1
+        }
+        item:int64 = 0
+        while (item < 8) {
+            source:float64 = ((*values)[row,item] - mean) × factor
+            gradient:float64 = (*weight)[item] × (*upstream)[row,item] - average ÷ 8.0
+            (*derivative)[row,item] = factor × (gradient - source × (projection ÷ 8.0))
+            item = item + 1
+        }
+        row = row + 1
+    }
+}
+
+def gatedgradients(*[4,8]float64 #values, *[4,8]float64 #gates, *[4,8]float64 #upstream) -> (*[4,8]float64 #result, *[4,8]float64 #derivative, *[4,8]float64 #gategradient) {
+    row:int64 = 0
+    while (row < 4) {
+        column:int64 = 0
+        while (column < 8) {
+            gate:float64 = (*gates)[row,column]
+            value:float64 = (*values)[row,column]
+            incoming:float64 = (*upstream)[row,column]
+            probability:float64 = 1.0 ÷ (1.0 + _exp(-gate))
+            activation:float64 = gate × probability
+            (*result)[row,column] = value × activation
+            (*derivative)[row,column] = incoming × activation
+            (*gategradient)[row,column] = incoming × value × probability × (1.0 + gate × (1.0 - probability))
+            column = column + 1
+        }
+        row = row + 1
+    }
+}
+
+def categoricalloss(*[4,8]float64 #values, *[4]int64 #indices, *[4]float64 #upstream) -> (*[4]float64 #result, *[4,8]float64 #derivative) {
+    row:int64 = 0
+    while (row < 4) {
+        label:int64 = (*indices)[row]
+        maximum:float64 = (*values)[row,0]
+        index:int64 = 0
+        while (index < 8) {
+            if ((*values)[row,index] > maximum) {
+                maximum = (*values)[row,index]
+            }
+            index = index + 1
+        }
+        total:float64 = 0.0
+        column:int64 = 0
+        while (column < 8) {
+            total = total + _exp((*values)[row,column] - maximum)
+            column = column + 1
+        }
+        (*result)[row] = _log(total) + maximum - (*values)[row,label]
+        item:int64 = 0
+        while (item < 8) {
+            gradient:float64 = _exp((*values)[row,item] - maximum) ÷ total
+            if (item == label) {
+                gradient = gradient - 1.0
+            }
+            (*derivative)[row,item] = gradient × (*upstream)[row]
+            item = item + 1
+        }
+        row = row + 1
+    }
+}
+
+def spin(*int64 #cycles) -> (*int64 #iterations, *int64 #elapsed, *[1]int64 #sink) {
+    start:int64 = cuda/_clock64()
+    count:int64 = 0
+    period:int64 = 0
+    while (period < *cycles) {
+        count = count + 1
+        now:int64 = cuda/_clock64()
+        period = now - start
+    }
+    if (count == *cycles) {
+        (*sink)[0] = count
+    }
+    *iterations = count
+    *elapsed = period
+}
+
+def streamweights(*[2]float64 #positive, *[2,24]float64 #logits, *[27]float64 #parameters) -> (rw *[2,24]float64 #weights) {
+    sample:int64 = 0
+    while (sample < 2) {
+        scale:float64 = 1.0 ÷ _sqrt((*positive)[sample] + 0.00000000000000000001)
+        gate:int64 = 0
+        while (gate < 8) {
+            value:float64 = (*logits)[sample,gate] × scale × (*parameters)[gate ÷ 4] + (*parameters)[gate + 3]
+            factor:float64 = 1.0 ÷ (1.0 + _exp(-value))
+            if (gate < 4) {
+                (*weights)[sample,gate] = factor + 0.000001
+            } else {
+                (*weights)[sample,gate] = factor × 2.0
+            }
+            gate = gate + 1
+        }
+        row:int64 = 0
+        while (row < 4) {
+            start:int64 = 8 + row × 4
+            peak:float64 = -100000.0
+            item:int64 = 0
+            while (item < 4) {
+                index:int64 = start + item
+                entry:float64 = (*logits)[sample,index] × scale × (*parameters)[2] + (*parameters)[index + 3]
+                (*weights)[sample,index] = entry
+                if (entry > peak) {
+                    peak = entry
+                }
+                item = item + 1
+            }
+            offset:int64 = 0
+            while (offset < 4) {
+                (*weights)[sample,start + offset] = _exp((*weights)[sample,start + offset] - peak)
+                offset = offset + 1
+            }
+            row = row + 1
+        }
+        iteration:int64 = 0
+        while (iteration < 40) {
+            stride:int64 = 1
+            if (_mod(iteration, 2) == 1) {
+                stride = 4
+            }
+            group:int64 = 0
+            while (group < 4) {
+                base:int64 = 8 + group × (4 ÷ stride)
+                sum:float64 = 0.0
+                part:int64 = 0
+                while (part < 4) {
+                    sum = sum + (*weights)[sample,base + part × stride]
+                    part = part + 1
+                }
+                slot:int64 = 0
+                while (slot < 4) {
+                    position:int64 = base + slot × stride
+                    previous:float64 = (*weights)[sample,position]
+                    if (iteration == 0) {
+                        (*weights)[sample,position] = previous ÷ sum + 0.000001
+                    } else {
+                        (*weights)[sample,position] = previous ÷ (sum + 0.000001)
+                    }
+                    slot = slot + 1
+                }
+                group = group + 1
+            }
+            iteration = iteration + 1
+        }
+        sample = sample + 1
+    }
+}
+
+def expandstreams(*[3,4,8]float64 #features, *[3,24]float64 #coefficients, *[3,8]float64 #update) -> (*[3,4,8]float64 #expanded, *[3,8]float64 #result) {
+    sample:int64 = 0
+    while (sample < 3) {
+        column:int64 = 0
+        while (column < 8) {
+            total:float64 = 0.0
+            stream:int64 = 0
+            while (stream < 4) {
+                value:float64 = (*coefficients)[sample,4 + stream] × (*update)[sample,column]
+                source:int64 = 0
+                while (source < 4) {
+                    value = value + (*coefficients)[sample,8 + source × 4 + stream] × (*features)[sample,source,column]
+                    source = source + 1
+                }
+                (*expanded)[sample,stream,column] = value
+                total = total + value × (*coefficients)[sample,stream]
+                stream = stream + 1
+            }
+            (*result)[sample,column] = total
+            column = column + 1
+        }
+        sample = sample + 1
+    }
+}
+
+def injectmemory(*[3,5,8]float64 #projection, *[4,8]float64 #weights) -> (rw *[3,4,8]float64 #hidden) {
+    sample:int64 = 0
+    while (sample < 3) {
+        stream:int64 = 0
+        while (stream < 4) {
+            energy:float64 = 0.0
+            norm:float64 = 0.0
+            total:float64 = 0.0
+            column:int64 = 0
+            while (column < 8) {
+                value:float64 = (*hidden)[sample,stream,column]
+                key:float64 = (*projection)[sample,stream,column]
+                energy = energy + value × value
+                norm = norm + key × key
+                total = total + value × (*weights)[stream,column] × key
+                column = column + 1
+            }
+            dot:float64 = total ÷ _sqrt(energy ÷ 8.0 + 0.00000000000000000001) ÷ _sqrt(norm ÷ 8.0 + 0.00000000000000000001) ÷ _sqrt(8.0)
+            magnitude:float64 = dot
+            if (dot < 0.0) {
+                magnitude = -dot
+            }
+            if (magnitude < 0.000001) {
+                magnitude = 0.000001
+            }
+            argument:float64 = -_sqrt(magnitude)
+            if (dot < 0.0) {
+                argument = -argument
+            }
+            probability:float64 = 1.0 ÷ (1.0 + _exp(argument))
+            index:int64 = 0
+            while (index < 8) {
+                (*hidden)[sample,stream,index] = (*hidden)[sample,stream,index] + probability × (*projection)[sample,4,index]
+                index = index + 1
+            }
+            stream = stream + 1
+        }
+        sample = sample + 1
+    }
+}
+
+def capturestreams(*[3,4,8]float64 #hidden, *int64 #position) -> (*[3,3,8]float64 #result) {
+    sample:int64 = 0
+    while (sample < 3) {
+        column:int64 = 0
+        while (column < 8) {
+            total:float64 = 0.0
+            stream:int64 = 0
+            while (stream < 4) {
+                total = total + (*hidden)[sample,stream,column]
+                stream = stream + 1
+            }
+            (*result)[sample,*position,column] = total × 0.25
+            column = column + 1
+        }
+        sample = sample + 1
+    }
+}
+
+def scorehistory(*[3,4,8]float64 #queries, *[7,8]float64 #features, *[3,4]float64 #weights) -> (*[3,7]float64 #scores) {
+    sample:int64 = 0
+    while (sample < 3) {
+        token:int64 = 0
+        while (token < 7) {
+            value:float64 = 0.0
+            head:int64 = 0
+            while (head < 4) {
+                dot:float64 = 0.0
+                item:int64 = 0
+                while (item < 8) {
+                    dot = dot + (*queries)[sample,head,item] × (*features)[token,item]
+                    item = item + 1
+                }
+                if (dot > 0.0) {
+                    value = value + (*weights)[sample,head] × dot
+                }
+                head = head + 1
+            }
+            (*scores)[sample,token] = value
+            token = token + 1
+        }
+        sample = sample + 1
+    }
+}
+
+def addresspairs(*[4]int64 #lengths, *[4]int64 #tables, *[4]int64 #pages) -> (*[12,2]int64 #records, *[12]int64 #pairs) {
+    request:int64 = 0
+    while (request < 4) {
+        offset:int64 = 0
+        while (offset < 3) {
+            row:int64 = request × 3 + offset
+            position:int64 = (*lengths)[request] + offset
+            (*records)[row,0] = (*tables)[request]
+            (*records)[row,1] = position
+            slot:int64 = _mod(position ÷ 2, 8)
+            (*pairs)[row] = (*pages)[request] + slot × 24576
+            offset = offset + 1
+        }
+        request = request + 1
+    }
+}
+
+def poolpairs(*[4,2,2,8]float64 #pairs, *[8]float64 #gain, *[4]int64 #lengths) -> (*[4,8]float64 #result) {
+    sample:int64 = 0
+    while (sample < 4) {
+        pooled:[8]float64 = []
+        total:float64 = 0.0
+        column:int64 = 0
+        while (column < 8) {
+            value:float64 = 0.0
+            if (_mod((*lengths)[sample], 2) == 1) {
+                difference:float64 = (*pairs)[sample,0,1,column] - (*pairs)[sample,1,1,column]
+                value = (*pairs)[sample,0,0,column] ÷ (1.0 + _exp(-difference)) + (*pairs)[sample,1,0,column] ÷ (1.0 + _exp(difference))
+            }
+            pooled[column] = value
+            total = total + value × value
+            column = column + 1
+        }
+        scale:float64 = 1.0 ÷ _sqrt(total ÷ 8.0 + 0.00000000000000000001)
+        slot:int64 = 0
+        while (slot < 8) {
+            (*result)[sample,slot] = pooled[slot] × scale × (*gain)[slot]
+            slot = slot + 1
+        }
+        sample = sample + 1
+    }
+}
+
+def embedding(*[7]int64 #embeddingindices, *[5]int64 #indices, *[8,32]float64 #weights) -> (*[7,32]float64 #result) {
+    sample:int64 = 0
+    while (sample < 7) {
+        column:int64 = 0
+        while (column < 32) {
+            token:int64 = (*embeddingindices)[sample]
+            if (token < 0) {
+                token = (*indices)[-1 - token]
+            }
+            (*result)[sample,column] = (*weights)[token,column]
+            column = column + 1
+        }
+        sample = sample + 1
+    }
+}
+
+def prepareanchors(*[3,8]float64 #anchors, *[8]float64 #noise, *[3]int64 #lengths, *[3]int64 #tables, *[3]int64 #indices) -> (*[5,3,4,8]float64 #hidden, *[4,8]float64 #inputs, *[5,3,2]int64 #positions, *[3]int64 #tokens) {
+    position:int64 = 0
+    while (position < 5) {
+        request:int64 = 0
+        while (request < 3) {
+            (*positions)[position,request,0] = (*tables)[request]
+            (*positions)[position,request,1] = (*lengths)[request] + position
+            if (position == 0) {
+                (*tokens)[request] = (*indices)[request]
+            }
+            column:int64 = 0
+            while (column < 8) {
+                value:float64 = (*noise)[column]
+                if (position == 0) {
+                    value = (*anchors)[request,column]
+                }
+                row:int64 = position × 3 + request
+                if (row <= 3) {
+                    (*inputs)[row,column] = value
+                }
+                stream:int64 = 0
+                while (stream < 4) {
+                    (*hidden)[position,request,stream,column] = value
+                    stream = stream + 1
+                }
+                column = column + 1
+            }
+            request = request + 1
+        }
+        position = position + 1
+    }
+}
+
+def markovbias(*[8,4]float64 #embedding, *[8,4]float64 #head, *[4]int64 #indices) -> (rw *[4,8]float64 #logits) {
+    request:int64 = 0
+    while (request < 4) {
+        token:int64 = 0
+        while (token < 8) {
+            total:float64 = 0.0
+            item:int64 = 0
+            while (item < 4) {
+                total = total + (*embedding)[(*indices)[request],item] × (*head)[token,item]
+                item = item + 1
+            }
+            (*logits)[request,token] = (*logits)[request,token] + total
+            token = token + 1
+        }
+        request = request + 1
+    }
+}
+
+def draftconfidence(*[8,4]float64 #embedding, *[5,3,8]float64 #hidden, *[6,3]int64 #indices, *[12]float64 #weights) -> (*[3,5]int64 #tokens, *[3,5]float64 #scores) {
+    request:int64 = 0
+    while (request < 3) {
+        position:int64 = 0
+        while (position < 5) {
+            value:float64 = 0.0
+            column:int64 = 0
+            while (column < 8) {
+                value = value + (*hidden)[position,request,column] × (*weights)[column]
+                column = column + 1
+            }
+            index:int64 = 0
+            while (index < 4) {
+                value = value + (*embedding)[(*indices)[position,request],index] × (*weights)[index + 8]
+                index = index + 1
+            }
+            (*tokens)[request,position] = (*indices)[position + 1,request]
+            (*scores)[request,position] = 1.0 ÷ (1.0 + _exp(-value))
+            position = position + 1
+        }
+        request = request + 1
+    }
+}
+
+def exactconstants(*[33]float64 #values) -> (*[33,4]float64 #result) {
+    item:int64 = 0
+    while (item < 33) {
+        (*result)[item,0] = (*values)[item] × 0.00000000000000000001
+        (*result)[item,1] = (*values)[item] × -0.00000000000000000001
+        (*result)[item,2] = (*values)[item] × 1.0000000000000002
+        (*result)[item,3] = (*values)[item] × 0.3333333333333333
+        item = item + 1
+    }
+}
+
+def selectexperts(*[3,128]float64 #logits, *[128]float64 #bias, *float64 #scalar) -> (*[3,3]int64 #routing, *[3,3]float64 #weights) {
+    sample:int64 = 0
+    while (sample < 3) {
+        scores:[128,2]float64 = []
+        chosen:[128]int64 = []
+        expert:int64 = 0
+        while (expert < 128) {
+            logit:float64 = (*logits)[sample,expert]
+            score:float64 = _sqrt(_log(1.0 + _exp(logit)))
+            scores[expert,0] = score
+            scores[expert,1] = score + (*bias)[expert]
+            expert = expert + 1
+        }
+        pick:int64 = 0
+        while (pick < 3) {
+            winner:int64 = -1
+            candidate:int64 = 0
+            while (candidate < 128) {
+                if (chosen[candidate] == 0) {
+                    if (winner == -1) {
+                        winner = candidate
+                    }
+                    if (scores[candidate,1] > scores[winner,1]) {
+                        winner = candidate
+                    }
+                }
+                candidate = candidate + 1
+            }
+            chosen[winner] = 1
+            pick = pick + 1
+        }
+        rank:int64 = 0
+        total:float64 = 0.0
+        token:int64 = 0
+        while (token < 128) {
+            if (chosen[token] == 1) {
+                (*routing)[sample,rank] = token
+                total = total + scores[token,0]
+                rank = rank + 1
+            }
+            token = token + 1
+        }
+        position:int64 = 0
+        while (position < 3) {
+            index:int64 = (*routing)[sample,position]
+            (*weights)[sample,position] = scores[index,0] ÷ (total + 0.00000000000000000001) × *scalar
+            position = position + 1
+        }
+        sample = sample + 1
+    }
+}
+
+def blockprojection(*[8,32]float64 #features, *[64,32]float64 #coefficients) -> (*[8,64]float64 #result) {
+    sample:int64 = 0
+    while (sample < 8) {
+        output:int64 = 0
+        while (output < 64) {
+            total:float64 = 0.0
+            column:int64 = 0
+            while (column < 32) {
+                total = total + (*features)[sample,column] × (*coefficients)[output,column]
+                column = column + 1
+            }
+            (*result)[sample,output] = total
+            output = output + 1
+        }
+        sample = sample + 1
+    }
+}
+
+def causalattention(*[5,8]float64 #queries, *[7,8]float64 #keys, *[7,8]float64 #values) -> (*[5,8]float64 #result) {
+    sample:int64 = 0
+    while (sample < 5) {
+        scores:[7]float64 = []
+        length:int64 = sample + 3
+        peak:float64 = 0.0
+        row:int64 = 0
+        while (row < length) {
+            score:float64 = 0.0
+            depth:int64 = 0
+            while (depth < 8) {
+                score = score + (*queries)[sample,depth] × (*keys)[row,depth]
+                depth = depth + 1
+            }
+            score = score ÷ _sqrt(128.0)
+            scores[row] = score
+            if (row == 0) {
+                peak = score
+            }
+            if (score > peak) {
+                peak = score
+            }
+            row = row + 1
+        }
+        mass:float64 = 0.0
+        token:int64 = 0
+        while (token < length) {
+            probability:float64 = _exp(scores[token] - peak)
+            scores[token] = probability
+            mass = mass + probability
+            token = token + 1
+        }
+        column:int64 = 0
+        while (column < 8) {
+            value:float64 = 0.0
+            index:int64 = 0
+            while (index < length) {
+                value = value + scores[index] × (*values)[index,column]
+                index = index + 1
+            }
+            (*result)[sample,column] = value ÷ mass
+            column = column + 1
+        }
+        sample = sample + 1
+    }
+}
+
+def historyattention(*[8,8]float64 #queries, *[7,8]float64 #keys, *[8]float64 #sink) -> (*[8,7]float64 #weights, *[8]float64 #mass, *[8,8]float64 #result) {
+    head:int64 = 0
+    while (head < 8) {
+        scores:[7]float64 = []
+        peak:float64 = 0.0
+        row:int64 = 0
+        while (row < 7) {
+            total:float64 = 0.0
+            depth:int64 = 0
+            while (depth < 8) {
+                total = total + (*queries)[head,depth] × (*keys)[row,depth]
+                depth = depth + 1
+            }
+            value:float64 = total ÷ _sqrt(8.0)
+            scores[row] = value
+            if (row == 0) {
+                peak = value
+            }
+            if (value > peak) {
+                peak = value
+            }
+            row = row + 1
+        }
+        denominator:float64 = _exp((*sink)[head] - peak)
+        token:int64 = 0
+        while (token < 7) {
+            probability:float64 = _exp(scores[token] - peak)
+            (*weights)[head,token] = probability
+            denominator = denominator + probability
+            token = token + 1
+        }
+        (*mass)[head] = denominator
+        column:int64 = 0
+        while (column < 8) {
+            output:float64 = 0.0
+            index:int64 = 0
+            while (index < 7) {
+                output = output + (*weights)[head,index] × (*keys)[index,column]
+                index = index + 1
+            }
+            (*result)[head,column] = output ÷ denominator
+            column = column + 1
+        }
+        head = head + 1
+    }
+}
+
+def dispatchgroups(*[42]int64 #routingexperts, *[42]float64 #weights, *[14,32]float64 #features) -> (*[42]int64 #partners, *[42]int64 #extras, *[42]int64 #ordinals, *[42]int64 #destinations, *[42]float64 #factors, *[14,32]float64 #activation) {
+    item:int64 = 0
+    while (item < 42) {
+        expert:int64 = (*routingexperts)[item]
+        before:int64 = 0
+        next:int64 = 0
+        second:int64 = 0
+        index:int64 = 0
+        while (index < 42) {
+            if ((*routingexperts)[index] == expert) {
+                if (index < item) {
+                    before = before + 1
+                }
+                if (index > item) {
+                    if (next == 0) {
+                        next = index + 1
+                    } else {
+                        if (second == 0) {
+                            second = index + 1
+                        }
+                    }
+                }
+            }
+            index = index + 1
+        }
+        position:int64 = _mod(before, 4)
+        if (position != 0) {
+            next = item + 1
+        }
+        if (position >= 2) {
+            second = 0
+        }
+        (*partners)[item] = next
+        (*extras)[item] = second
+        (*ordinals)[item] = before
+        (*destinations)[item] = expert × 18800640
+        (*factors)[item] = (*weights)[item]
+        item = item + 1
+    }
+    row:int64 = 0
+    while (row < 14) {
+        column:int64 = 0
+        while (column < 32) {
+            (*activation)[row,column] = (*features)[row,column]
+            column = column + 1
+        }
+        row = row + 1
+    }
+}
+
+def encodeindices(*[4,32]float64 #levels) -> (*[68]int64 #packed, *[4,32]float64 #decoded) {
+    group:int64 = 0
+    while (group < 4) {
+        maximum:float64 = 0.0
+        column:int64 = 0
+        while (column < 32) {
+            weight:float64 = (*levels)[group,column]
+            if (weight < 0.0) {
+                weight = -weight
+            }
+            if (weight > maximum) {
+                maximum = weight
+            }
+            column = column + 1
+        }
+        exponent:float64 = -126.0
+        if (maximum > 0.0) {
+            exponent = math/_ceil(math/_log2(maximum ÷ 6.0))
+        }
+        scale:float64 = _pow(2.0, exponent)
+        (*packed)[64 + group] = _int64(exponent) + 127
+        pair:int64 = 0
+        while (pair < 16) {
+            combined:int64 = 0
+            side:int64 = 0
+            while (side < 2) {
+                index:int64 = pair × 2 + side
+                value:float64 = (*levels)[group,index] ÷ scale
+                magnitude:float64 = value
+                if (value < 0.0) {
+                    magnitude = -value
+                }
+                level:float64 = magnitude × 2.0
+                if (magnitude >= 2.0) {
+                    level = magnitude + 2.0
+                }
+                if (magnitude >= 4.0) {
+                    level = magnitude × 0.5 + 4.0
+                }
+                integer:int64 = _int64(math/_floor(level))
+                remainder:float64 = level - _float64(integer)
+                if (remainder > 0.5) {
+                    integer = integer + 1
+                }
+                if (remainder == 0.5) {
+                    if (_mod(integer,2) == 1) {
+                        integer = integer + 1
+                    }
+                }
+                decodedvalue:float64 = _float64(integer) × 0.5
+                if (integer >= 4) {
+                    decodedvalue = _float64(integer - 2)
+                }
+                if (integer == 7) {
+                    decodedvalue = 6.0
+                }
+                if (value < 0.0) {
+                    integer = integer + 8
+                    decodedvalue = -decodedvalue
+                }
+                combined = combined + _shl(integer, side × 4)
+                (*decoded)[group,index] = decodedvalue × scale
+                side = side + 1
+            }
+            (*packed)[group × 16 + pair] = combined
+            pair = pair + 1
+        }
+        group = group + 1
+    }
+}
+
+def rotaryheads(*[8,128]float64 #values, *[128]float64 #gain) -> (*[8,128]float64 #result) {
+    row:int64 = 0
+    while (row < 8) {
+        total:float64 = 0.0
+        column:int64 = 0
+        while (column < 128) {
+            value:float64 = (*values)[row,column]
+            total = total + value × value
+            column = column + 1
+        }
+        scale:float64 = 1.0 ÷ _sqrt(total ÷ 128.0 + 0.000001)
+        pair:int64 = 0
+        while (pair < 64) {
+            first:float64 = (*values)[row,pair] × scale × (*gain)[pair]
+            second:float64 = (*values)[row,pair + 64] × scale × (*gain)[pair + 64]
+            angle:float64 = _float64(row + 3) × _pow(1000000.0, -_float64(pair) ÷ 64.0)
+            cosine:float64 = math/_cos(angle)
+            sine:float64 = math/_sin(angle)
+            (*result)[row,pair] = first × cosine - second × sine
+            (*result)[row,pair + 64] = second × cosine + first × sine
+            pair = pair + 1
+        }
+        row = row + 1
+    }
+}
+
+def singleprecision(*[131]float32 #numerators, *[131]float32 #denominators) -> (
+    *[131]float32 #sum, *[131]float32 #difference, *[131]float32 #product, *[131]float32 #quotient, *[131]float32 #negative,
+    *[131]bool #equal, *[131]bool #different, *[131]bool #less, *[131]bool #atmost, *[131]bool #greater, *[131]bool #atleast
+) {
+    index:int64 = 0
+    while (index < 131) {
+        left:float32 = (*numerators)[index]
+        right:float32 = (*denominators)[index]
+        (*sum)[index] = left + right
+        (*difference)[index] = left - right
+        (*product)[index] = left × right
+        (*quotient)[index] = left ÷ right
+        (*negative)[index] = -left
+        (*equal)[index] = left == right
+        (*different)[index] = left != right
+        (*less)[index] = left < right
+        (*atmost)[index] = left <= right
+        (*greater)[index] = left > right
+        (*atleast)[index] = left >= right
+        index = index + 1
+    }
+}

@@ -156,6 +156,7 @@ static void checkFusion(llvm::Function &wrapper, const string &name, const strin
             case Operation::FAdd:
             case Operation::FSub:
             case Operation::FMul:
+            case Operation::FDiv:
             case Operation::Add:
             case Operation::Sub:
             case Operation::Mul:
@@ -182,8 +183,9 @@ static void checkFusion(llvm::Function &wrapper, const string &name, const strin
             auto from = cast->getSrcTy();
             auto to = cast->getDestTy();
             if (llvm::isa<llvm::BitCastInst>(cast) &&
-                ((from->isIntegerTy(64) && to->isDoubleTy()) || (from->isDoubleTy() && to->isIntegerTy(64))))
+                ((from->isIntegerTy() && to->isFloatingPointTy()) || (from->isFloatingPointTy() && to->isIntegerTy())))
                 continue;
+            if (from->isIntegerTy(64) && to->isIntegerTy(32) && llvm::isa<llvm::TruncInst>(cast)) continue;
             if (!from->isIntegerTy() || !llvm::isa<llvm::SIToFPInst, llvm::ZExtInst>(cast))
                 throw Unsupported("unsupported scalar conversion: " + name, key);
         } else if (!llvm::isa<llvm::ReturnInst, llvm::ICmpInst, llvm::FCmpInst, llvm::SelectInst>(instruction)) {
@@ -194,6 +196,7 @@ static void checkFusion(llvm::Function &wrapper, const string &name, const strin
 
 static string cType(const string &type) {
     if (type.contains('|')) return "RWKernelArgument";
+    if (type == "float32") return "float";
     return type == "float64" ? "double" : "uint64_t";
 }
 
@@ -219,7 +222,8 @@ llvm::Function *importImplementation(Module &module, const Implementation &entry
         prototype += entry.unions[i] ? "RWKernelArgument" : type;
         if (standalone) {
             name = "reads[" + slot + "]";
-            if (type == "double") name = "((Word){.bits=" + name + "}).number";
+            if (type == "float") name = "__builtin_bit_cast(float,(uint32_t)" + name + ")";
+            if (type == "double") name = "__builtin_bit_cast(double," + name + ")";
         }
         if (entry.unions[i]) {
             string tag = standalone ? "types[" + slot + "]" : to_string(scalar(entry.inputs[i]));
@@ -245,8 +249,8 @@ llvm::Function *importImplementation(Module &module, const Implementation &entry
             source += result + " " + symbol + "(" + parameters + ") {return " + call + ";}\n";
         }
     } else {
-        source += "typedef union {uint64_t bits; double number;} Word;\n";
-        if (result == "double") call = "((Word){.number=" + call + "}).bits";
+        if (result == "float") call = "__builtin_bit_cast(uint32_t," + call + ")";
+        if (result == "double") call = "__builtin_bit_cast(uint64_t," + call + ")";
         source += "int " + symbol +
                   "(const uint64_t *reads,uint64_t *writes,uint8_t *types,void (*const *math)(void),uint64_t *state){";
         bool xvalue = entry.result == "[]bit";
@@ -255,7 +259,7 @@ llvm::Function *importImplementation(Module &module, const Implementation &entry
         for (size_t i = 0; i < entry.inputs.size(); ++i)
             if (entry.inputs[i] == "bool") source += "if(reads[" + to_string(i) + "]>1)return -" + to_string(EINVAL) + ";";
         if (entry.name == "_div" || entry.name == "_mod") {
-            string type = entry.name == "_div" ? "int64|float64" : "int64";
+            string type = entry.name == "_div" ? "int64|float32|float64" : "int64";
             if (entry.inputs != vector<string>{type, type} || entry.result != type)
                 throw Unsupported("invalid division signature", key);
             string integer = entry.name == "_div" ? "types[0]==RWKERNEL_INT64 && types[1]==RWKERNEL_INT64 && " : "";
