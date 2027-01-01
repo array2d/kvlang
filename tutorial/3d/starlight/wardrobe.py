@@ -1,6 +1,6 @@
 from costume import *
 from regalia import filigree
-from mathutils import Euler
+from tresses import rotation,skeleton
 
 def swallow(parent):
     clasp=place("Blue swallow",parent,position=(0,-.132,.251))
@@ -20,7 +20,8 @@ def swallow(parent):
     sweep("Beak",clasp,gold,[(.031,0,.009,1),(.049,-.002,.01,.006)],.004)
 
 def bow(parent):
-    knot=place("Silk bow",parent,position=(0,-.128,.008))
+    knot=place("Silk bow",parent,position=(0,-.143,.013))
+    knot.scale=(1.18,1.26,1.53)
     for side in [-1,1]:
         u=np.linspace(0,1,25)[:,None]
         a=circle(44)[None,:]
@@ -116,6 +117,28 @@ def hand(parent,side):
     jewel("Thumb",wrist,skin,(-side*.048,-.020,-.077),.0069,12)
     return wrist,fingers
 
+def arm_angles(line,side):
+    index=int(side>0)
+    curl=line[20+index]
+    perch=sin(pi*.5*min(1.,line[31]*1.58))**2*index
+    opening=line[30]+.72*abs(line[24])
+    shoulder=(0.,-side*(pi*.5+line[14+index]),-side*line[16+index])
+    elbow=(-.36-.065*sin(line[0]*3.1),-side*line[18+index],0.)
+    wrist=(-.47*curl,side*(.18+.14*cos(line[0]*4.08+index)),side*(.68+.24*line[24]+1.15*perch))
+    fingers=[(-curl*(.5+i*.46)-perch*.035*i*i,-side*(i-1.32)*(.018+.059*opening)*(1.-perch),0.) for i in range(4)]
+    return shoulder,elbow,wrist,fingers
+
+def fingertips(line,side):
+    torso,_=skeleton(line)
+    shoulder=rotation((0.,0.,line[4]))@rotation(torso)
+    swing,extension,flexion,fingers=arm_angles(line,side)
+    upper=shoulder@rotation(swing)
+    lower=upper@rotation(extension)
+    hand=lower@rotation(flexion)
+    wrist=(line[1:4]+[0.,0.,.946]+shoulder@[side*.148,0.,.24]+upper@[0.,0.,-.229]+lower@[0.,0.,-.208])
+    return np.array([wrist+hand@([side*(i-1.5)*.01335,0.,-.069]+rotation(fingers[i])@[side*(i-1.3)*.0049,-.016,-size])
+                     for i,size in enumerate([.048,.051])])
+
 class Arm:
     def __init__(self,parent,side):
         self.side=side
@@ -135,37 +158,65 @@ class Arm:
         self.hand,self.fingers=hand(self.lower,side)
 
     def pose(self,motion):
-        index=int(self.side>0)
-        elevation=motion[14+index]
-        swing=motion[16+index]
-        extension=motion[18+index]
-        curl=motion[20+index]
-        self.upper.rotation_euler=(0,-self.side*(pi*.5+elevation),-self.side*swing)
-        self.lower.rotation_euler=(-.36-.065*sin(motion[0]*3.1),-self.side*extension,0)
-        self.hand.rotation_euler=(-curl*.47,self.side*(.18+.14*cos(motion[0]*4.08+index)),self.side*(.68+.24*motion[24]))
-        for finger,digit in enumerate(self.fingers):
-            digit.rotation_euler[0]=-curl*(.5+finger*.46)
+        self.upper.rotation_euler,self.lower.rotation_euler,self.hand.rotation_euler,angles=arm_angles(motion,self.side)
+        for finger,orientation in zip(self.fingers,angles):
+            finger.rotation_euler=orientation
 
 def shoe(parent,side):
-    slipper=place("Golden slipper",parent)
-    heel=material("Pumps","ef9931",.26,.61)
-    sole=material("Sole","914525",.46,.22)
-    sections=smooth_path([(.00001,-.010,.030,.002),(.036,.006,.028,.023),(.042,.040,.028,.028),
-                          (.036,.093,.043,.038),(.033,.139,.067,.043),(.033,.168,.069,.039),
-                          (.025,.188,.067,.031),(.0001,.198,.066,.001)],6)
-    a=circle(48)[None,:]
-    width,y,height,depth=[part[:,None] for part in sections.T]
-    grid("Satin pump",slipper,heel,xyz(width*np.cos(a),y,height+depth*np.sin(a)),True,True)
-    jewel("Sole",slipper,sole,(0,.039,.005),(.039,.048,.005))
-    jewel("Silk stocking",slipper,ivory,(0,.113,.080),(.032,.065,.043))
-    support=lathe("Heel",slipper,heel,[(.013,0.),(.015,.012),(.018,.030),(.029,.049)],4,28)
-    support.location[1]=.164
-    for i in range(2):
-        t=np.linspace(0,pi,32)
-        band=xyz((.031+.003*i)*np.cos(t),.075+.034*i+.002*np.sin(t),.051+.006*i+(.064+.006*i)*np.sin(t))
-        arc("Strap",slipper,heel,[band],.0068,3)
-        jewel("Pearl clasp",slipper,pearl,(side*.031,.075+.034*i,.075+.015*i),.0086)
-    sweep("Throat",slipper,gold,[(-.040,.047,.034),(-.026,.050,.052),(0,.052,.060),(.026,.050,.052),(.040,.047,.034)],.0018)
-    filigree(slipper,gold,(0,.009,.052),.042).rotation_euler[0]=-1.00
-    jewel("Dew",slipper,pearl,(0,.013,.059),.006)
+    slipper=place("Star slippers",parent)
+    satin=silk("Marigold satin","e1984e",.16)
+    shader=satin.node_tree.nodes['Principled BSDF']
+    shader.inputs['Metallic'].default_value=.42
+    shader.inputs['Roughness'].default_value=.29
+    leather=material("Madder leather","652926",.38,.22)
+    welts=material("Bronze tooling","b56836",.23,.68)
+    sections=smooth_path([(.0001,-.012,.009,.028),(.023,-.006,.007,.040),(.037,.014,.006,.055),
+                          (.042,.040,.006,.061),(.041,.061,.006,.065),(.035,.095,.017,.071),
+                          (.031,.123,.033,.074),(.032,.149,.044,.083),(.033,.174,.046,.099),
+                          (.020,.193,.046,.101),(.0001,.199,.049,.10)],6)
+    width,y,sole,top=[part[:,None] for part in sections.T]
+    angle=circle(72)[None,:]
+    radius=width*(.911+.19*np.cos(angle))
+    elevation=(.5-.5*np.cos(angle))**2.15
+    z=sole+(top-sole)*elevation
+    x=radius*np.sin(angle)
+    grid("Satin",slipper,satin,xyz(x,y,z),True,True)
+    under=np.linspace(-1.,1.,21)[None,:]
+    lining=xyz(width*.90*under,y,sole+.0022*under**2-.005)
+    grid("Leather sole",slipper,leather,lining)
+    for direction in [-1,1]:
+        arc("Welt",slipper,leather,[xyz(.868*direction*width,y,sole-.001)[:,0]],.0035)
+        arc("Gilt welt",slipper,gold,[xyz(.89*direction*width,y,sole+.0035)[:,0]],.00125)
+        stem=xyz(direction*(width[:,0]*.864),y[:,0],sole[:,0]+.006)
+        spheres("Saddle stitch",slipper,thread,stem[1:-2:2],(.00096,.00133,.00073),8)
+    ankle=smooth_path([(.005,.03,.026,.006),(.034,.073,.047,.024),(.031,.103,.067,.026),
+                       (.028,.129,.084,.03),(.027,.153,.095,.034),(.014,.173,.086,.025),(.0001,.187,.077,.005)],5)
+    grid("Silk stocking",slipper,ivory,xyz(ankle[:,0:1]*np.cos(angle),ankle[:,1:2],ankle[:,2:3]+ankle[:,3:4]*np.sin(angle)),True,True)
+    arch=lathe("Heel",slipper,welts,[(.011,0.,.014),(.013,.006,.015),(.014,.029,.017),(.027,.042,.026),(.029,.045,.025)],4,32)
+    arch.location[1]=.162
+    oval("Heel rim",slipper,gold,.014,.016,.012,.0014,.162)
+    oval("Leather heel",slipper,leather,.012,.014,.001,.002,.162)
+    for index in range(2):
+        t=np.linspace(0,pi,48)
+        band=xyz((.032+.003*index)*np.cos(t),.074+.036*index+.008*np.sin(t),.039+.015*index+(.050+.019*index)*np.sin(t))
+        arc("Strap",slipper,satin,[band],.0046,4)
+        for direction in [-1,1]:
+            arc("Strap edge",slipper,gold,[band+[0,direction*.0039,.0011]],.00113,2)
+        jewel("Sapphire clasp",slipper,gold,(side*.033,.075+.036*index,.061+.011*index),.0076)
+        jewel("Pearl clasp",slipper,pearl,(side*.037,.075+.036*index,.061+.011*index),.005)
+    for direction in [-1,1]:
+        sweep("Filigree",slipper,thread,[(0,.048,.063),(.025*direction,.047,.052),
+              (.038*direction,.055,.033),(.032*direction,.106,.046),(.030*direction,.145,.052),
+              (.031*direction,.178,.071),(.021*direction,.19,.083),(0,.199,.101)],.0015)
+        sweep("Vein",slipper,gold,[(0,.018,.053,1),(.019*direction,.016,.047,.91),
+              (.032*direction,.033,.038,.77),(.031*direction,.046,.044,.08)],.0016)
+        arc("Laurel",slipper,thread,[smooth_path([(0,.022,.061),(.016*direction,.021,.056),(.030*direction,.042,.043)])],.001)
+        for petal in range(4):
+            branch=place("Honeysuckle",slipper,position=(.010*direction+.0061*direction*petal,.021+.006*petal,.056-.0037*petal))
+            branch.rotation_euler=(-.55,.45*direction,-.11*direction)
+            jewel("Bud",branch,thread,(0,0,.003),(.0016,.0016,.005),10)
+    filigree(slipper,gold,(0,.016,.054),.047).rotation_euler[0]=-1.23
+    jewel("Dew setting",slipper,gold,(0,.022,.062),.008)
+    jewel("Dew",slipper,sapphire,(0,.021,.065),.0067,14,False)
+    jewel("Dew sparkle",slipper,glint,(.002,.018,.070),.0011,10)
     return slipper

@@ -1,5 +1,6 @@
 from geometry import *
-from tresses import rotation,skeleton
+from wardrobe import fingertips
+from bluebird import Bluebird
 
 def glow(name,pigment,brightness):
     surface=material(name,pigment,.29,.21,brightness)
@@ -17,20 +18,11 @@ def interval(time,begin,end):
     t=np.clip((time-begin)/(end-begin),0.,1.)
     return t*t*(3-2*t)
 
-def contact(line,index):
-    side=index*2-1
-    torso,_=skeleton(line)
-    shoulder=rotation((0.,0.,line[4]))@rotation(torso)
-    upper=shoulder@rotation((0.,-side*(pi*.5+line[14+index]),-side*line[16+index]))
-    lower=upper@rotation((-.36-.065*sin(line[0]*3.1),-side*line[18+index],0.))
-    hand=lower@rotation((-.47*line[20+index],side*(.18+.14*cos(line[0]*4.08+index)),side*(.68+.24*line[24])))
-    return (line[1:4]+[0.,0.,.946]+shoulder@[side*.148,0.,.24]+upper@[0.,0.,-.229]+
-            lower@[0.,0.,-.208]+hand@[0.,-.022,-.132])
-
 class Dust:
-    def __init__(self,count,surface):
-        self.model=spheres("Fireflies",None,surface,np.zeros((count,3)),1.,6)
-        self.initial=np.asarray([v.co[:] for v in self.model.data.vertices[:24]])
+    def __init__(self,count,surface,resolution=6):
+        self.model=spheres("Fireflies",None,surface,np.zeros((count,3)),1.,resolution)
+        vertices=self.model.data.vertices
+        self.initial=np.asarray([v.co[:] for v in vertices[:len(vertices)//count]])
         self.model.visible_shadow=False
 
     def pose(self,center,size):
@@ -76,7 +68,7 @@ class Lamps:
             elapsed=time-10.-self.timing*11.
             height=.093+np.maximum(0.,elapsed)*(.28+.12*self.drift)
             height+=.077*np.sin(angle+time*1.37)
-            angle=self.timing*tau*2.4+time*.35+.055*np.sin(self.phase+time*1.37)
+            angle=1.50+self.timing*tau*2.4+time*.35+.055*np.sin(self.phase+time*1.37)
             radius=1.46+.66*self.drift+1.43*interval(height,.23,1.3)
             location=polar(radius,angle,height)
             amplitude=interval(elapsed,0.,.79)
@@ -89,47 +81,47 @@ class Lamps:
             update(item,location[:,None]+rotated*scale)
 
 class WishingStar:
-    def __init__(self,motion):
+    def __init__(self,motion,hands,flight):
         self.span=place("First light",None)
         star("Enamel star",self.span,gold,(0.,0.,0.),.042)
         star("Star heart",self.span,sparks,(0.,-.006,0.),.033)
         self.glow=lamp("Starlight","POINT","ffad53",(0,0,0),0.,.076)
         self.path=[]
-        for line in motion:
+        for line,palm,route in zip(motion,hands,flight):
             time=line[0]
-            u=interval(time,1.,3.25)
-            center=np.array([-.46+.123*sin(u*4),-.297-.37*sin(u*1.8),.014+.935*u])
-            palm=contact(line,1)
-            destination=palm+np.asarray([-.082,-.045,.022])
-            center+=interval(time,3.,4.12)*(destination-center)
-            center+=interval(time,4.57,6.)*(np.array([-.93,.55,3.26])-center)
+            center=route[8:11].copy()
+            destination=palm+np.asarray([-.045,-.045,.022])
+            center+=interval(time,3.06,4.12)*(destination-center)
+            center+=interval(time,4.57,5.1)*(route[:3]+[line[1],line[2],0.]-center)
             self.path.append(center)
         self.path=np.asarray(self.path)
         random=np.random.default_rng(770)
         self.age=random.uniform(.0,16.,230)
         self.spread=random.normal(size=(len(self.age),3))*.045
-        self.trace=Dust(len(self.age),embers)
+        self.trace=Dust(len(self.age),embers,14)
 
     def pose(self,frame):
-        time=frame/24.
-        fades=interval(time,1.,1.56)-interval(time,5.08,5.86)
+        time=frame/frame_rate
+        fades=interval(time,1.,1.56)-interval(time,4.51,4.91)
         center=self.path[frame]
         scale=fades*(.70+.17*sin(9*time))
         self.span.location=center
         self.span.scale=(scale,)*3
         self.span.rotation_euler=(.18*sin(3*time),.42*time,.31*sin(6*time))
         self.glow.location=center
-        self.glow.data.energy=.56*fades
-        age=(self.age+frame*.76)%16
-        key=np.maximum(0,frame-age)
+        self.glow.data.energy=.41*fades
+        age=(self.age+time*18.24)%16
+        key=np.maximum(0,frame-age*2)
         first=key.astype(int)
         trail=self.path[first]+(key-first)[:,None]*(self.path[np.minimum(first+1,len(self.path)-1)]-self.path[first])
         positions=trail+self.spread*(age[:,None]/22)
-        self.trace.pose(positions,fades*.0029*np.sin(age*pi/16)**.62)
+        self.trace.pose(positions,fades*.00255*np.sin(age*pi/16)**.62)
 
 class Fire:
-    def __init__(self,motion,feet):
-        self.star=WishingStar(motion)
+    def __init__(self,motion,feet,flight):
+        fingers=np.array([[fingertips(line,side) for side in (-1,1)] for line in motion])
+        self.hands=fingers.mean(axis=2)
+        self.star=WishingStar(motion,self.hands[:,1],flight)
         random=np.random.default_rng(3881)
         self.sky=Lamps(340,True,random)
         self.lights=Lamps(64,False,random)
@@ -140,12 +132,15 @@ class Fire:
         self.dust=Dust(760,mist)
         self.snow=xyz(random.uniform(-5,5,760),random.uniform(-5,5,760),random.uniform(.0,4.,760))
         self.size=random.random(760)
-        self.hands=np.array([[contact(line,hand) for hand in range(2)] for line in motion])
+        self.bird=Bluebird(motion,flight,fingers[:,1])
+        self.wind=Dust(384,mist)
+        self.delay=random.uniform(0,1.,384)
+        self.plume=random.normal(0.,1.,(len(self.delay),3))
         self.trails=[Dust(468,embers),Dust(468,sparks)]
         self.traces=random.uniform(0,1,(2,468))
         self.scatter=random.normal(0,1,(2,468,3))
-        self.impacts=[(index/24,feet[index,i]) for index,i in np.argwhere(feet[:,:,5]>0)]
-        self.water=Dust(225,sparks)
+        self.impacts=[(index/frame_rate,feet[index,i]) for index,i in np.argwhere(feet[:,:,5]>0)]
+        self.water=Dust(225,sparks,16)
         self.direction=random.uniform(0,tau,225)
         self.splash=random.random(225)
         self.birth=random.random(225)
@@ -159,6 +154,15 @@ class Fire:
     def pose(self,frame,motion):
         t=motion[0]
         self.star.pose(frame)
+        self.bird.pose(frame)
+        age=(self.delay+t*1.8)%1.
+        clock=np.maximum(0.,frame-age*22)
+        index=clock.astype(int)
+        centers=self.bird.path[index]+(clock-index)[:,None]*(self.bird.path[index+1]-self.bird.path[index])
+        centers+=self.plume*(.012+.058*age[:,None])
+        centers[:,2]-=.11*age**2
+        energy=interval(clock/frame_rate,4.66,4.93)*(1.-interval(t,22.10,22.94))
+        self.wind.pose(centers,.0038*energy*np.sin(pi*age)**.72)
         self.sky.pose(t)
         self.lights.pose(t)
         a=self.orbit
@@ -172,15 +176,15 @@ class Fire:
         flakes=self.snow+xyz(.22*np.sin(t+31*self.size),.24*np.cos(t*.4+11*self.size),.41*np.sin(t*.62+self.size*26))
         self.dust.pose(flakes,.0051*self.size*(.72+.28*np.sin(self.size*11+3*t)))
         for hand,cloud in enumerate(self.trails):
-            age=(self.traces[hand]+frame*.056)%1.
-            stamp=np.maximum(0.,frame-age*15.)
+            age=(self.traces[hand]+t*1.344)%1.
+            stamp=np.maximum(0.,frame-age*30.)
             before=stamp.astype(int)
-            root=self.hands[before,hand]+(stamp-before)[:,None]*(self.hands[np.minimum(before+1,575),hand]-self.hands[before,hand])
+            root=self.hands[before,hand]+(stamp-before)[:,None]*(self.hands[np.minimum(before+1,len(self.hands)-1),hand]-self.hands[before,hand])
             length=.029+.074*age
             position=root+length[:,None]*self.scatter[hand]
             position[:,2]-=.30*age**2
             weight=.54*abs(motion[24])+.43*motion[30]+.28*motion[27]
-            cloud.pose(position,.0054*(1-age)**.83*weight)
+            cloud.pose(position,.0054*(1-age)**.83*weight*(1-interval(t,21.10,22.42)))
         centers=np.zeros((225,3))
         sizes=np.zeros(225)
         for index,(when,contact_point) in enumerate([(when,key) for when,key in self.impacts if 0<=t-when<.60][-3:]):
@@ -189,7 +193,7 @@ class Fire:
             distance=.042+age*(.56+1.14*self.birth[select])
             height=age*(.64+self.splash[select]*1.91)-4.90*age*age
             centers[select]=polar(distance,self.direction[select],height)+[*contact_point[:2],.003]
-            sizes[select]=np.clip(height*100.,0.,1.)*self.birth[select]*.0048
+            sizes[select]=np.clip(height*100.,0.,1.)*self.birth[select]*.00328
         self.water.pose(centers,sizes)
         u=np.linspace(0,1,122)[:,None]
         pulse=interval(t,11.42,15.21)-interval(t,20.4,23.62)

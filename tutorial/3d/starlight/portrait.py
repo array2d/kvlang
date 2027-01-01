@@ -61,15 +61,13 @@ def arch(parent, name, surface, paths, width, offset):
     return arc(name,parent,surface,projected,width,3)
 
 def eyes(parent):
-    porcelain = material('Eye white','fffbf8',.25,0,0,Coat_Weight=.38,Specular_IOR_Level=.28)
+    porcelain = material('Eye white','fffbf8',.30,0,0,Coat_Weight=.092,Coat_Roughness=.28,Specular_IOR_Level=.13)
     input_colour(porcelain,lit=.18)
     lashes = material('Velvet lashes','290f1d',.55,0,0,Specular_IOR_Level=.18)
     eyelid = material('Eyelid fold','c16856',.61)
     linen = material('Eyebrow','9a5427',.72,0,0,Specular_IOR_Level=.11)
-    for side in [-1,1]:
-        arch(parent,"Arched brow",linen,[[[side*x,z,r] for x,z,r in [
-            [.019,.027,.14],[.026,.031,.84],[.040,.034,1.],[.052,.034,.8],[.067,.029,.08]]]],.0021,.001)
-    width = .0228
+    satin=material("Tear line","ffe3ca",.14,0,.14,Coat_Weight=.6)
+    width = .02345
     local = np.linspace(-1,1,125)[None,:]
     amount = np.linspace(0,1,75)[:,None]
     shape = np.maximum(0.,1-local**2)**.82
@@ -85,21 +83,21 @@ def eyes(parent):
         iris_z = (z-.0030-vertical)/.01455
         radius = np.hypot(iris_x,iris_z)
         angle = np.arctan2(iris_x,iris_z)
-        iris = colour("0c1751") + np.clip(.28-.66*iris_z,0,1)[...,None]*colour('1e77d9')
+        iris = colour("0a1242") + np.clip(.28-.66*iris_z,0,1)[...,None]*colour('155cb6')
         rays = .5+.28*np.sin(58*angle+radius*6)+.22*np.sin(107*angle-radius*4)
         iris += (rays*np.exp(-((radius-.69)/.20)**2)*(.7-.61*iris_z))[...,None]*colour("1571af")
         ink = colour('120d27')
         iris = iris*(1-np.clip((radius-.84)*7,0,1)[...,None]*.95)+ink
         iris += np.exp(-((radius-.56)/.055)**2)[...,None]*colour("317eb7")
-        iris = np.where((radius<.48)[...,None],ink,iris)
+        iris = np.where((radius<.526)[...,None],ink,iris)
         whites = colour("fff8f3")*(1-.49*amount[...,None]**2)
         pigment = np.where((radius<1)[...,None],iris,whites)
-        pigment *= (1-.61*amount[...,None]**4)
-        for center_x,center_z,size in [(-.39,.46,.225),(.46,.20,.087),(.27,-.49,.058),(-.57,-.32,.048)]:
+        pigment *= (1-.61*amount[...,None]**5)
+        for center_x,center_z,size in [(-.39,.46,.254),(.46,.20,.087),(.27,-.49,.058),(-.57,-.32,.048)]:
             distance = (iris_x-side*center_x)**2+(iris_z-center_z)**2
             pigment += np.exp(-(distance/size**2)**2)[...,None]*colour("fff8ee")*2.15
         return points,pigment
-    def liner(side,openness):
+    def liner(side,openness,joy,glance):
         x = side*(.041+local[0]*width)
         base = .00104*local[0]-.0043*shape[0]
         top = base+.0205*shape[0]*openness
@@ -116,44 +114,52 @@ def eyes(parent):
             paths.append(smooth_path([[*start,.50],[*((start+end)*.5+(0,-.0018,-.00045)),.33],[*end,.001]],4))
         z = top+.0048*shape[0]
         fold = np.column_stack((x,face_depth(x,z)-.00015,z,shape[0]*.3))
-        return paths, fold
+        rim = np.column_stack((x,face_depth(x,bottom)-.0007,bottom+.00068,.4*shape[0]))
+        brow_x,brow_z,radius=smooth_path([[.018,.028,.1],[.026,.031,.82],[.040,.034,.92],
+                                       [.052,.033,.69],[.067,.028,.045]],10).T
+        active=(.0025*joy-.002*(1-openness)+.73*side*glance)
+        brow_z+=active*(1-.39*brow_x/width)+.00322*joy*(1-brow_x/.1)
+        brow=np.column_stack((side*brow_x,face_depth(side*brow_x,brow_z)-.00096,brow_z,radius))
+        return paths,fold,rim,brow
     details = []
     for side in [-1,1]:
         points,values = pose(side,1,0,0)
         eye = grid('Sapphire eyes',parent,porcelain,points,reverse=side<0)
         layer = tint(eye,values)
-        lines,fold = liner(side,1)
+        lines,fold,rim,eyebrow = liner(side,1,0.,0.)
         lash = arc('Eyelashes',parent,lashes,lines,.00145)
         lid = arc('Lid',parent,eyelid,[fold],.00135)
-        details.append((side,eye,layer,lash,lid))
-    def gaze(openness=1.,horizontal=.0,vertical=.0):
-        for side,eye,layer,lash,lid in details:
+        shine=arc('Tear line',parent,satin,[rim],.00134)
+        brow=arc('Arch',parent,linen,[eyebrow],.00219)
+        details.append((side,eye,layer,lash,lid,shine,brow))
+    def gaze(openness=1.,horizontal=.0,vertical=.0,joy=0.):
+        for side,eye,layer,lash,lid,shine,brow in details:
             points,values = pose(side,openness,horizontal,vertical)
             set_tint(layer,values)
             update(eye,points)
-            lines,fold = liner(side,openness)
-            for spline,coords in zip([*lash.data.splines,lid.data.splines[0]],[*lines,fold]):
+            lines,fold,rim,eyebrow = liner(side,openness,joy,horizontal)
+            for spline,coords in zip([*lash.data.splines,lid.data.splines[0],shine.data.splines[0],brow.data.splines[0]],[*lines,fold,rim,eyebrow]):
                 spline.points.foreach_set('co',np.column_stack((coords[:,:3],np.ones(len(coords)))).astype(np.float32).ravel())
     return gaze
 
 def smile(parent):
     lips = material('Rose','eb7566',.48,0,0,Subsurface_Weight=.11,Subsurface_Scale=.002)
     mouth = material('Smile','611c26',.62)
-    ivory = material('Ivory','fff0e6',.48)
-    tongue = material('Tongue','ec7272',.4)
+    ivory = material('Ivory','fff6e7',.48,0,.14)
+    tongue = material('Tongue','ed716f',.4,0,.12)
     width = np.linspace(-1,1,53)[None,:]
     height = np.linspace(0,1,9)[:,None]
     def expression(joy):
-        x = width*(.021+.008*joy)
+        x = width*(.022+.0093*joy)
         curve = 1-width**2
-        upper = -.048+.004*width**2 - .00058*np.cos(width*6) + .001*joy
-        lower = upper-curve*(.0009+.017*joy)
+        upper = -.048+.0054*width**2 - .00058*np.cos(width*6) + .001*joy
+        lower = upper-curve*(.0009+.023*joy)
         def surface(bottom, top, offset, fullness):
             z = (1-height)*bottom+height*top
             return xyz(x,face_depth(x,z)-offset-fullness*np.sin(height*pi)*curve,z)
         return [surface(lower,upper,.00034,0),surface(lower-.0034*curve,lower,.0005,.0017),
-                surface(upper,upper+.0017*curve,.00036,.00065),surface(upper-.0038*curve*joy,upper,.00058,0),
-                surface(lower,lower+curve**2*.007*joy,.00055,.00036)]
+                surface(upper,upper+.0017*curve,.00036,.00065),surface(upper-.0058*curve*joy,upper,.00058,0),
+                surface(lower,lower+curve**2*.009*joy,.00055,.00036)]
     meshes = [grid("Smile",parent,surface,points) for surface,points in zip([mouth,lips,lips,ivory,tongue],expression(.12))]
     def move(joy):
         for item,points in zip(meshes,expression(joy)):

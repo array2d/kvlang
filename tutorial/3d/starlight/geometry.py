@@ -3,6 +3,7 @@ import numpy as np
 from mathutils import Vector
 from math import pi, tau, sin, cos, radians
 
+frame_rate = 48
 scene = bpy.context.scene
 objects = scene.collection.objects
 

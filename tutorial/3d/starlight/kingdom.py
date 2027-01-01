@@ -119,6 +119,13 @@ def sky():
         locations=polar(np.sqrt(1-z*z)*distance,random.uniform(0,tau,count),distance*z)
         stars=spheres("Evening constellations",None,pigment,locations,random.uniform(.15,1.,(count,1))**2*factor,6)
         stars.visible_shadow=False
+    for index,pigment in enumerate([cold,glint]):
+        angle=random.uniform(.0,tau,3000)
+        direction=.436+.182*np.sin(2.1*angle-.575)+random.normal(0,.047,angle.shape)
+        sweep=polar(209*np.cos(direction),angle,209*np.sin(direction))
+        sizes=random.uniform(.0,1.,(len(angle),1))**2*(.103-.027*index)
+        cluster=spheres("Luminous river",None,pigment,sweep,sizes,6)
+        cluster.visible_shadow=False
     phase=np.linspace(-2.55,2.55,128)
     crescent=xyz(6.0*np.sin(phase),0.,-6.0*np.cos(phase))
     moon=arc("Crescent moon",None,light,[np.column_stack((crescent,.012+np.cos(phase/2.55*pi*.5)**1.08))],1.04,5)
@@ -154,6 +161,7 @@ def aqueduct(builder,origin,direction,length,elevation,span):
         upper=lower.copy()
         upper[:,2]=position[2]
         builder.create(wall,np.concatenate((lower,upper)).tolist(),grid_faces(2,len(t)))
+        builder.create(amber,np.concatenate((lower,lower+[0,0,.023])).tolist(),grid_faces(2,len(t)))
         for side in [-1,1]:
             builder.box(light,np.asarray([.3*span*side,0,.168])@axis+position,(.034,.042,.091),direction)
 
@@ -170,46 +178,62 @@ def palace(city,random,center,scale):
                 p=polar(width*(1.22 if step==3 else 1.),angle,z+(.34+step*.194)*size)+[x,y,0.]
                 city.box([amber,light][random.integers(2)],p,(width*.16,width*.14,width*.89),angle)
         city.box(light,(x,y,z+1.56*size),(.023,.023,.053))
-    city.column(rock,x,y,-12.,scale,12.+z,[(1.74,0.),(1.89,.42),(1.09,.80),(.81,1.)],28)
-    for distance in [1.13,1.31]:
-        for a in circle(59):
-            alt=z-random.uniform(.49,1.36)-(distance-1.06)*9.
-            position=polar(distance*scale,a,alt)+[x,y,0.]
-            city.box(rock,position-[0,0,3.],(.86,.97,6.),a)
-            city.column(tiles,*position,.65,.57,[(1.,0.),(.6,.4),(.13,1.)],4)
-            for row in [.16,.4,.66]:
-                for dx in [-.2,.0,.2]:
-                    center=position+polar(.491,a,-row)+[dx*cos(a),dx*sin(a),0.]
-                    city.box(amber,center,(.076,.033,.124),a)
-    for i,a in enumerate(circle(43)):
-        radial=scale*random.uniform(.66,1.04)
-        high=z+random.uniform(-1.2,.04)
-        width=random.uniform(.09,.24)*scale
+    city.column(rock,x,y,-12.,scale,12.+z,[(2.36,0.),(1.92,.54),(1.37,.75),(.59,.94),(.43,1.)],28)
+    for i,a in enumerate(circle(59)):
+        radial=scale*random.uniform(.51,1.06)
+        high=z-scale*(.22*(radial/scale-.63)+random.uniform(.016,.19))
+        width=random.uniform(.09,.20)*scale
         cx=x+radial*sin(a)
-        cy=y+radial*cos(a)
-        city.column(rock,cx,cy,-8.,width,high+8.,[(1.54,0.),(.91,.66),(.72,.93),(.42,1.)],7)
-        for j in range(4):
-            b=a+random.uniform(-.17,.17)
-            position=(cx+sin(b)*width,cy+cos(b)*width,high-random.uniform(.06,1.1))
-            city.box(amber,position,(.073,.039,.045),b)
-    city.column(stone,x,y,z-.21,.83*scale,.25,[(.97,0.),(1.,1.)],48)
-    turret(x,y,z,scale*.71,.069)
-    for number in range(39):
-        angle=number*2.39996
-        radial=scale*(.10+number*.014)
+        cy=y-radial*cos(a)
+        city.column(rock,cx,cy,-8.,width,high+8.,[(1.54,0.),(1.,.68),(.82,.92),(.47,1.)],7)
+        if i%3==0:
+            turret(cx,cy,high-.38,width*1.24,.13)
+    for road in range(3):
+        count=44+road*17
+        for a in circle(count):
+            ratio=.71+.31*road+.23*sin(3*a+1.4)+random.uniform(-.05,.09)
+            width=random.uniform(.07,.146)*scale
+            level=z-scale*(.46*ratio-.135+.11*sin(4*a)+.088*sin(7*a))-.01*road+random.uniform(-.31,.57)
+            center=polar(scale*ratio,a,level)+[x,y,0.]
+            city.box(rock,center-[0.,0.,3.],(width,width,6.),a)
+            city.column(tiles,*center,.73*width,.72*width,[(1.,0.),(.87,.18),(.018,1.)],4)
+            for step in range(4):
+                for dx in (-.34,-.127,.127,.34):
+                    factor=random.uniform(.02,1.)
+                    if factor<.36:
+                        continue
+                    position=center+polar(.506*width,a,-.142-step*.215)+[dx*width*cos(a),dx*width*sin(a),0.]
+                    shade=light if factor>.83 else amber if factor>.50 else cold
+                    city.box(shade,position,(.044,.021,.094),a)
+    for angle in circle(55):
+        height=.18*sin(3*angle+.79)+.072*sin(7*angle)
+        radial=scale*(.66+height)
+        altitude=z+.31*height
+        center=polar(radial,angle,altitude)+[x,y,0.]
+        size=.078*scale
+        city.box(wall,center-(0.,0.,.45),(size,size,.92),angle)
+        city.box(light,center,(size,.086,.027),angle)
+        for dx in (-.31,0.,.31):
+            position=center+polar(.515*size,angle,-.12)+[dx*size*cos(angle),dx*size*sin(angle),0.]
+            city.box(amber,position,(.024,.021,.15),angle)
+    city.column(stone,x,y,z-.42,.45*scale,.48,[(.94,0.),(1.,1.)],35)
+    turret(x,y,z,scale*.70,.069)
+    for index in range(29):
+        angle=index*2.39996
+        radial=scale*(.09+index*.017)
         x1=x+radial*sin(angle)
         y1=y+radial*cos(angle)
-        size=scale*random.uniform(.18,.62)*(1.04-.018*number)
-        turret(x1,y1,z,size,random.uniform(.052,.102))
-    for angle in circle(40):
-        p=polar(.80*scale,angle,z+.044*scale)+[x,y,0.]
-        city.box(wall,p,(.141*scale,.039*scale,.099*scale),angle)
-        for floor in [-.02,.015]:
-            for off in [-.050,-.016,.018,.052]:
-                position=p+scale*np.array([off*cos(angle)+.023*sin(angle),off*sin(angle)-.023*cos(angle),floor])
-                city.box([amber,light][random.integers(2)],position,(.008*scale,.007*scale,.017*scale),angle)
-        if sin(10*angle)>.83:
-            turret(p[0],p[1],z,scale*.135,.146)
+        size=scale*random.uniform(.18,.62)*(1.04-.023*index)
+        turret(x1,y1,z-.17,size,random.uniform(.052,.102))
+    for side in (-1,1):
+        for index in range(5):
+            x1=x+scale*side*(.28+.124*index)
+            y1=y+scale*(.065+.047*index)
+            size=scale*(.38+.058*sin(7*index+side)-.047*index)
+            turret(x1,y1,z-.48,size,.096)
+            if index<4:
+                city.box(wall,(x1+scale*side*.062,y1,z+.12),(.14*scale,.17,1.25),.11)
+                city.box(amber,(x1+scale*side*.062,y1,z+.74),(.14*scale,.18,.038),.11)
 
 def landscape():
     mountain_range(134.,13.5,horizon,451)
@@ -220,7 +244,9 @@ def landscape():
     for center,size in [((13.4,34.,4.01),5.9),((-22.,45.,1.9),3.7),((-24.,3.,3.),3.5),((15.,-27.,1.10),4.2)]:
         palace(city,random,center,size)
     aqueduct(city,(-1.2,39.),-.36,31,2.53,1.19)
-    aqueduct(city,(8.55,23.),1.05,24,.66,.94)
+    aqueduct(city,(8.55,23.),1.05,24,.98,.94)
+    aqueduct(city,(24.3,31.),-.25,20,2.18,1.21)
+    aqueduct(city,(3.81,28.),.41,11,1.48,1.32)
     aqueduct(city,(-20.,19.),1.66,29,1.05,1.08)
     aqueduct(city,(25.,-8.),1.48,31,.85,1.14)
     aqueduct(city,(-7.,-22.),-.29,34,.84,1.3)
@@ -232,7 +258,7 @@ def landscape():
         size=random.uniform(.33,1.39)
         city.box(rock,point-[0.,0.,3.0],(size,size,6.),a)
         city.column(tiles,*point,.713*size,.43*size,[(1.,0.),(.041,1.)],4)
-        for i in range(4):
+        for i in range(6):
             lit=point+polar(.505*size,a,-random.uniform(.072,.79))
             lit+=random.uniform(-.32,.32)*size*np.array([cos(a),sin(a),0.])
             city.box(amber,lit,(.057,.031,.10),a)

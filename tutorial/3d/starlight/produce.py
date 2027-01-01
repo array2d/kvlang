@@ -1,0 +1,94 @@
+import argparse
+import importlib
+import math
+import struct
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+directory = Path(__file__).resolve().parent
+root = directory.parents[2]
+sys.path.insert(0, str(root))
+read = importlib.import_module("tutorial.3d.test").read
+
+frame_rate = 48
+frames = 24 * frame_rate
+shapes = {
+    "/choreography": (frames, 32),
+    "/footsteps": (frames, 2, 6),
+    "/fabric": (frames, 12, 4),
+    "/cameras": (frames, 11),
+    "/swallow": (frames, 11),
+}
+
+
+def read_tracks(store):
+    import numpy
+    return tuple(numpy.frombuffer(data, dtype="float64").reshape(shape)
+                 for data, shape in zip(read(store, *shapes), shapes.values()))
+
+
+def perform(store, verify):
+    def run(*arguments):
+        subprocess.run(arguments, cwd=root, check=True)
+
+    def execute(prefix):
+        keys = [prefix + name for name in shapes]
+        before = time.monotonic()
+        run("bin/kvlang", "call", store, "/lib/starlight/perform", *("--write=" + key for key in keys))
+        print(f"{prefix or '/'} took {time.monotonic() - before:.3f}s", flush=True)
+        return read(store, *keys)
+
+    run("bin/rwkernellayout", store, "clang", *sorted((root / "rwkernel").rglob("_*.c")))
+    run("bin/kvlanglayout", directory / "dance.kv", store)
+    if verify:
+        reference = execute("/interpreted")
+    for name in ("dance", "placements", "steps", "cloth", "cinematography", "swallow"):
+        run("bin/v9", "compile", store, "/lib/starlight/" + name, "-Werror=partial-fusion")
+    result = execute("")
+    for index, (path, shape) in enumerate(shapes.items()):
+        data = result[index]
+        assert len(data) == math.prod(shape) * 8, path
+        assert all(map(math.isfinite, memoryview(data).cast("d"))), path
+        if verify:
+            assert reference[index] == data, path
+        print(path, shape, len(data), "bytes")
+    assert struct.unpack_from("d", result[0], 32 * 8 * (frames - 1))[0] == (frames - 1) / frame_rate
+
+
+def assemble(folder, score):
+    encoder = ["ffmpeg", "-nostdin", "-v", "error", "-framerate", str(frame_rate),
+               "-i", folder / "frames/%04d.png"]
+    if score:
+        encoder.extend(["-i", score, "-map", "0:v", "-map", "1:a", "-c:a", "aac", "-b:a", "256k"])
+    subprocess.run([*encoder, "-t", "24", "-vf", "scale=in_range=pc:out_range=tv:out_color_matrix=bt709,format=yuv420p",
+                    "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+                    "-c:v", "libx264", "-preset", "slow", "-crf", "15", "-movflags", "+faststart",
+                    folder / "starlight.mp4"], check=True)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--verify", action="store_true")
+    parser.add_argument("--render", choices=["METAL", "OPTIX", "CPU"])
+    parser.add_argument("--blender", default="blender")
+    parser.add_argument("--soundtrack", type=Path)
+    options = parser.parse_args()
+    folder = options.output.resolve()
+    folder.mkdir(parents=True)
+    store = f"shm://{folder}/library"
+    perform(store, options.verify)
+    print(store, flush=True)
+    if options.render:
+        blender = [options.blender, "-b", "--factory-startup", "--python-exit-code", "1", "-P"]
+        subprocess.run([*blender, directory / "simulate.py", "--", folder / "water", "224", store], check=True)
+        subprocess.run([*blender, directory / "render.py", "--", folder / "frames", "--store", store,
+                        "--stage", "cinema", "--device", options.render, "--water", folder / "water/mesh",
+                        "--png", "--width", "1920", "--height", "810", "--samples", "48", "--stop", str(frames)], check=True)
+        assemble(folder, options.soundtrack)
+
+
+if __name__ == "__main__":
+    main()

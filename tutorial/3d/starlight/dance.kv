@@ -17,17 +17,18 @@ lib starlight/ {
         }
     }
 
-    def dance() -> (*[576,32]float64 #choreography) {
+    def dance() -> (*[1152,32]float64 #choreography) {
         frame:int64 = 0
-        while (frame < 576) {
-            time:float64 = _float64(frame) ÷ 24.0
+        while (frame < 1152) {
+            time:float64 = _float64(frame) ÷ 48.0
             beat:float64 = time × 4.18879020478639
             sway:float64 = math/_sin(beat)
             rise:float64 = math/_cos(beat)
             movement:float64 = starlight/ease(time, 0.8, 4.8) - starlight/ease(time, 21.6, 23.95)
             court:float64 = starlight/gesture(time, 1.8, 2.8, 4.25)
             turn:float64 = starlight/ease(time, 4.65, 6.40) + starlight/ease(time, 8.35, 10.65)
-            turn = turn - starlight/ease(time, 12.75, 14.90) - 2.0 × starlight/ease(time, 15.0, 19.35)
+            turn = turn - starlight/ease(time, 12.75, 14.90) - starlight/ease(time, 14.88, 17.38)
+            turn = turn - starlight/ease(time, 16.94, 19.42)
             turn = turn + starlight/ease(time, 19.85, 22.12)
             spin:float64 = starlight/gesture(time, 4.35, 5.60, 6.95) + starlight/gesture(time, 8.20, 9.5, 11.10)
             spin = spin - starlight/gesture(time, 12.5, 13.85, 15.10) - starlight/gesture(time, 14.60, 17.05, 19.70)
@@ -57,8 +58,8 @@ lib starlight/ {
             roll:float64 = -0.08 + 0.15 × math/_sin(beat × 0.48) + 0.14 × spin
             blink:float64 = starlight/gesture(time, 3.26, 3.345, 3.53) + starlight/gesture(time, 5.04, 5.125, 5.29)
             blink = blink + starlight/gesture(time, 7.9, 8.0, 8.16) + starlight/gesture(time, 12.40, 12.5, 12.67)
-            blink = blink + starlight/gesture(time, 14.58, 14.67, 14.86) + starlight/gesture(time, 17.33, 17.42, 17.58)
-            blink = blink + starlight/gesture(time, 21.9, 22.02, 22.17)
+            blink = blink + starlight/gesture(time, 14.58, 14.67, 14.86) + starlight/gesture(time, 18.21, 18.29, 18.45)
+            blink = blink + starlight/gesture(time, 21.54, 21.63, 21.76) + starlight/gesture(time, 23.10, 23.30, 23.63)
             joy:float64 = 0.06 + 0.14 × listen + 0.18 × flourish + 0.50 × overhead + 0.25 × reach + 0.12 × sway × movement
             left:float64 = -0.88 + 0.67 × movement + 0.32 × sway × movement - 0.24 × reach + 0.52 × flourish
             right:float64 = -0.90 + 0.63 × movement - 0.19 × sway × movement + 0.89 × reach + 0.74 × flourish
@@ -76,6 +77,47 @@ lib starlight/ {
             unfold:float64 = starlight/ease(time, 15.2, 16.37) - starlight/ease(time, 17.54, 18.49)
             left = left + unfold × (0.035 - left)
             right = right + unfold × (0.08 - right)
+            follow:float64 = starlight/gesture(time, 2.85, 3.69, 4.3)
+            release:float64 = starlight/gesture(time, 4.40, 4.96, 5.68)
+            gather = gather - 0.25 × release
+            lift = lift - 0.32 × follow + 0.26 × release
+            right = right - 0.46 × follow + 0.40 × release
+            left = left + 0.29 × follow
+            look = look + 0.26 × follow + 0.14 × release
+            joy = joy + 0.18 × release - 0.10 × follow
+            prepare:float64 = starlight/gesture(time, 5.97, 6.67, 6.95)
+            stretch:float64 = starlight/gesture(time, 6.70, 7.13, 7.59)
+            reachback:float64 = starlight/gesture(time, 7.11, 7.56, 8.50)
+            altitude = altitude - 0.084 × prepare
+            bend = bend + 0.18 × prepare - 0.1 × stretch + 0.18 × land
+            tilt = tilt - 0.16 × prepare + 0.14 × stretch + 0.17 × reachback
+            direction = direction - 0.37 × prepare + 0.18 × stretch - 0.21 × land
+            lift = lift - 0.33 × prepare + 0.36 × stretch - 0.18 × land
+            look = look - 0.24 × stretch - 0.4 × reachback
+            left = left - 0.78 × prepare + 0.59 × stretch - 0.19 × reachback
+            right = right - 0.24 × prepare + 0.35 × stretch - 0.61 × reachback
+            joy = joy + 0.18 × stretch - 0.16 × prepare
+            watch:float64 = starlight/gesture(time, 12.53, 13.16, 13.93)
+            astonished:float64 = starlight/gesture(time, 14.0, 14.39, 15.18)
+            bloom:float64 = starlight/ease(time, 15.92, 16.84) - starlight/ease(time, 17.61, 18.37)
+            bend = bend - 0.20 × bloom
+            look = look + 0.26 × watch - 0.3 × astonished
+            look = look + bloom × (0.17 - look)
+            lift = lift + 0.21 × watch + bloom × (1.13 - lift)
+            roll = roll + 0.146 × watch - 0.14 × astonished
+            joy = joy + 0.36 × astonished + bloom × (1.04 - joy)
+            salute = starlight/ease(time, 22.59, 23.64)
+            alight:float64 = starlight/ease(time, 21.16, 22.54)
+            look = look + alight × (0.592 + 0.27 × salute - look)
+            lift = lift + alight × (0.26 - 0.245 × salute - lift)
+            left = left - 0.33 × alight
+            right = right + alight × (0.31 - 0.16 × salute - right)
+            joy = joy + alight × (0.32 + 0.15 × salute - joy)
+            tilt = tilt + 0.09 × alight
+            direction = direction + 0.51 × alight
+            wish:float64 = starlight/gesture(time, 3.53, 4.20, 4.70)
+            look = look - 0.13 × wish + 0.12 × release - 0.18 × astonished
+            lift = lift + 0.16 × wish - 0.18 × release - 0.12 × astonished
             (*choreography)[frame,0] = time
             (*choreography)[frame,1] = x
             (*choreography)[frame,2] = y
@@ -88,23 +130,23 @@ lib starlight/ {
             (*choreography)[frame,9] = roll
             (*choreography)[frame,10] = 1.0 - 0.98 × blink
             (*choreography)[frame,11] = joy
-            (*choreography)[frame,12] = 0.002 × spin + 0.001 × math/_sin(1.8 × time)
-            (*choreography)[frame,13] = 0.002 × reach + 0.002 × overhead - 0.001 × (1.0 - listen) + 0.001 × salute
+            (*choreography)[frame,12] = 0.002 × spin + 0.001 × math/_sin(1.8 × time) + 0.004 × follow + alight × (0.0029 + 0.0017 × salute) - 0.0051 × astonished + 0.002 × bloom + 0.002 × release
+            (*choreography)[frame,13] = 0.002 × reach + 0.002 × overhead - 0.001 × (1.0 - listen) + 0.001 × salute - 0.0024 × alight - 0.0035 × follow - 0.003 × release + 0.001 × wish - 0.0025 × astonished
             (*choreography)[frame,14] = left
             (*choreography)[frame,15] = right
-            (*choreography)[frame,16] = 0.22 + 0.30 × spin + 0.09 × rise + 0.53 × gather + 0.15 × unfold
-            (*choreography)[frame,17] = 0.30 + 0.36 × reach - 0.24 × spin + 0.31 × gather - 0.54 × unfold
-            (*choreography)[frame,18] = 0.19 - 0.24 × rise + 0.16 × spin + 0.18 × flourish + 0.65 × gather - 0.06 × unfold
-            (*choreography)[frame,19] = 0.30 + 0.23 × rise + 0.29 × reach - 0.28 × spin + 0.22 × gather - 0.48 × unfold
+            (*choreography)[frame,16] = 0.22 + 0.30 × spin + 0.09 × rise + 0.53 × gather + 0.15 × unfold + 0.44 × prepare - 0.61 × stretch - 0.21 × reachback
+            (*choreography)[frame,17] = 0.30 + 0.36 × reach - 0.24 × spin + 0.31 × gather - 0.54 × unfold + 0.39 × follow - 0.14 × wish - 0.18 × release + 0.21 × prepare - 0.26 × stretch + 0.04 × alight
+            (*choreography)[frame,18] = 0.19 - 0.24 × rise + 0.16 × spin + 0.18 × flourish + 0.65 × gather - 0.06 × unfold - 0.24 × stretch + 0.37 × prepare
+            (*choreography)[frame,19] = 0.30 + 0.23 × rise + 0.29 × reach - 0.28 × spin + 0.22 × gather - 0.48 × unfold + 0.19 × follow - 0.23 × stretch - 0.13 × alight - 0.13 × wish
             (*choreography)[frame,20] = 0.20 + 0.18 × rise + 0.10 × court + 0.40 × gather
-            (*choreography)[frame,21] = 0.21 - 0.20 × rise + 0.15 × reach + 0.24 × gather
+            (*choreography)[frame,21] = 0.21 - 0.20 × rise + 0.15 × reach + 0.24 × gather - 0.10 × follow - 0.13 × stretch - 0.04 × alight
             (*choreography)[frame,22] = 0.65 + 0.29 × math/_sin(2.95 × time) + 0.34 × flourish
             (*choreography)[frame,23] = 0.28 × math/_cos(1.76 × time) - 0.3
             (*choreography)[frame,24] = spin
             (*choreography)[frame,25] = flight
             (*choreography)[frame,26] = 0.40 × starlight/ease(time, 1.03, 3.1) + 0.6 × starlight/ease(time, 7.32, 15.6)
             (*choreography)[frame,27] = starlight/ease(time, 9.3, 18.9)
-            (*choreography)[frame,28] = starlight/ease(time, 0.0, 1.0)
+            (*choreography)[frame,28] = starlight/gesture(time, 14.78, 17.09, 20.09)
             (*choreography)[frame,29] = court
             (*choreography)[frame,30] = flourish
             (*choreography)[frame,31] = ending
@@ -112,39 +154,70 @@ lib starlight/ {
         }
     }
 
-    def anchor(*[576,32]float64 #motion, *int64 #frame, *float64 #side) -> (*float64 #x, *float64 #y) {
-        index:int64 = *frame
-        if (index < 0) { index = 0 }
-        if (index > 575) { index = 575 }
-        rotation:float64 = (*motion)[index,4]
-        *x = (*motion)[index,1] + *side × 0.097 × math/_cos(rotation) + 0.119 × math/_sin(rotation)
-        *y = (*motion)[index,2] + *side × 0.097 × math/_sin(rotation) - 0.119 × math/_cos(rotation)
+    def placements(*[1152,32]float64 #motion) -> (*[51,2]float64 #pivot) {
+        step:int64 = 0
+        while (step < 51) {
+            center:int64 = 24 × step - 12
+            if (center < 0) { center = 0 }
+            if (center > 1151) { center = 1151 }
+            angle:float64 = (*motion)[center,4]
+            width:float64 = 0.12 - 0.24 × _float64(step % 2)
+            (*pivot)[step,0] = (*motion)[center,1] + width × math/_cos(angle) + 0.044 × math/_sin(angle)
+            (*pivot)[step,1] = (*motion)[center,2] + width × math/_sin(angle) - 0.044 × math/_cos(angle)
+            step = step + 1
+        }
+        pass:int64 = 0
+        while (pass < 4) {
+            step = 0
+            while (step < 50) {
+                landing:int64 = 24 × step
+                if (landing > 1151) { landing = 1151 }
+                turn:float64 = (*motion)[landing,4]
+                side:float64 = 2.0 × _float64(step % 2) - 1.0
+                normalx:float64 = side × math/_cos(turn)
+                normaly:float64 = side × math/_sin(turn)
+                spanx:float64 = (*pivot)[step+1,0] - (*pivot)[step,0]
+                spany:float64 = (*pivot)[step+1,1] - (*pivot)[step,1]
+                correction:float64 = 0.5 × (0.16 - spanx × normalx - spany × normaly)
+                if (correction > 0.0) {
+                    (*pivot)[step,0] = (*pivot)[step,0] - correction × normalx
+                    (*pivot)[step,1] = (*pivot)[step,1] - correction × normaly
+                    (*pivot)[step+1,0] = (*pivot)[step+1,0] + correction × normalx
+                    (*pivot)[step+1,1] = (*pivot)[step+1,1] + correction × normaly
+                }
+                step = step + 1
+            }
+            pass = pass + 1
+        }
     }
 
-    def steps(*[576,32]float64 #motion) -> (*[576,2,6]float64 #feet) {
+    def steps(*[1152,32]float64 #motion, *[51,2]float64 #pivot) -> (*[1152,2,6]float64 #feet) {
         foot:int64 = 0
         while (foot < 2) {
             side:float64 = 2.0 × _float64(foot) - 1.0
             frame:int64 = 0
             previous:float64 = 0.0
-            while (frame < 576) {
-                clock:int64 = (frame + 12 × foot) % 24
-                plant:int64 = frame - clock + 6
-                (startx:float64, starty:float64) = starlight/anchor(*motion, plant, side)
-                (stopx:float64, stopy:float64) = starlight/anchor(*motion, plant + 24, side)
-                travel:float64 = starlight/ease(_float64(clock), 12.0, 24.0)
+            while (frame < 1152) {
+                clock:int64 = (frame + 24 × foot) % 48
+                plant:int64 = (frame - clock + 24) ÷ 24
+                travel:float64 = starlight/ease(_float64(clock), 24.0, 48.0)
                 arc:float64 = 4.0 × travel × (1.0 - travel)
                 second:float64 = (*motion)[frame,0]
                 heading:float64 = (*motion)[frame,4]
                 flight:float64 = (*motion)[frame,25]
                 spread:float64 = flight × side × 0.74
                 speed:float64 = 1.0 - starlight/ease(second, 21.50, 23.32)
-                x:float64 = startx + (stopx - startx) × travel + spread
-                y:float64 = starty + (stopy - starty) × travel - 0.33 × spread
-                height:float64 = (0.095 + 0.065 × (*motion)[frame,30]) × arc × speed + flight
+                height:float64 = (0.106 + 0.065 × (*motion)[frame,30]) × arc × speed + flight
                 pitch:float64 = 0.29 × arc × speed + 1.57 × flight + 0.19 × (*motion)[frame,24] × (*motion)[frame,24]
-                if (frame < 68) {
+                yaw:float64 = heading + side × 0.16
+                reach:float64 = 0.12 × arc × side × speed
+                x:float64 = (*pivot)[plant,0] × (1.0 - travel) + (*pivot)[plant+2,0] × travel + spread
+                y:float64 = (*pivot)[plant,1] × (1.0 - travel) + (*pivot)[plant+2,1] × travel - 0.33 × spread
+                x = x + 0.045 × math/_sin(yaw) × math/_cos(pitch) + reach × math/_cos(heading)
+                y = y - 0.045 × math/_cos(yaw) × math/_cos(pitch) + reach × math/_sin(heading)
+                if (second < 2.84) {
                     blend:float64 = starlight/ease(second, 2.29, 2.83)
+                    yaw = yaw + side × 0.10 × (1.0 - blend)
                     nextx:float64 = x
                     nexty:float64 = y
                     nextheight:float64 = height
@@ -156,9 +229,13 @@ lib starlight/ {
                     if (foot == 1) {
                         arrival:float64 = starlight/ease(second, 0.04, 1.0)
                         withdrawal:float64 = starlight/ease(second, 1.50, 2.44)
-                        x = -0.30 - 0.15 × arrival - 0.064 × withdrawal
+                        x = -0.30 - 0.15 × arrival - 0.064 × withdrawal + 0.081 × starlight/ease(second, 1.92, 2.40)
                         y = -0.04 - 0.23 × arrival + 0.133 × withdrawal
-                        height = 0.202 × (1.0 - arrival) + 0.054 × math/_sin(3.141592653589793 × withdrawal)
+                        drop:float64 = second
+                        if (drop > 1.0) { drop = 1.0 }
+                        square:float64 = drop × drop
+                        height = 0.188 - 0.078 × arrival - 0.110 × square × square × square
+                        height = height + 0.054 × math/_sin(3.141592653589793 × withdrawal)
                         pitch = 0.36 + 0.25 × (1.0 - arrival) - 0.36 × starlight/ease(second, 1.0, 1.49)
                     }
                     x = x + blend × (nextx - x)
@@ -169,13 +246,13 @@ lib starlight/ {
                 impact:float64 = 0.0
                 if (height < 0.00001) {
                     height = 0.0
-                    if (previous > 0.0) { impact = previous × 24.0 }
+                    if (previous > 0.0) { impact = previous × 48.0 }
                 }
                 (*feet)[frame,foot,0] = x
                 (*feet)[frame,foot,1] = y
                 (*feet)[frame,foot,2] = height
                 (*feet)[frame,foot,3] = pitch
-                (*feet)[frame,foot,4] = heading + side × 0.26
+                (*feet)[frame,foot,4] = yaw
                 (*feet)[frame,foot,5] = impact
                 previous = height
                 frame = frame + 1
@@ -188,7 +265,7 @@ lib starlight/ {
         location:float64 = *next
         rate:float64 = *speed
         step:int64 = 0
-        while (step < 4) {
+        while (step < 2) {
             acceleration:float64 = (*target - location) × *frequency × *frequency - rate × *damping × *frequency
             rate = rate + acceleration ÷ 96.0
             location = location + rate ÷ 96.0
@@ -198,7 +275,7 @@ lib starlight/ {
         *speed = rate
     }
 
-    def cloth(*[576,32]float64 #motion) -> (*[576,12,4]float64 #rings) {
+    def cloth(*[1152,32]float64 #motion) -> (*[1152,12,4]float64 #rings) {
         row:int64 = 0
         while (row < 12) {
             length:float64 = _float64(row) ÷ 11.0
@@ -213,14 +290,16 @@ lib starlight/ {
             billow:float64 = 0.0
             rise:float64 = 0.0
             frame:int64 = 0
-            while (frame < 576) {
+            while (frame < 1152) {
                 before:int64 = frame - 1
                 if (before < 0) { before = 0 }
-                rotation:float64 = 24.0 × ((*motion)[frame,4] - (*motion)[before,4])
-                travel:float64 = 24.0 × ((*motion)[frame,1] - (*motion)[before,1])
-                ascent:float64 = 24.0 × ((*motion)[frame,3] - (*motion)[before,3])
+                rotation:float64 = 48.0 × ((*motion)[frame,4] - (*motion)[before,4])
+                travel:float64 = 48.0 × ((*motion)[frame,1] - (*motion)[before,1])
+                ascent:float64 = 48.0 × ((*motion)[frame,3] - (*motion)[before,3])
                 turn:float64 = -0.145 × length × rotation
                 centrifugal:float64 = 0.32 × length × rotation × rotation ÷ (18.0 + rotation × rotation)
+                updraft:float64 = starlight/gesture((*motion)[frame,0], 15.74, 16.78, 18.36)
+                centrifugal = centrifugal + 0.226 × length × updraft
                 pressure:float64 = flexibility × (0.039 × (*motion)[frame,22] - 0.071 × travel)
                 lift:float64 = flexibility × (0.078 × (*motion)[frame,29] - 0.063 × ascent)
                 (twist, angular) = starlight/spring(turn, frequency, 1.3)
@@ -237,46 +316,48 @@ lib starlight/ {
         }
     }
 
-    def cinematography(*[576,32]float64 #motion) -> (*[576,11]float64 #cameras) {
+    def cinematography(*[1152,32]float64 #motion) -> (*[1152,11]float64 #cameras) {
         frame:int64 = 0
-        while (frame < 576) {
+        while (frame < 1152) {
             seconds:float64 = (*motion)[frame,0]
             x:float64 = (*motion)[frame,1]
             y:float64 = (*motion)[frame,2]
             altitude:float64 = (*motion)[frame,3]
             sweep:float64 = starlight/ease(seconds, 0.0, 3.0)
-            rise:float64 = starlight/ease(seconds, 1.35, 3.35)
+            rise:float64 = starlight/ease(seconds, 1.24, 3.28)
+            follow:float64 = starlight/ease(seconds, 1.05, 2.10)
+            gather:float64 = starlight/gesture(seconds, 1.0, 1.94, 3.3)
             distance:float64 = 1.39 + 0.32 × rise
-            angle:float64 = -0.025 + 0.48 × sweep
-            height:float64 = 0.086 + 0.062 × rise
-            focus:float64 = 0.074 + 0.163 × rise
-            width:float64 = 0.82 - 0.065 × sweep + 0.33 × rise
+            angle:float64 = -0.025 + 0.48 × sweep - 0.589 × rise
+            height:float64 = 0.086 + 0.709 × rise
+            focus:float64 = 0.074 + 0.806 × rise
+            width:float64 = 0.82 - 0.065 × sweep + 0.40 × rise + 0.20 × gather
             aperture:float64 = 3.5
-            shift:float64 = -0.09 × starlight/ease(seconds, 0.04, 0.65) - 0.182 × rise
+            shift:float64 = -0.09 × starlight/ease(seconds, 0.04, 0.65) - 0.312 × gather + 0.054 × rise
             bank:float64 = -0.04 × sweep
             shot:float64 = 0.0
-            x = x + 0.074
-            y = y - 0.20
-            if (frame >= 72) {
+            x = x + 0.074 - 0.139 × rise
+            y = y - 0.20 - 0.191 × follow
+            if (seconds >= 3.0) {
                 shot = 1.0
                 reveal:float64 = starlight/ease(seconds, 2.77, 4.1)
                 drift:float64 = (seconds - 3.0) ÷ 3.0
                 distance = 1.64 + 0.28 × drift
-                angle = -0.33 + 1.07 × drift
+                angle = -0.164 + 0.941 × drift
                 height = 1.17 + 0.37 × drift
-                focus = 0.86 + 0.532 × reveal + altitude
-                width = 1.48 - 0.096 × reveal + 0.54 × drift × drift
+                focus = 0.879 + 0.525 × reveal + altitude - 0.104 × starlight/gesture(seconds, 2.92, 3.48, 4.26) + 0.097 × starlight/gesture(seconds, 4.51, 5.34, 6.23)
+                width = 1.48 - 0.048 × reveal + 0.84 × drift × drift
                 aperture = 2.18
-                shift = -0.049
+                shift = -0.077 - 0.269 × (1.0 - reveal)
                 bank = -0.042 + 0.08 × drift
-                x = (*motion)[frame,1] + 0.073 × reveal
+                x = (*motion)[frame,1] + 0.073 × reveal + 0.239 × starlight/gesture(seconds, 4.28, 5.08, 5.96)
                 y = (*motion)[frame,2]
             }
-            if (frame >= 144) {
+            if (seconds >= 6.0) {
                 shot = 2.0
                 travel:float64 = (seconds - 6.0) ÷ 4.5
                 distance = 3.68 + 0.34 × math/_sin(3.14 × travel)
-                angle = 0.25 - 0.79 × travel
+                angle = 0.14 - 0.76 × travel
                 height = 0.36 + 0.85 × travel
                 focus = 0.829 + 0.71 × altitude
                 width = 5.56 - 0.65 × travel
@@ -286,7 +367,7 @@ lib starlight/ {
                 x = 0.73 × (*motion)[frame,1]
                 y = 0.65 × (*motion)[frame,2]
             }
-            if (frame >= 252) {
+            if (seconds >= 10.5) {
                 shot = 3.0
                 embroidery:float64 = (seconds - 10.50) ÷ 2.25
                 distance = 1.76
@@ -300,34 +381,34 @@ lib starlight/ {
                 x = (*motion)[frame,1]
                 y = (*motion)[frame,2]
             }
-            if (frame >= 306) {
+            if (seconds >= 12.75) {
                 shot = 4.0
                 lift:float64 = starlight/ease(seconds, 12.56, 15.45)
                 distance = 1.55 + 0.47 × lift
                 angle = 0.61 - 0.48 × lift
                 height = 1.26 + 1.08 × lift
                 focus = 1.37 + altitude
-                width = 1.41 + 0.32 × lift
+                width = 1.48 + 0.36 × lift
                 aperture = 2.19
                 shift = -0.071
                 bank = 0.027 - 0.094 × lift
             }
-            if (frame >= 360) {
+            if (seconds >= 15.0) {
                 shot = 5.0
                 crane:float64 = starlight/ease(seconds, 14.7, 19.7)
-                distance = 1.59 - 1.09 × math/_sin(crane × 3.05)
+                distance = 1.74 - 0.46 × math/_sin(crane × 3.05)
                 angle = 0.62 - 0.69 × crane
-                height = 3.39 + 1.52 × math/_sin(crane × 3.14)
-                focus = 1.00 - 0.08 × crane
-                width = 3.62 + 0.61 × math/_sin(crane × 3.14)
+                height = 3.81 + 1.04 × math/_sin(crane × 3.14)
+                focus = 1.00 + 0.052 × crane - 0.136 × starlight/gesture(seconds, 15.45, 17.03, 18.81)
+                width = 4.38 - 0.43 × math/_sin(crane × 3.14)
                 aperture = 3.9
-                shift = -0.27
+                shift = -0.20
                 bank = 0.06 × math/_cos(crane × 3.14)
             }
-            if (frame >= 468) {
+            if (seconds >= 19.5) {
                 shot = 6.0
                 farewell:float64 = (seconds - 19.5) ÷ 4.5
-                settle:float64 = starlight/ease(seconds, 21.2, 24.62)
+                settle:float64 = starlight/ease(seconds, 20.95, 22.88)
                 distance = 3.77 + 0.56 × farewell
                 angle = 0.32 - 0.39 × farewell
                 height = 0.3 + 0.69 × farewell - 0.67 × settle
@@ -338,6 +419,20 @@ lib starlight/ {
                 bank = 0.021 × (1.0 - settle)
                 x = 0.56 × (*motion)[frame,1]
                 y = 0.64 × (*motion)[frame,2]
+            }
+            if (seconds >= 22.25) {
+                shot = 7.0
+                hush:float64 = starlight/ease(seconds, 21.55, 24.75)
+                distance = 1.97 - 0.46 × hush
+                angle = 0.45 - 0.21 × hush
+                height = 1.34 + 0.075 × hush
+                focus = 1.423 + altitude - 0.087 × hush
+                width = 1.56 - 0.40 × hush
+                aperture = 4.9
+                shift = -0.117
+                bank = 0.030 × (1.0 - hush)
+                x = (*motion)[frame,1] + 0.33 - 0.037 × hush
+                y = (*motion)[frame,2] - 0.11
             }
             (*cameras)[frame,0] = x + distance × math/_sin(angle)
             (*cameras)[frame,1] = y - distance × math/_cos(angle)
@@ -354,9 +449,102 @@ lib starlight/ {
         }
     }
 
-    def perform() -> (*[576,32]float64 #choreography, *[576,2,6]float64 #footsteps, *[576,12,4]float64 #fabric, *[576,11]float64 #cameras) {
+    def swallow(*[46,4]float64 #route) -> (*[1152,11]float64 #flight) {
+        frame:int64 = 0
+        section:int64 = 1
+        while (frame < 1152) {
+            second:float64 = _float64(frame) ÷ 48.0
+            if (second > (*route)[section+1,0] && section < 43) {
+                section = section + 1
+            }
+            begin:float64 = (*route)[section,0]
+            finish:float64 = (*route)[section+1,0]
+            duration:float64 = finish - begin
+            phase:float64 = (second - begin) ÷ duration
+            if (phase < 0.0) { phase = 0.0 }
+            if (phase > 1.0) { phase = 1.0 }
+            phase2:float64 = phase × phase
+            phase3:float64 = phase2 × phase
+            axis:int64 = 1
+            while (axis <= 3) {
+                start:float64 = (*route)[section,axis]
+                end:float64 = (*route)[section+1,axis]
+                departure:float64 = (end - (*route)[section-1,axis]) ÷ (finish - (*route)[section-1,0])
+                arrival:float64 = ((*route)[section+2,axis] - start) ÷ ((*route)[section+2,0] - begin)
+                velocity:float64 = (phase3 - 2.0 × phase2 + phase) × departure + (phase3 - phase2) × arrival
+                (*flight)[frame,axis-1] = start + (end - start) × (3.0 × phase2 - 2.0 × phase3) + duration × velocity
+                axis = axis + 1
+            }
+            glide:float64 = starlight/gesture(second, 6.15, 7.26, 8.02) + starlight/gesture(second, 10.69, 11.6, 12.24)
+            glide = glide + starlight/gesture(second, 14.78, 15.72, 16.23) + starlight/gesture(second, 16.42, 17.08, 18.19)
+            glide = glide + starlight/gesture(second, 19.75, 20.7, 21.54)
+            landing:float64 = starlight/ease(second, 22.06, 22.75)
+            folded:float64 = starlight/ease(second, 22.62, 23.09)
+            (*flight)[frame,3] = 0.41 + 0.74 × math/_sin(31.4159265359 × second + 0.61 × math/_sin(5.6 × second)) × (1.0 - 0.94 × glide)
+            (*flight)[frame,4] = starlight/ease(second, 4.43, 4.91)
+            (*flight)[frame,5] = 1.0 - starlight/ease(second, 4.60, 4.94)
+            (*flight)[frame,6] = landing
+            (*flight)[frame,7] = folded
+            ascent:float64 = starlight/ease(second, 1.245, 3.27)
+            (*flight)[frame,8] = -0.46 + 0.137 × math/_sin(3.7 × ascent)
+            (*flight)[frame,9] = -0.297 - 0.446 × starlight/ease(second, 1.16, 1.69) + 0.091 × starlight/ease(second, 2.33, 3.20)
+            (*flight)[frame,10] = 0.014 + 0.908 × ascent
+            frame = frame + 1
+        }
+    }
+
+    def perform() -> (*[1152,32]float64 #choreography, *[1152,2,6]float64 #footsteps, *[1152,12,4]float64 #fabric, *[1152,11]float64 #cameras, *[1152,11]float64 #flight) {
+        route:[46,4]float64 = [
+            3.8, 0.4, -0.32, 1.33,
+            4.44, 0.39, -0.48, 1.6,
+            4.85, 0.697, -0.38, 1.555,
+            5.28, 0.91, 0.27, 1.625,
+            5.62, 0.22, 0.86, 1.94,
+            5.98, -1.22, 0.53, 1.9,
+            6.36, -1.37, -0.24, 1.27,
+            6.87, -0.71, -0.43, 0.94,
+            7.29, 0.61, -0.62, 0.79,
+            7.8, 1.19, 0.08, 1.38,
+            8.18, 1.01, 0.42, 1.63,
+            8.92, -0.41, 0.93, 1.82,
+            9.43, -1.23, 0.58, 1.15,
+            10.09, -0.24, -0.91, 0.65,
+            10.47, 0.62, -0.69, 0.59,
+            10.97, 0.63, -0.53, 0.44,
+            11.53, 0.06, -0.69, 0.371,
+            11.87, -0.31, -0.706, 0.48,
+            12.24, -0.79, -0.22, 0.71,
+            12.65, -0.92, 0.37, 1.41,
+            13.12, -0.22, 0.73, 1.66,
+            13.65, 0.59, 0.3, 1.55,
+            14.01, 0.55, -0.13, 1.42,
+            14.32, -0.115, -0.47, 1.278,
+            14.55, -0.56, -0.11, 1.435,
+            14.91, -0.72, 0.73, 1.76,
+            15.32, 0.36, 1.06, 1.81,
+            15.85, 1.01, -0.14, 1.48,
+            16.33, 0.13, -0.82, 1.32,
+            16.63, -0.64, -0.45, 1.19,
+            16.91, -0.52, 0.43, 1.28,
+            17.17, 0.771, 0.273, 1.545,
+            17.5, 1.04, -0.44, 1.61,
+            17.96, -0.29, -1.08, 1.465,
+            18.43, -1.34, -0.16, 1.2,
+            19.05, -0.23, 1.04, 1.58,
+            19.54, 1.03, 0.31, 1.65,
+            20.03, 1.39, -0.32, 1.04,
+            20.52, 0.36, -1.08, 0.8,
+            21.17, -1.09, -0.64, 1.33,
+            21.7, -0.71, 0.6, 1.96,
+            22.18, 0.82, 0.27, 1.76,
+            22.42, 0.735, -0.31, 1.54,
+            22.67, 0.61, -0.3, 1.36,
+            23.14, 0.49, -0.17, 1.38,
+            24.3, 0.47, 0.1, 1.39]
+        *flight = starlight/swallow(route)
         *choreography = starlight/dance()
-        *footsteps = starlight/steps(*choreography)
+        pivot:[51,2]float64 = starlight/placements(*choreography)
+        *footsteps = starlight/steps(*choreography, pivot)
         *fabric = starlight/cloth(*choreography)
         *cameras = starlight/cinematography(*choreography)
     }

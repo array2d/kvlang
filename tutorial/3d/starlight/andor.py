@@ -9,8 +9,10 @@ def leg(parent):
 
 def move_leg(item,hip,ankle,turn):
     span=length(hip-ankle).item()
-    bend=np.sqrt(max(0.,.79**2-span**2))*.36
-    knee=.5*(ankle+hip)+np.array([sin(turn)*bend,-cos(turn)*bend,.0])
+    leg=(hip-ankle)/span
+    facing=np.array([sin(turn),-cos(turn),.0])
+    direction=unit(facing-leg*(leg@facing))
+    knee=.5*(ankle+hip)+direction*np.sqrt(.416**2-.25*span**2)
     path=smooth_path([ankle,knee,hip],8)
     points=np.concatenate((path[:1]-[0,0,.042],path))
     radius=np.interp(np.linspace(0,1,18),[0,.12,.32,.49,.8,1.],[.026,.025,.042,.037,.059,.064])
@@ -36,11 +38,11 @@ class Andor:
         self.skirt=Gown(self.dancer)
 
     def pose(self,motion,feet,rings):
-        self.hair.pose(round(motion[0]*24))
+        self.hair.pose(round(motion[0]*frame_rate))
         self.dancer.location=motion[1:4]
         self.dancer.rotation_euler[2]=motion[4]
         self.torso.rotation_euler,self.neck.rotation_euler=skeleton(motion)
-        self.gaze(*motion[10:11],*motion[12:14])
+        self.gaze(motion[10],motion[12],motion[13],motion[11])
         self.smile(motion[11])
         for side,drop in enumerate(self.earrings):
             drop.rotation_euler=(motion[8]+.21*sin(motion[0]*5.+side),.28*motion[24]+.10*sin(motion[0]*7+side),0.)
@@ -49,8 +51,8 @@ class Andor:
         self.skirt.pose(motion,rings)
         for index,slipper in enumerate(self.shoes):
             toe=feet[index]
-            slipper.location=toe[:3]
+            slipper.location=toe[:3]-[0.,0.,.010]
             slipper.rotation_euler=(toe[3],0.,toe[4])
             ankle=Vector(toe[:3])+slipper.rotation_euler.to_matrix() @ Vector((0.,.141,.099))
-            hip=Vector(motion[1:4])+self.dancer.rotation_euler.to_matrix() @ Vector(((2*index-1)*.081,0,.874))
+            hip=Vector(motion[1:4])+self.dancer.rotation_euler.to_matrix() @ Vector(((2*index-1)*.081,0,.84))
             move_leg(self.legs[index],np.array(hip),np.array(ankle),motion[4])

@@ -31,6 +31,36 @@ skin = material("Apricot","ffc5a3",.51,0,0,Subsurface_Weight=.09,Subsurface_Scal
 def shade(surface,power):
     surface.node_tree.nodes['Principled BSDF'].inputs['Emission Strength'].default_value=power
 
+def petal_material(name,base):
+    surface=silk(name,base,.30)
+    surface['base']=base
+    input_colour(surface)
+    tree=surface.node_tree
+    shader=tree.nodes['Principled BSDF']
+    shader.inputs['Coat Weight'].default_value=.23
+    shader.inputs['Transmission Weight'].default_value=.092
+    shader.inputs['IOR'].default_value=1.31
+    incidence=tree.nodes.new("ShaderNodeLayerWeight")
+    incidence.inputs['Blend'].default_value=.34
+    border=tree.nodes.new("ShaderNodeValToRGB")
+    gradient=border.color_ramp
+    gradient.elements[0].position=.03
+    gradient.elements[0].color=rgba("1d0b14")
+    gradient.elements[1].position=.814
+    gradient.elements[1].color=rgba("ffe1a8")
+    gradient.elements.new(.53).color=rgba("cc6458")
+    tree.links.new(incidence.outputs['Facing'],border.inputs[0])
+    tree.links.new(border.outputs['Color'],shader.inputs['Emission Color'])
+    surface.cycles.emission_sampling='NONE'
+    return surface
+
+petal_rose=petal_material("Rose","ff91b1")
+petal_peach=petal_material("Shell pink","ffcfb1")
+petal_blush=petal_material("Blush","ffabc3")
+gilt=material("Gold picot","ffd081",.21,.64,.47)
+gilt.cycles.emission_sampling="NONE"
+pearldust=material("Lily bells","fff1ce",.24,.19,.28)
+
 class Gown:
     def __init__(self,root):
         self.weave=[]
@@ -56,6 +86,7 @@ class Gown:
         coordinates=np.stack(np.broadcast_arrays(angle,level,height,depth),axis=-1)
         panel=grid(name,self.parent,surface,coordinates[...,[0,1,2]],loop,True)
         self.weave.append((panel,coordinates))
+        return panel
 
     def strips(self,name,surface,strokes,width,depth):
         panels=[]
@@ -69,7 +100,8 @@ class Gown:
             scale=s[:,2] if s.shape[1]==3 else np.ones(len(s))
             angle=x[:,None]+normal[:,0,None]*scale[:,None]*np.array([-2,2])*width
             level=t[:,None]+normal[:,1,None]*scale[:,None]*np.array([-1,1])*width
-            coords=np.stack(np.broadcast_arrays(angle,level,0.,depth),axis=-1)
+            offset=depth(angle,level) if callable(depth) else depth
+            coords=np.stack(np.broadcast_arrays(angle,level,0.,offset),axis=-1)
             panels.append(coords.reshape(-1,4))
             indices=np.arange(len(x)*2).reshape(-1,2)+base
             faces.append(np.column_stack((indices[:-1,0],indices[1:,0],indices[1:,1],indices[:-1,1])))
@@ -100,7 +132,7 @@ class Gown:
 
     def embroidery(self):
         random=np.random.default_rng(24)
-        peaks,buildings,windows,trim=[],[],[],[]
+        buildings,windows,trim=[],[],[]
         a=circle(576)[None,:]
         y=.696+.017*np.cos(16*a)+.014*np.sin(29*a)+.009*np.cos(47*a)
         u=np.linspace(0,1,10)[:,None]
@@ -127,10 +159,10 @@ class Gown:
                 for k in range(3):
                     leaf=side*(.056+.042*k)
                     trim.append(smooth_path(line([[leaf-.036*side,.855-.007*k],[leaf,.840-.007*k],[leaf+.033*side,.842-.007*k]]),6))
-                for j in range(7):
+                for j in range(23):
                     x=side*random.uniform(.126,.47)
                     h=random.uniform(.627,.72)
-                    windows.append(line([[x,h],[x+.002,h+.003]]))
+                    windows.append(line([[x,h],[x+.001,h+.003]]))
             for index in range(-2,3):
                 x=index*.043
                 top=.773+abs(index)*.005
@@ -141,36 +173,60 @@ class Gown:
                 trim.append(line([[.297+.019*sin(ray),.66-.012*cos(ray)],[.297+.050*sin(ray),.66-.026*cos(ray)]]))
             t = np.linspace(0,tau,32)
             windows.append(np.stack((center+.297+.016*np.sin(t),.66-.009*np.cos(t)),axis=-1))
-        self.strips("City filigree",thread,buildings,.0016,.0039)
-        self.strips("Gilt leaves",gold,trim,.0011,.0042)
-        self.strips("City illuminations",lamplight,windows,.0014,.0047)
+        self.strips("City filigree",thread,buildings,.0014,.0066)
+        self.strips("Gilt leaves",gilt,trim,.0011,.0042)
+        self.strips("City illuminations",lamplight,windows,.00155,.0082)
 
     def petals(self):
-        a=circle(384)[None,:]
-        u=np.linspace(0,1,14)[:,None]
+        a=circle(512)[None,:]
+        u=np.linspace(0.,1.,30)[:,None]
         for level in range(5):
             phase=level*.65
             count=10-level%2*2
-            scallop=(.5-.5*np.cos(count*a+phase))**.46
             point=.55-level*.103
-            bottom=point+.093*scallop+.029*np.sin(3*a+phase)+.017*np.sin(2*a-phase)
             start=max(.0,point-.26)
-            depth=.013+.023*level+.003*np.sin(19*a+phase)+.006*scallop
+            def edge(angle):
+                scallop=(.5-.5*np.cos(count*angle+phase))**.48
+                return point+.093*scallop+.029*np.sin(3*angle+phase)+.017*np.sin(2*angle-phase)
+            def drape(angle,progress):
+                scallop=(.5-.5*np.cos(count*angle+phase))**.48
+                depth=.013+.023*level+.003*np.sin(19*angle+phase)+.006*scallop
+                return depth+.006*np.sin(pi*progress)+progress**7*(.017+.005*np.sin(32*angle+phase))
+            def mould(angle,height):
+                return drape(angle,(height-start)/(edge(angle)-start))+.0034
+            bottom=edge(a)
             height=start+(bottom-start)*u
-            strain=depth+.006*np.sin(pi*u)+u**7*(.017+.005*np.sin(32*a+phase))
-            self.patch("Rose petals",[blossom,chiffon,shell,blossom,chiffon][level],a,height,strain,loop=True)
-            self.border("Goldwork",thread,a,bottom,strain[-1:]+.001,.0028)
-            self.border("Silken lining",gold,a,bottom-.008,strain[-1:]+.001,.00092)
-        florets=[]
-        for index,center in enumerate(circle(10)):
-            t=.55+.093+.029*sin(3*(center+.314))+.017*sin(2*(center+.314))
-            for sign in [-1,1]:
-                florets.append(smooth_path([(center+.31,t-.012,.16),(center+.31+.062*sign,t-.041,.8),(center+.31+.083*sign,t-.067,.03)],9))
-                for i in range(3):
-                    florets.append(smooth_path([(center+.31+sign*(.033+.024*i),t-.021-i*.018,.2),
-                                             (center+.31+sign*(.074+.028*i),t-.022-i*.018,1.3),
-                                             (center+.31+sign*(.101+.028*i),t-.03-i*.018,.04)],7))
-        self.strips("Vines",thread,florets,.0025,.042)
+            strain=drape(a,u)
+            fabric=[petal_rose,petal_peach,petal_rose,petal_blush,petal_peach][level]
+            petal=self.patch("Wild rose",fabric,a,height,strain,loop=True)
+            fold=.13*(1+np.sin(19*a-2*u))-.08*np.cos(8*a+u*6)
+            tones=fabric['base']
+            ratio=(.28+.71*u+fold)[...,None]
+            tint(petal,colour(tones)*ratio+colour("feedcc")*.21*u[...,None]**2)
+            self.border("Goldwork",gilt,a,bottom,strain[-1:]+.0016,.00296)
+            self.border("Silk piping",thread,a,bottom-.010,mould(a,bottom-.010),.00127)
+            ivy,stitches=[],[]
+            centers=(np.arange(count)*tau+pi-phase)/count
+            for center in centers:
+                y=edge(center)
+                for side in [-1,1]:
+                    def path(points):
+                        return smooth_path([(center+side*x,y+z,r) for x,z,r in points],6)
+                    ivy.append(path([(.0,-.017,1.),(.032,-.052,.82),(.085,-.068,.72),(.099,-.059,.67),(.079,-.06,.015)]))
+                    ivy.append(path([(.0,-.016,.82),(.009,-.059,.57),(.005,-.091,.24),(.0,-.099,.03)]))
+                    for index in range(3):
+                        x=.014+index*.018
+                        h=-.037-index*.010
+                        ivy.append(path([(x,h,.06),(x+.005,h-.012,1.75),(x+.004,h-.026,.01)]))
+                        ivy.append(path([(x,h,.06),(x+.022,h+.001,1.69),(x+.042,h-.001,.01)]))
+                    for k in range(2):
+                        h=-.039-k*.026
+                        stitches.append(path([(.12+k*.036,h,.0),(.116+k*.036,h-.009,.93),(.112+k*.036,h-.021,.015)]))
+                stitches.append(path([(.0,-.095,.01),(.0,-.108,1.24),(.0,-.12,.02)]))
+            self.strips("Rose brocade",thread,ivy,.00213,mould)
+            self.strips("Pearl thorns",gilt,stitches,.002,mould)
+            buds=edge(centers)-.023
+            self.beads(np.column_stack((centers,buds,np.zeros_like(buds),mould(centers,buds))),.00365,pearl)
 
     def bows(self):
         u=np.linspace(0,1,88)[:,None]
@@ -197,13 +253,13 @@ class Gown:
                     y=level+.059+.012*i
                     chain.append(smooth_path([(a+sign*.061,level+.018),(x,level+.036),(x,y)],6))
                     positions.append((x,y))
-        self.strips("Lily stems",gold,chain,.0014,.038)
+        self.strips("Lily stems",gilt,chain,.00173,.043)
         for a,t in positions:
             angle=circle(14)[None,:]
             u=np.linspace(0,1,7)[:,None]
             size=.008*np.sin(u*pi*.68)+.005*u**5
-            self.patch("Lily of the valley",ivory,a+2.14*size*np.sin(angle),t+u*.022+.002*np.sin(5*angle)*u**5,
-                       .038-size*np.cos(angle),loop=True)
+            self.patch("Lily of the valley",pearldust,a+2.14*size*np.sin(angle),t+u*.023+.002*np.sin(5*angle)*u**5,
+                       .043-size*np.cos(angle),loop=True)
 
     def seedwork(self):
         for level in range(5):
@@ -260,4 +316,10 @@ class Gown:
             end=start+len(item.data.vertices)
             update(item,coordinates[start:end])
             start=end
+        shine=motion[28]
+        shade(gilt,.19+.43*abs(motion[24])+.64*motion[27]+3.8*shine)
+        shade(pearldust,.29+1.81*shine)
+        shade(thread,.22+1.31*shine)
+        for silk in (petal_rose,petal_peach,petal_blush):
+            shade(silk,.063+1.02*shine)
         shade(lamplight,.12+1.85*motion[26]+5.2*np.exp(-((time-11.62)/.42)**2))

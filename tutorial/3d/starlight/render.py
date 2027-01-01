@@ -20,6 +20,7 @@ arguments.add_argument('--samples',type=int,default=12)
 arguments.add_argument('--device',choices=['OPTIX','METAL','CPU'],default='OPTIX')
 arguments.add_argument('--stage',default='portrait')
 arguments.add_argument('--store')
+arguments.add_argument('--water',type=Path)
 arguments.add_argument('--angle',type=float,default=10.)
 arguments.add_argument('--smile',type=float,default=.12)
 arguments.add_argument('--lift',type=float,default=0.)
@@ -57,7 +58,7 @@ scene.render.resolution_x, scene.render.resolution_y = options.width, options.he
 scene.render.resolution_percentage = 100
 scene.render.image_settings.file_format = 'PNG' if options.png else 'JPEG'
 scene.render.image_settings.quality = 96
-scene.render.fps = 24
+scene.render.fps = frame_rate
 scene.view_settings.view_transform = 'AgX'
 scene.view_settings.look = 'AgX - Medium High Contrast'
 scene.world = bpy.data.worlds.new("Blue hour")
@@ -102,8 +103,8 @@ def test_portrait():
 
 def read_motion():
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-    data=importlib.import_module('tutorial.3d.test').read(options.store,'/choreography','/footsteps','/fabric','/cameras')
-    return tuple(np.frombuffer(raw,dtype='float64').reshape(shape) for raw,shape in zip(data,[(576,32),(576,2,6),(576,12,4),(576,11)]))
+    data=importlib.import_module('tutorial.3d.test').read(options.store,'/choreography','/footsteps','/fabric','/cameras','/swallow')
+    return tuple(np.frombuffer(raw,dtype='float64').reshape(shape) for raw,shape in zip(data,[(-1,32),(-1,2,6),(-1,12,4),(-1,11),(-1,11)]))
 
 def test_skirt():
     studio()
@@ -156,14 +157,18 @@ def test_film():
     kingdom.landscape()
     kingdom.terrace()
     kingdom.atmosphere()
-    water=Ripples(feet)
+    water=Ripples(feet,options.water)
     from constellations import Fire
-    constellations=Fire(motion,feet)
+    constellations=Fire(motion,feet,flight)
     artist=Andor(motion)
     lamp("Twilight","AREA","86a7ff",(-3.,-.8,6.),187.,6.,(0.,0.,.42))
     key=lamp("Palace","AREA","ffd3ac",(-1.6,-2.7,2.4),97.,1.65,(0,0,1.19))
     back=lamp("Stars","AREA","69a7ff",(-2.3,2.0,2.46),325.,1.55,(0,0,1.36))
     rim=lamp("Golden rim","AREA","ffbc53",(1.32,1.20,2.35),550.,.84,(0,0,1.3))
+    halo=lamp("Flare","AREA","ffd183",(.02,.31,1.12),.0,.75,(0.,-.9,1.07))
+    halo.data.shape="RECTANGLE"
+    halo.data.size=1.1
+    halo.data.size_y=.29
     lamp("Reflection","AREA","ffbe89",(-.18,-1.13,.10),5.,.56,(-.52,0,.13))
     lamp("Water rim","AREA","61b7ff",(-.96,-.11,.075),4.2,.19,(-.18,-.2,.09))
     lamp("Softbox","AREA","becfff",(.61,-1.55,1.93),27.,1.4,(0,0,1.27))
@@ -172,16 +177,25 @@ def test_film():
         if item.type=='LIGHT' and item.data.type=='AREA':
             item.visible_glossy=False
     floor_light=lamp("Floor gold","AREA","ffc05b",(-.28,-.017,.156),1.12,.32,(-.48,-.24,.12))
-    floor_light.visible_diffuse=False
+    floor_light.visible_glossy=False
+    floor_light.data.shape='RECTANGLE'
+    floor_light.data.size=.036
+    floor_light.data.size_y=.195
     foot_glow=lamp("Lake blue","AREA","a1ddff",(-.89,-.176,.086),2.12,.27,(-.51,-.25,.12))
-    foot_glow.visible_diffuse=False
+    foot_glow.visible_glossy=False
+    foot_glow.data.shape='RECTANGLE'
+    foot_glow.data.size=.026
+    foot_glow.data.size_y=.078
     camera.data.dof.use_dof=True
     camera.data.dof.aperture_fstop=1.85
     camera.data.dof.aperture_blades=9
     def pose(frame):
         line=motion[frame]
         artist.pose(line,feet[frame],rings[frame])
+        bpy.context.view_layer.update()
         water.pose(line)
+        halo.location=(line[1],line[2]+.49,1.04)
+        halo.data.energy=19.*line[28]
         constellations.pose(frame,line)
         x,y=line[1:3]
         if options.stage=='cinema':
@@ -189,12 +203,16 @@ def test_film():
             frame_camera(row[:3],row[3:6],row[6])
             camera.data.dof.aperture_fstop=row[7]
             shot=int(row[10])
-            rim.data.energy=174. if shot==5 else 513.
+            light_vector=rim.location-artist.head.matrix_world.translation
+            forward=artist.head.matrix_world.to_quaternion() @ Vector((0.,-1.,0.))
+            incidence=max(.0,light_vector.normalized().dot(forward)+.06)
+            wattage=174. if shot==5 else 513.
+            rim.data.energy=wattage/(1.+wattage*.046*incidence/light_vector.length_squared)
             back.data.energy=170. if shot==5 else 336.
-            key.data.energy=121. if shot in (1,4) else 89.
-            floor_light.data.energy=.77 if shot==0 else 0.
-            foot_glow.data.energy=.88 if shot==0 else 0.
-            scene.view_settings.exposure=[-.28,-.16,-.31,-.24,-.11,-.52,-.29][shot]
+            key.data.energy=121. if shot in (1,4,7) else 89.
+            floor_light.data.energy=.018 if shot==0 else 0.
+            foot_glow.data.energy=.014 if shot==0 else 0.
+            scene.view_settings.exposure=[-.28,-.16,-.31,-.24,-.11,-.44,-.29,-.27][shot]
             camera.data.dof.focus_distance+=row[8]
             camera.rotation_euler.rotate_axis("Z",row[9])
         elif options.stage=='lake':
@@ -211,7 +229,7 @@ if options.stage=="portrait":
     test_portrait()
     animate=None
 else:
-    motion,feet,rings,cameras=read_motion()
+    motion,feet,rings,cameras,flight=read_motion()
     tests={'skirt':test_skirt,'torso':test_dancer,'shoe':test_dancer,'dancer':test_dancer}
     animate=tests.get(options.stage,test_film)()
 for frame in options.frames or range(options.start,options.stop,options.stride):

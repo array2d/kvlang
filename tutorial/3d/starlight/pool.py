@@ -1,3 +1,4 @@
+import gzip
 from geometry import *
 
 def optical_water(name):
@@ -71,81 +72,115 @@ def compass():
             random.uniform(.001,.008,(890,1))*[1.,1.,.26],6)
     return chart
 
+def smooth(fraction):
+    value=np.clip(fraction,0.,1.)
+    return value*value*(3.-2.*value)
+
+def water_height(x,y,seconds,contacts):
+    z=.00064*np.sin(x*13.76+y*5.31-seconds*2.2)+.00032*np.sin(y*21.43-x*8.5+seconds*3.51)
+    for when,left,depth,intensity in contacts:
+        t=seconds-when
+        if 0<=t<2.6:
+            radius=np.hypot(x-left,y-depth)
+            wavelength=radius-.040-1.08*t
+            amplitude=intensity*.011*np.exp(-1.60*t)*np.exp(-((wavelength+.055)/(.073+.035*t))**2)
+            z+=amplitude*np.cos(47*wavelength+2.93*t)
+    return z
+
+def pool_shape(x,y):
+    return np.hypot((x+.45)/.396,(y+.264)/.30)
+
+class Collision:
+    def __init__(self,surface,path,center):
+        self.path=path
+        self.object=place("Shallows",None,bpy.data.meshes.new("Shallows"))
+        self.surface=surface
+        self.center=center
+
+    def pose(self,seconds,contacts,surround):
+        frame=round(seconds*frame_rate)
+        present=47<=frame<90
+        self.object.hide_render=not present
+        if not present:
+            return
+        with gzip.open(self.path/f"fluid_mesh_{frame-25:04}.bobj.gz") as stream:
+            number=lambda: int.from_bytes(stream.read(4),"little")
+            points=np.frombuffer(stream.read(number()*12),'<f4').reshape(-1,3)*.89
+            points+=(-.47,-.245,.109)
+            stream.seek(number()*12,1)
+            faces=np.frombuffer(stream.read(number()*12),'<i4').reshape(-1,3)
+        x,y,z=points.T
+        radius=pool_shape(x,y)
+        level=np.percentile(z,69)
+        wave=water_height(x,y,seconds,contacts)
+        weight=smooth((1.-radius)/.30)
+        strength=smooth((frame-46)/3)*smooth((90-frame)/14)
+        visible=(z>level-.026)&(radius<1.075)
+        faces=faces[np.all(visible[faces],axis=1)]
+        z[:]=wave-.0005+weight*strength*(z-level)
+        surround-=self.center*.046
+        shape=self.object.data
+        shape.clear_geometry()
+        shape.from_pydata(points.tolist(),[],faces.tolist())
+        shape.polygons.foreach_set("use_smooth",np.ones(len(faces),bool))
+        shape.update()
+        if not shape.materials:
+            assign(shape,self.surface)
+
 class Ripples:
-    def __init__(self,feet):
+    def __init__(self,feet,path):
         self.chart=compass()
         self.contacts=[]
         for frame,foot in np.argwhere(feet[:,:,5]>0):
             x,y,_,_,_,impact=feet[frame,foot]
             intensity=min(.95,.22+.55*impact)
-            if frame==24: intensity=.95
-            self.contacts.append((frame/24,x,y,intensity))
+            if frame==frame_rate: intensity=.95
+            self.contacts.append((frame/frame_rate,x,y,intensity))
         surface=optical_water("Shallow spring")
         radius=np.concatenate((np.linspace(.00005,1.72,239),np.linspace(1.73,4.55,93)))
         self.vertices=polar(radius[:,None],circle(686)[None,:],0.)
         self.water=grid("Reflecting pool",None,surface,self.vertices,True,True)
+        shape=pool_shape(self.vertices[...,0],self.vertices[...,1])
+        self.foreground=Collision(surface,path,smooth((.989-shape)*21))
         self.splashes=[Splash(surface,number) for number in range(3)]
 
     def pose(self,motion):
         seconds=motion[0]
         self.chart.node_tree.nodes['Principled BSDF'].inputs['Emission Strength'].default_value=.18+motion[26]*.62
         x,y=self.vertices[...,0],self.vertices[...,1]
-        z=.00064*np.sin(x*13.76+y*5.31-seconds*2.2)+.00032*np.sin(y*21.43-x*8.5+seconds*3.51)
-        events=[]
-        for when,left,depth,intensity in self.contacts:
-            t=seconds-when
-            if 0<=t<2.6:
-                radius=np.hypot(x-left,y-depth)
-                wavelength=radius-.040-1.08*t
-                amplitude=intensity*.020*np.exp(-1.60*t)*np.exp(-((wavelength+.055)/(.073+.035*t))**2)
-                z+=amplitude*np.cos(47*wavelength+2.93*t)
-                if t<.63:
-                    events.append((t,left,depth,intensity))
+        z=water_height(x,y,seconds,self.contacts)
+        self.foreground.pose(seconds,self.contacts,z)
         self.vertices[...,2]=z
         update(self.water,self.vertices)
-        for index,splash in enumerate(self.splashes):
-            if index<len(events):
-                splash.pose(*events[index])
-            else:
-                splash.hide()
+        for item in self.splashes:
+            item.hide()
+        for index,(when,left,depth,intensity) in enumerate(self.contacts):
+            if 0<=seconds-when<.63:
+                self.splashes[index%3].pose(seconds-when,left,depth,intensity)
 
 class Splash:
     def __init__(self,material,seed):
         random=np.random.default_rng(930+seed)
         self.root=place("Shoe impact",None)
-        self.angle=circle(224)[None,:]
-        self.u=np.linspace(0,1,12)[:,None]
-        self.profile=(.49+.14*np.sin(self.angle*8)+.16*np.sin(17*self.angle+.6)+.17*np.sin(11*self.angle-1.19))
-        spray=optical_water("Foam")
-        coating=spray.node_tree.nodes['Principled BSDF']
-        coating.inputs['Emission Color'].default_value=rgba("77cfee")
-        coating.inputs['Emission Strength'].default_value=.072
-        coating.inputs['Roughness'].default_value=.070
-        self.crown=grid("Crown splash",self.root,spray,polar(.026+.1*self.u,self.angle,self.u),True)
-        sheet=self.crown.modifiers.new("Surface tension","SOLIDIFY")
-        sheet.thickness=.00046
-        self.number=320
+        self.number=425
         angle=random.uniform(0,tau,self.number)
-        self.velocity=polar(random.uniform(.22,1.47,self.number),angle,random.uniform(.33,2.32,self.number))
-        self.seeds=polar(.039,angle,.0)
-        self.size=random.uniform(.0008,.0055,(self.number,1))**1.02
-        self.drops=spheres("Spray",self.root,material,np.zeros((self.number,3)),self.size,8)
+        self.velocity=polar(random.uniform(.19,1.46,self.number),angle,random.uniform(.34,2.,self.number))
+        self.seeds=polar(random.uniform(.039,.073,self.number),angle,.0)
+        self.size=.00061+.0039*random.random((self.number,1))**2
+        self.release=random.uniform(0,.095,(self.number,1))
+        self.drops=spheres("Spray",self.root,material,np.zeros((self.number,3)),self.size,10)
         self.initial=np.array([v.co[:] for v in self.drops.data.vertices]).reshape(self.number,-1,3)
 
     def pose(self,t,x,y,strength):
         self.root.location=(x,y,0.)
-        u=self.u
-        pulse=1.-np.clip((t-.14)/.22,0.,1.)
-        velocity=.24+strength*1.24
-        height=np.maximum(0.,velocity*t-4.905*t*t)*self.profile**1.37
-        radius=.045+t*.73+u**1.4*.045*pulse+.008*np.sin(self.angle*9+u*3)*u+.008*np.cos(17*self.angle+3*t)*u**4
-        points=polar(radius,self.angle+.031*np.sin(8*self.angle+u*3)*u,-.006+u*(height+.003)+.004*np.sin(32*self.angle-5*t)*u**5*pulse)
-        update(self.crown,points)
-        positions=self.seeds+self.velocity*t*(.49+strength*.67)
-        positions[:,2]-=4.905*t*t
-        drop_size=np.clip(positions[:,2:3]*84,0.,1.)
+        age=np.maximum(t-self.release,0.)
+        velocity=self.velocity*(.49+strength*.67)
+        positions=self.seeds+velocity*age
+        positions[:,2:3]-=4.905*age*age
+        drop_size=smooth(positions[:,2:3]*112)
         positions[:,2]=np.maximum(-.01,positions[:,2])
-        shape=self.initial*(.56+.60*strength)*[1.,1.,1.+.42*np.exp(-8*t)]
+        shape=self.initial*(.61+.52*strength)
+        shape[:,:,2]*=1.+.67*np.exp(-11*age)
         update(self.drops,positions[:,None]+drop_size[:,None]*shape)
 
     def hide(self):

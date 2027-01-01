@@ -3,7 +3,7 @@ from geometry import *
 honey = material("Burnished honey","d78632",.39,.18,Anisotropic=.42)
 wheat = material("Wheat","f6ae4e",.36,.18,Anisotropic=.42)
 umber = material("Burnt sugar","ad551a",.43,.22)
-pollen = material("Golden flax","ffda83",.34,.15,Anisotropic=.4)
+pollen = material("Golden flax","ffe099",.27,.18,.60,Anisotropic=.4)
 blue = material("Blue silk","164094",.41,.18)
 
 def filaments(name,parent,surface,points,radii):
