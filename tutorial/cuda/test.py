@@ -15,7 +15,6 @@ import subprocess
 import sys
 import tempfile
 from threading import Event
-import time
 
 directory = Path(__file__).resolve().parent
 project = directory.parents[1]
@@ -115,11 +114,7 @@ def resource_state(handle, allocation):
 
 
 def verify_released(handle, allocation):
-    deadline = time.monotonic() + 5
-    while resource_state(handle, allocation):
-        if time.monotonic() >= deadline:
-            raise AssertionError("CUDA allocation was not released")
-        time.sleep(0.01)
+    assert resource_state(handle, allocation) == 0, "CUDA release did not finish before deletion returned"
 
 
 def cuda_target():
@@ -694,24 +689,18 @@ def verify_lifetime(store):
         root = f"/vthread/@uint64:{abandoned}/".encode()
         key = root + b"@uint32:1/values"
         allocation, _ = device_resource(handle, key, None, b"[2,2]float64")
-        check(space.kvspaceFree(handle, key, len(key), None, text_strict), key)
-        assert resource_state(handle, allocation) == 2
-        replacement = b"new value"
-        offset = length()
-        check(space.kvspaceRealloc(handle, key, len(key), None, text_strict, len(replacement), 0, ctypes.byref(offset)), key)
-        ctypes.memmove(space.kvspaceXvalueInProcessAddress(handle) + offset.value + header_size, replacement, len(replacement))
+        assert space.kvspaceFree(handle, key, len(key), None, text_strict) == -errno.ECONNREFUSED
+        assert resource_state(handle, allocation) == 1
         with holder(store):
-            verify_released(handle, allocation)
             check_holder(store, values, held=False)
             check_holder(store, key, held=False)
-            address = address_of(handle, key, len(key), None, text_strict)
-            assert ctypes.string_at(address + header_size, len(replacement)) == replacement
-            check(space.kvspaceDeleteTree(handle, root, len(root), None, text_strict), root)
+            assert space.kvspaceDeleteTree(handle, root, len(root), None, text_strict) == -errno.ECONNREFUSED
+            assert device_resource(handle, key, None, b"[2,2]float64")[0] == allocation
             error = execute(store, identifier, error="[stale-device-memory]")
     finally:
         space.kvspaceClose(handle)
     assert "/lib/tutorial/activation/.text/[3,0]" in error
-    print("PASS scalar resume, missing holder, duplicate holder, same-key replacement, pending release and expired allocation")
+    print("PASS scalar resume, missing holder, duplicate holder, unavailable owner and expired allocation")
 
 
 def run(options, temporary):

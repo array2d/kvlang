@@ -1382,6 +1382,10 @@ static int validate_writes(Frame *frame) {
     return 0;
 }
 
+static int unmap_devices(KVLangDeviceMemory *memory) {
+    return memory && memory->mappings ? memory->unmap(memory) : 0;
+}
+
 static int return_frame(Frame *frame) {
     REQUIRE_SUCCESS(validate_writes(frame));
     if (frame->position.stack == 1)
@@ -1407,6 +1411,7 @@ static int return_frame(Frame *frame) {
             }
         }
     }
+    REQUIRE_SUCCESS(unmap_devices(frame->memory));
     publish(frame, resume);
     return kvspaceDeleteTree(frame->space, "", 0, &frame->stack, KVSPACE_TEXT_LITERAL);
 }
@@ -2099,7 +2104,6 @@ static int step(KVLangRuntime *runtime, Frame *frame, bool compiled, bool *enter
         return publish(frame, (Position){.stack = frame->position.stack, .row = frame->position.row + 1});
     }
     if (!function && slot_is(name, "_return")) {
-        if (runtime->device_memory && frame->position.stack > 1) runtime->device_memory->retired = 1;
         return reads || writes ? -EBADMSG : return_frame(frame);
     }
     if (!function && slot_is(name, "_goto"))
@@ -2169,7 +2173,7 @@ static int step(KVLangRuntime *runtime, Frame *frame, bool compiled, bool *enter
         }
     }
     if (!compiled && self_tail(runtime, frame, name)) {
-        if (runtime->device_memory) runtime->device_memory->retired = 1;
+        REQUIRE_SUCCESS(unmap_devices(runtime->device_memory));
         return reuse_frame(frame, reads);
     }
     Frame child = {.thread = frame->thread, .library = frame->library, .memory = frame->memory};
@@ -2179,7 +2183,7 @@ static int step(KVLangRuntime *runtime, Frame *frame, bool compiled, bool *enter
 }
 
 int destroyvthread(KVLangRuntime *runtime, uint64_t identifier) {
-    if (runtime->device_memory) runtime->device_memory->retired = 1;
+    REQUIRE_SUCCESS(unmap_devices(runtime->device_memory));
     kvspace_segment_t path[] = {{"vthread", 7, KVSPACE_STRING, 1}, {&identifier, sizeof identifier, KVSPACE_UINT64, 1}};
     return kvspaceDeleteTree(runtime->kvspace, path, 2, NULL, KVSPACE_KEY_SEGMENTS);
 }

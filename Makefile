@@ -71,6 +71,7 @@ rwkernelcuda: runtimec3
 
 runtimec3: v9
 	cmake -S runtimec3 -B build/runtimec3 -DCMAKE_BUILD_TYPE=Release -DKVLANG_CUDA=$(KVLANG_CUDA) \
+	  -DFETCHCONTENT_SOURCE_DIR_DEEPX_HEAP_CUDA="$(DEEPX_HEAP_CUDA_SOURCE)" \
 	  -DKVLANG_RWKERNEL_DIRECTORIES="$(KVLANG_RWKERNEL_DIRECTORIES)" \
 	  -DKVSPACE_INCLUDE_DIRECTORY="$(KVSPACE_INCLUDE_DIRECTORY)"
 	cmake --build build/runtimec3 --target kvlangrun -j

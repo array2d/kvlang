@@ -43,10 +43,10 @@ make rwkernelcuda KVSPACE_SRC="$KVSPACE_SRC"
 python3 -B tutorial/cuda/test.py --layout-only
 ```
 
-实际执行需要 Linux、支持目标 GPU 的 CUDA Toolkit 12.8 或更新版本、可用的 `nvcc`，以及支持 `cuKernelGetParamCount` 的 NVIDIA 驱动。RTX 2060 可使用 CUDA 12.8。以下命令先运行[发射器测试](../runtimec3/rwkernellaunch/tests/cuda.cu)，再逐行核对四例的输出。
+实际执行需要 Linux、支持目标 GPU 的 CUDA Toolkit 12.8 或更新版本、可用的 `nvcc`，以及支持 `cuKernelGetParamCount` 的 NVIDIA 驱动。RTX 2060 可使用 CUDA 12.8。本地联调时，`KVSPACE_SRC` 和 `DEEPX_HEAP_CUDA_SOURCE` 分别指向提供 `kvspaceServeResourceExtension` 和 `deepxCudaRelease` 的源码目录。以下命令先运行[发射器测试](../runtimec3/rwkernellaunch/tests/cuda.cu)，再逐行核对四例的输出。
 
 ```bash
-make test-cuda KVSPACE_SRC="$KVSPACE_SRC"
+make test-cuda KVSPACE_SRC="$KVSPACE_SRC" DEEPX_HEAP_CUDA_SOURCE="$DEEPX_HEAP_CUDA_SOURCE"
 ```
 
 ### 直接发布 CUDA 读写码
@@ -54,7 +54,7 @@ make test-cuda KVSPACE_SRC="$KVSPACE_SRC"
 在仓库根目录运行以下命令。`rwkernellayout` 登记 C 和 CUDA 源文件，`kvlanglayout` 布局 `.kv` 程序。[`rwkernelcuda`](../tool/publish.c) 从 KVSpace 的 `.src/gpu/nvidia/cuda/` 读取 CUDA 源码，按 `.param/` 的参数顺序整理签名，委托 `nvcc --cubin` 编译。一次发布可指定多个读写码，按给出的顺序逐项验证和写入。示例最后一行应输出 `40`。
 
 ```bash
-make rwkernelcuda KVLANG_CUDA=ON KVSPACE_SRC="$KVSPACE_SRC"
+make rwkernelcuda KVLANG_CUDA=ON KVSPACE_SRC="$KVSPACE_SRC" DEEPX_HEAP_CUDA_SOURCE="$DEEPX_HEAP_CUDA_SOURCE"
 directory=$(mktemp -d)
 store="shm://$directory/library"
 bin/rwkernellayout "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
@@ -121,9 +121,9 @@ bin/kvlang resume "$store" "$vid"
 
 第一次 `resume` 在原显存上计算点积。第二次 `resume` 执行显式 `cuda/_d2h`，打印 `5.5`。`--pauseafterinstructions=N` 逐条解释 N 条指令，分配和映射请求不计步。同一 `vid` 同时只允许一个执行进程。暂停时进程关闭本地映射，KVSpace 的虚拟线程保留栈，`‥pc` 指向下一条指令，`‥status` 变为 `paused`。
 
-KVSpace v0.3.47 用受管键保存显存描述符，形状仍在 `langtype`。检查受管键用 `kvspaceReadResource` 读取快照。子函数返回时，写到调用方原键的张量继续有效。命令执行完毕后释放虚拟线程栈上的显存，保留普通键。其它进程直接删键、删树也会触发回收。holder 按分配标识撤销导出，同名新键不受影响。
+KVSpace 用受管键保存显存描述符，形状仍在 `langtype`。检查受管键用 `kvspaceReadResource` 读取快照。子函数返回时，写到调用方原键的张量继续有效。命令执行完毕后释放虚拟线程栈上的显存，保留普通键。其它进程也可以直接删键、删树。删除前必须关闭所有映射。仍有映射时立即返回 `-EBUSY`，该键保持绑定。holder 关闭导出描述符并通过 `cuMemRelease` 归还最后一个分配句柄后，KVSpace 才提交删除。树操作按键提交，遇错停止。
 
-使用 `bin/kvlang holder "$store" --statistics` 可在退出时查看分配次数、收到回收通知后释放的次数，以及同时发布的张量有效字节与分配容量各自的峰值。容量按显卡的分配粒度向上取整，不含驱动上下文和其他进程的开销。统计只写到终端。
+使用 `bin/kvlang holder "$store" --statistics` 可在退出时查看分配次数、同步释放次数，以及同时发布的张量有效字节与分配容量各自的峰值。容量按显卡的分配粒度向上取整，不含驱动上下文和其他进程的开销。统计只写到终端。
 
 ### 让多次预测共用权重和中间张量
 
@@ -165,7 +165,7 @@ PY
 
 宿主用一对本地套接字连接 `bin/kvlang resume "$store" --channel=<描述符>`。一次提交一个十进制线程号和换行，收到 `线程号 状态码` 后再提交下一次。程序输出单独走标准输出。流式生成时，宿主可发送 `-线程号` 和换行请求取消。执行进程在下一次宿主调用前停止并返回 `-ECANCELED`。已结束的线程保留原结果，迟到的取消不影响下一次请求。
 
-所有需要恢复的任务完成后，在终端一按 Ctrl+C 结束 holder。提前退出会撤销尚存的分配，重启后可以处理积压的回收通知，已失效的显存数据无法恢复。
+所有需要恢复的任务完成后，在终端一按 Ctrl+C 结束 holder。结束前先释放所有显存键。holder 提前退出会使原端点失效，后续删除无法确认物理归还，直接报错。新进程不能接管旧端点。
 
 新增示例时，测试程序会把文件名去掉编号，并把连字符换成下划线。例如 `03-dot-product.kv` 对应 `lib tutorial/` 中的 `def dot_product() -> ()`。文件头的 `// 期望输出` 按逗号分隔各行。读写码的文件名、声明末段和 CUDA 导出符号要一致，例如 `_dot4.cu`、`cuda/_dot4` 和 `_dot4`。
 
@@ -207,7 +207,7 @@ ndarray 直接在目标键上分配一个 xvalue，`ndarray/_fill` 写入元素�
 
 ## CPU 回归
 
-先按[构建说明](../README_CN.md)准备 KVSpace v0.3.47、kvlanglayout、rwkernellayout、runtimec3 和 v9。在仓库根目录执行以下命令。省略 `--v9-bin` 只跑解释执行。加上该参数后，对通过输出检查的程序另外建立独立的 KVSpace，运行 v9 后逐行核对相同的期望输出。v9 可以保留部分解释执行。
+先按[构建说明](../README_CN.md)准备 KVSpace v0.3.48、kvlanglayout、rwkernellayout、runtimec3 和 v9。在仓库根目录执行以下命令。省略 `--v9-bin` 只跑解释执行。加上该参数后，对通过输出检查的程序另外建立独立的 KVSpace，运行 v9 后逐行核对相同的期望输出。v9 可以保留部分解释执行。
 
 ```bash
 python3 -B tutorial/test.py --kvspace=shm:///tmp/kvlang-tutorial --filter=08-leetcode/ --v9-bin=bin/v9
