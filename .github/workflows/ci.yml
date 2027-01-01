@@ -3080,6 +3080,15 @@ jobs:
                       }
                       *result = total
                   }
+                  def projection(*float32 #width, *float64 #distance) -> (*float32 #offset, *float64 #depth) {
+                      *offset = *width × 0.492
+                      *depth = *distance × 1.333
+                  }
+                  def project() -> () {
+                      width:float32 = 1.0
+                      offset:float32, depth:float64 = projection(width, 1.0)
+                      println(offset == 0.492, depth == 1.333)
+                  }
                   def single_test() -> () {
                       a:[3]float32 = [1.5, 2.5, -3.5]
                       b:[3]float32 = [4.0, 1.0, 2.0]
@@ -3126,13 +3135,14 @@ jobs:
           false true false false true true"""
                   single_expected = "1.5 0.0 0.0 16777214.0 -1.0000001192092896 4 1.0000001192092896 1\n" + expected.split("\n",1)[1]
                   for stage in [(), ("_add","_sub","_mul","_neg","_div","_eq","_neq","_lt","_le","_gt","_ge"),
-                                ("arithmetic","compare","single","single_compare","dot")]:
+                                ("arithmetic","compare","single","single_compare","dot","projection")]:
                       for target in stage:
                           key = command("bin/v9","compile",numbers,"/lib/"+target,"-Werror=partial-fusion")
                           assert key == "/lib/_" + target.lstrip("_") + "/" + processor, key
                       assert command("bin/kvlang","run",numbers,"/lib/test") == expected
                       actual = command("bin/kvlang","run",numbers,"/lib/single_test")
                       assert actual == single_expected, actual
+                      assert command("bin/kvlang","run",numbers,"/lib/project") == "true true"
                   for compiled in (False, True):
                       if compiled: command("bin/v9","compile",numbers,"/lib/checked_cast")
                       assert float(command("bin/kvlang","run",numbers,"/lib/finite")) == -3
