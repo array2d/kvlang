@@ -5,6 +5,7 @@ import struct
 import subprocess
 import sys
 import time
+import wave
 from pathlib import Path
 
 directory = Path(__file__).resolve().parent
@@ -13,7 +14,8 @@ sys.path.insert(0, str(root))
 read = importlib.import_module("tutorial.3d.test").read
 
 frame_rate = 48
-frames = 24 * frame_rate
+duration = 24
+frames = duration * frame_rate
 shapes = {
     "/choreography": (frames, 34),
     "/footsteps": (frames, 2, 6),
@@ -68,11 +70,13 @@ def perform(store, verify):
 
 
 def assemble(folder, score):
-    encoder = ["ffmpeg", "-nostdin", "-v", "error", "-framerate", str(frame_rate),
+    sequence = sorted(path.name for path in (folder / "frames").glob("*.png"))
+    assert sequence == [f"{frame:04}.png" for frame in range(frames)], "Expected all frames in order"
+    encoder = ["ffmpeg", "-nostdin", "-xerror", "-v", "error", "-framerate", str(frame_rate),
                "-i", folder / "frames/%04d.png"]
     if score:
         encoder.extend(["-i", score, "-map", "0:v", "-map", "1:a", "-c:a", "aac", "-b:a", "256k"])
-    subprocess.run([*encoder, "-t", "24", "-vf", "scale=in_range=pc:out_range=tv:out_color_matrix=bt709,format=yuv420p",
+    subprocess.run([*encoder, "-t", str(duration), "-vf", "scale=in_range=pc:out_range=tv:out_color_matrix=bt709,format=yuv420p",
                     "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
                     "-c:v", "libx264", "-preset", "slow", "-crf", "15", "-movflags", "+faststart",
                     folder / "starlight.mp4"], check=True)
@@ -86,6 +90,12 @@ def main():
     parser.add_argument("--blender", default="blender")
     parser.add_argument("--soundtrack", type=Path)
     options = parser.parse_args()
+    if options.soundtrack:
+        if not options.render:
+            parser.error("--soundtrack requires --render")
+        with wave.open(str(options.soundtrack)) as source:
+            if source.getnframes() != duration * source.getframerate():
+                parser.error(f"--soundtrack requires exactly {duration} seconds of PCM audio")
     folder = options.output.resolve()
     folder.mkdir(parents=True)
     store = f"shm://{folder}/library"
@@ -96,8 +106,8 @@ def main():
         for impact in water_impacts:
             subprocess.run([*blender, directory / "simulate.py", "--", folder / "water", "224", store, str(impact)], check=True)
         subprocess.run([*blender, directory / "render.py", "--", folder / "frames", "--store", store,
-                        "--shutter", "0.48", "--device", options.render, "--water", folder / "water",
-                        "--png", "--width", "1920", "--height", "810", "--samples", "48", "--stop", str(frames)], check=True)
+                        "--shutter", "0.42", "--device", options.render, "--water", folder / "water",
+                        "--png", "--width", "2560", "--height", "1080", "--samples", "48", "--stop", str(frames)], check=True)
         assemble(folder, options.soundtrack)
 
 

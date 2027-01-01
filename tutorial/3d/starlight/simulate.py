@@ -90,4 +90,6 @@ scene.frame_set(1)
 
 print('Baking',domain.resolution_max,flush=True)
 before=time.time()
-print(bpy.ops.fluid.bake_all(),time.time()-before,flush=True)
+result = bpy.ops.fluid.bake_all()
+assert result == {"FINISHED"}, result
+print("Baked", time.time() - before, flush=True)

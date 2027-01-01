@@ -29,6 +29,8 @@ jobs:
           python3 -B tutorial/console/test.py
           python3 -B tutorial/web/test.py
           python3 -B tutorial/cuda/test.py --layout-only --v9
+      - name: Compare all dance tracks before and after v9 fusion
+        run: python3 -B tutorial/3d/starlight/produce.py "$RUNNER_TEMP/starlight" --verify
       - name: Check scene layout, v9 and GLSL compilation
         if: runner.os == 'macOS'
         run: python3 -B tutorial/3d/test.py --layout-only
