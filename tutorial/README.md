@@ -10,6 +10,8 @@
 
 [音乐播放](#音乐播放)从 KVSpace 中的 WAV 字节播放单条音轨，可以独立使用，也可以放进窗口主循环。
 
+[数据库](#数据库)在 KVSpace 中建立价格表和订单表，换一个进程按商品检索、关联并汇总金额。
+
 [三维图形与渲染](#三维图形与渲染)从投影、遮挡、着色器与 CUDA 网格生成，走到可用键盘和鼠标操作的[三叶结群岛](3d/islands/)。
 
 [cpu/](cpu/) 有 16 组共 271 份文件，支持解释执行和 v9 对照。[cuda/](cuda/) 有四个示例，展示 CPU 与 NVIDIA GPU 怎样协同执行。[pending/](pending/) 保留 21 份[待修复用例](#待修复用例)，按原分组单独复测。
@@ -101,6 +103,30 @@ curl -i "$base/missing"
 - [HTTP 请求头](webserver/http_headers.kv)用 `http/receive(server)` 取得独立请求组，按大小写无关的名称查找第一个 `X-Name`。缺失时返回 400。响应组也能调用 `http/header(response/headers, name)`。用 `http/text(response/body)` 显式解码 UTF-8。
 - [路由服务](webserver/http_service.kv)把请求字段直接绑定到当前帧的键，用 `_` 跳过不用的请求头。每次完整请求有独立编号，必须响应一次才可读取下一条。v9 将 `webserver/route`、`http/pathmatches`、`string/startswith` 和 `string/eq` 融入 `webserver/_route`。接收和发送各经过一次宿主调用。不同连接可同时传输，KVLang 逐个处理完整请求。
 - 服务端采用 libevent 的 HTTP/1.1 明文传输，限制请求头 64 KiB、正文 64 MiB，连接超时 15 秒。服务和连接句柄属于本次执行，不能传给另一个进程。持有句柄时暂停会报 `[active-network]`。先用 `net/close` 关闭，再暂停和恢复。
+
+## 数据库
+
+数据库和表都是组。调用者把 `/db/{dbname}/{tablename}/` 绑定给函数，函数可以在同一数据库内查询，也可以关联两个库的表。下面用一个进程写入，另一个进程查询，金额按分计算。
+
+```bash
+store="shm://$(mktemp -d)/library"
+bin/rwkernellayout "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
+for source in stdlib/{print,input,string,textindex,database}.kv tutorial/database/{sales,query}.kv
+do
+  bin/kvlanglayout "$source" "$store" >/dev/null
+done
+printf 'price 茶 125\nprice 咖啡 200\norder 咖啡 3\norder 茶 4\ncancel 咖啡 1\n' |
+  bin/kvlang call "$store" /lib/sales/load --write=/db/shop/prices/ --write=/db/shop/orders/
+bin/kvlang call "$store" /lib/sales/query --read=/db/shop/prices/ --read=/db/shop/orders/
+printf '茶\n果汁\n' | bin/kvlang call "$store" /lib/sales/lookup --read=/db/shop/prices/
+KVSPACE="$store" bin/kvspace --strict tree /db/shop/
+```
+
+预期依次输出 `咖啡 400`、`茶 500`、`茶 125 true` 和 `果汁 0 false`，最后一条命令展示实际的键树。
+
+- [标准库](../stdlib/database.kv)的 `database/Int64Table/` 存一列唯一文本键和一列整数值。比如 `prices/index/texts/@int64:0` 存「茶」，`prices/values/@int64:0` 存 125。索引按完整文本分配行号，商品名可以含斜杠。`lookup` 用单独的布尔值区分零价与缺失。
+- [写入](database/sales.kv)用 `load` 新建或重置两表，继续写入用 `append`。每行是 `price 商品 单价`、`order 商品 数量` 或 `cancel 商品 数量`。单价非负，数量为正。重复定价、缺少定价、过量撤销和溢出都会停止导入。已经接受的记录保留。这套示例按单写者顺序执行，未提供事务回滚或断电恢复。
+- [查询](database/query.kv)先筛出净数量大于零的行，再按商品名做等值内连接，保留首次成交顺序。运行 `python3 -B tutorial/database/test.py`，在解释执行和 v9 编译后分别用独立的 SQLite 聚合查询核对结果。
 
 ## 音乐播放
 

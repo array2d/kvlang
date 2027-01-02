@@ -1,0 +1,30 @@
+lib sales/ {
+    def amount(*int64 #price, *int64 #quantity) -> (*int64 #result) {
+        *result = *price × *quantity
+    }
+
+    def query(*database/Int64Table/ #prices, *database/Int64Table/ #orders) -> () {
+        active/:'[int64]'int64 = database/select_at_least(*orders/, 1)
+        matches/:'int64'int64 = database/inner_join(*orders/, *prices/, active/)
+        count:int64 = kvspace/_listlen(active/)
+        index:int64 = 0
+        while (index < count) {
+            row:int64 = active/{index}
+            if (matches/{row} != None) {
+                price_row:int64 = matches/{row}
+                amount:int64 = sales/amount((*prices)/values/{price_row}, (*orders)/values/{row})
+                println((*orders)/index/texts/{row}, amount)
+            }
+            index = index + 1
+        }
+    }
+
+    def lookup(*database/Int64Table/ #table) -> () {
+        while (true) {
+            (key:[]char/utf32, more:bool) = readline()
+            if (!more) { break }
+            (value:int64, found:bool) = database/lookup(*table/, key)
+            println(key, value, found)
+        }
+    }
+}

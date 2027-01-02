@@ -1,0 +1,63 @@
+lib database/ {
+    def Int64Table/ {
+        index/:textindex/Index/ = {}
+        values/:'[int64]'int64 = {}
+    }
+
+    def insert(*[]char/utf32 #key, *int64 #value) -> (*database/Int64Table/ #table, *bool #inserted) {
+        textindex/insert(*key) -> ((*table)/index/, row:int64, *inserted)
+        if (*inserted) { (*table)/values/{row} = *value }
+    }
+
+    def lookup(*database/Int64Table/ #table, *[]char/utf32 #key) -> (*int64 #value, *bool #found) {
+        row:int64 = textindex/find((*table)/index/, *key)
+        if (row < 0) {
+            *value = 0
+            *found = false
+        } else {
+            *value = (*table)/values/{row}
+            *found = true
+        }
+    }
+
+    def can_add(*int64 #total, *int64 #delta) -> (*bool #valid) {
+        if (*delta >= 0) {
+            *valid = *total <= 9223372036854775807 - *delta
+        } else {
+            *valid = *total >= (-9223372036854775807 - 1) - *delta
+        }
+    }
+
+    def sum_by_key(*[]char/utf32 #key, *int64 #delta) -> (*database/Int64Table/ #table, *bool #accepted) {
+        textindex/insert(*key) -> ((*table)/index/, row:int64, inserted:bool)
+        total:int64 = 0
+        if (!inserted) { total = (*table)/values/{row} }
+        *accepted = database/can_add(total, *delta)
+        if (*accepted) { (*table)/values/{row} = total + *delta }
+    }
+
+    def select_at_least(*database/Int64Table/ #table, *int64 #minimum) -> (*'[int64]'int64 #rows) {
+        *rows/ = {}
+        count:int64 = 0
+        row:int64 = 0
+        while (row < (*table)/index/count) {
+            if ((*table)/values/{row} >= *minimum) {
+                (*rows)/{count} = row
+                count = count + 1
+            }
+            row = row + 1
+        }
+    }
+
+    def inner_join(*database/Int64Table/ #left, *database/Int64Table/ #right, *'[int64]'int64 #rows) -> (*'int64'int64 #matches) {
+        *matches/ = {}
+        count:int64 = kvspace/_listlen(*rows/)
+        index:int64 = 0
+        while (index < count) {
+            row:int64 = (*rows)/{index}
+            other:int64 = textindex/find((*right)/index/, (*left)/index/texts/{row})
+            if (other >= 0) { (*matches)/{row} = other }
+            index = index + 1
+        }
+    }
+}
