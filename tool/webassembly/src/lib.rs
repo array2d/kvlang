@@ -21,8 +21,52 @@ thread_local! {
     });
 }
 
-fn compile(library: &mut Kv, source: &str) -> Result<Vec<u8>, String> {
+const FUNCTIONS: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/functions.rs"));
+extern "C" {
+    fn initialize_library(entry: *const u8) -> i32;
+}
+
+fn interpret(library: &mut Kv, source: &str) -> Result<Vec<u8>, String> {
+    rwkernellayout::register_with_headers(
+        library,
+        FUNCTIONS.iter().map(|(path, text)| (Path::new(path), "clang", *text, false)),
+        |path| match path.file_name().and_then(|name| name.to_str()) {
+            Some("rwkernel_argument.h") => Ok(include_str!("../../../rwkernel/rwkernel_argument.h").to_owned()),
+            Some("rwkernel_slot.h") => Ok(include_str!("../../../rwkernel/rwkernel_slot.h").to_owned()),
+            _ => Err(std::io::ErrorKind::NotFound.into()),
+        },
+    )?;
+    let mut files: Vec<String> = serde_json::from_str(source).map_err(|error| error.to_string())?;
+    let main = files.pop().ok_or("missing program")?;
+    for dependency in files {
+        for entry in kvlanglayout::compile(library, &dependency)? {
+            let name = std::ffi::CString::new(entry.as_str()).unwrap();
+            let status = unsafe { initialize_library(name.as_ptr().cast()) };
+            if status != 1 {
+                return Err(format!("initializer {entry} failed ({status})"));
+            }
+        }
+    }
+    let entries = kvlanglayout::code::compile_with(library, &main, |file| {
+        if file.funcs.iter().any(|f| f.architecture != "cpu") {
+            return Err("only CPU functions can run in the interpreter".into());
+        }
+        Ok(())
+    })?;
+    let entry = match entries.as_slice() {
+        [] => "test",
+        [one] => one,
+        _ => return Err("one entry per vid is required".into()),
+    };
+    Ok(std::ffi::CString::new(entry).unwrap().into_bytes_with_nul())
+}
+
+fn compile(library: &mut Kv, source: &str, interpreted: bool, first: u64) -> Result<Vec<u8>, String> {
     kvlanglayout::init_dirs(library)?;
+    ffi::xvalue_to_wire(library, "/vthread/‥nextvid", "uint64", &first.to_le_bytes())?;
+    if interpreted {
+        return interpret(library, source);
+    }
     library.mkindex(DOCUMENT)?;
     library.mkindex(STATE)?;
     rwkernellayout::register_rwkernels(
@@ -52,10 +96,10 @@ pub fn reserve(length: usize) -> *mut u8 {
 }
 
 #[no_mangle]
-pub fn build() -> bool {
+pub fn build(interpreted: bool, first: u64) -> bool {
     BROWSER.with_borrow_mut(|Browser { library, response }| {
         let source = std::str::from_utf8(response).unwrap();
-        match compile(library, source) {
+        match compile(library, source, interpreted, first) {
             Ok(program) => {
                 *response = program;
                 true
@@ -86,6 +130,11 @@ fn tree(library: &Kv, path: &str, rows: &mut Vec<serde_json::Value>) {
         "" => String::new(),
         kvkind::KIND_DEF_LANGTYPE => kvkind::display(&wire, &kind).split_once(':').unwrap().1.to_owned(),
         "[]char/utf8" => String::from_utf8_lossy(body).into_owned(),
+        ty if ffi::langtype_is_pointer(ty) => kvkind::display(&wire, ty),
+        ty if ty.starts_with('[') && !ty.contains("]char/") => {
+            let formatted = kvkind::display(&wire, ty);
+            formatted.strip_prefix(ty).and_then(|text| text.strip_prefix(':')).unwrap_or(&formatted).to_string()
+        }
         "rwfunc" | "rwkernel" | "def rwkernel" if body.is_empty() => String::new(),
         _ => kvkind::plain(&wire, &kind),
     };
@@ -104,8 +153,10 @@ pub fn inspect(all: bool) {
         if all {
             tree(&browser.library, "/", &mut rows);
         } else {
-            tree(&browser.library, STATE, &mut rows);
-            tree(&browser.library, STEP, &mut rows);
+            if !browser.library.get_one(STEP).is_empty() {
+                tree(&browser.library, STATE, &mut rows);
+                tree(&browser.library, STEP, &mut rows);
+            }
             tree(&browser.library, "/vthread/", &mut rows);
         }
         browser.response = serde_json::to_vec(&rows).unwrap();

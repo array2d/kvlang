@@ -12,7 +12,15 @@ fn main() {
     let system = directory("WASI_SYSROOT");
     let document = project.join("../../rwkernel/browser/dom");
     let runtime = project.join("../../runtimec3");
-    let mut sources = vec![runtime.join("src/vthread.c"), project.join("kvspace.c"), value.join("src/kvlangxvalue.c")];
+    let mut sources = vec![
+        runtime.join("src/vthread.c"),
+        runtime.join("src/rwfunc.c"),
+        runtime.join("rwkernellaunch/cpu/builtin.c"),
+        runtime.join("rwkernellaunch/launch.c"),
+        project.join("kvspace.c"),
+        project.join("interpreter.c"),
+        value.join("src/kvlangxvalue.c"),
+    ];
     for name in
         ["kvspace_key", "kvspace_path_encoding", "kvspace_name_tree", "kvspace_xvalue_internal", "xvalue_head", "const"]
     {
@@ -32,8 +40,21 @@ fn main() {
     }
     declarations.push(']');
     fs::write(output.join("document.rs"), declarations).unwrap();
-    println!("cargo:rerun-if-changed={}", document.display());
-    for source in ["src/vthread.c", "src/vthread.h", "include/kvlang_runtime.h"] {
+    assert!(Command::new("cmake")
+        .current_dir(&output)
+        .arg("-P")
+        .arg(project.join("entries.cmake"))
+        .status()
+        .unwrap()
+        .success());
+    for directory in
+        ["../../rwkernel", "../../runtimec3/rwkernellaunch", "../../kvlanglayout/include", "../../v9/include"]
+    {
+        println!("cargo:rerun-if-changed={directory}");
+    }
+    println!("cargo:rerun-if-changed=entries.cmake");
+    println!("cargo:rerun-if-changed=interpreter.c");
+    for source in ["src/vthread.c", "src/rwfunc.c", "src/vthread.h", "include/kvlang_runtime.h"] {
         println!("cargo:rerun-if-changed={}", runtime.join(source).display());
     }
     println!("cargo:rerun-if-changed=kvspace.c");
@@ -48,6 +69,7 @@ fn main() {
             "-Os",
             "-D_POSIX_C_SOURCE=200809L",
             "-D_WASI_EMULATED_GETPID",
+            "-DRWKERNEL_CPU_ARCHITECTURE=\"cpu\"",
             "-matomics",
             "-mbulk-memory",
             "-mreference-types",
@@ -61,6 +83,11 @@ fn main() {
         .arg(project.join("kvspace_status.h"));
     for include in [
         &project,
+        &output,
+        &runtime.join("rwkernellaunch"),
+        &project.join("../../kvlanglayout/include"),
+        &project.join("../../v9/include"),
+        &project.join("../../rwkernel"),
         &runtime.join("src"),
         &runtime.join("include"),
         &store.join("include"),

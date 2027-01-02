@@ -9,7 +9,7 @@
 #execution { color: var(--fg-dim); display: inline-flex; align-items: center; gap: 7px; }
 #execution[hidden] { display: none; }
 #execution::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--chart-3); }
-#execution[data-status=running]::before { background: var(--chart-2); }
+#execution[data-status=done]::before, #execution[data-status=running]::before { background: var(--chart-2); }
 #execution[data-status=error]::before { background: var(--chart-6); }
 .playground #code { position: relative; flex: 1 1 0; display: block; min-height: 0; }
 .playground #source, .playground #editor {

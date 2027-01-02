@@ -1,5 +1,7 @@
+import { build, LayoutError } from "../../tool/webassembly/runtime.ts";
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { extname, relative, sep } from "node:path";
+import { extname, relative, resolve, sep } from "node:path";
 
 function expectation(source) {
   const lines = [];
@@ -17,6 +19,40 @@ function expectation(source) {
   if (lines.length) return { expected: lines.join("\n") };
   const diagnostic = /^\/\/ 期望(错误|阻塞):\s*(.+)/m.exec(source);
   return diagnostic ? { [diagnostic[1] === "错误" ? "error" : "blocked"]: diagnostic[2] } : {};
+}
+
+function verifyPrograms(examples, previews, project) {
+  const libraryPaths = JSON.parse(execFileSync("python3", ["-B", "tutorial/test.py", "--librarypaths"], {cwd: project}));
+  const sources = new Map();
+  const libraries = new Map();
+  const compiler = new WebAssembly.Module(readFileSync(resolve(project, "tool/webassembly/target/wasm32-wasip1/release/kvlang.wasm")));
+  const browser = Object.fromEntries(WebAssembly.Module.imports(compiler).filter(item => item.module === "browser")
+    .map(item => [item.name, () => { throw new Error("DOM operation in a console program"); }]));
+  let verified = 0;
+  for (const [path, source] of examples) {
+    const dependencies = libraryPaths[path];
+    const preview = previews.get(path.slice(0, -3));
+    if (!dependencies || !preview.expected || preview.entry || preview.video || preview.image) continue;
+    const files = dependencies.map(file => {
+      if (!sources.has(file)) sources.set(file, readFileSync(resolve(project, file), "utf8"));
+      return sources.get(file);
+    });
+    let output = "";
+    try {
+      const {runtime, identifier} = build(compiler, source, 1n, browser, files, text => { output += text; });
+      if (runtime.advance(identifier, 100000) !== 1) continue;
+      const lines = output.trimEnd().split("\n").filter(line => !/^__bench_(ns|us):/.test(line));
+      if (lines.join("\n") !== preview.expected) continue;
+    } catch (error) {
+      if (error instanceof LayoutError) continue;
+      throw new Error(path, {cause: error});
+    }
+    for (const file of dependencies) libraries.set(file, sources.get(file));
+    Object.assign(preview, {runtime: "wasm32", dependencies});
+    ++verified;
+  }
+  console.log("Verified CPU tutorials in WebAssembly:", verified);
+  return Object.fromEntries(libraries);
 }
 
 export function tutorialPreviews(examples, root, assets) {
@@ -60,5 +96,6 @@ export function tutorialPreviews(examples, root, assets) {
   }
   const featured = Array.from(previews.values()).filter(preview => preview.featured);
   if (featured.length > 1 || featured.some(preview => !preview.entry)) throw new Error("Expected one featured entry");
-  return Object.fromEntries(previews);
+  const libraries = verifyPrograms(examples, previews, resolve(root, "../../.."));
+  return {libraries, previews: Object.fromEntries(previews)};
 }

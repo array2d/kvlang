@@ -72,6 +72,7 @@ fn local_header(line: &str) -> Option<&str> {
 }
 
 fn collect_headers(
+    load: &impl Fn(&Path) -> std::io::Result<String>,
     path: &Path,
     source: &str,
     directory: &str,
@@ -104,9 +105,9 @@ fn collect_headers(
             continue;
         }
         let file = path.with_file_name(include);
-        let header = std::fs::read_to_string(&file).map_err(|error| format!("{}: {error}", file.display()))?;
+        let header = load(&file).map_err(|error| format!("{}: {error}", file.display()))?;
         files.insert(key.clone(), header.clone());
-        collect_headers(&file, &header, key.rsplit_once('/').map_or("", |(dir, _)| dir), files)?;
+        collect_headers(load, &file, &header, key.rsplit_once('/').map_or("", |(dir, _)| dir), files)?;
     }
     Ok(())
 }
@@ -118,11 +119,15 @@ struct SourceFiles {
 }
 
 pub fn source_digest(path: &Path, source: &str) -> Result<[u8; 32], String> {
-    let (_, files) = implementation_sources(path, source)?;
+    let (_, files) = implementation_sources(path, source, &|file| std::fs::read_to_string(file))?;
     Ok(files.digest)
 }
 
-fn implementation_sources(path: &Path, source: &str) -> Result<(RwkernelDecl, SourceFiles), String> {
+fn implementation_sources(
+    path: &Path,
+    source: &str,
+    load: &impl Fn(&Path) -> std::io::Result<String>,
+) -> Result<(RwkernelDecl, SourceFiles), String> {
     use sha2::{Digest, Sha256};
     let declaration = machine_declaration(path, source)?;
     let extension =
@@ -145,7 +150,7 @@ fn implementation_sources(path: &Path, source: &str) -> Result<(RwkernelDecl, So
     }
     let mut headers = BTreeMap::new();
     if language == "c" {
-        collect_headers(path, source, "", &mut headers)?;
+        collect_headers(load, path, source, "", &mut headers)?;
     }
     let mut digest = Sha256::new();
     digest.update((source.len() as u64).to_le_bytes());
@@ -172,7 +177,15 @@ pub fn register_rwkernels<'a>(
     kv: &mut Kv,
     sources: impl IntoIterator<Item = (&'a Path, &'a str, &'a str, bool)>,
 ) -> Result<(), String> {
-    for (_, declaration, implementation) in checked_implementations(Some(kv), sources)? {
+    register_with_headers(kv, sources, |file| std::fs::read_to_string(file))
+}
+
+pub fn register_with_headers<'a>(
+    kv: &mut Kv,
+    sources: impl IntoIterator<Item = (&'a Path, &'a str, &'a str, bool)>,
+    load: impl Fn(&Path) -> std::io::Result<String>,
+) -> Result<(), String> {
+    for (_, declaration, implementation) in checked_implementations(Some(kv), sources, load)? {
         register_implementation(kv, &declaration, implementation)?;
     }
     Ok(())
@@ -181,11 +194,12 @@ pub fn register_rwkernels<'a>(
 fn checked_implementations<'a>(
     store: Option<&Kv>,
     sources: impl IntoIterator<Item = (&'a Path, &'a str, &'a str, bool)>,
+    load: impl Fn(&Path) -> std::io::Result<String>,
 ) -> Result<Vec<(&'a Path, RwkernelDecl, Implementation<'a>)>, String> {
     let mut batch = Vec::new();
     for (path, compiler, source, host) in sources {
         let (declaration, files) =
-            implementation_sources(path, source).map_err(|error| format!("{}:{error}", path.display()))?;
+            implementation_sources(path, source, &load).map_err(|error| format!("{}:{error}", path.display()))?;
         let implementation = prepare_implementation(files, compiler, source, host)
             .map_err(|error| format!("{}: {error}", path.display()))?;
         batch.push((path, declaration, implementation));
@@ -216,6 +230,7 @@ pub fn cpu_bindings<'a>(
     let batch = checked_implementations(
         None,
         sources.iter().map(|(_, path, source)| (*path, "clang", source.as_str(), false)),
+        |file| std::fs::read_to_string(file),
     )?;
     let mut candidates = BTreeMap::new();
     for ((relative, path, _), (_, declaration, implementation)) in sources.iter().zip(batch) {

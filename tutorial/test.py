@@ -235,6 +235,14 @@ LIBRARIES = {
 }
 
 
+def library_paths(f: Path) -> list[Path]:
+    group = "/".join(f.parent.relative_to(ROOT / "tutorial").parts[1:])
+    libraries = [ROOT / "stdlib" / (name + ".kv") for name in ("print", *LIBRARIES.get(group, ()))]
+    if f.name == "lib_b.kv":
+        libraries.append(f.with_name("lib_a.kv"))
+    return libraries
+
+
 def expected_diagnostic(source: Path) -> str:
     marker = re.search(r"^// 期望错误: (.+)$", source.read_text(encoding="utf-8"), re.MULTILINE)
     return marker[1].strip() if marker else ""
@@ -243,10 +251,7 @@ def expected_diagnostic(source: Path) -> str:
 def _run_test_file(f: Path, expects: list[str], env: dict, diagnostic: str = "",
                    compiler: Path | None = None) -> tuple[bool | None, str]:
     """Rust layout → kvspace(dsn) → runtime（bin/kvlang，链 C ABI），检查输出。"""
-    group = "/".join(f.parent.relative_to(ROOT / "tutorial").parts[1:])
-    libraries = [ROOT / "stdlib" / (name + ".kv") for name in ("print", *LIBRARIES.get(group, ()))]
-    if f.name == "lib_b.kv":
-        libraries.append(f.with_name("lib_a.kv"))
+    libraries = library_paths(f)
     store = Path(_C_DSN.removeprefix("shm://")).resolve()
     kernels = sorted((ROOT / "rwkernel").rglob("_*.c"))
     output = []
@@ -327,6 +332,7 @@ def main():
     ap.add_argument("--pending", dest="suite", action="store_const", const="pending", default="cpu",
                     help="只运行 tutorial/pending/ 下的待修复用例")
     ap.add_argument("--filter", default="", help="按路径子串过滤（如 11-string/01 / 08-leetcode/01）")
+    ap.add_argument("--librarypaths", action="store_true", help="list the library sources used by each example as JSON")
     ap.add_argument("--no-build", action="store_true", help="skip make build")
     ap.add_argument("--errorexit", action="store_true", help="exit on first error")
     ap.add_argument("--bench", action="store_true", help="benchmark matching .kv/.py/.c files")
@@ -338,6 +344,11 @@ def main():
     ap.add_argument("--case-timeout", type=int, default=CASE_TIMEOUT,
                     help=f"单用例运行超时（秒），默认 {CASE_TIMEOUT}")
     args = ap.parse_args()
+    if args.librarypaths:
+        tutorial = ROOT / "tutorial"
+        print(json.dumps({str(file.relative_to(tutorial)): [str(path.relative_to(ROOT)) for path in library_paths(file)]
+                          for file in sorted((tutorial / args.suite).rglob("*.kv"))}))
+        return
     LAYOUT_BIN, TERM_BIN = str(Path(args.layout_bin).resolve()), str(Path(args.term_bin).resolve())
     CASE_TIMEOUT = args.case_timeout
     compiler = args.v9_bin.resolve() if args.v9_bin else None

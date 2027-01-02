@@ -28,6 +28,7 @@ type Thread = {
 
 const threads = new Map<string, Thread>();
 let nextIdentifier = 1n;
+let libraries: string[] | undefined;
 let visible: Thread | undefined;
 let generation = 0;
 
@@ -73,12 +74,12 @@ async function startThread() {
   const root = document.createElement("div");
   root.id = "root";
   host.attachShadow({ mode: "open" }).append(style, root);
-  const thread: Thread = { source: editor.value, host, tree: new Inspector(), status: "running" };
+  const thread: Thread = { source: editor.value, host, tree: new Inspector(Boolean(libraries)), status: "running" };
   start.disabled = true;
   selector.selectedIndex = -1;
   show(thread);
   try {
-    const execution = await run(thread.source, host, nextIdentifier++, update => {
+    const execution = await run(thread.source, host, nextIdentifier, libraries, update => {
       thread.status = update.status;
       thread.error = update.error;
       thread.tree.update(update.keys, update.written);
@@ -86,6 +87,7 @@ async function startThread() {
     });
     if (request !== generation) { execution.close(); return; }
     thread.execution = execution;
+    nextIdentifier = execution.identifier + 1n;
     const identifier = String(execution.identifier);
     threads.set(identifier, thread);
     selector.add(new Option(identifier, identifier));
@@ -100,7 +102,8 @@ async function startThread() {
   }
 }
 
-export function openPlayground(text: string) {
+export function openPlayground(text: string, dependencies?: string[]) {
+  libraries = dependencies;
   viewer.classList.add("playground");
   source.setAttribute("aria-hidden", "true");
   source.tabIndex = -1;
@@ -115,6 +118,7 @@ export function closePlayground() {
   generation++;
   for (const thread of threads.values()) thread.execution!.close();
   threads.clear();
+  libraries = undefined;
   visible = undefined;
   selector.replaceChildren();
   inspector.replaceChildren();

@@ -115,6 +115,57 @@ def order(page):
     expect_price(99, 12771)
 
 
+def loop(page):
+    page.goto("/zh/tutorial/#/cpu/03-control/while.kv")
+    expect(page.locator("#execution")).to_have_text("done")
+    source = """def test() -> () {
+    i:int64 = 0
+    println("start")
+    while (i < 3500) { i = i + 1 }
+    println(i)
+}"""
+    page.locator("#editor").fill(source)
+    page.locator("#run").click()
+    thread = "/vthread/@uint64:2/"
+    index = key(page, thread + "@uint32:1/i").locator(".key-value")
+    index.wait_for()
+    page.locator("#pause").click()
+    current = int(index.text_content())
+    assert 0 < current < 3500
+    position = key(page, thread + "‥pc").locator(".key-value")
+    assert position.text_content().startswith("[1,")
+    expect(page.locator("#display pre")).to_have_text("start")
+    page.locator("#vid").select_option("1")
+    expect(page.locator("#execution")).to_have_text("done")
+    expect(page.locator("#resume")).to_be_disabled()
+    page.locator("#vid").select_option("2")
+    expect(index).to_have_text(str(current))
+    expect(page.locator("#execution")).to_have_text("paused")
+    page.locator("#resume").click()
+    expect(page.locator("#execution")).to_have_text("done", timeout=15000)
+    assert page.locator("#display pre").text_content() == "start\n3500\n"
+    expect(key(page, thread + "‥ready")).to_have_count(0)
+    page.locator("#editor").fill("def test() -> () { a:int64 = 1 ÷ 0 }")
+    page.locator("#run").click()
+    expect(page.locator("#execution")).to_have_text("error")
+    expect(page.locator("#resume")).to_be_disabled()
+    expect(page.locator("#display [role=alert]")).to_contain_text("/lib/test/.text/")
+
+
+def interpreted_examples(page):
+    entries = page.evaluate("JSON.parse(document.getElementById('previews').textContent).previews")
+    programs = [(path + ".kv", data["expected"]) for path, data in entries.items() if "dependencies" in data]
+    assert programs
+    for path, expected in programs:
+        page.evaluate("path => { location.hash = '/' + path; }", path)
+        page.wait_for_function("""path => document.querySelector('#filename').textContent === path &&
+                                  ['done', 'error'].includes(document.querySelector('#execution').textContent)""", arg=path)
+        output = page.locator("#display pre").first.text_content().rstrip()
+        lines = [line for line in output.splitlines() if not line.startswith(("__bench_ns:", "__bench_us:"))]
+        assert "\n".join(lines) == expected, (path, expected, lines)
+    print(f"Verified {len(programs)} interpreted examples in Chrome")
+
+
 def main():
     directory = Path(__file__).resolve().parents[2] / "site/dist"
     assert (directory / "tutorial/index.html").exists(), "Build the site first"
@@ -136,6 +187,9 @@ def main():
         page.goto("/tutorial/#/web/03-order.kv")
         order(page)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        page.set_viewport_size({"width": 1280, "height": 800})
+        loop(page)
+        interpreted_examples(page)
         assert not errors, errors
         browser.close()
         server.shutdown()

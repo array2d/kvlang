@@ -52,32 +52,11 @@ uint8_t *browser_value(const uint8_t *path, uint32_t length) {
     return values + offset + KVSPACE_XVALUE_HEAD_LEN;
 }
 
-static KVLangRuntime runtime = { .kvspace = &store };
 
-__attribute__((export_name("run")))
-uint64_t run(uint64_t first) {
-    const char key[] = "/vthread/‥nextvid";
-    uint64_t *counter = (uint64_t *)browser_value((const uint8_t *)key, sizeof key - 1);
-    *counter = first;
-    uint64_t identifier;
-    if (reservevthread(&store, counter, &identifier) || setvthreadstatus(&store, identifier, "running"))
-        __builtin_trap();
-    return identifier;
+int kvspaceReadResource(void *handle, const void *key, uint64_t length, const kvspace_anchor_t *anchor,
+                        kvspace_key_format_t format, kvspace_resource_t *resource,
+                        void *buffer, uint64_t capacity, uint64_t *out_length) {
+    return KVSPACE_MISSING;
 }
 
-__attribute__((export_name("pause")))
-int browser_pause(uint64_t identifier) {
-    int status = setvthreadstatus(&store, identifier, "paused");
-    return status ? status : yieldvthread(&runtime, identifier);
-}
-
-__attribute__((export_name("resume")))
-int browser_resume(uint64_t identifier) {
-    int status = claimvthread(&runtime, identifier);
-    return status ? status : setvthreadstatus(&store, identifier, "running");
-}
-
-__attribute__((export_name("fail")))
-int browser_fail(uint64_t identifier) {
-    return setvthreadstatus(&store, identifier, "error");
-}
+KVLangRuntime browser_runtime = {.kvspace = &store};

@@ -5,6 +5,7 @@ import { turntable } from "./turntable";
 type Translation = { en: string; zh: string };
 type Preview = {
   runtime?: "wasm32";
+  dependencies?: string[];
   featured?: boolean;
   pending?: boolean;
   entry?: string;
@@ -23,7 +24,10 @@ type Preview = {
 };
 
 const language = document.documentElement.lang.startsWith("zh") ? "zh" : "en";
-const previews = new Map<string, Preview>(Object.entries(JSON.parse(document.getElementById("previews")!.textContent!)));
+const data: {libraries: Record<string, string>; previews: Record<string, Preview>} =
+  JSON.parse(document.getElementById("previews")!.textContent!);
+const previews = new Map(Object.entries(data.previews));
+const libraries = data.libraries;
 export const featured = Array.from(previews.values()).find(preview => preview.featured)?.entry;
 
 export function previewFor(path: string): Preview {
@@ -99,7 +103,7 @@ export function showPreview(file: {path: string; source: string; preview: Previe
   clearPreview();
   preview.scrollTop = 0;
   if (kind === "wasm32") {
-    openPlayground(file.source);
+    openPlayground(file.source, data.dependencies?.map(path => libraries[path]));
   } else if (kind === "video") {
     const video = document.createElement("video");
     video.preload = "none";

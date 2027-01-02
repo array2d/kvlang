@@ -1,20 +1,9 @@
 import runtimeUrl from "./target/wasm32-wasip1/release/kvlang.wasm?url";
 
-type Runtime = WebAssembly.Exports & {
-  memory: WebAssembly.Memory;
-  reserve(length: number): number;
-  build(): number;
-  result(): number;
-  length(): number;
-  inspect(all: number): void;
-  run(first: bigint): bigint;
-  pause(identifier: bigint): number;
-  resume(identifier: bigint): number;
-  fail(identifier: bigint): number;
-};
+import { build } from "./runtime";
 
 export type Key = {path: string; langtype: string; bytes: number; value: string};
-export type Status = "running" | "paused" | "error";
+export type Status = "running" | "paused" | "done" | "error";
 export type Update = {keys: Key[]; written: Set<string>; status: Status; error?: string};
 export type Execution = {
   identifier: bigint;
@@ -72,105 +61,88 @@ function documentImports(root: ShadowRoot, signal: AbortSignal, dispatch: (name:
   };
 }
 
-function systemImports(memory: () => ArrayBuffer, report: (text: string) => void) {
-  const unavailable = () => 8;
-  return {
-    random_get(start: number, length: number) {
-      crypto.getRandomValues(new Uint8Array(memory(), start, length));
-      return 0;
-    },
-    clock_time_get(clock: number, _precision: bigint, address: number) {
-      const time = clock === 0 ? BigInt(Date.now()) * 1000000n : BigInt(Math.floor(performance.now() * 1000000));
-      new DataView(memory()).setBigUint64(address, time, true);
-      return 0;
-    },
-    environ_sizes_get(count: number, bytes: number) {
-      const view = new DataView(memory());
-      view.setUint32(count, 0, true);
-      view.setUint32(bytes, 0, true);
-      return 0;
-    },
-    environ_get: () => 0,
-    fd_write(descriptor: number, segments: number, count: number, result: number) {
-      if (descriptor !== 2) return unavailable();
-      const view = new DataView(memory());
-      let total = 0;
-      for (let index = 0; index < count; index++) {
-        const start = view.getUint32(segments + 8 * index, true);
-        const size = view.getUint32(segments + 8 * index + 4, true);
-        report(decoder.decode(new Uint8Array(view.buffer, start, size)));
-        total += size;
-      }
-      view.setUint32(result, total, true);
-      return 0;
-    },
-    fd_close: unavailable, fd_fdstat_get: unavailable, fd_filestat_get: unavailable,
-    fd_filestat_set_size: unavailable, fd_prestat_get: unavailable, fd_prestat_dir_name: unavailable,
-    fd_read: unavailable, fd_seek: unavailable, path_open: unavailable,
-    proc_exit(status: number) { throw new Error("WebAssembly exit " + status); },
-  };
-}
-
-export async function run(source: string, host: HTMLElement, first: bigint, update: (state: Update) => void): Promise<Execution> {
+export async function run(source: string, host: HTMLElement, first: bigint,
+                          libraries: string[] | undefined, update: (state: Update) => void): Promise<Execution> {
   compiler ??= WebAssembly.compileStreaming(fetch(runtimeUrl));
   const module = await compiler;
   const root = host.shadowRoot!;
   const listeners = new AbortController();
-  let runtime: Runtime;
-  let diagnostics = "";
+  const output = document.createElement("pre");
+  const {runtime, identifier, result, diagnostic} = build(module, source, first,
+    documentImports(root, listeners.signal, dispatch), libraries, text => output.append(text));
   let status: Status = "running";
   let written = new Set<string>();
-  const instance = await WebAssembly.instantiate(module, {
-    browser: documentImports(root, listeners.signal, dispatch),
-    wasi_snapshot_preview1: systemImports(() => runtime.memory.buffer, text => { diagnostics += text; }),
-  });
-  runtime = instance.exports as Runtime;
-  function result() {
-    return new Uint8Array(runtime.memory.buffer, runtime.result(), runtime.length());
-  }
-  const bytes = new TextEncoder().encode(source);
-  const input = runtime.reserve(bytes.length);
-  new Uint8Array(runtime.memory.buffer, input, bytes.length).set(bytes);
-  if (!runtime.build()) throw new Error(diagnostics.trim() || decoder.decode(result()));
-  const program = await WebAssembly.compile(result());
-  const literal = Object.fromEntries(WebAssembly.Module.imports(program)
-    .filter(item => item.module === "literal").map(item => [item.name, new WebAssembly.Global({value: "externref"}, item.name)]));
-  const application = await WebAssembly.instantiate(program, {
-    runtime: {...runtime, written: (path: string) => written.add(path)}, literal,
-  });
-  const identifier = runtime.run(first);
+  let animation = 0;
+  let application: WebAssembly.Instance;
+
   function refresh(all: boolean, error?: string) {
     runtime.inspect(Number(all));
     const keys: Key[] = JSON.parse(decoder.decode(result()));
     const state = keys.find(row => row.path === "/vthread/@uint64:" + identifier + "/‥status")!;
     status = state.value as Status;
-    host.inert = status !== "running";
+    host.inert = !libraries && status !== "running";
     update({keys, written, status, error});
     written = new Set();
   }
+
+  function fail(error: unknown) {
+    runtime.fail(identifier);
+    listeners.abort();
+    refresh(true, error instanceof Error ? error.message : String(error));
+  }
+
   function dispatch(handler: string, step?: bigint) {
     if (status !== "running") return;
     try {
       (application.exports[handler] as CallableFunction)(step);
     } catch (error) {
-      runtime.fail(identifier);
-      listeners.abort();
-      refresh(true, String(error));
+      fail(error);
       return;
     }
     refresh(step === undefined);
   }
+
+  function advance() {
+    let code: number;
+    try {
+      code = runtime.advance(identifier, 256);
+      if (code < 0) throw new Error(diagnostic());
+      if (!code) animation = requestAnimationFrame(advance);
+    } catch (error) {
+      fail(error);
+      return;
+    }
+    refresh(code === 1);
+  }
+
   function control(action: "pause" | "resume") {
     const result = runtime[action](identifier);
     if (result) throw new Error("vid " + identifier + " " + action + " failed (" + result + ")");
+    if (libraries) {
+      cancelAnimationFrame(animation);
+      if (action === "resume") animation = requestAnimationFrame(advance);
+    }
     written.add("/vthread/@uint64:" + identifier + "/‥status");
-    refresh(false);
+    refresh(Boolean(libraries) && action === "pause");
   }
-  dispatch("page/mount");
+
+  if (libraries) {
+    root.replaceChildren(output);
+    refresh(true);
+    animation = requestAnimationFrame(advance);
+  } else {
+    const program = await WebAssembly.compile(result());
+    const literal = Object.fromEntries(WebAssembly.Module.imports(program)
+      .filter(item => item.module === "literal").map(item => [item.name, new WebAssembly.Global({value: "externref"}, item.name)]));
+    application = await WebAssembly.instantiate(program, {
+      runtime: {...runtime, written: (path: string) => written.add(path)}, literal,
+    });
+    dispatch("page/mount");
+  }
   return {
     identifier,
     pause: () => control("pause"),
     resume: () => control("resume"),
-    close() { listeners.abort(); root.replaceChildren(); },
+    close() { cancelAnimationFrame(animation); listeners.abort(); root.replaceChildren(); },
   };
 }

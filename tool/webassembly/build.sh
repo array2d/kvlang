@@ -28,5 +28,16 @@ print(next(Path(package["manifest_path"]).parents[2] for package in json.load(sy
 ')
 export KVSPACE_SOURCE
 export KVLANG_XVALUE_SOURCE="$PWD/$1"
+native="$output/native"
+cmake -S "$KVSPACE_SOURCE" -B "$native/kvspace" -DBUILD_TESTING=OFF \
+    -DKVSPACE_blockmalloc_INCLUDE_DIRECTORY="$WASI_SYSROOT/include" \
+    -DKVSPACE_nestedslotboxmalloc_INCLUDE_DIRECTORY="$WASI_SYSROOT/include"
+cmake --build "$native/kvspace" --target kvspace --parallel
+cmake -S "$KVLANG_XVALUE_SOURCE" -B "$native/kvlangxvalue" -DBUILD_TESTING=OFF -DKVLANG_XVALUE_BUILD_KVI=OFF \
+    -DKVLANG_KVSPACE_INCLUDE_DIRECTORY="$KVSPACE_SOURCE/include" -DKVLANG_KVSPACE_LIB_DIRECTORY="$native/kvspace"
+cmake --build "$native/kvlangxvalue" --target kvlang_xvalue --parallel
+RUSTFLAGS="-Lnative=$native/kvspace -Lnative=$native/kvlangxvalue/lib -Clink-arg=-Wl,-rpath,$native/kvspace -Clink-arg=-Wl,-rpath,$native/kvlangxvalue/lib" \
+    cargo build --locked --manifest-path rwkernellayout/Cargo.toml --target-dir "$native" --bin rwkernellayout
+export RWKERNEL_LAYOUT_EXECUTABLE="$native/debug/rwkernellayout"
 cargo build --release --target wasm32-wasip1 --locked --manifest-path "$manifest" \
     --config 'target.wasm32-wasip1.kvspace.rustc-link-lib=[]'
