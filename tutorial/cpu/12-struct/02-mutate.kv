@@ -11,8 +11,8 @@ def P/ {
 def test() -> () {
 	p/:P/ = {x=1 y=2}
 	a:int64, b:int64 = p/x, p/y
-	println("before x=", a, " y=", b) -> ()
+	println("before x=", a, " y=", b)
 	p/x = 5
 	c:int64, d:int64 = p/x, p/y
-	println("after x=", c, " y=", d) -> ()
+	println("after x=", c, " y=", d)
 }

@@ -13,31 +13,31 @@ lib string/ {
 		*r = string/_find(*s, *sub) != -1
 	}
 	def startswith(*[]char/utf32 #s, *[]char/utf32 #pre) -> (*bool #r) {
-		string/_len(*s) -> (sl:int64)
-		string/_len(*pre) -> (pl:int64)
+		sl:int64 = string/_len(*s)
+		pl:int64 = string/_len(*pre)
 		if (pl > sl) {
 			*r = false
 		} else {
-			string/_slice(*s, 0, pl) -> (prefix:[]char/utf32)
+			prefix:[]char/utf32 = string/_slice(*s, 0, pl)
 			*r = string/_cmp(prefix, *pre) == 0
 		}
 	}
 	def endswith(*[]char/utf32 #s, *[]char/utf32 #suf) -> (*bool #r) {
-		string/_len(*s) -> (sl:int64)
-		string/_len(*suf) -> (fl:int64)
+		sl:int64 = string/_len(*s)
+		fl:int64 = string/_len(*suf)
 		if (fl > sl) {
 			*r = false
 		} else {
 			lo:int64 = sl - fl
-			string/_slice(*s, lo, sl) -> (tail:[]char/utf32)
+			tail:[]char/utf32 = string/_slice(*s, lo, sl)
 			*r = string/_cmp(tail, *suf) == 0
 		}
 	}
 	// eqfold(a, b) -> r：忽略 ASCII 大小写相等（Go EqualFold / Rust
 	// eq_ignore_ascii_case）
 	def eqfold(*[]char/utf32 #a, *[]char/utf32 #b) -> (*bool #r) {
-		string/upper(*a) -> (ua:[]char/utf32)
-		string/upper(*b) -> (ub:[]char/utf32)
+		ua:[]char/utf32 = string/upper(*a)
+		ub:[]char/utf32 = string/upper(*b)
 		*r = string/_cmp(ua, ub) == 0
 	}
 
@@ -45,8 +45,8 @@ lib string/ {
 		*value = 0
 		*valid = false
 		if (*base < 2 || *base > 36) { return }
-		string/_len(*text) -> (length:int64)
-		string/startswith(*text, "-") -> (negative:bool)
+		length:int64 = string/_len(*text)
+		negative:bool = string/startswith(*text, "-")
 		index:int64 = 0
 		if (negative || string/startswith(*text, "+")) { index = 1 }
 		if (index == length) { return }
@@ -54,8 +54,8 @@ lib string/ {
 		if (negative) { minimum = minimum - 1 }
 		accumulator:int64 = 0
 		while (index < length) {
-			string/_slice(*text, index, index + 1) -> (character:[]char/utf32)
-			string/_find("0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ", character) -> (digit:int64)
+			character:[]char/utf32 = string/_slice(*text, index, index + 1)
+			digit:int64 = string/_find("0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ", character)
 			if (digit >= 36) { digit = digit - 26 }
 			if (digit < 0 || digit >= *base) { return }
 			if (accumulator < (minimum + digit) ÷ *base) { return }
@@ -70,16 +70,16 @@ lib string/ {
 	// ── 查找与计数 ────────────────────────────────────────────────────
 	// count(s, sub) -> n：sub 不重叠出现次数；sub 空 = len+1（Py/Go/Rust/JS 一致）
 	def count(*[]char/utf32 #s, *[]char/utf32 #sub) -> (*int64 #n) {
-		string/_len(*s) -> (ln:int64)
-		string/_len(*sub) -> (m:int64)
+		ln:int64 = string/_len(*s)
+		m:int64 = string/_len(*sub)
 		matches:int64 = 0
 		if (m == 0) {
 			matches = ln + 1
 		} else {
 			pos:int64 = 0
 			while (pos + m <= ln) {
-				string/_slice(*s, pos, ln) -> (rest:[]char/utf32)
-				string/_find(rest, *sub) -> (i:int64)
+				rest:[]char/utf32 = string/_slice(*s, pos, ln)
+				i:int64 = string/_find(rest, *sub)
 				if (i == -1) {
 					break
 				}
@@ -92,13 +92,13 @@ lib string/ {
 	// rfind(s, sub) -> i：最后一次出现的下标，无则 -1（Py/Rust rfind、Go
 	// LastIndex、C strrchr）
 	def rfind(*[]char/utf32 #s, *[]char/utf32 #sub) -> (*int64 #i) {
-		string/_len(*s) -> (ln:int64)
-		string/_len(*sub) -> (m:int64)
+		ln:int64 = string/_len(*s)
+		m:int64 = string/_len(*sub)
 		*i = -1
 		pos:int64 = 0
 		while (pos + m <= ln) {
-			string/_slice(*s, pos, ln) -> (rest:[]char/utf32)
-			string/_find(rest, *sub) -> (k:int64)
+			rest:[]char/utf32 = string/_slice(*s, pos, ln)
+			k:int64 = string/_find(rest, *sub)
 			if (k == -1) {
 				break
 			}
@@ -108,48 +108,48 @@ lib string/ {
 	}
 
 	def isspaceat(*[]char/utf32 #text, *int64 #index) -> (*bool #result) {
-		string/_ord(string/_char(*text, *index)) -> (point:int64)
+		point:int64 = string/_ord(string/_char(*text, *index))
 		control:bool = (point >= 9 && point <= 13) || point == 133
 		linebreak:bool = point == 8232 || point == 8233
 		space:bool = point == 32 || point == 160 || point == 5760 || point == 8239 || point == 8287 || point == 12288
 		*result = control || linebreak || space || (point >= 8192 && point <= 8202)
 	}
 	def trim(*[]char/utf32 #text) -> (*[]char/utf32 #result) {
-		string/trimend(string/trimstart(*text)) -> (*result)
+		*result = string/trimend(string/trimstart(*text))
 	}
 	def trimstart(*[]char/utf32 #text) -> (*[]char/utf32 #result) {
-		string/_len(*text) -> (length:int64)
+		length:int64 = string/_len(*text)
 		start:int64 = 0
 		while (start < length && string/isspaceat(*text, start)) {
 			start = start + 1
 		}
-		string/_slice(*text, start, length) -> (*result)
+		*result = string/_slice(*text, start, length)
 	}
 	def trimend(*[]char/utf32 #text) -> (*[]char/utf32 #result) {
-		string/_len(*text) -> (end:int64)
+		end:int64 = string/_len(*text)
 		while (end > 0 && string/isspaceat(*text, end - 1)) {
 			end = end - 1
 		}
-		string/_slice(*text, 0, end) -> (*result)
+		*result = string/_slice(*text, 0, end)
 	}
 	// trimprefix(s, pre) -> r：若以 pre 开头则剥除该前缀，否则原样返回（Go TrimPrefix / Python removeprefix / Rust strip_prefix）
 	def trimprefix(*[]char/utf32 #s, *[]char/utf32 #pre) -> (*[]char/utf32 #r) {
-		string/startswith(*s, *pre) -> (ok:bool)
+		ok:bool = string/startswith(*s, *pre)
 		if (ok) {
-			string/_len(*pre) -> (pl:int64)
-			string/_len(*s) -> (sl:int64)
-			string/_slice(*s, pl, sl) -> (*r)
+			pl:int64 = string/_len(*pre)
+			sl:int64 = string/_len(*s)
+			*r = string/_slice(*s, pl, sl)
 		} else {
 			*r = *s
 		}
 	}
 	// trimsuffix(s, suf) -> r：若以 suf 结尾则剥除该后缀，否则原样返回（Go TrimSuffix / Python removesuffix / Rust strip_suffix）
 	def trimsuffix(*[]char/utf32 #s, *[]char/utf32 #suf) -> (*[]char/utf32 #r) {
-		string/endswith(*s, *suf) -> (ok:bool)
+		ok:bool = string/endswith(*s, *suf)
 		if (ok) {
-			string/_len(*suf) -> (fl:int64)
-			string/_len(*s) -> (sl:int64)
-			string/_slice(*s, 0, sl - fl) -> (*r)
+			fl:int64 = string/_len(*suf)
+			sl:int64 = string/_len(*s)
+			*r = string/_slice(*s, 0, sl - fl)
 		} else {
 			*r = *s
 		}
@@ -164,7 +164,7 @@ lib string/ {
 			while (string/_len(prefix) < need) {
 				prefix = prefix + *pad
 			}
-			string/_slice(prefix, 0, need) -> (padding:[]char/utf32)
+			padding:[]char/utf32 = string/_slice(prefix, 0, need)
 			*r = padding + *s
 		} else {
 			*r = *s
@@ -179,7 +179,7 @@ lib string/ {
 			while (string/_len(suffix) < need) {
 				suffix = suffix + *pad
 			}
-			string/_slice(suffix, 0, need) -> (padding:[]char/utf32)
+			padding:[]char/utf32 = string/_slice(suffix, 0, need)
 			*r = *s + padding
 		} else {
 			*r = *s
@@ -195,8 +195,8 @@ lib string/ {
 	              *'[int64]'[]char/utf32 #parts, *int64 #k) {
 		*parts/ = {}
 		count:int64 = 0
-		string/_len(*s) -> (length:int64)
-		string/_len(*sep) -> (width:int64)
+		length:int64 = string/_len(*s)
+		width:int64 = string/_len(*sep)
 		start:int64 = 0
 		while (*n != 0 && (start < length || (start == length && width > 0))) {
 			end:int64 = length
@@ -204,12 +204,12 @@ lib string/ {
 				if (width == 0) {
 					end = start + 1
 				} else {
-					string/_slice(*s, start, length) -> (rest:[]char/utf32)
-					string/_find(rest, *sep) -> (offset:int64)
+					rest:[]char/utf32 = string/_slice(*s, start, length)
+					offset:int64 = string/_find(rest, *sep)
 					if (offset >= 0) { end = start + offset }
 				}
 			}
-			string/_slice(*s, start, end) -> ((*parts)/{count})
+			(*parts)/{count} = string/_slice(*s, start, end)
 			count = count + 1
 			start = end + width
 		}
@@ -219,7 +219,7 @@ lib string/ {
 	// Rust split）
 	def split(*[]char/utf32 #s, *[]char/utf32 #sep) -> (
 	             *'[int64]'[]char/utf32 #parts, *int64 #k) {
-		string/splitn(*s, *sep, -1) -> (*parts/, *k)
+		(*parts/, *k) = string/splitn(*s, *sep, -1)
 	}
 	// lines(s) -> (parts, k) ：按 \n 切行，行尾 \r 剥除，末尾空行丢弃（Go Lines
 	// / Rust lines）
@@ -227,24 +227,24 @@ lib string/ {
 	             *'[int64]'[]char/utf32 #parts, *int64 #k) {
 		*parts/ = {}
 		count:int64 = 0
-		string/_len(*s) -> (ln:int64)
+		ln:int64 = string/_len(*s)
 		pos:int64 = 0
 		while (pos < ln) {
-			string/_slice(*s, pos, ln) -> (rest:[]char/utf32)
-			string/_find(rest, "\n") -> (j:int64)
+			rest:[]char/utf32 = string/_slice(*s, pos, ln)
+			j:int64 = string/_find(rest, "\n")
 			line:[]char/utf32 = rest
 			if (j != -1) {
-				string/_slice(*s, pos, pos + j) -> (line2:[]char/utf32)
+				line2:[]char/utf32 = string/_slice(*s, pos, pos + j)
 				line = line2
 				pos = pos + j + 1
 			} else {
 				pos = ln
 			}
-			string/_len(line) -> (llen:int64)
+			llen:int64 = string/_len(line)
 			if (llen > 0) {
-				string/_slice(line, llen - 1, llen) -> (last:[]char/utf32)
+				last:[]char/utf32 = string/_slice(line, llen - 1, llen)
 				if (string/_cmp(last, "\r") == 0) {
-					string/_slice(line, 0, llen - 1) -> (line3:[]char/utf32)
+					line3:[]char/utf32 = string/_slice(line, 0, llen - 1)
 					line = line3
 				}
 			}
@@ -255,14 +255,14 @@ lib string/ {
 	}
 	def fields(*[]char/utf32 #text) -> (*'[int64]'[]char/utf32 #parts, *int64 #count) {
 		*parts/ = {}
-		string/_len(*text) -> (length:int64)
+		length:int64 = string/_len(*text)
 		start:int64 = 0
 		index:int64 = 0
 		size:int64 = 0
 		while (index <= length) {
 			if (index == length || string/isspaceat(*text, index)) {
 				if (start < index) {
-					string/_slice(*text, start, index) -> ((*parts)/{size})
+					(*parts)/{size} = string/_slice(*text, start, index)
 					size = size + 1
 				}
 				start = index + 1
@@ -287,16 +287,16 @@ lib string/ {
 	// 空同 Go 语义）
 	def cut(*[]char/utf32 #s, *[]char/utf32 #sep) -> (
 	            *[]char/utf32 #before, *[]char/utf32 #after, *bool #found) {
-		string/_find(*s, *sep) -> (j:int64)
-		string/_len(*sep) -> (m:int64)
-		string/_len(*s) -> (ln:int64)
+		j:int64 = string/_find(*s, *sep)
+		m:int64 = string/_len(*sep)
+		ln:int64 = string/_len(*s)
 		if (j == -1) {
 			*before = *s
 			*after = ""
 			*found = false
 		} else {
-			string/_slice(*s, 0, j) -> (*before)
-			string/_slice(*s, j + m, ln) -> (*after)
+			*before = string/_slice(*s, 0, j)
+			*after = string/_slice(*s, j + m, ln)
 			*found = true
 		}
 	}
@@ -307,8 +307,8 @@ lib string/ {
 	// old 空 = 在每个码点边界插入 new（Py/Go/Rust/JS 一致）；k = 实际替换处数
 	def replacen(*[]char/utf32 #s, *[]char/utf32 #old, *[]char/utf32 #new,
 	                *int64 #limit) -> (*[]char/utf32 #out, *int64 #k) {
-		string/_len(*s) -> (ln:int64)
-		string/_len(*old) -> (m:int64)
+		ln:int64 = string/_len(*s)
+		m:int64 = string/_len(*old)
 		result:[]char/utf32 = ""
 		matches:int64 = 0
 		if (m == 0) {
@@ -320,13 +320,13 @@ lib string/ {
 				result = result + *new
 				matches = matches + 1
 				if (i < ln) {
-					string/_slice(*s, i, i + 1) -> (c:[]char/utf32)
+					c:[]char/utf32 = string/_slice(*s, i, i + 1)
 					result = result + c
 				}
 				i = i + 1
 			}
 			if (i < ln) {
-				string/_slice(*s, i, ln) -> (tail:[]char/utf32)
+				tail:[]char/utf32 = string/_slice(*s, i, ln)
 				result = result + tail
 			}
 		} else {
@@ -335,18 +335,18 @@ lib string/ {
 				if (*limit >= 0 && matches >= *limit) {
 					break
 				}
-				string/_slice(*s, pos, ln) -> (rest:[]char/utf32)
-				string/_find(rest, *old) -> (j:int64)
+				rest:[]char/utf32 = string/_slice(*s, pos, ln)
+				j:int64 = string/_find(rest, *old)
 				if (j == -1) {
 					break
 				}
-				string/_slice(*s, pos, pos + j) -> (seg:[]char/utf32)
+				seg:[]char/utf32 = string/_slice(*s, pos, pos + j)
 				result = result + seg
 				result = result + *new
 				matches = matches + 1
 				pos = pos + j + m
 			}
-			string/_slice(*s, pos, ln) -> (tail)
+			tail = string/_slice(*s, pos, ln)
 			result = result + tail
 		}
 		*out = result
@@ -356,16 +356,16 @@ lib string/ {
 	// Rust replace）
 	def replace(*[]char/utf32 #s, *[]char/utf32 #old,
 	               *[]char/utf32 #new) -> (*[]char/utf32 #out, *int64 #k) {
-		string/replacen(*s, *old, *new, -1) -> (*out, *k)
+		(*out, *k) = string/replacen(*s, *old, *new, -1)
 	}
 
 	// ── 变换 ──────────────────────────────────────────────────────────
 	def reverse(*[]char/utf32 #s) -> (*[]char/utf32 #r) {
-		string/_len(*s) -> (n:int64)
+		n:int64 = string/_len(*s)
 		result:[]char/utf32 = ""
 		i:int64 = n - 1
 		while (i >= 0) {
-			string/_slice(*s, i, i + 1) -> (c:[]char/utf32)
+			c:[]char/utf32 = string/_slice(*s, i, i + 1)
 			result = result + c
 			i = i - 1
 		}
@@ -382,13 +382,13 @@ lib string/ {
 	}
 	def upper(*[]char/utf32 #s) -> (*[]char/utf32 #r) {
 		result:[]char/utf32 = ""
-		string/_len(*s) -> (n:int64)
+		n:int64 = string/_len(*s)
 		i:int64 = 0
 		while (i < n) {
-			string/_slice(*s, i, i + 1) -> (c:[]char/utf32)
-			string/_find("abcdefghijklmnopqrstuvwxyz", c) -> (idx:int64)
+			c:[]char/utf32 = string/_slice(*s, i, i + 1)
+			idx:int64 = string/_find("abcdefghijklmnopqrstuvwxyz", c)
 			if (idx != -1) {
-				string/_slice("ABCDEFGHIJKLMNOPQRSTUVWXYZ", idx, idx + 1) -> (uc:[]char/utf32)
+				uc:[]char/utf32 = string/_slice("ABCDEFGHIJKLMNOPQRSTUVWXYZ", idx, idx + 1)
 				result = result + uc
 			} else {
 				result = result + c
@@ -399,13 +399,13 @@ lib string/ {
 	}
 	def lower(*[]char/utf32 #s) -> (*[]char/utf32 #r) {
 		result:[]char/utf32 = ""
-		string/_len(*s) -> (n:int64)
+		n:int64 = string/_len(*s)
 		i:int64 = 0
 		while (i < n) {
-			string/_slice(*s, i, i + 1) -> (c:[]char/utf32)
-			string/_find("ABCDEFGHIJKLMNOPQRSTUVWXYZ", c) -> (idx:int64)
+			c:[]char/utf32 = string/_slice(*s, i, i + 1)
+			idx:int64 = string/_find("ABCDEFGHIJKLMNOPQRSTUVWXYZ", c)
 			if (idx != -1) {
-				string/_slice("abcdefghijklmnopqrstuvwxyz", idx, idx + 1) -> (lc:[]char/utf32)
+				lc:[]char/utf32 = string/_slice("abcdefghijklmnopqrstuvwxyz", idx, idx + 1)
 				result = result + lc
 			} else {
 				result = result + c
@@ -416,32 +416,32 @@ lib string/ {
 	}
 	// capitalize(s) -> r：首字母大写、其余小写（Python capitalize）
 	def capitalize(*[]char/utf32 #s) -> (*[]char/utf32 #r) {
-		string/_len(*s) -> (ln:int64)
+		ln:int64 = string/_len(*s)
 		if (ln == 0) {
 			*r = ""
 		} else {
-			string/_slice(*s, 0, 1) -> (c0:[]char/utf32)
-			string/_slice(*s, 1, ln) -> (rest:[]char/utf32)
-			string/upper(c0) -> (uc:[]char/utf32)
-			string/lower(rest) -> (lr:[]char/utf32)
-			string/_concat(uc, lr) -> (*r)
+			c0:[]char/utf32 = string/_slice(*s, 0, 1)
+			rest:[]char/utf32 = string/_slice(*s, 1, ln)
+			uc:[]char/utf32 = string/upper(c0)
+			lr:[]char/utf32 = string/lower(rest)
+			*r = string/_concat(uc, lr)
 		}
 	}
 	// title(s) -> r：每个字母词首字母大写、其余小写（Python title；
 	// 非字母即词边界）
 	def title(*[]char/utf32 #s) -> (*[]char/utf32 #r) {
 		result:[]char/utf32 = ""
-		string/_len(*s) -> (n:int64)
+		n:int64 = string/_len(*s)
 		i:int64 = 0
 		prev:bool = false
 		while (i < n) {
-			string/_slice(*s, i, i + 1) -> (c:[]char/utf32)
-			string/isalpha(c) -> (a:bool)
+			c:[]char/utf32 = string/_slice(*s, i, i + 1)
+			a:bool = string/isalpha(c)
 			if (a) {
 				if (prev) {
-					string/lower(c) -> (x:[]char/utf32)
+					x:[]char/utf32 = string/lower(c)
 				} else {
-					string/upper(c) -> (x)
+					x = string/upper(c)
 				}
 				prev = true
 			} else {
@@ -456,12 +456,12 @@ lib string/ {
 	// swapcase(s) -> r：字母大小写互换（Python swapcase）
 	def swapcase(*[]char/utf32 #s) -> (*[]char/utf32 #r) {
 		result:[]char/utf32 = ""
-		string/_len(*s) -> (n:int64)
+		n:int64 = string/_len(*s)
 		i:int64 = 0
 		while (i < n) {
-			string/_slice(*s, i, i + 1) -> (c:[]char/utf32)
-			string/upper(c) -> (u:[]char/utf32)
-			string/lower(c) -> (l:[]char/utf32)
+			c:[]char/utf32 = string/_slice(*s, i, i + 1)
+			u:[]char/utf32 = string/upper(c)
+			l:[]char/utf32 = string/lower(c)
 			if (string/_cmp(u, c) == 0) {
 				result = result + l
 			} else {
@@ -474,12 +474,12 @@ lib string/ {
 
 	// allinset(s, set) -> r：s 非空且每个码点都在 set 中（各 is* 的分类原语）
 	def allinset(*[]char/utf32 #s, *[]char/utf32 #set) -> (*bool #r) {
-		string/_len(*s) -> (n:int64)
+		n:int64 = string/_len(*s)
 		*r = n > 0
 		i:int64 = 0
 		while (i < n) {
-			string/_slice(*s, i, i + 1) -> (c:[]char/utf32)
-			string/_find(*set, c) -> (k:int64)
+			c:[]char/utf32 = string/_slice(*s, i, i + 1)
+			k:int64 = string/_find(*set, c)
 			if (k == -1) {
 				*r = false
 				break
@@ -489,17 +489,17 @@ lib string/ {
 	}
 	def isalpha(*[]char/utf32 #s) -> (*bool #r) {
 		set:[]char/utf32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
-		string/allinset(*s, set) -> (*r)
+		*r = string/allinset(*s, set)
 	}
 	def isdigit(*[]char/utf32 #s) -> (*bool #r) {
-		string/allinset(*s, "0123456789") -> (*r)
+		*r = string/allinset(*s, "0123456789")
 	}
 	def isalnum(*[]char/utf32 #s) -> (*bool #r) {
 		set:[]char/utf32 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
-		string/allinset(*s, set) -> (*r)
+		*r = string/allinset(*s, set)
 	}
 	def isxdigit(*[]char/utf32 #s) -> (*bool #r) {
-		string/allinset(*s, "0123456789abcdefABCDEF") -> (*r)
+		*r = string/allinset(*s, "0123456789abcdefABCDEF")
 	}
 	def isspace(*[]char/utf32 #text) -> (*bool #result) {
 		*result = !string/empty(*text) && string/empty(string/trimstart(*text))
@@ -508,12 +508,12 @@ lib string/ {
 	def isupper(*[]char/utf32 #s) -> (*bool #r) {
 		up:bool = false
 		bad:bool = false
-		string/_len(*s) -> (n:int64)
+		n:int64 = string/_len(*s)
 		i:int64 = 0
 		while (i < n) {
-			string/_slice(*s, i, i + 1) -> (c:[]char/utf32)
-			string/_find("ABCDEFGHIJKLMNOPQRSTUVWXYZ", c) -> (u:int64)
-			string/_find("abcdefghijklmnopqrstuvwxyz", c) -> (l:int64)
+			c:[]char/utf32 = string/_slice(*s, i, i + 1)
+			u:int64 = string/_find("ABCDEFGHIJKLMNOPQRSTUVWXYZ", c)
+			l:int64 = string/_find("abcdefghijklmnopqrstuvwxyz", c)
 			if (u != -1) {
 				up = true
 			}
@@ -528,12 +528,12 @@ lib string/ {
 	def islower(*[]char/utf32 #s) -> (*bool #r) {
 		lo:bool = false
 		bad:bool = false
-		string/_len(*s) -> (n:int64)
+		n:int64 = string/_len(*s)
 		i:int64 = 0
 		while (i < n) {
-			string/_slice(*s, i, i + 1) -> (c:[]char/utf32)
-			string/_find("abcdefghijklmnopqrstuvwxyz", c) -> (l:int64)
-			string/_find("ABCDEFGHIJKLMNOPQRSTUVWXYZ", c) -> (u:int64)
+			c:[]char/utf32 = string/_slice(*s, i, i + 1)
+			l:int64 = string/_find("abcdefghijklmnopqrstuvwxyz", c)
+			u:int64 = string/_find("ABCDEFGHIJKLMNOPQRSTUVWXYZ", c)
 			if (l != -1) {
 				lo = true
 			}
@@ -548,13 +548,13 @@ lib string/ {
 	// 中非字母数字）
 	def ispunct(*[]char/utf32 #s) -> (*bool #r) {
 		al:[]char/utf32 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
-		string/_len(*s) -> (n:int64)
+		n:int64 = string/_len(*s)
 		*r = n > 0
 		i:int64 = 0
 		while (i < n) {
-			string/_slice(*s, i, i + 1) -> (c:[]char/utf32)
-			string/_ord(c) -> (o:int64)
-			string/_find(al, c) -> (a:int64)
+			c:[]char/utf32 = string/_slice(*s, i, i + 1)
+			o:int64 = string/_ord(c)
+			a:int64 = string/_find(al, c)
 			if (o < 33 || o > 126 || a != -1) {
 				*r = false
 				break
@@ -571,11 +571,11 @@ lib string/ {
 		kana:bool = false
 		hangul:bool = false
 		latin:bool = false
-		string/_len(*s) -> (n:int64)
+		n:int64 = string/_len(*s)
 		i:int64 = 0
 		while (i < n) {
-			string/_char(*s, i) -> (c:char/utf32)
-			string/_ord(c) -> (o:int64)
+			c:char/utf32 = string/_char(*s, i)
+			o:int64 = string/_ord(c)
 			if (o >= 12352) { if (o <= 12543) { kana = true } }     // 平/片假名
 			if (o >= 19968) { if (o <= 40959) { han = true } }      // 汉字
 			if (o >= 44032) { if (o <= 55215) { hangul = true } }   // 谚文

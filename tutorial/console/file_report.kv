@@ -1,8 +1,8 @@
 lib console/ {
     def file_report(*'[int64]'[]char/utf32 #arguments) -> (*uint8 #exitcode) {
-        kvspace/_listlen(*arguments/) -> (count:int64)
+        count:int64 = kvspace/_listlen(*arguments/)
         if (count == 0) {
-            stdio/printerrorln("usage: file_report PATH ...") -> ()
+            stdio/printerrorln("usage: file_report PATH ...")
             *exitcode = 2
             return
         }
@@ -10,12 +10,12 @@ lib console/ {
         index:int64 = 0
         while (index < count) {
             path:[]char/utf32 = (*arguments)/{index}
-            networld/fs/_size(path) -> (size:int64)
+            size:int64 = networld/fs/_size(path)
             if (size < 0) {
-                stdio/printerror("file_report: cannot get file size for \"", path, "\"\n") -> ()
+                stdio/printerror("file_report: cannot get file size for \"", path, "\"\n")
                 *exitcode = 1
             } else {
-                println(size, path) -> ()
+                println(size, path)
             }
             index = index + 1
         }

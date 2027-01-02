@@ -15,7 +15,7 @@ def inplace_resume() -> (*int64 #result) {
 	x:int64 = 1
 	x = x + 1
 	*result = x
-	println(x) -> ()
+	println(x)
 }
 
-inplace_resume() -> (/resume/y:int64)
+/resume/y:int64 = inplace_resume()

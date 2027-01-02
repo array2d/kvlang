@@ -18,13 +18,13 @@ def tailrec_fact(*int64 #N, *int64 #acc) -> (*int64 #r) {
 		acc1:int64 = *acc × *N
 		acc1_m:int64 = *acc × *N
 		n1:int64 = *N - 1
-		tailrec_fact(n1, acc1) -> (*r)
+		*r = tailrec_fact(n1, acc1)
 	}
 }
 
 sum_while(100) -> (s:int64)
-println("sum =", s) -> ()
-tailrec_fact(10, 1) -> (f:int64)
-println("fact =", f) -> ()
+println("sum =", s)
+f:int64 = tailrec_fact(10, 1)
+println("fact =", f)
 /last_tco_sum:int64 = s
 /last_tco_fact:int64 = f

@@ -13,10 +13,10 @@ def own() -> (*int64 #t) {
 }
 def test() -> () {
     v:int64 = 3
-    inc(v) -> (r:int64)
-    println("inc r=", r, " v=", v) -> ()
+    r:int64 = inc(v)
+    println("inc r=", r, " v=", v)
     bump() -> (v)
-    println("bump v=", v) -> ()
+    println("bump v=", v)
     own() -> (v)
-    println("own v=", v) -> ()
+    println("own v=", v)
 }

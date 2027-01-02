@@ -5,7 +5,7 @@
 //   2
 def missing() -> () {
 	a:[]int64 = [3, 0, 1]
-	ndarray/_numel(a) -> (n:int64)
+	n:int64 = ndarray/_numel(a)
 	s:int64 = 0
 	i:int64 = 0
 	while (i < n) {
@@ -19,10 +19,10 @@ def missing() -> () {
 	expected:int64 = total ÷ 2
 	expected_m:int64 = total ÷ 2
 	result:int64 = expected - s
-	println(result) -> ()
+	println(result)
 }
 
 def test() -> () {
 
-	missing() -> ()
+	missing()
 }

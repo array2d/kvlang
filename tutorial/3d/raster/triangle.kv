@@ -9,15 +9,15 @@ lib raster/ {
 
     def shaded(*graphics/Material/ #material) -> () {
         camera/:graphics/Camera/ = {}
-        raster/corners() -> (vertices:[3,6]float32)
-        graphics/draw(camera/, *material/, vertices) -> (color:[+]uint8, depth:[+]float32, renderer:[]char/utf32)
-        stdio/printerrorln(renderer) -> ()
-        print(image/_encodepng(color)) -> ()
+        vertices:[3,6]float32 = raster/corners()
+        (color:[+]uint8, depth:[+]float32, renderer:[]char/utf32) = graphics/draw(camera/, *material/, vertices)
+        stdio/printerrorln(renderer)
+        print(image/_encodepng(color))
     }
 
     def triangle(*'[int64]'[]char/utf32 #arguments) -> () {
-        _assert(kvspace/_listlen(*arguments/) == 2) -> ()
-        graphics/material((*arguments)/0, (*arguments)/1) -> (material/:graphics/Material/)
-        raster/shaded(material/) -> ()
+        _assert(kvspace/_listlen(*arguments/) == 2)
+        material/:graphics/Material/ = graphics/material((*arguments)/0, (*arguments)/1)
+        raster/shaded(material/)
     }
 }

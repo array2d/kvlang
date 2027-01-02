@@ -25,8 +25,8 @@ def is_power(*int64 #n) -> (*int64 #r) {
 
 def test() -> () {
 
-	is_power(16) -> (r1:int64)
-	println(r1) -> ()
-	is_power(18) -> (r2:int64)
-	println(r2) -> ()
+	r1:int64 = is_power(16)
+	println(r1)
+	r2:int64 = is_power(18)
+	println(r2)
 }

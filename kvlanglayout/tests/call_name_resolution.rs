@@ -24,7 +24,7 @@ fn same_package_bare_call_is_rejected() {
     let (_store, mut kv) = fresh_kv("bare");
     let err = compile(
         &mut kv,
-        "lib p/ {\n    def helper_int(*int64 #x) -> (*int64 #r) { *r = *x }\n    def caller() -> (*int64 #r) { helper_int(1) -> (*r) }\n}\n",
+        "lib p/ {\n    def helper_int(*int64 #x) -> (*int64 #r) { *r = *x }\n    def caller() -> (*int64 #r) { *r = helper_int(1) }\n}\n",
     )
     .unwrap_err();
     assert!(err.contains("未定义函数 helper_int"), "{err}");
@@ -36,7 +36,7 @@ fn same_package_qualified_call_is_accepted() {
     let (_store, mut kv) = fresh_kv("qual");
     compile(
         &mut kv,
-        "lib p/ {\n    def helper_int(*int64 #x) -> (*int64 #r) { *r = *x }\n    def caller() -> (*int64 #r) { p/helper_int(1) -> (*r) }\n}\n",
+        "lib p/ {\n    def helper_int(*int64 #x) -> (*int64 #r) { *r = *x }\n    def caller() -> (*int64 #r) { *r = p/helper_int(1) }\n}\n",
     )
     .unwrap();
 }
@@ -46,7 +46,7 @@ fn global_bare_call_is_accepted() {
     let (_store, mut kv) = fresh_kv("global");
     compile(
         &mut kv,
-        "def helper_int(*int64 #x) -> (*int64 #r) { *r = *x }\ndef caller() -> (*int64 #r) { helper_int(1) -> (*r) }\n",
+        "def helper_int(*int64 #x) -> (*int64 #r) { *r = *x }\ndef caller() -> (*int64 #r) { *r = helper_int(1) }\n",
     )
     .unwrap();
 }
@@ -55,7 +55,7 @@ fn global_bare_call_is_accepted() {
 fn calls_use_names_without_the_storage_prefix() {
     let (_store, mut library) = fresh_kv("absolute");
     for name in ["/lib/p/helper", "/lib/helper", "/lib/p/_helper", "/lib/_helper"] {
-        let source = format!("def caller() -> () {{ {name}() -> () }}\n");
+        let source = format!("def caller() -> () {{ {name}() }}\n");
         assert!(kvlanglayout::vet(&source).unwrap_err().contains("去掉 /lib/"));
         assert!(compile(&mut library, &source).unwrap_err().contains("去掉 /lib/"));
     }
@@ -66,7 +66,7 @@ fn global_wins_over_same_package_function() {
     let (_store, mut kv) = fresh_kv("shadow");
     compile(
         &mut kv,
-        "def f(*int64 #x) -> (*int64 #r) { *r = *x }\nlib p/ {\n    def f(*int64 #x) -> (*int64 #r) { *r = *x }\n    def caller() -> (*int64 #r) { f(1) -> (*r) }\n}\n",
+        "def f(*int64 #x) -> (*int64 #r) { *r = *x }\nlib p/ {\n    def f(*int64 #x) -> (*int64 #r) { *r = *x }\n    def caller() -> (*int64 #r) { *r = f(1) }\n}\n",
     )
     .unwrap();
 }
@@ -74,7 +74,7 @@ fn global_wins_over_same_package_function() {
 #[test]
 fn unknown_bare_call_is_rejected() {
     let (_store, mut kv) = fresh_kv("unknown");
-    let err = compile(&mut kv, "def t() -> () {\n    debugger() -> ()\n}\n").unwrap_err();
+    let err = compile(&mut kv, "def t() -> () {\n    debugger()\n}\n").unwrap_err();
     assert!(err.contains("未定义函数 debugger"), "{err}");
     assert!(err.contains("未给出被调函数的完整路径"), "{err}");
 }
@@ -98,7 +98,7 @@ fn architecture_applies_to_definitions_only() {
     for invalid in [
         "def f() -> () { _fill() on gpu }",
         "def f() -> () { value:int64 = _fill() on gpu }",
-        "def f() -> () { _fill() -> (value:int64 on gpu) }",
+        "def f() -> () { value:int64 on gpu = _fill() }",
     ] {
         assert!(kvlanglayout::vet(invalid).is_err(), "{invalid}");
     }

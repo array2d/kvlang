@@ -1,17 +1,17 @@
 lib player/ {
     def listen(*'[int64]'[]char/utf32 #arguments) -> (/device/) {
-        _assert(kvspace/_listlen(*arguments/) == 1) -> ()
-        networld/fs/readbytes((*arguments)/0) -> (wave:[]uint8)
-        music/play(wave) -> (/device/)
+        _assert(kvspace/_listlen(*arguments/) == 1)
+        wave:[]uint8 = networld/fs/readbytes((*arguments)/0)
+        /device/ = music/play(wave)
         while (true) {
             music/playing() -> (/device/, playing:bool)
-            println(playing) -> ()
-            readline() -> (action:[]char/utf32, more:bool)
+            println(playing)
+            (action:[]char/utf32, more:bool) = readline()
             if (!more || string/eq(action, "stop")) { break }
             if (string/eq(action, "pause")) {
                 music/pause() -> (/device/)
             } else {
-                _assert(string/eq(action, "resume")) -> ()
+                _assert(string/eq(action, "resume"))
                 music/resume() -> (/device/)
             }
         }

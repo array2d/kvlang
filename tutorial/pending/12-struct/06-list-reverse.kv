@@ -23,12 +23,12 @@ def test() -> () {
 	n3/:Node/ = {val=30}
 	n2/:Node/ = {val=20 next=vthread/_abskey(n3/)}
 	n1/:Node/ = {val=10 next=vthread/_abskey(n2/)}
-	vthread/_abskey(n1/) -> (h:*/lib/Node/)
-	reverse_list() -> (h:*/lib/Node/, head:*/lib/Node/)
+	h:*/lib/Node/ = vthread/_abskey(n1/)
+	h:*/lib/Node/, head:*/lib/Node/ = reverse_list()
 	cur:*/lib/Node/ = head
 	while (cur != None) {
 		v:int64 = (*cur)/val
-		println(v) -> ()
+		println(v)
 		cur = (*cur)/next
 	}
 }

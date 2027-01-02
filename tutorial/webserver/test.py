@@ -100,17 +100,17 @@ def verify_routes(port):
 def probes(store):
     command(ROOT / "bin/kvlanglayout", "/dev/stdin", store, data=br"""
 def transaction(*'[int64]'[]char/utf32 #arguments) -> () {
-    response/:http/Response/ = http/call("POST", "X-Test: local", (*arguments)/0, "A\0B")
+    http/call("POST", "X-Test: local", (*arguments)/0, "A\0B") -> (response/:http/Response/)
     (value:[]char/utf32, found:bool) = http/header(response/headers, "x-reply")
     println(response/status, response/successful, found, value)
     println(http/text(response/body))
-    result/:http/Response/ = http/callbytes("POST", "X-Test: next", (*arguments)/1, response/body, 5000)
+    http/callbytes("POST", "X-Test: next", (*arguments)/1, response/body, 5000) -> (result/:http/Response/)
     println(result/status, result/successful, result/body)
-    head/:http/Response/ = http/head((*arguments)/1)
+    http/head((*arguments)/1) -> (head/:http/Response/)
     println(head/status, xvalue/_bodylen(head/body))
-    redirection/:http/Response/ = http/get((*arguments)/2)
+    http/get((*arguments)/2) -> (redirection/:http/Response/)
     println(redirection/status, redirection/successful, xvalue/_bodylen(redirection/body))
-    last/:http/Response/ = http/postjson((*arguments)/1, "{}")
+    http/postjson((*arguments)/1, "{}") -> (last/:http/Response/)
     println(last/status, last/body)
 }
 
@@ -146,7 +146,7 @@ def missingheader() -> () {
 }
 
 def invalidfield() -> () {
-    response/:http/Response/ = http/call("POST", "Content-Length: 1", "http://127.0.0.1:0/", "data")
+    http/call("POST", "Content-Length: 1", "http://127.0.0.1:0/", "data") -> (response/:http/Response/)
 }
 """)
 

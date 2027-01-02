@@ -7,12 +7,12 @@ lib math/ {
 		*value = 3.141592653589793
 	}
 
-	math/pi_value() -> (/lib/math/Pi:float64)
+	/lib/math/Pi:float64 = math/pi_value()
 	/lib/math/E:float64 = 2.718281828459045
 	/lib/math/Tau:float64 = 2.0 × /lib/math/Pi
 
 	def clamp(*int64 #x, *int64 #lo, *int64 #hi) -> (*int64 #r) {
-		_max(*lo, _min(*x, *hi)) -> (*r)
+		*r = _max(*lo, _min(*x, *hi))
 	}
 
 	def fclamp(*float64 #x, *float64 #lo, *float64 #hi) -> (*float64 #r) {
@@ -25,8 +25,8 @@ lib math/ {
 	}
 
 	def gcd(*int64 #a, *int64 #b) -> (*int64 #r) {
-		_abs(*a) -> (x:int64)
-		_abs(*b) -> (y:int64)
+		x:int64 = _abs(*a)
+		y:int64 = _abs(*b)
 		while (y != 0) {
 			t:int64 = x % y
 			x = y
@@ -39,8 +39,8 @@ lib math/ {
 		if (*a == 0 || *b == 0) {
 			*r = 0
 		} else {
-			math/gcd(*a, *b) -> (g:int64)
-			_abs(*a ÷ g × *b) -> (*r)
+			g:int64 = math/gcd(*a, *b)
+			*r = _abs(*a ÷ g × *b)
 		}
 	}
 
@@ -58,7 +58,7 @@ lib math/ {
 		if (*n <= 0) {
 			*r = 0
 		} else {
-			_int64(_sqrt(_float64(*n))) -> (root:int64)
+			root:int64 = _int64(_sqrt(_float64(*n)))
 			while (root + 1 <= *n ÷ (root + 1)) {
 				root = root + 1
 			}
@@ -74,12 +74,12 @@ lib math/ {
 	}
 
 	def deg2rad(*float64 #deg) -> (*float64 #rad) {
-		math/pi_value() -> (pi:float64)
+		pi:float64 = math/pi_value()
 		*rad = *deg × pi ÷ 180.0
 	}
 
 	def rad2deg(*float64 #rad) -> (*float64 #deg) {
-		math/pi_value() -> (pi:float64)
+		pi:float64 = math/pi_value()
 		*deg = *rad × 180.0 ÷ pi
 	}
 }

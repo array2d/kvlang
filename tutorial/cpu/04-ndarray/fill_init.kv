@@ -14,14 +14,14 @@ def sum6(*[6]int64 #a) -> (*int64 #total) {
 
 def test() -> () {
 	a:[4]int64 = []
-	ndarray/_numel(a) -> (na:int64)
-	println("na =", na) -> ()
+	na:int64 = ndarray/_numel(a)
+	println("na =", na)
 	x0:int64 = a[0]
-	println("a0 =", x0) -> ()
+	println("a0 =", x0)
 	b:[2,3]int64 = [5...]
 	v12:int64 = b[1,2]
-	println("b12 =", v12) -> ()
+	println("b12 =", v12)
 	c:[6]int64 = [5...]
 	sum6(c) -> (total:int64)
-	println("sum =", total) -> ()
+	println("sum =", total)
 }

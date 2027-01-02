@@ -8,7 +8,7 @@ def reverse(*int64 #x) -> (*int64 #result) {
 	n:int64 = *x
 
 	if (neg) {
-		_neg(*x) -> (n)
+		n = _neg(*x)
 	}
 
 	rev:int64 = 0
@@ -22,7 +22,7 @@ def reverse(*int64 #x) -> (*int64 #result) {
 	}
 
 	if (neg) {
-		_neg(rev) -> (*result)
+		*result = _neg(rev)
 	} else {
 		*result = rev
 	}
@@ -30,8 +30,8 @@ def reverse(*int64 #x) -> (*int64 #result) {
 
 def test() -> () {
 
-	reverse(123) -> (r1:int64)
-	println(r1) -> ()
-	reverse(-123) -> (r2:int64)
-	println(r2) -> ()
+	r1:int64 = reverse(123)
+	println(r1)
+	r2:int64 = reverse(-123)
+	println(r2)
 }

@@ -85,7 +85,7 @@ fn plane(kv: &mut Kv, func: &str) -> BTreeMap<i32, (String, Vec<String>)> {
 
 #[test]
 fn break_continue_outside_loop_is_positioned_error() {
-    let src = "def test() -> () {\n\tprintln(\"before\") -> ()\n\tbreak\n}\n";
+    let src = "def test() -> () {\n\tprintln(\"before\")\n\tbreak\n}\n";
     assert!(
         has_error_at(src, 3, 2, "break outside loop"),
         "{:?}",
@@ -111,7 +111,7 @@ fn break_continue_outside_loop_is_positioned_error() {
 
 #[test]
 fn user_label_errors_are_positioned() {
-    let src = "def f() -> () {\n\tL: {\n\t\treturn\n\t}\n\tL: {\n\t\treturn\n\t}\n\t_goto(M) -> ()\n\t_branch(1, L) -> ()\n}\n";
+    let src = "def f() -> () {\n\tL: {\n\t\treturn\n\t}\n\tL: {\n\t\treturn\n\t}\n\t_goto(M)\n\t_branch(1, L)\n}\n";
     assert!(
         has_error_at(src, 5, 2, "duplicate block label \"L\""),
         "{:?}",
@@ -125,7 +125,7 @@ fn user_label_errors_are_positioned() {
     assert!(has_error_at(src, 9, 2, "_branch expects 3"), "{:?}", errors(src));
     assert!(vet(src).is_err());
     let other =
-        "def a() -> () {\n\tL: {\n\t\treturn\n\t}\n}\ndef b() -> () {\n\t_goto(L) -> ()\n}\n";
+        "def a() -> () {\n\tL: {\n\t\treturn\n\t}\n}\ndef b() -> () {\n\t_goto(L)\n}\n";
     assert!(
         has_error_at(other, 7, 2, "unknown label \"L\""),
         "{:?}",
@@ -140,10 +140,8 @@ fn named_blocks_inherit_the_function_exit_only_at_the_end() {
         def tail() -> () { last: { value:int64 = 1 } }
         def nested() -> () { outer: { inner: {} } }
         def explicit() -> () { last: { return } }
-        def repeat() -> () { _goto(again) -> ()
- again: { _goto(again) -> () } }
-        def middle() -> () { first: { value:int64 = 1 }
- value = 2 }
+        def repeat() -> () { _goto(again)\n again: { _goto(again) } }
+        def middle() -> () { first: { value:int64 = 1 }\n value = 2 }
         def conditional(*int64 #input) -> (*int64 #output) {
             value:int64 = 0
             first: { if (*input > 0) { value = 1 } }
@@ -170,7 +168,7 @@ fn named_blocks_inherit_the_function_exit_only_at_the_end() {
 
 #[test]
 fn targeted_label_is_entered_by_fallthrough() {
-    let top = "def f(*int64 #c) -> (*int64 #r) {\n\tif (*c == 1) {\n\t\t_goto(L) -> ()\n\t}\n\t*r = 1\n\tL: {\n\t\t*r = *r + 10\n\t\treturn\n\t}\n}\n";
+    let top = "def f(*int64 #c) -> (*int64 #r) {\n\tif (*c == 1) {\n\t\t_goto(L)\n\t}\n\t*r = 1\n\tL: {\n\t\t*r = *r + 10\n\t\treturn\n\t}\n}\n";
     assert!(vet(top).is_ok());
     let mut s = store();
     compile(&mut s.kv, top).unwrap();
@@ -199,7 +197,7 @@ fn vet_rejects_what_compile_rejects() {
         let mut s = store();
         assert!(compile(&mut s.kv, src).is_err(), "compile accepted:\n{src}");
     }
-    let good = "def f(*int64 #a) -> (*int64 #r) {\n\t_add(*a, 1) -> (*r)\n}\n";
+    let good = "def f(*int64 #a) -> (*int64 #r) {\n\t*r = _add(*a, 1)\n}\n";
     assert!(vet(good).is_ok());
     let mut s = store();
     compile(&mut s.kv, good).unwrap();
@@ -236,14 +234,14 @@ fn utf32_iteration_reads_code_points() {
         support::declare(&mut library.kv, source.lines().next().unwrap().strip_prefix("// ").unwrap());
     }
     let source = r#"def letters(*[]char/utf32 #text) -> () {
-        for (character in *text) { println(string/_ord(character)) -> () }
-        for (character in "A🦉") { println(string/_ord(character)) -> () }
+        for (character in *text) { println(string/_ord(character)) }
+        for (character in "A🦉") { println(string/_ord(character)) }
         fixed:[2]char/utf32 = "A🦉"
-        for (character in fixed) { println(string/_ord(character)) -> () }
-        println(string/_ord(fixed[1])) -> ()
+        for (character in fixed) { println(string/_ord(character)) }
+        println(string/_ord(fixed[1]))
         words/:'[int64]'[]char/utf32 = {"Hello"}
         for (word in words/) {
-            for (character in word) { println(string/_ord(character)) -> () }
+            for (character in word) { println(string/_ord(character)) }
         }
     }"#;
     compile(&mut library.kv, source).unwrap();
@@ -251,14 +249,14 @@ fn utf32_iteration_reads_code_points() {
     for (operation, count) in [("string/_len", 4), ("string/_char", 5), ("string/_ord", 5)] {
         assert_eq!(steps.values().filter(|(name, _)| name == operation).count(), count, "{operation}: {steps:?}");
     }
-    assert!(compile(&mut library.kv, r#"def wrong() -> () { println(ndarray/_at("text", 0)) -> () }"#).is_err());
+    assert!(compile(&mut library.kv, r#"def wrong() -> () { println(ndarray/_at("text", 0)) }"#).is_err());
     let undeclared = r#"def before() -> () {
         character = 32
-        for (character in "abc") { println(string/_ord(character)) -> () }
+        for (character in "abc") { println(string/_ord(character)) }
     }"#;
     assert!(compile(&mut library.kv, undeclared).unwrap_err().contains("未声明类型"));
     let encoded = r#"def encoded(*[]char/utf8 #text) -> () {
-        for (letter in *text) { println(string/_ord(letter)) -> () }
+        for (letter in *text) { println(string/_ord(letter)) }
     }"#;
     assert!(compile(&mut library.kv, encoded).unwrap_err().contains("cannot pass []char/utf8 to []char/utf32"));
 }
@@ -437,7 +435,7 @@ fn field_defaults_preserve_numeric_categories() {
 #[test]
 fn failed_compile_keeps_previous_function_intact() {
     let mut s = store();
-    compile(&mut s.kv, "def g() -> () {\n\tprintln(1) -> ()\n}\n").unwrap();
+    compile(&mut s.kv, "def g() -> () {\n\tprintln(1)\n}\n").unwrap();
     let before = s.kv.get_one("/lib/g/.text/@[2]int32:1,0");
     assert!(!before.is_empty());
     let err = compile(&mut s.kv, "def g() -> () {\n\tx:int8 = 300\n}\n").unwrap_err();
@@ -462,7 +460,7 @@ fn failed_compile_keeps_previous_function_intact() {
     assert!(s.kv.get_one("/lib/h/.src").is_empty());
     let err = compile(
         &mut s.kv,
-        "def g() -> () {\n\tprintln(2) -> ()\n}\ndef h() -> () {\n\tx:int8 = 300\n}\n",
+        "def g() -> () {\n\tprintln(2)\n}\ndef h() -> () {\n\tx:int8 = 300\n}\n",
     )
     .unwrap_err();
     assert!(err.contains("refusing to load"), "{err}");
@@ -481,7 +479,7 @@ fn cli_reports_errors_without_panicking() {
     let f = dir.join("brk.kv");
     std::fs::write(
         &f,
-        "def test() -> () {\n\tprintln(\"before\") -> ()\n\tbreak\n}\n",
+        "def test() -> () {\n\tprintln(\"before\")\n\tbreak\n}\n",
     )
     .unwrap();
     let bin = env!("CARGO_BIN_EXE_kvlanglayout");
@@ -624,18 +622,18 @@ fn variadic_parameter_accepts_any_arity() {
     for arity in [0usize, 1, 4] {
         let args = vec!["1"; arity].join(", ");
         let src =
-            format!("def f(*int64... #x) -> () {{\n}}\ndef g() -> () {{\n\tf({args}) -> ()\n}}\n");
+            format!("def f(*int64... #x) -> () {{\n}}\ndef g() -> () {{\n\tf({args})\n}}\n");
         assert!(vet(&src).is_ok(), "arity {arity}: {:?}", errors(&src));
     }
 }
 
 #[test]
 fn variadic_parameter_still_checks_type() {
-    let bad = "def f(*[]char/utf32... #s) -> () {\n}\ndef g() -> () {\n\tf(1, 2) -> ()\n}\n";
+    let bad = "def f(*[]char/utf32... #s) -> () {\n}\ndef g() -> () {\n\tf(1, 2)\n}\n";
     assert!(vet(bad).is_err(), "变参位把 int64 当字符串收了");
 
     let ok =
-        "def f(*[]char/utf32... #s) -> () {\n}\ndef g() -> () {\n\tf(\"a\", \"b\", \"c\") -> ()\n}\n";
+        "def f(*[]char/utf32... #s) -> () {\n}\ndef g() -> () {\n\tf(\"a\", \"b\", \"c\")\n}\n";
     assert!(vet(ok).is_ok(), "{:?}", errors(ok));
 }
 

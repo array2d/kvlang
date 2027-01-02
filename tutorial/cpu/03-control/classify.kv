@@ -24,6 +24,6 @@ def classify(*int64 #score) -> (*[]char/utf32 #grade) {
 
 def test() -> () {
 
-	classify(85) -> (ans:[]char/utf32)
-	println("grade =", ans) -> ()
+	ans:[]char/utf32 = classify(85)
+	println("grade =", ans)
 }

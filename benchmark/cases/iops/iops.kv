@@ -17,11 +17,11 @@ def iops(*int64 #n) -> (*int64 #a) {
 }
 
 def test() -> () {
-	time/_now() -> (t0:int64)
-	iops(__SCALE__) -> (ans:int64)
-	time/_now() -> (t1:int64)
+	t0:int64 = time/_now()
+	ans:int64 = iops(__SCALE__)
+	t1:int64 = time/_now()
 	ns:int64 = t1 - t0
-	println("iops a =", ans) -> ()
-	println("__bench_ns:", ns) -> ()
-	println("__bench_input: N=__SCALE__") -> ()
+	println("iops a =", ans)
+	println("__bench_ns:", ns)
+	println("__bench_input: N=__SCALE__")
 }

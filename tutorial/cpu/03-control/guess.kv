@@ -27,10 +27,10 @@ def guess_number() -> (*int64 #attempts) {
 			}
 		}
 	}
-	println("found", target, "in", tries, "guesses") -> ()
+	println("found", target, "in", tries, "guesses")
 	*attempts = tries
 }
 
 def test() -> () {
-	guess_number() -> (attempts:int64)
+	attempts:int64 = guess_number()
 }

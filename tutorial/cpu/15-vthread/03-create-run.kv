@@ -3,19 +3,19 @@
 //   hello from vthread
 //   done
 def greet() -> () {
-	println("hello from vthread") -> ()
+	println("hello from vthread")
 }
 
 def test() -> () {
-	networld/shell/exec("exec kvlang run \"$KVSPACE\" --pauseafterinstructions=0 --executionreportdescriptor=3 /lib/greet 3>&1") -> (start:uint8, initial:[]char/utf32, diagnostic:[]char/utf32)
-	string/cut(initial, "\npaused ") -> (header:[]char/utf32, paused:[]char/utf32, found:bool)
-	string/trim(paused) -> (identifier:[]char/utf32)
+	(start:uint8, initial:[]char/utf32, diagnostic:[]char/utf32) = networld/shell/exec("exec kvlang run \"$KVSPACE\" --pauseafterinstructions=0 --executionreportdescriptor=3 /lib/greet 3>&1")
+	(header:[]char/utf32, paused:[]char/utf32, found:bool) = string/cut(initial, "\npaused ")
+	identifier:[]char/utf32 = string/trim(paused)
 	if (_int64(start) == 0 && string/empty(diagnostic) && found && string/isdigit(identifier) && string/eq(header, "started " + identifier)) {
-		println("created") -> ()
-		networld/shell/exec("exec kvlang resume \"$KVSPACE\" " + identifier) -> (finish:uint8, output:[]char/utf32, resumed:[]char/utf32)
-		print(output) -> ()
+		println("created")
+		(finish:uint8, output:[]char/utf32, resumed:[]char/utf32) = networld/shell/exec("exec kvlang resume \"$KVSPACE\" " + identifier)
+		print(output)
 		if (_int64(finish) == 0 && string/empty(resumed)) {
-			println("done") -> ()
+			println("done")
 		}
 	}
 }

@@ -1,36 +1,36 @@
 lib ndarray/ {
 	def swap(*[]int64 #arr, *int64 #i, *int64 #j) -> (*[]int64 #result) {
-		ndarray/_at(*arr, *i) -> (first:int64)
-		ndarray/_at(*arr, *j) -> (second:int64)
-		ndarray/_copy(*arr) -> (*result)
-		ndarray/_set(*i, second) -> (*result)
-		ndarray/_set(*j, first) -> (*result)
+		first:int64 = ndarray/_at(*arr, *i)
+		second:int64 = ndarray/_at(*arr, *j)
+		*result = ndarray/_copy(*arr)
+		*result = ndarray/_set(*i, second)
+		*result = ndarray/_set(*j, first)
 	}
 
 	def first(*[]int64 #arr) -> (*int64 #result) {
-		ndarray/_at(*arr, 0) -> (*result)
+		*result = ndarray/_at(*arr, 0)
 	}
 	def last(*[]int64 #arr) -> (*int64 #result) {
-		ndarray/_numel(*arr) -> (n:int64)
-		ndarray/_at(*arr, n - 1) -> (*result)
+		n:int64 = ndarray/_numel(*arr)
+		*result = ndarray/_at(*arr, n - 1)
 	}
 	def reverse(*[]int64 #arr) -> (*[]int64 #result) {
-		ndarray/_copy(*arr) -> (*result)
+		*result = ndarray/_copy(*arr)
 		left:int64 = 0
 		right:int64 = ndarray/_numel(*arr) - 1
 		while (left < right) {
-			ndarray/_set(left, ndarray/_at(*arr, right)) -> (*result)
-			ndarray/_set(right, ndarray/_at(*arr, left)) -> (*result)
+			*result = ndarray/_set(left, ndarray/_at(*arr, right))
+			*result = ndarray/_set(right, ndarray/_at(*arr, left))
 			left = left + 1
 			right = right - 1
 		}
 	}
 	def find(*[]int64 #arr, *int64 #val) -> (*int64 #idx) {
 		*idx = -1
-		ndarray/_numel(*arr) -> (n:int64)
+		n:int64 = ndarray/_numel(*arr)
 		i:int64 = 0
 		while (i < n) {
-			ndarray/_at(*arr, i) -> (v:int64)
+			v:int64 = ndarray/_at(*arr, i)
 			if (v == *val) {
 				*idx = i
 				break
@@ -39,7 +39,7 @@ lib ndarray/ {
 		}
 	}
 	def contains(*[]int64 #arr, *int64 #val) -> (*bool #ok) {
-		ndarray/find(*arr, *val) -> (idx:int64)
+		idx:int64 = ndarray/find(*arr, *val)
 		*ok = idx != -1
 	}
 	def count(*[]int64 #arr, *int64 #val) -> (*int64 #cnt) {
@@ -55,29 +55,29 @@ lib ndarray/ {
 		*total = sum
 	}
 	def min(*[]int64 #arr) -> (*int64 #m) {
-		ndarray/argmin(*arr) -> (index:int64)
-		ndarray/_at(*arr, index) -> (*m)
+		index:int64 = ndarray/argmin(*arr)
+		*m = ndarray/_at(*arr, index)
 	}
 	def max(*[]int64 #arr) -> (*int64 #m) {
-		ndarray/argmax(*arr) -> (index:int64)
-		ndarray/_at(*arr, index) -> (*m)
+		index:int64 = ndarray/argmax(*arr)
+		*m = ndarray/_at(*arr, index)
 	}
 	def flatten() -> (*[+]int64 #arr) {
-		ndarray/_numel(*arr) -> (count:int64)
+		count:int64 = ndarray/_numel(*arr)
 		ndarray/_reshape(count) -> (*arr)
 	}
 
 
 	def argmin(*[]int64 #arr) -> (*int64 #idx) {
-		ndarray/_numel(*arr) -> (n:int64)
+		n:int64 = ndarray/_numel(*arr)
 		if (n == 0) {
 			*idx = -1
 		} else {
 			*idx = 0
-			ndarray/_at(*arr, 0) -> (best:int64)
+			best:int64 = ndarray/_at(*arr, 0)
 			i:int64 = 1
 			while (i < n) {
-				ndarray/_at(*arr, i) -> (v:int64)
+				v:int64 = ndarray/_at(*arr, i)
 				if (v < best) {
 					best = v
 					*idx = i
@@ -87,15 +87,15 @@ lib ndarray/ {
 		}
 	}
 	def argmax(*[]int64 #arr) -> (*int64 #idx) {
-		ndarray/_numel(*arr) -> (n:int64)
+		n:int64 = ndarray/_numel(*arr)
 		if (n == 0) {
 			*idx = -1
 		} else {
 			*idx = 0
-			ndarray/_at(*arr, 0) -> (best:int64)
+			best:int64 = ndarray/_at(*arr, 0)
 			i:int64 = 1
 			while (i < n) {
-				ndarray/_at(*arr, i) -> (v:int64)
+				v:int64 = ndarray/_at(*arr, i)
 				if (v > best) {
 					best = v
 					*idx = i
@@ -116,7 +116,7 @@ lib ndarray/ {
 		}
 	}
 	def eq(*[]int64 #a, *[]int64 #b) -> (*bool #r) {
-		ndarray/_numel(*a) -> (na:int64)
+		na:int64 = ndarray/_numel(*a)
 		if (na != ndarray/_numel(*b)) {
 			*r = false
 		} else {
@@ -132,7 +132,7 @@ lib ndarray/ {
 		}
 	}
 	def is_sorted(*[]int64 #arr) -> (*bool #r) {
-		ndarray/_numel(*arr) -> (n:int64)
+		n:int64 = ndarray/_numel(*arr)
 		*r = true
 		i:int64 = 1
 		while (i < n) {
@@ -144,21 +144,21 @@ lib ndarray/ {
 		}
 	}
 	def sort(*[]int64 #arr) -> (*[]int64 #result) {
-		ndarray/_copy(*arr) -> (*result)
-		ndarray/_numel(*arr) -> (n:int64)
+		*result = ndarray/_copy(*arr)
+		n:int64 = ndarray/_numel(*arr)
 		i:int64 = 1
 		while (i < n) {
-			ndarray/_at(*result, i) -> (key:int64)
+			key:int64 = ndarray/_at(*result, i)
 			j:int64 = i - 1
 			while (j >= 0) {
-				ndarray/_at(*result, j) -> (previous:int64)
+				previous:int64 = ndarray/_at(*result, j)
 				if (previous <= key) {
 					break
 				}
-				ndarray/_set(j + 1, previous) -> (*result)
+				*result = ndarray/_set(j + 1, previous)
 				j = j - 1
 			}
-			ndarray/_set(j + 1, key) -> (*result)
+			*result = ndarray/_set(j + 1, key)
 			i = i + 1
 		}
 	}
@@ -168,7 +168,7 @@ lib ndarray/ {
 		*idx = -1
 		while (lo <= hi) {
 			mid:int64 = lo + (hi - lo) ÷ 2
-			ndarray/_at(*arr, mid) -> (vm:int64)
+			vm:int64 = ndarray/_at(*arr, mid)
 			if (vm == *target) {
 				*idx = mid
 				break

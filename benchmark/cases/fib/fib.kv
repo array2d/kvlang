@@ -11,19 +11,19 @@ def fib(*int64 #n) -> (*int64 #r) {
 	if (*n <= 1) {
 		*r = *n
 	} else {
-		fibonacci_arguments(*n) -> (a:int64, b:int64)
-		fib(a) -> (x:int64)
-		fib(b) -> (y:int64)
+		(a:int64, b:int64) = fibonacci_arguments(*n)
+		x:int64 = fib(a)
+		y:int64 = fib(b)
 		*r = x + y
 	}
 }
 
 def test() -> () {
-	time/_now() -> (t0:int64)
-	fib(__SCALE__) -> (ans:int64)
-	time/_now() -> (t1:int64)
+	t0:int64 = time/_now()
+	ans:int64 = fib(__SCALE__)
+	t1:int64 = time/_now()
 	ns:int64 = t1 - t0
-	println("fib =", ans) -> ()
-	println("__bench_ns:", ns) -> ()
-	println("__bench_input: n=__SCALE__") -> ()
+	println("fib =", ans)
+	println("__bench_ns:", ns)
+	println("__bench_input: n=__SCALE__")
 }

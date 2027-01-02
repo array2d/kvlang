@@ -42,10 +42,10 @@ def is_self(*int64 #n) -> (*bool #r) {
 def test() -> () {
 	i:int64 = 1
 	while (i <= 15) {
-		is_self(i) -> (r:bool)
+		r:bool = is_self(i)
 
 		if (r) {
-			println(i) -> ()
+			println(i)
 		}
 
 		i = i + 1

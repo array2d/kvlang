@@ -8,11 +8,11 @@
 def test() -> () {
 	names/:'[int64]'[]char/utf32 = {"apple", "banana", "cherry"}
 	for (s in names/) {
-		println(s) -> ()
+		println(s)
 	}
-	println("-- inline --") -> ()
+	println("-- inline --")
 	inline_names/:'[int64]'[]char/utf32 = {"x", "y"}
 	for (s in inline_names/) {
-		println(s) -> ()
+		println(s)
 	}
 }

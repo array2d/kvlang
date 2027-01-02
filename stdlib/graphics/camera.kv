@@ -26,38 +26,38 @@ lib graphics/ {
     def projection(*graphics/Camera/ #camera) -> (*[4,4]float32 #matrix) {
         zero:float32 = 0.0
         one:float32 = 1.0
-        _assert((*camera)/near > zero && (*camera)/far > (*camera)/near) -> ()
-        _assert((*camera)/horizontal > zero && (*camera)/vertical > zero) -> ()
+        _assert((*camera)/near > zero && (*camera)/far > (*camera)/near)
+        _assert((*camera)/horizontal > zero && (*camera)/vertical > zero)
         graphics/perspective((*camera)/near, (*camera)/far, (*camera)/distance) -> (scale:float32, offset:float32)
         right:float32 = (*camera)/horizontal
         up:float32 = (*camera)/vertical
-        ndarray/_fill(
+        *matrix = ndarray/_fill(
             right, zero, zero, -right × (*camera)/x,
             zero, up, zero, -up × (*camera)/y,
             zero, zero, scale, offset,
             zero, zero, -one, (*camera)/distance
-        ) -> (*matrix)
+        )
     }
 
     def orbit(*float64 #x, *float64 #y, *float64 #z, *float64 #heading, *float64 #pitch,
               *float64 #distance, *float64 #aspect, *float64 #zoom, *float64 #near, *float64 #far) -> (*[4,4]float64 #matrix) {
-        _assert(*near > 0.0 && *far > *near && *aspect > 0.0 && *zoom > 0.0) -> ()
+        _assert(*near > 0.0 && *far > *near && *aspect > 0.0 && *zoom > 0.0)
         scale:float64 = (*far + *near) ÷ (*far - *near)
         offset:float64 = 2.0 × *near × *far ÷ (*far - *near)
-        math/_cos(*heading) -> (right:float64)
-        math/_sin(*heading) -> (ahead:float64)
-        math/_sin(*pitch) -> (tilt:float64)
-        math/_cos(*pitch) -> (level:float64)
+        right:float64 = math/_cos(*heading)
+        ahead:float64 = math/_sin(*heading)
+        tilt:float64 = math/_sin(*pitch)
+        level:float64 = math/_cos(*pitch)
         horizontal:float64 = *zoom ÷ *aspect
         across:float64 = *x × right - *z × ahead
         forward:float64 = *x × ahead + *z × right
         height:float64 = *y × level - forward × tilt
         range:float64 = forward × level + *y × tilt + *distance
-        ndarray/_fill(
+        *matrix = ndarray/_fill(
             horizontal × right, 0.0, -horizontal × ahead, -horizontal × across,
             -*zoom × ahead × tilt, *zoom × level, -*zoom × right × tilt, -*zoom × height,
             -scale × ahead × level, -scale × tilt, -scale × right × level, scale × range - offset,
             -ahead × level, -tilt, -right × level, range
-        ) -> (*matrix)
+        )
     }
 }

@@ -1,6 +1,6 @@
 lib music/ {
     def play(*[]uint8 #wave) -> (/device/) {
-        device/_playmusic(*wave) -> (/device/)
+        /device/ = device/_playmusic(*wave)
     }
 
     def pause() -> (/device/) {

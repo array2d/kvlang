@@ -32,12 +32,12 @@ lib surface/ {
     }
 
     def grid(*[3]float32 #dimensions) -> (*[+]float32 #vertices) {
-        _int64((*dimensions)[0]) -> (columns:int64)
-        _int64((*dimensions)[1]) -> (rows:int64)
+        columns:int64 = _int64((*dimensions)[0])
+        rows:int64 = _int64((*dimensions)[1])
         largestconsecutiveinteger:int64 = 16777216
-        _assert(columns > 0 && rows > 0 && columns <= largestconsecutiveinteger && rows <= largestconsecutiveinteger) -> ()
-        _assert(_float64(columns) == _float64((*dimensions)[0]) && _float64(rows) == _float64((*dimensions)[1])) -> ()
-        surface/triangulate(*dimensions) -> (*vertices)
+        _assert(columns > 0 && rows > 0 && columns <= largestconsecutiveinteger && rows <= largestconsecutiveinteger)
+        _assert(_float64(columns) == _float64((*dimensions)[0]) && _float64(rows) == _float64((*dimensions)[1]))
+        *vertices = surface/triangulate(*dimensions)
     }
 
     def fullscreen() -> (*[3,3]float32 #vertices) {

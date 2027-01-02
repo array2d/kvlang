@@ -55,9 +55,10 @@ def main() -> () {
 ## 原地修改和可选参数
 
 固定路径形参直接写绝对路径，如 `int64 /counter`、`/lib/`。不用 `#`、`*` 或 `optional`。`kvlang run` 按入口签名绑定。函数体逐层声明并显式传入同一路径。
-更新已有键时，调用方将它放在等号左侧。同一调用内，一个键只能出现在一侧，读参可以重复，写参至多一次。
+没有写参时直接调用，如 `println(x)`。写参全部只写时用 `=`，如 `y = f(x)`。只要一个写参可读，就把全部写实参按顺序放到 `->` 后，如 `increase(4) -> (balance, before:int64)`。同一调用内，一个键只能出现在一侧，读参可以重复，写参至多一次。
 
 读侧标记为 `r` 或 `R`，写侧为 `w`、`W`、`rw`、`rW`、`Rw`、`RW`。小写允许发生，大写要求每条正常返回路径至少发生一次。先写后读也算读。标记写在 `optional` 之后、类型之前。手写读写码由作者声明，默认左 `r` 右 `W`。
+能独立产生单值的调用可嵌入表达式。用调用初始化局部标量，必须保证正常返回时写入，且首次写入前不读取该键。
 只有 `optional` 位可以不绑定，原位写 `_`，末位也要保留。用 `isnullptr(别名)` 判断未绑定，别名不带 `#` 或 `*`。未绑定时禁止解引用。
 
 ```kv
@@ -72,8 +73,8 @@ def increase(optional *int64 #amount) -> (*int64 #balance, optional *int64 #prev
 
 def main() -> () {
     balance:int64 = 10
-    (balance, _) = increase(_)
-    (balance, before:int64) = increase(4)
+    increase(_) -> (balance, _)
+    increase(4) -> (balance, before:int64)
     println(before, balance)
 }
 ```
@@ -159,7 +160,7 @@ def main() -> () {
     source:[]int64 = [2, 4, 6, 8, 10, 12]
     matrix:[+]int64 = ndarray/_copy(source)
     matrix = ndarray/_set(4, 50)
-    matrix = ndarray/_reshape(2, 3)
+    ndarray/_reshape(2, 3) -> (matrix)
     shape:[]int64 = ndarray/_shape(matrix)
     println(source[4], shape[0], shape[1], matrix[1, 1])
 }

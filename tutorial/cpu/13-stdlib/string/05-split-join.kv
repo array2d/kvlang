@@ -6,18 +6,18 @@
 //   fields a/b/c
 def test() -> () {
 	p/:'[int64]'[]char/utf32 = {}
-	string/split("a,b,c", ",") -> (p/, np:int64)
-	println("split", string/join(p/, "-")) -> ()
+	(p/, np:int64) = string/split("a,b,c", ",")
+	println("split", string/join(p/, "-"))
 	q/:'[int64]'[]char/utf32 = {}
-	string/split("abc", "") -> (q/, nq:int64)
-	println("split-empty", string/join(q/, "|")) -> ()
+	(q/, nq:int64) = string/split("abc", "")
+	println("split-empty", string/join(q/, "|"))
 	s2/:'[int64]'[]char/utf32 = {}
-	string/splitn("a,b,c", ",", 2) -> (s2/, ns:int64)
-	println("splitn", string/join(s2/, "/")) -> ()
+	(s2/, ns:int64) = string/splitn("a,b,c", ",", 2)
+	println("splitn", string/join(s2/, "/"))
 	l/:'[int64]'[]char/utf32 = {}
-	string/lines("a\nb\r\nc\n") -> (l/, nl:int64)
-	println("lines", string/join(l/, "/")) -> ()
+	(l/, nl:int64) = string/lines("a\nb\r\nc\n")
+	println("lines", string/join(l/, "/"))
 	f/:'[int64]'[]char/utf32 = {}
-	string/fields("  a  b\tc ") -> (f/, nf:int64)
-	println("fields", string/join(f/, "/")) -> ()
+	(f/, nf:int64) = string/fields("  a  b\tc ")
+	println("fields", string/join(f/, "/"))
 }

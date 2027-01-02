@@ -25,7 +25,7 @@ lib lc/ {
 				sum = sum + (*second)/values/{right}
 				right = (*second)/next/{right}
 			}
-			println(sum % 10) -> ()
+			println(sum % 10)
 			carry = sum ÷ 10
 		}
 	}
@@ -34,5 +34,5 @@ lib lc/ {
 def test() -> () {
 	first/:List/ = {values/={0,2,4,3}, next/={0,2,3,0}}
 	second/:List/ = {values/={0,5,6,4}, next/={0,2,3,0}}
-	lc/add(first/, second/, 1, 1) -> ()
+	lc/add(first/, second/, 1, 1)
 }

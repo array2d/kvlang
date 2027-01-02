@@ -36,12 +36,12 @@ def print_sequence(*'[int64]'int64 #source, *int64 #sequence_length) -> () {
 		val:int64 = (*source)/{i1}
 		k:int64 = 0
 		while (k < cnt) {
-			print(val) -> ()
+			print(val)
 			k = k + 1
 		}
 		i = i + 2
 	}
-	println() -> ()
+	println()
 }
 
 def copy_sequence(*'[int64]'int64 #source, *int64 #length) -> (*'[int64]'int64 #destination) {
@@ -61,18 +61,18 @@ def count_and_say(*int64 #N) -> () {
 	current_length:int64 = 2
 	round:int64 = 1
 	while (round < *N) {
-		next_seq(current/, current_length) -> (next/, length:int64)
-		copy_sequence(next/, length) -> (current/)
+		(next/, length:int64) = next_seq(current/, current_length)
+		current/ = copy_sequence(next/, length)
 		current_length = length
 		round = round + 1
 	}
-	print_sequence(current/, current_length) -> ()
+	print_sequence(current/, current_length)
 }
 
 def test() -> () {
-	count_and_say(1) -> ()
-	count_and_say(2) -> ()
-	count_and_say(3) -> ()
-	count_and_say(4) -> ()
-	count_and_say(5) -> ()
+	count_and_say(1)
+	count_and_say(2)
+	count_and_say(3)
+	count_and_say(4)
+	count_and_say(5)
 }

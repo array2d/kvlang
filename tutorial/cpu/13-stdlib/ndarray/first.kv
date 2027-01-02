@@ -4,6 +4,6 @@
 
 def test() -> () {
 	a:[]int64 = [10, 20, 30, 40]
-	ndarray/first(a) -> (f:int64)
-	println("first:", f) -> ()
+	f:int64 = ndarray/first(a)
+	println("first:", f)
 }

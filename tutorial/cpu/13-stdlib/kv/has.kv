@@ -9,7 +9,7 @@ def has(*'[int64]'[]char/utf32 #values, *int64 #key) -> (*bool #exists) {
 
 def test() -> () {
 	values/:'[int64]'[]char/utf32 = {}
-	println("has missing:", has(values/, 1)) -> ()
+	println("has missing:", has(values/, 1))
 	values/1 = "hello"
-	println("has existing:", has(values/, 1)) -> ()
+	println("has existing:", has(values/, 1))
 }

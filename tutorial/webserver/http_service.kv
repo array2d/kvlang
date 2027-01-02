@@ -32,23 +32,23 @@ lib webserver/ {
     }
 
     def serve(*'[int64]'[]char/utf32 #arguments) -> () {
-        string/parseint64((*arguments)/0, 10) -> (count:int64, valid:bool)
-        _assert(valid && count > 0) -> ()
+        (count:int64, valid:bool) = string/parseint64((*arguments)/0, 10)
+        _assert(valid && count > 0)
         http/listen("127.0.0.1", 0) -> (server:int64)
-        net/localaddress(server) -> (address:[]char/utf32, port:int64)
-        println(address, port) -> ()
+        (address:[]char/utf32, port:int64) = net/localaddress(server)
+        println(address, port)
         while (count > 0) {
-            http/_readrequest(server) -> (identifier:int64, method:[]char/utf32, target:[]char/utf32,
-                _, body:[]uint8)
-            webserver/route(method, target) -> (status:int64, headers:[]char/utf32, message:[]char/utf32,
-                echo:bool)
+            (identifier:int64, method:[]char/utf32, target:[]char/utf32,
+                _, body:[]uint8) = http/_readrequest(server)
+            (status:int64, headers:[]char/utf32, message:[]char/utf32,
+                echo:bool) = webserver/route(method, target)
             if (echo) {
-                http/_writeresponse(identifier, status, headers, body) -> ()
+                http/_writeresponse(identifier, status, headers, body)
             } else {
-                http/_writeresponse(identifier, status, headers, message) -> ()
+                http/_writeresponse(identifier, status, headers, message)
             }
             count = count - 1
         }
-        net/close(server) -> ()
+        net/close(server)
     }
 }

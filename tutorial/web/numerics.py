@@ -63,7 +63,8 @@ def program():
             else:
                 targets.append(leaf + ":" + kind)
         target = targets[0] if len(targets) == 1 else "(" + ", ".join(targets) + ")"
-        lines.append(f"    {target} = {name}({', '.join(map(str, arguments))})")
+        call = f"{name}({', '.join(map(str, arguments))})"
+        lines.append(f"    {call} -> {target}" if name == "change" else f"    {target} = {call}")
     return "\n".join([*lines, "}"]), outputs
 
 

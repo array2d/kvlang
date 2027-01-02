@@ -66,7 +66,7 @@ def quotientgrid() -> () {
 }
 def rolledmodel() -> () {
     model:[4,4]float64 = graphics/placement(1.0, 2.0, 3.0, 0.0, 2.0)
-    model = graphics/roll(1.5707963267948966)
+    graphics/roll(1.5707963267948966) -> (model)
     _assert(model[0,1] == -2.0 && model[1,0] == 2.0 && model[2,2] == 2.0)
     _assert(model[0,3] == 1.0 && model[1,3] == 2.0 && model[2,3] == 3.0)
 }

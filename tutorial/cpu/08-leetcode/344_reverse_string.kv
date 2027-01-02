@@ -9,7 +9,7 @@
 def reverse_str() -> () {
 	// char 值数组: "hello" → ASCII [104, 101, 108, 108, 111]
 	a:[]int64 = [104, 101, 108, 108, 111]
-	ndarray/_numel(a) -> (n:int64)
+	n:int64 = ndarray/_numel(a)
 	l:int64 = 0
 	r:int64 = n - 1
 	while (l < r) {
@@ -23,13 +23,13 @@ def reverse_str() -> () {
 	i:int64 = 0
 	while (i < n) {
 		c:int64 = a[i]
-		string/_char("abcdefghijklmnopqrstuvwxyz", c - 97) -> (s:char/utf32)
-		println(s) -> ()
+		s:char/utf32 = string/_char("abcdefghijklmnopqrstuvwxyz", c - 97)
+		println(s)
 		i = i + 1
 	}
 }
 
 def test() -> () {
 
-	reverse_str() -> ()
+	reverse_str()
 }

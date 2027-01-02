@@ -24,16 +24,16 @@ def local_map(*int64 #k) -> (*int64 #r) {
 }
 def test() -> () {
 	mi/:'int64'int64 = {}
-	put_i(1, 10) -> (mi/)
-	put_i(2, 20) -> (mi/)
-	println("i1=", mi/1, "i2=", mi/2) -> ()
+	mi/ = put_i(1, 10)
+	mi/ = put_i(2, 20)
+	println("i1=", mi/1, "i2=", mi/2)
 	ms/:'[]char/utf8'int64 = {}
-	put_s("x", 7) -> (ms/)
-	println("s=", ms/x) -> ()
+	ms/ = put_s("x", 7)
+	println("s=", ms/x)
 	bx/:Box/ = {}
-	set_field("a", 5) -> (bx/)
-	set_field("b", 6) -> (bx/)
-	println("box=", bx/fields/a, bx/fields/b) -> ()
-	local_map(4) -> (r:int64)
-	println("local=", r) -> ()
+	bx/ = set_field("a", 5)
+	bx/ = set_field("b", 6)
+	println("box=", bx/fields/a, bx/fields/b)
+	r:int64 = local_map(4)
+	println("local=", r)
 }

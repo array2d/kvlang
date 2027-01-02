@@ -17,6 +17,6 @@ def test() -> () {
 		s = s + base
 		r = r + 1
 	}
-	string/_len(s) -> (n:int64)
-	println("len =", n) -> ()
+	n:int64 = string/_len(s)
+	println("len =", n)
 }

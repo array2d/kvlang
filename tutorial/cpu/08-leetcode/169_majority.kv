@@ -5,7 +5,7 @@
 //   3
 def majority() -> () {
 	a:[]int64 = [3, 2, 3]
-	ndarray/_numel(a) -> (n:int64)
+	n:int64 = ndarray/_numel(a)
 	candidate:int64 = a[0]
 	count:int64 = 1
 	i:int64 = 1
@@ -28,10 +28,10 @@ def majority() -> () {
 
 		i = i + 1
 	}
-	println(candidate) -> ()
+	println(candidate)
 }
 
 def test() -> () {
 
-	majority() -> ()
+	majority()
 }

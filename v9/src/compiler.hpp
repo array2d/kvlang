@@ -107,7 +107,7 @@ struct Function {
     vector<Operand> inputs, outputs;
     std::map<string, Operand> localGroups;
     std::map<uint32_t, Instruction> rows;
-    std::set<string> optional, readableOutputs, conditionalWrites, conditionalLocals, recovery, exactInputs;
+    std::set<string> optional, outputsNeedingInitialValues, conditionalWrites, conditionalLocals, recovery, exactInputs;
     std::set<Coordinate> unprovenReads;
     std::map<string, uint32_t> unprovenWrites;
     bool writesElements = false, traceTail = false, writesAtReturn = false;
@@ -194,7 +194,7 @@ class Library {
     void requireNative(const string &name) const;
     const ImplementationSources &sources(const string &name) const;
     string parameter(const string &base, int32_t column, const Operand *source = nullptr) const;
-    bool readsOutput(const string &base, int32_t column) const;
+    bool requiresInitialOutput(const string &base, int32_t column) const;
     string implementationTarget(const string &name) const;
     void bindBuiltin(Kernel &kernel, const string &name) const;
     void bindMeasurement(Kernel &kernel, Operand &operand, const string &declared, Measurement unit) const;

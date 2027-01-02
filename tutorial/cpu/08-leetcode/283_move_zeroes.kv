@@ -8,7 +8,7 @@
 //   0
 def move_zeroes() -> () {
 	a:[]int64 = [0, 1, 0, 3, 12]
-	ndarray/_numel(a) -> (n:int64)
+	n:int64 = ndarray/_numel(a)
 	w:int64 = 0
 	i:int64 = 0
 	while (i < n) {
@@ -29,12 +29,12 @@ def move_zeroes() -> () {
 	i = 0
 	while (i < n) {
 		v:int64 = a[i]
-		println(v) -> ()
+		println(v)
 		i = i + 1
 	}
 }
 
 def test() -> () {
 
-	move_zeroes() -> ()
+	move_zeroes()
 }

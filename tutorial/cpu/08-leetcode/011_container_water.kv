@@ -3,7 +3,7 @@
 // 期望输出:
 //   49
 def max_area(*[]int64 #h) -> (*int64 #mx) {
-	ndarray/_numel(*h) -> (n:int64)
+	n:int64 = ndarray/_numel(*h)
 	l:int64 = 0
 	r:int64 = n - 1
 	*mx = 0
@@ -35,5 +35,5 @@ def test() -> () {
 
 	a:[]int64 = [1, 8, 6, 2, 5, 4, 8, 3, 7]
 	max_area(a) -> (r:int64)
-	println(r) -> ()
+	println(r)
 }

@@ -13,8 +13,8 @@ def double(*int64 #x) -> (*int64 #y) {
 }
 
 def test() -> () {
-	mylib/add(10, 20) -> (a:int64)
-	println("mylib/add(10,20) =", a) -> ()
-	double(a) -> (b:int64)
-	println("double(mylib/add(10,20)) =", b) -> ()
+	a:int64 = mylib/add(10, 20)
+	println("mylib/add(10,20) =", a)
+	b:int64 = double(a)
+	println("double(mylib/add(10,20)) =", b)
 }

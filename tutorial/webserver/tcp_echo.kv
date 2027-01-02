@@ -1,17 +1,17 @@
 lib webserver/ {
     def echo() -> () {
-        tcp/listen("127.0.0.1", 0) -> (listener:int64)
-        net/localaddress(listener) -> (address:[]char/utf32, port:int64)
-        println(address, port) -> ()
-        tcp/accept(listener) -> (connection:int64)
-        net/close(listener) -> ()
-        tcp/settimeout(connection, 5000) -> ()
+        listener:int64 = tcp/listen("127.0.0.1", 0)
+        (address:[]char/utf32, port:int64) = net/localaddress(listener)
+        println(address, port)
+        connection:int64 = tcp/accept(listener)
+        net/close(listener)
+        tcp/settimeout(connection, 5000)
         while (true) {
-            tcp/read(connection, 65536) -> (data:[]uint8)
+            data:[]uint8 = tcp/read(connection, 65536)
             if (xvalue/_bodylen(data) == 0) { break }
-            tcp/write(connection, data) -> ()
+            tcp/write(connection, data)
         }
-        tcp/shutdownwrite(connection) -> ()
-        net/close(connection) -> ()
+        tcp/shutdownwrite(connection)
+        net/close(connection)
     }
 }

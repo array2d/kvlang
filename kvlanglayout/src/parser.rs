@@ -120,6 +120,7 @@ impl WriteSlot {
             (ast::call("ndarray/set", self.indices), Vec::new())
         };
         Instruction {
+            binding: if expression.explicit_call() { ast::WriteBinding::Assignment } else { ast::WriteBinding::Implicit },
             writes: vec![self.name],
             write_types,
             expr: Some(expression),
@@ -182,9 +183,9 @@ impl Parser {
             };
             if e.args.len() != want {
                 let shape = if want == 1 {
-                    "_goto(label) -> ()"
+                    "_goto(label)"
                 } else {
-                    "_branch(cond, then_label, else_label) -> ()"
+                    "_branch(cond, then_label, else_label)"
                 };
                 self.error_at(
                     pos,
@@ -1082,46 +1083,37 @@ impl Parser {
             Some(Kind::Assignment) => {
                 let slots = self.collect_write_list(false);
                 self.expect(Kind::Assignment);
-                let reads = self.parse_read_list();
-                if let Some(call) = reads.iter().find(|value| value.explicit_call()) {
-                    self.error_at(pos, format!("调用必须显式绑定写参，请写 {call} -> (写实参)，= 只用于值赋值"));
-                } else if reads.len() != slots.len() {
-                    self.error_at(pos, format!("multi-assignment arity mismatch: {} reads vs {} writes", reads.len(), slots.len()));
-                }
-                slots.into_iter().zip(reads).map(|(slot, value)| slot.assign(value)).collect()
-            }
-            _ => {
-                let Some(value) = self.parse_pratt(0) else {
-                    self.error_at(pos, "需要调用名或赋值目标".into());
-                    self.pos = end;
-                    return Vec::new();
-                };
-                let slots = if value.explicit_call() {
-                    if !self.eat(Kind::Arrow) {
-                        self.error_at(pos, format!("调用 {value} 缺少 -> (写实参)，零写参请写 -> ()"));
-                        self.pos = end;
-                        return Vec::new();
-                    }
-                    self.skip_newlines();
-                    if self.peek().kind != Kind::LParen {
-                        self.error_at(self.peek().pos, "写实参列表须加圆括号，请写 调用名(读实参) -> (写实参)".into());
-                        self.pos = end;
-                        return Vec::new();
-                    }
-                    self.collect_write_list(true)
-                } else if value.val == "return" && value.quote == 0 && form.is_none() {
-                    Vec::new()
+                let mut reads = self.parse_read_list();
+                if reads.len() == 1 && slots.len() > 1 && reads[0].explicit_call() {
+                    vec![self.bind_call(pos, reads.remove(0), slots, ast::WriteBinding::Assignment)]
                 } else {
-                    self.error_at(pos, "-> 只分隔调用的读写列表，值赋值请写 目标 = 表达式".into());
+                    if reads.len() != slots.len() {
+                        self.error_at(pos, format!("multi-assignment arity mismatch: {} reads vs {} writes", reads.len(), slots.len()));
+                    }
+                    slots.into_iter().zip(reads).map(|(slot, value)| slot.assign(value)).collect()
+                }
+            }
+            Some(Kind::Arrow) => {
+                let value = self.parse_pratt(0);
+                let Some(call) = value.filter(Expr::explicit_call) else {
+                    self.error_at(pos, "-> 只用于读写参调用，值赋值请写 目标 = 表达式".into());
                     self.pos = end;
                     return Vec::new();
                 };
-                if slots.iter().any(|slot| !slot.indices.is_empty()) {
-                    self.error_at(pos, "写实参须绑定原键，数组元素请单独赋值".into());
+                self.expect(Kind::Arrow);
+                self.skip_newlines();
+                if self.peek().kind != Kind::LParen {
+                    self.error_at(self.peek().pos, "写实参列表须加圆括号，请写 调用名(读实参) -> (写实参)".into());
+                    self.pos = end;
+                    return Vec::new();
                 }
-                let (writes, write_types) = slots.into_iter().map(|slot| (slot.name, slot.datatype)).unzip();
-                vec![Instruction { expr: Some(value), writes, write_types, ..Instruction::default() }]
+                let slots = self.collect_write_list(true);
+                vec![self.bind_call(pos, call, slots, ast::WriteBinding::Arrow)]
             }
+            _ => self.parse_pratt(0).map(|value| Instruction {
+                expr: Some(value),
+                ..Instruction::default()
+            }).into_iter().collect(),
         };
         self.eat(Kind::Comment);
         if !matches!(self.peek().kind, Kind::RBrace | Kind::EOF) {
@@ -1137,6 +1129,14 @@ impl Parser {
             }
         }
         instructions
+    }
+
+    fn bind_call(&mut self, pos: Pos, call: Expr, slots: Vec<WriteSlot>, binding: ast::WriteBinding) -> Instruction {
+        if slots.iter().any(|slot| !slot.indices.is_empty()) {
+            self.error_at(pos, "写实参须绑定原键，数组元素请单独赋值".into());
+        }
+        let (writes, write_types) = slots.into_iter().map(|slot| (slot.name, slot.datatype)).unzip();
+        Instruction { expr: Some(call), writes, write_types, binding, ..Instruction::default() }
     }
 
     fn parse_read_list(&mut self) -> Vec<Expr> {
@@ -1595,7 +1595,11 @@ impl Parser {
         let grouped = (call || !self.dereferenced_base()) && self.eat(Kind::LParen);
         if call {
             self.skip_newlines_and_comments();
-            if self.eat(Kind::RParen) { return Vec::new(); }
+            if self.peek().kind == Kind::RParen {
+                self.error_at(self.peek().pos, "没有写参时直接调用，去掉 -> ()".into());
+                self.advance();
+                return Vec::new();
+            }
         }
         let mut writes = Vec::new();
         loop {

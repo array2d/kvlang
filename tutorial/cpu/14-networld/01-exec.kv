@@ -14,22 +14,22 @@
 // run_proc 封装一次命令执行：输入 args/envs，输出退出码
 def run_proc(*'[int64]'[]char/utf32 #args,
 		*'[int64]'[]char/utf32 #envs) -> (*uint8 #code) {
-	networld/proc/_exec(*args/, *envs/) -> (*code, _, _)
+	*code, _, _ = networld/proc/_exec(*args/, *envs/)
 }
 
 def test() -> () {
 	noenv/:'[int64]'[]char/utf32 = {}
 	echoargs/:'[int64]'[]char/utf32 = {"sh", "-c", "echo hello from child"}
-	run_proc(echoargs/, noenv/) -> (ok:uint8)
-	println("ok=", ok) -> ()
+	ok:uint8 = run_proc(echoargs/, noenv/)
+	println("ok=", ok)
 	failargs/:'[int64]'[]char/utf32 = {"sh", "-c", "exit 7"}
-	run_proc(failargs/, noenv/) -> (seven:uint8)
-	println("seven=", seven) -> ()
+	seven:uint8 = run_proc(failargs/, noenv/)
+	println("seven=", seven)
 	badargs/:'[int64]'[]char/utf32 = {"/no/such/program"}
-	run_proc(badargs/, noenv/) -> (missing:uint8)
-	println("missing=", missing) -> ()
+	missing:uint8 = run_proc(badargs/, noenv/)
+	println("missing=", missing)
 	envargs/:'[int64]'[]char/utf32 = {"sh", "-c", "echo FOO=$FOO"}
 	envs/:'[int64]'[]char/utf32 = {"FOO=bar123"}
-	run_proc(envargs/, envs/) -> (withenv:uint8)
-	println("withenv=", withenv) -> ()
+	withenv:uint8 = run_proc(envargs/, envs/)
+	println("withenv=", withenv)
 }

@@ -6,9 +6,9 @@ def lcp() -> () {
 	a:[]char/utf32 = "flower"
 	b:[]char/utf32 = "flow"
 	c:[]char/utf32 = "flight"
-	string/_len(a) -> (na:int64)
-	string/_len(b) -> (nb:int64)
-	string/_len(c) -> (nc:int64)
+	na:int64 = string/_len(a)
+	nb:int64 = string/_len(b)
+	nc:int64 = string/_len(c)
 	i:int64 = 0
 	ok:bool = true
 	while (ok) {
@@ -18,9 +18,9 @@ def lcp() -> () {
 		all_ok:bool = ca && cb && cc
 
 		if (all_ok) {
-			string/_char(a, i) -> (va:char/utf32)
-			string/_char(b, i) -> (vb:char/utf32)
-			string/_char(c, i) -> (vc:char/utf32)
+			va:char/utf32 = string/_char(a, i)
+			vb:char/utf32 = string/_char(b, i)
+			vc:char/utf32 = string/_char(c, i)
 			ab:bool = string/_ord(va) == string/_ord(vb)
 			bc:bool = string/_ord(vb) == string/_ord(vc)
 			match:bool = ab && bc
@@ -36,13 +36,13 @@ def lcp() -> () {
 	}
 	position:int64 = 0
 	while (position < i) {
-		print(string/_char(a, position)) -> ()
+		print(string/_char(a, position))
 		position = position + 1
 	}
-	println() -> ()
+	println()
 }
 
 def test() -> () {
 
-	lcp() -> ()
+	lcp()
 }

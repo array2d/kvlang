@@ -1,15 +1,15 @@
 lib starlight/ {
     def load() -> ([1188,21,4]float64 /movement/solo) {
-        networld/fs/readbytes("solo.float64") -> (bytes:[]uint8)
-        ndarray/_reinterpret(bytes) -> (samples:[+]float64)
+        bytes:[]uint8 = networld/fs/readbytes("solo.float64")
+        samples:[+]float64 = ndarray/_reinterpret(bytes)
         ndarray/_reshape(1188, 21, 4) -> (samples)
-        ndarray/_copy(samples) -> (/movement/solo)
+        /movement/solo = ndarray/_copy(samples)
     }
 
     def channels() -> (*[1188,73]float64 #bones) {
-        networld/fs/readbytes("channels.float64") -> (bytes:[]uint8)
-        ndarray/_reinterpret(bytes) -> (samples:[+]float64)
+        bytes:[]uint8 = networld/fs/readbytes("channels.float64")
+        samples:[+]float64 = ndarray/_reinterpret(bytes)
         ndarray/_reshape(1188, 73) -> (samples)
-        ndarray/_copy(samples) -> (*bones)
+        *bones = ndarray/_copy(samples)
     }
 }

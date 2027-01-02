@@ -38,7 +38,7 @@ lib dance/ {
 
     def compare([2,3,4]float64 /movement/turn) -> () {
         dance/perform(/movement/turn) -> (first/:skeleton/Pose/, second/:skeleton/Pose/)
-        stdio/_printf("dancer %.2f %.2f %.2f\n", first/coordinates[6], first/coordinates[7], first/coordinates[8]) -> ()
-        stdio/_printf("automaton %.2f %.2f %.2f\n", second/coordinates[9], second/coordinates[10], second/coordinates[11]) -> ()
+        stdio/_printf("dancer %.2f %.2f %.2f\n", first/coordinates[6], first/coordinates[7], first/coordinates[8])
+        stdio/_printf("automaton %.2f %.2f %.2f\n", second/coordinates[9], second/coordinates[10], second/coordinates[11])
     }
 }

@@ -101,7 +101,7 @@ fn value_copy_of_container_requires_pointer_form() {
 fn bare_write_to_pointer_parameter_is_rejected() {
     assert_err(
         "bare-write",
-        "def f(*[]int64 #arr) -> (*[]int64 #acc) {\n\tndarray/_copy(*arr) -> (acc)\n}\n",
+        "def f(*[]int64 #arr) -> (*[]int64 #acc) {\n\tacc = ndarray/_copy(*arr)\n}\n",
         "写指针形参必须显式解引用",
     );
 }
@@ -110,7 +110,7 @@ fn bare_write_to_pointer_parameter_is_rejected() {
 fn explicit_deref_write_target_is_allowed() {
     assert_ok(
         "deref-write",
-        "def f(*[]int64 #arr) -> (*[]int64 #acc) {\n\tndarray/_copy(*arr) -> (*acc)\n}\n",
+        "def f(*[]int64 #arr) -> (*[]int64 #acc) {\n\t*acc = ndarray/_copy(*arr)\n}\n",
     );
 }
 
@@ -150,7 +150,7 @@ fn effect_after_the_name_is_rejected() {
 fn dereferencing_value_copy_parameter_is_rejected() {
     assert_err(
         "deref-value-copy",
-        "def f(int64 #a) -> () {\n\t_sub(*a) -> (x)\n}\n",
+        "def f(int64 #a) -> () {\n\tx = _sub(*a)\n}\n",
         "普通函数参数必须写成",
     );
 }
@@ -232,7 +232,7 @@ fn implicit_deref_subscript_write_is_rejected() {
 fn double_pointer_write_param_accepts_address() {
     assert_ok(
         "dbl-ptr-write",
-        "def N/ {\n\tv:int64=0\n}\ndef c() -> (**N/ #h) {\n\tg/:N/ = {v=2}\n\tvthread/_abskey(g/) -> (*h)\n}\n",
+        "def N/ {\n\tv:int64=0\n}\ndef c() -> (**N/ #h) {\n\tg/:N/ = {v=2}\n\t*h = vthread/_abskey(g/)\n}\n",
     );
 }
 
@@ -240,7 +240,7 @@ fn double_pointer_write_param_accepts_address() {
 fn single_pointer_write_param_rejects_address() {
     assert_err(
         "single-ptr-write",
-        "def N/ {\n\tv:int64=0\n}\ndef c() -> (*N/ #h) {\n\tg/:N/ = {v=2}\n\tvthread/_abskey(g/) -> (*h/)\n}\n",
+        "def N/ {\n\tv:int64=0\n}\ndef c() -> (*N/ #h) {\n\tg/:N/ = {v=2}\n\t*h/ = vthread/_abskey(g/)\n}\n",
         "cannot assign",
     );
 }

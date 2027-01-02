@@ -1,16 +1,16 @@
 lib console/ {
     def word_frequency(*'[int64]'[]char/utf32 #arguments) -> (*uint8 #exitcode) {
         if (kvspace/_listlen(*arguments/) != 0) {
-            stdio/printerrorln("usage: word_frequency") -> ()
+            stdio/printerrorln("usage: word_frequency")
             *exitcode = 2
             return
         }
         words/:textindex/Index/ = {}
         counts/:'[int64]'int64 = {}
         while (true) {
-            readline() -> (line:[]char/utf32, hasline:bool)
+            (line:[]char/utf32, hasline:bool) = readline()
             if (!hasline) { break }
-            string/fields(line) -> (fields/:'[int64]'[]char/utf32, length:int64)
+            (fields/:'[int64]'[]char/utf32, length:int64) = string/fields(line)
             index:int64 = 0
             while (index < length) {
                 textindex/insert(fields/{index}) -> (words/, position:int64, inserted:bool)
@@ -24,7 +24,7 @@ lib console/ {
         }
         output:int64 = 0
         while (output < words/count) {
-            println(counts/{output}, words/texts/{output}) -> ()
+            println(counts/{output}, words/texts/{output})
             output = output + 1
         }
         *exitcode = 0

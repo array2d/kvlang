@@ -4,8 +4,8 @@
 //   2
 //   2
 def str_str(*[]char/utf32 #hay, *[]char/utf32 #needle) -> () {
-	string/_len(*hay) -> (nh:int64)
-	string/_len(*needle) -> (nn:int64)
+	nh:int64 = string/_len(*hay)
+	nn:int64 = string/_len(*needle)
 	i:int64 = 0
 	ans:int64 = -1
 	limit:int64 = nh - nn
@@ -13,8 +13,8 @@ def str_str(*[]char/utf32 #hay, *[]char/utf32 #needle) -> () {
 		match:bool = true
 		j:int64 = 0
 		while (j < nn) {
-			string/_char(*hay, i + j) -> (hc:char/utf32)
-			string/_char(*needle, j) -> (nc:char/utf32)
+			hc:char/utf32 = string/_char(*hay, i + j)
+			nc:char/utf32 = string/_char(*needle, j)
 			eq:bool = string/_ord(hc) == string/_ord(nc)
 
 			if (eq) {
@@ -32,11 +32,11 @@ def str_str(*[]char/utf32 #hay, *[]char/utf32 #needle) -> () {
 			i = i + 1
 		}
 	}
-	println(ans) -> ()
+	println(ans)
 }
 
 def test() -> () {
 
-	str_str("hello", "ll") -> ()
-	str_str("数组索引", "索引") -> ()
+	str_str("hello", "ll")
+	str_str("数组索引", "索引")
 }

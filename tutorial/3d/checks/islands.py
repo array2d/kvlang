@@ -38,22 +38,22 @@ def selectmotion() -> () {
 }
 def race() -> () {
     player/:islands/Player/ = {x=2.0, z=-26.5, score=2}
-    player/ = islands/advance(0.02, 0.0, 1.0, true)
+    islands/advance(0.02, 0.0, 1.0, true) -> (player/)
     count:int64 = 0
     while (count < 50) {
-        player/ = islands/advance(0.02, 0.0, 1.0, false)
+        islands/advance(0.02, 0.0, 1.0, false) -> (player/)
         count = count + 1
     }
     _assert(player/y == 0.0 && player/z < -31.0)
     player/ = {x=2.0, z=-28.5, score=2}
     count = 0
     while (count < 16) {
-        player/ = islands/advance(0.05, 0.0, 0.0, false)
+        islands/advance(0.05, 0.0, 0.0, false) -> (player/)
         count = count + 1
     }
     _assert(player/x == 5.0 && player/z == -16.0 && player/score == 2)
     player/ = {x=-1.0, z=-40.0, score=2}
-    player/ = islands/advance(0.02, 0.0, 1.0, false)
+    islands/advance(0.02, 0.0, 1.0, false) -> (player/)
     _assert(player/score == 3)
 }
 
@@ -79,7 +79,7 @@ def excessiveframes() -> () {
 
 def parked() -> (/device/) {
     /device/ = device/_createwindow("KVLang pause", 480, 270)
-    /device/ = device/_closewindow()
+    device/_closewindow() -> (/device/)
 }
 
 def badkey() -> (/device/) {
@@ -93,14 +93,14 @@ def show() -> (/device/) {
     player/:islands/Player/ = islands/spawn()
     count:int64 = 0
     while (count < 6) {
-        (/device/, frame/:window/Frame/) = window/poll()
+        window/poll() -> (/device/, frame/:window/Frame/)
         _assert(frame/open && frame/width == 640 && frame/height == 360 && frame/seconds >= 0.0)
-        player/ = islands/update(/device/, frame/seconds)
+        islands/update(/device/, frame/seconds) -> (player/)
         islands/draw(/device/, scene/, player/, 1.77777777778)
         count = count + 1
     }
     println(vthread/_vid())
-    /device/ = window/close()
+    window/close() -> (/device/)
 }
 """)
 
@@ -156,12 +156,12 @@ def controls() -> (/device/) {
     while (true) {
         (line:[]char/utf32, more:bool) = stdio/_readline()
         if (more == false) { break }
-        (/device/, frame/:window/Frame/) = window/poll()
+        window/poll() -> (/device/, frame/:window/Frame/)
         (x:float64, y:float64) = mouse/wheel(/device/)
         println(keyboard/down(/device/, "W"), keyboard/pressed(/device/, "W"), keyboard/released(/device/, "W"),
                 mouse/down(/device/, "left"), mouse/pressed(/device/, "left"), mouse/released(/device/, "left"), y > 0.0)
     }
-    /device/ = window/close()
+    window/close() -> (/device/)
 }
 """)
     with subprocess.Popen([PROGRAM, "run", store, "/lib/controls"], cwd=ROOT, stdin=subprocess.PIPE,

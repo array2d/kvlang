@@ -3,11 +3,11 @@
 // 期望输出:
 //   5
 def last_word_len(*[]char/utf32 #s) -> () {
-	string/_len(*s) -> (n:int64)
+	n:int64 = string/_len(*s)
 	i:int64 = n - 1
 	count:int64 = 0
 	while (i >= 0) {
-		string/_char(*s, i) -> (c:char/utf32)
+		c:char/utf32 = string/_char(*s, i)
 		sp:bool = string/_ord(c) == string/_ord(" ")
 
 		if (sp) {
@@ -18,10 +18,10 @@ def last_word_len(*[]char/utf32 #s) -> () {
 
 		i = i - 1
 	}
-	println(count) -> ()
+	println(count)
 }
 
 def test() -> () {
 
-	last_word_len("Hello World") -> ()
+	last_word_len("Hello World")
 }

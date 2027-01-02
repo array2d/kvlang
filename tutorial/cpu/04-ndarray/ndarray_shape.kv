@@ -5,13 +5,13 @@
 //   set1= 99
 def test() -> () {
 	a:[]int64 = [10, 20, 30, 40]
-	ndarray/_numel(a) -> (n:int64)
-	ndarray/_shape(a) -> (s:[]int64)
-	ndarray/_numel(s) -> (d:int64)
-	println("numel=", n, "dim=", d) -> ()
-	println("shape0=", s[0]) -> ()
-	ndarray/_at(a, 1) -> (e:int64)
-	println("at1=", e) -> ()
-	ndarray/_set(1, 99) -> (a)
-	println("set1=", a[1]) -> ()
+	n:int64 = ndarray/_numel(a)
+	s:[]int64 = ndarray/_shape(a)
+	d:int64 = ndarray/_numel(s)
+	println("numel=", n, "dim=", d)
+	println("shape0=", s[0])
+	e:int64 = ndarray/_at(a, 1)
+	println("at1=", e)
+	a = ndarray/_set(1, 99)
+	println("set1=", a[1])
 }

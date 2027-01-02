@@ -24,7 +24,7 @@ def fillfour(*float64 #first, *float64 #second, *float64 #third, *float64 #fourt
 }
 
 def activate() -> (rw *[+]float64 #values) {
-    ndarray/_numel(*values) -> (length:int64)
+    length:int64 = ndarray/_numel(*values)
     index:int64 = 0
     while (index < length) {
         if ((*values)[index] < 0.0) {
@@ -48,7 +48,7 @@ def prepare() -> (*[131]float64 #source, *[131]uint8 #mask) {
 }
 
 def scalemask(*[131]float32 #source, *int64 #factor) -> (*[131]float64 #result, rw *[131]uint8 #mask, *int64 #length) {
-    ndarray/_numel(*source) -> (*length)
+    *length = ndarray/_numel(*source)
     index:int64 = 0
     while (index < 131) {
         (*result)[index] = _float64((*source)[index]) × _float64(*factor)
@@ -190,7 +190,7 @@ def transport_float64(*[131]float64 #pattern) -> (*[131]float64 #result) {
 def castinteger(*[131]float64 #values) -> (*[131]int64 #result) {
     index:int64 = 0
     while (index < 131) {
-        ndarray/_set(index, _int64((*values)[index])) -> (*result)
+        (*result)[index] = _int64((*values)[index])
         index = index + 1
     }
 }
@@ -198,7 +198,7 @@ def castinteger(*[131]float64 #values) -> (*[131]int64 #result) {
 def widen(*[131]float32 #single) -> (*[131]float64 #result) {
     index:int64 = 0
     while (index < 131) {
-        ndarray/_set(index, _float64((*single)[index])) -> (*result)
+        (*result)[index] = _float64((*single)[index])
         index = index + 1
     }
 }
@@ -286,7 +286,7 @@ def reversedivide(*[131]float64 #positive, *float64 #scalar) -> (*[131]float64 #
 def invert(*[131]int64 #values) -> (*[131]int64 #result) {
     index:int64 = 0
     while (index < 131) {
-        ndarray/_set(index, _bitxor((*values)[index], -1)) -> (*result)
+        (*result)[index] = _bitxor((*values)[index], -1)
         index = index + 1
     }
 }
@@ -294,7 +294,7 @@ def invert(*[131]int64 #values) -> (*[131]int64 #result) {
 def invertboolean(*[131]bool #values) -> (*[131]bool #result) {
     index:int64 = 0
     while (index < 131) {
-        ndarray/_set(index, _not((*values)[index])) -> (*result)
+        (*result)[index] = _not((*values)[index])
         index = index + 1
     }
 }
@@ -530,7 +530,7 @@ def selectboolean(*[131]bool #truth, *[131]float64 #left, *[131]float64 #right) 
 def sine(*[131]float64 #positive) -> (*[131]float64 #result) {
     index:int64 = 0
     while (index < 131) {
-        ndarray/_set(index, math/_sin((*positive)[index])) -> (*result)
+        (*result)[index] = math/_sin((*positive)[index])
         index = index + 1
     }
 }
@@ -538,7 +538,7 @@ def sine(*[131]float64 #positive) -> (*[131]float64 #result) {
 def cosine(*[131]float64 #positive) -> (*[131]float64 #result) {
     index:int64 = 0
     while (index < 131) {
-        ndarray/_set(index, math/_cos((*positive)[index])) -> (*result)
+        (*result)[index] = math/_cos((*positive)[index])
         index = index + 1
     }
 }
@@ -546,7 +546,7 @@ def cosine(*[131]float64 #positive) -> (*[131]float64 #result) {
 def tangent(*[131]float64 #positive) -> (*[131]float64 #result) {
     index:int64 = 0
     while (index < 131) {
-        ndarray/_set(index, math/_tan((*positive)[index])) -> (*result)
+        (*result)[index] = math/_tan((*positive)[index])
         index = index + 1
     }
 }
@@ -554,7 +554,7 @@ def tangent(*[131]float64 #positive) -> (*[131]float64 #result) {
 def squareroot(*[131]float64 #positive) -> (*[131]float64 #result) {
     index:int64 = 0
     while (index < 131) {
-        ndarray/_set(index, _sqrt((*positive)[index])) -> (*result)
+        (*result)[index] = _sqrt((*positive)[index])
         index = index + 1
     }
 }
@@ -562,7 +562,7 @@ def squareroot(*[131]float64 #positive) -> (*[131]float64 #result) {
 def logarithm(*[131]float64 #positive) -> (*[131]float64 #result) {
     index:int64 = 0
     while (index < 131) {
-        ndarray/_set(index, _log((*positive)[index])) -> (*result)
+        (*result)[index] = _log((*positive)[index])
         index = index + 1
     }
 }
@@ -570,7 +570,7 @@ def logarithm(*[131]float64 #positive) -> (*[131]float64 #result) {
 def exponential(*[131]float64 #positive) -> (*[131]float64 #result) {
     index:int64 = 0
     while (index < 131) {
-        ndarray/_set(index, _exp((*positive)[index])) -> (*result)
+        (*result)[index] = _exp((*positive)[index])
         index = index + 1
     }
 }
@@ -578,7 +578,7 @@ def exponential(*[131]float64 #positive) -> (*[131]float64 #result) {
 def power(*[131]float64 #positive, *[131]float64 #weight) -> (*[131]float64 #result) {
     index:int64 = 0
     while (index < 131) {
-        ndarray/_set(index, _pow((*positive)[index], (*weight)[index])) -> (*result)
+        (*result)[index] = _pow((*positive)[index], (*weight)[index])
         index = index + 1
     }
 }
@@ -586,7 +586,7 @@ def power(*[131]float64 #positive, *[131]float64 #weight) -> (*[131]float64 #res
 def powerscalar(*[131]float64 #positive, *float64 #scalar) -> (*[131]float64 #result) {
     index:int64 = 0
     while (index < 131) {
-        ndarray/_set(index, _pow((*positive)[index], *scalar)) -> (*result)
+        (*result)[index] = _pow((*positive)[index], *scalar)
         index = index + 1
     }
 }
@@ -594,7 +594,7 @@ def powerscalar(*[131]float64 #positive, *float64 #scalar) -> (*[131]float64 #re
 def reversepower(*[131]float64 #weight, *float64 #scalar) -> (*[131]float64 #result) {
     index:int64 = 0
     while (index < 131) {
-        ndarray/_set(index, _pow(*scalar, (*weight)[index])) -> (*result)
+        (*result)[index] = _pow(*scalar, (*weight)[index])
         index = index + 1
     }
 }
@@ -939,12 +939,12 @@ def attention(*[5,8]float64 #queries, *[7,8]float64 #keys, *[5]float64 #sink) ->
                 }
                 score = score ÷ _sqrt(8.0)
                 if (score > peak) {
-                    _exp(peak - score) -> (scale:float64)
+                    scale:float64 = _exp(peak - score)
                     mass = mass × scale
                     total = total × scale
                     peak = score
                 }
-                _exp(score - peak) -> (weight:float64)
+                weight:float64 = _exp(score - peak)
                 mass = mass + weight
                 total = total + weight × (*keys)[position,column]
                 position = position + 1
@@ -971,8 +971,8 @@ def cachekeys(*[7,8]float64 #keys, *[8]float64 #gain, *[7,4]float64 #angles) -> 
             offset:int64 = pair × 2
             first:float64 = (*keys)[row,offset] × scale × (*gain)[offset]
             second:float64 = (*keys)[row,offset + 1] × scale × (*gain)[offset + 1]
-            math/_cos((*angles)[row,pair]) -> (cosine:float64)
-            math/_sin((*angles)[row,pair]) -> (sine:float64)
+            cosine:float64 = math/_cos((*angles)[row,pair])
+            sine:float64 = math/_sin((*angles)[row,pair])
             (*result)[row,offset] = first × cosine - second × sine
             (*result)[row,offset + 1] = second × cosine + first × sine
             pair = pair + 1
@@ -1151,10 +1151,10 @@ def emitrecords(*[37]int64 #experts, *[37]float64 #weights) -> (*[37]int64 #reco
 def roundbrain(*[131]uint32 #wordsingle) -> (*[131]int64 #result) {
     index:int64 = 0
     while (index < 131) {
-        _int64((*wordsingle)[index]) -> (bits:int64)
-        _shr(bits, 16) -> (upper:int64)
-        _bitand(upper, 1) -> (tie:int64)
-        ndarray/_set(index, _shr(bits + 32767 + tie, 16)) -> (*result)
+        bits:int64 = _int64((*wordsingle)[index])
+        upper:int64 = _shr(bits, 16)
+        tie:int64 = _bitand(upper, 1)
+        (*result)[index] = _shr(bits + 32767 + tie, 16)
         index = index + 1
     }
 }
@@ -1164,7 +1164,7 @@ def expandbrain(*[5,7]uint16 #wordbrain) -> (*[5,11]int64 #result) {
     while (row < 5) {
         column:int64 = 0
         while (column < 7) {
-            ndarray/_set(row,column, _shl(_int64((*wordbrain)[row,column]), 16)) -> (*result)
+            (*result)[row,column] = _shl(_int64((*wordbrain)[row,column]), 16)
             column = column + 1
         }
         row = row + 1
@@ -1174,10 +1174,10 @@ def expandbrain(*[5,7]uint16 #wordbrain) -> (*[5,11]int64 #result) {
 def decodeblocks(*[128]uint8 #codes, *[4]uint8 #exponents) -> (*[128]float64 #result) {
     index:int64 = 0
     while (index < 128) {
-        _int64((*codes)[index]) -> (code:int64)
-        _bitand(code, 127) -> (magnitude:int64)
-        _shr(magnitude, 3) -> (exponent:int64)
-        _bitand(magnitude, 7) -> (fraction:int64)
+        code:int64 = _int64((*codes)[index])
+        magnitude:int64 = _bitand(code, 127)
+        exponent:int64 = _shr(magnitude, 3)
+        fraction:int64 = _bitand(magnitude, 7)
         value:float64 = _float64(fraction) ÷ 512.0
         if (exponent > 0) {
             value = (1.0 + _float64(fraction) ÷ 8.0) × _pow(2.0, _float64(exponent - 7))
@@ -1185,7 +1185,7 @@ def decodeblocks(*[128]uint8 #codes, *[4]uint8 #exponents) -> (*[128]float64 #re
         if (code >= 128) {
             value = -value
         }
-        _int64((*exponents)[index ÷ 32]) -> (scale:int64)
+        scale:int64 = _int64((*exponents)[index ÷ 32])
         (*result)[index] = value × _pow(2.0, _float64(scale - 127))
         index = index + 1
     }
@@ -1206,7 +1206,7 @@ def quantizeblocks(*[4,32]float64 #values) -> (*[4,32]float64 #result) {
             }
             column = column + 1
         }
-        _pow(2.0, math/_ceil(math/_log2(peak ÷ 448.0))) -> (scale:float64)
+        scale:float64 = _pow(2.0, math/_ceil(math/_log2(peak ÷ 448.0)))
         lane:int64 = 0
         while (lane < 32) {
             value:float64 = (*values)[row,lane] ÷ scale
@@ -1216,10 +1216,10 @@ def quantizeblocks(*[4,32]float64 #values) -> (*[4,32]float64 #result) {
             }
             step:float64 = 0.001953125
             if (magnitude >= 0.015625) {
-                _pow(2.0, math/_floor(math/_log2(magnitude)) - 3.0) -> (step)
+                step = _pow(2.0, math/_floor(math/_log2(magnitude)) - 3.0)
             }
             scaled:float64 = value ÷ step
-            math/_floor(scaled) -> (lower:float64)
+            lower:float64 = math/_floor(scaled)
             delta:float64 = scaled - lower
             if (delta > 0.5) {
                 lower = lower + 1.0
@@ -1301,7 +1301,7 @@ def history(*[7]int64 #lengths, *[7,2]int64 #pages) -> (*[7,129]int64 #result) {
     row:int64 = 0
     while (row < 7) {
         length:int64 = (*lengths)[row]
-        _min(128, length) -> (window:int64)
+        window:int64 = _min(128, length)
         (*result)[row,0] = window
         position:int64 = 0
         while (position < window) {
@@ -1339,10 +1339,10 @@ def pixelplanar(*[2,640]uint8 #luma, *[320]uint8 #blue, *[320]uint8 #red) -> (*[
         brightness:int64 = 298 × (_int64((*luma)[1,2 × index + 1]) - 16)
         blueoffset:int64 = _int64((*blue)[index]) - 128
         redoffset:int64 = _int64((*red)[index]) - 128
-        _min(255, _max(0, _shr(brightness + 409 × redoffset + 128, 8))) -> (redvalue:int64)
-        _min(255, _max(0, _shr(brightness - 100 × blueoffset - 208 × redoffset + 128, 8))) -> (greenvalue:int64)
-        _min(255, _max(0, _shr(brightness + 516 × blueoffset + 128, 8))) -> (bluevalue:int64)
-        ndarray/_set(index, _shr(77 × redvalue + 150 × greenvalue + 29 × bluevalue + 128, 8)) -> (*result)
+        redvalue:int64 = _min(255, _max(0, _shr(brightness + 409 × redoffset + 128, 8)))
+        greenvalue:int64 = _min(255, _max(0, _shr(brightness - 100 × blueoffset - 208 × redoffset + 128, 8)))
+        bluevalue:int64 = _min(255, _max(0, _shr(brightness + 516 × blueoffset + 128, 8)))
+        (*result)[index] = _shr(77 × redvalue + 150 × greenvalue + 29 × bluevalue + 128, 8)
         index = index + 1
     }
 }
@@ -1353,10 +1353,10 @@ def pixelinterleaved(*[2,640]uint8 #luma, *[640]uint8 #chroma) -> (*[320]int64 #
         brightness:int64 = 298 × (_int64((*luma)[1,2 × index + 1]) - 16)
         blueoffset:int64 = _int64((*chroma)[2 × index]) - 128
         redoffset:int64 = _int64((*chroma)[2 × index + 1]) - 128
-        _min(255, _max(0, _shr(brightness + 409 × redoffset + 128, 8))) -> (redvalue:int64)
-        _min(255, _max(0, _shr(brightness - 100 × blueoffset - 208 × redoffset + 128, 8))) -> (greenvalue:int64)
-        _min(255, _max(0, _shr(brightness + 516 × blueoffset + 128, 8))) -> (bluevalue:int64)
-        ndarray/_set(index, _shr(77 × redvalue + 150 × greenvalue + 29 × bluevalue + 128, 8)) -> (*result)
+        redvalue:int64 = _min(255, _max(0, _shr(brightness + 409 × redoffset + 128, 8)))
+        greenvalue:int64 = _min(255, _max(0, _shr(brightness - 100 × blueoffset - 208 × redoffset + 128, 8)))
+        bluevalue:int64 = _min(255, _max(0, _shr(brightness + 516 × blueoffset + 128, 8)))
+        (*result)[index] = _shr(77 × redvalue + 150 × greenvalue + 29 × bluevalue + 128, 8)
         index = index + 1
     }
 }
@@ -1366,16 +1366,16 @@ def projectpacked(*[3,32]float64 #features, *[32,16]uint8 #packed, *[32]uint8 #e
     while (row < 3) {
         column:int64 = 0
         while (column < 32) {
-            _pow(2.0, _float64(_int64((*exponentsmatrix)[column]) - 127)) -> (scale:float64)
+            scale:float64 = _pow(2.0, _float64(_int64((*exponentsmatrix)[column]) - 127))
             total:float64 = 0.0
             depth:int64 = 0
             while (depth < 32) {
-                _int64((*packed)[column,depth ÷ 2]) -> (pair:int64)
-                _bitand(_shr(pair, 4 × _mod(depth, 2)), 15) -> (code:int64)
-                _bitand(code, 7) -> (magnitude:int64)
+                pair:int64 = _int64((*packed)[column,depth ÷ 2])
+                code:int64 = _bitand(_shr(pair, 4 × _mod(depth, 2)), 15)
+                magnitude:int64 = _bitand(code, 7)
                 weight:float64 = _float64(magnitude) × 0.5
                 if (magnitude >= 4) {
-                    _float64(magnitude - 2) -> (weight)
+                    weight = _float64(magnitude - 2)
                 }
                 if (magnitude == 7) {
                     weight = 6.0
@@ -1557,7 +1557,7 @@ def emptyrequests() -> (*[4,8]int64 #sequence, *[4,5]int64 #progress, *[4,2]int6
 def schedule(*[4]int64 #limits) -> (rw *[4]int64 #progress, *[12,2]int64 #positions, *int64 #count) {
     initial:int64 = 0
     while (initial < 12) {
-        ndarray/_set(initial,0, _mod(initial, 4)) -> (*positions)
+        (*positions)[initial,0] = _mod(initial, 4)
         (*positions)[initial,1] = -1
         initial = initial + 1
     }
@@ -1599,7 +1599,7 @@ def partialattention(*[4,3,5]float64 #scores, *[4,3,5]float64 #values) -> (*[4,3
             mass:float64 = 0.0
             item:int64 = 0
             while (item < 5) {
-                _exp((*scores)[row,part,item] - peak) -> (weight:float64)
+                weight:float64 = _exp((*scores)[row,part,item] - peak)
                 total = total + weight × (*values)[row,part,item]
                 mass = mass + weight
                 item = item + 1
@@ -1623,12 +1623,12 @@ def mergeattention(*[4,3]float64 #maxima, *[4,3]float64 #positive, *[4,3]float64
         while (part < 3) {
             score:float64 = (*maxima)[row,part]
             if (score > peak) {
-                _exp(peak - score) -> (factor:float64)
+                factor:float64 = _exp(peak - score)
                 mass = mass × factor
                 total = total × factor
                 peak = score
             }
-            _exp(score - peak) -> (weight:float64)
+            weight:float64 = _exp(score - peak)
             total = total + weight × (*answers)[row,part]
             mass = mass + weight × (*positive)[row,part]
             part = part + 1
@@ -1978,12 +1978,12 @@ def categoricalloss(*[4,8]float64 #values, *[4]int64 #indices, *[4]float64 #upst
 }
 
 def spin(*int64 #cycles) -> (*int64 #iterations, *int64 #elapsed, *[1]int64 #sink) {
-    cuda/_clock64() -> (start:int64)
+    start:int64 = cuda/_clock64()
     count:int64 = 0
     period:int64 = 0
     while (period < *cycles) {
         count = count + 1
-        cuda/_clock64() -> (now:int64)
+        now:int64 = cuda/_clock64()
         period = now - start
     }
     if (count == *cycles) {
@@ -2024,7 +2024,7 @@ def streamweights(*[2]float64 #positive, *[2,24]float64 #logits, *[27]float64 #p
             }
             offset:int64 = 0
             while (offset < 4) {
-                ndarray/_set(sample,start + offset, _exp((*weights)[sample,start + offset] - peak)) -> (*weights)
+                (*weights)[sample,start + offset] = _exp((*weights)[sample,start + offset] - peak)
                 offset = offset + 1
             }
             row = row + 1
@@ -2182,7 +2182,7 @@ def addresspairs(*[4]int64 #lengths, *[4]int64 #tables, *[4]int64 #pages) -> (*[
             position:int64 = (*lengths)[request] + offset
             (*records)[row,0] = (*tables)[request]
             (*records)[row,1] = position
-            _mod(position ÷ 2, 8) -> (slot:int64)
+            slot:int64 = _mod(position ÷ 2, 8)
             (*pairs)[row] = (*pages)[request] + slot × 24576
             offset = offset + 1
         }
@@ -2326,7 +2326,7 @@ def selectexperts(*[3,128]float64 #logits, *[128]float64 #bias, *float64 #scalar
         expert:int64 = 0
         while (expert < 128) {
             logit:float64 = (*logits)[sample,expert]
-            _sqrt(_log(1.0 + _exp(logit))) -> (score:float64)
+            score:float64 = _sqrt(_log(1.0 + _exp(logit)))
             scores[expert,0] = score
             scores[expert,1] = score + (*bias)[expert]
             expert = expert + 1
@@ -2415,7 +2415,7 @@ def causalattention(*[5,8]float64 #queries, *[7,8]float64 #keys, *[7,8]float64 #
         mass:float64 = 0.0
         token:int64 = 0
         while (token < length) {
-            _exp(scores[token] - peak) -> (probability:float64)
+            probability:float64 = _exp(scores[token] - peak)
             scores[token] = probability
             mass = mass + probability
             token = token + 1
@@ -2458,10 +2458,10 @@ def historyattention(*[8,8]float64 #queries, *[7,8]float64 #keys, *[8]float64 #s
             }
             row = row + 1
         }
-        _exp((*sink)[head] - peak) -> (denominator:float64)
+        denominator:float64 = _exp((*sink)[head] - peak)
         token:int64 = 0
         while (token < 7) {
-            _exp(scores[token] - peak) -> (probability:float64)
+            probability:float64 = _exp(scores[token] - peak)
             (*weights)[head,token] = probability
             denominator = denominator + probability
             token = token + 1
@@ -2507,7 +2507,7 @@ def dispatchgroups(*[42]int64 #routingexperts, *[42]float64 #weights, *[14,32]fl
             }
             index = index + 1
         }
-        _mod(before, 4) -> (position:int64)
+        position:int64 = _mod(before, 4)
         if (position != 0) {
             next = item + 1
         }
@@ -2549,9 +2549,9 @@ def encodeindices(*[4,32]float64 #levels) -> (*[68]int64 #packed, *[4,32]float64
         }
         exponent:float64 = -126.0
         if (maximum > 0.0) {
-            math/_ceil(math/_log2(maximum ÷ 6.0)) -> (exponent)
+            exponent = math/_ceil(math/_log2(maximum ÷ 6.0))
         }
-        _pow(2.0, exponent) -> (scale:float64)
+        scale:float64 = _pow(2.0, exponent)
         (*packed)[64 + group] = _int64(exponent) + 127
         pair:int64 = 0
         while (pair < 16) {
@@ -2571,7 +2571,7 @@ def encodeindices(*[4,32]float64 #levels) -> (*[68]int64 #packed, *[4,32]float64
                 if (magnitude >= 4.0) {
                     level = magnitude × 0.5 + 4.0
                 }
-                _int64(math/_floor(level)) -> (integer:int64)
+                integer:int64 = _int64(math/_floor(level))
                 remainder:float64 = level - _float64(integer)
                 if (remainder > 0.5) {
                     integer = integer + 1
@@ -2583,7 +2583,7 @@ def encodeindices(*[4,32]float64 #levels) -> (*[68]int64 #packed, *[4,32]float64
                 }
                 decodedvalue:float64 = _float64(integer) × 0.5
                 if (integer >= 4) {
-                    _float64(integer - 2) -> (decodedvalue)
+                    decodedvalue = _float64(integer - 2)
                 }
                 if (integer == 7) {
                     decodedvalue = 6.0
@@ -2619,8 +2619,8 @@ def rotaryheads(*[8,128]float64 #values, *[128]float64 #gain) -> (*[8,128]float6
             first:float64 = (*values)[row,pair] × scale × (*gain)[pair]
             second:float64 = (*values)[row,pair + 64] × scale × (*gain)[pair + 64]
             angle:float64 = _float64(row + 3) × _pow(1000000.0, -_float64(pair) ÷ 64.0)
-            math/_cos(angle) -> (cosine:float64)
-            math/_sin(angle) -> (sine:float64)
+            cosine:float64 = math/_cos(angle)
+            sine:float64 = math/_sin(angle)
             (*result)[row,pair] = first × cosine - second × sine
             (*result)[row,pair + 64] = second × cosine + first × sine
             pair = pair + 1

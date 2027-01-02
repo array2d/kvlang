@@ -11,10 +11,10 @@ def test() -> () {
 	d/:'[]char/utf8'[]char/utf32 = {}
 	d/en = "hello"
 	d/zh = "你好"
-	lookup(d/, "en") -> (a:[]char/utf32)
-	println("en =", a) -> ()
-	lookup(d/, "zh") -> (b:[]char/utf32)
-	println("zh =", b) -> ()
+	a:[]char/utf32 = lookup(d/, "en")
+	println("en =", a)
+	b:[]char/utf32 = lookup(d/, "zh")
+	println("zh =", b)
 	gone:bool = d/{"fr"} == None
-	println("missing:", gone) -> ()
+	println("missing:", gone)
 }

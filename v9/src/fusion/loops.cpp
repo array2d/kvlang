@@ -45,7 +45,7 @@ class Flow {
             const auto &value = step.reads[index];
             const auto &slot = function.bindingSlot(value);
             bool input = local(slot) || std::ranges::find(function.inputs, slot.name, &Operand::name) != function.inputs.end() ||
-                         (function.readableOutputs.contains(slot.name) && rwkernel_group_binding(loopInput(slot.type))) ||
+                         (function.outputsNeedingInitialValues.contains(slot.name) && rwkernel_group_binding(loopInput(slot.type))) ||
                          (!index && step.implementation == integerMemberAddress && function.outputGroup(slot.name));
             if (step.target == "_isnullptr") {
                 if (index || !value.name.starts_with("[0,")) return false;
@@ -56,8 +56,8 @@ class Flow {
                 if (!input || (value.name.empty() && !utf32Literal(value))) return false;
             } else if (!index && arrayRead(step.target)) {
                 if (loopInput(value.type) != RWKERNEL_READ_ARRAY || value.name.empty() ||
-                    (!input && !function.readableOutputs.contains(value.name))) return false;
-            } else if (!scalar(value.type) || (!input && !function.readableOutputs.contains(value.name))) {
+                    (!input && !function.outputsNeedingInitialValues.contains(value.name))) return false;
+            } else if (!scalar(value.type) || (!input && !function.outputsNeedingInitialValues.contains(value.name))) {
                 return false;
             }
         }
@@ -72,7 +72,7 @@ class Flow {
             const auto &array = step.writes.front();
             const auto &root = function.bindingSlot(array);
             return loopInput(array.type) == RWKERNEL_READ_ARRAY && !array.name.empty() &&
-                   (local(array) || (loopInput(root.type) == RWKERNEL_STRUCTURE_VIEW && function.readableOutputs.contains(root.name)) ||
+                   (local(array) || (loopInput(root.type) == RWKERNEL_STRUCTURE_VIEW && function.outputsNeedingInitialValues.contains(root.name)) ||
                     std::ranges::any_of(function.outputs, [&](const Operand &parameter) {
                         return array.name == parameter.name && array.type == parameter.type;
                     }));
@@ -101,7 +101,7 @@ class Flow {
             if (output != step.writes.end()) {
                 if (step.function) {
                     auto column = output - step.writes.begin() + 1;
-                    if (library.readsOutput("/lib/" + step.target, column)) return true;
+                    if (library.requiresInitialOutput("/lib/" + step.target, column)) return true;
                 }
                 continue;
             }
@@ -111,7 +111,7 @@ class Flow {
     }
 
     bool initialized(Block *entry, const string &name) const {
-        if (name.starts_with("*[0,-") || name.starts_with("[0,") || function.readableOutputs.contains(name)) return true;
+        if (name.starts_with("*[0,-") || name.starts_with("[0,") || function.outputsNeedingInitialValues.contains(name)) return true;
         for (auto &[row, step] : function.rows)
             if (std::ranges::find(step.writes, name, &Operand::name) != step.writes.end() &&
                 dominance.properlyDominates(blocks.at(row), entry))
@@ -208,7 +208,7 @@ class Flow {
                         return;
                     }
                     region.writesElements = true;
-                    if (!parameter || function.readableOutputs.contains(container.name)) region.readableOutputs.insert(container.name);
+                    if (!parameter || function.outputsNeedingInitialValues.contains(container.name)) region.outputsNeedingInitialValues.insert(container.name);
                 }
                 for (size_t i = 0; i < step.reads.size(); ++i)
                     if (!step.reads[i].name.empty()) uses.try_emplace(function.bindingSlot(step.reads[i]).name, row, -int(i + 1));
@@ -225,7 +225,7 @@ class Flow {
                 return function.bindingSlot(column < 0 ? step.reads.at(-column - 1) : step.writes.at(column - 1));
             };
             for (auto &[name, position] : uses) {
-                if (region.readableOutputs.contains(name) || (name.starts_with('*') && definitions.contains(name)) ||
+                if (region.outputsNeedingInitialValues.contains(name) || (name.starts_with('*') && definitions.contains(name)) ||
                     (name.starts_with("[0,") && uses.contains("*" + name)) || !needed(entry, name, &body)) continue;
                 if (!initialized(entry, name)) {
                     missed.push_back({instructionKey(function.name, position.first),
@@ -233,7 +233,7 @@ class Flow {
                     return;
                 }
                 if (definitions.contains(name) && (region.writesElements || liveAfter(name)))
-                    region.readableOutputs.insert(name);
+                    region.outputsNeedingInitialValues.insert(name);
                 else {
                     region.inputs.push_back(bind(position));
                     if (function.optional.contains(name)) region.optional.insert(name);
@@ -243,7 +243,7 @@ class Flow {
             for (auto &[name, position] : definitions) {
                 const auto &operation = region.rows.at(position.first).target;
                 if (operation == "ndarray/_shape" || operation == "string/_slice") {
-                    if (region.readableOutputs.contains(name)) {
+                    if (region.outputsNeedingInitialValues.contains(name)) {
                         missed.push_back({instructionKey(function.name, position.first), operation + " needs a separate local result"});
                         return;
                     }
@@ -256,12 +256,12 @@ class Flow {
                     }
                     continue;
                 }
-                if (!name.starts_with('*') && !region.readableOutputs.contains(name) && !liveAfter(name)) {
+                if (!name.starts_with('*') && !region.outputsNeedingInitialValues.contains(name) && !liveAfter(name)) {
                     region.recovery.insert(name);
                     recovery.push_back(bind(position));
                     continue;
                 }
-                if (function.readableOutputs.contains(name)) region.readableOutputs.insert(name);
+                if (function.outputsNeedingInitialValues.contains(name)) region.outputsNeedingInitialValues.insert(name);
                 if (function.optional.contains(name)) region.optional.insert(name);
                 region.outputs.push_back(bind(position));
             }

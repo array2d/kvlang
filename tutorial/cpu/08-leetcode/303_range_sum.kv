@@ -5,7 +5,7 @@
 //   -1
 def range_sum() -> () {
 	a:[]int64 = [-2, 0, 3, -5, 2, -1]
-	ndarray/_numel(a) -> (n:int64)
+	n:int64 = ndarray/_numel(a)
 	// build prefix sums
 	p:[]int64 = [0, 0, 0, 0, 0, 0]
 	s:int64 = a[0]
@@ -19,15 +19,15 @@ def range_sum() -> () {
 	}
 	// sumRange(0, 2) = p[2]
 	r1:int64 = p[2]
-	println(r1) -> ()
+	println(r1)
 	// sumRange(2, 5) = p[5] - p[1]
 	t2:int64 = p[5]
 	t1:int64 = p[1]
 	r2:int64 = t2 - t1
-	println(r2) -> ()
+	println(r2)
 }
 
 def test() -> () {
 
-	range_sum() -> ()
+	range_sum()
 }

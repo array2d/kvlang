@@ -1,17 +1,17 @@
 lib net/ {
     def resolve(*[]char/utf32 #host) -> (*'[int64]'[]char/utf32 #addresses) {
-        net/_lookup(*host) -> (*addresses/)
+        *addresses/ = net/_lookup(*host)
     }
 
     def localaddress(*int64 #handle) -> (*[]char/utf32 #address, *int64 #port) {
-        net/_endpoint(*handle, false) -> (*address, *port)
+        (*address, *port) = net/_endpoint(*handle, false)
     }
 
     def peeraddress(*int64 #connection) -> (*[]char/utf32 #address, *int64 #port) {
-        net/_endpoint(*connection, true) -> (*address, *port)
+        (*address, *port) = net/_endpoint(*connection, true)
     }
 
     def close(*int64 #handle) -> () {
-        net/_release(*handle) -> ()
+        net/_release(*handle)
     }
 }

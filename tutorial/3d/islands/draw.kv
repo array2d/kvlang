@@ -3,36 +3,36 @@ lib islands/ {
         *heading = (*player)/angle
         if ((*player)/score == 3) {
             *heading = (*player)/view/heading
-            graphics/loopframe((*scene)/cheering/, (*player)/time - (*player)/collected) -> (*character, *frame)
+            (*character, *frame) = graphics/loopframe((*scene)/cheering/, (*player)/time - (*player)/collected)
             return
         }
         if ((*player)/y != 0.0) {
-            graphics/loopframe((*scene)/jumping/, (*player)/time) -> (*character, *frame)
+            (*character, *frame) = graphics/loopframe((*scene)/jumping/, (*player)/time)
             return
         }
         if ((*player)/running) {
-            graphics/loopframe((*scene)/running/, (*player)/time) -> (*character, *frame)
+            (*character, *frame) = graphics/loopframe((*scene)/running/, (*player)/time)
             return
         }
-        graphics/loopframe((*scene)/idle/, (*player)/time) -> (*character, *frame)
+        (*character, *frame) = graphics/loopframe((*scene)/idle/, (*player)/time)
     }
 
     def beacon(/device/, *islands/Scene/ #scene, *islands/Player/ #player, *[4,4]float64 #camera, *float64 #age) -> () {
         time:float64 = (*player)/time
         if ((*player)/score < 3) {
-            islands/target((*player)/score) -> (x:float64, z:float64)
+            (x:float64, z:float64) = islands/target((*player)/score)
             y:float64 = 1.58 + math/_sin(time × 2.6) × 0.14
             facing:float64 = (*player)/view/heading + math/_sin(time × 1.8) × 0.46
-            graphics/placement(x, y, z, facing, 0.73) -> (knot:[4,4]float64)
-            ndarray/_fill(time, -1.0, 0.0, 0.0) -> (shine:[4]float64)
-            opengl/_draw(/device/, (*scene)/knot, 0, *camera, knot, shine) -> ()
-            opengl/_draw(/device/, (*scene)/halo, 0, *camera, knot, shine) -> ()
+            knot:[4,4]float64 = graphics/placement(x, y, z, facing, 0.73)
+            shine:[4]float64 = ndarray/_fill(time, -1.0, 0.0, 0.0)
+            opengl/_draw(/device/, (*scene)/knot, 0, *camera, knot, shine)
+            opengl/_draw(/device/, (*scene)/halo, 0, *camera, knot, shine)
         }
         if ((*player)/score > 0 && *age < 1.24) {
-            islands/target((*player)/score - 1) -> (collectedx:float64, collectedz:float64)
-            graphics/placement(collectedx, 1.55, collectedz, 0.0, 1.0) -> (burst:[4,4]float64)
-            ndarray/_fill(time, *age, 0.0, 0.0) -> (radiance:[4]float64)
-            opengl/_draw(/device/, (*scene)/halo, 0, *camera, burst, radiance) -> ()
+            (collectedx:float64, collectedz:float64) = islands/target((*player)/score - 1)
+            burst:[4,4]float64 = graphics/placement(collectedx, 1.55, collectedz, 0.0, 1.0)
+            radiance:[4]float64 = ndarray/_fill(time, *age, 0.0, 0.0)
+            opengl/_draw(/device/, (*scene)/halo, 0, *camera, burst, radiance)
         }
     }
 
@@ -40,7 +40,7 @@ lib islands/ {
         yaw:float64 = -0.7
         x:float64 = 5.6 + math/_sin(yaw) × 1.478
         z:float64 = 4.5 + math/_cos(yaw) × 1.478
-        graphics/placement(x, 4.259, z, yaw, 4.45) -> (*matrix)
+        *matrix = graphics/placement(x, 4.259, z, yaw, 4.45)
         graphics/roll(*seconds × 0.68) -> (*matrix)
     }
 
@@ -54,23 +54,23 @@ lib islands/ {
         if ((*player)/score == 3) {
             distance = distance - 1.15 × math/fclamp(age, 0.0, 1.0)
         }
-        graphics/orbit(x, focus, z, (*player)/view/heading, (*player)/view/pitch, distance, *aspect, 2.05, 0.1, 100.1) -> (camera:[4,4]float64)
-        islands/sunlight(x, z - 5.0) -> (light:[4,4]float64)
-        islands/pose(*scene/, *player/) -> (character:int64, pose:int64, angle:float64)
-        graphics/placement(0.0, 0.0, 0.0, 0.0, 1.0) -> (identity:[4,4]float64)
-        graphics/placement(x, y, z, angle, 0.84) -> (model:[4,4]float64)
+        camera:[4,4]float64 = graphics/orbit(x, focus, z, (*player)/view/heading, (*player)/view/pitch, distance, *aspect, 2.05, 0.1, 100.1)
+        light:[4,4]float64 = islands/sunlight(x, z - 5.0)
+        (character:int64, pose:int64, angle:float64) = islands/pose(*scene/, *player/)
+        identity:[4,4]float64 = graphics/placement(0.0, 0.0, 0.0, 0.0, 1.0)
+        model:[4,4]float64 = graphics/placement(x, y, z, angle, 0.84)
         islands/windmill((*player)/time) -> (blades:[4,4]float64)
-        ndarray/_fill(x, z, y, (*player)/time) -> (world:[4]float64)
-        opengl/_drawdepth(/device/, (*scene)/terrain, 0, light, identity, world) -> ()
-        opengl/_drawdepth(/device/, (*scene)/sails, 0, light, blades, world) -> ()
-        opengl/_drawdepth(/device/, character, pose, light, model, world) -> ()
-        opengl/_draw(/device/, (*scene)/sky, 0, camera, _, world) -> ()
-        opengl/_draw(/device/, (*scene)/terrain, 0, camera, identity, world) -> ()
-        opengl/_draw(/device/, (*scene)/sails, 0, camera, blades, world) -> ()
-        opengl/_draw(/device/, character, pose, camera, model, world) -> ()
-        islands/beacon(/device/, *scene/, *player/, camera, age) -> ()
-        ndarray/_fill((*player)/elapsed, _float64((*player)/score), age, z) -> (information:[4]float64)
-        opengl/_draw(/device/, (*scene)/overlay, 0, camera, _, information) -> ()
-        window/display(/device/) -> ()
+        world:[4]float64 = ndarray/_fill(x, z, y, (*player)/time)
+        opengl/_drawdepth(/device/, (*scene)/terrain, 0, light, identity, world)
+        opengl/_drawdepth(/device/, (*scene)/sails, 0, light, blades, world)
+        opengl/_drawdepth(/device/, character, pose, light, model, world)
+        opengl/_draw(/device/, (*scene)/sky, 0, camera, _, world)
+        opengl/_draw(/device/, (*scene)/terrain, 0, camera, identity, world)
+        opengl/_draw(/device/, (*scene)/sails, 0, camera, blades, world)
+        opengl/_draw(/device/, character, pose, camera, model, world)
+        islands/beacon(/device/, *scene/, *player/, camera, age)
+        information:[4]float64 = ndarray/_fill((*player)/elapsed, _float64((*player)/score), age, z)
+        opengl/_draw(/device/, (*scene)/overlay, 0, camera, _, information)
+        window/display(/device/)
     }
 }

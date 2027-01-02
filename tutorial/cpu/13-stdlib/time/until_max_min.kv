@@ -6,19 +6,19 @@
 //   elapsed_ms >= 0: true
 //   elapsed_s >= 0: true
 def test() -> () {
-	time/_now() -> (t0:int64)
+	t0:int64 = time/_now()
 	h1:int64 = 3600000000000
 	t1:int64 = t0 + h1
 	rs:int64 = t1 - time/_now()
-	println("until > 0:", rs > 0) -> ()
-	_max(t0, t1) -> (mx:int64)
-	_min(t0, t1) -> (mn:int64)
-	println("max=t1:", mx == t1) -> ()
-	println("min=t0:", mn == t0) -> ()
+	println("until > 0:", rs > 0)
+	mx:int64 = _max(t0, t1)
+	mn:int64 = _min(t0, t1)
+	println("max=t1:", mx == t1)
+	println("min=t0:", mn == t0)
 	el1:int64 = time/_now() - t0
 	ms:int64 = el1 ÷ 1000000
 	el2:int64 = time/_now() - t0
 	s:int64 = el2 ÷ 1000000000
-	println("elapsed_ms >= 0:", ms >= 0) -> ()
-	println("elapsed_s >= 0:", s >= 0) -> ()
+	println("elapsed_ms >= 0:", ms >= 0)
+	println("elapsed_s >= 0:", s >= 0)
 }

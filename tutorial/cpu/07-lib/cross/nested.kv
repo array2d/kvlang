@@ -4,13 +4,13 @@
 //   42
 lib a/ {
     lib b/ {
-        def greet() -> () { println("nested") -> () }
+        def greet() -> () { println("nested") }
     }
 }
 lib x/y/ {
-    def answer() -> () { println(42) -> () }
+    def answer() -> () { println(42) }
 }
 def test() -> () {
-    a/b/greet() -> ()
-    x/y/answer() -> ()
+    a/b/greet()
+    x/y/answer()
 }

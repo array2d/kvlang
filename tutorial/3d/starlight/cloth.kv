@@ -26,7 +26,7 @@ lib starlight/ {
                 ascent:float64 = 60.0 × ((*motion)[frame,3] - (*motion)[before,3])
                 turn:float64 = -0.093 × length × rotation
                 centrifugal:float64 = 0.23 × length × rotation × rotation ÷ (18.0 + rotation × rotation)
-                animation/gesture((*motion)[frame,0], 16.68, 17.77, 18.81) -> (updraft:float64)
+                updraft:float64 = animation/gesture((*motion)[frame,0], 16.68, 17.77, 18.81)
                 centrifugal = centrifugal + 0.048 × length × updraft
                 pressure:float64 = flexibility × (0.039 × (*motion)[frame,22] - 0.043 × travel)
                 lift:float64 = flexibility × (0.078 × (*motion)[frame,29] - 0.049 × ascent)

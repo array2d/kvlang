@@ -4,15 +4,15 @@
 //   string kindexpr= [2]char/utf8 bodylen= 2
 def test() -> () {
 	a:[]int64 = [10, 20, 30, 40]
-	xvalue/_langtype(a) -> (ka:[]char/utf8)
-	xvalue/_bodylen(a) -> (ba:int64)
-	println("array kindexpr=", ka, "bodylen=", ba) -> ()
+	ka:[]char/utf8 = xvalue/_langtype(a)
+	ba:int64 = xvalue/_bodylen(a)
+	println("array kindexpr=", ka, "bodylen=", ba)
 	n:int64 = 7
-	xvalue/_langtype(n) -> (kn:[]char/utf8)
-	xvalue/_bodylen(n) -> (bn:int64)
-	println("scalar kindexpr=", kn, "bodylen=", bn) -> ()
+	kn:[]char/utf8 = xvalue/_langtype(n)
+	bn:int64 = xvalue/_bodylen(n)
+	println("scalar kindexpr=", kn, "bodylen=", bn)
 	s:[2]char/utf8 = "hi"
-	xvalue/_langtype(s) -> (ks:[]char/utf8)
-	xvalue/_bodylen(s) -> (bs:int64)
-	println("string kindexpr=", ks, "bodylen=", bs) -> ()
+	ks:[]char/utf8 = xvalue/_langtype(s)
+	bs:int64 = xvalue/_bodylen(s)
+	println("string kindexpr=", ks, "bodylen=", bs)
 }

@@ -3,11 +3,11 @@
 // 期望输出:
 //   58
 def roman_to_int(*[]char/utf32 #s) -> () {
-	string/_len(*s) -> (n:int64)
+	n:int64 = string/_len(*s)
 	result:int64 = 0
 	i:int64 = 0
 	while (i < n) {
-		string/_ord(string/_char(*s, i)) -> (c:int64)
+		c:int64 = string/_ord(string/_char(*s, i))
 		is_I:bool = c == string/_ord("I")
 		is_V:bool = c == string/_ord("V")
 		is_X:bool = c == string/_ord("X")
@@ -21,7 +21,7 @@ def roman_to_int(*[]char/utf32 #s) -> () {
 			has_next:bool = ni < n
 
 			if (has_next) {
-				string/_ord(string/_char(*s, ni)) -> (nc:int64)
+				nc:int64 = string/_ord(string/_char(*s, ni))
 				iv:bool = nc == string/_ord("V")
 				ix:bool = nc == string/_ord("X")
 
@@ -66,10 +66,10 @@ def roman_to_int(*[]char/utf32 #s) -> () {
 		result = result + val
 		i = i + 1
 	}
-	println(result) -> ()
+	println(result)
 }
 
 def test() -> () {
 
-	roman_to_int("LVIII") -> ()
+	roman_to_int("LVIII")
 }

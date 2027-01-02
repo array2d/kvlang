@@ -22,10 +22,10 @@ def generate(*int64 #num_rows) -> () {
 	// store prev row in dict
 	previous/:'[int64]'int64 = {}
 	previous/{0} = 1
-	println(1) -> ()
+	println(1)
 	r:int64 = 1
 	while (r < *num_rows) {
-		println(1) -> ()
+		println(1)
 		current/{0} = 1
 		i:int64 = 1
 		while (i < r) {
@@ -33,11 +33,11 @@ def generate(*int64 #num_rows) -> () {
 			a:int64 = previous/{im1}
 			b:int64 = previous/{i}
 			v:int64 = a + b
-			println(v) -> ()
+			println(v)
 			current/{i} = v
 			i = i + 1
 		}
-		println(1) -> ()
+		println(1)
 		current/{r} = 1
 		// copy cur to pt
 		k:int64 = 0
@@ -51,5 +51,5 @@ def generate(*int64 #num_rows) -> () {
 }
 
 def test() -> () {
-	generate(5) -> ()
+	generate(5)
 }

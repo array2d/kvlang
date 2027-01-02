@@ -64,10 +64,10 @@ fn coordinates_are_single_typed_segments() {
 #[test]
 fn source_keeps_exact_function_bytes() {
     let (_store, mut kv) = fresh_kv();
-    let first = "def  示例() -> () {\r\n\tprintln(\"汉字}\") -> ()\r\n}";
+    let first = "def  示例() -> () {\r\n\tprintln(\"汉字}\")\r\n}";
     let second = "def next() -> () { values:[3]int64 = []\n  values[1] = 5\n}";
     support::load_print(&mut kv);
-    compile(&mut kv, &format!("lib 中文/ {{ {first}\n  {second}\n}}\nprintln(1) -> ()\n")).unwrap();
+    compile(&mut kv, &format!("lib 中文/ {{ {first}\n  {second}\n}}\nprintln(1)\n")).unwrap();
     assert_eq!(body(&kv.get_one("/lib/中文/示例/.src")), first.as_bytes());
     assert_eq!(body(&kv.get_one("/lib/中文/next/.src")), second.as_bytes());
     assert!(kv.get_one("/lib/init/.src").is_empty());
@@ -87,19 +87,19 @@ fn instruction_and_function_names_have_distinct_prefixes() {
         assert!(compile(&mut kv, invalid).is_err(), "{invalid}");
     }
     support::declare(&mut kv, "def _open() -> ()");
-    compile(&mut kv, "def open() -> () { _open() -> () }").unwrap();
+    compile(&mut kv, "def open() -> () { _open() }").unwrap();
     assert_eq!(kv.langtype_of("/lib/_open"), "def rwkernel");
     assert_eq!(kv.langtype_of("/lib/open/.text/@[2]int32:0,0"), "rwfunc");
     assert_eq!(kv.langtype_of("/lib/open/.text/@[2]int32:1,0"), "rwkernel");
     support::declare(&mut kv, "def storage/_read() -> ()");
     assert_eq!(kv.langtype_of("/lib/storage/_read"), "def rwkernel");
-    let reader = "def reader() -> () {\nstorage/read() -> ()\n}\n";
+    let reader = "def reader() -> () {\nstorage/read()\n}\n";
     assert!(compile(&mut kv, reader).unwrap_err().contains("未定义函数 storage/read"));
     compile(&mut kv, "lib storage/ { def read() -> () {} }\n").unwrap();
     compile(&mut kv, reader).unwrap();
     assert_eq!(kv.langtype_of("/lib/reader/.text/@[2]int32:1,0"), "rwfunc");
     assert_eq!(sig(&kv.get_one("/lib/reader/.text/@[2]int32:1,0")), "storage/read");
-    let source = "def new() -> () {\nstorage/_read() -> ()\nopen() -> ()\nprintln(1) -> ()\n}\n";
+    let source = "def new() -> () {\nstorage/_read()\nopen()\nprintln(1)\n}\n";
     let error = compile(&mut kv, source).unwrap_err();
     assert!(error.contains("未定义函数 println"), "{error}");
     support::load_print(&mut kv);
@@ -117,7 +117,7 @@ fn kvlang_program_needs_only_the_registered_signature() {
         support::declare(&mut library, "def math/_step(int64 #value) -> (int64 #out)");
     }
     let layout = |argument: &str| {
-        let program = format!("def caller() -> () {{ math/_step({argument}) -> (result:int64) }}");
+        let program = format!("def caller() -> () {{ result:int64 = math/_step({argument}) }}");
         std::fs::write(&source, &program).unwrap();
         let output = std::process::Command::new(env!("CARGO_BIN_EXE_kvlanglayout"))
             .current_dir(source.parent().unwrap())
@@ -157,7 +157,7 @@ def _foo() -> () on gpu/nvidia { cuda = r#"void foo() {}"# }"##,
         assert!(library.get_one("/lib/_foo").is_empty());
     }
     support::declare(&mut library, "def _foo() -> ()");
-    compile(&mut library, "def foo() -> () { _foo() -> () }").unwrap();
+    compile(&mut library, "def foo() -> () { _foo() }").unwrap();
     assert_eq!(library.langtype_of("/lib/_foo"), "def rwkernel");
     assert!(library.get_one("/lib/_foo/.text/@[2]int32:0,0").is_empty());
     assert_eq!(sig(&library.get_one("/lib/foo/.text/@[2]int32:1,0")), "_foo");
@@ -169,7 +169,7 @@ fn kernel_names_are_independent_of_declarations_and_function_names() {
     support::load_print(&mut library);
     compile(
         &mut library,
-        "def add() -> () {\nreturn\n}\ndef probe() -> () {\nadd() -> ()\n_add(1, 2) -> (n:int64)\n_foo() -> ()\nvendor/_future() -> ()\nvendor/_other() -> ()\nprintln(n) -> ()\nprint(n) -> ()\nstdio/_writeerror(\"\", \"\", n) -> ()\n}\n",
+        "def add() -> () {\nreturn\n}\ndef probe() -> () {\nadd()\nn:int64 = _add(1, 2)\n_foo()\nvendor/_future()\nvendor/_other()\nprintln(n)\nprint(n)\nstdio/_writeerror(\"\", \"\", n)\n}\n",
     ).unwrap();
     for (index, name) in [
         "add", "_add", "_foo", "vendor/_future", "vendor/_other",
@@ -219,7 +219,7 @@ fn replacing_rwfunc_replaces_both_sections() {
 #[test]
 fn repeated_layout_rebuilds_only_incomplete_or_changed_functions() {
     let (_store, mut library) = fresh_kv();
-    let source = "def read(*int64 #x) -> (*int64 #out) { *out = *x + 1 }\ndef test() -> () { read(8) -> (x:int64) }";
+    let source = "def read(*int64 #x) -> (*int64 #out) { *out = *x + 1 }\ndef test() -> () { x:int64 = read(8) }";
     compile(&mut library, source).unwrap();
     let created = |kv: &Kv, name: &str| kv.get_one(&format!("/lib/{name}/‥ctime"));
     let test = created(&library, "test");

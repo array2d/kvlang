@@ -9,13 +9,13 @@ def fib(*int64 #n) -> (*int64 #r) {
 	} else {
 		a:int64 = *n - 1
 		b:int64 = *n - 2
-		fib(a) -> (x:int64)
-		fib(b) -> (y:int64)
+		x:int64 = fib(a)
+		y:int64 = fib(b)
 		*r = x + y
 	}
 }
 
 def test() -> () {
-	fib(10) -> (v:int64)
-	println(v) -> ()
+	v:int64 = fib(10)
+	println(v)
 }

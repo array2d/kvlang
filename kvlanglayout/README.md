@@ -57,7 +57,7 @@ kvlanglayout 按名称末段区分调用类别，无需运行时清单。普通�
 
 ```kv
 def install(*[]char/utf32 #source) -> (/lib/, *[]char/utf32 #result) {
-    (/lib/, *result) = kvlang/_layout(*source)
+    kvlang/_layout(*source) -> (/lib/, *result)
 }
 ```
 
@@ -73,7 +73,7 @@ bin/rwkernellayout "$store" clang rwkernel/kvlang/_layout.c rwkernel/string/_len
 bin/kvlanglayout stdlib/print.kv "$store" >/dev/null
 bin/kvlanglayout /dev/stdin "$store" <<'KV'
 def prepare() -> (/lib/) {
-    (/lib/, status:[]char/utf32) = kvlang/_layout("def square(*float64 #x) -> (*float64 #result) { *result = *x × *x }")
+    kvlang/_layout("def square(*float64 #x) -> (*float64 #result) { *result = *x × *x }") -> (/lib/, status:[]char/utf32)
     if (string/_len(status) > 0) { println(status) }
 }
 KV

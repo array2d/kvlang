@@ -1,25 +1,25 @@
 lib mouse/ {
     def down(/device/, *[]char/utf32 #button) -> (*bool #value) {
-        device/_button(/device/, *button) -> (*value, _, _)
+        (*value, _, _) = device/_button(/device/, *button)
     }
 
     def pressed(/device/, *[]char/utf32 #button) -> (*bool #value) {
-        device/_button(/device/, *button) -> (_, *value, _)
+        (_, *value, _) = device/_button(/device/, *button)
     }
 
     def released(/device/, *[]char/utf32 #button) -> (*bool #value) {
-        device/_button(/device/, *button) -> (_, _, *value)
+        (_, _, *value) = device/_button(/device/, *button)
     }
 
     def position(/device/) -> (*float64 #x, *float64 #y) {
-        device/_motion(/device/) -> (*x, *y, _, _, _, _)
+        (*x, *y, _, _, _, _) = device/_motion(/device/)
     }
 
     def movement(/device/) -> (*float64 #x, *float64 #y) {
-        device/_motion(/device/) -> (_, _, *x, *y, _, _)
+        (_, _, *x, *y, _, _) = device/_motion(/device/)
     }
 
     def wheel(/device/) -> (*float64 #x, *float64 #y) {
-        device/_motion(/device/) -> (_, _, _, _, *x, *y)
+        (_, _, _, _, *x, *y) = device/_motion(/device/)
     }
 }

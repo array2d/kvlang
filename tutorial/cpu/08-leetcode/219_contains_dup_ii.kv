@@ -4,7 +4,7 @@
 //   true
 //   false
 def near_dup(*[]int64 #nums, *int64 #k) -> () {
-	ndarray/_numel(*nums) -> (n:int64)
+	n:int64 = ndarray/_numel(*nums)
 	h/:'int64'int64 = {}
 	found:bool = false
 	i:int64 = 0
@@ -29,16 +29,16 @@ def near_dup(*[]int64 #nums, *int64 #k) -> () {
 		i = i + 1
 	}
 	if (found) {
-		println("true") -> ()
+		println("true")
 	} else {
-		println("false") -> ()
+		println("false")
 	}
 }
 
 def test() -> () {
 
 	a1:[]int64 = [1, 2, 3, 1]
-	near_dup(a1, 3) -> ()
+	near_dup(a1, 3)
 	a2:[]int64 = [1, 2, 3, 1, 2, 3]
-	near_dup(a2, 2) -> ()
+	near_dup(a2, 2)
 }

@@ -7,9 +7,9 @@
 //   7
 def test() -> () {
 	p:*int64 = None
-	println(p == None) -> ()
+	println(p == None)
 	x:int64 = 7
-	vthread/_abskey(x) -> (p)
-	println(p != None) -> ()
-	println(*p) -> ()
+	p = vthread/_abskey(x)
+	println(p != None)
+	println(*p)
 }

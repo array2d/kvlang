@@ -12,7 +12,7 @@ lib page/ {
     }
 
     def update(*int64 #step) -> (/lib/browser/document/, bool /lib/browser/state/ready) on wasm32 {
-        browser/dom/_checked(/lib/browser/document/, "confirm") -> (/lib/browser/state/ready)
+        /lib/browser/state/ready = browser/dom/_checked(/lib/browser/document/, "confirm")
         if (/lib/browser/state/ready) {
             browser/dom/_number("status", *step) -> (/lib/browser/document/)
         } else {

@@ -10,45 +10,45 @@
 //   1000 ms
 //   1 s = 1000000000 ns
 def test() -> () {
-    println("before") -> ()
-    time/_now() -> (t0:int64)
+    println("before")
+    t0:int64 = time/_now()
     half_millisecond:int64 = 500000
     t1:int64 = t0 + half_millisecond
-    println("after") -> ()
+    println("after")
 
     before:bool = t0 < t1
-    print("t0 < t1: ") -> ()
-    println(before) -> ()
+    print("t0 < t1: ")
+    println(before)
 
     after:bool = t0 > t1
-    print("t0 > t1: ") -> ()
-    println(after) -> ()
+    print("t0 > t1: ")
+    println(after)
 
     delta:int64 = t1 - t0
-    print("delta >= 0 ns: ") -> ()
-    println(delta >= 0) -> ()
+    print("delta >= 0 ns: ")
+    println(delta >= 0)
 
     ms:int64 = delta ÷ 1000000
-    print("delta ms = ") -> ()
-    println(ms) -> ()
+    print("delta ms = ")
+    println(ms)
 
     s:int64 = delta ÷ 1000000000
-    print("delta s = ") -> ()
-    println(s) -> ()
+    print("delta s = ")
+    println(s)
 
     sum:int64 = t0 + delta
-    print("t0 + delta == t1: ") -> ()
-    _not(sum < t1) -> (a:bool)
-    _not(sum > t1) -> (b:bool)
-    println(_and(a, b)) -> ()
+    print("t0 + delta == t1: ")
+    a:bool = _not(sum < t1)
+    b:bool = _not(sum > t1)
+    println(_and(a, b))
 
     n:int64 = 1000
-    print(n) -> ()
-    println(" ms") -> ()
+    print(n)
+    println(" ms")
 
     one_sec:int64 = 1000000000
     ns:int64 = one_sec
-    print("1 s = ") -> ()
-    print(ns) -> ()
-    println(" ns") -> ()
+    print("1 s = ")
+    print(ns)
+    println(" ns")
 }

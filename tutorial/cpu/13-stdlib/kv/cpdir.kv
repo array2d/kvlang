@@ -5,10 +5,10 @@
 
 def copy_children(*'[]char/utf32'int64 #source) -> (*'[]char/utf32'int64 #result) {
 	*result/ = {}
-	kvspace/_listlen(*source/) -> (count:int64)
+	count:int64 = kvspace/_listlen(*source/)
 	index:int64 = 0
 	while (index < count) {
-		kvspace/_listat(*source/, index) -> (name:[]char/utf32)
+		name:[]char/utf32 = kvspace/_listat(*source/, index)
 		(*result)/{name} = (*source)/{name}
 		index = index + 1
 	}
@@ -16,9 +16,9 @@ def copy_children(*'[]char/utf32'int64 #source) -> (*'[]char/utf32'int64 #result
 
 /cptree/:'[]char/utf32'int64 = {}
 /cptree/a = 1
-copy_children(/cptree/) -> (/cptree2/:'[]char/utf32'int64)
+/cptree2/:'[]char/utf32'int64 = copy_children(/cptree/)
 v:int64 = /cptree2/a      // 类型依据：同文件第 7 行字面量 1 写入 /cptree/a
-println("child:", v) -> ()
+println("child:", v)
 /cptree/a = 9
 v2:int64 = /cptree2/a     // 类型依据：同文件第 7 行字面量 1 写入 /cptree/a
-println("after:", v2) -> ()
+println("after:", v2)

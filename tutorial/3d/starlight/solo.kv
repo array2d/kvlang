@@ -4,7 +4,7 @@ lib starlight/ {
     }
 
     def sequence(*skeleton/Topology/ #character, [1188,21,4]float64 /movement/solo) -> (*[1188,20,3]float64 #positions, *[1188,20,4]float64 #orientations) {
-        _assert(ndarray/_numel((*character)/parents) == 20) -> ()
+        _assert(ndarray/_numel((*character)/parents) == 20)
         frame:int64 = 0
         while (frame < 1188) {
             starlight/solo(*character/, _float64(frame) ÷ 60.0, /movement/solo) -> (pose/:skeleton/Pose/)

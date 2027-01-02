@@ -1,12 +1,12 @@
 lib animation/ {
     def validatepath(*[+]float64 #route) -> () {
-        ndarray/_shape(*route) -> (shape:[]int64)
-        _assert(ndarray/_numel(shape) == 2 && shape[1] == 4 && shape[0] >= 4) -> ()
-        _assert((*route)[1,0] >= (*route)[0,0]) -> ()
+        shape:[]int64 = ndarray/_shape(*route)
+        _assert(ndarray/_numel(shape) == 2 && shape[1] == 4 && shape[0] >= 4)
+        _assert((*route)[1,0] >= (*route)[0,0])
         index:int64 = 2
         while (index < shape[0]) {
             time:float64 = (*route)[index,0]
-            _assert(time >= (*route)[index - 1,0] && time > (*route)[index - 2,0]) -> ()
+            _assert(time >= (*route)[index - 1,0] && time > (*route)[index - 2,0])
             index = index + 1
         }
     }
@@ -48,8 +48,8 @@ lib animation/ {
             if (phase < 0.0) { phase = 0.0 }
             if (phase > 1.0) { phase = 1.0 }
         }
-        animation/coordinate(*route, first, 1, phase) -> (*x)
-        animation/coordinate(*route, first, 2, phase) -> (*y)
-        animation/coordinate(*route, first, 3, phase) -> (*z)
+        *x = animation/coordinate(*route, first, 1, phase)
+        *y = animation/coordinate(*route, first, 2, phase)
+        *z = animation/coordinate(*route, first, 3, phase)
     }
 }

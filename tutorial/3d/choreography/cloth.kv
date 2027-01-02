@@ -26,7 +26,7 @@ lib choreography/ {
                 ascent:float64 = 48.0 × ((*motion)[frame,3] - (*motion)[before,3])
                 turn:float64 = -0.145 × length × rotation
                 centrifugal:float64 = 0.32 × length × rotation × rotation ÷ (18.0 + rotation × rotation)
-                animation/gesture((*motion)[frame,0], 15.74, 16.78, 18.36) -> (updraft:float64)
+                updraft:float64 = animation/gesture((*motion)[frame,0], 15.74, 16.78, 18.36)
                 centrifugal = centrifugal + 0.226 × length × updraft
                 pressure:float64 = flexibility × (0.039 × (*motion)[frame,22] - 0.071 × travel)
                 lift:float64 = flexibility × (0.078 × (*motion)[frame,29] - 0.063 × ascent)

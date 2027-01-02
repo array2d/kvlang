@@ -2,7 +2,7 @@
 //   2
 def test() -> () {
 	a:[]int64 = [1, 2, 3, 4, 5]
-	ndarray/_slice(a, 1, 3) -> (b:[]int64)
-	ndarray/_numel(b) -> (n:int64)
-	println(n) -> ()
+	b:[]int64 = ndarray/_slice(a, 1, 3)
+	n:int64 = ndarray/_numel(b)
+	println(n)
 }

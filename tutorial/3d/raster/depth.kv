@@ -26,19 +26,19 @@ lib raster/ {
              1.4,  2.8, -4.0, 0.125, 0.625, 0.875
         ]
         if (*reversed) { raster/reverse() -> (triangles) }
-        graphics/draw(camera/, *material/, triangles) -> (*color, *depth, *renderer)
+        (*color, *depth, *renderer) = graphics/draw(camera/, *material/, triangles)
     }
 
     def depth(*'[int64]'[]char/utf32 #arguments) -> () {
-        kvspace/_listlen(*arguments/) -> (count:int64)
-        _assert(count == 2 || count == 3) -> ()
-        graphics/material((*arguments)/0, (*arguments)/1) -> (material/:graphics/Material/)
-        if (count == 3) { _assert(string/eq((*arguments)/2, "reverse")) -> () }
-        raster/overlap(material/, count == 3) -> (color:[+]uint8, depth:[+]float32, renderer:[]char/utf32)
-        _assert(_float64(depth[120,140]) == 0.5625) -> ()
-        _assert(_float64(depth[120,210]) == 0.84375) -> ()
-        _assert(_float64(depth[0,0]) == 1.0) -> ()
-        stdio/printerrorln(renderer) -> ()
-        print(image/_encodepng(color)) -> ()
+        count:int64 = kvspace/_listlen(*arguments/)
+        _assert(count == 2 || count == 3)
+        material/:graphics/Material/ = graphics/material((*arguments)/0, (*arguments)/1)
+        if (count == 3) { _assert(string/eq((*arguments)/2, "reverse")) }
+        (color:[+]uint8, depth:[+]float32, renderer:[]char/utf32) = raster/overlap(material/, count == 3)
+        _assert(_float64(depth[120,140]) == 0.5625)
+        _assert(_float64(depth[120,210]) == 0.84375)
+        _assert(_float64(depth[0,0]) == 1.0)
+        stdio/printerrorln(renderer)
+        print(image/_encodepng(color))
     }
 }

@@ -2,7 +2,7 @@ lib console/ {
     def copy_bytes(*'[int64]'[]char/utf32 #arguments) -> (*uint8 #exitcode) {
         *exitcode = 0
         blocksize:int64 = 65536
-        kvspace/_listlen(*arguments/) -> (count:int64)
+        count:int64 = kvspace/_listlen(*arguments/)
         index:int64 = 0
         while (index < _max(1, count)) {
             path:[]char/utf32 = "-"
@@ -10,23 +10,23 @@ lib console/ {
             index = index + 1
             if (string/eq(path, "-")) {
                 while (true) {
-                    readbytes(blocksize) -> (data:[]uint8)
+                    data:[]uint8 = readbytes(blocksize)
                     if (xvalue/_bodylen(data) == 0) { break }
-                    print(data) -> ()
+                    print(data)
                 }
                 continue
             }
-            networld/fs/_size(path) -> (size:int64)
+            size:int64 = networld/fs/_size(path)
             offset:int64 = 0
             while (offset < size) {
-                networld/fs/_read(path, offset, _min(blocksize, size - offset)) -> (data:[]uint8)
-                xvalue/_bodylen(data) -> (length:int64)
+                data:[]uint8 = networld/fs/_read(path, offset, _min(blocksize, size - offset))
+                length:int64 = xvalue/_bodylen(data)
                 if (length == 0) { break }
-                print(data) -> ()
+                print(data)
                 offset = offset + length
             }
             if (offset != size) {
-                stdio/printerror("copy_bytes: cannot read \"", path, "\"\n") -> ()
+                stdio/printerror("copy_bytes: cannot read \"", path, "\"\n")
                 *exitcode = 1
             }
         }

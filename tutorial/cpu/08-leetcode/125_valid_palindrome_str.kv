@@ -4,13 +4,13 @@
 //   1
 //   0
 def is_pal(*[]char/utf32 #s) -> () {
-	string/_len(*s) -> (n:int64)
+	n:int64 = string/_len(*s)
 	l:int64 = 0
 	r:int64 = n - 1
 	ok:int64 = 1
 	while (l < r) {
-		string/_char(*s, l) -> (lc:char/utf32)
-		string/_char(*s, r) -> (rc:char/utf32)
+		lc:char/utf32 = string/_char(*s, l)
+		rc:char/utf32 = string/_char(*s, r)
 		match:bool = string/_ord(lc) == string/_ord(rc)
 
 		if (match) {
@@ -21,11 +21,11 @@ def is_pal(*[]char/utf32 #s) -> () {
 			l = n
 		}
 	}
-	println(ok) -> ()
+	println(ok)
 }
 
 def test() -> () {
 
-	is_pal("aba") -> ()
-	is_pal("ab") -> ()
+	is_pal("aba")
+	is_pal("ab")
 }

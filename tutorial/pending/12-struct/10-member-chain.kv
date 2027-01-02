@@ -21,7 +21,7 @@ def rootval(*N/ #root) -> (*int64 #r) {
 def depth(*N/ #root) -> (*int64 #d) {
 	if (root == None) { *d = 0 }
 	else {
-		depth((*root)/left) -> (l)
+		l = depth((*root)/left)
 		*d = l + 1
 	}
 }
@@ -30,7 +30,7 @@ def mk(*int64 #a, *int64 #b) -> (*P/ #r) {
 	(*r)/y = *b
 }
 def mk2(*int64 #a) -> (*P/ #s, *P/ #t) {
-	println("mk2 runs") -> ()
+	println("mk2 runs")
 	(*s)/x = *a
 	(*t)/x = *a + 10
 }
@@ -42,19 +42,19 @@ def test() -> () {
 	a = t/1/val
 	b = t/{k}/val
 	c = t/1/left/val
-	println("chain=", a, b, c) -> ()
-	vthread/_abskey(t/1/) -> (root)
-	isnone(root) -> (i1)
-	rootval(root) -> (v1)
-	isnone(None) -> (i2)
-	println("isnone=", i1, v1, i2) -> ()
-	depth(root) -> (dd)
-	println("depth=", dd) -> ()
+	println("chain=", a, b, c)
+	root = vthread/_abskey(t/1/)
+	i1 = isnone(root)
+	v1 = rootval(root)
+	i2 = isnone(None)
+	println("isnone=", i1, v1, i2)
+	dd = depth(root)
+	println("depth=", dd)
 	r0/:P/ = {}
-	mk(1, 2) -> (r0/)
-	println("mk=", r0/x, r0/y) -> ()
+	r0/ = mk(1, 2)
+	println("mk=", r0/x, r0/y)
 	s0/:P/ = {}
 	t0/:P/ = {}
-	mk2(5) -> (s0/, t0/)
-	println("mk2=", s0/x, t0/x) -> ()
+	(s0/, t0/) = mk2(5)
+	println("mk2=", s0/x, t0/x)
 }

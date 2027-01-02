@@ -10,14 +10,14 @@
 //   deldir= 0
 // print_dir 列目录成员（map 两步遍历）并打印成员数与逐个名字
 def print_dir(*[]char/utf32 #d) -> () {
-	networld/fs/_list(*d) -> (names/:'[int64]'[]char/utf32)
-	kvspace/_listlen(names/) -> (nc:int64)
-	println("count=", nc) -> ()
+	names/:'[int64]'[]char/utf32 = networld/fs/_list(*d)
+	nc:int64 = kvspace/_listlen(names/)
+	println("count=", nc)
 	i:int64 = 0
 	while (i < nc) {
-		kvspace/_listat(names/, i) -> (key:int64)
+		key:int64 = kvspace/_listat(names/, i)
 		nm:[]char/utf32 = names/{key}
-		println("name=", nm) -> ()
+		println("name=", nm)
 		i = i + 1
 	}
 }
@@ -26,13 +26,13 @@ def test() -> () {
 	d:[]char/utf32 = "kvlang_fs_dir"
 	da:[]char/utf32 = "kvlang_fs_dir/a.txt"
 	db:[]char/utf32 = "kvlang_fs_dir/b.txt"
-	networld/fs/_mkdir(d) -> (mc:int64)
-	networld/fs/writetext(da, "A") -> (w1:int64)
-	networld/fs/writetext(db, "B") -> (w2:int64)
-	print_dir(d) -> ()
-	networld/fs/_del(da) -> (d1:int64)
-	networld/fs/_del(db) -> (d2:int64)
-	networld/fs/_del(d) -> (dd:int64)
-	println("delfile=", d1) -> ()
-	println("deldir=", dd) -> ()
+	mc:int64 = networld/fs/_mkdir(d)
+	w1:int64 = networld/fs/writetext(da, "A")
+	w2:int64 = networld/fs/writetext(db, "B")
+	print_dir(d)
+	d1:int64 = networld/fs/_del(da)
+	d2:int64 = networld/fs/_del(db)
+	dd:int64 = networld/fs/_del(d)
+	println("delfile=", d1)
+	println("deldir=", dd)
 }

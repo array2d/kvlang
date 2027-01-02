@@ -31,14 +31,14 @@ def check_skeleton(store):
 def check_motion_contract(store):
     command("bin/kvlanglayout", "/dev/stdin", store, source="""
 def seek([2,3,4]float64 /movement/turn) -> () {
-    character/:skeleton/Topology/ = dance/dancer()
-    finish/:skeleton/Pose/ = dance/turn(character/, 1.5, /movement/turn)
-    start/:skeleton/Pose/ = dance/turn(character/, 0.0, /movement/turn)
+    dance/dancer() -> (character/:skeleton/Topology/)
+    dance/turn(character/, 1.5, /movement/turn) -> (finish/:skeleton/Pose/)
+    dance/turn(character/, 0.0, /movement/turn) -> (start/:skeleton/Pose/)
     _assert(finish/coordinates[6] == -1.0 && start/coordinates[6] == 1.5)
 }
 def expired([2,3,4]float64 /movement/turn) -> () {
-    character/:skeleton/Topology/ = dance/dancer()
-    past/:skeleton/Pose/ = dance/turn(character/, 2.0, /movement/turn)
+    dance/dancer() -> (character/:skeleton/Topology/)
+    dance/turn(character/, 2.0, /movement/turn) -> (past/:skeleton/Pose/)
 }
 def reversedtime() -> () {
     keys:[4,4]float64 = [0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 3.0, 0.0, 0.0, 0.0]
@@ -53,7 +53,7 @@ def cyclic() -> () {
     offsets:[]float64 = [0.0, 0.0, 1.0, 0.0, 0.0, 1.0]
     rotations:[]float64 = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
     joints:[]int64 = [0, 1]
-    invalid/:skeleton/Topology/ = skeleton/bind(parents, offsets, rotations, joints)
+    skeleton/bind(parents, offsets, rotations, joints) -> (invalid/:skeleton/Topology/)
 }
 """)
     command(PROGRAM, "run", store, "/lib/seek")

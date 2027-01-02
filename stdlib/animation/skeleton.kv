@@ -13,15 +13,15 @@ lib skeleton/ {
     }
 
     def bind(*[]int64 #parents, *[]float64 #offsets, *[]float64 #rotations, *[]int64 #joints) -> (*skeleton/Topology/ #result) {
-        ndarray/_numel(*parents) -> (count:int64)
-        _assert(count > 0 && (*parents)[0] == -1) -> ()
-        _assert(ndarray/_numel(*offsets) == count × 3 && ndarray/_numel(*rotations) == count × 4) -> ()
-        _assert((*offsets)[2] > 0.0) -> ()
+        count:int64 = ndarray/_numel(*parents)
+        _assert(count > 0 && (*parents)[0] == -1)
+        _assert(ndarray/_numel(*offsets) == count × 3 && ndarray/_numel(*rotations) == count × 4)
+        _assert((*offsets)[2] > 0.0)
         *result/ = {}
-        ndarray/_copy(*parents) -> ((*result)/channels)
+        (*result)/channels = ndarray/_copy(*parents)
         joint:int64 = 0
         while (joint < count) {
-            if (joint > 0) { _assert((*parents)[joint] >= 0 && (*parents)[joint] < joint) -> () }
+            if (joint > 0) { _assert((*parents)[joint] >= 0 && (*parents)[joint] < joint) }
             (*result)/channels[joint] = 0
             square:float64 = 0.0
             component:int64 = 0
@@ -30,22 +30,22 @@ lib skeleton/ {
                 square = square + scalar × scalar
                 component = component + 1
             }
-            _assert(square > 0.999999 && square < 1.000001) -> ()
+            _assert(square > 0.999999 && square < 1.000001)
             joint = joint + 1
         }
-        ndarray/_numel(*joints) -> (tracks:int64)
-        _assert(tracks > 0 && (*joints)[0] == 0) -> ()
+        tracks:int64 = ndarray/_numel(*joints)
+        _assert(tracks > 0 && (*joints)[0] == 0)
         channel:int64 = 0
         while (channel < tracks) {
             joint = (*joints)[channel]
-            _assert(joint >= 0 && joint < count && (*result)/channels[joint] == 0) -> ()
+            _assert(joint >= 0 && joint < count && (*result)/channels[joint] == 0)
             (*result)/channels[joint] = channel + 1
             channel = channel + 1
         }
         (*result)/channelcount = tracks
-        ndarray/_copy(*parents) -> ((*result)/parents)
-        ndarray/_copy(*offsets) -> ((*result)/offsets)
-        ndarray/_copy(*rotations) -> ((*result)/rotations)
+        (*result)/parents = ndarray/_copy(*parents)
+        (*result)/offsets = ndarray/_copy(*offsets)
+        (*result)/rotations = ndarray/_copy(*rotations)
     }
 
     def compose(*float64 #firstx, *float64 #firsty, *float64 #firstz, *float64 #firstw,
@@ -87,7 +87,7 @@ lib skeleton/ {
                 *[+]float64 #motion, *int64 #before, *int64 #after, *float64 #phase) -> (
         *[]float64 #coordinates, *[]float64 #rotations
     ) {
-        ndarray/_numel(*parents) -> (count:int64)
+        count:int64 = ndarray/_numel(*parents)
         joint:int64 = 0
         while (joint < count) {
             parentx:float64 = 0.0
@@ -120,12 +120,12 @@ lib skeleton/ {
             }
             channel:int64 = (*channels)[joint]
             if (channel > 0) {
-                skeleton/sample(
+                (xrotation:float64, yrotation:float64, zrotation:float64, wrotation:float64) = skeleton/sample(
                     *motion, channel, *before, *after, *phase
-                ) -> (xrotation:float64, yrotation:float64, zrotation:float64, wrotation:float64)
-                skeleton/compose(
+                )
+                (worldx:float64, worldy:float64, worldz:float64, worldw:float64) = skeleton/compose(
                     parentx, parenty, parentz, parentw, xrotation, yrotation, zrotation, wrotation
-                ) -> (worldx:float64, worldy:float64, worldz:float64, worldw:float64)
+                )
                 parentx = worldx
                 parenty = worldy
                 parentz = worldz
@@ -139,10 +139,10 @@ lib skeleton/ {
         }
         index:int64 = 0
         while (index < count × 4) {
-            skeleton/compose(
+            (finalx:float64, finaly:float64, finalz:float64, finalw:float64) = skeleton/compose(
                 (*rotations)[index], (*rotations)[index + 1], (*rotations)[index + 2], (*rotations)[index + 3],
                 (*rest)[index], (*rest)[index + 1], (*rest)[index + 2], (*rest)[index + 3]
-            ) -> (finalx:float64, finaly:float64, finalz:float64, finalw:float64)
+            )
             (*rotations)[index] = finalx
             (*rotations)[index + 1] = finaly
             (*rotations)[index + 2] = finalz
@@ -152,16 +152,16 @@ lib skeleton/ {
     }
 
     def pose(*skeleton/Topology/ #topology, *[+]float64 #motion, *float64 #frequency, *float64 #seconds) -> (*skeleton/Pose/ #result) {
-        ndarray/_shape(*motion) -> (shape:[]int64)
-        _assert(ndarray/_numel(shape) == 3 && shape[1] == 1 + (*topology)/channelcount && shape[2] == 4) -> ()
+        shape:[]int64 = ndarray/_shape(*motion)
+        _assert(ndarray/_numel(shape) == 3 && shape[1] == 1 + (*topology)/channelcount && shape[2] == 4)
         stamp:float64 = *seconds × *frequency
-        _assert(*frequency > 0.0 && stamp >= 0.0 && stamp < _float64(shape[0])) -> ()
-        _int64(stamp) -> (before:int64)
+        _assert(*frequency > 0.0 && stamp >= 0.0 && stamp < _float64(shape[0]))
+        before:int64 = _int64(stamp)
         after:int64 = before + 1
         if (after == shape[0]) { after = before }
         *result/ = {}
-        ndarray/_copy((*topology)/offsets) -> ((*result)/coordinates)
-        ndarray/_copy((*topology)/rotations) -> ((*result)/rotations)
+        (*result)/coordinates = ndarray/_copy((*topology)/offsets)
+        (*result)/rotations = ndarray/_copy((*topology)/rotations)
         skeleton/forward(
             (*topology)/parents, (*topology)/channels, (*topology)/offsets, (*topology)/rotations,
             *motion, before, after, stamp - _float64(before)

@@ -5,7 +5,7 @@
 //   4
 def search() -> () {
 	a:[]int64 = [4, 5, 6, 7, 0, 1, 2]
-	ndarray/_numel(a) -> (n:int64)
+	n:int64 = ndarray/_numel(a)
 	target:int64 = 0
 	lo:int64 = 0
 	hi:int64 = n - 1
@@ -50,10 +50,10 @@ def search() -> () {
 			}
 		}
 	}
-	println(result) -> ()
+	println(result)
 }
 
 def test() -> () {
 
-	search() -> ()
+	search()
 }

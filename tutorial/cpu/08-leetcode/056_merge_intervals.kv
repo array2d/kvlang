@@ -16,10 +16,10 @@ def bubble_sort(*int64 #count) -> (*[4,2]int64 #intervals) {
 			if (first > second) {
 				first_end:int64 = (*intervals)[left,1]
 				second_end:int64 = (*intervals)[right,1]
-				ndarray/_set(left, 0, second) -> (*intervals)
-				ndarray/_set(left, 1, second_end) -> (*intervals)
-				ndarray/_set(right, 0, first) -> (*intervals)
-				ndarray/_set(right, 1, first_end) -> (*intervals)
+				*intervals = ndarray/_set(left, 0, second)
+				*intervals = ndarray/_set(left, 1, second_end)
+				*intervals = ndarray/_set(right, 0, first)
+				*intervals = ndarray/_set(right, 1, first_end)
 			}
 			left = right
 		}
@@ -40,16 +40,16 @@ def merge() -> (*[4,2]int64 #intervals, *int64 #length) {
 		if (next_start <= end) {
 			if (next_end > end) { end = next_end }
 		} else {
-			ndarray/_set(write, 0, start) -> (*intervals)
-			ndarray/_set(write, 1, end) -> (*intervals)
+			*intervals = ndarray/_set(write, 0, start)
+			*intervals = ndarray/_set(write, 1, end)
 			write = write + 1
 			start = next_start
 			end = next_end
 		}
 		read = read + 1
 	}
-	ndarray/_set(write, 0, start) -> (*intervals)
-	ndarray/_set(write, 1, end) -> (*intervals)
+	*intervals = ndarray/_set(write, 0, start)
+	*intervals = ndarray/_set(write, 1, end)
 	*length = write + 1
 }
 
@@ -59,8 +59,8 @@ def test() -> () {
 	merge() -> (intervals, count:int64)
 	index:int64 = 0
 	while (index < count) {
-		print("[", intervals[index,0], ",", intervals[index,1], "]") -> ()
-		println() -> ()
+		print("[", intervals[index,0], ",", intervals[index,1], "]")
+		println()
 		index = index + 1
 	}
 }

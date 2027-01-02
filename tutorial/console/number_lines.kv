@@ -1,15 +1,15 @@
 lib console/ {
     def number_lines(*'[int64]'[]char/utf32 #arguments) -> (*uint8 #exitcode) {
         if (kvspace/_listlen(*arguments/) != 0) {
-            stdio/printerrorln("usage: number_lines") -> ()
+            stdio/printerrorln("usage: number_lines")
             *exitcode = 2
             return
         }
         number:int64 = 1
         while (true) {
-            readline() -> (line:[]char/utf32, hasline:bool)
+            (line:[]char/utf32, hasline:bool) = readline()
             if (!hasline) { break }
-            println(number, line) -> ()
+            println(number, line)
             number = number + 1
         }
         *exitcode = 0

@@ -17,6 +17,6 @@ def word_count(*'[int64]'[]char/utf32 #chars) -> (*int64 #nw) {
 }
 
 chars/:'[int64]'[]char/utf32 = {"h","e","l","l","o"," ","w","o","r","l","d"," ","k","v","l","a","n","g"}
-word_count(chars/) -> (nw:int64)
-println("word count =", nw) -> ()
+nw:int64 = word_count(chars/)
+println("word count =", nw)
 /last_wc = nw

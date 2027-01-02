@@ -148,6 +148,10 @@ pub(crate) fn param_decl(p: &Param) -> String {
 }
 
 impl FuncSig {
+    pub(crate) fn readable_output(&self) -> Option<usize> {
+        self.returns.iter().position(Param::reads_output)
+    }
+
     pub(crate) fn check_bit_writes(&self) -> Result<(), &'static str> {
         if self.name == "_copy" {
             let value = |parameter: &Param| parameter.ty == "[]bit" && parameter.by_ref.is_empty()
@@ -579,8 +583,17 @@ impl fmt::Display for Expr {
 }
 
 
+#[derive(Clone, Copy, Default, PartialEq)]
+pub enum WriteBinding {
+    #[default]
+    Implicit,
+    Assignment,
+    Arrow,
+}
+
 #[derive(Clone, Default)]
 pub struct Instruction {
+    pub binding: WriteBinding,
     pub comments: Vec<String>,
     pub expr: Option<Expr>,
     pub writes: Vec<String>,
@@ -639,14 +652,17 @@ impl Instruction {
     }
 
     fn join_typed_writes(&self) -> String {
-        let names = self.writes.iter().enumerate().map(|(index, key)| {
+        let mut names = self.writes.iter().enumerate().map(|(index, key)| {
             let name = write_name(key);
             match self.write_types.get(index) {
-                Some(kind) if !kind.is_empty() => typed_name(&name, kind),
+                Some(kind) if name != "_" && !kind.is_empty() => typed_name(&name, kind),
                 _ => name,
             }
         });
-        names.collect::<Vec<_>>().join(", ")
+        match self.writes.len() {
+            1 if self.binding != WriteBinding::Arrow => names.next().unwrap(),
+            _ => format!("({})", names.collect::<Vec<_>>().join(", ")),
+        }
     }
 }
 
@@ -658,13 +674,13 @@ fn subscript(base: &str, indices: &[Expr]) -> String {
 impl fmt::Display for Instruction {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let Some(value) = &self.expr else { return Ok(()) };
-        if value.explicit_call() {
-            return write!(f, "{value} -> ({})", self.join_typed_writes());
-        }
         if self.writes.is_empty() {
             return value.fmt(f);
         }
         let writes = self.join_typed_writes();
+        if self.binding == WriteBinding::Arrow {
+            return write!(f, "{value} -> {writes}");
+        }
         if value.call_kind == CallKind::Syntax && value.op == "ndarray/set" {
             let (element, indices) = value.args.split_last().unwrap();
             return write!(f, "{} = {element}", subscript(&writes, indices));
@@ -687,7 +703,7 @@ impl fmt::Display for IfStmt {
         let cond = self
             .cond
             .as_ref()
-            .and_then(|c| c.expr.as_ref()).map(Expr::to_string)
+            .map(|c| c.to_string())
             .unwrap_or_default();
         let mut r = format!("if ({cond}) {{\n");
         for st in &self.then_ {
@@ -736,7 +752,7 @@ impl fmt::Display for WhileStmt {
         let cond = self
             .cond
             .as_ref()
-            .and_then(|c| c.expr.as_ref()).map(Expr::to_string)
+            .map(|c| c.to_string())
             .unwrap_or_default();
         let mut r = format!("while ({cond}) {{\n");
         for st in &self.body {
@@ -942,7 +958,7 @@ fn format_body(sb: &mut String, stmts: &[Stmt], indent: &str) {
                 sb.push_str("}\n");
             }
             Stmt::If(s) => {
-                let cond = s.cond.as_ref().and_then(|c| c.expr.as_ref()).map(Expr::to_string).unwrap_or_default();
+                let cond = s.cond.as_ref().map(|c| c.to_string()).unwrap_or_default();
                 sb.push_str(indent);
                 sb.push_str(&format!("if ({cond}) {{\n"));
                 format_body(sb, &s.then_, &child);
@@ -962,7 +978,7 @@ fn format_body(sb: &mut String, stmts: &[Stmt], indent: &str) {
                 sb.push_str("}\n");
             }
             Stmt::While(s) => {
-                let cond = s.cond.as_ref().and_then(|c| c.expr.as_ref()).map(Expr::to_string).unwrap_or_default();
+                let cond = s.cond.as_ref().map(|c| c.to_string()).unwrap_or_default();
                 sb.push_str(indent);
                 sb.push_str(&format!("while ({cond}) {{\n"));
                 format_body(sb, &s.body, &child);

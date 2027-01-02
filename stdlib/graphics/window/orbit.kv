@@ -1,12 +1,12 @@
 lib graphics/ {
     def rotate(/device/, *float64 #lower, *float64 #upper, *float64 #closest, *float64 #farthest) -> (*graphics/Orbit/ #view) {
         if (mouse/down(/device/, "left") && mouse/pressed(/device/, "left") == false) {
-            mouse/movement(/device/) -> (horizontal:float64, vertical:float64)
+            (horizontal:float64, vertical:float64) = mouse/movement(/device/)
             (*view)/heading = (*view)/heading - horizontal × 0.006
-            math/fclamp((*view)/pitch + vertical × 0.004, *lower, *upper) -> ((*view)/pitch)
+            (*view)/pitch = math/fclamp((*view)/pitch + vertical × 0.004, *lower, *upper)
         }
-        mouse/wheel(/device/) -> (side:float64, zoom:float64)
+        (side:float64, zoom:float64) = mouse/wheel(/device/)
         (*view)/heading = (*view)/heading - side × 0.04
-        math/fclamp((*view)/distance - zoom × 0.48, *closest, *farthest) -> ((*view)/distance)
+        (*view)/distance = math/fclamp((*view)/distance - zoom × 0.48, *closest, *farthest)
     }
 }

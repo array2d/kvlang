@@ -1,10 +1,10 @@
 lib graphics/ {
     def sight(*[4,4]float32 #transform, *[4]float32 #clip) -> (*[3]float32 #direction) on gpu {
-        ndarray/_fill((*transform)[0,0], (*transform)[0,1], (*transform)[0,2]) -> (right:[3]float32)
-        ndarray/_fill((*transform)[1,0], (*transform)[1,1], (*transform)[1,2]) -> (up:[3]float32)
-        ndarray/_fill((*transform)[3,0], (*transform)[3,1], (*transform)[3,2]) -> (forward:[3]float32)
-        glsl/_scale(right, -(*clip)[0] ÷ glsl/_dot(right, right)) -> (horizontal:[3]float32)
-        glsl/_scale(up, -(*clip)[1] ÷ glsl/_dot(up, up)) -> (vertical:[3]float32)
-        glsl/_subtract(glsl/_add(horizontal, vertical), glsl/_scale(forward, (*clip)[3])) -> (*direction)
+        right:[3]float32 = ndarray/_fill((*transform)[0,0], (*transform)[0,1], (*transform)[0,2])
+        up:[3]float32 = ndarray/_fill((*transform)[1,0], (*transform)[1,1], (*transform)[1,2])
+        forward:[3]float32 = ndarray/_fill((*transform)[3,0], (*transform)[3,1], (*transform)[3,2])
+        horizontal:[3]float32 = glsl/_scale(right, -(*clip)[0] ÷ glsl/_dot(right, right))
+        vertical:[3]float32 = glsl/_scale(up, -(*clip)[1] ÷ glsl/_dot(up, up))
+        *direction = glsl/_subtract(glsl/_add(horizontal, vertical), glsl/_scale(forward, (*clip)[3]))
     }
 }

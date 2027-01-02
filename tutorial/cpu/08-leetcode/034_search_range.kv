@@ -5,7 +5,7 @@
 //   [ 3 , 4 ]
 def search_range() -> () {
 	a:[]int64 = [5, 7, 7, 8, 8, 10]
-	ndarray/_numel(a) -> (n:int64)
+	n:int64 = ndarray/_numel(a)
 	target:int64 = 8
 	// find left
 	lo:int64 = 0
@@ -43,10 +43,10 @@ def search_range() -> () {
 			lo2 = mid2 + 1
 		}
 	}
-	println("[", left, ",", right, "]") -> ()
+	println("[", left, ",", right, "]")
 }
 
 def test() -> () {
 
-	search_range() -> ()
+	search_range()
 }

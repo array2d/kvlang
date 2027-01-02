@@ -16,8 +16,8 @@ lib http/ {
     }
 
     def header(*[]char/utf32 #headers, *[]char/utf32 #name) -> (*[]char/utf32 #value, *bool #found) {
-        string/_len(*headers) -> (length:int64)
-        string/_len(*name) -> (size:int64)
+        length:int64 = string/_len(*headers)
+        size:int64 = string/_len(*name)
         begin:int64 = 0
         while (begin < length) {
             end:int64 = begin
@@ -25,13 +25,13 @@ lib http/ {
             if (begin + size < end && string/_ord(string/_char(*headers, begin + size)) == string/_ord(":")) {
                 offset:int64 = 0
                 while (offset < size) {
-                    string/_ord(string/_char(*headers, begin + offset)) -> (key:int64)
-                    string/_ord(string/_char(*name, offset)) -> (expected:int64)
+                    key:int64 = string/_ord(string/_char(*headers, begin + offset))
+                    expected:int64 = string/_ord(string/_char(*name, offset))
                     if (http/lowercase(key) != http/lowercase(expected)) { break }
                     offset = offset + 1
                 }
                 if (offset == size) {
-                    string/trim(string/_slice(*headers, begin + size + 1, end)) -> (*value)
+                    *value = string/trim(string/_slice(*headers, begin + size + 1, end))
                     *found = true
                     return
                 }
@@ -43,7 +43,7 @@ lib http/ {
     }
 
     def pathmatches(*[]char/utf32 #target, *[]char/utf32 #path) -> (*bool #matches) {
-        string/_len(*path) -> (size:int64)
+        size:int64 = string/_len(*path)
         if (!string/startswith(*target, *path)) {
             *matches = false
             return
@@ -52,20 +52,20 @@ lib http/ {
     }
 
     def text(*[]uint8 #body) -> (*[]char/utf32 #value) {
-        ndarray/_reinterpret(*body) -> (bytes:[]char/utf8)
-        string/_encode(bytes) -> (*value)
+        bytes:[]char/utf8 = ndarray/_reinterpret(*body)
+        *value = string/_encode(bytes)
     }
 
     def request(*[]char/utf32 #method, *[]char/utf32 #headers, *[]char/utf32 #url, *[]char/utf32 #body, *int64 #milliseconds) -> (*http/Response/ #response) {
         *response/ = {}
-        http/_transfer(*method, *headers, *url, *body, *milliseconds) -> ((*response)/status, (*response)/headers, (*response)/body)
-        http/success((*response)/status) -> ((*response)/successful)
+        ((*response)/status, (*response)/headers, (*response)/body) = http/_transfer(*method, *headers, *url, *body, *milliseconds)
+        (*response)/successful = http/success((*response)/status)
     }
 
     def callbytes(*[]char/utf32 #method, *[]char/utf32 #headers, *[]char/utf32 #url, *[]uint8 #body, *int64 #milliseconds) -> (*http/Response/ #response) {
         *response/ = {}
-        http/_transfer(*method, *headers, *url, *body, *milliseconds) -> ((*response)/status, (*response)/headers, (*response)/body)
-        http/success((*response)/status) -> ((*response)/successful)
+        ((*response)/status, (*response)/headers, (*response)/body) = http/_transfer(*method, *headers, *url, *body, *milliseconds)
+        (*response)/successful = http/success((*response)/status)
     }
 
     def call(*[]char/utf32 #method, *[]char/utf32 #headers, *[]char/utf32 #url, *[]char/utf32 #body) -> (*http/Response/ #response) {
@@ -109,20 +109,20 @@ lib http/ {
     }
 
     def listen(*[]char/utf32 #address, *int64 #port) -> (*int64 #server) {
-        tcp/listen(*address, *port) -> (*server)
-        http/_attach(*server) -> ()
+        *server = tcp/listen(*address, *port)
+        http/_attach(*server)
     }
 
     def receive(*int64 #server) -> (*http/Request/ #request) {
         *request/ = {}
-        http/_readrequest(*server) -> ((*request)/identifier, (*request)/method, (*request)/target, (*request)/headers, (*request)/body)
+        ((*request)/identifier, (*request)/method, (*request)/target, (*request)/headers, (*request)/body) = http/_readrequest(*server)
     }
 
     def respond(*http/Request/ #request, *int64 #status, *[]char/utf32 #headers, *[]uint8 #body) -> () {
-        http/_writeresponse((*request)/identifier, *status, *headers, *body) -> ()
+        http/_writeresponse((*request)/identifier, *status, *headers, *body)
     }
 
     def respondtext(*http/Request/ #request, *int64 #status, *[]char/utf32 #headers, *[]char/utf32 #text) -> () {
-        http/_writeresponse((*request)/identifier, *status, *headers, *text) -> ()
+        http/_writeresponse((*request)/identifier, *status, *headers, *text)
     }
 }

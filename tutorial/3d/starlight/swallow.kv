@@ -44,7 +44,7 @@ lib starlight/ {
         frame:int64 = 0
         while (frame < 1188) {
             second:float64 = _float64(frame) ÷ 60.0
-            animation/position(*route, second, 1.0 ÷ 60.0) -> (x:float64, y:float64, z:float64)
+            (x:float64, y:float64, z:float64) = animation/position(*route, second, 1.0 ÷ 60.0)
             (*flight)[frame,0] = x
             (*flight)[frame,1] = y
             (*flight)[frame,2] = z
@@ -52,14 +52,14 @@ lib starlight/ {
             glide = glide + animation/gesture(second, 13.90, 14.25, 14.57)
             glide = glide + animation/gesture(second, 14.78, 15.72, 16.23) + animation/gesture(second, 16.42, 17.08, 18.19)
             glide = glide + animation/gesture(second, 19.75, 20.7, 21.54)
-            animation/ease(second, 18.35, 19.00) -> (landing:float64)
+            landing:float64 = animation/ease(second, 18.35, 19.00)
             folded:float64 = 1.0 - animation/ease(second, 4.52, 4.86) + animation/ease(second, 18.92, 19.19)
             (*flight)[frame,3] = 0.41 + 0.74 × math/_sin(31.4159265359 × second + 0.61 × math/_sin(5.6 × second)) × (1.0 - 0.94 × glide)
-            ndarray/_set(frame,4, animation/ease(second, 4.43, 4.91)) -> (*flight)
+            (*flight)[frame,4] = animation/ease(second, 4.43, 4.91)
             (*flight)[frame,5] = 0.0
             (*flight)[frame,6] = landing
             (*flight)[frame,7] = folded
-            animation/ease(second, 1.245, 3.27) -> (ascent:float64)
+            ascent:float64 = animation/ease(second, 1.245, 3.27)
             (*flight)[frame,8] = -0.79 + 0.137 × math/_sin(3.7 × ascent)
             (*flight)[frame,9] = -0.297 - 0.446 × animation/ease(second, 1.16, 1.69) + 0.091 × animation/ease(second, 2.33, 3.20)
             (*flight)[frame,10] = 0.86 + 0.54 × ascent

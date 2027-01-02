@@ -28,12 +28,12 @@ def gray_code(*int64 #n) -> () {
 	while (i < total) {
 		g:int64 = i ^ (i ÷ 2)
 		g_m:int64 = i ^ (i ÷ 2)
-		println(g_m) -> ()
-		println(g) -> ()
+		println(g_m)
+		println(g)
 		i = i + 1
 	}
 }
 
 def test() -> () {
-	gray_code(2) -> ()
+	gray_code(2)
 }

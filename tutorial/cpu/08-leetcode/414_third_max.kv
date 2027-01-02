@@ -4,7 +4,7 @@
 //   1
 def third_max() -> () {
 	a:[]int64 = [2, 2, 3, 1]
-	ndarray/_numel(a) -> (n:int64)
+	n:int64 = ndarray/_numel(a)
 	// track top 3
 	first:int64 = 0
 	second:int64 = 0
@@ -40,14 +40,14 @@ def third_max() -> () {
 	ok:bool = third > 0
 
 	if (ok) {
-		println(third) -> ()
+		println(third)
 	} else {
 		ans:int64 = first
-		println(ans) -> ()
+		println(ans)
 	}
 }
 
 def test() -> () {
 
-	third_max() -> ()
+	third_max()
 }

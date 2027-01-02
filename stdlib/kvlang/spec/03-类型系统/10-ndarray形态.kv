@@ -14,7 +14,7 @@ lib kvlang/spec/类型系统/ndarray形态/ {
 ```kv
 def test() -> () {
     values:[+]float64 = [1.0,2.0,3.0,4.0]
-    values = ndarray/_reshape(2,2)
+    ndarray/_reshape(2,2) -> (values)
     sizes:[]int64 = ndarray/_shape(values)
     println(ndarray/_numel(values), ndarray/_numel(sizes), sizes[0], sizes[1], values[1,0])
 }

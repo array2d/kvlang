@@ -1,7 +1,7 @@
 lib page/ {
     def mount() -> (/lib/browser/document/, int64 /lib/browser/state/quantity, int64 /lib/browser/state/total) on wasm32 {
         /lib/browser/state/quantity = 1
-        page/price(/lib/browser/state/quantity, false) -> (/lib/browser/state/total)
+        /lib/browser/state/total = page/price(/lib/browser/state/quantity, false)
         browser/dom/_create("root", "h3", "title") -> (/lib/browser/document/)
         browser/dom/_text("title", "kvlang field notes") -> (/lib/browser/document/)
         browser/dom/_create("root", "div", "items") -> (/lib/browser/document/)
@@ -39,8 +39,8 @@ lib page/ {
         if (amount < 1) { amount = 1 }
         if (amount > 99) { amount = 99 }
         /lib/browser/state/quantity = amount
-        browser/dom/_checked(/lib/browser/document/, "gift") -> (gift:bool)
-        page/price(amount, gift) -> (/lib/browser/state/total)
+        gift:bool = browser/dom/_checked(/lib/browser/document/, "gift")
+        /lib/browser/state/total = page/price(amount, gift)
         browser/dom/_number("quantity", amount) -> (/lib/browser/document/)
         browser/dom/_number("total", /lib/browser/state/total) -> (/lib/browser/document/)
     }

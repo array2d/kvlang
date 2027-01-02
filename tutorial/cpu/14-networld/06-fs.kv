@@ -7,16 +7,16 @@
 //   text= hello kvlang
 // read_text 读取整个文件的字节并整体重解释为 utf8 字符串，同时带回字节大小
 def read_text(*[]char/utf32 #p) -> (*[]char/utf8 #s, *int64 #n) {
-	networld/fs/_size(*p) -> (size:int64)
+	size:int64 = networld/fs/_size(*p)
 	*n = size
-	networld/fs/_read(*p, 0, size) -> (raw:[]uint8)
-	ndarray/_reinterpret(raw) -> (*s)
+	raw:[]uint8 = networld/fs/_read(*p, 0, size)
+	*s = ndarray/_reinterpret(raw)
 }
 
 def test() -> () {
 	p:[]char/utf32 = "kvlangfs_demo.txt"
-	networld/fs/writetext(p, "hello kvlang") -> (written:int64)
-	read_text(p) -> (s:[]char/utf8, n:int64)
-	println("size=", n) -> ()
-	println("text=", s) -> ()
+	written:int64 = networld/fs/writetext(p, "hello kvlang")
+	(s:[]char/utf8, n:int64) = read_text(p)
+	println("size=", n)
+	println("text=", s)
 }

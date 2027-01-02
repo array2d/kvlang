@@ -1,19 +1,19 @@
 // 期望输出:
 //   slept >= 10ms: true
 def sleep_at_least(*int64 #milliseconds) -> (*bool #ok) {
-	string/_formatint(*milliseconds ÷ 1000, 10) -> (seconds:[]char/utf32)
-	string/_formatint(*milliseconds % 1000, 10) -> (fraction:[]char/utf32)
+	seconds:[]char/utf32 = string/_formatint(*milliseconds ÷ 1000, 10)
+	fraction:[]char/utf32 = string/_formatint(*milliseconds % 1000, 10)
 	duration:[]char/utf32 = seconds + "." + string/padstart(fraction, 3, "0")
 	arguments/:'[int64]'[]char/utf32 = {"sleep", duration}
 	environment/:'[int64]'[]char/utf32 = {}
-	time/_now() -> (start:int64)
-	networld/proc/_exec(arguments/, environment/) -> (status:uint8, _, _)
+	start:int64 = time/_now()
+	status:uint8, _, _ = networld/proc/_exec(arguments/, environment/)
 	elapsed:int64 = time/_now() - start
 	*ok = _int64(status) == 0 && elapsed >= *milliseconds × 1000000
 }
 
 def test() -> () {
-	sleep_at_least(10) -> (ok:bool)
-	print("slept >= 10ms: ") -> ()
-	println(ok) -> ()
+	ok:bool = sleep_at_least(10)
+	print("slept >= 10ms: ")
+	println(ok)
 }

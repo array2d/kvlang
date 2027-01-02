@@ -42,7 +42,7 @@ def deep(*int64 #n) -> (*int64 #r) {
 	x36:int64 = x35 + 1
 	x37:int64 = x36 + 1
 	if (*n > 0) {
-		deep(*n - 1) -> (sub:int64)
+		sub:int64 = deep(*n - 1)
 	} else {
 		sub = 0
 	}
@@ -55,6 +55,6 @@ def deep(*int64 #n) -> (*int64 #r) {
 }
 
 def test() -> () {
-	deep(6) -> (v:int64)
-	println("deep(6) =", v) -> ()
+	v:int64 = deep(6)
+	println("deep(6) =", v)
 }

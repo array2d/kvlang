@@ -1,7 +1,7 @@
 lib webserver/ {
     def fetch(*'[int64]'[]char/utf32 #arguments) -> () {
         http/get((*arguments)/0) -> (response/:http/Response/)
-        println(response/status, response/successful) -> ()
-        print(response/body) -> ()
+        println(response/status, response/successful)
+        print(response/body)
     }
 }

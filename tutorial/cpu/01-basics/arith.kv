@@ -10,36 +10,36 @@
 //   sqrt: 12.0
 //   sqrt(√): 12.0
 def test() -> () {
-	time/_now() -> (t0:int64)
+	t0:int64 = time/_now()
 	add_r:int64 = 10 + 3
-	println("add:", add_r) -> ()
+	println("add:", add_r)
 
 	sub_r:int64 = 10 - 3
-	println("sub:", sub_r) -> ()
+	println("sub:", sub_r)
 
 	mul_r:int64 = 10 × 3
-	println("mul:", mul_r) -> ()
+	println("mul:", mul_r)
 	mul_r2:int64 = 10 × 3
-	println("mul(×):", mul_r2) -> ()
+	println("mul(×):", mul_r2)
 
 	div_r:int64 = 10 ÷ 3
-	println("div:", div_r) -> ()
+	println("div:", div_r)
 	div_r2:int64 = 10 ÷ 3
-	println("div(÷):", div_r2) -> ()
+	println("div(÷):", div_r2)
 
 	mod_r:int64 = 10 % 3
-	println("mod:", mod_r) -> ()
+	println("mod:", mod_r)
 
-	_pow(2.0, 5.0) -> (pow_r:float64)
-	println("pow:", pow_r) -> ()
+	pow_r:float64 = _pow(2.0, 5.0)
+	println("pow:", pow_r)
 
-	_sqrt(144.0) -> (sqrt_r:float64)
-	println("sqrt:", sqrt_r) -> ()
+	sqrt_r:float64 = _sqrt(144.0)
+	println("sqrt:", sqrt_r)
 	sqrt_r2:float64 = √(144.0)
-	println("sqrt(√):", sqrt_r2) -> ()
+	println("sqrt(√):", sqrt_r2)
 
-	time/_now() -> (t1:int64)
+	t1:int64 = time/_now()
 	delta:int64 = t1 - t0
 	ns:int64 = delta
-	println("__bench_ns:", ns) -> ()
+	println("__bench_ns:", ns)
 }

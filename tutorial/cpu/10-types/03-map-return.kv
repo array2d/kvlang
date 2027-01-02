@@ -8,11 +8,11 @@ def build() -> (*'[]char/utf8'int64 #m) {
 	*m/ = {n=42; x=7}
 }
 def test() -> () {
-	build() -> (r/:'[]char/utf8'int64)
+	r/:'[]char/utf8'int64 = build()
 	n:int64 = r/{"n"}
-	println("n =", n) -> ()
+	println("n =", n)
 	x:int64 = r/{"x"}
-	println("x =", x) -> ()
+	println("x =", x)
 	miss:bool = r/{"none"} == None
-	println("miss =", miss) -> ()
+	println("miss =", miss)
 }

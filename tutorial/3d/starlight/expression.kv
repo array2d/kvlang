@@ -12,8 +12,8 @@ lib starlight/ {
             rhythm:float64 = (time - 0.219) × 13.35176878
             downbeat:float64 = 0.5 + 0.5 × math/_cos(rhythm)
             light:float64 = downbeat × downbeat × downbeat
-            animation/ease(time,0.1,1.28) -> (beginning:float64)
-            animation/ease(time,17.98,18.78) -> (finish:float64)
+            beginning:float64 = animation/ease(time,0.1,1.28)
+            finish:float64 = animation/ease(time,17.98,18.78)
             delight:float64 = animation/gesture(time,0.74,1.58,2.78) + animation/gesture(time,2.77,3.63,4.85)
             delight = delight + animation/gesture(time,5.68,6.38,7.45) + animation/gesture(time,9.63,10.08,11.24)
             delight = delight + animation/gesture(time,12.14,12.71,13.55) + animation/gesture(time,13.64,14.21,15.17)
@@ -32,8 +32,8 @@ lib starlight/ {
             up:float64 = 0.00030 + 0.0012 × math/_sin(3.32 × time) + 0.0029 × animation/gesture(time,0.95,1.36,1.97)
             up = up + 0.0034 × animation/gesture(time,17.89,18.51,19.32)
             (*motion)[frame,0] = time
-            animation/ease(time,17.79,18.45) -> (greeting:float64)
-            animation/ease(time,17.68,18.14) -> (look:float64)
+            greeting:float64 = animation/ease(time,17.79,18.45)
+            look:float64 = animation/ease(time,17.68,18.14)
             across = across + look × (-0.0088 - across)
             up = up + look × (0.0037 - up)
             (*motion)[frame,7] = (*bones)[frame,7] - 0.558 × greeting

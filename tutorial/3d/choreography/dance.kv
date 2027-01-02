@@ -11,10 +11,10 @@ lib choreography/ {
         while (frame < 1152) {
             time:float64 = _float64(frame) ÷ 48.0
             beat:float64 = time × 4.18879020478639
-            math/_sin(beat) -> (sway:float64)
-            math/_cos(beat) -> (rise:float64)
+            sway:float64 = math/_sin(beat)
+            rise:float64 = math/_cos(beat)
             movement:float64 = animation/ease(time, 0.8, 4.8) - animation/ease(time, 21.6, 23.95)
-            animation/gesture(time, 1.8, 2.8, 4.25) -> (court:float64)
+            court:float64 = animation/gesture(time, 1.8, 2.8, 4.25)
             turn:float64 = animation/ease(time, 4.65, 6.40) + animation/ease(time, 8.35, 10.65)
             turn = turn - animation/ease(time, 12.75, 14.90) - animation/ease(time, 14.88, 17.38)
             turn = turn - animation/ease(time, 16.94, 19.42)
@@ -28,8 +28,8 @@ lib choreography/ {
             flourish:float64 = animation/gesture(time, 5.80, 7.08, 8.60) + animation/gesture(time, 10.92, 12.12, 13.70)
             flourish = flourish + animation/gesture(time, 18.2, 19.42, 20.65)
             overhead:float64 = animation/ease(time, 13.80, 15.52) - animation/ease(time, 18.60, 20.2)
-            animation/ease(time, 20.95, 23.66) -> (ending:float64)
-            animation/ease(time, 2.72, 4.57) -> (listen:float64)
+            ending:float64 = animation/ease(time, 20.95, 23.66)
+            listen:float64 = animation/ease(time, 2.72, 4.57)
             reach:float64 = animation/gesture(time, 2.45, 4.4, 5.95) + animation/gesture(time, 10.45, 11.47, 12.60)
             reach = reach + animation/gesture(time, 15.1, 16.5, 18.2) + animation/gesture(time, 21.03, 22.66, 24.75)
             walk:float64 = animation/ease(time, 5.93, 8.39) - animation/ease(time, 10.26, 13.65)
@@ -53,7 +53,7 @@ lib choreography/ {
             right:float64 = -0.90 + 0.63 × movement - 0.19 × sway × movement + 0.89 × reach + 0.74 × flourish
             left = left + 0.33 × overhead + 0.59 × ending
             right = right + 0.19 × overhead + 0.19 × ending
-            animation/ease(time, 22.74, 23.78) -> (salute:float64)
+            salute:float64 = animation/ease(time, 22.74, 23.78)
             gather:float64 = animation/gesture(time, 3.45, 4.84, 6.16) + animation/gesture(time, 7.59, 8.64, 9.86)
             gather = gather + animation/gesture(time, 12.04, 13.19, 14.4) + animation/gesture(time, 19.73, 20.52, 21.69)
             tilt = tilt + 0.13 × gather
@@ -65,18 +65,18 @@ lib choreography/ {
             unfold:float64 = animation/ease(time, 15.2, 16.37) - animation/ease(time, 17.54, 18.49)
             left = left + unfold × (0.035 - left)
             right = right + unfold × (0.08 - right)
-            animation/gesture(time, 2.85, 3.69, 4.3) -> (follow:float64)
-            animation/gesture(time, 4.40, 4.96, 5.68) -> (release:float64)
+            follow:float64 = animation/gesture(time, 2.85, 3.69, 4.3)
+            release:float64 = animation/gesture(time, 4.40, 4.96, 5.68)
             gather = gather - 0.25 × release
             lift = lift - 0.32 × follow + 0.26 × release
-            animation/gesture(time, 4.05, 4.67, 5.29) -> (offer:float64)
+            offer:float64 = animation/gesture(time, 4.05, 4.67, 5.29)
             right = right - 0.46 × follow + 0.40 × release - 0.172 × offer
             left = left + 0.29 × follow
             look = look + 0.26 × follow + 0.14 × release
             joy = joy + 0.18 × release - 0.10 × follow
-            animation/gesture(time, 5.97, 6.67, 6.95) -> (prepare:float64)
-            animation/gesture(time, 6.70, 7.13, 7.59) -> (stretch:float64)
-            animation/gesture(time, 7.11, 7.56, 8.50) -> (reachback:float64)
+            prepare:float64 = animation/gesture(time, 5.97, 6.67, 6.95)
+            stretch:float64 = animation/gesture(time, 6.70, 7.13, 7.59)
+            reachback:float64 = animation/gesture(time, 7.11, 7.56, 8.50)
             altitude = altitude - 0.084 × prepare
             bend = bend + 0.18 × prepare - 0.1 × stretch + 0.18 × land
             tilt = tilt - 0.16 × prepare + 0.14 × stretch + 0.17 × reachback
@@ -86,8 +86,8 @@ lib choreography/ {
             left = left - 0.78 × prepare + 0.59 × stretch - 0.19 × reachback
             right = right - 0.24 × prepare + 0.35 × stretch - 0.61 × reachback
             joy = joy + 0.18 × stretch - 0.16 × prepare
-            animation/gesture(time, 12.53, 13.16, 13.93) -> (watch:float64)
-            animation/gesture(time, 14.0, 14.39, 15.18) -> (astonished:float64)
+            watch:float64 = animation/gesture(time, 12.53, 13.16, 13.93)
+            astonished:float64 = animation/gesture(time, 14.0, 14.39, 15.18)
             bloom:float64 = animation/ease(time, 15.92, 16.84) - animation/ease(time, 17.61, 18.37)
             bend = bend - 0.20 × bloom
             look = look + 0.26 × watch - 0.3 × astonished
@@ -95,8 +95,8 @@ lib choreography/ {
             lift = lift + 0.21 × watch + bloom × (1.13 - lift)
             roll = roll + 0.146 × watch - 0.14 × astonished
             joy = joy + 0.36 × astonished + bloom × (1.04 - joy)
-            animation/ease(time, 22.59, 23.64) -> (salute)
-            animation/ease(time, 21.16, 22.54) -> (alight:float64)
+            salute = animation/ease(time, 22.59, 23.64)
+            alight:float64 = animation/ease(time, 21.16, 22.54)
             look = look + alight × (0.592 + 0.27 × salute - look)
             lift = lift + alight × (0.26 - 0.245 × salute - lift)
             left = left - 0.33 × alight
@@ -104,12 +104,12 @@ lib choreography/ {
             joy = joy + alight × (0.32 + 0.15 × salute - joy)
             tilt = tilt + 0.09 × alight
             direction = direction + 0.51 × alight
-            animation/gesture(time, 19.74, 20.99, 21.88) -> (search:float64)
-            animation/gesture(time, 20.58, 21.43, 22.39) -> (catch:float64)
+            search:float64 = animation/gesture(time, 19.74, 20.99, 21.88)
+            catch:float64 = animation/gesture(time, 20.58, 21.43, 22.39)
             approach:float64 = animation/ease(time, 19.28, 19.98) - animation/ease(time, 22.00, 22.34)
             turnleft:float64 = animation/ease(time, 19.96, 21.21) - animation/ease(time, 21.43, 22.26)
-            animation/gesture(time, 19.68, 20.43, 21.25) -> (low:float64)
-            animation/gesture(time, 21.11, 21.92, 22.55) -> (arc:float64)
+            low:float64 = animation/gesture(time, 19.68, 20.43, 21.25)
+            arc:float64 = animation/gesture(time, 21.11, 21.92, 22.55)
             animation/blend(-5.66 - 1.27 × turnleft, approach) -> (direction)
             bend = bend + 0.12 × search - 0.11 × catch
             tilt = tilt - 0.19 × search + 0.09 × catch
@@ -122,15 +122,15 @@ lib choreography/ {
             left = left - 0.94 × catch
             animation/blend(-1.15, search) -> (right)
             right = right + 0.38 × catch
-            animation/gesture(time, 3.53, 4.20, 4.70) -> (wish:float64)
+            wish:float64 = animation/gesture(time, 3.53, 4.20, 4.70)
             look = look - 0.13 × wish + 0.12 × release - 0.18 × astonished + 0.33 × offer
             lift = lift + 0.16 × wish - 0.18 × release - 0.12 × astonished - 0.117 × offer
             inhale:float64 = animation/gesture(time, 3.69, 4.42, 4.94) + animation/gesture(time, 13.64, 14.22, 14.68)
             wonder:float64 = animation/gesture(time, 3.44, 4.21, 4.99) + 0.19 × animation/gesture(time, 12.47, 13.04, 13.56)
             wonder = wonder + 0.37 × animation/gesture(time, 13.79, 14.22, 14.52) + 0.52 × animation/gesture(time, 21.91, 22.36, 22.84)
-            animation/gesture(time, 14.26, 14.91, 15.84) -> (close:float64)
-            animation/gesture(time, 14.37, 15.0, 15.74) -> (kneel:float64)
-            animation/gesture(time, 7.78, 8.26, 9.02) -> (lean:float64)
+            close:float64 = animation/gesture(time, 14.26, 14.91, 15.84)
+            kneel:float64 = animation/gesture(time, 14.37, 15.0, 15.74)
+            lean:float64 = animation/gesture(time, 7.78, 8.26, 9.02)
             x = x - 0.108 × kneel + 0.086 × lean
             bend = bend + 0.29 × close + 0.17 × lean - 0.11 × inhale
             tilt = tilt - 0.28 × lean - 0.17 × kneel
@@ -173,8 +173,8 @@ lib choreography/ {
             (*choreography)[frame,24] = spin
             (*choreography)[frame,25] = flight
             (*choreography)[frame,26] = 0.40 × animation/ease(time, 1.03, 3.1) + 0.6 × animation/ease(time, 7.32, 15.6)
-            ndarray/_set(frame,27, animation/ease(time, 9.3, 18.9)) -> (*choreography)
-            ndarray/_set(frame,28, animation/gesture(time, 14.78, 17.09, 20.09)) -> (*choreography)
+            (*choreography)[frame,27] = animation/ease(time, 9.3, 18.9)
+            (*choreography)[frame,28] = animation/gesture(time, 14.78, 17.09, 20.09)
             (*choreography)[frame,29] = court
             (*choreography)[frame,30] = flourish
             (*choreography)[frame,31] = ending

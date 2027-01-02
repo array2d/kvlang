@@ -6,7 +6,7 @@ lib starlight/ {
 
 
 
-            animation/ease(time,-0.7,2.78) -> (phase:float64)
+            phase:float64 = animation/ease(time,-0.7,2.78)
             shot:float64 = 0.0
             angle:float64 = 0.43 - 0.53 × phase
             focusx:float64 = 0.0
@@ -19,7 +19,7 @@ lib starlight/ {
             aperture:float64 = 2.3
             bias:float64 = -0.04
             if (time >= 2.10) {
-                animation/ease(time,1.66,5.02) -> (phase)
+                phase = animation/ease(time,1.66,5.02)
                 shot = 1.0
                 angle = -0.46 + 0.86 × phase
                 focusx = 0.014
@@ -32,7 +32,7 @@ lib starlight/ {
                 aperture = 2.46
             }
             if (time >= 4.45) {
-                animation/ease(time,3.97,7.14) -> (phase)
+                phase = animation/ease(time,3.97,7.14)
                 shot = 2.0
                 angle = 0.60 - 0.92 × phase
                 focusx = 0.0
@@ -45,7 +45,7 @@ lib starlight/ {
                 aperture = 2.22
             }
             if (time >= 6.80) {
-                animation/ease(time,6.54,8.50) -> (phase)
+                phase = animation/ease(time,6.54,8.50)
                 shot = 3.0
                 angle = -0.93 + 1.40 × phase
                 focusx = -0.03 + 0.06 × phase
@@ -58,7 +58,7 @@ lib starlight/ {
                 bias = -0.01
             }
             if (time >= 8.20) {
-                animation/ease(time,7.81,10.41) -> (phase)
+                phase = animation/ease(time,7.81,10.41)
                 shot = 4.0
                 angle = -0.48 + 1.13 × phase
                 focusx = 0.0
@@ -71,7 +71,7 @@ lib starlight/ {
                 bias = -0.07
             }
             if (time >= 10.55) {
-                animation/ease(time,10.17,12.45) -> (phase)
+                phase = animation/ease(time,10.17,12.45)
                 shot = 5.0
                 angle = 0.26 - 0.88 × phase
                 focusx = 0.0
@@ -85,7 +85,7 @@ lib starlight/ {
                 bias = -0.25
             }
             if (time >= 11.96) {
-                animation/ease(time,11.76,13.76) -> (phase)
+                phase = animation/ease(time,11.76,13.76)
                 shot = 6.0
                 angle = 0.19 - 0.71 × phase
                 focusx = 0.0
@@ -99,7 +99,7 @@ lib starlight/ {
                 bias = -0.12
             }
             if (time >= 12.91) {
-                animation/ease(time,12.36,14.81) -> (phase)
+                phase = animation/ease(time,12.36,14.81)
                 shot = 7.0
                 angle = -0.90 + 0.90 × phase
                 focusx = -0.015
@@ -113,7 +113,7 @@ lib starlight/ {
                 bias = -0.096
             }
             if (time >= 14.33) {
-                animation/ease(time,13.85,17.83) -> (phase)
+                phase = animation/ease(time,13.85,17.83)
                 shot = 8.0
                 angle = 0.17 - 0.42 × phase
                 focusx = -0.026 × math/_sin(phase × 6.28)
@@ -127,7 +127,7 @@ lib starlight/ {
                 bias = -0.076
             }
             if (time >= 17.32) {
-                animation/ease(time,16.98,19.94) -> (phase)
+                phase = animation/ease(time,16.98,19.94)
                 shot = 9.0
                 angle = -0.04 - 0.91 × phase
                 focusx = 0.258 - 0.077 × phase

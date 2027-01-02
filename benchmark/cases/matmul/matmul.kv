@@ -17,7 +17,7 @@ def test() -> () {
 	while (i < n) {
 		j:int64 = 0
 		while (j < n) {
-			matrix_offsets(i, j) -> (ta:int64, tb:int64)
+			(ta:int64, tb:int64) = matrix_offsets(i, j)
 			qa:int64 = ta % 4
 			qaf:float64 = float64(qa)
 			pa:float64 = qaf × 0.25
@@ -32,7 +32,7 @@ def test() -> () {
 		}
 		i:int64 = i + 1
 	}
-	time/_now() -> (t0:int64)
+	t0:int64 = time/_now()
 	checksum:float64 = 0.0
 	i:int64 = 0
 	while (i < n) {
@@ -52,11 +52,11 @@ def test() -> () {
 		}
 		i:int64 = i + 1
 	}
-	time/_now() -> (t1:int64)
+	t1:int64 = time/_now()
 	ns:int64 = t1 - t0
 	scaled:float64 = checksum × 1000000.0
 	out:int64 = int64(scaled)
-	println("matmul: check =", out) -> ()
-	println("__bench_ns:", ns) -> ()
-	println("__bench_input: N=__SCALE__") -> ()
+	println("matmul: check =", out)
+	println("__bench_ns:", ns)
+	println("__bench_input: N=__SCALE__")
 }

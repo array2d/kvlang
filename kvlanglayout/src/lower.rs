@@ -1,4 +1,3 @@
-
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::ast::{self, Expr, Func, Instruction, LitKind, PathScope, Stmt, MEMBER_READ_OP};
@@ -755,12 +754,8 @@ fn lower_assignments(
 
 fn return_inst() -> Stmt {
     Stmt::Instruction(Instruction {
-        comments: Vec::new(),
         expr: Some(ast::leaf("return")),
-        writes: Vec::new(),
-        write_types: Vec::new(),
-        operand_kind: String::new(),
-        pos: Pos::default(),
+        ..Instruction::default()
     })
 }
 
@@ -1128,7 +1123,6 @@ fn flatten_expr_with(e: &Expr, lg: &mut LabelGen, extra: &mut Vec<Stmt>) -> Expr
                 String::new()
             };
             extra.push(Stmt::Instruction(Instruction {
-                comments: Vec::new(),
                 expr: Some(flat_expr),
                 writes: vec![tmp.clone()],
                 write_types: if prototype.is_empty() {
@@ -1136,8 +1130,7 @@ fn flatten_expr_with(e: &Expr, lg: &mut LabelGen, extra: &mut Vec<Stmt>) -> Expr
                 } else {
                     vec![prototype]
                 },
-                operand_kind: String::new(),
-                pos: Pos::default(),
+                ..Instruction::default()
             }));
             new_args.push(ast::leaf(&tmp));
         } else {
@@ -1172,12 +1165,8 @@ fn br_inst(cond: &str, t_label: &str, f_label: &str, pos: Pos) -> Stmt {
 
 fn goto_label(label: &str) -> Stmt {
     Stmt::Instruction(Instruction {
-        comments: Vec::new(),
         expr: Some(ast::call("goto", vec![ast::leaf(label)])),
-        writes: Vec::new(),
-        write_types: Vec::new(),
-        operand_kind: String::new(),
-        pos: Pos::default(),
+        ..Instruction::default()
     })
 }
 
@@ -1200,12 +1189,9 @@ fn infer_sparse_type(e: &Expr, tm: &HashMap<String, String>) -> Vec<String> {
 
 fn make_copy_inst(val: &str, dest: &str) -> Stmt {
     Stmt::Instruction(Instruction {
-        comments: Vec::new(),
         expr: Some(ast::leaf(val)),
         writes: vec![dest.to_string()],
-        write_types: Vec::new(),
-        operand_kind: String::new(),
-        pos: Pos::default(),
+        ..Instruction::default()
     })
 }
 
@@ -3271,6 +3257,39 @@ pub(crate) fn parameter_base(text: &str) -> String {
         base
     };
     normalize_slot_name(base).0
+}
+
+pub(crate) fn check_call_bindings(body: &[Stmt], signatures: &SigTable) -> Vec<Diagnostic> {
+    use ast::WriteBinding::{Arrow, Assignment, Implicit};
+    fn restore_names(expression: &mut Expr) {
+        if expression.call_kind != ast::CallKind::Syntax { expression.op = expression.call_name(); }
+        expression.args.iter_mut().for_each(restore_names);
+    }
+    let mut diagnostics = Vec::new();
+    visit_instructions(body, &mut |instruction| {
+        if instruction.binding == Implicit { return; }
+        let expression = instruction.expr.as_ref().unwrap();
+        let (readable, empty) = match expression.op.as_str() {
+            ast::SET_LANGTYPE_OP => (Some(0), false),
+            ast::ABSOLUTE_STACK_KEY_OP => (None, false),
+            _ => {
+                let Some(signature) = sig_lookup(signatures, expression) else { return };
+                (signature.readable_output(), signature.returns.is_empty())
+            }
+        };
+        let (binding, reason) = match (instruction.binding, readable) {
+            _ if empty => (Implicit, "没有写参".to_owned()),
+            (Assignment, Some(index)) => (Arrow, format!("写参 {} 可读", index + 1)),
+            (Arrow, None) => (Assignment, "写参全部只写".to_owned()),
+            _ => return,
+        };
+        let mut corrected = Instruction { binding, ..instruction.clone() };
+        if empty { corrected.writes.clear(); }
+        restore_names(corrected.expr.as_mut().unwrap());
+        let name = expression.call_name();
+        write_diagnostic(&mut diagnostics, instruction.pos, format!("{name}: {reason}，请写 {corrected}"));
+    });
+    diagnostics
 }
 
 fn visit_instructions(body: &[Stmt], visit: &mut impl FnMut(&Instruction)) {

@@ -5,7 +5,7 @@ def affine(R *float64 #value, R *float64 #scale, R *float64 #bias) -> (W *float6
 def transform(r *[1003]float64 #values, r *[1003]float64 #scales, r *[1003]float64 #biases) -> (w *[1003]float64 #result) {
     index:int64 = 0
     while (index < 1003) {
-        affine((*values)[index], (*scales)[index], (*biases)[index]) -> (shifted:float64)
+        shifted:float64 = affine((*values)[index], (*scales)[index], (*biases)[index])
         (*result)[index] = shifted × shifted
         index = index + 1
     }

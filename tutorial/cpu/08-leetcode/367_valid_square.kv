@@ -7,7 +7,7 @@ def is_square(*int64 #n) -> () {
 	small:bool = *n < 2
 
 	if (small) {
-		println(1) -> ()
+		println(1)
 	} else {
 		lo:int64 = 1
 		hi:int64 = *n ÷ 2
@@ -34,12 +34,12 @@ def is_square(*int64 #n) -> () {
 				}
 			}
 		}
-		println(ans) -> ()
+		println(ans)
 	}
 }
 
 def test() -> () {
 
-	is_square(16) -> ()
-	is_square(14) -> ()
+	is_square(16)
+	is_square(14)
 }

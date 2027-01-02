@@ -4,9 +4,9 @@
 //   2
 def intersection() -> () {
 	a:[]int64 = [1, 2, 2, 1]
-	ndarray/_numel(a) -> (na:int64)
+	na:int64 = ndarray/_numel(a)
 	b:[]int64 = [2, 2]
-	ndarray/_numel(b) -> (nb:int64)
+	nb:int64 = ndarray/_numel(b)
 	r:[]int64 = [0, 0]
 	idx:int64 = 0
 	count:int64 = 0
@@ -36,10 +36,10 @@ def intersection() -> () {
 		i = i + 1
 	}
 	v:int64 = r[0]
-	println(v) -> ()
+	println(v)
 }
 
 def test() -> () {
 
-	intersection() -> ()
+	intersection()
 }

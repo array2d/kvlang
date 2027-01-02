@@ -159,9 +159,9 @@ const Library::Record &Library::parameterRecord(const string &base, int32_t colu
     return signature.columns.emplace(column, coordinate(signature.directory, 0, column)).first->second;
 }
 
-bool Library::readsOutput(const string &base, int32_t column) const {
+bool Library::requiresInitialOutput(const string &base, int32_t column) const {
     auto &[kind, raw] = parameterRecord(base, column);
-    return kind == "def langtype" && (raw.at(0) & KVLANG_PARAMETER_READ_WRITE);
+    return kind == "def langtype" && kvlangParameterReadsEntry(raw.at(0));
 }
 
 string Library::parameter(const string &base, int32_t column, const Operand *source) const {
@@ -294,7 +294,7 @@ Function Library::function(const string &name) const {
         parameter(base, column, &slot);
         slot.name = "*[0," + to_string(column) + "]";
         if (slot.bits & KVLANG_PARAMETER_OPTIONAL) result.optional.insert(slot.name);
-        if (slot.bits & KVLANG_PARAMETER_READ_WRITE) result.readableOutputs.insert(slot.name);
+        if (kvlangParameterReadsEntry(slot.bits)) result.outputsNeedingInitialValues.insert(slot.name);
         if (slot.bits & KVLANG_PARAMETER_CONDITIONAL_WRITE) result.conditionalWrites.insert(slot.name);
     });
     std::set<uint32_t> reachable;
