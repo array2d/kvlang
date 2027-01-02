@@ -1,5 +1,7 @@
 # 安道尔公主 · 星光独舞
 
+[观看短片](../../../site/public/tutorial/3d/starlight.mp4) · 19.8 秒 · 每秒 60 帧。打开教程页的 [plan.kv](https://kvlang.com/zh/tutorial/#/3d/starlight/plan.kv) 可按镜头跳转。
+
 给定角色和时间，返回这副骨架此刻的姿态。[solo.kv](solo.kv) 的入口如下。
 
 ```kv
