@@ -1,6 +1,12 @@
 lib sales/ {
-    def amount(*int64 #price, *int64 #quantity) -> (*int64 #result) {
-        *result = *price × *quantity
+    def amount(*int64 #price, *int64 #quantity) -> (*int64 #result, *bool #valid) {
+        if (*price >= 0 && *quantity > 0 && *price <= 9223372036854775807 ÷ *quantity) {
+            *result = *price × *quantity
+            *valid = true
+        } else {
+            *result = 0
+            *valid = false
+        }
     }
 
     def query(*database/Int64Table/ #prices, *database/Int64Table/ #orders) -> () {
@@ -12,7 +18,8 @@ lib sales/ {
             row:int64 = active/{index}
             if (matches/{row} != None) {
                 price_row:int64 = matches/{row}
-                amount:int64 = sales/amount((*prices)/values/{price_row}, (*orders)/values/{row})
+                (amount:int64, valid:bool) = sales/amount((*prices)/values/{price_row}, (*orders)/values/{row})
+                sales/require(valid, "amount overflow")
                 println((*orders)/index/texts/{row}, amount)
             }
             index = index + 1

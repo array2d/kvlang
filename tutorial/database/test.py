@@ -68,6 +68,8 @@ def native(store):
     sales("lookup", "tea\n茶\ncoffee\n", "tea 0 false\n茶 125 true\ncoffee 0 true\n")
     sales("load", "price 茶 9\n", database="other")
     sales("query", prices="other", output="茶 36\n")
+    sales("load", "price 茶 9223372036854775807\n", database="other")
+    sales("query", prices="other", error="amount overflow")
     extra = "order 茶 1\ncancel coffee 2\n"
     sales("append", extra)
     sales("query", output=reference(records + extra))
@@ -135,8 +137,10 @@ def connector(store, engine, database, environment):
     assert result.stdout == b"0\n1\n1\n1\n", result
     result = run("select", item, note)
     assert result.stdout == b"2 4\n0 true false\n19 true true\nfalse true\n", result
-    for name in ("missing", "surplus", "unsupported", "multiple", "wrong", "constraint", "bounds"):
-        run(name, failure=True)
+    for name in ("missing", "surplus", "unsupported", "multiple", "wrong", "constraint", "bounds",
+                 "invalid_integer", "binary", "write_as_query"):
+        rejected = run(name, failure=True)
+        assert not rejected.stdout, rejected
     assert run("select", item, note).stdout == result.stdout
 
 
@@ -180,6 +184,16 @@ lib ENGINEtests/ {
     def bounds(*'[int64]'[]char/utf32 #arguments) -> () {
         result/:sql/Result/ = ENGINE/query((*arguments)/0, "SELECT NULL")
         (text:[]char/utf32, found:bool) = sql/text(result/, 1, 0)
+    }
+    def invalid_integer(*'[int64]'[]char/utf32 #arguments) -> () {
+        result/:sql/Result/ = ENGINE/query((*arguments)/0, "SELECT '12x'")
+        (value:int64, present:bool) = sql/integer(result/, 0, 0)
+    }
+    def binary(*'[int64]'[]char/utf32 #arguments) -> () {
+        result/:sql/Result/ = ENGINE/query((*arguments)/0, "SELECT X'410042'")
+    }
+    def write_as_query(*'[int64]'[]char/utf32 #arguments) -> () {
+        result/:sql/Result/ = ENGINE/query((*arguments)/0, "DELETE FROM prices")
     }
 """
     invalid = {
