@@ -8,9 +8,11 @@
 
 [Web 服务](#web-服务)包含五个网络程序。用本机回环地址练习 TCP、HTTP 服务、客户端、请求头和 v9 融合，再与 Lua 和 Go 做相同负载下的对比。
 
-[音乐播放](#音乐播放)从 KVSpace 中的 WAV 字节播放单条音轨，可以独立使用，也可以放进窗口主循环。
+[数据库](#数据库)在 KVSpace 中建表，换进程查订单，按商品汇总金额。也可以用 [SQLite 与 MySQL](#sqlite-与-mysql) 做参数化查询。
 
-[数据库](#数据库)在 KVSpace 中建立价格表和订单表，换一个进程按商品检索、关联并汇总金额。
+[音视频与信号处理](#音视频与信号处理)对 WAV 做低通滤波，按时间提取 RGB 视频每一帧的平均亮度。
+
+[音乐播放](#音乐播放)从 KVSpace 中的 WAV 字节播放单条音轨，可以独立使用，也可以放进窗口主循环。
 
 [三维图形与渲染](#三维图形与渲染)从投影、遮挡、着色器与 CUDA 网格生成，走到可用键盘和鼠标操作的[三叶结群岛](3d/islands/)。
 
@@ -161,6 +163,44 @@ bin/kvlang call "$store" /lib/sales/query --read=/db/imported/prices/ --read=/db
 ```
 
 运行 `python3 -B tutorial/database/test.py --mysqlserver="$(command -v mysqld)"` 可同时验证三条路径。测试单独初始化临时 MySQL 数据目录，关闭网络，仅使用该目录内的 Unix 套接字。省略该选项时只测 KVSpace 和 SQLite。
+
+## 音视频与信号处理
+
+从仓库根目录加载[采样和滤波](../stdlib/signal.kv)、[音频](../stdlib/audio.kv)和[视频](../stdlib/video.kv)。下面的命令共用一份 KVSpace。
+
+```bash
+store="shm://$(mktemp -d)/library"
+bin/rwkernellayout "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
+for source in stdlib/{print,string,networld/binary,signal,audio,video}.kv tutorial/media/{audio,video}.kv
+do
+  bin/kvlanglayout "$source" "$store" >/dev/null
+done
+bin/v9 compile "$store" /lib/ --rwfunc-only
+```
+
+### 处理 WAV
+
+[音频示例](media/audio.kv)读取 16 位有符号整数 PCM。下例先打印采样率、声道数、帧数、时长（纳秒）、峰值和均方根，再用截止频率 750 赫兹、每块 512 帧的一阶低通滤波器处理文件。
+
+```bash
+bin/kvlang run "$store" /lib/media/levels input.wav
+bin/kvlang run "$store" /lib/media/audio input.wav 750 512 > filtered.wav
+```
+
+`audio/Clip/` 的 `samples` 按帧交错存放各声道的 `float64` 值，每个采样值除以 32768。整个文件一次解码，滤波分块执行。`signal/lowpass(weight, first, end) -> (samples, history)` 处理左闭右开的帧区间，每个声道在 `history` 中独立保留上次输出。编码时四舍五入并限制到有符号 16 位范围。
+
+### 处理 RGB 视频
+
+[视频示例](media/video.kv)按行读取连续的 RGB24 原始帧。每个像素按红、绿、蓝各一个字节排列，行尾没有填充。下例中每帧为 64 × 48 像素，每次最多读 8 帧。宽高必须与输入一致。
+
+```bash
+bin/kvlang run "$store" /lib/media/video input.rgb 64 48 8 > mirror.rgb
+bin/kvlang run "$store" /lib/media/video input.rgb 64 48 8 30000 1001
+```
+
+第一条命令逐帧水平镜像。第二条命令指定每秒 30000/1001 帧，逐行输出从 0 开始的帧号、时间戳（纳秒）和按 BT.709 系数计算的平均亮度。时间戳从帧号直接算出，避免逐帧累加舍入误差。
+
+运行 `python3 -B tutorial/media/test.py` 可用自动生成的输入复核分块边界、声道隔离、时间戳和跨进程恢复。本机有 FFmpeg 时，测试还会核对采样、镜像和 FFV1 无损编码后的每个像素。
 
 ## 音乐播放
 

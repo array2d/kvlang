@@ -1,0 +1,28 @@
+lib media/ {
+    def audio(*'[int64]'[]char/utf32 #arguments) -> (*uint8 #exitcode) {
+        *exitcode = 2
+        if (kvspace/_listlen(*arguments/) != 3) {
+            stdio/printerrorln("usage: audio input.wav cutoff_hertz block_frames")
+            return
+        }
+        (cutoff:int64, valid_cutoff:bool) = string/parseint64((*arguments)/1, 10)
+        (block:int64, valid_block:bool) = string/parseint64((*arguments)/2, 10)
+        if (!valid_cutoff || !valid_block || cutoff <= 0 || block <= 0) {
+            stdio/printerrorln("cutoff_hertz and block_frames must be positive integers")
+            return
+        }
+        clip/:audio/Clip/ = audio/decodewave(networld/fs/readbytes((*arguments)/0))
+        audio/lowpass(cutoff, block) -> (clip/)
+        print(audio/encodewave(clip/))
+        *exitcode = 0
+    }
+
+    def levels(*'[int64]'[]char/utf32 #arguments) -> () {
+        _assert(kvspace/_listlen(*arguments/) == 1)
+        clip/:audio/Clip/ = audio/decodewave(networld/fs/readbytes((*arguments)/0))
+        count:int64 = audio/frames(clip/)
+        duration:int64 = signal/time_nanoseconds(count, clip/rate, 1)
+        (peak:float64, root_mean_square:float64) = signal/levels(clip/samples)
+        println(clip/rate, clip/channels, count, duration, peak, root_mean_square)
+    }
+}
