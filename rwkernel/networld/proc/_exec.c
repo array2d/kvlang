@@ -129,7 +129,7 @@ static int spawn_process(HostCall *call, char **arguments, char **environment) {
             if (slot_is(output->value.type, "[]char/utf32"))
                 status = store_text(call->space, (HostKey){.root = output->binding.path}, stream.data ? (char *)stream.data : "", stream.size);
             else
-                status = put_result(call, i + 1, "[]uint8", stream.data, stream.size);
+                status = put_bytes(call, i + 1, stream.data, stream.size);
         }
         free(stream.data);
     }

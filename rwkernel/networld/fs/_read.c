@@ -26,7 +26,7 @@ static int rwkernel_networld_fs_read(HostCall *call) {
     uint8_t *data = NULL;
     int size = read_file_range(file, start, length, &data);
     if (fclose(file) && size >= 0) size = -errno;
-    int status = size < 0 ? size : put_result(call, 0, "[]uint8", data, size);
+    int status = size < 0 ? size : put_bytes(call, 0, data, size);
     free(data);
     return status;
 }

@@ -15,7 +15,7 @@ static int rwkernel_image_encodepng(HostCall *call) {
     uint8_t *data = malloc(size);
     if (!data) return -ENOMEM;
     status = png_image_write_to_memory(&image, data, &size, 0, pixels.body.data, 0, NULL)
-        ? put_result(call, 0, "[]uint8", data, size) : -EIO;
+        ? put_bytes(call, 0, data, size) : -EIO;
     png_image_free(&image);
     free(data);
     return status;
