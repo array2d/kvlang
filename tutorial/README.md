@@ -4,6 +4,8 @@
 
 [控制台与命令行脚本](console/)提供八个示例，涵盖团餐登记、过滤与编号、保留末行、词频统计、二进制拼接、文件报告和运行外部命令。示例共用一份 KVSpace，运行 `python3 -B tutorial/console/test.py` 可按字节核对管道输入输出与退出码。
 
+[浏览器](#浏览器)用 KVLang 创建页面、处理点击和勾选，并在右侧检查本次运行的 KVSpace。
+
 [Web 服务](#web-服务)包含五个网络程序。用本机回环地址练习 TCP、HTTP 服务、客户端、请求头和 v9 融合，再与 Lua 和 Go 做相同负载下的对比。
 
 [音乐播放](#音乐播放)从 KVSpace 中的 WAV 字节播放单条音轨，可以独立使用，也可以放进窗口主循环。
@@ -31,6 +33,31 @@ printf '茶 2\n咖啡 1\n茶 4\n' | bin/kvlang run "$store" /lib/console/filter 
 - [input](../stdlib/input.kv) 的 `readline()` 返回行和是否读到数据。`readbytes(limit)` 允许短读，空数组表示结束。用 `stdio/isterminal(0)` 判断是否显示提示。
 - [arguments](../stdlib/arguments.kv) 的 `arguments/parse(arguments/, definitions/)` 返回选项组、位置参数组和诊断字符串。用 `{"--lines=", "--help"}` 依次声明带值选项和开关，按声明序号检查是否出现。带值选项只切第一个等号，或原样取下一项。扫描到独立的 `--` 后只收位置参数。诊断非空时停止使用解析结果。见 [tail](console/tail.kv)。
 - [textindex](../stdlib/textindex.kv) 用 `(index/, position, inserted) = textindex/insert(text)` 分配从零开始的稳定编号。`textindex/find(index/, text)` 未命中返回 `-1`。文本作为值保存，可以包含斜杠、零字节和共享前缀。见 [word_frequency](console/word_frequency.kv)。
+
+## 浏览器
+
+打开[计数器](web/01-counter.kv)，点击一次 `+1`，再点 `pause`。把 `_listen` 的最后一个实参从 `1` 改成 `2`，把按钮文字改成 `+2`，点 `run`。新页面从零开始。切回原来的 `vid`，点 `resume`，再点一次按钮，计数就从 1 变成 2。还可以试[复选框](web/02-checklist.kv)和[订单](web/03-order.kv)。
+
+- `run` 按当前源码布局并新建线程。也可按 Ctrl 或 ⌘ 加 Enter。每次运行独立保存一份 KVSpace。
+- `pause` 暂停所选线程。浏览器事件在两次回调之间暂停，解释执行的 CPU 程序可以停在循环中。
+- `resume` 从暂停处继续执行所选线程。编辑器里的改动只在下一次 `run` 时生效。下拉菜单列出当前示例的线程号和状态。切换示例或刷新页面会释放这些现场。
+
+页面函数写在 `lib page/`，以 `on wasm32` 结尾的签名指定 WebAssembly 目标。`page/mount` 创建页面并初始化状态，事件函数接收一个 `*int64` 参数。[六个读写码](../rwkernel/browser/dom/)只操作各自预览里的元素。`/lib/browser/document/` 表示对预览文档的访问，`/lib/browser/state/` 保存页面状态，`/lib/browser/event/step` 保存事件参数。展开右侧的短值可以看到 xvalue 的头、值体和属性。
+
+CPU 示例由 WebAssembly 中的 runtimec3 解释执行。站点构建时按依赖装载并核对预期输出，验证通过的示例才显示运行按钮。试着把[循环](cpu/03-control/while.kv)的上限调大，暂停后展开 `/vthread/` 查看栈和当前指令。
+
+### 本地运行
+
+准备 Rust、支持 WebAssembly 的 Clang、CMake、Python 3 和 Node.js 20 或更新版本。macOS 使用 Homebrew 的 `llvm`。从仓库根目录运行以下命令，打开开发服务器的 `/zh/tutorial/#/web/01-counter.kv`。
+
+```bash
+rustup target add wasm32-wasip1
+cd site
+npm ci
+npm run dev
+```
+
+`npm run dev` 和 `npm run build` 会先执行 `make webassembly`。构建站点后，在安装 Chrome 和 Python Playwright 的环境中从仓库根目录运行 `python3 -B tutorial/web/test.py`。本机同时构建过 `make all` 时，加上 `--compare-native` 可逐字节对比 [#714](https://github.com/array2d/kvlang/issues/714) 的 24 个 xvalue，报告写入 `build/webassembly/numerics.json`。
 
 ## Web 服务
 

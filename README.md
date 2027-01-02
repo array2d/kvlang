@@ -252,6 +252,7 @@ The last row holds N bytes of machine code. The original function remains at `/l
 ## Use cases
 
 - [**Console programs and command-line scripts**](tutorial/console/) include eight examples spanning interactive input, text and binary pipelines, word counts, file reports and child processes. Tests check standard output, standard error and exit status separately.
+- [**Browser interfaces**](tutorial/web/01-counter.kv) use KVLang functions marked `on wasm32` to create elements and respond to clicks. In the [tutorial playground](tutorial/README.md#浏览器), select a `vid` to pause or resume a run and inspect its KVSpace.
 - [**Web services**](tutorial/webserver/http_service.kv) use KVLang for routing and HTTP status selection. v9 fuses the string comparisons and route into a CPU function. [Compare both execution modes with Lua and Go](benchmark/web/).
 - [**Knot Isles**](tutorial/3d/islands/) is a playable third-person game. Use the keyboard and mouse to collect three trefoils. The [main loop](tutorial/3d/islands/play.kv) polls one KVSpace device snapshot per frame. [Watch the playthrough](site/public/tutorial/3d/islands.mp4) or run `make play-knot-isles` with `KVSPACE_SRC` set.
 - [**Princess Andor · Starlight**](tutorial/3d/starlight/) uses a [single motion track](tutorial/3d/starlight/solo.kv) to pose different skeletons. KVLang [directs ten shots](tutorial/3d/starlight/plan.kv) and Blender renders the scene. [Watch the film](site/public/tutorial/3d/starlight.mp4) (19.8 seconds).
@@ -604,7 +605,7 @@ For an LLM-oriented one-page summary of the language, see [`stdlib/kvlang/kvlang
 
 ## Tutorial
 
-The [tutorial guide](tutorial/README.md) covers [eight console programs](tutorial/console/), [five network examples](tutorial/webserver/), [3D graphics and animation](tutorial/3d/), [271 CPU files](tutorial/cpu/) and [four CUDA examples](tutorial/cuda/). Run the 21 [pending cases](tutorial/pending/) separately with `tutorial/test.py --pending --kvspace=shm:///tmp/tutorial`. Start with [a loop](tutorial/cpu/03-control/while.kv), [an in-place update](tutorial/cpu/12-struct/09-ptr-param-mutate.kv) or [LeetCode 202](tutorial/cpu/08-leetcode/202_happy_number.kv). The [LeetCode collection](tutorial/cpu/08-leetcode/) keeps all 88 files together.
+The [tutorial guide](tutorial/README.md) covers [eight console programs](tutorial/console/), [three browser examples](tutorial/web/), [five web server examples](tutorial/webserver/), [3D graphics and animation](tutorial/3d/), [271 CPU files](tutorial/cpu/) and [four CUDA examples](tutorial/cuda/). Run the 21 [pending cases](tutorial/pending/) separately with `tutorial/test.py --pending --kvspace=shm:///tmp/tutorial`. Start with [a loop](tutorial/cpu/03-control/while.kv), [an in-place update](tutorial/cpu/12-struct/09-ptr-param-mutate.kv) or [LeetCode 202](tutorial/cpu/08-leetcode/202_happy_number.kv). The [LeetCode collection](tutorial/cpu/08-leetcode/) keeps all 88 files together.
 
 Run one CPU example after building KVLang.
 
