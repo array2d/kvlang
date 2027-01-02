@@ -1,0 +1,5 @@
+$ kvlang run "$store" /lib/web/headers
+127.0.0.1 51091
+
+$ curl -H 'X-Name: Ada' http://127.0.0.1:51091/
+Ada

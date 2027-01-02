@@ -48,7 +48,7 @@ function nameKind(name: string, previous: string, following: string): string {
   return "variable";
 }
 
-export function highlightKv(source: string): string {
+export function highlightKv(source: string, numbered = false): string {
   let output = "";
   let previous = "";
   let position = 0;
@@ -70,9 +70,15 @@ export function highlightKv(source: string): string {
     previous = groups.name ?? "";
     position = token.lastIndex;
     const text = escapeHtml(source.slice(match.index, position));
-    output += kind ? `<span class="tok-${kind}">${text}</span>` : text;
+    const start = `<span class="tok-${kind}">`;
+    output += kind ? start + (numbered ? text.split("\n").join("</span>\n" + start) : text) + "</span>" : text;
   }
-  return `<code class="kv-code">${output}${escapeHtml(source.slice(position))}</code>`;
+  output += escapeHtml(source.slice(position));
+  if (numbered) output = output.split("\n").map((line, index) => {
+    const indent = line.match(/^[ \t]*/)![0].replace(/\t/g, "    ").length + 2;
+    return `<span class="code-line" style="--continuation:${indent}ch" data-line="${index + 1}">${line}</span>`;
+  }).join("\n");
+  return `<code class="kv-code">${output}</code>`;
 }
 
 export function highlightExamples(): void {

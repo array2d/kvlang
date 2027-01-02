@@ -2,7 +2,7 @@
 
 操控骑士穿过三座海岛，收集三枚金色三叶结。第二座桥缺了四块木板。起跳太晚会掉进海里，角色会回到上一个收集点。
 
-[观看实机录像](../../../site/public/video/knot-isles.mp4) · [打开主循环](play.kv) · [查看设备键](https://kvlang.com/zh/kvtree/#/device/)
+[观看实机录像](../../../site/public/tutorial/3d/islands.mp4) · [打开主循环](play.kv) · [查看设备键](https://kvlang.com/zh/kvtree/#/device/)
 
 ## 运行
 

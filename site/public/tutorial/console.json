@@ -1,0 +1,6 @@
+{
+  "description": {
+    "zh": "示例在已载入程序的 KVSpace 上运行，$store 指向该存储。",
+    "en": "This run used a KVSpace store with the program loaded. Set $store to the address of your store."
+  }
+}

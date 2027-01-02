@@ -1,0 +1,10 @@
+{
+  "title": {
+    "zh": "深度测试",
+    "en": "Depth test"
+  },
+  "description": {
+    "zh": "两个三角形重叠时，深度测试决定交叠处能看到哪一个。",
+    "en": "Where the two triangles overlap, the depth test determines which one is visible."
+  }
+}

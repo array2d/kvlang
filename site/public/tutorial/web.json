@@ -1,0 +1,6 @@
+{
+  "description": {
+    "zh": "本机运行记录。服务端启动后会打印监听地址，请将命令里的端口换成本次实际分配的端口。",
+    "en": "This run used a local server. Use the port printed by your server when running the client."
+  }
+}

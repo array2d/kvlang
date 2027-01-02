@@ -36,7 +36,7 @@
         "version": "{{VERSION}}"
       }
     </script>
-    <script type="module" src="/src/tutorial.ts"></script>
+    <script type="module" src="/src/tutorial/main.ts"></script>
   </head>
   <body>
     {{{ navigation }}}
@@ -56,19 +56,38 @@
           </div>
           <nav id="files" aria-label="{{ tutorial.directory }}"></nav>
         </aside>
-        <article id="viewer">
-          <div class="toolbar">
-            <h2 id="filename" aria-live="polite"></h2>
-            <button type="button" data-copy="#source">{{ tutorial.copy }}</button>
-            <a id="github" data-root="https://github.com/array2d/kvlang/blob/{{ tutorial.revision }}/tutorial/">GitHub ↗</a>
-          </div>
-          <pre id="source" tabindex="0" aria-labelledby="filename"></pre>
-          <nav class="pagination" aria-label="{{ tutorial.title }}">
-            <a id="previous">← {{ tutorial.previous }}</a>
-            <span id="position"></span>
-            <a id="next">{{ tutorial.next }} →</a>
-          </nav>
-        </article>
+        <div id="viewer">
+          <article id="program">
+            <div class="toolbar">
+              <h2 id="filename" aria-live="polite"></h2>
+              <button type="button" id="wrap" aria-pressed="true">{{ tutorial.wrap }}</button>
+              <button type="button" data-copy="#source">{{ tutorial.copy }}</button>
+              <a id="github" data-root="https://github.com/array2d/kvlang/blob/{{ tutorial.revision }}/tutorial/">GitHub ↗</a>
+            </div>
+            <pre id="source" class="wrapped" tabindex="0" aria-labelledby="filename"></pre>
+            <nav class="pagination" aria-label="{{ tutorial.title }}">
+              <a id="previous">← {{ tutorial.previous }}</a>
+              <span id="position"></span>
+              <a id="next">{{ tutorial.next }} →</a>
+            </nav>
+          </article>
+          <section id="preview" aria-labelledby="result">
+            <div class="toolbar">
+              <h2 id="result" aria-live="polite"
+                  data-video="{{ tutorial.video }}" data-image="{{ tutorial.render }}" data-output="{{ tutorial.output }}"
+                  data-expected="{{ tutorial.expected }}" data-error="{{ tutorial.error }}" data-blocked="{{ tutorial.blocked }}"
+                  data-pending="{{ tutorial.pending }}" data-library="{{ tutorial.library }}"></h2>
+              <a id="expand" target="_blank" rel="noopener" hidden>{{ tutorial.open }} ↗</a>
+            </div>
+            <div id="display"></div>
+            <div id="description">
+              <h3 id="example-title"></h3>
+              <p id="caption" data-unavailable="{{ tutorial.unavailable }}"></p>
+              <a id="entry" hidden>{{ tutorial.entry }} →</a>
+            </div>
+            <nav id="chapters" aria-label="{{ tutorial.chapters }}"></nav>
+          </section>
+        </div>
         <div id="message" role="status" hidden>
           <p id="missing">{{ tutorial.missing }}</p>
           <p id="empty">{{ tutorial.empty }}</p>
@@ -76,6 +95,7 @@
         </div>
       </div>
     </main>
+    <script type="application/json" id="previews">{{TUTORIAL_PREVIEWS}}</script>
     <script type="application/json" id="examples">{{TUTORIAL_FILES}}</script>
 
     <footer class="site-footer container">

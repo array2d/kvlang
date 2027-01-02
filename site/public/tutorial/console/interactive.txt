@@ -1,0 +1,4 @@
+$ printf '牛肉面 2\n清汤 5\n' | kvlang run "$store" '/lib/console/登记团餐'
+牛肉面 2 份
+清汤 5 份
+合计 7 份

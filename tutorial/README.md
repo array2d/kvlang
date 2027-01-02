@@ -1,5 +1,7 @@
 # KVLang 教程
 
+[在线查看](https://kvlang.com/zh/tutorial/)时可同时阅读代码和查看结果。切换同一场景内的源码时，影片继续播放。终端记录来自实际运行，预期输出取自测试断言。
+
 [控制台与命令行脚本](console/)提供八个示例，涵盖团餐登记、过滤与编号、保留末行、词频统计、二进制拼接、文件报告和运行外部命令。示例共用一份 KVSpace，运行 `python3 -B tutorial/console/test.py` 可按字节核对管道输入输出与退出码。
 
 [Web 服务](#web-服务)包含五个网络程序。用本机回环地址练习 TCP、HTTP 服务、客户端、请求头和 v9 融合，再与 Lua 和 Go 做相同负载下的对比。
@@ -95,7 +97,7 @@ wave:[]uint8 = networld/fs/_read(path, 0, networld/fs/_size(path))
 
 ### 操控三维世界
 
-先看[实机录像](../site/public/video/knot-isles.mp4)。设置 `KVSPACE_SRC` 后，在仓库根目录执行 `make play-knot-isles`。按 WASD 或方向键移动，按空格跳过断桥，按住鼠标左键拖动镜头，滚轮缩放，R 重新开始，Escape 退出。
+先看[实机录像](../site/public/tutorial/3d/islands.mp4)。设置 `KVSPACE_SRC` 后，在仓库根目录执行 `make play-knot-isles`。按 WASD 或方向键移动，按空格跳过断桥，按住鼠标左键拖动镜头，滚轮缩放，R 重新开始，Escape 退出。
 
 读[主循环](3d/islands/play.kv)时，先看 `window/poll()` 怎样写入 `/device/`，再看[角色控制](3d/islands/controls.kv)怎样读取同一帧的键盘和鼠标。最后从[资源加载](3d/islands/assets.kv)跟到[镜头](../stdlib/graphics/camera.kv)与[逐帧绘制](3d/islands/draw.kv)。[游戏说明](3d/islands/)列出了设备键、模型格式和验收方法。
 
@@ -496,3 +498,9 @@ python3 -B tutorial/test.py --pending --kvspace=shm:///tmp/kvlang-tutorial --fil
 | 无符号格式化、数字解析和按码点替换字符 | 2 | [数字转换](pending/11-string/08-strconv.kv)、[替换字符](pending/16-runtimec-corpus/string/char_utf32_set.kv) |
 | 未初始化局部键的读取规则 | 1 | [先读后写](pending/01-basics/none.kv) |
 | 随机数生成与无符号范围检查 | 1 | [随机数](pending/01-basics/random.kv) |
+
+## 发布教程预览
+
+站点构建会递归收录本目录下的每份 `.kv`。在 [site/public/tutorial/](../site/public/tutorial/) 下按相对路径放置同名的 `.txt` 终端记录、图片或 `.mp4`。例如，`3d/raster/triangle.png` 对应 `3d/raster/triangle.kv`，`3d/islands.mp4` 对应整个 `3d/islands/`，同名图片作为影片封面。文件对应的素材优先于共享素材。
+
+同名 `.json` 可以指定中英文标题、说明和所在目录的入口文件。影片的镜头用从零开始的帧号标记，按时间升序排列。进入 `site/` 运行 `npm run build` 可核对素材归属、入口与镜头顺序。

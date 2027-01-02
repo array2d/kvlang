@@ -1,0 +1,65 @@
+{
+  "entry": "plan.kv",
+  "title": {
+    "zh": "安道尔公主 · 星光独舞",
+    "en": "Princess Andor · Starlight"
+  },
+  "description": {
+    "zh": "KVLang 按时间计算骨骼、衣料、蓝燕和镜头，Blender 渲染了全部 1,188 帧。选择镜头可以从这一段开始播放。",
+    "en": "KVLang samples the skeleton, cloth, bird and camera over time. Blender rendered all 1,188 frames. Pick a shot to play from that cut."
+  },
+  "featured": true,
+  "framesPerSecond": 60,
+  "shots": [
+    {
+      "frame": 0,
+      "zh": "月下入场",
+      "en": "Moonlit entrance"
+    },
+    {
+      "frame": 126,
+      "zh": "掌心星光",
+      "en": "Stardust"
+    },
+    {
+      "frame": 267,
+      "zh": "转身",
+      "en": "Turn"
+    },
+    {
+      "frame": 408,
+      "zh": "踏水",
+      "en": "Water contact"
+    },
+    {
+      "frame": 492,
+      "zh": "环绕",
+      "en": "Orbit"
+    },
+    {
+      "frame": 633,
+      "zh": "俯拍",
+      "en": "Overhead"
+    },
+    {
+      "frame": 718,
+      "zh": "孔明灯",
+      "en": "Sky lanterns"
+    },
+    {
+      "frame": 775,
+      "zh": "追随蓝燕",
+      "en": "Following the bird"
+    },
+    {
+      "frame": 860,
+      "zh": "光轨",
+      "en": "Light trails"
+    },
+    {
+      "frame": 1040,
+      "zh": "指尖停驻",
+      "en": "Landing"
+    }
+  ]
+}

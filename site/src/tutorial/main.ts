@@ -1,6 +1,7 @@
-import "./home";
-import "./tutorial.css";
-import { highlightKv } from "./highlight";
+import "../home";
+import { clearPreview, featured, previewFor, showPreview } from "./preview";
+import "./styles.css";
+import { highlightKv } from "../highlight";
 
 const examples: [string, string][] = JSON.parse(document.getElementById("examples")!.textContent!);
 const order = new Intl.Collator("en", { numeric: true });
@@ -9,9 +10,11 @@ const files = examples.sort(([left], [right]) => order.compare(left, right)).map
   const filename = parts.pop()!;
   const group = parts.shift() ?? "";
   const encoded = path.split("/").map(encodeURIComponent).join("/");
-  return { path, source, filename, group, folders: parts, encoded, hash: "#/" + encoded };
+  return { path, source, filename, group, preview: previewFor(path), folders: parts, encoded, hash: "#/" + encoded };
 });
 type Example = typeof files[number];
+const groupNames = Array.from(new Set(files.map(file => file.group)));
+const wrap = document.getElementById("wrap")!;
 const groups = document.getElementById("groups")!;
 const directory = document.getElementById("files")!;
 const search = document.querySelector<HTMLInputElement>("#search")!;
@@ -32,6 +35,7 @@ function link(name: string, file: Example, current: boolean) {
 }
 
 function renderDirectory(members: Example[], selected: Example) {
+  const expanded = new Set(Array.from(directory.querySelectorAll<HTMLDetailsElement>("details[open]"), node => node.dataset.path));
   const folders = new Map<string, HTMLDetailsElement>();
   const root = document.createDocumentFragment();
   for (const file of members) {
@@ -42,6 +46,8 @@ function renderDirectory(members: Example[], selected: Example) {
       let folder = folders.get(path);
       if (!folder) {
         folder = document.createElement("details");
+        folder.dataset.path = file.group + "/" + path;
+        folder.open = expanded.has(folder.dataset.path);
         const heading = document.createElement("summary");
         heading.textContent = name + "/";
         folder.append(heading);
@@ -65,13 +71,16 @@ function render() {
   clear.hidden = !search.value;
   const matches = files.filter(file => file.path.toLowerCase().includes(query));
   const selected = matches.find(file => file.hash === location.hash) ??
+    (!query && !location.hash ? matches.find(file => file.path === featured) : undefined) ??
     (query || !location.hash || location.hash === "#/" ? matches[0] : undefined);
   language.hash = selected?.hash ?? location.hash;
   groups.replaceChildren();
-  for (const group of new Set(files.map(file => file.group))) {
+  for (const group of groupNames) {
     const members = matches.filter(file => file.group === group);
     if (!members.length) continue;
-    const tab = link((group || "tutorial") + "/", members[0], group === selected?.group);
+    const first = members.find(file => file.path === featured) ?? members[0];
+    const tab = link((group || "tutorial") + "/", first, group === selected?.group);
+    if (first.preview.pending) tab.classList.add("pending");
     const count = document.createElement("span");
     count.textContent = String(members.length);
     tab.append(count);
@@ -83,16 +92,16 @@ function render() {
   document.getElementById("empty")!.hidden = !!matches.length;
   if (!selected) {
     directory.replaceChildren();
+    clearPreview();
     return;
   }
   const members = matches.filter(file => file.group === selected.group);
   renderDirectory(members, selected);
   title.textContent = selected.path;
   github.href = github.dataset.root + selected.encoded;
-  source.innerHTML = highlightKv(selected.source);
-  const lines = selected.source.trimEnd().split("\n").length;
-  source.dataset.lines = Array.from({ length: lines }, (_, index) => index + 1).join("\n");
+  source.innerHTML = highlightKv(selected.source, true);
   source.scrollTo(0, 0);
+  showPreview(selected);
   const index = members.indexOf(selected);
   document.getElementById("position")!.textContent = (index + 1) + " / " + members.length;
   for (const [id, step] of [["previous", -1], ["next", 1]] as const) {
@@ -107,6 +116,11 @@ function resetSearch() {
   search.value = "";
   render();
 }
+wrap.addEventListener("click", () => {
+  const wrapped = source.classList.toggle("wrapped");
+  wrap.setAttribute("aria-pressed", String(wrapped));
+});
+document.getElementById("entry")!.addEventListener("click", () => { search.value = ""; });
 search.addEventListener("input", render);
 clear.addEventListener("click", () => { resetSearch(); search.focus(); });
 message.querySelector("a")!.addEventListener("click", resetSearch);

@@ -1,0 +1,4 @@
+$ printf '星光 蓝燕 星光\n风 星光 蓝燕\n' | kvlang run "$store" /lib/console/word_frequency
+3 星光
+2 蓝燕
+1 风

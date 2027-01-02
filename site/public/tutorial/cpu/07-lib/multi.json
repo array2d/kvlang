@@ -1,0 +1,7 @@
+{
+  "entry": "lib_b.kv",
+  "description": {
+    "zh": "两个文件一起载入。lib_a.kv 定义函数，lib_b.kv 调用并打印结果。",
+    "en": "Load both files together. lib_a.kv defines the function and lib_b.kv prints the result."
+  }
+}

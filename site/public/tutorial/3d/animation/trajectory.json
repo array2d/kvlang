@@ -1,0 +1,10 @@
+{
+  "title": {
+    "zh": "跳切与回看",
+    "en": "A cut and a rewind"
+  },
+  "description": {
+    "zh": "各行依次输出时间和三个坐标。第 1 秒取跳切前的位置，下一帧取跳切后的位置，最后回到起点。",
+    "en": "Each row gives the time and three coordinates. The first two rows straddle a cut. The last row samples the start again."
+  }
+}

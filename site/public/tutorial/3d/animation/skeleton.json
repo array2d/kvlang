@@ -1,0 +1,10 @@
+{
+  "title": {
+    "zh": "一段动作，两副骨架",
+    "en": "One motion, two skeletons"
+  },
+  "description": {
+    "zh": "两行分别是舞者和机械人末端关节的三维坐标。更换骨架后，同一段动作依然可以复用。",
+    "en": "Each row gives the end joint’s coordinates. Both skeletons use the same motion."
+  }
+}

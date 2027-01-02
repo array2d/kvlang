@@ -1,0 +1,7 @@
+$ kvlang run "$store" /lib/web/serve 2
+127.0.0.1 51088
+
+$ curl http://127.0.0.1:51088/health
+ok
+$ curl --data hello http://127.0.0.1:51088/echo
+hello

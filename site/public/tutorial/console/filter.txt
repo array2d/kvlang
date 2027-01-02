@@ -1,0 +1,3 @@
+$ printf 'CPU 0\nGPU 1\nGPU 2\n' | kvlang run "$store" /lib/console/filter GPU
+GPU 1
+GPU 2

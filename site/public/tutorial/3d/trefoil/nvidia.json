@@ -1,0 +1,10 @@
+{
+  "title": {
+    "zh": "三叶结 · NVIDIA",
+    "en": "Trefoil · NVIDIA"
+  },
+  "description": {
+    "zh": "RTX 2060 上的 CUDA 读写码生成网格，再交给同一条 OpenGL 渲染路径。",
+    "en": "A CUDA kernel on the RTX 2060 generates the mesh for the same OpenGL rendering path."
+  }
+}
