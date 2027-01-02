@@ -1,0 +1,12 @@
+lib graphics/ {
+    def Material/ {
+        vertex:[]uint8
+        fragment:[]uint8
+    }
+
+    def material(*[]char/utf32 #vertex, *[]char/utf32 #fragment) -> (*graphics/Material/ #result) {
+        *result/ = {}
+        (*result)/vertex = networld/fs/readbytes(*vertex)
+        (*result)/fragment = networld/fs/readbytes(*fragment)
+    }
+}

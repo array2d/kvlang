@@ -1,0 +1,5 @@
+$ printf 'kvlang\n' > intro.txt
+$ touch empty.txt
+$ kvlang run "$store" /lib/console/file_report intro.txt empty.txt
+7 intro.txt
+0 empty.txt

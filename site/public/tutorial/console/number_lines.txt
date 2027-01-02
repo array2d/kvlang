@@ -1,0 +1,4 @@
+$ printf 'first\nsecond\nthird\n' | kvlang run "$store" /lib/console/number_lines
+1 first
+2 second
+3 third

@@ -1,0 +1,2 @@
+$ printf '\001\002\003\377' | kvlang run "$store" /lib/console/copy_bytes | od -An -tx1
+01  02  03  ff

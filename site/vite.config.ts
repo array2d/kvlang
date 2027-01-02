@@ -3,6 +3,7 @@ import { execSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { tutorialPreviews } from "./scripts/tutorial.mjs";
 import extension from "../extensions/kvlang/package.json";
 
 const SITE = fileURLToPath(new URL(".", import.meta.url));
@@ -48,6 +49,7 @@ function git(cmd: string, fallback: string): string {
 }
 
 const tutorial = join(REPO, "tutorial");
+const previews = join(SITE, "public/tutorial");
 
 function files(directory: string, extension: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
@@ -72,6 +74,7 @@ function info(): Record<string, string> {
     DATE: date,
     SPEC_COUNT: String(files(join(REPO, "stdlib/kvlang/spec"), ".kv").length),
     TUTORIAL_COUNT: String(examples.length),
+    TUTORIAL_PREVIEWS: JSON.stringify(tutorialPreviews(examples, previews, files(previews, ""))).replaceAll("<", "\\u003c"),
     TUTORIAL_FILES: JSON.stringify(examples).replaceAll("<", "\\u003c"),
   };
   return cached;
@@ -83,7 +86,7 @@ function kvInfo(): Plugin {
     configureServer(server) {
       server.watcher.add(tutorial);
       server.watcher.on("all", (_, path) => {
-        if (path.startsWith(tutorial + sep) && path.endsWith(".kv")) {
+        if ((path.startsWith(tutorial + sep) && path.endsWith(".kv")) || path.startsWith(previews + sep)) {
           cached = null;
           server.ws.send({ type: "full-reload" });
         }

@@ -1,0 +1,10 @@
+{
+  "title": {
+    "zh": "控制音频播放",
+    "en": "Playback controls"
+  },
+  "description": {
+    "zh": "每次读取命令前打印播放状态。将 pulse.wav 换成本机的 WAV 文件即可试听。测试使用虚拟设备。",
+    "en": "The player prints its state before each command. Use your own WAV file to hear it. This run used a virtual audio device."
+  }
+}

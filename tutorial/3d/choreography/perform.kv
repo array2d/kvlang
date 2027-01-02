@@ -1,0 +1,20 @@
+lib choreography/ {
+    def perform() -> (
+        *[1152,34]float64 #choreography, *[1152,2,6]float64 #footsteps, *[1152,12,6]float64 #fabric,
+        *[1152,11]float64 #cameras, *[1152,12]float64 #flight
+    ) {
+        route:[47,4]float64 = choreography/flightpath()
+        animation/validatepath(route)
+        *flight = choreography/swallow(route)
+        *choreography = choreography/dance()
+        pivot:[51,2]float64 = choreography/placements(*choreography)
+        *footsteps = choreography/steps(*choreography, pivot)
+        *fabric = choreography/cloth(*choreography)
+        *cameras = choreography/cinematography(*choreography)
+    }
+
+    def output(*[+]float64 #track) -> () {
+        bytes:[]uint8 = ndarray/_reinterpret(*track)
+        print(bytes)
+    }
+}

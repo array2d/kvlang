@@ -45,18 +45,6 @@ static void graphics_color(HostWindow *window) {
     glActiveTexture(GL_TEXTURE0);
 }
 
-static void graphics_values(KVLangSlice body, float *values, unsigned count) {
-    if (body.length == count * sizeof(float)) {
-        memcpy(values, body.data, body.length);
-        return;
-    }
-    for (unsigned i = 0; i < count; ++i) {
-        double value;
-        memcpy(&value, body.data + i * sizeof value, sizeof value);
-        values[i] = (float)value;
-    }
-}
-
 static int graphics_draw_mesh(HostCall *call, unsigned pass) {
     HostWindow *window = call->window;
     if (!window->handle) return -ENODEV;
@@ -67,9 +55,7 @@ static int graphics_draw_mesh(HostCall *call, unsigned pass) {
     if (frame < 0 || frame >= mesh->frames) return -ERANGE;
     WindowMaterial *material = pass == DRAW_DEPTH ? &mesh->depth : &mesh->color;
     float transform[16], model[16], parameters[4];
-    KVLangSlice matrix = call->inputs[3].value.body;
-    if (matrix.length != sizeof transform && matrix.length != 16 * sizeof(double)) return -EINVAL;
-    graphics_values(matrix, transform, 16);
+    if (graphics_values(call->inputs[3].value.body, transform, 16)) return -EINVAL;
     if (pass == DRAW_DEPTH) {
         int status = graphics_depth(window, transform);
         if (status) return status;
@@ -84,13 +70,11 @@ static int graphics_draw_mesh(HostCall *call, unsigned pass) {
     glBindTexture(GL_TEXTURE_2D, mesh->texture);
     glUniformMatrix4fv(material->transform, 1, GL_TRUE, transform);
     if (material->model >= 0) {
-        if (call->inputs[4].value.body.length != 16 * sizeof(double)) return -EINVAL;
-        graphics_values(call->inputs[4].value.body, model, 16);
+        if (graphics_values(call->inputs[4].value.body, model, 16)) return -EINVAL;
         glUniformMatrix4fv(material->model, 1, GL_TRUE, model);
     }
     if (material->parameters >= 0) {
-        if (call->inputs[5].value.body.length != 4 * sizeof(double)) return -EINVAL;
-        graphics_values(call->inputs[5].value.body, parameters, 4);
+        if (graphics_values(call->inputs[5].value.body, parameters, 4)) return -EINVAL;
         glUniform4fv(material->parameters, 1, parameters);
     }
     glUniformMatrix4fv(material->light, 1, GL_TRUE, window->light);

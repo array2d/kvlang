@@ -1,0 +1,11 @@
+{
+  "entry": "render.kv",
+  "title": {
+    "zh": "三叶结",
+    "en": "Trefoil"
+  },
+  "description": {
+    "zh": "曲面网格由 8,192 个三角形组成。顶点与片元函数可以直接用 KVLang 编写，也可以使用 GLSL 着色器。",
+    "en": "The mesh has 8,192 triangles. Both vertex and fragment stages can use KVLang functions or GLSL shaders."
+  }
+}

@@ -43,6 +43,7 @@ vscode-extension:
 
 test: all kvspace-cli
 	python3 -B tutorial/console/test.py
+	python3 -B tutorial/device/test.py
 	python3 -B tutorial/web/test.py
 	python3 -B tutorial/3d/test.py
 	python3 tutorial/test.py --no-build --kvspace=shm:///tmp/kvlang-test.shm

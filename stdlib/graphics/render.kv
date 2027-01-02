@@ -1,0 +1,10 @@
+lib graphics/ {
+    def draw(*graphics/Camera/ #camera, *graphics/Material/ #material, *[+]float32 #vertices) -> (
+        *[+]uint8 #color, *[+]float32 #depth, *[]char/utf32 #renderer
+    ) {
+        matrix:[4,4]float32 = graphics/projection(*camera/)
+        (*color, *depth, *renderer) = opengl/_drawtriangles(
+            (*camera)/width, (*camera)/height, *vertices, matrix, (*material)/vertex, (*material)/fragment
+        )
+    }
+}

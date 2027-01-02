@@ -5,15 +5,17 @@ lib islands/ {
         z:float64 = 14.0
         vertical:float64 = 0.0
         angle:float64 = 3.14159265
-        heading:float64 = 0.0
-        pitch:float64 = 0.26
-        distance:float64 = 6.45
+        view/:graphics/Orbit/ = {}
         time:float64 = 0.0
         collected:float64 = -10.0
         elapsed:float64 = 0.0
         score:int64 = 0
         running:bool = false
         started:bool = false
+    }
+
+    def spawn() -> (*islands/Player/ #player) {
+        *player/ = {view/={pitch=0.26 distance=6.45}}
     }
 
     def target(*int64 #score) -> (*float64 #x, *float64 #z) {
@@ -27,12 +29,6 @@ lib islands/ {
             *x = -1.0
             *z = -41.0
         }
-    }
-
-    def clamp(*float64 #value, *float64 #lower, *float64 #upper) -> (*float64 #amount) {
-        *amount = *value
-        if (*value < *lower) { *amount = *lower }
-        if (*value > *upper) { *amount = *upper }
     }
 
     def squareddistance(*float64 #x, *float64 #z, *float64 #centerx, *float64 #centerz) -> (*float64 #result) {
@@ -74,17 +70,6 @@ lib islands/ {
         }
     }
 
-    def rotate(/device/) -> (*islands/Player/ #player) {
-        if (mouse/down(/device/, "left") && mouse/pressed(/device/, "left") == false) {
-            (horizontal:float64, vertical:float64) = mouse/movement(/device/)
-            (*player)/heading = (*player)/heading - horizontal × 0.006
-            (*player)/pitch = islands/clamp((*player)/pitch + vertical × 0.004, 0.07, 1.12)
-        }
-        (side:float64, zoom:float64) = mouse/wheel(/device/)
-        (*player)/heading = (*player)/heading - side × 0.04
-        (*player)/distance = islands/clamp((*player)/distance - zoom × 0.48, 3.6, 10.5)
-    }
-
     def direction(/device/) -> (*float64 #side, *float64 #forward) {
         *side = 0.0
         *forward = 0.0
@@ -98,10 +83,10 @@ lib islands/ {
         (*player)/running = *side != 0.0 || *forward != 0.0
         if ((*player)/running) {
             (*player)/started = true
-            angle:float64 = (*player)/heading + math/_atan2(*side, -*forward)
+            angle:float64 = (*player)/view/heading + math/_atan2(*side, -*forward)
             change:float64 = angle - (*player)/angle
             turn:float64 = math/_atan2(math/_sin(change), math/_cos(change))
-            (*player)/angle = (*player)/angle + turn × islands/clamp(*delta × 22.0, 0.0, 1.0)
+            (*player)/angle = (*player)/angle + turn × math/fclamp(*delta × 22.0, 0.0, 1.0)
             step:float64 = 4.85 × *delta
             x:float64 = (*player)/x + step × math/_sin(angle)
             z:float64 = (*player)/z + step × math/_cos(angle)
@@ -124,7 +109,7 @@ lib islands/ {
             }
             (*player)/y = 0.0
             (*player)/vertical = 0.0
-            (*player)/heading = 0.0
+            (*player)/view/heading = 0.0
         }
         if ((*player)/started) { (*player)/elapsed = (*player)/elapsed + *delta }
         (targetx:float64, targetz:float64) = islands/target((*player)/score)
@@ -140,10 +125,10 @@ lib islands/ {
     }
 
     def update(/device/, *float64 #seconds) -> (*islands/Player/ #player) {
-        delta:float64 = islands/clamp(*seconds, 0.0, 0.05)
-        if (keyboard/pressed(/device/, "R")) { *player/ = {} }
+        delta:float64 = math/fclamp(*seconds, 0.0, 0.05)
+        if (keyboard/pressed(/device/, "R")) { *player/ = islands/spawn() }
         (*player)/time = (*player)/time + delta
-        *player/ = islands/rotate(/device/)
+        (*player)/view/ = graphics/rotate(/device/, 0.07, 1.12, 3.6, 10.5)
         if ((*player)/score < 3) {
             (side:float64, forward:float64) = islands/direction(/device/)
             jump:bool = keyboard/pressed(/device/, "Space")

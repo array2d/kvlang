@@ -1,0 +1,31 @@
+lib animation/ {
+    def ease(*float64 #time, *float64 #start, *float64 #end) -> (*float64 #phase) {
+        fraction:float64 = (*time - *start) ÷ (*end - *start)
+        if (fraction < 0.0) { fraction = 0.0 }
+        if (fraction > 1.0) { fraction = 1.0 }
+        *phase = fraction × fraction × (3.0 - 2.0 × fraction)
+    }
+
+    def blend(*float64 #target, *float64 #phase) -> (*float64 #value) {
+        *value = *value + (*target - *value) × *phase
+    }
+
+    def gesture(*float64 #seconds, *float64 #start, *float64 #peak, *float64 #end) -> (*float64 #amount) {
+        *amount = animation/ease(*seconds, *start, *peak) - animation/ease(*seconds, *peak, *end)
+    }
+
+    def spring(*float64 #target, *float64 #frequency, *float64 #damping, *float64 #framespersecond) -> (*float64 #next, *float64 #speed) {
+        location:float64 = *next
+        rate:float64 = *speed
+        frequencyofsteps:float64 = 2.0 × *framespersecond
+        step:int64 = 0
+        while (step < 2) {
+            acceleration:float64 = (*target - location) × *frequency × *frequency - rate × *damping × *frequency
+            rate = rate + acceleration ÷ frequencyofsteps
+            location = location + rate ÷ frequencyofsteps
+            step = step + 1
+        }
+        *next = location
+        *speed = rate
+    }
+}

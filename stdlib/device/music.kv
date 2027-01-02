@@ -1,0 +1,21 @@
+lib music/ {
+    def play(*[]uint8 #wave) -> (/device/) {
+        /device/ = device/_playmusic(*wave)
+    }
+
+    def pause() -> (/device/) {
+        /device/ = device/_pausemusic(true)
+    }
+
+    def resume() -> (/device/) {
+        /device/ = device/_pausemusic(false)
+    }
+
+    def stop() -> (/device/) {
+        /device/ = device/_stopmusic()
+    }
+
+    def playing() -> (/device/, *bool #active) {
+        (/device/, *active) = device/_musicplaying()
+    }
+}

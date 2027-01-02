@@ -128,7 +128,7 @@
         },
         {
           "title": "3D 渲染 · 双平台实测",
-          "body": "<a href=\"/zh/tutorial/#/3d/trefoil.kv\">用 kvlang 写顶点和片元函数</a>，编译成 GLSL。<a href=\"/zh/tutorial/#/3d/knot.kv\">同一场景</a>也可调用手写着色器。Apple M4 和 NVIDIA RTX 2060 各自实测，两种方式的颜色和深度完全一致。"
+          "body": "<a href=\"/zh/tutorial/#/3d/trefoil/shader.kv\">用 kvlang 写顶点和片元函数</a>，编译成 GLSL。<a href=\"/zh/tutorial/#/3d/trefoil/render.kv\">同一场景</a>也可调用手写着色器。Apple M4 和 NVIDIA RTX 2060 各自实测，两种方式的颜色和深度完全一致。"
         }
       ]
     },
@@ -565,6 +565,20 @@
     "empty": "没有匹配的文件",
     "missing": "找不到这个示例",
     "first": "打开首个示例",
+    "video": "影片",
+    "render": "渲染结果",
+    "output": "实际输出",
+    "expected": "预期输出",
+    "error": "预期错误",
+    "blocked": "运行条件",
+    "pending": "待修复",
+    "library": "配套源码",
+    "unavailable": "这份源码还没有独立的运行记录。",
+    "open": "在新窗口打开",
+    "entry": "查看入口",
+    "depth": "深度图",
+    "chapters": "镜头",
+    "wrap": "折行",
     "clear": "清除搜索"
   },
   "contributors": {

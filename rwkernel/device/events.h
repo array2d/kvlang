@@ -96,7 +96,7 @@ static int window_finish(HostWindow *window, void *space) {
     if (window->context) SDL_GL_DeleteContext(window->context);
     SDL_DestroyWindow(window->handle);
     SDL_QuitSubSystem(SDL_INIT_VIDEO);
-    *window = (HostWindow){.identifier = window->identifier};
+    *window = (HostWindow){0};
     return status;
 }
 

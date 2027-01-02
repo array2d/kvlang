@@ -1,0 +1,7 @@
+{
+  "pending": true,
+  "description": {
+    "zh": "此例仍待修复。源码中的断言保留了预期行为。",
+    "en": "This example needs work. Its assertions describe the intended behavior."
+  }
+}

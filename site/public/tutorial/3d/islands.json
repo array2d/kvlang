@@ -1,0 +1,11 @@
+{
+  "entry": "play.kv",
+  "title": {
+    "zh": "三叶结群岛",
+    "en": "Knot Isles"
+  },
+  "description": {
+    "zh": "实机录像。骑士跳过断桥，收集三枚三叶结。每一帧只读取一次键盘和鼠标状态。",
+    "en": "Recorded gameplay. The knight jumps over broken bridges to collect three trefoils. Each frame reads one keyboard and mouse snapshot."
+  }
+}

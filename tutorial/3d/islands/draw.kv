@@ -1,21 +1,20 @@
 lib islands/ {
     def pose(*islands/Scene/ #scene, *islands/Player/ #player) -> (*int64 #character, *int64 #frame, *float64 #heading) {
         *heading = (*player)/angle
-        *character = (*scene)/idle
-        *frame = _int64((*player)/time × (*scene)/idlerate) % 24
-        if ((*player)/running) {
-            *character = (*scene)/running
-            *frame = _int64((*player)/time × (*scene)/runningrate) % 24
+        if ((*player)/score == 3) {
+            *heading = (*player)/view/heading
+            (*character, *frame) = graphics/loopframe((*scene)/cheering/, (*player)/time - (*player)/collected)
+            return
         }
         if ((*player)/y != 0.0) {
-            *character = (*scene)/jumping
-            *frame = 0
+            (*character, *frame) = graphics/loopframe((*scene)/jumping/, (*player)/time)
+            return
         }
-        if ((*player)/score == 3) {
-            *heading = (*player)/heading
-            *character = (*scene)/cheering
-            *frame = _int64(((*player)/time - (*player)/collected) × (*scene)/cheeringrate) % 40
+        if ((*player)/running) {
+            (*character, *frame) = graphics/loopframe((*scene)/running/, (*player)/time)
+            return
         }
+        (*character, *frame) = graphics/loopframe((*scene)/idle/, (*player)/time)
     }
 
     def beacon(/device/, *islands/Scene/ #scene, *islands/Player/ #player, *[4,4]float64 #camera, *float64 #age) -> () {
@@ -23,15 +22,15 @@ lib islands/ {
         if ((*player)/score < 3) {
             (x:float64, z:float64) = islands/target((*player)/score)
             y:float64 = 1.58 + math/_sin(time × 2.6) × 0.14
-            facing:float64 = (*player)/heading + math/_sin(time × 1.8) × 0.46
-            knot:[4,4]float64 = islands/placement(x, y, z, facing, 0.73)
+            facing:float64 = (*player)/view/heading + math/_sin(time × 1.8) × 0.46
+            knot:[4,4]float64 = graphics/placement(x, y, z, facing, 0.73)
             shine:[4]float64 = ndarray/_fill(time, -1.0, 0.0, 0.0)
             opengl/_draw(/device/, (*scene)/knot, 0, *camera, knot, shine)
             opengl/_draw(/device/, (*scene)/halo, 0, *camera, knot, shine)
         }
         if ((*player)/score > 0 && *age < 1.24) {
             (collectedx:float64, collectedz:float64) = islands/target((*player)/score - 1)
-            burst:[4,4]float64 = islands/placement(collectedx, 1.55, collectedz, 0.0, 1.0)
+            burst:[4,4]float64 = graphics/placement(collectedx, 1.55, collectedz, 0.0, 1.0)
             radiance:[4]float64 = ndarray/_fill(time, *age, 0.0, 0.0)
             opengl/_draw(/device/, (*scene)/halo, 0, *camera, burst, radiance)
         }
@@ -39,16 +38,10 @@ lib islands/ {
 
     def windmill(*float64 #seconds) -> (*[4,4]float64 #matrix) {
         yaw:float64 = -0.7
-        right:float64 = math/_cos(yaw)
-        front:float64 = math/_sin(yaw)
-        horizontal:float64 = 4.45 × math/_cos(*seconds × 0.68)
-        vertical:float64 = 4.45 × math/_sin(*seconds × 0.68)
-        *matrix = ndarray/_fill(
-            right × horizontal, -right × vertical, front × 4.45, 5.6 + front × 1.478,
-            vertical, horizontal, 0.0, 4.259,
-            -front × horizontal, front × vertical, right × 4.45, 4.5 + right × 1.478,
-            0.0, 0.0, 0.0, 1.0
-        )
+        x:float64 = 5.6 + math/_sin(yaw) × 1.478
+        z:float64 = 4.5 + math/_cos(yaw) × 1.478
+        *matrix = graphics/placement(x, 4.259, z, yaw, 4.45)
+        *matrix = graphics/roll(*seconds × 0.68)
     }
 
     def draw(/device/, *islands/Scene/ #scene, *islands/Player/ #player, *float64 #aspect) -> () {
@@ -57,15 +50,15 @@ lib islands/ {
         z:float64 = (*player)/z
         age:float64 = (*player)/time - (*player)/collected
         focus:float64 = 1.92 + y × 0.28
-        distance:float64 = (*player)/distance
+        distance:float64 = (*player)/view/distance
         if ((*player)/score == 3) {
-            distance = distance - 1.15 × islands/clamp(age, 0.0, 1.0)
+            distance = distance - 1.15 × math/fclamp(age, 0.0, 1.0)
         }
-        camera:[4,4]float64 = islands/projection(x, focus, z, (*player)/heading, (*player)/pitch, distance, *aspect)
+        camera:[4,4]float64 = graphics/orbit(x, focus, z, (*player)/view/heading, (*player)/view/pitch, distance, *aspect, 2.05, 0.1, 100.1)
         light:[4,4]float64 = islands/sunlight(x, z - 5.0)
         (character:int64, pose:int64, angle:float64) = islands/pose(*scene/, *player/)
-        identity:[4,4]float64 = islands/placement(0.0, 0.0, 0.0, 0.0, 1.0)
-        model:[4,4]float64 = islands/placement(x, y, z, angle, 0.84)
+        identity:[4,4]float64 = graphics/placement(0.0, 0.0, 0.0, 0.0, 1.0)
+        model:[4,4]float64 = graphics/placement(x, y, z, angle, 0.84)
         blades:[4,4]float64 = islands/windmill((*player)/time)
         world:[4]float64 = ndarray/_fill(x, z, y, (*player)/time)
         opengl/_drawdepth(/device/, (*scene)/terrain, 0, light, identity, world)

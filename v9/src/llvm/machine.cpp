@@ -1,5 +1,6 @@
 #include "lowering.hpp"
 #include <rwkernel_argument.h>
+#include <llvm/BinaryFormat/MachO.h>
 #include <llvm/IR/LegacyPassManager.h>
 #include <llvm/IR/Verifier.h>
 #include <llvm/MC/TargetRegistry.h>
@@ -36,6 +37,19 @@ template <class T> static T checked(llvm::Expected<T> result) {
     return std::move(*result);
 }
 
+static void bindAppleLiteral(uint8_t *instruction, uint64_t kind, int64_t displacement) {
+    auto word = llvm::support::endian::read32le(instruction);
+    bool loadScalar = (word & 0xbbfffc00) == 0xb9400000;
+    bool loadVector = (word & 0xfffffc00) == 0x3dc00000;
+    if (kind == llvm::MachO::ARM64_RELOC_PAGEOFF12 && (loadScalar || loadVector)) return;
+    if (kind != llvm::MachO::ARM64_RELOC_PAGE21 || (word & 0xffffffe0) != 0x90000000 ||
+        !llvm::isInt<21>(displacement) || displacement % 4)
+        throw Unsupported("expected nearby AArch64 literal");
+    auto destination = word & 31;
+    auto relativeAddress = 0x10000000 | ((uint32_t(displacement / 4) & 0x7ffff) << 5) | destination;
+    llvm::support::endian::write32le(instruction, relativeAddress);
+}
+
 static Bytes machineCode(Module &module, llvm::TargetMachine &machine, const string &symbol) {
     llvm::SmallVector<char, 0> output;
     llvm::raw_svector_ostream stream(output);
@@ -59,16 +73,16 @@ static Bytes machineCode(Module &module, llvm::TargetMachine &machine, const str
             if (candidate.relocation_begin() == candidate.relocation_end() ||
                 (candidate != *section && checked(candidate.getRelocatedSection()) != section))
                 continue;
-            if (!object->isELF() || object->getArch() != llvm::Triple::x86_64)
+            bool apple = object->isMachO() && object->getArch() == llvm::Triple::aarch64;
+            if (!apple && (!object->isELF() || object->getArch() != llvm::Triple::x86_64))
                 throw Unsupported(symbol + ": code needs relocation");
-            auto [supports, resolve] = llvm::object::getRelocationResolver(*object);
             for (const auto &reference : candidate.relocations()) {
                 auto target = reference.getSymbol();
-                if (reference.getType() != llvm::ELF::R_X86_64_PC32 || !supports(reference.getType()) ||
-                    target == object->symbol_end() || reference.getOffset() + 4 > code.size())
+                if (target == object->symbol_end() || reference.getOffset() + 4 > code.size())
                     throw Unsupported(symbol + ": unsupported code relocation");
                 auto constant = checked(target->getSection());
-                if (constant == object->section_end() || !checked(constant->getName()).starts_with(".rodata.cst") ||
+                if (constant == object->section_end() ||
+                    !checked(constant->getName()).starts_with(apple ? "__literal" : ".rodata.cst") ||
                     constant->getAlignment().value() > 16)
                     throw Unsupported(symbol + ": expected local constant pool");
                 auto [offset, added] = offsets.try_emplace(constant->getIndex());
@@ -78,7 +92,15 @@ static Bytes machineCode(Module &module, llvm::TargetMachine &machine, const str
                     offset->second = image.size();
                     image.insert(image.end(), bytes.bytes_begin(), bytes.bytes_end());
                 }
-                auto address = offset->second + checked(target->getValue());
+                auto address = offset->second + checked(target->getAddress()) - constant->getAddress();
+                if (apple) {
+                    bindAppleLiteral(image.data() + reference.getOffset(), reference.getType(),
+                                     address - reference.getOffset());
+                    continue;
+                }
+                auto [supports, resolve] = llvm::object::getRelocationResolver(*object);
+                if (reference.getType() != llvm::ELF::R_X86_64_PC32 || !supports(reference.getType()))
+                    throw Unsupported(symbol + ": unsupported code relocation");
                 auto displacement = llvm::object::resolveRelocation(resolve, reference, address, 0);
                 llvm::support::endian::write32le(image.data() + reference.getOffset(), displacement);
             }

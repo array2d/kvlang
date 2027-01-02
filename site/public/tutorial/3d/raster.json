@@ -1,0 +1,11 @@
+{
+  "entry": "triangle.kv",
+  "title": {
+    "zh": "顶点颜色插值",
+    "en": "Interpolated vertex color"
+  },
+  "description": {
+    "zh": "三个顶点各有一种颜色。每个片元的颜色由三者插值得到。",
+    "en": "Each vertex has a color. Interpolation gives every fragment its own shade."
+  }
+}

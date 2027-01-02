@@ -1,8 +1,12 @@
 # KVLang 教程
 
+[在线查看](https://kvlang.com/zh/tutorial/)时可同时阅读代码和查看结果。切换同一场景内的源码时，影片继续播放。终端记录来自实际运行，预期输出取自测试断言。
+
 [控制台与命令行脚本](console/)提供八个示例，涵盖团餐登记、过滤与编号、保留末行、词频统计、二进制拼接、文件报告和运行外部命令。示例共用一份 KVSpace，运行 `python3 -B tutorial/console/test.py` 可按字节核对管道输入输出与退出码。
 
 [Web 服务](#web-服务)包含五个网络程序。用本机回环地址练习 TCP、HTTP 服务、客户端、请求头和 v9 融合，再与 Lua 和 Go 做相同负载下的对比。
+
+[音乐播放](#音乐播放)从 KVSpace 中的 WAV 字节播放单条音轨，可以独立使用，也可以放进窗口主循环。
 
 [三维图形与渲染](#三维图形与渲染)从投影、遮挡、着色器与 CUDA 网格生成，走到可用键盘和鼠标操作的[三叶结群岛](3d/islands/)。
 
@@ -71,101 +75,39 @@ curl -i "$base/missing"
 - [路由服务](web/http_service.kv)把请求字段直接绑定到当前帧的键，用 `_` 跳过不用的请求头。每次完整请求有独立编号，必须响应一次才可读取下一条。v9 将 `web/route`、`http/pathmatches`、`string/startswith` 和 `string/eq` 融入 `web/_route`。接收和发送各经过一次宿主调用。不同连接可同时传输，KVLang 逐个处理完整请求。
 - 服务端采用 libevent 的 HTTP/1.1 明文传输，限制请求头 64 KiB、正文 64 MiB，连接超时 15 秒。服务和连接句柄属于本次执行，不能传给另一个进程。持有句柄时暂停会报 `[active-network]`。先用 `net/close` 关闭，再暂停和恢复。
 
-## 三维图形与渲染
+## 音乐播放
 
-先画[一个三角形](3d/triangle.kv)，再让[两个三角形互相遮挡](3d/depth.kv)，最后用 8,192 个三角形组成[三叶结](3d/knot.kv)。三叶结可以直接调用手写着色器，也可以[从 KVLang 函数编译着色器](3d/trefoil.kv)。两条路径都在 Apple M4 和 NVIDIA RTX 2060 上验证过。[NVIDIA 版](3d/nvidia.kv)还可以用 CUDA 生成相同的参数网格。
-
-### 操控三维世界
-
-先看[实机录像](../site/public/video/knot-isles.mp4)。设置 `KVSPACE_SRC` 后，在仓库根目录执行 `make play-knot-isles`。按 WASD 或方向键移动，按空格跳过断桥，按住鼠标左键拖动镜头，滚轮缩放，R 重新开始，Escape 退出。
-
-读[主循环](3d/islands/play.kv)时，先看 `window/poll()` 怎样写入 `/device/`，再看[角色控制](3d/islands/controls.kv)怎样读取同一帧的键盘和鼠标。最后从[资源加载](3d/islands/assets.kv)跟到[镜头](3d/islands/camera.kv)与[逐帧绘制](3d/islands/draw.kv)。[游戏说明](3d/islands/)列出了设备键、模型格式和验收方法。
-
-### 画出第一帧
-
-按[构建说明](../README_CN.md#quick-start从源码)构建后，在仓库根目录执行。标准输出只写 PNG，标准错误显示实际渲染设备名。前两幅图使用相同的颜色插值程序，第三幅图换用曲面着色器。
-
-```bash
-store="shm://$(mktemp -d)/library"
-bin/rwkernellayout "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
-for source in stdlib/{print,string,graphics}.kv tutorial/3d/{triangle,depth,knot}.kv
-do
-  bin/kvlanglayout "$source" "$store" >/dev/null
-done
-bin/kvlang run "$store" /lib/scene/triangle tutorial/3d/color.{vert,frag} > triangle.png
-bin/kvlang run "$store" /lib/scene/depth tutorial/3d/color.{vert,frag} > depth.png
-bin/kvlang run "$store" /lib/scene/depth tutorial/3d/color.{vert,frag} reverse > reverse.png
-cmp depth.png reverse.png
-bin/v9 compile "$store" /lib/surface/grid
-bin/kvlang run "$store" /lib/surface/knot tutorial/3d/knot.{vert,frag} > knot.png
-```
-
-`reverse` 对调远近两组三角形的提交顺序，遮挡结果应保持不变。深度图以左上角为原点。近处 `depth[120,140]` 为 0.5625，远处 `depth[120,210]` 为 0.84375，背景为 1。
-
-### 用两种方式定义三叶结的着色器
-
-**直接调用手写 GLSL。** 上面的 `surface/knot` 从参数接收独立的 [knot.vert](3d/knot.vert) 和 [knot.frag](3d/knot.frag)。`graphics/material` 把源码读入 `graphics/Material/`，`graphics/draw` 调用读写码 `opengl/_drawtriangles`，由 OpenGL 依次完成顶点处理、光栅化与片元着色。此路径不需要 `rwkernelglsl`。
-
-**把 KVLang 编译成 GLSL。** [trefoil.kv](3d/trefoil.kv) 用四个 `on gpu` 普通函数描述同一曲面。顶点函数 `trefoil/vertex` 调用 `trefoil/curve`，沿中心线取 32 个样本计算遮挡。片元函数 `trefoil/fragment` 调用 `trefoil/stripe`，用屏幕空间导数控制条纹边缘，再计算漫反射和高光。
-
-沿用上面的 `store`。先登记着色器内建运算的签名，再布局普通函数。编译时两个入口依次指定顶点和片元阶段。
-
-```bash
-bin/rwkernelglsl register "$store"
-bin/kvlanglayout tutorial/3d/trefoil.kv "$store"
-bin/rwkernelglsl compile "$store" /lib/trefoil/vertex /lib/trefoil/fragment --write=/generated/
-bin/kvlang call "$store" /lib/surface/shaded --read=/generated/ > generated.png
-cmp knot.png generated.png
-```
-
-[`rwkernelglsl`](../tool/glsl/) 从 KVSpace 读取函数和它们调用的辅助函数，核对 `.src`、`.param/`、`.text/`、`.target`。生成的 GLSL 3.30 以 `[]uint8` 存在 `/generated/vertex` 和 `/generated/fragment`。两种材质都可传给同一个 `surface/shaded`，由 OpenGL 驱动完成图形程序的编译与链接。
-
-- 顶点读参依次是一个或多个 `*[3]float32` 属性和最后一个 `*[4,4]float32` 变换矩阵。第一个写参 `*[4]float32` 对应裁剪空间位置 `gl_Position`。
-- 其余顶点写参与片元读参按参数位逐一同型连接，允许不同的 `#` 注释名。片元只有一个 `*[4]float32` 颜色写参。两个阶段都要求写参的效果为 `W`。
-- 这个编译器支持单精度标量、向量构造、常量下标、矩阵变换、单结果辅助函数和定界计数循环。循环从整数常量开始，以 `index < 常量` 控制，每轮末尾加一。起点和上界必须能用有符号 32 位整数表示。`glsl/_fwidth` 仅限片元阶段。超出支持范围时编译报错。
-
-### 从 KVSpace 到屏幕坐标
+加载[音乐标准库](../stdlib/device/music.kv)后，在返回 `/device/` 的函数中把一个 `[]uint8` 原键交给 `music/play`。如果音频来自文件，可用已有的文件读写码把完整 WAV 读到这个键。
 
 ```kv
-camera/:graphics/Camera/ = {}
-material/:graphics/Material/ = graphics/material((*arguments)/0, (*arguments)/1)
-vertices:[3,6]float32 = scene/corners()
-(color:[+]uint8, depth:[+]float32, renderer:[]char/utf32) = graphics/draw(camera/, material/, vertices)
-print(image/_encodepng(color))
+path:[]char/utf32 = "soundtrack.wav"
+wave:[]uint8 = networld/fs/readbytes(path)
+/device/ = music/play(wave)
 ```
 
-[graphics](../stdlib/graphics.kv) 计算行主序的透视矩阵。`Camera/` 的 `x`、`y` 和 `distance` 给出相机位置，相机朝负 Z 轴看，`horizontal` 和 `vertical` 控制两个方向的投影比例。`Material/` 把两个阶段的源码分别保存在 KVSpace 字节数组里。暂停在绘制之前时，另一个进程可从这些键恢复，无需重读文件。
+宿主用 SDL 在内存中解码一次，随后异步播放。每个虚拟线程同时播放一条音轨，再次调用 `play` 会从头播放新音轨。暂停用 `/device/ = music/pause()`，从原位置继续用 `/device/ = music/resume()`，提前结束用 `/device/ = music/stop()`。
 
-[opengl/_drawtriangles](../rwkernel/opengl/_drawtriangles.c) 每三行顶点组成一个三角形。每行依次存放若干组三个 `float32`，对应顶点着色器从位置 0 开始的 `vec3` 属性。每个实际读取的属性都要有对应的列。绘制时只绑定一个统一变量 `uniform mat4 transform`。[顶点着色器](3d/knot.vert)把曲面参数映射为三维位置和法线，[片元着色器](3d/knot.frag)计算材质和光照。
+在主循环中用 `(/device/, active:bool) = music/playing()` 轮询。暂停和结束时 `active` 都是 `false`。线程 8 的状态保存在 `/device/music/@uint64:8/playing` 和 `/device/music/@uint64:8/paused`。自然结束后，下一次轮询会释放设备并把两个键都置为 `false`。主函数退出也会停止播放。播放或暂停期间挂起整个虚拟线程会报 `[active-music]`。
 
-OpenGL 负责绘制。驱动在 macOS 的 CGL 或 Linux 的 EGL 上下文中编译 GLSL 3.30。每次调用结束时释放上下文。颜色写入 `[高,宽,4]uint8`，按红、绿、蓝、透明度排列。深度写入 `[高,宽]float32`。直接调用读写码时，深度和设备名可以用 `_` 省略。[image/_encodepng](../rwkernel/image/_encodepng.c) 将三通道或四通道颜色数组编码为 `[]uint8`。
-
-### 在 NVIDIA 上对照 CUDA 与 v9
-
-按 [CUDA 构建说明](#cuda)启用 CUDA。沿用上面的 `store`。v9 将 `surface/grid` 编译为 CPU 读写码，`rwkernelcuda` 将独立的 [CUDA 实现](3d/_surfacegrid.cu)交给 `nvcc`。两个版本都生成 24,576 行顶点。
+[播放器](device/music.kv)接收一个 WAV 路径。输入 `pause` 暂停，`resume` 继续，`stop` 或输入结束时停止。每次读取命令前打印播放状态。
 
 ```bash
-bin/rwkernellayout "$store" nvcc tutorial/3d/_surfacegrid.cu
-bin/kvlanglayout tutorial/3d/nvidia.kv "$store"
-bin/rwkernelcuda publish "$store" /lib/cuda/_surfacegrid --launch=192,1,1,128,1,1,0
-bin/kvlang holder "$store" --statistics &
-holder=$!
+store="shm://$(mktemp -d)/player"
+bin/rwkernellayout "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
+for source in stdlib/{print,input,string,networld/binary,device/music}.kv tutorial/device/music.kv
+do
+  bin/kvlanglayout "$source" "$store"
+done
+bin/kvlang run "$store" /lib/player/listen soundtrack.wav
 ```
 
-看到 `holder ready` 后，在同一终端执行。CUDA 通过 `cuda/_h2d` 接收三个网格参数，生成的顶点经 `cuda/_d2h` 显式回传，再交给同一条 OpenGL 管线。同一设备上两种网格和两种着色器的四个组合都应产生相同的图像。
+运行 `python3 -B tutorial/device/test.py` 可在无窗口、无扬声器条件下核对播放控制、设备键、首尾采样和错误输入。
 
-```bash
-bin/kvlang run "$store" /lib/surface/nvidia tutorial/3d/knot.{vert,frag} > cuda.png
-bin/kvlang call "$store" /lib/surface/accelerated --read=/generated/ > cuda-generated.png
-kill -TERM "$holder"
-wait "$holder"
-cmp knot.png cuda.png
-cmp knot.png cuda-generated.png
-```
+## 三维图形与渲染
 
-### 自动验收
+[三维教程](3d/)从第一个三角形开始。点选[重叠的三角形](https://kvlang.com/zh/tutorial/#/3d/raster/depth.kv)检查每个像素的深度，拖动[三叶结](https://kvlang.com/zh/tutorial/#/3d/trefoil/orbit.kv)观察不同角度的高光。在桌面执行 `bash tutorial/3d/trefoil/view.sh` 体验自由旋转，再进入[三叶结群岛](3d/islands/)。
 
-[渲染测试](3d/test.py)使用 Python 和 Pillow 解码输出，复核投影、颜色、深度、绘制顺序、错误输入和跨进程恢复。构建 `bin/rwkernelcuda` 后运行 `python3 -B tutorial/3d/test.py --output-directory ./build/frames`。可追加 `--expect-renderer "Apple M4"` 锁定设备，或在 NVIDIA 上追加 `--cuda --expect-renderer "RTX 2060"`。无显卡的 Linux 环境可用 `EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1` 指定 Mesa 软件渲染。测试逐字节比对两种路径的颜色和深度，输出原版与生成版图像，以及 `generated.vert` 和 `generated.frag`。仅检查布局、GLSL 生成和 v9 编译时使用 `--layout-only`。
+[骨架示例](3d/animation/skeleton.kv)将同一段动作映射到不同的关节拓扑。[满城星火](3d/choreography/)可从零开始渲染。[星光独舞](3d/starlight/)展示如何把已有动作与镜头、衣料和表情组合成一段影片。
 
 ## CPU 入门
 
@@ -440,3 +382,9 @@ python3 -B tutorial/test.py --pending --kvspace=shm:///tmp/kvlang-tutorial --fil
 | 无符号格式化、数字解析和按码点替换字符 | 2 | [数字转换](pending/11-string/08-strconv.kv)、[替换字符](pending/16-runtimec-corpus/string/char_utf32_set.kv) |
 | 未初始化局部键的读取规则 | 1 | [先读后写](pending/01-basics/none.kv) |
 | 随机数生成与无符号范围检查 | 1 | [随机数](pending/01-basics/random.kv) |
+
+## 发布教程预览
+
+站点构建会递归收录本目录下的每份 `.kv`。在 [site/public/tutorial/](../site/public/tutorial/) 下按相对路径放置同名的 `.txt` 终端记录、图片或 `.mp4`。例如，`3d/raster/depth.png` 对应 `3d/raster/depth.kv`，`3d/islands.mp4` 对应整个 `3d/islands/`，同名图片作为影片封面。文件对应的素材优先于共享素材。
+
+同名 `.json` 可以指定中英文标题、说明和所在目录的入口文件。影片的镜头用从零开始的帧号标记，按时间升序排列。进入 `site/` 运行 `npm run build` 可核对素材归属、入口与镜头顺序。

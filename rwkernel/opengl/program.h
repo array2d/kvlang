@@ -2,6 +2,20 @@
 
 #include "context.h"
 
+static int graphics_values(KVLangSlice body, float *values, unsigned count) {
+    if (body.length == count * sizeof(float)) {
+        memcpy(values, body.data, body.length);
+        return 0;
+    }
+    if (body.length != count * sizeof(double)) return -EINVAL;
+    for (unsigned i = 0; i < count; ++i) {
+        double value;
+        memcpy(&value, body.data + i * sizeof value, sizeof value);
+        values[i] = (float)value;
+    }
+    return 0;
+}
+
 static int graphics_shader(GLuint program, GLenum stage, KVLangSlice source) {
     if (!source.length || source.length > INT_MAX || memchr(source.data, 0, source.length)) return -EINVAL;
     GLuint shader = glCreateShader(stage);

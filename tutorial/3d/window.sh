@@ -1,0 +1,16 @@
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+if [[ -n ${KVSPACE:-} ]]; then
+    store=$KVSPACE
+else
+    directory=$(mktemp -d)
+    trap 'rm -rf "$directory"' EXIT
+    store="shm://$directory/window"
+fi
+
+bin/rwkernellayout "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
+for source in stdlib/{print,string,math,networld/binary}.kv stdlib/graphics/*.kv stdlib/device/{keyboard,mouse,window}.kv stdlib/graphics/window/*.kv
+do
+    bin/kvlanglayout "$source" "$store"
+done
+bin/v9 compile "$store" /lib/surface/triangulate

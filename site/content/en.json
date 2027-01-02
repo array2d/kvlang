@@ -128,7 +128,7 @@
         },
         {
           "title": "3D rendering · Apple and NVIDIA",
-          "body": "The <a href=\"/tutorial/#/3d/trefoil.kv\">vertex and fragment functions</a> compile from kvlang to GLSL. The <a href=\"/tutorial/#/3d/knot.kv\">same scene</a> also accepts handwritten shaders. Both paths match in color and depth on each GPU."
+          "body": "The <a href=\"/tutorial/#/3d/trefoil/shader.kv\">vertex and fragment functions</a> compile from kvlang to GLSL. The <a href=\"/tutorial/#/3d/trefoil/render.kv\">same scene</a> also accepts handwritten shaders. Both paths match in color and depth on each GPU."
         }
       ]
     },
@@ -565,6 +565,20 @@
     "empty": "No matching files",
     "missing": "Example not found",
     "first": "Open first example",
+    "video": "Video",
+    "render": "Render",
+    "output": "Recorded output",
+    "expected": "Expected output",
+    "error": "Expected error",
+    "blocked": "Requirements",
+    "pending": "Pending",
+    "library": "Supporting code",
+    "unavailable": "This source file has no recorded output yet.",
+    "open": "Open",
+    "entry": "View entry point",
+    "depth": "Depth map",
+    "chapters": "Shots",
+    "wrap": "Wrap",
     "clear": "Clear search"
   },
   "contributors": {

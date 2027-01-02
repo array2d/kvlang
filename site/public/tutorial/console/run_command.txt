@@ -1,0 +1,2 @@
+$ kvlang run "$store" /lib/console/run_command /usr/bin/printf 'hello %s\n' kvlang
+hello kvlang

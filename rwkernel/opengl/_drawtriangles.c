@@ -1,4 +1,4 @@
-// def opengl/_drawtriangles(R int64 #width, R int64 #height, R [+]float32 #vertices, R [4,4]float32 #transform, R []uint8 #vertexshader, R []uint8 #fragmentshader) -> (W [+]uint8 #color, optional W [+]float32 #depth, optional W []char/utf32 #renderer)
+// def opengl/_drawtriangles(R int64 #width, R int64 #height, R [+]float32 #vertices, R [4,4]float32|[4,4]float64 #transform, R []uint8 #vertexshader, R []uint8 #fragmentshader) -> (W [+]uint8 #color, optional W [+]float32 #depth, optional W []char/utf32 #renderer)
 #include "kvlang_runtime.h"
 #include "program.h"
 
@@ -15,7 +15,9 @@ static int graphics_program(HostCall *call, int attributes) {
         fputs("opengl/_drawtriangles accepts only uniform mat4 transform\n", stderr);
         return -EINVAL;
     }
-    glUniformMatrix4fv(location, 1, GL_TRUE, (const GLfloat *)call->inputs[3].value.body.data);
+    float transform[16];
+    if (graphics_values(call->inputs[3].value.body, transform, 16)) return -EINVAL;
+    glUniformMatrix4fv(location, 1, GL_TRUE, transform);
     return glGetError() == GL_NO_ERROR ? 0 : -EINVAL;
 }
 
@@ -94,7 +96,6 @@ static int rwkernel_opengl_drawtriangles(HostCall *call) {
         fputs("opengl/_drawtriangles requires [3N,3K]float32 vertices, N and K positive\n", stderr);
         return -EINVAL;
     }
-    if (call->inputs[3].value.body.length != 16 * sizeof(float)) return -EINVAL;
     if (call->window->handle) return -EBUSY;
     GraphicsContext graphics;
     status = graphics_open(&graphics);

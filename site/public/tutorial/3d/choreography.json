@@ -1,0 +1,11 @@
+{
+  "entry": "perform.kv",
+  "title": {
+    "zh": "满城星火 · 第 825 帧",
+    "en": "City of Sparks · Frame 825"
+  },
+  "description": {
+    "zh": "KVLang 从时间推算舞步、衣料和蓝燕的轨迹。这张俯拍图由教程自带的 Blender 场景渲染。",
+    "en": "KVLang computes steps, cloth and the swallow’s path from time. The tutorial’s Blender scene rendered this overhead view."
+  }
+}

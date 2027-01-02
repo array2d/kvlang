@@ -1,0 +1,157 @@
+lib starlight/ {
+    def camera(*[1188,73]float64 #motion) -> (*[1188,11]float64 #cameras) {
+        frame:int64 = 0
+        while (frame < 1188) {
+            time:float64 = (*motion)[frame,0]
+
+
+
+            phase:float64 = animation/ease(time,-0.7,2.78)
+            shot:float64 = 0.0
+            angle:float64 = 0.43 - 0.53 × phase
+            focusx:float64 = 0.0
+            focusy:float64 = 0.0
+            height:float64 = 1.24 - 0.62 × phase
+            center:float64 = 0.83 + 0.079 × phase
+            distance:float64 = 6.88 - 2.12 × phase
+            width:float64 = 5.43 - 1.18 × phase
+            roll:float64 = 0.0
+            aperture:float64 = 2.3
+            bias:float64 = -0.04
+            if (time >= 2.10) {
+                phase = animation/ease(time,1.66,5.02)
+                shot = 1.0
+                angle = -0.46 + 0.86 × phase
+                focusx = 0.014
+                focusy = -0.08
+                center = 1.289 + 0.092 × phase
+                height = 1.36 + 0.43 × phase
+                distance = 2.42 - 0.42 × phase
+                width = 2.10 - 0.48 × phase
+                roll = 0.057 × math/_sin(phase × 6.28)
+                aperture = 2.46
+            }
+            if (time >= 4.45) {
+                phase = animation/ease(time,3.97,7.14)
+                shot = 2.0
+                angle = 0.60 - 0.92 × phase
+                focusx = 0.0
+                focusy = 0.0
+                center = 0.906
+                height = 0.93 - 0.55 × phase
+                distance = 5.97 - 1.34 × phase
+                width = 4.39 + 0.16 × phase
+                roll = 0.0
+                aperture = 2.22
+            }
+            if (time >= 6.80) {
+                phase = animation/ease(time,6.54,8.50)
+                shot = 3.0
+                angle = -0.93 + 1.40 × phase
+                focusx = -0.03 + 0.06 × phase
+                focusy = -0.153
+                center = 0.211 + 0.076 × phase
+                height = 0.156 + 0.152 × phase
+                distance = 1.91 + 0.26 × phase
+                width = 1.19 + 0.33 × phase
+                aperture = 4.0
+                bias = -0.01
+            }
+            if (time >= 8.20) {
+                phase = animation/ease(time,7.81,10.41)
+                shot = 4.0
+                angle = -0.48 + 1.13 × phase
+                focusx = 0.0
+                focusy = 0.0
+                center = 0.89
+                height = 1.34 + 1.06 × phase
+                distance = 5.00 - 0.32 × phase
+                width = 4.15 + 0.31 × phase
+                aperture = 2.4
+                bias = -0.07
+            }
+            if (time >= 10.55) {
+                phase = animation/ease(time,10.17,12.45)
+                shot = 5.0
+                angle = 0.26 - 0.88 × phase
+                focusx = 0.0
+                focusy = 0.01
+                center = 0.92
+                height = 3.72 + 1.28 × phase
+                distance = 1.95 - 1.44 × phase
+                width = 4.27 + 0.93 × phase
+                roll = 0.04 + 0.16 × phase
+                aperture = 3.7
+                bias = -0.25
+            }
+            if (time >= 11.96) {
+                phase = animation/ease(time,11.76,13.76)
+                shot = 6.0
+                angle = 0.19 - 0.71 × phase
+                focusx = 0.0
+                focusy = 0.0
+                center = 0.919
+                height = 0.33 + 0.81 × phase
+                distance = 4.96 - 1.63 × phase
+                width = 4.56 - 0.32 × phase
+                roll = 0.0
+                aperture = 2.3
+                bias = -0.12
+            }
+            if (time >= 12.91) {
+                phase = animation/ease(time,12.36,14.81)
+                shot = 7.0
+                angle = -0.90 + 0.90 × phase
+                focusx = -0.015
+                focusy = 0.024
+                center = 1.32 + 0.022 × phase - 0.04 × animation/gesture(time,13.04,13.52,13.95)
+                height = 1.57 - 0.29 × phase
+                distance = 2.08 - 0.41 × phase
+                width = 1.96 - 0.44 × phase
+                roll = 0.015 - 0.08 × phase
+                aperture = 2.86
+                bias = -0.096
+            }
+            if (time >= 14.33) {
+                phase = animation/ease(time,13.85,17.83)
+                shot = 8.0
+                angle = 0.17 - 0.42 × phase
+                focusx = -0.026 × math/_sin(phase × 6.28)
+                focusy = 0.25
+                center = 0.873
+                height = 1.56 - 0.71 × phase
+                distance = 4.87 - 0.62 × phase
+                width = 4.42 - 0.17 × phase
+                roll = -0.043 × math/_sin(phase × 6.28)
+                aperture = 2.3
+                bias = -0.076
+            }
+            if (time >= 17.32) {
+                phase = animation/ease(time,16.98,19.94)
+                shot = 9.0
+                angle = -0.04 - 0.91 × phase
+                focusx = 0.258 - 0.077 × phase
+                focusy = 0.33
+                center = 0.95 + 0.54 × phase
+                height = 1.78 - 0.64 × phase
+                distance = 4.41 - 2.59 × phase
+                width = 4.12 - 2.43 × phase
+                roll = 0.054 - 0.08 × phase
+                aperture = 3.1
+                bias = 0.0
+            }
+            (*cameras)[frame,0] = focusx + distance × math/_sin(angle)
+            (*cameras)[frame,1] = focusy - distance × math/_cos(angle)
+            (*cameras)[frame,2] = height
+            (*cameras)[frame,3] = focusx
+            (*cameras)[frame,4] = focusy
+            (*cameras)[frame,5] = center
+            (*cameras)[frame,6] = width
+            (*cameras)[frame,7] = aperture
+            (*cameras)[frame,8] = bias
+            (*cameras)[frame,9] = roll
+            (*cameras)[frame,10] = shot
+            frame = frame + 1
+        }
+    }
+}

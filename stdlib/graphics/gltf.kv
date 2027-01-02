@@ -1,0 +1,12 @@
+lib gltf/ {
+    def load(*[]char/utf32 #path) -> (*[+]float32 #vertices, *[]uint8 #texture) {
+        binary:[]uint8 = networld/fs/readbytes(*path)
+        (*vertices, *texture, duration:float64) = gltf/_decode(binary, "", 1)
+    }
+
+    def animation(*[]uint8 #binary, *[]char/utf32 #clip, *int64 #samples) -> (
+        *[+]float32 #vertices, *[]uint8 #texture, *float64 #duration
+    ) {
+        (*vertices, *texture, *duration) = gltf/_decode(*binary, *clip, *samples)
+    }
+}

@@ -1,0 +1,11 @@
+{
+  "turntable": 6,
+  "title": {
+    "zh": "环绕三叶结",
+    "en": "Orbit the trefoil"
+  },
+  "description": {
+    "zh": "拖动图像或滑块，查看 KVLang 相机每转 10° 渲染的一帧。本地运行 view.sh 可以自由旋转、俯仰和缩放。",
+    "en": "Drag the image or slider to see 36 views rendered at 10° intervals. Run view.sh locally for free rotation, tilt and zoom."
+  }
+}
