@@ -125,7 +125,7 @@ foreach(row IN LISTS selected)
 endforeach()
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/rwkernel_entries.h"
      CONTENT "#ifdef KVLANG_HOST_KERNELS\n${host_entries}\nstatic const HostKernel host_kernels[] = {\n${host_bindings}};\n#elif defined(KVLANG_SLOT_KERNELS)\n${slot_entries}\nstatic const SlotKernel slot_kernels[] = {\n${slot_bindings}};\n#else\n${entries}\nstatic const RWKernel builtins[] = {\n${bindings}};\n#endif\n")
-add_library(runtimec3 SHARED src/rwfunc.c rwkernellaunch/launch.c rwkernellaunch/cpu/native.c)
+add_library(runtimec3 SHARED src/rwfunc.c src/vthread.c rwkernellaunch/launch.c rwkernellaunch/cpu/native.c)
 target_include_directories(runtimec3 PRIVATE "../kvlanglayout/include" "../v9/include" "${CMAKE_CURRENT_BINARY_DIR}" "../rwkernel" rwkernellaunch)
 target_compile_features(runtimec3 PRIVATE c_std_11)
 target_compile_options(runtimec3 PRIVATE -Wall -Wextra -Werror)

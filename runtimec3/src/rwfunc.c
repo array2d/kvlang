@@ -1,4 +1,4 @@
-#include "kvlang_runtime.h"
+#include "vthread.h"
 #include "launch.h"
 #include "rwkernel_slot.h"
 
@@ -114,33 +114,6 @@ static int type_text(Slice type, char *text) {
 
 static int store(void *space, const char *key, const char *type, const void *data, uint32_t length) {
     return kvlangXvalueNewT(space, key, data, length, type) ? 0 : -ENOMEM;
-}
-
-int vthreadanchor(void *space, uint64_t identifier, kvspace_anchor_t *thread) {
-    kvspace_segment_t path[] = {{"vthread", 7, KVSPACE_STRING, 1}, {&identifier, sizeof identifier, KVSPACE_UINT64, 1}};
-    return kvspaceAnchorOf(space, path, 2, NULL, KVSPACE_KEY_SEGMENTS, thread);
-}
-
-static const char ready_key[] = "‥ready";
-
-int yieldvthread(KVLangRuntime *runtime, uint64_t identifier) {
-    kvspace_anchor_t thread;
-    REQUIRE_SUCCESS(vthreadanchor(runtime->kvspace, identifier, &thread));
-    uint64_t offset;
-    return kvspaceRealloc(runtime->kvspace, ready_key, sizeof ready_key - 1, &thread, KVSPACE_TEXT_LITERAL, 0, 0, &offset);
-}
-
-int claimvthread(KVLangRuntime *runtime, uint64_t identifier) {
-    kvspace_anchor_t thread;
-    REQUIRE_SUCCESS(vthreadanchor(runtime->kvspace, identifier, &thread));
-    int status = kvspaceFree(runtime->kvspace, ready_key, sizeof ready_key - 1, &thread, KVSPACE_TEXT_LITERAL);
-    return status == KVSPACE_MISSING ? -EBUSY : status;
-}
-
-static int thread_status(void *space, uint64_t identifier, const char *value) {
-    kvspace_anchor_t thread;
-    REQUIRE_SUCCESS(vthreadanchor(space, identifier, &thread));
-    return kvlangXvalueNewAt(space, "‥status", &thread, (const uint8_t *)value, strlen(value), "[]char/utf8") ? 0 : -ENOMEM;
 }
 
 static int bind_position(void *space, const kvspace_anchor_t *anchor, const char *key, uint64_t **address) {
@@ -2207,8 +2180,6 @@ int destroyvthread(KVLangRuntime *runtime, uint64_t identifier) {
 static int initialize(KVLangRuntime *runtime, uint64_t identifier, const char *function,
                       EntryArguments *arguments, uint16_t read_count, uint16_t write_count) {
     void *space = runtime->kvspace;
-    kvspace_segment_t path[] = {{"vthread", 7, KVSPACE_STRING, 1}, {&identifier, sizeof identifier, KVSPACE_UINT64, 1}};
-    REQUIRE_SUCCESS(kvspaceMakeIndex(space, path, 2, NULL, KVSPACE_KEY_SEGMENTS));
     Frame root = {.memory = runtime->device_memory};
     REQUIRE_SUCCESS(vthreadanchor(space, identifier, &root.thread));
     REQUIRE_SUCCESS(kvspaceAnchorOf(space, "/lib/", 5, NULL, KVSPACE_TEXT_STRICT, &root.library));
@@ -2217,7 +2188,7 @@ static int initialize(KVLangRuntime *runtime, uint64_t identifier, const char *f
     REQUIRE_SUCCESS(push_frame(&root, NULL, function, arguments, read_count, write_count));
     if (!kvlangXvalueNewAt(space, "‥pc", &root.thread, (const uint8_t *)&root.position, sizeof root.position, position_type))
         return -ENOMEM;
-    return thread_status(space, identifier, "running");
+    return setvthreadstatus(space, identifier, "running");
 }
 
 static int create_thread(KVLangRuntime *runtime, const char *function, EntryArguments *arguments,
@@ -2228,10 +2199,8 @@ static int create_thread(KVLangRuntime *runtime, const char *function, EntryArgu
     if (!slot_is(sequence.type, "uint64") || sequence.body.length != sizeof(uint64_t))
         return -EBADMSG;
     uint64_t *counter = (uint64_t *)sequence.body.data;
-    uint64_t next = __atomic_load_n(counter, __ATOMIC_RELAXED);
-    do {
-        if (!next) return -EOVERFLOW;
-    } while (!__atomic_compare_exchange_n(counter, &next, next + 1, true, __ATOMIC_RELAXED, __ATOMIC_RELAXED));
+    uint64_t next;
+    REQUIRE_SUCCESS(reservevthread(runtime->kvspace, counter, &next));
     int status = initialize(runtime, next, function, arguments, read_count, write_count);
     if (status)
         destroyvthread(runtime, next);
@@ -2280,7 +2249,7 @@ static int current_frame(KVLangRuntime *runtime, uint64_t identifier, const char
         if (strcmp(state, "running")) return -EINVAL;
         if (slot_is(status.body, "host")) return KVLANG_HOST;
         if (!slot_is(status.body, "paused")) return -EINVAL;
-        REQUIRE_SUCCESS(thread_status(runtime->kvspace, identifier, "running"));
+        REQUIRE_SUCCESS(setvthreadstatus(runtime->kvspace, identifier, "running"));
     }
     REQUIRE_SUCCESS(bind_position(runtime->kvspace, &frame->thread, "‥pc", &frame->program_counter));
     REQUIRE_SUCCESS(kvspaceAnchorOf(runtime->kvspace, "/lib/", 5, NULL, KVSPACE_TEXT_STRICT, &frame->library));
@@ -2320,13 +2289,13 @@ static int record_step(const Frame *frame, int status) {
         memcpy(wire + KVSPACE_XVALUE_HEAD_LEN, &status, sizeof status);
         uint64_t length;
         REQUIRE_SUCCESS(store_attributes(wire, type, ERROR_LOCATION, (const uint8_t *)location, size, &length));
-        REQUIRE_SUCCESS(thread_status(frame->space, frame->identifier, "error"));
+        REQUIRE_SUCCESS(setvthreadstatus(frame->space, frame->identifier, "error"));
     } else if (status == KVLANG_DONE) {
-        REQUIRE_SUCCESS(thread_status(frame->space, frame->identifier, "done"));
+        REQUIRE_SUCCESS(setvthreadstatus(frame->space, frame->identifier, "done"));
     } else if (status == KVLANG_HOST) {
-        REQUIRE_SUCCESS(thread_status(frame->space, frame->identifier, "host"));
+        REQUIRE_SUCCESS(setvthreadstatus(frame->space, frame->identifier, "host"));
     } else if (status == KVLANG_SUSPENDED) {
-        REQUIRE_SUCCESS(thread_status(frame->space, frame->identifier, "paused"));
+        REQUIRE_SUCCESS(setvthreadstatus(frame->space, frame->identifier, "paused"));
     }
     return status;
 }
@@ -2452,7 +2421,7 @@ int completehostcall(KVLangRuntime *runtime, uint64_t identifier, int status) {
         return record_step(&frame, status);
     ++frame.position.row;
     publish(&frame, frame.position);
-    return thread_status(runtime->kvspace, identifier, "running");
+    return setvthreadstatus(runtime->kvspace, identifier, "running");
 }
 
 int readvthreadresults(KVLangRuntime *runtime, uint64_t identifier, uint64_t *writes, uint16_t write_count) {
