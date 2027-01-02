@@ -4,7 +4,7 @@
 lib my/ {
     def abs(*int64 #x) -> (*int64 #r) {
         if (*x < 0) {
-            *r = _neg(*x)
+            _neg(*x) -> (*r)
         } else {
             *r = *x
         }
@@ -12,9 +12,9 @@ lib my/ {
 }
 
 def test() -> () {
-    result:int64 = my/abs(-5)
-    println("abs(-5) =", result)
-    positive:int64 = my/abs(3)
-    magnitude:int64 = my/abs(-10)
-    println(positive ≥ magnitude)
+    my/abs(-5) -> (result:int64)
+    println("abs(-5) =", result) -> ()
+    my/abs(3) -> (positive:int64)
+    my/abs(-10) -> (magnitude:int64)
+    println(positive ≥ magnitude) -> ()
 }

@@ -5,13 +5,13 @@
 //   1
 //   5
 def length_of_longest(*[]char/utf32 #s) -> (*int64 #max_len) {
-	n:int64 = string/_len(*s)
+	string/_len(*s) -> (n:int64)
 	last/:'int64'int64 = {}
 	*max_len = 0
 	left:int64 = 0
 	right:int64 = 0
 	while (right < n) {
-		c:int64 = string/_ord(string/_char(*s, right))
+		string/_ord(string/_char(*s, right)) -> (c:int64)
 		exists:bool = last/{c} != None
 		if (exists) {
 			prev:int64 = last/{c}
@@ -26,9 +26,9 @@ def length_of_longest(*[]char/utf32 #s) -> (*int64 #max_len) {
 }
 
 def test() -> () {
-	r1:int64 = length_of_longest("abcabcbb")
-	println(r1)
-	println(length_of_longest("bbbbb"))
-	r3:int64 = length_of_longest("abcde")
-	println(r3)
+	length_of_longest("abcabcbb") -> (r1:int64)
+	println(r1) -> ()
+	println(length_of_longest("bbbbb")) -> ()
+	length_of_longest("abcde") -> (r3:int64)
+	println(r3) -> ()
 }

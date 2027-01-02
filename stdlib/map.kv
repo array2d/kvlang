@@ -9,7 +9,7 @@ lib map/ {
 	}
 
 	def append(*int64 #value) -> (*'[int64]'int64 #members) {
-		next:int64 = map/_nextindex(*members/)
+		map/_nextindex(*members/) -> (next:int64)
 		(*members)/{next} = *value
 	}
 }

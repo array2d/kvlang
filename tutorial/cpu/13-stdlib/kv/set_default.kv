@@ -11,8 +11,8 @@ def set_default(*int64 #key, *[]char/utf32 #value) -> (*'[int64]'[]char/utf32 #v
 
 def test() -> () {
 	values/:'[int64]'[]char/utf32 = {}
-	values/ = set_default(1, "first_val")
-	println("set_default new:", values/1)
-	values/ = set_default(1, "second_val")
-	println("set_default existing:", values/1)
+	set_default(1, "first_val") -> (values/)
+	println("set_default new:", values/1) -> ()
+	set_default(1, "second_val") -> (values/)
+	println("set_default existing:", values/1) -> ()
 }

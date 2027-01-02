@@ -12,21 +12,21 @@ def reverse_flags(*[4]bool #source) -> (*[4]bool #target) {
 
 def test() -> () {
 	flags:[4]bool = [true, false, true, false]
-	reversed:[4]bool = reverse_flags(flags)
-	_assert(_not(reversed[0]))
-	_assert(reversed[1])
-	_assert(_not(reversed[2]))
-	_assert(reversed[3])
+	reverse_flags(flags) -> (reversed:[4]bool)
+	_assert(_not(reversed[0])) -> ()
+	_assert(reversed[1]) -> ()
+	_assert(_not(reversed[2])) -> ()
+	_assert(reversed[3]) -> ()
 	samples:[1]float32 = [1.25]
-	_assert(_float64(samples[0]) == 1.25)
+	_assert(_float64(samples[0]) == 1.25) -> ()
 	samples[0] = 1.5
-	_assert(_float64(samples[0]) == 1.5)
+	_assert(_float64(samples[0]) == 1.5) -> ()
 	a:[]int64 = [10, 20, 30]
 	a[0] = 99
 	a[2] = 77
-	println("a =", a[0], a[1], a[2])
+	println("a =", a[0], a[1], a[2]) -> ()
 	m:[2,2]int64 = [1, 2, 3, 4]
 	m[1, 0] = 7
-	println("m[1,0] =", m[1, 0])
-	println("m[0,1] =", m[0, 1])
+	println("m[1,0] =", m[1, 0]) -> ()
+	println("m[0,1] =", m[0, 1]) -> ()
 }

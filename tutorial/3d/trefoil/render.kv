@@ -4,8 +4,8 @@ lib trefoil/ {
     }
 
     def mesh() -> (*[24576,3]float32 #vertices) {
-        dimensions:[3]float32 = trefoil/parameters()
-        *vertices = surface/grid(dimensions)
+        trefoil/parameters() -> (dimensions:[3]float32)
+        surface/grid(dimensions) -> (*vertices)
     }
 
     def draw(*graphics/Material/ #material, *[24576,3]float32 #vertices) -> (
@@ -16,23 +16,23 @@ lib trefoil/ {
             horizontal=2.90, vertical=2.90,
             x=-0.055, y=0.16, distance=5.5
         }
-        (*color, *depth, *renderer) = graphics/draw(camera/, *material/, *vertices)
+        graphics/draw(camera/, *material/, *vertices) -> (*color, *depth, *renderer)
     }
 
     def render(*graphics/Material/ #material, *[24576,3]float32 #vertices) -> () {
-        (color:[+]uint8, depth:[+]float32, renderer:[]char/utf32) = trefoil/draw(*material/, *vertices)
-        stdio/printerrorln(renderer)
-        print(image/_encodepng(color))
+        trefoil/draw(*material/, *vertices) -> (color:[+]uint8, depth:[+]float32, renderer:[]char/utf32)
+        stdio/printerrorln(renderer) -> ()
+        print(image/_encodepng(color)) -> ()
     }
 
     def shaded(*graphics/Material/ #material) -> () {
-        vertices:[24576,3]float32 = trefoil/mesh()
-        trefoil/render(*material/, vertices)
+        trefoil/mesh() -> (vertices:[24576,3]float32)
+        trefoil/render(*material/, vertices) -> ()
     }
 
     def knot(*'[int64]'[]char/utf32 #arguments) -> () {
-        _assert(kvspace/_listlen(*arguments/) == 2)
-        material/:graphics/Material/ = graphics/material((*arguments)/0, (*arguments)/1)
-        trefoil/shaded(material/)
+        _assert(kvspace/_listlen(*arguments/) == 2) -> ()
+        graphics/material((*arguments)/0, (*arguments)/1) -> (material/:graphics/Material/)
+        trefoil/shaded(material/) -> ()
     }
 }

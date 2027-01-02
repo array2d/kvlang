@@ -46,13 +46,7 @@ fn integer_slot(kv: &mut Kv, key: &str) -> (String, u64) {
     (kv.langtype_of(key), u64::from_le_bytes(raw))
 }
 
-const LAYOUT_SRC: &str = "def test() -> () {\n\
-    u:uint64 = 18446744073709551615\n\
-    gt:bool = u > 1\n\
-    big:uint64 = _max(u, 1)\n\
-    half:uint64 = u ÷ 2\n\
-    e:uint64 = _max(u, 1)\n\
-}\n";
+const LAYOUT_SRC: &str = "def test() -> () {\nu:uint64 = 18446744073709551615\ngt:bool = u > 1\n_max(u, 1) -> (big:uint64)\nhalf:uint64 = u ÷ 2\n_max(u, 1) -> (e:uint64)\n}\n";
 
 #[test]
 fn explicit_kernel_keeps_argument_types_independent_of_operator_promotion() {

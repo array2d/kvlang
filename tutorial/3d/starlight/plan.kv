@@ -5,11 +5,11 @@ lib starlight/ {
         *[1188,11]float64 #cameras,
         *[1188,12]float64 #flight
     ) {
-        path:[36,4]float64 = starlight/flightpath()
-        animation/validatepath(path)
-        *motion = starlight/expression(*bones)
-        *fabric = starlight/cloth(*motion)
-        *cameras = starlight/camera(*motion)
-        *flight = starlight/swallow(path)
+        starlight/flightpath() -> (path:[36,4]float64)
+        animation/validatepath(path) -> ()
+        starlight/expression(*bones) -> (*motion)
+        starlight/cloth(*motion) -> (*fabric)
+        starlight/camera(*motion) -> (*cameras)
+        starlight/swallow(path) -> (*flight)
     }
 }

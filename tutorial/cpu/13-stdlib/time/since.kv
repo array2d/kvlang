@@ -8,8 +8,8 @@ def since_nonneg(*int64 #t0) -> (*bool #ok) {
 }
 
 def test() -> () {
-	t0:int64 = time/_now()
-	ok:bool = since_nonneg(t0)
-	print("since >= 0: ")
-	println(ok)
+	time/_now() -> (t0:int64)
+	since_nonneg(t0) -> (ok:bool)
+	print("since >= 0: ") -> ()
+	println(ok) -> ()
 }

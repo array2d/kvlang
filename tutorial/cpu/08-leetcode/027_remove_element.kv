@@ -7,13 +7,13 @@
 //   2
 //   2
 def remove_element(*int64 #value) -> (*[]int64 #numbers, *int64 #length) {
-	count:int64 = ndarray/_numel(*numbers)
+	ndarray/_numel(*numbers) -> (count:int64)
 	read:int64 = 0
 	write:int64 = 0
 	while (read < count) {
 		current:int64 = (*numbers)[read]
 		if (current != *value) {
-			*numbers = ndarray/_set(write, current)
+			ndarray/_set(write, current) -> (*numbers)
 			write = write + 1
 		}
 		read = read + 1
@@ -23,14 +23,14 @@ def remove_element(*int64 #value) -> (*[]int64 #numbers, *int64 #length) {
 
 def test() -> () {
 	first:[]int64 = [3, 2, 2, 3]
-	(first, length:int64) = remove_element(3)
-	println("k =", length)
+	remove_element(3) -> (first, length:int64)
+	println("k =", length) -> ()
 	second:[]int64 = [2, 3, 2]
-	(second, length) = remove_element(3)
-	println("k =", length)
+	remove_element(3) -> (second, length)
+	println("k =", length) -> ()
 	index:int64 = 0
 	while (index < length) {
-		println(second[index])
+		println(second[index]) -> ()
 		index = index + 1
 	}
 }

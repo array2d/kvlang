@@ -5,7 +5,7 @@
 //   false
 def can_jump(*[]int64 #nums) -> (*int64 #ok) {
 	*ok = 1
-	n:int64 = ndarray/_numel(*nums)
+	ndarray/_numel(*nums) -> (n:int64)
 	reach:int64 = 0
 	i:int64 = 0
 	while (i < n) {
@@ -26,8 +26,8 @@ def can_jump(*[]int64 #nums) -> (*int64 #ok) {
 def test() -> () {
 	a1:[]int64 = [2, 3, 1, 1, 4]
 	a2:[]int64 = [3, 2, 1, 0, 4]
-	r1:int64 = can_jump(a1)
-	if (r1 == 1) { println("true") } else { println("false") }
-	r2:int64 = can_jump(a2)
-	if (r2 == 1) { println("true") } else { println("false") }
+	can_jump(a1) -> (r1:int64)
+	if (r1 == 1) { println("true") -> () } else { println("false") -> () }
+	can_jump(a2) -> (r2:int64)
+	if (r2 == 1) { println("true") -> () } else { println("false") -> () }
 }

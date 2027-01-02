@@ -8,12 +8,12 @@
 //   AB
 //   50%
 def test() -> () {
-	stdio/_printf("[%d,%d]\n", 3, 7)
-	stdio/_printf("|%5d|%-5d|%05d|%+d|\n", 42, 42, 42, 42)
-	stdio/_printf("|%x|%X|%08x|%o|\n", 255, 255, 255, 64)
-	stdio/_printf("pi=%.2f\n", 3.14159)
-	stdio/_printf("|%8.2f|%-8.2f|\n", 3.14159, 3.14159)
-	stdio/_printf("|%s|%10s|%-10s|%.3s|\n", "hi", "hi", "hi", "hello")
-	stdio/_printf("%c%c\n", 65, 66)
-	stdio/_printf("%d%%\n", 50)
+	stdio/_printf("[%d,%d]\n", 3, 7) -> ()
+	stdio/_printf("|%5d|%-5d|%05d|%+d|\n", 42, 42, 42, 42) -> ()
+	stdio/_printf("|%x|%X|%08x|%o|\n", 255, 255, 255, 64) -> ()
+	stdio/_printf("pi=%.2f\n", 3.14159) -> ()
+	stdio/_printf("|%8.2f|%-8.2f|\n", 3.14159, 3.14159) -> ()
+	stdio/_printf("|%s|%10s|%-10s|%.3s|\n", "hi", "hi", "hi", "hello") -> ()
+	stdio/_printf("%c%c\n", 65, 66) -> ()
+	stdio/_printf("%d%%\n", 50) -> ()
 }

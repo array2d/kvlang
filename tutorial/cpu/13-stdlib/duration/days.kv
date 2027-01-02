@@ -3,9 +3,9 @@
 //   2
 //   3
 def test() -> () {
-	d:int64 = time/duration/as_days(time/duration/hours(48))
-	println(d)
-	three:int64 = time/duration/days(3)
-	n:int64 = time/duration/as_days(three)
-	println(n)
+	time/duration/as_days(time/duration/hours(48)) -> (d:int64)
+	println(d) -> ()
+	time/duration/days(3) -> (three:int64)
+	time/duration/as_days(three) -> (n:int64)
+	println(n) -> ()
 }

@@ -35,20 +35,20 @@ def test() -> () {
 		arr/{i} = i
 		i = i + 1
 	}
-	t0:int64 = time/_now()
+	time/_now() -> (t0:int64)
 	sum:int64 = 0
 	found:int64 = 0
 	q:int64 = 0
 	while (q < n) {
-		idx:int64 = bsearch(arr/, n, q)
+		bsearch(arr/, n, q) -> (idx:int64)
 		if (idx != -1) {
-			(found, sum) = record_match(idx)
+			record_match(idx) -> (found, sum)
 		}
 		q = q + 1
 	}
-	t1:int64 = time/_now()
+	time/_now() -> (t1:int64)
 	ns:int64 = t1 - t0
-	println("bsearch: found =", found, "sum =", sum)
-	println("__bench_ns:", ns)
-	println("__bench_input: N=__SCALE__")
+	println("bsearch: found =", found, "sum =", sum) -> ()
+	println("__bench_ns:", ns) -> ()
+	println("__bench_input: N=__SCALE__") -> ()
 }

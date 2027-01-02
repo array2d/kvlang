@@ -6,7 +6,7 @@ lib graphics/ {
 
     def material(*[]char/utf32 #vertex, *[]char/utf32 #fragment) -> (*graphics/Material/ #result) {
         *result/ = {}
-        (*result)/vertex = networld/fs/readbytes(*vertex)
-        (*result)/fragment = networld/fs/readbytes(*fragment)
+        networld/fs/readbytes(*vertex) -> ((*result)/vertex)
+        networld/fs/readbytes(*fragment) -> ((*result)/fragment)
     }
 }

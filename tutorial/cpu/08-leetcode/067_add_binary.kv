@@ -4,8 +4,8 @@
 //   100
 //   10101
 def add_binary(*[]char/utf32 #a, *[]char/utf32 #b) -> () {
-	na:int64 = string/_len(*a)
-	nb:int64 = string/_len(*b)
+	string/_len(*a) -> (na:int64)
+	string/_len(*b) -> (nb:int64)
 	carry:int64 = 0
 	i:int64 = na - 1
 	j:int64 = nb - 1
@@ -28,10 +28,10 @@ def add_binary(*[]char/utf32 #a, *[]char/utf32 #b) -> () {
 		carry = sum ÷ 2
 		carry_m:int64 = sum ÷ 2
 	}
-	println(result)
+	println(result) -> ()
 }
 
 def test() -> () {
-	add_binary("11", "1")
-	add_binary("1010", "1011")
+	add_binary("11", "1") -> ()
+	add_binary("1010", "1011") -> ()
 }

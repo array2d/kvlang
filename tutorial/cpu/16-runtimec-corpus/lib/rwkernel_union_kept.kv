@@ -1,7 +1,7 @@
 // 期望输出:
 //   0
 def test() -> () {
-    integer:int64 = _add(1, -1)
-    decimal:float64 = _add(1.5, -1.5)
-    println(integer + _int64(decimal))
+    _add(1, -1) -> (integer:int64)
+    _add(1.5, -1.5) -> (decimal:float64)
+    println(integer + _int64(decimal)) -> ()
 }

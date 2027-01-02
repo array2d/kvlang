@@ -8,19 +8,19 @@ lib window/ {
     }
 
     def open(*[]char/utf32 #title, *int64 #width, *int64 #height) -> (/device/) {
-        /device/ = device/_createwindow(*title, *width, *height)
+        device/_createwindow(*title, *width, *height) -> (/device/)
     }
 
     def poll() -> (/device/, *window/Frame/ #frame) {
         *frame/ = {}
-        (/device/, (*frame)/open, (*frame)/focused, (*frame)/width, (*frame)/height, (*frame)/seconds) = device/_poll()
+        device/_poll() -> (/device/, (*frame)/open, (*frame)/focused, (*frame)/width, (*frame)/height, (*frame)/seconds)
     }
 
     def display(/device/) -> () {
-        device/_present(/device/)
+        device/_present(/device/) -> ()
     }
 
     def close() -> (/device/) {
-        /device/ = device/_closewindow()
+        device/_closewindow() -> (/device/)
     }
 }

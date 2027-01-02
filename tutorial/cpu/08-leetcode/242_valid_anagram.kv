@@ -4,8 +4,8 @@
 //   true
 //   false
 def is_anagram(*[]char/utf32 #s, *[]char/utf32 #t) -> () {
-	ns:int64 = string/_len(*s)
-	nt:int64 = string/_len(*t)
+	string/_len(*s) -> (ns:int64)
+	string/_len(*t) -> (nt:int64)
 	ok:bool = true
 
 	if (ns != nt) {
@@ -14,7 +14,7 @@ def is_anagram(*[]char/utf32 #s, *[]char/utf32 #t) -> () {
 		h/:'int64'int64 = {}
 		i:int64 = 0
 		while (i < ns) {
-			c:int64 = string/_ord(string/_char(*s, i))
+			string/_ord(string/_char(*s, i)) -> (c:int64)
 			exists:bool = h/{c} != None
 			if (exists) {
 				h/{c} = h/{c} + 1
@@ -25,7 +25,7 @@ def is_anagram(*[]char/utf32 #s, *[]char/utf32 #t) -> () {
 		}
 		i = 0
 		while (i < nt) {
-			c = string/_ord(string/_char(*t, i))
+			string/_ord(string/_char(*t, i)) -> (c)
 			exists = h/{c} != None
 			if (exists) {
 				v:int64 = h/{c}
@@ -38,7 +38,7 @@ def is_anagram(*[]char/utf32 #s, *[]char/utf32 #t) -> () {
 		}
 		i = 0
 		while (i < ns) {
-			c = string/_ord(string/_char(*s, i))
+			string/_ord(string/_char(*s, i)) -> (c)
 			v = h/{c}
 
 			if (v != 0) {
@@ -49,14 +49,14 @@ def is_anagram(*[]char/utf32 #s, *[]char/utf32 #t) -> () {
 		}
 	}
 	if (ok) {
-		println("true")
+		println("true") -> ()
 	} else {
-		println("false")
+		println("false") -> ()
 	}
 }
 
 def test() -> () {
 
-	is_anagram("anagram", "nagaram")
-	is_anagram("rat", "car")
+	is_anagram("anagram", "nagaram") -> ()
+	is_anagram("rat", "car") -> ()
 }

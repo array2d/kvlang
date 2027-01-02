@@ -75,10 +75,10 @@ fn multiline_matrices_and_arguments_preserve_slots() {
                  1.0, 0.0,
                  0.0, 1.0
              ]
-             *value = sample(
+             sample(
                  matrix,
                  *row
-             )
+             ) -> (*value)
          }",
     );
     let result = result.unwrap();
@@ -94,7 +94,7 @@ fn multiline_matrices_and_arguments_preserve_slots() {
 fn newline_does_not_supply_a_missing_argument() {
     let (_, result) = layout(
         "missing",
-        "def test() -> () { _assert(true,\n) }",
+        "def test() -> () { _assert(true,\n) -> () }",
     );
     let result = result.unwrap();
     assert!(!result.status.success());

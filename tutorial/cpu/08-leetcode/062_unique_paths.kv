@@ -27,8 +27,8 @@ def dp(*int64 #m, *int64 #n) -> (*int64 #result) {
 }
 
 def test() -> () {
-	r1:int64 = dp(3, 7)
-	println(r1)
-	r2:int64 = dp(3, 2)
-	println(r2)
+	dp(3, 7) -> (r1:int64)
+	println(r1) -> ()
+	dp(3, 2) -> (r2:int64)
+	println(r2) -> ()
 }

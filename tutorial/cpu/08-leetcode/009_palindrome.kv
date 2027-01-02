@@ -31,8 +31,8 @@ def is_pal(*int64 #x) -> (*int64 #r) {
 
 def test() -> () {
 
-	r1:int64 = is_pal(121)
-	println(r1)
-	r2:int64 = is_pal(-121)
-	println(r2)
+	is_pal(121) -> (r1:int64)
+	println(r1) -> ()
+	is_pal(-121) -> (r2:int64)
+	println(r2) -> ()
 }

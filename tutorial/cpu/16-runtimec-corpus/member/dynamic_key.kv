@@ -11,6 +11,6 @@ def test() -> () {
 	m/:'[]char/utf8'int64 = {}
 	k:[]char/utf8 = "a"
 	m/{k} = 10
-	println(m/{k})
-	println(m/a)
+	println(m/{k}) -> ()
+	println(m/a) -> ()
 }

@@ -9,6 +9,6 @@ def inc() -> (*int64 #x) {
 
 def test() -> () {
 	v:int64 = 5
-	v = inc()
-	println(v)
+	inc() -> (v)
+	println(v) -> ()
 }

@@ -45,7 +45,7 @@ lib choreography/ {
             while (frame < 1152) {
                 clock:int64 = (frame + 24 × foot) % 48
                 plant:int64 = (frame - clock + 24) ÷ 24
-                travel:float64 = animation/ease(_float64(clock), 24.0, 48.0)
+                animation/ease(_float64(clock), 24.0, 48.0) -> (travel:float64)
                 arc:float64 = 4.0 × travel × (1.0 - travel)
                 second:float64 = (*motion)[frame,0]
                 heading:float64 = (*motion)[frame,4]
@@ -61,7 +61,7 @@ lib choreography/ {
                 x = x + 0.045 × math/_sin(yaw) × math/_cos(pitch) + reach × math/_cos(heading)
                 y = y - 0.045 × math/_cos(yaw) × math/_cos(pitch) + reach × math/_sin(heading)
                 if (second < 2.84) {
-                    blend:float64 = animation/ease(second, 2.29, 2.83)
+                    animation/ease(second, 2.29, 2.83) -> (blend:float64)
                     yaw = yaw + side × 0.10 × (1.0 - blend)
                     nextx:float64 = x
                     nexty:float64 = y
@@ -72,8 +72,8 @@ lib choreography/ {
                     pitch = 0.0
                     height = 0.0
                     if (foot == 1) {
-                        arrival:float64 = animation/ease(second, 0.04, 1.0)
-                        withdrawal:float64 = animation/ease(second, 1.50, 2.44)
+                        animation/ease(second, 0.04, 1.0) -> (arrival:float64)
+                        animation/ease(second, 1.50, 2.44) -> (withdrawal:float64)
                         x = -0.30 - 0.15 × arrival - 0.064 × withdrawal + 0.081 × animation/ease(second, 1.92, 2.40)
                         y = -0.04 - 0.23 × arrival + 0.133 × withdrawal
                         drop:float64 = second

@@ -15,10 +15,10 @@ def record_hit(*int64 #value) -> (*int64 #next_hits, *int64 #next_sum) {
 def test() -> () {
 	n:int64 = __SCALE__
 	h/:'[int64]'int64 = {}
-	t0:int64 = time/_now()
+	time/_now() -> (t0:int64)
 	i:int64 = 0
 	while (i < n) {
-		(product:int64, next_index:int64) = advance_hash(i)
+		advance_hash(i) -> (product:int64, next_index:int64)
 		key:int64 = product % 100003
 		h/{key} = i
 		i = next_index
@@ -27,18 +27,18 @@ def test() -> () {
 	hits:int64 = 0
 	i:int64 = 0
 	while (i < n) {
-		(product:int64, next_index:int64) = advance_hash(i)
+		advance_hash(i) -> (product:int64, next_index:int64)
 		key:int64 = product % 100003
 		ex:bool = h/{key} != None
 		if (ex) {
 			v:int64 = h/{key}
-			(hits, sum) = record_hit(v)
+			record_hit(v) -> (hits, sum)
 		}
 		i = next_index
 	}
-	t1:int64 = time/_now()
+	time/_now() -> (t1:int64)
 	ns:int64 = t1 - t0
-	println("hash: hits =", hits, "sum =", sum)
-	println("__bench_ns:", ns)
-	println("__bench_input: N=__SCALE__")
+	println("hash: hits =", hits, "sum =", sum) -> ()
+	println("__bench_ns:", ns) -> ()
+	println("__bench_input: N=__SCALE__") -> ()
 }

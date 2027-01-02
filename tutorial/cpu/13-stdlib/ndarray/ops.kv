@@ -13,20 +13,20 @@
 
 def test() -> () {
 	a:[]int64 = [10, 20, 30, 40]
-	println("last:", ndarray/last(a))
-	r:[]int64 = ndarray/reverse(a)
-	println("rev:", r[0], r[1], r[2], r[3])
-	println("find 30:", ndarray/find(a, 30))
-	println("find 99:", ndarray/find(a, 99))
-	println("contains:", ndarray/contains(a, 20), ndarray/contains(a, 99))
+	println("last:", ndarray/last(a)) -> ()
+	ndarray/reverse(a) -> (r:[]int64)
+	println("rev:", r[0], r[1], r[2], r[3]) -> ()
+	println("find 30:", ndarray/find(a, 30)) -> ()
+	println("find 99:", ndarray/find(a, 99)) -> ()
+	println("contains:", ndarray/contains(a, 20), ndarray/contains(a, 99)) -> ()
 	b:[]int64 = [10, 20, 20, 30, 20]
-	println("count 20:", ndarray/count(b, 20))
-	println("sum:", ndarray/sum(a))
-	println("min:", ndarray/min(a))
-	println("max:", ndarray/max(a))
+	println("count 20:", ndarray/count(b, 20)) -> ()
+	println("sum:", ndarray/sum(a)) -> ()
+	println("min:", ndarray/min(a)) -> ()
+	println("max:", ndarray/max(a)) -> ()
 	matrix:[+]int64 = [1, 2, 3, 4]
-	matrix = ndarray/_reshape(2, 2)
-	matrix = ndarray/flatten()
-	println("flat len:", ndarray/_numel(matrix))
-	println("flat[3]:", matrix[3])
+	ndarray/_reshape(2, 2) -> (matrix)
+	ndarray/flatten() -> (matrix)
+	println("flat len:", ndarray/_numel(matrix)) -> ()
+	println("flat[3]:", matrix[3]) -> ()
 }

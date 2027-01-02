@@ -6,13 +6,13 @@
 //   intn in [0,100): true
 //   two randoms differ: true
 def test() -> () {
-	n:int64 = random/_int63()
-	println("int63 >= 0:", n >= 0)
+	random/_int63() -> (n:int64)
+	println("int63 >= 0:", n >= 0) -> ()
 
-	m:uint64 = random/_intn(100)
-	println("intn in [0,100):", m >= 0 && m < 100)
+	random/_intn(100) -> (m:uint64)
+	println("intn in [0,100):", m >= 0 && m < 100) -> ()
 
-	a:uint64 = random/_uint64()
-	b:uint64 = random/_uint64()
-	println("two randoms differ:", a != b)
+	random/_uint64() -> (a:uint64)
+	random/_uint64() -> (b:uint64)
+	println("two randoms differ:", a != b) -> ()
 }

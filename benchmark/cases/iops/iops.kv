@@ -11,17 +11,17 @@ def iops(*int64 #n) -> (*int64 #a) {
 	value:int64 = 0
 	iteration:int64 = 1
 	while (iteration <= *n) {
-		(value, iteration) = increment_counters()
+		increment_counters() -> (value, iteration)
 	}
 	*a = value
 }
 
 def test() -> () {
-	t0:int64 = time/_now()
-	ans:int64 = iops(__SCALE__)
-	t1:int64 = time/_now()
+	time/_now() -> (t0:int64)
+	iops(__SCALE__) -> (ans:int64)
+	time/_now() -> (t1:int64)
 	ns:int64 = t1 - t0
-	println("iops a =", ans)
-	println("__bench_ns:", ns)
-	println("__bench_input: N=__SCALE__")
+	println("iops a =", ans) -> ()
+	println("__bench_ns:", ns) -> ()
+	println("__bench_input: N=__SCALE__") -> ()
 }

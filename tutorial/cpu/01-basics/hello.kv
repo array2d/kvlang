@@ -1,10 +1,10 @@
 // 期望输出:
 //   hello kvlang
 def test() -> () {
-	t0:int64 = time/_now()
-	println("hello kvlang")
-	t1:int64 = time/_now()
+	time/_now() -> (t0:int64)
+	println("hello kvlang") -> ()
+	time/_now() -> (t1:int64)
 	delta:int64 = t1 - t0
 	ns:int64 = delta
-	println("__bench_ns:", ns)
+	println("__bench_ns:", ns) -> ()
 }

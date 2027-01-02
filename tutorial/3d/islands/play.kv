@@ -1,15 +1,15 @@
 lib islands/ {
     def play() -> (/device/) {
-        /device/ = window/open("Knot Isles", 1280, 720)
-        scene/:islands/Scene/ = islands/load(/device/)
-        player/:islands/Player/ = islands/spawn()
+        window/open("Knot Isles", 1280, 720) -> (/device/)
+        islands/load(/device/) -> (scene/:islands/Scene/)
+        islands/spawn() -> (player/:islands/Player/)
         while (true) {
-            (/device/, frame/:window/Frame/) = window/poll()
+            window/poll() -> (/device/, frame/:window/Frame/)
             if (frame/open == false || keyboard/pressed(/device/, "Escape")) { break }
-            if (frame/focused) { player/ = islands/update(/device/, frame/seconds) }
+            if (frame/focused) { islands/update(/device/, frame/seconds) -> (player/) }
             aspect:float64 = _float64(frame/width) ÷ _float64(frame/height)
-            islands/draw(/device/, scene/, player/, aspect)
+            islands/draw(/device/, scene/, player/, aspect) -> ()
         }
-        /device/ = window/close()
+        window/close() -> (/device/)
     }
 }

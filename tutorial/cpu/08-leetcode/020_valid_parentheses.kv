@@ -8,10 +8,10 @@ def is_valid(*[]char/utf32 #s) -> (*bool #ok) {
 	*ok = true
 	stack/:'[int64]'int64 = {}
 	si:int64 = -1
-	n:int64 = string/_len(*s)
+	string/_len(*s) -> (n:int64)
 	i:int64 = 0
 	while (i < n) {
-		c:int64 = string/_ord(string/_char(*s, i))
+		string/_ord(string/_char(*s, i)) -> (c:int64)
 		if (c == string/_ord("(")) {
 			si = si + 1
 			stack/{si} = 1
@@ -54,7 +54,7 @@ def is_valid(*[]char/utf32 #s) -> (*bool #ok) {
 }
 
 def test() -> () {
-	println(is_valid("()"))
-	println(is_valid("()[]{}"))
-	println(is_valid("(]"))
+	println(is_valid("()")) -> ()
+	println(is_valid("()[]{}")) -> ()
+	println(is_valid("(]")) -> ()
 }

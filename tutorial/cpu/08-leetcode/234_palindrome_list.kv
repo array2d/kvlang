@@ -34,6 +34,6 @@ def is_pal(*List/ #list, *int64 #head) -> (*bool #result) {
 def test() -> () {
 	palindrome/:List/ = {values/={0,1,2,2,1}, next/={0,2,3,4,0}}
 	pair/:List/ = {values/={0,1,2}, next/={0,2,0}}
-	println(is_pal(palindrome/, 1))
-	println(is_pal(pair/, 1))
+	println(is_pal(palindrome/, 1)) -> ()
+	println(is_pal(pair/, 1)) -> ()
 }

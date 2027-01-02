@@ -12,15 +12,15 @@ def sum(*[]int64 #a) -> (*int64 #total) {
 
 def test() -> () {
 	a:[]int64 = [10, 20, 30, 40]
-	n:int64 = ndarray/_numel(a)
-	println("len =", n)
+	ndarray/_numel(a) -> (n:int64)
+	println("len =", n) -> ()
 	v0:int64 = a[0]
-	println("[0] =", v0)
+	println("[0] =", v0) -> ()
 	a[1] = 99
 	x0:int64 = a[0]
 	x1:int64 = a[1]
 	x2:int64 = a[2]
-	println("after set:", x0, x1, x2)
-	total:int64 = sum(a)
-	println("sum =", total)
+	println("after set:", x0, x1, x2) -> ()
+	sum(a) -> (total:int64)
+	println("sum =", total) -> ()
 }

@@ -5,16 +5,16 @@
 //   exit= 0
 def run_proc(*'[int64]'[]char/utf32 #args,
 		*'[int64]'[]char/utf32 #envs) -> (*uint8 #code) {
-	*code, _, _ = networld/proc/_exec(*args/, *envs/)
+	networld/proc/_exec(*args/, *envs/) -> (*code, _, _)
 }
 
 def child() -> () {
-	println("kvlang in kvlang")
+	println("kvlang in kvlang") -> ()
 }
 
 def test() -> () {
 	noenv/:'[int64]'[]char/utf32 = {}
 	args/:'[int64]'[]char/utf32 = {"sh", "-c", "exec kvlang run \"$KVSPACE\" /lib/child"}
-	code:uint8 = run_proc(args/, noenv/)
-	println("exit=", code)
+	run_proc(args/, noenv/) -> (code:uint8)
+	println("exit=", code) -> ()
 }

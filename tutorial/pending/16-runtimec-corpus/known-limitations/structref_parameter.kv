@@ -25,5 +25,5 @@ def xcoord(**/lib/Point/ #p) -> (*int64 #r) {
 
 def test() -> () {
 	p/:Point/ = {x=3 y=4}
-	println(xcoord(vthread/_abskey(p/)))
+	println(xcoord(vthread/_abskey(p/))) -> ()
 }

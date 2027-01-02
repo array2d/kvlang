@@ -5,7 +5,7 @@
 //   5
 def max_profit() -> () {
 	a:[]int64 = [7, 1, 5, 3, 6, 4]
-	n:int64 = ndarray/_numel(a)
+	ndarray/_numel(a) -> (n:int64)
 	min_price:int64 = a[0]
 	max_profit:int64 = 0
 	i:int64 = 1
@@ -26,10 +26,10 @@ def max_profit() -> () {
 
 		i = i + 1
 	}
-	println(max_profit)
+	println(max_profit) -> ()
 }
 
 def test() -> () {
 
-	max_profit()
+	max_profit() -> ()
 }

@@ -7,9 +7,9 @@
 //   world
 def test() -> () {
 	s:[]char/utf8 = "hello"   // 变宽，禁索引
-	t:[]char/utf32 = string/_encode(s)      // 转 utf32 定宽，可索引
-	println(t)
-	println(string/_char(t, 1))
-	u:[]char/ascii = string/_encode("world")  // 转 ascii（非 ASCII 会报错）
-	println(u)
+	string/_encode(s) -> (t:[]char/utf32)      // 转 utf32 定宽，可索引
+	println(t) -> ()
+	println(string/_char(t, 1)) -> ()
+	string/_encode("world") -> (u:[]char/ascii)  // 转 ascii（非 ASCII 会报错）
+	println(u) -> ()
 }

@@ -18,7 +18,7 @@ def test() -> () {
 	bid/:'[int64]'int64 = {}
 	bdep/:'[int64]'int64 = {}
 	nid:int64 = 0
-	t0:int64 = time/_now()
+	time/_now() -> (t0:int64)
 	nid:int64 = nid + 1
 	root:int64 = nid
 	L/{root} = 0
@@ -32,7 +32,7 @@ def test() -> () {
 		cur:int64 = bid/{top}
 		d:int64 = bdep/{top}
 		if (d > 0) {
-			(lc:int64, rc:int64, nd:int64, right_slot:int64, next_top:int64) = expand_node(nid, d, top)
+			expand_node(nid, d, top) -> (lc:int64, rc:int64, nd:int64, right_slot:int64, next_top:int64)
 			nid = rc
 			L/{cur} = lc
 			R/{cur} = rc
@@ -67,9 +67,9 @@ def test() -> () {
 			tp:int64 = tp + 1
 		}
 	}
-	t1:int64 = time/_now()
+	time/_now() -> (t1:int64)
 	ns:int64 = t1 - t0
-	println("bintree: nodes =", count)
-	println("__bench_ns:", ns)
-	println("__bench_input: depth=__SCALE__")
+	println("bintree: nodes =", count) -> ()
+	println("__bench_ns:", ns) -> ()
+	println("__bench_input: depth=__SCALE__") -> ()
 }

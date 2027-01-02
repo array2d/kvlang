@@ -12,11 +12,11 @@
 def test() -> () {
 	s:[]char/utf32 = "line1
 line2"
-	println(s)
+	println(s) -> ()
 	t:[]char/utf32 = "one\ntwo"
-	println(t)
+	println(t) -> ()
 	r:[]char/utf32 = r"raw\nliteral"
-	println(r)
+	println(r) -> ()
 	q:[]char/utf32 = r#"he said "hi""#
-	println(q)
+	println(q) -> ()
 }

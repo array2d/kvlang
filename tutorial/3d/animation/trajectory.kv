@@ -1,7 +1,7 @@
 lib keyframes/ {
     def sample(*[6,4]float64 #route, *float64 #seconds) -> () {
-        (x:float64, y:float64, z:float64) = animation/position(*route, *seconds, 1.0 ÷ 60.0)
-        println(*seconds, x, y, z)
+        animation/position(*route, *seconds, 1.0 ÷ 60.0) -> (x:float64, y:float64, z:float64)
+        println(*seconds, x, y, z) -> ()
     }
 
     def run() -> () {
@@ -13,10 +13,10 @@ lib keyframes/ {
              2.0,  2.0, 2.0, 0.0,
              3.0,  3.0, 2.0, 0.0
         ]
-        animation/validatepath(route)
-        keyframes/sample(route, 1.0)
-        keyframes/sample(route, 61.0 ÷ 60.0)
-        keyframes/sample(route, 2.0)
-        keyframes/sample(route, 0.0)
+        animation/validatepath(route) -> ()
+        keyframes/sample(route, 1.0) -> ()
+        keyframes/sample(route, 61.0 ÷ 60.0) -> ()
+        keyframes/sample(route, 2.0) -> ()
+        keyframes/sample(route, 0.0) -> ()
     }
 }

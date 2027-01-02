@@ -17,29 +17,29 @@
 
 // 替换第 i 个字符，返回新串（值语义：实参不被修改）
 def replace_at(*[]char/utf32 #s, *int64 #i, *[]char/utf32 #ch) -> (*[]char/utf32 #r) {
-	prefix:[]char/utf32 = string/_slice(*s, 0, *i)
-	suffix:[]char/utf32 = string/_slice(*s, *i + 1, string/_len(*s))
+	string/_slice(*s, 0, *i) -> (prefix:[]char/utf32)
+	string/_slice(*s, *i + 1, string/_len(*s)) -> (suffix:[]char/utf32)
 	*r = prefix + *ch + suffix
 }
 
 def test() -> () {
 	s:[]char/utf32 = "hello"
-	println(s[1])
-	capitalized:[]char/utf32 = replace_at(s, 0, "H")
-	println(capitalized)
+	println(s[1]) -> ()
+	replace_at(s, 0, "H") -> (capitalized:[]char/utf32)
+	println(capitalized) -> ()
 
 	t:[]char/utf32 = "kv" + "lang"
-	println(t)
+	println(t) -> ()
 	w:[]char/utf32 = capitalized + " " + t
-	println(w)
-	println(string/_len(w))
+	println(w) -> ()
+	println(string/_len(w)) -> ()
 
-	println(string/_cmp("abc", "abd"))
-	println(string/_cmp("x", "x"))
-	println(string/_find(w, "kv"))
-	println(string/_find(w, "zz"))
+	println(string/_cmp("abc", "abd")) -> ()
+	println(string/_cmp("x", "x")) -> ()
+	println(string/_find(w, "kv")) -> ()
+	println(string/_find(w, "zz")) -> ()
 
 	c:char/utf32 = w[3]
-	println(c)
-	println(string/_ord(c))
+	println(c) -> ()
+	println(string/_ord(c)) -> ()
 }

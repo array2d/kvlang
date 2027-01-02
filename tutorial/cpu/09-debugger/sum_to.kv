@@ -9,6 +9,6 @@ def sum_to(*int64 #n) -> (*int64 #total) {
 }
 
 def test() -> () {
-    r:int64 = sum_to(5)
-    println(r)
+    sum_to(5) -> (r:int64)
+    println(r) -> ()
 }

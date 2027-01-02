@@ -2,17 +2,17 @@ lib graphics/ {
     def placement(*float64 #x, *float64 #y, *float64 #z, *float64 #angle, *float64 #scale) -> (*[4,4]float64 #matrix) {
         right:float64 = math/_cos(*angle) × *scale
         front:float64 = math/_sin(*angle) × *scale
-        *matrix = ndarray/_fill(
+        ndarray/_fill(
             right, 0.0, front, *x,
             0.0, *scale, 0.0, *y,
             -front, 0.0, right, *z,
             0.0, 0.0, 0.0, 1.0
-        )
+        ) -> (*matrix)
     }
 
     def roll(*float64 #angle) -> (*[4,4]float64 #matrix) {
-        cosine:float64 = math/_cos(*angle)
-        sine:float64 = math/_sin(*angle)
+        math/_cos(*angle) -> (cosine:float64)
+        math/_sin(*angle) -> (sine:float64)
         row:int64 = 0
         while (row < 4) {
             right:float64 = (*matrix)[row,0]

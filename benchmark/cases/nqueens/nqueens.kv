@@ -24,21 +24,21 @@ def nq(*int64 #cols, *int64 #d1, *int64 #d2, *int64 #all) -> (*int64 #cnt) {
 			nd1:int64 = u1 << 1
 			u2:int64 = *d2 | p
 			nd2:int64 = u2 >> 1
-			sub:int64 = nq(nc, nd1, nd2, *all)
-			(avail, count) = finish_placement(p, sub)
+			nq(nc, nd1, nd2, *all) -> (sub:int64)
+			finish_placement(p, sub) -> (avail, count)
 		}
 		*cnt = count
 	}
 }
 
 def test() -> () {
-	t0:int64 = time/_now()
+	time/_now() -> (t0:int64)
 	sh:int64 = 1 << __SCALE__
 	all:int64 = sh - 1
-	ans:int64 = nq(0, 0, 0, all)
-	t1:int64 = time/_now()
+	nq(0, 0, 0, all) -> (ans:int64)
+	time/_now() -> (t1:int64)
 	ns:int64 = t1 - t0
-	println("queens =", ans)
-	println("__bench_ns:", ns)
-	println("__bench_input: N=__SCALE__")
+	println("queens =", ans) -> ()
+	println("__bench_ns:", ns) -> ()
+	println("__bench_input: N=__SCALE__") -> ()
 }

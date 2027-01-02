@@ -1,13 +1,13 @@
 def readline() -> (*[]char/utf32 #line, *bool #hasline) {
-    (*line, *hasline) = stdio/_readline()
+    stdio/_readline() -> (*line, *hasline)
 }
 
 def readbytes(*int64 #limit) -> (*[]uint8 #data) {
-    *data = stdio/_readbytes(*limit)
+    stdio/_readbytes(*limit) -> (*data)
 }
 
 lib stdio/ {
     def isterminal(*int64 #descriptor) -> (*bool #result) {
-        *result = stdio/_isterminal(*descriptor)
+        stdio/_isterminal(*descriptor) -> (*result)
     }
 }

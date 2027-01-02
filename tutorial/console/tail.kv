@@ -2,39 +2,39 @@ lib console/ {
     def tail(*'[int64]'[]char/utf32 #arguments) -> (*uint8 #exitcode) {
         usage:[]char/utf32 = "usage: tail [--lines=N | --lines N | --help]"
         definitions/:'[int64]'[]char/utf32 = {"--lines=", "--help"}
-        (options/:'[int64]'[]char/utf32, positional/:'[int64]'[]char/utf32,
-            diagnostic:[]char/utf32) = arguments/parse(*arguments/, definitions/)
+        arguments/parse(*arguments/, definitions/) -> (options/:'[int64]'[]char/utf32, positional/:'[int64]'[]char/utf32,
+            diagnostic:[]char/utf32)
         lastindex:int64 = kvspace/_listlen(*arguments/) - 1
         valid:bool = string/empty(diagnostic) && kvspace/_listlen(positional/) == 0
         valid = valid && kvspace/_listlen(options/) <= 1 && (lastindex < 0 || string/ne((*arguments)/{lastindex}, "--"))
         limit:int64 = 10
         if (valid && options/0 != None) {
-            (limit, valid) = string/parseint64(options/0, 10)
+            string/parseint64(options/0, 10) -> (limit, valid)
             valid = valid && string/isdigit(options/0)
         }
         if (!valid) {
-            stdio/printerrorln(usage)
+            stdio/printerrorln(usage) -> ()
             *exitcode = 2
             return
         }
         *exitcode = 0
         if (options/1 != None) {
-            println(usage)
+            println(usage) -> ()
             return
         }
         if (limit == 0) { return }
         lines/:'[int64]'[]char/utf32 = {}
         slot:int64 = 0
         while (true) {
-            (line:[]char/utf32, hasline:bool) = readline()
+            readline() -> (line:[]char/utf32, hasline:bool)
             if (!hasline) { break }
             lines/{slot} = line
             slot = (slot + 1) % limit
         }
-        remaining:int64 = kvspace/_listlen(lines/)
+        kvspace/_listlen(lines/) -> (remaining:int64)
         if (remaining < limit) { slot = 0 }
         while (remaining > 0) {
-            println(lines/{slot})
+            println(lines/{slot}) -> ()
             slot = (slot + 1) % limit
             remaining = remaining - 1
         }

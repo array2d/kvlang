@@ -13,8 +13,8 @@ def User/ {
 def test() -> () {
 	u/:User/ = {name="alice" age=30 active=true}
 	n:[]char/utf32, a:int64, ac:bool = u/name, u/age, u/active
-	println(n, a, ac)
+	println(n, a, ac) -> ()
 	d/:User/ = {}
 	dn:[]char/utf32, da:int64, dac:bool = d/name, d/age, d/active
-	println(dn, da, dac)
+	println(dn, da, dac) -> ()
 }

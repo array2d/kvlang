@@ -7,32 +7,32 @@
 //   L2 int: 42
 //   L2 path-like: /lib
 def show(*[]char/utf32 #x, *[]char/utf32 #tag) -> () {
-	println(*tag, *x)
+	println(*tag, *x) -> ()
 }
 
 def show2(*[]char/utf32 #x, *[]char/utf32 #tag) -> () {
-	show(*x, *tag)
+	show(*x, *tag) -> ()
 }
 
 def show3(*[]char/utf32 #x, *[]char/utf32 #tag) -> () {
-	show2(*x, *tag)
+	show2(*x, *tag) -> ()
 }
 
 def showi(*int64 #n) -> () {
-	println("L2 int:", *n)
+	println("L2 int:", *n) -> ()
 }
 
 def showi2(*int64 #n) -> () {
-	showi(*n)
+	showi(*n) -> ()
 }
 
 def test() -> () {
 	s:[]char/utf32 = "hello world"
-	show(s, "L1:")
-	show2(s, "L2:")
-	show3(s, "L3:")
+	show(s, "L1:") -> ()
+	show2(s, "L2:") -> ()
+	show3(s, "L3:") -> ()
 	k:int64 = 42
-	showi2(k)
+	showi2(k) -> ()
 	p:[]char/utf32 = "/lib"
-	show2(p, "L2 path-like:")
+	show2(p, "L2 path-like:") -> ()
 }

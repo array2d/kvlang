@@ -1,7 +1,7 @@
 // 期望输出: 7
 lib calc/ {
     def init() -> () {
-        s:int64 = math/sum(3, 4)
-        println(s)
+        math/sum(3, 4) -> (s:int64)
+        println(s) -> ()
     }
 }

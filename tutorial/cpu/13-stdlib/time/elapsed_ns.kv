@@ -8,8 +8,8 @@ def elapsed_nonneg(*int64 #t0) -> (*bool #ok) {
 }
 
 def test() -> () {
-	t0:int64 = time/_now()
-	ok:bool = elapsed_nonneg(t0)
-	print("elapsed >= 0: ")
-	println(ok)
+	time/_now() -> (t0:int64)
+	elapsed_nonneg(t0) -> (ok:bool)
+	print("elapsed >= 0: ") -> ()
+	println(ok) -> ()
 }

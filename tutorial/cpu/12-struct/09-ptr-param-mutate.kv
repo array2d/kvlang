@@ -13,7 +13,7 @@ def shift(*int64 #dx) -> (*Point/ #p) {
 }
 def test() -> () {
 	a/:Point/ = {x=1 y=2}
-	a/ = shift(10)
-	println(a/x)
-	println(a/y)
+	shift(10) -> (a/)
+	println(a/x) -> ()
+	println(a/y) -> ()
 }

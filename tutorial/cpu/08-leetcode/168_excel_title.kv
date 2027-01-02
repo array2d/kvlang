@@ -20,12 +20,12 @@ def convert(*int64 #n) -> () {
 	k:int64 = idx - 1
 	while (k >= 0) {
 		v:int64 = a[k]
-		println(v)
+		println(v) -> ()
 		k = k - 1
 	}
 }
 
 def test() -> () {
 
-	convert(28)
+	convert(28) -> ()
 }

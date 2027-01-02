@@ -15,7 +15,7 @@ def test() -> () {
 	data/0 = 0
 	data/15 = 300
 	for (fahr in data/) {
-		cels:float64 = fahr_to_cels(fahr)
-		println(fahr, "F =", cels, "C")
+		fahr_to_cels(fahr) -> (cels:float64)
+		println(fahr, "F =", cels, "C") -> ()
 	}
 }

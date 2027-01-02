@@ -3,10 +3,10 @@
 def romanToInt(*[]char/utf32 #s) -> (*int64 #val) {
 	*val = 0
 	i:int64 = 0
-	n:int64 = string/_len(*s)
+	string/_len(*s) -> (n:int64)
 	prev:int64 = 0
 	while (i < n) {
-		c:int64 = string/_ord(string/_char(*s, i))
+		string/_ord(string/_char(*s, i)) -> (c:int64)
 		isI:bool = c == string/_ord("I")
 		isV:bool = c == string/_ord("V")
 		isX:bool = c == string/_ord("X")
@@ -93,8 +93,8 @@ def romanToInt(*[]char/utf32 #s) -> (*int64 #val) {
 
 def test() -> () {
 
-	a:int64 = romanToInt("LVIII")
-	println(a)
-	b:int64 = romanToInt("MCMXCIV")
-	println(b)
+	romanToInt("LVIII") -> (a:int64)
+	println(a) -> ()
+	romanToInt("MCMXCIV") -> (b:int64)
+	println(b) -> ()
 }

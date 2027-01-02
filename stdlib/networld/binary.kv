@@ -1,7 +1,7 @@
 lib networld/fs/ {
     def readbytes(*[]char/utf32 #path) -> (*[]uint8 #data) {
-        size:int64 = networld/fs/_size(*path)
-        _assert(size >= 0)
-        *data = networld/fs/_read(*path, 0, size)
+        networld/fs/_size(*path) -> (size:int64)
+        _assert(size >= 0) -> ()
+        networld/fs/_read(*path, 0, size) -> (*data)
     }
 }

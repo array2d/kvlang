@@ -7,28 +7,28 @@ lib graphics/ {
 
     def upload(/device/, *graphics/Material/ #material, *[+]float32 #vertices, optional *[]uint8 #texture) -> (*int64 #mesh) {
         if (isnullptr(texture)) {
-            *mesh = opengl/_upload(/device/, *vertices, (*material)/vertex, (*material)/fragment, _)
+            opengl/_upload(/device/, *vertices, (*material)/vertex, (*material)/fragment, _) -> (*mesh)
         } else {
-            *mesh = opengl/_upload(/device/, *vertices, (*material)/vertex, (*material)/fragment, *texture)
+            opengl/_upload(/device/, *vertices, (*material)/vertex, (*material)/fragment, *texture) -> (*mesh)
         }
     }
 
     def model(/device/, *graphics/Material/ #material, *[]char/utf32 #path) -> (*int64 #mesh) {
-        (vertices:[+]float32, texture:[]uint8) = gltf/load(*path)
-        *mesh = graphics/upload(/device/, *material/, vertices, texture)
+        gltf/load(*path) -> (vertices:[+]float32, texture:[]uint8)
+        graphics/upload(/device/, *material/, vertices, texture) -> (*mesh)
     }
 
     def clip(/device/, *graphics/Material/ #material, *[]uint8 #binary, *[]char/utf32 #name, *int64 #samples) -> (*graphics/Clip/ #result) {
-        (vertices:[+]float32, texture:[]uint8, seconds:float64) = gltf/animation(*binary, *name, *samples)
-        _assert(seconds > 0.0)
+        gltf/animation(*binary, *name, *samples) -> (vertices:[+]float32, texture:[]uint8, seconds:float64)
+        _assert(seconds > 0.0) -> ()
         *result/ = {}
-        (*result)/mesh = graphics/upload(/device/, *material/, vertices, texture)
+        graphics/upload(/device/, *material/, vertices, texture) -> ((*result)/mesh)
         (*result)/samples = *samples
         (*result)/frequency = _float64(*samples) ÷ seconds
     }
 
     def loopframe(*graphics/Clip/ #clip, *float64 #seconds) -> (*int64 #mesh, *int64 #frame) {
-        _assert(*seconds >= 0.0)
+        _assert(*seconds >= 0.0) -> ()
         *mesh = (*clip)/mesh
         *frame = _int64(*seconds × (*clip)/frequency) % (*clip)/samples
     }

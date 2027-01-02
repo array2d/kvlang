@@ -1,6 +1,6 @@
 lib path/ {
 	def isabs(*[]char/utf32 #p) -> (*bool #r) {
-		*r = string/startswith(*p, "/")
+		string/startswith(*p, "/") -> (*r)
 	}
 
 	def join(*[]char/utf32 #a, *[]char/utf32 #b) -> (*[]char/utf32 #r) {
@@ -16,27 +16,27 @@ lib path/ {
 	}
 
 	def trim_slashes(*[]char/utf32 #p) -> (*[]char/utf32 #r) {
-		hi:int64 = string/_len(*p)
+		string/_len(*p) -> (hi:int64)
 		while (hi > 1) {
 			if (string/_ord(string/_char(*p, hi - 1)) != 47) {
 				break
 			}
 			hi = hi - 1
 		}
-		*r = string/_slice(*p, 0, hi)
+		string/_slice(*p, 0, hi) -> (*r)
 	}
 
 	def dirname(*[]char/utf32 #p) -> (*[]char/utf32 #d) {
 		if (string/_len(*p) == 0) {
 			*d = "."
 		} else {
-			t:[]char/utf32 = path/trim_slashes(*p)
-			idx:int64 = string/rfind(t, "/")
+			path/trim_slashes(*p) -> (t:[]char/utf32)
+			string/rfind(t, "/") -> (idx:int64)
 			if (idx == -1) {
 				*d = "."
 			} else {
-				prefix:[]char/utf32 = string/_slice(t, 0, _max(1, idx))
-				*d = path/trim_slashes(prefix)
+				string/_slice(t, 0, _max(1, idx)) -> (prefix:[]char/utf32)
+				path/trim_slashes(prefix) -> (*d)
 			}
 		}
 	}
@@ -45,56 +45,56 @@ lib path/ {
 		if (string/_len(*p) == 0) {
 			*b = ""
 		} else {
-			t:[]char/utf32 = path/trim_slashes(*p)
+			path/trim_slashes(*p) -> (t:[]char/utf32)
 			if (string/_cmp(t, "/") == 0) {
 				*b = "/"
 			} else {
-				idx:int64 = string/rfind(t, "/")
-				*b = string/_slice(t, idx + 1, string/_len(t))
+				string/rfind(t, "/") -> (idx:int64)
+				string/_slice(t, idx + 1, string/_len(t)) -> (*b)
 			}
 		}
 	}
 
 	def split(*[]char/utf32 #p) -> (*[]char/utf32 #dir, *[]char/utf32 #base) {
-		*dir = path/dirname(*p)
-		*base = path/basename(*p)
+		path/dirname(*p) -> (*dir)
+		path/basename(*p) -> (*base)
 	}
 
 	def splitext(*[]char/utf32 #p) -> (*[]char/utf32 #root, *[]char/utf32 #e) {
-		plen:int64 = string/_len(*p)
-		slash:int64 = string/rfind(*p, "/")
-		dot:int64 = string/rfind(*p, ".")
+		string/_len(*p) -> (plen:int64)
+		string/rfind(*p, "/") -> (slash:int64)
+		string/rfind(*p, ".") -> (dot:int64)
 		if (dot <= slash + 1) {
 			*root = *p
 			*e = ""
 		} else {
-			prefix:[]char/utf32 = string/_slice(*p, slash + 1, dot)
+			string/_slice(*p, slash + 1, dot) -> (prefix:[]char/utf32)
 			if (string/allinset(prefix, ".")) {
 				*root = *p
 				*e = ""
 			} else {
-				*root = string/_slice(*p, 0, dot)
-				*e = string/_slice(*p, dot, plen)
+				string/_slice(*p, 0, dot) -> (*root)
+				string/_slice(*p, dot, plen) -> (*e)
 			}
 		}
 	}
 
 	def ext(*[]char/utf32 #p) -> (*[]char/utf32 #e) {
-		b:[]char/utf32 = path/basename(*p)
-		(stem:[]char/utf32, *e) = path/splitext(b)
+		path/basename(*p) -> (b:[]char/utf32)
+		path/splitext(b) -> (stem:[]char/utf32, *e)
 	}
 
 	def stem(*[]char/utf32 #p) -> (*[]char/utf32 #s) {
-		b:[]char/utf32 = path/basename(*p)
-		(*s, extension:[]char/utf32) = path/splitext(b)
+		path/basename(*p) -> (b:[]char/utf32)
+		path/splitext(b) -> (*s, extension:[]char/utf32)
 	}
 
 	def normpath(*[]char/utf32 #p) -> (*[]char/utf32 #r) {
-		n:int64 = string/_len(*p)
+		string/_len(*p) -> (n:int64)
 		if (n == 0) {
 			*r = "."
 		} else {
-			is_abs:bool = path/isabs(*p)
+			path/isabs(*p) -> (is_abs:bool)
 			acc:[]char/utf32 = ""
 			i:int64 = 0
 			while (i < n) {
@@ -112,22 +112,22 @@ lib path/ {
 						}
 						i = i + 1
 					}
-					seg:[]char/utf32 = string/_slice(*p, start, i)
+					string/_slice(*p, start, i) -> (seg:[]char/utf32)
 					if (string/_cmp(seg, "..") == 0) {
-						al:int64 = string/_len(acc)
+						string/_len(acc) -> (al:int64)
 						if (al == 0) {
 							if (!is_abs) {
 								acc = ".."
 							}
 						} else {
-							ls:int64 = string/rfind(acc, "/")
-							last_seg:[]char/utf32 = string/_slice(acc, ls + 1, al)
+							string/rfind(acc, "/") -> (ls:int64)
+							string/_slice(acc, ls + 1, al) -> (last_seg:[]char/utf32)
 							if (string/_cmp(last_seg, "..") == 0) {
 								acc = acc + "/.."
 							} else if (ls == -1) {
 								acc = ""
 							} else {
-								parent:[]char/utf32 = string/_slice(acc, 0, ls)
+								string/_slice(acc, 0, ls) -> (parent:[]char/utf32)
 								acc = parent
 							}
 						}

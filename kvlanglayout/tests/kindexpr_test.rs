@@ -142,6 +142,6 @@ fn reject_duplicate_param_names() {
 fn accept_unique_param_names() {
     let sig = "def f(*int64 #a, *int64 #b) -> (*int64 #c, *int64 #d) {\n\t*c = *a + *b\n\t*d = 0\n}\n";
     assert_eq!(errors(sig), Vec::<String>::new());
-    let call = "def inc(*int64 #a) -> (*int64 #b) {\n\t*b = *a + 1\n}\ndef f() -> () {\n\tx = 5\n\tx = inc(x)\n}\n";
+    let call = "def inc(*int64 #a) -> (*int64 #b) {\n\t*b = *a + 1\n}\ndef f() -> () {\n\tx = 5\n\tinc(x) -> (x)\n}\n";
     assert_eq!(errors(call), Vec::<String>::new());
 }

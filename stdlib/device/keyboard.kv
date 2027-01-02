@@ -1,13 +1,13 @@
 lib keyboard/ {
     def down(/device/, *[]char/utf32 #key) -> (*bool #value) {
-        (*value, _, _) = device/_key(/device/, *key)
+        device/_key(/device/, *key) -> (*value, _, _)
     }
 
     def pressed(/device/, *[]char/utf32 #key) -> (*bool #value) {
-        (_, *value, _) = device/_key(/device/, *key)
+        device/_key(/device/, *key) -> (_, *value, _)
     }
 
     def released(/device/, *[]char/utf32 #key) -> (*bool #value) {
-        (_, _, *value) = device/_key(/device/, *key)
+        device/_key(/device/, *key) -> (_, _, *value)
     }
 }

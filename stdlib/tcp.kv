@@ -1,33 +1,33 @@
 lib tcp/ {
     def listen(*[]char/utf32 #address, *int64 #port) -> (*int64 #listener) {
-        *listener = net/_listen(*address, *port)
+        net/_listen(*address, *port) -> (*listener)
     }
 
     def accept(*int64 #listener) -> (*int64 #connection) {
-        *connection = net/_accept(*listener)
+        net/_accept(*listener) -> (*connection)
     }
 
     def connect(*[]char/utf32 #host, *int64 #port) -> (*int64 #connection) {
-        *connection = net/_connect(*host, *port)
+        net/_connect(*host, *port) -> (*connection)
     }
 
     def settimeout(*int64 #connection, *int64 #milliseconds) -> () {
-        net/_timeout(*connection, *milliseconds)
+        net/_timeout(*connection, *milliseconds) -> ()
     }
 
     def read(*int64 #connection, *int64 #limit) -> (*[]uint8 #data) {
-        *data = net/_receive(*connection, *limit)
+        net/_receive(*connection, *limit) -> (*data)
     }
 
     def write(*int64 #connection, *[]uint8 #data) -> () {
-        net/_send(*connection, *data)
+        net/_send(*connection, *data) -> ()
     }
 
     def writetext(*int64 #connection, *[]char/utf32 #text) -> () {
-        net/_send(*connection, *text)
+        net/_send(*connection, *text) -> ()
     }
 
     def shutdownwrite(*int64 #connection) -> () {
-        net/_shutdownwrite(*connection)
+        net/_shutdownwrite(*connection) -> ()
     }
 }

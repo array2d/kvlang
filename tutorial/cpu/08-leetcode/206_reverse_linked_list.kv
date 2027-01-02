@@ -27,7 +27,7 @@ def reverse() -> (*List/ #list, *int64 #head) {
 def show(*List/ #list, *int64 #head) -> () {
 	current:int64 = *head
 	while (current != 0) {
-		println((*list)/values/{current})
+		println((*list)/values/{current}) -> ()
 		current = (*list)/next/{current}
 	}
 }
@@ -35,6 +35,6 @@ def show(*List/ #list, *int64 #head) -> () {
 def test() -> () {
 	list/:List/ = {values/={0,1,2,3,4,5}, next/={0,2,3,4,5,0}}
 	head:int64 = 1
-	(list/, head) = reverse()
-	show(list/, head)
+	reverse() -> (list/, head)
+	show(list/, head) -> ()
 }

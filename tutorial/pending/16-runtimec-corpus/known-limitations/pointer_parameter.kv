@@ -22,6 +22,6 @@ def read_target(**int64 #p) -> (*int64 #r) {
 
 def test() -> () {
 	x:int64 = 41
-	v:int64 = read_target(vthread/_abskey(x))
-	println(v)
+	read_target(vthread/_abskey(x)) -> (v:int64)
+	println(v) -> ()
 }

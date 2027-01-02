@@ -11,10 +11,10 @@ def get_sum(*int64 #a, *int64 #b) -> () {
 		av = av ^ bv
 		bv = c2
 	}
-	println(av)
+	println(av) -> ()
 }
 
 def test() -> () {
 
-	get_sum(2, 3)
+	get_sum(2, 3) -> ()
 }

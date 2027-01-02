@@ -11,7 +11,7 @@ def show_list(*Node/ #head) -> () {
 	cur = head                  // cur 是 *Node/（指针赋值不加 *）
 	while (cur != None) {
 		v:int64 = (*cur)/val    // 解引用只走显式 *
-		println(v)
+		println(v) -> ()
 		cur:*/lib/Node/ = (*cur)/next
 	}
 }
@@ -20,5 +20,5 @@ def test() -> () {
 	n3/:Node/ = {val=30}
 	n2/:Node/ = {val=20 next=vthread/_abskey(n3/)}
 	n1/:Node/ = {val=10 next=vthread/_abskey(n2/)}
-	show_list(n1/)
+	show_list(n1/) -> ()
 }

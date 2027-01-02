@@ -30,6 +30,6 @@ def is_happy(*int64 #n) -> (*int64 #result) {
 
 def test() -> () {
 
-	r:int64 = is_happy(19)
-	println(r)
+	is_happy(19) -> (r:int64)
+	println(r) -> ()
 }

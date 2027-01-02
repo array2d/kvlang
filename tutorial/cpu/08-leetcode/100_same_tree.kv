@@ -16,8 +16,8 @@ def same(*Tree/ #first, *int64 #left, *Tree/ #second, *int64 #right) -> (*bool #
 	} else if ((*first)/values/{*left} != (*second)/values/{*right}) {
 		*equal = false
 	} else {
-		matchLeft:bool = same(*first/, (*first)/left/{*left}, *second/, (*second)/left/{*right})
-		matchRight:bool = same(*first/, (*first)/right/{*left}, *second/, (*second)/right/{*right})
+		same(*first/, (*first)/left/{*left}, *second/, (*second)/left/{*right}) -> (matchLeft:bool)
+		same(*first/, (*first)/right/{*left}, *second/, (*second)/right/{*right}) -> (matchRight:bool)
 		*equal = matchLeft && matchRight
 	}
 }
@@ -25,6 +25,6 @@ def same(*Tree/ #first, *int64 #left, *Tree/ #second, *int64 #right) -> (*bool #
 def test() -> () {
 	first/:Tree/ = {values/={0,1,2,3}, left/={0,2,0,0}, right/={0,3,0,0}}
 	second/:Tree/ = {values/={0,1,2,4}, left/={0,2,0,0}, right/={0,3,0,0}}
-	println(same(first/, 1, first/, 1))
-	println(same(first/, 1, second/, 1))
+	println(same(first/, 1, first/, 1)) -> ()
+	println(same(first/, 1, second/, 1)) -> ()
 }

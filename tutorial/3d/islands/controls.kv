@@ -85,7 +85,7 @@ lib islands/ {
             (*player)/started = true
             angle:float64 = (*player)/view/heading + math/_atan2(*side, -*forward)
             change:float64 = angle - (*player)/angle
-            turn:float64 = math/_atan2(math/_sin(change), math/_cos(change))
+            math/_atan2(math/_sin(change), math/_cos(change)) -> (turn:float64)
             (*player)/angle = (*player)/angle + turn × math/fclamp(*delta × 22.0, 0.0, 1.0)
             step:float64 = 4.85 × *delta
             x:float64 = (*player)/x + step × math/_sin(angle)
@@ -105,14 +105,14 @@ lib islands/ {
             (*player)/x = 0.0
             (*player)/z = 14.0
             if ((*player)/score > 0) {
-                ((*player)/x, (*player)/z) = islands/target((*player)/score - 1)
+                islands/target((*player)/score - 1) -> ((*player)/x, (*player)/z)
             }
             (*player)/y = 0.0
             (*player)/vertical = 0.0
             (*player)/view/heading = 0.0
         }
         if ((*player)/started) { (*player)/elapsed = (*player)/elapsed + *delta }
-        (targetx:float64, targetz:float64) = islands/target((*player)/score)
+        islands/target((*player)/score) -> (targetx:float64, targetz:float64)
         if (islands/squareddistance((*player)/x, (*player)/z, targetx, targetz) < 1.69) {
             (*player)/score = (*player)/score + 1
             (*player)/collected = (*player)/time
@@ -125,14 +125,14 @@ lib islands/ {
     }
 
     def update(/device/, *float64 #seconds) -> (*islands/Player/ #player) {
-        delta:float64 = math/fclamp(*seconds, 0.0, 0.05)
-        if (keyboard/pressed(/device/, "R")) { *player/ = islands/spawn() }
+        math/fclamp(*seconds, 0.0, 0.05) -> (delta:float64)
+        if (keyboard/pressed(/device/, "R")) { islands/spawn() -> (*player/) }
         (*player)/time = (*player)/time + delta
-        (*player)/view/ = graphics/rotate(/device/, 0.07, 1.12, 3.6, 10.5)
+        graphics/rotate(/device/, 0.07, 1.12, 3.6, 10.5) -> ((*player)/view/)
         if ((*player)/score < 3) {
-            (side:float64, forward:float64) = islands/direction(/device/)
-            jump:bool = keyboard/pressed(/device/, "Space")
-            *player/ = islands/advance(delta, side, forward, jump)
+            islands/direction(/device/) -> (side:float64, forward:float64)
+            keyboard/pressed(/device/, "Space") -> (jump:bool)
+            islands/advance(delta, side, forward, jump) -> (*player/)
         }
     }
 }

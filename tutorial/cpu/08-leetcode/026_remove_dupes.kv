@@ -5,7 +5,7 @@
 //   k = 5
 def remove_dupes() -> (*int64 #k) {
     a:[]int64 = [0, 0, 1, 1, 1, 2, 2, 3, 3, 4]
-    n:int64 = ndarray/_numel(a)
+    ndarray/_numel(a) -> (n:int64)
     *k = 1
     i:int64 = 1
     while (i < n) {
@@ -26,8 +26,8 @@ def remove_dupes() -> (*int64 #k) {
 
 def test() -> () {
 
-	k:int64 = remove_dupes()
-	println("k =", k)
-	k = remove_dupes()
-	println("k =", k)
+	remove_dupes() -> (k:int64)
+	println("k =", k) -> ()
+	remove_dupes() -> (k)
+	println("k =", k) -> ()
 }

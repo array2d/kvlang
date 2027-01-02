@@ -3,7 +3,7 @@
 
 // 列出 prefix 下的子键并计数
 def count_children(*'[]char/utf8'int64 #children) -> (*int64 #n) {
-	*n = kvspace/_listlen(*children/)
+	kvspace/_listlen(*children/) -> (*n)
 }
 
 // `kvspace/mkindex` 只有一个读参：capacity 是存储分配属性，不是语言签名的一部分。
@@ -23,5 +23,5 @@ def count_children(*'[]char/utf8'int64 #children) -> (*int64 #n) {
 /tmp/kvtc/a = 1
 /tmp/kvtc/bb = 2
 /tmp/kvtc/ccc = 3
-n:int64 = count_children(/tmp/kvtc/)
-println("n=", n)
+count_children(/tmp/kvtc/) -> (n:int64)
+println("n=", n) -> ()

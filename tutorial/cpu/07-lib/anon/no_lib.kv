@@ -1,8 +1,8 @@
 // 裸 def，匿名 lib
 // 期望输出:
 //   42
-def answer() -> () { println(42) }
+def answer() -> () { println(42) -> () }
 
 def test() -> () {
-	answer()
+	answer() -> ()
 }

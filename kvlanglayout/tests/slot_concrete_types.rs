@@ -112,7 +112,7 @@ def square(*int64 #number) -> (*int64 #result) {
 }
 def fill(*int64 #number) -> (*'int64'int64 #destination) {
     i:int64 = 0
-    (*destination)/{i} = square(*number)
+    square(*number) -> ((*destination)/{i})
 }
 "#);
     let pointer = slot_text(&mut kv, "/lib/fill/.text/@[2]int32:2,1");
@@ -151,7 +151,7 @@ fn parameter_slots_remove_one_pointer_layer() {
 fn mixed_precision_params_keep_their_own_types() {
     let (_dir, mut kv) = compile(
         "mixed",
-        "lib p/ {\n\tdef f(*int64 #a, *float64 #b) -> () {\n\t\tprintln(*a, *b)\n\t}\n}\n",
+        "lib p/ {\n\tdef f(*int64 #a, *float64 #b) -> () {\n\t\tprintln(*a, *b) -> ()\n\t}\n}\n",
     );
     assert_eq!(read_slot_type(&mut kv, "/lib/p/f/.text/@[2]int32:1,-1"), "int64");
     assert_eq!(read_slot_type(&mut kv, "/lib/p/f/.text/@[2]int32:1,-2"), "float64");

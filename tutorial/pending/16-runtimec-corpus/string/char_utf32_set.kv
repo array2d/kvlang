@@ -8,6 +8,6 @@
 //   h中
 def test() -> () {
 	s:[]char/utf8 = "hi"
-	t:[]char/utf32 = string/_set(s, 1, "中")
-	println(t)
+	string/_set(s, 1, "中") -> (t:[]char/utf32)
+	println(t) -> ()
 }

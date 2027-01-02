@@ -1,4 +1,3 @@
-
 use crate::scanner::Pos;
 use crate::symbol;
 use std::collections::HashMap;
@@ -2172,7 +2171,7 @@ fn specialize_local_types(
     let mut types = LocalTypes::new();
     let mut accesses = std::collections::BTreeMap::new();
     for instruction in sequence.iter().filter(|step| step.changes_langtype()) {
-        let invalid = || langtype_error(instruction, "只允许 局部键:具体类型 = xvalue/_setlangtype()");
+        let invalid = || langtype_error(instruction, "只允许 xvalue/_setlangtype() -> (局部键:具体类型)");
         let ([name], [target]) = (&instruction.writes[..], &instruction.write_types[..]) else { return Err(invalid()) };
         if !ordinary || !lower::slot_is_plain_name(name)
             || name == "_" || name.ends_with('/') || coordinates.contains_key(name) || target.is_empty()
@@ -3103,7 +3102,7 @@ mod tests {
 
     #[test]
     fn preserve_escaped_string_values() {
-        let source = r#"def controls() -> () { println("A\0B\nC\tD\\0E") }"#;
+        let source = r#"def controls() -> () { println("A\0B\nC\tD\\0E") -> () }"#;
         let formatted = format(source).unwrap();
         assert!(formatted.contains(r#""A\0B\nC\tD\\0E""#));
         assert_eq!(format(&formatted).unwrap(), formatted);
@@ -3123,14 +3122,14 @@ mod tests {
         assert_eq!(formatted, format(nested).unwrap());
         assert!(formatted.ends_with("\n\t\t}\n\t}\n}"), "{formatted}");
         roundtrip(flat);
-        roundtrip("lib http/ {\n\tdef get(*[]char/utf32 #url) -> (*[]char/utf32 #resp) {\n\t\t*resp = http/call(\"GET\", \"\", *url, \"\")\n\t}\n}\n");
-        roundtrip("lib byteseek/ {\nlib session/ {\nlib s1/ {\ndef main() -> () {\ns:int64 = 3 + 4\nprintln(s)\n}\n}\n}\n}\nmain()\n");
+        roundtrip("lib http/ {\n\tdef get(*[]char/utf32 #url) -> (*[]char/utf32 #resp) {\n\t\thttp/call(\"GET\", \"\", *url, \"\") -> (*resp)\n\t}\n}\n");
+        roundtrip("lib byteseek/ {\nlib session/ {\nlib s1/ {\ndef main() -> () {\ns:int64 = 3 + 4\nprintln(s) -> ()\n}\n}\n}\n}\nmain() -> ()\n");
     }
 
     #[test]
     fn null_literal_rejected() {
         assert!(vet("lib t/ {\ndef main() -> () {\nx = null\n}\n}\n").is_err());
-        assert!(vet("lib t/ {\ndef main() -> () {\nprintln(null)\n}\n}\n").is_err());
+        assert!(vet("lib t/ {\ndef main() -> () {\nprintln(null) -> ()\n}\n}\n").is_err());
         assert!(vet("lib t/ {\ndef main() -> () {\nx:*int64 = None\n}\n}\n").is_ok());
         assert!(vet("lib t/ {\ndef main() -> () {\nx:[]char/utf32 = \"null\"\n}\n}\n").is_ok());
     }
@@ -3222,7 +3221,7 @@ mod tests {
     #[test]
     fn call_slots_use_target_type() {
         let (_store, mut kv) = test_library("call_kind");
-        compile(&mut kv, "def caller() -> () {\ny:int64 = callee(1)\nstdio/_writeerror(\"\", \"\", y)\n}\ndef callee(*int64 #x) -> (*int64 #r) {\n*r = *x\n}\n").unwrap();
+        compile(&mut kv, "def caller() -> () {\ncallee(1) -> (y:int64)\nstdio/_writeerror(\"\", \"\", y) -> ()\n}\ndef callee(*int64 #x) -> (*int64 #r) {\n*r = *x\n}\n").unwrap();
         assert_eq!(
             kvkind::kind(
                 &kv.get_one("/lib/caller/.text/@[2]int32:1,0"),
@@ -3245,7 +3244,7 @@ mod tests {
             kvkind::counts(&kv.get_one("/lib/caller/.text/@[2]int32:2,0")),
             (3, 0, false)
         );
-        compile(&mut kv, "def later() -> () {\ny:int64 = callee(1)\n}\n").unwrap();
+        compile(&mut kv, "def later() -> () {\ncallee(1) -> (y:int64)\n}\n").unwrap();
         assert_eq!(
             kvkind::kind(
                 &kv.get_one("/lib/later/.text/@[2]int32:1,0"),
@@ -3255,7 +3254,7 @@ mod tests {
         );
         compile(
             &mut kv,
-            "lib p/ {\ndef caller() -> () {\np/target()\n}\ndef target() -> () {}\n}\n",
+            "lib p/ {\ndef caller() -> () {\np/target() -> ()\n}\ndef target() -> () {}\n}\n",
         )
         .unwrap();
         assert_eq!(
@@ -3290,9 +3289,9 @@ mod tests {
             "def geometry/../Point/ {}",
             "lib ../ { def Point/ {} }",
             "lib geometry/ { lib ./ { def Point/ {} } }",
-            "def f() -> () { ./point() }",
-            "def f() -> () { 123() }",
-            "def f() -> () { \"Point\"() }",
+            "def f() -> () { ./point() -> () }",
+            "def f() -> () { 123() -> () }",
+            "def f() -> () { \"Point\"() -> () }",
             "def name() = () {}",
             "def name() -> {}",
             "def name() {}",
@@ -3305,8 +3304,8 @@ mod tests {
             "def Point/ { x:int64 x:int64 }",
             "def Point/ {}\ndef Point/ {}",
             "def Point/ {}\ndef Point() -> () {}",
-            "def Point/ {}\ndef f() -> () { Point() }",
-            "def init() -> () {}\nprintln(1)",
+            "def Point/ {}\ndef f() -> () { Point() -> () }",
+            "def init() -> () {}\nprintln(1) -> ()",
             "def shape/Point() -> () {}\ndef f() -> () { p/:shape/Point/ = {} }",
             "def Box/ { point/:create={} }\ndef create() -> () {}",
             "def Point/ { +:int64 }",
@@ -3335,15 +3334,15 @@ mod tests {
             assert!(vet(&format!("{point}\ndef f{signature} {{}}")).is_err(), "{signature}");
         }
         for instruction in [
-            "assign(,p)", "assign(p,,q)", "assign(p,)", "assign(p q)",
-            "p/:Point/ =", "() = assign()", "= assign()", ",p/:Point/ = assign()",
-            "(p/:Point/,,q/:Point/) = assign()", "p/:Point/, = assign()",
+            "assign(,p) -> ()", "assign(p,,q) -> ()", "assign(p,) -> ()", "assign(p q) -> ()",
+            "p/:Point/ =", "() = assign()", "= assign()", "assign() -> (,p/:Point/)",
+            "assign() -> (p/:Point/,,q/:Point/)", "assign() -> (p/:Point/,)",
         ] {
             let source = format!("{point}\ndef f() -> () {{ {instruction} }}");
             assert!(vet(&source).is_err(), "{instruction}");
             assert!(format(&source).is_err(), "{instruction}");
         }
-        roundtrip(&format!("{point}\ndef assign(optional *Point/ #input) -> (optional *Point/ #output) {{}}\ndef f() -> () {{ _ = assign(_) }}"));
+        roundtrip(&format!("{point}\ndef assign(optional *Point/ #input) -> (optional *Point/ #output) {{}}\ndef f() -> () {{ assign(_) -> (_) }}"));
         let invalid = "def f(\n    *(Point/) #input\n) -> (\n    *int64 #input\n) {}";
         let (_, diagnostics) = parser::parse_code(invalid).unwrap();
         assert_eq!(diagnostics.len(), 1);
@@ -3352,8 +3351,8 @@ mod tests {
     }
 
     #[test]
-    fn arrow_only_separates_signature_parameters() {
-        roundtrip("def pair(*int64 #a) -> (*int64 #x, *int64 #y) {\n*x, *y = *a, *a + 1\n}\ndef test() -> () {\n(x:int64, y:int64) = pair(4)\nprintln(\"a -> b\", x, y)\n}");
+    fn definitions_and_calls_use_two_parameter_lists() {
+        roundtrip("def pair(*int64 #a) -> (*int64 #x, *int64 #y) {\n*x, *y = *a, *a + 1\n}\ndef test() -> () {\npair(4) -> (x:int64, y:int64)\nprintln(\"a -> b\", x, y) -> ()\n}");
         roundtrip("def Point/ { x:int64=0 }\ndef write(*int64 #n) -> (*int64 #out, *Point/ #p) { *out, (*p)/x = *n, *n + 1 }");
         assert!(parser::parse_rwkernel_declaration("def _identity(int64 #x) -> (int64 #y)").is_ok());
         assert!(parser::parse_rwkernel_declaration("def _identity(int64 #x) = (int64 #y)").is_err());
@@ -3369,22 +3368,23 @@ mod tests {
             assert!(vet(source).is_err(), "{source}");
             assert!(format(source).is_err(), "{source}");
         }
-        for line in [
-            "1 -> x:int64", "read()->x:int64", "1, 2 -> x:int64, y:int64",
-            "x:int64 = 1 -> y:int64", "a/{k} -> x:int64",
+        roundtrip("def read() -> (*int64 #result) { *result = 10 }\ndef accept(*int64 #x) -> (*bool #yes) { *yes = *x > 0 }\ndef demo() -> () {\nread() -> (x:int64)\ny:int64 = read() + 1\nif (accept(x)) { print(read()) -> () }\n}");
+        for (line, diagnostic) in [
+            ("1 -> (x:int64)", "目标 = 表达式"),
+            ("read() -> x:int64", "写实参列表须加圆括号"),
+            ("x:int64 = read()", "调用必须显式绑定写参"),
+            ("(x, y) = pair(4)", "调用必须显式绑定写参"),
+            ("print(4)", "零写参请写 -> ()"),
+            ("1, 2 -> (x:int64, y:int64)", "目标 = 表达式"),
+            ("a/{k} -> (x:int64)", "目标 = 表达式"),
         ] {
             let source = format!("def f() -> () {{\n{line}\nz:int64\n}}");
             let (_, diagnostics) = parser::parse_code(&source).unwrap();
             assert_eq!(diagnostics.len(), 2, "{line}: {diagnostics:?}");
-            assert_eq!((diagnostics[0].pos.line, diagnostics[0].pos.col), (2, line.find("->").unwrap() as i32 + 1));
-            assert!(diagnostics[0].message.contains("目标 = 表达式"));
+            assert_eq!(diagnostics[0].pos.line, 2);
+            assert!(diagnostics[0].message.contains(diagnostic), "{line}: {diagnostics:?}");
             assert_eq!(diagnostics[1].pos.line, 3);
             assert!(diagnostics[1].message.contains("缺少初值"));
-        }
-        for source in ["1 -> x:int64", "lib a/ { 1 -> /a\n/a = 2 }", "def f() -> () { read() -> x:int64 }"] {
-            let (_, diagnostics) = parser::parse_code(source).unwrap();
-            assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
-            assert!(diagnostics[0].message.contains("目标 = 表达式"));
         }
     }
 
@@ -3396,7 +3396,7 @@ def consume(*geometry/Point/ #point) -> () {}
 def f() -> () {
     point/:(geometry/Point/) = {x=4}
     point/ = geometry/Point/ {x=5}
-    consume(geometry/Point/ {x=6})
+    consume(geometry/Point/ {x=6}) -> ()
     value:int64 = point/x
     counts/:('int64'int64) = {}
     counts/{value} = value
@@ -3424,11 +3424,11 @@ def f() -> () {
         let (_store, mut library) = test_library("group-arguments");
         let definitions = "def Point/ { x:int64=0 }
 def transfer(*Point/ #p) -> (*Point/ #q) { (*q)/x = (*p)/x }";
-        let relay = "def relay(*Point/ #p) -> (*Point/ #q) { *q/ = transfer(*p/) }";
+        let relay = "def relay(*Point/ #p) -> (*Point/ #q) { transfer(*p/) -> (*q/) }";
         let caller = "def use_groups() -> () {
     data:int64 = 3
     data/:Point/ = {x=4}
-    target/:Point/ = relay(data/)
+    relay(data/) -> (target/:Point/)
     target:int64 = data
 }";
         let source = format!("{definitions}\n{relay}\n{caller}");
@@ -3446,7 +3446,7 @@ def transfer(*Point/ #p) -> (*Point/ #q) { (*q)/x = (*p)/x }";
         for (valid, invalid) in [
             ("*Point/ #p", "*Point #p"), ("data/:Point/", "data/:Point"),
             ("relay(data/)", "relay(data)"), ("target/:Point/", "target:Point/"),
-            ("*p/)", "*p)"), ("*p/)", "p/)"), ("*q/ =", "*q ="),
+            ("*p/)", "*p)"), ("*p/)", "p/)"), ("(*q/)", "(*q)"),
             ("(*p)/x", "(*p)/x/"), ("(*p)/x", "(*p/)/x"),
         ] {
             let changed = source.replace(valid, invalid);
@@ -3462,8 +3462,8 @@ def test() -> () {
     data/:'int64'int64 = {}
     key:int64 = 1
     data/{key} = 8
-    result:int64 = read(data/)
-    println(result,data/1,data/{key})
+    read(data/) -> (result:int64)
+    println(result,data/1,data/{key}) -> ()
 }";
         roundtrip(source);
         for (valid, invalid) in [
@@ -3481,14 +3481,14 @@ def test() -> () {
             ("def f() -> () { m:'int64'int64 = {} }", "m/"),
             ("lib a/ { names:'[]char/utf8'int64 = {} }", "names/"),
             ("lib a/ { /data:'[int64]'int64 = {} }", "/data/"),
-            ("def f() -> () { obj:map = read() }", "obj/"),
+            ("def f() -> () { read() -> (obj:map) }", "obj/"),
             ("def f() -> () { point:Point/ = {} }", "point/"),
-            ("def f() -> () { point:(pkg/Point/) = read() }", "point/"),
-            ("def f() -> () { m:('int64'int64) = read() }", "m/"),
-            ("def f() -> () { m/:'bad'int64 = read() }", "无效"),
-            ("def f() -> () { p/:/ = read() }", "无效"),
-            ("def f() -> () { p:int64|Point/ = read() }", "不能混用"),
-            ("def f() -> () { p/:Point/|int64 = read() }", "不能混用"),
+            ("def f() -> () { read() -> (point:(pkg/Point/)) }", "point/"),
+            ("def f() -> () { read() -> (m:('int64'int64)) }", "m/"),
+            ("def f() -> () { read() -> (m/:'bad'int64) }", "无效"),
+            ("def f() -> () { read() -> (p/:/) }", "无效"),
+            ("def f() -> () { read() -> (p:int64|Point/) }", "不能混用"),
+            ("def f() -> () { read() -> (p/:Point/|int64) }", "不能混用"),
             ("def f() -> () { point:/lib/shape/Point/ }", "point/"),
             ("def A/ { point:Point/ }", "point/"),
             ("def A/ { entries:'int64'int64={} }", "entries/"),
@@ -3521,8 +3521,8 @@ def test() -> () {
         for conflict in [
             "def p/Point() -> () {}",
             "def p/Point/child() -> () {}",
-            "def f() -> () { p/Point/data() }",
-            "def f() -> () { p/Point() }",
+            "def f() -> () { p/Point/data() -> () }",
+            "def f() -> () { p/Point() -> () }",
         ] {
             assert!(compile(&mut library, conflict).is_err(), "{conflict}");
             assert_eq!(library.get_one("/lib/p/Point/data/"), original);
@@ -3553,23 +3553,23 @@ def lookup(*'int64'Box/ #table) -> (*int64 #result) {
     fn array_writes_keep_the_shape_of_the_destination() {
         let (_store, mut library) = test_library("destination-array-shapes");
         compile(&mut library, r#"
-def copy(*[+]float64 #source) -> (*[+]float64 #array) { *array = ndarray/_copy(*source) }
-def vector(*[]float64 #source) -> (*[]float64 #array) { *array = ndarray/_copy(*source) }
-def fixed(*[4]float64 #source) -> (*[4]float64 #array) { *array = ndarray/_copy(*source) }
-def matrix(*[2,4]float64 #source) -> (*[2,4]float64 #array) { *array = ndarray/_copy(*source) }
+def copy(*[+]float64 #source) -> (*[+]float64 #array) { ndarray/_copy(*source) -> (*array) }
+def vector(*[]float64 #source) -> (*[]float64 #array) { ndarray/_copy(*source) -> (*array) }
+def fixed(*[4]float64 #source) -> (*[4]float64 #array) { ndarray/_copy(*source) -> (*array) }
+def matrix(*[2,4]float64 #source) -> (*[2,4]float64 #array) { ndarray/_copy(*source) -> (*array) }
 def Weights/ { hidden_weight:[4,2]float64; bias:[4]float64 }
 def Layer/ { weights/:Weights/={} }
 "#).unwrap();
         for (name, source, row, expected) in [
-            ("load", "def load(*[+]float64 #source) -> (*Weights/ #weights) { (*weights)/hidden_weight = copy(*source) }", 1, "[4,2]float64"),
-            ("nested", "def nested(*[+]float64 #source) -> (*Layer/ #layer) { (*layer)/weights/hidden_weight = copy(*source) }", 1, "[4,2]float64"),
-            ("member", "def member(*[+]float64 #source) -> (*'int64'[4,2]float64 #arrays) { (*arrays)/1 = copy(*source) }", 1, "[4,2]float64"),
-            ("dynamic", "def dynamic(*[+]float64 #source) -> (*'int64'[4,2]float64 #arrays) { index:int64 = 1\n (*arrays)/{index} = copy(*source) }", 3, "[4,2]float64"),
-            ("bias", "def bias(*[]float64 #source) -> (*Weights/ #weights) { (*weights)/bias = vector(*source) }", 1, "[4]float64"),
-            ("parameter", "def parameter(*[+]float64 #source) -> (*[4,2]float64 #array) { *array = copy(*source) }", 1, "[4,2]float64"),
-            ("local", "def local(*[+]float64 #source) -> () { array:[4,2]float64 = []\n array = copy(*source) }", 2, "[4,2]float64"),
-            ("reverse", "def reverse(*[4]float64 #source) -> (*[]float64 #target) { *target = fixed(*source) }", 1, "[4]float64"),
-            ("declared", "def declared(*[4]float64 #source) -> () { output:[]float64 = fixed(*source) }", 1, "[4]float64"),
+            ("load", "def load(*[+]float64 #source) -> (*Weights/ #weights) { copy(*source) -> ((*weights)/hidden_weight) }", 1, "[4,2]float64"),
+            ("nested", "def nested(*[+]float64 #source) -> (*Layer/ #layer) { copy(*source) -> ((*layer)/weights/hidden_weight) }", 1, "[4,2]float64"),
+            ("member", "def member(*[+]float64 #source) -> (*'int64'[4,2]float64 #arrays) { copy(*source) -> ((*arrays)/1) }", 1, "[4,2]float64"),
+            ("dynamic", "def dynamic(*[+]float64 #source) -> (*'int64'[4,2]float64 #arrays) { index:int64 = 1\n copy(*source) -> ((*arrays)/{index}) }", 3, "[4,2]float64"),
+            ("bias", "def bias(*[]float64 #source) -> (*Weights/ #weights) { vector(*source) -> ((*weights)/bias) }", 1, "[4]float64"),
+            ("parameter", "def parameter(*[+]float64 #source) -> (*[4,2]float64 #array) { copy(*source) -> (*array) }", 1, "[4,2]float64"),
+            ("local", "def local(*[+]float64 #source) -> () { array:[4,2]float64 = []\n copy(*source) -> (array) }", 2, "[4,2]float64"),
+            ("reverse", "def reverse(*[4]float64 #source) -> (*[]float64 #target) { fixed(*source) -> (*target) }", 1, "[4]float64"),
+            ("declared", "def declared(*[4]float64 #source) -> () { fixed(*source) -> (output:[]float64) }", 1, "[4]float64"),
         ] {
             compile(&mut library, source).unwrap();
             let path = format!("/lib/{name}/.text/@[2]int32:{row},1");
@@ -3589,9 +3589,9 @@ def Layer/ { weights/:Weights/={} }
             assert_eq!(visits, 2);
         }
         for source in [
-            "def mismatch(*[2,4]float64 #source) -> (*Weights/ #weights) { (*weights)/hidden_weight = matrix(*source) }",
-            "def mismatch(*[]float64 #source) -> (*Weights/ #weights) { (*weights)/hidden_weight = vector(*source) }",
-            "def mismatch(*[4]float64 #source) -> (*[]int64 #target) { *target = fixed(*source) }",
+            "def mismatch(*[2,4]float64 #source) -> (*Weights/ #weights) { matrix(*source) -> ((*weights)/hidden_weight) }",
+            "def mismatch(*[]float64 #source) -> (*Weights/ #weights) { vector(*source) -> ((*weights)/hidden_weight) }",
+            "def mismatch(*[4]float64 #source) -> (*[]int64 #target) { fixed(*source) -> (*target) }",
         ] {
             let error = compile(&mut library, source).unwrap_err();
             assert!(error.contains("cannot write"), "{error}");
@@ -3653,8 +3653,8 @@ def Layer/ { weights/:Weights/={} }
     #[test]
     fn source_reuses_inferred_path_scopes() {
         let (_store, mut library) = test_library("source-path-scope");
-        let count = "def count(*[]char/utf32 #prefix) -> (*int64 #out) { *out = kvspace/_listlen(*prefix) }";
-        let relay = "def relay(*[]char/utf32 #root) -> (*int64 #out) { *out = count(*root) }";
+        let count = "def count(*[]char/utf32 #prefix) -> (*int64 #out) { kvspace/_listlen(*prefix) -> (*out) }";
+        let relay = "def relay(*[]char/utf32 #root) -> (*int64 #out) { count(*root) -> (*out) }";
         compile(&mut library, &format!("{count}\n{relay}")).unwrap();
         for (name, source) in [("count", count), ("relay", relay)] {
             let bytes = library.get_one(&format!("/lib/{name}/.param/@[2]int32:0,-1"));
@@ -3764,8 +3764,8 @@ def Layer/ { weights/:Weights/={} }
         let (_store, mut library) = test_library("field-bindings");
         compile(&mut library, r#"def Record/ { samples:[3]int64=[3,7,8]; name:[]char/utf32="杭州" }
             def inspect(*Record/ #data) -> (*int64 #item, *int64 #length) {
-                *item = ndarray/_at((*data)/samples, 1)
-                *length = string/_len((*data)/name)
+                ndarray/_at((*data)/samples, 1) -> (*item)
+                string/_len((*data)/name) -> (*length)
             }"#).unwrap();
         for (row, field) in [(1, "samples\0[3]int64"), (2, "name\0[]char/utf32")] {
             let wire = library.get_one(&format!("/lib/inspect/.text/@[2]int32:{row},-1"));
@@ -3839,7 +3839,7 @@ def Layer/ { weights/:Weights/={} }
             assert_eq!(library.get_one("/lib/make/.text/@[2]int32:2,1"), original);
             assert_eq!(kvkind::body(&library.get_one("/lib/make/.src")), source.as_bytes());
         }
-        let conflict = "def make() -> () { p/:Point/={}\np/:Box/ = struct/_new() }";
+        let conflict = "def make() -> () { p/:Point/={}\nstruct/_new() -> (p/:Box/) }";
         assert!(compile(&mut library, conflict).unwrap_err().contains("不能改为"));
         let mismatch = source.replace("x=*x", "x=flag()");
         assert!(compile(&mut library, &mismatch).unwrap_err().contains("*out/point/x: TypeError"));
@@ -3871,7 +3871,7 @@ def Layer/ { weights/:Weights/={} }
         let (_store, mut kv) = test_library("dot");
         compile(
             &mut kv,
-            "lib t/ {\ndef main() -> () {\ny:int64 = _foo.bar(\"x\")\nw:int64 = _baz(\"z\")\n}\n}\n",
+            "lib t/ {\ndef main() -> () {\n_foo.bar(\"x\") -> (y:int64)\n_baz(\"z\") -> (w:int64)\n}\n}\n",
         )
         .unwrap();
         assert_eq!(

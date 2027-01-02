@@ -26,25 +26,25 @@ def prime_sieve(*int64 #limit) -> (*[__SCALE__]int64 #primes, *int64 #total) {
 		if (accepted == 1) {
 			(*primes)[count] = candidate
 		}
-		(candidate, count) = advance_candidate(accepted)
+		advance_candidate(accepted) -> (candidate, count)
 	}
 	*total = count
 }
 
 def test() -> () {
 	primes:[__SCALE__]int64 = []
-	t0:int64 = time/_now()
-	(primes, count:int64) = prime_sieve(__SCALE__)
-	t1:int64 = time/_now()
+	time/_now() -> (t0:int64)
+	prime_sieve(__SCALE__) -> (primes, count:int64)
+	time/_now() -> (t1:int64)
 	ns:int64 = t1 - t0
-	println("primes up to", __SCALE__)
+	println("primes up to", __SCALE__) -> ()
 	index:int64 = 0
 	while (index < count) {
 		prime:int64 = primes[index]
-		println("  prime:", prime)
+		println("  prime:", prime) -> ()
 		index = index + 1
 	}
-	println("total primes up to", __SCALE__, "=", count)
-	println("__bench_ns:", ns)
-	println("__bench_input: N=__SCALE__")
+	println("total primes up to", __SCALE__, "=", count) -> ()
+	println("__bench_ns:", ns) -> ()
+	println("__bench_input: N=__SCALE__") -> ()
 }

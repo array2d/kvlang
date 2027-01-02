@@ -24,12 +24,12 @@ def inorder(*Tree/ #tree, *int64 #root) -> () {
 		}
 		size = size - 1
 		current = stack/{size}
-		println((*tree)/values/{current})
+		println((*tree)/values/{current}) -> ()
 		current = (*tree)/right/{current}
 	}
 }
 
 def test() -> () {
 	tree/:Tree/ = {values/={0,1,2,3}, left/={0,2,0,0}, right/={0,3,0,0}}
-	inorder(tree/, 1)
+	inorder(tree/, 1) -> ()
 }

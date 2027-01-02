@@ -4,8 +4,8 @@ lib arguments/ {
         *options/ = {}
         *positional/ = {}
         *diagnostic = ""
-        count:int64 = kvspace/_listlen(*arguments/)
-        definitioncount:int64 = kvspace/_listlen(*definitions/)
+        kvspace/_listlen(*arguments/) -> (count:int64)
+        kvspace/_listlen(*definitions/) -> (definitioncount:int64)
         index:int64 = 0
         position:int64 = 0
         positionalonly:bool = false
@@ -21,13 +21,13 @@ lib arguments/ {
                 positionalonly = true
                 continue
             }
-            (name:[]char/utf32, value:[]char/utf32, attached:bool) = string/cut(argument, "=")
+            string/cut(argument, "=") -> (name:[]char/utf32, value:[]char/utf32, attached:bool)
             valuedname:[]char/utf32 = name + "="
             option:int64 = 0
             requiresvalue:bool = false
             while (option < definitioncount) {
                 definition:[]char/utf32 = (*definitions)/{option}
-                requiresvalue = string/eq(definition, valuedname)
+                string/eq(definition, valuedname) -> (requiresvalue)
                 if (requiresvalue || string/eq(definition, name)) { break }
                 option = option + 1
             }

@@ -1,4 +1,3 @@
-
 use std::fmt;
 
 use super::scanner::Pos;
@@ -378,6 +377,10 @@ impl Expr {
         }
     }
 
+    pub fn explicit_call(&self) -> bool {
+        self.call_kind != CallKind::Syntax || matches!(self.op.as_str(), ABSOLUTE_STACK_KEY_OP | SET_LANGTYPE_OP)
+    }
+
     pub fn is_leaf(&self) -> bool {
         self.op.is_empty()
     }
@@ -636,17 +639,14 @@ impl Instruction {
     }
 
     fn join_typed_writes(&self) -> String {
-        let mut names = self.writes.iter().enumerate().map(|(index, key)| {
+        let names = self.writes.iter().enumerate().map(|(index, key)| {
             let name = write_name(key);
             match self.write_types.get(index) {
                 Some(kind) if !kind.is_empty() => typed_name(&name, kind),
                 _ => name,
             }
         });
-        match self.writes.len() {
-            1 => names.next().unwrap(),
-            _ => format!("({})", names.collect::<Vec<_>>().join(", ")),
-        }
+        names.collect::<Vec<_>>().join(", ")
     }
 }
 
@@ -658,6 +658,9 @@ fn subscript(base: &str, indices: &[Expr]) -> String {
 impl fmt::Display for Instruction {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let Some(value) = &self.expr else { return Ok(()) };
+        if value.explicit_call() {
+            return write!(f, "{value} -> ({})", self.join_typed_writes());
+        }
         if self.writes.is_empty() {
             return value.fmt(f);
         }
@@ -684,7 +687,7 @@ impl fmt::Display for IfStmt {
         let cond = self
             .cond
             .as_ref()
-            .map(|c| c.to_string())
+            .and_then(|c| c.expr.as_ref()).map(Expr::to_string)
             .unwrap_or_default();
         let mut r = format!("if ({cond}) {{\n");
         for st in &self.then_ {
@@ -733,7 +736,7 @@ impl fmt::Display for WhileStmt {
         let cond = self
             .cond
             .as_ref()
-            .map(|c| c.to_string())
+            .and_then(|c| c.expr.as_ref()).map(Expr::to_string)
             .unwrap_or_default();
         let mut r = format!("while ({cond}) {{\n");
         for st in &self.body {
@@ -939,7 +942,7 @@ fn format_body(sb: &mut String, stmts: &[Stmt], indent: &str) {
                 sb.push_str("}\n");
             }
             Stmt::If(s) => {
-                let cond = s.cond.as_ref().map(|c| c.to_string()).unwrap_or_default();
+                let cond = s.cond.as_ref().and_then(|c| c.expr.as_ref()).map(Expr::to_string).unwrap_or_default();
                 sb.push_str(indent);
                 sb.push_str(&format!("if ({cond}) {{\n"));
                 format_body(sb, &s.then_, &child);
@@ -959,7 +962,7 @@ fn format_body(sb: &mut String, stmts: &[Stmt], indent: &str) {
                 sb.push_str("}\n");
             }
             Stmt::While(s) => {
-                let cond = s.cond.as_ref().map(|c| c.to_string()).unwrap_or_default();
+                let cond = s.cond.as_ref().and_then(|c| c.expr.as_ref()).map(Expr::to_string).unwrap_or_default();
                 sb.push_str(indent);
                 sb.push_str(&format!("while ({cond}) {{\n"));
                 format_body(sb, &s.body, &child);

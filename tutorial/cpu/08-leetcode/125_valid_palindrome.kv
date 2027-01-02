@@ -6,7 +6,7 @@
 // 用整数数组模拟字符串，1='a', 2='b', etc.
 def is_pal() -> () {
 	s:[]int64 = [1, 2, 1]
-	n:int64 = ndarray/_numel(s)
+	ndarray/_numel(s) -> (n:int64)
 	l:int64 = 0
 	r:int64 = n - 1
 	ok:int64 = 1
@@ -23,12 +23,12 @@ def is_pal() -> () {
 			l:int64 = n
 		}
 	}
-	println(ok)
+	println(ok) -> ()
 }
 
 def not_pal() -> () {
 	s:[]int64 = [1, 2]
-	n:int64 = ndarray/_numel(s)
+	ndarray/_numel(s) -> (n:int64)
 	l:int64 = 0
 	r:int64 = n - 1
 	ok:int64 = 1
@@ -45,11 +45,11 @@ def not_pal() -> () {
 			l = n
 		}
 	}
-	println(ok)
+	println(ok) -> ()
 }
 
 def test() -> () {
 
-	is_pal()
-	not_pal()
+	is_pal() -> ()
+	not_pal() -> ()
 }

@@ -30,8 +30,8 @@ def divide(*int64 #dividend, *int64 #divisor) -> (*int64 #result) {
 }
 
 def test() -> () {
-	r1:int64 = divide(10, 3)
-	println(r1)
-	r2:int64 = divide(7, -3)
-	println(r2)
+	divide(10, 3) -> (r1:int64)
+	println(r1) -> ()
+	divide(7, -3) -> (r2:int64)
+	println(r2) -> ()
 }

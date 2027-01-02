@@ -7,7 +7,7 @@
 //   10
 //   10
 def sum(*[]int64 #arr) -> (*int64 #acc) {
-	n:int64 = ndarray/_numel(*arr)
+	ndarray/_numel(*arr) -> (n:int64)
 	*acc = 0  // 显式初始化累加器（strict null：write parm 首读为 null，拒绝 null 算术）
 	i:int64 = 0
 	while (i < n) {
@@ -17,20 +17,20 @@ def sum(*[]int64 #arr) -> (*int64 #acc) {
 }
 
 def rsum(*[]int64 #arr, *int64 #i, *int64 #acc) -> (*int64 #r) {
-	n:int64 = ndarray/_numel(*arr)
+	ndarray/_numel(*arr) -> (n:int64)
 
 	if (*i >= n) {
 		*r = *acc
 	} else {
-		*r = rsum(*arr, *i + 1, *acc + (*arr)[*i])
+		rsum(*arr, *i + 1, *acc + (*arr)[*i]) -> (*r)
 	}
 }
 
 def test() -> () {
 	a1:[]int64 = [1, 2, 3, 4]
-	s1:int64 = sum(a1)
-	println(s1)
+	sum(a1) -> (s1:int64)
+	println(s1) -> ()
 	a2:[]int64 = [1, 2, 3, 4]
-	s2:int64 = rsum(a2, 0, 0)
-	println(s2)
+	rsum(a2, 0, 0) -> (s2:int64)
+	println(s2) -> ()
 }

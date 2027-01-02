@@ -22,20 +22,20 @@
 def test(*int64 #present) -> () {
 	x:int64 = 0
 	eq0:bool = x == None
-	println("zero eq", eq0)
+	println("zero eq", eq0) -> ()
 	ne0:bool = x != None
-	println("zero neq", ne0)
+	println("zero neq", ne0) -> ()
 
 	/* 缺失 key 判空：目标是**带声明的**绝对 key（`/never_written:int64`），
 	 * 这样另一侧有具体类型可判；`missing = /x` 这种无声明形态是 type-from-target
 	 * 的另一个缺口，不混进本条。 */
-	println("present eq", *present == None)
-	println("present neq", *present != None)
+	println("present eq", *present == None) -> ()
+	println("present neq", *present != None) -> ()
 
 	p:*int64 = None
-	println("nullptr eq", p == None)
-	println("nullptr neq", p != None)
+	println("nullptr eq", p == None) -> ()
+	println("nullptr neq", p != None) -> ()
 }
 
 /never_written:int64 = 0
-test(/never_written)
+test(/never_written) -> ()

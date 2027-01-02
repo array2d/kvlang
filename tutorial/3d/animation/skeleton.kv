@@ -7,7 +7,7 @@ lib dance/ {
     }
 
     def turn(*skeleton/Topology/ #character, *float64 #seconds, [2,3,4]float64 /movement/turn) -> (*skeleton/Pose/ #pose) {
-        *pose/ = skeleton/pose(*character/, /movement/turn, 1.0, *seconds)
+        skeleton/pose(*character/, /movement/turn, 1.0, *seconds) -> (*pose/)
     }
 
     def dancer() -> (*skeleton/Topology/ #character) {
@@ -15,7 +15,7 @@ lib dance/ {
         offsets:[]float64 = [0.0, 0.0, 1.0,   1.0, 0.0, 0.0,   0.5, 0.0, 0.0]
         rotations:[]float64 = [0.0, 0.0, 0.0, 1.0,   0.0, 0.0, 0.0, 1.0,   0.0, 0.0, 0.0, 1.0]
         joints:[]int64 = [0, 1]
-        *character/ = skeleton/bind(parents, offsets, rotations, joints)
+        skeleton/bind(parents, offsets, rotations, joints) -> (*character/)
     }
 
     def automaton() -> (*skeleton/Topology/ #character) {
@@ -26,19 +26,19 @@ lib dance/ {
             0.0, 1.0, 0.0, 0.0,   0.0, 0.0, 0.0, 1.0
         ]
         joints:[]int64 = [0, 2]
-        *character/ = skeleton/bind(parents, offsets, rotations, joints)
+        skeleton/bind(parents, offsets, rotations, joints) -> (*character/)
     }
 
     def perform([2,3,4]float64 /movement/turn) -> (*skeleton/Pose/ #first, *skeleton/Pose/ #second) {
-        dancer/:skeleton/Topology/ = dance/dancer()
-        automaton/:skeleton/Topology/ = dance/automaton()
-        *first/ = dance/turn(dancer/, 0.5, /movement/turn)
-        *second/ = dance/turn(automaton/, 0.5, /movement/turn)
+        dance/dancer() -> (dancer/:skeleton/Topology/)
+        dance/automaton() -> (automaton/:skeleton/Topology/)
+        dance/turn(dancer/, 0.5, /movement/turn) -> (*first/)
+        dance/turn(automaton/, 0.5, /movement/turn) -> (*second/)
     }
 
     def compare([2,3,4]float64 /movement/turn) -> () {
-        (first/:skeleton/Pose/, second/:skeleton/Pose/) = dance/perform(/movement/turn)
-        stdio/_printf("dancer %.2f %.2f %.2f\n", first/coordinates[6], first/coordinates[7], first/coordinates[8])
-        stdio/_printf("automaton %.2f %.2f %.2f\n", second/coordinates[9], second/coordinates[10], second/coordinates[11])
+        dance/perform(/movement/turn) -> (first/:skeleton/Pose/, second/:skeleton/Pose/)
+        stdio/_printf("dancer %.2f %.2f %.2f\n", first/coordinates[6], first/coordinates[7], first/coordinates[8]) -> ()
+        stdio/_printf("automaton %.2f %.2f %.2f\n", second/coordinates[9], second/coordinates[10], second/coordinates[11]) -> ()
     }
 }

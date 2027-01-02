@@ -5,7 +5,7 @@
 def two_sum_ii() -> () {
 	a:[]int64 = [2, 7, 11, 15]
 	target:int64 = 9
-	n:int64 = ndarray/_numel(a)
+	ndarray/_numel(a) -> (n:int64)
 	l:int64 = 0
 	r:int64 = n - 1
 	while (l < r) {
@@ -17,7 +17,7 @@ def two_sum_ii() -> () {
 		if (hit) {
 			i1:int64 = l + 1
 			i2:int64 = r + 1
-			println("[", i1, ",", i2, "]")
+			println("[", i1, ",", i2, "]") -> ()
 			l = n
 		} else {
 			lt:bool = s < target
@@ -33,5 +33,5 @@ def two_sum_ii() -> () {
 
 def test() -> () {
 
-	two_sum_ii()
+	two_sum_ii() -> ()
 }

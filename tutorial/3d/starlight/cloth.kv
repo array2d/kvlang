@@ -26,17 +26,17 @@ lib starlight/ {
                 ascent:float64 = 60.0 × ((*motion)[frame,3] - (*motion)[before,3])
                 turn:float64 = -0.093 × length × rotation
                 centrifugal:float64 = 0.23 × length × rotation × rotation ÷ (18.0 + rotation × rotation)
-                updraft:float64 = animation/gesture((*motion)[frame,0], 16.68, 17.77, 18.81)
+                animation/gesture((*motion)[frame,0], 16.68, 17.77, 18.81) -> (updraft:float64)
                 centrifugal = centrifugal + 0.048 × length × updraft
                 pressure:float64 = flexibility × (0.039 × (*motion)[frame,22] - 0.043 × travel)
                 lift:float64 = flexibility × (0.078 × (*motion)[frame,29] - 0.049 × ascent)
-                (twist, angular) = animation/spring(turn, frequency, 1.3, 60.0)
-                (flare, radial) = animation/spring(centrifugal, frequency, 1.15, 60.0)
-                (lateral, wind) = animation/spring(pressure, frequency, 1.10, 60.0)
-                (billow, rise) = animation/spring(lift, frequency, 1.11, 60.0)
+                animation/spring(turn, frequency, 1.3, 60.0) -> (twist, angular)
+                animation/spring(centrifugal, frequency, 1.15, 60.0) -> (flare, radial)
+                animation/spring(pressure, frequency, 1.10, 60.0) -> (lateral, wind)
+                animation/spring(lift, frequency, 1.11, 60.0) -> (billow, rise)
                 softness:float64 = 9.6 + 5.0 × length
-                (chiffon, drifting) = animation/spring(turn - twist, softness, 0.97, 60.0)
-                (lace, floating) = animation/spring(lift + 0.08 × radial, softness, 0.84, 60.0)
+                animation/spring(turn - twist, softness, 0.97, 60.0) -> (chiffon, drifting)
+                animation/spring(lift + 0.08 × radial, softness, 0.84, 60.0) -> (lace, floating)
                 (*rings)[frame,row,0] = twist
                 (*rings)[frame,row,1] = flare
                 (*rings)[frame,row,2] = lateral

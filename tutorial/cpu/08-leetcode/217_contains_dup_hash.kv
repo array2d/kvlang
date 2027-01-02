@@ -4,7 +4,7 @@
 //   true
 //   false
 def has_dup(*[]int64 #a) -> () {
-	n:int64 = ndarray/_numel(*a)
+	ndarray/_numel(*a) -> (n:int64)
 	seen/:'int64'int64 = {}
 	found:bool = false
 	i:int64 = 0
@@ -23,16 +23,16 @@ def has_dup(*[]int64 #a) -> () {
 	f:bool = found
 
 	if (f) {
-		println("true")
+		println("true") -> ()
 	} else {
-		println("false")
+		println("false") -> ()
 	}
 }
 
 def no_dup() -> () {
 	a:[]int64 = [1, 2, 3, 4]
 	seen/:'int64'int64 = {}
-	n:int64 = ndarray/_numel(a)
+	ndarray/_numel(a) -> (n:int64)
 	found:bool = false
 	i:int64 = 0
 	while (i < n) {
@@ -50,14 +50,14 @@ def no_dup() -> () {
 	f:bool = found
 
 	if (f) {
-		println("true")
+		println("true") -> ()
 	} else {
-		println("false")
+		println("false") -> ()
 	}
 }
 
 def test() -> () {
 	a1:[]int64 = [1, 2, 3, 1]
-	has_dup(a1)
-	no_dup()
+	has_dup(a1) -> ()
+	no_dup() -> ()
 }

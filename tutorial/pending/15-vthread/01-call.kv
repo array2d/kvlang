@@ -6,12 +6,12 @@
 //   hello from dynamic call
 //   after call
 def greet() -> () {
-	println("hello from dynamic call")
+	println("hello from dynamic call") -> ()
 }
 
 def test() -> () {
-	println("before call")
+	println("before call") -> ()
 	name:[]char/utf32 = "greet"
-	vthread/_call(name)
-	println("after call")
+	vthread/_call(name) -> ()
+	println("after call") -> ()
 }

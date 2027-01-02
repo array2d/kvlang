@@ -55,7 +55,7 @@ fn read_constraint_is_not_a_value_type() {
         "def f() -> () { x:[]bit = 1 }",
         "def f() -> () { x:[64]bit = [1] }",
         "def f(*[]bit #x) -> () { n:int64 = *x + 1 }",
-        "def f(*[]bit #x) -> () { n:int64 = ndarray/_at(*x, 0) }",
+        "def f(*[]bit #x) -> () { ndarray/_at(*x, 0) -> (n:int64) }",
         "def f(*[]bit #x) -> () { *x = 1 }",
     ] {
         assert!(compile(&mut store, declaration).is_err(), "{declaration}");
@@ -101,7 +101,7 @@ fn bit_width_counts_encoded_bits_and_acceptance_is_directional() {
     ].into_iter().enumerate() {
         let suffix = if actual.starts_with('\'') || actual == "map" { "/" } else { "" };
         let source = format!("def read{index}(*{expected} #v) -> () {{}}\n\
-            def pass{index}(*{actual} #x) -> () {{ read{index}(*x{suffix}) }}");
+            def pass{index}(*{actual} #x) -> () {{ read{index}(*x{suffix}) -> () }}");
         let result = compile(&mut store, &source);
         assert_eq!(result.is_ok(), ok, "{source}\n{result:?}");
     }
@@ -127,17 +127,14 @@ fn named_types_survive_layout_and_file_boundaries() {
         assert_eq!(kvkind::body(&wire), b"\0[8]bit\0");
     }
     let mut store = Kv::conn(&directory.dsn());
-    compile(&mut store, "def octet(*uint8 #value) -> () {}\n def read_sample(*sample #v) -> () {}\n\
-        def eight(*[8]bit #value) -> () {}\n\
-        def input(*audio/amplitude #sample, *[2]float4/e2m1 #pair) -> () {\n\
-            read_sample(*sample)\n eight(*sample)\n eight(*pair)\n}").unwrap();
+    compile(&mut store, "def octet(*uint8 #value) -> () {}\n def read_sample(*sample #v) -> () {}\ndef eight(*[8]bit #value) -> () {}\ndef input(*audio/amplitude #sample, *[2]float4/e2m1 #pair) -> () {\nread_sample(*sample) -> ()\n eight(*sample) -> ()\n eight(*pair) -> ()\n}").unwrap();
     let listing = kvlanglayout::printlib(&mut store, "/lib/");
     assert!(listing.contains("def audio/amplitude sample"), "{listing}");
     for invalid in [
-        "def bad(*uint8 #x) -> () { input(*x, *x) }",
-        "def bad(*sample #x) -> () { octet(*x) }",
-        "def bad(*float4/e2m1 #x) -> () { octet(*x) }",
-        "def bad(*[8]bit #x) -> () { octet(*x) }",
+        "def bad(*uint8 #x) -> () { input(*x, *x) -> () }",
+        "def bad(*sample #x) -> () { octet(*x) -> () }",
+        "def bad(*float4/e2m1 #x) -> () { octet(*x) -> () }",
+        "def bad(*[8]bit #x) -> () { octet(*x) -> () }",
         "def bad(*sample #x) -> () { n:int64 = *x + 1 }",
         "def sample int64",
     ] {
@@ -158,7 +155,7 @@ fn reject_invalid_trees_before_publication() {
         "def A uint8|int8", "def A *int64", "def A [1]uint8", "def A []char/utf8",
         "def A uint8\ndef A uint8", "def A uint8\ndef A() -> () {}",
         "def uint8 int64", "def bit int64", "def _A int64", "lib char/ { def utf8 uint8 }", "def typedpath uint8",
-        "def A B\ndef B uint8\ndef use() -> () { A() }",
+        "def A B\ndef B uint8\ndef use() -> () { A() -> () }",
     ] {
         assert!(compile(&mut store, source).is_err(), "{source}");
         for name in ["A", "B", "C", "uint8", "bit", "_A"] {
@@ -176,12 +173,11 @@ fn validate_the_complete_tree_before_writing_definitions() {
     assert!(store.get_one("/lib/value0").is_empty());
     source.push_str("def value1024 bool\ndef second value512");
     compile(&mut store, &source).unwrap();
-    compile(&mut store, "def one(*[8]bit #v) -> () {}\n\
-        def pass(*value0 #x, *second #y) -> () { one(*x)\n one(*y) }").unwrap();
+    compile(&mut store, "def one(*[8]bit #v) -> () {}\ndef pass(*value0 #x, *second #y) -> () { one(*x) -> ()\n one(*y) -> () }").unwrap();
     for conflict in ["def one int64", "def value0() -> () {}", "def second/ { x:int64 }"] {
         assert!(compile(&mut store, conflict).is_err(), "{conflict}");
     }
-    compile(&mut store, "lib value0/ { def read(*value0 #v) -> () { one(*v) } }").unwrap();
+    compile(&mut store, "lib value0/ { def read(*value0 #v) -> () { one(*v) -> () } }").unwrap();
     let listing = kvlanglayout::printlib(&mut store, "/lib/");
     assert!(listing.contains("def value0 value1"));
     assert!(listing.contains("value0/read/"));
@@ -217,20 +213,14 @@ fn typed_arrays_keep_their_element_name_and_storage() {
 fn only_read_parameters_accept_a_descendant() {
     let directory = TempDirectory::new("inherited_reads");
     let mut store = library(&directory);
-    compile(&mut store, "def duration int64\ndef milliseconds duration\n\
-        def read_duration(*duration #input) -> () {}\n\
-        def write_integer() -> (*int64 #result) {}\n\
-        def update_integer() -> (*int64 #result) { *result = *result + 1 }\n\
-        def write_duration() -> (*duration #result) {}\n\
-        def Record/ { number:int64\n elapsed:milliseconds\n }\n\
-        def valid(*Record/ #r) -> () { read_duration((*r)/elapsed) }").unwrap();
+    compile(&mut store, "def duration int64\ndef milliseconds duration\ndef read_duration(*duration #input) -> () {}\ndef write_integer() -> (*int64 #result) {}\ndef update_integer() -> (*int64 #result) { *result = *result + 1 }\ndef write_duration() -> (*duration #result) {}\ndef Record/ { number:int64\n elapsed:milliseconds\n }\ndef valid(*Record/ #r) -> () { read_duration((*r)/elapsed) -> () }").unwrap();
     for statement in [
-        "read_duration(r/number)",
-        "r/elapsed = write_integer()",
-        "r/elapsed = update_integer()",
-        "r/number = write_duration()",
-        "count:int64 = xvalue/_bodylen(r/)",
-        "name:[]char/utf8 = xvalue/_langtype(r/)",
+        "read_duration(r/number) -> ()",
+        "write_integer() -> (r/elapsed)",
+        "update_integer() -> (r/elapsed)",
+        "write_duration() -> (r/number)",
+        "xvalue/_bodylen(r/) -> (count:int64)",
+        "xvalue/_langtype(r/) -> (name:[]char/utf8)",
     ] {
         let source = format!("def bad() -> () {{ r/:Record/ = {{}}\n {statement} }}");
         let error = compile(&mut store, &source).unwrap_err();
@@ -242,13 +232,10 @@ fn only_read_parameters_accept_a_descendant() {
 fn packed_elements_require_a_count_to_prove_the_last_byte() {
     let directory = TempDirectory::new("packed_shape");
     let mut store = library(&directory);
-    compile(&mut store, "def float4/e2m1 [4]bit\n\
-        def Weights/ { value:float4/e2m1\n three:[3]float4/e2m1\n four:[4]float4/e2m1 }\n\
-        def twelve(*[12]bit #value) -> () {}\n\
-        def read(*Weights/ #w) -> () { twelve((*w)/three) }").unwrap();
+    compile(&mut store, "def float4/e2m1 [4]bit\ndef Weights/ { value:float4/e2m1\n three:[3]float4/e2m1\n four:[4]float4/e2m1 }\ndef twelve(*[12]bit #value) -> () {}\ndef read(*Weights/ #w) -> () { twelve((*w)/three) -> () }").unwrap();
     assert_eq!(kvkind::body(&store.get_one("/lib/Weights/value")), &[0]);
     assert!(kvkind::body(&store.get_one("/lib/Weights/three")).is_empty());
-    assert!(compile(&mut store, "def bad(*Weights/ #w) -> () { twelve((*w)/four) }").is_err());
+    assert!(compile(&mut store, "def bad(*Weights/ #w) -> () { twelve((*w)/four) -> () }").is_err());
 }
 
 #[test]
@@ -284,7 +271,7 @@ fn array_parameters_require_all_possible_shapes_to_fit() {
         ("[]", "[.]", true),
     ].into_iter().enumerate() {
         let program = format!("def take{index}(*{expected}weight #x) -> () {{}}\n\
-            def send{index}(*{actual}weight #x) -> () {{ take{index}(*x) }}");
+            def send{index}(*{actual}weight #x) -> () {{ take{index}(*x) -> () }}");
         let result = compile(&mut store, &program);
         assert_eq!(result.is_ok(), accepted, "{program}\n{result:?}");
     }
@@ -301,15 +288,15 @@ fn array_writes_select_one_result_shape_without_narrowing_the_local() {
         support::declare(&mut store, source.lines().next().unwrap().strip_prefix("// ").unwrap());
     }
     compile(&mut store, "def load(*[]uint8 #bytes) -> () {
-        data:[+]float64 = ndarray/_reinterpret(*bytes)
-        data = ndarray/_reshape(2, 2)
+        ndarray/_reinterpret(*bytes) -> (data:[+]float64)
+        ndarray/_reshape(2, 2) -> (data)
     }").unwrap();
     for (row, kind) in [(1, "[]float64"), (2, "[+]float64")] {
         let cell = store.get_one(&format!("/lib/load/.text/@[2]int32:{row},1"));
         assert_eq!(kvkind::write_slot_name(&cell), ("data".into(), kind.into()));
     }
     for kind in ["[2,2]float64", "[+]float32"] {
-        let source = format!("def bad(*[]uint8 #bytes) -> () {{ data:{kind} = ndarray/_reinterpret(*bytes) }}");
+        let source = format!("def bad(*[]uint8 #bytes) -> () {{ ndarray/_reinterpret(*bytes) -> (data:{kind}) }}");
         assert!(compile(&mut store, &source).unwrap_err().contains("cannot write"));
     }
 }
@@ -344,7 +331,7 @@ fn local_scalars_require_explicit_initialization_at_declaration() {
         values:[3]float4/e2m1
         scalar:float4/e2m1 = 0.0
         number:int64 = 0
-        bytes:int64 = xvalue/_bodylen(scalar)
+        xvalue/_bodylen(scalar) -> (bytes:int64)
     }").unwrap();
     for (key, bytes) in [
         ("/lib/Record/n", 8), ("/lib/Record/value", 1),
@@ -384,7 +371,7 @@ fn floating_point_literals_are_numeric_and_arrays_pack_low_bits_first() {
         def literals() -> () {
             x:float4/e2m1 = -1.0
             y:[3]Weight = [1.0,-1.0,2.0]
-            z:float8/e4m3 = _copy(56.0)
+            _copy(56.0) -> (z:float8/e4m3)
             h:float16 = 1.0
             b:bfloat16 = 1.0
         }").unwrap();
@@ -403,7 +390,7 @@ fn floating_point_literals_are_numeric_and_arrays_pack_low_bits_first() {
     }
     for (source, target) in [("uint8 = 2", "float4/e2m1"), ("float4/e2m1 = 1.0", "uint8"),
                              ("[2]Weight = [1.0,2.0]", "uint8")] {
-        let program = format!("def bad() -> () {{ x:{source}\n x:{target} = xvalue/_setlangtype() }}");
+        let program = format!("def bad() -> () {{ x:{source}\n xvalue/_setlangtype() -> (x:{target}) }}");
         assert!(compile(&mut store, &program).unwrap_err().contains("编码位宽"), "{program}");
     }
     for invalid in [
@@ -428,15 +415,15 @@ fn copy_binds_one_concrete_type() {
         def Flag bool
         def encode() -> () {
             x:float8/e4m3 = 1.0
-            y:float8/e4m3 = _copy(x)
+            _copy(x) -> (y:float8/e4m3)
             z:Weight = -2.0
             probability:Probability = 0.5
             flag:Flag = true
             bytes:[2]Weight = [1.0, -2.0]
             other:[2]Weight = bytes
-            pointer:*Weight = vthread/_abskey(z)
-            same:Weight = _copy(*pointer)
-            z = _copy(1.0)
+            vthread/_abskey(z) -> (pointer:*Weight)
+            _copy(*pointer) -> (same:Weight)
+            _copy(1.0) -> (z)
         }").unwrap();
     for (row, kind, body) in [
         (1, "float8/e4m3", vec![56]), (3, "Weight", vec![192]),
@@ -450,13 +437,13 @@ fn copy_binds_one_concrete_type() {
     for statement in [
         "x:Weight = -1", "x:Weight = 256", "x:Weight = 56", "x:Weight = 449.0", "x:Probability = 1",
         "x:Flag = 1", "x:Weight = true", "x:[2]Weight = [1,256]",
-        "b:uint8 = _copy(a)", "b:Weight = _copy(a)", "b:float8/e5m2 = _copy(a)",
+        "_copy(a) -> (b:uint8)", "_copy(a) -> (b:Weight)", "_copy(a) -> (b:float8/e5m2)",
         "b:uint8 = a", "b:Weight = a", "b:float8/e5m2 = a",
-        "raw:uint8 = 56\n b:float8/e4m3 = raw", "raw:uint8 = 56\n b:float8/e4m3 = _copy(raw)",
-        "b:float64 = _copy(1)", "a = _copy(a)",
-        "a:uint8 = 56", "if (true) { a:uint8 = 56 }", "a:uint8 = _copy(56)",
-        "raw:uint8 = 56\n a = _copy(raw)", "raw:uint8 = 56\n a = raw",
-        "pointer:*float8/e4m3 = vthread/_abskey(a)\n other:*float8/e4m3 = _copy(pointer)",
+        "raw:uint8 = 56\n b:float8/e4m3 = raw", "raw:uint8 = 56\n _copy(raw) -> (b:float8/e4m3)",
+        "_copy(1) -> (b:float64)", "_copy(a) -> (a)",
+        "a:uint8 = 56", "if (true) { a:uint8 = 56 }", "_copy(56) -> (a:uint8)",
+        "raw:uint8 = 56\n _copy(raw) -> (a)", "raw:uint8 = 56\n a = raw",
+        "vthread/_abskey(a) -> (pointer:*float8/e4m3)\n _copy(pointer) -> (other:*float8/e4m3)",
     ] {
         let program = format!("def bad() -> () {{ a:float8/e4m3 = 1.0\n {statement} }}");
         assert!(compile(&mut store, &program).is_err(), "{statement}");
@@ -479,25 +466,25 @@ fn reinterpretation_preserves_one_local_key_across_type_changes() {
         def float8/e5m2 [8]bit
         def convert() -> () {
             x:int64 = 4607182418800017408
-            x:float64 = xvalue/_setlangtype()
-            floating:float64 = _copy(x)
-            x:int64 = xvalue/_setlangtype()
-            bits:int64 = _copy(x)
+            xvalue/_setlangtype() -> (x:float64)
+            _copy(x) -> (floating:float64)
+            xvalue/_setlangtype() -> (x:int64)
+            _copy(x) -> (bits:int64)
             y:uint8 = 56
-            y:float8/e4m3 = xvalue/_setlangtype()
-            y:float8/e5m2 = xvalue/_setlangtype()
-            y:uint8 = xvalue/_setlangtype()
+            xvalue/_setlangtype() -> (y:float8/e4m3)
+            xvalue/_setlangtype() -> (y:float8/e5m2)
+            xvalue/_setlangtype() -> (y:uint8)
             matrix:[2,2]int64 = [1,2,3,4]
-            matrix:[+]float64 = xvalue/_setlangtype()
+            xvalue/_setlangtype() -> (matrix:[+]float64)
             vector:[]int64 = [0,0,0]
-            vector:[]float64 = xvalue/_setlangtype()
-            pointer:*[3]float64 = vthread/_abskey(vector)
+            xvalue/_setlangtype() -> (vector:[]float64)
+            vthread/_abskey(vector) -> (pointer:*[3]float64)
             x‥type2:int64 = 8
-            x:float64 = xvalue/_setlangtype()
-            independent:int64 = _copy(x‥type2)
+            xvalue/_setlangtype() -> (x:float64)
+            _copy(x‥type2) -> (independent:int64)
             flag:bool = true
-            flag:uint8 = xvalue/_setlangtype()
-            flag:bool = xvalue/_setlangtype()
+            xvalue/_setlangtype() -> (flag:uint8)
+            xvalue/_setlangtype() -> (flag:bool)
         }").unwrap();
     for (row, column, expected) in [
         (1, 1, "x\0int64"), (2, 0, "xvalue/_setlangtype"), (2, 1, "x\0float64"),
@@ -514,23 +501,23 @@ fn reinterpretation_preserves_one_local_key_across_type_changes() {
         n:int64 = 0
         other:float64 = 1.0
         if (*condition) {
-            n:float64 = xvalue/_setlangtype()
-            other:int64 = xvalue/_setlangtype()
+            xvalue/_setlangtype() -> (n:float64)
+            xvalue/_setlangtype() -> (other:int64)
         } else {
-            other:int64 = xvalue/_setlangtype()
-            n:float64 = xvalue/_setlangtype()
+            xvalue/_setlangtype() -> (other:int64)
+            xvalue/_setlangtype() -> (n:float64)
         }
-        result:float64 = _copy(n)
-        bits:int64 = _copy(other)
+        _copy(n) -> (result:float64)
+        _copy(other) -> (bits:int64)
     }").unwrap();
     compile(&mut store, "def repeat(*bool #condition) -> () {
         n:int64 = 0
         while (*condition) {
-            n:float64 = xvalue/_setlangtype()
-            result:float64 = _copy(n)
-            n:int64 = xvalue/_setlangtype()
+            xvalue/_setlangtype() -> (n:float64)
+            _copy(n) -> (result:float64)
+            xvalue/_setlangtype() -> (n:int64)
         }
-        bits:int64 = _copy(n)
+        _copy(n) -> (bits:int64)
     }").unwrap();
 }
 
@@ -540,35 +527,35 @@ fn reinterpretation_requires_exclusive_ownership_and_identical_storage() {
     let mut store = library(&directory);
     compile(&mut store, "def increment() -> (*int64 #number) { *number = *number + 1 }").unwrap();
     for statement in [
-        "missing:float64 = xvalue/_setlangtype()",
-        "other:int64 = increment()\n other:float64 = xvalue/_setlangtype()",
-        "other:[2]int64 = ndarray/_set(0,1)\n other:[2]float64 = xvalue/_setlangtype()",
-        "if (true) { x:float64 = xvalue/_setlangtype() }\n out:int64 = _copy(x)",
-        "if (false) { y:int64 = 0 }\n y:float64 = xvalue/_setlangtype()",
-        "x:float64 = xvalue/_setlangtype()\n p:*int64 = vthread/_abskey(x)",
-        "x:float64 = xvalue/_setlangtype()\n y:int64 = x + 1",
-        "x:float64 = xvalue/_setlangtype()\n x = 1",
-        "x:float64 = xvalue/_setlangtype()\n x = increment()",
-        "x:float64 = xvalue/_setlangtype()\n p:*float64 = vthread/_abskey(x)\n x:int64 = xvalue/_setlangtype()",
-        "while (true) { x:float64 = xvalue/_setlangtype()\n x:int64 = xvalue/_setlangtype()\n p:*int64 = vthread/_abskey(x) }",
-        "*source:float64 = xvalue/_setlangtype()",
-        "*output:float64 = xvalue/_setlangtype()",
-        "source:float64 = xvalue/_setlangtype()",
-        "/outside:float64 = xvalue/_setlangtype()",
-        "data/member:float64 = xvalue/_setlangtype()",
-        "x:int32 = xvalue/_setlangtype()",
-        "x:[1]int64 = xvalue/_setlangtype()",
-        "x:*float64 = xvalue/_setlangtype()",
-        "x = xvalue/_setlangtype()",
-        "x:float64 = xvalue/_setlangtype(x)",
-        "xvalue/_setlangtype()",
-        "p:*int64 = vthread/_abskey(x)\n x:float64 = xvalue/_setlangtype()",
-        "if (true) { p:*int64 = vthread/_abskey(x) }\n x:float64 = xvalue/_setlangtype()",
-        "x:float64 = xvalue/_setlangtype()\n y:int64 = _copy(x)",
-        "x:float64 = xvalue/_setlangtype()\n x:int64 = 1",
-        "if (true) { x:float64 = xvalue/_setlangtype() }\n println(x)",
-        "while (true) { x:float64 = xvalue/_setlangtype() }",
-        "a:[2,2]int64 = [1,2,3,4]\n a:[4]float64 = xvalue/_setlangtype()",
+        "xvalue/_setlangtype() -> (missing:float64)",
+        "increment() -> (other:int64)\n xvalue/_setlangtype() -> (other:float64)",
+        "ndarray/_set(0,1) -> (other:[2]int64)\n xvalue/_setlangtype() -> (other:[2]float64)",
+        "if (true) { xvalue/_setlangtype() -> (x:float64) }\n _copy(x) -> (out:int64)",
+        "if (false) { y:int64 = 0 }\n xvalue/_setlangtype() -> (y:float64)",
+        "xvalue/_setlangtype() -> (x:float64)\n vthread/_abskey(x) -> (p:*int64)",
+        "xvalue/_setlangtype() -> (x:float64)\n y:int64 = x + 1",
+        "xvalue/_setlangtype() -> (x:float64)\n x = 1",
+        "xvalue/_setlangtype() -> (x:float64)\n increment() -> (x)",
+        "xvalue/_setlangtype() -> (x:float64)\n vthread/_abskey(x) -> (p:*float64)\n xvalue/_setlangtype() -> (x:int64)",
+        "while (true) { xvalue/_setlangtype() -> (x:float64)\n xvalue/_setlangtype() -> (x:int64)\n vthread/_abskey(x) -> (p:*int64) }",
+        "xvalue/_setlangtype() -> (*source:float64)",
+        "xvalue/_setlangtype() -> (*output:float64)",
+        "xvalue/_setlangtype() -> (source:float64)",
+        "xvalue/_setlangtype() -> (/outside:float64)",
+        "xvalue/_setlangtype() -> (data/member:float64)",
+        "xvalue/_setlangtype() -> (x:int32)",
+        "xvalue/_setlangtype() -> (x:[1]int64)",
+        "xvalue/_setlangtype() -> (x:*float64)",
+        "xvalue/_setlangtype() -> (x)",
+        "xvalue/_setlangtype(x) -> (x:float64)",
+        "xvalue/_setlangtype() -> ()",
+        "vthread/_abskey(x) -> (p:*int64)\n xvalue/_setlangtype() -> (x:float64)",
+        "if (true) { vthread/_abskey(x) -> (p:*int64) }\n xvalue/_setlangtype() -> (x:float64)",
+        "xvalue/_setlangtype() -> (x:float64)\n _copy(x) -> (y:int64)",
+        "xvalue/_setlangtype() -> (x:float64)\n x:int64 = 1",
+        "if (true) { xvalue/_setlangtype() -> (x:float64) }\n println(x) -> ()",
+        "while (true) { xvalue/_setlangtype() -> (x:float64) }",
+        "a:[2,2]int64 = [1,2,3,4]\n xvalue/_setlangtype() -> (a:[4]float64)",
     ] {
         let program = format!("def bad(*int64 #source) -> (*int64 #output) {{ x:int64 = 0\n {statement}\n *output = *source }}");
         assert!(compile(&mut store, &program).is_err(), "{statement}");

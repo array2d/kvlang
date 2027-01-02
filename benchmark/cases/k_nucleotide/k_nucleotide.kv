@@ -16,28 +16,28 @@ def test() -> () {
 		s:[]char/utf32 = s + base
 		r:int64 = r + 1
 	}
-	n:int64 = string/_len(s)
+	string/_len(s) -> (n:int64)
 	h/:'int64'int64 = {}
-	t0:int64 = time/_now()
+	time/_now() -> (t0:int64)
 	i:int64 = 0
 	while (i < n) {
-		ch:char/utf32 = string/_char(s, i)
-		c:int64 = string/_ord(ch)
+		string/_char(s, i) -> (ch:char/utf32)
+		string/_ord(ch) -> (c:int64)
 		if (h/{c} != None) {
 			cur:int64 = h/{c}
 		} else {
 			cur:int64 = 0
 		}
-		(cnt:int64, i) = count_nucleotide(cur)
+		count_nucleotide(cur) -> (cnt:int64, i)
 		h/{c} = cnt
 	}
-	t1:int64 = time/_now()
+	time/_now() -> (t1:int64)
 	ns:int64 = t1 - t0
 	a:int64 = h/65
 	cc:int64 = h/67
 	g:int64 = h/71
 	t:int64 = h/84
-	println("knuc: A =", a, "C =", cc, "G =", g, "T =", t)
-	println("__bench_ns:", ns)
-	println("__bench_input: rep=__SCALE__")
+	println("knuc: A =", a, "C =", cc, "G =", g, "T =", t) -> ()
+	println("__bench_ns:", ns) -> ()
+	println("__bench_input: rep=__SCALE__") -> ()
 }

@@ -11,7 +11,7 @@ def partition_bounds(*int64 #pivot) -> (*int64 #left_end, *int64 #right_start) {
 
 def split_partition(*int64 #boundary, *int64 #top) -> (*int64 #pivot, *int64 #left_end, *int64 #right_start, *int64 #right_slot, *int64 #next_top) {
 	position:int64 = *boundary + 1
-	(*left_end, *right_start) = partition_bounds(position)
+	partition_bounds(position) -> (*left_end, *right_start)
 	*pivot = position
 	*right_slot = *top + 1
 	*next_top = *top + 2
@@ -30,7 +30,7 @@ def test() -> () {
 		arr[i] = v
 		i:int64 = i + 1
 	}
-	t0:int64 = time/_now()
+	time/_now() -> (t0:int64)
 	// 显式栈也用 compact：与待排数组一样落单个 ARRAYND XValue，全程只在 compact 数组里直接交换。
 	st_lo:[__SCALE__]int64 = []
 	st_hi:[__SCALE__]int64 = []
@@ -56,7 +56,7 @@ def test() -> () {
 				}
 				jj:int64 = jj + 1
 			}
-			(pp:int64, left_end:int64, right_start:int64, right_slot:int64, next_top:int64) = split_partition(ii, top)
+			split_partition(ii, top) -> (pp:int64, left_end:int64, right_start:int64, right_slot:int64, next_top:int64)
 			app:int64 = arr[pp]
 			arr[pp] = pivot
 			arr[hi] = app
@@ -67,14 +67,14 @@ def test() -> () {
 			top = next_top
 		}
 	}
-	t1:int64 = time/_now()
+	time/_now() -> (t1:int64)
 	ns:int64 = t1 - t0
 	mid:int64 = n ÷ 2
 	last:int64 = n - 1
 	a0:int64 = arr[0]
 	am:int64 = arr[mid]
 	al:int64 = arr[last]
-	println("qsort: a0 =", a0, "amid =", am, "alast =", al)
-	println("__bench_ns:", ns)
-	println("__bench_input: N=__SCALE__,seed=1")
+	println("qsort: a0 =", a0, "amid =", am, "alast =", al) -> ()
+	println("__bench_ns:", ns) -> ()
+	println("__bench_input: N=__SCALE__,seed=1") -> ()
 }
