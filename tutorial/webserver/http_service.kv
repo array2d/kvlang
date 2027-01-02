@@ -1,4 +1,4 @@
-lib web/ {
+lib webserver/ {
     def route(*[]char/utf32 #method, *[]char/utf32 #target) -> (
         *int64 #status, *[]char/utf32 #headers, *[]char/utf32 #message, *bool #echo
     ) {
@@ -41,7 +41,7 @@ lib web/ {
             (identifier:int64, method:[]char/utf32, target:[]char/utf32,
                 _, body:[]uint8) = http/_readrequest(server)
             (status:int64, headers:[]char/utf32, message:[]char/utf32,
-                echo:bool) = web/route(method, target)
+                echo:bool) = webserver/route(method, target)
             if (echo) {
                 http/_writeresponse(identifier, status, headers, body)
             } else {

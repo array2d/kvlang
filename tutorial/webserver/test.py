@@ -33,13 +33,13 @@ def prepare(store):
 
 def compile_routes(store):
     result = command(COMPILER, "compile", store, "/lib/", "--rwfunc-only")
-    for name in ("web/_route", "http/_pathmatches", "http/_header", "http/_success"):
+    for name in ("webserver/_route", "http/_pathmatches", "http/_header", "http/_success"):
         assert f"/lib/{name}/cpu/".encode() in result.stdout, (name, result)
     assert b"already belongs" not in result.stderr, result
-    report = command(COMPILER, "compile", store, "/lib/web/route", "--no-publish", "--statistics")
-    for name in ("web/route", "http/pathmatches", "string/startswith", "string/eq"):
-        assert re.search(rb"/lib/" + name.encode() + rb"/[^\n]*fused into web/_route", report.stderr), report
-    code = command(COMPILER, "emit", store, "/lib/web/route", "llvm").stdout
+    report = command(COMPILER, "compile", store, "/lib/webserver/route", "--no-publish", "--statistics")
+    for name in ("webserver/route", "http/pathmatches", "string/startswith", "string/eq"):
+        assert re.search(rb"/lib/" + name.encode() + rb"/[^\n]*fused into webserver/_route", report.stderr), report
+    code = command(COMPILER, "emit", store, "/lib/webserver/route", "llvm").stdout
     assert code.count(b"\ndefine ") == 1 and b"@_route(" in code, code
     assert all(name not in code for name in (b"@_pathmatches(", b"@_startswith(", b"@_eq(")), code
 
@@ -154,7 +154,7 @@ def invalidfield() -> () {
 def tcp(store):
     run = [PROGRAM, "run", store]
     assert command(*run, "/lib/localaddresses").stdout == b"127.0.0.1\n"
-    listener = [*run, "/lib/web/echo"]
+    listener = [*run, "/lib/webserver/echo"]
     with service(listener) as port:
         data = bytes(range(256)) * 330
         with socket.create_connection(("127.0.0.1", port), timeout=5) as connection:
@@ -163,7 +163,7 @@ def tcp(store):
             with connection.makefile("rb") as stream:
                 assert stream.read() == data
     with service(listener) as port:
-        assert command(*run, "/lib/web/client", str(port), "你好").stdout == "你好".encode()
+        assert command(*run, "/lib/webserver/client", str(port), "你好").stdout == "你好".encode()
     with service(listener) as port:
         assert command(*run, "/lib/endpoint", str(port)).stdout == f"127.0.0.1 {port}\n".encode()
     for entry in ("closed", "invalidfield"):
@@ -224,7 +224,7 @@ def client(store):
 
 def grouped_requests(store):
     for headers, status, body in (({"x-NaMe": "name: value"}, 200, b"name: value"), ({}, 400, b"missing X-Name")):
-        with service([PROGRAM, "run", store, "/lib/web/headers"]) as port:
+        with service([PROGRAM, "run", store, "/lib/webserver/headers"]) as port:
             connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
             try:
                 connection.request("GET", "/", headers=headers)
@@ -236,11 +236,11 @@ def grouped_requests(store):
 
 def concurrent_requests(store):
     count = 96
-    with service([PROGRAM, "run", store, "/lib/web/serve", str(len(ROUTES) + count + 2)]) as port:
+    with service([PROGRAM, "run", store, "/lib/webserver/serve", str(len(ROUTES) + count + 2)]) as port:
         with socket.create_connection(("127.0.0.1", port), timeout=5) as waiting:
             waiting.sendall(b"POST /echo HTTP/1.1\r\nHost: localhost\r\nContent-Length: 4\r\n\r\nab")
             verify_routes(port)
-            result = command(PROGRAM, "run", store, "/lib/web/fetch", f"http://127.0.0.1:{port}/health")
+            result = command(PROGRAM, "run", store, "/lib/webserver/fetch", f"http://127.0.0.1:{port}/health")
             assert result.stdout == b"200 true\nok", result
 
             def echo(index):
@@ -264,7 +264,7 @@ def concurrent_requests(store):
 def main():
     os.environ["NO_PROXY"] = os.environ["no_proxy"] = "127.0.0.1,localhost"
     with tempfile.TemporaryDirectory() as directory:
-        store = f"shm://{directory}/web"
+        store = f"shm://{directory}/webserver"
         prepare(store)
         probes(store)
         for mode in ("interpreter", "v9"):

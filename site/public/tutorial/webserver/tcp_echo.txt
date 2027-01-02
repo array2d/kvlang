@@ -1,0 +1,5 @@
+$ kvlang run "$store" /lib/webserver/echo
+127.0.0.1 51086
+
+$ kvlang run "$store" /lib/webserver/client 51086 'Hello, KVLang'
+Hello, KVLang

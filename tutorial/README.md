@@ -34,11 +34,11 @@ printf '茶 2\n咖啡 1\n茶 4\n' | bin/kvlang run "$store" /lib/console/filter 
 
 ## Web 服务
 
-在构建好的仓库里运行 `python3 -B tutorial/web/test.py`。测试创建临时 KVSpace，在本机用动态端口验证五个程序。先解释执行，再让 v9 自动编译。两轮都会核对响应状态和正文，还会故意延迟一条连接的请求体，确认其余连接仍然能完成。
+在构建好的仓库里运行 `python3 -B tutorial/webserver/test.py`。测试创建临时 KVSpace，在本机用动态端口验证五个程序。先解释执行，再让 v9 自动编译。两轮都会核对响应状态和正文，还会故意延迟一条连接的请求体，确认其余连接仍然能完成。
 
 ### 运行一个服务
 
-下面的命令启动[路由服务](web/http_service.kv)，处理四个请求后退出。先用 `rwkernellayout` 登记 C 读写码，再按依赖顺序加载 KVLang 程序。省略 `bin/v9 compile` 一行可以在新建的库里观察解释执行。
+下面的命令启动[路由服务](webserver/http_service.kv)，处理四个请求后退出。先用 `rwkernellayout` 登记 C 读写码，再按依赖顺序加载 KVLang 程序。省略 `bin/v9 compile` 一行可以在新建的库里观察解释执行。
 
 ```bash
 (
@@ -47,11 +47,11 @@ printf '茶 2\n咖啡 1\n茶 4\n' | bin/kvlang run "$store" /lib/console/filter 
   trap 'rm -rf "$directory"' EXIT
   store="shm://$directory/library"
   bin/rwkernellayout "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
-  for source in stdlib/print.kv stdlib/string.kv stdlib/net.kv stdlib/tcp.kv stdlib/http.kv tutorial/web/*.kv; do
+  for source in stdlib/print.kv stdlib/string.kv stdlib/net.kv stdlib/tcp.kv stdlib/http.kv tutorial/webserver/*.kv; do
     bin/kvlanglayout "$source" "$store" >/dev/null
   done
-  bin/v9 compile "$store" /lib/web/route --statistics
-  bin/kvlang run "$store" /lib/web/serve 4
+  bin/v9 compile "$store" /lib/webserver/route --statistics
+  bin/kvlang run "$store" /lib/webserver/serve 4
 )
 ```
 
@@ -69,10 +69,10 @@ curl -i "$base/missing"
 
 ### 从原键到响应
 
-- [net](../stdlib/net.kv) 提供域名解析、地址查询和关闭操作。[TCP 回显](web/tcp_echo.kv)绑定数字地址，端口 0 交给系统分配。[TCP 客户端](web/tcp_client.kv)先发送文本，再关闭写方向并读取回显。一次 `tcp/read` 至多取 65,536 字节，短读仍可继续，空数组表示对端已结束发送。连接的收发超时以毫秒为单位，设为 0 取消超时。
-- [HTTP 客户端](web/http_client.kv)调用 `http/get(url)`。需要指定方法和请求头时，用 `response/:http/Response/ = http/call(method, headers, url, body)`。请求头用换行分隔，传输层计算正文长度。默认超时 30 秒。用 `http/request` 或 `http/callbytes` 的末位参数指定毫秒数，前者收文本，后者收字节。客户端支持 HTTP 和 HTTPS，同一执行内复用连接。3xx 原样返回，4xx 和 5xx 也保留正文。传输失败会中止执行。
-- [HTTP 请求头](web/http_headers.kv)用 `http/receive(server)` 取得独立请求组，按大小写无关的名称查找第一个 `X-Name`。缺失时返回 400。响应组也能调用 `http/header(response/headers, name)`。用 `http/text(response/body)` 显式解码 UTF-8。
-- [路由服务](web/http_service.kv)把请求字段直接绑定到当前帧的键，用 `_` 跳过不用的请求头。每次完整请求有独立编号，必须响应一次才可读取下一条。v9 将 `web/route`、`http/pathmatches`、`string/startswith` 和 `string/eq` 融入 `web/_route`。接收和发送各经过一次宿主调用。不同连接可同时传输，KVLang 逐个处理完整请求。
+- [net](../stdlib/net.kv) 提供域名解析、地址查询和关闭操作。[TCP 回显](webserver/tcp_echo.kv)绑定数字地址，端口 0 交给系统分配。[TCP 客户端](webserver/tcp_client.kv)先发送文本，再关闭写方向并读取回显。一次 `tcp/read` 至多取 65,536 字节，短读仍可继续，空数组表示对端已结束发送。连接的收发超时以毫秒为单位，设为 0 取消超时。
+- [HTTP 客户端](webserver/http_client.kv)调用 `http/get(url)`。需要指定方法和请求头时，用 `response/:http/Response/ = http/call(method, headers, url, body)`。请求头用换行分隔，传输层计算正文长度。默认超时 30 秒。用 `http/request` 或 `http/callbytes` 的末位参数指定毫秒数，前者收文本，后者收字节。客户端支持 HTTP 和 HTTPS，同一执行内复用连接。3xx 原样返回，4xx 和 5xx 也保留正文。传输失败会中止执行。
+- [HTTP 请求头](webserver/http_headers.kv)用 `http/receive(server)` 取得独立请求组，按大小写无关的名称查找第一个 `X-Name`。缺失时返回 400。响应组也能调用 `http/header(response/headers, name)`。用 `http/text(response/body)` 显式解码 UTF-8。
+- [路由服务](webserver/http_service.kv)把请求字段直接绑定到当前帧的键，用 `_` 跳过不用的请求头。每次完整请求有独立编号，必须响应一次才可读取下一条。v9 将 `webserver/route`、`http/pathmatches`、`string/startswith` 和 `string/eq` 融入 `webserver/_route`。接收和发送各经过一次宿主调用。不同连接可同时传输，KVLang 逐个处理完整请求。
 - 服务端采用 libevent 的 HTTP/1.1 明文传输，限制请求头 64 KiB、正文 64 MiB，连接超时 15 秒。服务和连接句柄属于本次执行，不能传给另一个进程。持有句柄时暂停会报 `[active-network]`。先用 `net/close` 关闭，再暂停和恢复。
 
 ## 音乐播放
