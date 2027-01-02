@@ -1,0 +1,46 @@
+lib sales/ {
+    def require(*bool #valid, *[]char/utf32 #message) -> () {
+        if (!*valid) {
+            stdio/printerrorln(*message)
+            _assert(false)
+        }
+    }
+
+    def append() -> (*database/Int64Table/ #prices, *database/Int64Table/ #orders) {
+        while (true) {
+            (line:[]char/utf32, more:bool) = readline()
+            if (!more) { break }
+            (fields/:'[int64]'[]char/utf32, count:int64) = string/fields(line)
+            sales/require(count == 3, "expected operation, item and number")
+            operation:[]char/utf32 = fields/0
+            item:[]char/utf32 = fields/1
+            (number:int64, valid:bool) = string/parseint64(fields/2, 10)
+            sales/require(valid && number >= 0, "expected a nonnegative integer")
+            if (string/eq(operation, "price")) {
+                database/insert(item, number) -> (*prices/, inserted:bool)
+                sales/require(inserted, "duplicate price")
+                continue
+            }
+            cancel:bool = string/eq(operation, "cancel")
+            sales/require(cancel || string/eq(operation, "order"), "unknown operation")
+            sales/require(number > 0, "expected a positive quantity")
+            (price:int64, found:bool) = database/lookup(*prices/, item)
+            sales/require(found, "missing price")
+            (quantity:int64, ordered:bool) = database/lookup(*orders/, item)
+            if (cancel) {
+                sales/require(ordered && number <= quantity, "cancellation exceeds orders")
+                number = -number
+            } else {
+                sales/require(price == 0 || number <= 9223372036854775807 ÷ price - quantity, "amount overflow")
+            }
+            database/sum_by_key(item, number) -> (*orders/, accepted:bool)
+            sales/require(accepted, "quantity overflow")
+        }
+    }
+
+    def load() -> (*database/Int64Table/ #prices, *database/Int64Table/ #orders) {
+        *prices/ = {}
+        *orders/ = {}
+        sales/append() -> (*prices/, *orders/)
+    }
+}

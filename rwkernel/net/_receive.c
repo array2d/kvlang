@@ -13,5 +13,5 @@ static int rwkernel_net_receive(HostCall *call) {
     do {
         count = recv(endpoint->descriptor, block, capacity, 0);
     } while (count < 0 && errno == EINTR);
-    return count < 0 ? -errno : put_result(call, 0, "[]uint8", block, (size_t)count);
+    return count < 0 ? -errno : put_bytes(call, 0, block, (size_t)count);
 }

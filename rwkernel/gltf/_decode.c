@@ -62,7 +62,7 @@ static int model_content(HostCall *call, cgltf_data *data, int64_t samples) {
         }
         if (!status) status = model_frame(data, scene, (ModelVertex *)bytes + frame * count);
     }
-    if (!status) status = put_result(call, 1, "[]uint8", texture.data, texture.length);
+    if (!status) status = put_bytes(call, 1, texture.data, texture.length);
     if (!status) status = put_result(call, 2, "float64", &duration, sizeof duration);
     return status;
 }

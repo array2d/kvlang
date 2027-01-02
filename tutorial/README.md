@@ -8,6 +8,10 @@
 
 [Web 服务](#web-服务)包含五个网络程序。用本机回环地址练习 TCP、HTTP 服务、客户端、请求头和 v9 融合，再与 Lua 和 Go 做相同负载下的对比。
 
+[数据库](#数据库)在 KVSpace 中建表，换进程查订单，按商品汇总金额。也可以用 [SQLite 与 MySQL](#sqlite-与-mysql) 做参数化查询。
+
+[音视频与信号处理](#音视频与信号处理)对 WAV 做低通滤波，按时间提取 RGB 视频每一帧的平均亮度。
+
 [音乐播放](#音乐播放)从 KVSpace 中的 WAV 字节播放单条音轨，可以独立使用，也可以放进窗口主循环。
 
 [三维图形与渲染](#三维图形与渲染)从投影、遮挡、着色器与 CUDA 网格生成，走到可用键盘和鼠标操作的[三叶结群岛](3d/islands/)。
@@ -101,6 +105,102 @@ curl -i "$base/missing"
 - [HTTP 请求头](webserver/http_headers.kv)用 `http/receive(server)` 取得独立请求组，按大小写无关的名称查找第一个 `X-Name`。缺失时返回 400。响应组也能调用 `http/header(response/headers, name)`。用 `http/text(response/body)` 显式解码 UTF-8。
 - [路由服务](webserver/http_service.kv)把请求字段直接绑定到当前帧的键，用 `_` 跳过不用的请求头。每次完整请求有独立编号，必须响应一次才可读取下一条。v9 将 `webserver/route`、`http/pathmatches`、`string/startswith` 和 `string/eq` 融入 `webserver/_route`。接收和发送各经过一次宿主调用。不同连接可同时传输，KVLang 逐个处理完整请求。
 - 服务端采用 libevent 的 HTTP/1.1 明文传输，限制请求头 64 KiB、正文 64 MiB，连接超时 15 秒。服务和连接句柄属于本次执行，不能传给另一个进程。持有句柄时暂停会报 `[active-network]`。先用 `net/close` 关闭，再暂停和恢复。
+
+## 数据库
+
+数据库和表都是组。调用者把 `/db/{dbname}/{tablename}/` 绑定给函数，函数可以在同一数据库内查询，也可以关联两个库的表。下面用一个进程写入，另一个进程查询，金额按分计算。
+
+```bash
+store="shm://$(mktemp -d)/library"
+bin/rwkernellayout "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
+for source in stdlib/{print,input,string,textindex,database}.kv tutorial/database/{sales,query}.kv
+do
+  bin/kvlanglayout "$source" "$store" >/dev/null
+done
+printf 'price 茶 125\nprice 咖啡 200\norder 咖啡 3\norder 茶 4\ncancel 咖啡 1\n' |
+  bin/kvlang call "$store" /lib/sales/load --write=/db/shop/prices/ --write=/db/shop/orders/
+bin/kvlang call "$store" /lib/sales/query --read=/db/shop/prices/ --read=/db/shop/orders/
+printf '茶\n果汁\n' | bin/kvlang call "$store" /lib/sales/lookup --read=/db/shop/prices/
+KVSPACE="$store" bin/kvspace --strict tree /db/shop/
+```
+
+预期依次输出 `咖啡 400`、`茶 500`、`茶 125 true` 和 `果汁 0 false`，最后一条命令展示实际的键树。
+
+- [标准库](../stdlib/database.kv)的 `database/Int64Table/` 存一列唯一文本键和一列整数值。比如 `prices/index/texts/@int64:0` 存「茶」，`prices/values/@int64:0` 存 125。索引按完整文本分配行号，商品名可以含斜杠。`lookup` 用单独的布尔值区分零价与缺失。
+- [写入](database/sales.kv)用 `load` 新建或重置两表，继续写入用 `append`。每行是 `price 商品 单价`、`order 商品 数量` 或 `cancel 商品 数量`。单价非负，数量为正。重复定价、缺少定价、过量撤销和溢出都会停止导入。已经接受的记录保留。这套示例按单写者顺序执行，未提供事务回滚或断电恢复。
+- [查询](database/query.kv)先筛出净数量大于零的行，再按商品名做等值内连接，保留首次成交顺序。运行 `python3 -B tutorial/database/test.py`，在解释执行和 v9 编译后分别用独立的 SQLite 聚合查询核对结果。
+
+### SQLite 与 MySQL
+
+两套库都用 `execute(database, statement, ...)` 返回受影响的行数，`query(database, statement, ...)` 返回 [sql/Result/](../stdlib/sql.kv)。每次只执行一条预编译语句。问号按位置绑定 `int64`、有限 `float64` 或 `[]char/utf32`，表名和列名写在语句里。每次调用结束即释放连接，跨调用的事务和 SQLite 的内存数据库不适合这个接口。
+
+```kv
+result/:sql/Result/ = sqlite/query(path, "SELECT item, price FROM prices WHERE price >= ?", 100)
+if (result/rows > 0) {
+    (price:int64, present:bool) = sql/integer(result/, 0, sql/column(result/, "price"))
+    if (present) { println(price) }
+}
+```
+
+行列均从 0 开始。`sql/column` 返回首个同名列号，找不到时返回 -1。`cells/` 以 `[行,列]` 为键，按数据库的文本表示存值，SQL NULL 留空该位置。`sql/text` 和 `sql/integer` 的第二个写参表示非空值，空串与零均为真。越界访问、整数格式错误、二进制列会报错。
+
+沿用上面已写入价格表的 `store`，把两个数据库接口登记到同一份 KVSpace。
+
+```bash
+for source in stdlib/{sql,sqlite,mysql}.kv tutorial/database/{sqlite,mysql}.kv
+do
+  bin/kvlanglayout "$source" "$store" >/dev/null
+done
+file="$(mktemp -d)/shop.sqlite"
+printf '%s\n' "$file" | bin/kvlang call "$store" /lib/sales/export_sqlite --read=/db/shop/prices/
+```
+
+[SQLite 导出](database/sqlite.kv)在新文件里建立价格表，逐行绑定商品名和金额，最后打印记录数。[MySQL 导入](database/mysql.kv)从现有表 `prices(item, price)` 读取价格。编译宿主时需安装提供 `mysqlclient` 的开发库。将 `KVLANG_MYSQL_DEFAULTS_FILE` 指向宿主上仅本人可读的 MySQL 客户端配置，连接选项放在 `[client]` 下，用户名和密码无需写进程序或 KVSpace。
+
+```bash
+printf 'shop\n' | bin/kvlang call "$store" /lib/sales/import_mysql --write=/db/imported/prices/
+bin/kvlang call "$store" /lib/sales/query --read=/db/imported/prices/ --read=/db/shop/orders/
+```
+
+运行 `python3 -B tutorial/database/test.py --mysqlserver="$(command -v mysqld)"` 可同时验证三条路径。测试单独初始化临时 MySQL 数据目录，关闭网络，仅使用该目录内的 Unix 套接字。省略该选项时只测 KVSpace 和 SQLite。
+
+## 音视频与信号处理
+
+从仓库根目录加载[采样和滤波](../stdlib/signal.kv)、[音频](../stdlib/audio.kv)和[视频](../stdlib/video.kv)。下面的命令共用一份 KVSpace。
+
+```bash
+store="shm://$(mktemp -d)/library"
+bin/rwkernellayout "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
+for source in stdlib/{print,string,networld/binary,signal,audio,video}.kv tutorial/media/{audio,video}.kv
+do
+  bin/kvlanglayout "$source" "$store" >/dev/null
+done
+bin/v9 compile "$store" /lib/ --rwfunc-only
+```
+
+### 处理 WAV
+
+[音频示例](media/audio.kv)读取 16 位有符号整数 PCM。下例先打印采样率、声道数、帧数、时长（纳秒）、峰值和均方根，再用截止频率 750 赫兹、每块 512 帧的一阶低通滤波器处理文件。
+
+```bash
+bin/kvlang run "$store" /lib/media/levels input.wav
+bin/kvlang run "$store" /lib/media/audio input.wav 750 512 > filtered.wav
+```
+
+`audio/Clip/` 的 `samples` 按帧交错存放各声道的 `float64` 值，每个采样值除以 32768。整个文件一次解码，滤波分块执行。`signal/lowpass(weight, first, end) -> (samples, history)` 处理左闭右开的帧区间，每个声道在 `history` 中独立保留上次输出。编码时四舍五入并限制到有符号 16 位范围。
+
+### 处理 RGB 视频
+
+[视频示例](media/video.kv)按行读取连续的 RGB24 原始帧。每个像素按红、绿、蓝各一个字节排列，行尾没有填充。下例中每帧为 64 × 48 像素，每次最多读 8 帧。宽高必须与输入一致。
+
+```bash
+bin/kvlang run "$store" /lib/media/video input.rgb 64 48 8 > mirror.rgb
+bin/kvlang run "$store" /lib/media/video input.rgb 64 48 8 30000 1001
+```
+
+第一条命令逐帧水平镜像。第二条命令指定每秒 30000/1001 帧，逐行输出从 0 开始的帧号、时间戳（纳秒）和按 BT.709 系数计算的平均亮度。时间戳从帧号直接算出，避免逐帧累加舍入误差。v9 可将两个像素循环编译为 CPU 读写码。帧仍存为 `[]uint8`，只在计算亮度时把取到的单个字节显式转为 `int64`。
+
+运行 `python3 -B tutorial/media/test.py` 可用自动生成的输入复核分块边界、声道隔离、时间戳和跨进程恢复。本机有 FFmpeg 时，测试还会核对采样、镜像和 FFV1 无损编码后的每个像素。
 
 ## 音乐播放
 

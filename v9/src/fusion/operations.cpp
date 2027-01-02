@@ -13,6 +13,10 @@ uint8_t scalar(const string &type) {
     return 0;
 }
 
+bool localScalar(const Operand &value) {
+    return scalar(value.type) || (value.type == "uint8" && !value.name.empty() && !value.name.starts_with('*'));
+}
+
 static bool numericScalar(const string &type) {
     return type == "int64" || type == "float32" || type == "float64";
 }
@@ -60,7 +64,7 @@ void bindScalarType(Operand &operand, const string &expected, int column) {
     if (!operand.type.empty() && operand.type != expected)
         throw Failure("expected " + expected + ", got " + operand.type, "type-mismatch", {}, column);
     operand.type = expected;
-    if (!scalar(expected)) {
+    if (!localScalar(operand)) {
         Unsupported failure(expected.empty() ? "cannot resolve type of " + operand.name : "unsupported scalar " + expected);
         failure.column = column;
         throw failure;
@@ -337,7 +341,7 @@ void analyzeOperation(const Library &library, Kernel &kernel, Instruction &step)
         }
     }
     if (numericConversion(name) && library.implementationTarget(name) == "slot") {
-        requireFusion(count == 1 && numericScalar(step.reads[0].type) &&
+        requireFusion(count == 1 && (numericScalar(step.reads[0].type) || step.reads[0].type == "uint8") &&
                           library.parameter(base, 1) == name.substr(1),
                       "expected an explicit int64 or float64 conversion");
         library.bindBuiltin(kernel, name);

@@ -10,5 +10,5 @@ static int rwkernel_stdio_readbytes(HostCall *call) {
     do {
         length = read(STDIN_FILENO, data, capacity);
     } while (length < 0 && errno == EINTR);
-    return length < 0 ? -errno : put_result(call, 0, "[]uint8", data, (size_t)length);
+    return length < 0 ? -errno : put_bytes(call, 0, data, (size_t)length);
 }

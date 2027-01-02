@@ -284,20 +284,19 @@ void FunctionLowering::emitScalar(uint32_t row, const Instruction &step, vector<
         result = loadOperand(step.reads.front(), row);
     } else if (numericConversion(step.target) && step.implementation.empty()) {
         result = arguments.front();
-        if (step.reads.front().type != step.writes.front().type) {
-            auto floating = step.reads.front().type == "float32" ? builder.getFloatTy() : builder.getDoubleTy();
-            if (step.target == "_float64") {
-                auto number = floating->isFloatTy()
-                                  ? builder.CreateFPExt(unpackFloat(builder, result, floating), builder.getDoubleTy())
-                                  : builder.CreateSIToFP(result, floating);
-                result = packFloat(builder, number);
-            } else {
-                auto number = unpackFloat(builder, result, floating);
-                auto lower = builder.CreateFCmpOGE(number, llvm::ConstantFP::get(floating, -0x1p63));
-                auto upper = builder.CreateFCmpOLT(number, llvm::ConstantFP::get(floating, 0x1p63));
-                failAtRow(builder.CreateNot(builder.CreateAnd(lower, upper)), builder.getInt32(-ERANGE), row);
-                result = builder.CreateFPToSI(number, word);
-            }
+        const auto &input = step.reads.front().type;
+        if (step.target == "_float64" && input != "float64") {
+            auto number = input == "float32"
+                              ? builder.CreateFPExt(unpackFloat(builder, result, builder.getFloatTy()), builder.getDoubleTy())
+                              : builder.CreateSIToFP(result, builder.getDoubleTy());
+            result = packFloat(builder, number);
+        } else if (step.target == "_int64" && (input == "float32" || input == "float64")) {
+            auto floating = input == "float32" ? builder.getFloatTy() : builder.getDoubleTy();
+            auto number = unpackFloat(builder, result, floating);
+            auto lower = builder.CreateFCmpOGE(number, llvm::ConstantFP::get(floating, -0x1p63));
+            auto upper = builder.CreateFCmpOLT(number, llvm::ConstantFP::get(floating, 0x1p63));
+            failAtRow(builder.CreateNot(builder.CreateAnd(lower, upper)), builder.getInt32(-ERANGE), row);
+            result = builder.CreateFPToSI(number, word);
         }
     } else if (checkBinding) {
         auto name = "*" + step.reads.front().name;

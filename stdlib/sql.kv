@@ -1,0 +1,44 @@
+lib sql/ {
+    def Result/ {
+        columns/:'[int64]'[]char/utf32 = {}
+        cells/:'[2]int64'[]char/utf32 = {}
+        rows:int64 = 0
+    }
+
+    def column(*sql/Result/ #result, *[]char/utf32 #name) -> (*int64 #position) {
+        count:int64 = kvspace/_listlen((*result)/columns/)
+        index:int64 = 0
+        while (index < count) {
+            if (string/eq((*result)/columns/{index}, *name)) {
+                *position = index
+                return
+            }
+            index = index + 1
+        }
+        *position = -1
+    }
+
+    def text(*sql/Result/ #result, *int64 #row, *int64 #column) -> (*[]char/utf32 #value, *bool #present) {
+        _assert(*row >= 0 && *row < (*result)/rows)
+        _assert(*column >= 0 && (*result)/columns/{*column} != None)
+        location:[2]int64 = [*row, *column]
+        if ((*result)/cells/{location} == None) {
+            *value = ""
+            *present = false
+        } else {
+            *value = (*result)/cells/{location}
+            *present = true
+        }
+    }
+
+    def integer(*sql/Result/ #result, *int64 #row, *int64 #column) -> (*int64 #value, *bool #present) {
+        (text:[]char/utf32, exists:bool) = sql/text(*result/, *row, *column)
+        *present = exists
+        if (!exists) {
+            *value = 0
+            return
+        }
+        (*value, valid:bool) = string/parseint64(text, 10)
+        _assert(valid)
+    }
+}

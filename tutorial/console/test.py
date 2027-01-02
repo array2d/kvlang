@@ -78,10 +78,14 @@ def numbers(*'[int64]'[]char/utf32 #arguments) -> () {
 def mixed_input() -> () {
     (first:[]char/utf32, present:bool) = readline()
     data:[]uint8 = readbytes(3)
+    _assert(ndarray/_numel(data) == 3)
     (last:[]char/utf32, more:bool) = readline()
     println(present, first)
     print(data)
     println(more, last)
+}
+def count_bytes() -> () {
+    println(ndarray/_numel(readbytes(8)))
 }
 def read_then_run() -> (*uint8 #exitcode) {
     (first:[]char/utf32, present:bool) = readline()
@@ -178,6 +182,8 @@ def byte_streams(run, directory):
     data = b"first\r\n\xff\0A" + "尾\n".encode()
     expected = b"true first\n\xff\0A" + "true 尾\n".encode()
     check([*run, "/lib/mixed_input"], data=data, output=expected)
+    check([*run, "/lib/count_bytes"], data=b"abc", output=b"3\n")
+    check([*run, "/lib/count_bytes"], output=b"0\n")
     check([*run, "/lib/read_then_run"], data=data, output=b"true first\n" + data.split(b"\n", 1)[1])
     for count in [1, 2, 5, 8]:
         pause_input([*run, "/lib/mixed_input"], count, data, expected)

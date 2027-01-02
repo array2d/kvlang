@@ -36,5 +36,5 @@ static int http_put_buffer(HostCall *call, unsigned index, struct evbuffer *buff
     const unsigned char *data = length ? evbuffer_pullup(buffer, -1) : (const unsigned char *)"";
     if (!data) return -ENOMEM;
     return text ? put_text_at(call, index, (const char *)data, length)
-                : put_result(call, index, "[]uint8", data, length);
+                : put_bytes(call, index, data, length);
 }

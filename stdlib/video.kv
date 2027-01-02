@@ -1,0 +1,48 @@
+lib video/ {
+    def frame_bytes(*int64 #width, *int64 #height) -> (*int64 #size) {
+        _assert(*height > 0 && *width > 0 && *width <= 2147483647 ÷ 3 ÷ *height)
+        *size = *width × *height × 3
+    }
+
+    def mirror(*int64 #width, *int64 #height) -> (*[]uint8 #pixels) {
+        size:int64 = video/frame_bytes(*width, *height)
+        length:int64 = ndarray/_numel(*pixels)
+        _assert(length % size == 0)
+        stride:int64 = *width × 3
+        line:int64 = 0
+        while (line < length) {
+            left:int64 = line
+            right:int64 = line + stride - 3
+            while (left < right) {
+                channel:int64 = 0
+                while (channel < 3) {
+                    value:uint8 = (*pixels)[left + channel]
+                    (*pixels)[left + channel] = (*pixels)[right + channel]
+                    (*pixels)[right + channel] = value
+                    channel = channel + 1
+                }
+                left = left + 3
+                right = right - 3
+            }
+            line = line + stride
+        }
+    }
+
+    def mean_luma(*[]uint8 #pixels, *int64 #frame, *int64 #size) -> (*int64 #level) {
+        length:int64 = ndarray/_numel(*pixels)
+        _assert(*size > 0 && *size % 3 == 0 && length % *size == 0)
+        _assert(*frame >= 0 && *frame < length ÷ *size)
+        position:int64 = *frame × *size
+        end:int64 = position + *size
+        weighted:int64 = 0
+        while (position < end) {
+            red:int64 = _int64((*pixels)[position])
+            green:int64 = _int64((*pixels)[position + 1])
+            blue:int64 = _int64((*pixels)[position + 2])
+            weighted = weighted + 2126 × red + 7152 × green + 722 × blue
+            position = position + 3
+        }
+        scale:int64 = (*size ÷ 3) × 10000
+        *level = (weighted + scale ÷ 2) ÷ scale
+    }
+}

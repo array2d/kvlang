@@ -102,6 +102,27 @@ static int put_result(HostCall *call, unsigned index, const char *type, const vo
     return slot_write(call->space, path.data, path.length, NULL, KVSPACE_KEY_BINARY, data, length, type);
 }
 
+static int host_vector_destination(HostCall *call, unsigned index, const char *element, uint64_t count,
+                                   unsigned width, uint8_t **body) {
+    if (count > UINT32_MAX / width) return -EOVERFLOW;
+    char type[sizeof "[4294967295]char/utf32"];
+    int length = snprintf(type, sizeof type, "[%u]%s", (unsigned)count, element);
+    HostOperand *output = &call->outputs[index];
+    if (output->value.type.length && !slot_type_matches(output->value.type, (KVLangSlice){(uint8_t *)type, length}))
+        return -EINVAL;
+    KVLangSlice path = output->binding.path;
+    return slot_destination(call->space, path.data, path.length, NULL, KVSPACE_KEY_BINARY,
+                            type, count * width, body);
+}
+
+static int put_bytes(HostCall *call, unsigned index, const void *data, size_t length) {
+    if (!call->outputs[index].binding.path.length) return 0;
+    uint8_t *body;
+    int status = host_vector_destination(call, index, "uint8", length, 1, &body);
+    if (!status && length) memmove(body, data, length);
+    return status;
+}
+
 static int put_integer(HostCall *call, int64_t value) {
     return put_result(call, 0, "int64", &value, sizeof value);
 }

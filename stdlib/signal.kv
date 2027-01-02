@@ -1,0 +1,46 @@
+lib signal/ {
+    def time_nanoseconds(*int64 #position, *int64 #numerator, *int64 #denominator) -> (*int64 #time) {
+        _assert(*numerator > 0 && *numerator <= 9223372036 && *denominator > 0)
+        _assert(*position >= 0 && *position <= 9223372036854775807 ÷ *denominator)
+        ticks:int64 = *position × *denominator
+        seconds:int64 = ticks ÷ *numerator
+        fraction:int64 = (ticks % *numerator) × 1000000000 ÷ *numerator
+        _assert(seconds <= (9223372036854775807 - fraction) ÷ 1000000000)
+        *time = seconds × 1000000000 + fraction
+    }
+
+    def levels(*[]float64 #samples) -> (*float64 #peak, *float64 #root_mean_square) {
+        count:int64 = ndarray/_numel(*samples)
+        largest:float64 = 0.0
+        squares:float64 = 0.0
+        index:int64 = 0
+        while (index < count) {
+            sample:float64 = (*samples)[index]
+            if (sample > largest) { largest = sample }
+            if (-sample > largest) { largest = -sample }
+            squares = squares + sample × sample
+            index = index + 1
+        }
+        *peak = largest
+        *root_mean_square = 0.0
+        if (count > 0) { *root_mean_square = _sqrt(squares ÷ _float64(count)) }
+    }
+
+    def lowpass(*float64 #weight, *int64 #first, *int64 #end) -> (*[]float64 #samples, *[]float64 #history) {
+        channels:int64 = ndarray/_numel(*history)
+        length:int64 = ndarray/_numel(*samples)
+        _assert(*weight > 0.0 && *weight <= 1.0)
+        _assert(channels > 0 && length % channels == 0)
+        _assert(*first >= 0 && *first <= *end && *end <= length ÷ channels)
+        index:int64 = *first × channels
+        stop:int64 = *end × channels
+        while (index < stop) {
+            channel:int64 = index % channels
+            previous:float64 = (*history)[channel]
+            filtered:float64 = previous + *weight × ((*samples)[index] - previous)
+            (*samples)[index] = filtered
+            (*history)[channel] = filtered
+            index = index + 1
+        }
+    }
+}
