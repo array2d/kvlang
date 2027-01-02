@@ -64,7 +64,16 @@
               <button type="button" data-copy="#source">{{ tutorial.copy }}</button>
               <a id="github" data-root="https://github.com/array2d/kvlang/blob/{{ tutorial.revision }}/tutorial/">GitHub ↗</a>
             </div>
-            <pre id="source" class="wrapped" tabindex="0" aria-labelledby="filename"></pre>
+            <div id="controls" hidden>
+              <label>vid <select id="vid" aria-label="vid"></select></label>
+              <button id="run" type="button" aria-keyshortcuts="Control+Enter Meta+Enter">run</button>
+              <button id="resume" type="button" disabled>resume</button>
+              <button id="pause" type="button" disabled>pause</button>
+            </div>
+            <div id="code">
+              <pre id="source" class="wrapped" tabindex="0" aria-labelledby="filename"></pre>
+              <textarea id="editor" hidden spellcheck="false" autocorrect="off" autocapitalize="off" aria-labelledby="filename"></textarea>
+            </div>
             <nav class="pagination" aria-label="{{ tutorial.title }}">
               <a id="previous">← {{ tutorial.previous }}</a>
               <span id="position"></span>
@@ -77,9 +86,11 @@
                   data-video="{{ tutorial.video }}" data-image="{{ tutorial.render }}" data-output="{{ tutorial.output }}"
                   data-expected="{{ tutorial.expected }}" data-error="{{ tutorial.error }}" data-blocked="{{ tutorial.blocked }}"
                   data-pending="{{ tutorial.pending }}" data-library="{{ tutorial.library }}"></h2>
+              <span id="execution" role="status" hidden></span>
               <a id="expand" target="_blank" rel="noopener" hidden>{{ tutorial.open }} ↗</a>
             </div>
             <div id="display" data-depth="{{ tutorial.depth }}"></div>
+            <div id="inspector" hidden></div>
             <div id="description">
               <h3 id="example-title"></h3>
               <p id="caption" data-unavailable="{{ tutorial.unavailable }}"></p>

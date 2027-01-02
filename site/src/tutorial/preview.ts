@@ -1,8 +1,10 @@
+import { closePlayground, openPlayground } from "./playground";
 import { depthProbe } from "./depth";
 import { turntable } from "./turntable";
 
 type Translation = { en: string; zh: string };
 type Preview = {
+  runtime?: "wasm32";
   featured?: boolean;
   pending?: boolean;
   entry?: string;
@@ -69,6 +71,7 @@ function showShots(video: HTMLVideoElement, data: Preview) {
 }
 
 export function clearPreview() {
+  closePlayground();
   const video = display.querySelector("video");
   if (video) {
     video.pause();
@@ -79,11 +82,11 @@ export function clearPreview() {
   display.replaceChildren();
 }
 
-export function showPreview(file: {path: string; preview: Preview}) {
+export function showPreview(file: {path: string; source: string; preview: Preview}) {
   const data = file.preview;
-  const kind = data.pending ? "pending" : (["video", "image", "output", "expected", "error", "blocked"] as const)
-    .find(key => data[key] !== undefined) ?? "library";
-  result.textContent = result.dataset[kind]!;
+  const kind = data.runtime ?? (data.pending ? "pending" : (["video", "image", "output", "expected", "error", "blocked"] as const)
+    .find(key => data[key] !== undefined) ?? "library");
+  result.textContent = kind === "wasm32" ? (language === "zh" ? "实时预览" : "Live preview") : result.dataset[kind]!;
   preview.dataset.kind = kind;
   title.textContent = data.title?.[language] ?? "";
   caption.textContent = data.description?.[language] ?? (kind === "library" ? caption.dataset.unavailable! : "");
@@ -95,7 +98,9 @@ export function showPreview(file: {path: string; preview: Preview}) {
   if (data.video && display.querySelector("video")?.getAttribute("src") === data.video) return;
   clearPreview();
   preview.scrollTop = 0;
-  if (kind === "video") {
+  if (kind === "wasm32") {
+    openPlayground(file.source);
+  } else if (kind === "video") {
     const video = document.createElement("video");
     video.preload = "none";
     video.controls = true;

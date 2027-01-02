@@ -4,9 +4,9 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "predev": "node scripts/render.mjs",
+    "predev": "make -C .. webassembly && node scripts/render.mjs",
     "dev": "vite",
-    "prebuild": "node scripts/render.mjs",
+    "prebuild": "make -C .. webassembly && node scripts/render.mjs",
     "build": "tsc && node scripts/check-i18n.mjs && node scripts/check-snippets.mjs && vite build",
     "preview": "vite preview"
   },

@@ -1,0 +1,16 @@
+:host { display: block; color: var(--fg); font: inherit; }
+* { box-sizing: border-box; margin: 0; }
+#root, div, label, footer { display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap; }
+#root { min-height: 104px; padding: 20px; border-radius: 10px; background: var(--bg-alt); border: 1px solid var(--border); font-size: 15px; }
+h1, h2, h3, p { flex-basis: 100%; text-align: center; overflow-wrap: anywhere; }
+h3 { letter-spacing: -.02em; font-size: 17px; }
+button { border-radius: 10px; min-width: 44px; min-height: 42px; font-family: inherit; font-size: 17px; font-weight: 600; border: 1px solid transparent; padding: 8px 14px; background: light-dark(#a74729, #f3a589); color: light-dark(white, #2f160d); cursor: pointer; touch-action: manipulation; }
+button:hover { filter: brightness(1.1); }
+button:active { transform: scale(.96); }
+output { font-weight: 620; letter-spacing: -.04em; font-size: 26px; min-width: 2ch; text-align: center; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+label { gap: 8px; cursor: pointer; }
+input { font: inherit; accent-color: var(--accent); }
+input[type=checkbox] { width: 18px; height: 18px; }
+footer { flex-basis: 100%; border-top: 1px solid var(--border); padding-top: 9px; gap: 4px; }
+footer span { white-space: pre; font-weight: 550; }
+[hidden] { display: none; }

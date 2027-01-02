@@ -1,0 +1,7 @@
+{
+  "runtime": "wasm32",
+  "description": {
+    "en": "Edit the code and run it to start a new vid. Switch between runs with the vid menu. Pause keeps the page and its keys until you resume. Changing examples closes these runs.",
+    "zh": "编辑源码后点 run 新建线程，用 vid 菜单切换。pause 保留页面和键值，resume 继续原线程。切换示例会关闭这些线程。"
+  }
+}
