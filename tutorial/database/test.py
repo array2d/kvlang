@@ -210,28 +210,32 @@ lib ENGINEtests/ {
     command("bin/kvlanglayout", "/dev/stdin", store, source=(program + "}\n").replace("ENGINE", engine))
 
 
-def sqlite(store, directory):
-    connector(store, "sqlite", str(directory / "example.db"), os.environ)
-    path = directory / "export.db"
+def export_sqlite(store, prices, path, expected):
     output = command(PROGRAM, "call", store, "/lib/sales/export_sqlite",
-                     "--read=/db/shop/prices/", source=f"{path}\n")
-    assert output.stdout == b"2\n", output
+                     f"--read={prices}", source=f"{path}\n")
+    assert output.stdout == f"{len(expected)}\n".encode(), output
     connection = sqlite3.connect(path)
-    assert connection.execute("SELECT * FROM prices ORDER BY price").fetchall() == [("coffee", 0), ("茶", 125)]
+    assert connection.execute("SELECT * FROM prices ORDER BY price").fetchall() == expected
     connection.close()
 
 
-def mysql(store, environment, client):
+def mysql(store, environment, client, directory):
     connector(store, "mysql", "kvlang_test", environment)
     result = subprocess.run([*client, "kvlang_test", "-e", "SELECT COUNT(*), SUM(price) FROM prices"],
                             capture_output=True, check=True, timeout=10)
     assert result.stdout == b"2\t19\n", result
-    command(PROGRAM, "call", store, "/lib/sales/import_mysql", "--write=/db/mysql/prices/",
+    prices = "/db/mysql/prices/"
+    command(PROGRAM, "call", store, "/lib/sales/import_mysql", f"--write={prices}",
             source="kvlang_test\n", environment=environment)
-    result = command(PROGRAM, "call", store, "/lib/sales/lookup", "--read=/db/mysql/prices/",
+    subprocess.run([*client, "kvlang_test", "-e", "DROP TABLE prices"], check=True, timeout=10)
+    result = command(PROGRAM, "call", store, "/lib/sales/lookup", f"--read={prices}",
                      source="O'Brien/茶\nfree\n")
     assert result.stdout == "O'Brien/茶 0 true\nfree 19 true\n".encode(), result
-    subprocess.run([*client, "kvlang_test", "-e", "DROP TABLE prices"], check=True, timeout=10)
+    command(PROGRAM, "call", store, "/lib/sales/load", "--write=/db/local/prices/", "--write=/db/local/orders/",
+            source="price free 12\nprice O'Brien/茶 9\norder free 4\norder O'Brien/茶 2\ncancel free 1\n")
+    result = command(PROGRAM, "call", store, "/lib/sales/query", f"--read={prices}", "--read=/db/local/orders/")
+    assert result.stdout == "free 57\nO'Brien/茶 0\n".encode(), result
+    export_sqlite(store, prices, directory / "imported.db", [("O'Brien/茶", 0), ("free", 19)])
 
 
 def main():
@@ -252,9 +256,10 @@ def main():
             folder = Path(directory) / execution
             folder.mkdir()
             native(store)
-            sqlite(store, folder)
+            connector(store, "sqlite", str(folder / "example.db"), os.environ)
+            export_sqlite(store, "/db/shop/prices/", folder / "export.db", [("coffee", 0), ("茶", 125)])
             if options.mysqlserver:
-                mysql(store, environment, client)
+                mysql(store, environment, client, folder)
             print(execution, "KVSpace and SQLite passed", "with MySQL" if options.mysqlserver else "")
 
 

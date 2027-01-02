@@ -10,6 +10,9 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install LLVM development tools
         run: bash ci/deps.sh --llvm
+      - name: Install the database and media test tools
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y --no-install-recommends mysql-server mysql-client ffmpeg
       - name: Build KVLang tools and the KVSpace CLI
         run: |
           set -euo pipefail
@@ -27,7 +30,7 @@ jobs:
         run: |
           python3 -B -m unittest tutorial.test
           python3 -B tutorial/console/test.py
-          python3 -B tutorial/database/test.py
+          python3 -B tutorial/database/test.py ${{ runner.os == 'Linux' && '--mysqlserver=/usr/sbin/mysqld' || '' }}
           python3 -B tutorial/device/test.py
           python3 -B tutorial/media/test.py
           python3 -B tutorial/webserver/test.py
