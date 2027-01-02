@@ -19,6 +19,9 @@ fn fresh_kv(tag: &str) -> (TempStore, Kv) {
     let mut kv = Kv::conn(&dsn);
     init_dirs(&mut kv).unwrap();
     support::load_print(&mut kv);
+    support::declare(&mut kv, "def kvspace/_listlen([]char/utf8) -> (int64)");
+    support::declare(&mut kv, "def kvspace/_listat([]char/utf8, int64) -> ([]char/utf8)");
+    support::declare(&mut kv, "def kvspace/_exist([]char/utf8) -> (bool)");
     (store, kv)
 }
 
@@ -354,6 +357,9 @@ fn paths_follow_arguments_across_calls() {
 #[test]
 fn printlib_follows_the_declared_tree() {
     let (_store, mut kv) = fresh_kv("printlib");
+    support::declare(&mut kv, "def string/_len([]char/utf8) -> (int64)");
+    support::declare(&mut kv, "def string/_char([]char/utf8, int64) -> ([]char/utf8)");
+    support::declare(&mut kv, "def xvaluehead/_getlangtype([]char/utf8) -> ([]char/utf8)");
     let recursive = r#"
 def printlib(*[]char/utf8 #root/**) -> () {
     count:int64 = kvspace/_listlen(*root)

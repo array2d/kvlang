@@ -401,11 +401,12 @@ fn resolve_position(base: Expr, segments: impl IntoIterator<Item = Expr>) -> Exp
 
 fn resolve_source_instruction_names(
     expression: &mut Expr,
+    needs_result: bool,
     unit: &UnitNames,
     external: &mut Externals,
 ) -> Result<(), String> {
     for argument in &mut expression.args {
-        resolve_source_instruction_names(argument, unit, external)?;
+        resolve_source_instruction_names(argument, true, unit, external)?;
     }
     if expression.op == ast::MEMBER_READ_OP
         && expression.args.iter().skip(1).any(|key| key.quote == 0 && key.lit == ast::LitKind::LitNone)
@@ -426,7 +427,10 @@ fn resolve_source_instruction_names(
         }
         ast::CallKind::Syntax => {}
         ast::CallKind::Rwkernel => {
-            external.get(name);
+            let registered = matches!(external.get(name), Some(StoreCallee::DefRwkernel(_)));
+            if needs_result && external.store.is_some() && !registered {
+                return Err(format!("{name} 绑定写参或用作值前须先登记读写码签名 /lib/{name}/.param/"));
+            }
             expression.op = symbol::rwkernel_instruction_unprefixed_name(name).unwrap();
         }
         ast::CallKind::Rwfunc => {
@@ -450,18 +454,19 @@ fn resolve_source_instruction_body(
     unit: &UnitNames,
     external: &mut Externals,
 ) -> Result<(), String> {
-    let resolve = |instruction: &mut Instruction, external: &mut Externals| {
+    let resolve = |instruction: &mut Instruction, needs_result: bool, external: &mut Externals| {
         for ty in &instruction.write_types {
             external.resolve_structure(ty, unit)?;
         }
         instruction.expr.as_mut().map_or(Ok(()), |expression| {
-            resolve_source_instruction_names(expression, unit, external)
+            resolve_source_instruction_names(expression, needs_result, unit, external)
+                .map_err(|error| format!("{}:{}: {error}", instruction.pos.line, instruction.pos.col))
         })
     };
     for mut statement in std::mem::take(body) {
         match &mut statement {
             Stmt::Instruction(instruction) => {
-                resolve(instruction, external)?;
+                resolve(instruction, !instruction.writes.is_empty(), external)?;
                 for target in &mut instruction.writes {
                     let Some(index) = target.find("/{") else { continue };
                     let start = if target.starts_with('/') { index } else { target.find('/').unwrap() };
@@ -485,19 +490,19 @@ fn resolve_source_instruction_body(
             }
             Stmt::If(branch) => {
                 if let Some(condition) = &mut branch.cond {
-                    resolve(condition, external)?;
+                    resolve(condition, true, external)?;
                 }
                 resolve_source_instruction_body(&mut branch.then_, positions, unit, external)?;
                 resolve_source_instruction_body(&mut branch.else_, positions, unit, external)?;
             }
             Stmt::While(loop_statement) => {
                 if let Some(condition) = &mut loop_statement.cond {
-                    resolve(condition, external)?;
+                    resolve(condition, true, external)?;
                 }
                 resolve_source_instruction_body(&mut loop_statement.body, positions, unit, external)?;
             }
             Stmt::For(loop_statement) => {
-                resolve_source_instruction_names(&mut loop_statement.iter, unit, external)?;
+                resolve_source_instruction_names(&mut loop_statement.iter, true, unit, external)?;
                 resolve_source_instruction_body(&mut loop_statement.body, positions, unit, external)?;
             }
             Stmt::Scope(scope) => resolve_source_instruction_body(&mut scope.body, positions, unit, external)?,
@@ -628,7 +633,7 @@ fn analyze_file(
         sigs.entry(qual).or_insert_with(|| f.sig.clone());
     }
     ext.add_signatures(&mut sigs);
-    let mut funcs = analyze_functions(&normalized_functions, &unit, &structs, &mut sigs, &mut ext)?;
+    let mut funcs = analyze_functions(&file, &normalized_functions, &unit, &structs, &mut sigs, &mut ext)?;
     let mut top_init = None;
     if !body.is_empty() {
         let init_fn = Func {
@@ -678,6 +683,7 @@ fn analyze_file(
 }
 
 fn analyze_functions(
+    source: &ast::File,
     functions: &[Func],
     unit: &UnitNames,
     structs: &lower::StructTable,
@@ -711,6 +717,8 @@ fn analyze_functions(
         prepared.push(lowered);
     }
     crate::effects::infer(&mut prepared, sigs)?;
+    let diagnostics = lower::check_call_bindings(source, sigs);
+    if !diagnostics.is_empty() { return Err(refuse_with_diagnostics(&diagnostics, "type")); }
     functions.iter().zip(prepared).map(|(source, lowered)|
         analyze_func(source, lowered, structs, sigs, ext)
     ).collect()
@@ -777,8 +785,6 @@ fn analyze_func(
 ) -> Result<AnalyzedFunc, String> {
     let pkg = func.pkg.clone();
     let mut annotated = lower::declared_annotated_names(func);
-    let mut diags = lower::check_call_bindings(&func.body, sigs);
-    if !diags.is_empty() { return Err(refuse_with_diagnostics(&diags, "type")); }
     let Prepared { function: mut fn_, sequence: mut seq, labels, successors } = lowered;
     let mut slot_coord = parameter_coordinates(&fn_.sig);
     let local_types = specialize_local_types(
@@ -790,7 +796,7 @@ fn analyze_func(
     let declared = lower::declared_langtypes_by_origin(&fn_);
     let type_sets = lower::infer_type_sets(&fn_, structs);
     lower::annotate_position_slot_types(&mut fn_, &type_map);
-    diags.extend(lower::validate_writes(&fn_, &type_map, structs, &annotated));
+    let mut diags = lower::validate_writes(&fn_, &type_map, structs, &annotated);
     let mut stable = lower::stable_kinds(&fn_, &type_map, &declared);
     diags.extend(lower::specialize(
         &mut fn_, &type_map, &declared, &type_sets, &stable,
@@ -1543,11 +1549,11 @@ fn checked_source(
     source: &str,
     expected: Option<&str>,
 ) -> Result<CheckedFunction, String> {
-    let (mut file, diagnostics) = parser::parse_in_library(source, Some(library))?;
+    let (file, diagnostics) = parser::parse_in_library(source, Some(library))?;
     if let Some(error) = diagnostics.iter().find(|item| !item.info && !item.warn) {
         return Err(error.string());
     }
-    let [function] = file.funcs.as_mut_slice() else {
+    let [function] = file.funcs.as_slice() else {
         return Err("expected one rwfunc declaration".into());
     };
     let signature = &function.sig;
@@ -1568,17 +1574,18 @@ fn checked_source(
     let unit = UnitNames::from([(name.to_owned(), Definition::Rwfunc(0))]);
     let mut signatures = HashMap::from([(name.to_string(), signature.clone())]);
     let mut external = Externals { store: Some(library), cache: HashMap::new(), structures: HashMap::new(), parents: HashMap::new() };
-    external.resolve_function(function, &unit)?;
+    let mut normalized = function.clone();
+    external.resolve_function(&mut normalized, &unit)?;
     external.add_signatures(&mut signatures);
     let structures = std::mem::take(&mut external.structures);
-    function.pkg = package.to_string();
-    let mut analyzed = analyze_functions(&file.funcs, &unit, &structures, &mut signatures, &mut external)?;
+    normalized.pkg = package.to_string();
+    let mut analyzed = analyze_functions(&file, std::slice::from_ref(&normalized), &unit, &structures, &mut signatures, &mut external)?;
     if let Some(base) = expected {
         if !matching_tables(library, base, &analyzed[0], &structures)? {
             return Err(format!("{name}: .src does not match .param or .text"));
         }
     }
-    Ok(CheckedFunction { source: file.funcs.pop().unwrap(), analyzed: analyzed.pop().unwrap(), structures })
+    Ok(CheckedFunction { source: normalized, analyzed: analyzed.pop().unwrap(), structures })
 }
 
 fn visit_checked(
@@ -2719,7 +2726,12 @@ fn check_call_arguments(
         }
     }
     if instruction.writes.len() != signature.returns.len() {
-        return Err(format!("{name}: expected {} write slots, got {}", signature.returns.len(), instruction.writes.len()));
+        let rule = match signature.readable_output() {
+            Some(index) => format!("写参 {} 可读，请在 -> 后用括号列出全部写实参", index + 1),
+            None if signature.returns.is_empty() => "没有写参，只能独立调用".to_owned(),
+            None => "写参全部只写，请在 = 左侧列出全部写实参".to_owned(),
+        };
+        return Err(format!("{name}: 需要 {} 个写实参，实际 {} 个。{rule}", signature.returns.len(), instruction.writes.len()));
     }
     for (index, (write, parameter)) in instruction.writes.iter().zip(&signature.returns).enumerate() {
         check_fixed_path(&name, parameter, write)?;
@@ -3148,6 +3160,11 @@ mod tests {
         }
     }
 
+    fn register(library: &mut Kv, signature: &str) {
+        let definition = parser::parse_rwkernel_declaration(signature).unwrap();
+        declare_rwkernel(library, &definition.sig, true).unwrap();
+    }
+
     fn test_library(name: &str) -> (TestLibrary, Kv) {
         let store = TestLibrary(ffi::test_dsn(name));
         ffi::remove_test_store(&store.0);
@@ -3556,6 +3573,7 @@ def lookup(*'int64'Box/ #table) -> (*int64 #result) {
     #[test]
     fn array_writes_keep_the_shape_of_the_destination() {
         let (_store, mut library) = test_library("destination-array-shapes");
+        register(&mut library, "def ndarray/_copy([+]float64) -> ([+]float64)");
         compile(&mut library, r#"
 def copy(*[+]float64 #source) -> (*[+]float64 #array) { *array = ndarray/_copy(*source) }
 def vector(*[]float64 #source) -> (*[]float64 #array) { *array = ndarray/_copy(*source) }
@@ -3657,6 +3675,7 @@ def Layer/ { weights/:Weights/={} }
     #[test]
     fn source_reuses_inferred_path_scopes() {
         let (_store, mut library) = test_library("source-path-scope");
+        register(&mut library, "def kvspace/_listlen([]char/utf32) -> (int64)");
         let count = "def count(*[]char/utf32 #prefix) -> (*int64 #out) { *out = kvspace/_listlen(*prefix) }";
         let relay = "def relay(*[]char/utf32 #root) -> (*int64 #out) { *out = count(*root) }";
         compile(&mut library, &format!("{count}\n{relay}")).unwrap();
@@ -3766,6 +3785,8 @@ def Layer/ { weights/:Weights/={} }
     #[test]
     fn member_arguments_bind_the_field_without_a_copy() {
         let (_store, mut library) = test_library("field-bindings");
+        register(&mut library, "def ndarray/_at([+]int64, int64) -> (int64)");
+        register(&mut library, "def string/_len([]char/utf32) -> (int64)");
         compile(&mut library, r#"def Record/ { samples:[3]int64=[3,7,8]; name:[]char/utf32="杭州" }
             def inspect(*Record/ #data) -> (*int64 #item, *int64 #length) {
                 *item = ndarray/_at((*data)/samples, 1)
@@ -3873,6 +3894,8 @@ def Layer/ { weights/:Weights/={} }
     #[test]
     fn dot_is_ordinary_char_contiguous_coords() {
         let (_store, mut kv) = test_library("dot");
+        register(&mut kv, "def _foo.bar([]char/utf32) -> (int64)");
+        register(&mut kv, "def _baz([]char/utf32) -> (int64)");
         compile(
             &mut kv,
             "lib t/ {\ndef main() -> () {\ny:int64 = _foo.bar(\"x\")\nw:int64 = _baz(\"z\")\n}\n}\n",

@@ -107,6 +107,32 @@ fn instruction_and_function_names_have_distinct_prefixes() {
 }
 
 #[test]
+fn output_binding_and_value_expressions_need_a_registered_signature() {
+    let (_store, mut library) = fresh_kv();
+    let program = |statement: &str| format!("def test() -> () {{\n{statement}\n}}");
+    compile(&mut library, &program("vendor/_notify()")).unwrap();
+    let original = library.get_one("/lib/test/.src");
+    for statement in [
+        "x:bool = vendor/_future()",
+        "x:bool = true\nvendor/_future() -> (x)",
+        "vendor/_notify(vendor/_future())",
+        "if (vendor/_future()) { return }",
+        "while (vendor/_future()) { break }",
+        "x:bool = false && vendor/_future()",
+        "x:bool = !vendor/_future()",
+    ] {
+        let source = program(statement);
+        assert!(kvlanglayout::format(&source).is_ok());
+        let error = compile(&mut library, &source).unwrap_err();
+        assert!(error.contains("登记读写码签名 /lib/vendor/_future/.param/"), "{statement}: {error}");
+        assert!(kvlanglayout::vet_with_store(&mut library, &source).is_err());
+        assert_eq!(library.get_one("/lib/test/.src"), original);
+    }
+    support::declare(&mut library, "def vendor/_future() -> (bool)");
+    compile(&mut library, &program("x:bool = vendor/_future()\nif (vendor/_future()) { return }")).unwrap();
+}
+
+#[test]
 fn kvlang_program_needs_only_the_registered_signature() {
     let directory = support::TempDirectory::new("signature_only");
     let address = directory.dsn();
@@ -166,6 +192,7 @@ def _foo() -> () on gpu/nvidia { cuda = r#"void foo() {}"# }"##,
 #[test]
 fn kernel_names_are_independent_of_declarations_and_function_names() {
     let (_store, mut library) = fresh_kv();
+    support::load_signatures(&mut library, &["_add"]);
     support::load_print(&mut library);
     compile(
         &mut library,

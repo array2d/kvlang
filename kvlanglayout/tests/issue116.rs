@@ -34,6 +34,7 @@ fn fresh_kv() -> (TempDirectory, Kv) {
     let mut kv = Kv::conn(&store.dsn());
     init_dirs(&mut kv).unwrap();
     support::load_print(&mut kv);
+    support::load_signatures(&mut kv, &["_neg"]);
     (store, kv)
 }
 

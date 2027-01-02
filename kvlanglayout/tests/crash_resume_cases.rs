@@ -14,6 +14,17 @@ fn verdicts(src: &str, names: &[&str]) -> Vec<String> {
     let mut kv = Kv::conn(&dir.dsn());
     init_dirs(&mut kv).unwrap();
     support::load_print(&mut kv);
+    support::load_signatures(&mut kv, &["ndarray/_set", "ndarray/_copy"]);
+    for signature in [
+        "def kvspace/_listat([]char/utf8, int64) -> ([]char/utf8)",
+        "def random/_intn(int64) -> (uint64)",
+        "def string/_char([]char/utf8, int64) -> (char/utf8)",
+        "def string/_set(int64, []char/utf32) -> ([]char/utf32)",
+        "def string/_slice([]char/utf8|[]char/utf32, int64, int64) -> ([]char/utf8|char/utf32)",
+        "def vthread/_create([]char/utf32) -> (char/utf8)",
+    ] {
+        support::declare(&mut kv, signature);
+    }
     let increment = "def accumulate(*int64 #amount) -> (*int64 #target) {\n*target = *target + *amount\n}\n";
     compile(&mut kv, &format!("{increment}{src}")).unwrap();
     names

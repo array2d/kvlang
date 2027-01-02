@@ -301,6 +301,7 @@ fn float32_arithmetic_keeps_one_concrete_type() {
 #[test]
 fn concatenation_requires_one_encoding() {
     let (_store, mut library) = fresh_kv("encoding");
+    support::load_signatures(&mut library, &["string/_concat"]);
     for left in ["ascii", "utf8", "utf32"] {
         for right in ["ascii", "utf8", "utf32"] {
             for expression in ["*a + *b", "string/_concat(*a, *b)"] {

@@ -71,10 +71,6 @@ jobs:
               def add(*int64 #left, *int64 #right) -> (*int64 #difference) {
                   *difference = *left - *right
               }
-              def probe(*int64 #left, *int64 #right) -> (*int64 #sum, *int64 #difference) {
-                  *sum = _add(*left, *right)
-                  *difference = a/_add(*left, *right)
-              }
           }
           def score(*int64 #value) -> (*int64 #result) {
               *result = *value + 1
@@ -170,7 +166,8 @@ jobs:
           }
           def forward(*int64 #number) -> (*int64 #answer) {
               if (*number == 0) {
-                  *answer = _missing(*number)
+                  _missing(*number)
+                  *answer = *number
               } else {
                   *answer = forward(*number - 1)
               }
@@ -190,9 +187,6 @@ jobs:
               finish:int64 = time/_now()
               *elapsed = finish - start
           }
-          def full(*int64 #value) -> (*int64 #result) {
-              *result = _score(*value)
-          }
           def pair(*int64 #value) -> (*int64 #plus, *int64 #minus) {
               *minus = *value - 1
               *plus = score(*value)
@@ -200,29 +194,23 @@ jobs:
           def reverse(*int64 #value) -> (*int64 #minus, *int64 #plus) {
               (*plus, *minus) = pair(*value)
           }
-          def fused(*int64 #value) -> (*int64 #minus, *int64 #plus) {
-              (*minus, *plus) = _reverse(*value)
-          }
           def interrupted(*int64 #value) -> (*int64 #first, *int64 #second) {
               *first = *value
-              *second = _missing(*value)
+              _missing(*value)
+              *second = *value
           }
           SOURCE
-          bin/kvlanglayout /dev/stdin "$store" <<'SOURCE'
-          def bad_root(*int64 #x) -> (*float64 #result) {
-              *result = _sqrt(*x)
-          }
-          def bad_power(*float64 #x) -> (*float64 #result) {
-              *result = _pow(*x, 2)
-          }
-          SOURCE
+          if reason=$(echo 'def unregistered() -> () { y:float64 = _sqrt(1.0) }' | bin/kvlanglayout /dev/stdin "$store" 2>&1); then exit 1; fi
+          grep -F '先登记读写码签名 /lib/_sqrt/.param/' <<<"$reason"
+          kernels=(rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c)
+          bin/rwkernellayout "$store" clang "${kernels[@]}"
+          for expression in '_sqrt(1)' '_pow(2.0, 2)'; do
+            if reason=$(echo "def invalid() -> () { y:float64 = $expression }" | bin/kvlanglayout /dev/stdin "$store" 2>&1); then exit 1; fi
+            grep -F 'cannot pass int64 to float64' <<<"$reason"
+          done
           bin/kvlanglayout "$RUNNER_TEMP/score.kv" "$store"
           bin/v9 check "$store" /lib/opposite
-          if bin/v9 check "$store" /lib/absolute; then exit 1; fi
           bin/rwkernellayout "$store" gcc rwkernel/_abs.c
-          if reason=$(bin/v9 check "$store" /lib/absolute 2>&1); then exit 1; fi
-          grep -F 'layout-mismatch' <<<"$reason"
-          bin/kvlanglayout "$RUNNER_TEMP/score.kv" "$store"
           if reason=$(bin/v9 compile "$store" /lib/absolute 2>&1); then exit 1; fi
           grep -F 'cannot fuse C with gcc' <<<"$reason"
           sed 's/return (int64_t)value/extern void report(uint64_t); report(value); return (int64_t)value/' \
@@ -246,15 +234,10 @@ jobs:
           assert findings[-1]["level"] == "error" and "kvspaceResolveOffset" in findings[-1]["message"]
           ' "$anchor" <<< "$reason"
           done
-          kernels=(rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c)
           bin/rwkernellayout "$store" clang "${kernels[@]}"
           bin/kvlanglayout stdlib/print.kv "$store" >/dev/null
           bin/kvlanglayout tutorial/cpu/01-basics/chinese_ident.kv "$store"
           bin/kvlanglayout "$RUNNER_TEMP/score.kv" "$store"
-          for name in bad_root bad_power; do
-            if reason=$(bin/v9 check "$store" "/lib/$name" 2>&1); then exit 1; fi
-            grep -F 'TypeError: cannot pass int64 to float64' <<<"$reason"
-          done
           if reason=$(echo 'def invalid() -> () { _sqrt(144) }' | bin/kvlanglayout /dev/stdin "$store" 2>&1); then exit 1; fi
           grep -F 'cannot pass int64 to float64' <<<"$reason"
           for name in quotient countdown rotate root distance squared choose equal_float32; do
@@ -321,6 +304,20 @@ jobs:
           bin/v9 compile "$store" /lib/a/add
           bin/v9 compile "$store" /lib/score
           bin/v9 compile "$store" /lib/reverse
+          bin/kvlanglayout /dev/stdin "$store" <<'SOURCE'
+          lib a/ {
+              def probe(*int64 #left, *int64 #right) -> (*int64 #sum, *int64 #difference) {
+                  *sum = _add(*left, *right)
+                  *difference = a/_add(*left, *right)
+              }
+          }
+          def full(*int64 #value) -> (*int64 #result) {
+              *result = _score(*value)
+          }
+          def fused(*int64 #value) -> (*int64 #minus, *int64 #plus) {
+              (*minus, *plus) = _reverse(*value)
+          }
+          SOURCE
           if bin/v9 compile "$store" /lib/interrupted; then exit 1; fi
           cc -std=c11 -Ibuild/dependencies/include -Iruntimec3/include -Iruntimec3/rwkernellaunch -Ikvlanglayout/include -Iv9/include -Irwkernel -I"$RUNNER_TEMP/kvspace/include" -x c - \
             -o "$RUNNER_TEMP/launchrwkernel" -Llib -Wl,-rpath,"$PWD/lib" -lruntimec3 -lv9 -lkvlanglayout -lkvlang_xvalue -lkvspace <<'SOURCE'
@@ -1041,8 +1038,6 @@ jobs:
               assert(interpretrwfunc(&runtime, "iops", &limit, 1, &result, 1) == 0 && result == 0);
               uint64_t same_bits[] = {1, 1}, comparison[2];
               uint8_t types[] = {RWKERNEL_INT64, RWKERNEL_BOOL, 0};
-              assert(interpretrwfunc(&runtime, "bad_root", same_bits, 1, &result, 1) == -EINVAL);
-              assert(interpretrwfunc(&runtime, "bad_power", same_bits, 1, &result, 1) == -EINVAL);
               assert(launchrwkerneltyped(&runtime, "_sqrt", same_bits, 1, &result, 1, types) == -EINVAL);
               assert(launchrwkernel(&runtime, "_eq", same_bits, 2, &result, 1) == -EINVAL);
               assert(launchrwkerneltyped(&runtime, "_eq", same_bits, 2, &result, 1, types) == -EINVAL);
@@ -3453,6 +3448,14 @@ jobs:
                       elif name != "written_first":
                           assert f"(R {pointer}bool " in signature and f", r {pointer}int64 #delta)" in signature, signature
               check_effects()
+              layout("""def use_compiled_output() -> () {
+                  _written_first() -> (fresh:int64)
+                  println(fresh, _written_first())
+              }""")
+              assert execute("use_compiled_output") == "31 31"
+              for invalid in ["fresh:int64 = _written_first()", "_reset_or_add(false, 4) -> (fresh:int64)",
+                              "println(_reset_or_add(false, 4))"]:
+                  layout(f"def invalid() -> () {{ {invalid} }}", success=False)
               layout("""def array_patch(*bool #enable) -> (*[2]int64 #data) {
                   if (*enable) { (*data)[0] = 9 }
               }
@@ -4361,7 +4364,7 @@ jobs:
               bound("read_model", "--read=/model/", "--write=/compiled")
               assert bound("view_entry", "--read=/compiled") == "52"
               layout("""def measured(optional *[]bit #input) -> (*int64 #size) {
-                  if (_isnullptr(input)) { *size = -1 } else { *size = xvalue/_bodylen(*input) }
+                  if (isnullptr(input)) { *size = -1 } else { *size = xvalue/_bodylen(*input) }
               }
               def word_size(*[64]bit #input) -> (*int64 #size) { *size = measured(*input) }
               def text_size(*[]char/utf32 #input) -> (*int64 #size) { *size = word_size(*input) }

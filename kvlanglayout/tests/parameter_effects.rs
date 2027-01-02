@@ -223,10 +223,36 @@ def caller() -> () {
     for (line, suggestion) in [
         ("(value:int64, _) = update(next(6))", "写参 2 可读，请写 update(next(6)) -> (value:int64, _)"),
         ("value:int64 = notify()", "没有写参，请写 notify()"),
+        ("next(6)", "写参全部只写，请在 = 左侧列出全部写实参"),
+        ("update(6)", "写参 2 可读，请在 -> 后用括号列出全部写实参"),
+        ("update(6) -> (value:int64)", "需要 2 个写实参，实际 1 个"),
         ("next(6) -> (value:int64)", "写参全部只写，请写 value:int64 = next(6)"),
     ] {
         let error = compile(&mut library, &format!("def invalid() -> () {{ {line} }}")).unwrap_err();
         assert!(error.contains(suggestion), "{line}: {error}");
+    }
+}
+
+#[test]
+fn binding_suggestions_preserve_dynamic_keys_before_lowering() {
+    let (_store, mut library) = fresh_kv();
+    support::load_signatures(&mut library, &["map/_new", "kvlang/_resolvekey", "_copy"]);
+    compile(&mut library, "def add(*int64 #change) -> (*int64 #sum) { *sum = *sum + *change }").unwrap();
+    let program = |statement: &str| format!("def caller() -> () {{
+    members/:'[int64]'int64 = {{}}
+    members/1 = 3
+    position:int64 = 1
+    total:int64 = 4
+    {statement}
+}}");
+    for (incorrect, correct) in [
+        ("members/{position} = add(2)", "add(2) -> (members/{position})"),
+        ("total = add(members/{position})", "add(members/{position}) -> (total)"),
+        ("vthread/_abskey(members/{position}) -> (p:*int64)", "p:*int64 = vthread/_abskey(members/{position})"),
+    ] {
+        let diagnostic = compile(&mut library, &program(incorrect)).unwrap_err();
+        assert!(diagnostic.contains(&format!("请写 {correct}")), "{diagnostic}");
+        compile(&mut library, &program(correct)).unwrap();
     }
 }
 
@@ -677,7 +703,7 @@ fn crash_resume_callers_of_a_reading_callee() {
 fn crash_resume_plain_unresolved_and_read_write_read() {
     let src = concat!(
         "def plain(*int64 #a) -> (*int64 #r) {\n\tb:int64 = *a + 1\n\t*r = b\n}\n",
-        "def unres() -> () {\n\tv:int64 = 0\n\tv = ext/_f(1)\n}\n",
+        "def unres() -> () {\n\tv:int64 = 0\n\text/_f(1)\n}\n",
         "def bump() -> (*int64 #acc) {\n\t*acc = *acc + 1\n}\n",
         "def user() -> () {\n\tv:int64 = 3\n\tbump() -> (v)\n\tprintln(v)\n}\n",
     );

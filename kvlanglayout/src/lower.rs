@@ -3259,21 +3259,17 @@ pub(crate) fn parameter_base(text: &str) -> String {
     normalize_slot_name(base).0
 }
 
-pub(crate) fn check_call_bindings(body: &[Stmt], signatures: &SigTable) -> Vec<Diagnostic> {
+pub(crate) fn check_call_bindings(source: &ast::File, signatures: &SigTable) -> Vec<Diagnostic> {
     use ast::WriteBinding::{Arrow, Assignment, Implicit};
-    fn restore_names(expression: &mut Expr) {
-        if expression.call_kind != ast::CallKind::Syntax { expression.op = expression.call_name(); }
-        expression.args.iter_mut().for_each(restore_names);
-    }
     let mut diagnostics = Vec::new();
-    visit_instructions(body, &mut |instruction| {
+    let mut check = |instruction: &Instruction| {
         if instruction.binding == Implicit { return; }
         let expression = instruction.expr.as_ref().unwrap();
         let (readable, empty) = match expression.op.as_str() {
             ast::SET_LANGTYPE_OP => (Some(0), false),
             ast::ABSOLUTE_STACK_KEY_OP => (None, false),
             _ => {
-                let Some(signature) = sig_lookup(signatures, expression) else { return };
+                let Some(signature) = signatures.get(&expression.op) else { return };
                 (signature.readable_output(), signature.returns.is_empty())
             }
         };
@@ -3285,10 +3281,12 @@ pub(crate) fn check_call_bindings(body: &[Stmt], signatures: &SigTable) -> Vec<D
         };
         let mut corrected = Instruction { binding, ..instruction.clone() };
         if empty { corrected.writes.clear(); }
-        restore_names(corrected.expr.as_mut().unwrap());
-        let name = expression.call_name();
+        let name = if expression.call_kind == ast::CallKind::Syntax { expression.call_name() } else { expression.op.clone() };
         write_diagnostic(&mut diagnostics, instruction.pos, format!("{name}: {reason}，请写 {corrected}"));
-    });
+    };
+    for function in &source.funcs { visit_instructions(&function.body, &mut check); }
+    visit_instructions(&source.init_body, &mut check);
+    source.top_level_calls.iter().for_each(check);
     diagnostics
 }
 

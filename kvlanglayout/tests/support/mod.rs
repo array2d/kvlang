@@ -41,12 +41,14 @@ pub fn declare(library: &mut kvlanglayout::Kv, signature: &str) {
     kvlanglayout::code::declare_rwkernel(library, &declaration.sig, true).unwrap();
 }
 
-pub fn load_print(library: &mut kvlanglayout::Kv) {
-    for source in [
-        include_str!("../../../rwkernel/stdio/_write.c"),
-        include_str!("../../../rwkernel/stdio/_writeerror.c"),
-    ] {
+pub fn load_signatures(library: &mut kvlanglayout::Kv, names: &[&str]) {
+    for name in names {
+        let source = std::fs::read_to_string(repository_root().join(format!("rwkernel/{name}.c"))).unwrap();
         declare(library, source.lines().next().unwrap().strip_prefix("// ").unwrap());
     }
+}
+
+pub fn load_print(library: &mut kvlanglayout::Kv) {
+    load_signatures(library, &["stdio/_write", "stdio/_writeerror"]);
     kvlanglayout::compile(library, include_str!("../../../stdlib/print.kv")).unwrap();
 }
