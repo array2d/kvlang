@@ -24,14 +24,14 @@ lib islands/ {
             (x:float64, z:float64) = islands/target((*player)/score)
             y:float64 = 1.58 + math/_sin(time × 2.6) × 0.14
             facing:float64 = (*player)/heading + math/_sin(time × 1.8) × 0.46
-            knot:[4,4]float64 = islands/placement(x, y, z, facing, 0.73)
+            knot:[4,4]float64 = graphics/placement(x, y, z, facing, 0.73)
             shine:[4]float64 = ndarray/_fill(time, -1.0, 0.0, 0.0)
             opengl/_draw(/device/, (*scene)/knot, 0, *camera, knot, shine)
             opengl/_draw(/device/, (*scene)/halo, 0, *camera, knot, shine)
         }
         if ((*player)/score > 0 && *age < 1.24) {
             (collectedx:float64, collectedz:float64) = islands/target((*player)/score - 1)
-            burst:[4,4]float64 = islands/placement(collectedx, 1.55, collectedz, 0.0, 1.0)
+            burst:[4,4]float64 = graphics/placement(collectedx, 1.55, collectedz, 0.0, 1.0)
             radiance:[4]float64 = ndarray/_fill(time, *age, 0.0, 0.0)
             opengl/_draw(/device/, (*scene)/halo, 0, *camera, burst, radiance)
         }
@@ -59,13 +59,13 @@ lib islands/ {
         focus:float64 = 1.92 + y × 0.28
         distance:float64 = (*player)/distance
         if ((*player)/score == 3) {
-            distance = distance - 1.15 × islands/clamp(age, 0.0, 1.0)
+            distance = distance - 1.15 × math/fclamp(age, 0.0, 1.0)
         }
-        camera:[4,4]float64 = islands/projection(x, focus, z, (*player)/heading, (*player)/pitch, distance, *aspect)
+        camera:[4,4]float64 = graphics/orbit(x, focus, z, (*player)/heading, (*player)/pitch, distance, *aspect, 2.05, 0.1, 100.1)
         light:[4,4]float64 = islands/sunlight(x, z - 5.0)
         (character:int64, pose:int64, angle:float64) = islands/pose(*scene/, *player/)
-        identity:[4,4]float64 = islands/placement(0.0, 0.0, 0.0, 0.0, 1.0)
-        model:[4,4]float64 = islands/placement(x, y, z, angle, 0.84)
+        identity:[4,4]float64 = graphics/placement(0.0, 0.0, 0.0, 0.0, 1.0)
+        model:[4,4]float64 = graphics/placement(x, y, z, angle, 0.84)
         blades:[4,4]float64 = islands/windmill((*player)/time)
         world:[4]float64 = ndarray/_fill(x, z, y, (*player)/time)
         opengl/_drawdepth(/device/, (*scene)/terrain, 0, light, identity, world)

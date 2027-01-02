@@ -37,7 +37,7 @@ bash tutorial/3d/islands/play.sh
 
 1. [窗口库](../../../stdlib/device/window.kv)的 `window/poll()` 从宿主收集事件，按虚拟线程号写入 `/device/`。窗口尺寸和鼠标坐标以窗口逻辑像素为单位。
 2. [控制函数](controls.kv)通过[键盘](../../../stdlib/device/keyboard.kv)和[鼠标](../../../stdlib/device/mouse.kv)读取这一帧，计算移动、重力、碰撞、收集和重生。
-3. [镜头](camera.kv)生成透视与光源矩阵。[绘制函数](draw.kv)先绘制光源视角的深度，再绘制天空、海面、地形、角色和界面。风车和骑士都使用 KVLang 计算的变换。
+3. [环绕相机](../../../stdlib/graphics/camera.kv)生成透视矩阵，[日光](lighting.kv)定义光源矩阵。[绘制函数](draw.kv)先绘制光源视角的深度，再绘制天空、海面、地形、角色和界面。风车和骑士都使用 KVLang 计算的变换。
 4. `window/display(/device/)` 交换显示缓冲区。四倍多重采样和深度测试在独立帧缓冲中完成，窗口只接收最终颜色。窗口关闭后，宿主释放网格与图形上下文，清空该线程的按键和鼠标状态，窗口的 `open` 和 `focused` 都变为 `false`，保留 `renderer`。
 
 `/device/` 是设备状态的公共入口。下表按路径排序，`{vid}` 是虚拟线程的 `uint64` 编号。例如线程 8 读取 W 键时，实际路径为 `/device/keyboard/@uint64:8/down`，数组下标为 26。
@@ -52,7 +52,7 @@ bash tutorial/3d/islands/play.sh
 
 ## 从模型到 KVSpace
 
-[资源加载](assets.kv)使用 [gltf 库](../../../stdlib/gltf.kv)和[解码读写码](../../../rwkernel/gltf/_decode.c)。`gltf/load` 读取静态模型。`gltf/read` 可只读一次角色文件，再用 `gltf/animation` 按动画名采样。顶点、PNG 字节和动画时长分别写入调用方的键。
+[资源加载](assets.kv)使用 [gltf 库](../../../stdlib/graphics/gltf.kv)和[解码读写码](../../../rwkernel/gltf/_decode.c)。`gltf/load` 读取静态模型。`networld/fs/readbytes` 只读一次角色文件，[graphics/clip](../../../stdlib/graphics/render.kv) 调用 `gltf/animation` 按动画名采样并上传顶点。顶点、PNG 字节和动画时长分别写入调用方的键。
 
 支持自包含的 glTF 2.0 二进制文件（GLB）、三角网格、基色、单张嵌入式 PNG、节点变换和每顶点四个关节权重。动画支持 LINEAR 和 STEP。外部文件引用、多张基色贴图、形变目标和 Draco 压缩不在当前范围内。
 
@@ -64,6 +64,6 @@ bash tutorial/3d/islands/play.sh
 
 ## 素材
 
-- 骑士来自 Kay Lousberg 的 [KayKit Adventurers](https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0/tree/672074b73ba276876a19e8816ecdc5241817ab47)。移除可选手持装备，保留待机、奔跑、跳跃和庆祝动作。[CC0 许可](knight-LICENSE.txt)
-- 房屋、风车、城堡、旗帜、树木和岩石来自同一作者的 [KayKit Medieval Hexagon Pack](https://github.com/KayKit-Game-Assets/KayKit-Medieval-Hexagon-Pack-1.0/tree/84fa4e91af6a88989be7c99e0891cede11f2ca38)。将 Blender 导出的模型与本关卡的海岛和桥梁组合，风车叶片单独旋转。[CC0 许可](landscape-LICENSE.txt)
+- 骑士来自 Kay Lousberg 的 [KayKit Adventurers](https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0/tree/672074b73ba276876a19e8816ecdc5241817ab47)。移除可选手持装备，保留待机、奔跑、跳跃和庆祝动作。[CC0 许可](models/knight-LICENSE.txt)
+- 房屋、风车、城堡、旗帜、树木和岩石来自同一作者的 [KayKit Medieval Hexagon Pack](https://github.com/KayKit-Game-Assets/KayKit-Medieval-Hexagon-Pack-1.0/tree/84fa4e91af6a88989be7c99e0891cede11f2ca38)。将 Blender 导出的模型与本关卡的海岛和桥梁组合，风车叶片单独旋转。[CC0 许可](models/landscape-LICENSE.txt)
 - 界面文字使用 [Inter](../../../site/public/inter-LICENSE.txt)。录像在 NVIDIA GeForce RTX 2060 上直接采集游戏窗口，无音轨。

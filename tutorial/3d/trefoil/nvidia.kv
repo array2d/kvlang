@@ -1,15 +1,15 @@
-lib surface/ {
+lib trefoil/ {
     def accelerated(*graphics/Material/ #material) -> () {
-        host:[3]float32 = surface/parameters()
+        host:[3]float32 = trefoil/parameters()
         parameters:[3]float32 = cuda/_h2d(host)
         mesh:[24576,3]float32 = cuda/_surfacegrid(parameters)
         vertices:[24576,3]float32 = cuda/_d2h(mesh)
-        surface/render(*material/, vertices)
+        trefoil/render(*material/, vertices)
     }
 
     def nvidia(*'[int64]'[]char/utf32 #arguments) -> () {
         _assert(kvspace/_listlen(*arguments/) == 2)
         material/:graphics/Material/ = graphics/material((*arguments)/0, (*arguments)/1)
-        surface/accelerated(material/)
+        trefoil/accelerated(material/)
     }
 }

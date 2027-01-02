@@ -17,7 +17,7 @@ fn compile(library: &mut Kv, vertex: &str, fragment: &str, destination: &str) ->
     if library.langtype_of(MATERIAL) != kvkind::KIND_DEF_STRUCT
         || ["vertex", "fragment"].iter().any(|key| library.langtype_of(&format!("{MATERIAL}{key}")) != "[]uint8")
     {
-        return Err("load stdlib/graphics.kv before compiling".into());
+        return Err("load stdlib/graphics/material.kv before compiling".into());
     }
     let current = library.get_one(&group);
     if !current.is_empty() && ffi::wire_langtype(&current).as_deref() != Some(MATERIAL) {

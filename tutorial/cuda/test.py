@@ -20,31 +20,19 @@ directory = Path(__file__).resolve().parent
 project = directory.parents[1]
 sys.path.insert(0, str(project))
 from tutorial.test import _compare_lines, parse_expects
+from tutorial.support.cuda import holder
+from tutorial.support.kvspace import address_of, check, extension, header_size, length, path_arguments, pointer, space, text_strict
 
-extension = "dylib" if sys.platform == "darwin" else "so"
 layout = project / "bin/kvlanglayout"
 registration = project / "bin/rwkernellayout"
 publisher = project / "bin/rwkernelcuda"
 runner = project / "bin/kvlang"
-space = ctypes.CDLL(str(project / f"lib/libkvspace.{extension}"))
-pointer = ctypes.c_void_p
-length = ctypes.c_uint64
-path_arguments = (pointer, ctypes.c_char_p, length, pointer, ctypes.c_int)
-space.kvspaceConnect.argtypes = [ctypes.c_char_p]
-space.kvspaceConnect.restype = pointer
-space.kvspaceClose.argtypes = [pointer]
-space.kvspaceClose.restype = None
-space.kvspaceXvalueInProcessAddress.argtypes = [pointer]
-space.kvspaceXvalueInProcessAddress.restype = pointer
 space.kvspaceAnchorOf.argtypes = (*path_arguments, pointer)
 space.kvspaceMakeIndex.argtypes = path_arguments
 space.kvspaceFree.argtypes = path_arguments
 space.kvspaceDeleteTree.argtypes = path_arguments
-space.kvspaceResolveOffset.argtypes = (*path_arguments, ctypes.POINTER(length))
 space.kvspaceRealloc.argtypes = (*path_arguments, length, length, ctypes.POINTER(length))
 
-text_strict = 4
-header_size = 16
 inline, device_memory = 0, 3
 language_type = 1
 
@@ -55,17 +43,6 @@ class Anchor(ctypes.Structure):
 
 class Target(ctypes.Structure):
     _fields_ = [("architecture", ctypes.c_char_p), ("path", ctypes.c_char_p), ("language", ctypes.c_char_p)]
-
-
-def check(status, key):
-    if status:
-        raise OSError(-status, os.strerror(-status), key)
-
-
-def address_of(handle, key, size, anchor, encoding):
-    offset = length()
-    check(space.kvspaceResolveOffset(handle, key, size, anchor, encoding, ctypes.byref(offset)), key)
-    return space.kvspaceXvalueInProcessAddress(handle) + offset.value
 
 
 class ByteSlice(ctypes.Structure):
@@ -387,23 +364,6 @@ def verify_publisher(store, handle, target):
         assert definition.read(b".isa") == target.architecture
         assert ctypes.string_at(address_of(*definition.path(target.path)), len(original)) == original
     print("PASS failed batch publication preserves the previous CUDA program")
-
-
-@contextmanager
-def holder(store, statistics=None):
-    command = [runner, "holder", store]
-    if statistics is not None:
-        command.append("--statistics")
-    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=statistics, text=True)
-    try:
-        if not select.select([process.stdout], [], [], 20)[0] or process.stdout.readline().strip() != f"holder ready {store}":
-            raise RuntimeError("CUDA holder did not start")
-        yield process
-    finally:
-        process.terminate()
-        if process.wait(timeout=15):
-            raise RuntimeError("CUDA holder did not exit cleanly")
-        process.stdout.close()
 
 
 @contextmanager

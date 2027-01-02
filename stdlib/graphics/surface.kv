@@ -1,0 +1,45 @@
+lib surface/ {
+    def triangulate(*int64 #columns, *int64 #rows, *[3]float32 #dimensions) -> (*[+]float32 #vertices) {
+        one:float32 = 1.0
+        horizontal:float32 = one ÷ (*dimensions)[0]
+        vertical:float32 = one ÷ (*dimensions)[1]
+        radius:float32 = (*dimensions)[2]
+        index:int64 = 0
+        column:int64 = 0
+        left:float32 = 0.0
+        while (column < *columns) {
+            row:int64 = 0
+            bottom:float32 = 0.0
+            while (row < *rows) {
+                corner:int64 = 0
+                while (corner < 6) {
+                    x:float32 = left
+                    y:float32 = bottom
+                    if (corner == 1 || corner == 2 || corner == 4) { x = left + horizontal }
+                    if (corner == 2 || corner == 4 || corner == 5) { y = bottom + vertical }
+                    (*vertices)[index,0] = x
+                    (*vertices)[index,1] = y
+                    (*vertices)[index,2] = radius
+                    index = index + 1
+                    corner = corner + 1
+                }
+                bottom = bottom + vertical
+                row = row + 1
+            }
+            left = left + horizontal
+            column = column + 1
+        }
+    }
+
+    def grid(*[3]float32 #dimensions) -> (*[+]float32 #vertices) {
+        columns:int64 = _int64((*dimensions)[0])
+        rows:int64 = _int64((*dimensions)[1])
+        _assert(columns > 0 && rows > 0)
+        _assert(_float64(columns) == _float64((*dimensions)[0]) && _float64(rows) == _float64((*dimensions)[1]))
+        *vertices = surface/triangulate(columns, rows, *dimensions)
+    }
+
+    def fullscreen() -> (*[3,3]float32 #vertices) {
+        *vertices = [-1.0, -1.0, 0.0, 3.0, -1.0, 0.0, -1.0, 3.0, 0.0]
+    }
+}

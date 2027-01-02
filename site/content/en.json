@@ -128,7 +128,7 @@
         },
         {
           "title": "3D rendering · Apple and NVIDIA",
-          "body": "The <a href=\"/tutorial/#/3d/trefoil.kv\">vertex and fragment functions</a> compile from kvlang to GLSL. The <a href=\"/tutorial/#/3d/knot.kv\">same scene</a> also accepts handwritten shaders. Both paths match in color and depth on each GPU."
+          "body": "The <a href=\"/tutorial/#/3d/trefoil/shader.kv\">vertex and fragment functions</a> compile from kvlang to GLSL. The <a href=\"/tutorial/#/3d/trefoil/render.kv\">same scene</a> also accepts handwritten shaders. Both paths match in color and depth on each GPU."
         }
       ]
     },

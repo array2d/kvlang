@@ -1,0 +1,38 @@
+lib trefoil/ {
+    def parameters() -> (*[3]float32 #dimensions) {
+        *dimensions = [128.0, 32.0, 0.32]
+    }
+
+    def mesh() -> (*[24576,3]float32 #vertices) {
+        dimensions:[3]float32 = trefoil/parameters()
+        *vertices = surface/grid(dimensions)
+    }
+
+    def draw(*graphics/Material/ #material, *[24576,3]float32 #vertices) -> (
+        *[+]uint8 #color, *[+]float32 #depth, *[]char/utf32 #renderer
+    ) {
+        camera/:graphics/Camera/ = {
+            width=1024, height=1024,
+            horizontal=2.90, vertical=2.90,
+            x=-0.055, y=0.16, distance=5.5
+        }
+        (*color, *depth, *renderer) = graphics/draw(camera/, *material/, *vertices)
+    }
+
+    def render(*graphics/Material/ #material, *[24576,3]float32 #vertices) -> () {
+        (color:[+]uint8, depth:[+]float32, renderer:[]char/utf32) = trefoil/draw(*material/, *vertices)
+        stdio/printerrorln(renderer)
+        print(image/_encodepng(color))
+    }
+
+    def shaded(*graphics/Material/ #material) -> () {
+        vertices:[24576,3]float32 = trefoil/mesh()
+        trefoil/render(*material/, vertices)
+    }
+
+    def knot(*'[int64]'[]char/utf32 #arguments) -> () {
+        _assert(kvspace/_listlen(*arguments/) == 2)
+        material/:graphics/Material/ = graphics/material((*arguments)/0, (*arguments)/1)
+        trefoil/shaded(material/)
+    }
+}

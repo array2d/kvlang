@@ -1,0 +1,24 @@
+lib graphics/ {
+    def draw(*graphics/Camera/ #camera, *graphics/Material/ #material, *[+]float32 #vertices) -> (
+        *[+]uint8 #color, *[+]float32 #depth, *[]char/utf32 #renderer
+    ) {
+        matrix:[4,4]float32 = graphics/projection(*camera/)
+        (*color, *depth, *renderer) = opengl/_drawtriangles(
+            (*camera)/width, (*camera)/height, *vertices, matrix, (*material)/vertex, (*material)/fragment
+        )
+    }
+
+    def model(/device/, *graphics/Material/ #material, *[]char/utf32 #path) -> (*int64 #mesh) {
+        (vertices:[+]float32, texture:[]uint8) = gltf/load(*path)
+        *mesh = opengl/_upload(/device/, vertices, (*material)/vertex, (*material)/fragment, texture)
+    }
+
+    def clip(/device/, *graphics/Material/ #material, *[]uint8 #binary, *[]char/utf32 #name, *int64 #samples) -> (
+        *int64 #mesh, *float64 #rate
+    ) {
+        (vertices:[+]float32, texture:[]uint8, seconds:float64) = gltf/animation(*binary, *name, *samples)
+        _assert(seconds > 0.0)
+        *mesh = opengl/_upload(/device/, vertices, (*material)/vertex, (*material)/fragment, texture)
+        *rate = _float64(*samples) ÷ seconds
+    }
+}

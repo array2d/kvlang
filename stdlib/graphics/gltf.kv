@@ -1,11 +1,6 @@
 lib gltf/ {
-    def read(*[]char/utf32 #path) -> (*[]uint8 #binary) {
-        size:int64 = networld/fs/_size(*path)
-        *binary = networld/fs/_read(*path, 0, size)
-    }
-
     def load(*[]char/utf32 #path) -> (*[+]float32 #vertices, *[]uint8 #texture) {
-        binary:[]uint8 = gltf/read(*path)
+        binary:[]uint8 = networld/fs/readbytes(*path)
         (*vertices, *texture, duration:float64) = gltf/_decode(binary, "", 1)
     }
 

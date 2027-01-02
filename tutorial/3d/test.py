@@ -1,5 +1,4 @@
 import argparse
-import ctypes
 import errno
 import io
 import os
@@ -15,6 +14,8 @@ import wave
 DIRECTORY = Path(__file__).resolve().parent
 ROOT = DIRECTORY.parents[1]
 sys.path.insert(0, str(ROOT))
+from tutorial.support.kvspace import read
+
 COMPILER = ROOT / "bin/rwkernelglsl"
 PROGRAM = ROOT / "bin/kvlang"
 PUBLISHER = ROOT / "bin/rwkernelcuda"
@@ -31,41 +32,62 @@ def command(*arguments, source="", failure=False, cwd=ROOT, environment=None):
 def prepare(store):
     register = ROOT / "bin/rwkernellayout"
     command(register, store, "clang", *sorted((ROOT / "rwkernel").rglob("_*.c")))
-    command(register, store, "nvcc", DIRECTORY / "_surfacegrid.cu")
+    command(register, store, "nvcc", DIRECTORY / "trefoil/_surfacegrid.cu")
     command(PUBLISHER, "check", store, GRID)
     command(COMPILER, "register", store)
-    for name in ("print", "string", "graphics", "skeleton"):
+    for name in ("print", "string", "math", "networld/binary", "animation/skeleton"):
         command("bin/kvlanglayout", f"stdlib/{name}.kv", store)
-    for source in sorted(DIRECTORY.glob("*.kv")):
+    for source in sorted((ROOT / "stdlib/graphics").glob("*.kv")):
         command("bin/kvlanglayout", source, store)
+    for source in ("raster/triangle", "raster/depth", "trefoil/render", "trefoil/shader", "trefoil/nvidia", "animation/skeleton"):
+        command("bin/kvlanglayout", DIRECTORY / f"{source}.kv", store)
 
 
 def compile_functions(store):
     result = command("bin/v9", "compile", store, "/lib/", "--rwfunc-only")
-    for name in ("graphics/_perspective", "scene/_reverse", "surface/_grid", "skeleton/_forward"):
+    for name in ("graphics/_perspective", "scene/_reverse", "surface/_triangulate", "skeleton/_forward"):
         assert f"/lib/{name}/cpu/".encode() in result.stdout, (name, result.stderr)
 
 
-def read(store, *paths):
-    from tutorial.cuda.test import space, address_of, header_size, length, text_strict
+def prepare_geometry(store):
+    command("bin/kvlanglayout", "/dev/stdin", store, source="""
+def smallgrid() -> () {
+    dimensions:[3]float32 = [2.0, 4.0, 0.125]
+    vertices:[48,3]float32 = surface/grid(dimensions)
+    _assert(vertices[0,0] == 0.0 && vertices[0,1] == 0.0)
+    _assert(vertices[2,0] == 0.5 && vertices[2,1] == 0.25)
+    _assert(vertices[46,0] == 1.0 && vertices[46,1] == 1.0 && vertices[46,2] == 0.125)
+    camera:[4,4]float64 = graphics/orbit(1.0, 2.0, 3.0, 0.0, 0.0, 2.0, 2.0, 2.0, 1.0, 3.0)
+    _assert(camera[0,0] == 1.0 && camera[0,3] == -1.0 && camera[1,3] == -4.0)
+    _assert(camera[2,2] == -2.0 && camera[2,3] == 7.0 && camera[3,3] == 5.0)
+    model:[4,4]float64 = graphics/placement(4.0, 5.0, 6.0, 0.0, 2.0)
+    _assert(model[0,0] == 2.0 && model[0,3] == 4.0 && model[1,3] == 5.0 && model[2,3] == 6.0)
+}
+def fractionalgrid() -> () {
+    dimensions:[3]float32 = [2.0, 1.5, 0.125]
+    vertices:[12,3]float32 = surface/grid(dimensions)
+}
+def emptygrid() -> () {
+    dimensions:[3]float32 = [0.0, 2.0, 0.125]
+    vertices:[12,3]float32 = surface/grid(dimensions)
+}
+def invalidlens() -> () {
+    matrix:[4,4]float64 = graphics/orbit(0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 2.0, 2.0)
+}
+""")
 
-    connection = space.kvspaceConnect(store.encode())
-    assert connection
-    try:
-        result = []
-        for path in paths:
-            key = path.encode()
-            address = address_of(connection, key, len(key), None, text_strict)
-            result.append(ctypes.string_at(address + header_size, length.from_address(address).value))
-        return tuple(result)
-    finally:
-        space.kvspaceClose(connection)
+
+def check_geometry(store):
+    command(PROGRAM, "run", store, "/lib/smallgrid")
+    for entry in ("fractionalgrid", "emptygrid", "invalidlens"):
+        failure = command(PROGRAM, "run", store, "/lib/" + entry, failure=True)
+        assert b"assert" in failure.stderr.lower(), failure.stderr
 
 
 def compile_shaders(store, temporary):
     command("bin/kvlanglayout", "/dev/stdin", store, source="""
 def original() -> (*graphics/Material/ #material) {
-    *material/ = graphics/material("tutorial/3d/knot.vert", "tutorial/3d/knot.frag")
+    *material/ = graphics/material("tutorial/3d/trefoil/knot.vert", "tutorial/3d/trefoil/knot.frag")
 }
 def projected(*[3]float32 #point, *[3]float32 #tint, *[4,4]float32 #matrix) -> (
     *[4]float32 #coordinate, *[3]float32 #paint
@@ -124,11 +146,10 @@ def compare_shaders(store, knot, renderer, mode):
 
     call = PROGRAM, "call", store
     command(*call, "/lib/original", "--write=/original/")
-    command(*call, "/lib/surface/parameters", "--write=/parameters")
-    command(*call, "/lib/surface/grid", "--read=/parameters", "--write=/vertices")
+    command(*call, "/lib/trefoil/mesh", "--write=/vertices")
     depths = []
     for material in ("original", "generated"):
-        command(*call, "/lib/surface/draw", f"--read=/{material}/", "--read=/vertices",
+        command(*call, "/lib/trefoil/draw", f"--read=/{material}/", "--read=/vertices",
                 "--write=/frame/color", "--write=/frame/depth", "--write=/frame/renderer")
         color, depth, device = read(store, "/frame/color", "/frame/depth", "/frame/renderer")
         assert device.decode("utf-32-le") == renderer
@@ -138,7 +159,7 @@ def compare_shaders(store, knot, renderer, mode):
     assert depths[0] == depths[1], "GLSL translation changed the depth buffer"
     assert 0 < min(memoryview(depths[1]).cast("f")) < 1
     with tempfile.TemporaryDirectory() as empty:
-        generated = command(*call, "/lib/surface/shaded", "--read=/generated/", cwd=empty)
+        generated = command(*call, "/lib/trefoil/shaded", "--read=/generated/", cwd=empty)
     assert generated.stdout == knot and generated.stderr.decode().strip() == renderer
     print(f"PASS {renderer} ({mode}) handwritten and generated GLSL match all 1,048,576 RGBA and depth values")
     return generated.stdout
@@ -149,7 +170,7 @@ def shaders(name):
 
 
 def render(store, name, *arguments):
-    material = "knot" if name.startswith("surface/") else "color"
+    material = "trefoil/knot" if name.startswith("trefoil/") else "raster/color"
     return command(PROGRAM, "run", store, "/lib/" + name, *shaders(material), *arguments)
 
 
@@ -179,7 +200,7 @@ def draw(store, expected, mode):
     triangle = render(store, "scene/triangle")
     depth = render(store, "scene/depth")
     reverse = render(store, "scene/depth", "reverse")
-    knot = render(store, "surface/knot")
+    knot = render(store, "trefoil/knot")
     renderer = triangle.stderr.decode().strip()
     assert renderer and expected in renderer, renderer
     assert all(result.stderr == triangle.stderr for result in (depth, reverse, knot))
@@ -191,7 +212,7 @@ def draw(store, expected, mode):
 
 
 def resume(store, temporary, triangle):
-    vertex, fragment = shaders("color")
+    vertex, fragment = shaders("raster/color")
     paths = [temporary / shader.name for shader in (vertex, fragment)]
     paths[0].write_bytes(vertex.read_bytes())
     paths[1].write_bytes(fragment.read_bytes())
@@ -233,7 +254,7 @@ def coloronly(*graphics/Camera/ #camera, *graphics/Material/ #material, *[3,6]fl
 def check_formats(store, temporary):
     from PIL import Image
 
-    vertex, fragment = shaders("color")
+    vertex, fragment = shaders("raster/color")
     broken = temporary / "invalid.frag"
     broken.write_text("#version 330 core\nvoid main() { invalid }")
     result = command(PROGRAM, "run", store, "/lib/scene/triangle", vertex, broken, failure=True)
@@ -275,14 +296,14 @@ def flat() -> () {
 
 
 def cuda(store, knot):
-    from tutorial.cuda.test import holder
+    from tutorial.support.cuda import holder
 
     command(PUBLISHER, "publish", store, GRID, "--launch=192,1,1,128,1,1,0")
     with tempfile.TemporaryFile() as statistics:
         with holder(store, statistics):
-            result = render(store, "surface/nvidia")
+            result = render(store, "trefoil/nvidia")
             assert b"NVIDIA" in result.stderr and result.stdout == knot, result.stderr
-            compiled = command(PROGRAM, "call", store, "/lib/surface/accelerated", "--read=/generated/")
+            compiled = command(PROGRAM, "call", store, "/lib/trefoil/accelerated", "--read=/generated/")
             assert compiled.stdout == knot and compiled.stderr == result.stderr
         statistics.seek(0)
         report = statistics.read()
@@ -291,9 +312,9 @@ def cuda(store, knot):
 
 
 def prepare_game(store):
-    for name in ("gltf", "device/keyboard", "device/mouse", "device/window"):
+    for name in ("device/keyboard", "device/mouse", "device/window"):
         command("bin/kvlanglayout", f"stdlib/{name}.kv", store)
-    for name in ("camera", "assets", "controls", "draw", "play"):
+    for name in ("lighting", "assets", "controls", "draw", "play"):
         command("bin/kvlanglayout", DIRECTORY / "islands" / f"{name}.kv", store)
     command("bin/kvlanglayout", "/dev/stdin", store, source="""
 def race() -> () {
@@ -318,13 +339,13 @@ def race() -> () {
 }
 
 def sampleknight() -> (*[+]float32 #vertices, *[]uint8 #texture) {
-    binary:[]uint8 = gltf/read("tutorial/3d/islands/knight.glb")
+    binary:[]uint8 = networld/fs/readbytes("tutorial/3d/islands/models/knight.glb")
     (*vertices, *texture, duration:float64) = gltf/animation(binary, "Running_A", 6)
     _assert(duration > 0.79 && duration < 0.81)
 }
 
 def unsupported() -> () {
-    binary:[]uint8 = gltf/read("tutorial/3d/islands/knight.glb")
+    binary:[]uint8 = networld/fs/readbytes("tutorial/3d/islands/models/knight.glb")
     (vertices:[+]float32, texture:[]uint8, duration:float64) = gltf/animation(binary, "missing", 1)
 }
 
@@ -333,7 +354,7 @@ def malformed() -> () {
 }
 
 def excessiveframes() -> () {
-    binary:[]uint8 = gltf/read("tutorial/3d/islands/knight.glb")
+    binary:[]uint8 = networld/fs/readbytes("tutorial/3d/islands/models/knight.glb")
     (vertices:[+]float32, texture:[]uint8, duration:float64) = gltf/animation(binary, "Running_A", 2147483647)
 }
 
@@ -605,7 +626,9 @@ def main():
         temporary = Path(directory)
         store = f"shm://{temporary}/library"
         prepare(store)
+        prepare_geometry(store)
         sources = compile_shaders(store, temporary)
+        check_geometry(store)
         prepare_game(store)
         check_music(store, temporary)
         check_game(store)
@@ -613,11 +636,13 @@ def main():
         check_motion_contract(store)
         if options.layout_only:
             compile_functions(store)
+            check_geometry(store)
             assert poses == check_skeleton(store)
             print("PASS 3D layout, GLSL and v9 compilation and CUDA declaration")
             return
         frames = draw(store, options.expect_renderer, "interpreter")
         compile_functions(store)
+        check_geometry(store)
         assert poses == check_skeleton(store)
         print("PASS independent skeleton topologies, joint mapping, reverse seek and v9 parity")
         check_game(store)

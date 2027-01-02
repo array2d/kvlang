@@ -11,23 +11,6 @@ lib graphics/ {
         distance:float32 = 0.0
     }
 
-    def Material/ {
-        vertex:[]uint8
-        fragment:[]uint8
-    }
-
-    def shader(*[]char/utf32 #path) -> (*[]uint8 #source) {
-        length:int64 = networld/fs/_size(*path)
-        _assert(length > 0)
-        *source = networld/fs/_read(*path, 0, length)
-    }
-
-    def material(*[]char/utf32 #vertex, *[]char/utf32 #fragment) -> (*graphics/Material/ #result) {
-        *result/ = {}
-        (*result)/vertex = graphics/shader(*vertex)
-        (*result)/fragment = graphics/shader(*fragment)
-    }
-
     def perspective(*float32 #near, *float32 #far, *float32 #distance) -> (*float32 #scale, *float32 #offset) {
         span:float32 = *near - *far
         *scale = (*far + *near) ÷ span
@@ -50,12 +33,25 @@ lib graphics/ {
         )
     }
 
-    def draw(*graphics/Camera/ #camera, *graphics/Material/ #material, *[+]float32 #vertices) -> (
-        *[+]uint8 #color, *[+]float32 #depth, *[]char/utf32 #renderer
-    ) {
-        matrix:[4,4]float32 = graphics/projection(*camera/)
-        (*color, *depth, *renderer) = opengl/_drawtriangles(
-            (*camera)/width, (*camera)/height, *vertices, matrix, (*material)/vertex, (*material)/fragment
+    def orbit(*float64 #x, *float64 #y, *float64 #z, *float64 #heading, *float64 #pitch,
+              *float64 #distance, *float64 #aspect, *float64 #zoom, *float64 #near, *float64 #far) -> (*[4,4]float64 #matrix) {
+        _assert(*near > 0.0 && *far > *near && *aspect > 0.0 && *zoom > 0.0)
+        scale:float64 = (*far + *near) ÷ (*far - *near)
+        offset:float64 = 2.0 × *near × *far ÷ (*far - *near)
+        right:float64 = math/_cos(*heading)
+        ahead:float64 = math/_sin(*heading)
+        tilt:float64 = math/_sin(*pitch)
+        level:float64 = math/_cos(*pitch)
+        horizontal:float64 = *zoom ÷ *aspect
+        across:float64 = *x × right - *z × ahead
+        forward:float64 = *x × ahead + *z × right
+        height:float64 = *y × level - forward × tilt
+        range:float64 = forward × level + *y × tilt + *distance
+        *matrix = ndarray/_fill(
+            horizontal × right, 0.0, -horizontal × ahead, -horizontal × across,
+            -*zoom × ahead × tilt, *zoom × level, -*zoom × right × tilt, -*zoom × height,
+            -scale × ahead × level, -scale × tilt, -scale × right × level, scale × range - offset,
+            -ahead × level, -tilt, -right × level, range
         )
     }
 }

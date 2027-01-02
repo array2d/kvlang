@@ -187,7 +187,7 @@ def println(*[]bit... #values) -> () {
 
 - **CPU 已实现。** [v9](v9/) 通过 LLVM 将可融合的计算编译成 AArch64 或 x86-64 机器码。上例中的 `发货` 可以编译成读写码 `_发货`，由 `处理订单` 调用。
 - **GPU 编译处于实验阶段。** 除了[手写 CUDA 读写码](tutorial/cuda/)，[#708 的原型](https://github.com/array2d/kvlang/issues/708) 已能用 Apache TVM 和 `nvcc` 编译部分逐元素循环。`rwkernelcuda` 把 `cubin` 发布到 KVSpace，由运行时在 GPU 上发射。直接生成 PTX 仍在探索中。
-- **3D 渲染。** 在 [KVLang 中用 `on gpu` 编写顶点和片元函数](tutorial/3d/trefoil.kv)，由 [`rwkernelglsl`](tool/glsl/) 编译成 OpenGL 着色语言（GLSL）。也可[直接调用手写 GLSL](tutorial/3d/knot.kv)，分别传入[顶点](tutorial/3d/knot.vert)和[片元](tutorial/3d/knot.frag)文件。Apple M4 与 NVIDIA RTX 2060 上，两条路径在各自设备的颜色和深度逐字节相同。
+- **3D 渲染。** 在 [KVLang 中用 `on gpu` 编写顶点和片元函数](tutorial/3d/trefoil/shader.kv)，由 [`rwkernelglsl`](tool/glsl/) 编译成 OpenGL 着色语言（GLSL）。也可[直接调用手写 GLSL](tutorial/3d/trefoil/render.kv)，分别传入[顶点](tutorial/3d/trefoil/knot.vert)和[片元](tutorial/3d/trefoil/knot.frag)文件。Apple M4 与 NVIDIA RTX 2060 上，两条路径在各自设备的颜色和深度逐字节相同。
 
 > [!IMPORTANT]
 > **规范是唯一事实源。** 语言事实在 [`stdlib/kvlang/spec/`](stdlib/kvlang/spec/)——84 章规范性条文加唯一权威文法，以 kvlang 自身书写、kvlanglayout 落进 `/lib/kvlang/spec/…`。语言行为的任何改动一律规范驱动：先改规范条款及其锚定示例，再改实现，直至锚定 tutorial 在所有后端通过。规范与实现不符时以规范为准，实现视为缺陷。本 README 为教学衍生。
@@ -603,7 +603,7 @@ def test() -> () {
 
 ## Tutorial
 
-[教程索引](tutorial/README.md) 包括[八个控制台程序](tutorial/console/)、[五个网络程序](tutorial/web/)、[十份三维源码](tutorial/3d/)、[271 份 CPU 文件](tutorial/cpu/)和[四个 CUDA 示例](tutorial/cuda/)。另有 21 份[待修复用例](tutorial/pending/)，可用 `tutorial/test.py --pending --kvspace=shm:///tmp/tutorial` 单独复测。可以先看[循环](tutorial/cpu/03-control/while.kv)、[原键就地更新](tutorial/cpu/12-struct/09-ptr-param-mutate.kv)和[快乐数](tutorial/cpu/08-leetcode/202_happy_number.kv)。[LeetCode](tutorial/cpu/08-leetcode/) 的 88 份题解单独成组。
+[教程索引](tutorial/README.md) 包括[八个控制台程序](tutorial/console/)、[五个网络程序](tutorial/web/)、[三维图形与动画](tutorial/3d/)、[271 份 CPU 文件](tutorial/cpu/)和[四个 CUDA 示例](tutorial/cuda/)。另有 21 份[待修复用例](tutorial/pending/)，可用 `tutorial/test.py --pending --kvspace=shm:///tmp/tutorial` 单独复测。可以先看[循环](tutorial/cpu/03-control/while.kv)、[原键就地更新](tutorial/cpu/12-struct/09-ptr-param-mutate.kv)和[快乐数](tutorial/cpu/08-leetcode/202_happy_number.kv)。[LeetCode](tutorial/cpu/08-leetcode/) 的 88 份题解单独成组。
 
 构建 KVLang 后可单独验证一道题。
 
