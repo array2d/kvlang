@@ -11,6 +11,12 @@ lib graphics/ {
         distance:float32 = 0.0
     }
 
+    def Orbit/ {
+        heading:float64 = 0.0
+        pitch:float64 = 0.0
+        distance:float64 = 1.0
+    }
+
     def perspective(*float32 #near, *float32 #far, *float32 #distance) -> (*float32 #scale, *float32 #offset) {
         span:float32 = *near - *far
         *scale = (*far + *near) ÷ span

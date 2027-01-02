@@ -12,7 +12,7 @@ from tutorial.support.kvspace import read
 
 def prepare_game(store):
     graphics.prepare(store)
-    layout(store, "stdlib/device", "keyboard", "mouse", "window")
+    graphics.window(store)
     layout(store, "tutorial/3d/islands", "lighting", "assets", "controls", "draw", "play")
     command("bin/kvlanglayout", "/dev/stdin", store, source="""
 def selectmotion() -> () {
@@ -22,7 +22,7 @@ def selectmotion() -> () {
         jumping/={mesh=3 samples=1 frequency=2.0}
         cheering/={mesh=4 samples=3 frequency=8.0}
     }
-    player/:islands/Player/ = {time=2.25 angle=1.0 heading=2.0}
+    player/:islands/Player/ = {time=2.25 angle=1.0 view/={heading=2.0}}
     (mesh:int64, frame:int64, angle:float64) = islands/pose(scene/, player/)
     _assert(mesh == 1 && frame == 2 && angle == 1.0)
     player/running = true
@@ -90,7 +90,7 @@ def badkey() -> (/device/) {
 def show() -> (/device/) {
     /device/ = window/open("Knot Isles test", 640, 360)
     scene/:islands/Scene/ = islands/load(/device/)
-    player/:islands/Player/ = {}
+    player/:islands/Player/ = islands/spawn()
     count:int64 = 0
     while (count < 6) {
         (/device/, frame/:window/Frame/) = window/poll()

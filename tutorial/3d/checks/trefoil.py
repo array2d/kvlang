@@ -1,7 +1,7 @@
 import io
 import tempfile
 
-from checks.graphics import DIRECTORY, image, prepare, render, save
+from checks.graphics import DIRECTORY, image, prepare, render, save, window
 from tutorial.support.commands import PROGRAM, ROOT, command, compile_functions, layout
 from tutorial.support.kvspace import read
 
@@ -14,6 +14,15 @@ def compile_shaders(store, temporary):
     command("bin/kvlanglayout", "/dev/stdin", store, source="""
 def original() -> (*graphics/Material/ #material) {
     *material/ = graphics/material("tutorial/3d/trefoil/knot.vert", "tutorial/3d/trefoil/knot.frag")
+}
+def observer() -> (*graphics/Orbit/ #view) {
+    *view/ = {distance=5.5}
+}
+def tilted() -> (*graphics/Orbit/ #view) {
+    *view/ = {distance=5.5 heading=0.91 pitch=-0.48}
+}
+def turn() -> (*graphics/Orbit/ #view) {
+    (*view)/heading = (*view)/heading + 6.283185307179586 ÷ 36.0
 }
 def grayscale(*float32 #red) -> (*[4]float32 #pixel) on gpu {
     *pixel = ndarray/_fill(*red, *red, *red, *red)
@@ -77,6 +86,39 @@ def draw(store, expected, mode):
     return result.stdout, compare_shaders(store, result.stdout, renderer, mode)
 
 
+def snapshot(store, material):
+    command(PROGRAM, "call", store, "/lib/trefoil/snapshot", "--read=/" + material + "/", "--read=/vertices",
+            "--read=/view/", "--write=/sample/color", "--write=/sample/depth")
+    return read(store, "/sample/color", "/sample/depth")
+
+
+def compare_views(store):
+    call = PROGRAM, "call", store
+    command(*call, "/lib/tilted", "--write=/view/")
+    color, depth = snapshot(store, "generated")
+    assert snapshot(store, "original") == (color, depth)
+    assert len(color) == len(depth) == 512 * 512 * 4
+    assert 0 < min(memoryview(depth).cast("f")) < 1
+    return color, depth
+
+
+def turntable(store, directory):
+    from PIL import Image
+
+    atlas = Image.new("RGBA", (3072, 3072))
+    command(PROGRAM, "call", store, "/lib/observer", "--write=/view/")
+    views = set()
+    for index in range(36):
+        color, depth = snapshot(store, "generated")
+        assert snapshot(store, "original") == (color, depth), index
+        views.add(hash(color))
+        atlas.paste(Image.frombytes("RGBA", (512, 512), color), (index % 6 * 512, index // 6 * 512))
+        command(PROGRAM, "call", store, "/lib/turn", "--write=/view/")
+    assert len(views) == 36
+    atlas.save(directory / "orbit.webp", quality=90, method=5)
+    print("PASS 36 orbit views, identical handwritten and generated color and depth at every angle")
+
+
 def cuda(store, knot):
     from tutorial.support.cuda import holder
 
@@ -95,19 +137,25 @@ def cuda(store, knot):
 
 def verify(store, temporary, options):
     prepare(store)
+    window(store)
     command("bin/rwkernellayout", store, "nvcc", DIRECTORY / "trefoil/_surfacegrid.cu")
     command(PUBLISHER, "check", store, GRID)
     command(COMPILER, "register", store)
-    layout(store, "tutorial/3d/trefoil", "render", "shader", "nvidia")
+    layout(store, "stdlib/graphics/shader", "sight")
+    layout(store, "tutorial/3d/trefoil", "render", "shader", "nvidia", "orbit")
     vertex, fragment = compile_shaders(store, temporary)
     if not options.layout_only:
         frames = draw(store, options.expect_renderer, "interpreter")
+        tilted = compare_views(store)
     compile_functions(store, "graphics/_perspective", "surface/_triangulate")
     if options.layout_only:
         print("PASS trefoil GLSL, v9 and CUDA declaration")
         return
     assert frames == draw(store, options.expect_renderer, "v9"), "v9 changed the trefoil output"
+    assert tilted == compare_views(store), "v9 changed the tilted view"
     if options.cuda:
         cuda(store, frames[0])
     save(options.output_directory, {"knot.png": frames[0], "generated.png": frames[1],
                                      "generated.vert": vertex, "generated.frag": fragment})
+    if options.output_directory:
+        turntable(store, options.output_directory)

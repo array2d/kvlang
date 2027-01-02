@@ -39,7 +39,7 @@ lib trefoil/ {
         homogeneous:[4]float32 = ndarray/_fill(point[0], point[1], point[2], one)
         clip:[4]float32 = glsl/_transform(*transform, homogeneous)
         *position = clip
-        *sight = ndarray/_fill(-clip[0] ÷ (*transform)[0,0], -clip[1] ÷ (*transform)[1,1], clip[3])
+        *sight = graphics/sight(*transform, clip)
         *shade = glsl/_exp(-0.15 × occlusion)
         *normal = direction
         *coordinate = ndarray/_fill((*parameter)[0], (*parameter)[1])

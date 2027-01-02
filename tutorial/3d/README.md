@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | 1 | [三角形](raster/triangle.kv)与[遮挡](raster/depth.kv) | 顶点颜色插值与深度测试 |
 | 2 | [基础着色器](raster/shader.kv) | 两个 `on gpu` 函数编译出的图像和手写 GLSL 一致 |
-| 3 | [三叶结](trefoil/render.kv) | 曲面网格、光照、着色器和 CUDA 计算 |
+| 3 | [三叶结](trefoil/render.kv)与[环绕观察](trefoil/orbit.kv) | 曲面网格、光照、着色器和 CUDA 计算 |
 | 4 | [三叶结群岛](islands/) | 同一个窗口中响应输入、播放角色动画并绘制阴影 |
 | 5 | [坐标轨迹](animation/trajectory.kv)与[骨骼采样](animation/skeleton.kv) | 任意时刻取样，换骨架复用动作 |
 | 6 | [满城星火](choreography/)与[星光独舞](starlight/) | 从程序编舞到镜头、衣料与角色表情 |
@@ -87,6 +87,7 @@ cmp triangle.png shaded.png
 
 ```bash
 bin/rwkernelglsl register "$store"
+bin/kvlanglayout stdlib/graphics/shader/sight.kv "$store"
 bin/kvlanglayout tutorial/3d/trefoil/shader.kv "$store"
 bin/rwkernelglsl compile "$store" /lib/trefoil/vertex /lib/trefoil/fragment --write=/generated/
 bin/kvlang call "$store" /lib/trefoil/shaded --read=/generated/ > generated.png
@@ -98,6 +99,14 @@ cmp knot.png generated.png
 - 顶点读参依次是一个或多个 `*[3]float32` 属性和最后一个 `*[4,4]float32` 变换矩阵。第一个写参 `*[4]float32` 对应裁剪空间位置 `gl_Position`。
 - 其余顶点写参与片元读参按参数位逐一同型连接，允许不同的 `#` 注释名。片元只有一个 `*[4]float32` 颜色写参。两个阶段都要求写参的效果为 `W`。
 - 这个编译器支持单精度标量、向量构造、常量下标、矩阵变换、单结果辅助函数和定界计数循环。循环从整数常量开始，以 `index < 常量` 控制，每轮末尾加一。起点和上界必须能用有符号 32 位整数表示。`glsl/_fwidth` 仅限片元阶段。超出支持范围时编译报错。
+
+## 绕着三叶结观察
+
+在桌面执行 `bash tutorial/3d/trefoil/view.sh`。按住鼠标左键拖动改变视角，滚轮调整远近，按 R 复位，按 Esc 退出。启动脚本直接从 KVSpace 编译顶点和片元函数，材质、窗口与几何体都只准备一次。
+
+[相机](../../stdlib/graphics/camera.kv)根据目标、水平角、俯仰角和距离生成变换矩阵。[观察方向](../../stdlib/graphics/shader/sight.kv)用矩阵的第 0、1、3 行把投影后的坐标转回世界空间中的视线。相机转到正侧面时也能算出高光。[鼠标控制](../../stdlib/graphics/window/orbit.kv)和[网格上传](../../stdlib/graphics/window/mesh.kv)由群岛游戏和三叶结共用。
+
+[trefoil/snapshot](trefoil/orbit.kv) 使用同一个相机离线绘制。运行 `python3 -B tutorial/3d/test.py --scene trefoil --output-directory build/frames` 可以在 `build/frames/orbit.webp` 查看按行排列的 36 个视角。每隔 10° 核对两种着色器的颜色和深度，网页从这组图中选择对应的角度。
 
 ## 在 NVIDIA 上对照 CUDA 与 v9
 

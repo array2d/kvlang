@@ -28,5 +28,10 @@ void main() {
     shade = exp(-0.15 * occlusion);
     coordinate = parameter.xy;
     gl_Position = transform * vec4(position, 1.0);
-    sight = vec3(-gl_Position.x / transform[0][0], -gl_Position.y / transform[1][1], gl_Position.w);
+    vec3 right = vec3(transform[0][0], transform[1][0], transform[2][0]);
+    vec3 up = vec3(transform[0][1], transform[1][1], transform[2][1]);
+    vec3 forward = vec3(transform[0][3], transform[1][3], transform[2][3]);
+    vec3 horizontal = right * (-gl_Position.x / dot(right, right));
+    vec3 vertical = up * (-gl_Position.y / dot(up, up));
+    sight = horizontal + vertical - forward * gl_Position.w;
 }

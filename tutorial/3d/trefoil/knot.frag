@@ -14,7 +14,8 @@ float stripe(float phase, float width) {
 void main() {
     vec3 surface = normalize(normal);
     vec3 view = normalize(sight);
-    vec3 light = normalize(vec3(-0.5, 0.9, 0.7));
+    vec3 lamp = vec3(-0.5, 0.9, 0.7);
+    vec3 light = normalize(lamp);
     vec3 reflection = reflect(-view, surface);
     float rim = pow(1.0 - max(dot(view, surface), 0.0), 3.0);
     float across = coordinate.y + 2.0 * coordinate.x;
@@ -26,7 +27,8 @@ void main() {
     float diffuse = max(dot(surface, light), 0.0);
     float softbox = smoothstep(0.74, 0.99, dot(reflection, light));
     float highlight = pow(max(dot(reflection, light), 0.0), 55.0);
-    float edge = smoothstep(0.84, 0.91, dot(reflection, normalize(vec3(0.75, 0.2, -0.6))));
+    vec3 backlight = vec3(0.75, 0.2, -0.6);
+    float edge = smoothstep(0.84, 0.91, dot(reflection, normalize(backlight)));
     vec3 color = pigment * (0.22 + 0.9 * diffuse + 0.18 * surface.y);
     color += vec3(0.9, 0.97, 1.0) * (0.15 * softbox + 0.6 * highlight + 0.22 * edge + 0.35 * rim);
     pixel = vec4(pow(color * shade, vec3(1.0 / 2.2)), 1.0);

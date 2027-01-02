@@ -1,7 +1,7 @@
 import io
 from pathlib import Path
 
-from tutorial.support.commands import ROOT, command, register
+from tutorial.support.commands import ROOT, command, layout, register
 
 DIRECTORY = Path(__file__).resolve().parents[1]
 
@@ -10,6 +10,11 @@ def prepare(store):
     register(store, "print", "string", "math", "networld/binary")
     for source in sorted((ROOT / "stdlib/graphics").glob("*.kv")):
         command("bin/kvlanglayout", source, store)
+
+
+def window(store):
+    layout(store, "stdlib/device", "keyboard", "mouse", "window")
+    layout(store, "stdlib/graphics/window", "mesh", "orbit")
 
 
 def shaders(name):

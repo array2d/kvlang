@@ -2,7 +2,7 @@ lib islands/ {
     def pose(*islands/Scene/ #scene, *islands/Player/ #player) -> (*int64 #character, *int64 #frame, *float64 #heading) {
         *heading = (*player)/angle
         if ((*player)/score == 3) {
-            *heading = (*player)/heading
+            *heading = (*player)/view/heading
             (*character, *frame) = graphics/loopframe((*scene)/cheering/, (*player)/time - (*player)/collected)
             return
         }
@@ -22,7 +22,7 @@ lib islands/ {
         if ((*player)/score < 3) {
             (x:float64, z:float64) = islands/target((*player)/score)
             y:float64 = 1.58 + math/_sin(time × 2.6) × 0.14
-            facing:float64 = (*player)/heading + math/_sin(time × 1.8) × 0.46
+            facing:float64 = (*player)/view/heading + math/_sin(time × 1.8) × 0.46
             knot:[4,4]float64 = graphics/placement(x, y, z, facing, 0.73)
             shine:[4]float64 = ndarray/_fill(time, -1.0, 0.0, 0.0)
             opengl/_draw(/device/, (*scene)/knot, 0, *camera, knot, shine)
@@ -50,11 +50,11 @@ lib islands/ {
         z:float64 = (*player)/z
         age:float64 = (*player)/time - (*player)/collected
         focus:float64 = 1.92 + y × 0.28
-        distance:float64 = (*player)/distance
+        distance:float64 = (*player)/view/distance
         if ((*player)/score == 3) {
             distance = distance - 1.15 × math/fclamp(age, 0.0, 1.0)
         }
-        camera:[4,4]float64 = graphics/orbit(x, focus, z, (*player)/heading, (*player)/pitch, distance, *aspect, 2.05, 0.1, 100.1)
+        camera:[4,4]float64 = graphics/orbit(x, focus, z, (*player)/view/heading, (*player)/view/pitch, distance, *aspect, 2.05, 0.1, 100.1)
         light:[4,4]float64 = islands/sunlight(x, z - 5.0)
         (character:int64, pose:int64, angle:float64) = islands/pose(*scene/, *player/)
         identity:[4,4]float64 = graphics/placement(0.0, 0.0, 0.0, 0.0, 1.0)

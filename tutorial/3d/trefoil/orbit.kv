@@ -1,0 +1,33 @@
+lib trefoil/ {
+    def camera(*graphics/Orbit/ #view, *float64 #aspect) -> (*[4,4]float64 #matrix) {
+        *matrix = graphics/orbit(
+            -0.055, 0.16, 0.0, (*view)/heading, (*view)/pitch,
+            (*view)/distance, *aspect, 2.9, 1.0, 12.0
+        )
+    }
+
+    def snapshot(*graphics/Material/ #material, *[24576,3]float32 #vertices, *graphics/Orbit/ #view) -> (
+        *[+]uint8 #color, *[+]float32 #depth
+    ) {
+        matrix:[4,4]float64 = trefoil/camera(*view/, 1.0)
+        (*color, *depth, _) = opengl/_drawtriangles(512, 512, *vertices, matrix, (*material)/vertex, (*material)/fragment)
+    }
+
+    def view(*graphics/Material/ #material) -> (/device/) {
+        /device/ = window/open("Trefoil", 800, 800)
+        vertices:[24576,3]float32 = trefoil/mesh()
+        mesh:int64 = graphics/upload(/device/, *material/, vertices, _)
+        view/:graphics/Orbit/ = {distance=5.5}
+        while (true) {
+            (/device/, frame/:window/Frame/) = window/poll()
+            if (frame/open == false || keyboard/pressed(/device/, "Escape")) { break }
+            if (frame/focused) { view/ = graphics/rotate(/device/, -1.57, 1.57, 3.0, 9.0) }
+            if (keyboard/pressed(/device/, "R")) { view/ = {distance=5.5} }
+            aspect:float64 = _float64(frame/width) ÷ _float64(frame/height)
+            matrix:[4,4]float64 = trefoil/camera(view/, aspect)
+            opengl/_draw(/device/, mesh, 0, matrix, _, _)
+            window/display(/device/)
+        }
+        /device/ = window/close()
+    }
+}
