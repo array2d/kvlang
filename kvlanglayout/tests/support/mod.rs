@@ -41,10 +41,16 @@ pub fn declare(library: &mut kvlanglayout::Kv, signature: &str) {
     kvlanglayout::code::declare_rwkernel(library, &declaration.sig, true).unwrap();
 }
 
+pub fn rwkernel_signature(path: &Path) -> kvlanglayout::ast::FuncSig {
+    let source = std::fs::read_to_string(path).unwrap();
+    let header = source.lines().next().unwrap().strip_prefix("// ").unwrap();
+    kvlanglayout::parser::parse_rwkernel_declaration(header).unwrap().sig
+}
+
 pub fn load_signatures(library: &mut kvlanglayout::Kv, names: &[&str]) {
     for name in names {
-        let source = std::fs::read_to_string(repository_root().join(format!("rwkernel/{name}.c"))).unwrap();
-        declare(library, source.lines().next().unwrap().strip_prefix("// ").unwrap());
+        let signature = rwkernel_signature(&repository_root().join(format!("rwkernel/{name}.c")));
+        kvlanglayout::code::declare_rwkernel(library, &signature, true).unwrap();
     }
 }
 

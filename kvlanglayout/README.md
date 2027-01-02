@@ -65,7 +65,7 @@ def install(*[]char/utf32 #source) -> (/lib/, *[]char/utf32 #result) {
 }
 ```
 
-读写码的完整签名为 `def kvlang/_layout(R []char/utf32 #source) -> (rw /lib/, W []char/utf32 #result)`。`[0,1]` 绑定库索引，`[0,2]` 绑定结果键。每层调用都显式传入 `/lib/`。`kvlang run` 从入口签名绑定固定路径，`--read` 和 `--write` 只提供其余参数，按各自顺序填写。
+读写码的完整签名为 `def kvlang/_layout(R []char/utf32 #source) -> (rw /lib/, W []char/utf32 #result)`。`[0,1]` 绑定库索引，`[0,2]` 绑定结果键。每层调用都显式传入 `/lib/`。`kvlang run` 和 `kvlang call` 都从入口签名绑定固定路径。用 `kvlang call` 绑定其余键时，依次提供 `--read` 和 `--write`。
 
 宿主把定义写入调用者所在的 KVSpace。只有定义时结果为空字符串。有顶层语句时结果按行列出初始化函数名，由调用者另行启动。失败时结果以 `error: ` 开头。新函数登记后再布局引用它的调用者。
 

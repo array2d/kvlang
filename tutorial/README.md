@@ -368,7 +368,7 @@ python3 -B tutorial/test.py --kvspace=shm:///tmp/kvlang-tutorial --filter=14-net
 
 前两行通过数相同，文件不同。真实签名使 5 份进程调用可以布局，也暴露了 5 份数值类型错误。加载标准库后仍有 22 份不能单独布局，其中 16 份有待解决的问题，3 份是预期拒绝的反例，2 份需要同目录的依赖，1 份只有说明。
 
-以下命令统计当前 `cpu/` 目录的空库布局结果。`layout_failed` 包含预期拒绝。
+以下命令统计 `cpu/` 中各函数的崩溃恢复判定。每个文件独立布局，只登记 `rwkernel/` 下的 C 读写码签名并加载 `stdlib/print.kv`。`layout_failed` 包含缺少其他库依赖的文件和预期拒绝的反例。完整依赖下的执行结果见下一节。
 
 ```bash
 DYLD_LIBRARY_PATH="$PWD/lib" LD_LIBRARY_PATH="$PWD/lib" \

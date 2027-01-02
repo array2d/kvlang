@@ -124,15 +124,14 @@ Record: `ALWAYS_RESUMABLE` (every step case 1 with a == c),
 
 ## Corpus
 
-`tutorial/` + `runtimec/tests/kv/`: 297 files, 28 fail layout, 471 functions:
-`ALWAYS` 224 / `CONDITIONALLY` 110 / `NOT` 137 (102 `callee:`, mostly stdlib rwfuncs outside the
-unit, recursion and callees that are not REPLAYABLE; 24 `heap`; 9 absolute key; 1 `volatile:`;
-1 `unverified:`). Earlier models gave 224 / 111 / 136, 229 / 114 / 128, 227 / 115 / 129,
-249 / 122 / 100 and,
-before the rewrite, 407 / 64 / 0. Reproduce from `kvlanglayout/`:
+The corpus test lays out each `tutorial/cpu/` file in a separate KVSpace after
+registering the C signatures from `rwkernel/` and loading `stdlib/print.kv`.
+It counts only the functions defined in the example. Files that need other
+libraries and examples with expected diagnostics contribute to `layout_failed`.
+Run from `kvlanglayout/` with the KVSpace library on the loader path.
 
 ```
-KVLANG_CORPUS_DIR=<dir> cargo test --release --test crash_resume_corpus -- --ignored --nocapture
+cargo test --locked --test crash_resume_corpus -- --ignored --nocapture crash_resume_corpus verbose
 ```
 	"####
 }

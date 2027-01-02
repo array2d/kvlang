@@ -4,18 +4,18 @@ use kvlanglayout::{compile, init_dirs, kvkind, Kv};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-fn kv_files(root: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(root) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
+fn source_files(root: &Path, extension: &str) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    for entry in std::fs::read_dir(root).unwrap() {
+        let path = entry.unwrap().path();
         if path.is_dir() {
-            kv_files(&path, out);
-        } else if path.extension().is_some_and(|e| e == "kv") {
-            out.push(path);
+            files.extend(source_files(&path, extension));
+        } else if path.extension().is_some_and(|value| value == extension) {
+            files.push(path);
         }
     }
+    files.sort();
+    files
 }
 
 fn records(kv: &mut Kv, prefix: &str, out: &mut Vec<(String, String)>) {
@@ -51,9 +51,12 @@ fn crash_resume_corpus_tally() {
         .map(PathBuf::from)
         .unwrap_or_else(|| repo.join("workspace/tmp/crash-resume-corpus"));
     let verbose = std::env::args().any(|a| a == "verbose");
-    let mut files = Vec::new();
-    kv_files(&repo.join("tutorial/cpu"), &mut files);
-    files.sort();
+    let files = source_files(&repo.join("tutorial/cpu"), "kv");
+    let signatures: Vec<_> = source_files(&repo.join("rwkernel"), "c")
+        .into_iter()
+        .filter(|path| path.file_name().unwrap().as_encoded_bytes().starts_with(b"_"))
+        .map(|path| support::rwkernel_signature(&path))
+        .collect();
     let mut states: BTreeMap<String, usize> = BTreeMap::new();
     let mut reasons: BTreeMap<String, usize> = BTreeMap::new();
     let (mut failed, mut functions) = (0usize, 0usize);
@@ -65,7 +68,10 @@ fn crash_resume_corpus_tally() {
         {
             let mut kv = Kv::conn(&format!("shm://{}/store.shm", dir.display()));
             init_dirs(&mut kv).unwrap();
-            support::load_print(&mut kv);
+            for signature in &signatures {
+                kvlanglayout::code::declare_rwkernel(&mut kv, signature, true).unwrap();
+            }
+            compile(&mut kv, include_str!("../../stdlib/print.kv")).unwrap();
             let mut dependencies = Vec::new();
             records(&mut kv, "/lib/", &mut dependencies);
             match compile(&mut kv, &src) {
