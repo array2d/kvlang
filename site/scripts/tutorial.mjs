@@ -37,6 +37,9 @@ export function tutorialPreviews(examples, root, assets) {
         details.entry = name + "/" + details.entry;
         if (!paths.has(details.entry)) throw new Error("Invalid entry in " + path);
       }
+      if (details.turntable !== undefined && (!Number.isInteger(details.turntable) || details.turntable < 2)) {
+        throw new Error("Expected a square grid of views in " + path);
+      }
       if (details.shots) {
         if (!(details.framesPerSecond > 0) || details.shots[0]?.frame !== 0) throw new Error("Missing timeline origin in " + path);
         let previous = -1;

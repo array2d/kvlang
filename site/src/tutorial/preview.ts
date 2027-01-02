@@ -1,3 +1,5 @@
+import { turntable } from "./turntable";
+
 type Translation = { en: string; zh: string };
 type Preview = {
   featured?: boolean;
@@ -6,6 +8,7 @@ type Preview = {
   title?: Translation;
   description?: Translation;
   image?: string;
+  turntable?: number;
   video?: string;
   output?: string;
   expected?: string;
@@ -85,7 +88,7 @@ export function showPreview(file: {path: string; preview: Preview}) {
   entry.hidden = !data.entry || data.entry === file.path;
   if (!entry.hidden) entry.href = "#/" + data.entry!.split("/").map(encodeURIComponent).join("/");
   const asset = data.video ?? data.image;
-  expand.hidden = !asset;
+  expand.hidden = !asset || Boolean(data.turntable);
   if (asset) expand.href = asset;
   if (data.video && display.querySelector("video")?.getAttribute("src") === data.video) return;
   clearPreview();
@@ -100,6 +103,8 @@ export function showPreview(file: {path: string; preview: Preview}) {
     video.setAttribute("aria-label", title.textContent || file.path);
     display.append(video);
     if (data.shots) showShots(video, data);
+  } else if (data.turntable) {
+    display.append(turntable(data.image!, data.turntable, title.textContent || file.path));
   } else if (kind === "image") {
     const image = document.createElement("img");
     image.src = data.image!;

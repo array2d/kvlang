@@ -53,6 +53,11 @@ aside { border-right: 1px solid var(--border); display: flex; flex-direction: co
 #display:not(:empty), #description, #chapters { margin: 16px; }
 #display video, #display img { display: block; width: 100%; max-height: 50vh; border-radius: 8px; object-fit: contain; background: #101320; }
 #display video { aspect-ratio: auto 2 / 1; }
+.turntable { width: min(100%, 48dvh); margin: auto; aspect-ratio: 1; border-radius: 8px; background-color: #101320; touch-action: pan-y; cursor: grab; }
+.turntable:active { cursor: grabbing; }
+.turntable + label { display: flex; align-items: center; gap: 12px; padding: 12px 3px 0; }
+.turntable + label input { flex: 1; min-width: 0; accent-color: var(--accent); cursor: pointer; }
+.turntable + label output { font-size: 13px; font-variant-numeric: tabular-nums; text-align: right; width: 4ch; }
 #display pre { font-size: 13px; line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; padding: 15px; border-radius: 8px; background: var(--bg-alt); }
 #preview[data-kind=output] pre { background: light-dark(#252220, #141210); color: #faf5ed; }
 #preview[data-kind=error] pre { color: var(--accent); }
