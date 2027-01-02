@@ -1,0 +1,13 @@
+lib superficie/ {
+    def triangular(*[3]float32 #dimensiones) -> (*[+]float32 #vértices) {
+        *vértices = surface/1(*dimensiones)
+    }
+
+    def cuadrícula(*[3]float32 #dimensiones) -> (*[+]float32 #vértices) {
+        *vértices = surface/2(*dimensiones)
+    }
+
+    def pantalla_completa() -> (*[3,3]float32 #vértices) {
+        *vértices = surface/3()
+    }
+}

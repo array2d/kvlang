@@ -1,0 +1,64 @@
+lib 图形/ {
+    def 透视(*float32 #近裁剪面, *float32 #远裁剪面, *float32 #距离) -> (*float32 #缩放比例, *float32 #偏移量) {
+        graphics/1(*近裁剪面, *远裁剪面, *距离) -> (*缩放比例, *偏移量)
+    }
+
+    def 投影(*graphics/Camera/ #相机) -> (*[4,4]float32 #矩阵) {
+        *矩阵 = graphics/2(*相机/)
+    }
+
+    def 环绕相机(
+        *float64 #x, *float64 #y, *float64 #z, *float64 #航向角, *float64 #俯仰角, *float64 #距离,
+        *float64 #宽高比, *float64 #变焦, *float64 #近裁剪面, *float64 #远裁剪面
+    ) -> (*[4,4]float64 #矩阵) {
+        *矩阵 = graphics/3(*x, *y, *z, *航向角, *俯仰角, *距离, *宽高比, *变焦, *近裁剪面, *远裁剪面)
+    }
+
+    def 材质(*[]char/utf32 #顶点着色器, *[]char/utf32 #片元着色器) -> (*graphics/Material/ #结果) {
+        *结果/ = graphics/4(*顶点着色器, *片元着色器)
+    }
+
+    def 绘制(
+        *graphics/Camera/ #相机, *graphics/Material/ #材质, *[+]float32 #顶点
+    ) -> (*[+]uint8 #颜色, *[+]float32 #深度, *[]char/utf32 #渲染器) {
+        (*颜色, *深度, *渲染器) = graphics/5(*相机/, *材质/, *顶点)
+    }
+
+    def 放置(*float64 #x, *float64 #y, *float64 #z, *float64 #角度, *float64 #缩放比例) -> (*[4,4]float64 #矩阵) {
+        *矩阵 = graphics/6(*x, *y, *z, *角度, *缩放比例)
+    }
+
+    def 滚转(*float64 #角度) -> (*[4,4]float64 #矩阵) {
+        graphics/7(*角度) -> (*矩阵)
+    }
+
+    def 视线(*[4,4]float32 #变换, *[4]float32 #裁剪坐标) -> (*[3]float32 #方向) on gpu {
+        *方向 = graphics/8(*变换, *裁剪坐标)
+    }
+
+    def 上传(/device/, *graphics/Material/ #材质, *[+]float32 #顶点, optional *[]uint8 #纹理) -> (*int64 #网格) {
+        if (isnullptr(纹理)) {
+            *网格 = graphics/9(/device/, *材质/, *顶点, _)
+        } else {
+            *网格 = graphics/9(/device/, *材质/, *顶点, *纹理)
+        }
+    }
+
+    def 模型(/device/, *graphics/Material/ #材质, *[]char/utf32 #路径) -> (*int64 #网格) {
+        *网格 = graphics/10(/device/, *材质/, *路径)
+    }
+
+    def 动画片段(
+        /device/, *graphics/Material/ #材质, *[]uint8 #二进制数据, *[]char/utf32 #名称, *int64 #采样
+    ) -> (*graphics/Clip/ #结果) {
+        *结果/ = graphics/11(/device/, *材质/, *二进制数据, *名称, *采样)
+    }
+
+    def 循环帧(*graphics/Clip/ #片段, *float64 #秒) -> (*int64 #网格, *int64 #帧) {
+        (*网格, *帧) = graphics/12(*片段/, *秒)
+    }
+
+    def 旋转(/device/, *float64 #下限, *float64 #上限, *float64 #最近距离, *float64 #最远距离) -> (*graphics/Orbit/ #视图) {
+        graphics/13(/device/, *下限, *上限, *最近距离, *最远距离) -> (*视图/)
+    }
+}

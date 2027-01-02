@@ -1,0 +1,25 @@
+lib мышь/ {
+    def удерживается(/device/, *[]char/utf32 #кнопка) -> (*bool #значение) {
+        *значение = mouse/1(/device/, *кнопка)
+    }
+
+    def только_что_нажат(/device/, *[]char/utf32 #кнопка) -> (*bool #значение) {
+        *значение = mouse/2(/device/, *кнопка)
+    }
+
+    def только_что_отпущен(/device/, *[]char/utf32 #кнопка) -> (*bool #значение) {
+        *значение = mouse/3(/device/, *кнопка)
+    }
+
+    def положение(/device/) -> (*float64 #x, *float64 #y) {
+        (*x, *y) = mouse/4(/device/)
+    }
+
+    def смещение(/device/) -> (*float64 #x, *float64 #y) {
+        (*x, *y) = mouse/5(/device/)
+    }
+
+    def прокрутка(/device/) -> (*float64 #x, *float64 #y) {
+        (*x, *y) = mouse/6(/device/)
+    }
+}

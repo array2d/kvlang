@@ -1,0 +1,13 @@
+lib surface/ {
+    def triangulate(*[3]float32 #dimensions) -> (*[+]float32 #vertices) {
+        *vertices = surface/1(*dimensions)
+    }
+
+    def grid(*[3]float32 #dimensions) -> (*[+]float32 #vertices) {
+        *vertices = surface/2(*dimensions)
+    }
+
+    def fullscreen() -> (*[3,3]float32 #vertices) {
+        *vertices = surface/3()
+    }
+}

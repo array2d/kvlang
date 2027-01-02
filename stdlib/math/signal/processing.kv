@@ -1,5 +1,5 @@
 lib math/signal/ {
-    def time_nanoseconds(*int64 #position, *int64 #numerator, *int64 #denominator) -> (*int64 #time) {
+    def 1(*int64 #position, *int64 #numerator, *int64 #denominator) -> (*int64 #time) {
         _assert(*numerator > 0 && *numerator <= 9223372036 && *denominator > 0)
         _assert(*position >= 0 && *position <= 9223372036854775807 ÷ *denominator)
         ticks:int64 = *position × *denominator
@@ -9,7 +9,7 @@ lib math/signal/ {
         *time = seconds × 1000000000 + fraction
     }
 
-    def levels(*[]float64 #samples) -> (*float64 #peak, *float64 #root_mean_square) {
+    def 2(*[]float64 #samples) -> (*float64 #peak, *float64 #root_mean_square) {
         count:int64 = ndarray/_numel(*samples)
         largest:float64 = 0.0
         squares:float64 = 0.0
@@ -26,7 +26,7 @@ lib math/signal/ {
         if (count > 0) { *root_mean_square = _sqrt(squares ÷ _float64(count)) }
     }
 
-    def lowpass(*float64 #weight, *int64 #first, *int64 #end) -> (*[]float64 #samples, *[]float64 #history) {
+    def 3(*float64 #weight, *int64 #first, *int64 #end) -> (*[]float64 #samples, *[]float64 #history) {
         channels:int64 = ndarray/_numel(*history)
         length:int64 = ndarray/_numel(*samples)
         _assert(*weight > 0.0 && *weight <= 1.0)

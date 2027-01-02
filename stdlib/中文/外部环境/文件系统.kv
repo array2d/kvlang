@@ -1,0 +1,53 @@
+lib 外部环境/文件系统/ {
+    def 读取字节(*[]char/utf32 #路径) -> (*[]uint8 #数据) {
+        *数据 = networld/fs/1(*路径)
+    }
+
+    def 读取文本(*[]char/utf32 #路径) -> (*[]char/utf32 #文本, *int64 #大小) {
+        (*文本, *大小) = networld/fs/2(*路径)
+    }
+
+    def 写入文本(*[]char/utf32 #路径, *[]char/utf32 #文本) -> (*int64 #字节数) {
+        *字节数 = networld/fs/3(*路径, *文本)
+    }
+
+    def 追加文本(*[]char/utf32 #路径, *[]char/utf32 #文本) -> (*int64 #字节数) {
+        *字节数 = networld/fs/4(*路径, *文本)
+    }
+
+    def 复制文件(*[]char/utf32 #来源, *[]char/utf32 #目的地) -> (*int64 #字节数) {
+        *字节数 = networld/fs/5(*来源, *目的地)
+    }
+
+    def 文件名(*[]char/utf32 #路径) -> (*[]char/utf32 #文件名) {
+        *文件名 = networld/fs/6(*路径)
+    }
+
+    def 目录名(*[]char/utf32 #路径) -> (*[]char/utf32 #目录) {
+        *目录 = networld/fs/7(*路径)
+    }
+
+    def 扩展名(*[]char/utf32 #路径) -> (*[]char/utf32 #扩展名) {
+        *扩展名 = networld/fs/8(*路径)
+    }
+
+    def 拼接路径(*[]char/utf32 #左侧, *[]char/utf32 #右侧) -> (*[]char/utf32 #路径) {
+        *路径 = networld/fs/9(*左侧, *右侧)
+    }
+
+    def 匹配(*[]char/utf32 #文件名, *[]char/utf32 #模式) -> (*bool #匹配) {
+        *匹配 = networld/fs/10(*文件名, *模式)
+    }
+
+    def 通配查找(*[]char/utf32 #模式) -> (*[]char/utf32 #路径列表) {
+        *路径列表 = networld/fs/11(*模式)
+    }
+
+    def 扫描文本(*[]char/utf32 #文本, *[]char/utf32 #路径, *[]char/utf32 #模式) -> (*[]char/utf32 #命中项) {
+        *命中项 = networld/fs/12(*文本, *路径, *模式)
+    }
+
+    def 搜索文件内容(*[]char/utf32 #模式, *[]char/utf32 #路径, *[]char/utf32 #通配符) -> (*[]char/utf32 #命中项) {
+        *命中项 = networld/fs/13(*模式, *路径, *通配符)
+    }
+}

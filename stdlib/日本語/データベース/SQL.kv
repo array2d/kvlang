@@ -1,0 +1,13 @@
+lib データベース/SQL/ {
+    def 列番号(*database/sql/Result/ #結果, *[]char/utf32 #名前) -> (*int64 #位置) {
+        *位置 = database/sql/1(*結果/, *名前)
+    }
+
+    def 文字列を読む(*database/sql/Result/ #結果, *int64 #行, *int64 #列) -> (*[]char/utf32 #値, *bool #存在) {
+        (*値, *存在) = database/sql/2(*結果/, *行, *列)
+    }
+
+    def 整数を読む(*database/sql/Result/ #結果, *int64 #行, *int64 #列) -> (*int64 #値, *bool #存在) {
+        (*値, *存在) = database/sql/3(*結果/, *行, *列)
+    }
+}

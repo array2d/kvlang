@@ -1,0 +1,9 @@
+lib environnement_externe/interpréteur/ {
+    def lancer(*[]char/utf32 #commande) -> (*[]char/utf32 #sortie) {
+        *sortie = networld/shell/1(*commande)
+    }
+
+    def exécuter_avec_état(*[]char/utf32 #commande) -> (*uint8 #état, *[]char/utf32 #sortie, *[]char/utf32 #erreur) {
+        (*état, *sortie, *erreur) = networld/shell/2(*commande)
+    }
+}

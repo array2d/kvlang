@@ -1,0 +1,13 @@
+lib teclado/ {
+    def pressionado(/device/, *[]char/utf32 #chave) -> (*bool #valor) {
+        *valor = keyboard/1(/device/, *chave)
+    }
+
+    def acabou_de_pressionar(/device/, *[]char/utf32 #chave) -> (*bool #valor) {
+        *valor = keyboard/2(/device/, *chave)
+    }
+
+    def acabou_de_soltar(/device/, *[]char/utf32 #chave) -> (*bool #valor) {
+        *valor = keyboard/3(/device/, *chave)
+    }
+}

@@ -1,0 +1,13 @@
+lib base_de_données/SQL/MySQL/ {
+    def exécuter(
+        *[]char/utf32 #base_de_données, *[]char/utf32 #instruction, *[]bit... #paramètres
+    ) -> (*int64 #lignes_modifiées) {
+        *lignes_modifiées = database/sql/mysql/1(*base_de_données, *instruction, *paramètres...)
+    }
+
+    def interroger(
+        *[]char/utf32 #base_de_données, *[]char/utf32 #instruction, *[]bit... #paramètres
+    ) -> (*database/sql/Result/ #résultat) {
+        *résultat/ = database/sql/mysql/2(*base_de_données, *instruction, *paramètres...)
+    }
+}

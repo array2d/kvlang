@@ -1,0 +1,35 @@
+lib Skelett/ {
+    def binden(
+        *[]int64 #Elternknoten, *[]float64 #Verschiebungen, *[]float64 #Drehungen, *[]int64 #Gelenke
+    ) -> (*skeleton/Topology/ #Ergebnis) {
+        skeleton/1(*Elternknoten, *Verschiebungen, *Drehungen, *Gelenke) -> (*Ergebnis/)
+    }
+
+    def DrehungenVerknüpfen(
+        *float64 #erstes_x, *float64 #erstes_y, *float64 #erstes_z, *float64 #erstes_w,
+        *float64 #zweites_x, *float64 #zweites_y, *float64 #zweites_z, *float64 #zweites_w
+    ) -> (*float64 #x, *float64 #y, *float64 #z, *float64 #w) {
+        (*x, *y, *z, *w) = skeleton/2(*erstes_x, *erstes_y, *erstes_z, *erstes_w, *zweites_x, *zweites_y, *zweites_z, *zweites_w)
+    }
+
+    def abtasten(
+        *[+]float64 #Bewegung, *int64 #Kanal, *int64 #davor, *int64 #danach, *float64 #Phase
+    ) -> (*float64 #x, *float64 #y, *float64 #z, *float64 #w) {
+        (*x, *y, *z, *w) = skeleton/3(*Bewegung, *Kanal, *davor, *danach, *Phase)
+    }
+
+    def Vorwärtskinematik(
+        *[]int64 #Elternknoten, *[]int64 #Kanäle, *[]float64 #Verschiebungen, *[]float64 #Ruhepose,
+        *[+]float64 #Bewegung, *int64 #davor, *int64 #danach, *float64 #Phase
+    ) -> (*[]float64 #Koordinaten, *[]float64 #Drehungen) {
+        skeleton/4(
+            *Elternknoten, *Kanäle, *Verschiebungen, *Ruhepose, *Bewegung, *davor, *danach, *Phase
+        ) -> (*Koordinaten, *Drehungen)
+    }
+
+    def Pose(
+        *skeleton/Topology/ #Topologie, *[+]float64 #Bewegung, *float64 #Frequenz, *float64 #Sekunden
+    ) -> (*skeleton/Pose/ #Ergebnis) {
+        skeleton/5(*Topologie/, *Bewegung, *Frequenz, *Sekunden) -> (*Ergebnis/)
+    }
+}

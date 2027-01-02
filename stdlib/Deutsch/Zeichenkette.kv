@@ -1,0 +1,179 @@
+lib Zeichenkette/ {
+    def gleich(*[]char/utf32 #erstes, *[]char/utf32 #zweites) -> (*bool #Ergebnis) {
+        *Ergebnis = string/1(*erstes, *zweites)
+    }
+
+    def ungleich(*[]char/utf32 #erstes, *[]char/utf32 #zweites) -> (*bool #Ergebnis) {
+        *Ergebnis = string/2(*erstes, *zweites)
+    }
+
+    def istLeer(*[]char/utf32 #Text) -> (*bool #Ergebnis) {
+        *Ergebnis = string/3(*Text)
+    }
+
+    def enthält(*[]char/utf32 #Text, *[]char/utf32 #Teilzeichenkette) -> (*bool #Ergebnis) {
+        *Ergebnis = string/4(*Text, *Teilzeichenkette)
+    }
+
+    def beginntMit(*[]char/utf32 #Text, *[]char/utf32 #Präfix) -> (*bool #Ergebnis) {
+        *Ergebnis = string/5(*Text, *Präfix)
+    }
+
+    def endetMit(*[]char/utf32 #Text, *[]char/utf32 #Suffix) -> (*bool #Ergebnis) {
+        *Ergebnis = string/6(*Text, *Suffix)
+    }
+
+    def gleichOhneGroßschreibung(*[]char/utf32 #erstes, *[]char/utf32 #zweites) -> (*bool #Ergebnis) {
+        *Ergebnis = string/7(*erstes, *zweites)
+    }
+
+    def Ganzzahl64Lesen(*[]char/utf32 #Text, *int64 #Basis) -> (*int64 #Wert, *bool #gültig) {
+        (*Wert, *gültig) = string/8(*Text, *Basis)
+    }
+
+    def zählen(*[]char/utf32 #Text, *[]char/utf32 #Teilzeichenkette) -> (*int64 #Anzahl) {
+        *Anzahl = string/9(*Text, *Teilzeichenkette)
+    }
+
+    def rückwärtsSuchen(*[]char/utf32 #Text, *[]char/utf32 #Teilzeichenkette) -> (*int64 #Index) {
+        *Index = string/10(*Text, *Teilzeichenkette)
+    }
+
+    def istLeerraumAn(*[]char/utf32 #Text, *int64 #Index) -> (*bool #Ergebnis) {
+        *Ergebnis = string/11(*Text, *Index)
+    }
+
+    def LeerraumEntfernen(*[]char/utf32 #Text) -> (*[]char/utf32 #Ergebnis) {
+        *Ergebnis = string/12(*Text)
+    }
+
+    def führendenLeerraumEntfernen(*[]char/utf32 #Text) -> (*[]char/utf32 #Ergebnis) {
+        *Ergebnis = string/13(*Text)
+    }
+
+    def abschließendenLeerraumEntfernen(*[]char/utf32 #Text) -> (*[]char/utf32 #Ergebnis) {
+        *Ergebnis = string/14(*Text)
+    }
+
+    def PräfixEntfernen(*[]char/utf32 #Text, *[]char/utf32 #Präfix) -> (*[]char/utf32 #Ergebnis) {
+        *Ergebnis = string/15(*Text, *Präfix)
+    }
+
+    def SuffixEntfernen(*[]char/utf32 #Text, *[]char/utf32 #Suffix) -> (*[]char/utf32 #Ergebnis) {
+        *Ergebnis = string/16(*Text, *Suffix)
+    }
+
+    def linksAuffüllen(*[]char/utf32 #Text, *int64 #Länge, *[]char/utf32 #Füllzeichen) -> (*[]char/utf32 #Ergebnis) {
+        *Ergebnis = string/17(*Text, *Länge, *Füllzeichen)
+    }
+
+    def rechtsAuffüllen(*[]char/utf32 #Text, *int64 #Länge, *[]char/utf32 #Füllzeichen) -> (*[]char/utf32 #Ergebnis) {
+        *Ergebnis = string/18(*Text, *Länge, *Füllzeichen)
+    }
+
+    def begrenztTeilen(
+        *[]char/utf32 #Text, *[]char/utf32 #Trennzeichen, *int64 #Grenze
+    ) -> (*'[int64]'[]char/utf32 #Teile, *int64 #Anzahl) {
+        (*Teile/, *Anzahl) = string/19(*Text, *Trennzeichen, *Grenze)
+    }
+
+    def teilen(*[]char/utf32 #Text, *[]char/utf32 #Trennzeichen) -> (*'[int64]'[]char/utf32 #Teile, *int64 #Anzahl) {
+        (*Teile/, *Anzahl) = string/20(*Text, *Trennzeichen)
+    }
+
+    def Zeilen(*[]char/utf32 #Text) -> (*'[int64]'[]char/utf32 #Teile, *int64 #Anzahl) {
+        (*Teile/, *Anzahl) = string/21(*Text)
+    }
+
+    def Felder(*[]char/utf32 #Text) -> (*'[int64]'[]char/utf32 #Teile, *int64 #Anzahl) {
+        (*Teile/, *Anzahl) = string/22(*Text)
+    }
+
+    def verbinden(*'[int64]'[]char/utf32 #Teile, *[]char/utf32 #Trennzeichen) -> (*[]char/utf32 #Ergebnis) {
+        *Ergebnis = string/23(*Teile/, *Trennzeichen)
+    }
+
+    def amErstenTrennerTeilen(
+        *[]char/utf32 #Text, *[]char/utf32 #Trennzeichen
+    ) -> (*[]char/utf32 #davor, *[]char/utf32 #danach, *bool #gefunden) {
+        (*davor, *danach, *gefunden) = string/24(*Text, *Trennzeichen)
+    }
+
+    def begrenztErsetzen(
+        *[]char/utf32 #Text, *[]char/utf32 #bisher, *[]char/utf32 #neu, *int64 #Grenze
+    ) -> (*[]char/utf32 #Ergebnis, *int64 #Anzahl) {
+        (*Ergebnis, *Anzahl) = string/25(*Text, *bisher, *neu, *Grenze)
+    }
+
+    def ersetzen(*[]char/utf32 #Text, *[]char/utf32 #bisher, *[]char/utf32 #neu) -> (*[]char/utf32 #Ergebnis, *int64 #Anzahl) {
+        (*Ergebnis, *Anzahl) = string/26(*Text, *bisher, *neu)
+    }
+
+    def umkehren(*[]char/utf32 #Text) -> (*[]char/utf32 #Ergebnis) {
+        *Ergebnis = string/27(*Text)
+    }
+
+    def wiederholen(*[]char/utf32 #Text, *int64 #Anzahl) -> (*[]char/utf32 #Ergebnis) {
+        *Ergebnis = string/28(*Text, *Anzahl)
+    }
+
+    def inGroßbuchstaben(*[]char/utf32 #Text) -> (*[]char/utf32 #Ergebnis) {
+        *Ergebnis = string/29(*Text)
+    }
+
+    def inKleinbuchstaben(*[]char/utf32 #Text) -> (*[]char/utf32 #Ergebnis) {
+        *Ergebnis = string/30(*Text)
+    }
+
+    def AnfangGroßschreiben(*[]char/utf32 #Text) -> (*[]char/utf32 #Ergebnis) {
+        *Ergebnis = string/31(*Text)
+    }
+
+    def WortanfängeGroßschreiben(*[]char/utf32 #Text) -> (*[]char/utf32 #Ergebnis) {
+        *Ergebnis = string/32(*Text)
+    }
+
+    def GroßUndKleinVertauschen(*[]char/utf32 #Text) -> (*[]char/utf32 #Ergebnis) {
+        *Ergebnis = string/33(*Text)
+    }
+
+    def alleImZeichensatz(*[]char/utf32 #Text, *[]char/utf32 #Zeichen) -> (*bool #Ergebnis) {
+        *Ergebnis = string/34(*Text, *Zeichen)
+    }
+
+    def nurBuchstaben(*[]char/utf32 #Text) -> (*bool #Ergebnis) {
+        *Ergebnis = string/35(*Text)
+    }
+
+    def nurZiffern(*[]char/utf32 #Text) -> (*bool #Ergebnis) {
+        *Ergebnis = string/36(*Text)
+    }
+
+    def istAlphanumerisch(*[]char/utf32 #Text) -> (*bool #Ergebnis) {
+        *Ergebnis = string/37(*Text)
+    }
+
+    def nurHexadezimalziffern(*[]char/utf32 #Text) -> (*bool #Ergebnis) {
+        *Ergebnis = string/38(*Text)
+    }
+
+    def nurLeerraum(*[]char/utf32 #Text) -> (*bool #Ergebnis) {
+        *Ergebnis = string/39(*Text)
+    }
+
+    def nurGroßbuchstaben(*[]char/utf32 #Text) -> (*bool #Ergebnis) {
+        *Ergebnis = string/40(*Text)
+    }
+
+    def nurKleinbuchstaben(*[]char/utf32 #Text) -> (*bool #Ergebnis) {
+        *Ergebnis = string/41(*Text)
+    }
+
+    def nurSatzzeichen(*[]char/utf32 #Text) -> (*bool #Ergebnis) {
+        *Ergebnis = string/42(*Text)
+    }
+
+    def SpracheErkennen(*[]char/utf32 #Text) -> (*[]char/utf32 #Sprache) {
+        *Sprache = string/43(*Text)
+    }
+}

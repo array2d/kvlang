@@ -1,0 +1,17 @@
+lib نافذة/ {
+    def افتح(*[]char/utf32 #العنوان, *int64 #العرض, *int64 #الارتفاع) -> (/device/) {
+        /device/ = window/1(*العنوان, *العرض, *الارتفاع)
+    }
+
+    def استطلع_الأحداث() -> (/device/, *window/Frame/ #الإطار) {
+        window/2() -> (/device/, *الإطار/)
+    }
+
+    def اعرض(/device/) -> () {
+        window/3(/device/)
+    }
+
+    def أغلق() -> (/device/) {
+        window/4() -> (/device/)
+    }
+}

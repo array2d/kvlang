@@ -1,0 +1,31 @@
+lib animation/ {
+    def adoucir(*float64 #temps, *float64 #début, *float64 #fin) -> (*float64 #phase) {
+        *phase = animation/1(*temps, *début, *fin)
+    }
+
+    def mélanger(*float64 #cible, *float64 #phase) -> (*float64 #valeur) {
+        animation/2(*cible, *phase) -> (*valeur)
+    }
+
+    def geste(*float64 #secondes, *float64 #début, *float64 #crête, *float64 #fin) -> (*float64 #intensité) {
+        *intensité = animation/3(*secondes, *début, *crête, *fin)
+    }
+
+    def ressort(
+        *float64 #cible, *float64 #fréquence, *float64 #amortissement, *float64 #images_par_seconde
+    ) -> (*float64 #position_suivante, *float64 #vitesse) {
+        animation/4(*cible, *fréquence, *amortissement, *images_par_seconde) -> (*position_suivante, *vitesse)
+    }
+
+    def valider_trajectoire(*[+]float64 #trajectoire) -> () {
+        animation/5(*trajectoire)
+    }
+
+    def coordonnée(*[+]float64 #trajectoire, *int64 #segment, *int64 #axe, *float64 #phase) -> (*float64 #valeur) {
+        *valeur = animation/6(*trajectoire, *segment, *axe, *phase)
+    }
+
+    def position(*[+]float64 #trajectoire, *float64 #secondes, *float64 #intervalle) -> (*float64 #x, *float64 #y, *float64 #z) {
+        (*x, *y, *z) = animation/7(*trajectoire, *secondes, *intervalle)
+    }
+}

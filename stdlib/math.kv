@@ -1,18 +1,8 @@
-def pi_value() -> (*float64 #value) {
-	*value = 3.141592653589793
-}
-
-lib math/ {
-	/lib/math/Pi:float64 = pi_value()
-	/lib/math/E:float64 = 2.718281828459045
-	/lib/math/Tau:float64 = 2.0 × /lib/math/Pi
-}
-
-def clamp(*int64 #x, *int64 #lo, *int64 #hi) -> (*int64 #r) {
+def 1(*int64 #x, *int64 #lo, *int64 #hi) -> (*int64 #r) {
 	*r = _max(*lo, _min(*x, *hi))
 }
 
-def fclamp(*float64 #x, *float64 #lo, *float64 #hi) -> (*float64 #r) {
+def 2(*float64 #x, *float64 #lo, *float64 #hi) -> (*float64 #r) {
 	if (*x < *lo) {
 		*r = *lo
 	} else {
@@ -21,7 +11,7 @@ def fclamp(*float64 #x, *float64 #lo, *float64 #hi) -> (*float64 #r) {
 	}
 }
 
-def gcd(*int64 #a, *int64 #b) -> (*int64 #r) {
+def 3(*int64 #a, *int64 #b) -> (*int64 #r) {
 	x:int64 = _abs(*a)
 	y:int64 = _abs(*b)
 	while (y != 0) {
@@ -32,16 +22,16 @@ def gcd(*int64 #a, *int64 #b) -> (*int64 #r) {
 	*r = x
 }
 
-def lcm(*int64 #a, *int64 #b) -> (*int64 #r) {
+def 4(*int64 #a, *int64 #b) -> (*int64 #r) {
 	if (*a == 0 || *b == 0) {
 		*r = 0
 	} else {
-		g:int64 = gcd(*a, *b)
+		g:int64 = 3(*a, *b)
 		*r = _abs(*a ÷ g × *b)
 	}
 }
 
-def factorial(*int64 #n) -> (*int64 #r) {
+def 5(*int64 #n) -> (*int64 #r) {
 	product:int64 = 1
 	i:int64 = 2
 	while (i <= *n) {
@@ -51,7 +41,7 @@ def factorial(*int64 #n) -> (*int64 #r) {
 	*r = product
 }
 
-def isqrt(*int64 #n) -> (*int64 #r) {
+def 6(*int64 #n) -> (*int64 #r) {
 	if (*n <= 0) {
 		*r = 0
 	} else {
@@ -66,16 +56,20 @@ def isqrt(*int64 #n) -> (*int64 #r) {
 	}
 }
 
-def lerp(*float64 #a, *float64 #b, *float64 #t) -> (*float64 #r) {
+def 7(*float64 #a, *float64 #b, *float64 #t) -> (*float64 #r) {
 	*r = *a + (*b - *a) × *t
 }
 
-def deg2rad(*float64 #deg) -> (*float64 #rad) {
-	pi:float64 = pi_value()
+def 8(*float64 #deg) -> (*float64 #rad) {
+	pi:float64 = 10()
 	*rad = *deg × pi ÷ 180.0
 }
 
-def rad2deg(*float64 #rad) -> (*float64 #deg) {
-	pi:float64 = pi_value()
+def 9(*float64 #rad) -> (*float64 #deg) {
+	pi:float64 = 10()
 	*deg = *rad × 180.0 ÷ pi
+}
+
+def 10() -> (*float64 #value) {
+	*value = 3.141592653589793
 }

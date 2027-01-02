@@ -1,0 +1,25 @@
+lib Maus/ {
+    def gehalten(/device/, *[]char/utf32 #Taste) -> (*bool #Wert) {
+        *Wert = mouse/1(/device/, *Taste)
+    }
+
+    def geradeGedrückt(/device/, *[]char/utf32 #Taste) -> (*bool #Wert) {
+        *Wert = mouse/2(/device/, *Taste)
+    }
+
+    def geradeLosgelassen(/device/, *[]char/utf32 #Taste) -> (*bool #Wert) {
+        *Wert = mouse/3(/device/, *Taste)
+    }
+
+    def Position(/device/) -> (*float64 #x, *float64 #y) {
+        (*x, *y) = mouse/4(/device/)
+    }
+
+    def Bewegung(/device/) -> (*float64 #x, *float64 #y) {
+        (*x, *y) = mouse/5(/device/)
+    }
+
+    def Mausradbewegung(/device/) -> (*float64 #x, *float64 #y) {
+        (*x, *y) = mouse/6(/device/)
+    }
+}

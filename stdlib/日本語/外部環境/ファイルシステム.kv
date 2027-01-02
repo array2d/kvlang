@@ -1,0 +1,53 @@
+lib 外部環境/ファイルシステム/ {
+    def バイト列を読む(*[]char/utf32 #パス) -> (*[]uint8 #データ) {
+        *データ = networld/fs/1(*パス)
+    }
+
+    def 文字列を読む(*[]char/utf32 #パス) -> (*[]char/utf32 #テキスト, *int64 #サイズ) {
+        (*テキスト, *サイズ) = networld/fs/2(*パス)
+    }
+
+    def 文字列を書き込む(*[]char/utf32 #パス, *[]char/utf32 #テキスト) -> (*int64 #バイト数) {
+        *バイト数 = networld/fs/3(*パス, *テキスト)
+    }
+
+    def 文字列を追記(*[]char/utf32 #パス, *[]char/utf32 #テキスト) -> (*int64 #バイト数) {
+        *バイト数 = networld/fs/4(*パス, *テキスト)
+    }
+
+    def ファイルをコピー(*[]char/utf32 #入力元, *[]char/utf32 #出力先) -> (*int64 #バイト数) {
+        *バイト数 = networld/fs/5(*入力元, *出力先)
+    }
+
+    def ファイル名(*[]char/utf32 #パス) -> (*[]char/utf32 #ファイル名) {
+        *ファイル名 = networld/fs/6(*パス)
+    }
+
+    def ディレクトリ名(*[]char/utf32 #パス) -> (*[]char/utf32 #ディレクトリ) {
+        *ディレクトリ = networld/fs/7(*パス)
+    }
+
+    def 拡張子(*[]char/utf32 #パス) -> (*[]char/utf32 #拡張子) {
+        *拡張子 = networld/fs/8(*パス)
+    }
+
+    def パスを結合(*[]char/utf32 #左, *[]char/utf32 #右) -> (*[]char/utf32 #パス) {
+        *パス = networld/fs/9(*左, *右)
+    }
+
+    def 一致する(*[]char/utf32 #ファイル名, *[]char/utf32 #パターン) -> (*bool #一致) {
+        *一致 = networld/fs/10(*ファイル名, *パターン)
+    }
+
+    def ワイルドカード検索(*[]char/utf32 #パターン) -> (*[]char/utf32 #パス一覧) {
+        *パス一覧 = networld/fs/11(*パターン)
+    }
+
+    def テキストを走査(*[]char/utf32 #テキスト, *[]char/utf32 #パス, *[]char/utf32 #パターン) -> (*[]char/utf32 #該当項目) {
+        *該当項目 = networld/fs/12(*テキスト, *パス, *パターン)
+    }
+
+    def ファイル内検索(*[]char/utf32 #パターン, *[]char/utf32 #パス, *[]char/utf32 #ワイルドカード) -> (*[]char/utf32 #該当項目) {
+        *該当項目 = networld/fs/13(*パターン, *パス, *ワイルドカード)
+    }
+}

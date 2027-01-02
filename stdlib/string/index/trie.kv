@@ -7,7 +7,7 @@ lib string/index/ {
         count:int64 = 0
     }
 
-    def find(*string/index/Index/ #index, *[]char/utf32 #text) -> (*int64 #position) {
+    def 1(*string/index/Index/ #index, *[]char/utf32 #text) -> (*int64 #position) {
         *position = -1
         node:int64 = 0
         for (character in *text) {
@@ -20,7 +20,7 @@ lib string/index/ {
         }
     }
 
-    def insert(*[]char/utf32 #text) -> (*string/index/Index/ #index, *int64 #position, *bool #inserted) {
+    def 2(*[]char/utf32 #text) -> (*string/index/Index/ #index, *int64 #position, *bool #inserted) {
         node:int64 = 0
         for (character in *text) {
             edge:[2]int64 = [node, string/_ord(character)]

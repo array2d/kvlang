@@ -1,6 +1,7 @@
 type Runtime = WebAssembly.Exports & {
   memory: WebAssembly.Memory;
   reserve(length: number): number;
+  language_module(): number;
   build(interpreted: number, first: bigint): number;
   result(): number;
   length(): number;
@@ -57,8 +58,7 @@ function systemImports(memory: () => ArrayBuffer, report: (text: string) => void
   };
 }
 
-export function build(module: WebAssembly.Module, source: string, first: bigint, browser: WebAssembly.ModuleImports,
-                      libraries: string[] | undefined, output: (text: string) => void) {
+function instantiate(module: WebAssembly.Module, browser: WebAssembly.ModuleImports, output: (text: string) => void) {
   let diagnostics = "";
   let runtime: Runtime;
   const report = (text: string) => { diagnostics += text; };
@@ -67,12 +67,29 @@ export function build(module: WebAssembly.Module, source: string, first: bigint,
   function result() {
     return new Uint8Array(runtime.memory.buffer, runtime.result(), runtime.length());
   }
-  const bytes = new TextEncoder().encode(libraries ? JSON.stringify([...libraries, source]) : source);
-  const input = runtime.reserve(bytes.length);
-  new Uint8Array(runtime.memory.buffer, input, bytes.length).set(bytes);
-  if (!runtime.build(Number(Boolean(libraries)), first)) throw new LayoutError(diagnostics.trim() || decoder.decode(result()));
-  diagnostics = "";
+  function request(text: string, operation: () => number) {
+    const bytes = new TextEncoder().encode(text);
+    const input = runtime.reserve(bytes.length);
+    new Uint8Array(runtime.memory.buffer, input, bytes.length).set(bytes);
+    if (!operation()) throw new LayoutError(diagnostics.trim() || decoder.decode(result()));
+    diagnostics = "";
+  }
+  return {runtime, request, result, diagnostic: () => diagnostics.trim()};
+}
+
+export function languageModule(module: WebAssembly.Module, browser: WebAssembly.ModuleImports) {
+  const {runtime, request, result} = instantiate(module, browser, () => {});
+  return (source: string) => {
+    request(source, runtime.language_module);
+    return decoder.decode(result());
+  };
+}
+
+export function build(module: WebAssembly.Module, source: string, first: bigint, browser: WebAssembly.ModuleImports,
+                      libraries: string[][] | undefined, output: (text: string) => void) {
+  const {runtime, request, result, diagnostic} = instantiate(module, browser, output);
+  request(libraries ? JSON.stringify([libraries, source]) : source, () => runtime.build(Number(Boolean(libraries)), first));
   const identifier = runtime.run(libraries ? runtime.result() : 0);
-  if (!identifier) throw new Error(diagnostics.trim());
-  return {runtime, identifier, result, diagnostic: () => diagnostics.trim()};
+  if (!identifier) throw new Error(diagnostic());
+  return {runtime, identifier, result, diagnostic};
 }

@@ -1,0 +1,17 @@
+lib 窗口/ {
+    def 打开(*[]char/utf32 #标题, *int64 #宽度, *int64 #高度) -> (/device/) {
+        /device/ = window/1(*标题, *宽度, *高度)
+    }
+
+    def 轮询事件() -> (/device/, *window/Frame/ #帧) {
+        window/2() -> (/device/, *帧/)
+    }
+
+    def 显示(/device/) -> () {
+        window/3(/device/)
+    }
+
+    def 关闭() -> (/device/) {
+        window/4() -> (/device/)
+    }
+}

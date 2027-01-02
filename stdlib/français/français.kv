@@ -1,0 +1,55 @@
+def borner(*int64 #valeur, *int64 #minimum, *int64 #maximum) -> (*int64 #résultat) {
+    *résultat = 1(*valeur, *minimum, *maximum)
+}
+
+def borner_réel(*float64 #valeur, *float64 #minimum, *float64 #maximum) -> (*float64 #résultat) {
+    *résultat = 2(*valeur, *minimum, *maximum)
+}
+
+def plus_grand_commun_diviseur(*int64 #premier, *int64 #deuxième) -> (*int64 #résultat) {
+    *résultat = 3(*premier, *deuxième)
+}
+
+def plus_petit_commun_multiple(*int64 #premier, *int64 #deuxième) -> (*int64 #résultat) {
+    *résultat = 4(*premier, *deuxième)
+}
+
+def factorielle(*int64 #nombre) -> (*int64 #résultat) {
+    *résultat = 5(*nombre)
+}
+
+def racine_carrée_entière(*int64 #nombre) -> (*int64 #résultat) {
+    *résultat = 6(*nombre)
+}
+
+def interpoler_linéairement(*float64 #début, *float64 #fin, *float64 #fraction) -> (*float64 #résultat) {
+    *résultat = 7(*début, *fin, *fraction)
+}
+
+def degrés_en_radians(*float64 #degrés) -> (*float64 #radians) {
+    *radians = 8(*degrés)
+}
+
+def radians_en_degrés(*float64 #radians) -> (*float64 #degrés) {
+    *degrés = 9(*radians)
+}
+
+def valeur_de_pi() -> (*float64 #valeur) {
+    *valeur = 10()
+}
+
+def ajouter(*int64 #valeur) -> (*'[int64]'int64 #membres) {
+    11(*valeur) -> (*membres/)
+}
+
+def à_partir_du_tableau(*[]int64 #tableau) -> (*'[int64]'int64 #membres) {
+    *membres/ = 12(*tableau)
+}
+
+def afficher(*[]bit... #valeurs) -> () {
+    13(*valeurs...)
+}
+
+def afficher_ligne(*[]bit... #valeurs) -> () {
+    14(*valeurs...)
+}

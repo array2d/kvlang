@@ -1,0 +1,13 @@
+lib clavier/ {
+    def maintenue(/device/, *[]char/utf32 #clé) -> (*bool #valeur) {
+        *valeur = keyboard/1(/device/, *clé)
+    }
+
+    def vient_d_être_pressée(/device/, *[]char/utf32 #clé) -> (*bool #valeur) {
+        *valeur = keyboard/2(/device/, *clé)
+    }
+
+    def vient_d_être_relâchée(/device/, *[]char/utf32 #clé) -> (*bool #valeur) {
+        *valeur = keyboard/3(/device/, *clé)
+    }
+}

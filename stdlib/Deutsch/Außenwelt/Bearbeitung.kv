@@ -1,0 +1,26 @@
+lib Außenwelt/Bearbeitung/ {
+    def lesen(*[]char/utf32 #Pfad, *int64 #erstes, *int64 #Zeilen) -> (*[]char/utf32 #Ansicht, *int64 #Summe, *int64 #Größe) {
+        (*Ansicht, *Summe, *Größe) = networld/edit/1(*Pfad, *erstes, *Zeilen)
+    }
+
+    def ÄnderungenÜbernehmen(*[]char/utf32 #Pfad, *[]char/utf32 #Text) -> (*int64 #Status) {
+        *Status = networld/edit/2(*Pfad, *Text)
+    }
+
+    def schreiben(*[]char/utf32 #Pfad, *[]char/utf32 #Text) -> (*int64 #AnzahlBytes, *int64 #Status) {
+        (*AnzahlBytes, *Status) = networld/edit/3(*Pfad, *Text)
+    }
+
+    def TextErsetzen(
+        *[]char/utf32 #Pfad, *[]char/utf32 #bisher, *[]char/utf32 #neu, *int64 #Vorschau
+    ) -> (*int64 #erledigt, *int64 #Treffer, *int64 #Status) {
+        (*erledigt, *Treffer, *Status) = networld/edit/4(*Pfad, *bisher, *neu, *Vorschau)
+    }
+
+    def mehrfachErsetzen(
+        *[]char/utf32 #Pfad, *'[int64]'[]char/utf32 #bisherigeTexte, *'[int64]'[]char/utf32 #neueTexte,
+        *int64 #Vorschau
+    ) -> (*int64 #erledigt, *int64 #fehlgeschlagen, *int64 #Status) {
+        (*erledigt, *fehlgeschlagen, *Status) = networld/edit/5(*Pfad, *bisherigeTexte/, *neueTexte/, *Vorschau)
+    }
+}

@@ -80,7 +80,7 @@ jobs:
           kernels=(rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c)
           bin/rwkernellayout "$store" clang "${kernels[@]}"
           bin/rwkernelglsl register "$store"
-          for source in stdlib/{print,networld/binary}.kv stdlib/{graphics,animation,device}/*.kv; do
+          for source in stdlib/{stdio/print,print,string/manipulation,math,networld/fs/binary,graphics/camera,gltf/gltf,graphics/material,graphics/render,surface/surface,graphics/transform,keyboard/keyboard,mouse/mouse,window/window,graphics/mesh,graphics/orbit,animation/timing,animation/trajectory,skeleton/skeleton,music/music,graphics/sight}.kv; do
             bin/kvlanglayout "$source" "$store" >/dev/null
           done
           sed 's/__SCALE__/2000/g' "$RUNNER_TEMP/cases/iops/iops.kv" | bin/kvlanglayout /dev/stdin "$store"

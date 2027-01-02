@@ -1,0 +1,17 @@
+lib 媒体/音频/ {
+    def 解码波形音频(*[]uint8 #波形) -> (*media/audio/Clip/ #片段) {
+        *片段/ = media/audio/1(*波形)
+    }
+
+    def 编码波形音频(*media/audio/Clip/ #片段) -> (*[]uint8 #波形) {
+        *波形 = media/audio/2(*片段/)
+    }
+
+    def 帧数(*media/audio/Clip/ #片段) -> (*int64 #数量) {
+        *数量 = media/audio/3(*片段/)
+    }
+
+    def 低通滤波(*int64 #截止频率, *int64 #每块帧数) -> (*media/audio/Clip/ #片段) {
+        media/audio/4(*截止频率, *每块帧数) -> (*片段/)
+    }
+}

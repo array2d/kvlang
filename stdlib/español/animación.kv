@@ -1,0 +1,32 @@
+lib animación/ {
+    def suavizar(*float64 #tiempo, *float64 #inicio, *float64 #fin) -> (*float64 #fase) {
+        *fase = animation/1(*tiempo, *inicio, *fin)
+    }
+
+    def mezclar(*float64 #objetivo, *float64 #fase) -> (*float64 #valor) {
+        animation/2(*objetivo, *fase) -> (*valor)
+    }
+
+    def gesto(*float64 #segundos, *float64 #inicio, *float64 #pico, *float64 #fin) -> (*float64 #intensidad) {
+        *intensidad = animation/3(*segundos, *inicio, *pico, *fin)
+    }
+
+    def resorte(
+        *float64 #objetivo, *float64 #frecuencia, *float64 #amortiguación,
+        *float64 #fotogramas_por_segundo
+    ) -> (*float64 #posición_siguiente, *float64 #velocidad) {
+        animation/4(*objetivo, *frecuencia, *amortiguación, *fotogramas_por_segundo) -> (*posición_siguiente, *velocidad)
+    }
+
+    def validar_ruta(*[+]float64 #trayectoria) -> () {
+        animation/5(*trayectoria)
+    }
+
+    def coordenada(*[+]float64 #trayectoria, *int64 #tramo, *int64 #eje, *float64 #fase) -> (*float64 #valor) {
+        *valor = animation/6(*trayectoria, *tramo, *eje, *fase)
+    }
+
+    def posición(*[+]float64 #trayectoria, *float64 #segundos, *float64 #intervalo) -> (*float64 #x, *float64 #y, *float64 #z) {
+        (*x, *y, *z) = animation/7(*trayectoria, *segundos, *intervalo)
+    }
+}

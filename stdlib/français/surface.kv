@@ -1,0 +1,13 @@
+lib surface/ {
+    def trianguler(*[3]float32 #dimensions) -> (*[+]float32 #sommets) {
+        *sommets = surface/1(*dimensions)
+    }
+
+    def grille(*[3]float32 #dimensions) -> (*[+]float32 #sommets) {
+        *sommets = surface/2(*dimensions)
+    }
+
+    def plein_écran() -> (*[3,3]float32 #sommets) {
+        *sommets = surface/3()
+    }
+}

@@ -5,7 +5,7 @@ import { turntable } from "./turntable";
 type Translation = { en: string; zh: string };
 type Preview = {
   runtime?: "wasm32";
-  dependencies?: string[];
+  dependencies?: string[][];
   featured?: boolean;
   pending?: boolean;
   entry?: string;
@@ -103,7 +103,7 @@ export function showPreview(file: {path: string; source: string; preview: Previe
   clearPreview();
   preview.scrollTop = 0;
   if (kind === "wasm32") {
-    openPlayground(file.source, data.dependencies?.map(path => libraries[path]));
+    openPlayground(file.source, data.dependencies?.map(module => module.map(path => libraries[path])));
   } else if (kind === "video") {
     const video = document.createElement("video");
     video.preload = "none";

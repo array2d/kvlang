@@ -25,8 +25,7 @@ pub(crate) fn named_element(target: &str) -> Option<&str> {
         None => target,
     };
     (!known_kind(name) && !matches!(name, "bit" | "any" | "typedpath" | "index") && name.split('/').all(|part| {
-        part.starts_with(char::is_alphabetic)
-            && part.chars().all(|character| character == '_' || character.is_alphanumeric())
+        !part.starts_with('_') && super::scanner::is_identifier(part)
     })).then_some(name)
 }
 

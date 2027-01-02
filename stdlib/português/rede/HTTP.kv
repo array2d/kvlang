@@ -1,0 +1,88 @@
+lib rede/HTTP/ {
+    def sucesso(*int64 #estado) -> (*bool #resultado) {
+        *resultado = net/http/1(*estado)
+    }
+
+    def minúscula(*int64 #caractere) -> (*int64 #resultado) {
+        *resultado = net/http/2(*caractere)
+    }
+
+    def cabeçalho(*[]char/utf32 #cabeçalhos, *[]char/utf32 #nome) -> (*[]char/utf32 #valor, *bool #encontrado) {
+        (*valor, *encontrado) = net/http/3(*cabeçalhos, *nome)
+    }
+
+    def caminho_corresponde(*[]char/utf32 #alvo, *[]char/utf32 #caminho) -> (*bool #correspondências) {
+        *correspondências = net/http/4(*alvo, *caminho)
+    }
+
+    def texto(*[]uint8 #corpo) -> (*[]char/utf32 #valor) {
+        *valor = net/http/5(*corpo)
+    }
+
+    def requisitar(
+        *[]char/utf32 #método, *[]char/utf32 #cabeçalhos, *[]char/utf32 #endereço_web,
+        *[]char/utf32 #corpo, *int64 #milissegundos
+    ) -> (*net/http/Response/ #resposta) {
+        net/http/6(*método, *cabeçalhos, *endereço_web, *corpo, *milissegundos) -> (*resposta/)
+    }
+
+    def chamar_com_bytes(
+        *[]char/utf32 #método, *[]char/utf32 #cabeçalhos, *[]char/utf32 #endereço_web, *[]uint8 #corpo,
+        *int64 #milissegundos
+    ) -> (*net/http/Response/ #resposta) {
+        net/http/7(*método, *cabeçalhos, *endereço_web, *corpo, *milissegundos) -> (*resposta/)
+    }
+
+    def chamar(
+        *[]char/utf32 #método, *[]char/utf32 #cabeçalhos, *[]char/utf32 #endereço_web,
+        *[]char/utf32 #corpo
+    ) -> (*net/http/Response/ #resposta) {
+        net/http/8(*método, *cabeçalhos, *endereço_web, *corpo) -> (*resposta/)
+    }
+
+    def obter(*[]char/utf32 #endereço_web) -> (*net/http/Response/ #resposta) {
+        net/http/9(*endereço_web) -> (*resposta/)
+    }
+
+    def obter_cabeçalhos(*[]char/utf32 #endereço_web) -> (*net/http/Response/ #resposta) {
+        net/http/10(*endereço_web) -> (*resposta/)
+    }
+
+    def enviar(*[]char/utf32 #endereço_web, *[]char/utf32 #corpo) -> (*net/http/Response/ #resposta) {
+        net/http/11(*endereço_web, *corpo) -> (*resposta/)
+    }
+
+    def substituir(*[]char/utf32 #endereço_web, *[]char/utf32 #corpo) -> (*net/http/Response/ #resposta) {
+        net/http/12(*endereço_web, *corpo) -> (*resposta/)
+    }
+
+    def atualizar_parte(*[]char/utf32 #endereço_web, *[]char/utf32 #corpo) -> (*net/http/Response/ #resposta) {
+        net/http/13(*endereço_web, *corpo) -> (*resposta/)
+    }
+
+    def excluir(*[]char/utf32 #endereço_web) -> (*net/http/Response/ #resposta) {
+        net/http/14(*endereço_web) -> (*resposta/)
+    }
+
+    def enviar_JSON(*[]char/utf32 #endereço_web, *[]char/utf32 #corpo) -> (*net/http/Response/ #resposta) {
+        net/http/15(*endereço_web, *corpo) -> (*resposta/)
+    }
+
+    def escutar(*[]char/utf32 #endereço, *int64 #porta) -> (*int64 #servidor) {
+        net/http/16(*endereço, *porta) -> (*servidor)
+    }
+
+    def receber(*int64 #servidor) -> (*net/http/Request/ #solicitação) {
+        *solicitação/ = net/http/17(*servidor)
+    }
+
+    def responder(*net/http/Request/ #solicitação, *int64 #estado, *[]char/utf32 #cabeçalhos, *[]uint8 #corpo) -> () {
+        net/http/18(*solicitação/, *estado, *cabeçalhos, *corpo)
+    }
+
+    def responder_com_texto(
+        *net/http/Request/ #solicitação, *int64 #estado, *[]char/utf32 #cabeçalhos, *[]char/utf32 #texto
+    ) -> () {
+        net/http/19(*solicitação/, *estado, *cabeçalhos, *texto)
+    }
+}

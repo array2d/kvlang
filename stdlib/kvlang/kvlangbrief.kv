@@ -209,7 +209,7 @@ def main() -> () {
 - 宿主文件接口用 `bytes:[]uint8 = networld/fs/_read(path, start, length)` 和 `written:int64 = networld/fs/_write(path, bytes)`，以字节计数。用 `text:[]char/utf8 = ndarray/_reinterpret(bytes)` 读取 UTF-8 编码的字节。
 - `(status:uint8, output:[]char/utf32, _) = networld/proc/_exec(arguments/, environment/)` 运行宿主程序并捕获标准输出。两个输入都用 `'[int64]'[]char/utf32` 位置型 map，`arguments/0` 是程序名。
 - 加载 `stdlib/string/manipulation.kv`、`stdlib/net/endpoint.kv`、`stdlib/net/tcp/stream.kv`、`stdlib/net/http/exchange.kv` 后，`response/:net/http/Response/ = net/http/call(method, headers, url, body)` 读取四个 `[]char/utf32` 键。用 `response/status` 判断状态，`response/body` 保留原始字节，`net/http/text(response/body)` 将 UTF-8 正文转为字符串。
-- 标准库的普通函数需另外布局，例如先加载 `stdlib/math.kv` 才能调用 `gcd`，先加载 `stdlib/string/manipulation.kv` 才能调用 `string/contains`。
+- 标准库默认加载英语入口。例如加载 `stdlib/string/manipulation.kv` 后可调用 `string/contains`。用 `bin/kvlanglayout stdlib/math.kv "$store" --language=中文,English` 同时加载中英文入口，`最大公约数(24, 36)` 和 `gcd(24, 36)` 都调用顶层的 `3`。每个库独立从 1 编号。
 
 ## 本地运行
 

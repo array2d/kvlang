@@ -1,0 +1,41 @@
+lib fs/path/ {
+    def isabs(*[]char/utf32 #path) -> (*bool #result) {
+        *result = fs/path/1(*path)
+    }
+
+    def join(*[]char/utf32 #left, *[]char/utf32 #right) -> (*[]char/utf32 #result) {
+        *result = fs/path/2(*left, *right)
+    }
+
+    def trim_slashes(*[]char/utf32 #path) -> (*[]char/utf32 #result) {
+        *result = fs/path/3(*path)
+    }
+
+    def dirname(*[]char/utf32 #path) -> (*[]char/utf32 #directory) {
+        *directory = fs/path/4(*path)
+    }
+
+    def basename(*[]char/utf32 #path) -> (*[]char/utf32 #filename) {
+        *filename = fs/path/5(*path)
+    }
+
+    def split(*[]char/utf32 #path) -> (*[]char/utf32 #directory, *[]char/utf32 #filename) {
+        (*directory, *filename) = fs/path/6(*path)
+    }
+
+    def splitext(*[]char/utf32 #path) -> (*[]char/utf32 #stem, *[]char/utf32 #extension) {
+        (*stem, *extension) = fs/path/7(*path)
+    }
+
+    def ext(*[]char/utf32 #path) -> (*[]char/utf32 #extension) {
+        *extension = fs/path/8(*path)
+    }
+
+    def stem(*[]char/utf32 #path) -> (*[]char/utf32 #stem) {
+        *stem = fs/path/9(*path)
+    }
+
+    def normpath(*[]char/utf32 #path) -> (*[]char/utf32 #result) {
+        *result = fs/path/10(*path)
+    }
+}

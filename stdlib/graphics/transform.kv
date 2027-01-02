@@ -1,5 +1,5 @@
 lib graphics/ {
-    def placement(*float64 #x, *float64 #y, *float64 #z, *float64 #angle, *float64 #scale) -> (*[4,4]float64 #matrix) {
+    def 6(*float64 #x, *float64 #y, *float64 #z, *float64 #angle, *float64 #scale) -> (*[4,4]float64 #matrix) {
         right:float64 = math/_cos(*angle) × *scale
         front:float64 = math/_sin(*angle) × *scale
         *matrix = ndarray/_fill(
@@ -10,7 +10,7 @@ lib graphics/ {
         )
     }
 
-    def roll(*float64 #angle) -> (*[4,4]float64 #matrix) {
+    def 7(*float64 #angle) -> (*[4,4]float64 #matrix) {
         cosine:float64 = math/_cos(*angle)
         sine:float64 = math/_sin(*angle)
         row:int64 = 0

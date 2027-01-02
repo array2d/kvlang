@@ -1,0 +1,13 @@
+lib 数据库/结构化查询/ {
+    def 列位置(*database/sql/Result/ #结果, *[]char/utf32 #名称) -> (*int64 #位置) {
+        *位置 = database/sql/1(*结果/, *名称)
+    }
+
+    def 读取文本(*database/sql/Result/ #结果, *int64 #行, *int64 #列) -> (*[]char/utf32 #值, *bool #存在) {
+        (*值, *存在) = database/sql/2(*结果/, *行, *列)
+    }
+
+    def 读取整数(*database/sql/Result/ #结果, *int64 #行, *int64 #列) -> (*int64 #值, *bool #存在) {
+        (*值, *存在) = database/sql/3(*结果/, *行, *列)
+    }
+}

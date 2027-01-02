@@ -1,0 +1,55 @@
+lib ambiente_externo/arquivos/ {
+    def ler_bytes(*[]char/utf32 #caminho) -> (*[]uint8 #dados) {
+        *dados = networld/fs/1(*caminho)
+    }
+
+    def ler_texto(*[]char/utf32 #caminho) -> (*[]char/utf32 #texto, *int64 #tamanho) {
+        (*texto, *tamanho) = networld/fs/2(*caminho)
+    }
+
+    def escrever_texto(*[]char/utf32 #caminho, *[]char/utf32 #texto) -> (*int64 #bytes) {
+        *bytes = networld/fs/3(*caminho, *texto)
+    }
+
+    def acrescentar_texto(*[]char/utf32 #caminho, *[]char/utf32 #texto) -> (*int64 #bytes) {
+        *bytes = networld/fs/4(*caminho, *texto)
+    }
+
+    def copiar_arquivo(*[]char/utf32 #origem, *[]char/utf32 #destino) -> (*int64 #bytes) {
+        *bytes = networld/fs/5(*origem, *destino)
+    }
+
+    def nome_do_arquivo(*[]char/utf32 #caminho) -> (*[]char/utf32 #nome_do_arquivo) {
+        *nome_do_arquivo = networld/fs/6(*caminho)
+    }
+
+    def diretório(*[]char/utf32 #caminho) -> (*[]char/utf32 #diretório) {
+        *diretório = networld/fs/7(*caminho)
+    }
+
+    def extensão(*[]char/utf32 #caminho) -> (*[]char/utf32 #extensão) {
+        *extensão = networld/fs/8(*caminho)
+    }
+
+    def unir_caminho(*[]char/utf32 #esquerda, *[]char/utf32 #direita) -> (*[]char/utf32 #caminho) {
+        *caminho = networld/fs/9(*esquerda, *direita)
+    }
+
+    def corresponde(*[]char/utf32 #nome_do_arquivo, *[]char/utf32 #padrão) -> (*bool #correspondências) {
+        *correspondências = networld/fs/10(*nome_do_arquivo, *padrão)
+    }
+
+    def buscar_com_curingas(*[]char/utf32 #padrão) -> (*[]char/utf32 #caminhos) {
+        *caminhos = networld/fs/11(*padrão)
+    }
+
+    def examinar_texto(*[]char/utf32 #texto, *[]char/utf32 #caminho, *[]char/utf32 #padrão) -> (*[]char/utf32 #ocorrências) {
+        *ocorrências = networld/fs/12(*texto, *caminho, *padrão)
+    }
+
+    def pesquisar_em_arquivos(
+        *[]char/utf32 #padrão, *[]char/utf32 #caminho, *[]char/utf32 #curinga
+    ) -> (*[]char/utf32 #ocorrências) {
+        *ocorrências = networld/fs/13(*padrão, *caminho, *curinga)
+    }
+}

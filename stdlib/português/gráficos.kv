@@ -1,0 +1,72 @@
+lib gráficos/ {
+    def perspectiva(
+        *float32 #plano_próximo, *float32 #plano_distante, *float32 #distância
+    ) -> (*float32 #escala, *float32 #deslocamento) {
+        graphics/1(*plano_próximo, *plano_distante, *distância) -> (*escala, *deslocamento)
+    }
+
+    def projeção(*graphics/Camera/ #câmera) -> (*[4,4]float32 #matriz) {
+        *matriz = graphics/2(*câmera/)
+    }
+
+    def câmera_orbital(
+        *float64 #x, *float64 #y, *float64 #z, *float64 #rumo, *float64 #inclinação, *float64 #distância,
+        *float64 #proporção, *float64 #ampliação, *float64 #plano_próximo, *float64 #plano_distante
+    ) -> (*[4,4]float64 #matriz) {
+        *matriz = graphics/3(*x, *y, *z, *rumo, *inclinação, *distância, *proporção, *ampliação, *plano_próximo, *plano_distante)
+    }
+
+    def material(
+        *[]char/utf32 #sombreador_de_vértices, *[]char/utf32 #sombreador_de_fragmentos
+    ) -> (*graphics/Material/ #resultado) {
+        *resultado/ = graphics/4(*sombreador_de_vértices, *sombreador_de_fragmentos)
+    }
+
+    def desenhar(
+        *graphics/Camera/ #câmera, *graphics/Material/ #material, *[+]float32 #vértices
+    ) -> (*[+]uint8 #cor, *[+]float32 #profundidade, *[]char/utf32 #renderizador) {
+        (*cor, *profundidade, *renderizador) = graphics/5(*câmera/, *material/, *vértices)
+    }
+
+    def posicionar(*float64 #x, *float64 #y, *float64 #z, *float64 #ângulo, *float64 #escala) -> (*[4,4]float64 #matriz) {
+        *matriz = graphics/6(*x, *y, *z, *ângulo, *escala)
+    }
+
+    def rolagem(*float64 #ângulo) -> (*[4,4]float64 #matriz) {
+        graphics/7(*ângulo) -> (*matriz)
+    }
+
+    def linha_de_visão(*[4,4]float32 #transformação, *[4]float32 #posição_de_recorte) -> (*[3]float32 #direção) on gpu {
+        *direção = graphics/8(*transformação, *posição_de_recorte)
+    }
+
+    def enviar(/device/, *graphics/Material/ #material, *[+]float32 #vértices, optional *[]uint8 #textura) -> (*int64 #malha) {
+        if (isnullptr(textura)) {
+            *malha = graphics/9(/device/, *material/, *vértices, _)
+        } else {
+            *malha = graphics/9(/device/, *material/, *vértices, *textura)
+        }
+    }
+
+    def modelo(/device/, *graphics/Material/ #material, *[]char/utf32 #caminho) -> (*int64 #malha) {
+        *malha = graphics/10(/device/, *material/, *caminho)
+    }
+
+    def trecho_de_animação(
+        /device/, *graphics/Material/ #material, *[]uint8 #dados_binários, *[]char/utf32 #nome,
+        *int64 #amostras
+    ) -> (*graphics/Clip/ #resultado) {
+        *resultado/ = graphics/11(/device/, *material/, *dados_binários, *nome, *amostras)
+    }
+
+    def quadro_em_ciclo(*graphics/Clip/ #trecho, *float64 #segundos) -> (*int64 #malha, *int64 #quadro) {
+        (*malha, *quadro) = graphics/12(*trecho/, *segundos)
+    }
+
+    def girar(
+        /device/, *float64 #limite_inferior, *float64 #limite_superior, *float64 #distância_mínima,
+        *float64 #distância_máxima
+    ) -> (*graphics/Orbit/ #vista) {
+        graphics/13(/device/, *limite_inferior, *limite_superior, *distância_mínima, *distância_máxima) -> (*vista/)
+    }
+}

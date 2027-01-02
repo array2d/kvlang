@@ -1,0 +1,31 @@
+lib animation/ {
+    def ease(*float64 #time, *float64 #start, *float64 #end) -> (*float64 #phase) {
+        *phase = animation/1(*time, *start, *end)
+    }
+
+    def blend(*float64 #target, *float64 #phase) -> (*float64 #value) {
+        animation/2(*target, *phase) -> (*value)
+    }
+
+    def gesture(*float64 #seconds, *float64 #start, *float64 #peak, *float64 #end) -> (*float64 #amount) {
+        *amount = animation/3(*seconds, *start, *peak, *end)
+    }
+
+    def spring(
+        *float64 #target, *float64 #frequency, *float64 #damping, *float64 #framespersecond
+    ) -> (*float64 #next, *float64 #speed) {
+        animation/4(*target, *frequency, *damping, *framespersecond) -> (*next, *speed)
+    }
+
+    def validatepath(*[+]float64 #route) -> () {
+        animation/5(*route)
+    }
+
+    def coordinate(*[+]float64 #route, *int64 #section, *int64 #axis, *float64 #phase) -> (*float64 #value) {
+        *value = animation/6(*route, *section, *axis, *phase)
+    }
+
+    def position(*[+]float64 #route, *float64 #seconds, *float64 #interval) -> (*float64 #x, *float64 #y, *float64 #z) {
+        (*x, *y, *z) = animation/7(*route, *seconds, *interval)
+    }
+}

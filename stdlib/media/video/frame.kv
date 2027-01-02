@@ -1,11 +1,11 @@
 lib media/video/ {
-    def frame_bytes(*int64 #width, *int64 #height) -> (*int64 #size) {
+    def 1(*int64 #width, *int64 #height) -> (*int64 #size) {
         _assert(*height > 0 && *width > 0 && *width <= 2147483647 ÷ 3 ÷ *height)
         *size = *width × *height × 3
     }
 
-    def mirror(*int64 #width, *int64 #height) -> (*[]uint8 #pixels) {
-        size:int64 = media/video/frame_bytes(*width, *height)
+    def 2(*int64 #width, *int64 #height) -> (*[]uint8 #pixels) {
+        size:int64 = media/video/1(*width, *height)
         length:int64 = ndarray/_numel(*pixels)
         _assert(length % size == 0)
         stride:int64 = *width × 3
@@ -28,7 +28,7 @@ lib media/video/ {
         }
     }
 
-    def mean_luma(*[]uint8 #pixels, *int64 #frame, *int64 #size) -> (*int64 #level) {
+    def 3(*[]uint8 #pixels, *int64 #frame, *int64 #size) -> (*int64 #level) {
         length:int64 = ndarray/_numel(*pixels)
         _assert(*size > 0 && *size % 3 == 0 && length % *size == 0)
         _assert(*frame >= 0 && *frame < length ÷ *size)

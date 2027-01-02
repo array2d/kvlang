@@ -1,0 +1,29 @@
+lib 骨骼/ {
+    def 绑定(*[]int64 #父节点, *[]float64 #偏移量, *[]float64 #旋转, *[]int64 #关节) -> (*skeleton/Topology/ #结果) {
+        skeleton/1(*父节点, *偏移量, *旋转, *关节) -> (*结果/)
+    }
+
+    def 合成旋转(
+        *float64 #甲x, *float64 #甲y, *float64 #甲z, *float64 #甲w, *float64 #乙x, *float64 #乙y,
+        *float64 #乙z, *float64 #乙w
+    ) -> (*float64 #x, *float64 #y, *float64 #z, *float64 #w) {
+        (*x, *y, *z, *w) = skeleton/2(*甲x, *甲y, *甲z, *甲w, *乙x, *乙y, *乙z, *乙w)
+    }
+
+    def 采样(
+        *[+]float64 #动作, *int64 #通道, *int64 #前段, *int64 #后段, *float64 #相位
+    ) -> (*float64 #x, *float64 #y, *float64 #z, *float64 #w) {
+        (*x, *y, *z, *w) = skeleton/3(*动作, *通道, *前段, *后段, *相位)
+    }
+
+    def 正向运动学(
+        *[]int64 #父节点, *[]int64 #通道列表, *[]float64 #偏移量, *[]float64 #静止姿态,
+        *[+]float64 #动作, *int64 #前段, *int64 #后段, *float64 #相位
+    ) -> (*[]float64 #坐标, *[]float64 #旋转) {
+        skeleton/4(*父节点, *通道列表, *偏移量, *静止姿态, *动作, *前段, *后段, *相位) -> (*坐标, *旋转)
+    }
+
+    def 姿态(*skeleton/Topology/ #拓扑, *[+]float64 #动作, *float64 #频率, *float64 #秒) -> (*skeleton/Pose/ #结果) {
+        skeleton/5(*拓扑/, *动作, *频率, *秒) -> (*结果/)
+    }
+}

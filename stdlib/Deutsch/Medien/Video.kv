@@ -1,0 +1,13 @@
+lib Medien/Video/ {
+    def BytesProBild(*int64 #Breite, *int64 #Höhe) -> (*int64 #Größe) {
+        *Größe = media/video/1(*Breite, *Höhe)
+    }
+
+    def horizontalSpiegeln(*int64 #Breite, *int64 #Höhe) -> (*[]uint8 #Bildpunkte) {
+        media/video/2(*Breite, *Höhe) -> (*Bildpunkte)
+    }
+
+    def mittlereHelligkeit(*[]uint8 #Bildpunkte, *int64 #Bild, *int64 #Größe) -> (*int64 #Pegel) {
+        *Pegel = media/video/3(*Bildpunkte, *Bild, *Größe)
+    }
+}

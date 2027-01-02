@@ -1,0 +1,11 @@
+lib glTF/ {
+    def laden(*[]char/utf32 #Pfad) -> (*[+]float32 #Eckpunkte, *[]uint8 #Textur) {
+        (*Eckpunkte, *Textur) = gltf/1(*Pfad)
+    }
+
+    def Animation(
+        *[]uint8 #Binärdaten, *[]char/utf32 #Ausschnitt, *int64 #Abtastwerte
+    ) -> (*[+]float32 #Eckpunkte, *[]uint8 #Textur, *float64 #Dauer) {
+        (*Eckpunkte, *Textur, *Dauer) = gltf/2(*Binärdaten, *Ausschnitt, *Abtastwerte)
+    }
+}

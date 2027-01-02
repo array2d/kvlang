@@ -1,0 +1,9 @@
+lib texto/índice/ {
+    def buscar(*string/index/Index/ #índice, *[]char/utf32 #texto) -> (*int64 #posição) {
+        *posição = string/index/1(*índice/, *texto)
+    }
+
+    def inserir(*[]char/utf32 #texto) -> (*string/index/Index/ #índice, *int64 #posição, *bool #inserido) {
+        string/index/2(*texto) -> (*índice/, *posição, *inserido)
+    }
+}

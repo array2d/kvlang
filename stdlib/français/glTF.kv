@@ -1,0 +1,11 @@
+lib glTF/ {
+    def charger(*[]char/utf32 #chemin) -> (*[+]float32 #sommets, *[]uint8 #texture) {
+        (*sommets, *texture) = gltf/1(*chemin)
+    }
+
+    def animation(
+        *[]uint8 #données_binaires, *[]char/utf32 #séquence, *int64 #échantillons
+    ) -> (*[+]float32 #sommets, *[]uint8 #texture, *float64 #durée) {
+        (*sommets, *texture, *durée) = gltf/2(*données_binaires, *séquence, *échantillons)
+    }
+}

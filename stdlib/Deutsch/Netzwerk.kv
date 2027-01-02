@@ -1,0 +1,17 @@
+lib Netzwerk/ {
+    def AdresseAuflösen(*[]char/utf32 #Rechner) -> (*'[int64]'[]char/utf32 #Adressen) {
+        *Adressen/ = net/1(*Rechner)
+    }
+
+    def lokaleAdresse(*int64 #Kennung) -> (*[]char/utf32 #Adresse, *int64 #Port) {
+        (*Adresse, *Port) = net/2(*Kennung)
+    }
+
+    def Gegenstellenadresse(*int64 #Verbindung) -> (*[]char/utf32 #Adresse, *int64 #Port) {
+        (*Adresse, *Port) = net/3(*Verbindung)
+    }
+
+    def schließen(*int64 #Kennung) -> () {
+        net/4(*Kennung)
+    }
+}

@@ -1,0 +1,25 @@
+lib माउस/ {
+    def दबा_है(/device/, *[]char/utf32 #बटन) -> (*bool #मान) {
+        *मान = mouse/1(/device/, *बटन)
+    }
+
+    def अभी_दबाया(/device/, *[]char/utf32 #बटन) -> (*bool #मान) {
+        *मान = mouse/2(/device/, *बटन)
+    }
+
+    def अभी_छोड़ा(/device/, *[]char/utf32 #बटन) -> (*bool #मान) {
+        *मान = mouse/3(/device/, *बटन)
+    }
+
+    def स्थिति(/device/) -> (*float64 #x, *float64 #y) {
+        (*x, *y) = mouse/4(/device/)
+    }
+
+    def विस्थापन(/device/) -> (*float64 #x, *float64 #y) {
+        (*x, *y) = mouse/5(/device/)
+    }
+
+    def स्क्रॉल_दूरी(/device/) -> (*float64 #x, *float64 #y) {
+        (*x, *y) = mouse/6(/device/)
+    }
+}

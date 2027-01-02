@@ -1,0 +1,73 @@
+lib MehrdimensionalesFeld/ {
+    def tauschen(*[]int64 #Feld, *int64 #erstes, *int64 #zweites) -> (*[]int64 #Ergebnis) {
+        *Ergebnis = ndarray/1(*Feld, *erstes, *zweites)
+    }
+
+    def erstesElement(*[]int64 #Feld) -> (*int64 #Ergebnis) {
+        *Ergebnis = ndarray/2(*Feld)
+    }
+
+    def letztesElement(*[]int64 #Feld) -> (*int64 #Ergebnis) {
+        *Ergebnis = ndarray/3(*Feld)
+    }
+
+    def umkehren(*[]int64 #Feld) -> (*[]int64 #Ergebnis) {
+        *Ergebnis = ndarray/4(*Feld)
+    }
+
+    def suchen(*[]int64 #Feld, *int64 #Wert) -> (*int64 #Index) {
+        *Index = ndarray/5(*Feld, *Wert)
+    }
+
+    def enthält(*[]int64 #Feld, *int64 #Wert) -> (*bool #gefunden) {
+        *gefunden = ndarray/6(*Feld, *Wert)
+    }
+
+    def zählen(*[]int64 #Feld, *int64 #Wert) -> (*int64 #Anzahl) {
+        *Anzahl = ndarray/7(*Feld, *Wert)
+    }
+
+    def summieren(*[]int64 #Feld) -> (*int64 #Summe) {
+        *Summe = ndarray/8(*Feld)
+    }
+
+    def Minimum(*[]int64 #Feld) -> (*int64 #Minimum) {
+        *Minimum = ndarray/9(*Feld)
+    }
+
+    def Maximum(*[]int64 #Feld) -> (*int64 #Maximum) {
+        *Maximum = ndarray/10(*Feld)
+    }
+
+    def abflachen() -> (*[+]int64 #Feld) {
+        ndarray/11() -> (*Feld)
+    }
+
+    def IndexDesMinimums(*[]int64 #Feld) -> (*int64 #Index) {
+        *Index = ndarray/12(*Feld)
+    }
+
+    def IndexDesMaximums(*[]int64 #Feld) -> (*int64 #Index) {
+        *Index = ndarray/13(*Feld)
+    }
+
+    def rückwärtsSuchen(*[]int64 #Feld, *int64 #Ziel) -> (*int64 #Index) {
+        *Index = ndarray/14(*Feld, *Ziel)
+    }
+
+    def gleich(*[]int64 #erstes, *[]int64 #zweites) -> (*bool #Ergebnis) {
+        *Ergebnis = ndarray/15(*erstes, *zweites)
+    }
+
+    def istSortiert(*[]int64 #Feld) -> (*bool #Ergebnis) {
+        *Ergebnis = ndarray/16(*Feld)
+    }
+
+    def sortieren(*[]int64 #Feld) -> (*[]int64 #Ergebnis) {
+        ndarray/17(*Feld) -> (*Ergebnis)
+    }
+
+    def binärSuchen(*[]int64 #Feld, *int64 #Ziel) -> (*int64 #Index) {
+        *Index = ndarray/18(*Feld, *Ziel)
+    }
+}

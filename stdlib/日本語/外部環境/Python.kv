@@ -1,0 +1,9 @@
+lib 外部環境/Python/ {
+    def 実行(*[]char/utf32 #コード) -> (*[]char/utf32 #出力) {
+        *出力 = networld/python/1(*コード)
+    }
+
+    def 終了状態付きで実行(*[]char/utf32 #コード) -> (*uint8 #状態, *[]char/utf32 #出力, *[]char/utf32 #エラー) {
+        (*状態, *出力, *エラー) = networld/python/2(*コード)
+    }
+}

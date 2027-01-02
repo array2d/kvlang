@@ -1,0 +1,17 @@
+lib Standardeinundausgabe/ {
+    def ausgeben(*[]bit... #Werte) -> () {
+        stdio/1(*Werte...)
+    }
+
+    def ZeileAusgeben(*[]bit... #Werte) -> () {
+        stdio/2(*Werte...)
+    }
+
+    def FehlerAusgeben(*[]bit... #Werte) -> () {
+        stdio/3(*Werte...)
+    }
+
+    def FehlerzeileAusgeben(*[]bit... #Werte) -> () {
+        stdio/4(*Werte...)
+    }
+}

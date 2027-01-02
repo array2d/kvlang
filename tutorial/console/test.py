@@ -189,10 +189,10 @@ def byte_streams(run, directory):
         pause_input([*run, "/lib/mixed_input"], count, data, expected)
     for limit in ["0", "-1"]:
         invalid = subprocess.run([*run, "/lib/invalid_limit", limit], input=b"data", capture_output=True, timeout=10)
-        assert invalid.returncode == 1 and not invalid.stdout and b"/lib/stdio/stream/readbytes/.text/" in invalid.stderr, invalid
+        assert invalid.returncode == 1 and not invalid.stdout and b"/lib/stdio/stream/2/.text/" in invalid.stderr, invalid
     with open(os.devnull, "wb") as write_only:
         failed = subprocess.run(copy, stdin=write_only, capture_output=True, timeout=10)
-        assert failed.returncode == 1 and not failed.stdout and b"/lib/stdio/stream/readbytes/.text/" in failed.stderr, failed
+        assert failed.returncode == 1 and not failed.stdout and b"/lib/stdio/stream/2/.text/" in failed.stderr, failed
 
 
 def arguments(run):

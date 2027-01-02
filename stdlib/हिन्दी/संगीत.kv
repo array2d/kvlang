@@ -1,0 +1,21 @@
+lib संगीत/ {
+    def बजाएँ(*[]uint8 #तरंग) -> (/device/) {
+        /device/ = music/1(*तरंग)
+    }
+
+    def विराम_दें() -> (/device/) {
+        music/2() -> (/device/)
+    }
+
+    def फिर_से_बजाएँ() -> (/device/) {
+        music/3() -> (/device/)
+    }
+
+    def रोकें() -> (/device/) {
+        music/4() -> (/device/)
+    }
+
+    def बज_रहा_है() -> (/device/, *bool #सक्रिय) {
+        music/5() -> (/device/, *सक्रिय)
+    }
+}

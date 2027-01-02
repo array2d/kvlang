@@ -171,7 +171,7 @@ bin/kvlang call "$store" /lib/sales/query --read=/db/imported/prices/ --read=/db
 ```bash
 store="shm://$(mktemp -d)/library"
 bin/rwkernellayout "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
-for source in stdlib/{stdio/print,print,string/manipulation,networld/binary,math/signal/processing,media/audio/wave,media/video/frame}.kv tutorial/media/{audio,video}.kv
+for source in stdlib/{stdio/print,print,string/manipulation,networld/fs/binary,math/signal/processing,media/audio/wave,media/video/frame}.kv tutorial/media/{audio,video}.kv
 do
   bin/kvlanglayout "$source" "$store" >/dev/null
 done
@@ -204,7 +204,7 @@ bin/kvlang run "$store" /lib/tutorial/media/video input.rgb 64 48 8 30000 1001
 
 ## 音乐播放
 
-加载[音乐标准库](../stdlib/device/music.kv)后，在返回 `/device/` 的函数中把一个 `[]uint8` 原键交给 `music/play`。如果音频来自文件，可用已有的文件读写码把完整 WAV 读到这个键。
+加载[音乐标准库](../stdlib/music/music.kv)后，在返回 `/device/` 的函数中把一个 `[]uint8` 原键交给 `music/play`。如果音频来自文件，可用已有的文件读写码把完整 WAV 读到这个键。
 
 ```kv
 path:[]char/utf32 = "soundtrack.wav"
@@ -221,7 +221,7 @@ wave:[]uint8 = networld/fs/readbytes(path)
 ```bash
 store="shm://$(mktemp -d)/player"
 bin/rwkernellayout "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
-for source in stdlib/{stdio/print,print,stdio/stream/input,string/manipulation,networld/binary,device/music}.kv tutorial/device/music.kv
+for source in stdlib/{stdio/print,print,stdio/stream/input,string/manipulation,networld/fs/binary,music/music}.kv tutorial/device/music.kv
 do
   bin/kvlanglayout "$source" "$store"
 done

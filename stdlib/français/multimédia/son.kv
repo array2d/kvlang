@@ -1,0 +1,17 @@
+lib multimédia/son/ {
+    def décoder_onde(*[]uint8 #onde) -> (*media/audio/Clip/ #séquence) {
+        *séquence/ = media/audio/1(*onde)
+    }
+
+    def encoder_onde(*media/audio/Clip/ #séquence) -> (*[]uint8 #onde) {
+        *onde = media/audio/2(*séquence/)
+    }
+
+    def nombre_de_trames(*media/audio/Clip/ #séquence) -> (*int64 #nombre) {
+        *nombre = media/audio/3(*séquence/)
+    }
+
+    def filtre_passe_bas(*int64 #fréquence_de_coupure, *int64 #trames_par_bloc) -> (*media/audio/Clip/ #séquence) {
+        media/audio/4(*fréquence_de_coupure, *trames_par_bloc) -> (*séquence/)
+    }
+}

@@ -1,0 +1,17 @@
+lib stdio/ {
+    def print(*[]bit... #values) -> () {
+        stdio/1(*values...)
+    }
+
+    def println(*[]bit... #values) -> () {
+        stdio/2(*values...)
+    }
+
+    def printerror(*[]bit... #values) -> () {
+        stdio/3(*values...)
+    }
+
+    def printerrorln(*[]bit... #values) -> () {
+        stdio/4(*values...)
+    }
+}

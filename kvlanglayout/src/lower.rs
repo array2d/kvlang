@@ -43,14 +43,7 @@ pub fn normalize_slot_name(text: &str) -> (String, bool) {
         Some(rest) => (rest, true),
         None => (current, false),
     };
-    let mut characters = name.chars();
-    let identifier_ok = match characters.next() {
-        Some(first) if first == '_' || first.is_alphabetic() => {
-            characters.all(|c| c == '_' || c.is_alphanumeric())
-        }
-        _ => false,
-    };
-    if !identifier_ok {
+    if !super::scanner::is_identifier(name) {
         return (original.to_string(), false);
     }
     (name.to_string(), dereferenced)
@@ -3637,7 +3630,7 @@ fn check_resolve_write_slot(
     if base_type.starts_with('*') {
         return;
     }
-    if base.starts_with('_') && base.chars().all(|c| c == '_' || c.is_alphanumeric()) {
+    if base.starts_with('_') && super::scanner::is_identifier(base) {
         return;
     }
     let is_path_text =

@@ -1,0 +1,17 @@
+lib fenêtre/ {
+    def ouvrir(*[]char/utf32 #titre, *int64 #largeur, *int64 #hauteur) -> (/device/) {
+        /device/ = window/1(*titre, *largeur, *hauteur)
+    }
+
+    def lire_événements() -> (/device/, *window/Frame/ #image) {
+        window/2() -> (/device/, *image/)
+    }
+
+    def afficher(/device/) -> () {
+        window/3(/device/)
+    }
+
+    def fermer() -> (/device/) {
+        window/4() -> (/device/)
+    }
+}

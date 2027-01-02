@@ -1,0 +1,25 @@
+lib データベース/ {
+    def 挿入(*[]char/utf32 #キー, *int64 #値) -> (*database/Int64Table/ #表, *bool #挿入済み) {
+        database/1(*キー, *値) -> (*表/, *挿入済み)
+    }
+
+    def キーで検索(*database/Int64Table/ #表, *[]char/utf32 #キー) -> (*int64 #値, *bool #発見) {
+        (*値, *発見) = database/2(*表/, *キー)
+    }
+
+    def 加算可能か(*int64 #合計, *int64 #増分) -> (*bool #有効) {
+        *有効 = database/3(*合計, *増分)
+    }
+
+    def キー別に合計(*[]char/utf32 #キー, *int64 #増分) -> (*database/Int64Table/ #表, *bool #受理済み) {
+        database/4(*キー, *増分) -> (*表/, *受理済み)
+    }
+
+    def 下限以上を選択(*database/Int64Table/ #表, *int64 #最小値) -> (*'[int64]'int64 #行一覧) {
+        *行一覧/ = database/5(*表/, *最小値)
+    }
+
+    def 内部結合(*database/Int64Table/ #左, *database/Int64Table/ #右, *'[int64]'int64 #行一覧) -> (*'int64'int64 #一致) {
+        *一致/ = database/6(*左/, *右/, *行一覧/)
+    }
+}

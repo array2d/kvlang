@@ -1,0 +1,9 @@
+lib 外部环境/Python/ {
+    def 运行(*[]char/utf32 #代码) -> (*[]char/utf32 #输出) {
+        *输出 = networld/python/1(*代码)
+    }
+
+    def 执行并获取状态(*[]char/utf32 #代码) -> (*uint8 #状态, *[]char/utf32 #输出, *[]char/utf32 #错误) {
+        (*状态, *输出, *错误) = networld/python/2(*代码)
+    }
+}

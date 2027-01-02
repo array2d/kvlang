@@ -1,0 +1,13 @@
+lib Tastatur/ {
+    def gehalten(/device/, *[]char/utf32 #Schlüssel) -> (*bool #Wert) {
+        *Wert = keyboard/1(/device/, *Schlüssel)
+    }
+
+    def geradeGedrückt(/device/, *[]char/utf32 #Schlüssel) -> (*bool #Wert) {
+        *Wert = keyboard/2(/device/, *Schlüssel)
+    }
+
+    def geradeLosgelassen(/device/, *[]char/utf32 #Schlüssel) -> (*bool #Wert) {
+        *Wert = keyboard/3(/device/, *Schlüssel)
+    }
+}

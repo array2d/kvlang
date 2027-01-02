@@ -1,0 +1,13 @@
+lib Mathematik/Signal/ {
+    def ZeitInNanosekunden(*int64 #Position, *int64 #Zähler, *int64 #Nenner) -> (*int64 #Zeit) {
+        *Zeit = math/signal/1(*Position, *Zähler, *Nenner)
+    }
+
+    def Pegel(*[]float64 #Abtastwerte) -> (*float64 #Spitzenwert, *float64 #quadratischesMittel) {
+        (*Spitzenwert, *quadratischesMittel) = math/signal/2(*Abtastwerte)
+    }
+
+    def Tiefpass(*float64 #Gewicht, *int64 #erstes, *int64 #Ende) -> (*[]float64 #Abtastwerte, *[]float64 #Verlauf) {
+        math/signal/3(*Gewicht, *erstes, *Ende) -> (*Abtastwerte, *Verlauf)
+    }
+}

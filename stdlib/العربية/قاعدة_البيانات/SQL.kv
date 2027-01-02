@@ -1,0 +1,13 @@
+lib قاعدة_البيانات/SQL/ {
+    def عمود(*database/sql/Result/ #نتيجة, *[]char/utf32 #الاسم) -> (*int64 #الموضع) {
+        *الموضع = database/sql/1(*نتيجة/, *الاسم)
+    }
+
+    def اقرأ_نصا(*database/sql/Result/ #نتيجة, *int64 #صف, *int64 #عمود) -> (*[]char/utf32 #قيمة, *bool #موجود) {
+        (*قيمة, *موجود) = database/sql/2(*نتيجة/, *صف, *عمود)
+    }
+
+    def اقرأ_عددا_صحيحا(*database/sql/Result/ #نتيجة, *int64 #صف, *int64 #عمود) -> (*int64 #قيمة, *bool #موجود) {
+        (*قيمة, *موجود) = database/sql/3(*نتيجة/, *صف, *عمود)
+    }
+}

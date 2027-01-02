@@ -1,0 +1,9 @@
+lib 外部環境/シェル/ {
+    def 実行(*[]char/utf32 #コマンド) -> (*[]char/utf32 #出力) {
+        *出力 = networld/shell/1(*コマンド)
+    }
+
+    def 終了状態付きで実行(*[]char/utf32 #コマンド) -> (*uint8 #状態, *[]char/utf32 #出力, *[]char/utf32 #エラー) {
+        (*状態, *出力, *エラー) = networld/shell/2(*コマンド)
+    }
+}

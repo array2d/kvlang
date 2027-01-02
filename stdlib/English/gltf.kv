@@ -1,0 +1,11 @@
+lib gltf/ {
+    def load(*[]char/utf32 #path) -> (*[+]float32 #vertices, *[]uint8 #texture) {
+        (*vertices, *texture) = gltf/1(*path)
+    }
+
+    def animation(
+        *[]uint8 #binary, *[]char/utf32 #clip, *int64 #samples
+    ) -> (*[+]float32 #vertices, *[]uint8 #texture, *float64 #duration) {
+        (*vertices, *texture, *duration) = gltf/2(*binary, *clip, *samples)
+    }
+}

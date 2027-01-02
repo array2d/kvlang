@@ -1,0 +1,73 @@
+lib tableau_multidimensionnel/ {
+    def permuter(*[]int64 #tableau, *int64 #premier, *int64 #deuxième) -> (*[]int64 #résultat) {
+        *résultat = ndarray/1(*tableau, *premier, *deuxième)
+    }
+
+    def premier(*[]int64 #tableau) -> (*int64 #résultat) {
+        *résultat = ndarray/2(*tableau)
+    }
+
+    def dernier(*[]int64 #tableau) -> (*int64 #résultat) {
+        *résultat = ndarray/3(*tableau)
+    }
+
+    def inverser(*[]int64 #tableau) -> (*[]int64 #résultat) {
+        *résultat = ndarray/4(*tableau)
+    }
+
+    def chercher(*[]int64 #tableau, *int64 #valeur) -> (*int64 #indice) {
+        *indice = ndarray/5(*tableau, *valeur)
+    }
+
+    def contient(*[]int64 #tableau, *int64 #valeur) -> (*bool #trouvé) {
+        *trouvé = ndarray/6(*tableau, *valeur)
+    }
+
+    def compter(*[]int64 #tableau, *int64 #valeur) -> (*int64 #nombre) {
+        *nombre = ndarray/7(*tableau, *valeur)
+    }
+
+    def somme(*[]int64 #tableau) -> (*int64 #total) {
+        *total = ndarray/8(*tableau)
+    }
+
+    def minimum(*[]int64 #tableau) -> (*int64 #minimum) {
+        *minimum = ndarray/9(*tableau)
+    }
+
+    def maximum(*[]int64 #tableau) -> (*int64 #maximum) {
+        *maximum = ndarray/10(*tableau)
+    }
+
+    def aplatir() -> (*[+]int64 #tableau) {
+        ndarray/11() -> (*tableau)
+    }
+
+    def indice_du_minimum(*[]int64 #tableau) -> (*int64 #indice) {
+        *indice = ndarray/12(*tableau)
+    }
+
+    def indice_du_maximum(*[]int64 #tableau) -> (*int64 #indice) {
+        *indice = ndarray/13(*tableau)
+    }
+
+    def chercher_depuis_la_fin(*[]int64 #tableau, *int64 #cible) -> (*int64 #indice) {
+        *indice = ndarray/14(*tableau, *cible)
+    }
+
+    def égaux(*[]int64 #premier, *[]int64 #deuxième) -> (*bool #résultat) {
+        *résultat = ndarray/15(*premier, *deuxième)
+    }
+
+    def est_trié(*[]int64 #tableau) -> (*bool #résultat) {
+        *résultat = ndarray/16(*tableau)
+    }
+
+    def trier(*[]int64 #tableau) -> (*[]int64 #résultat) {
+        ndarray/17(*tableau) -> (*résultat)
+    }
+
+    def recherche_dichotomique(*[]int64 #tableau, *int64 #cible) -> (*int64 #indice) {
+        *indice = ndarray/18(*tableau, *cible)
+    }
+}

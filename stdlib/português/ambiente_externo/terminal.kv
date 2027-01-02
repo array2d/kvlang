@@ -1,0 +1,9 @@
+lib ambiente_externo/terminal/ {
+    def rodar(*[]char/utf32 #comando) -> (*[]char/utf32 #saída) {
+        *saída = networld/shell/1(*comando)
+    }
+
+    def executar_com_estado(*[]char/utf32 #comando) -> (*uint8 #estado, *[]char/utf32 #saída, *[]char/utf32 #erro) {
+        (*estado, *saída, *erro) = networld/shell/2(*comando)
+    }
+}

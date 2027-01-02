@@ -141,7 +141,7 @@ def verify(store, temporary, options):
     command("bin/rwkernellayout", store, "nvcc", DIRECTORY / "trefoil/_surfacegrid.cu")
     command(PUBLISHER, "check", store, GRID)
     command(COMPILER, "register", store)
-    layout(store, "stdlib/graphics/shader", "sight")
+    layout(store, "stdlib/graphics", "sight")
     layout(store, "tutorial/3d/trefoil", "render", "shader", "nvidia", "orbit")
     vertex, fragment = compile_shaders(store, temporary)
     if not options.layout_only:

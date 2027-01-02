@@ -1,0 +1,21 @@
+lib musique/ {
+    def jouer(*[]uint8 #onde) -> (/device/) {
+        /device/ = music/1(*onde)
+    }
+
+    def mettre_en_pause() -> (/device/) {
+        music/2() -> (/device/)
+    }
+
+    def reprendre() -> (/device/) {
+        music/3() -> (/device/)
+    }
+
+    def arrêter() -> (/device/) {
+        music/4() -> (/device/)
+    }
+
+    def lecture_en_cours() -> (/device/, *bool #actif) {
+        music/5() -> (/device/, *actif)
+    }
+}

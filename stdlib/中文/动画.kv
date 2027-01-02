@@ -1,0 +1,29 @@
+lib 动画/ {
+    def 缓动(*float64 #时间, *float64 #起点, *float64 #终点) -> (*float64 #相位) {
+        *相位 = animation/1(*时间, *起点, *终点)
+    }
+
+    def 混合(*float64 #目标, *float64 #相位) -> (*float64 #值) {
+        animation/2(*目标, *相位) -> (*值)
+    }
+
+    def 手势(*float64 #秒, *float64 #起点, *float64 #峰值, *float64 #终点) -> (*float64 #幅度) {
+        *幅度 = animation/3(*秒, *起点, *峰值, *终点)
+    }
+
+    def 弹簧(*float64 #目标, *float64 #频率, *float64 #阻尼, *float64 #每秒帧数) -> (*float64 #下一位置, *float64 #速度) {
+        animation/4(*目标, *频率, *阻尼, *每秒帧数) -> (*下一位置, *速度)
+    }
+
+    def 验证路径(*[+]float64 #轨迹) -> () {
+        animation/5(*轨迹)
+    }
+
+    def 坐标(*[+]float64 #轨迹, *int64 #区段, *int64 #坐标轴, *float64 #相位) -> (*float64 #值) {
+        *值 = animation/6(*轨迹, *区段, *坐标轴, *相位)
+    }
+
+    def 位置(*[+]float64 #轨迹, *float64 #秒, *float64 #间隔) -> (*float64 #x, *float64 #y, *float64 #z) {
+        (*x, *y, *z) = animation/7(*轨迹, *秒, *间隔)
+    }
+}

@@ -1,0 +1,13 @@
+lib base_de_données/SQL/ {
+    def colonne(*database/sql/Result/ #résultat, *[]char/utf32 #nom) -> (*int64 #position) {
+        *position = database/sql/1(*résultat/, *nom)
+    }
+
+    def lire_texte(*database/sql/Result/ #résultat, *int64 #ligne, *int64 #colonne) -> (*[]char/utf32 #valeur, *bool #présent) {
+        (*valeur, *présent) = database/sql/2(*résultat/, *ligne, *colonne)
+    }
+
+    def lire_entier(*database/sql/Result/ #résultat, *int64 #ligne, *int64 #colonne) -> (*int64 #valeur, *bool #présent) {
+        (*valeur, *présent) = database/sql/3(*résultat/, *ligne, *colonne)
+    }
+}

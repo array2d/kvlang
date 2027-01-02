@@ -17,18 +17,18 @@ lib graphics/ {
         distance:float64 = 1.0
     }
 
-    def perspective(*float32 #near, *float32 #far, *float32 #distance) -> (*float32 #scale, *float32 #offset) {
+    def 1(*float32 #near, *float32 #far, *float32 #distance) -> (*float32 #scale, *float32 #offset) {
         span:float32 = *near - *far
         *scale = (*far + *near) ÷ span
         *offset = (*near + *near) × *far ÷ span - *distance × *scale
     }
 
-    def projection(*graphics/Camera/ #camera) -> (*[4,4]float32 #matrix) {
+    def 2(*graphics/Camera/ #camera) -> (*[4,4]float32 #matrix) {
         zero:float32 = 0.0
         one:float32 = 1.0
         _assert((*camera)/near > zero && (*camera)/far > (*camera)/near)
         _assert((*camera)/horizontal > zero && (*camera)/vertical > zero)
-        graphics/perspective((*camera)/near, (*camera)/far, (*camera)/distance) -> (scale:float32, offset:float32)
+        graphics/1((*camera)/near, (*camera)/far, (*camera)/distance) -> (scale:float32, offset:float32)
         right:float32 = (*camera)/horizontal
         up:float32 = (*camera)/vertical
         *matrix = ndarray/_fill(
@@ -39,7 +39,7 @@ lib graphics/ {
         )
     }
 
-    def orbit(*float64 #x, *float64 #y, *float64 #z, *float64 #heading, *float64 #pitch,
+    def 3(*float64 #x, *float64 #y, *float64 #z, *float64 #heading, *float64 #pitch,
               *float64 #distance, *float64 #aspect, *float64 #zoom, *float64 #near, *float64 #far) -> (*[4,4]float64 #matrix) {
         _assert(*near > 0.0 && *far > *near && *aspect > 0.0 && *zoom > 0.0)
         scale:float64 = (*far + *near) ÷ (*far - *near)

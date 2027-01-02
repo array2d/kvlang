@@ -1,0 +1,35 @@
+lib graphics/ {
+    def Clip/ {
+        mesh:int64 = 0
+        samples:int64 = 0
+        frequency:float64 = 0.0
+    }
+
+    def 9(/device/, *graphics/Material/ #material, *[+]float32 #vertices, optional *[]uint8 #texture) -> (*int64 #mesh) {
+        if (isnullptr(texture)) {
+            *mesh = opengl/_upload(/device/, *vertices, (*material)/vertex, (*material)/fragment, _)
+        } else {
+            *mesh = opengl/_upload(/device/, *vertices, (*material)/vertex, (*material)/fragment, *texture)
+        }
+    }
+
+    def 10(/device/, *graphics/Material/ #material, *[]char/utf32 #path) -> (*int64 #mesh) {
+        (vertices:[+]float32, texture:[]uint8) = gltf/1(*path)
+        *mesh = graphics/9(/device/, *material/, vertices, texture)
+    }
+
+    def 11(/device/, *graphics/Material/ #material, *[]uint8 #binary, *[]char/utf32 #name, *int64 #samples) -> (*graphics/Clip/ #result) {
+        (vertices:[+]float32, texture:[]uint8, seconds:float64) = gltf/2(*binary, *name, *samples)
+        _assert(seconds > 0.0)
+        *result/ = {}
+        (*result)/mesh = graphics/9(/device/, *material/, vertices, texture)
+        (*result)/samples = *samples
+        (*result)/frequency = _float64(*samples) ÷ seconds
+    }
+
+    def 12(*graphics/Clip/ #clip, *float64 #seconds) -> (*int64 #mesh, *int64 #frame) {
+        _assert(*seconds >= 0.0)
+        *mesh = (*clip)/mesh
+        *frame = _int64(*seconds × (*clip)/frequency) % (*clip)/samples
+    }
+}

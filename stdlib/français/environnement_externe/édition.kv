@@ -1,0 +1,26 @@
+lib environnement_externe/édition/ {
+    def lire(*[]char/utf32 #chemin, *int64 #premier, *int64 #lignes) -> (*[]char/utf32 #vue, *int64 #total, *int64 #taille) {
+        (*vue, *total, *taille) = networld/edit/1(*chemin, *premier, *lignes)
+    }
+
+    def valider_modifications(*[]char/utf32 #chemin, *[]char/utf32 #texte) -> (*int64 #état) {
+        *état = networld/edit/2(*chemin, *texte)
+    }
+
+    def écrire(*[]char/utf32 #chemin, *[]char/utf32 #texte) -> (*int64 #octets, *int64 #état) {
+        (*octets, *état) = networld/edit/3(*chemin, *texte)
+    }
+
+    def remplacer_texte(
+        *[]char/utf32 #chemin, *[]char/utf32 #ancien, *[]char/utf32 #nouveau, *int64 #aperçu
+    ) -> (*int64 #terminé, *int64 #résultats, *int64 #état) {
+        (*terminé, *résultats, *état) = networld/edit/4(*chemin, *ancien, *nouveau, *aperçu)
+    }
+
+    def remplacer_plusieurs(
+        *[]char/utf32 #chemin, *'[int64]'[]char/utf32 #anciens_textes,
+        *'[int64]'[]char/utf32 #nouveaux_textes, *int64 #aperçu
+    ) -> (*int64 #terminé, *int64 #échec, *int64 #état) {
+        (*terminé, *échec, *état) = networld/edit/5(*chemin, *anciens_textes/, *nouveaux_textes/, *aperçu)
+    }
+}

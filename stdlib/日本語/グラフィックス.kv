@@ -1,0 +1,67 @@
+lib グラフィックス/ {
+    def 透視(*float32 #近クリップ面, *float32 #遠クリップ面, *float32 #距離) -> (*float32 #倍率, *float32 #オフセット) {
+        graphics/1(*近クリップ面, *遠クリップ面, *距離) -> (*倍率, *オフセット)
+    }
+
+    def 投影(*graphics/Camera/ #カメラ) -> (*[4,4]float32 #行列) {
+        *行列 = graphics/2(*カメラ/)
+    }
+
+    def 周回カメラ(
+        *float64 #x, *float64 #y, *float64 #z, *float64 #方位角, *float64 #仰角, *float64 #距離,
+        *float64 #アスペクト比, *float64 #ズーム, *float64 #近クリップ面, *float64 #遠クリップ面
+    ) -> (*[4,4]float64 #行列) {
+        *行列 = graphics/3(*x, *y, *z, *方位角, *仰角, *距離, *アスペクト比, *ズーム, *近クリップ面, *遠クリップ面)
+    }
+
+    def マテリアル(*[]char/utf32 #頂点シェーダー, *[]char/utf32 #フラグメントシェーダー) -> (*graphics/Material/ #結果) {
+        *結果/ = graphics/4(*頂点シェーダー, *フラグメントシェーダー)
+    }
+
+    def 描画(
+        *graphics/Camera/ #カメラ, *graphics/Material/ #マテリアル, *[+]float32 #頂点
+    ) -> (*[+]uint8 #色, *[+]float32 #深度, *[]char/utf32 #レンダラー) {
+        (*色, *深度, *レンダラー) = graphics/5(*カメラ/, *マテリアル/, *頂点)
+    }
+
+    def 配置(*float64 #x, *float64 #y, *float64 #z, *float64 #角度, *float64 #倍率) -> (*[4,4]float64 #行列) {
+        *行列 = graphics/6(*x, *y, *z, *角度, *倍率)
+    }
+
+    def ロール(*float64 #角度) -> (*[4,4]float64 #行列) {
+        graphics/7(*角度) -> (*行列)
+    }
+
+    def 視線(*[4,4]float32 #変換, *[4]float32 #クリップ座標) -> (*[3]float32 #方向) on gpu {
+        *方向 = graphics/8(*変換, *クリップ座標)
+    }
+
+    def アップロード(
+        /device/, *graphics/Material/ #マテリアル, *[+]float32 #頂点, optional *[]uint8 #テクスチャ
+    ) -> (*int64 #メッシュ) {
+        if (isnullptr(テクスチャ)) {
+            *メッシュ = graphics/9(/device/, *マテリアル/, *頂点, _)
+        } else {
+            *メッシュ = graphics/9(/device/, *マテリアル/, *頂点, *テクスチャ)
+        }
+    }
+
+    def モデル(/device/, *graphics/Material/ #マテリアル, *[]char/utf32 #パス) -> (*int64 #メッシュ) {
+        *メッシュ = graphics/10(/device/, *マテリアル/, *パス)
+    }
+
+    def アニメーションクリップ(
+        /device/, *graphics/Material/ #マテリアル, *[]uint8 #バイナリデータ, *[]char/utf32 #名前,
+        *int64 #サンプル
+    ) -> (*graphics/Clip/ #結果) {
+        *結果/ = graphics/11(/device/, *マテリアル/, *バイナリデータ, *名前, *サンプル)
+    }
+
+    def ループフレーム(*graphics/Clip/ #クリップ, *float64 #秒) -> (*int64 #メッシュ, *int64 #フレーム) {
+        (*メッシュ, *フレーム) = graphics/12(*クリップ/, *秒)
+    }
+
+    def 回転(/device/, *float64 #下限, *float64 #上限, *float64 #最短距離, *float64 #最長距離) -> (*graphics/Orbit/ #ビュー) {
+        graphics/13(/device/, *下限, *上限, *最短距離, *最長距離) -> (*ビュー/)
+    }
+}

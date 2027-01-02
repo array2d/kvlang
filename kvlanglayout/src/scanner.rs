@@ -2,6 +2,16 @@ use std::fmt;
 
 use super::symbol;
 
+pub(crate) fn is_function_number(name: &str) -> bool {
+    !name.is_empty() && !name.starts_with('0') && name.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+pub fn is_identifier(name: &str) -> bool {
+    let mut characters = name.chars();
+    characters.next().is_some_and(|first| first == '_' || unicode_ident::is_xid_start(first))
+        && characters.all(unicode_ident::is_xid_continue)
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Pos {
     pub line: i32,

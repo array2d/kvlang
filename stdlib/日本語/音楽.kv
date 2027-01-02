@@ -1,0 +1,21 @@
+lib 音楽/ {
+    def 再生(*[]uint8 #波形) -> (/device/) {
+        /device/ = music/1(*波形)
+    }
+
+    def 一時停止() -> (/device/) {
+        music/2() -> (/device/)
+    }
+
+    def 再開() -> (/device/) {
+        music/3() -> (/device/)
+    }
+
+    def 停止() -> (/device/) {
+        music/4() -> (/device/)
+    }
+
+    def 再生中() -> (/device/, *bool #再生中) {
+        music/5() -> (/device/, *再生中)
+    }
+}

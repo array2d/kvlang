@@ -1,0 +1,13 @@
+lib entrées_sorties/flux/ {
+    def lire_ligne() -> (*[]char/utf32 #ligne, *bool #ligne_disponible) {
+        (*ligne, *ligne_disponible) = stdio/stream/1()
+    }
+
+    def lire_octets(*int64 #limite) -> (*[]uint8 #données) {
+        *données = stdio/stream/2(*limite)
+    }
+
+    def est_un_terminal(*int64 #descripteur) -> (*bool #résultat) {
+        *résultat = stdio/stream/3(*descripteur)
+    }
+}

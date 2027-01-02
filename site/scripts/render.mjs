@@ -150,9 +150,13 @@ const treeLinks = {
   "/lib/score/.text/[3,0]": ["/vthread/1/2/‥returnpc"],
   "/lib/score/‥ctime": ["/lib/_score/"],
   "/lib/affine/": ["/lib/score/.text/[1,0]"],
-  "/lib/math/": ["/lib/clamp/"],
-  "/lib/clamp/": ["/lib/_max/", "/lib/score/"],
-  "/lib/clamp/.src": ["/lib/_max"],
+  "/lib/math/": ["/lib/1/", "/lib/clamp/", "/lib/限定范围/"],
+  "/lib/1/": ["/lib/clamp/", "/lib/限定范围/"],
+  "/lib/1/.src": ["/lib/_max"],
+  "/lib/clamp/": ["/lib/1/", "/lib/限定范围/"],
+  "/lib/clamp/.src": ["/lib/1/.src"],
+  "/lib/限定范围/": ["/lib/1/", "/lib/clamp/"],
+  "/lib/限定范围/.src": ["/lib/1/.src"],
   "/lib/_max": ["/lib/_max/"],
   "/lib/_max/": ["/lib/_max", "/lib/_score/"],
   "/lib/_max/.param/": ["/lib/_max"],
@@ -206,7 +210,7 @@ function renderTree({ kvtree: tree, home, locale }) {
   }
   const open = new Set(["/", "/lib/", "/lib/score/", "/vthread/"]);
   const sources = home.features.find(item => item.code.startsWith("def affine")).code.split("\n\n");
-  const math = readFileSync(join(REPO, "stdlib/math.kv"), "utf8");
+  const libraryFiles = { math: "math/0.kv", 1: "math.kv", clamp: "English/English.kv", 限定范围: "中文/中文.kv" };
   const previews = {
     ...treeValues,
     "/lib/score/": sources[1],
@@ -217,7 +221,10 @@ function renderTree({ kvtree: tree, home, locale }) {
     "/lib/_square/gpu/sm_75": "[2600]uint8    cubin",
     "/lib/affine/": sources[0],
     "/lib/math/": "/lib/math/Pi\n/lib/math/E\n/lib/math/Tau",
-    "/lib/clamp/.src": math.match(/def clamp\([^]+?\n}/)[0],
+    ...Object.fromEntries(["1", "clamp", "限定范围"].map(name => {
+      const source = readFileSync(join(REPO, "stdlib", libraryFiles[name]), "utf8");
+      return [`/lib/${name}/.src`, source.match(new RegExp(`^def ${name}\\([^]+?^}`, "m"))[0]];
+    })),
     "/lib/_max/.src/cpu/c/max.c": readFileSync(join(REPO, "rwkernel/_max.c"), "utf8").trim(),
   };
   const name = path => path === "/" ? path : path.match(/[^/]+\/?$/)[0];
@@ -240,7 +247,8 @@ function renderTree({ kvtree: tree, home, locale }) {
     const typed = typedPath(path);
     const preview = previews[path];
     const highlight = preview && /^(?:def |rwfunc|rwkernel|\*?int64 #)/.test(preview) ? " data-kvlang" : "";
-    const source = `/stdlib/${locale === "en" ? "?lang=en" : ""}#/stdlib/math.kv`;
+    const file = path.startsWith("/lib/") && libraryFiles[path.split("/")[2]];
+    const source = `/stdlib/${locale === "en" ? "?lang=en" : ""}#/stdlib/${file}`;
     return `<article data-path="${path}"${path === "/lib/score/" ? "" : " hidden"}>
       <div class="address"><span>${path.endsWith("/") ? tree.group : tree.leaf}</span>
         <code${typed === path ? ` id="key-${index}"` : ""}>${path}</code>
@@ -249,7 +257,7 @@ function renderTree({ kvtree: tree, home, locale }) {
       <p>${escapeHtml(body)}</p>
       ${typed !== path ? `<div class="strict">${tree.strict}<code id="key-${index}">${typed}</code></div>` : ""}
       ${preview ? `<pre class="code"${highlight}><code>${escapeHtml(preview)}</code></pre>` : ""}
-      ${path === "/lib/math/" || path.startsWith("/lib/clamp/") ? `<a class="fact" href="${source}">stdlib/math.kv →</a>` : ""}
+      ${file ? `<a class="fact" href="${source}">stdlib/${file} →</a>` : ""}
       ${links(tree.children, children.get(path), true)}
       ${links(tree.related, treeLinks[path] ?? [], false)}
     </article>`;

@@ -1,0 +1,27 @@
+lib banco_de_dados/ {
+    def inserir(*[]char/utf32 #chave, *int64 #valor) -> (*database/Int64Table/ #tabela, *bool #inserido) {
+        database/1(*chave, *valor) -> (*tabela/, *inserido)
+    }
+
+    def consultar(*database/Int64Table/ #tabela, *[]char/utf32 #chave) -> (*int64 #valor, *bool #encontrado) {
+        (*valor, *encontrado) = database/2(*tabela/, *chave)
+    }
+
+    def pode_somar(*int64 #total, *int64 #incremento) -> (*bool #válido) {
+        *válido = database/3(*total, *incremento)
+    }
+
+    def somar_por_chave(*[]char/utf32 #chave, *int64 #incremento) -> (*database/Int64Table/ #tabela, *bool #aceito) {
+        database/4(*chave, *incremento) -> (*tabela/, *aceito)
+    }
+
+    def selecionar_no_mínimo(*database/Int64Table/ #tabela, *int64 #mínimo) -> (*'[int64]'int64 #linhas) {
+        *linhas/ = database/5(*tabela/, *mínimo)
+    }
+
+    def junção_interna(
+        *database/Int64Table/ #esquerda, *database/Int64Table/ #direita, *'[int64]'int64 #linhas
+    ) -> (*'int64'int64 #correspondências) {
+        *correspondências/ = database/6(*esquerda/, *direita/, *linhas/)
+    }
+}

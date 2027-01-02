@@ -1,0 +1,29 @@
+lib Datenbank/ {
+    def einfügen(*[]char/utf32 #Schlüssel, *int64 #Wert) -> (*database/Int64Table/ #Tabelle, *bool #eingefügt) {
+        database/1(*Schlüssel, *Wert) -> (*Tabelle/, *eingefügt)
+    }
+
+    def nachschlagen(*database/Int64Table/ #Tabelle, *[]char/utf32 #Schlüssel) -> (*int64 #Wert, *bool #gefunden) {
+        (*Wert, *gefunden) = database/2(*Tabelle/, *Schlüssel)
+    }
+
+    def istAdditionMöglich(*int64 #Summe, *int64 #Änderung) -> (*bool #gültig) {
+        *gültig = database/3(*Summe, *Änderung)
+    }
+
+    def nachSchlüsselSummieren(
+        *[]char/utf32 #Schlüssel, *int64 #Änderung
+    ) -> (*database/Int64Table/ #Tabelle, *bool #angenommen) {
+        database/4(*Schlüssel, *Änderung) -> (*Tabelle/, *angenommen)
+    }
+
+    def abMindestwertAuswählen(*database/Int64Table/ #Tabelle, *int64 #Minimum) -> (*'[int64]'int64 #Zeilen) {
+        *Zeilen/ = database/5(*Tabelle/, *Minimum)
+    }
+
+    def innererVerbund(
+        *database/Int64Table/ #links, *database/Int64Table/ #rechts, *'[int64]'int64 #Zeilen
+    ) -> (*'int64'int64 #Treffer) {
+        *Treffer/ = database/6(*links/, *rechts/, *Zeilen/)
+    }
+}

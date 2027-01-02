@@ -9,9 +9,9 @@ const patterns = {
   string: /"(?:\\.|[^"\\])*"/.source,
   nickname: /#[\p{L}\p{M}\p{N}_]+(?:\/\*{1,2})?/u.source,
   group: [/'[^'\n]+'/.source, qualifiedName + /\/(?=[\s,):;|={}]|$)/.source].join("|"),
-  path: /\/[\p{L}\p{N}_.-]+(?:\/[\p{L}\p{N}_.-]+)*(?:\/\[[\d,-]+\]|\/(?![/*]))?/u.source,
+  path: /\/[\p{L}\p{M}\p{N}_.-]+(?:\/[\p{L}\p{M}\p{N}_.-]+)*(?:\/\[[\d,-]+\]|\/(?![/*]))?/u.source,
   type: /\[\d*\]bit\b|(?:\[[\d,+?*.]*\])?(?:u?int(?:8|16|32|64)|float\d+\/e\d+m\d+|float(?:16|32|64)|bfloat16|bool|char\/(?:ascii|utf8|utf32))(?![\p{L}\p{M}\p{N}_/])/u.source,
-  name: qualifiedName,
+  name: qualifiedName + /|[1-9]\d*(?=\s*\()/.source,
   number: /0[xX][a-f\dA-F]+|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/.source,
   operator: /->|[-+*/%=!<>&|×÷≤≥≠√]/.source,
 };

@@ -48,7 +48,7 @@
       "match": "\\b(?:if|else|for|in|while|break|continue|return)\\b(?!/)"
     },
     {
-      "match": "\\b(def)\\s+((?:[\\p{L}_][\\p{L}\\p{M}\\p{N}_]*/)*[\\p{L}][\\p{L}\\p{M}\\p{N}_]*)(?=\\s*\\()",
+      "match": "\\b(def)\\s+((?:[\\p{L}_][\\p{L}\\p{M}\\p{N}_]*/)*(?:[\\p{L}][\\p{L}\\p{M}\\p{N}_]*|[1-9][0-9]*))(?=\\s*\\()",
       "captures": {
         "1": { "name": "keyword.declaration.kvlang" },
         "2": { "name": "entity.name.function.rwfunc.kvlang" }
@@ -75,7 +75,7 @@
     },
     {
       "name": "meta.function-call.kvlang",
-      "match": "\\b(?:[\\p{L}_][\\p{L}\\p{M}\\p{N}_]*/)*[\\p{L}][\\p{L}\\p{M}\\p{N}_]*(?=\\s*\\()"
+      "match": "\\b(?:[\\p{L}_][\\p{L}\\p{M}\\p{N}_]*/)*(?:[\\p{L}][\\p{L}\\p{M}\\p{N}_]*|[1-9][0-9]*)(?=\\s*\\()"
     },
     {
       "name": "constant.language.kvlang",

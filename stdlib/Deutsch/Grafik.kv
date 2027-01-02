@@ -1,0 +1,74 @@
+lib Grafik/ {
+    def Perspektive(
+        *float32 #naheEbene, *float32 #ferneEbene, *float32 #Entfernung
+    ) -> (*float32 #Maßstab, *float32 #Verschiebung) {
+        graphics/1(*naheEbene, *ferneEbene, *Entfernung) -> (*Maßstab, *Verschiebung)
+    }
+
+    def Projektion(*graphics/Camera/ #Kamera) -> (*[4,4]float32 #Matrix) {
+        *Matrix = graphics/2(*Kamera/)
+    }
+
+    def Orbitkamera(
+        *float64 #x, *float64 #y, *float64 #z, *float64 #Kurswinkel, *float64 #Neigungswinkel,
+        *float64 #Entfernung, *float64 #Seitenverhältnis, *float64 #Vergrößerung, *float64 #naheEbene,
+        *float64 #ferneEbene
+    ) -> (*[4,4]float64 #Matrix) {
+        *Matrix = graphics/3(
+            *x, *y, *z, *Kurswinkel, *Neigungswinkel, *Entfernung, *Seitenverhältnis, *Vergrößerung,
+            *naheEbene, *ferneEbene
+        )
+    }
+
+    def Material(*[]char/utf32 #Vertexshader, *[]char/utf32 #Fragmentshader) -> (*graphics/Material/ #Ergebnis) {
+        *Ergebnis/ = graphics/4(*Vertexshader, *Fragmentshader)
+    }
+
+    def zeichnen(
+        *graphics/Camera/ #Kamera, *graphics/Material/ #Material, *[+]float32 #Eckpunkte
+    ) -> (*[+]uint8 #Farbe, *[+]float32 #Tiefe, *[]char/utf32 #Renderer) {
+        (*Farbe, *Tiefe, *Renderer) = graphics/5(*Kamera/, *Material/, *Eckpunkte)
+    }
+
+    def platzieren(*float64 #x, *float64 #y, *float64 #z, *float64 #Winkel, *float64 #Maßstab) -> (*[4,4]float64 #Matrix) {
+        *Matrix = graphics/6(*x, *y, *z, *Winkel, *Maßstab)
+    }
+
+    def Rollwinkel(*float64 #Winkel) -> (*[4,4]float64 #Matrix) {
+        graphics/7(*Winkel) -> (*Matrix)
+    }
+
+    def Blickrichtung(*[4,4]float32 #Transformation, *[4]float32 #Schnittposition) -> (*[3]float32 #Richtung) on gpu {
+        *Richtung = graphics/8(*Transformation, *Schnittposition)
+    }
+
+    def hochladen(/device/, *graphics/Material/ #Material, *[+]float32 #Eckpunkte, optional *[]uint8 #Textur) -> (*int64 #Netz) {
+        if (isnullptr(Textur)) {
+            *Netz = graphics/9(/device/, *Material/, *Eckpunkte, _)
+        } else {
+            *Netz = graphics/9(/device/, *Material/, *Eckpunkte, *Textur)
+        }
+    }
+
+    def Modell(/device/, *graphics/Material/ #Material, *[]char/utf32 #Pfad) -> (*int64 #Netz) {
+        *Netz = graphics/10(/device/, *Material/, *Pfad)
+    }
+
+    def Animationssequenz(
+        /device/, *graphics/Material/ #Material, *[]uint8 #Binärdaten, *[]char/utf32 #Name,
+        *int64 #Abtastwerte
+    ) -> (*graphics/Clip/ #Ergebnis) {
+        *Ergebnis/ = graphics/11(/device/, *Material/, *Binärdaten, *Name, *Abtastwerte)
+    }
+
+    def Schleifenbild(*graphics/Clip/ #Ausschnitt, *float64 #Sekunden) -> (*int64 #Netz, *int64 #Bild) {
+        (*Netz, *Bild) = graphics/12(*Ausschnitt/, *Sekunden)
+    }
+
+    def drehen(
+        /device/, *float64 #Untergrenze, *float64 #Obergrenze, *float64 #kürzesteEntfernung,
+        *float64 #größteEntfernung
+    ) -> (*graphics/Orbit/ #Ansicht) {
+        graphics/13(/device/, *Untergrenze, *Obergrenze, *kürzesteEntfernung, *größteEntfernung) -> (*Ansicht/)
+    }
+}

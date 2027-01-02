@@ -1,0 +1,9 @@
+lib سلسلة/فهرس/ {
+    def ابحث(*string/index/Index/ #فهرس, *[]char/utf32 #نص) -> (*int64 #الموضع) {
+        *الموضع = string/index/1(*فهرس/, *نص)
+    }
+
+    def أدرج(*[]char/utf32 #نص) -> (*string/index/Index/ #فهرس, *int64 #الموضع, *bool #تم_الإدراج) {
+        string/index/2(*نص) -> (*فهرس/, *الموضع, *تم_الإدراج)
+    }
+}

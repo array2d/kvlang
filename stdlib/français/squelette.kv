@@ -1,0 +1,38 @@
+lib squelette/ {
+    def lier(
+        *[]int64 #parents, *[]float64 #décalages, *[]float64 #rotations, *[]int64 #articulations
+    ) -> (*skeleton/Topology/ #résultat) {
+        skeleton/1(*parents, *décalages, *rotations, *articulations) -> (*résultat/)
+    }
+
+    def composer_rotations(
+        *float64 #premier_x, *float64 #premier_y, *float64 #premier_z, *float64 #premier_w,
+        *float64 #deuxième_x, *float64 #deuxième_y, *float64 #deuxième_z, *float64 #deuxième_w
+    ) -> (*float64 #x, *float64 #y, *float64 #z, *float64 #w) {
+        (*x, *y, *z, *w) = skeleton/2(
+            *premier_x, *premier_y, *premier_z, *premier_w, *deuxième_x, *deuxième_y, *deuxième_z,
+            *deuxième_w
+        )
+    }
+
+    def échantillonner(
+        *[+]float64 #mouvement, *int64 #canal, *int64 #avant, *int64 #après, *float64 #phase
+    ) -> (*float64 #x, *float64 #y, *float64 #z, *float64 #w) {
+        (*x, *y, *z, *w) = skeleton/3(*mouvement, *canal, *avant, *après, *phase)
+    }
+
+    def cinématique_directe(
+        *[]int64 #parents, *[]int64 #canaux, *[]float64 #décalages, *[]float64 #pose_au_repos,
+        *[+]float64 #mouvement, *int64 #avant, *int64 #après, *float64 #phase
+    ) -> (*[]float64 #coordonnées, *[]float64 #rotations) {
+        skeleton/4(
+            *parents, *canaux, *décalages, *pose_au_repos, *mouvement, *avant, *après, *phase
+        ) -> (*coordonnées, *rotations)
+    }
+
+    def pose(
+        *skeleton/Topology/ #topologie, *[+]float64 #mouvement, *float64 #fréquence, *float64 #secondes
+    ) -> (*skeleton/Pose/ #résultat) {
+        skeleton/5(*topologie/, *mouvement, *fréquence, *secondes) -> (*résultat/)
+    }
+}

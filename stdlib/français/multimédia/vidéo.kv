@@ -1,0 +1,13 @@
+lib multimédia/vidéo/ {
+    def octets_par_image(*int64 #largeur, *int64 #hauteur) -> (*int64 #taille) {
+        *taille = media/video/1(*largeur, *hauteur)
+    }
+
+    def miroir_horizontal(*int64 #largeur, *int64 #hauteur) -> (*[]uint8 #pixels) {
+        media/video/2(*largeur, *hauteur) -> (*pixels)
+    }
+
+    def luminance_moyenne(*[]uint8 #pixels, *int64 #image, *int64 #taille) -> (*int64 #niveau) {
+        *niveau = media/video/3(*pixels, *image, *taille)
+    }
+}

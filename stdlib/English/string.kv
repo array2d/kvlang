@@ -1,0 +1,175 @@
+lib string/ {
+    def eq(*[]char/utf32 #first, *[]char/utf32 #second) -> (*bool #result) {
+        *result = string/1(*first, *second)
+    }
+
+    def ne(*[]char/utf32 #first, *[]char/utf32 #second) -> (*bool #result) {
+        *result = string/2(*first, *second)
+    }
+
+    def empty(*[]char/utf32 #text) -> (*bool #result) {
+        *result = string/3(*text)
+    }
+
+    def contains(*[]char/utf32 #text, *[]char/utf32 #substring) -> (*bool #result) {
+        *result = string/4(*text, *substring)
+    }
+
+    def startswith(*[]char/utf32 #text, *[]char/utf32 #prefix) -> (*bool #result) {
+        *result = string/5(*text, *prefix)
+    }
+
+    def endswith(*[]char/utf32 #text, *[]char/utf32 #suffix) -> (*bool #result) {
+        *result = string/6(*text, *suffix)
+    }
+
+    def eqfold(*[]char/utf32 #first, *[]char/utf32 #second) -> (*bool #result) {
+        *result = string/7(*first, *second)
+    }
+
+    def parseint64(*[]char/utf32 #text, *int64 #base) -> (*int64 #value, *bool #valid) {
+        (*value, *valid) = string/8(*text, *base)
+    }
+
+    def count(*[]char/utf32 #text, *[]char/utf32 #substring) -> (*int64 #count) {
+        *count = string/9(*text, *substring)
+    }
+
+    def rfind(*[]char/utf32 #text, *[]char/utf32 #substring) -> (*int64 #index) {
+        *index = string/10(*text, *substring)
+    }
+
+    def isspaceat(*[]char/utf32 #text, *int64 #index) -> (*bool #result) {
+        *result = string/11(*text, *index)
+    }
+
+    def trim(*[]char/utf32 #text) -> (*[]char/utf32 #result) {
+        *result = string/12(*text)
+    }
+
+    def trimstart(*[]char/utf32 #text) -> (*[]char/utf32 #result) {
+        *result = string/13(*text)
+    }
+
+    def trimend(*[]char/utf32 #text) -> (*[]char/utf32 #result) {
+        *result = string/14(*text)
+    }
+
+    def trimprefix(*[]char/utf32 #text, *[]char/utf32 #prefix) -> (*[]char/utf32 #result) {
+        *result = string/15(*text, *prefix)
+    }
+
+    def trimsuffix(*[]char/utf32 #text, *[]char/utf32 #suffix) -> (*[]char/utf32 #result) {
+        *result = string/16(*text, *suffix)
+    }
+
+    def padstart(*[]char/utf32 #text, *int64 #length, *[]char/utf32 #padding) -> (*[]char/utf32 #result) {
+        *result = string/17(*text, *length, *padding)
+    }
+
+    def padend(*[]char/utf32 #text, *int64 #length, *[]char/utf32 #padding) -> (*[]char/utf32 #result) {
+        *result = string/18(*text, *length, *padding)
+    }
+
+    def splitn(*[]char/utf32 #text, *[]char/utf32 #separator, *int64 #limit) -> (*'[int64]'[]char/utf32 #parts, *int64 #count) {
+        (*parts/, *count) = string/19(*text, *separator, *limit)
+    }
+
+    def split(*[]char/utf32 #text, *[]char/utf32 #separator) -> (*'[int64]'[]char/utf32 #parts, *int64 #count) {
+        (*parts/, *count) = string/20(*text, *separator)
+    }
+
+    def lines(*[]char/utf32 #text) -> (*'[int64]'[]char/utf32 #parts, *int64 #count) {
+        (*parts/, *count) = string/21(*text)
+    }
+
+    def fields(*[]char/utf32 #text) -> (*'[int64]'[]char/utf32 #parts, *int64 #count) {
+        (*parts/, *count) = string/22(*text)
+    }
+
+    def join(*'[int64]'[]char/utf32 #parts, *[]char/utf32 #separator) -> (*[]char/utf32 #result) {
+        *result = string/23(*parts/, *separator)
+    }
+
+    def cut(*[]char/utf32 #text, *[]char/utf32 #separator) -> (*[]char/utf32 #before, *[]char/utf32 #after, *bool #found) {
+        (*before, *after, *found) = string/24(*text, *separator)
+    }
+
+    def replacen(
+        *[]char/utf32 #text, *[]char/utf32 #old, *[]char/utf32 #new, *int64 #limit
+    ) -> (*[]char/utf32 #result, *int64 #count) {
+        (*result, *count) = string/25(*text, *old, *new, *limit)
+    }
+
+    def replace(*[]char/utf32 #text, *[]char/utf32 #old, *[]char/utf32 #new) -> (*[]char/utf32 #result, *int64 #count) {
+        (*result, *count) = string/26(*text, *old, *new)
+    }
+
+    def reverse(*[]char/utf32 #text) -> (*[]char/utf32 #result) {
+        *result = string/27(*text)
+    }
+
+    def repeat(*[]char/utf32 #text, *int64 #count) -> (*[]char/utf32 #result) {
+        *result = string/28(*text, *count)
+    }
+
+    def upper(*[]char/utf32 #text) -> (*[]char/utf32 #result) {
+        *result = string/29(*text)
+    }
+
+    def lower(*[]char/utf32 #text) -> (*[]char/utf32 #result) {
+        *result = string/30(*text)
+    }
+
+    def capitalize(*[]char/utf32 #text) -> (*[]char/utf32 #result) {
+        *result = string/31(*text)
+    }
+
+    def title(*[]char/utf32 #text) -> (*[]char/utf32 #result) {
+        *result = string/32(*text)
+    }
+
+    def swapcase(*[]char/utf32 #text) -> (*[]char/utf32 #result) {
+        *result = string/33(*text)
+    }
+
+    def allinset(*[]char/utf32 #text, *[]char/utf32 #characters) -> (*bool #result) {
+        *result = string/34(*text, *characters)
+    }
+
+    def isalpha(*[]char/utf32 #text) -> (*bool #result) {
+        *result = string/35(*text)
+    }
+
+    def isdigit(*[]char/utf32 #text) -> (*bool #result) {
+        *result = string/36(*text)
+    }
+
+    def isalnum(*[]char/utf32 #text) -> (*bool #result) {
+        *result = string/37(*text)
+    }
+
+    def isxdigit(*[]char/utf32 #text) -> (*bool #result) {
+        *result = string/38(*text)
+    }
+
+    def isspace(*[]char/utf32 #text) -> (*bool #result) {
+        *result = string/39(*text)
+    }
+
+    def isupper(*[]char/utf32 #text) -> (*bool #result) {
+        *result = string/40(*text)
+    }
+
+    def islower(*[]char/utf32 #text) -> (*bool #result) {
+        *result = string/41(*text)
+    }
+
+    def ispunct(*[]char/utf32 #text) -> (*bool #result) {
+        *result = string/42(*text)
+    }
+
+    def lang(*[]char/utf32 #text) -> (*[]char/utf32 #language) {
+        *language = string/43(*text)
+    }
+}

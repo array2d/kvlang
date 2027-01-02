@@ -1,0 +1,13 @@
+lib entrada_saída/fluxo/ {
+    def ler_linha() -> (*[]char/utf32 #linha, *bool #há_linha) {
+        (*linha, *há_linha) = stdio/stream/1()
+    }
+
+    def ler_bytes(*int64 #limite) -> (*[]uint8 #dados) {
+        *dados = stdio/stream/2(*limite)
+    }
+
+    def é_terminal(*int64 #descritor) -> (*bool #resultado) {
+        *resultado = stdio/stream/3(*descritor)
+    }
+}

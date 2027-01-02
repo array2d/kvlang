@@ -32,9 +32,8 @@ body { display: flex; flex-direction: column; background: var(--bg); font-size: 
 .dir-name {
   display: block;
   color: var(--fg-dim);
-  font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  font-size: 13px;
+  overflow-wrap: anywhere;
   margin: 10px 0 4px;
 }
 summary.dir-name {
@@ -61,6 +60,7 @@ summary.dir-name:hover {
 }
 .file a {
   display: block;
+  overflow-wrap: anywhere;
   padding: 5px 10px;
   border-radius: 6px;
   text-decoration: none;
@@ -86,7 +86,7 @@ summary.dir-name:hover {
 #source, #directory { border: 1px solid var(--border); padding: 5px 10px; border-radius: 6px; }
 #directory { display: none; }
 .library-links { display: contents; }
-h1.doc-title { flex: 1; font: 600 18px/1.5 ui-monospace, monospace; letter-spacing: -.02em; }
+h1.doc-title { flex: 1; font: 600 18px/1.5 ui-monospace, monospace; letter-spacing: -.02em; overflow-wrap: anywhere; }
 .doc-title a { font: inherit; }
 .guide { padding-inline-start: 20px; line-height: 2.2; }
 .md { padding-block: 12px 48px; }
@@ -103,7 +103,9 @@ pre.block {
 pre.block code {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 13.5px;
-  white-space: pre;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 4;
   display: block;
 }
 code.inline {

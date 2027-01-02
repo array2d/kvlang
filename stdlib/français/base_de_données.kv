@@ -1,0 +1,27 @@
+lib base_de_données/ {
+    def insérer(*[]char/utf32 #clé, *int64 #valeur) -> (*database/Int64Table/ #table, *bool #inséré) {
+        database/1(*clé, *valeur) -> (*table/, *inséré)
+    }
+
+    def rechercher(*database/Int64Table/ #table, *[]char/utf32 #clé) -> (*int64 #valeur, *bool #trouvé) {
+        (*valeur, *trouvé) = database/2(*table/, *clé)
+    }
+
+    def addition_possible(*int64 #total, *int64 #variation) -> (*bool #valide) {
+        *valide = database/3(*total, *variation)
+    }
+
+    def sommer_par_clé(*[]char/utf32 #clé, *int64 #variation) -> (*database/Int64Table/ #table, *bool #accepté) {
+        database/4(*clé, *variation) -> (*table/, *accepté)
+    }
+
+    def sélectionner_au_moins(*database/Int64Table/ #table, *int64 #minimum) -> (*'[int64]'int64 #lignes) {
+        *lignes/ = database/5(*table/, *minimum)
+    }
+
+    def jointure_interne(
+        *database/Int64Table/ #gauche, *database/Int64Table/ #droite, *'[int64]'int64 #lignes
+    ) -> (*'int64'int64 #correspondances) {
+        *correspondances/ = database/6(*gauche/, *droite/, *lignes/)
+    }
+}

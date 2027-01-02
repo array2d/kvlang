@@ -1,0 +1,9 @@
+lib string/index/ {
+    def find(*string/index/Index/ #index, *[]char/utf32 #text) -> (*int64 #position) {
+        *position = string/index/1(*index/, *text)
+    }
+
+    def insert(*[]char/utf32 #text) -> (*string/index/Index/ #index, *int64 #position, *bool #inserted) {
+        string/index/2(*text) -> (*index/, *position, *inserted)
+    }
+}

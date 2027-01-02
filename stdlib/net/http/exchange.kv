@@ -6,16 +6,24 @@ lib net/http/ {
         successful:bool = false
     }
 
-    def success(*int64 #status) -> (*bool #result) {
+    def Request/ {
+        identifier:int64 = 0
+        method:[]char/utf32 = ""
+        target:[]char/utf32 = ""
+        headers:[]char/utf32 = ""
+        body:[]uint8
+    }
+
+    def 1(*int64 #status) -> (*bool #result) {
         *result = *status >= 200 && *status < 300
     }
 
-    def lowercase(*int64 #character) -> (*int64 #result) {
+    def 2(*int64 #character) -> (*int64 #result) {
         *result = *character
         if (*character >= string/_ord("A") && *character <= string/_ord("Z")) { *result = *character + 32 }
     }
 
-    def header(*[]char/utf32 #headers, *[]char/utf32 #name) -> (*[]char/utf32 #value, *bool #found) {
+    def 3(*[]char/utf32 #headers, *[]char/utf32 #name) -> (*[]char/utf32 #value, *bool #found) {
         length:int64 = string/_len(*headers)
         size:int64 = string/_len(*name)
         begin:int64 = 0
@@ -27,11 +35,11 @@ lib net/http/ {
                 while (offset < size) {
                     key:int64 = string/_ord(string/_char(*headers, begin + offset))
                     expected:int64 = string/_ord(string/_char(*name, offset))
-                    if (net/http/lowercase(key) != net/http/lowercase(expected)) { break }
+                    if (net/http/2(key) != net/http/2(expected)) { break }
                     offset = offset + 1
                 }
                 if (offset == size) {
-                    *value = string/trim(string/_slice(*headers, begin + size + 1, end))
+                    *value = string/12(string/_slice(*headers, begin + size + 1, end))
                     *found = true
                     return
                 }
@@ -42,87 +50,79 @@ lib net/http/ {
         *found = false
     }
 
-    def pathmatches(*[]char/utf32 #target, *[]char/utf32 #path) -> (*bool #matches) {
+    def 4(*[]char/utf32 #target, *[]char/utf32 #path) -> (*bool #matches) {
         size:int64 = string/_len(*path)
-        if (!string/startswith(*target, *path)) {
+        if (!string/5(*target, *path)) {
             *matches = false
             return
         }
         *matches = string/_len(*target) == size || string/_ord(string/_char(*target, size)) == string/_ord("?")
     }
 
-    def text(*[]uint8 #body) -> (*[]char/utf32 #value) {
+    def 5(*[]uint8 #body) -> (*[]char/utf32 #value) {
         bytes:[]char/utf8 = ndarray/_reinterpret(*body)
         *value = string/_encode(bytes)
     }
 
-    def request(*[]char/utf32 #method, *[]char/utf32 #headers, *[]char/utf32 #url, *[]char/utf32 #body, *int64 #milliseconds) -> (*net/http/Response/ #response) {
+    def 6(*[]char/utf32 #method, *[]char/utf32 #headers, *[]char/utf32 #url, *[]char/utf32 #body, *int64 #milliseconds) -> (*net/http/Response/ #response) {
         *response/ = {}
         ((*response)/status, (*response)/headers, (*response)/body) = http/_transfer(*method, *headers, *url, *body, *milliseconds)
-        (*response)/successful = net/http/success((*response)/status)
+        (*response)/successful = net/http/1((*response)/status)
     }
 
-    def callbytes(*[]char/utf32 #method, *[]char/utf32 #headers, *[]char/utf32 #url, *[]uint8 #body, *int64 #milliseconds) -> (*net/http/Response/ #response) {
+    def 7(*[]char/utf32 #method, *[]char/utf32 #headers, *[]char/utf32 #url, *[]uint8 #body, *int64 #milliseconds) -> (*net/http/Response/ #response) {
         *response/ = {}
         ((*response)/status, (*response)/headers, (*response)/body) = http/_transfer(*method, *headers, *url, *body, *milliseconds)
-        (*response)/successful = net/http/success((*response)/status)
+        (*response)/successful = net/http/1((*response)/status)
     }
 
-    def call(*[]char/utf32 #method, *[]char/utf32 #headers, *[]char/utf32 #url, *[]char/utf32 #body) -> (*net/http/Response/ #response) {
-        net/http/request(*method, *headers, *url, *body, 30000) -> (*response/)
+    def 8(*[]char/utf32 #method, *[]char/utf32 #headers, *[]char/utf32 #url, *[]char/utf32 #body) -> (*net/http/Response/ #response) {
+        net/http/6(*method, *headers, *url, *body, 30000) -> (*response/)
     }
 
-    def get(*[]char/utf32 #url) -> (*net/http/Response/ #response) {
-        net/http/call("GET", "", *url, "") -> (*response/)
+    def 9(*[]char/utf32 #url) -> (*net/http/Response/ #response) {
+        net/http/8("GET", "", *url, "") -> (*response/)
     }
 
-    def head(*[]char/utf32 #url) -> (*net/http/Response/ #response) {
-        net/http/call("HEAD", "", *url, "") -> (*response/)
+    def 10(*[]char/utf32 #url) -> (*net/http/Response/ #response) {
+        net/http/8("HEAD", "", *url, "") -> (*response/)
     }
 
-    def post(*[]char/utf32 #url, *[]char/utf32 #body) -> (*net/http/Response/ #response) {
-        net/http/call("POST", "", *url, *body) -> (*response/)
+    def 11(*[]char/utf32 #url, *[]char/utf32 #body) -> (*net/http/Response/ #response) {
+        net/http/8("POST", "", *url, *body) -> (*response/)
     }
 
-    def put(*[]char/utf32 #url, *[]char/utf32 #body) -> (*net/http/Response/ #response) {
-        net/http/call("PUT", "", *url, *body) -> (*response/)
+    def 12(*[]char/utf32 #url, *[]char/utf32 #body) -> (*net/http/Response/ #response) {
+        net/http/8("PUT", "", *url, *body) -> (*response/)
     }
 
-    def patch(*[]char/utf32 #url, *[]char/utf32 #body) -> (*net/http/Response/ #response) {
-        net/http/call("PATCH", "", *url, *body) -> (*response/)
+    def 13(*[]char/utf32 #url, *[]char/utf32 #body) -> (*net/http/Response/ #response) {
+        net/http/8("PATCH", "", *url, *body) -> (*response/)
     }
 
-    def delete(*[]char/utf32 #url) -> (*net/http/Response/ #response) {
-        net/http/call("DELETE", "", *url, "") -> (*response/)
+    def 14(*[]char/utf32 #url) -> (*net/http/Response/ #response) {
+        net/http/8("DELETE", "", *url, "") -> (*response/)
     }
 
-    def postjson(*[]char/utf32 #url, *[]char/utf32 #body) -> (*net/http/Response/ #response) {
-        net/http/call("POST", "Content-Type: application/json", *url, *body) -> (*response/)
+    def 15(*[]char/utf32 #url, *[]char/utf32 #body) -> (*net/http/Response/ #response) {
+        net/http/8("POST", "Content-Type: application/json", *url, *body) -> (*response/)
     }
 
-    def Request/ {
-        identifier:int64 = 0
-        method:[]char/utf32 = ""
-        target:[]char/utf32 = ""
-        headers:[]char/utf32 = ""
-        body:[]uint8
-    }
-
-    def listen(*[]char/utf32 #address, *int64 #port) -> (*int64 #server) {
-        *server = net/tcp/listen(*address, *port)
+    def 16(*[]char/utf32 #address, *int64 #port) -> (*int64 #server) {
+        *server = net/tcp/1(*address, *port)
         http/_attach(*server)
     }
 
-    def receive(*int64 #server) -> (*net/http/Request/ #request) {
+    def 17(*int64 #server) -> (*net/http/Request/ #request) {
         *request/ = {}
         ((*request)/identifier, (*request)/method, (*request)/target, (*request)/headers, (*request)/body) = http/_readrequest(*server)
     }
 
-    def respond(*net/http/Request/ #request, *int64 #status, *[]char/utf32 #headers, *[]uint8 #body) -> () {
+    def 18(*net/http/Request/ #request, *int64 #status, *[]char/utf32 #headers, *[]uint8 #body) -> () {
         http/_writeresponse((*request)/identifier, *status, *headers, *body)
     }
 
-    def respondtext(*net/http/Request/ #request, *int64 #status, *[]char/utf32 #headers, *[]char/utf32 #text) -> () {
+    def 19(*net/http/Request/ #request, *int64 #status, *[]char/utf32 #headers, *[]char/utf32 #text) -> () {
         http/_writeresponse((*request)/identifier, *status, *headers, *text)
     }
 }

@@ -82,6 +82,7 @@ name = "kvlanglayout"
 version = "0.1.0"
 dependencies = [
  "kvspace",
+ "unicode-ident",
 ]
 
 [[package]]

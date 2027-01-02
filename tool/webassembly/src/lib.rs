@@ -36,10 +36,15 @@ fn interpret(library: &mut Kv, source: &str) -> Result<Vec<u8>, String> {
             _ => Err(std::io::ErrorKind::NotFound.into()),
         },
     )?;
-    let mut files: Vec<String> = serde_json::from_str(source).map_err(|error| error.to_string())?;
-    let main = files.pop().ok_or("missing program")?;
-    for dependency in files {
-        for entry in kvlanglayout::compile(library, &dependency)? {
+    let (modules, main): (Vec<Vec<String>>, String) = serde_json::from_str(source).map_err(|error| error.to_string())?;
+    for module in modules {
+        let (source, languages) = module.split_first().ok_or("empty module")?;
+        let initializers = if languages.is_empty() {
+            kvlanglayout::compile(library, source)?
+        } else {
+            kvlanglayout::standard_library::compile(library, Some(source), languages)?
+        };
+        for entry in initializers {
             let name = std::ffi::CString::new(entry.as_str()).unwrap();
             let status = unsafe { initialize_library(name.as_ptr().cast()) };
             if status != 1 {
@@ -95,11 +100,10 @@ pub extern "C" fn reserve(length: usize) -> *mut u8 {
     })
 }
 
-#[no_mangle]
-pub extern "C" fn build(interpreted: bool, first: u64) -> bool {
+fn respond(operation: impl FnOnce(&mut Kv, &str) -> Result<Vec<u8>, String>) -> bool {
     BROWSER.with_borrow_mut(|Browser { library, response }| {
         let source = std::str::from_utf8(response).unwrap();
-        match compile(library, source, interpreted, first) {
+        match operation(library, source) {
             Ok(program) => {
                 *response = program;
                 true
@@ -110,6 +114,16 @@ pub extern "C" fn build(interpreted: bool, first: u64) -> bool {
             }
         }
     })
+}
+
+#[no_mangle]
+pub extern "C" fn language_module() -> bool {
+    respond(|_, source| kvlanglayout::standard_library::module(source).map(String::into_bytes))
+}
+
+#[no_mangle]
+pub extern "C" fn build(interpreted: bool, first: u64) -> bool {
+    respond(|library, source| compile(library, source, interpreted, first))
 }
 
 #[no_mangle]

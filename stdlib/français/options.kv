@@ -1,0 +1,7 @@
+lib options/ {
+    def analyser(
+        *'[int64]'[]char/utf32 #arguments, *'[int64]'[]char/utf32 #définitions
+    ) -> (*'[int64]'[]char/utf32 #options, *'[int64]'[]char/utf32 #positionnels, *[]char/utf32 #diagnostic) {
+        flag/1(*arguments/, *définitions/) -> (*options/, *positionnels/, *diagnostic)
+    }
+}

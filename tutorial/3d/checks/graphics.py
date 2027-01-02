@@ -1,20 +1,18 @@
 import io
 from pathlib import Path
 
-from tutorial.support.commands import ROOT, command, layout, register
+from tutorial.support.commands import command, layout, register
 
 DIRECTORY = Path(__file__).resolve().parents[1]
 
 
 def prepare(store):
-    register(store, "string/manipulation", "math", "networld/binary")
-    for source in sorted((ROOT / "stdlib/graphics").glob("*.kv")):
-        command("bin/kvlanglayout", source, store)
+    register(store, "string/manipulation", "math", "networld/fs/binary", "graphics/camera", "gltf/gltf",
+             "graphics/material", "graphics/render", "surface/surface", "graphics/transform")
 
 
 def window(store):
-    layout(store, "stdlib/device", "keyboard", "mouse", "window")
-    layout(store, "stdlib/graphics/window", "mesh", "orbit")
+    layout(store, "stdlib", "keyboard/keyboard", "mouse/mouse", "window/window", "graphics/mesh", "graphics/orbit")
 
 
 def shaders(name):

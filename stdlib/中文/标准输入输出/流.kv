@@ -1,0 +1,13 @@
+lib 标准输入输出/流/ {
+    def 读取一行() -> (*[]char/utf32 #行, *bool #有行) {
+        (*行, *有行) = stdio/stream/1()
+    }
+
+    def 读取字节(*int64 #上限) -> (*[]uint8 #数据) {
+        *数据 = stdio/stream/2(*上限)
+    }
+
+    def 是终端(*int64 #描述符) -> (*bool #结果) {
+        *结果 = stdio/stream/3(*描述符)
+    }
+}

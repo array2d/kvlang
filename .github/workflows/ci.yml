@@ -1881,7 +1881,7 @@ jobs:
               duration:elapsed = 23
               write_times(1, duration)
           }""")
-          paused = command("bin/kvlang","run",store,"--pauseafterinstructions=5","/lib/write_values")
+          paused = command("bin/kvlang","run",store,"--pauseafterinstructions=6","/lib/write_values")
           assert paused.stderr == "paused vid=1\n" and not paused.stdout, paused
           key = "/vthread/@uint64:1/@uint32:1/x"
           command("bin/kvlang","call",store,"/lib/replace_value","--write="+key)
@@ -1890,7 +1890,7 @@ jobs:
           expected = "\n7\nleftright3::true::中文::1.25!\n[1,2,3] [1.25,1.25,1.25,1.25] []\n"
           assert command("bin/kvlang","resume",store,"1").stdout == expected
           assert command("bin/kvlang","call",store,"/lib/println","--read="+key,"--read="+key).stdout == "93 93\n"
-          for entry, callee in (("unsupported_value", "stdio/println"), ("unsupported_tail", "write_times")):
+          for entry, callee in (("unsupported_value", "stdio/2"), ("unsupported_tail", "write_times")):
               failed = subprocess.run(["bin/kvlang","run",store,"/lib/"+entry],capture_output=True,text=True)
               assert failed.returncode and not failed.stdout and f"/lib/{callee}/.text/[1,0]" in failed.stderr, failed
           layout("""def total(*[]int64 #data) -> (*int64 #result) {
@@ -2136,7 +2136,7 @@ jobs:
               case = Path("tutorial/cpu/12-struct", example + ".kv")
               command("bin/kvlanglayout",case,store)
               assert tutorial._compare_lines(tutorial.parse_expects(case), run().stdout)[0], case
-          command("bin/kvlanglayout","stdlib/time/duration.kv",store)
+          command("bin/kvlanglayout","stdlib/time/duration/duration.kv",store)
           def check_duration():
               cases = sorted(Path("tutorial/cpu/13-stdlib/duration").glob("*.kv"))
               assert cases
@@ -2145,7 +2145,10 @@ jobs:
                   assert tutorial._compare_lines(tutorial.parse_expects(case), run().stdout)[0], case
           check_duration()
           compiled = command("bin/v9","compile",store,"/lib/time/duration/","--statistics","-fdiagnostics-format=json")
-          assert json.loads(compiled.stderr.splitlines()[-1]) == {"level":"summary","whole":24}
+          published = {path.split("/")[4] for path in compiled.stdout.splitlines()}
+          numbers = {f"_{index}" for index in range(1, 25)}
+          assert numbers <= published and len(published - numbers) == 24, published
+          assert json.loads(compiled.stderr.splitlines()[-1]) == {"level":"summary","whole":48}
           check_duration()
           clock = Path("tutorial/cpu/13-stdlib/time/until_max_min.kv")
           command("bin/kvlanglayout",clock,store)
@@ -2462,7 +2465,7 @@ jobs:
                   command("bin/v9", "compile", store, "/lib/", "--rwfunc-only")
               assert run().stdout == "0\n21 10 3 9 7 5\n9\n"
               failed = subprocess.run(["bin/kvlang","run",store,"/lib/exhausted"],capture_output=True,text=True)
-              assert failed.returncode and "/lib/append/.text/[1,0]" in failed.stderr, failed
+              assert failed.returncode and "/lib/11/.text/[1,0]" in failed.stderr, failed
               thread = re.search(r"vid=(\d+)", failed.stderr)[1]
               members = f"/vthread/@uint64:{thread}/@uint32:1/members/"
               assert command("bin/kvlang","call",store,"/lib/inspect","--read="+members).stdout == "3 7 18\n"
@@ -3910,7 +3913,7 @@ jobs:
               assert compile_code("count") == f"/lib/_count/{processor}"
               assert execute() == expected
               assert all(any(name == f"/lib/ndarray/_{method}/{processor}" or name.startswith(f"/lib/ndarray/{method}/.region/") for name in compiled)
-                         for method in ("reverse","sort","swap"))
+                         for method in ("4","17","1"))
               layout("""def vectors() -> () {
                   original:[]int64 = [4,9,1,5]
                   reversed:[]int64 = ndarray/reverse(original)

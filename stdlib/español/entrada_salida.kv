@@ -1,0 +1,17 @@
+lib entrada_salida/ {
+    def imprimir(*[]bit... #valores) -> () {
+        stdio/1(*valores...)
+    }
+
+    def imprimir_línea(*[]bit... #valores) -> () {
+        stdio/2(*valores...)
+    }
+
+    def imprimir_error(*[]bit... #valores) -> () {
+        stdio/3(*valores...)
+    }
+
+    def imprimir_línea_de_error(*[]bit... #valores) -> () {
+        stdio/4(*valores...)
+    }
+}

@@ -109,10 +109,10 @@
     },
     "foundation": {
       "title": "Libraries · Reusable operations for each domain",
-      "body": "All four tests use <a href=\"https://github.com/array2d/kvlang/blob/main/stdlib/print.kv\"><code>println</code></a>. It forwards the original keys to <a href=\"https://github.com/array2d/kvlang/blob/main/stdlib/stdio/print.kv\"><code>stdio/println</code></a>, which chooses the separator and line ending and calls the <a href=\"https://github.com/array2d/kvlang/blob/main/rwkernel/stdio/_write.c\"><code>stdio/_write</code></a> kernel to write to standard output.",
-      "code": "def println(*[]bit... #values) -> () {\n    stdio/println(*values...)\n}",
-      "source": "stdlib/print.kv",
-      "lead": "Use <a href=\"https://github.com/array2d/kvlang/blob/main/stdlib/string/manipulation.kv\"><code>string/contains</code></a> for text, <a href=\"https://github.com/array2d/kvlang/blob/main/stdlib/net/http/exchange.kv\"><code>net/http/get</code></a> for network requests and <a href=\"https://github.com/array2d/kvlang/blob/main/stdlib/ndarray/algorithms.kv\"><code>ndarray/sum</code></a> for arrays. <a href=\"https://github.com/array2d/deepx/tree/main/lib\">DeepX</a> supplies functions and kernels for model training and inference."
+      "body": "Each test prints its result in its own language. Both <a href=\"https://github.com/array2d/kvlang/blob/main/stdlib/English/English.kv\"><code>println</code></a> and <a href=\"https://github.com/array2d/kvlang/blob/main/stdlib/中文/中文.kv\"><code>打印行</code></a> pass the original keys to function <a href=\"https://github.com/array2d/kvlang/blob/main/stdlib/print.kv\"><code>14</code></a>. It calls <a href=\"https://github.com/array2d/kvlang/blob/main/stdlib/stdio/print.kv\"><code>stdio/2</code></a> to set the separator and line ending for <a href=\"https://github.com/array2d/kvlang/blob/main/rwkernel/stdio/_write.c\"><code>stdio/_write</code></a>.",
+      "code": "def println(*[]bit... #values) -> () {\n    14(*values...)\n}",
+      "source": "stdlib/English/English.kv",
+      "lead": "Use <a href=\"https://github.com/array2d/kvlang/blob/main/stdlib/English/string.kv\"><code>string/contains</code></a> for text, <a href=\"https://github.com/array2d/kvlang/blob/main/stdlib/English/net/http.kv\"><code>net/http/get</code></a> for network requests and <a href=\"https://github.com/array2d/kvlang/blob/main/stdlib/English/ndarray.kv\"><code>ndarray/sum</code></a> for arrays. <a href=\"https://github.com/array2d/deepx/tree/main/lib\">DeepX</a> supplies functions and kernels for model training and inference."
     },
     "targets": {
       "title": "Machine code · Compilers target different instruction set architectures (ISAs)",
@@ -753,9 +753,13 @@
       "/lib/score/.text/[3,0]": {"title": "Return", "body": "Control returns to row five in test, where the caller prints 289."},
       "/lib/score/‥ctime": {"title": "Definition time", "body": "The runtime checks the source timestamps of both score and the inlined affine before reusing the compiled code."},
       "/lib/affine/": {"title": "Called function", "body": "This function passes the original keys to _mul and _add. Inlining removes the call boundary but preserves the output binding."},
-      "/lib/math/": {"title": "Standard library", "body": "The math constants Pi, E and Tau live under /lib/math/. The same file defines clamp at the top level. Call it with clamp(x, lo, hi)."},
-      "/lib/clamp/": {"title": "Library function", "body": "clamp is an ordinary KVLang function. The same .src, .param/ and .text/ convention applies to library and application functions."},
-      "/lib/clamp/.src": {"title": "Library source", "body": "This function bounds x with _min and _max, two kernels called by name."},
+      "/lib/math/": {"title": "Standard library", "body": "The constants Pi, E and Tau live in /lib/math/. Numbering starts at 1 in each library. Top-level functions use paths such as /lib/1/."},
+      "/lib/1/": {"title": "Numbered implementation", "body": "This top-level function limits an integer to a range. Both entry points pass the caller’s three input keys and one output key."},
+      "/lib/1/.src": {"title": "Implementation source", "body": "The algorithm lives in stdlib/math.kv. The function named 1 calls _min and _max."},
+      "/lib/clamp/": {"title": "English entry point", "body": "clamp is an ordinary function with its own .src, .param/ and .text/."},
+      "/lib/clamp/.src": {"title": "English source", "body": "In stdlib/English/English.kv, clamp passes the original keys to 1 in order. The parameter names are in English."},
+      "/lib/限定范围/": {"title": "Chinese entry point", "body": "限定范围 and clamp share the same implementation. Call either name directly in KVLang."},
+      "/lib/限定范围/.src": {"title": "Chinese source", "body": "The definition in stdlib/中文/中文.kv preserves the original keys, types and parameter order."},
       "/lib/_max": {"title": "Kernel signature", "body": "The value at this path records two reads and one write. The group of the same name holds parameter definitions and implementations."},
       "/lib/_max/": {"title": "Handwritten kernel", "body": "A kernel has no KVLang body. Its implementation lives under .src/ with an architecture and a language. CPU is the default target."},
       "/lib/_max/.param/": {"title": "Parameter slots", "body": "Read slots [0,-1] and [0,-2] accept int64. The write slot [0,1] also has type int64. The runtime supplies the corresponding keys."},

@@ -1,0 +1,21 @@
+lib música/ {
+    def reproduzir(*[]uint8 #onda) -> (/device/) {
+        /device/ = music/1(*onda)
+    }
+
+    def pausar() -> (/device/) {
+        music/2() -> (/device/)
+    }
+
+    def retomar() -> (/device/) {
+        music/3() -> (/device/)
+    }
+
+    def parar() -> (/device/) {
+        music/4() -> (/device/)
+    }
+
+    def em_reprodução() -> (/device/, *bool #ativo) {
+        music/5() -> (/device/, *ativo)
+    }
+}

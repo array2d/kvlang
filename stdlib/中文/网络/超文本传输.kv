@@ -1,0 +1,81 @@
+lib 网络/超文本传输/ {
+    def 成功(*int64 #状态) -> (*bool #结果) {
+        *结果 = net/http/1(*状态)
+    }
+
+    def 转小写(*int64 #字符) -> (*int64 #结果) {
+        *结果 = net/http/2(*字符)
+    }
+
+    def 取首部字段(*[]char/utf32 #标头, *[]char/utf32 #名称) -> (*[]char/utf32 #值, *bool #已找到) {
+        (*值, *已找到) = net/http/3(*标头, *名称)
+    }
+
+    def 路径匹配(*[]char/utf32 #目标, *[]char/utf32 #路径) -> (*bool #匹配) {
+        *匹配 = net/http/4(*目标, *路径)
+    }
+
+    def 正文转文本(*[]uint8 #正文) -> (*[]char/utf32 #值) {
+        *值 = net/http/5(*正文)
+    }
+
+    def 请求(
+        *[]char/utf32 #方法, *[]char/utf32 #标头, *[]char/utf32 #网址, *[]char/utf32 #正文, *int64 #毫秒
+    ) -> (*net/http/Response/ #响应) {
+        net/http/6(*方法, *标头, *网址, *正文, *毫秒) -> (*响应/)
+    }
+
+    def 按字节调用(
+        *[]char/utf32 #方法, *[]char/utf32 #标头, *[]char/utf32 #网址, *[]uint8 #正文, *int64 #毫秒
+    ) -> (*net/http/Response/ #响应) {
+        net/http/7(*方法, *标头, *网址, *正文, *毫秒) -> (*响应/)
+    }
+
+    def 调用(*[]char/utf32 #方法, *[]char/utf32 #标头, *[]char/utf32 #网址, *[]char/utf32 #正文) -> (*net/http/Response/ #响应) {
+        net/http/8(*方法, *标头, *网址, *正文) -> (*响应/)
+    }
+
+    def 获取(*[]char/utf32 #网址) -> (*net/http/Response/ #响应) {
+        net/http/9(*网址) -> (*响应/)
+    }
+
+    def 获取响应头(*[]char/utf32 #网址) -> (*net/http/Response/ #响应) {
+        net/http/10(*网址) -> (*响应/)
+    }
+
+    def 提交(*[]char/utf32 #网址, *[]char/utf32 #正文) -> (*net/http/Response/ #响应) {
+        net/http/11(*网址, *正文) -> (*响应/)
+    }
+
+    def 整体更新(*[]char/utf32 #网址, *[]char/utf32 #正文) -> (*net/http/Response/ #响应) {
+        net/http/12(*网址, *正文) -> (*响应/)
+    }
+
+    def 部分更新(*[]char/utf32 #网址, *[]char/utf32 #正文) -> (*net/http/Response/ #响应) {
+        net/http/13(*网址, *正文) -> (*响应/)
+    }
+
+    def 删除(*[]char/utf32 #网址) -> (*net/http/Response/ #响应) {
+        net/http/14(*网址) -> (*响应/)
+    }
+
+    def 提交JSON(*[]char/utf32 #网址, *[]char/utf32 #正文) -> (*net/http/Response/ #响应) {
+        net/http/15(*网址, *正文) -> (*响应/)
+    }
+
+    def 监听(*[]char/utf32 #地址, *int64 #端口) -> (*int64 #服务器) {
+        net/http/16(*地址, *端口) -> (*服务器)
+    }
+
+    def 接收(*int64 #服务器) -> (*net/http/Request/ #请求) {
+        *请求/ = net/http/17(*服务器)
+    }
+
+    def 响应(*net/http/Request/ #请求, *int64 #状态, *[]char/utf32 #标头, *[]uint8 #正文) -> () {
+        net/http/18(*请求/, *状态, *标头, *正文)
+    }
+
+    def 响应文本(*net/http/Request/ #请求, *int64 #状态, *[]char/utf32 #标头, *[]char/utf32 #文本) -> () {
+        net/http/19(*请求/, *状态, *标头, *文本)
+    }
+}

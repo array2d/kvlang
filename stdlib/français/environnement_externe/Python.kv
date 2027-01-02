@@ -1,0 +1,9 @@
+lib environnement_externe/Python/ {
+    def lancer(*[]char/utf32 #code) -> (*[]char/utf32 #sortie) {
+        *sortie = networld/python/1(*code)
+    }
+
+    def exécuter_avec_état(*[]char/utf32 #code) -> (*uint8 #état, *[]char/utf32 #sortie, *[]char/utf32 #erreur) {
+        (*état, *sortie, *erreur) = networld/python/2(*code)
+    }
+}

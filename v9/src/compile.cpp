@@ -2,7 +2,7 @@
 #include <rwkernel_argument.h>
 
 namespace v9 {
-static std::map<string, string> parameterTypes(const Kernel &kernel, Function &function, bool region) {
+static std::map<string, string> parameterTypes(Function &function, bool region) {
     std::map<string, string> types;
     for (const auto &input : function.inputs) types[input.name] = input.type;
     for (auto &output : function.outputs) {
@@ -11,7 +11,6 @@ static std::map<string, string> parameterTypes(const Kernel &kernel, Function &f
             continue;
         }
         if (loopInput(output.type) == RWKERNEL_READ_ARRAY) {
-            requireFusion(&function == &kernel.functions.front(), "nested array output requires a separate call");
             requireFusion(std::ranges::none_of(
                               function.rows,
                               [&](const auto &row) { return row.second.function && row.second.target == function.name; }),
@@ -42,6 +41,13 @@ static void bindCallArguments(const Library &library, Kernel &kernel, const Func
             throw Failure("only optional parameters allow _", "missing-binding", {}, column);
         if (column > 0 && parameter.type == "[]char/utf32" && (argument.name == "_" || argument.type == parameter.type))
             return;
+        if (column > 0 && loopInput(parameter.type) == RWKERNEL_READ_ARRAY) {
+            auto slot = std::ranges::find(function.outputs, argument.name, &Operand::name);
+            requireFusion(!kernel.region() && !argument.isMember() && slot != function.outputs.end() && slot->type == parameter.type,
+                          "array results must forward an original output with the same shape and type");
+            argument.type = slot->type;
+            return;
+        }
         if (column < 0 && (parameter.measurement != Measurement::None || loopInput(parameter.type) == RWKERNEL_BODY_LENGTH)) {
             auto unit = parameter.measurement == Measurement::PackedBits ? Measurement::PackedBits : Measurement::Bytes;
             library.bindMeasurement(kernel, argument, parameter.type, unit);
@@ -85,8 +91,8 @@ static void bindResults(const Function &function, Instruction &step, std::map<st
     if (step.target == "ndarray/_set" || step.memberWrite) return;
     for (auto &write : step.writes) {
         requireFusion(!write.name.empty() && !write.name.starts_with("*[0,-"), "invalid write " + write.name);
-        if (step.function && write.type == "[]char/utf32") {
-            requireFusion(types.emplace(write.name, write.type).first->second == write.type, "text result type mismatch");
+        if (step.function && (write.type == "[]char/utf32" || loopInput(write.type) == RWKERNEL_READ_ARRAY)) {
+            requireFusion(types.emplace(write.name, write.type).first->second == write.type, "result view type mismatch");
             continue;
         }
         if (write.name.starts_with("*")) {
@@ -153,7 +159,7 @@ static void lower(const Library &library, Kernel &kernel, Function &function, st
     active.insert(function.name);
     kernel.sources.emplace_back(function.name, function.ctime);
     bool region = kernel.region() && &function == &kernel.functions.front();
-    auto types = parameterTypes(kernel, function, region);
+    auto types = parameterTypes(function, region);
     for (auto &[row, step] : function.rows) {
         try {
             if (step.changesLangtype()) continue;
@@ -257,8 +263,10 @@ vector<Kernel> compile(const Library &library, const string &path, Diagnostics &
     string leaf = name.substr(start);
     bool direct = leaf.starts_with('_');
     if (direct) leaf.erase(0, 1);
+    const bool numbered = !direct && !leaf.starts_with('0')
+        && leaf.find_first_not_of("0123456789") == string::npos;
     requireFusion(!leaf.empty() && !name.starts_with('/') && name.find("//") == string::npos &&
-                      name.find('.') == string::npos && (std::isalpha(uint8_t(leaf[0])) || uint8_t(leaf[0]) >= 128) &&
+                      name.find('.') == string::npos && (numbered || std::isalpha(uint8_t(leaf[0])) || uint8_t(leaf[0]) >= 128) &&
                       std::ranges::all_of(leaf, [](unsigned char c) { return c >= 128 || std::isalnum(c) || c == '_'; }),
                   "expected a rwfunc or rwkernel name");
     if (direct) {

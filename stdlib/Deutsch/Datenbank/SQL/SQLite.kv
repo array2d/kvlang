@@ -1,0 +1,9 @@
+lib Datenbank/SQL/SQLite/ {
+    def ausführen(*[]char/utf32 #Datenbank, *[]char/utf32 #Anweisung, *[]bit... #Parameter) -> (*int64 #betroffeneZeilen) {
+        *betroffeneZeilen = database/sql/sqlite/1(*Datenbank, *Anweisung, *Parameter...)
+    }
+
+    def abfragen(*[]char/utf32 #Datenbank, *[]char/utf32 #Anweisung, *[]bit... #Parameter) -> (*database/sql/Result/ #Ergebnis) {
+        *Ergebnis/ = database/sql/sqlite/2(*Datenbank, *Anweisung, *Parameter...)
+    }
+}

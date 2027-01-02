@@ -109,10 +109,10 @@
     },
     "foundation": {
       "title": "中层 · kvlang 为不同领域提供基础库",
-      "body": "四个验收入口共用 <a href=\"https://github.com/array2d/kvlang/blob/main/stdlib/print.kv\"><code>println</code></a>。它把原键转给 <a href=\"https://github.com/array2d/kvlang/blob/main/stdlib/stdio/print.kv\"><code>stdio/println</code></a>，由后者指定分隔符和换行符，再调用读写码 <a href=\"https://github.com/array2d/kvlang/blob/main/rwkernel/stdio/_write.c\"><code>stdio/_write</code></a> 写入标准输出。",
-      "code": "def println(*[]bit... #values) -> () {\n    stdio/println(*values...)\n}",
-      "source": "stdlib/print.kv",
-      "lead": "文本处理可以调用 <a href=\"https://github.com/array2d/kvlang/blob/main/stdlib/string/manipulation.kv\"><code>string/contains</code></a>，网络请求用 <a href=\"https://github.com/array2d/kvlang/blob/main/stdlib/net/http/exchange.kv\"><code>net/http/get</code></a>，数组求和用 <a href=\"https://github.com/array2d/kvlang/blob/main/stdlib/ndarray/algorithms.kv\"><code>ndarray/sum</code></a>。<a href=\"https://github.com/array2d/deepx/tree/main/lib\">DeepX</a> 提供模型训练和推理所需的函数与读写码。"
+      "body": "四个验收函数用各自的语言打印结果。<a href=\"https://github.com/array2d/kvlang/blob/main/stdlib/中文/中文.kv\"><code>打印行</code></a> 和 <a href=\"https://github.com/array2d/kvlang/blob/main/stdlib/English/English.kv\"><code>println</code></a> 都把原键交给顶层函数 <a href=\"https://github.com/array2d/kvlang/blob/main/stdlib/print.kv\"><code>14</code></a>。它调用 <a href=\"https://github.com/array2d/kvlang/blob/main/stdlib/stdio/print.kv\"><code>stdio/2</code></a> 指定空格和换行，再由 <a href=\"https://github.com/array2d/kvlang/blob/main/rwkernel/stdio/_write.c\"><code>stdio/_write</code></a> 输出。",
+      "code": "def 打印行(*[]bit... #各值) -> () {\n    14(*各值...)\n}",
+      "source": "stdlib/中文/中文.kv",
+      "lead": "文本处理可以调用 <a href=\"https://github.com/array2d/kvlang/blob/main/stdlib/中文/字符串.kv\"><code>字符串/包含</code></a>，网络请求用 <a href=\"https://github.com/array2d/kvlang/blob/main/stdlib/中文/网络/超文本传输.kv\"><code>网络/超文本传输/获取</code></a>，数组求和用 <a href=\"https://github.com/array2d/kvlang/blob/main/stdlib/中文/多维数组.kv\"><code>多维数组/求和</code></a>。<a href=\"https://github.com/array2d/deepx/tree/main/lib\">DeepX</a> 提供模型训练和推理所需的函数与读写码。"
     },
     "targets": {
       "title": "下层 · 编译器按目标指令集架构（ISA）生成机器指令",
@@ -753,9 +753,13 @@
       "/lib/score/.text/[3,0]": {"title": "返回", "body": "执行回到 test 的第 5 行，调用方在这里打印 289。"},
       "/lib/score/‥ctime": {"title": "定义时间", "body": "复用编译产物前，运行时核对 score 和已内联的 affine 两份定义的时间戳。"},
       "/lib/affine/": {"title": "被调用的函数", "body": "这段函数把原键传给 _mul 和 _add。内联消除函数调用边界，同时保留输出绑定。"},
-      "/lib/math/": {"title": "标准库", "body": "数学常量 Pi、E 和 Tau 存在 /lib/math/ 下。同一份 stdlib/math.kv 在顶层定义 clamp，直接调用 clamp(x, lo, hi)。"},
-      "/lib/clamp/": {"title": "标准库函数", "body": "clamp 是普通 KVLang 函数。标准库和应用代码共用 .src、.param/ 和 .text/ 这套布局。"},
-      "/lib/clamp/.src": {"title": "标准库源码", "body": "这个函数通过 _min 和 _max 两个读写码把 x 限制在给定区间内。"},
+      "/lib/math/": {"title": "标准库", "body": "数学常量 Pi、E 和 Tau 位于 /lib/math/ 下。每个库单独从 1 编号，顶层函数直接使用 /lib/1 这样的路径。"},
+      "/lib/1/": {"title": "编号实现", "body": "这个顶层函数将整数限制在给定范围。中文和英文入口转发调用者的三个读键和一个写键。"},
+      "/lib/1/.src": {"title": "实现源码", "body": "stdlib/math.kv 只写一次算法。1 是函数名，_min 和 _max 是它调用的读写码。"},
+      "/lib/clamp/": {"title": "英文入口", "body": "clamp 是普通函数。它和其他函数一样有自己的 .src、.param/ 和 .text/。"},
+      "/lib/clamp/.src": {"title": "英文源码", "body": "stdlib/English/English.kv 将原键按顺序传给 1。函数和参数名取自英文入口。"},
+      "/lib/限定范围/": {"title": "中文入口", "body": "限定范围与 clamp 共享同一个实现。两者都能直接在 KVLang 里调用。"},
+      "/lib/限定范围/.src": {"title": "中文源码", "body": "stdlib/中文/中文.kv 中的写法保留了原键、类型和参数顺序。"},
       "/lib/_max": {"title": "读写码签名", "body": "这个普通键记录两个读参、一个写参。同名的组键保存形参定义与具体实现。"},
       "/lib/_max/": {"title": "手写读写码", "body": "读写码没有 KVLang 函数体。实现源码在 .src/ 下按目标架构和语言组织。默认目标是 CPU。"},
       "/lib/_max/.param/": {"title": "形参定义", "body": "读参位 [0,-1]、[0,-2] 和写参位 [0,1] 的类型都是 int64。运行时为它们提供对应的原键。"},

@@ -1,0 +1,25 @@
+lib 鼠标/ {
+    def 按住(/device/, *[]char/utf32 #按钮) -> (*bool #值) {
+        *值 = mouse/1(/device/, *按钮)
+    }
+
+    def 刚按下(/device/, *[]char/utf32 #按钮) -> (*bool #值) {
+        *值 = mouse/2(/device/, *按钮)
+    }
+
+    def 刚松开(/device/, *[]char/utf32 #按钮) -> (*bool #值) {
+        *值 = mouse/3(/device/, *按钮)
+    }
+
+    def 位置(/device/) -> (*float64 #x, *float64 #y) {
+        (*x, *y) = mouse/4(/device/)
+    }
+
+    def 移动量(/device/) -> (*float64 #x, *float64 #y) {
+        (*x, *y) = mouse/5(/device/)
+    }
+
+    def 滚轮滚动量(/device/) -> (*float64 #x, *float64 #y) {
+        (*x, *y) = mouse/6(/device/)
+    }
+}

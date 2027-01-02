@@ -1,0 +1,13 @@
+lib media/video/ {
+    def frame_bytes(*int64 #width, *int64 #height) -> (*int64 #size) {
+        *size = media/video/1(*width, *height)
+    }
+
+    def mirror(*int64 #width, *int64 #height) -> (*[]uint8 #pixels) {
+        media/video/2(*width, *height) -> (*pixels)
+    }
+
+    def mean_luma(*[]uint8 #pixels, *int64 #frame, *int64 #size) -> (*int64 #level) {
+        *level = media/video/3(*pixels, *frame, *size)
+    }
+}

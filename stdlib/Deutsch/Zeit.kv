@@ -1,0 +1,33 @@
+lib Zeit/ {
+    def vergangenSeit(*int64 #Anfang) -> (*int64 #Dauer) {
+        *Dauer = time/1(*Anfang)
+    }
+
+    def verbleibendBis(*int64 #Ende) -> (*int64 #Dauer) {
+        *Dauer = time/2(*Ende)
+    }
+
+    def gleich(*int64 #erstes, *int64 #zweites) -> (*bool #Ergebnis) {
+        *Ergebnis = time/3(*erstes, *zweites)
+    }
+
+    def vergangeneNanosekunden(*int64 #Anfang) -> (*int64 #Nanosekunden) {
+        *Nanosekunden = time/4(*Anfang)
+    }
+
+    def vergangeneMillisekunden(*int64 #Anfang) -> (*int64 #Millisekunden) {
+        *Millisekunden = time/5(*Anfang)
+    }
+
+    def vergangeneSekunden(*int64 #Anfang) -> (*int64 #Sekunden) {
+        *Sekunden = time/6(*Anfang)
+    }
+
+    def Maximum(*int64 #erstes, *int64 #zweites) -> (*int64 #Ergebnis) {
+        *Ergebnis = time/7(*erstes, *zweites)
+    }
+
+    def Minimum(*int64 #erstes, *int64 #zweites) -> (*int64 #Ergebnis) {
+        *Ergebnis = time/8(*erstes, *zweites)
+    }
+}

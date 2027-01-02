@@ -1,0 +1,86 @@
+lib red/HTTP/ {
+    def es_éxito(*int64 #estado) -> (*bool #resultado) {
+        *resultado = net/http/1(*estado)
+    }
+
+    def minúscula(*int64 #carácter) -> (*int64 #resultado) {
+        *resultado = net/http/2(*carácter)
+    }
+
+    def cabecera(*[]char/utf32 #cabeceras, *[]char/utf32 #nombre) -> (*[]char/utf32 #valor, *bool #encontrado) {
+        (*valor, *encontrado) = net/http/3(*cabeceras, *nombre)
+    }
+
+    def coincide_ruta(*[]char/utf32 #objetivo, *[]char/utf32 #ruta) -> (*bool #coincidencias) {
+        *coincidencias = net/http/4(*objetivo, *ruta)
+    }
+
+    def texto(*[]uint8 #cuerpo) -> (*[]char/utf32 #valor) {
+        *valor = net/http/5(*cuerpo)
+    }
+
+    def solicitar(
+        *[]char/utf32 #método, *[]char/utf32 #cabeceras, *[]char/utf32 #dirección_web,
+        *[]char/utf32 #cuerpo, *int64 #milisegundos
+    ) -> (*net/http/Response/ #respuesta) {
+        net/http/6(*método, *cabeceras, *dirección_web, *cuerpo, *milisegundos) -> (*respuesta/)
+    }
+
+    def llamar_con_bytes(
+        *[]char/utf32 #método, *[]char/utf32 #cabeceras, *[]char/utf32 #dirección_web, *[]uint8 #cuerpo,
+        *int64 #milisegundos
+    ) -> (*net/http/Response/ #respuesta) {
+        net/http/7(*método, *cabeceras, *dirección_web, *cuerpo, *milisegundos) -> (*respuesta/)
+    }
+
+    def llamar(
+        *[]char/utf32 #método, *[]char/utf32 #cabeceras, *[]char/utf32 #dirección_web,
+        *[]char/utf32 #cuerpo
+    ) -> (*net/http/Response/ #respuesta) {
+        net/http/8(*método, *cabeceras, *dirección_web, *cuerpo) -> (*respuesta/)
+    }
+
+    def obtener(*[]char/utf32 #dirección_web) -> (*net/http/Response/ #respuesta) {
+        net/http/9(*dirección_web) -> (*respuesta/)
+    }
+
+    def obtener_cabeceras(*[]char/utf32 #dirección_web) -> (*net/http/Response/ #respuesta) {
+        net/http/10(*dirección_web) -> (*respuesta/)
+    }
+
+    def enviar(*[]char/utf32 #dirección_web, *[]char/utf32 #cuerpo) -> (*net/http/Response/ #respuesta) {
+        net/http/11(*dirección_web, *cuerpo) -> (*respuesta/)
+    }
+
+    def reemplazar(*[]char/utf32 #dirección_web, *[]char/utf32 #cuerpo) -> (*net/http/Response/ #respuesta) {
+        net/http/12(*dirección_web, *cuerpo) -> (*respuesta/)
+    }
+
+    def actualizar_parte(*[]char/utf32 #dirección_web, *[]char/utf32 #cuerpo) -> (*net/http/Response/ #respuesta) {
+        net/http/13(*dirección_web, *cuerpo) -> (*respuesta/)
+    }
+
+    def eliminar(*[]char/utf32 #dirección_web) -> (*net/http/Response/ #respuesta) {
+        net/http/14(*dirección_web) -> (*respuesta/)
+    }
+
+    def enviar_JSON(*[]char/utf32 #dirección_web, *[]char/utf32 #cuerpo) -> (*net/http/Response/ #respuesta) {
+        net/http/15(*dirección_web, *cuerpo) -> (*respuesta/)
+    }
+
+    def escuchar(*[]char/utf32 #dirección, *int64 #puerto) -> (*int64 #servidor) {
+        net/http/16(*dirección, *puerto) -> (*servidor)
+    }
+
+    def recibir(*int64 #servidor) -> (*net/http/Request/ #solicitud) {
+        *solicitud/ = net/http/17(*servidor)
+    }
+
+    def responder(*net/http/Request/ #solicitud, *int64 #estado, *[]char/utf32 #cabeceras, *[]uint8 #cuerpo) -> () {
+        net/http/18(*solicitud/, *estado, *cabeceras, *cuerpo)
+    }
+
+    def responder_con_texto(*net/http/Request/ #solicitud, *int64 #estado, *[]char/utf32 #cabeceras, *[]char/utf32 #texto) -> () {
+        net/http/19(*solicitud/, *estado, *cabeceras, *texto)
+    }
+}

@@ -1,0 +1,9 @@
+lib データベース/SQL/MySQL/ {
+    def 実行(*[]char/utf32 #データベース, *[]char/utf32 #文, *[]bit... #パラメーター) -> (*int64 #影響行数) {
+        *影響行数 = database/sql/mysql/1(*データベース, *文, *パラメーター...)
+    }
+
+    def 問い合わせ(*[]char/utf32 #データベース, *[]char/utf32 #文, *[]bit... #パラメーター) -> (*database/sql/Result/ #結果) {
+        *結果/ = database/sql/mysql/2(*データベース, *文, *パラメーター...)
+    }
+}

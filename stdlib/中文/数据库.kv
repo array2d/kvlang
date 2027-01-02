@@ -1,0 +1,25 @@
+lib 数据库/ {
+    def 插入(*[]char/utf32 #键, *int64 #值) -> (*database/Int64Table/ #表, *bool #已插入) {
+        database/1(*键, *值) -> (*表/, *已插入)
+    }
+
+    def 查表(*database/Int64Table/ #表, *[]char/utf32 #键) -> (*int64 #值, *bool #已找到) {
+        (*值, *已找到) = database/2(*表/, *键)
+    }
+
+    def 可相加(*int64 #总计, *int64 #增量) -> (*bool #有效) {
+        *有效 = database/3(*总计, *增量)
+    }
+
+    def 按键求和(*[]char/utf32 #键, *int64 #增量) -> (*database/Int64Table/ #表, *bool #已接受) {
+        database/4(*键, *增量) -> (*表/, *已接受)
+    }
+
+    def 筛选不小于(*database/Int64Table/ #表, *int64 #最小值) -> (*'[int64]'int64 #各行) {
+        *各行/ = database/5(*表/, *最小值)
+    }
+
+    def 内连接(*database/Int64Table/ #左侧, *database/Int64Table/ #右侧, *'[int64]'int64 #各行) -> (*'int64'int64 #匹配) {
+        *匹配/ = database/6(*左侧/, *右侧/, *各行/)
+    }
+}

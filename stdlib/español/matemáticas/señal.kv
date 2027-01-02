@@ -1,0 +1,13 @@
+lib matemáticas/señal/ {
+    def tiempo_en_nanosegundos(*int64 #posición, *int64 #numerador, *int64 #denominador) -> (*int64 #tiempo) {
+        *tiempo = math/signal/1(*posición, *numerador, *denominador)
+    }
+
+    def niveles(*[]float64 #muestras) -> (*float64 #pico, *float64 #media_cuadrática) {
+        (*pico, *media_cuadrática) = math/signal/2(*muestras)
+    }
+
+    def filtro_paso_bajo(*float64 #peso, *int64 #primero, *int64 #fin) -> (*[]float64 #muestras, *[]float64 #historial) {
+        math/signal/3(*peso, *primero, *fin) -> (*muestras, *historial)
+    }
+}

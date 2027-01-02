@@ -7,9 +7,16 @@ name = "kvlanglayout"
 version = "0.1.0"
 dependencies = [
  "kvspace",
+ "unicode-ident",
 ]
 
 [[package]]
 name = "kvspace"
 version = "0.1.0"
 source = "git+https://github.com/array2d/kvspace.git?tag=v0.3.48#a4c0b1398ab8542e47f0ac0c15ed134c9b40fc1f"
+
+[[package]]
+name = "unicode-ident"
+version = "1.0.27"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"

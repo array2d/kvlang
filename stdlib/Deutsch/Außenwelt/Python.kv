@@ -1,0 +1,9 @@
+lib Außenwelt/Python/ {
+    def starten(*[]char/utf32 #Code) -> (*[]char/utf32 #Ausgabe) {
+        *Ausgabe = networld/python/1(*Code)
+    }
+
+    def mitStatusAusführen(*[]char/utf32 #Code) -> (*uint8 #Status, *[]char/utf32 #Ausgabe, *[]char/utf32 #Fehler) {
+        (*Status, *Ausgabe, *Fehler) = networld/python/2(*Code)
+    }
+}

@@ -1,0 +1,41 @@
+lib 文件系统/路径/ {
+    def 是绝对路径(*[]char/utf32 #路径) -> (*bool #结果) {
+        *结果 = fs/path/1(*路径)
+    }
+
+    def 拼接(*[]char/utf32 #左侧, *[]char/utf32 #右侧) -> (*[]char/utf32 #结果) {
+        *结果 = fs/path/2(*左侧, *右侧)
+    }
+
+    def 去除末尾斜杠(*[]char/utf32 #路径) -> (*[]char/utf32 #结果) {
+        *结果 = fs/path/3(*路径)
+    }
+
+    def 目录名(*[]char/utf32 #路径) -> (*[]char/utf32 #目录) {
+        *目录 = fs/path/4(*路径)
+    }
+
+    def 文件名(*[]char/utf32 #路径) -> (*[]char/utf32 #文件名) {
+        *文件名 = fs/path/5(*路径)
+    }
+
+    def 分解(*[]char/utf32 #路径) -> (*[]char/utf32 #目录, *[]char/utf32 #文件名) {
+        (*目录, *文件名) = fs/path/6(*路径)
+    }
+
+    def 分离扩展名(*[]char/utf32 #路径) -> (*[]char/utf32 #主文件名, *[]char/utf32 #扩展名) {
+        (*主文件名, *扩展名) = fs/path/7(*路径)
+    }
+
+    def 扩展名(*[]char/utf32 #路径) -> (*[]char/utf32 #扩展名) {
+        *扩展名 = fs/path/8(*路径)
+    }
+
+    def 文件主名(*[]char/utf32 #路径) -> (*[]char/utf32 #主文件名) {
+        *主文件名 = fs/path/9(*路径)
+    }
+
+    def 规范化(*[]char/utf32 #路径) -> (*[]char/utf32 #结果) {
+        *结果 = fs/path/10(*路径)
+    }
+}

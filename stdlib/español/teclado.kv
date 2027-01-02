@@ -1,0 +1,13 @@
+lib teclado/ {
+    def pulsada(/device/, *[]char/utf32 #clave) -> (*bool #valor) {
+        *valor = keyboard/1(/device/, *clave)
+    }
+
+    def recién_pulsada(/device/, *[]char/utf32 #clave) -> (*bool #valor) {
+        *valor = keyboard/2(/device/, *clave)
+    }
+
+    def recién_soltada(/device/, *[]char/utf32 #clave) -> (*bool #valor) {
+        *valor = keyboard/3(/device/, *clave)
+    }
+}

@@ -62,7 +62,7 @@ function documentImports(root: ShadowRoot, signal: AbortSignal, dispatch: (name:
 }
 
 export async function run(source: string, host: HTMLElement, first: bigint,
-                          libraries: string[] | undefined, update: (state: Update) => void): Promise<Execution> {
+                          libraries: string[][] | undefined, update: (state: Update) => void): Promise<Execution> {
   compiler ??= WebAssembly.compileStreaming(fetch(runtimeUrl));
   const module = await compiler;
   const root = host.shadowRoot!;

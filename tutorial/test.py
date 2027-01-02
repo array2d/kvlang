@@ -223,15 +223,15 @@ def run_benchmarks(files: list[Path], errorexit: bool = False) -> int:
 
 LIBRARIES = {
     "05-dict": ("map",),
-    "13-stdlib/duration": ("time/duration",),
-    "13-stdlib/kvlang": ("math", "string/manipulation"),
-    "13-stdlib/math": ("math",),
+    "13-stdlib/duration": ("time/duration/duration",),
+    "13-stdlib/kvlang": ("math", "math/0", "string/manipulation"),
+    "13-stdlib/math": ("math", "math/0"),
     "13-stdlib/path": ("string/manipulation", "fs/path/components"),
     "13-stdlib/string": ("string/manipulation",),
     "13-stdlib/time": ("time/instant",),
     "13-stdlib/ndarray": ("ndarray/algorithms",),
-    "14-networld": ("string/manipulation", "fs/path/components", "networld/fs", "networld/edit", "networld/python", "networld/shell"),
-    "15-vthread": ("string/manipulation", "networld/shell"),
+    "14-networld": ("string/manipulation", "fs/path/components", "networld/fs/fs", "networld/edit/edit", "networld/python/python", "networld/shell/shell"),
+    "15-vthread": ("string/manipulation", "networld/shell/shell"),
 }
 
 
@@ -443,6 +443,45 @@ def _write_benchmark_csv(rows: list[dict[str, str]]) -> None:
         )
         w.writeheader()
         w.writerows(rows)
+
+
+class StandardLibraryTest(unittest.TestCase):
+    def test_languages_share_numbered_implementations(self):
+        from tutorial.support.commands import command
+
+        standard = ROOT / "stdlib"
+        languages = "English,中文,Deutsch,español,français,português,русский,日本語,العربية,हिन्दी"
+        modules = (
+            "stdio/print", "print", "math", "map", "stdio/stream/input", "string/manipulation", "string/index/trie",
+            "flag/parse", "database/table", "database/sql/result", "database/sql/mysql/driver", "database/sql/sqlite/driver",
+            "ndarray/algorithms", "net/endpoint", "net/tcp/stream", "net/http/exchange", "fs/path/components",
+            "math/signal/processing", "media/audio/wave", "media/video/frame", "time/instant", "time/duration/duration",
+            "networld/fs/binary", "networld/fs/fs", "networld/edit/edit", "networld/python/python", "networld/shell/shell",
+            "keyboard/keyboard", "mouse/mouse", "music/music", "window/window", "skeleton/skeleton",
+            "animation/timing", "animation/trajectory", "graphics/camera", "gltf/gltf", "graphics/material",
+            "graphics/render", "surface/surface", "graphics/transform", "graphics/sight", "graphics/mesh", "graphics/orbit",
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            store = f"shm://{directory}/library"
+            command("bin/rwkernellayout", store, "clang", *sorted((ROOT / "rwkernel").rglob("_*.c")))
+            command("bin/rwkernelglsl", "register", store)
+            for module in modules:
+                command(LAYOUT_BIN, standard / (module + ".kv"), store, "--language=" + languages)
+            source = """def test() -> () {
+                temperatures:[]int64 = [16,18,23,26,33]
+                for (value in temperatures) { 打印行(限定范围(value, 18, 26)) }
+                println(字符串/包含("温度", "温"), 最大公约数(24, 36))
+                matrix:[4,4]float64 = ndarray/_fill(1.0)
+                图形/滚转(1.5707963267948966) -> (matrix)
+                println(matrix[0,0] > 0.99, matrix[0,1] < -0.99, matrix[3,3])
+            }"""
+            command(LAYOUT_BIN, "/dev/stdin", store, source=source)
+            expected = b"18\n18\n23\n26\n26\ntrue 12\ntrue true 1.0\n"
+            self.assertEqual(command(TERM_BIN, "run", store, "/lib/test").stdout, expected)
+            published = command("bin/v9", "compile", store, "/lib/", "--rwfunc-only").stdout.decode()
+            for function in ("_1", "_clamp", "_限定范围", "图形/_滚转", "skeleton/_forward", "surface/_triangulate"):
+                self.assertIn(f"/lib/{function}/cpu/", published)
+            self.assertEqual(command(TERM_BIN, "run", store, "/lib/test").stdout, expected)
 
 
 class TutorialOutputTest(unittest.TestCase):

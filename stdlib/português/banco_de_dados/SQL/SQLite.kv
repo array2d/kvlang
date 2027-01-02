@@ -1,0 +1,11 @@
+lib banco_de_dados/SQL/SQLite/ {
+    def executar(*[]char/utf32 #banco_de_dados, *[]char/utf32 #instrução, *[]bit... #parâmetros) -> (*int64 #linhas_afetadas) {
+        *linhas_afetadas = database/sql/sqlite/1(*banco_de_dados, *instrução, *parâmetros...)
+    }
+
+    def consultar(
+        *[]char/utf32 #banco_de_dados, *[]char/utf32 #instrução, *[]bit... #parâmetros
+    ) -> (*database/sql/Result/ #resultado) {
+        *resultado/ = database/sql/sqlite/2(*banco_de_dados, *instrução, *parâmetros...)
+    }
+}

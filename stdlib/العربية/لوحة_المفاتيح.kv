@@ -1,0 +1,13 @@
+lib لوحة_المفاتيح/ {
+    def مضغوط(/device/, *[]char/utf32 #مفتاح) -> (*bool #قيمة) {
+        *قيمة = keyboard/1(/device/, *مفتاح)
+    }
+
+    def ضغط_الآن(/device/, *[]char/utf32 #مفتاح) -> (*bool #قيمة) {
+        *قيمة = keyboard/2(/device/, *مفتاح)
+    }
+
+    def أفلت_الآن(/device/, *[]char/utf32 #مفتاح) -> (*bool #قيمة) {
+        *قيمة = keyboard/3(/device/, *مفتاح)
+    }
+}

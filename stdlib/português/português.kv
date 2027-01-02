@@ -1,0 +1,55 @@
+def limitar(*int64 #valor, *int64 #mínimo, *int64 #máximo) -> (*int64 #resultado) {
+    *resultado = 1(*valor, *mínimo, *máximo)
+}
+
+def limitar_decimal(*float64 #valor, *float64 #mínimo, *float64 #máximo) -> (*float64 #resultado) {
+    *resultado = 2(*valor, *mínimo, *máximo)
+}
+
+def máximo_divisor_comum(*int64 #primeiro, *int64 #segundo) -> (*int64 #resultado) {
+    *resultado = 3(*primeiro, *segundo)
+}
+
+def mínimo_múltiplo_comum(*int64 #primeiro, *int64 #segundo) -> (*int64 #resultado) {
+    *resultado = 4(*primeiro, *segundo)
+}
+
+def fatorial(*int64 #número) -> (*int64 #resultado) {
+    *resultado = 5(*número)
+}
+
+def raiz_quadrada_inteira(*int64 #número) -> (*int64 #resultado) {
+    *resultado = 6(*número)
+}
+
+def interpolar_linearmente(*float64 #início, *float64 #fim, *float64 #fração) -> (*float64 #resultado) {
+    *resultado = 7(*início, *fim, *fração)
+}
+
+def graus_para_radianos(*float64 #graus) -> (*float64 #radianos) {
+    *radianos = 8(*graus)
+}
+
+def radianos_para_graus(*float64 #radianos) -> (*float64 #graus) {
+    *graus = 9(*radianos)
+}
+
+def valor_de_pi() -> (*float64 #valor) {
+    *valor = 10()
+}
+
+def acrescentar(*int64 #valor) -> (*'[int64]'int64 #membros) {
+    11(*valor) -> (*membros/)
+}
+
+def de_matriz(*[]int64 #matriz) -> (*'[int64]'int64 #membros) {
+    *membros/ = 12(*matriz)
+}
+
+def imprimir(*[]bit... #valores) -> () {
+    13(*valores...)
+}
+
+def imprimir_linha(*[]bit... #valores) -> () {
+    14(*valores...)
+}

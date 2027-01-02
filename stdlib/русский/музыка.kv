@@ -1,0 +1,21 @@
+lib музыка/ {
+    def воспроизвести(*[]uint8 #волна) -> (/device/) {
+        /device/ = music/1(*волна)
+    }
+
+    def приостановить() -> (/device/) {
+        music/2() -> (/device/)
+    }
+
+    def возобновить() -> (/device/) {
+        music/3() -> (/device/)
+    }
+
+    def остановить() -> (/device/) {
+        music/4() -> (/device/)
+    }
+
+    def воспроизводится() -> (/device/, *bool #активно) {
+        music/5() -> (/device/, *активно)
+    }
+}

@@ -1,5 +1,5 @@
 lib flag/ {
-    def parse(*'[int64]'[]char/utf32 #arguments, *'[int64]'[]char/utf32 #definitions) -> (
+    def 1(*'[int64]'[]char/utf32 #arguments, *'[int64]'[]char/utf32 #definitions) -> (
         *'[int64]'[]char/utf32 #options, *'[int64]'[]char/utf32 #positional, *[]char/utf32 #diagnostic) {
         *options/ = {}
         *positional/ = {}
@@ -12,23 +12,23 @@ lib flag/ {
         while (index < count) {
             argument:[]char/utf32 = (*arguments)/{index}
             index = index + 1
-            if (positionalonly || !string/startswith(argument, "-") || string/eq(argument, "-")) {
+            if (positionalonly || !string/5(argument, "-") || string/1(argument, "-")) {
                 (*positional)/{position} = argument
                 position = position + 1
                 continue
             }
-            if (string/eq(argument, "--")) {
+            if (string/1(argument, "--")) {
                 positionalonly = true
                 continue
             }
-            (name:[]char/utf32, value:[]char/utf32, attached:bool) = string/cut(argument, "=")
+            (name:[]char/utf32, value:[]char/utf32, attached:bool) = string/24(argument, "=")
             valuedname:[]char/utf32 = name + "="
             option:int64 = 0
             requiresvalue:bool = false
             while (option < definitioncount) {
                 definition:[]char/utf32 = (*definitions)/{option}
-                requiresvalue = string/eq(definition, valuedname)
-                if (requiresvalue || string/eq(definition, name)) { break }
+                requiresvalue = string/1(definition, valuedname)
+                if (requiresvalue || string/1(definition, name)) { break }
                 option = option + 1
             }
             if (option == definitioncount) {

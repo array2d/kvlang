@@ -14,6 +14,7 @@ pub mod langtype;
 pub mod lower;
 pub mod parser;
 pub mod scanner;
+pub mod standard_library;
 pub mod symbol;
 
 pub use code::{

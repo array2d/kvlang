@@ -1,0 +1,26 @@
+lib 外部环境/编辑/ {
+    def 读取(*[]char/utf32 #路径, *int64 #第一项, *int64 #行数) -> (*[]char/utf32 #视图, *int64 #总计, *int64 #大小) {
+        (*视图, *总计, *大小) = networld/edit/1(*路径, *第一项, *行数)
+    }
+
+    def 提交修改(*[]char/utf32 #路径, *[]char/utf32 #文本) -> (*int64 #状态) {
+        *状态 = networld/edit/2(*路径, *文本)
+    }
+
+    def 写入(*[]char/utf32 #路径, *[]char/utf32 #文本) -> (*int64 #字节数, *int64 #状态) {
+        (*字节数, *状态) = networld/edit/3(*路径, *文本)
+    }
+
+    def 替换文本(
+        *[]char/utf32 #路径, *[]char/utf32 #旧文本, *[]char/utf32 #新文本, *int64 #预览
+    ) -> (*int64 #完成, *int64 #命中项, *int64 #状态) {
+        (*完成, *命中项, *状态) = networld/edit/4(*路径, *旧文本, *新文本, *预览)
+    }
+
+    def 批量替换(
+        *[]char/utf32 #路径, *'[int64]'[]char/utf32 #原文列表, *'[int64]'[]char/utf32 #新文本列表,
+        *int64 #预览
+    ) -> (*int64 #完成, *int64 #失败项, *int64 #状态) {
+        (*完成, *失败项, *状态) = networld/edit/5(*路径, *原文列表/, *新文本列表/, *预览)
+    }
+}

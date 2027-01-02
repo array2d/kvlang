@@ -1,0 +1,97 @@
+lib time/duration/ {
+    def nanos(*int64 #number) -> (*int64 #duration) {
+        *duration = time/duration/1(*number)
+    }
+
+    def millis(*int64 #number) -> (*int64 #duration) {
+        *duration = time/duration/2(*number)
+    }
+
+    def seconds(*int64 #number) -> (*int64 #duration) {
+        *duration = time/duration/3(*number)
+    }
+
+    def minutes(*int64 #number) -> (*int64 #duration) {
+        *duration = time/duration/4(*number)
+    }
+
+    def hours(*int64 #number) -> (*int64 #duration) {
+        *duration = time/duration/5(*number)
+    }
+
+    def days(*int64 #number) -> (*int64 #duration) {
+        *duration = time/duration/6(*number)
+    }
+
+    def as_nanos(*int64 #duration) -> (*int64 #number) {
+        *number = time/duration/7(*duration)
+    }
+
+    def as_millis(*int64 #duration) -> (*int64 #number) {
+        *number = time/duration/8(*duration)
+    }
+
+    def as_seconds(*int64 #duration) -> (*int64 #number) {
+        *number = time/duration/9(*duration)
+    }
+
+    def as_minutes(*int64 #duration) -> (*int64 #number) {
+        *number = time/duration/10(*duration)
+    }
+
+    def as_hours(*int64 #duration) -> (*int64 #number) {
+        *number = time/duration/11(*duration)
+    }
+
+    def as_days(*int64 #duration) -> (*int64 #number) {
+        *number = time/duration/12(*duration)
+    }
+
+    def add(*int64 #first, *int64 #second) -> (*int64 #result) {
+        *result = time/duration/13(*first, *second)
+    }
+
+    def sub(*int64 #first, *int64 #second) -> (*int64 #result) {
+        *result = time/duration/14(*first, *second)
+    }
+
+    def before(*int64 #first, *int64 #second) -> (*bool #result) {
+        *result = time/duration/15(*first, *second)
+    }
+
+    def after(*int64 #first, *int64 #second) -> (*bool #result) {
+        *result = time/duration/16(*first, *second)
+    }
+
+    def equal(*int64 #first, *int64 #second) -> (*bool #result) {
+        *result = time/duration/17(*first, *second)
+    }
+
+    def is_zero(*int64 #duration) -> (*bool #result) {
+        *result = time/duration/18(*duration)
+    }
+
+    def is_neg(*int64 #duration) -> (*bool #result) {
+        *result = time/duration/19(*duration)
+    }
+
+    def is_pos(*int64 #duration) -> (*bool #result) {
+        *result = time/duration/20(*duration)
+    }
+
+    def abs(*int64 #duration) -> (*int64 #result) {
+        *result = time/duration/21(*duration)
+    }
+
+    def max(*int64 #first, *int64 #second) -> (*int64 #result) {
+        *result = time/duration/22(*first, *second)
+    }
+
+    def min(*int64 #first, *int64 #second) -> (*int64 #result) {
+        *result = time/duration/23(*first, *second)
+    }
+
+    def clamp(*int64 #duration, *int64 #minimum, *int64 #maximum) -> (*int64 #result) {
+        *result = time/duration/24(*duration, *minimum, *maximum)
+    }
+}

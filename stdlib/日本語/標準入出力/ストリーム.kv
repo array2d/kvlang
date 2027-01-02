@@ -1,0 +1,13 @@
+lib 標準入出力/ストリーム/ {
+    def 一行読む() -> (*[]char/utf32 #行, *bool #行あり) {
+        (*行, *行あり) = stdio/stream/1()
+    }
+
+    def バイト列を読む(*int64 #上限) -> (*[]uint8 #データ) {
+        *データ = stdio/stream/2(*上限)
+    }
+
+    def 端末か(*int64 #記述子) -> (*bool #結果) {
+        *結果 = stdio/stream/3(*記述子)
+    }
+}

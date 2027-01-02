@@ -1,0 +1,31 @@
+lib Animation/ {
+    def abfedern(*float64 #Zeit, *float64 #Anfang, *float64 #Ende) -> (*float64 #Phase) {
+        *Phase = animation/1(*Zeit, *Anfang, *Ende)
+    }
+
+    def mischen(*float64 #Ziel, *float64 #Phase) -> (*float64 #Wert) {
+        animation/2(*Ziel, *Phase) -> (*Wert)
+    }
+
+    def Geste(*float64 #Sekunden, *float64 #Anfang, *float64 #Spitzenwert, *float64 #Ende) -> (*float64 #Stärke) {
+        *Stärke = animation/3(*Sekunden, *Anfang, *Spitzenwert, *Ende)
+    }
+
+    def Feder(
+        *float64 #Ziel, *float64 #Frequenz, *float64 #Dämpfung, *float64 #BilderProSekunde
+    ) -> (*float64 #nächstePosition, *float64 #Geschwindigkeit) {
+        animation/4(*Ziel, *Frequenz, *Dämpfung, *BilderProSekunde) -> (*nächstePosition, *Geschwindigkeit)
+    }
+
+    def PfadPrüfen(*[+]float64 #Bahn) -> () {
+        animation/5(*Bahn)
+    }
+
+    def Koordinate(*[+]float64 #Bahn, *int64 #Abschnitt, *int64 #Achse, *float64 #Phase) -> (*float64 #Wert) {
+        *Wert = animation/6(*Bahn, *Abschnitt, *Achse, *Phase)
+    }
+
+    def Position(*[+]float64 #Bahn, *float64 #Sekunden, *float64 #Intervall) -> (*float64 #x, *float64 #y, *float64 #z) {
+        (*x, *y, *z) = animation/7(*Bahn, *Sekunden, *Intervall)
+    }
+}

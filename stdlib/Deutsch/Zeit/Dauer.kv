@@ -1,0 +1,97 @@
+lib Zeit/Dauer/ {
+    def Nanosekunden(*int64 #Zahl) -> (*int64 #Dauer) {
+        *Dauer = time/duration/1(*Zahl)
+    }
+
+    def Millisekunden(*int64 #Zahl) -> (*int64 #Dauer) {
+        *Dauer = time/duration/2(*Zahl)
+    }
+
+    def Sekunden(*int64 #Zahl) -> (*int64 #Dauer) {
+        *Dauer = time/duration/3(*Zahl)
+    }
+
+    def Minuten(*int64 #Zahl) -> (*int64 #Dauer) {
+        *Dauer = time/duration/4(*Zahl)
+    }
+
+    def Stunden(*int64 #Zahl) -> (*int64 #Dauer) {
+        *Dauer = time/duration/5(*Zahl)
+    }
+
+    def Tage(*int64 #Zahl) -> (*int64 #Dauer) {
+        *Dauer = time/duration/6(*Zahl)
+    }
+
+    def inNanosekunden(*int64 #Dauer) -> (*int64 #Zahl) {
+        *Zahl = time/duration/7(*Dauer)
+    }
+
+    def inMillisekunden(*int64 #Dauer) -> (*int64 #Zahl) {
+        *Zahl = time/duration/8(*Dauer)
+    }
+
+    def inSekunden(*int64 #Dauer) -> (*int64 #Zahl) {
+        *Zahl = time/duration/9(*Dauer)
+    }
+
+    def inMinuten(*int64 #Dauer) -> (*int64 #Zahl) {
+        *Zahl = time/duration/10(*Dauer)
+    }
+
+    def inStunden(*int64 #Dauer) -> (*int64 #Zahl) {
+        *Zahl = time/duration/11(*Dauer)
+    }
+
+    def inTagen(*int64 #Dauer) -> (*int64 #Zahl) {
+        *Zahl = time/duration/12(*Dauer)
+    }
+
+    def addieren(*int64 #erstes, *int64 #zweites) -> (*int64 #Ergebnis) {
+        *Ergebnis = time/duration/13(*erstes, *zweites)
+    }
+
+    def subtrahieren(*int64 #erstes, *int64 #zweites) -> (*int64 #Ergebnis) {
+        *Ergebnis = time/duration/14(*erstes, *zweites)
+    }
+
+    def kürzerAls(*int64 #erstes, *int64 #zweites) -> (*bool #Ergebnis) {
+        *Ergebnis = time/duration/15(*erstes, *zweites)
+    }
+
+    def längerAls(*int64 #erstes, *int64 #zweites) -> (*bool #Ergebnis) {
+        *Ergebnis = time/duration/16(*erstes, *zweites)
+    }
+
+    def gleich(*int64 #erstes, *int64 #zweites) -> (*bool #Ergebnis) {
+        *Ergebnis = time/duration/17(*erstes, *zweites)
+    }
+
+    def istNull(*int64 #Dauer) -> (*bool #Ergebnis) {
+        *Ergebnis = time/duration/18(*Dauer)
+    }
+
+    def istNegativ(*int64 #Dauer) -> (*bool #Ergebnis) {
+        *Ergebnis = time/duration/19(*Dauer)
+    }
+
+    def istPositiv(*int64 #Dauer) -> (*bool #Ergebnis) {
+        *Ergebnis = time/duration/20(*Dauer)
+    }
+
+    def Betrag(*int64 #Dauer) -> (*int64 #Ergebnis) {
+        *Ergebnis = time/duration/21(*Dauer)
+    }
+
+    def Maximum(*int64 #erstes, *int64 #zweites) -> (*int64 #Ergebnis) {
+        *Ergebnis = time/duration/22(*erstes, *zweites)
+    }
+
+    def Minimum(*int64 #erstes, *int64 #zweites) -> (*int64 #Ergebnis) {
+        *Ergebnis = time/duration/23(*erstes, *zweites)
+    }
+
+    def begrenzen(*int64 #Dauer, *int64 #Minimum, *int64 #Maximum) -> (*int64 #Ergebnis) {
+        *Ergebnis = time/duration/24(*Dauer, *Minimum, *Maximum)
+    }
+}

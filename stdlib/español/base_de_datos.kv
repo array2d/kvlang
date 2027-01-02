@@ -1,0 +1,27 @@
+lib base_de_datos/ {
+    def insertar(*[]char/utf32 #clave, *int64 #valor) -> (*database/Int64Table/ #tabla, *bool #insertado) {
+        database/1(*clave, *valor) -> (*tabla/, *insertado)
+    }
+
+    def consultar(*database/Int64Table/ #tabla, *[]char/utf32 #clave) -> (*int64 #valor, *bool #encontrado) {
+        (*valor, *encontrado) = database/2(*tabla/, *clave)
+    }
+
+    def se_puede_sumar(*int64 #total, *int64 #incremento) -> (*bool #válido) {
+        *válido = database/3(*total, *incremento)
+    }
+
+    def sumar_por_clave(*[]char/utf32 #clave, *int64 #incremento) -> (*database/Int64Table/ #tabla, *bool #aceptado) {
+        database/4(*clave, *incremento) -> (*tabla/, *aceptado)
+    }
+
+    def seleccionar_desde(*database/Int64Table/ #tabla, *int64 #mínimo) -> (*'[int64]'int64 #filas) {
+        *filas/ = database/5(*tabla/, *mínimo)
+    }
+
+    def unión_interna(
+        *database/Int64Table/ #izquierda, *database/Int64Table/ #derecha, *'[int64]'int64 #filas
+    ) -> (*'int64'int64 #coincidencias) {
+        *coincidencias/ = database/6(*izquierda/, *derecha/, *filas/)
+    }
+}

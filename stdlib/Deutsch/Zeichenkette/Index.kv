@@ -1,0 +1,9 @@
+lib Zeichenkette/Index/ {
+    def suchen(*string/index/Index/ #Index, *[]char/utf32 #Text) -> (*int64 #Position) {
+        *Position = string/index/1(*Index/, *Text)
+    }
+
+    def einfügen(*[]char/utf32 #Text) -> (*string/index/Index/ #Index, *int64 #Position, *bool #eingefügt) {
+        string/index/2(*Text) -> (*Index/, *Position, *eingefügt)
+    }
+}

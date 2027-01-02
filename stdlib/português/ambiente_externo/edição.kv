@@ -1,0 +1,26 @@
+lib ambiente_externo/edição/ {
+    def ler(*[]char/utf32 #caminho, *int64 #primeiro, *int64 #linhas) -> (*[]char/utf32 #vista, *int64 #total, *int64 #tamanho) {
+        (*vista, *total, *tamanho) = networld/edit/1(*caminho, *primeiro, *linhas)
+    }
+
+    def confirmar_alterações(*[]char/utf32 #caminho, *[]char/utf32 #texto) -> (*int64 #estado) {
+        *estado = networld/edit/2(*caminho, *texto)
+    }
+
+    def escrever(*[]char/utf32 #caminho, *[]char/utf32 #texto) -> (*int64 #bytes, *int64 #estado) {
+        (*bytes, *estado) = networld/edit/3(*caminho, *texto)
+    }
+
+    def substituir_texto(
+        *[]char/utf32 #caminho, *[]char/utf32 #anterior, *[]char/utf32 #novo, *int64 #prévia
+    ) -> (*int64 #concluído, *int64 #ocorrências, *int64 #estado) {
+        (*concluído, *ocorrências, *estado) = networld/edit/4(*caminho, *anterior, *novo, *prévia)
+    }
+
+    def substituir_vários(
+        *[]char/utf32 #caminho, *'[int64]'[]char/utf32 #textos_anteriores,
+        *'[int64]'[]char/utf32 #textos_novos, *int64 #prévia
+    ) -> (*int64 #concluído, *int64 #falha, *int64 #estado) {
+        (*concluído, *falha, *estado) = networld/edit/5(*caminho, *textos_anteriores/, *textos_novos/, *prévia)
+    }
+}
