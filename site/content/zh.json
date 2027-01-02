@@ -179,8 +179,8 @@
       {
         "featureClass": "feature signature",
         "title": "写出结果与原地更新",
-        "body": "签名里的 <code>#total</code> 是参数注释名。函数体用 <code>*total</code> 访问调用方的原键。布局器将 <code>total</code> 推导为 <code>RW</code>，每条正常返回路径都读取并写入该键。",
-        "code": "lib main/ {\n    def add(*int64 #a, *int64 #b) -> (*int64 #c) {\n        *c = *a + *b\n    }\n\n    def add_to(*int64 #delta) -> (*int64 #total) {\n        *total = *total + *delta\n    }\n}",
+        "body": "<code>main/add</code> 只写结果，用 <code>=</code> 绑定 <code>total</code>。<code>main/add_to</code> 读取并更新同一个键，用 <code>-></code> 绑定。<code>println</code> 没有写参，直接调用。程序输出 <code>15</code>。",
+        "code": "lib main/ {\n    def add(\n        *int64 #a, *int64 #b\n    ) -> (*int64 #c) {\n        *c = *a + *b\n    }\n\n    def add_to(\n        *int64 #delta\n    ) -> (*int64 #total) {\n        *total = *total + *delta\n    }\n}\n\ndef test() -> () {\n    total:int64 = main/add(7, 3)\n    main/add_to(5) -> (total)\n    println(total)\n}",
         "source": "README.md",
         "language": "kvlang"
       },
