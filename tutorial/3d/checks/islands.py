@@ -130,7 +130,8 @@ def check_window(store, expected_renderer):
     paused = command(*run, "--pauseafterinstructions=1", "/lib/parked", failure=True)
     assert b"[active-window]" in paused.stderr, paused.stderr
     invalid = command(*run, "/lib/badkey", failure=True)
-    assert b"/lib/keyboard/down/" in invalid.stderr, invalid.stderr
+    assert b"/lib/keyboard/1/.text/[1,0]" in invalid.stderr, invalid.stderr
+    assert os.strerror(errno.EINVAL).encode() in invalid.stderr, invalid.stderr
     identifier = int(command(*run, "/lib/show").stdout)
     for failure in (paused, invalid):
         previous = int(re.search(rb"vid=(\d+)", failure.stderr)[1])
