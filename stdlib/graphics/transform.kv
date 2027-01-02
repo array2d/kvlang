@@ -9,4 +9,17 @@ lib graphics/ {
             0.0, 0.0, 0.0, 1.0
         )
     }
+
+    def roll(*float64 #angle) -> (*[4,4]float64 #matrix) {
+        cosine:float64 = math/_cos(*angle)
+        sine:float64 = math/_sin(*angle)
+        row:int64 = 0
+        while (row < 4) {
+            right:float64 = (*matrix)[row,0]
+            up:float64 = (*matrix)[row,1]
+            (*matrix)[row,0] = right × cosine + up × sine
+            (*matrix)[row,1] = up × cosine - right × sine
+            row = row + 1
+        }
+    }
 }

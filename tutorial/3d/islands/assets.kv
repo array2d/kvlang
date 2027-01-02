@@ -6,13 +6,10 @@ lib islands/ {
         knot:int64 = 0
         halo:int64 = 0
         overlay:int64 = 0
-        idle:int64 = 0
-        running:int64 = 0
-        jumping:int64 = 0
-        cheering:int64 = 0
-        idlerate:float64 = 0.0
-        runningrate:float64 = 0.0
-        cheeringrate:float64 = 0.0
+        idle/:graphics/Clip/ = {}
+        running/:graphics/Clip/ = {}
+        jumping/:graphics/Clip/ = {}
+        cheering/:graphics/Clip/ = {}
     }
 
     def load(/device/) -> (*islands/Scene/ #scene) {
@@ -21,22 +18,22 @@ lib islands/ {
         (*scene)/terrain = graphics/model(/device/, landscape/, "tutorial/3d/islands/models/landscape.glb")
         (*scene)/sails = graphics/model(/device/, landscape/, "tutorial/3d/islands/models/sails.glb")
         knight:[]uint8 = networld/fs/readbytes("tutorial/3d/islands/models/knight.glb")
-        ((*scene)/idle, (*scene)/idlerate) = graphics/clip(/device/, landscape/, knight, "Idle", 24)
-        ((*scene)/running, (*scene)/runningrate) = graphics/clip(/device/, landscape/, knight, "Running_A", 24)
-        ((*scene)/jumping, jumpingrate:float64) = graphics/clip(/device/, landscape/, knight, "Jump_Idle", 1)
-        ((*scene)/cheering, (*scene)/cheeringrate) = graphics/clip(/device/, landscape/, knight, "Cheer", 40)
+        (*scene)/idle/ = graphics/clip(/device/, landscape/, knight, "Idle", 24)
+        (*scene)/running/ = graphics/clip(/device/, landscape/, knight, "Running_A", 24)
+        (*scene)/jumping/ = graphics/clip(/device/, landscape/, knight, "Jump_Idle", 1)
+        (*scene)/cheering/ = graphics/clip(/device/, landscape/, knight, "Cheer", 40)
 
         screen:[3,3]float32 = surface/fullscreen()
         sky/:graphics/Material/ = graphics/material("tutorial/3d/islands/shaders/sky.vert", "tutorial/3d/islands/shaders/sky.frag")
-        (*scene)/sky = opengl/_upload(/device/, screen, sky/vertex, sky/fragment, _)
+        (*scene)/sky = graphics/upload(/device/, sky/, screen, _)
         grid:[3]float32 = [128.0, 32.0, 0.32]
         path:[24576,3]float32 = surface/grid(grid)
         knot/:graphics/Material/ = graphics/material("tutorial/3d/islands/shaders/signal.vert", "tutorial/3d/islands/shaders/signal.frag")
-        (*scene)/knot = opengl/_upload(/device/, path, knot/vertex, knot/fragment, _)
+        (*scene)/knot = graphics/upload(/device/, knot/, path, _)
         halo/:graphics/Material/ = graphics/material("tutorial/3d/islands/shaders/halo.vert", "tutorial/3d/islands/shaders/halo.frag")
-        (*scene)/halo = opengl/_upload(/device/, screen, halo/vertex, halo/fragment, _)
+        (*scene)/halo = graphics/upload(/device/, halo/, screen, _)
         overlay/:graphics/Material/ = graphics/material("tutorial/3d/islands/shaders/overlay.vert", "tutorial/3d/islands/shaders/overlay.frag")
         interface:[]uint8 = networld/fs/readbytes("tutorial/3d/islands/textures/interface.png")
-        (*scene)/overlay = opengl/_upload(/device/, screen, overlay/vertex, overlay/fragment, interface)
+        (*scene)/overlay = graphics/upload(/device/, overlay/, screen, interface)
     }
 }

@@ -63,6 +63,19 @@ def smallgrid() -> () {
     model:[4,4]float64 = graphics/placement(4.0, 5.0, 6.0, 0.0, 2.0)
     _assert(model[0,0] == 2.0 && model[0,3] == 4.0 && model[1,3] == 5.0 && model[2,3] == 6.0)
 }
+def quotientgrid() -> () {
+    dimensions:[3]float32 = [10.0, 7.0, 0.25]
+    vertices:[420,3]float32 = surface/grid(dimensions)
+    _assert(vertices[416,0] == 1.0 && vertices[416,1] == 1.0)
+    _assert(vertices[216,0] == 0.5 && vertices[216,0] == vertices[175,0])
+    _assert(vertices[216,1] == vertices[215,1] && vertices[216,2] == 0.25)
+}
+def rolledmodel() -> () {
+    model:[4,4]float64 = graphics/placement(1.0, 2.0, 3.0, 0.0, 2.0)
+    model = graphics/roll(1.5707963267948966)
+    _assert(model[0,1] == -2.0 && model[1,0] == 2.0 && model[2,2] == 2.0)
+    _assert(model[0,3] == 1.0 && model[1,3] == 2.0 && model[2,3] == 3.0)
+}
 def fractionalgrid() -> () {
     dimensions:[3]float32 = [2.0, 1.5, 0.125]
     vertices:[12,3]float32 = surface/grid(dimensions)
@@ -78,7 +91,8 @@ def invalidlens() -> () {
 
 
 def check_geometry(store):
-    command(PROGRAM, "run", store, "/lib/smallgrid")
+    for entry in ("smallgrid", "quotientgrid", "rolledmodel"):
+        command(PROGRAM, "run", store, "/lib/" + entry)
     for entry in ("fractionalgrid", "emptygrid", "invalidlens"):
         failure = command(PROGRAM, "run", store, "/lib/" + entry, failure=True)
         assert b"assert" in failure.stderr.lower(), failure.stderr
@@ -317,6 +331,27 @@ def prepare_game(store):
     for name in ("lighting", "assets", "controls", "draw", "play"):
         command("bin/kvlanglayout", DIRECTORY / "islands" / f"{name}.kv", store)
     command("bin/kvlanglayout", "/dev/stdin", store, source="""
+def selectmotion() -> () {
+    scene/:islands/Scene/ = {
+        idle/={mesh=1 samples=7 frequency=4.0}
+        running/={mesh=2 samples=5 frequency=6.0}
+        jumping/={mesh=3 samples=1 frequency=2.0}
+        cheering/={mesh=4 samples=3 frequency=8.0}
+    }
+    player/:islands/Player/ = {time=2.25 angle=1.0 heading=2.0}
+    (mesh:int64, frame:int64, angle:float64) = islands/pose(scene/, player/)
+    _assert(mesh == 1 && frame == 2 && angle == 1.0)
+    player/running = true
+    (mesh, frame, angle) = islands/pose(scene/, player/)
+    _assert(mesh == 2 && frame == 3 && angle == 1.0)
+    player/y = 0.25
+    (mesh, frame, angle) = islands/pose(scene/, player/)
+    _assert(mesh == 3 && frame == 0 && angle == 1.0)
+    player/score = 3
+    player/collected = 1.75
+    (mesh, frame, angle) = islands/pose(scene/, player/)
+    _assert(mesh == 4 && frame == 1 && angle == 2.0)
+}
 def race() -> () {
     player/:islands/Player/ = {x=2.0, z=-26.5, score=2}
     player/ = islands/advance(0.02, 0.0, 1.0, true)
@@ -445,6 +480,7 @@ def cyclic() -> () {
 
 
 def check_game(store):
+    command(PROGRAM, "run", store, "/lib/selectmotion")
     command(PROGRAM, "run", store, "/lib/race")
     command(PROGRAM, "call", store, "/lib/sampleknight", "--write=/frames", "--write=/skin")
     vertices, texture = read(store, "/frames", "/skin")
@@ -460,7 +496,7 @@ def check_game(store):
     command(PROGRAM, "run", store, "/lib/malformed", failure=True)
     result = command(PROGRAM, "run", store, "/lib/excessiveframes", failure=True)
     assert os.strerror(errno.EOVERFLOW).encode() in result.stderr, result.stderr
-    print("PASS glTF animation and texture, invalid assets, jump, checkpoint and finish")
+    print("PASS glTF clips, independent sample counts, texture, invalid assets, jump, checkpoint and finish")
 
 
 def check_music(store, temporary):
@@ -651,6 +687,7 @@ def main():
             compile_functions(store)
             check_geometry(store)
             assert poses == check_skeleton(store)
+            check_game(store)
             print("PASS 3D layout, GLSL and v9 compilation and CUDA declaration")
             return
         frames = draw(store, options.expect_renderer, "interpreter")

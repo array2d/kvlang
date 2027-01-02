@@ -52,7 +52,17 @@ bash tutorial/3d/islands/play.sh
 
 ## 从模型到 KVSpace
 
-[资源加载](assets.kv)使用 [gltf 库](../../../stdlib/graphics/gltf.kv)和[解码读写码](../../../rwkernel/gltf/_decode.c)。`gltf/load` 读取静态模型。`networld/fs/readbytes` 只读一次角色文件，[graphics/clip](../../../stdlib/graphics/render.kv) 调用 `gltf/animation` 按动画名采样并上传顶点。顶点、PNG 字节和动画时长分别写入调用方的键。
+[资源加载](assets.kv)使用 [gltf 库](../../../stdlib/graphics/gltf.kv)和[解码读写码](../../../rwkernel/gltf/_decode.c)。`gltf/load` 读取静态模型。`networld/fs/readbytes` 只读一次角色文件，[graphics/clip](../../../stdlib/graphics/mesh.kv) 调用 `gltf/animation` 按动画名采样并上传顶点。网格编号、样本数和每秒采样数一起保存在 `graphics/Clip/`。同一个角色可以有任意多个片段，各自选择采样密度。
+
+```kv
+(*scene)/running/ = graphics/clip(/device/, landscape/, knight, "Running_A", 24)
+```
+
+在[绘制时](draw.kv)把动作片段和经过的秒数传给 `graphics/loopframe`，得到同一网格的编号和帧号。调整采样密度只需要改加载语句。阴影和颜色使用同一次取帧的结果。
+
+```kv
+(*character, *frame) = graphics/loopframe((*scene)/running/, (*player)/time)
+```
 
 支持自包含的 glTF 2.0 二进制文件（GLB）、三角网格、基色、单张嵌入式 PNG、节点变换和每顶点四个关节权重。动画支持 LINEAR 和 STEP。外部文件引用、多张基色贴图、形变目标和 Draco 压缩不在当前范围内。
 

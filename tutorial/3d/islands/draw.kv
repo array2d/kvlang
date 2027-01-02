@@ -1,21 +1,20 @@
 lib islands/ {
     def pose(*islands/Scene/ #scene, *islands/Player/ #player) -> (*int64 #character, *int64 #frame, *float64 #heading) {
         *heading = (*player)/angle
-        *character = (*scene)/idle
-        *frame = _int64((*player)/time × (*scene)/idlerate) % 24
-        if ((*player)/running) {
-            *character = (*scene)/running
-            *frame = _int64((*player)/time × (*scene)/runningrate) % 24
-        }
-        if ((*player)/y != 0.0) {
-            *character = (*scene)/jumping
-            *frame = 0
-        }
         if ((*player)/score == 3) {
             *heading = (*player)/heading
-            *character = (*scene)/cheering
-            *frame = _int64(((*player)/time - (*player)/collected) × (*scene)/cheeringrate) % 40
+            (*character, *frame) = graphics/loopframe((*scene)/cheering/, (*player)/time - (*player)/collected)
+            return
         }
+        if ((*player)/y != 0.0) {
+            (*character, *frame) = graphics/loopframe((*scene)/jumping/, (*player)/time)
+            return
+        }
+        if ((*player)/running) {
+            (*character, *frame) = graphics/loopframe((*scene)/running/, (*player)/time)
+            return
+        }
+        (*character, *frame) = graphics/loopframe((*scene)/idle/, (*player)/time)
     }
 
     def beacon(/device/, *islands/Scene/ #scene, *islands/Player/ #player, *[4,4]float64 #camera, *float64 #age) -> () {
@@ -39,16 +38,10 @@ lib islands/ {
 
     def windmill(*float64 #seconds) -> (*[4,4]float64 #matrix) {
         yaw:float64 = -0.7
-        right:float64 = math/_cos(yaw)
-        front:float64 = math/_sin(yaw)
-        horizontal:float64 = 4.45 × math/_cos(*seconds × 0.68)
-        vertical:float64 = 4.45 × math/_sin(*seconds × 0.68)
-        *matrix = ndarray/_fill(
-            right × horizontal, -right × vertical, front × 4.45, 5.6 + front × 1.478,
-            vertical, horizontal, 0.0, 4.259,
-            -front × horizontal, front × vertical, right × 4.45, 4.5 + right × 1.478,
-            0.0, 0.0, 0.0, 1.0
-        )
+        x:float64 = 5.6 + math/_sin(yaw) × 1.478
+        z:float64 = 4.5 + math/_cos(yaw) × 1.478
+        *matrix = graphics/placement(x, 4.259, z, yaw, 4.45)
+        *matrix = graphics/roll(*seconds × 0.68)
     }
 
     def draw(/device/, *islands/Scene/ #scene, *islands/Player/ #player, *float64 #aspect) -> () {
