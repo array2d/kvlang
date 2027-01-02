@@ -1,3 +1,4 @@
+import { depthProbe } from "./depth";
 import { turntable } from "./turntable";
 
 type Translation = { en: string; zh: string };
@@ -8,6 +9,7 @@ type Preview = {
   title?: Translation;
   description?: Translation;
   image?: string;
+  depth?: string;
   turntable?: number;
   video?: string;
   output?: string;
@@ -109,7 +111,13 @@ export function showPreview(file: {path: string; preview: Preview}) {
     const image = document.createElement("img");
     image.src = data.image!;
     image.alt = title.textContent || file.path;
-    display.append(image);
+    if (data.depth) {
+      const panel = document.createElement("div");
+      panel.className = "probe";
+      panel.dataset.depth = display.dataset.depth;
+      display.append(panel);
+      depthProbe(panel, image, data.depth);
+    } else display.append(image);
   } else if (kind !== "pending" && kind !== "library") {
     const terminal = document.createElement("pre");
     terminal.textContent = data[kind]!;

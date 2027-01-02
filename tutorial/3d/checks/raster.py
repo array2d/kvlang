@@ -41,6 +41,10 @@ def overflow(*[3]float32 #color) -> (*[4]float32 #pixel) on gpu {
 
 def prepare_geometry(store):
     command("bin/kvlanglayout", "/dev/stdin", store, source="""
+def orders() -> (*bool #forward, *bool #reverse) {
+    *forward = false
+    *reverse = true
+}
 def smallgrid() -> () {
     dimensions:[3]float32 = [2.0, 4.0, 0.125]
     vertices:[48,3]float32 = surface/grid(dimensions)
@@ -108,8 +112,19 @@ def draw(store, expected, mode):
     assert overlap.size == (320, 240)
     assert overlap.getpixel((140, 120)) == (255, 64, 32, 255)
     assert overlap.getpixel((210, 120)) == (32, 159, 223, 255)
-    print(f"PASS {renderer} ({mode}) projection, interpolation and depth order")
-    return result
+    command(PROGRAM, "call", store, "/lib/orders", "--write=/forward", "--write=/reverse")
+    buffers = []
+    for order in ("forward", "reverse"):
+        command(PROGRAM, "call", store, "/lib/raster/overlap", "--read=/simple/", "--read=/" + order,
+                "--write=/frame/color", "--write=/frame/depth", "--write=/frame/renderer")
+        color, distances = read(store, "/frame/color", "/frame/depth")
+        assert color == overlap.tobytes()
+        assert len(distances) == 320 * 240 * 4
+        assert set(memoryview(distances).cast("f")) == {0.5625, 0.84375, 1.0}
+        buffers.append(distances)
+    assert buffers[0] == buffers[1]
+    print(f"PASS {renderer} ({mode}) projection, interpolation and draw order at all 76,800 pixels")
+    return *result, buffers[0]
 
 
 def resume(store, temporary, triangle):
@@ -212,4 +227,4 @@ def verify(store, temporary, options):
     assert frames == draw(store, options.expect_renderer, "v9"), "v9 changed the raster output"
     resume(store, temporary, frames[0])
     check_formats(store, temporary)
-    save(options.output_directory, {"triangle.png": frames[0], "depth.png": frames[1]})
+    save(options.output_directory, {"triangle.png": frames[0], "depth.png": frames[1], "depth.float32": frames[2]})

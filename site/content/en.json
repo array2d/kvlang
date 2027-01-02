@@ -576,6 +576,7 @@
     "unavailable": "This source file has no recorded output yet.",
     "open": "Open",
     "entry": "View entry point",
+    "depth": "Depth map",
     "chapters": "Shots",
     "wrap": "Wrap",
     "clear": "Clear search"

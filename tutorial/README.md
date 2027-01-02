@@ -105,7 +105,9 @@ bin/kvlang run "$store" /lib/player/listen soundtrack.wav
 
 ## 三维图形与渲染
 
-[三维教程](3d/)从第一个三角形和着色器开始，介绍颜色、深度和曲面，再进入[三叶结群岛](3d/islands/)。[骨架示例](3d/animation/skeleton.kv)将同一段动作映射到不同的关节拓扑。[满城星火](3d/choreography/)可从零开始渲染。[星光独舞](3d/starlight/)展示如何把已有动作与镜头、衣料和表情组合成一段影片。
+[三维教程](3d/)从第一个三角形开始。点选[重叠的三角形](https://kvlang.com/zh/tutorial/#/3d/raster/depth.kv)检查每个像素的深度，拖动[三叶结](https://kvlang.com/zh/tutorial/#/3d/trefoil/orbit.kv)观察不同角度的高光。在桌面执行 `bash tutorial/3d/trefoil/view.sh` 体验自由旋转，再进入[三叶结群岛](3d/islands/)。
+
+[骨架示例](3d/animation/skeleton.kv)将同一段动作映射到不同的关节拓扑。[满城星火](3d/choreography/)可从零开始渲染。[星光独舞](3d/starlight/)展示如何把已有动作与镜头、衣料和表情组合成一段影片。
 
 ## CPU 入门
 

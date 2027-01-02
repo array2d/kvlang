@@ -26,7 +26,7 @@ export function tutorialPreviews(examples, root, assets) {
     const extension = extname(file);
     const path = relative(root, file).split(sep).join("/");
     const name = path.slice(0, -extension.length);
-    if (![".png", ".jpg", ".webp", ".mp4", ".txt", ".json"].includes(extension)) continue;
+    if (![".png", ".jpg", ".webp", ".mp4", ".float32", ".txt", ".json"].includes(extension)) continue;
     if (!previews.has(name) && !examples.some(([path]) => path.startsWith(name + "/"))) {
       throw new Error("No tutorial for " + path);
     }
@@ -52,7 +52,7 @@ export function tutorialPreviews(examples, root, assets) {
     } else if (extension === ".txt") {
       preview.output = readFileSync(file, "utf8").trimEnd();
     } else {
-      const kind = extension === ".mp4" ? "video" : "image";
+      const kind = extension === ".mp4" ? "video" : extension === ".float32" ? "depth" : "image";
       if (preview[kind]) throw new Error("Duplicate " + kind + " for " + name);
       preview[kind] = "/tutorial/" + path.split("/").map(encodeURIComponent).join("/");
     }

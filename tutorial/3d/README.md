@@ -65,6 +65,8 @@ print(image/_encodepng(color))
 
 OpenGL 负责绘制。驱动在 macOS 的 CGL 或 Linux 的 EGL 上下文中编译 GLSL 3.30。每次调用结束时释放上下文。颜色写入 `[高,宽,4]uint8`，按红、绿、蓝、透明度排列。深度写入 `[高,宽]float32`。直接调用读写码时，深度和设备名可以用 `_` 省略。[image/_encodepng](../../rwkernel/image/_encodepng.c) 将三通道或四通道颜色数组编码为 `[]uint8`。
 
+[深度示例](raster/depth.kv)可交换前后两个三角形的绘制顺序。用 `python3 -B tutorial/3d/test.py --scene raster --output-directory build/frames` 导出颜色和深度。`depth.float32` 是从 KVSpace 原键读出的 240 行、320 列单精度数，左上角是第 0 行第 0 列。教程页可逐点检查，近处为 0.5625，远处为 0.84375，空白处为 1。
+
 ## 用 KVLang 编写第一个着色器
 
 [基础着色器](raster/shader.kv)只有两个函数。`raster/vertex` 将三维点乘以投影矩阵，传递每个顶点的颜色。`raster/fragment` 获得插值后的颜色，写出不透明的像素。沿用上一段的存储和三角形，用两份独立的材质绘制同一帧。

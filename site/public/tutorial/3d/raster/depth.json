@@ -4,7 +4,7 @@
     "en": "Depth test"
   },
   "description": {
-    "zh": "两个三角形重叠时，深度测试决定交叠处能看到哪一个。",
-    "en": "Where the two triangles overlap, the depth test determines which one is visible."
+    "zh": "移动指针、点按或使用方向键读取 depth[行,列]。切换到深度图，越近的像素越亮。交换绘制顺序也能得到相同的图像和深度。",
+    "en": "Point, tap or use arrow keys to inspect depth[row,column]. Nearer pixels are brighter in the depth map. Reversing draw order leaves both buffers unchanged."
   }
 }

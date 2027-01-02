@@ -53,6 +53,10 @@ aside { border-right: 1px solid var(--border); display: flex; flex-direction: co
 #display:not(:empty), #description, #chapters { margin: 16px; }
 #display video, #display img { display: block; width: 100%; max-height: 50vh; border-radius: 8px; object-fit: contain; background: #101320; }
 #display video { aspect-ratio: auto 2 / 1; }
+.probe canvas { display: block; width: 100%; background: #101320; cursor: crosshair; image-rendering: pixelated; }
+.probe label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 12px; font-size: 13px; cursor: pointer; }
+.probe input { margin: 0; accent-color: var(--accent); }
+.probe output { margin-left: auto; font: 12px ui-monospace, SFMono-Regular, Consolas, monospace; }
 .turntable { width: min(100%, 48dvh); margin: auto; aspect-ratio: 1; border-radius: 8px; background-color: #101320; touch-action: pan-y; cursor: grab; }
 .turntable:active { cursor: grabbing; }
 .turntable + label { display: flex; align-items: center; gap: 12px; padding: 12px 3px 0; }
