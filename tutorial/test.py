@@ -446,6 +446,21 @@ def _write_benchmark_csv(rows: list[dict[str, str]]) -> None:
 
 
 class StandardLibraryTest(unittest.TestCase):
+    def test_homepage_order_programs(self):
+        from tutorial.support.commands import command
+
+        entries = ("check_orders", "验收订单", "vérifier_les_commandes", "проверить_заказы")
+        examples = re.findall(r"```kv\n(.*?)\n```", (ROOT / "README.md").read_text(), re.DOTALL)
+        with tempfile.TemporaryDirectory() as directory:
+            store = f"shm://{directory}/library"
+            command("bin/rwkernellayout", store, "clang", *sorted((ROOT / "rwkernel").rglob("_*.c")))
+            command(LAYOUT_BIN, "stdlib/stdio/print.kv", store)
+            command(LAYOUT_BIN, "stdlib/print.kv", store, "--language=English,中文,français,русский")
+            for entry in entries:
+                source, = (block for block in examples if f"def {entry}()" in block)
+                command(LAYOUT_BIN, "/dev/stdin", store, source=source)
+                self.assertEqual(command(TERM_BIN, "run", store, "/lib/" + entry).stdout, b"2\n")
+
     def test_languages_share_numbered_implementations(self):
         from tutorial.support.commands import command
 

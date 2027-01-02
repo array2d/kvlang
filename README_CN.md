@@ -58,7 +58,7 @@ def 处理订单(*int64 #初始库存, *[]int64 #订单) -> (*int64 #剩余库�
     库存:int64 = *初始库存
     for (数量 in *订单) {
         _assert(数量 > 0)
-        库存 = 发货(数量)
+        发货(数量) -> (库存)
     }
     *剩余库存 = 库存
 }
@@ -86,7 +86,7 @@ def process_orders(*int64 #initial_stock, *[]int64 #orders) -> (*int64 #remainin
     stock:int64 = *initial_stock
     for (quantity in *orders) {
         _assert(quantity > 0)
-        stock = ship(quantity)
+        ship(quantity) -> (stock)
     }
     *remaining_stock = stock
 }
@@ -116,7 +116,7 @@ def traiter_les_commandes(*int64 #stock_initial, *[]int64 #commandes) -> (*int64
     stock:int64 = *stock_initial
     for (quantité in *commandes) {
         _assert(quantité > 0)
-        stock = expédier(quantité)
+        expédier(quantité) -> (stock)
     }
     *stock_restant = stock
 }
@@ -146,7 +146,7 @@ def обработать_заказы(*int64 #начальный_запас, *[]
     запас:int64 = *начальный_запас
     for (количество in *заказы) {
         _assert(количество > 0)
-        запас = отгрузить(количество)
+        отгрузить(количество) -> (запас)
     }
     *остаток = запас
 }
