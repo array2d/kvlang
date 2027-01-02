@@ -59,12 +59,15 @@ def samples() -> () {
     let formatted = format(source).unwrap();
     compile(&mut library, &formatted).unwrap();
     assert_eq!(markers(&mut library, "println", &[-1]), ["R"]);
+    assert_eq!(markers(&mut library, "stdio/println", &[-1]), ["R"]);
     assert_eq!(markers(&mut library, "relay", &[-1, -2]), ["R", "R"]);
     assert_eq!(markers(&mut library, "pair", &[-1, -2, -3]), ["R", "R", "R"]);
     assert_eq!(library.langtype_of("/lib/relay/.text/@[2]int32:1,0"), "rwfunc");
-    assert_eq!(library.langtype_of("/lib/println/.text/@[2]int32:1,0"), "rwkernel");
+    assert_eq!(library.langtype_of("/lib/println/.text/@[2]int32:1,0"), "rwfunc");
+    assert_eq!(library.langtype_of("/lib/stdio/println/.text/@[2]int32:1,0"), "rwkernel");
     assert!(printlib(&mut library, "/lib/relay").contains("println(*[0,-1], *[0,-2]...)"));
-    assert!(printlib(&mut library, "/lib/println").contains("stdio/_write(\" \", \"\\n\", *[0,-1]...)"));
+    assert!(printlib(&mut library, "/lib/println").contains("stdio/println(*[0,-1]...)"));
+    assert!(printlib(&mut library, "/lib/stdio/println").contains("stdio/_write(\" \", \"\\n\", *[0,-1]...)"));
     assert!(library.get_one("/lib/println/.param/@[2]int32:0,-2").is_empty());
     for body in [
         "println(*tail)", "println(tail...)", "println(*first...)", "println(*tail..., *first)",

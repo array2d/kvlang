@@ -125,7 +125,7 @@ Record: `ALWAYS_RESUMABLE` (every step case 1 with a == c),
 ## Corpus
 
 The corpus test lays out each `tutorial/cpu/` file in a separate KVSpace after
-registering the C signatures from `rwkernel/` and loading `stdlib/print.kv`.
+registering the C signatures from `rwkernel/` and loading `stdlib/stdio/print.kv` followed by `stdlib/print.kv`.
 It counts only the functions defined in the example. Files that need other
 libraries and examples with expected diagnostics contribute to `layout_failed`.
 Run from `kvlanglayout/` with the KVSpace library on the loader path.

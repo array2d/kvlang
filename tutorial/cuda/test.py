@@ -745,7 +745,8 @@ def run(options, temporary):
     kernels = sorted(directory.glob("_*.cu"))
     examples = []
     subprocess.run([registration, store, "clang", *sorted((project / "rwkernel").rglob("_*.c"))], check=True)
-    subprocess.run([layout, project / "stdlib/print.kv", store], check=True, stdout=subprocess.DEVNULL)
+    for source in ("stdlib/stdio/print.kv", "stdlib/print.kv"):
+        subprocess.run([layout, project / source, store], check=True, stdout=subprocess.DEVNULL)
     subprocess.run([registration, store, "nvcc", *kernels], check=True)
     for example in sorted(directory.glob("*.kv")):
         name = example.stem.split("-", 1)[1].replace("-", "_")

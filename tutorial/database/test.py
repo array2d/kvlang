@@ -145,55 +145,55 @@ def connector(store, engine, database, environment):
 
 
 def prepare_connector(store, engine):
-    layout(store, "stdlib", engine)
+    layout(store, "stdlib", f"database/sql/{engine}/driver")
     layout(store, "tutorial/database", engine)
     program = """
 lib ENGINEtests/ {
     def insert(*'[int64]'[]char/utf32 #arguments) -> () {
         name:[]char/utf32 = (*arguments)/0
-        println(ENGINE/execute(name, "CREATE TABLE prices(item VARCHAR(255) PRIMARY KEY, price BIGINT, note TEXT, weight DOUBLE)"))
-        println(ENGINE/execute(name, "INSERT INTO prices VALUES (?, ?, NULL, ?)", (*arguments)/1, 0, 1.25))
-        println(ENGINE/execute(name, "INSERT INTO prices VALUES (?, ?, ?, ?)", "free", 22, "", 2.5))
-        println(ENGINE/execute(name, "UPDATE prices SET price = ? WHERE item = ?", 19, "free"))
+        println(database/sql/ENGINE/execute(name, "CREATE TABLE prices(item VARCHAR(255) PRIMARY KEY, price BIGINT, note TEXT, weight DOUBLE)"))
+        println(database/sql/ENGINE/execute(name, "INSERT INTO prices VALUES (?, ?, NULL, ?)", (*arguments)/1, 0, 1.25))
+        println(database/sql/ENGINE/execute(name, "INSERT INTO prices VALUES (?, ?, ?, ?)", "free", 22, "", 2.5))
+        println(database/sql/ENGINE/execute(name, "UPDATE prices SET price = ? WHERE item = ?", 19, "free"))
     }
     def select(*'[int64]'[]char/utf32 #arguments) -> () {
         name:[]char/utf32 = (*arguments)/0
-        result/:sql/Result/ = ENGINE/query(name, "SELECT item, price, note, weight FROM prices WHERE weight >= ? ORDER BY price", 1.25)
+        result/:database/sql/Result/ = database/sql/ENGINE/query(name, "SELECT item, price, note, weight FROM prices WHERE weight >= ? ORDER BY price", 1.25)
         println(result/rows, kvspace/_listlen(result/columns/))
-        _assert(sql/column(result/, "missing") == -1)
-        column:int64 = sql/column(result/, "price")
+        _assert(database/sql/column(result/, "missing") == -1)
+        column:int64 = database/sql/column(result/, "price")
         row:int64 = 0
         while (row < result/rows) {
-            (item:[]char/utf32, named:bool) = sql/text(result/, row, 0)
-            (price:int64, priced:bool) = sql/integer(result/, row, column)
-            (note:[]char/utf32, present:bool) = sql/text(result/, row, 2)
+            (item:[]char/utf32, named:bool) = database/sql/text(result/, row, 0)
+            (price:int64, priced:bool) = database/sql/integer(result/, row, column)
+            (note:[]char/utf32, present:bool) = database/sql/text(result/, row, 2)
             _assert(named && string/empty(note))
             if (row == 0) { _assert(string/eq(item, (*arguments)/1)) }
             println(price, priced, present)
             row = row + 1
         }
-        result/ = ENGINE/query(name, "SELECT NULL, ?, 9223372036854775807", (*arguments)/2)
-        (missing:int64, found:bool) = sql/integer(result/, 0, 0)
-        (long:[]char/utf32, complete:bool) = sql/text(result/, 0, 1)
-        (number:int64, exact:bool) = sql/integer(result/, 0, 2)
+        result/ = database/sql/ENGINE/query(name, "SELECT NULL, ?, 9223372036854775807", (*arguments)/2)
+        (missing:int64, found:bool) = database/sql/integer(result/, 0, 0)
+        (long:[]char/utf32, complete:bool) = database/sql/text(result/, 0, 1)
+        (number:int64, exact:bool) = database/sql/integer(result/, 0, 2)
         _assert(exact && number == 9223372036854775807 && missing == 0)
         println(found, complete && string/eq(long, (*arguments)/2))
-        result/ = ENGINE/query(name, "SELECT item FROM prices WHERE price < ?", 0)
-        _assert(result/rows == 0 && sql/column(result/, "item") == 0)
+        result/ = database/sql/ENGINE/query(name, "SELECT item FROM prices WHERE price < ?", 0)
+        _assert(result/rows == 0 && database/sql/column(result/, "item") == 0)
     }
     def bounds(*'[int64]'[]char/utf32 #arguments) -> () {
-        result/:sql/Result/ = ENGINE/query((*arguments)/0, "SELECT NULL")
-        (text:[]char/utf32, found:bool) = sql/text(result/, 1, 0)
+        result/:database/sql/Result/ = database/sql/ENGINE/query((*arguments)/0, "SELECT NULL")
+        (text:[]char/utf32, found:bool) = database/sql/text(result/, 1, 0)
     }
     def invalid_integer(*'[int64]'[]char/utf32 #arguments) -> () {
-        result/:sql/Result/ = ENGINE/query((*arguments)/0, "SELECT '12x'")
-        (value:int64, present:bool) = sql/integer(result/, 0, 0)
+        result/:database/sql/Result/ = database/sql/ENGINE/query((*arguments)/0, "SELECT '12x'")
+        (value:int64, present:bool) = database/sql/integer(result/, 0, 0)
     }
     def binary(*'[int64]'[]char/utf32 #arguments) -> () {
-        result/:sql/Result/ = ENGINE/query((*arguments)/0, "SELECT X'410042'")
+        result/:database/sql/Result/ = database/sql/ENGINE/query((*arguments)/0, "SELECT X'410042'")
     }
     def write_as_query(*'[int64]'[]char/utf32 #arguments) -> () {
-        result/:sql/Result/ = ENGINE/query((*arguments)/0, "DELETE FROM prices")
+        result/:database/sql/Result/ = database/sql/ENGINE/query((*arguments)/0, "DELETE FROM prices")
     }
 """
     invalid = {
@@ -206,7 +206,7 @@ lib ENGINEtests/ {
     }
     for name, arguments in invalid.items():
         program += (f"    def {name}(*'[int64]'[]char/utf32 #arguments) -> () {{\n"
-                    f"        println(ENGINE/execute((*arguments)/0, {arguments}))\n    }}\n")
+                    f"        println(database/sql/ENGINE/execute((*arguments)/0, {arguments}))\n    }}\n")
     command("bin/kvlanglayout", "/dev/stdin", store, source=(program + "}\n").replace("ENGINE", engine))
 
 
@@ -244,7 +244,7 @@ def main():
     options = parser.parse_args()
     with TemporaryDirectory() as directory, ExitStack() as resources:
         store = f"shm://{directory}/library"
-        register(store, "print", "input", "string", "textindex", "database", "sql")
+        register(store, "stdio/stream/input", "string/manipulation", "string/index/trie", "database/table", "database/sql/result")
         layout(store, "tutorial/database", "sales", "query")
         prepare_connector(store, "sqlite")
         if options.mysqlserver:

@@ -2,9 +2,9 @@
 //   7
 def test() -> () {
 	a:[]int64 = [1, 2, 3]
-	b/:'[int64]'int64 = map/from_ndarray(a)
+	b/:'[int64]'int64 = from_ndarray(a)
 	b/5 = 9
-	map/append(7) -> (b/)
+	append(7) -> (b/)
 	v:int64 = b/6
 	println(v)
 }

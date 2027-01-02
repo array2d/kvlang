@@ -2,12 +2,12 @@ lib webserver/ {
     def client(*'[int64]'[]char/utf32 #arguments) -> () {
         (port:int64, valid:bool) = string/parseint64((*arguments)/0, 10)
         _assert(valid)
-        connection:int64 = tcp/connect("127.0.0.1", port)
-        tcp/settimeout(connection, 5000)
-        tcp/writetext(connection, (*arguments)/1)
-        tcp/shutdownwrite(connection)
+        connection:int64 = net/tcp/connect("127.0.0.1", port)
+        net/tcp/settimeout(connection, 5000)
+        net/tcp/writetext(connection, (*arguments)/1)
+        net/tcp/shutdownwrite(connection)
         while (true) {
-            data:[]uint8 = tcp/read(connection, 4096)
+            data:[]uint8 = net/tcp/read(connection, 4096)
             if (xvalue/_bodylen(data) == 0) { break }
             print(data)
         }

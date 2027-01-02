@@ -34,7 +34,7 @@ def test() -> () {
 	/data/nested/list = [1, 2, 3]
 	a:[]int64 = [10, 20, 30]
 	/data/cont = [10, 20, 30]
-	/data/scat/ = map/from_ndarray(a)
+	/data/scat/ = from_ndarray(a)
 	j = json/_to(/data/)
 	println("j =", j)
 	/data2 = json/_from(j)

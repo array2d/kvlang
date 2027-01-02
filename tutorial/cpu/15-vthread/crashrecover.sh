@@ -7,6 +7,7 @@ directory=$(mktemp -d)
 trap 'rm -rf "$directory"' EXIT
 export KVSPACE="shm://$directory/library"
 bin/rwkernellayout "$KVSPACE" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
+bin/kvlanglayout stdlib/stdio/print.kv "$KVSPACE" >/dev/null
 bin/kvlanglayout stdlib/print.kv "$KVSPACE" >/dev/null
 bin/kvlanglayout tutorial/cpu/15-vthread/02-crashrecover.kv "$KVSPACE"
 bin/kvlang run "$KVSPACE" --executionreportdescriptor=3 /lib/init >"$directory/before" 3>"$directory/report" &

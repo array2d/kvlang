@@ -52,7 +52,7 @@ lib islands/ {
         focus:float64 = 1.92 + y × 0.28
         distance:float64 = (*player)/view/distance
         if ((*player)/score == 3) {
-            distance = distance - 1.15 × math/fclamp(age, 0.0, 1.0)
+            distance = distance - 1.15 × fclamp(age, 0.0, 1.0)
         }
         camera:[4,4]float64 = graphics/orbit(x, focus, z, (*player)/view/heading, (*player)/view/pitch, distance, *aspect, 2.05, 0.1, 100.1)
         light:[4,4]float64 = islands/sunlight(x, z - 5.0)

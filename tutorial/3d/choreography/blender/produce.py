@@ -54,7 +54,7 @@ def perform(store, verify):
         return read(store, *keys)
 
     run("bin/rwkernellayout", store, "clang", *sorted((root / "rwkernel").rglob("_*.c")))
-    for name in ("print", "animation/timing", "animation/trajectory"):
+    for name in ("stdio/print", "print", "animation/timing", "animation/trajectory"):
         run("bin/kvlanglayout", root / f"stdlib/{name}.kv", store)
     for name in ("dance", "footsteps", "cloth", "camera", "swallow", "perform"):
         run("bin/kvlanglayout", directory.parent / f"{name}.kv", store)

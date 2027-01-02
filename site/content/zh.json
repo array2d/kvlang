@@ -109,10 +109,10 @@
     },
     "foundation": {
       "title": "中层 · kvlang 为不同领域提供基础库",
-      "body": "四个验收入口共用 <a href=\"https://github.com/array2d/kvlang/blob/main/stdlib/print.kv\"><code>println</code></a>。它负责分隔和换行，再调用读写码 <a href=\"https://github.com/array2d/kvlang/blob/main/rwkernel/stdio/_write.c\"><code>stdio/_write</code></a> 写入标准输出。",
-      "code": "def println(*[]bit... #values) -> () {\n    stdio/_write(\" \", \"\\n\", *values...)\n}",
+      "body": "四个验收入口共用 <a href=\"https://github.com/array2d/kvlang/blob/main/stdlib/print.kv\"><code>println</code></a>。它把原键转给 <a href=\"https://github.com/array2d/kvlang/blob/main/stdlib/stdio/print.kv\"><code>stdio/println</code></a>，由后者指定分隔符和换行符，再调用读写码 <a href=\"https://github.com/array2d/kvlang/blob/main/rwkernel/stdio/_write.c\"><code>stdio/_write</code></a> 写入标准输出。",
+      "code": "def println(*[]bit... #values) -> () {\n    stdio/println(*values...)\n}",
       "source": "stdlib/print.kv",
-      "lead": "文本处理可以调用 <a href=\"https://github.com/array2d/kvlang/blob/main/stdlib/string.kv\"><code>string/contains</code></a>，网络请求用 <a href=\"https://github.com/array2d/kvlang/blob/main/stdlib/http.kv\"><code>http/get</code></a>，数组求和用 <a href=\"https://github.com/array2d/kvlang/blob/main/stdlib/ndarray.kv\"><code>ndarray/sum</code></a>。<a href=\"https://github.com/array2d/deepx/tree/main/lib\">DeepX</a> 提供模型训练和推理所需的函数与读写码。"
+      "lead": "文本处理可以调用 <a href=\"https://github.com/array2d/kvlang/blob/main/stdlib/string/manipulation.kv\"><code>string/contains</code></a>，网络请求用 <a href=\"https://github.com/array2d/kvlang/blob/main/stdlib/net/http/exchange.kv\"><code>net/http/get</code></a>，数组求和用 <a href=\"https://github.com/array2d/kvlang/blob/main/stdlib/ndarray/algorithms.kv\"><code>ndarray/sum</code></a>。<a href=\"https://github.com/array2d/deepx/tree/main/lib\">DeepX</a> 提供模型训练和推理所需的函数与读写码。"
     },
     "targets": {
       "title": "下层 · 编译器按目标指令集架构（ISA）生成机器指令",
@@ -236,7 +236,7 @@
       "result": "执行一条指令后，线程暂停并输出 <code>paused vid=1</code>。此时可以在树的第一帧找到 <code>x</code>。最后一条命令恢复执行。",
       "example": {
         "title": "2 · 运行",
-        "code": "store=\"shm://$(mktemp -d)/library\"\nbin/rwkernellayout \"$store\" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c\nbin/kvlanglayout stdlib/print.kv \"$store\" >/dev/null\nbin/kvlanglayout tutorial/cpu/01-basics/hello.kv \"$store\"\nbin/kvlang run \"$store\" /lib/test",
+        "code": "store=\"shm://$(mktemp -d)/library\"\nbin/rwkernellayout \"$store\" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c\nbin/kvlanglayout stdlib/stdio/print.kv \"$store\" >/dev/null\nbin/kvlanglayout stdlib/print.kv \"$store\" >/dev/null\nbin/kvlanglayout tutorial/cpu/01-basics/hello.kv \"$store\"\nbin/kvlang run \"$store\" /lib/test",
         "source": "README.md",
         "bodyHtml": "",
         "language": "shell"
@@ -753,9 +753,9 @@
       "/lib/score/.text/[3,0]": {"title": "返回", "body": "执行回到 test 的第 5 行，调用方在这里打印 289。"},
       "/lib/score/‥ctime": {"title": "定义时间", "body": "复用编译产物前，运行时核对 score 和已内联的 affine 两份定义的时间戳。"},
       "/lib/affine/": {"title": "被调用的函数", "body": "这段函数把原键传给 _mul 和 _add。内联消除函数调用边界，同时保留输出绑定。"},
-      "/lib/math/": {"title": "标准库", "body": "stdlib/math.kv 声明 lib math/，加载后位于 /lib/math/。调用时去掉 /lib/ 前缀，写 math/clamp。标准库与用户库共用 /lib/。"},
-      "/lib/math/clamp/": {"title": "标准库函数", "body": "clamp 是普通 KVLang 函数。标准库和应用代码共用 .src、.param/ 和 .text/ 这套布局。"},
-      "/lib/math/clamp/.src": {"title": "标准库源码", "body": "这个函数通过 _min 和 _max 两个读写码把 x 限制在给定区间内。"},
+      "/lib/math/": {"title": "标准库", "body": "数学常量 Pi、E 和 Tau 存在 /lib/math/ 下。同一份 stdlib/math.kv 在顶层定义 clamp，直接调用 clamp(x, lo, hi)。"},
+      "/lib/clamp/": {"title": "标准库函数", "body": "clamp 是普通 KVLang 函数。标准库和应用代码共用 .src、.param/ 和 .text/ 这套布局。"},
+      "/lib/clamp/.src": {"title": "标准库源码", "body": "这个函数通过 _min 和 _max 两个读写码把 x 限制在给定区间内。"},
       "/lib/_max": {"title": "读写码签名", "body": "这个普通键记录两个读参、一个写参。同名的组键保存形参定义与具体实现。"},
       "/lib/_max/": {"title": "手写读写码", "body": "读写码没有 KVLang 函数体。实现源码在 .src/ 下按目标架构和语言组织。默认目标是 CPU。"},
       "/lib/_max/.param/": {"title": "形参定义", "body": "读参位 [0,-1]、[0,-2] 和写参位 [0,1] 的类型都是 int64。运行时为它们提供对应的原键。"},

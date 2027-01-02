@@ -1,4 +1,4 @@
-lib signal/ {
+lib math/signal/ {
     def time_nanoseconds(*int64 #position, *int64 #numerator, *int64 #denominator) -> (*int64 #time) {
         _assert(*numerator > 0 && *numerator <= 9223372036 && *denominator > 0)
         _assert(*position >= 0 && *position <= 9223372036854775807 ÷ *denominator)

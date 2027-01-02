@@ -41,7 +41,7 @@ function route(): void {
       <p>${english ? "Browse KVLang source and the original Chinese specification. Choose a file or start with an example." : "选择文件阅读 KVLang 源码和语言规范，或从下面的例子开始。"}</p>
       <ul class="guide">
         <li><a href="#/stdlib/math.kv">math.kv</a> · ${english ? "Constants and numeric functions" : "常量和数值函数"}</li>
-        <li><a href="#/stdlib/ndarray.kv">ndarray.kv</a> · ${english ? "Array operations" : "连续数组运算"}</li>
+        <li><a href="#/stdlib/ndarray/algorithms.kv">ndarray/algorithms.kv</a> · ${english ? "Array operations" : "连续数组运算"}</li>
         <li><a href="#/stdlib/kvlang/spec/01-词法/03-注释.kv">${english ? "Comments and parameter names" : "注释与参数注释名"}</a></li>
         <li><a href="https://github.com/array2d/kvlang/blob/main/stdlib/kvlang/spec/corespec.txt">corespec.txt</a> · ${english ? "Core rules" : "核心规则"}</li>
       </ul>

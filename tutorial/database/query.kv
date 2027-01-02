@@ -28,7 +28,7 @@ lib sales/ {
 
     def lookup(*database/Int64Table/ #table) -> () {
         while (true) {
-            (key:[]char/utf32, more:bool) = readline()
+            (key:[]char/utf32, more:bool) = stdio/stream/readline()
             if (!more) { break }
             (value:int64, found:bool) = database/lookup(*table/, key)
             println(key, value, found)

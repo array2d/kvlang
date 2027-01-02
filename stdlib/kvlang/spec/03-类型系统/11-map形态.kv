@@ -1,22 +1,22 @@
 lib kvlang/spec/类型系统/map形态/ {
 	/lib/kvlang/spec/类型系统/map形态 = r####"# map 形态
 
-map 是 xvaluegroup。组名以 `/` 结尾，每个成员有独立的类型化路径段。声明 `members/:'[int64]'int64` 以整数作位置键，允许键之间有空缺。`members/5` 访问整数键 5，`members/{index}` 使用变量的值作为键。
+map 是 KVLang 原生的 xvaluegroup 类型。组名以 `/` 结尾，每个成员有独立的类型化路径段。声明 `members/:'[int64]'int64` 以整数作位置键，允许键之间有空缺。`members/5` 访问整数键 5，`members/{index}` 使用变量的值作为键。
 
 ```kv
 def test() -> () {
     values:[]int64 = [10, 20]
-    members/:'[int64]'int64 = map/from_ndarray(values)
+    members/:'[int64]'int64 = from_ndarray(values)
     members/5 = 50
-    members/ = map/append(60)
+    append(60) -> (members/)
     println(kvspace/_listlen(members/), members/6)
 }
 ```
 
-先加载 `stdlib/map.kv`，输出为 `4 60`。这两个 rwfunc 处理值为 `int64` 的位置型 map。
+先加载 `stdlib/stdio/print.kv`、`stdlib/print.kv` 和 `stdlib/map.kv`，输出为 `4 60`。这两个 rwfunc 处理值为 `int64` 的位置型 map。
 
-- `map/from_ndarray` 清空目标组，按一维数组下标写入独立成员。
-- `map/append` 调用 `map/_nextindex`，在现有非负整数键的最大值之后写入。没有非负整数键时从 0 开始。最大键为 9223372036854775807 时追加失败，原组不变。
+- `from_ndarray` 清空目标组，按一维数组下标写入独立成员。
+- `append` 调用 `map/_nextindex`，在现有非负整数键的最大值之后写入。没有非负整数键时从 0 开始。最大键为 9223372036854775807 时追加失败，原组不变。
 
 `def map/_nextindex(R '[int64]'int64|'[int64]'[]char/utf32 #members) -> (W int64 #index)` 只读取直接成员的键，返回可追加的位置。调用者负责写入。
 

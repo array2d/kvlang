@@ -2,7 +2,7 @@
 //   3
 def test() -> () {
 	a:[]int64 = [1, 2, 3]
-	b/:'[int64]'int64 = map/from_ndarray(a)
+	b/:'[int64]'int64 = from_ndarray(a)
 	n:int64 = kvspace/_listlen(b/)
 	println(n)
 }

@@ -1,17 +1,17 @@
 lib sales/ {
     def export_sqlite(*database/Int64Table/ #prices) -> () {
-        (path:[]char/utf32, provided:bool) = readline()
+        (path:[]char/utf32, provided:bool) = stdio/stream/readline()
         _assert(provided)
-        created:int64 = sqlite/execute(path, "CREATE TABLE prices (item TEXT PRIMARY KEY, price INTEGER NOT NULL)")
+        created:int64 = database/sql/sqlite/execute(path, "CREATE TABLE prices (item TEXT PRIMARY KEY, price INTEGER NOT NULL)")
         _assert(created == 0)
         row:int64 = 0
         while (row < (*prices)/index/count) {
-            changed:int64 = sqlite/execute(path, "INSERT INTO prices(item, price) VALUES (?, ?)", (*prices)/index/texts/{row}, (*prices)/values/{row})
+            changed:int64 = database/sql/sqlite/execute(path, "INSERT INTO prices(item, price) VALUES (?, ?)", (*prices)/index/texts/{row}, (*prices)/values/{row})
             _assert(changed == 1)
             row = row + 1
         }
-        result/:sql/Result/ = sqlite/query(path, "SELECT COUNT(*) FROM prices")
-        (count:int64, present:bool) = sql/integer(result/, 0, 0)
+        result/:database/sql/Result/ = database/sql/sqlite/query(path, "SELECT COUNT(*) FROM prices")
+        (count:int64, present:bool) = database/sql/integer(result/, 0, 0)
         _assert(present && count == row)
         println(count)
     }

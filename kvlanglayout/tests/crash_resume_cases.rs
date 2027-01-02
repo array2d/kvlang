@@ -34,6 +34,26 @@ fn verdicts(src: &str, names: &[&str]) -> Vec<String> {
 }
 
 #[test]
+fn stored_wrappers_follow_only_single_acyclic_calls() {
+    let dir = TempDirectory::new("stored_wrappers");
+    let mut library = Kv::conn(&dir.dsn());
+    init_dirs(&mut library).unwrap();
+    support::load_print(&mut library);
+    compile(&mut library, "def show() -> () { println(1) }
+def repeat() -> () { show()\nshow() }
+def cycle() -> () { cycle() }").unwrap();
+    for (name, expected) in [
+        ("show", "ALWAYS_RESUMABLE"),
+        ("repeat", "NOT_RESUMABLE:0:callee:repeat"),
+        ("cycle", "NOT_RESUMABLE:0:callee:cycle"),
+    ] {
+        compile(&mut library, &format!("def call_{name}() -> () {{ {name}() }}")).unwrap();
+        let verdict = library.get_one(&format!("/lib/call_{name}/‥crash_resume"));
+        assert_eq!(kvkind::value_string(&verdict), expected);
+    }
+}
+
+#[test]
 fn vthread_ops_are_never_replayed() {
     let src = "def greet() -> () {\n\treturn\n}\ndef test() -> () {\n\tx:int64 = 0\n\tname:[]char/utf32 = \"greet\"\n\tvthread/_call(name)\n\taccumulate(1) -> (x)\n}\ndef test2() -> () {\n\tx:int64 = 0\n\tvid:char/utf8 = vthread/_create(\"greet\")\n\tvthread/_run(vid)\n\taccumulate(1) -> (x)\n}\n";
     assert_eq!(

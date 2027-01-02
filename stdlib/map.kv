@@ -1,15 +1,13 @@
-lib map/ {
-	def from_ndarray(*[]int64 #array) -> (*'[int64]'int64 #members) {
-		*members/ = {}
-		index:int64 = 0
-		for (value in *array) {
-			(*members)/{index} = value
-			index = index + 1
-		}
+def from_ndarray(*[]int64 #array) -> (*'[int64]'int64 #members) {
+	*members/ = {}
+	index:int64 = 0
+	for (value in *array) {
+		(*members)/{index} = value
+		index = index + 1
 	}
+}
 
-	def append(*int64 #value) -> (*'[int64]'int64 #members) {
-		next:int64 = map/_nextindex(*members/)
-		(*members)/{next} = *value
-	}
+def append(*int64 #value) -> (*'[int64]'int64 #members) {
+	next:int64 = map/_nextindex(*members/)
+	(*members)/{next} = *value
 }

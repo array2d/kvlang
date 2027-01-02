@@ -6,7 +6,7 @@ lib player/ {
         while (true) {
             music/playing() -> (/device/, playing:bool)
             println(playing)
-            (action:[]char/utf32, more:bool) = readline()
+            (action:[]char/utf32, more:bool) = stdio/stream/readline()
             if (!more || string/eq(action, "stop")) { break }
             if (string/eq(action, "pause")) {
                 music/pause() -> (/device/)

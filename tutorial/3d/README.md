@@ -33,7 +33,7 @@ python3 -B tutorial/3d/test.py --scene animation
 ```bash
 store="shm://$(mktemp -d)/library"
 bin/rwkernellayout "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
-for source in stdlib/{print,string,networld/binary}.kv stdlib/graphics/*.kv tutorial/3d/raster/{triangle,depth}.kv tutorial/3d/trefoil/render.kv
+for source in stdlib/{stdio/print,print,string/manipulation,networld/binary}.kv stdlib/graphics/*.kv tutorial/3d/raster/{triangle,depth}.kv tutorial/3d/trefoil/render.kv
 do
   bin/kvlanglayout "$source" "$store" >/dev/null
 done

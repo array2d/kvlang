@@ -86,7 +86,7 @@ lib islands/ {
             angle:float64 = (*player)/view/heading + math/_atan2(*side, -*forward)
             change:float64 = angle - (*player)/angle
             turn:float64 = math/_atan2(math/_sin(change), math/_cos(change))
-            (*player)/angle = (*player)/angle + turn × math/fclamp(*delta × 22.0, 0.0, 1.0)
+            (*player)/angle = (*player)/angle + turn × fclamp(*delta × 22.0, 0.0, 1.0)
             step:float64 = 4.85 × *delta
             x:float64 = (*player)/x + step × math/_sin(angle)
             z:float64 = (*player)/z + step × math/_cos(angle)
@@ -125,7 +125,7 @@ lib islands/ {
     }
 
     def update(/device/, *float64 #seconds) -> (*islands/Player/ #player) {
-        delta:float64 = math/fclamp(*seconds, 0.0, 0.05)
+        delta:float64 = fclamp(*seconds, 0.0, 0.05)
         if (keyboard/pressed(/device/, "R")) { *player/ = islands/spawn() }
         (*player)/time = (*player)/time + delta
         graphics/rotate(/device/, 0.07, 1.12, 3.6, 10.5) -> ((*player)/view/)

@@ -1,16 +1,16 @@
 lib database/ {
     def Int64Table/ {
-        index/:textindex/Index/ = {}
+        index/:string/index/Index/ = {}
         values/:'[int64]'int64 = {}
     }
 
     def insert(*[]char/utf32 #key, *int64 #value) -> (*database/Int64Table/ #table, *bool #inserted) {
-        textindex/insert(*key) -> ((*table)/index/, row:int64, *inserted)
+        string/index/insert(*key) -> ((*table)/index/, row:int64, *inserted)
         if (*inserted) { (*table)/values/{row} = *value }
     }
 
     def lookup(*database/Int64Table/ #table, *[]char/utf32 #key) -> (*int64 #value, *bool #found) {
-        row:int64 = textindex/find((*table)/index/, *key)
+        row:int64 = string/index/find((*table)/index/, *key)
         if (row < 0) {
             *value = 0
             *found = false
@@ -29,7 +29,7 @@ lib database/ {
     }
 
     def sum_by_key(*[]char/utf32 #key, *int64 #delta) -> (*database/Int64Table/ #table, *bool #accepted) {
-        textindex/insert(*key) -> ((*table)/index/, row:int64, inserted:bool)
+        string/index/insert(*key) -> ((*table)/index/, row:int64, inserted:bool)
         total:int64 = 0
         if (!inserted) { total = (*table)/values/{row} }
         *accepted = database/can_add(total, *delta)
@@ -55,7 +55,7 @@ lib database/ {
         index:int64 = 0
         while (index < count) {
             row:int64 = (*rows)/{index}
-            other:int64 = textindex/find((*right)/index/, (*left)/index/texts/{row})
+            other:int64 = string/index/find((*right)/index/, (*left)/index/texts/{row})
             if (other >= 0) { (*matches)/{row} = other }
             index = index + 1
         }

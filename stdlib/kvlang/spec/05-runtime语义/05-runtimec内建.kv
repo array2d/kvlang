@@ -48,7 +48,7 @@ rwkernel 不再分 Core/Ext class：native 与扩展都以
 带 `/` 的 native 内建按族注册；各族的完整方法集如下：
 
 - `ndarray/` 中的读写码包括 `_at`、`_copy`、`_fill`、`_numel`、`_reinterpret`、`_reshape`、`_set`、`_shape`、`_slice`，签名见 [[ndarray元数据算子]]。
-- `map/_new` 按写槽类型创建组。`map/_nextindex` 计算位置型 map 的下一个下标。`kvspace/_listlen` 和 `kvspace/_listat` 负责成员枚举。`map/from_ndarray` 和 `map/append` 来自标准库。
+- `map/_new` 按写槽类型创建组。`map/_nextindex` 计算位置型 map 的下一个下标。`kvspace/_listlen` 和 `kvspace/_listat` 负责成员枚举。`from_ndarray` 和 `append` 来自标准库。
 - 原生算术/比较的 **layout 静态检查**（normative）：layout 只发语义算子名，并校验
   操作数类型与 arity——字符串与数值混用、除字符串拼接外的非数值操作数、一元/二元
   arity 不符均在 layout 阶段报错（字符串拼接由 layout 脱糖为 `string/concat`，见
@@ -56,7 +56,7 @@ rwkernel 不再分 Core/Ext class：native 与扩展都以
   比较 rwkernel_runtimecimpl 按槽上的 kind 标注与实际操作数归约；动态槽（空 kindexp）、
   def rwkernel 与用户扩展保留动态校验。值相关检查（除零、None 比较、越界）语义不变。
 
-- `string/` 中的读写码包括 `_char`、`_cmp`、`_concat`、`_encode`、`_find`、`_formatint`、`_len`、`_ord` 和 `_slice`。普通函数 `string/parseint64(text, base)` 由 `stdlib/string.kv` 定义，返回整数和解析是否成功。进制限 2 到 36，文本须完整匹配，失败时返回 `(0, false)`。
+- `string/` 中的读写码包括 `_char`、`_cmp`、`_concat`、`_encode`、`_find`、`_formatint`、`_len`、`_ord` 和 `_slice`。普通函数 `string/parseint64(text, base)` 由 `stdlib/string/manipulation.kv` 定义，返回整数和解析是否成功。进制限 2 到 36，文本须完整匹配，失败时返回 `(0, false)`。
 - `time/`：`now`、`sub`、`add`、`before`、`after`。
 - `time/duration/`：`nanos`、`millis`、`seconds`、`minutes`、`hours`、`as_nanos`、`as_millis`、
   `as_seconds`、`as_minutes`、`as_hours`、`add`、`sub`、`before`、`after`。
@@ -77,6 +77,6 @@ rwkernel 不再分 Core/Ext class：native 与扩展都以
 - `stdio/_write` 和 `stdio/_writeerror` 分别向标准输出和标准错误写入。前两个读参是分隔符和结尾，后续变参按原键的实际类型格式化。
 - `stdio/_printf` 按 C 风格格式串写标准输出。
 
-`stdlib/print.kv` 定义普通函数 `print`、`println`、`stdio/printerror`、`stdio/printerrorln`。前两者写标准输出，后两者写标准错误。以 `ln` 结尾的函数用空格分隔各值并在最后换行，其余函数直接拼接。
+`stdlib/stdio/print.kv` 定义 `stdio/print`、`stdio/println`、`stdio/printerror` 和 `stdio/printerrorln`。前两者写标准输出，后两者写标准错误。`stdlib/print.kv` 的顶层 `print` 和 `println` 将原键转发给 `stdio/` 下的同名函数。以 `ln` 结尾的函数用空格分隔各值并在最后换行，其余函数直接拼接。
 	"####
 }

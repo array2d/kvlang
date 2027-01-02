@@ -42,7 +42,7 @@ def verify(folder, store):
         return dict(zip(widths, data))
 
     run("rwkernellayout", store, "clang", *sorted((project / "rwkernel").rglob("_*.c")))
-    for name in ("print", "networld/binary", "animation/skeleton", "animation/timing", "animation/trajectory"):
+    for name in ("stdio/print", "print", "networld/binary", "animation/skeleton", "animation/timing", "animation/trajectory"):
         run("kvlanglayout", project / f"stdlib/{name}.kv", store)
     for name in ("tracks", "solo", "characters", "expression", "cloth", "camera", "swallow", "plan"):
         run("kvlanglayout", directory / f"{name}.kv", store)

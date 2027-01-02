@@ -284,22 +284,35 @@ impl Externals<'_> {
     }
 }
 
-fn read_only_wrapper(external: &Externals, name: &str) -> Option<crash_resume::OpSpec> {
-    let StoreCallee::Rwfunc(signature) = external.cache.get(name)?.as_ref()? else { return None };
-    if !signature.returns.is_empty() || signature.params.iter().any(|parameter| parameter.fixed_path().is_some()) {
-        return None;
+fn read_only_wrapper(external: &mut Externals, unit: &UnitNames, name: &str) -> Option<crash_resume::OpSpec> {
+    let store = external.store?;
+    let mut visited = std::collections::HashSet::new();
+    let mut current = name.to_owned();
+    while !unit.contains_key(&current) && visited.insert(current.clone()) {
+        let StoreCallee::Rwfunc(signature) = external.get(&current)? else { return None };
+        if !signature.returns.is_empty() || signature.params.iter().any(|parameter| parameter.fixed_path().is_some()) {
+            return None;
+        }
+        let table = store.coordinates(&keytree::lib_text_dir(&keytree::lib_symbol(&current))).ok()?;
+        let end = table.read(2, 0);
+        if ffi::wire_langtype(&end)? != kvkind::KIND_RWKERNEL || kvkind::rwkernel_sig(&end) != "_return" {
+            return None;
+        }
+        let call = table.read(1, 0);
+        match ffi::wire_langtype(&call)?.as_str() {
+            kvkind::KIND_RWFUNC => current = kvkind::rwkernel_sig(&call),
+            kvkind::KIND_RWKERNEL => {
+                let source = symbol::rwkernel_instruction_unprefixed_name(&kvkind::rwkernel_sig(&call))?;
+                let effect = crash_resume::op_spec(&source)?;
+                return (effect.store == crash_resume::Store::Untouched && !effect.heap_write).then_some(effect);
+            }
+            _ => return None,
+        }
     }
-    let table = external.store?.coordinates(&keytree::lib_text_dir(&keytree::lib_symbol(name))).ok()?;
-    let operation = |row| {
-        let wire = table.read(row, 0);
-        (ffi::wire_langtype(&wire).as_deref() == Some("rwkernel")).then(|| kvkind::rwkernel_sig(&wire))
-    };
-    let source = symbol::rwkernel_instruction_unprefixed_name(&operation(1)?)?;
-    let effect = crash_resume::op_spec(&source)?;
-    (effect.store == crash_resume::Store::Untouched && !effect.heap_write && operation(2)? == "_return").then_some(effect)
+    None
 }
 
-fn step_callee(op: &str, unit: &UnitNames, external: &Externals) -> crash_resume::Callee {
+fn step_callee(op: &str, unit: &UnitNames, external: &mut Externals) -> crash_resume::Callee {
     use crash_resume::Callee;
     if matches!(op, "" | "goto" | "branch" | "return") {
         return Callee::None;
@@ -307,7 +320,7 @@ fn step_callee(op: &str, unit: &UnitNames, external: &Externals) -> crash_resume
     if let Some(name) = op.strip_prefix("/lib/") {
         return match unit.get(name) {
             Some(Definition::Rwfunc(index)) => Callee::Unit(*index),
-            _ => read_only_wrapper(external, name).map_or_else(|| Callee::Store(name.to_owned()), Callee::Op),
+            _ => read_only_wrapper(external, unit, name).map_or_else(|| Callee::Store(name.to_owned()), Callee::Op),
         };
     }
     match crash_resume::op_spec(op) {
@@ -342,7 +355,7 @@ fn local_slot_types(a: &AnalyzedFunc) -> HashMap<String, String> {
 fn crash_resume_input(
     a: &AnalyzedFunc,
     unit: &UnitNames,
-    external: &Externals,
+    external: &mut Externals,
 ) -> crash_resume::FunctionInput {
     let sig = &a.func.sig;
     let param = |p: &Param| crash_resume::ParamInfo {
@@ -659,7 +672,7 @@ fn analyze_file(
     let inputs: Vec<crash_resume::FunctionInput> = funcs
         .iter()
         .chain(top_init.iter())
-        .map(|a| crash_resume_input(a, &unit, &ext))
+        .map(|a| crash_resume_input(a, &unit, &mut ext))
         .collect();
     let verdicts = crash_resume::analyze_unit(&inputs);
     for (a, verdict) in funcs.iter_mut().chain(top_init.iter_mut()).zip(verdicts) {

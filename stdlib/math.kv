@@ -1,85 +1,81 @@
-// 欢迎加入kvspace世界
-// lib math/ —— 数学常量（常量成员式）。绝对路径赋值，math/init 落值；读侧同样用绝对路径：
-//   /lib/math/Pi -> p    (unquoted; `"/lib/math/Pi" -> p` copies the string literal)
+def pi_value() -> (*float64 #value) {
+	*value = 3.141592653589793
+}
 
 lib math/ {
-	def pi_value() -> (*float64 #value) {
-		*value = 3.141592653589793
-	}
-
-	/lib/math/Pi:float64 = math/pi_value()
+	/lib/math/Pi:float64 = pi_value()
 	/lib/math/E:float64 = 2.718281828459045
 	/lib/math/Tau:float64 = 2.0 × /lib/math/Pi
+}
 
-	def clamp(*int64 #x, *int64 #lo, *int64 #hi) -> (*int64 #r) {
-		*r = _max(*lo, _min(*x, *hi))
+def clamp(*int64 #x, *int64 #lo, *int64 #hi) -> (*int64 #r) {
+	*r = _max(*lo, _min(*x, *hi))
+}
+
+def fclamp(*float64 #x, *float64 #lo, *float64 #hi) -> (*float64 #r) {
+	if (*x < *lo) {
+		*r = *lo
+	} else {
+		if (*x > *hi) { *r = *hi }
+		else { *r = *x }
 	}
+}
 
-	def fclamp(*float64 #x, *float64 #lo, *float64 #hi) -> (*float64 #r) {
-		if (*x < *lo) {
-			*r = *lo
-		} else {
-			if (*x > *hi) { *r = *hi }
-			else { *r = *x }
+def gcd(*int64 #a, *int64 #b) -> (*int64 #r) {
+	x:int64 = _abs(*a)
+	y:int64 = _abs(*b)
+	while (y != 0) {
+		t:int64 = x % y
+		x = y
+		y = t
+	}
+	*r = x
+}
+
+def lcm(*int64 #a, *int64 #b) -> (*int64 #r) {
+	if (*a == 0 || *b == 0) {
+		*r = 0
+	} else {
+		g:int64 = gcd(*a, *b)
+		*r = _abs(*a ÷ g × *b)
+	}
+}
+
+def factorial(*int64 #n) -> (*int64 #r) {
+	product:int64 = 1
+	i:int64 = 2
+	while (i <= *n) {
+		product = product × i
+		i = i + 1
+	}
+	*r = product
+}
+
+def isqrt(*int64 #n) -> (*int64 #r) {
+	if (*n <= 0) {
+		*r = 0
+	} else {
+		root:int64 = _int64(_sqrt(_float64(*n)))
+		while (root + 1 <= *n ÷ (root + 1)) {
+			root = root + 1
 		}
-	}
-
-	def gcd(*int64 #a, *int64 #b) -> (*int64 #r) {
-		x:int64 = _abs(*a)
-		y:int64 = _abs(*b)
-		while (y != 0) {
-			t:int64 = x % y
-			x = y
-			y = t
+		while (root > *n ÷ root) {
+			root = root - 1
 		}
-		*r = x
+		*r = root
 	}
+}
 
-	def lcm(*int64 #a, *int64 #b) -> (*int64 #r) {
-		if (*a == 0 || *b == 0) {
-			*r = 0
-		} else {
-			g:int64 = math/gcd(*a, *b)
-			*r = _abs(*a ÷ g × *b)
-		}
-	}
+def lerp(*float64 #a, *float64 #b, *float64 #t) -> (*float64 #r) {
+	*r = *a + (*b - *a) × *t
+}
 
-	def factorial(*int64 #n) -> (*int64 #r) {
-		product:int64 = 1
-		i:int64 = 2
-		while (i <= *n) {
-			product = product × i
-			i = i + 1
-		}
-		*r = product
-	}
+def deg2rad(*float64 #deg) -> (*float64 #rad) {
+	pi:float64 = pi_value()
+	*rad = *deg × pi ÷ 180.0
+}
 
-	def isqrt(*int64 #n) -> (*int64 #r) {
-		if (*n <= 0) {
-			*r = 0
-		} else {
-			root:int64 = _int64(_sqrt(_float64(*n)))
-			while (root + 1 <= *n ÷ (root + 1)) {
-				root = root + 1
-			}
-			while (root > *n ÷ root) {
-				root = root - 1
-			}
-			*r = root
-		}
-	}
-
-	def lerp(*float64 #a, *float64 #b, *float64 #t) -> (*float64 #r) {
-		*r = *a + (*b - *a) × *t
-	}
-
-	def deg2rad(*float64 #deg) -> (*float64 #rad) {
-		pi:float64 = math/pi_value()
-		*rad = *deg × pi ÷ 180.0
-	}
-
-	def rad2deg(*float64 #rad) -> (*float64 #deg) {
-		pi:float64 = math/pi_value()
-		*deg = *rad × 180.0 ÷ pi
-	}
+def rad2deg(*float64 #rad) -> (*float64 #deg) {
+	pi:float64 = pi_value()
+	*deg = *rad × 180.0 ÷ pi
 }

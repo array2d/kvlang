@@ -14,7 +14,7 @@ from tutorial.support.kvspace import read
 
 
 def prepare(store):
-    register(store, "print", "string", "networld/binary", "signal", "audio", "video")
+    register(store, "string/manipulation", "networld/binary", "math/signal/processing", "media/audio/wave", "media/video/frame")
     layout(store, "tutorial/media", "audio", "video")
     command("bin/kvlanglayout", "/dev/stdin", store, source="""
 def seed() -> (*[]float64 #samples, *[]float64 #history) {
@@ -22,14 +22,14 @@ def seed() -> (*[]float64 #samples, *[]float64 #history) {
     *history = [0.0, 0.0]
 }
 def prefix() -> (*[]float64 #samples, *[]float64 #history) {
-    signal/lowpass(0.5, 0, 2) -> (*samples, *history)
+    math/signal/lowpass(0.5, 0, 2) -> (*samples, *history)
 }
 def suffix() -> (*[]float64 #samples, *[]float64 #history) {
-    signal/lowpass(0.5, 2, 4) -> (*samples, *history)
+    math/signal/lowpass(0.5, 2, 4) -> (*samples, *history)
 }
 def passthrough(*'[int64]'[]char/utf32 #arguments) -> () {
-    clip/:audio/Clip/ = audio/decodewave(networld/fs/readbytes((*arguments)/0))
-    print(audio/encodewave(clip/))
+    clip/:media/audio/Clip/ = media/audio/decodewave(networld/fs/readbytes((*arguments)/0))
+    print(media/audio/encodewave(clip/))
 }
 def byte_at(*[]uint8 #pixels, *int64 #index) -> (*int64 #result) {
     pixel:uint8 = (*pixels)[1]
@@ -105,7 +105,7 @@ def audio(run, path):
         original = wave16(rate, channels, samples)
         path.write_bytes(original)
         assert command(*run, "/lib/passthrough", path).stdout == original
-        levels = command(*run, "/lib/media/levels", path).stdout.split()
+        levels = command(*run, "/lib/tutorial/media/levels", path).stdout.split()
         frames = len(samples) // channels
         assert list(map(int, levels[:4])) == [rate, channels, frames, frames * 10**9 // rate]
         peak = max(map(abs, samples), default=0) / 32768
@@ -113,13 +113,13 @@ def audio(run, path):
         assert float(levels[4]) == peak and math.isclose(float(levels[5]), root_mean_square, rel_tol=1e-12)
         expected = wave16(rate, channels, list(filtered(rate, channels, samples, 750)))
         for block in ("1", "7", "512"):
-            assert command(*run, "/lib/media/audio", path, "750", block).stdout == expected
-    paused = command(*run, "--pauseafterinstructions=900", "/lib/media/audio", path, "750", "7")
+            assert command(*run, "/lib/tutorial/media/audio", path, "750", block).stdout == expected
+    paused = command(*run, "--pauseafterinstructions=900", "/lib/tutorial/media/audio", path, "750", "7")
     assert paused.stderr.startswith(b"paused vid=")
     resumed = command(PROGRAM, "resume", run[-1], paused.stderr.split(b"=")[1].strip())
     assert paused.stdout + resumed.stdout == expected
     for arguments in [("0", "8"), ("24001", "8"), ("1000", "0")]:
-        assert not command(*run, "/lib/media/audio", path, *arguments, failure=True).stdout
+        assert not command(*run, "/lib/tutorial/media/audio", path, *arguments, failure=True).stdout
     extra = b"JUNK\x01\0\0\0Z\0"
     path.write_bytes(b"RIFF" + struct.pack("<I", len(original) - 8 + len(extra)) + original[8:12] + extra + original[12:])
     assert command(*run, "/lib/passthrough", path).stdout == original
@@ -157,12 +157,12 @@ def video(run, path):
             weighted = sum(sum(pixels[channel::3]) * weight for channel, weight in enumerate([2126, 7152, 722]))
             level = (weighted + width * height * 5000) // (width * height * 10000)
             timeline.append(f"{frame} {frame * 1001 * 10**9 // 30000} {level}\n")
-        arguments = [*run, "/lib/media/video", path, str(width), str(height)]
+        arguments = [*run, "/lib/tutorial/media/video", path, str(width), str(height)]
         for block in ("1", "7", "16"):
             assert command(*arguments, block).stdout == mirror
             assert command(*arguments, block, "30000", "1001").stdout.decode() == "".join(timeline)
     for dimensions in [("0", "4", "1"), ("1", "-1", "8"), ("5", "4", "0"), ("5", "4", "1", "24", "0")]:
-        assert not command(*run, "/lib/media/video", path, *dimensions, failure=True).stdout
+        assert not command(*run, "/lib/tutorial/media/video", path, *dimensions, failure=True).stdout
     path.write_bytes(data[:-1])
     assert not command(*arguments, "7", failure=True).stdout
     return data, mirror, f"{width}x{height}"
@@ -191,8 +191,8 @@ def main():
         for mode in ("interpreter", "v9"):
             if mode == "v9":
                 published = command("bin/v9", "compile", store, "/lib/", "--rwfunc-only").stdout
-                for name in ("signal/_levels/cpu", "signal/lowpass/.region", "video/mirror/.region",
-                             "video/mean_luma/.region", "_byte_at/cpu", "_divide_at/cpu", "byte_update/.region"):
+                for name in ("math/signal/_levels/cpu", "math/signal/lowpass/.region", "media/video/mirror/.region",
+                             "media/video/mean_luma/.region", "_byte_at/cpu", "_divide_at/cpu", "byte_update/.region"):
                     assert f"/lib/{name}/".encode() in published, name
             filter_blocks(store)
             run = [PROGRAM, "run", store]

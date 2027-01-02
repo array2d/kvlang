@@ -1,15 +1,15 @@
 lib sales/ {
     def import_mysql() -> (*database/Int64Table/ #prices) {
-        (name:[]char/utf32, provided:bool) = readline()
+        (name:[]char/utf32, provided:bool) = stdio/stream/readline()
         _assert(provided)
-        result/:sql/Result/ = mysql/query(name, "SELECT item, price FROM prices ORDER BY item")
-        item_column:int64 = sql/column(result/, "item")
-        price_column:int64 = sql/column(result/, "price")
+        result/:database/sql/Result/ = database/sql/mysql/query(name, "SELECT item, price FROM prices ORDER BY item")
+        item_column:int64 = database/sql/column(result/, "item")
+        price_column:int64 = database/sql/column(result/, "price")
         *prices/ = {}
         row:int64 = 0
         while (row < result/rows) {
-            (item:[]char/utf32, named:bool) = sql/text(result/, row, item_column)
-            (price:int64, priced:bool) = sql/integer(result/, row, price_column)
+            (item:[]char/utf32, named:bool) = database/sql/text(result/, row, item_column)
+            (price:int64, priced:bool) = database/sql/integer(result/, row, price_column)
             _assert(named && priced && price >= 0)
             database/insert(item, price) -> (*prices/, inserted:bool)
             _assert(inserted)

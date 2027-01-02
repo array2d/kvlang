@@ -1,4 +1,4 @@
-lib tcp/ {
+lib net/tcp/ {
     def listen(*[]char/utf32 #address, *int64 #port) -> (*int64 #listener) {
         *listener = net/_listen(*address, *port)
     }
