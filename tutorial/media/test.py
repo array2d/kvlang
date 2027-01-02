@@ -31,6 +31,33 @@ def passthrough(*'[int64]'[]char/utf32 #arguments) -> () {
     clip/:audio/Clip/ = audio/decodewave(networld/fs/readbytes((*arguments)/0))
     print(audio/encodewave(clip/))
 }
+def byte_at(*[]uint8 #pixels, *int64 #index) -> (*int64 #result) {
+    pixel:uint8 = (*pixels)[1]
+    *result = _int64(pixel) + _int64((*pixels)[*index])
+}
+def divide_at(*[]uint8 #pixels, *int64 #index) -> (*float64 #result) {
+    pixel:uint8 = (*pixels)[*index]
+    *result = _float64(pixel) ÷ 2.0
+}
+def byte_update() -> (*[]uint8 #pixels) {
+    count:int64 = ndarray/_numel(*pixels)
+    _assert(count > 0)
+    index:int64 = 0
+    while (index < count) {
+        pixel:uint8 = (*pixels)[1]
+        (*pixels)[index × 2] = pixel
+        index = index + 1
+    }
+}
+def byte_test(*'[int64]'[]char/utf32 #arguments) -> () {
+    pixels:[]uint8 = networld/fs/readbytes((*arguments)/0)
+    println(byte_at(pixels, 0), divide_at(pixels, 1))
+    if (kvspace/_listlen(*arguments/) == 1) {
+        println(byte_at(pixels, 2))
+    } else {
+        byte_update() -> (pixels)
+    }
+}
 def clipped() -> () {
     samples:[]float64 = [-2.0, -0.0000152587890625, 0.0000152587890625, 2.0]
     print(audio/_encodewave(samples, 44100, 1))
@@ -103,6 +130,20 @@ def audio(run, path):
     return expected
 
 
+def check_byte_failures(run, path):
+    path.write_bytes(b"\x80\xff")
+    locations = []
+    for arguments, function, pixels in [((), b"byte_at", b"\x80\xff"), (("update",), b"byte_update", b"\xff\xff")]:
+        failed = command(*run, "/lib/byte_test", path, *arguments, failure=True)
+        assert failed.stdout == b"383 127.5\n", failed
+        identifier, location = failed.stderr.splitlines()
+        assert identifier.startswith(b"vid=") and location.startswith(b"/lib/" + function + b"/.text/"), failed
+        stack = f"/vthread/@uint64:{int(identifier[4:])}"
+        assert read(run[-1], stack + "/@uint32:2/pixel", stack + "/@uint32:1/pixels") == (b"\xff", pixels)
+        locations.append(location)
+    return locations
+
+
 def video(run, path):
     for width, height, frames in [(1, 1, 0), (1, 3, 2), (4, 2, 8), (5, 4, 9)]:
         size = width * height * 3
@@ -146,15 +187,20 @@ def main():
     with TemporaryDirectory() as folder:
         store = f"shm://{folder}/space"
         prepare(store)
+        failures = []
         for mode in ("interpreter", "v9"):
             if mode == "v9":
                 published = command("bin/v9", "compile", store, "/lib/", "--rwfunc-only").stdout
-                assert b"/lib/signal/_levels/cpu/" in published and b"/lib/signal/lowpass/.region/" in published
+                for name in ("signal/_levels/cpu", "signal/lowpass/.region", "video/mirror/.region",
+                             "video/mean_luma/.region", "_byte_at/cpu", "_divide_at/cpu", "byte_update/.region"):
+                    assert f"/lib/{name}/".encode() in published, name
             filter_blocks(store)
             run = [PROGRAM, "run", store]
             audio_data = audio(run, Path(folder) / "pulse.wav")
             video_data = video(run, Path(folder) / "frames.rgb")
+            failures.append(check_byte_failures(run, Path(folder) / "pair.rgb"))
             print(f"Media passed with {mode}, including cross-process state and resume")
+        assert failures[0] == failures[1]
         if shutil.which("ffmpeg"):
             verify_ffmpeg(audio_data, video_data)
 

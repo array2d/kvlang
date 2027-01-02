@@ -243,6 +243,7 @@ inline string instructionKey(const string &name, uint32_t row, int column = 0) {
     return "/lib/" + name + "/.text/[" + to_string(row) + "," + to_string(column) + "]";
 }
 uint8_t scalar(const string &type);
+bool localScalar(const Operand &value);
 uint8_t argumentMask(const string &type);
 uint32_t arrayElementBytes(const string &type);
 uint8_t loopInput(const string &type);

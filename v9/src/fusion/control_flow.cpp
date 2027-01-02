@@ -150,7 +150,7 @@ static const char *failureRisk(const Instruction &step) {
     if ((step.target == "_div" || step.target == "_mod") && step.reads.front().type == "int64" &&
         (!step.reads[1].name.empty() || !step.reads[1].bits))
         return "nested call requires a nonzero constant divisor";
-    if (step.target == "_int64" && step.reads.front().type != "int64")
+    if (step.target == "_int64" && step.reads.front().type.starts_with("float"))
         return "element update cannot replay a nested checked conversion";
     if (step.target == "kvlang/_resolvekey" || step.implementation == integerMemberLookup)
         return "element update cannot replay a nested member access";

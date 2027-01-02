@@ -1562,6 +1562,20 @@ static uint64_t *capture_frame(KVLangTrace *trace, uint32_t depth, uint32_t row,
     return saved->locals;
 }
 
+static const char *local_scalar_type(Slice declared, uint32_t *width) {
+    if (slot_is(declared, "uint8")) {
+        *width = 1;
+        return "uint8";
+    }
+    if (slot_is(declared, "char/utf32")) {
+        *width = 4;
+        return "char/utf32";
+    }
+    uint8_t scalar = scalar_type(declared);
+    *width = rwkernel_scalar_bytes(scalar);
+    return scalar_names[scalar];
+}
+
 static int restore_locals(Frame *frame, const SavedFrame *saved) {
     for (uint32_t i = 0; i < saved->count; ++i) {
         uint64_t slot = saved->locals[2 * i];
@@ -1597,7 +1611,10 @@ static int restore_locals(Frame *frame, const SavedFrame *saved) {
             REQUIRE_SUCCESS(append_member(binding.path, &member, 1, KVSPACE_KEY_SEGMENTS, path, sizeof path, &length));
             REQUIRE_SUCCESS(store(frame->space, key, "*int64", path, length));
         } else {
-            REQUIRE_SUCCESS(store(frame->space, key, "char/utf32", &value, 4));
+            uint32_t width;
+            const char *name = local_scalar_type(type, &width);
+            if (!name) return -EBADMSG;
+            REQUIRE_SUCCESS(store(frame->space, key, name, &value, width));
         }
     }
     return 0;
@@ -1757,11 +1774,11 @@ static int run_region(KVLangRuntime *runtime, Frame *frame, const RWKernel *kern
             Slice path, declared;
             REQUIRE_SUCCESS(region_binding(&cursor, end, &path, &declared));
             if (!types[i]) continue;
-            uint8_t scalar = scalar_type(declared);
-            if (!scalar && !slot_is(declared, "char/utf32")) return -EBADMSG;
+            uint32_t width;
+            const char *name = local_scalar_type(declared, &width);
+            if (!name) return -EBADMSG;
             if (!kvlangXvalueNewKey(frame->space, path.data, path.length, &frame->stack, KVSPACE_KEY_BINARY,
-                                    (const uint8_t *)&values[i], !scalar ? 4 : rwkernel_scalar_bytes(scalar),
-                                    scalar ? scalar_names[scalar] : "char/utf32"))
+                                    (const uint8_t *)&values[i], width, name))
                 return -ENOMEM;
         }
         if (cursor != end) return -EBADMSG;

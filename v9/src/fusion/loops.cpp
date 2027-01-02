@@ -57,7 +57,7 @@ class Flow {
             } else if (!index && arrayRead(step.target)) {
                 if (loopInput(value.type) != RWKERNEL_READ_ARRAY || value.name.empty() ||
                     (!input && !function.outputsNeedingInitialValues.contains(value.name))) return false;
-            } else if (!scalar(value.type) || (!input && !function.outputsNeedingInitialValues.contains(value.name))) {
+            } else if (!localScalar(value) || (!input && !function.outputsNeedingInitialValues.contains(value.name))) {
                 return false;
             }
         }
@@ -78,7 +78,7 @@ class Flow {
                     }));
         }
         return std::ranges::all_of(step.writes, [&](const auto &value) {
-            return scalar(value.type) && (local(value) ||
+            return localScalar(value) && (local(value) ||
                    std::ranges::find(function.outputs, value.name, &Operand::name) != function.outputs.end());
         });
     }

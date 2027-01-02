@@ -23,7 +23,8 @@ static std::map<string, string> parameterTypes(const Kernel &kernel, Function &f
             (function.recovery.contains(output.name) && output.type == "char/utf32"))
             types[output.name] = output.type;
         else {
-            bindScalarType(output, output.type);
+            requireFusion(scalar(output.type) || (function.recovery.contains(output.name) && localScalar(output)),
+                          "unsupported scalar " + output.type);
             if (function.outputsNeedingInitialValues.contains(output.name)) types[output.name] = output.type;
         }
     }
