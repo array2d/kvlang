@@ -65,10 +65,13 @@
               <a id="github" data-root="https://github.com/array2d/kvlang/blob/{{ tutorial.revision }}/tutorial/">GitHub ↗</a>
             </div>
             <div id="controls" hidden>
-              <label>vid <select id="vid" aria-label="vid"></select></label>
-              <button id="run" type="button" aria-keyshortcuts="Control+Enter Meta+Enter">run</button>
-              <button id="resume" type="button" disabled>resume</button>
-              <button id="pause" type="button" disabled>pause</button>
+              <button id="run" type="button" aria-describedby="new-thread" aria-keyshortcuts="Control+Enter Meta+Enter">run</button>
+              <span id="new-thread"></span>
+              <div class="thread-controls" role="group" aria-label="vid">
+                <label>vid <select id="vid"></select></label>
+                <button id="resume" type="button" disabled>resume</button>
+                <button id="pause" type="button" disabled>pause</button>
+              </div>
             </div>
             <div id="code">
               <pre id="source" class="wrapped" tabindex="0" aria-labelledby="filename"></pre>

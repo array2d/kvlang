@@ -51,7 +51,10 @@ def counter(page):
     expect(editor).to_have_value(source)
     state(page, "count", 1)
     expect(page.locator("#execution")).to_have_text("paused")
+    editor.fill(changed)
     page.locator("#resume").click()
+    expect(identifier).to_have_value("1")
+    expect(display.locator("#add")).to_have_text("+1")
     expect(key(page, thread + "‥ready")).to_have_count(0)
     expect(identifier.locator("option")).to_have_text(["1 · running", "2 · running"])
     display.locator("#add").click()
@@ -91,6 +94,10 @@ def counter(page):
         expect(page.locator("#execution")).to_have_text("error")
         expect(display.locator('[role="alert"]')).not_to_be_empty()
         expect(page.locator("#resume")).to_be_disabled()
+        expect(page.locator("#pause")).to_be_disabled()
+        if original == "on wasm32":
+            expect(identifier.locator("option")).to_have_count(4)
+            expect(identifier).to_have_value("")
         identifier.select_option("2")
         state(page, "count", 2)
     expect(page.locator("#run")).to_have_text("run")
@@ -105,6 +112,12 @@ def checklist(page):
     check.uncheck()
     state(page, "ready", "false")
     expect(page.locator("#vid option")).to_have_count(1)
+    first = page.locator("#vid").input_value()
+    page.locator("#run").click()
+    expect(page.locator("#vid option")).to_have_count(2)
+    assert int(page.locator("#vid").input_value()) > int(first)
+    page.locator("#vid").select_option(first)
+    state(page, "ready", "false")
 
 
 def order(page):

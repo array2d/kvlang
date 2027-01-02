@@ -131,6 +131,7 @@ export function closePlayground() {
   source.tabIndex = 0;
 }
 
+document.getElementById("new-thread")!.textContent = chinese ? "新建 vid" : "New vid";
 start.title = chinese ? "新建线程并运行 (Ctrl / ⌘ + Enter)" : "Run in a new thread (Ctrl / ⌘ + Enter)";
 pause.title = chinese ? "暂停所选线程" : "Pause the selected thread";
 resume.title = chinese ? "恢复所选线程" : "Resume the selected thread";
