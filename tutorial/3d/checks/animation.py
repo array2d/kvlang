@@ -63,7 +63,7 @@ def cyclic() -> () {
 
 
 def verify(store, temporary, options):
-    register(store, "animation/skeleton", "animation/trajectory")
+    register(store, "skeleton/skeleton", "animation/trajectory")
     layout(store, "tutorial/3d/animation", "skeleton", "trajectory")
     poses = check_skeleton(store)
     check_motion_contract(store)

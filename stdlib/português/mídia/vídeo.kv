@@ -1,0 +1,13 @@
+lib mídia/vídeo/ {
+    def bytes_por_quadro(*int64 #largura, *int64 #altura) -> (*int64 #tamanho) {
+        *tamanho = media/video/1(*largura, *altura)
+    }
+
+    def espelhar_horizontalmente(*int64 #largura, *int64 #altura) -> (*[]uint8 #pixels) {
+        media/video/2(*largura, *altura) -> (*pixels)
+    }
+
+    def luminância_média(*[]uint8 #pixels, *int64 #quadro, *int64 #tamanho) -> (*int64 #nível) {
+        *nível = media/video/3(*pixels, *quadro, *tamanho)
+    }
+}

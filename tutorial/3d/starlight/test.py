@@ -42,7 +42,7 @@ def verify(folder, store):
         return dict(zip(widths, data))
 
     run("rwkernellayout", store, "clang", *sorted((project / "rwkernel").rglob("_*.c")))
-    for name in ("stdio/print", "print", "networld/binary", "animation/skeleton", "animation/timing", "animation/trajectory"):
+    for name in ("stdio/print", "print", "networld/fs/binary", "skeleton/skeleton", "animation/timing", "animation/trajectory"):
         run("kvlanglayout", project / f"stdlib/{name}.kv", store)
     for name in ("tracks", "solo", "characters", "expression", "cloth", "camera", "swallow", "plan"):
         run("kvlanglayout", directory / f"{name}.kv", store)
@@ -51,7 +51,7 @@ def verify(folder, store):
     run("kvlang", "call", store, "/lib/starlight/princess", "--write=/actor/")
     characters = run("kvlang", "run", store, "/lib/starlight/preview")
     original = perform()
-    for name in ("skeleton/forward", "starlight/expression", "starlight/cloth", "starlight/camera", "starlight/swallow"):
+    for name in ("skeleton/4", "skeleton/forward", "starlight/expression", "starlight/cloth", "starlight/camera", "starlight/swallow"):
         run("v9", "compile", store, "/lib/" + name, "-Werror=partial-fusion")
     assert characters == run("kvlang", "run", store, "/lib/starlight/preview")
     compiled = perform()

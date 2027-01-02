@@ -1,0 +1,41 @@
+lib Dateisystem/Pfad/ {
+    def istAbsolut(*[]char/utf32 #Pfad) -> (*bool #Ergebnis) {
+        *Ergebnis = fs/path/1(*Pfad)
+    }
+
+    def verbinden(*[]char/utf32 #links, *[]char/utf32 #rechts) -> (*[]char/utf32 #Ergebnis) {
+        *Ergebnis = fs/path/2(*links, *rechts)
+    }
+
+    def abschließendeSchrägstricheEntfernen(*[]char/utf32 #Pfad) -> (*[]char/utf32 #Ergebnis) {
+        *Ergebnis = fs/path/3(*Pfad)
+    }
+
+    def Verzeichnisname(*[]char/utf32 #Pfad) -> (*[]char/utf32 #Verzeichnis) {
+        *Verzeichnis = fs/path/4(*Pfad)
+    }
+
+    def Dateiname(*[]char/utf32 #Pfad) -> (*[]char/utf32 #Dateiname) {
+        *Dateiname = fs/path/5(*Pfad)
+    }
+
+    def zerlegen(*[]char/utf32 #Pfad) -> (*[]char/utf32 #Verzeichnis, *[]char/utf32 #Dateiname) {
+        (*Verzeichnis, *Dateiname) = fs/path/6(*Pfad)
+    }
+
+    def ErweiterungTrennen(*[]char/utf32 #Pfad) -> (*[]char/utf32 #Dateistamm, *[]char/utf32 #Erweiterung) {
+        (*Dateistamm, *Erweiterung) = fs/path/7(*Pfad)
+    }
+
+    def Erweiterung(*[]char/utf32 #Pfad) -> (*[]char/utf32 #Erweiterung) {
+        *Erweiterung = fs/path/8(*Pfad)
+    }
+
+    def Dateistamm(*[]char/utf32 #Pfad) -> (*[]char/utf32 #Dateistamm) {
+        *Dateistamm = fs/path/9(*Pfad)
+    }
+
+    def normalisieren(*[]char/utf32 #Pfad) -> (*[]char/utf32 #Ergebnis) {
+        *Ergebnis = fs/path/10(*Pfad)
+    }
+}

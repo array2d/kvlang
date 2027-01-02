@@ -1,0 +1,17 @@
+lib メディア/音声/ {
+    def 波形を復号(*[]uint8 #波形) -> (*media/audio/Clip/ #クリップ) {
+        *クリップ/ = media/audio/1(*波形)
+    }
+
+    def 波形を符号化(*media/audio/Clip/ #クリップ) -> (*[]uint8 #波形) {
+        *波形 = media/audio/2(*クリップ/)
+    }
+
+    def フレーム数(*media/audio/Clip/ #クリップ) -> (*int64 #個数) {
+        *個数 = media/audio/3(*クリップ/)
+    }
+
+    def ローパスフィルター(*int64 #遮断周波数, *int64 #ブロック当たりのフレーム数) -> (*media/audio/Clip/ #クリップ) {
+        media/audio/4(*遮断周波数, *ブロック当たりのフレーム数) -> (*クリップ/)
+    }
+}

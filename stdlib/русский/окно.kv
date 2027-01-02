@@ -1,0 +1,17 @@
+lib окно/ {
+    def открыть(*[]char/utf32 #заголовок, *int64 #ширина, *int64 #высота) -> (/device/) {
+        /device/ = window/1(*заголовок, *ширина, *высота)
+    }
+
+    def опросить_события() -> (/device/, *window/Frame/ #кадр) {
+        window/2() -> (/device/, *кадр/)
+    }
+
+    def отобразить(/device/) -> () {
+        window/3(/device/)
+    }
+
+    def закрыть() -> (/device/) {
+        window/4() -> (/device/)
+    }
+}

@@ -64,10 +64,13 @@ def samples() -> () {
     assert_eq!(markers(&mut library, "pair", &[-1, -2, -3]), ["R", "R", "R"]);
     assert_eq!(library.langtype_of("/lib/relay/.text/@[2]int32:1,0"), "rwfunc");
     assert_eq!(library.langtype_of("/lib/println/.text/@[2]int32:1,0"), "rwfunc");
-    assert_eq!(library.langtype_of("/lib/stdio/println/.text/@[2]int32:1,0"), "rwkernel");
+    assert_eq!(library.langtype_of("/lib/stdio/println/.text/@[2]int32:1,0"), "rwfunc");
+    assert_eq!(library.langtype_of("/lib/stdio/2/.text/@[2]int32:1,0"), "rwkernel");
     assert!(printlib(&mut library, "/lib/relay").contains("println(*[0,-1], *[0,-2]...)"));
-    assert!(printlib(&mut library, "/lib/println").contains("stdio/println(*[0,-1]...)"));
-    assert!(printlib(&mut library, "/lib/stdio/println").contains("stdio/_write(\" \", \"\\n\", *[0,-1]...)"));
+    assert!(printlib(&mut library, "/lib/println").contains("14(*[0,-1]...)"));
+    assert!(printlib(&mut library, "/lib/14").contains("stdio/2(*[0,-1]...)"));
+    assert!(printlib(&mut library, "/lib/stdio/println").contains("stdio/2(*[0,-1]...)"));
+    assert!(printlib(&mut library, "/lib/stdio/2").contains("stdio/_write(\" \", \"\\n\", *[0,-1]...)"));
     assert!(library.get_one("/lib/println/.param/@[2]int32:0,-2").is_empty());
     for body in [
         "println(*tail)", "println(tail...)", "println(*first...)", "println(*tail..., *first)",

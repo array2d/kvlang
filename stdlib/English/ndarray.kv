@@ -1,0 +1,73 @@
+lib ndarray/ {
+    def swap(*[]int64 #array, *int64 #first, *int64 #second) -> (*[]int64 #result) {
+        *result = ndarray/1(*array, *first, *second)
+    }
+
+    def first(*[]int64 #array) -> (*int64 #result) {
+        *result = ndarray/2(*array)
+    }
+
+    def last(*[]int64 #array) -> (*int64 #result) {
+        *result = ndarray/3(*array)
+    }
+
+    def reverse(*[]int64 #array) -> (*[]int64 #result) {
+        *result = ndarray/4(*array)
+    }
+
+    def find(*[]int64 #array, *int64 #value) -> (*int64 #index) {
+        *index = ndarray/5(*array, *value)
+    }
+
+    def contains(*[]int64 #array, *int64 #value) -> (*bool #found) {
+        *found = ndarray/6(*array, *value)
+    }
+
+    def count(*[]int64 #array, *int64 #value) -> (*int64 #count) {
+        *count = ndarray/7(*array, *value)
+    }
+
+    def sum(*[]int64 #array) -> (*int64 #total) {
+        *total = ndarray/8(*array)
+    }
+
+    def min(*[]int64 #array) -> (*int64 #minimum) {
+        *minimum = ndarray/9(*array)
+    }
+
+    def max(*[]int64 #array) -> (*int64 #maximum) {
+        *maximum = ndarray/10(*array)
+    }
+
+    def flatten() -> (*[+]int64 #array) {
+        ndarray/11() -> (*array)
+    }
+
+    def argmin(*[]int64 #array) -> (*int64 #index) {
+        *index = ndarray/12(*array)
+    }
+
+    def argmax(*[]int64 #array) -> (*int64 #index) {
+        *index = ndarray/13(*array)
+    }
+
+    def rfind(*[]int64 #array, *int64 #target) -> (*int64 #index) {
+        *index = ndarray/14(*array, *target)
+    }
+
+    def eq(*[]int64 #first, *[]int64 #second) -> (*bool #result) {
+        *result = ndarray/15(*first, *second)
+    }
+
+    def is_sorted(*[]int64 #array) -> (*bool #result) {
+        *result = ndarray/16(*array)
+    }
+
+    def sort(*[]int64 #array) -> (*[]int64 #result) {
+        ndarray/17(*array) -> (*result)
+    }
+
+    def binary_search(*[]int64 #array, *int64 #target) -> (*int64 #index) {
+        *index = ndarray/18(*array, *target)
+    }
+}

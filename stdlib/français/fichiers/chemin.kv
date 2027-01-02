@@ -1,0 +1,41 @@
+lib fichiers/chemin/ {
+    def est_absolu(*[]char/utf32 #chemin) -> (*bool #résultat) {
+        *résultat = fs/path/1(*chemin)
+    }
+
+    def joindre(*[]char/utf32 #gauche, *[]char/utf32 #droite) -> (*[]char/utf32 #résultat) {
+        *résultat = fs/path/2(*gauche, *droite)
+    }
+
+    def retirer_barres_finales(*[]char/utf32 #chemin) -> (*[]char/utf32 #résultat) {
+        *résultat = fs/path/3(*chemin)
+    }
+
+    def répertoire(*[]char/utf32 #chemin) -> (*[]char/utf32 #répertoire) {
+        *répertoire = fs/path/4(*chemin)
+    }
+
+    def nom_de_fichier(*[]char/utf32 #chemin) -> (*[]char/utf32 #nom_de_fichier) {
+        *nom_de_fichier = fs/path/5(*chemin)
+    }
+
+    def décomposer(*[]char/utf32 #chemin) -> (*[]char/utf32 #répertoire, *[]char/utf32 #nom_de_fichier) {
+        (*répertoire, *nom_de_fichier) = fs/path/6(*chemin)
+    }
+
+    def séparer_extension(*[]char/utf32 #chemin) -> (*[]char/utf32 #nom_sans_extension, *[]char/utf32 #extension) {
+        (*nom_sans_extension, *extension) = fs/path/7(*chemin)
+    }
+
+    def extension(*[]char/utf32 #chemin) -> (*[]char/utf32 #extension) {
+        *extension = fs/path/8(*chemin)
+    }
+
+    def nom_sans_extension(*[]char/utf32 #chemin) -> (*[]char/utf32 #nom_sans_extension) {
+        *nom_sans_extension = fs/path/9(*chemin)
+    }
+
+    def normaliser(*[]char/utf32 #chemin) -> (*[]char/utf32 #résultat) {
+        *résultat = fs/path/10(*chemin)
+    }
+}

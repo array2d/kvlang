@@ -1,0 +1,9 @@
+lib database/sql/sqlite/ {
+    def execute(*[]char/utf32 #database, *[]char/utf32 #statement, *[]bit... #parameters) -> (*int64 #affected) {
+        *affected = database/sql/sqlite/1(*database, *statement, *parameters...)
+    }
+
+    def query(*[]char/utf32 #database, *[]char/utf32 #statement, *[]bit... #parameters) -> (*database/sql/Result/ #result) {
+        *result/ = database/sql/sqlite/2(*database, *statement, *parameters...)
+    }
+}

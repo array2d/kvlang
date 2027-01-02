@@ -10,7 +10,7 @@ const data = Object.fromEntries(
 );
 
 const UNTRANSLATABLE = new Set(["href", "code", "source", "command", "language", "path", "image", "arch", "name"]);
-const LOCALE_AWARE = [/^home\.ecosystem\.image$/, /^home\.learn\.cards\[\d+\]\.href$/, /^nav\.items\[\d+\]\.href$/, /^(?:.*\.)?nav\.switch\.href$/];
+const LOCALE_AWARE = [/^home\.foundation\.(code|source)$/, /^home\.ecosystem\.image$/, /^home\.learn\.cards\[\d+\]\.href$/, /^nav\.items\[\d+\]\.href$/, /^(?:.*\.)?nav\.switch\.href$/];
 const REQUIRED = new Set([
   "title", "label", "lead", "body", "notes", "description",
   "ogTitle", "ogDescription", "twitterTitle", "twitterDescription",

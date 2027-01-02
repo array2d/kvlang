@@ -1,0 +1,17 @@
+lib media/audio/ {
+    def decodewave(*[]uint8 #wave) -> (*media/audio/Clip/ #clip) {
+        *clip/ = media/audio/1(*wave)
+    }
+
+    def encodewave(*media/audio/Clip/ #clip) -> (*[]uint8 #wave) {
+        *wave = media/audio/2(*clip/)
+    }
+
+    def frames(*media/audio/Clip/ #clip) -> (*int64 #count) {
+        *count = media/audio/3(*clip/)
+    }
+
+    def lowpass(*int64 #cutoff, *int64 #blockframes) -> (*media/audio/Clip/ #clip) {
+        media/audio/4(*cutoff, *blockframes) -> (*clip/)
+    }
+}

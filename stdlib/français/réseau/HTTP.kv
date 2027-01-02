@@ -1,0 +1,86 @@
+lib réseau/HTTP/ {
+    def succès(*int64 #état) -> (*bool #résultat) {
+        *résultat = net/http/1(*état)
+    }
+
+    def minuscule(*int64 #caractère) -> (*int64 #résultat) {
+        *résultat = net/http/2(*caractère)
+    }
+
+    def en_tête(*[]char/utf32 #en_têtes, *[]char/utf32 #nom) -> (*[]char/utf32 #valeur, *bool #trouvé) {
+        (*valeur, *trouvé) = net/http/3(*en_têtes, *nom)
+    }
+
+    def chemin_correspond(*[]char/utf32 #cible, *[]char/utf32 #chemin) -> (*bool #correspondances) {
+        *correspondances = net/http/4(*cible, *chemin)
+    }
+
+    def texte(*[]uint8 #corps) -> (*[]char/utf32 #valeur) {
+        *valeur = net/http/5(*corps)
+    }
+
+    def requête(
+        *[]char/utf32 #méthode, *[]char/utf32 #en_têtes, *[]char/utf32 #adresse_web,
+        *[]char/utf32 #corps, *int64 #millisecondes
+    ) -> (*net/http/Response/ #réponse) {
+        net/http/6(*méthode, *en_têtes, *adresse_web, *corps, *millisecondes) -> (*réponse/)
+    }
+
+    def appeler_avec_octets(
+        *[]char/utf32 #méthode, *[]char/utf32 #en_têtes, *[]char/utf32 #adresse_web, *[]uint8 #corps,
+        *int64 #millisecondes
+    ) -> (*net/http/Response/ #réponse) {
+        net/http/7(*méthode, *en_têtes, *adresse_web, *corps, *millisecondes) -> (*réponse/)
+    }
+
+    def appeler(
+        *[]char/utf32 #méthode, *[]char/utf32 #en_têtes, *[]char/utf32 #adresse_web,
+        *[]char/utf32 #corps
+    ) -> (*net/http/Response/ #réponse) {
+        net/http/8(*méthode, *en_têtes, *adresse_web, *corps) -> (*réponse/)
+    }
+
+    def obtenir(*[]char/utf32 #adresse_web) -> (*net/http/Response/ #réponse) {
+        net/http/9(*adresse_web) -> (*réponse/)
+    }
+
+    def obtenir_en_têtes(*[]char/utf32 #adresse_web) -> (*net/http/Response/ #réponse) {
+        net/http/10(*adresse_web) -> (*réponse/)
+    }
+
+    def envoyer(*[]char/utf32 #adresse_web, *[]char/utf32 #corps) -> (*net/http/Response/ #réponse) {
+        net/http/11(*adresse_web, *corps) -> (*réponse/)
+    }
+
+    def remplacer(*[]char/utf32 #adresse_web, *[]char/utf32 #corps) -> (*net/http/Response/ #réponse) {
+        net/http/12(*adresse_web, *corps) -> (*réponse/)
+    }
+
+    def modifier_en_partie(*[]char/utf32 #adresse_web, *[]char/utf32 #corps) -> (*net/http/Response/ #réponse) {
+        net/http/13(*adresse_web, *corps) -> (*réponse/)
+    }
+
+    def supprimer(*[]char/utf32 #adresse_web) -> (*net/http/Response/ #réponse) {
+        net/http/14(*adresse_web) -> (*réponse/)
+    }
+
+    def envoyer_JSON(*[]char/utf32 #adresse_web, *[]char/utf32 #corps) -> (*net/http/Response/ #réponse) {
+        net/http/15(*adresse_web, *corps) -> (*réponse/)
+    }
+
+    def écouter(*[]char/utf32 #adresse, *int64 #port) -> (*int64 #serveur) {
+        net/http/16(*adresse, *port) -> (*serveur)
+    }
+
+    def recevoir(*int64 #serveur) -> (*net/http/Request/ #requête) {
+        *requête/ = net/http/17(*serveur)
+    }
+
+    def répondre(*net/http/Request/ #requête, *int64 #état, *[]char/utf32 #en_têtes, *[]uint8 #corps) -> () {
+        net/http/18(*requête/, *état, *en_têtes, *corps)
+    }
+
+    def répondre_en_texte(*net/http/Request/ #requête, *int64 #état, *[]char/utf32 #en_têtes, *[]char/utf32 #texte) -> () {
+        net/http/19(*requête/, *état, *en_têtes, *texte)
+    }
+}

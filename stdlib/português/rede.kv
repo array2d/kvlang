@@ -1,0 +1,17 @@
+lib rede/ {
+    def resolver(*[]char/utf32 #servidor) -> (*'[int64]'[]char/utf32 #endereços) {
+        *endereços/ = net/1(*servidor)
+    }
+
+    def endereço_local(*int64 #identificador) -> (*[]char/utf32 #endereço, *int64 #porta) {
+        (*endereço, *porta) = net/2(*identificador)
+    }
+
+    def endereço_remoto(*int64 #conexão) -> (*[]char/utf32 #endereço, *int64 #porta) {
+        (*endereço, *porta) = net/3(*conexão)
+    }
+
+    def fechar(*int64 #identificador) -> () {
+        net/4(*identificador)
+    }
+}

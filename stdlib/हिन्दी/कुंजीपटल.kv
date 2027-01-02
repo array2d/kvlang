@@ -1,0 +1,13 @@
+lib कुंजीपटल/ {
+    def दबा_है(/device/, *[]char/utf32 #कुंजी) -> (*bool #मान) {
+        *मान = keyboard/1(/device/, *कुंजी)
+    }
+
+    def अभी_दबाया(/device/, *[]char/utf32 #कुंजी) -> (*bool #मान) {
+        *मान = keyboard/2(/device/, *कुंजी)
+    }
+
+    def अभी_छोड़ा(/device/, *[]char/utf32 #कुंजी) -> (*bool #मान) {
+        *मान = keyboard/3(/device/, *कुंजी)
+    }
+}

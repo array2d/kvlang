@@ -101,7 +101,7 @@ def 验收订单() -> () {
     订单:[]int64 = [3, 4]
     剩余:int64 = 处理订单(5, 订单)
     _assert(剩余 == 2)
-    println(剩余)
+    打印行(剩余)
 }
 ```
 
@@ -131,7 +131,7 @@ def vérifier_les_commandes() -> () {
     commandes:[]int64 = [3, 4]
     reste:int64 = traiter_les_commandes(5, commandes)
     _assert(reste == 2)
-    println(reste)
+    afficher_ligne(reste)
 }
 ```
 
@@ -161,25 +161,36 @@ def проверить_заказы() -> () {
     заказы:[]int64 = [3, 4]
     результат:int64 = обработать_заказы(5, заказы)
     _assert(результат == 2)
-    println(результат)
+    печатать_строку(результат)
 }
 ```
 
 </details>
 
-Load [`stdlib/stdio/print.kv`](stdlib/stdio/print.kv), [`stdlib/print.kv`](stdlib/print.kv) and the four programs in that order into one KVSpace. Run `kvlang run "$store" /lib/check_orders` to check the English version. The other test entry points are `/lib/验收订单`, `/lib/vérifier_les_commandes` and `/lib/проверить_заказы`. All four should print `2`.
+Register the kernels first, then load the output libraries in order. The second command selects all four languages used above.
+
+```bash
+bin/kvlanglayout stdlib/stdio/print.kv "$store"
+bin/kvlanglayout stdlib/print.kv "$store" --language=English,中文,français,русский
+```
+
+Load the four programs into the same KVSpace. Run `bin/kvlang run "$store" /lib/check_orders`. The other entry points are `/lib/验收订单`, `/lib/vérifier_les_commandes` and `/lib/проверить_заказы`. All four should print `2`.
 
 ### Libraries · Reusable operations for each domain
 
-Application functions can call [`string/contains`](stdlib/string/manipulation.kv) for text processing, [`net/http/get`](stdlib/net/http/exchange.kv) for network requests and [`ndarray/sum`](stdlib/ndarray/algorithms.kv) for numerical work. [DeepX](https://github.com/array2d/deepx/tree/main/lib) provides functions and kernels for model training and inference at this layer.
+Application functions can call [`string/contains`](stdlib/English/string.kv) for text processing, [`net/http/get`](stdlib/English/net/http.kv) for network requests and [`ndarray/sum`](stdlib/English/ndarray.kv) for numerical work. [DeepX](https://github.com/array2d/deepx/tree/main/lib) provides functions and kernels for model training and inference at this layer.
 
-All four tests call [`println`](stdlib/print.kv). It forwards the original keys to [`stdio/println`](stdlib/stdio/print.kv), which chooses the separator and line ending and calls the [`stdio/_write`](rwkernel/stdio/_write.c) kernel to write to standard output.
+Each language has its own directory. Its forwarding functions can use local names for libraries, functions and parameters. [`println`](stdlib/English/English.kv) and [`打印行`](stdlib/中文/中文.kv) pass the caller’s keys to the same top-level function [`14`](stdlib/print.kv). [`stdio/2`](stdlib/stdio/print.kv) chooses the separator and line ending, then calls [`stdio/_write`](rwkernel/stdio/_write.c).
 
 ```kv
 def println(*[]bit... #values) -> () {
-    stdio/println(*values...)
+    14(*values...)
 }
 ```
+
+Each fully qualified library numbers its functions from 1. The top-level `1`, `skeleton/1` and `graphics/1` refer to three distinct functions. Existing numbers stay fixed. The default is English. Only the selected module’s functions get language entries. External libraries choose their own names.
+
+[`animation/position`](stdlib/English/animation.kv) and [`动画/位置`](stdlib/中文/动画.kv) both call [`animation/7`](stdlib/animation/trajectory.kv). You can load the [timing functions](stdlib/animation/timing.kv) from that library separately. The [language guide](kvlanglayout/README.md#标准库的语言入口) shows how to choose one or more of the ten languages.
 
 ### Machine code · Compilers target different instruction set architectures (ISAs)
 

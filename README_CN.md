@@ -73,7 +73,7 @@ def 验收订单() -> () {
     订单:[]int64 = [3, 4]
     剩余:int64 = 处理订单(5, 订单)
     _assert(剩余 == 2)
-    println(剩余)
+    打印行(剩余)
 }
 ```
 
@@ -131,7 +131,7 @@ def vérifier_les_commandes() -> () {
     commandes:[]int64 = [3, 4]
     reste:int64 = traiter_les_commandes(5, commandes)
     _assert(reste == 2)
-    println(reste)
+    afficher_ligne(reste)
 }
 ```
 
@@ -161,25 +161,36 @@ def проверить_заказы() -> () {
     заказы:[]int64 = [3, 4]
     результат:int64 = обработать_заказы(5, заказы)
     _assert(результат == 2)
-    println(результат)
+    печатать_строку(результат)
 }
 ```
 
 </details>
 
-依次将 [`stdlib/stdio/print.kv`](stdlib/stdio/print.kv)、[`stdlib/print.kv`](stdlib/print.kv) 和四段代码加载到同一个 KVSpace 后，运行 `kvlang run "$store" /lib/验收订单`。其他三个验收入口是 `/lib/check_orders`、`/lib/vérifier_les_commandes` 和 `/lib/проверить_заказы`。四个入口都应输出 `2`。
+先登记读写码，再按顺序加载输出库。第二条命令为这四个例子同时加载四种语言。
+
+```bash
+bin/kvlanglayout stdlib/stdio/print.kv "$store"
+bin/kvlanglayout stdlib/print.kv "$store" --language=English,中文,français,русский
+```
+
+将上面四个程序加载到同一个 KVSpace。运行 `bin/kvlang run "$store" /lib/验收订单`。其他三个入口是 `/lib/check_orders`、`/lib/vérifier_les_commandes` 和 `/lib/проверить_заказы`。四个入口都应输出 `2`。
 
 ### 中层 · kvlang 为不同领域提供基础库
 
-上层函数可以调用文本处理库的 [`string/contains`](stdlib/string/manipulation.kv)、网络库的 [`net/http/get`](stdlib/net/http/exchange.kv) 和数组计算库的 [`ndarray/sum`](stdlib/ndarray/algorithms.kv)。[DeepX](https://github.com/array2d/deepx/tree/main/lib) 在这一层提供模型训练和推理所需的函数与读写码。
+上层函数可以调用 [`字符串/包含`](stdlib/中文/字符串.kv)、[`网络/超文本传输/获取`](stdlib/中文/网络/超文本传输.kv) 和 [`多维数组/求和`](stdlib/中文/多维数组.kv)。[DeepX](https://github.com/array2d/deepx/tree/main/lib) 在这一层提供模型训练和推理所需的函数与读写码。
 
-四个验收入口共用 [`println`](stdlib/print.kv)。它把原键转给 [`stdio/println`](stdlib/stdio/print.kv)，由后者指定分隔符和换行符，再调用读写码 [`stdio/_write`](rwkernel/stdio/_write.c) 写入标准输出。
+每种语言有独立的目录，包名、函数名和参数名都可以使用母语。[`打印行`](stdlib/中文/中文.kv) 和 [`println`](stdlib/English/English.kv) 把调用者的原键交给同一个顶层函数 [`14`](stdlib/print.kv)。[`stdio/2`](stdlib/stdio/print.kv) 选择分隔符和换行符，再调用读写码 [`stdio/_write`](rwkernel/stdio/_write.c)。
 
 ```kv
-def println(*[]bit... #values) -> () {
-    stdio/println(*values...)
+def 打印行(*[]bit... #各值) -> () {
+    14(*各值...)
 }
 ```
+
+每个完整库名独立从 1 编号。顶层 `1`、`skeleton/1`、`graphics/1` 对应三个独立的函数。已有编号保持不变。省略 `--language` 时加载英语。只为本次加载的实现登记语言入口。外部库可以自由命名。
+
+[`动画/位置`](stdlib/中文/动画.kv) 和 [`animation/position`](stdlib/English/animation.kv) 共用 [`animation/7`](stdlib/animation/trajectory.kv)。同一库里的 [计时函数](stdlib/animation/timing.kv) 可以单独加载。十种语言的选择方法见 [kvlanglayout](kvlanglayout/README.md#标准库的语言入口)。
 
 ### 下层 · 编译器按目标指令集架构（ISA）生成机器指令
 

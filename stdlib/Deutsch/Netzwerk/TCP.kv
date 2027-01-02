@@ -1,0 +1,33 @@
+lib Netzwerk/TCP/ {
+    def lauschen(*[]char/utf32 #Adresse, *int64 #Port) -> (*int64 #Listener) {
+        *Listener = net/tcp/1(*Adresse, *Port)
+    }
+
+    def VerbindungAnnehmen(*int64 #Listener) -> (*int64 #Verbindung) {
+        *Verbindung = net/tcp/2(*Listener)
+    }
+
+    def verbinden(*[]char/utf32 #Rechner, *int64 #Port) -> (*int64 #Verbindung) {
+        *Verbindung = net/tcp/3(*Rechner, *Port)
+    }
+
+    def ZeitüberschreitungFestlegen(*int64 #Verbindung, *int64 #Millisekunden) -> () {
+        net/tcp/4(*Verbindung, *Millisekunden)
+    }
+
+    def lesen(*int64 #Verbindung, *int64 #Grenze) -> (*[]uint8 #Daten) {
+        *Daten = net/tcp/5(*Verbindung, *Grenze)
+    }
+
+    def schreiben(*int64 #Verbindung, *[]uint8 #Daten) -> () {
+        net/tcp/6(*Verbindung, *Daten)
+    }
+
+    def TextSchreiben(*int64 #Verbindung, *[]char/utf32 #Text) -> () {
+        net/tcp/7(*Verbindung, *Text)
+    }
+
+    def SchreibenBeenden(*int64 #Verbindung) -> () {
+        net/tcp/8(*Verbindung)
+    }
+}

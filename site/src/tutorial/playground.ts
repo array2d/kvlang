@@ -29,7 +29,7 @@ type Thread = {
 
 const threads = new Map<string, Thread>();
 let nextIdentifier = 1n;
-let libraries: string[] | undefined;
+let libraries: string[][] | undefined;
 let visible: Thread | undefined;
 let generation = 0;
 
@@ -105,7 +105,7 @@ async function startThread() {
   }
 }
 
-export function openPlayground(text: string, dependencies?: string[]) {
+export function openPlayground(text: string, dependencies?: string[][]) {
   libraries = dependencies;
   viewer.classList.add("playground");
   source.setAttribute("aria-hidden", "true");

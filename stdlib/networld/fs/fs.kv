@@ -1,0 +1,151 @@
+lib networld/fs/ {
+	def 2(*[]char/utf32 #p) -> (*[]char/utf32 #t, *int64 #sz) {
+		size:int64 = networld/fs/_size(*p)
+		*sz = size
+		if (size > 0 && networld/fs/_isutf8(*p)) {
+			raw:[]uint8 = networld/fs/_read(*p, 0, size)
+			bytes:[]char/utf8 = ndarray/_reinterpret(raw)
+			*t = string/_encode(bytes)
+		} else {
+			*t = ""
+		}
+	}
+
+	def 3(*[]char/utf32 #p, *[]char/utf32 #t) -> (*int64 #n) {
+		text:[]char/utf8 = string/_encode(*t)
+		bytes:[]uint8 = ndarray/_reinterpret(text)
+		*n = networld/fs/_write(*p, bytes)
+	}
+
+	def 4(*[]char/utf32 #p, *[]char/utf32 #t) -> (*int64 #n) {
+		text:[]char/utf8 = string/_encode(*t)
+		bytes:[]uint8 = ndarray/_reinterpret(text)
+		*n = networld/fs/_append(*p, bytes)
+	}
+
+	def 5(*[]char/utf32 #src, *[]char/utf32 #dst) -> (*int64 #n) {
+		sz:int64 = networld/fs/_size(*src)
+		if (sz < 0) {
+			*n = -1
+		} else {
+			raw:[]uint8 = networld/fs/_read(*src, 0, sz)
+			*n = networld/fs/_write(*dst, raw)
+		}
+	}
+
+	def 6(*[]char/utf32 #p) -> (*[]char/utf32 #name) {
+		*name = fs/path/5(*p)
+	}
+
+	def 7(*[]char/utf32 #p) -> (*[]char/utf32 #dir) {
+		*dir = fs/path/4(*p)
+	}
+
+	def 8(*[]char/utf32 #p) -> (*[]char/utf32 #e) {
+		*e = fs/path/8(*p)
+	}
+
+	def 9(*[]char/utf32 #a, *[]char/utf32 #b) -> (*[]char/utf32 #p) {
+		if (string/3(*a)) {
+			*p = *b
+		} else {
+			if (string/3(*b)) {
+				*p = *a
+			} else {
+				a2:[]char/utf32 = string/16(*a, "/")
+				b2:[]char/utf32 = string/15(*b, "/")
+				if (string/3(a2)) {
+					*p = "/" + b2
+				} else {
+					*p = a2 + "/" + b2
+				}
+			}
+		}
+	}
+
+	def 10(*[]char/utf32 #name, *[]char/utf32 #pat) -> (*bool #b) {
+		length:int64 = string/_len(*name)
+		size:int64 = string/_len(*pat)
+		if (size == 0) {
+			*b = length == 0
+		} else {
+			rest:[]char/utf32 = string/_slice(*pat, 1, size)
+			if (string/5(*pat, "*")) {
+				matched:bool = networld/fs/10(*name, rest)
+				if (matched || length == 0) {
+					*b = matched
+				} else {
+					tail:[]char/utf32 = string/_slice(*name, 1, length)
+					*b = networld/fs/10(tail, *pat)
+				}
+			} else if (length == 0) {
+				*b = false
+			} else {
+				first:[]char/utf32 = string/_slice(*pat, 0, 1)
+				if (string/_cmp(first, "?") == 0 || string/5(*name, first)) {
+					suffix:[]char/utf32 = string/_slice(*name, 1, length)
+					*b = networld/fs/10(suffix, rest)
+				} else {
+					*b = false
+				}
+			}
+		}
+	}
+
+	def 11(*[]char/utf32 #pat) -> (*[]char/utf32 #paths) {
+		(directory:[]char/utf32, pattern:[]char/utf32) = fs/path/6(*pat)
+		names/:'[int64]'[]char/utf32 = networld/fs/_list(directory)
+		count:int64 = kvspace/_listlen(names/)
+		result:[]char/utf32 = ""
+		index:int64 = 0
+		while (index < count) {
+			name:[]char/utf32 = names/{index}
+			if (networld/fs/10(name, pattern)) {
+				file:[]char/utf32 = fs/path/2(directory, name)
+				result = result + file + "\n"
+			}
+			index = index + 1
+		}
+		*paths = result
+	}
+
+	def 12(*[]char/utf32 #text, *[]char/utf32 #path,
+	            *[]char/utf32 #pat) -> (*[]char/utf32 #hits) {
+		(lines/:'[int64]'[]char/utf32, count:int64) = string/21(*text)
+		result:[]char/utf32 = ""
+		index:int64 = 0
+		while (index < count) {
+			line:[]char/utf32 = lines/{index}
+			if (string/_find(line, *pat) != -1) {
+				number:[]char/utf32 = string/_formatint(index + 1, 10)
+				result = result + *path + ":" + number + ":" + line + "\n"
+			}
+			index = index + 1
+		}
+		*hits = result
+	}
+
+	def 13(*[]char/utf32 #pat, *[]char/utf32 #path,
+	            *[]char/utf32 #glob) -> (*[]char/utf32 #hits) {
+		if (networld/fs/_isutf8(*path)) {
+			(contents:[]char/utf32, length:int64) = networld/fs/2(*path)
+			*hits = networld/fs/12(contents, *path, *pat)
+		} else {
+			names/:'[int64]'[]char/utf32 = networld/fs/_list(*path)
+			count:int64 = kvspace/_listlen(names/)
+			result:[]char/utf32 = ""
+			index:int64 = 0
+			while (index < count) {
+				name:[]char/utf32 = names/{index}
+				if (string/3(*glob) || networld/fs/10(name, *glob)) {
+					file:[]char/utf32 = fs/path/2(*path, name)
+					(text:[]char/utf32, size:int64) = networld/fs/2(file)
+					found:[]char/utf32 = networld/fs/12(text, file, *pat)
+					result = result + found
+				}
+				index = index + 1
+			}
+			*hits = result
+		}
+	}
+}

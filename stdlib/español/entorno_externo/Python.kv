@@ -1,0 +1,9 @@
+lib entorno_externo/Python/ {
+    def ejecutar(*[]char/utf32 #código) -> (*[]char/utf32 #salida) {
+        *salida = networld/python/1(*código)
+    }
+
+    def ejecutar_con_estado(*[]char/utf32 #código) -> (*uint8 #estado, *[]char/utf32 #salida, *[]char/utf32 #error) {
+        (*estado, *salida, *error) = networld/python/2(*código)
+    }
+}

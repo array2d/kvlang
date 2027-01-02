@@ -1,0 +1,25 @@
+lib マウス/ {
+    def 押下中(/device/, *[]char/utf32 #ボタン) -> (*bool #値) {
+        *値 = mouse/1(/device/, *ボタン)
+    }
+
+    def 押された瞬間(/device/, *[]char/utf32 #ボタン) -> (*bool #値) {
+        *値 = mouse/2(/device/, *ボタン)
+    }
+
+    def 離された瞬間(/device/, *[]char/utf32 #ボタン) -> (*bool #値) {
+        *値 = mouse/3(/device/, *ボタン)
+    }
+
+    def 位置(/device/) -> (*float64 #x, *float64 #y) {
+        (*x, *y) = mouse/4(/device/)
+    }
+
+    def 移動量(/device/) -> (*float64 #x, *float64 #y) {
+        (*x, *y) = mouse/5(/device/)
+    }
+
+    def ホイールの移動量(/device/) -> (*float64 #x, *float64 #y) {
+        (*x, *y) = mouse/6(/device/)
+    }
+}

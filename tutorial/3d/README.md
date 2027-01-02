@@ -6,7 +6,7 @@
 
 ## 代码放在哪里
 
-[图形标准库](../../stdlib/graphics/)负责相机、变换、网格、材质、模型与绘制。[动画标准库](../../stdlib/animation/)按时间采样轨迹和骨架。[设备标准库](../../stdlib/device/)管理窗口、键盘、鼠标和音乐。读写码分别在 [opengl](../../rwkernel/opengl/)、[gltf](../../rwkernel/gltf/)、[image](../../rwkernel/image/) 与 [device](../../rwkernel/device/) 下。
+[图形标准库](../../stdlib/graphics/)负责相机、变换、网格、材质、模型与绘制。[动画标准库](../../stdlib/animation/)按时间采样轨迹和骨架。[窗口](../../stdlib/window/)、[键盘](../../stdlib/keyboard/)、[鼠标](../../stdlib/mouse/)和[音乐](../../stdlib/music/)各自成库。读写码分别在 [opengl](../../rwkernel/opengl/)、[gltf](../../rwkernel/gltf/)、[image](../../rwkernel/image/) 与 [device](../../rwkernel/device/) 下。
 
 | 学习顺序 | 示例 | 可以验证什么 |
 | --- | --- | --- |
@@ -33,7 +33,7 @@ python3 -B tutorial/3d/test.py --scene animation
 ```bash
 store="shm://$(mktemp -d)/library"
 bin/rwkernellayout "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
-for source in stdlib/{stdio/print,print,string/manipulation,networld/binary}.kv stdlib/graphics/*.kv tutorial/3d/raster/{triangle,depth}.kv tutorial/3d/trefoil/render.kv
+for source in stdlib/{stdio/print,print,string/manipulation,math,networld/fs/binary,graphics/camera,gltf/gltf,graphics/material,graphics/render,surface/surface,graphics/transform}.kv tutorial/3d/raster/{triangle,depth}.kv tutorial/3d/trefoil/render.kv
 do
   bin/kvlanglayout "$source" "$store" >/dev/null
 done
@@ -47,7 +47,7 @@ bin/kvlang run "$store" /lib/trefoil/knot tutorial/3d/trefoil/knot.{vert,frag} >
 
 `reverse` 对调远近两组三角形的提交顺序，遮挡结果应保持不变。深度图以左上角为原点。近处 `depth[120,140]` 为 0.5625，远处 `depth[120,210]` 为 0.84375，背景为 1。
 
-[参数网格](../../stdlib/graphics/surface.kv) 接收三项单精度数据，依次为列数、行数和传给着色器的第三个分量。行列数为 1 到 16,777,216 之间的整数，单精度序号在这个区间内逐个精确可表示。边界坐标由序号直接除以总格数得到，最后一条边恰好为 1。每格分成两个三角形，每个顶点一行，写槽形状为 `[6 × 列数 × 行数,3]float32`。三叶结将第三个分量用作管半径。群岛游戏与三叶结都调用 `surface/grid`，v9 可以完整融合其中的 `surface/triangulate`。
+[参数网格](../../stdlib/surface/surface.kv) 接收三项单精度数据，依次为列数、行数和传给着色器的第三个分量。行列数为 1 到 16,777,216 之间的整数，单精度序号在这个区间内逐个精确可表示。边界坐标由序号直接除以总格数得到，最后一条边恰好为 1。每格分成两个三角形，每个顶点一行，写槽形状为 `[6 × 列数 × 行数,3]float32`。三叶结将第三个分量用作管半径。群岛游戏与三叶结都调用 `surface/grid`，v9 可以完整融合其中的 `surface/triangulate`。
 
 ## 从 KVSpace 到屏幕坐标
 
@@ -89,7 +89,7 @@ cmp triangle.png shaded.png
 
 ```bash
 bin/rwkernelglsl register "$store"
-bin/kvlanglayout stdlib/graphics/shader/sight.kv "$store"
+bin/kvlanglayout stdlib/graphics/sight.kv "$store"
 bin/kvlanglayout tutorial/3d/trefoil/shader.kv "$store"
 bin/rwkernelglsl compile "$store" /lib/trefoil/vertex /lib/trefoil/fragment --write=/generated/
 bin/kvlang call "$store" /lib/trefoil/shaded --read=/generated/ > generated.png
@@ -106,7 +106,7 @@ cmp knot.png generated.png
 
 在桌面执行 `bash tutorial/3d/trefoil/view.sh`。按住鼠标左键拖动改变视角，滚轮调整远近，按 R 复位，按 Esc 退出。启动脚本直接从 KVSpace 编译顶点和片元函数，材质、窗口与几何体都只准备一次。
 
-[相机](../../stdlib/graphics/camera.kv)根据目标、水平角、俯仰角和距离生成变换矩阵。[观察方向](../../stdlib/graphics/shader/sight.kv)用矩阵的第 0、1、3 行把投影后的坐标转回世界空间中的视线。相机转到正侧面时也能算出高光。[鼠标控制](../../stdlib/graphics/window/orbit.kv)和[网格上传](../../stdlib/graphics/window/mesh.kv)由群岛游戏和三叶结共用。
+[相机](../../stdlib/graphics/camera.kv)根据目标、水平角、俯仰角和距离生成变换矩阵。[观察方向](../../stdlib/graphics/sight.kv)用矩阵的第 0、1、3 行把投影后的坐标转回世界空间中的视线。相机转到正侧面时也能算出高光。[鼠标控制](../../stdlib/graphics/orbit.kv)和[网格上传](../../stdlib/graphics/mesh.kv)由群岛游戏和三叶结共用。
 
 [trefoil/snapshot](trefoil/orbit.kv) 使用同一个相机离线绘制。运行 `python3 -B tutorial/3d/test.py --scene trefoil --output-directory build/frames` 可以在 `build/frames/orbit.webp` 查看按行排列的 36 个视角。每隔 10° 核对两种着色器的颜色和深度，网页从这组图中选择对应的角度。
 
@@ -153,14 +153,14 @@ def turn(*skeleton/Topology/ #character, *float64 #seconds, [2,3,4]float64 /move
 }
 ```
 
-[骨架库](../../stdlib/animation/skeleton.kv)用 `skeleton/bind` 做一次绑定。父关节排在子关节前，根编号为 0，父编号为 -1。`offsets` 按模型静止时的统一坐标轴记录从父关节到子关节的位移，根存初始坐标，Z 轴向上。`rotations` 是各关节静止时在模型坐标系中的单位四元数，顺序为 x、y、z、w。`joints` 按动作通道顺序列出目标关节编号，第一项必须是根。没有独立通道的挂件随父关节移动。
+[骨架库](../../stdlib/skeleton/skeleton.kv)用 `skeleton/bind` 做一次绑定。父关节排在子关节前，根编号为 0，父编号为 -1。`offsets` 按模型静止时的统一坐标轴记录从父关节到子关节的位移，根存初始坐标，Z 轴向上。`rotations` 是各关节静止时在模型坐标系中的单位四元数，顺序为 x、y、z、w。`joints` 按动作通道顺序列出目标关节编号，第一项必须是根。没有独立通道的挂件随父关节移动。
 
 动作数组形状为 `[帧数, 1 + 通道数, 4]float64`。每帧第一行记录以根初始高度为单位的平移，第四项留空填 0。其余各行存相对父关节的旋转增量，使用同一静止坐标轴。平移做线性插值，四元数先对齐符号再插值、归一化。时间从 0 开始，小于帧数除以采样频率，末帧保持到区间结束。
 
 ```bash
 store="shm://$(mktemp -d)/library"
 bin/rwkernellayout "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
-bin/kvlanglayout stdlib/animation/skeleton.kv "$store"
+bin/kvlanglayout stdlib/skeleton/skeleton.kv "$store"
 bin/kvlanglayout tutorial/3d/animation/skeleton.kv "$store"
 bin/kvlang run "$store" /lib/dance/record
 bin/v9 compile "$store" /lib/skeleton/forward -Werror=partial-fusion

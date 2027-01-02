@@ -1,0 +1,97 @@
+lib 时间/时长/ {
+    def 纳秒(*int64 #数) -> (*int64 #时长) {
+        *时长 = time/duration/1(*数)
+    }
+
+    def 毫秒(*int64 #数) -> (*int64 #时长) {
+        *时长 = time/duration/2(*数)
+    }
+
+    def 秒(*int64 #数) -> (*int64 #时长) {
+        *时长 = time/duration/3(*数)
+    }
+
+    def 分钟(*int64 #数) -> (*int64 #时长) {
+        *时长 = time/duration/4(*数)
+    }
+
+    def 小时(*int64 #数) -> (*int64 #时长) {
+        *时长 = time/duration/5(*数)
+    }
+
+    def 天(*int64 #数) -> (*int64 #时长) {
+        *时长 = time/duration/6(*数)
+    }
+
+    def 转为纳秒(*int64 #时长) -> (*int64 #数) {
+        *数 = time/duration/7(*时长)
+    }
+
+    def 转为毫秒(*int64 #时长) -> (*int64 #数) {
+        *数 = time/duration/8(*时长)
+    }
+
+    def 转为秒(*int64 #时长) -> (*int64 #数) {
+        *数 = time/duration/9(*时长)
+    }
+
+    def 转为分钟(*int64 #时长) -> (*int64 #数) {
+        *数 = time/duration/10(*时长)
+    }
+
+    def 转为小时(*int64 #时长) -> (*int64 #数) {
+        *数 = time/duration/11(*时长)
+    }
+
+    def 转为天(*int64 #时长) -> (*int64 #数) {
+        *数 = time/duration/12(*时长)
+    }
+
+    def 相加(*int64 #第一项, *int64 #第二项) -> (*int64 #结果) {
+        *结果 = time/duration/13(*第一项, *第二项)
+    }
+
+    def 相减(*int64 #第一项, *int64 #第二项) -> (*int64 #结果) {
+        *结果 = time/duration/14(*第一项, *第二项)
+    }
+
+    def 小于(*int64 #第一项, *int64 #第二项) -> (*bool #结果) {
+        *结果 = time/duration/15(*第一项, *第二项)
+    }
+
+    def 大于(*int64 #第一项, *int64 #第二项) -> (*bool #结果) {
+        *结果 = time/duration/16(*第一项, *第二项)
+    }
+
+    def 相等(*int64 #第一项, *int64 #第二项) -> (*bool #结果) {
+        *结果 = time/duration/17(*第一项, *第二项)
+    }
+
+    def 为零(*int64 #时长) -> (*bool #结果) {
+        *结果 = time/duration/18(*时长)
+    }
+
+    def 为负数(*int64 #时长) -> (*bool #结果) {
+        *结果 = time/duration/19(*时长)
+    }
+
+    def 为正数(*int64 #时长) -> (*bool #结果) {
+        *结果 = time/duration/20(*时长)
+    }
+
+    def 绝对值(*int64 #时长) -> (*int64 #结果) {
+        *结果 = time/duration/21(*时长)
+    }
+
+    def 最大值(*int64 #第一项, *int64 #第二项) -> (*int64 #结果) {
+        *结果 = time/duration/22(*第一项, *第二项)
+    }
+
+    def 最小值(*int64 #第一项, *int64 #第二项) -> (*int64 #结果) {
+        *结果 = time/duration/23(*第一项, *第二项)
+    }
+
+    def 限定范围(*int64 #时长, *int64 #最小值, *int64 #最大值) -> (*int64 #结果) {
+        *结果 = time/duration/24(*时长, *最小值, *最大值)
+    }
+}

@@ -37,7 +37,7 @@ def compile_routes(store):
         assert f"/lib/{name}/cpu/".encode() in result.stdout, (name, result)
     assert b"already belongs" not in result.stderr, result
     report = command(COMPILER, "compile", store, "/lib/webserver/route", "--no-publish", "--statistics")
-    for name in ("webserver/route", "net/http/pathmatches", "string/startswith", "string/eq"):
+    for name in ("webserver/route", "net/http/pathmatches", "net/http/4", "string/5", "string/eq", "string/1"):
         assert re.search(rb"/lib/" + name.encode() + rb"/[^\n]*fused into webserver/_route", report.stderr), report
     code = command(COMPILER, "emit", store, "/lib/webserver/route", "llvm").stdout
     assert code.count(b"\ndefine ") == 1 and b"@_route(" in code, code

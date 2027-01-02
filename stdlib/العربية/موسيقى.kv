@@ -1,0 +1,21 @@
+lib موسيقى/ {
+    def شغل(*[]uint8 #الموجة) -> (/device/) {
+        /device/ = music/1(*الموجة)
+    }
+
+    def أوقف_مؤقتا() -> (/device/) {
+        music/2() -> (/device/)
+    }
+
+    def استأنف() -> (/device/) {
+        music/3() -> (/device/)
+    }
+
+    def أوقف() -> (/device/) {
+        music/4() -> (/device/)
+    }
+
+    def قيد_التشغيل() -> (/device/, *bool #نشط) {
+        music/5() -> (/device/, *نشط)
+    }
+}

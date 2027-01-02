@@ -1,0 +1,31 @@
+lib skeleton/ {
+    def bind(*[]int64 #parents, *[]float64 #offsets, *[]float64 #rotations, *[]int64 #joints) -> (*skeleton/Topology/ #result) {
+        skeleton/1(*parents, *offsets, *rotations, *joints) -> (*result/)
+    }
+
+    def compose(
+        *float64 #firstx, *float64 #firsty, *float64 #firstz, *float64 #firstw, *float64 #secondx,
+        *float64 #secondy, *float64 #secondz, *float64 #secondw
+    ) -> (*float64 #x, *float64 #y, *float64 #z, *float64 #w) {
+        (*x, *y, *z, *w) = skeleton/2(*firstx, *firsty, *firstz, *firstw, *secondx, *secondy, *secondz, *secondw)
+    }
+
+    def sample(
+        *[+]float64 #motion, *int64 #channel, *int64 #before, *int64 #after, *float64 #phase
+    ) -> (*float64 #x, *float64 #y, *float64 #z, *float64 #w) {
+        (*x, *y, *z, *w) = skeleton/3(*motion, *channel, *before, *after, *phase)
+    }
+
+    def forward(
+        *[]int64 #parents, *[]int64 #channels, *[]float64 #offsets, *[]float64 #rest,
+        *[+]float64 #motion, *int64 #before, *int64 #after, *float64 #phase
+    ) -> (*[]float64 #coordinates, *[]float64 #rotations) {
+        skeleton/4(*parents, *channels, *offsets, *rest, *motion, *before, *after, *phase) -> (*coordinates, *rotations)
+    }
+
+    def pose(
+        *skeleton/Topology/ #topology, *[+]float64 #motion, *float64 #frequency, *float64 #seconds
+    ) -> (*skeleton/Pose/ #result) {
+        skeleton/5(*topology/, *motion, *frequency, *seconds) -> (*result/)
+    }
+}

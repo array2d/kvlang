@@ -1,0 +1,13 @@
+lib キーボード/ {
+    def 押下中(/device/, *[]char/utf32 #キー) -> (*bool #値) {
+        *値 = keyboard/1(/device/, *キー)
+    }
+
+    def 押された瞬間(/device/, *[]char/utf32 #キー) -> (*bool #値) {
+        *値 = keyboard/2(/device/, *キー)
+    }
+
+    def 離された瞬間(/device/, *[]char/utf32 #キー) -> (*bool #値) {
+        *値 = keyboard/3(/device/, *キー)
+    }
+}

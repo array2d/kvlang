@@ -1,0 +1,53 @@
+lib networld/fs/ {
+    def readbytes(*[]char/utf32 #path) -> (*[]uint8 #data) {
+        *data = networld/fs/1(*path)
+    }
+
+    def readtext(*[]char/utf32 #path) -> (*[]char/utf32 #text, *int64 #size) {
+        (*text, *size) = networld/fs/2(*path)
+    }
+
+    def writetext(*[]char/utf32 #path, *[]char/utf32 #text) -> (*int64 #bytes) {
+        *bytes = networld/fs/3(*path, *text)
+    }
+
+    def appendtext(*[]char/utf32 #path, *[]char/utf32 #text) -> (*int64 #bytes) {
+        *bytes = networld/fs/4(*path, *text)
+    }
+
+    def copyfile(*[]char/utf32 #source, *[]char/utf32 #destination) -> (*int64 #bytes) {
+        *bytes = networld/fs/5(*source, *destination)
+    }
+
+    def basename(*[]char/utf32 #path) -> (*[]char/utf32 #filename) {
+        *filename = networld/fs/6(*path)
+    }
+
+    def dirname(*[]char/utf32 #path) -> (*[]char/utf32 #directory) {
+        *directory = networld/fs/7(*path)
+    }
+
+    def ext(*[]char/utf32 #path) -> (*[]char/utf32 #extension) {
+        *extension = networld/fs/8(*path)
+    }
+
+    def joinpath(*[]char/utf32 #left, *[]char/utf32 #right) -> (*[]char/utf32 #path) {
+        *path = networld/fs/9(*left, *right)
+    }
+
+    def match(*[]char/utf32 #filename, *[]char/utf32 #pattern) -> (*bool #matches) {
+        *matches = networld/fs/10(*filename, *pattern)
+    }
+
+    def glob(*[]char/utf32 #pattern) -> (*[]char/utf32 #paths) {
+        *paths = networld/fs/11(*pattern)
+    }
+
+    def scan(*[]char/utf32 #text, *[]char/utf32 #path, *[]char/utf32 #pattern) -> (*[]char/utf32 #hits) {
+        *hits = networld/fs/12(*text, *path, *pattern)
+    }
+
+    def grep(*[]char/utf32 #pattern, *[]char/utf32 #path, *[]char/utf32 #wildcard) -> (*[]char/utf32 #hits) {
+        *hits = networld/fs/13(*pattern, *path, *wildcard)
+    }
+}

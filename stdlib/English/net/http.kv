@@ -1,0 +1,85 @@
+lib net/http/ {
+    def success(*int64 #status) -> (*bool #result) {
+        *result = net/http/1(*status)
+    }
+
+    def lowercase(*int64 #character) -> (*int64 #result) {
+        *result = net/http/2(*character)
+    }
+
+    def header(*[]char/utf32 #headers, *[]char/utf32 #name) -> (*[]char/utf32 #value, *bool #found) {
+        (*value, *found) = net/http/3(*headers, *name)
+    }
+
+    def pathmatches(*[]char/utf32 #target, *[]char/utf32 #path) -> (*bool #matches) {
+        *matches = net/http/4(*target, *path)
+    }
+
+    def text(*[]uint8 #body) -> (*[]char/utf32 #value) {
+        *value = net/http/5(*body)
+    }
+
+    def request(
+        *[]char/utf32 #method, *[]char/utf32 #headers, *[]char/utf32 #url, *[]char/utf32 #body,
+        *int64 #milliseconds
+    ) -> (*net/http/Response/ #response) {
+        net/http/6(*method, *headers, *url, *body, *milliseconds) -> (*response/)
+    }
+
+    def callbytes(
+        *[]char/utf32 #method, *[]char/utf32 #headers, *[]char/utf32 #url, *[]uint8 #body,
+        *int64 #milliseconds
+    ) -> (*net/http/Response/ #response) {
+        net/http/7(*method, *headers, *url, *body, *milliseconds) -> (*response/)
+    }
+
+    def call(
+        *[]char/utf32 #method, *[]char/utf32 #headers, *[]char/utf32 #url, *[]char/utf32 #body
+    ) -> (*net/http/Response/ #response) {
+        net/http/8(*method, *headers, *url, *body) -> (*response/)
+    }
+
+    def get(*[]char/utf32 #url) -> (*net/http/Response/ #response) {
+        net/http/9(*url) -> (*response/)
+    }
+
+    def head(*[]char/utf32 #url) -> (*net/http/Response/ #response) {
+        net/http/10(*url) -> (*response/)
+    }
+
+    def post(*[]char/utf32 #url, *[]char/utf32 #body) -> (*net/http/Response/ #response) {
+        net/http/11(*url, *body) -> (*response/)
+    }
+
+    def put(*[]char/utf32 #url, *[]char/utf32 #body) -> (*net/http/Response/ #response) {
+        net/http/12(*url, *body) -> (*response/)
+    }
+
+    def patch(*[]char/utf32 #url, *[]char/utf32 #body) -> (*net/http/Response/ #response) {
+        net/http/13(*url, *body) -> (*response/)
+    }
+
+    def delete(*[]char/utf32 #url) -> (*net/http/Response/ #response) {
+        net/http/14(*url) -> (*response/)
+    }
+
+    def postjson(*[]char/utf32 #url, *[]char/utf32 #body) -> (*net/http/Response/ #response) {
+        net/http/15(*url, *body) -> (*response/)
+    }
+
+    def listen(*[]char/utf32 #address, *int64 #port) -> (*int64 #server) {
+        net/http/16(*address, *port) -> (*server)
+    }
+
+    def receive(*int64 #server) -> (*net/http/Request/ #request) {
+        *request/ = net/http/17(*server)
+    }
+
+    def respond(*net/http/Request/ #request, *int64 #status, *[]char/utf32 #headers, *[]uint8 #body) -> () {
+        net/http/18(*request/, *status, *headers, *body)
+    }
+
+    def respondtext(*net/http/Request/ #request, *int64 #status, *[]char/utf32 #headers, *[]char/utf32 #text) -> () {
+        net/http/19(*request/, *status, *headers, *text)
+    }
+}

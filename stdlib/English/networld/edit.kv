@@ -1,0 +1,26 @@
+lib networld/edit/ {
+    def read(*[]char/utf32 #path, *int64 #first, *int64 #lines) -> (*[]char/utf32 #view, *int64 #total, *int64 #size) {
+        (*view, *total, *size) = networld/edit/1(*path, *first, *lines)
+    }
+
+    def commit(*[]char/utf32 #path, *[]char/utf32 #text) -> (*int64 #status) {
+        *status = networld/edit/2(*path, *text)
+    }
+
+    def write(*[]char/utf32 #path, *[]char/utf32 #text) -> (*int64 #bytes, *int64 #status) {
+        (*bytes, *status) = networld/edit/3(*path, *text)
+    }
+
+    def replace(
+        *[]char/utf32 #path, *[]char/utf32 #old, *[]char/utf32 #new, *int64 #preview
+    ) -> (*int64 #done, *int64 #hits, *int64 #status) {
+        (*done, *hits, *status) = networld/edit/4(*path, *old, *new, *preview)
+    }
+
+    def multi(
+        *[]char/utf32 #path, *'[int64]'[]char/utf32 #oldtexts, *'[int64]'[]char/utf32 #newtexts,
+        *int64 #preview
+    ) -> (*int64 #done, *int64 #failed, *int64 #status) {
+        (*done, *failed, *status) = networld/edit/5(*path, *oldtexts/, *newtexts/, *preview)
+    }
+}

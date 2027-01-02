@@ -1,0 +1,13 @@
+lib database/sql/ {
+    def column(*database/sql/Result/ #result, *[]char/utf32 #name) -> (*int64 #position) {
+        *position = database/sql/1(*result/, *name)
+    }
+
+    def text(*database/sql/Result/ #result, *int64 #row, *int64 #column) -> (*[]char/utf32 #value, *bool #present) {
+        (*value, *present) = database/sql/2(*result/, *row, *column)
+    }
+
+    def integer(*database/sql/Result/ #result, *int64 #row, *int64 #column) -> (*int64 #value, *bool #present) {
+        (*value, *present) = database/sql/3(*result/, *row, *column)
+    }
+}

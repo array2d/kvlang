@@ -1,6 +1,6 @@
 source "$(dirname "$0")/../window.sh"
 bin/rwkernelglsl register "$store"
-for source in stdlib/graphics/shader/sight.kv tutorial/3d/trefoil/{render,shader,orbit}.kv
+for source in stdlib/graphics/sight.kv tutorial/3d/trefoil/{render,shader,orbit}.kv
 do
     bin/kvlanglayout "$source" "$store"
 done

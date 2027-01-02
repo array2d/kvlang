@@ -1,0 +1,97 @@
+lib temps/durée/ {
+    def nanosecondes(*int64 #nombre) -> (*int64 #durée) {
+        *durée = time/duration/1(*nombre)
+    }
+
+    def millisecondes(*int64 #nombre) -> (*int64 #durée) {
+        *durée = time/duration/2(*nombre)
+    }
+
+    def secondes(*int64 #nombre) -> (*int64 #durée) {
+        *durée = time/duration/3(*nombre)
+    }
+
+    def minutes(*int64 #nombre) -> (*int64 #durée) {
+        *durée = time/duration/4(*nombre)
+    }
+
+    def heures(*int64 #nombre) -> (*int64 #durée) {
+        *durée = time/duration/5(*nombre)
+    }
+
+    def jours(*int64 #nombre) -> (*int64 #durée) {
+        *durée = time/duration/6(*nombre)
+    }
+
+    def en_nanosecondes(*int64 #durée) -> (*int64 #nombre) {
+        *nombre = time/duration/7(*durée)
+    }
+
+    def en_millisecondes(*int64 #durée) -> (*int64 #nombre) {
+        *nombre = time/duration/8(*durée)
+    }
+
+    def en_secondes(*int64 #durée) -> (*int64 #nombre) {
+        *nombre = time/duration/9(*durée)
+    }
+
+    def en_minutes(*int64 #durée) -> (*int64 #nombre) {
+        *nombre = time/duration/10(*durée)
+    }
+
+    def en_heures(*int64 #durée) -> (*int64 #nombre) {
+        *nombre = time/duration/11(*durée)
+    }
+
+    def en_jours(*int64 #durée) -> (*int64 #nombre) {
+        *nombre = time/duration/12(*durée)
+    }
+
+    def additionner(*int64 #premier, *int64 #deuxième) -> (*int64 #résultat) {
+        *résultat = time/duration/13(*premier, *deuxième)
+    }
+
+    def soustraire(*int64 #premier, *int64 #deuxième) -> (*int64 #résultat) {
+        *résultat = time/duration/14(*premier, *deuxième)
+    }
+
+    def inférieure_à(*int64 #premier, *int64 #deuxième) -> (*bool #résultat) {
+        *résultat = time/duration/15(*premier, *deuxième)
+    }
+
+    def supérieure_à(*int64 #premier, *int64 #deuxième) -> (*bool #résultat) {
+        *résultat = time/duration/16(*premier, *deuxième)
+    }
+
+    def égales(*int64 #premier, *int64 #deuxième) -> (*bool #résultat) {
+        *résultat = time/duration/17(*premier, *deuxième)
+    }
+
+    def est_nulle(*int64 #durée) -> (*bool #résultat) {
+        *résultat = time/duration/18(*durée)
+    }
+
+    def est_négative(*int64 #durée) -> (*bool #résultat) {
+        *résultat = time/duration/19(*durée)
+    }
+
+    def est_positive(*int64 #durée) -> (*bool #résultat) {
+        *résultat = time/duration/20(*durée)
+    }
+
+    def valeur_absolue(*int64 #durée) -> (*int64 #résultat) {
+        *résultat = time/duration/21(*durée)
+    }
+
+    def maximum(*int64 #premier, *int64 #deuxième) -> (*int64 #résultat) {
+        *résultat = time/duration/22(*premier, *deuxième)
+    }
+
+    def minimum(*int64 #premier, *int64 #deuxième) -> (*int64 #résultat) {
+        *résultat = time/duration/23(*premier, *deuxième)
+    }
+
+    def borner(*int64 #durée, *int64 #minimum, *int64 #maximum) -> (*int64 #résultat) {
+        *résultat = time/duration/24(*durée, *minimum, *maximum)
+    }
+}

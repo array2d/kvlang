@@ -1,0 +1,13 @@
+lib Standardeinundausgabe/Datenstrom/ {
+    def ZeileLesen() -> (*[]char/utf32 #Zeile, *bool #ZeileVorhanden) {
+        (*Zeile, *ZeileVorhanden) = stdio/stream/1()
+    }
+
+    def BytesLesen(*int64 #Grenze) -> (*[]uint8 #Daten) {
+        *Daten = stdio/stream/2(*Grenze)
+    }
+
+    def istTerminal(*int64 #Deskriptor) -> (*bool #Ergebnis) {
+        *Ergebnis = stdio/stream/3(*Deskriptor)
+    }
+}

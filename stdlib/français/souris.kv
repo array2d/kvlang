@@ -1,0 +1,25 @@
+lib souris/ {
+    def maintenu(/device/, *[]char/utf32 #bouton) -> (*bool #valeur) {
+        *valeur = mouse/1(/device/, *bouton)
+    }
+
+    def vient_d_être_pressé(/device/, *[]char/utf32 #bouton) -> (*bool #valeur) {
+        *valeur = mouse/2(/device/, *bouton)
+    }
+
+    def vient_d_être_relâché(/device/, *[]char/utf32 #bouton) -> (*bool #valeur) {
+        *valeur = mouse/3(/device/, *bouton)
+    }
+
+    def position(/device/) -> (*float64 #x, *float64 #y) {
+        (*x, *y) = mouse/4(/device/)
+    }
+
+    def déplacement(/device/) -> (*float64 #x, *float64 #y) {
+        (*x, *y) = mouse/5(/device/)
+    }
+
+    def défilement(/device/) -> (*float64 #x, *float64 #y) {
+        (*x, *y) = mouse/6(/device/)
+    }
+}

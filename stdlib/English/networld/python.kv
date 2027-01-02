@@ -1,0 +1,9 @@
+lib networld/python/ {
+    def run(*[]char/utf32 #code) -> (*[]char/utf32 #output) {
+        *output = networld/python/1(*code)
+    }
+
+    def exec(*[]char/utf32 #code) -> (*uint8 #status, *[]char/utf32 #output, *[]char/utf32 #error) {
+        (*status, *output, *error) = networld/python/2(*code)
+    }
+}

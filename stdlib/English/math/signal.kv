@@ -1,0 +1,13 @@
+lib math/signal/ {
+    def time_nanoseconds(*int64 #position, *int64 #numerator, *int64 #denominator) -> (*int64 #time) {
+        *time = math/signal/1(*position, *numerator, *denominator)
+    }
+
+    def levels(*[]float64 #samples) -> (*float64 #peak, *float64 #quadraticmean) {
+        (*peak, *quadraticmean) = math/signal/2(*samples)
+    }
+
+    def lowpass(*float64 #weight, *int64 #first, *int64 #end) -> (*[]float64 #samples, *[]float64 #history) {
+        math/signal/3(*weight, *first, *end) -> (*samples, *history)
+    }
+}

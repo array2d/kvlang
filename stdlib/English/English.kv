@@ -1,0 +1,55 @@
+def clamp(*int64 #value, *int64 #minimum, *int64 #maximum) -> (*int64 #result) {
+    *result = 1(*value, *minimum, *maximum)
+}
+
+def fclamp(*float64 #value, *float64 #minimum, *float64 #maximum) -> (*float64 #result) {
+    *result = 2(*value, *minimum, *maximum)
+}
+
+def gcd(*int64 #first, *int64 #second) -> (*int64 #result) {
+    *result = 3(*first, *second)
+}
+
+def lcm(*int64 #first, *int64 #second) -> (*int64 #result) {
+    *result = 4(*first, *second)
+}
+
+def factorial(*int64 #number) -> (*int64 #result) {
+    *result = 5(*number)
+}
+
+def isqrt(*int64 #number) -> (*int64 #result) {
+    *result = 6(*number)
+}
+
+def lerp(*float64 #start, *float64 #end, *float64 #fraction) -> (*float64 #result) {
+    *result = 7(*start, *end, *fraction)
+}
+
+def deg2rad(*float64 #degrees) -> (*float64 #radians) {
+    *radians = 8(*degrees)
+}
+
+def rad2deg(*float64 #radians) -> (*float64 #degrees) {
+    *degrees = 9(*radians)
+}
+
+def pi_value() -> (*float64 #value) {
+    *value = 10()
+}
+
+def append(*int64 #value) -> (*'[int64]'int64 #members) {
+    11(*value) -> (*members/)
+}
+
+def from_ndarray(*[]int64 #array) -> (*'[int64]'int64 #members) {
+    *members/ = 12(*array)
+}
+
+def print(*[]bit... #values) -> () {
+    13(*values...)
+}
+
+def println(*[]bit... #values) -> () {
+    14(*values...)
+}

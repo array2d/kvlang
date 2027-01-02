@@ -4,9 +4,9 @@ lib graphics/ {
         fragment:[]uint8
     }
 
-    def material(*[]char/utf32 #vertex, *[]char/utf32 #fragment) -> (*graphics/Material/ #result) {
+    def 4(*[]char/utf32 #vertex, *[]char/utf32 #fragment) -> (*graphics/Material/ #result) {
         *result/ = {}
-        (*result)/vertex = networld/fs/readbytes(*vertex)
-        (*result)/fragment = networld/fs/readbytes(*fragment)
+        (*result)/vertex = networld/fs/1(*vertex)
+        (*result)/fragment = networld/fs/1(*fragment)
     }
 }

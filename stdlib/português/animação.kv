@@ -1,0 +1,31 @@
+lib animação/ {
+    def suavizar(*float64 #tempo, *float64 #início, *float64 #fim) -> (*float64 #fase) {
+        *fase = animation/1(*tempo, *início, *fim)
+    }
+
+    def misturar(*float64 #alvo, *float64 #fase) -> (*float64 #valor) {
+        animation/2(*alvo, *fase) -> (*valor)
+    }
+
+    def gesto(*float64 #segundos, *float64 #início, *float64 #pico, *float64 #fim) -> (*float64 #intensidade) {
+        *intensidade = animation/3(*segundos, *início, *pico, *fim)
+    }
+
+    def mola(
+        *float64 #alvo, *float64 #frequência, *float64 #amortecimento, *float64 #quadros_por_segundo
+    ) -> (*float64 #próxima_posição, *float64 #velocidade) {
+        animation/4(*alvo, *frequência, *amortecimento, *quadros_por_segundo) -> (*próxima_posição, *velocidade)
+    }
+
+    def validar_trajetória(*[+]float64 #trajetória) -> () {
+        animation/5(*trajetória)
+    }
+
+    def coordenada(*[+]float64 #trajetória, *int64 #segmento, *int64 #eixo, *float64 #fase) -> (*float64 #valor) {
+        *valor = animation/6(*trajetória, *segmento, *eixo, *fase)
+    }
+
+    def posição(*[+]float64 #trajetória, *float64 #segundos, *float64 #intervalo) -> (*float64 #x, *float64 #y, *float64 #z) {
+        (*x, *y, *z) = animation/7(*trajetória, *segundos, *intervalo)
+    }
+}

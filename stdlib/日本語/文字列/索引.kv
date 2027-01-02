@@ -1,0 +1,9 @@
+lib 文字列/索引/ {
+    def 検索(*string/index/Index/ #添字, *[]char/utf32 #テキスト) -> (*int64 #位置) {
+        *位置 = string/index/1(*添字/, *テキスト)
+    }
+
+    def 挿入(*[]char/utf32 #テキスト) -> (*string/index/Index/ #添字, *int64 #位置, *bool #挿入済み) {
+        string/index/2(*テキスト) -> (*添字/, *位置, *挿入済み)
+    }
+}

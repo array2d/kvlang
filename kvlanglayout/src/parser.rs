@@ -346,17 +346,25 @@ impl Parser {
         f
     }
 
+    fn name_segment_at(&self, offset: isize) -> bool {
+        let token = self.peek_at(offset);
+        if token.kind == Kind::Ident { return true; }
+        token.kind == Kind::Literal && token.quote == 0 && self.peek_at(offset + 1).kind == Kind::LParen
+            && super::scanner::is_function_number(&token.value)
+    }
+
     fn qualified_name(&mut self) -> String {
         let mut name = String::new();
         loop {
+            let valid = self.name_segment_at(0);
             let segment = self.advance();
             if segment.value.starts_with('/') {
                 self.error_at(segment.pos, format!("名称 {} 必须写成去掉 /lib/ 前缀的完整路径", segment.value));
-            } else if segment.kind != Kind::Ident || !valid_segment(&segment) {
+            } else if !valid || !valid_segment(&segment) {
                 self.error_at(segment.pos, format!("名称路径段 {:?} 无效", segment.value));
             }
             name.push_str(&segment.value);
-            if self.peek().kind != Kind::PathSeparator || self.peek_at(1).kind != Kind::Ident {
+            if self.peek().kind != Kind::PathSeparator || !self.name_segment_at(1) {
                 return name;
             }
             self.advance();
@@ -785,6 +793,8 @@ impl Parser {
             self.skip_newlines();
             let value_type = target.strip_suffix("...").unwrap_or(target);
             let message = match (kernel, reading) {
+                _ if !fixed && !name.is_empty() && !super::scanner::is_identifier(name) =>
+                    Some("参数名必须是有效的 Unicode 标识符"),
                 _ if fixed && (!by_ref.is_empty() || optional || target.ends_with("...")) =>
                     Some("固定路径必须直接绑定一个原键，不使用 *、optional 或变参"),
                 _ if index && !name.ends_with('/') => Some("普通值的绝对路径前必须声明类型"),
@@ -1410,7 +1420,7 @@ impl Parser {
         }
 
         let mut end = 1;
-        while self.peek_at(end).kind == Kind::PathSeparator && self.peek_at(end + 1).kind == Kind::Ident {
+        while self.peek_at(end).kind == Kind::PathSeparator && self.name_segment_at(end + 1) {
             end += 2;
         }
         if t.kind == Kind::Ident && self.peek_at(end).kind == Kind::LBrace {

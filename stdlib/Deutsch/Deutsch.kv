@@ -1,0 +1,55 @@
+def begrenzen(*int64 #Wert, *int64 #Minimum, *int64 #Maximum) -> (*int64 #Ergebnis) {
+    *Ergebnis = 1(*Wert, *Minimum, *Maximum)
+}
+
+def GleitkommazahlBegrenzen(*float64 #Wert, *float64 #Minimum, *float64 #Maximum) -> (*float64 #Ergebnis) {
+    *Ergebnis = 2(*Wert, *Minimum, *Maximum)
+}
+
+def größterGemeinsamerTeiler(*int64 #erstes, *int64 #zweites) -> (*int64 #Ergebnis) {
+    *Ergebnis = 3(*erstes, *zweites)
+}
+
+def kleinstesGemeinsamesVielfaches(*int64 #erstes, *int64 #zweites) -> (*int64 #Ergebnis) {
+    *Ergebnis = 4(*erstes, *zweites)
+}
+
+def Fakultät(*int64 #Zahl) -> (*int64 #Ergebnis) {
+    *Ergebnis = 5(*Zahl)
+}
+
+def ganzzahligeQuadratwurzel(*int64 #Zahl) -> (*int64 #Ergebnis) {
+    *Ergebnis = 6(*Zahl)
+}
+
+def linearInterpolieren(*float64 #Anfang, *float64 #Ende, *float64 #Anteil) -> (*float64 #Ergebnis) {
+    *Ergebnis = 7(*Anfang, *Ende, *Anteil)
+}
+
+def GradInBogenmaß(*float64 #Grad) -> (*float64 #Bogenmaß) {
+    *Bogenmaß = 8(*Grad)
+}
+
+def BogenmaßInGrad(*float64 #Bogenmaß) -> (*float64 #Grad) {
+    *Grad = 9(*Bogenmaß)
+}
+
+def Kreiszahl() -> (*float64 #Wert) {
+    *Wert = 10()
+}
+
+def anhängen(*int64 #Wert) -> (*'[int64]'int64 #Elemente) {
+    11(*Wert) -> (*Elemente/)
+}
+
+def ausMehrdimensionalemFeld(*[]int64 #Feld) -> (*'[int64]'int64 #Elemente) {
+    *Elemente/ = 12(*Feld)
+}
+
+def ausgeben(*[]bit... #Werte) -> () {
+    13(*Werte...)
+}
+
+def ZeileAusgeben(*[]bit... #Werte) -> () {
+    14(*Werte...)
+}

@@ -1,0 +1,73 @@
+lib matriz_multidimensional/ {
+    def intercambiar(*[]int64 #matriz, *int64 #primero, *int64 #segundo) -> (*[]int64 #resultado) {
+        *resultado = ndarray/1(*matriz, *primero, *segundo)
+    }
+
+    def primero(*[]int64 #matriz) -> (*int64 #resultado) {
+        *resultado = ndarray/2(*matriz)
+    }
+
+    def último(*[]int64 #matriz) -> (*int64 #resultado) {
+        *resultado = ndarray/3(*matriz)
+    }
+
+    def invertir(*[]int64 #matriz) -> (*[]int64 #resultado) {
+        *resultado = ndarray/4(*matriz)
+    }
+
+    def buscar(*[]int64 #matriz, *int64 #valor) -> (*int64 #índice) {
+        *índice = ndarray/5(*matriz, *valor)
+    }
+
+    def contiene(*[]int64 #matriz, *int64 #valor) -> (*bool #encontrado) {
+        *encontrado = ndarray/6(*matriz, *valor)
+    }
+
+    def contar(*[]int64 #matriz, *int64 #valor) -> (*int64 #cantidad) {
+        *cantidad = ndarray/7(*matriz, *valor)
+    }
+
+    def sumar(*[]int64 #matriz) -> (*int64 #total) {
+        *total = ndarray/8(*matriz)
+    }
+
+    def mínimo(*[]int64 #matriz) -> (*int64 #mínimo) {
+        *mínimo = ndarray/9(*matriz)
+    }
+
+    def máximo(*[]int64 #matriz) -> (*int64 #máximo) {
+        *máximo = ndarray/10(*matriz)
+    }
+
+    def aplanar() -> (*[+]int64 #matriz) {
+        ndarray/11() -> (*matriz)
+    }
+
+    def índice_del_mínimo(*[]int64 #matriz) -> (*int64 #índice) {
+        *índice = ndarray/12(*matriz)
+    }
+
+    def índice_del_máximo(*[]int64 #matriz) -> (*int64 #índice) {
+        *índice = ndarray/13(*matriz)
+    }
+
+    def buscar_desde_el_final(*[]int64 #matriz, *int64 #objetivo) -> (*int64 #índice) {
+        *índice = ndarray/14(*matriz, *objetivo)
+    }
+
+    def iguales(*[]int64 #primero, *[]int64 #segundo) -> (*bool #resultado) {
+        *resultado = ndarray/15(*primero, *segundo)
+    }
+
+    def está_ordenada(*[]int64 #matriz) -> (*bool #resultado) {
+        *resultado = ndarray/16(*matriz)
+    }
+
+    def ordenar(*[]int64 #matriz) -> (*[]int64 #resultado) {
+        ndarray/17(*matriz) -> (*resultado)
+    }
+
+    def búsqueda_binaria(*[]int64 #matriz, *int64 #objetivo) -> (*int64 #índice) {
+        *índice = ndarray/18(*matriz, *objetivo)
+    }
+}

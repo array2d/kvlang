@@ -1,0 +1,13 @@
+lib 键盘/ {
+    def 按住(/device/, *[]char/utf32 #键) -> (*bool #值) {
+        *值 = keyboard/1(/device/, *键)
+    }
+
+    def 刚按下(/device/, *[]char/utf32 #键) -> (*bool #值) {
+        *值 = keyboard/2(/device/, *键)
+    }
+
+    def 刚松开(/device/, *[]char/utf32 #键) -> (*bool #值) {
+        *值 = keyboard/3(/device/, *键)
+    }
+}

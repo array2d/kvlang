@@ -1,0 +1,33 @@
+lib tiempo/ {
+    def desde(*int64 #inicio) -> (*int64 #duración) {
+        *duración = time/1(*inicio)
+    }
+
+    def hasta(*int64 #fin) -> (*int64 #duración) {
+        *duración = time/2(*fin)
+    }
+
+    def iguales(*int64 #primero, *int64 #segundo) -> (*bool #resultado) {
+        *resultado = time/3(*primero, *segundo)
+    }
+
+    def nanosegundos_transcurridos(*int64 #inicio) -> (*int64 #nanosegundos) {
+        *nanosegundos = time/4(*inicio)
+    }
+
+    def milisegundos_transcurridos(*int64 #inicio) -> (*int64 #milisegundos) {
+        *milisegundos = time/5(*inicio)
+    }
+
+    def segundos_transcurridos(*int64 #inicio) -> (*int64 #segundos) {
+        *segundos = time/6(*inicio)
+    }
+
+    def máximo(*int64 #primero, *int64 #segundo) -> (*int64 #resultado) {
+        *resultado = time/7(*primero, *segundo)
+    }
+
+    def mínimo(*int64 #primero, *int64 #segundo) -> (*int64 #resultado) {
+        *resultado = time/8(*primero, *segundo)
+    }
+}

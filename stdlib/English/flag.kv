@@ -1,0 +1,7 @@
+lib flag/ {
+    def parse(
+        *'[int64]'[]char/utf32 #arguments, *'[int64]'[]char/utf32 #definitions
+    ) -> (*'[int64]'[]char/utf32 #options, *'[int64]'[]char/utf32 #positional, *[]char/utf32 #diagnostic) {
+        flag/1(*arguments/, *definitions/) -> (*options/, *positional/, *diagnostic)
+    }
+}

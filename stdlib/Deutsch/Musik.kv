@@ -1,0 +1,21 @@
+lib Musik/ {
+    def abspielen(*[]uint8 #Wellenform) -> (/device/) {
+        /device/ = music/1(*Wellenform)
+    }
+
+    def pausieren() -> (/device/) {
+        music/2() -> (/device/)
+    }
+
+    def fortsetzen() -> (/device/) {
+        music/3() -> (/device/)
+    }
+
+    def stoppen() -> (/device/) {
+        music/4() -> (/device/)
+    }
+
+    def wirdAbgespielt() -> (/device/, *bool #aktiv) {
+        music/5() -> (/device/, *aktiv)
+    }
+}

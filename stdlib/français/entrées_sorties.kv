@@ -1,0 +1,17 @@
+lib entrées_sorties/ {
+    def afficher(*[]bit... #valeurs) -> () {
+        stdio/1(*valeurs...)
+    }
+
+    def afficher_ligne(*[]bit... #valeurs) -> () {
+        stdio/2(*valeurs...)
+    }
+
+    def afficher_erreur(*[]bit... #valeurs) -> () {
+        stdio/3(*valeurs...)
+    }
+
+    def afficher_ligne_erreur(*[]bit... #valeurs) -> () {
+        stdio/4(*valeurs...)
+    }
+}

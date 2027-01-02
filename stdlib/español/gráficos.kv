@@ -1,0 +1,76 @@
+lib gráficos/ {
+    def perspectiva(
+        *float32 #plano_cercano, *float32 #plano_lejano, *float32 #distancia
+    ) -> (*float32 #escala, *float32 #desplazamiento) {
+        graphics/1(*plano_cercano, *plano_lejano, *distancia) -> (*escala, *desplazamiento)
+    }
+
+    def proyección(*graphics/Camera/ #cámara) -> (*[4,4]float32 #matriz) {
+        *matriz = graphics/2(*cámara/)
+    }
+
+    def cámara_orbital(
+        *float64 #x, *float64 #y, *float64 #z, *float64 #rumbo, *float64 #inclinación,
+        *float64 #distancia, *float64 #relación_de_aspecto, *float64 #aumento, *float64 #plano_cercano,
+        *float64 #plano_lejano
+    ) -> (*[4,4]float64 #matriz) {
+        *matriz = graphics/3(
+            *x, *y, *z, *rumbo, *inclinación, *distancia, *relación_de_aspecto, *aumento, *plano_cercano,
+            *plano_lejano
+        )
+    }
+
+    def material(
+        *[]char/utf32 #sombreador_de_vértices, *[]char/utf32 #sombreador_de_fragmentos
+    ) -> (*graphics/Material/ #resultado) {
+        *resultado/ = graphics/4(*sombreador_de_vértices, *sombreador_de_fragmentos)
+    }
+
+    def dibujar(
+        *graphics/Camera/ #cámara, *graphics/Material/ #material, *[+]float32 #vértices
+    ) -> (*[+]uint8 #color, *[+]float32 #profundidad, *[]char/utf32 #renderizador) {
+        (*color, *profundidad, *renderizador) = graphics/5(*cámara/, *material/, *vértices)
+    }
+
+    def colocar(*float64 #x, *float64 #y, *float64 #z, *float64 #ángulo, *float64 #escala) -> (*[4,4]float64 #matriz) {
+        *matriz = graphics/6(*x, *y, *z, *ángulo, *escala)
+    }
+
+    def alabeo(*float64 #ángulo) -> (*[4,4]float64 #matriz) {
+        graphics/7(*ángulo) -> (*matriz)
+    }
+
+    def línea_de_visión(*[4,4]float32 #transformación, *[4]float32 #posición_de_recorte) -> (*[3]float32 #dirección) on gpu {
+        *dirección = graphics/8(*transformación, *posición_de_recorte)
+    }
+
+    def subir(/device/, *graphics/Material/ #material, *[+]float32 #vértices, optional *[]uint8 #textura) -> (*int64 #malla) {
+        if (isnullptr(textura)) {
+            *malla = graphics/9(/device/, *material/, *vértices, _)
+        } else {
+            *malla = graphics/9(/device/, *material/, *vértices, *textura)
+        }
+    }
+
+    def modelo(/device/, *graphics/Material/ #material, *[]char/utf32 #ruta) -> (*int64 #malla) {
+        *malla = graphics/10(/device/, *material/, *ruta)
+    }
+
+    def secuencia_de_animación(
+        /device/, *graphics/Material/ #material, *[]uint8 #datos_binarios, *[]char/utf32 #nombre,
+        *int64 #muestras
+    ) -> (*graphics/Clip/ #resultado) {
+        *resultado/ = graphics/11(/device/, *material/, *datos_binarios, *nombre, *muestras)
+    }
+
+    def fotograma_en_bucle(*graphics/Clip/ #segmento, *float64 #segundos) -> (*int64 #malla, *int64 #fotograma) {
+        (*malla, *fotograma) = graphics/12(*segmento/, *segundos)
+    }
+
+    def girar(
+        /device/, *float64 #inferior, *float64 #superior, *float64 #distancia_mínima,
+        *float64 #distancia_máxima
+    ) -> (*graphics/Orbit/ #vista) {
+        graphics/13(/device/, *inferior, *superior, *distancia_mínima, *distancia_máxima) -> (*vista/)
+    }
+}

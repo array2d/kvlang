@@ -1,0 +1,17 @@
+lib विंडो/ {
+    def खोलें(*[]char/utf32 #शीर्षक, *int64 #चौड़ाई, *int64 #ऊँचाई) -> (/device/) {
+        /device/ = window/1(*शीर्षक, *चौड़ाई, *ऊँचाई)
+    }
+
+    def घटनाएँ_पढ़ें() -> (/device/, *window/Frame/ #फ़्रेम) {
+        window/2() -> (/device/, *फ़्रेम/)
+    }
+
+    def दिखाएँ(/device/) -> () {
+        window/3(/device/)
+    }
+
+    def बंद_करें() -> (/device/) {
+        window/4() -> (/device/)
+    }
+}

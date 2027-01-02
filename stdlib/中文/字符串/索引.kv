@@ -1,0 +1,9 @@
+lib 字符串/索引/ {
+    def 查找(*string/index/Index/ #索引, *[]char/utf32 #文本) -> (*int64 #位置) {
+        *位置 = string/index/1(*索引/, *文本)
+    }
+
+    def 插入(*[]char/utf32 #文本) -> (*string/index/Index/ #索引, *int64 #位置, *bool #已插入) {
+        string/index/2(*文本) -> (*索引/, *位置, *已插入)
+    }
+}

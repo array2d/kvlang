@@ -1,0 +1,7 @@
+lib Kommandozeilenoptionen/ {
+    def auswerten(
+        *'[int64]'[]char/utf32 #Argumente, *'[int64]'[]char/utf32 #Definitionen
+    ) -> (*'[int64]'[]char/utf32 #Optionen, *'[int64]'[]char/utf32 #Positionsargumente, *[]char/utf32 #Diagnose) {
+        flag/1(*Argumente/, *Definitionen/) -> (*Optionen/, *Positionsargumente/, *Diagnose)
+    }
+}

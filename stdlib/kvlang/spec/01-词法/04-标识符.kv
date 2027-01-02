@@ -12,18 +12,15 @@ lib kvlang/spec/词法/标识符/ {
 标识符命名帧内变量、参数、lib 段、rwkernel/rwfunc、成员键等。其规范形态为：
 
 ```
-letter = unicode_letter | "_"
-ident  = letter { letter | digit }
+ident = (XID_Start | "_") { XID_Continue }
 ```
 
-其中 `unicode_letter` 为任意 Unicode 字母。因此标识符**可含非 ASCII 字母**，中文标识符合法：
+`XID_Start` 与 `XID_Continue` 采用 Unicode 标识符属性。参数名可以写成 `#温度`、`#न्यूनतम`，也能包含组合重音。名称按原始字符序列绑定，布局不替换键的拼写。
 
 ```
 变量数 = 42
 println("值 =", 变量数)
 ```
-
-此决策使 kvlang 与 C99、Go、Python、Rust、TypeScript 在「允许 Unicode 标识符」上对齐。
 
 7 个词法关键字（`return if else for while break continue`）为保留字，不得用作标识符；其余上下文词
 （`lib`、`None`、`true`、`false`、种类名等）不保留，但用作普通标识符会遮蔽其上下文含义，不应如此使
@@ -35,6 +32,7 @@ println("值 =", 变量数)
 
 ## 指令与函数命名
 
+- 普通函数名末段也可以是从 1 开始、不含前导零的十进制编号。每个库独立编号。顶层 `1(x)` 与 `skeleton/1(x)` 分别调用 `/lib/1` 与 `/lib/skeleton/1`。没有调用括号时，`1` 是整数，`values/1` 访问成员。
 - `rwkernel` 的指令名必须以 `_` 开头，例如 `_open`。带限定名时，前缀加在最后一个成员上，例如 `string/_len` 和 `/lib/string/_len`。
 - `rwfunc` 的函数名禁止以下划线开头，例如 `open` 和 `storage/open`。
 - 声明、显式调用及扩展指令注册遵循同一规则。layout 拒绝旧指令名。由符号运算和控制流语法隐式生成的指令沿用原有源码语法。

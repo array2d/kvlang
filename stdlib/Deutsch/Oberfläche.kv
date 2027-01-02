@@ -1,0 +1,13 @@
+lib Oberfläche/ {
+    def triangulieren(*[3]float32 #Abmessungen) -> (*[+]float32 #Eckpunkte) {
+        *Eckpunkte = surface/1(*Abmessungen)
+    }
+
+    def Gitter(*[3]float32 #Abmessungen) -> (*[+]float32 #Eckpunkte) {
+        *Eckpunkte = surface/2(*Abmessungen)
+    }
+
+    def Vollbild() -> (*[3,3]float32 #Eckpunkte) {
+        *Eckpunkte = surface/3()
+    }
+}

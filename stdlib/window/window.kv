@@ -1,0 +1,26 @@
+lib window/ {
+    def Frame/ {
+        open:bool = false
+        focused:bool = false
+        width:int64 = 0
+        height:int64 = 0
+        seconds:float64 = 0.0
+    }
+
+    def 1(*[]char/utf32 #title, *int64 #width, *int64 #height) -> (/device/) {
+        /device/ = device/_createwindow(*title, *width, *height)
+    }
+
+    def 2() -> (/device/, *window/Frame/ #frame) {
+        *frame/ = {}
+        device/_poll() -> (/device/, (*frame)/open, (*frame)/focused, (*frame)/width, (*frame)/height, (*frame)/seconds)
+    }
+
+    def 3(/device/) -> () {
+        device/_present(/device/)
+    }
+
+    def 4() -> (/device/) {
+        device/_closewindow() -> (/device/)
+    }
+}

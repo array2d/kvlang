@@ -5,11 +5,11 @@ lib database/sql/ {
         rows:int64 = 0
     }
 
-    def column(*database/sql/Result/ #result, *[]char/utf32 #name) -> (*int64 #position) {
+    def 1(*database/sql/Result/ #result, *[]char/utf32 #name) -> (*int64 #position) {
         count:int64 = kvspace/_listlen((*result)/columns/)
         index:int64 = 0
         while (index < count) {
-            if (string/eq((*result)/columns/{index}, *name)) {
+            if (string/1((*result)/columns/{index}, *name)) {
                 *position = index
                 return
             }
@@ -18,7 +18,7 @@ lib database/sql/ {
         *position = -1
     }
 
-    def text(*database/sql/Result/ #result, *int64 #row, *int64 #column) -> (*[]char/utf32 #value, *bool #present) {
+    def 2(*database/sql/Result/ #result, *int64 #row, *int64 #column) -> (*[]char/utf32 #value, *bool #present) {
         _assert(*row >= 0 && *row < (*result)/rows)
         _assert(*column >= 0 && (*result)/columns/{*column} != None)
         location:[2]int64 = [*row, *column]
@@ -31,14 +31,14 @@ lib database/sql/ {
         }
     }
 
-    def integer(*database/sql/Result/ #result, *int64 #row, *int64 #column) -> (*int64 #value, *bool #present) {
-        (text:[]char/utf32, exists:bool) = database/sql/text(*result/, *row, *column)
+    def 3(*database/sql/Result/ #result, *int64 #row, *int64 #column) -> (*int64 #value, *bool #present) {
+        (text:[]char/utf32, exists:bool) = database/sql/2(*result/, *row, *column)
         *present = exists
         if (!exists) {
             *value = 0
             return
         }
-        (*value, valid:bool) = string/parseint64(text, 10)
+        (*value, valid:bool) = string/8(text, 10)
         _assert(valid)
     }
 }

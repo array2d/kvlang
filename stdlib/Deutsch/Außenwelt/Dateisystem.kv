@@ -1,0 +1,53 @@
+lib Außenwelt/Dateisystem/ {
+    def BytesLesen(*[]char/utf32 #Pfad) -> (*[]uint8 #Daten) {
+        *Daten = networld/fs/1(*Pfad)
+    }
+
+    def TextLesen(*[]char/utf32 #Pfad) -> (*[]char/utf32 #Text, *int64 #Größe) {
+        (*Text, *Größe) = networld/fs/2(*Pfad)
+    }
+
+    def TextSchreiben(*[]char/utf32 #Pfad, *[]char/utf32 #Text) -> (*int64 #AnzahlBytes) {
+        *AnzahlBytes = networld/fs/3(*Pfad, *Text)
+    }
+
+    def TextAnhängen(*[]char/utf32 #Pfad, *[]char/utf32 #Text) -> (*int64 #AnzahlBytes) {
+        *AnzahlBytes = networld/fs/4(*Pfad, *Text)
+    }
+
+    def DateiKopieren(*[]char/utf32 #Quelle, *[]char/utf32 #Ziel) -> (*int64 #AnzahlBytes) {
+        *AnzahlBytes = networld/fs/5(*Quelle, *Ziel)
+    }
+
+    def Dateiname(*[]char/utf32 #Pfad) -> (*[]char/utf32 #Dateiname) {
+        *Dateiname = networld/fs/6(*Pfad)
+    }
+
+    def Verzeichnisname(*[]char/utf32 #Pfad) -> (*[]char/utf32 #Verzeichnis) {
+        *Verzeichnis = networld/fs/7(*Pfad)
+    }
+
+    def Erweiterung(*[]char/utf32 #Pfad) -> (*[]char/utf32 #Erweiterung) {
+        *Erweiterung = networld/fs/8(*Pfad)
+    }
+
+    def PfadVerbinden(*[]char/utf32 #links, *[]char/utf32 #rechts) -> (*[]char/utf32 #Pfad) {
+        *Pfad = networld/fs/9(*links, *rechts)
+    }
+
+    def entspricht(*[]char/utf32 #Dateiname, *[]char/utf32 #Muster) -> (*bool #Treffer) {
+        *Treffer = networld/fs/10(*Dateiname, *Muster)
+    }
+
+    def mitPlatzhalternSuchen(*[]char/utf32 #Muster) -> (*[]char/utf32 #Pfade) {
+        *Pfade = networld/fs/11(*Muster)
+    }
+
+    def TextDurchsuchen(*[]char/utf32 #Text, *[]char/utf32 #Pfad, *[]char/utf32 #Muster) -> (*[]char/utf32 #Treffer) {
+        *Treffer = networld/fs/12(*Text, *Pfad, *Muster)
+    }
+
+    def inDateienSuchen(*[]char/utf32 #Muster, *[]char/utf32 #Pfad, *[]char/utf32 #Platzhalter) -> (*[]char/utf32 #Treffer) {
+        *Treffer = networld/fs/13(*Muster, *Pfad, *Platzhalter)
+    }
+}

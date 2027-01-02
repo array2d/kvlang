@@ -1,4 +1,5 @@
 
+use super::scanner::is_identifier;
 use std::collections::{BTreeSet, HashMap};
 use std::fmt;
 
@@ -352,12 +353,6 @@ fn is_literal(t: &str) -> bool {
             .starts_with(|c: char| c.is_ascii_digit())
 }
 
-fn is_ident(t: &str) -> bool {
-    !t.is_empty()
-        && !t.starts_with(|c: char| c.is_ascii_digit())
-        && t.chars().all(|c| c == '_' || c.is_alphanumeric())
-}
-
 fn matching_paren(s: &str) -> Option<usize> {
     let mut depth = 0i32;
     for (i, c) in s.char_indices() {
@@ -529,7 +524,7 @@ fn parse_operand(text: &str, ctx: &Ctx) -> Option<Operand> {
         Some(ParamRef::Read(i)) => (Class::Params, ctx.reads[i].value, (None, Some(i)), None),
         Some(ParamRef::Write(k)) => (Class::Params, ctx.writes[k].value, (Some(k), None), None),
         None if base.starts_with('/') => (Class::Abs(base.to_string()), true, (None, None), None),
-        None if is_ident(base.trim_end_matches(MEMBER)) => {
+        None if is_identifier(base.trim_end_matches(MEMBER)) => {
             let value = ctx.local_types.get(base).is_some_and(|t| value_type(t));
             let local = Some(base.to_string());
             (Class::Local(base.to_string()), value, (None, None), local)
@@ -1433,7 +1428,7 @@ mod tests {
     ) -> FunctionInput {
         let mut local_types = HashMap::new();
         for w in steps.iter().flat_map(|s| &s.writes) {
-            if is_ident(w) && w != "_" {
+            if is_identifier(w) && w != "_" {
                 local_types.insert(w.clone(), "int64".to_string());
             }
         }

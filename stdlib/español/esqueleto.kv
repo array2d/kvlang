@@ -1,0 +1,38 @@
+lib esqueleto/ {
+    def enlazar(
+        *[]int64 #padres, *[]float64 #desplazamientos, *[]float64 #rotaciones, *[]int64 #articulaciones
+    ) -> (*skeleton/Topology/ #resultado) {
+        skeleton/1(*padres, *desplazamientos, *rotaciones, *articulaciones) -> (*resultado/)
+    }
+
+    def componer_rotaciones(
+        *float64 #primero_x, *float64 #primero_y, *float64 #primero_z, *float64 #primero_w,
+        *float64 #segundo_x, *float64 #segundo_y, *float64 #segundo_z, *float64 #segundo_w
+    ) -> (*float64 #x, *float64 #y, *float64 #z, *float64 #w) {
+        (*x, *y, *z, *w) = skeleton/2(
+            *primero_x, *primero_y, *primero_z, *primero_w, *segundo_x, *segundo_y, *segundo_z, *segundo_w
+        )
+    }
+
+    def tomar_muestra(
+        *[+]float64 #movimiento, *int64 #canal, *int64 #antes, *int64 #después, *float64 #fase
+    ) -> (*float64 #x, *float64 #y, *float64 #z, *float64 #w) {
+        (*x, *y, *z, *w) = skeleton/3(*movimiento, *canal, *antes, *después, *fase)
+    }
+
+    def cinemática_directa(
+        *[]int64 #padres, *[]int64 #canales, *[]float64 #desplazamientos, *[]float64 #pose_inicial,
+        *[+]float64 #movimiento, *int64 #antes, *int64 #después, *float64 #fase
+    ) -> (*[]float64 #coordenadas, *[]float64 #rotaciones) {
+        skeleton/4(
+            *padres, *canales, *desplazamientos, *pose_inicial, *movimiento, *antes, *después, *fase
+        ) -> (*coordenadas, *rotaciones)
+    }
+
+    def postura(
+        *skeleton/Topology/ #topología, *[+]float64 #movimiento, *float64 #frecuencia,
+        *float64 #segundos
+    ) -> (*skeleton/Pose/ #resultado) {
+        skeleton/5(*topología/, *movimiento, *frecuencia, *segundos) -> (*resultado/)
+    }
+}

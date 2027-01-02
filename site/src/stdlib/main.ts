@@ -26,10 +26,11 @@ language.textContent = english ? "中文" : "English";
 function browse(open: boolean): void {
   directory.setAttribute("aria-expanded", String(open));
   sidebar.classList.toggle("visible", open);
+  sidebar.querySelector(".file.active")?.scrollIntoView({ block: "nearest" });
 }
 
 function route(): void {
-  const path = location.hash.startsWith("#/") ? decodeURIComponent(location.hash.slice(2)) : "";
+  const path = location.hash.startsWith("#/") ? decodeURIComponent(location.hash.slice(2)).normalize() : "";
   language.href = (english ? "/stdlib/" : "/stdlib/?lang=en") + location.hash;
   sidebar.innerHTML = renderSidebar(files, path);
   browse(false);
@@ -40,7 +41,9 @@ function route(): void {
       <h1 class="doc-title">${english ? "Standard library" : "标准库"}</h1>
       <p>${english ? "Browse KVLang source and the original Chinese specification. Choose a file or start with an example." : "选择文件阅读 KVLang 源码和语言规范，或从下面的例子开始。"}</p>
       <ul class="guide">
-        <li><a href="#/stdlib/math.kv">math.kv</a> · ${english ? "Constants and numeric functions" : "常量和数值函数"}</li>
+        <li><a href="#/stdlib/math.kv">math.kv</a> · <a href="#/stdlib/math/0.kv">math/0.kv</a> · ${english ? "Numbered implementations and constants" : "编号实现与数学常量"}</li>
+        <li><a href="#/stdlib/中文/中文.kv">中文/中文.kv</a> · <a href="#/stdlib/English/English.kv">English/English.kv</a> · ${english ? "Two ways to call the same functions" : "用不同语言调用同一组函数"}</li>
+        <li><a href="#/stdlib/中文/骨骼.kv">中文/骨骼.kv</a> · <a href="#/stdlib/English/skeleton.kv">English/skeleton.kv</a> · ${english ? "Two names for skeleton/1" : "共用 skeleton/1 的骨骼绑定"}</li>
         <li><a href="#/stdlib/ndarray/algorithms.kv">ndarray/algorithms.kv</a> · ${english ? "Array operations" : "连续数组运算"}</li>
         <li><a href="#/stdlib/kvlang/spec/01-词法/03-注释.kv">${english ? "Comments and parameter names" : "注释与参数注释名"}</a></li>
         <li><a href="https://github.com/array2d/kvlang/blob/main/stdlib/kvlang/spec/corespec.txt">corespec.txt</a> · ${english ? "Core rules" : "核心规则"}</li>

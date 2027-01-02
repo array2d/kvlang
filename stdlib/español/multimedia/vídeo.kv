@@ -1,0 +1,13 @@
+lib multimedia/vídeo/ {
+    def bytes_por_fotograma(*int64 #ancho, *int64 #alto) -> (*int64 #tamaño) {
+        *tamaño = media/video/1(*ancho, *alto)
+    }
+
+    def reflejar_horizontalmente(*int64 #ancho, *int64 #alto) -> (*[]uint8 #píxeles) {
+        media/video/2(*ancho, *alto) -> (*píxeles)
+    }
+
+    def luminancia_media(*[]uint8 #píxeles, *int64 #fotograma, *int64 #tamaño) -> (*int64 #nivel) {
+        *nivel = media/video/3(*píxeles, *fotograma, *tamaño)
+    }
+}

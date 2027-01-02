@@ -1,0 +1,25 @@
+lib mouse/ {
+    def pressionado(/device/, *[]char/utf32 #botão) -> (*bool #valor) {
+        *valor = mouse/1(/device/, *botão)
+    }
+
+    def acabou_de_pressionar(/device/, *[]char/utf32 #botão) -> (*bool #valor) {
+        *valor = mouse/2(/device/, *botão)
+    }
+
+    def acabou_de_soltar(/device/, *[]char/utf32 #botão) -> (*bool #valor) {
+        *valor = mouse/3(/device/, *botão)
+    }
+
+    def posição(/device/) -> (*float64 #x, *float64 #y) {
+        (*x, *y) = mouse/4(/device/)
+    }
+
+    def deslocamento(/device/) -> (*float64 #x, *float64 #y) {
+        (*x, *y) = mouse/5(/device/)
+    }
+
+    def rolagem(/device/) -> (*float64 #x, *float64 #y) {
+        (*x, *y) = mouse/6(/device/)
+    }
+}

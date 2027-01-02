@@ -1,0 +1,181 @@
+lib cadena/ {
+    def iguales(*[]char/utf32 #primero, *[]char/utf32 #segundo) -> (*bool #resultado) {
+        *resultado = string/1(*primero, *segundo)
+    }
+
+    def distintas(*[]char/utf32 #primero, *[]char/utf32 #segundo) -> (*bool #resultado) {
+        *resultado = string/2(*primero, *segundo)
+    }
+
+    def está_vacía(*[]char/utf32 #texto) -> (*bool #resultado) {
+        *resultado = string/3(*texto)
+    }
+
+    def contiene(*[]char/utf32 #texto, *[]char/utf32 #subcadena) -> (*bool #resultado) {
+        *resultado = string/4(*texto, *subcadena)
+    }
+
+    def empieza_con(*[]char/utf32 #texto, *[]char/utf32 #prefijo) -> (*bool #resultado) {
+        *resultado = string/5(*texto, *prefijo)
+    }
+
+    def termina_con(*[]char/utf32 #texto, *[]char/utf32 #sufijo) -> (*bool #resultado) {
+        *resultado = string/6(*texto, *sufijo)
+    }
+
+    def iguales_sin_distinguir_mayúsculas(*[]char/utf32 #primero, *[]char/utf32 #segundo) -> (*bool #resultado) {
+        *resultado = string/7(*primero, *segundo)
+    }
+
+    def analizar_entero64(*[]char/utf32 #texto, *int64 #base) -> (*int64 #valor, *bool #válido) {
+        (*valor, *válido) = string/8(*texto, *base)
+    }
+
+    def contar(*[]char/utf32 #texto, *[]char/utf32 #subcadena) -> (*int64 #cantidad) {
+        *cantidad = string/9(*texto, *subcadena)
+    }
+
+    def buscar_desde_el_final(*[]char/utf32 #texto, *[]char/utf32 #subcadena) -> (*int64 #índice) {
+        *índice = string/10(*texto, *subcadena)
+    }
+
+    def es_espacio_en(*[]char/utf32 #texto, *int64 #índice) -> (*bool #resultado) {
+        *resultado = string/11(*texto, *índice)
+    }
+
+    def recortar(*[]char/utf32 #texto) -> (*[]char/utf32 #resultado) {
+        *resultado = string/12(*texto)
+    }
+
+    def recortar_inicio(*[]char/utf32 #texto) -> (*[]char/utf32 #resultado) {
+        *resultado = string/13(*texto)
+    }
+
+    def recortar_final(*[]char/utf32 #texto) -> (*[]char/utf32 #resultado) {
+        *resultado = string/14(*texto)
+    }
+
+    def quitar_prefijo(*[]char/utf32 #texto, *[]char/utf32 #prefijo) -> (*[]char/utf32 #resultado) {
+        *resultado = string/15(*texto, *prefijo)
+    }
+
+    def quitar_sufijo(*[]char/utf32 #texto, *[]char/utf32 #sufijo) -> (*[]char/utf32 #resultado) {
+        *resultado = string/16(*texto, *sufijo)
+    }
+
+    def rellenar_inicio(*[]char/utf32 #texto, *int64 #longitud, *[]char/utf32 #relleno) -> (*[]char/utf32 #resultado) {
+        *resultado = string/17(*texto, *longitud, *relleno)
+    }
+
+    def rellenar_final(*[]char/utf32 #texto, *int64 #longitud, *[]char/utf32 #relleno) -> (*[]char/utf32 #resultado) {
+        *resultado = string/18(*texto, *longitud, *relleno)
+    }
+
+    def dividir_con_límite(
+        *[]char/utf32 #texto, *[]char/utf32 #separador, *int64 #límite
+    ) -> (*'[int64]'[]char/utf32 #partes, *int64 #cantidad) {
+        (*partes/, *cantidad) = string/19(*texto, *separador, *límite)
+    }
+
+    def dividir(*[]char/utf32 #texto, *[]char/utf32 #separador) -> (*'[int64]'[]char/utf32 #partes, *int64 #cantidad) {
+        (*partes/, *cantidad) = string/20(*texto, *separador)
+    }
+
+    def líneas(*[]char/utf32 #texto) -> (*'[int64]'[]char/utf32 #partes, *int64 #cantidad) {
+        (*partes/, *cantidad) = string/21(*texto)
+    }
+
+    def campos(*[]char/utf32 #texto) -> (*'[int64]'[]char/utf32 #partes, *int64 #cantidad) {
+        (*partes/, *cantidad) = string/22(*texto)
+    }
+
+    def unir(*'[int64]'[]char/utf32 #partes, *[]char/utf32 #separador) -> (*[]char/utf32 #resultado) {
+        *resultado = string/23(*partes/, *separador)
+    }
+
+    def cortar(
+        *[]char/utf32 #texto, *[]char/utf32 #separador
+    ) -> (*[]char/utf32 #antes, *[]char/utf32 #después, *bool #encontrado) {
+        (*antes, *después, *encontrado) = string/24(*texto, *separador)
+    }
+
+    def sustituir_con_límite(
+        *[]char/utf32 #texto, *[]char/utf32 #anterior, *[]char/utf32 #nuevo, *int64 #límite
+    ) -> (*[]char/utf32 #resultado, *int64 #cantidad) {
+        (*resultado, *cantidad) = string/25(*texto, *anterior, *nuevo, *límite)
+    }
+
+    def sustituir(
+        *[]char/utf32 #texto, *[]char/utf32 #anterior, *[]char/utf32 #nuevo
+    ) -> (*[]char/utf32 #resultado, *int64 #cantidad) {
+        (*resultado, *cantidad) = string/26(*texto, *anterior, *nuevo)
+    }
+
+    def invertir(*[]char/utf32 #texto) -> (*[]char/utf32 #resultado) {
+        *resultado = string/27(*texto)
+    }
+
+    def repetir(*[]char/utf32 #texto, *int64 #cantidad) -> (*[]char/utf32 #resultado) {
+        *resultado = string/28(*texto, *cantidad)
+    }
+
+    def a_mayúsculas(*[]char/utf32 #texto) -> (*[]char/utf32 #resultado) {
+        *resultado = string/29(*texto)
+    }
+
+    def a_minúsculas(*[]char/utf32 #texto) -> (*[]char/utf32 #resultado) {
+        *resultado = string/30(*texto)
+    }
+
+    def poner_inicial_mayúscula(*[]char/utf32 #texto) -> (*[]char/utf32 #resultado) {
+        *resultado = string/31(*texto)
+    }
+
+    def iniciales_mayúsculas(*[]char/utf32 #texto) -> (*[]char/utf32 #resultado) {
+        *resultado = string/32(*texto)
+    }
+
+    def invertir_mayúsculas(*[]char/utf32 #texto) -> (*[]char/utf32 #resultado) {
+        *resultado = string/33(*texto)
+    }
+
+    def todos_en_conjunto(*[]char/utf32 #texto, *[]char/utf32 #caracteres) -> (*bool #resultado) {
+        *resultado = string/34(*texto, *caracteres)
+    }
+
+    def solo_letras(*[]char/utf32 #texto) -> (*bool #resultado) {
+        *resultado = string/35(*texto)
+    }
+
+    def solo_dígitos(*[]char/utf32 #texto) -> (*bool #resultado) {
+        *resultado = string/36(*texto)
+    }
+
+    def es_alfanumérica(*[]char/utf32 #texto) -> (*bool #resultado) {
+        *resultado = string/37(*texto)
+    }
+
+    def es_hexadecimal(*[]char/utf32 #texto) -> (*bool #resultado) {
+        *resultado = string/38(*texto)
+    }
+
+    def solo_espacios(*[]char/utf32 #texto) -> (*bool #resultado) {
+        *resultado = string/39(*texto)
+    }
+
+    def solo_mayúsculas(*[]char/utf32 #texto) -> (*bool #resultado) {
+        *resultado = string/40(*texto)
+    }
+
+    def solo_minúsculas(*[]char/utf32 #texto) -> (*bool #resultado) {
+        *resultado = string/41(*texto)
+    }
+
+    def solo_puntuación(*[]char/utf32 #texto) -> (*bool #resultado) {
+        *resultado = string/42(*texto)
+    }
+
+    def detectar_idioma(*[]char/utf32 #texto) -> (*[]char/utf32 #idioma) {
+        *idioma = string/43(*texto)
+    }
+}

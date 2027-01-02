@@ -1,0 +1,25 @@
+lib mouse/ {
+    def 1(/device/, *[]char/utf32 #button) -> (*bool #value) {
+        (*value, _, _) = device/_button(/device/, *button)
+    }
+
+    def 2(/device/, *[]char/utf32 #button) -> (*bool #value) {
+        (_, *value, _) = device/_button(/device/, *button)
+    }
+
+    def 3(/device/, *[]char/utf32 #button) -> (*bool #value) {
+        (_, _, *value) = device/_button(/device/, *button)
+    }
+
+    def 4(/device/) -> (*float64 #x, *float64 #y) {
+        (*x, *y, _, _, _, _) = device/_motion(/device/)
+    }
+
+    def 5(/device/) -> (*float64 #x, *float64 #y) {
+        (_, _, *x, *y, _, _) = device/_motion(/device/)
+    }
+
+    def 6(/device/) -> (*float64 #x, *float64 #y) {
+        (_, _, _, _, *x, *y) = device/_motion(/device/)
+    }
+}

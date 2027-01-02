@@ -1,0 +1,53 @@
+lib entorno_externo/archivos/ {
+    def leer_bytes(*[]char/utf32 #ruta) -> (*[]uint8 #datos) {
+        *datos = networld/fs/1(*ruta)
+    }
+
+    def leer_texto(*[]char/utf32 #ruta) -> (*[]char/utf32 #texto, *int64 #tamaño) {
+        (*texto, *tamaño) = networld/fs/2(*ruta)
+    }
+
+    def escribir_texto(*[]char/utf32 #ruta, *[]char/utf32 #texto) -> (*int64 #bytes) {
+        *bytes = networld/fs/3(*ruta, *texto)
+    }
+
+    def añadir_texto(*[]char/utf32 #ruta, *[]char/utf32 #texto) -> (*int64 #bytes) {
+        *bytes = networld/fs/4(*ruta, *texto)
+    }
+
+    def copiar_archivo(*[]char/utf32 #origen, *[]char/utf32 #destino) -> (*int64 #bytes) {
+        *bytes = networld/fs/5(*origen, *destino)
+    }
+
+    def nombre_de_archivo(*[]char/utf32 #ruta) -> (*[]char/utf32 #nombre_de_archivo) {
+        *nombre_de_archivo = networld/fs/6(*ruta)
+    }
+
+    def directorio(*[]char/utf32 #ruta) -> (*[]char/utf32 #directorio) {
+        *directorio = networld/fs/7(*ruta)
+    }
+
+    def extensión(*[]char/utf32 #ruta) -> (*[]char/utf32 #extensión) {
+        *extensión = networld/fs/8(*ruta)
+    }
+
+    def unir_ruta(*[]char/utf32 #izquierda, *[]char/utf32 #derecha) -> (*[]char/utf32 #ruta) {
+        *ruta = networld/fs/9(*izquierda, *derecha)
+    }
+
+    def coincide(*[]char/utf32 #nombre_de_archivo, *[]char/utf32 #patrón) -> (*bool #coincidencias) {
+        *coincidencias = networld/fs/10(*nombre_de_archivo, *patrón)
+    }
+
+    def buscar_con_comodines(*[]char/utf32 #patrón) -> (*[]char/utf32 #rutas) {
+        *rutas = networld/fs/11(*patrón)
+    }
+
+    def explorar_texto(*[]char/utf32 #texto, *[]char/utf32 #ruta, *[]char/utf32 #patrón) -> (*[]char/utf32 #coincidencias) {
+        *coincidencias = networld/fs/12(*texto, *ruta, *patrón)
+    }
+
+    def buscar_en_archivos(*[]char/utf32 #patrón, *[]char/utf32 #ruta, *[]char/utf32 #comodín) -> (*[]char/utf32 #coincidencias) {
+        *coincidencias = networld/fs/13(*patrón, *ruta, *comodín)
+    }
+}

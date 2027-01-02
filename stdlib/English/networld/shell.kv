@@ -1,0 +1,9 @@
+lib networld/shell/ {
+    def run(*[]char/utf32 #command) -> (*[]char/utf32 #output) {
+        *output = networld/shell/1(*command)
+    }
+
+    def exec(*[]char/utf32 #command) -> (*uint8 #status, *[]char/utf32 #output, *[]char/utf32 #error) {
+        (*status, *output, *error) = networld/shell/2(*command)
+    }
+}

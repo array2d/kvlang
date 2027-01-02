@@ -1,0 +1,11 @@
+lib base_de_datos/SQL/MySQL/ {
+    def ejecutar(*[]char/utf32 #base_de_datos, *[]char/utf32 #sentencia, *[]bit... #parámetros) -> (*int64 #filas_afectadas) {
+        *filas_afectadas = database/sql/mysql/1(*base_de_datos, *sentencia, *parámetros...)
+    }
+
+    def consultar(
+        *[]char/utf32 #base_de_datos, *[]char/utf32 #sentencia, *[]bit... #parámetros
+    ) -> (*database/sql/Result/ #resultado) {
+        *resultado/ = database/sql/mysql/2(*base_de_datos, *sentencia, *parámetros...)
+    }
+}

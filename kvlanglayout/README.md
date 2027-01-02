@@ -55,6 +55,40 @@ kvlanglayout 按名称末段区分调用类别，无需运行时清单。普通�
 普通函数的 `.src` 保留定义对应的原始源码字节。v9 从 KVSpace 读取源码和签名，判定 CPU 融合范围。
 默认目标 `cpu` 可解释执行，格式化时省略 `on cpu`。非默认目标写入普通函数的 `.target`，类型为 `[]char/utf8`。编译器按完整路径段匹配目标范围。发布后，读写码的 `.isa` 记录具体架构。缺少匹配的有效产物时，非默认目标的调用直接报错。
 
+## 标准库的语言入口
+
+实现按完整库名分别从 1 编号。顶层的 [`1`](../stdlib/math.kv)、[`animation/1`](../stdlib/animation/timing.kv) 和 [`skeleton/1`](../stdlib/skeleton/skeleton.kv) 对应不同函数。同一个库可以跨文件，新增函数沿用这个库的下一编号。移动文件和修改译名都保留已有编号。
+
+每种语言一个目录。顶层函数在同名文件里，例如 [中文/中文.kv](../stdlib/中文/中文.kv)。有库名时，文件的相对路径与本地化的库名一致，例如 [中文/网络/超文本传输.kv](../stdlib/中文/网络/超文本传输.kv)。每个入口都是普通 KVLang 函数。
+
+```kv
+def 限定范围(*int64 #值, *int64 #最小值, *int64 #最大值) -> (*int64 #结果) {
+    *结果 = 1(*值, *最小值, *最大值)
+}
+```
+
+在仓库根目录运行下面的命令，输出为 `18 26`。
+
+```bash
+store="shm://$(mktemp -d)/library"
+bin/rwkernellayout "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
+bin/kvlanglayout stdlib/stdio/print.kv "$store"
+bin/kvlanglayout stdlib/print.kv "$store" --language=中文
+bin/kvlanglayout stdlib/math.kv "$store" --language=中文,English
+bin/kvlanglayout /dev/stdin "$store" <<'KV'
+def test() -> () {
+    打印行(限定范围(16, 18, 26), clamp(33, 18, 26))
+}
+KV
+bin/kvlang run "$store" /lib/test
+```
+
+省略 `--language` 时使用 `English`。多个目录名用逗号连接。当前可选 `Deutsch`、`English`、`español`、`français`、`português`、`русский`、`العربية`、`हिन्दी`、`中文`、`日本語`。
+
+- 加载实现文件时，只登记文件内编号对应的入口。例如 [计时](../stdlib/animation/timing.kv) 提供 `animation/1` 到 `animation/4`，[轨迹](../stdlib/animation/trajectory.kv) 提供 `animation/5` 到 `animation/7`。
+- 直接加载语言文件可以给已登记的实现补充入口。例如运行上例后，`bin/kvlanglayout stdlib/français/français.kv "$store"` 可以补入 `borner`。同名入口必须指向同一编号。布局时校验原键顺序、类型、可选性、变参、读写效果和目标架构。
+- `v9` 可以把符合融合条件的转发调用内联。外部库自行命名，无需编号或提供多种语言。
+
 ## 在 KVLang 中调用 kvlanglayout
 
 登记 [`kvlang/_layout`](../rwkernel/kvlang/_layout.c) 后，普通函数可以把一个源码键交给同一个 kvlanglayout。

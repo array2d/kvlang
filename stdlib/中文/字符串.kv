@@ -1,0 +1,175 @@
+lib 字符串/ {
+    def 相等(*[]char/utf32 #第一项, *[]char/utf32 #第二项) -> (*bool #结果) {
+        *结果 = string/1(*第一项, *第二项)
+    }
+
+    def 不相等(*[]char/utf32 #第一项, *[]char/utf32 #第二项) -> (*bool #结果) {
+        *结果 = string/2(*第一项, *第二项)
+    }
+
+    def 为空(*[]char/utf32 #文本) -> (*bool #结果) {
+        *结果 = string/3(*文本)
+    }
+
+    def 包含(*[]char/utf32 #文本, *[]char/utf32 #子串) -> (*bool #结果) {
+        *结果 = string/4(*文本, *子串)
+    }
+
+    def 开头是(*[]char/utf32 #文本, *[]char/utf32 #前缀) -> (*bool #结果) {
+        *结果 = string/5(*文本, *前缀)
+    }
+
+    def 结尾是(*[]char/utf32 #文本, *[]char/utf32 #后缀) -> (*bool #结果) {
+        *结果 = string/6(*文本, *后缀)
+    }
+
+    def 忽略大小写相等(*[]char/utf32 #第一项, *[]char/utf32 #第二项) -> (*bool #结果) {
+        *结果 = string/7(*第一项, *第二项)
+    }
+
+    def 解析整数64(*[]char/utf32 #文本, *int64 #进制) -> (*int64 #值, *bool #有效) {
+        (*值, *有效) = string/8(*文本, *进制)
+    }
+
+    def 计数(*[]char/utf32 #文本, *[]char/utf32 #子串) -> (*int64 #数量) {
+        *数量 = string/9(*文本, *子串)
+    }
+
+    def 反向查找(*[]char/utf32 #文本, *[]char/utf32 #子串) -> (*int64 #索引) {
+        *索引 = string/10(*文本, *子串)
+    }
+
+    def 指定处为空白(*[]char/utf32 #文本, *int64 #索引) -> (*bool #结果) {
+        *结果 = string/11(*文本, *索引)
+    }
+
+    def 去除两端空白(*[]char/utf32 #文本) -> (*[]char/utf32 #结果) {
+        *结果 = string/12(*文本)
+    }
+
+    def 去除开头空白(*[]char/utf32 #文本) -> (*[]char/utf32 #结果) {
+        *结果 = string/13(*文本)
+    }
+
+    def 去除末尾空白(*[]char/utf32 #文本) -> (*[]char/utf32 #结果) {
+        *结果 = string/14(*文本)
+    }
+
+    def 去掉前缀(*[]char/utf32 #文本, *[]char/utf32 #前缀) -> (*[]char/utf32 #结果) {
+        *结果 = string/15(*文本, *前缀)
+    }
+
+    def 去掉后缀(*[]char/utf32 #文本, *[]char/utf32 #后缀) -> (*[]char/utf32 #结果) {
+        *结果 = string/16(*文本, *后缀)
+    }
+
+    def 左填充(*[]char/utf32 #文本, *int64 #长度, *[]char/utf32 #填充字符) -> (*[]char/utf32 #结果) {
+        *结果 = string/17(*文本, *长度, *填充字符)
+    }
+
+    def 右填充(*[]char/utf32 #文本, *int64 #长度, *[]char/utf32 #填充字符) -> (*[]char/utf32 #结果) {
+        *结果 = string/18(*文本, *长度, *填充字符)
+    }
+
+    def 限次分割(*[]char/utf32 #文本, *[]char/utf32 #分隔符, *int64 #上限) -> (*'[int64]'[]char/utf32 #各段, *int64 #数量) {
+        (*各段/, *数量) = string/19(*文本, *分隔符, *上限)
+    }
+
+    def 分割(*[]char/utf32 #文本, *[]char/utf32 #分隔符) -> (*'[int64]'[]char/utf32 #各段, *int64 #数量) {
+        (*各段/, *数量) = string/20(*文本, *分隔符)
+    }
+
+    def 按行分割(*[]char/utf32 #文本) -> (*'[int64]'[]char/utf32 #各段, *int64 #数量) {
+        (*各段/, *数量) = string/21(*文本)
+    }
+
+    def 按空白分割(*[]char/utf32 #文本) -> (*'[int64]'[]char/utf32 #各段, *int64 #数量) {
+        (*各段/, *数量) = string/22(*文本)
+    }
+
+    def 连接(*'[int64]'[]char/utf32 #各段, *[]char/utf32 #分隔符) -> (*[]char/utf32 #结果) {
+        *结果 = string/23(*各段/, *分隔符)
+    }
+
+    def 从首处分割(*[]char/utf32 #文本, *[]char/utf32 #分隔符) -> (*[]char/utf32 #前段, *[]char/utf32 #后段, *bool #已找到) {
+        (*前段, *后段, *已找到) = string/24(*文本, *分隔符)
+    }
+
+    def 限次替换(
+        *[]char/utf32 #文本, *[]char/utf32 #旧文本, *[]char/utf32 #新文本, *int64 #上限
+    ) -> (*[]char/utf32 #结果, *int64 #数量) {
+        (*结果, *数量) = string/25(*文本, *旧文本, *新文本, *上限)
+    }
+
+    def 替换(*[]char/utf32 #文本, *[]char/utf32 #旧文本, *[]char/utf32 #新文本) -> (*[]char/utf32 #结果, *int64 #数量) {
+        (*结果, *数量) = string/26(*文本, *旧文本, *新文本)
+    }
+
+    def 反转(*[]char/utf32 #文本) -> (*[]char/utf32 #结果) {
+        *结果 = string/27(*文本)
+    }
+
+    def 重复(*[]char/utf32 #文本, *int64 #数量) -> (*[]char/utf32 #结果) {
+        *结果 = string/28(*文本, *数量)
+    }
+
+    def 转大写(*[]char/utf32 #文本) -> (*[]char/utf32 #结果) {
+        *结果 = string/29(*文本)
+    }
+
+    def 转小写(*[]char/utf32 #文本) -> (*[]char/utf32 #结果) {
+        *结果 = string/30(*文本)
+    }
+
+    def 首字母大写(*[]char/utf32 #文本) -> (*[]char/utf32 #结果) {
+        *结果 = string/31(*文本)
+    }
+
+    def 词首大写(*[]char/utf32 #文本) -> (*[]char/utf32 #结果) {
+        *结果 = string/32(*文本)
+    }
+
+    def 大小写互换(*[]char/utf32 #文本) -> (*[]char/utf32 #结果) {
+        *结果 = string/33(*文本)
+    }
+
+    def 全在字符集中(*[]char/utf32 #文本, *[]char/utf32 #字符集) -> (*bool #结果) {
+        *结果 = string/34(*文本, *字符集)
+    }
+
+    def 全为字母(*[]char/utf32 #文本) -> (*bool #结果) {
+        *结果 = string/35(*文本)
+    }
+
+    def 全为数字(*[]char/utf32 #文本) -> (*bool #结果) {
+        *结果 = string/36(*文本)
+    }
+
+    def 全为字母或数字(*[]char/utf32 #文本) -> (*bool #结果) {
+        *结果 = string/37(*文本)
+    }
+
+    def 全为十六进制数字(*[]char/utf32 #文本) -> (*bool #结果) {
+        *结果 = string/38(*文本)
+    }
+
+    def 全为空白(*[]char/utf32 #文本) -> (*bool #结果) {
+        *结果 = string/39(*文本)
+    }
+
+    def 全为大写(*[]char/utf32 #文本) -> (*bool #结果) {
+        *结果 = string/40(*文本)
+    }
+
+    def 全为小写(*[]char/utf32 #文本) -> (*bool #结果) {
+        *结果 = string/41(*文本)
+    }
+
+    def 全为标点(*[]char/utf32 #文本) -> (*bool #结果) {
+        *结果 = string/42(*文本)
+    }
+
+    def 识别语言(*[]char/utf32 #文本) -> (*[]char/utf32 #语言) {
+        *语言 = string/43(*文本)
+    }
+}

@@ -1,0 +1,17 @@
+lib window/ {
+    def open(*[]char/utf32 #title, *int64 #width, *int64 #height) -> (/device/) {
+        /device/ = window/1(*title, *width, *height)
+    }
+
+    def poll() -> (/device/, *window/Frame/ #frame) {
+        window/2() -> (/device/, *frame/)
+    }
+
+    def display(/device/) -> () {
+        window/3(/device/)
+    }
+
+    def close() -> (/device/) {
+        window/4() -> (/device/)
+    }
+}

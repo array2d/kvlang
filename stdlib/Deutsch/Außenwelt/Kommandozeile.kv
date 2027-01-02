@@ -1,0 +1,9 @@
+lib Außenwelt/Kommandozeile/ {
+    def starten(*[]char/utf32 #Befehl) -> (*[]char/utf32 #Ausgabe) {
+        *Ausgabe = networld/shell/1(*Befehl)
+    }
+
+    def mitStatusAusführen(*[]char/utf32 #Befehl) -> (*uint8 #Status, *[]char/utf32 #Ausgabe, *[]char/utf32 #Fehler) {
+        (*Status, *Ausgabe, *Fehler) = networld/shell/2(*Befehl)
+    }
+}

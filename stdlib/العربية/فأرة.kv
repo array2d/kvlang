@@ -1,0 +1,25 @@
+lib فأرة/ {
+    def مضغوط(/device/, *[]char/utf32 #الزر) -> (*bool #قيمة) {
+        *قيمة = mouse/1(/device/, *الزر)
+    }
+
+    def ضغط_الآن(/device/, *[]char/utf32 #الزر) -> (*bool #قيمة) {
+        *قيمة = mouse/2(/device/, *الزر)
+    }
+
+    def أفلت_الآن(/device/, *[]char/utf32 #الزر) -> (*bool #قيمة) {
+        *قيمة = mouse/3(/device/, *الزر)
+    }
+
+    def الموضع(/device/) -> (*float64 #x, *float64 #y) {
+        (*x, *y) = mouse/4(/device/)
+    }
+
+    def الإزاحة(/device/) -> (*float64 #x, *float64 #y) {
+        (*x, *y) = mouse/5(/device/)
+    }
+
+    def تمرير_العجلة(/device/) -> (*float64 #x, *float64 #y) {
+        (*x, *y) = mouse/6(/device/)
+    }
+}

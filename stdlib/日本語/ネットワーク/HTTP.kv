@@ -1,0 +1,86 @@
+lib ネットワーク/HTTP/ {
+    def 成功か(*int64 #状態) -> (*bool #結果) {
+        *結果 = net/http/1(*状態)
+    }
+
+    def 小文字に変換(*int64 #文字) -> (*int64 #結果) {
+        *結果 = net/http/2(*文字)
+    }
+
+    def ヘッダー(*[]char/utf32 #ヘッダー, *[]char/utf32 #名前) -> (*[]char/utf32 #値, *bool #発見) {
+        (*値, *発見) = net/http/3(*ヘッダー, *名前)
+    }
+
+    def パスが一致(*[]char/utf32 #目標, *[]char/utf32 #パス) -> (*bool #一致) {
+        *一致 = net/http/4(*目標, *パス)
+    }
+
+    def 本文を文字列に(*[]uint8 #本文) -> (*[]char/utf32 #値) {
+        *値 = net/http/5(*本文)
+    }
+
+    def リクエスト(
+        *[]char/utf32 #メソッド, *[]char/utf32 #ヘッダー, *[]char/utf32 #ウェブアドレス,
+        *[]char/utf32 #本文, *int64 #ミリ秒
+    ) -> (*net/http/Response/ #応答) {
+        net/http/6(*メソッド, *ヘッダー, *ウェブアドレス, *本文, *ミリ秒) -> (*応答/)
+    }
+
+    def バイト列で呼び出す(
+        *[]char/utf32 #メソッド, *[]char/utf32 #ヘッダー, *[]char/utf32 #ウェブアドレス, *[]uint8 #本文,
+        *int64 #ミリ秒
+    ) -> (*net/http/Response/ #応答) {
+        net/http/7(*メソッド, *ヘッダー, *ウェブアドレス, *本文, *ミリ秒) -> (*応答/)
+    }
+
+    def 呼び出す(
+        *[]char/utf32 #メソッド, *[]char/utf32 #ヘッダー, *[]char/utf32 #ウェブアドレス,
+        *[]char/utf32 #本文
+    ) -> (*net/http/Response/ #応答) {
+        net/http/8(*メソッド, *ヘッダー, *ウェブアドレス, *本文) -> (*応答/)
+    }
+
+    def 取得(*[]char/utf32 #ウェブアドレス) -> (*net/http/Response/ #応答) {
+        net/http/9(*ウェブアドレス) -> (*応答/)
+    }
+
+    def ヘッダーを取得(*[]char/utf32 #ウェブアドレス) -> (*net/http/Response/ #応答) {
+        net/http/10(*ウェブアドレス) -> (*応答/)
+    }
+
+    def 送信(*[]char/utf32 #ウェブアドレス, *[]char/utf32 #本文) -> (*net/http/Response/ #応答) {
+        net/http/11(*ウェブアドレス, *本文) -> (*応答/)
+    }
+
+    def 全体を更新(*[]char/utf32 #ウェブアドレス, *[]char/utf32 #本文) -> (*net/http/Response/ #応答) {
+        net/http/12(*ウェブアドレス, *本文) -> (*応答/)
+    }
+
+    def 一部を更新(*[]char/utf32 #ウェブアドレス, *[]char/utf32 #本文) -> (*net/http/Response/ #応答) {
+        net/http/13(*ウェブアドレス, *本文) -> (*応答/)
+    }
+
+    def 削除(*[]char/utf32 #ウェブアドレス) -> (*net/http/Response/ #応答) {
+        net/http/14(*ウェブアドレス) -> (*応答/)
+    }
+
+    def JSONを送信(*[]char/utf32 #ウェブアドレス, *[]char/utf32 #本文) -> (*net/http/Response/ #応答) {
+        net/http/15(*ウェブアドレス, *本文) -> (*応答/)
+    }
+
+    def 接続待機(*[]char/utf32 #アドレス, *int64 #ポート) -> (*int64 #サーバー) {
+        net/http/16(*アドレス, *ポート) -> (*サーバー)
+    }
+
+    def 受信(*int64 #サーバー) -> (*net/http/Request/ #リクエスト) {
+        *リクエスト/ = net/http/17(*サーバー)
+    }
+
+    def 応答(*net/http/Request/ #リクエスト, *int64 #状態, *[]char/utf32 #ヘッダー, *[]uint8 #本文) -> () {
+        net/http/18(*リクエスト/, *状態, *ヘッダー, *本文)
+    }
+
+    def 文字列で応答(*net/http/Request/ #リクエスト, *int64 #状態, *[]char/utf32 #ヘッダー, *[]char/utf32 #テキスト) -> () {
+        net/http/19(*リクエスト/, *状態, *ヘッダー, *テキスト)
+    }
+}

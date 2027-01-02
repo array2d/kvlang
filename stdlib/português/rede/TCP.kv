@@ -1,0 +1,33 @@
+lib rede/TCP/ {
+    def escutar(*[]char/utf32 #endereço, *int64 #porta) -> (*int64 #ouvinte) {
+        *ouvinte = net/tcp/1(*endereço, *porta)
+    }
+
+    def aceitar(*int64 #ouvinte) -> (*int64 #conexão) {
+        *conexão = net/tcp/2(*ouvinte)
+    }
+
+    def conectar(*[]char/utf32 #servidor, *int64 #porta) -> (*int64 #conexão) {
+        *conexão = net/tcp/3(*servidor, *porta)
+    }
+
+    def definir_tempo_limite(*int64 #conexão, *int64 #milissegundos) -> () {
+        net/tcp/4(*conexão, *milissegundos)
+    }
+
+    def ler(*int64 #conexão, *int64 #limite) -> (*[]uint8 #dados) {
+        *dados = net/tcp/5(*conexão, *limite)
+    }
+
+    def escrever(*int64 #conexão, *[]uint8 #dados) -> () {
+        net/tcp/6(*conexão, *dados)
+    }
+
+    def escrever_texto(*int64 #conexão, *[]char/utf32 #texto) -> () {
+        net/tcp/7(*conexão, *texto)
+    }
+
+    def encerrar_escrita(*int64 #conexão) -> () {
+        net/tcp/8(*conexão)
+    }
+}

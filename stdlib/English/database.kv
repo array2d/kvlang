@@ -1,0 +1,25 @@
+lib database/ {
+    def insert(*[]char/utf32 #key, *int64 #value) -> (*database/Int64Table/ #table, *bool #inserted) {
+        database/1(*key, *value) -> (*table/, *inserted)
+    }
+
+    def lookup(*database/Int64Table/ #table, *[]char/utf32 #key) -> (*int64 #value, *bool #found) {
+        (*value, *found) = database/2(*table/, *key)
+    }
+
+    def can_add(*int64 #total, *int64 #delta) -> (*bool #valid) {
+        *valid = database/3(*total, *delta)
+    }
+
+    def sum_by_key(*[]char/utf32 #key, *int64 #delta) -> (*database/Int64Table/ #table, *bool #accepted) {
+        database/4(*key, *delta) -> (*table/, *accepted)
+    }
+
+    def select_at_least(*database/Int64Table/ #table, *int64 #minimum) -> (*'[int64]'int64 #rows) {
+        *rows/ = database/5(*table/, *minimum)
+    }
+
+    def inner_join(*database/Int64Table/ #left, *database/Int64Table/ #right, *'[int64]'int64 #rows) -> (*'int64'int64 #matches) {
+        *matches/ = database/6(*left/, *right/, *rows/)
+    }
+}

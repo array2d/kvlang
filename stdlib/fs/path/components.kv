@@ -1,21 +1,21 @@
 lib fs/path/ {
-	def isabs(*[]char/utf32 #p) -> (*bool #r) {
-		*r = string/startswith(*p, "/")
+	def 1(*[]char/utf32 #p) -> (*bool #r) {
+		*r = string/5(*p, "/")
 	}
 
-	def join(*[]char/utf32 #a, *[]char/utf32 #b) -> (*[]char/utf32 #r) {
+	def 2(*[]char/utf32 #a, *[]char/utf32 #b) -> (*[]char/utf32 #r) {
 		if (string/_len(*b) == 0) {
 			*r = *a
-		} else if (fs/path/isabs(*b) || string/_len(*a) == 0) {
+		} else if (fs/path/1(*b) || string/_len(*a) == 0) {
 			*r = *b
-		} else if (string/endswith(*a, "/")) {
+		} else if (string/6(*a, "/")) {
 			*r = *a + *b
 		} else {
 			*r = *a + "/" + *b
 		}
 	}
 
-	def trim_slashes(*[]char/utf32 #p) -> (*[]char/utf32 #r) {
+	def 3(*[]char/utf32 #p) -> (*[]char/utf32 #r) {
 		hi:int64 = string/_len(*p)
 		while (hi > 1) {
 			if (string/_ord(string/_char(*p, hi - 1)) != 47) {
@@ -26,50 +26,50 @@ lib fs/path/ {
 		*r = string/_slice(*p, 0, hi)
 	}
 
-	def dirname(*[]char/utf32 #p) -> (*[]char/utf32 #d) {
+	def 4(*[]char/utf32 #p) -> (*[]char/utf32 #d) {
 		if (string/_len(*p) == 0) {
 			*d = "."
 		} else {
-			t:[]char/utf32 = fs/path/trim_slashes(*p)
-			idx:int64 = string/rfind(t, "/")
+			t:[]char/utf32 = fs/path/3(*p)
+			idx:int64 = string/10(t, "/")
 			if (idx == -1) {
 				*d = "."
 			} else {
 				prefix:[]char/utf32 = string/_slice(t, 0, _max(1, idx))
-				*d = fs/path/trim_slashes(prefix)
+				*d = fs/path/3(prefix)
 			}
 		}
 	}
 
-	def basename(*[]char/utf32 #p) -> (*[]char/utf32 #b) {
+	def 5(*[]char/utf32 #p) -> (*[]char/utf32 #b) {
 		if (string/_len(*p) == 0) {
 			*b = ""
 		} else {
-			t:[]char/utf32 = fs/path/trim_slashes(*p)
+			t:[]char/utf32 = fs/path/3(*p)
 			if (string/_cmp(t, "/") == 0) {
 				*b = "/"
 			} else {
-				idx:int64 = string/rfind(t, "/")
+				idx:int64 = string/10(t, "/")
 				*b = string/_slice(t, idx + 1, string/_len(t))
 			}
 		}
 	}
 
-	def split(*[]char/utf32 #p) -> (*[]char/utf32 #dir, *[]char/utf32 #base) {
-		*dir = fs/path/dirname(*p)
-		*base = fs/path/basename(*p)
+	def 6(*[]char/utf32 #p) -> (*[]char/utf32 #dir, *[]char/utf32 #base) {
+		*dir = fs/path/4(*p)
+		*base = fs/path/5(*p)
 	}
 
-	def splitext(*[]char/utf32 #p) -> (*[]char/utf32 #root, *[]char/utf32 #e) {
+	def 7(*[]char/utf32 #p) -> (*[]char/utf32 #root, *[]char/utf32 #e) {
 		plen:int64 = string/_len(*p)
-		slash:int64 = string/rfind(*p, "/")
-		dot:int64 = string/rfind(*p, ".")
+		slash:int64 = string/10(*p, "/")
+		dot:int64 = string/10(*p, ".")
 		if (dot <= slash + 1) {
 			*root = *p
 			*e = ""
 		} else {
 			prefix:[]char/utf32 = string/_slice(*p, slash + 1, dot)
-			if (string/allinset(prefix, ".")) {
+			if (string/34(prefix, ".")) {
 				*root = *p
 				*e = ""
 			} else {
@@ -79,22 +79,22 @@ lib fs/path/ {
 		}
 	}
 
-	def ext(*[]char/utf32 #p) -> (*[]char/utf32 #e) {
-		b:[]char/utf32 = fs/path/basename(*p)
-		(stem:[]char/utf32, *e) = fs/path/splitext(b)
+	def 8(*[]char/utf32 #p) -> (*[]char/utf32 #e) {
+		b:[]char/utf32 = fs/path/5(*p)
+		(stem:[]char/utf32, *e) = fs/path/7(b)
 	}
 
-	def stem(*[]char/utf32 #p) -> (*[]char/utf32 #s) {
-		b:[]char/utf32 = fs/path/basename(*p)
-		(*s, extension:[]char/utf32) = fs/path/splitext(b)
+	def 9(*[]char/utf32 #p) -> (*[]char/utf32 #s) {
+		b:[]char/utf32 = fs/path/5(*p)
+		(*s, extension:[]char/utf32) = fs/path/7(b)
 	}
 
-	def normpath(*[]char/utf32 #p) -> (*[]char/utf32 #r) {
+	def 10(*[]char/utf32 #p) -> (*[]char/utf32 #r) {
 		n:int64 = string/_len(*p)
 		if (n == 0) {
 			*r = "."
 		} else {
-			is_abs:bool = fs/path/isabs(*p)
+			is_abs:bool = fs/path/1(*p)
 			acc:[]char/utf32 = ""
 			i:int64 = 0
 			while (i < n) {
@@ -120,7 +120,7 @@ lib fs/path/ {
 								acc = ".."
 							}
 						} else {
-							ls:int64 = string/rfind(acc, "/")
+							ls:int64 = string/10(acc, "/")
 							last_seg:[]char/utf32 = string/_slice(acc, ls + 1, al)
 							if (string/_cmp(last_seg, "..") == 0) {
 								acc = acc + "/.."

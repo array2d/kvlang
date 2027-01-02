@@ -47,7 +47,7 @@ def program():
     if (amount > 99) { amount = 99 }
     *quantity = amount
     *total = amount × *unitprice
-}""", definition("stdlib/math.kv", "fclamp"), definition(controls, "squareddistance"),
+}""", definition("stdlib/math.kv", "2"), definition("stdlib/English/English.kv", "fclamp"), definition(controls, "squareddistance"),
              definition(controls, "target"), "def test() -> () {"]
     outputs = {}
     for name, inputs, expected in cases:

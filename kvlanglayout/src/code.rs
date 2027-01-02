@@ -24,8 +24,20 @@ pub fn compile(kv: &mut Kv, src: &str) -> Result<Vec<String>, String> {
 
 pub fn compile_with(kv: &mut Kv, src: &str, validate: impl FnOnce(&ast::File) -> Result<(), String>) -> Result<Vec<String>, String> {
     let checked = analyze_file(src, Some(kv))?;
+    validate(&checked.file)?;
+    write_checked(kv, &checked, declarations(src))
+}
+
+pub(crate) fn declarations<'source>(src: &'source str) -> impl Fn(&Func) -> Option<&'source str> {
+    let lines: Vec<_> = std::iter::once(0).chain(src.match_indices('\n').map(|(index, _)| index + 1)).collect();
+    let offset = move |position: Pos| lines[position.line as usize - 1] + position.col as usize - 1;
+    move |function| function.declaration.map(|(start, end)| &src[offset(start)..=offset(end)])
+}
+
+pub(crate) fn write_checked<'source>(
+    kv: &mut Kv, checked: &CheckedFile, source: impl Fn(&Func) -> Option<&'source str>,
+) -> Result<Vec<String>, String> {
     let file = &checked.file;
-    validate(file)?;
 
     let mut inits: Vec<String> = Vec::new();
     for declaration in &file.types {
@@ -38,11 +50,8 @@ pub fn compile_with(kv: &mut Kv, src: &str, validate: impl FnOnce(&ast::File) ->
     for decl in &file.structs {
         write_struct_decl(kv, decl)?;
     }
-    let lines: Vec<usize> = std::iter::once(0).chain(src.match_indices('\n').map(|(index, _)| index + 1)).collect();
-    let offset = |position: Pos| lines[position.line as usize - 1] + position.col as usize - 1;
     for a in checked.funcs.iter().chain(&checked.top_init) {
-        let source = a.func.declaration.map(|(start, end)| &src[offset(start)..=offset(end)]);
-        write_func(kv, a, &checked.structs, source)?;
+        write_func(kv, a, &checked.structs, source(&a.func))?;
         if a.is_init {
             inits.push(init_fn_name(&a.pkg));
         }
@@ -72,6 +81,16 @@ pub struct CheckedFile {
     structs: lower::StructTable,
     funcs: Vec<AnalyzedFunc>,
     top_init: Option<AnalyzedFunc>,
+}
+
+impl CheckedFile {
+    pub(crate) fn functions(&self) -> impl Iterator<Item = &Func> {
+        self.funcs.iter().map(|analyzed| &analyzed.func)
+    }
+
+    pub(crate) fn retain_functions(&mut self, keep: impl Fn(&Func) -> bool) {
+        self.funcs.retain(|analyzed| keep(&analyzed.func));
+    }
 }
 
 fn refuse_with_diagnostics(diags: &[crate::scanner::Diagnostic], stage: &str) -> String {
@@ -608,7 +627,13 @@ fn analyze_file(
     src: &str,
     store: Option<&Kv>,
 ) -> Result<CheckedFile, String> {
-    let (mut file, mut diags) = parser::parse_in_library(src, store)?;
+    let (file, diags) = parser::parse_in_library(src, store)?;
+    analyze_unit(file, diags, store)
+}
+
+pub(crate) fn analyze_unit(
+    mut file: ast::File, mut diags: Vec<crate::Diagnostic>, store: Option<&Kv>,
+) -> Result<CheckedFile, String> {
     if parser::has_errors(&diags) {
         return Err(refuse_with_diagnostics(&diags, "parse"));
     }
@@ -1503,6 +1528,7 @@ pub(crate) fn visit_function(
 }
 
 struct CheckedFunction {
+    declaration: Func,
     source: Func,
     analyzed: AnalyzedFunc,
     structures: lower::StructTable,
@@ -1512,6 +1538,10 @@ pub fn checked_function(library: &Kv, name: &str) -> Result<Func, String> {
     let mut checked = stored_function(library, name)?;
     checked.source.sig = checked.analyzed.func.sig;
     Ok(checked.source)
+}
+
+pub(crate) fn checked_declaration(library: &Kv, name: &str) -> Result<Func, String> {
+    Ok(stored_function(library, name)?.declaration)
 }
 
 fn stored_function(library: &Kv, name: &str) -> Result<CheckedFunction, String> {
@@ -1569,7 +1599,9 @@ fn checked_source(
             return Err(format!("{name}: .src does not match .param or .text"));
         }
     }
-    Ok(CheckedFunction { source: normalized, analyzed: analyzed.pop().unwrap(), structures })
+    let mut declaration = file.funcs.into_iter().next().unwrap();
+    declaration.pkg = package.to_owned();
+    Ok(CheckedFunction { declaration, source: normalized, analyzed: analyzed.pop().unwrap(), structures })
 }
 
 fn visit_checked(
@@ -3297,7 +3329,7 @@ mod tests {
             "lib ../ { def Point/ {} }",
             "lib geometry/ { lib ./ { def Point/ {} } }",
             "def f() -> () { ./point() }",
-            "def f() -> () { 123() }",
+            "def f() -> () { 0123() }",
             "def f() -> () { \"Point\"() }",
             "def name() = () {}",
             "def name() -> {}",

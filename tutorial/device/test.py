@@ -15,7 +15,7 @@ from tutorial.support.kvspace import read
 
 
 def check_music(store, temporary):
-    register(store, "stdio/stream/input", "string/manipulation", "networld/binary", "device/music")
+    register(store, "stdio/stream/input", "string/manipulation", "networld/fs/binary", "music/music")
     layout(store, "tutorial/device", "music")
     command("bin/kvlanglayout", "/dev/stdin", store, source="""
 def loadpulse() -> (*[]uint8 #wave) {
@@ -81,7 +81,7 @@ def finishmusic(*[]uint8 #wave) -> (/device/) {
     stopped = b"\0", b"\0"
     assert snapshot(identifier) == stopped
     play = *call, "/lib/music/play", "--read=/pulse"
-    suspended = command(*play, "--pauseafterinstructions=1", environment=environment, failure=True)
+    suspended = command(*play, "--pauseafterinstructions=2", environment=environment, failure=True)
     assert b"[active-music]" in suspended.stderr, suspended.stderr
     assert snapshot(int(re.search(rb"vid=(\d+)", suspended.stderr)[1])) == stopped
     for action in ("pause", "resume"):

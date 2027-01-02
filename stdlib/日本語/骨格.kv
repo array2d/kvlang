@@ -1,0 +1,31 @@
+lib 骨格/ {
+    def バインド(*[]int64 #親ノード, *[]float64 #オフセット, *[]float64 #回転, *[]int64 #関節) -> (*skeleton/Topology/ #結果) {
+        skeleton/1(*親ノード, *オフセット, *回転, *関節) -> (*結果/)
+    }
+
+    def 回転を合成(
+        *float64 #第一x, *float64 #第一y, *float64 #第一z, *float64 #第一w, *float64 #第二x,
+        *float64 #第二y, *float64 #第二z, *float64 #第二w
+    ) -> (*float64 #x, *float64 #y, *float64 #z, *float64 #w) {
+        (*x, *y, *z, *w) = skeleton/2(*第一x, *第一y, *第一z, *第一w, *第二x, *第二y, *第二z, *第二w)
+    }
+
+    def サンプリング(
+        *[+]float64 #モーション, *int64 #チャンネル, *int64 #前, *int64 #後, *float64 #位相
+    ) -> (*float64 #x, *float64 #y, *float64 #z, *float64 #w) {
+        (*x, *y, *z, *w) = skeleton/3(*モーション, *チャンネル, *前, *後, *位相)
+    }
+
+    def 順運動学(
+        *[]int64 #親ノード, *[]int64 #チャンネル一覧, *[]float64 #オフセット, *[]float64 #初期姿勢,
+        *[+]float64 #モーション, *int64 #前, *int64 #後, *float64 #位相
+    ) -> (*[]float64 #座標, *[]float64 #回転) {
+        skeleton/4(*親ノード, *チャンネル一覧, *オフセット, *初期姿勢, *モーション, *前, *後, *位相) -> (*座標, *回転)
+    }
+
+    def ポーズ(
+        *skeleton/Topology/ #トポロジー, *[+]float64 #モーション, *float64 #周波数, *float64 #秒
+    ) -> (*skeleton/Pose/ #結果) {
+        skeleton/5(*トポロジー/, *モーション, *周波数, *秒) -> (*結果/)
+    }
+}

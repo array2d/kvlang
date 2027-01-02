@@ -1,5 +1,5 @@
 lib animation/ {
-    def validatepath(*[+]float64 #route) -> () {
+    def 5(*[+]float64 #route) -> () {
         shape:[]int64 = ndarray/_shape(*route)
         _assert(ndarray/_numel(shape) == 2 && shape[1] == 4 && shape[0] >= 4)
         _assert((*route)[1,0] >= (*route)[0,0])
@@ -11,7 +11,7 @@ lib animation/ {
         }
     }
 
-    def coordinate(*[+]float64 #route, *int64 #section, *int64 #axis, *float64 #phase) -> (*float64 #value) {
+    def 6(*[+]float64 #route, *int64 #section, *int64 #axis, *float64 #phase) -> (*float64 #value) {
         begin:float64 = (*route)[*section,0]
         finish:float64 = (*route)[*section + 1,0]
         square:float64 = *phase × *phase
@@ -24,7 +24,7 @@ lib animation/ {
         *value = start + (end - start) × (3.0 × square - 2.0 × cube) + (finish - begin) × velocity
     }
 
-    def position(*[+]float64 #route, *float64 #seconds, *float64 #interval) -> (
+    def 7(*[+]float64 #route, *float64 #seconds, *float64 #interval) -> (
         *float64 #x, *float64 #y, *float64 #z
     ) {
         first:int64 = 1
@@ -48,8 +48,8 @@ lib animation/ {
             if (phase < 0.0) { phase = 0.0 }
             if (phase > 1.0) { phase = 1.0 }
         }
-        *x = animation/coordinate(*route, first, 1, phase)
-        *y = animation/coordinate(*route, first, 2, phase)
-        *z = animation/coordinate(*route, first, 3, phase)
+        *x = animation/6(*route, first, 1, phase)
+        *y = animation/6(*route, first, 2, phase)
+        *z = animation/6(*route, first, 3, phase)
     }
 }

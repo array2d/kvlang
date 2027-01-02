@@ -1,0 +1,17 @@
+lib multimedia/audio/ {
+    def decodificar_onda(*[]uint8 #onda) -> (*media/audio/Clip/ #segmento) {
+        *segmento/ = media/audio/1(*onda)
+    }
+
+    def codificar_onda(*media/audio/Clip/ #segmento) -> (*[]uint8 #onda) {
+        *onda = media/audio/2(*segmento/)
+    }
+
+    def número_de_fotogramas(*media/audio/Clip/ #segmento) -> (*int64 #cantidad) {
+        *cantidad = media/audio/3(*segmento/)
+    }
+
+    def filtro_paso_bajo(*int64 #frecuencia_de_corte, *int64 #tramas_por_bloque) -> (*media/audio/Clip/ #segmento) {
+        media/audio/4(*frecuencia_de_corte, *tramas_por_bloque) -> (*segmento/)
+    }
+}

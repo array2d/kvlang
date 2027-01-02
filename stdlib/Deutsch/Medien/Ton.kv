@@ -1,0 +1,17 @@
+lib Medien/Ton/ {
+    def WellenformDekodieren(*[]uint8 #Wellenform) -> (*media/audio/Clip/ #Ausschnitt) {
+        *Ausschnitt/ = media/audio/1(*Wellenform)
+    }
+
+    def WellenformKodieren(*media/audio/Clip/ #Ausschnitt) -> (*[]uint8 #Wellenform) {
+        *Wellenform = media/audio/2(*Ausschnitt/)
+    }
+
+    def AnzahlDerFrames(*media/audio/Clip/ #Ausschnitt) -> (*int64 #Anzahl) {
+        *Anzahl = media/audio/3(*Ausschnitt/)
+    }
+
+    def Tiefpass(*int64 #Grenzfrequenz, *int64 #BilderProBlock) -> (*media/audio/Clip/ #Ausschnitt) {
+        media/audio/4(*Grenzfrequenz, *BilderProBlock) -> (*Ausschnitt/)
+    }
+}

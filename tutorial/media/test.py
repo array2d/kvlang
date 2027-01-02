@@ -14,7 +14,7 @@ from tutorial.support.kvspace import read
 
 
 def prepare(store):
-    register(store, "string/manipulation", "networld/binary", "math/signal/processing", "media/audio/wave", "media/video/frame")
+    register(store, "string/manipulation", "networld/fs/binary", "math/signal/processing", "media/audio/wave", "media/video/frame")
     layout(store, "tutorial/media", "audio", "video")
     command("bin/kvlanglayout", "/dev/stdin", store, source="""
 def seed() -> (*[]float64 #samples, *[]float64 #history) {
@@ -191,8 +191,8 @@ def main():
         for mode in ("interpreter", "v9"):
             if mode == "v9":
                 published = command("bin/v9", "compile", store, "/lib/", "--rwfunc-only").stdout
-                for name in ("math/signal/_levels/cpu", "math/signal/lowpass/.region", "media/video/mirror/.region",
-                             "media/video/mean_luma/.region", "_byte_at/cpu", "_divide_at/cpu", "byte_update/.region"):
+                for name in ("math/signal/_levels/cpu", "math/signal/3/.region", "media/video/2/.region",
+                             "media/video/3/.region", "_byte_at/cpu", "_divide_at/cpu", "byte_update/.region"):
                     assert f"/lib/{name}/".encode() in published, name
             filter_blocks(store)
             run = [PROGRAM, "run", store]

@@ -1,0 +1,55 @@
+lib environnement_externe/fichiers/ {
+    def lire_octets(*[]char/utf32 #chemin) -> (*[]uint8 #données) {
+        *données = networld/fs/1(*chemin)
+    }
+
+    def lire_texte(*[]char/utf32 #chemin) -> (*[]char/utf32 #texte, *int64 #taille) {
+        (*texte, *taille) = networld/fs/2(*chemin)
+    }
+
+    def écrire_texte(*[]char/utf32 #chemin, *[]char/utf32 #texte) -> (*int64 #octets) {
+        *octets = networld/fs/3(*chemin, *texte)
+    }
+
+    def ajouter_texte(*[]char/utf32 #chemin, *[]char/utf32 #texte) -> (*int64 #octets) {
+        *octets = networld/fs/4(*chemin, *texte)
+    }
+
+    def copier_fichier(*[]char/utf32 #source, *[]char/utf32 #destination) -> (*int64 #octets) {
+        *octets = networld/fs/5(*source, *destination)
+    }
+
+    def nom_de_fichier(*[]char/utf32 #chemin) -> (*[]char/utf32 #nom_de_fichier) {
+        *nom_de_fichier = networld/fs/6(*chemin)
+    }
+
+    def répertoire(*[]char/utf32 #chemin) -> (*[]char/utf32 #répertoire) {
+        *répertoire = networld/fs/7(*chemin)
+    }
+
+    def extension(*[]char/utf32 #chemin) -> (*[]char/utf32 #extension) {
+        *extension = networld/fs/8(*chemin)
+    }
+
+    def joindre_chemin(*[]char/utf32 #gauche, *[]char/utf32 #droite) -> (*[]char/utf32 #chemin) {
+        *chemin = networld/fs/9(*gauche, *droite)
+    }
+
+    def correspond(*[]char/utf32 #nom_de_fichier, *[]char/utf32 #motif) -> (*bool #correspondances) {
+        *correspondances = networld/fs/10(*nom_de_fichier, *motif)
+    }
+
+    def rechercher_avec_jokers(*[]char/utf32 #motif) -> (*[]char/utf32 #chemins) {
+        *chemins = networld/fs/11(*motif)
+    }
+
+    def parcourir_texte(*[]char/utf32 #texte, *[]char/utf32 #chemin, *[]char/utf32 #motif) -> (*[]char/utf32 #résultats) {
+        *résultats = networld/fs/12(*texte, *chemin, *motif)
+    }
+
+    def rechercher_dans_fichiers(
+        *[]char/utf32 #motif, *[]char/utf32 #chemin, *[]char/utf32 #joker
+    ) -> (*[]char/utf32 #résultats) {
+        *résultats = networld/fs/13(*motif, *chemin, *joker)
+    }
+}

@@ -1,0 +1,9 @@
+lib 数据库/结构化查询/SQLite/ {
+    def 执行(*[]char/utf32 #数据库, *[]char/utf32 #语句, *[]bit... #参数) -> (*int64 #受影响行数) {
+        *受影响行数 = database/sql/sqlite/1(*数据库, *语句, *参数...)
+    }
+
+    def 查询(*[]char/utf32 #数据库, *[]char/utf32 #语句, *[]bit... #参数) -> (*database/sql/Result/ #结果) {
+        *结果/ = database/sql/sqlite/2(*数据库, *语句, *参数...)
+    }
+}

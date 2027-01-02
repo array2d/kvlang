@@ -1,0 +1,115 @@
+lib time/duration/ {
+	def 1(*int64 #n) -> (*int64 #dur) {
+		*dur = *n
+	}
+
+	def 2(*int64 #n) -> (*int64 #dur) {
+		*dur = *n × 1000000
+	}
+
+	def 3(*int64 #n) -> (*int64 #dur) {
+		*dur = *n × 1000000000
+	}
+
+	def 4(*int64 #n) -> (*int64 #dur) {
+		*dur = *n × 60000000000
+	}
+
+	def 5(*int64 #n) -> (*int64 #dur) {
+		*dur = *n × 3600000000000
+	}
+
+	def 6(*int64 #n) -> (*int64 #dur) {
+		*dur = *n × 86400000000000
+	}
+
+	def 7(*int64 #d) -> (*int64 #n) {
+		*n = *d
+	}
+
+	def 8(*int64 #d) -> (*int64 #n) {
+		*n = *d ÷ 1000000
+	}
+
+	def 9(*int64 #d) -> (*int64 #n) {
+		*n = *d ÷ 1000000000
+	}
+
+	def 10(*int64 #d) -> (*int64 #n) {
+		*n = *d ÷ 60000000000
+	}
+
+	def 11(*int64 #d) -> (*int64 #n) {
+		*n = *d ÷ 3600000000000
+	}
+
+	def 12(*int64 #d) -> (*int64 #n) {
+		*n = *d ÷ 86400000000000
+	}
+
+	def 13(*int64 #d1, *int64 #d2) -> (*int64 #r) {
+		*r = *d1 + *d2
+	}
+
+	def 14(*int64 #d1, *int64 #d2) -> (*int64 #r) {
+		*r = *d1 - *d2
+	}
+
+	def 15(*int64 #d1, *int64 #d2) -> (*bool #r) {
+		*r = *d1 < *d2
+	}
+
+	def 16(*int64 #d1, *int64 #d2) -> (*bool #r) {
+		*r = *d1 > *d2
+	}
+
+	def 17(*int64 #d1, *int64 #d2) -> (*bool #r) {
+		*r = *d1 == *d2
+	}
+
+	def 18(*int64 #d) -> (*bool #r) {
+		*r = *d == 0
+	}
+
+	def 19(*int64 #d) -> (*bool #r) {
+		*r = *d < 0
+	}
+
+	def 20(*int64 #d) -> (*bool #r) {
+		*r = *d > 0
+	}
+
+	def 21(*int64 #d) -> (*int64 #r) {
+		if (*d < 0) {
+			*r = 0 - *d
+		} else {
+			*r = *d
+		}
+	}
+
+	def 22(*int64 #d1, *int64 #d2) -> (*int64 #r) {
+		if (*d1 > *d2) {
+			*r = *d1
+		} else {
+			*r = *d2
+		}
+	}
+
+	def 23(*int64 #d1, *int64 #d2) -> (*int64 #r) {
+		if (*d1 < *d2) {
+			*r = *d1
+		} else {
+			*r = *d2
+		}
+	}
+
+	def 24(*int64 #d, *int64 #lo, *int64 #hi) -> (*int64 #r) {
+		if (*d < *lo) {
+			*r = *lo
+		} else if (*d > *hi) {
+			*r = *hi
+		} else {
+			*r = *d
+		}
+	}
+}

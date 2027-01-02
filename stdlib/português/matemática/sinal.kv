@@ -1,0 +1,13 @@
+lib matemática/sinal/ {
+    def tempo_em_nanossegundos(*int64 #posição, *int64 #numerador, *int64 #denominador) -> (*int64 #tempo) {
+        *tempo = math/signal/1(*posição, *numerador, *denominador)
+    }
+
+    def níveis(*[]float64 #amostras) -> (*float64 #pico, *float64 #média_quadrática) {
+        (*pico, *média_quadrática) = math/signal/2(*amostras)
+    }
+
+    def filtrar_passa_baixa(*float64 #peso, *int64 #primeiro, *int64 #fim) -> (*[]float64 #amostras, *[]float64 #histórico) {
+        math/signal/3(*peso, *primeiro, *fim) -> (*amostras, *histórico)
+    }
+}

@@ -1,36 +1,39 @@
-// 欢迎加入kvspace世界
-// lib time/ —— 时间标准库便利函数。时间就是 **int64 纳秒**：加减比较换算全用 int64 算子，
-// 能力清单只剩 time/now() / time/format()。本文件全是 rwfunc 封装（kv 源码，可寻址/可自改）。
-
 lib time/ {
-	def since(*int64 #t) -> (*int64 #dur) {
+	def 1(*int64 #t) -> (*int64 #dur) {
 		*dur = time/_now() - *t
 	}
-	def until(*int64 #t) -> (*int64 #dur) {
+
+	def 2(*int64 #t) -> (*int64 #dur) {
 		*dur = *t - time/_now()
 	}
-	def equal(*int64 #a, *int64 #b) -> (*bool #r) {
+
+	def 3(*int64 #a, *int64 #b) -> (*bool #r) {
 		*r = *a == *b
 	}
-	def elapsed_ns(*int64 #t) -> (*int64 #ns) {
+
+	def 4(*int64 #t) -> (*int64 #ns) {
 		*ns = time/_now() - *t
 	}
-	def elapsed_ms(*int64 #t) -> (*int64 #ms) {
+
+	def 5(*int64 #t) -> (*int64 #ms) {
 		ns:int64 = time/_now() - *t
 		*ms = ns ÷ 1000000
 	}
-	def elapsed_s(*int64 #t) -> (*int64 #s) {
+
+	def 6(*int64 #t) -> (*int64 #s) {
 		ns:int64 = time/_now() - *t
 		*s = ns ÷ 1000000000
 	}
-	def max(*int64 #a, *int64 #b) -> (*int64 #r) {
+
+	def 7(*int64 #a, *int64 #b) -> (*int64 #r) {
 		if (*a > *b) {
 			*r = *a
 		} else {
 			*r = *b
 		}
 	}
-	def min(*int64 #a, *int64 #b) -> (*int64 #r) {
+
+	def 8(*int64 #a, *int64 #b) -> (*int64 #r) {
 		if (*a < *b) {
 			*r = *a
 		} else {

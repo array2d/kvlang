@@ -1,0 +1,117 @@
+lib networld/edit/ {
+	def 1(*[]char/utf32 #p, *int64 #from, *int64 #lines) -> (
+	          *[]char/utf32 #view, *int64 #total, *int64 #sz) {
+		size:int64 = networld/fs/_size(*p)
+		*sz = size
+		result:[]char/utf32 = ""
+		count:int64 = 0
+		if (size > 8388608) {
+			count = -1
+		} else if (size > 0) {
+			if (networld/fs/_isutf8(*p)) {
+				bytes:[]uint8 = networld/fs/_read(*p, 0, size)
+				encoded:[]char/utf8 = ndarray/_reinterpret(bytes)
+				text:[]char/utf32 = string/_encode(encoded)
+				(parts/:'[int64]'[]char/utf32, count) = string/21(text)
+				start:int64 = _max(1, *from) - 1
+				end:int64 = count
+				if (*lines > 0 && *lines < count - start) {
+					end = start + *lines
+				}
+				while (start < end) {
+					line:[]char/utf32 = parts/{start}
+					number:[]char/utf32 = string/_formatint(start + 1, 10)
+					result = result + number + ": " + line + "\n"
+					start = start + 1
+				}
+			} else {
+				count = -2
+			}
+		}
+		*total = count
+		*view = result
+	}
+
+	def 2(*[]char/utf32 #p, *[]char/utf32 #t) -> (*int64 #code) {
+		*code = 4
+		tp:[]char/utf32 = string/_concat(*p, ".tmp")
+		wn:int64 = networld/fs/3(tp, *t)
+		if (wn >= 0) {
+			rc:int64 = networld/fs/_rename(tp, *p)
+			if (rc == 0) {
+				(back:[]char/utf32, back_size:int64) = networld/fs/2(*p)
+				if (string/_cmp(back, *t) == 0) { *code = 0 } else { *code = 5 }
+			}
+		}
+	}
+
+	def 3(*[]char/utf32 #p, *[]char/utf32 #t) -> (*int64 #n, *int64 #code) {
+		status:int64 = networld/edit/2(*p, *t)
+		*code = status
+		if (status == 0) {
+			*n = networld/fs/_size(*p)
+		} else {
+			*n = -1
+		}
+	}
+
+	def 4(*[]char/utf32 #p, *[]char/utf32 #old, *[]char/utf32 #new,
+	               *int64 #dry) -> (*int64 #done, *int64 #hit, *int64 #code) {
+		(text:[]char/utf32, size:int64) = networld/fs/2(*p)
+		matches:int64 = 0
+		status:int64 = 0
+		if (size < 0) {
+			status = 3
+		} else if (!networld/fs/_isutf8(*p)) {
+			status = 7
+		} else {
+			(changed:[]char/utf32, matches) = string/26(text, *old, *new)
+			if (matches == 0) {
+				status = 1
+			} else if (matches > 1) {
+				status = 2
+			} else if (*dry != 1) {
+				status = networld/edit/2(*p, changed)
+			}
+		}
+		*hit = matches
+		*code = status
+		if (status == 0) { *done = 1 } else { *done = 0 }
+	}
+
+	def 5(*[]char/utf32 #p, *'[int64]'[]char/utf32 #olds,
+	             *'[int64]'[]char/utf32 #news, *int64 #dry) -> (
+	             *int64 #done, *int64 #bad, *int64 #code) {
+		count:int64 = kvspace/_listlen(*olds/)
+		index:int64 = 0
+		failed:int64 = -1
+		status:int64 = 0
+		if (count != kvspace/_listlen(*news/)) {
+			status = 6
+		} else if (!networld/fs/_exists(*p)) {
+			status = 3
+		} else if (!networld/fs/_isutf8(*p)) {
+			status = 7
+		} else {
+			(text:[]char/utf32, size:int64) = networld/fs/2(*p)
+			while (index < count) {
+				before:[]char/utf32 = (*olds)/{index}
+				after:[]char/utf32 = (*news)/{index}
+				(changed:[]char/utf32, matches:int64) = string/26(text, before, after)
+				if (matches != 1) {
+					failed = index
+					if (matches == 0) { status = 1 } else { status = 2 }
+					break
+				}
+				text = changed
+				index = index + 1
+			}
+			if (status == 0 && *dry != 1) {
+				status = networld/edit/2(*p, text)
+			}
+		}
+		*done = index
+		*bad = failed
+		*code = status
+	}
+}

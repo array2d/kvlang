@@ -35,8 +35,8 @@ bash tutorial/3d/islands/play.sh
 
 ## 一帧如何运行
 
-1. [窗口库](../../../stdlib/device/window.kv)的 `window/poll()` 从宿主收集事件，按虚拟线程号写入 `/device/`。窗口尺寸和鼠标坐标以窗口逻辑像素为单位。
-2. [控制函数](controls.kv)用[键盘](../../../stdlib/device/keyboard.kv)和[环绕控制器](../../../stdlib/graphics/window/orbit.kv)读取这一帧，计算移动、重力、碰撞、收集和重生。
+1. [窗口库](../../../stdlib/window/window.kv)的 `window/poll()` 从宿主收集事件，按虚拟线程号写入 `/device/`。窗口尺寸和鼠标坐标以窗口逻辑像素为单位。
+2. [控制函数](controls.kv)用[键盘](../../../stdlib/keyboard/keyboard.kv)和[环绕控制器](../../../stdlib/graphics/orbit.kv)读取这一帧，计算移动、重力、碰撞、收集和重生。
 3. [环绕相机](../../../stdlib/graphics/camera.kv)生成透视矩阵，[日光](lighting.kv)定义光源矩阵。[绘制函数](draw.kv)先绘制光源视角的深度，再绘制天空、海面、地形、角色和界面。风车和骑士都使用 KVLang 计算的变换。
 4. `window/display(/device/)` 交换显示缓冲区。四倍多重采样和深度测试在独立帧缓冲中完成，窗口只接收最终颜色。窗口关闭后，宿主释放网格与图形上下文，清空该线程的按键和鼠标状态，窗口的 `open` 和 `focused` 都变为 `false`，保留 `renderer`。
 
@@ -52,7 +52,7 @@ bash tutorial/3d/islands/play.sh
 
 ## 从模型到 KVSpace
 
-[资源加载](assets.kv)使用 [gltf 库](../../../stdlib/graphics/gltf.kv)和[解码读写码](../../../rwkernel/gltf/_decode.c)。`gltf/load` 读取静态模型。`networld/fs/readbytes` 只读一次角色文件，[graphics/clip](../../../stdlib/graphics/window/mesh.kv) 调用 `gltf/animation` 按动画名采样并上传顶点。网格编号、样本数和每秒采样数一起保存在 `graphics/Clip/`。同一个角色可以有任意多个片段，各自选择采样密度。
+[资源加载](assets.kv)使用 [gltf 库](../../../stdlib/gltf/gltf.kv)和[解码读写码](../../../rwkernel/gltf/_decode.c)。`gltf/load` 读取静态模型。`networld/fs/readbytes` 只读一次角色文件，[graphics/clip](../../../stdlib/graphics/mesh.kv) 调用 `gltf/animation` 按动画名采样并上传顶点。网格编号、样本数和每秒采样数一起保存在 `graphics/Clip/`。同一个角色可以有任意多个片段，各自选择采样密度。
 
 ```kv
 (*scene)/running/ = graphics/clip(/device/, landscape/, knight, "Running_A", 24)

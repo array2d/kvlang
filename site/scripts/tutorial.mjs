@@ -1,7 +1,7 @@
-import { build, LayoutError } from "../../tool/webassembly/runtime.ts";
+import { build, languageModule, LayoutError } from "../../tool/webassembly/runtime.ts";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { extname, relative, resolve, sep } from "node:path";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { extname, posix, relative, resolve, sep } from "node:path";
 
 function expectation(source) {
   const lines = [];
@@ -28,15 +28,33 @@ function verifyPrograms(examples, previews, project) {
   const compiler = new WebAssembly.Module(readFileSync(resolve(project, "tool/webassembly/target/wasm32-wasip1/release/kvlang.wasm")));
   const browser = Object.fromEntries(WebAssembly.Module.imports(compiler).filter(item => item.module === "browser")
     .map(item => [item.name, () => { throw new Error("DOM operation in a console program"); }]));
+  const identify = languageModule(compiler, browser);
+  const modules = new Map();
+  const standard = resolve(project, "stdlib");
+  for (const language of readdirSync(standard).sort()) {
+    const entry = resolve(standard, language, language + ".kv");
+    if (!existsSync(entry) || identify(readFileSync(entry, "utf8")) !== "") continue;
+    const directory = resolve(standard, language);
+    for (const filename of readdirSync(directory, {recursive: true}).sort()) {
+      if (!filename.endsWith(".kv")) continue;
+      const path = posix.join("stdlib", language, ...filename.split(sep)).normalize();
+      const source = readFileSync(resolve(directory, filename), "utf8");
+      const implementation = posix.join("stdlib", identify(source));
+      if (!modules.has(implementation)) modules.set(implementation, []);
+      modules.get(implementation).push(path);
+      sources.set(path, source);
+    }
+  }
+  function moduleFiles(file) {
+    if (!sources.has(file)) sources.set(file, readFileSync(resolve(project, file), "utf8"));
+    return [file, ...(modules.get(posix.dirname(file)) ?? [])];
+  }
   let verified = 0;
   for (const [path, source] of examples) {
-    const dependencies = libraryPaths[path];
+    const dependencies = libraryPaths[path]?.map(moduleFiles);
     const preview = previews.get(path.slice(0, -3));
     if (!dependencies || !preview.expected || preview.entry || preview.video || preview.image) continue;
-    const files = dependencies.map(file => {
-      if (!sources.has(file)) sources.set(file, readFileSync(resolve(project, file), "utf8"));
-      return sources.get(file);
-    });
+    const files = dependencies.map(module => module.map(file => sources.get(file)));
     let output = "";
     try {
       const {runtime, identifier} = build(compiler, source, 1n, browser, files, text => { output += text; });
@@ -47,7 +65,7 @@ function verifyPrograms(examples, previews, project) {
       if (error instanceof LayoutError) continue;
       throw new Error(path, {cause: error});
     }
-    for (const file of dependencies) libraries.set(file, sources.get(file));
+    for (const file of dependencies.flat()) libraries.set(file, sources.get(file));
     Object.assign(preview, {runtime: "wasm32", dependencies});
     ++verified;
   }

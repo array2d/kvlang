@@ -1,0 +1,29 @@
+lib アニメーション/ {
+    def イージング(*float64 #時間, *float64 #開始, *float64 #終了) -> (*float64 #位相) {
+        *位相 = animation/1(*時間, *開始, *終了)
+    }
+
+    def ブレンド(*float64 #目標, *float64 #位相) -> (*float64 #値) {
+        animation/2(*目標, *位相) -> (*値)
+    }
+
+    def ジェスチャー(*float64 #秒, *float64 #開始, *float64 #ピーク, *float64 #終了) -> (*float64 #強さ) {
+        *強さ = animation/3(*秒, *開始, *ピーク, *終了)
+    }
+
+    def ばね(*float64 #目標, *float64 #周波数, *float64 #減衰, *float64 #毎秒フレーム数) -> (*float64 #次の位置, *float64 #速度) {
+        animation/4(*目標, *周波数, *減衰, *毎秒フレーム数) -> (*次の位置, *速度)
+    }
+
+    def 経路を検証(*[+]float64 #軌道) -> () {
+        animation/5(*軌道)
+    }
+
+    def 座標(*[+]float64 #軌道, *int64 #区間, *int64 #軸, *float64 #位相) -> (*float64 #値) {
+        *値 = animation/6(*軌道, *区間, *軸, *位相)
+    }
+
+    def 位置(*[+]float64 #軌道, *float64 #秒, *float64 #間隔) -> (*float64 #x, *float64 #y, *float64 #z) {
+        (*x, *y, *z) = animation/7(*軌道, *秒, *間隔)
+    }
+}

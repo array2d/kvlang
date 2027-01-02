@@ -1,0 +1,97 @@
+lib 時刻/時間幅/ {
+    def ナノ秒(*int64 #数) -> (*int64 #長さ) {
+        *長さ = time/duration/1(*数)
+    }
+
+    def ミリ秒(*int64 #数) -> (*int64 #長さ) {
+        *長さ = time/duration/2(*数)
+    }
+
+    def 秒(*int64 #数) -> (*int64 #長さ) {
+        *長さ = time/duration/3(*数)
+    }
+
+    def 分(*int64 #数) -> (*int64 #長さ) {
+        *長さ = time/duration/4(*数)
+    }
+
+    def 時間(*int64 #数) -> (*int64 #長さ) {
+        *長さ = time/duration/5(*数)
+    }
+
+    def 日(*int64 #数) -> (*int64 #長さ) {
+        *長さ = time/duration/6(*数)
+    }
+
+    def ナノ秒に変換(*int64 #長さ) -> (*int64 #数) {
+        *数 = time/duration/7(*長さ)
+    }
+
+    def ミリ秒に変換(*int64 #長さ) -> (*int64 #数) {
+        *数 = time/duration/8(*長さ)
+    }
+
+    def 秒に変換(*int64 #長さ) -> (*int64 #数) {
+        *数 = time/duration/9(*長さ)
+    }
+
+    def 分に変換(*int64 #長さ) -> (*int64 #数) {
+        *数 = time/duration/10(*長さ)
+    }
+
+    def 時間に変換(*int64 #長さ) -> (*int64 #数) {
+        *数 = time/duration/11(*長さ)
+    }
+
+    def 日に変換(*int64 #長さ) -> (*int64 #数) {
+        *数 = time/duration/12(*長さ)
+    }
+
+    def 加算(*int64 #先頭, *int64 #二番目) -> (*int64 #結果) {
+        *結果 = time/duration/13(*先頭, *二番目)
+    }
+
+    def 減算(*int64 #先頭, *int64 #二番目) -> (*int64 #結果) {
+        *結果 = time/duration/14(*先頭, *二番目)
+    }
+
+    def より短い(*int64 #先頭, *int64 #二番目) -> (*bool #結果) {
+        *結果 = time/duration/15(*先頭, *二番目)
+    }
+
+    def より長い(*int64 #先頭, *int64 #二番目) -> (*bool #結果) {
+        *結果 = time/duration/16(*先頭, *二番目)
+    }
+
+    def 等しい(*int64 #先頭, *int64 #二番目) -> (*bool #結果) {
+        *結果 = time/duration/17(*先頭, *二番目)
+    }
+
+    def ゼロか(*int64 #長さ) -> (*bool #結果) {
+        *結果 = time/duration/18(*長さ)
+    }
+
+    def 負か(*int64 #長さ) -> (*bool #結果) {
+        *結果 = time/duration/19(*長さ)
+    }
+
+    def 正か(*int64 #長さ) -> (*bool #結果) {
+        *結果 = time/duration/20(*長さ)
+    }
+
+    def 絶対値(*int64 #長さ) -> (*int64 #結果) {
+        *結果 = time/duration/21(*長さ)
+    }
+
+    def 最大値(*int64 #先頭, *int64 #二番目) -> (*int64 #結果) {
+        *結果 = time/duration/22(*先頭, *二番目)
+    }
+
+    def 最小値(*int64 #先頭, *int64 #二番目) -> (*int64 #結果) {
+        *結果 = time/duration/23(*先頭, *二番目)
+    }
+
+    def 範囲内に収める(*int64 #長さ, *int64 #最小値, *int64 #最大値) -> (*int64 #結果) {
+        *結果 = time/duration/24(*長さ, *最小値, *最大値)
+    }
+}

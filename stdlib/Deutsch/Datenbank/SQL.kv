@@ -1,0 +1,13 @@
+lib Datenbank/SQL/ {
+    def Spalte(*database/sql/Result/ #Ergebnis, *[]char/utf32 #Name) -> (*int64 #Position) {
+        *Position = database/sql/1(*Ergebnis/, *Name)
+    }
+
+    def TextLesen(*database/sql/Result/ #Ergebnis, *int64 #Zeile, *int64 #Spalte) -> (*[]char/utf32 #Wert, *bool #vorhanden) {
+        (*Wert, *vorhanden) = database/sql/2(*Ergebnis/, *Zeile, *Spalte)
+    }
+
+    def GanzzahlLesen(*database/sql/Result/ #Ergebnis, *int64 #Zeile, *int64 #Spalte) -> (*int64 #Wert, *bool #vorhanden) {
+        (*Wert, *vorhanden) = database/sql/3(*Ergebnis/, *Zeile, *Spalte)
+    }
+}

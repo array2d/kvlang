@@ -1,0 +1,41 @@
+lib arquivos/caminho/ {
+    def é_absoluto(*[]char/utf32 #caminho) -> (*bool #resultado) {
+        *resultado = fs/path/1(*caminho)
+    }
+
+    def unir(*[]char/utf32 #esquerda, *[]char/utf32 #direita) -> (*[]char/utf32 #resultado) {
+        *resultado = fs/path/2(*esquerda, *direita)
+    }
+
+    def remover_barras_finais(*[]char/utf32 #caminho) -> (*[]char/utf32 #resultado) {
+        *resultado = fs/path/3(*caminho)
+    }
+
+    def diretório(*[]char/utf32 #caminho) -> (*[]char/utf32 #diretório) {
+        *diretório = fs/path/4(*caminho)
+    }
+
+    def nome_do_arquivo(*[]char/utf32 #caminho) -> (*[]char/utf32 #nome_do_arquivo) {
+        *nome_do_arquivo = fs/path/5(*caminho)
+    }
+
+    def dividir(*[]char/utf32 #caminho) -> (*[]char/utf32 #diretório, *[]char/utf32 #nome_do_arquivo) {
+        (*diretório, *nome_do_arquivo) = fs/path/6(*caminho)
+    }
+
+    def separar_extensão(*[]char/utf32 #caminho) -> (*[]char/utf32 #nome_sem_extensão, *[]char/utf32 #extensão) {
+        (*nome_sem_extensão, *extensão) = fs/path/7(*caminho)
+    }
+
+    def extensão(*[]char/utf32 #caminho) -> (*[]char/utf32 #extensão) {
+        *extensão = fs/path/8(*caminho)
+    }
+
+    def nome_sem_extensão(*[]char/utf32 #caminho) -> (*[]char/utf32 #nome_sem_extensão) {
+        *nome_sem_extensão = fs/path/9(*caminho)
+    }
+
+    def normalizar(*[]char/utf32 #caminho) -> (*[]char/utf32 #resultado) {
+        *resultado = fs/path/10(*caminho)
+    }
+}

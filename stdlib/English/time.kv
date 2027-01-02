@@ -1,0 +1,33 @@
+lib time/ {
+    def since(*int64 #start) -> (*int64 #duration) {
+        *duration = time/1(*start)
+    }
+
+    def until(*int64 #end) -> (*int64 #duration) {
+        *duration = time/2(*end)
+    }
+
+    def equal(*int64 #first, *int64 #second) -> (*bool #result) {
+        *result = time/3(*first, *second)
+    }
+
+    def elapsed_ns(*int64 #start) -> (*int64 #nanoseconds) {
+        *nanoseconds = time/4(*start)
+    }
+
+    def elapsed_ms(*int64 #start) -> (*int64 #milliseconds) {
+        *milliseconds = time/5(*start)
+    }
+
+    def elapsed_s(*int64 #start) -> (*int64 #seconds) {
+        *seconds = time/6(*start)
+    }
+
+    def max(*int64 #first, *int64 #second) -> (*int64 #result) {
+        *result = time/7(*first, *second)
+    }
+
+    def min(*int64 #first, *int64 #second) -> (*int64 #result) {
+        *result = time/8(*first, *second)
+    }
+}

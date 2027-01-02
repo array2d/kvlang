@@ -1,0 +1,86 @@
+lib Netzwerk/HTTP/ {
+    def erfolgreich(*int64 #Status) -> (*bool #Ergebnis) {
+        *Ergebnis = net/http/1(*Status)
+    }
+
+    def Kleinbuchstabe(*int64 #Zeichen) -> (*int64 #Ergebnis) {
+        *Ergebnis = net/http/2(*Zeichen)
+    }
+
+    def Kopfzeile(*[]char/utf32 #Kopfzeilen, *[]char/utf32 #Name) -> (*[]char/utf32 #Wert, *bool #gefunden) {
+        (*Wert, *gefunden) = net/http/3(*Kopfzeilen, *Name)
+    }
+
+    def PfadPasst(*[]char/utf32 #Ziel, *[]char/utf32 #Pfad) -> (*bool #Treffer) {
+        *Treffer = net/http/4(*Ziel, *Pfad)
+    }
+
+    def Text(*[]uint8 #Inhalt) -> (*[]char/utf32 #Wert) {
+        *Wert = net/http/5(*Inhalt)
+    }
+
+    def Anfrage(
+        *[]char/utf32 #Methode, *[]char/utf32 #Kopfzeilen, *[]char/utf32 #Webadresse,
+        *[]char/utf32 #Inhalt, *int64 #Millisekunden
+    ) -> (*net/http/Response/ #Antwort) {
+        net/http/6(*Methode, *Kopfzeilen, *Webadresse, *Inhalt, *Millisekunden) -> (*Antwort/)
+    }
+
+    def mitBytesAufrufen(
+        *[]char/utf32 #Methode, *[]char/utf32 #Kopfzeilen, *[]char/utf32 #Webadresse, *[]uint8 #Inhalt,
+        *int64 #Millisekunden
+    ) -> (*net/http/Response/ #Antwort) {
+        net/http/7(*Methode, *Kopfzeilen, *Webadresse, *Inhalt, *Millisekunden) -> (*Antwort/)
+    }
+
+    def aufrufen(
+        *[]char/utf32 #Methode, *[]char/utf32 #Kopfzeilen, *[]char/utf32 #Webadresse,
+        *[]char/utf32 #Inhalt
+    ) -> (*net/http/Response/ #Antwort) {
+        net/http/8(*Methode, *Kopfzeilen, *Webadresse, *Inhalt) -> (*Antwort/)
+    }
+
+    def abrufen(*[]char/utf32 #Webadresse) -> (*net/http/Response/ #Antwort) {
+        net/http/9(*Webadresse) -> (*Antwort/)
+    }
+
+    def KopfzeilenAbrufen(*[]char/utf32 #Webadresse) -> (*net/http/Response/ #Antwort) {
+        net/http/10(*Webadresse) -> (*Antwort/)
+    }
+
+    def senden(*[]char/utf32 #Webadresse, *[]char/utf32 #Inhalt) -> (*net/http/Response/ #Antwort) {
+        net/http/11(*Webadresse, *Inhalt) -> (*Antwort/)
+    }
+
+    def ersetzen(*[]char/utf32 #Webadresse, *[]char/utf32 #Inhalt) -> (*net/http/Response/ #Antwort) {
+        net/http/12(*Webadresse, *Inhalt) -> (*Antwort/)
+    }
+
+    def teilweiseAktualisieren(*[]char/utf32 #Webadresse, *[]char/utf32 #Inhalt) -> (*net/http/Response/ #Antwort) {
+        net/http/13(*Webadresse, *Inhalt) -> (*Antwort/)
+    }
+
+    def löschen(*[]char/utf32 #Webadresse) -> (*net/http/Response/ #Antwort) {
+        net/http/14(*Webadresse) -> (*Antwort/)
+    }
+
+    def JSONSenden(*[]char/utf32 #Webadresse, *[]char/utf32 #Inhalt) -> (*net/http/Response/ #Antwort) {
+        net/http/15(*Webadresse, *Inhalt) -> (*Antwort/)
+    }
+
+    def lauschen(*[]char/utf32 #Adresse, *int64 #Port) -> (*int64 #Server) {
+        net/http/16(*Adresse, *Port) -> (*Server)
+    }
+
+    def empfangen(*int64 #Server) -> (*net/http/Request/ #Anfrage) {
+        *Anfrage/ = net/http/17(*Server)
+    }
+
+    def antworten(*net/http/Request/ #Anfrage, *int64 #Status, *[]char/utf32 #Kopfzeilen, *[]uint8 #Inhalt) -> () {
+        net/http/18(*Anfrage/, *Status, *Kopfzeilen, *Inhalt)
+    }
+
+    def mitTextAntworten(*net/http/Request/ #Anfrage, *int64 #Status, *[]char/utf32 #Kopfzeilen, *[]char/utf32 #Text) -> () {
+        net/http/19(*Anfrage/, *Status, *Kopfzeilen, *Text)
+    }
+}
