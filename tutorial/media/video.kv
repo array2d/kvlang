@@ -1,4 +1,4 @@
-lib media/ {
+lib tutorial/media/ {
     def positive(*[]char/utf32 #text) -> (*int64 #value) {
         (number:int64, valid:bool) = string/parseint64(*text, 10)
         _assert(valid && number > 0)
@@ -13,18 +13,18 @@ lib media/ {
             return
         }
         path:[]char/utf32 = (*arguments)/0
-        width:int64 = media/positive((*arguments)/1)
-        height:int64 = media/positive((*arguments)/2)
-        block:int64 = media/positive((*arguments)/3)
-        size:int64 = video/frame_bytes(width, height)
+        width:int64 = tutorial/media/positive((*arguments)/1)
+        height:int64 = tutorial/media/positive((*arguments)/2)
+        block:int64 = tutorial/media/positive((*arguments)/3)
+        size:int64 = media/video/frame_bytes(width, height)
         length:int64 = networld/fs/_size(path)
         _assert(length >= 0 && length % size == 0)
         _assert(block <= 2147483647 ÷ size)
         numerator:int64 = 0
         denominator:int64 = 0
         if (count == 6) {
-            numerator = media/positive((*arguments)/4)
-            denominator = media/positive((*arguments)/5)
+            numerator = tutorial/media/positive((*arguments)/4)
+            denominator = tutorial/media/positive((*arguments)/5)
         }
         frames:int64 = length ÷ size
         first:int64 = 0
@@ -34,13 +34,13 @@ lib media/ {
             pixels:[]uint8 = networld/fs/_read(path, first × size, take × size)
             _assert(ndarray/_numel(pixels) == take × size)
             if (count == 4) {
-                video/mirror(width, height) -> (pixels)
+                media/video/mirror(width, height) -> (pixels)
                 print(pixels)
             } else {
                 index:int64 = 0
                 while (index < take) {
-                    time:int64 = signal/time_nanoseconds(first + index, numerator, denominator)
-                    println(first + index, time, video/mean_luma(pixels, index, size))
+                    time:int64 = math/signal/time_nanoseconds(first + index, numerator, denominator)
+                    println(first + index, time, media/video/mean_luma(pixels, index, size))
                     index = index + 1
                 }
             }

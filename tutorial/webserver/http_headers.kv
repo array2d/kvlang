@@ -1,14 +1,14 @@
 lib webserver/ {
     def headers() -> () {
-        http/listen("127.0.0.1", 0) -> (server:int64)
+        net/http/listen("127.0.0.1", 0) -> (server:int64)
         (address:[]char/utf32, port:int64) = net/localaddress(server)
         println(address, port)
-        request/:http/Request/ = http/receive(server)
-        (name:[]char/utf32, found:bool) = http/header(request/headers, "X-Name")
+        request/:net/http/Request/ = net/http/receive(server)
+        (name:[]char/utf32, found:bool) = net/http/header(request/headers, "X-Name")
         if (found) {
-            http/respondtext(request/, 200, "Content-Type: text/plain; charset=utf-8", name)
+            net/http/respondtext(request/, 200, "Content-Type: text/plain; charset=utf-8", name)
         } else {
-            http/respondtext(request/, 400, "Content-Type: text/plain", "missing X-Name")
+            net/http/respondtext(request/, 400, "Content-Type: text/plain", "missing X-Name")
         }
         net/close(server)
     }

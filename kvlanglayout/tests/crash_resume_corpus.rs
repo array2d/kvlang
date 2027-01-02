@@ -71,6 +71,7 @@ fn crash_resume_corpus_tally() {
             for signature in &signatures {
                 kvlanglayout::code::declare_rwkernel(&mut kv, signature, true).unwrap();
             }
+            compile(&mut kv, include_str!("../../stdlib/stdio/print.kv")).unwrap();
             compile(&mut kv, include_str!("../../stdlib/print.kv")).unwrap();
             let mut dependencies = Vec::new();
             records(&mut kv, "/lib/", &mut dependencies);

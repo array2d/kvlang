@@ -3,7 +3,7 @@ lib webserver/ {
         *int64 #status, *[]char/utf32 #headers, *[]char/utf32 #message, *bool #echo
     ) {
         *echo = false
-        if (http/pathmatches(*target, "/health")) {
+        if (net/http/pathmatches(*target, "/health")) {
             if (string/eq(*method, "GET") || string/eq(*method, "HEAD")) {
                 *status = 200
                 *headers = "Content-Type: text/plain"
@@ -12,7 +12,7 @@ lib webserver/ {
             }
             *headers = "Content-Type: text/plain\nAllow: GET, HEAD"
         } else {
-            if (!http/pathmatches(*target, "/echo")) {
+            if (!net/http/pathmatches(*target, "/echo")) {
                 *status = 404
                 *headers = "Content-Type: text/plain"
                 *message = "not found"
@@ -34,7 +34,7 @@ lib webserver/ {
     def serve(*'[int64]'[]char/utf32 #arguments) -> () {
         (count:int64, valid:bool) = string/parseint64((*arguments)/0, 10)
         _assert(valid && count > 0)
-        http/listen("127.0.0.1", 0) -> (server:int64)
+        net/http/listen("127.0.0.1", 0) -> (server:int64)
         (address:[]char/utf32, port:int64) = net/localaddress(server)
         println(address, port)
         while (count > 0) {

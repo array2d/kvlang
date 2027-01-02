@@ -150,9 +150,9 @@ const treeLinks = {
   "/lib/score/.text/[3,0]": ["/vthread/1/2/‥returnpc"],
   "/lib/score/‥ctime": ["/lib/_score/"],
   "/lib/affine/": ["/lib/score/.text/[1,0]"],
-  "/lib/math/": ["/lib/_max/"],
-  "/lib/math/clamp/": ["/lib/_max/", "/lib/score/"],
-  "/lib/math/clamp/.src": ["/lib/_max"],
+  "/lib/math/": ["/lib/clamp/"],
+  "/lib/clamp/": ["/lib/_max/", "/lib/score/"],
+  "/lib/clamp/.src": ["/lib/_max"],
   "/lib/_max": ["/lib/_max/"],
   "/lib/_max/": ["/lib/_max", "/lib/_score/"],
   "/lib/_max/.param/": ["/lib/_max"],
@@ -216,8 +216,8 @@ function renderTree({ kvtree: tree, home, locale }) {
     "/lib/_square/.isa": "gpu/nvidia/sm_75",
     "/lib/_square/gpu/sm_75": "[2600]uint8    cubin",
     "/lib/affine/": sources[0],
-    "/lib/math/": "stdlib/math.kv  →  /lib/math/",
-    "/lib/math/clamp/.src": math.match(/def clamp\([^]+?\n\t}/)[0],
+    "/lib/math/": "/lib/math/Pi\n/lib/math/E\n/lib/math/Tau",
+    "/lib/clamp/.src": math.match(/def clamp\([^]+?\n}/)[0],
     "/lib/_max/.src/cpu/c/max.c": readFileSync(join(REPO, "rwkernel/_max.c"), "utf8").trim(),
   };
   const name = path => path === "/" ? path : path.match(/[^/]+\/?$/)[0];
@@ -249,7 +249,7 @@ function renderTree({ kvtree: tree, home, locale }) {
       <p>${escapeHtml(body)}</p>
       ${typed !== path ? `<div class="strict">${tree.strict}<code id="key-${index}">${typed}</code></div>` : ""}
       ${preview ? `<pre class="code"${highlight}><code>${escapeHtml(preview)}</code></pre>` : ""}
-      ${path.startsWith("/lib/math/") ? `<a class="fact" href="${source}">stdlib/math.kv →</a>` : ""}
+      ${path === "/lib/math/" || path.startsWith("/lib/clamp/") ? `<a class="fact" href="${source}">stdlib/math.kv →</a>` : ""}
       ${links(tree.children, children.get(path), true)}
       ${links(tree.related, treeLinks[path] ?? [], false)}
     </article>`;

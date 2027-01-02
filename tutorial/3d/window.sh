@@ -9,7 +9,7 @@ else
 fi
 
 bin/rwkernellayout "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
-for source in stdlib/{print,string,math,networld/binary}.kv stdlib/graphics/*.kv stdlib/device/{keyboard,mouse,window}.kv stdlib/graphics/window/*.kv
+for source in stdlib/{stdio/print,print,string/manipulation,math,networld/binary}.kv stdlib/graphics/*.kv stdlib/device/{keyboard,mouse,window}.kv stdlib/graphics/window/*.kv
 do
     bin/kvlanglayout "$source" "$store"
 done

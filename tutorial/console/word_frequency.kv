@@ -5,15 +5,15 @@ lib console/ {
             *exitcode = 2
             return
         }
-        words/:textindex/Index/ = {}
+        words/:string/index/Index/ = {}
         counts/:'[int64]'int64 = {}
         while (true) {
-            (line:[]char/utf32, hasline:bool) = readline()
+            (line:[]char/utf32, hasline:bool) = stdio/stream/readline()
             if (!hasline) { break }
             (fields/:'[int64]'[]char/utf32, length:int64) = string/fields(line)
             index:int64 = 0
             while (index < length) {
-                textindex/insert(fields/{index}) -> (words/, position:int64, inserted:bool)
+                string/index/insert(fields/{index}) -> (words/, position:int64, inserted:bool)
                 if (inserted) {
                     counts/{position} = 1
                 } else {

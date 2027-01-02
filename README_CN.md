@@ -167,17 +167,17 @@ def проверить_заказы() -> () {
 
 </details>
 
-将 [`stdlib/print.kv`](stdlib/print.kv) 和四段代码加载到同一个 KVSpace 后，运行 `kvlang run "$store" /lib/验收订单`。其他三个验收入口是 `/lib/check_orders`、`/lib/vérifier_les_commandes` 和 `/lib/проверить_заказы`。四个入口都应输出 `2`。
+依次将 [`stdlib/stdio/print.kv`](stdlib/stdio/print.kv)、[`stdlib/print.kv`](stdlib/print.kv) 和四段代码加载到同一个 KVSpace 后，运行 `kvlang run "$store" /lib/验收订单`。其他三个验收入口是 `/lib/check_orders`、`/lib/vérifier_les_commandes` 和 `/lib/проверить_заказы`。四个入口都应输出 `2`。
 
 ### 中层 · kvlang 为不同领域提供基础库
 
-上层函数可以调用文本处理库的 [`string/contains`](stdlib/string.kv)、网络库的 [`http/get`](stdlib/http.kv) 和数组计算库的 [`ndarray/sum`](stdlib/ndarray.kv)。[DeepX](https://github.com/array2d/deepx/tree/main/lib) 在这一层提供模型训练和推理所需的函数与读写码。
+上层函数可以调用文本处理库的 [`string/contains`](stdlib/string/manipulation.kv)、网络库的 [`net/http/get`](stdlib/net/http/exchange.kv) 和数组计算库的 [`ndarray/sum`](stdlib/ndarray/algorithms.kv)。[DeepX](https://github.com/array2d/deepx/tree/main/lib) 在这一层提供模型训练和推理所需的函数与读写码。
 
-四个验收入口共用 [`println`](stdlib/print.kv)。它负责分隔和换行，再调用读写码 [`stdio/_write`](rwkernel/stdio/_write.c) 写入标准输出。
+四个验收入口共用 [`println`](stdlib/print.kv)。它把原键转给 [`stdio/println`](stdlib/stdio/print.kv)，由后者指定分隔符和换行符，再调用读写码 [`stdio/_write`](rwkernel/stdio/_write.c) 写入标准输出。
 
 ```kv
 def println(*[]bit... #values) -> () {
-    stdio/_write(" ", "\n", *values...)
+    stdio/println(*values...)
 }
 ```
 
@@ -312,6 +312,7 @@ make kvlanglayout rwkernellayout runtimec3 v9 KVSPACE_SRC="$KVSPACE_SRC"
 ```bash
 store="shm://$(mktemp -d)/library"
 bin/rwkernellayout "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
+bin/kvlanglayout stdlib/stdio/print.kv "$store" >/dev/null
 bin/kvlanglayout stdlib/print.kv "$store" >/dev/null
 bin/kvlanglayout tutorial/cpu/01-basics/hello.kv "$store"
 bin/kvlang run "$store" /lib/test
@@ -478,7 +479,7 @@ def test() -> () {
 }
 ```
 
-输出为 `2 99 4 4`。`a:[5]int64 = ndarray/_fill(7)` 初始化 5 个元素，`[+]int64` 允许原地变形。常用算法见 [ndarray 标准库](stdlib/ndarray.kv)。[map 标准库](stdlib/map.kv) 提供 `map/from_ndarray` 和 `map/append`，用于整数键和整数值。
+输出为 `2 99 4 4`。`a:[5]int64 = ndarray/_fill(7)` 初始化 5 个元素，`[+]int64` 允许原地变形。常用算法见 [ndarray 标准库](stdlib/ndarray/algorithms.kv)。`map` 是原生类型。[stdlib/map.kv](stdlib/map.kv) 提供顶层函数 `from_ndarray` 和 `append`，用于整数键和整数值。
 
 ### map、成员访问与 struct
 
@@ -535,7 +536,7 @@ break / continue
 return                      // 无返回值
 ```
 
-用 [`for (fahr in data/)`](tutorial/cpu/03-control/for.kv) 遍历 map 的值。末尾的 `/` 标识组。用 [`for (character in *text)`](stdlib/textindex.kv) 遍历 UTF-32 字符串，每次得到一个 `char/utf32` 码点。`kvlanglayout` 将控制流转换为 `_goto`、`_branch` 等指令。
+用 [`for (fahr in data/)`](tutorial/cpu/03-control/for.kv) 遍历 map 的值。末尾的 `/` 标识组。用 [`for (character in *text)`](stdlib/string/index/trie.kv) 遍历 UTF-32 字符串，每次得到一个 `char/utf32` 码点。`kvlanglayout` 将控制流转换为 `_goto`、`_branch` 等指令。
 
 ### 操作符
 
@@ -559,17 +560,17 @@ return                      // 无返回值
 
 **`xvalue/`**  `_bodylen` `_langtype`
 
-**`string/`**  `_char` `_cmp` `_concat` `_encode` `_find` `_formatint` `_len` `_ord` `_slice`。加载 [stdlib/string.kv](stdlib/string.kv) 后可用 `(value:int64, valid:bool) = string/parseint64(text, 10)` 解析整数。
+**`string/`**  `_char` `_cmp` `_concat` `_encode` `_find` `_formatint` `_len` `_ord` `_slice`。加载 [stdlib/string/manipulation.kv](stdlib/string/manipulation.kv) 后可用 `(value:int64, valid:bool) = string/parseint64(text, 10)` 解析整数。
 **`kvspace/`**  `_listat` `_listlen`
 **`time/` / `time/duration/` / `random/`：** `now` `sub` `add` `before` `after`；`nanos` `millis` `seconds` `minutes` `hours` 及各 `as_*` 形式；`uint64` `int63` `intn`
 **`vthread/`**  `_abskey` `_stackid` `_stackkey` `_vid`
 
-`runtimec3` 只访问 KVSpace。宿主通过 `stdio/` 处理标准流。加载 [stdlib/print.kv](stdlib/print.kv) 后，`print` 和 `println` 写标准输出，`stdio/printerror` 和 `stdio/printerrorln` 写标准错误。[stdlib/input.kv](stdlib/input.kv) 提供 `readline`、`readbytes` 和 `stdio/isterminal`。
+`runtimec3` 只访问 KVSpace。宿主通过 `stdio/` 处理标准流。依次加载 [stdlib/stdio/print.kv](stdlib/stdio/print.kv) 和 [stdlib/print.kv](stdlib/print.kv) 后，`print` 和 `println` 写标准输出，`stdio/printerror` 和 `stdio/printerrorln` 写标准错误。[stdlib/stdio/stream/input.kv](stdlib/stdio/stream/input.kv) 提供 `stdio/stream/readline`、`stdio/stream/readbytes` 和 `stdio/stream/isterminal`。
 
 ```kv
 def test() -> () {
-    if (stdio/isterminal(0)) { stdio/printerror("name? ") }
-    (line:[]char/utf32, hasline:bool) = readline()
+    if (stdio/stream/isterminal(0)) { stdio/printerror("name? ") }
+    (line:[]char/utf32, hasline:bool) = stdio/stream/readline()
     if (hasline) {
         println("Hello", line)
     } else {
@@ -578,9 +579,9 @@ def test() -> () {
 }
 ```
 
-`stdio/isterminal(0)` 判断标准输入是否为终端，传 1 或 2 分别检查标准输出和标准错误。`readline()` 去掉行尾换行符。空行返回 `("", true)`，输入结束返回 `("", false)`，读取错误会中止执行。需要用 C 风格格式串写标准输出时，调用 `stdio/_printf`。
+`stdio/stream/isterminal(0)` 判断标准输入是否为终端，传 1 或 2 分别检查标准输出和标准错误。`stdio/stream/readline()` 去掉行尾换行符。空行返回 `("", true)`，输入结束返回 `("", false)`，读取错误会中止执行。需要用 C 风格格式串写标准输出时，调用 `stdio/_printf`。
 
-[二进制管道](tutorial/console/copy_bytes.kv)用 `data:[]uint8 = readbytes(limit)` 读取至多 `limit` 个字节。上限必须为正，短读后继续，只有空数组表示输入结束。`print(data)` 原样写出字节。
+[二进制管道](tutorial/console/copy_bytes.kv)用 `data:[]uint8 = stdio/stream/readbytes(limit)` 读取至多 `limit` 个字节。上限必须为正，短读后继续，只有空数组表示输入结束。`print(data)` 原样写出字节。
 
 按不同元素类型解释相同字节使用 `ndarray/_reinterpret`，字符串转码使用 `string/_encode`。[标准库](stdlib/) 用 KVLang 组合这些操作。
 

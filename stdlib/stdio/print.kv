@@ -1,0 +1,17 @@
+lib stdio/ {
+    def print(*[]bit... #values) -> () {
+        stdio/_write("", "", *values...)
+    }
+
+    def println(*[]bit... #values) -> () {
+        stdio/_write(" ", "\n", *values...)
+    }
+
+    def printerror(*[]bit... #values) -> () {
+        stdio/_writeerror("", "", *values...)
+    }
+
+    def printerrorln(*[]bit... #values) -> () {
+        stdio/_writeerror(" ", "\n", *values...)
+    }
+}

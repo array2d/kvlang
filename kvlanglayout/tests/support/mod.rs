@@ -56,5 +56,6 @@ pub fn load_signatures(library: &mut kvlanglayout::Kv, names: &[&str]) {
 
 pub fn load_print(library: &mut kvlanglayout::Kv) {
     load_signatures(library, &["stdio/_write", "stdio/_writeerror"]);
+    kvlanglayout::compile(library, include_str!("../../../stdlib/stdio/print.kv")).unwrap();
     kvlanglayout::compile(library, include_str!("../../../stdlib/print.kv")).unwrap();
 }

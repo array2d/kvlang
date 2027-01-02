@@ -1,4 +1,4 @@
-lib textindex/ {
+lib string/index/ {
     def Index/ {
         children/:'[2]int64'int64 = {}
         nodecount:int64 = 0
@@ -7,7 +7,7 @@ lib textindex/ {
         count:int64 = 0
     }
 
-    def find(*textindex/Index/ #index, *[]char/utf32 #text) -> (*int64 #position) {
+    def find(*string/index/Index/ #index, *[]char/utf32 #text) -> (*int64 #position) {
         *position = -1
         node:int64 = 0
         for (character in *text) {
@@ -20,7 +20,7 @@ lib textindex/ {
         }
     }
 
-    def insert(*[]char/utf32 #text) -> (*textindex/Index/ #index, *int64 #position, *bool #inserted) {
+    def insert(*[]char/utf32 #text) -> (*string/index/Index/ #index, *int64 #position, *bool #inserted) {
         node:int64 = 0
         for (character in *text) {
             edge:[2]int64 = [node, string/_ord(character)]

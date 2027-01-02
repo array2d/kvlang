@@ -240,6 +240,7 @@ jobs:
           ' "$anchor" <<< "$reason"
           done
           bin/rwkernellayout "$store" clang "${kernels[@]}"
+          bin/kvlanglayout stdlib/stdio/print.kv "$store" >/dev/null
           bin/kvlanglayout stdlib/print.kv "$store" >/dev/null
           bin/kvlanglayout tutorial/cpu/01-basics/chinese_ident.kv "$store"
           bin/kvlanglayout "$RUNNER_TEMP/score.kv" "$store"
@@ -1179,6 +1180,7 @@ jobs:
           test "$(bin/kvlang resume "$store" "$pending")" = 44
           tree_store="shm://$RUNNER_TEMP/tree"
           bin/rwkernellayout "$tree_store" clang "${kernels[@]}"
+          bin/kvlanglayout stdlib/stdio/print.kv "$tree_store" >/dev/null
           bin/kvlanglayout stdlib/print.kv "$tree_store" >/dev/null
           bin/kvlanglayout /dev/stdin "$tree_store" <<'SOURCE'
           def trace_shapes(*[+]int64 #a,*int64 #n) -> (*int64 #value) {
@@ -1286,6 +1288,7 @@ jobs:
           test "$(bin/kvlang resume "$store" "$pending")" = 28
           source_store="shm://$RUNNER_TEMP/source"
           bin/rwkernellayout "$source_store" clang "${kernels[@]}"
+          bin/kvlanglayout stdlib/stdio/print.kv "$source_store" >/dev/null
           bin/kvlanglayout stdlib/print.kv "$source_store" >/dev/null
           for name in iops prime_sieve; do
             sed 's/__SCALE__/100/g' "$cases/$name/$name.kv" | bin/kvlanglayout /dev/stdin "$source_store"
@@ -1506,6 +1509,7 @@ jobs:
           done
           loops="shm://$RUNNER_TEMP/loops"
           bin/rwkernellayout "$loops" clang "${kernels[@]}"
+          bin/kvlanglayout stdlib/stdio/print.kv "$loops" >/dev/null
           bin/kvlanglayout stdlib/print.kv "$loops" >/dev/null
           sed 's/__SCALE__/100/g' "$cases"/prime_sieve/prime_sieve.kv | bin/kvlanglayout /dev/stdin "$loops"
           plan=$(bin/v9 compile "$loops" /lib/prime_sieve --loop=4 --no-publish)
@@ -1843,6 +1847,7 @@ jobs:
           selected = command("bin/rwkernellayout", "--select-c", os.environ["architecture"], *candidates)
           implementations = dict(row.split("\t")[:2] for row in selected.stdout.splitlines())
           assert summary == {"level":"summary", **Counter(implementations.values())}, summary
+          command("bin/kvlanglayout", "stdlib/stdio/print.kv", store)
           command("bin/kvlanglayout", "stdlib/print.kv", store)
           layout(r"""def relay_values(*int64 #first, *[]bit... #tail) -> () {
               println(*first, *tail...)
@@ -1876,7 +1881,7 @@ jobs:
               duration:elapsed = 23
               write_times(1, duration)
           }""")
-          paused = command("bin/kvlang","run",store,"--pauseafterinstructions=4","/lib/write_values")
+          paused = command("bin/kvlang","run",store,"--pauseafterinstructions=5","/lib/write_values")
           assert paused.stderr == "paused vid=1\n" and not paused.stdout, paused
           key = "/vthread/@uint64:1/@uint32:1/x"
           command("bin/kvlang","call",store,"/lib/replace_value","--write="+key)
@@ -1885,7 +1890,7 @@ jobs:
           expected = "\n7\nleftright3::true::中文::1.25!\n[1,2,3] [1.25,1.25,1.25,1.25] []\n"
           assert command("bin/kvlang","resume",store,"1").stdout == expected
           assert command("bin/kvlang","call",store,"/lib/println","--read="+key,"--read="+key).stdout == "93 93\n"
-          for entry, callee in (("unsupported_value", "println"), ("unsupported_tail", "write_times")):
+          for entry, callee in (("unsupported_value", "stdio/println"), ("unsupported_tail", "write_times")):
               failed = subprocess.run(["bin/kvlang","run",store,"/lib/"+entry],capture_output=True,text=True)
               assert failed.returncode and not failed.stdout and f"/lib/{callee}/.text/[1,0]" in failed.stderr, failed
           layout("""def total(*[]int64 #data) -> (*int64 #result) {
@@ -2425,17 +2430,17 @@ jobs:
               assert run().stdout == "6\n"
           store = "shm://" + str(work / "positions")
           command("bin/rwkernellayout", store, "clang", *sources)
-          for library in ("print", "map"):
+          for library in ("stdio/print", "print", "map"):
               command("bin/kvlanglayout", "stdlib/"+library+".kv", store)
           layout("""def test() -> () {
               members/:'[int64]'int64 = {}
               println(map/_nextindex(members/))
               negative:int64 = -9
               members/{negative} = 21
-              map/append(10) -> (members/)
+              append(10) -> (members/)
               members/5 = 9
               members/2 = 3
-              map/append(7) -> (members/)
+              append(7) -> (members/)
               println(members/{negative}, members/0, members/2, members/5, members/6, kvspace/_listlen(members/))
               words/:'[int64]'[]char/utf32 = {"A", "B"}
               words/8 = "C"
@@ -2445,8 +2450,8 @@ jobs:
               members/:'[int64]'int64 = {7}
               previous:int64 = 9223372036854775806
               members/{previous} = 12
-              map/append(18) -> (members/)
-              map/append(24) -> (members/)
+              append(18) -> (members/)
+              append(24) -> (members/)
           }
           def inspect(*'[int64]'int64 #members) -> () {
               last:int64 = 9223372036854775807
@@ -2457,12 +2462,13 @@ jobs:
                   command("bin/v9", "compile", store, "/lib/", "--rwfunc-only")
               assert run().stdout == "0\n21 10 3 9 7 5\n9\n"
               failed = subprocess.run(["bin/kvlang","run",store,"/lib/exhausted"],capture_output=True,text=True)
-              assert failed.returncode and "/lib/map/append/.text/[1,0]" in failed.stderr, failed
+              assert failed.returncode and "/lib/append/.text/[1,0]" in failed.stderr, failed
               thread = re.search(r"vid=(\d+)", failed.stderr)[1]
               members = f"/vthread/@uint64:{thread}/@uint32:1/members/"
               assert command("bin/kvlang","call",store,"/lib/inspect","--read="+members).stdout == "3 7 18\n"
           store = "shm://" + str(work / "ndarray")
           command("bin/rwkernellayout", store, "clang", *sources)
+          command("bin/kvlanglayout", "stdlib/stdio/print.kv", store)
           command("bin/kvlanglayout", "stdlib/print.kv", store)
           import ctypes, sys
           suffix = "dylib" if sys.platform == "darwin" else "so"
@@ -2524,6 +2530,7 @@ jobs:
                       assert command("bin/kvlang","call",store,"/lib/println","--read="+key).stdout == "[0,0,0,9]\n"
           store = "shm://" + str(work / "stack")
           command("bin/rwkernellayout", store, "clang", *sources)
+          command("bin/kvlanglayout", "stdlib/stdio/print.kv", store)
           command("bin/kvlanglayout", "stdlib/print.kv", store)
           layout("""def Position/ { x:int64=0 }
           def nested() -> () {
@@ -2652,6 +2659,7 @@ jobs:
           for index, (source, expected) in enumerate(examples):
               store = "shm://" + str(work / f"brief-{index}")
               command("bin/rwkernellayout", store, "clang", *sources)
+              command("bin/kvlanglayout", "stdlib/stdio/print.kv", store)
               command("bin/kvlanglayout", "stdlib/print.kv", store)
               layout(source)
               assert command("bin/kvlang", "run", store, "/lib/main").stdout == expected + "\n", source
@@ -2698,6 +2706,7 @@ jobs:
                   println(negative, zero, positive)
               }"""
               compile_code("","--rwfunc-only",success=False)
+              command("bin/kvlanglayout", "stdlib/stdio/print.kv", store)
               command("bin/kvlanglayout", "stdlib/print.kv", store)
               layout(definition+example)
               compile_code("math/positive_part","--rwfunc-only",success=False)
@@ -2834,6 +2843,7 @@ jobs:
               with tempfile.TemporaryDirectory() as folder:
                   members = "shm://"+folder+"/members"
                   command("bin/rwkernellayout",members,"clang",*sorted(Path("rwkernel").rglob("_*.c")))
+                  command("bin/kvlanglayout", "stdlib/stdio/print.kv", members)
                   command("bin/kvlanglayout", "stdlib/print.kv", members)
                   command("bin/kvlanglayout","tutorial/cpu/10-types/01-typed-map.kv",members)
                   command("bin/v9","compile",members,"/lib/")
@@ -3053,6 +3063,7 @@ jobs:
                   numbers = "shm://"+folder+"/numbers"
                   command("bin/rwkernellayout",numbers,"clang","rwkernel/stdio/_write.c","rwkernel/stdio/_writeerror.c",
                           "rwkernel/ndarray/_at.c","rwkernel/ndarray/_set.c","rwkernel/xvalue/_bodylen.c",*sorted(Path("rwkernel").glob("_*.c")))
+                  command("bin/kvlanglayout", "stdlib/stdio/print.kv", numbers)
                   command("bin/kvlanglayout", "stdlib/print.kv", numbers)
                   numeric_source = """def arithmetic(*float64 #a, *float64 #b) -> (*float64 #difference,*float64 #quotient,*float64 #negative) {
                       *difference = *a - *b
@@ -3157,6 +3168,7 @@ jobs:
               with tempfile.TemporaryDirectory() as folder:
                   matrix = "shm://"+folder+"/matrix"
                   command("bin/rwkernellayout",matrix,"clang",*sorted(Path("rwkernel").rglob("_*.c")))
+                  command("bin/kvlanglayout", "stdlib/stdio/print.kv", matrix)
                   command("bin/kvlanglayout", "stdlib/print.kv", matrix)
                   command("bin/kvlanglayout","/dev/stdin",matrix,source="""def pick(*[2,3]int64 #a, *int64 #i, *int64 #j) -> (*int64 #first,*int64 #result) {
                       *first = (*a)[0,0]
@@ -3529,6 +3541,7 @@ jobs:
                   global store
                   store = "shm://" + directory + "/" + name + str(compiled) + str(explicit)
                   command("bin/rwkernellayout",store,"clang",*Path("rwkernel").rglob("_*.c"))
+                  command("bin/kvlanglayout", "stdlib/stdio/print.kv", store)
                   command("bin/kvlanglayout", "stdlib/print.kv", store)
                   layout(definition+"""
                   def inspect() -> () {
@@ -3782,6 +3795,7 @@ jobs:
               assert result.returncode == 1 and set(result.stdout.splitlines()) == expected, result
               assert {item["location"].split("/.text/")[0] for item in errors} == rejected
               assert all(item["code"] == "unassigned" and "/.src:3:" in item["source"] for item in errors), errors
+              command("bin/kvlanglayout", "stdlib/stdio/print.kv", store)
               command("bin/kvlanglayout", "stdlib/print.kv", store)
               layout("""def test() -> () {
                   yes:int64 = choose_12_8(true,true)
@@ -3832,6 +3846,7 @@ jobs:
               first.write_text('#include "constant.h"\n')
               second.write_text("#define EXTRA 4\n")
               command("bin/rwkernellayout",store,"clang",absolute,"rwkernel/stdio/_write.c","rwkernel/stdio/_writeerror.c")
+              command("bin/kvlanglayout", "stdlib/stdio/print.kv", store)
               command("bin/kvlanglayout", "stdlib/print.kv", store)
               chain = """def basic(*int64 #x) -> (*int64 #out) { *out = _abs(*x) }
               def forward(*int64 #x) -> (*int64 #out) { *out = basic(*x) }
@@ -3869,8 +3884,9 @@ jobs:
               assert reused() == {"_abs","_basic","_forward"}
               store = "shm://" + directory + "/vectors"
               command("bin/rwkernellayout",store,"clang",*sorted(Path("rwkernel").rglob("_*.c")))
+              command("bin/kvlanglayout", "stdlib/stdio/print.kv", store)
               command("bin/kvlanglayout", "stdlib/print.kv", store)
-              command("bin/kvlanglayout","stdlib/ndarray.kv",store)
+              command("bin/kvlanglayout","stdlib/ndarray/algorithms.kv",store)
               layout("""def total(*[4]int64 #values) -> (*int64 #out) { *out = ndarray/sum(*values) }
               def count(optional *[+]float64 #values) -> (*int64 #out) {
                   if (isnullptr(values)) { *out = -1
@@ -4282,8 +4298,9 @@ jobs:
                   assert error_stack(name,source,True,False) == before
               store = "shm://" + directory + "/text_results"
               command("bin/rwkernellayout",store,"clang",*Path("rwkernel").rglob("_*.c"))
+              command("bin/kvlanglayout", "stdlib/stdio/print.kv", store)
               command("bin/kvlanglayout", "stdlib/print.kv", store)
-              command("bin/kvlanglayout","stdlib/string.kv",store)
+              command("bin/kvlanglayout","stdlib/string/manipulation.kv",store)
               layout("""def split_label(*[]char/utf32 #text) -> (*[]char/utf32 #first, *[]char/utf32 #last, *bool #found) {
                   label:[]char/utf32 = string/trim(*text)
                   *first,*last,*found = string/cut(label,"/")

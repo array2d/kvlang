@@ -7,7 +7,7 @@ DIRECTORY = Path(__file__).resolve().parents[1]
 
 
 def prepare(store):
-    register(store, "print", "string", "math", "networld/binary")
+    register(store, "string/manipulation", "math", "networld/binary")
     for source in sorted((ROOT / "stdlib/graphics").glob("*.kv")):
         command("bin/kvlanglayout", source, store)
 

@@ -1,11 +1,11 @@
-lib video/ {
+lib media/video/ {
     def frame_bytes(*int64 #width, *int64 #height) -> (*int64 #size) {
         _assert(*height > 0 && *width > 0 && *width <= 2147483647 ÷ 3 ÷ *height)
         *size = *width × *height × 3
     }
 
     def mirror(*int64 #width, *int64 #height) -> (*[]uint8 #pixels) {
-        size:int64 = video/frame_bytes(*width, *height)
+        size:int64 = media/video/frame_bytes(*width, *height)
         length:int64 = ndarray/_numel(*pixels)
         _assert(length % size == 0)
         stride:int64 = *width × 3

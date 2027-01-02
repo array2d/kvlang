@@ -25,7 +25,7 @@ def command(*arguments, data=b"", success=True):
 
 def prepare(store):
     command(ROOT / "bin/rwkernellayout", store, "clang", *sorted((ROOT / "rwkernel").rglob("_*.c")))
-    for name in ("print", "string", "net", "tcp", "http"):
+    for name in ("stdio/print", "print", "string/manipulation", "net/endpoint", "net/tcp/stream", "net/http/exchange"):
         command(ROOT / "bin/kvlanglayout", ROOT / "stdlib" / (name + ".kv"), store)
     for source in sorted(DIRECTORY.glob("*.kv")):
         command(ROOT / "bin/kvlanglayout", source, store)
@@ -33,11 +33,11 @@ def prepare(store):
 
 def compile_routes(store):
     result = command(COMPILER, "compile", store, "/lib/", "--rwfunc-only")
-    for name in ("webserver/_route", "http/_pathmatches", "http/_header", "http/_success"):
+    for name in ("webserver/_route", "net/http/_pathmatches", "net/http/_header", "net/http/_success"):
         assert f"/lib/{name}/cpu/".encode() in result.stdout, (name, result)
     assert b"already belongs" not in result.stderr, result
     report = command(COMPILER, "compile", store, "/lib/webserver/route", "--no-publish", "--statistics")
-    for name in ("webserver/route", "http/pathmatches", "string/startswith", "string/eq"):
+    for name in ("webserver/route", "net/http/pathmatches", "string/startswith", "string/eq"):
         assert re.search(rb"/lib/" + name.encode() + rb"/[^\n]*fused into webserver/_route", report.stderr), report
     code = command(COMPILER, "emit", store, "/lib/webserver/route", "llvm").stdout
     assert code.count(b"\ndefine ") == 1 and b"@_route(" in code, code
@@ -100,17 +100,17 @@ def verify_routes(port):
 def probes(store):
     command(ROOT / "bin/kvlanglayout", "/dev/stdin", store, data=br"""
 def transaction(*'[int64]'[]char/utf32 #arguments) -> () {
-    http/call("POST", "X-Test: local", (*arguments)/0, "A\0B") -> (response/:http/Response/)
-    (value:[]char/utf32, found:bool) = http/header(response/headers, "x-reply")
+    net/http/call("POST", "X-Test: local", (*arguments)/0, "A\0B") -> (response/:net/http/Response/)
+    (value:[]char/utf32, found:bool) = net/http/header(response/headers, "x-reply")
     println(response/status, response/successful, found, value)
-    println(http/text(response/body))
-    http/callbytes("POST", "X-Test: next", (*arguments)/1, response/body, 5000) -> (result/:http/Response/)
+    println(net/http/text(response/body))
+    net/http/callbytes("POST", "X-Test: next", (*arguments)/1, response/body, 5000) -> (result/:net/http/Response/)
     println(result/status, result/successful, result/body)
-    http/head((*arguments)/1) -> (head/:http/Response/)
+    net/http/head((*arguments)/1) -> (head/:net/http/Response/)
     println(head/status, xvalue/_bodylen(head/body))
-    http/get((*arguments)/2) -> (redirection/:http/Response/)
+    net/http/get((*arguments)/2) -> (redirection/:net/http/Response/)
     println(redirection/status, redirection/successful, xvalue/_bodylen(redirection/body))
-    http/postjson((*arguments)/1, "{}") -> (last/:http/Response/)
+    net/http/postjson((*arguments)/1, "{}") -> (last/:net/http/Response/)
     println(last/status, last/body)
 }
 
@@ -122,7 +122,7 @@ def localaddresses() -> () {
 def endpoint(*'[int64]'[]char/utf32 #arguments) -> () {
     (port:int64, valid:bool) = string/parseint64((*arguments)/0, 10)
     _assert(valid)
-    connection:int64 = tcp/connect("127.0.0.1", port)
+    connection:int64 = net/tcp/connect("127.0.0.1", port)
     (address:[]char/utf32, remote:int64) = net/peeraddress(connection)
     println(address, remote)
     net/close(connection)
@@ -135,18 +135,18 @@ def pause() -> () {
 }
 
 def closed() -> () {
-    listener:int64 = tcp/listen("127.0.0.1", 0)
+    listener:int64 = net/tcp/listen("127.0.0.1", 0)
     net/close(listener)
     net/close(listener)
 }
 
 def missingheader() -> () {
-    (value:[]char/utf32, found:bool) = http/header("X-Test: one\nX-Extra: two", "test")
+    (value:[]char/utf32, found:bool) = net/http/header("X-Test: one\nX-Extra: two", "test")
     println(found, string/_len(value))
 }
 
 def invalidfield() -> () {
-    http/call("POST", "Content-Length: 1", "http://127.0.0.1:0/", "data") -> (response/:http/Response/)
+    net/http/call("POST", "Content-Length: 1", "http://127.0.0.1:0/", "data") -> (response/:net/http/Response/)
 }
 """)
 

@@ -19,7 +19,7 @@ def layout(store, folder, *names):
 
 def register(store, *libraries):
     command("bin/rwkernellayout", store, "clang", *sorted((ROOT / "rwkernel").rglob("_*.c")))
-    layout(store, "stdlib", *libraries)
+    layout(store, "stdlib", "stdio/print", "print", *libraries)
 
 
 def compile_functions(store, *required):

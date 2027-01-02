@@ -27,16 +27,16 @@
 ```bash
 store="shm://$(mktemp -d)/library"
 bin/rwkernellayout "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
-for source in stdlib/{print,input,string,arguments,textindex}.kv tutorial/console/*.kv
+for source in stdlib/{stdio/print,print,stdio/stream/input,string/manipulation,flag/parse,string/index/trie}.kv tutorial/console/*.kv
 do
   bin/kvlanglayout "$source" "$store" >/dev/null
 done
 printf '茶 2\n咖啡 1\n茶 4\n' | bin/kvlang run "$store" /lib/console/filter 茶 | bin/kvlang run "$store" /lib/console/number_lines
 ```
 
-- [input](../stdlib/input.kv) 的 `readline()` 返回行和是否读到数据。`readbytes(limit)` 允许短读，空数组表示结束。用 `stdio/isterminal(0)` 判断是否显示提示。
-- [arguments](../stdlib/arguments.kv) 的 `arguments/parse(arguments/, definitions/)` 返回选项组、位置参数组和诊断字符串。用 `{"--lines=", "--help"}` 依次声明带值选项和开关，按声明序号检查是否出现。带值选项只切第一个等号，或原样取下一项。扫描到独立的 `--` 后只收位置参数。诊断非空时停止使用解析结果。见 [tail](console/tail.kv)。
-- [textindex](../stdlib/textindex.kv) 用 `(index/, position, inserted) = textindex/insert(text)` 分配从零开始的稳定编号。`textindex/find(index/, text)` 未命中返回 `-1`。文本作为值保存，可以包含斜杠、零字节和共享前缀。见 [word_frequency](console/word_frequency.kv)。
+- [stdio/stream](../stdlib/stdio/stream/input.kv) 的 `stdio/stream/readline()` 返回行和是否读到数据。`stdio/stream/readbytes(limit)` 允许短读，空数组表示结束。用 `stdio/stream/isterminal(0)` 判断是否显示提示。
+- [flag](../stdlib/flag/parse.kv) 的 `flag/parse(arguments/, definitions/)` 返回选项组、位置参数组和诊断字符串。用 `{"--lines=", "--help"}` 依次声明带值选项和开关，按声明序号检查是否出现。带值选项只切第一个等号，或原样取下一项。扫描到独立的 `--` 后只收位置参数。诊断非空时停止使用解析结果。见 [tail](console/tail.kv)。
+- [string/index](../stdlib/string/index/trie.kv) 用 `string/index/insert(text) -> (index/, position, inserted)` 分配从零开始的稳定编号。`string/index/find(index/, text)` 未命中返回 `-1`。文本作为值保存，可以包含斜杠、零字节和共享前缀。见 [word_frequency](console/word_frequency.kv)。
 
 ## 浏览器
 
@@ -78,7 +78,7 @@ npm run dev
   trap 'rm -rf "$directory"' EXIT
   store="shm://$directory/library"
   bin/rwkernellayout "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
-  for source in stdlib/print.kv stdlib/string.kv stdlib/net.kv stdlib/tcp.kv stdlib/http.kv tutorial/webserver/*.kv; do
+  for source in stdlib/stdio/print.kv stdlib/print.kv stdlib/string/manipulation.kv stdlib/net/endpoint.kv stdlib/net/tcp/stream.kv stdlib/net/http/exchange.kv tutorial/webserver/*.kv; do
     bin/kvlanglayout "$source" "$store" >/dev/null
   done
   bin/v9 compile "$store" /lib/webserver/route --statistics
@@ -100,10 +100,10 @@ curl -i "$base/missing"
 
 ### 从原键到响应
 
-- [net](../stdlib/net.kv) 提供域名解析、地址查询和关闭操作。[TCP 回显](webserver/tcp_echo.kv)绑定数字地址，端口 0 交给系统分配。[TCP 客户端](webserver/tcp_client.kv)先发送文本，再关闭写方向并读取回显。一次 `tcp/read` 至多取 65,536 字节，短读仍可继续，空数组表示对端已结束发送。连接的收发超时以毫秒为单位，设为 0 取消超时。
-- [HTTP 客户端](webserver/http_client.kv)调用 `http/get(url)`。需要指定方法和请求头时，用 `response/:http/Response/ = http/call(method, headers, url, body)`。请求头用换行分隔，传输层计算正文长度。默认超时 30 秒。用 `http/request` 或 `http/callbytes` 的末位参数指定毫秒数，前者收文本，后者收字节。客户端支持 HTTP 和 HTTPS，同一执行内复用连接。3xx 原样返回，4xx 和 5xx 也保留正文。传输失败会中止执行。
-- [HTTP 请求头](webserver/http_headers.kv)用 `http/receive(server)` 取得独立请求组，按大小写无关的名称查找第一个 `X-Name`。缺失时返回 400。响应组也能调用 `http/header(response/headers, name)`。用 `http/text(response/body)` 显式解码 UTF-8。
-- [路由服务](webserver/http_service.kv)把请求字段直接绑定到当前帧的键，用 `_` 跳过不用的请求头。每次完整请求有独立编号，必须响应一次才可读取下一条。v9 将 `webserver/route`、`http/pathmatches`、`string/startswith` 和 `string/eq` 融入 `webserver/_route`。接收和发送各经过一次宿主调用。不同连接可同时传输，KVLang 逐个处理完整请求。
+- [net](../stdlib/net/endpoint.kv) 提供域名解析、地址查询和关闭操作。[TCP 回显](webserver/tcp_echo.kv)绑定数字地址，端口 0 交给系统分配。[TCP 客户端](webserver/tcp_client.kv)先发送文本，再关闭写方向并读取回显。一次 `net/tcp/read` 至多取 65,536 字节，短读仍可继续，空数组表示对端已结束发送。连接的收发超时以毫秒为单位，设为 0 取消超时。
+- [HTTP 客户端](webserver/http_client.kv)调用 `net/http/get(url)`。需要指定方法和请求头时，用 `response/:net/http/Response/ = net/http/call(method, headers, url, body)`。请求头用换行分隔，传输层计算正文长度。默认超时 30 秒。用 `net/http/request` 或 `net/http/callbytes` 的末位参数指定毫秒数，前者收文本，后者收字节。客户端支持 HTTP 和 HTTPS，同一执行内复用连接。3xx 原样返回，4xx 和 5xx 也保留正文。传输失败会中止执行。
+- [HTTP 请求头](webserver/http_headers.kv)用 `net/http/receive(server)` 取得独立请求组，按大小写无关的名称查找第一个 `X-Name`。缺失时返回 400。响应组也能调用 `net/http/header(response/headers, name)`。用 `net/http/text(response/body)` 显式解码 UTF-8。
+- [路由服务](webserver/http_service.kv)把请求字段直接绑定到当前帧的键，用 `_` 跳过不用的请求头。每次完整请求有独立编号，必须响应一次才可读取下一条。v9 将 `webserver/route`、`net/http/pathmatches`、`string/startswith` 和 `string/eq` 融入 `webserver/_route`。接收和发送各经过一次宿主调用。不同连接可同时传输，KVLang 逐个处理完整请求。
 - 服务端采用 libevent 的 HTTP/1.1 明文传输，限制请求头 64 KiB、正文 64 MiB，连接超时 15 秒。服务和连接句柄属于本次执行，不能传给另一个进程。持有句柄时暂停会报 `[active-network]`。先用 `net/close` 关闭，再暂停和恢复。
 
 ## 数据库
@@ -113,7 +113,7 @@ curl -i "$base/missing"
 ```bash
 store="shm://$(mktemp -d)/library"
 bin/rwkernellayout "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
-for source in stdlib/{print,input,string,textindex,database}.kv tutorial/database/{sales,query}.kv
+for source in stdlib/{stdio/print,print,stdio/stream/input,string/manipulation,string/index/trie,database/table}.kv tutorial/database/{sales,query}.kv
 do
   bin/kvlanglayout "$source" "$store" >/dev/null
 done
@@ -126,28 +126,28 @@ KVSPACE="$store" bin/kvspace --strict tree /db/shop/
 
 预期依次输出 `咖啡 400`、`茶 500`、`茶 125 true` 和 `果汁 0 false`，最后一条命令展示实际的键树。
 
-- [标准库](../stdlib/database.kv)的 `database/Int64Table/` 存一列唯一文本键和一列整数值。比如 `prices/index/texts/@int64:0` 存「茶」，`prices/values/@int64:0` 存 125。索引按完整文本分配行号，商品名可以含斜杠。`lookup` 用单独的布尔值区分零价与缺失。
+- [标准库](../stdlib/database/table.kv)的 `database/Int64Table/` 存一列唯一文本键和一列整数值。比如 `prices/index/texts/@int64:0` 存「茶」，`prices/values/@int64:0` 存 125。索引按完整文本分配行号，商品名可以含斜杠。`lookup` 用单独的布尔值区分零价与缺失。
 - [写入](database/sales.kv)用 `load` 新建或重置两表，继续写入用 `append`。每行是 `price 商品 单价`、`order 商品 数量` 或 `cancel 商品 数量`。单价非负，数量为正。重复定价、缺少定价、过量撤销和溢出都会停止导入。已经接受的记录保留。这套示例按单写者顺序执行，未提供事务回滚或断电恢复。
 - [查询](database/query.kv)先筛出净数量大于零的行，再按商品名做等值内连接，保留首次成交顺序。运行 `python3 -B tutorial/database/test.py`，在解释执行和 v9 编译后分别用独立的 SQLite 聚合查询核对结果。
 
 ### SQLite 与 MySQL
 
-两套库都用 `execute(database, statement, ...)` 返回受影响的行数，`query(database, statement, ...)` 返回 [sql/Result/](../stdlib/sql.kv)。每次只执行一条预编译语句。问号按位置绑定 `int64`、有限 `float64` 或 `[]char/utf32`，表名和列名写在语句里。每次调用结束即释放连接，跨调用的事务和 SQLite 的内存数据库不适合这个接口。
+[database/sql/mysql](../stdlib/database/sql/mysql/driver.kv) 和 [database/sql/sqlite](../stdlib/database/sql/sqlite/driver.kv) 都用 `execute(database, statement, ...)` 返回受影响的行数，`query(database, statement, ...)` 返回 [database/sql/Result/](../stdlib/database/sql/result.kv)。每次只执行一条预编译语句。问号按位置绑定 `int64`、有限 `float64` 或 `[]char/utf32`，表名和列名写在语句里。每次调用结束即释放连接，跨调用的事务和 SQLite 的内存数据库不适合这个接口。
 
 ```kv
-result/:sql/Result/ = sqlite/query(path, "SELECT item, price FROM prices WHERE price >= ?", 100)
+result/:database/sql/Result/ = database/sql/sqlite/query(path, "SELECT item, price FROM prices WHERE price >= ?", 100)
 if (result/rows > 0) {
-    (price:int64, present:bool) = sql/integer(result/, 0, sql/column(result/, "price"))
+    (price:int64, present:bool) = database/sql/integer(result/, 0, database/sql/column(result/, "price"))
     if (present) { println(price) }
 }
 ```
 
-行列均从 0 开始。`sql/column` 返回首个同名列号，找不到时返回 -1。`cells/` 以 `[行,列]` 为键，按数据库的文本表示存值，SQL NULL 留空该位置。`sql/text` 和 `sql/integer` 的第二个写参表示非空值，空串与零均为真。越界访问、整数格式错误、二进制列会报错。
+行列均从 0 开始。`database/sql/column` 返回首个同名列号，找不到时返回 -1。`cells/` 以 `[行,列]` 为键，按数据库的文本表示存值，SQL NULL 留空该位置。`database/sql/text` 和 `database/sql/integer` 的第二个写参表示非空值，空串与零均为真。越界访问、整数格式错误、二进制列会报错。
 
 沿用上面已写入价格表的 `store`，把两个数据库接口登记到同一份 KVSpace。
 
 ```bash
-for source in stdlib/{sql,sqlite,mysql}.kv tutorial/database/{sqlite,mysql}.kv
+for source in stdlib/{database/sql/result,database/sql/sqlite/driver,database/sql/mysql/driver}.kv tutorial/database/{sqlite,mysql}.kv
 do
   bin/kvlanglayout "$source" "$store" >/dev/null
 done
@@ -166,12 +166,12 @@ bin/kvlang call "$store" /lib/sales/query --read=/db/imported/prices/ --read=/db
 
 ## 音视频与信号处理
 
-从仓库根目录加载[采样和滤波](../stdlib/signal.kv)、[音频](../stdlib/audio.kv)和[视频](../stdlib/video.kv)。下面的命令共用一份 KVSpace。
+从仓库根目录加载[采样和滤波](../stdlib/math/signal/processing.kv)、[音频](../stdlib/media/audio/wave.kv)和[视频](../stdlib/media/video/frame.kv)。下面的命令共用一份 KVSpace。
 
 ```bash
 store="shm://$(mktemp -d)/library"
 bin/rwkernellayout "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
-for source in stdlib/{print,string,networld/binary,signal,audio,video}.kv tutorial/media/{audio,video}.kv
+for source in stdlib/{stdio/print,print,string/manipulation,networld/binary,math/signal/processing,media/audio/wave,media/video/frame}.kv tutorial/media/{audio,video}.kv
 do
   bin/kvlanglayout "$source" "$store" >/dev/null
 done
@@ -183,19 +183,19 @@ bin/v9 compile "$store" /lib/ --rwfunc-only
 [音频示例](media/audio.kv)读取 16 位有符号整数 PCM。下例先打印采样率、声道数、帧数、时长（纳秒）、峰值和均方根，再用截止频率 750 赫兹、每块 512 帧的一阶低通滤波器处理文件。
 
 ```bash
-bin/kvlang run "$store" /lib/media/levels input.wav
-bin/kvlang run "$store" /lib/media/audio input.wav 750 512 > filtered.wav
+bin/kvlang run "$store" /lib/tutorial/media/levels input.wav
+bin/kvlang run "$store" /lib/tutorial/media/audio input.wav 750 512 > filtered.wav
 ```
 
-`audio/Clip/` 的 `samples` 按帧交错存放各声道的 `float64` 值，每个采样值除以 32768。整个文件一次解码，滤波分块执行。`signal/lowpass(weight, first, end) -> (samples, history)` 处理左闭右开的帧区间，每个声道在 `history` 中独立保留上次输出。编码时四舍五入并限制到有符号 16 位范围。
+`media/audio/Clip/` 的 `samples` 按帧交错存放各声道的 `float64` 值，每个采样值除以 32768。整个文件一次解码，滤波分块执行。`math/signal/lowpass(weight, first, end) -> (samples, history)` 处理左闭右开的帧区间，每个声道在 `history` 中独立保留上次输出。编码时四舍五入并限制到有符号 16 位范围。
 
 ### 处理 RGB 视频
 
 [视频示例](media/video.kv)按行读取连续的 RGB24 原始帧。每个像素按红、绿、蓝各一个字节排列，行尾没有填充。下例中每帧为 64 × 48 像素，每次最多读 8 帧。宽高必须与输入一致。
 
 ```bash
-bin/kvlang run "$store" /lib/media/video input.rgb 64 48 8 > mirror.rgb
-bin/kvlang run "$store" /lib/media/video input.rgb 64 48 8 30000 1001
+bin/kvlang run "$store" /lib/tutorial/media/video input.rgb 64 48 8 > mirror.rgb
+bin/kvlang run "$store" /lib/tutorial/media/video input.rgb 64 48 8 30000 1001
 ```
 
 第一条命令逐帧水平镜像。第二条命令指定每秒 30000/1001 帧，逐行输出从 0 开始的帧号、时间戳（纳秒）和按 BT.709 系数计算的平均亮度。时间戳从帧号直接算出，避免逐帧累加舍入误差。v9 可将两个像素循环编译为 CPU 读写码。帧仍存为 `[]uint8`，只在计算亮度时把取到的单个字节显式转为 `int64`。
@@ -221,7 +221,7 @@ wave:[]uint8 = networld/fs/readbytes(path)
 ```bash
 store="shm://$(mktemp -d)/player"
 bin/rwkernellayout "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
-for source in stdlib/{print,input,string,networld/binary,device/music}.kv tutorial/device/music.kv
+for source in stdlib/{stdio/print,print,stdio/stream/input,string/manipulation,networld/binary,device/music}.kv tutorial/device/music.kv
 do
   bin/kvlanglayout "$source" "$store"
 done
@@ -247,6 +247,7 @@ bin/kvlang run "$store" /lib/player/listen soundtrack.wav
   trap 'rm -rf "$directory"' EXIT
   store="shm://$directory/library"
   bin/rwkernellayout "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
+  bin/kvlanglayout stdlib/stdio/print.kv "$store" >/dev/null
   bin/kvlanglayout stdlib/print.kv "$store" >/dev/null
   bin/kvlanglayout tutorial/cpu/08-leetcode/202_happy_number.kv "$store"
   bin/kvlang run "$store" /lib/test
@@ -288,6 +289,7 @@ make rwkernelcuda KVLANG_CUDA=ON KVSPACE_SRC="$KVSPACE_SRC" DEEPX_HEAP_CUDA_SOUR
 directory=$(mktemp -d)
 store="shm://$directory/library"
 bin/rwkernellayout "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
+bin/kvlanglayout stdlib/stdio/print.kv "$store" >/dev/null
 bin/kvlanglayout stdlib/print.kv "$store" >/dev/null
 bin/rwkernellayout "$store" nvcc tutorial/cuda/_*.cu
 for source in tutorial/cuda/*.kv
@@ -433,7 +435,7 @@ PY
 
 ndarray 直接在目标键上分配一个 xvalue，`ndarray/_fill` 写入元素。`[+]int64` 允许维数变化。[原地变形示例](cpu/13-stdlib/ndarray/ops.kv) 将 4 个元素变成 2 × 2，再展平。变形只改属性区中的形状，元素总数、数据和键都保持不变。
 
-[同名键示例](cpu/16-runtimec-corpus/array/ndarray_vs_map.kv) 同时使用 `data[1]` 和 `data/1`。加载 [map 标准库](../stdlib/map.kv) 后，`map/from_ndarray` 可以按下标建立独立成员。[稀疏追加](cpu/05-dict/array_append_sparse.kv) 中，`map/append` 通过 `map/_nextindex` 取得最大非负整数键的下一个位置，保留中间的空位。没有非负键时从 0 开始。最大键已达 int64 上限时追加失败，已有成员保持不变。
+[同名键示例](cpu/16-runtimec-corpus/array/ndarray_vs_map.kv) 同时使用 `data[1]` 和 `data/1`。`map` 是原生类型。加载 [顶层函数](../stdlib/map.kv) 后，`from_ndarray` 可以按下标建立独立成员。[稀疏追加](cpu/05-dict/array_append_sparse.kv) 中，`append` 通过 `map/_nextindex` 取得最大非负整数键的下一个位置，保留中间的空位。没有非负键时从 0 开始。最大键已达 int64 上限时追加失败，已有成员保持不变。
 
 ## CPU 回归
 
@@ -468,7 +470,7 @@ python3 -B tutorial/test.py --kvspace=shm:///tmp/kvlang-tutorial --filter=14-net
 
 前两行通过数相同，文件不同。真实签名使 5 份进程调用可以布局，也暴露了 5 份数值类型错误。加载标准库后仍有 22 份不能单独布局，其中 16 份有待解决的问题，3 份是预期拒绝的反例，2 份需要同目录的依赖，1 份只有说明。
 
-以下命令统计 `cpu/` 中各函数的崩溃恢复判定。每个文件独立布局，只登记 `rwkernel/` 下的 C 读写码签名并加载 `stdlib/print.kv`。`layout_failed` 包含缺少其他库依赖的文件和预期拒绝的反例。完整依赖下的执行结果见下一节。
+以下命令统计 `cpu/` 中各函数的崩溃恢复判定。每个文件独立布局，只登记 `rwkernel/` 下的 C 读写码签名并依次加载 `stdlib/stdio/print.kv` 和 `stdlib/print.kv`。`layout_failed` 包含缺少其他库依赖的文件和预期拒绝的反例。完整依赖下的执行结果见下一节。
 
 ```bash
 DYLD_LIBRARY_PATH="$PWD/lib" LD_LIBRARY_PATH="$PWD/lib" \

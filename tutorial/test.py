@@ -224,20 +224,20 @@ def run_benchmarks(files: list[Path], errorexit: bool = False) -> int:
 LIBRARIES = {
     "05-dict": ("map",),
     "13-stdlib/duration": ("time/duration",),
-    "13-stdlib/kvlang": ("math", "string"),
+    "13-stdlib/kvlang": ("math", "string/manipulation"),
     "13-stdlib/math": ("math",),
-    "13-stdlib/path": ("string", "path"),
-    "13-stdlib/string": ("string",),
-    "13-stdlib/time": ("time",),
-    "13-stdlib/ndarray": ("ndarray",),
-    "14-networld": ("string", "path", "networld/fs", "networld/edit", "networld/python", "networld/shell"),
-    "15-vthread": ("string", "networld/shell"),
+    "13-stdlib/path": ("string/manipulation", "fs/path/components"),
+    "13-stdlib/string": ("string/manipulation",),
+    "13-stdlib/time": ("time/instant",),
+    "13-stdlib/ndarray": ("ndarray/algorithms",),
+    "14-networld": ("string/manipulation", "fs/path/components", "networld/fs", "networld/edit", "networld/python", "networld/shell"),
+    "15-vthread": ("string/manipulation", "networld/shell"),
 }
 
 
 def library_paths(f: Path) -> list[Path]:
     group = "/".join(f.parent.relative_to(ROOT / "tutorial").parts[1:])
-    libraries = [ROOT / "stdlib" / (name + ".kv") for name in ("print", *LIBRARIES.get(group, ()))]
+    libraries = [ROOT / "stdlib" / (name + ".kv") for name in ("stdio/print", "print", *LIBRARIES.get(group, ()))]
     if f.name == "lib_b.kv":
         libraries.append(f.with_name("lib_a.kv"))
     return libraries

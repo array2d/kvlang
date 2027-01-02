@@ -15,7 +15,7 @@ from tutorial.support.kvspace import read
 
 
 def check_music(store, temporary):
-    register(store, "print", "input", "string", "networld/binary", "device/music")
+    register(store, "stdio/stream/input", "string/manipulation", "networld/binary", "device/music")
     layout(store, "tutorial/device", "music")
     command("bin/kvlanglayout", "/dev/stdin", store, source="""
 def loadpulse() -> (*[]uint8 #wave) {
@@ -24,7 +24,7 @@ def loadpulse() -> (*[]uint8 #wave) {
 def samplemusic() -> (/device/) {
     music/playing() -> (/device/, active:bool)
     println(vthread/_vid(), active)
-    (line:[]char/utf32, more:bool) = readline()
+    (line:[]char/utf32, more:bool) = stdio/stream/readline()
     _assert(more)
 }
 def musiccontrols(*[]uint8 #wave) -> (/device/) {

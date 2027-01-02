@@ -1,0 +1,13 @@
+lib stdio/stream/ {
+    def readline() -> (*[]char/utf32 #line, *bool #hasline) {
+        (*line, *hasline) = stdio/_readline()
+    }
+
+    def readbytes(*int64 #limit) -> (*[]uint8 #data) {
+        *data = stdio/_readbytes(*limit)
+    }
+
+    def isterminal(*int64 #descriptor) -> (*bool #result) {
+        *result = stdio/_isterminal(*descriptor)
+    }
+}

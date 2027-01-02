@@ -36,7 +36,7 @@ cases = [
 
 def definition(path, name):
     source = (project / path).read_text()
-    return dedent(re.search(r"(?ms)^([ \t]+)def " + name + r"\(.*?^\1}", source)[0])
+    return dedent(re.search(r"(?ms)^([ \t]*)def " + name + r"\(.*?^\1}", source)[0])
 
 
 def program():

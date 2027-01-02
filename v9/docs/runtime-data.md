@@ -11,6 +11,7 @@ set -eu
 work=$(mktemp -d)
 store="shm://$work/library"
 bin/rwkernellayout "$store" clang rwkernel/_max.c rwkernel/stdio/_write.c
+bin/kvlanglayout stdlib/stdio/print.kv "$store" >/dev/null
 bin/kvlanglayout stdlib/print.kv "$store" >/dev/null
 bin/kvlanglayout /dev/stdin "$store" <<'KV'
 lib math/ {

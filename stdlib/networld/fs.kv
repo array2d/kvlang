@@ -48,15 +48,15 @@ lib networld/fs/ {
 	}
 	// basename(p) -> name：路径末段（剥除末尾连续 '/'；无 '/' 原样；全 '/' 返 "/"）
 	def basename(*[]char/utf32 #p) -> (*[]char/utf32 #name) {
-		*name = path/basename(*p)
+		*name = fs/path/basename(*p)
 	}
 	// dirname(p) -> dir：路径父目录（剥除末尾连续 '/' 后取最后一个 '/' 之前；无 '/' 返 "."；根返 "/"）
 	def dirname(*[]char/utf32 #p) -> (*[]char/utf32 #dir) {
-		*dir = path/dirname(*p)
+		*dir = fs/path/dirname(*p)
 	}
 	// ext(p) -> e：文件扩展名（含前导 '.'，如 ".kv"；无 '.' 或末段以单 '.' 开头无后续 '.' 返 ""）
 	def ext(*[]char/utf32 #p) -> (*[]char/utf32 #e) {
-		*e = path/ext(*p)
+		*e = fs/path/ext(*p)
 	}
 	// joinpath(a, b) -> p：拼接两段路径（自动处理连接处单 '/'；一方为空则返另一方）
 	def joinpath(*[]char/utf32 #a, *[]char/utf32 #b) -> (*[]char/utf32 #p) {
@@ -108,7 +108,7 @@ lib networld/fs/ {
 	// glob(pat) -> paths：按通配展开路径（\n 连接；无匹配 = 空串）。
 	// 仅最后一段可含 *?，其前目录须为字面路径，如 "/tmp/*.kv"、"src/*.c"。
 	def glob(*[]char/utf32 #pat) -> (*[]char/utf32 #paths) {
-		(directory:[]char/utf32, pattern:[]char/utf32) = path/split(*pat)
+		(directory:[]char/utf32, pattern:[]char/utf32) = fs/path/split(*pat)
 		names/:'[int64]'[]char/utf32 = networld/fs/_list(directory)
 		count:int64 = kvspace/_listlen(names/)
 		result:[]char/utf32 = ""
@@ -116,7 +116,7 @@ lib networld/fs/ {
 		while (index < count) {
 			name:[]char/utf32 = names/{index}
 			if (networld/fs/match(name, pattern)) {
-				file:[]char/utf32 = path/join(directory, name)
+				file:[]char/utf32 = fs/path/join(directory, name)
 				result = result + file + "\n"
 			}
 			index = index + 1
@@ -154,7 +154,7 @@ lib networld/fs/ {
 			while (index < count) {
 				name:[]char/utf32 = names/{index}
 				if (string/empty(*glob) || networld/fs/match(name, *glob)) {
-					file:[]char/utf32 = path/join(*path, name)
+					file:[]char/utf32 = fs/path/join(*path, name)
 					(text:[]char/utf32, size:int64) = networld/fs/readtext(file)
 					found:[]char/utf32 = networld/fs/scan(text, file, *pat)
 					result = result + found

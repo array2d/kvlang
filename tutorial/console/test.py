@@ -24,14 +24,14 @@ def prepare(store):
         result = subprocess.run([ROOT / "bin/kvlanglayout", source, store], input=content, capture_output=True, timeout=20)
         assert result.returncode == 0, result
 
-    for name in ("print", "input", "string", "arguments", "textindex"):
+    for name in ("stdio/print", "print", "stdio/stream/input", "string/manipulation", "flag/parse", "string/index/trie"):
         layout(ROOT / "stdlib" / (name + ".kv"))
     for source in sorted(DIRECTORY.glob("*.kv")):
         layout(source)
     layout("/dev/stdin", b"""
 def parse_arguments(*'[int64]'[]char/utf32 #arguments) -> (*uint8 #exitcode) {
     definitions/:'[int64]'[]char/utf32 = {"--label=", "--quiet"}
-    arguments/parse(*arguments/, definitions/) -> (options/:'[int64]'[]char/utf32, positional/:'[int64]'[]char/utf32,
+    flag/parse(*arguments/, definitions/) -> (options/:'[int64]'[]char/utf32, positional/:'[int64]'[]char/utf32,
         diagnostic:[]char/utf32)
     if (!string/empty(diagnostic)) {
         stdio/printerrorln(diagnostic)
@@ -48,20 +48,20 @@ def parse_arguments(*'[int64]'[]char/utf32 #arguments) -> (*uint8 #exitcode) {
     *exitcode = 0
 }
 def text_positions() -> () {
-    index/:textindex/Index/ = {}
+    index/:string/index/Index/ = {}
     while (true) {
-        (text:[]char/utf32, hasline:bool) = readline()
+        (text:[]char/utf32, hasline:bool) = stdio/stream/readline()
         if (!hasline) { break }
-        previous:int64 = textindex/find(index/, text)
-        textindex/insert(text) -> (index/, position:int64, inserted:bool)
-        println(previous, position, inserted, textindex/find(index/, text), index/count, index/texts/{position})
+        previous:int64 = string/index/find(index/, text)
+        string/index/insert(text) -> (index/, position:int64, inserted:bool)
+        println(previous, position, inserted, string/index/find(index/, text), index/count, index/texts/{position})
     }
 }
 def terminal_descriptor() -> (*uint8 #descriptor) {
     *descriptor = 3
-    if (stdio/isterminal(0)) { *descriptor = 0 }
-    if (stdio/isterminal(1)) { *descriptor = 1 }
-    if (stdio/isterminal(2)) { *descriptor = 2 }
+    if (stdio/stream/isterminal(0)) { *descriptor = 0 }
+    if (stdio/stream/isterminal(1)) { *descriptor = 1 }
+    if (stdio/stream/isterminal(2)) { *descriptor = 2 }
 }
 def numbers(*'[int64]'[]char/utf32 #arguments) -> () {
     for (text in *arguments/) {
@@ -76,19 +76,19 @@ def numbers(*'[int64]'[]char/utf32 #arguments) -> () {
     println(last, highest)
 }
 def mixed_input() -> () {
-    (first:[]char/utf32, present:bool) = readline()
-    data:[]uint8 = readbytes(3)
+    (first:[]char/utf32, present:bool) = stdio/stream/readline()
+    data:[]uint8 = stdio/stream/readbytes(3)
     _assert(ndarray/_numel(data) == 3)
-    (last:[]char/utf32, more:bool) = readline()
+    (last:[]char/utf32, more:bool) = stdio/stream/readline()
     println(present, first)
     print(data)
     println(more, last)
 }
 def count_bytes() -> () {
-    println(ndarray/_numel(readbytes(8)))
+    println(ndarray/_numel(stdio/stream/readbytes(8)))
 }
 def read_then_run() -> (*uint8 #exitcode) {
-    (first:[]char/utf32, present:bool) = readline()
+    (first:[]char/utf32, present:bool) = stdio/stream/readline()
     println(present, first)
     arguments/:'[int64]'[]char/utf32 = {"cat"}
     environment/:'[int64]'[]char/utf32 = {}
@@ -96,7 +96,7 @@ def read_then_run() -> (*uint8 #exitcode) {
 }
 def invalid_limit(*'[int64]'[]char/utf32 #arguments) -> () {
     (limit:int64, valid:bool) = string/parseint64((*arguments)/0, 10)
-    print(readbytes(limit))
+    print(stdio/stream/readbytes(limit))
 }
 """)
 
@@ -189,10 +189,10 @@ def byte_streams(run, directory):
         pause_input([*run, "/lib/mixed_input"], count, data, expected)
     for limit in ["0", "-1"]:
         invalid = subprocess.run([*run, "/lib/invalid_limit", limit], input=b"data", capture_output=True, timeout=10)
-        assert invalid.returncode == 1 and not invalid.stdout and b"/lib/readbytes/.text/" in invalid.stderr, invalid
+        assert invalid.returncode == 1 and not invalid.stdout and b"/lib/stdio/stream/readbytes/.text/" in invalid.stderr, invalid
     with open(os.devnull, "wb") as write_only:
         failed = subprocess.run(copy, stdin=write_only, capture_output=True, timeout=10)
-        assert failed.returncode == 1 and not failed.stdout and b"/lib/readbytes/.text/" in failed.stderr, failed
+        assert failed.returncode == 1 and not failed.stdout and b"/lib/stdio/stream/readbytes/.text/" in failed.stderr, failed
 
 
 def arguments(run):

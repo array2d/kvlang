@@ -1,29 +1,29 @@
-lib audio/ {
+lib media/audio/ {
     def Clip/ {
         samples:[]float64
         rate:int64 = 0
         channels:int64 = 0
     }
 
-    def decodewave(*[]uint8 #wave) -> (*audio/Clip/ #clip) {
+    def decodewave(*[]uint8 #wave) -> (*media/audio/Clip/ #clip) {
         *clip/ = {}
         ((*clip)/samples, (*clip)/rate, (*clip)/channels) = audio/_decodewave(*wave)
     }
 
-    def encodewave(*audio/Clip/ #clip) -> (*[]uint8 #wave) {
+    def encodewave(*media/audio/Clip/ #clip) -> (*[]uint8 #wave) {
         *wave = audio/_encodewave((*clip)/samples, (*clip)/rate, (*clip)/channels)
     }
 
-    def frames(*audio/Clip/ #clip) -> (*int64 #count) {
+    def frames(*media/audio/Clip/ #clip) -> (*int64 #count) {
         length:int64 = ndarray/_numel((*clip)/samples)
         _assert((*clip)/channels > 0 && length % (*clip)/channels == 0)
         *count = length ÷ (*clip)/channels
     }
 
-    def lowpass(*int64 #cutoff, *int64 #block_frames) -> (*audio/Clip/ #clip) {
+    def lowpass(*int64 #cutoff, *int64 #block_frames) -> (*media/audio/Clip/ #clip) {
         rate:int64 = (*clip)/rate
         _assert(*block_frames > 0 && *cutoff > 0 && *cutoff <= rate ÷ 2)
-        count:int64 = audio/frames(*clip/)
+        count:int64 = media/audio/frames(*clip/)
         if (count == 0) { return }
         history:[]float64 = ndarray/_slice((*clip)/samples, 0, (*clip)/channels)
         weight:float64 = 1.0 - _exp(-6.283185307179586 × _float64(*cutoff) ÷ _float64(rate))
@@ -31,7 +31,7 @@ lib audio/ {
         while (first < count) {
             end:int64 = count
             if (*block_frames < count - first) { end = first + *block_frames }
-            signal/lowpass(weight, first, end) -> ((*clip)/samples, history)
+            math/signal/lowpass(weight, first, end) -> ((*clip)/samples, history)
             first = end
         }
     }

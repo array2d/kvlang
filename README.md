@@ -167,17 +167,17 @@ def проверить_заказы() -> () {
 
 </details>
 
-Load [`stdlib/print.kv`](stdlib/print.kv) and the four programs into one KVSpace. Run `kvlang run "$store" /lib/check_orders` to check the English version. The other test entry points are `/lib/验收订单`, `/lib/vérifier_les_commandes` and `/lib/проверить_заказы`. All four should print `2`.
+Load [`stdlib/stdio/print.kv`](stdlib/stdio/print.kv), [`stdlib/print.kv`](stdlib/print.kv) and the four programs in that order into one KVSpace. Run `kvlang run "$store" /lib/check_orders` to check the English version. The other test entry points are `/lib/验收订单`, `/lib/vérifier_les_commandes` and `/lib/проверить_заказы`. All four should print `2`.
 
 ### Libraries · Reusable operations for each domain
 
-Application functions can call [`string/contains`](stdlib/string.kv) for text processing, [`http/get`](stdlib/http.kv) for network requests and [`ndarray/sum`](stdlib/ndarray.kv) for numerical work. [DeepX](https://github.com/array2d/deepx/tree/main/lib) provides functions and kernels for model training and inference at this layer.
+Application functions can call [`string/contains`](stdlib/string/manipulation.kv) for text processing, [`net/http/get`](stdlib/net/http/exchange.kv) for network requests and [`ndarray/sum`](stdlib/ndarray/algorithms.kv) for numerical work. [DeepX](https://github.com/array2d/deepx/tree/main/lib) provides functions and kernels for model training and inference at this layer.
 
-All four tests call [`println`](stdlib/print.kv). It handles spacing and line breaks, then calls the [`stdio/_write`](rwkernel/stdio/_write.c) kernel to write to standard output.
+All four tests call [`println`](stdlib/print.kv). It forwards the original keys to [`stdio/println`](stdlib/stdio/print.kv), which chooses the separator and line ending and calls the [`stdio/_write`](rwkernel/stdio/_write.c) kernel to write to standard output.
 
 ```kv
 def println(*[]bit... #values) -> () {
-    stdio/_write(" ", "\n", *values...)
+    stdio/println(*values...)
 }
 ```
 
@@ -312,6 +312,7 @@ Register the C kernels and function definitions in one KVSpace, then run the ent
 ```bash
 store="shm://$(mktemp -d)/library"
 bin/rwkernellayout "$store" clang rwkernel/_*.c rwkernel/*/_*.c rwkernel/*/*/_*.c
+bin/kvlanglayout stdlib/stdio/print.kv "$store" >/dev/null
 bin/kvlanglayout stdlib/print.kv "$store" >/dev/null
 bin/kvlanglayout tutorial/cpu/01-basics/hello.kv "$store"
 bin/kvlang run "$store" /lib/test
@@ -478,7 +479,7 @@ def test() -> () {
 }
 ```
 
-This prints `2 99 4 4`. Use `a:[5]int64 = ndarray/_fill(7)` to initialize five elements and `[+]int64` for an array that can change shape in place. See the [array functions](stdlib/ndarray.kv) and the [map functions](stdlib/map.kv). The latter provide `map/from_ndarray` and `map/append` for integer keys and values.
+This prints `2 99 4 4`. Use `a:[5]int64 = ndarray/_fill(7)` to initialize five elements and `[+]int64` for an array that can change shape in place. See the [array functions](stdlib/ndarray/algorithms.kv) and the [top-level functions for native maps](stdlib/map.kv). The latter provide `from_ndarray` and `append` for integer keys and values.
 
 ### Maps, Member Access, and struct
 
@@ -535,7 +536,7 @@ break / continue
 return                      // no return value
 ```
 
-Use [`for (fahr in data/)`](tutorial/cpu/03-control/for.kv) to iterate over values in a map. The trailing `/` identifies the group. For a UTF-32 string, [`for (character in *text)`](stdlib/textindex.kv) yields one `char/utf32` per code point. `kvlanglayout` lowers control flow to instructions such as `_goto` and `_branch`.
+Use [`for (fahr in data/)`](tutorial/cpu/03-control/for.kv) to iterate over values in a map. The trailing `/` identifies the group. For a UTF-32 string, [`for (character in *text)`](stdlib/string/index/trie.kv) yields one `char/utf32` per code point. `kvlanglayout` lowers control flow to instructions such as `_goto` and `_branch`.
 
 ### Operators
 
@@ -559,17 +560,17 @@ Use [`for (fahr in data/)`](tutorial/cpu/03-control/for.kv) to iterate over valu
 
 **`xvalue/`**  `_bodylen` `_langtype`
 
-**`string/`**  `_char` `_cmp` `_concat` `_encode` `_find` `_formatint` `_len` `_ord` `_slice`. Load [stdlib/string.kv](stdlib/string.kv) to parse an integer with `(value:int64, valid:bool) = string/parseint64(text, 10)`.
+**`string/`**  `_char` `_cmp` `_concat` `_encode` `_find` `_formatint` `_len` `_ord` `_slice`. Load [stdlib/string/manipulation.kv](stdlib/string/manipulation.kv) to parse an integer with `(value:int64, valid:bool) = string/parseint64(text, 10)`.
 **`kvspace/`**  `_listat` `_listlen`
 **`time/` / `time/duration/` / `random/`:** `now` `sub` `add` `before` `after`; `nanos` `millis` `seconds` `minutes` `hours` and the `as_*` forms; `uint64` `int63` `intn`
 **`vthread/`**  `_abskey` `_stackid` `_stackkey` `_vid`
 
-`runtimec3` accesses only KVSpace. The host handles standard streams through `stdio/`. Load [stdlib/print.kv](stdlib/print.kv) for `print` and `println` on standard output and `stdio/printerror` and `stdio/printerrorln` on standard error. Load [stdlib/input.kv](stdlib/input.kv) for `readline`, `readbytes` and `stdio/isterminal`.
+`runtimec3` accesses only KVSpace. The host handles standard streams through `stdio/`. Load [stdlib/stdio/print.kv](stdlib/stdio/print.kv) followed by [stdlib/print.kv](stdlib/print.kv) for `print` and `println` on standard output and `stdio/printerror` and `stdio/printerrorln` on standard error. Load [stdlib/stdio/stream/input.kv](stdlib/stdio/stream/input.kv) for `stdio/stream/readline`, `stdio/stream/readbytes` and `stdio/stream/isterminal`.
 
 ```kv
 def test() -> () {
-    if (stdio/isterminal(0)) { stdio/printerror("name? ") }
-    (line:[]char/utf32, hasline:bool) = readline()
+    if (stdio/stream/isterminal(0)) { stdio/printerror("name? ") }
+    (line:[]char/utf32, hasline:bool) = stdio/stream/readline()
     if (hasline) {
         println("Hello", line)
     } else {
@@ -578,9 +579,9 @@ def test() -> () {
 }
 ```
 
-`stdio/isterminal(0)` checks whether standard input is a terminal. Pass 1 for standard output or 2 for standard error. `readline()` strips the line ending. A blank line returns `("", true)`. End of input returns `("", false)`. Read errors stop execution. Use `stdio/_printf` for C-style formatting on standard output.
+`stdio/stream/isterminal(0)` checks whether standard input is a terminal. Pass 1 for standard output or 2 for standard error. `stdio/stream/readline()` strips the line ending. A blank line returns `("", true)`. End of input returns `("", false)`. Read errors stop execution. Use `stdio/_printf` for C-style formatting on standard output.
 
-For a [binary pipeline](tutorial/console/copy_bytes.kv), `data:[]uint8 = readbytes(limit)` reads up to a positive byte limit. A short read can be followed by more data. Only an empty array signals end of input. `print(data)` writes the original bytes.
+For a [binary pipeline](tutorial/console/copy_bytes.kv), `data:[]uint8 = stdio/stream/readbytes(limit)` reads up to a positive byte limit. A short read can be followed by more data. Only an empty array signals end of input. `print(data)` writes the original bytes.
 
 Use `ndarray/_reinterpret` to read the same bytes with a different element type. Use `string/_encode` to convert text between encodings. The [standard library](stdlib/) composes these operations in KVLang.
 

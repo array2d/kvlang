@@ -14,7 +14,7 @@ builtin_call = ( "abs" | "neg" | "sign" | "pow" | "sqrt" | "exp" | "log"
               | "debugger" ) "(" [ arg_list ] ")"
 ```
 
-`stdlib/print.kv` 提供 `print`、`println`、`stdio/printerror` 和 `stdio/printerrorln`。宿主实现 `stdio/_isterminal`、`stdio/_printf`、`stdio/_readbytes`、`stdio/_readline`、`stdio/_write` 和 `stdio/_writeerror`。
+`stdlib/stdio/print.kv` 提供 `stdio/print`、`stdio/println`、`stdio/printerror` 和 `stdio/printerrorln`。加载 `stdlib/print.kv` 后可以直接调用 `print`、`println`。宿主实现 `stdio/_isterminal`、`stdio/_printf`、`stdio/_readbytes`、`stdio/_readline`、`stdio/_write` 和 `stdio/_writeerror`。
 
 `/` 限定内建族（`base/method(...)`，非裸名终结符）：
 `string/*`、`ndarray/*`（签名见 [[ndarray元数据算子]]）、`map/_new`、
@@ -22,7 +22,7 @@ builtin_call = ( "abs" | "neg" | "sign" | "pow" | "sqrt" | "exp" | "log"
 （create/run/call/sleep/setstatus）、`time/*`、`time/duration/*`（包分隔用 `/` 分段、`/` 接方法）、
 `random/*`（uint64/int63/intn）。
 
-`ndarray/_fill` 初始化单个数组键，`map/_new` 初始化带类型的组。显式转换由 `stdlib/map.kv` 的 `map/from_ndarray` 定义。
+`ndarray/_fill` 初始化单个数组键，`map/_new` 初始化带类型的组。显式转换由 `stdlib/map.kv` 的 `from_ndarray` 定义。
 
 ```
 (* 类型构造器兼转换：int8(x)/float32(x)/char/utf8(x)/bool(x) …；窄化按补码回绕，float→int 向零截断 *)
