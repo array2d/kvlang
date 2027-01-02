@@ -1,0 +1,4 @@
+$ printf 'pause\nresume\nstop\n' | kvlang run "$store" /lib/player/listen pulse.wav
+true
+false
+true

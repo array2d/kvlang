@@ -23,10 +23,11 @@ jobs:
           export DYLD_FALLBACK_LIBRARY_PATH="$PWD/lib:$PWD/lib/kvspace:/usr/local/lib:/usr/lib"
           cargo test --locked --manifest-path kvlanglayout/Cargo.toml
           cargo test --locked --manifest-path rwkernellayout/Cargo.toml
-      - name: Test console and web programs and check CUDA layout without a GPU
+      - name: Test console, device and web programs and check CUDA layout without a GPU
         run: |
           python3 -B -m unittest tutorial.test
           python3 -B tutorial/console/test.py
+          python3 -B tutorial/device/test.py
           python3 -B tutorial/web/test.py
           python3 -B tutorial/cuda/test.py --layout-only --v9
       - name: Compare all dance tracks before and after v9 fusion

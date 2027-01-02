@@ -1,0 +1,20 @@
+lib player/ {
+    def listen(*'[int64]'[]char/utf32 #arguments) -> (/device/) {
+        _assert(kvspace/_listlen(*arguments/) == 1)
+        wave:[]uint8 = networld/fs/readbytes((*arguments)/0)
+        /device/ = music/play(wave)
+        while (true) {
+            (/device/, playing:bool) = music/playing()
+            println(playing)
+            (action:[]char/utf32, more:bool) = readline()
+            if (!more || string/eq(action, "stop")) { break }
+            if (string/eq(action, "pause")) {
+                /device/ = music/pause()
+            } else {
+                _assert(string/eq(action, "resume"))
+                /device/ = music/resume()
+            }
+        }
+        /device/ = music/stop()
+    }
+}

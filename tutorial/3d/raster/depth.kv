@@ -1,4 +1,4 @@
-lib scene/ {
+lib raster/ {
     def reverse() -> (*[6,6]float32 #vertices) {
         row:int64 = 0
         while (row < 3) {
@@ -28,7 +28,7 @@ lib scene/ {
         ]
         if (count == 3) {
             _assert(string/eq((*arguments)/2, "reverse"))
-            triangles = scene/reverse()
+            triangles = raster/reverse()
         }
         (color:[+]uint8, depth:[+]float32, renderer:[]char/utf32) = graphics/draw(camera/, material/, triangles)
         _assert(_float64(depth[120,140]) == 0.5625)

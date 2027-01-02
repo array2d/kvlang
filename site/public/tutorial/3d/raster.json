@@ -1,4 +1,5 @@
 {
+  "entry": "triangle.kv",
   "title": {
     "zh": "顶点颜色插值",
     "en": "Interpolated vertex color"
