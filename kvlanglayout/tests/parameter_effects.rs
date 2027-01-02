@@ -234,6 +234,25 @@ def caller() -> () {
 }
 
 #[test]
+fn stack_instruction_names_are_reserved_before_checking_call_bindings() {
+    let (_store, mut library) = fresh_kv();
+    for (name, statement) in [
+        ("vthread/abskey", "n:int64 = vthread/abskey()"),
+        ("xvalue/setlangtype", "n:int64 = xvalue/setlangtype()"),
+    ] {
+        let source = format!("def {name}() -> (*int64 #value) {{ *value = 3 }}\ndef caller() -> () {{ {statement} }}");
+        let error = compile(&mut library, &source).unwrap_err();
+        assert!(error.contains(name) && error.contains("保留名称"), "{error}");
+    }
+    compile(&mut library, "
+lib ndarray/ { def at() -> (*int64 #value) { *value = *value + 1 } }
+def caller() -> () {
+    n:int64 = 3
+    ndarray/at() -> (n)
+}").unwrap();
+}
+
+#[test]
 fn binding_suggestions_preserve_dynamic_keys_before_lowering() {
     let (_store, mut library) = fresh_kv();
     support::load_signatures(&mut library, &["map/_new", "kvlang/_resolvekey", "_copy"]);

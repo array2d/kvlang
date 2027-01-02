@@ -131,7 +131,7 @@ enum Definition {
     Type,
 }
 
-type UnitNames = HashMap<String, Definition>;
+type UnitNames = std::collections::BTreeMap<String, Definition>;
 
 pub fn same_parameters(left: &FuncSig, right: &FuncSig) -> bool {
     fn binding(parameter: &Param) -> (&str, &str, ast::PathScope, bool, u8, Option<&str>) {
@@ -141,10 +141,10 @@ pub fn same_parameters(left: &FuncSig, right: &FuncSig) -> bool {
         && left.returns.iter().map(binding).eq(right.returns.iter().map(binding))
 }
 
-fn unit_names(file: &ast::File) -> Result<UnitNames, String> {
+fn unit_names(file: &ast::File, store: Option<&Kv>) -> Result<UnitNames, String> {
     let mut names = UnitNames::new();
     let mut define = |package: &str, name: &str, definition| -> Result<(), String> {
-        use std::collections::hash_map::Entry;
+        use std::collections::btree_map::Entry;
         match names.entry(keytree::qualified_name(package, name)) {
             Entry::Occupied(entry) => return Err(format!("{}: duplicate definition", entry.key())),
             Entry::Vacant(entry) => entry.insert(definition),
@@ -164,6 +164,15 @@ fn unit_names(file: &ast::File) -> Result<UnitNames, String> {
     for structure in &file.structs {
         define(&structure.pkg, structure.name.trim_end_matches('/'), Definition::Structure)?;
     }
+    if names.is_empty() { return Err("no executable code found".to_string()); }
+    check_library_names(store, names.iter().map(|(name, definition)| {
+        let kind = match definition {
+            Definition::Initializer | Definition::Rwfunc(_) => kvkind::KIND_RWFUNC,
+            Definition::Structure => kvkind::KIND_DEF_STRUCT,
+            Definition::Type => kvkind::KIND_DEF_LANGTYPE,
+        };
+        (keytree::lib_symbol(name), kind)
+    }))?;
     Ok(names)
 }
 
@@ -416,12 +425,11 @@ fn resolve_source_instruction_names(
         *expression = ast::call(ast::DEREF_OP, vec![position]);
         return Ok(());
     }
-    if expression.op == ast::ABSOLUTE_STACK_KEY_OP && expression.args[0].op == ast::DEREF_OP {
-        *expression = expression.args[0].args.remove(0);
-        return Ok(());
-    }
     let name = expression.op.as_str();
     match expression.call_kind {
+        ast::CallKind::Syntax if name == ast::ABSOLUTE_STACK_KEY_OP && expression.args[0].op == ast::DEREF_OP => {
+            *expression = expression.args[0].args.remove(0);
+        }
         ast::CallKind::Syntax if name == "struct/new" => {
             external.resolve_structure(&expression.args[0].val, unit)?;
         }
@@ -591,7 +599,7 @@ fn analyze_file(
     if parser::has_errors(&diags) {
         return Err(refuse_with_diagnostics(&diags, "parse"));
     }
-    let unit = unit_names(&file)?;
+    let unit = unit_names(&file, store)?;
     let structures = file.structs.iter().map(|declaration| {
         let fields = declaration.fields.iter().map(|field| (field.name.clone(), field.ty.clone())).collect();
         (keytree::lib_func(&declaration.pkg, &declaration.name), fields)
@@ -618,9 +626,6 @@ fn analyze_file(
     resolve_source_instruction_body(&mut body, &mut 0, &unit, &mut ext)?;
     let structs = std::mem::take(&mut ext.structures);
     order_structures(&mut file.structs, &structs)?;
-    for f in subscript_check_funcs(&file) {
-        diags.extend(lower::check_container_subscript(&f, &structs));
-    }
     if parser::has_errors(&diags) {
         return Err(refuse_with_diagnostics(&diags, "parse"));
     }
@@ -660,20 +665,6 @@ fn analyze_file(
     for (a, verdict) in funcs.iter_mut().chain(top_init.iter_mut()).zip(verdicts) {
         a.crash_resume = Some(verdict);
     }
-    if funcs.is_empty()
-        && top_init.is_none()
-        && file.structs.is_empty()
-        && file.types.is_empty()
-    {
-        return Err("no executable code found".to_string());
-    }
-    let functions = funcs.iter().chain(&top_init)
-        .map(|a| (keytree::lib_func(&a.pkg, &a.func.sig.name), kvkind::KIND_RWFUNC));
-    let structures = file.structs.iter()
-        .map(|d| (keytree::lib_func(&d.pkg, d.name.trim_end_matches('/')), kvkind::KIND_DEF_STRUCT));
-    let types = file.types.iter()
-        .map(|d| (keytree::lib_func(&d.pkg, &d.name), kvkind::KIND_DEF_LANGTYPE));
-    check_library_names(ext.store, functions.chain(structures).chain(types))?;
     Ok(CheckedFile {
         file,
         structs,
@@ -743,7 +734,10 @@ pub(crate) struct Prepared {
 }
 
 fn prepare(function: &Func, structs: &lower::StructTable, signatures: &lower::SigTable) -> Result<Prepared, String> {
-    let mut function = lower::lower_func(function, structs, signatures)?;
+    let types = lower::infer_types(function, structs);
+    let diagnostics = lower::check_container_subscript(function, &types);
+    if !diagnostics.is_empty() { return Err(refuse_with_diagnostics(&diagnostics, "type")); }
+    let mut function = lower::lower_func(function, structs, signatures, types)?;
     let mut sequence = Vec::new();
     let mut labels = HashMap::new();
     collect_insts(std::mem::take(&mut function.body), &mut sequence, &mut labels)
@@ -922,29 +916,6 @@ fn analyze_func(
         local_types,
         crash_resume: None,
     })
-}
-
-fn subscript_check_funcs(file: &super::ast::File) -> Vec<Func> {
-    let mut funcs: Vec<Func> = file.funcs.clone();
-    let mut body = file.init_body.clone();
-    for c in &file.top_level_calls {
-        body.push(Stmt::Instruction(c.clone()));
-    }
-    if !body.is_empty() {
-        funcs.push(Func {
-            declaration: None,
-            architecture: ast::DEFAULT_ARCHITECTURE.to_owned(),
-            comments: Vec::new(),
-            sig: super::ast::FuncSig {
-                name: "init".to_string(),
-                params: Vec::new(),
-                returns: Vec::new(),
-            },
-            body,
-            pkg: String::new(),
-        });
-    }
-    funcs
 }
 
 fn init_fn_name(pkg: &str) -> String {

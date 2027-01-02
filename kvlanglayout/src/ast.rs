@@ -604,7 +604,7 @@ pub struct Instruction {
 
 impl Instruction {
     pub fn changes_langtype(&self) -> bool {
-        self.expr.as_ref().is_some_and(|expression| expression.op == SET_LANGTYPE_OP)
+        self.expr.as_ref().is_some_and(|expression| expression.call_kind == CallKind::Syntax && expression.op == SET_LANGTYPE_OP)
     }
 
     pub fn flat(&self) -> (String, Vec<String>) {

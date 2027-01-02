@@ -245,102 +245,29 @@ fn visit_source_keys(expression: &Expr, visit: &mut impl FnMut(&str)) {
     }
 }
 
-pub fn check_container_subscript(fn_: &Func, structs: &StructTable) -> Vec<Diagnostic> {
-    let tm = infer_types(fn_, structs);
-    let addr: Vec<&str> = fn_
-        .sig
-        .params
-        .iter()
-        .chain(fn_.sig.returns.iter())
-        .map(|p| p.name.as_str())
-        .collect();
-    let mut diags = Vec::new();
-    check_subscript_body(&fn_.body, &tm, &addr, &mut diags);
-    diags
-}
-
-fn check_subscript_body(
-    body: &[Stmt],
-    tm: &HashMap<String, String>,
-    addr: &[&str],
-    diags: &mut Vec<Diagnostic>,
-) {
-    for st in body {
-        match st {
-            Stmt::Instruction(s) => check_subscript_inst(s, tm, addr, diags),
-            Stmt::Scope(s) => check_subscript_body(&s.body, tm, addr, diags),
-            Stmt::If(s) => {
-                if let Some(c) = &s.cond {
-                    check_subscript_inst(c, tm, addr, diags);
-                }
-                check_subscript_body(&s.then_, tm, addr, diags);
-                check_subscript_body(&s.else_, tm, addr, diags);
-            }
-            Stmt::While(s) => {
-                if let Some(c) = &s.cond {
-                    check_subscript_inst(c, tm, addr, diags);
-                }
-                check_subscript_body(&s.body, tm, addr, diags);
-            }
-            Stmt::For(s) => check_subscript_body(&s.body, tm, addr, diags),
-            _ => {}
+pub(crate) fn check_container_subscript(function: &Func, types: &HashMap<String, String>) -> Vec<Diagnostic> {
+    fn check(expression: &Expr, types: &HashMap<String, String>, parameters: &[&str], position: Pos, diagnostics: &mut Vec<Diagnostic>) {
+        for argument in &expression.args { check(argument, types, parameters, position, diagnostics); }
+        if expression.call_kind != ast::CallKind::Syntax || expression.op != "ndarray/at" { return; }
+        let base = &expression.args[0];
+        let name = base.val.as_str();
+        if !base.is_leaf() || parameters.contains(&name) { return; }
+        let Some(kind) = types.get(name) else { return };
+        if is_container_type(kind) {
+            write_diagnostic(diagnostics, position, format!("`[]` 下标不能用于容器 `{name}`（类型 {kind}）；容器成员访问用 `{name}/key`，`[]` 仅限 ndarray"));
+        } else if kind.starts_with('*') {
+            write_diagnostic(diagnostics, position, format!("`[]` 下标不能用于指针 `{name}`（类型 {kind}）；先解引用 `*{name}` 再下标"));
         }
     }
-}
-
-fn check_subscript_inst(
-    inst: &Instruction,
-    tm: &HashMap<String, String>,
-    addr: &[&str],
-    diags: &mut Vec<Diagnostic>,
-) {
-    if let Some(e) = &inst.expr {
-        check_subscript_expr(e, tm, addr, diags);
-    }
-}
-
-fn check_subscript_expr(
-    e: &Expr,
-    tm: &HashMap<String, String>,
-    addr: &[&str],
-    diags: &mut Vec<Diagnostic>,
-) {
-    if e.op == "ndarray/at" && !e.args.is_empty() {
-        let base = &e.args[0];
-        if base.is_leaf() && !addr.contains(&base.val.as_str()) {
-            if let Some(t) = tm.get(&base.val) {
-                let msg = if is_container_type(t) {
-                    Some(format!(
-                        "`[]` 下标不能用于容器 `{}`（类型 {}）；容器成员访问用 `{}/key`，`[]` 仅限 ndarray",
-                        base.val, t, base.val
-                    ))
-                } else if t.starts_with('*') {
-                    Some(format!(
-                        "`[]` 下标不能用于指针 `{}`（类型 {}）；先解引用 `*{}` 再下标",
-                        base.val, t, base.val
-                    ))
-                } else {
-                    None
-                };
-                if let Some(message) = msg {
-                    diags.push(Diagnostic {
-                        pos: Pos { line: 0, col: 0 },
-                        message,
-                        warn: false,
-                        info: false,
-                        source: String::new(),
-                        src_file: String::new(),
-                        src_name: String::new(),
-                    });
-                }
-            }
+    let parameters: Vec<_> = function.sig.params.iter().chain(&function.sig.returns).map(|parameter| parameter.name.as_str()).collect();
+    let mut diagnostics = Vec::new();
+    visit_instructions(&function.body, &mut |instruction| {
+        if let Some(expression) = &instruction.expr {
+            check(expression, types, &parameters, instruction.pos, &mut diagnostics);
         }
-    }
-    for a in &e.args {
-        check_subscript_expr(a, tm, addr, diags);
-    }
+    });
+    diagnostics
 }
-
 
 struct LoopCtx {
     break_label: String,
@@ -601,14 +528,15 @@ fn select_sequence_operation(instruction: &mut Instruction, types: &HashMap<Stri
     }
 }
 
-pub fn lower_func(fn_: &Func, structs: &StructTable, signatures: &SigTable) -> Result<Func, String> {
-    let mut tm = infer_types(fn_, structs);
+pub(crate) fn lower_func(
+    fn_: &Func, structs: &StructTable, signatures: &SigTable, mut types: HashMap<String, String>,
+) -> Result<Func, String> {
     let mut lg = LabelGen { n: 0, err: None };
     let mut targets = HashSet::new();
     collect_goto_targets(&fn_.body, &mut targets);
-    let mut body = lower_body(pending_statements(&fn_.body), &mut lg, None, &tm, &targets, true);
+    let mut body = lower_body(pending_statements(&fn_.body), &mut lg, None, &types, &targets, true);
     terminate(&mut body);
-    lower_assignments(&mut body, &mut lg, &mut tm, structs, signatures)?;
+    lower_assignments(&mut body, &mut lg, &mut types, structs, signatures)?;
     if let Some(e) = lg.err {
         return Err(format!("{}: {e}", fn_.sig.name));
     }
@@ -3265,9 +3193,8 @@ pub(crate) fn check_call_bindings(source: &ast::File, signatures: &SigTable) -> 
     let mut check = |instruction: &Instruction| {
         if instruction.binding == Implicit { return; }
         let expression = instruction.expr.as_ref().unwrap();
-        let (readable, empty) = match expression.op.as_str() {
-            ast::SET_LANGTYPE_OP => (Some(0), false),
-            ast::ABSOLUTE_STACK_KEY_OP => (None, false),
+        let (readable, empty) = match expression.call_kind {
+            ast::CallKind::Syntax => (instruction.changes_langtype().then_some(0), false),
             _ => {
                 let Some(signature) = signatures.get(&expression.op) else { return };
                 (signature.readable_output(), signature.returns.is_empty())
