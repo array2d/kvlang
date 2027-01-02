@@ -181,6 +181,27 @@ def loop(page):
     expect(page.locator("#display [role=alert]")).to_contain_text("/lib/test/.text/")
 
 
+def standard_languages(page):
+    page.goto("/zh/tutorial/#/cpu/13-stdlib/math/functions.kv")
+    expect(page.locator("#filename")).to_have_text("cpu/13-stdlib/math/functions.kv")
+    expect(page.locator("#execution")).to_have_text("done")
+    page.locator("#editor").fill("""def test() -> () {
+    println(gcd(24, 36))
+    打印行(最大公约数(24, 36))
+    imprimir_línea(máximo_común_divisor(24, 36))
+    afficher_ligne(plus_grand_commun_diviseur(24, 36))
+    печатать_строку(наибольший_общий_делитель(24, 36))
+    اطبع_سطرا(القاسم_المشترك_الأكبر(24, 36))
+    行を表示(最大公約数(24, 36))
+    पंक्ति_छापें(महत्तम_समापवर्तक(24, 36))
+    ZeileAusgeben(größterGemeinsamerTeiler(24, 36))
+    imprimir_linha(máximo_divisor_comum(24, 36))
+}""")
+    page.locator("#run").click()
+    expect(page.locator("#display pre")).to_have_text("12\n" * 10)
+    expect(page.locator("#execution")).to_have_text("done")
+
+
 def interpreted_examples(page):
     entries = page.evaluate("JSON.parse(document.getElementById('previews').textContent).previews")
     programs = [(path + ".kv", data["expected"]) for path, data in entries.items() if "dependencies" in data]
@@ -221,6 +242,7 @@ def main():
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.set_viewport_size({"width": 1280, "height": 800})
         loop(page)
+        standard_languages(page)
         interpreted_examples(page)
         if arguments.compare_native:
             from numerics import compare
