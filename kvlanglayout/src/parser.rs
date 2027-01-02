@@ -12,11 +12,14 @@ pub fn has_errors(diags: &[Diagnostic]) -> bool {
 }
 
 pub fn check_architecture(architecture: &str) -> Result<(), String> {
+    if architecture == "wasm32" {
+        return Ok(());
+    }
     if !matches!(architecture.split('/').next(), Some("cpu" | "gpu"))
         || !architecture.split('/').all(|part| part.starts_with(|c: char| c.is_ascii_lowercase())
             && part.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_'))
     {
-        return Err("必须是以 cpu 或 gpu 开始的架构路径".into());
+        return Err("必须是 wasm32 或以 cpu 或 gpu 开始的架构路径".into());
     }
     if let Some(language) = architecture.split('/').find(|part| ast::RWKERNEL_LANGUAGES.contains(part)) {
         return Err(format!("实现语言 {language} 不能作为架构路径段"));

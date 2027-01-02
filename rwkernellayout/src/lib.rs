@@ -130,7 +130,7 @@ fn implementation_sources(path: &Path, source: &str) -> Result<(RwkernelDecl, So
     let architecture = declaration.architecture.as_str();
     let cpu = architecture_scopes(architecture).any(|scope| scope == "cpu");
     let (language, compatible) = match extension {
-        "c" => ("c", cpu),
+        "c" => ("c", cpu || architecture == "wasm32"),
         "cu" => {
             ("cuda", architecture == "gpu" || architecture_scopes(architecture).any(|scope| scope == "gpu/nvidia"))
         }
@@ -223,6 +223,9 @@ pub fn cpu_bindings<'a>(
         if relative.strip_suffix(".c") != Some(name.as_str()) {
             return Err(format!("{}:1:4: expected {name}.c, got {relative}", path.display()));
         }
+        if declaration.architecture.split('/').next() != architecture.split('/').next() {
+            continue;
+        }
         candidates.entry(name).or_insert_with(HashMap::new).insert(
             declaration.architecture,
             CpuBinding {
@@ -290,7 +293,9 @@ fn prepare_implementation<'a>(
     if !matches!((language, compiler), ("c", "clang" | "gcc") | ("rust", "rustc") | ("cuda", "nvcc")) {
         return Err(format!("invalid source language {language} for compiler {compiler}"));
     }
-    let host = host || source.lines().filter_map(local_header).any(|name| name == "kvlang_runtime.h");
+    let host = host || source.lines().any(|line|
+        local_header(line) == Some("kvlang_runtime.h") || line.trim() == "#include <document.h>"
+    );
     let slot = files.contains_key("rwkernel_slot.h")
         || source.lines().any(|line| line.trim() == "#include <rwkernel_slot.h>");
     let target = if host {

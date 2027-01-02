@@ -2,6 +2,7 @@
 
 pub mod ast;
 pub mod builtin;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod capi;
 pub mod code;
 pub mod effects;

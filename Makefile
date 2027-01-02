@@ -225,6 +225,10 @@ $(KVLANG_XVALUE_SOURCE)/CMakeLists.txt:
 	git -C "$(KVLANG_XVALUE_SOURCE)" fetch --depth=1 --no-tags https://github.com/array2d/kvlangxvalue.git "$(KVLANG_XVALUE_COMMIT)"
 	git -C "$(KVLANG_XVALUE_SOURCE)" checkout --quiet --detach "$(KVLANG_XVALUE_COMMIT)"
 
+.PHONY: webassembly
+webassembly: $(KVLANG_XVALUE_SOURCE)/CMakeLists.txt
+	bash tool/webassembly/build.sh "$(KVLANG_XVALUE_SOURCE)"
+
 kvlang-xvalue: kvspace-frontend $(KVLANG_XVALUE_SOURCE)/CMakeLists.txt
 	test "$$(git -C "$(KVLANG_XVALUE_SOURCE)" rev-parse HEAD)" = "$(KVLANG_XVALUE_COMMIT)"
 	git -C "$(KVLANG_XVALUE_SOURCE)" diff --exit-code HEAD

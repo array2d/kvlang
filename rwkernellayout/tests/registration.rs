@@ -484,3 +484,33 @@ fn whole_function_and_member_kernels_are_independent() {
         assert_eq!(member(&library), before);
     }
 }
+
+#[test]
+fn browser_bindings_belong_to_wasm_and_require_the_document_group() {
+    use std::path::Path;
+    let (_store, mut kv) = fresh_kv("browser");
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../rwkernel");
+    let mut files = std::fs::read_dir(directory.join("browser/dom")).unwrap().map(|file| file.unwrap().path()).collect::<Vec<_>>();
+    files.sort();
+    let sources = files.iter().map(|path| {
+        let relative = path.strip_prefix(&directory).unwrap().to_str().unwrap();
+        (relative, path.as_path(), std::fs::read_to_string(path).unwrap())
+    }).collect::<Vec<_>>();
+    assert!(rwkernellayout::cpu_bindings("cpu", &sources).unwrap().is_empty());
+    rwkernellayout::register_rwkernels(&mut kv, sources.iter().map(|(_, path, text)| (*path, "clang", text.as_str(), false))).unwrap();
+    for (relative, _, _) in &sources {
+        let name = relative.strip_suffix(".c").unwrap();
+        let target = kv.get_one(&format!("/lib/{name}/.implementation/wasm32/c/target"));
+        assert_eq!(kvlanglayout::ffi::xh_body_slice(&target), b"host");
+        let Some(kvlanglayout::code::StoreCallee::DefRwkernel(signature)) = kvlanglayout::code::store_callee(&kv, name) else {
+            panic!("missing {name}");
+        };
+        let paths = signature.params.iter().chain(&signature.returns).filter_map(|p| p.fixed_path()).collect::<Vec<_>>();
+        assert_eq!(paths, ["/lib/browser/document/"]);
+    }
+    let source = include_str!("../../tutorial/web/01-counter.kv");
+    compile(&mut kv, source).unwrap();
+    assert_eq!(kvlanglayout::code::checked_function(&kv, "page/mount").unwrap().architecture, "wasm32");
+    assert!(compile(&mut kv, &source.replace("/lib/browser/document/", "/document/")).is_err());
+    assert!(kvlanglayout::parser::check_architecture("wasm32/c").is_err());
+}
