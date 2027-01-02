@@ -492,8 +492,9 @@ int rwkernel_dispatch(KVLangRuntime *runtime, const RWKernel *kernel, const uint
             if (status) return status;
         }
     }
-    const RWKernelTarget *target = kernel->page ? kernel->page->target : &rwkernel_native;
-    status = target->execute(runtime, kernel, reads, writes, rows, types, bindings);
+    status = kernel->page
+        ? kernel->page->target->execute(runtime, kernel, reads, writes, rows, types, bindings)
+        : rwkernel_execute_builtin(kernel, reads, writes, rows, types);
     if (types && !status && !report) {
         for (size_t i = read_count; i < (size_t)read_count + write_count; ++i) {
             uint8_t type = kernel->signature[i];

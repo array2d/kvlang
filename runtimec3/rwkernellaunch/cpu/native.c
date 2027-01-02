@@ -6,21 +6,11 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
-typedef union { uint64_t bits; double number; } Scalar;
-
-#include "rwkernel_entries.h"
-
 typedef struct {
     RWKernelPage page;
     uint8_t *bytes;
     size_t used, capacity;
 } NativePage;
-
-const RWKernel *rwkernel_builtin(const char *name) {
-    for (size_t index = 0; index < sizeof builtins / sizeof builtins[0]; ++index)
-        if (!strcmp(builtins[index].name, name)) return &builtins[index];
-    return NULL;
-}
 
 static int unload_native(RWKernelPage *image) {
     NativePage *page = (NativePage *)image;
@@ -229,23 +219,6 @@ static int execute_native(KVLangRuntime *runtime, const RWKernel *kernel, const 
     const uint16_t read_count = kernel->read_count, write_count = kernel->write_count;
     const bool report = kernel->flags & RWKERNEL_BOUND_FRAME;
     int status = 0;
-    if (kernel->dispatch) {
-        if (!types)
-            return -EINVAL;
-        if (kernel->dispatch == entry_div && types[0] == RWKERNEL_INT64 && types[1] == RWKERNEL_INT64 && !reads[1])
-            return -EDOM;
-        RWKernelArgument result = kernel->dispatch(reads, types);
-        if (!rwkernel_accepts(kernel->signature[read_count], result.type, result.bits))
-            return -EINVAL;
-        types[read_count] = result.type;
-        writes[0] = result.bits;
-        return 0;
-    }
-    Entry entry = kernel->entry;
-    if (entry == entry_mod)
-        for (size_t row = 0; row < rows; ++row)
-            if (!reads[row * read_count + 1])
-                return -EDOM;
     const uint64_t *input = read_count ? reads : writes;
     size_t size = rows * write_count * sizeof(uint64_t);
     uint8_t ignored[!types && report ? (size_t)read_count + write_count : 1];
@@ -263,9 +236,8 @@ static int execute_native(KVLangRuntime *runtime, const RWKernel *kernel, const 
     for (size_t row = 0; !kernel->frame_words && row < rows && !status; ++row) {
         const uint64_t *arguments = input + row * read_count;
         uint64_t *output = results + row * write_count;
-        status = kernel->compute ? kernel->compute(arguments, output, tags, kernel->math, &failure,
-                                                   bindings ? bindings->trace : NULL, kernel->image_end)
-                                 : entry(arguments, output);
+        status = kernel->compute(arguments, output, tags, kernel->math, &failure,
+                                 bindings ? bindings->trace : NULL, kernel->image_end);
     }
     if (failure && status != -ENOEXEC && bindings && bindings->failure) {
         const Source *source = kernel->sources;

@@ -81,6 +81,7 @@ const RWKernelTarget *rwkernel_cuda_target(void);
 int rwkernel_cuda_allocate(KVLangRuntime *runtime, KVLangSlice path, const char *type, size_t bytes);
 #endif
 const RWKernel *rwkernel_builtin(const char *name);
+int rwkernel_execute_builtin(const RWKernel *kernel, const uint64_t *reads, uint64_t *writes, size_t rows, uint8_t *types);
 int rwkernel_acquire(KVLangRuntime *runtime, RWKernelRequest request, const RWKernel **result);
 int rwkernel_release(KVLangRuntime *runtime, int status);
 int rwkernel_dispatch(KVLangRuntime *runtime, const RWKernel *kernel, const uint64_t *reads,

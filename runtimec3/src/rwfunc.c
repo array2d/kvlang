@@ -1993,7 +1993,7 @@ static int execute_slots(KVLangRuntime *runtime, Frame *frame, const SlotKernel 
     for (unsigned index = 0; index < reads; ++index) {
         REQUIRE_SUCCESS(resolve_operand(frame, -(int)index - 1, &inputs[index], index ? NULL : source,
                                         index ? NULL : &input, metadata ? ORIGINAL_VALUE : PARAMETER_VIEW));
-        if (!metadata && kernel->execute != rwkernel_cuda_d2h && inputs[index].storage != KVSPACE_STORAGE_INLINE)
+        if (!metadata && inputs[index].storage != KVSPACE_STORAGE_INLINE && strcmp(kernel->name, "cuda/_d2h"))
             return -EXDEV;
     }
     if (reads && indexed_map(inputs[0].type)) REQUIRE_SUCCESS(encode_key(&input, source, NULL));
@@ -2003,7 +2003,7 @@ static int execute_slots(KVLangRuntime *runtime, Frame *frame, const SlotKernel 
         REQUIRE_SUCCESS(instruction_key(frame, 1, output, &declared, &result));
         REQUIRE_SUCCESS(type_text(declared, type));
         const char *suffix = output;
-        bool device = kernel->execute == rwkernel_cuda_h2d;
+        bool device = !strcmp(kernel->name, "cuda/_h2d");
         if (!result.path.data && !device) anchor = frame_anchor(frame, &suffix);
         REQUIRE_SUCCESS(encode_key(&result, suffix, anchor));
         if (!device) REQUIRE_SUCCESS(host_destination(frame->space, anchor, result.path, declared));
