@@ -1,0 +1,12 @@
+lib starlight/ {
+    def plan(*[1188,73]float64 #bones) -> (
+        *[1188,73]float64 #motion, *[1188,12,6]float64 #fabric, *[1188,11]float64 #cameras, *[1188,12]float64 #flight
+    ) {
+        path:[36,4]float64 = starlight/flightpath()
+        animation/validatepath(path)
+        *motion = starlight/expression(*bones)
+        *fabric = starlight/cloth(*motion)
+        *cameras = starlight/camera(*motion)
+        *flight = starlight/swallow(path)
+    }
+}

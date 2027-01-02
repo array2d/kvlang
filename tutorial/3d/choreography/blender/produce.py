@@ -1,17 +1,13 @@
 import argparse
-import importlib
 import math
 import struct
 import subprocess
-import sys
 import time
 import wave
 from pathlib import Path
 
 directory = Path(__file__).resolve().parent
-root = directory.parents[2]
-sys.path.insert(0, str(root))
-read = importlib.import_module("tutorial.3d.test").read
+root = directory.parents[3]
 
 frame_rate = 48
 duration = 24
@@ -35,6 +31,11 @@ def contact(feet, impact):
     return foot[:2], foot[:2] + [-.02, .025]
 
 
+def read(store, *keys):
+    return tuple(subprocess.check_output([root / "bin/kvlang", "call", store, "/lib/choreography/output",
+                                          "--read=" + key], cwd=root) for key in keys)
+
+
 def read_tracks(store):
     import numpy
     return tuple(numpy.frombuffer(data, dtype="float64").reshape(shape)
@@ -48,16 +49,19 @@ def perform(store, verify):
     def execute(prefix):
         keys = [prefix + name for name in shapes]
         before = time.monotonic()
-        run("bin/kvlang", "call", store, "/lib/starlight/perform", *("--write=" + key for key in keys))
+        run("bin/kvlang", "call", store, "/lib/choreography/perform", *("--write=" + key for key in keys))
         print(f"{prefix or '/'} took {time.monotonic() - before:.3f}s", flush=True)
         return read(store, *keys)
 
     run("bin/rwkernellayout", store, "clang", *sorted((root / "rwkernel").rglob("_*.c")))
-    run("bin/kvlanglayout", directory / "dance.kv", store)
+    for name in ("print", "animation/timing", "animation/trajectory"):
+        run("bin/kvlanglayout", root / f"stdlib/{name}.kv", store)
+    for name in ("dance", "footsteps", "cloth", "camera", "swallow", "perform"):
+        run("bin/kvlanglayout", directory.parent / f"{name}.kv", store)
     if verify:
         reference = execute("/interpreted")
     for name in ("dance", "placements", "steps", "cloth", "cinematography", "swallow"):
-        run("bin/v9", "compile", store, "/lib/starlight/" + name, "-Werror=partial-fusion")
+        run("bin/v9", "compile", store, "/lib/choreography/" + name, "-Werror=partial-fusion")
     result = execute("")
     for index, (path, shape) in enumerate(shapes.items()):
         data = result[index]
@@ -79,7 +83,7 @@ def assemble(folder, score):
     subprocess.run([*encoder, "-t", str(duration), "-vf", "scale=in_range=pc:out_range=tv:out_color_matrix=bt709,format=yuv420p",
                     "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
                     "-c:v", "libx264", "-preset", "slow", "-crf", "15", "-movflags", "+faststart",
-                    folder / "starlight.mp4"], check=True)
+                    folder / "choreography.mp4"], check=True)
 
 
 def main():

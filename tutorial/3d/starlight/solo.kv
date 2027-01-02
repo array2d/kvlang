@@ -1,0 +1,25 @@
+lib starlight/ {
+    def solo(*skeleton/Topology/ #character, *float64 #seconds, [1188,21,4]float64 /movement/solo) -> (*skeleton/Pose/ #pose) {
+        *pose/ = skeleton/pose(*character/, /movement/solo, 60.0, *seconds)
+    }
+
+    def sequence(*skeleton/Topology/ #character, [1188,21,4]float64 /movement/solo) -> (*[1188,20,3]float64 #positions, *[1188,20,4]float64 #orientations) {
+        _assert(ndarray/_numel((*character)/parents) == 20)
+        frame:int64 = 0
+        while (frame < 1188) {
+            pose/:skeleton/Pose/ = starlight/solo(*character/, _float64(frame) ÷ 60.0, /movement/solo)
+            joint:int64 = 0
+            while (joint < 20) {
+                axis:int64 = 0
+                while (axis < 3) {
+                    (*positions)[frame,joint,axis] = pose/coordinates[joint × 3 + axis]
+                    (*orientations)[frame,joint,axis] = pose/rotations[joint × 4 + axis]
+                    axis = axis + 1
+                }
+                (*orientations)[frame,joint,3] = pose/rotations[joint × 4 + 3]
+                joint = joint + 1
+            }
+            frame = frame + 1
+        }
+    }
+}

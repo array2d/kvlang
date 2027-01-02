@@ -1,0 +1,108 @@
+lib choreography/ {
+    def placements(*[1152,34]float64 #motion) -> (*[51,2]float64 #pivot) {
+        step:int64 = 0
+        while (step < 51) {
+            center:int64 = 24 × step - 12
+            if (center < 0) { center = 0 }
+            if (center > 1151) { center = 1151 }
+            angle:float64 = (*motion)[center,4]
+            width:float64 = 0.12 - 0.24 × _float64(step % 2)
+            (*pivot)[step,0] = (*motion)[center,1] + width × math/_cos(angle) + 0.044 × math/_sin(angle)
+            (*pivot)[step,1] = (*motion)[center,2] + width × math/_sin(angle) - 0.044 × math/_cos(angle)
+            step = step + 1
+        }
+        pass:int64 = 0
+        while (pass < 4) {
+            step = 0
+            while (step < 50) {
+                landing:int64 = 24 × step
+                if (landing > 1151) { landing = 1151 }
+                turn:float64 = (*motion)[landing,4]
+                side:float64 = 2.0 × _float64(step % 2) - 1.0
+                normalx:float64 = side × math/_cos(turn)
+                normaly:float64 = side × math/_sin(turn)
+                spanx:float64 = (*pivot)[step+1,0] - (*pivot)[step,0]
+                spany:float64 = (*pivot)[step+1,1] - (*pivot)[step,1]
+                correction:float64 = 0.5 × (0.16 - spanx × normalx - spany × normaly)
+                if (correction > 0.0) {
+                    (*pivot)[step,0] = (*pivot)[step,0] - correction × normalx
+                    (*pivot)[step,1] = (*pivot)[step,1] - correction × normaly
+                    (*pivot)[step+1,0] = (*pivot)[step+1,0] + correction × normalx
+                    (*pivot)[step+1,1] = (*pivot)[step+1,1] + correction × normaly
+                }
+                step = step + 1
+            }
+            pass = pass + 1
+        }
+    }
+
+    def steps(*[1152,34]float64 #motion, *[51,2]float64 #pivot) -> (*[1152,2,6]float64 #feet) {
+        foot:int64 = 0
+        while (foot < 2) {
+            side:float64 = 2.0 × _float64(foot) - 1.0
+            frame:int64 = 0
+            previous:float64 = 0.0
+            while (frame < 1152) {
+                clock:int64 = (frame + 24 × foot) % 48
+                plant:int64 = (frame - clock + 24) ÷ 24
+                travel:float64 = animation/ease(_float64(clock), 24.0, 48.0)
+                arc:float64 = 4.0 × travel × (1.0 - travel)
+                second:float64 = (*motion)[frame,0]
+                heading:float64 = (*motion)[frame,4]
+                flight:float64 = (*motion)[frame,25]
+                spread:float64 = flight × side × 0.74
+                speed:float64 = 1.0 - animation/ease(second, 21.50, 23.32)
+                height:float64 = (0.106 + 0.065 × (*motion)[frame,30]) × arc × speed + flight
+                pitch:float64 = 0.29 × arc × speed + 1.57 × flight + 0.19 × (*motion)[frame,24] × (*motion)[frame,24]
+                yaw:float64 = heading + side × 0.16
+                reach:float64 = 0.12 × arc × side × speed
+                x:float64 = (*pivot)[plant,0] × (1.0 - travel) + (*pivot)[plant+2,0] × travel + spread
+                y:float64 = (*pivot)[plant,1] × (1.0 - travel) + (*pivot)[plant+2,1] × travel - 0.33 × spread
+                x = x + 0.045 × math/_sin(yaw) × math/_cos(pitch) + reach × math/_cos(heading)
+                y = y - 0.045 × math/_cos(yaw) × math/_cos(pitch) + reach × math/_sin(heading)
+                if (second < 2.84) {
+                    blend:float64 = animation/ease(second, 2.29, 2.83)
+                    yaw = yaw + side × 0.10 × (1.0 - blend)
+                    nextx:float64 = x
+                    nexty:float64 = y
+                    nextheight:float64 = height
+                    nextpitch:float64 = pitch
+                    x = -0.663
+                    y = -0.109
+                    pitch = 0.0
+                    height = 0.0
+                    if (foot == 1) {
+                        arrival:float64 = animation/ease(second, 0.04, 1.0)
+                        withdrawal:float64 = animation/ease(second, 1.50, 2.44)
+                        x = -0.30 - 0.15 × arrival - 0.064 × withdrawal + 0.081 × animation/ease(second, 1.92, 2.40)
+                        y = -0.04 - 0.23 × arrival + 0.133 × withdrawal
+                        drop:float64 = second
+                        if (drop > 1.0) { drop = 1.0 }
+                        square:float64 = drop × drop
+                        height = 0.188 - 0.078 × arrival - 0.110 × square × square × square
+                        height = height + 0.054 × math/_sin(3.141592653589793 × withdrawal)
+                        pitch = 0.36 + 0.25 × (1.0 - arrival) - 0.36 × animation/ease(second, 1.0, 1.49)
+                    }
+                    x = x + blend × (nextx - x)
+                    y = y + blend × (nexty - y)
+                    height = height + blend × (nextheight - height)
+                    pitch = pitch + blend × (nextpitch - pitch)
+                }
+                impact:float64 = 0.0
+                if (height < 0.00001) {
+                    height = 0.0
+                    if (previous > 0.0) { impact = previous × 48.0 }
+                }
+                (*feet)[frame,foot,0] = x
+                (*feet)[frame,foot,1] = y
+                (*feet)[frame,foot,2] = height
+                (*feet)[frame,foot,3] = pitch
+                (*feet)[frame,foot,4] = yaw
+                (*feet)[frame,foot,5] = impact
+                previous = height
+                frame = frame + 1
+            }
+            foot = foot + 1
+        }
+    }
+}

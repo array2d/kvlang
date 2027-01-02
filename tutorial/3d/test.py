@@ -35,11 +35,11 @@ def prepare(store):
     command(register, store, "nvcc", DIRECTORY / "trefoil/_surfacegrid.cu")
     command(PUBLISHER, "check", store, GRID)
     command(COMPILER, "register", store)
-    for name in ("print", "string", "math", "networld/binary", "animation/skeleton"):
+    for name in ("print", "string", "math", "networld/binary", "animation/skeleton", "animation/trajectory"):
         command("bin/kvlanglayout", f"stdlib/{name}.kv", store)
     for source in sorted((ROOT / "stdlib/graphics").glob("*.kv")):
         command("bin/kvlanglayout", source, store)
-    for source in ("raster/triangle", "raster/depth", "trefoil/render", "trefoil/shader", "trefoil/nvidia", "animation/skeleton"):
+    for source in ("raster/triangle", "raster/depth", "trefoil/render", "trefoil/shader", "trefoil/nvidia", "animation/skeleton", "animation/trajectory"):
         command("bin/kvlanglayout", DIRECTORY / f"{source}.kv", store)
 
 
@@ -402,6 +402,11 @@ def check_skeleton(store):
     for path, data, reference in zip(paths, poses, expected):
         actual = struct.unpack(f"{len(reference)}d", data)
         assert all(abs(a - b) < 1e-12 for a, b in zip(actual, reference)), (path, actual)
+    printout = command(PROGRAM, "run", store, "/lib/dance/compare").stdout
+    assert printout == b"dancer 0.25 1.50 1.00\nautomaton 0.50 2.30 2.00\n", printout
+    positions = command(PROGRAM, "run", store, "/lib/keyframes/run").stdout
+    samples = [tuple(map(float, line.split())) for line in positions.splitlines()]
+    assert samples == [(1, 1, 0, 0), (61 / 60, 1, 2, 0), (2, 2, 2, 0), (0, 0, 0, 0)], samples
     return poses
 
 
@@ -417,6 +422,14 @@ def expired([2,3,4]float64 /movement/turn) -> () {
     character/:skeleton/Topology/ = dance/dancer()
     past/:skeleton/Pose/ = dance/turn(character/, 2.0, /movement/turn)
 }
+def reversedtime() -> () {
+    keys:[4,4]float64 = [0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 3.0, 0.0, 0.0, 0.0]
+    animation/validatepath(keys)
+}
+def triplecut() -> () {
+    keys:[4,4]float64 = [0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]
+    animation/validatepath(keys)
+}
 def cyclic() -> () {
     parents:[]int64 = [-1, 1]
     offsets:[]float64 = [0.0, 0.0, 1.0, 0.0, 0.0, 1.0]
@@ -426,7 +439,7 @@ def cyclic() -> () {
 }
 """)
     command(PROGRAM, "run", store, "/lib/seek")
-    for name in ("expired", "cyclic"):
+    for name in ("expired", "cyclic", "reversedtime", "triplecut"):
         result = command(PROGRAM, "run", store, f"/lib/{name}", failure=True)
         assert b"assert" in result.stderr, result.stderr
 

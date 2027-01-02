@@ -1,0 +1,72 @@
+lib starlight/ {
+    def flightpath() -> (*[36,4]float64 #route) {
+        *route = [
+            -1.0, -1.2, 0.2, 1.32,
+            0.0, -0.98, 0.25, 1.5,
+            1.32, -0.9, 0.1, 1.76,
+            2.7, 0.9, 0.36, 1.4,
+            3.9, 0.86, 0.34, 1.48,
+            4.42, 0.91, 0.08, 1.58,
+            4.81, 0.79, 0.03, 1.56,
+            5.45, 1.14, 0.43, 1.86,
+            6.12, 0.38, 1.53, 2.26,
+            6.65, -1.04, 0.59, 1.56,
+            7.09, -1.54, 0.07, 0.93,
+            7.59, -1.16, -0.42, 0.61,
+            8.25, -0.79, -0.09, 0.95,
+            8.85, -1.39, 0.51, 1.75,
+            9.56, 0.35, 1.84, 2.86,
+            10.24, 1.44, 0.31, 1.56,
+            10.78, 0.91, -0.81, 0.96,
+            11.45, -0.67, -0.9, 1.12,
+            12.04, -1.45, 0.25, 1.79,
+            12.43, -1.21, 0.33, 1.48,
+            12.98, -0.9, 0.43, 1.72,
+            13.43, -0.65, 0.52, 1.56,
+            13.89, -0.79, 0.43, 1.27,
+            14.42, -1.22, 0.49, 1.62,
+            15.01, -1.6, 1.0, 1.99,
+            15.72, 0.27, 1.9, 2.49,
+            16.23, 1.46, 0.29, 1.48,
+            16.65, 1.17, -0.66, 0.73,
+            17.05, 0.29, -1.16, 0.41,
+            17.62, -1.2, -0.39, 1.07,
+            18.08, -1.01, 0.26, 1.66,
+            18.08, -0.97, 0.006, 1.54,
+            18.55, -0.64, 0.146, 1.74,
+            19.08, -0.28, 0.157, 1.704,
+            19.76, -0.22, 0.18, 1.69,
+            20.45, -0.21, 0.19, 1.68
+        ]
+    }
+
+    def swallow(*[36,4]float64 #route) -> (*[1188,12]float64 #flight) {
+        frame:int64 = 0
+        while (frame < 1188) {
+            second:float64 = _float64(frame) ÷ 60.0
+            (x:float64, y:float64, z:float64) = animation/position(*route, second, 1.0 ÷ 60.0)
+            (*flight)[frame,0] = x
+            (*flight)[frame,1] = y
+            (*flight)[frame,2] = z
+            glide:float64 = animation/gesture(second, 6.15, 7.26, 8.02) + animation/gesture(second, 10.69, 11.6, 12.24)
+            glide = glide + animation/gesture(second, 13.90, 14.25, 14.57)
+            glide = glide + animation/gesture(second, 14.78, 15.72, 16.23) + animation/gesture(second, 16.42, 17.08, 18.19)
+            glide = glide + animation/gesture(second, 19.75, 20.7, 21.54)
+            landing:float64 = animation/ease(second, 18.35, 19.00)
+            folded:float64 = 1.0 - animation/ease(second, 4.52, 4.86) + animation/ease(second, 18.92, 19.19)
+            (*flight)[frame,3] = 0.41 + 0.74 × math/_sin(31.4159265359 × second + 0.61 × math/_sin(5.6 × second)) × (1.0 - 0.94 × glide)
+            (*flight)[frame,4] = animation/ease(second, 4.43, 4.91)
+            (*flight)[frame,5] = 0.0
+            (*flight)[frame,6] = landing
+            (*flight)[frame,7] = folded
+            ascent:float64 = animation/ease(second, 1.245, 3.27)
+            (*flight)[frame,8] = -0.79 + 0.137 × math/_sin(3.7 × ascent)
+            (*flight)[frame,9] = -0.297 - 0.446 × animation/ease(second, 1.16, 1.69) + 0.091 × animation/ease(second, 2.33, 3.20)
+            (*flight)[frame,10] = 0.86 + 0.54 × ascent
+            song:float64 = animation/gesture(second, 5.30, 5.38, 5.49) + animation/gesture(second, 13.20, 13.28, 13.39)
+            song = song + animation/gesture(second, 19.12, 19.22, 19.33) + animation/gesture(second, 19.38, 19.54, 19.70)
+            (*flight)[frame,11] = song
+            frame = frame + 1
+        }
+    }
+}

@@ -1,0 +1,60 @@
+lib starlight/ {
+    def expression(*[1188,73]float64 #bones) -> (*[1188,73]float64 #motion) {
+        frame:int64 = 0
+        while (frame < 1188) {
+            column:int64 = 0
+            while (column < 73) {
+                (*motion)[frame,column] = (*bones)[frame,column]
+                column = column + 1
+            }
+            time:float64 = _float64(frame) ÷ 60.0
+
+            rhythm:float64 = (time - 0.219) × 13.35176878
+            downbeat:float64 = 0.5 + 0.5 × math/_cos(rhythm)
+            light:float64 = downbeat × downbeat × downbeat
+            beginning:float64 = animation/ease(time,0.1,1.28)
+            finish:float64 = animation/ease(time,17.98,18.78)
+            delight:float64 = animation/gesture(time,0.74,1.58,2.78) + animation/gesture(time,2.77,3.63,4.85)
+            delight = delight + animation/gesture(time,5.68,6.38,7.45) + animation/gesture(time,9.63,10.08,11.24)
+            delight = delight + animation/gesture(time,12.14,12.71,13.55) + animation/gesture(time,13.64,14.21,15.17)
+            delight = delight + animation/gesture(time,15.18,15.90,17.32)
+            smile:float64 = 0.21 + 0.24 × beginning + 0.48 × delight + 0.46 × finish + 0.035 × math/_cos(rhythm)
+            wonder:float64 = animation/gesture(time,0.57,0.92,1.54) + animation/gesture(time,4.38,4.88,5.53)
+            wonder = wonder + animation/gesture(time,6.18,6.88,7.76) + animation/gesture(time,10.40,10.73,11.56)
+            wonder = wonder + animation/gesture(time,12.83,13.34,14.13) + animation/gesture(time,17.06,17.67,18.55)
+            blink:float64 = 1.0 - animation/ease(time,0.22,0.51)
+            blink = blink + animation/gesture(time,1.77,1.835,1.983) + animation/gesture(time,4.01,4.09,4.21)
+            blink = blink + animation/gesture(time,5.18,5.26,5.4) + animation/gesture(time,8.12,8.18,8.32)
+            blink = blink + animation/gesture(time,10.69,10.77,10.89) + animation/gesture(time,13.48,13.57,13.75)
+            blink = blink + animation/gesture(time,15.79,15.87,15.98) + animation/gesture(time,17.52,17.62,17.77) + animation/gesture(time,18.80,18.87,19.03)
+            across:float64 = -0.003 × math/_sin(rhythm × 0.26) + 0.002 × math/_sin(3.73 × time)
+            across = across - 0.003 × animation/gesture(time,11.72,13.48,14.25)
+            up:float64 = 0.00030 + 0.0012 × math/_sin(3.32 × time) + 0.0029 × animation/gesture(time,0.95,1.36,1.97)
+            up = up + 0.0034 × animation/gesture(time,17.89,18.51,19.32)
+            (*motion)[frame,0] = time
+            greeting:float64 = animation/ease(time,17.79,18.45)
+            look:float64 = animation/ease(time,17.68,18.14)
+            across = across + look × (-0.0088 - across)
+            up = up + look × (0.0037 - up)
+            (*motion)[frame,7] = (*bones)[frame,7] - 0.558 × greeting
+            (*motion)[frame,8] = (*bones)[frame,8] + 0.051 × greeting
+            (*motion)[frame,10] = (1.0 - 0.077 × smile + 0.09 × wonder) × (1.0 - blink)
+            (*motion)[frame,11] = smile
+            (*motion)[frame,12] = across
+            (*motion)[frame,13] = up
+            (*motion)[frame,22] = 0.55 + 0.29 × math/_sin(2.95 × time) + 0.24 × math/_cos(5.36 × time)
+            (*motion)[frame,23] = 0.24 × math/_cos(1.95 × time) - 0.18
+            (*motion)[frame,26] = 0.15 + 0.34 × beginning + 0.40 × animation/ease(time,6.75,13.35) + 0.11 × light
+            (*motion)[frame,27] = 0.62 × animation/ease(time,8.3,12.2) + 0.38 × light
+            flash:float64 = animation/gesture(time,4.60,5.41,6.52) + animation/gesture(time,8.55,9.31,10.13)
+            flash = flash + animation/gesture(time,10.45,11.28,12.71) + animation/gesture(time,13.38,14.13,14.93)
+            flash = flash + animation/gesture(time,17.01,17.87,19.78)
+            (*motion)[frame,28] = 0.63 × flash + 0.2 × finish
+            (*motion)[frame,29] = 0.26 × light
+            (*motion)[frame,30] = 0.43 + 0.24 × light + 0.27 × flash
+            (*motion)[frame,31] = finish
+            (*motion)[frame,32] = 0.65 × wonder
+            frame = frame + 1
+        }
+    }
+}

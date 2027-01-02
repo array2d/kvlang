@@ -1,0 +1,91 @@
+lib starlight/ {
+    def character(*[]float64 #offsets) -> (*skeleton/Topology/ #result) {
+        parents:[]int64 = [-1, 0, 1, 2, 1, 4, 5, 6, 1, 8, 9, 10, 0, 12, 13, 14, 0, 16, 17, 18]
+        joints:[]int64 = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+        rotations:[]float64 = [
+            0.0, 0.0, 0.0, 1.0,
+            0.0, 0.0, 0.0, 1.0,
+            0.0, 0.0, 0.0, 1.0,
+            0.0, 0.0, 0.0, 1.0,
+            0.0, 0.0, 0.0, 1.0,
+            0.0, 0.0, 0.0, 1.0,
+            0.0, 0.0, 0.0, 1.0,
+            0.0, 0.0, 0.0, 1.0,
+            0.0, 0.0, 0.0, 1.0,
+            0.0, 0.0, 0.0, 1.0,
+            0.0, 0.0, 0.0, 1.0,
+            0.0, 0.0, 0.0, 1.0,
+            0.0, 0.0, 0.0, 1.0,
+            0.0, 0.0, 0.0, 1.0,
+            0.0, 0.0, 0.0, 1.0,
+            0.0, 0.0, 0.0, 1.0,
+            0.0, 0.0, 0.0, 1.0,
+            0.0, 0.0, 0.0, 1.0,
+            0.0, 0.0, 0.0, 1.0,
+            0.0, 0.0, 0.0, 1.0
+        ]
+        *result/ = skeleton/bind(parents, *offsets, rotations, joints)
+    }
+
+    def princess() -> (*skeleton/Topology/ #result) {
+        offsets:[]float64 = [
+            0.0, 0.0, 0.84,
+            0.0, 0.0, 0.106,
+            0.0, 0.0, 0.3359762260788679,
+            0.0, -0.014, 0.087,
+            -0.148, 0.0, 0.24,
+            0.0, 0.0, -0.229,
+            0.0, 0.0, -0.208,
+            0.0, 0.0, -0.127,
+            0.148, 0.0, 0.24,
+            0.0, 0.0, -0.229,
+            0.0, 0.0, -0.208,
+            0.0, 0.0, -0.127,
+            -0.081, 0.0, 0.0,
+            0.0, 0.0, -0.416,
+            0.0, 0.0, -0.416,
+            0.0, -0.141, -0.099,
+            0.081, 0.0, 0.0,
+            0.0, 0.0, -0.416,
+            0.0, 0.0, -0.416,
+            0.0, -0.141, -0.099
+        ]
+        *result/ = starlight/character(offsets)
+    }
+
+    def traveller() -> (*skeleton/Topology/ #result) {
+        offsets:[]float64 = [
+            0.0, 0.0, 1.008,
+            0.0, 0.0, 0.124,
+            0.0, 0.0, 0.411,
+            0.0, -0.014, 0.075,
+            -0.217, 0.0, 0.2842651296829971,
+            0.0, 0.0, -0.317,
+            0.0, 0.0, -0.269,
+            0.0, 0.0, -0.141,
+            0.217, 0.0, 0.2842651296829971,
+            0.0, 0.0, -0.317,
+            0.0, 0.0, -0.269,
+            0.0, 0.0, -0.141,
+            -0.0972, 0.0, 0.0,
+            0.0, 0.0, -0.4992,
+            0.0, 0.0, -0.4992,
+            0.0, -0.1692, -0.1188,
+            0.0972, 0.0, 0.0,
+            0.0, 0.0, -0.4992,
+            0.0, 0.0, -0.4992,
+            0.0, -0.1692, -0.1188
+        ]
+        *result/ = starlight/character(offsets)
+    }
+
+    def preview([1188,21,4]float64 /movement/solo) -> () {
+        princess/:skeleton/Topology/ = starlight/princess()
+        traveller/:skeleton/Topology/ = starlight/traveller()
+        seconds:float64 = 8.125
+        first/:skeleton/Pose/ = starlight/solo(princess/, seconds, /movement/solo)
+        second/:skeleton/Pose/ = starlight/solo(traveller/, seconds, /movement/solo)
+        println("princess", first/coordinates[18], first/coordinates[19], first/coordinates[20])
+        println("traveller", second/coordinates[18], second/coordinates[19], second/coordinates[20])
+    }
+}

@@ -99,6 +99,10 @@ wave:[]uint8 = networld/fs/_read(path, 0, networld/fs/_size(path))
 
 读[主循环](3d/islands/play.kv)时，先看 `window/poll()` 怎样写入 `/device/`，再看[角色控制](3d/islands/controls.kv)怎样读取同一帧的键盘和鼠标。最后从[资源加载](3d/islands/assets.kv)跟到[镜头](../stdlib/graphics/camera.kv)与[逐帧绘制](3d/islands/draw.kv)。[游戏说明](3d/islands/)列出了设备键、模型格式和验收方法。
 
+### 按时间采样
+
+[轨迹示例](3d/animation/trajectory.kv)按任意顺序查询三维坐标。先用 `animation/validatepath` 核对时间，再用 `animation/position` 采样。第一行和最后一行给出两端切线的参考点。相邻两行的时间相同表示跳切，切换后的第一个采样点使用落点，同一时刻禁止出现第三行。
+
 ### 换角色复用动作
 
 [转身](3d/animation/skeleton.kv)把同一段动作交给三关节舞者和四关节机器人。调用者提供角色与秒数，`/movement/turn` 是函数签名声明的固定读键。任意次序采样都能得到同一姿态。
@@ -127,7 +131,9 @@ bin/kvlang call "$store" /lib/dance/perform --write=/dancer/ --write=/automaton/
 
 ### 从动作到短片
 
-[满城星火](3d/starlight/)用 KVLang 编排一段 24 秒的独舞。先验证 v9 融合前后的五组运动数据，再用 Blender 检查蓝燕落指、裙摆与发带的接触，最后渲染七个镜头。
+[星光独舞](3d/starlight/)把角色、动作与镜头分开。给 [solo](3d/starlight/solo.kv) 一副骨架和一个时刻，它读取固定的动作键并返回关节姿态。[plan](3d/starlight/plan.kv) 编排十个镜头。`python3 -B tutorial/3d/starlight/test.py` 会生成排练输入，核对 1,188 帧的六组输出。
+
+[满城星火](3d/choreography/)用 KVLang 编排一段 24 秒的独舞。先验证 v9 融合前后的五组运动数据，再用 Blender 检查蓝燕落指、裙摆与发带的接触，最后渲染七个镜头。
 
 ### 画出第一帧
 
