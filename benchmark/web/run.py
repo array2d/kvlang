@@ -12,7 +12,7 @@ DIRECTORY = Path(__file__).resolve().parent
 ROOT = DIRECTORY.parents[1]
 sys.path.insert(0, str(ROOT))
 
-from tutorial.web.test import PROGRAM, ROUTES, compile_routes, prepare, service, verify_routes
+from tutorial.webserver.test import PROGRAM, ROUTES, compile_routes, prepare, service, verify_routes
 
 
 def positive(value):
@@ -31,8 +31,8 @@ def setup(directory, lua):
     prepare(compiled)
     compile_routes(compiled)
     return {
-        "kvlang": [PROGRAM, "run", interpreter, "/lib/web/serve"],
-        "v9": [PROGRAM, "run", compiled, "/lib/web/serve"],
+        "kvlang": [PROGRAM, "run", interpreter, "/lib/webserver/serve"],
+        "v9": [PROGRAM, "run", compiled, "/lib/webserver/serve"],
         "lua": [lua, DIRECTORY / "service.lua"],
         "go": [directory / "service"],
     }

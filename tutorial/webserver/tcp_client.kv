@@ -1,4 +1,4 @@
-lib web/ {
+lib webserver/ {
     def client(*'[int64]'[]char/utf32 #arguments) -> () {
         (port:int64, valid:bool) = string/parseint64((*arguments)/0, 10)
         _assert(valid)

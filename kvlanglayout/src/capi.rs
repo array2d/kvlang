@@ -54,24 +54,24 @@ fn finish(
     }
 }
 
-#[no_mangle]
+#[cfg_attr(not(target_arch = "wasm32"), no_mangle)]
 pub extern "C" fn kvlangLayoutOpenLibrary(connection: *const c_char, space: &mut crate::ffi::Handle) -> Option<Box<Kv>> {
     let library = Kv::try_conn(cstr(connection)).ok()?;
     *space = library.handle();
     Some(Box::new(library))
 }
 
-#[no_mangle]
+#[cfg_attr(not(target_arch = "wasm32"), no_mangle)]
 pub extern "C" fn kvlangLayoutSpace(library: &Kv) -> crate::ffi::Handle {
     library.handle()
 }
 
-#[no_mangle]
+#[cfg_attr(not(target_arch = "wasm32"), no_mangle)]
 pub extern "C" fn kvlangLayoutCloseLibrary(library: Box<Kv>) {
     drop(library);
 }
 
-#[no_mangle]
+#[cfg_attr(not(target_arch = "wasm32"), no_mangle)]
 pub extern "C" fn kvlangLayoutPublishDefinition(
     library: &mut Kv,
     name: *const c_char,
@@ -145,7 +145,7 @@ fn visit_definition(
     }
 }
 
-#[no_mangle]
+#[cfg_attr(not(target_arch = "wasm32"), no_mangle)]
 pub extern "C" fn kvlangLayoutVisitSource(
     library: &Kv,
     name: *const c_char,
@@ -159,7 +159,7 @@ pub extern "C" fn kvlangLayoutVisitSource(
     visit_definition(library, name, Some((source, length)), context, emit, error, capacity)
 }
 
-#[no_mangle]
+#[cfg_attr(not(target_arch = "wasm32"), no_mangle)]
 pub extern "C" fn kvlangLayoutVisitFunction(
     library: &Kv,
     name: *const c_char,
@@ -171,7 +171,7 @@ pub extern "C" fn kvlangLayoutVisitFunction(
     visit_definition(library, name, None, context, emit, error, capacity)
 }
 
-#[no_mangle]
+#[cfg_attr(not(target_arch = "wasm32"), no_mangle)]
 pub extern "C" fn kvlangLayoutFile(
     path: *const c_char,
     dsn: *const c_char,
@@ -188,7 +188,7 @@ pub extern "C" fn kvlangLayoutFile(
     finish(r, entry_out, entry_cap, err_out, err_cap)
 }
 
-#[no_mangle]
+#[cfg_attr(not(target_arch = "wasm32"), no_mangle)]
 pub extern "C" fn kvlangLayoutCode(
     src: *const c_char,
     dsn: *const c_char,
@@ -202,6 +202,7 @@ pub extern "C" fn kvlangLayoutCode(
     finish(r, entry_out, entry_cap, err_out, err_cap)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 #[no_mangle]
 pub(crate) unsafe extern "C" fn kvlangLayoutIntoLibrary(
     library: &mut Kv,
@@ -223,7 +224,7 @@ pub(crate) unsafe extern "C" fn kvlangLayoutIntoLibrary(
     finish(result, entry, entry_capacity, error, capacity)
 }
 
-#[no_mangle]
+#[cfg_attr(not(target_arch = "wasm32"), no_mangle)]
 pub extern "C" fn kvlangLayoutVet(src: *const c_char, err_out: *mut c_char, err_cap: u32) -> i32 {
     let src = cstr(src).to_string();
     match catch_unwind(|| vet(&src)) {
@@ -239,7 +240,7 @@ pub extern "C" fn kvlangLayoutVet(src: *const c_char, err_out: *mut c_char, err_
     }
 }
 
-#[no_mangle]
+#[cfg_attr(not(target_arch = "wasm32"), no_mangle)]
 pub extern "C" fn kvlangLayoutFormat(
     src: *const c_char,
     out: *mut c_char,
@@ -264,7 +265,7 @@ pub extern "C" fn kvlangLayoutFormat(
     }
 }
 
-#[no_mangle]
+#[cfg_attr(not(target_arch = "wasm32"), no_mangle)]
 pub extern "C" fn kvlangLayoutPrintlib(
     lib: *const c_char,
     dsn: *const c_char,
@@ -295,7 +296,7 @@ pub extern "C" fn kvlangLayoutPrintlib(
     }
 }
 
-#[no_mangle]
+#[cfg_attr(not(target_arch = "wasm32"), no_mangle)]
 pub extern "C" fn kvlangLayoutPrintstack(
     vid: u64,
     dsn: *const c_char,
@@ -335,7 +336,7 @@ pub struct kvlangKindexpr {
     pub kind: [u8; 64],
 }
 
-#[no_mangle]
+#[cfg_attr(not(target_arch = "wasm32"), no_mangle)]
 pub unsafe extern "C" fn kvlangKindexprParse(
     langtype: *const c_char,
     out: *mut kvlangKindexpr,
@@ -389,7 +390,7 @@ fn parse_kindexpr(s: &str) -> Option<kvlangKindexpr> {
     Some(out)
 }
 
-#[no_mangle]
+#[cfg_attr(not(target_arch = "wasm32"), no_mangle)]
 pub extern "C" fn kvlangLayoutDefineRwkernel(
     dsn: *const c_char,
     opcode: *const c_char,
@@ -564,7 +565,7 @@ pub unsafe extern "C" fn kvlangLayoutAcceptsRead(
 
 type ParentVisitor = extern "C" fn(*mut std::ffi::c_void, *const u8, usize, *const u8, usize) -> bool;
 
-#[no_mangle]
+#[cfg_attr(not(target_arch = "wasm32"), no_mangle)]
 pub extern "C" fn kvlangLayoutReadConstraint(
     library: &Kv, declared: *const c_char, actual: *const c_char, required: &mut u64,
     context: *mut std::ffi::c_void, visit: ParentVisitor,

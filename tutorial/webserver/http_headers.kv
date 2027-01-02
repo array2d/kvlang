@@ -1,4 +1,4 @@
-lib web/ {
+lib webserver/ {
     def headers() -> () {
         server:int64 = http/listen("127.0.0.1", 0)
         (address:[]char/utf32, port:int64) = net/localaddress(server)

@@ -1,0 +1,15 @@
+lib page/ {
+    def mount() -> (/lib/browser/document/, int64 /lib/browser/state/count) on wasm32 {
+        /lib/browser/state/count = 0
+        /lib/browser/document/ = browser/dom/_create("root", "output", "count")
+        /lib/browser/document/ = browser/dom/_number("count", /lib/browser/state/count)
+        /lib/browser/document/ = browser/dom/_create("root", "button", "add")
+        /lib/browser/document/ = browser/dom/_text("add", "+1")
+        /lib/browser/document/ = browser/dom/_listen("add", "click", "page/increment", 1)
+    }
+
+    def increment(*int64 #step) -> (/lib/browser/document/, int64 /lib/browser/state/count) on wasm32 {
+        /lib/browser/state/count = /lib/browser/state/count + *step
+        /lib/browser/document/ = browser/dom/_number("count", /lib/browser/state/count)
+    }
+}

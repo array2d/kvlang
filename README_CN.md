@@ -252,7 +252,8 @@ def score(*int64 #value, *int64 #scale, *int64 #bias) -> (*int64 #result) {
 ## 应用场景
 
 - [**控制台与命令行脚本**](tutorial/console/) 用八个小程序演示交互输入、文本与二进制管道、词频统计、文件检查和子进程，分别验证标准输出、标准错误和退出码。
-- [**Web 服务**](tutorial/web/http_service.kv)用 KVLang 决定路由、状态码和响应内容。v9 将路径和方法判断融合到同一个读写码。[与 Lua、Go 对比](benchmark/web/)。
+- [**浏览器**](tutorial/web/01-counter.kv)用 `on wasm32` 函数创建页面、绑定点击事件和更新计数。在[教程 Playground](tutorial/README.md#浏览器) 中选择 `vid`，暂停和恢复该线程，查看右侧的 KVSpace。
+- [**Web 服务**](tutorial/webserver/http_service.kv)用 KVLang 决定路由、状态码和响应内容。v9 将路径和方法判断融合到同一个读写码。[与 Lua、Go 对比](benchmark/web/)。
 - [**三叶结群岛**](tutorial/3d/islands/)是一款第三人称游戏。用键盘和鼠标操控骑士，收集三枚三叶结。[游戏主循环](tutorial/3d/islands/play.kv)每帧从 KVSpace 读取一次设备快照。可以先看[试玩录像](site/public/tutorial/3d/islands.mp4)，也可以设置 `KVSPACE_SRC` 后执行 `make play-knot-isles`。
 - [**安道尔公主 · 星光独舞**](tutorial/3d/starlight/)用[同一段舞蹈](tutorial/3d/starlight/solo.kv)驱动不同骨架。KVLang [编排十个镜头](tutorial/3d/starlight/plan.kv)，Blender 渲染画面。[观看 19.8 秒短片](site/public/tutorial/3d/starlight.mp4)。
 - [**三维图形**](tutorial/3d/)把颜色和深度写入 KVSpace。安装 Pillow 后运行 `python3 -B tutorial/3d/test.py --output-directory ./build/frames`，可绘制三幅图，逐像素比较两种着色方式并验证跨进程恢复。启用 CUDA 的 NVIDIA 环境可加 `--cuda` 对比两种网格生成方式。
@@ -604,7 +605,7 @@ def test() -> () {
 
 ## Tutorial
 
-[教程索引](tutorial/README.md) 包括[八个控制台程序](tutorial/console/)、[五个网络程序](tutorial/web/)、[三维图形与动画](tutorial/3d/)、[271 份 CPU 文件](tutorial/cpu/)和[四个 CUDA 示例](tutorial/cuda/)。另有 21 份[待修复用例](tutorial/pending/)，可用 `tutorial/test.py --pending --kvspace=shm:///tmp/tutorial` 单独复测。可以先看[循环](tutorial/cpu/03-control/while.kv)、[原键就地更新](tutorial/cpu/12-struct/09-ptr-param-mutate.kv)和[快乐数](tutorial/cpu/08-leetcode/202_happy_number.kv)。[LeetCode](tutorial/cpu/08-leetcode/) 的 88 份题解单独成组。
+[教程索引](tutorial/README.md) 包括[八个控制台程序](tutorial/console/)、[三个浏览器示例](tutorial/web/)、[五个 Web 服务示例](tutorial/webserver/)、[三维图形与动画](tutorial/3d/)、[271 份 CPU 文件](tutorial/cpu/)和[四个 CUDA 示例](tutorial/cuda/)。另有 21 份[待修复用例](tutorial/pending/)，可用 `tutorial/test.py --pending --kvspace=shm:///tmp/tutorial` 单独复测。可以先看[循环](tutorial/cpu/03-control/while.kv)、[原键就地更新](tutorial/cpu/12-struct/09-ptr-param-mutate.kv)和[快乐数](tutorial/cpu/08-leetcode/202_happy_number.kv)。[LeetCode](tutorial/cpu/08-leetcode/) 的 88 份题解单独成组。
 
 构建 KVLang 后可单独验证一道题。
 

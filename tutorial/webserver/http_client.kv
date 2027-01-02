@@ -1,4 +1,4 @@
-lib web/ {
+lib webserver/ {
     def fetch(*'[int64]'[]char/utf32 #arguments) -> () {
         response/:http/Response/ = http/get((*arguments)/0)
         println(response/status, response/successful)

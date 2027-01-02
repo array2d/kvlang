@@ -8,6 +8,13 @@ on:
       - "README_CN.md"
       - "site/**"
       - "tutorial/**"
+      - "Makefile"
+      - "deps.json"
+      - "tool/webassembly/**"
+      - "kvlanglayout/**"
+      - "rwkernellayout/**"
+      - "rwkernel/**"
+      - "runtimec3/**"
       - "extensions/kvlang/package.json"
       - "stdlib/**"
       - "benchmark/results/**"
@@ -33,11 +40,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+      - run: rustup target add wasm32-wasip1
       - name: 构建站点
         working-directory: site
         run: |
           npm ci
           npm run build
+      - name: 验证浏览器教程
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install playwright
+          .venv/bin/python tutorial/web/test.py
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site/dist

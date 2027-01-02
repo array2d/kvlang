@@ -66,6 +66,8 @@ function renderDirectory(members: Example[], selected: Example) {
   }
 }
 
+let visible: Example | undefined;
+
 function render() {
   const query = search.value.trim().toLowerCase();
   clear.hidden = !search.value;
@@ -92,6 +94,7 @@ function render() {
   document.getElementById("empty")!.hidden = !!matches.length;
   if (!selected) {
     directory.replaceChildren();
+    visible = undefined;
     clearPreview();
     return;
   }
@@ -99,9 +102,12 @@ function render() {
   renderDirectory(members, selected);
   title.textContent = selected.path;
   github.href = github.dataset.root + selected.encoded;
-  source.innerHTML = highlightKv(selected.source, true);
-  source.scrollTo(0, 0);
-  showPreview(selected);
+  if (selected !== visible) {
+    visible = selected;
+    source.innerHTML = highlightKv(selected.source, true);
+    source.scrollTo(0, 0);
+    showPreview(selected);
+  }
   const index = members.indexOf(selected);
   document.getElementById("position")!.textContent = (index + 1) + " / " + members.length;
   for (const [id, step] of [["previous", -1], ["next", 1]] as const) {

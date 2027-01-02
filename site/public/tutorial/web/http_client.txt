@@ -1,3 +1,0 @@
-$ kvlang run "$store" /lib/web/fetch http://127.0.0.1:51088/health
-200 true
-ok

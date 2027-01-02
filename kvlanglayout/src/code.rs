@@ -20,8 +20,13 @@ pub fn init_dirs(kv: &mut Kv) -> Result<(), String> {
 }
 
 pub fn compile(kv: &mut Kv, src: &str) -> Result<Vec<String>, String> {
+    compile_with(kv, src, |_| Ok(()))
+}
+
+pub fn compile_with(kv: &mut Kv, src: &str, validate: impl FnOnce(&ast::File) -> Result<(), String>) -> Result<Vec<String>, String> {
     let checked = analyze_file(src, Some(kv))?;
     let file = &checked.file;
+    validate(file)?;
 
     let mut inits: Vec<String> = Vec::new();
     for declaration in &file.types {
@@ -95,7 +100,7 @@ pub enum StoreCallee {
     DefRwkernel(FuncSig),
 }
 
-fn store_callee(kv: &Kv, op: &str) -> Option<StoreCallee> {
+pub fn store_callee(kv: &Kv, op: &str) -> Option<StoreCallee> {
     let name = op.strip_prefix("/lib/").unwrap_or(op);
     if name.is_empty() {
         return None;
