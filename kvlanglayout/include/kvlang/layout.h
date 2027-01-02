@@ -14,8 +14,14 @@ enum {
     KVLANG_PARAMETER_READ_WRITE = 2,
     KVLANG_PARAMETER_POINTER = 4,
     KVLANG_PARAMETER_REQUIRED_READ = 8,
+    KVLANG_PARAMETER_VARIADIC_INPUT = 16,
+    KVLANG_PARAMETER_WRITTEN_FIRST = KVLANG_PARAMETER_READ_WRITE | 16,
     KVLANG_PARAMETER_CONDITIONAL_WRITE = 128
 };
+
+static inline int kvlangParameterReadsEntry(uint8_t flags) {
+    return (flags & KVLANG_PARAMETER_WRITTEN_FIRST) == KVLANG_PARAMETER_READ_WRITE;
+}
 
 typedef struct LayoutLibrary LayoutLibrary;
 typedef void (*KVLangSourceVisitor)(void *context, uint32_t row, int32_t column,

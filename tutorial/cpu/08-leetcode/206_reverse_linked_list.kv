@@ -35,6 +35,6 @@ def show(*List/ #list, *int64 #head) -> () {
 def test() -> () {
 	list/:List/ = {values/={0,1,2,3,4,5}, next/={0,2,3,4,5,0}}
 	head:int64 = 1
-	(list/, head) = reverse()
+	reverse() -> (list/, head)
 	show(list/, head)
 }

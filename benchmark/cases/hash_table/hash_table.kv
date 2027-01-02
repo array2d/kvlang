@@ -32,7 +32,7 @@ def test() -> () {
 		ex:bool = h/{key} != None
 		if (ex) {
 			v:int64 = h/{key}
-			(hits, sum) = record_hit(v)
+			record_hit(v) -> (hits, sum)
 		}
 		i = next_index
 	}

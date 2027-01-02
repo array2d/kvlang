@@ -42,7 +42,7 @@ def test() -> () {
 	while (q < n) {
 		idx:int64 = bsearch(arr/, n, q)
 		if (idx != -1) {
-			(found, sum) = record_match(idx)
+			record_match(idx) -> (found, sum)
 		}
 		q = q + 1
 	}

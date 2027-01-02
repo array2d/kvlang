@@ -24,6 +24,6 @@ println("v=", value)
 text:[]char/utf32 = "/tmp/plk/data"
 println("s=", text)
 /tmp/plm/:'[]char/utf32'int64 = {}
-/tmp/plm/ = update("a")
+update("a") -> (/tmp/plm/)
 result:int64 = /tmp/plm/a
 println("via-abs=", result)

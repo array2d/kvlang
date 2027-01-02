@@ -133,6 +133,171 @@ def either(*bool #test, *int64 #n) -> (*int64 #out) {
 }
 
 #[test]
+fn initializing_scalar_outputs_requires_a_proof_across_calls() {
+    let definitions = "
+def first(*int64 #x) -> (*int64 #out) {
+    *out = *x
+    *out = *out + 1
+}
+def relay(*int64 #x) -> (*int64 #out) { first(*x) -> (*out) }
+def adjust(*int64 #x) -> (*int64 #out) { *out = *out + *x }
+def conditional(*bool #enabled) -> (*int64 #out) {
+    if (*enabled) { *out = 1 }
+}
+def both(*bool #enabled) -> (*int64 #out) {
+    if (*enabled) { *out = 1 } else { *out = 2 }
+    *out = *out + 1
+}
+def mixed(*bool #enabled) -> (*int64 #out) {
+    if (*enabled) { *out = 1 } else { *out = *out + 1 }
+}
+def optional_result() -> (optional *int64 #out) {
+    if (!isnullptr(out)) { *out = 7 }
+}";
+    for stored in [true, false] {
+        let (_store, mut library) = fresh_kv();
+        if stored { compile(&mut library, definitions).unwrap(); }
+        let prefix = if stored { "" } else { definitions };
+        let valid = format!("{prefix}
+def valid(*bool #flag) -> () {{
+    relay(1) -> (n:int64)
+    adjust(2) -> (n)
+    n = conditional(*flag)
+    both(*flag) -> (x:int64)
+    y:int64 = optional_result()
+    _ = optional_result()
+    if (true) {{ seeded:int64 = 1 }}
+    adjust(1) -> (seeded)
+    println(first(n), x, y, seeded)
+}}");
+        compile(&mut library, &valid).unwrap();
+        for name in ["first", "relay", "adjust", "both"] {
+            let key = format!("/lib/{name}/.param/@[2]int32:0,1");
+            let parameter = kvkind::def_param_full(&library.get_one(&key)).unwrap();
+            let effect = parameter.effect.unwrap();
+            assert_eq!(effect.marker(), "RW");
+            assert_eq!(effect.initializes(), name != "adjust", "{name}");
+            assert_eq!(parameter.ty, "int64");
+        }
+        for statement in [
+            "adjust(2) -> (n:int64)",
+            "n:int64 = conditional(*flag)",
+            "mixed(*flag) -> (n:int64)",
+            "if (*flag) { n:int64 = 1 }\nadjust(2) -> (n)",
+            "if (false) { n:int64 = 1 }\nadjust(2) -> (n)",
+            "while (*flag) { n:int64 = 1 }\nadjust(2) -> (n)",
+        ] {
+            let bad = format!("{prefix}\ndef bad(*bool #flag) -> () {{\n{statement}\n}}");
+            let error = compile(&mut library, &bad).unwrap_err();
+            assert!(error.contains("不能初始化局部标量"), "{statement}: {error}");
+            assert!(library.get_one("/lib/bad/.src").is_empty());
+        }
+        for statement in ["println(adjust(2))", "n:int64 = 1 + conditional(*flag)"] {
+            let bad = format!("{prefix}\ndef bad(*bool #flag) -> () {{\n{statement}\n}}");
+            let error = compile(&mut library, &bad).unwrap_err();
+            assert!(error.contains("不能独立产生值"), "{statement}: {error}");
+        }
+    }
+}
+
+#[test]
+fn readable_optional_output_selects_the_entire_binding_even_when_omitted() {
+    let (_store, mut library) = fresh_kv();
+    compile(&mut library, "
+def next(*int64 #n) -> (*int64 #value) { *value = *n + 1 }
+def update(*int64 #n) -> (*int64 #value, optional *int64 #sum) {
+    *value = next(*n)
+    if (!isnullptr(sum)) { *sum = *sum + *n }
+}
+def notify() -> () {}
+def caller() -> () {
+    initial:int64 = next(6)
+    update(initial) -> (result:int64, _)
+    notify()
+}").unwrap();
+    library.del("/lib/caller/.src").unwrap();
+    let dump = printlib(&mut library, "/lib/caller");
+    for statement in ["initial:int64 = next(6)", "update(initial) -> (result:int64, _)", "notify()"] {
+        assert!(dump.contains(statement), "{statement}: {dump}");
+    }
+    for (line, suggestion) in [
+        ("(value:int64, _) = update(next(6))", "写参 2 可读，请写 update(next(6)) -> (value:int64, _)"),
+        ("value:int64 = notify()", "没有写参，请写 notify()"),
+        ("next(6)", "写参全部只写，请在 = 左侧列出全部写实参"),
+        ("update(6)", "写参 2 可读，请在 -> 后用括号列出全部写实参"),
+        ("update(6) -> (value:int64)", "需要 2 个写实参，实际 1 个"),
+        ("next(6) -> (value:int64)", "写参全部只写，请写 value:int64 = next(6)"),
+    ] {
+        let error = compile(&mut library, &format!("def invalid() -> () {{ {line} }}")).unwrap_err();
+        assert!(error.contains(suggestion), "{line}: {error}");
+    }
+}
+
+#[test]
+fn stack_instruction_names_are_reserved_before_checking_call_bindings() {
+    let (_store, mut library) = fresh_kv();
+    for (name, statement) in [
+        ("vthread/abskey", "n:int64 = vthread/abskey()"),
+        ("xvalue/setlangtype", "n:int64 = xvalue/setlangtype()"),
+    ] {
+        let source = format!("def {name}() -> (*int64 #value) {{ *value = 3 }}\ndef caller() -> () {{ {statement} }}");
+        let error = compile(&mut library, &source).unwrap_err();
+        assert!(error.contains(name) && error.contains("保留名称"), "{error}");
+    }
+    compile(&mut library, "
+lib ndarray/ { def at() -> (*int64 #value) { *value = *value + 1 } }
+def caller() -> () {
+    n:int64 = 3
+    ndarray/at() -> (n)
+}").unwrap();
+}
+
+#[test]
+fn binding_suggestions_preserve_dynamic_keys_before_lowering() {
+    let (_store, mut library) = fresh_kv();
+    support::load_signatures(&mut library, &["map/_new", "kvlang/_resolvekey", "_copy"]);
+    compile(&mut library, "def add(*int64 #change) -> (*int64 #sum) { *sum = *sum + *change }").unwrap();
+    let program = |statement: &str| format!("def caller() -> () {{
+    members/:'[int64]'int64 = {{}}
+    members/1 = 3
+    position:int64 = 1
+    total:int64 = 4
+    {statement}
+}}");
+    for (incorrect, correct) in [
+        ("members/{position} = add(2)", "add(2) -> (members/{position})"),
+        ("total = add(members/{position})", "add(members/{position}) -> (total)"),
+        ("vthread/_abskey(members/{position}) -> (p:*int64)", "p:*int64 = vthread/_abskey(members/{position})"),
+    ] {
+        let diagnostic = compile(&mut library, &program(incorrect)).unwrap_err();
+        assert!(diagnostic.contains(&format!("请写 {correct}")), "{diagnostic}");
+        compile(&mut library, &program(correct)).unwrap();
+    }
+}
+
+#[test]
+fn native_outputs_only_initialize_with_a_write_guarantee() {
+    for marker in ["W", "w", "rw", "rW", "Rw", "RW"] {
+        let (_store, mut library) = fresh_kv();
+        support::declare(&mut library, &format!("def _update() -> ({marker} int64 #out)"));
+        let binding = |name: &str| if marker.len() == 1 {
+            format!("{name} = _update()")
+        } else {
+            format!("_update() -> ({name})")
+        };
+        let existing = format!("def existing() -> () {{ n:int64 = 0\n{} }}", binding("n"));
+        compile(&mut library, &existing).unwrap();
+        let fresh = format!("def fresh() -> () {{ {} }}", binding("n:int64"));
+        let result = compile(&mut library, &fresh);
+        assert_eq!(result.is_ok(), marker == "W", "{marker}: {result:?}");
+        let wrong = if marker.len() == 1 { "_update() -> (n)" } else { "n = _update()" };
+        let invalid = format!("def bad() -> () {{ n:int64 = 0\n{wrong} }}");
+        let diagnostic = compile(&mut library, &invalid).unwrap_err();
+        assert!(diagnostic.contains("写参") && diagnostic.contains("_update"), "{diagnostic}");
+    }
+}
+
+#[test]
 fn one_element_is_a_write_to_the_array_key() {
     let (_store, mut library) = fresh_kv();
     compile(
@@ -274,14 +439,14 @@ fn kernel_effects_and_forwarding_cross_files() {
     let (_store, mut library) = fresh_kv();
     support::declare(&mut library, "def _change(int64 #delta) -> (Rw int64 #total)");
     let source = "
-def relay(*int64 #d) -> (*int64 #out) { *out = inner(*d) }
-def inner(*int64 #d) -> (*int64 #out) { *out = _change(*d) }";
+def relay(*int64 #d) -> (*int64 #out) { inner(*d) -> (*out) }
+def inner(*int64 #d) -> (*int64 #out) { _change(*d) -> (*out) }";
     compile(&mut library, source).unwrap();
-    compile(&mut library, "def outer(*int64 #d) -> (*int64 #out) { *out = relay(*d) }").unwrap();
+    compile(&mut library, "def outer(*int64 #d) -> (*int64 #out) { relay(*d) -> (*out) }").unwrap();
     for name in ["_change", "inner", "relay", "outer"] {
         assert_eq!(markers(&mut library, name, &[-1, 1]), ["r", "Rw"], "{name}");
     }
-    let invalid = "def require(*int64 #d) -> (RW *int64 #out) { *out = outer(*d) }";
+    let invalid = "def require(*int64 #d) -> (RW *int64 #out) { outer(*d) -> (*out) }";
     assert!(vet_with_store(&mut library, invalid).unwrap_err().contains("推导为 Rw"));
 }
 
@@ -326,14 +491,14 @@ fn fixed_paths_keep_parameter_positions_across_units() {
     let definition = "def kvlang/_layout(R []char/utf32 #source) -> (rw /lib/, []char/utf32 #result)";
     support::declare(&mut library, definition);
     let install = "def install(*[]char/utf32 #source) -> (/lib/, *[]char/utf32 #result) {
-        (/lib/, *result) = kvlang/_layout(*source)
+        kvlang/_layout(*source) -> (/lib/, *result)
     }";
     let formatted = format(install).unwrap();
     assert!(formatted.contains("(/lib/, *[]char/utf32 #result)"));
     assert_eq!(format(&formatted).unwrap(), formatted);
     compile(&mut library, &formatted).unwrap();
     let caller = "def caller() -> (/lib/) {
-        (/lib/, result:[]char/utf32) = install(\"def sample() -> () {}\")
+        install(\"def sample() -> () {}\") -> (/lib/, result:[]char/utf32)
     }";
     compile(&mut library, caller).unwrap();
     for name in ["kvlang/_layout", "install", "caller"] {
@@ -354,9 +519,9 @@ fn fixed_paths_keep_parameter_positions_across_units() {
         caller.replace("/lib/", "/other/"),
         caller.replace("(/lib/, result", "(_, result"),
         caller.replace("(/lib/, result", "(\"/lib/\", result"),
-        caller.replace("(/lib/, result:[]char/utf32)", "result:[]char/utf32"),
+        caller.replace("(/lib/, result:[]char/utf32)", "(result:[]char/utf32)"),
         caller.replace("() -> (/lib/)", "() -> (W /lib/)"),
-        caller.replace("(/lib/, result", "/lib/extra:int64 = 1\n(/lib/, result"),
+        caller.replace("install(", "/lib/extra:int64 = 1\ninstall("),
         install.replace("/lib/", "/other/"),
     ] {
         assert!(vet_with_store(&mut library, &invalid).is_err(), "{invalid}");
@@ -456,15 +621,15 @@ def bump(*int64 #d) -> (*/lib/Counter/ #p) {
     support::declare(&mut kv, NATIVE_ACC);
     let delegate_src = concat!(
         "def wrap_acc(*int64 #d) -> (*int64 #acc) {\n",
-        "    *acc = _native_acc(*d)\n",
+        "    _native_acc(*d) -> (*acc)\n",
         "}\n",
         "def local_caller() -> () {\n",
         "    v:int64 = 10\n",
-        "    v = wrap_acc(5)\n",
+        "    wrap_acc(5) -> (v)\n",
         "}\n",
         "lib global_caller/ {\n",
         "    /tmp/read_write_global_target = 10\n",
-        "    /tmp/read_write_global_target = wrap_acc(5)\n",
+        "    wrap_acc(5) -> (/tmp/read_write_global_target)\n",
         "}\n",
     );
     compile(&mut kv, delegate_src).unwrap();
@@ -527,7 +692,7 @@ fn crash_resume_distinguishes_scalar_expressions_from_read_write_calls() {
         "def add_to(*int64 #d) -> (*int64 #acc) {\n\t*acc = *acc + *d\n}\n",
         "def set0() -> (*[]int64 #acc) {\n\t(*acc)[0] = 9\n}\n",
         "def outer() -> (*[]int64 #x) {\n\t*x = set0()\n}\n",
-        "def wrap_acc(*int64 #d) -> (*int64 #acc) {\n\t*acc = _native_acc(*d)\n}\n",
+        "def wrap_acc(*int64 #d) -> (*int64 #acc) {\n\t_native_acc(*d) -> (*acc)\n}\n",
     );
     assert_eq!(
         verdicts(src, &["add_to", "set0", "outer", "wrap_acc"]),
@@ -544,8 +709,8 @@ fn crash_resume_distinguishes_scalar_expressions_from_read_write_calls() {
 fn crash_resume_callers_of_a_reading_callee() {
     let src = concat!(
         "def add_to(*int64 #d) -> (*int64 #acc) {\n\t*acc = *acc + *d\n}\n",
-        "def local_caller() -> () {\n\tv:int64 = 10\n\tv = add_to(5)\n}\n",
-        "lib global_caller/ {\n\t/tmp/g = 10\n\t/tmp/g = add_to(5)\n}\n",
+        "def local_caller() -> () {\n\tv:int64 = 10\n\tadd_to(5) -> (v)\n}\n",
+        "lib global_caller/ {\n\t/tmp/g = 10\n\tadd_to(5) -> (/tmp/g)\n}\n",
     );
     assert_eq!(
         verdicts(src, &["local_caller", "global_caller/init"]),
@@ -557,9 +722,9 @@ fn crash_resume_callers_of_a_reading_callee() {
 fn crash_resume_plain_unresolved_and_read_write_read() {
     let src = concat!(
         "def plain(*int64 #a) -> (*int64 #r) {\n\tb:int64 = *a + 1\n\t*r = b\n}\n",
-        "def unres() -> () {\n\tv:int64 = 0\n\tv = ext/_f(1)\n}\n",
+        "def unres() -> () {\n\tv:int64 = 0\n\text/_f(1)\n}\n",
         "def bump() -> (*int64 #acc) {\n\t*acc = *acc + 1\n}\n",
-        "def user() -> () {\n\tv:int64 = 3\n\tv = bump()\n\tprintln(v)\n}\n",
+        "def user() -> () {\n\tv:int64 = 3\n\tbump() -> (v)\n\tprintln(v)\n}\n",
     );
     assert_eq!(
         verdicts(src, &["plain", "unres", "user"]),
@@ -591,9 +756,9 @@ fn crash_resume_read_then_overwrite_and_join() {
 #[test]
 fn crash_resume_anchor_regressions() {
     let src = concat!(
-        "def g1() -> () {\n\ts:int64 = 1\n\tt:int64 = s\n\ts = 100\n\ts = _native_acc(t)\n}\n",
-        "lib g2b/ {\n\ts:int64 = 0\n\tu:int64 = /tmp/g\n\tv:int64 = u\n\t/tmp/g = 7\n\ts = _native_acc(v)\n}\n",
-        "def g4() -> () {\n\ti:int64 = 0\n\ts:int64 = 0\n\twhile (i < 3) {\n\t\ts = _native_acc(i)\n\t\ti = i + 1\n\t}\n}\n",
+        "def g1() -> () {\n\ts:int64 = 1\n\tt:int64 = s\n\ts = 100\n\t_native_acc(t) -> (s)\n}\n",
+        "lib g2b/ {\n\ts:int64 = 0\n\tu:int64 = /tmp/g\n\tv:int64 = u\n\t/tmp/g = 7\n\t_native_acc(v) -> (s)\n}\n",
+        "def g4() -> () {\n\ti:int64 = 0\n\ts:int64 = 0\n\twhile (i < 3) {\n\t\t_native_acc(i) -> (s)\n\t\ti = i + 1\n\t}\n}\n",
         "def g5() -> () {\n\ti:int64 = 0\n\ta:[]int64 = [1, 2, 3]\n\twhile (i < 3) {\n\t\ta[0] = a[0] + i\n\t\ti = i + 1\n\t}\n}\n",
     );
     assert_eq!(
@@ -616,16 +781,16 @@ fn store_resident_callees_are_resolved() {
         "lib mp/ {\n\tdef add_to(*int64 #d) -> (*int64 #acc) {\n\t\t*acc = *acc + *d\n\t}\n}\n",
     )
     .unwrap();
-    let h = "lib other/ {\n\tdef h(*int64 #d) -> (RW *int64 #acc) {\n\t\t*acc = mp/_native_acc(*d)\n\t}\n}\n";
+    let h = "lib other/ {\n\tdef h(*int64 #d) -> (RW *int64 #acc) {\n\t\tmp/_native_acc(*d) -> (*acc)\n\t}\n}\n";
     assert!(!passes(h), "without the store the callee mark is unknown");
     vet_with_store(&mut kv, h).unwrap();
     compile(
         &mut kv,
         concat!(
             "lib other/ {\n",
-            "\tdef g() -> () {\n\t\tv:int64 = 1\n\t\tv = mp/_native_acc(5)\n\t}\n",
-            "\tdef h(*int64 #d) -> (*int64 #acc) {\n\t\t*acc = mp/_native_acc(*d)\n\t}\n",
-            "\tdef k(*int64 #d) -> (*int64 #x) {\n\t\t*x = mp/add_to(*d)\n\t}\n",
+            "\tdef g() -> () {\n\t\tv:int64 = 1\n\t\tmp/_native_acc(5) -> (v)\n\t}\n",
+            "\tdef h(*int64 #d) -> (*int64 #acc) {\n\t\tmp/_native_acc(*d) -> (*acc)\n\t}\n",
+            "\tdef k(*int64 #d) -> (*int64 #x) {\n\t\tmp/add_to(*d) -> (*x)\n\t}\n",
             "}\n",
         ),
     )
@@ -727,6 +892,6 @@ fn duplicate_definitions_cannot_replace_read_write_permissions() {
 fn declared_kernel_read_write_mark_applies_to_add() {
     let (_store, mut kv) = fresh_kv();
     support::declare(&mut kv, "def _add(int64 #a, int64 #b) -> (RW int64 #acc)");
-    let src = "def f(*int64 #x) -> (*int64 #r) {\n\t*r = _add(*x, 1)\n}\n";
+    let src = "def f(*int64 #x) -> (*int64 #r) {\n\t_add(*x, 1) -> (*r)\n}\n";
     vet_with_store(&mut kv, src).unwrap();
 }

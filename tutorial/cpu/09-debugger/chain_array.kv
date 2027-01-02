@@ -15,7 +15,7 @@ def f2() -> (*[]int64 #a, *int64 #s) {
 }
 
 def f1() -> (*int64 #s) {
-	(values:[]int64, *s) = f2()     // 接收 s，丢弃数组
+	f2() -> (values:[]int64, *s)     // 接收 s，丢弃数组
 }
 
 def test() -> () {

@@ -40,12 +40,12 @@ def test() -> () {
 	matrix:[2,2]int64 = [1, 2, 3, 4]
 	inspect(matrix)
 	x:uint8 = 56
-	x:float8/e4m3 = xvalue/_setlangtype()
+	xvalue/_setlangtype() -> (x:float8/e4m3)
 	encoded:float8/e4m3 = _copy(x)
 	byte_width(encoded)
 	bits:int64 = 4607182418800017408
-	bits:float64 = xvalue/_setlangtype()
+	xvalue/_setlangtype() -> (bits:float64)
 	println(bits)
-	bits:int64 = xvalue/_setlangtype()
+	xvalue/_setlangtype() -> (bits:int64)
 	println(bits)
 }

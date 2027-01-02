@@ -64,7 +64,7 @@ lib ndarray/ {
 	}
 	def flatten() -> (*[+]int64 #arr) {
 		count:int64 = ndarray/_numel(*arr)
-		*arr = ndarray/_reshape(count)
+		ndarray/_reshape(count) -> (*arr)
 	}
 
 

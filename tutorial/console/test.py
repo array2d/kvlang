@@ -31,8 +31,8 @@ def prepare(store):
     layout("/dev/stdin", b"""
 def parse_arguments(*'[int64]'[]char/utf32 #arguments) -> (*uint8 #exitcode) {
     definitions/:'[int64]'[]char/utf32 = {"--label=", "--quiet"}
-    (options/:'[int64]'[]char/utf32, positional/:'[int64]'[]char/utf32,
-        diagnostic:[]char/utf32) = arguments/parse(*arguments/, definitions/)
+    arguments/parse(*arguments/, definitions/) -> (options/:'[int64]'[]char/utf32, positional/:'[int64]'[]char/utf32,
+        diagnostic:[]char/utf32)
     if (!string/empty(diagnostic)) {
         stdio/printerrorln(diagnostic)
         *exitcode = 2
@@ -53,7 +53,7 @@ def text_positions() -> () {
         (text:[]char/utf32, hasline:bool) = readline()
         if (!hasline) { break }
         previous:int64 = textindex/find(index/, text)
-        (index/, position:int64, inserted:bool) = textindex/insert(text)
+        textindex/insert(text) -> (index/, position:int64, inserted:bool)
         println(previous, position, inserted, textindex/find(index/, text), index/count, index/texts/{position})
     }
 }

@@ -26,10 +26,10 @@ def test() -> () {
 	c:[]int64 = [10, 40, 5, 15, 20]
 	println("eq=", ndarray/eq(a, c), ndarray/eq(a, b))
 	println("sorted_before=", ndarray/is_sorted(b))
-	s:[]int64 = ndarray/sort(b)
+	ndarray/sort(b) -> (s:[]int64)
 	println("sorted_after=", ndarray/is_sorted(s))
 	println("sorted_elems=", s[0], s[1], s[2], s[3], s[4], s[5])
-	u:[]int64 = ndarray/sort(a)
+	ndarray/sort(a) -> (u:[]int64)
 	println("bsearch=", ndarray/binary_search(u, 20), ndarray/binary_search(u, 99))
 	rev:[]int64 = ndarray/reverse(u)
 	println("rev_ends=", ndarray/first(rev), ndarray/last(rev))

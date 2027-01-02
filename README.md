@@ -367,25 +367,28 @@ A named parameter starts with its type, followed by `#name`. For a parameter dec
 
 ```kv
 lib main/ {
-    def add(*int64 #a, *int64 #b) -> (*int64 #c) {
+    def add(
+        *int64 #a, *int64 #b
+    ) -> (*int64 #c) {
         *c = *a + *b
     }
 
-    def add_to(*int64 #delta) -> (*int64 #total) {
+    def add_to(
+        *int64 #delta
+    ) -> (*int64 #total) {
         *total = *total + *delta
     }
+}
+
+def test() -> () {
+    total:int64 = main/add(7, 3)
+    main/add_to(5) -> (total)
+    println(total)
 }
 ```
 
 - **Write only.** `add` reads both inputs and writes `*c` on every normal return. The inferred result is `W`.
 - **Read and update.** `add_to` declares `total` once on the write side. The layout tool infers `RW` because the body reads and writes the same key on every normal return.
-
-```kv
-def test() -> () {
-    total:int64 = main/add(7, 3)
-    total = main/add_to(5)
-}
-```
 
 The first call initializes the local slot `total:int64` to 10. The second updates it to 15. The `name:type` syntax declares a local slot. A function signature uses `type #name`.
 
@@ -393,7 +396,7 @@ The first call initializes the local slot `total:int64` to 10. The second update
 
 1. Multiplication is `×`, division is `÷`. `*` is not multiply (it is the pointer / dereference operator). `/` is not divide (it is the path separator and comment marker).
 2. There is no `int` / `float` / `char` shorthand and no `object`. Numbers have explicit widths (`int64`, `float64`, …). Strings use `[]char/<encoding>`. Use `def Name/ { … }` to define a record and `r/:Name/ = {k=v}` to create one.
-3. Write assignments as `target = expression` and comparisons as `a == b`. Use `->` only between the read and write parameters of a definition.
+3. Write assignments as `target = expression` and comparisons as `a == b`. Definitions use `->` between read and write parameters. Calls use `->` when any output can be read.
 4. One instruction per line, clearest; `;` is equivalent to a newline (`a = 1; b = 2` is legal).
 5. Use `//` for line comments and `/* */` for nested block comments. In signatures, `#name` labels a parameter after its type.
 6. Strings are only `"…"` (escaped) or `r"…"` / `r#"…"#` (raw). No `"""` triple quotes, no backticks.
@@ -425,10 +428,13 @@ Run `bin/kvlang run "$store" /lib/test` to call `def test()` and print `15`. Use
 ```kv
 x:int64 = 40 + 2
 total:int64 = main/add(x, 3)
-total = main/add_to(5)
+main/add_to(5) -> (total)
+println(total)
 ```
 
-Put write arguments to the left of `=` in declaration order and read arguments inside the call. Separate multiple outputs with commas. Use `_` for an unbound optional parameter. KVSpace indexes read slots with negative numbers and write slots with positive numbers.
+Call a function with no outputs directly. When all outputs are write-only (`w` or `W`), bind them on the left of `=`. If any output can be read, put every output in parentheses after `->`, in declaration order. Keep `_` in each unbound optional slot. Both forms bind the original keys. KVSpace uses negative indexes for reads and positive indexes for writes.
+
+A call can initialize a local scalar only if it writes the key on every normal return and never reads it before the first write. A call that produces one independent result can appear inside an expression, as in `println(main/add(7, 3))`.
 
 **Read access extends to members and indices.** Read slots accept `r` or `R`. Write slots accept `w`, `W`, `rw`, `rW`, `Rw`, or `RW`. Lowercase permits an operation. Uppercase also requires it on every normal return for a bound key. Handwritten kernels default to `r` on the left and `W` on the right. A write followed by a read counts as both.
 
@@ -445,7 +451,7 @@ def example() -> () {
     v:[3]float4/e2m1 = [1.0, -1.0, 2.0]
     numeric:float8/e4m3 = 56.0
     raw:uint8 = 56
-    raw:float8/e4m3 = xvalue/_setlangtype()
+    xvalue/_setlangtype() -> (raw:float8/e4m3)
     println(xvalue/_bodylen(x), xvalue/_bodylen(v))
 }
 ```

@@ -200,6 +200,7 @@ fn vet_rejects_what_compile_rejects() {
     let good = "def f(*int64 #a) -> (*int64 #r) {\n\t*r = _add(*a, 1)\n}\n";
     assert!(vet(good).is_ok());
     let mut s = store();
+    support::load_signatures(&mut s.kv, &["_add"]);
     compile(&mut s.kv, good).unwrap();
 }
 

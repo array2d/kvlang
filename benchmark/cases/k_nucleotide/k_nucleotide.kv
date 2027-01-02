@@ -28,7 +28,7 @@ def test() -> () {
 		} else {
 			cur:int64 = 0
 		}
-		(cnt:int64, i) = count_nucleotide(cur)
+		count_nucleotide(cur) -> (cnt:int64, i)
 		h/{c} = cnt
 	}
 	t1:int64 = time/_now()

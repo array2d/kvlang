@@ -24,8 +24,8 @@ lib tutorial/ {
     }
 
     def predict(*[4]float64 #weights) -> (*[2]float64 #out) {
-        state/:tutorial/Activations/, first:[1]float64 = tutorial/project(*weights, 0.0)
-        state/, second:[1]float64 = tutorial/project(*weights, 1.0)
+        tutorial/project(*weights, 0.0) -> (state/:tutorial/Activations/, first:[1]float64)
+        tutorial/project(*weights, 1.0) -> (state/, second:[1]float64)
         *out = ndarray/_fill(first[0], second[0])
     }
 
@@ -34,6 +34,6 @@ lib tutorial/ {
     }
 
     def activate_weights() -> (*[+]float64 #weights) {
-        *weights = cuda/_relu()
+        cuda/_relu() -> (*weights)
     }
 }

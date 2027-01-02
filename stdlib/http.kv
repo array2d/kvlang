@@ -69,35 +69,35 @@ lib http/ {
     }
 
     def call(*[]char/utf32 #method, *[]char/utf32 #headers, *[]char/utf32 #url, *[]char/utf32 #body) -> (*http/Response/ #response) {
-        *response/ = http/request(*method, *headers, *url, *body, 30000)
+        http/request(*method, *headers, *url, *body, 30000) -> (*response/)
     }
 
     def get(*[]char/utf32 #url) -> (*http/Response/ #response) {
-        *response/ = http/call("GET", "", *url, "")
+        http/call("GET", "", *url, "") -> (*response/)
     }
 
     def head(*[]char/utf32 #url) -> (*http/Response/ #response) {
-        *response/ = http/call("HEAD", "", *url, "")
+        http/call("HEAD", "", *url, "") -> (*response/)
     }
 
     def post(*[]char/utf32 #url, *[]char/utf32 #body) -> (*http/Response/ #response) {
-        *response/ = http/call("POST", "", *url, *body)
+        http/call("POST", "", *url, *body) -> (*response/)
     }
 
     def put(*[]char/utf32 #url, *[]char/utf32 #body) -> (*http/Response/ #response) {
-        *response/ = http/call("PUT", "", *url, *body)
+        http/call("PUT", "", *url, *body) -> (*response/)
     }
 
     def patch(*[]char/utf32 #url, *[]char/utf32 #body) -> (*http/Response/ #response) {
-        *response/ = http/call("PATCH", "", *url, *body)
+        http/call("PATCH", "", *url, *body) -> (*response/)
     }
 
     def delete(*[]char/utf32 #url) -> (*http/Response/ #response) {
-        *response/ = http/call("DELETE", "", *url, "")
+        http/call("DELETE", "", *url, "") -> (*response/)
     }
 
     def postjson(*[]char/utf32 #url, *[]char/utf32 #body) -> (*http/Response/ #response) {
-        *response/ = http/call("POST", "Content-Type: application/json", *url, *body)
+        http/call("POST", "Content-Type: application/json", *url, *body) -> (*response/)
     }
 
     def Request/ {

@@ -561,7 +561,7 @@ def publish_features(store, counts, check_only):
     }
     def activate_features(*[]float64 #input) -> (*[]float64 #output) {
         state/:Features/ = upload_features(*input)
-        state/values = features/_relu()
+        features/_relu() -> (state/values)
         *output = cuda/_d2h(state/values)
     }'''
     for count in counts:

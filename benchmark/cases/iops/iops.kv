@@ -11,7 +11,7 @@ def iops(*int64 #n) -> (*int64 #a) {
 	value:int64 = 0
 	iteration:int64 = 1
 	while (iteration <= *n) {
-		(value, iteration) = increment_counters()
+		increment_counters() -> (value, iteration)
 	}
 	*a = value
 }

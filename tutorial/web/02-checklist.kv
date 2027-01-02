@@ -1,22 +1,22 @@
 lib page/ {
     def mount() -> (/lib/browser/document/, bool /lib/browser/state/ready) on wasm32 {
         /lib/browser/state/ready = false
-        /lib/browser/document/ = browser/dom/_create("root", "label", "label")
-        /lib/browser/document/ = browser/dom/_create("label", "input", "confirm")
-        /lib/browser/document/ = browser/dom/_attribute("confirm", "type", "checkbox")
-        /lib/browser/document/ = browser/dom/_create("label", "span", "task")
-        /lib/browser/document/ = browser/dom/_text("task", "Check the browser preview")
-        /lib/browser/document/ = browser/dom/_create("root", "output", "status")
-        /lib/browser/document/ = browser/dom/_number("status", 0)
-        /lib/browser/document/ = browser/dom/_listen("confirm", "change", "page/update", 1)
+        browser/dom/_create("root", "label", "label") -> (/lib/browser/document/)
+        browser/dom/_create("label", "input", "confirm") -> (/lib/browser/document/)
+        browser/dom/_attribute("confirm", "type", "checkbox") -> (/lib/browser/document/)
+        browser/dom/_create("label", "span", "task") -> (/lib/browser/document/)
+        browser/dom/_text("task", "Check the browser preview") -> (/lib/browser/document/)
+        browser/dom/_create("root", "output", "status") -> (/lib/browser/document/)
+        browser/dom/_number("status", 0) -> (/lib/browser/document/)
+        browser/dom/_listen("confirm", "change", "page/update", 1) -> (/lib/browser/document/)
     }
 
     def update(*int64 #step) -> (/lib/browser/document/, bool /lib/browser/state/ready) on wasm32 {
         /lib/browser/state/ready = browser/dom/_checked(/lib/browser/document/, "confirm")
         if (/lib/browser/state/ready) {
-            /lib/browser/document/ = browser/dom/_number("status", *step)
+            browser/dom/_number("status", *step) -> (/lib/browser/document/)
         } else {
-            /lib/browser/document/ = browser/dom/_number("status", 0)
+            browser/dom/_number("status", 0) -> (/lib/browser/document/)
         }
     }
 }

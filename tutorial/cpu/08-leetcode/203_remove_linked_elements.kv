@@ -41,6 +41,6 @@ def show(*List/ #list, *int64 #head) -> () {
 def test() -> () {
 	list/:List/ = {values/={0,1,2,6,3,4,5,6}, next/={0,2,3,4,5,6,7,0}}
 	head:int64 = 1
-	(list/, head) = remove(6)
+	remove(6) -> (list/, head)
 	show(list/, head)
 }

@@ -23,10 +23,10 @@ def remove_element(*int64 #value) -> (*[]int64 #numbers, *int64 #length) {
 
 def test() -> () {
 	first:[]int64 = [3, 2, 2, 3]
-	(first, length:int64) = remove_element(3)
+	remove_element(3) -> (first, length:int64)
 	println("k =", length)
 	second:[]int64 = [2, 3, 2]
-	(second, length) = remove_element(3)
+	remove_element(3) -> (second, length)
 	println("k =", length)
 	index:int64 = 0
 	while (index < length) {

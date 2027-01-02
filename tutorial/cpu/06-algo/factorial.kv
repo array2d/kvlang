@@ -14,7 +14,7 @@ def factorial(*int64 #n) -> (*int64 #result) {
 def test() -> () {
 
 	t0:int64 = time/_now()
-	ans:int64 = factorial(10)
+	factorial(10) -> (ans:int64)
 	t1:int64 = time/_now()
 	println("fact =", ans)
 	delta:int64 = t1 - t0

@@ -1,4 +1,3 @@
-
 use std::fmt;
 
 use super::scanner::Pos;
@@ -149,6 +148,10 @@ pub(crate) fn param_decl(p: &Param) -> String {
 }
 
 impl FuncSig {
+    pub(crate) fn readable_output(&self) -> Option<usize> {
+        self.returns.iter().position(Param::reads_output)
+    }
+
     pub(crate) fn check_bit_writes(&self) -> Result<(), &'static str> {
         if self.name == "_copy" {
             let value = |parameter: &Param| parameter.ty == "[]bit" && parameter.by_ref.is_empty()
@@ -378,6 +381,10 @@ impl Expr {
         }
     }
 
+    pub fn explicit_call(&self) -> bool {
+        self.call_kind != CallKind::Syntax || matches!(self.op.as_str(), ABSOLUTE_STACK_KEY_OP | SET_LANGTYPE_OP)
+    }
+
     pub fn is_leaf(&self) -> bool {
         self.op.is_empty()
     }
@@ -576,8 +583,17 @@ impl fmt::Display for Expr {
 }
 
 
+#[derive(Clone, Copy, Default, PartialEq)]
+pub enum WriteBinding {
+    #[default]
+    Implicit,
+    Assignment,
+    Arrow,
+}
+
 #[derive(Clone, Default)]
 pub struct Instruction {
+    pub binding: WriteBinding,
     pub comments: Vec<String>,
     pub expr: Option<Expr>,
     pub writes: Vec<String>,
@@ -588,7 +604,7 @@ pub struct Instruction {
 
 impl Instruction {
     pub fn changes_langtype(&self) -> bool {
-        self.expr.as_ref().is_some_and(|expression| expression.op == SET_LANGTYPE_OP)
+        self.expr.as_ref().is_some_and(|expression| expression.call_kind == CallKind::Syntax && expression.op == SET_LANGTYPE_OP)
     }
 
     pub fn flat(&self) -> (String, Vec<String>) {
@@ -639,12 +655,12 @@ impl Instruction {
         let mut names = self.writes.iter().enumerate().map(|(index, key)| {
             let name = write_name(key);
             match self.write_types.get(index) {
-                Some(kind) if !kind.is_empty() => typed_name(&name, kind),
+                Some(kind) if name != "_" && !kind.is_empty() => typed_name(&name, kind),
                 _ => name,
             }
         });
         match self.writes.len() {
-            1 => names.next().unwrap(),
+            1 if self.binding != WriteBinding::Arrow => names.next().unwrap(),
             _ => format!("({})", names.collect::<Vec<_>>().join(", ")),
         }
     }
@@ -662,6 +678,9 @@ impl fmt::Display for Instruction {
             return value.fmt(f);
         }
         let writes = self.join_typed_writes();
+        if self.binding == WriteBinding::Arrow {
+            return write!(f, "{value} -> {writes}");
+        }
         if value.call_kind == CallKind::Syntax && value.op == "ndarray/set" {
             let (element, indices) = value.args.split_last().unwrap();
             return write!(f, "{} = {element}", subscript(&writes, indices));

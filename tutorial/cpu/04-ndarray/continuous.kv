@@ -21,6 +21,6 @@ def test() -> () {
 	x1:int64 = a[1]
 	x2:int64 = a[2]
 	println("after set:", x0, x1, x2)
-	total:int64 = sum(a)
+	sum(a) -> (total:int64)
 	println("sum =", total)
 }

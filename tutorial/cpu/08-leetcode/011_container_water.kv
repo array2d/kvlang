@@ -34,6 +34,6 @@ def max_area(*[]int64 #h) -> (*int64 #mx) {
 def test() -> () {
 
 	a:[]int64 = [1, 8, 6, 2, 5, 4, 8, 3, 7]
-	r:int64 = max_area(a)
+	max_area(a) -> (r:int64)
 	println(r)
 }

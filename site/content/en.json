@@ -179,8 +179,8 @@
       {
         "featureClass": "feature signature",
         "title": "Write a result or update it in place",
-        "body": "In a signature, <code>#total</code> names a parameter slot. <code>*total</code> accesses the caller’s key. The layout tool infers <code>RW</code> for <code>total</code>. Every normal return reads and updates the same key.",
-        "code": "lib main/ {\n    def add(*int64 #a, *int64 #b) -> (*int64 #c) {\n        *c = *a + *b\n    }\n\n    def add_to(*int64 #delta) -> (*int64 #total) {\n        *total = *total + *delta\n    }\n}",
+        "body": "<code>main/add</code> only writes its result, so <code>=</code> binds <code>total</code>. <code>main/add_to</code> reads and updates the same key, so <code>-></code> binds it. <code>println</code> has no output parameter. This program prints <code>15</code>.",
+        "code": "lib main/ {\n    def add(\n        *int64 #a, *int64 #b\n    ) -> (*int64 #c) {\n        *c = *a + *b\n    }\n\n    def add_to(\n        *int64 #delta\n    ) -> (*int64 #total) {\n        *total = *total + *delta\n    }\n}\n\ndef test() -> () {\n    total:int64 = main/add(7, 3)\n    main/add_to(5) -> (total)\n    println(total)\n}",
         "source": "README.md",
         "language": "kvlang"
       },

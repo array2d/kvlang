@@ -26,7 +26,7 @@ def prime_sieve(*int64 #limit) -> (*[__SCALE__]int64 #primes, *int64 #total) {
 		if (accepted == 1) {
 			(*primes)[count] = candidate
 		}
-		(candidate, count) = advance_candidate(accepted)
+		advance_candidate(accepted) -> (candidate, count)
 	}
 	*total = count
 }

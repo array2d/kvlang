@@ -24,7 +24,7 @@ lib starlight/ {
             0.0, 0.0, 0.0, 1.0,
             0.0, 0.0, 0.0, 1.0
         ]
-        *result/ = skeleton/bind(parents, *offsets, rotations, joints)
+        skeleton/bind(parents, *offsets, rotations, joints) -> (*result/)
     }
 
     def princess() -> (*skeleton/Topology/ #result) {
@@ -50,7 +50,7 @@ lib starlight/ {
             0.0, 0.0, -0.416,
             0.0, -0.141, -0.099
         ]
-        *result/ = starlight/character(offsets)
+        starlight/character(offsets) -> (*result/)
     }
 
     def traveller() -> (*skeleton/Topology/ #result) {
@@ -76,15 +76,15 @@ lib starlight/ {
             0.0, 0.0, -0.4992,
             0.0, -0.1692, -0.1188
         ]
-        *result/ = starlight/character(offsets)
+        starlight/character(offsets) -> (*result/)
     }
 
     def preview([1188,21,4]float64 /movement/solo) -> () {
-        princess/:skeleton/Topology/ = starlight/princess()
-        traveller/:skeleton/Topology/ = starlight/traveller()
+        starlight/princess() -> (princess/:skeleton/Topology/)
+        starlight/traveller() -> (traveller/:skeleton/Topology/)
         seconds:float64 = 8.125
-        first/:skeleton/Pose/ = starlight/solo(princess/, seconds, /movement/solo)
-        second/:skeleton/Pose/ = starlight/solo(traveller/, seconds, /movement/solo)
+        starlight/solo(princess/, seconds, /movement/solo) -> (first/:skeleton/Pose/)
+        starlight/solo(traveller/, seconds, /movement/solo) -> (second/:skeleton/Pose/)
         println("princess", first/coordinates[18], first/coordinates[19], first/coordinates[20])
         println("traveller", second/coordinates[18], second/coordinates[19], second/coordinates[20])
     }

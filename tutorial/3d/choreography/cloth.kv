@@ -30,13 +30,13 @@ lib choreography/ {
                 centrifugal = centrifugal + 0.226 × length × updraft
                 pressure:float64 = flexibility × (0.039 × (*motion)[frame,22] - 0.071 × travel)
                 lift:float64 = flexibility × (0.078 × (*motion)[frame,29] - 0.063 × ascent)
-                (twist, angular) = animation/spring(turn, frequency, 1.3, 48.0)
-                (flare, radial) = animation/spring(centrifugal, frequency, 1.15, 48.0)
-                (lateral, wind) = animation/spring(pressure, frequency, 1.10, 48.0)
-                (billow, rise) = animation/spring(lift, frequency, 1.11, 48.0)
+                animation/spring(turn, frequency, 1.3, 48.0) -> (twist, angular)
+                animation/spring(centrifugal, frequency, 1.15, 48.0) -> (flare, radial)
+                animation/spring(pressure, frequency, 1.10, 48.0) -> (lateral, wind)
+                animation/spring(lift, frequency, 1.11, 48.0) -> (billow, rise)
                 softness:float64 = 9.6 + 5.0 × length
-                (chiffon, drifting) = animation/spring(turn - twist, softness, 0.97, 48.0)
-                (lace, floating) = animation/spring(lift + 0.08 × radial, softness, 0.84, 48.0)
+                animation/spring(turn - twist, softness, 0.97, 48.0) -> (chiffon, drifting)
+                animation/spring(lift + 0.08 × radial, softness, 0.84, 48.0) -> (lace, floating)
                 (*rings)[frame,row,0] = twist
                 (*rings)[frame,row,1] = flare
                 (*rings)[frame,row,2] = lateral

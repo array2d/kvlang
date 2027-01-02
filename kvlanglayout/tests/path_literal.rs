@@ -19,6 +19,9 @@ fn fresh_kv(tag: &str) -> (TempStore, Kv) {
     let mut kv = Kv::conn(&dsn);
     init_dirs(&mut kv).unwrap();
     support::load_print(&mut kv);
+    support::declare(&mut kv, "def kvspace/_listlen([]char/utf8) -> (int64)");
+    support::declare(&mut kv, "def kvspace/_listat([]char/utf8, int64) -> ([]char/utf8)");
+    support::declare(&mut kv, "def kvspace/_exist([]char/utf8) -> (bool)");
     (store, kv)
 }
 
@@ -298,14 +301,14 @@ fn write_keys_are_unique_after_forwarding() {
 #[test]
 fn read_permission_propagates_through_calls() {
     let definition = "def increment() -> (*int64 #counter) {\n*counter = *counter + 1\n}\n";
-    let caller = "def forward() -> (W *int64 #counter) {\n*counter = increment()\n}\n";
+    let caller = "def forward() -> (W *int64 #counter) {\nincrement() -> (*counter)\n}\n";
     let (_store, mut kv) = fresh_kv("read_write");
     assert!(vet(&format!("{definition}{caller}")).unwrap_err().contains("推导为 RW"));
     compile(&mut kv, definition).unwrap();
     assert!(vet_with_store(&mut kv, caller).unwrap_err().contains("推导为 RW"));
     let valid = caller.replace("(W *int64", "(*int64");
     compile(&mut kv, &valid).unwrap();
-    compile(&mut kv, "/data/count = forward()\n").unwrap();
+    compile(&mut kv, "forward() -> (/data/count)\n").unwrap();
 }
 
 #[test]
@@ -354,6 +357,9 @@ fn paths_follow_arguments_across_calls() {
 #[test]
 fn printlib_follows_the_declared_tree() {
     let (_store, mut kv) = fresh_kv("printlib");
+    support::declare(&mut kv, "def string/_len([]char/utf8) -> (int64)");
+    support::declare(&mut kv, "def string/_char([]char/utf8, int64) -> ([]char/utf8)");
+    support::declare(&mut kv, "def xvaluehead/_getlangtype([]char/utf8) -> ([]char/utf8)");
     let recursive = r#"
 def printlib(*[]char/utf8 #root/**) -> () {
     count:int64 = kvspace/_listlen(*root)
@@ -438,7 +444,7 @@ fn string_paths_do_not_gain_access_through_addresses_or_members() {
 fn delegated_subtree_writes_cannot_expand_the_callers_scope() {
     let (_store, mut kv) = fresh_kv("subtree_write");
     let remove = "def remove() -> (*[]char/utf8 #root/**) {\nkvspace/_deltree(*root)\n}\n";
-    let forward = "def forward() -> (*[]char/utf8 #target/*) {\n*target = remove()\n}\n";
+    let forward = "def forward() -> (*[]char/utf8 #target/*) {\nremove() -> (*target)\n}\n";
     assert!(vet(&remove.replace("#root/**", "#root/*")).unwrap_err().contains("#root/**"));
     assert!(vet(&format!("{forward}{remove}")).unwrap_err().contains("#target/**"));
     compile(&mut kv, remove).unwrap();

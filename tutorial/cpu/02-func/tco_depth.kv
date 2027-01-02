@@ -22,7 +22,7 @@ def tailrec_fact(*int64 #N, *int64 #acc) -> (*int64 #r) {
 	}
 }
 
-s:int64 = sum_while(100)
+sum_while(100) -> (s:int64)
 println("sum =", s)
 f:int64 = tailrec_fact(10, 1)
 println("fact =", f)

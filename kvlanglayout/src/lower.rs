@@ -1,4 +1,3 @@
-
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::ast::{self, Expr, Func, Instruction, LitKind, PathScope, Stmt, MEMBER_READ_OP};
@@ -246,102 +245,29 @@ fn visit_source_keys(expression: &Expr, visit: &mut impl FnMut(&str)) {
     }
 }
 
-pub fn check_container_subscript(fn_: &Func, structs: &StructTable) -> Vec<Diagnostic> {
-    let tm = infer_types(fn_, structs);
-    let addr: Vec<&str> = fn_
-        .sig
-        .params
-        .iter()
-        .chain(fn_.sig.returns.iter())
-        .map(|p| p.name.as_str())
-        .collect();
-    let mut diags = Vec::new();
-    check_subscript_body(&fn_.body, &tm, &addr, &mut diags);
-    diags
-}
-
-fn check_subscript_body(
-    body: &[Stmt],
-    tm: &HashMap<String, String>,
-    addr: &[&str],
-    diags: &mut Vec<Diagnostic>,
-) {
-    for st in body {
-        match st {
-            Stmt::Instruction(s) => check_subscript_inst(s, tm, addr, diags),
-            Stmt::Scope(s) => check_subscript_body(&s.body, tm, addr, diags),
-            Stmt::If(s) => {
-                if let Some(c) = &s.cond {
-                    check_subscript_inst(c, tm, addr, diags);
-                }
-                check_subscript_body(&s.then_, tm, addr, diags);
-                check_subscript_body(&s.else_, tm, addr, diags);
-            }
-            Stmt::While(s) => {
-                if let Some(c) = &s.cond {
-                    check_subscript_inst(c, tm, addr, diags);
-                }
-                check_subscript_body(&s.body, tm, addr, diags);
-            }
-            Stmt::For(s) => check_subscript_body(&s.body, tm, addr, diags),
-            _ => {}
+pub(crate) fn check_container_subscript(function: &Func, types: &HashMap<String, String>) -> Vec<Diagnostic> {
+    fn check(expression: &Expr, types: &HashMap<String, String>, parameters: &[&str], position: Pos, diagnostics: &mut Vec<Diagnostic>) {
+        for argument in &expression.args { check(argument, types, parameters, position, diagnostics); }
+        if expression.call_kind != ast::CallKind::Syntax || expression.op != "ndarray/at" { return; }
+        let base = &expression.args[0];
+        let name = base.val.as_str();
+        if !base.is_leaf() || parameters.contains(&name) { return; }
+        let Some(kind) = types.get(name) else { return };
+        if is_container_type(kind) {
+            write_diagnostic(diagnostics, position, format!("`[]` 下标不能用于容器 `{name}`（类型 {kind}）；容器成员访问用 `{name}/key`，`[]` 仅限 ndarray"));
+        } else if kind.starts_with('*') {
+            write_diagnostic(diagnostics, position, format!("`[]` 下标不能用于指针 `{name}`（类型 {kind}）；先解引用 `*{name}` 再下标"));
         }
     }
-}
-
-fn check_subscript_inst(
-    inst: &Instruction,
-    tm: &HashMap<String, String>,
-    addr: &[&str],
-    diags: &mut Vec<Diagnostic>,
-) {
-    if let Some(e) = &inst.expr {
-        check_subscript_expr(e, tm, addr, diags);
-    }
-}
-
-fn check_subscript_expr(
-    e: &Expr,
-    tm: &HashMap<String, String>,
-    addr: &[&str],
-    diags: &mut Vec<Diagnostic>,
-) {
-    if e.op == "ndarray/at" && !e.args.is_empty() {
-        let base = &e.args[0];
-        if base.is_leaf() && !addr.contains(&base.val.as_str()) {
-            if let Some(t) = tm.get(&base.val) {
-                let msg = if is_container_type(t) {
-                    Some(format!(
-                        "`[]` 下标不能用于容器 `{}`（类型 {}）；容器成员访问用 `{}/key`，`[]` 仅限 ndarray",
-                        base.val, t, base.val
-                    ))
-                } else if t.starts_with('*') {
-                    Some(format!(
-                        "`[]` 下标不能用于指针 `{}`（类型 {}）；先解引用 `*{}` 再下标",
-                        base.val, t, base.val
-                    ))
-                } else {
-                    None
-                };
-                if let Some(message) = msg {
-                    diags.push(Diagnostic {
-                        pos: Pos { line: 0, col: 0 },
-                        message,
-                        warn: false,
-                        info: false,
-                        source: String::new(),
-                        src_file: String::new(),
-                        src_name: String::new(),
-                    });
-                }
-            }
+    let parameters: Vec<_> = function.sig.params.iter().chain(&function.sig.returns).map(|parameter| parameter.name.as_str()).collect();
+    let mut diagnostics = Vec::new();
+    visit_instructions(&function.body, &mut |instruction| {
+        if let Some(expression) = &instruction.expr {
+            check(expression, types, &parameters, instruction.pos, &mut diagnostics);
         }
-    }
-    for a in &e.args {
-        check_subscript_expr(a, tm, addr, diags);
-    }
+    });
+    diagnostics
 }
-
 
 struct LoopCtx {
     break_label: String,
@@ -602,14 +528,15 @@ fn select_sequence_operation(instruction: &mut Instruction, types: &HashMap<Stri
     }
 }
 
-pub fn lower_func(fn_: &Func, structs: &StructTable, signatures: &SigTable) -> Result<Func, String> {
-    let mut tm = infer_types(fn_, structs);
+pub(crate) fn lower_func(
+    fn_: &Func, structs: &StructTable, signatures: &SigTable, mut types: HashMap<String, String>,
+) -> Result<Func, String> {
     let mut lg = LabelGen { n: 0, err: None };
     let mut targets = HashSet::new();
     collect_goto_targets(&fn_.body, &mut targets);
-    let mut body = lower_body(pending_statements(&fn_.body), &mut lg, None, &tm, &targets, true);
+    let mut body = lower_body(pending_statements(&fn_.body), &mut lg, None, &types, &targets, true);
     terminate(&mut body);
-    lower_assignments(&mut body, &mut lg, &mut tm, structs, signatures)?;
+    lower_assignments(&mut body, &mut lg, &mut types, structs, signatures)?;
     if let Some(e) = lg.err {
         return Err(format!("{}: {e}", fn_.sig.name));
     }
@@ -755,12 +682,8 @@ fn lower_assignments(
 
 fn return_inst() -> Stmt {
     Stmt::Instruction(Instruction {
-        comments: Vec::new(),
         expr: Some(ast::leaf("return")),
-        writes: Vec::new(),
-        write_types: Vec::new(),
-        operand_kind: String::new(),
-        pos: Pos::default(),
+        ..Instruction::default()
     })
 }
 
@@ -1128,7 +1051,6 @@ fn flatten_expr_with(e: &Expr, lg: &mut LabelGen, extra: &mut Vec<Stmt>) -> Expr
                 String::new()
             };
             extra.push(Stmt::Instruction(Instruction {
-                comments: Vec::new(),
                 expr: Some(flat_expr),
                 writes: vec![tmp.clone()],
                 write_types: if prototype.is_empty() {
@@ -1136,8 +1058,7 @@ fn flatten_expr_with(e: &Expr, lg: &mut LabelGen, extra: &mut Vec<Stmt>) -> Expr
                 } else {
                     vec![prototype]
                 },
-                operand_kind: String::new(),
-                pos: Pos::default(),
+                ..Instruction::default()
             }));
             new_args.push(ast::leaf(&tmp));
         } else {
@@ -1172,12 +1093,8 @@ fn br_inst(cond: &str, t_label: &str, f_label: &str, pos: Pos) -> Stmt {
 
 fn goto_label(label: &str) -> Stmt {
     Stmt::Instruction(Instruction {
-        comments: Vec::new(),
         expr: Some(ast::call("goto", vec![ast::leaf(label)])),
-        writes: Vec::new(),
-        write_types: Vec::new(),
-        operand_kind: String::new(),
-        pos: Pos::default(),
+        ..Instruction::default()
     })
 }
 
@@ -1200,12 +1117,9 @@ fn infer_sparse_type(e: &Expr, tm: &HashMap<String, String>) -> Vec<String> {
 
 fn make_copy_inst(val: &str, dest: &str) -> Stmt {
     Stmt::Instruction(Instruction {
-        comments: Vec::new(),
         expr: Some(ast::leaf(val)),
         writes: vec![dest.to_string()],
-        write_types: Vec::new(),
-        operand_kind: String::new(),
-        pos: Pos::default(),
+        ..Instruction::default()
     })
 }
 
@@ -3271,6 +3185,36 @@ pub(crate) fn parameter_base(text: &str) -> String {
         base
     };
     normalize_slot_name(base).0
+}
+
+pub(crate) fn check_call_bindings(source: &ast::File, signatures: &SigTable) -> Vec<Diagnostic> {
+    use ast::WriteBinding::{Arrow, Assignment, Implicit};
+    let mut diagnostics = Vec::new();
+    let mut check = |instruction: &Instruction| {
+        if instruction.binding == Implicit { return; }
+        let expression = instruction.expr.as_ref().unwrap();
+        let (readable, empty) = match expression.call_kind {
+            ast::CallKind::Syntax => (instruction.changes_langtype().then_some(0), false),
+            _ => {
+                let Some(signature) = signatures.get(&expression.op) else { return };
+                (signature.readable_output(), signature.returns.is_empty())
+            }
+        };
+        let (binding, reason) = match (instruction.binding, readable) {
+            _ if empty => (Implicit, "没有写参".to_owned()),
+            (Assignment, Some(index)) => (Arrow, format!("写参 {} 可读", index + 1)),
+            (Arrow, None) => (Assignment, "写参全部只写".to_owned()),
+            _ => return,
+        };
+        let mut corrected = Instruction { binding, ..instruction.clone() };
+        if empty { corrected.writes.clear(); }
+        let name = if expression.call_kind == ast::CallKind::Syntax { expression.call_name() } else { expression.op.clone() };
+        write_diagnostic(&mut diagnostics, instruction.pos, format!("{name}: {reason}，请写 {corrected}"));
+    };
+    for function in &source.funcs { visit_instructions(&function.body, &mut check); }
+    visit_instructions(&source.init_body, &mut check);
+    source.top_level_calls.iter().for_each(check);
+    diagnostics
 }
 
 fn visit_instructions(body: &[Stmt], visit: &mut impl FnMut(&Instruction)) {

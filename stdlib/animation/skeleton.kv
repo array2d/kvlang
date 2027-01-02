@@ -162,9 +162,9 @@ lib skeleton/ {
         *result/ = {}
         (*result)/coordinates = ndarray/_copy((*topology)/offsets)
         (*result)/rotations = ndarray/_copy((*topology)/rotations)
-        ((*result)/coordinates, (*result)/rotations) = skeleton/forward(
+        skeleton/forward(
             (*topology)/parents, (*topology)/channels, (*topology)/offsets, (*topology)/rotations,
             *motion, before, after, stamp - _float64(before)
-        )
+        ) -> ((*result)/coordinates, (*result)/rotations)
     }
 }

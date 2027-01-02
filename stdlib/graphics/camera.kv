@@ -28,7 +28,7 @@ lib graphics/ {
         one:float32 = 1.0
         _assert((*camera)/near > zero && (*camera)/far > (*camera)/near)
         _assert((*camera)/horizontal > zero && (*camera)/vertical > zero)
-        (scale:float32, offset:float32) = graphics/perspective((*camera)/near, (*camera)/far, (*camera)/distance)
+        graphics/perspective((*camera)/near, (*camera)/far, (*camera)/distance) -> (scale:float32, offset:float32)
         right:float32 = (*camera)/horizontal
         up:float32 = (*camera)/vertical
         *matrix = ndarray/_fill(

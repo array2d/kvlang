@@ -41,12 +41,20 @@ pub fn declare(library: &mut kvlanglayout::Kv, signature: &str) {
     kvlanglayout::code::declare_rwkernel(library, &declaration.sig, true).unwrap();
 }
 
-pub fn load_print(library: &mut kvlanglayout::Kv) {
-    for source in [
-        include_str!("../../../rwkernel/stdio/_write.c"),
-        include_str!("../../../rwkernel/stdio/_writeerror.c"),
-    ] {
-        declare(library, source.lines().next().unwrap().strip_prefix("// ").unwrap());
+pub fn rwkernel_signature(path: &Path) -> kvlanglayout::ast::FuncSig {
+    let source = std::fs::read_to_string(path).unwrap();
+    let header = source.lines().next().unwrap().strip_prefix("// ").unwrap();
+    kvlanglayout::parser::parse_rwkernel_declaration(header).unwrap().sig
+}
+
+pub fn load_signatures(library: &mut kvlanglayout::Kv, names: &[&str]) {
+    for name in names {
+        let signature = rwkernel_signature(&repository_root().join(format!("rwkernel/{name}.c")));
+        kvlanglayout::code::declare_rwkernel(library, &signature, true).unwrap();
     }
+}
+
+pub fn load_print(library: &mut kvlanglayout::Kv) {
+    load_signatures(library, &["stdio/_write", "stdio/_writeerror"]);
     kvlanglayout::compile(library, include_str!("../../../stdlib/print.kv")).unwrap();
 }

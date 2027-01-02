@@ -41,7 +41,7 @@ lib islands/ {
         x:float64 = 5.6 + math/_sin(yaw) × 1.478
         z:float64 = 4.5 + math/_cos(yaw) × 1.478
         *matrix = graphics/placement(x, 4.259, z, yaw, 4.45)
-        *matrix = graphics/roll(*seconds × 0.68)
+        graphics/roll(*seconds × 0.68) -> (*matrix)
     }
 
     def draw(/device/, *islands/Scene/ #scene, *islands/Player/ #player, *float64 #aspect) -> () {
@@ -59,7 +59,7 @@ lib islands/ {
         (character:int64, pose:int64, angle:float64) = islands/pose(*scene/, *player/)
         identity:[4,4]float64 = graphics/placement(0.0, 0.0, 0.0, 0.0, 1.0)
         model:[4,4]float64 = graphics/placement(x, y, z, angle, 0.84)
-        blades:[4,4]float64 = islands/windmill((*player)/time)
+        islands/windmill((*player)/time) -> (blades:[4,4]float64)
         world:[4]float64 = ndarray/_fill(x, z, y, (*player)/time)
         opengl/_drawdepth(/device/, (*scene)/terrain, 0, light, identity, world)
         opengl/_drawdepth(/device/, (*scene)/sails, 0, light, blades, world)

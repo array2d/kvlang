@@ -25,17 +25,17 @@ def fib(*int64 #n) -> (*int64 #a, *int64 #b) {
 		*b = 1
 	} else {
 		n1:int64 = *n - 1
-		(*a, *b) = fib(n1)
+		fib(n1) -> (*a, *b)
 		x:int64 = *a + *b
 		*a = *b
 		*b = x
 	}
 }
 def test() -> () {
-	f1:int64 = outer1(3)
+	outer1(3) -> (f1:int64)
 	println("f1=", f1)
-	(f:int64, g:int64) = outer(3)
+	outer(3) -> (f:int64, g:int64)
 	println("f=", f, " g=", g)
-	(p:int64, q:int64) = fib(10)
+	fib(10) -> (p:int64, q:int64)
 	println("fib(10) =", p, q)
 }

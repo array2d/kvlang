@@ -19,15 +19,15 @@ lib trefoil/ {
         mesh:int64 = graphics/upload(/device/, *material/, vertices, _)
         view/:graphics/Orbit/ = {distance=5.5}
         while (true) {
-            (/device/, frame/:window/Frame/) = window/poll()
+            window/poll() -> (/device/, frame/:window/Frame/)
             if (frame/open == false || keyboard/pressed(/device/, "Escape")) { break }
-            if (frame/focused) { view/ = graphics/rotate(/device/, -1.57, 1.57, 3.0, 9.0) }
+            if (frame/focused) { graphics/rotate(/device/, -1.57, 1.57, 3.0, 9.0) -> (view/) }
             if (keyboard/pressed(/device/, "R")) { view/ = {distance=5.5} }
             aspect:float64 = _float64(frame/width) ÷ _float64(frame/height)
             matrix:[4,4]float64 = trefoil/camera(view/, aspect)
             opengl/_draw(/device/, mesh, 0, matrix, _, _)
             window/display(/device/)
         }
-        /device/ = window/close()
+        window/close() -> (/device/)
     }
 }

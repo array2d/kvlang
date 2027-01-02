@@ -56,8 +56,10 @@ def two_sum2(*[]int64 #nums, *int64 #target) -> (*int64 #left, *int64 #right) {
 def test() -> () {
 
 	a:[]int64 = [2, 7, 11, 15]
-	(left:int64, right:int64) = two_sum(a, 9)
-	(other_left:int64, other_right:int64) = two_sum2(a, 9)
+	left:int64, right:int64 = -1, -1
+	other_left:int64, other_right:int64 = -1, -1
+	(left, right) = two_sum(a, 9)
+	(other_left, other_right) = two_sum2(a, 9)
 	if (left == other_left && right == other_right) {
 		println("[", left, ",", right, "]")
 	}

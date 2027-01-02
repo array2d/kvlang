@@ -8,7 +8,7 @@ static void validateFlow(const Kernel &kernel, Function &function) {
     using Names = std::set<string>;
     std::map<uint32_t, Names> incoming;
     bool region = kernel.region() && &function == &kernel.functions.front();
-    Names inputs = function.readableOutputs;
+    Names inputs = function.outputsNeedingInitialValues;
     for (auto &output : function.outputs)
         if (loopInput(output.type) == RWKERNEL_READ_ARRAY) inputs.insert(output.name);
     for (auto &operand : function.inputs) inputs.insert(operand.name);
@@ -49,8 +49,8 @@ static void validateFlow(const Kernel &kernel, Function &function) {
             if (name == "_") continue;
             if (step.function) {
                 const auto &slot = child->outputs[i].name;
-                if (child->readableOutputs.contains(slot)) {
-                    if (name.starts_with("*[0,") && !function.readableOutputs.contains(name))
+                if (child->outputsNeedingInitialValues.contains(slot)) {
+                    if (name.starts_with("*[0,") && !defined.contains(name))
                         throw Failure("output requires read and write access to " + name, "permission",
                                       instructionKey(function.name, row, int(i + 1)));
                     if (!defined.contains(name)) function.conditionalLocals.insert(name);
@@ -71,7 +71,7 @@ static void validateFlow(const Kernel &kernel, Function &function) {
 }
 
 static bool writesOnlyAtReturn(const Kernel &kernel, const Function &function) {
-    if (!function.readableOutputs.empty()) return false;
+    if (!function.outputsNeedingInitialValues.empty()) return false;
     for (auto &[row, step] : function.rows) {
         if (std::ranges::none_of(step.writes, [](auto &output) { return output.name.starts_with("*[0,"); })) continue;
         if (step.function) {
@@ -248,7 +248,7 @@ static void planContinuations(const Kernel &kernel, Function &function) {
             if (step.function) {
                 auto child = std::ranges::find(kernel.functions, step.target, &Function::name);
                 for (size_t i = 0; i < step.writes.size(); ++i)
-                    if (child->readableOutputs.contains(child->outputs[i].name)) required.insert(step.writes[i].name);
+                    if (child->outputsNeedingInitialValues.contains(child->outputs[i].name)) required.insert(step.writes[i].name);
             }
             for (const auto &input : step.target == "_return" ? function.outputs : step.reads) {
                 if (input.name.empty() || input.name == "_") continue;
@@ -296,7 +296,7 @@ void analyzeControlFlow(const Kernel &kernel, Function &function, bool region) {
     bool localShape =
         std::ranges::any_of(function.rows, [](const auto &row) { return row.second.target == "ndarray/_shape"; });
     bool traceRecursion = !kernel.region() && (!function.tail.empty() || !function.retained.empty()) &&
-                          (!kernel.functions.front().readableOutputs.empty() || std::ranges::any_of(kernel.functions, mayFail));
+                          (!kernel.functions.front().outputsNeedingInitialValues.empty() || std::ranges::any_of(kernel.functions, mayFail));
     function.traceTail = !function.tail.empty() && traceRecursion;
     if (region || (!kernel.region() && (function.retained.empty() || traceRecursion || localShape))) {
         for (const auto &[row, step] : function.rows) {

@@ -13,7 +13,7 @@ lib console/ {
             (fields/:'[int64]'[]char/utf32, length:int64) = string/fields(line)
             index:int64 = 0
             while (index < length) {
-                (words/, position:int64, inserted:bool) = textindex/insert(fields/{index})
+                textindex/insert(fields/{index}) -> (words/, position:int64, inserted:bool)
                 if (inserted) {
                     counts/{position} = 1
                 } else {

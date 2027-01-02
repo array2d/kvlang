@@ -1,4 +1,3 @@
-
 use super::ffi;
 
 pub const KIND_CHAR: &str = "char/utf32";
@@ -289,7 +288,8 @@ pub(crate) const READ_WRITE: u8 = 2;
 const POINTER: u8 = 4;
 pub(crate) const REQUIRED_READ: u8 = 8;
 pub(crate) const CONDITIONAL_WRITE: u8 = 128;
-const VARIADIC: u8 = 16;
+const VARIADIC_INPUT: u8 = 16;
+pub(crate) const WRITTEN_FIRST: u8 = READ_WRITE | 16;
 const SCOPE_SHIFT: u8 = 5;
 
 pub(crate) fn effect_flags(parameter: &crate::ast::Param) -> u8 {
@@ -303,7 +303,9 @@ pub(crate) fn parameter_flags(parameter: &crate::ast::Param) -> u8 {
     effect_flags(parameter)
         | (u8::from(parameter.by_ref.starts_with('*')) * POINTER)
         | (u8::from(parameter.optional) * OPTIONAL)
-        | (u8::from(parameter.ty.ends_with("...")) * VARIADIC)
+        | (u8::from(parameter.ty.ends_with("...")) * VARIADIC_INPUT)
+        | (u8::from(parameter.effect.is_some_and(|effect| effect.reads() && effect.initializes())
+            && crate::langtype::is_scalar(&parameter.ty)) * WRITTEN_FIRST)
         | ((parameter.scope as u8) << SCOPE_SHIFT)
 }
 
@@ -326,7 +328,7 @@ pub fn def_param_full(data: &[u8]) -> Option<crate::ast::Param> {
     Some(Param {
         name: name.to_owned(),
         scope: *scope.get(((flags >> SCOPE_SHIFT) & 3) as usize)?,
-        ty: if flags & VARIADIC != 0 { format!("{ty}...") } else { ty.to_owned() },
+        ty: if flags & (READ_WRITE | VARIADIC_INPUT) == VARIADIC_INPUT { format!("{ty}...") } else { ty.to_owned() },
         by_ref,
         optional: flags & OPTIONAL != 0,
         effect: crate::effects::Effect::decode(flags),

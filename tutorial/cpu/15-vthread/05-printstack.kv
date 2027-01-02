@@ -7,7 +7,7 @@
 //   arg= true
 //   cur= true
 def ps_inner(*int64 #n) -> (*int64 #r) {
-	x:int64 = _div(*n, 0)
+	*r = _div(*n, 0)
 }
 
 def ps_outer() -> (*uint64 #identifier) {

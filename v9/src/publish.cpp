@@ -32,7 +32,7 @@ std::array<uint8_t, 32> Library::compilationDigest(const Kernel &kernel, const u
         if (kernel.region() && &function == &kernel.functions.front()) {
             for (auto &operand : function.inputs) hash.add(operand.name, operand.type);
             for (auto &operand : function.outputs) hash.add(operand.name, operand.type);
-            hash.addRange(function.readableOutputs);
+            hash.addRange(function.outputsNeedingInitialValues);
             hash.addRange(function.recovery);
             hash.addRange(function.optional);
             for (auto &[row, step] : function.rows) hash.add(row, step.target, llvm::ArrayRef(step.successors));
@@ -132,7 +132,7 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
         }
         auto slot = [&](const Operand &operand, uint8_t type) {
             if (entry.optional.contains(operand.name)) type |= RWKERNEL_OPTIONAL;
-            if (entry.readableOutputs.contains(operand.name)) type |= RWKERNEL_INPLACE_SCALAR;
+            if (entry.outputsNeedingInitialValues.contains(operand.name)) type |= RWKERNEL_INPLACE_SCALAR;
             signature.push_back(type);
         };
         for (const auto &input : entry.inputs) {
@@ -147,7 +147,7 @@ void Library::publish(const Kernel &kernel, const MachineCode &code) const {
             auto type = loopInput(output.type);
             if (type == RWKERNEL_UTF32_VIEW) type = RWKERNEL_WRITE_TEXT;
             if (type == RWKERNEL_READ_ARRAY)
-                type = entry.readableOutputs.contains(output.name) ? RWKERNEL_INPLACE_ARRAY : RWKERNEL_WRITE_ARRAY;
+                type = entry.outputsNeedingInitialValues.contains(output.name) ? RWKERNEL_INPLACE_ARRAY : RWKERNEL_WRITE_ARRAY;
             slot(output, type);
         }
         if (!entry.exactInputs.empty()) {

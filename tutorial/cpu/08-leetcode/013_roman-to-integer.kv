@@ -93,8 +93,8 @@ def romanToInt(*[]char/utf32 #s) -> (*int64 #val) {
 
 def test() -> () {
 
-	a:int64 = romanToInt("LVIII")
+	romanToInt("LVIII") -> (a:int64)
 	println(a)
-	b:int64 = romanToInt("MCMXCIV")
+	romanToInt("MCMXCIV") -> (b:int64)
 	println(b)
 }

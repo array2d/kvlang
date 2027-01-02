@@ -367,25 +367,28 @@ make kvlanglayout rwkernellayout runtimec3 v9 KVSPACE_SRC=/path/to/kvspace
 
 ```kv
 lib main/ {
-    def add(*int64 #a, *int64 #b) -> (*int64 #c) {
+    def add(
+        *int64 #a, *int64 #b
+    ) -> (*int64 #c) {
         *c = *a + *b
     }
 
-    def add_to(*int64 #delta) -> (*int64 #total) {
+    def add_to(
+        *int64 #delta
+    ) -> (*int64 #total) {
         *total = *total + *delta
     }
+}
+
+def test() -> () {
+    total:int64 = main/add(7, 3)
+    main/add_to(5) -> (total)
+    println(total)
 }
 ```
 
 - **只写结果。** `add` 读取 `*a` 和 `*b`，每条正常返回路径都写入 `*c`，输出推导为 `W`。
 - **原键读写。** `add_to` 只在写侧声明一次 `total`。每条正常返回路径都读取并写入该键，布局器推导为 `RW`。
-
-```kv
-def test() -> () {
-    total:int64 = main/add(7, 3)
-    total = main/add_to(5)
-}
-```
 
 第一次调用把局部槽 `total:int64` 初始化为 10，第二次调用把同一个槽更新为 15。局部槽声明用 `变量名:类型`，函数签名用 `类型 #参数名`。
 
@@ -393,7 +396,7 @@ def test() -> () {
 
 1. 乘用 `×`、除用 `÷`。`*` 不是乘（是指针/解引用运算符）。`/` 不是除（是路径分隔符与注释标记）。
 2. 没有 `int` / `float` / `char` 简写，也没有 `object`。数值写定宽（`int64`、`float64` 等），字符串写作 `[]char/<编码>`。用 `def Name/ { … }` 定义结构体，用 `r/:Name/ = {k=v}` 创建实例。
-3. 赋值只用 `目标 = 表达式`，相等比较用 `==`。`->` 只分隔定义中的读写形参。
+3. 赋值只用 `目标 = 表达式`，相等比较用 `==`。定义用 `->` 分隔读写形参，调用有可读写参时用 `->` 绑定全部写实参。
 4. 每条指令一行最清晰；`;` 与换行等价（`a = 1; b = 2` 合法）。
 5. 行注释用 `//`，可嵌套的块注释用 `/* */`。签名中的 `#参数名` 写在类型之后。
 6. 字符串只有 `"…"`（转义）和 `r"…"` / `r#"…"#`（原始）。没有 `"""` 三引号、没有反引号。
@@ -425,10 +428,13 @@ def test() -> () {
 ```kv
 x:int64 = 40 + 2
 total:int64 = main/add(x, 3)
-total = main/add_to(5)
+main/add_to(5) -> (total)
+println(total)
 ```
 
-调用时把写参按声明顺序放在 `=` 左侧，读参放在括号内。多写参用逗号分隔，未绑定的可选参数用 `_` 占位。KVSpace 的参数轴保持读参为负、写参为正。
+无写参直接调用。写参全部只写（`w` 或 `W`）时放在 `=` 左侧。任一写参可读，就把全部写实参按声明顺序放在 `->` 后的括号里。未绑定的可选位用 `_` 占位。两种写法都绑定原键，KVSpace 的参数轴保持读参为负、写参为正。
+
+调用要初始化局部标量，须保证每条正常返回路径都写入，且首次写入前不读该键。能独立产生单值的调用可以嵌入表达式，如 `println(main/add(7, 3))`。
 
 **读参只读**，通过别名、成员或下标访问时也一样。读侧允许 `r`、`R`，写侧允许 `w`、`W`、`rw`、`rW`、`Rw`、`RW`。小写表示允许，大写还要求每条正常返回路径对已绑定键至少执行一次该操作。手写读写码默认左 `r` 右 `W`。先写后读也算读。
 
@@ -445,7 +451,7 @@ def example() -> () {
     v:[3]float4/e2m1 = [1.0, -1.0, 2.0]
     numeric:float8/e4m3 = 56.0
     raw:uint8 = 56
-    raw:float8/e4m3 = xvalue/_setlangtype()
+    xvalue/_setlangtype() -> (raw:float8/e4m3)
     println(xvalue/_bodylen(x), xvalue/_bodylen(v))
 }
 ```

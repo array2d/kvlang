@@ -34,7 +34,7 @@ lib webserver/ {
     def serve(*'[int64]'[]char/utf32 #arguments) -> () {
         (count:int64, valid:bool) = string/parseint64((*arguments)/0, 10)
         _assert(valid && count > 0)
-        server:int64 = http/listen("127.0.0.1", 0)
+        http/listen("127.0.0.1", 0) -> (server:int64)
         (address:[]char/utf32, port:int64) = net/localaddress(server)
         println(address, port)
         while (count > 0) {

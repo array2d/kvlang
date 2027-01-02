@@ -31,10 +31,10 @@
 ## kvlanglayout 与 v9 的边界
 
 `def foo() -> () { … }` 定义有 KVLang 函数体的普通函数。末段以 `_` 开头的名称专属读写码。
-kvlanglayout 按名称末段区分调用类别，无需运行时清单。普通函数可在写参后指定目标，如 `def square(*[4]float64 #x) -> (*[4]float64 #y) on gpu/nvidia { … }`。调用时只写 `square(x)`。
+kvlanglayout 按名称末段区分调用类别，无需运行时清单。普通函数可在写参后指定目标，如 `def square(*[4]float64 #x) -> (*[4]float64 #y) on gpu/nvidia { … }`。调用时省略 `on`，如 `y:[4]float64 = square(x)`。
 
 - `foo()` 写入 `rwfunc` 槽，目标为 `/lib/foo`。
-- `math/_foo()` 写入 `rwkernel` 槽，目标为 `math/_foo`。是否有实现由执行方判定。
+- `math/_foo()` 写入 `rwkernel` 槽，目标为 `math/_foo`。绑定写参或用作值时，须先在 KVSpace 登记签名。无写参的独立调用可先布局。是否有实现由执行方判定。
 - 算术、赋值和控制流也使用同一套名称，如 `_add`、`_copy`、`_branch` 和 `_return`。前缀规则只作用于指令名。
 
 `rwfunc` 的函数目录以 `/lib/a/foo/` 为例。`.text/[0,0]` 存读参数量、写参数量和变参标记。
@@ -45,7 +45,11 @@ kvlanglayout 按名称末段区分调用类别，无需运行时清单。普通�
 
 最后一个读参可声明为变参，如 `def println(*[]bit... #values) -> ()`。它接受零个或多个单值，调用方每个原键仍各占一个负列。函数体用 `stdio/_write(" ", "\n", *values...)` 将整组转发到另一个变参的末尾。布局器逐项检查实参类型和读权限。变参不能加 `optional`，也不能单独解引用。
 
-分支合并时，许可取并集，保证取交集。循环计入零次执行的路径。子调用按参数位映射到原键，递归调用从可证明的正常返回开始求不动点。显式标记若禁止可能的访问，或要求无法证明的访问，布局失败。请先登记读写码再布局调用方。修改读写契约后须重新布局调用方。
+分支合并时，许可取并集，保证取交集。循环计入零次执行的路径。子调用按参数位映射到原键，递归调用从可证明的正常返回开始求不动点。显式标记若禁止可能的访问，或要求无法证明的访问，布局失败。修改读写契约后须重新布局调用方。
+
+无写参直接调用 `println(x)`。全部写参只写时用 `y = f(x)`。任一写参可读时用 `f(x) -> (y, z)`，按顺序列出所有写参，未绑定的可选位保留 `_`。两种写法都直接绑定原键。
+
+局部标量的初始化还要证明每条正常返回路径都写入，且首次写入前不读旧值。先写后读的 `RW` 仍用 `->`，但可以初始化新标量。布局器把该证明写入 `.param/`，跨文件布局、v9 和 runtimec3 共享这一判断。手写读写码仅声明 `RW` 不能证明先后顺序。
 
 固定路径直接写进签名，如 `int64 /counter` 或 `/lib/`。固定路径必须绑定，不能用 `optional` 或变参。函数体只能使用签名中已声明的绝对路径，`/lib/` 不授权直接使用 `/lib/other`。
 普通函数的 `.src` 保留定义对应的原始源码字节。v9 从 KVSpace 读取源码和签名，判定 CPU 融合范围。
@@ -57,11 +61,11 @@ kvlanglayout 按名称末段区分调用类别，无需运行时清单。普通�
 
 ```kv
 def install(*[]char/utf32 #source) -> (/lib/, *[]char/utf32 #result) {
-    (/lib/, *result) = kvlang/_layout(*source)
+    kvlang/_layout(*source) -> (/lib/, *result)
 }
 ```
 
-读写码的完整签名为 `def kvlang/_layout(R []char/utf32 #source) -> (rw /lib/, W []char/utf32 #result)`。`[0,1]` 绑定库索引，`[0,2]` 绑定结果键。每层调用都显式传入 `/lib/`。`kvlang run` 从入口签名绑定固定路径，`--read` 和 `--write` 只提供其余参数，按各自顺序填写。
+读写码的完整签名为 `def kvlang/_layout(R []char/utf32 #source) -> (rw /lib/, W []char/utf32 #result)`。`[0,1]` 绑定库索引，`[0,2]` 绑定结果键。每层调用都显式传入 `/lib/`。`kvlang run` 和 `kvlang call` 都从入口签名绑定固定路径。用 `kvlang call` 绑定其余键时，依次提供 `--read` 和 `--write`。
 
 宿主把定义写入调用者所在的 KVSpace。只有定义时结果为空字符串。有顶层语句时结果按行列出初始化函数名，由调用者另行启动。失败时结果以 `error: ` 开头。新函数登记后再布局引用它的调用者。
 
@@ -73,7 +77,7 @@ bin/rwkernellayout "$store" clang rwkernel/kvlang/_layout.c rwkernel/string/_len
 bin/kvlanglayout stdlib/print.kv "$store" >/dev/null
 bin/kvlanglayout /dev/stdin "$store" <<'KV'
 def prepare() -> (/lib/) {
-    (/lib/, status:[]char/utf32) = kvlang/_layout("def square(*float64 #x) -> (*float64 #result) { *result = *x × *x }")
+    kvlang/_layout("def square(*float64 #x) -> (*float64 #result) { *result = *x × *x }") -> (/lib/, status:[]char/utf32)
     if (string/_len(status) > 0) { println(status) }
 }
 KV

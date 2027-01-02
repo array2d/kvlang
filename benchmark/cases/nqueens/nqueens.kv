@@ -25,7 +25,7 @@ def nq(*int64 #cols, *int64 #d1, *int64 #d2, *int64 #all) -> (*int64 #cnt) {
 			u2:int64 = *d2 | p
 			nd2:int64 = u2 >> 1
 			sub:int64 = nq(nc, nd1, nd2, *all)
-			(avail, count) = finish_placement(p, sub)
+			finish_placement(p, sub) -> (avail, count)
 		}
 		*cnt = count
 	}

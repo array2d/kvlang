@@ -13,6 +13,6 @@ def print_sum(*[]int64 #a) -> (*int64 #total) {
 
 def test() -> () {
 	a:[]int64 = [10, 20, 30]
-	total:int64 = print_sum(a)
+	print_sum(a) -> (total:int64)
 	println("sum =", total)
 }

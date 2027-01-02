@@ -25,8 +25,8 @@ def test() -> () {
 	println("min:", ndarray/min(a))
 	println("max:", ndarray/max(a))
 	matrix:[+]int64 = [1, 2, 3, 4]
-	matrix = ndarray/_reshape(2, 2)
-	matrix = ndarray/flatten()
+	ndarray/_reshape(2, 2) -> (matrix)
+	ndarray/flatten() -> (matrix)
 	println("flat len:", ndarray/_numel(matrix))
 	println("flat[3]:", matrix[3])
 }

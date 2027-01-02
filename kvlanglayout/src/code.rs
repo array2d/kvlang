@@ -1,4 +1,3 @@
-
 use crate::scanner::Pos;
 use crate::symbol;
 use std::collections::HashMap;
@@ -132,7 +131,7 @@ enum Definition {
     Type,
 }
 
-type UnitNames = HashMap<String, Definition>;
+type UnitNames = std::collections::BTreeMap<String, Definition>;
 
 pub fn same_parameters(left: &FuncSig, right: &FuncSig) -> bool {
     fn binding(parameter: &Param) -> (&str, &str, ast::PathScope, bool, u8, Option<&str>) {
@@ -142,10 +141,10 @@ pub fn same_parameters(left: &FuncSig, right: &FuncSig) -> bool {
         && left.returns.iter().map(binding).eq(right.returns.iter().map(binding))
 }
 
-fn unit_names(file: &ast::File) -> Result<UnitNames, String> {
+fn unit_names(file: &ast::File, store: Option<&Kv>) -> Result<UnitNames, String> {
     let mut names = UnitNames::new();
     let mut define = |package: &str, name: &str, definition| -> Result<(), String> {
-        use std::collections::hash_map::Entry;
+        use std::collections::btree_map::Entry;
         match names.entry(keytree::qualified_name(package, name)) {
             Entry::Occupied(entry) => return Err(format!("{}: duplicate definition", entry.key())),
             Entry::Vacant(entry) => entry.insert(definition),
@@ -165,6 +164,15 @@ fn unit_names(file: &ast::File) -> Result<UnitNames, String> {
     for structure in &file.structs {
         define(&structure.pkg, structure.name.trim_end_matches('/'), Definition::Structure)?;
     }
+    if names.is_empty() { return Err("no executable code found".to_string()); }
+    check_library_names(store, names.iter().map(|(name, definition)| {
+        let kind = match definition {
+            Definition::Initializer | Definition::Rwfunc(_) => kvkind::KIND_RWFUNC,
+            Definition::Structure => kvkind::KIND_DEF_STRUCT,
+            Definition::Type => kvkind::KIND_DEF_LANGTYPE,
+        };
+        (keytree::lib_symbol(name), kind)
+    }))?;
     Ok(names)
 }
 
@@ -402,11 +410,12 @@ fn resolve_position(base: Expr, segments: impl IntoIterator<Item = Expr>) -> Exp
 
 fn resolve_source_instruction_names(
     expression: &mut Expr,
+    needs_result: bool,
     unit: &UnitNames,
     external: &mut Externals,
 ) -> Result<(), String> {
     for argument in &mut expression.args {
-        resolve_source_instruction_names(argument, unit, external)?;
+        resolve_source_instruction_names(argument, true, unit, external)?;
     }
     if expression.op == ast::MEMBER_READ_OP
         && expression.args.iter().skip(1).any(|key| key.quote == 0 && key.lit == ast::LitKind::LitNone)
@@ -416,18 +425,20 @@ fn resolve_source_instruction_names(
         *expression = ast::call(ast::DEREF_OP, vec![position]);
         return Ok(());
     }
-    if expression.op == ast::ABSOLUTE_STACK_KEY_OP && expression.args[0].op == ast::DEREF_OP {
-        *expression = expression.args[0].args.remove(0);
-        return Ok(());
-    }
     let name = expression.op.as_str();
     match expression.call_kind {
+        ast::CallKind::Syntax if name == ast::ABSOLUTE_STACK_KEY_OP && expression.args[0].op == ast::DEREF_OP => {
+            *expression = expression.args[0].args.remove(0);
+        }
         ast::CallKind::Syntax if name == "struct/new" => {
             external.resolve_structure(&expression.args[0].val, unit)?;
         }
         ast::CallKind::Syntax => {}
         ast::CallKind::Rwkernel => {
-            external.get(name);
+            let registered = matches!(external.get(name), Some(StoreCallee::DefRwkernel(_)));
+            if needs_result && external.store.is_some() && !registered {
+                return Err(format!("{name} 绑定写参或用作值前须先登记读写码签名 /lib/{name}/.param/"));
+            }
             expression.op = symbol::rwkernel_instruction_unprefixed_name(name).unwrap();
         }
         ast::CallKind::Rwfunc => {
@@ -451,18 +462,19 @@ fn resolve_source_instruction_body(
     unit: &UnitNames,
     external: &mut Externals,
 ) -> Result<(), String> {
-    let resolve = |instruction: &mut Instruction, external: &mut Externals| {
+    let resolve = |instruction: &mut Instruction, needs_result: bool, external: &mut Externals| {
         for ty in &instruction.write_types {
             external.resolve_structure(ty, unit)?;
         }
         instruction.expr.as_mut().map_or(Ok(()), |expression| {
-            resolve_source_instruction_names(expression, unit, external)
+            resolve_source_instruction_names(expression, needs_result, unit, external)
+                .map_err(|error| format!("{}:{}: {error}", instruction.pos.line, instruction.pos.col))
         })
     };
     for mut statement in std::mem::take(body) {
         match &mut statement {
             Stmt::Instruction(instruction) => {
-                resolve(instruction, external)?;
+                resolve(instruction, !instruction.writes.is_empty(), external)?;
                 for target in &mut instruction.writes {
                     let Some(index) = target.find("/{") else { continue };
                     let start = if target.starts_with('/') { index } else { target.find('/').unwrap() };
@@ -486,19 +498,19 @@ fn resolve_source_instruction_body(
             }
             Stmt::If(branch) => {
                 if let Some(condition) = &mut branch.cond {
-                    resolve(condition, external)?;
+                    resolve(condition, true, external)?;
                 }
                 resolve_source_instruction_body(&mut branch.then_, positions, unit, external)?;
                 resolve_source_instruction_body(&mut branch.else_, positions, unit, external)?;
             }
             Stmt::While(loop_statement) => {
                 if let Some(condition) = &mut loop_statement.cond {
-                    resolve(condition, external)?;
+                    resolve(condition, true, external)?;
                 }
                 resolve_source_instruction_body(&mut loop_statement.body, positions, unit, external)?;
             }
             Stmt::For(loop_statement) => {
-                resolve_source_instruction_names(&mut loop_statement.iter, unit, external)?;
+                resolve_source_instruction_names(&mut loop_statement.iter, true, unit, external)?;
                 resolve_source_instruction_body(&mut loop_statement.body, positions, unit, external)?;
             }
             Stmt::Scope(scope) => resolve_source_instruction_body(&mut scope.body, positions, unit, external)?,
@@ -587,7 +599,7 @@ fn analyze_file(
     if parser::has_errors(&diags) {
         return Err(refuse_with_diagnostics(&diags, "parse"));
     }
-    let unit = unit_names(&file)?;
+    let unit = unit_names(&file, store)?;
     let structures = file.structs.iter().map(|declaration| {
         let fields = declaration.fields.iter().map(|field| (field.name.clone(), field.ty.clone())).collect();
         (keytree::lib_func(&declaration.pkg, &declaration.name), fields)
@@ -614,9 +626,6 @@ fn analyze_file(
     resolve_source_instruction_body(&mut body, &mut 0, &unit, &mut ext)?;
     let structs = std::mem::take(&mut ext.structures);
     order_structures(&mut file.structs, &structs)?;
-    for f in subscript_check_funcs(&file) {
-        diags.extend(lower::check_container_subscript(&f, &structs));
-    }
     if parser::has_errors(&diags) {
         return Err(refuse_with_diagnostics(&diags, "parse"));
     }
@@ -629,7 +638,7 @@ fn analyze_file(
         sigs.entry(qual).or_insert_with(|| f.sig.clone());
     }
     ext.add_signatures(&mut sigs);
-    let mut funcs = analyze_functions(&normalized_functions, &unit, &structs, &mut sigs, &mut ext)?;
+    let mut funcs = analyze_functions(&file, &normalized_functions, &unit, &structs, &mut sigs, &mut ext)?;
     let mut top_init = None;
     if !body.is_empty() {
         let init_fn = Func {
@@ -656,20 +665,6 @@ fn analyze_file(
     for (a, verdict) in funcs.iter_mut().chain(top_init.iter_mut()).zip(verdicts) {
         a.crash_resume = Some(verdict);
     }
-    if funcs.is_empty()
-        && top_init.is_none()
-        && file.structs.is_empty()
-        && file.types.is_empty()
-    {
-        return Err("no executable code found".to_string());
-    }
-    let functions = funcs.iter().chain(&top_init)
-        .map(|a| (keytree::lib_func(&a.pkg, &a.func.sig.name), kvkind::KIND_RWFUNC));
-    let structures = file.structs.iter()
-        .map(|d| (keytree::lib_func(&d.pkg, d.name.trim_end_matches('/')), kvkind::KIND_DEF_STRUCT));
-    let types = file.types.iter()
-        .map(|d| (keytree::lib_func(&d.pkg, &d.name), kvkind::KIND_DEF_LANGTYPE));
-    check_library_names(ext.store, functions.chain(structures).chain(types))?;
     Ok(CheckedFile {
         file,
         structs,
@@ -679,6 +674,7 @@ fn analyze_file(
 }
 
 fn analyze_functions(
+    source: &ast::File,
     functions: &[Func],
     unit: &UnitNames,
     structs: &lower::StructTable,
@@ -712,6 +708,8 @@ fn analyze_functions(
         prepared.push(lowered);
     }
     crate::effects::infer(&mut prepared, sigs)?;
+    let diagnostics = lower::check_call_bindings(source, sigs);
+    if !diagnostics.is_empty() { return Err(refuse_with_diagnostics(&diagnostics, "type")); }
     functions.iter().zip(prepared).map(|(source, lowered)|
         analyze_func(source, lowered, structs, sigs, ext)
     ).collect()
@@ -736,7 +734,10 @@ pub(crate) struct Prepared {
 }
 
 fn prepare(function: &Func, structs: &lower::StructTable, signatures: &lower::SigTable) -> Result<Prepared, String> {
-    let mut function = lower::lower_func(function, structs, signatures)?;
+    let types = lower::infer_types(function, structs);
+    let diagnostics = lower::check_container_subscript(function, &types);
+    if !diagnostics.is_empty() { return Err(refuse_with_diagnostics(&diagnostics, "type")); }
+    let mut function = lower::lower_func(function, structs, signatures, types)?;
     let mut sequence = Vec::new();
     let mut labels = HashMap::new();
     collect_insts(std::mem::take(&mut function.body), &mut sequence, &mut labels)
@@ -778,7 +779,6 @@ fn analyze_func(
 ) -> Result<AnalyzedFunc, String> {
     let pkg = func.pkg.clone();
     let mut annotated = lower::declared_annotated_names(func);
-    let mut diags = Vec::new();
     let Prepared { function: mut fn_, sequence: mut seq, labels, successors } = lowered;
     let mut slot_coord = parameter_coordinates(&fn_.sig);
     let local_types = specialize_local_types(
@@ -790,7 +790,7 @@ fn analyze_func(
     let declared = lower::declared_langtypes_by_origin(&fn_);
     let type_sets = lower::infer_type_sets(&fn_, structs);
     lower::annotate_position_slot_types(&mut fn_, &type_map);
-    diags.extend(lower::validate_writes(&fn_, &type_map, structs, &annotated));
+    let mut diags = lower::validate_writes(&fn_, &type_map, structs, &annotated);
     let mut stable = lower::stable_kinds(&fn_, &type_map, &declared);
     diags.extend(lower::specialize(
         &mut fn_, &type_map, &declared, &type_sets, &stable,
@@ -882,6 +882,7 @@ fn analyze_func(
             slot_types.push(outputs);
         }
     }
+    crate::effects::check_initializers(&seq, &slot_types, &successors, sigs)?;
     for inst in &seq {
         if func.declaration.is_some() && inst.operand_kind.starts_with('*') {
             return Err(format!(
@@ -915,29 +916,6 @@ fn analyze_func(
         local_types,
         crash_resume: None,
     })
-}
-
-fn subscript_check_funcs(file: &super::ast::File) -> Vec<Func> {
-    let mut funcs: Vec<Func> = file.funcs.clone();
-    let mut body = file.init_body.clone();
-    for c in &file.top_level_calls {
-        body.push(Stmt::Instruction(c.clone()));
-    }
-    if !body.is_empty() {
-        funcs.push(Func {
-            declaration: None,
-            architecture: ast::DEFAULT_ARCHITECTURE.to_owned(),
-            comments: Vec::new(),
-            sig: super::ast::FuncSig {
-                name: "init".to_string(),
-                params: Vec::new(),
-                returns: Vec::new(),
-            },
-            body,
-            pkg: String::new(),
-        });
-    }
-    funcs
 }
 
 fn init_fn_name(pkg: &str) -> String {
@@ -1190,7 +1168,7 @@ fn reconstruct(kv: &mut Kv, dir: &str, name: &str) -> String {
     let sig = reconstruct_sig(kv, dir, name, nr, nw, dynamic);
     let labels = read_labels(kv, dir);
     let insts = read_insts(kv, &keytree::lib_text_dir(dir));
-    let body = build_body(&insts, &labels);
+    let body = build_body(kv, &insts, &labels);
     let target = kv.get_one(&keytree::lib_target(dir));
     Func {
         declaration: None,
@@ -1365,7 +1343,7 @@ fn label_leaf(o: &Operand, by_irseq: &HashMap<i32, String>) -> Expr {
     operand_expr(o)
 }
 
-fn build_body(insts: &[RawInst], labels: &[(i32, String)]) -> Vec<Stmt> {
+fn build_body(kv: &Kv, insts: &[RawInst], labels: &[(i32, String)]) -> Vec<Stmt> {
     let by_irseq: HashMap<i32, String> = labels.iter().map(|(i, l)| (*i, l.clone())).collect();
     let total = insts.len() as i32;
     for (bi, (start, label)) in labels.iter().enumerate() {
@@ -1386,7 +1364,7 @@ fn build_body(insts: &[RawInst], labels: &[(i32, String)]) -> Vec<Stmt> {
             (1..=total).contains(&i),
             "指令下标 {i} 超出范围 1..={total}"
         );
-        Stmt::Instruction(build_inst(&insts[i as usize - 1], &by_irseq))
+        Stmt::Instruction(build_inst(kv, &insts[i as usize - 1], &by_irseq))
     };
     let mut body: Vec<Stmt> = (1..first).map(inst_stmt).collect();
     for (bi, (start, label)) in labels.iter().enumerate() {
@@ -1401,7 +1379,7 @@ fn build_body(insts: &[RawInst], labels: &[(i32, String)]) -> Vec<Stmt> {
     body
 }
 
-fn build_inst(inst: &RawInst, by_irseq: &HashMap<i32, String>) -> Instruction {
+fn build_inst(kv: &Kv, inst: &RawInst, by_irseq: &HashMap<i32, String>) -> Instruction {
     let expression = |name: &str| parser::explicit_source_call(name, inst.reads.iter().map(operand_expr).collect());
     let expr = if !inst.instruction {
         Some(expression(&inst.opcode))
@@ -1437,14 +1415,16 @@ fn build_inst(inst: &RawInst, by_irseq: &HashMap<i32, String>) -> Instruction {
     } else {
         inst.write_types.clone()
     };
-    Instruction {
-        comments: Vec::new(),
-        expr,
-        writes: inst.writes.clone(),
-        write_types,
-        operand_kind: String::new(),
-        pos: Pos::default(),
-    }
+    let binding = if inst.writes.is_empty() {
+        ast::WriteBinding::Implicit
+    } else if inst.opcode == "xvalue/_setlangtype" || matches!(store_callee(kv, &inst.opcode),
+        Some(StoreCallee::Rwfunc(signature) | StoreCallee::DefRwkernel(signature)) if signature.readable_output().is_some())
+    {
+        ast::WriteBinding::Arrow
+    } else {
+        ast::WriteBinding::Assignment
+    };
+    Instruction { binding, expr, writes: inst.writes.clone(), write_types, ..Instruction::default() }
 }
 
 pub fn check_sub_arity(op: &str, reads: usize, writes: usize) -> Result<(), String> {
@@ -1540,11 +1520,11 @@ fn checked_source(
     source: &str,
     expected: Option<&str>,
 ) -> Result<CheckedFunction, String> {
-    let (mut file, diagnostics) = parser::parse_in_library(source, Some(library))?;
+    let (file, diagnostics) = parser::parse_in_library(source, Some(library))?;
     if let Some(error) = diagnostics.iter().find(|item| !item.info && !item.warn) {
         return Err(error.string());
     }
-    let [function] = file.funcs.as_mut_slice() else {
+    let [function] = file.funcs.as_slice() else {
         return Err("expected one rwfunc declaration".into());
     };
     let signature = &function.sig;
@@ -1565,17 +1545,18 @@ fn checked_source(
     let unit = UnitNames::from([(name.to_owned(), Definition::Rwfunc(0))]);
     let mut signatures = HashMap::from([(name.to_string(), signature.clone())]);
     let mut external = Externals { store: Some(library), cache: HashMap::new(), structures: HashMap::new(), parents: HashMap::new() };
-    external.resolve_function(function, &unit)?;
+    let mut normalized = function.clone();
+    external.resolve_function(&mut normalized, &unit)?;
     external.add_signatures(&mut signatures);
     let structures = std::mem::take(&mut external.structures);
-    function.pkg = package.to_string();
-    let mut analyzed = analyze_functions(&file.funcs, &unit, &structures, &mut signatures, &mut external)?;
+    normalized.pkg = package.to_string();
+    let mut analyzed = analyze_functions(&file, std::slice::from_ref(&normalized), &unit, &structures, &mut signatures, &mut external)?;
     if let Some(base) = expected {
         if !matching_tables(library, base, &analyzed[0], &structures)? {
             return Err(format!("{name}: .src does not match .param or .text"));
         }
     }
-    Ok(CheckedFunction { source: file.funcs.pop().unwrap(), analyzed: analyzed.pop().unwrap(), structures })
+    Ok(CheckedFunction { source: normalized, analyzed: analyzed.pop().unwrap(), structures })
 }
 
 fn visit_checked(
@@ -2110,9 +2091,10 @@ fn specialize_local(
                 target
             } else if local.kind == 0 {
                 let expression = instruction.expr.as_ref().unwrap();
-                let reads_output = lower::sig_lookup(signatures, expression)
-                    .and_then(|signature| signature.returns.get(column)).is_some_and(|parameter| parameter.reads_output());
-                if reads_output || crash_resume::op_spec(&operation).is_some_and(|effect| effect.write == crash_resume::WriteMode::Partial) {
+                let needs_value = lower::sig_lookup(signatures, expression)
+                    .and_then(|signature| signature.returns.get(column)).and_then(|parameter| parameter.effect)
+                    .is_some_and(|effect| !effect.initializes());
+                if needs_value || crash_resume::op_spec(&operation).is_some_and(|effect| effect.write == crash_resume::WriteMode::Partial) {
                     return Err(error("原地或部分写入不能初始化局部键".into()));
                 }
                 if declared.is_empty() { return Err(error("初始化需声明具体类型".into())); }
@@ -2172,7 +2154,7 @@ fn specialize_local_types(
     let mut types = LocalTypes::new();
     let mut accesses = std::collections::BTreeMap::new();
     for instruction in sequence.iter().filter(|step| step.changes_langtype()) {
-        let invalid = || langtype_error(instruction, "只允许 局部键:具体类型 = xvalue/_setlangtype()");
+        let invalid = || langtype_error(instruction, "只允许 xvalue/_setlangtype() -> (局部键:具体类型)");
         let ([name], [target]) = (&instruction.writes[..], &instruction.write_types[..]) else { return Err(invalid()) };
         if !ordinary || !lower::slot_is_plain_name(name)
             || name == "_" || name.ends_with('/') || coordinates.contains_key(name) || target.is_empty()
@@ -2592,6 +2574,7 @@ fn check_call_arguments(
             return Err(format!("{name}: duplicate write key {} at output {}", physical_local(key), index + 1));
         }
     }
+    if instruction.changes_langtype() { return Ok(()); }
     if expression.op == ast::ABSOLUTE_STACK_KEY_OP {
         let [output] = outputs else { return Err(format!("{name} 需要一个指针写参")) };
         let kind = slot_type(&reads[0]);
@@ -2714,7 +2697,12 @@ fn check_call_arguments(
         }
     }
     if instruction.writes.len() != signature.returns.len() {
-        return Err(format!("{name}: expected {} write slots, got {}", signature.returns.len(), instruction.writes.len()));
+        let rule = match signature.readable_output() {
+            Some(index) => format!("写参 {} 可读，请在 -> 后用括号列出全部写实参", index + 1),
+            None if signature.returns.is_empty() => "没有写参，只能独立调用".to_owned(),
+            None => "写参全部只写，请在 = 左侧列出全部写实参".to_owned(),
+        };
+        return Err(format!("{name}: 需要 {} 个写实参，实际 {} 个。{rule}", signature.returns.len(), instruction.writes.len()));
     }
     for (index, (write, parameter)) in instruction.writes.iter().zip(&signature.returns).enumerate() {
         check_fixed_path(&name, parameter, write)?;
@@ -3123,7 +3111,7 @@ mod tests {
         assert_eq!(formatted, format(nested).unwrap());
         assert!(formatted.ends_with("\n\t\t}\n\t}\n}"), "{formatted}");
         roundtrip(flat);
-        roundtrip("lib http/ {\n\tdef get(*[]char/utf32 #url) -> (*[]char/utf32 #resp) {\n\t\t*resp = http/call(\"GET\", \"\", *url, \"\")\n\t}\n}\n");
+        roundtrip("lib http/ {\n\tdef get(*[]char/utf32 #url) -> (*[]char/utf32 #resp) {\n\t\thttp/call(\"GET\", \"\", *url, \"\") -> (*resp)\n\t}\n}\n");
         roundtrip("lib byteseek/ {\nlib session/ {\nlib s1/ {\ndef main() -> () {\ns:int64 = 3 + 4\nprintln(s)\n}\n}\n}\n}\nmain()\n");
     }
 
@@ -3141,6 +3129,11 @@ mod tests {
         fn drop(&mut self) {
             ffi::remove_test_store(&self.0);
         }
+    }
+
+    fn register(library: &mut Kv, signature: &str) {
+        let definition = parser::parse_rwkernel_declaration(signature).unwrap();
+        declare_rwkernel(library, &definition.sig, true).unwrap();
     }
 
     fn test_library(name: &str) -> (TestLibrary, Kv) {
@@ -3352,7 +3345,7 @@ mod tests {
     }
 
     #[test]
-    fn arrow_only_separates_signature_parameters() {
+    fn arrow_binds_readable_outputs_and_assignment_keeps_write_only_outputs() {
         roundtrip("def pair(*int64 #a) -> (*int64 #x, *int64 #y) {\n*x, *y = *a, *a + 1\n}\ndef test() -> () {\n(x:int64, y:int64) = pair(4)\nprintln(\"a -> b\", x, y)\n}");
         roundtrip("def Point/ { x:int64=0 }\ndef write(*int64 #n) -> (*int64 #out, *Point/ #p) { *out, (*p)/x = *n, *n + 1 }");
         assert!(parser::parse_rwkernel_declaration("def _identity(int64 #x) -> (int64 #y)").is_ok());
@@ -3369,22 +3362,21 @@ mod tests {
             assert!(vet(source).is_err(), "{source}");
             assert!(format(source).is_err(), "{source}");
         }
-        for line in [
-            "1 -> x:int64", "read()->x:int64", "1, 2 -> x:int64, y:int64",
-            "x:int64 = 1 -> y:int64", "a/{k} -> x:int64",
+        roundtrip("def increment(*int64 #step) -> (*int64 #count) { *count = *count + *step }\ndef test() -> () {\nx:int64 = 1\nincrement(2) -> (x)\nprintln(_max(x, 0))\n}");
+        for (line, diagnostic) in [
+            ("1 -> (x:int64)", "目标 = 表达式"),
+            ("read() -> x:int64", "写实参列表须加圆括号"),
+            ("print(4) -> ()", "没有写参时直接调用"),
+            ("1, 2 -> (x:int64, y:int64)", "目标 = 表达式"),
+            ("a/{k} -> (x:int64)", "目标 = 表达式"),
         ] {
             let source = format!("def f() -> () {{\n{line}\nz:int64\n}}");
             let (_, diagnostics) = parser::parse_code(&source).unwrap();
             assert_eq!(diagnostics.len(), 2, "{line}: {diagnostics:?}");
-            assert_eq!((diagnostics[0].pos.line, diagnostics[0].pos.col), (2, line.find("->").unwrap() as i32 + 1));
-            assert!(diagnostics[0].message.contains("目标 = 表达式"));
+            assert_eq!(diagnostics[0].pos.line, 2);
+            assert!(diagnostics[0].message.contains(diagnostic), "{line}: {diagnostics:?}");
             assert_eq!(diagnostics[1].pos.line, 3);
             assert!(diagnostics[1].message.contains("缺少初值"));
-        }
-        for source in ["1 -> x:int64", "lib a/ { 1 -> /a\n/a = 2 }", "def f() -> () { read() -> x:int64 }"] {
-            let (_, diagnostics) = parser::parse_code(source).unwrap();
-            assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
-            assert!(diagnostics[0].message.contains("目标 = 表达式"));
         }
     }
 
@@ -3552,6 +3544,7 @@ def lookup(*'int64'Box/ #table) -> (*int64 #result) {
     #[test]
     fn array_writes_keep_the_shape_of_the_destination() {
         let (_store, mut library) = test_library("destination-array-shapes");
+        register(&mut library, "def ndarray/_copy([+]float64) -> ([+]float64)");
         compile(&mut library, r#"
 def copy(*[+]float64 #source) -> (*[+]float64 #array) { *array = ndarray/_copy(*source) }
 def vector(*[]float64 #source) -> (*[]float64 #array) { *array = ndarray/_copy(*source) }
@@ -3653,6 +3646,7 @@ def Layer/ { weights/:Weights/={} }
     #[test]
     fn source_reuses_inferred_path_scopes() {
         let (_store, mut library) = test_library("source-path-scope");
+        register(&mut library, "def kvspace/_listlen([]char/utf32) -> (int64)");
         let count = "def count(*[]char/utf32 #prefix) -> (*int64 #out) { *out = kvspace/_listlen(*prefix) }";
         let relay = "def relay(*[]char/utf32 #root) -> (*int64 #out) { *out = count(*root) }";
         compile(&mut library, &format!("{count}\n{relay}")).unwrap();
@@ -3762,6 +3756,8 @@ def Layer/ { weights/:Weights/={} }
     #[test]
     fn member_arguments_bind_the_field_without_a_copy() {
         let (_store, mut library) = test_library("field-bindings");
+        register(&mut library, "def ndarray/_at([+]int64, int64) -> (int64)");
+        register(&mut library, "def string/_len([]char/utf32) -> (int64)");
         compile(&mut library, r#"def Record/ { samples:[3]int64=[3,7,8]; name:[]char/utf32="杭州" }
             def inspect(*Record/ #data) -> (*int64 #item, *int64 #length) {
                 *item = ndarray/_at((*data)/samples, 1)
@@ -3869,6 +3865,8 @@ def Layer/ { weights/:Weights/={} }
     #[test]
     fn dot_is_ordinary_char_contiguous_coords() {
         let (_store, mut kv) = test_library("dot");
+        register(&mut kv, "def _foo.bar([]char/utf32) -> (int64)");
+        register(&mut kv, "def _baz([]char/utf32) -> (int64)");
         compile(
             &mut kv,
             "lib t/ {\ndef main() -> () {\ny:int64 = _foo.bar(\"x\")\nw:int64 = _baz(\"z\")\n}\n}\n",

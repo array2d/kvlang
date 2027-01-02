@@ -15,8 +15,8 @@ def test() -> () {
     v:int64 = 3
     r:int64 = inc(v)
     println("inc r=", r, " v=", v)
-    v = bump()
+    bump() -> (v)
     println("bump v=", v)
-    v = own()
+    own() -> (v)
     println("own v=", v)
 }

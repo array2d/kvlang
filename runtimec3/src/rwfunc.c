@@ -2443,7 +2443,7 @@ static int interpret(KVLangRuntime *runtime, uint64_t identifier, uint64_t *writ
         Slice declared;
         uint8_t flags;
         REQUIRE_SUCCESS(parameter_at(&frame, &frame.parameters, column, &declared, &flags));
-        if (!(flags & KVLANG_PARAMETER_READ_WRITE)) continue;
+        if (!kvlangParameterReadsEntry(flags)) continue;
         uint8_t type = scalar_type(declared);
         if (!type) return -ENOTSUP;
         REQUIRE_SUCCESS(store_scalar_argument(&frame, column, type, writes[column - 1]));

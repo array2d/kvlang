@@ -26,9 +26,9 @@ def length_of_longest(*[]char/utf32 #s) -> (*int64 #max_len) {
 }
 
 def test() -> () {
-	r1:int64 = length_of_longest("abcabcbb")
+	length_of_longest("abcabcbb") -> (r1:int64)
 	println(r1)
 	println(length_of_longest("bbbbb"))
-	r3:int64 = length_of_longest("abcde")
+	length_of_longest("abcde") -> (r3:int64)
 	println(r3)
 }

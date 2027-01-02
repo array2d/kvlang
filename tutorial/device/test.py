@@ -22,27 +22,27 @@ def loadpulse() -> (*[]uint8 #wave) {
     *wave = networld/fs/readbytes("pulse.wav")
 }
 def samplemusic() -> (/device/) {
-    (/device/, active:bool) = music/playing()
+    music/playing() -> (/device/, active:bool)
     println(vthread/_vid(), active)
     (line:[]char/utf32, more:bool) = readline()
     _assert(more)
 }
 def musiccontrols(*[]uint8 #wave) -> (/device/) {
     /device/ = music/play(*wave)
-    /device/ = samplemusic()
-    /device/ = music/pause()
-    /device/ = samplemusic()
-    /device/ = music/resume()
-    /device/ = samplemusic()
-    /device/ = music/stop()
-    /device/ = samplemusic()
+    samplemusic() -> (/device/)
+    music/pause() -> (/device/)
+    samplemusic() -> (/device/)
+    music/resume() -> (/device/)
+    samplemusic() -> (/device/)
+    music/stop() -> (/device/)
+    samplemusic() -> (/device/)
     /device/ = music/play(*wave)
     /device/ = music/play(*wave)
 }
 def finishmusic(*[]uint8 #wave) -> (/device/) {
     /device/ = music/play(*wave)
     while (true) {
-        (/device/, active:bool) = music/playing()
+        music/playing() -> (/device/, active:bool)
         if (active == false) { break }
     }
     println(vthread/_vid())

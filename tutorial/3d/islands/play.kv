@@ -4,12 +4,12 @@ lib islands/ {
         scene/:islands/Scene/ = islands/load(/device/)
         player/:islands/Player/ = islands/spawn()
         while (true) {
-            (/device/, frame/:window/Frame/) = window/poll()
+            window/poll() -> (/device/, frame/:window/Frame/)
             if (frame/open == false || keyboard/pressed(/device/, "Escape")) { break }
-            if (frame/focused) { player/ = islands/update(/device/, frame/seconds) }
+            if (frame/focused) { islands/update(/device/, frame/seconds) -> (player/) }
             aspect:float64 = _float64(frame/width) ÷ _float64(frame/height)
             islands/draw(/device/, scene/, player/, aspect)
         }
-        /device/ = window/close()
+        window/close() -> (/device/)
     }
 }

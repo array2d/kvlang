@@ -128,11 +128,11 @@ lib islands/ {
         delta:float64 = math/fclamp(*seconds, 0.0, 0.05)
         if (keyboard/pressed(/device/, "R")) { *player/ = islands/spawn() }
         (*player)/time = (*player)/time + delta
-        (*player)/view/ = graphics/rotate(/device/, 0.07, 1.12, 3.6, 10.5)
+        graphics/rotate(/device/, 0.07, 1.12, 3.6, 10.5) -> ((*player)/view/)
         if ((*player)/score < 3) {
-            (side:float64, forward:float64) = islands/direction(/device/)
+            islands/direction(/device/) -> (side:float64, forward:float64)
             jump:bool = keyboard/pressed(/device/, "Space")
-            *player/ = islands/advance(delta, side, forward, jump)
+            islands/advance(delta, side, forward, jump) -> (*player/)
         }
     }
 }

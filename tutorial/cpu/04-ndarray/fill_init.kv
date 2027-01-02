@@ -22,6 +22,6 @@ def test() -> () {
 	v12:int64 = b[1,2]
 	println("b12 =", v12)
 	c:[6]int64 = [5...]
-	total:int64 = sum6(c)
+	sum6(c) -> (total:int64)
 	println("sum =", total)
 }

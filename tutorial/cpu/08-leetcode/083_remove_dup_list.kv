@@ -36,8 +36,8 @@ def show(*List/ #list, *int64 #head) -> () {
 def test() -> () {
 	first/:List/ = {values/={0,1,1,2}, next/={0,2,3,0}}
 	second/:List/ = {values/={0,1,1,2,3,3}, next/={0,2,3,4,5,0}}
-	first/ = dedup(1)
+	dedup(1) -> (first/)
 	show(first/, 1)
-	second/ = dedup(1)
+	dedup(1) -> (second/)
 	show(second/, 1)
 }

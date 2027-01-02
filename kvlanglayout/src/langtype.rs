@@ -271,6 +271,10 @@ pub fn is_plain_kind(ty: &str) -> bool {
         })
 }
 
+pub(crate) fn is_scalar(ty: &str) -> bool {
+    !is_xvaluegroup(ty) && (!ty.starts_with('[') || bit_width(ty).is_some())
+}
+
 pub fn is_xvaluegroup(ty: &str) -> bool {
     matches!(ty, "map" | "struct" | "index") || crate::kvkind::is_map_langtype(ty) || ty.starts_with('/')
 }

@@ -10,6 +10,7 @@ const UNBOUND: u8 = u8::MAX;
 pub struct Effect {
     possible: u8,
     required: u8,
+    reads_entry: bool,
 }
 
 const MARKERS: [(&str, Effect); 8] = [
@@ -24,7 +25,9 @@ const MARKERS: [(&str, Effect); 8] = [
 ];
 
 impl Effect {
-    const fn new(possible: u8, required: u8) -> Self { Self { possible, required } }
+    const fn new(possible: u8, required: u8) -> Self {
+        Self { possible, required, reads_entry: possible & READ != 0 }
+    }
 
     pub(crate) fn implicit(reading: bool) -> Self {
         if reading { Self::new(READ, 0) } else { Self::new(WRITE, WRITE) }
@@ -35,7 +38,7 @@ impl Effect {
     }
 
     pub fn marker(self) -> &'static str {
-        MARKERS.iter().find(|(_, effect)| *effect == self).unwrap().0
+        MARKERS.iter().find(|(_, effect)| effect.possible == self.possible && effect.required == self.required).unwrap().0
     }
 
     pub fn reads(self) -> bool { self.possible & READ != 0 }
@@ -43,11 +46,15 @@ impl Effect {
     pub fn requires_read(self) -> bool { self.required & READ != 0 }
     pub fn requires_write(self) -> bool { self.required & WRITE != 0 }
 
+    pub fn initializes(self) -> bool { self.requires_write() && !self.reads_entry }
+
     pub(crate) fn decode(flags: u8) -> Option<Self> {
         let read = if flags & kvkind::REQUIRED_READ != 0 { READ } else { 0 };
         let conditional = flags & kvkind::CONDITIONAL_WRITE != 0;
         if flags & kvkind::READ_WRITE != 0 {
-            Some(Self::new(BOTH, read | if conditional { 0 } else { WRITE }))
+            let mut effect = Self::new(BOTH, read | if conditional { 0 } else { WRITE });
+            effect.reads_entry = flags & kvkind::WRITTEN_FIRST != kvkind::WRITTEN_FIRST;
+            Some(effect)
         } else if conditional {
             Some(Self::new(WRITE, 0))
         } else if read != 0 {
@@ -73,6 +80,15 @@ struct Step {
     accesses: Vec<(usize, usize, Effect)>,
     successors: [Option<usize>; 2],
     unbound: Option<(usize, usize)>,
+}
+
+fn reachable(instruction: &ast::Instruction, edges: [Option<usize>; 2]) -> [Option<usize>; 2] {
+    let Some(branch) = instruction.expr.as_ref().filter(|value| value.op == "branch") else { return edges };
+    match branch.args[0].val.as_str() {
+        "true" => [edges[0], None],
+        "false" => [None, edges[1]],
+        _ => edges,
+    }
 }
 
 fn steps(unit: &Prepared, functions: &HashMap<String, usize>, signatures: &lower::SigTable) -> Vec<Step> {
@@ -101,11 +117,8 @@ fn steps(unit: &Prepared, functions: &HashMap<String, usize>, signatures: &lower
         let slot = |text: &str| slots.get(lower::parameter_base(text).trim_start_matches('*')).copied();
         let first = reads.first().map_or("", String::as_str);
         if operation == "branch" {
-            match first {
-                "true" => step.successors[1] = None,
-                "false" => step.successors[0] = None,
-                _ => step.unbound = tests.get(first).copied(),
-            }
+            step.successors = reachable(instruction, successors);
+            step.unbound = tests.get(first).copied();
             if let Some((index, edge)) = step.unbound {
                 if !parameters[index].optional { step.successors[edge] = None; }
             }
@@ -184,6 +197,7 @@ fn summarize(program: &[Step], count: usize, known: &[Summary]) -> Summary {
             if after[slot] == UNBOUND { continue; }
             let effect = callee.and_then(|summary| summary.parameters.get(child)).copied().unwrap_or(direct);
             parameters[slot].possible |= effect.possible;
+            parameters[slot].reads_entry |= effect.reads_entry && after[slot] & WRITE == 0;
             after[slot] |= effect.required;
         }
         if callee.is_some_and(|summary| !summary.returns) { continue; }
@@ -210,6 +224,43 @@ fn summarize(program: &[Step], count: usize, known: &[Summary]) -> Summary {
         }
     }
     Summary { parameters, returns }
+}
+
+pub(crate) fn check_initializers(
+    sequence: &[ast::Instruction], outputs: &[Vec<String>], successors: &[[Option<usize>; 2]], signatures: &lower::SigTable,
+) -> Result<(), String> {
+    let mut existing = std::collections::BTreeMap::new();
+    for (row, instruction) in sequence.iter().enumerate() {
+        let Some(expression) = instruction.expr.as_ref() else { continue };
+        let Some(signature) = lower::sig_lookup(signatures, expression) else { continue };
+        let nested = instruction.binding == ast::WriteBinding::Implicit && expression.explicit_call();
+        for ((name, kind), parameter) in instruction.writes.iter().zip(&outputs[row]).zip(&signature.returns) {
+            let Some(effect) = parameter.effect else { continue };
+            let scalar = crate::langtype::is_scalar(kind);
+            if nested && (!effect.initializes() || effect.reads() && !scalar) {
+                return Err(format!("{}:{}: {} 的 {} 写参不能独立产生值，请先绑定已有键再使用结果",
+                    instruction.pos.line, instruction.pos.col, expression.call_name(), effect.marker()));
+            }
+            if !effect.initializes() && scalar && name != "_" && lower::slot_is_plain_name(name) && !name.ends_with('/') {
+                existing.entry(name).or_insert_with(HashMap::new).insert(row, effect);
+            }
+        }
+    }
+    for (name, uses) in existing {
+        let mut visited = vec![false; sequence.len()];
+        let mut pending = vec![0];
+        while let Some(row) = pending.pop() {
+            if std::mem::replace(&mut visited[row], true) { continue; }
+            let instruction = &sequence[row];
+            if let Some(effect) = uses.get(&row) {
+                let reason = if effect.requires_write() { "首次写入前可能读取旧值" } else { "正常返回时不保证写入" };
+                return Err(format!("{}:{}: {} 的 {} 写参不能初始化局部标量 {name}，{reason}",
+                    instruction.pos.line, instruction.pos.col, instruction.expr.as_ref().unwrap().call_name(), effect.marker()));
+            }
+            if !instruction.writes.contains(name) { pending.extend(reachable(instruction, successors[row]).into_iter().flatten()); }
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn infer(units: &mut [Prepared], signatures: &mut lower::SigTable) -> Result<(), String> {

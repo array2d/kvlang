@@ -4,18 +4,18 @@ lib music/ {
     }
 
     def pause() -> (/device/) {
-        /device/ = device/_pausemusic(true)
+        device/_pausemusic(true) -> (/device/)
     }
 
     def resume() -> (/device/) {
-        /device/ = device/_pausemusic(false)
+        device/_pausemusic(false) -> (/device/)
     }
 
     def stop() -> (/device/) {
-        /device/ = device/_stopmusic()
+        device/_stopmusic() -> (/device/)
     }
 
     def playing() -> (/device/, *bool #active) {
-        (/device/, *active) = device/_musicplaying()
+        device/_musicplaying() -> (/device/, *active)
     }
 }

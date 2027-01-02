@@ -25,16 +25,16 @@ lib choreography/ {
                 match:float64 = animation/ease(seconds, 2.15, 3.66)
                 reveal:float64 = animation/ease(seconds, 2.77, 4.1)
                 drift:float64 = (seconds - 3.0) ÷ 3.0
-                distance = animation/blend(1.64 + 0.28 × drift, match)
-                angle = animation/blend(-0.164 + 0.941 × drift, match)
-                height = animation/blend(1.17 + 0.37 × drift, match)
-                focus = animation/blend(0.879 + 0.525 × reveal + altitude - 0.104 × animation/gesture(seconds, 2.92, 3.48, 4.26) + 0.097 × animation/gesture(seconds, 4.51, 5.34, 6.23), match)
-                width = animation/blend(1.48 - 0.048 × reveal + 0.84 × drift × drift, match)
-                aperture = animation/blend(2.18, match)
-                shift = animation/blend(-0.077 - 0.269 × (1.0 - reveal), match)
-                bank = animation/blend(-0.042 + 0.08 × drift, match)
-                x = animation/blend((*motion)[frame,1] + 0.073 × reveal + 0.239 × animation/gesture(seconds, 4.28, 5.08, 5.96), match)
-                y = animation/blend((*motion)[frame,2], match)
+                animation/blend(1.64 + 0.28 × drift, match) -> (distance)
+                animation/blend(-0.164 + 0.941 × drift, match) -> (angle)
+                animation/blend(1.17 + 0.37 × drift, match) -> (height)
+                animation/blend(0.879 + 0.525 × reveal + altitude - 0.104 × animation/gesture(seconds, 2.92, 3.48, 4.26) + 0.097 × animation/gesture(seconds, 4.51, 5.34, 6.23), match) -> (focus)
+                animation/blend(1.48 - 0.048 × reveal + 0.84 × drift × drift, match) -> (width)
+                animation/blend(2.18, match) -> (aperture)
+                animation/blend(-0.077 - 0.269 × (1.0 - reveal), match) -> (shift)
+                animation/blend(-0.042 + 0.08 × drift, match) -> (bank)
+                animation/blend((*motion)[frame,1] + 0.073 × reveal + 0.239 × animation/gesture(seconds, 4.28, 5.08, 5.96), match) -> (x)
+                animation/blend((*motion)[frame,2], match) -> (y)
             }
             if (seconds >= 6.0) {
                 shot = 1.0

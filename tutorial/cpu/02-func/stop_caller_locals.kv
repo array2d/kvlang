@@ -11,7 +11,7 @@ def f(*int64 #n) -> (*int64 #r) {
 	println("in f r=", *r)
 }
 def g(*int64 #n) -> (*int64 #r) {
-	*r = f(*n)
+	f(*n) -> (*r)
 	println("in g r=", *r)
 }
 def leaf(*int64 #n) -> () {
@@ -25,8 +25,8 @@ def mid(*int64 #n) -> (*int64 #r) {
 def test() -> () {
 	x:int64 = 5
 	y:int64 = x + 2
-	z:int64 = g(y)
+	g(y) -> (z:int64)
 	println("x=", x, " y=", y, " z=", z)
-	w:int64 = mid(x)
+	mid(x) -> (w:int64)
 	println("x=", x, " w=", w)
 }
