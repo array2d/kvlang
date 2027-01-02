@@ -54,11 +54,12 @@ jobs:
           cc -std=c11 -I"$RUNNER_TEMP/kvspace/include" kvlanglayout/tests/test_define_rwkernel.c -ldl -o "$RUNNER_TEMP/test_define_rwkernel"
           suffix=so
           case "$(uname -m)" in
-            aarch64|arm64) processor=cpu/aarch64 ;;
-            x86_64) processor=cpu/x86_64 ;;
+            aarch64|arm64) architecture=cpu/arm/aarch64 ;;
+            x86_64) architecture=cpu/x86/x86_64 ;;
             *) exit 1 ;;
           esac
-          export processor
+          processor=cpu/${architecture##*/}
+          export architecture processor
           if [ "$(uname -s)" = Darwin ]; then suffix=dylib; fi
           "$RUNNER_TEMP/test_define_rwkernel" "lib/libkvlanglayout.$suffix" "lib/libkvspace.$suffix"
           store="shm://$RUNNER_TEMP/library"
@@ -1837,10 +1838,11 @@ jobs:
               result = command("bin/v9","check",store,path,"--statistics","-fdiagnostics-format=json")
               return [json.loads(line) for line in result.stderr.splitlines()]
           summary = statistics("/lib/")[-1]
-          implementations = [path.read_text() for path in sources]
-          host = sum("HostCall" in source for source in implementations)
-          slot = sum("RWKernelCall" in source for source in implementations)
-          assert summary == {"level":"summary","compute":len(sources)-host-slot,"slot":slot,"host":host}, summary
+          from collections import Counter
+          candidates = [item for path in sources for item in (path.relative_to("rwkernel"), path)]
+          selected = command("bin/rwkernellayout", "--select-c", os.environ["architecture"], *candidates)
+          implementations = dict(row.split("\t")[:2] for row in selected.stdout.splitlines())
+          assert summary == {"level":"summary", **Counter(implementations.values())}, summary
           command("bin/kvlanglayout", "stdlib/print.kv", store)
           layout(r"""def relay_values(*int64 #first, *[]bit... #tail) -> () {
               println(*first, *tail...)
@@ -2146,10 +2148,7 @@ jobs:
           assert tutorial._compare_lines(tutorial.parse_expects(clock), reference)[0]
           assert "/lib/test/.region/" in command("bin/v9","compile",store,"/lib/test").stdout
           assert run().stdout == reference
-          for path in sources:
-              name = str(path.relative_to("rwkernel").with_suffix(""))
-              source = path.read_text()
-              target = "host" if "kvlang_runtime.h" in source else "slot" if "rwkernel_slot.h" in source else "compute"
+          for name, target in implementations.items():
               result = subprocess.run(["bin/v9","compile",store,"/lib/"+name],capture_output=True,text=True,timeout=20)
               if target == "compute":
                   assert result.returncode == 0 and result.stdout.strip() == f"/lib/{name}/{processor}", (name,result.stderr)
