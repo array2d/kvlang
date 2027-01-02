@@ -69,6 +69,16 @@ export class Inspector {
     const body = element("div", "", "key-info");
     body.append(element("code", path), element("span", bytes + " B"));
     if (value) body.append(element("pre", value));
+    if (key.hexadecimal) {
+      const end = 32 + 2 * bytes;
+      const parts = [key.hexadecimal.slice(0, 32), key.hexadecimal.slice(32, end), key.hexadecimal.slice(end)];
+      const labels = ["head", "body", "attr"];
+      const data = element("dl", "", "key-bytes");
+      parts.forEach((part, index) => {
+        if (part) data.append(element("dt", labels[index]), element("dd", part.match(/.{1,16}/g)!.map(word => word.match(/../g)!.join(" ")).join("\n")));
+      });
+      body.append(data);
+    }
     if (item.lastElementChild === summary) item.append(body);
     else item.lastElementChild!.replaceWith(body);
   }
@@ -83,7 +93,7 @@ export class Inspector {
       if (key.path.startsWith("/vthread/")) this.frames.add(key.path);
       if (key.path.endsWith("/‥pc")) position = key.value.slice(1, -1).split(",");
       const old = this.rows.get(key.path);
-      if (old?.value === key.value && old.langtype === key.langtype && old.bytes === key.bytes) continue;
+      if (old?.value === key.value && old.langtype === key.langtype && old.bytes === key.bytes && old.hexadecimal === key.hexadecimal) continue;
       if (old && this.interpreted && !key.path.endsWith("/")) written.add(key.path);
       this.rows.set(key.path, key);
       this.render(key);

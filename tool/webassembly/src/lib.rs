@@ -88,7 +88,7 @@ fn compile(library: &mut Kv, source: &str, interpreted: bool, first: u64) -> Res
 }
 
 #[no_mangle]
-pub fn reserve(length: usize) -> *mut u8 {
+pub extern "C" fn reserve(length: usize) -> *mut u8 {
     BROWSER.with_borrow_mut(|browser| {
         browser.response.resize(length, 0);
         browser.response.as_mut_ptr()
@@ -96,7 +96,7 @@ pub fn reserve(length: usize) -> *mut u8 {
 }
 
 #[no_mangle]
-pub fn build(interpreted: bool, first: u64) -> bool {
+pub extern "C" fn build(interpreted: bool, first: u64) -> bool {
     BROWSER.with_borrow_mut(|Browser { library, response }| {
         let source = std::str::from_utf8(response).unwrap();
         match compile(library, source, interpreted, first) {
@@ -113,12 +113,12 @@ pub fn build(interpreted: bool, first: u64) -> bool {
 }
 
 #[no_mangle]
-pub fn result() -> *const u8 {
+pub extern "C" fn result() -> *const u8 {
     BROWSER.with_borrow(|browser| browser.response.as_ptr())
 }
 
 #[no_mangle]
-pub fn length() -> usize {
+pub extern "C" fn length() -> usize {
     BROWSER.with_borrow(|browser| browser.response.len())
 }
 
@@ -138,7 +138,16 @@ fn tree(library: &Kv, path: &str, rows: &mut Vec<serde_json::Value>) {
         "rwfunc" | "rwkernel" | "def rwkernel" if body.is_empty() => String::new(),
         _ => kvkind::plain(&wire, &kind),
     };
-    rows.push(serde_json::json!({"path":path,"langtype":kind,"bytes":body.len(),"value":value}));
+    let mut key = serde_json::json!({"path":path,"langtype":kind,"bytes":body.len(),"value":value});
+    if !path.ends_with('/') && wire.len() <= 128 && body.len() <= 16 {
+        use std::fmt::Write;
+        let mut hexadecimal = String::with_capacity(wire.len() * 2);
+        for byte in wire {
+            write!(hexadecimal, "{byte:02x}").unwrap();
+        }
+        key["hexadecimal"] = hexadecimal.into();
+    }
+    rows.push(key);
     if path.ends_with('/') {
         for name in library.list(path, false, false) {
             tree(library, &format!("{path}{name}"), rows);
@@ -147,7 +156,7 @@ fn tree(library: &Kv, path: &str, rows: &mut Vec<serde_json::Value>) {
 }
 
 #[no_mangle]
-pub fn inspect(all: bool) {
+pub extern "C" fn inspect(all: bool) {
     BROWSER.with_borrow_mut(|browser| {
         let mut rows = Vec::new();
         if all {

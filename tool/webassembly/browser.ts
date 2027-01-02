@@ -2,7 +2,7 @@ import runtimeUrl from "./target/wasm32-wasip1/release/kvlang.wasm?url";
 
 import { build } from "./runtime";
 
-export type Key = {path: string; langtype: string; bytes: number; value: string};
+export type Key = {path: string; langtype: string; bytes: number; value: string; hexadecimal?: string};
 export type Status = "running" | "paused" | "done" | "error";
 export type Update = {keys: Key[]; written: Set<string>; status: Status; error?: string};
 export type Execution = {

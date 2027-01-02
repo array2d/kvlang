@@ -22,6 +22,7 @@ type Thread = {
   host: HTMLElement;
   tree: Inspector;
   status: Status;
+  option?: HTMLOptionElement;
   execution?: Execution;
   error?: string;
 };
@@ -80,6 +81,7 @@ async function startThread() {
   show(thread);
   try {
     const execution = await run(thread.source, host, nextIdentifier, libraries, update => {
+      if (thread.option && thread.status !== update.status) thread.option.text = thread.option.value + " · " + update.status;
       thread.status = update.status;
       thread.error = update.error;
       thread.tree.update(update.keys, update.written);
@@ -90,7 +92,8 @@ async function startThread() {
     nextIdentifier = execution.identifier + 1n;
     const identifier = String(execution.identifier);
     threads.set(identifier, thread);
-    selector.add(new Option(identifier, identifier));
+    thread.option = new Option(identifier + " · " + thread.status, identifier);
+    selector.add(thread.option);
     selector.value = identifier;
   } catch (error) {
     thread.error = error instanceof Error ? error.message : String(error);

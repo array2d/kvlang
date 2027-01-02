@@ -44,6 +44,9 @@
 .key-tree .key-type { font-size: 11px; color: var(--fg-dim); min-width: 2ch; }
 .key-info { padding: 9px 12px; margin-block: 3px 8px; border-radius: 6px; background: var(--bg-alt); overflow-wrap: anywhere; }
 .key-info code { color: var(--fg-dim); }
+.key-bytes { display: grid; grid-template-columns: auto 1fr; margin: 7px 0 0; gap: 4px 9px; font-size: 11px; }
+.key-bytes dt { color: var(--fg-dim); }
+.key-bytes dd { margin: 0; white-space: pre-wrap; }
 .key-info span { display: inline-block; color: var(--fg-dim); margin-left: 8px; font-size: 11px; }
 .key-info pre { white-space: pre-wrap; font: inherit; margin: 6px 0 0; }
 @media (min-width: 1000px) and (max-width: 1180px) {

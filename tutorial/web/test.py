@@ -1,3 +1,4 @@
+import argparse
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -41,6 +42,7 @@ def counter(page):
     editor.fill(changed)
     page.locator("#run").click()
     expect(identifier).to_have_value("2")
+    expect(identifier.locator("option")).to_have_text(["1 · paused", "2 · running"])
     expect(display.locator("#add")).to_have_text("点击 +2")
     state(page, "count", 0)
     display.locator("#add").click()
@@ -51,6 +53,7 @@ def counter(page):
     expect(page.locator("#execution")).to_have_text("paused")
     page.locator("#resume").click()
     expect(key(page, thread + "‥ready")).to_have_count(0)
+    expect(identifier.locator("option")).to_have_text(["1 · running", "2 · running"])
     display.locator("#add").click()
     display.locator("#add").click()
     state(page, "count", 3)
@@ -64,6 +67,18 @@ def counter(page):
     expect(display.locator("#count")).to_have_text("9007199254740993")
     display.locator("#add").click()
     state(page, "count", 9007199254740994)
+    increment = "/lib/browser/state/count = /lib/browser/state/count + *step"
+    editor.fill(source.replace(increment, "if (/lib/browser/state/count < 1) { " + increment + " }"))
+    page.locator("#run").click()
+    expect(identifier).to_have_value("4")
+    display.locator("#add").click()
+    count = key(page, "/lib/browser/state/count")
+    state(page, "count", 1)
+    assert "written" in count.get_attribute("class")
+    display.locator("#add").click()
+    state(page, "count", 1)
+    assert "written" not in count.get_attribute("class")
+    assert "written" in key(page, "/lib/browser/document/").get_attribute("class")
     for original, replacement in [
         ("on wasm32", "on cpu"),
         ("/lib/browser/document/", "/document/"),
@@ -143,6 +158,7 @@ def loop(page):
     expect(page.locator("#execution")).to_have_text("paused")
     page.locator("#resume").click()
     expect(page.locator("#execution")).to_have_text("done", timeout=15000)
+    expect(page.locator("#vid option")).to_have_text(["1 · done", "2 · done"])
     assert page.locator("#display pre").text_content() == "start\n3500\n"
     expect(key(page, thread + "‥ready")).to_have_count(0)
     page.locator("#editor").fill("def test() -> () { a:int64 = 1 ÷ 0 }")
@@ -167,6 +183,9 @@ def interpreted_examples(page):
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--compare-native", action="store_true")
+    arguments = parser.parse_args()
     directory = Path(__file__).resolve().parents[2] / "site/dist"
     assert (directory / "tutorial/index.html").exists(), "Build the site first"
     with ThreadingHTTPServer(("127.0.0.1", 0), partial(Site, directory=directory)) as server, sync_playwright() as playwright:
@@ -190,6 +209,9 @@ def main():
         page.set_viewport_size({"width": 1280, "height": 800})
         loop(page)
         interpreted_examples(page)
+        if arguments.compare_native:
+            from numerics import compare
+            compare(page)
         assert not errors, errors
         browser.close()
         server.shutdown()
