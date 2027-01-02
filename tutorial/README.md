@@ -128,6 +128,40 @@ KVSPACE="$store" bin/kvspace --strict tree /db/shop/
 - [写入](database/sales.kv)用 `load` 新建或重置两表，继续写入用 `append`。每行是 `price 商品 单价`、`order 商品 数量` 或 `cancel 商品 数量`。单价非负，数量为正。重复定价、缺少定价、过量撤销和溢出都会停止导入。已经接受的记录保留。这套示例按单写者顺序执行，未提供事务回滚或断电恢复。
 - [查询](database/query.kv)先筛出净数量大于零的行，再按商品名做等值内连接，保留首次成交顺序。运行 `python3 -B tutorial/database/test.py`，在解释执行和 v9 编译后分别用独立的 SQLite 聚合查询核对结果。
 
+### SQLite 与 MySQL
+
+两套库都用 `execute(database, statement, ...)` 返回受影响的行数，`query(database, statement, ...)` 返回 [sql/Result/](../stdlib/sql.kv)。每次只执行一条预编译语句。问号按位置绑定 `int64`、有限 `float64` 或 `[]char/utf32`，表名和列名写在语句里。每次调用结束即释放连接，跨调用的事务和 SQLite 的内存数据库不适合这个接口。
+
+```kv
+result/:sql/Result/ = sqlite/query(path, "SELECT item, price FROM prices WHERE price >= ?", 100)
+if (result/rows > 0) {
+    (price:int64, present:bool) = sql/integer(result/, 0, sql/column(result/, "price"))
+    if (present) { println(price) }
+}
+```
+
+行列均从 0 开始。`sql/column` 返回首个同名列号，找不到时返回 -1。`cells/` 以 `[行,列]` 为键，按数据库的文本表示存值，SQL NULL 留空该位置。`sql/text` 和 `sql/integer` 的第二个写参表示非空值，空串与零均为真。越界访问、整数格式错误、二进制列会报错。
+
+沿用上面已写入价格表的 `store`，把两个数据库接口登记到同一份 KVSpace。
+
+```bash
+for source in stdlib/{sql,sqlite,mysql}.kv tutorial/database/{sqlite,mysql}.kv
+do
+  bin/kvlanglayout "$source" "$store" >/dev/null
+done
+file="$(mktemp -d)/shop.sqlite"
+printf '%s\n' "$file" | bin/kvlang call "$store" /lib/sales/export_sqlite --read=/db/shop/prices/
+```
+
+[SQLite 导出](database/sqlite.kv)在新文件里建立价格表，逐行绑定商品名和金额，最后打印记录数。[MySQL 导入](database/mysql.kv)从现有表 `prices(item, price)` 读取价格。编译宿主时需安装提供 `mysqlclient` 的开发库。将 `KVLANG_MYSQL_DEFAULTS_FILE` 指向宿主上仅本人可读的 MySQL 客户端配置，连接选项放在 `[client]` 下，用户名和密码无需写进程序或 KVSpace。
+
+```bash
+printf 'shop\n' | bin/kvlang call "$store" /lib/sales/import_mysql --write=/db/imported/prices/
+bin/kvlang call "$store" /lib/sales/query --read=/db/imported/prices/ --read=/db/shop/orders/
+```
+
+运行 `python3 -B tutorial/database/test.py --mysqlserver="$(command -v mysqld)"` 可同时验证三条路径。测试单独初始化临时 MySQL 数据目录，关闭网络，仅使用该目录内的 Unix 套接字。省略该选项时只测 KVSpace 和 SQLite。
+
 ## 音乐播放
 
 加载[音乐标准库](../stdlib/device/music.kv)后，在返回 `/device/` 的函数中把一个 `[]uint8` 原键交给 `music/play`。如果音频来自文件，可用已有的文件读写码把完整 WAV 读到这个键。

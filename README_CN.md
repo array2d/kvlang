@@ -299,7 +299,7 @@ PREFIX=/opt/kvlang VERSION=v0.2.18 sh install.sh   # 覆盖前缀 / 指定版本
 
 ### Quick Start（从源码）
 
-在仓库根目录执行。将 `KVSPACE_SRC` 设为本地 KVSpace 源码目录，安装 C 工具链、CMake、Rust、C++23 编译器、Clang 和 LLVM 23 或更新版本的开发包。宿主读写码还需要 pkg-config、json-c 0.19 或更新版本的静态库、libcurl、readline、zlib、静态库 libpng 1.6 和 SDL 2.0.18 或更新版本。CMake 会下载锁定版本的 cgltf 头文件。macOS 使用系统 OpenGL 框架和 Homebrew 的 `sdl2-compat`。Ubuntu 需要 `libegl-dev libgl-dev libopengl-dev libpng-dev libsdl2-dev` 和 OpenGL 驱动。渲染测试另需 Python 和 Pillow。
+在仓库根目录执行。将 `KVSPACE_SRC` 设为本地 KVSpace 源码目录，安装 C 工具链、CMake、Rust、C++23 编译器、Clang 和 LLVM 23 或更新版本的开发包。宿主读写码还需要 pkg-config、SQLite 3.37 或更新版本、json-c 0.19 或更新版本的静态库、libcurl、readline、zlib、静态库 libpng 1.6 和 SDL 2.0.18 或更新版本。CMake 会下载锁定版本的 cgltf 头文件。macOS 使用系统 OpenGL 框架和 Homebrew 的 `sdl2-compat`。Ubuntu 需要 `libegl-dev libgl-dev libopengl-dev libpng-dev libsdl2-dev` 和 OpenGL 驱动。渲染测试另需 Python 和 Pillow。pkg-config 能找到 mysqlclient 时，CMake 会构建 [MySQL 对接库](tutorial/README.md#sqlite-与-mysql)。
 
 ```bash
 make kvlanglayout rwkernellayout runtimec3 v9 KVSPACE_SRC="$KVSPACE_SRC"

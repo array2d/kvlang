@@ -299,7 +299,7 @@ The current build provides `kvlang`, `kvlanglayout`, `rwkernellayout`, `kvspace`
 
 ### Quick Start (from source)
 
-From the repository root, set `KVSPACE_SRC` to the local KVSpace source directory. Install a C toolchain, CMake, Rust, a C++23 compiler, Clang and LLVM 23 or newer with development headers. Host kernels also require pkg-config, the static library for json-c 0.19 or newer, libcurl, readline, zlib, static libpng 1.6 and SDL 2.0.18 or later. CMake fetches the pinned cgltf headers for binary glTF. macOS provides the OpenGL framework and Homebrew provides `sdl2-compat`. On Ubuntu install `libegl-dev libgl-dev libopengl-dev libpng-dev libsdl2-dev` and an OpenGL driver. The rendering tests also use Python with Pillow.
+From the repository root, set `KVSPACE_SRC` to the local KVSpace source directory. Install a C toolchain, CMake, Rust, a C++23 compiler, Clang and LLVM 23 or newer with development headers. Host kernels also require pkg-config, SQLite 3.37 or later, the static library for json-c 0.19 or newer, libcurl, readline, zlib, static libpng 1.6 and SDL 2.0.18 or later. CMake fetches the pinned cgltf headers for binary glTF. macOS provides the OpenGL framework and Homebrew provides `sdl2-compat`. On Ubuntu install `libegl-dev libgl-dev libopengl-dev libpng-dev libsdl2-dev` and an OpenGL driver. The rendering tests also use Python with Pillow. CMake enables the optional [MySQL connector](tutorial/README.md#sqlite-与-mysql) when pkg-config finds mysqlclient.
 
 ```bash
 make kvlanglayout rwkernellayout runtimec3 v9 KVSPACE_SRC="$KVSPACE_SRC"

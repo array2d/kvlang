@@ -86,7 +86,7 @@ fn collect_headers(
             return Err(format!("include outside source tree: {include}"));
         }
         let key = match include {
-            "../rwkernel_argument.h" | "../rwkernel_slot.h" => include[3..].to_owned(),
+            "../rwkernel_argument.h" | "../rwkernel_slot.h" | "../sql.h" => include[3..].to_owned(),
             _ => {
                 let mut parts = Vec::new();
                 for part in directory.split('/').chain(include.split('/')) {

@@ -1,5 +1,10 @@
+import argparse
+import os
 import sqlite3
+import subprocess
 import sys
+import time
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -84,15 +89,159 @@ def native(store):
     sales("query", output=reference(records + extra))
 
 
+@contextmanager
+def mysql_server(executable):
+    with TemporaryDirectory(prefix="kvlang-mysql-", dir="/tmp") as directory:
+        root = Path(directory)
+        socket = root / "mysql.sock"
+        settings = root / "client.cnf"
+        information = root / "mysql.log"
+        settings.write_text(f"[client]\nuser=root\nprotocol=socket\nsocket={socket}\n")
+        settings.chmod(0o600)
+        server = [executable, "--no-defaults", f"--datadir={root / 'store'}",
+                  f"--socket={socket}", f"--pid-file={root / 'server.pid'}", f"--log-error={information}",
+                  "--skip-networking", "--mysqlx=OFF", "--skip-log-bin", "--secure-file-priv=NULL"]
+        subprocess.run([*server, "--initialize-insecure"], check=True, timeout=60)
+        process = subprocess.Popen(server)
+        try:
+            sibling = Path(executable).with_name("mysql")
+            client = [sibling if sibling.exists() else "mysql", "--no-defaults", "--no-login-paths",
+                      "--user=root", "--protocol=SOCKET", f"--socket={socket}", "--batch", "--skip-column-names"]
+            start = time.monotonic()
+            while True:
+                if process.poll() is not None or time.monotonic() - start > 40:
+                    raise RuntimeError(information.read_text()[-1400:])
+                if socket.exists():
+                    ready = subprocess.run([*client, "-e", "CREATE DATABASE kvlang_test CHARACTER SET utf8mb4"],
+                                           capture_output=True, timeout=5)
+                    if not ready.returncode:
+                        break
+                time.sleep(0.1)
+            yield dict(os.environ, KVLANG_MYSQL_DEFAULTS_FILE=str(settings)), client
+        finally:
+            if process.poll() is None:
+                process.terminate()
+            process.wait(timeout=30)
+
+
+def connector(store, engine, database, environment):
+    def run(name, *arguments, failure=False):
+        return command(PROGRAM, "run", store, f"/lib/{engine}tests/{name}", database,
+                       *arguments, failure=failure, environment=environment)
+
+    item = "O'Brien/茶"
+    note = "𠀋" * 1025
+    result = run("insert", item, note)
+    assert result.stdout == b"0\n1\n1\n1\n", result
+    result = run("select", item, note)
+    assert result.stdout == b"2 4\n0 true false\n19 true true\nfalse true\n", result
+    for name in ("missing", "surplus", "unsupported", "multiple", "wrong", "constraint", "bounds"):
+        run(name, failure=True)
+    assert run("select", item, note).stdout == result.stdout
+
+
+def prepare_connector(store, engine):
+    layout(store, "stdlib", engine)
+    layout(store, "tutorial/database", engine)
+    program = """
+lib ENGINEtests/ {
+    def insert(*'[int64]'[]char/utf32 #arguments) -> () {
+        name:[]char/utf32 = (*arguments)/0
+        println(ENGINE/execute(name, "CREATE TABLE prices(item VARCHAR(255) PRIMARY KEY, price BIGINT, note TEXT, weight DOUBLE)"))
+        println(ENGINE/execute(name, "INSERT INTO prices VALUES (?, ?, NULL, ?)", (*arguments)/1, 0, 1.25))
+        println(ENGINE/execute(name, "INSERT INTO prices VALUES (?, ?, ?, ?)", "free", 22, "", 2.5))
+        println(ENGINE/execute(name, "UPDATE prices SET price = ? WHERE item = ?", 19, "free"))
+    }
+    def select(*'[int64]'[]char/utf32 #arguments) -> () {
+        name:[]char/utf32 = (*arguments)/0
+        result/:sql/Result/ = ENGINE/query(name, "SELECT item, price, note, weight FROM prices WHERE weight >= ? ORDER BY price", 1.25)
+        println(result/rows, kvspace/_listlen(result/columns/))
+        _assert(sql/column(result/, "missing") == -1)
+        column:int64 = sql/column(result/, "price")
+        row:int64 = 0
+        while (row < result/rows) {
+            (item:[]char/utf32, named:bool) = sql/text(result/, row, 0)
+            (price:int64, priced:bool) = sql/integer(result/, row, column)
+            (note:[]char/utf32, present:bool) = sql/text(result/, row, 2)
+            _assert(named && string/empty(note))
+            if (row == 0) { _assert(string/eq(item, (*arguments)/1)) }
+            println(price, priced, present)
+            row = row + 1
+        }
+        result/ = ENGINE/query(name, "SELECT NULL, ?, 9223372036854775807", (*arguments)/2)
+        (missing:int64, found:bool) = sql/integer(result/, 0, 0)
+        (long:[]char/utf32, complete:bool) = sql/text(result/, 0, 1)
+        (number:int64, exact:bool) = sql/integer(result/, 0, 2)
+        _assert(exact && number == 9223372036854775807 && missing == 0)
+        println(found, complete && string/eq(long, (*arguments)/2))
+        result/ = ENGINE/query(name, "SELECT item FROM prices WHERE price < ?", 0)
+        _assert(result/rows == 0 && sql/column(result/, "item") == 0)
+    }
+    def bounds(*'[int64]'[]char/utf32 #arguments) -> () {
+        result/:sql/Result/ = ENGINE/query((*arguments)/0, "SELECT NULL")
+        (text:[]char/utf32, found:bool) = sql/text(result/, 1, 0)
+    }
+"""
+    invalid = {
+        "missing": '"UPDATE prices SET price = ?"',
+        "surplus": '"DELETE FROM prices", 1',
+        "unsupported": '"DELETE FROM prices WHERE price = ?", true',
+        "multiple": '"DELETE FROM prices; DELETE FROM prices"',
+        "wrong": '"SELECT price FROM prices"',
+        "constraint": '"INSERT INTO prices(item, price) VALUES (?, ?)", "free", 2',
+    }
+    for name, arguments in invalid.items():
+        program += (f"    def {name}(*'[int64]'[]char/utf32 #arguments) -> () {{\n"
+                    f"        println(ENGINE/execute((*arguments)/0, {arguments}))\n    }}\n")
+    command("bin/kvlanglayout", "/dev/stdin", store, source=(program + "}\n").replace("ENGINE", engine))
+
+
+def sqlite(store, directory):
+    connector(store, "sqlite", str(directory / "example.db"), os.environ)
+    path = directory / "export.db"
+    output = command(PROGRAM, "call", store, "/lib/sales/export_sqlite",
+                     "--read=/db/shop/prices/", source=f"{path}\n")
+    assert output.stdout == b"2\n", output
+    connection = sqlite3.connect(path)
+    assert connection.execute("SELECT * FROM prices ORDER BY price").fetchall() == [("coffee", 0), ("茶", 125)]
+    connection.close()
+
+
+def mysql(store, environment, client):
+    connector(store, "mysql", "kvlang_test", environment)
+    result = subprocess.run([*client, "kvlang_test", "-e", "SELECT COUNT(*), SUM(price) FROM prices"],
+                            capture_output=True, check=True, timeout=10)
+    assert result.stdout == b"2\t19\n", result
+    command(PROGRAM, "call", store, "/lib/sales/import_mysql", "--write=/db/mysql/prices/",
+            source="kvlang_test\n", environment=environment)
+    result = command(PROGRAM, "call", store, "/lib/sales/lookup", "--read=/db/mysql/prices/",
+                     source="O'Brien/茶\nfree\n")
+    assert result.stdout == "O'Brien/茶 0 true\nfree 19 true\n".encode(), result
+    subprocess.run([*client, "kvlang_test", "-e", "DROP TABLE prices"], check=True, timeout=10)
+
+
 def main():
-    with TemporaryDirectory() as directory:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--mysqlserver", type=Path, help="Path to mysqld for a private test instance")
+    options = parser.parse_args()
+    with TemporaryDirectory() as directory, ExitStack() as resources:
         store = f"shm://{directory}/library"
-        register(store, "print", "input", "string", "textindex", "database")
+        register(store, "print", "input", "string", "textindex", "database", "sql")
         layout(store, "tutorial/database", "sales", "query")
-        native(store)
-        compile_functions(store, "sales/_amount", "database/_can_add")
-        native(store)
-    print("KVSpace tables, indexed joins and grouped sums match SQLite before and after v9")
+        prepare_connector(store, "sqlite")
+        if options.mysqlserver:
+            prepare_connector(store, "mysql")
+            environment, client = resources.enter_context(mysql_server(options.mysqlserver))
+        for execution in ("interpreter", "v9"):
+            if execution == "v9":
+                compile_functions(store, "sales/_amount", "database/_can_add")
+            folder = Path(directory) / execution
+            folder.mkdir()
+            native(store)
+            sqlite(store, folder)
+            if options.mysqlserver:
+                mysql(store, environment, client)
+            print(execution, "KVSpace and SQLite passed", "with MySQL" if options.mysqlserver else "")
 
 
 if __name__ == "__main__":
